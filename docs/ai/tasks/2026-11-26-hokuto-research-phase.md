@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: R002 完了。次は R003 の Ghidra/Capstone 解析、R004 の命令対応率測定、R006 のペイロード詳細解析。ユーザー判断待ち: 方式D評価の可否と Phase 06 実装開始指示
+**Next Action**: R004 の L1 実測は完了。次は R003 の Ghidra/Capstone 命令・SCE call 解析、R006 の PALH/TEXH/FARC/VAGP/SDRV/SMLT ペイロード解析、R010 方式確定。
 
 ## 意図 / 背景
 
