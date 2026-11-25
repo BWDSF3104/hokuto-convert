@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: R004 の L1 実測は完了。次は R003 の Ghidra/Capstone 命令・SCE call 解析、R006 の PALH/TEXH/FARC/VAGP/SDRV/SMLT ペイロード解析、R010 方式確定。
+**Next Action**: R004 の 192 件 unresolved JR/JALR と除外候補 8 関数の境界を解析し、PS2Recomp TOML の jump_tables / entry_points / patches で正規化できるか確定する。並行して R003 の Ghidra/Capstone SCE call 解析、R006 の nested FARC/PALH/TEXH/VAGp/SDRV/SMLT/GIBM field 意味を確定し、R010 方式確定へ反映する。
 
 ## 意図 / 背景
 
@@ -15,11 +15,11 @@
 | ID | タスクファイル | 状態 | ISO 依存 |
 |---|---|---|---|
 | R001 | `2026-11-26-r001-ps2recomp-survey.md` | 完了 | 一部（実測は R004） |
-| R002 | `2026-11-26-r002-iso-analysis.md` | 進行中（公開基準値のみ） | 必須 |
-| R003 | `2026-11-26-r003-elf-analysis.md` | 進行中（公開基準値のみ） | 必須 |
-| R004 | `2026-11-26-r004-instruction-coverage.md` | 進行中（手法確定） | 必須 |
+| R002 | `2026-11-26-r002-iso-analysis.md` | 完了（ISO 実測） | 必須 |
+| R003 | `2026-11-26-r003-elf-analysis.md` | 進行中（ELF 実測・syscall 未解決） | 必須 |
+| R004 | `2026-11-26-r004-instruction-coverage.md` | 進行中（L1 完了・L2/L3 未実施） | 必須 |
 | R005 | `2026-11-26-r005-pcsx2-debug-bridge.md` | 完了（設計） | 実測は必須 |
-| R006 | `2026-11-26-r006-asset-formats.md` | 進行中（既存ツール評価） | 必須 |
+| R006 | `2026-11-26-r006-asset-formats.md` | 進行中（索引・ペイロード sample 解析済み） | 必須 |
 | R007 | `2026-11-26-r007-atomiswave-comparison.md` | 完了（文献） | 不要 |
 | R008 | `2026-11-26-r008-hd-patch-analysis.md` | 完了（公開情報） | 不要 |
 | R009 | `2026-11-26-r009-ggpo-determinism.md` | 完了（要件・リスク） | 試験は必須 |
@@ -35,14 +35,15 @@
 
 ### ブロッキング事項（ユーザーアクションが必要）
 
-- **ISO のパス未受領**（R002/R003/R004/R006 の実測、および PCSX2 での原作観測がブロック中）。
+- ISO パスは受領済み。`D:\ISO Files\PS2\HOKUTONOKEN.ISO` の SHA-1/MD5/CRC-32/sectors/size が redump と一致。
 - PCSX2 の導入有無・バージョン未確認。
 - 方式 D（PCSX2 上ロールバック）は仕様書 A/B/C に無い追加候補。**採用にはユーザー承認が必要**。
 
 ## Verification
 
 - 各 R タスクファイルの Verification セクションに根拠（取得した一次情報 URL・未実施項目）を記録済み。
-- 未完了: ISO 実測系（R002/R003/R004/R006）、PCSX2 実環境（R005/R009）、パッチファイル実測（R008）。
+- ISO 実測系: R002 完了、R003 一部完了、R004 L1 完了、R006 索引/sample 解析完了。
+- 未完了: R003 SCE call/syscall 番号、R004 L2/L3 と unresolved JR/JALR 解決、R006 完全抽出仕様、PCSX2 実環境（R005/R009）、パッチファイル実測（R008）。
 
 ## 完了時 Memory Bank 操作
 

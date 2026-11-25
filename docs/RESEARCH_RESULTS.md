@@ -4,7 +4,7 @@
 
 ## 0. 現状の結論（1 行）
 
-対象ゲームは実在し通常版/廉価版は同一ディスクの可能性が高く、PS2Recomp は翻訳手段として実用的だがランタイムと決定論性が未完成。**暫定主軸は方式 B（再コンパイル＋GS/音声/入力自作置換）、フォールバック C、追加候補 D。最終確定には ISO が必要。**
+ユーザー提供 ISO のハッシュが redump と一致し、通常版/廉価版は同一ディスク内容として扱える。PS2Recomp の L1 翻訳は本 ELF で decode failures 0、8 関数除外後 unhandled 0 を確認。ランタイムと決定論性は未完成。**暫定主軸は方式 B（再コンパイル＋GS/音声/入力自作置換）、フォールバック C、追加候補 D。次は方式 B の L2/L3 と GGPO 決定論性検証に進む。**
 
 ## 1. R001 PS2Recomp 適合性
 
@@ -23,11 +23,19 @@
 - redump disc 44595: SLPM 66660 と SLPM 66941 を**同一エントリ・同一トラックハッシュ**で管理。SHA-1 `a0392092a456a9c1a6373ae174138c48dcb471ca`・MD5 `8c53697acc3b0e63ed055938be85649b`・CRC-32 `a77eedb6`・2,251,360 sectors・EXE date 2007-01-22・Version 1.00。
 - 通常版は特典ディスク同梱（disc 45917）。国内運用解説「ベスト版との違いはおまけディスクの有無のみ」が補強。
 - → **両バージョンの差分判定は、ユーザー ISO のハッシュ照合 1 手でほぼ確定する**（不一致時のみ差分解析）。
-- ELF は stripped 前提で計画（製品版の通例・PS2Recomp の推奨手順も stripped 向け）。実名・サイズ・関数数は未確定。
+- 実測: ISO パス `D:\ISO Files\PS2\HOKUTONOKEN.ISO`。SHA-1/MD5/CRC-32/sectors/size は redump と一致。
+- 実測: 実行ファイル `/SLPM_666.60`（2,082,224 bytes）、ELF32 LE MIPS EXEC、entry `0x00100008`、flags `0x20924000`、PT_LOAD 1 個（RWX）と空 PT_LOAD 1 個。明確な `.symtab` / `.strtab` は観測できず stripped 前提。
+- 実測: SCE ライブラリ参照 `PsIIlibgraph3100`、`PsIIlibdma`、`PsIIlibkernl3100`、`PsIIlibcdvd`、`PsIIlibmc`、`PsIIlibdbc`、`PsIIlibpad2`。IOP 起動参照 `cdrom0:\MODULES\IOPRP310.IMG;1`。
+- 実測: PS2Recomp は `5582` functions、`0` symbols、`8` sections、`0` relocations を抽出。
 
 ## 3. R004 命令対応率
 
-測定は 3 層（L1 decode／L2 意味論一致／L3 実行到達）。**「命令対応表」は decode 失敗だけでなく誤値を含む表にする**（decode できるが誤値の命令が実測で確認されているため）。実測は ISO 受領後。
+測定は 3 層（L1 decode／L2 意味論一致／L3 実行到達）。**「命令対応表」は decode 失敗だけでなく誤値を含む表にする**（decode できるが誤値の命令が実測で確認されているため）。
+
+- L1 実測: PS2Recomp 全関数実行で decode failures `0`、Unhandled instructions `8015`、Warnings `204`、Errors `8015`。
+- L1 実測: 上位 7 関数（データ混入/境界誤認候補）を除外すると unhandled `1`。さらに `sub_002EF308` を除外すると unhandled `0`、decode failures `0`、warnings `192`、errors `0`。
+- 残課題: 192 件の `unresolved JR/JALR` を `jump_tables` / `entry_points` / `patches` で解決できるか評価する。
+- Capstone 暫定集計: COP0 `3,369`、COP1 `46,731`、COP2 `748`、MMI `444`。PS2Recomp 定数で primary を読み替えた値。
 
 ## 4. R005 PCSX2 連携
 
@@ -35,7 +43,12 @@ PCSX2 組み込み Debugger（R5900/R3000 レイアウト・Memory Search・brea
 
 ## 5. R006 アセット
 
-PSRetrox（`joacolns/psretrox`）は**作者明言で開発停止・進捗約 8%**。メイン基盤にしない。ISO9660 走査・VAG 音声変換などの参照実装のみ評価。PS2 一般形式（VAG/PS-ADPCM・TIM2・GS テクスチャ・PSS）は既知だが**本タイトルの形式は未確認**。PS2Recomp 側に GIFtag 処理のコミットがあり、画像形式が GIFtag 系なら流用余地（未確認）。
+PSRetrox（`joacolns/psretrox`）は**作者明言で開発停止・進捗約 8%**。メイン基盤にしない。ISO9660 走査・VAG 音声変換などの参照実装のみ評価。PS2 一般形式（VAG/PS-ADPCM・TIM2・GS テクスチャ・PSS）は既知だが**本タイトルの形式は ISO 実測で部分的に確定**。
+
+- 実測: `/data/hk_i.idx` は `FARC` version 1、category count 18、参照先 `hk_b.bin` の索引。
+- 実測: `hk_b.bin` 内ヘッダに `PALH`、nested `FARC`、`VAGp`、`SDRV`、`SMLT`、`0xfdff0000`、`GIBM` 系データを確認。
+- 実測: `VAGp` サンプルに `KN_APP_00_04.wav`、`click.aif` 等のファイル名らしき文字列が埋め込まれている。
+- 未確定: `PALH` / `TEXH` / nested `FARC` の field 意味、`GIBM` 形式、素材 ID とキャラ/ステージ/効果の対応表。
 
 ## 6. R007 アーケード版（Atomiswave）
 
@@ -72,10 +85,10 @@ PS2Recomp 経路の blocker は KI-20261126-02 に列挙。Phase 08 の 5 試験
 
 | 項目 | 状態 |
 |---|---|
-| PS2Recomp の対象ゲーム対応率 | 未測定（ISO 必要） |
-| ISO 内独自圧縮形式 | 未調査（ISO 必要） |
+| PS2Recomp の対象ゲーム対応率 | L1 decode failures 0。8 関数除外後 unhandled 0。L2/L3 は未実施 |
+| ISO 内独自圧縮形式 | `FARC` 索引と nested `FARC` を確認。圧縮有無は未確定 |
 | PS2 版と AC 版のコード／データ共通性 | 未検証（Demul 比較必要） |
-| 素材抽出可能性 | 未検証（ISO 必要） |
+| 素材抽出可能性 | 索引と一部ヘッダを解析済み。完全抽出仕様は未確定 |
 | ゲーム状態の完全保存可能性 | 原理的には可の兆し（runtime が状態を明示保持）だが未検証 |
 | GGPO 導入時の改修量 | 未見積り（KI-20261126-02 の修正量に依存） |
 | 高画質化 AI モデル | 未選定（Phase 07） |
@@ -83,7 +96,9 @@ PS2Recomp 経路の blocker は KI-20261126-02 に列挙。Phase 08 の 5 試験
 
 ## 11. 次の実行に必要なもの
 
-1. **ISO パス**（ユーザー提供）→ R002/R003/R004/R006 の実測
-2. PCSX2 の導入（バージョン記録）→ R005/R009 の実測
-3. 方式 D の可否判断（PCSX2 状態保存試験）と、採用するかの承認
-4. Phase 06 以降の**実装開始指示**（現状は未受領）
+1. R004 の 192 件 `unresolved JR/JALR` と除外候補 8 関数の境界を解析し、PS2Recomp TOML の `jump_tables` / `entry_points` / `patches` で正規化できるか確定する。
+2. R003 の Ghidra/Capstone 解析で SCE 呼び出し・syscall 番号・関数境界を確定する。PS2Recomp 生成コードの `handleSyscall` 168 件はすべて code `0x0000` で出力されており、静的復元は未解決。
+3. R006 の `PALH` / `TEXH` / nested `FARC` / `VAGp` / `SDRV` / `SMLT` / `GIBM` の field 意味を確定し、抽出・再エンコード仕様を作る。
+4. PCSX2 の導入（バージョン記録）→ R005/R009 の実測。
+5. 方式 D の可否判断（PCSX2 状態保存試験）と、採用するかの承認。
+6. Phase 06 以降の**実装開始指示**（現状は未受領）。
