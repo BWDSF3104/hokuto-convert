@@ -1,0 +1,62 @@
+# HokutoConvert
+
+PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉価版 SLPM-66941）の対戦部分を Windows ネイティブアプリとして再現し、ロールバックオンライン対戦まで実現するための調査・開発プロジェクト。
+
+## 共通規約
+
+言語・分かりやすい説明・実装開始ゲート・ターミナル安全・コマンド実行ルール・正典ツール（`bin/`）・コード検証の共通条・Memory Bank 運用・Git 規約は global 正典 `AGENTS.md`（`C:\Users\fujim\.config\kilo\AGENTS.md`）を参照。このファイルにはプロジェクト固有項目のみ記載する。
+
+## フェーズと実装ゲート（本プロジェクト固有）
+
+- Phase 00〜05 は調査フェーズ。ここで許可される作成物: `docs/`、`research/`、`tools/` 内の解析スクリプトと解析報告、`docs/ai/` の記録。
+- **Phase 06 以降（ゲーム本体・ランタイム・ネットコードの本実装）は、ユーザーの明示的な実装開始指示があるまで開始しない。** 方式選定（Phase 05）まで大規模実装に進まない。
+- 各 Phase は客観的な完了条件とテスト結果を要求する。ビルド成功だけで完了扱いしない。
+- ゲート条件: Phase 02 で PS2Recomp の適合性が低ければ無理に採用しない。Phase 08（決定論的シミュレーション・状態保存復元）の合格前にオンライン対戦の本実装へ進まない。
+
+## 入力データと著作権境界
+
+- 原作 ISO・PS2 BIOS・抽出素材はリポジトリに含めない。ユーザー指定のローカルパス（`external/` は .gitignore 対象）から読み込む。待受パスは `docs/ai/reference/external-input-paths.md`。
+- PS2Recomp が生成する C++（原作実行コードの派生物）もリポジトリへコミットしない。コミットするのは解析設定・報告・独自実装コードのみ。
+- 公開・配布前に著作権・商標・素材の利用許諾を確認する（技術的実現性とは別に扱う）。
+
+## コード検証（本プロジェクト）
+
+- Python 解析スクリプト変更後: `python <script.py>`
+- PowerShell スクリプト変更後: `pwsh -NoProfile -File <script.ps1>`
+- C++ 実装開始後（Phase 06〜）: CMake/Ninja の build・`ctest`。具体的なプリセット名は Phase 06 開始時に確定して本ファイルへ追記する。
+- 決定論性テスト（Phase 08）: 同一初期状態＋同一入力列で状態ハッシュ一致を検証。合格まで対戦の本実装を進めない。
+
+## 記録の規約（本プロジェクト固有）
+
+- 調査タスクは R001〜R010 に対応する `docs/ai/tasks/` のタスクファイル 1 本ずつ。統合結果と方式選定は `docs/RESEARCH_RESULTS.md`。
+- 解析結果は「確定（一次情報・実測で確認）」「推測（未確認）」を明示的に区別する。未解析値を仮の数値で埋めて完成扱いしない。
+- 原作の技・判定データは攻略資料と実測の照合で確定値を作る。出典を必ず併記する。
+
+## Project Structure
+
+```
+HokutoConvert/
+├── AGENTS.md
+├── README.md
+├── .gitignore
+├── docs/
+│   ├── PROJECT_SPEC.md        # 開発仕様書（暫定 v0.1・正典）
+│   ├── ARCHITECTURE.md        # 方式比較と暫定アーキテクチャ
+│   ├── RESEARCH_RESULTS.md    # R001〜R010 統合結果と方式選定
+│   ├── RECOMPATIBILITY.md     # PS2Recomp 適合性評価
+│   ├── GAME_MECHANICS.md      # ゲーム仕様データベース（確定/推測を分離）
+│   ├── GRAPHICS.md            # 高画質化方針
+│   ├── NETWORK.md             # ロールバック/GGPO 要件
+│   ├── TEST_STRATEGY.md       # 検証戦略
+│   └── ai/                    # AI Memory Bank（1エントリ1ファイル世代）
+│       ├── current-task.tsv   tasks/（+ archive/）  decisions/
+│       ├── known-issues/（+ archive/）  reference/  rules/  tmp/
+│       ├── backlog.md  architecture.md  memory-bank-guide.md  workflows.md
+├── research/
+│   ├── iso/  elf/  ps2recomp/  pcsx2/  atomiswave/  reports/
+│   └── extracted/             # 抽出素材（gitignore・リポジトリ外）
+├── tools/                     # 解析ツール（iso-analyzer 等。Phase 01〜で追加）
+├── external/                  # ISO・BIOS 等の外部入力置き場（gitignore）
+├── scratch/  output/          # 作業用（gitignore）
+└── src/  data/  tests/        # Phase 06 以降に作成（未作成）
+```

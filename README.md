@@ -1,0 +1,26 @@
+# HokutoConvert
+
+PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉価版 SLPM-66941）の対戦部分を Windows ネイティブアプリとして再現し、ロールバックオンライン対戦まで実現するための調査・開発プロジェクト。
+
+## 現在の状態（2026-11-26）
+
+**調査フェーズ（Phase 00〜05）**。実装コードは存在しない。Phase 06 以降はユーザーの明示的な実装開始指示まで進めない。
+
+- 完了: R001（PS2Recomp 適合性）・R005（PCSX2 連携設計）・R007（アーケード版比較）・R008（既存高解像度改造）・R009（GGPO 決定論性評価）
+- ブロック中: R002/R003/R004/R006（**ISO パス未受領**）
+- 方式: 暫定 B（再コンパイル＋GS/音声/入力自作置換）／フォールバック C／追加候補 D（承認待ち）
+
+## 読み順
+
+1. `docs/PROJECT_SPEC.md` — 開発仕様書 v0.1（正典）
+2. `docs/RESEARCH_RESULTS.md` — R001〜R010 の統合結果と方式選定
+3. `docs/ARCHITECTURE.md`・`docs/RECOMPATIBILITY.md`・`docs/GAME_MECHANICS.md`・`docs/GRAPHICS.md`・`docs/NETWORK.md`・`docs/TEST_STRATEGY.md`
+4. `docs/ai/` — Memory Bank（タスク・判断・既知問題・常設参照）
+
+## 入力データ
+
+原作 ISO・PS2 BIOS・抽出素材はリポジトリに含めない。ユーザー指定のローカルパスから読み込む（`external/` は gitignore 対象）。redump 公称ハッシュなどの基準値は `docs/ai/reference/external-input-paths.md`。
+
+## 法的注意
+
+著作権・商標・ゲーム素材の利用許諾は技術的実現性とは別に扱う。公開・配布前に権利関係を確認する。本リポジトリに原作データ・原作実行コードの派生物（再コンパイル生成 C++）は置かない。

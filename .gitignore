@@ -1,0 +1,25 @@
+# 外部入力・原作データ（コミットしない）
+external/
+research/extracted/
+*.iso
+*.bin
+*.chd
+
+# 作業用
+scratch/
+output/
+docs/ai/tmp/
+__pycache__/
+*.pyc
+
+# ビルド
+build/
+build-*/
+.cache/
+CMakeCache.txt
+CMakeFiles/
+vendor/**/build/
+
+# IDE
+.vs/
+.vscode/
