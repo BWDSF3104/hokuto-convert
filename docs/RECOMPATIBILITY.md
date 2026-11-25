@@ -39,10 +39,12 @@
 |---|---:|---:|---:|---:|---|
 | 全関数 | 5582 | 0 | 8015 | 204 | `scratch\ps2recomp_stdout.txt` |
 | 7 関数除外 | 5582（recompiled 5575 / skipped 7） | 0 | 1 | 192 | `scratch\ps2recomp_stdout_skip.txt` |
+| 8 関数除外・worker 1 | 5582（recompiled 5574 / skipped 8） | 0 | 0 | 192 | `scratch\ps2recomp_stdout_skip2.txt` |
 
 - 除外対象: `sub_002C7D80`、`sub_002EF348`、`sub_002EEC88`、`sub_002EE290`、`sub_002C4BE0`、`sub_002C5A18`、`sub_002C49F0`。Unhandled の大半がここに集中し、データ混入または関数境界誤認の可能性が高い。
-- 除外後の唯一の unhandled: `sub_002EF308 addr=0x2ef33c - Unhandled COP0 instruction format: 0x1C raw=0x43800000`。
+- 除外後の唯一の unhandled: `sub_002EF308 addr=0x2ef33c - Unhandled COP0 instruction format: 0x1C raw=0x43800000`。`sub_002EF308` を追加除外すると unhandled は 0 になった。raw は IEEE754 float `128.0` 相当で、データ混入の可能性が高い。
 - 除外後の warning はすべて `unresolved JR/JALR` の control-flow fallback 昇格。jump table / indirect call 解決が次の課題。
+- `output_worker_threads = 4` では combined output completion queue の内部エラーが再現し、`output_worker_threads = 1` で解消した。
 
 ## ハードウェア/ランタイムの成熟度（公式申告）
 

@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: PS2Recomp 実測で残った 1 件の unhandled COP0 と 192 件の unresolved JR/JALR を解析する。ps2x_tests は MSVC ビルド失敗のため KI-20261126-05 の解消または代替環境が必要。
+**Next Action**: 8 関数除外で unhandled 0 を確認済み。次は 192 件の unresolved JR/JALR と除外候補 8 関数のデータ/関数境界を解析し、jump_tables/entry_points/patches で正規化できるか評価する。
 
 ## 意図 / 背景
 
@@ -64,7 +64,13 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
   - Indirect fallback promotions: `192`（fallback entries `42192`）
   - 唯一の error は `sub_002EF308 addr=0x2ef33c - Unhandled COP0 instruction format: 0x1C raw=0x43800000`
 - 除外後の残 warning はすべて `unresolved JR/JALR` の control-flow warning で、関数内間接分岐の fallback entry 昇格。decode 失敗そのものではなく、jump table / indirect call の解決不足として扱う。
-- 生成物: `scratch\ps2recomp_out\ps2_recompiled_functions.cpp` 113,089,673 bytes、`register_functions.cpp` 10,599,470 bytes。除外版は `scratch\ps2recomp_out_skip\` に生成。
+- `sub_002EF308` を追加除外し、`output_worker_threads = 1` で再実行した `scratch\ps2recomp_hokuto_skip2.toml` では:
+  - Functions processed: `5582`, recompiled: `5574`, skipped: `8`, decode failures: `0`
+  - Unhandled instructions: `0`
+  - Warnings: `192`, errors: `0`
+  - Indirect fallback promotions: `192`（fallback entries `42192`）
+- `output_worker_threads = 4` の追加除外実行では `Internal error: combined output completion queue is missing index 5580` が発生し、`output_worker_threads = 1` で解消した。生成物出力の並列 worker に関する再現実験が必要。
+- 生成物: `scratch\ps2recomp_out\ps2_recompiled_functions.cpp` 113,089,673 bytes、`register_functions.cpp` 10,599,470 bytes。除外版は `scratch\ps2recomp_out_skip\`、追加除外版は `scratch\ps2recomp_out_skip2\` に生成。
 
 ### 本タイトル特有の不確実性（未実測）
 
@@ -79,6 +85,8 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `ps2_recomp.exe scratch/ps2recomp_hokuto.toml` 実行成功。合格: stdout を `scratch\ps2recomp_stdout.txt` に保存、report で decode failures `0`、Unhandled instructions `8015`。
 - `docs\ai\tmp\ps2recomp_report_parse.py scratch/ps2recomp_stdout.txt scratch/ps2recomp_report_summary.txt` 実行成功。合格: unhandled 8219 行のイベントを opcode/category/function 別に集計。
 - `ps2_recomp.exe scratch/ps2recomp_hokuto_skip.toml` 実行成功。合格: stdout を `scratch\ps2recomp_stdout_skip.txt` に保存、decode failures `0`、Unhandled instructions `1`、warnings `192`。
+- `ps2_recomp.exe scratch/ps2recomp_hokuto_skip2.toml` 実行成功。合格: stdout を `scratch\ps2recomp_stdout_skip2.txt` に保存、decode failures `0`、Unhandled instructions `0`、warnings `192`、errors `0`。
+- `output_worker_threads = 4` 版では combined output completion queue 内部エラー。詳細は `docs\ai\known-issues\KI-20261126-06-ps2recomp-output-worker-queue-error.md`。
 - `cmake --build scratch/build/PS2Recomp --config Release --target ps2x_tests` は失敗。失敗箇所: `ps2xRuntime/src/lib/gs/gs_cpu_backend.cpp` の `__attribute__((always_inline))` が MSVC で解釈できず 100 エラー超。詳細は `docs\ai\known-issues\KI-20261126-05-ps2recomp-tests-msvc-build-failure.md`。
 - 未実施: `ps2x_tests` 実行、生成 C++ の MSVC ビルド、runtime 起動、PCSX2 との L3 比較。
 

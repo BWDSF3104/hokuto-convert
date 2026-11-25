@@ -1,6 +1,6 @@
 task_file	status	next_action
 docs/ai/tasks/2026-11-26-hokuto-research-phase.md	進行中	R002 完了。次は R003 の Ghidra/Capstone 解析、R004 の命令対応率測定、R006 のペイロード詳細解析。ユーザー判断待ち: 方式D評価の可否と Phase 06 実装開始指示
 docs/ai/tasks/2026-11-26-r003-elf-analysis.md	進行中	Ghidra/Capstone で MIPS 命令種別と SCE 呼び出しを計数し R004 へ渡す
-docs/ai/tasks/2026-11-26-r004-instruction-coverage.md	進行中	PS2Recomp 実測で残った 1 件の unhandled COP0 と 192 件の unresolved JR/JALR を解析する。ps2x_tests は MSVC ビルド失敗のため KI-20261126-05 の解消または代替環境が必要。
+docs/ai/tasks/2026-11-26-r004-instruction-coverage.md	進行中	8 関数除外で unhandled 0 を確認済み。次は 192 件の unresolved JR/JALR と除外候補 8 関数のデータ/関数境界を解析し、jump_tables/entry_points/patches で正規化できるか評価する。
 docs/ai/tasks/2026-11-26-r006-asset-formats.md	進行中	PALH / TEXH / FARC / VAGP / SDRV / SMLT の内部構造を解析し、抽出・再エンコード仕様を作る
 docs/ai/tasks/2026-11-26-r010-architecture-decision.md	進行中	ISO 依存の R002〜R004/R006 完了後に方式を確定。現時点は暫定案
