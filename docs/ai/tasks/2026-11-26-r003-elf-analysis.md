@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: Ghidra/Capstone で MIPS 命令種別と SCE 呼び出しを計数し R004 へ渡す
+**Next Action**: Ghidra/Capstone で SCE 呼び出し・関数境界を確定する。PS2Recomp 生成コードの handleSyscall 168 件はすべて code 0x0000 で出力されており、syscall 番号の静的復元は未解決。
 
 ## 意図 / 背景
 
@@ -29,6 +29,17 @@ PS2 版の実行コード（EE 側 ELF と IOP 側モジュール）を特定し
 - `/modules/module.pak` も ELF ヘッダを持つ。IOP 側モジュール群の一部として R003 後続で解析する。
 - 文字列に `GetFreeFARCBurstInfo No WORK!!` があり、R006 の `FARC` アーカイブと実行コードの関連を示唆する。
 
+### 実測（命令集計・PS2Recomp 関数抽出・2026-11-26）
+
+- Capstone による executable PT_LOAD の語単位集計:
+  - words `520,416`、decoded `436,060`、invalid `84,356`。
+  - COP0 primary `0x10` 3,369、COP1 primary `0x11` 46,731、COP2 primary `0x12` 748、MMI primary `0x1c` 444。
+  - COP2 format 内訳は `0x0c` 544 が最多。MMI function 内訳は `0x01` 45、`0x20` 45、`0x09` 43 など。
+  - `syscall` mnemonic は 348 件。ただし Capstone invalid と混在するため、実 syscall 数とは別枠で扱う。
+- PS2Recomp は本 ELF から `5582` functions、`0` symbols、`8` sections、`0` relocations を抽出した。
+- PS2Recomp 生成コード `scratch\ps2recomp_out_skip2\ps2_recompiled_functions.cpp` を解析した結果、`runtime->handleSyscall(...)` 呼び出しは `168` 件。すべて引数 code が `0x0000` で出力されており、PS2Recomp の静的解析だけでは syscall 番号を復元できていない。
+- SCE ライブラリ文字列は確認済みだが、関数境界・呼び出し先アドレスの対応は未確定。Ghidra/Capstone または PS2Recomp の jump table 解決が必要。
+
 ### 実施手順（ISO 受領後）
 
 1. ISO 内の実行ファイルを特定（PS2 実行名の慣例に従う。実名は未確定）
@@ -49,7 +60,10 @@ PS2 版の実行コード（EE 側 ELF と IOP 側モジュール）を特定し
 - `docs\ai\tmp\pycdlib_probe.py` で `/SLPM_666.60` を `scratch\extracted\SLPM_666.60` へ抽出。
 - `docs\ai\tmp\elf_probe.py` で ELF ヘッダ・program header・section table を解析し `scratch\elf_probe_report.txt` に保存。
 - `docs\ai\tmp\elf_strings.py` で ASCII 文字列 8,137 件を抽出し、SCE ライブラリ参照と IOPRP 起動参照を確認。
-- 未実施: Ghidra/Capstone による命令種別集計、リエロカ詳細、関数一覧、SCE 呼び出しの完全列挙。
+- `docs\ai\tmp\elf_disasm.py` で Capstone 命令集計を実施し、`scratch\elf_disasm_report.txt` に保存。合格: COP0/COP1/COP2/MMI 内訳を出力。
+- `ps2_recomp.exe scratch/ps2recomp_hokuto_skip2.toml` で `5582` functions / `0` symbols / `8` sections / `0` relocations を確認。合格: `scratch\ps2recomp_stdout_skip2.txt` に report 保存。
+- `docs\ai\tmp\ps2recomp_handle_syscall_scan.py` で生成コードの `handleSyscall` を集計し、`scratch\ps2recomp_handle_syscall_report.txt` に保存。結果: 168 件、すべて code `0x0000`。
+- 未実施: Ghidra による SCE 呼び出し完全列挙、リエロカ詳細、syscall 番号の静的復元、IOP `module.pak` の詳細解析。
 
 ## 完了時 Memory Bank 操作
 
