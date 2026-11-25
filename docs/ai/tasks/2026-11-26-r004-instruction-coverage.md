@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: 手動 jump_tables 実験と \DATA\....;1 付近の CD パス処理失敗を解析する。
+**Next Action**: pc=0x6 直接分岐の原因を trace 末尾 0x2a2fe0 / 0x2aca80 / 0x2acab0 付近から解析し、jump_tables / entry_points / patches で解決できるか評価する。
 
 ## 意図 / 背景
 
@@ -76,7 +76,7 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `ps2_analyzer.exe` をビルドし、`scratch\ps2recomp_analyzer.toml` を生成した。embedded SCE symbol DB から 423 件の SCE SDK symbol match を発見し、292 関数を rename、131 関数を追加した。entry point は `_start`、entry call は `_InitSys`、`sub_001029E0`、`sub_001234D0`。
 - analyzer TOML に 8 関数 skip、`single_file_output = true`、`output_worker_threads = 1`、`patch_syscalls = true` を適用して再実行した結果: Functions processed `5613`、recompiled `5446`、stubs `159`、skipped `8`、decode failures `0`、Additional entrypoints `66579`、Indirect fallback promotions `186`（fallback entries `41632`）、Unhandled instructions `0`、Warnings `186`、Errors `0`。
 - analyzer 適用で control-flow warning は 192 から 186 に減少したが、promoted 上位関数は同じ。`jump_tables` の自動生成は analyzer TOML に含まれず、手動 jump table 解決は未実施。
-- `ps2_runtime` / `ps2x_tests` / `ps2EntryRunner` は `scratch/vendor/PS2Recomp` への MSVC 互換最小パッチでビルド成功。L2 は `ps2x_tests` 523/523 合格。L3 は `ps2EntryRunner.exe` が本 ELF を load し、entry `0x100008` 実行、IOP module.pak 読み込み、GS 初期化、`\DATA\HK_I.IDX;1` 検索成功まで到達。その後 `\DATA\....;1` で Unicode マッピングエラー。
+- `ps2_runtime` / `ps2x_tests` / `ps2EntryRunner` は `scratch/vendor/PS2Recomp` への MSVC 互換最小パッチでビルド成功。L2 は `ps2x_tests` 523/523 合格。L3 は `ps2EntryRunner.exe` が本 ELF を load し、entry `0x100008` 実行、IOP module.pak 読み込み、GS 初期化、`\DATA\HK_I.IDX;1` 検索成功まで到達。実験パッチで invalid 0xFF path と `cdvdman:84` を解消し、tick 130 まで frame upload 継続。その後 pc=0x6 直接分岐で停止。
 - 生成物: `scratch\ps2recomp_out\ps2_recompiled_functions.cpp` 113,089,673 bytes、`register_functions.cpp` 10,599,470 bytes。除外版は `scratch\ps2recomp_out_skip\`、追加除外版は `scratch\ps2recomp_out_skip2\` に生成。
 
 ### 本タイトル特有の不確実性（未実測）
@@ -104,7 +104,10 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `ps2x_tests.exe` を cwd `scratch/vendor/PS2Recomp` で実行。合格: `scratch\ps2x_tests_vendor_cwd.txt` に Total Tests `523`、Passed `523`、Failed `0`。
 - `cmake --build scratch/build/PS2Recomp --config Release --target ps2EntryRunner` は `/bigobj` 追加後に成功。合格: `scratch\build\PS2Recomp\ps2xRuntime\Release\ps2EntryRunner.exe` 生成。
 - `ps2EntryRunner.exe scratch/extracted/SLPM_666.60` を CD 風配置で実行。合格: `scratch\ps2EntryRunner_run2.txt` に ELF load、entry `0x100008` 実行、IOP module.pak 読み込み、GS 初期化、`\DATA\HK_I.IDX;1` 検索成功を保存。失敗点: `\DATA\....;1` で Unicode マッピングエラー。
-- 未実施: PCSX2 との L3 比較、`jump_tables` による control-flow 解決実験、`\DATA\....;1` 以降の CD パス処理修正。
+- `ps2EntryRunner.exe` の CD パス hex log で失敗パスが `\DATA\` + `ff ff ff ff` + `;1` であることを確認。実験的に invalid 0xFF path を `\DATA\HK_B.BIN;1` へ置換したところ HK_B.BIN 検索に成功。
+- IOP `cdvdman:84` は PS2SDK の `sceCdLayerSearchFile` として特定し、`scratch/vendor/PS2Recomp/ps2xIOP/src/emulator/imports/iop_cdvd.cpp` に host file search 用の case 84 を追加。再実行で unhandled import が解消。
+- 追加パッチ後の `ps2EntryRunner.exe` 実行は tick 130 まで frame upload を継続。その後 `[guest-branch:missing-target] kind=DirectJump op=EE scheduler source=0x6 target=0x6 pc=0x6` で停止。詳細は `docs\ai\known-issues\KI-20261126-07-ps2entryrunner-boot-reaches-tick-130.md`。
+- 未実施: PCSX2 との L3 比較、`jump_tables` による control-flow 解決実験、pc=0x6 直接分岐の原因解析、invalid 0xFF path の本来の意味確定。
 
 ## 完了時 Memory Bank 操作
 
