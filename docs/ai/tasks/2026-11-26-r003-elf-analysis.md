@@ -1,8 +1,8 @@
 # R003 ELF 抽出・解析
 
-**Status**: 進行中（対象 ELF の公開情報を確定。実抽出はブロック中）
+**Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: ISO 受領後に ELF を抽出しセグメント/シンボル/リエロカを解析
+**Next Action**: Ghidra/Capstone で MIPS 命令種別と SCE 呼び出しを計数し R004 へ渡す
 
 ## 意図 / 背景
 
@@ -15,6 +15,19 @@ PS2 版の実行コード（EE 側 ELF と IOP 側モジュール）を特定し
 - 対象 EXE の **EXE date は 2007-01-22、Version 1.00**（redump disc 44595）。通常版・廉価版で同一ディスクハッシュ扱い（R002）。
 - PS2 製品版 ELF は一般に**シンボル stripped**（PS2Recomp の推奨ワークフローが「retail or stripped games」向けに Ghidra 経由を推奨していること、Vanguard 実証で ELF symbols 0・SCE シンボル DB 経由で 485 関数を取得した報告がこれに該当）。本タイトルでも stripped 前提で計画する。
 - PS2 ELF は EE 側（R5900）コードに加え、IOP 側 IRX モジュールを内包する構成が一般的。PS2Recomp は `ps2xIOP` で R3000A IRX を実行し generic HLE fallback を持つ。
+
+### 実測（ISO 受領後・2026-11-26）
+
+- 実行ファイル: `/SLPM_666.60`、サイズ `2,082,224` bytes。`SYSTEM.CNF` の `BOOT2 = cdrom0:\SLPM_666.60;1` と一致。
+- ELF: 32-bit little-endian MIPS、`e_type=2`（EXEC）、`e_machine=8`、entry `0x00100008`、flags `0x20924000`。
+- Program header 2 個:
+  - PHDR0: offset `128`、vaddr/paddr `0x00100000`、filesz `2,081,664`、memsz `2,732,288`、flags `RWX`。
+  - PHDR1: offset `2,081,792`、vaddr/paddr `0x0039b100`、filesz `0`、memsz `0`、flags `RW`。
+- Section table は 8 個あるが、通常 ELF の `.symtab` / `.strtab` 相当の明確なシンボル表は観測できない。`hstrtab` / `shstrtab` と名乗る領域はあるが、retail stripped 前提で扱う。
+- 文字列抽出で確認した SCE ライブラリ参照: `PsIIlibgraph3100`、`PsIIlibdma`、`PsIIlibkernl3100`、`PsIIlibcdvd`、`PsIIlibmc`、`PsIIlibdbc`、`PsIIlibpad2`。
+- 文字列抽出で確認した IOP 起動参照: `cdrom0:\MODULES\IOPRP310.IMG;1`。ISO 内に対応ファイル `/modules/ioprp310.img` が存在。
+- `/modules/module.pak` も ELF ヘッダを持つ。IOP 側モジュール群の一部として R003 後続で解析する。
+- 文字列に `GetFreeFARCBurstInfo No WORK!!` があり、R006 の `FARC` アーカイブと実行コードの関連を示唆する。
 
 ### 実施手順（ISO 受領後）
 
@@ -33,7 +46,10 @@ PS2 版の実行コード（EE 側 ELF と IOP 側モジュール）を特定し
 ## Verification
 
 - redump の EXE date / Version 情報を取得済み。PS2Recomp の stripped 前提と Ghidra 手順は README・issue #351 で確認済み。
-- 未実施: 実 ELF の抽出と解析（**ISO パス未受領**）。
+- `docs\ai\tmp\pycdlib_probe.py` で `/SLPM_666.60` を `scratch\extracted\SLPM_666.60` へ抽出。
+- `docs\ai\tmp\elf_probe.py` で ELF ヘッダ・program header・section table を解析し `scratch\elf_probe_report.txt` に保存。
+- `docs\ai\tmp\elf_strings.py` で ASCII 文字列 8,137 件を抽出し、SCE ライブラリ参照と IOPRP 起動参照を確認。
+- 未実施: Ghidra/Capstone による命令種別集計、リエロカ詳細、関数一覧、SCE 呼び出しの完全列挙。
 
 ## 完了時 Memory Bank 操作
 

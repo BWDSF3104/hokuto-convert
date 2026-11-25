@@ -3,9 +3,10 @@
 ## ISO・BIOS の扱い
 
 - 原作 ISO・PS2 BIOS・抽出素材はリポジトリに含めない（`external/` は .gitignore 対象）。
-- **ISO パスは未受領**（2026-11-26 時点）。受領後に本ファイルへ実際のパスを記録し、以後の解析はそこだけを読む。
-- 待受（ユーザーが指定するまでの暫定）: `S:\Documents\Kilo_Commons\HokutoConvert\external\`
-- ISO をリポジトリ内へコピーしない。解析スクリプトは引数で ISO パスを受け取る設計にする。
+- ISO パス（ユーザー提供・2026-11-26 受領）: `D:\ISO Files\PS2\HOKUTONOKEN.ISO`
+- 実測: SHA-1 `A0392092A456A9C1A6373AE174138C48DCB471CA`、MD5 `8C53697ACC3B0E63ED055938BE85649B`、CRC-32 `0xa77eedb6`、サイズ `4610785280`、セクタ数 `2251360`。redump 公称値と一致。
+- ISO をリポジトリ内へコピーしない。解析スクリプトは引数で ISO パスを受け取る。抽出物は `scratch/extracted/`（gitignore 対象）にのみ置く。
+- 待受（旧・未使用）: `S:\Documents\Kilo_Commons\HokutoConvert\external\`
 
 ## redump 公称値（正典・disc 44595・2026-03-26 更新時点）
 

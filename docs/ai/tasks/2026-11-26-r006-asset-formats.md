@@ -1,8 +1,8 @@
 # R006 アセット形式の調査
 
-**Status**: 進行中（既存ツールと既知形式を確定。ISO 実測はブロック中）
+**Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: ISO 受領後にファイルヘッダを実測して素材形式一覧を作成
+**Next Action**: PALH / TEXH / FARC / VAGP / SDRV / SMLT の内部構造を解析し、抽出・再エンコード仕様を作る
 
 ## 意図 / 背景
 
@@ -25,6 +25,26 @@
 | 動画 | PSS（PS2 動画） | DVD 特典・演出で使われている可能性（未確認） |
 | モデル/2D | 独自アーカイブ（`.MB/.MH` 等が他タイトルで知られる） | **本タイトルが使用するかは未確認** |
 
+### 実測（ISO 受領後・2026-11-26）
+
+- 主要アーカイブ: `/data/hk_i.idx`（6,688 bytes）と `/data/hk_b.bin`（611,346,432 bytes）。
+- `hk_i.idx` は `FARC` magic、version `1`、category count `18`、参照先ファイル名 `hk_b.bin` を持つ索引。
+- `hk_b.bin` の先頭は `PALH` magic。内部に `Hokuto for Atomiswave. ARC System Works co.` 文字列が複数現れる。
+- 索引カテゴリと観測件数:
+  - `GICH`: 385 件。ヘッダ内訳は `PALH` 171、`TEXH` 11、`FARC` 192、`VAGP` 11。
+  - `GIBG`: 72 件。`PALH` 37、`FARC` 35。
+  - `GICP`: 146 件。`FARC` 74、`PALH` 72。
+  - `GIOT`: 4 件。`FARC` 3、`PALH` 1。
+  - `GIFT`: 2 件。`FARC` 2。
+  - `GISY`: 4 件。`0xfdff0000` 2、`SDRV` 1、`SMLT` 1。
+  - `GIS2`: 92 件。`PALH` 47、`FARC` 45。
+  - `GIBM`: 21 件。先頭 4 bytes が 0 始まりのデータが中心。
+  - `GIVC`: 20 件。`FARC` 11、`VAGP` 9。
+  - `GISE`: 3 件。`VAGP` 2、`FARC` 1。
+  - `GIOB`、`GICN`、`GIBU`、`GIS1`、`GIIT`、`GIMS`、`GIEF`、`GIET` は索引上の件数 0。
+- 外部参照: ResHax の同タイトル BIN/IDX 依頼スレッドと、UniPyX commit `fe78d9165756c161b4a5438fe166ede540ae1f9f` に「Hokuto No Ken IDX+BIN」抽出ロジックが追加されている。UniPyX のロジックは `FARC` 索引からカテゴリ別 offset/size を読み、`hk_b.bin` から `PALH` / `TEXH` / `FARC` 等を判別する。
+- 素材名: 索引にはカテゴリタグのみがあり、ファイル名らしき文字列は `hk_b.bin` 参照名以外には観測できない。ResHax の回答でも「there aren't any more filenames than folder names」とされている。
+
 ### リード（未確認・調査価値あり）
 
 - PS2Recomp 側に **GIFtag**（PS2 の画像タグコンテナ）解析の修正コミットがある（#384・2026-10-23「treat FLG=3 like IMAGE everywhere a GIFtag is parsed」）。本タイトルの画像が GIFtag 系であれば、PS2Recomp 経路で既存の扱いを流用できる可能性がある。**未確認**
@@ -34,7 +54,11 @@
 ## Verification
 
 - `joacolns/psretrox`（および fork）の README で「paused / not under active development」と機能一覧を確認。報道（gamersky 2025-04）で進捗約 8% を確認。
-- 未実施: ISO 内ファイル一覧とヘッダ実測（**ISO パス未受領**）。
+- `docs\ai\tmp\pycdlib_probe.py` で ISO 内ファイル一覧とサイズを取得。
+- `docs\ai\tmp\asset_probe.py` で主要ファイルの先頭 64 bytes を取得し、`FARC` / `PALH` / `RESET` / ELF / ICO を確認。
+- `docs\ai\tmp\hk_asset_index.py` で `hk_i.idx` のカテゴリ索引と `hk_b.bin` のヘッダ分類を集計し、`scratch\hk_asset_index_report.txt` に保存。
+- `reshax.com/topic/19255-ps2-hokuto-no-ken-shinpan-no-sousousei-kengou-retsuden-hk_bbin-hk_iidx` と `github.com/smiRaphi/UniPyX/commit/fe78d9165756c161b4a5438fe166ede540ae1f9f` を取得し、既存抽出ロジックを確認。
+- 未実施: `PALH` / `TEXH` / `FARC` / `VAGP` / `SDRV` / `SMLT` のペイロード詳細、素材名対応、音声/動画形式の確定。
 
 ## 完了時 Memory Bank 操作
 

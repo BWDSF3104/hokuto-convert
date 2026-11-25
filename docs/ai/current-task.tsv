@@ -1,7 +1,6 @@
 task_file	status	next_action
-docs/ai/tasks/2026-11-26-hokuto-research-phase.md	進行中	ユーザー判断待ち: (1) ISO パス指定 (2) 方式D評価の可否 (3) Phase 06 実装開始指示。ISO 受領後に R002/R003/R004/R006 実測 → R010 方式確定
-docs/ai/tasks/2026-11-26-r002-iso-analysis.md	進行中	ユーザーの ISO パス受領後、redump 公称ハッシュと照合してディスク構造を解析
-docs/ai/tasks/2026-11-26-r003-elf-analysis.md	進行中	ISO 受領後に ELF を抽出しセグメント/シンボル/リエロカを解析
+docs/ai/tasks/2026-11-26-hokuto-research-phase.md	進行中	R002 完了。次は R003 の Ghidra/Capstone 解析、R004 の命令対応率測定、R006 のペイロード詳細解析。ユーザー判断待ち: 方式D評価の可否と Phase 06 実装開始指示
+docs/ai/tasks/2026-11-26-r003-elf-analysis.md	進行中	Ghidra/Capstone で MIPS 命令種別と SCE 呼び出しを計数し R004 へ渡す
 docs/ai/tasks/2026-11-26-r004-instruction-coverage.md	進行中	ISO 受領後に ps2xRecomp をビルドし ELF に対して decode 失敗を計数
-docs/ai/tasks/2026-11-26-r006-asset-formats.md	進行中	ISO 受領後にファイルヘッダを実測して素材形式一覧を作成
+docs/ai/tasks/2026-11-26-r006-asset-formats.md	進行中	PALH / TEXH / FARC / VAGP / SDRV / SMLT の内部構造を解析し、抽出・再エンコード仕様を作る
 docs/ai/tasks/2026-11-26-r010-architecture-decision.md	進行中	ISO 依存の R002〜R004/R006 完了後に方式を確定。現時点は暫定案
