@@ -37,10 +37,12 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - 対象: `/SLPM_666.60` の executable PT_LOAD。offset `128`、vaddr `0x00100000`、filesz `2,081,664`、語数 `520,416`。
 - Capstone MIPS32 little-endian での語単位試行: decoded `436,060`、invalid `84,356`。invalid にはデータ領域・R5900 独自命令・Capstone 未対応命令が混在するため、この値を PS2Recomp の decode 失敗率と同一視しない。
 - 上位 mnemonic: `nop` 61,671、`addiu` 55,611、`jal` 35,433、`lui` 29,261、`lw` 25,146、`sw` 22,226、`mtc1` 18,477、`lwc1` 14,379、`swc1` 12,565、`b` 11,325。
-- 主要 primary opcode: `0x00` 148,260、`0x09` 55,611、`0x11` 46,731（COP1）、`0x03` 35,433（jal）、`0x0f` 29,866、`0x23` 25,146（lw）、`0x2b` 22,226（sw）、`0x1e` 10,447、`0x1f` 10,422、`0x37` 9,023、`0x3f` 7,641。
+- 主要 primary opcode（PS2Recomp の `instructions.h` 定数で読み替えた値）: `0x00` SPECIAL 148,260、`0x09` ADDIU 55,611、`0x11` COP1/FPU 46,731、`0x03` JAL 35,433、`0x0f` LUI 29,866、`0x23` LW 25,146、`0x2b` SW 22,226、`0x1e` LQ 10,447、`0x1f` SQ 10,422、`0x37` LD 9,023、`0x3f` SD 7,641、`0x10` COP0 3,369、`0x1c` MMI 444、`0x12` COP2/VU0 macro 748、`0x32` LWC2 474、`0x3a` SWC2 508、`0x36` LDC2/LQC2 76、`0x3e` SDC2/SQC2 56。
 - COP1 系は `mtc1` 18,477、`lwc1` 14,379、`swc1` 12,565、`cvt.s.w` 4,310、`add.s` 3,902、`sub.s` 2,616、`mul.s` 2,125、`div.s` 1,619 など多く、FPU 依存が高い。
-- `syscall` 348、`swc2` 508、`lwc2` 474 が観測され、VU0/COP2 関連または独自 COP2 使用の可能性を示す。
-- `0x1e` / `0x1f` の大量出現は R5900 独自命令（MMI/VU0 macro 系）の可能性が高いが、Capstone の mnemonic だけでは確定できない。PS2Recomp の decode 結果で確定する。
+- COP2/VU0 関連は primary `0x12` 748、`0x32` 474、`0x3a` 508、`0x36` 76、`0x3e` 56。COP2 format 内訳では `0x0c` 544 が最多。
+- MMI primary `0x1c` は 444。MMI function 内訳は `0x01` 45、`0x20` 45、`0x09` 43、`0x02` 34、`0x29` 32、`0x28` 30 など。
+- `syscall` 348 が観測され、SCE syscall stub が必要になる下限の目安になる。
+- `0x1e` / `0x1f` は PS2Recomp 側では LQ/SQ として扱われ、大量に存在する。MMI/VU0 macro 系とは別枠で扱う必要がある。
 
 ### 本タイトル特有の不確実性（未実測）
 
