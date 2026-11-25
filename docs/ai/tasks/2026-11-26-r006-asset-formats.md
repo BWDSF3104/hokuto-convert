@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: nested FARC subtable の offset/size pair が指す GIRP/GIRT/GIRA/GIDC/GIDS/GIDK/GISE/GISV データ本体を解析し、抽出・再エンコード仕様を確定する。
+**Next Action**: GIRP の subtable pair が parent FARC header を指す理由を解析し、GIRT/GIRA/GIDC/GIDS/GISE の data body 形式を確定する。
 
 ## 意図 / 背景
 
@@ -87,6 +87,11 @@
 - child payload のサブテーブルは `tag + u32 count + (count + 1) 個の u32 offset/u32 size pair` として読める sample が大半。例: `GIRT count=1 pairs=2` 319 件、`GIRA count=1 pairs=2` 317 件、`GIRP count=1 pairs=2` 308 件、`GIDC count=1 pairs=2` 170 件、`GIDS count=0 pairs=1` 86 件、`GIDS count=1 pairs=2` 73 件、`GIDK count=1 pairs=2` 38 件、`GISE count=0 pairs=1` 28 件、`GIEC count=0 pairs=1` 19 件。
 - 複数素材を持つ sample: `GIRP/GIRT/GIRA count=2 pairs=3` 各 19 件、`GIDC count=3 pairs=4` 19 件。`GISV` は `count=75..117 pairs=76..118` が多く、音声/ボイス索引の可能性が高い。
 - pair 末尾は terminator/予約領域の可能性が高いが、意味は未確定。
+- `docs\ai\tmp\hk_nested_farc_data_samples.py` で subtable pair の offset を parent `FARC` entry の data offset から解決し、`scratch\hk_nested_farc_data_samples.txt` に data body sample を保存した。
+- `GIRT` の offset `0x00000800` は nested `FARC` を指し、その中に `GIRP` / `GIRT` / `GIRA` / `GIDC` / `GIDS` の child table がある sample を確認。
+- `GIRA` / `GIDC` / `GIDS` / `GISE` の offset は raw data を指し、`GIRA` は 16-bit 相当の連続データ、`GIDC` / `GIDS` / `GISE` はテーブルまたは圧縮/索引データのような混在データに見える。
+- `GIRP` の subtable pair offset `0x00000000` は parent `FARC` header 自体を指す sample が多く、`GIRP` の offset/size pair は palette 本体の位置ではなく別意味（親 FARC 参照、または palette table の base）である可能性が高い。
+- `GIPS` の data body には `SPSR` に似た tag と 16-bit 相当の値が混在し、sprite/palette/animation parameter 系の候補。
 
 ### リード（未確認・調査価値あり）
 
@@ -106,6 +111,7 @@
 - `docs\ai\tmp\hk_nested_farc_children.py` で nested FARC child entry の tag/size/flags を集計し、`scratch\hk_nested_farc_children_report.txt` に保存。合格: `GIRT` 339、`GIRP` 338、`GIRA` 337、`GIDC` 189、`GIDS` 159、flags すべて 0 を確認。
 - `docs\ai\tmp\hk_nested_farc_child_samples.py` で child payload sample を dump し、`scratch\hk_nested_farc_child_samples.txt` に保存。合格: child payload 先頭に `tag + count` のサブテーブルがある sample を確認。
 - `docs\ai\tmp\hk_nested_farc_subtables.py` で child payload のサブテーブル形状を集計し、`scratch\hk_nested_farc_subtables_report.txt` に保存。合格: 大半が `count + 1` 個の offset/size pair 構造であることを確認。
+- `docs\ai\tmp\hk_nested_farc_data_samples.py` で subtable pair の data body sample を取得し、`scratch\hk_nested_farc_data_samples.txt` に保存。合格: `GIRT` が nested `FARC` を指す sample、`GIRA` / `GIDC` / `GIDS` / `GISE` が raw data を指す sample、`GIRP` が parent `FARC` header を指す sample を確認。
 - 未実施: `TEXH` の詳細サンプル（11 件）、nested FARC の GIRP/GIRT/GIRA/GIDC/GIDS/GIDK/GISE/GISV の field 意味確定、音声/動画の完全変換、GIBM 形式特定、素材名対応表。
 
 ## 完了時 Memory Bank 操作
