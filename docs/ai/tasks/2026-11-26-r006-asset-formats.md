@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: PALH / TEXH / FARC / VAGP / SDRV / SMLT の内部構造を解析し、抽出・再エンコード仕様を作る
+**Next Action**: nested FARC の GIRP/GIRT/GIRA/GISV 子表と PALH/TEXH/VAGp/SDRV/SMLT の field 意味を確定し、抽出・再エンコード仕様を作る。GIBM の 0x0000 系データと fdff0000 索引の役割を特定する。
 
 ## 意図 / 背景
 
@@ -45,6 +45,35 @@
 - 外部参照: ResHax の同タイトル BIN/IDX 依頼スレッドと、UniPyX commit `fe78d9165756c161b4a5438fe166ede540ae1f9f` に「Hokuto No Ken IDX+BIN」抽出ロジックが追加されている。UniPyX のロジックは `FARC` 索引からカテゴリ別 offset/size を読み、`hk_b.bin` から `PALH` / `TEXH` / `FARC` 等を判別する。
 - 素材名: 索引にはカテゴリタグのみがあり、ファイル名らしき文字列は `hk_b.bin` 参照名以外には観測できない。ResHax の回答でも「there aren't any more filenames than folder names」とされている。
 
+### 実測（ペイロードヘッダ・2026-11-26）
+
+- `docs\ai\tmp\hk_asset_payload.py` で `hk_i.idx` 経由のサンプル先頭 256 bytes を取得し、`scratch\hk_asset_payload_report.txt` に保存した。
+- `PALH`:
+  - 先頭 4 bytes `PALH`、続く u32 がヘッダ/テーブルサイズらしき値。例: `0x000001a0`、`0x00000040`、`0x000005b0`。
+  - 次の u32 は多くのサンプルで `1`。
+  - 0x40 付近に `Hokuto for Atomiswave. ARC System Works co.` 文字列が繰り返し現れる。パレットデータ本体とは別にメタ/署名領域がある可能性が高い。
+- nested `FARC`:
+  - 先頭 4 bytes `FARC`、version `1`、category count、skip。例: `count=3 skip=3`、`count=2 skip=2`、`count=1 skip=108`。
+  - 直後に category offset 配列があり、各 child は 4-byte tag + u32 offset + u32 size + u32 flags のように見える。
+  - 観測 child tag: `GIRP`、`GIRT`、`GIRA`、`GISV`。`GIRP` は palette 系、`GIRT` は texture 系、`GIRA` は animation/alpha? 系、`GISV` は sound/voice 系の候補だが未確定。
+  - nested FARC 内にも `null` 文字列や `Hokuto for Atomiswave...` 文字列が現れる。
+- `VAGp`:
+  - 先頭 4 bytes `VAGp`。PS2 VAG/SPU2 音声ヘッダと整合する。
+  - サンプルにファイル名らしき文字列が埋め込まれている: `KN_APP_00_04.wav`、`click.aif`。
+  - 音声素材はカテゴリ `GIVC`、`GISE`、一部 `GICH` に存在。
+- `SDRV`:
+  - 先頭 4 bytes `SDRV`。例: `fields=['0x00010002', '0x00009060']`。
+  - 内部に `GM`、`2000,(C)SEGA ENTERPRISES`、`2000.07.11:Y.Kas...` 等の文字列があり、SEGA 側音声/データメタの可能性が高い。
+- `SMLT`:
+  - 先頭 4 bytes `SMLT`。例: `fields=['0x00000002', '0x00000006']`。
+  - 内部に `SPSR` tag が複数現れ、サンプルごとに offset/size/flags のような 16-byte 構造が見える。
+- `0xfdff0000`:
+  - `GISY` の一部で観測。直後に `GISY`、`GISE`、`GIFT` などの tag と index が並ぶ索引テーブルに見える。
+  - 圧縮データというより、カテゴリ内サブ索引またはリソーステーブルの可能性が高い。
+- `GIBM`:
+  - 先頭 4 bytes が `00000000`、`00000d00`、`0000ffff` 等のデータが中心。
+  - 16-bit signed のような値が連続し、モデル/アニメーション/テーブルデータの可能性が高い。現時点では形式未確定。
+
 ### リード（未確認・調査価値あり）
 
 - PS2Recomp 側に **GIFtag**（PS2 の画像タグコンテナ）解析の修正コミットがある（#384・2026-10-23「treat FLG=3 like IMAGE everywhere a GIFtag is parsed」）。本タイトルの画像が GIFtag 系であれば、PS2Recomp 経路で既存の扱いを流用できる可能性がある。**未確認**
@@ -58,7 +87,8 @@
 - `docs\ai\tmp\asset_probe.py` で主要ファイルの先頭 64 bytes を取得し、`FARC` / `PALH` / `RESET` / ELF / ICO を確認。
 - `docs\ai\tmp\hk_asset_index.py` で `hk_i.idx` のカテゴリ索引と `hk_b.bin` のヘッダ分類を集計し、`scratch\hk_asset_index_report.txt` に保存。
 - `reshax.com/topic/19255-ps2-hokuto-no-ken-shinpan-no-sousousei-kengou-retsuden-hk_bbin-hk_iidx` と `github.com/smiRaphi/UniPyX/commit/fe78d9165756c161b4a5438fe166ede540ae1f9f` を取得し、既存抽出ロジックを確認。
-- 未実施: `PALH` / `TEXH` / `FARC` / `VAGP` / `SDRV` / `SMLT` のペイロード詳細、素材名対応、音声/動画形式の確定。
+- `docs\ai\tmp\hk_asset_payload.py` でサンプルペイロード先頭 256 bytes を取得し、`scratch\hk_asset_payload_report.txt` に保存。合格: `PALH`、nested `FARC`、`VAGp`、`SDRV`、`SMLT`、`0xfdff0000`、`GIBM` の先頭構造を観測。
+- 未実施: `TEXH` の詳細サンプル（索引では 11 件）、nested FARC の GIRP/GIRT/GIRA/GISV の field 意味確定、音声/動画の完全変換、GIBM 形式特定、素材名対応表。
 
 ## 完了時 Memory Bank 操作
 
