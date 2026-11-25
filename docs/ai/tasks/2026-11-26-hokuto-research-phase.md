@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: R004 の 192 件 unresolved JR/JALR と除外候補 8 関数の境界を解析し、PS2Recomp TOML の jump_tables / entry_points / patches で正規化できるか確定する。並行して R003 の Ghidra/Capstone SCE call 解析、R006 の nested FARC/PALH/TEXH/VAGp/SDRV/SMLT/GIBM field 意味を確定し、R010 方式確定へ反映する。
+**Next Action**: R004 の手動 jump_tables 実験、R004 の CD パス処理失敗解析、R006 の nested FARC subtable field 意味確定、R010 方式確定へ進む。
 
 ## 意図 / 背景
 

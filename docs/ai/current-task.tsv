@@ -1,6 +1,6 @@
 task_file	status	next_action
-docs/ai/tasks/2026-11-26-hokuto-research-phase.md	進行中	R004 の 192 件 unresolved JR/JALR と除外候補 8 関数の境界を解析し、PS2Recomp TOML の jump_tables / entry_points / patches で正規化できるか確定する。並行して R003 の Ghidra/Capstone SCE call 解析、R006 の nested FARC/PALH/TEXH/VAGp/SDRV/SMLT/GIBM field 意味を確定し、R010 方式確定へ反映する。
+docs/ai/tasks/2026-11-26-hokuto-research-phase.md	進行中	R004 の手動 jump_tables 実験、R004 の CD パス処理失敗解析、R006 の nested FARC subtable field 意味確定、R010 方式確定へ進む。
 docs/ai/tasks/2026-11-26-r003-elf-analysis.md	進行中	Ghidra/Capstone で SCE 呼び出し・syscall 番号・関数境界を確定する。PS2Recomp analyzer は SCE symbol match 423 件と stubs/entry_points を生成済みだが、syscall 番号は生成コードで 0x0000 のまま。
-docs/ai/tasks/2026-11-26-r004-instruction-coverage.md	進行中	手動 jump_tables で sub_00270A50 / sub_00242E80 / sub_001330A0 の indirect branch を解決できるか評価する。L2/L3 は ps2_runtime と ps2x_tests の MSVC ビルド失敗でブロック中。
+docs/ai/tasks/2026-11-26-r004-instruction-coverage.md	進行中	手動 jump_tables 実験と \DATA\....;1 付近の CD パス処理失敗を解析する。
 docs/ai/tasks/2026-11-26-r006-asset-formats.md	進行中	nested FARC subtable の offset/size pair が指す GIRP/GIRT/GIRA/GIDC/GIDS/GIDK/GISE/GISV データ本体を解析し、抽出・再エンコード仕様を確定する。
 docs/ai/tasks/2026-11-26-r010-architecture-decision.md	進行中	ISO 依存の R002〜R004/R006 完了後に方式を確定。現時点は暫定案

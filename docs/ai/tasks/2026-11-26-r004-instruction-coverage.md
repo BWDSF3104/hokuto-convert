@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: 手動 jump_tables で sub_00270A50 / sub_00242E80 / sub_001330A0 の indirect branch を解決できるか評価する。L2/L3 は ps2_runtime と ps2x_tests の MSVC ビルド失敗でブロック中。
+**Next Action**: 手動 jump_tables 実験と \DATA\....;1 付近の CD パス処理失敗を解析する。
 
 ## 意図 / 背景
 
@@ -76,7 +76,7 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `ps2_analyzer.exe` をビルドし、`scratch\ps2recomp_analyzer.toml` を生成した。embedded SCE symbol DB から 423 件の SCE SDK symbol match を発見し、292 関数を rename、131 関数を追加した。entry point は `_start`、entry call は `_InitSys`、`sub_001029E0`、`sub_001234D0`。
 - analyzer TOML に 8 関数 skip、`single_file_output = true`、`output_worker_threads = 1`、`patch_syscalls = true` を適用して再実行した結果: Functions processed `5613`、recompiled `5446`、stubs `159`、skipped `8`、decode failures `0`、Additional entrypoints `66579`、Indirect fallback promotions `186`（fallback entries `41632`）、Unhandled instructions `0`、Warnings `186`、Errors `0`。
 - analyzer 適用で control-flow warning は 192 から 186 に減少したが、promoted 上位関数は同じ。`jump_tables` の自動生成は analyzer TOML に含まれず、手動 jump table 解決は未実施。
-- `ps2_runtime` ターゲットの MSVC ビルドも失敗。L2/L3 は KI-20261126-05 でブロック中。
+- `ps2_runtime` / `ps2x_tests` / `ps2EntryRunner` は `scratch/vendor/PS2Recomp` への MSVC 互換最小パッチでビルド成功。L2 は `ps2x_tests` 523/523 合格。L3 は `ps2EntryRunner.exe` が本 ELF を load し、entry `0x100008` 実行、IOP module.pak 読み込み、GS 初期化、`\DATA\HK_I.IDX;1` 検索成功まで到達。その後 `\DATA\....;1` で Unicode マッピングエラー。
 - 生成物: `scratch\ps2recomp_out\ps2_recompiled_functions.cpp` 113,089,673 bytes、`register_functions.cpp` 10,599,470 bytes。除外版は `scratch\ps2recomp_out_skip\`、追加除外版は `scratch\ps2recomp_out_skip2\` に生成。
 
 ### 本タイトル特有の不確実性（未実測）
@@ -94,14 +94,17 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `ps2_recomp.exe scratch/ps2recomp_hokuto_skip.toml` 実行成功。合格: stdout を `scratch\ps2recomp_stdout_skip.txt` に保存、decode failures `0`、Unhandled instructions `1`、warnings `192`。
 - `ps2_recomp.exe scratch/ps2recomp_hokuto_skip2.toml` 実行成功。合格: stdout を `scratch\ps2recomp_stdout_skip2.txt` に保存、decode failures `0`、Unhandled instructions `0`、warnings `192`、errors `0`。
 - `output_worker_threads = 4` 版では combined output completion queue 内部エラー。詳細は `docs\ai\known-issues\KI-20261126-06-ps2recomp-output-worker-queue-error.md`。
-- `cmake --build scratch/build/PS2Recomp --config Release --target ps2x_tests` は失敗。失敗箇所: `ps2xRuntime/src/lib/gs/gs_cpu_backend.cpp` の `__attribute__((always_inline))` が MSVC で解釈できず 100 エラー超。詳細は `docs\ai\known-issues\KI-20261126-05-ps2recomp-tests-msvc-build-failure.md`。
+- `cmake --build scratch/build/PS2Recomp --config Release --target ps2x_tests` は MSVC 互換パッチ適用後に成功。合格: `scratch\build\PS2Recomp\ps2xTest\Release\ps2x_tests.exe` 生成。詳細は `docs\ai\known-issues\KI-20261126-05-ps2recomp-tests-msvc-build-failure.md`。
 - `docs\ai\tmp\ps2recomp_control_flow_parse.py` で `scratch\ps2recomp_stdout_skip2.txt` の control-flow warning を集計し、`scratch\ps2recomp_control_flow_summary.txt` に保存。合格: warnings `192`、unique functions `96`、promoted `42192`。
 - `cmake --build scratch/build/PS2Recomp --config Release --target ps2_analyzer` 成功。合格: `scratch\build\PS2Recomp\ps2xAnalyzer\Release\ps2_analyzer.exe` 生成。
 - `ps2_analyzer.exe scratch/extracted/SLPM_666.60 scratch/ps2recomp_analyzer.toml` 成功。合格: `scratch\ps2recomp_analyzer.toml` と `scratch\ps2recomp_analyzer_stdout.txt` を生成。SCE symbol match 423 件を `scratch\ps2_analyzer_stdout_summary.txt` に保存。
 - `ps2_recomp.exe scratch/ps2recomp_analyzer_skip.toml` 成功。合格: `scratch\ps2recomp_stdout_analyzer_skip.txt` に decode failures `0`、Unhandled instructions `0`、Warnings `186`、Errors `0` を保存。
 - `docs\ai\tmp\ps2recomp_control_flow_parse.py scratch/ps2recomp_stdout_analyzer_skip.txt scratch/ps2recomp_control_flow_summary_analyzer_skip.txt` 成功。合格: warnings `186`、promoted `41632`。
-- `cmake --build scratch/build/PS2Recomp --config Release --target ps2_runtime` 失敗。失敗箇所: `ps2xRuntime/src/lib/gs/gs_cpu_backend.cpp` と `ps2xRuntime/src/lib/gs/ps2_gs_memory.cpp` の MSVC 非互換。詳細は `docs\ai\known-issues\KI-20261126-05-ps2recomp-tests-msvc-build-failure.md`。
-- 未実施: `ps2x_tests` 実行、生成 C++ の MSVC ビルド、runtime 起動、PCSX2 との L3 比較、`jump_tables` による control-flow 解決実験。
+- `cmake --build scratch/build/PS2Recomp --config Release --target ps2_runtime` は MSVC 互換パッチ適用後に成功。合格: `scratch\build\PS2Recomp\ps2xRuntime\Release\ps2_runtime.lib` 生成。詳細は `docs\ai\known-issues\KI-20261126-05-ps2recomp-tests-msvc-build-failure.md`。
+- `ps2x_tests.exe` を cwd `scratch/vendor/PS2Recomp` で実行。合格: `scratch\ps2x_tests_vendor_cwd.txt` に Total Tests `523`、Passed `523`、Failed `0`。
+- `cmake --build scratch/build/PS2Recomp --config Release --target ps2EntryRunner` は `/bigobj` 追加後に成功。合格: `scratch\build\PS2Recomp\ps2xRuntime\Release\ps2EntryRunner.exe` 生成。
+- `ps2EntryRunner.exe scratch/extracted/SLPM_666.60` を CD 風配置で実行。合格: `scratch\ps2EntryRunner_run2.txt` に ELF load、entry `0x100008` 実行、IOP module.pak 読み込み、GS 初期化、`\DATA\HK_I.IDX;1` 検索成功を保存。失敗点: `\DATA\....;1` で Unicode マッピングエラー。
+- 未実施: PCSX2 との L3 比較、`jump_tables` による control-flow 解決実験、`\DATA\....;1` 以降の CD パス処理修正。
 
 ## 完了時 Memory Bank 操作
 

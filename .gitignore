@@ -23,3 +23,6 @@ vendor/**/build/
 # IDE
 .vs/
 .vscode/
+
+# 実行時生成
+imgui.ini
