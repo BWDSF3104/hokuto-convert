@@ -26,6 +26,11 @@ PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉�
 - C++ 実装開始後（Phase 06〜）: CMake/Ninja の build・`ctest`。具体的なプリセット名は Phase 06 開始時に確定して本ファイルへ追記する。
 - 決定論性テスト（Phase 08）: 同一初期状態＋同一入力列で状態ハッシュ一致を検証。合格まで対戦の本実装を進めない。
 
+## 実行環境・ビルド運用（本プロジェクト固有）
+
+- PCSX2 を調査に使う場合は、ローカルエージェントが GPU を占有しているため GPU アクセラレーションやハードウェアレンダリングを有効にしない。CPU/software レンダリングで動作させる。詳細: `docs/ai/decisions/2026-11-26-pscx2-cpu-only-and-background-rebuild.md`。
+- PS2Recomp や `ps2EntryRunner` の再ビルド、runner 実行のような長時間コマンドは foreground で待たず、Kilo の `background_process` で実行する。完了が必要なビルド・テストは `monitor` を使い、ログは `scratch/` に保存する。詳細: `docs/ai/decisions/2026-11-26-pscx2-cpu-only-and-background-rebuild.md`。
+
 ## 記録の規約（本プロジェクト固有）
 
 - 調査タスクは R001〜R010 に対応する `docs/ai/tasks/` のタスクファイル 1 本ずつ。統合結果と方式選定は `docs/RESEARCH_RESULTS.md`。
