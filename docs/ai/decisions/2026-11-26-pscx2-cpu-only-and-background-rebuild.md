@@ -7,7 +7,8 @@
 ## 決定
 
 - PCSX2 を調査に使う場合は、GPU アクセラレーションやハードウェアレンダリングを有効にしない。CPU/software レンダリングで動作させる。
-- PS2Recomp や `ps2EntryRunner` の再ビルド、runner 実行のような長時間コマンドは foreground で待たず、Kilo の `background_process` で実行する。完了が必要なビルド・テストは `monitor` を使い、ログは `scratch/` に保存する。
+- PS2Recomp や `ps2EntryRunner` の再ビルド、runner 実行のような長時間コマンドは foreground で待たず、Kilo の `background_process` で実行する。ビルド待機が目的にならないよう、通常は `start` で開始し、監視で止まらない。完了確認は後で `status` / `logs` / ログファイルで行う。
+- ユーザーが示した「やり方の指示」は、その場限りではなく `docs/ai/decisions/` に記録し、`AGENTS.md` から導線化する。
 
 ## 背景
 
@@ -26,11 +27,13 @@
 
 ### 長時間ビルド・実行
 
-- 完了が必要なビルドは `background_process` の `monitor` で実行する。例:
+- 長時間ビルドは `background_process` の `start` で開始し、エージェントは他の調査を続ける。例:
 
 ```powershell
 cmake --build scratch/build/PS2Recomp --config Release --target ps2EntryRunner > scratch\build_ps2EntryRunner.log 2>&1
 ```
+
+- `monitor` は「ビルドが終わるまで待つ」目的では使わない。待機時間を作らない。完了確認は `status` / `logs` / `scratch\build_ps2EntryRunner.log` を後で見る。
 
 - runner 実行はログを一意なファイルへ保存する。例:
 

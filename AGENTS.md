@@ -29,7 +29,8 @@ PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉�
 ## 実行環境・ビルド運用（本プロジェクト固有）
 
 - PCSX2 を調査に使う場合は、ローカルエージェントが GPU を占有しているため GPU アクセラレーションやハードウェアレンダリングを有効にしない。CPU/software レンダリングで動作させる。詳細: `docs/ai/decisions/2026-11-26-pscx2-cpu-only-and-background-rebuild.md`。
-- PS2Recomp や `ps2EntryRunner` の再ビルド、runner 実行のような長時間コマンドは foreground で待たず、Kilo の `background_process` で実行する。完了が必要なビルド・テストは `monitor` を使い、ログは `scratch/` に保存する。詳細: `docs/ai/decisions/2026-11-26-pscx2-cpu-only-and-background-rebuild.md`。
+- PS2Recomp や `ps2EntryRunner` の再ビルド、runner 実行のような長時間コマンドは foreground で待たず、Kilo の `background_process` の `start` で開始する。監視で待機せず、完了確認は後で `status` / `logs` / `scratch/` のログで行う。詳細: `docs/ai/decisions/2026-11-26-pscx2-cpu-only-and-background-rebuild.md`。
+- ユーザーが示したやり方の指示（例: PCSX2 CPU-only、ビルド待機禁止）は `docs/ai/decisions/` に記録し、本ファイルから導線化する。
 
 ## 記録の規約（本プロジェクト固有）
 
