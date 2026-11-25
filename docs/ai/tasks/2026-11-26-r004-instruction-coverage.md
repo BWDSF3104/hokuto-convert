@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: PS2Recomp 実測で残った 1 件の unhandled COP0 と 192 件の unresolved JR/JALR を解析し、データ/関数境界修正または TOML patch で解消できるか確認する。並行して ps2x_tests を実行して L2 不一致を列挙する。
+**Next Action**: PS2Recomp 実測で残った 1 件の unhandled COP0 と 192 件の unresolved JR/JALR を解析する。ps2x_tests は MSVC ビルド失敗のため KI-20261126-05 の解消または代替環境が必要。
 
 ## 意図 / 背景
 
@@ -79,6 +79,7 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `ps2_recomp.exe scratch/ps2recomp_hokuto.toml` 実行成功。合格: stdout を `scratch\ps2recomp_stdout.txt` に保存、report で decode failures `0`、Unhandled instructions `8015`。
 - `docs\ai\tmp\ps2recomp_report_parse.py scratch/ps2recomp_stdout.txt scratch/ps2recomp_report_summary.txt` 実行成功。合格: unhandled 8219 行のイベントを opcode/category/function 別に集計。
 - `ps2_recomp.exe scratch/ps2recomp_hokuto_skip.toml` 実行成功。合格: stdout を `scratch\ps2recomp_stdout_skip.txt` に保存、decode failures `0`、Unhandled instructions `1`、warnings `192`。
+- `cmake --build scratch/build/PS2Recomp --config Release --target ps2x_tests` は失敗。失敗箇所: `ps2xRuntime/src/lib/gs/gs_cpu_backend.cpp` の `__attribute__((always_inline))` が MSVC で解釈できず 100 エラー超。詳細は `docs\ai\known-issues\KI-20261126-05-ps2recomp-tests-msvc-build-failure.md`。
 - 未実施: `ps2x_tests` 実行、生成 C++ の MSVC ビルド、runtime 起動、PCSX2 との L3 比較。
 
 ## 完了時 Memory Bank 操作
