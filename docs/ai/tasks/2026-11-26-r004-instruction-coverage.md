@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: PS2Recomp を vendor/build し、本 ELF 用の TOML を作って ps2_recomp の decode 失敗を opcode 別に集計する
+**Next Action**: PS2Recomp 実測で残った 1 件の unhandled COP0 と 192 件の unresolved JR/JALR を解析し、データ/関数境界修正または TOML patch で解消できるか確認する。並行して ps2x_tests を実行して L2 不一致を列挙する。
 
 ## 意図 / 背景
 
@@ -44,6 +44,28 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `syscall` 348 が観測され、SCE syscall stub が必要になる下限の目安になる。
 - `0x1e` / `0x1f` は PS2Recomp 側では LQ/SQ として扱われ、大量に存在する。MMI/VU0 macro 系とは別枠で扱う必要がある。
 
+### 実測（PS2Recomp・2026-11-26）
+
+- PS2Recomp は `scratch\vendor\PS2Recomp` を shallow clone し、`scratch\build\PS2Recomp` で CMake 設定・`ps2_recomp` ターゲットビルドに成功した。使用コンパイラは Visual Studio 2022 BuildTools の MSVC 19.44.35230.0。
+- 最小 TOML `scratch\ps2recomp_hokuto.toml` で本 ELF を処理した結果:
+  - Functions discovered: `5582`
+  - Symbols: `0`, sections: `8`, relocations: `0`
+  - Functions processed: `5582`, recompiled: `5582`, stubs: `0`, skipped: `0`, decode failures: `0`
+  - Generated functions: `5582`
+  - Indirect fallback promotions: `204`（fallback entries `151300`）
+  - Unhandled instructions: `8015`
+  - Warnings: `204`, errors: `8015`
+- 上記 8015 件の内訳は `scratch\ps2recomp_report_summary.txt` に保存。上位は `SPECIAL 0x1` 739、`COP2 0xC` 577、`opcode 0x3A` 518、`opcode 0x32` 488、`opcode 0x1D` 287、`opcode 0x13` 273、`opcode 0x3C` 271、COP0 format 系多数。
+- unhandled の大半は 2 関数に集中: `sub_002C7D80` 4968 件、`sub_002EF348` 2842 件。次点 `sub_002EEC88` 96 件、`sub_002EE290` 81 件、`sub_002C4BE0` 26 件。これらは関数境界誤認またはデータ混入の可能性が高い。
+- 上記 7 関数を TOML の `skip` で除外した再実行 `scratch\ps2recomp_hokuto_skip.toml` では:
+  - Functions processed: `5582`, recompiled: `5575`, skipped: `7`, decode failures: `0`
+  - Unhandled instructions: `1`
+  - Warnings: `192`, errors: `1`
+  - Indirect fallback promotions: `192`（fallback entries `42192`）
+  - 唯一の error は `sub_002EF308 addr=0x2ef33c - Unhandled COP0 instruction format: 0x1C raw=0x43800000`
+- 除外後の残 warning はすべて `unresolved JR/JALR` の control-flow warning で、関数内間接分岐の fallback entry 昇格。decode 失敗そのものではなく、jump table / indirect call の解決不足として扱う。
+- 生成物: `scratch\ps2recomp_out\ps2_recompiled_functions.cpp` 113,089,673 bytes、`register_functions.cpp` 10,599,470 bytes。除外版は `scratch\ps2recomp_out_skip\` に生成。
+
 ### 本タイトル特有の不確実性（未実測）
 
 - ArcSys 2D 格闘はスプライト大量描画・alpha 合成・演出多用 → GS 命令依存が高く、GS 性能が「very bad」とされる現状の runtime では L3 が最難関と予測（**未実測**）
@@ -51,11 +73,13 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 
 ## Verification
 
-- `docs\ai\tmp\elf_disasm.py` で Capstone による暫定命令集計を実施し、`scratch\elf_disasm_report.txt` に保存。
-- 未実施: PS2Recomp 実ビルド、本 ELF 用 TOML 生成、`ps2_recomp` の decode 失敗計数、`ps2x_tests` 実行。実施時は次を実行して表化する:
-  1. `cmake -S . -B build` ＋ `ps2_recomp <exported>.toml` の stdout/stderr を `research/ps2recomp/` へ保存
-  2. Unhandled instructions を opcode 別に集計 → `docs/RECOMPATIBILITY.md` の命令対応表へ反映
-  3. `ps2x_tests` を実行し失敗命令を列挙（テストは repo root 外実行で失敗する報告あり #351 指摘。root で実行する）
+- `docs\ai\tmp\elf_disasm.py` で Capstone による暫定命令集計を実施し、`scratch\elf_disasm_report.txt` に保存。合格: COP0/COP1/COP2/MMI 内訳を再集計済み。
+- `cmake -S scratch/vendor/PS2Recomp -B scratch/build/PS2Recomp` 成功。合格: MSVC/Windows SDK 検出、raylib/imgui/SDL2/libdwarf 等の FetchContent 完了。
+- `cmake --build scratch/build/PS2Recomp --config Release --target ps2_recomp` 成功。合格: `scratch\build\PS2Recomp\ps2xRecomp\Release\ps2_recomp.exe` 生成。
+- `ps2_recomp.exe scratch/ps2recomp_hokuto.toml` 実行成功。合格: stdout を `scratch\ps2recomp_stdout.txt` に保存、report で decode failures `0`、Unhandled instructions `8015`。
+- `docs\ai\tmp\ps2recomp_report_parse.py scratch/ps2recomp_stdout.txt scratch/ps2recomp_report_summary.txt` 実行成功。合格: unhandled 8219 行のイベントを opcode/category/function 別に集計。
+- `ps2_recomp.exe scratch/ps2recomp_hokuto_skip.toml` 実行成功。合格: stdout を `scratch\ps2recomp_stdout_skip.txt` に保存、decode failures `0`、Unhandled instructions `1`、warnings `192`。
+- 未実施: `ps2x_tests` 実行、生成 C++ の MSVC ビルド、runtime 起動、PCSX2 との L3 比較。
 
 ## 完了時 Memory Bank 操作
 
