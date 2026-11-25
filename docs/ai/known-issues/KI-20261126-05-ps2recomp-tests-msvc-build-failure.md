@@ -6,19 +6,21 @@
 
 ## 症状
 
-`cmake --build scratch/build/PS2Recomp --config Release --target ps2x_tests` が `ps2_runtime` の `gs_cpu_backend.cpp` で失敗した。
+`cmake --build scratch/build/PS2Recomp --config Release --target ps2x_tests` と `cmake --build scratch/build/PS2Recomp --config Release --target ps2_runtime` が `ps2_runtime` の `gs_cpu_backend.cpp` / `ps2_gs_memory.cpp` で失敗した。
 
 主なエラー:
 
 - `always_inline`: 定義されていない識別子
 - `__attribute__` が `int` として解釈され再定義エラー
 - `GSCpuBackend::PixelPipeline` が未定義型として多数参照される
+- `ps2_gs_memory.cpp` で `FetchTexel` / `FetchQuad` の関数テンプレート呼び出しが MSVC で解釈できない
 - 最終的に 100 エラー超でコンパイル中断
 
 ## 再現コマンド
 
 ```powershell
 cmake --build scratch/build/PS2Recomp --config Release --target ps2x_tests
+cmake --build scratch/build/PS2Recomp --config Release --target ps2_runtime
 ```
 
 ## 環境
@@ -33,7 +35,7 @@ cmake --build scratch/build/PS2Recomp --config Release --target ps2x_tests
 
 - `ps2_recomp.exe` のビルドと本 ELF の L1 解析は成功した。
 - `ps2x_tests` による L2 意味論テストは未実施。
-- `ps2xRuntime` 起動・L3 実行検証も同じビルド問題に依存する可能性が高い。
+- `ps2_runtime` ターゲットも同じ MSVC 互換問題でビルド失敗し、`ps2xRuntime` 起動・L3 実行検証はブロック中。
 
 ## 暫定方針
 

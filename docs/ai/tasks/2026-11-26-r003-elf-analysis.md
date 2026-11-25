@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: Ghidra/Capstone で SCE 呼び出し・関数境界を確定する。PS2Recomp 生成コードの handleSyscall 168 件はすべて code 0x0000 で出力されており、syscall 番号の静的復元は未解決。
+**Next Action**: Ghidra/Capstone で SCE 呼び出し・syscall 番号・関数境界を確定する。PS2Recomp analyzer は SCE symbol match 423 件と stubs/entry_points を生成済みだが、syscall 番号は生成コードで 0x0000 のまま。
 
 ## 意図 / 背景
 
@@ -39,6 +39,9 @@ PS2 版の実行コード（EE 側 ELF と IOP 側モジュール）を特定し
 - PS2Recomp は本 ELF から `5582` functions、`0` symbols、`8` sections、`0` relocations を抽出した。
 - PS2Recomp 生成コード `scratch\ps2recomp_out_skip2\ps2_recompiled_functions.cpp` を解析した結果、`runtime->handleSyscall(...)` 呼び出しは `168` 件。すべて引数 code が `0x0000` で出力されており、PS2Recomp の静的解析だけでは syscall 番号を復元できていない。
 - SCE ライブラリ文字列は確認済みだが、関数境界・呼び出し先アドレスの対応は未確定。Ghidra/Capstone または PS2Recomp の jump table 解決が必要。
+- `ps2_analyzer.exe` の embedded SCE symbol DB により 423 件の SCE SDK symbol match を発見。292 関数を rename、131 関数を追加。entry point は `_start` (`0x100008`)、entry call は `_InitSys` (`0x1001e8`)、`sub_001029E0` (`0x1001f0`)、`sub_001234D0` (`0x100208`)。
+- analyzer TOML には SCE stubs 159 件相当と entry_points が生成された。syscall 番号そのものは PS2Recomp 生成コードで `0x0000` のまま。
+- analyzer stdout には Unknown MMI function が 103 件。上位は `0x25` 13、`0x33` 11、`0x24` 9、`0x2f` 9、`0x32` 8。
 
 ### 実施手順（ISO 受領後）
 
@@ -63,6 +66,8 @@ PS2 版の実行コード（EE 側 ELF と IOP 側モジュール）を特定し
 - `docs\ai\tmp\elf_disasm.py` で Capstone 命令集計を実施し、`scratch\elf_disasm_report.txt` に保存。合格: COP0/COP1/COP2/MMI 内訳を出力。
 - `ps2_recomp.exe scratch/ps2recomp_hokuto_skip2.toml` で `5582` functions / `0` symbols / `8` sections / `0` relocations を確認。合格: `scratch\ps2recomp_stdout_skip2.txt` に report 保存。
 - `docs\ai\tmp\ps2recomp_handle_syscall_scan.py` で生成コードの `handleSyscall` を集計し、`scratch\ps2recomp_handle_syscall_report.txt` に保存。結果: 168 件、すべて code `0x0000`。
+- `cmake --build scratch/build/PS2Recomp --config Release --target ps2_analyzer` 成功。合格: `scratch\build\PS2Recomp\ps2xAnalyzer\Release\ps2_analyzer.exe` 生成。
+- `ps2_analyzer.exe scratch/extracted/SLPM_666.60 scratch/ps2recomp_analyzer.toml` 成功。合格: SCE SDK symbol match 423 件、rename 292 件、added 131 件を `scratch\ps2_analyzer_stdout_summary.txt` に保存。
 - 未実施: Ghidra による SCE 呼び出し完全列挙、リエロカ詳細、syscall 番号の静的復元、IOP `module.pak` の詳細解析。
 
 ## 完了時 Memory Bank 操作

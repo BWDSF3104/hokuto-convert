@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: promoted 上位関数 sub_00270A50 / sub_00242E80 / sub_001330A0 から jump_tables / entry_points / patches を試し、192 件の unresolved JR/JALR を正規化できるか評価する。
+**Next Action**: 手動 jump_tables で sub_00270A50 / sub_00242E80 / sub_001330A0 の indirect branch を解決できるか評価する。L2/L3 は ps2_runtime と ps2x_tests の MSVC ビルド失敗でブロック中。
 
 ## 意図 / 背景
 
@@ -73,6 +73,10 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `scratch\ps2recomp_stdout_skip2.txt` の control-flow warning を集計した結果: warnings `192`、unique functions `96`、unique unresolved addresses `177`、promoted fallback entries `42192`。
 - promoted 上位: `sub_00270A50` 10568、`sub_00242E80` 3888、`sub_001330A0` 2312、`sub_0013F940` 1816、`sub_00104548` 1676、`sub_001342D0` 1392、`sub_0011B860` 1196、`sub_00137000` 1096。
 - 各 warning は最大 2 件で、同一関数内の複数 indirect branch を指す。jump table 候補として TOML の `jump_tables` / `entry_points` / `patches` を試す対象は、promoted 上位関数から優先する。
+- `ps2_analyzer.exe` をビルドし、`scratch\ps2recomp_analyzer.toml` を生成した。embedded SCE symbol DB から 423 件の SCE SDK symbol match を発見し、292 関数を rename、131 関数を追加した。entry point は `_start`、entry call は `_InitSys`、`sub_001029E0`、`sub_001234D0`。
+- analyzer TOML に 8 関数 skip、`single_file_output = true`、`output_worker_threads = 1`、`patch_syscalls = true` を適用して再実行した結果: Functions processed `5613`、recompiled `5446`、stubs `159`、skipped `8`、decode failures `0`、Additional entrypoints `66579`、Indirect fallback promotions `186`（fallback entries `41632`）、Unhandled instructions `0`、Warnings `186`、Errors `0`。
+- analyzer 適用で control-flow warning は 192 から 186 に減少したが、promoted 上位関数は同じ。`jump_tables` の自動生成は analyzer TOML に含まれず、手動 jump table 解決は未実施。
+- `ps2_runtime` ターゲットの MSVC ビルドも失敗。L2/L3 は KI-20261126-05 でブロック中。
 - 生成物: `scratch\ps2recomp_out\ps2_recompiled_functions.cpp` 113,089,673 bytes、`register_functions.cpp` 10,599,470 bytes。除外版は `scratch\ps2recomp_out_skip\`、追加除外版は `scratch\ps2recomp_out_skip2\` に生成。
 
 ### 本タイトル特有の不確実性（未実測）
@@ -92,7 +96,12 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `output_worker_threads = 4` 版では combined output completion queue 内部エラー。詳細は `docs\ai\known-issues\KI-20261126-06-ps2recomp-output-worker-queue-error.md`。
 - `cmake --build scratch/build/PS2Recomp --config Release --target ps2x_tests` は失敗。失敗箇所: `ps2xRuntime/src/lib/gs/gs_cpu_backend.cpp` の `__attribute__((always_inline))` が MSVC で解釈できず 100 エラー超。詳細は `docs\ai\known-issues\KI-20261126-05-ps2recomp-tests-msvc-build-failure.md`。
 - `docs\ai\tmp\ps2recomp_control_flow_parse.py` で `scratch\ps2recomp_stdout_skip2.txt` の control-flow warning を集計し、`scratch\ps2recomp_control_flow_summary.txt` に保存。合格: warnings `192`、unique functions `96`、promoted `42192`。
-- 未実施: `ps2x_tests` 実行、生成 C++ の MSVC ビルド、runtime 起動、PCSX2 との L3 比較、`jump_tables` / `entry_points` / `patches` による control-flow 解決実験。
+- `cmake --build scratch/build/PS2Recomp --config Release --target ps2_analyzer` 成功。合格: `scratch\build\PS2Recomp\ps2xAnalyzer\Release\ps2_analyzer.exe` 生成。
+- `ps2_analyzer.exe scratch/extracted/SLPM_666.60 scratch/ps2recomp_analyzer.toml` 成功。合格: `scratch\ps2recomp_analyzer.toml` と `scratch\ps2recomp_analyzer_stdout.txt` を生成。SCE symbol match 423 件を `scratch\ps2_analyzer_stdout_summary.txt` に保存。
+- `ps2_recomp.exe scratch/ps2recomp_analyzer_skip.toml` 成功。合格: `scratch\ps2recomp_stdout_analyzer_skip.txt` に decode failures `0`、Unhandled instructions `0`、Warnings `186`、Errors `0` を保存。
+- `docs\ai\tmp\ps2recomp_control_flow_parse.py scratch/ps2recomp_stdout_analyzer_skip.txt scratch/ps2recomp_control_flow_summary_analyzer_skip.txt` 成功。合格: warnings `186`、promoted `41632`。
+- `cmake --build scratch/build/PS2Recomp --config Release --target ps2_runtime` 失敗。失敗箇所: `ps2xRuntime/src/lib/gs/gs_cpu_backend.cpp` と `ps2xRuntime/src/lib/gs/ps2_gs_memory.cpp` の MSVC 非互換。詳細は `docs\ai\known-issues\KI-20261126-05-ps2recomp-tests-msvc-build-failure.md`。
+- 未実施: `ps2x_tests` 実行、生成 C++ の MSVC ビルド、runtime 起動、PCSX2 との L3 比較、`jump_tables` による control-flow 解決実験。
 
 ## 完了時 Memory Bank 操作
 

@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: nested FARC の GIRP/GIRT/GIRA/GIDC/GIDS/GIDK/GISE/GISV child entry の field 意味を確定し、PALH/TEXH/VAGp/SDRV/SMLT/GIBM と合わせて抽出・再エンコード仕様を作る。
+**Next Action**: nested FARC child payload の tag + count + entries サブテーブル構造を解析し、GIRP/GIRT/GIRA/GIDC/GIDS/GIDK/GISE/GISV の field 意味と抽出仕様を確定する。
 
 ## 意図 / 背景
 
@@ -81,6 +81,9 @@
 - nested `FARC` の child tag 集計: `GIRT` 339、`GIRP` 338、`GIRA` 337、`GIDC` 189、`GIDS` 159、`GIDK` 38、`GISE` 38、`GISV` 23、`GIPS` 19、`GIEC` 19、`GPCP` 1、`GPCG` 1。
 - nested `FARC` header shape 上位: `count=3 skip=3` 136、`count=5 skip=4` 86、`count=5 skip=5` 54、`count=4 skip=4` 30。
 - nested `FARC` の child entry は category offset 配列の先にある tag 位置へ移動し、`tag + u32 offset + u32 size + u32 flags` のように読める。`GIRP` / `GIRT` / `GIRA` がほぼ同数で、palette / texture / animation 系の候補。`GIDC` / `GIDS` / `GIDK` はデータ/モデル/キー系の候補。
+- child entry の payload 先頭にも tag があり、`tag + u32 count + entries` のサブテーブルになっている sample を確認。例: `GIRP count=2`、`GIRT count=2`、`GIRA count=2`、`GIDC count=3`、`GIPS count=1`、`GIDS count=1`、`GISE count=1`。
+- child tag 別の size 分布: `GIRT` 339 件 (24-656 bytes)、`GIRP` 338 件 (16-32 bytes)、`GIRA` 337 件 (24-656 bytes)、`GIDC` 189 件 (24-40 bytes)、`GIDS` 159 件 (16-24 bytes)、`GIDK` 38 件 (24 bytes)、`GISE` 38 件 (16-24 bytes)、`GISV` 23 件 (64-952 bytes)。
+- child flags は観測範囲ですべて `0x00000000`。
 
 ### リード（未確認・調査価値あり）
 
@@ -97,6 +100,8 @@
 - `reshax.com/topic/19255-ps2-hokuto-no-ken-shinpan-no-sousousei-kengou-retsuden-hk_bbin-hk_iidx` と `github.com/smiRaphi/UniPyX/commit/fe78d9165756c161b4a5438fe166ede540ae1f9f` を取得し、既存抽出ロジックを確認。
 - `docs\ai\tmp\hk_asset_payload.py` でサンプルペイロード先頭 256 bytes を取得し、`scratch\hk_asset_payload_report.txt` に保存。合格: `PALH`、nested `FARC`、`VAGp`、`SDRV`、`SMLT`、`0xfdff0000`、`GIBM` の先頭構造を観測。
 - `docs\ai\tmp\hk_asset_magic_scan.py` で索引 749 entry の magic と nested FARC child tag を集計し、`scratch\hk_asset_magic_scan_report.txt` に保存。合格: `FARC` 363、`PALH` 328、`VAGp` 22、`TEXH` 11、nested child `GIRT` 339 / `GIRP` 338 / `GIRA` 337 / `GIDC` 189 / `GIDS` 159 を確認。
+- `docs\ai\tmp\hk_nested_farc_children.py` で nested FARC child entry の tag/size/flags を集計し、`scratch\hk_nested_farc_children_report.txt` に保存。合格: `GIRT` 339、`GIRP` 338、`GIRA` 337、`GIDC` 189、`GIDS` 159、flags すべて 0 を確認。
+- `docs\ai\tmp\hk_nested_farc_child_samples.py` で child payload sample を dump し、`scratch\hk_nested_farc_child_samples.txt` に保存。合格: child payload 先頭に `tag + count` のサブテーブルがある sample を確認。
 - 未実施: `TEXH` の詳細サンプル（11 件）、nested FARC の GIRP/GIRT/GIRA/GIDC/GIDS/GIDK/GISE/GISV の field 意味確定、音声/動画の完全変換、GIBM 形式特定、素材名対応表。
 
 ## 完了時 Memory Bank 操作
