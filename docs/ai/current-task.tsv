@@ -1,6 +1,6 @@
 task_file	status	next_action
-docs/ai/tasks/2026-11-26-hokuto-research-phase.md	進行中	R004 の pc=0x6 直接分岐原因解析、手動 jump_tables 実験、R006 の nested FARC subtable field 意味確定、R010 方式確定へ進む。
+docs/ai/tasks/2026-11-26-hokuto-research-phase.md	進行中	R004 の保存 =0x182327c 呼び出し元/dynamic callback 原因解析、手動 jump_tables 実験、R006 の nested FARC subtable field 意味確定、R010 方式確定へ進む。
 docs/ai/tasks/2026-11-26-r003-elf-analysis.md	進行中	Ghidra/Capstone で SCE 呼び出し・syscall 番号・関数境界を確定する。PS2Recomp analyzer は SCE symbol match 423 件と stubs/entry_points を生成済みだが、syscall 番号は生成コードで 0x0000 のまま。
-docs/ai/tasks/2026-11-26-r004-instruction-coverage.md	進行中	pc=0x6 直接分岐の原因を trace 末尾 0x2a2fe0 / 0x2aca80 / 0x2acab0 付近から解析し、jump_tables / entry_points / patches で解決できるか評価する。
+docs/ai/tasks/2026-11-26-r004-instruction-coverage.md	進行中	sub_0027F8E0 の保存 =0x182327c がどこから来るかを dynamic callback / indirect call / heap allocation として追跡し、jump_tables / entry_points / patches で解決できるか評価する。
 docs/ai/tasks/2026-11-26-r006-asset-formats.md	進行中	GIRP の subtable pair が parent FARC header を指す理由を解析し、GIRT/GIRA/GIDC/GIDS/GISE の data body 形式を確定する。
 docs/ai/tasks/2026-11-26-r010-architecture-decision.md	進行中	ISO 依存の R002〜R004/R006 完了後に方式を確定。現時点は暫定案

@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: pc=0x6 直接分岐の原因を trace 末尾 0x2a2fe0 / 0x2aca80 / 0x2acab0 付近から解析し、jump_tables / entry_points / patches で解決できるか評価する。
+**Next Action**: sub_0027F8E0 の保存 =0x182327c がどこから来るかを dynamic callback / indirect call / heap allocation として追跡し、jump_tables / entry_points / patches で解決できるか評価する。
 
 ## 意図 / 背景
 
@@ -106,7 +106,7 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `ps2EntryRunner.exe scratch/extracted/SLPM_666.60` を CD 風配置で実行。合格: `scratch\ps2EntryRunner_run2.txt` に ELF load、entry `0x100008` 実行、IOP module.pak 読み込み、GS 初期化、`\DATA\HK_I.IDX;1` 検索成功を保存。失敗点: `\DATA\....;1` で Unicode マッピングエラー。
 - `ps2EntryRunner.exe` の CD パス hex log で失敗パスが `\DATA\` + `ff ff ff ff` + `;1` であることを確認。実験的に invalid 0xFF path を `\DATA\HK_B.BIN;1` へ置換したところ HK_B.BIN 検索に成功。
 - IOP `cdvdman:84` は PS2SDK の `sceCdLayerSearchFile` として特定し、`scratch/vendor/PS2Recomp/ps2xIOP/src/emulator/imports/iop_cdvd.cpp` に host file search 用の case 84 を追加。再実行で unhandled import が解消。
-- 追加パッチ後の `ps2EntryRunner.exe` 実行は tick 130 まで frame upload を継続。その後 `[guest-branch:missing-target] kind=DirectJump op=EE scheduler source=0x6 target=0x6 pc=0x6` で停止。詳細は `docs\ai\known-issues\KI-20261126-07-ps2entryrunner-boot-reaches-tick-130.md`。
+- 追加パッチ後の `ps2EntryRunner.exe` 実行は tick 130 まで frame upload を継続。scheduler 診断追加後は main thread が `sub_0027F8E0` 末尾の `jr $ra` で保存 `$ra=0x182327c` へ分岐し、code region 外・guest memory 上は 0 の missing target を観測。詳細は `docs\ai\known-issues\KI-20261126-07-ps2entryrunner-boot-reaches-tick-130.md`。
 - 未実施: PCSX2 との L3 比較、`jump_tables` による control-flow 解決実験、pc=0x6 直接分岐の原因解析、invalid 0xFF path の本来の意味確定。
 
 ## 完了時 Memory Bank 操作

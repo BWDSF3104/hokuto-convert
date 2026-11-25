@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: R004 の pc=0x6 直接分岐原因解析、手動 jump_tables 実験、R006 の nested FARC subtable field 意味確定、R010 方式確定へ進む。
+**Next Action**: R004 の保存 =0x182327c 呼び出し元/dynamic callback 原因解析、手動 jump_tables 実験、R006 の nested FARC subtable field 意味確定、R010 方式確定へ進む。
 
 ## 意図 / 背景
 
