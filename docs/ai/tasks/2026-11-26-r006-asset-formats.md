@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: nested FARC child payload の tag + count + entries サブテーブル構造を解析し、GIRP/GIRT/GIRA/GIDC/GIDS/GIDK/GISE/GISV の field 意味と抽出仕様を確定する。
+**Next Action**: nested FARC subtable の offset/size pair が指す GIRP/GIRT/GIRA/GIDC/GIDS/GIDK/GISE/GISV データ本体を解析し、抽出・再エンコード仕様を確定する。
 
 ## 意図 / 背景
 
@@ -84,6 +84,9 @@
 - child entry の payload 先頭にも tag があり、`tag + u32 count + entries` のサブテーブルになっている sample を確認。例: `GIRP count=2`、`GIRT count=2`、`GIRA count=2`、`GIDC count=3`、`GIPS count=1`、`GIDS count=1`、`GISE count=1`。
 - child tag 別の size 分布: `GIRT` 339 件 (24-656 bytes)、`GIRP` 338 件 (16-32 bytes)、`GIRA` 337 件 (24-656 bytes)、`GIDC` 189 件 (24-40 bytes)、`GIDS` 159 件 (16-24 bytes)、`GIDK` 38 件 (24 bytes)、`GISE` 38 件 (16-24 bytes)、`GISV` 23 件 (64-952 bytes)。
 - child flags は観測範囲ですべて `0x00000000`。
+- child payload のサブテーブルは `tag + u32 count + (count + 1) 個の u32 offset/u32 size pair` として読める sample が大半。例: `GIRT count=1 pairs=2` 319 件、`GIRA count=1 pairs=2` 317 件、`GIRP count=1 pairs=2` 308 件、`GIDC count=1 pairs=2` 170 件、`GIDS count=0 pairs=1` 86 件、`GIDS count=1 pairs=2` 73 件、`GIDK count=1 pairs=2` 38 件、`GISE count=0 pairs=1` 28 件、`GIEC count=0 pairs=1` 19 件。
+- 複数素材を持つ sample: `GIRP/GIRT/GIRA count=2 pairs=3` 各 19 件、`GIDC count=3 pairs=4` 19 件。`GISV` は `count=75..117 pairs=76..118` が多く、音声/ボイス索引の可能性が高い。
+- pair 末尾は terminator/予約領域の可能性が高いが、意味は未確定。
 
 ### リード（未確認・調査価値あり）
 
@@ -102,6 +105,7 @@
 - `docs\ai\tmp\hk_asset_magic_scan.py` で索引 749 entry の magic と nested FARC child tag を集計し、`scratch\hk_asset_magic_scan_report.txt` に保存。合格: `FARC` 363、`PALH` 328、`VAGp` 22、`TEXH` 11、nested child `GIRT` 339 / `GIRP` 338 / `GIRA` 337 / `GIDC` 189 / `GIDS` 159 を確認。
 - `docs\ai\tmp\hk_nested_farc_children.py` で nested FARC child entry の tag/size/flags を集計し、`scratch\hk_nested_farc_children_report.txt` に保存。合格: `GIRT` 339、`GIRP` 338、`GIRA` 337、`GIDC` 189、`GIDS` 159、flags すべて 0 を確認。
 - `docs\ai\tmp\hk_nested_farc_child_samples.py` で child payload sample を dump し、`scratch\hk_nested_farc_child_samples.txt` に保存。合格: child payload 先頭に `tag + count` のサブテーブルがある sample を確認。
+- `docs\ai\tmp\hk_nested_farc_subtables.py` で child payload のサブテーブル形状を集計し、`scratch\hk_nested_farc_subtables_report.txt` に保存。合格: 大半が `count + 1` 個の offset/size pair 構造であることを確認。
 - 未実施: `TEXH` の詳細サンプル（11 件）、nested FARC の GIRP/GIRT/GIRA/GIDC/GIDS/GIDK/GISE/GISV の field 意味確定、音声/動画の完全変換、GIBM 形式特定、素材名対応表。
 
 ## 完了時 Memory Bank 操作
