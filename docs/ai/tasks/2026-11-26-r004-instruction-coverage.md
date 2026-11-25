@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: 8 関数除外で unhandled 0 を確認済み。次は 192 件の unresolved JR/JALR と除外候補 8 関数のデータ/関数境界を解析し、jump_tables/entry_points/patches で正規化できるか評価する。
+**Next Action**: promoted 上位関数 sub_00270A50 / sub_00242E80 / sub_001330A0 から jump_tables / entry_points / patches を試し、192 件の unresolved JR/JALR を正規化できるか評価する。
 
 ## 意図 / 背景
 
@@ -70,6 +70,9 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
   - Warnings: `192`, errors: `0`
   - Indirect fallback promotions: `192`（fallback entries `42192`）
 - `output_worker_threads = 4` の追加除外実行では `Internal error: combined output completion queue is missing index 5580` が発生し、`output_worker_threads = 1` で解消した。生成物出力の並列 worker に関する再現実験が必要。
+- `scratch\ps2recomp_stdout_skip2.txt` の control-flow warning を集計した結果: warnings `192`、unique functions `96`、unique unresolved addresses `177`、promoted fallback entries `42192`。
+- promoted 上位: `sub_00270A50` 10568、`sub_00242E80` 3888、`sub_001330A0` 2312、`sub_0013F940` 1816、`sub_00104548` 1676、`sub_001342D0` 1392、`sub_0011B860` 1196、`sub_00137000` 1096。
+- 各 warning は最大 2 件で、同一関数内の複数 indirect branch を指す。jump table 候補として TOML の `jump_tables` / `entry_points` / `patches` を試す対象は、promoted 上位関数から優先する。
 - 生成物: `scratch\ps2recomp_out\ps2_recompiled_functions.cpp` 113,089,673 bytes、`register_functions.cpp` 10,599,470 bytes。除外版は `scratch\ps2recomp_out_skip\`、追加除外版は `scratch\ps2recomp_out_skip2\` に生成。
 
 ### 本タイトル特有の不確実性（未実測）
@@ -88,7 +91,8 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `ps2_recomp.exe scratch/ps2recomp_hokuto_skip2.toml` 実行成功。合格: stdout を `scratch\ps2recomp_stdout_skip2.txt` に保存、decode failures `0`、Unhandled instructions `0`、warnings `192`、errors `0`。
 - `output_worker_threads = 4` 版では combined output completion queue 内部エラー。詳細は `docs\ai\known-issues\KI-20261126-06-ps2recomp-output-worker-queue-error.md`。
 - `cmake --build scratch/build/PS2Recomp --config Release --target ps2x_tests` は失敗。失敗箇所: `ps2xRuntime/src/lib/gs/gs_cpu_backend.cpp` の `__attribute__((always_inline))` が MSVC で解釈できず 100 エラー超。詳細は `docs\ai\known-issues\KI-20261126-05-ps2recomp-tests-msvc-build-failure.md`。
-- 未実施: `ps2x_tests` 実行、生成 C++ の MSVC ビルド、runtime 起動、PCSX2 との L3 比較。
+- `docs\ai\tmp\ps2recomp_control_flow_parse.py` で `scratch\ps2recomp_stdout_skip2.txt` の control-flow warning を集計し、`scratch\ps2recomp_control_flow_summary.txt` に保存。合格: warnings `192`、unique functions `96`、promoted `42192`。
+- 未実施: `ps2x_tests` 実行、生成 C++ の MSVC ビルド、runtime 起動、PCSX2 との L3 比較、`jump_tables` / `entry_points` / `patches` による control-flow 解決実験。
 
 ## 完了時 Memory Bank 操作
 
