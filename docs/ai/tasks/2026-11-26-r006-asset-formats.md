@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: nested FARC の GIRP/GIRT/GIRA/GISV 子表と PALH/TEXH/VAGp/SDRV/SMLT の field 意味を確定し、抽出・再エンコード仕様を作る。GIBM の 0x0000 系データと fdff0000 索引の役割を特定する。
+**Next Action**: nested FARC の GIRP/GIRT/GIRA/GIDC/GIDS/GIDK/GISE/GISV child entry の field 意味を確定し、PALH/TEXH/VAGp/SDRV/SMLT/GIBM と合わせて抽出・再エンコード仕様を作る。
 
 ## 意図 / 背景
 
@@ -74,6 +74,14 @@
   - 先頭 4 bytes が `00000000`、`00000d00`、`0000ffff` 等のデータが中心。
   - 16-bit signed のような値が連続し、モデル/アニメーション/テーブルデータの可能性が高い。現時点では形式未確定。
 
+### 実測（全 entry magic 集計・2026-11-26）
+
+- `docs\ai\tmp\hk_asset_magic_scan.py` で索引 749 entry の先頭 4 bytes を集計した。
+- entry magic: `FARC` 363、`PALH` 328、`VAGp` 22、`TEXH` 11、`SDRV` 1、`SMLT` 1、その他 0x00 系/未知 23。
+- nested `FARC` の child tag 集計: `GIRT` 339、`GIRP` 338、`GIRA` 337、`GIDC` 189、`GIDS` 159、`GIDK` 38、`GISE` 38、`GISV` 23、`GIPS` 19、`GIEC` 19、`GPCP` 1、`GPCG` 1。
+- nested `FARC` header shape 上位: `count=3 skip=3` 136、`count=5 skip=4` 86、`count=5 skip=5` 54、`count=4 skip=4` 30。
+- nested `FARC` の child entry は category offset 配列の先にある tag 位置へ移動し、`tag + u32 offset + u32 size + u32 flags` のように読める。`GIRP` / `GIRT` / `GIRA` がほぼ同数で、palette / texture / animation 系の候補。`GIDC` / `GIDS` / `GIDK` はデータ/モデル/キー系の候補。
+
 ### リード（未確認・調査価値あり）
 
 - PS2Recomp 側に **GIFtag**（PS2 の画像タグコンテナ）解析の修正コミットがある（#384・2026-10-23「treat FLG=3 like IMAGE everywhere a GIFtag is parsed」）。本タイトルの画像が GIFtag 系であれば、PS2Recomp 経路で既存の扱いを流用できる可能性がある。**未確認**
@@ -88,7 +96,8 @@
 - `docs\ai\tmp\hk_asset_index.py` で `hk_i.idx` のカテゴリ索引と `hk_b.bin` のヘッダ分類を集計し、`scratch\hk_asset_index_report.txt` に保存。
 - `reshax.com/topic/19255-ps2-hokuto-no-ken-shinpan-no-sousousei-kengou-retsuden-hk_bbin-hk_iidx` と `github.com/smiRaphi/UniPyX/commit/fe78d9165756c161b4a5438fe166ede540ae1f9f` を取得し、既存抽出ロジックを確認。
 - `docs\ai\tmp\hk_asset_payload.py` でサンプルペイロード先頭 256 bytes を取得し、`scratch\hk_asset_payload_report.txt` に保存。合格: `PALH`、nested `FARC`、`VAGp`、`SDRV`、`SMLT`、`0xfdff0000`、`GIBM` の先頭構造を観測。
-- 未実施: `TEXH` の詳細サンプル（索引では 11 件）、nested FARC の GIRP/GIRT/GIRA/GISV の field 意味確定、音声/動画の完全変換、GIBM 形式特定、素材名対応表。
+- `docs\ai\tmp\hk_asset_magic_scan.py` で索引 749 entry の magic と nested FARC child tag を集計し、`scratch\hk_asset_magic_scan_report.txt` に保存。合格: `FARC` 363、`PALH` 328、`VAGp` 22、`TEXH` 11、nested child `GIRT` 339 / `GIRP` 338 / `GIRA` 337 / `GIDC` 189 / `GIDS` 159 を確認。
+- 未実施: `TEXH` の詳細サンプル（11 件）、nested FARC の GIRP/GIRT/GIRA/GIDC/GIDS/GIDK/GISE/GISV の field 意味確定、音声/動画の完全変換、GIBM 形式特定、素材名対応表。
 
 ## 完了時 Memory Bank 操作
 
