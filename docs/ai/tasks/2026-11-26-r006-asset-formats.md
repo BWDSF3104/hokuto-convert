@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: TEXH の offset 配列長を field1/field4/field5 から推定し、offset 先頭が TEXH block 内か parent FARC 内かを hexdump で確認する。
+**Next Action**: TEXH frame offset 先頭の frame header を解析し、frame size が next_offset - offset と一致するか確認する。
 
 ## 意図 / 背景
 
@@ -128,7 +128,10 @@
 - `docs\ai\tmp\hk_palh_texh_parse.py` で `PALH` header を解析。合格: `PALH` は header_size `0x1a0`、field2 `1`、palette count `5`、offset 配列 `0x24` / `0x70` / `0xbc` / `0x108` / `0x154`。各 palette entry は size `76`、entry header `0x00200101 0x00000000 <data_offset>`、16 個の u32 color を持つ。
 - `TEXH` sample では field1 `0x003034f0` / `0x003b4410`、field2 `0x00010004`、field3 `0x00000203` / `0x0000021e`、field4 `0x002d27b0` / `0x00380160`、field5 `0x00030d40` / `0x000342b0`、field6 `0x00000800`。0x20 以降に frame/page offset 候補の u32 配列が並び、diff は `0x118`〜`0x1f8` 中心。
 - 現在の解釈: `PALH` は 5 palette × 16 color の palette table。`TEXH` は frame/page offset table の候補だが、field3 が offset 数と一致するかは未確定。
-- 次の検証: `TEXH` の offset 配列長を field1/field4/field5 から推定し、offset 先頭が `TEXH` block 内か parent `FARC` 内かを hexdump で確認する。
+- `docs\ai\tmp\hk_texh_offsets_count.py` で `TEXH` offset 配列を全長追跡。合格: sample1 `field3=0x203` に対し `offset_count=515`、sample2 `field3=0x21e` に対し `offset_count=542`。
+- `TEXH` の offset 配列は 0x20 から始まり、first offset は `0x20 + field3 * 4` と一致。offset は `TEXH` block 内の frame offset として説明できる。
+- `field1 = field4 + field5` が両 sample で成立。候補: `field4` data offset、`field5` frame data size、`field1` total size。`field6=0x800` は frame/page block size 候補。
+- 次の検証: `TEXH` frame offset 先頭の frame header を解析し、frame size が `next_offset - offset` と一致するか確認する。
 
 ### リード（未確認・調査価値あり）
 
@@ -155,6 +158,7 @@
 - `docs\ai\tmp\hk_nested_farc_payload_magic.py` で top-level `FARC` entry 80 件から depth 4 まで child pair を追跡。合格: `scratch\hk_nested_farc_payload_magic.txt` に `GIRA` / `GIDC` leaf の `PALH` / `TEXH` sample path を保存。
 - `docs\ai\tmp\hk_palh_texh_samples.py` で nested `FARC` 経由の `PALH` / `TEXH` leaf を dump。合格: `scratch\hk_palh_texh_samples.txt` に `PALH` header/offset/color 列と `TEXH` header/offset 配列を保存。
 - `docs\ai\tmp\hk_palh_texh_parse.py` で `PALH` / `TEXH` header を解析。合格: `scratch\hk_palh_texh_parse.txt` に `PALH` 5 palette × 16 color と `TEXH` offset/diff 配列を保存。
+- `docs\ai\tmp\hk_texh_offsets_count.py` で `TEXH` offset 配列長を検証。合格: `scratch\hk_texh_offsets_count.txt` に `field3` と offset count の一致、`field1 = field4 + field5` を保存。
 - 未実施: `TEXH` の詳細サンプル（11 件）、nested FARC の GIRP/GIRT/GIRA/GIDC/GIDS/GIDK/GISE/GISV の field 意味確定、`GIRP` pair1 が指す header 内領域と palette 実データの所在、音声/動画の完全変換、GIBM 形式特定、素材名対応表。
 
 ## 完了時 Memory Bank 操作
