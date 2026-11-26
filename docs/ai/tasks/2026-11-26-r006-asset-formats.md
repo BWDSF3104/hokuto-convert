@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: TEXH frame data 内 header の u32 配列を解析し、vertex count/stride/palette index を推定する。
+**Next Action**: VAGp header を解析し、PS2 VAG audio format と一致するか確認する。
 
 ## 意図 / 背景
 
@@ -137,6 +137,15 @@
 - frame data 先頭は例 `70 00 00 00 08 00 40 00 40 00 40 00 40 00 00 00` で、frame data 内 header/vertex/page 候補。nibble は 0..f 全域。
 - 次の検証: frame data 内 header の u32 配列を解析し、vertex count/stride/palette index を推定する。
 
+### deeper nested FARC asset magic（2026-11-26）
+
+- `docs\ai\tmp\hk_nested_farc_audio_magic.py` で top-level `FARC` 363 件、depth 6 まで追跡した。結果は `scratch\hk_nested_farc_audio_magic.txt`。
+- leaf magic: `FARC` 8774、`PALH` 607、`TEXH` 86、`VAGp` 23、`414e4d48` 60。`SDRV` / `SMLT` はこの範囲で 0。
+- tag 別 leaf: `GIRT` leaf に `PALH` 510、`GIRA` leaf に `TEXH` 40 / `PALH` 40 / `414e4d48` 54、`GIDC` leaf に `PALH` 57 / `TEXH` 40、`GISV` leaf に `VAGp` 15。
+- `VAGp` sample: `top384/GIRT` abs `0x03887800` size `1081344` / `1080432`。
+- 現在の解釈: `GIRT` は palette/audio container 参照を含む。`GIRA` は texture/animation/palette payload、`GIDC` は palette/texture payload、`GISV` は audio payload の候補。
+- 次の検証: `VAGp` header を解析し、PS2 VAG audio format と一致するか確認する。
+
 ### リード（未確認・調査価値あり）
 
 - PS2Recomp 側に **GIFtag**（PS2 の画像タグコンテナ）解析の修正コミットがある（#384・2026-10-23「treat FLG=3 like IMAGE everywhere a GIFtag is parsed」）。本タイトルの画像が GIFtag 系であれば、PS2Recomp 経路で既存の扱いを流用できる可能性がある。**未確認**
@@ -165,6 +174,7 @@
 - `docs\ai\tmp\hk_texh_offsets_count.py` で `TEXH` offset 配列長を検証。合格: `scratch\hk_texh_offsets_count.txt` に `field3` と offset count の一致、`field1 = field4 + field5` を保存。
 - `docs\ai\tmp\hk_texh_frame_headers.py` で `TEXH` frame header を dump。合格: `scratch\hk_texh_frame_headers.txt` に frame header fields と expected_size を保存。
 - `docs\ai\tmp\hk_texh_frame_data.py` で `TEXH` frame data を追跡。合格: `scratch\hk_texh_frame_data.txt` に frame header field5/field7 と data hexdump を保存。
+- `docs\ai\tmp\hk_nested_farc_audio_magic.py` で top-level `FARC` 363 件、depth 6 まで追跡。合格: `scratch\hk_nested_farc_audio_magic.txt` に `VAGp` sample path と tag 別 leaf magic を保存。
 - 未実施: `TEXH` の詳細サンプル（11 件）、nested FARC の GIRP/GIRT/GIRA/GIDC/GIDS/GIDK/GISE/GISV の field 意味確定、`GIRP` pair1 が指す header 内領域と palette 実データの所在、音声/動画の完全変換、GIBM 形式特定、素材名対応表。
 
 ## 完了時 Memory Bank 操作
