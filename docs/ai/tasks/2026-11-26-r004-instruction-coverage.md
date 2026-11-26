@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: sub_002C5250 は ELF 内 osdsrc payload copy 候補。sub_0010CD80 の setup/Copy/FlushCache/GetEntryAddress loader を静的確認済み。次は func_0741E8 の copy base 0x80074000 前提での J target 再解決方針と known-issue 化を docs/static で整理。runtime syscall override 反映は実装開始指示まで保留。
+**Next Action**: sub_002C5250 payload の direct J/JAL 2 件を copy base 0x80074000 で local 0x2c5438 / 0x2c5618 と確認済み。次は payload copy base remap を docs/static で設計し、runtime syscall override 反映は実装開始指示まで保留。
 
 ## 意図 / 背景
 
@@ -208,6 +208,8 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - その後 `$a0 = [0x2c5a00] = 0x5b`, `$a1 = [0x2c5a04] = 0x80074000` として `sub_0010CCB0` を呼び、`setup(0x5b, 0x80074000)` 候補。さらに `$a0 = [0x2c5a08] = 0xffffc402` として `sub_0010CD08` を呼ぶ。`sub_0010CD08` は `$v1 = 0x5b` で syscall するため `GetEntryAddress(0xffffc402)` 候補。返り値 `$v0` を `$a1` に写し、`sub_0010CCB0` で `setup(0xffffc402, entry)` する。
 - 現在の解釈更新: `sub_002C5250` は ELF 内 `0x2c5250` に埋め込まれた `osdsrc` payload であり、startup 側 `sub_0010CD80` が `setup(0x5a, kCopy)` -> `Copy(0x80074000, 0x2c5250, 0x7a8)` -> `FlushCache` -> `setup(0x5b, 0x80074000)` -> `GetEntryAddress(0xffffc402)` -> `setup(0xffffc402, entry)` を行う libosd patch loader として静的確認できた。
 - `func_0741E8` の解釈は更新: payload 内 `InitSystemConfig` 候補 `0x2c5438` は copy 後 `0x800741e8` になるべきだが、PS2Recomp は original ELF address `0x2c5268` から J target を計算するため `0x000741e8` を生成する。`0x741E8` 実体不在は、embedded payload copy base を考慮していない静的解析の副作用として説明できる。runtime syscall override 反映は実装開始指示まで保留。
+- `docs\ai\tmp\hk_elf_osdsrc_j_targets.py` で payload `0x2c5250`〜`0x2c59f8` の direct J/JAL を scan した。合格: `scratch\hk_elf_osdsrc_j_targets.txt` に direct J/JAL 2 件を保存。`0x2c5268` は original target `0x000741e8` / runtime target `0x800741e8` / local `0x2c5438`。`0x2c57f4` は original target `0x000743c8` / runtime target `0x800743c8` / local `0x2c5618`。失敗点: payload 内 indirect JALR target はこの scan では対象外。
+- 現在の解釈更新: payload 内の direct J target は 2 件だけであり、`0x2c5438` (`InitSystemConfig` 候補) と `0x2c5618` (`SoftPeripheralEEReset` 候補) を指す copy-base 依存 target として確認できた。`func_0741E8` / `func_0743C8` の未定義は、embedded payload copy base `0x80074000` を PS2Recomp が静的解析で考慮しないために生じる候補として整理した。
 
 ### 本タイトル特有の不確実性（未実測）
 

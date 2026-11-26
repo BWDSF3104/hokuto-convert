@@ -15,6 +15,7 @@
 - `sub_0010CD80` は startup chain から呼ばれ、`setup(0x5a, 0x10ccd0)` -> `Copy(0x80074000, 0x2c5250, 0x7a8)` -> `FlushCache` -> `setup(0x5b, 0x80074000)` -> `GetEntryAddress(0xffffc402)` -> `setup(0xffffc402, entry)` を行う libosd patch loader 候補である。
 - `0x2c5250 + 0x7a8 = 0x2c59f8` であり、copy 対象は `sub_002C5250` payload 本体そのもの。
 - payload 内 `InitSystemConfig` 候補 `0x2c5438` は `0x2c5250` からの offset `0x1e8`。copy 後は `0x800741e8` になるべきだが、PS2Recomp は original ELF address `0x2c5268` から J target を計算するため `0x000741e8` になる。
+- `docs\ai\tmp\hk_elf_osdsrc_j_targets.py` の scan では payload 内 direct J/JAL は 2 件だけ。`0x2c5268` -> original `0x000741e8` / runtime `0x800741e8` / local `0x2c5438`、`0x2c57f4` -> original `0x000743c8` / runtime `0x800743c8` / local `0x2c5618`。
 
 ## 影響
 
