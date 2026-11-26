@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: R006 caller chain docs/static 評価進行中。ps2recomp_out_skip 側では sub_0029A3C8/A4A0/A570 が 0x364A48 request table wrapper。analyzer_jump_tables 側は scePad2 stub 誤分類。次は ps2recomp_out_skip 側で 0x364A48 producer と 0x364980/0x364A00/0x364928/0x3649D8 writer を追跡。runtime 変更は不要。
+**Next Action**: R006 0x364A48 producer 候補 docs/static 評価進行中。sub_0029A1C0/A370 は table init/cleanup、sub_0029A268 は func_299380 経由で entry+0x10 へ pointer を書く。次は sub_00299380 / sub_00299570 返り値 index が asset loader へ渡るか、0x364980/0x364A00/0x364928/0x3649D8 writer を docs/static で追跡。runtime 変更は不要。
 
 ## 意図 / 背景
 
@@ -155,7 +155,10 @@
 - `sub_00299570` は `func_103058` 候補で `0x364980` -> `0x364A00` の 64-byte copy を行い、`0x364A00 + $a0*4` status が 1 でなければ `-0xC` を返す。status が 1 なら `0x364A40` semaphore を待ち、`$a0` を `0x360280` へ書き、`func_106830` 候補を呼ぶ。成功時は `0x364A04` の値を返す。
 - `sub_0029A808` は `sub_00299570` の返り値 `$v0` を `$a3` として保持し、negative なら error code `0x334` 相当を扱い、positive なら `0x364A48 + $s0*0x334 + 0xC` へ `$a3`、`+4` へ `1` を書く。つまり `0x364A48` table の entry handle/status 更新候補。
 - `ps2recomp_out_analyzer_jump_tables` 現行出力では `sub_0029A3C8` / `sub_0029A4A0` / `sub_0029A570` が `scePad2Read` / `scePad2GetButtonProfile` / `scePad2GetState` stub へ置換されている。`ps2recomp_out_skip` 側の実コードでは request table wrapper として生成されており、generated-code 間の不一致がある。詳細は `docs/ai/known-issues/KI-20261126-12-analyzer-jump-tables-pad-stub-misclassification.md`。
-- 次の docs/static 検証: `ps2recomp_out_skip` 側の `sub_0029A3C8` / `sub_0029A4A0` / `sub_0029A570` wrapper chain を正典候補として扱い、`0x364A48` table の producer と `0x364980` / `0x364A00` / `0x364928` / `0x3649D8` の writer を追跡し、`func_29CE70` record `+0x18` が asset loader へ渡るかを判定する。runtime 変更は不要。
+- `ps2recomp_out_skip` 側で `0x364A48` table producer 候補を抽出した。`sub_0029A1C0` は `0x364A48` から 16 entries / stride `0x334` の `+0`, `+4`, `+8`, `+C` を 0 で初期化し、cleanup 側では entry `+0` が 0 なら skip、それ以外で `sub_0029A370` を呼ぶ。`sub_0029A370` は entry `+0`, `+4`, `+C` を 0 に戻す。
+- `sub_0029A268` は `func_299380` 候補で request を submit し、返り値 index に対して `0x364A48 + index*0x334 + 0x10` へ `$s1` を書き、`sub_0029A790` 候補を呼ぶ。`sub_0029A790` は entry `+0x10` の object pointer を読み、object 先頭 byte、`+1`, `+2`, `+3`, `+4`, `+0x7C` を 0 にし、`func_11A700` 候補を呼ぶ。
+- `sub_00299380` は `0x2E70F0` flag を確認し、`0x364A40` semaphore を待ち、request fields を `0x360280`, `0x360284`, `0x360288`, `0x36028C`, `0x360290`, `0x3602A8`, `0x3602AC` へ書き、`func_106830` 候補を呼ぶ。`sub_00299570` の `0x364980` -> `0x364A00` copy とは別経路の request submit 候補。
+- 次の docs/static 検証: `sub_00299380` / `sub_00299570` の返り値 index が `0x364A48` table handle として asset loader へ渡るかを判定し、`0x364980` / `0x364A00` / `0x364928` / `0x3649D8` の absolute writer または indirect writer を docs/static で追跡する。runtime 変更は不要。
 
 ### 実測（全 entry magic 集計・2026-11-26）
 
