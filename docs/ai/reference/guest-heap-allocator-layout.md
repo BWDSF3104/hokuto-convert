@@ -176,7 +176,24 @@ Layer 0  morecore / sbrk       func_119A60 → func_11C270 → func_102E60 → s
 ## 9. 関連
 
 - `docs/ai/decisions/2026-11-26-r010-heap-alloc-failure-cause.md`（原因分類・修正案・検証方法）
+- `docs/ai/decisions/2026-11-27-r010-malloc-stub-guest-heap-ceiling.md`（直接原因としてのスタブ化と上限不足）
 - `docs/ai/known-issues/KI-20261126-13-ps2entryrunner-chain-walk-hang.md`（hang の連鎖と実行ログ）
 - `docs/ai/known-issues/KI-20261126-14-port-heap-limit-0x1f00000-below-game-demand.md`（移植側 heap 上限の不一致）
+- `docs/ai/known-issues/KI-20261127-15-guest-dlmalloc-replaced-by-host-stubs.md`（Layer 1 スタブ化）
 - `docs/ai/tasks/2026-11-26-r010-architecture-decision.md`（R010 タスク）
-- 診断ログ: `scratch/ps2EntryRunner_run30_heap.txt` / `run31_sbrk.txt` / `run32_chain.txt` / `run33_unlock.txt`
+- 診断ログ: `scratch/ps2EntryRunner_run30_heap.txt` / `run31_sbrk.txt` / `run32_chain.txt` / `run33_unlock.txt` / `run34_dlstate.txt` / `run35_dltrace.txt`
+
+## 10. 実ビルドでは Layer 1 がスタブ化されている（2026-11-27 確定）
+
+§3 と §4 の命令列はゲスト ELF の実物であり、Ghidra では §2.1 のとおりに解決できる。しかし**ビルド済み生成物では Layer 1 の本体が実行されない**。
+
+| 住所 | ゲスト実物 | 実ビルドでの姿 |
+|---|---|---|
+| `0x119CB8` | dlmalloc `malloc`（0x119CB8..0x11A3A0） | `sub_00119CB8_0x119cb8` → `ctx->pc = $ra; ps2_stubs::malloc_r(...)`（`src/runner/ps2_recompiled_functions.cpp:101350`） |
+| `0x119A60` | `malloc_extend_top` / sys_alloc | `ps2_stubs::malloc_extend_top`（常に 0 を返す） |
+| `0x11A3A0` 以降 | dlmalloc 系 | `mbtowc_r` / `memchr` / `memcmp` / `memcpy` / `memmove` スタブ |
+
+- `ps2_stubs::malloc_r` → `PS2Runtime::guestMalloc(size)` → `allocateGuestBlockLocked`（`ps2_runtime.cpp:2187`）。`m_guestHeapBlocks` の既存空きから分割するだけで、拡張も `sbrk` も行わない。
+- 移植側 heap 領域は初回確保時に `0x39B100..0x1F00000` = 0x1B64EF0（`kGuestHeapHardLimit = 0x01F00000`、`ps2_runtime.cpp:97`）。ゲーム要求合計 0x530040 + 0x1700040 = 0x1C30080 で 0xCB190 不足。
+- 実測（run34 / run35）: `[r010:dl-trace]` 0 件、`[r010:sys-alloc]` / `[r010:hbrk]` / `[r010:sbrk]` / 移植側 `[r010:EndOfHeap]` 0 件、dlmalloc 状態（top / top size / binmap / sbrk cursor）は失敗前後で不変。
+- 診断の注意点: `dispatchGuestBranch` は生成コードが dispatch として emit した分岐のみ観測できる。不在を根拠にする前に、その呼び出しが dispatch 経由であることを生成コードで確認すること（0x1198d8 / 0x119cec / 0x119d44 / 0x11a050 / 0x11a0a4 は dispatch 経由と確認済み）。

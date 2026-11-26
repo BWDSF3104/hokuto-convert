@@ -27,7 +27,7 @@ def read_u32(addr):
 
 STATE = 0x2C7ED8
 print(f"dlmalloc state @0x{STATE:08X} (ELF initialized words)")
-for base in range(STATE, STATE + 0x320, 0x10):
+for base in range(0x2C8180, 0x2C8700, 0x10):
     words = [read_u32(base + k) for k in range(0, 0x10, 4)]
     print(f"0x{base:08X}: " + " ".join(f"{w:08X}" if w is not None else "--------" for w in words))
 

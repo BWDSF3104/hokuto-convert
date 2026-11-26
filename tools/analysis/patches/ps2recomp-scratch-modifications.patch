@@ -312,7 +312,7 @@ index f6f3e41..bbd5e23 100644
          const uint32_t callerRa = getRegU32(ctx, 31);
          const bool shouldTrace = (traceCount < 128u) || ((traceCount % 512u) == 0u);
 diff --git a/ps2xRuntime/src/lib/Kernel/Syscalls/System.cpp b/ps2xRuntime/src/lib/Kernel/Syscalls/System.cpp
-index 401e53e..2b05ad5 100644
+index 401e53e..adae3a0 100644
 --- a/ps2xRuntime/src/lib/Kernel/Syscalls/System.cpp
 +++ b/ps2xRuntime/src/lib/Kernel/Syscalls/System.cpp
 @@ -534,8 +534,31 @@ namespace ps2_syscalls
@@ -349,6 +349,26 @@ index 401e53e..2b05ad5 100644
          }
          setReturnU32(ctx, sp);
      }
+@@ -595,6 +618,19 @@ namespace ps2_syscalls
+                                  ? runtime->guestHeapLimit()
+                                  : kDefaultGuestHeapEnd;
+ 
++        // R010 diagnostic only (KI-20261126-14): bounded trace of the heap ceiling the
++        // guest sees, because guest sbrk() rejects any request crossing this value.
++        static uint32_t r010EndOfHeapReports = 0u;
++        if (r010EndOfHeapReports < 8u)
++        {
++            r010EndOfHeapReports++;
++            std::cerr << "[r010:EndOfHeap]"
++                      << " ret=0x" << std::hex << ret
++                      << " runtimeBase=0x" << (runtime ? runtime->guestHeapBase() : 0u)
++                      << " runtimeEnd=0x" << (runtime ? runtime->guestHeapEnd() : 0u)
++                      << std::dec << std::endl;
++        }
++
+         setReturnU32(ctx, ret);
+     }
+ 
 diff --git a/ps2xRuntime/src/lib/gs/gs_cpu_backend.cpp b/ps2xRuntime/src/lib/gs/gs_cpu_backend.cpp
 index 010bda4..a0bcedd 100644
 --- a/ps2xRuntime/src/lib/gs/gs_cpu_backend.cpp
@@ -478,7 +498,7 @@ index 95f0c19..6694f4d 100644
      }
  
 diff --git a/ps2xRuntime/src/lib/ps2_runtime.cpp b/ps2xRuntime/src/lib/ps2_runtime.cpp
-index e60e0ba..29a42a4 100644
+index e60e0ba..5c08311 100644
 --- a/ps2xRuntime/src/lib/ps2_runtime.cpp
 +++ b/ps2xRuntime/src/lib/ps2_runtime.cpp
 @@ -1058,6 +1058,14 @@ bool PS2Runtime::loadELF(const std::string &elfPath)
@@ -513,7 +533,7 @@ index e60e0ba..29a42a4 100644
              << " trace=" << formatDispatchHistory()
              << std::dec;
  
-@@ -1450,6 +1464,349 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
+@@ -1450,6 +1464,392 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
          return false;
      }
  
@@ -722,18 +742,37 @@ index e60e0ba..29a42a4 100644
 +        }
 +    }
 +
++    // R010 diagnostic only (KI-20261126-13): every branch dispatched from inside
++    // dlmalloc malloc (0x119CB8-0x11A3A0), to see which internal path really runs.
++    if (sourcePc >= 0x119CB8u && sourcePc <= 0x11A3A0u)
++    {
++        static uint32_t r010MallocTraceReports = 0u;
++        if (r010MallocTraceReports < 40u)
++        {
++            r010MallocTraceReports++;
++            std::cerr << "[r010:dl-trace] src=0x" << std::hex << sourcePc
++                      << " dst=0x" << targetPc
++                      << " kind=" << (isCall ? "call" : "other")
++                      << " v0=0x" << static_cast<uint32_t>(_mm_extract_epi32(ctx->r[2], 0))
++                      << " s1=0x" << static_cast<uint32_t>(_mm_extract_epi32(ctx->r[17], 0))
++                      << std::dec << std::endl;
++        }
++    }
++
 +    // R010 diagnostic only (KI-20261126-13): bounded dump of the guest heap arena
 +    // init, the arena provider call, the heap teardown, and func_11F210 failures.
-+    if (targetPc == 0x11F570u || targetPc == 0x11F540u || targetPc == 0x119830u || targetPc == 0x11EB00u || targetPc == 0x102E60u || targetPc == 0x119CB8u || targetPc == 0x119A60u || targetPc == 0x11C270u || targetPc == 0x11A818u)
++    if (targetPc == 0x11F570u || targetPc == 0x11F540u || targetPc == 0x119830u || targetPc == 0x11EB00u || targetPc == 0x102E60u || targetPc == 0x119CB8u || targetPc == 0x119A60u || targetPc == 0x11C270u || targetPc == 0x11A818u || targetPc == 0x11F5ACu)
 +    {
 +        static uint32_t r010HeapInitReports = 0u;
 +        static uint32_t r010HeapFreeReports = 0u;
 +        static uint32_t r010ArenaReports = 0u;
 +        static uint32_t r010AllocFailReports = 0u;
 +        static uint32_t r010ChainReports = 0u;
++        static uint32_t r010MallocReturnReports = 0u;
 +        constexpr uint32_t kMaxR010HeapReports = 4u;
 +        constexpr uint32_t kMaxR010AllocFailReports = 12u;
 +        constexpr uint32_t kMaxR010ChainReports = 12u;
++        constexpr uint32_t kMaxR010MallocReturnReports = 4u;
 +
 +        auto r010HeapReadU32 = [rdram](uint32_t addr, uint32_t &out) -> bool
 +        {
@@ -807,13 +846,37 @@ index e60e0ba..29a42a4 100644
 +        {
 +            r010ChainReports++;
 +            uint32_t r010Top = 0u;
++            uint32_t r010TopSize = 0u;
++            uint32_t r010BinMap = 0u;
 +            uint32_t r010MmapLim = 0u;
-+            r010HeapReadU32(0x2C81CCu, r010Top);
++            r010HeapReadU32(0x2C81E0u, r010Top);
++            r010HeapReadU32(r010Top + 4u, r010TopSize);
++            r010HeapReadU32(0x2C81DCu, r010BinMap);
 +            r010HeapReadU32(0x2C85F0u, r010MmapLim);
 +            std::cerr << "[r010:dlmalloc] source=0x" << std::hex << sourcePc
 +                      << " nb=0x" << static_cast<uint32_t>(_mm_extract_epi32(ctx->r[5], 0))
 +                      << " top=0x" << r010Top
-+                      << " mmapLim=0x" << r010MmapLim
++                      << " topSize=0x" << (r010TopSize & ~3u)
++                      << " binMap=0x" << r010BinMap
++                      << " w2C85F0=0x" << r010MmapLim
++                      << " sbrkCur=0x" << r010SbrkCur
++                      << std::dec << std::endl;
++        }
++        else if (targetPc == 0x11F5ACu && r010MallocReturnReports < kMaxR010MallocReturnReports)
++        {
++            r010MallocReturnReports++;
++            uint32_t r010Top = 0u;
++            uint32_t r010TopSize = 0u;
++            uint32_t r010BinMap = 0u;
++            r010HeapReadU32(0x2C81E0u, r010Top);
++            r010HeapReadU32(r010Top + 4u, r010TopSize);
++            r010HeapReadU32(0x2C81DCu, r010BinMap);
++            std::cerr << "[r010:dl-return] source=0x" << std::hex << sourcePc
++                      << " v0=0x" << static_cast<uint32_t>(_mm_extract_epi32(ctx->r[2], 0))
++                      << " top=0x" << r010Top
++                      << " topSize=0x" << (r010TopSize & ~3u)
++                      << " binMap=0x" << r010BinMap
++                      << " sbrkCur=0x" << r010SbrkCur
 +                      << std::dec << std::endl;
 +        }
 +        else if (targetPc == 0x119A60u && r010ChainReports < kMaxR010ChainReports)
@@ -863,7 +926,7 @@ index e60e0ba..29a42a4 100644
      if (!isCall)
      {
          if (!hasFunction(targetPc))
-@@ -1909,7 +2266,14 @@ uint32_t PS2Runtime::guestMalloc(uint32_t size, uint32_t alignment)
+@@ -1909,7 +2309,14 @@ uint32_t PS2Runtime::guestMalloc(uint32_t size, uint32_t alignment)
  {
      std::lock_guard<std::mutex> lock(m_guestHeapMutex);
      ensureGuestHeapInitializedLocked();
@@ -879,7 +942,7 @@ index e60e0ba..29a42a4 100644
  }
  
  uint32_t PS2Runtime::guestCalloc(uint32_t count, uint32_t size, uint32_t alignment)
-@@ -2095,16 +2459,60 @@ uint32_t PS2Runtime::reserveAsyncCallbackStack(uint32_t size, uint32_t alignment
+@@ -2095,16 +2502,60 @@ uint32_t PS2Runtime::reserveAsyncCallbackStack(uint32_t size, uint32_t alignment
      base &= ~(normalizedAlignment - 1u);
      if (base < m_asyncCallbackStackFloor || base >= top)
      {
@@ -940,7 +1003,7 @@ index e60e0ba..29a42a4 100644
      if (end <= m_asyncCallbackStackFloor || base >= m_asyncCallbackStackTop)
      {
          return;
-@@ -2117,6 +2525,19 @@ void PS2Runtime::excludeAsyncCallbackStackRange(uint32_t base, uint32_t end)
+@@ -2117,6 +2568,19 @@ void PS2Runtime::excludeAsyncCallbackStackRange(uint32_t base, uint32_t end)
          return;
      }
      m_asyncCallbackStackTop = base & ~(kGuestHeapDefaultAlignment - 1u);

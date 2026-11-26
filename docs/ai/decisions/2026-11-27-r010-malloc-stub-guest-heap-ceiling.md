@@ -1,0 +1,99 @@
+# R010 heap 確保失敗: ゲスト dlmalloc のスタブ化と移植側 heap 上限
+
+**Date**: 2026-11-27
+**Status**: 原因確定・修正案提示（実装未着手）
+**Related**: `docs/ai/tasks/2026-11-27-r010-heap-dlmalloc-ghidra.md`, `docs/ai/known-issues/KI-20261126-14-port-heap-limit-0x1f00000-below-game-demand.md`, `docs/ai/known-issues/KI-20261127-15-guest-dlmalloc-replaced-by-host-stubs.md`, `docs/ai/reference/guest-heap-allocator-layout.md`
+
+## 1. ヒープ初期化から失敗までの確保経路
+
+```
+sub_00123020:0x1231d4 → sub_001CEC50
+  → func_11F530(0x3E0) = func_11F210(0x3E0, 0x20)
+      失敗条件: free list head [0x3088EC] == 0（0x11f278 beqz → 0x11f498）
+    → free list 空の理由: arena base [0x3088D0] == 0
+      → func_11F570 が arena 0x1700000 を要求
+        → func_28FF40 → func_1196E0（memalign, 0x1196e0..0x119a08）
+          → 0x1198d8 jal func_119CB8（dlmalloc malloc）
+            → 生成物では ps2_stubs::malloc_r → PS2Runtime::guestMalloc
+              → allocateGuestBlockLocked が空きブロック不足で 0 を返す
+          → memalign は 0x1199e8 経路（unlock 0x1199dc を飛ばす）で 0x119a04 から 0 を返す
+        → func_11F570 は返り値 0 を NULL 検査せず func_11F6A0(0x3088E8, 0) で登録
+          → freeCount=1 かつ freeHead=0（実測と一致）
+    → func_11F210 失敗 → func_1CEC50 が確保結果を NULL 検査せず保存
+      → NULL manager 参照で無限ループ（KI-20261126-13）
+```
+
+## 2. dlmalloc の内部状態と失敗条件
+
+静的（ELF `.data`）:
+
+| 項目 | 住所 | 値 |
+|---|---|---|
+| state base | `0x2C7ED8` | `array` 自己参照 `[0x2C81C8] = 0x2C7ED8` |
+| top | `[0x2C81E0]` | `0x2C81D8` |
+| top size | `[top+4]` = `[0x2C81DC]` | `0` |
+| binmap | `[0x2C81DC]` | `0`（top size と同一語） |
+| bins | `bin_at(i) = 0x2C81D8 + 8*i`、fd = +8、bk = +0xC | 全 bin 自己連結（空） |
+| misc | `[0x2C85F0]` | `0xFFFFFFFF`（sys_alloc で -1 比較。-1 のとき sbrk 量を丸めずに hbrk へ） |
+
+実行時（run34、失敗前後で変化なし）: `top=0x2c81d8 topSize=0x0 binMap=0x0 w2C85F0=0xffffffff sbrkCur=0x39b100`。
+
+ゲスト `malloc` の実物（Ghidra 解決値）は要求 0x1700050 に対して
+`0x119cf8 → 0x11a298 → 0x11a348 → 0x11a358 → 0x11a368 → 0x11a37c → 0x11a390`（delay slot `_li t0,0x7e` で **t0 = 0x7E**）→ `0x11a2b4`（`t5 = 0x2C85C8`、bin 空）→ `0x119d74`（unsorted bin 空）→ `0x119e6c`（binmap 検索、binmap = 0）→ `0x119ffc`（top size 0 < nb）→ `0x11a03c bne → 0x11a050 jal func_119A60`（sys_alloc）へ進む。
+`sys_alloc` は `0x119af4 jal func_11C270`（hbrk）、`hbrk` は `0x11c28c jal func_102E60`（sbrk）、`sbrk` は `0x102eb0 jal func_102740`（syscall 0x3E EndOfHeap）で上限を取り、`cursor + want > end` なら errno 12 で -1 を返す。
+
+**この連鎖は実行時に一度も起動していない**（下記 6. の観測）。
+
+## 3. 2 回目の確保 `0xB100` の影響
+
+`sub_001CEC50` の disasm に `0xB100` は存在しない（`scratch\r010_dump_cec50.txt` に一致 0 件）。失敗観測で `func_11F210` に到達する要求サイズは `0x20`（arena 0x1700000 失敗後の初回要求）であり、`0xB100` は今回の失敗連鎖の上流ではない。確保先・用途は未特定のまま、R010 失敗への寄与は「なし（現段階の証拠では）」として扱う。
+
+## 4. PS2 側と移植側の差異
+
+| 項目 | PS2 実機 / ゲスト | 移植側（現状態） |
+|---|---|---|
+| `malloc` 0x119CB8 | ゲスト同梱 dlmalloc 本体（0x119CB8..0x11A3A0） | `ps2_stubs::malloc_r` へ置換（`src/runner/ps2_recompiled_functions.cpp:101350`） |
+| `sys_alloc` 0x119A60 | dlmalloc `malloc_extend_top` → hbrk → sbrk | `ps2_stubs::malloc_extend_top`（常に 0 を返す、同 101344 付近） |
+| heap 終端 | `SetupHeap` 後 `EndOfHeap` が返す実機値（32 MB = 0x2000000） | `kDefaultGuestHeapEnd = 0x01F00000`（`Kernel/Syscalls/System.cpp:575,615`）かつ `kGuestHeapHardLimit = 0x01F00000`（`ps2_runtime.cpp:97`） |
+| 確保主体 | ゲスト dlmalloc が `sbrk` で拡張 | 移植側 `allocateGuestBlockLocked` が `m_guestHeapBlocks` の既存空きから分割 |
+| 初回 heap 領域 | ゲーム要求 0x39B100 + 0x530000 + 0x1700000 = 終端 0x1FB1100 | `0x39B100..0x1F00000` = 0x1B64EF0（要求合計 0x1C30080 に **0xCB190 不足**） |
+
+`[SetupHeap] base=0x39b100 alignedBase=0x39b100 size=0xffffffff runtimeBase=0x39b100 runtimeEnd=0x39b100`（run34:50）。`configureGuestHeap` は end を base と同じ値に初期化し、実際の単一ブロックは初回 `guestMalloc` の `ensureGuestHeapInitializedLocked` → `clampGuestHeapLimit(0)` = 0x1F00000 で作られる。
+
+## 5. 直接原因と背景要因の区別
+
+- **直接原因**: ゲスト dlmalloc `malloc` / `sys_alloc` がホスト側スタブに置換されており、ゲームの 24 MB（0x1700040）要求が移植側 `allocateGuestBlockLocked` の空きブロック（0x1B64EF0 から 5.3 MB 消費後）で満たせず 0 を返す。ゲスト自身の `sbrk` 拡張経路は存在しないのと同じ状態。
+- **背景要因 1**: 移植側 heap 上限 0x1F00000 が PS2 実機 0x2000000 より 0x100000 小さく、ゲームの要求終端 0x1FB1100 を最初から収容できない（KI-20261126-14）。
+- **背景要因 2**: `func_11F570` が arena 返り値の NULL 検査をせず、返り値 0 を「アドレス 0 のブロック」として free list に登録する（実測 `freeCount=1` / `freeHead=0`）。これが失敗を「free list 空」ではなく「head = 0 の幽霊ブロック 1 件」に変え、後続の NULL 参照無限ループに接続する。
+- **切り分け**: 上限だけを 0x2000000 に上げても、確保主体がスタブのままだと要求合計 0x1C30080 は 0x39B100..0x2000000 = 0x1C64F00 に収まるため成功する可能性がある。逆にスタブ解除だけでは `sbrk` の上限チェックが 0x1F00000 のままなら同じ要求で失敗する。どちらが必須かは追加検証で確定する（未確定）。
+
+## 6. 根拠となる命令アドレス・メモリ値・ログ
+
+- `[r010:dl-trace]`（malloc のアドレス範囲 0x119CB8..0x11A3A0 から dispatch された全分岐）が **0 件**（run35、2,128,248 B 中）。ゲスト malloc 本体の最初の内部呼び出し `0x119cec jal func_11A7C0` は生成コードで `dispatchGuestBranch(... DirectCall, "JAL")` として emit されているため、本体が実行されていれば必ず 1 件以上出る。0 件はスタブ化の直接証拠。
+- `[r010:sys-alloc]`（0x119A60）/ `[r010:hbrk]`（0x11C270）/ `[r010:sbrk]`（0x102E60）: 0 件。移植側 `EndOfHeap` ハンドラに追加した `[r010:EndOfHeap]` ログも 0 件 → ゲスト `sbrk` と syscall 0x3E は一度も実行されていない。
+- `[r010:dlmalloc] nb=0x530040` → `[r010:dl-unlock] source=0x1199dc`（memalign の unlock、5.3 MB は成功）
+- `[r010:dlmalloc] nb=0x1700040` → `[r010:dl-return] source=0x119a04 v0=0x0`（memalign が 0 を返す。unlock 0x1199dc は不発 = memalign の失敗 exit `0x1199e8` 経路）
+- `[r010:alloc-fail] want=0x20 heapBase=0x0 heapEnd=0x1700000 heapSize=0x1700000 used=0x0 freeHead=0x0 freeCount=1 usedCount=0`
+- dlmalloc 状態の失敗前後の同一値: `top=0x2c81d8 topSize=0x0 binMap=0x0 sbrkCur=0x39b100`
+- 生成コードのスタブ化: `src/runner/ps2_recompiled_functions.cpp:101350`（`sub_00119CB8_0x119cb8` → `ps2_stubs::malloc_r`）、`Compatibility.cpp:58-69`（`malloc_r` / `malloc_extend_top`）、`ps2_runtime.cpp:2187-2198`（`allocateGuestBlockLocked` の size 0 / 空き不足で 0）、`ps2_runtime.cpp:97`（`kGuestHeapHardLimit = 0x01F00000`）
+- 観測方法の注意（前回までの結論を修正する事実）: `dispatchGuestBranch` は生成コードが `dispatchGuestBranch(...)` として emit した分岐のみ観測する。`j`/`jal` が直接 C++ 呼び出しへ最適化された箇所は観測できない。ただし 0x1198d8 / 0x119cec / 0x119d44 / 0x11a050 / 0x11a0a4 は dispatch 経由であることを生成コードで確認済みなので、sys_alloc / hbrk / sbrk の 0 件は有効な証拠。
+
+## 7. 最小限の修正案と副作用・互換性リスク
+
+案 A（確保主体を戻す）: スタブ対応表から 0x119CB8 / 0x119A60（および 0x11C270 / 0x102E60 がスタブ化されている場合それら）を外し、ゲスト dlmalloc 本体を実行させる。`sbrk` → `EndOfHeap` 経路が復旧し、PS2 と同じ「ゲスト自身の heap 拡張」になる。
+- リスク: ゲスト dlmalloc が確保する領域は移植側の `m_guestHeapBlocks` 管理外になり、`guestFree` / `guestMalloc` のブロック管理と二重管理になる。RDRAM 上の領域衝突（既存の `0x182327C` target-candidate 監視対象、Phase06 / GGPO 側の確保）を確認する必要がある。
+
+案 B（上限を実機値へ）: `kGuestHeapHardLimit` と `SetupHeap` / `EndOfHeap` の `kDefaultGuestHeapEnd` を 0x2000000 に引き上げる。要求終端 0x1FB1100 が 0x4EF00 の余裕で収まる。
+- リスク: 32 MB 前提で RDRAM 上位領域の使用可能量が減る。スタック（`0x1FEFF80` 付近）や DMA / VU / GS バッファの配置との距離、`PS2_RAM_SIZE` 境界、`guestCalloc` の memset 範囲に影響しないか確認が必要。
+
+案 C（失敗の伝播を止める）: `func_11F570` の返り値 0 を検出して arena 初期化を失敗として扱う。ただしこれはゲストコード変更であり、原因解決ではなく症状の局所化。現行の禁止事項（生成済み guest コード変更）に反するため採用しない。
+
+推奨: **案 B を先に単独検証**（変更 2 定数・移植側のみ・ゲストコード不変）、成否を確認後に案 A の要否を判断する。
+
+## 8. 未確定事項と追加検証方法
+
+1. 案 B 単独で 24 MB 要求が成功するか。検証: `kGuestHeapHardLimit` / `kDefaultGuestHeapEnd` を 0x2000000 にした scratch ビルドで run36 を実行し、`[r010:dl-return] v0`、`[r010:alloc-fail]`、`[r010:mgr-create]`、hang signature の有無を確認する。
+2. 案 A 単独で `sbrk` が 0x1F00000 上限で -1 を返すか。検証: 案 B を行わずスタブ対応表から 0x119CB8 / 0x119A60 を外して run37 を実行し、`[r010:sbrk]` / `[r010:EndOfHeap]` / `[r010:sys-alloc]` の発火と返り値を確認する。
+3. `0xB100` 要求の確保先・用途（`sub_001CEC50` 以外の呼び出し元を含む逆引き）。検証: `tools/analysis/r006_callers.py` と Ghidra `R010Xrefs.java` で 0xB100 を即値に持つ命令を逆引きする。
+4. `[0x2C85F0] = 0xFFFFFFFF` の意味（`max_n_mmaps` 相当か）。検証: Ghidra で 0x2C85E8 / 0x2C85F0 / 0x2C85F8 / 0x2C8600 を読む命令列を列挙する（sys_alloc の 0x119aa8 / 0x119ac8 / 0x119b54 / 0x119b5c）。
+5. memalign（func_1196E0）の失敗 exit `0x1199e8` が unlock を飛ばすことの命令レベル確認（リーク有無の判断）。検証: Ghidra `DumpRange.java 1196e0 119a08`。

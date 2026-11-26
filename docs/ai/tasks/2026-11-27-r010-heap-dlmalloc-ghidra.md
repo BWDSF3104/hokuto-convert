@@ -1,0 +1,71 @@
+# R010 heap 確保失敗の dlmalloc / Ghidra 解析
+
+**Status**: 進行中（原因確定・修正案提示済み）
+**Next Action**: 案 B（kGuestHeapHardLimit / kDefaultGuestHeapEnd を 0x2000000 に）の単独検証 run36、次に案 A（malloc / sys_alloc スタブ解除）単独検証 run37。実装はユーザー判断待ち
+**Date**: 2026-11-27
+
+## 意図 / 背景
+
+導入済みの Ghidra 12.2 + Emotion Engine: Reloaded v2.1.39 を使い、R010 の record manager 生成失敗（heap 確保失敗）の直接原因を特定する。原因解析と修正案提示までとし、原因確定前に実装変更は行わない。
+
+## 調査結果 / 変更内容
+
+### 直接原因（確定）
+
+ゲスト ELF の dlmalloc `malloc`（0x119CB8）と `sys_alloc`（0x119A60）は、ビルド済み生成物では**再コンパイルされた命令列ではなく PS2Recomp のホスト側スタブ**に差し替えられている。
+
+- `scratch/vendor/PS2Recomp/ps2xRuntime/src/runner/ps2_recompiled_functions.cpp:101350`
+  ```cpp
+  void sub_00119CB8_0x119cb8(...) { ctx->pc = getRegU32(ctx, 31); ps2_stubs::malloc_r(...); }
+  ```
+  直前には `ps2_stubs::malloc_extend_top`（0x119A60 相当）も同じ形。隣接する `mbtowc_r` / `memchr` / `memcmp` / `memcpy` / `memmove` もスタブ。
+- `ps2_stubs::malloc_r` は `runtime->guestMalloc(size)` を呼ぶだけ（`Kernel/Stubs/Compatibility.cpp:58-63`）。`malloc_extend_top` は常に 0 を返す（同 65-69）。
+- `PS2Runtime::allocateGuestBlockLocked`（`ps2_runtime.cpp:2187`）は `m_guestHeapBlocks` の空きブロックからしか確保しない。上限は `kGuestHeapHardLimit = 0x01F00000`（`ps2_runtime.cpp:97`）で `clampGuestHeapLimit` が clamp する。
+- 実測 `[SetupHeap] base=0x39b100 alignedBase=0x39b100 size=0xffffffff runtimeBase=0x39b100 runtimeEnd=0x39b100`（run34:50）。初回 `guestMalloc` 時に `ensureGuestHeapInitializedLocked` → `clampGuestHeapLimit(0)` = 0x1F00000 で単一ブロック `0x39B100..0x1F00000` = **0x1B64EF0（28.8 MB）** になる。
+- ゲームの要求合計 `0x530040 + 0x1700040 = 0x1C30080`（29.4 MB）> 0x1B64EF0。5.3 MB 確保後の最大空きは 24 MB 要求に不足（**約 0xCB190 不足**）→ `allocateGuestBlockLocked` が 0 を返す。
+
+### 実行時証拠（run34 / run35）
+
+- `[r010:dlmalloc] nb=0x530040 top=0x2c81d8 topSize=0x0 binMap=0x0 w2C85F0=0xffffffff sbrkCur=0x39b100`
+- `[r010:dlmalloc] nb=0x1700040`（同一状態）→ `[r010:dl-return] source=0x119a04 v0=0x0`（memalign func_1196E0 が 0 を返す）
+- dlmalloc の状態は失敗前後で**一切変化しない**（top / top size / binmap / sbrk cursor すべて初期値）
+- `[r010:sys-alloc]`（0x119A60）/ `[r010:hbrk]`（0x11C270）/ `[r010:sbrk]`（0x102E60）は 0 件。移植側に追加した `[r010:EndOfHeap]` ログも 0 件 → **ゲストの `sbrk` / `EndOfHeap` syscall は一度も実行されていない**
+- `[r010:dl-trace]`（malloc のアドレス範囲 0x119CB8..0x11A3A0 内から dispatch された全分岐）が **0 件** → ゲスト malloc 本体は実行されていない（スタブ化の直接証拠）
+- memalign の unlock（0x1199dc）は 5.3 MB 要求でのみ発火 → スタブ `malloc_r` は 5.3 MB に成功し 24 MB に失敗した
+
+### Ghidra で確定した静的構造（スタブ化以前の実物）
+
+- dlmalloc 状態: state base `0x2C7ED8`、`array` 自己参照 `[0x2C81C8] = 0x2C7ED8`、**top = `[0x2C81E0]`**、top size = `[top+4] = [0x2C81DC]`、binmap = `[0x2C81DC]`（top size と同一語）、bins base = `0x2C81D8`（`bin_at(i) = 0x2C81D8 + 8*i`、fd = +8、bk = +0xC、空判定 `bk == bin_at(i)`）。ELF 上は全 bin 自己連結・binmap 0・top size 0（未拡張の初期状態）。
+- `malloc` の要求 0x1700050 に対する静的経路: `0x119cf8 → 0x11a298`（bin index 計算）→ `0x11a348/0x11a358/0x11a368/0x11a37c/0x11a390` の比較列（delay slot `_li t0,0x7e` で **t0 = 0x7E**）→ `0x11a2b4`（`t5 = 0x2C85C8`）→ bin 空 → `0x119d74`（unsorted bin 空）→ `0x119e6c`（binmap 検索、binmap=0）→ `0x119ffc`（top 参照、top size 0 < nb）→ `0x11a03c bne → 0x11a050 jal func_119A60`（sys_alloc）。
+- `sys_alloc`（0x119A60）: `[0x2C85F0] == -1` のため `0x119ad0 beq → 0x119af4 jal func_11C270`（hbrk）。`hbrk`（0x11C270）: `jal func_102E60`（sbrk）。`sbrk`（0x102E60）: `0x102eb0 jal func_102740`（syscall 0x3E EndOfHeap）で上限を取得し、`cursor + want > end` なら errno 12 で -1。
+- 生成コード（`ps2recomp_out` 側）では `jal` は `dispatchGuestBranch(... DirectCall, "JAL")` 経由。したがって sys_alloc / hbrk / sbrk の観測は可能であり、0 件という結果は有効。
+- Ghidra と PS2Recomp の関数境界差: Ghidra は `0x11f570..0x11f620` を `FUN_0011f620` に含める。境界ではなく命令アドレスで照合した。
+
+### 背景要因（直接原因とは別に存在する欠陥）
+
+移植側は `SetupHeap` で `kDefaultGuestHeapEnd = 0x01F00000` を使い、`kGuestHeapHardLimit` も 0x1F00000。PS2 実機の heap 終端（32 MB = 0x2000000）より 0x100000 小さい。ゲームの要求終端 `0x39B100 + 0x530000 + 0x1700000 = 0x1FB1100` を収容できない。ただし今回の実行ではゲストの `sbrk` / `EndOfHeap` が一度も呼ばれていないため、この上限は**スタブ経由の確保経路上の 2 番目の欠陥**であり、直接トリガーはスタブ化＋ブロック不足。
+
+### 修正案（未実施・判断待ち）
+
+1. `ps2_stubs::malloc_r` 経由の確保をやめ、ゲスト dlmalloc 本体（0x119CB8 / 0x119A60 / 0x11C270 / 0x102E60）を実際に再コンパイルされた命令列で実行させる（スタブ対応表から該当アドレスを除外）。ゲスト自身の `sbrk` → `EndOfHeap` 経路が復旧する。
+2. 移植側上限を PS2 実機値へ引き上げる: `kGuestHeapHardLimit` と `SetupHeap` / `EndOfHeap` の `kDefaultGuestHeapEnd` を 0x2000000 に。要求終端 0x1FB1100 が収まる（余裕 0x4EF00）。
+3. 1 と 2 は独立。1 のみでは `sbrk` の上限チェックが 0x1F00000 のままなら同じ要求で失敗する可能性が高く、2 のみではスタブのホスト確保が 32 MB 超要求で再び失敗しうる。両方が必要かどうかは追加検証で確定する。
+
+副作用リスク: 32 MB 前提のゲストコードは RDRAM 残りの使用可能領域を減らす。`guestFree` / `guestMalloc` のブロック分割と既存の `0x182327C` target-candidate 監視、Phase06 / GGPO 側の確保順序への影響を確認する必要がある。
+
+## Verification
+
+- `cmake --build scratch/build/PS2Recomp --config Release --target ps2EntryRunner`（診断追加 2 回）
+  - `scratch\build_r010_dlstate.log` → 成果物 56,300,544 B（2026-11-27 1:37:20）。警告は既存の `LNK4006`（raylib/user32）と `LNK4088`（/FORCE）のみ。
+  - `scratch\build_r010_dltrace.log` → 成果物 56,301,056 B（2026-11-27 1:49:48）。error 0 件。
+- run34 `scratch\ps2EntryRunner_run34_dlstate.txt`（5,342,721 B）: `[r010:dlmalloc]` 2 件・`[r010:dl-return]` 1 件・`[r010:sys-alloc]`/`[r010:hbrk]`/`[r010:sbrk]`/`[r010:EndOfHeap]` 0 件。
+- run35 `scratch\ps2EntryRunner_run35_dltrace.txt`（2,128,248 B）: `[r010:dl-trace]` **0 件**（malloc 範囲内からの dispatch が存在しない）。
+- Ghidra headless（`-noanalysis`・DumpRange.java）: `scratch\ghidra_dump_119cb8.txt`、`scratch\ghidra_dump_119a60.txt`、`scratch\ghidra_dump_11c270.txt`、`scratch\ghidra_dump_102e60.txt`。
+- `python tools\analysis\r010_elf_malloc_state.py`（0x2C8180..0x2C8700 の静的値）: bins 全自己連結・binmap 0・top = 0x2C81D8。
+- 未確認点: 修正案 1 単独 / 2 単独での成否、`0xB100` 要求（`sub_001CEC50` 側）の確保先と R010 への寄与。
+
+## 完了時 Memory Bank 操作
+
+- [ ] `current-task.tsv` の参照行を削除
+- [ ] 解決した `known-issues/` ファイルを `known-issues/archive/` へ `mv`（該当する場合）
+- [ ] `backlog.md` の完了項目を削除（該当する場合）
