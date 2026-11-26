@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: sub_002C5250 は copied osdsrc payload 候補へ更新。次は func_0741E8 の exact identity / dynamic entry を docs/static で特定し、未解決なら known-issue 化。runtime syscall override 反映は実装開始指示まで保留。
+**Next Action**: sub_002C5250 は ELF 内 osdsrc payload copy + data table 候補。func_0741E8 は runtime copy base 0x74000 + 0x1e8 の InitSystemConfig 候補。次は 0x74000 / 0x80074000 patch copy loader と syscall table 初期化経路を docs/static で確認。runtime syscall override 反映は実装開始指示まで保留。
 
 ## 意図 / 背景
 
@@ -174,11 +174,28 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
   - `0x2c5438` / `0x2c5440`: `InitSystemConfig`; `*(vu32 *)0xbc0003c0` が非ゼロなら `0xbc000000 + addr + 0xF` から 0x26 bytes を `0x80074700` へ copy し、`EEGS >> 6 & 7 == 0` のとき `EEGS &= 0xFFFF02FFFFFFFFFF` する public 実装と一致候補。
   - `0x2c54f8`: `GetOsdConfigParam2`; `0x800747B0` 先頭 OSDConfig2 から user buffer へ byte copy し、`0x80074700` の EEGS を検査して return 値を作る候補。
   - `0x2c55ac` / `0x2c55b0`: `SetOsdConfigParam2`; user buffer から `0x800747B0` 先頭 OSDConfig2 へ byte copy する候補。
-  - `0x2c5618`: `ExecPS2Patch` candidate; `0x1000f000` へ `4` を書き、bit 4 を poll し、再度 `4` を書いた後 `0x80074760` などの function pointer を呼ぶ。
+  - `0x2c5618`: `SoftPeripheralEEReset` candidate; `0x1000f000` へ `4` を書き、bit 4 を poll し、再度 `4` を書いた後 `0x80074760` などの function pointer を呼ぶ。
+  - `0x2c56e8`: `ExecPS2Patch` candidate; frame `-0xB0` で callee-saved を保存し、`0x80074728` などの patch area pointer を経由して thread cancel / priority / terminate / delete / semaphore / pgif / SoftPeripheralEEReset 相当の function pointer を呼ぶ。
 - public `ExecPS2.c` の `SoftPeripheralEEReset()` は `*(volatile unsigned int *)0x1000f000 = 4; while ((*... & 4) == 0); *(...)=4;` を行い、`p_InitializeGS`, `p_SetGSCrt`, `p_InitializeINTC`, `p_InitializeTIMER`, `p_ResetEE`, `p_InitializeFPU`, `p_InitializeScratchPad` を呼ぶ。`sub_002C5250` の `0x2c5618` 以降はこの INTC_STAT pattern と high-memory function pointer calls を共有するため `ExecPS2Patch` 候補として強い。
 - public `libosd.c` / `libosd_full.c` は `Copy((unsigned int *)0x80074000, (unsigned int *)osdsrc, size_osdsrc)` して `setup(0x5B, 0x80074000)` 等を行い、`GetEntryAddress(syscall)` で syscall patch entry を解決する。したがって `sub_002C5250` が game ELF 内直接 caller を持たないことは、copied osdsrc payload の dynamic entry として自然。
 - 現在の解釈更新: `sub_002C5250` は単なる patch-state helper ではなく、`_start`, OSD config helpers, `InitSystemConfig`, `ExecPS2Patch` candidate を同一 region に含む copied `osdsrc` payload candidate。初期化順序候補は `InitSystemConfig` -> `SyscallPatchData` table lookup -> OSDConfig/OSDConfig2 read/write -> ExecPS2Patch INTC_STAT reset/kernel init calls。
 - 未確定: `func_0741E8` の exact identity、runtime `0x80074780` table の初期値、`0x80074760` / `0x80074764` / `0x8007474C` などの function pointer 初期値、`sub_002C5250` を呼ぶ loader/dynamic entry。runtime syscall override 反映は実装開始指示まで保留。
+
+### ELF 内 osdsrc data table と func_0741E8 候補（2026-11-26）
+
+- `docs\ai\tmp\hk_elf_2c5268.py` で `0x2c5268` の raw JAL を再計算した。raw `0x0c01d07a`, target index `0x01d07a`, absolute target `0x000741e8`。ELF の PT_LOAD は `vaddr=0x00100000` 以降であり、`0x741E8` は game ELF 内に存在しない。
+- `docs\ai\tmp\hk_elf_741e8.py` でも `0x741E8` は PT_LOAD / allocated sections 外、raw little-endian match 0件。したがって `func_0741E8` は game ELF 内関数ではなく、実行時に別 base へ copy された payload 内関数候補。
+- `sub_002C5250` 内の `InitSystemConfig` 候補 `0x2c5438` は `0x2c5250` からの offset `0x1e8`。`0x741E8 = 0x74000 + 0x1e8` であるため、`func_0741E8` は runtime copy base `0x74000` 上の `InitSystemConfig` 候補として整合する。
+- `docs\ai\tmp\hk_elf_2c5970_data.py` で `0x2c5970`〜`0x2c5a0c` の word を dump した。`0x2c5978` 以降に public `ExecPS2.c` の static function pointer 群が現れる: `0x800125EC`, `0x800125F4`, `0x80004970`, `0x80004288`, `0x800021B0`, `0x80004E68`, `0x80003F00`, `0x80003E00`, `0x80017400`, `0x8000B8D0`, `0x8000B900`, `0x8000B7A8`, `0x8000B840`, `0x8000AD68`, `0x8000AA60`, `0x8000A060`, `0x80002A80`, `0x80002AC0`, `0x80005560`, `0x80012600`, `0x80012608`。
+- `0x2c59d0` 以降に syscall/function pair table がある: `0x4a -> 0x80074138`, `0x4b -> 0x80074088`, `0x6e -> 0x80074350`, `0x6f -> 0x800742a8`, `0xFFFFC402 -> 0x80074498`。これは public `osdsrc.c` の `SyscallPatchData[]` が `0x80074000` copy 後の function address を持つ形と一致する。
+- 同じ table の直後に `0x5a -> 0x10ccd0`, `0x5b -> 0x80074000`, `0xFFFFC402 -> 0x00000000` が続く。これは public `libosd.c` / `libosd_full.c` の `SyscallPatchEntries[]` 相当であり、`kCopy` 相当 `0x10ccd0`、patch copy destination `0x80074000`、setup syscall `0x5B` を含む。
+- local label offset と table function address の対応候補:
+  - `SetOsdConfigParam`: `0x2c5388` offset `0x138` -> `0x80074138`。
+  - `GetOsdConfigParam`: `0x2c52d8` offset `0x88` -> `0x80074088`。
+  - `SetOsdConfigParam2`: `0x2c55a0` offset `0x350` -> `0x80074350`。
+  - `GetOsdConfigParam2`: `0x2c54f8` offset `0x2a8` -> `0x800742a8`。
+  - `ExecPS2Patch`: `0x2c56e8` offset `0x498` -> `0x80074498`。
+- 現在の解釈更新: `sub_002C5250` は単なる helper ではなく、game ELF 内に埋め込まれた `osdsrc` payload copy とその data table を含む。`func_0741E8` は game ELF 内ではなく、実行時 `0x74000` copy 上の `InitSystemConfig` 候補。runtime syscall override 反映は実装開始指示まで保留。
 
 ### 本タイトル特有の不確実性（未実測）
 
@@ -238,6 +255,9 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `scratch\ps2recomp_out_analyzer_jump_tables\ps2_recompiled_functions.cpp` で `label_2c52d4`, `label_2c5388`, `label_2c5438`, `label_2c5440`, `label_2c54f8`, `label_2c55ac`, `label_2c55b0`, `label_2c5618` を grep。合格: switch label lines 2281592, 2281637, 2281681, 2281683, 2281729, 2281774, 2281775, 2281801 と label definitions lines 2282317, 2282521, 2282721, 2282729, 2282984, 2283343, 2283345, 2283566 を確認。失敗点: 各 label の public syscall 名対応は候補であり runtime 実証ではない。
 - `scratch\ps2recomp_out_analyzer_jump_tables\ps2_recompiled_functions.cpp` で exact hex `0x80074780`, `0x80074700`, `0x800747A8`, `0x800747B0` を grep。合格: 直接 literal は見つからないが、`lui 0x8007` + `addiu 0x4780/0x4700/0x47A8/0x47B0` pattern で同じ high-memory addresses を参照していることを確認。失敗点: runtime table 初期値は静的 literal から取得できない。
 - public info 確認: `https://ps2dev.github.io/ps2sdk/osdsrc_8c_source.html`, `https://ps2dev.github.io/ps2sdk/osd_8c_source.html`, `https://ps2dev.github.io/ps2sdk/osd_8h_source.html`, `https://ps2dev.github.io/ps2sdk/_exec_p_s2_8c_source.html`, `https://ps2dev.github.io/ps2sdk/_exec_p_s2_8h_source.html`, `https://ps2dev.github.io/ps2sdk/libosd_8c_source.html`, `https://ps2dev.github.io/ps2sdk/libosd__full_8c_source.html`。合格: `_start`, `SyscallPatchData[]`, `InitSystemConfig`, `SetOsdConfigParam`, `GetOsdConfigParam`, `SetOsdConfigParam2`, `GetOsdConfigParam2`, `ExecPS2Patch`, `SoftPeripheralEEReset`, `Copy(osdsrc, 0x80074000)` を確認。失敗点: 本タイトル ELF 内の `func_0741E8` exact identity は未確定。
+- `docs\ai\tmp\hk_elf_2c5268.py` で `0x2c5268` raw JAL を再計算。合格: raw `0x0c01d07a`, target index `0x01d07a`, absolute target `0x000741e8` を `scratch\hk_elf_2c5268.txt` に保存。失敗点: `0x741E8` は ELF PT_LOAD 外。
+- `docs\ai\tmp\hk_elf_741e8.py` で ELF program headers / sections と raw target を検索。合格: `scratch\hk_elf_741e8.txt` に `target not found in PT_LOAD or allocated sections`, `raw_le_target_matches=0` を保存。失敗点: `0x741E8` の ELF 内 code/data は存在しない。
+- `docs\ai\tmp\hk_elf_2c5970_data.py` で `0x2c5970`〜`0x2c5a0c` の word を dump。合格: `scratch\hk_elf_2c5970_data.txt` に public `ExecPS2.c` static pointer 群と syscall/function pair table を保存。失敗点: runtime copy base `0x74000` / `0x80074000` の loader 経路は未確認。
 - 未実施: PCSX2 との L3 比較、callback invocation queue から `sub_00297FE0` へ入る直接ログ取得、残存 `Return target=0x0` の本来 return target 特定、invalid 0xFF path の本来の意味確定。
 
 ## 完了時 Memory Bank 操作
