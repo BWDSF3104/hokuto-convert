@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: sub_0027F3D0 / func_29D1F0 初期化経路 docs/static 評価完了。14-entry object array は semaphore request index 配列候補。次は func_29CE70 record +0x18 consumer / asset loader 候補を docs/static で追跡。runtime 変更は不要。
+**Next Action**: sub_0029B640 / sub_0029D590 / sub_0029D6A0 / sub_0029DAF0 / sub_00299570 docs/static 評価完了。record +0x18 は request fields から初期化・copy されるが直接 consumer は未特定。次は sub_00299570 caller と 0x364980/0x364A00/0x364928/0x3649D8 producer を docs/static で追跡。runtime 変更は不要。
 
 ## 意図 / 背景
 
@@ -124,7 +124,7 @@
 - `sub_0027EFA0` の caller 例 `0x129520` では `func_1B5EC0` 経由で得た値を保存した後、`sub_0027EFA0` へ `$a0=0`, `$a1=9` を渡す。pair index `9` は `(0x0000a800,0x00000090)` に対応し、`pair+0x30 = 0x0000a830` となる。
 - `0x10A7B0u|0x10a7b0u` を generated code で検索したが、line `38483` の 1 件だけで `sub_0010A7B0` 相当の function boundary は見つからない。したがって `pair+0x30` を callback vaddr と断定はできない。
 - `sub_0027F070` は `$a1 & 0xFF` を pair index として使い、object cursor at `object+0x38`、14-entry object array、cursor modulo `14` で object を選ぶ。`sub_0027F380` は `func_27E990` へ tail call し、`func_27E990` label path は `$a2=1` に上書きして `func_29CE70` を呼ぶ。
-- `func_29CE70` は semaphore/record manager 候補。record base は `0x3652B0 + gp[-0x78E0]*124` 候補で、`$a1` を `record+0x18` へ保存し、`ReferSemaStatus` と `SignalSema` を呼ぶ。`0x52B0` grep は 26 件見つかり、多くは `0x29bae8..0x29dc28` 付近で record base として使われている。
+- `func_29CE70` は semaphore/record manager 候補。record base は `0x3652B0 + gp[-0x78E0]*124` 候補で、`$a1` を `record+0x18` へ保存し、`ReferSemaStatus` と `SignalSema` を呼ぶ。`0x52B0` grep は 29 件見つかり、多くは `0x29bae8..0x29dc28` 付近で record base として使われている。
 - `lw          \$[a-z0-9]+, 0x18\(\$` grep は 100 件見つかり、`func_29CE70` record `+0x18` の consumer を docs/static だけで追跡し切ることはできなかった。
 - `sub_0029D000` は table `0x3645D0` を 36 entries / stride `0x14` で検索し、byte `+0x13 == 1`、byte `+0 == $a0`、word `+4 == $a1` を満たす entry を index+1 で返す。`sub_0029D060` は semaphore release/cleanup 候補で、status `6`、`record+0xC = $a0-1`、source table zeroing、`ReferSemaStatus` / `SignalSema` を扱う。
 - `func_29D1F0` は semaphore request table 初期化候補。table `0x3645D0` へ byte `+0 = $a0`、word `+4 = $a1`、byte `+0x13 = 1` を書き、record `0x3652B0` へ status `5`、`+0xC = $s1`、`+0x10 = low byte $a0` を書き、`ReferSemaStatus` を呼ぶ。
@@ -139,6 +139,17 @@
 - したがって `sub_0027F1F0` の 14-entry object array は adjacent pair table の asset entry 配列というより、`func_29D1F0` が確保した semaphore request index 配列として説明できる。`sub_0027F3D0` 経由の初期化は asset loader 候補ではなく semaphore request 初期化候補。
 - 現在の解釈: adjacent pair table `0x2e4020` の consumer chain は `sub_0027EFA0` / `sub_0027F070` / `sub_0027F380` / `func_27E990` / `func_29CE70` / `sub_0029D000` / `sub_0029D060` / `func_29D1F0` / `sub_0029BA70` へ渡り、semaphore/thread manager 候補として説明できる。現時点では `hk_b.bin` GIBM entry 21 件への直接 asset mapping を支持する証拠にはなっていない。
 - 次の docs/static 検証: `sub_0027F3D0`、`func_29CE70` record `+0x18` consumer、`0x3645D0` / `0x364A70` / `0x3652B0` record の asset loader 接続候補を追跡する。runtime 変更は不要。
+
+### R006 record +0x18 consumer 候補 docs/static 評価（2026-11-26）
+
+- `docs\ai\tmp\r006_record_18_consumers.py` と `scratch\r006_record_18_consumers.txt` で、`0x52B0` と `0x18($` を同じ function 内に持つ候補を抽出した。結果は `sub_00292250`, `sub_0029B640`, `sub_0029CE70` の 3 件だけ。`sub_00292250` の `0x18($sp)` は stack 相対で record base ではない。`sub_0029B640` は request table の `+0x18` を zero で初期化し、`sub_0029CE70` は `$a1` を record `+0x18` へ書く。
+- `sub_0029B640` は semaphore/thread manager 初期化候補。gp `-0x7900`, `-0x78FC`, `-0x78F8`, `-0x78D0`, `-0x78CC`, `-0x78C8`, `-0x78E4`, `-0x78E0`, `-0x78D8`, `-0x78D4` を zero にし、`func_106650`, `func_10AC90`, `func_105448`, `func_29DD30`, `func_29DE78` を呼び、table `0x3645D0` の entry fields を zero で初期化する。初期化対象には `+0x18` も含まれる。caller は `0x27e868` の `func_29B640` 呼び出し。
+- `sub_0029D590` と `sub_0029D6A0` は record initializer 候補。record pointer を `$a0` として受け、`sub_0029D6A0` は status `2`, `+0xC = 0x3649C4`, `+0x10 = 0x3649D0`, `+0x14 = 0x3649D4`, `+0x18 = 0x3649D8`, `+0x74 = 0`, `+0x78 = 0` を書く。`sub_0029D590` は status `3`, `+0xC = 0x364914`, `+0x10 = 0x364920`, `+0x14 = 0x364924`, `+0x18 = 0x364928` を書く。したがって record `+0x18` は global request fields から初期化される。
+- `sub_0029D3A0` は record status update helper 候補。`func_29D6A0` と `func_29D590` を呼んで record fields を設定し、gp `-0x7DA0` semaphore に対して `ReferSemaStatus` / `SignalSema` を扱うが、`record+0x18` を直接 read する箇所は見つからなかった。
+- `sub_0029DAF0` は worker loop 候補。gp `-0x7DA0` で WaitSema し、gp `-0x78DC == 1` を確認し、record base `0x365230` 付近の `record+0x74` / `record+0x78` を読み、`record+0x78` を source address、`record+0x74` を size として `0x3673B8` へ copy する。さらに `record+0xC` size `0x54` を `0x367360` へ、`record+0x60` size `0x14` を `0x367340` へ copy し、`func_106830` を呼ぶ。gp `-0x7D80`, `-0x7D9C`, `-0x7D7C` を SignalSema し、gp `-0x78E4 == gp -0x78E0` まで loop する。この loop は `record+0x18` を直接 read しない。
+- `sub_00299570` は table copy / WaitSema 候補。`0x364980` から `0x364A00` へ 64-byte entry を ldl/ldr で copy し、その中に `0x18($a2)` を `0x18($a1)` へ写す処理を含む。その後 `0x364A00 + $a0*4` の status を確認し、`0x364A40` semaphore で WaitSema し、`0x364280` へ `$s2` を書く。これは `func_29CE70` record の直接 consumer ではないが、request table 側でも `+0x18` が copy されることを示す。
+- 現在の結論: `func_29CE70` record `+0x18` の直接 consumer は docs/static だけでは特定できていない。初期化・copy・semaphore 管理の証拠は増えたが、`hk_b.bin` GIBM asset loader へ直結する consumer はまだ見つかっていない。
+- 次の docs/static 検証: `sub_00299570` の caller、`0x364980` / `0x364A00` table の producer、`0x364928` / `0x3649D8` の writer を追跡し、`+0x18` が asset loader へ渡るかを判定する。runtime 変更は不要。
 
 ### 実測（全 entry magic 集計・2026-11-26）
 
