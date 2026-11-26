@@ -76,7 +76,7 @@ PS2版の対戦部分を Windows 10/11 x64 のネイティブアプリとして�
 
 ### 2.3 記録間の不整合
 
-現行READMEには「ISOパス未受領」「R002等ブロック中」と記載がある一方、`external-input-paths.md` と `RESEARCH_RESULTS.md` は2026-11-26にISO受領・ハッシュ一致・ISO/ELF実測済みと記載している。本設計では後者の実測記録を根拠として扱い、READMEの進捗表示は別途更新対象とする。進捗管理の正本はMemory Bankと実測報告を照合して維持する。
+READMEの進捗表示は2026-11-26に更新し、ISO受領済み・R002完了・R003/R004/R006/R010進行中を反映した。進捗管理の正本はMemory Bankと実測報告を照合して維持し、README・RESEARCH_RESULTS・BASIC_DESIGNは最新のMemory Bankへ追随させる。
 
 ---
 

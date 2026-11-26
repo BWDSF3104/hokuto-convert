@@ -15,8 +15,9 @@ PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉�
 
 1. `docs/PROJECT_SPEC.md` — 開発仕様書 v0.1（正典）
 2. `docs/RESEARCH_RESULTS.md` — R001〜R010 の統合結果と方式選定
-3. `docs/ARCHITECTURE.md`・`docs/RECOMPATIBILITY.md`・`docs/GAME_MECHANICS.md`・`docs/GRAPHICS.md`・`docs/NETWORK.md`・`docs/TEST_STRATEGY.md`
-4. `docs/ai/` — Memory Bank（タスク・判断・既知問題・常設参照）
+3. `docs/BASIC_DESIGN.md` — 基本設計書 v0.1（調査継続中・方式未確定）
+4. `docs/ARCHITECTURE.md`・`docs/RECOMPATIBILITY.md`・`docs/GAME_MECHANICS.md`・`docs/GRAPHICS.md`・`docs/NETWORK.md`・`docs/TEST_STRATEGY.md`
+5. `docs/ai/` — Memory Bank（タスク・判断・既知問題・常設参照）
 
 ## 入力データ
 
