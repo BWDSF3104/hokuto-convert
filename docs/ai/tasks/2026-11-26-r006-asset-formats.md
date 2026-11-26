@@ -420,6 +420,13 @@
 
 - 2026-11-27 child payload 実体: `python tools\analysis\r006\hk_child_payload_dump.py --bin scratch\extracted\hk_b.bin --samples 5 --bytes 64` → GIRP=PALH / GIRT=TEXH / GIRA=ANMH / GIDC=COLH / GIPS=GIPS / GIDS=SCRT / GISE=VAGp を観測。出力 `scratch\hk_child_payload_dump.txt`
 
+### PALH subtable の実測（2026-11-27）
+
+- subtable 間隔は **0x4C（76 bytes）**（`0x70 → 0xbc → 0x108 → 0x154`。0x48 ではない）。
+- 1 record の実測形: `{ u32 0x00200101; u32 0; u32 running; u16 × 32 }`。`running` は record 間で 0x7c → 0xc8 → 0x114 → 0x160 と 0x4C 刻みで増加（件数ではなくオフセット/サイズ累乗候補）。
+- 末尾 64 bytes = u16 32 個。値域は 0x8000 台〜0xffff（例 `ffff 8842 9ce7 94a5 6bad 0094 ...`）。色エンコード（5-5-5 / 5-5-5-1 / luminance）は未確定。
+- 小型 PALH（`w1=0x40`・`w3=1`）では subtable offset 列が header 内 `0x14` にあり、`0x20..0x3F` に u16 16 個の ramp が入る。
+
 ## Verification
 
 - 2026-11-27 `python tools\analysis\r006\hk_idx_structure.py --out scratch\hk_idx_structure.txt --tsv scratch\hk_idx_entries.tsv` → 18 カテゴリ全て `size_check=OK`、`gap_rule.other=0`、`total_entries=749` / `match=True`。出力 `scratch\hk_idx_structure.txt`・`scratch\hk_idx_entries.tsv`。
