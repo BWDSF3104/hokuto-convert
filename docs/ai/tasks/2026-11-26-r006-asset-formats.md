@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: GIBM pair table mapping docs/static 評価完了。次は pair table 0x2e4020 の 128 entries が参照する runtime record / module data 領域を特定し、hk_b.bin GIBM entry 21 件との対応を追跡。runtime 変更は不要。
+**Next Action**: GIBM pair table general index 解釈まで docs/static 評価済み。次は func_29CE70 / func_1B41C0 系の runtime record 意味を追跡し、hk_b.bin GIBM entry 21 件との対応を特定。runtime 変更は不要。
 
 ## 意図 / 背景
 

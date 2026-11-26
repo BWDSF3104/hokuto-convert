@@ -2,5 +2,5 @@ task_file	status	next_action
 docs/ai/tasks/2026-11-26-hokuto-research-phase.md	進行中	R010 G1 blocker の callback stack overlap 候補は実験で解消候補と確認した。次は残存 guest-branch Return target=0x0、R006 GIBM frame/field 構造、R004 jump table / dynamic entry を docs/static で継続する。実装は明示的な開始指示まで行わない。
 docs/ai/tasks/2026-11-26-r003-elf-analysis.md	進行中	syscall $v1 分類完了。残 unresolved 5 件は known-issue 化済み。次は R004 warning 分類または R006 GIBM entry7/entry6 解析へ進む。
 docs/ai/tasks/2026-11-26-r004-instruction-coverage.md	進行中	R004 docs/static blocker 整理済み。sub_002C5250 / func_0741E8 / JALR dispatch は docs/static で説明可能。次は R006 asset dynamic entry / CD invalid path blocker 評価へ移動。runtime syscall override 反映は実装開始指示まで保留。
-docs/ai/tasks/2026-11-26-r006-asset-formats.md	進行中	GIBM pair table mapping docs/static 評価完了。次は pair table 0x2e4020 の 128 entries が参照する runtime record / module data 領域を特定し、hk_b.bin GIBM entry 21 件との対応を追跡。runtime 変更は不要。
+docs/ai/tasks/2026-11-26-r006-asset-formats.md	進行中	GIBM pair table general index 解釈まで docs/static 評価済み。次は func_29CE70 / func_1B41C0 系の runtime record 意味を追跡し、hk_b.bin GIBM entry 21 件との対応を特定。runtime 変更は不要。
 docs/ai/tasks/2026-11-26-r010-architecture-decision.md	進行中	Return target=0x0 は callback sentinel として分類済み。次は R003 syscall 候補分類、R004 warning 分類、R006 GIBM 解析を並行し、CD invalid path / dynamic entry の次の実質 blocker を特定する。Phase 06 は保留。
