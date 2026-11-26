@@ -437,6 +437,17 @@
 
 - 2026-11-27 schema 表参照側の特定: `rg -n "0x6D50|0x7200" scratch/vendor/PS2Recomp/ps2xRuntime/src/runner/ps2_recompiled_functions.cpp | rg -n addiu` → 参照 7 箇所。`python tools\analysis\r006\function_callees.py --addr 0x29edf0` → enclosing `sub_0029EBD0`・callee 21 件。出力 `scratch\r006_29edf0.txt`
 
+### TEXH データ分布の実測と offset 列 stride の訂正（2026-11-27）
+
+- TEXH の offset 列 stride は **0x158（344 bytes）**（`0x8a0 → 0x9f8 → 0xb50 → 0xca8 → 0xe00`）。以前記録した 0x178 は u16 表示からの誤読。
+- 別の TEXH（`0x42b000`）では `0x20` 以降が offset 列ではなく header field（`0x2c, 0x364, 0x57c, ...`）。offset 列の有無・開始位置は entry ごとに異なる。
+- TEXH payload 先頭データは small u16 値と `0xffffffff` sentinel を含む record 列として観測（`00 00 0a 00 1d 01 78 00 ... ff ff ff ff ...`）。4bpp nibble 分布は 0 支配的（253/512・291/512）、distinct byte 34〜38。
+- global `0x3924A0` は `sub_0029EBD0` 領域内でのみ初期化（`0x29ec10` で 0）と更新（`0x29ee78 / 0x29eea8 / 0x29eec0 / 0x29eeec`）される**巡回カーソル**と判定。アセット ID でも kind 固定値でもない。
+- pixel storage 形式（bpp・swizzle・mipmap）は未確定のまま。PALH ramp の u16 値列（`0x8000, 0x8423, 0x8c66, 0x9069, 0x9cee, 0xa954, ... 0xffff`）も観測したがエンコードは未確定。
+
+- 2026-11-27 TEXH データ分布: `python docs\ai\tmp\hk_texh_data_probe.py` → TEXH 2 件の header words / offset 列 / nibble 分布。出力 `scratch\hk_texh_data_probe.txt`
+- 2026-11-27 global `0x3924A0` の書き込み範囲: `rg -n "0x3924A0u|24A0\(" scratch/vendor/PS2Recomp/ps2xRuntime/src/runner/ps2_recompiled_functions.cpp` → 参照は `0x29ec10`（zero 初期化）と `0x29ee6c..0x29ef10`（read/update）のみ。
+
 ## Verification
 
 - 2026-11-27 `python tools\analysis\r006\hk_idx_structure.py --out scratch\hk_idx_structure.txt --tsv scratch\hk_idx_entries.tsv` → 18 カテゴリ全て `size_check=OK`、`gap_rule.other=0`、`total_entries=749` / `match=True`。出力 `scratch\hk_idx_structure.txt`・`scratch\hk_idx_entries.tsv`。

@@ -227,7 +227,8 @@ struct asset_component_slot {   // 16 bytes
 - GIRP（PALH）header 例: `w1=0x1a0`、`w3=5`、subtable offset 列 `0x70, 0xbc, 0x108, 0x154`（**stride 0x4C = 76 bytes**）。
 - PALH subtable（76 bytes）の実測形: `{ u32 0x00200101; u32 0; u32 running; 32 × u16 }`。`running` は subtable 間で 0x7c → 0xc8 → 0x114 → 0x160 と **0x4C 刻みで増加**（件数ではなくオフセット/サイズの累乗候補）。末尾 64 bytes = u16 32 個で、値域は 0x8000 台〜0xffff（例: `ffff 8842 9ce7 94a5 ...`）。**色エンコード（5-5-5 / 5-5-5-1 / luminance）は未確定**。
 - 小型 PALH（`w1=0x40`・`w3=1`）では subtable offset 列が header 内 `0x14` に置かれ、`0x20..0x3F` に u16 16 個の ramp が入る（§9 の観測と整合）。
-- GIRT（TEXH）header 例: `w1=0x332b60`、`w2=0x00010004`、`w3=0x220`、`w4=0x2febe0`、`w5=0x33f80`、続けて **stride 0x178（376 bytes）の offset 列**（`0x8a0, 0x9f8, 0xb50, 0xca8, 0xe00, 0xf58, 0x10b0, 0x1208, 0x1360, ...`）→ frame/page オフセット表の候補。
+- GIRT（TEXH）header 例: `w1=0x332b60`、`w2=0x00010004`、`w3=0x220`、`w4=0x2febe0`、`w5=0x33f80`、続けて **stride 0x158（344 bytes）の u32 offset 列**（`0x8a0, 0x9f8, 0xb50, 0xca8, 0xe00, 0xf58, 0x10b0, 0x1208, 0x1360, 0x14b8, ...`）。別の TEXH 例（`0x42b000`）では `0x20` 以降が offset 列ではなく header field（`0x2c, 0x364, 0x57c, ...`）であり、**offset 列の有無・開始位置は entry ごとに異なる**。
+- TEXH payload の先頭データ（`0x800` の例では +0x8a0、`0x42b000` の例では +0x2c）は **small u16 値と `0xffffffff` sentinel を含む record 列**として観測される（例 `00 00 0a 00 1d 01 78 00 ... ff ff ff ff ...`）。4bpp nibble 分布は 0 が支配的（253/512・291/512）、distinct byte 34〜38。**pixel storage 形式（4/8/16/24/32 bpp・swizzle・mipmap）は未確定**。
 - GIDC（COLH）header 例: `w1=0x1110`、`w3=0x220`、続けて stride 4 の offset 列（`0x890, 0x894, 0x898, ...`）。
 - GIPS は `w1=0x1110`・`w3=0x220` の後に `(index, 0)` 対の列（0,0 / 1,0 / 2,0 ...）。
 - GIDS（SCRT）header 例: `w1=0x1aa10`、`w2=3`、`w3=0x3390`。
