@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: sub_0029B640 / sub_0029D590 / sub_0029D6A0 / sub_0029DAF0 / sub_00299570 docs/static 評価完了。record +0x18 は request fields から初期化・copy されるが直接 consumer は未特定。次は sub_00299570 caller と 0x364980/0x364A00/0x364928/0x3649D8 producer を docs/static で追跡。runtime 変更は不要。
+**Next Action**: sub_00299570 caller / 0x364980 table producer docs/static 評価進行中。sub_00299570 direct caller は sub_0029A808 だけ。0x364980/0x364A00/0x364928/0x3649D8 は generated code 内 read のみ。次は sub_0029A808 indirect/thread entry と table producer を docs/static で追跡。runtime 変更は不要。
 
 ## 意図 / 背景
 
@@ -149,7 +149,9 @@
 - `sub_0029DAF0` は worker loop 候補。gp `-0x7DA0` で WaitSema し、gp `-0x78DC == 1` を確認し、record base `0x365230` 付近の `record+0x74` / `record+0x78` を読み、`record+0x78` を source address、`record+0x74` を size として `0x3673B8` へ copy する。さらに `record+0xC` size `0x54` を `0x367360` へ、`record+0x60` size `0x14` を `0x367340` へ copy し、`func_106830` を呼ぶ。gp `-0x7D80`, `-0x7D9C`, `-0x7D7C` を SignalSema し、gp `-0x78E4 == gp -0x78E0` まで loop する。この loop は `record+0x18` を直接 read しない。
 - `sub_00299570` は table copy / WaitSema 候補。`0x364980` から `0x364A00` へ 64-byte entry を ldl/ldr で copy し、その中に `0x18($a2)` を `0x18($a1)` へ写す処理を含む。その後 `0x364A00 + $a0*4` の status を確認し、`0x364A40` semaphore で WaitSema し、`0x364280` へ `$s2` を書く。これは `func_29CE70` record の直接 consumer ではないが、request table 側でも `+0x18` が copy されることを示す。
 - 現在の結論: `func_29CE70` record `+0x18` の直接 consumer は docs/static だけでは特定できていない。初期化・copy・semaphore 管理の証拠は増えたが、`hk_b.bin` GIBM asset loader へ直結する consumer はまだ見つかっていない。
-- 次の docs/static 検証: `sub_00299570` の caller、`0x364980` / `0x364A00` table の producer、`0x364928` / `0x3649D8` の writer を追跡し、`+0x18` が asset loader へ渡るかを判定する。runtime 変更は不要。
+- `sub_00299570` の direct caller は `sub_0029A808` の `0x29a814` 呼び出しだけ。`sub_0029A808` は `sub_00299570` の返り値 `$v0` を `$a3` へ受け、negative なら error code `0x334` 相当を扱い、positive なら `0x364A48` 付近の table へ `$a3` と status `1` を書く。`sub_0029A808` 自体の direct caller は generated code 内に見つからず、indirect / thread entry 候補。
+- `0x364980`, `0x364A00`, `0x364928`, `0x3649D8` を absolute address で grep すると、generated code 内では read しか見つからない。`0x364928` / `0x3649D8` は `sub_0029D590` / `sub_0029D6A0` の record initializer が読み、`0x364980` は `sub_00299570` の 64-byte table copy source として読まれる。absolute write は見つからないため、producer は data initialization、memcpy 経由、または indirect pointer 経由の可能性が高い。
+- 次の docs/static 検証: `sub_0029A808` の indirect/thread entry 候補、`0x364980` / `0x364A00` table の producer、`0x364928` / `0x3649D8` の writer を追跡し、`+0x18` が asset loader へ渡るかを判定する。runtime 変更は不要。
 
 ### 実測（全 entry magic 集計・2026-11-26）
 
