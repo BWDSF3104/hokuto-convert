@@ -1,6 +1,6 @@
 task_file	status	next_action
-docs/ai/tasks/2026-11-26-hokuto-research-phase.md	進行中	R006 で VAGp 境界例外 32 件が top-level entry 遷移と確認した。次は R006 GIBM 形式を特定し、R010 G1 blocker の callback stack overlap 候補を評価する。Phase 06 は明示的な実装開始指示まで進めない。
+docs/ai/tasks/2026-11-26-hokuto-research-phase.md	進行中	R006 で GIBM は ELF 型テーブル GIBM V と signed 16-bit 配列候補まで確認。次は GIBM frame/field 構造を確定し、R010 G1 blocker の callback stack overlap 候補を評価する。Phase 06 は明示的な実装開始指示まで進めない。
 docs/ai/tasks/2026-11-26-r003-elf-analysis.md	進行中	Ghidra/Capstone で SCE 呼び出し・syscall 番号・関数境界を確定する。PS2Recomp analyzer は SCE symbol match 423 件と stubs/entry_points を生成済みだが、syscall 番号は生成コードで 0x0000 のまま。
 docs/ai/tasks/2026-11-26-r004-instruction-coverage.md	進行中	run22 callback stack overlap 候補について、callback invocation queue から sub_00297FE0 へ入る直接ログと SetupThread/callback stack top の確認ログを追加できるか評価する。runtime 変更は明示的な実装開始指示まで行わない。
-docs/ai/tasks/2026-11-26-r006-asset-formats.md	進行中	VAGp 境界例外 32 件は top-level entry 遷移と確認した。次は GIBM 非 audio 形式を特定する。
+docs/ai/tasks/2026-11-26-r006-asset-formats.md	進行中	GIBM は ELF 型テーブル GIBM V と signed 16-bit 配列候補まで確認。次は GIBM frame/field 構造と asset id 0x2711〜0x2726 と index entry の対応を確定する。
 docs/ai/tasks/2026-11-26-r010-architecture-decision.md	進行中	G1 blocker の callback stack overlap 候補を解消できるか評価し、R006 asset semantics を続ける。Phase 06 は明示的な実装開始指示まで進めない。

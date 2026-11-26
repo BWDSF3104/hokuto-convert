@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: VAGp 境界例外 32 件は top-level entry 遷移と確認した。次は GIBM 非 audio 形式を特定する。
+**Next Action**: GIBM は ELF 型テーブル GIBM V と signed 16-bit 配列候補まで確認。次は GIBM frame/field 構造と asset id 0x2711〜0x2726 と index entry の対応を確定する。
 
 ## 意図 / 背景
 
@@ -38,7 +38,7 @@
   - `GIFT`: 2 件。`FARC` 2。
   - `GISY`: 4 件。`0xfdff0000` 2、`SDRV` 1、`SMLT` 1。
   - `GIS2`: 92 件。`PALH` 47、`FARC` 45。
-  - `GIBM`: 21 件。先頭 4 bytes が 0 始まりのデータが中心。
+  - `GIBM`: 21 件。entry 1..20 は contiguous signed 16-bit 配列で、entry 0 は GIBM 領域全体を覆う large entry。
   - `GIVC`: 20 件。`FARC` 11、`VAGP` 9。
   - `GISE`: 3 件。`VAGP` 2、`FARC` 1。
   - `GIOB`、`GICN`、`GIBU`、`GIS1`、`GIIT`、`GIMS`、`GIEF`、`GIET` は索引上の件数 0。
@@ -73,6 +73,8 @@
 - `GIBM`:
   - 先頭 4 bytes が `00000000`、`00000d00`、`0000ffff` 等のデータが中心。
   - 16-bit signed のような値が連続し、モデル/アニメーション/テーブルデータの可能性が高い。現時点では形式未確定。
+  - `docs\ai\tmp\hk_gibm_structure.py` の ISO file 読み直しで、entry 1..20 は signed 16-bit 配列として滑らかな曲線・delta・zero run を持つ。値域は多くが `±30888` 前後、一部 `±32765` 前後。
+  - ELF 側に `GIBM"V` 型テーブルがあり、entry index と asset id `0x2711`〜`0x2726`、subtype `0x2256` (`"V`)、`u32=4` を確認。vector/motion 系 asset の可能性が高いが、frame/field 構造は未確定。
 
 ### 実測（全 entry magic 集計・2026-11-26）
 
@@ -185,11 +187,14 @@
 - `docs\ai\tmp\hk_vagp_boundary_other_mapped.py` で境界例外 32 件を top-level entry に対応付け。合格: `scratch\hk_vagp_boundary_other_mapped.txt` に 32 件すべてが異なる top-level entry 境界であることを保存。同一 entry 内の境界例外は 0 件。
 - 現在の解釈: `VAGp` container 内の次 header 境界規則は同一 top-level entry 内で成立し、例外 32 件は top-level entry 遷移。audio container 抽出は top-level entry 単位で切ればよい。
 - `docs\ai\tmp\hk_gibm_samples.py` で `GIBM` entry 21 件の先頭 256 bytes を dump。合格: `scratch\hk_gibm_samples.txt` に `GIBM` sample を保存。`GIBM` は `FARC` / `PALH` / `TEXH` / `VAGp` magic を持たず、16-bit signed/small delta のような連続値が中心。例: `00 00 fd ff e2 ff ...`、`00 00 0d 00 1b 00 ...`。
-- 現在の解釈: `GIBM` は audio ではなく、motion/animation/curve/table 系の raw data 候補。形式は未確定。
+- `docs\ai\tmp\hk_gibm_entries.py` で `GIBM` entry 21 件の offset/size を列挙。合格: `scratch\hk_gibm_entries.txt` に entry 0 が `0x07608800` から `0x23b48800` まで GIBM 領域全体を覆い、entry 1..20 が `0x07608800` から `0x20848800` まで連続することを保存。
+- `docs\ai\tmp\hk_gibm_structure.py` で entry 1..20 を signed 16-bit 配列として統計。合格: `scratch\hk_gibm_structure.txt` に zero 数、small 数、min/max、first values、zero gap、stride same を保存。entry 1..20 は滑らかな曲線・delta・zero run を持つ。値域は多くが `±30888` 前後、一部 `±32765` 前後。
+- `docs\ai\tmp\hk_elf_tag_strings.py` / `docs\ai\tmp\hk_elf_gibm_table_parsed.py` で ELF 内の `GIBM"V` 型テーブルを解析。合格: `scratch\hk_elf_gibm_table_parsed.txt` に entry index 0..24、asset id `0x2711`〜`0x2726`、subtype `0x2256` (`"V`)、`u32=4` を保存。
+- 現在の解釈: `GIBM` は audio ではなく、ELF 型テーブルの subtype `"V` と signed 16-bit 配列の形状から vector/motion/curve 系 asset の可能性が高い。frame/field 構造は未確定。
 - `docs\ai\tmp\hk_vagp_top_category_full.py` で 2187 headers の full category mapping を生成。合格: `scratch\hk_vagp_top_category_full.txt` に全 mapping を保存。`GISE` は 134 headers、`GIBM` は 0 headers。
 - `GISE` sample: `GISE:17:1:0x2461c000/659456` に 126 headers、`GISE:17:0:0x2461c000/960512` に 8 headers。名前は `click.aif`、`decide1.aif`、`aa.aif`、`coin.aif`、`bonus.aif`、`swing1.aif`、`hit1.aif`、`guard1.aif`、`dash1.aif`、`boost.aif`、`pow_aura.aif`、`aura_max.aif`、`NA2_NUM00.wav`、`NA2_NAME_KN.wav`、`OP_NASE_VolUp2.w` など UI/system audio。
 - 現在の解釈: `GISE` は UI/system audio container。`GIBM` には修正済み `VAGp` scan で audio header が対応しない。`GIBM` は audio 以外のデータ形式として扱うべき。
-- 次の検証: `VAGp` の `data_size` と ADPCM block 実長の対応、特に境界例外 32 件の padding/loop/loop offset 候補を確定する。並行して `GIBM` の非 audio 形式を特定する。
+- 次の検証: `GIBM` の frame/field 構造を確定する。具体的には entry 内の zero run/stride 256・frame header 候補・asset id `0x2711`〜`0x2726` と index entry の対応を調べる。
 
 ### リード（未確認・調査価値あり）
 
@@ -240,6 +245,8 @@
 - `docs\ai\tmp\hk_vagp_top_category_full.py` で 2187 headers の full category mapping を生成。合格: `scratch\hk_vagp_top_category_full.txt` に全 mapping と `GISE=134` / `GIBM=0` を保存。
 - `docs\ai\tmp\hk_vagp_boundary_other_mapped.py` で境界例外 32 件を top-level entry に対応付け。合格: `scratch\hk_vagp_boundary_other_mapped.txt` に 32 件すべてが top-level entry 遷移であることを保存。
 - `docs\ai\tmp\hk_gibm_samples.py` で `GIBM` entry 21 件の先頭 256 bytes を dump。合格: `scratch\hk_gibm_samples.txt` に `GIBM` が audio magic を持たない raw data 候補であることを保存。
+- `docs\ai\tmp\hk_gibm_entries.py` / `docs\ai\tmp\hk_gibm_structure.py` で `GIBM` entry 1..20 を ISO file 経由で signed 16-bit 配列として解析。合格: `scratch\hk_gibm_entries.txt` と `scratch\hk_gibm_structure.txt` に contiguous offsets/sizes と zero/stride/curve 統計を保存。
+- `docs\ai\tmp\hk_elf_tag_strings.py` / `docs\ai\tmp\hk_elf_gibm_table_parsed.py` で ELF 内 `GIBM"V` 型テーブルを解析。合格: `scratch\hk_elf_gibm_table_parsed.txt` に asset id `0x2711`〜`0x2726`、subtype `0x2256` (`"V`)、`u32=4` を保存。
 - 未実施: `TEXH` の詳細サンプル（11 件）、nested FARC の GIRP/GIRT/GIRA/GIDC/GIDS/GIDK/GISE/GISV の field 意味確定、`GIRP` pair1 が指す header 内領域と palette 実データの所在、音声/動画の完全変換、GIBM 形式特定、素材名対応表。
 
 ## 完了時 Memory Bank 操作

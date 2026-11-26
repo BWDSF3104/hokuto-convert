@@ -53,8 +53,9 @@ PSRetrox（`joacolns/psretrox`）は**作者明言で開発停止・進捗約 8%
 - 実測: `VAGp` は big-endian header、version 4、sample rate 11025、0x20 に filename、0x40 以降に PS-ADPCM block。1 asset 内に複数 VAG sample が連結される container 候補。sample 間は小 asset で `0x800` 境界、大きい asset で data_size 後の次 header 境界。
 - 実測: 修正済み scan で `hk_b.bin` 内の `VAGp` header 2187 個を列挙。top category 対応は `GICH=1087` / `GIVC=966` / `GISE=134`。`GICH` / `GIVC` の共通 audio sample 966 件は header と 0x40 以降 data が byte 一致。
 - 実測: `VAGp` の `data_size` は 0x30 lead-in を含む ADPCM 区切り長で、終端直前 flags は `0x01` / `0x07`。次 header は通常 `round_up(off + 0x30 + data_size, 0x200)` に並ぶ。一部は `0x800` 境界へ丸められる。境界例外 32 件はすべて top-level entry 遷移で、同一 entry 内の例外は 0 件。
-- 実測: `GISE` は UI/system audio container で `click.aif`、`hit1.aif`、`dash1.aif`、`NA2_NAME_KN.wav` などを含む。`GIBM` には `VAGp` audio header が対応せず、16-bit signed/small delta のような raw data 中心。
-- 未確定: `GIBM` 形式、`414e4d48` magic の意味、`SDRV` / `SMLT` の本タイトル内位置、素材 ID とキャラ/ステージ/効果の対応表、audio/texture の完全抽出仕様。
+- 実測: `GISE` は UI/system audio container で `click.aif`、`hit1.aif`、`dash1.aif`、`NA2_NAME_KN.wav` などを含む。`GIBM` には `VAGp` audio header が対応せず、entry 1..20 は signed 16-bit 配列で、滑らかな曲線・delta・zero run を含む。
+- 実測: ELF 側に `GIBM"V` 型テーブルがあり、entry index と asset id `0x2711`〜`0x2726`、subtype `0x2256` (`"V`)、`u32=4` を確認。`GIBM` は vector/motion 系 asset の可能性が高いが、frame/field 構造は未確定。
+- 未確定: `GIBM` の frame/field 構造、`414e4d48` magic の意味、`SDRV` / `SMLT` の本タイトル内位置、素材 ID とキャラ/ステージ/効果の対応表、audio/texture の完全抽出仕様。
 
 ## 6. R007 アーケード版（Atomiswave）
 
