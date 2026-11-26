@@ -140,7 +140,26 @@ Layer 0  morecore / sbrk       func_119A60 → func_11C270 → func_102E60 → s
 | `[r010:detach]` / `[r010:walk]` | `0x1CDD40` / `0x1CE6D0` | rec / pool / idx / link |
 | `[r010:reqinit]` / `[r010:register]` / `[r010:pump-entry]` / `[r010:pump-body]` | `0x29B640` / `0x29C340` / `0x29D7B0` / `0x29D7D0` | produce / consume / sema / flag |
 
-観測上限（件数 cap）はすべて 4〜24。ビルド・実行手順は `docs/ai/decisions/2026-11-26-pscx2-cpu-only-and-background-rebuild.md` と AGENTS.md の「実行環境・ビルド運用」。
+### 観測の追加手順（scratch を作り直した場合に再実装できる手順）
+
+1. 追加箇所は `PS2Runtime::dispatchGuestBranch(uint8_t* rdram, R5900Context* ctx, uint32_t targetPc, uint32_t sourcePc, GuestBranchKind kind, const char* debugName)` の中。`targetPc` で観測対象を選び、`sourcePc` で呼び出し元を絞る（例: `[r010:alloc-fail]` は `targetPc == 0x11EB00u && sourcePc == 0x11F4A0u`）。
+2. 対象住所が関数テーブルに登録済みか確認する。未登録住所は `reportMissingFunction` 経由で guest を停止させる。
+   `rg -n "// 0x11f570|// 0x119cb8" scratch/ps2recomp_out_skip/register_functions.cpp`
+3. 同一関数内部の分岐（decompiler の label）は `dispatchGuestBranch` を通らない。内部の失敗 path を見たい場合は、その path から呼ばれる `jal` 先（例 `func_11EB00`、`func_11A818`）を target にし `sourcePc` で経路を特定する。
+4. 各ブロックは `static uint32_t` カウンタ + `constexpr uint32_t` cap（4〜24）で上限を付ける。出力は `std::cerr << "[tag] key=0x" << std::hex << value << std::dec << std::endl;` 形式。
+5. レジスタ読みは `_mm_extract_epi32(ctx->r[N], 0)`。`$v0=2`、`$a0=4`、`$a1=5`、`$s1=17`、`$gp=28`。
+6. メモリ読みは境界検査付き `std::memcpy`（`addr > PS2_RAM_SIZE - 4` を弾く）。gp 相対は `gp - 0x7BB0` のように gp 値から計算する。
+7. 再ビルドは `cmake --build scratch/build/PS2Recomp --config Release --target ps2EntryRunner`。ビルドログに `ps2_runtime.cpp` の再コンパイル行が出ること、exe のサイズと更新日時が変わることを確認する（存在だけでは成功としない）。
+
+### 停止（hang）の signature
+
+- heap 経路の失敗: `[r010:alloc-fail]` が出る。`heapBase=0x0` / `freeHead=0x0` / `freeCount=1` なら arena 確保失敗。
+- dlmalloc が morecore 前に失敗している証拠: `[r010:sys-alloc]`・`[r010:hbrk]`・`[r010:sbrk]` が **0 件**で `[r010:dlmalloc]` だけ出る。
+- record manager 未生成: `[r010:mgr-create] mgrBefore=0x0`、`[r010:rec-init] mgr=0x0`、`[r010:detach] pool=0x0`、`[r010:walk] idx=0` の反復。
+-  presentation 停止: `run:tick` が増加するが `gsw=0` / `vif=0` のまま。
+- 別系統の残存問題: `[guest-branch:missing-target] kind=Return op=JR $ra target=0x0`（heap 経路とは無関係。`docs/ai/known-issues/KI-20261126-08-ps2entryrunner-return-target-zero.md`）。
+
+観測上限（件数 cap）はすべて 4〜24。ビルド・実行手順は `docs/ai/reference/ps2recomp-scratch-environment.md` と `docs/ai/rules/pcsx2-cpu-only-and-build-monitoring.md`。
 
 ## 8. 補助スクリプト（恒久は `tools/analysis/`・git 追跡対象）
 

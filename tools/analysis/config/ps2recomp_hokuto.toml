@@ -1,0 +1,9 @@
+[general]
+input = "scratch/extracted/SLPM_666.60"
+output = "scratch/ps2recomp_out"
+single_file_output = true
+low_memory_mode = false
+output_worker_threads = 4
+patch_syscalls = true
+patch_cop0 = true
+patch_cache = true

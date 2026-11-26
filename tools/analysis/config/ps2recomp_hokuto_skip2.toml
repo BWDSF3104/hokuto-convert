@@ -1,0 +1,19 @@
+[general]
+input = "scratch/extracted/SLPM_666.60"
+output = "scratch/ps2recomp_out_skip2"
+single_file_output = true
+low_memory_mode = false
+output_worker_threads = 1
+patch_syscalls = true
+patch_cop0 = true
+patch_cache = true
+skip = [
+  "sub_002C7D80",
+  "sub_002EF348",
+  "sub_002EEC88",
+  "sub_002EE290",
+  "sub_002C4BE0",
+  "sub_002C5A18",
+  "sub_002C49F0",
+  "sub_002EF308",
+]

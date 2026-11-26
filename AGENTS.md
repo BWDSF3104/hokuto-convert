@@ -6,6 +6,21 @@ PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉�
 
 言語・分かりやすい説明・実装開始ゲート・ターミナル安全・コマンド実行ルール・正典ツール（`bin/`）・コード検証の共通条・Memory Bank 運用・Git 規約は global 正典 `AGENTS.md`（`C:\Users\fujim\.config\kilo\AGENTS.md`）を参照。このファイルにはプロジェクト固有項目のみ記載する。
 
+## 続行手順（作業の入口）
+
+1. `docs/ai/current-task.tsv` を読む（アクティブタスクと `next_action`。更新は canonical `task_manager`）
+2. 本ファイル §「重要事項（本ファイルへ直接記載する必須情報）」で現在の blocker・必須住所・禁止事項・実行コマンドを確認する
+3. 対象別の入口:
+   - R010 heap blocker: 本ファイル §「R010 G1 blocker 調査の導線」→ `docs/ai/reference/guest-heap-allocator-layout.md`
+   - PS2Recomp 環境の再構成・再ビルド・L1〜L3 再現: `docs/ai/reference/ps2recomp-scratch-environment.md`
+   - Ghidra 解析（headless・スクリプト・MCP 判断）: `docs/ai/reference/ghidra-ee-environment.md`
+   - 素材・アセット形式の実測値: `docs/RESEARCH_RESULTS.md` §5、`docs/ai/reference/hokuto-data-sources.md`
+   - 検証手順とゲート G1〜G4: `docs/TEST_STRATEGY.md`、`docs/PROJECT_SPEC.md` §11
+   - ISO・BIOS 入力パス: `docs/ai/reference/external-input-paths.md`
+   - 未解決の一覧: `docs/ai/backlog.md`
+4. 恒久スクリプトは `tools/analysis/`、解析設定（TOML）は `tools/analysis/config/`。`docs/ai/tmp/` と `scratch/` は使い捨て（正典引用禁止）
+5. 記録の更新規則は `docs/ai/rules/canonical-pointer-rule.md`。導線の検査は `python tools/analysis/agents_pointer_check.py`
+
 ## 正典ポインタの規則（本プロジェクト固有）
 
 詳細: `docs/ai/rules/canonical-pointer-rule.md`。
@@ -159,9 +174,10 @@ python tools/analysis/agents_pointer_check.py
   - 解決済みは `docs/ai/known-issues/archive/`（現在 0 件）
 - `docs/ai/reference/` の正典一覧:
   - `docs/ai/reference/external-input-paths.md`（ISO・BIOS 待受パス）
-  - `docs/ai/reference/ghidra-ee-environment.md`（Ghidra 運用）
+  - `docs/ai/reference/ghidra-ee-environment.md`（Ghidra 運用・実測制約・MCP 判断）
   - `docs/ai/reference/hokuto-data-sources.md`（データ出典）
-  - `docs/ai/reference/guest-heap-allocator-layout.md`（guest heap / allocator 住所・診断観測）
+  - `docs/ai/reference/guest-heap-allocator-layout.md`（guest heap / allocator 住所・診断観測・追加手順・hang signature）
+  - `docs/ai/reference/ps2recomp-scratch-environment.md`（PS2Recomp 環境の再構成・L1〜L3 再現手順）
 - `docs/ai/rules/` の恒久ルール:
   - `docs/ai/rules/canonical-pointer-rule.md`（正典ポインタ・archive 対象の区別）
   - `docs/ai/rules/ps2recomp-scratch-and-diagnostics.md`（PS2Recomp scratch 運用・ランタイム診断・スクリプト置き場）
@@ -175,6 +191,10 @@ python tools/analysis/agents_pointer_check.py
   - `tools/analysis/r010_elf_malloc_state.py`（dlmalloc state の word dump）
   - `tools/analysis/r010_compare_ghidra_ps2recomp.py`（Ghidra と PS2Recomp の比較）
   - `tools/analysis/agents_pointer_check.py`（AGENTS.md の参照実在と archive 対象引用の検査）
+- 解析設定（git 追跡対象・コミット必須）: `tools/analysis/config/`
+  - `tools/analysis/config/ps2recomp_hokuto.toml`、`ps2recomp_hokuto_skip.toml`、`ps2recomp_hokuto_skip2.toml`
+  - `tools/analysis/config/ps2recomp_analyzer.toml`、`ps2recomp_analyzer_skip.toml`、`ps2recomp_analyzer_jump_tables.toml`、`ps2recomp_analyzer_jump_tables2.toml`
+  - jump table TOML の生成: `tools/analysis/hk_make_jump_table_toml.py`、`tools/analysis/hk_make_jump_table_toml2.py`
 - 使い捨てスクリプト・一時成果物: `docs/ai/tmp/`（7 日で削除）と `scratch/`（git 外）。正典引用禁止。
 - 未解決一覧（優先度付き）: `docs/ai/backlog.md`。
 

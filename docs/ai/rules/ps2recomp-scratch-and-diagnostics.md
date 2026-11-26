@@ -7,7 +7,7 @@
 - PS2Recomp は `scratch/vendor/PS2Recomp/` に置き、**本家リポジトリは変更しない**。patch 適用は `scratch/` 内に限定する。
 - 生成 C++（原作実行コードの派生物）はコミットしない。置き場は `scratch/ps2recomp_out_skip/` と `scratch/build/PS2Recomp/`。
 - 対象 ELF `scratch/extracted/SLPM_666.60` は読み取り専用。
-- 解析設定（jump table TOML 等）・報告・独自実装コードのみコミット対象。
+- 解析設定（PS2Recomp の TOML）は `tools/analysis/config/` にコミットする（`scratch/` に置かない）。報告・独自実装コードもコミット対象。
 
 ## ランタイム診断（観測専用）
 
@@ -32,7 +32,8 @@
 
 ## 関連
 
+- `docs/ai/reference/ps2recomp-scratch-environment.md`（再構成手順・期待結果）
+- `docs/ai/reference/guest-heap-allocator-layout.md` §7（診断の追加手順と hang signature）
 - `docs/ai/rules/canonical-pointer-rule.md`
-- `docs/ai/reference/guest-heap-allocator-layout.md`
 - `docs/ai/decisions/2026-11-26-ps2recomp-msvc-scratch-patch.md`
 - `docs/ai/decisions/2026-11-26-r010-heap-alloc-failure-cause.md`
