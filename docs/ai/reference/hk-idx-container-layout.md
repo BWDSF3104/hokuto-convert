@@ -609,7 +609,32 @@ hk_i.idx (FARC v1)
 
 - `func_106650`（bind 候補）の caller は 14 件: `sub_00107770`、`sub_0010AB98`、`sub_0010B0E8`、`sub_0010F238`、`sub_0010F558`、`sub_0010F858`、`sub_0010FA60`、`sub_0010FD48`、`sub_0010FF60`、`sub_001105C0`、`sub_00298FC8`（3 件）、`sub_0029B640`。
 - `func_106830`（call 候補）の caller は 68 件。上表は `0x298xxx..0x29Axxx` の asset IO family 分のみ。
-- **rpc_number → IOP handler 内部の function 番号 switch の対応は未確定**。server id 側の IOP 登録は §12 で `module.pak` 内に見つけた（`0x80001300` / `0x8000131C` / `0x8000131E+index`）。
+- **rpc_number → IOP handler 内部 switch と packet field 対応は §13D で確定**。残る未確定は内部 call（`0x7d0` / `0x18cc` / `0x1848` / `0x17d8` 等）が FILEIO / LOADFILE / CDVD のどの API か、および packet field の意味（fd / offset / size / buffer pointer / mode）。
+
+## 13D. IOP 側 rpc_number jump table と packet field 対応（2026-11-27 実測）
+
+`python tools/analysis/r006/module_pak_rpc_map.py --out scratch/module_pak_rpc_map.txt`。対象は `module.pak` 内 module off `0x1470`、PT_LOAD raw `0x1510` / vaddr `0`。
+
+- server `0x80001300` の handler `0x1c88` は `rpc_number - 0x80001301` を index とする jump table（vaddr `0x2560`、99 entries）へ分岐する。`0x1d80` は error/unsupported 候補。
+- 観測された有効 rpc_number と内部 handler:
+
+| rpc_number | jump target | 内部 call | packet field 観測 |
+|---|---:|---:|---|
+| `0x80001301` | `0x1cd8` | `0x1940` | `packet+40` / `packet+44` を読み、結果を `packet+36` へ書く |
+| `0x80001302` | `0x1ce8` | `0x1978` | `packet+0` を読み、結果を `packet+4` へ書く |
+| `0x80001303` | `0x1cf8` | `0x19ac` | `packet+0` を読み、結果を `packet+4` へ書く |
+| `0x80001304` | `0x1cc8` | `0x1cc8` 経由 `0x1c28` | `packet+4` を読み、結果を `packet+0` へ書く |
+| `0x80001315` | `0x1d08` | `0x19e0` | `packet+0` を読み、結果を `packet+4` へ書く |
+| `0x80001316` | `0x1d18` | `0x1a14` | `packet+0` を読み、結果を `packet+4` へ書く |
+| `0x80001317` | `0x1d28` | `0x1a48` | `packet+0` を読み、結果を `packet+4` へ書く |
+| `0x80001318` | `0x1d38` | `0x1a7c` | `packet+8` を引数へ渡し、結果を `packet+4` へ書く |
+| `0x80001319` | `0x1d48` | `0x1aac` | `packet+0` / `packet+4` を読み、`packet+8` / `packet+16` を引数へ渡し、結果を `packet+272` へ書く |
+| `0x8000131A` | `0x1d58` | `0x1af8` | `packet+0` / `packet+4` を読み、`packet+8` / `packet+12` を引数へ渡し、結果を `packet+140` へ書く |
+| `0x8000131D` | `0x1d78` | `0x1a7c` | `packet+8` を引数へ渡し、結果を `packet+4` へ書く |
+| `0x80001363` | `0x1d68` | `0x1c5c` | `0x8f8` を呼び、結果を `packet+0` へ書く |
+
+- server `0x8000131E+index` の共通 handler `0x1b70` は 144-byte packet を扱い、`packet+0` / `packet+4` を読み、`packet+8` / `packet+12` を引数へ渡して `0x7d0` を呼び、結果を `packet+140` へ書く。これは EE 側 `sub_00299380` が作る 144-byte request packet の field 配置と一致する。
+- 残る未確定: `0x7d0` / `0x18cc` / `0x1848` / `0x17d8` などの内部 call が FILEIO / LOADFILE / CDVD のどの API に対応するか、および packet field の意味（fd / offset / size / buffer pointer / mode）。
 
 ## 14. 確定していない事項
 
