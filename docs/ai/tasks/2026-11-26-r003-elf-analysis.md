@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: unresolved 5 件の docs/static 解決完了。raw bytes は generated code の符号表記と一致、sub_00102810=32 件 syscall wrapper 表、sub_0010C640=独自例外ハンドラ (EPC=0x10C740, handler slot 0x2C4F10)。名前未確定は -0x54 のみ。次は handler slot 0x2C4F10 の設定元と -0x54 の用途を docs/static で追跡。runtime 変更は不要。
+**Next Action**: syscall 番号 168 sites を ps2sdk syscallnr.h と照合し sema/SIF/event flag 群の正式名を確定。-0x53 と -0x5A は i-variant 表記として解消。残 unresolved は -0x54 のみ (ps2sdk に対応定義なし)。次は -0x54 の用途を sub_0010C640 の例外復帰経路として docs/static で追跡し、0xFD/-0xFE/-0xFF の alarm 群対応を候補として検証。runtime 変更は不要。
 
 ## 意図 / 背景
 
@@ -71,6 +71,15 @@ PS2 版の実行コード（EE 側 ELF と IOP 側モジュール）を特定し
 - `sub_0010C640` (`0x10c640-0x10c880`) は syscall wrapper ではなく本タイトル独自の例外ハンドラと確定。全 GPR を `0x301E80` へ `sq` で保存し、HI/LO/SA を `0x302080..0x3020A0` へ保存、`Status/Cause/EPC/BadVaddr` を read、`EPC = 0x110000 - 0x38C0 = 0x10C740` を set、EXL クリア後 `eret`。`0x10C740` では `lw $at, 0x4F10($at=0x2C0000)` で handler pointer（slot `0x2C4F10`）を読み `$sp=0x301E80` で `jalr`。その後 `0x10C754` で `syscall -0x54`、続いて context 復元と `eret`。したがって `-0x54` は例外ハンドラ復帰経路の syscall で、通常ライブラリ call ではない。
 - 現在の結論: unresolved 5 件のうち 4 件（`-0x53`, `-0x5A`, `0xFD`, `-0xFE`）は「隣接する PS2SDK 名の i-variant / 符号規約違い」候補として位置づけられた。`-0x54` は例外ハンドラ復帰経路で使われる値として挙動は特定できたが名前は未確定。runtime 変更は行っていない。
 - handler pointer slot `0x2C4F10` の書き込み元は `sub_0010C018`（`0x10c144`: `sw $s1, 0x4F10($v0)`、`$v0 = lui 0x2C`）と確定。読み出しは `sub_0010C640` の `0x10c744`（`lw $at, 0x4F10($at)`）だけ。つまり例外ハンドラ dispatch 用の単一 slot で、`sub_0010C018` がハンドラを登録する側。`-0x53` / `-0x5A` の Sony 実ライブラリ名は `syscallnr.h` 側に正値定義（`iSetEventFlag 0x53` / `Copy 0x5A`）があるため、誤実装とは判断しない。
+
+### syscall 番号の正式対応（2026-11-26・ps2sdk `ee/kernel/include/syscallnr.h` 照合）
+
+- game 全体の syscall wrapper を機械抽出した（`docs/ai/tmp/r010_syscall_wrappers.py` → `scratch/r010_syscall_wrappers.txt`、168 sites）。
+- 確定（ps2sdk と一致）: `func_102780 = SignalSema 0x42`、`func_102790 = iSignalSema -0x43`、`func_1027A0 = WaitSema 0x44`、`func_1027B0 = PollSema 0x45`、`func_1027C0 = iPollSema -0x46`、`func_1027D0 = ReferSemaStatus 0x47`、`func_1027E0 = iReferSemaStatus -0x48`、`func_102B00 = sceSifDmaStat 0x76`、`func_102B10 = iSifDmaStat -0x76`、`func_102B20 = sceSifSetDma 0x77`、`func_102B30 = iSifSetDma -0x77`、`func_102B40 = sceSifSetDChain 0x78`、`func_102B50 = iSifSetDChain -0x78`、`func_1024D0 = _DisableDmac 0x17`、`func_102530 = _iDisableDmac -0x1D`。
+- event flag 群（`sub_00102810` の表）は ps2tek の連続番号と games の表記（正値 = 通常版、負値 = interrupt 版）で対応: `0x52 SetEventFlag` / `-0x53 iSetEventFlag`、`0x54 ClearEventFlag` / `-0x55 iClearEventFlag`、`0x56 WaitEventFlag`、`0x57 PollEventFlag` / `-0x58 iPollEventFlag`、`0x59 ReferEventFlagStatus` / `-0x5A iReferEventFlagStatus`、`-0x5C..-0x5F` = iEnable/DisableIntcHandler・iEnable/DisableDmacHandler。→ **`-0x53` と `-0x5A` の不一致は「i-variant の表記違い」として解消**。
+- 候補（未確定）: `0xFD` / `-0xFE` / `-0xFF` は `SetAlarm 0xFC` / `ReleaseAlarm 0xFE` 群の interrupt 版。`0x49` は ps2sdk では RFU073。
+- **`-0x54` は ps2sdk に定義が無く、games の正値/負値対応（0x53↔-0x53、0x55↔-0x55）にも収まらない**。event flag 群の interrupt 版と整合するが正式名は未確定。確定事項として記載しない。
+- 参照: `https://github.com/ps2dev/ps2sdk/blob/master/ee/kernel/include/syscallnr.h`、`https://www.psdevwiki.com/ps2/EE_Syscalls`。
 
 ### 実施手順（ISO 受領後）
 

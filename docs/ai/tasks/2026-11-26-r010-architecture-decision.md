@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: KI-20261126-13 の直接原因を特定済み。gp-0x7BB0=0x2FC4C0 の pool が NULL で sub_001CDD40 の predecessor search が -1 ガード無く idx=0 で循環。pool 生成は sub_001CEC50 (caller sub_00123020@0x1231d4 / sub_0028A190@0x28a244) だが func_27F8E0 は 0x123120 で先に呼ばれる。次は gp[-0x7AA8]=0x2FC5C8 の書き込み元と sub_0027F8E0 retry loop の離脱条件を docs/static で特定。
+**Next Action**: callback 未実行仮説は否証済み。pump thread (entry 0x29D7B0, CreateThread@sub_0029B640) は実行され gp[-0x7AA8] は 0→1。hang の一段上流は func_1CEC50@0x1231d4 が呼ぶ func_11F530(0x3E0)=func_11F210(0x3E0,0x20) の返り値 0 で manager 未生成、NULL manager を sub_00122F10→func_1CE770 が辿り sub_001CDD40 で循環。次は func_11F210 の確保失敗条件と heap 制御 block 0x3088DC/0x3088EC の初期化元を docs/static で特定。
 
 ## 意図 / 背景
 
@@ -75,6 +75,18 @@
 - 未解決: `gp[-0x7AA8]`（`0x2FC5C8`）が 0 以下に留まる理由、および `sub_00123020` の `0x123120` / `0x1231d4` の順序が原本どおりか。
 - G1 は未達のまま（対戦画面到達・PCSX2 比較は未実施）。Phase 06 本実装・GGPO 統合・大規模 runtime 改修は未開始。
 
+### R010 completion callback 経路の解明と manager 未生成の特定（2026-11-26）
+
+- 詳細は `docs/ai/known-issues/KI-20261126-13-ps2entryrunner-chain-walk-hang.md`。要点:
+  - callback `0x27F5D0` は `sub_0029C340` が request table `0x364A70 + gp[-0x78D4]*124` の **`entry+0x30`** に保存し、引数は `entry+0x34`。登録には記述子 table `0x3645BC + id*20` の byte `+0` / `+0x13` が非ゼロであることと `ReferSemaStatus`（syscall 0x47）の `count < max` が必要。
+  - `entry+0x30` を `jalr` するのは `sub_0029D7D0` だけ。その唯一の caller `sub_0029D7B0` は `while(1) func_29D7D0();` の pump loop で、**`sub_0029B640` の `CreateThread`（syscall 0x20、entry `0x29D7B0`、stack `0x3873F0`、size `0x2000`、priority 4、id → `gp[-0x7D98]`）で生成される**。生成経路は `sub_00123020@0x1230ec → func_27F9B0 → func_27F780 → func_27E860 → func_29B640`。
+  - pump は `WaitSema`（0x44）で開始し、`sceSifDmaStat`（syscall 0x76）が**負（完了）**のときだけ callback を起動。`>= 0` なら `SignalSema`（0x42）してやり直す。
+  - 実測（run28 / run29）: pump thread は実行され（`source=0x29d7b8`、`activeThreads=4`）、`gp[-0x7AA8]` は `0 → 1`。**callback 未実行仮説は否証**。hang 時点は `produce=2 / consume=2` で未処理要求なし。
+  - hang の一段上流: `func_1CEC50` は `sub_00123020@0x1231d4` から呼ばれるが、直後の record 初期化で **manager slot が 0**。`sub_001CEC50` は `func_11F530(0x3E0)`（= `func_11F210(0x3E0, 0x20)`）の返り値を無検査で `gp-0x7BB0` へ保存するため、**確保が 0 を返すと manager が生成されない**。
+  - hang 直前: `sub_00122F10`（caller `sub_001234D0@0x123528`）→ `func_1CE770`（dirty flush）が NULL manager の `+0xDC` / `+0xE0` を読み `rec=0x380` を得る。
+- 未解決: `func_11F210` が 0 を返す条件（heap 制御 block `0x3088DC` / `0x3088EC` の初期化状態）、`rec=0x380` の出所 offset。
+- 変更禁止事項は維持: 初期化順序変更・callback 強制実行・loop 回避・guest 生成物変更は未実施。
+
 ### 技術スタックの暫定確定（R001 実測に基づく是正）
 
 - **C++20 に修正**: PS2Recomp は C++20（MSVC 中心にテスト）・CMake 3.20+・SSE4/AVX。仕様書の C++23 は PS2Recomp と統合する上で利得が確認できないため、**B 採用時は C++20 に合わせる**（Phase 06 で確定）。
@@ -88,6 +100,7 @@
 - 比較表の各評価は R001（PS2Recomp 実測情報）・R007（AC 版・バグ挙動）・R008（GS 改造前例）・R009（GGPO 要件）の確定情報に基づく。
 - 2026-11-26 run26 実測: `ps2EntryRunner.exe` + `scratch\extracted\SLPM_666.60` を `background_process` で実行し `scratch\ps2EntryRunner_run26.txt` に保存。合格: tick 12840 到達、`Return target=0x0` 16 件の source 4 種分類、`run:tick` pc 分布（`0x1cddc4` 140 / `0x1cddcc` 42 / `0x297fe0` 5 / `0x12338c` 1）、ログタグ集計（`sceCdSearchFile:ok` 8、`loaded IRX` 11、`gs:gif` 1、`gsw=0` 不変）。失敗点: guest が描画・IO を進められず、停止原因（link chain の実データ）は未特定。
 - 2026-11-26 診断実験: `ps2_runtime.cpp` の `dispatchGuestBranch` に `0x1CDD40` / `0x1CE6D0` の観測専用 dump（上限 12 / 60 件）を追加し `cmake --build scratch/build/PS2Recomp --config Release --target ps2EntryRunner` で増分再ビルド、`scratch\ps2EntryRunner_run27_diag.txt` に保存。合格: `pool=0x0`（`*(gp-0x7BB0)` NULL）、`idx=0 / 384 / -1 / 0 ...` の循環、`key=0x39` と不一致を実測で確認。失敗点: `gp[-0x7AA8]` が 0 以下に留まる理由は未特定。診断コードは scratch 内のみで git 追跡外。
+- 2026-11-26 診断実験2: 同じ block に `0x29B640` / `0x29C340` / `0x29D7B0` / `0x29D7D0` / `0x1CEC50` / `0x1CEBF0` / `0x1CFE30` の観測専用 dump（上限 4〜24 件）を追加。ビルドログ `scratch\build_r010_diag2.log`（exe 56296960 B / 20:28:01）と `scratch\build_r010_diag3.log`（exe 56297472 B / 20:33:45）、実行ログ `scratch\ps2EntryRunner_run28_diag.txt` / `scratch\ps2EntryRunner_run29_diag.txt`。合格: pump thread 実行（`source=0x29d7b8` 3 回、`activeThreads=4`）、`gp[-0x7AA8]` の `0→1`、`mgr-create source=0x1231d4 mgrBefore=0x0`、`rec-init mgr=0x0`、`mgr-destroy 0 件`。失敗点: `func_11F210` が 0 を返す理由は未特定。callback 未実行仮説は否証。
 - 未確定: G1/G2/G4 の実測（ISO 未受領）。方式 D の PCSX2 決定論性は未検証。
 
 ## 完了時 Memory Bank 操作

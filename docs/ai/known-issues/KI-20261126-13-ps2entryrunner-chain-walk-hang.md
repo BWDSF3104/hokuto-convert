@@ -1,6 +1,6 @@
 # KI-20261126-13: ps2EntryRunner で main thread が sub_001CDD40 の chain walk から抜けない
 
-**Status**: Open（直接原因は特定済み: record manager pool NULL + predecessor search の `-1` ガード欠落。残る未確定は `gp[-0x7AA8]` が 0 以下に留まる理由）
+**Status**: Open（直接原因と一段上流を特定済み: `func_11F530(0x3E0)` が 0 を返し record manager が未生成 → NULL manager を `sub_001CDD40` が辿る。callback 未実行仮説は否証済み。残る未確定は確保失敗の理由）
 **Date**: 2026-11-26
 **Related**: `docs/ai/known-issues/KI-20261126-08-ps2entryrunner-return-target-zero.md`, `docs/ai/decisions/2026-11-26-r010-callback-stack-isolation-experiment.md`, `docs/ai/tasks/2026-11-26-r010-architecture-decision.md`, `docs/ai/tasks/2026-11-26-r006-asset-formats.md`
 
@@ -103,18 +103,55 @@ caller: `sub_001CDC80`（`0x1cdcd0`, `0x1cdd14`）、`sub_001CE960`（`0x1cea44`
 - `sub_001CFE30(pool_ptr, index)` が `record+0x10 = index` を代入し、`sub_001CEC50` は 192 件（`s1 < 0xC0`、stride `0xEC`）を `+0x10 = 0..191`、`+0x24 |= 8` で初期化する。`key == index` 不変条件は pool 生成後にのみ成立する。
 - retry loop の離脱条件も特定: `gp[-0x7AA8]`（slot `0x2FC5C8`）を参照するのは 3 箇所だけ。`sub_0027F5A0`（read）、`sub_0027F5B0`（`0x27f5c4` で 0 クリア）、`sub_0027F5D0`（`0x27f5d8` で 1 代入）。`sub_0027F5B0` は `lui $a3, 0x28` / `addiu $a3, -0xA30` で **`$a3 = 0x27F5D0`** を作って `func_29C340` へ tail call するため、`0x27F5D0` は completion callback として要求機構へ渡される。`func_27F5D0` への直接 `jal` / `j` は generated code 中に 0 件、ELF 画像内の 4-byte word 検索でも `0x0027F5D0` は 0 件（`docs\ai\tmp\r010_callback_ptr_scan.py` / `scratch\r010_callback_ptr_scan.txt`）。flag を 1 にするのは `func_29C340` 側の機構が callback を起動する経路だけで、その経路が現行実行で起動していない。
 
+## completion callback 経路の解析（2026-11-26・docs/static）
+
+静的に確定した登録・完了・起動の各段階:
+
+- 登録: `sub_0027F5B0`（`0x27f5c0`）は `$a3 = 0x27F5D0` を作って `func_29C340` へ tail call。`sub_0029C340`（`0x29c340-0x29c4c0`）は
+  - `$a0`（request id）が `0` または `0x25` 以上なら即 return 0（`0x29c35c` / `0x29c364`）。有効域は `1..0x24`。
+  - 記述子 table `0x3645BC + id*20` の byte `+0x13`（`0x3645CF`）が 0 なら return 0、byte `+0`（`0x3645BC`）が 0 でも return 0。
+  - 条件を満たすとき `func_29C4C0(0x364A70 + gp[-0x78D4]*124, id, ...)` を呼び、**callback を `entry+0x30`、callback 引数を `entry+0x34`** に保存（`0x29c550` / `0x29c558`）。`entry+0 = 0x11`（`0x29c510`、後に `sb` で id へ上書き `0x29c578`）、`entry+0xC = id-1`、`entry+0x14/0x18/0x1C` = 記述子 field。
+  - `func_1027D0` = **`ReferSemaStatus(gp[-0x7D94], &sp[0x20])`**（syscall 0x47）で `count < max` を検査し、満たすとき `entry+4 = 2`（`0x29c454`）、`entry+8 = -1`（`0x29c458`）。満たさないときは `entry+4/8` を書かずに return。
+  - 終端で `func_102780(gp[-0x7D94])` = **`SignalSema`**（syscall 0x42）。cursor は `gp[-0x78D4]`（mod 0x10、16 entries）と `gp[-0x78E8]`（mod 0x8000）。
+- 起動主体: `entry+0x30` を `jalr` するのは **`sub_0029D7D0`（`0x29d89c` / `0x29d8a8`）だけ**。もう一つの `0x28181c` は `gp[-0x7A78]` の vtable 参照（`0x30` → `0x0` → `jalr`）で別機構。
+- `sub_0029D7D0` の唯一の caller は `sub_0029D7B0`（`0x29d7b8`）。`sub_0029D7B0` は `jal func_29D7D0` の後に `b -0x3*4` で先頭へ戻る **無限 pump loop**。
+- pump loop の entry `0x29D7B0` は `sub_0029B640`（`0x29bab8`）が **`CreateThread`（syscall 0x20）で生成**する。パラメータ block は `sp+0x40`: `+0x44 = 0x29D7B0`（`lui 0x2A` / `addiu -0x2850`）、`+0x48 = 0x3873F0`（stack）、`+0x4C = 0x2000`、`+0x50 = gp`、`+0x54 = 4`（priority）。生成 id は `gp[-0x7D98]`。もう 1 本（`0x29DAF0`、stack `0x3993F0`、id `gp[-0x7DA4]`）も同じ関数で生成。`sub_0029B640` の caller は `sub_0027E860`（`0x27e868`）→ `sub_0027F780`（`0x27f788`）→ `sub_0027F9B0`（`0x27f9f0`）→ `sub_00123020`（`0x1230ec`）。
+- pump 本体 `sub_0029D7D0` は `func_1027A0(gp[-0x7D94])` = **`WaitSema`**（syscall 0x44）で開始し、`gp[-0x78D8] == gp[-0x78D4]` なら即 return。`entry+0` が `0x11` / `0x1D` の場合のみ処理し、RPC 系では `func_102B00($s1)` = **`sceSifDmaStat`**（syscall 0x76）の結果が **負（完了）のときだけ** `jalr entry+0x30` で callback を呼ぶ。`>= 0`（未完了）なら `SignalSema` してやり直す。完了処理後 `gp[-0x78D8]` を進める（`0x29d990` / `0x29d998`）。
+- 対になる 2 番目の要求 table は `0x3652B0`（64 entries、cursor `gp[-0x78E0]` mod 0x40、counter `gp[-0x78EC]`、handle `gp[-0x7DA0]`）で、登録は `sub_0029D3A0`、entry 初期化は `sub_0029D6A0`。
+
+## 動的実測（2026-11-26・run28 / run29）
+
+診断は `scratch\vendor\PS2Recomp\ps2xRuntime\src\lib\ps2_runtime.cpp` の `dispatchGuestBranch` に追加した観測専用ブロック（`0x29B640` / `0x29C340` / `0x29D7B0` / `0x29D7D0` / `0x1CEC50` / `0x1CEBF0` / `0x1CFE30`、上限 4〜24 件）。制御変更なし。ログは `scratch\ps2EntryRunner_run28_diag.txt` と `scratch\ps2EntryRunner_run29_diag.txt`。
+
+```text
+[r010:reqinit]   source=0x27e868 produce=0 consume=0 sema=0xffffffff pumpThread=-1
+[r010:pump-body] source=0x29d7b8 produce=1 consume=0 sema=0xa flag=0
+[r010:pump-body] source=0x29d7b8 produce=1 consume=1 sema=0xa flag=1
+[r010:mgr-create] source=0x1231d4 mgrBefore=0x0
+[r010:rec-init]  a0=0x0    mgr=0x0
+[r010:rec-init]  a0=0x10eb mgr=0x0
+[r010:pump-body] source=0x29d7b8 produce=2 consume=2 sema=0xa flag=1
+[r010:detach]    rec=0x380 pool=0x0 key=0x39 parent=0x0 child=0x3e next=0x0 flags=0x8
+```
+
+- **pump thread は生成され実行されている**（`source=0x29d7b8` で pump 本体が 3 回実行、`activeThreads=4`）。
+- **completion callback は実行されている**: `gp[-0x7AA8]`（flag）は `0 → 1` に変化し、pump が `consume` を `produce` に追従させている。callback 未実行は今回の hang の原因ではない。
+- hang 時点では `produce=2 / consume=2` で**未処理の要求は無い**。
+- `func_1CEC50` は `sub_00123020` の `0x1231d4` から**呼ばれている**。しかしその直後の record 初期化ループで **manager slot が 0 のまま**（`mgr=0x0`）。`sub_001CEC50` は `func_11F530(0x3E0)` の返り値を `gp-0x7BB0` へ無検査で保存するため、**確保が 0 を返すと manager が作られない**。
+- `func_11F530(size)` は `func_11F210(size, 0x20)` の tail call。`sub_0011F210` は確保失敗時に `$s0 = 0` のまま `0x11f4a0` 側（`func_11EB00` / `func_105448` / `func_27EE10(0,1)`）へ進んで 0 を返す。
+- hang 直前の trace は `pc=0x11fe18 ra=0x122f88` → `pc=0x1ce77c ra=0x122f90`。つまり `sub_00122F10`（caller は `sub_001234D0` の `0x123528`）が `func_1CE770`（dirty list flush）を呼び、NULL manager の `+0xDC` / `+0xE0` を読んで `rec=0x380` という不正な record pointer を得ている。
+
 ## 判断
 
-- 直接原因は確定: **record manager pool pointer が NULL のまま `sub_001CDD40` の predecessor search が実行され、`-1` ガードがないため `idx=0` で無限循環している**。
-- 「link の循環」ではなく、**生成順序の依存**（manager 生成前に record 系コードが呼ばれる）と **search の終端検査欠落**の組み合わせ。
-- 残る未確定: `gp[-0x7AA8]`（`0x2FC5C8`）が 0 以下に留まる理由。これを設定する生成元と、未実装 stub / syscall がその値を止めいているかの確認が必要。
+- 直接原因は確定: **`gp-0x7BB0` の record manager pointer が NULL のまま `sub_001CDD40` の predecessor search が実行され、`-1` ガードがないため `idx=0` で無限循環している**。
+- その一段上流も確定: **`sub_001CEC50` 内の `func_11F530(0x3E0)`（= `func_11F210(0x3E0, 0x20)`）が 0 を返し、`sub_001CEC50` に NULL 検査が無いため manager が生成されない**。確保失敗の理由（heap 枯渇 / free list 空）は未特定。
+- 否証した仮説: 「completion callback `0x27F5D0` が実行されないため `gp[-0x7AA8]` が 0 のまま」という仮説。実測で callback は実行され flag は 1 になっている。`sub_0027F8E0` の retry loop も hang の直接原因ではない（hang 時点に未処理要求は無い）。
+- 「原本の初期化順序の不具合」ではない: `func_1CEC50` は呼ばれており、`sub_0028A190`（destroy + create）も実行痕跡が無い（`[r010:mgr-destroy]` は 0 件）。
+- 未解決: `func_11F210` が 0 を返す条件（heap 制御 block `0x3088DC` / `0x3088EC` 周辺の状態、`SetupHeap`/`EndOfHeap` 相当の初期化状態）、および `rec=0x380` が NULL manager のどの offset から読まれるかの特定。
 
 ## 次の調査候補
 
-- `gp[-0x7AA8]`（slot `0x2FC5C8`）への書き込み元を `docs\ai\tmp\r010_gp_slot_refs.py` で特定し、`sub_0027F8E0` の retry loop が抜ける条件を実測で確認する。
-- `sub_00123020` の `0x123120`（`func_27F8E0`）と `0x1231d4`（`func_1CEC50`）の順序が原本どおりかを、`sub_0028A190`（生成・破棄の両方を持つ caller）の呼び出し経路と比較して確認する。
-- 修正が必要かどうかは上記の順序判定後に判断する。必要な場合も `sub_00123020` 側の呼び出し順序変更ではなく、依存の欠落箇所（未実装 stub / syscall）の特定を優先する。
-
-- `sub_001CDC80` / `sub_001CE960` / `sub_0023BCE0` を docs/static で読み、`sub_001CDD40` に渡される record と key の由来を特定する。
-- `*(gp-0x7BB0)` の初期化元（record 配列確保箇所）と `+0x5E/+0x60/+0x62` の書き込み元を特定し、link 値の生成規則を確認する。
-- runtime 変更を伴う場合は、診断専用として link walk の反復回数と link 値の dump に限定する（制御変更・機能追加は行わない）。
+- `sub_0011F210` の確保失敗条件を docs/static で特定し、heap 制御 block（`0x310000-0x7724` = `0x3088DC`、`0x310000-0x7714` = `0x3088EC`）の初期化元を特定する。
+- `sub_001CEC50` の `func_11F530` 呼び出しで返された実際の値を診断ログで取得する（`gp-0x7BB0` の値変化と `func_11F210` の返り値）。確保失敗なら、その前に確保済みの総量と heap 上限を実測する。
+- `func_1CE770` が NULL manager を読む箇所（`+0xDC` count / `+0xE0` 配列）を確認し、`rec=0x380` の出所を特定する。
+- 修正が必要かどうかは上記の確保失敗理由の判定後に判断する。`sub_00123020` の呼び出し順序変更、callback 強制実行、`sub_001CDD40` の loop 回避は行わない。
