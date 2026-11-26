@@ -318,8 +318,8 @@ struct texh_entry {           // 32 bytes
 
 `sub_00290600(a0 = block base, a1 = dst, a2)` の `0x290618..0x290688`:
 
-- `lhu 0x2(a0)`（block header u16[1]）が 0 なら cursor base = **`a0 + 0x10`**、非 0 なら **`a0 + 0x410`**。
-  - **`0x410 = 16 + 1024`** = block header + 256-entry CLUT。§9.3 の block レイアウトが code 側でも独立に確認できた。
+- cursor base は 3 変種がある: `lhu 0x2(a0)`（u16[1]）が 0 なら **`a0 + 0x10`**、非 0 なら `lhu 0x4(a0)`（u16[2]）を検査して **`a0 + 0x410`**（`0x290658..0x290670`）。命令列上 **`a0 + 0x50`** の分岐（`0x29063c..0x290654`）も存在するが、`beql`（`0x29062c`）と `b`（`0x290634`）の分岐先はいずれも `0x290658` と読め、**到達経路は特定できていない**（KI-20261126-12 の jump table 誤分割と同系の可能性）。
+- 観測した全 501 block は `u16[1] = 1`・`u16[2] = 8` で **base = `a0 + 0x410`** を通る。`0x410 = 16 + 1024` = block header + 256-entry CLUT であり、`u16[0] <= bsize - 0x410` が 501/501 で成立することも base `0x410` を支持する。§9.3 の block レイアウトが code 側でも独立に確認できた。
 - 3 つのリーダの開始位置:
   - `t6 = a0 + base` → **制御 bit stream**（16-bit window、mask `0x8000` を `srl 1` で 1 bit ずつ、尽きたら `lw` 4 byte 補充）
   - `t4 = a0 + base + u16[6]` → **4-bit literal stream**（mask `0x80`、`srl 4` で 4 bit ずつ）
