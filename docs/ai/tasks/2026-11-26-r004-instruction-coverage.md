@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: high-count JALR 静的分類完了。sub_0011B860 は $a3/stack function pointer dispatcher、direct caller 0x292038 は $a3=0x2920A0 を渡す。sub_002C5250 は 0x80074000..0x800747A8 libosd patch area 参照候補。次は libosd patch helper としての syscall entry 対応と sub_0011B860 の stack 0x98($sp) 経路を docs/static で絞り込む。
+**Next Action**: high-count JALR 静的分類を docs/static で前進。sub_002C5250 は 0x80074700..0x800747A8 libosd patch area の dense table 参照候補、sub_0011B860 の 0x98($sp) は callee-saved spill/reload。次は libosd patch helper としての syscall entry 対応と sub_0011B860 の他の caller 候補を docs/static で絞り込む。
 
 ## 意図 / 背景
 
@@ -144,7 +144,9 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - 現在の解釈: high-count JALR 関数は local jump table ではなく、register / stack / fixed high-memory table から function pointer を取得して呼ぶ dispatcher である。configured jump table で local switch 化できる対象ではなく、runtime の indirect call dispatch または function pointer table の静的特定が必要。
 - `0x80074000`〜`0x800747A8` は public info で `libosd` kernel patch area として知られる。`sub_002C5250` 内で `lui $v0/$v1/$s2, 0x8007` 後に `0x4734`〜`0x47A8` offset を load/store する pattern が確認でき、`0x80074780` と `0x800747A8` も同じ範囲内にある。したがって `sub_002C5250` の high-count JALR は単なる game-local table ではなく、libosd patch area 内の function pointer / patch state を参照する dispatch として読むのが妥当。
 - `sub_0011B860` の direct caller を 1 件確認した。`0x292038` の `jal func_11B860` 直前に `lui $a3, 0x29` / delay slot `addiu $a3, 0x20A0` があり、`$a3 = 0x2920A0` を渡している。生成コードには `sub_002920A0_0x2920a0` が存在するため、この caller では `sub_0011B860` が `sub_002920A0` を呼ぶ function pointer dispatcher として使われている。
-- 次の検証: `sub_002C5250` が libosd patch helper としてどの syscall patch entry を参照しているかを docs/static で絞り込む。`sub_0011B860` の他の caller / stack `0x98($sp)` 経路の function pointer 候補を docs/static で絞り込む。runtime 変更は行わない。
+- `sub_002C5250` 内の high-memory load/store を抽出した。`0x8007` base に対する offset は `0x4700`, `0x4728`, `0x472C`, `0x4730`, `0x4734`, `0x4738`, `0x473C`, `0x4740`, `0x4744`, `0x4748`, `0x474C`, `0x4750`, `0x4754`, `0x4758`, `0x475C`, `0x4760`, `0x4764`, `0x4768`, `0x476C`, `0x4770`, `0x4778`, `0x47A8` で、`0x80074700`〜`0x800747A8` の libosd patch area 内を dense に参照する。JALR 直前の load は `0x4760`, `0x4764`, `0x474C`, `0x4750`, `0x475C`, `0x4754`, `0x4758`, `0x4734`, `0x473C`, `0x4740` などで、function pointer table 候補として整合的。
+- `sub_0011B860` の `0x98($sp)` 経路は外部 function pointer 供給ではなく、関数入口で `$s7` を stack に save し、後で reload する callee-saved spill/reload と確認した。`0x11b86c` の `sd $s7, 0x98($sp)` と `0x11b93c` の `ld $s7, 0x98($sp)` のみが関数内で `0x98($sp)` を参照する。
+- 次の検証: `sub_002C5250` が libosd patch helper としてどの syscall patch entry を参照しているかを docs/static で絞り込む。`sub_0011B860` の他の caller 候補を docs/static で絞り込む。runtime 変更は行わない。
 
 ### 本タイトル特有の不確実性（未実測）
 
@@ -186,7 +188,9 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `docs\ai\tmp\hk_high_count_jalr_context.py` で `sub_0011B860` / `sub_002C5250` の warning 対象命令アドレスと生成コード直前命令を抽出。合格: `scratch\hk_high_count_jalr_context.txt` に `sub_0011B860` の `jalr $s7` 群と `sub_002C5250` の `lw $v0/$v1, 0x47xx(...)` 後に `jalr` する pattern を保存。
 - `docs\ai\tmp\hk_sub_0011B860_s7_writes.py` で `sub_0011B860` 内の `$s7` 書き込みを抽出。合格: `scratch\hk_sub_0011B860_s7_writes.txt` に `daddu $s7, $a3, $zero` と `ld $s7, 0x98($sp)` を保存。失敗点: caller 側の function pointer 候補は未特定。
 - `scratch\ps2recomp_out_analyzer_jump_tables\ps2_recompiled_functions.cpp` で `lui $v0/$v1/$s2, 0x8007` と `0x4734`〜`0x47A8` offset load/store を grep。合格: `sub_002C5250` 内で `0x80074734`〜`0x800747A8` 付近を参照する pattern を確認。public info: `https://www.psx-place.com/threads/known-playstation-2-kernel-patch-locations.14187` の `0x80074000-0x800747A8 libosd` と一致。失敗点: 個別 syscall patch entry との対応は未特定。
-- `scratch\ps2recomp_out_analyzer_jump_tables\ps2_recompiled_functions.cpp` で `0x11B860u` / `0x2920a0u` を grep。合格: `0x292038` の direct call で `$a3 = 0x2920A0` が渡され、`sub_002920A0_0x2920a0` が存在することを確認。失敗点: `sub_0011B860` の全 caller と stack `0x98($sp)` 経路の function pointer 候補は未特定。
+- `scratch\ps2recomp_out_analyzer_jump_tables\ps2_recompiled_functions.cpp` で `0x11B860u` / `0x2920a0u` を grep。合格: `0x292038` の direct call で `$a3 = 0x2920A0` が渡され、`sub_002920A0_0x2920a0` が存在することを確認。失敗点: `sub_0011B860` の全 caller は未特定。
+- `docs\ai\tmp\hk_sub_002C5250_high_loads.py` で `sub_002C5250` 内の high-memory load/store を抽出。合格: `scratch\hk_sub_002C5250_high_loads.txt` に `0x4700`〜`0x47A8` の 45 件を保存。失敗点: 各 offset の syscall patch entry 名は未特定。
+- `docs\ai\tmp\hk_sub_0011B860_stack_98_writes.py` で `sub_0011B860` 内の `0x98($sp)` 参照を抽出。合格: `scratch\hk_sub_0011B860_stack_98_writes.txt` に `sd $s7, 0x98($sp)` と `ld $s7, 0x98($sp)` の 2 件だけを確認。失敗点: 外部 caller による stack 供給経路は存在せず、callee-saved spill/reload と判断。
 - 未実施: PCSX2 との L3 比較、callback invocation queue から `sub_00297FE0` へ入る直接ログ取得、残存 `Return target=0x0` の本来 return target 特定、invalid 0xFF path の本来の意味確定。
 
 ## 完了時 Memory Bank 操作
