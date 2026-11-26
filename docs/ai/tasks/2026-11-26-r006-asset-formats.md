@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: GICH / GIVC / GISE の nested FARC child tag 分布を集計し、audio container を category 単位で分類する。
+**Next Action**: leaf magic を hex 化し、GICH 内の VAGp を含む nested FARC leaf を deeper traversal で特定する。
 
 ## 意図 / 背景
 
@@ -161,7 +161,10 @@
 - 現在の解釈: audio asset は `hk_b.bin` 全体に 2187 個の `VAGp` header として存在し、キャラ略称 + `APP` / `ATK1` / `ATK2` / `WDL` / `DMG` / `DEA` / `GRD` / `ETC` などの命名規則を持つ。name field は 32 bytes 制限で `wa` / `w` / 無拡張に切れている sample がある。
 - `docs\ai\tmp\hk_vagp_top_category_map.py` で `VAGp` header を top-level FARC category range に対応付け。合格: 2187 headers すべて対応し、`GICH=1087`、`GIVC=972`、`GISE=125`、`GIBM=3` を保存。
 - 現在の解釈: audio sample は top-level `GICH` / `GIVC` / `GISE` / `GIBM` の large entry 内に nested FARC 経由で配置される。`GISV` は nested child tag であり top category 名ではない。
-- 次の検証: `GICH` / `GIVC` / `GISE` の nested FARC child tag 分布を集計し、audio container を category 単位で分類する。
+- `docs\ai\tmp\hk_audio_category_tags.py` で `GICH` / `GIVC` / `GISE` の nested FARC child tag を sample 集計。合格: `scratch\hk_audio_category_tags.txt` に entries 408、visited 1397、child tag 分布を保存。
+- 集計: `GICH` child tags `GIRP=1075` / `GIRT=922` / `GIRA=921` / `GIDC=792` / `GIDS=780` / `GIDK=150` / `GISE=150` / `GIPS=76` / `GIEC=75` / `GISV=66`; `GIVC` child `GISV=31`; `GISE` child `GISV=3`。
+- leaf sample: `GIVC` で `GISV:VAGp=87`、`GISV:FARC=62`。`GICH` の VAG header 対応は多いが、leaf magic 集計では非 ASCII magic が多く、完全な audio container 分類には magic hex 化と deeper traversal が必要。
+- 次の検証: leaf magic を hex 化し、`GICH` 内の `VAGp` を含む nested FARC leaf を deeper traversal で特定する。
 
 ### リード（未確認・調査価値あり）
 
@@ -200,6 +203,7 @@
 - `docs\ai\tmp\hk_vagp_all_assets.py` で nested FARC 内 `VAGp` leaf を sample 走査。合格: `scratch\hk_vagp_all_assets.txt` に 6 unique VAGp container / 13 VAG header を保存。
 - `docs\ai\tmp\hk_scan_vagp_all.py` / `docs\ai\tmp\hk_scan_vagp_all_summary.py` で `hk_b.bin` 全体の `VAGp` header を抽出・集計。合格: `scratch\hk_scan_vagp_all.txt` と `scratch\hk_scan_vagp_all_summary.txt` に 2187 headers と prefix/ext 集計を保存。
 - `docs\ai\tmp\hk_vagp_top_category_map.py` で `VAGp` header を top-level FARC category range に対応付け。合格: `scratch\hk_vagp_top_category_map.txt` に 2187 headers の category 対応を保存。
+- `docs\ai\tmp\hk_audio_category_tags.py` で `GICH` / `GIVC` / `GISE` の nested FARC child tag を sample 集計。合格: `scratch\hk_audio_category_tags.txt` に child tag 分布を保存。
 - 未実施: `TEXH` の詳細サンプル（11 件）、nested FARC の GIRP/GIRT/GIRA/GIDC/GIDS/GIDK/GISE/GISV の field 意味確定、`GIRP` pair1 が指す header 内領域と palette 実データの所在、音声/動画の完全変換、GIBM 形式特定、素材名対応表。
 
 ## 完了時 Memory Bank 操作
