@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: sub_00104548 の stack function pointer 供給元を静的特定。direct caller では $a0=0x1052B8 固定、syscall number queue helper 候補。次は sub_002C5250 helper 候補の実装反映可否を docs/static で整理し、runtime syscall override 反映は実装開始指示まで保留。
+**Next Action**: sub_002C5250 は libosd patch area state/function pointer と INTC_STAT を扱う patch-state helper 候補へ更新。次は patch area state と interrupt status の初期値・更新順序を docs/static で整理。runtime syscall override 反映は実装開始指示まで保留。
 
 ## 意図 / 背景
 
@@ -155,6 +155,8 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `sub_00104548` は `$a3` を `$s6` に保存し、`sub_00104370` を呼ぶ際に `lw $a0, 0x44($sp)` で元の `$a0` を再渡す。`sub_00104370` は `$a0` を `$s5` に保存して `sub_00105308` へ渡し、`sub_00105308` は `$a0` を変更せず `sub_00104548` へ再帰的に渡す。つまり `sub_00104548 -> sub_00104370 -> sub_00105308 -> sub_00104548` の direct cycle は function pointer を保存・再渡すだけで、target を変更しない。
 - `sub_00104548` 内の JALR 直前では `$a2` に `0x28`, `0x6`, `0x75`, `0x29`, `0x30`, `0x20` などの syscall number 相当 constant を設定している。public info の PS2SDK syscall numbers では `0x20=CreateThread`, `0x28=EnableDispatchThread`, `0x29=ChangeThreadPriority`, `0x30=ReferThreadStatus`, `0x6=__LoadExecPS2`, `0x75=__print` である。
 - `sub_00104548` が呼ぶ `0x1052B8` は `$a2` を `$a0` に写して `sub_001041F8` を呼ぶ。`sub_001041F8` は `0x2C4B18` の counter を読み、`0x30D600 + counter` へ syscall number byte を書き、counter を増やして `sub_00103C50` を呼ぶ。したがって `sub_00104548` の dynamic JALR は、少なくとも direct call chain 上では syscall number queue helper `0x1052B8` への固定 call として分類できる。
+- `sub_002C5250` を追加で静的解析した。関数内には `0x80074000`, `0x80074088`, `0x80074138`, `0x800742A8`, `0x80074350`, `0x80074498` の byte load、`0x800747B0` 先頭への 0x80-byte copy、`0x80074760` / `0x80074764` などの function pointer load、`0x1000f000` への `sw 4` と `0x1000f000` bit 4 polling が含まれる。public info で `0x1000f000` は EE INTC_STAT である。
+- 現在の解釈更新: `sub_002C5250` は OSD config helper だけでは説明が狭く、libosd patch area の state/function pointer を参照しつつ EE interrupt status を扱う patch-state helper 候補として広い。runtime syscall override へ直接反映するより、まず patch area state と interrupt status の初期値・更新順序を docs/static で整理すべき。
 - 次の検証: `sub_002C5250` の helper 候補を runtime syscall override へ反映するかは、実装開始指示があるまで docs/static 判定に留める。`sub_00104548` の残る dynamic entry 候補は、外部から `0x1052B8` 以外の `$a0` を渡す indirect caller があるかだが、生成コード上の direct caller では `0x1052B8` 供給が確認できた。runtime 変更は行わない。
 
 ### 本タイトル特有の不確実性（未実測）
@@ -209,6 +211,8 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `scratch\ps2recomp_out_analyzer_jump_tables\ps2_recompiled_functions.cpp` の `sub_00105448` 入口を確認。合格: `sub_0010C9A0` 呼び出し後に `$a0 = 0x1052B8`, `$a1 = $sp`, `$a2 = 0xFFFFFFFF`, `$a3 = caller $a0` として `sub_00104548` を呼ぶことを確認。失敗点: 外部 indirect caller が別の `$a0` を渡す可能性は未排除。
 - `docs\ai\tmp\hk_sub_00104548_syscall_constants.py` で `sub_00104548` 内の `addiu $a2, $zero, ...` と `jalr $v1` を対応抽出。合格: `scratch\hk_sub_00104548_syscall_constants.txt` に `0x28`, `0x6`, `0x75`, `0x29`, `0x30`, `0x20` を保存。失敗点: 全 JALR -site の syscall 名対応は public info 範囲でのみ確認。
 - public info 確認: `https://ps2dev.github.io/ps2sdk/syscallnr_8h_source.html`。合格: `0x20=CreateThread`, `0x28=EnableDispatchThread`, `0x29=ChangeThreadPriority`, `0x30=ReferThreadStatus`, `0x6=__LoadExecPS2`, `0x75=__print` を確認。失敗点: `sub_00104548` の関数意味は syscall queue helper 候補であり最終確定ではない。
+- `docs\ai\tmp\hk_sub_002C5250_high_refs.py` で `sub_002C5250` 内の high-memory reference を抽出。合格: `scratch\hk_sub_002C5250_high_refs.txt` に `0x80074000`, `0x80074088`, `0x80074138`, `0x800742A8`, `0x80074350`, `0x80074498`, `0x80074760`, `0x80074764`, `0x800747B0` 関連を保存。失敗点: 各 offset の意味は未確定。
+- `scratch\ps2recomp_out_analyzer_jump_tables\ps2_recompiled_functions.cpp` の `sub_002C5250` 内 `0x1000f000` 参照を確認。合格: `sw 4` 相当の store と bit 4 polling を確認。public info: `https://israpps.github.io/ps2tek/PS2/IO_Maps.html` で `1000F000h INTC_STAT` を確認。失敗点: interrupt bit 4 のゲーム内意味は未確定。
 - 未実施: PCSX2 との L3 比較、callback invocation queue から `sub_00297FE0` へ入る直接ログ取得、残存 `Return target=0x0` の本来 return target 特定、invalid 0xFF path の本来の意味確定。
 
 ## 完了時 Memory Bank 操作
