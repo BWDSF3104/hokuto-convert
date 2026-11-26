@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: GIBMV table consumer chain and CD path docs/static 評価完了。次は adjacent pair table 0x2e4020 と hk_b.bin GIBM entry 21 件の対応を docs/static で追跡。runtime 変更は不要。
+**Next Action**: GIBM pair table mapping docs/static 評価完了。次は pair table 0x2e4020 の 128 entries が参照する runtime record / module data 領域を特定し、hk_b.bin GIBM entry 21 件との対応を追跡。runtime 変更は不要。
 
 ## 意図 / 背景
 
@@ -110,6 +110,10 @@
 - adjacent pair table at `0x2e4020` sample: `(0x00000000,0x00001190)`, `(0x00001800,0x000022c0)`, `(0x00004000,0x00000090)`, `(0x00004800,0x00000090)`, `(0x00005000,0x00000090)`, `(0x00005800,0x00000090)`, `(0x00006000,0x000022c0)`, `(0x00008800,0x00000090)`, `(0x00009000,0x000012c0)`, `(0x0000a800,0x00000090)`, `(0x0000b000,0x00000640)`, `(0x0000b800,0x00000740)`, `(0x0000c000,0x00000cf0)`, `(0x0000d000,0x00000f00)`, `(0x0000e000,0x00000cb0)`, `(0x0000f000,0x00000ac0)`, `(0x00010000,0x00000c50)`, `(0x00011000,0x00000f30)`, `(0x00012000,0x00001800)`, `(0x00013800,0x000006c0)`, `(0x00014000,0x00000b60)`, `(0x00015000,0x00000e40)`, `(0x00016000,0x00001210)`, `(0x00017800,0x00000090)`, `(0x00018000,0x00002560)`, `(0x0001a800,0x00000780)`, `(0x0001b000,0x000005a0)`, `(0x0001b800,0x00000880)`。
 - CD invalid path blocker は現行 runtime では asset filename mapping blocker ではなくなった。現行 runner log `scratch\ps2EntryRunner_run25.txt` では `\MODULES\MODULE.PAK;1` が `lsn=0x100000 size=0x41ef0 sectors=0x84` で成功し、`\DATA\HK_I.IDX;1` が `lsn=0x100085 size=0x1a20 sectors=0x4` で成功し、invalid `0xFF` guest path は `\DATA\HK_B.BIN;1` へ置換されて `lsn=0x10008a size=0x24706800 sectors=0x48e0d` で成功する。
 - 旧 log `scratch\ps2EntryRunner_run.txt` の `\MODULES\MODULE.PAK;1` 失敗は、現行 executable `scratch\build\PS2Recomp\ps2xRuntime\Release\ps2EntryRunner.exe` (2026-11-26 13:21) と現行 extracted layout に対しては stale と判断する。
+- `docs\ai\tmp\hk_elf_after_gibm_table_wide.py` で adjacent pair table を `0x002e4020` から 128 entries 分 dump した。結果は `scratch\hk_elf_after_gibm_table_wide.txt`。`sub_0027F070` の `($a1 & 0xFF) * 8` はこの 128-entry pair table を参照する。
+- `docs\ai\tmp\hk_elf_gibm_pair_mapping.py` で `GIBM"V` record table の asset id low byte を adjacent pair table index として対応させた。結果は `scratch\hk_elf_gibm_pair_mapping.txt`。例: `0x2711 -> pair_idx=0x11 -> (0x00011000,0x00000f30)`, `0x2726 -> pair_idx=0x26 -> (0x00028000,0x00000610)`。
+- pair table の size 値は `hk_b.bin` の `GIBM` entry size と一致しない。例: `GIBM` entry 6 size `1572864` に対し `0x2716 -> pair_idx=0x16 -> (0x00016000,0x00001210)`。したがって adjacent pair table は `hk_b.bin` GIBM entry size 表ではなく、別領域の offset/size または runtime record 初期化用の候補である。
+- `docs\ai\tmp\hk_module_pak_gibm_scan.py` で `scratch\extracted\modules\module.pak` を scan したが `GIBM` / `GIBV` tag は 0 件。`V"` byte sequence は 17 件観測されたが、asset tag table と断定できる形ではなかった。結果は `scratch\hk_module_pak_gibm_scan.txt`。
 - 残る asset blocker: `GIBM"V` record table と adjacent pair table の意味、および adjacent pair table から `hk_b.bin` の `GIBM` entry 21 件への対応は未確定。CD 側は runtime stub の `0xFF` path substitution workaround として扱い、素材名対応表とは分離する。
 
 ### 実測（全 entry magic 集計・2026-11-26）
