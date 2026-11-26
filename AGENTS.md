@@ -32,6 +32,16 @@ PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉�
 - PS2Recomp や `ps2EntryRunner` の再ビルド、runner 実行のような長時間コマンドは foreground で待たず、Kilo の `background_process` の `start` で開始する。監視で待機せず、完了確認は後で `status` / `logs` / `scratch/` のログで行う。詳細: `docs/ai/decisions/2026-11-26-pscx2-cpu-only-and-background-rebuild.md`。
 - ユーザーが示したやり方の指示（例: PCSX2 CPU-only、ビルド待機禁止）は `docs/ai/decisions/` に記録し、本ファイルから導線化する。
 
+## 静的解析環境 Ghidra / PS2 Emotion Engine（本プロジェクト固有）
+
+- 導入済み: Ghidra 12.2 + Eclipse Temurin JDK 25.0.5.1+2 + ghidra-emotionengine-reloaded v2.1.39。置き場所は `S:\AppS\Ghidra_PS2`（プロジェクト外）。グローバル `PATH` / `JAVA_HOME` は未変更で、`JAVA_HOME` は起動スクリプトがプロセス内でのみ設定する。
+- 使い方（起動・headless 手順・自作スクリプト一覧・つまずく点）の正典は `docs/ai/reference/ghidra-ee-environment.md` 1 本。プロジェクト内にメモコピーを作らない。
+- 選定根拠と環境分離の方針: `docs/ai/decisions/2026-11-26-ghidra-ee-analysis-environment.md`。導入と検証結果: `docs/ai/tasks/2026-11-26-ghidra-ee-analysis-env.md`。
+- 対象 ELF（`scratch/extracted/SLPM_666.60`）は読み取り専用。Ghidra の解析結果・プロジェクト・報告は `S:\AppS\Ghidra_PS2\projects` と `S:\AppS\Ghidra_PS2\work` に置き、リポジトリへコミットしない。
+- 既存 PS2Recomp 環境（`scratch/build/PS2Recomp`・`ps2_analyzer`・`ps2EntryRunner`）と生成 C++ は Ghidra 側から変更しない。Ghidra は補完であり置換ではない。
+- Ghidra の出力は推定として扱い、命令・アドレス・参照関係との照合を経てから確定扱いにする。特に syscall 名・関数境界・decompiler の変数名は単独で正解としない。
+- Ghidra MCP は未導入。判断記録は `docs/ai/tasks/2026-11-26-ghidra-ee-analysis-env.md` の MCP 節。再評価条件を満たすまで導入しない。
+
 ## 記録の規約（本プロジェクト固有）
 
 - 調査タスクは R001〜R010 に対応する `docs/ai/tasks/` のタスクファイル 1 本ずつ。統合結果と方式選定は `docs/RESEARCH_RESULTS.md`。
