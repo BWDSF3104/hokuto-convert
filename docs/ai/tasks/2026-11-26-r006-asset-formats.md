@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: VAGp data_size/ADPCM 実長と 0x200 境界規則を確認した。次は境界例外 32 件と GIBM 非 audio 形式を確定する。
+**Next Action**: VAGp 境界例外 32 件は top-level entry 遷移と確認した。次は GIBM 非 audio 形式を特定する。
 
 ## 意図 / 背景
 
@@ -182,6 +182,10 @@
 - 現在の解釈: `data_size` は 0x30 の 16-byte zero lead-in を含む ADPCM 区切り長。ADPCM block 本体は 0x40 から始まり、実 ADPCM 長は `data_size - 0x10` 候補。終端は flags `0x01` / `0x07` の block まで。
 - 現在の解釈: 同一 container 内の次 `VAGp` header は通常 `round_up(off + 0x30 + data_size, 0x200)` に並ぶ。一部は `0x800` 境界へ丸められる。
 - `docs\ai\tmp\hk_vagp_boundary_other.py` で境界規則に当てはまらない 32 件を列挙。合格: `scratch\hk_vagp_boundary_other.txt` に container 遷移候補と例外 sample を保存。例: `RN_KN_01_01.wav` から `KN_APP_00_04.wav` への large gap、`ichigeki.aif` から GIVC 側 `0x23b49000` への large gap。
+- `docs\ai\tmp\hk_vagp_boundary_other_mapped.py` で境界例外 32 件を top-level entry に対応付け。合格: `scratch\hk_vagp_boundary_other_mapped.txt` に 32 件すべてが異なる top-level entry 境界であることを保存。同一 entry 内の境界例外は 0 件。
+- 現在の解釈: `VAGp` container 内の次 header 境界規則は同一 top-level entry 内で成立し、例外 32 件は top-level entry 遷移。audio container 抽出は top-level entry 単位で切ればよい。
+- `docs\ai\tmp\hk_gibm_samples.py` で `GIBM` entry 21 件の先頭 256 bytes を dump。合格: `scratch\hk_gibm_samples.txt` に `GIBM` sample を保存。`GIBM` は `FARC` / `PALH` / `TEXH` / `VAGp` magic を持たず、16-bit signed/small delta のような連続値が中心。例: `00 00 fd ff e2 ff ...`、`00 00 0d 00 1b 00 ...`。
+- 現在の解釈: `GIBM` は audio ではなく、motion/animation/curve/table 系の raw data 候補。形式は未確定。
 - `docs\ai\tmp\hk_vagp_top_category_full.py` で 2187 headers の full category mapping を生成。合格: `scratch\hk_vagp_top_category_full.txt` に全 mapping を保存。`GISE` は 134 headers、`GIBM` は 0 headers。
 - `GISE` sample: `GISE:17:1:0x2461c000/659456` に 126 headers、`GISE:17:0:0x2461c000/960512` に 8 headers。名前は `click.aif`、`decide1.aif`、`aa.aif`、`coin.aif`、`bonus.aif`、`swing1.aif`、`hit1.aif`、`guard1.aif`、`dash1.aif`、`boost.aif`、`pow_aura.aif`、`aura_max.aif`、`NA2_NUM00.wav`、`NA2_NAME_KN.wav`、`OP_NASE_VolUp2.w` など UI/system audio。
 - 現在の解釈: `GISE` は UI/system audio container。`GIBM` には修正済み `VAGp` scan で audio header が対応しない。`GIBM` は audio 以外のデータ形式として扱うべき。
@@ -234,6 +238,8 @@
 - `docs\ai\tmp\hk_vagp_boundary_align30.py` / `docs\ai\tmp\hk_vagp_boundary_other.py` で `VAGp` 次 header 境界を分類。合格: `scratch\hk_vagp_boundary_align30.txt` に `align200_30=1929` / `align800_30=181` / `exact30=44` / `other=32`、`scratch\hk_vagp_boundary_other.txt` に例外 32 件を保存。
 - `docs\ai\tmp\hk_vagp_data_size_endflags_sample.py` で `data_size` 終端付近の ADPCM flags を sample 確認。合格: `scratch\hk_vagp_data_size_endflags_sample.txt` に 80 sample で `off + 0x30 + data_size` 直前 flags `0x01` / `0x07` を保存。
 - `docs\ai\tmp\hk_vagp_top_category_full.py` で 2187 headers の full category mapping を生成。合格: `scratch\hk_vagp_top_category_full.txt` に全 mapping と `GISE=134` / `GIBM=0` を保存。
+- `docs\ai\tmp\hk_vagp_boundary_other_mapped.py` で境界例外 32 件を top-level entry に対応付け。合格: `scratch\hk_vagp_boundary_other_mapped.txt` に 32 件すべてが top-level entry 遷移であることを保存。
+- `docs\ai\tmp\hk_gibm_samples.py` で `GIBM` entry 21 件の先頭 256 bytes を dump。合格: `scratch\hk_gibm_samples.txt` に `GIBM` が audio magic を持たない raw data 候補であることを保存。
 - 未実施: `TEXH` の詳細サンプル（11 件）、nested FARC の GIRP/GIRT/GIRA/GIDC/GIDS/GIDK/GISE/GISV の field 意味確定、`GIRP` pair1 が指す header 内領域と palette 実データの所在、音声/動画の完全変換、GIBM 形式特定、素材名対応表。
 
 ## 完了時 Memory Bank 操作
