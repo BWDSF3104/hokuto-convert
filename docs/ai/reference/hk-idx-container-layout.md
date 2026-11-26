@@ -155,7 +155,29 @@ hk_b.bin の payload には `FARC` magic を持つ **サブ索引** が 361 件�
 - TEXH の (640, 800) / (640, 1024) が画像寸法なのか表示解像度なのか、`w5` が行 stride なのか、pixel format（4/8/16/24/32 bpp）・swizzle 有無は未確定。payload size と整合する (width, height, bits) 候補は複数あり、単独決定できない（`hk_palh_texh_fields.py` の候補一覧に記録）。
 - nested FARC child tag `GIRP` / `GIRT` / `GIRA` / `GIDC` / `GIPS` / `GIDK` / `GIDS` / `GIEC` の意味と、PALH / TEXH との対応は未確定。
 
-## 10. 確定していない事項
+## 10. ELF 側の asset component schema 表（2026-11-27 実測）
+
+ELF `SLPM_666.60` の `.data`（vaddr `0x002c8e00` 以降、file off `0x001c8e80`）に **16-byte record の schema 群**がある。hexdump: `docs/ai/tmp/hk_elf_asset_tag_table.py` → `scratch/hk_elf_asset_tag_table.txt`。tag 文字列位置の検索: `tools/analysis/r006/hk_elf_ref_lookup.py --find GIRT` → `scratch/hk_elf_asset_tags_find.txt`（`GIRT` 13 件・`GIRP` 9 件が連続領域に集中）。
+
+```c
+struct asset_component_slot {   // 16 bytes
+    uint32_t slot;      // 0,1,2,4,5,6,7,8,9,0x0a,0x0c ...（component 位置）
+    uint32_t tag;       // 'GIRP' / 'GIRT' / 'GIPS' / 'GIRA' / 'GIEC' / 'GIDC' / 'GISE' / 'GIDS'（LE u32）
+    uint32_t sub;       // 0 / 1 / 2（同一 tag の区別）
+    uint32_t param;     // 0 または small count（例 GIRP で 8 / 4）
+};
+```
+
+- record は **group 単位**で並ぶ。group は `slot=3, tag=0` と `slot=0x0d, tag=0` の 2 record で終端する（観測全 group で一致）。
+- 観測 group 例:
+  - `0x2c8e00`: (1,GIRP,0,8) (2,GIRT,0,0) (4,GIPS,0,0) (5,GIRA,0,0) (6,GIRA,1,0) (7,GIEC,0,0) (8,GIDC,0,0) (9,GIDC,1,0) (0x0a,GIDC,2,0) (0x0c,GISE,0,0) + 終端 2
+  - `0x2c8ec0`: (0,GIDS,0,0) (1,GIRP,0,0) (2,GIRT,0,0) (5,GIRA,0,0) (6,GIRA,1,0) (7,GIEC,0,0) (8,GIDC,0,0) + 終端 2
+  - `0x2c8f50`: (1,GIRP,0,4) (2,GIRT,0,0) (5,GIRA,0,0) + 終端 2
+  - `0x2c8fa0`: (1,GIRP,0,0) (2,GIRT,0,0) (5,GIRA,0,0) + 終端 2
+- **nested FARC の child tag 集合と一致する**（`GIRP` / `GIRT` / `GIRA` / `GIDC` / `GIPS` / `GIDS` / `GIEC` / `GISE`）。slot 番号は nested FARC descriptor 配列の位置に対応する候補（未確認）。
+- 未確定: group とアセット ID / hk_i.idx の category-entry の対応、`param` の意味、`slot` の意味（nested FARC の descriptor index と一致するか）。**対応を断定していない**。
+
+## 11. 確定していない事項
 
 - **アセット ID と (category, entry index) の対応**。索引は ID を持たず、ELF 側の `GIBM"V` テーブル（asset id `0x2711`..`0x2726`）と GIBM entry 21 件の対応は件数一致以上の根拠が無い（`docs/ai/tasks/2026-11-26-r006-asset-formats.md` §R006 asset dynamic entry）。
 - **カテゴリタグの意味**。`GICH` / `GIBG` / `GICP` / `GIS2` などが何を指すかは命令列側で未確定。空カテゴリ 8 件の用途も未確定。

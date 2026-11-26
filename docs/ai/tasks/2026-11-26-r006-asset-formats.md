@@ -379,6 +379,18 @@
   - `python docs\ai\tmp\hk_texh_headers.py` → TEXH 12 件の header words / u16 / 候補 (w,h,bits)。出力 `scratch\hk_texh_headers.txt`
   - `python docs\ai\tmp\hk_palh_small_dump.py` → 小型 PALH の hexdump。出力 `scratch\hk_palh_small_dump.txt`
 
+### ELF 側 asset component schema 表の発見（2026-11-27）
+
+- ELF `.data` vaddr `0x002c8e00` 以降（file off `0x001c8e80`）に 16-byte record の schema 群: `{u32 slot, u32 tag, u32 sub, u32 param}`。tag は `GIRP` / `GIRT` / `GIPS` / `GIRA` / `GIEC` / `GIDC` / `GISE` / `GIDS`（LE u32）。
+- record は group 単位で並び、全 group が `slot=3, tag=0` と `slot=0x0d, tag=0` の 2 record で終端する。
+- group 例: `0x2c8e00` = GIRP(sub0,param8) / GIRT / GIPS / GIRA(0) / GIRA(1) / GIEC / GIDC(0) / GIDC(1) / GIDC(2) / GISE、`0x2c8ec0` = GIDS / GIRP / GIRT / GIRA(0) / GIRA(1) / GIEC / GIDC、`0x2c8f50` = GIRP(param4) / GIRT / GIRA。
+- nested FARC の child tag 集合（GIRP / GIRT / GIRA / GIDC / GIPS / GIDS / GIEC / GISE）と一致する。slot が nested FARC の descriptor 配列位置に対応する候補として未確認。
+- 未確定: group ↔ アセット ID / category-entry 対応、`param` と `slot` の意味。対応は断定していない。
+
+- 2026-11-27 ELF asset schema 表:
+  - `python tools\analysis\r006\hk_elf_ref_lookup.py --find GIRT --find GIRP --find GIRA --find GIDC --find PALH --find TEXH` → `GIRT count=13` / `GIRP count=9` が vaddr `0x002c8e04..0x002c9274` の連続領域に集中。出力 `scratch\hk_elf_asset_tags_find.txt`
+  - `python docs\ai\tmp\hk_elf_asset_tag_table.py` → vaddr `0x002c8e00..0x002c9300` の 16-byte record hexdump。出力 `scratch\hk_elf_asset_tag_table.txt`
+
 ## Verification
 
 - 2026-11-27 `python tools\analysis\r006\hk_idx_structure.py --out scratch\hk_idx_structure.txt --tsv scratch\hk_idx_entries.tsv` → 18 カテゴリ全て `size_check=OK`、`gap_rule.other=0`、`total_entries=749` / `match=True`。出力 `scratch\hk_idx_structure.txt`・`scratch\hk_idx_entries.tsv`。
