@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: VAGp header の sample rate/channels/sample count を PS2 VAG 既知レイアウトと突き合わせ、ADPCM block 先頭 32 00 の意味を確認する。
+**Next Action**: VAGp ADPCM block 先頭 16-byte block flags を解析し、loop flags と sample count を推定する。
 
 ## 意図 / 背景
 
@@ -147,7 +147,9 @@
 - `docs\ai\tmp\hk_vagp_header.py` で `VAGp` header を dump。合格: magic `VAGp`、version `0x04000000`、0x20 に filename `magma.aif`、0x40 以降に ADPCM らしい block data。
 - `docs\ai\tmp\hk_vagp_names.py` で `VAGp` filename を収集。合格: `magma.aif`, `JG_ATK1_00.wav`, `RI_APP_JG_12_01.`, `RI_ATK1_00.wav`, `MY_ATK1_03.wav`, `MY_ATK2_00.wav` を保存。
 - 現在の解釈: `GISV` leaf は `.wav` / `.aif` 名を持つ audio asset。`VAGp` header は PS2 VAG 系 audio header 候補。
-- 次の検証: `VAGp` header の sample rate/channels/sample count を PS2 VAG 既知レイアウトと突き合わせ、ADPCM block 先頭 `32 00 ...` の意味を確認する。
+- `docs\ai\tmp\hk_vagp_be_parse.py` で `VAGp` header を big-endian 解析。合格: 全 sample version `4`、sample_rate `11025`、0x20 name field。`0x0C data_size` は asset 全体サイズではなく、loop/data 部分候補。例: `JG_ATK1_00.wav` size 3152、data_size `0x690`。
+- 既知 PS2 VAG レイアウトでは 0x04 version、0x0C data size、0x10 sample rate、0x20 name、ADPCM data は 0x30 以降。本 game の `VAGp` は version 4 / 11025 Hz でこの形に近い。
+- 次の検証: `VAGp` ADPCM block 先頭 16-byte block flags を解析し、loop flags と sample count を推定する。
 
 ### リード（未確認・調査価値あり）
 
@@ -180,6 +182,7 @@
 - `docs\ai\tmp\hk_nested_farc_audio_magic.py` で top-level `FARC` 363 件、depth 6 まで追跡。合格: `scratch\hk_nested_farc_audio_magic.txt` に `VAGp` sample path と tag 別 leaf magic を保存。
 - `docs\ai\tmp\hk_vagp_header.py` で `VAGp` header を dump。合格: `scratch\hk_vagp_header.txt` に `VAGp` header fields と filename を保存。
 - `docs\ai\tmp\hk_vagp_names.py` で `VAGp` filename を収集。合格: `scratch\hk_vagp_names.txt` に audio asset 名を保存。
+- `docs\ai\tmp\hk_vagp_be_parse.py` で `VAGp` header を big-endian 解析。合格: `scratch\hk_vagp_be_parse.txt` に version 4 / sample_rate 11025 / data_size 候補を保存。
 - 未実施: `TEXH` の詳細サンプル（11 件）、nested FARC の GIRP/GIRT/GIRA/GIDC/GIDS/GIDK/GISE/GISV の field 意味確定、`GIRP` pair1 が指す header 内領域と palette 実データの所在、音声/動画の完全変換、GIBM 形式特定、素材名対応表。
 
 ## 完了時 Memory Bank 操作
