@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: 修正済み scan 結果で GICH/GIVC audio sample の byte 一致を確認した。次は GISE/GIBM audio sample と VAGp container/data_size 境界を確定する。
+**Next Action**: GISE UI/system audio と VAGp 0x200 境界規則を確認した。次は VAGp data_size と ADPCM block 実長の対応、境界例外 32 件、GIBM 非 audio 形式を確定する。
 
 ## 意図 / 背景
 
@@ -177,7 +177,13 @@
 - `docs\ai\tmp\hk_vagp_gich_givc_hash.py` で `GICH` / `GIVC` 共通 sample 名の ADPCM data hash を比較。合格: 修正後の `scratch\hk_vagp_gich_givc_hash.txt` に common_groups 966、identical 966、different 0 を保存。
 - `docs\ai\tmp\hk_vagp_same_name_header_diff.py` で同一 sample 名の header を比較。合格: `scratch\hk_vagp_same_name_header_diff.txt` に GICH/GIVC の version、data_size、sample_rate、name、0x30 lead-in、0x40 ADPCM block 先頭が一致する例を保存。例: `KN_APP_00_04.wav` は GICH `0x00472800` と GIVC `0x23b49000` で header/data 先頭が同一。
 - 現在の解釈: `GICH` / `GIVC` の共通 audio sample は byte 複製候補。以前の hash 不一致は scan offset drift による誤測だった。
-- 次の検証: `GISE` / `GIBM` の audio sample 対応と、`VAGp` container 内の data_size / 次 header 境界を確定する。
+- `docs\ai\tmp\hk_vagp_boundary_align.py` で修正済み scan の次 header 境界を分類。合格: `scratch\hk_vagp_boundary_align.txt` に `align200_from_40=1931`、`align800_from_40=179`、`align200_from_30=44`、`other=32` を保存。
+- 現在の解釈: 同一 container 内の次 `VAGp` header は通常 `round_up(off + 0x40 + data_size, 0x200)` に並ぶ。一部は `0x800` 境界へ丸められる。`data_size` は ADPCM data 本体長の候補だが、padding/alignment により次 header まで差がある。
+- `docs\ai\tmp\hk_vagp_boundary_other.py` で境界規則に当てはまらない 32 件を列挙。合格: `scratch\hk_vagp_boundary_other.txt` に container 遷移候補と例外 sample を保存。例: `RN_KN_01_01.wav` から `KN_APP_00_04.wav` への large gap、`ichigeki.aif` から GIVC 側 `0x23b49000` への large gap。
+- `docs\ai\tmp\hk_vagp_top_category_full.py` で 2187 headers の full category mapping を生成。合格: `scratch\hk_vagp_top_category_full.txt` に全 mapping を保存。`GISE` は 134 headers、`GIBM` は 0 headers。
+- `GISE` sample: `GISE:17:1:0x2461c000/659456` に 126 headers、`GISE:17:0:0x2461c000/960512` に 8 headers。名前は `click.aif`、`decide1.aif`、`aa.aif`、`coin.aif`、`bonus.aif`、`swing1.aif`、`hit1.aif`、`guard1.aif`、`dash1.aif`、`boost.aif`、`pow_aura.aif`、`aura_max.aif`、`NA2_NUM00.wav`、`NA2_NAME_KN.wav`、`OP_NASE_VolUp2.w` など UI/system audio。
+- 現在の解釈: `GISE` は UI/system audio container。`GIBM` には修正済み `VAGp` scan で audio header が対応しない。`GIBM` は audio 以外のデータ形式として扱うべき。
+- 次の検証: `VAGp` の `data_size` と ADPCM block 実長の対応、特に境界例外 32 件の padding/loop/loop offset 候補を確定する。並行して `GIBM` の非 audio 形式を特定する。
 
 ### リード（未確認・調査価値あり）
 
@@ -223,6 +229,8 @@
 - `docs\ai\tmp\hk_vagp_gich_givc_compare.py` で `GICH` / `GIVC` entry size 単位 sample 集合を比較。合格: 修正後の `scratch\hk_vagp_gich_givc_compare.txt` に intersection 完全一致を保存。
 - `docs\ai\tmp\hk_vagp_gich_givc_hash.py` で `GICH` / `GIVC` 共通 sample 名の ADPCM data hash を比較。合格: 修正後の `scratch\hk_vagp_gich_givc_hash.txt` に common_groups 966、identical 966、different 0 を保存。
 - `docs\ai\tmp\hk_vagp_same_name_header_diff.py` で同一 sample 名の header を比較。合格: `scratch\hk_vagp_same_name_header_diff.txt` に GICH/GIVC header/data 先頭一致例を保存。
+- `docs\ai\tmp\hk_vagp_boundary_align.py` / `docs\ai\tmp\hk_vagp_boundary_other.py` で `VAGp` 次 header 境界を分類。合格: `scratch\hk_vagp_boundary_align.txt` に `align200_from_40=1931` / `align800_from_40=179` / `align200_from_30=44` / `other=32`、`scratch\hk_vagp_boundary_other.txt` に例外 32 件を保存。
+- `docs\ai\tmp\hk_vagp_top_category_full.py` で 2187 headers の full category mapping を生成。合格: `scratch\hk_vagp_top_category_full.txt` に全 mapping と `GISE=134` / `GIBM=0` を保存。
 - 未実施: `TEXH` の詳細サンプル（11 件）、nested FARC の GIRP/GIRT/GIRA/GIDC/GIDS/GIDK/GISE/GISV の field 意味確定、`GIRP` pair1 が指す header 内領域と palette 実データの所在、音声/動画の完全変換、GIBM 形式特定、素材名対応表。
 
 ## 完了時 Memory Bank 操作
