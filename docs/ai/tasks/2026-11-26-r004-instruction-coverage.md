@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: osdsrc payload copy base 静的解析方針を decisions に記録済み。次は payload 内 indirect JALR と 0x80074780 table 初期値の docs/static 分類。runtime syscall override 反映は実装開始指示まで保留。
+**Next Action**: 0x80074780 syscall patch table 初期値と 0x80074734..0x80074764 function pointer 初期値候補を静的確認済み。次は payload 内 indirect JALR の dispatch 意味分類と runtime syscall override 反映可否の docs/static 評価。実装開始指示まで runtime 変更なし。
 
 ## 意図 / 背景
 
@@ -212,6 +212,13 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - 現在の解釈更新: payload 内の direct J target は 2 件だけであり、`0x2c5438` (`InitSystemConfig` 候補) と `0x2c5618` (`SoftPeripheralEEReset` 候補) を指す copy-base 依存 target として確認できた。`func_0741E8` / `func_0743C8` の未定義は、embedded payload copy base `0x80074000` を PS2Recomp が静的解析で考慮しないために生じる候補として整理した。
 - 方針記録: `docs\ai\decisions\2026-11-26-osdsrc-payload-copy-base-static-policy.md` に、payload copy base を考慮した docs/static 解析方針を決定として記録した。実装反映は保留。
 
+### 0x80074780 syscall patch table 初期値の静的確認（2026-11-26）
+
+- `docs\ai\tmp\hk_elf_osdsrc_patch_area_initial_values.py` で copy base `0x80074000` を用いて high-memory offset を original ELF address へ逆写像した。合格: `scratch\hk_elf_osdsrc_patch_area_initial_values.txt` に `0x80074700`〜`0x800747a8` の初期 word と syscall patch table 5 entries を保存。
+- `0x80074780` table 初期値は `0x2c59d0` の static table から copy 後へ写像できる。entry0: syscall `0x4a` -> function `0x80074138`; entry1: `0x4b` -> `0x80074088`; entry2: `0x6e` -> `0x80074350`; entry3: `0x6f` -> `0x800742a8`; entry4: `0xffffc402` -> `0x80074498`。
+- `sub_002C5250` の JALR 直前 high-memory load に対応する初期 function pointer 候補: `0x80074734` -> `0x80004288`, `0x8007473C` -> `0x80004E68`, `0x80074740` -> `0x80003F00`, `0x8007474C` -> `0x8000B8D0`, `0x80074750` -> `0x8000B900`, `0x80074754` -> `0x8000B7A8`, `0x80074758` -> `0x8000B840`, `0x8007475C` -> `0x8000AD68`, `0x80074760` -> `0x8000AA60`, `0x80074764` -> `0x8000A060`。
+- 現在の解釈更新: `sub_002C5250` 内の indirect JALR は、runtime patch area 内の未初期化 pointer を参照するだけでなく、copy 後の payload data table 初期値を参照している可能性が高い。`0x80074780` table 初期値は静的に確定し、`0x80074734`〜`0x80074764` の function pointer 初期値候補も静的に列挙できた。runtime syscall override 反映は実装開始指示まで保留。
+
 ### 本タイトル特有の不確実性（未実測）
 
 - ArcSys 2D 格闘はスプライト大量描画・alpha 合成・演出多用 → GS 命令依存が高く、GS 性能が「very bad」とされる現状の runtime では L3 が最難関と予測（**未実測**）
@@ -275,6 +282,8 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `docs\ai\tmp\hk_elf_2c5970_data.py` で `0x2c5970`〜`0x2c5a0c` の word を dump。合格: `scratch\hk_elf_2c5970_data.txt` に public `ExecPS2.c` static pointer 群と syscall/function pair table を保存。失敗点: runtime copy base `0x74000` / `0x80074000` の loader 経路は未確認。
 - `scratch\ps2recomp_out_analyzer_jump_tables\ps2_recompiled_functions.cpp` で `func_10CC58`, `func_10CD80`, `func_10CCB0`, `func_10CCC0`, `func_10CCD0`, `func_10CD08` を grep。合格: startup `0x1001e8` -> `sub_0010CC58` -> `sub_0010CD80`、`sub_0010CCB0` syscall `0x74`、`sub_0010CCC0` syscall `0x5a`、`sub_0010CD08` syscall `0x5b`、`sub_0010CCD0` word copy loop を確認。失敗点: runtime 実行ログではなく静的生成コード上の確認。
 - `scratch\ps2recomp_out_analyzer_jump_tables\ps2_recompiled_functions.cpp` の `sub_0010CD80` を確認。合格: `$s0 = 0x2C59F8`、`setup(0x5a, 0x10ccd0)`、`Copy(0x80074000, 0x2C5250, 0x7A8)`、`FlushCache(0/2)`、`setup(0x5b, 0x80074000)`、`GetEntryAddress(0xffffc402)`、`setup(0xffffc402, entry)` の候補列を確認。失敗点: `sub_0010CD18` の patch 必要判定条件は public `PatchIsNeeded()` 相当として未確定。
+- `docs\ai\tmp\hk_elf_osdsrc_j_targets.py` で payload 内 direct J/JAL を scan。合格: `scratch\hk_elf_osdsrc_j_targets.txt` に 2 件を保存し、`0x2c5268` -> runtime `0x800741e8` / local `0x2c5438`、`0x2c57f4` -> runtime `0x800743c8` / local `0x2c5618` を確認。失敗点: indirect JALR target は対象外。
+- `docs\ai\tmp\hk_elf_osdsrc_patch_area_initial_values.py` で high-memory offset を original ELF data へ逆写像。合格: `scratch\hk_elf_osdsrc_patch_area_initial_values.txt` に `0x80074780` syscall patch table 5 entries と `0x80074734`〜`0x80074764` function pointer 初期値候補を保存。失敗点: これらが実行時に後から上書きされないかは runtime 実測ではない。
 - 未実施: PCSX2 との L3 比較、callback invocation queue から `sub_00297FE0` へ入る直接ログ取得、残存 `Return target=0x0` の本来 return target 特定、invalid 0xFF path の本来の意味確定。
 
 ## 完了時 Memory Bank 操作

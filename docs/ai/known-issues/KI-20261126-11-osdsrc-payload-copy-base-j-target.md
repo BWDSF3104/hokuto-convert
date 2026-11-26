@@ -33,4 +33,4 @@
 
 - `sub_002C5250` payload 内の全 direct JAL/J target を抽出し、`0x2c5250` 基準の offset から `0x80074000` 基準へ変換したときに generated function / patch area address と一致するか確認する。
 - `sub_0010CD80` 呼び出し条件 `sub_0010CD18` の返り値が、public `PatchIsNeeded()` 相当かどうかを docs/static で確認する。
-- `0x80074780` table 初期値が copy 後の `0x2c59d0` 相当 table から来るかを静的に確認する。
+- `0x80074780` table 初期値が copy 後の `0x2c59d0` 相当 table から来るかを静的に確認する。 -> 確認済み: `docs\ai\tmp\hk_elf_osdsrc_patch_area_initial_values.py` が `0x80074780` entry0..4 を `0x4a/0x80074138`, `0x4b/0x80074088`, `0x6e/0x80074350`, `0x6f/0x800742a8`, `0xffffc402/0x80074498` として保存した。
