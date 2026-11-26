@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: VAGp header を解析し、PS2 VAG audio format と一致するか確認する。
+**Next Action**: VAGp header の sample rate/channels/sample count を PS2 VAG 既知レイアウトと突き合わせ、ADPCM block 先頭 32 00 の意味を確認する。
 
 ## 意図 / 背景
 
@@ -144,7 +144,10 @@
 - tag 別 leaf: `GIRT` leaf に `PALH` 510、`GIRA` leaf に `TEXH` 40 / `PALH` 40 / `414e4d48` 54、`GIDC` leaf に `PALH` 57 / `TEXH` 40、`GISV` leaf に `VAGp` 15。
 - `VAGp` sample: `top384/GIRT` abs `0x03887800` size `1081344` / `1080432`。
 - 現在の解釈: `GIRT` は palette/audio container 参照を含む。`GIRA` は texture/animation/palette payload、`GIDC` は palette/texture payload、`GISV` は audio payload の候補。
-- 次の検証: `VAGp` header を解析し、PS2 VAG audio format と一致するか確認する。
+- `docs\ai\tmp\hk_vagp_header.py` で `VAGp` header を dump。合格: magic `VAGp`、version `0x04000000`、0x20 に filename `magma.aif`、0x40 以降に ADPCM らしい block data。
+- `docs\ai\tmp\hk_vagp_names.py` で `VAGp` filename を収集。合格: `magma.aif`, `JG_ATK1_00.wav`, `RI_APP_JG_12_01.`, `RI_ATK1_00.wav`, `MY_ATK1_03.wav`, `MY_ATK2_00.wav` を保存。
+- 現在の解釈: `GISV` leaf は `.wav` / `.aif` 名を持つ audio asset。`VAGp` header は PS2 VAG 系 audio header 候補。
+- 次の検証: `VAGp` header の sample rate/channels/sample count を PS2 VAG 既知レイアウトと突き合わせ、ADPCM block 先頭 `32 00 ...` の意味を確認する。
 
 ### リード（未確認・調査価値あり）
 
@@ -175,6 +178,8 @@
 - `docs\ai\tmp\hk_texh_frame_headers.py` で `TEXH` frame header を dump。合格: `scratch\hk_texh_frame_headers.txt` に frame header fields と expected_size を保存。
 - `docs\ai\tmp\hk_texh_frame_data.py` で `TEXH` frame data を追跡。合格: `scratch\hk_texh_frame_data.txt` に frame header field5/field7 と data hexdump を保存。
 - `docs\ai\tmp\hk_nested_farc_audio_magic.py` で top-level `FARC` 363 件、depth 6 まで追跡。合格: `scratch\hk_nested_farc_audio_magic.txt` に `VAGp` sample path と tag 別 leaf magic を保存。
+- `docs\ai\tmp\hk_vagp_header.py` で `VAGp` header を dump。合格: `scratch\hk_vagp_header.txt` に `VAGp` header fields と filename を保存。
+- `docs\ai\tmp\hk_vagp_names.py` で `VAGp` filename を収集。合格: `scratch\hk_vagp_names.txt` に audio asset 名を保存。
 - 未実施: `TEXH` の詳細サンプル（11 件）、nested FARC の GIRP/GIRT/GIRA/GIDC/GIDS/GIDK/GISE/GISV の field 意味確定、`GIRP` pair1 が指す header 内領域と palette 実データの所在、音声/動画の完全変換、GIBM 形式特定、素材名対応表。
 
 ## 完了時 Memory Bank 操作
