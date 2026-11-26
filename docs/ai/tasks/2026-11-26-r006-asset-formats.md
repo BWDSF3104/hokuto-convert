@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: GICH / GIVC 共通 sample の ADPCM data hash を比較し、同一 audio か確認する。
+**Next Action**: 同一 sample 名の VAGp header 全 field と ADPCM block 先頭 16-byte を比較し、variant 差か data region 境界誤認かを切り分ける。
 
 ## 意図 / 背景
 
@@ -173,7 +173,9 @@
 - `docs\ai\tmp\hk_vagp_gich_givc_compare.py` で `GICH` と `GIVC` の entry size 単位 sample 集合を比較。合格: `scratch\hk_vagp_gich_givc_compare.txt` に一致率と差分 sample を保存。
 - 比較結果: 共通 entry size で intersection が高い。例: `size=2030080` GICH 110 / GIVC 111 / intersection 108、`size=1286144` 116 / 115 / 113、`size=1250816` 107 / 108 / 105、`size=1195520` 96 / 99 / 95、`size=1134592` 85 / 87 / 83、`size=1102848` 83 / 84 / 81、`size=1012224` 90 / 92 / 89、`size=982016` 111 / 112 / 108、`size=787968` 83 / 82 / 80。
 - 現在の解釈: `GICH` と `GIVC` はキャラ audio のほぼ重複/ミラー container。差分は主に `APP` sample が隣接キャラ entry 側に移動している例。
-- 次の検証: `GICH` / `GIVC` 共通 sample の ADPCM data hash を比較し、同一 audio か確認する。
+- `docs\ai\tmp\hk_vagp_gich_givc_hash.py` で `GICH` / `GIVC` 共通 sample 名の ADPCM data hash を比較。合格: `scratch\hk_vagp_gich_givc_hash.txt` に common_groups 963、identical 0、different 963 を保存。
+- 現在の解釈: `GICH` / `GIVC` は sample 名・data_size 集合は近いが、0x40 からの data_size 長 hash は一致しない。単なる byte 複製ではなく、別 variant または data_size/data offset 解釈が不完全の可能性。
+- 次の検証: 同一 sample 名の `VAGp` header 全 field と ADPCM block 先頭 16-byte を比較し、variant 差か data region 境界誤認かを切り分ける。
 
 ### リード（未確認・調査価値あり）
 
@@ -216,6 +218,7 @@
 - `docs\ai\tmp\hk_gich_vagp_leaf_map.py` で `GICH` deeper leaf sample と `VAGp` leaf 対応を収集。合格: `scratch\hk_gich_vagp_leaf_map.txt` に sample 結果と unmapped 数を保存。
 - `docs\ai\tmp\hk_vagp_prefix_by_category.py` で top entry 単位 prefix 集計。合格: `scratch\hk_vagp_prefix_by_category.txt` に category/prefix 集計を保存。
 - `docs\ai\tmp\hk_vagp_gich_givc_compare.py` で `GICH` / `GIVC` entry size 単位 sample 集合を比較。合格: `scratch\hk_vagp_gich_givc_compare.txt` に intersection と差分 sample を保存。
+- `docs\ai\tmp\hk_vagp_gich_givc_hash.py` で `GICH` / `GIVC` 共通 sample 名の ADPCM data hash を比較。合格: `scratch\hk_vagp_gich_givc_hash.txt` に common_groups 963、identical 0、different 963 を保存。
 - 未実施: `TEXH` の詳細サンプル（11 件）、nested FARC の GIRP/GIRT/GIRA/GIDC/GIDS/GIDK/GISE/GISV の field 意味確定、`GIRP` pair1 が指す header 内領域と palette 実データの所在、音声/動画の完全変換、GIBM 形式特定、素材名対応表。
 
 ## 完了時 Memory Bank 操作
