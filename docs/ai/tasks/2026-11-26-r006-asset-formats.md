@@ -427,6 +427,16 @@
 - 末尾 64 bytes = u16 32 個。値域は 0x8000 台〜0xffff（例 `ffff 8842 9ce7 94a5 6bad 0094 ...`）。色エンコード（5-5-5 / 5-5-5-1 / luminance）は未確定。
 - 小型 PALH（`w1=0x40`・`w3=1`）では subtable offset 列が header 内 `0x14` にあり、`0x20..0x3F` に u16 16 個の ramp が入る。
 
+### schema 表が EE 側 RPC async IO family から参照されていることを確認（2026-11-27）
+
+- `lui 0x2d` + 負即値検索で `0x2c92b0` への参照を特定: `0x1431c4`（`sub_001430B0` 内）、`0x14465c`、`0x29ee1c`、`0x29f2ac`、`0x29f604`、`0x2a0144`。`0x2c8e00` への参照は `0x299218`。
+- `sub_0029EBD0`（label `0x29edf0`）が 4 個の schema 表ポインタ `0x2c92b0 / 0x2c92c0 / 0x2c92d0 / 0x2c92e0` を生成（`lui 0x30` + `addiu -0x6D50/-0x6D40/-0x6D30/-0x6D20`）。
+- 同じ block で global `0x3924A0` を読み、`sltiu < 0xB` で範囲検査 → `(idx<<2) + 0x2c9310` → `jr`。`0x2c9310` は 13-code pointer 表（`0x2c92f0`）の index 8..12 で、取り得る値は `0x1435c0 / 0x1434d0 / 0x1433e0 / 0x143300 / 0x143260`（index 5..10 は 0）。
+- `sub_0029EBD0` の callee 21 件は全て `0x29Exxx` / `0x29Fxxx` / `0x2A0xxx` / `0x2A2xxx` 系（SIF RPC async IO family）。
+- 未確定: global `0x3924A0` の書き込み元（kind index の供給元）、14 group と 5 handler の対応関係。
+
+- 2026-11-27 schema 表参照側の特定: `rg -n "0x6D50|0x7200" scratch/vendor/PS2Recomp/ps2xRuntime/src/runner/ps2_recompiled_functions.cpp | rg -n addiu` → 参照 7 箇所。`python tools\analysis\r006\function_callees.py --addr 0x29edf0` → enclosing `sub_0029EBD0`・callee 21 件。出力 `scratch\r006_29edf0.txt`
+
 ## Verification
 
 - 2026-11-27 `python tools\analysis\r006\hk_idx_structure.py --out scratch\hk_idx_structure.txt --tsv scratch\hk_idx_entries.tsv` → 18 カテゴリ全て `size_check=OK`、`gap_rule.other=0`、`total_entries=749` / `match=True`。出力 `scratch\hk_idx_structure.txt`・`scratch\hk_idx_entries.tsv`。

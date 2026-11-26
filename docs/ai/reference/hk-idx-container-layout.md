@@ -197,6 +197,17 @@ struct asset_component_slot {   // 16 bytes
 - `sub_001433A0` の callee: `0x1201A0`、`0x143480`、`0x147660` 他 7 件。
 - 未確定: kind 番号と group の 1:1 対応、jump table 誤分割が pointer 表の住所選択と一致するか（KI-20261126-12 の影響で生成コードの境界が実物とズレている可能性がある）。
 
+### schema 表を使う側の実測（2026-11-27・EE 側 RPC async IO family）
+
+検索: `lui 0x2d` + 負即値（`0x2c92b0 = 0x2d0000 - 0x6d50`、`0x2c8e00 = 0x2d0000 - 0x7200`）で生成コードを走査。`tools/analysis/r006/function_callees.py` → `scratch/r006_29edf0.txt`。
+
+- `0x2c92b0` への参照箇所: `0x1431c4`（`sub_001430B0` 内）、`0x14465c`、`0x29ee1c`、`0x29f2ac`、`0x29f604`、`0x2a0144`。
+- `0x2c8e00`（schema group 先頭）への参照: `0x299218`。
+- `sub_0029EBD0`（label `0x29edf0`）が **4 個の schema 表ポインタ**を作る: `lui 0x30` + `addiu -0x6D50 / -0x6D40 / -0x6D30 / -0x6D20` → `0x2c92b0`、`0x2c92c0`、`0x2c92d0`、`0x2c92e0`（14 個 group pointer 表の先頭 4 件）。
+- 同じ block で **global `0x3924A0`** を `lui 0x39` + `lw 0x24A0($v0)` で読み、`sltiu $at, $a1, 0xB`（< 11）で範囲検査し、`(idx << 2) + 0x2c9310` からコードアドレスを読んで `jr` する。`0x2c9310` は §10 の 13-code pointer 表（`0x2c92f0` 開始）の **index 8..12** にあたり、取り得る値は `0x1435c0`、`0x1434d0`、`0x1433e0`、`0x143300`、`0x143260`（index 5..10 は 0）。
+- `sub_0029EBD0` の callee は 21 件で、全て `0x29Exxx` / `0x29Fxxx` / `0x2A0xxx` / `0x2A2xxx` 系（R006 で SIF RPC async IO family として特定済みの範囲）。
+- したがって **schema 表は EE 側の RPC async IO family 側から参照されている**ことが観測で確認できた。kind index の供給元（global `0x3924A0`）がどこで設定されるかは未確定。
+
 ## 11. nested FARC child tag → payload magic（2026-11-27 実測で確定）
 
 `tools/analysis/r006/hk_child_payload_dump.py` → `scratch/hk_child_payload_dump.txt`。child 実体は `absolute = parent_region_start + child_region_start` にある（§7 の規則で参照できた）。
