@@ -27,6 +27,13 @@ source=0x10dafc target=0x0 pc=0x0 ra=0x0 sp=0x1fdbff0
 - 対戦画面到達・PCSX2 とのフレーム比較へ進む前に、Return target=0x0 が本来どの return target であるべきかを特定する必要がある。
 - `guest-branch:missing-target` のログ上限 16 件に達しているため、全発生件数と最終的な影響範囲は未確認。
 
+## 静的解釈（2026-11-26）
+
+- `EeScheduler` は GS callback / alarm / interrupt などの invocation を queue する際に `$ra=0` を設定する。`scratch\vendor\PS2Recomp\ps2xRuntime\src\lib\Kernel\EeScheduler.cpp` の `VBlankStart` 処理では `SET_GPR_U32(&invocation.context, 31, 0u)` を行う。
+- guest callback が epilogue で `jr $ra` すると `target=0x0` になる。`PS2Runtime::dispatchGuestBranch` は `Return` で `targetPc=0` を missing function として報告するが、`EeScheduler` は `context.pc == 0u` を invocation 完了として扱い、`running->invocations` を pop して継続する。
+- したがって run24 の `Return target=0x0` は、callback 完了 sentinel である可能性が高い。以前のような main thread の saved `$ra` 破損とは性質が異なる。
+- ただし `guest-branch:missing-target` として 16 件出力されるため、診断ノイズであり、callback return を正常完了として扱うか、専用の kernel return sentinel を導入するかは未確定。
+
 ## 次の調査候補
 
 - `sub_00297FE0` の epilogue `0x298050` 付近で `$ra` が 0 になる理由を strict return diagnostics で追跡する。
