@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: sub_002C5250 の JALR dispatch を public ExecPS2.c kernel function pointer 名対応まで docs/static で確定済み。次は runtime syscall override 反映可否の評価と、実装開始指示前に必要な最小 docs/static blocker 整理。runtime 変更なし。
+**Next Action**: R004 docs/static blocker 整理済み。sub_002C5250 / func_0741E8 / JALR dispatch は docs/static で説明可能。次は R006 asset dynamic entry / CD invalid path blocker 評価へ移動。runtime syscall override 反映は実装開始指示まで保留。
 
 ## 意図 / 背景
 
@@ -269,6 +269,13 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `SoftPeripheralEEReset` candidate の JALR 列は public 呼び出し順と一致する: `p_InitializeGS` (`0x80074760`), `p_SetGSCrt` (`0x80074764`), `p_InitializeINTC` (`0x8007474C`), `p_InitializeTIMER` (`0x80074750`), `p_ResetEE` (`0x8007475C`), `p_InitializeFPU` (`0x80074754`), `p_InitializeScratchPad` (`0x80074758`)。
 - `ExecPS2Patch` candidate の JALR 列も public 呼び出し順と一致する: `p_CancelWakeupThread` (`0x80074730`), `p_ChangeThreadPriority` (`0x80074734`), thread terminate/delete loop (`0x80074744`, `0x80074740`), `p_InitSemaphores` (`0x8007473C`), `p_InitPgifHandler2` (`0x80074738`), `SoftPeripheralEEReset` (`0x800741E8` local `0x2c5438`), `p_eestrcpy` (`0x80074770`), `p_FlushICache` (`0x8007476C`), `p_FlushDCache` (`0x80074768`)。
 - 現在の解釈更新: `sub_002C5250` の high-count JALR は、単なる dynamic entry 未解決ではなく、public `ExecPS2.c` の kernel function pointer table を copy 後 patch area 経由で呼ぶ静的に説明可能な dispatch として分類できた。runtime syscall override 反映は実装開始指示まで保留。
+
+### R004 docs/static blocker 整理（2026-11-26）
+
+- 解消済み候補: `sub_002C5250` の `func_0741E8` 未解決、high-count JALR 未分類、`0x80074780` table 初期値不明は、embedded osdsrc payload copy base `0x80074000` と public `ExecPS2.c` / `osdsrc.c` 対応で docs/static 上では説明可能になった。
+- 残る docs/static blocker: `sub_0011B860` の外部 indirect caller、`sub_00104548` の `0x1052B8` 以外の `$a0` 供給経路、syscall unresolved 5 値、`sub_0010CD18` の patch 必要判定条件、copy 後 patch area pointer の runtime 上書き有無。
+- 残る L3 blocker: PCSX2 とのフレーム比較、CD invalid path の本来の意味、対戦 1 試合完走。これらは runtime 実測または実装開始指示が必要。
+- 次優先: R004 の docs/static 側は主要 dynamic entry 候補を説明済みとして保留し、次は R006 asset dynamic entry / CD invalid path blocker 評価へ進む。runtime syscall override 反映は実装開始指示まで行わない。
 
 ### 本タイトル特有の不確実性（未実測）
 
