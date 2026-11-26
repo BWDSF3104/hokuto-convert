@@ -1,6 +1,6 @@
 # KI-20261126-10: syscall $v1 候補のうち 5 値が PS2SDK 定義と直接対応しない
 
-**Status**: Open
+**Status**: Open（縮小: 名前未確定は `-0x54` のみ。`-0x53` / `-0x5A` / `0xFD` / `-0xFE` は隣接 PS2SDK 名の i-variant / 符号規約違い候補として位置づけ済み）
 **Date**: 2026-11-26
 **Related**: `docs/ai/tasks/2026-11-26-r003-elf-analysis.md`, `scratch/hk_syscall_v1_classification.txt`
 
@@ -27,6 +27,15 @@
 - game-specific syscall variant として docs に保留する。
 - PS2Recomp の comment 生成が MIPS `addiu` の符号拡張を正しく反映していない可能性を、raw instruction bytes と突き合わせて確認する。
 - runtime / code generator 側で syscall 番号解決を追加する案は、R003 docs/static 段階では実施しない。
+
+## 2026-11-26 追加検証: raw bytes と wrapper 表の確定
+
+- `docs\ai\tmp\r003_syscall_raw_immediates.py` / `scratch\r003_syscall_raw_immediates.txt` で raw word を decode。`0x102540=0x2403ff02`(-0xFE)、`0x102900=0x2403ffa6`(-0x5A)、`0x10C754=0x2403ffac`(-0x54)、`0x102890=0x2403ffad`(-0x53)、`0x1024F0=0x240300fd`(0xFD)。PS2Recomp の `addiu` 符号表記は raw bytes と一致し、**comment 生成の符号拡張誤り仮説は棄却**。
+- 住所訂正: `-0x54` の `addiu` は `0x10C754`（`0x10C758` は後続の `syscall 0`）。
+- `sub_00102810` は 32 件の wrapper 表（`addiu $v1` / `syscall 0` / `jr $ra`）。`sub_001024D0` / `sub_00102530` は 3 件ずつの wrapper 表。
+- PS2SDK `syscallnr.h` 照合で `sub_00102810` の 29 値のうち 27 値が一致。不一致は `-0x53`（PS2SDK `iSetEventFlag = +0x53`）と `-0x5A`（PS2SDK `Copy = +0x5A`）。
+- `sub_0010C640` は syscall wrapper ではなく本タイトル独自の例外ハンドラ。全 GPR を `0x301E80` へ保存、`EPC = 0x10C740` を set して `eret`、`0x10C740` で handler pointer（slot `0x2C4F10`）を `jalr`、その後 `0x10C754` で `syscall -0x54`、context 復元後に再度 `eret`。`-0x54` は例外ハンドラ復帰経路の syscall。
+- 残存 unresolved は `-0x54` の syscall 名のみ。`-0x53` / `-0x5A` / `0xFD` / `-0xFE` は隣接 PS2SDK 名の i-variant / 符号規約違い候補として位置づけ済み（確定はしていない）。
 
 ## 次の検証
 

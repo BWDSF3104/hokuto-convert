@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: syscall $v1 分類完了。残 unresolved 5 件は known-issue 化済み。次は R004 warning 分類または R006 GIBM entry7/entry6 解析へ進む。
+**Next Action**: unresolved 5 件の docs/static 解決完了。raw bytes は generated code の符号表記と一致、sub_00102810=32 件 syscall wrapper 表、sub_0010C640=独自例外ハンドラ (EPC=0x10C740, handler slot 0x2C4F10)。名前未確定は -0x54 のみ。次は handler slot 0x2C4F10 の設定元と -0x54 の用途を docs/static で追跡。runtime 変更は不要。
 
 ## 意図 / 背景
 
@@ -60,6 +60,17 @@ PS2 版の実行コード（EE 側 ELF と IOP 側モジュール）を特定し
 - unresolved 5 件は `sub_00102530` の `-254`、`sub_00102810` の `-90` と `-83`、`sub_0010C640` の `-84`、`sub_001024D0` の `253`。PS2SDK `syscallnr.h` には `SetAlarm 0xfc`、`ReleaseAlarm 0xfe`、`iSetAlarm -0xfd`、`iReleaseAlarm -0xff`、`isceSifSetDChain -0x78` などが定義されているが、これら 5 値は正/負いずれの macro とも一致しない。
 - 現行 runtime は `handleSyscall` の encoded id が `0` のとき `$v1` を読むため、167 件のうち 162 件は PS2SDK / wiki 名へ静的分類可能。残る 5 件は `docs\ai\known-issues\KI-20261126-10-syscall-v1-unresolved-values.md` として保留した。runtime / code generator 変更は本次行わない。
 
+### unresolved 5 件の docs/static 解決（2026-11-26）
+
+- raw ELF 検証: `docs\ai\tmp\r003_syscall_raw_immediates.py` で `scratch\extracted\SLPM_666.60` の PHDR0（`offset=0x80`, `vaddr=0x100000`）経由の raw word を decode し、`scratch\r003_syscall_raw_immediates.txt` に保存。合格: `0x102540=0x2403ff02`(-0xFE)、`0x102900=0x2403ffa6`(-0x5A)、`0x10C754=0x2403ffac`(-0x54)、`0x102890=0x2403ffad`(-0x53)、`0x1024F0=0x240300fd`(0xFD)。generated code の `addiu` 符号表記は raw bytes と一致しており、PS2Recomp の符号拡張誤り仮説は棄却。
+- 住所訂正: KI-20261126-10 が `0x10C758` としていた命令は実際 `0x10C754` の `addiu $v1, $zero, -0x54` で、`0x10C758` は後続の `syscall 0`。
+- `sub_00102810` (`0x102810-0x1029e0`) は 32 件の syscall wrapper 表と確定。各 entry は `addiu $v1, $zero, N` / `syscall 0` / `jr $ra`。使用値: `0x4B,0x4C,0x4D,0x4E,0x4F,0x50,0x51,0x52,-0x53,0x54,-0x55,0x56,0x57,-0x58,0x59,-0x5A,0x5B,0x5C,-0x5C,0x5D,-0x5D,0x5E,-0x5E,0x5F,-0x5F,0x60,0x61,0x62,0x63`。
+- PS2SDK `syscallnr.h`（https://ps2dev.github.io/ps2sdk/syscallnr_8h_source.html 取得）と照合: `0x4B GetOsdConfigParam`、`0x4C GetGsHParam`、`0x4D GetGsVParam`、`0x4E SetGsHParam`、`0x4F SetGsVParam`、`0x50 CreateEventFlag`、`0x51 DeleteEventFlag`、`0x52 SetEventFlag`、`0x54 xlaunch`、`-0x55 iPutTLBEntry`、`0x56 __SetTLBEntry`、`0x57 GetTLBEntry`、`-0x58 iProbeTLBEntry`、`0x59 ExpandScratchPad`、`0x5B GetEntryAddress`、`0x5C/-0x5C EnableIntcHandler/iEnableIntcHandler`、`0x5D/-0x5D`、`0x5E/-0x5E`、`0x5F/-0x5F`、`0x60 KSeg0`、`0x61 EnableCache`、`0x62 DisableCache`、`0x63 GetCop0` と一致。
+- 一致しない 2 件: `-0x53`（PS2SDK は `iSetEventFlag = +0x53`）と `-0x5A`（PS2SDK は `Copy = +0x5A`）。両者とも wrapper 表内で正値 `0x52` / `0x59` の直後に位置するため、Sony 実ライブラリの i-variant 符号規約が PS2SDK macro と食い違う候補として保持する（確定はしない）。
+- `sub_001024D0` は wrapper 3 件: `0x17 = __DisableDmac`、`0xFC = SetAlarm`、`0xFD = PS2SDK 未定義`。`sub_00102530` は wrapper 3 件: `-0x1D = __iDisableDmac`、`-0xFE = PS2SDK 未定義`、`-0xFF = iReleaseAlarm`。PS2SDK は `SetAlarm 0xfc` / `iSetAlarm -0xfd` / `ReleaseAlarm 0xfe` / `iReleaseAlarm -0xff`。本タイトルの表は `0xFC, 0xFD, -0xFE, -0xFF` の並びで、`0xFD` と `-0xFE` が PS2SDK の符号と入れ替わっている。
+- `sub_0010C640` (`0x10c640-0x10c880`) は syscall wrapper ではなく本タイトル独自の例外ハンドラと確定。全 GPR を `0x301E80` へ `sq` で保存し、HI/LO/SA を `0x302080..0x3020A0` へ保存、`Status/Cause/EPC/BadVaddr` を read、`EPC = 0x110000 - 0x38C0 = 0x10C740` を set、EXL クリア後 `eret`。`0x10C740` では `lw $at, 0x4F10($at=0x2C0000)` で handler pointer（slot `0x2C4F10`）を読み `$sp=0x301E80` で `jalr`。その後 `0x10C754` で `syscall -0x54`、続いて context 復元と `eret`。したがって `-0x54` は例外ハンドラ復帰経路の syscall で、通常ライブラリ call ではない。
+- 現在の結論: unresolved 5 件のうち 4 件（`-0x53`, `-0x5A`, `0xFD`, `-0xFE`）は「隣接する PS2SDK 名の i-variant / 符号規約違い」候補として位置づけられた。`-0x54` は例外ハンドラ復帰経路で使われる値として挙動は特定できたが名前は未確定。runtime 変更は行っていない。
+
 ### 実施手順（ISO 受領後）
 
 1. ISO 内の実行ファイルを特定（PS2 実行名の慣例に従う。実名は未確定）
@@ -87,6 +98,7 @@ PS2 版の実行コード（EE 側 ELF と IOP 側モジュール）を特定し
 - `ps2_analyzer.exe scratch/extracted/SLPM_666.60 scratch/ps2recomp_analyzer.toml` 成功。合格: SCE SDK symbol match 423 件、rename 292 件、added 131 件を `scratch\ps2_analyzer_stdout_summary.txt` に保存。
 - `docs\ai\tmp\hk_syscall_v1_scan.py` で `scratch\ps2recomp_out_analyzer_jump_tables\ps2_recompiled_functions.cpp` の syscall 直前 `$v1` 候補を抽出。合格: `scratch\hk_syscall_v1_candidates.txt` に 167 件の syscall と上位 `$v1` 候補を保存。失敗点: 負値候補の一部は現行 PS2SDK 表と直接対応しない。
 - `docs\ai\tmp\hk_classify_syscall_candidates.py` で `$v1` 候補を PS2SDK / wiki 名へ分類。合格: `scratch\hk_syscall_v1_classification.txt` に `MATCHED_SYSCALL_CALLS=167`, `UNMATCHED_CANDIDATE_ADDRESSES=0`, `unresolved=5` を保存。失敗点: unresolved 5 値は `KI-20261126-10` として保留。
+- `docs\ai\tmp\r003_syscall_raw_immediates.py` で raw ELF word を decode。合格: `scratch\r003_syscall_raw_immediates.txt` に 5 命令の raw word と surrounding 命令を保存し、PS2Recomp の符号拡張表記が raw bytes と一致することを確認。`docs\ai\tmp\r006_dump_func_disasm.py` で `sub_001024D0` / `sub_00102530` / `sub_00102810` / `sub_0010C640` の命令列を保存。PS2SDK `syscallnr.h` 全文を取得し `sub_00102810` の 29 値中 27 値を照合一致。失敗点: `-0x54` の syscall 名は未確定。
 - 未実施: Ghidra による SCE 呼び出し完全列挙、リエロカ詳細、syscall 番号の runtime 解決実装、IOP `module.pak` の詳細解析。
 
 ## 完了時 Memory Bank 操作
