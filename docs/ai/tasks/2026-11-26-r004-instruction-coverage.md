@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: 0x80074780 syscall patch table 初期値と 0x80074734..0x80074764 function pointer 初期値候補を静的確認済み。次は payload 内 indirect JALR の dispatch 意味分類と runtime syscall override 反映可否の docs/static 評価。実装開始指示まで runtime 変更なし。
+**Next Action**: sub_002C5250 の JALR 17 件を high-memory function pointer dispatch として docs に分類済み。次は public ExecPS2.c kernel function pointer 名対応と runtime syscall override 反映可否の docs/static 評価。実装開始指示まで runtime 変更なし。
 
 ## 意図 / 背景
 
@@ -219,6 +219,30 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `sub_002C5250` の JALR 直前 high-memory load に対応する初期 function pointer 候補: `0x80074734` -> `0x80004288`, `0x8007473C` -> `0x80004E68`, `0x80074740` -> `0x80003F00`, `0x8007474C` -> `0x8000B8D0`, `0x80074750` -> `0x8000B900`, `0x80074754` -> `0x8000B7A8`, `0x80074758` -> `0x8000B840`, `0x8007475C` -> `0x8000AD68`, `0x80074760` -> `0x8000AA60`, `0x80074764` -> `0x8000A060`。
 - 現在の解釈更新: `sub_002C5250` 内の indirect JALR は、runtime patch area 内の未初期化 pointer を参照するだけでなく、copy 後の payload data table 初期値を参照している可能性が高い。`0x80074780` table 初期値は静的に確定し、`0x80074734`〜`0x80074764` の function pointer 初期値候補も静的に列挙できた。runtime syscall override 反映は実装開始指示まで保留。
 
+### sub_002C5250 indirect JALR dispatch の静的分類（2026-11-26）
+
+- `scratch\hk_high_count_jalr_context.txt` と `scratch\ps2recomp_out_analyzer_jump_tables\ps2_recompiled_functions.cpp` の surrounding code を確認し、`sub_002C5250` の warning 対象 JALR 17 件の直前 load を分類した。
+- `SoftPeripheralEEReset` candidate 付近:
+  - `0x2c566c`: `lw $v0, 0x4760($v1)` -> runtime `0x80074760` -> initial candidate `0x8000AA60`。
+  - `0x2c5684`: `lw $v1, 0x4764($v0)` -> runtime `0x80074764` -> initial candidate `0x8000A060`。
+  - `0x2c5694`: `lw $v1, 0x474C($v0)` -> runtime `0x8007474C` -> initial candidate `0x8000B8D0`。
+  - `0x2c56a4`: `lw $v1, 0x4750($v0)` -> runtime `0x80074750` -> initial candidate `0x8000B900`。
+  - `0x2c56b4`: `lw $v1, 0x475C($v0)` -> runtime `0x8007475C` -> initial candidate `0x8000AD68`。
+  - `0x2c56c4`: `lw $v1, 0x4754($v0)` -> runtime `0x80074754` -> initial candidate `0x8000B7A8`。
+  - `0x2c56d4`: `lw $v1, 0x4758($v0)` -> runtime `0x80074758` -> initial candidate `0x8000B840`。
+- `ExecPS2Patch` candidate 付近:
+  - `0x2c5750`: `lw $v0, 0x4730($v1)` -> runtime `0x80074730` -> initial candidate `0x80004970`。
+  - `0x2c5764`: `lw $v0, 0x4734($v1)` -> runtime `0x80074734` -> initial candidate `0x80004288`。
+  - `0x2c5798`: `lw $v0, 0x4740($s2)` -> runtime `0x80074740` -> initial candidate `0x80003F00`。
+  - `0x2c57a8`: `lw $v0, 0x4744($s7)` -> runtime `0x80074744` -> initial candidate `0x80003E00`。
+  - `0x2c57b4`: `lw $v0, 0x4740($s2)` -> runtime `0x80074740` -> initial candidate `0x80003F00`。
+  - `0x2c57d4`: `lw $v0, 0x473C($v1)` -> runtime `0x8007473C` -> initial candidate `0x80004E68`。
+  - `0x2c57e4`: `lw $v0, 0x4738($v1)` -> runtime `0x80074738` -> initial candidate `0x800021B0`。
+  - `0x2c5820`: `lw $v0, 0x4770($s1)` -> runtime `0x80074770` -> initial candidate `0x80005560`。
+  - `0x2c5880`: `lw $a2, 0x476C($v1)` -> runtime `0x8007476C` -> initial candidate `0x80002AC0`。
+  - `0x2c5890`: `lw $v1, 0x4768($v0)` -> runtime `0x80074768` -> initial candidate `0x80002A80`。
+- 現在の解釈更新: `sub_002C5250` の indirect JALR は、local jump table ではなく、copy 後 patch area 内の kernel function pointer table を参照する dispatch として分類できる。特に `SoftPeripheralEEReset` / `ExecPS2Patch` candidate 付近の JALR は、public `ExecPS2.c` の kernel init / reset function pointer 呼び出し列と構造が一致する。runtime syscall override 反映は実装開始指示まで保留。
+
 ### 本タイトル特有の不確実性（未実測）
 
 - ArcSys 2D 格闘はスプライト大量描画・alpha 合成・演出多用 → GS 命令依存が高く、GS 性能が「very bad」とされる現状の runtime では L3 が最難関と予測（**未実測**）
@@ -284,6 +308,7 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `scratch\ps2recomp_out_analyzer_jump_tables\ps2_recompiled_functions.cpp` の `sub_0010CD80` を確認。合格: `$s0 = 0x2C59F8`、`setup(0x5a, 0x10ccd0)`、`Copy(0x80074000, 0x2C5250, 0x7A8)`、`FlushCache(0/2)`、`setup(0x5b, 0x80074000)`、`GetEntryAddress(0xffffc402)`、`setup(0xffffc402, entry)` の候補列を確認。失敗点: `sub_0010CD18` の patch 必要判定条件は public `PatchIsNeeded()` 相当として未確定。
 - `docs\ai\tmp\hk_elf_osdsrc_j_targets.py` で payload 内 direct J/JAL を scan。合格: `scratch\hk_elf_osdsrc_j_targets.txt` に 2 件を保存し、`0x2c5268` -> runtime `0x800741e8` / local `0x2c5438`、`0x2c57f4` -> runtime `0x800743c8` / local `0x2c5618` を確認。失敗点: indirect JALR target は対象外。
 - `docs\ai\tmp\hk_elf_osdsrc_patch_area_initial_values.py` で high-memory offset を original ELF data へ逆写像。合格: `scratch\hk_elf_osdsrc_patch_area_initial_values.txt` に `0x80074780` syscall patch table 5 entries と `0x80074734`〜`0x80074764` function pointer 初期値候補を保存。失敗点: これらが実行時に後から上書きされないかは runtime 実測ではない。
+- `scratch\hk_high_count_jalr_context.txt` と generated code surrounding code で `sub_002C5250` の JALR 17 件の直前 load を確認。合格: 全 JALR が `0x80074730`〜`0x80074770` 付近の high-memory function pointer load 由来であることを docs に表で記録。失敗点: 各 kernel function pointer の public 名対応は未確定。
 - 未実施: PCSX2 との L3 比較、callback invocation queue から `sub_00297FE0` へ入る直接ログ取得、残存 `Return target=0x0` の本来 return target 特定、invalid 0xFF path の本来の意味確定。
 
 ## 完了時 Memory Bank 操作
