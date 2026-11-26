@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: GIRP の subtable pair が parent FARC header を指す理由を解析し、GIRT/GIRA/GIDC/GIDS/GISE の data body 形式を確定する。
+**Next Action**: parent entry size と subtable pair size の対応を全 sample で集計し、GIRP が parent header を指す理由を field 単位で確定する。
 
 ## 意図 / 背景
 
@@ -92,6 +92,16 @@
 - `GIRA` / `GIDC` / `GIDS` / `GISE` の offset は raw data を指し、`GIRA` は 16-bit 相当の連続データ、`GIDC` / `GIDS` / `GISE` はテーブルまたは圧縮/索引データのような混在データに見える。
 - `GIRP` の subtable pair offset `0x00000000` は parent `FARC` header 自体を指す sample が多く、`GIRP` の offset/size pair は palette 本体の位置ではなく別意味（親 FARC 参照、または palette table の base）である可能性が高い。
 - `GIPS` の data body には `SPSR` に似た tag と 16-bit 相当の値が混在し、sprite/palette/animation parameter 系の候補。
+
+### GIRP subtable pair の解釈候補（2026-11-26）
+
+- nested FARC child payload の subtable pair は、必ずしも別々の data body を指すとは限らない。同一 offset に対して size だけ異なる pair が多い。
+- `GIRP` の pair `offset=0x00000000 size=0x800` と `offset=0x00000000 size=0x1a0` は、parent `FARC` entry の full region と header/table 領域を指している可能性が高い。
+- これは `GIRP` が palette 本体そのものではなく、parent `FARC` への参照、または palette table の base を表す候補である。
+- `GIRT` の pair `offset=0x00000800 size=0x333000` と `offset=0x00000800 size=0x332b60` は、nested `FARC` を含む full region と、header/table を除いた data region の対として整合する。
+- `GIRA` / `GIDC` / `GIDS` / `GISE` でも同一 offset の size 違いが観測され、full/used または allocated/payload の対である可能性が高い。
+- `GIDK` / `GIEC` / `GISE` の count=0 sample は offset/size が 0 で、optional/empty table として扱える。
+- 次の検証: parent entry size と pair size の対応を全 sample で集計し、`GIRP` が parent header を指す理由を field 単位で確定する。
 
 ### リード（未確認・調査価値あり）
 

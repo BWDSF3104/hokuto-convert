@@ -1,8 +1,8 @@
 # R010 実装方式比較と最終アーキテクチャ案
 
-**Status**: 進行中（暫定案を確定。最終確定は ISO 依存の R002〜R004/R006 完了後）
+**Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: ISO 依存の R002〜R004/R006 完了後に方式を確定。現時点は暫定案
+**Next Action**: G1 blocker の callback stack overlap 候補を解消できるか評価し、R006 asset semantics を続ける。Phase 06 は明示的な実装開始指示まで進めない。
 
 ## 意図 / 背景
 
@@ -40,6 +40,14 @@
 | G2（Phase 03） | 再コンパイル版で対戦 1 試合完走・PCSX2 とフレーム比較で一致 | 方式 C 主軸へ切替 |
 | G3（Phase 08） | 決定論性 5 試験（R009 定義）全合格 | GGPO 実装へ進まない（C での再実装を検討） |
 | G4（方式 D 評価） | PCSX2 の save state → 同一入力再実行で状態一致 | 方式 D 棄却 |
+
+### 現状のゲート進捗（2026-11-26）
+
+- G1: 未達。decode failures 0 は達成。`ps2EntryRunner` は tick 130 まで frame upload するが、callback stack overlap 候補による saved `$ra` 破損で対戦画面到達には未達。
+- G2: 未実施。PCSX2 未導入・フレーム比較未実施。
+- G3: 未実施。決定論性 5 試験未実施。
+- G4: 未実施。PCSX2 save state 一致性未検証。
+- 暫定方式 B は維持。ただし G1 の runtime blocker が解消するまで Phase 06 には進まない。
 
 ### 技術スタックの暫定確定（R001 実測に基づく是正）
 
