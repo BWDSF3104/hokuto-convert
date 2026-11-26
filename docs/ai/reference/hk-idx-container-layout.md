@@ -174,11 +174,11 @@ entry（32 byte）:
 ```c
 struct texh_entry {           // 32 bytes
     uint32_t tag;             // 0x00066020 (section1) / 0x00066822 (section2,3)
-    uint32_t block_off;       // TEXH base からの相対（実行時に絶対 ptr 化され得る）
+    uint32_t block_off;       // TEXH base からの相対（実行時に絶対 pointer 化され得る）
     uint32_t block_off_dup;   // block_off と同値（全 501 entry で一致）
     uint32_t block_size;
-    uint32_t sentinel;        // 0xffffffff
-    uint32_t flags;           // 0x00800080 / 0x01000100
+    uint32_t sentinel;        // 0xffffffff（実行時は +0x10 / +0x12 へ再計算値が書かれる）
+    uint16_t w, h;            // rect 寸法（x1-x0 == w、y1-y0 == h。128×128 が 500/501 件）
     uint16_t x0, y0, x1, y1;  // 配置 rect
 };
 ```
@@ -249,6 +249,35 @@ struct texh_entry {           // 32 bytes
 
 - subtable 数と palette 数、`word1`（非 0 の 11 件）の意味、色配列の長さ（32 超の列があるか）。
 - PALH と nested FARC child `GIRP` / `GIDC` の対応（§11 の tag→magic 対応は実測済みだが、どの palette がどの texture に対応するかは未確定）。
+
+## 9B. TEXH entry の実行時 texture record 展開（2026-11-27 命令列で確定）
+
+`tools/analysis/r006_dump_func_disasm.py sub_0025EFA0 sub_0025EF30 sub_00264780 sub_002647D0 sub_00264C10 sub_00290CB0 sub_00290F60` → `scratch/r006_dump_func_disasm.txt`。
+
+- `sub_0025EFA0(containerA, containerB)`: B の `lw 0xC`（section 数）で反復し、`func_25EF60(B, s)` → section record、`lh 0x2(record)` → entry 数で反復、`func_25EF30(B, s, i)` と `func_25EF30(A, s, i)` を `func_2647D0(entryA, entryB)` へ渡す。**同一 index の entry を A 側へコピーする**（`sub_002647D0` は `+0x00` u32、`+0x0C` u32、`+0x10..0x1E` u16 × 8 を転写し、`+0x04` / `+0x08` の block pointer を写さない）。
+- `sub_0025EED0` は `lhu 0x10(entry) != 0xFFFF` の場合に `func_264780(entry)` を呼ぶ → **`+0x10` が未計算 sentinel のままなら展開する**という意味。
+- `sub_00264780(entry)`: `func_264C10()`（pool `0x30CEAC` からの確保）→ `entry+0x12`、`func_1241C0(0x30CEAC, entry+0x12)` の `+0x04` → `entry+0x10`、`func_290CB0(entry)`。
+- **`sub_00290CB0(entry)`** が global **`0x322B80`（`lui 0x32` + `addiu 0x2B80`）の 64-byte record 表**（index = `entry+0x10`、`sll 6`）を埋める:
+
+| record offset | 供給元 | 意味 |
+|---|---|---|
+| `+0x00` | `sd $zero`（block pointer が 0 の場合 memset 0x40） | block 無しは zero |
+| `+0x08` | `ceil(ceil(w/128)*128 / 64)`（0 のとき 2） | GS 64 px 列数 |
+| `+0x0C` | `func_290F60(w)` = **floor(log2(w >> 1))** | GS log2 寸法 |
+| `+0x10` | `func_290F60(h)` = **floor(log2(h >> 1))** | GS log2 寸法 |
+| `+0x14`, `+0x28` | `-1` | 未使用/初期値 |
+| `+0x18`, `+0x26`, `+0x3E` | `0` | 初期値 |
+| `+0x1C` | `entry+0x04`（block 絶対 pointer） | block 位置 |
+| `+0x20` | `(tag >> 16) & 0xF == 6 ? 0 : 1` | tag 上位 nibble 由来の mode（観測 tag は全て 6 → 0） |
+| `+0x22` | `entry+0x14`（u16） | **width** |
+| `+0x24` | `entry+0x16`（u16） | **height** |
+| `+0x2C` | `ceil(ceil(w/128)*128 * ceil(h/64)*64` を 128 単位へ丸め `+0x400` を 256 単位で丸め | GS buffer 要求量 |
+| `+0x34` | `(tag & 0x10) == 0 ? 8 : 4` | **bpp 候補**（tag `0x00066020` → 8、`0x00066822` → 4） |
+| `+0x36` | `lhu 0x2(block)`（section 1 では 1） | block header 由来 |
+| `+0x3C` | `lhu 0xE(block)`: 3 → 2、1 → 0、その他 → 1 | **block header u16[7] 由来の format selector**（section 1 は 3 → 2、section 2/3 は大きい値 → 1） |
+
+- したがって **entry の `+0x14` / `+0x16` は (width, height)** であり、rect の `x1-x0` / `y1-y0` と一致する（§9.2 の "flags" 呼称は廃止）。
+- `+0x34` の 8 / 4 は bpp の候補として有力だが、**GS PSM 値または texture quality の可能性を排除していない**。block index data 実測（section 1 最大 1888 byte / section 2 最大 12512 byte、128×128 の raw 8bpp = 16384・4bpp = 8192）はどちらも raw ではなく、**index data は圧縮または部分格納**であることが code 側の寸法計算と併せて示唆される。
 
 ## 10. ELF 側の asset component schema 表（2026-11-27 実測）
 
@@ -427,7 +456,7 @@ sub_00298320 (0x298320)
 - **カテゴリタグの意味**（`GICH` / `GIBG` / `GICP` / `GIS2` 等）。空カテゴリ 8 件（GIOB / GICN / GIBU / GIS1 / GIIT / GIMS / GIEF / GIET）の用途。
 - **圧縮の有無**。`data_size` と payload magic の関係、0x800 パディングが圧縮ブロック境界かアラインメントのみかは未確定。
 - **PALH の 5-bit フィールドの R/G/B 並び順**と palette 数・色配列長（色形式そのものは u16 1:5:5:5・bit15=1 で確定、§9A）。on-disk PALH を解析する ELF 側関数は未特定（`sub_0025F500` はメモリ上 object 構築側）。
-- **TEXH block の index data 符号化**（§9.4）。block header の `A`/`B`/`X` の意味、tile 実寸法、swizzle 有無。decoder 関数（`0x25Fxxx` 系・`func_25FEB0` 周辺）の特定が次の観測。
+- **TEXH block の index data 符号化**（§9.4・§9B）。decoder 関数は `sub_0025EFA0` / `sub_00290CB0` 系まで特定済みで、`+0x34 = 8 / 4`（tag bit 0x10 由来）が bpp 候補、`+0x3C` が block header u16[7] 由来の format selector。index data 実測寸法は 128×128 の raw 8bpp（16384）/ 4bpp（8192）と一致しない（section 1 最大 1888、section 2 最大 12512）→ 圧縮または部分格納。
 - **COLH / ANMH / SCRT / GIPS の field 意味**。
 - **EE 側が 749 entry をどの経路で要求するか**。entry block table `0x35D700` は §13A の命令列で **kind 0..1・entry 0 のみの channel 表**であることを確認（749 entry 対応表ではない）。schema 表は `sub_0029EBD0` 系（RPC async IO family）から参照されるが、kind index の供給元は未特定。
 - **CID 数値と IOP サービス（FILEIO / LOADFILE）の対応**、request packet `0x360280` の field 仕様、IOP 側 handler 住所。
