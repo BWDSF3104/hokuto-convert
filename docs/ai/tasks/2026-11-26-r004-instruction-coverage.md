@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: warning 分類完了。174 unique indirect jump address のうち 173 件が JALR indirect call、1 件が JR indirect jump。次は R006 GIBM entry7/entry6 解析、または dynamic entry 候補の runtime 診断を docs/static で評価する。
+**Next Action**: dynamic entry 候補の静的評価を開始。sub_00104548 の JR は local switch だが warning は stack function pointer JALR が本体。次は sub_0011B860 / sub_002C5250 の high-count JALR を docs/static で分類する。
 
 ## 意図 / 背景
 
@@ -127,6 +127,15 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - 現行 `ControlFlowAnalyzer` の configured jump table 解決は、`lw` + `addu` + `jr` パターンから推定した table address を lookup する。warning 対象の多くは `JALR $reg` の dynamic call で、warning 命令アドレスそのものを configured jump table の key にしても local switch 化は期待できない。
 - したがって jump table 実験で削減できなかった warning の大半は、local switch 解決ではなく dynamic entry / indirect call dispatch 側で扱うべき候補として分類した。
 
+### dynamic entry 候補の静的評価（2026-11-26）
+
+- `sub_00104548` の唯一の `JR` indirect jump `0x1045FC` は、生成コード上で `lui $v0, 0x2F`、`addiu $v0, -0x1AF0`、`sll $v1, $a0, 2`、`addu $v1, $v1, $v0`、`lw $a0, 0x0($v1)`、`jr $a0` の computed jump table として読める。table base は guest vaddr `0x2EE510`、index limit は `sltiu $v1, $a0, 0x59` から 89 entries と推定した。
+- `docs\ai\tmp\hk_jump_table_2ee510.py` で ELF から table を dump した。合格: `scratch\hk_jump_table_2ee510.txt` に 89 entries を保存。全 target は `0x104604`〜`0x104d14` の `sub_00104548` 内アドレスであり、external dynamic entry ではない。
+- `docs\ai\tmp\hk_make_jump_table_toml2.py` で `0x2EE510` の 89 entries を追加した `scratch\ps2recomp_analyzer_jump_tables2.toml` を生成し、`ps2_recomp.exe` を再実行した。合格: `scratch\ps2recomp_stdout_analyzer_jump_tables2.txt` に decode failures `0`、Unhandled instructions `0`、Warnings `186`、Errors `0` を保存。失敗点: `0x2EE510` 明示指定だけでは warning/promoted 数が `186` / `41632` から変化しなかった。
+- 理由: `sub_00104548` の warning は `0x1045FC` の `JR` だけでなく、`0x104B0C` 以降の 45 件 `JALR $v1` を含む。代表例 `0x104B0C` は `lw $v1, 0x44($sp)` 後に `jalr $v1` し、return address は `0x104B14`。同型の `lw $v1, 0x44($sp)` / `jalr $v1` が複数箇所にある。
+- 現在の解釈: `sub_00104548` の `JR` は local switch であり configured jump table で解決可能な候補だが、warning 本体は stack frame に保存された function pointer 経由の indirect call である。jump table 解決ではなく、runtime の indirect call dispatch または function pointer table の静的特定が必要。
+- 次の検証: `sub_0011B860` / `sub_002C5250` の high-count JALR についても、`lw $reg, offset($sp)` 由来の function pointer 呼び出しか、register 経由の virtual dispatch かを docs/static で分類する。runtime 変更は行わない。
+
 ### 本タイトル特有の不確実性（未実測）
 
 - ArcSys 2D 格闘はスプライト大量描画・alpha 合成・演出多用 → GS 命令依存が高く、GS 性能が「very bad」とされる現状の runtime では L3 が最難関と予測（**未実測**）
@@ -162,6 +171,8 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `ps2_recomp.exe scratch/ps2recomp_analyzer_jump_tables.toml` 実行成功。合格: `scratch\ps2recomp_stdout_analyzer_jump_tables.txt` に decode failures `0`、Unhandled instructions `0`、Warnings `186`、Errors `0` を保存。失敗点: analyzer skip 版から warning/promoted 数が変化せず、`0x2F5200` 明示指定だけでは control-flow fallback を削減できなかった。
 - `docs\ai\tmp\hk_parse_jump_warnings.py` で warning を集計。合格: `scratch\hk_jump_warnings_summary.txt` に 186 warning rows、93 unique functions、174 unique addresses を保存。
 - `docs\ai\tmp\hk_classify_jump_warnings.py` で stdout warning を命令アドレスとして再解析し、生成コード comment と照合。合格: `scratch\hk_jump_warning_classification.txt` に `UNIQUE_FUNCTIONS=93`, `UNIQUE_INDIRECT_JUMP_ADDRESSES=174`, `MATCHED_GENERATED_COMMENTS=174`, `jalr=173`, `jr=1` を保存。失敗点: warning 後続アドレス列は target 候補ではなく warning 対象命令アドレスであるため、旧 summary の `targets=` 表記は誤解を招く。
+- `docs\ai\tmp\hk_jump_table_2ee510.py` で `sub_00104548` の `JR` table base `0x2EE510` を ELF から dump。合格: `scratch\hk_jump_table_2ee510.txt` に 89 entries と全 target が `sub_00104548` 内であることを保存。
+- `docs\ai\tmp\hk_make_jump_table_toml2.py` で `0x2EE510` を追加した `scratch\ps2recomp_analyzer_jump_tables2.toml` を生成し、`ps2_recomp.exe` を再実行。合格: `scratch\ps2recomp_stdout_analyzer_jump_tables2.txt` に decode failures `0`、Unhandled instructions `0`、Warnings `186`、Errors `0` を保存。失敗点: warning/promoted 数は変化せず、`sub_00104548` の warning は `JR` だけでなく多数の `JALR $v1` を含む。
 - 未実施: PCSX2 との L3 比較、callback invocation queue から `sub_00297FE0` へ入る直接ログ取得、残存 `Return target=0x0` の本来 return target 特定、invalid 0xFF path の本来の意味確定。
 
 ## 完了時 Memory Bank 操作
