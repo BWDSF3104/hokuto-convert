@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: sub_002C5250 は libosd patch area state/function pointer と INTC_STAT を扱う patch-state helper 候補へ更新。次は patch area state と interrupt status の初期値・更新順序を docs/static で整理。runtime syscall override 反映は実装開始指示まで保留。
+**Next Action**: sub_002C5250 は copied osdsrc payload 候補へ更新。次は func_0741E8 の exact identity / dynamic entry を docs/static で特定し、未解決なら known-issue 化。runtime syscall override 反映は実装開始指示まで保留。
 
 ## 意図 / 背景
 
@@ -159,6 +159,27 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - 現在の解釈更新: `sub_002C5250` は OSD config helper だけでは説明が狭く、libosd patch area の state/function pointer を参照しつつ EE interrupt status を扱う patch-state helper 候補として広い。runtime syscall override へ直接反映するより、まず patch area state と interrupt status の初期値・更新順序を docs/static で整理すべき。
 - 次の検証: `sub_002C5250` の helper 候補を runtime syscall override へ反映するかは、実装開始指示があるまで docs/static 判定に留める。`sub_00104548` の残る dynamic entry 候補は、外部から `0x1052B8` 以外の `$a0` を渡す indirect caller があるかだが、生成コード上の direct caller では `0x1052B8` 供給が確認できた。runtime 変更は行わない。
 
+### sub_002C5250 の osdsrc payload 対応（2026-11-26）
+
+- public `osdsrc.c` の `_start(int syscall)` は `InitSystemConfig(&SystemConfiguration, 0x26)` を呼んだ後、`SyscallPatchData[]` 5 entries を scan する。syscall が `0xFFFFC402` なら `(function >> 2 & 0x03FFFFFF) | 0x0C000000` を返し、それ以外の一致では function pointer を返し、不一致では 0 を返す。
+- 生成コード `scratch\ps2recomp_out_analyzer_jump_tables\ps2_recompiled_functions.cpp` の `sub_002C5250` 入口 `0x2c5250` はこれと一致する。`0x2c5264` の `lui $a0, 0x8007` / delay slot `addiu $a0, 0x4700` で `$a0 = 0x80074700` を作り、`0x2c5268` の `jal func_0741E8` で `$a1 = 0x26` とともに呼ぶ。
+- `func_0741E8` は生成コード内に呼び出しと `dispatchGuestBranch(... DirectCall, "JAL")` だけがあり、`sub_000741E8` / `func_0741e8` / `0x741e8u` の関数定義はない。public `_start` の `InitSystemConfig` 相当 candidate だが、exact address `0x741E8` の生成関数不在であり dynamic entry / external helper / patch loader target のいずれか未確定。
+- 入口直後の table loop は `lui $v0, 0x8007` / `addiu $v1, 0x4780` で `0x80074780` を作り、`lw $v0, 0x0($v1)` で syscall field、`lw $v0, 0x4($v1)` で function field を読む。`sltiu $v0, $a0, 0x5` と `addiu $v1, $v1, 0x8` で 5 entries を stride 8 で scan する。
+- `0xFFFFC402` sentinel は `lui $a1, 0xFFFF` / `ori $a1, 0xC402` で作られ、一致時は `srl $v0, 2`, `and $v0, $a2`, `or $v0, $a3` で `(function >> 2 & 0x03FFFFFF) | 0x0C000000` を生成する。これは JAL instruction encoding 候補。
+- public `osdsrc.c` の table は `{__NR_SetOsdConfigParam, &SetOsdConfigParam}`, `{__NR_GetOsdConfigParam, &GetOsdConfigParam}`, `{__NR_SetOsdConfigParam2, &SetOsdConfigParam2}`, `{__NR_GetOsdConfigParam2, &GetOsdConfigParam2}`, `{0xFFFFC402, &ExecPS2Patch}` である。
+- `sub_002C5250` switch label と public `osd.c` の対応候補:
+  - `0x2c5250`: `_start` / syscall patch entry。
+  - `0x2c52d4`: `GetOsdConfigParam`; `0x800747A8` の OSDConfig word から `$a0` の user buffer へ bitfield を書く。
+  - `0x2c5388`: `SetOsdConfigParam`; `$a0` の user buffer から `0x800747A8` の OSDConfig word へ bitfield を書く。
+  - `0x2c5438` / `0x2c5440`: `InitSystemConfig`; `*(vu32 *)0xbc0003c0` が非ゼロなら `0xbc000000 + addr + 0xF` から 0x26 bytes を `0x80074700` へ copy し、`EEGS >> 6 & 7 == 0` のとき `EEGS &= 0xFFFF02FFFFFFFFFF` する public 実装と一致候補。
+  - `0x2c54f8`: `GetOsdConfigParam2`; `0x800747B0` 先頭 OSDConfig2 から user buffer へ byte copy し、`0x80074700` の EEGS を検査して return 値を作る候補。
+  - `0x2c55ac` / `0x2c55b0`: `SetOsdConfigParam2`; user buffer から `0x800747B0` 先頭 OSDConfig2 へ byte copy する候補。
+  - `0x2c5618`: `ExecPS2Patch` candidate; `0x1000f000` へ `4` を書き、bit 4 を poll し、再度 `4` を書いた後 `0x80074760` などの function pointer を呼ぶ。
+- public `ExecPS2.c` の `SoftPeripheralEEReset()` は `*(volatile unsigned int *)0x1000f000 = 4; while ((*... & 4) == 0); *(...)=4;` を行い、`p_InitializeGS`, `p_SetGSCrt`, `p_InitializeINTC`, `p_InitializeTIMER`, `p_ResetEE`, `p_InitializeFPU`, `p_InitializeScratchPad` を呼ぶ。`sub_002C5250` の `0x2c5618` 以降はこの INTC_STAT pattern と high-memory function pointer calls を共有するため `ExecPS2Patch` 候補として強い。
+- public `libosd.c` / `libosd_full.c` は `Copy((unsigned int *)0x80074000, (unsigned int *)osdsrc, size_osdsrc)` して `setup(0x5B, 0x80074000)` 等を行い、`GetEntryAddress(syscall)` で syscall patch entry を解決する。したがって `sub_002C5250` が game ELF 内直接 caller を持たないことは、copied osdsrc payload の dynamic entry として自然。
+- 現在の解釈更新: `sub_002C5250` は単なる patch-state helper ではなく、`_start`, OSD config helpers, `InitSystemConfig`, `ExecPS2Patch` candidate を同一 region に含む copied `osdsrc` payload candidate。初期化順序候補は `InitSystemConfig` -> `SyscallPatchData` table lookup -> OSDConfig/OSDConfig2 read/write -> ExecPS2Patch INTC_STAT reset/kernel init calls。
+- 未確定: `func_0741E8` の exact identity、runtime `0x80074780` table の初期値、`0x80074760` / `0x80074764` / `0x8007474C` などの function pointer 初期値、`sub_002C5250` を呼ぶ loader/dynamic entry。runtime syscall override 反映は実装開始指示まで保留。
+
 ### 本タイトル特有の不確実性（未実測）
 
 - ArcSys 2D 格闘はスプライト大量描画・alpha 合成・演出多用 → GS 命令依存が高く、GS 性能が「very bad」とされる現状の runtime では L3 が最難関と予測（**未実測**）
@@ -213,6 +234,10 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - public info 確認: `https://ps2dev.github.io/ps2sdk/syscallnr_8h_source.html`。合格: `0x20=CreateThread`, `0x28=EnableDispatchThread`, `0x29=ChangeThreadPriority`, `0x30=ReferThreadStatus`, `0x6=__LoadExecPS2`, `0x75=__print` を確認。失敗点: `sub_00104548` の関数意味は syscall queue helper 候補であり最終確定ではない。
 - `docs\ai\tmp\hk_sub_002C5250_high_refs.py` で `sub_002C5250` 内の high-memory reference を抽出。合格: `scratch\hk_sub_002C5250_high_refs.txt` に `0x80074000`, `0x80074088`, `0x80074138`, `0x800742A8`, `0x80074350`, `0x80074498`, `0x80074760`, `0x80074764`, `0x800747B0` 関連を保存。失敗点: 各 offset の意味は未確定。
 - `scratch\ps2recomp_out_analyzer_jump_tables\ps2_recompiled_functions.cpp` の `sub_002C5250` 内 `0x1000f000` 参照を確認。合格: `sw 4` 相当の store と bit 4 polling を確認。public info: `https://israpps.github.io/ps2tek/PS2/IO_Maps.html` で `1000F000h INTC_STAT` を確認。失敗点: interrupt bit 4 のゲーム内意味は未確定。
+- `scratch\ps2recomp_out_analyzer_jump_tables\ps2_recompiled_functions.cpp` で `sub_002C5250` / `func_0741E8` / `0x741E8u` を grep。合格: `sub_002C5250` 定義 line 2281551、`jal func_0741E8` line 2282085、`ctx->pc = 0x741E8u` line 2282105、`dispatchGuestBranch(... DirectCall, "JAL")` line 2282106 を確認。失敗点: `0x741E8` の generated function definition は 0件。
+- `scratch\ps2recomp_out_analyzer_jump_tables\ps2_recompiled_functions.cpp` で `label_2c52d4`, `label_2c5388`, `label_2c5438`, `label_2c5440`, `label_2c54f8`, `label_2c55ac`, `label_2c55b0`, `label_2c5618` を grep。合格: switch label lines 2281592, 2281637, 2281681, 2281683, 2281729, 2281774, 2281775, 2281801 と label definitions lines 2282317, 2282521, 2282721, 2282729, 2282984, 2283343, 2283345, 2283566 を確認。失敗点: 各 label の public syscall 名対応は候補であり runtime 実証ではない。
+- `scratch\ps2recomp_out_analyzer_jump_tables\ps2_recompiled_functions.cpp` で exact hex `0x80074780`, `0x80074700`, `0x800747A8`, `0x800747B0` を grep。合格: 直接 literal は見つからないが、`lui 0x8007` + `addiu 0x4780/0x4700/0x47A8/0x47B0` pattern で同じ high-memory addresses を参照していることを確認。失敗点: runtime table 初期値は静的 literal から取得できない。
+- public info 確認: `https://ps2dev.github.io/ps2sdk/osdsrc_8c_source.html`, `https://ps2dev.github.io/ps2sdk/osd_8c_source.html`, `https://ps2dev.github.io/ps2sdk/osd_8h_source.html`, `https://ps2dev.github.io/ps2sdk/_exec_p_s2_8c_source.html`, `https://ps2dev.github.io/ps2sdk/_exec_p_s2_8h_source.html`, `https://ps2dev.github.io/ps2sdk/libosd_8c_source.html`, `https://ps2dev.github.io/ps2sdk/libosd__full_8c_source.html`。合格: `_start`, `SyscallPatchData[]`, `InitSystemConfig`, `SetOsdConfigParam`, `GetOsdConfigParam`, `SetOsdConfigParam2`, `GetOsdConfigParam2`, `ExecPS2Patch`, `SoftPeripheralEEReset`, `Copy(osdsrc, 0x80074000)` を確認。失敗点: 本タイトル ELF 内の `func_0741E8` exact identity は未確定。
 - 未実施: PCSX2 との L3 比較、callback invocation queue から `sub_00297FE0` へ入る直接ログ取得、残存 `Return target=0x0` の本来 return target 特定、invalid 0xFF path の本来の意味確定。
 
 ## 完了時 Memory Bank 操作
