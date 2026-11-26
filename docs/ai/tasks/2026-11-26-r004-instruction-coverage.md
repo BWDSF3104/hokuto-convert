@@ -97,7 +97,7 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - main 側 `sub_00123020` は caller `$sp=0x1feffb0` から `sub_0028E300` を呼び、`sub_0028E300` は frame `-0x40` で同じ `0x1feff80` に保存 `$ra` を置く。
 - run22 では `target=0x292250 source=0x298034 callerSp=0x1feffd0 savedRaAddr=0x1feff80` の watch-call 後、`pc=0x292258 sp=0x1feff80` で `0x1feff80` に `0x6` が書かれ、main thread の `sub_0028E300` epilogue `jr $ra` が `ra=0x6` になる。
 - 第一候補は async callback stack の隔離。callback stack が main stack の保存 `$ra` 領域と重ならない領域へ移れば、この破損は解消する可能性がある。
-- PS2Tek/Play! 参照により、`SetupThread(stack=-1)` の main stack は RAM 上位の予約領域として扱われることを確認した。本 runtime の exclusion `[0x1FF0000,0x2000000]` は main stack 予約領域の上位側であり、run22 で観測される main stack 使用領域 `[0x1FE0000,0x1FF0000)` を保護していない。第一候補は `SetupThread` の exclusion を `sp-stackSize..sp` にし、callback stack を `0x1FE0000` 以下へ確保する案。
+- PS2Tek/Play! 参照により、`SetupThread(stack=-1)` の main stack は RAM 上位の予約領域として扱われることを確認した。本 runtime の exclusion `[0x1FF0000,0x2000000]` は main stack 予約領域の上位側であり、run22 で観測される main stack 使用領域 `[0x1FE0000,0x1FF0000)` を保護していない。第一候補は `SetupThread` の exclusion を `sp-stackSize..sp` にし、callback stack を `0x1FE0000` 以下へ確保する案。runtime の heap hard limit `0x1F00000` と callback floor を静的評価した範囲では `0x1FDC000..0x1FE0000` 確保は衝突しない。
 - 未確認: callback queue から `sub_00297FE0` へ入る直接ログ、callback return `target=0x6` の直接ログ、`SetupThread` exclusion が直接原因である最終確認。
 
 ### 本タイトル特有の不確実性（未実測）

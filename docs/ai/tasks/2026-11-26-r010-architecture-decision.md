@@ -44,7 +44,7 @@
 ### 現状のゲート進捗（2026-11-26）
 
 - G1: 未達。decode failures 0 は達成。`ps2EntryRunner` は tick 130 まで frame upload するが、callback stack overlap 候補による saved `$ra` 破損で対戦画面到達には未達。
-- G1 blocker 候補評価: `SetupThread(stack=-1, size=0x10000)` が main `$sp=0x1FF0000` を作りつつ callback exclusion を上側 `[0x1FF0000,0x2000000]` に置いているため、callback invocation stack `0x1FEFFF0` が main stack の下側使用領域と重なる。PS2Tek/Play! の参照で main stack は RAM 上位の予約領域として扱われることを確認した。run22 の main `$sp=0x1feffb0` / saved `$ra=0x1feff80` からは実際の使用領域は `0x1FF0000` の下側にあるため、隔離案は exclusion/reserve を main stack 予約領域 `[0x1FE0000,0x1FF0000)` または使用領域と重ならない下側へ移す方向で評価する。第一候補は `SetupThread` の exclusion を `sp-stackSize..sp` にし、callback stack を `0x1FE0000` 以下へ確保する案。実装承認は別途必要。
+- G1 blocker 候補評価: `SetupThread(stack=-1, size=0x10000)` が main `$sp=0x1FF0000` を作りつつ callback exclusion を上側 `[0x1FF0000,0x2000000]` に置いているため、callback invocation stack `0x1FEFFF0` が main stack の下側使用領域と重なる。PS2Tek/Play! の参照で main stack は RAM 上位の予約領域として扱われることを確認した。run22 の main `$sp=0x1feffb0` / saved `$ra=0x1feff80` からは実際の使用領域は `0x1FF0000` の下側にあるため、隔離案は exclusion/reserve を main stack 予約領域 `[0x1FE0000,0x1FF0000)` または使用領域と重ならない下側へ移す方向で評価する。第一候補は `SetupThread` の exclusion を `sp-stackSize..sp` にし、callback stack を `0x1FE0000` 以下へ確保する案。runtime の heap hard limit `0x1F00000` と callback floor を静的評価した範囲では `0x1FDC000..0x1FE0000` 確保は衝突しない。実装承認は別途必要。
 - G2: 未実施。PCSX2 未導入・フレーム比較未実施。
 - G3: 未実施。決定論性 5 試験未実施。
 - G4: 未実施。PCSX2 save state 一致性未検証。
