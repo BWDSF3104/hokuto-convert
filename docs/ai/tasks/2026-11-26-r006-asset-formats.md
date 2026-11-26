@@ -448,6 +448,15 @@
 - 2026-11-27 TEXH データ分布: `python docs\ai\tmp\hk_texh_data_probe.py` → TEXH 2 件の header words / offset 列 / nibble 分布。出力 `scratch\hk_texh_data_probe.txt`
 - 2026-11-27 global `0x3924A0` の書き込み範囲: `rg -n "0x3924A0u|24A0\(" scratch/vendor/PS2Recomp/ps2xRuntime/src/runner/ps2_recompiled_functions.cpp` → 参照は `0x29ec10`（zero 初期化）と `0x29ee6c..0x29ef10`（read/update）のみ。
 
+### IOP 側 RPC サーバ image の特定（2026-11-27）
+
+- `modules_module.pak` は ELF（entry `0x3c4`、PT_LOAD `off=0xa0 vaddr=0 filesz=0xc40`）で `sifman` / `sifcmd` / `SIFDMA` / `sceSifSetDma` / `cdvdman` / `cdvdstm` / `sio2man` / `loadcore` / `modload` / `thbase` を含む → EE が `sceSifSetDma` で送る IRX pack。
+- `modules_ioprp310.img` は非 ELF（size `0x43f51`）で `IOP_SIF_manager` / `IOP_SIF_rpc_interface` / `FILEIO` / `FILEIO_service` / `File_Manager` / `PsIIfileio` / `CDVDFSV` / `CDVDMAN` / `CdSearchFile` / `LOADFILE` / `LoadFile` / `LoadModuleByEE` / `LOADCORE` / `MODLOAD` を含む → libsd 系の IOP RPC サーバ image（FILEIO / LOADFILE / CD 系）。
+- EE 側 id（`0x80011300/1C/1E+k`、`0x80011301/03/05`）の即値一致は両ファイルで 0 件。登録値は実行時合成と推定されるが未確認。
+- 未確定: CID ↔ サービス対応、packet `0x360280` field と FILEIO 引数の対応、IOP 側 handler 住所。
+
+- 2026-11-27 IOP 側走査: `python tools\analysis\r006\iop_rpc_cid_scan.py --target scratch\extracted\modules_module.pak --target scratch\extracted\modules_ioprp310.img` → CID 即値 0 件。`module.pak` は ELF・IRX 名一覧、`ioprp310.img` は非 ELF・FILEIO/LOADFILE 系文字列。出力 `scratch\r006_iop_rpc_cid_scan.txt`
+
 ## Verification
 
 - 2026-11-27 `python tools\analysis\r006\hk_idx_structure.py --out scratch\hk_idx_structure.txt --tsv scratch\hk_idx_entries.tsv` → 18 カテゴリ全て `size_check=OK`、`gap_rule.other=0`、`total_entries=749` / `match=True`。出力 `scratch\hk_idx_structure.txt`・`scratch\hk_idx_entries.tsv`。

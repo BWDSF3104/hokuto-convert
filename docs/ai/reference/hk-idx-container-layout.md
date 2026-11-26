@@ -238,7 +238,14 @@ struct asset_component_slot {   // 16 bytes
 - PALH の 72-byte subtable の中身（色数・色形式）。GIRT の stride 376 が frame 単位か tile 単位か、pixel format と swizzle 有無。COLH / ANMH / SCRT の field 意味。
 - child tag と §10 の schema group `slot` 値の対応（GIRP=slot 1、GIRT=slot 2、GIRA=slot 5/6、GIDC=slot 8/9/0x0a、GISE=slot 0x0c、GIPS=slot 4、GIDS=slot 0、GIEC=slot 7 と一致するが、**対応の断定には lookup 経路の証明が必要**）。
 
-## 12. 確定していない事項
+## 12. IOP 側 RPC サーバ image の特定（2026-11-27 実測）
+
+`tools/analysis/r006/iop_rpc_cid_scan.py` → `scratch/r006_iop_rpc_cid_scan.txt`。
+
+- `scratch/extracted/modules_module.pak`: ELF（entry `0x3c4`、PT_LOAD `off=0xa0 vaddr=0x0 filesz=0xc40`）。含む IRX / 文字列: `sifman`、`sifcmd`、`SIFDMA`、`sceSifSetDma`、`cdvdman`、`cdvdstm`、`PsIIcdvdstm`、`sio2man`、`SIO2MAN`、`sio2d`、`loadcore`、`modload`、`thbase`、`unloaded`。**EE が `sceSifSetDma` で IOP へ送る IRX pack**（run26 の DESC 3 分割 `0x1470 / 0x3d30 / 0x2c20` と対応）。
+- `scratch/extracted/modules_ioprp310.img`: ELF ではない（size `0x43f51`）。含む文字列: `IOP_SIF_manager`、`IOP_SIF_rpc_interface`、`FILEIO`、`FILEIO_service`、`File_Manager`、`Fileio`、`PsIIfileio`、`CDVDFSV`、`CDVDMAN`、`CdSearchFile`、`CD_cachefile`、`Cachefile`、`LOADFILE`、`LoadFile`、`Moldule_File_loader`、`LoadModuleByEE`、`LOADCORE`、`MODLOAD`、`PsIIloadcore3100`。**libsd 系の IOP RPC サーバ image（FILEIO / LOADFILE / CD 系サービス）**であることが文字列で確認できた。
+- EE 側で観測した id（server queue `0x80011300 / 0x8001131C / 0x8001131E+k`、client call `0x80011301 / 0x80011303 / 0x80011305`）の **即値一致は両ファイルとも 0 件**。登録値は実行時に構成される（lui/ori 合成または定数テーブル）ため、即値検索では特定できない。
+- 未確定: CID 数値と FILEIO / LOADFILE サービスの 1:1 対応、request packet `0x360280`（0x90 bytes）の field が FILEIO の which/引数列と一致するか、IOP 側の handler 住所。次は `ioprp310.img` のヘッダ形式特定と、EE 側 packet 生成（`sub_00299380`）の field 意味の対応取り。
 
 - **アセット ID と (category, entry index) の対応**。索引は ID を持たず、ELF 側の `GIBM"V` テーブル（asset id `0x2711`..`0x2726`）と GIBM entry 21 件の対応は件数一致以上の根拠が無い（`docs/ai/tasks/2026-11-26-r006-asset-formats.md` §R006 asset dynamic entry）。
 - **カテゴリタグの意味**。`GICH` / `GIBG` / `GICP` / `GIS2` などが何を指すかは命令列側で未確定。空カテゴリ 8 件の用途も未確定。
@@ -246,7 +253,18 @@ struct asset_component_slot {   // 16 bytes
 - **nested FARC の child 配置規則**（`GIRP` / `GIRT` / `GIRA` / `GISV` の offset/size/flags の意味）は未確定。
 - **EE 側が索引をどの経路で要求するか**（`hk_i.idx` の category/entry を RPC 要求へ変換するコード経路）は未特定。entry block table `0x35D700` は category 0..1・entry 0 のみで使用されており、この 749 entry 対応表ではないことを実測で確認済み。
 
-## 8. 関連
+## 13. 確定していない事項
+
+- **アセット ID と (category, entry index) の対応**。索引は ID を持たず、ELF 側 `GIBM"V` テーブル（asset id `0x2711`..`0x2726`）と GIBM entry 21 件の対応は件数一致以上の根拠が無い。
+- **カテゴリタグの意味**（`GICH` / `GIBG` / `GICP` / `GIS2` 等）。空カテゴリ 8 件（GIOB / GICN / GIBU / GIS1 / GIIT / GIMS / GIEF / GIET）の用途。
+- **圧縮の有無**。`data_size` と payload magic の関係、0x800 パディングが圧縮ブロック境界かアラインメントのみかは未確定。
+- **PALH の色エンコード**（subtable 末尾 u16 32 個、小型 entry の ramp 16 個）。
+- **TEXH / GIRT の pixel storage 形式**（bpp・swizzle・mipmap・寸法・stride 0x158 の意味）。
+- **COLH / ANMH / SCRT / GIPS の field 意味**。
+- **EE 側が 749 entry をどの経路で要求するか**。entry block table `0x35D700` は category 0..1・entry 0 のみで使用（749 entry 対応表ではないことを実測で確認済み）。schema 表は `sub_0029EBD0` 系（RPC async IO family）から参照されるが、kind index の供給元は未特定。
+- **CID 数値と IOP サービス（FILEIO / LOADFILE）の対応**、request packet `0x360280` の field 仕様、IOP 側 handler 住所。
+
+## 14. 関連
 
 - `docs/ai/tasks/2026-11-26-r006-asset-formats.md`（payload ヘッダ観測・GIBM 解析経緯）
 - `docs/ai/reference/hokuto-data-sources.md`（出典）
