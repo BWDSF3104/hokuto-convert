@@ -1,0 +1,121 @@
+# hk_i.idx / hk_b.bin コンテナレイアウト（R006 正典）
+
+**確定日**: 2026-11-27
+**状態**: 索引レイアウト・entry 配置規則は実測で確定。payload 形式（GIBM 等）の意味論は本ファイルでは扱わない。
+**対象**: `scratch/extracted/data_hk_i.idx`（6,688 bytes）・`hk_b.bin`（611,346,432 bytes = 0x24706800。ISO 内 `/data/hk_b.bin`。リポジトリに置かない）
+**検証ツール**: `tools/analysis/r006/hk_idx_structure.py`（再実行手順は §6）
+
+## 1. hk_i.idx ヘッダ
+
+| offset | 型 | 値・意味 |
+|---|---|---|
+| `0x00` | char[4] | `FARC` |
+| `0x04` | u32 | version = `1` |
+| `0x08` | u32 | category_count = `18` |
+| `0x0C` | u32 | payload entry 総数 = `749`（後述の category count 合計と一致を実測） |
+| `0x10` | u32[18] | category descriptor への索引内 offset（`0x70, 0x80, ... 0x180`・stride 0x10） |
+| `0x58` | char[] | 参照先ファイル名 `hk_b.bin` + NUL。`0x58..0x6F` は 0 パディング |
+
+## 2. category descriptor 表（`0x70` から 18 件・stride 0x10）
+
+```c
+struct farc_category_descriptor {   // 16 bytes
+    char tag[4];      // GICH / GIOB / ...
+    uint32_t block_off;   // hk_i.idx 内の category block offset
+    uint32_t block_size;  // block の byte 数 = 16 + entry_count * 8
+    uint32_t zero;        // 全 18 件で 0 を実測
+};
+```
+
+- `block_size == 16 + entry_count * 8` が 18 カテゴリ全てで成立（ツールで `size_check=OK`）。
+- block は `block_off` 昇順で **隙間なく連続**（`0x190` から `0x1a18` まで gap 0）。
+- 索引末尾 `0x1a18..0x1a20` に `{0, 0}` の 8 バイト終端レコードが 1 件ある（どの block にも属さない）。
+
+## 3. category block
+
+```c
+struct farc_category_block {
+    char     tag[4];          // descriptor の tag と同一（実測一致）
+    uint32_t entry_count;
+    uint32_t region_start;    // hk_b.bin 上のこのカテゴリ領域の開始 offset
+    uint32_t region_span;     // 領域 byte 数
+    struct { uint32_t data_offset; uint32_t data_size; } entries[entry_count];
+};
+```
+
+- `entries[i].data_offset` / `data_size` は **hk_b.bin 内の byte offset / byte 数**。
+- `region_start + region_span` は次カテゴリの `region_start` と一致（空カテゴリは `region_start = 0`・`span = 0` で領域を占めない）。
+- 全カテゴリの領域は hk_b.bin を先頭から末尾まで隙間なく覆う。最終領域終端 `0x24706800` は hk_b.bin のファイルサイズと一致。
+
+## 4. 18 カテゴリと hk_b.bin 領域（実測）
+
+| # | tag | entry_count | hk_b.bin 領域 | span |
+|---|---|---|---|---|
+| 0 | `GICH` | 385 | `0x00000000 .. 0x03896800` | 0x3896800 |
+| 1 | `GIOB` | 0 | （空） | 0 |
+| 2 | `GIBG` | 72 | `0x03896800 .. 0x04c0e800` | 0x1378000 |
+| 3 | `GICP` | 146 | `0x04c0e800 .. 0x06211000` | 0x1602800 |
+| 4 | `GIOT` | 4 | `0x06211000 .. 0x073c2800` | 0x11b1800 |
+| 5 | `GIFT` | 2 | `0x073c2800 .. 0x07483800` | 0xc1000 |
+| 6 | `GICN` | 0 | （空） | 0 |
+| 7 | `GIBU` | 0 | （空） | 0 |
+| 8 | `GISY` | 4 | `0x07483800 .. 0x074b0800` | 0x2d000 |
+| 9 | `GIS2` | 92 | `0x074b0800 .. 0x07608800` | 0x158000 |
+| 10 | `GIS1` | 0 | （空） | 0 |
+| 11 | `GIIT` | 0 | （空） | 0 |
+| 12 | `GIMS` | 0 | （空） | 0 |
+| 13 | `GIEF` | 0 | （空） | 0 |
+| 14 | `GIET` | 0 | （空） | 0 |
+| 15 | `GIBM` | 21 | `0x07608800 .. 0x23b48800` | 0x1c540000 |
+| 16 | `GIVC` | 20 | `0x23b48800 .. 0x2461c000` | 0xad3800 |
+| 17 | `GISE` | 3 | `0x2461c000 .. 0x24706800` | 0xea800 |
+
+entry_count 合計 = 749 = ヘッダ `0x0C` の宣言値と一致。
+
+## 5. entry 配置のパディング規則（確定）
+
+カテゴリ内で entry は `entries[0]` から順に並び、次 entry の開始は **前 entry の終端を 0x800（2048 bytes）切り上げ**した位置である。
+
+- 全カテゴリで `gap_rule` の `other = 0`、つまり 0x800 境界以外へのギャップは 1 件も無い（`exact`＝隙間なし、`2048`＝0x800 丸め）。
+- 例: `GIBG` entry6 以降は全て `delta = 0x750`（前終端 0x…8b0 → 0x…9000 ではなく 0x…6000 へ 0x800 丸め）。`GICG` 系では `delta` が 0x700 台に分布するが、全て次位 0x800 境界へ一致する。
+- カテゴリ領域終端（`region_start + region_span`）も 0x800 境界。最終 entry の終端と領域終端の差（`END_GAP`）は 0x750 / 0x520 などで、これは末尾の 0x800 パディングである。
+
+抽出規則:
+
+```
+payload(entry) = hk_b.bin[ data_offset : data_offset + data_size ]
+次 entry 開始  = align_up(data_offset + data_size, 0x800)
+```
+
+- `data_size` はパディングを含まない payload 実長。
+- 圧縮の有無はこの規則では決定していない（`data_size` と payload magic の関係は §7）。
+
+## 6. 再実行手順
+
+```
+python tools/analysis/r006/hk_idx_structure.py --out scratch/hk_idx_structure.txt --tsv scratch/hk_idx_entries.tsv
+```
+
+- 出力: 構造検証レポート（`size_check` / `gap_rule` / `region_end_check`）と全 749 entry の TSV（`category_index`・`category_tag`・`record_index`・`data_offset`・`size`）。
+- payload magic 照合を行う場合（hk_b.bin を ISO から取り出したファイルを引数で渡す。ISO 直読みはしない）:
+
+```
+python tools/analysis/r006/hk_idx_structure.py --bin scratch/extracted/hk_b.bin --out scratch/hk_idx_structure.txt --tsv scratch/hk_idx_entries.tsv
+```
+
+- 索引の生 word 確認: `docs/ai/tmp/hk_idx_raw_dump.py`・`docs/ai/tmp/hk_idx_block_words.py`（使い捨て・archive 対象）。
+
+## 7. 確定していない事項
+
+- **アセット ID と (category, entry index) の対応**。索引は ID を持たず、ELF 側の `GIBM"V` テーブル（asset id `0x2711`..`0x2726`）と GIBM entry 21 件の対応は件数一致以上の根拠が無い（`docs/ai/tasks/2026-11-26-r006-asset-formats.md` §R006 asset dynamic entry）。
+- **カテゴリタグの意味**。`GICH` / `GIBG` / `GICP` / `GIS2` などが何を指すかは命令列側で未確定。空カテゴリ 8 件の用途も未確定。
+- **圧縮の有無**。`data_size` と payload magic の関係、0x800 パディングが圧縮ブロック境界かアラインメントのみかは未確定。
+- **nested FARC の child 配置規則**（`GIRP` / `GIRT` / `GIRA` / `GISV` の offset/size/flags の意味）は未確定。
+- **EE 側が索引をどの経路で要求するか**（`hk_i.idx` の category/entry を RPC 要求へ変換するコード経路）は未特定。entry block table `0x35D700` は category 0..1・entry 0 のみで使用されており、この 749 entry 対応表ではないことを実測で確認済み。
+
+## 8. 関連
+
+- `docs/ai/tasks/2026-11-26-r006-asset-formats.md`（payload ヘッダ観測・GIBM 解析経緯）
+- `docs/ai/reference/hokuto-data-sources.md`（出典）
+- `docs/ai/reference/external-input-paths.md`（ISO パス・抽出物の置き場）
+- `docs/ai/known-issues/KI-20261126-04-hokuto-asset-filenames-missing.md`（ファイル名が存在しない問題）

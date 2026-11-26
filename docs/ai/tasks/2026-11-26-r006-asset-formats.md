@@ -1,8 +1,8 @@
 # R006 アセット形式の調査
 
-**Status**: 進行中
+**Status**: 進行中（索引レイアウト確定）
 **Date**: 2026-11-26
-**Next Action**: RPC 初期化 (func_106650=sceSifSetRpcQueue 候補, cid 0x80011300/0x8001131C/0x8001131E)、entry block 0x35D700 布局、func_11A548=memcpy を確定。0x35D700 は hk_i.idx 18 category 対応表でないと否証。次は hk_i.idx category/entry を読む経路と packet 0x360280 field を IOP 側 IRX と照合。runtime 変更は不要。
+**Next Action**: 次: PALH / TEXH leaf header を全 entry へ適用して field 仕様を確定し例外を記録（nested FARC child GIRP/GIRT/GIRA/GISV の offset/size/flags 意味を含む）。並行して GIBM 21 entry の consumer 経路（ELF 側 GIBM V テーブルと hk_b.bin 領域 0x7608800..0x23b48800 の接続）を docs/static で追跡。EE 側 749 entry を RPC 要求へ変換する経路は sub_00299380 packet 0x360280 field 解析から続ける。runtime 変更は不要
 
 ## 意図 / 背景
 
@@ -338,7 +338,22 @@
 - ArcSys の 2D 格闘は独自アーカイブ形式を使う傾向（一般論）。本タイトルのアーカイブ形式は ISO 実測まで不明。
 - 独自圧縮形式の有無（仕様書の未確定事項）は未解決。
 
+### hk_i.idx 索引レイアウトと hk_b.bin 配置規則の確定（2026-11-27）
+
+- 正典: `docs/ai/reference/hk-idx-container-layout.md`。恒久ツール: `tools/analysis/r006/hk_idx_structure.py`（検証レポートと全 749 entry TSV を出力）。
+- 索引レイアウト（実測で確定）: `0x00 "FARC"` / `0x04 version=1` / `0x08 category_count=18` / `0x0C payload 総数=749` / `0x10 u32[18]` descriptor ポインタ（`0x70..0x180`・stride 0x10）/ `0x58 "hk_b.bin"` + NUL（`0x58..0x6F` は 0）。
+- descriptor = `{ char tag[4]; u32 block_off; u32 block_size; u32 zero }`。`block_size == 16 + entry_count*8` が 18 カテゴリ全てで成立。block は `0x190..0x1a18` に隙間なく連続。索引末尾 `0x1a18..0x1a20` に `{0,0}` 終端レコード 1 件。
+- category block = `{ tag; u32 entry_count; u32 region_start; u32 region_span; {u32 data_offset; u32 data_size} × entry_count }`。`region_start/region_span` は hk_b.bin 上のそのカテゴリ領域。全カテゴリ領域が hk_b.bin を先頭から末尾まで覆い、最終終端 `0x24706800` はファイルサイズ 611,346,432 と一致。
+- entry 配置規則（確定）: 次 entry 開始 = `align_up(data_offset + data_size, 0x800)`。全カテゴリで 0x800 境界以外へのギャップは 0 件（`gap_rule.other = 0`）。カテゴリ領域終端も 0x800 境界で、最終 entry 終端との差 0x520〜0x750 は末尾パディング。
+- カテゴリ領域（hk_b.bin）: `GICH 0..0x3896800` / `GIBG 0x3896800..0x4c0e800` / `GICP 0x4c0e800..0x6211000` / `GIOT 0x6211000..0x73c2800` / `GIFT 0x73c2800..0x7483800` / `GISY 0x7483800..0x74b0800` / `GIS2 0x74b0800..0x7608800` / `GIBM 0x7608800..0x23b48800` / `GIVC 0x23b48800..0x2461c000` / `GISE 0x2461c000..0x24706800`。空カテゴリ 8 件（GIOB / GICN / GIBU / GIS1 / GIIT / GIMS / GIEF / GIET）は `region_start=0`・`span=0`。
+- entry_count 合計 749 はヘッダ宣言値と一致。GIBM は 21 entry で領域 `0x1c540000`（474 MB 級）を占める。
+- 未確定（本工程で埋めない）: アセット ID と (category, entry) の対応、カテゴリタグの意味、圧縮の有無、nested FARC child の field 意味、索引 749 entry を RPC 要求へ変換する EE 側経路。
+- 前工程までの仮説の訂正: `hk_i.idx` の category を `0x10` 表から `{tag, count, records}` block として読んでいた解釈は不正確で、実際は `0x10` 表は 16-byte descriptor 表へのポインタ。旧 `tools/analysis/r006/hk_asset_index.py` は descriptor 表を block と取り違えて records を読んでいる（今後の参照は `hk_idx_structure.py` を正典とする）。
+
 ## Verification
+
+- 2026-11-27 `python tools\analysis\r006\hk_idx_structure.py --out scratch\hk_idx_structure.txt --tsv scratch\hk_idx_entries.tsv` → 18 カテゴリ全て `size_check=OK`、`gap_rule.other=0`、`total_entries=749` / `match=True`。出力 `scratch\hk_idx_structure.txt`・`scratch\hk_idx_entries.tsv`。
+- 索引の生 word 確認: `python docs\ai\tmp\hk_idx_raw_dump.py` → `scratch\hk_idx_raw_dump.txt`、`python docs\ai\tmp\hk_idx_block_words.py` → `scratch\hk_idx_block_words.txt`（GISE / GIBM / GIOT / GICH block の word 配置から `{tag, count, region, entries}` 構造を特定）。
 
 - `joacolns/psretrox`（および fork）の README で「paused / not under active development」と機能一覧を確認。報道（gamersky 2025-04）で進捗約 8% を確認。
 - `docs\ai\tmp\pycdlib_probe.py` で ISO 内ファイル一覧とサイズを取得。

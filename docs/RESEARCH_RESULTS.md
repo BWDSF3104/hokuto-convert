@@ -93,9 +93,9 @@ PS2Recomp 経路の blocker は KI-20261126-02 に列挙。Phase 08 の 5 試験
 | 項目 | 状態 |
 |---|---|
 | PS2Recomp の対象ゲーム対応率 | L1 decode failures 0。8 関数除外後 unhandled 0。L2 `ps2x_tests` 523/523。L3 は boot/IOP/GS/CD 検索到達。残存 blocker は 1 件: **heap 確保失敗による record manager 未生成**（KI-20261126-13 / KI-20261126-14 / KI-20261127-15。直接原因はゲスト dlmalloc `malloc` `0x119CB8` と `sys_alloc` `0x119A60` が `ps2_stubs::malloc_r` / `malloc_extend_top` へ差し替えられ、ゲストの `sbrk` / syscall `EndOfHeap` が一度も実行されないまま移植側 `allocateGuestBlockLocked` の空きブロック不足で 0 を返すこと。住所正典 `docs/ai/reference/guest-heap-allocator-layout.md` §10、原因資料 `docs/ai/decisions/2026-11-27-r010-malloc-stub-guest-heap-ceiling.md`）。`guest-branch Return target=0x0`（KI-20261126-08）は callback / syscall stub の正常 sentinel として解決済みで blocker ではない |
-| ISO 内独自圧縮形式 | `FARC` 索引と nested `FARC` を確認。圧縮有無は未確定 |
+| ISO 内独自圧縮形式 | `FARC` version 1 索引と nested `FARC` を確認。索引レイアウトと hk_b.bin の entry 配置規則（0x800 パディング）は確定（`docs/ai/reference/hk-idx-container-layout.md`）。圧縮の有無は未確定 |
 | PS2 版と AC 版のコード／データ共通性 | 未検証（Demul 比較必要） |
-| 素材抽出可能性 | 索引と一部ヘッダを解析済み。完全抽出仕様は未確定 |
+| 素材抽出可能性 | **索引経由の全 749 entry の offset / size が確定し、抽出規則は再現可能**（`tools/analysis/r006/hk_idx_structure.py`）。payload 形式の内訳（GIBM・nested FARC child の field 意味）とアセット ID 対応は未確定 |
 | ゲーム状態の完全保存可能性 | 原理的には可の兆し（runtime が状態を明示保持）だが未検証 |
 | GGPO 導入時の改修量 | 未見積り（KI-20261126-02 の修正量に依存） |
 | 高画質化 AI モデル | 未選定（Phase 07） |
