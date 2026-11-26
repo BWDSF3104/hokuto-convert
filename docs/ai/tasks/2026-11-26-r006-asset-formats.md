@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: GIBM entry0 stride 256-byte block の negative/positive 交互 pattern を確認。次は全 entry で block boundary 統計と count=4 の意味を docs/static で評価する。
+**Next Action**: GIBM block stats では全 entry 共通 stride boundary を確定できず。次は entry 6/7/19/20 の zero-heavy block を hexdump し、header/table 候補を docs/static で評価する。
 
 ## 意図 / 背景
 
@@ -80,6 +80,7 @@
   - `docs\ai\tmp\hk_elf_gibm_table_hexdump.py` で ELF `GIBM"V` テーブル 25 件の 16-byte record を hexdump した。record shape は `u16 entry_index`, `u16 asset_id`, `4-byte tag GIBM`, `u16 subtype 0x5622`, `u16 zero`, `u32 count=4`。entry_index は 0..24 だが asset_id は `0x2724`, `0x2711`..`0x2721`, duplicate `0x2719`/`0x2721`/`0x2723`/`0x2724`, missing `0x2722` を含む。
   - 現在の解釈: ELF テーブルの 25 行は index entry 21 件そのものではなく、同一 asset id を複数回参照する table row の可能性が高い。`count=4` は各 asset 内の subtable/frame/field 数候補だが、payload 側の 4 分割は未確認。
   - `docs\ai\tmp\hk_gibm_entry0_stride512.py` で entry 0 先頭 4096 bytes を stride 512 bytes と stride 256 bytes で分割した。stride 256 bytes では `0,0,-3,-30,...` の後に `987,1034,...`、`0,1,9,3,...` の後に `202,210,...` のように negative/positive 128-short block が交互に並ぶ sample がある。256-byte block が channel/frame boundary である可能性が上がったが、header 有無と field 意味は未確定。
+  - `docs\ai\tmp\hk_gibm_block_stats.py` で entry 1..20 の最大 4 MiB sample について stride 64/128/256/512 shorts の block 先頭 zero 数と sign changes を集計した。結果は `scratch\hk_gibm_block_stats.txt`。entry 6/7/19/20 では block 先頭 zero が相対的に多いが、entry 1..5/9..18 では stride 128/256/512 の block 先頭 zero が少ない。stride 256-byte boundary を全 entry で支持する決定的証拠にはならなかった。
 
 ### 実測（全 entry magic 集計・2026-11-26）
 
@@ -201,6 +202,7 @@
 - `docs\ai\tmp\hk_gibm_stride4.py` で entry 1/2/10/20 の stride 4/8/16/32/64/128/256/512/1024 same 数と groups4 を確認。合格: `scratch\hk_gibm_stride4.txt` に stride 4 same 数と 4 shorts group sample を保存。stride 4 は frame 境界候補として stride 16 より高いが確定には弱い。entry size がすべて 512 bytes の倍数であることを確認。
 - `docs\ai\tmp\hk_elf_gibm_table_hexdump.py` で ELF `GIBM"V` テーブル 25 件を hexdump。合格: `scratch\hk_elf_gibm_table_hexdump.txt` に 16-byte record shape と duplicate/missing asset id を保存。失敗点: `count=4` の payload 内意味は未確認。
 - `docs\ai\tmp\hk_gibm_entry0_stride512.py` で entry 0 先頭 4096 bytes を stride 512/256 bytes で dump。合格: `scratch\hk_gibm_entry0_stride512.txt` に block 先頭 8 shorts を保存。失敗点: 256-byte block が frame/channel boundary である最終確認は未実施。
+- `docs\ai\tmp\hk_gibm_block_stats.py` で entry 1..20 の最大 4 MiB sample の stride 64/128/256/512 shorts を集計。合格: `scratch\hk_gibm_block_stats.txt` に block 数、first_zero、sign_changes を保存。失敗点: 全 entry で frame boundary を支持する stride は決定的でない。
 - 現在の解釈: `GIBM` は audio ではなく、ELF 型テーブルの subtype `"V` と signed 16-bit 配列の形状から vector/motion/curve 系 asset の可能性が高い。frame/field 構造は未確定。
 - `docs\ai\tmp\hk_vagp_top_category_full.py` で 2187 headers の full category mapping を生成。合格: `scratch\hk_vagp_top_category_full.txt` に全 mapping を保存。`GISE` は 134 headers、`GIBM` は 0 headers。
 - `GISE` sample: `GISE:17:1:0x2461c000/659456` に 126 headers、`GISE:17:0:0x2461c000/960512` に 8 headers。名前は `click.aif`、`decide1.aif`、`aa.aif`、`coin.aif`、`bonus.aif`、`swing1.aif`、`hit1.aif`、`guard1.aif`、`dash1.aif`、`boost.aif`、`pow_aura.aif`、`aura_max.aif`、`NA2_NUM00.wav`、`NA2_NAME_KN.wav`、`OP_NASE_VolUp2.w` など UI/system audio。
