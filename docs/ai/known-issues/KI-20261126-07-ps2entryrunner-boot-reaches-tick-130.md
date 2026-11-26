@@ -103,10 +103,12 @@ line 2619: [EeScheduler:missing-target] thread=1 entry=0x100008 branch_pc=0x28e5
 - `target=0x297FE0` の直接 `[dispatch:watch-call]` は run22 にも出ない。callback 登録と trace 経由の到達は確認できたが、invocation queue から `sub_00297FE0` に入る瞬間のログは追加していない。
 - callback 側の `sub_00297FE0` return が `target=0x6` になった場合、`guest-branch:missing-target` は 16 件上限に達した後だとログされない。run22 では `source=0x298050 target=0x6` を直接確認できていない。
 - `SetupThread(stack=-1, size=0x10000)` の exclusion が main stack の下側ではなく上側 `[0x1FF0000,0x2000000]` を除外している点は静的確認だが、これが callback stack overlap の直接原因であることは追加ログでの最終確認が望ましい。
+- 静的コード確認: `scratch\vendor\PS2Recomp\ps2xRuntime\src\lib\Kernel\Syscalls\System.cpp` の `SetupThread` は `stack=-1` で `sp=PS2_RAM_SIZE-stackSize=0x1FF0000` にし、`excludeAsyncCallbackStackRange(0x1FF0000,0x2000000)` を呼ぶ。`scratch\vendor\PS2Recomp\ps2xRuntime\src\lib\ps2_runtime.cpp` の `reserveAsyncCallbackStack` は `m_asyncCallbackStackTop` から `0x4000` を確保して `top-0x10` を返すため、callback invocation `$sp` が `0x1FEFFF0` になり main stack の下側使用領域と重なる。
 
 ## 暫定方針
 
 - 第一候補は async callback stack の隔離。`SetupThread(stack=-1, size=0x10000)` では main `$sp` が `0x1FF0000` になり、main stack は下側へ伸びる。一方 `excludeAsyncCallbackStackRange` は `0x1FF0000..0x2000000` を除外し、callback stack top は `0x1FEFFF0` になる。このため callback frame が main frame の保存 `$ra` 領域と重なる。
 - 次は `SetupThread` / `excludeAsyncCallbackStackRange` / `reserveAsyncCallbackStack` の範囲指定を評価し、callback stack を main stack の予約領域の下側へ移す案、または callback 実行中に main 側の保存 `$ra` 領域を保護する案を比較する。実装着手は明示的な指示が必要。
+- 候補評価: `stack=-1` の main stack 予約が `[sp-stackSize, sp)` ではなく `[sp, sp+stackSize)` として扱われている点が疑わしい。callback stack を main stack の実際の使用領域の下側へ移すなら、`SetupThread` 側の exclusion を `sp-stackSize..sp` にするか、`reserveAsyncCallbackStack` の floor/top を main stack 予約の下側へ設定する案が考えられる。ただし PS2 SDK の `SetupThread` 意味論と crt0 の stack 配置を先に確認する必要がある。
 - `sub_00297FE0` への dynamic entry 特定は従来どおり続ける。ただし run22 では `sub_00292250` の frame overlap 自体が main thread 失敗の直接原因として強い。
 - invalid 0xFF path 置換は暫定回避であり、本来の path 生成が失敗している原因を別途解析する。

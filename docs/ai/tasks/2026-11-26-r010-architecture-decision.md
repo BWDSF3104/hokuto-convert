@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: G1 blocker の callback stack overlap 候補を解消できるか評価し、R006 asset semantics を続ける。Phase 06 は明示的な実装開始指示まで進めない。
+**Next Action**: G1 blocker の callback stack overlap 候補は exclusion 方向の不一致として静的評価した。次は PS2 SDK/crt0 の stack 意味論を確認し、R006 GIBM frame/field 構造を続ける。Phase 06 は明示的な実装開始指示まで進めない。
 
 ## 意図 / 背景
 
@@ -44,6 +44,7 @@
 ### 現状のゲート進捗（2026-11-26）
 
 - G1: 未達。decode failures 0 は達成。`ps2EntryRunner` は tick 130 まで frame upload するが、callback stack overlap 候補による saved `$ra` 破損で対戦画面到達には未達。
+- G1 blocker 候補評価: `SetupThread(stack=-1, size=0x10000)` が main `$sp=0x1FF0000` を作りつつ callback exclusion を上側 `[0x1FF0000,0x2000000]` に置いているため、callback invocation stack `0x1FEFFF0` が main stack の下側使用領域と重なる。隔離案は exclusion を main stack 予約の下側へ移す方向だが、PS2 SDK/crt0 の stack 意味論確認と実装承認が前提。
 - G2: 未実施。PCSX2 未導入・フレーム比較未実施。
 - G3: 未実施。決定論性 5 試験未実施。
 - G4: 未実施。PCSX2 save state 一致性未検証。

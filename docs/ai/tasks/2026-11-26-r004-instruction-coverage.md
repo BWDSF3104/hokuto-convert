@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: run22 callback stack overlap 候補について、callback invocation queue から sub_00297FE0 へ入る直接ログと SetupThread/callback stack top の確認ログを追加できるか評価する。runtime 変更は明示的な実装開始指示まで行わない。
+**Next Action**: run22 callback stack overlap 候補は exclusion 方向の不一致として静的評価した。次は PS2 SDK/crt0 の stack 意味論を確認し、追加ログ案を評価する。runtime 変更は明示的な実装開始指示まで行わない。
 
 ## 意図 / 背景
 
