@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: callback 未実行仮説は否証済み。pump thread (entry 0x29D7B0, CreateThread@sub_0029B640) は実行され gp[-0x7AA8] は 0→1。hang の一段上流は func_1CEC50@0x1231d4 が呼ぶ func_11F530(0x3E0)=func_11F210(0x3E0,0x20) の返り値 0 で manager 未生成、NULL manager を sub_00122F10→func_1CE770 が辿り sub_001CDD40 で循環。次は func_11F210 の確保失敗条件と heap 制御 block 0x3088DC/0x3088EC の初期化元を docs/static で特定。
+**Next Action**: heap 確保失敗の連鎖を dlmalloc まで特定: func_11F210 失敗条件は free list head [0x3088EC]==0、arena base [0x3088D0]==0、func_119CB8(nb=0x1700040) が sys_alloc/hbrk/sbrk へ到達せず 0 を返す。移植側 SetupHeap は size=0xFFFFFFFF を kDefaultGuestHeapEnd=0x1F00000 に丸め、要求終端 0x1FB1100 を収容できない。次は dlmalloc top [0x2C81E0]/top size [0x2C81DC] と func_11A7C0 到達を診断し、System.cpp:575-587 の上限を PS2_RAM_SIZE 基準にする修正案の実効性を検証。修正は別途判断。
 
 ## 意図 / 背景
 
@@ -86,6 +86,18 @@
   - hang 直前: `sub_00122F10`（caller `sub_001234D0@0x123528`）→ `func_1CE770`（dirty flush）が NULL manager の `+0xDC` / `+0xE0` を読み `rec=0x380` を得る。
 - 未解決: `func_11F210` が 0 を返す条件（heap 制御 block `0x3088DC` / `0x3088EC` の初期化状態）、`rec=0x380` の出所 offset。
 - 変更禁止事項は維持: 初期化順序変更・callback 強制実行・loop 回避・guest 生成物変更は未実施。
+
+### R010 heap 確保失敗の根本原因特定（2026-11-26）
+
+- 修正判断資料: `docs/ai/decisions/2026-11-26-r010-heap-alloc-failure-cause.md`。原因特定まで実施し、修正は未実施。
+- 確定した連鎖: `sub_001CEC50 → func_11F530(0x3E0) → func_11F210` 失敗（free list head `[0x3088EC] == 0`）← arena base `[0x3088D0] == 0` ← `func_11F570` の arena 要求 `0x1700000` が `func_28FF40 → func_119830 → func_119858 → func_119CB8(nb=0x1700040)` で 0 を返した。`sys_alloc`（`func_119A60`）/ `func_11C270` / guest `sbrk`（`func_102E60`）には到達していない。
+- `func_11F210` の確保アルゴリズムと失敗条件を静的に確定（free list head 0 → 即失敗、`0x11f498` で OOM 報告 `func_11EB00` / `func_105448` / `func_27EE10`）。heap 制御 block の各 field（`0x3088D0` base / `0x3088D4` end / `0x3088D8` size / `0x3088DC` used / `0x3088E8,EC,F0` free list / `0x3088F4,F8,FC` used list）と初期化元 `func_11F570` を確定。
+- 初期化経路は原本どおりと確定: `sub_00123020` の `0x123020-0x1231e4` は直線列で `0x1230b4 jal func_120210`（heap init）を飛ばす分岐が無い。
+- 移植側の不一致: `SetupHeap(0x39B100, 0xFFFFFFFF)` に対し `Kernel/Syscalls/System.cpp:575-587` が `kDefaultGuestHeapEnd = 0x01F00000` 固定。ゲームの要求終端 `0x39B100 + 0x530000 + 0x1700000 = 0x1FB1100` を収容できない（PS2 本来 32 MB = 0x2000000 なら収まる）。`configureGuestHeap` は `m_guestHeapEnd = base`（サイズ 0）で設定。
+- guest `sbrk`（`sub_00102E60`）は cursor `[0x2C4B0C]`（ELF 初期値 `0x39B100`）+ 要求 > `EndOfHeap()` で `-1` を返す。今回は未実行。
+- 分類: A（初期化未実行）= 否。B（領域設定の誤り）= 該当箇所あり。C（管理構造の不整合）= 候補（dlmalloc top が bins sentinel サイズ 0）。D（移植側と PS2 の差異）= 確定寄りの候補。E（メモリ不足）= D と表裏。dlmalloc 内部の最終分岐は未確定。
+- 修正案（未実施）: `SetupHeap` の `size == 0xFFFFFFFF` を RAM 末尾までとして扱い上限を `PS2_RAM_SIZE` 基準にする（`System.cpp:575-587` の 1 箇所）。実施は別途判断。
+- 検証（run30〜run33）: 診断ログ `scratch\ps2EntryRunner_run30_heap.txt` / `run31_sbrk.txt` / `run32_chain.txt` / `run33_unlock.txt`。合格: `[r010:heap-init] want=0x1700000` 実行確認、`[r010:arena] size=0x1700000` 確認、`[r010:dlmalloc] nb=0x1700040` 確認、`sys-alloc`/`hbrk`/`sbrk` 0 件確認、`[r010:alloc-fail]` の `heapBase=0x0 freeHead=0x0 freeCount=1 used=0x0` 確認。失敗点: dlmalloc 内部の分岐と top 実行時値は未観測。
 
 ### 技術スタックの暫定確定（R001 実測に基づく是正）
 

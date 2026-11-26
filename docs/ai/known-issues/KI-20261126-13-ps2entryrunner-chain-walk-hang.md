@@ -1,6 +1,6 @@
 # KI-20261126-13: ps2EntryRunner で main thread が sub_001CDD40 の chain walk から抜けない
 
-**Status**: Open（直接原因と一段上流を特定済み: `func_11F530(0x3E0)` が 0 を返し record manager が未生成 → NULL manager を `sub_001CDD40` が辿る。callback 未実行仮説は否証済み。残る未確定は確保失敗の理由）
+**Status**: Open（heap 確保失敗の連鎖を dlmalloc 呼び出しまで特定済み。残る未確定は dlmalloc が `sys_alloc` 前に 0 を返す内部分岐と移植側 heap 上限 `0x1F00000` の寄与）
 **Date**: 2026-11-26
 **Related**: `docs/ai/known-issues/KI-20261126-08-ps2entryrunner-return-target-zero.md`, `docs/ai/decisions/2026-11-26-r010-callback-stack-isolation-experiment.md`, `docs/ai/tasks/2026-11-26-r010-architecture-decision.md`, `docs/ai/tasks/2026-11-26-r006-asset-formats.md`
 
@@ -141,13 +141,26 @@ caller: `sub_001CDC80`（`0x1cdcd0`, `0x1cdd14`）、`sub_001CE960`（`0x1cea44`
 - `func_11F530(size)` は `func_11F210(size, 0x20)` の tail call。`sub_0011F210` は確保失敗時に `$s0 = 0` のまま `0x11f4a0` 側（`func_11EB00` / `func_105448` / `func_27EE10(0,1)`）へ進んで 0 を返す。
 - hang 直前の trace は `pc=0x11fe18 ra=0x122f88` → `pc=0x1ce77c ra=0x122f90`。つまり `sub_00122F10`（caller は `sub_001234D0` の `0x123528`）が `func_1CE770`（dirty list flush）を呼び、NULL manager の `+0xDC` / `+0xE0` を読んで `rec=0x380` という不正な record pointer を得ている。
 
+## heap 確保失敗の根本原因（2026-11-26・run30〜run33）
+
+詳細と修正案は `docs/ai/decisions/2026-11-26-r010-heap-alloc-failure-cause.md`。
+
+- 連鎖: `sub_001CEC50 → func_11F530(0x3E0) → func_11F210` が失敗 → 理由は free list head `[0x3088EC] == 0` → 理由は arena base `[0x3088D0] == 0` → 理由は `func_11F570` の arena 要求 `0x1700000` が `func_28FF40 → func_119830 → func_119858 → func_119CB8(nb=0x1700040)` で 0 を返したが、**`sys_alloc`（`func_119A60`）・`func_11C270`・guest `sbrk`（`func_102E60`）へ到達していない**。
+- `func_11F210` の失敗条件を静的に確定: `[0x3088EC]`（free list head）が 0 なら即失敗（`0x11f278`）。それ以外は `needed = align_pad(size)+pad+0x20` を収容できる free ブロックを探す。失敗時は `0x11f498 → func_11EB00`（残容量 `[0x3088D8]-[0x3088DC]`）→ `func_105448`（書式 `0x2EFBF0`）→ `func_27EE10(0,1)` の OOM 報告。
+- heap 制御 block: `0x3088D0` base / `0x3088D4` end / `0x3088D8` size / `0x3088DC` 確保済み / `0x3088E8,EC,F0` free list `{tail,head,count}` / `0x3088F4,F8,FC` 確保済み list。`func_11F570` は arena 返り値の NULL 検査をせず、返り値 0 のまま「アドレス 0 のブロック」を free list に登録する（`freeCount=1` かつ `freeHead=0` の実測と一致）。
+- 初期化順序は原本どおり: `sub_00123020` の `0x123020-0x1231e4` は直線列で `0x1230b4 jal func_120210`（heap init）を飛ばす分岐が無い。`func_1CEC50` は `0x1231d4`。
+- guest `sbrk`（`sub_00102E60`）は cursor `[0x2C4B0C]`（ELF 初期値 `0x39B100`）に要求を足した値が syscall `0x3E EndOfHeap` の返り値を超えると `-1` を返す。移植側 `EndOfHeap` は `guestHeapLimit()` を返す。
+- 移植側の欠陥候補: `SetupHeap(0x39B100, 0xFFFFFFFF)` に対し `System.cpp:575-587` が `kDefaultGuestHeapEnd = 0x01F00000` 固定で上限を決定。ゲームの要求終端は `0x39B100 + 0x530000 + 0x1700000 = 0x1FB1100` で **0x1F00000 より 0xB1100 大きい**。PS2 本来の 32 MB 環境（0x2000000）なら収まる。ただし今回は `sbrk` 自体が未実行なので、これは同一経路上の 2 番目の欠陥であり直接トリガーではない。
+- dlmalloc 静的状態（ELF `.data` @ `0x2C7ED8`）: `[0x2C81C8]=0x2C7ED8`、bins 自己リンク `0x2C81D8`、`[0x2C81E0]=0x2C81D8`、`[0x2C81DC]=0`、`[0x2C85F0]=0xFFFFFFFF`。
+- 未確定: `func_119CB8` が `nb=0x1700040` で `sys_alloc` 前に 0 を返す分岐。`nb=0x530040` では memalign 側 `0x1199dc` まで到達しており失敗はサイズ依存。`[0x2C81E0]`（top）と `[0x2C81DC]`（top size）の実行時値は未観測。
+
 ## 判断
 
 - 直接原因は確定: **`gp-0x7BB0` の record manager pointer が NULL のまま `sub_001CDD40` の predecessor search が実行され、`-1` ガードがないため `idx=0` で無限循環している**。
-- その一段上流も確定: **`sub_001CEC50` 内の `func_11F530(0x3E0)`（= `func_11F210(0x3E0, 0x20)`）が 0 を返し、`sub_001CEC50` に NULL 検査が無いため manager が生成されない**。確保失敗の理由（heap 枯渇 / free list 空）は未特定。
+- その一段上流も確定: **`sub_001CEC50` 内の `func_11F530(0x3E0)`（= `func_11F210(0x3E0, 0x20)`）が 0 を返し、`sub_001CEC50` に NULL 検査が無いため manager が生成されない**。`func_11F210` が 0 を返す条件は確定済みで、free list head `[0x3088EC] == 0`（arena base `[0x3088D0] == 0`）のケース。
 - 否証した仮説: 「completion callback `0x27F5D0` が実行されないため `gp[-0x7AA8]` が 0 のまま」という仮説。実測で callback は実行され flag は 1 になっている。`sub_0027F8E0` の retry loop も hang の直接原因ではない（hang 時点に未処理要求は無い）。
 - 「原本の初期化順序の不具合」ではない: `func_1CEC50` は呼ばれており、`sub_0028A190`（destroy + create）も実行痕跡が無い（`[r010:mgr-destroy]` は 0 件）。
-- 未解決: `func_11F210` が 0 を返す条件（heap 制御 block `0x3088DC` / `0x3088EC` 周辺の状態、`SetupHeap`/`EndOfHeap` 相当の初期化状態）、および `rec=0x380` が NULL manager のどの offset から読まれるかの特定。
+- 未解決: `func_119CB8`（dlmalloc malloc）が `nb=0x1700040` で `sys_alloc`（`func_119A60`）へ進む前に 0 を返す内部分岐、dlmalloc の top（`[0x2C81E0]`）と top size（`[0x2C81DC]`）の実行時値、移植側 heap 上限 `0x1F00000` とゲーム要求終端 `0x1FB1100` の不一致が直接トリガーかどうか、`rec=0x380` が NULL manager のどの offset から読まれるか。
 
 ## 次の調査候補
 
