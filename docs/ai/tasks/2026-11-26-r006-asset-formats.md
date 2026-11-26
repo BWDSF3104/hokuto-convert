@@ -457,6 +457,14 @@
 
 - 2026-11-27 IOP 側走査: `python tools\analysis\r006\iop_rpc_cid_scan.py --target scratch\extracted\modules_module.pak --target scratch\extracted\modules_ioprp310.img` → CID 即値 0 件。`module.pak` は ELF・IRX 名一覧、`ioprp310.img` は非 ELF・FILEIO/LOADFILE 系文字列。出力 `scratch\r006_iop_rpc_cid_scan.txt`
 
+### request packet `0x360280` の field 仕様を命令列で確定（2026-11-27）
+
+- `sub_00299380($a0=request object, $a1=dest, $a2=dest+0x80)` が packet へ書く順序を実測: `+0x00←object+0x00`、`+0x04←object+0x04`、`+0x08←object+0x08`（entry index）、`+0x0C←object+0x0C`、`+0x10←object+0x10`、`+0x14..0x23←object+0x14..0x23`（lbu/sb の byte copy loop）、`+0x28←$a1`（dest）、`+0x2C←$a2`（dest+0x80）。
+- RPC 呼び出しは send / recv とも 0x90 (144) bytes で同一バッファを両用に使用。cid は `0x80011301` / `0x80011303` / `0x80011305`。前提として flag `0x2E70F0` と semaphore `0x360A40`。
+- `+0x00` の kind 値（1 / 2）の意味、16-byte block の内容（名前列か LBA/size か）、IOP 側の解釈は未確定。
+
+- 2026-11-27 packet field 仕様: `sub_00299380` の生成コード（`ps2_recompiled_functions.cpp` 定義行 2071136、命令 `0x2993c8..0x299408` と `0x299410..` の byte copy loop）を直接読んで field 対応を確定。packet への WRITE32 トレース（`ps2TraceGuestWrite(... 0x360280u / 0x360284u / 0x360288u / 0x36028Cu / 0x360290u / 0x3602A8u / 0x3602ACu ...)`）が対応の根拠。
+
 ## Verification
 
 - 2026-11-27 `python tools\analysis\r006\hk_idx_structure.py --out scratch\hk_idx_structure.txt --tsv scratch\hk_idx_entries.tsv` → 18 カテゴリ全て `size_check=OK`、`gap_rule.other=0`、`total_entries=749` / `match=True`。出力 `scratch\hk_idx_structure.txt`・`scratch\hk_idx_entries.tsv`。

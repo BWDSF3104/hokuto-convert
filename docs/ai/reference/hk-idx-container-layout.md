@@ -253,7 +253,26 @@ struct asset_component_slot {   // 16 bytes
 - **nested FARC の child 配置規則**（`GIRP` / `GIRT` / `GIRA` / `GISV` の offset/size/flags の意味）は未確定。
 - **EE 側が索引をどの経路で要求するか**（`hk_i.idx` の category/entry を RPC 要求へ変換するコード経路）は未特定。entry block table `0x35D700` は category 0..1・entry 0 のみで使用されており、この 749 entry 対応表ではないことを実測で確認済み。
 
-## 13. 確定していない事項
+## 13. EE 側 request packet `0x360280` の field 仕様（2026-11-27 命令列で確定）
+
+`sub_00299380($a0 = request object, $a1 = dest, $a2 = dest+0x80)` が packet base `0x360280`（`lui 0x36` + `addiu 0x280`）へ書く順序を実測（生成コード `0x2993c8..0x299408`、byte copy loop `0x299410..`）。
+
+| packet offset | 供給元 | 観測された値 |
+|---|---|---|
+| `+0x00` | `object+0x00` | `sub_0029A268` は `|= 1`、`sub_00298D60` 系の request object は `2` |
+| `+0x04` | `object+0x04` | `sub_0029A268` は `1`、request object 初期値 `0` |
+| `+0x08` | `object+0x08` | entry index（`sub_00298D60` が `+8 = entry` を書く） |
+| `+0x0C` | `object+0x0C` | 初期値 `0` |
+| `+0x10` | `object+0x10` | 初期値 `0` |
+| `+0x14..0x23` | `object+0x14..0x23` を 1 バイトずつ copy（`lbu`/`sb` loop） | 16 bytes の name / param block |
+| `+0x28` | 引数 `$a1` | dest buffer（`0x35FC80 + (category+entry)*640` 候補） |
+| `+0x2C` | 引数 `$a2` | `dest + 0x80`（`sub_0029A268` が渡す） |
+
+- RPC 呼び出しは `func_106830($a0=rpc handle 0x360180, $a1=cid, $a2=0, $a3=0x360280, $t0=0x90, $t1=0x360280, $t2=0x90, $t3=0)` → **send / recv とも 0x90 (144) bytes**、同一バッファを send・recv 両方に使用。cid は `0x80011301`（`sub_00299380` 経由）、`0x80011303`（`sub_00299570` 経由）、`0x80011305`（`sub_002992B0` 経由）。
+- 前提として `0x2E70F0` flag（RPC 初期化完了）を確認し、`0x360A40` semaphore を WaitSema する。
+- 未確定: `+0x00` の kind 値（1 / 2）の意味、`+0x14..0x23` の 16 bytes が名前列か LBA/size 組か、IOP 側がこの 144-byte packet をどう解釈するか。
+
+## 14. 確定していない事項
 
 - **アセット ID と (category, entry index) の対応**。索引は ID を持たず、ELF 側 `GIBM"V` テーブル（asset id `0x2711`..`0x2726`）と GIBM entry 21 件の対応は件数一致以上の根拠が無い。
 - **カテゴリタグの意味**（`GICH` / `GIBG` / `GICP` / `GIS2` 等）。空カテゴリ 8 件（GIOB / GICN / GIBU / GIS1 / GIIT / GIMS / GIEF / GIET）の用途。
@@ -264,7 +283,7 @@ struct asset_component_slot {   // 16 bytes
 - **EE 側が 749 entry をどの経路で要求するか**。entry block table `0x35D700` は category 0..1・entry 0 のみで使用（749 entry 対応表ではないことを実測で確認済み）。schema 表は `sub_0029EBD0` 系（RPC async IO family）から参照されるが、kind index の供給元は未特定。
 - **CID 数値と IOP サービス（FILEIO / LOADFILE）の対応**、request packet `0x360280` の field 仕様、IOP 側 handler 住所。
 
-## 14. 関連
+## 15. 関連
 
 - `docs/ai/tasks/2026-11-26-r006-asset-formats.md`（payload ヘッダ観測・GIBM 解析経緯）
 - `docs/ai/reference/hokuto-data-sources.md`（出典）
