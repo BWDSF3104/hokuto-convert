@@ -52,7 +52,7 @@ PSRetrox（`joacolns/psretrox`）は**作者明言で開発停止・進捗約 8%
 - 実測: `TEXH` は `field3` が frame count と一致し、offset 配列は `0x20 + field3 * 4` から始まる。frame header の field5/field7 が data size/data offset と一致する sample を確認。
 - 実測: `VAGp` は big-endian header、version 4、sample rate 11025、0x20 に filename、0x40 以降に PS-ADPCM block。1 asset 内に複数 VAG sample が連結される container 候補。sample 間は小 asset で `0x800` 境界、大きい asset で data_size 後の次 header 境界。
 - 実測: 修正済み scan で `hk_b.bin` 内の `VAGp` header 2187 個を列挙。top category 対応は `GICH=1087` / `GIVC=966` / `GISE=134`。`GICH` / `GIVC` の共通 audio sample 966 件は header と 0x40 以降 data が byte 一致。
-- 実測: `VAGp` container の次 header は通常 `round_up(off + 0x40 + data_size, 0x200)` に並ぶ。一部は `0x800` 境界へ丸められ、境界例外 32 件は container 遷移または padding/loop 候補。
+- 実測: `VAGp` の `data_size` は 0x30 lead-in を含む ADPCM 区切り長で、終端直前 flags は `0x01` / `0x07`。次 header は通常 `round_up(off + 0x30 + data_size, 0x200)` に並ぶ。一部は `0x800` 境界へ丸められ、境界例外 32 件は container 遷移または padding/loop 候補。
 - 実測: `GISE` は UI/system audio container で `click.aif`、`hit1.aif`、`dash1.aif`、`NA2_NAME_KN.wav` などを含む。`GIBM` には `VAGp` audio header が対応しない。
 - 未確定: `GIBM` 形式、`414e4d48` magic の意味、`SDRV` / `SMLT` の本タイトル内位置、素材 ID とキャラ/ステージ/効果の対応表、audio/texture の完全抽出仕様。
 

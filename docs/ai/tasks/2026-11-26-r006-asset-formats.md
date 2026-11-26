@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: GISE UI/system audio と VAGp 0x200 境界規則を確認した。次は VAGp data_size と ADPCM block 実長の対応、境界例外 32 件、GIBM 非 audio 形式を確定する。
+**Next Action**: VAGp data_size/ADPCM 実長と 0x200 境界規則を確認した。次は境界例外 32 件と GIBM 非 audio 形式を確定する。
 
 ## 意図 / 背景
 
@@ -150,7 +150,7 @@
 - `docs\ai\tmp\hk_vagp_be_parse.py` で `VAGp` header を big-endian 解析。合格: 全 sample version `4`、sample_rate `11025`、0x20 name field。`0x0C data_size` は asset 全体サイズではなく、loop/data 部分候補。例: `JG_ATK1_00.wav` size 3152、data_size `0x690`。
 - 既知 PS2 VAG レイアウトでは 0x04 version、0x0C data size、0x10 sample rate、0x20 name、ADPCM data は 0x30 以降。本 game の `VAGp` は version 4 / 11025 Hz でこの形に近い。
 - `docs\ai\tmp\hk_vagp_adpcm_blocks.py` / `docs\ai\tmp\hk_vagp_adpcm_flags.py` で ADPCM block を解析。合格: 16-byte zero lead-in 後、0x40 から PS-ADPCM block 列が始まる。block byte0 shift/filter、byte1 flags を確認。
-- `data_size` は ADPCM 本体の区切り候補。例: `JG_ATK1_00.wav` data_size `0x690` 付近に end flags `0x01` / `0x07` と ASCII copyright `Hokuto for Atomiswave. ARC System Works co.` が続く。
+- `data_size` は 0x30 lead-in を含む ADPCM 区切り長候補。例: `JG_ATK1_00.wav` data_size `0x690` 付近に end flags `0x01` / `0x07` と ASCII copyright `Hokuto for Atomiswave. ARC System Works co.` が続く。
 - `magma.aif` では data_size `0x27d0` 後に次の `VAGp` header `pow_aura.aif` が現れ、1 asset 内に複数 VAG が連結されている。
 - `docs\ai\tmp\hk_vagp_concat_headers.py` で `VAGp` asset 内の連結 header を走査。合格: `magma.aif` asset に `magma.aif` / `pow_aura.aif` / `ichigeki.aif`、`JG_ATK1_00.wav` asset に `JG_ATK1_00.wav` / `JG_ATK1_01B.wav`、`RI_APP_JG_12_01.` asset に `RI_APP_JG_12_01.` / `RI_APP_KN_13.wav`、`RI_ATK1_00.wav` asset に `RI_ATK1_00.wav` / `RI_ATK1_03.wav`、`MY_ATK1_03.wav` asset に `MY_ATK1_03.wav` / `MY_ATK1_05B.wav`、`MY_ATK2_00.wav` asset に `MY_ATK2_00.wav` / `MY_ATK2_01A.wav` を保存。
 - 現在の解釈: `VAGp` asset は 1 header ではなく複数 VAG sample を連結した container 候補。sample 間は 0x800 境界または data_size 後の次 header 境界。
@@ -177,8 +177,10 @@
 - `docs\ai\tmp\hk_vagp_gich_givc_hash.py` で `GICH` / `GIVC` 共通 sample 名の ADPCM data hash を比較。合格: 修正後の `scratch\hk_vagp_gich_givc_hash.txt` に common_groups 966、identical 966、different 0 を保存。
 - `docs\ai\tmp\hk_vagp_same_name_header_diff.py` で同一 sample 名の header を比較。合格: `scratch\hk_vagp_same_name_header_diff.txt` に GICH/GIVC の version、data_size、sample_rate、name、0x30 lead-in、0x40 ADPCM block 先頭が一致する例を保存。例: `KN_APP_00_04.wav` は GICH `0x00472800` と GIVC `0x23b49000` で header/data 先頭が同一。
 - 現在の解釈: `GICH` / `GIVC` の共通 audio sample は byte 複製候補。以前の hash 不一致は scan offset drift による誤測だった。
-- `docs\ai\tmp\hk_vagp_boundary_align.py` で修正済み scan の次 header 境界を分類。合格: `scratch\hk_vagp_boundary_align.txt` に `align200_from_40=1931`、`align800_from_40=179`、`align200_from_30=44`、`other=32` を保存。
-- 現在の解釈: 同一 container 内の次 `VAGp` header は通常 `round_up(off + 0x40 + data_size, 0x200)` に並ぶ。一部は `0x800` 境界へ丸められる。`data_size` は ADPCM data 本体長の候補だが、padding/alignment により次 header まで差がある。
+- `docs\ai\tmp\hk_vagp_boundary_align30.py` で修正済み scan の次 header 境界を `data_size` の base を 0x30 として分類。合格: `scratch\hk_vagp_boundary_align30.txt` に `align200_30=1929`、`align800_30=181`、`exact30=44`、`other=32` を保存。
+- `docs\ai\tmp\hk_vagp_data_size_endflags_sample.py` で `data_size` 終端付近の ADPCM flags を sample 確認。合格: `scratch\hk_vagp_data_size_endflags_sample.txt` に 80 sample で `off + 0x30 + data_size` の直前 2 blocks が flags `0x01` / `0x07` になる例を保存。例: `ryuugeki.aif` data_end30 `0x00365660` 直前 flags `0x00365640:01`, `0x00365650:07`。
+- 現在の解釈: `data_size` は 0x30 の 16-byte zero lead-in を含む ADPCM 区切り長。ADPCM block 本体は 0x40 から始まり、実 ADPCM 長は `data_size - 0x10` 候補。終端は flags `0x01` / `0x07` の block まで。
+- 現在の解釈: 同一 container 内の次 `VAGp` header は通常 `round_up(off + 0x30 + data_size, 0x200)` に並ぶ。一部は `0x800` 境界へ丸められる。
 - `docs\ai\tmp\hk_vagp_boundary_other.py` で境界規則に当てはまらない 32 件を列挙。合格: `scratch\hk_vagp_boundary_other.txt` に container 遷移候補と例外 sample を保存。例: `RN_KN_01_01.wav` から `KN_APP_00_04.wav` への large gap、`ichigeki.aif` から GIVC 側 `0x23b49000` への large gap。
 - `docs\ai\tmp\hk_vagp_top_category_full.py` で 2187 headers の full category mapping を生成。合格: `scratch\hk_vagp_top_category_full.txt` に全 mapping を保存。`GISE` は 134 headers、`GIBM` は 0 headers。
 - `GISE` sample: `GISE:17:1:0x2461c000/659456` に 126 headers、`GISE:17:0:0x2461c000/960512` に 8 headers。名前は `click.aif`、`decide1.aif`、`aa.aif`、`coin.aif`、`bonus.aif`、`swing1.aif`、`hit1.aif`、`guard1.aif`、`dash1.aif`、`boost.aif`、`pow_aura.aif`、`aura_max.aif`、`NA2_NUM00.wav`、`NA2_NAME_KN.wav`、`OP_NASE_VolUp2.w` など UI/system audio。
@@ -229,7 +231,8 @@
 - `docs\ai\tmp\hk_vagp_gich_givc_compare.py` で `GICH` / `GIVC` entry size 単位 sample 集合を比較。合格: 修正後の `scratch\hk_vagp_gich_givc_compare.txt` に intersection 完全一致を保存。
 - `docs\ai\tmp\hk_vagp_gich_givc_hash.py` で `GICH` / `GIVC` 共通 sample 名の ADPCM data hash を比較。合格: 修正後の `scratch\hk_vagp_gich_givc_hash.txt` に common_groups 966、identical 966、different 0 を保存。
 - `docs\ai\tmp\hk_vagp_same_name_header_diff.py` で同一 sample 名の header を比較。合格: `scratch\hk_vagp_same_name_header_diff.txt` に GICH/GIVC header/data 先頭一致例を保存。
-- `docs\ai\tmp\hk_vagp_boundary_align.py` / `docs\ai\tmp\hk_vagp_boundary_other.py` で `VAGp` 次 header 境界を分類。合格: `scratch\hk_vagp_boundary_align.txt` に `align200_from_40=1931` / `align800_from_40=179` / `align200_from_30=44` / `other=32`、`scratch\hk_vagp_boundary_other.txt` に例外 32 件を保存。
+- `docs\ai\tmp\hk_vagp_boundary_align30.py` / `docs\ai\tmp\hk_vagp_boundary_other.py` で `VAGp` 次 header 境界を分類。合格: `scratch\hk_vagp_boundary_align30.txt` に `align200_30=1929` / `align800_30=181` / `exact30=44` / `other=32`、`scratch\hk_vagp_boundary_other.txt` に例外 32 件を保存。
+- `docs\ai\tmp\hk_vagp_data_size_endflags_sample.py` で `data_size` 終端付近の ADPCM flags を sample 確認。合格: `scratch\hk_vagp_data_size_endflags_sample.txt` に 80 sample で `off + 0x30 + data_size` 直前 flags `0x01` / `0x07` を保存。
 - `docs\ai\tmp\hk_vagp_top_category_full.py` で 2187 headers の full category mapping を生成。合格: `scratch\hk_vagp_top_category_full.txt` に全 mapping と `GISE=134` / `GIBM=0` を保存。
 - 未実施: `TEXH` の詳細サンプル（11 件）、nested FARC の GIRP/GIRT/GIRA/GIDC/GIDS/GIDK/GISE/GISV の field 意味確定、`GIRP` pair1 が指す header 内領域と palette 実データの所在、音声/動画の完全変換、GIBM 形式特定、素材名対応表。
 

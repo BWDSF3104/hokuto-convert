@@ -1,6 +1,6 @@
 task_file	status	next_action
-docs/ai/tasks/2026-11-26-hokuto-research-phase.md	進行中	R006 で GISE UI/system audio と VAGp 0x200 境界規則を確認した。次は R006 data_size/ADPCM 実長・境界例外・GIBM 形式を確定し、R010 G1 blocker の callback stack overlap 候補を評価する。Phase 06 は明示的な実装開始指示まで進めない。
+docs/ai/tasks/2026-11-26-hokuto-research-phase.md	進行中	R006 で VAGp data_size/ADPCM 実長と 0x200 境界規則を確認した。次は R006 境界例外 32 件と GIBM 形式を確定し、R010 G1 blocker の callback stack overlap 候補を評価する。Phase 06 は明示的な実装開始指示まで進めない。
 docs/ai/tasks/2026-11-26-r003-elf-analysis.md	進行中	Ghidra/Capstone で SCE 呼び出し・syscall 番号・関数境界を確定する。PS2Recomp analyzer は SCE symbol match 423 件と stubs/entry_points を生成済みだが、syscall 番号は生成コードで 0x0000 のまま。
 docs/ai/tasks/2026-11-26-r004-instruction-coverage.md	進行中	run22 callback stack overlap 候補について、callback invocation queue から sub_00297FE0 へ入る直接ログと SetupThread/callback stack top の確認ログを追加できるか評価する。runtime 変更は明示的な実装開始指示まで行わない。
-docs/ai/tasks/2026-11-26-r006-asset-formats.md	進行中	GISE UI/system audio と VAGp 0x200 境界規則を確認した。次は VAGp data_size と ADPCM block 実長の対応、境界例外 32 件、GIBM 非 audio 形式を確定する。
+docs/ai/tasks/2026-11-26-r006-asset-formats.md	進行中	VAGp data_size/ADPCM 実長と 0x200 境界規則を確認した。次は境界例外 32 件と GIBM 非 audio 形式を確定する。
 docs/ai/tasks/2026-11-26-r010-architecture-decision.md	進行中	G1 blocker の callback stack overlap 候補を解消できるか評価し、R006 asset semantics を続ける。Phase 06 は明示的な実装開始指示まで進めない。

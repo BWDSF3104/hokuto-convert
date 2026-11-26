@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: R006 で GISE UI/system audio と VAGp 0x200 境界規則を確認した。次は R006 data_size/ADPCM 実長・境界例外・GIBM 形式を確定し、R010 G1 blocker の callback stack overlap 候補を評価する。Phase 06 は明示的な実装開始指示まで進めない。
+**Next Action**: R006 で VAGp data_size/ADPCM 実長と 0x200 境界規則を確認した。次は R006 境界例外 32 件と GIBM 形式を確定し、R010 G1 blocker の callback stack overlap 候補を評価する。Phase 06 は明示的な実装開始指示まで進めない。
 
 ## 意図 / 背景
 
