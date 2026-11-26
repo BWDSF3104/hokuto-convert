@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: GIBM は ELF 型テーブル GIBM V と signed 16-bit 配列候補まで確認。次は GIBM frame/field 構造と asset id 0x2711〜0x2726 と index entry の対応を確定する。
+**Next Action**: GIBM は ELF 型テーブル GIBM V、signed 16-bit 配列、unique asset id 21 件と index entry 21 件の暫定対応まで確認。次は frame/field 構造、512-byte block 仮説、重複 id/missing 0x2722 の意味を確定する。
 
 ## 意図 / 背景
 
@@ -75,6 +75,8 @@
   - 16-bit signed のような値が連続し、モデル/アニメーション/テーブルデータの可能性が高い。現時点では形式未確定。
   - `docs\ai\tmp\hk_gibm_structure.py` の ISO file 読み直しで、entry 1..20 は signed 16-bit 配列として滑らかな曲線・delta・zero run を持つ。値域は多くが `±30888` 前後、一部 `±32765` 前後。
   - ELF 側に `GIBM"V` 型テーブルがあり、entry index と asset id `0x2711`〜`0x2726`、subtype `0x2256` (`"V`)、`u32=4` を確認。vector/motion 系 asset の可能性が高いが、frame/field 構造は未確定。
+  - `docs\ai\tmp\hk_gibm_mapping.py` で、ELF テーブル 25 件のうち unique asset id が 21 件、index の `GIBM` entry も 21 件であることを確認。unique first occurrence を index entry 0..20 へ順に対応させる暫定仮説を作成: `0x2724 -> entry0`, `0x2711 -> entry1`, `0x2712 -> entry2`, ..., `0x2721 -> entry17`, `0x2723 -> entry18`, `0x2725 -> entry19`, `0x2726 -> entry20`。重複 id `0x2719`, `0x2721`, `0x2723`, `0x2724` と missing `0x2722` の意味は未確定。
+  - `docs\ai\tmp\hk_gibm_stride4.py` で stride 4/8/16/32/64/128/256/512/1024 の same 数を測定。stride 4 は stride 16 前後より多いが frame 境界と断定できるほど高くない。entry 1..20 の size はすべて 512 bytes の倍数で、entry 1 の size は 512 * 17408。512-byte block 単位の可能性はあるが、frame/field 構造は未確定。
 
 ### 実測（全 entry magic 集計・2026-11-26）
 
@@ -191,6 +193,9 @@
 - `docs\ai\tmp\hk_gibm_structure.py` で entry 1..20 を signed 16-bit 配列として統計。合格: `scratch\hk_gibm_structure.txt` に zero 数、small 数、min/max、first values、zero gap、stride same を保存。entry 1..20 は滑らかな曲線・delta・zero run を持つ。値域は多くが `±30888` 前後、一部 `±32765` 前後。
 - `docs\ai\tmp\hk_elf_tag_strings.py` / `docs\ai\tmp\hk_elf_gibm_table_parsed.py` で ELF 内の `GIBM"V` 型テーブルを解析。合格: `scratch\hk_elf_gibm_table_parsed.txt` に entry index 0..24、asset id `0x2711`〜`0x2726`、subtype `0x2256` (`"V`)、`u32=4` を保存。
 - `docs\ai\tmp\hk_gibm_frames.py` で entry 1/2/10/20 の zero run と stride 256 zero 相関を確認。合格: `scratch\hk_gibm_frames.txt` に zero run 数と sample を保存。entry 1/10 は末尾付近に大きな zero run があり、entry 20 は先頭に 39085 個の zero run がある。stride 256 zero 相関はあるが、frame 区切りとは確定できない。
+- `docs\ai\tmp\hk_top15_entries.py` で top-level `GIBM` entry の child count を確認。合格: `scratch\hk_top15_entries.txt` に `n=21` と entry 0..20 の offset/size を保存。
+- `docs\ai\tmp\hk_gibm_mapping.py` で ELF `GIBM"V` テーブル 25 件、unique asset id 21 件、index entry 21 件を対応比較。合格: `scratch\hk_gibm_mapping.txt` に unique first occurrence と index entry 0..20 の暫定対応を保存。重複 id と missing `0x2722` は未確定。
+- `docs\ai\tmp\hk_gibm_stride4.py` で entry 1/2/10/20 の stride 4/8/16/32/64/128/256/512/1024 same 数と groups4 を確認。合格: `scratch\hk_gibm_stride4.txt` に stride 4 same 数と 4 shorts group sample を保存。stride 4 は frame 境界候補として stride 16 より高いが確定には弱い。entry size がすべて 512 bytes の倍数であることを確認。
 - 現在の解釈: `GIBM` は audio ではなく、ELF 型テーブルの subtype `"V` と signed 16-bit 配列の形状から vector/motion/curve 系 asset の可能性が高い。frame/field 構造は未確定。
 - `docs\ai\tmp\hk_vagp_top_category_full.py` で 2187 headers の full category mapping を生成。合格: `scratch\hk_vagp_top_category_full.txt` に全 mapping を保存。`GISE` は 134 headers、`GIBM` は 0 headers。
 - `GISE` sample: `GISE:17:1:0x2461c000/659456` に 126 headers、`GISE:17:0:0x2461c000/960512` に 8 headers。名前は `click.aif`、`decide1.aif`、`aa.aif`、`coin.aif`、`bonus.aif`、`swing1.aif`、`hit1.aif`、`guard1.aif`、`dash1.aif`、`boost.aif`、`pow_aura.aif`、`aura_max.aif`、`NA2_NUM00.wav`、`NA2_NAME_KN.wav`、`OP_NASE_VolUp2.w` など UI/system audio。

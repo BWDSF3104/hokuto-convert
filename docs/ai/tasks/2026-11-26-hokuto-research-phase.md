@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: R006 GIBM frame/field 構造と R010 callback stack 隔離案の docs 評価を続ける。PS2Tek/Play! 参照で exclusion 方向候補に絞ったが、実装は明示的な開始指示まで行わない。
+**Next Action**: R006 GIBM frame/field 構造と R010 callback stack 隔離案の docs 評価を続ける。GIBM は unique asset id 21 件と index entry 21 件の暫定対応まで確認し、callback stack は exclusion 方向候補に絞った。実装は明示的な開始指示まで行わない。
 
 ## 意図 / 背景
 
