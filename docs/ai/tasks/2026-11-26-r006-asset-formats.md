@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: parent entry size と subtable pair size の対応を全 sample で集計し、GIRP が parent header を指す理由を field 単位で確定する。
+**Next Action**: GIRP pair1 が指す header 内領域と palette 実データの所在を hexdump で確認し、GIRT/GIRA/GIDC/GIDS/GISE の allocated/used 対を field 単位で確定する。
 
 ## 意図 / 背景
 
@@ -96,12 +96,15 @@
 ### GIRP subtable pair の解釈候補（2026-11-26）
 
 - nested FARC child payload の subtable pair は、必ずしも別々の data body を指すとは限らない。同一 offset に対して size だけ異なる pair が多い。
-- `GIRP` の pair `offset=0x00000000 size=0x800` と `offset=0x00000000 size=0x1a0` は、parent `FARC` entry の full region と header/table 領域を指している可能性が高い。
-- これは `GIRP` が palette 本体そのものではなく、parent `FARC` への参照、または palette table の base を表す候補である。
-- `GIRT` の pair `offset=0x00000800 size=0x333000` と `offset=0x00000800 size=0x332b60` は、nested `FARC` を含む full region と、header/table を除いた data region の対として整合する。
-- `GIRA` / `GIDC` / `GIDS` / `GISE` でも同一 offset の size 違いが観測され、full/used または allocated/payload の対である可能性が高い。
+- `docs\ai\tmp\hk_nested_farc_pair_sizes.py` で全 nested FARC child の pair を集計した。結果は `scratch\hk_nested_farc_pair_sizes_report.txt`。
+- `TAG_PAIR0_PARENT_EQ` は 0 件。pair0 の size は category table の parent entry size と一致しない。
+- `GIRP` の pair0 は多くの sample で `offset=0x00000000 size=0x800`。pair1 は `0x40`、`0x90`、`0x1a0`、`0x240` など小さい値。
+- `GIRP` の pair0 - pair1 の差は `1984` が最多。これは `0x800 - 0x40` に対応し、fixed block と used/header size の対である可能性が高い。
+- `GIRT` の pair0 は多くの sample で `offset=0x00000800`。size は `0x800`、`0x4000`、`0x440000` など素材ごとに大きく、pair1 は同じ offset でより小さい size。
+- `GIRA` / `GIDC` / `GIDS` / `GISE` でも同一 offset の size 違いが観測され、allocated/used または full/payload の対である可能性が高い。
 - `GIDK` / `GIEC` / `GISE` の count=0 sample は offset/size が 0 で、optional/empty table として扱える。
-- 次の検証: parent entry size と pair size の対応を全 sample で集計し、`GIRP` が parent header を指す理由を field 単位で確定する。
+- 現在の解釈: `GIRP` は palette 本体というより、parent `FARC` の先頭 block に対する pointer/table である可能性が高い。`GIRT` は offset `0x800` 以降の texture/nested data block を指す。
+- 次の検証: `GIRP` pair1 の小さい size が header 内どこまでを指すか、palette 実データが parent 先頭 block 内にあるか、または `GIRT` 側の nested FARC 内 child にあるかを hexdump で確認する。
 
 ### リード（未確認・調査価値あり）
 
@@ -122,7 +125,8 @@
 - `docs\ai\tmp\hk_nested_farc_child_samples.py` で child payload sample を dump し、`scratch\hk_nested_farc_child_samples.txt` に保存。合格: child payload 先頭に `tag + count` のサブテーブルがある sample を確認。
 - `docs\ai\tmp\hk_nested_farc_subtables.py` で child payload のサブテーブル形状を集計し、`scratch\hk_nested_farc_subtables_report.txt` に保存。合格: 大半が `count + 1` 個の offset/size pair 構造であることを確認。
 - `docs\ai\tmp\hk_nested_farc_data_samples.py` で subtable pair の data body sample を取得し、`scratch\hk_nested_farc_data_samples.txt` に保存。合格: `GIRT` が nested `FARC` を指す sample、`GIRA` / `GIDC` / `GIDS` / `GISE` が raw data を指す sample、`GIRP` が parent `FARC` header を指す sample を確認。
-- 未実施: `TEXH` の詳細サンプル（11 件）、nested FARC の GIRP/GIRT/GIRA/GIDC/GIDS/GIDK/GISE/GISV の field 意味確定、音声/動画の完全変換、GIBM 形式特定、素材名対応表。
+- `docs\ai\tmp\hk_nested_farc_pair_sizes.py` で nested FARC child subtable pair の size 関係を全 sample で集計。合格: `scratch\hk_nested_farc_pair_sizes_report.txt` に `TAG_PAIR0_PARENT_EQ=0`、`GIRP pair0=0x800` 多数、`GIRP pair0-pair1 diff=1984` 最多、`GIRT pair0 offset=0x800` 多数を保存。
+- 未実施: `TEXH` の詳細サンプル（11 件）、nested FARC の GIRP/GIRT/GIRA/GIDC/GIDS/GIDK/GISE/GISV の field 意味確定、`GIRP` pair1 が指す header 内領域と palette 実データの所在、音声/動画の完全変換、GIBM 形式特定、素材名対応表。
 
 ## 完了時 Memory Bank 操作
 
