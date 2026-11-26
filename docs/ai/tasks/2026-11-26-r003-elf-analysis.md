@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: syscall $v1 候補 167 件を抽出。次は $v1 解決を runtime 変更なしで TOML/analyzer/known-issue として扱えるか評価し、GIBM 解析へ戻る。
+**Next Action**: syscall $v1 分類完了。残 unresolved 5 件は known-issue 化済み。次は R004 warning 分類または R006 GIBM entry7/entry6 解析へ進む。
 
 ## 意図 / 背景
 
@@ -51,6 +51,15 @@ PS2 版の実行コード（EE 側 ELF と IOP 側モジュール）を特定し
 - 負値候補も観測: `-21` 2 件、`-24` 2 件、`-10`〜`-13` 各 1 件など。PS2Tek では負 syscall は interrupt-context variant で、現行 PS2SDK 表と完全には対応しない。対応表は `https://www.psdevwiki.com/ps2/EE_Syscalls` と `ps2sdk/ee/kernel/include/syscallnr.h` を基準に扱う。
 - 実装候補は docs/static レベルでは次の 2 案: (1) runtime が `handleSyscall` 実行時に `ctx->regs[3]` を読む、(2) code generator が syscall 直前の `$v1` 即時値を `handleSyscall(code)` へ渡す。ただし runtime 変更は R010 実験承認範囲外なので、まず docs/known-issues 化または analyzer/TOML 側で解決できるか評価する。
 
+### syscall `$v1` 分類（2026-11-26）
+
+- `docs\ai\tmp\hk_classify_syscall_candidates.py` を実行し、`scratch\hk_syscall_v1_classification.txt` を生成した。
+- `runtime->handleSyscall(...)` 呼び出し 167 件すべてに直前の `$v1` 候補が対応し、`UNMATCHED_CANDIDATE_ADDRESSES=0` だった。
+- 内訳: `ps2sdk` 137、`uncertain wiki collision` 8、`unresolved` 5、`wiki other` 4、`ps2sdk/wiki other` 3、`ps2sdk alias RFU060` 2、`ps2sdk alias RFU061` 2、`ps2sdk arbitrary` 2、`wiki other collision` 2、`other symbol` 1、`ps2sdk RFU` 1。
+- 上位名: `SetSyscall` 6、`Copy` 5、`GetEntryAddress` 4、`SetupThread` 2、`SetupHeap` 2、`ExitThread` 2、`AddIntcHandler` 2、`AddDmacHandler` 2、`iPutTLBEntry` 2、`_SetTLBEntry / WaitEventFlag?` 2、`GetTLBEntry / PollEventFlag?` 2、`iProbeTLBEntry` 2、`ExpandScratchPad / ReferEventFlagStatus?` 2。
+- unresolved 5 件は `sub_00102530` の `-254`、`sub_00102810` の `-90` と `-83`、`sub_0010C640` の `-84`、`sub_001024D0` の `253`。PS2SDK `syscallnr.h` には `SetAlarm 0xfc`、`ReleaseAlarm 0xfe`、`iSetAlarm -0xfd`、`iReleaseAlarm -0xff`、`isceSifSetDChain -0x78` などが定義されているが、これら 5 値は正/負いずれの macro とも一致しない。
+- 現行 runtime は `handleSyscall` の encoded id が `0` のとき `$v1` を読むため、167 件のうち 162 件は PS2SDK / wiki 名へ静的分類可能。残る 5 件は `docs\ai\known-issues\KI-20261126-10-syscall-v1-unresolved-values.md` として保留した。runtime / code generator 変更は本次行わない。
+
 ### 実施手順（ISO 受領後）
 
 1. ISO 内の実行ファイルを特定（PS2 実行名の慣例に従う。実名は未確定）
@@ -77,6 +86,7 @@ PS2 版の実行コード（EE 側 ELF と IOP 側モジュール）を特定し
 - `cmake --build scratch/build/PS2Recomp --config Release --target ps2_analyzer` 成功。合格: `scratch\build\PS2Recomp\ps2xAnalyzer\Release\ps2_analyzer.exe` 生成。
 - `ps2_analyzer.exe scratch/extracted/SLPM_666.60 scratch/ps2recomp_analyzer.toml` 成功。合格: SCE SDK symbol match 423 件、rename 292 件、added 131 件を `scratch\ps2_analyzer_stdout_summary.txt` に保存。
 - `docs\ai\tmp\hk_syscall_v1_scan.py` で `scratch\ps2recomp_out_analyzer_jump_tables\ps2_recompiled_functions.cpp` の syscall 直前 `$v1` 候補を抽出。合格: `scratch\hk_syscall_v1_candidates.txt` に 167 件の syscall と上位 `$v1` 候補を保存。失敗点: 負値候補の一部は現行 PS2SDK 表と直接対応しない。
+- `docs\ai\tmp\hk_classify_syscall_candidates.py` で `$v1` 候補を PS2SDK / wiki 名へ分類。合格: `scratch\hk_syscall_v1_classification.txt` に `MATCHED_SYSCALL_CALLS=167`, `UNMATCHED_CANDIDATE_ADDRESSES=0`, `unresolved=5` を保存。失敗点: unresolved 5 値は `KI-20261126-10` として保留。
 - 未実施: Ghidra による SCE 呼び出し完全列挙、リエロカ詳細、syscall 番号の runtime 解決実装、IOP `module.pak` の詳細解析。
 
 ## 完了時 Memory Bank 操作
