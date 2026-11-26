@@ -15,7 +15,9 @@ docs/ai/ は git 追跡対象。変更履歴は git commit に委ね、docs/ai/ 
 | `backlog.md` | バックログ | 未実装項目の追加・完了時の削除 | ✅ |
 | `architecture.md` | アーキテクチャ図 | decisions に記録した変更がシステム構成に反映されたときのみ更新 | ✅ |
 | `reference/` | 常設参照（今後使うメモ。1エントリ1ファイル） | 今後も参照する恒久的な事実（パス・運用・外部制限等）をここに作成。アーカイブしない（tasks/ からは参照元タスクとしてリンクのみ） | ✅ |
+| `rules/` | プロジェクト固有の恒久ルール（1ルール1ファイル）。global 正典が指定する rules フォルダ | 運用規則・禁止事項・恒久判断を恒久場所としてここに作成。アーカイブしない | ✅ |
 | `tmp/` | スクラッチ置き場（使い捨てスクリプト・一時成果物） | 使用時に作成。タスク開始時のバッチクリーンアップ（`bin/archive_memory_bank.py`）で 7 日以上更新のないエントリを削除 | — |
+| `tools/analysis/`（`docs/` 外） | 恒久スクリプト（git 追跡対象）。再利用する解析・検証スクリプトはここに置く | `tmp/` から恒久化が必要なスクリプトをここへ移す。`tmp/` を正典として引用しない | ✅ |
 
 ## タスク管理の呼び出し（正典）
 
@@ -63,6 +65,7 @@ task_manager --root <project-root> receive --file "<リモートタスクファ�
 - `decisions/`: 作成後は不変。修正が必要な場合は新ファイルとして追加し旧ファイルの冒頭に `**Superseded by**: <新ファイル名>` を追加
 - バッチクリーンアップ（新規タスク開始時に実行）: `python bin/archive_memory_bank.py`（dry-run 既定・`--apply` で反映）。`tasks/` は tsv 未参照 AND mtime 14 日以上で `tasks/archive/` へ `mv`、`tmp/` は 7 日以上更新なしを削除。本プロジェクトで正典 bin を参照する場合は `--root` を使う
 - アーカイブ操作は `kilo-safe-remove` / `kilo-safe-rmdir` 経由（**Windows ゴミ箱へ**・復元可能）。ファイル内容の編集・書き換えは行わない（`current-task.tsv` の行削除のみ例外）
+- **アーカイブ・削除されるファイル（`tasks/`、解決済み `known-issues/`、`tmp/`、`scratch/`）を正典として引用しない。** 恒久事実・判断・手順は `reference/`・`rules/`・`decisions/`・`docs/*.md`・`tools/analysis/` へ書き、そこへポインタを張る。重要な情報は `AGENTS.md` 本文へ直接記載する。規則: `docs/ai/rules/canonical-pointer-rule.md`。検査: `python tools/analysis/agents_pointer_check.py`
 
 ## 中断からの復帰
 

@@ -6,11 +6,69 @@ PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉�
 
 言語・分かりやすい説明・実装開始ゲート・ターミナル安全・コマンド実行ルール・正典ツール（`bin/`）・コード検証の共通条・Memory Bank 運用・Git 規約は global 正典 `AGENTS.md`（`C:\Users\fujim\.config\kilo\AGENTS.md`）を参照。このファイルにはプロジェクト固有項目のみ記載する。
 
+## 正典ポインタの規則（本プロジェクト固有）
+
+詳細: `docs/ai/rules/canonical-pointer-rule.md`。
+
+- **アーカイブ・削除されるファイルを正典にしない。** 恒久事実・判断・手順はアーカイブされない場所へファイルを作成し、そこへポインタを張る。task / KI は「状態の記録」としてのみ参照し、技術的根拠の正典として引用しない。
+- **重要な情報は本ファイルへ直接記載する。** 続行時に必ず必要になる住所・値・禁止事項・実行コマンドはポインタだけにしない（下の「重要事項」）。
+- 一時成果物（ログ・ビルド出力・スクラッチスクリプト）は再構成可能なものとして扱い、再現手順を恒久ファイルへ書く。
+
+| 恒久（正典として可） | アーカイブ・削除対象（正典引用禁止） |
+|---|---|
+| `AGENTS.md` | `docs/ai/tasks/`（tsv 未参照 AND mtime 14 日以上で `docs/ai/tasks/archive/` へ） |
+| `docs/PROJECT_SPEC.md`・`docs/BASIC_DESIGN.md`・`docs/ARCHITECTURE.md`・`docs/RESEARCH_RESULTS.md`・`docs/RECOMPATIBILITY.md`・`docs/GAME_MECHANICS.md`・`docs/GRAPHICS.md`・`docs/NETWORK.md`・`docs/TEST_STRATEGY.md` | `docs/ai/known-issues/`（解決時に `docs/ai/known-issues/archive/` へ） |
+| `docs/ai/reference/`（常設参照） | `docs/ai/tmp/`（7 日以上更新なしで削除） |
+| `docs/ai/rules/`（プロジェクト固有の恒久ルール） | `scratch/`・`output/`（.gitignore） |
+| `docs/ai/decisions/`（作成後不変。変更は新ファイル＋旧冒頭に `**Superseded by**`） | `research/extracted/`・`external/`（.gitignore） |
+| `docs/ai/architecture.md`・`docs/ai/backlog.md`・`docs/ai/memory-bank-guide.md`・`docs/ai/workflows.md` | |
+| `tools/analysis/`（恒久スクリプト・git 追跡対象） | |
+
+## 重要事項（本ファイルへ直接記載する必須情報）
+
+### 現在の G1 blocker（2026-11-26 時点）
+
+- `ps2EntryRunner` は boot するが record manager が生成されず、`sub_001CDD40` の predecessor search で無限循環して停止する。
+- 連鎖: `sub_001CEC50`（`0x1231d4` から呼ばれる）→ `func_11F530(0x3E0)` = `func_11F210(0x3E0, 0x20)` が 0 を返す → `gp-0x7BB0`（`0x2FC4C0`）へ NULL 検査なしで保存 → `sub_00122F10 → func_1CE770`（dirty flush）が NULL manager の `+0xDC` / `+0xE0` を読み `rec=0x380` を得る → `sub_001CDD40` に `-1` 終端検査がなく `idx=0` で循環。
+- `func_11F210` の失敗条件: **free list head `[0x3088EC] == 0`**（`0x11f278`）。実測 `freeHead=0x0` / `freeCount=1` / `used=0x0`。
+- free list が空の理由: **arena base `[0x3088D0] == 0`**。`func_11F570` の arena 要求 `0x1700000` が `func_28FF40 → func_119830 → func_119858 → func_119CB8(nb=0x1700040)` で 0 を返した。
+- guest dlmalloc は `sys_alloc`（`func_119A60`）→ `func_11C270` → `sbrk`（`func_102E60`）へ**到達していない**（run30〜run33 で 0 件）。
+- 移植側の不一致: `SetupHeap(0x39B100, 0xFFFFFFFF)` に対し `kDefaultGuestHeapEnd = 0x1F00000` 固定。ゲームの要求終端は `0x39B100 + 0x530000 + 0x1700000 = 0x1FB1100` で **0xB1100 不足**。PS2 本来の 32 MB（`0x2000000`）なら収まる。
+- 未確定: dlmalloc が `sys_alloc` 前に 0 を返す内部分岐。次観測は `[0x2C81E0]`（top）・`[0x2C81DC]`（top size）・`func_11A7C0` 到達。
+
+### 必須住所
+
+| 項目 | 値 |
+|---|---|
+| gp | `0x304070` |
+| ELF segment | `0x100000 .. 0x39B100`（filesz `0x1FC380`・memsz `0x29B100`） |
+| game allocator 制御 block | `0x3088D0` base / `0x3088D4` end / `0x3088D8` size / `0x3088DC` used / `0x3088E8,EC,F0` free list `{tail,head,count}` / `0x3088F4,F8,FC` used list |
+| game allocator 関数 | `func_11F210`（確保）/ `func_11F530`（= `func_11F210(size, 0x20)`）/ `func_11F570`（初期化・要求 `0x1700000`）/ `func_11F540`（破棄）/ `func_11EB00`（残容量） |
+| dlmalloc state | `0x2C7ED8`。bins base `0x2C81D8`。**top = `[0x2C81E0]`**・top size = `[top+4] & ~3`。self 参照 `[0x2C81C8] = 0x2C7ED8`。`0x2C81CC` は top ではない |
+| dlmalloc 関数 | malloc `func_119CB8` / memalign `func_119858` / wrapper `func_119830` / sys_alloc `func_119A60` / hbrk `func_11C270` / sbrk `func_102E60` |
+| sbrk cursor | `[0x2C4B0C]` = `0x39B100`（ELF 静的値） |
+| syscall wrapper | `0x3D SetupHeap` = `func_1026E0@0x102734`（起動時は `sub_00100008@0x1001e4`）/ `0x3E EndOfHeap` = `func_102740@0x102744` |
+| record manager | slot `gp-0x7BB0` = `0x2FC4C0`。record 236 bytes。`sub_001CE6D0(idx) = pool + idx*236`。link `+0x5E` parent / `+0x60` first child / `+0x62` next sibling |
+| 移植側 heap 上限 | `kDefaultGuestHeapEnd = 0x1F00000`（`scratch/vendor/PS2Recomp/ps2xRuntime/src/lib/Kernel/Syscalls/System.cpp:575-587`）。`EndOfHeap` は `guestHeapLimit()` を返す |
+| 初期化順序（変更禁止） | `sub_00123020`: `0x1230b4` heap init → `0x1230ec` request init → `0x123120` retry loop → `0x1231d4` record manager |
+
+### 禁止事項（この調査）
+
+症状回避だけの修正（`sub_001CDD40` の loop 回避、NULL manager を仮オブジェクトで埋める、callback 強制実行）／初期化順序の変更／heap 容量の根拠なき増量／allocator・runtime の大規模改修／生成済み guest コード・ELF・IRX の変更。修正実施は `docs/ai/decisions/2026-11-26-r010-heap-alloc-failure-cause.md` に対する判断後。
+
+### 実行コマンド
+
+```text
+cmake --build scratch/build/PS2Recomp --config Release --target ps2EntryRunner *> scratch\build_<slug>.log
+& "scratch\build\PS2Recomp\ps2xRuntime\Release\ps2EntryRunner.exe" "scratch\extracted\SLPM_666.60" *> "scratch\ps2EntryRunner_run<NN>_<slug>.txt"
+python tools/analysis/agents_pointer_check.py
+```
+
 ## フェーズと実装ゲート（本プロジェクト固有）
 
 - Phase 00〜05 は調査フェーズ。許可される作成物と実際の置き場:
   - 解析報告: `docs/RESEARCH_RESULTS.md`、`docs/RECOMPATIBILITY.md`、`research/iso/`、`research/elf/`、`research/ps2recomp/`、`research/pcsx2/`、`research/atomiswave/`、`research/reports/`（`research/extracted/` は .gitignore 対象）
-  - 解析スクリプト: `docs/ai/tmp/*.py`（.gitignore 対象。代表一覧は `docs/ai/reference/guest-heap-allocator-layout.md` §8）
+  - 解析スクリプト: 恒久は `tools/analysis/*.py`（git 追跡対象）。`docs/ai/tmp/` は使い捨て（7 日以上更新なしで削除・正典引用禁止）。一覧は `docs/ai/reference/guest-heap-allocator-layout.md` §8
   - 記録: `docs/ai/`（ファイル構成の正典 `docs/ai/memory-bank-guide.md`）
   - `tools/` は現在空（未作成）
 - **Phase 06 以降（ゲーム本体・ランタイム・ネットコードの本実装）は、ユーザーの明示的な実装開始指示があるまで開始しない。** 方式選定（Phase 05）まで大規模実装に進まない。ゲート定義の正典: `docs/PROJECT_SPEC.md` §11「開発工程・ゲート」・§14「Kilo Code 自律開発ルール」・§16「最初のマイルストーン（MVP）」、`docs/ai/decisions/2026-11-26-provisional-architecture-b-with-gates.md`、`docs/ai/decisions/2026-11-26-research-phase-iso-gated.md`。
@@ -27,11 +85,11 @@ PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉�
 
 ## コード検証（本プロジェクト）
 
-- Python 解析スクリプト変更後: `python <script.py>`。現行スクリプトは `docs/ai/tmp/`（git 外）。R010 heap 調査で使う正典スクリプト: `docs/ai/tmp/r010_elf_heap_base.py`、`docs/ai/tmp/r010_elf_malloc_state.py`、`docs/ai/tmp/r006_dump_func_disasm.py`、`docs/ai/tmp/r006_callers.py`、`docs/ai/tmp/r010_gp_slot_refs.py`、`docs/ai/tmp/r010_syscall_wrappers.py`。出力は `scratch/*.txt`。
+- Python 解析スクリプト変更後: `python <script.py>`。恒久スクリプトの置き場は `tools/analysis/`（git 追跡）。R010 heap 調査で使う正典スクリプト: `tools/analysis/r010_elf_heap_base.py`、`tools/analysis/r010_elf_malloc_state.py`、`tools/analysis/r006_dump_func_disasm.py`、`tools/analysis/r006_callers.py`、`tools/analysis/r010_gp_slot_refs.py`、`tools/analysis/r010_syscall_wrappers.py`、`tools/analysis/agents_pointer_check.py`。出力は `scratch/*.txt`（一時）。
 - PowerShell スクリプト変更後: `pwsh -NoProfile -File <script.ps1>`。
 - PS2Recomp / `ps2EntryRunner` の現行ビルドコマンド（Phase 06 前の scratch 運用）: `cmake --build scratch/build/PS2Recomp --config Release --target ps2EntryRunner`。生成物: `scratch/build/PS2Recomp/ps2xRuntime/Release/ps2EntryRunner.exe`。パッチ適用範囲の判断記録: `docs/ai/decisions/2026-11-26-ps2recomp-msvc-scratch-patch.md`。
 - C++ 本実装開始後（Phase 06〜）: CMake/Ninja の build・`ctest`。プリセット名は Phase 06 開始時に確定して本ファイルと `docs/TEST_STRATEGY.md` §「Phase 別の検証コマンド」へ追記する。
-- 決定論性テスト（Phase 08・G3）: 手順は `docs/TEST_STRATEGY.md` §「決定論性 5 試験（Phase 08 ゲート・G3）」・§「状態ハッシュ」。既知の決定論性ギャップ: `docs/ai/known-issues/KI-20261126-02-ps2recomp-determinism-gaps.md`。適合性評価: `docs/NETWORK.md`、`docs/ai/tasks/2026-11-26-r009-ggpo-determinism.md`。合格まで対戦の本実装を進めない。
+- 決定論性テスト（Phase 08・G3）: 手順の正典は `docs/TEST_STRATEGY.md` §「決定論性 5 試験（Phase 08 ゲート・G3）」・§「状態ハッシュ」。適合性評価の正典は `docs/NETWORK.md` と `docs/RECOMPATIBILITY.md`。未解決ギャップの状態記録は `docs/ai/known-issues/KI-20261126-02-ps2recomp-determinism-gaps.md`（解決時 archive へ移動されるため技術的根拠の正典にしない。根拠は `docs/RECOMPATIBILITY.md` 側へ転記する）。合格まで対戦の本実装を進めない。
 - 検証結果の記録場所: 各タスクファイルの Verification 節（`docs/ai/tasks/`）。コマンド・結果・経過時間を記録し、`docs/ai/current-task.tsv` は canonical `task_manager` で更新する。
 
 ## 実行環境・ビルド運用（本プロジェクト固有）
@@ -57,16 +115,16 @@ PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉�
 
 - 導入済み: Ghidra 12.2 + Eclipse Temurin JDK 25.0.5.1+2 + ghidra-emotionengine-reloaded v2.1.39。置き場所は `S:\AppS\Ghidra_PS2`（プロジェクト外）。グローバル `PATH` / `JAVA_HOME` は未変更で、`JAVA_HOME` は起動スクリプトがプロセス内でのみ設定する。
 - 使い方（起動・headless 手順・自作スクリプト一覧・つまずく点）の正典は `docs/ai/reference/ghidra-ee-environment.md` 1 本。プロジェクト内にメモコピーを作らない。
-- 選定根拠と環境分離の方針: `docs/ai/decisions/2026-11-26-ghidra-ee-analysis-environment.md`。導入と検証結果: `docs/ai/tasks/2026-11-26-ghidra-ee-analysis-env.md`。
+- 選定根拠と環境分離の方針（恒久）: `docs/ai/decisions/2026-11-26-ghidra-ee-analysis-environment.md`。恒久運用・実測制約・MCP 判断: `docs/ai/reference/ghidra-ee-environment.md`。導入の進捗と検証結果の状態記録（archive 対象）: `docs/ai/tasks/2026-11-26-ghidra-ee-analysis-env.md`。
 - 対象 ELF（`scratch/extracted/SLPM_666.60`）は読み取り専用。Ghidra の解析結果・プロジェクト・報告は `S:\AppS\Ghidra_PS2\projects` と `S:\AppS\Ghidra_PS2\work` に置き、リポジトリへコミットしない。
 - 既存 PS2Recomp 環境（`scratch/build/PS2Recomp`・`ps2_analyzer`・`ps2EntryRunner`）と生成 C++ は Ghidra 側から変更しない。Ghidra は補完であり置換ではない。
 - Ghidra の出力は推定として扱い、命令・アドレス・参照関係との照合を経てから確定扱いにする。特に syscall 名・関数境界・decompiler の変数名は単独で正解としない。
-- Ghidra MCP は未導入。判断記録は `docs/ai/tasks/2026-11-26-ghidra-ee-analysis-env.md` §「MCP 導入価値の評価（未導入・判断のみ）」（同ファイル 64 行目）。同節の再評価条件を満たすまで導入しない。
+- Ghidra MCP は未導入。恒久判断と再評価条件 3 件の正典: `docs/ai/reference/ghidra-ee-environment.md` §「MCP 導入判断（未導入・恒久判断）」。条件を満たすまで導入しない。導入を判断した場合は `docs/ai/decisions/` に新エントリを作成する。
 
 ## 記録の規約（本プロジェクト固有）
 
 - Memory Bank のファイル構成・更新タイミング・アーカイブ規則の正典: `docs/ai/memory-bank-guide.md`。Git commit / push 手順の正典: `docs/ai/workflows.md`。`docs/ai/rules/` は現在 `.gitkeep` のみ（プロジェクト固有 rule は未作成）。
-- 調査タスク R001〜R010 と研究全体のタスクファイル（1 調査 1 本）:
+- 調査タスク R001〜R010 と研究全体のタスクファイル（1 調査 1 本。状態の記録であり、tsv 未参照 AND mtime 14 日以上で archive へ移動される。恒久事実の正典にはしない）:
   - `docs/ai/tasks/2026-11-26-hokuto-research-phase.md`（研究全体）
   - `docs/ai/tasks/2026-11-26-r001-ps2recomp-survey.md`
   - `docs/ai/tasks/2026-11-26-r002-iso-analysis.md`
@@ -83,7 +141,7 @@ PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉�
 - 統合結果と方式選定: `docs/RESEARCH_RESULTS.md`（§10 未確定事項・§11 次の実行に必要なもの）。開発仕様: `docs/PROJECT_SPEC.md`。基本設計: `docs/BASIC_DESIGN.md`。暫定アーキテクチャ: `docs/ARCHITECTURE.md` と `docs/ai/architecture.md`。
 - 解析結果は「確定（一次情報・実測で確認）」「推測（未確認）」を明示的に区別する。未解析値を仮の数値で埋めて完成扱いしない。分離の実例: `docs/GAME_MECHANICS.md`、`docs/RESEARCH_RESULTS.md` §10、`docs/ai/decisions/2026-11-26-osdsrc-payload-copy-base-static-policy.md`。
 - 原作の技・判定データは攻略資料と実測の照合で確定値を作る。出典を必ず併記する。出典一覧の正典: `docs/ai/reference/hokuto-data-sources.md`。
-- ローカル issue（`docs/ai/known-issues/`）の一覧:
+- ローカル issue の状態記録（`docs/ai/known-issues/`。解決時 `docs/ai/known-issues/archive/` へ移動。技術的根拠の正典には `docs/ai/reference/` と `docs/ai/decisions/` を使う）:
   - `docs/ai/known-issues/KI-20261126-01-spec-reference-urls-unusable.md`
   - `docs/ai/known-issues/KI-20261126-02-ps2recomp-determinism-gaps.md`
   - `docs/ai/known-issues/KI-20261126-03-release-date-source-conflict.md`
@@ -104,25 +162,49 @@ PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉�
   - `docs/ai/reference/ghidra-ee-environment.md`（Ghidra 運用）
   - `docs/ai/reference/hokuto-data-sources.md`（データ出典）
   - `docs/ai/reference/guest-heap-allocator-layout.md`（guest heap / allocator 住所・診断観測）
+- `docs/ai/rules/` の恒久ルール:
+  - `docs/ai/rules/canonical-pointer-rule.md`（正典ポインタ・archive 対象の区別）
+  - `docs/ai/rules/ps2recomp-scratch-and-diagnostics.md`（PS2Recomp scratch 運用・ランタイム診断・スクリプト置き場）
+  - `docs/ai/rules/pcsx2-cpu-only-and-build-monitoring.md`（PCSX2 CPU-only・長時間ビルド待機禁止・実コマンド）
+- 恒久スクリプト（git 追跡対象）: `tools/analysis/`
+  - `tools/analysis/r006_dump_func_disasm.py`（生成コードからの関数 disasm 抽出）
+  - `tools/analysis/r006_callers.py`（`func_XXXXXX` の caller 逆引き）
+  - `tools/analysis/r010_gp_slot_refs.py`（gp 相対 slot 参照の検索）
+  - `tools/analysis/r010_syscall_wrappers.py`（syscall 番号別 wrapper 一覧）
+  - `tools/analysis/r010_elf_heap_base.py`（ELF program header と heap 関連値）
+  - `tools/analysis/r010_elf_malloc_state.py`（dlmalloc state の word dump）
+  - `tools/analysis/r010_compare_ghidra_ps2recomp.py`（Ghidra と PS2Recomp の比較）
+  - `tools/analysis/agents_pointer_check.py`（AGENTS.md の参照実在と archive 対象引用の検査）
+- 使い捨てスクリプト・一時成果物: `docs/ai/tmp/`（7 日で削除）と `scratch/`（git 外）。正典引用禁止。
 - 未解決一覧（優先度付き）: `docs/ai/backlog.md`。
 
 ## R010 G1 blocker（heap 確保失敗 → record manager 未生成）調査の導線（本プロジェクト固有）
 
-続行時に最初に読む正典は `docs/ai/reference/guest-heap-allocator-layout.md` 1 本。他のファイルはすべてそこへ集約するポインタであり、同じ内容をプロジェクト内に重複記載しない。
+恒久の正典（アーカイブされない）:
 
 | 目的 | 正典 |
 |---|---|
-| 住所・field・層の対応表・診断観測一覧 | `docs/ai/reference/guest-heap-allocator-layout.md` |
+| 必須住所・値・禁止事項・実行コマンド | 本ファイル §「重要事項（本ファイルへ直接記載する必須情報）」 |
+| 住所・field・層の対応表・診断観測の一覧と再現手順 | `docs/ai/reference/guest-heap-allocator-layout.md` |
+| 恒久ルール（scratch patch・診断コード・スクリプト置き場） | `docs/ai/rules/ps2recomp-scratch-and-diagnostics.md` |
+| 恒久ルール（正典ポインタ・archive 対象） | `docs/ai/rules/canonical-pointer-rule.md` |
+| 恒久ルール（PCSX2 CPU-only・ビルド待機禁止・実コマンド） | `docs/ai/rules/pcsx2-cpu-only-and-build-monitoring.md` |
 | 原因分類（A〜G）・修正案・影響範囲・回帰リスク・検証手順 | `docs/ai/decisions/2026-11-26-r010-heap-alloc-failure-cause.md` |
-| hang の連鎖と実行ログの対応 | `docs/ai/known-issues/KI-20261126-13-ps2entryrunner-chain-walk-hang.md` |
-| 移植側 heap 上限 `0x1F00000` と要求終端 `0x1FB1100` の不一致 | `docs/ai/known-issues/KI-20261126-14-port-heap-limit-0x1f00000-below-game-demand.md` |
-| R010 タスクの Status / Next Action | `docs/ai/tasks/2026-11-26-r010-architecture-decision.md`（更新は canonical `task_manager update`） |
-| 研究全体の統合結果と次の実行項目 | `docs/RESEARCH_RESULTS.md` §10・§11、`docs/ai/architecture.md`「実行時の heap / allocator 層」 |
+| 研究全体の統合結果と次の実行項目 | `docs/RESEARCH_RESULTS.md` §10・§11、`docs/ai/architecture.md` §「実行時の heap / allocator 層」 |
 | 未解決一覧（優先度付き） | `docs/ai/backlog.md` P0 |
+| 恒久スクリプト | `tools/analysis/`（実パス 8 本の一覧は本ファイル §「記録の規約」） |
 
-- 診断コードの置き場: `scratch/vendor/PS2Recomp/ps2xRuntime/src/lib/ps2_runtime.cpp` の `dispatchGuestBranch` 内観測専用ブロック。**scratch 内のみ・git 管理外**。機能コード・guest 生成物・ELF/IRX は変更しない。
-- 診断ログ: `scratch/ps2EntryRunner_run*.txt`（git 管理外）。ビルドログ: `scratch/build_r010_*.log`。
-- 再ビルドと runner 実行は foreground で待たない（`background_process` の `start` → 完了確認は `scratch/` のログと exe の更新日時/サイズ）。手順: `docs/ai/decisions/2026-11-26-pscx2-cpu-only-and-background-rebuild.md`。
+状態の記録（解決・未参照で archive される。技術的根拠の正典にしない）:
+
+| 内容 | 記録 |
+|---|---|
+| hang の連鎖の未解決状態 | `docs/ai/known-issues/KI-20261126-13-ps2entryrunner-chain-walk-hang.md` |
+| 移植側 heap 上限不一致の未解決状態 | `docs/ai/known-issues/KI-20261126-14-port-heap-limit-0x1f00000-below-game-demand.md` |
+| R010 の Status / Next Action（`task_manager update` で更新） | `docs/ai/tasks/2026-11-26-r010-architecture-decision.md` |
+| 研究全体の Status / Next Action | `docs/ai/tasks/2026-11-26-hokuto-research-phase.md`・`docs/ai/current-task.tsv` |
+
+- 診断コードの置き場: `scratch/vendor/PS2Recomp/ps2xRuntime/src/lib/ps2_runtime.cpp` の `dispatchGuestBranch` 内観測専用ブロック。**scratch 内のみ・git 管理外**。機能コード・guest 生成物・ELF/IRX は変更しない。運用規則は `docs/ai/rules/ps2recomp-scratch-and-diagnostics.md`。
+- 診断ログ・ビルドログ（`scratch/ps2EntryRunner_run*.txt`・`scratch/build_r010_*.log`）は一時成果物。必要な抜粋は `docs/ai/reference/guest-heap-allocator-layout.md` と `docs/ai/decisions/2026-11-26-r010-heap-alloc-failure-cause.md` へ転記済み。ログファイル自体を根拠にしない。
 - 観測専用タグと対象住所の一覧は `docs/ai/reference/guest-heap-allocator-layout.md` §7。dlmalloc の top は `[0x2C81E0]`（`0x2C81CC` ではない）。
 - この調査で禁止しているもの: heap 容量を根拠なく増やす、初期化順序の変更、callback 強制実行、`sub_001CDD40` の loop 回避だけ、NULL manager を仮オブジェクトで埋める、allocator / runtime の大規模改修、生成済み guest コードの変更。修正実施は `docs/ai/decisions/2026-11-26-r010-heap-alloc-failure-cause.md` に対するユーザー判断後。
 
@@ -152,12 +234,13 @@ HokutoConvert/
 │       ├── tasks/                  # 11 本。一覧は「記録の規約」。archive/ は 0 件
 │       ├── known-issues/           # KI-20261126-01..14。一覧は「記録の規約」。archive/ は 0 件
 │       ├── reference/              # 4 正典。一覧は「記録の規約」
-│       ├── rules/                  # .gitkeep のみ（プロジェクト固有 rule 未作成）
+│       ├── rules/                  # 恒久ルール 3 本。一覧は「記録の規約」
 │       └── tmp/                    # 使い捨てスクリプト（gitignore）
 ├── research/
 │   ├── iso/  elf/  ps2recomp/  pcsx2/  atomiswave/  reports/
 │   └── extracted/                  # 抽出素材（gitignore・リポジトリ外）
-├── tools/                          # 空（Phase 01〜で iso-analyzer 等を作成予定）
+├── tools/
+│   └── analysis/                   # 恒久スクリプト 8 本（git 追跡）。一覧は「記録の規約」
 ├── external/                       # ISO・BIOS 等の外部入力置き場（gitignore）
 ├── scratch/                        # 作業用（gitignore）。PS2Recomp 生成物・ps2EntryRunner・診断ログ
 ├── output/                         # 生成ファイル出力（gitignore）

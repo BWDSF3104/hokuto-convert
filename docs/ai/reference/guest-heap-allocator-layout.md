@@ -142,15 +142,17 @@ Layer 0  morecore / sbrk       func_119A60 → func_11C270 → func_102E60 → s
 
 観測上限（件数 cap）はすべて 4〜24。ビルド・実行手順は `docs/ai/decisions/2026-11-26-pscx2-cpu-only-and-background-rebuild.md` と AGENTS.md の「実行環境・ビルド運用」。
 
-## 8. 補助スクリプト（`docs/ai/tmp/`・gitignore 対象）
+## 8. 補助スクリプト（恒久は `tools/analysis/`・git 追跡対象）
 
-- `r010_elf_heap_base.py` — ELF program header / section と `0x2C81C8` 等の値
-- `r010_elf_malloc_state.py` — dlmalloc state `0x2C7ED8..0x2C8200` の word dump と `[0x2C4B0C]`
-- `r006_dump_func_disasm.py` — 生成コードからの関数 disasm 抽出（`sub_00XXXXXX` 名で指定）
-- `r006_callers.py` — `func_XXXXXX` の caller 逆引き
-- `r010_gp_slot_refs.py` — gp 相対 slot 参照の検索（PowerShell では single quotes 必須）
-- `r010_syscall_wrappers.py` — syscall 番号別 wrapper 一覧（`scratch/r010_syscall_wrappers.txt`）
-- `r010_callback_invoke_scan.py` / `r010_callback_ptr_scan.py` — callback 起動箇所・絶対ポインタ検索
+- `tools/analysis/r010_elf_heap_base.py` — ELF program header / section と `0x2C81C8` 等の値
+- `tools/analysis/r010_elf_malloc_state.py` — dlmalloc state `0x2C7ED8..0x2C8200` の word dump と `[0x2C4B0C]`
+- `tools/analysis/r006_dump_func_disasm.py` — 生成コードからの関数 disasm 抽出（`sub_00XXXXXX` 名で指定）
+- `tools/analysis/r006_callers.py` — `func_XXXXXX` の caller 逆引き
+- `tools/analysis/r010_gp_slot_refs.py` — gp 相対 slot 参照の検索（PowerShell では single quotes 必須）
+- `tools/analysis/r010_syscall_wrappers.py` — syscall 番号別 wrapper 一覧（出力は `scratch/r010_syscall_wrappers.txt`）
+- `tools/analysis/agents_pointer_check.py` — AGENTS.md の参照実在と archive 対象引用の検査
+
+使い捨てスクリプト（`docs/ai/tmp/`・7 日以上更新なしで削除・正典引用禁止）: `r010_callback_invoke_scan.py`、`r010_callback_ptr_scan.py` など。恒久再利用が必要になったものは `tools/analysis/` へ移して本節に追加する。規則は `docs/ai/rules/canonical-pointer-rule.md`。
 
 ## 9. 関連
 

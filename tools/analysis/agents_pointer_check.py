@@ -1,0 +1,97 @@
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(r"S:\Documents\Kilo_Commons\HokutoConvert")
+AGENTS = ROOT / "AGENTS.md"
+
+SKIP_EXACT = {
+    "bin/", "docs/", "research/", "tools/", "docs/ai/", "external/", "scratch/", "output/",
+    "build/", "vendor/**/build/", "imgui.ini", ".gitignore", "PATH", "JAVA_HOME",
+    "background_process", "start", "status", "logs", "ctest", "python <script.py>",
+    "pwsh -NoProfile -File <script.ps1>", "cmake", "Ninja", "CMake/Ninja", "task_manager",
+    "dispatchGuestBranch", "ps2EntryRunner", "ps2_analyzer", "iso-analyzer", "Ghidra MCP",
+    "S:\\AppS\\Ghidra_PS2", "S:\\AppS\\Ghidra_PS2\\projects", "S:\\AppS\\Ghidra_PS2\\work",
+    "C:\\Users\\fujim\\.config\\kilo\\AGENTS.md", "AGENTS.md", "README.md",
+    "cmake --build scratch/build/PS2Recomp --config Release --target ps2EntryRunner",
+    "scratch/build/PS2Recomp/ps2xRuntime/Release/ps2EntryRunner.exe",
+    "scratch/ps2recomp_out_skip/", "scratch/build/PS2Recomp/", "scratch/extracted/SLPM_666.60",
+    "docs/ai/tmp/*.py", "scratch/*.txt", "scratch/ps2EntryRunner_run*.txt", "scratch/build_r010_*.log",
+    "docs/ai/decisions/YYYY-MM-DD-<slug>.md", "docs/ai/known-issues/", "docs/ai/tasks/",
+    "docs/ai/reference/", "docs/ai/rules/", "docs/ai/memory-bank-guide.md",
+    "*.iso", "*.bin", "*.chd", "__pycache__/", "*.pyc", "build-*/", ".cache/",
+    "CMakeCache.txt", "CMakeFiles", ".vs/", ".vscode/", "research/extracted/",
+    "0x2C81E0", "0x2C81CC", "sub_001CDD40", "func_11A7C0", "func_119CB8",
+}
+
+ARCHIVE_BOUND = (
+    "docs/ai/tasks/", "docs/ai/known-issues/", "docs/ai/tmp/",
+    "scratch/", "output/", "research/extracted/", "external/",
+)
+
+STATE_LABELS = (
+    "状態", "archive", "一時", "使い捨て", "git 管理外", "git 外", "未解決状態",
+    "アーカイブ", "削除", ".gitignore", "移動",
+)
+
+LOOKBACK = 8
+
+text = AGENTS.read_text(encoding="utf-8")
+lines = text.splitlines()
+
+missing = []
+unlabeled = []
+checked = 0
+archive_refs = 0
+
+
+def labeled(lineno):
+    if any(label in lines[lineno - 1] for label in STATE_LABELS):
+        return True
+    i = lineno - 2
+    while i >= 0:
+        line = lines[i]
+        stripped = line.strip()
+        if not stripped:
+            i -= 1
+            continue
+        if line.startswith("## ") or re.match(r"^- \S", line):
+            return any(label in line for label in STATE_LABELS)
+        if line.startswith("|") and (i == 0 or not lines[i - 1].startswith("|")):
+            if any(label in line for label in STATE_LABELS):
+                return True
+            i -= 1
+            continue
+        if stripped.endswith(":") and not line.startswith("|"):
+            return any(label in line for label in STATE_LABELS)
+        i -= 1
+    return False
+
+
+for lineno, line in enumerate(lines, 1):
+    for span in re.findall(r"`([^`\n]+)`", line):
+        s = span.strip()
+        if s in SKIP_EXACT:
+            continue
+        if "<" in s or "*" in s or " " in s:
+            continue
+        if not (s.endswith((".md", ".py", ".tsv", ".cpp", ".txt", ".h", ".ps1")) or s.endswith("/")):
+            continue
+        checked += 1
+        if not (ROOT / s).exists():
+            missing.append((lineno, s))
+        if s.startswith(ARCHIVE_BOUND):
+            archive_refs += 1
+            if not labeled(lineno):
+                unlabeled.append((lineno, s))
+
+print(f"checked={checked}")
+for lineno, s in missing:
+    print(f"MISSING line {lineno}: {s}")
+print(f"archive_bound_refs={archive_refs}")
+for lineno, s in unlabeled:
+    print(f"UNLABELED line {lineno}: {s}")
+
+ok = not missing and not unlabeled
+print("result=" + ("OK" if ok else "FAIL"))
+sys.exit(0 if ok else 1)

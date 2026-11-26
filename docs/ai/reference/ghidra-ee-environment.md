@@ -78,7 +78,7 @@ $env:JAVA_HOME="S:\AppS\Ghidra_PS2\jdk25\jdk-25.0.5.1+2"; & "S:\AppS\Ghidra_PS2\
 
 1. 新規解析（import + 自動解析 + gp 抽出）: 上の headless コマンド 1 本。約 70 秒。
 2. 既存プロジェクトでスクリプトだけ再実行: `-process SLPM_666.60 -noanalysis -postScript <script>.java <out>`。
-3. PS2Recomp との比較: `python docs/ai/tmp/r010_compare_ghidra_ps2recomp.py`。
+3. PS2Recomp との比較: `python tools/analysis/r010_compare_ghidra_ps2recomp.py`。
 
 ## Ghidra 側の注意点（実測）
 
@@ -88,3 +88,27 @@ $env:JAVA_HOME="S:\AppS\Ghidra_PS2\jdk25\jdk-25.0.5.1+2"; & "S:\AppS\Ghidra_PS2\
 - `.mdebug` が無い ELF では STABS Analyzer（型・グローバル復元）は効かない。本タイトルは stripped。
 - VU microcode の逆アセンブルは拡張 v2.0.0 で削除済み。VU0 マクロモードのみ。
 - Ghidra は `%APPDATA%\ghidra\ghidra_12.2_PUBLIC\` と `%LOCALAPPDATA%\ghidra\fscache2` を使う。
+
+## MCP 導入判断（未導入・恒久判断）
+
+Ghidra 公式の MCP サーバーは存在しない（NSA リポジトリに MCP 実装は無く、関連 PR は未マージ）。コミュニティ製は 138 件あり、2026-11 時点の主要 3 系統を公開情報で確認した。
+
+| 系統 | Ghidra 12.2 対応 | 形態 | 所見 |
+|---|---|---|---|
+| LaurieWired/GhidraMCP 2.0（2026-10-10） | prebuilt extension は **12.1.4 専用**。12.2 では自前ビルドが必要 | Ghidra プラグイン + Python bridge（ローカル HTTP） | ツール約 30。ローカル HTTP に認証なし。2.0 まで 16 ヶ月 commit 無しの期間あり |
+| bethington/ghidra-mcp 7.0.0（2026-10-21） | **Ghidra 12.2 / Java 25 LTS を明示** | GUI プラグイン + headless サーバー（stdio / HTTP） | ツール 219。lazy loading。スクリプト実行系は既定 off。Maven 3.9+ が必要 |
+| ReVa v7.3.1（2026-09-03） | Ghidra 12.0 以上・12.2 は Java 25 | Ghidra 拡張内蔵 MCP（streamable HTTP） | scripting 系を公開面に晒すなと警告 |
+
+**判断: 導入しない。** 理由:
+
+- 現行の `analyzeHeadless` + 自作 GhidraScript + Python 照合で、必要な出力（関数一覧 CSV・gp 相対アクセス一覧・decompile 結果）は GUI 無しで再現できており、Kilo Code 側は bash で直接実行している。MCP が無いことで失うものは小さい。
+- 本プロジェクトの必須手順（`r5900.sla` コンパイル、bss ブロック作成）は MCP 経由では行いにくく、headless 起動引数で制御する方が明確。
+- 書き込み系ツール（rename / retype / comment / script 実行）は Ghidra プロジェクトを改変する。対象 ELF・PS2Recomp 生成物へは影響しないが、解析結果の再現性を担保するにはスクリプト化の方が監査しやすい。
+
+再評価条件（3 件すべて満たした場合に導入検討）:
+
+1. 関数の名前付け・型設定・コメント付けを反復する作業が、headless 再実行（約 70 秒 + スクリプト作成）より速い場合。
+2. `bethington/ghidra-mcp` を Ghidra 12.2 + 本環境の Temurin 25 でローカル stdio 起動でき、書き込み範囲を `S:\AppS\Ghidra_PS2\projects` 内に限定できる場合。
+3. 外部ネットワークへ解析対象を送らない構成（ローカルのみ）を確認できる場合。
+
+導入を判断した場合は `docs/ai/decisions/` に新エントリを作成し、本節の先頭に判断日と判断結果を追記する（本ファイルは常設参照でアーカイブしない）。
