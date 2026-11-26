@@ -327,6 +327,7 @@ struct texh_entry {           // 32 bytes
 - したがって **block header の `u16[0]` (=A) と `u16[6]` (=B) は index data 内の sub-stream 開始 offset** である（従来「意味未確定」だった A / B の答え）。
   - 制御 bit region = `[0, B)`、4-bit literal region = `[B, A)`、LZ token region = `[A, index_len)`（観測全 block で `B < A`）。
   - 例 GICH[16] block1: index_len 192・B 24・A 36 → 制御 24 byte / literal 12 byte / token 156 byte。
+- 全 501 block での規則検証（`hk_texh_records.py` の `substream rule`）: **`u16[0] <= index_len` は 501/501**、**`u16[6] < u16[0]` は 485/501**。内訳は **table A（section 1）325/325**、**table C 12/12**、**table B 148/164**。例外 16 件はすべて `u16[6] == 128` 固定の section 2 block で、`u16[0] < 128` の場合に成立しない → **section 2 の header は sub-stream 配置が section 1 と異なる**（`u16[6]` が別の意味、または sub-stream 順が入れ替わり）。
 - 展開先 `dst` への出力は `lbu`/`sb` copy loop（LZ copy）と 4-bit literal の 1 byte 書き出し（一部 `ori 0x10`）で構成され、返り値は書き出し byte 数。
 
 ### 9C.2 未確定（byte 精度の再現に必要）

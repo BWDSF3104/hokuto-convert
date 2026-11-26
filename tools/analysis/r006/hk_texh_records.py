@@ -130,6 +130,11 @@ def main():
                     clut_alpha[clut[i + 3]] += 1
                 idx_len = bsize - BLOCK_HEADER - CLUT_BYTES
                 idx_mod16[idx_len % 16] += 1
+                # §9C.1: u16[6] と u16[0] は index data 内 sub-stream 開始 offset の候補
+                a, b = hdr[0], hdr[6]
+                stats["substream_b_lt_a"] += int(b < a)
+                stats["substream_a_le_idxlen"] += int(a <= idx_len)
+                stats["substream_blocks"] += 1
             lines.append(f"== TEXH {tag}[{r}] off=0x{off:08x} size=0x{size:08x} count={count} "
                          f"dim=({w[12] & 0xFFFF},{w[12] >> 16}) sig=0x{sig:08x} "
                          f"w4=0x{w[4]:08x} w5=0x{w[5]:08x} w9=0x{w[9]:08x} w10=0x{w[10]:08x}")
@@ -157,6 +162,16 @@ def main():
                 if idxlens:
                     lines.append(f"   index_len table{name}: n={len(idxlens)} min={min(idxlens)} "
                                  f"max={max(idxlens)} mean={sum(idxlens) // len(idxlens)}")
+                ok = 0
+                tot = 0
+                for _, f in recs:
+                    boff, bsize = f[1], f[3]
+                    hdr = struct.unpack_from("<8H", payload, boff)
+                    il = bsize - BLOCK_HEADER - CLUT_BYTES
+                    tot += 1
+                    ok += int(hdr[6] < hdr[0] <= il)
+                if tot:
+                    lines.append(f"   substream rule (u16[6] < u16[0] <= index_len) table{name}: {ok}/{tot}")
             lines.append("")
     finally:
         binf.close()
