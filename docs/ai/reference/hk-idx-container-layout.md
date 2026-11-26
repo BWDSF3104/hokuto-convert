@@ -138,22 +138,77 @@ hk_b.bin の payload には `FARC` magic を持つ **サブ索引** が 361 件�
 - category 別の内訳（実測）: `GICH` FARC 192 / PALH 170 / VAGp 12 / TEXH 11、`GICP` FARC 73 / PALH 73、`GIS2` PALH 46 / FARC 46、`GIBG` PALH 36 / FARC 36、`GIVC` FARC 10 / VAGp 10、`GIBM` は 21 件中 20 件が magic 無し（先頭 4 bytes がデータ）、`GISY` は `0xfdff0000` / `SDRV` / `SMLT` / `SOSB` の 4 件。
 - `GIBM` の 1 件（entry 0）を除き全 entry size が 512 の倍数。`FARC` 索引 entry だけが 512 非倍数。
 
-## 9. PALH / TEXH leaf header（2026-11-27 実測。意味論は未確定）
+## 9. TEXH コンテナ仕様（2026-11-27 実測 + ELF 側再配置コードで確定）
 
-`tools/analysis/r006/hk_palh_texh_fields.py` → `scratch/hk_palh_texh_fields.txt`。TEXH 12 件の header 比較: `docs/ai/tmp/hk_texh_headers.py` → `scratch/hk_texh_headers.txt`。小型 PALH の hexdump: `docs/ai/tmp/hk_palh_small_dump.py` → `scratch/hk_palh_small_dump.txt`。
+実測: `tools/analysis/r006/hk_texh_records.py` → `scratch/hk_texh_records.txt`（全 12 TEXH entry）、`tools/analysis/r006/hk_texh_structure.py` → `scratch/hk_texh_structure.txt`。ELF 側の裏付け: `sub_0025F230`（`0x25f230..0x25f340`）が `"TEXH"`（`lui 0x4858` + `ori 0x4554`）を確認して **section 相対 offset を絶対 pointer へ in-place 変換**する。生成コード検索: `rg "lui .*0x4858"` → `0x25f260`。
 
-### 確定した共通規則
+### 9.1 header（0x40 byte）
 
-- **署名文字列 `Hokuto for Atomiswave. ARC System Works co.` の開始位置 = header word `w1`（offset 0x04 の u32）**。PALH / TEXH 全 339 件のうち **324 件で一致**、15 件は 0x800 byte 窓内に署名なし、**不一致は 0 件**。
-- PALH（327 件）の最頻 header shape: `w0="PALH"`, `w1=0x40`, `w2=1`, `w3=1`, `w4=0x14`, `w5=0x00100101`, `w6=flags`, `w7=0x20`。大型では `w3` が subtable 数に見えた offset 列が続く（例 `w1=0x1a0`・`w3=5` で `0x70, 0xbc, 0x108, 0x154`・stride 0x48）。
-- PALH の `0x20..0x3F` に 16 個の u16 値（単調増加 ramp または一定値）が観測される。小型 entry では `0x40` 以降は署名文字列の繰り返しで埋まっている（payload 実体は header + 小さな ramp + 埋め草）。
-- TEXH（12 件）は header 固定値が全件同一: `w2=0x00010004`、`w3=3`、`w8=0x2c`、`w15=0xffffffff`。`w1` と `w4` の差は `w5` と一致（例: `w1=0x2e840`・`w4=0x2e280`・`w5=0x5c0`）。`w12` の下位 u16 / 上位 u16 は `(0x280, 0x320)` = (640, 800) または `(0x280, 0x400)` = (640, 1024)。`w11` の下位 u16 は 25 / 30 / 35。`w9` / `w10` は header 内 offset 候補（例 868 / 1404）。
+| offset | 内容 | 実測 |
+|---|---|---|
+| `0x00` | magic `"TEXH"` = `0x48584554` | 12/12 |
+| `0x04` | `w1` = block data 終端 = 署名文字列の開始位置 | 12/12 で `sig == w1` |
+| `0x08` | u16 format = `4` | `sub_0025F230` が `lh 0x8` の値が 4 でない構造を拒否 |
+| `0x0A` | u16 flags（bit0 = 1 必須、bit15 = 再設定済み marker） | 同関数が `bit0` を検査し、処理後に `ori 0x8000` を書き込む |
+| `0x0C` | u32 **section 数**（GICH 系 = 3、GIOT[3] = 1） | 同関数のループ回数 |
+| `0x10` | `w4` = block data 総 length | 12/12 で `w4 == sig - w5` |
+| `0x14` | `w5` = block data 開始 offset | 11/12 で最初の block の off と一致（GIOT[3] は header 形状が異なる） |
+| `0x20..` | section 数個の u32 **相対 offset 表**（stride 0x4、実行時に絶対 pointer へ書換） | `0x2c, 0x364, 0x57c`（GICH[16]） |
+| 末尾 | `0xffffffff` sentinel | 12/12 |
 
-### 未確定（推測で埋めない）
+- `w4 + w5 == w1` が 12/12 で成立 → **`w1` は block data の終端位置**（署名はその直後）。
+- `w9` = section 2 record の位置 = `0x44 + 0x20 * count`（11/12）、`w10` = section 3 record の位置 = section 2 終端（11/12）。
 
-- PALH の ramp が palette なのか gradient なのか、色形式（16-bit RGBA / GS PSM 対応）は未確定。
-- TEXH の (640, 800) / (640, 1024) が画像寸法なのか表示解像度なのか、`w5` が行 stride なのか、pixel format（4/8/16/24/32 bpp）・swizzle 有無は未確定。payload size と整合する (width, height, bits) 候補は複数あり、単独決定できない（`hk_palh_texh_fields.py` の候補一覧に記録）。
-- nested FARC child tag `GIRP` / `GIRT` / `GIRA` / `GIDC` / `GIPS` / `GIDK` / `GIDS` / `GIEC` の意味と、PALH / TEXH との対応は未確定。
+### 9.2 section record と entry 表
+
+section 数だけある record（各 0x18 byte 目から sub-table）。record 先頭 = `{u16 flags; u16 entry 数}`、sub-table は **stride 0x20（32 byte）**。
+
+| section | record 位置 | entry 数 | record tag | 備考 |
+|---|---|---|---|---|
+| 1 | `0x2c` | `count`（header `0x2e` の u16 = §8 の entry 数と一致） | `0x00066020` | 12/12 で entry 数 == `count` |
+| 2 | `0x2c + 0x20*count + 0x18`（= `w9`） | 12〜16 | `0x00066822` | |
+| 3 | section 2 終端（= `w10`） | 1 | `0x00066822` | 12/12 で 1 件 |
+
+entry（32 byte）:
+
+```c
+struct texh_entry {           // 32 bytes
+    uint32_t tag;             // 0x00066020 (section1) / 0x00066822 (section2,3)
+    uint32_t block_off;       // TEXH base からの相対（実行時に絶対 ptr 化され得る）
+    uint32_t block_off_dup;   // block_off と同値（全 501 entry で一致）
+    uint32_t block_size;
+    uint32_t sentinel;        // 0xffffffff
+    uint32_t flags;           // 0x00800080 / 0x01000100
+    uint16_t x0, y0, x1, y1;  // 配置 rect
+};
+```
+
+- **rect は全 entry で `x1-x0 == y1-y0 == 0x80`（128×128）**（section 3 の 1 件のみ 256×256）。
+- section 1 の rect 格子: **5 列 × ceil(count/5) 行、cell 128×128、原点 (43,8)** — 12/12 entry で同一（x = 43,171,299,427,555,683 / y = 8,136,264,…）。
+- section 2 の rect 格子: 4 列が主、原点は entry により (0,0) または (24,9) など。**格子と header の (640,800)/(640,1024) の関係は未確定**。
+- block 配置: 全 501 block を offset 順に並べた**隣接ギャップ 0 件**、**最終 block の終端 == 署名位置 12/12**。
+
+### 9.3 block 内部（501 block 実測）
+
+```
+[16-byte header][1024-byte CLUT][index data]
+```
+
+- CLUT = **256 件 × 4 byte `{u8 b, u8 g, u8 r, u8 a}`**（alpha は 0x80 または 0x00）。同一 section 内の全 block で CLUT が一致（section 1: 24/24、GIOT[3]: 18/18）。section 間では異なる（section 1 先頭 `00000080 22367480` / section 2 先頭 `01010180 05050580`）。
+- block header（u16 × 8）:
+  - section 1: `[A, 1, 8, 128, 128, 128, B, 3]`
+  - section 2 / 3: `[X, 1, 8, 128, 128, 128, 128, X]`
+  - 固定部 `1, 8, 128, 128, 128` は 501/501 で一致。**`A` / `B` / `X` の意味は未確定**（`index_len / 8 ≈ B` 程度の相関のみ、厳密一致なし）。
+- **index data 長は常に 16 byte の倍数**（501/501）。
+- index data の中身は nibble 偏り（section 1 例は `0xaa` が支配的、section 2 例は `0x55` が支配的）→ 背景 index を持つ 4-bit 系データの候補。**ただし 2-byte `{index,count}` RLE 假设は 501/501 で pixel 総数が rect 面積 16384 と一致せず棄却**。
+
+### 9.4 未確定（推測で埋めない）
+
+- index data の符号化（圧縮か、tile 実寸法、swizzle 有無）。次の観測: block header の `1,8,128,128,128` を読む **decoder 関数**の特定（`sub_0025F230` 系の呼び出し元、`func_25FEB0` 周辺）。
+- header `A` / `B` / `X` の意味、section 1 格子原点 (43,8) と header (640,800) の関係。
+- PALH（327 件）の on-disk ヘッダ field 意味。ELF 側 `sub_0025F500`（`0x25f500..0x25f930`）は on-disk 解析ではなく **メモリ上の PALH object（32 byte: `"PALH"`, u16 count=1 @0x08, flags @0x0A, u32 1 @0x0C, self-ptr @0x10, u8 type @0x14, u8 2 @0x15, u16 @0x16/0x18/0x1A, data-ptr @0x1C）を構築する**処理であり、on-disk PALH の field 対応は未確定。
+- PALH の ramp（`0x20..0x3F` の u16 16 個）と subtable（stride 0x4C record `{0x00200101, 0, running, u16×32}`）の色形式。
+
 
 ## 10. ELF 側の asset component schema 表（2026-11-27 実測）
 
@@ -272,15 +327,69 @@ struct asset_component_slot {   // 16 bytes
 - 前提として `0x2E70F0` flag（RPC 初期化完了）を確認し、`0x360A40` semaphore を WaitSema する。
 - 未確定: `+0x00` の kind 値（1 / 2）の意味、`+0x14..0x23` の 16 bytes が名前列か LBA/size 組か、IOP 側がこの 144-byte packet をどう解釈するか。
 
+## 13A. EE 側 channel table `0x35D700` と slot table `0x360A48`（2026-11-27 命令列で確定）
+
+生成コード（`scratch/ps2recomp_out_skip/ps2_recompiled_functions.cpp`）の命令列。逆引き: `tools/analysis/r006_callers.py` → `scratch/r006_callers.txt`。disasm: `tools/analysis/r006_dump_func_disasm.py <func...>` → `scratch/r006_dump_func_disasm.txt`。
+
+### 呼び出し連鎖（実測）
+
+```
+sub_00298320 (0x298320)
+  └ func_298C10  sub_00298C10 (0x298c10)
+       ├ func_298FC8 / func_29A1C0 / func_298EE0 / func_298D60   (i = 0..1)
+       ├ func_298CD0
+       └ func_298B60  sub_00298B60 (kind, entry)   (kind = 0..1, entry = 0)
+            └ func_29A268 (record+0x284, dest)
+                 ├ func_299380  → §13 の 144-byte packet を構築
+                 └ func_29A790  (slot)
+```
+
+`sub_002988D0`（完了側）は `func_29A570` / `func_29A3C8` / `func_29A4A0` / `func_29A6B0` を呼ぶ。
+
+### channel record table（base `0x35D700`・要素 656 byte）
+
+- アドレス計算は `x*5 → *8 → +x → *16` = **x*656**（656 = 41*16）で、`kind` と `entry` の両項が同じ 656 を掛ける → 実効 index は `kind + entry`。
+- `sub_00298D60(kind, entry)`（初期化）:
+  - `record+0x54 = 0`（state）、`+0x58 = 0`、`+0x5C = 0`、`+0x60 = -1`
+  - **request object は `record+0x284`**（`sub_00298B60` は `record+0x54` 基準で `+0x270` を加算して `record+0x284` を渡す）
+  - `obj+0 = 2`、`obj+4 = (kind == 1 ? 1 : 0)`、`obj+8 = entry`、`obj+0xC = 0`、`obj+0x10 = 0`
+  - `sub_00298AC0(kind, entry, i, 0xF)` を i = 0..0x1F: **`0x35D7E0 + (kind+entry)*656 + i*12`** に `{u32 0; u16 0xF; u16 3; u32 0}`（32 件 × 12 byte 表）
+  - `sub_00298A70(kind, entry, 0x2E6FC0)` → `func_11A548`（memcpy）で **`record+0x64` へ 128 byte の template** をコピー
+  - `record+0x218 = 0xFF`、`+0x219 = 0`、`+0x21A = 0xFF` …（6 byte 刻みで 12 件）
+- `sub_00298B60(kind, entry)`（発行）: `record+0x54 != 0` なら `record+0x14` を返す。そうでなければ
+  `sub_0029A268(record+0x284, 0x35D700 + (kind+entry)*640 + 0x2580)` を呼び、結果を `record+0x4C`（slot id）へ保存、成功時 `record+0x40 = record+0x48 = 1`、負値で `0x298bc0` へ再試行。
+- `sub_002988D0(kind, entry)`（完了）: `record+0x54 == 1` を要求。`func_29A570(record+0x4C)` の結果を `record+0x38` へ保存。
+  - 結果 == 1 → `func_29A3C8(record+0x4C, 0x35D700 + (kind+entry)*640 + 0x2690)` で payload を受け取り
+  - それ以外 → `0x35D700 + (kind+entry)*640 + 0x2680` の u32 bitmask（`func_29A4A0` 経由）と **32 byte 表 `0x2E70C0`** を使い、ビット i に対し `func_29A6B0(..., 0x35D700+(kind+entry)*640+0x2690, i)` の返り byte を `record+0x14+i` へ書く（i = 0..0x1F）。ビット無しは `memcpy(record+0x14, 0x2E70C0, 32)`。
+  - `record+0x14..0x33` は 32 byte の byte 配列、`record+0x3C` は一時フラグ。
+
+### slot record table（base `0x360A48`・要素 820 byte = 0x334）
+
+- `sub_0029A268(reqobj, dest)`:
+  - `dest` は **64 byte 境界必須**（`andi 0x3F` が 0 でなければ `func_105448(0x2FFF9028)` のエラー経路で -1）
+  - reqobj から `{+0, +4, +8, +0xC}` と `+0x10..0x1F` の 16 byte をスタックへコピー（reqobj が NULL なら `{kind|1, 1, 0, 0, 0…}`）
+  - `func_299380(stack, dest, dest+0x80)`（§13 の packet 構築）
+  - 成功時 slot = 返り値、**`0x360A48 + 0x334*slot`** の `+0 = 1`、`+0x10 = dest`
+  - `func_29A790(slot)` を呼ぶ
+- `sub_0029A3C8(slot, dest)`（受取）: slot record `+0 == 0` なら -1。`func_29A808(slot)` → `func_29A860(slot)` が info ptr を返し、
+  **`func_11A548(dest, info+0x1C, byte at info+2)`** = payload が `info+0x1C` に inline で格納され **長さが info+2 の u8** であることを示す。続けて `func_29A990(info+size, 0x360A5C + 0x334*slot)`。
+- semaphore `0x360A40` は slot record table の直前（§13 の前提）にある。
+
+### 未確定
+
+- `kind`（0 / 1）と `entry` の意味。`sub_00298C10` のループは `kind = 0..1`・`entry = 0` のみで、**749 entry をこの表経由では発行していない**（§14）。
+- `0x2E6FC0` の 128-byte template と `0x2E70C0` の 32-byte 表の内容・意味。
+- `record+0xE0` の 32 × 12-byte 表（`0xF` / `3`）と `record+0x264/0x265`・`+0x26C/0x26D`（`sub_002984E0` が読む byte ペア）の意味。
+
 ## 14. 確定していない事項
 
 - **アセット ID と (category, entry index) の対応**。索引は ID を持たず、ELF 側 `GIBM"V` テーブル（asset id `0x2711`..`0x2726`）と GIBM entry 21 件の対応は件数一致以上の根拠が無い。
 - **カテゴリタグの意味**（`GICH` / `GIBG` / `GICP` / `GIS2` 等）。空カテゴリ 8 件（GIOB / GICN / GIBU / GIS1 / GIIT / GIMS / GIEF / GIET）の用途。
 - **圧縮の有無**。`data_size` と payload magic の関係、0x800 パディングが圧縮ブロック境界かアラインメントのみかは未確定。
-- **PALH の色エンコード**（subtable 末尾 u16 32 個、小型 entry の ramp 16 個）。
-- **TEXH / GIRT の pixel storage 形式**（bpp・swizzle・mipmap・寸法・stride 0x158 の意味）。
+- **PALH の色エンコード**（subtable 末尾 u16 32 個、小型 entry の ramp 16 個）。on-disk PALH を解析する ELF 側関数は未特定（`sub_0025F500` はメモリ上 object の構築側）。
+- **TEXH block の index data 符号化**（§9.4）。block header の `A`/`B`/`X` の意味、tile 実寸法、swizzle 有無。decoder 関数（`0x25Fxxx` 系・`func_25FEB0` 周辺）の特定が次の観測。
 - **COLH / ANMH / SCRT / GIPS の field 意味**。
-- **EE 側が 749 entry をどの経路で要求するか**。entry block table `0x35D700` は category 0..1・entry 0 のみで使用（749 entry 対応表ではないことを実測で確認済み）。schema 表は `sub_0029EBD0` 系（RPC async IO family）から参照されるが、kind index の供給元は未特定。
+- **EE 側が 749 entry をどの経路で要求するか**。entry block table `0x35D700` は §13A の命令列で **kind 0..1・entry 0 のみの channel 表**であることを確認（749 entry 対応表ではない）。schema 表は `sub_0029EBD0` 系（RPC async IO family）から参照されるが、kind index の供給元は未特定。
 - **CID 数値と IOP サービス（FILEIO / LOADFILE）の対応**、request packet `0x360280` の field 仕様、IOP 側 handler 住所。
 
 ## 15. 関連

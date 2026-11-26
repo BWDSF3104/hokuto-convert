@@ -1,8 +1,8 @@
 # R006 アセット形式の調査
 
-**Status**: 進行中（索引・nested FARC・schema 表・handler 候補まで確定）
+**Status**: 進行中（TEXH コンテナ構造・EE 側 channel/slot 表まで確定。TEXH index data 符号化は未確定）
 **Date**: 2026-11-26
-**Next Action**: 次: sub_001430B0 / sub_001433A0 の命令列を精読し、asset kind 番号がどこから来るか（0x2c92b0 ポインタ表の index と hk_i.idx category / nested FARC の対応）を特定する。並行して GIRP / GIRT payload の byte 配列から palette 形式と texture pixel format を実測で確定（TEXH w5 の stride 仮説と 640x800 / 640x1024 の意味検証）。runtime 変更は不要
+**Next Action**: 次: TEXH block の decoder 関数を特定して index data 符号化を確定する（sub_0025F230 の呼び出し元と func_25FEB0 周辺を精読し、block header の 1,8,128,128,128 を読む処理を特定）。並行して on-disk PALH を解析する ELF 側関数と GIRP / GIRT payload の palette / pixel 形式を実測で特定する
 
 ## 意図 / 背景
 
@@ -465,6 +465,28 @@
 
 - 2026-11-27 packet field 仕様: `sub_00299380` の生成コード（`ps2_recompiled_functions.cpp` 定義行 2071136、命令 `0x2993c8..0x299408` と `0x299410..` の byte copy loop）を直接読んで field 対応を確定。packet への WRITE32 トレース（`ps2TraceGuestWrite(... 0x360280u / 0x360284u / 0x360288u / 0x36028Cu / 0x360290u / 0x3602A8u / 0x3602ACu ...)`）が対応の根拠。
 
+### TEXH コンテナ構造を ELF 側再配置コードと突合して確定（2026-11-27）
+
+- 全 12 TEXH entry を `tools/analysis/r006/hk_texh_records.py` で走査し、header・section 表・block 配置の規則を確定（出力 `scratch\hk_texh_records.txt`、集計 `entries=12, sig==w1=12, w4+w5==w1=12, tableA_count==count=12, gaps=0, blocks=501, last_block_end==sig=12, w4==sig-w5=12`）。
+- ELF 側に TEXH の **in-place 再配置**処理を発見: `sub_0025F230`（`0x25f230..0x25f340`、生成コードで `lui 0x4858` + `ori 0x4554` = `"TEXH"`）。この関数が構造の正しさを裏付ける:
+  - `lh 0x8` が 4 であること、`lhu 0xA` の bit0 が 1 であること（処理後に bit15 をセット＝再設定済み marker）
+  - `lw 0xC` = **section 数**（GICH 系 3、GIOT[3] 1）で、`0x20` から u32 相対 offset 表を読み **絶対 pointer へ書き換える**
+  - 各 section record は `{u16 flags; u16 entry 数}` で、entry 表は **record+0x18・stride 0x20**
+- これにより header field が確定: `w2 = {u16 format=4; u16 flags=1}`、`w3 = section 数`、`w4 = block data 総 length`、`w5 = block data 開始`、`w1 = 終端 = 署名位置`、`w9 / w10 = section 2 / 3 record 位置`、header `0x2e` の u16 = entry 数（§8 の count と一致）。
+- entry（32 byte）= `{tag(0x00066020 / 0x00066822); block_off; block_off_dup; block_size; 0xffffffff; flags; u16 x0,y0,x1,y1}`。rect は 501 件中 500 件で **128×128**（section 3 の 1 件だけ 256×256）。section 1 の格子は **5 列 × ceil(count/5) 行・原点 (43,8)**（12/12 で同一）。
+- block 内部 = `[16-byte header][1024-byte CLUT = 256 × {b,g,r,a}][index data]`。CLUT は同一 section 内で全 block 一致（section 1: 24/24、GIOT[3]: 18/18）、section 間で相違。index data 長は **501/501 で 16 byte の倍数**。
+- 棄却: index data を 2-byte `{index,count}` RLE として pixel 総数を rect 面積 16384 と比較 → **501/501 で不一致**。block header 固定部は `1,8,128,128,128`（501/501）で、`A`/`B`/`X` の意味は未確定。
+- ELF 側 `sub_0025F500`（`0x25f500..0x25f930`、`lui 0x484C` + `ori 0x4150` = `"PALH"`）は on-disk 解析でなく **メモリ上 PALH object（32 byte）の構築**。on-disk PALH の field 解析関数は未特定。
+
+### EE 側 channel table 0x35D700 / slot table 0x360A48 の命令列確定（2026-11-27）
+
+- 呼び出し連鎖: `sub_00298320 → sub_00298C10 → sub_00298D60(kind,entry) / sub_00298B60(kind,entry) → sub_0029A268(record+0x284, dest) → sub_00299380`（§13 packet）`+ sub_0029A790(slot)`。完了側は `sub_002988D0 → func_29A570 / func_29A3C8 / func_29A4A0 / func_29A6B0`。
+- channel record base `0x35D700`・要素 **656 byte**（`x*5 → *8 → +x → *16`）。`sub_00298D60` が `record+0x54=0 / +0x58=0 / +0x5C=0 / +0x60=-1`、request object（`record+0x284`）に `+0=2`、`+4=(kind==1)`、`+8=entry`、`+0xC=0`、`+0x10=0` を書き、`0x35D7E0 + (kind+entry)*656 + i*12`（i=0..0x1F）へ `{u32 0; u16 0xF; u16 3; u32 0}` を作り、`func_11A548(record+0x64, 0x2E6FC0, 0x80)` で 128-byte template をコピー。
+- `sub_00298B60` の dest = `0x35D700 + (kind+entry)*640 + 0x2580`、`sub_002988D0` の受取先 = 同 `+ 0x2690`。`record+0x4C` = slot id、`record+0x14..0x33` = 32-byte byte 配列、`0x2E70C0` = 32-byte 変換表。
+- `sub_0029A268` は **dest の 64-byte 境界**を要求（`andi 0x3F`）。成功時 slot record **`0x360A48 + 0x334*slot`**（820 byte）の `+0=1`、`+0x10=dest`。
+- `sub_0029A3C8` は `func_29A860` が返す info の **`+2`（u8 長さ）を length、`+0x1C` を payload 先頭**として `func_11A548`（memcpy）で dest へコピー → **RPC 応答 payload は info 内 inline 格納・長さ u8**。
+- `sub_00298C10` のループは kind 0..1・entry 0 のみ = この表は 749 entry の要求表ではない（§14 の未確定事項として維持）。
+
 ## Verification
 
 - 2026-11-27 `python tools\analysis\r006\hk_idx_structure.py --out scratch\hk_idx_structure.txt --tsv scratch\hk_idx_entries.tsv` → 18 カテゴリ全て `size_check=OK`、`gap_rule.other=0`、`total_entries=749` / `match=True`。出力 `scratch\hk_idx_structure.txt`・`scratch\hk_idx_entries.tsv`。
@@ -520,7 +542,13 @@
 - `docs\ai\tmp\r006_dump_func_disasm.py` で `sub_00298FC8` / `sub_00299268` / `sub_002992B0` / `sub_00298D60` / `sub_00298EE0` / `sub_00298CD0` / `sub_00298A70` / `sub_00298AC0` / `sub_00298890` / `sub_0011A548` / `sub_00105C30` の命令列を抽出。合格: `scratch\r006_dump_func_disasm.txt` に RPC 初期化・終了・memcpy・entry block 構築の命令列を保存。
 - `docs\ai\tmp\r006_callers.py` で `func_2988D0` caller 1 件（`sub_00298890`）、`func_298B60` / `func_298D60` / `func_298EE0` / `func_298CD0` / `func_298FC8` caller 各 1 件（`sub_00298C10`）を確定。合格: `scratch\r006_callers.txt` に category 0..1・entry 0 のみを使用する呼び出し元を保存。
 - `ps2EntryRunner.exe` を `background_process` で実行し `scratch\ps2EntryRunner_run26.txt` に保存。合格: `sceCdSearchFile:ok` 8 件、`[IOP] loaded IRX` 11 件、`sceSifSetDma:DESC` の `src=0x39b100 size=0x1470` / `src=0x39c570 size=0x3d30` / `src=0x3a02a0 size=0x2c20` を module.pak ELF offset と照合一致。失敗点: guest は tick 12840 まで `sub_001CDD40` から抜けられず、`gsw=0` / `vif=0` のまま。
-- 未実施: `TEXH` の詳細サンプル（11 件）、nested FARC の GIRP/GIRT/GIRA/GIDC/GIDS/GIDK/GISE/GISV の field 意味確定、`GIRP` pair1 が指す header 内領域と palette 実データの所在、音声/動画の完全変換、GIBM 形式特定、素材名対応表。
+- 2026-11-27 TEXH 全件検証: `python tools\analysis\r006\hk_texh_records.py --out scratch\hk_texh_records.txt` → `entries=12, sig==w1=12, w4+w5==w1=12, tableA_count==count=12, w9==tableA_end=11, w10==tableB_end=11, w5==first_block_off=11, gaps=0, blocks=501, last_block_end==sig=12, w4==sig-w5=12`。GIOT[3] は header 形状が異なり 3 項目だけ不一致（section 1 が無く entry 表 19 件）。
+- 2026-11-27 TEXH block 内部: 同一 tool の `clut_identical` / `index_len%16` 集計 → 全 entry で `index_len%16 = {0: n}`（501/501）、CLUT 一致は section 内のみ（GICH[16] 24/41、GIOT[3] 18/18）。
+- 2026-11-27 RLE 仮説の棄却: `python docs\ai\tmp\hk_texh_rle_test.py` → `blocks=501 sum==area (index,count)=0 (count,index)=0`。
+- 2026-11-27 ELF 側 root cause 検索: `rg "lui .*0x4858|ori .*0x4554|lui .*0x484c|ori .*0x4150"` → `0x25f260`（TEXH）と `0x25f564`（PALH）。`python tools\analysis\r006\hk_elf_ref_lookup.py --find TEXH --find PALH --findhex 0x48584554 --findhex 0x484c4150` → ELF 内 string / data 出現 0 件（magic は命令即値でのみ存在）。
+- 2026-11-27 disasm: `python tools\analysis\r006_dump_func_disasm.py sub_0025F230 sub_0025F500` → `scratch\r006_dump_func_disasm.txt`（TEXH 再配置と PALH object 構築の命令列）。`sub_00298D60 / sub_00298AC0 / sub_00298A70 / sub_002984E0 / sub_0029A3C8 / sub_0029A570 / sub_0029A4A0 / sub_002988D0 / sub_00298320` の命令列も同 tool で取得。
+- 2026-11-27 逆引き: `python tools\analysis\r006_callers.py 298C10 29A790 29A1C0 298EE0 298D60 298CD0 298FC8 29A570` → `func_298c10` caller 1 件（`sub_00298320`）、`func_29a790` caller 2 件（`sub_0029A268` / `sub_0029A570`）、`func_29a570` caller 2 件（`sub_002988D0` / `sub_0029A4A0`）。
+- 未実施: TEXH index data の符号化（decoder 関数未特定）、on-disk PALH を解析する ELF 側関数、GIRT / GIRP payload の pixel / palette 形式、音声・動画の完全変換、GIBM 形式特定、素材名対応表。
 
 ## 完了時 Memory Bank 操作
 

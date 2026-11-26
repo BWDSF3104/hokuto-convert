@@ -6,7 +6,7 @@
 
 使い方:
   python tools/analysis/r006/hk_elf_ref_lookup.py --elf scratch/extracted/SLPM_666.60 \
-      --vaddr 0x2ef070 --context 0x2ef070 --out scratch/hk_elf_ref_lookup.txt
+      --vaddr 0x2ef070 --context 0x2ef070 --find TEXH --findhex 0x66020 --out scratch/hk_elf_ref_lookup.txt
 """
 
 import argparse
@@ -67,6 +67,8 @@ def main():
     ap.add_argument("--after", type=int, default=192)
     ap.add_argument("--max-refs", type=int, default=40)
     ap.add_argument("--find", action="append", default=[], help="literal ASCII string to locate in the ELF")
+    ap.add_argument("--findhex", action="append", default=[],
+                    help="little-endian u32 value (hex, e.g. 0x66020) to locate as raw bytes")
     ap.add_argument("--out", default="scratch/hk_elf_ref_lookup.txt")
     args = ap.parse_args()
 
@@ -84,6 +86,17 @@ def main():
         for off in hits[: args.max_refs]:
             v = offset_to_vaddr(segs, off)
             lines.append(f"  file_off=0x{off:08x} vaddr={('0x%08x' % v) if v is not None else 'outside'}"
+                         f" ctx=" + printable_window(data, off, 16, 48))
+
+    for raw in args.findhex:
+        value = int(raw, 16)
+        needle = struct.pack("<I", value)
+        hits = [m.start() for m in re.finditer(re.escape(needle), data)]
+        lines.append(f"findhex 0x{value:08x}: count={len(hits)}")
+        for off in hits[: args.max_refs]:
+            v = offset_to_vaddr(segs, off)
+            lines.append(f"  file_off=0x{off:08x} vaddr={('0x%08x' % v) if v is not None else 'outside'}"
+                         f" aligned={'yes' if off % 4 == 0 else 'no'}"
                          f" ctx=" + printable_window(data, off, 16, 48))
 
     for raw in args.context:
