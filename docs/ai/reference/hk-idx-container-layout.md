@@ -220,6 +220,14 @@ struct texh_entry {           // 32 bytes
 - **`sub_0025EED0`** は entry を返す helper（`func_25EF30` 経由）で、`lhu 0x10(entry)` が `0xFFFF` でない場合に `func_264780(entry)` を呼ぶ → §9.2 entry の `+0x10` sentinel（u32 `0xffffffff`）と整合。
 - `sub_0025FEB0(obj, idx)` は `*(u32*)(obj+0x10 + idx*4)` を返す**メモリ上 object** の accessor（`sub_0025F500` が構築する 32-byte object 側。on-disk 配置ではない）。
 
+### 9.6 TEXH → GS upload の command path（2026-11-27 命令列で確認）
+
+- `sub_00145170`（`0x145170..0x1454e0`）: TEXH container を `func_25EDD0` / `func_25F230` で再設定後、`func_120190` / `func_1201A0` / `func_145FC0` で **32 byte アライン済みの作業バッファ**（`(*(s2+4)+0x20)` を 0x1F で丸め）を確保し、`func_263270` を呼ぶ。
+  - 引数: `a0 = $a0(v0)`、`a1 = $s1`（バッファ）、`a2 = $s6 - $s0`（size）、`a3 = lh 0x20($s3)`、`t0 = $s2`（TEXH base）、**`t2 = 0x1454E0`（block 処理 callback 関数ポインタ）**、`t3 = lhu 0x6($s5) | ((lh 0xC($s5) & 1) << 16)`。
+- `sub_00263270`（`0x263270..0x2632e0`）は global **`0x314AE4`**（`lui 0x31` + `addiu 0x4AE4`）の command struct へ `a0→+4`、`v0|0x8000→+0`、`a1→+8`、`a2→+0xC`、`a3→+0x1C`、`t0→+0x18`、`t3→+0x28`、`t2→+0x2C`、`0→+0x10(u16)`、`0→+0x20/+0x24`、`sp[0]→+0x14` を書き込む **GS / transfer 要求の setup**。struct 先頭の bit `0x8000` は `lw 0x0($t4)` の bit 検査で排他制御されている。
+- callback `sub_001454E0`（`0x1454e0..0x1456a0`）: `func_25F230`（再設定）→ `func_25EFA0` → `func_147660` / `func_145E60` / `func_145E90` → **`func_1CB270` と `func_1CAC20` を 2 組**（GS texture upload 候補）→ `func_1B2550` / `func_1467B0` / `func_145E10` / `func_1B2430`。**pixel format を確定するには `func_1CB270` / `func_1CAC20` の命令列（GS PSM 指定）を見る**。
+- `sub_00145170` 内 `0x1452f0..0x145314`: `lw 0x0($s3)` の値で分岐（`< 0xA` / `< 0x755D` / `< 0x7573`）→ asset kind / id 範囲分岐の候補（意味未確定）。
+
 ## 10. ELF 側の asset component schema 表（2026-11-27 実測）
 
 ELF `SLPM_666.60` の `.data`（vaddr `0x002c8e00` 以降、file off `0x001c8e80`）に **16-byte record の schema 群**がある。hexdump: `docs/ai/tmp/hk_elf_asset_tag_table.py` → `scratch/hk_elf_asset_tag_table.txt`。tag 文字列位置の検索: `tools/analysis/r006/hk_elf_ref_lookup.py --find GIRT` → `scratch/hk_elf_asset_tags_find.txt`（`GIRT` 13 件・`GIRP` 9 件が連続領域に集中）。

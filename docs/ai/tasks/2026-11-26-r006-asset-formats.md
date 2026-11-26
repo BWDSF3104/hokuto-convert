@@ -2,7 +2,7 @@
 
 **Status**: 進行中（TEXH コンテナ構造・EE 側 channel/slot 表まで確定。TEXH index data 符号化は未確定）
 **Date**: 2026-11-26
-**Next Action**: 次: TEXH block の decoder 関数を特定して index data 符号化を確定する（sub_0025F230 の呼び出し元と func_25FEB0 周辺を精読し、block header の 1,8,128,128,128 を読む処理を特定）。並行して on-disk PALH を解析する ELF 側関数と GIRP / GIRT payload の palette / pixel 形式を実測で特定する
+**Next Action**: 次: TEXH block callback sub_001454E0 が呼ぶ func_1CB270 / func_1CAC20 の命令列から GS PSM（pixel format）と stride を特定し、index data の符号化と対応させる。並行して on-disk PALH を解析する ELF 側関数（func_25F230 系の caller sub_00143930 / sub_00143D70 / sub_001456A0 側）を特定する
 
 ## 意図 / 背景
 
@@ -549,6 +549,7 @@
 - 2026-11-27 disasm: `python tools\analysis\r006_dump_func_disasm.py sub_0025F230 sub_0025F500` → `scratch\r006_dump_func_disasm.txt`（TEXH 再配置と PALH object 構築の命令列）。`sub_00298D60 / sub_00298AC0 / sub_00298A70 / sub_002984E0 / sub_0029A3C8 / sub_0029A570 / sub_0029A4A0 / sub_002988D0 / sub_00298320` の命令列も同 tool で取得。
 - 2026-11-27 逆引き: `python tools\analysis\r006_callers.py 298C10 29A790 29A1C0 298EE0 298D60 298CD0 298FC8 29A570` → `func_298c10` caller 1 件（`sub_00298320`）、`func_29a790` caller 2 件（`sub_0029A268` / `sub_0029A570`）、`func_29a570` caller 2 件（`sub_002988D0` / `sub_0029A4A0`）。
 - 2026-11-27 TEXH accessor 逆引き: `python tools\analysis\r006_callers.py 25F230 25FEB0 25F500` → `func_25f230` caller 6 件（`sub_00143930` / `sub_00143D70` / `sub_00145170`×2 / `sub_001454E0` / `sub_001456A0`）。`python tools\analysis\r006_dump_func_disasm.py sub_0025EDD0 sub_0025EE70 sub_0025EED0 sub_0025EF60 sub_0025FEB0` → `sub_0025EF60` が `base+0x20`・stride 4 の section 表を bit15 で相対/絶対判定する命令列を確認（合格）。
+- 2026-11-27 TEXH loader / callback 経路: `python tools\analysis\r006_dump_func_disasm.py sub_00145170 sub_00263270 sub_001454E0` → `sub_00145170` が `func_263270` へ `t2 = 0x1454E0`（callback）を渡す（`lui 0x14` + `addiu 0x54E0`）、`sub_00263270` が global `0x314AE4` の command struct へ引数を配置、`sub_001454E0` が `func_1CB270` / `func_1CAC20` を 2 組呼ぶことを確認（合格・命令列は `scratch\r006_dump_func_disasm.txt`）。
 - 未実施: TEXH index data の符号化（decoder 関数未特定）、on-disk PALH を解析する ELF 側関数、GIRT / GIRP payload の pixel / palette 形式、音声・動画の完全変換、GIBM 形式特定、素材名対応表。
 
 ## 完了時 Memory Bank 操作
