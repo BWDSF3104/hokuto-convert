@@ -1,0 +1,60 @@
+# KI-20261126-14: 移植側 heap 上限 `0x1F00000` がゲームの要求終端 `0x1FB1100` より小さい
+
+**Status**: Open（移植側の不一致は確定。R010 hang の直接トリガーかどうかは未確定）
+
+## 現象
+
+`ps2EntryRunner` の boot 中に `SetupHeap` が「RAM 末尾まで」を意味する `size = 0xFFFFFFFF` で呼ばれるが、移植側は上限を `0x01F00000` に固定する。ゲームの heap 要求総量はこの上限を超す。
+
+## 実測（run30〜run33）
+
+```text
+[SetupHeap] base=0x39b100 alignedBase=0x39b100 size=0xffffffff runtimeBase=0x39b100 runtimeEnd=0x39b100
+[r010:arena]  source=0x28ff44 align=0x20 size=0x530000   mallocCtl=0x2c7ed8
+[r010:arena]  source=0x28ff44 align=0x20 size=0x1700000  mallocCtl=0x2c7ed8
+[r010:heap-init] source=0x11f620 want=0x1700000 heapBase=0x0 heapSize=0x0
+```
+
+- guest `sbrk`（`sub_00102E60`）の cursor 初期値 `[0x2C4B0C] = 0x39B100`（ELF 静的値）。
+- 要求総量 `0x530000 + 0x1700000 = 0x1C30000` → 要求終端 `0x39B100 + 0x1C30000 = 0x1FB1100`。
+- 移植側の上限 `0x1F00000` との差 = **`0xB1100`（725,504 bytes 不足）**。
+- `runtimeEnd=0x39b100` = base と同一 → 移植側が把握している heap 領域のサイズは **0**。
+
+## 移植側の該当コード
+
+- `scratch/vendor/PS2Recomp/ps2xRuntime/src/lib/Kernel/Syscalls/System.cpp:575-587`
+  - `static constexpr uint32_t kDefaultGuestHeapEnd = 0x01F00000u;`
+  - `if (heapSize != 0u && heapSize != 0xFFFFFFFFu)` の条件で **`0xFFFFFFFF`（残りの RAM 全て）が size 計算から除外される**。
+  - `heapLimit` は `kDefaultGuestHeapEnd` に固定。
+- `System.cpp:611 EndOfHeap` は `runtime->guestHeapLimit()` を返す（= `0x1F00000`）。
+- `ps2_runtime.cpp:2060-2062` / `configureGuestHeap`（`:2200`）は `m_guestHeapEnd = base` で設定し、`guestHeapEnd()`（`:2366`）は実際に確保が進むまで base のまま。
+
+## PS2 本来との対応
+
+- ゲームは syscall `0x3D SetupHeap(base = ELF segment end `0x39B100`, size = `0xFFFFFFFF`)` で「イメージ末尾から RAM 末尾まで」を宣言している（`sub_00100008@0x1001e4`）。
+- 32 MB 環境なら heap 終端は `0x2000000` 相当で、要求終端 `0x1FB1100` は収まる。
+- guest `sbrk`（`sub_00102E60`）は `EndOfHeap()` を上限に bump するため、移植側の `EndOfHeap` 返り値が直接の上限になる。
+
+## 未確定（直接トリガーではない可能性）
+
+- 今回の実行では `sbrk`（`func_102E60`）・`func_11C270`・`sys_alloc`（`func_119A60`）は **0 件**。guest dlmalloc（`func_119CB8`、`nb = 0x1700040`）は morecore へ到達せずに 0 を返している。
+- したがって「上限不足」は同一経路上の 2 番目の欠陥であり、**先に効いているのは dlmalloc 内部の失敗分岐**の可能性が残る。
+- `nb = 0x530040`（0x530000 要求）では memalign 側 `0x1199dc` まで到達しており、失敗はサイズ依存。この要求の返り値が実際に非 0 だったかは未観測。
+
+## 次に必要な観測
+
+- `[0x2C81E0]`（dlmalloc top）と `[0x2C81DC]`（top size）の実行時値。住所は `docs/ai/reference/guest-heap-allocator-layout.md` §3。
+- `func_11A7C0`（dlmalloc の lock/初期化 call）到達確認。
+- `[0x2C85F0] = 0xFFFFFFFF` の意味（mmap 上限か max_n_mmaps か）。
+
+## 修正判断
+
+- 最小案と影響範囲・回帰リスク・検証方法は `docs/ai/decisions/2026-11-26-r010-heap-alloc-failure-cause.md` §5〜§8。
+- **修正は未実施**。実施には別途判断が必要（heap 容量を根拠なく増やさない、という指示を維持）。
+
+## 関連
+
+- `docs/ai/known-issues/KI-20261126-13-ps2entryrunner-chain-walk-hang.md`
+- `docs/ai/reference/guest-heap-allocator-layout.md`
+- `docs/ai/decisions/2026-11-26-r010-heap-alloc-failure-cause.md`
+- `docs/ai/tasks/2026-11-26-r010-architecture-decision.md`

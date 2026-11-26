@@ -2,6 +2,9 @@
 
 ## P0 (Critical)
 
+- [ ] **R010 G1 blocker の heap 確保失敗を解消する。** 現状: guest dlmalloc（`func_119CB8`）が `nb=0x1700040` で `sys_alloc` 前に 0 を返し、arena base `[0x3088D0]=0` → record manager 未生成。次観測: `[0x2C81E0]` top / `[0x2C81DC]` top size / `func_11A7C0` 到達。参照: `reference/guest-heap-allocator-layout.md`、`decisions/2026-11-26-r010-heap-alloc-failure-cause.md`、`known-issues/KI-20261126-13`、`known-issues/KI-20261126-14`
+- [ ] 移植側 heap 上限 `kDefaultGuestHeapEnd = 0x1F00000` を `PS2_RAM_SIZE` 基準へ変える修正案の実効性検証（KI-20261126-14）。修正は判断後に実施
+- [ ] 残存 `guest-branch Return target=0x0`（KI-20261126-08）の解消
 - [x] ユーザーの ISO パス受領 → R002 完了、R003 一部完了、R004 L1 完了、R006 FARC/PALH/TEXH/VAGp sample 解析完了。参照: `docs/ai/reference/external-input-paths.md`
 - [ ] R006 の `GIBM` 非 audio 形式を確定する。
 - [ ] PCSX2 の導入とバージョン記録 → R005 のアドレス実測・R009 の状態保存一致性試験（G4）

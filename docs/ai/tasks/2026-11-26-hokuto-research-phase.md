@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: R010 G1 blocker の callback stack overlap 候補は実験で解消候補と確認した。次は残存 guest-branch Return target=0x0、R006 GIBM frame/field 構造、R004 jump table / dynamic entry を docs/static で継続する。実装は明示的な開始指示まで行わない。
+**Next Action**: R010 G1 blocker の導線を AGENTS.md に設定し、heap/allocator 住所の正典 docs/ai/reference/guest-heap-allocator-layout.md と KI-20261126-14 を作成して記録を集約した。次は dlmalloc top [0x2C81E0]/top size [0x2C81DC]/func_11A7C0 到達の観測追加と、System.cpp の SetupHeap 上限修正案の実効性検証 (修正は判断後)。並行して R006 GIBM frame/field、R004 jump table / dynamic entry、KI-20261126-08 target=0x0 を docs/static で継続。実装は明示的な開始指示まで行わない。
 
 ## 意図 / 背景
 

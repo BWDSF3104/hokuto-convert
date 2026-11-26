@@ -1,0 +1,161 @@
+# guest heap / allocator 層の住所・構造（正典・2026-11-26）
+
+R010 G1 blocker の heap 確保失敗を扱うための住所・構造の正典 1 本。プロジェクト内に他のメモコピーを作らない。
+原因判断と修正案は `docs/ai/decisions/2026-11-26-r010-heap-alloc-failure-cause.md`。進行中の観測は `docs/ai/known-issues/KI-20261126-13-ps2entryrunner-chain-walk-hang.md` と `docs/ai/known-issues/KI-20261126-14-port-heap-limit-0x1f00000-below-game-demand.md`。
+
+## 0. 層の対応表
+
+```text
+Layer 3  record manager        sub_001CEC50 / gp-0x7BB0 (0x2FC4C0)
+            ↓ 確保
+Layer 2  game arena allocator  func_11F210 / func_11F530 / 制御 block 0x3088D0
+            ↓ arena 確保
+Layer 1  dlmalloc (guest)      func_119CB8 / state 0x2C7ED8
+            ↓ 不足時
+Layer 0  morecore / sbrk       func_119A60 → func_11C270 → func_102E60 → syscall 0x3E EndOfHeap
+```
+
+## 1. ELF 基本値（`scratch/extracted/SLPM_666.60`・読み取り専用）
+
+| 項目 | 値 |
+|---|---|
+| ELF type / machine / entry | 2 (EXEC) / 8 (R5900) / `0x00100008` |
+| program header 0 | vaddr `0x00100000` filesz `0x1FC380` **memsz `0x29B100`** flags 7 → 領域 `0x100000 .. 0x39B100` |
+| program header 1 | vaddr `0x0039B100` filesz 0 memsz 0 |
+| gp | `0x304070` |
+| heap cursor 初期値 `[0x2C4B0C]` | **`0x39B100`**（ELF segment end） |
+| dlmalloc state self 参照 `[0x2C81C8]` | `0x2C7ED8` |
+
+## 2. Layer 2: game arena allocator（`func_11F210`）
+
+- `func_11F530(size)` = `func_11F210(size, 0x20)` の tail call（`0x11f530`）。
+- `sub_0011F210`（`0x11f210-0x11f530`）:
+  - `alignment = max($a1, 0x20)`。サイズを 0x20 単位へ丸め、めま量を `gp-0x7CE8`（`0x2C2188`）へ、呼び出し回数を `gp-0x7CF0`（`0x2C2180`）へ加算。
+  - **`[0x3088EC]`（free list head）が 0 なら即失敗**（`0x11f278` の `beqz $s1, → 0x11f498`）。
+  - free list は `block+0x4`（next）で辿る。`needed = align_pad(size) + pad + 0x20`。
+  - 分割 path `0x11f2c8`（残り >= 0x21）/ 非分割 path `0x11f38c`（残り < 0x21）/ 完全一致 path `0x11f420`。
+  - 失敗 exit `0x11f498`（`$s0 == 0`）→ `func_11EB00`（残容量 = `[0x3088D8] - [0x3088DC]`）→ `func_105448`（書式 `0x2EFBF0` / `0x2EFBD8`）→ `func_27EE10(0, 1)`。
+- ブロックヘッダ（0x20 bytes）: `+0x00` prev、`+0x04` next、`+0x08` size、`+0x0C` ブロック領域 base。返り値は `header + 0x20`。
+- list ヘッダ（`func_11F6A0` 挿入 / `func_11F630` 削除 / `func_11F6F0` 初期化）: `+0x00` tail、`+0x04` head、`+0x08` count。
+
+### 制御 block（`0x3088D0 .. 0x30891B`・`func_11EB30(0x3088D0, 0x4C)` でクリア）
+
+| 住所 | 意味 |
+|---|---|
+| `0x3088D0` | arena base（`func_119830` の返り値） |
+| `0x3088D4` | arena end（base + size） |
+| `0x3088D8` | arena size |
+| `0x3088DC` | 確保済み合計バイト |
+| `0x3088E8 / EC / F0` | free list `{tail, head, count}` |
+| `0x3088F4 / F8 / FC` | 確保済みブロック list `{tail, head, count}` |
+
+- 初期化: `sub_0011F570`（`0x11f570-0x11f620`）。`func_11EB30(0x3088D0, 0x4C)` → `[0x3088D8] = size` → `func_28FF40(size)` → `[0x3088D0] = 返り値` / `[0x3088D4] = 返り値 + size` → `func_11F6F0(0x3088E8)` / `func_11F6F0(0x3088F4)` → 初期ブロック登録。
+- **返り値の NULL 検査は無い**。返り値 0 のまま `0x8($s1)` / `0xC($s1)` を書き、`func_11F6A0(0x3088E8, 0)` で「アドレス 0 のブロック」を free list に登録する → head 読み取り時に空リストと区別できない。
+- 破棄: `sub_0011F540`（`0x11f540-0x11f56c`）。`[0x3088D0] != 0` のとき `func_28FF50(base)`。
+- 要求サイズは `sub_0011F620`（`0x11f620`）の tail call 引数 `lui $a0, 0x170` = **`0x1700000`（24 MB）**。
+
+## 3. Layer 1: guest dlmalloc
+
+| 項目 | 住所 / 関数 |
+|---|---|
+| state 基底 | `0x2C7ED8`（self 参照 `[0x2C81C8] = 0x2C7ED8`） |
+| bins base | `0x2C81D8`（`lui 0x2D` / `-0x7E28`）。空 bin の自己リンクが `0x2C81E0` / `0x2C81E4` → `0x2C81D8` |
+| **top ポインタ** | **`[0x2C81E0]`**（`func_119CB8@0x119FF8`、`func_119A60@0x119AA4` で `lw 0x8($bins_base)` として読む） |
+| top サイズ | `[top + 4] & ~3` |
+| mmap 系 field | `[0x2C85E8]`（64-bit）、`[0x2C85F0]`（静的値 `0xFFFFFFFF`。意味未確定） |
+| malloc | `sub_00119CB8`（`0x119cb8-0x11a3a0`）。`nb = size + 0x13`、bin index は msb 表（`0x11a348-0x11a39c`） |
+| sys_alloc（morecore 側） | `sub_00119A60`（`0x119a60-0x119cb8`）。`func_11C270` を呼ぶ |
+| memalign | `sub_00119858`（`sub_001196E0` 内）。`func_119CB8(nb + align)` → 失敗時 `$v0 = 0`（`0x1198e4` の delay slot） |
+| 外側 wrapper | `sub_00119830`（`0x119830`）。`$a0 = [0x2C81C8]`（state）を読み `func_119858(state, align, size)` へ tail call |
+| 呼び出し元 | `sub_0028FF40(size)` = `func_119830(0x20, size)`。caller は `sub_0011F540@0x11f5a4` と `sub_00297E70@0x297e7c` |
+| lock / unlock | `func_11A7C0`（`0x119cec` で呼ぶ）/ `func_11A818`（`0x119d44`、`0x11a0a4`、memalign `0x1199dc`） |
+
+### ELF 静的値（dlmalloc 初期状態）
+
+```text
+0x2C81C8 = 0x002C7ED8   (self 参照)
+0x2C81CC = 0x00000000
+0x2C81D0 = 0x00000001
+0x2C81D4 = 0x00000000
+0x2C81D8 = 0x00000000   bins[0]
+0x2C81DC = 0x00000000   bins[0]+4
+0x2C81E0 = 0x002C81D8   top → bins base
+0x2C81E4 = 0x002C81D8
+0x2C81E8 = 0x002C81E0   空 bin 自己リンク
+0x2C81EC = 0x002C81E0
+```
+
+→ **静的 top = `0x2C81D8`、top size = `[0x2C81DC] = 0`**。
+
+**注意**: 診断ログ `[r010:dlmalloc] top=0x0` は `0x2C81CC` を読んでいた誤読。正しい top field は **`0x2C81E0`**、top size は `[0x2C81E0 + 4] & ~3`。次回の診断ではこの住所を使うこと。
+
+## 4. Layer 0: morecore / sbrk / syscall
+
+- `sub_0011C270`（`0x11c270`）→ `func_102E60`（`0x11c28c` から）。
+- `sub_00102E60`（`0x102e60-0x102f10`）= `relative_hbrk`:
+  - cursor `[0x2C4B0C]`（初期値 `0x39B100`）。`$s0 = cursor + 要求`。
+  - `func_102740` = **syscall `0x3E EndOfHeap`** を呼び、`EndOfHeap() < $s0` なら `$v0 = -1`（MORECORE_FAILURE）で return。
+  - 収まる場合は `[0x2C4B0C] = $s0` へ更新（`0x102eec` delay slot）。
+- syscall wrapper（`sub_00102810` 表経由。`handleSyscall` は生成コードで code `0x0000` 出力）:
+  - `0x3D SetupHeap` = `sub_001026E0@0x102734`、および起動時 `sub_00100008@0x1001e4`
+  - `0x3E EndOfHeap` = `sub_00102740@0x102744`（caller は `sub_00102E60@0x102eb0` のみ）
+  - `0x3F` / `0x40` / `0x41` = `sub_00102740@0x102754` / `sub_00102760` / `sub_00102770`
+- 移植側実装: `scratch/vendor/PS2Recomp/ps2xRuntime/src/lib/Kernel/Syscalls/System.cpp:567 SetupHeap` / `:611 EndOfHeap`。`ps2_runtime.cpp:2200 configureGuestHeap`、`:2360 guestHeapBase` / `:2366 guestHeapEnd` / `:2372 guestHeapLimit`。詳細は KI-20261126-14。
+
+## 5. Layer 3: record manager
+
+- `sub_001CEC50`（`0x1231d4` から呼ばれる）: `func_11F530(0x3E0)` で manager、`func_11F530(0xB100)` で pool を確保し、**manager を無検査で `gp-0x7BB0`（`0x2FC4C0`）へ保存**。
+- record 1 件 236 bytes。`sub_001CE6D0(idx)` = `pool + idx*236`。
+- link field: `+0x5E` parent key、`+0x60` first child key、`+0x62` next sibling key。
+- `sub_001CDD40` の predecessor search に `-1` 終端検査が無い（追加側 `sub_001CE1B0` にはある）。pool NULL で `idx=0` 循環。
+- `func_1CE770`（dirty flush）は `sub_00122F10`（caller `sub_001234D0@0x123528`）から呼ばれ、NULL manager の `+0xDC` / `+0xE0` を読む。
+
+## 6. 初期化順序（原本どおりと確定）
+
+`sub_00123020`（`0x123020-0x123410`）は `0x123020 → 0x1231e4` が直線列で、heap init を飛ばす分岐は無い。
+
+| 住所 | 呼び出し |
+|---|---|
+| `0x1230b4` | `func_120210`（→ `func_11F620` → `func_11F570` heap init） |
+| `0x1230ec` | `func_27F9B0`（request system init → `func_29B640` pump thread 生成） |
+| `0x123120` | `func_27F8E0`（retry loop） |
+| `0x1231d4` | `func_1CEC50`（record manager 生成） |
+
+## 7. 診断観測の正典（`dispatchGuestBranch` の観測専用ブロック）
+
+置き場所: `scratch/vendor/PS2Recomp/ps2xRuntime/src/lib/ps2_runtime.cpp`（**git 管理外・scratch 内のみ**）。機能コードは変更しない。
+
+| タグ | 対象住所 | 観測内容 |
+|---|---|---|
+| `[r010:heap-init]` | `0x11F570` | 要求サイズ、`[0x2C81C8]`、`[0x3088D0]`、`[0x3088D8]` |
+| `[r010:heap-free]` | `0x11F540` | arena base / size / used / free count |
+| `[r010:arena]` | `0x119830` | align、size、state |
+| `[r010:dlmalloc]` | `0x119CB8` | nb（**top は `0x2C81CC` 誤読に注意**） |
+| `[r010:sys-alloc]` | `0x119A60` | nb |
+| `[r010:hbrk]` | `0x11C270` | size、`[0x2C4B0C]`、`guestHeapLimit()` |
+| `[r010:sbrk]` | `0x102E60` | 要求、cursor、runtime base / end / limit |
+| `[r010:dl-unlock]` | `0x11A818` | source pc |
+| `[r010:alloc-fail]` | `0x11EB00` かつ source `0x11F4A0` | 要求、arena base/end/size/used、free head/count、used count |
+| `[r010:mgr-create]` / `[r010:mgr-destroy]` / `[r010:rec-init]` | `0x1CEC50` / `0x1CEBF0` / `0x1CFE30` | `gp-0x7BB0` の値 |
+| `[r010:detach]` / `[r010:walk]` | `0x1CDD40` / `0x1CE6D0` | rec / pool / idx / link |
+| `[r010:reqinit]` / `[r010:register]` / `[r010:pump-entry]` / `[r010:pump-body]` | `0x29B640` / `0x29C340` / `0x29D7B0` / `0x29D7D0` | produce / consume / sema / flag |
+
+観測上限（件数 cap）はすべて 4〜24。ビルド・実行手順は `docs/ai/decisions/2026-11-26-pscx2-cpu-only-and-background-rebuild.md` と AGENTS.md の「実行環境・ビルド運用」。
+
+## 8. 補助スクリプト（`docs/ai/tmp/`・gitignore 対象）
+
+- `r010_elf_heap_base.py` — ELF program header / section と `0x2C81C8` 等の値
+- `r010_elf_malloc_state.py` — dlmalloc state `0x2C7ED8..0x2C8200` の word dump と `[0x2C4B0C]`
+- `r006_dump_func_disasm.py` — 生成コードからの関数 disasm 抽出（`sub_00XXXXXX` 名で指定）
+- `r006_callers.py` — `func_XXXXXX` の caller 逆引き
+- `r010_gp_slot_refs.py` — gp 相対 slot 参照の検索（PowerShell では single quotes 必須）
+- `r010_syscall_wrappers.py` — syscall 番号別 wrapper 一覧（`scratch/r010_syscall_wrappers.txt`）
+- `r010_callback_invoke_scan.py` / `r010_callback_ptr_scan.py` — callback 起動箇所・絶対ポインタ検索
+
+## 9. 関連
+
+- `docs/ai/decisions/2026-11-26-r010-heap-alloc-failure-cause.md`（原因分類・修正案・検証方法）
+- `docs/ai/known-issues/KI-20261126-13-ps2entryrunner-chain-walk-hang.md`（hang の連鎖と実行ログ）
+- `docs/ai/known-issues/KI-20261126-14-port-heap-limit-0x1f00000-below-game-demand.md`（移植側 heap 上限の不一致）
+- `docs/ai/tasks/2026-11-26-r010-architecture-decision.md`（R010 タスク）
+- 診断ログ: `scratch/ps2EntryRunner_run30_heap.txt` / `run31_sbrk.txt` / `run32_chain.txt` / `run33_unlock.txt`

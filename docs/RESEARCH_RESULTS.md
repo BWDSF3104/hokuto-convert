@@ -92,7 +92,7 @@ PS2Recomp 経路の blocker は KI-20261126-02 に列挙。Phase 08 の 5 試験
 
 | 項目 | 状態 |
 |---|---|
-| PS2Recomp の対象ゲーム対応率 | L1 decode failures 0。8 関数除外後 unhandled 0。L2 `ps2x_tests` 523/523。L3 は boot/IOP/GS/CD 検索到達、callback stack 隔離実験で `EeScheduler` 停止 0 件・tick 10680 まで boot loop 継続、残存 `guest-branch Return target=0x0` |
+| PS2Recomp の対象ゲーム対応率 | L1 decode failures 0。8 関数除外後 unhandled 0。L2 `ps2x_tests` 523/523。L3 は boot/IOP/GS/CD 検索到達。残存 blocker は 2 件: (1) `guest-branch Return target=0x0`（KI-20261126-08）、(2) **heap 確保失敗による record manager 未生成**（KI-20261126-13 / KI-20261126-14。guest dlmalloc が `nb=0x1700040` で `sys_alloc` 前に 0 を返し、移植側 heap 上限 `0x1F00000` はゲーム要求終端 `0x1FB1100` に不足。住所正典 `docs/ai/reference/guest-heap-allocator-layout.md`） |
 | ISO 内独自圧縮形式 | `FARC` 索引と nested `FARC` を確認。圧縮有無は未確定 |
 | PS2 版と AC 版のコード／データ共通性 | 未検証（Demul 比較必要） |
 | 素材抽出可能性 | 索引と一部ヘッダを解析済み。完全抽出仕様は未確定 |
@@ -103,9 +103,10 @@ PS2Recomp 経路の blocker は KI-20261126-02 に列挙。Phase 08 の 5 試験
 
 ## 11. 次の実行に必要なもの
 
-1. R004 の 192 件 `unresolved JR/JALR` と除外候補 8 関数の境界を解析し、PS2Recomp TOML の `jump_tables` / `entry_points` / `patches` で正規化できるか確定する。
-2. R003 の Ghidra/Capstone 解析で SCE 呼び出し・syscall 番号・関数境界を確定する。PS2Recomp 生成コードの `handleSyscall` 168 件はすべて code `0x0000` で出力されており、静的復元は未解決。
-3. R006 の修正済み `VAGp` scan を基に `GISE` / `GIBM` audio sample 対応と container/data_size 境界を確定し、`PALH` / `TEXH` / `GIBM` / `414e4d48` の field 意味を確定して抽出・再エンコード仕様を作る。
-4. PCSX2 の導入（バージョン記録）→ R005/R009 の実測。
-5. 方式 D の可否判断（PCSX2 状態保存試験）と、採用するかの承認。
-6. Phase 06 以降の**実装開始指示**（現状は未受領）。
+1. **R010 G1 blocker の heap 確保失敗を解消する。** 次観測は guest dlmalloc の top `[0x2C81E0]`・top size `[0x2C81DC]`・`func_11A7C0` 到達。修正候補（移植側 `SetupHeap` の上限を `PS2_RAM_SIZE` 基準へ）の実効性は `docs/ai/decisions/2026-11-26-r010-heap-alloc-failure-cause.md` の検証手順で確認し、実施は別途判断する。住所正典: `docs/ai/reference/guest-heap-allocator-layout.md`。
+2. R004 の 192 件 `unresolved JR/JALR` と除外候補 8 関数の境界を解析し、PS2Recomp TOML の `jump_tables` / `entry_points` / `patches` で正規化できるか確定する。
+3. R003 の Ghidra/Capstone 解析で SCE 呼び出し・syscall 番号・関数境界を確定する。PS2Recomp 生成コードの `handleSyscall` 168 件はすべて code `0x0000` で出力されており、静的復元は未解決（ps2sdk 照合で sema/SIF/event flag 群は確定済み。未解決は `-0x54` のみ）。
+4. R006 の修正済み `VAGp` scan を基に `GISE` / `GIBM` audio sample 対応と container/data_size 境界を確定し、`PALH` / `TEXH` / `GIBM` / `414e4d48` の field 意味を確定して抽出・再エンコード仕様を作る。
+5. PCSX2 の導入（バージョン記録）→ R005/R009 の実測。
+6. 方式 D の可否判断（PCSX2 状態保存試験）と、採用するかの承認。
+7. Phase 06 以降の**実装開始指示**（現状は未受領）。

@@ -48,6 +48,26 @@ PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉�
 - 解析結果は「確定（一次情報・実測で確認）」「推測（未確認）」を明示的に区別する。未解析値を仮の数値で埋めて完成扱いしない。
 - 原作の技・判定データは攻略資料と実測の照合で確定値を作る。出典を必ず併記する。
 
+## R010 G1 blocker（heap 確保失敗 → record manager 未生成）調査の導線（本プロジェクト固有）
+
+続行時に最初に読む正典は `docs/ai/reference/guest-heap-allocator-layout.md` 1 本。他のファイルはすべてそこへ集約するポインタであり、同じ内容をプロジェクト内に重複記載しない。
+
+| 目的 | 正典 |
+|---|---|
+| 住所・field・層の対応表・診断観測一覧 | `docs/ai/reference/guest-heap-allocator-layout.md` |
+| 原因分類（A〜G）・修正案・影響範囲・回帰リスク・検証手順 | `docs/ai/decisions/2026-11-26-r010-heap-alloc-failure-cause.md` |
+| hang の連鎖と実行ログの対応 | `docs/ai/known-issues/KI-20261126-13-ps2entryrunner-chain-walk-hang.md` |
+| 移植側 heap 上限 `0x1F00000` と要求終端 `0x1FB1100` の不一致 | `docs/ai/known-issues/KI-20261126-14-port-heap-limit-0x1f00000-below-game-demand.md` |
+| R010 タスクの Status / Next Action | `docs/ai/tasks/2026-11-26-r010-architecture-decision.md`（更新は canonical `task_manager update`） |
+| 研究全体の統合結果と次の実行項目 | `docs/RESEARCH_RESULTS.md` §10・§11、`docs/ai/architecture.md`「実行時の heap / allocator 層」 |
+| 未解決一覧（優先度付き） | `docs/ai/backlog.md` P0 |
+
+- 診断コードの置き場: `scratch/vendor/PS2Recomp/ps2xRuntime/src/lib/ps2_runtime.cpp` の `dispatchGuestBranch` 内観測専用ブロック。**scratch 内のみ・git 管理外**。機能コード・guest 生成物・ELF/IRX は変更しない。
+- 診断ログ: `scratch/ps2EntryRunner_run*.txt`（git 管理外）。ビルドログ: `scratch/build_r010_*.log`。
+- 再ビルドと runner 実行は foreground で待たない（`background_process` の `start` → 完了確認は `scratch/` のログと exe の更新日時/サイズ）。手順: `docs/ai/decisions/2026-11-26-pscx2-cpu-only-and-background-rebuild.md`。
+- 観測専用タグと対象住所の一覧は `docs/ai/reference/guest-heap-allocator-layout.md` §7。dlmalloc の top は `[0x2C81E0]`（`0x2C81CC` ではない）。
+- この調査で禁止しているもの: heap 容量を根拠なく増やす、初期化順序の変更、callback 強制実行、`sub_001CDD40` の loop 回避だけ、NULL manager を仮オブジェクトで埋める、allocator / runtime の大規模改修、生成済み guest コードの変更。修正実施は `docs/ai/decisions/2026-11-26-r010-heap-alloc-failure-cause.md` に対するユーザー判断後。
+
 ## Project Structure
 
 ```
