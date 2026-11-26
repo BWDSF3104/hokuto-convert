@@ -4,7 +4,7 @@
 
 ## 0. 現状の結論（1 行）
 
-ユーザー提供 ISO のハッシュが redump と一致し、通常版/廉価版は同一ディスク内容として扱える。PS2Recomp の L1 翻訳は本 ELF で decode failures 0、8 関数除外後 unhandled 0 を確認。MSVC 互換最小パッチで L2 `ps2x_tests` 523/523 合格、L3 は `ps2EntryRunner` が ELF load・entry 実行・IOP module.pak 読み込み・GS 初期化・`\DATA\HK_I.IDX;1` 検索成功まで到達。実験パッチで invalid 0xFF path と `cdvdman:84` を解消し tick 130 まで frame upload 継続、`sub_0027F8E0` 末尾の保存 `$ra=0x182327c` への missing target を観測。決定論性は未完成。**暫定主軸は方式 B（再コンパイル＋GS/音声/入力自作置換）、フォールバック C、追加候補 D。次は方式 B の control-flow 手動解決、pc=0x6 原因解析、GGPO 決定論性検証に進む。**
+ユーザー提供 ISO のハッシュが redump と一致し、通常版/廉価版は同一ディスク内容として扱える。PS2Recomp の L1 翻訳は本 ELF で decode failures 0、8 関数除外後 unhandled 0 を確認。MSVC 互換最小パッチで L2 `ps2x_tests` 523/523 合格、L3 は `ps2EntryRunner` が ELF load・entry 実行・IOP module.pak 読み込み・GS 初期化・`\DATA\HK_I.IDX;1` 検索成功まで到達。実験パッチで invalid 0xFF path と `cdvdman:84` を解消し tick 130 まで frame upload 継続、run22 では callback stack overlap 候補による saved `$ra=0x6` 破損を観測。決定論性は未完成。**暫定主軸は方式 B（再コンパイル＋GS/音声/入力自作置換）、フォールバック C、追加候補 D。次は方式 B の control-flow 手動解決、callback stack overlap 候補の解消評価、R006 asset semantics 確定、GGPO 決定論性検証に進む。**
 
 ## 1. R001 PS2Recomp 適合性
 
@@ -47,8 +47,11 @@ PSRetrox（`joacolns/psretrox`）は**作者明言で開発停止・進捗約 8%
 
 - 実測: `/data/hk_i.idx` は `FARC` version 1、category count 18、参照先 `hk_b.bin` の索引。
 - 実測: `hk_b.bin` 内ヘッダに `PALH`、nested `FARC`、`VAGp`、`SDRV`、`SMLT`、`0xfdff0000`、`GIBM` 系データを確認。
-- 実測: `VAGp` サンプルに `KN_APP_00_04.wav`、`click.aif` 等のファイル名らしき文字列が埋め込まれている。
-- 未確定: `PALH` / `TEXH` / nested `FARC` の field 意味、`GIBM` 形式、素材 ID とキャラ/ステージ/効果の対応表。
+- 実測: nested FARC の tag leaf で `GIRP` / `GIRT` は container/header block 参照中心、`GIRA` / `GIDC` は `PALH` / `TEXH` を含む payload 中心、`GISV` は `VAGp` を含む audio payload 中心。
+- 実測: `PALH` は header_size `0x1a0`、palette count `5`、各 palette entry size `76`、16 個の u32 color を持つ sample を確認。
+- 実測: `TEXH` は `field3` が frame count と一致し、offset 配列は `0x20 + field3 * 4` から始まる。frame header の field5/field7 が data size/data offset と一致する sample を確認。
+- 実測: `VAGp` は big-endian header、version 4、sample rate 11025、0x20 に filename、0x40 以降に PS-ADPCM block。1 asset 内に複数 VAG sample が連結される container 候補。sample 間は小 asset で `0x800` 境界、大きい asset で data_size 後の次 header 境界。
+- 未確定: `GIBM` 形式、`414e4d48` magic の意味、`SDRV` / `SMLT` の本タイトル内位置、素材 ID とキャラ/ステージ/効果の対応表、audio/texture の完全抽出仕様。
 
 ## 6. R007 アーケード版（Atomiswave）
 
@@ -98,7 +101,7 @@ PS2Recomp 経路の blocker は KI-20261126-02 に列挙。Phase 08 の 5 試験
 
 1. R004 の 192 件 `unresolved JR/JALR` と除外候補 8 関数の境界を解析し、PS2Recomp TOML の `jump_tables` / `entry_points` / `patches` で正規化できるか確定する。
 2. R003 の Ghidra/Capstone 解析で SCE 呼び出し・syscall 番号・関数境界を確定する。PS2Recomp 生成コードの `handleSyscall` 168 件はすべて code `0x0000` で出力されており、静的復元は未解決。
-3. R006 の `PALH` / `TEXH` / nested `FARC` / `VAGp` / `SDRV` / `SMLT` / `GIBM` の field 意味を確定し、抽出・再エンコード仕様を作る。
+3. R006 の `GISV` category を直接走査して全 `VAGp` audio container を列挙し、`PALH` / `TEXH` / `GIBM` / `414e4d48` の field 意味を確定して抽出・再エンコード仕様を作る。
 4. PCSX2 の導入（バージョン記録）→ R005/R009 の実測。
 5. 方式 D の可否判断（PCSX2 状態保存試験）と、採用するかの承認。
 6. Phase 06 以降の**実装開始指示**（現状は未受領）。
