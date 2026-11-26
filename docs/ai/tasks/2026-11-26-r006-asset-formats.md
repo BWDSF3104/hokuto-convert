@@ -548,6 +548,7 @@
 - 2026-11-27 ELF 側 root cause 検索: `rg "lui .*0x4858|ori .*0x4554|lui .*0x484c|ori .*0x4150"` → `0x25f260`（TEXH）と `0x25f564`（PALH）。`python tools\analysis\r006\hk_elf_ref_lookup.py --find TEXH --find PALH --findhex 0x48584554 --findhex 0x484c4150` → ELF 内 string / data 出現 0 件（magic は命令即値でのみ存在）。
 - 2026-11-27 disasm: `python tools\analysis\r006_dump_func_disasm.py sub_0025F230 sub_0025F500` → `scratch\r006_dump_func_disasm.txt`（TEXH 再配置と PALH object 構築の命令列）。`sub_00298D60 / sub_00298AC0 / sub_00298A70 / sub_002984E0 / sub_0029A3C8 / sub_0029A570 / sub_0029A4A0 / sub_002988D0 / sub_00298320` の命令列も同 tool で取得。
 - 2026-11-27 逆引き: `python tools\analysis\r006_callers.py 298C10 29A790 29A1C0 298EE0 298D60 298CD0 298FC8 29A570` → `func_298c10` caller 1 件（`sub_00298320`）、`func_29a790` caller 2 件（`sub_0029A268` / `sub_0029A570`）、`func_29a570` caller 2 件（`sub_002988D0` / `sub_0029A4A0`）。
+- 2026-11-27 TEXH accessor 逆引き: `python tools\analysis\r006_callers.py 25F230 25FEB0 25F500` → `func_25f230` caller 6 件（`sub_00143930` / `sub_00143D70` / `sub_00145170`×2 / `sub_001454E0` / `sub_001456A0`）。`python tools\analysis\r006_dump_func_disasm.py sub_0025EDD0 sub_0025EE70 sub_0025EED0 sub_0025EF60 sub_0025FEB0` → `sub_0025EF60` が `base+0x20`・stride 4 の section 表を bit15 で相対/絶対判定する命令列を確認（合格）。
 - 未実施: TEXH index data の符号化（decoder 関数未特定）、on-disk PALH を解析する ELF 側関数、GIRT / GIRP payload の pixel / palette 形式、音声・動画の完全変換、GIBM 形式特定、素材名対応表。
 
 ## 完了時 Memory Bank 操作

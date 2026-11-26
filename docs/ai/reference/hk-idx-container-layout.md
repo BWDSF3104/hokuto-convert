@@ -210,6 +210,16 @@ struct texh_entry {           // 32 bytes
 - PALH の ramp（`0x20..0x3F` の u16 16 個）と subtable（stride 0x4C record `{0x00200101, 0, running, u16×32}`）の色形式。
 
 
+### 9.5 TEXH accessor 群と handler 接続（2026-11-27 命令列で確定）
+
+`tools/analysis/r006_callers.py 25F230 25FEB0 25F500` → `scratch/r006_callers.txt`。disasm: `tools/analysis/r006_dump_func_disasm.py sub_0025EDD0 sub_0025EE70 sub_0025EED0 sub_0025EF60 sub_0025FEB0`。
+
+- `func_25F230`（§9.1 の再設定）の caller: `sub_00143930`（`0x143a4c`）、`sub_00143D70`（`0x143db8`）、`sub_00145170`（`0x145258` と `0x1452e4` の 2 回）、`sub_001454E0`（`0x145518`）、`sub_001456A0`（`0x1456e8`）。**§10 の 13-code pointer 表が指す `0x143260..0x1443b0` 領域と同じ asset handler family**（`0x143930` / `0x143D70` は表の指す範囲内）。
+- `sub_00145170` は TEXH asset の loader: `lhu 0x6($a0)` と `lh 0xC($a0)`（asset record の u16 / u16）を読み、`func_25EDD0` → `func_25F230` → `func_25EF60` / `func_25EE70` / `func_25EED0` / `func_25FB90` / `func_263270` を呼ぶ。
+- **`sub_0025EF60(base, section_index)`**: `u16 @base+0x0A` の bit15（`0x8000`）が立っていれば `*(u32*)(base+0x20 + idx*4)` をそのまま返し、立っていなければ `*(u32*)(base+0x20 + idx*4) + base` を返す → **section 表は base+0x20・stride 4・未再設定時は base 相対**（§9.1 を命令レベルで確認）。
+- **`sub_0025EED0`** は entry を返す helper（`func_25EF30` 経由）で、`lhu 0x10(entry)` が `0xFFFF` でない場合に `func_264780(entry)` を呼ぶ → §9.2 entry の `+0x10` sentinel（u32 `0xffffffff`）と整合。
+- `sub_0025FEB0(obj, idx)` は `*(u32*)(obj+0x10 + idx*4)` を返す**メモリ上 object** の accessor（`sub_0025F500` が構築する 32-byte object 側。on-disk 配置ではない）。
+
 ## 10. ELF 側の asset component schema 表（2026-11-27 実測）
 
 ELF `SLPM_666.60` の `.data`（vaddr `0x002c8e00` 以降、file off `0x001c8e80`）に **16-byte record の schema 群**がある。hexdump: `docs/ai/tmp/hk_elf_asset_tag_table.py` → `scratch/hk_elf_asset_tag_table.txt`。tag 文字列位置の検索: `tools/analysis/r006/hk_elf_ref_lookup.py --find GIRT` → `scratch/hk_elf_asset_tags_find.txt`（`GIRT` 13 件・`GIRP` 9 件が連続領域に集中）。
