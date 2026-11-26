@@ -279,6 +279,17 @@ struct texh_entry {           // 32 bytes
 - したがって **entry の `+0x14` / `+0x16` は (width, height)** であり、rect の `x1-x0` / `y1-y0` と一致する（§9.2 の "flags" 呼称は廃止）。
 - `+0x34` の 8 / 4 は bpp の候補として有力だが、**GS PSM 値または texture quality の可能性を排除していない**。block index data 実測（section 1 最大 1888 byte / section 2 最大 12512 byte、128×128 の raw 8bpp = 16384・4bpp = 8192）はどちらも raw ではなく、**index data は圧縮または部分格納**であることが code 側の寸法計算と併せて示唆される。
 
+### 9B.1 index data 寸法の実測分布（2026-11-27・`hk_texh_records.py` の `index_len tableA/B/C`）
+
+| table | tag | `+0x34` | n | min | max | mean | 1 px あたり（128×128 = 16384 px / 256×256 = 65536 px） |
+|---|---|---|---|---|---|---|---|
+| A | `0x00066020` | 8 | 20〜35 | 192 | 2016 | 658〜816 | 0.040〜0.050 byte/px |
+| B | `0x00066822` | 4 | 14〜16 | 160 | 14432 | 5519〜6448 | 0.34〜0.39 byte/px |
+| C | `0x00066822`（rect 256×256） | 4 | 1 | 33872 | 46560 | 33872〜46560 | 0.52〜0.71 byte/px |
+
+- **`+0x34` を bpp と読む解釈は実測と矛盾する**: 値が 4 の table B/C の index data が、値が 8 の table A より 7〜8 倍大きい。したがって `+0x34` は bpp ではなく **PSM / quality / transfer mode の selector** として扱うのが妥当（確定はしていない）。
+- table C の 0.52〜0.71 byte/px は 4bpp raw（0.5 byte/px）に近く、table B はその 0.67 倍、table A は 0.09 倍。**同一 codec で内容の圧縮率が大きく変わる**（または table A が sparse 格納）ことを示す。raw 格納の仮説は 3 table すべてで棄却。
+
 ## 10. ELF 側の asset component schema 表（2026-11-27 実測）
 
 ELF `SLPM_666.60` の `.data`（vaddr `0x002c8e00` 以降、file off `0x001c8e80`）に **16-byte record の schema 群**がある。hexdump: `docs/ai/tmp/hk_elf_asset_tag_table.py` → `scratch/hk_elf_asset_tag_table.txt`。tag 文字列位置の検索: `tools/analysis/r006/hk_elf_ref_lookup.py --find GIRT` → `scratch/hk_elf_asset_tags_find.txt`（`GIRT` 13 件・`GIRP` 9 件が連続領域に集中）。

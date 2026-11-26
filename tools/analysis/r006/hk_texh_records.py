@@ -152,6 +152,11 @@ def main():
                          f"index_len%16 dist={dict(idx_mod16)}")
             lines.append(f"   clut low3==0: {clut_low3['low3_zero']}/{clut_low3['color_bytes']} "
                          f"alpha values: {dict(sorted(clut_alpha.items()))}")
+            for name, recs in (("A", table_a), ("B", table_b), ("C", extra)):
+                idxlens = [f[3] - BLOCK_HEADER - CLUT_BYTES for _, f in recs]
+                if idxlens:
+                    lines.append(f"   index_len table{name}: n={len(idxlens)} min={min(idxlens)} "
+                                 f"max={max(idxlens)} mean={sum(idxlens) // len(idxlens)}")
             lines.append("")
     finally:
         binf.close()
