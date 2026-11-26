@@ -105,7 +105,40 @@ python tools/analysis/r006/hk_idx_structure.py --bin scratch/extracted/hk_b.bin 
 
 - 索引の生 word 確認: `docs/ai/tmp/hk_idx_raw_dump.py`・`docs/ai/tmp/hk_idx_block_words.py`（使い捨て・archive 対象）。
 
-## 7. 確定していない事項
+## 7. nested FARC（2026-11-27 確定）
+
+hk_b.bin の payload には `FARC` magic を持つ **サブ索引** が 361 件ある（GICH 192 / GICP 73 / GIS2 46 / GIBG 36 / GIVC 10 / GIOT 2 / GIFT 1 / GISE 1）。
+
+- **上位索引と同一レイアウト**であることを 361 件全てで検証した（候補 H1 = ptr 表 + descriptor 表 + category block が 361/361 で成立、ptr 表なし候補 H2 は 0/361）。検証: `tools/analysis/r006/hk_nested_farc_parse.py`。
+- nested FARC の entry 先頭は `FARC` 索引だけで、payload 本体はその場には無い（例: GICH[20] @`0x5a4000` size `0x220` が指す子領域は `0x800..0x333800`）。
+- **子領域の offset は親カテゴリ領域の開始からの相対**。全 361 件について、全 descriptor の `region_start + region_span` の最大値が親カテゴリの `region_span` 以内に収まる（逸脱 0 件）。検証: `docs/ai/tmp/hk_nested_relative_check.py` → `scratch/hk_nested_relative_check.txt`。
+  ```
+  absolute(child) = parent_region_start + child_region_start
+  ```
+- nested FARC の descriptor 配置は `0x10` から stride 0x10、block は descriptor 表直後（例: 5 descriptor なら block は `0x80` 開始）。上位索引と同じ `block_size = 16 + count*8` が成立。
+- 観測された child tag（GICH[20] の例）: `GIRP` / `GIRT` / `GIRA` / `GIDC` / `GIPS` / `GIDK` / `GIDS` / `GISE` / `GIEC`。小サイズ FARC では `GIRP` / `GIRT` / `GIRA` / `GIDC`（+ 空 `GIDS`）の 4+1 構成が頻出。
+- child tag の意味（palette / texture / animation 等の割当）は未確定。
+
+## 8. payload magic 集計（全 749 entry 実測）
+
+`tools/analysis/r006/hk_payload_survey.py` → `scratch/hk_payload_survey.txt` / `scratch/hk_payload_survey.tsv`。
+
+| magic | 件数 | size 範囲 | 512 倍数 | 16 倍数 |
+|---|---|---|---|---|
+| `FARC`（nested 索引） | 361 | 0x70 .. 0x560 | 否 | 可 |
+| `PALH` | 327 | 0x800 .. 0x4b8800 | 可 | 可 |
+| `VAGp` | 24 | 0xf000 .. 0x1efa00 | 可 | 可 |
+| `TEXH` | 12 | 0x28800 .. 0xf26000 | 可 | 可 |
+| magic 無し（GIBM 21 件のうち 20 件） | 20 | 0x100000 .. 0x3300000 | 可 | 可 |
+| `SOSB`（新規観測） | 1 | 0x1fae0 | 否 | 可 |
+| `SDRV` | 1 | 0x9060 | 否 | 可 |
+| `SMLT` | 1 | 0xe0 | 否 | 可 |
+| `0xfdff0000` | 1 | 0x2ed0 | 否 | 可 |
+
+- category 別の内訳（実測）: `GICH` FARC 192 / PALH 170 / VAGp 12 / TEXH 11、`GICP` FARC 73 / PALH 73、`GIS2` PALH 46 / FARC 46、`GIBG` PALH 36 / FARC 36、`GIVC` FARC 10 / VAGp 10、`GIBM` は 21 件中 20 件が magic 無し（先頭 4 bytes がデータ）、`GISY` は `0xfdff0000` / `SDRV` / `SMLT` / `SOSB` の 4 件。
+- `GIBM` の 1 件（entry 0）を除き全 entry size が 512 の倍数。`FARC` 索引 entry だけが 512 非倍数。
+
+## 9. 確定していない事項
 
 - **アセット ID と (category, entry index) の対応**。索引は ID を持たず、ELF 側の `GIBM"V` テーブル（asset id `0x2711`..`0x2726`）と GIBM entry 21 件の対応は件数一致以上の根拠が無い（`docs/ai/tasks/2026-11-26-r006-asset-formats.md` §R006 asset dynamic entry）。
 - **カテゴリタグの意味**。`GICH` / `GIBG` / `GICP` / `GIS2` などが何を指すかは命令列側で未確定。空カテゴリ 8 件の用途も未確定。

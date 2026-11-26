@@ -350,6 +350,22 @@
 - 未確定（本工程で埋めない）: アセット ID と (category, entry) の対応、カテゴリタグの意味、圧縮の有無、nested FARC child の field 意味、索引 749 entry を RPC 要求へ変換する EE 側経路。
 - 前工程までの仮説の訂正: `hk_i.idx` の category を `0x10` 表から `{tag, count, records}` block として読んでいた解釈は不正確で、実際は `0x10` 表は 16-byte descriptor 表へのポインタ。旧 `tools/analysis/r006/hk_asset_index.py` は descriptor 表を block と取り違えて records を読んでいる（今後の参照は `hk_idx_structure.py` を正典とする）。
 
+### nested FARC と payload magic の全件検証（2026-11-27）
+
+- `hk_b.bin` を scratch へ抽出（611,346,432 bytes = 0x24706800。索引の最終領域終端と一致）。恒久ツール `tools/analysis/r006/hk_extract_bin.py`。pycdlib の `PyCdlibIO` は seek / read の状態管理に不具合があり、ISO 直読みではなく抽出ファイルに対して読む運用へ変更した。
+- nested FARC は payload 内 361 件（GICH 192 / GICP 73 / GIS2 46 / GIBG 36 / GIVC 10 / GIOT 2 / GIFT 1 / GISE 1）。上位索引と同一レイアウト（ptr 表 + 16-byte descriptor + category block）であることを **361/361 で検証**（ptr 表なし候補は 0/361）。`tools/analysis/r006/hk_nested_farc_parse.py`。
+- nested FARC の entry 先頭は索引のみで payload 本体を含まない（例 GICH[20] @0x5a4000 size 0x220 が指す子領域は 0x800..0x333800）。**子領域 offset は親カテゴリ領域開始からの相対**で、全 361 件の全 descriptor の `region_start+region_span` 最大値が親 span 以内に収まる（逸脱 0 件）。`absolute(child) = parent_region_start + child_region_start`。検証 `docs/ai/tmp/hk_nested_relative_check.py`。
+- 観測 child tag: `GIRP` / `GIRT` / `GIRA` / `GIDC` / `GIPS` / `GIDK` / `GIDS` / `GISE` / `GIEC`。小 FARC では GIRP/GIRT/GIRA/GIDC + 空 GIDS の 4+1 構成が頻出。意味の割当は未確定。
+- 全 749 entry の magic 集計（`tools/analysis/r006/hk_payload_survey.py`）: `FARC` 361（0x70..0x560・512 非倍数）、`PALH` 327（0x800..0x4b8800・全 512 倍数）、`VAGp` 24、`TEXH` 12（0x28800..0xf26000）、magic 無し 20（GIBM 21 件中 20 件・0x100000..0x3300000）、`SOSB` 1（新規）、`SDRV` 1、`SMLT` 1、`0xfdff0000` 1。
+- category 別内訳の実測確定: GICH = FARC 192 / PALH 170 / VAGp 12 / TEXH 11、GICP = FARC 73 / PALH 73、GIS2 = PALH 46 / FARC 46、GIBG = PALH 36 / FARC 36、GIVC = FARC 10 / VAGp 10、GISY = 0xfdff0000 / SDRV / SMLT / SOSB。
+- 正典へ転記: `docs/ai/reference/hk-idx-container-layout.md` §7 nested FARC・§8 payload magic 集計。
+
+- 2026-11-27 nested FARC / payload 検証:
+  - `python tools\analysis\r006\hk_extract_bin.py --iso "D:\ISO Files\PS2\HOKUTONOKEN.ISO" --out scratch\extracted\hk_b.bin` → `size=611346432 expected=0x24706800 match=True`
+  - `python tools\analysis\r006\hk_payload_survey.py --bin scratch\extracted\hk_b.bin` → `entries=749`。出力 `scratch\hk_payload_survey.txt` / `scratch\hk_payload_survey.tsv`
+  - `python tools\analysis\r006\hk_nested_farc_parse.py --bin scratch\extracted\hk_b.bin --samples 6` → `nested FARC tried=361 H1_valid=361 H2_valid=0`。出力 `scratch\hk_nested_farc_parse.txt`
+  - `python docs\ai\tmp\hk_nested_relative_check.py` → `nested_farc_total=361`・全カテゴリ `fits_within_parent=farc`・`violations=0`。出力 `scratch\hk_nested_relative_check.txt`
+
 ## Verification
 
 - 2026-11-27 `python tools\analysis\r006\hk_idx_structure.py --out scratch\hk_idx_structure.txt --tsv scratch\hk_idx_entries.tsv` → 18 カテゴリ全て `size_check=OK`、`gap_rule.other=0`、`total_entries=749` / `match=True`。出力 `scratch\hk_idx_structure.txt`・`scratch\hk_idx_entries.tsv`。
