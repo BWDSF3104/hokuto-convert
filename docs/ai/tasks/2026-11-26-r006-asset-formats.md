@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: PALH header の palette count/offset 配列から色配列を抽出し、TEXH offset 配列が frame offset か texture page offset かを静的に絞り込む。
+**Next Action**: TEXH の offset 配列長を field1/field4/field5 から推定し、offset 先頭が TEXH block 内か parent FARC 内かを hexdump で確認する。
 
 ## 意図 / 背景
 
@@ -125,7 +125,10 @@
 - `PALH` sample: magic `PALH`、field1 `0x000001a0`、field2 `1`、field3 `5`、offset 配列 `0x24`、`0x70`、`0xbc`、`0x108`、`0x154`。offset `0x24` 以降に `01 01 20 00 ...` と色らしき byte 列が並ぶ。
 - `TEXH` sample: magic `TEXH`、field1 `0x003034f0`、field2 `0x00010004`、field3 `0x00000203`、field4 `0x002d27b0`、field5 `0x00030d40`、field6 `0x00000800`。0x20 以降に `0x82c`、`0x904`、`0x9dc` のように一定間隔の offset 配列が続く。
 - 現在の解釈: `PALH` は palette table header、`TEXH` は texture/animation frame offset table の候補。`GIDC` / `GIRA` leaf が実 asset payload を保持する。
-- 次の検証: `PALH` field3 の palette count と offset 配列から色配列を抽出し、`TEXH` の offset 配列が frame offset か texture page offset かを静的に絞り込む。
+- `docs\ai\tmp\hk_palh_texh_parse.py` で `PALH` header を解析。合格: `PALH` は header_size `0x1a0`、field2 `1`、palette count `5`、offset 配列 `0x24` / `0x70` / `0xbc` / `0x108` / `0x154`。各 palette entry は size `76`、entry header `0x00200101 0x00000000 <data_offset>`、16 個の u32 color を持つ。
+- `TEXH` sample では field1 `0x003034f0` / `0x003b4410`、field2 `0x00010004`、field3 `0x00000203` / `0x0000021e`、field4 `0x002d27b0` / `0x00380160`、field5 `0x00030d40` / `0x000342b0`、field6 `0x00000800`。0x20 以降に frame/page offset 候補の u32 配列が並び、diff は `0x118`〜`0x1f8` 中心。
+- 現在の解釈: `PALH` は 5 palette × 16 color の palette table。`TEXH` は frame/page offset table の候補だが、field3 が offset 数と一致するかは未確定。
+- 次の検証: `TEXH` の offset 配列長を field1/field4/field5 から推定し、offset 先頭が `TEXH` block 内か parent `FARC` 内かを hexdump で確認する。
 
 ### リード（未確認・調査価値あり）
 
@@ -151,6 +154,7 @@
 - `docs\ai\tmp\hk_nested_girp_follow.py` で parent `GIRT` pair0 の nested `FARC` を追跡。合格: `scratch\hk_nested_girp_follow.txt` に nested `FARC` の `GIRP` offset 0、`GIRT` offset 0x800、`GIRA` offset 0x1000、`GIDC` offset 0x1800 構造を保存。
 - `docs\ai\tmp\hk_nested_farc_payload_magic.py` で top-level `FARC` entry 80 件から depth 4 まで child pair を追跡。合格: `scratch\hk_nested_farc_payload_magic.txt` に `GIRA` / `GIDC` leaf の `PALH` / `TEXH` sample path を保存。
 - `docs\ai\tmp\hk_palh_texh_samples.py` で nested `FARC` 経由の `PALH` / `TEXH` leaf を dump。合格: `scratch\hk_palh_texh_samples.txt` に `PALH` header/offset/color 列と `TEXH` header/offset 配列を保存。
+- `docs\ai\tmp\hk_palh_texh_parse.py` で `PALH` / `TEXH` header を解析。合格: `scratch\hk_palh_texh_parse.txt` に `PALH` 5 palette × 16 color と `TEXH` offset/diff 配列を保存。
 - 未実施: `TEXH` の詳細サンプル（11 件）、nested FARC の GIRP/GIRT/GIRA/GIDC/GIDS/GIDK/GISE/GISV の field 意味確定、`GIRP` pair1 が指す header 内領域と palette 実データの所在、音声/動画の完全変換、GIBM 形式特定、素材名対応表。
 
 ## 完了時 Memory Bank 操作
