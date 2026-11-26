@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: TEXH frame header の field0/field1/field5/field7 から vertex/quad/page data 範囲を推定し、PALH palette index と対応するか確認する。
+**Next Action**: TEXH frame data 内 header の u32 配列を解析し、vertex count/stride/palette index を推定する。
 
 ## 意図 / 背景
 
@@ -133,7 +133,9 @@
 - `field1 = field4 + field5` が両 sample で成立。候補: `field4` data offset、`field5` frame data size、`field1` total size。`field6=0x800` は frame/page block size 候補。
 - `docs\ai\tmp\hk_texh_frame_headers.py` で `TEXH` frame offset 先頭を dump。合格: `scratch\hk_texh_frame_headers.txt` に frame header fields と expected_size を保存。
 - `TEXH` frame header 候補: field0 は `0x00060000` / `0x00080000` / `0x000a0000` / `0x000c0000` / `0x000f0000` のように要素数候補 + flags、field1 は `0x01600140` / `0x014001a0` のように packed size/coordinate 候補。frame size は offset diff `0x0d8`〜`0x2f8` で、header 内 field0 とは直接一致しない。
-- 次の検証: `TEXH` frame header の field0/field1/field5/field7 から vertex/quad/page data 範囲を推定し、`PALH` palette index と対応するか確認する。
+- `docs\ai\tmp\hk_texh_frame_data.py` で `TEXH` frame data を追跡。合格: frame header field5 = data size、field7 = data offset。data region は `TEXH` field5 から始まり、frame ごとに data_size だけ連続する。
+- frame data 先頭は例 `70 00 00 00 08 00 40 00 40 00 40 00 40 00 00 00` で、frame data 内 header/vertex/page 候補。nibble は 0..f 全域。
+- 次の検証: frame data 内 header の u32 配列を解析し、vertex count/stride/palette index を推定する。
 
 ### リード（未確認・調査価値あり）
 
@@ -162,6 +164,7 @@
 - `docs\ai\tmp\hk_palh_texh_parse.py` で `PALH` / `TEXH` header を解析。合格: `scratch\hk_palh_texh_parse.txt` に `PALH` 5 palette × 16 color と `TEXH` offset/diff 配列を保存。
 - `docs\ai\tmp\hk_texh_offsets_count.py` で `TEXH` offset 配列長を検証。合格: `scratch\hk_texh_offsets_count.txt` に `field3` と offset count の一致、`field1 = field4 + field5` を保存。
 - `docs\ai\tmp\hk_texh_frame_headers.py` で `TEXH` frame header を dump。合格: `scratch\hk_texh_frame_headers.txt` に frame header fields と expected_size を保存。
+- `docs\ai\tmp\hk_texh_frame_data.py` で `TEXH` frame data を追跡。合格: `scratch\hk_texh_frame_data.txt` に frame header field5/field7 と data hexdump を保存。
 - 未実施: `TEXH` の詳細サンプル（11 件）、nested FARC の GIRP/GIRT/GIRA/GIDC/GIDS/GIDK/GISE/GISV の field 意味確定、`GIRP` pair1 が指す header 内領域と palette 実データの所在、音声/動画の完全変換、GIBM 形式特定、素材名対応表。
 
 ## 完了時 Memory Bank 操作
