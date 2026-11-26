@@ -1,11 +1,11 @@
 """IOP 側モジュール内の SIF RPC CID 即値を走査して登録箇所を探す（R006）。
 
-EE 側で観測した client/server id:
-  server queue: 0x80011300, 0x8001131C, 0x8001131E(+k)
-  client call : 0x80011301, 0x80011303, 0x80011305
+EE 側で観測した id:
+  bind server id: 0x80001300, 0x8000131C, 0x8000131E(+k)
+  call rpc_number: 0x80001301, 0x80001303, 0x80001305, ...
 
-IOP 側は R3000A（ELF・little endian）。即値がコード中の lui/ori 組ではなく
-データ（登録テーブル）に現れることを期待する。
+IOP 側は R3000A（little endian）。データ即値だけでなく、`lui 0x8000` + `ori 0x13xx`
+の命令列も検索する。
 
 使い方:
   python tools/analysis/r006/iop_rpc_cid_scan.py \
@@ -19,7 +19,9 @@ import re
 import struct
 from pathlib import Path
 
-CIDS = [0x80011300, 0x80011301, 0x80011303, 0x80011305, 0x8001131C, 0x8001131E, 0x8001131F, 0x80011320]
+CIDS = [0x80001300, 0x80001301, 0x80001302, 0x80001303, 0x80001304, 0x80001305,
+        0x80001315, 0x80001316, 0x80001317, 0x80001318, 0x80001319, 0x8000131A,
+        0x8000131C, 0x8000131D, 0x8000131E, 0x80001363]
 
 
 def elf_info(data: bytes):
@@ -45,6 +47,31 @@ def elf_info(data: bytes):
         if p_type == 1:
             segs.append((p_offset, p_vaddr, p_filesz, p_memsz))
     return e_entry, segs
+
+
+def scan_lui_ori(data: bytes):
+    out = []
+    for off in range(0, len(data) - 4, 4):
+        w = struct.unpack_from("<I", data, off)[0]
+        opcode = (w >> 26) & 0x3F
+        rs = (w >> 21) & 0x1F
+        rt = (w >> 16) & 0x1F
+        imm = w & 0xFFFF
+        if opcode != 0x0F or rs != 0 or imm != 0x8000:
+            continue
+        for n in range(1, 17):
+            ooff = off + n * 4
+            if ooff + 4 > len(data):
+                break
+            ow = struct.unpack_from("<I", data, ooff)[0]
+            oopcode = (ow >> 26) & 0x3F
+            ors = (ow >> 21) & 0x1F
+            ort = (ow >> 16) & 0x1F
+            oimm = ow & 0xFFFF
+            if oopcode == 0x0D and ors == rt and ort == rt and (oimm & 0xFF00) == 0x1300:
+                out.append((off, w, (ooff, ow), 0x80000000 | oimm))
+                break
+    return out
 
 
 def main():
@@ -77,6 +104,10 @@ def main():
                 ctx = data[max(0, off - args.context):off + args.context]
                 words = " ".join(f"{w:08x}" for w in struct.unpack(f"<{len(ctx)//4}I", ctx[:len(ctx) - len(ctx) % 4]))
                 lines.append(f"    off=0x{off:08x} vaddr={('0x%08x' % vaddr) if vaddr is not None else 'outside'} ctx={words}")
+        instr_hits = scan_lui_ori(data)
+        lines.append(f"  lui 0x8000 + ori 0x13xx instruction pairs: {len(instr_hits)}")
+        for off, lui, ori, cid in instr_hits[:20]:
+            lines.append(f"    lui_off=0x{off:08x} ori_off=0x{ori[0]:08x} cid=0x{cid:08x} lui={lui:08x} ori={ori[1]:08x}")
         # IRX / module 名らしき ASCII 文字列も記録（どのモジュールが RPC を持つかの手がかり）
         names = sorted({m.group().decode("ascii", "replace") for m in re.finditer(rb"[A-Za-z][A-Za-z0-9_]{4,24}", data)})
         interesting = [n for n in names if any(k in n.lower() for k in ("sif", "rpc", "sio2", "cdvd", "file", "load", "mman", "thbase", "smod"))]

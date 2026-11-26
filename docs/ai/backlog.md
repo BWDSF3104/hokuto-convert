@@ -6,7 +6,7 @@
 - [ ] 案 B（移植側 heap 上限 `kGuestHeapHardLimit` / `kDefaultGuestHeapEnd` を 0x2000000 へ）と案 A（スタブ解除）の単独検証。**実装はユーザー判断待ち**（`decisions/2026-11-27-r010-malloc-stub-guest-heap-ceiling.md` §7）
 - [x] 残存 `guest-branch Return target=0x0`（KI-20261126-08）— callback / syscall stub の正常 sentinel として分類済み。blocker ではない（診断ログ上限の問題のみ `KI-20261126-09`）
 - [x] ユーザーの ISO パス受領 → R002 完了、R003 一部完了、R004 L1 完了、R006 FARC/PALH/TEXH/VAGp sample 解析完了。参照: `docs/ai/reference/external-input-paths.md`
-- [ ] R006 の `GIBM` 非 audio 形式を確定する。索引・nested FARC・child tag→magic・request packet・**TEXH コンテナと decoder（`func_290600` / `func_290880`・4-bit LZ77・展開後 `ceil(w*h/16)*16`・全 501 block byte 精度再現済み）**・**PALH 色形式（u16 1:5:5:5・bit15=1）**・**EE 側 channel table 0x35D700 / slot table 0x360A48** は確定済み（`reference/hk-idx-container-layout.md` §9〜§9C・§13・§13A）。残は PALH/TEXH の R/G/B 並び順と GS 配置・asset ID 対応・749 entry 要求経路・IOP 側 packet 対応・GIBM consumer 経路
+- [ ] R006 の `GIBM` 非 audio 形式を確定する。索引・nested FARC・child tag→magic・request packet・**TEXH コンテナと decoder（`func_290600` / `func_290880`・4-bit LZ77・展開後 `ceil(w*h/16)*16`・全 501 block byte 精度再現済み）**・**PALH 色形式（u16 1:5:5:5・bit15=1）**・**EE 側 channel table 0x35D700 / slot table 0x360A48** は確定済み（`reference/hk-idx-container-layout.md` §9〜§9C・§13・§13A）。残は PALH/TEXH の R/G/B 並び順と GS 配置・asset ID 対応・749 entry 要求経路・rpc_number と IOP handler 内部 switch の対応・GIBM consumer 経路（IOP 側 server 登録 `0x80001300 / 131C / 131E+index` は `module.pak` で確認済み）
 - [ ] PCSX2 の導入とバージョン記録 → R005 のアドレス実測・R009 の状態保存一致性試験（G4）
 - [ ] 方式 D（PCSX2 上ロールバック）を評価対象に含めるかのユーザー承認。参照: `decisions/2026-11-26-provisional-architecture-b-with-gates.md`
 

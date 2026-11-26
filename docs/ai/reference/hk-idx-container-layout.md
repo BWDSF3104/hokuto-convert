@@ -446,8 +446,13 @@ struct asset_component_slot {   // 16 bytes
 
 - `scratch/extracted/modules_module.pak`: ELF（entry `0x3c4`、PT_LOAD `off=0xa0 vaddr=0x0 filesz=0xc40`）。含む IRX / 文字列: `sifman`、`sifcmd`、`SIFDMA`、`sceSifSetDma`、`cdvdman`、`cdvdstm`、`PsIIcdvdstm`、`sio2man`、`SIO2MAN`、`sio2d`、`loadcore`、`modload`、`thbase`、`unloaded`。**EE が `sceSifSetDma` で IOP へ送る IRX pack**（run26 の DESC 3 分割 `0x1470 / 0x3d30 / 0x2c20` と対応）。
 - `scratch/extracted/modules_ioprp310.img`: ELF ではない（size `0x43f51`）。含む文字列: `IOP_SIF_manager`、`IOP_SIF_rpc_interface`、`FILEIO`、`FILEIO_service`、`File_Manager`、`Fileio`、`PsIIfileio`、`CDVDFSV`、`CDVDMAN`、`CdSearchFile`、`CD_cachefile`、`Cachefile`、`LOADFILE`、`LoadFile`、`Moldule_File_loader`、`LoadModuleByEE`、`LOADCORE`、`MODLOAD`、`PsIIloadcore3100`。**libsd 系の IOP RPC サーバ image（FILEIO / LOADFILE / CD 系サービス）**であることが文字列で確認できた。
-- EE 側で観測した id（server queue `0x80001300 / 0x8000131C` + 計算値、client call `0x80001301 / 03 / 04 / 05 / 15..1A / 1D / 63` — §13C）の **即値一致は両ファイルとも 0 件**。CID は命令即値（`lui 0x8000` + `ori 0x13xx`）でのみ構築され、ELF data にも存在しないため、即値検索では特定できない。
-- 未確定: CID 数値と FILEIO / LOADFILE サービスの 1:1 対応、request packet `0x360280`（0x90 bytes）の field が FILEIO の which/引数列と一致するか、IOP 側の handler 住所。次は `ioprp310.img` のヘッダ形式特定と、EE 側 packet 生成（`sub_00299380`）の field 意味の対応取り。
+- EE 側の `func_106650` は `sceSifBindRpc(client, server_id, mode)` 候補、`func_106830` は `sceSifCallRpc(client, rpc_number, mode, send, ssize, recv, rsize, end_func, end_param)` 候補である。したがって `0x80001300 / 0x8000131C / 0x8000131E+k` は **bind する IOP RPC server id**、`0x80001301 / 1303 / 1305 / 1315..131D / 1363` は **その server に対する rpc_number（function number）** として扱うのが命令列と整合する。
+- `modules_module.pak` 内に `lui 0x8000` + `ori 0x13xx` の IOP 側 RPC 登録命令列を実測:
+  - raw off `0x32fc`: `sid=0x80001300`, server data `0x2de0`, handler `0x1c88`, buffer `0x2f08`, queue `0x2d80`。
+  - raw off `0x3394`: `sid=0x8000131C`, server data `0x2e28`, handler `0x1bcc`, buffer `0x2f98`, queue `0x2d98`。
+  - raw off `0x3438`: `sid=0x8000131E + index` の動的登録。server data table base `0x2e70`・stride 68、queue table base `0x2db0`・stride 24、buffer table base `0x3428`・stride 144、共通 handler `0x1b70`。
+- `modules_ioprp310.img` には raw data として `0x80001300` が 1 件（file off `0x1e23`）あるが、命令列 pair は 0 件。この image は FILEIO / LOADFILE / CD 系 libsd image であり、ゲーム独自 server id の登録は `module.pak` 側で確認できた。
+- 未確定: rpc_number 値と handler 内部の function 番号 switch の 1:1 対応、request packet `0x360280`（0x90 bytes）の field が IOP handler 側でどの引数として解釈されるか。次は `module.pak` の handler `0x1c88` / `0x1bcc` / `0x1b70` 内部と EE 側 packet field の照合。
 
 - **アセット ID と (category, entry index) の対応**。索引は ID を持たず、ELF 側の `GIBM"V` テーブル（asset id `0x2711`..`0x2726`）と GIBM entry 21 件の対応は件数一致以上の根拠が無い（`docs/ai/tasks/2026-11-26-r006-asset-formats.md` §R006 asset dynamic entry）。
 - **カテゴリタグの意味**。`GICH` / `GIBG` / `GICP` / `GIS2` などが何を指すかは命令列側で未確定。空カテゴリ 8 件の用途も未確定。
@@ -580,29 +585,31 @@ hk_i.idx (FARC v1)
 
 **asset 側の空白（未確定）**: 展開済み index 列の GS 配置（swizzle / PSM）、PALH/TEXH の R/G/B 順、GIBM 21 entry の consumer 経路、asset ID ↔ (category, entry) 対応。TEXH 圧縮の byte 精度再現は §9C で確定済み。
 
-## 13C. RPC CID と呼び出し元の対応表（2026-11-27 命令列で確定・CID 値を訂正）
+## 13C. RPC server id / rpc_number と呼び出し元の対応表（2026-11-27 命令列で確定・CID 値を訂正）
 
-CID はすべて `lui $a1, 0x8000` + `ori $a1, 0x13xx` で構築される（直接確認: `0x299050/0x299058`、`0x2990f0/0x2990f8`、`0x299434/0x299444`、`0x299664/0x299674`）。**従来資料の `0x80011300 / 0x80011301 / 0x80011303 / 0x80011305 / 0x8001131C / 0x8001131E` は誤りで、正しくは `0x800013xx` 系**。ELF の data 内にこれらの即値は存在しない（`hk_elf_ref_lookup.py --findhex` で 0 件）＝命令即値でのみ構築。
+値はすべて `lui $a1, 0x8000` + `ori $a1, 0x13xx` で構築される（直接確認: `0x299050/0x299058`、`0x2990f0/0x2990f8`、`0x299434/0x299444`、`0x299664/0x299674`）。**従来資料の `0x80011300 / 0x80011301 / 0x80011303 / 0x80011305 / 0x8001131C / 0x8001131E` は誤りで、正しくは `0x800013xx` 系**。ELF の data 内にこれらの即値は存在しない（`hk_elf_ref_lookup.py --findhex` で 0 件）＝命令即値でのみ構築。
 
-| CID | 構築箇所 | 呼び出し元 | 種別 |
+`func_106650` の命令列は `sceSifBindRpc(client, server_id, mode)` 候補、`func_106830` の命令列は `sceSifCallRpc(client, rpc_number, mode, send, ssize, recv, rsize, end_func, end_param)` 候補である。下表の `bind` 値は server id、`call` 値は rpc_number として扱う。
+
+| 値 | 構築箇所 | 呼び出し元 | 種別 |
 |---|---|---|---|
-| `0x80001300` | `0x299050`+`0x299058` | `sub_00298FC8` → `func_106650`（`0x29905c`） | queue 登録（`a0 = s1+0x180`） |
-| `0x8000131C` | `0x2990f0`+`0x2990f8` | `sub_00298FC8` → `func_106650`（`0x2990fc`） | queue 登録（`a0 = s1+0x1D0`） |
-| 計算値（`$s3` に `ori 0x131E` @`0x299124`） | `0x299168`（`addu $a1, $s2, $s3`） | `sub_00298FC8` → `func_106650`（`0x29916c`） | queue 登録（index 付き） |
-| `0x80001363` | `0x298f94` | `sub_00298F70` → `func_106830`（`0x298fa8`） | client call |
-| `0x80001305` | `0x2992d4` | `sub_002992B0` → `func_106830` | client call |
-| `0x80001304` | `0x29932c` | `sub_00299310` → `func_106830` | client call |
-| `0x80001301` | `0x299434`+`0x299444` | `sub_00299380` → `func_106830`（`0x299458`） | client call（§13 の 144-byte packet・handle `0x360180`） |
-| `0x80001302` | `0x299504` | `sub_002994B0` → `func_106830` | client call |
-| `0x80001303` | `0x299664`+`0x299674` | `sub_00299570` → `func_106830` | client call |
-| `0x80001315` / `0x80001316` / `0x80001317` | `0x29981c` / `0x2998cc` / `0x29997c` | `sub_00299570` 内 | client call |
-| `0x8000131D` | `0x299a30` | `sub_00299570` 内 | client call |
-| `0x80001318` / `0x80001319` | `0x299b6c` / `0x299ce4` | `sub_00299570` 内 | client call |
-| `0x8000131C` / `0x8000131A` | `0x29a00c` / `0x29a0cc` | `sub_00299570` / `sub_0029A070` | client call |
+| `0x80001300` | `0x299050`+`0x299058` | `sub_00298FC8` → `func_106650`（`0x29905c`） | bind server id（`a0 = s1+0x180`） |
+| `0x8000131C` | `0x2990f0`+`0x2990f8` | `sub_00298FC8` → `func_106650`（`0x2990fc`） | bind server id（`a0 = s1+0x1D0`） |
+| 計算値（`$s3` に `ori 0x131E` @`0x299124`） | `0x299168`（`addu $a1, $s2, $s3`） | `sub_00298FC8` → `func_106650`（`0x29916c`） | bind server id（index 付き） |
+| `0x80001363` | `0x298f94` | `sub_00298F70` → `func_106830`（`0x298fa8`） | rpc_number |
+| `0x80001305` | `0x2992d4` | `sub_002992B0` → `func_106830` | rpc_number |
+| `0x80001304` | `0x29932c` | `sub_00299310` → `func_106830` | rpc_number |
+| `0x80001301` | `0x299434`+`0x299444` | `sub_00299380` → `func_106830`（`0x299458`） | rpc_number（§13 の 144-byte packet・client `0x360180`） |
+| `0x80001302` | `0x299504` | `sub_002994B0` → `func_106830` | rpc_number |
+| `0x80001303` | `0x299664`+`0x299674` | `sub_00299570` → `func_106830` | rpc_number |
+| `0x80001315` / `0x80001316` / `0x80001317` | `0x29981c` / `0x2998cc` / `0x29997c` | `sub_00299570` 内 | rpc_number |
+| `0x8000131D` | `0x299a30` | `sub_00299570` 内 | rpc_number |
+| `0x80001318` / `0x80001319` | `0x299b6c` / `0x299ce4` | `sub_00299570` 内 | rpc_number |
+| `0x8000131C` / `0x8000131A` | `0x29a00c` / `0x29a0cc` | `sub_00299570` / `sub_0029A070` | rpc_number |
 
-- `func_106650`（queue 登録候補）の caller は 14 件: `sub_00107770`、`sub_0010AB98`、`sub_0010B0E8`、`sub_0010F238`、`sub_0010F558`、`sub_0010F858`、`sub_0010FA60`、`sub_0010FD48`、`sub_0010FF60`、`sub_001105C0`、`sub_00298FC8`（3 件）、`sub_0029B640`。
-- `func_106830`（client call 候補）の caller は 68 件。上表は `0x298xxx..0x29Axxx` の asset IO family 分のみ。
-- **CID → IOP 側 handler の対応は未確定**（§12: IOP 画像 `ioprp310.img` / `module.pak` 内に CID 即値 0 件）。
+- `func_106650`（bind 候補）の caller は 14 件: `sub_00107770`、`sub_0010AB98`、`sub_0010B0E8`、`sub_0010F238`、`sub_0010F558`、`sub_0010F858`、`sub_0010FA60`、`sub_0010FD48`、`sub_0010FF60`、`sub_001105C0`、`sub_00298FC8`（3 件）、`sub_0029B640`。
+- `func_106830`（call 候補）の caller は 68 件。上表は `0x298xxx..0x29Axxx` の asset IO family 分のみ。
+- **rpc_number → IOP handler 内部の function 番号 switch の対応は未確定**。server id 側の IOP 登録は §12 で `module.pak` 内に見つけた（`0x80001300` / `0x8000131C` / `0x8000131E+index`）。
 
 ## 14. 確定していない事項
 

@@ -1,8 +1,8 @@
 # R006 アセット形式の調査
 
-**Status**: 進行中（TEXH decoder byte 精度再現完了・PALH 色形式・EE 側 channel/slot 表まで確定。残は GS 配置・R/G/B 順・749 entry 要求経路・IOP packet・GIBM consumer）
+**Status**: 進行中（TEXH decoder byte 精度再現完了・IOP RPC server 登録住所確認済み。残は GS 配置・R/G/B 順・749 entry 要求経路・rpc_number switch・GIBM consumer）
 **Date**: 2026-11-26
-**Next Action**: 次: 749 entry を RPC 要求へ変換する経路（schema 表 kind index 供給元 global 0x3924A0）と request packet 0x360280 の 16-byte block / IOP FILEIO 解釈を特定する。TEXH 圧縮再現は tools/analysis/r006/hk_texh_decoder.py で解決済み
+**Next Action**: 次: module.pak の IOP handler 0x1c88 / 0x1bcc / 0x1b70 内部を解析し、EE 側 rpc_number 0x80001301... と request packet 0x360280 field の引数対応を特定する
 
 ## 意図 / 背景
 
@@ -566,6 +566,8 @@
 - 登録側 `func_106650`（caller 14 件）: `sub_00298FC8` が `0x80001300`（`a0 = s1+0x180`）・`0x8000131C`（`a0 = s1+0x1D0`）・計算値（`$s3` に `ori 0x131E`）で 3 回登録。
 - 呼び出し側 `func_106830`（caller 68 件）: asset IO family での cid は `0x80001301 / 1302 / 1303 / 1304 / 1305 / 1315 / 1316 / 1317 / 1318 / 1319 / 131A / 131C / 131D / 1363`。
 - `python tools\analysis\r006\hk_elf_ref_lookup.py --findhex 0x80011300 --findhex 0x80011301 --findhex 0x80011303 --findhex 0x80011305 --findhex 0x8001131C --findhex 0x8001131E` → 全 0 件（CID は命令即値でのみ構築）。合格。
+- 2026-11-27 RPC wrapper の命令列: `python tools\analysis\r006_dump_func_disasm.py sub_00106650 sub_00106830` → `sub_00106650` は client struct へ server id を保存し `func_105C30(0x80000009, ...)` を呼ぶ `sceSifBindRpc` 候補、`sub_00106830` は rpc_number / send / recv / size を rpc struct へ保存し `func_105C30(0x8000000A, ...)` を呼ぶ `sceSifCallRpc` 候補。したがって `0x80001300 / 131C / 131E+k` は server id、`0x80001301...` は rpc_number として整理（合格）。
+- 2026-11-27 IOP 側 RPC 登録: `python tools\analysis\r006\iop_rpc_cid_scan.py --target scratch\extracted\modules_module.pak --target scratch\extracted\modules_ioprp310.img --out scratch\r006_iop_rpc_cid_scan.txt` → `module.pak` raw off `0x32fc` で `sid=0x80001300` / handler `0x1c88` / buffer `0x2f08` / queue `0x2d80`、raw off `0x3394` で `sid=0x8000131C` / handler `0x1bcc` / buffer `0x2f98` / queue `0x2d98`、raw off `0x3438` で `sid=0x8000131E+index` / server data table `0x2e70` stride 68 / queue table `0x2db0` stride 24 / buffer table `0x3428` stride 144 / handler `0x1b70` を確認。`ioprp310.img` には raw data `0x80001300` 1 件（off `0x1e23`）。合格。
 - 2026-11-27 sub-stream offset 規則の全 block 検証: `python tools\analysis\r006\hk_texh_records.py --out scratch\hk_texh_records.txt` → `u16[0] <= index_len` 501/501、`u16[6] < u16[0]` 485/501（table A 325/325・table C 12/12・table B 148/164）。例外 16 件は `u16[6] == 128` 固定の section 2 block。合格（section 1 と section 3 で規則成立、section 2 は配置が異なると記録）。
 - 未実施: TEXH index data の符号化（decoder 関数未特定）、on-disk PALH を解析する ELF 側関数、GIRT / GIRP payload の pixel / palette 形式、音声・動画の完全変換、GIBM 形式特定、素材名対応表。
 
