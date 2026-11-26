@@ -451,7 +451,7 @@ struct asset_component_slot {   // 16 bytes
   - raw off `0x32fc`: `sid=0x80001300`, server data `0x2de0`, handler `0x1c88`, buffer `0x2f08`, queue `0x2d80`。
   - raw off `0x3394`: `sid=0x8000131C`, server data `0x2e28`, handler `0x1bcc`, buffer `0x2f98`, queue `0x2d98`。
   - raw off `0x3438`: `sid=0x8000131E + index` の動的登録。server data table base `0x2e70`・stride 68、queue table base `0x2db0`・stride 24、buffer table base `0x3428`・stride 144、共通 handler `0x1b70`。
-- `Dbc_Manager` 内部の service call は import resolver `0xecc` を経由し、service index `0..5` の関数ポインタを loadcore import table から解決する。FILEIO / LOADFILE への対応はこの段階では未確定。
+- `Dbc_Manager` 内部の `0x1730` / `0x1768` / `0x17a0` / `0x17d8` / `0x1848` / `0x18cc` は、socket index を key に device operation table `0x27c0`（stride 40）の function pointer index `0..5` を参照する薄い wrapper である。`0xecc` は loadcore import resolver ではなく、socket 毎の device dispatch として観測できた。FILEIO / LOADFILE への対応はこの段階では未確定。
 - `modules_ioprp310.img` には raw data として `0x80001300` が 1 件（file off `0x1e23`）あるが、命令列 pair は 0 件。この image は FILEIO / LOADFILE / CD 系 libsd image であり、ゲーム独自 server id の登録は `module.pak` 側で確認できた。
 - 未確定: rpc_number 値と handler 内部の function 番号 switch の 1:1 対応、request packet `0x360280`（0x90 bytes）の field が IOP handler 側でどの引数として解釈されるか。次は `module.pak` の handler `0x1c88` / `0x1bcc` / `0x1b70` 内部と EE 側 packet field の照合。
 
@@ -624,18 +624,38 @@ hk_i.idx (FARC v1)
 | `0x80001301` | `0x1cd8` | `0x1940` | `packet+40` / `packet+44` を読み、結果を `packet+36` へ書く |
 | `0x80001302` | `0x1ce8` | `0x1978` | `packet+0` を読み、結果を `packet+4` へ書く |
 | `0x80001303` | `0x1cf8` | `0x19ac` | `packet+0` を読み、結果を `packet+4` へ書く |
-| `0x80001304` | `0x1cc8` | `0x1cc8` 経由 `0x1c28` | `packet+4` を読み、結果を `packet+0` へ書く |
+| `0x80001304` | `0x1cc8` | `0x1c28` | `packet+4` を読み、結果を `packet+0` へ書く |
 | `0x80001315` | `0x1d08` | `0x19e0` | `packet+0` を読み、結果を `packet+4` へ書く |
 | `0x80001316` | `0x1d18` | `0x1a14` | `packet+0` を読み、結果を `packet+4` へ書く |
 | `0x80001317` | `0x1d28` | `0x1a48` | `packet+0` を読み、結果を `packet+4` へ書く |
-| `0x80001318` | `0x1d38` | `0x1a7c` | `packet+8` を引数へ渡し、結果を `packet+4` へ書く |
-| `0x80001319` | `0x1d48` | `0x1aac` | `packet+0` / `packet+4` を読み、`packet+8` / `packet+16` を引数へ渡し、結果を `packet+272` へ書く |
-| `0x8000131A` | `0x1d58` | `0x1af8` | `packet+0` / `packet+4` を読み、`packet+8` / `packet+12` を引数へ渡し、結果を `packet+140` へ書く |
+| `0x80001318` | `0x1d38` | `0x1aac` | `packet+0` / `packet+4` を読み、`packet+8` / `packet+12` / `packet+16` / `packet+144` を引数へ渡し、結果を `packet+272` へ書く |
+| `0x80001319` | `0x1d48` | `0x1af8` | `packet+0` / `packet+4` を読み、`packet+8` / `packet+12` を引数へ渡し、結果を `packet+140` へ書く |
+| `0x8000131A` | `0x1d58` | `0x1b34` | `packet+0` / `packet+4` を読み、`packet+8` / `packet+12` を引数へ渡し、結果を `packet+140` へ書く |
 | `0x8000131D` | `0x1d78` | `0x1a7c` | `packet+8` を引数へ渡し、結果を `packet+4` へ書く |
 | `0x80001363` | `0x1d68` | `0x1c5c` | `0x8f8` を呼び、結果を `packet+0` へ書く |
 
 - server `0x8000131E+index` の共通 handler `0x1b70` は 144-byte packet を扱い、`packet+0` / `packet+4` を読み、`packet+8` / `packet+12` を引数へ渡して `0x7d0` を呼び、結果を `packet+140` へ書く。これは EE 側 `sub_00299380` が作る 144-byte request packet の field 配置と一致する。
-- 残る未確定: `Dbc_Manager` の import resolver `0xecc` が解決する service index `0..5` の import 名（FILEIO / LOADFILE / CDVD / SIFDMA 等）と、packet field の意味（fd / offset / size / buffer pointer / mode）。`0x1730` / `0x1768` / `0x17a0` / `0x17d8` / `0x1848` / `0x18cc` は service index `0..5` を呼ぶ薄い wrapper である。
+- 残る未確定: `Dbc_Manager` の device dispatch `0xecc` が参照する socket 毎の operation table `0x27c0`（stride 40）の operation index `0..5` の import 名（FILEIO / LOADFILE / CDVD / SIFDMA 等）。`0x1730` / `0x1768` / `0x17a0` / `0x17d8` / `0x1848` / `0x18cc` は operation index `0..5` を呼ぶ薄い wrapper である。
+- 外部 corroboration: PS2Recomp 系 DBCMAN 解析資料は、`0x80001300` を DBCMAN main server、jump table base `0x2560`、`0x80001363` version、`0x80001304` status table、`0x80001301` socket creation、`0x80001302` delete、`0x80001303` socket→device、`0x8000131C` socket server、`0x8000131E/F` を 0x90-byte buffer variant としており、今回の `module.pak` 実測と一致する。
+
+## 13E. EE 側 RPC wrapper の packet field 意味（2026-11-27 命令列で確定）
+
+生成コード `scratch/ps2recomp_out_skip/ps2_recompiled_functions.cpp` の `0x299570..0x29a198` 付近。抽出: `docs/ai/tmp/r006_extract_rpc_callers.py` → `scratch/r006_rpc_callers_disasm.txt`。
+
+| rpc_number | EE wrapper | packet field 意味 |
+|---|---|---|
+| `0x80001303` | `sub_00299570` / `sub_0029A808` | `packet+0 = socket`、reply `packet+4` を slot record `+0xC` へ保存（socket→device） |
+| `0x80001315` / `0x80001316` / `0x80001317` | `sub_00299570` 内 | `packet+0 = socket`、reply `packet+4` を返す（socket status / open / close 候補） |
+| `0x8000131D` | `sub_00299570` 内 | `packet+0 = socket`、`packet+8 = 2`、`packet+0x10` / `packet+0x14` に arg、reply `packet+4`（ioctl 候補） |
+| `0x80001318` | `sub_00299570` 内 | `packet+0 = socket`、`packet+4 = arg`、`packet+8 = send length`、`packet+0xC = recv length`、send data `packet+0x10..`、recv data `packet+0x90..`、result `packet+0x110` |
+| `0x80001319` | `sub_00299570` 内 | `packet+0 = socket`、`packet+4 = arg`、`packet+8 = send length`、send data `packet+0xC..`、result `packet+0x8C`（write 候補） |
+| `0x8000131A` | `sub_0029A070` | `packet+0 = socket`、`packet+4 = arg`、`packet+8 = recv length`、recv data `packet+0xC..`、result `packet+0x8C`（read 候補） |
+| `0x8000131C` | `sub_00299570` 内 | `packet+0 = socket`、`packet+4 = arg`、`packet+8 = send length`、send data `packet+0xC..`、send/recv `0x490`、mode 1（MC2 socket server variant） |
+| `0x8000131E+index` | `sub_00299570` 内 dynamic | client table `0x3601F8 + index*0x28`、packet table `0x360800 + index*0xC0`、send/recv `0x90`、mode 1 |
+
+- `sub_0029A570` は slot record `0x360A48 + 0x334*slot` を使い、必要なら `sub_0029A808`（`0x80001303`）で device を結び、`sub_0029A070`（`0x8000131A` read）で payload を読む。
+- `sub_0029A3C8` / `sub_0029A4A0` は slot record の info ptr（`+0x10` が指す buffer）から inline payload（`info+0x1C`、長さ `info+2` u8）を受け取る経路である。
+- 未確定: これらの wrapper を 749 entry（category / entry）へ接続する schema 表・asset ID lookup。
 
 ## 14. 確定していない事項
 
