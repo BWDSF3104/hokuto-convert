@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: R006 で GIBM は ELF 型テーブル GIBM V と signed 16-bit 配列候補まで確認。次は GIBM frame/field 構造を確定し、R010 G1 blocker の callback stack overlap 候補を評価する。Phase 06 は明示的な実装開始指示まで進めない。
+**Next Action**: R006 GIBM frame/field 構造と R010 callback stack 隔離案の docs 評価を続ける。PS2Tek/Play! 参照で exclusion 方向候補に絞ったが、実装は明示的な開始指示まで行わない。
 
 ## 意図 / 背景
 

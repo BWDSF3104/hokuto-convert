@@ -105,10 +105,18 @@ line 2619: [EeScheduler:missing-target] thread=1 entry=0x100008 branch_pc=0x28e5
 - `SetupThread(stack=-1, size=0x10000)` の exclusion が main stack の下側ではなく上側 `[0x1FF0000,0x2000000]` を除外している点は静的確認だが、これが callback stack overlap の直接原因であることは追加ログでの最終確認が望ましい。
 - 静的コード確認: `scratch\vendor\PS2Recomp\ps2xRuntime\src\lib\Kernel\Syscalls\System.cpp` の `SetupThread` は `stack=-1` で `sp=PS2_RAM_SIZE-stackSize=0x1FF0000` にし、`excludeAsyncCallbackStackRange(0x1FF0000,0x2000000)` を呼ぶ。`scratch\vendor\PS2Recomp\ps2xRuntime\src\lib\ps2_runtime.cpp` の `reserveAsyncCallbackStack` は `m_asyncCallbackStackTop` から `0x4000` を確保して `top-0x10` を返すため、callback invocation `$sp` が `0x1FEFFF0` になり main stack の下側使用領域と重なる。
 
+## PS2 SDK/crt0 stack 意味論確認（2026-11-26）
+
+- PS2Tek の `0x3C InitMainThread/RFU060` 説明は、`SetupThread` が thread の stack pointer を返し、`stack == -1` では stack pointer が `end of RDRAM - stack_size` になるとしている。`stack != -1` では `stack + stack_size` を使う。参照: `https://israpps.github.io/ps2tek/PS2/BIOS/EE_Syscalls.html`。
+- PS2SDK crt0 は `_stack` と `_stack_size` を `$a1` / `$a2` として syscall 60 へ渡し、返り値を `$sp` に設定する。参照: `https://ps2dev.github.io/ps2sdk/ee_2startup_2src_2crt0_8c_source.html`。
+- Play! の `sc_SetupThread` は `stackBase == -1` なら `stackAddr = ramSize - 4KB`、`thread->stackBase = stackAddr - stackSize`、返す stack pointer は `stackAddr - STACKRES` にする。参照: `https://raw.githubusercontent.com/jpd002/Play-/master/Source/ee/PS2OS.cpp`。
+- 本 runtime の `SetupThread` は `stack=-1` で `sp=PS2_RAM_SIZE-stackSize=0x1FF0000` を返し、`initialStack=sp` として `excludeAsyncCallbackStackRange(0x1FF0000,0x2000000)` を呼ぶ。run22 の main thread では `$sp=0x1feffb0`、保存 `$ra=0x1feff80` が観測されており、main stack は `0x1FF0000` から下側へ伸びている。
+- したがって、PS2Tek/Play! の「main stack は RAM 上位側の予約領域」という説明と run22 の下側使用領域を合わせると、callback exclusion を `[0x1FF0000,0x2000000]` へ置くだけでは main stack の実際の使用領域 `[0x1FE0000,0x1FF0000)` を保護できない。callback stack 隔離案は exclusion/reserve を main stack 予約領域の下側または main stack 使用領域と重ならない領域へ移す方向で評価する。実装は明示的な承認まで行わない。
+
 ## 暫定方針
 
 - 第一候補は async callback stack の隔離。`SetupThread(stack=-1, size=0x10000)` では main `$sp` が `0x1FF0000` になり、main stack は下側へ伸びる。一方 `excludeAsyncCallbackStackRange` は `0x1FF0000..0x2000000` を除外し、callback stack top は `0x1FEFFF0` になる。このため callback frame が main frame の保存 `$ra` 領域と重なる。
 - 次は `SetupThread` / `excludeAsyncCallbackStackRange` / `reserveAsyncCallbackStack` の範囲指定を評価し、callback stack を main stack の予約領域の下側へ移す案、または callback 実行中に main 側の保存 `$ra` 領域を保護する案を比較する。実装着手は明示的な指示が必要。
-- 候補評価: `stack=-1` の main stack 予約が `[sp-stackSize, sp)` ではなく `[sp, sp+stackSize)` として扱われている点が疑わしい。callback stack を main stack の実際の使用領域の下側へ移すなら、`SetupThread` 側の exclusion を `sp-stackSize..sp` にするか、`reserveAsyncCallbackStack` の floor/top を main stack 予約の下側へ設定する案が考えられる。ただし PS2 SDK の `SetupThread` 意味論と crt0 の stack 配置を先に確認する必要がある。
+- 候補評価: PS2Tek は `SetupThread(stack=-1)` の返り stack pointer を `end of RDRAM - stack_size` と説明し、Play! は `stackAddr = ramSize - 4KB`、`stackBase = stackAddr - stackSize`、返り `$sp = stackAddr - STACKRES` として RAM 上位に main stack 領域を置く。本 runtime は `sp=0x1FF0000` を返しつつ exclusion を `[0x1FF0000,0x2000000]` に置いているが、run22 の main `$sp=0x1feffb0` / saved `$ra=0x1feff80` は main stack が `0x1FF0000` から下側へ使われていることを示す。したがって exclusion/reserve を main stack 予約領域 `[0x1FE0000,0x1FF0000)` または main stack 使用領域と重ならない下側領域へ移す案を優先評価する。実装は明示的な承認まで行わない。
 - `sub_00297FE0` への dynamic entry 特定は従来どおり続ける。ただし run22 では `sub_00292250` の frame overlap 自体が main thread 失敗の直接原因として強い。
 - invalid 0xFF path 置換は暫定回避であり、本来の path 生成が失敗している原因を別途解析する。
