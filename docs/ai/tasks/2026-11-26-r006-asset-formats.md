@@ -366,6 +366,19 @@
   - `python tools\analysis\r006\hk_nested_farc_parse.py --bin scratch\extracted\hk_b.bin --samples 6` → `nested FARC tried=361 H1_valid=361 H2_valid=0`。出力 `scratch\hk_nested_farc_parse.txt`
   - `python docs\ai\tmp\hk_nested_relative_check.py` → `nested_farc_total=361`・全カテゴリ `fits_within_parent=farc`・`violations=0`。出力 `scratch\hk_nested_relative_check.txt`
 
+### PALH / TEXH leaf header の共通規則（2026-11-27・意味論は未確定）
+
+- 署名 `Hokuto for Atomiswave. ARC System Works co.` の開始位置 = header `w1`（offset 0x04 の u32）。PALH / TEXH 全 339 件で **324 件一致・不一致 0 件**（15 件は 0x800 窓内に署名なし）。
+- PALH 最頻 shape: `w1=0x40 / w2=1 / w3=1 / w4=0x14 / w5=0x00100101 / w7=0x20`（208 件）。大型では `w3` に対応する offset 列（stride 0x48）が続く（例 `w1=0x1a0`・`w3=5` → `0x70, 0xbc, 0x108, 0x154`）。
+- PALH の `0x20..0x3F` に 16 個の u16（単調 ramp または一定値）。小型 entry は `0x40` 以降が署名文字列の繰り返しで埋まる。
+- TEXH 12 件は header 固定値が全件同一（`w2=0x00010004`・`w3=3`・`w8=0x2c`・`w15=0xffffffff`）。`w1 - w4 == w5`（例 0x2e840 - 0x2e280 = 0x5c0）。`w12` の u16 pair は (640, 800) または (640, 1024)。`w11` 下位 u16 は 25 / 30 / 35。
+- 未確定: palette 色形式、TEXH の pixel format・寸法・stride・swizzle、GIRP / GIRT / GIRA / GIDC と PALH / TEXH の対応。推測で仕様化していない。
+
+- 2026-11-27 PALH / TEXH 検証:
+  - `python tools\analysis\r006\hk_palh_texh_fields.py --bin scratch\extracted\hk_b.bin --window 2048` → `PALH/TEXH signature placement rule: sig==w1=324, sig_absent=15`（不一致 0）。出力 `scratch\hk_palh_texh_fields.txt`
+  - `python docs\ai\tmp\hk_texh_headers.py` → TEXH 12 件の header words / u16 / 候補 (w,h,bits)。出力 `scratch\hk_texh_headers.txt`
+  - `python docs\ai\tmp\hk_palh_small_dump.py` → 小型 PALH の hexdump。出力 `scratch\hk_palh_small_dump.txt`
+
 ## Verification
 
 - 2026-11-27 `python tools\analysis\r006\hk_idx_structure.py --out scratch\hk_idx_structure.txt --tsv scratch\hk_idx_entries.tsv` → 18 カテゴリ全て `size_check=OK`、`gap_rule.other=0`、`total_entries=749` / `match=True`。出力 `scratch\hk_idx_structure.txt`・`scratch\hk_idx_entries.tsv`。

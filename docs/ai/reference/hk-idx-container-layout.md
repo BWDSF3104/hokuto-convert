@@ -138,7 +138,24 @@ hk_b.bin の payload には `FARC` magic を持つ **サブ索引** が 361 件�
 - category 別の内訳（実測）: `GICH` FARC 192 / PALH 170 / VAGp 12 / TEXH 11、`GICP` FARC 73 / PALH 73、`GIS2` PALH 46 / FARC 46、`GIBG` PALH 36 / FARC 36、`GIVC` FARC 10 / VAGp 10、`GIBM` は 21 件中 20 件が magic 無し（先頭 4 bytes がデータ）、`GISY` は `0xfdff0000` / `SDRV` / `SMLT` / `SOSB` の 4 件。
 - `GIBM` の 1 件（entry 0）を除き全 entry size が 512 の倍数。`FARC` 索引 entry だけが 512 非倍数。
 
-## 9. 確定していない事項
+## 9. PALH / TEXH leaf header（2026-11-27 実測。意味論は未確定）
+
+`tools/analysis/r006/hk_palh_texh_fields.py` → `scratch/hk_palh_texh_fields.txt`。TEXH 12 件の header 比較: `docs/ai/tmp/hk_texh_headers.py` → `scratch/hk_texh_headers.txt`。小型 PALH の hexdump: `docs/ai/tmp/hk_palh_small_dump.py` → `scratch/hk_palh_small_dump.txt`。
+
+### 確定した共通規則
+
+- **署名文字列 `Hokuto for Atomiswave. ARC System Works co.` の開始位置 = header word `w1`（offset 0x04 の u32）**。PALH / TEXH 全 339 件のうち **324 件で一致**、15 件は 0x800 byte 窓内に署名なし、**不一致は 0 件**。
+- PALH（327 件）の最頻 header shape: `w0="PALH"`, `w1=0x40`, `w2=1`, `w3=1`, `w4=0x14`, `w5=0x00100101`, `w6=flags`, `w7=0x20`。大型では `w3` が subtable 数に見えた offset 列が続く（例 `w1=0x1a0`・`w3=5` で `0x70, 0xbc, 0x108, 0x154`・stride 0x48）。
+- PALH の `0x20..0x3F` に 16 個の u16 値（単調増加 ramp または一定値）が観測される。小型 entry では `0x40` 以降は署名文字列の繰り返しで埋まっている（payload 実体は header + 小さな ramp + 埋め草）。
+- TEXH（12 件）は header 固定値が全件同一: `w2=0x00010004`、`w3=3`、`w8=0x2c`、`w15=0xffffffff`。`w1` と `w4` の差は `w5` と一致（例: `w1=0x2e840`・`w4=0x2e280`・`w5=0x5c0`）。`w12` の下位 u16 / 上位 u16 は `(0x280, 0x320)` = (640, 800) または `(0x280, 0x400)` = (640, 1024)。`w11` の下位 u16 は 25 / 30 / 35。`w9` / `w10` は header 内 offset 候補（例 868 / 1404）。
+
+### 未確定（推測で埋めない）
+
+- PALH の ramp が palette なのか gradient なのか、色形式（16-bit RGBA / GS PSM 対応）は未確定。
+- TEXH の (640, 800) / (640, 1024) が画像寸法なのか表示解像度なのか、`w5` が行 stride なのか、pixel format（4/8/16/24/32 bpp）・swizzle 有無は未確定。payload size と整合する (width, height, bits) 候補は複数あり、単独決定できない（`hk_palh_texh_fields.py` の候補一覧に記録）。
+- nested FARC child tag `GIRP` / `GIRT` / `GIRA` / `GIDC` / `GIPS` / `GIDK` / `GIDS` / `GIEC` の意味と、PALH / TEXH との対応は未確定。
+
+## 10. 確定していない事項
 
 - **アセット ID と (category, entry index) の対応**。索引は ID を持たず、ELF 側の `GIBM"V` テーブル（asset id `0x2711`..`0x2726`）と GIBM entry 21 件の対応は件数一致以上の根拠が無い（`docs/ai/tasks/2026-11-26-r006-asset-formats.md` §R006 asset dynamic entry）。
 - **カテゴリタグの意味**。`GICH` / `GIBG` / `GICP` / `GIS2` などが何を指すかは命令列側で未確定。空カテゴリ 8 件の用途も未確定。
