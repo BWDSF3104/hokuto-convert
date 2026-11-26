@@ -177,6 +177,16 @@ struct asset_component_slot {   // 16 bytes
 - **nested FARC の child tag 集合と一致する**（`GIRP` / `GIRT` / `GIRA` / `GIDC` / `GIPS` / `GIDS` / `GIEC` / `GISE`）。slot 番号は nested FARC descriptor 配列の位置に対応する候補（未確認）。
 - 未確定: group とアセット ID / hk_i.idx の category-entry の対応、`param` の意味、`slot` の意味（nested FARC の descriptor index と一致するか）。**対応を断定していない**。
 
+### schema group ポインタ表と dispatch 表（2026-11-27 実測）
+
+`docs/ai/tmp/hk_elf_schema_ptr_table.py` → `scratch/hk_elf_schema_ptr_table.txt`。
+
+- vaddr `0x002c92b0` に **14 個の u32 ポインタ**（`0x2c8df0, 0x2c8ec0, 0x2c8f50, 0x2c8fa0, 0x2c8ff0, 0x2c9050, 0x2c90a0, 0x2c90d0, 0x2c9110, 0x2c9160, 0x2c91b0, 0x2c91d0, 0x2c9220, 0x2c9260`）があり、続けて `0, 0` で終端する。各ポインタは §10 の schema group 先頭を指す。
+- 各 group の component 数（slot 値で確認）: `0x2c8ec0`=7（0,1,2,5,6,7,8）、`0x2c8f50`=3（1,2,5・param 4）、`0x2c8fa0`=3、`0x2c8ff0`=4（0,1,2,5）、`0x2c9050`=3（param 4）、`0x2c90a0`=1（2）、`0x2c90d0`=2（2,5）、`0x2c9110`=3、`0x2c9160`=3（param 32）、`0x2c91b0`=1（slot 0x0b）、`0x2c9220`=3（param 4）、`0x2c91d0`=3（0,2,5）、`0x2c9220`/`0x2c9260` 系は (1,2,5) 型。
+- vaddr `0x002c92f0` に **13 個の u32 ポインタ**（`0x1443b0, 0x143e10, 0x143c60, 0x143a00, 0x143960, 0x143860, 0x143780, 0x1436a0, 0x1435c0, 0x1434d0, 0x1433e0, 0x143300, 0x143260`）があり、`0, 0, 0` で終端する。全て code 領域（`0x143260..0x1443b0`）を指す。**asset kind 別の handler 候補**。
+- 同じく `0x002c9330` に `0x5f464645`（`EFF_`）と `0x00303030`（`000`）の文字列 word が観測される（意味未確定）。
+- 未確定: 14 group と 13 handler の対応、kind 番号と hk_i.idx category / nested FARC の対応、handler の実際の役割。code 側 `0x143260..0x1443b0` の命令列解析が次の工程。
+
 ## 11. 確定していない事項
 
 - **アセット ID と (category, entry index) の対応**。索引は ID を持たず、ELF 側の `GIBM"V` テーブル（asset id `0x2711`..`0x2726`）と GIBM entry 21 件の対応は件数一致以上の根拠が無い（`docs/ai/tasks/2026-11-26-r006-asset-formats.md` §R006 asset dynamic entry）。

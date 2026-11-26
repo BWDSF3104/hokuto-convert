@@ -391,6 +391,15 @@
   - `python tools\analysis\r006\hk_elf_ref_lookup.py --find GIRT --find GIRP --find GIRA --find GIDC --find PALH --find TEXH` → `GIRT count=13` / `GIRP count=9` が vaddr `0x002c8e04..0x002c9274` の連続領域に集中。出力 `scratch\hk_elf_asset_tags_find.txt`
   - `python docs\ai\tmp\hk_elf_asset_tag_table.py` → vaddr `0x002c8e00..0x002c9300` の 16-byte record hexdump。出力 `scratch\hk_elf_asset_tag_table.txt`
 
+- schema group ポインタ表: vaddr `0x2c92b0` に 14 個の u32 ポインタ（`0x2c8df0 .. 0x2c9260`）+ `0,0` 終端。各ポインタは schema group 先頭。component 数は 1〜7 で、(1,2,5) 型が最頻。`param` に 4 / 32 を持つ group がある。
+- dispatch 表候補: vaddr `0x2c92f0` に 13 個の u32 ポインタ（`0x1443b0, 0x143e10, 0x143c60, 0x143a00, 0x143960, 0x143860, 0x143780, 0x1436a0, 0x1435c0, 0x1434d0, 0x1433e0, 0x143300, 0x143260`）+ 0 終端。全て code 領域を指す → asset kind 別 handler 候補。
+- 併せて `0x2c9330` に `EFF_` / `000` 文字列 word を観測（意味未確定）。
+- 未確定: 14 group ↔ 13 handler 対応、kind 番号と category / nested FARC の対応。次工程は code `0x143260..0x1443b0` の命令列解析。
+
+- 2026-11-27 schema / dispatch 表:
+  - `python tools\analysis\r006\hk_elf_ref_lookup.py --vaddr 0x2c8e00 --vaddr 0x2c8ec0 --vaddr 0x2c8f50 --vaddr 0x2c8fa0` → `0x2c8ec0/0x2c8f50/0x2c8fa0` への aligned 参照が vaddr `0x2c92b4..0x2c92bc`（ポインタ表）。出力 `scratch\hk_elf_schema_refs.txt`
+  - `python docs\ai\tmp\hk_elf_schema_ptr_table.py` → `0x2c92b0` の 14 group pointer と `0x2c92f0` の 13 code pointer を列挙。出力 `scratch\hk_elf_schema_ptr_table.txt`（component 表示の tag フィールドは slot を表示する不具合があった。tag 自体は `scratch\hk_elf_asset_tag_table.txt` の hexdump で確認済み）
+
 ## Verification
 
 - 2026-11-27 `python tools\analysis\r006\hk_idx_structure.py --out scratch\hk_idx_structure.txt --tsv scratch\hk_idx_entries.tsv` → 18 カテゴリ全て `size_check=OK`、`gap_rule.other=0`、`total_entries=749` / `match=True`。出力 `scratch\hk_idx_structure.txt`・`scratch\hk_idx_entries.tsv`。
