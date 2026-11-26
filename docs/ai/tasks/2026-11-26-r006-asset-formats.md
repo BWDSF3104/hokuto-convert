@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: GIBM entry7 header record 分割完了。entry7 header prefix は約 0xb6 bytes、entry6 は 1024-byte pair 候補。payload 静的解析では frame/channel 意味が確定できないため、次は R004 dynamic entry 候補の docs/static 評価へ回る。
+**Next Action**: GIBMV table consumer chain and CD path docs/static 評価完了。次は adjacent pair table 0x2e4020 と hk_b.bin GIBM entry 21 件の対応を docs/static で追跡。runtime 変更は不要。
 
 ## 意図 / 背景
 
@@ -101,6 +101,16 @@
 - entry 6 の 4 x 256-byte 分割では、record 0 と record 2 がほぼ同じ先頭値を持ち、record 1 と record 3 が raw curve として続く。entry 6 の 1024-byte pair 内にも 256-byte record 単位の類似が見える。
 - 現在の解釈: ELF `count=4` と entry payload の 4 分割を直接対応させる決定的証拠は得られなかった。entry 7 の header prefix は 4-byte/16-byte record ではなく、約 0xb6 bytes の small table/flag prefix として扱う方が妥当。entry 6 は 1024-byte pair 候補がさらに支持されたが、pair 内 2 blocks の意味は未確定。
 - 次の検証: payload 静的解析だけでは frame/channel 意味を確定しにくい。次は R004 warning 分類で残った dynamic entry 候補、特に `sub_00104548` の `jr $a0` と high-count JALR functions を runtime 変更なしで docs/static 評価し、GIBM asset を実際に参照するコード経路を探す。
+
+### R006 asset dynamic entry / CD invalid path docs/static 評価（2026-11-26）
+
+- `docs\ai\tmp\hk_elf_gibm_table_vaddr.py` で `GIBM"V` table の file offset `0x001e3f10` / `0x001e40a0` を PT_LOAD で vaddr 変換した。合格: `scratch\hk_elf_gibm_table_vaddr.txt` に table start `0x002e3e90`、table end `0x002e4020` を保存。
+- `docs\ai\tmp\hk_elf_gibm_table_refs.py` で ELF 内の word reference と `lui/addiu` pair を scan した。合格: `scratch\hk_elf_gibm_table_refs.txt` に `0x0027f254` の `lui $v1,0x2e` / `addiu $v1,0x4020` が `0x002e4020` を作る 1 件だけを保存。
+- generated code `sub_0027F1F0` は `0x27f254` で `0x2e4020` を `$gp-0x7AB4` へ保存し、`$gp-0x7AB8` に allocation/init した object への参照を持つ。`sub_0027F070` / `sub_0027F100` は `$gp-0x7AB8` と `$gp-0x7AB4` を読み、`($a1 & 0xFF) * 8` を table end へ加算して adjacent 8-byte pair table から値を取り出す。したがって `GIBM"V` table は orphan data ではなく、motion/asset dispatch 側の静的参照を持つ。
+- adjacent pair table at `0x2e4020` sample: `(0x00000000,0x00001190)`, `(0x00001800,0x000022c0)`, `(0x00004000,0x00000090)`, `(0x00004800,0x00000090)`, `(0x00005000,0x00000090)`, `(0x00005800,0x00000090)`, `(0x00006000,0x000022c0)`, `(0x00008800,0x00000090)`, `(0x00009000,0x000012c0)`, `(0x0000a800,0x00000090)`, `(0x0000b000,0x00000640)`, `(0x0000b800,0x00000740)`, `(0x0000c000,0x00000cf0)`, `(0x0000d000,0x00000f00)`, `(0x0000e000,0x00000cb0)`, `(0x0000f000,0x00000ac0)`, `(0x00010000,0x00000c50)`, `(0x00011000,0x00000f30)`, `(0x00012000,0x00001800)`, `(0x00013800,0x000006c0)`, `(0x00014000,0x00000b60)`, `(0x00015000,0x00000e40)`, `(0x00016000,0x00001210)`, `(0x00017800,0x00000090)`, `(0x00018000,0x00002560)`, `(0x0001a800,0x00000780)`, `(0x0001b000,0x000005a0)`, `(0x0001b800,0x00000880)`。
+- CD invalid path blocker は現行 runtime では asset filename mapping blocker ではなくなった。現行 runner log `scratch\ps2EntryRunner_run25.txt` では `\MODULES\MODULE.PAK;1` が `lsn=0x100000 size=0x41ef0 sectors=0x84` で成功し、`\DATA\HK_I.IDX;1` が `lsn=0x100085 size=0x1a20 sectors=0x4` で成功し、invalid `0xFF` guest path は `\DATA\HK_B.BIN;1` へ置換されて `lsn=0x10008a size=0x24706800 sectors=0x48e0d` で成功する。
+- 旧 log `scratch\ps2EntryRunner_run.txt` の `\MODULES\MODULE.PAK;1` 失敗は、現行 executable `scratch\build\PS2Recomp\ps2xRuntime\Release\ps2EntryRunner.exe` (2026-11-26 13:21) と現行 extracted layout に対しては stale と判断する。
+- 残る asset blocker: `GIBM"V` record table と adjacent pair table の意味、および adjacent pair table から `hk_b.bin` の `GIBM` entry 21 件への対応は未確定。CD 側は runtime stub の `0xFF` path substitution workaround として扱い、素材名対応表とは分離する。
 
 ### 実測（全 entry magic 集計・2026-11-26）
 
