@@ -556,6 +556,15 @@
 - 2026-11-27 index data 寸法分布: `python tools\analysis\r006\hk_texh_records.py --out scratch\hk_texh_records.txt` の `index_len tableA/B/C` → table A mean 658〜816（max 2016）、table B mean 5519〜6448（max 14432）、table C 33872〜46560。合格: `+0x34` を bpp と読む解釈は table B/C が table A より 7〜8 倍大きいことで矛盾（reference §9B.1）。raw 8bpp / 4bpp 格納仮説は 3 table すべてで棄却。
 - 2026-11-27 TEXH decoder 特定: `python tools\analysis\r006_dump_func_disasm.py sub_002903F0 sub_00290600` → `sub_002903F0` が期待展開サイズ `ceil(w*h/16)*16`（128×128 → 16384）を計算し `record+0x3C == 2` で `func_290600` / 否则 `func_290880` を呼んで返り値と比較、`sub_00290600` は 16-bit window bit reader・byte token reader・4-bit nibble reader を持ち `distance=(token>>6)+1 / length=(token&0x3F)+2` の LZ copy と 4-bit literal（一部 `ori 0x10`）で展開することを確認（合格・reference §9C）。
 - 2026-11-27 decoder 入口設定の解読: 同一 dump の `0x290618..0x290688` → `lhu 0x2(a0)` が 0 なら cursor base `a0+0x10`、非 0 なら `a0+0x410`（**0x410 = 16 + 1024 = header + 256-entry CLUT**）。`t6 = base`（制御 bit）、`t4 = base + u16[6]`（4-bit literal）、`t5 = base + u16[0]`（LZ token）と確認し、block header の `u16[0]` / `u16[6]` が index data 内 sub-stream 開始 offset であることを特定（合格・reference §9C.1）。
+- 2026-11-27 decoder 分岐の再読: cursor base は 3 変種（`a0+0x10` / `a0+0x50` / `a0+0x410`）。`beql(0x29062c)` と `b(0x290634)` の分岐先はいずれも `0x290658`（base `0x410`）と読め、`a0+0x50` 分岐の到達経路は未特定。観測 501 block は `u16[1]=1`・`u16[2]=8` で base `0x410` を通る（reference §9C.1）。
+
+### RPC CID 対応表の確定と CID 値の訂正（2026-11-27）
+
+- `rg "ori .*0x13[0-9A-Fa-f][0-9A-Fa-f]\b"` で生成コード内の CID 構築を列挙。**すべて `lui $a1, 0x8000` + `ori $a1, 0x13xx`**（直接確認: `0x299050/0x299058` = 0x1300、`0x2990f0/0x2990f8` = 0x131C、`0x299434/0x299444` = 0x1301、`0x299664/0x299674` = 0x1303）。
+- したがって **CID は `0x800013xx` 系**であり、従来資料の `0x80011300 / 0x80011301 / 0x80011303 / 0x80011305 / 0x8001131C / 0x8001131E` は誤り。§12・§13・§13B の記述を訂正し、対応表を §13C として追加。
+- 登録側 `func_106650`（caller 14 件）: `sub_00298FC8` が `0x80001300`（`a0 = s1+0x180`）・`0x8000131C`（`a0 = s1+0x1D0`）・計算値（`$s3` に `ori 0x131E`）で 3 回登録。
+- 呼び出し側 `func_106830`（caller 68 件）: asset IO family での cid は `0x80001301 / 1302 / 1303 / 1304 / 1305 / 1315 / 1316 / 1317 / 1318 / 1319 / 131A / 131C / 131D / 1363`。
+- `python tools\analysis\r006\hk_elf_ref_lookup.py --findhex 0x80011300 --findhex 0x80011301 --findhex 0x80011303 --findhex 0x80011305 --findhex 0x8001131C --findhex 0x8001131E` → 全 0 件（CID は命令即値でのみ構築）。合格。
 - 2026-11-27 sub-stream offset 規則の全 block 検証: `python tools\analysis\r006\hk_texh_records.py --out scratch\hk_texh_records.txt` → `u16[0] <= index_len` 501/501、`u16[6] < u16[0]` 485/501（table A 325/325・table C 12/12・table B 148/164）。例外 16 件は `u16[6] == 128` 固定の section 2 block。合格（section 1 と section 3 で規則成立、section 2 は配置が異なると記録）。
 - 未実施: TEXH index data の符号化（decoder 関数未特定）、on-disk PALH を解析する ELF 側関数、GIRT / GIRP payload の pixel / palette 形式、音声・動画の完全変換、GIBM 形式特定、素材名対応表。
 

@@ -429,7 +429,7 @@ struct asset_component_slot {   // 16 bytes
 
 - `scratch/extracted/modules_module.pak`: ELF（entry `0x3c4`、PT_LOAD `off=0xa0 vaddr=0x0 filesz=0xc40`）。含む IRX / 文字列: `sifman`、`sifcmd`、`SIFDMA`、`sceSifSetDma`、`cdvdman`、`cdvdstm`、`PsIIcdvdstm`、`sio2man`、`SIO2MAN`、`sio2d`、`loadcore`、`modload`、`thbase`、`unloaded`。**EE が `sceSifSetDma` で IOP へ送る IRX pack**（run26 の DESC 3 分割 `0x1470 / 0x3d30 / 0x2c20` と対応）。
 - `scratch/extracted/modules_ioprp310.img`: ELF ではない（size `0x43f51`）。含む文字列: `IOP_SIF_manager`、`IOP_SIF_rpc_interface`、`FILEIO`、`FILEIO_service`、`File_Manager`、`Fileio`、`PsIIfileio`、`CDVDFSV`、`CDVDMAN`、`CdSearchFile`、`CD_cachefile`、`Cachefile`、`LOADFILE`、`LoadFile`、`Moldule_File_loader`、`LoadModuleByEE`、`LOADCORE`、`MODLOAD`、`PsIIloadcore3100`。**libsd 系の IOP RPC サーバ image（FILEIO / LOADFILE / CD 系サービス）**であることが文字列で確認できた。
-- EE 側で観測した id（server queue `0x80011300 / 0x8001131C / 0x8001131E+k`、client call `0x80011301 / 0x80011303 / 0x80011305`）の **即値一致は両ファイルとも 0 件**。登録値は実行時に構成される（lui/ori 合成または定数テーブル）ため、即値検索では特定できない。
+- EE 側で観測した id（server queue `0x80001300 / 0x8000131C` + 計算値、client call `0x80001301 / 03 / 04 / 05 / 15..1A / 1D / 63` — §13C）の **即値一致は両ファイルとも 0 件**。CID は命令即値（`lui 0x8000` + `ori 0x13xx`）でのみ構築され、ELF data にも存在しないため、即値検索では特定できない。
 - 未確定: CID 数値と FILEIO / LOADFILE サービスの 1:1 対応、request packet `0x360280`（0x90 bytes）の field が FILEIO の which/引数列と一致するか、IOP 側の handler 住所。次は `ioprp310.img` のヘッダ形式特定と、EE 側 packet 生成（`sub_00299380`）の field 意味の対応取り。
 
 - **アセット ID と (category, entry index) の対応**。索引は ID を持たず、ELF 側の `GIBM"V` テーブル（asset id `0x2711`..`0x2726`）と GIBM entry 21 件の対応は件数一致以上の根拠が無い（`docs/ai/tasks/2026-11-26-r006-asset-formats.md` §R006 asset dynamic entry）。
@@ -453,7 +453,7 @@ struct asset_component_slot {   // 16 bytes
 | `+0x28` | 引数 `$a1` | dest buffer（`0x35FC80 + (category+entry)*640` 候補） |
 | `+0x2C` | 引数 `$a2` | `dest + 0x80`（`sub_0029A268` が渡す） |
 
-- RPC 呼び出しは `func_106830($a0=rpc handle 0x360180, $a1=cid, $a2=0, $a3=0x360280, $t0=0x90, $t1=0x360280, $t2=0x90, $t3=0)` → **send / recv とも 0x90 (144) bytes**、同一バッファを send・recv 両方に使用。cid は `0x80011301`（`sub_00299380` 経由）、`0x80011303`（`sub_00299570` 経由）、`0x80011305`（`sub_002992B0` 経由）。
+- RPC 呼び出しは `func_106830($a0=rpc handle 0x360180, $a1=cid, $a2=0, $a3=0x360280, $t0=0x90, $t1=0x360280, $t2=0x90, $t3=0)` → **send / recv とも 0x90 (144) bytes**、同一バッファを send・recv 両方に使用。cid は `0x80001301`（`sub_00299380` 経由）、`0x80001303`（`sub_00299570` 経由）、`0x80001305`（`sub_002992B0` 経由）＝**§13C の表で訂正**（旧記述 `0x80011301` 系は誤り）。
 - 前提として `0x2E70F0` flag（RPC 初期化完了）を確認し、`0x360A40` semaphore を WaitSema する。
 - 未確定: `+0x00` の kind 値（1 / 2）の意味、`+0x14..0x23` の 16 bytes が名前列か LBA/size 組か、IOP 側がこの 144-byte packet をどう解釈するか。
 
@@ -525,7 +525,7 @@ sub_00298320 (0x298320)
        └ func_298B60(kind, entry)    : 要求発行
              └ func_29A268(record+0x284, 0x35D700 + (kind+entry)*640 + 0x2580)
                    ├ func_299380      : 144-byte packet @ 0x360280（§13）
-                   ├ func_106830      : RPC send 0x90 / recv 0x90・cid 0x80011301
+                   ├ func_106830      : RPC send 0x90 / recv 0x90・cid 0x80001301（§13C）
                    └ slot record @ 0x360A48 + 0x334*slot  {+0=1, +0x10=dest}
 
 sub_002988D0(kind, entry)            : 完了側
@@ -534,7 +534,7 @@ sub_002988D0(kind, entry)            : 完了側
         └ func_29A860 → memcpy(dest, info+0x1C, u8 info+2)   : payload は info 内 inline
 ```
 
-**この図の空白（未確定）**: 749 entry（hk_i.idx の category / entry）を要求へ変換する経路。`0x35D700` 表は kind 0..1・entry 0 のみで使用。cid `0x80011301 / 03 / 05` と IOP 側 FILEIO / LOADFILE サービスの対応（§12: IOP 画像内に CID 即値 0 件）。
+**この図の空白（未確定）**: 749 entry（hk_i.idx の category / entry）を要求へ変換する経路。`0x35D700` 表は kind 0..1・entry 0 のみで使用。cid `0x800013xx`（§13C）と IOP 側 FILEIO / LOADFILE サービスの対応（§12: IOP 画像内に CID 即値 0 件）。
 
 ### asset 側（§1〜§9C で確定）
 
@@ -562,6 +562,30 @@ hk_i.idx (FARC v1)
 ```
 
 **asset 側の空白（未確定）**: 圧縮の byte 精度再現、展開済み index 列の GS 配置（swizzle / PSM）、PALH/TEXH の R/G/B 順、GIBM 21 entry の consumer 経路、asset ID ↔ (category, entry) 対応。
+
+## 13C. RPC CID と呼び出し元の対応表（2026-11-27 命令列で確定・CID 値を訂正）
+
+CID はすべて `lui $a1, 0x8000` + `ori $a1, 0x13xx` で構築される（直接確認: `0x299050/0x299058`、`0x2990f0/0x2990f8`、`0x299434/0x299444`、`0x299664/0x299674`）。**従来資料の `0x80011300 / 0x80011301 / 0x80011303 / 0x80011305 / 0x8001131C / 0x8001131E` は誤りで、正しくは `0x800013xx` 系**。ELF の data 内にこれらの即値は存在しない（`hk_elf_ref_lookup.py --findhex` で 0 件）＝命令即値でのみ構築。
+
+| CID | 構築箇所 | 呼び出し元 | 種別 |
+|---|---|---|---|
+| `0x80001300` | `0x299050`+`0x299058` | `sub_00298FC8` → `func_106650`（`0x29905c`） | queue 登録（`a0 = s1+0x180`） |
+| `0x8000131C` | `0x2990f0`+`0x2990f8` | `sub_00298FC8` → `func_106650`（`0x2990fc`） | queue 登録（`a0 = s1+0x1D0`） |
+| 計算値（`$s3` に `ori 0x131E` @`0x299124`） | `0x299168`（`addu $a1, $s2, $s3`） | `sub_00298FC8` → `func_106650`（`0x29916c`） | queue 登録（index 付き） |
+| `0x80001363` | `0x298f94` | `sub_00298F70` → `func_106830`（`0x298fa8`） | client call |
+| `0x80001305` | `0x2992d4` | `sub_002992B0` → `func_106830` | client call |
+| `0x80001304` | `0x29932c` | `sub_00299310` → `func_106830` | client call |
+| `0x80001301` | `0x299434`+`0x299444` | `sub_00299380` → `func_106830`（`0x299458`） | client call（§13 の 144-byte packet・handle `0x360180`） |
+| `0x80001302` | `0x299504` | `sub_002994B0` → `func_106830` | client call |
+| `0x80001303` | `0x299664`+`0x299674` | `sub_00299570` → `func_106830` | client call |
+| `0x80001315` / `0x80001316` / `0x80001317` | `0x29981c` / `0x2998cc` / `0x29997c` | `sub_00299570` 内 | client call |
+| `0x8000131D` | `0x299a30` | `sub_00299570` 内 | client call |
+| `0x80001318` / `0x80001319` | `0x299b6c` / `0x299ce4` | `sub_00299570` 内 | client call |
+| `0x8000131C` / `0x8000131A` | `0x29a00c` / `0x29a0cc` | `sub_00299570` / `sub_0029A070` | client call |
+
+- `func_106650`（queue 登録候補）の caller は 14 件: `sub_00107770`、`sub_0010AB98`、`sub_0010B0E8`、`sub_0010F238`、`sub_0010F558`、`sub_0010F858`、`sub_0010FA60`、`sub_0010FD48`、`sub_0010FF60`、`sub_001105C0`、`sub_00298FC8`（3 件）、`sub_0029B640`。
+- `func_106830`（client call 候補）の caller は 68 件。上表は `0x298xxx..0x29Axxx` の asset IO family 分のみ。
+- **CID → IOP 側 handler の対応は未確定**（§12: IOP 画像 `ioprp310.img` / `module.pak` 内に CID 即値 0 件）。
 
 ## 14. 確定していない事項
 
