@@ -447,10 +447,11 @@ struct asset_component_slot {   // 16 bytes
 - `scratch/extracted/modules_module.pak`: ELF（entry `0x3c4`、PT_LOAD `off=0xa0 vaddr=0x0 filesz=0xc40`）。含む IRX / 文字列: `sifman`、`sifcmd`、`SIFDMA`、`sceSifSetDma`、`cdvdman`、`cdvdstm`、`PsIIcdvdstm`、`sio2man`、`SIO2MAN`、`sio2d`、`loadcore`、`modload`、`thbase`、`unloaded`。**EE が `sceSifSetDma` で IOP へ送る IRX pack**（run26 の DESC 3 分割 `0x1470 / 0x3d30 / 0x2c20` と対応）。
 - `scratch/extracted/modules_ioprp310.img`: ELF ではない（size `0x43f51`）。含む文字列: `IOP_SIF_manager`、`IOP_SIF_rpc_interface`、`FILEIO`、`FILEIO_service`、`File_Manager`、`Fileio`、`PsIIfileio`、`CDVDFSV`、`CDVDMAN`、`CdSearchFile`、`CD_cachefile`、`Cachefile`、`LOADFILE`、`LoadFile`、`Moldule_File_loader`、`LoadModuleByEE`、`LOADCORE`、`MODLOAD`、`PsIIloadcore3100`。**libsd 系の IOP RPC サーバ image（FILEIO / LOADFILE / CD 系サービス）**であることが文字列で確認できた。
 - EE 側の `func_106650` は `sceSifBindRpc(client, server_id, mode)` 候補、`func_106830` は `sceSifCallRpc(client, rpc_number, mode, send, ssize, recv, rsize, end_func, end_param)` 候補である。したがって `0x80001300 / 0x8000131C / 0x8000131E+k` は **bind する IOP RPC server id**、`0x80001301 / 1303 / 1305 / 1315..131D / 1363` は **その server に対する rpc_number（function number）** として扱うのが命令列と整合する。
-- `modules_module.pak` 内に `lui 0x8000` + `ori 0x13xx` の IOP 側 RPC 登録命令列を実測:
+- `modules_module.pak` 内に `lui 0x8000` + `ori 0x13xx` の IOP 側 RPC 登録命令列を実測。登録 code は module off `0x1470` の ELF（`.iopmod` 名 `Dbc_Manager`、`.data` 名 `PsIIdbcman  3100`）にある:
   - raw off `0x32fc`: `sid=0x80001300`, server data `0x2de0`, handler `0x1c88`, buffer `0x2f08`, queue `0x2d80`。
   - raw off `0x3394`: `sid=0x8000131C`, server data `0x2e28`, handler `0x1bcc`, buffer `0x2f98`, queue `0x2d98`。
   - raw off `0x3438`: `sid=0x8000131E + index` の動的登録。server data table base `0x2e70`・stride 68、queue table base `0x2db0`・stride 24、buffer table base `0x3428`・stride 144、共通 handler `0x1b70`。
+- `Dbc_Manager` 内部の service call は import resolver `0xecc` を経由し、service index `0..5` の関数ポインタを loadcore import table から解決する。FILEIO / LOADFILE への対応はこの段階では未確定。
 - `modules_ioprp310.img` には raw data として `0x80001300` が 1 件（file off `0x1e23`）あるが、命令列 pair は 0 件。この image は FILEIO / LOADFILE / CD 系 libsd image であり、ゲーム独自 server id の登録は `module.pak` 側で確認できた。
 - 未確定: rpc_number 値と handler 内部の function 番号 switch の 1:1 対応、request packet `0x360280`（0x90 bytes）の field が IOP handler 側でどの引数として解釈されるか。次は `module.pak` の handler `0x1c88` / `0x1bcc` / `0x1b70` 内部と EE 側 packet field の照合。
 
@@ -609,7 +610,7 @@ hk_i.idx (FARC v1)
 
 - `func_106650`（bind 候補）の caller は 14 件: `sub_00107770`、`sub_0010AB98`、`sub_0010B0E8`、`sub_0010F238`、`sub_0010F558`、`sub_0010F858`、`sub_0010FA60`、`sub_0010FD48`、`sub_0010FF60`、`sub_001105C0`、`sub_00298FC8`（3 件）、`sub_0029B640`。
 - `func_106830`（call 候補）の caller は 68 件。上表は `0x298xxx..0x29Axxx` の asset IO family 分のみ。
-- **rpc_number → IOP handler 内部 switch と packet field 対応は §13D で確定**。残る未確定は内部 call（`0x7d0` / `0x18cc` / `0x1848` / `0x17d8` 等）が FILEIO / LOADFILE / CDVD のどの API か、および packet field の意味（fd / offset / size / buffer pointer / mode）。
+- **rpc_number → IOP handler 内部 switch と packet field 対応は §13D で確定**。server 登録は `module.pak` の `Dbc_Manager` (`PsIIdbcman`) にある。残る未確定は import resolver `0xecc` が解決する service index `0..5` の import 名と、packet field の意味（fd / offset / size / buffer pointer / mode）。
 
 ## 13D. IOP 側 rpc_number jump table と packet field 対応（2026-11-27 実測）
 
@@ -634,7 +635,7 @@ hk_i.idx (FARC v1)
 | `0x80001363` | `0x1d68` | `0x1c5c` | `0x8f8` を呼び、結果を `packet+0` へ書く |
 
 - server `0x8000131E+index` の共通 handler `0x1b70` は 144-byte packet を扱い、`packet+0` / `packet+4` を読み、`packet+8` / `packet+12` を引数へ渡して `0x7d0` を呼び、結果を `packet+140` へ書く。これは EE 側 `sub_00299380` が作る 144-byte request packet の field 配置と一致する。
-- 残る未確定: `0x7d0` / `0x18cc` / `0x1848` / `0x17d8` などの内部 call が FILEIO / LOADFILE / CDVD のどの API に対応するか、および packet field の意味（fd / offset / size / buffer pointer / mode）。
+- 残る未確定: `Dbc_Manager` の import resolver `0xecc` が解決する service index `0..5` の import 名（FILEIO / LOADFILE / CDVD / SIFDMA 等）と、packet field の意味（fd / offset / size / buffer pointer / mode）。`0x1730` / `0x1768` / `0x17a0` / `0x17d8` / `0x1848` / `0x18cc` は service index `0..5` を呼ぶ薄い wrapper である。
 
 ## 14. 確定していない事項
 
