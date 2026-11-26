@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: sub_0027F8E0 の保存 =0x182327c がどこから来るかを dynamic callback / indirect call / heap allocation として追跡し、jump_tables / entry_points / patches で解決できるか評価する。
+**Next Action**: sub_00297FE0 への dynamic return/syscall stub 呼び出し元を特定し、return dispatch 診断または jump_tables/entry_points で sub_00292250 の frame overlap を解決できるか評価する。
 
 ## 意図 / 背景
 
@@ -78,6 +78,14 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - analyzer 適用で control-flow warning は 192 から 186 に減少したが、promoted 上位関数は同じ。`jump_tables` の自動生成は analyzer TOML に含まれず、手動 jump table 解決は未実施。
 - `ps2_runtime` / `ps2x_tests` / `ps2EntryRunner` は `scratch/vendor/PS2Recomp` への MSVC 互換最小パッチでビルド成功。L2 は `ps2x_tests` 523/523 合格。L3 は `ps2EntryRunner.exe` が本 ELF を load し、entry `0x100008` 実行、IOP module.pak 読み込み、GS 初期化、`\DATA\HK_I.IDX;1` 検索成功まで到達。実験パッチで invalid 0xFF path と `cdvdman:84` を解消し、tick 130 まで frame upload 継続。その後 pc=0x6 直接分岐で停止。
 - 生成物: `scratch\ps2recomp_out\ps2_recompiled_functions.cpp` 113,089,673 bytes、`register_functions.cpp` 10,599,470 bytes。除外版は `scratch\ps2recomp_out_skip\`、追加除外版は `scratch\ps2recomp_out_skip2\` に生成。
+
+### L3 missing target の直接原因（run21・2026-11-26）
+
+- `scratch\ps2EntryRunner_run21.txt` で、`sub_0028E300` の保存 `$ra` 候補 `0x1feff80` が `sub_00292250` の `sq $s0, 0x0($sp)` によって `0x6` に上書きされる順序を確認した。
+- 直接経路: `sub_0026DBF0` が `0x1feff80` に `0x12324c` を保存 → `0x12324c` から `sub_0028E300` 呼び出し → `sub_0028E300` が同じ `0x1feff80` に `0x123254` を保存 → `sub_00297FE0` 内の `0x298034` から `sub_00292250` 呼び出し → `sub_00292250` が callee frame base `0x1feff80` に `$s0=0x6` を書き込み → `sub_0028E300` epilogue の `jr $ra` が `ra=0x6` になる。
+- `sub_00292250` は frame `-0x50` で `$ra` を保存しない。`target=0x292250` の caller `sp=0x1feffd0` なら callee frame base は `0x1feff80` となり、`sub_0028E300` の frame `-0x40` / saved `$ra` 領域と重なる。
+- `func_297FE0` への直接 `jal` / 直接参照は生成コードにない。run21 trace は `0x1027a0 -> 0x297fe0 -> 0x1201b0 -> 0x1027c0 -> 0x292250` を示し、syscall stub 経由または return target 経由の dynamic entry 候補が残る。
+- `sub_001027A0` / `sub_001027C0` は syscall stub で、`handleSyscall(rdram, ctx, 0x0u)` 後に `jr $ra` する。strict return diagnostics 無効時は return target が `dispatchGuestBranch` を通らず、`target=0x297FE0` の watch-call が出ない可能性がある。
 
 ### 本タイトル特有の不確実性（未実測）
 
