@@ -1,8 +1,8 @@
 # R006 アセット形式の調査
 
-**Status**: 進行中（索引レイアウト確定）
+**Status**: 進行中（索引・nested FARC・schema 表・handler 候補まで確定）
 **Date**: 2026-11-26
-**Next Action**: 次: PALH / TEXH leaf header を全 entry へ適用して field 仕様を確定し例外を記録（nested FARC child GIRP/GIRT/GIRA/GISV の offset/size/flags 意味を含む）。並行して GIBM 21 entry の consumer 経路（ELF 側 GIBM V テーブルと hk_b.bin 領域 0x7608800..0x23b48800 の接続）を docs/static で追跡。EE 側 749 entry を RPC 要求へ変換する経路は sub_00299380 packet 0x360280 field 解析から続ける。runtime 変更は不要
+**Next Action**: 次: sub_001430B0 / sub_001433A0 の命令列を精読し、asset kind 番号がどこから来るか（0x2c92b0 ポインタ表の index と hk_i.idx category / nested FARC の対応）を特定する。並行して GIRP / GIRT payload の byte 配列から palette 形式と texture pixel format を実測で確定（TEXH w5 の stride 仮説と 640x800 / 640x1024 の意味検証）。runtime 変更は不要
 
 ## 意図 / 背景
 
@@ -399,6 +399,16 @@
 - 2026-11-27 schema / dispatch 表:
   - `python tools\analysis\r006\hk_elf_ref_lookup.py --vaddr 0x2c8e00 --vaddr 0x2c8ec0 --vaddr 0x2c8f50 --vaddr 0x2c8fa0` → `0x2c8ec0/0x2c8f50/0x2c8fa0` への aligned 参照が vaddr `0x2c92b4..0x2c92bc`（ポインタ表）。出力 `scratch\hk_elf_schema_refs.txt`
   - `python docs\ai\tmp\hk_elf_schema_ptr_table.py` → `0x2c92b0` の 14 group pointer と `0x2c92f0` の 13 code pointer を列挙。出力 `scratch\hk_elf_schema_ptr_table.txt`（component 表示の tag フィールドは slot を表示する不具合があった。tag 自体は `scratch\hk_elf_asset_tag_table.txt` の hexdump で確認済み）
+
+### 13 handler 候補の正体と async IO 経路への接続（2026-11-27）
+
+- 13 ポインタの住所は生成コード上の関数開始ではなく **上位関数内部の label**。`0x143260` / `0x143300` は `sub_001430B0` 内部、`0x1433e0` は `sub_001433A0` 内部。jump table 経由の分岐先として emit されている（KI-20261126-12 と同一系の境界分割）。
+- enclosing `sub_001430B0` の callee 12 件: `0x11A548`(memcpy 候補) / `0x1201A0` / `0x1433A0` / `0x1473D0` / `0x147660` / `0x1B1C50` / `0x1B22A0` / `0x1B24F0` / `0x1B2550` / **`0x27F8E0`** / `0x2815C0` / `0x281710`。
+- `0x27F8E0` は前工程で async semaphore request 経路（`func_29D000` → `func_27F5B0` → `func_29C340`）と特定済みの関数。asset kind 処理が async IO 要求を呼ぶ観測として接続した。
+- `sub_001433A0` の callee 7 件: `0x1201A0` / `0x143480` / `0x147660` 他。
+- 恒久ツール追加: `tools/analysis/r006/function_callees.py`（生成コードから住所の callee 集合を抽出。関数開始でなく label 住所も扱える）。
+
+- 2026-11-27 handler 候補解析: `python tools\analysis\r006\function_callees.py --addr 0x143260 --addr 0x143300 --addr 0x1433e0 --addr 0x1434d0 --addr 0x1435c0 --addr 0x1436a0 --addr 0x143780 --addr 0x143860 --addr 0x143960 --addr 0x143a00 --addr 0x143c60 --addr 0x143e10 --addr 0x1443b0` → 全住所が「label inside 上位関数」と判定。出力 `scratch\r006_handler_callees.txt`
 
 ## Verification
 

@@ -187,6 +187,16 @@ struct asset_component_slot {   // 16 bytes
 - 同じく `0x002c9330` に `0x5f464645`（`EFF_`）と `0x00303030`（`000`）の文字列 word が観測される（意味未確定）。
 - 未確定: 14 group と 13 handler の対応、kind 番号と hk_i.idx category / nested FARC の対応、handler の実際の役割。code 側 `0x143260..0x1443b0` の命令列解析が次の工程。
 
+### 13 handler 候補の正体（2026-11-27 実測）
+
+`tools/analysis/r006/function_callees.py` → `scratch/r006_handler_callees.txt`。
+
+- 13 ポインタの住所（`0x143260` 他）は **生成コード上の関数開始ではなく、より大きな関数内部の label** である。例: `0x143260` / `0x143300` は `sub_001430B0` 内部の label、`0x1433e0` は `sub_001433A0` 内部の label。jump table 経由の分岐先として生成されている（`docs/ai/known-issues/KI-20261126-12-analyzer-jump-tables-pad-stub-misclassification.md` の現象と同一系）。
+-  enclosing `sub_001430B0` の callee 集合（distinct 12）: `0x11A548`（memcpy 候補）、`0x1201A0`、`0x1433A0`、`0x1473D0`、`0x147660`、`0x1B1C50`、`0x1B22A0`、`0x1B24F0`、`0x1B2550`、**`0x27F8E0`**、`0x2815C0`、`0x281710`。
+- `0x27F8E0` は R006 前工程で async semaphore request 経路（`func_29D000` → `func_27F5B0` → `func_29C340`）として特定済みの関数。**asset kind 処理が async IO 要求経路を呼ぶ**ことを示す観測。
+- `sub_001433A0` の callee: `0x1201A0`、`0x143480`、`0x147660` 他 7 件。
+- 未確定: kind 番号と group の 1:1 対応、jump table 誤分割が pointer 表の住所選択と一致するか（KI-20261126-12 の影響で生成コードの境界が実物とズレている可能性がある）。
+
 ## 11. 確定していない事項
 
 - **アセット ID と (category, entry index) の対応**。索引は ID を持たず、ELF 側の `GIBM"V` テーブル（asset id `0x2711`..`0x2726`）と GIBM entry 21 件の対応は件数一致以上の根拠が無い（`docs/ai/tasks/2026-11-26-r006-asset-formats.md` §R006 asset dynamic entry）。
