@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: high-count JALR 静的分類完了。sub_002C5250 は libosd patch area の OSD config Get/Set helper 候補、sub_0011B860 は recursive dispatcher。次は sub_0011B860 の recursive 以外 caller 候補を docs/static で絞り込む。runtime syscall override 反映は実装開始指示まで保留。
+**Next Action**: high-count JALR 静的分類完了。sub_002C5250 は libosd patch area OSD config Get/Set helper 候補、sub_0011B860 の recursive 以外 direct caller は 0x292038 のみ。次は sub_00104548 の stack function pointer 供給元を caller 側から docs/static で絞り込む。runtime syscall override 反映は実装開始指示まで保留。
 
 ## 意図 / 背景
 
@@ -149,7 +149,8 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - public info で libosd patch は `ExecPS2`, `SetOsdConfigParam`, `GetOsdConfigParam` を newer version に置換し、`SetOsdConfigParam2`, `GetOsdConfigParam2` を追加する。syscall numbers は `SetOsdConfigParam=0x4a`, `GetOsdConfigParam=0x4b`, `SetOsdConfigParam2=0x6e`, `GetOsdConfigParam2=0x6f`。`sub_002C5250` は `0x800747A8` の bit を読み、`$a0` の bitfield を mask/or/write で更新するため、OSD config helper 候補として妥当。ただし関数名や syscall entry との直接対応は未確定。
 - `sub_0011B860` には `0x11bf14` の recursive `jal func_11B860` があり、直前に `daddu $a3, $s7, $zero` で同じ function pointer を再渡している。したがって `sub_0011B860` は外部 caller から渡された function pointer を保持して再帰的に呼ぶ dispatcher でもある。
 - `sub_002C5250` の `0x800747A8` bitfield 更新は `ConfigParam` の bitfield 写しと一致した。確認した mask/or は bit0 (`0x1`), bits1-2 (`0x6`), bit3 (`0x8`), bit4 (`0x10`), bits5-12 (`0x1FE0`), bits13-15 (`0xE000`)、さらに offset `0x2` の halfword copy である。これは `spdifMode`, `screenType`, `videoOutput`, `japLanguage`, `ps1drvConfig`, `version`, そして language/timezone を含む上位 halfword に対応する。したがって `sub_002C5250` は libosd patch area の OSD config word を user buffer へ読む GetOsdConfigParam 系と、user buffer から patch area へ書く SetOsdConfigParam 系の両方を含む helper として強い候補になった。
-- 次の検証: `sub_0011B860` の recursive 以外の caller 候補を docs/static で絞り込む。`sub_002C5250` の helper 候補を runtime syscall override へ反映するかは、実装開始指示があるまで docs/static 判定に留める。runtime 変更は行わない。
+- `scratch\ps2recomp_out_analyzer_jump_tables\ps2_recompiled_functions.cpp` で `0x11B860u` / `0x11b860u` を検索した結果、関数定義、switch label、内部 recursive call、`0x292038` の direct call 以外に直接参照はなかった。したがって生成コード上で確認できる recursive 以外の caller は `0x292038` の 1 件だけである。残る dynamic entry は indirect call 側であり、静的 caller 一覧からは追加特定できない。
+- 次の検証: `sub_002C5250` の helper 候補を runtime syscall override へ反映するかは、実装開始指示があるまで docs/static 判定に留める。次の docs/static 候補は、残る high-count warning 関数 `sub_00104548` の stack function pointer 供給元を caller 側から絞り込むこと。runtime 変更は行わない。
 
 ### 本タイトル特有の不確実性（未実測）
 
@@ -197,6 +198,7 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - public info 確認: `https://www.psx-place.com/threads/known-playstation-2-kernel-patch-locations.14187`, `https://ps2dev.github.io/ps2sdk/syscallnr_8h_source.html`, `https://ps2dev.github.io/ps2sdk/osd__config_8h_source.html`。合格: libosd patch の OSD config syscall 置換と syscall numbers を確認。失敗点: `sub_002C5250` の個別 syscall 対応は未確定。
 - `scratch\ps2recomp_out_analyzer_jump_tables\ps2_recompiled_functions.cpp` で `func_11B860` を grep。合格: `0x11bf14` の recursive call で `$a3 = $s7` を渡すことを確認。失敗点: recursive 以外の caller 候補は未特定。
 - `scratch\ps2recomp_out_analyzer_jump_tables\ps2_recompiled_functions.cpp` の `sub_002C5250` 内 `0x800747A8` bitfield 更新を `ConfigParam` bitfield と照合。合格: `0x1`, `0x6`, `0x8`, `0x10`, `0x1FE0`, `0xE000`, offset `0x2` halfword copy を確認。失敗点: syscall override への反映は未実施。
+- `scratch\ps2recomp_out_analyzer_jump_tables\ps2_recompiled_functions.cpp` で `0x11B860u` / `0x11b860u` を検索。合格: recursive 以外の direct caller は `0x292038` の 1 件だけと確認。失敗点: indirect call 経由の dynamic caller は静的検索では特定できず。
 - 未実施: PCSX2 との L3 比較、callback invocation queue から `sub_00297FE0` へ入る直接ログ取得、残存 `Return target=0x0` の本来 return target 特定、invalid 0xFF path の本来の意味確定。
 
 ## 完了時 Memory Bank 操作
