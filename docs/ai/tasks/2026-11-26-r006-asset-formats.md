@@ -190,6 +190,7 @@
 - `docs\ai\tmp\hk_gibm_entries.py` で `GIBM` entry 21 件の offset/size を列挙。合格: `scratch\hk_gibm_entries.txt` に entry 0 が `0x07608800` から `0x23b48800` まで GIBM 領域全体を覆い、entry 1..20 が `0x07608800` から `0x20848800` まで連続することを保存。
 - `docs\ai\tmp\hk_gibm_structure.py` で entry 1..20 を signed 16-bit 配列として統計。合格: `scratch\hk_gibm_structure.txt` に zero 数、small 数、min/max、first values、zero gap、stride same を保存。entry 1..20 は滑らかな曲線・delta・zero run を持つ。値域は多くが `±30888` 前後、一部 `±32765` 前後。
 - `docs\ai\tmp\hk_elf_tag_strings.py` / `docs\ai\tmp\hk_elf_gibm_table_parsed.py` で ELF 内の `GIBM"V` 型テーブルを解析。合格: `scratch\hk_elf_gibm_table_parsed.txt` に entry index 0..24、asset id `0x2711`〜`0x2726`、subtype `0x2256` (`"V`)、`u32=4` を保存。
+- `docs\ai\tmp\hk_gibm_frames.py` で entry 1/2/10/20 の zero run と stride 256 zero 相関を確認。合格: `scratch\hk_gibm_frames.txt` に zero run 数と sample を保存。entry 1/10 は末尾付近に大きな zero run があり、entry 20 は先頭に 39085 個の zero run がある。stride 256 zero 相関はあるが、frame 区切りとは確定できない。
 - 現在の解釈: `GIBM` は audio ではなく、ELF 型テーブルの subtype `"V` と signed 16-bit 配列の形状から vector/motion/curve 系 asset の可能性が高い。frame/field 構造は未確定。
 - `docs\ai\tmp\hk_vagp_top_category_full.py` で 2187 headers の full category mapping を生成。合格: `scratch\hk_vagp_top_category_full.txt` に全 mapping を保存。`GISE` は 134 headers、`GIBM` は 0 headers。
 - `GISE` sample: `GISE:17:1:0x2461c000/659456` に 126 headers、`GISE:17:0:0x2461c000/960512` に 8 headers。名前は `click.aif`、`decide1.aif`、`aa.aif`、`coin.aif`、`bonus.aif`、`swing1.aif`、`hit1.aif`、`guard1.aif`、`dash1.aif`、`boost.aif`、`pow_aura.aif`、`aura_max.aif`、`NA2_NUM00.wav`、`NA2_NAME_KN.wav`、`OP_NASE_VolUp2.w` など UI/system audio。
@@ -247,6 +248,7 @@
 - `docs\ai\tmp\hk_gibm_samples.py` で `GIBM` entry 21 件の先頭 256 bytes を dump。合格: `scratch\hk_gibm_samples.txt` に `GIBM` が audio magic を持たない raw data 候補であることを保存。
 - `docs\ai\tmp\hk_gibm_entries.py` / `docs\ai\tmp\hk_gibm_structure.py` で `GIBM` entry 1..20 を ISO file 経由で signed 16-bit 配列として解析。合格: `scratch\hk_gibm_entries.txt` と `scratch\hk_gibm_structure.txt` に contiguous offsets/sizes と zero/stride/curve 統計を保存。
 - `docs\ai\tmp\hk_elf_tag_strings.py` / `docs\ai\tmp\hk_elf_gibm_table_parsed.py` で ELF 内 `GIBM"V` 型テーブルを解析。合格: `scratch\hk_elf_gibm_table_parsed.txt` に asset id `0x2711`〜`0x2726`、subtype `0x2256` (`"V`)、`u32=4` を保存。
+- `docs\ai\tmp\hk_gibm_frames.py` で entry 1/2/10/20 の zero run/stride 256 相関を確認。合格: `scratch\hk_gibm_frames.txt` に zero run 数、run sample、stride 256 zero 相関を保存。
 - 未実施: `TEXH` の詳細サンプル（11 件）、nested FARC の GIRP/GIRT/GIRA/GIDC/GIDS/GIDK/GISE/GISV の field 意味確定、`GIRP` pair1 が指す header 内領域と palette 実データの所在、音声/動画の完全変換、GIBM 形式特定、素材名対応表。
 
 ## 完了時 Memory Bank 操作
