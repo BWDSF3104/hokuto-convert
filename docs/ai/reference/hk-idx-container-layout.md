@@ -290,6 +290,37 @@ struct texh_entry {           // 32 bytes
 - **`+0x34` を bpp と読む解釈は実測と矛盾する**: 値が 4 の table B/C の index data が、値が 8 の table A より 7〜8 倍大きい。したがって `+0x34` は bpp ではなく **PSM / quality / transfer mode の selector** として扱うのが妥当（確定はしていない）。
 - table C の 0.52〜0.71 byte/px は 4bpp raw（0.5 byte/px）に近く、table B はその 0.67 倍、table A は 0.09 倍。**同一 codec で内容の圧縮率が大きく変わる**（または table A が sparse 格納）ことを示す。raw 格納の仮説は 3 table すべてで棄却。
 
+## 9C. TEXH block decoder と展開後サイズ（2026-11-27 命令列で特定）
+
+`tools/analysis/r006_dump_func_disasm.py sub_002903F0 sub_00290600` → `scratch/r006_dump_func_disasm.txt`。
+
+### 展開と呼び出し（`sub_002903F0`）
+
+- 64-byte texture record（`$s3`）を読み、`record+0x28 == -1`・`record+0x20 == 0`・`record+0x3C == 0` を検査。
+- **期待展開サイズ** `s0 = ceil(w * h / 16) * 16`（`mult` → `addiu 0xF` → `sra 4` → `sll 4`）。128×128 → **16384 byte**、256×256 → **65536 byte**。
+- `record+0x3C == 2` なら `func_290600(block, dst, 2)`、それ以外なら `func_290880(block, dst, 2)` を呼ぶ。返り値（書き出し byte 数）を `s0` と比較し、不一致なら `func_105448(0x2FF8AA0)`（`lui 0x30` + `addiu -0x7560`）のエラーメッセージ経路。
+- したがって **block の index data は圧縮格納**で、展開後は **1 px = 1 byte** の index 列（`w*h` byte、16 byte 単位に丸め）。
+
+### codec の構造（`sub_00290600(block, dst, mode)`）
+
+- 返り値 = `dst へ書き出した byte 数`（`subu $v0, $t3, $a1`）。
+- **3 系統の bit / byte リーダ**を持つ:
+  - 16-bit window + mask `0x8000`（1 bit ずつ、尽きたら `lw` で 4 byte 補充）
+  - byte token + 8 bit counter（`lw` 4 byte ずつ、`andi 0xFF` で 1 byte 取り出し）
+  - 4-bit nibble reader + mask `0x80`（`srl 4` で 4 bit ずつ）
+- **LZ77 系 copy token**（byte token から）:
+  - `distance = (token >> 6) + 1`、`length = (token & 0x3F) + 2` → 展開済み出力後方参照で `lbu`/`sb` copy loop
+  - 別分岐: `distance = token + 1`、`length = token + 3`（`token == 0` は終端/別扱い）
+- **literal は 4-bit 値**（`andi $t7, $t0, 0xF`）を 1 byte として書き出す。一部は `ori $t7, $t7, 0x10` で **bit4 を立てて** 0x10..0x1F として出力し、他は 0x00..0x0F のまま出力する。
+- つまり **TEXH index data は「4-bit 値の LZ77 系圧縮」**で、展開後は 1 byte/px。§9B.1 の実測（table A mean 756 → 16384、table B mean 5519 → 16384、table C 33872〜46560 → 65536）はこの圧縮率分布と整合。
+
+### 未確定（byte 精度の再現に必要）
+
+- 分岐条件の正確な bit 順序（どの bit が copy / literal / end を区切るか）と 3 リーダの読み取り順。
+- `ori 0x10` を立てる literal の意味（2 値组の区別か、CLUT index の上位フラグか）。
+- `func_290880`（`record+0x3C != 2` の場合の decoder）の構造。
+- 展開済み 1 byte/px 列の GS 配置（swizzle / PSMT8 / PSMT8H）と `record+0x08`（64 px 列数）・`record+0x2C`（buffer 要求量）の関係。
+
 ## 10. ELF 側の asset component schema 表（2026-11-27 実測）
 
 ELF `SLPM_666.60` の `.data`（vaddr `0x002c8e00` 以降、file off `0x001c8e80`）に **16-byte record の schema 群**がある。hexdump: `docs/ai/tmp/hk_elf_asset_tag_table.py` → `scratch/hk_elf_asset_tag_table.txt`。tag 文字列位置の検索: `tools/analysis/r006/hk_elf_ref_lookup.py --find GIRT` → `scratch/hk_elf_asset_tags_find.txt`（`GIRT` 13 件・`GIRP` 9 件が連続領域に集中）。
@@ -467,7 +498,7 @@ sub_00298320 (0x298320)
 - **カテゴリタグの意味**（`GICH` / `GIBG` / `GICP` / `GIS2` 等）。空カテゴリ 8 件（GIOB / GICN / GIBU / GIS1 / GIIT / GIMS / GIEF / GIET）の用途。
 - **圧縮の有無**。`data_size` と payload magic の関係、0x800 パディングが圧縮ブロック境界かアラインメントのみかは未確定。
 - **PALH の 5-bit フィールドの R/G/B 並び順**と palette 数・色配列長（色形式そのものは u16 1:5:5:5・bit15=1 で確定、§9A）。on-disk PALH を解析する ELF 側関数は未特定（`sub_0025F500` はメモリ上 object 構築側）。
-- **TEXH block の index data 符号化**（§9.4・§9B）。decoder 関数は `sub_0025EFA0` / `sub_00290CB0` 系まで特定済みで、`+0x34 = 8 / 4`（tag bit 0x10 由来）が bpp 候補、`+0x3C` が block header u16[7] 由来の format selector。index data 実測寸法は 128×128 の raw 8bpp（16384）/ 4bpp（8192）と一致しない（section 1 最大 1888、section 2 最大 12512）→ 圧縮または部分格納。
+- **TEXH index data の byte 精度の再実装**（§9C）。decoder は `func_290600`（`record+0x3C == 2`）/ `func_290880`（その他）と特定済みで、圧縮は 4-bit 値の LZ77 系、展開後サイズは `ceil(w*h/16)*16`。未確定は分岐 bit 順序・3 リーダの読み順・`ori 0x10` literal の意味・`func_290880` の構造。
 - **COLH / ANMH / SCRT / GIPS の field 意味**。
 - **EE 側が 749 entry をどの経路で要求するか**。entry block table `0x35D700` は §13A の命令列で **kind 0..1・entry 0 のみの channel 表**であることを確認（749 entry 対応表ではない）。schema 表は `sub_0029EBD0` 系（RPC async IO family）から参照されるが、kind index の供給元は未特定。
 - **CID 数値と IOP サービス（FILEIO / LOADFILE）の対応**、request packet `0x360280` の field 仕様、IOP 側 handler 住所。

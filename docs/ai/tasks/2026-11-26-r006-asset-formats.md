@@ -1,8 +1,8 @@
 # R006 アセット形式の調査
 
-**Status**: 進行中（TEXH コンテナ・PALH 色形式 u16 1:5:5:5・EE 側 channel/slot 表まで確定。TEXH index data 符号化は未確定）
+**Status**: 進行中（TEXH コンテナ・decoder func_290600/func_290880・PALH 色形式 u16 1:5:5:5・EE 側 channel/slot 表まで確定。TEXH 圧縮の byte 精度再現は未完了）
 **Date**: 2026-11-26
-**Next Action**: 次: TEXH block の pixel storage を確定するため sub_001454E0 内で GS transfer 引数がどう決まるかを追う（sub_00145170 が渡す lh 0x20 / lhu 0x6 相当の値）。並行して GIBM consumer（ELF 側 GIBM V 型テーブルの参照箇所）と asset ID 対応の裏付けを進める
+**Next Action**: 次: func_290600 の分岐 bit 順序と 3 リーダの読み順を確定し、hk_b.bin の実 block で展開テストを行って TEXH 圧縮を byte 精度で再現する。並行して func_290880 の構造と PALH/TEXH の R/G/B 並び順を特定する
 
 ## 意図 / 背景
 
@@ -554,6 +554,7 @@
 - 2026-11-27 GS upload 候補の追跡: `python tools\analysis\r006_dump_func_disasm.py sub_001CB270 sub_001CAC20 sub_00149F30` → `sub_001CB270` は global `gp-0x7E80` の getter、`sub_001CAC20` は `gp-0x7BC0` の表から index で object を取り `func_149FC0` へ tail call、`func_149FC0` は `sub_00149F30` 内 label（548-byte record 表の flag bit0x2 / bit0x10 操作）で **GS PSM 指定ではない**ことを確認（仮説棄却）。
 - 2026-11-27 TEXH 実行時 texture record 展開: `python tools\analysis\r006_dump_func_disasm.py sub_0025EFA0 sub_0025EF30 sub_00264780 sub_002647D0 sub_00264C10 sub_00290CB0 sub_00290F60` → `sub_00290CB0` が global `0x322B80` の 64-byte record（index = entry+0x10、stride 64）へ `+0x0C = log2(w>>1)`、`+0x10 = log2(h>>1)`、`+0x22 = entry+0x14`、`+0x24 = entry+0x16`、`+0x1C = entry+0x04`、`+0x34 = (tag&0x10)?4:8`、`+0x3C = f(block+0x0E)` を書き込むことを確認。`sub_00290F60` は `floor(log2(a0>>1))` のループ（合格）。entry の `+0x14/+0x16` = width/height と確定（reference §9B）。
 - 2026-11-27 index data 寸法分布: `python tools\analysis\r006\hk_texh_records.py --out scratch\hk_texh_records.txt` の `index_len tableA/B/C` → table A mean 658〜816（max 2016）、table B mean 5519〜6448（max 14432）、table C 33872〜46560。合格: `+0x34` を bpp と読む解釈は table B/C が table A より 7〜8 倍大きいことで矛盾（reference §9B.1）。raw 8bpp / 4bpp 格納仮説は 3 table すべてで棄却。
+- 2026-11-27 TEXH decoder 特定: `python tools\analysis\r006_dump_func_disasm.py sub_002903F0 sub_00290600` → `sub_002903F0` が期待展開サイズ `ceil(w*h/16)*16`（128×128 → 16384）を計算し `record+0x3C == 2` で `func_290600` / 否则 `func_290880` を呼んで返り値と比較、`sub_00290600` は 16-bit window bit reader・byte token reader・4-bit nibble reader を持ち `distance=(token>>6)+1 / length=(token&0x3F)+2` の LZ copy と 4-bit literal（一部 `ori 0x10`）で展開することを確認（合格・reference §9C）。
 - 未実施: TEXH index data の符号化（decoder 関数未特定）、on-disk PALH を解析する ELF 側関数、GIRT / GIRP payload の pixel / palette 形式、音声・動画の完全変換、GIBM 形式特定、素材名対応表。
 
 ## 完了時 Memory Bank 操作
