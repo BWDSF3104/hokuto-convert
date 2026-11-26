@@ -101,6 +101,7 @@ caller: `sub_001CDC80`（`0x1cdcd0`, `0x1cdd14`）、`sub_001CE960`（`0x1cea44`
 - `func_28FAA0` は `j func_100C10`（`$a0=0`）の tail jump。
 - `sub_001CE1B0`（link 追加）は walk 前に `-1` を検査するが、`sub_001CDD40` の predecessor search は `-1` を検査しない。
 - `sub_001CFE30(pool_ptr, index)` が `record+0x10 = index` を代入し、`sub_001CEC50` は 192 件（`s1 < 0xC0`、stride `0xEC`）を `+0x10 = 0..191`、`+0x24 |= 8` で初期化する。`key == index` 不変条件は pool 生成後にのみ成立する。
+- retry loop の離脱条件も特定: `gp[-0x7AA8]`（slot `0x2FC5C8`）を参照するのは 3 箇所だけ。`sub_0027F5A0`（read）、`sub_0027F5B0`（`0x27f5c4` で 0 クリア）、`sub_0027F5D0`（`0x27f5d8` で 1 代入）。`sub_0027F5B0` は `lui $a3, 0x28` / `addiu $a3, -0xA30` で **`$a3 = 0x27F5D0`** を作って `func_29C340` へ tail call するため、`0x27F5D0` は completion callback として要求機構へ渡される。`func_27F5D0` への直接 `jal` / `j` は generated code 中に 0 件、ELF 画像内の 4-byte word 検索でも `0x0027F5D0` は 0 件（`docs\ai\tmp\r010_callback_ptr_scan.py` / `scratch\r010_callback_ptr_scan.txt`）。flag を 1 にするのは `func_29C340` 側の機構が callback を起動する経路だけで、その経路が現行実行で起動していない。
 
 ## 判断
 
