@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: sub_002C5250 は ELF 内 osdsrc payload copy + data table 候補。func_0741E8 は runtime copy base 0x74000 + 0x1e8 の InitSystemConfig 候補。次は 0x74000 / 0x80074000 patch copy loader と syscall table 初期化経路を docs/static で確認。runtime syscall override 反映は実装開始指示まで保留。
+**Next Action**: sub_002C5250 は ELF 内 osdsrc payload copy 候補。sub_0010CD80 の setup/Copy/FlushCache/GetEntryAddress loader を静的確認済み。次は func_0741E8 の copy base 0x80074000 前提での J target 再解決方針と known-issue 化を docs/static で整理。runtime syscall override 反映は実装開始指示まで保留。
 
 ## 意図 / 背景
 
@@ -197,6 +197,18 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
   - `ExecPS2Patch`: `0x2c56e8` offset `0x498` -> `0x80074498`。
 - 現在の解釈更新: `sub_002C5250` は単なる helper ではなく、game ELF 内に埋め込まれた `osdsrc` payload copy とその data table を含む。`func_0741E8` は game ELF 内ではなく、実行時 `0x74000` copy 上の `InitSystemConfig` 候補。runtime syscall override 反映は実装開始指示まで保留。
 
+### libosd patch loader の静的確認（2026-11-26）
+
+- `scratch\ps2recomp_out_analyzer_jump_tables\ps2_recompiled_functions.cpp` で startup chain を確認した。`0x1001e8` の `jal func_10CC58` が `sub_0010CC58` を呼び、`sub_0010CC58` は `sub_0010CA08`, `sub_0010CB48`, `sub_0010D138`, `sub_0010D2B0`, `sub_0010D4F0`, `sub_00103538` 経由で `sub_0010CD80` を呼ぶ。`sub_0010CD80` が libosd patch loader 候補。
+- `sub_0010CD80` は `sub_0010CD18` を呼び、返り値が 0 なら patch をスキップする。返り値が非 0 の場合、`lui $v0, 0x2C` / `addiu $s0, $v0, 0x59F8` で `$s0 = 0x2C59F8` を作り、`0x2c59f8` 以降の libosd patch table を読む。
+- `0x2c59f8` table は `0x5a`, `0x10ccd0`, `0x5b`, `0x80074000`, `0xffffc402`, `0x00000000` である。`sub_0010CD80` は `$a0 = [0x2c59f8] = 0x5a`, `$a1 = [0x2c59fc] = 0x10ccd0` として `sub_0010CCB0` を呼ぶ。`sub_0010CCB0` は `$v1 = 0x74` で syscall するため `setup(0x5a, 0x10ccd0)` 候補。
+- 続いて `lui $a1, 0x2C` / `addiu $a1, 0x5250` で `$a1 = 0x2C5250`、`lui $a0, 0x8007` / delay slot `ori $a0, 0x4000` で `$a0 = 0x80074000`、`addiu $a2, 0x7A8` で `$a2 = 0x7A8` とし、`sub_0010CCC0` を呼ぶ。`sub_0010CCC0` は `$v1 = 0x5a` で syscall するため `Copy(0x80074000, 0x2C5250, 0x7A8)` 候補。
+- `Copy` 相当 `sub_0010CCD0` は `$a2 >> 2` 語数で `lw $v1, 0($a1)` / `sw $v1, 0($a0)` / `$a1 += 4` / `$a0 += 4` を繰り返す word copy loop である。`0x2c5250 + 0x7a8 = 0x2c59f8` であり、copy 対象は `sub_002C5250` payload 本体そのもの。
+- `sub_0010CD80` は copy 後に `sub_001029E0` を `$a0 = 0` と `$a0 = 2` で呼び、public info の `FlushCache(0)` / `FlushCache(2)` 相当 cache flush を行う。
+- その後 `$a0 = [0x2c5a00] = 0x5b`, `$a1 = [0x2c5a04] = 0x80074000` として `sub_0010CCB0` を呼び、`setup(0x5b, 0x80074000)` 候補。さらに `$a0 = [0x2c5a08] = 0xffffc402` として `sub_0010CD08` を呼ぶ。`sub_0010CD08` は `$v1 = 0x5b` で syscall するため `GetEntryAddress(0xffffc402)` 候補。返り値 `$v0` を `$a1` に写し、`sub_0010CCB0` で `setup(0xffffc402, entry)` する。
+- 現在の解釈更新: `sub_002C5250` は ELF 内 `0x2c5250` に埋め込まれた `osdsrc` payload であり、startup 側 `sub_0010CD80` が `setup(0x5a, kCopy)` -> `Copy(0x80074000, 0x2c5250, 0x7a8)` -> `FlushCache` -> `setup(0x5b, 0x80074000)` -> `GetEntryAddress(0xffffc402)` -> `setup(0xffffc402, entry)` を行う libosd patch loader として静的確認できた。
+- `func_0741E8` の解釈は更新: payload 内 `InitSystemConfig` 候補 `0x2c5438` は copy 後 `0x800741e8` になるべきだが、PS2Recomp は original ELF address `0x2c5268` から J target を計算するため `0x000741e8` を生成する。`0x741E8` 実体不在は、embedded payload copy base を考慮していない静的解析の副作用として説明できる。runtime syscall override 反映は実装開始指示まで保留。
+
 ### 本タイトル特有の不確実性（未実測）
 
 - ArcSys 2D 格闘はスプライト大量描画・alpha 合成・演出多用 → GS 命令依存が高く、GS 性能が「very bad」とされる現状の runtime では L3 が最難関と予測（**未実測**）
@@ -258,6 +270,8 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `docs\ai\tmp\hk_elf_2c5268.py` で `0x2c5268` raw JAL を再計算。合格: raw `0x0c01d07a`, target index `0x01d07a`, absolute target `0x000741e8` を `scratch\hk_elf_2c5268.txt` に保存。失敗点: `0x741E8` は ELF PT_LOAD 外。
 - `docs\ai\tmp\hk_elf_741e8.py` で ELF program headers / sections と raw target を検索。合格: `scratch\hk_elf_741e8.txt` に `target not found in PT_LOAD or allocated sections`, `raw_le_target_matches=0` を保存。失敗点: `0x741E8` の ELF 内 code/data は存在しない。
 - `docs\ai\tmp\hk_elf_2c5970_data.py` で `0x2c5970`〜`0x2c5a0c` の word を dump。合格: `scratch\hk_elf_2c5970_data.txt` に public `ExecPS2.c` static pointer 群と syscall/function pair table を保存。失敗点: runtime copy base `0x74000` / `0x80074000` の loader 経路は未確認。
+- `scratch\ps2recomp_out_analyzer_jump_tables\ps2_recompiled_functions.cpp` で `func_10CC58`, `func_10CD80`, `func_10CCB0`, `func_10CCC0`, `func_10CCD0`, `func_10CD08` を grep。合格: startup `0x1001e8` -> `sub_0010CC58` -> `sub_0010CD80`、`sub_0010CCB0` syscall `0x74`、`sub_0010CCC0` syscall `0x5a`、`sub_0010CD08` syscall `0x5b`、`sub_0010CCD0` word copy loop を確認。失敗点: runtime 実行ログではなく静的生成コード上の確認。
+- `scratch\ps2recomp_out_analyzer_jump_tables\ps2_recompiled_functions.cpp` の `sub_0010CD80` を確認。合格: `$s0 = 0x2C59F8`、`setup(0x5a, 0x10ccd0)`、`Copy(0x80074000, 0x2C5250, 0x7A8)`、`FlushCache(0/2)`、`setup(0x5b, 0x80074000)`、`GetEntryAddress(0xffffc402)`、`setup(0xffffc402, entry)` の候補列を確認。失敗点: `sub_0010CD18` の patch 必要判定条件は public `PatchIsNeeded()` 相当として未確定。
 - 未実施: PCSX2 との L3 比較、callback invocation queue から `sub_00297FE0` へ入る直接ログ取得、残存 `Return target=0x0` の本来 return target 特定、invalid 0xFF path の本来の意味確定。
 
 ## 完了時 Memory Bank 操作
