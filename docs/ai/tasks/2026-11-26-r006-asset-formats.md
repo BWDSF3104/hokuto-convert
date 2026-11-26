@@ -2,7 +2,7 @@
 
 **Status**: 進行中（TEXH コンテナ・decoder func_290600/func_290880・PALH 色形式 u16 1:5:5:5・EE 側 channel/slot 表まで確定。TEXH 圧縮の byte 精度再現は未完了）
 **Date**: 2026-11-26
-**Next Action**: 次: func_290600 の分岐 bit 順序と 3 リーダの読み順を確定し、hk_b.bin の実 block で展開テストを行って TEXH 圧縮を byte 精度で再現する。並行して func_290880 の構造と PALH/TEXH の R/G/B 並び順を特定する
+**Next Action**: 次: func_290600 の分岐 bit 順序と 3 リーダの消費順を最後まで解読し、hk_b.bin の実 block（GICH[16] block1: index_len 192 / B 24 / A 36）で 16384 byte 展開を再現できるか検証する。再現できない場合は runtime 観測（decoder 呼び出しの dst バッファ dump）が必要
 
 ## 意図 / 背景
 
@@ -555,6 +555,7 @@
 - 2026-11-27 TEXH 実行時 texture record 展開: `python tools\analysis\r006_dump_func_disasm.py sub_0025EFA0 sub_0025EF30 sub_00264780 sub_002647D0 sub_00264C10 sub_00290CB0 sub_00290F60` → `sub_00290CB0` が global `0x322B80` の 64-byte record（index = entry+0x10、stride 64）へ `+0x0C = log2(w>>1)`、`+0x10 = log2(h>>1)`、`+0x22 = entry+0x14`、`+0x24 = entry+0x16`、`+0x1C = entry+0x04`、`+0x34 = (tag&0x10)?4:8`、`+0x3C = f(block+0x0E)` を書き込むことを確認。`sub_00290F60` は `floor(log2(a0>>1))` のループ（合格）。entry の `+0x14/+0x16` = width/height と確定（reference §9B）。
 - 2026-11-27 index data 寸法分布: `python tools\analysis\r006\hk_texh_records.py --out scratch\hk_texh_records.txt` の `index_len tableA/B/C` → table A mean 658〜816（max 2016）、table B mean 5519〜6448（max 14432）、table C 33872〜46560。合格: `+0x34` を bpp と読む解釈は table B/C が table A より 7〜8 倍大きいことで矛盾（reference §9B.1）。raw 8bpp / 4bpp 格納仮説は 3 table すべてで棄却。
 - 2026-11-27 TEXH decoder 特定: `python tools\analysis\r006_dump_func_disasm.py sub_002903F0 sub_00290600` → `sub_002903F0` が期待展開サイズ `ceil(w*h/16)*16`（128×128 → 16384）を計算し `record+0x3C == 2` で `func_290600` / 否则 `func_290880` を呼んで返り値と比較、`sub_00290600` は 16-bit window bit reader・byte token reader・4-bit nibble reader を持ち `distance=(token>>6)+1 / length=(token&0x3F)+2` の LZ copy と 4-bit literal（一部 `ori 0x10`）で展開することを確認（合格・reference §9C）。
+- 2026-11-27 decoder 入口設定の解読: 同一 dump の `0x290618..0x290688` → `lhu 0x2(a0)` が 0 なら cursor base `a0+0x10`、非 0 なら `a0+0x410`（**0x410 = 16 + 1024 = header + 256-entry CLUT**）。`t6 = base`（制御 bit）、`t4 = base + u16[6]`（4-bit literal）、`t5 = base + u16[0]`（LZ token）と確認し、block header の `u16[0]` / `u16[6]` が index data 内 sub-stream 開始 offset であることを特定（合格・reference §9C.1）。
 - 未実施: TEXH index data の符号化（decoder 関数未特定）、on-disk PALH を解析する ELF 側関数、GIRT / GIRP payload の pixel / palette 形式、音声・動画の完全変換、GIBM 形式特定、素材名対応表。
 
 ## 完了時 Memory Bank 操作

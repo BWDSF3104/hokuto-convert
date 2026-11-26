@@ -198,7 +198,7 @@ struct texh_entry {           // 32 bytes
 - block header（u16 × 8）:
   - section 1: `[A, 1, 8, 128, 128, 128, B, 3]`
   - section 2 / 3: `[X, 1, 8, 128, 128, 128, 128, X]`
-  - 固定部 `1, 8, 128, 128, 128` は 501/501 で一致。**`A` / `B` / `X` の意味は未確定**（`index_len / 8 ≈ B` 程度の相関のみ、厳密一致なし）。
+  - 固定部 `1, 8, 128, 128, 128` は 501/501 で一致。**`u16[0]` (=A) と `u16[6]` (=B) は index data 内の sub-stream 開始 offset**（§9C.1）。`u16[7]` は decoder 選択に使う selector（`3 → 2`、`1 → 0`、その他 → 1）。
 - **index data 長は常に 16 byte の倍数**（501/501）。
 - index data の中身は nibble 偏り（section 1 例は `0xaa` が支配的、section 2 例は `0x55` が支配的）→ 背景 index を持つ 4-bit 系データの候補。**ただし 2-byte `{index,count}` RLE 假设は 501/501 で pixel 総数が rect 面積 16384 と一致せず棄却**。
 
@@ -314,12 +314,30 @@ struct texh_entry {           // 32 bytes
 - **literal は 4-bit 値**（`andi $t7, $t0, 0xF`）を 1 byte として書き出す。一部は `ori $t7, $t7, 0x10` で **bit4 を立てて** 0x10..0x1F として出力し、他は 0x00..0x0F のまま出力する。
 - つまり **TEXH index data は「4-bit 値の LZ77 系圧縮」**で、展開後は 1 byte/px。§9B.1 の実測（table A mean 756 → 16384、table B mean 5519 → 16384、table C 33872〜46560 → 65536）はこの圧縮率分布と整合。
 
-### 未確定（byte 精度の再現に必要）
+### 9C.1 decoder の入口設定と index data の 3 sub-stream 構造（2026-11-27 命令列で確定）
 
-- 分岐条件の正確な bit 順序（どの bit が copy / literal / end を区切るか）と 3 リーダの読み取り順。
+`sub_00290600(a0 = block base, a1 = dst, a2)` の `0x290618..0x290688`:
+
+- `lhu 0x2(a0)`（block header u16[1]）が 0 なら cursor base = **`a0 + 0x10`**、非 0 なら **`a0 + 0x410`**。
+  - **`0x410 = 16 + 1024`** = block header + 256-entry CLUT。§9.3 の block レイアウトが code 側でも独立に確認できた。
+- 3 つのリーダの開始位置:
+  - `t6 = a0 + base` → **制御 bit stream**（16-bit window、mask `0x8000` を `srl 1` で 1 bit ずつ、尽きたら `lw` 4 byte 補充）
+  - `t4 = a0 + base + u16[6]` → **4-bit literal stream**（mask `0x80`、`srl 4` で 4 bit ずつ）
+  - `t5 = a0 + base + u16[0]` → **LZ byte token stream**（8 bit counter、`andi 0xFF` で 1 token）
+- したがって **block header の `u16[0]` (=A) と `u16[6]` (=B) は index data 内の sub-stream 開始 offset** である（従来「意味未確定」だった A / B の答え）。
+  - 制御 bit region = `[0, B)`、4-bit literal region = `[B, A)`、LZ token region = `[A, index_len)`（観測全 block で `B < A`）。
+  - 例 GICH[16] block1: index_len 192・B 24・A 36 → 制御 24 byte / literal 12 byte / token 156 byte。
+- 展開先 `dst` への出力は `lbu`/`sb` copy loop（LZ copy）と 4-bit literal の 1 byte 書き出し（一部 `ori 0x10`）で構成され、返り値は書き出し byte 数。
+
+### 9C.2 未確定（byte 精度の再現に必要）
+
+- 分岐条件の正確な bit 順序（どの bit が copy / literal / end を区切るか）と 3 リーダの消費順。
 - `ori 0x10` を立てる literal の意味（2 値组の区別か、CLUT index の上位フラグか）。
 - `func_290880`（`record+0x3C != 2` の場合の decoder）の構造。
 - 展開済み 1 byte/px 列の GS 配置（swizzle / PSMT8 / PSMT8H）と `record+0x08`（64 px 列数）・`record+0x2C`（buffer 要求量）の関係。
+- sub-stream 領域の byte 数が展開後 `w*h`（128×128 で 16384）に対して足りない例がある（block1: literal 12 byte + token 156 byte）。**LZ copy の length 上限または追加分岐の読み取りに未解読部分が残る**。
+
+## 10. ELF 側の asset component schema 表（2026-11-27 実測）
 
 ## 10. ELF 側の asset component schema 表（2026-11-27 実測）
 
