@@ -1,6 +1,6 @@
 task_file	status	next_action
-docs/ai/tasks/2026-11-26-hokuto-research-phase.md	進行中	R006 GICH / GIVC 共通 audio sample の hash 一致を確認し、R010 G1 blocker の callback stack overlap 候補を評価する。Phase 06 は明示的な実装開始指示まで進めない。
+docs/ai/tasks/2026-11-26-hokuto-research-phase.md	進行中	R006 修正済み scan で GICH/GIVC audio sample の byte 一致を確認した。次は R006 GISE/GIBM audio sample と container/data_size 境界を確定し、R010 G1 blocker の callback stack overlap 候補を評価する。Phase 06 は明示的な実装開始指示まで進めない。
 docs/ai/tasks/2026-11-26-r003-elf-analysis.md	進行中	Ghidra/Capstone で SCE 呼び出し・syscall 番号・関数境界を確定する。PS2Recomp analyzer は SCE symbol match 423 件と stubs/entry_points を生成済みだが、syscall 番号は生成コードで 0x0000 のまま。
 docs/ai/tasks/2026-11-26-r004-instruction-coverage.md	進行中	run22 callback stack overlap 候補について、callback invocation queue から sub_00297FE0 へ入る直接ログと SetupThread/callback stack top の確認ログを追加できるか評価する。runtime 変更は明示的な実装開始指示まで行わない。
-docs/ai/tasks/2026-11-26-r006-asset-formats.md	進行中	同一 sample 名の VAGp header 全 field と ADPCM block 先頭 16-byte を比較し、variant 差か data region 境界誤認かを切り分ける。
+docs/ai/tasks/2026-11-26-r006-asset-formats.md	進行中	修正済み scan 結果で GICH/GIVC audio sample の byte 一致を確認した。次は GISE/GIBM audio sample と VAGp container/data_size 境界を確定する。
 docs/ai/tasks/2026-11-26-r010-architecture-decision.md	進行中	G1 blocker の callback stack overlap 候補を解消できるか評価し、R006 asset semantics を続ける。Phase 06 は明示的な実装開始指示まで進めない。

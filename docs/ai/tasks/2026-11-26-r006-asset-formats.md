@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: 同一 sample 名の VAGp header 全 field と ADPCM block 先頭 16-byte を比較し、variant 差か data region 境界誤認かを切り分ける。
+**Next Action**: 修正済み scan 結果で GICH/GIVC audio sample の byte 一致を確認した。次は GISE/GIBM audio sample と VAGp container/data_size 境界を確定する。
 
 ## 意図 / 背景
 
@@ -156,26 +156,28 @@
 - 現在の解釈: `VAGp` asset は 1 header ではなく複数 VAG sample を連結した container 候補。sample 間は 0x800 境界または data_size 後の次 header 境界。
 - `docs\ai\tmp\hk_vagp_all_assets.py` で nested FARC 内 `VAGp` leaf を sample 走査。合格: `scratch\hk_vagp_all_assets.txt` に 6 unique VAGp container / 13 VAG header を保存。
 - 現在の解釈: `VAGp` container は `GISV` 系と `GIRT` 系に現れ、小 asset では次 header が `0x800` 境界、大きい asset では data_size 後の次 header 境界に並ぶ。
-- `docs\ai\tmp\hk_scan_vagp_all.py` で `hk_b.bin` 全体を scan して `VAGp` header を抽出。合格: `scratch\hk_scan_vagp_all.txt` に file_size `611346432`、headers `2187`、sample_rate `11025` の audio header 一覧を保存。
-- `docs\ai\tmp\hk_scan_vagp_all_summary.py` で prefix/ext を集計。合格: `scratch\hk_scan_vagp_all_summary.txt` に `JG_ATK2=78`、`SZ_ATK2=78`、`RI_ATK2=76`、`HT_ATK2=68`、`TK_ATK2=66`、`KN_APP=38`、`wav=1686`、`aif=196`、`wa=182` を保存。
+- `docs\ai\tmp\hk_scan_vagp_all.py` で `hk_b.bin` 全体を scan して `VAGp` header を抽出。初版は chunk overlap 分だけ file position が進む bug があり、scan 出力 offset が chunk index ごとに `0x40` ずつずれていた。`docs\ai\tmp\hk_check_start.py` / `docs\ai\tmp\hk_check_chunk2.py` で seek/read base を確認し、scan loop に `f.seek(pos)` を追加して修正。合格: 修正後の `scratch\hk_scan_vagp_all.txt` に file_size `611346432`、headers `2187`、sample_rate `11025` の audio header 一覧を保存。
+- 修正 scan の代表 offset: `ryuugeki.aif` は `0x00364000`、`eiseikou.aif` は `0x00365800`、`hiei.aif` は `0x00366800`。初版 scan 出力の `0x00363f40` 等は copyright 文字列位置であり、実際の `VAGp` header ではなかった。
+- `docs\ai\tmp\hk_scan_vagp_all_summary.py` で prefix/ext を集計。合格: 修正後の `scratch\hk_scan_vagp_all_summary.txt` に `JG_ATK2=78`、`SZ_ATK2=78`、`RI_ATK2=76`、`HT_ATK2=68`、`TK_ATK2=66`、`KN_APP=38`、`wav=1686`、`aif=196`、`wa=182` を保存。
 - 現在の解釈: audio asset は `hk_b.bin` 全体に 2187 個の `VAGp` header として存在し、キャラ略称 + `APP` / `ATK1` / `ATK2` / `WDL` / `DMG` / `DEA` / `GRD` / `ETC` などの命名規則を持つ。name field は 32 bytes 制限で `wa` / `w` / 無拡張に切れている sample がある。
-- `docs\ai\tmp\hk_vagp_top_category_map.py` で `VAGp` header を top-level FARC category range に対応付け。合格: 2187 headers すべて対応し、`GICH=1087`、`GIVC=972`、`GISE=125`、`GIBM=3` を保存。
-- 現在の解釈: audio sample は top-level `GICH` / `GIVC` / `GISE` / `GIBM` の large entry 内に nested FARC 経由で配置される。`GISV` は nested child tag であり top category 名ではない。
+- `docs\ai\tmp\hk_vagp_top_category_map.py` で `VAGp` header を top-level FARC category range に対応付け。合格: 修正後の 2187 headers すべて対応し、`GICH=1087`、`GIVC=966`、`GISE=134`、`unmapped=0` を保存。`GIBM` はこの audio header 対応では 0。
+- 現在の解釈: audio sample は top-level `GICH` / `GIVC` / `GISE` の large entry 内に nested FARC 経由で配置される。`GISV` は nested child tag であり top category 名ではない。
 - `docs\ai\tmp\hk_audio_category_tags.py` で `GICH` / `GIVC` / `GISE` の nested FARC child tag を sample 集計。合格: `scratch\hk_audio_category_tags.txt` に entries 408、visited 1397、child tag 分布を保存。
 - 集計: `GICH` child tags `GIRP=1075` / `GIRT=922` / `GIRA=921` / `GIDC=792` / `GIDS=780` / `GIDK=150` / `GISE=150` / `GIPS=76` / `GIEC=75` / `GISV=66`; `GIVC` child `GISV=31`; `GISE` child `GISV=3`。
 - leaf sample: `GIVC` で `GISV:VAGp=87`、`GISV:FARC=62`。`GICH` の VAG header 対応は多いが、leaf magic 集計では非 ASCII magic が多く、完全な audio container 分類には magic hex 化と deeper traversal が必要。
 - `docs\ai\tmp\hk_gich_vagp_leaf_map.py` で `GICH` の deeper leaf sample を収集し、`VAGp` header を leaf range に対応付けようとした。結果: `scratch\hk_gich_vagp_leaf_map.txt` に entries 385、visited 1352、leaves 14542、headers 2187、unmapped 2137 を保存。
 - 現在の解釈: deeper leaf mapping は sample では不完全。`GIRA` / `GIDS` / `GISE` などの large leaf 内に audio sample が含まれる例はあるが、pair limit と visited により全 `VAGp` を leaf 単位で確定できない。top-level category 対応は安定している。
-- `docs\ai\tmp\hk_vagp_prefix_by_category.py` で top entry 単位 prefix 集計。合格: `scratch\hk_vagp_prefix_by_category.txt` に 2187 headers の category/prefix 集計を保存。
-- 集計: `GICH` と `GIVC` にキャラ別 audio が対応。例: `GICH:0:20:0x00472800/1250816` total 107 prefixes `KN_ATK2=29` etc; `GIVC:16:2:0x23b49000/1250816` total 108 same KN。`GICH:0:60:0x00b30000/2030080` RO, `GIVC:16:4:0x23c7b000/2030080` RO。`GICH:0:96:0x0111a800/787968` TK, `GIVC:16:6:0x23e6b800/787968` TK。`GICH:0:133:0x016bc000/1195520` JG, `GIVC:16:8:0x23f2c800/1195520` JG。`GICH:0:175:0x01c39800/1102848` SN, `GIVC:16:10:0x24051000/1102848` SN。`GICH:0:217:0x02138800/982016` RI, `GIVC:16:12:0x2415f000/982016` RI。`GICH:0:258:0x0264c800/1286144` YD/KO/DA, `GIVC:16:14:0x2424f800/1286144` same。`GICH:0:301:0x02bf8800/1012224` SZ, `GIVC:16:16:0x2438a000/1012224` SZ。`GICH:0:332:0x03263000/1134592` HT, `GIVC:16:18:0x24482000/1134592` HT。`GICH:0:361:0x036bc000/541696` MY, `GIVC:16:0:0x23b48800/11352064` MY plus misc。
-- `GISE:17:1:0x2461c000/659456` total 118 prefixes `aa=13`, `NA2_NAME=10`, `dash1=4`, `swing1=1`, `hit1=1`, `guard1=1`, `jump1=1`, `boost=1`, `pow_aura=1`, `aura_max=1`, `NA2_NUM00=1` など UI/system audio。
+- `docs\ai\tmp\hk_vagp_prefix_by_category.py` で top entry 単位 prefix 集計。合格: 修正後の `scratch\hk_vagp_prefix_by_category.txt` に 2187 headers の category/prefix 集計を保存。
+- 集計: `GICH` と `GIVC` にキャラ別 audio が対応。例: `GICH:0:20:0x00472800/1250816` total 108 prefixes `KN_ATK2=29` etc; `GIVC:16:2:0x23b49000/1250816` total 108 same KN。`GICH:0:60:0x00b30000/2030080` RO, `GIVC:16:4:0x23c7b000/2030080` RO。`GICH:0:96:0x0111a800/787968` TK, `GIVC:16:6:0x23e6b800/787968` TK。`GICH:0:133:0x016bc000/1195520` JG, `GIVC:16:8:0x23f2c800/1195520` JG。`GICH:0:175:0x01c39800/1102848` SN, `GIVC:16:10:0x24051000/1102848` SN。`GICH:0:217:0x02138800/982016` RI, `GIVC:16:12:0x2415f000/982016` RI。`GICH:0:258:0x0264c800/1286144` YD/KO/DA, `GIVC:16:14:0x2424f800/1286144` same。`GICH:0:301:0x02bf8800/1012224` SZ, `GIVC:16:16:0x2438a000/1012224` SZ。`GICH:0:332:0x03263000/1134592` HT, `GIVC:16:18:0x24482000/1134592` HT。`GICH:0:361:0x036bc000/541696` MY, `GIVC:16:0:0x23b48800/11352064` MY plus misc。
+- `GISE:17:1:0x2461c000/659456` total 126 prefixes `aa=18`, `NA2_NAME=10`, `dash1=4`, `dash2=4`, `dash3=4`, `click=1`, `decide1=1`, `coin=1`, `bonus=1`, `swing1=1` など UI/system audio。
 - 現在の解釈: `GICH` と `GIVC` はキャラ audio の重複/ミラー候補。`GISE` は UI/system audio。命名規則は `<キャラ略称>_<カテゴリ>_<番号>`。カテゴリ `APP` / `ATK1` / `ATK2` / `WDL` / `DMG` / `DEA` / `GRD` / `ETC` / `SUB`。
-- `docs\ai\tmp\hk_vagp_gich_givc_compare.py` で `GICH` と `GIVC` の entry size 単位 sample 集合を比較。合格: `scratch\hk_vagp_gich_givc_compare.txt` に一致率と差分 sample を保存。
-- 比較結果: 共通 entry size で intersection が高い。例: `size=2030080` GICH 110 / GIVC 111 / intersection 108、`size=1286144` 116 / 115 / 113、`size=1250816` 107 / 108 / 105、`size=1195520` 96 / 99 / 95、`size=1134592` 85 / 87 / 83、`size=1102848` 83 / 84 / 81、`size=1012224` 90 / 92 / 89、`size=982016` 111 / 112 / 108、`size=787968` 83 / 82 / 80。
-- 現在の解釈: `GICH` と `GIVC` はキャラ audio のほぼ重複/ミラー container。差分は主に `APP` sample が隣接キャラ entry 側に移動している例。
-- `docs\ai\tmp\hk_vagp_gich_givc_hash.py` で `GICH` / `GIVC` 共通 sample 名の ADPCM data hash を比較。合格: `scratch\hk_vagp_gich_givc_hash.txt` に common_groups 963、identical 0、different 963 を保存。
-- 現在の解釈: `GICH` / `GIVC` は sample 名・data_size 集合は近いが、0x40 からの data_size 長 hash は一致しない。単なる byte 複製ではなく、別 variant または data_size/data offset 解釈が不完全の可能性。
-- 次の検証: 同一 sample 名の `VAGp` header 全 field と ADPCM block 先頭 16-byte を比較し、variant 差か data region 境界誤認かを切り分ける。
+- `docs\ai\tmp\hk_vagp_gich_givc_compare.py` で `GICH` と `GIVC` の entry size 単位 sample 集合を比較。合格: 修正後の `scratch\hk_vagp_gich_givc_compare.txt` に一致率と差分 sample を保存。
+- 比較結果: 共通 entry size で intersection が完全一致。例: `size=2030080` GICH 111 / GIVC 111 / intersection 111、`size=1286144` 117 / 117 / 117、`size=1250816` 108 / 108 / 108、`size=1195520` 97 / 97 / 97、`size=1134592` 86 / 86 / 86、`size=1102848` 85 / 85 / 85、`size=1012224` 91 / 91 / 91、`size=982016` 112 / 112 / 112、`size=787968` 84 / 84 / 84。
+- 現在の解釈: 修正済み offset では `GICH` と `GIVC` のキャラ audio sample 集合は entry size 単位で完全一致。
+- `docs\ai\tmp\hk_vagp_gich_givc_hash.py` で `GICH` / `GIVC` 共通 sample 名の ADPCM data hash を比較。合格: 修正後の `scratch\hk_vagp_gich_givc_hash.txt` に common_groups 966、identical 966、different 0 を保存。
+- `docs\ai\tmp\hk_vagp_same_name_header_diff.py` で同一 sample 名の header を比較。合格: `scratch\hk_vagp_same_name_header_diff.txt` に GICH/GIVC の version、data_size、sample_rate、name、0x30 lead-in、0x40 ADPCM block 先頭が一致する例を保存。例: `KN_APP_00_04.wav` は GICH `0x00472800` と GIVC `0x23b49000` で header/data 先頭が同一。
+- 現在の解釈: `GICH` / `GIVC` の共通 audio sample は byte 複製候補。以前の hash 不一致は scan offset drift による誤測だった。
+- 次の検証: `GISE` / `GIBM` の audio sample 対応と、`VAGp` container 内の data_size / 次 header 境界を確定する。
 
 ### リード（未確認・調査価値あり）
 
@@ -212,13 +214,15 @@
 - `docs\ai\tmp\hk_vagp_adpcm_blocks.py` / `docs\ai\tmp\hk_vagp_adpcm_flags.py` で ADPCM block flags を解析。合格: `scratch\hk_vagp_adpcm_blocks.txt` と `scratch\hk_vagp_adpcm_flags.txt` に block flags と連結 header/copyright を保存。
 - `docs\ai\tmp\hk_vagp_concat_headers.py` で `VAGp` asset 内の連結 header を走査。合格: `scratch\hk_vagp_concat_headers.txt` に audio sample 名と header 境界を保存。
 - `docs\ai\tmp\hk_vagp_all_assets.py` で nested FARC 内 `VAGp` leaf を sample 走査。合格: `scratch\hk_vagp_all_assets.txt` に 6 unique VAGp container / 13 VAG header を保存。
-- `docs\ai\tmp\hk_scan_vagp_all.py` / `docs\ai\tmp\hk_scan_vagp_all_summary.py` で `hk_b.bin` 全体の `VAGp` header を抽出・集計。合格: `scratch\hk_scan_vagp_all.txt` と `scratch\hk_scan_vagp_all_summary.txt` に 2187 headers と prefix/ext 集計を保存。
-- `docs\ai\tmp\hk_vagp_top_category_map.py` で `VAGp` header を top-level FARC category range に対応付け。合格: `scratch\hk_vagp_top_category_map.txt` に 2187 headers の category 対応を保存。
+- `docs\ai\tmp\hk_scan_vagp_all.py` / `docs\ai\tmp\hk_scan_vagp_all_summary.py` で `hk_b.bin` 全体の `VAGp` header を抽出・集計。合格: 修正後の `scratch\hk_scan_vagp_all.txt` と `scratch\hk_scan_vagp_all_summary.txt` に 2187 headers と prefix/ext 集計を保存。
+- `docs\ai\tmp\hk_check_start.py` / `docs\ai\tmp\hk_check_chunk.py` / `docs\ai\tmp\hk_check_chunk2.py` で scan offset drift の原因を確認。合格: `scratch\hk_check_start.txt`、`scratch\hk_check_chunk.txt`、`scratch\hk_check_chunk2.txt` に seek/read base と chunk 内 actual `VAGp` 位置を保存。
+- `docs\ai\tmp\hk_vagp_top_category_map.py` で `VAGp` header を top-level FARC category range に対応付け。合格: 修正後の `scratch\hk_vagp_top_category_map.txt` に 2187 headers の category 対応 `GICH=1087` / `GIVC=966` / `GISE=134` / `unmapped=0` を保存。
 - `docs\ai\tmp\hk_audio_category_tags.py` で `GICH` / `GIVC` / `GISE` の nested FARC child tag を sample 集計。合格: `scratch\hk_audio_category_tags.txt` に child tag 分布を保存。
 - `docs\ai\tmp\hk_gich_vagp_leaf_map.py` で `GICH` deeper leaf sample と `VAGp` leaf 対応を収集。合格: `scratch\hk_gich_vagp_leaf_map.txt` に sample 結果と unmapped 数を保存。
-- `docs\ai\tmp\hk_vagp_prefix_by_category.py` で top entry 単位 prefix 集計。合格: `scratch\hk_vagp_prefix_by_category.txt` に category/prefix 集計を保存。
-- `docs\ai\tmp\hk_vagp_gich_givc_compare.py` で `GICH` / `GIVC` entry size 単位 sample 集合を比較。合格: `scratch\hk_vagp_gich_givc_compare.txt` に intersection と差分 sample を保存。
-- `docs\ai\tmp\hk_vagp_gich_givc_hash.py` で `GICH` / `GIVC` 共通 sample 名の ADPCM data hash を比較。合格: `scratch\hk_vagp_gich_givc_hash.txt` に common_groups 963、identical 0、different 963 を保存。
+- `docs\ai\tmp\hk_vagp_prefix_by_category.py` で top entry 単位 prefix 集計。合格: 修正後の `scratch\hk_vagp_prefix_by_category.txt` に category/prefix 集計を保存。
+- `docs\ai\tmp\hk_vagp_gich_givc_compare.py` で `GICH` / `GIVC` entry size 単位 sample 集合を比較。合格: 修正後の `scratch\hk_vagp_gich_givc_compare.txt` に intersection 完全一致を保存。
+- `docs\ai\tmp\hk_vagp_gich_givc_hash.py` で `GICH` / `GIVC` 共通 sample 名の ADPCM data hash を比較。合格: 修正後の `scratch\hk_vagp_gich_givc_hash.txt` に common_groups 966、identical 966、different 0 を保存。
+- `docs\ai\tmp\hk_vagp_same_name_header_diff.py` で同一 sample 名の header を比較。合格: `scratch\hk_vagp_same_name_header_diff.txt` に GICH/GIVC header/data 先頭一致例を保存。
 - 未実施: `TEXH` の詳細サンプル（11 件）、nested FARC の GIRP/GIRT/GIRA/GIDC/GIDS/GIDK/GISE/GISV の field 意味確定、`GIRP` pair1 が指す header 内領域と palette 実データの所在、音声/動画の完全変換、GIBM 形式特定、素材名対応表。
 
 ## 完了時 Memory Bank 操作

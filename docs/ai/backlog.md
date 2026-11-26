@@ -3,7 +3,7 @@
 ## P0 (Critical)
 
 - [x] ユーザーの ISO パス受領 → R002 完了、R003 一部完了、R004 L1 完了、R006 FARC/PALH/TEXH/VAGp sample 解析完了。参照: `docs/ai/reference/external-input-paths.md`
-- [ ] R006 の `GISV` category を直接走査して全 `VAGp` audio container を列挙し、audio asset 一覧を完成させる。
+- [ ] R006 の修正済み `VAGp` scan を基に `GISE` / `GIBM` audio sample 対応と container/data_size 境界を確定し、audio asset 一覧を完成させる。
 - [ ] PCSX2 の導入とバージョン記録 → R005 のアドレス実測・R009 の状態保存一致性試験（G4）
 - [ ] 方式 D（PCSX2 上ロールバック）を評価対象に含めるかのユーザー承認。参照: `decisions/2026-11-26-provisional-architecture-b-with-gates.md`
 

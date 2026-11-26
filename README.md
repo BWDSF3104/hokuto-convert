@@ -7,7 +7,7 @@ PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉�
 **調査フェーズ（Phase 00〜05）進行中**。実装コードは存在しない。Phase 06 以降はユーザーの明示的な実装開始指示まで進めない。
 
 - 完了: R001（PS2Recomp 適合性）・R002（ISO 実測）・R005（PCSX2 連携設計）・R007（アーケード版比較）・R008（既存高解像度改造）・R009（GGPO 決定論性評価）
-- 進行中: R003（ELF 実測・syscall 未解決）・R004（L1 完了・L2/L3 未実施・callback stack overlap 候補）・R006（FARC/PALH/TEXH/VAGp sample 解析済み・完全抽出仕様未確定）・R010（暫定案確定・最終確定前）
+- 進行中: R003（ELF 実測・syscall 未解決）・R004（L1 完了・L2/L3 未実施・callback stack overlap 候補）・R006（FARC/PALH/TEXH/VAGp sample 解析済み・修正済み scan で 2187 VAGp headers と GICH/GIVC audio 一致を確認・完全抽出仕様未確定）・R010（暫定案確定・最終確定前）
 - ISO: `D:\ISO Files\PS2\HOKUTONOKEN.ISO` を受領済み。redump ハッシュ一致を確認済み。
 - 方式: 暫定 B（再コンパイル＋GS/音声/入力自作置換）／フォールバック C／追加候補 D（承認待ち）
 

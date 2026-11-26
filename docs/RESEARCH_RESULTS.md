@@ -51,6 +51,7 @@ PSRetrox（`joacolns/psretrox`）は**作者明言で開発停止・進捗約 8%
 - 実測: `PALH` は header_size `0x1a0`、palette count `5`、各 palette entry size `76`、16 個の u32 color を持つ sample を確認。
 - 実測: `TEXH` は `field3` が frame count と一致し、offset 配列は `0x20 + field3 * 4` から始まる。frame header の field5/field7 が data size/data offset と一致する sample を確認。
 - 実測: `VAGp` は big-endian header、version 4、sample rate 11025、0x20 に filename、0x40 以降に PS-ADPCM block。1 asset 内に複数 VAG sample が連結される container 候補。sample 間は小 asset で `0x800` 境界、大きい asset で data_size 後の次 header 境界。
+- 実測: 修正済み scan で `hk_b.bin` 内の `VAGp` header 2187 個を列挙。top category 対応は `GICH=1087` / `GIVC=966` / `GISE=134`。`GICH` / `GIVC` の共通 audio sample 966 件は header と 0x40 以降 data が byte 一致。
 - 未確定: `GIBM` 形式、`414e4d48` magic の意味、`SDRV` / `SMLT` の本タイトル内位置、素材 ID とキャラ/ステージ/効果の対応表、audio/texture の完全抽出仕様。
 
 ## 6. R007 アーケード版（Atomiswave）
@@ -101,7 +102,7 @@ PS2Recomp 経路の blocker は KI-20261126-02 に列挙。Phase 08 の 5 試験
 
 1. R004 の 192 件 `unresolved JR/JALR` と除外候補 8 関数の境界を解析し、PS2Recomp TOML の `jump_tables` / `entry_points` / `patches` で正規化できるか確定する。
 2. R003 の Ghidra/Capstone 解析で SCE 呼び出し・syscall 番号・関数境界を確定する。PS2Recomp 生成コードの `handleSyscall` 168 件はすべて code `0x0000` で出力されており、静的復元は未解決。
-3. R006 の `GISV` category を直接走査して全 `VAGp` audio container を列挙し、`PALH` / `TEXH` / `GIBM` / `414e4d48` の field 意味を確定して抽出・再エンコード仕様を作る。
+3. R006 の修正済み `VAGp` scan を基に `GISE` / `GIBM` audio sample 対応と container/data_size 境界を確定し、`PALH` / `TEXH` / `GIBM` / `414e4d48` の field 意味を確定して抽出・再エンコード仕様を作る。
 4. PCSX2 の導入（バージョン記録）→ R005/R009 の実測。
 5. 方式 D の可否判断（PCSX2 状態保存試験）と、採用するかの承認。
 6. Phase 06 以降の**実装開始指示**（現状は未受領）。
