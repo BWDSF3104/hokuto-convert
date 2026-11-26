@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: leaf magic を hex 化し、GICH 内の VAGp を含む nested FARC leaf を deeper traversal で特定する。
+**Next Action**: GICH / GIVC / GISE の top entry 単位で VAGp sample 名 prefix を集計し、キャラ/カテゴリ別 audio asset 一覧を作る。
 
 ## 意図 / 背景
 
@@ -164,7 +164,9 @@
 - `docs\ai\tmp\hk_audio_category_tags.py` で `GICH` / `GIVC` / `GISE` の nested FARC child tag を sample 集計。合格: `scratch\hk_audio_category_tags.txt` に entries 408、visited 1397、child tag 分布を保存。
 - 集計: `GICH` child tags `GIRP=1075` / `GIRT=922` / `GIRA=921` / `GIDC=792` / `GIDS=780` / `GIDK=150` / `GISE=150` / `GIPS=76` / `GIEC=75` / `GISV=66`; `GIVC` child `GISV=31`; `GISE` child `GISV=3`。
 - leaf sample: `GIVC` で `GISV:VAGp=87`、`GISV:FARC=62`。`GICH` の VAG header 対応は多いが、leaf magic 集計では非 ASCII magic が多く、完全な audio container 分類には magic hex 化と deeper traversal が必要。
-- 次の検証: leaf magic を hex 化し、`GICH` 内の `VAGp` を含む nested FARC leaf を deeper traversal で特定する。
+- `docs\ai\tmp\hk_gich_vagp_leaf_map.py` で `GICH` の deeper leaf sample を収集し、`VAGp` header を leaf range に対応付けようとした。結果: `scratch\hk_gich_vagp_leaf_map.txt` に entries 385、visited 1352、leaves 14542、headers 2187、unmapped 2137 を保存。
+- 現在の解釈: deeper leaf mapping は sample では不完全。`GIRA` / `GIDS` / `GISE` などの large leaf 内に audio sample が含まれる例はあるが、pair limit と visited により全 `VAGp` を leaf 単位で確定できない。top-level category 対応は安定している。
+- 次の検証: `GICH` / `GIVC` / `GISE` の top entry 単位で `VAGp` sample 名 prefix を集計し、キャラ/カテゴリ別 audio asset 一覧を作る。
 
 ### リード（未確認・調査価値あり）
 
@@ -204,6 +206,7 @@
 - `docs\ai\tmp\hk_scan_vagp_all.py` / `docs\ai\tmp\hk_scan_vagp_all_summary.py` で `hk_b.bin` 全体の `VAGp` header を抽出・集計。合格: `scratch\hk_scan_vagp_all.txt` と `scratch\hk_scan_vagp_all_summary.txt` に 2187 headers と prefix/ext 集計を保存。
 - `docs\ai\tmp\hk_vagp_top_category_map.py` で `VAGp` header を top-level FARC category range に対応付け。合格: `scratch\hk_vagp_top_category_map.txt` に 2187 headers の category 対応を保存。
 - `docs\ai\tmp\hk_audio_category_tags.py` で `GICH` / `GIVC` / `GISE` の nested FARC child tag を sample 集計。合格: `scratch\hk_audio_category_tags.txt` に child tag 分布を保存。
+- `docs\ai\tmp\hk_gich_vagp_leaf_map.py` で `GICH` deeper leaf sample と `VAGp` leaf 対応を収集。合格: `scratch\hk_gich_vagp_leaf_map.txt` に sample 結果と unmapped 数を保存。
 - 未実施: `TEXH` の詳細サンプル（11 件）、nested FARC の GIRP/GIRT/GIRA/GIDC/GIDS/GIDK/GISE/GISV の field 意味確定、`GIRP` pair1 が指す header 内領域と palette 実データの所在、音声/動画の完全変換、GIBM 形式特定、素材名対応表。
 
 ## 完了時 Memory Bank 操作
