@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: dynamic entry 候補の静的評価を開始。sub_00104548 の JR は local switch だが warning は stack function pointer JALR が本体。次は sub_0011B860 / sub_002C5250 の high-count JALR を docs/static で分類する。
+**Next Action**: high-count JALR 静的分類完了。sub_0011B860 は $a3/stack function pointer dispatcher、sub_002C5250 は 0x80074734..0x80074764 付近 table dispatch 候補。次は high-memory table の領域意味と caller function pointer 候補を docs/static で絞り込む。
 
 ## 意図 / 背景
 
@@ -136,6 +136,14 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - 現在の解釈: `sub_00104548` の `JR` は local switch であり configured jump table で解決可能な候補だが、warning 本体は stack frame に保存された function pointer 経由の indirect call である。jump table 解決ではなく、runtime の indirect call dispatch または function pointer table の静的特定が必要。
 - 次の検証: `sub_0011B860` / `sub_002C5250` の high-count JALR についても、`lw $reg, offset($sp)` 由来の function pointer 呼び出しか、register 経由の virtual dispatch かを docs/static で分類する。runtime 変更は行わない。
 
+### high-count JALR 関数の静的分類（2026-11-26）
+
+- `docs\ai\tmp\hk_high_count_jalr_context.py` で `sub_0011B860` と `sub_002C5250` の warning 対象命令アドレスを stdout から抽出し、生成コード上の直前命令を `scratch\hk_high_count_jalr_context.txt` に保存した。
+- `sub_0011B860` の warning 対象は stdout 上で 24 unique addresses（classification の 48 は warning row 重複を含む）。全 `JALR` が `$s7` を呼ぶ。`docs\ai\tmp\hk_sub_0011B860_s7_writes.py` による関数内 `$s7` 書き込みは `0x11b880` の `daddu $s7, $a3, $zero` と `0x11b93c` の `ld $s7, 0x98($sp)` の 2 系統。したがって `sub_0011B860` は引数 `$a3` または stack `0x98($sp)` から受け取った function pointer を呼ぶ dispatcher である。
+- `sub_002C5250` の warning 対象は stdout 上で 17 unique addresses（classification の 34 は warning row 重複を含む）。`JALR $v0` / `JALR $v1` の直前に `lw $v0, 0x4760($v1)`、`lw $v1, 0x474C($v0)`、`lw $v1, 0x4750($v0)`、`lw $v1, 0x475C($v0)`、`lw $v1, 0x4754($v0)`、`lw $v1, 0x4758($v0)`、`lw $v0, 0x4734($v1)`、`lw $v0, 0x473C($v1)`、`lw $v0, 0x4740($s2)` などが現れる。`lui $v1, 0x8007` と組み合わせると `0x80074734`〜`0x80074764` 付近の固定 high-memory function pointer table 経由の dispatch として読める。
+- 現在の解釈: high-count JALR 関数は local jump table ではなく、register / stack / fixed high-memory table から function pointer を取得して呼ぶ dispatcher である。configured jump table で local switch 化できる対象ではなく、runtime の indirect call dispatch または function pointer table の静的特定が必要。
+- 次の検証: `0x80074734`〜`0x80074764` 付近が guest memory 上の table か、IOP/kernel/MMIO 領域かを docs/static で確認する。`sub_0011B860` の caller 側で `$a3` / `0x98($sp)` に設定される function pointer 候補を docs/static で絞り込む。runtime 変更は行わない。
+
 ### 本タイトル特有の不確実性（未実測）
 
 - ArcSys 2D 格闘はスプライト大量描画・alpha 合成・演出多用 → GS 命令依存が高く、GS 性能が「very bad」とされる現状の runtime では L3 が最難関と予測（**未実測**）
@@ -173,6 +181,8 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `docs\ai\tmp\hk_classify_jump_warnings.py` で stdout warning を命令アドレスとして再解析し、生成コード comment と照合。合格: `scratch\hk_jump_warning_classification.txt` に `UNIQUE_FUNCTIONS=93`, `UNIQUE_INDIRECT_JUMP_ADDRESSES=174`, `MATCHED_GENERATED_COMMENTS=174`, `jalr=173`, `jr=1` を保存。失敗点: warning 後続アドレス列は target 候補ではなく warning 対象命令アドレスであるため、旧 summary の `targets=` 表記は誤解を招く。
 - `docs\ai\tmp\hk_jump_table_2ee510.py` で `sub_00104548` の `JR` table base `0x2EE510` を ELF から dump。合格: `scratch\hk_jump_table_2ee510.txt` に 89 entries と全 target が `sub_00104548` 内であることを保存。
 - `docs\ai\tmp\hk_make_jump_table_toml2.py` で `0x2EE510` を追加した `scratch\ps2recomp_analyzer_jump_tables2.toml` を生成し、`ps2_recomp.exe` を再実行。合格: `scratch\ps2recomp_stdout_analyzer_jump_tables2.txt` に decode failures `0`、Unhandled instructions `0`、Warnings `186`、Errors `0` を保存。失敗点: warning/promoted 数は変化せず、`sub_00104548` の warning は `JR` だけでなく多数の `JALR $v1` を含む。
+- `docs\ai\tmp\hk_high_count_jalr_context.py` で `sub_0011B860` / `sub_002C5250` の warning 対象命令アドレスと生成コード直前命令を抽出。合格: `scratch\hk_high_count_jalr_context.txt` に `sub_0011B860` の `jalr $s7` 群と `sub_002C5250` の `lw $v0/$v1, 0x47xx(...)` 後に `jalr` する pattern を保存。
+- `docs\ai\tmp\hk_sub_0011B860_s7_writes.py` で `sub_0011B860` 内の `$s7` 書き込みを抽出。合格: `scratch\hk_sub_0011B860_s7_writes.txt` に `daddu $s7, $a3, $zero` と `ld $s7, 0x98($sp)` を保存。失敗点: caller 側の function pointer 候補は未特定。
 - 未実施: PCSX2 との L3 比較、callback invocation queue から `sub_00297FE0` へ入る直接ログ取得、残存 `Return target=0x0` の本来 return target 特定、invalid 0xFF path の本来の意味確定。
 
 ## 完了時 Memory Bank 操作
