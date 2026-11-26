@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: GIBM zero-heavy entry heads を確認。次は entry 7 の先頭 table 候補と entry 6 の 512-byte 周期を docs/static で追跡し、frame/header 仮説を絞る。
+**Next Action**: GIBM entry6/7 block 解析完了。entry6 は 1024-byte pair 候補、entry7 は先頭 0x400 header/table prefix 候補。次は entry6 pair の channel/frame 意味と entry7 header record を docs/static で絞り、決定的でなければ dynamic entry 候補評価へ回る。
 
 ## 意図 / 背景
 
@@ -82,6 +82,16 @@
   - `docs\ai\tmp\hk_gibm_entry0_stride512.py` で entry 0 先頭 4096 bytes を stride 512 bytes と stride 256 bytes で分割した。stride 256 bytes では `0,0,-3,-30,...` の後に `987,1034,...`、`0,1,9,3,...` の後に `202,210,...` のように negative/positive 128-short block が交互に並ぶ sample がある。256-byte block が channel/frame boundary である可能性が上がったが、header 有無と field 意味は未確定。
   - `docs\ai\tmp\hk_gibm_block_stats.py` で entry 1..20 の最大 4 MiB sample について stride 64/128/256/512 shorts の block 先頭 zero 数と sign changes を集計した。結果は `scratch\hk_gibm_block_stats.txt`。entry 6/7/19/20 では block 先頭 zero が相対的に多いが、entry 1..5/9..18 では stride 128/256/512 の block 先頭 zero が少ない。stride 256-byte boundary を全 entry で支持する決定的証拠にはならなかった。
   - `docs\ai\tmp\hk_gibm_zeroheavy_heads.py` で zero-heavy entry 6/7/19/20 の先頭 1024 bytes を hexdump した。entry 6 は `0x0b628800` と `0x0b628a00` で 512-byte 周期に近い類似 curve block が観測される。entry 7 は先頭に zero/small integer の table のような領域があり、その後 signed curve へ移る。entry 19/20 は先頭 zero run が大きく、header/padding 候補。
+
+### GIBM entry6/7 512-byte block 解析（2026-11-26）
+
+- `docs\ai\tmp\hk_gibm_entry7_6_blocks.py` で entry 6/7 の先頭 16 個の 512-byte block を signed 16-bit 配列として解析し、`scratch\hk_gibm_entry7_6_blocks.txt` に保存した。
+- entry 6 の block 0/1、2/3、4/5、6/7、8/9、10/11、12/13、14/15 はそれぞれ類似する。隣接 pair 内の `prev_mean_abs_diff` は `2.66`〜`5.30`、`prev_max_abs_diff` は `10`〜`15`。pair 間は `prev_mean_abs_diff` が `306.54`〜`2424.65`、`prev_max_abs_diff` が `636`〜`8013` で大きく異なる。
+- entry 6 size は `1572864 = 512 * 3072 = 1024 * 1536`。512-byte block 単独よりも、2 個の 512-byte block を組にした 1024-byte pair が frame/channel の候補として強い。
+- entry 7 の block 0/1 は先頭に small integer/flag 領域を持ち、block 内で `first_abs_gt_100` が byte offset `0x00b6` に現れる。block 2 以降は先頭から signed curve が始まる。entry 7 size は `1048576 = 512 * 2048 = 1024 * 1024`。
+- entry 7 の先頭 0x900 shorts では、`0x0000`〜`0x00a0` に `0`, `1`, `3`, `-1`, `-2`, `-3`, `-5`, `-6` などの small table/flag 候補があり、`0x00a6` 以降で curve へ移る。`0x0200`〜`0x02a0` にも同様の small table/flag 候補があり、`0x02a4` 以降で curve へ移る。`0x0400` 以降は raw curve として読める。
+- 現在の解釈: GIBM entry の layout は asset ごとに異なる可能性が高い。entry 6 は 1024-byte pair が意味単位である可能性が上がった。entry 7 は先頭 0x400 bytes 付近に header/table prefix があり、その後 raw curve へ続く候補。ELF テーブルの `count=4` は entry 7 の small table 分割または entry 6 の pair/frame 属性の候補だが、payload 側で 4 分割を直接確認できていない。
+- 次の検証: entry 6 の pair 内 2 blocks が left/right/channel なのか frame 補間なのかを調べる。entry 7 の header prefix を 4-byte/16-byte record に分割し、ELF `count=4` と対応するか確認する。runtime 変更は不要。
 
 ### 実測（全 entry magic 集計・2026-11-26）
 
@@ -205,6 +215,7 @@
 - `docs\ai\tmp\hk_gibm_entry0_stride512.py` で entry 0 先頭 4096 bytes を stride 512/256 bytes で dump。合格: `scratch\hk_gibm_entry0_stride512.txt` に block 先頭 8 shorts を保存。失敗点: 256-byte block が frame/channel boundary である最終確認は未実施。
 - `docs\ai\tmp\hk_gibm_block_stats.py` で entry 1..20 の最大 4 MiB sample の stride 64/128/256/512 shorts を集計。合格: `scratch\hk_gibm_block_stats.txt` に block 数、first_zero、sign_changes を保存。失敗点: 全 entry で frame boundary を支持する stride は決定的でない。
 - `docs\ai\tmp\hk_gibm_zeroheavy_heads.py` で entry 6/7/19/20 の先頭 1024 bytes を hexdump。合格: `scratch\hk_gibm_zeroheavy_heads.txt` に zero-heavy entry の先頭 sample を保存。失敗点: header/table 候補の意味は未確定。
+- `docs\ai\tmp\hk_gibm_entry7_6_blocks.py` で entry 6/7 の先頭 16 個の 512-byte block を signed 16-bit として解析。合格: `scratch\hk_gibm_entry7_6_blocks.txt` に entry 6 の 1024-byte pair 類似、entry 7 の先頭 header/table prefix、block 内 `first_abs_gt_100` 位置を保存。失敗点: pair/header の意味は未確定。
 - 現在の解釈: `GIBM` は audio ではなく、ELF 型テーブルの subtype `"V` と signed 16-bit 配列の形状から vector/motion/curve 系 asset の可能性が高い。frame/field 構造は未確定。
 - `docs\ai\tmp\hk_vagp_top_category_full.py` で 2187 headers の full category mapping を生成。合格: `scratch\hk_vagp_top_category_full.txt` に全 mapping を保存。`GISE` は 134 headers、`GIBM` は 0 headers。
 - `GISE` sample: `GISE:17:1:0x2461c000/659456` に 126 headers、`GISE:17:0:0x2461c000/960512` に 8 headers。名前は `click.aif`、`decide1.aif`、`aa.aif`、`coin.aif`、`bonus.aif`、`swing1.aif`、`hit1.aif`、`guard1.aif`、`dash1.aif`、`boost.aif`、`pow_aura.aif`、`aura_max.aif`、`NA2_NUM00.wav`、`NA2_NAME_KN.wav`、`OP_NASE_VolUp2.w` など UI/system audio。
