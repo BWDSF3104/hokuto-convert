@@ -6,12 +6,28 @@
 
 | 項目 | 値 |
 |---|---|
-| PS2Recomp 調査 clone | `scratch/vendor/PS2Recomp`（shallow clone）。観測 SHA `ccc1655f4fe015b1615eb1a5d63e15acf6d69561`（採用固定は未実施。`docs/RECOMPATIBILITY.md`） |
+| PS2Recomp 調査 clone | `scratch/vendor/PS2Recomp`（shallow clone）。**固定 SHA `ccc1655f4fe015b1615eb1a5d63e15acf6d69561`**（2026-11-24 時点の `main`。採用決定時の上流再評価は `docs/RECOMPATIBILITY.md`） |
+| 恒久 patch レコード | `tools/analysis/patches/ps2recomp-scratch-modifications.patch`（11 ファイル・MSVC 互換 + 実験パッチ + 診断観測。生成物 `register_functions.cpp` は除外） |
 | build directory | `scratch/build/PS2Recomp` |
 | コンパイラ | Visual Studio 2022 BuildTools / MSVC 19.44.35230.0 |
 | 対象 ELF | `scratch/extracted/SLPM_666.60`（読み取り専用。entry `0x100008`） |
 | 解析設定（コミット済み） | `tools/analysis/config/ps2recomp_hokuto.toml`、`ps2recomp_hokuto_skip.toml`、`ps2recomp_hokuto_skip2.toml`、`ps2recomp_analyzer.toml`、`ps2recomp_analyzer_skip.toml`、`ps2recomp_analyzer_jump_tables.toml`、`ps2recomp_analyzer_jump_tables2.toml` |
 | jump table TOML 生成スクリプト | `tools/analysis/hk_make_jump_table_toml.py`、`tools/analysis/hk_make_jump_table_toml2.py` |
+| タスク別恒久スクリプト | `tools/analysis/r003/`（8 本）、`tools/analysis/r004/`（18 本）、`tools/analysis/r006/`（66 本）、`tools/analysis/ghidra/`（1 本） |
+
+## 0.1 再クローン時の復元手順
+
+```text
+git clone --depth 1 https://github.com/ps2dev/PS2Recomp.git scratch/vendor/PS2Recomp
+git -C scratch/vendor/PS2Recomp fetch --depth 1 origin ccc1655f4fe015b1615eb1a5d63e15acf6d69561
+git -C scratch/vendor/PS2Recomp checkout FETCH_HEAD
+git -C scratch/vendor/PS2Recomp apply tools/analysis/patches/ps2recomp-scratch-modifications.patch
+```
+
+- patch は `scratch/` 内へ適用するもの。本リポジトリの恒久コードとして vendor を変更しない（`docs/ai/rules/ps2recomp-scratch-and-diagnostics.md`）。
+- patch に含まれる変更（11 ファイル）: `ps2xIOP/src/emulator/imports/iop_cdvd.cpp`、`ps2xRuntime/CMakeLists.txt`、`ps2xRuntime/include/ps2_log.h`、`ps2xRuntime/include/ps2_runtime.h`、`ps2xRuntime/src/lib/Kernel/EeScheduler.cpp`、`ps2xRuntime/src/lib/Kernel/Stubs/CD.cpp`、`ps2xRuntime/src/lib/Kernel/Syscalls/System.cpp`、`ps2xRuntime/src/lib/gs/gs_cpu_backend.cpp`、`ps2xRuntime/src/lib/gs/ps2_gs_memory.cpp`、`ps2xRuntime/src/lib/ps2_memory.cpp`、`ps2xRuntime/src/lib/ps2_runtime.cpp`。
+- 設計判断: `docs/ai/decisions/2026-11-26-ps2recomp-msvc-scratch-patch.md`（MSVC 互換・実験パッチ）と `docs/ai/decisions/2026-11-26-r010-callback-stack-isolation-experiment.md`（callback stack 隔離）。
+- 生成物（`ps2_recompiled_functions.cpp`・`register_functions.cpp`）は patch に含まない。§2 で再生成する。
 
 ## 1. 設定・ビルド
 
@@ -83,10 +99,12 @@ cd scratch/vendor/PS2Recomp
 | 恒久（git 追跡） | 一時（git 外・再生成前提） |
 |---|---|
 | `tools/analysis/config/*.toml`（解析設定 7 本） | `scratch/` 全体の生成物・ログ |
+| `tools/analysis/patches/ps2recomp-scratch-modifications.patch`（vendor 変更の patch レコード） | `scratch/vendor/PS2Recomp` の適用状態（再クローン時は §0.1 で再適用） |
 | `tools/analysis/*.py`（恒久スクリプト 10 本） | `docs/ai/tmp/`（7 日で削除） |
-| patch 内容の記録（decisions） | `scratch/vendor/PS2Recomp` の実際の patch 適用状態（再適用が必要） |
+| `tools/analysis/r003/`（8）・`r004/`（18）・`r006/`（66）・`ghidra/`（1）のタスク別スクリプト | |
+| patch・実験パッチの設計判断（`docs/ai/decisions/`） | |
 
-`scratch/vendor/PS2Recomp` を作り直した場合、§1 のパッチを再適用しないと `ps2_runtime` / `ps2x_tests` / `ps2EntryRunner` はビルドできない。
+`scratch/vendor/PS2Recomp` を作り直した場合、§0.1 の patch を再適用しないと `ps2_runtime` / `ps2x_tests` / `ps2EntryRunner` はビルドできない。診断観測コード（`ps2_runtime.cpp` の `dispatchGuestBranch` 内）も同じ patch に含まれる。診断の追加手順は `docs/ai/reference/guest-heap-allocator-layout.md` §7。
 
 ## 関連
 

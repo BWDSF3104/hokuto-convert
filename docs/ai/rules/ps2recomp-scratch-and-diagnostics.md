@@ -5,6 +5,8 @@
 ## PS2Recomp と生成物
 
 - PS2Recomp は `scratch/vendor/PS2Recomp/` に置き、**本家リポジトリは変更しない**。patch 適用は `scratch/` 内に限定する。
+- 調査 clone の固定 SHA: `ccc1655f4fe015b1615eb1a5d63e15acf6d69561`（2026-11-24 の `main`）。
+- vendor への変更は `tools/analysis/patches/ps2recomp-scratch-modifications.patch` に patch レコードとして恒久化する。再クローン時は `docs/ai/reference/ps2recomp-scratch-environment.md` §0.1 で再適用する。生成物（`ps2_recompiled_functions.cpp`・`register_functions.cpp`）は patch に含めない。
 - 生成 C++（原作実行コードの派生物）はコミットしない。置き場は `scratch/ps2recomp_out_skip/` と `scratch/build/PS2Recomp/`。
 - 対象 ELF `scratch/extracted/SLPM_666.60` は読み取り専用。
 - 解析設定（PS2Recomp の TOML）は `tools/analysis/config/` にコミットする（`scratch/` に置かない）。報告・独自実装コードもコミット対象。
@@ -26,7 +28,8 @@
 
 ## スクリプトの置き場
 
-- 恒久スクリプト（再利用する解析・検証スクリプト）は `tools/analysis/`（git 追跡対象）。
+- 恒久スクリプト（再利用する解析・検証スクリプト）は `tools/analysis/`（git 追跡対象）。タスク固有のものは `tools/analysis/<task>/`（例 `tools/analysis/r006/`）へ置く。
+- アクティブタスクの Verification 節が参照するスクリプトは、`docs/ai/tmp/` に置いたままにしない。`tools/analysis/<task>/` へ恒久化する（`docs/ai/tmp/` は 7 日以上更新なしで削除される）。
 - `docs/ai/tmp/` は使い捨て（7 日以上更新なしで削除）。正典として引用しない。
 - 出力は `scratch/*.txt`（git 管理外）。必要な抜粋は恒久ファイルへ転記する。
 

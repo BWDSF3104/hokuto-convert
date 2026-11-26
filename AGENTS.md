@@ -195,6 +195,8 @@ python tools/analysis/agents_pointer_check.py
   - `tools/analysis/config/ps2recomp_hokuto.toml`、`ps2recomp_hokuto_skip.toml`、`ps2recomp_hokuto_skip2.toml`
   - `tools/analysis/config/ps2recomp_analyzer.toml`、`ps2recomp_analyzer_skip.toml`、`ps2recomp_analyzer_jump_tables.toml`、`ps2recomp_analyzer_jump_tables2.toml`
   - jump table TOML の生成: `tools/analysis/hk_make_jump_table_toml.py`、`tools/analysis/hk_make_jump_table_toml2.py`
+- patch レコード（git 追跡対象）: `tools/analysis/patches/ps2recomp-scratch-modifications.patch`（PS2Recomp 調査 clone の変更 11 ファイル分。再クローン時は `docs/ai/reference/ps2recomp-scratch-environment.md` §0.1 で `scratch/` 内へ再適用する。vendor をリポジトリの恒久コードとして変更しない）
+- タスク別恒久スクリプト（git 追跡対象）: `tools/analysis/r003/`（8 本）、`tools/analysis/r004/`（18 本）、`tools/analysis/r006/`（66 本）、`tools/analysis/ghidra/`（1 本）。各タスクの Verification 節が参照するスクリプトはここへ恒久化する
 - 使い捨てスクリプト・一時成果物: `docs/ai/tmp/`（7 日で削除）と `scratch/`（git 外）。正典引用禁止。
 - 未解決一覧（優先度付き）: `docs/ai/backlog.md`。
 

@@ -9,7 +9,7 @@
 | リポジトリ | `github.com/ran-j/PS2Recomp`（GPL-3.0・C++） |
 | 状態 | 活発。Release v0.1〜v0.4（pre-release・2026-04-05）。2026-11 時点で open issue 58 / open PR 174 |
 | 要件 | CMake 3.20+・C++20（MSVC 中心にテスト）・SSE4/AVX |
-| 使うコミット SHA | **未固定**。調査 clone: `ccc1655f4fe015b1615eb1a5d63e15acf6d69561`（採用決定時に固定） |
+| 使うコミット SHA | 調査環境は **`ccc1655f4fe015b1615eb1a5d63e15acf6d69561`（2026-11-24 の `main`）に固定**。再現手順と patch レコード: `docs/ai/reference/ps2recomp-scratch-environment.md`。採用決定時に上流を再評価して差し替える |
 
 ## 命令対応表（測定は 3 層）
 
