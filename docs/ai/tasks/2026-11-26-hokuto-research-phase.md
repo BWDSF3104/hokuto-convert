@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: R004 の callback stack overlap 候補を docs に反映し、診断ログ追加案と callback stack 隔離案を評価する。R006 nested FARC subtable field 意味確定、R010 方式確定へ進む。
+**Next Action**: R006 GISV category を直接走査して全 VAGp audio container を列挙し、R010 G1 blocker の callback stack overlap 候補を評価する。Phase 06 は明示的な実装開始指示まで進めない。
 
 ## 意図 / 背景
 
@@ -19,7 +19,7 @@
 | R003 | `2026-11-26-r003-elf-analysis.md` | 進行中（ELF 実測・syscall 未解決） | 必須 |
 | R004 | `2026-11-26-r004-instruction-coverage.md` | 進行中（L1 完了・L2/L3 未実施） | 必須 |
 | R005 | `2026-11-26-r005-pcsx2-debug-bridge.md` | 完了（設計） | 実測は必須 |
-| R006 | `2026-11-26-r006-asset-formats.md` | 進行中（索引・ペイロード sample 解析済み） | 必須 |
+| R006 | `2026-11-26-r006-asset-formats.md` | 進行中（FARC/PALH/TEXH/VAGp sample 解析済み） | 必須 |
 | R007 | `2026-11-26-r007-atomiswave-comparison.md` | 完了（文献） | 不要 |
 | R008 | `2026-11-26-r008-hd-patch-analysis.md` | 完了（公開情報） | 不要 |
 | R009 | `2026-11-26-r009-ggpo-determinism.md` | 完了（要件・リスク） | 試験は必須 |
@@ -42,7 +42,7 @@
 ## Verification
 
 - 各 R タスクファイルの Verification セクションに根拠（取得した一次情報 URL・未実施項目）を記録済み。
-- ISO 実測系: R002 完了、R003 一部完了、R004 L1 完了、R006 索引/sample 解析完了。
+- ISO 実測系: R002 完了、R003 一部完了、R004 L1 完了、R006 FARC/PALH/TEXH/VAGp sample 解析完了。
 - 未完了: R003 SCE call/syscall 番号、R004 L2/L3 と unresolved JR/JALR 解決、R006 完全抽出仕様、PCSX2 実環境（R005/R009）、パッチファイル実測（R008）。
 
 ## 完了時 Memory Bank 操作
