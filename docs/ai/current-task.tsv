@@ -1,6 +1,6 @@
 task_file	status	next_action
-docs/ai/tasks/2026-11-26-hokuto-research-phase.md	進行中	R004 の sub_00297FE0 dynamic entry と sub_00292250 frame overlap を解決し、手動 jump_tables 実験、R006 nested FARC subtable field 意味確定、R010 方式確定へ進む。
+docs/ai/tasks/2026-11-26-hokuto-research-phase.md	進行中	R004 の callback stack overlap 候補を docs に反映し、診断ログ追加案と callback stack 隔離案を評価する。R006 nested FARC subtable field 意味確定、R010 方式確定へ進む。
 docs/ai/tasks/2026-11-26-r003-elf-analysis.md	進行中	Ghidra/Capstone で SCE 呼び出し・syscall 番号・関数境界を確定する。PS2Recomp analyzer は SCE symbol match 423 件と stubs/entry_points を生成済みだが、syscall 番号は生成コードで 0x0000 のまま。
-docs/ai/tasks/2026-11-26-r004-instruction-coverage.md	進行中	sub_00297FE0 への dynamic return/syscall stub 呼び出し元を特定し、return dispatch 診断または jump_tables/entry_points で sub_00292250 の frame overlap を解決できるか評価する。
+docs/ai/tasks/2026-11-26-r004-instruction-coverage.md	進行中	run22 callback stack overlap 候補について、callback invocation queue から sub_00297FE0 へ入る直接ログと SetupThread/callback stack top の確認ログを追加できるか評価する。runtime 変更は明示的な実装開始指示まで行わない。
 docs/ai/tasks/2026-11-26-r006-asset-formats.md	進行中	GIRP の subtable pair が parent FARC header を指す理由を解析し、GIRT/GIRA/GIDC/GIDS/GISE の data body 形式を確定する。
 docs/ai/tasks/2026-11-26-r010-architecture-decision.md	進行中	ISO 依存の R002〜R004/R006 完了後に方式を確定。現時点は暫定案

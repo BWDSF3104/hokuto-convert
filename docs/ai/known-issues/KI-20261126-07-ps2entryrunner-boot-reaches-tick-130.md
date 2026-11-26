@@ -66,9 +66,47 @@ line 2602: [EeScheduler:missing-target] thread=1 entry=0x100008 branch_pc=0x28e5
 - 生成コードに `func_297FE0` への直接 `jal` / 直接参照は見つからない。run21 trace では `0x1027a0 -> 0x297fe0 -> 0x1201b0 -> 0x1027c0 -> 0x292250` が観測され、`sub_001027A0` 系の syscall stub 経由または return target 経由で `sub_00297FE0` に到達している可能性が高い。
 - `sub_001027A0` / `sub_001027C0` は syscall stub で、`handleSyscall(rdram, ctx, 0x0u)` を呼んだ後に `jr $ra` する。生成コードでは strict return diagnostics が無効な場合、return target が `dispatchGuestBranch` を通らないため `target=0x297FE0` の watch-call が出ない。
 
+## run22 での callback stack overlap 候補（2026-11-26）
+
+`scratch\ps2EntryRunner_run22.txt` は strict return diagnostics ON で実行し、run21 と同じ saved-ra 破損を再現した。run22 では、GS callback 用の invocation stack が main stack と重なり、`sub_0028E300` の保存 `$ra` が callback 内の `sub_00292250` に上書きされる可能性が高い。
+
+確認した runtime 側の経路:
+
+- crt0 `sub_00100008_0x100008` は `SetupThread` を `$a1=0xFFFFFFFF`, `$a2=0x10000` で呼ぶ。`System.cpp` は main `$sp` を `0x1FF0000` にし、`excludeAsyncCallbackStackRange(0x1FF0000, 0x2000000)` を呼ぶ。
+- `reserveAsyncCallbackStack(0x4000, 16)` は `0x1FEFFF0` を返す。`EeScheduler::invocationStackTop()` は callback invocation の `$sp==0` をこの値に正規化する。
+- `EeScheduler` の `VBlankStart` は GS callback を `$sp=m_gsVSyncCallbackSp=0`, `$ra=0` で queue する。`setGsVSyncCallback` は callback `$sp` を保存せず常に `0` にする。
+- `sub_00297F50_0x297f50` は `0x297fbc` で `$a0=0x297FE0` にして `func_100FC0` を呼び、`sub_00100FC0_0x100fc0` は `ps2_stubs::sceGsSyncVCallback` 経由で callback を登録する。
+- `sub_0028FAA0_0x28faa0` は `sub_00100C10_0x100c10` へ tail jump する。`sub_00100C10` は `ctx->pc = getRegU32(ctx, 31)` 後に `ps2_stubs::sceGsSyncV` を呼び、`WaitVSyncTick` は `EeScheduler::waitVSync` で VBlank 完了を待つ。
+
+run22 の動的証拠:
+
+```text
+line 2610: [watch:write-stack-range] range=saved-ra addr=0x1feff80 size=0x8 op=WRITE64 valueLo=0x12324c pc=0x26dbf4 ra=0x12324c sp=0x1feff40
+line 2611: [dispatch:watch-call] target=0x28e300 source=0x12324c fallthrough=0x123254 kind=DirectCall ra=0x123254 sp=0x1feffb0 savedRaAddr=0x1feff80
+line 2612: [watch:write-stack-range] range=saved-ra addr=0x1feff80 size=0x8 op=WRITE64 valueLo=0x123254 pc=0x28e308 ra=0x123254 sp=0x1feff70
+line 2613: [dispatch:watch-call] target=0x292250 source=0x298034 fallthrough=0x29803c kind=DirectCall ra=0x29803c sp=0x1feffd0 savedRaAddr=0x1feff80 a0=0x6 s0=0x6
+line 2614: [watch:write-stack-range] range=saved-ra addr=0x1feff80 size=0x10 op=WRITE128 valueLo=0x6 pc=0x292258 ra=0x29803c sp=0x1feff80
+line 2619: [EeScheduler:missing-target] thread=1 entry=0x100008 branch_pc=0x28e514 ra=0x6 sp=0x1feffb0 ... sp[-48]=0x6
+```
+
+静的な frame 関係:
+
+- `sub_00123020_0x123020` は frame `-0x30`。`0x12324c` から `func_28E300` を呼ぶ。run22 の caller `$sp=0x1feffb0` はこの関数の frame base と整合する。
+- `sub_0028E300_0x28e300` は frame `-0x40` で `sd $ra, 0x10($sp)` を `0x28e308` で実行する。caller `$sp=0x1feffb0` なら callee frame base は `0x1feff70`、保存 `$ra` は `0x1feff80`。
+- `sub_0028E300` の epilogue は `0x28e50c` で `ld $ra, 0x10($sp)`、`0x28e514` で `jr $ra`。run22 の `branch_pc=0x28e514` はこの return 指令。
+- `sub_00297FE0_0x297fe0` は frame `-0x20` で `sd $ra, 0x10($sp)`、`sq $s0, 0x0($sp)` を使い、`0x298034` で `func_292250` を呼ぶ。callback invocation `$sp=0x1fefff0` なら frame base は `0x1feffd0`、保存 `$ra` は `0x1feff80`。
+- `sub_00292250_0x292250` は frame `-0x50` で `$ra` を保存せず、`0x292258` の `sq $s0, 0x0($sp)` で callee frame base に `$s0` を書く。caller `$sp=0x1feffd0` なら callee frame base は `0x1feff80` で、main 側の `sub_0028E300` 保存 `$ra` と同一アドレスになる。
+- `sub_00297FE0` の epilogue は `0x298044` で `ld $ra, 0x10($sp)`、`0x298050` で `jr $ra`。callback 側も同じ `0x1feff80` を保存 `$ra` として使う。
+
+未確認点:
+
+- `target=0x297FE0` の直接 `[dispatch:watch-call]` は run22 にも出ない。callback 登録と trace 経由の到達は確認できたが、invocation queue から `sub_00297FE0` に入る瞬間のログは追加していない。
+- callback 側の `sub_00297FE0` return が `target=0x6` になった場合、`guest-branch:missing-target` は 16 件上限に達した後だとログされない。run22 では `source=0x298050 target=0x6` を直接確認できていない。
+- `SetupThread(stack=-1, size=0x10000)` の exclusion が main stack の下側ではなく上側 `[0x1FF0000,0x2000000]` を除外している点は静的確認だが、これが callback stack overlap の直接原因であることは追加ログでの最終確認が望ましい。
+
 ## 暫定方針
 
-- `sub_0027F8E0` の保存 `$ra` が `0x182327c` になる呼び出し元を特定する。静的な `jal func_27F8E0` の fallthrough には `0x182327c` は存在しないため、dynamic module / indirect call / heap callback の可能性を確認する。
-- `0x182327c` が heap allocation 由来なら、割り当て元と書き込み元を追跡する。現状 target 先は 0 なので、コードがロードされていない callback 候補。
+- 第一候補は async callback stack の隔離。`SetupThread(stack=-1, size=0x10000)` では main `$sp` が `0x1FF0000` になり、main stack は下側へ伸びる。一方 `excludeAsyncCallbackStackRange` は `0x1FF0000..0x2000000` を除外し、callback stack top は `0x1FEFFF0` になる。このため callback frame が main frame の保存 `$ra` 領域と重なる。
+- 次は `SetupThread` / `excludeAsyncCallbackStackRange` / `reserveAsyncCallbackStack` の範囲指定を評価し、callback stack を main stack の予約領域の下側へ移す案、または callback 実行中に main 側の保存 `$ra` 領域を保護する案を比較する。実装着手は明示的な指示が必要。
+- `sub_00297FE0` への dynamic entry 特定は従来どおり続ける。ただし run22 では `sub_00292250` の frame overlap 自体が main thread 失敗の直接原因として強い。
 - invalid 0xFF path 置換は暫定回避であり、本来の path 生成が失敗している原因を別途解析する。
-- 現在の再現経路では `sub_00292250` の frame overlap による保存 `$ra` 破損が直接原因。次は `sub_00297FE0` へ到達する dynamic return / syscall stub の呼び出し元を特定し、PS2Recomp の return dispatch 診断または jump table / entry point 指定で解決できるか評価する。

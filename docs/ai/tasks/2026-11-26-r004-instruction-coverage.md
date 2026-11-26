@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: sub_00297FE0 への dynamic return/syscall stub 呼び出し元を特定し、return dispatch 診断または jump_tables/entry_points で sub_00292250 の frame overlap を解決できるか評価する。
+**Next Action**: run22 callback stack overlap 候補について、callback invocation queue から sub_00297FE0 へ入る直接ログと SetupThread/callback stack top の確認ログを追加できるか評価する。runtime 変更は明示的な実装開始指示まで行わない。
 
 ## 意図 / 背景
 
@@ -87,6 +87,18 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `func_297FE0` への直接 `jal` / 直接参照は生成コードにない。run21 trace は `0x1027a0 -> 0x297fe0 -> 0x1201b0 -> 0x1027c0 -> 0x292250` を示し、syscall stub 経由または return target 経由の dynamic entry 候補が残る。
 - `sub_001027A0` / `sub_001027C0` は syscall stub で、`handleSyscall(rdram, ctx, 0x0u)` 後に `jr $ra` する。strict return diagnostics 無効時は return target が `dispatchGuestBranch` を通らず、`target=0x297FE0` の watch-call が出ない可能性がある。
 
+### L3 missing target の callback stack overlap 候補（run22・2026-11-26）
+
+- `scratch\ps2EntryRunner_run22.txt` は strict return diagnostics ON で実行し、run21 と同じ saved `$ra` 破損を再現した。
+- `SetupThread(stack=-1, size=0x10000)` は main `$sp` を `0x1FF0000` に設定し、`excludeAsyncCallbackStackRange(0x1FF0000, 0x2000000)` を呼ぶ。
+- `reserveAsyncCallbackStack()` は callback stack top から `0x10` 引いた `0x1FEFFF0` を返し、`EeScheduler` は callback invocation の `$sp==0` をこの値に正規化する。
+- callback 側 `sub_00297FE0` は frame `-0x20` で `0x1feff80` に保存 `$ra` を置き、`0x298034` から `sub_00292250` を呼ぶ。
+- `sub_00292250` は frame `-0x50` で `$ra` を保存せず、callee frame base `0x1feff80` に `sq $s0, 0x0($sp)` で `0x6` を書く。
+- main 側 `sub_00123020` は caller `$sp=0x1feffb0` から `sub_0028E300` を呼び、`sub_0028E300` は frame `-0x40` で同じ `0x1feff80` に保存 `$ra` を置く。
+- run22 では `target=0x292250 source=0x298034 callerSp=0x1feffd0 savedRaAddr=0x1feff80` の watch-call 後、`pc=0x292258 sp=0x1feff80` で `0x1feff80` に `0x6` が書かれ、main thread の `sub_0028E300` epilogue `jr $ra` が `ra=0x6` になる。
+- 第一候補は async callback stack の隔離。callback stack が main stack の保存 `$ra` 領域と重ならない領域へ移れば、この破損は解消する可能性がある。
+- 未確認: callback queue から `sub_00297FE0` へ入る直接ログ、callback return `target=0x6` の直接ログ、`SetupThread` exclusion が直接原因である最終確認。
+
 ### 本タイトル特有の不確実性（未実測）
 
 - ArcSys 2D 格闘はスプライト大量描画・alpha 合成・演出多用 → GS 命令依存が高く、GS 性能が「very bad」とされる現状の runtime では L3 が最難関と予測（**未実測**）
@@ -115,7 +127,8 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `ps2EntryRunner.exe` の CD パス hex log で失敗パスが `\DATA\` + `ff ff ff ff` + `;1` であることを確認。実験的に invalid 0xFF path を `\DATA\HK_B.BIN;1` へ置換したところ HK_B.BIN 検索に成功。
 - IOP `cdvdman:84` は PS2SDK の `sceCdLayerSearchFile` として特定し、`scratch/vendor/PS2Recomp/ps2xIOP/src/emulator/imports/iop_cdvd.cpp` に host file search 用の case 84 を追加。再実行で unhandled import が解消。
 - 追加パッチ後の `ps2EntryRunner.exe` 実行は tick 130 まで frame upload を継続。scheduler 診断追加後は main thread が `sub_0027F8E0` 末尾の `jr $ra` で保存 `$ra=0x182327c` へ分岐し、code region 外・guest memory 上は 0 の missing target を観測。詳細は `docs\ai\known-issues\KI-20261126-07-ps2entryrunner-boot-reaches-tick-130.md`。
-- 未実施: PCSX2 との L3 比較、`jump_tables` による control-flow 解決実験、pc=0x6 直接分岐の原因解析、invalid 0xFF path の本来の意味確定。
+- `ps2EntryRunner.exe scratch/extracted/SLPM_666.60` を strict return diagnostics ON で実行。合格: `scratch\ps2EntryRunner_run22.txt` に callback set、saved-ra write、missing target を保存。失敗点: `branch_pc=0x28e514`、`ra=0x6`、`sp=0x1feffb0`。
+- 未実施: PCSX2 との L3 比較、`jump_tables` による control-flow 解決実験、callback invocation queue から `sub_00297FE0` へ入る直接ログ取得、callback stack 隔離案の実装、invalid 0xFF path の本来の意味確定。
 
 ## 完了時 Memory Bank 操作
 
