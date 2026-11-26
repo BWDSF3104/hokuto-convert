@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: sub_002C5250 の JALR 17 件を high-memory function pointer dispatch として docs に分類済み。次は public ExecPS2.c kernel function pointer 名対応と runtime syscall override 反映可否の docs/static 評価。実装開始指示まで runtime 変更なし。
+**Next Action**: sub_002C5250 の JALR dispatch を public ExecPS2.c kernel function pointer 名対応まで docs/static で確定済み。次は runtime syscall override 反映可否の評価と、実装開始指示前に必要な最小 docs/static blocker 整理。runtime 変更なし。
 
 ## 意図 / 背景
 
@@ -243,6 +243,33 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
   - `0x2c5890`: `lw $v1, 0x4768($v0)` -> runtime `0x80074768` -> initial candidate `0x80002A80`。
 - 現在の解釈更新: `sub_002C5250` の indirect JALR は、local jump table ではなく、copy 後 patch area 内の kernel function pointer table を参照する dispatch として分類できる。特に `SoftPeripheralEEReset` / `ExecPS2Patch` candidate 付近の JALR は、public `ExecPS2.c` の kernel init / reset function pointer 呼び出し列と構造が一致する。runtime syscall override 反映は実装開始指示まで保留。
 
+### public ExecPS2.c kernel function pointer 名対応（2026-11-26）
+
+- public `ExecPS2.c` の static pointer 定義と、copy 後 patch area 初期値を照合した。対応候補:
+  - `0x80074728` -> `0x800125EC` = `p_ThreadID`
+  - `0x8007472C` -> `0x800125F4` = `p_ThreadStatus`
+  - `0x80074730` -> `0x80004970` = `p_CancelWakeupThread`
+  - `0x80074734` -> `0x80004288` = `p_ChangeThreadPriority`
+  - `0x80074738` -> `0x800021B0` = `p_InitPgifHandler2`
+  - `0x8007473C` -> `0x80004E68` = `p_InitSemaphores`
+  - `0x80074740` -> `0x80003F00` = `p_DeleteThread`
+  - `0x80074744` -> `0x80003E00` = `p_TerminateThread`
+  - `0x80074748` -> `0x80017400` = `p_TCBs`
+  - `0x8007474C` -> `0x8000B8D0` = `p_InitializeINTC`
+  - `0x80074750` -> `0x8000B900` = `p_InitializeTIMER`
+  - `0x80074754` -> `0x8000B7A8` = `p_InitializeFPU`
+  - `0x80074758` -> `0x8000B840` = `p_InitializeScratchPad`
+  - `0x8007475C` -> `0x8000AD68` = `p_ResetEE`
+  - `0x80074760` -> `0x8000AA60` = `p_InitializeGS`
+  - `0x80074764` -> `0x8000A060` = `p_SetGSCrt`
+  - `0x80074768` -> `0x80002A80` = `p_FlushDCache`
+  - `0x8007476C` -> `0x80002AC0` = `p_FlushICache`
+  - `0x80074770` -> `0x80005560` = `p_eestrcpy`
+  - `0x80074778` -> `0x80012608` = `p_ArgsBuffer`
+- `SoftPeripheralEEReset` candidate の JALR 列は public 呼び出し順と一致する: `p_InitializeGS` (`0x80074760`), `p_SetGSCrt` (`0x80074764`), `p_InitializeINTC` (`0x8007474C`), `p_InitializeTIMER` (`0x80074750`), `p_ResetEE` (`0x8007475C`), `p_InitializeFPU` (`0x80074754`), `p_InitializeScratchPad` (`0x80074758`)。
+- `ExecPS2Patch` candidate の JALR 列も public 呼び出し順と一致する: `p_CancelWakeupThread` (`0x80074730`), `p_ChangeThreadPriority` (`0x80074734`), thread terminate/delete loop (`0x80074744`, `0x80074740`), `p_InitSemaphores` (`0x8007473C`), `p_InitPgifHandler2` (`0x80074738`), `SoftPeripheralEEReset` (`0x800741E8` local `0x2c5438`), `p_eestrcpy` (`0x80074770`), `p_FlushICache` (`0x8007476C`), `p_FlushDCache` (`0x80074768`)。
+- 現在の解釈更新: `sub_002C5250` の high-count JALR は、単なる dynamic entry 未解決ではなく、public `ExecPS2.c` の kernel function pointer table を copy 後 patch area 経由で呼ぶ静的に説明可能な dispatch として分類できた。runtime syscall override 反映は実装開始指示まで保留。
+
 ### 本タイトル特有の不確実性（未実測）
 
 - ArcSys 2D 格闘はスプライト大量描画・alpha 合成・演出多用 → GS 命令依存が高く、GS 性能が「very bad」とされる現状の runtime では L3 が最難関と予測（**未実測**）
@@ -309,6 +336,7 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `docs\ai\tmp\hk_elf_osdsrc_j_targets.py` で payload 内 direct J/JAL を scan。合格: `scratch\hk_elf_osdsrc_j_targets.txt` に 2 件を保存し、`0x2c5268` -> runtime `0x800741e8` / local `0x2c5438`、`0x2c57f4` -> runtime `0x800743c8` / local `0x2c5618` を確認。失敗点: indirect JALR target は対象外。
 - `docs\ai\tmp\hk_elf_osdsrc_patch_area_initial_values.py` で high-memory offset を original ELF data へ逆写像。合格: `scratch\hk_elf_osdsrc_patch_area_initial_values.txt` に `0x80074780` syscall patch table 5 entries と `0x80074734`〜`0x80074764` function pointer 初期値候補を保存。失敗点: これらが実行時に後から上書きされないかは runtime 実測ではない。
 - `scratch\hk_high_count_jalr_context.txt` と generated code surrounding code で `sub_002C5250` の JALR 17 件の直前 load を確認。合格: 全 JALR が `0x80074730`〜`0x80074770` 付近の high-memory function pointer load 由来であることを docs に表で記録。失敗点: 各 kernel function pointer の public 名対応は未確定。
+- public `https://ps2dev.github.io/ps2sdk/_exec_p_s2_8c_source.html` を full content で確認。合格: `p_ThreadID`, `p_ThreadStatus`, `p_CancelWakeupThread`, `p_ChangeThreadPriority`, `p_InitPgifHandler2`, `p_InitSemaphores`, `p_DeleteThread`, `p_TerminateThread`, `p_TCBs`, `p_InitializeINTC`, `p_InitializeTIMER`, `p_InitializeFPU`, `p_InitializeScratchPad`, `p_ResetEE`, `p_InitializeGS`, `p_SetGSCrt`, `p_FlushDCache`, `p_FlushICache`, `p_eestrcpy`, `p_ArgsBuffer` の kernel address を確認し、patch area 初期値と名対応表を作成。失敗点: 本タイトル runtime でこれらの pointer が上書きされないかは未実測。
 - 未実施: PCSX2 との L3 比較、callback invocation queue から `sub_00297FE0` へ入る直接ログ取得、残存 `Return target=0x0` の本来 return target 特定、invalid 0xFF path の本来の意味確定。
 
 ## 完了時 Memory Bank 操作
