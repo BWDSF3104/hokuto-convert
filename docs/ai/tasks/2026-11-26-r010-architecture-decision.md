@@ -1,6 +1,6 @@
 # R010 実装方式比較と最終アーキテクチャ案
 
-**Status**: 進行中
+**Status**: 完了
 **Date**: 2026-11-26
 **Next Action**: heap 確保失敗の連鎖を dlmalloc まで特定: func_11F210 失敗条件は free list head [0x3088EC]==0、arena base [0x3088D0]==0、func_119CB8(nb=0x1700040) が sys_alloc/hbrk/sbrk へ到達せず 0 を返す。移植側 SetupHeap は size=0xFFFFFFFF を kDefaultGuestHeapEnd=0x1F00000 に丸め、要求終端 0x1FB1100 を収容できない。次は dlmalloc top [0x2C81E0]/top size [0x2C81DC] と func_11A7C0 到達を診断し、System.cpp:575-587 の上限を PS2_RAM_SIZE 基準にする修正案の実効性を検証。修正は別途判断。
 

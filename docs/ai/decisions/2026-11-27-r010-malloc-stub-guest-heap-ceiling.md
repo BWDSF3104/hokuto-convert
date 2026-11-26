@@ -56,14 +56,14 @@ sub_00123020:0x1231d4 → sub_001CEC50
 | `sys_alloc` 0x119A60 | dlmalloc `malloc_extend_top` → hbrk → sbrk | `ps2_stubs::malloc_extend_top`（常に 0 を返す、同 101344 付近） |
 | heap 終端 | `SetupHeap` 後 `EndOfHeap` が返す実機値（32 MB = 0x2000000） | `kDefaultGuestHeapEnd = 0x01F00000`（`Kernel/Syscalls/System.cpp:575,615`）かつ `kGuestHeapHardLimit = 0x01F00000`（`ps2_runtime.cpp:97`） |
 | 確保主体 | ゲスト dlmalloc が `sbrk` で拡張 | 移植側 `allocateGuestBlockLocked` が `m_guestHeapBlocks` の既存空きから分割 |
-| 初回 heap 領域 | ゲーム要求 0x39B100 + 0x530000 + 0x1700000 = 終端 0x1FB1100 | `0x39B100..0x1F00000` = 0x1B64EF0（要求合計 0x1C30080 に **0xCB190 不足**） |
+| 初回 heap 領域 | ゲーム要求 0x39B100 + 0x530000 + 0x1700000 = 終端 0x1FCB100（memalign オーバーヘッド込みで 0x1FCB180） | `0x39B100..0x1F00000` = 0x1B64F00（要求合計 0x1C30080 に **0xCB180 不足**。§9） |
 
 `[SetupHeap] base=0x39b100 alignedBase=0x39b100 size=0xffffffff runtimeBase=0x39b100 runtimeEnd=0x39b100`（run34:50）。`configureGuestHeap` は end を base と同じ値に初期化し、実際の単一ブロックは初回 `guestMalloc` の `ensureGuestHeapInitializedLocked` → `clampGuestHeapLimit(0)` = 0x1F00000 で作られる。
 
 ## 5. 直接原因と背景要因の区別
 
-- **直接原因**: ゲスト dlmalloc `malloc` / `sys_alloc` がホスト側スタブに置換されており、ゲームの 24 MB（0x1700040）要求が移植側 `allocateGuestBlockLocked` の空きブロック（0x1B64EF0 から 5.3 MB 消費後）で満たせず 0 を返す。ゲスト自身の `sbrk` 拡張経路は存在しないのと同じ状態。
-- **背景要因 1**: 移植側 heap 上限 0x1F00000 が PS2 実機 0x2000000 より 0x100000 小さく、ゲームの要求終端 0x1FB1100 を最初から収容できない（KI-20261126-14）。
+- **直接原因**: ゲスト dlmalloc `malloc` / `sys_alloc` がホスト側スタブに置換されており、ゲームの 24 MB（0x1700040）要求が移植側 `allocateGuestBlockLocked` の空きブロック（0x1B64F00 から 5.3 MB 消費後）で満たせず 0 を返す。ゲスト自身の `sbrk` 拡張経路は存在しないのと同じ状態。
+- **背景要因 1**: 移植側 heap 上限 0x1F00000 が PS2 実機 0x2000000 より 0x100000 小さく、ゲームの要求終端 0x1FCB180 を最初から収容できない（KI-20261126-14）。
 - **背景要因 2**: `func_11F570` が arena 返り値の NULL 検査をせず、返り値 0 を「アドレス 0 のブロック」として free list に登録する（実測 `freeCount=1` / `freeHead=0`）。これが失敗を「free list 空」ではなく「head = 0 の幽霊ブロック 1 件」に変え、後続の NULL 参照無限ループに接続する。
 - **切り分け**: 上限だけを 0x2000000 に上げても、確保主体がスタブのままだと要求合計 0x1C30080 は 0x39B100..0x2000000 = 0x1C64F00 に収まるため成功する可能性がある。逆にスタブ解除だけでは `sbrk` の上限チェックが 0x1F00000 のままなら同じ要求で失敗する。どちらが必須かは追加検証で確定する（未確定）。
 
@@ -83,7 +83,7 @@ sub_00123020:0x1231d4 → sub_001CEC50
 案 A（確保主体を戻す）: スタブ対応表から 0x119CB8 / 0x119A60（および 0x11C270 / 0x102E60 がスタブ化されている場合それら）を外し、ゲスト dlmalloc 本体を実行させる。`sbrk` → `EndOfHeap` 経路が復旧し、PS2 と同じ「ゲスト自身の heap 拡張」になる。
 - リスク: ゲスト dlmalloc が確保する領域は移植側の `m_guestHeapBlocks` 管理外になり、`guestFree` / `guestMalloc` のブロック管理と二重管理になる。RDRAM 上の領域衝突（既存の `0x182327C` target-candidate 監視対象、Phase06 / GGPO 側の確保）を確認する必要がある。
 
-案 B（上限を実機値へ）: `kGuestHeapHardLimit` と `SetupHeap` / `EndOfHeap` の `kDefaultGuestHeapEnd` を 0x2000000 に引き上げる。要求終端 0x1FB1100 が 0x4EF00 の余裕で収まる。
+案 B（上限を実機値へ）: `kGuestHeapHardLimit` と `SetupHeap` / `EndOfHeap` の `kDefaultGuestHeapEnd` を 0x2000000 に引き上げる。要求終端 0x1FCB180 が 0x34E80 の余裕で収まる（§9）。
 - リスク: 32 MB 前提で RDRAM 上位領域の使用可能量が減る。スタック（`0x1FEFF80` 付近）や DMA / VU / GS バッファの配置との距離、`PS2_RAM_SIZE` 境界、`guestCalloc` の memset 範囲に影響しないか確認が必要。
 
 案 C（失敗の伝播を止める）: `func_11F570` の返り値 0 を検出して arena 初期化を失敗として扱う。ただしこれはゲストコード変更であり、原因解決ではなく症状の局所化。現行の禁止事項（生成済み guest コード変更）に反するため採用しない。
@@ -97,3 +97,47 @@ sub_00123020:0x1231d4 → sub_001CEC50
 3. `0xB100` 要求の確保先・用途（`sub_001CEC50` 以外の呼び出し元を含む逆引き）。検証: `tools/analysis/r006_callers.py` と Ghidra `R010Xrefs.java` で 0xB100 を即値に持つ命令を逆引きする。
 4. `[0x2C85F0] = 0xFFFFFFFF` の意味（`max_n_mmaps` 相当か）。検証: Ghidra で 0x2C85E8 / 0x2C85F0 / 0x2C85F8 / 0x2C8600 を読む命令列を列挙する（sys_alloc の 0x119aa8 / 0x119ac8 / 0x119b54 / 0x119b5c）。
 5. memalign（func_1196E0）の失敗 exit `0x1199e8` が unlock を飛ばすことの命令レベル確認（リーク有無の判断）。検証: Ghidra `DumpRange.java 1196e0 119a08`。
+
+## 9. 数値の独立再検証（2026-11-27・コード変更なし）
+
+移植側アロケータの実際の処理（`ps2_runtime.cpp`）を基準に再計算した。単純合計ではなく、アラインメントとブロック分割を反映している。
+
+### アロケータの実際の挙動（コードで確認）
+
+- `allocateGuestBlockLocked`（`ps2_runtime.cpp:2187-2259`）: `allocSize = alignGuestHeapValue(size, kGuestHeapDefaultAlignment)`。**ヘッダ・管理領域・予約領域は追加しない**。空きブロック内で `prefixSize`（アラインメント隙間）と `suffixSize`（残り）を free ブロックとして分割し、`{alignedAddr, allocSize, false}` を occupied にする。
+- `kGuestHeapDefaultAlignment = 16`（`ps2_runtime.cpp:95`）。`normalizeGuestHeapAlignment` は `max(alignment, 16)`。`ps2_stubs::malloc_r` は `guestMalloc(size)` を既定 alignment で呼ぶ（`Compatibility.cpp:61`）→ 実効 alignment 16。
+- `kGuestHeapHardLimit = 0x01F00000`（`ps2_runtime.cpp:97`）、`clampGuestHeapLimit(0)` は hardLimit を返す（`ps2_runtime.cpp:2118-2126`）。
+
+### 要求サイズの実測値（ログ）
+
+| 要求 | ゲーム側の arena 要求 | memalign が malloc へ渡すサイズ（`nb`） | オーバーヘッド |
+|---|---|---|---|
+| 1 | `0x530000` | `0x530040` | `+0x40` |
+| 2 | `0x1700000` | `0x1700040` | `+0x40` |
+
+`nb` は `[r010:dlmalloc]` の `$a1` 実測。`+0x40` は alignment `0x20`（`[r010:arena] align=0x20`）＋ dlmalloc memalign の最小チャンク余裕と整合するが、memalign 内部の式は未読（§8 5.）。**確保要求として扱うべき値は `nb` の方**であり、`0x530000` / `0x1700000` ではない。
+
+### 再計算（`nb` と 16-byte アラインメント基準）
+
+- 移植側 heap 領域: base `0x39B100`（16 倍数。`alignGuestHeapValue` で変化しない）、limit `0x1F00000` → 領域サイズ `0x1F00000 - 0x39B100 = 0x1B64F00`（28,724,992 B）。
+- 要求 1: `align(0x530040, 16) = 0x530040`。`0x39B100` は 16 倍数なので `prefixSize = 0`、`allocEnd = 0x8CB140`、`suffixSize = 0x1B64F00 - 0x530040 = 0x1634EC0`。
+- 要求 2: `align(0x1700040, 16) = 0x1700040`。`0x1700040 > 0x1634EC0` → `allocEnd > blockEnd` で continue → 空きなし → **返り値 0**。不足量 `0x1700040 - 0x1634EC0 = 0xCB180`（831,872 B）。
+- 終端基準でも同一: 要求終端 `0x39B100 + 0x530040 + 0x1700040 = 0x1FCB180`、上限 `0x1F00000` との差 `0x1FCB180 - 0x1F00000 = 0xCB180`。
+- 上限を `0x2000000` にした場合: 領域 `0x1C64F00`。要求 1 後 `suffix = 0x1734EC0 ≥ 0x1700040` → 成立。余裕 `0x1734EC0 - 0x1700040 = 0x34E80`（216,704 B）。終端基準 `0x2000000 - 0x1FCB180 = 0x34E80` で一致。
+
+### 既存資料の数値の訂正
+
+| 旧記載 | 訂正値 | 理由 |
+|---|---|---|
+| 領域サイズ `0x1B64EF0` | `0x1B64F00` | `0x1F00000 - 0x39B100` の計算誤り |
+| 不足 `0xCB190` | `0xCB180` | 上記の差 16。ブロック分割計算と終端計算の両方で `0xCB180` に一致 |
+| 要求終端 `0x1FB1100` | `0x1FCB100`（ゲーム要求のみ）/ `0x1FCB180`（`nb` 基準） | 加算誤り。かつ `nb` を使わない計算は memalign の `+0x40` を落としている |
+| 案 B の余裕 `0x4EF00` | `0x34E80` | `0x2000000 - 0x1FB1100` の計算で、要求終端の誤りと `nb` 無視が重なっていた |
+
+### 前提と未確認点（数値の信頼範囲）
+
+- 前提 1: 要求 1 が `0x39B100` に `prefixSize = 0` で配置された。base が 16 倍数であることからコード上成立するが、移植側のブロック配置ログは未取得。
+- 前提 2: 要求 2 の時点で要求 1 のブロックが occupied。失敗した事実から逆算すれば成立する（free になって coalesce していれば 0x1B64F00 が戻り 24 MB は収まる）。
+- 未確認: 要求 1 / 2 以外の `guestMalloc` 呼び出し（`calloc` 系スタブや他の確保）が同一プールから先に領域を消費していた可能性。その場合不足量は `0xCB180` より大きい。**`0xCB180` は下限**。
+- 未確認: memalign の `+0x40` が常に一定か（alignment 依存）。`[r010:arena]` の align が 0x20 以外の経路があれば `nb` が増える。
+- したがって「0x2000000 で収まる」も上記の未確認点が同じ方向にずれた場合は成立しない。案 B の検証では移植側のブロック状態（`m_guestHeapBlocks` の内容と `allocEnd`）を実測して `0xCB180` / `0x34E80` を実測値へ置き換える必要がある。

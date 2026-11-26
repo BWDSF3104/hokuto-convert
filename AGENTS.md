@@ -47,9 +47,10 @@ PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉�
 - 連鎖: `sub_001CEC50`（`0x1231d4` から呼ばれる）→ `func_11F530(0x3E0)` = `func_11F210(0x3E0, 0x20)` が 0 を返す → `gp-0x7BB0`（`0x2FC4C0`）へ NULL 検査なしで保存 → `sub_00122F10 → func_1CE770`（dirty flush）が NULL manager の `+0xDC` / `+0xE0` を読み `rec=0x380` を得る → `sub_001CDD40` に `-1` 終端検査がなく `idx=0` で循環。
 - `func_11F210` の失敗条件: **free list head `[0x3088EC] == 0`**（`0x11f278`）。実測 `freeHead=0x0` / `freeCount=1` / `used=0x0`。
 - free list が空の理由: **arena base `[0x3088D0] == 0`**。`func_11F570` の arena 要求 `0x1700000` が `func_28FF40 → func_119830 → func_119858 → func_119CB8(nb=0x1700040)` で 0 を返した。
-- guest dlmalloc は `sys_alloc`（`func_119A60`）→ `func_11C270` → `sbrk`（`func_102E60`）へ**到達していない**（run30〜run33 で 0 件）。
-- 移植側の不一致: `SetupHeap(0x39B100, 0xFFFFFFFF)` に対し `kDefaultGuestHeapEnd = 0x1F00000` 固定。ゲームの要求終端は `0x39B100 + 0x530000 + 0x1700000 = 0x1FB1100` で **0xB1100 不足**。PS2 本来の 32 MB（`0x2000000`）なら収まる。
-- 未確定: dlmalloc が `sys_alloc` 前に 0 を返す内部分岐。次観測は `[0x2C81E0]`（top）・`[0x2C81DC]`（top size）・`func_11A7C0` 到達。
+- **直接原因（2026-11-27 確定）**: ゲスト dlmalloc `malloc`（`0x119CB8`）と `sys_alloc`（`0x119A60`）はビルド済み生成物で命令列ではなく **PS2Recomp のホスト側スタブ**（`ps2_stubs::malloc_r` / `ps2_stubs::malloc_extend_top`）に差し替えられている。`scratch/vendor/PS2Recomp/ps2xRuntime/src/runner/ps2_recompiled_functions.cpp:101350`。したがってゲストの `sys_alloc → hbrk → sbrk → syscall EndOfHeap` 経路は一度も実行されない（run34 / run35 で 0 件、malloc アドレス範囲 0x119CB8..0x11A3A0 からの dispatch **0 件**、dlmalloc の top / top size / binmap / sbrk cursor は失敗前後で不変）。
+- 確保を実際に行うのは移植側 `PS2Runtime::allocateGuestBlockLocked`（既存空きブロックの分割のみ・拡張なし）。移植側 heap 領域は初回確保時に `0x39B100 .. 0x1F00000`（`kGuestHeapHardLimit = 0x01F00000`）。5.3 MB 要求は成功し 24 MB 要求は空き不足で 0。
+- 移植側の不一致: `SetupHeap(0x39B100, 0xFFFFFFFF)` に対し `kDefaultGuestHeapEnd = 0x1F00000` 固定。PS2 本来の 32 MB（`0x2000000`）なら収まるが、要求合計と実測の不足量は `docs/ai/decisions/2026-11-27-r010-malloc-stub-guest-heap-ceiling.md` の検証値を参照（単純計算値の独り歩きを避ける）。
+- 修正候補（**ユーザー判断待ち・未実施**）: 案 A スタブ解除 / 案 B 上限 0x2000000 / 案 C 却下。単独検証手順は同 decisions §7・§8。
 
 ### 必須住所
 
@@ -60,11 +61,11 @@ PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉�
 | game allocator 制御 block | `0x3088D0` base / `0x3088D4` end / `0x3088D8` size / `0x3088DC` used / `0x3088E8,EC,F0` free list `{tail,head,count}` / `0x3088F4,F8,FC` used list |
 | game allocator 関数 | `func_11F210`（確保）/ `func_11F530`（= `func_11F210(size, 0x20)`）/ `func_11F570`（初期化・要求 `0x1700000`）/ `func_11F540`（破棄）/ `func_11EB00`（残容量） |
 | dlmalloc state | `0x2C7ED8`。bins base `0x2C81D8`。**top = `[0x2C81E0]`**・top size = `[top+4] & ~3`。self 参照 `[0x2C81C8] = 0x2C7ED8`。`0x2C81CC` は top ではない |
-| dlmalloc 関数 | malloc `func_119CB8` / memalign `func_119858` / wrapper `func_119830` / sys_alloc `func_119A60` / hbrk `func_11C270` / sbrk `func_102E60` |
+| dlmalloc 関数 | malloc `func_119CB8`（0x119CB8..0x11A3A0）/ memalign `func_1196E0`（0x1196E0..0x119A08。`0x119830` / `0x119858` はその内部 PC）/ sys_alloc `func_119A60` / lock `func_11A7C0` / unlock `func_11A818` / hbrk `func_11C270` / sbrk `func_102E60`。**malloc と sys_alloc は実ビルドではスタブ化されている** |
 | sbrk cursor | `[0x2C4B0C]` = `0x39B100`（ELF 静的値） |
 | syscall wrapper | `0x3D SetupHeap` = `func_1026E0@0x102734`（起動時は `sub_00100008@0x1001e4`）/ `0x3E EndOfHeap` = `func_102740@0x102744` |
 | record manager | slot `gp-0x7BB0` = `0x2FC4C0`。record 236 bytes。`sub_001CE6D0(idx) = pool + idx*236`。link `+0x5E` parent / `+0x60` first child / `+0x62` next sibling |
-| 移植側 heap 上限 | `kDefaultGuestHeapEnd = 0x1F00000`（`scratch/vendor/PS2Recomp/ps2xRuntime/src/lib/Kernel/Syscalls/System.cpp:575-587`）。`EndOfHeap` は `guestHeapLimit()` を返す |
+| 移植側 heap 上限 | `kDefaultGuestHeapEnd = 0x1F00000`（`scratch/vendor/PS2Recomp/ps2xRuntime/src/lib/Kernel/Syscalls/System.cpp:575,615`）かつ `kGuestHeapHardLimit = 0x01F00000`（`ps2_runtime.cpp:97`）。`EndOfHeap` は `guestHeapLimit()` を返す。`configureGuestHeap` は end を base と同じ値に初期化し、実際の単一ブロックは初回 `guestMalloc` の `ensureGuestHeapInitializedLocked` で作られる |
 | 初期化順序（変更禁止） | `sub_00123020`: `0x1230b4` heap init → `0x1230ec` request init → `0x123120` retry loop → `0x1231d4` record manager |
 
 ### 禁止事項（この調査）
@@ -150,8 +151,9 @@ python tools/analysis/agents_pointer_check.py
   - `docs/ai/tasks/2026-11-26-r007-atomiswave-comparison.md`
   - `docs/ai/tasks/2026-11-26-r008-hd-patch-analysis.md`
   - `docs/ai/tasks/2026-11-26-r009-ggpo-determinism.md`
-  - `docs/ai/tasks/2026-11-26-r010-architecture-decision.md`
   - `docs/ai/tasks/2026-11-26-ghidra-ee-analysis-env.md`
+  - `docs/ai/tasks/2026-11-26-r010-architecture-decision.md`（Status 完了・新タスクに supersede。8 箇所から参照されるため archive へ移さず現パスで参照を維持する）
+  - `docs/ai/tasks/2026-11-27-r010-heap-dlmalloc-ghidra.md`（R010 直接原因確定。旧 r010-architecture-decision タスクを supersede）
   - 完了済みは `docs/ai/tasks/archive/`（現在 0 件）。Status / Next Action の更新は canonical `task_manager`（`docs/ai/current-task.tsv` を直接編集しない）
 - 統合結果と方式選定: `docs/RESEARCH_RESULTS.md`（§10 未確定事項・§11 次の実行に必要なもの）。開発仕様: `docs/PROJECT_SPEC.md`。基本設計: `docs/BASIC_DESIGN.md`。暫定アーキテクチャ: `docs/ARCHITECTURE.md` と `docs/ai/architecture.md`。
 - 解析結果は「確定（一次情報・実測で確認）」「推測（未確認）」を明示的に区別する。未解析値を仮の数値で埋めて完成扱いしない。分離の実例: `docs/GAME_MECHANICS.md`、`docs/RESEARCH_RESULTS.md` §10、`docs/ai/decisions/2026-11-26-osdsrc-payload-copy-base-static-policy.md`。
@@ -164,13 +166,14 @@ python tools/analysis/agents_pointer_check.py
   - `docs/ai/known-issues/KI-20261126-05-ps2recomp-tests-msvc-build-failure.md`
   - `docs/ai/known-issues/KI-20261126-06-ps2recomp-output-worker-queue-error.md`
   - `docs/ai/known-issues/KI-20261126-07-ps2entryrunner-boot-reaches-tick-130.md`
-  - `docs/ai/known-issues/KI-20261126-08-ps2entryrunner-return-target-zero.md`
+  - `docs/ai/known-issues/KI-20261126-08-ps2entryrunner-return-target-zero.md`（Resolved: callback / syscall stub の正常 sentinel。blocker ではない）
   - `docs/ai/known-issues/KI-20261126-09-missing-function-report-cap-hides-callback-sentinel-volume.md`
   - `docs/ai/known-issues/KI-20261126-10-syscall-v1-unresolved-values.md`
   - `docs/ai/known-issues/KI-20261126-11-osdsrc-payload-copy-base-j-target.md`
   - `docs/ai/known-issues/KI-20261126-12-analyzer-jump-tables-pad-stub-misclassification.md`
   - `docs/ai/known-issues/KI-20261126-13-ps2entryrunner-chain-walk-hang.md`
   - `docs/ai/known-issues/KI-20261126-14-port-heap-limit-0x1f00000-below-game-demand.md`
+  - `docs/ai/known-issues/KI-20261127-15-guest-dlmalloc-replaced-by-host-stubs.md`（R010 heap 失敗の直接原因）
   - 解決済みは `docs/ai/known-issues/archive/`（現在 0 件）
 - `docs/ai/reference/` の正典一覧:
   - `docs/ai/reference/external-input-paths.md`（ISO・BIOS 待受パス）
@@ -211,7 +214,8 @@ python tools/analysis/agents_pointer_check.py
 | 恒久ルール（scratch patch・診断コード・スクリプト置き場） | `docs/ai/rules/ps2recomp-scratch-and-diagnostics.md` |
 | 恒久ルール（正典ポインタ・archive 対象） | `docs/ai/rules/canonical-pointer-rule.md` |
 | 恒久ルール（PCSX2 CPU-only・ビルド待機禁止・実コマンド） | `docs/ai/rules/pcsx2-cpu-only-and-build-monitoring.md` |
-| 原因分類（A〜G）・修正案・影響範囲・回帰リスク・検証手順 | `docs/ai/decisions/2026-11-26-r010-heap-alloc-failure-cause.md` |
+| 原因分類（A〜G）・修正案・影響範囲・回帰リスク・検証手順 | `docs/ai/decisions/2026-11-26-r010-heap-alloc-failure-cause.md`（2026-11-26 時点の分類） |
+| **直接原因（スタブ化と移植側ブロック不足）・案 A/B/C・単独検証手順** | `docs/ai/decisions/2026-11-27-r010-malloc-stub-guest-heap-ceiling.md` |
 | 研究全体の統合結果と次の実行項目 | `docs/RESEARCH_RESULTS.md` §10・§11、`docs/ai/architecture.md` §「実行時の heap / allocator 層」 |
 | 未解決一覧（優先度付き） | `docs/ai/backlog.md` P0 |
 | 恒久スクリプト | `tools/analysis/`（実パス 8 本の一覧は本ファイル §「記録の規約」） |
@@ -222,11 +226,12 @@ python tools/analysis/agents_pointer_check.py
 |---|---|
 | hang の連鎖の未解決状態 | `docs/ai/known-issues/KI-20261126-13-ps2entryrunner-chain-walk-hang.md` |
 | 移植側 heap 上限不一致の未解決状態 | `docs/ai/known-issues/KI-20261126-14-port-heap-limit-0x1f00000-below-game-demand.md` |
-| R010 の Status / Next Action（`task_manager update` で更新） | `docs/ai/tasks/2026-11-26-r010-architecture-decision.md` |
+| ゲスト dlmalloc スタブ化の未解決状態（直接原因） | `docs/ai/known-issues/KI-20261127-15-guest-dlmalloc-replaced-by-host-stubs.md` |
+| R010 の Status / Next Action（`task_manager update` で更新） | `docs/ai/tasks/2026-11-27-r010-heap-dlmalloc-ghidra.md`（現行）。旧 `docs/ai/tasks/2026-11-26-r010-architecture-decision.md` は archive 済み |
 | 研究全体の Status / Next Action | `docs/ai/tasks/2026-11-26-hokuto-research-phase.md`・`docs/ai/current-task.tsv` |
 
 - 診断コードの置き場: `scratch/vendor/PS2Recomp/ps2xRuntime/src/lib/ps2_runtime.cpp` の `dispatchGuestBranch` 内観測専用ブロック。**scratch 内のみ・git 管理外**。機能コード・guest 生成物・ELF/IRX は変更しない。運用規則は `docs/ai/rules/ps2recomp-scratch-and-diagnostics.md`。
-- 診断ログ・ビルドログ（`scratch/ps2EntryRunner_run*.txt`・`scratch/build_r010_*.log`）は一時成果物。必要な抜粋は `docs/ai/reference/guest-heap-allocator-layout.md` と `docs/ai/decisions/2026-11-26-r010-heap-alloc-failure-cause.md` へ転記済み。ログファイル自体を根拠にしない。
+- 診断ログ・ビルドログ（`scratch/ps2EntryRunner_run*.txt`・`scratch/build_r010_*.log`）は一時成果物。必要な抜粋は `docs/ai/reference/guest-heap-allocator-layout.md` と `docs/ai/decisions/2026-11-27-r010-malloc-stub-guest-heap-ceiling.md` へ転記済み。ログファイル自体を根拠にしない。
 - 観測専用タグと対象住所の一覧は `docs/ai/reference/guest-heap-allocator-layout.md` §7。dlmalloc の top は `[0x2C81E0]`（`0x2C81CC` ではない）。
 - この調査で禁止しているもの: heap 容量を根拠なく増やす、初期化順序の変更、callback 強制実行、`sub_001CDD40` の loop 回避だけ、NULL manager を仮オブジェクトで埋める、allocator / runtime の大規模改修、生成済み guest コードの変更。修正実施は `docs/ai/decisions/2026-11-26-r010-heap-alloc-failure-cause.md` に対するユーザー判断後。
 

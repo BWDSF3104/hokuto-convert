@@ -92,7 +92,7 @@ PS2Recomp 経路の blocker は KI-20261126-02 に列挙。Phase 08 の 5 試験
 
 | 項目 | 状態 |
 |---|---|
-| PS2Recomp の対象ゲーム対応率 | L1 decode failures 0。8 関数除外後 unhandled 0。L2 `ps2x_tests` 523/523。L3 は boot/IOP/GS/CD 検索到達。残存 blocker は 2 件: (1) `guest-branch Return target=0x0`（KI-20261126-08）、(2) **heap 確保失敗による record manager 未生成**（KI-20261126-13 / KI-20261126-14。guest dlmalloc が `nb=0x1700040` で `sys_alloc` 前に 0 を返し、移植側 heap 上限 `0x1F00000` はゲーム要求終端 `0x1FB1100` に不足。住所正典 `docs/ai/reference/guest-heap-allocator-layout.md`） |
+| PS2Recomp の対象ゲーム対応率 | L1 decode failures 0。8 関数除外後 unhandled 0。L2 `ps2x_tests` 523/523。L3 は boot/IOP/GS/CD 検索到達。残存 blocker は 1 件: **heap 確保失敗による record manager 未生成**（KI-20261126-13 / KI-20261126-14 / KI-20261127-15。直接原因はゲスト dlmalloc `malloc` `0x119CB8` と `sys_alloc` `0x119A60` が `ps2_stubs::malloc_r` / `malloc_extend_top` へ差し替えられ、ゲストの `sbrk` / syscall `EndOfHeap` が一度も実行されないまま移植側 `allocateGuestBlockLocked` の空きブロック不足で 0 を返すこと。住所正典 `docs/ai/reference/guest-heap-allocator-layout.md` §10、原因資料 `docs/ai/decisions/2026-11-27-r010-malloc-stub-guest-heap-ceiling.md`）。`guest-branch Return target=0x0`（KI-20261126-08）は callback / syscall stub の正常 sentinel として解決済みで blocker ではない |
 | ISO 内独自圧縮形式 | `FARC` 索引と nested `FARC` を確認。圧縮有無は未確定 |
 | PS2 版と AC 版のコード／データ共通性 | 未検証（Demul 比較必要） |
 | 素材抽出可能性 | 索引と一部ヘッダを解析済み。完全抽出仕様は未確定 |
@@ -103,7 +103,7 @@ PS2Recomp 経路の blocker は KI-20261126-02 に列挙。Phase 08 の 5 試験
 
 ## 11. 次の実行に必要なもの
 
-1. **R010 G1 blocker の heap 確保失敗を解消する。** 次観測は guest dlmalloc の top `[0x2C81E0]`・top size `[0x2C81DC]`・`func_11A7C0` 到達。修正候補（移植側 `SetupHeap` の上限を `PS2_RAM_SIZE` 基準へ）の実効性は `docs/ai/decisions/2026-11-26-r010-heap-alloc-failure-cause.md` の検証手順で確認し、実施は別途判断する。住所正典: `docs/ai/reference/guest-heap-allocator-layout.md`。
+1. **R010 G1 blocker の heap 確保失敗: 原因は確定済みで、修正の選択がユーザー判断待ち。** 直接原因はゲスト dlmalloc のスタブ化（`KI-20261127-15`）。候補は案 A（スタブ解除）／案 B（移植側上限を 0x2000000 へ）で、単独検証手順を `docs/ai/decisions/2026-11-27-r010-malloc-stub-guest-heap-ceiling.md` §7・§8 に記録した。住所正典: `docs/ai/reference/guest-heap-allocator-layout.md` §10。
 2. R004 の 192 件 `unresolved JR/JALR` と除外候補 8 関数の境界を解析し、PS2Recomp TOML の `jump_tables` / `entry_points` / `patches` で正規化できるか確定する。
 3. R003 の Ghidra/Capstone 解析で SCE 呼び出し・syscall 番号・関数境界を確定する。PS2Recomp 生成コードの `handleSyscall` 168 件はすべて code `0x0000` で出力されており、静的復元は未解決（ps2sdk 照合で sema/SIF/event flag 群は確定済み。未解決は `-0x54` のみ）。
 4. R006 の修正済み `VAGp` scan を基に `GISE` / `GIBM` audio sample 対応と container/data_size 境界を確定し、`PALH` / `TEXH` / `GIBM` / `414e4d48` の field 意味を確定して抽出・再エンコード仕様を作る。

@@ -2,9 +2,9 @@
 
 ## P0 (Critical)
 
-- [ ] **R010 G1 blocker の heap 確保失敗を解消する。** 現状: guest dlmalloc（`func_119CB8`）が `nb=0x1700040` で `sys_alloc` 前に 0 を返し、arena base `[0x3088D0]=0` → record manager 未生成。次観測: `[0x2C81E0]` top / `[0x2C81DC]` top size / `func_11A7C0` 到達。参照: `reference/guest-heap-allocator-layout.md`、`decisions/2026-11-26-r010-heap-alloc-failure-cause.md`、`known-issues/KI-20261126-13`、`known-issues/KI-20261126-14`
-- [ ] 移植側 heap 上限 `kDefaultGuestHeapEnd = 0x1F00000` を `PS2_RAM_SIZE` 基準へ変える修正案の実効性検証（KI-20261126-14）。修正は判断後に実施
-- [ ] 残存 `guest-branch Return target=0x0`（KI-20261126-08）の解消
+- [ ] **R010 G1 blocker の heap 確保失敗を解消する。** 直接原因は確定済み: ゲスト dlmalloc `malloc`（`0x119CB8`）と `sys_alloc`（`0x119A60`）がビルド済み生成物で `ps2_stubs::malloc_r` / `malloc_extend_top` に差し替えられており、ゲストの `sbrk` / `EndOfHeap` 経路が一度も実行されないまま移植側 `allocateGuestBlockLocked` の空きブロック不足で 0 になっている。参照: `reference/guest-heap-allocator-layout.md` §10、`decisions/2026-11-27-r010-malloc-stub-guest-heap-ceiling.md`、`known-issues/KI-20261127-15`、`known-issues/KI-20261126-13`、`known-issues/KI-20261126-14`
+- [ ] 案 B（移植側 heap 上限 `kGuestHeapHardLimit` / `kDefaultGuestHeapEnd` を 0x2000000 へ）と案 A（スタブ解除）の単独検証。**実装はユーザー判断待ち**（`decisions/2026-11-27-r010-malloc-stub-guest-heap-ceiling.md` §7）
+- [x] 残存 `guest-branch Return target=0x0`（KI-20261126-08）— callback / syscall stub の正常 sentinel として分類済み。blocker ではない（診断ログ上限の問題のみ `KI-20261126-09`）
 - [x] ユーザーの ISO パス受領 → R002 完了、R003 一部完了、R004 L1 完了、R006 FARC/PALH/TEXH/VAGp sample 解析完了。参照: `docs/ai/reference/external-input-paths.md`
 - [ ] R006 の `GIBM` 非 audio 形式を確定する。
 - [ ] PCSX2 の導入とバージョン記録 → R005 のアドレス実測・R009 の状態保存一致性試験（G4）

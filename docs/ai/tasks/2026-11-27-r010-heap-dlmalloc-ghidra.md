@@ -21,8 +21,8 @@
   直前には `ps2_stubs::malloc_extend_top`（0x119A60 相当）も同じ形。隣接する `mbtowc_r` / `memchr` / `memcmp` / `memcpy` / `memmove` もスタブ。
 - `ps2_stubs::malloc_r` は `runtime->guestMalloc(size)` を呼ぶだけ（`Kernel/Stubs/Compatibility.cpp:58-63`）。`malloc_extend_top` は常に 0 を返す（同 65-69）。
 - `PS2Runtime::allocateGuestBlockLocked`（`ps2_runtime.cpp:2187`）は `m_guestHeapBlocks` の空きブロックからしか確保しない。上限は `kGuestHeapHardLimit = 0x01F00000`（`ps2_runtime.cpp:97`）で `clampGuestHeapLimit` が clamp する。
-- 実測 `[SetupHeap] base=0x39b100 alignedBase=0x39b100 size=0xffffffff runtimeBase=0x39b100 runtimeEnd=0x39b100`（run34:50）。初回 `guestMalloc` 時に `ensureGuestHeapInitializedLocked` → `clampGuestHeapLimit(0)` = 0x1F00000 で単一ブロック `0x39B100..0x1F00000` = **0x1B64EF0（28.8 MB）** になる。
-- ゲームの要求合計 `0x530040 + 0x1700040 = 0x1C30080`（29.4 MB）> 0x1B64EF0。5.3 MB 確保後の最大空きは 24 MB 要求に不足（**約 0xCB190 不足**）→ `allocateGuestBlockLocked` が 0 を返す。
+- 実測 `[SetupHeap] base=0x39b100 alignedBase=0x39b100 size=0xffffffff runtimeBase=0x39b100 runtimeEnd=0x39b100`（run34:50）。初回 `guestMalloc` 時に `ensureGuestHeapInitializedLocked` → `clampGuestHeapLimit(0)` = 0x1F00000 で単一ブロック `0x39B100..0x1F00000` = **0x1B64F00** になる。
+- ゲームの確保要求合計 `0x530040 + 0x1700040 = 0x1C30080` > 0x1B64F00。5.3 MB 確保後の最大空き 0x1634EC0 は 24 MB 要求 0x1700040 に **0xCB180 不足** → `allocateGuestBlockLocked` が 0 を返す。値の導出と前提は `docs/ai/decisions/2026-11-27-r010-malloc-stub-guest-heap-ceiling.md` §9。
 
 ### 実行時証拠（run34 / run35）
 
@@ -43,12 +43,12 @@
 
 ### 背景要因（直接原因とは別に存在する欠陥）
 
-移植側は `SetupHeap` で `kDefaultGuestHeapEnd = 0x01F00000` を使い、`kGuestHeapHardLimit` も 0x1F00000。PS2 実機の heap 終端（32 MB = 0x2000000）より 0x100000 小さい。ゲームの要求終端 `0x39B100 + 0x530000 + 0x1700000 = 0x1FB1100` を収容できない。ただし今回の実行ではゲストの `sbrk` / `EndOfHeap` が一度も呼ばれていないため、この上限は**スタブ経由の確保経路上の 2 番目の欠陥**であり、直接トリガーはスタブ化＋ブロック不足。
+移植側は `SetupHeap` で `kDefaultGuestHeapEnd = 0x01F00000` を使い、`kGuestHeapHardLimit` も 0x1F00000。PS2 実機の heap 終端（32 MB = 0x2000000）より 0x100000 小さい。ゲームの要求終端（memalign オーバーヘッド込み）`0x1FCB180` を収容できない。ただし今回の実行ではゲストの `sbrk` / `EndOfHeap` が一度も呼ばれていないため、この上限は**スタブ経由の確保経路上の 2 番目の欠陥**であり、直接トリガーはスタブ化＋ブロック不足。
 
 ### 修正案（未実施・判断待ち）
 
 1. `ps2_stubs::malloc_r` 経由の確保をやめ、ゲスト dlmalloc 本体（0x119CB8 / 0x119A60 / 0x11C270 / 0x102E60）を実際に再コンパイルされた命令列で実行させる（スタブ対応表から該当アドレスを除外）。ゲスト自身の `sbrk` → `EndOfHeap` 経路が復旧する。
-2. 移植側上限を PS2 実機値へ引き上げる: `kGuestHeapHardLimit` と `SetupHeap` / `EndOfHeap` の `kDefaultGuestHeapEnd` を 0x2000000 に。要求終端 0x1FB1100 が収まる（余裕 0x4EF00）。
+2. 移植側上限を PS2 実機値へ引き上げる: `kGuestHeapHardLimit` と `SetupHeap` / `EndOfHeap` の `kDefaultGuestHeapEnd` を 0x2000000 に。要求終端 0x1FCB180 が 0x34E80 の余裕で収まる（§9 検証値）。
 3. 1 と 2 は独立。1 のみでは `sbrk` の上限チェックが 0x1F00000 のままなら同じ要求で失敗する可能性が高く、2 のみではスタブのホスト確保が 32 MB 超要求で再び失敗しうる。両方が必要かどうかは追加検証で確定する。
 
 副作用リスク: 32 MB 前提のゲストコードは RDRAM 残りの使用可能領域を減らす。`guestFree` / `guestMalloc` のブロック分割と既存の `0x182327C` target-candidate 監視、Phase06 / GGPO 側の確保順序への影響を確認する必要がある。

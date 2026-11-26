@@ -19,7 +19,7 @@ R010 の record manager 生成で `func_11F210(0x3E0, 0x20)` が失敗する。a
 - 隣接する `mbtowc_r` / `memchr` / `memcmp` / `memcpy` / `memmove` もスタブ
 - `ps2_stubs::malloc_r` は `PS2Runtime::guestMalloc(size)` を呼ぶだけ（`Kernel/Stubs/Compatibility.cpp:58-63`）
 - `allocateGuestBlockLocked`（`ps2_runtime.cpp:2187`）は `m_guestHeapBlocks` の既存空きから分割するだけで拡張しない。上限は `kGuestHeapHardLimit = 0x01F00000`（`ps2_runtime.cpp:97`）
-- 移植側 heap 領域は `0x39B100..0x1F00000` = 0x1B64EF0。ゲーム要求合計 0x530040 + 0x1700040 = 0x1C30080 で **0xCB190 不足**
+- 移植側 heap 領域は `0x39B100..0x1F00000` = 0x1B64F00。ゲームの確保要求合計 0x530040 + 0x1700040 = 0x1C30080 で **0xCB180 不足**（導出は `docs/ai/decisions/2026-11-27-r010-malloc-stub-guest-heap-ceiling.md` §9）
 
 ## 証拠
 
