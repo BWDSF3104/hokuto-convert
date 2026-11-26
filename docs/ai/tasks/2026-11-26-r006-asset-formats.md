@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: R006 SIF RPC async IO 経路を docs/static で特定済み。0x299xxx/0x29Axxx/0x29Bxxx は EE 側 sceSifCallRpc async IO (cid 0x80011301/0x80011303, packet 0x360280, entry block 0x35D700)。次は sub_002988D0 caller を辿り (category, entry) と hk_i.idx 18 category / 749 entry の対応、packet field と 0x2E70C0 byte table の意味を docs/static で追跡。runtime 変更は不要。
+**Next Action**: RPC 初期化 (func_106650=sceSifSetRpcQueue 候補, cid 0x80011300/0x8001131C/0x8001131E)、entry block 0x35D700 布局、func_11A548=memcpy を確定。0x35D700 は hk_i.idx 18 category 対応表でないと否証。次は hk_i.idx category/entry を読む経路と packet 0x360280 field を IOP 側 IRX と照合。runtime 変更は不要。
 
 ## 意図 / 背景
 
@@ -179,6 +179,28 @@
 - `sub_00298C10` は IO 初期化/フラッシュ候補。`func_298FC8` が 1 になるまで待ち、`func_29A1C0` が 1 になるまで待ち、category 0..1 で `func_298EE0` / `func_298D60` を呼び、`0x35D70C` / `0x35D710` を 0 にし、`func_298CD0` を呼び、category 0..1 で `func_298B60(cat, 0)` を呼ぶ。
 - 現在の解釈: 0x299xxx / 0x29Axxx / 0x29Bxxx family は EE 側 SIF RPC async IO subsystem として説明できる。adjacent pair table `0x2e4020` の consumer chain はこの IO/allocator 側へ接続するため、pair table を `hk_b.bin` GIBM entry size 表と同一視する仮説は支持されない。asset 単位の読み出しは entry block table `0x35D700` + RPC request packet `0x360280` + IOP 側 handler（cid `0x80011301` / `0x80011303`）側で決まる。
 - 次の docs/static 検証: `sub_002988D0` の caller を辿って (category, entry) が `hk_i.idx` の 18 category / 749 entry と対応するかを確認する。request packet `0x360280` の field 意味（flags / LBA / sector count / dest）と `0x2E70C0` byte table の意味を docs/static で確定する。runtime 変更は不要。
+
+### R006 RPC 初期化・entry block 布局・module IRX 表の docs/static 特定（2026-11-26）
+
+- `sub_00298FC8` は RPC 初期化候補。`0x2E70F0` flag が 1 なら即 return。`func_105EA8(0)` 後に `0x360A40 = 0`。
+- `func_106650($a0=rpc queue struct, $a1=id, $a2=0)` を `0x360180 / 0x80011300`、`0x3601D0 / 0x8001131C`、`0x3601F8 + k*0x28 / 0x8001131E + k`（k=0..1）で呼ぶ。`sceSifSetRpcQueue(struct*, server_id)` 候補。各呼び出し後に queue struct `+0x24` が 0 でなければ retry loop へ戻る。
+- 完了後 `func_102760` CreateSema を `{init=1, max=0x7F}` で呼び、sema id を `0x360A40` へ保存。`0x360A00..0x360A3C` の 16 words を 0 でクリアし、`func_299310(0x360980)` を呼んで `0x2E70F0 = 1` を立てる。
+- `sub_00299268` は RPC 終了候補。flag 0 なら return、flag を 0 にし、`0x360A40 >= 0` なら `func_102770` DeleteSema。
+- `sub_002992B0` は RPC 1 候補。`func_106830($a0=0x360180, $a1=0x80011305, $a2=0, $a3=0x360280, $t0=0x90, $t1=0x360280, $t2=0x90, $t3=0)` を呼び、成功時 `*(0x360284)` を返す。
+- `func_106830` の引数順は libsd `sceSifCallRpc(rpc*, cid, flags, sendbuf, sendsize, recvbuf, recvsize, sifcmd_arg, notified)` と一致。使用 client id は `0x80011301`（`sub_00299380`）、`0x80011303`（`sub_00299570`）、`0x80011305`（`sub_002992B0`）。`func_105C30` は `func_105AF8` へ引数を並べ替えて渡す薄い wrapper。
+- `func_11A548($a0=dst, $a1=src, $a2=len)` は memcpy 候補（16/8/1 byte copy loop、返り値 dst）。
+- entry block base は `0x35D700 + (category + entry) * 656`。`sub_00298D60(category, entry)` による layout:
+  - `+0x54 / +0x58 / +0x5C = 0`、`+0x60 = -1`（handle）
+  - `+0x64..+0xE3` = `func_298A70` 経由で `0x2E6FC0` から 0x80 bytes copy
+  - `+0xE4 + i*12`（i=0..31）に 12-byte record。`sub_00298AC0(cat, entry, i, 0xF, 3)` は base `0x35D7E4` に `u16 = 0xF`、`0x35D7E6` に `u16 = 3`、`0x35D7E8` に `u32 = 0`、`0x35D7EC` に `u32 = 0` を書く
+  - `+0x264..+0x26B = 5F 20` x4、`+0x26C..+0x277 = FF 00` x6
+  - `+0x284` = request object（`+0 = 2`、`+4 = 0`、`+8 = entry`、`+0xC = 0`、`+0x10 = 0`）
+- `sub_00298EE0(category, entry)` は `func_11A548(block+0x14, 0x2E70C0, 0x20)` で 32-byte template を copy し、`block+0x34 = 0`、`block+0x38 = -1`、`block+0x3C..+0x44 = 0`、`block+0x4C = 0`、`block+0x50 = 0` を書く。
+- `sub_002988D0` 末尾の `func_11A548(block+0x14, 0x366E40 + (cat+ent)*640, 0x20)` は、読み出し完了後の 32-byte 結果を entry block へ書き戻す方向の copy。
+- caller 範囲の実測: `func_298B60` / `func_2988D0` / `func_298D60` / `func_298EE0` の caller は `sub_00298C10` と `sub_00298890` だけ。両者とも `category 0..1`・`entry 0` のみを使用する。したがって `0x35D700` table は `hk_i.idx` の 18 category / 749 entry 対応表ではない。前 bullet の「(category, entry) ↔ hk_i.idx 18 category」検証候補は否証された。
+- module.pak の IRX 分割表は runtime 実測で確定: `scratch\ps2EntryRunner_run26.txt` の `sceSifSetDma:DESC` が `src=0x39b100 size=0x1470`、`src=0x39c570 size=0x3d30`、`src=0x3a02a0 size=0x2c20` を使用。`0x39c570 - 0x39b100 = 0x1470`、`0x3a02a0 - 0x39b100 = 0x51a0` は `scratch\hk_module_pak_elf_offsets.txt` の ELF offset `0x1470` / `0x51a0` と一致。adjacent pair table `0x2e4020` の値（`0x1800`、`0x4000`、`0x11000` 等）はこの IRX 表とも一致せず、pair table の意味は未解決のまま。
+- 現在の解釈: EE 側 RPC 層（queue `0x360180` / `0x3601D0` / `0x3601F8`、sema `0x360A40`、packet `0x360280`、status 16 words `0x360A00`）と entry block table `0x35D700` の構造は確定できた。`hk_i.idx` の 749 entry を RPC 要求へ変換する経路は未特定。runtime 変更は行っていない。
+- 次の docs/static 検証: `hk_i.idx` の category/entry を読むコード経路（`sceCdSearchFile` 周辺と `0x35D700` 以外の asset 索引 table）を特定する。request packet `0x360280` の 0x90-byte field 意味を IOP 側 handler（module.pak 内 IRX）と照合する。
 
 ### 実測（全 entry magic 集計・2026-11-26）
 
@@ -365,6 +387,9 @@
 - `docs\ai\tmp\r006_dump_func_disasm.py` で generated code から対象関数の disasm comment 列を抽出。合格: `scratch\r006_dump_func_disasm.txt` に `sub_00299380` / `sub_00299570` / `sub_0029A1C0` / `sub_0029A268` / `sub_0029A790` / `sub_0029A808` / `sub_0029B340` / `sub_0029B4A0` / `sub_00106830` / `sub_00103058` / `sub_0010C9A0` / `sub_0010C9F0` / `sub_0027F780` / `sub_00298B60` / `sub_002988D0` / `sub_00298C10` / `sub_0029A3C8` の命令列を保存。
 - `docs\ai\tmp\r006_callers.py` で `jal func_X` / `j func_X` を逆引き。合格: `scratch\r006_callers.txt` に `func_299380` caller 1 件、`func_299570` caller 1 件、`func_29A268` caller 1 件、`func_29A808` caller 4 件、`func_29B340` caller 8 件、`func_29B4A0` caller 6 件、`func_298B60` caller 1 件、`func_27F780` caller 1 件を保存。
 - `rg "FAST_WRITE32\(0x3649|FAST_WRITE32\(0x364A"` で `ps2recomp_out_skip` 内の folded write を検索。合格: 0x3649xx への write は `sub_0029B340` / `sub_0029B4A0` の `0x364900` / `0x364904` だけと確認。失敗点: 0x360980 / 0x360A00 への absolute write は generated code に存在しない（staging 側は allocator 側の queue 配下のため）。
+- `docs\ai\tmp\r006_dump_func_disasm.py` で `sub_00298FC8` / `sub_00299268` / `sub_002992B0` / `sub_00298D60` / `sub_00298EE0` / `sub_00298CD0` / `sub_00298A70` / `sub_00298AC0` / `sub_00298890` / `sub_0011A548` / `sub_00105C30` の命令列を抽出。合格: `scratch\r006_dump_func_disasm.txt` に RPC 初期化・終了・memcpy・entry block 構築の命令列を保存。
+- `docs\ai\tmp\r006_callers.py` で `func_2988D0` caller 1 件（`sub_00298890`）、`func_298B60` / `func_298D60` / `func_298EE0` / `func_298CD0` / `func_298FC8` caller 各 1 件（`sub_00298C10`）を確定。合格: `scratch\r006_callers.txt` に category 0..1・entry 0 のみを使用する呼び出し元を保存。
+- `ps2EntryRunner.exe` を `background_process` で実行し `scratch\ps2EntryRunner_run26.txt` に保存。合格: `sceCdSearchFile:ok` 8 件、`[IOP] loaded IRX` 11 件、`sceSifSetDma:DESC` の `src=0x39b100 size=0x1470` / `src=0x39c570 size=0x3d30` / `src=0x3a02a0 size=0x2c20` を module.pak ELF offset と照合一致。失敗点: guest は tick 12840 まで `sub_001CDD40` から抜けられず、`gsw=0` / `vif=0` のまま。
 - 未実施: `TEXH` の詳細サンプル（11 件）、nested FARC の GIRP/GIRT/GIRA/GIDC/GIDS/GIDK/GISE/GISV の field 意味確定、`GIRP` pair1 が指す header 内領域と palette 実データの所在、音声/動画の完全変換、GIBM 形式特定、素材名対応表。
 
 ## 完了時 Memory Bank 操作

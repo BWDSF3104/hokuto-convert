@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: Return target=0x0 は callback sentinel として分類済み。次は R003 syscall 候補分類、R004 warning 分類、R006 GIBM 解析を並行し、CD invalid path / dynamic entry の次の実質 blocker を特定する。Phase 06 は保留。
+**Next Action**: run26 実測で Return target=0x0 は sentinel と再確認。次位 blocker は sub_001CDD40 link walk から抜けない問題（KI-20261126-13、gsw=0/vif=0 不変）。次は sub_001CDC80 / sub_001CE960 / sub_0023BCE0 と record 配列 slot gp-0x7BB0=0x2FC4C0 の link 生成規則を docs/static で特定。runtime 変更は診断専用 dump に限定。Phase 06 保留。
 
 ## 意図 / 背景
 
@@ -51,6 +51,16 @@
 - 暫定方式 B は維持。ただし G1 の runtime blocker が解消するまで Phase 06 には進まない。
 - 2026-11-26 実験: `SetupThread` exclusion を `sp-stackSize..sp` に変更した結果、callback stack overlap 候補による `branch_pc=0x28e514 ra=0x6` は解消し、tick 10680 まで boot loop が継続した。詳細は `docs/ai/decisions/2026-11-26-r010-callback-stack-isolation-experiment.md`。残存 `Return target=0x0` は `docs/ai/known-issues/KI-20261126-08-ps2entryrunner-return-target-zero.md` として分離した。
 
+### R010 次位 blocker の特定（2026-11-26・run26 実測）
+
+- 実行: 現行 executable `scratch\build\PS2Recomp\ps2xRuntime\Release\ps2EntryRunner.exe` に `scratch\extracted\SLPM_666.60` を渡した診断 run を `background_process` で実行し、ログを `scratch\ps2EntryRunner_run26.txt`（tick 12840、13.7 MB）に保存した。runtime 変更は行っていない。
+- `Return target=0x0` の再確認: run26 でも報告は 16 件（`kMaxMissingFunctionReports = 16u` 上限）で、source は `0x10caf8`(2) / `0x10c250`(1) / `0x298050`(6) / `0x10dafc`(7) の 4 種類のみ。KI-20261126-08 の sentinel 分類が現行 build でも妥当であることを実測で確認した。診断処理が正常終了をエラー扱いしている問題は残るが、停止原因ではない。
+- 次位 blocker: main thread が `sub_001CDD40` の link walk から抜けない。`run:tick` 183 サンプルのうち 182 が pc `0x1cddc4` / `0x1cddcc`、5 が GS callback `0x297fe0 ra=0x0`、1 が `0x12338c`。詳細とコードは `docs/ai/known-issues/KI-20261126-13-ps2entryrunner-chain-walk-hang.md`。
+- 進行停止の証拠（run26 ログタグ集計）: `[sceCdSearchFile:ok]` 8、`[sceCdSearchFile:hex]` 5、`[sceSifSetDma:CALL]` / `[sceSifSetDma:DESC]` 各 13、`[IOP] loaded IRX` 11（`sio2man` / `dbcman` / `sio2d` / 無名 2 / `libsd` / `sdrdrv` / `cdvdstm` / 無名 1 / `mcman` / `mcserv`）、`[gs:gif]` 1、`[gs:prim]` 1、`[gs:texa]` 1、`[gs:kick]` 2、`[sceGsSyncVCallback:set]` 1。tick 行の `dma=1 gif=1 gsw=0 vif=0` は 171 サンプルすべてで不変。
+- 解釈: CD 検索・IOP module load・GS 初期化 1 transfer の後、guest は DMA / GIF / GS / VIF を一切増やしていない。G1 の blocker は「boot loop 到達」から「`sub_001CDD40` link walk からの離脱と描画/IO の進行」へ移動した。
+- 対戦画面到達・PCSX2 フレーム比較は未実施のまま。G1 達成は未達として扱う。
+- 次の docs/static 検証: `sub_001CDC80` / `sub_001CE960` / `sub_0023BCE0` を読み、`sub_001CDD40` に渡される record と key `+0x10` の由来、link field `+0x5E/+0x60/+0x62` の生成規則、`*(gp-0x7BB0)`（slot `0x2FC4C0`）の初期化元を特定する。runtime 変更が必要になる場合は link walk の反復回数と link 値 dump の診断専用実験に限定する。
+
 ### 技術スタックの暫定確定（R001 実測に基づく是正）
 
 - **C++20 に修正**: PS2Recomp は C++20（MSVC 中心にテスト）・CMake 3.20+・SSE4/AVX。仕様書の C++23 は PS2Recomp と統合する上で利得が確認できないため、**B 採用時は C++20 に合わせる**（Phase 06 で確定）。
@@ -62,6 +72,7 @@
 ## Verification
 
 - 比較表の各評価は R001（PS2Recomp 実測情報）・R007（AC 版・バグ挙動）・R008（GS 改造前例）・R009（GGPO 要件）の確定情報に基づく。
+- 2026-11-26 run26 実測: `ps2EntryRunner.exe` + `scratch\extracted\SLPM_666.60` を `background_process` で実行し `scratch\ps2EntryRunner_run26.txt` に保存。合格: tick 12840 到達、`Return target=0x0` 16 件の source 4 種分類、`run:tick` pc 分布（`0x1cddc4` 140 / `0x1cddcc` 42 / `0x297fe0` 5 / `0x12338c` 1）、ログタグ集計（`sceCdSearchFile:ok` 8、`loaded IRX` 11、`gs:gif` 1、`gsw=0` 不変）。失敗点: guest が描画・IO を進められず、停止原因（link chain の実データ）は未特定。
 - 未確定: G1/G2/G4 の実測（ISO 未受領）。方式 D の PCSX2 決定論性は未検証。
 
 ## 完了時 Memory Bank 操作
