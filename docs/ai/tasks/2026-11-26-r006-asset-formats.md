@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: GIBM entry6/7 block 解析完了。entry6 は 1024-byte pair 候補、entry7 は先頭 0x400 header/table prefix 候補。次は entry6 pair の channel/frame 意味と entry7 header record を docs/static で絞り、決定的でなければ dynamic entry 候補評価へ回る。
+**Next Action**: GIBM entry7 header record 分割完了。entry7 header prefix は約 0xb6 bytes、entry6 は 1024-byte pair 候補。payload 静的解析では frame/channel 意味が確定できないため、次は R004 dynamic entry 候補の docs/static 評価へ回る。
 
 ## 意図 / 背景
 
@@ -92,6 +92,15 @@
 - entry 7 の先頭 0x900 shorts では、`0x0000`〜`0x00a0` に `0`, `1`, `3`, `-1`, `-2`, `-3`, `-5`, `-6` などの small table/flag 候補があり、`0x00a6` 以降で curve へ移る。`0x0200`〜`0x02a0` にも同様の small table/flag 候補があり、`0x02a4` 以降で curve へ移る。`0x0400` 以降は raw curve として読める。
 - 現在の解釈: GIBM entry の layout は asset ごとに異なる可能性が高い。entry 6 は 1024-byte pair が意味単位である可能性が上がった。entry 7 は先頭 0x400 bytes 付近に header/table prefix があり、その後 raw curve へ続く候補。ELF テーブルの `count=4` は entry 7 の small table 分割または entry 6 の pair/frame 属性の候補だが、payload 側で 4 分割を直接確認できていない。
 - 次の検証: entry 6 の pair 内 2 blocks が left/right/channel なのか frame 補間なのかを調べる。entry 7 の header prefix を 4-byte/16-byte record に分割し、ELF `count=4` と対応するか確認する。runtime 変更は不要。
+
+### GIBM entry7 header record 分割（2026-11-26）
+
+- `docs\ai\tmp\hk_gibm_entry7_header_records.py` で entry 7 の先頭 0x400 bytes を 4 x 256-byte record と 16 x 64-byte record に分割し、entry 6 の先頭 0x400 bytes も 4 x 256-byte record で比較した。結果は `scratch\hk_gibm_entry7_header_records.txt`。
+- entry 7 の 4 x 256-byte 分割では、record 0 と record 2 に small integer/flag 領域があり、`first_abs_gt_100` が record 内 byte offset `0x00b6` に現れる。record 1 と record 3 は先頭から signed curve として読める。
+- entry 7 の 16 x 64-byte 分割では、record 0/1/2 と record 8/9/10 が small integer/flag 中心で、record 3 以降と record 11 以降が signed curve 中心。header prefix は 64-byte record 単位ではなく、約 0xb6 bytes 付近で raw curve へ移る。
+- entry 6 の 4 x 256-byte 分割では、record 0 と record 2 がほぼ同じ先頭値を持ち、record 1 と record 3 が raw curve として続く。entry 6 の 1024-byte pair 内にも 256-byte record 単位の類似が見える。
+- 現在の解釈: ELF `count=4` と entry payload の 4 分割を直接対応させる決定的証拠は得られなかった。entry 7 の header prefix は 4-byte/16-byte record ではなく、約 0xb6 bytes の small table/flag prefix として扱う方が妥当。entry 6 は 1024-byte pair 候補がさらに支持されたが、pair 内 2 blocks の意味は未確定。
+- 次の検証: payload 静的解析だけでは frame/channel 意味を確定しにくい。次は R004 warning 分類で残った dynamic entry 候補、特に `sub_00104548` の `jr $a0` と high-count JALR functions を runtime 変更なしで docs/static 評価し、GIBM asset を実際に参照するコード経路を探す。
 
 ### 実測（全 entry magic 集計・2026-11-26）
 
@@ -216,6 +225,7 @@
 - `docs\ai\tmp\hk_gibm_block_stats.py` で entry 1..20 の最大 4 MiB sample の stride 64/128/256/512 shorts を集計。合格: `scratch\hk_gibm_block_stats.txt` に block 数、first_zero、sign_changes を保存。失敗点: 全 entry で frame boundary を支持する stride は決定的でない。
 - `docs\ai\tmp\hk_gibm_zeroheavy_heads.py` で entry 6/7/19/20 の先頭 1024 bytes を hexdump。合格: `scratch\hk_gibm_zeroheavy_heads.txt` に zero-heavy entry の先頭 sample を保存。失敗点: header/table 候補の意味は未確定。
 - `docs\ai\tmp\hk_gibm_entry7_6_blocks.py` で entry 6/7 の先頭 16 個の 512-byte block を signed 16-bit として解析。合格: `scratch\hk_gibm_entry7_6_blocks.txt` に entry 6 の 1024-byte pair 類似、entry 7 の先頭 header/table prefix、block 内 `first_abs_gt_100` 位置を保存。失敗点: pair/header の意味は未確定。
+- `docs\ai\tmp\hk_gibm_entry7_header_records.py` で entry 7 先頭 0x400 bytes を 4 x 256-byte / 16 x 64-byte に分割し、entry 6 先頭 0x400 bytes も比較。合格: `scratch\hk_gibm_entry7_header_records.txt` に entry 7 の約 0xb6-byte header prefix と entry 6 の 256-byte record 類似を保存。失敗点: ELF `count=4` と payload 4 分割の直接対応は未確定。
 - 現在の解釈: `GIBM` は audio ではなく、ELF 型テーブルの subtype `"V` と signed 16-bit 配列の形状から vector/motion/curve 系 asset の可能性が高い。frame/field 構造は未確定。
 - `docs\ai\tmp\hk_vagp_top_category_full.py` で 2187 headers の full category mapping を生成。合格: `scratch\hk_vagp_top_category_full.txt` に全 mapping を保存。`GISE` は 134 headers、`GIBM` は 0 headers。
 - `GISE` sample: `GISE:17:1:0x2461c000/659456` に 126 headers、`GISE:17:0:0x2461c000/960512` に 8 headers。名前は `click.aif`、`decide1.aif`、`aa.aif`、`coin.aif`、`bonus.aif`、`swing1.aif`、`hit1.aif`、`guard1.aif`、`dash1.aif`、`boost.aif`、`pow_aura.aif`、`aura_max.aif`、`NA2_NUM00.wav`、`NA2_NAME_KN.wav`、`OP_NASE_VolUp2.w` など UI/system audio。
