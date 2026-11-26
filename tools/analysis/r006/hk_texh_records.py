@@ -114,6 +114,8 @@ def main():
             idx_mod16 = Counter()
             hdr_shapes = Counter()
             clut_same = 0
+            clut_low3 = Counter()
+            clut_alpha = Counter()
             for boff, bsize in blocks:
                 hdr = struct.unpack_from("<8H", payload, boff)
                 hdr_shapes[tuple(hdr[i] for i in (1, 2, 3, 4, 5, 7))] += 1
@@ -122,6 +124,10 @@ def main():
                     clut_ref = clut
                 elif clut == clut_ref:
                     clut_same += 1
+                for i in range(0, len(clut), 4):
+                    clut_low3["low3_zero"] += sum(1 for k in range(3) if clut[i + k] % 8 == 0)
+                    clut_low3["color_bytes"] += 3
+                    clut_alpha[clut[i + 3]] += 1
                 idx_len = bsize - BLOCK_HEADER - CLUT_BYTES
                 idx_mod16[idx_len % 16] += 1
             lines.append(f"== TEXH {tag}[{r}] off=0x{off:08x} size=0x{size:08x} count={count} "
@@ -144,6 +150,8 @@ def main():
                 f"{h}x{c}" for h, c in hdr_shapes.most_common(4)))
             lines.append(f"   clut_identical={clut_same}/{len(blocks) - 1} "
                          f"index_len%16 dist={dict(idx_mod16)}")
+            lines.append(f"   clut low3==0: {clut_low3['low3_zero']}/{clut_low3['color_bytes']} "
+                         f"alpha values: {dict(sorted(clut_alpha.items()))}")
             lines.append("")
     finally:
         binf.close()

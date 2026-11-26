@@ -194,7 +194,7 @@ struct texh_entry {           // 32 bytes
 [16-byte header][1024-byte CLUT][index data]
 ```
 
-- CLUT = **256 件 × 4 byte `{u8 b, u8 g, u8 r, u8 a}`**（alpha は 0x80 または 0x00）。同一 section 内の全 block で CLUT が一致（section 1: 24/24、GIOT[3]: 18/18）。section 間では異なる（section 1 先頭 `00000080 22367480` / section 2 先頭 `01010180 05050580`）。
+- CLUT = **256 件 × 4 byte `{u8 c0, u8 c1, u8 c2, u8 alpha}`**。**alpha は 12/12 entry で `{0x00, 0x80}` のみ**（例: alpha 0 が 41 件・0x80 が 10711 件）。色 byte の下位 3 bit が 0 の割合は 59〜69% で、**5-bit 値から展開した表ではない**（8-bit 直指定）。同一 section 内の全 block で CLUT が一致（section 1: 24/24、GIOT[3]: 18/18）。section 間では異なる（section 1 先頭 `00000080 22367480` / section 2 先頭 `01010180 05050580`）。**c0/c1/c2 の R/G/B 順は未確定**。
 - block header（u16 × 8）:
   - section 1: `[A, 1, 8, 128, 128, 128, B, 3]`
   - section 2 / 3: `[X, 1, 8, 128, 128, 128, 128, X]`
