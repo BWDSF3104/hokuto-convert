@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: high-count JALR 静的分類完了。sub_002C5250 は libosd patch area OSD config Get/Set helper 候補、sub_0011B860 の recursive 以外 direct caller は 0x292038 のみ。次は sub_00104548 の stack function pointer 供給元を caller 側から docs/static で絞り込む。runtime syscall override 反映は実装開始指示まで保留。
+**Next Action**: sub_00104548 の stack function pointer 供給元を静的特定。direct caller では $a0=0x1052B8 固定、syscall number queue helper 候補。次は sub_002C5250 helper 候補の実装反映可否を docs/static で整理し、runtime syscall override 反映は実装開始指示まで保留。
 
 ## 意図 / 背景
 
@@ -150,7 +150,12 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `sub_0011B860` には `0x11bf14` の recursive `jal func_11B860` があり、直前に `daddu $a3, $s7, $zero` で同じ function pointer を再渡している。したがって `sub_0011B860` は外部 caller から渡された function pointer を保持して再帰的に呼ぶ dispatcher でもある。
 - `sub_002C5250` の `0x800747A8` bitfield 更新は `ConfigParam` の bitfield 写しと一致した。確認した mask/or は bit0 (`0x1`), bits1-2 (`0x6`), bit3 (`0x8`), bit4 (`0x10`), bits5-12 (`0x1FE0`), bits13-15 (`0xE000`)、さらに offset `0x2` の halfword copy である。これは `spdifMode`, `screenType`, `videoOutput`, `japLanguage`, `ps1drvConfig`, `version`, そして language/timezone を含む上位 halfword に対応する。したがって `sub_002C5250` は libosd patch area の OSD config word を user buffer へ読む GetOsdConfigParam 系と、user buffer から patch area へ書く SetOsdConfigParam 系の両方を含む helper として強い候補になった。
 - `scratch\ps2recomp_out_analyzer_jump_tables\ps2_recompiled_functions.cpp` で `0x11B860u` / `0x11b860u` を検索した結果、関数定義、switch label、内部 recursive call、`0x292038` の direct call 以外に直接参照はなかった。したがって生成コード上で確認できる recursive 以外の caller は `0x292038` の 1 件だけである。残る dynamic entry は indirect call 側であり、静的 caller 一覧からは追加特定できない。
-- 次の検証: `sub_002C5250` の helper 候補を runtime syscall override へ反映するかは、実装開始指示があるまで docs/static 判定に留める。次の docs/static 候補は、残る high-count warning 関数 `sub_00104548` の stack function pointer 供給元を caller 側から絞り込むこと。runtime 変更は行わない。
+- `sub_00104548` の stack function pointer 供給元を静的に特定した。`sub_00104548` は入口で `$a0` を `0x44($sp)` に保存し、warning 対象の `JALR $v1` は `lw $v1, 0x44($sp)` 後に `$v1` を呼ぶ。`scratch\ps2recomp_out_analyzer_jump_tables\ps2_recompiled_functions.cpp` で `jal func_104548` を検索すると direct call は `sub_00105308` 内 4 件と `sub_00105448` 内 2 件だけである。
+- `sub_00105448` は `$a0` を `$s0` に保存し、`sub_0010C9A0` を呼んだ後、`lui $a0, 0x10` / `addiu $a0, 0x52B8` で `$a0 = 0x1052B8` を作り、`$a1 = $sp`, `$a2 = 0xFFFFFFFF`, `$a3 = $s0` として `sub_00104548` を呼ぶ。したがって `sub_00105448` 経由では `sub_00104548` の JALR target は固定 `0x1052B8` である。
+- `sub_00104548` は `$a3` を `$s6` に保存し、`sub_00104370` を呼ぶ際に `lw $a0, 0x44($sp)` で元の `$a0` を再渡す。`sub_00104370` は `$a0` を `$s5` に保存して `sub_00105308` へ渡し、`sub_00105308` は `$a0` を変更せず `sub_00104548` へ再帰的に渡す。つまり `sub_00104548 -> sub_00104370 -> sub_00105308 -> sub_00104548` の direct cycle は function pointer を保存・再渡すだけで、target を変更しない。
+- `sub_00104548` 内の JALR 直前では `$a2` に `0x28`, `0x6`, `0x75`, `0x29`, `0x30`, `0x20` などの syscall number 相当 constant を設定している。public info の PS2SDK syscall numbers では `0x20=CreateThread`, `0x28=EnableDispatchThread`, `0x29=ChangeThreadPriority`, `0x30=ReferThreadStatus`, `0x6=__LoadExecPS2`, `0x75=__print` である。
+- `sub_00104548` が呼ぶ `0x1052B8` は `$a2` を `$a0` に写して `sub_001041F8` を呼ぶ。`sub_001041F8` は `0x2C4B18` の counter を読み、`0x30D600 + counter` へ syscall number byte を書き、counter を増やして `sub_00103C50` を呼ぶ。したがって `sub_00104548` の dynamic JALR は、少なくとも direct call chain 上では syscall number queue helper `0x1052B8` への固定 call として分類できる。
+- 次の検証: `sub_002C5250` の helper 候補を runtime syscall override へ反映するかは、実装開始指示があるまで docs/static 判定に留める。`sub_00104548` の残る dynamic entry 候補は、外部から `0x1052B8` 以外の `$a0` を渡す indirect caller があるかだが、生成コード上の direct caller では `0x1052B8` 供給が確認できた。runtime 変更は行わない。
 
 ### 本タイトル特有の不確実性（未実測）
 
@@ -199,6 +204,11 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `scratch\ps2recomp_out_analyzer_jump_tables\ps2_recompiled_functions.cpp` で `func_11B860` を grep。合格: `0x11bf14` の recursive call で `$a3 = $s7` を渡すことを確認。失敗点: recursive 以外の caller 候補は未特定。
 - `scratch\ps2recomp_out_analyzer_jump_tables\ps2_recompiled_functions.cpp` の `sub_002C5250` 内 `0x800747A8` bitfield 更新を `ConfigParam` bitfield と照合。合格: `0x1`, `0x6`, `0x8`, `0x10`, `0x1FE0`, `0xE000`, offset `0x2` halfword copy を確認。失敗点: syscall override への反映は未実施。
 - `scratch\ps2recomp_out_analyzer_jump_tables\ps2_recompiled_functions.cpp` で `0x11B860u` / `0x11b860u` を検索。合格: recursive 以外の direct caller は `0x292038` の 1 件だけと確認。失敗点: indirect call 経由の dynamic caller は静的検索では特定できず。
+- `docs\ai\tmp\hk_sub_00104548_stack_44.py` で `sub_00104548` 内の `0x44($sp)` 参照を抽出。合格: `scratch\hk_sub_00104548_stack_44.txt` に `sw $a0, 0x44($sp)` 相当の write 1 件と read 24 件を保存。失敗点: 関数内には別の write はない。
+- `scratch\ps2recomp_out_analyzer_jump_tables\ps2_recompiled_functions.cpp` で `jal func_104548` を検索。合格: direct call は `sub_00105308` 内 4 件と `sub_00105448` 内 2 件だけと確認。失敗点: indirect call 経由の caller は検索対象外。
+- `scratch\ps2recomp_out_analyzer_jump_tables\ps2_recompiled_functions.cpp` の `sub_00105448` 入口を確認。合格: `sub_0010C9A0` 呼び出し後に `$a0 = 0x1052B8`, `$a1 = $sp`, `$a2 = 0xFFFFFFFF`, `$a3 = caller $a0` として `sub_00104548` を呼ぶことを確認。失敗点: 外部 indirect caller が別の `$a0` を渡す可能性は未排除。
+- `docs\ai\tmp\hk_sub_00104548_syscall_constants.py` で `sub_00104548` 内の `addiu $a2, $zero, ...` と `jalr $v1` を対応抽出。合格: `scratch\hk_sub_00104548_syscall_constants.txt` に `0x28`, `0x6`, `0x75`, `0x29`, `0x30`, `0x20` を保存。失敗点: 全 JALR -site の syscall 名対応は public info 範囲でのみ確認。
+- public info 確認: `https://ps2dev.github.io/ps2sdk/syscallnr_8h_source.html`。合格: `0x20=CreateThread`, `0x28=EnableDispatchThread`, `0x29=ChangeThreadPriority`, `0x30=ReferThreadStatus`, `0x6=__LoadExecPS2`, `0x75=__print` を確認。失敗点: `sub_00104548` の関数意味は syscall queue helper 候補であり最終確定ではない。
 - 未実施: PCSX2 との L3 比較、callback invocation queue から `sub_00297FE0` へ入る直接ログ取得、残存 `Return target=0x0` の本来 return target 特定、invalid 0xFF path の本来の意味確定。
 
 ## 完了時 Memory Bank 操作
