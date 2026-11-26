@@ -197,7 +197,34 @@ struct asset_component_slot {   // 16 bytes
 - `sub_001433A0` の callee: `0x1201A0`、`0x143480`、`0x147660` 他 7 件。
 - 未確定: kind 番号と group の 1:1 対応、jump table 誤分割が pointer 表の住所選択と一致するか（KI-20261126-12 の影響で生成コードの境界が実物とズレている可能性がある）。
 
-## 11. 確定していない事項
+## 11. nested FARC child tag → payload magic（2026-11-27 実測で確定）
+
+`tools/analysis/r006/hk_child_payload_dump.py` → `scratch/hk_child_payload_dump.txt`。child 実体は `absolute = parent_region_start + child_region_start` にある（§7 の規則で参照できた）。
+
+| child tag | payload magic | 観測 |
+|---|---|---|
+| `GIRP` | `PALH` | palette 候補 |
+| `GIRT` | `TEXH` | texture 候補 |
+| `GIRA` | `ANMH` | animation 候補 |
+| `GIDC` | `COLH` | color 候補 |
+| `GIPS` | `GIPS`（tag 自体が magic） | 索引/テーブル候補 |
+| `GIDS` | `SCRT` | script/scene 候補 |
+| `GISE` | `VAGp` | 音声（PS2 VAG/SPU2 ヘッダと整合。`ryuugeki.aif` 名前が埋める例あり） |
+| `GIDK` / `GIEC` | （span 0 の空 child として観測） | 未使用候補 |
+
+- 例（GICH nested FARC @`0x5a4000`・parent_region=`0x00000000`）: GIRP rel 0 span 0x800 / GIRT rel 0x800 span 0x333000 / GIRA rel 0x333800 span 0x11800 / GIDC rel 0x345000 span 0x2800 / GIPS rel 0x347800 span 0x1800 / GIDS rel 0x349000 span 0x1b000 / GISE rel 0x364000 span 0x22800。
+- GIRP（PALH）header 例: `w1=0x1a0`、`w3=5`、subtable offset 列 `0x70, 0xbc, 0x108, 0x154, 0x1a0`（**stride 0x48 = 72 bytes**）。
+- GIRT（TEXH）header 例: `w1=0x332b60`、`w2=0x00010004`、`w3=0x220`、`w4=0x2febe0`、`w5=0x33f80`、続けて **stride 0x178（376 bytes）の offset 列**（`0x8a0, 0x9f8, 0xb50, 0xca8, 0xe00, 0xf58, 0x10b0, 0x1208, 0x1360, ...`）→ frame/page オフセット表の候補。
+- GIDC（COLH）header 例: `w1=0x1110`、`w3=0x220`、続けて stride 4 の offset 列（`0x890, 0x894, 0x898, ...`）。
+- GIPS は `w1=0x1110`・`w3=0x220` の後に `(index, 0)` 対の列（0,0 / 1,0 / 2,0 ...）。
+- GIDS（SCRT）header 例: `w1=0x1aa10`、`w2=3`、`w3=0x3390`。
+
+### まだ未確定
+
+- PALH の 72-byte subtable の中身（色数・色形式）。GIRT の stride 376 が frame 単位か tile 単位か、pixel format と swizzle 有無。COLH / ANMH / SCRT の field 意味。
+- child tag と §10 の schema group `slot` 値の対応（GIRP=slot 1、GIRT=slot 2、GIRA=slot 5/6、GIDC=slot 8/9/0x0a、GISE=slot 0x0c、GIPS=slot 4、GIDS=slot 0、GIEC=slot 7 と一致するが、**対応の断定には lookup 経路の証明が必要**）。
+
+## 12. 確定していない事項
 
 - **アセット ID と (category, entry index) の対応**。索引は ID を持たず、ELF 側の `GIBM"V` テーブル（asset id `0x2711`..`0x2726`）と GIBM entry 21 件の対応は件数一致以上の根拠が無い（`docs/ai/tasks/2026-11-26-r006-asset-formats.md` §R006 asset dynamic entry）。
 - **カテゴリタグの意味**。`GICH` / `GIBG` / `GICP` / `GIS2` などが何を指すかは命令列側で未確定。空カテゴリ 8 件の用途も未確定。

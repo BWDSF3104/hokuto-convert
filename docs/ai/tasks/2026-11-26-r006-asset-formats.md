@@ -410,6 +410,16 @@
 
 - 2026-11-27 handler 候補解析: `python tools\analysis\r006\function_callees.py --addr 0x143260 --addr 0x143300 --addr 0x1433e0 --addr 0x1434d0 --addr 0x1435c0 --addr 0x1436a0 --addr 0x143780 --addr 0x143860 --addr 0x143960 --addr 0x143a00 --addr 0x143c60 --addr 0x143e10 --addr 0x1443b0` → 全住所が「label inside 上位関数」と判定。出力 `scratch\r006_handler_callees.txt`
 
+### nested FARC child tag → payload magic の対応を確定（2026-11-27）
+
+- 実測: `GIRP→PALH` / `GIRT→TEXH` / `GIRA→ANMH` / `GIDC→COLH` / `GIPS→GIPS` / `GIDS→SCRT` / `GISE→VAGp`。`GIDK` / `GIEC` は span 0 の空 child として観測。
+- child 実体は `absolute = parent_region_start + child_region_start`（§7 の規則で参照成功）。
+- GIRP（PALH）は subtable offset 列 stride 0x48（72 bytes）× `w3` 件。GIRT（TEXH）は offset 列 stride 0x178（376 bytes）。GIDC（COLH）は stride 4 の offset 列。GIPS は (index, 0) 対の列。
+- schema group の slot 値（GIDS=0, GIRP=1, GIRT=2, GIPS=4, GIRA=5/6, GIEC=7, GIDC=8/9/0x0a, GISE=0x0c）と child tag が一致する。対応の断定には lookup 経路の証明が必要で、未確定として記録。
+- 未確定: PALH 72-byte subtable の色数・色形式、GIRT stride 376 の意味（frame / tile）、pixel format・swizzle、COLH / ANMH / SCRT の field 意味。
+
+- 2026-11-27 child payload 実体: `python tools\analysis\r006\hk_child_payload_dump.py --bin scratch\extracted\hk_b.bin --samples 5 --bytes 64` → GIRP=PALH / GIRT=TEXH / GIRA=ANMH / GIDC=COLH / GIPS=GIPS / GIDS=SCRT / GISE=VAGp を観測。出力 `scratch\hk_child_payload_dump.txt`
+
 ## Verification
 
 - 2026-11-27 `python tools\analysis\r006\hk_idx_structure.py --out scratch\hk_idx_structure.txt --tsv scratch\hk_idx_entries.tsv` → 18 カテゴリ全て `size_check=OK`、`gap_rule.other=0`、`total_entries=749` / `match=True`。出力 `scratch\hk_idx_structure.txt`・`scratch\hk_idx_entries.tsv`。
