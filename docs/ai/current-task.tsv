@@ -1,6 +1,6 @@
 task_file	status	next_action
 docs/ai/tasks/2026-11-26-hokuto-research-phase.md	進行中	R010 G1 blocker の callback stack overlap 候補は実験で解消候補と確認した。次は残存 guest-branch Return target=0x0、R006 GIBM frame/field 構造、R004 jump table / dynamic entry を docs/static で継続する。実装は明示的な開始指示まで行わない。
 docs/ai/tasks/2026-11-26-r003-elf-analysis.md	進行中	Ghidra/Capstone で SCE 呼び出し・syscall 番号・関数境界を確定する。PS2Recomp analyzer は SCE symbol match 423 件と stubs/entry_points を生成済みだが、syscall 番号は生成コードで 0x0000 のまま。
-docs/ai/tasks/2026-11-26-r004-instruction-coverage.md	進行中	run24 で callback stack exclusion 実験により EeScheduler missing-target branch_pc=0x28e514 ra=0x6 は 0 件になり、tick 10680 まで boot loop 継続を確認した。次は残存 guest-branch Return target=0x0 16 件、jump table / dynamic entry、PCSX2 比較準備を評価する。
+docs/ai/tasks/2026-11-26-r004-instruction-coverage.md	進行中	run24 で callback stack exclusion 実験により EeScheduler missing-target は 0 件。次は残存 Return target=0x0 の callback sentinel 評価、jump_tables 候補 0x2F5200 の TOML 実験、PCSX2 比較準備を評価する。
 docs/ai/tasks/2026-11-26-r006-asset-formats.md	進行中	GIBM は ELF 型テーブル GIBM V、signed 16-bit 配列、unique asset id 21 件と index entry 21 件の暫定対応まで確認。次は frame/field 構造、512-byte block 仮説、重複 id/missing 0x2722 の意味を確定する。
 docs/ai/tasks/2026-11-26-r010-architecture-decision.md	進行中	G1 blocker の callback stack overlap 候補は実験で解消候補と確認した。次は残存 guest-branch Return target=0x0 の control-flow / dynamic entry 解析、R006 GIBM frame/field 構造、PCSX2 比較準備を続ける。Phase 06 は明示的な実装開始指示まで進めない。

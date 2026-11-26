@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: run24 で callback stack exclusion 実験により EeScheduler missing-target branch_pc=0x28e514 ra=0x6 は 0 件になり、tick 10680 まで boot loop 継続を確認した。次は残存 guest-branch Return target=0x0 16 件、jump table / dynamic entry、PCSX2 比較準備を評価する。
+**Next Action**: run24 で callback stack exclusion 実験により EeScheduler missing-target は 0 件。次は残存 Return target=0x0 の callback sentinel 評価、jump_tables 候補 0x2F5200 の TOML 実験、PCSX2 比較準備を評価する。
 
 ## 意図 / 背景
 
@@ -106,6 +106,12 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `PS2X_CALLBACK_STACK_DIAG=1` で実行した `scratch\ps2EntryRunner_run24_callback_isolation_diag.txt` では、`callback-stack:setup-thread` が `exclusionBase=0x1fe0000 exclusionEnd=0x1ff0000` を出力し、callback reserve は `oldTop=0x1fe0000 newTop=0x1fdc000 returnedSp=0x1fdfff0` になった。
 - 以前の `EeScheduler:missing-target thread=1 entry=0x100008 branch_pc=0x28e514 ra=0x6 sp=0x1feffb0` は 0 件で、tick 10680 まで `run:tick` が継続した。
 - `guest-branch:missing-target` は 16 件残るが、すべて `kind=Return op=JR $ra target=0x0` であり、以前のような saved `$ra=0x6` による EeScheduler 停止ではない。詳細は `docs/ai/known-issues/KI-20261126-08-ps2entryrunner-return-target-zero.md`。
+
+### jump table 候補（2026-11-26）
+
+- promoted 上位 `sub_00270A50` の末尾付近に明示的な jump table 候補がある。生成コード `scratch\ps2recomp_out_analyzer_skip\ps2_recompiled_functions.cpp` では `0x275e98` の `lhu $v0, 0x0($a1)`、`0x275e9c` の `addiu $v0, $v0, -0x4E20`、`0x275eb0` の `sll $v0, $v0, 2`、`0x275eb4` の `lui $v1, 0x2F` / `addiu $v1, $v1, 0x5200`、`0x275ebc` の `lw $v0, 0x0($v0)`、`0x275ec0` の `jr $v0` として出力されている。
+- 対応する table base は guest vaddr `0x2F5200`、file offset `0x1F5280`、52 entries と推定した。dump は `scratch\hk_elf_jump_table_2f5200.txt`。targets は `0x275EC8`〜`0x276154` の分岐先で、生成コード内の switch 候補と一致する。
+- TOML の `[[jump_tables.table]]` は `address`, `base_register`, `entries = [{index,target}]` を受け取る。次はこの table を明示指定して control-flow warning と promoted fallback が減るか試す。
 
 ### 本タイトル特有の不確実性（未実測）
 
