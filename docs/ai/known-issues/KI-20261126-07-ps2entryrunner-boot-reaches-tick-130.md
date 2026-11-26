@@ -1,8 +1,8 @@
 # KI-20261126-07: ps2EntryRunner が boot 後 tick 130 で pc=0x6 分岐に到達
 
-**Status**: Open
+**Status**: Resolved
 **Date**: 2026-11-26
-**Related**: `docs/ai/tasks/2026-11-26-r004-instruction-coverage.md`, `docs/ai/decisions/2026-11-26-ps2recomp-msvc-scratch-patch.md`
+**Related**: `docs/ai/tasks/2026-11-26-r004-instruction-coverage.md`, `docs/ai/decisions/2026-11-26-ps2recomp-msvc-scratch-patch.md`, `docs/ai/decisions/2026-11-26-r010-callback-stack-isolation-experiment.md`, `docs/ai/known-issues/KI-20261126-08-ps2entryrunner-return-target-zero.md`
 
 ## 症状
 
@@ -122,3 +122,10 @@ line 2619: [EeScheduler:missing-target] thread=1 entry=0x100008 branch_pc=0x28e5
 - heap/callback floor 評価: `ps2_runtime.cpp` の `kGuestHeapHardLimit` は `0x01F00000`、`m_asyncCallbackStackFloor` は load 後 `std::min(std::max(hardLimit, suggestedHeapBase), PS2_RAM_SIZE)`。`suggestedHeapBase` が `0x1F00000` 以下なら floor は `0x1F00000` で、callback stack を `0x1FE0000` 以下へ移しても `0x1FDC000..0x1FE0000` 付近に確保でき、heap hard limit とは衝突しない。ただし本 ELF の heap が `-1` で stack base まで使う前提では runtime の `0x1F00000` cap 自体が別問題。PS2 kernel の 4KB top pad / STACKRES 相当をどう再現するかは未評価。
 - `sub_00297FE0` への dynamic entry 特定は従来どおり続ける。ただし run22 では `sub_00292250` の frame overlap 自体が main thread 失敗の直接原因として強い。
 - invalid 0xFF path 置換は暫定回避であり、本来の path 生成が失敗している原因を別途解析する。
+
+## 解消確認（run24・2026-11-26）
+
+- `SetupThread(stack=-1, stackSize=0x10000)` の exclusion を `sp-stackSize..sp`、つまり `0x1FE0000..0x1FF0000` へ変更した実験版で `scratch\ps2EntryRunner_run24_callback_isolation_diag.txt` を取得した。
+- run24 では `callback-stack:setup-thread` が `exclusionBase=0x1fe0000 exclusionEnd=0x1ff0000` を出力し、callback reserve は `oldTop=0x1fe0000 newTop=0x1fdc000 returnedSp=0x1fdfff0` になった。
+- 以前の `EeScheduler:missing-target thread=1 entry=0x100008 branch_pc=0x28e514 ra=0x6 sp=0x1feffb0` は 0 件で、tick 10680 まで boot loop が継続した。
+- 残存する `guest-branch:missing-target kind=Return target=0x0` は別問題として `docs/ai/known-issues/KI-20261126-08-ps2entryrunner-return-target-zero.md` に分離した。

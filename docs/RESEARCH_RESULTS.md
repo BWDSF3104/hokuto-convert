@@ -4,7 +4,7 @@
 
 ## 0. 現状の結論（1 行）
 
-ユーザー提供 ISO のハッシュが redump と一致し、通常版/廉価版は同一ディスク内容として扱える。PS2Recomp の L1 翻訳は本 ELF で decode failures 0、8 関数除外後 unhandled 0 を確認。MSVC 互換最小パッチで L2 `ps2x_tests` 523/523 合格、L3 は `ps2EntryRunner` が ELF load・entry 実行・IOP module.pak 読み込み・GS 初期化・`\DATA\HK_I.IDX;1` 検索成功まで到達。実験パッチで invalid 0xFF path と `cdvdman:84` を解消し tick 130 まで frame upload 継続、run22 では callback stack overlap 候補による saved `$ra=0x6` 破損を観測。PS2Tek/Play! 参照で `SetupThread(stack=-1)` の main stack が RAM 上位の予約領域として扱われることを確認し、runtime の exclusion 方向が main stack 使用領域 `[0x1FE0000,0x1FF0000)` を保護していない候補に絞った。決定論性は未完成。**暫定主軸は方式 B（再コンパイル＋GS/音声/入力自作置換）、フォールバック C、追加候補 D。次は方式 B の control-flow 手動解決、callback stack overlap 候補の解消評価、R006 asset semantics 確定、GGPO 決定論性検証に進む。**
+ユーザー提供 ISO のハッシュが redump と一致し、通常版/廉価版は同一ディスク内容として扱える。PS2Recomp の L1 翻訳は本 ELF で decode failures 0、8 関数除外後 unhandled 0 を確認。MSVC 互換最小パッチで L2 `ps2x_tests` 523/523 合格、L3 は `ps2EntryRunner` が ELF load・entry 実行・IOP module.pak 読み込み・GS 初期化・`\DATA\HK_I.IDX;1` 検索成功まで到達。実験パッチで invalid 0xFF path と `cdvdman:84` を解消し tick 130 まで frame upload 継続、run22 では callback stack overlap 候補による saved `$ra=0x6` 破損を観測。PS2Tek/Play! 参照で `SetupThread(stack=-1)` の main stack が RAM 上位の予約領域として扱われることを確認し、runtime の exclusion 方向が main stack 使用領域 `[0x1FE0000,0x1FF0000)` を保護していない候補に絞った。run24 の exclusion 実験では `EeScheduler` 停止は 0 件で tick 10680 まで boot loop が継続し、残存 `guest-branch Return target=0x0` へ問題が移った。決定論性は未完成。**暫定主軸は方式 B（再コンパイル＋GS/音声/入力自作置換）、フォールバック C、追加候補 D。次は方式 B の control-flow 手動解決、残存 Return target=0x0 解析、R006 asset semantics 確定、GGPO 決定論性検証に進む。**
 
 ## 1. R001 PS2Recomp 適合性
 
@@ -92,7 +92,7 @@ PS2Recomp 経路の blocker は KI-20261126-02 に列挙。Phase 08 の 5 試験
 
 | 項目 | 状態 |
 |---|---|
-| PS2Recomp の対象ゲーム対応率 | L1 decode failures 0。8 関数除外後 unhandled 0。L2 `ps2x_tests` 523/523。L3 は boot/IOP/GS/CD 検索到達、実験パッチで tick 130 まで frame upload、保存 `$ra=0x182327c` の missing target |
+| PS2Recomp の対象ゲーム対応率 | L1 decode failures 0。8 関数除外後 unhandled 0。L2 `ps2x_tests` 523/523。L3 は boot/IOP/GS/CD 検索到達、callback stack 隔離実験で `EeScheduler` 停止 0 件・tick 10680 まで boot loop 継続、残存 `guest-branch Return target=0x0` |
 | ISO 内独自圧縮形式 | `FARC` 索引と nested `FARC` を確認。圧縮有無は未確定 |
 | PS2 版と AC 版のコード／データ共通性 | 未検証（Demul 比較必要） |
 | 素材抽出可能性 | 索引と一部ヘッダを解析済み。完全抽出仕様は未確定 |

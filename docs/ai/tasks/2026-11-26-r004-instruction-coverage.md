@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: run22 callback stack overlap 候補は exclusion 方向候補に絞り、第一候補として SetupThread exclusion を sp-stackSize..sp にする案を docs 評価した。次は heap/callback floor と main stack 下限の衝突評価、dynamic entry ログ案を評価する。runtime 変更は明示的な実装開始指示まで行わない。
+**Next Action**: run24 で callback stack exclusion 実験により EeScheduler missing-target branch_pc=0x28e514 ra=0x6 は 0 件になり、tick 10680 まで boot loop 継続を確認した。次は残存 guest-branch Return target=0x0 16 件、jump table / dynamic entry、PCSX2 比較準備を評価する。
 
 ## 意図 / 背景
 
@@ -100,6 +100,13 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - PS2Tek/Play! 参照により、`SetupThread(stack=-1)` の main stack は RAM 上位の予約領域として扱われることを確認した。本 runtime の exclusion `[0x1FF0000,0x2000000]` は main stack 予約領域の上位側であり、run22 で観測される main stack 使用領域 `[0x1FE0000,0x1FF0000)` を保護していない。第一候補は `SetupThread` の exclusion を `sp-stackSize..sp` にし、callback stack を `0x1FE0000` 以下へ確保する案。runtime の heap hard limit `0x1F00000` と callback floor を静的評価した範囲では `0x1FDC000..0x1FE0000` 確保は衝突しない。
 - 未確認: callback queue から `sub_00297FE0` へ入る直接ログ、callback return `target=0x6` の直接ログ、`SetupThread` exclusion が直接原因である最終確認。
 
+### L3 callback stack 隔離実験（run24・2026-11-26）
+
+- `SetupThread` の `stack=-1` exclusion を `sp-stackSize..sp`、つまり `0x1FE0000..0x1FF0000` へ変更した実験版を build した。Build log は `scratch\build_ps2EntryRunner_callback_isolation.log`、成果物更新日時は `2026/11/26 13:21:08`。
+- `PS2X_CALLBACK_STACK_DIAG=1` で実行した `scratch\ps2EntryRunner_run24_callback_isolation_diag.txt` では、`callback-stack:setup-thread` が `exclusionBase=0x1fe0000 exclusionEnd=0x1ff0000` を出力し、callback reserve は `oldTop=0x1fe0000 newTop=0x1fdc000 returnedSp=0x1fdfff0` になった。
+- 以前の `EeScheduler:missing-target thread=1 entry=0x100008 branch_pc=0x28e514 ra=0x6 sp=0x1feffb0` は 0 件で、tick 10680 まで `run:tick` が継続した。
+- `guest-branch:missing-target` は 16 件残るが、すべて `kind=Return op=JR $ra target=0x0` であり、以前のような saved `$ra=0x6` による EeScheduler 停止ではない。詳細は `docs/ai/known-issues/KI-20261126-08-ps2entryrunner-return-target-zero.md`。
+
 ### 本タイトル特有の不確実性（未実測）
 
 - ArcSys 2D 格闘はスプライト大量描画・alpha 合成・演出多用 → GS 命令依存が高く、GS 性能が「very bad」とされる現状の runtime では L3 が最難関と予測（**未実測**）
@@ -129,7 +136,9 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - IOP `cdvdman:84` は PS2SDK の `sceCdLayerSearchFile` として特定し、`scratch/vendor/PS2Recomp/ps2xIOP/src/emulator/imports/iop_cdvd.cpp` に host file search 用の case 84 を追加。再実行で unhandled import が解消。
 - 追加パッチ後の `ps2EntryRunner.exe` 実行は tick 130 まで frame upload を継続。scheduler 診断追加後は main thread が `sub_0027F8E0` 末尾の `jr $ra` で保存 `$ra=0x182327c` へ分岐し、code region 外・guest memory 上は 0 の missing target を観測。詳細は `docs\ai\known-issues\KI-20261126-07-ps2entryrunner-boot-reaches-tick-130.md`。
 - `ps2EntryRunner.exe scratch/extracted/SLPM_666.60` を strict return diagnostics ON で実行。合格: `scratch\ps2EntryRunner_run22.txt` に callback set、saved-ra write、missing target を保存。失敗点: `branch_pc=0x28e514`、`ra=0x6`、`sp=0x1feffb0`。
-- 未実施: PCSX2 との L3 比較、`jump_tables` による control-flow 解決実験、callback invocation queue から `sub_00297FE0` へ入る直接ログ取得、callback stack 隔離案の実装、invalid 0xFF path の本来の意味確定。
+- `cmake --build scratch/build/PS2Recomp --config Release --target ps2EntryRunner` を callback stack 隔離実験版で再実行。合格: `scratch\build_ps2EntryRunner_callback_isolation.log` に `ps2EntryRunner.exe` 生成、成果物更新日時 `2026/11/26 13:21:08`、サイズ `56294912` bytes。`warning LNK4088` は継続。
+- `ps2EntryRunner.exe scratch/extracted/SLPM_666.60` を `PS2X_CALLBACK_STACK_DIAG=1` で実行。合格: `scratch\ps2EntryRunner_run24_callback_isolation_diag.txt` に `EeScheduler:missing-target` 0 件、`run:tick` 182 件、最終確認 tick `10680` を保存。失敗点: `guest-branch:missing-target` 16 件が `Return target=0x0` で残る。
+- 未実施: PCSX2 との L3 比較、`jump_tables` による control-flow 解決実験、callback invocation queue から `sub_00297FE0` へ入る直接ログ取得、残存 `Return target=0x0` の本来 return target 特定、invalid 0xFF path の本来の意味確定。
 
 ## 完了時 Memory Bank 操作
 

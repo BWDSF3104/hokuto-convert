@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: G1 blocker の callback stack overlap 候補は exclusion 方向候補に絞り、第一候補として SetupThread exclusion を sp-stackSize..sp にする案を docs 評価した。次は heap/callback floor と main stack 下限の衝突評価、R006 GIBM frame/field 構造を続ける。Phase 06 は明示的な実装開始指示まで進めない。
+**Next Action**: G1 blocker の callback stack overlap 候補は実験で解消候補と確認した。次は残存 guest-branch Return target=0x0 の control-flow / dynamic entry 解析、R006 GIBM frame/field 構造、PCSX2 比較準備を続ける。Phase 06 は明示的な実装開始指示まで進めない。
 
 ## 意図 / 背景
 
@@ -43,12 +43,13 @@
 
 ### 現状のゲート進捗（2026-11-26）
 
-- G1: 未達。decode failures 0 は達成。`ps2EntryRunner` は tick 130 まで frame upload するが、callback stack overlap 候補による saved `$ra` 破損で対戦画面到達には未達。
+- G1: boot loop 到達まで解消候補。decode failures 0 は達成。`SetupThread` exclusion を `sp-stackSize..sp` にした実験版 run24 では `EeScheduler:missing-target branch_pc=0x28e514 ra=0x6` が 0 件になり、tick 10680 まで boot loop が継続した。残存 `guest-branch:missing-target Return target=0x0` があり、対戦画面到達・PCSX2 一致は未検証。
 - G1 blocker 候補評価: `SetupThread(stack=-1, size=0x10000)` が main `$sp=0x1FF0000` を作りつつ callback exclusion を上側 `[0x1FF0000,0x2000000]` に置いているため、callback invocation stack `0x1FEFFF0` が main stack の下側使用領域と重なる。PS2Tek/Play! の参照で main stack は RAM 上位の予約領域として扱われることを確認した。run22 の main `$sp=0x1feffb0` / saved `$ra=0x1feff80` からは実際の使用領域は `0x1FF0000` の下側にあるため、隔離案は exclusion/reserve を main stack 予約領域 `[0x1FE0000,0x1FF0000)` または使用領域と重ならない下側へ移す方向で評価する。第一候補は `SetupThread` の exclusion を `sp-stackSize..sp` にし、callback stack を `0x1FE0000` 以下へ確保する案。runtime の heap hard limit `0x1F00000` と callback floor を静的評価した範囲では `0x1FDC000..0x1FE0000` 確保は衝突しない。実装承認は別途必要。
 - G2: 未実施。PCSX2 未導入・フレーム比較未実施。
 - G3: 未実施。決定論性 5 試験未実施。
 - G4: 未実施。PCSX2 save state 一致性未検証。
 - 暫定方式 B は維持。ただし G1 の runtime blocker が解消するまで Phase 06 には進まない。
+- 2026-11-26 実験: `SetupThread` exclusion を `sp-stackSize..sp` に変更した結果、callback stack overlap 候補による `branch_pc=0x28e514 ra=0x6` は解消し、tick 10680 まで boot loop が継続した。詳細は `docs/ai/decisions/2026-11-26-r010-callback-stack-isolation-experiment.md`。残存 `Return target=0x0` は `docs/ai/known-issues/KI-20261126-08-ps2entryrunner-return-target-zero.md` として分離した。
 
 ### 技術スタックの暫定確定（R001 実測に基づく是正）
 
