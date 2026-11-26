@@ -70,6 +70,7 @@ PS2 版の実行コード（EE 側 ELF と IOP 側モジュール）を特定し
 - `sub_001024D0` は wrapper 3 件: `0x17 = __DisableDmac`、`0xFC = SetAlarm`、`0xFD = PS2SDK 未定義`。`sub_00102530` は wrapper 3 件: `-0x1D = __iDisableDmac`、`-0xFE = PS2SDK 未定義`、`-0xFF = iReleaseAlarm`。PS2SDK は `SetAlarm 0xfc` / `iSetAlarm -0xfd` / `ReleaseAlarm 0xfe` / `iReleaseAlarm -0xff`。本タイトルの表は `0xFC, 0xFD, -0xFE, -0xFF` の並びで、`0xFD` と `-0xFE` が PS2SDK の符号と入れ替わっている。
 - `sub_0010C640` (`0x10c640-0x10c880`) は syscall wrapper ではなく本タイトル独自の例外ハンドラと確定。全 GPR を `0x301E80` へ `sq` で保存し、HI/LO/SA を `0x302080..0x3020A0` へ保存、`Status/Cause/EPC/BadVaddr` を read、`EPC = 0x110000 - 0x38C0 = 0x10C740` を set、EXL クリア後 `eret`。`0x10C740` では `lw $at, 0x4F10($at=0x2C0000)` で handler pointer（slot `0x2C4F10`）を読み `$sp=0x301E80` で `jalr`。その後 `0x10C754` で `syscall -0x54`、続いて context 復元と `eret`。したがって `-0x54` は例外ハンドラ復帰経路の syscall で、通常ライブラリ call ではない。
 - 現在の結論: unresolved 5 件のうち 4 件（`-0x53`, `-0x5A`, `0xFD`, `-0xFE`）は「隣接する PS2SDK 名の i-variant / 符号規約違い」候補として位置づけられた。`-0x54` は例外ハンドラ復帰経路で使われる値として挙動は特定できたが名前は未確定。runtime 変更は行っていない。
+- handler pointer slot `0x2C4F10` の書き込み元は `sub_0010C018`（`0x10c144`: `sw $s1, 0x4F10($v0)`、`$v0 = lui 0x2C`）と確定。読み出しは `sub_0010C640` の `0x10c744`（`lw $at, 0x4F10($at)`）だけ。つまり例外ハンドラ dispatch 用の単一 slot で、`sub_0010C018` がハンドラを登録する側。`-0x53` / `-0x5A` の Sony 実ライブラリ名は `syscallnr.h` 側に正値定義（`iSetEventFlag 0x53` / `Copy 0x5A`）があるため、誤実装とは判断しない。
 
 ### 実施手順（ISO 受領後）
 

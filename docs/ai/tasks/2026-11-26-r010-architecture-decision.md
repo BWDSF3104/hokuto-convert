@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: run26 実測で Return target=0x0 は sentinel と再確認。次位 blocker は sub_001CDD40 link walk から抜けない問題（KI-20261126-13、gsw=0/vif=0 不変）。次は sub_001CDC80 / sub_001CE960 / sub_0023BCE0 と record 配列 slot gp-0x7BB0=0x2FC4C0 の link 生成規則を docs/static で特定。runtime 変更は診断専用 dump に限定。Phase 06 保留。
+**Next Action**: KI-20261126-13 の直接原因を特定済み。gp-0x7BB0=0x2FC4C0 の pool が NULL で sub_001CDD40 の predecessor search が -1 ガード無く idx=0 で循環。pool 生成は sub_001CEC50 (caller sub_00123020@0x1231d4 / sub_0028A190@0x28a244) だが func_27F8E0 は 0x123120 で先に呼ばれる。次は gp[-0x7AA8]=0x2FC5C8 の書き込み元と sub_0027F8E0 retry loop の離脱条件を docs/static で特定。
 
 ## 意図 / 背景
 
@@ -61,6 +61,20 @@
 - 対戦画面到達・PCSX2 フレーム比較は未実施のまま。G1 達成は未達として扱う。
 - 次の docs/static 検証: `sub_001CDC80` / `sub_001CE960` / `sub_0023BCE0` を読み、`sub_001CDD40` に渡される record と key `+0x10` の由来、link field `+0x5E/+0x60/+0x62` の生成規則、`*(gp-0x7BB0)`（slot `0x2FC4C0`）の初期化元を特定する。runtime 変更が必要になる場合は link walk の反復回数と link 値 dump の診断専用実験に限定する。
 
+### R010 link chain hang の原因特定（2026-11-26・診断実験）
+
+- 詳細は `docs/ai/known-issues/KI-20261126-13-ps2entryrunner-chain-walk-hang.md`。要点:
+  - record manager pool pointer `*(gp-0x7BB0)`（slot `0x2FC4C0`）が hang 時点で **NULL**。`sub_001CE6D0(index)` は常に 0 を返し、predecessor search は `idx=0` で無限循環する。
+  - `sub_001CDD40` の search には `-1` 終端検査が無い（link 追加側の `sub_001CE1B0` には有る）。
+  - pool を生成するのは `sub_001CEC50`（`0x1cec68`）だけ。caller は `sub_00123020` の `0x1231d4` と `sub_0028A190` の `0x28a244`。一方 `sub_00123020` は `0x123120` で `func_27F8E0` を呼んでおり、**manager 生成より先に record 系コードへ到達する**。
+  - `sub_0027F8E0` は `func_27F5A0()`（`gp[-0x7AA8] > 0`、slot `0x2FC5C8`）が 0 の間 `func_27F960` / `func_28FAA0` を呼ぶ retry loop を持つ。`func_28FAA0` は `j func_100C10`。
+  - `sub_001CFE30(pool_ptr, index)` が `record+0x10 = index` を代入し、`sub_001CEC50` は 192 件（stride `0xEC`）を `+0x10 = 0..191`、`+0x24 |= 8` で初期化する。`key == index` 不変条件は pool 生成後にのみ成立する。
+- 実測（`scratch\ps2EntryRunner_run27_diag.txt`）: `[r010:detach] rec=0x380 pool=0x0 key=0x39 parent=0x0 child=0x3e next=0x0 flags=0x8`、`[r010:walk] idx=0 / 384 / -1 / 0 / 0 ...`。tick 2280 以降も pc `0x1cddc4`、`gsw=0 vif=0` 不変。
+- 診断実験の性質: `scratch\vendor\PS2Recomp\ps2xRuntime\src\lib\ps2_runtime.cpp` の `dispatchGuestBranch` に観測専用ブロック（上限 detach 12 件 / walk 60 件）を追加し、`ps2_runtime.cpp` だけを増分再ビルドした。**guest 生成物・スケジューラ・制御フローは未変更**。`scratch/` は gitignore 対象のため、この runtime 変更はコミットに含まれない。
+- 否証した仮説: 「link の循環」単独では説明しない。NULL pool と終端検査欠落で説明できる。探索 key と chain 内値の不一致も pool NULL の帰結として生じている。
+- 未解決: `gp[-0x7AA8]`（`0x2FC5C8`）が 0 以下に留まる理由、および `sub_00123020` の `0x123120` / `0x1231d4` の順序が原本どおりか。
+- G1 は未達のまま（対戦画面到達・PCSX2 比較は未実施）。Phase 06 本実装・GGPO 統合・大規模 runtime 改修は未開始。
+
 ### 技術スタックの暫定確定（R001 実測に基づく是正）
 
 - **C++20 に修正**: PS2Recomp は C++20（MSVC 中心にテスト）・CMake 3.20+・SSE4/AVX。仕様書の C++23 は PS2Recomp と統合する上で利得が確認できないため、**B 採用時は C++20 に合わせる**（Phase 06 で確定）。
@@ -73,6 +87,7 @@
 
 - 比較表の各評価は R001（PS2Recomp 実測情報）・R007（AC 版・バグ挙動）・R008（GS 改造前例）・R009（GGPO 要件）の確定情報に基づく。
 - 2026-11-26 run26 実測: `ps2EntryRunner.exe` + `scratch\extracted\SLPM_666.60` を `background_process` で実行し `scratch\ps2EntryRunner_run26.txt` に保存。合格: tick 12840 到達、`Return target=0x0` 16 件の source 4 種分類、`run:tick` pc 分布（`0x1cddc4` 140 / `0x1cddcc` 42 / `0x297fe0` 5 / `0x12338c` 1）、ログタグ集計（`sceCdSearchFile:ok` 8、`loaded IRX` 11、`gs:gif` 1、`gsw=0` 不変）。失敗点: guest が描画・IO を進められず、停止原因（link chain の実データ）は未特定。
+- 2026-11-26 診断実験: `ps2_runtime.cpp` の `dispatchGuestBranch` に `0x1CDD40` / `0x1CE6D0` の観測専用 dump（上限 12 / 60 件）を追加し `cmake --build scratch/build/PS2Recomp --config Release --target ps2EntryRunner` で増分再ビルド、`scratch\ps2EntryRunner_run27_diag.txt` に保存。合格: `pool=0x0`（`*(gp-0x7BB0)` NULL）、`idx=0 / 384 / -1 / 0 ...` の循環、`key=0x39` と不一致を実測で確認。失敗点: `gp[-0x7AA8]` が 0 以下に留まる理由は未特定。診断コードは scratch 内のみで git 追跡外。
 - 未確定: G1/G2/G4 の実測（ISO 未受領）。方式 D の PCSX2 決定論性は未検証。
 
 ## 完了時 Memory Bank 操作
