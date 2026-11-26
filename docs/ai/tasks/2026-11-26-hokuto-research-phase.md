@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: R006 GISV category を直接走査して全 VAGp audio container を列挙し、R010 G1 blocker の callback stack overlap 候補を評価する。Phase 06 は明示的な実装開始指示まで進めない。
+**Next Action**: R006 GICH / GIVC 共通 audio sample の hash 一致を確認し、R010 G1 blocker の callback stack overlap 候補を評価する。Phase 06 は明示的な実装開始指示まで進めない。
 
 ## 意図 / 背景
 

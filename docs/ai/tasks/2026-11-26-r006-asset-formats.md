@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: GICH と GIVC の対応 entry を比較し、同一 sample 名・同一 data_size の一致率を求めて audio asset の重複/ミラー関係を確定する。
+**Next Action**: GICH / GIVC 共通 sample の ADPCM data hash を比較し、同一 audio か確認する。
 
 ## 意図 / 背景
 
@@ -170,7 +170,10 @@
 - 集計: `GICH` と `GIVC` にキャラ別 audio が対応。例: `GICH:0:20:0x00472800/1250816` total 107 prefixes `KN_ATK2=29` etc; `GIVC:16:2:0x23b49000/1250816` total 108 same KN。`GICH:0:60:0x00b30000/2030080` RO, `GIVC:16:4:0x23c7b000/2030080` RO。`GICH:0:96:0x0111a800/787968` TK, `GIVC:16:6:0x23e6b800/787968` TK。`GICH:0:133:0x016bc000/1195520` JG, `GIVC:16:8:0x23f2c800/1195520` JG。`GICH:0:175:0x01c39800/1102848` SN, `GIVC:16:10:0x24051000/1102848` SN。`GICH:0:217:0x02138800/982016` RI, `GIVC:16:12:0x2415f000/982016` RI。`GICH:0:258:0x0264c800/1286144` YD/KO/DA, `GIVC:16:14:0x2424f800/1286144` same。`GICH:0:301:0x02bf8800/1012224` SZ, `GIVC:16:16:0x2438a000/1012224` SZ。`GICH:0:332:0x03263000/1134592` HT, `GIVC:16:18:0x24482000/1134592` HT。`GICH:0:361:0x036bc000/541696` MY, `GIVC:16:0:0x23b48800/11352064` MY plus misc。
 - `GISE:17:1:0x2461c000/659456` total 118 prefixes `aa=13`, `NA2_NAME=10`, `dash1=4`, `swing1=1`, `hit1=1`, `guard1=1`, `jump1=1`, `boost=1`, `pow_aura=1`, `aura_max=1`, `NA2_NUM00=1` など UI/system audio。
 - 現在の解釈: `GICH` と `GIVC` はキャラ audio の重複/ミラー候補。`GISE` は UI/system audio。命名規則は `<キャラ略称>_<カテゴリ>_<番号>`。カテゴリ `APP` / `ATK1` / `ATK2` / `WDL` / `DMG` / `DEA` / `GRD` / `ETC` / `SUB`。
-- 次の検証: `GICH` と `GIVC` の対応 entry を比較し、同一 sample 名・同一 data_size の一致率を求めて audio asset の重複/ミラー関係を確定する。
+- `docs\ai\tmp\hk_vagp_gich_givc_compare.py` で `GICH` と `GIVC` の entry size 単位 sample 集合を比較。合格: `scratch\hk_vagp_gich_givc_compare.txt` に一致率と差分 sample を保存。
+- 比較結果: 共通 entry size で intersection が高い。例: `size=2030080` GICH 110 / GIVC 111 / intersection 108、`size=1286144` 116 / 115 / 113、`size=1250816` 107 / 108 / 105、`size=1195520` 96 / 99 / 95、`size=1134592` 85 / 87 / 83、`size=1102848` 83 / 84 / 81、`size=1012224` 90 / 92 / 89、`size=982016` 111 / 112 / 108、`size=787968` 83 / 82 / 80。
+- 現在の解釈: `GICH` と `GIVC` はキャラ audio のほぼ重複/ミラー container。差分は主に `APP` sample が隣接キャラ entry 側に移動している例。
+- 次の検証: `GICH` / `GIVC` 共通 sample の ADPCM data hash を比較し、同一 audio か確認する。
 
 ### リード（未確認・調査価値あり）
 
@@ -212,6 +215,7 @@
 - `docs\ai\tmp\hk_audio_category_tags.py` で `GICH` / `GIVC` / `GISE` の nested FARC child tag を sample 集計。合格: `scratch\hk_audio_category_tags.txt` に child tag 分布を保存。
 - `docs\ai\tmp\hk_gich_vagp_leaf_map.py` で `GICH` deeper leaf sample と `VAGp` leaf 対応を収集。合格: `scratch\hk_gich_vagp_leaf_map.txt` に sample 結果と unmapped 数を保存。
 - `docs\ai\tmp\hk_vagp_prefix_by_category.py` で top entry 単位 prefix 集計。合格: `scratch\hk_vagp_prefix_by_category.txt` に category/prefix 集計を保存。
+- `docs\ai\tmp\hk_vagp_gich_givc_compare.py` で `GICH` / `GIVC` entry size 単位 sample 集合を比較。合格: `scratch\hk_vagp_gich_givc_compare.txt` に intersection と差分 sample を保存。
 - 未実施: `TEXH` の詳細サンプル（11 件）、nested FARC の GIRP/GIRT/GIRA/GIDC/GIDS/GIDK/GISE/GISV の field 意味確定、`GIRP` pair1 が指す header 内領域と palette 実データの所在、音声/動画の完全変換、GIBM 形式特定、素材名対応表。
 
 ## 完了時 Memory Bank 操作
