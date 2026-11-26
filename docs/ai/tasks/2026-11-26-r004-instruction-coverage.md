@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: run24 で callback stack exclusion 実験により EeScheduler missing-target は 0 件。次は残存 Return target=0x0 の callback sentinel 評価、jump_tables 候補 0x2F5200 の TOML 実験、PCSX2 比較準備を評価する。
+**Next Action**: jump_tables 0x2F5200 実験は warning 186 / promoted 41632 のまま不変。次は warning 上位の unresolved JALR/table 候補を docs/static で分類し、GIBM/R003 解析へ戻る。
 
 ## 意図 / 背景
 
@@ -111,7 +111,10 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 
 - promoted 上位 `sub_00270A50` の末尾付近に明示的な jump table 候補がある。生成コード `scratch\ps2recomp_out_analyzer_skip\ps2_recompiled_functions.cpp` では `0x275e98` の `lhu $v0, 0x0($a1)`、`0x275e9c` の `addiu $v0, $v0, -0x4E20`、`0x275eb0` の `sll $v0, $v0, 2`、`0x275eb4` の `lui $v1, 0x2F` / `addiu $v1, $v1, 0x5200`、`0x275ebc` の `lw $v0, 0x0($v0)`、`0x275ec0` の `jr $v0` として出力されている。
 - 対応する table base は guest vaddr `0x2F5200`、file offset `0x1F5280`、52 entries と推定した。dump は `scratch\hk_elf_jump_table_2f5200.txt`。targets は `0x275EC8`〜`0x276154` の分岐先で、生成コード内の switch 候補と一致する。
-- TOML の `[[jump_tables.table]]` は `address`, `base_register`, `entries = [{index,target}]` を受け取る。次はこの table を明示指定して control-flow warning と promoted fallback が減るか試す。
+- TOML の `[[jump_tables.table]]` は `address`, `base_register`, `entries = [{index,target}]` を受け取る。`base_register` は config_manager で parse されるが、`CodeGenerator::setConfiguredJumpTables()` は `address -> targets` の map しか作らず、`ControlFlowAnalyzer` も table address 検出後の lookup にしか使わない。つまり現行実装では `base_register` は control-flow 解決に直接影響しない。
+- `scratch\ps2recomp_analyzer_jump_tables.toml` で `0x2F5200` の 52 entries を明示指定して `ps2_recomp` を再実行した。結果は Functions processed `5613`、recompiled `5446`、stubs `159`、skipped `8`、decode failures `0`、Additional entrypoints `66579`、Indirect fallback promotions `186`（fallback entries `41632`）、Unhandled instructions `0`、Warnings `186`、Errors `0` で、analyzer skip 版から変化しなかった。
+- 理由候補: `0x275EC0` の `jr $v0` は自動 jump table 解決で switch 化済みであり、`sub_00270A50` の warning は `0x272308`, `0x275C6C`, `0x275C80` の `JALR` を指す。`0x275C6C` は table `0x2E3E60` 経由だが table entries が関数外 call target である可能性が高く、configured jump table が local switch targets を増やせない場合は warning は残る。
+- warning 一覧を `scratch\hk_jump_warnings_summary.txt` に保存した。186 warning rows は重複を含む 93 関数、174 unique addresses。promoted 上位は `sub_00270A50` 10568、`sub_00242E80` 3888、`sub_001330A0` 2312、`sub_0013F940` 1816、`sub_00104548` 1676。
 
 ### 本タイトル特有の不確実性（未実測）
 
@@ -144,7 +147,10 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `ps2EntryRunner.exe scratch/extracted/SLPM_666.60` を strict return diagnostics ON で実行。合格: `scratch\ps2EntryRunner_run22.txt` に callback set、saved-ra write、missing target を保存。失敗点: `branch_pc=0x28e514`、`ra=0x6`、`sp=0x1feffb0`。
 - `cmake --build scratch/build/PS2Recomp --config Release --target ps2EntryRunner` を callback stack 隔離実験版で再実行。合格: `scratch\build_ps2EntryRunner_callback_isolation.log` に `ps2EntryRunner.exe` 生成、成果物更新日時 `2026/11/26 13:21:08`、サイズ `56294912` bytes。`warning LNK4088` は継続。
 - `ps2EntryRunner.exe scratch/extracted/SLPM_666.60` を `PS2X_CALLBACK_STACK_DIAG=1` で実行。合格: `scratch\ps2EntryRunner_run24_callback_isolation_diag.txt` に `EeScheduler:missing-target` 0 件、`run:tick` 182 件、最終確認 tick `10680` を保存。失敗点: `guest-branch:missing-target` 16 件が `Return target=0x0` で残る。
-- 未実施: PCSX2 との L3 比較、`jump_tables` による control-flow 解決実験、callback invocation queue から `sub_00297FE0` へ入る直接ログ取得、残存 `Return target=0x0` の本来 return target 特定、invalid 0xFF path の本来の意味確定。
+- `docs\ai\tmp\hk_make_jump_table_toml.py` で `scratch\ps2recomp_analyzer_jump_tables.toml` を生成。合格: `0x2F5200` の 52 entries を追加。
+- `ps2_recomp.exe scratch/ps2recomp_analyzer_jump_tables.toml` 実行成功。合格: `scratch\ps2recomp_stdout_analyzer_jump_tables.txt` に decode failures `0`、Unhandled instructions `0`、Warnings `186`、Errors `0` を保存。失敗点: analyzer skip 版から warning/promoted 数が変化せず、`0x2F5200` 明示指定だけでは control-flow fallback を削減できなかった。
+- `docs\ai\tmp\hk_parse_jump_warnings.py` で warning を集計。合格: `scratch\hk_jump_warnings_summary.txt` に 186 warning rows、93 unique functions、174 unique addresses を保存。
+- 未実施: PCSX2 との L3 比較、callback invocation queue から `sub_00297FE0` へ入る直接ログ取得、残存 `Return target=0x0` の本来 return target 特定、invalid 0xFF path の本来の意味確定。
 
 ## 完了時 Memory Bank 操作
 
