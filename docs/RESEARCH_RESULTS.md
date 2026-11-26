@@ -106,7 +106,7 @@ PS2Recomp 経路の blocker は KI-20261126-02 に列挙。Phase 08 の 5 試験
 1. **R010 G1 blocker の heap 確保失敗: 原因は確定済みで、修正の選択がユーザー判断待ち。** 直接原因はゲスト dlmalloc のスタブ化（`KI-20261127-15`）。候補は案 A（スタブ解除）／案 B（移植側上限を 0x2000000 へ）で、単独検証手順を `docs/ai/decisions/2026-11-27-r010-malloc-stub-guest-heap-ceiling.md` §7・§8 に記録した。住所正典: `docs/ai/reference/guest-heap-allocator-layout.md` §10。
 2. R004 の 192 件 `unresolved JR/JALR` と除外候補 8 関数の境界を解析し、PS2Recomp TOML の `jump_tables` / `entry_points` / `patches` で正規化できるか確定する。
 3. R003 の Ghidra/Capstone 解析で SCE 呼び出し・syscall 番号・関数境界を確定する。PS2Recomp 生成コードの `handleSyscall` 168 件はすべて code `0x0000` で出力されており、静的復元は未解決（ps2sdk 照合で sema/SIF/event flag 群は確定済み。未解決は `-0x54` のみ）。
-4. R006 の修正済み `VAGp` scan を基に `GISE` / `GIBM` audio sample 対応と container/data_size 境界を確定し、`PALH` / `TEXH` / `GIBM` / `414e4d48` の field 意味を確定して抽出・再エンコード仕様を作る。
+4. R006: 索引・コンテナ層は確定済み（`docs/ai/reference/hk-idx-container-layout.md`）。残りは (a) PALH 色エンコードと TEXH pixel storage 形式（bpp・swizzle・寸法）、(b) asset ID ↔ (category, entry) 対応の証明、(c) request packet `+0x00` kind 値と 16-byte block の意味、(d) IOP 側 FILEIO/LOADFILE サービスとの packet 対応、(e) GIBM 21 entry の consumer 経路。次は `sub_00299380` の呼び出し元たどりと `ioprp310.img` の packet 解釈側解析。
 5. PCSX2 の導入（バージョン記録）→ R005/R009 の実測。
 6. 方式 D の可否判断（PCSX2 状態保存試験）と、採用するかの承認。
 7. Phase 06 以降の**実装開始指示**（現状は未受領）。
