@@ -1,8 +1,8 @@
 # R006 アセット形式の調査
 
-**Status**: 進行中（TEXH コンテナ構造・EE 側 channel/slot 表まで確定。TEXH index data 符号化は未確定）
+**Status**: 進行中（TEXH コンテナ・PALH 色形式 u16 1:5:5:5・EE 側 channel/slot 表まで確定。TEXH index data 符号化は未確定）
 **Date**: 2026-11-26
-**Next Action**: 次: TEXH block callback sub_001454E0 が呼ぶ func_1CB270 / func_1CAC20 の命令列から GS PSM（pixel format）と stride を特定し、index data の符号化と対応させる。並行して on-disk PALH を解析する ELF 側関数（func_25F230 系の caller sub_00143930 / sub_00143D70 / sub_001456A0 側）を特定する
+**Next Action**: 次: TEXH block の pixel storage を確定するため sub_001454E0 内で GS transfer 引数がどう決まるかを追う（sub_00145170 が渡す lh 0x20 / lhu 0x6 相当の値）。並行して GIBM consumer（ELF 側 GIBM V 型テーブルの参照箇所）と asset ID 対応の裏付けを進める
 
 ## 意図 / 背景
 
@@ -550,6 +550,8 @@
 - 2026-11-27 逆引き: `python tools\analysis\r006_callers.py 298C10 29A790 29A1C0 298EE0 298D60 298CD0 298FC8 29A570` → `func_298c10` caller 1 件（`sub_00298320`）、`func_29a790` caller 2 件（`sub_0029A268` / `sub_0029A570`）、`func_29a570` caller 2 件（`sub_002988D0` / `sub_0029A4A0`）。
 - 2026-11-27 TEXH accessor 逆引き: `python tools\analysis\r006_callers.py 25F230 25FEB0 25F500` → `func_25f230` caller 6 件（`sub_00143930` / `sub_00143D70` / `sub_00145170`×2 / `sub_001454E0` / `sub_001456A0`）。`python tools\analysis\r006_dump_func_disasm.py sub_0025EDD0 sub_0025EE70 sub_0025EED0 sub_0025EF60 sub_0025FEB0` → `sub_0025EF60` が `base+0x20`・stride 4 の section 表を bit15 で相対/絶対判定する命令列を確認（合格）。
 - 2026-11-27 TEXH loader / callback 経路: `python tools\analysis\r006_dump_func_disasm.py sub_00145170 sub_00263270 sub_001454E0` → `sub_00145170` が `func_263270` へ `t2 = 0x1454E0`（callback）を渡す（`lui 0x14` + `addiu 0x54E0`）、`sub_00263270` が global `0x314AE4` の command struct へ引数を配置、`sub_001454E0` が `func_1CB270` / `func_1CAC20` を 2 組呼ぶことを確認（合格・命令列は `scratch\r006_dump_func_disasm.txt`）。
+- 2026-11-27 PALH 色エンコード全件実測: `python tools\analysis\r006\hk_palh_palette_decode.py --show 3 --out scratch\hk_palh_palette_decode.txt` → `entries=327, sig==w1=324, subtables=63, subtable_running==offset+12=63, subtable_word1==0=52, colors_total=2016, colors_bit15_set=2016, colors_gray_555=318, entries_with_subtable=25, entries_no_subtable=302`。合格: 全色で bit15=1、5:5:5 分割で灰色一致が 15.8%（無作為期待 0.1%）、subtable の 3 番目 u32 が color 配列 offset（record+0x0C）。
+- 2026-11-27 GS upload 候補の追跡: `python tools\analysis\r006_dump_func_disasm.py sub_001CB270 sub_001CAC20 sub_00149F30` → `sub_001CB270` は global `gp-0x7E80` の getter、`sub_001CAC20` は `gp-0x7BC0` の表から index で object を取り `func_149FC0` へ tail call、`func_149FC0` は `sub_00149F30` 内 label（548-byte record 表の flag bit0x2 / bit0x10 操作）で **GS PSM 指定ではない**ことを確認（仮説棄却）。
 - 未実施: TEXH index data の符号化（decoder 関数未特定）、on-disk PALH を解析する ELF 側関数、GIRT / GIRP payload の pixel / palette 形式、音声・動画の完全変換、GIBM 形式特定、素材名対応表。
 
 ## 完了時 Memory Bank 操作

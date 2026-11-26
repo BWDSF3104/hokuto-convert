@@ -228,6 +228,28 @@ struct texh_entry {           // 32 bytes
 - callback `sub_001454E0`（`0x1454e0..0x1456a0`）: `func_25F230`（再設定）→ `func_25EFA0` → `func_147660` / `func_145E60` / `func_145E90` → **`func_1CB270` と `func_1CAC20` を 2 組**（GS texture upload 候補）→ `func_1B2550` / `func_1467B0` / `func_145E10` / `func_1B2430`。**pixel format を確定するには `func_1CB270` / `func_1CAC20` の命令列（GS PSM 指定）を見る**。
 - `sub_00145170` 内 `0x1452f0..0x145314`: `lw 0x0($s3)` の値で分岐（`< 0xA` / `< 0x755D` / `< 0x7573`）→ asset kind / id 範囲分岐の候補（意味未確定）。
 
+## 9A. PALH palette 色エンコード（2026-11-27 全 327 entry 実測で確定）
+
+`tools/analysis/r006/hk_palh_palette_decode.py` → `scratch/hk_palh_palette_decode.txt`。
+
+集計: `entries=327, sig==w1=324, subtables=63, subtable_running==offset+12=63, subtable_word1==0=52, colors_total=2016, colors_bit15_set=2016, colors_gray_555=318, entries_with_subtable=25, entries_no_subtable=302`。
+
+### 確定
+
+- **PALH の色は u16 の 1:5:5:5**（bit15 = 1、続く 5-bit × 3 が各チャンネル）。根拠:
+  - 検出した全 2016 色（63 subtable × 32）で **bit15 が 2016/2016 で 1**。
+  - 5-bit 分割すると各フィールドが 0..31 全域・distinct 32。
+  - **3 個の 5-bit フィールドが完全一致する「灰色」が 318/2016（15.8%）**。15-bit 値を無作為と見なした場合の期待値 0.1% を大きく超え、5:5:5 分割が実構造であることを統計的に支持（GICH[0] の列は (2,2,2)(5,5,5)(7,7,7)(11,11,11)… の灰色 ramp、GICH[41] は (19,0,0)(23,3,0)(27,11,0)(31,15,0)(31,19,7)… の ramp）。
+  - `0x8000` = 黒、`0xffff` = 白が複数 entry で先頭/終端に出現。
+- **subtable record（stride 0x4C・63 件）**: `{u32 tag=0x00200101; u32 word1; u32 color_array_offset; u16 color[32]}`。**`color_array_offset == record 位置 + 0x0C`（63/63）**。`word1 == 0` は 52/63。
+- entry 分類（0x40 の word）: **署名文字列が 0x40 に始まる small entry 208 件**、**0x40 から u16 色対が並ぶ entry 83 件**（両 half とも bit15 set）、`0x00200101` subtable を持つ entry 25 件、その他 11 件。
+- 5-bit フィールドの **R/G/B の並び順（bit14..10 が R か B か）は未確定**。TEXH 側 CLUT（4 byte `{b,g,r,a}` 候補）との byte 順も含め、実描画または GS レジスタ仕様での確認が必要。
+
+### 未確定
+
+- subtable 数と palette 数、`word1`（非 0 の 11 件）の意味、色配列の長さ（32 超の列があるか）。
+- PALH と nested FARC child `GIRP` / `GIDC` の対応（§11 の tag→magic 対応は実測済みだが、どの palette がどの texture に対応するかは未確定）。
+
 ## 10. ELF 側の asset component schema 表（2026-11-27 実測）
 
 ELF `SLPM_666.60` の `.data`（vaddr `0x002c8e00` 以降、file off `0x001c8e80`）に **16-byte record の schema 群**がある。hexdump: `docs/ai/tmp/hk_elf_asset_tag_table.py` → `scratch/hk_elf_asset_tag_table.txt`。tag 文字列位置の検索: `tools/analysis/r006/hk_elf_ref_lookup.py --find GIRT` → `scratch/hk_elf_asset_tags_find.txt`（`GIRT` 13 件・`GIRP` 9 件が連続領域に集中）。
@@ -404,7 +426,7 @@ sub_00298320 (0x298320)
 - **アセット ID と (category, entry index) の対応**。索引は ID を持たず、ELF 側 `GIBM"V` テーブル（asset id `0x2711`..`0x2726`）と GIBM entry 21 件の対応は件数一致以上の根拠が無い。
 - **カテゴリタグの意味**（`GICH` / `GIBG` / `GICP` / `GIS2` 等）。空カテゴリ 8 件（GIOB / GICN / GIBU / GIS1 / GIIT / GIMS / GIEF / GIET）の用途。
 - **圧縮の有無**。`data_size` と payload magic の関係、0x800 パディングが圧縮ブロック境界かアラインメントのみかは未確定。
-- **PALH の色エンコード**（subtable 末尾 u16 32 個、小型 entry の ramp 16 個）。on-disk PALH を解析する ELF 側関数は未特定（`sub_0025F500` はメモリ上 object の構築側）。
+- **PALH の 5-bit フィールドの R/G/B 並び順**と palette 数・色配列長（色形式そのものは u16 1:5:5:5・bit15=1 で確定、§9A）。on-disk PALH を解析する ELF 側関数は未特定（`sub_0025F500` はメモリ上 object 構築側）。
 - **TEXH block の index data 符号化**（§9.4）。block header の `A`/`B`/`X` の意味、tile 実寸法、swizzle 有無。decoder 関数（`0x25Fxxx` 系・`func_25FEB0` 周辺）の特定が次の観測。
 - **COLH / ANMH / SCRT / GIPS の field 意味**。
 - **EE 側が 749 entry をどの経路で要求するか**。entry block table `0x35D700` は §13A の命令列で **kind 0..1・entry 0 のみの channel 表**であることを確認（749 entry 対応表ではない）。schema 表は `sub_0029EBD0` 系（RPC async IO family）から参照されるが、kind index の供給元は未特定。
