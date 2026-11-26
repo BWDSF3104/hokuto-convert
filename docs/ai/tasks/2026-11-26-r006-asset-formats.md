@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: VAGp asset 内の連結 header 数を走査し、各 sample の name/data_size/sample_rate を一覧化する。
+**Next Action**: VAGp container の header 境界規則（0x800 境界か data_size 追従か）を全 sample で確認し、audio asset 一覧を生成する。
 
 ## 意図 / 背景
 
@@ -152,7 +152,9 @@
 - `docs\ai\tmp\hk_vagp_adpcm_blocks.py` / `docs\ai\tmp\hk_vagp_adpcm_flags.py` で ADPCM block を解析。合格: 16-byte zero lead-in 後、0x40 から PS-ADPCM block 列が始まる。block byte0 shift/filter、byte1 flags を確認。
 - `data_size` は ADPCM 本体の区切り候補。例: `JG_ATK1_00.wav` data_size `0x690` 付近に end flags `0x01` / `0x07` と ASCII copyright `Hokuto for Atomiswave. ARC System Works co.` が続く。
 - `magma.aif` では data_size `0x27d0` 後に次の `VAGp` header `pow_aura.aif` が現れ、1 asset 内に複数 VAG が連結されている。
-- 次の検証: `VAGp` asset 内の連結 header 数を走査し、各 sample の name/data_size/sample_rate を一覧化する。
+- `docs\ai\tmp\hk_vagp_concat_headers.py` で `VAGp` asset 内の連結 header を走査。合格: `magma.aif` asset に `magma.aif` / `pow_aura.aif` / `ichigeki.aif`、`JG_ATK1_00.wav` asset に `JG_ATK1_00.wav` / `JG_ATK1_01B.wav`、`RI_APP_JG_12_01.` asset に `RI_APP_JG_12_01.` / `RI_APP_KN_13.wav`、`RI_ATK1_00.wav` asset に `RI_ATK1_00.wav` / `RI_ATK1_03.wav`、`MY_ATK1_03.wav` asset に `MY_ATK1_03.wav` / `MY_ATK1_05B.wav`、`MY_ATK2_00.wav` asset に `MY_ATK2_00.wav` / `MY_ATK2_01A.wav` を保存。
+- 現在の解釈: `VAGp` asset は 1 header ではなく複数 VAG sample を連結した container 候補。sample 間は 0x800 境界または data_size 後の次 header 境界。
+- 次の検証: `VAGp` container の header 境界規則（0x800 境界か data_size 追従か）を全 sample で確認し、audio asset 一覧を生成する。
 
 ### リード（未確認・調査価値あり）
 
@@ -187,6 +189,7 @@
 - `docs\ai\tmp\hk_vagp_names.py` で `VAGp` filename を収集。合格: `scratch\hk_vagp_names.txt` に audio asset 名を保存。
 - `docs\ai\tmp\hk_vagp_be_parse.py` で `VAGp` header を big-endian 解析。合格: `scratch\hk_vagp_be_parse.txt` に version 4 / sample_rate 11025 / data_size 候補を保存。
 - `docs\ai\tmp\hk_vagp_adpcm_blocks.py` / `docs\ai\tmp\hk_vagp_adpcm_flags.py` で ADPCM block flags を解析。合格: `scratch\hk_vagp_adpcm_blocks.txt` と `scratch\hk_vagp_adpcm_flags.txt` に block flags と連結 header/copyright を保存。
+- `docs\ai\tmp\hk_vagp_concat_headers.py` で `VAGp` asset 内の連結 header を走査。合格: `scratch\hk_vagp_concat_headers.txt` に audio sample 名と header 境界を保存。
 - 未実施: `TEXH` の詳細サンプル（11 件）、nested FARC の GIRP/GIRT/GIRA/GIDC/GIDS/GIDK/GISE/GISV の field 意味確定、`GIRP` pair1 が指す header 内領域と palette 実データの所在、音声/動画の完全変換、GIBM 形式特定、素材名対応表。
 
 ## 完了時 Memory Bank 操作
