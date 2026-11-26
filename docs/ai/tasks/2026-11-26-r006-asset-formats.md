@@ -115,6 +115,7 @@
 - pair table の size 値は `hk_b.bin` の `GIBM` entry size と一致しない。例: `GIBM` entry 6 size `1572864` に対し `0x2716 -> pair_idx=0x16 -> (0x00016000,0x00001210)`。したがって adjacent pair table は `hk_b.bin` GIBM entry size 表ではなく、別領域の offset/size または runtime record 初期化用の候補である。
 - `docs\ai\tmp\hk_module_pak_gibm_scan.py` で `scratch\extracted\modules\module.pak` を scan したが `GIBM` / `GIBV` tag は 0 件。`V"` byte sequence は 17 件観測されたが、asset tag table と断定できる形ではなかった。結果は `scratch\hk_module_pak_gibm_scan.txt`。
 - `docs\ai\tmp\hk_module_pak_pair_offsets.py` で adjacent pair table の offset と `offset+0x30` を `module.pak` 上で dump した。結果は `scratch\hk_module_pak_pair_offsets.txt`。pair offset 先頭は MIPS code/data のような byte 列が多く、`0x0001b030` 付近には `cdvd_st_driver` 文字列が観測される。`docs\ai\tmp\hk_module_pak_header.py` の header dump では `module.pak` は ELF で、module name に `sio2man` を持つ。したがって adjacent pair table は `hk_b.bin` GIBM entry size 表というより、module/code/data 領域の offset/size 候補として扱う方が妥当。
+- `sub_0027EFA0` 経由の `sub_0027F070` caller 例では `$a1=0x9` のような small index が渡される。したがって adjacent pair table は GIBM asset id 専用表ではなく、128-entry の general index table であり、`GIBM"V` record table は asset id low byte をその general index へ変換する表として扱う方が妥当。
 - 残る asset blocker: `GIBM"V` record table と adjacent pair table の意味、および adjacent pair table から `hk_b.bin` の `GIBM` entry 21 件への対応は未確定。CD 側は runtime stub の `0xFF` path substitution workaround として扱い、素材名対応表とは分離する。
 
 ### 実測（全 entry magic 集計・2026-11-26）
