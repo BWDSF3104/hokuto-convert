@@ -1,0 +1,39 @@
+# KI-20261126-12: analyzer_jump_tables 生成コードが request table wrapper を scePad2 stub と誤分類している
+
+**Status**: Open
+**Date**: 2026-11-26
+**Related**: `docs/ai/tasks/2026-11-26-r006-asset-formats.md`, `scratch/ps2recomp_out_analyzer_jump_tables/ps2_recompiled_functions.cpp`, `scratch/ps2recomp_out_skip/ps2_recompiled_functions.cpp`
+
+## 症状
+
+`scratch\ps2recomp_out_analyzer_jump_tables\ps2_recompiled_functions.cpp` では `sub_0029A3C8` / `sub_0029A4A0` / `sub_0029A570` が `ps2_stubs::scePad2Read` / `ps2_stubs::scePad2GetButtonProfile` / `ps2_stubs::scePad2GetState` 呼び出しへ置換されている。一方 `scratch\ps2recomp_out_skip\ps2_recompiled_functions.cpp` では同じアドレスが `0x364A48 + index*0x334` table を参照し、`sub_0029A808` 経由で `sub_00299570` を呼ぶ request table wrapper として生成されている。
+
+## 静的証拠
+
+- `ps2recomp_out_analyzer_jump_tables` 側:
+  - `sub_0029A3C8` は `ps2_stubs::scePad2Read` だけを呼ぶ。
+  - `sub_0029A4A0` は `ps2_stubs::scePad2GetButtonProfile` だけを呼ぶ。
+  - `sub_0029A570` は `ps2_stubs::scePad2GetState` だけを呼ぶ。
+- `ps2recomp_out_skip` 側:
+  - `sub_0029A3C8` は `0x364A48 + $s1*0x334` entry status `+4` を確認し、`sub_0029A808` -> `sub_0029A860` へ進む。
+  - `sub_0029A4A0` は `sub_0029A570` 呼び出し後、`0x364A48 + $s1*0x334` entry status `+4` を確認し、`sub_0029A808` -> `sub_0029A8C8` へ進む。
+  - `sub_0029A570` は `0x364A48 + $s1*0x334` entry status `+4` を確認し、`sub_0029A808` -> `sub_0029A930` へ進む。
+  - `sub_002988D0` の `0x298984` から `sub_0029A3C8` が呼ばれる。
+
+## 影響
+
+- 現行 `ps2recomp_out_analyzer_jump_tables` 出力だけを追跡すると、`sub_00299570` / `sub_0029A808` の caller chain が `scePad2` stub で途切れる。
+- R006 の `record +0x18` consumer 追跡では、`ps2recomp_out_skip` 側の request table wrapper chain を docs/static 候補として併用する必要がある。
+- これは PS2Recomp の syscall / jump table override 候補が game 内 wrapper 関数へ誤適用されている可能性を示す。
+
+## 候補
+
+- `ps2recomp_out_skip` 側の実コードを docs/static の暫定正典として扱い、`0x364A48` table producer を追跡する。
+- `ps2recomp_out_analyzer_jump_tables` の override 対象から `0x29A3C8` / `0x29A4A0` / `0x29A570` を除外する設定候補を docs/static で評価する。
+- runtime 変更や再生成は、実装開始指示があるまで行わない。
+
+## 次の検証
+
+- `ps2recomp_out_skip` 側で `0x364A48` table へ書き込む producer を grep する。
+- `0x364980` / `0x364A00` / `0x364928` / `0x3649D8` へ書き込む absolute / relative producer を grep する。
+- `func_29CE70` record `+0x18` が `0x364A48` table handle 経由で asset loader へ渡るかを docs/static で判定する。

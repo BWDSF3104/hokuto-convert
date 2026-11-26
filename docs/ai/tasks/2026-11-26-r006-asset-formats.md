@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: sub_00299570 caller / 0x364980 table producer docs/static 評価進行中。sub_00299570 direct caller は sub_0029A808 だけ。0x364980/0x364A00/0x364928/0x3649D8 は generated code 内 read のみ。次は sub_0029A808 indirect/thread entry と table producer を docs/static で追跡。runtime 変更は不要。
+**Next Action**: R006 caller chain docs/static 評価進行中。ps2recomp_out_skip 側では sub_0029A3C8/A4A0/A570 が 0x364A48 request table wrapper。analyzer_jump_tables 側は scePad2 stub 誤分類。次は ps2recomp_out_skip 側で 0x364A48 producer と 0x364980/0x364A00/0x364928/0x3649D8 writer を追跡。runtime 変更は不要。
 
 ## 意図 / 背景
 
@@ -151,7 +151,11 @@
 - 現在の結論: `func_29CE70` record `+0x18` の直接 consumer は docs/static だけでは特定できていない。初期化・copy・semaphore 管理の証拠は増えたが、`hk_b.bin` GIBM asset loader へ直結する consumer はまだ見つかっていない。
 - `sub_00299570` の direct caller は `sub_0029A808` の `0x29a814` 呼び出しだけ。`sub_0029A808` は `sub_00299570` の返り値 `$v0` を `$a3` へ受け、negative なら error code `0x334` 相当を扱い、positive なら `0x364A48` 付近の table へ `$a3` と status `1` を書く。`sub_0029A808` 自体の direct caller は generated code 内に見つからず、indirect / thread entry 候補。
 - `0x364980`, `0x364A00`, `0x364928`, `0x3649D8` を absolute address で grep すると、generated code 内では read しか見つからない。`0x364928` / `0x3649D8` は `sub_0029D590` / `sub_0029D6A0` の record initializer が読み、`0x364980` は `sub_00299570` の 64-byte table copy source として読まれる。absolute write は見つからないため、producer は data initialization、memcpy 経由、または indirect pointer 経由の可能性が高い。
-- 次の docs/static 検証: `sub_0029A808` の indirect/thread entry 候補、`0x364980` / `0x364A00` table の producer、`0x364928` / `0x3649D8` の writer を追跡し、`+0x18` が asset loader へ渡るかを判定する。runtime 変更は不要。
+- `ps2recomp_out_skip` 側では `sub_0029A808` の caller が `sub_0029A3C8` / `sub_0029A4A0` / `sub_0029A570` に存在する。これらは `0x364A48 + index*0x334` の game/request table entry status `+4` を確認し、status が 0 のとき `sub_0029A808` を呼ぶ wrapper 候補。`sub_0029A3C8` の caller は `sub_002988D0` の `0x298984`。
+- `sub_00299570` は `func_103058` 候補で `0x364980` -> `0x364A00` の 64-byte copy を行い、`0x364A00 + $a0*4` status が 1 でなければ `-0xC` を返す。status が 1 なら `0x364A40` semaphore を待ち、`$a0` を `0x360280` へ書き、`func_106830` 候補を呼ぶ。成功時は `0x364A04` の値を返す。
+- `sub_0029A808` は `sub_00299570` の返り値 `$v0` を `$a3` として保持し、negative なら error code `0x334` 相当を扱い、positive なら `0x364A48 + $s0*0x334 + 0xC` へ `$a3`、`+4` へ `1` を書く。つまり `0x364A48` table の entry handle/status 更新候補。
+- `ps2recomp_out_analyzer_jump_tables` 現行出力では `sub_0029A3C8` / `sub_0029A4A0` / `sub_0029A570` が `scePad2Read` / `scePad2GetButtonProfile` / `scePad2GetState` stub へ置換されている。`ps2recomp_out_skip` 側の実コードでは request table wrapper として生成されており、generated-code 間の不一致がある。詳細は `docs/ai/known-issues/KI-20261126-12-analyzer-jump-tables-pad-stub-misclassification.md`。
+- 次の docs/static 検証: `ps2recomp_out_skip` 側の `sub_0029A3C8` / `sub_0029A4A0` / `sub_0029A570` wrapper chain を正典候補として扱い、`0x364A48` table の producer と `0x364980` / `0x364A00` / `0x364928` / `0x3649D8` の writer を追跡し、`func_29CE70` record `+0x18` が asset loader へ渡るかを判定する。runtime 変更は不要。
 
 ### 実測（全 entry magic 集計・2026-11-26）
 
