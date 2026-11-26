@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: GIBM pair table consumer chain docs/static 評価完了。pair table 0x2e4020 の adjacent entries は semaphore/thread manager 経路へ渡り、hk_b.bin GIBM entry 21 件との直接 asset mapping は未確認。次は sub_0027F3D0 / func_29CE70 record +0x18 consumer / asset loader 候補を docs/static で追跡。runtime 変更は不要。
+**Next Action**: sub_0027F3D0 / func_29D1F0 初期化経路 docs/static 評価完了。14-entry object array は semaphore request index 配列候補。次は func_29CE70 record +0x18 consumer / asset loader 候補を docs/static で追跡。runtime 変更は不要。
 
 ## 意図 / 背景
 
@@ -133,7 +133,10 @@
 - `sub_0027F8E0` caller 例 `0x123120` では `func_1B2250` へ `$a0=($v0|0x4947)`, `$a1=0x3a98`, `$a2=$s0` を渡して `$v0` を得た後、`sub_0027F8E0` へ `$a0=$s0`, `$a1=$v0`, `$a2=1`, `$a3=0` を渡す。`0x4947` は little-endian `GI`-like tag 候補だが、asset mapping との直接対応は未確認。
 - `sub_0029BA70` は thread manager 候補。`func_102760` を呼び、結果を gp `-0x7D90` へ保存する。`func_102760` は `$v1=0x40` の syscall wrapper で、CreateSema 候補。その後 `func_102570` へ gp `-0x7DA4` を渡し、`func_102560` へ stack pointer を渡す。`func_102560` は `$v1=0x20` の syscall wrapper で、CreateThread 候補。最後に `func_1038A0` StartThread wrapper を呼ぶ。
 - `sub_0029BA70` の StartThread 直前 stack-field 候補は `sp+0x44 = 0x2ad7b0`, `sp+0x48 = 0x3873f0`, `sp+0x50 = gp`, `sp+0x54 = 4`。
-- `sub_0027F3D0` は line `1936219` 付近に存在するが未精査。`sub_0027F1F0` の 14-entry object array 初期化と `func_29D1F0` の関係は候補段階で、未確認。
+- `sub_0027F3D0` は `0x27f3d0` で `$a0=1`, `$a1=0` を設定して `func_29D1F0` へ tail J する薄い wrapper と確認。`sub_0027F1F0` は `func_11F210` に `$a0=0x3C`, `$a1=0x20` を渡して object を確保し、`func_11EB30` で初期化し、gp `-0x7AB8` へ保存する。その後 `sub_0027F3D0` を 14 回呼び、返り値 `$v0` を object の `+0`, `+4`, ..., `+0x34` へ順に書き、object size `0x3C` の末尾付近に cursor 領域を残す。
+- `func_29D1F0` は table `0x3645D0` を 36 entries / stride `0x14` で scan し、byte `+0x13 == 0` の空き entry を探して `$a0` を byte `+0`, `$a1` を word `+4`, zero を word `+8` / byte `+0x12`, `1` を byte `+0x13` へ書き、空き index+1 を返す。空きが無い場合は 0 を返す。
+- `func_29D1F0` は同時に record base `0x3652B0 + gp[-0x78E0]*124` へ status `5`, `+0xC = 空き index`, `+0x10 = low byte $a0`, `+0x74 = 0`, `+0x78 = 0` を書き、gp `-0x78EC` / gp `-0x78E0` の ring counter を更新し、`ReferSemaStatus` と `SignalSema` を呼ぶ。
+- したがって `sub_0027F1F0` の 14-entry object array は adjacent pair table の asset entry 配列というより、`func_29D1F0` が確保した semaphore request index 配列として説明できる。`sub_0027F3D0` 経由の初期化は asset loader 候補ではなく semaphore request 初期化候補。
 - 現在の解釈: adjacent pair table `0x2e4020` の consumer chain は `sub_0027EFA0` / `sub_0027F070` / `sub_0027F380` / `func_27E990` / `func_29CE70` / `sub_0029D000` / `sub_0029D060` / `func_29D1F0` / `sub_0029BA70` へ渡り、semaphore/thread manager 候補として説明できる。現時点では `hk_b.bin` GIBM entry 21 件への直接 asset mapping を支持する証拠にはなっていない。
 - 次の docs/static 検証: `sub_0027F3D0`、`func_29CE70` record `+0x18` consumer、`0x3645D0` / `0x364A70` / `0x3652B0` record の asset loader 接続候補を追跡する。runtime 変更は不要。
 
