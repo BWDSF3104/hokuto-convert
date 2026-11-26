@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: Ghidra/Capstone で SCE 呼び出し・syscall 番号・関数境界を確定する。PS2Recomp analyzer は SCE symbol match 423 件と stubs/entry_points を生成済みだが、syscall 番号は生成コードで 0x0000 のまま。
+**Next Action**: syscall $v1 候補 167 件を抽出。次は $v1 解決を runtime 変更なしで TOML/analyzer/known-issue として扱えるか評価し、GIBM 解析へ戻る。
 
 ## 意図 / 背景
 
@@ -43,6 +43,14 @@ PS2 版の実行コード（EE 側 ELF と IOP 側モジュール）を特定し
 - analyzer TOML には SCE stubs 159 件相当と entry_points が生成された。syscall 番号そのものは PS2Recomp 生成コードで `0x0000` のまま。
 - analyzer stdout には Unknown MMI function が 103 件。上位は `0x25` 13、`0x33` 11、`0x24` 9、`0x2f` 9、`0x32` 8。
 
+### syscall `$v1` 候補（2026-11-26）
+
+- `scratch\ps2recomp_out_analyzer_jump_tables\ps2_recompiled_functions.cpp` を静的に走査し、`syscall` 命令直前の `$v1` 設定候補を抽出した。出力は `scratch\hk_syscall_v1_candidates.txt`。
+- 検出した syscall comment は 167 件。PS2Recomp の `runtime->handleSyscall(...)` 引数は引き続き `0x0u` のままだが、直前の `addiu $v1, $zero, N` / `lui $v1` + `addiu $v1` から syscall 番号候補が復元できる。
+- 上位候補: `0x74` SetSyscall 6 件、`0x5A` Copy 5 件、`0x5B` GetEntryAddress 4 件、`0x3C` InitMainThread/SetupThread 2 件、`0x3D` InitHeap/SetupHeap 2 件、`0x23` ExitThread 2 件、`0x10` AddIntcHandler 2 件、`0x12` AddDmacHandler 2 件、`0x56` _SetTLBEntry 2 件、`0x57` GetTLBEntry 2 件、`0x59` ExpandScratchPad 2 件。
+- 負値候補も観測: `-21` 2 件、`-24` 2 件、`-10`〜`-13` 各 1 件など。PS2Tek では負 syscall は interrupt-context variant で、現行 PS2SDK 表と完全には対応しない。対応表は `https://www.psdevwiki.com/ps2/EE_Syscalls` と `ps2sdk/ee/kernel/include/syscallnr.h` を基準に扱う。
+- 実装候補は docs/static レベルでは次の 2 案: (1) runtime が `handleSyscall` 実行時に `ctx->regs[3]` を読む、(2) code generator が syscall 直前の `$v1` 即時値を `handleSyscall(code)` へ渡す。ただし runtime 変更は R010 実験承認範囲外なので、まず docs/known-issues 化または analyzer/TOML 側で解決できるか評価する。
+
 ### 実施手順（ISO 受領後）
 
 1. ISO 内の実行ファイルを特定（PS2 実行名の慣例に従う。実名は未確定）
@@ -68,7 +76,8 @@ PS2 版の実行コード（EE 側 ELF と IOP 側モジュール）を特定し
 - `docs\ai\tmp\ps2recomp_handle_syscall_scan.py` で生成コードの `handleSyscall` を集計し、`scratch\ps2recomp_handle_syscall_report.txt` に保存。結果: 168 件、すべて code `0x0000`。
 - `cmake --build scratch/build/PS2Recomp --config Release --target ps2_analyzer` 成功。合格: `scratch\build\PS2Recomp\ps2xAnalyzer\Release\ps2_analyzer.exe` 生成。
 - `ps2_analyzer.exe scratch/extracted/SLPM_666.60 scratch/ps2recomp_analyzer.toml` 成功。合格: SCE SDK symbol match 423 件、rename 292 件、added 131 件を `scratch\ps2_analyzer_stdout_summary.txt` に保存。
-- 未実施: Ghidra による SCE 呼び出し完全列挙、リエロカ詳細、syscall 番号の静的復元、IOP `module.pak` の詳細解析。
+- `docs\ai\tmp\hk_syscall_v1_scan.py` で `scratch\ps2recomp_out_analyzer_jump_tables\ps2_recompiled_functions.cpp` の syscall 直前 `$v1` 候補を抽出。合格: `scratch\hk_syscall_v1_candidates.txt` に 167 件の syscall と上位 `$v1` 候補を保存。失敗点: 負値候補の一部は現行 PS2SDK 表と直接対応しない。
+- 未実施: Ghidra による SCE 呼び出し完全列挙、リエロカ詳細、syscall 番号の runtime 解決実装、IOP `module.pak` の詳細解析。
 
 ## 完了時 Memory Bank 操作
 
