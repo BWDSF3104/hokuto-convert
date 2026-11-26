@@ -511,6 +511,58 @@ sub_00298320 (0x298320)
 - `0x2E6FC0` の 128-byte template と `0x2E70C0` の 32-byte 表の内容・意味。
 - `record+0xE0` の 32 × 12-byte 表（`0xF` / `3`）と `record+0x264/0x265`・`+0x26C/0x26D`（`sub_002984E0` が読む byte ペア）の意味。
 
+## 13B. EE → IOP → payload の経路図（2026-11-27 確定分のみ）
+
+### EE 側 channel / RPC（§13A・§13 の命令列で確定）
+
+```
+sub_00298320 (0x298320)
+  └ func_298C10  sub_00298C10        : channel 初期化（kind 0..1・entry 0）
+       ├ func_298D60(kind, entry)    : record 初期化  base 0x35D700・要素 656 B
+       │     ├ request object = record+0x284  {+0=2, +4=(kind==1), +8=entry, +0xC=0, +0x10=0}
+       │     ├ 32 × 12 B 表 @ 0x35D7E0 + (kind+entry)*656 + i*12
+       │     └ memcpy(record+0x64, 0x2E6FC0, 0x80)
+       └ func_298B60(kind, entry)    : 要求発行
+             └ func_29A268(record+0x284, 0x35D700 + (kind+entry)*640 + 0x2580)
+                   ├ func_299380      : 144-byte packet @ 0x360280（§13）
+                   ├ func_106830      : RPC send 0x90 / recv 0x90・cid 0x80011301
+                   └ slot record @ 0x360A48 + 0x334*slot  {+0=1, +0x10=dest}
+
+sub_002988D0(kind, entry)            : 完了側
+  ├ func_29A570(record+0x4C)         : 完了判定 → record+0x38
+  └ func_29A3C8(record+0x4C, 0x35D700 + (kind+entry)*640 + 0x2690)
+        └ func_29A860 → memcpy(dest, info+0x1C, u8 info+2)   : payload は info 内 inline
+```
+
+**この図の空白（未確定）**: 749 entry（hk_i.idx の category / entry）を要求へ変換する経路。`0x35D700` 表は kind 0..1・entry 0 のみで使用。cid `0x80011301 / 03 / 05` と IOP 側 FILEIO / LOADFILE サービスの対応（§12: IOP 画像内に CID 即値 0 件）。
+
+### asset 側（§1〜§9C で確定）
+
+```
+hk_i.idx (FARC v1)
+  header: FARC / version 1 / category_count 18 / total entry 749 / hk_b.bin 参照 @0x58
+  descriptor 表 @0x10 (18 件・stride 0x10) → {tag, block_off, block_size, 0}
+  block @block_off: {tag, count, region_start, region_span, {data_offset, data_size} × count}
+      block_size == 16 + count*8（18/18）
+  ↓ hk_b.bin（entry 配置は align_up(off+size, 0x800)。ギャップ 0 件）
+  payload magic: FARC 361 / PALH 327 / VAGp 24 / TEXH 12 / magic 無し 20 (GIBM) / SOSB・SDRV・SMLT・0xfdff0000
+  nested FARC child tag → magic: GIRP→PALH・GIRT→TEXH・GIRA→ANMH・GIDC→COLH・GIPS→GIPS・GIDS→SCRT・GISE→VAGp
+  ↓ TEXH container（§9）
+  header 0x40 {magic, block data 終端=署名位置, u16 format=4, u16 flags, section 数}
+    + section 表 @0x20（stride 4・相対 offset）→ section record {u16 flags; u16 entry 数}
+    + entry 表 @section+0x18（stride 0x20）: {tag, block_off, block_off_dup, block_size,
+                                             0xffffffff, u16 w, u16 h, u16 x0,y0,x1,y1}
+  ↓ block（§9.3・§9C）
+  [16 B header {u16[0]=index data 内 offset A, 1, 8, 128, 128, 128, u16[6]=offset B, u16[7]=selector}]
+  [1024 B CLUT = 256 × {c0,c1,c2,alpha∈{0x00,0x80}}]
+  [圧縮 index data: 制御 bit @0 / 4-bit literal @B / LZ byte token @A]
+  ↓ sub_0025F230（相対 offset → 絶対 ptr）→ sub_002903F0 → func_290600 / func_290880
+  展開後 = ceil(w*h/16)*16 byte（1 px = 1 byte index）+ 256-entry CLUT
+  ↓ texture record @0x322B80（64 B）{log2(w>>1), log2(h>>1), block ptr, w, h, selector …}
+```
+
+**asset 側の空白（未確定）**: 圧縮の byte 精度再現、展開済み index 列の GS 配置（swizzle / PSM）、PALH/TEXH の R/G/B 順、GIBM 21 entry の consumer 経路、asset ID ↔ (category, entry) 対応。
+
 ## 14. 確定していない事項
 
 - **アセット ID と (category, entry index) の対応**。索引は ID を持たず、ELF 側 `GIBM"V` テーブル（asset id `0x2711`..`0x2726`）と GIBM entry 21 件の対応は件数一致以上の根拠が無い。
