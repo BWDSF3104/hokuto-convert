@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: GIRT/GIRA/GIDC/GIDS の 0x800 block を再帰追跡し、FARC でない payload または PALH/TEXH/VAGp magic が現れる最深 block を特定する。
+**Next Action**: GIRA/GIDC leaf の PALH/TEXH block を解析し、palette/texture header field と data body を確定する。
 
 ## 意図 / 背景
 
@@ -110,6 +110,15 @@
 - したがって `GIRP` の parent header 参照は palette 実データではなく、container/header block の参照として説明できる。
 - 次の検証: `GIRT` / `GIRA` / `GIDC` / `GIDS` の block を再帰的に追跡し、`FARC` でない payload または `PALH` / `TEXH` / `VAGp` magic が現れる最深 block を特定する。
 
+### nested FARC payload magic 集計（2026-11-26）
+
+- `docs\ai\tmp\hk_nested_farc_payload_magic.py` で top-level `FARC` entry 80 件から depth 4 まで child pair を追跡し、leaf magic を集計した。結果は `scratch\hk_nested_farc_payload_magic.txt`。
+- leaf magic: `FARC` 2668、`PALH` 36、`TEXH` 26、未知 data 多数。
+- tag 別 leaf: `GIRP` は `FARC` 882、`GIRT` は `FARC` 832。`GIRA` は `FARC` 434 に加え `PALH` 16、`TEXH` 10。`GIDC` は `FARC` 368 に加え `PALH` 20、`TEXH` 16。
+- 現在の解釈: `GIRP` / `GIRT` は container block 参照が中心。実 asset payload は `GIRA` / `GIDC` の deeper block で `PALH` / `TEXH` として現れる。
+- sample path: `top72/GIRT/GIRP/GIDC` depth 2 で `PALH`、`top102/GIRP/GIRP/GIDC` depth 2 で `TEXH`。
+- 次の検証: `GIRA` / `GIDC` leaf の `PALH` / `TEXH` block を解析し、palette/texture header field と data body を確定する。
+
 ### リード（未確認・調査価値あり）
 
 - PS2Recomp 側に **GIFtag**（PS2 の画像タグコンテナ）解析の修正コミットがある（#384・2026-10-23「treat FLG=3 like IMAGE everywhere a GIFtag is parsed」）。本タイトルの画像が GIFtag 系であれば、PS2Recomp 経路で既存の扱いを流用できる可能性がある。**未確認**
@@ -132,6 +141,7 @@
 - `docs\ai\tmp\hk_nested_farc_pair_sizes.py` で nested FARC child subtable pair の size 関係を全 sample で集計。合格: `scratch\hk_nested_farc_pair_sizes_report.txt` に `TAG_PAIR0_PARENT_EQ=0`、`GIRP pair0=0x800` 多数、`GIRP pair0-pair1 diff=1984` 最多、`GIRT pair0 offset=0x800` 多数を保存。
 - `docs\ai\tmp\hk_girp_header_hexdump.py` で `GIRP` pair0/pair1 の先頭 hexdump を取得。合格: `scratch\hk_girp_header_hexdump.txt` に `GIRP` pair0 が parent `FARC` header/table block を指す sample を保存。
 - `docs\ai\tmp\hk_nested_girp_follow.py` で parent `GIRT` pair0 の nested `FARC` を追跡。合格: `scratch\hk_nested_girp_follow.txt` に nested `FARC` の `GIRP` offset 0、`GIRT` offset 0x800、`GIRA` offset 0x1000、`GIDC` offset 0x1800 構造を保存。
+- `docs\ai\tmp\hk_nested_farc_payload_magic.py` で top-level `FARC` entry 80 件から depth 4 まで child pair を追跡。合格: `scratch\hk_nested_farc_payload_magic.txt` に `GIRA` / `GIDC` leaf の `PALH` / `TEXH` sample path を保存。
 - 未実施: `TEXH` の詳細サンプル（11 件）、nested FARC の GIRP/GIRT/GIRA/GIDC/GIDS/GIDK/GISE/GISV の field 意味確定、`GIRP` pair1 が指す header 内領域と palette 実データの所在、音声/動画の完全変換、GIBM 形式特定、素材名対応表。
 
 ## 完了時 Memory Bank 操作
