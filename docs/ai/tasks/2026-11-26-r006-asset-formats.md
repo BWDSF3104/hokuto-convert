@@ -1,8 +1,8 @@
 # R006 アセット形式の調査
 
-**Status**: 進行中（TEXH コンテナ・decoder func_290600/func_290880・PALH 色形式 u16 1:5:5:5・EE 側 channel/slot 表まで確定。TEXH 圧縮の byte 精度再現は未完了）
+**Status**: 進行中（TEXH decoder byte 精度再現完了・PALH 色形式・EE 側 channel/slot 表まで確定。残は GS 配置・R/G/B 順・749 entry 要求経路・IOP packet・GIBM consumer）
 **Date**: 2026-11-26
-**Next Action**: 次: func_290600 の分岐 bit 順序と 3 リーダの消費順を最後まで解読し、hk_b.bin の実 block（GICH[16] block1: index_len 192 / B 24 / A 36）で 16384 byte 展開を再現できるか検証する。再現できない場合は runtime 観測（decoder 呼び出しの dst バッファ dump）が必要
+**Next Action**: 次: 749 entry を RPC 要求へ変換する経路（schema 表 kind index 供給元 global 0x3924A0）と request packet 0x360280 の 16-byte block / IOP FILEIO 解釈を特定する。TEXH 圧縮再現は tools/analysis/r006/hk_texh_decoder.py で解決済み
 
 ## 意図 / 背景
 
@@ -557,6 +557,7 @@
 - 2026-11-27 TEXH decoder 特定: `python tools\analysis\r006_dump_func_disasm.py sub_002903F0 sub_00290600` → `sub_002903F0` が期待展開サイズ `ceil(w*h/16)*16`（128×128 → 16384）を計算し `record+0x3C == 2` で `func_290600` / 否则 `func_290880` を呼んで返り値と比較、`sub_00290600` は 16-bit window bit reader・byte token reader・4-bit nibble reader を持ち `distance=(token>>6)+1 / length=(token&0x3F)+2` の LZ copy と 4-bit literal（一部 `ori 0x10`）で展開することを確認（合格・reference §9C）。
 - 2026-11-27 decoder 入口設定の解読: 同一 dump の `0x290618..0x290688` → `lhu 0x2(a0)` が 0 なら cursor base `a0+0x10`、非 0 なら `a0+0x410`（**0x410 = 16 + 1024 = header + 256-entry CLUT**）。`t6 = base`（制御 bit）、`t4 = base + u16[6]`（4-bit literal）、`t5 = base + u16[0]`（LZ token）と確認し、block header の `u16[0]` / `u16[6]` が index data 内 sub-stream 開始 offset であることを特定（合格・reference §9C.1）。
 - 2026-11-27 decoder 分岐の再読: cursor base は 3 変種（`a0+0x10` / `a0+0x50` / `a0+0x410`）。`beql(0x29062c)` と `b(0x290634)` の分岐先はいずれも `0x290658`（base `0x410`）と読め、`a0+0x50` 分岐の到達経路は未特定。観測 501 block は `u16[1]=1`・`u16[2]=8` で base `0x410` を通る（reference §9C.1）。
+- 2026-11-27 TEXH decoder byte 精度再現: `python tools\analysis\r006_dump_func_disasm.py sub_002903F0 sub_00290600 sub_00290880` → `scratch\r006_dump_func_disasm.txt`。制御 bit reader の mask は `lui 0x8000` 由来の `0x80000000`（32-bit LE word の bit31..0）であり、旧「16-bit window mask `0x8000`」は誤読。byte reader は 32-bit LE word から下位 byte ずつ 4 byte 消費する。`python tools\analysis\r006\hk_texh_decoder.py --out scratch\hk_texh_decoder_all.txt` → `blocks=501, selector_3=305, decode290600_exact_end=305, decode290880_exact_end=196, decode290600_ctrl_le_B=305, decode290600_lit_le_A=305, decode290600_tok_le_idx=305, decode290880_ctrl_le_A=196, decode290880_byte_le_idx=196`。合格: 全 TEXH block が `func_290600` / `func_290880` の命令列どおりで期待サイズちょうどに到達し、sub-stream 境界内に収まる。
 
 ### RPC CID 対応表の確定と CID 値の訂正（2026-11-27）
 

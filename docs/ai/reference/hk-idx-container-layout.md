@@ -290,53 +290,70 @@ struct texh_entry {           // 32 bytes
 - **`+0x34` を bpp と読む解釈は実測と矛盾する**: 値が 4 の table B/C の index data が、値が 8 の table A より 7〜8 倍大きい。したがって `+0x34` は bpp ではなく **PSM / quality / transfer mode の selector** として扱うのが妥当（確定はしていない）。
 - table C の 0.52〜0.71 byte/px は 4bpp raw（0.5 byte/px）に近く、table B はその 0.67 倍、table A は 0.09 倍。**同一 codec で内容の圧縮率が大きく変わる**（または table A が sparse 格納）ことを示す。raw 格納の仮説は 3 table すべてで棄却。
 
-## 9C. TEXH block decoder と展開後サイズ（2026-11-27 命令列で特定）
+## 9C. TEXH block decoder と展開後サイズ（2026-11-27 byte 精度再現まで確定）
 
-`tools/analysis/r006_dump_func_disasm.py sub_002903F0 sub_00290600` → `scratch/r006_dump_func_disasm.txt`。
+`tools/analysis/r006_dump_func_disasm.py sub_002903F0 sub_00290600 sub_00290880` → `scratch/r006_dump_func_disasm.txt`。
+再現検証: `python tools/analysis/r006/hk_texh_decoder.py` → `scratch/hk_texh_decoder_all.txt`。
 
 ### 展開と呼び出し（`sub_002903F0`）
 
 - 64-byte texture record（`$s3`）を読み、`record+0x28 == -1`・`record+0x20 == 0`・`record+0x3C == 0` を検査。
-- **期待展開サイズ** `s0 = ceil(w * h / 16) * 16`（`mult` → `addiu 0xF` → `sra 4` → `sll 4`）。128×128 → **16384 byte**、256×256 → **65536 byte**。
-- `record+0x3C == 2` なら `func_290600(block, dst, 2)`、それ以外なら `func_290880(block, dst, 2)` を呼ぶ。返り値（書き出し byte 数）を `s0` と比較し、不一致なら `func_105448(0x2FF8AA0)`（`lui 0x30` + `addiu -0x7560`）のエラーメッセージ経路。
-- したがって **block の index data は圧縮格納**で、展開後は **1 px = 1 byte** の index 列（`w*h` byte、16 byte 単位に丸め）。
+- 期待展開サイズは `record+0x34` で分岐する。観測 TEXH tag（`0x00066020` / `0x00066822`）は bit `0x10` を持たず、`sub_00290CB0` は `record+0x34 = 8` を書く。この場合の期待サイズは `s0 = ceil(w * h / 16) * 16`（`mult` → `addiu 0xF` → `sra 4` → `sll 4`）。128×128 → **16384 byte**、256×256 → **65536 byte**。
+- `record+0x34 == 4` の分岐も命令列に存在し、その場合は `floor(w * h / 2)` を 16 byte 単位へ丸める計算になる。ただし観測 TEXH block では `record+0x34 = 8` の例のみ再現済み。
+- `record+0x3C == 2` なら `func_290600(block, dst, 2)`、`record+0x3C == 0` なら raw copy 候補、それ以外なら `func_290880(block, dst, 2)` を呼ぶ。返り値（書き出し byte 数）を `s0` と比較し、不一致なら `func_105448(0x2FF8AA0)`（`lui 0x30` + `addiu -0x7560`）のエラーメッセージ経路。
+- `sub_00290CB0` の selector 変換: block header `+0x0E` が `3` なら `record+0x3C = 2`、`1` なら `record+0x3C = 0`、それ以外なら `record+0x3C = 1` 相当。したがって観測 TEXH では **selector 3 → `func_290600`**、**selector 1 以外 → `func_290880`**、**selector 1 → raw copy 候補**である。
 
-### codec の構造（`sub_00290600(block, dst, mode)`）
+### 9C.1 index data の sub-stream 構造（確定）
 
-- 返り値 = `dst へ書き出した byte 数`（`subu $v0, $t3, $a1`）。
-- **3 系統の bit / byte リーダ**を持つ:
-  - 16-bit window + mask `0x8000`（1 bit ずつ、尽きたら `lw` で 4 byte 補充）
-  - byte token + 8 bit counter（`lw` 4 byte ずつ、`andi 0xFF` で 1 byte 取り出し）
-  - 4-bit nibble reader + mask `0x80`（`srl 4` で 4 bit ずつ）
-- **LZ77 系 copy token**（byte token から）:
-  - `distance = (token >> 6) + 1`、`length = (token & 0x3F) + 2` → 展開済み出力後方参照で `lbu`/`sb` copy loop
-  - 別分岐: `distance = token + 1`、`length = token + 3`（`token == 0` は終端/別扱い）
-- **literal は 4-bit 値**（`andi $t7, $t0, 0xF`）を 1 byte として書き出す。一部は `ori $t7, $t7, 0x10` で **bit4 を立てて** 0x10..0x1F として出力し、他は 0x00..0x0F のまま出力する。
-- つまり **TEXH index data は「4-bit 値の LZ77 系圧縮」**で、展開後は 1 byte/px。§9B.1 の実測（table A mean 756 → 16384、table B mean 5519 → 16384、table C 33872〜46560 → 65536）はこの圧縮率分布と整合。
+`sub_00290600` / `sub_00290880` の観測経路では cursor base は `block + 0x410` である。`0x410 = 16 + 1024` = block header + 256-entry CLUT。index data 開始を 0 とすると:
 
-### 9C.1 decoder の入口設定と index data の 3 sub-stream 構造（2026-11-27 命令列で確定）
+- `func_290600`（selector 3）:
+  - 制御 bit stream: `[0, B)`。`B = block header u16[6]`。
+  - 4-bit literal stream: `[B, A)`。`A = block header u16[0]`。
+  - LZ byte token stream: `[A, index_len)`。
+- `func_290880`（selector 1 以外）:
+  - 制御 bit stream: `[0, A)`。観測経路では `B` は byte stream 開始に使わない。
+  - byte stream（raw literal / copy token / zero-run length）: `[A, index_len)`。
+- 全 501 block の再現終了位置は上記 region 内に収まった: `func_290600` で `ctrl_pos <= B`・`lit_pos <= A`・`token_pos <= index_len` が 305/305、`func_290880` で `ctrl_pos <= A`・`byte_pos <= index_len` が 196/196。
 
-`sub_00290600(a0 = block base, a1 = dst, a2)` の `0x290618..0x290688`:
+### 9C.2 `func_290600` の byte 精度アルゴリズム（確定）
 
-- cursor base は 3 変種がある: `lhu 0x2(a0)`（u16[1]）が 0 なら **`a0 + 0x10`**、非 0 なら `lhu 0x4(a0)`（u16[2]）を検査して **`a0 + 0x410`**（`0x290658..0x290670`）。命令列上 **`a0 + 0x50`** の分岐（`0x29063c..0x290654`）も存在するが、`beql`（`0x29062c`）と `b`（`0x290634`）の分岐先はいずれも `0x290658` と読め、**到達経路は特定できていない**（KI-20261126-12 の jump table 誤分割と同系の可能性）。
-- 観測した全 501 block は `u16[1] = 1`・`u16[2] = 8` で **base = `a0 + 0x410`** を通る。`0x410 = 16 + 1024` = block header + 256-entry CLUT であり、`u16[0] <= bsize - 0x410` が 501/501 で成立することも base `0x410` を支持する。§9.3 の block レイアウトが code 側でも独立に確認できた。
-- 3 つのリーダの開始位置:
-  - `t6 = a0 + base` → **制御 bit stream**（16-bit window、mask `0x8000` を `srl 1` で 1 bit ずつ、尽きたら `lw` 4 byte 補充）
-  - `t4 = a0 + base + u16[6]` → **4-bit literal stream**（mask `0x80`、`srl 4` で 4 bit ずつ）
-  - `t5 = a0 + base + u16[0]` → **LZ byte token stream**（8 bit counter、`andi 0xFF` で 1 token）
-- したがって **block header の `u16[0]` (=A) と `u16[6]` (=B) は index data 内の sub-stream 開始 offset** である（従来「意味未確定」だった A / B の答え）。
-  - 制御 bit region = `[0, B)`、4-bit literal region = `[B, A)`、LZ token region = `[A, index_len)`（観測全 block で `B < A`）。
-  - 例 GICH[16] block1: index_len 192・B 24・A 36 → 制御 24 byte / literal 12 byte / token 156 byte。
-- 全 501 block での規則検証（`hk_texh_records.py` の `substream rule`）: **`u16[0] <= index_len` は 501/501**、**`u16[6] < u16[0]` は 485/501**。内訳は **table A（section 1）325/325**、**table C 12/12**、**table B 148/164**。例外 16 件はすべて `u16[6] == 128` 固定の section 2 block で、`u16[0] < 128` の場合に成立しない → **section 2 の header は sub-stream 配置が section 1 と異なる**（`u16[6]` が別の意味、または sub-stream 順が入れ替わり）。
-- 展開先 `dst` への出力は `lbu`/`sb` copy loop（LZ copy）と 4-bit literal の 1 byte 書き出し（一部 `ori 0x10`）で構成され、返り値は書き出し byte 数。
+- 制御 bit reader: `lw` で 32-bit LE word を読み、mask は `lui 0x8000` 由来の **`0x80000000`**。bit 31 から bit 0 まで 1 bit ずつ消費し、32 bit 使い切ったら次の 4 byte を読む。
+- 4-bit literal reader: `lw` で 32-bit LE word を読み、下位 nibble から 4 bit ずつ 8 個消費する。
+- byte token reader: `lw` で 32-bit LE word を読み、下位 byte から 4 byte ずつ消費する。
+- 各操作の分岐:
+  1. 制御 bit 1 が `0`: 次の制御 bit 2 と 4-bit literal `n` を読む。出力 byte は `n`（制御 bit 2 が 0）または `n | 0x10`（制御 bit 2 が 1）。
+  2. 制御 bit 1 が `1`、制御 bit 2 が `1`: byte token `t` を 1 個読む。`distance = (t >> 6) + 1`、`length = (t & 0x3F) + 2`。展開済み出力の `dst - distance` から `length` byte を forward copy する。
+  3. 制御 bit 1 が `1`、制御 bit 2 が `0`: byte token `t1`, `t2` を 2 個読む。`distance = t1 + 1`、`length = t2 + 3`。`distance == 1 && length == 3` なら終端。そうでなければ forward copy する。
+- 返り値は `dst` へ書き出した byte 数。終端 marker は 3 の 2 番目の分岐でのみ観測される。
 
-### 9C.2 未確定（byte 精度の再現に必要）
+### 9C.3 `func_290880` の byte 精度アルゴリズム（確定）
 
-- 分岐条件の正確な bit 順序（どの bit が copy / literal / end を区切るか）と 3 リーダの消費順。
+- 制御 bit reader は `func_290600` と同じ（32-bit LE word、bit 31..0）。
+- byte reader は 32-bit LE word から下位 byte ずつ 4 byte 消費する。
+- 各操作の分岐:
+  1. 制御 bit 1 が `0`: byte stream から 1 byte を raw literal として出力する。
+  2. 制御 bit 1 が `1`、制御 bit 2 が `0`: byte token `t1`, `t2` を 2 個読む。`distance = t1 + 1`、`length = t2 + 3`。`distance == 1 && length == 3` なら終端。そうでなければ forward copy する。
+  3. 制御 bit 1 が `1`、制御 bit 2 が `1`、制御 bit 3 が `0`: byte token `t` を 1 個読む。`distance = (t >> 6) + 1`、`length = (t & 0x3F) + 2`。forward copy する。
+  4. 制御 bit 1 が `1`、制御 bit 2 が `1`、制御 bit 3 が `1`: byte token `t` を 1 個読む。`t & 0x80` が 0 なら `length = t + 2`、1 なら `length = ((t & 0x7F) + 0x10) << 3`。出力位置が 4 byte 境界になるまで 0 を書き、残り length 分を 4-byte 単位と端数 byte 単位で 0 埋めする。
+- 返り値は `dst` へ書き出した byte 数。終端 marker は 2 の分岐でのみ観測される。
+
+### 9C.4 全 entry 再現結果（2026-11-27 実測）
+
+`python tools/analysis/r006/hk_texh_decoder.py` の summary:
+
+- TEXH block 総数: **501**
+- selector 3（`func_290600`）: **305/305** が期待サイズちょうどで終端 marker 到達
+- selector 1 以外（`func_290880`）: **196/196** が期待サイズちょうどで終端 marker 到達
+- sub-stream 境界内: `func_290600` の 3 reader すべて 305/305、`func_290880` の 2 reader すべて 196/196
+- したがって TEXH index data の byte 精度抽出は runtime 観測なしで再現可能。展開済み index 列は 1 byte/px で、値域は `func_290600` の literal 起点では `0x00..0x1F`（copy で過去値を複製）になる。
+
+### 9C.5 残る未確定
+
 - `ori 0x10` を立てる literal の意味（2 値组の区別か、CLUT index の上位フラグか）。
-- `func_290880`（`record+0x3C != 2` の場合の decoder）の構造。
-- 展開済み 1 byte/px 列の GS 配置（swizzle / PSMT8 / PSMT8H）と `record+0x08`（64 px 列数）・`record+0x2C`（buffer 要求量）の関係。
-- sub-stream 領域の byte 数が展開後 `w*h`（128×128 で 16384）に対して足りない例がある（block1: literal 12 byte + token 156 byte）。**LZ copy の length 上限または追加分岐の読み取りに未解読部分が残る**。
+- 展開済み 1 byte/px 列の GS 配置（swizzle / PSM）と `record+0x08`（64 px 列数）・`record+0x2C`（buffer 要求量）の関係。
+- selector 1 の raw copy 候補の詳細（観測 TEXH block では selector 1 は 0 件）。
+- cursor base `0x10` / `0x50` 分岐の到達経路（観測 501 block はすべて `0x410`）。
 
 ## 10. ELF 側の asset component schema 表（2026-11-27 実測）
 
@@ -561,7 +578,7 @@ hk_i.idx (FARC v1)
   ↓ texture record @0x322B80（64 B）{log2(w>>1), log2(h>>1), block ptr, w, h, selector …}
 ```
 
-**asset 側の空白（未確定）**: 圧縮の byte 精度再現、展開済み index 列の GS 配置（swizzle / PSM）、PALH/TEXH の R/G/B 順、GIBM 21 entry の consumer 経路、asset ID ↔ (category, entry) 対応。
+**asset 側の空白（未確定）**: 展開済み index 列の GS 配置（swizzle / PSM）、PALH/TEXH の R/G/B 順、GIBM 21 entry の consumer 経路、asset ID ↔ (category, entry) 対応。TEXH 圧縮の byte 精度再現は §9C で確定済み。
 
 ## 13C. RPC CID と呼び出し元の対応表（2026-11-27 命令列で確定・CID 値を訂正）
 
@@ -593,7 +610,7 @@ CID はすべて `lui $a1, 0x8000` + `ori $a1, 0x13xx` で構築される（直�
 - **カテゴリタグの意味**（`GICH` / `GIBG` / `GICP` / `GIS2` 等）。空カテゴリ 8 件（GIOB / GICN / GIBU / GIS1 / GIIT / GIMS / GIEF / GIET）の用途。
 - **圧縮の有無**。`data_size` と payload magic の関係、0x800 パディングが圧縮ブロック境界かアラインメントのみかは未確定。
 - **PALH の 5-bit フィールドの R/G/B 並び順**と palette 数・色配列長（色形式そのものは u16 1:5:5:5・bit15=1 で確定、§9A）。on-disk PALH を解析する ELF 側関数は未特定（`sub_0025F500` はメモリ上 object 構築側）。
-- **TEXH index data の byte 精度の再実装**（§9C）。decoder は `func_290600`（`record+0x3C == 2`）/ `func_290880`（その他）と特定済みで、圧縮は 4-bit 値の LZ77 系、展開後サイズは `ceil(w*h/16)*16`。未確定は分岐 bit 順序・3 リーダの読み順・`ori 0x10` literal の意味・`func_290880` の構造。
+- **TEXH index data の byte 精度再現は完了**（§9C）。`func_290600`（selector 3）と `func_290880`（selector 1 以外）の制御 bit 順、3 リーダの消費順、終端 marker、sub-stream 境界を全 501 block で再現した。残る TEXH 未確定は `ori 0x10` literal の意味、selector 1 raw path、cursor base `0x10` / `0x50` 分岐、展開済み index 列の GS 配置。
 - **COLH / ANMH / SCRT / GIPS の field 意味**。
 - **EE 側が 749 entry をどの経路で要求するか**。entry block table `0x35D700` は §13A の命令列で **kind 0..1・entry 0 のみの channel 表**であることを確認（749 entry 対応表ではない）。schema 表は `sub_0029EBD0` 系（RPC async IO family）から参照されるが、kind index の供給元は未特定。
 - **CID 数値と IOP サービス（FILEIO / LOADFILE）の対応**、request packet `0x360280` の field 仕様、IOP 側 handler 住所。
