@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: VAGp ADPCM block 先頭 16-byte block flags を解析し、loop flags と sample count を推定する。
+**Next Action**: VAGp asset 内の連結 header 数を走査し、各 sample の name/data_size/sample_rate を一覧化する。
 
 ## 意図 / 背景
 
@@ -149,7 +149,10 @@
 - 現在の解釈: `GISV` leaf は `.wav` / `.aif` 名を持つ audio asset。`VAGp` header は PS2 VAG 系 audio header 候補。
 - `docs\ai\tmp\hk_vagp_be_parse.py` で `VAGp` header を big-endian 解析。合格: 全 sample version `4`、sample_rate `11025`、0x20 name field。`0x0C data_size` は asset 全体サイズではなく、loop/data 部分候補。例: `JG_ATK1_00.wav` size 3152、data_size `0x690`。
 - 既知 PS2 VAG レイアウトでは 0x04 version、0x0C data size、0x10 sample rate、0x20 name、ADPCM data は 0x30 以降。本 game の `VAGp` は version 4 / 11025 Hz でこの形に近い。
-- 次の検証: `VAGp` ADPCM block 先頭 16-byte block flags を解析し、loop flags と sample count を推定する。
+- `docs\ai\tmp\hk_vagp_adpcm_blocks.py` / `docs\ai\tmp\hk_vagp_adpcm_flags.py` で ADPCM block を解析。合格: 16-byte zero lead-in 後、0x40 から PS-ADPCM block 列が始まる。block byte0 shift/filter、byte1 flags を確認。
+- `data_size` は ADPCM 本体の区切り候補。例: `JG_ATK1_00.wav` data_size `0x690` 付近に end flags `0x01` / `0x07` と ASCII copyright `Hokuto for Atomiswave. ARC System Works co.` が続く。
+- `magma.aif` では data_size `0x27d0` 後に次の `VAGp` header `pow_aura.aif` が現れ、1 asset 内に複数 VAG が連結されている。
+- 次の検証: `VAGp` asset 内の連結 header 数を走査し、各 sample の name/data_size/sample_rate を一覧化する。
 
 ### リード（未確認・調査価値あり）
 
@@ -183,6 +186,7 @@
 - `docs\ai\tmp\hk_vagp_header.py` で `VAGp` header を dump。合格: `scratch\hk_vagp_header.txt` に `VAGp` header fields と filename を保存。
 - `docs\ai\tmp\hk_vagp_names.py` で `VAGp` filename を収集。合格: `scratch\hk_vagp_names.txt` に audio asset 名を保存。
 - `docs\ai\tmp\hk_vagp_be_parse.py` で `VAGp` header を big-endian 解析。合格: `scratch\hk_vagp_be_parse.txt` に version 4 / sample_rate 11025 / data_size 候補を保存。
+- `docs\ai\tmp\hk_vagp_adpcm_blocks.py` / `docs\ai\tmp\hk_vagp_adpcm_flags.py` で ADPCM block flags を解析。合格: `scratch\hk_vagp_adpcm_blocks.txt` と `scratch\hk_vagp_adpcm_flags.txt` に block flags と連結 header/copyright を保存。
 - 未実施: `TEXH` の詳細サンプル（11 件）、nested FARC の GIRP/GIRT/GIRA/GIDC/GIDS/GIDK/GISE/GISV の field 意味確定、`GIRP` pair1 が指す header 内領域と palette 実データの所在、音声/動画の完全変換、GIBM 形式特定、素材名対応表。
 
 ## 完了時 Memory Bank 操作
