@@ -2,5 +2,5 @@ task_file	status	next_action
 docs/ai/tasks/2026-11-26-hokuto-research-phase.md	進行中	R010 G1 blocker の callback stack overlap 候補は実験で解消候補と確認した。次は残存 guest-branch Return target=0x0、R006 GIBM frame/field 構造、R004 jump table / dynamic entry を docs/static で継続する。実装は明示的な開始指示まで行わない。
 docs/ai/tasks/2026-11-26-r003-elf-analysis.md	進行中	syscall $v1 候補 167 件を抽出。次は $v1 解決を runtime 変更なしで TOML/analyzer/known-issue として扱えるか評価し、GIBM 解析へ戻る。
 docs/ai/tasks/2026-11-26-r004-instruction-coverage.md	進行中	jump_tables 0x2F5200 実験は warning 186 / promoted 41632 のまま不変。次は warning 上位の unresolved JALR/table 候補を docs/static で分類し、GIBM/R003 解析へ戻る。
-docs/ai/tasks/2026-11-26-r006-asset-formats.md	進行中	GIBM ELF テーブル hexdump 完了。次は count=4 の payload 内意味、entry 0 head の frame boundary、duplicate/missing id を docs/static で評価する。
+docs/ai/tasks/2026-11-26-r006-asset-formats.md	進行中	GIBM entry0 stride 256-byte block の negative/positive 交互 pattern を確認。次は全 entry で block boundary 統計と count=4 の意味を docs/static で評価する。
 docs/ai/tasks/2026-11-26-r010-architecture-decision.md	進行中	G1 blocker の callback stack overlap 候補は実験で解消候補と確認した。次は残存 guest-branch Return target=0x0 の control-flow / dynamic entry 解析、R006 GIBM frame/field 構造、PCSX2 比較準備を続ける。Phase 06 は明示的な実装開始指示まで進めない。
