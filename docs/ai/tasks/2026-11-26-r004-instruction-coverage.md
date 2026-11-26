@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: jump_tables 0x2F5200 実験は warning 186 / promoted 41632 のまま不変。次は warning 上位の unresolved JALR/table 候補を docs/static で分類し、GIBM/R003 解析へ戻る。
+**Next Action**: warning 分類完了。174 unique indirect jump address のうち 173 件が JALR indirect call、1 件が JR indirect jump。次は R006 GIBM entry7/entry6 解析、または dynamic entry 候補の runtime 診断を docs/static で評価する。
 
 ## 意図 / 背景
 
@@ -116,6 +116,17 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - 理由候補: `0x275EC0` の `jr $v0` は自動 jump table 解決で switch 化済みであり、`sub_00270A50` の warning は `0x272308`, `0x275C6C`, `0x275C80` の `JALR` を指す。`0x275C6C` は table `0x2E3E60` 経由だが table entries が関数外 call target である可能性が高く、configured jump table が local switch targets を増やせない場合は warning は残る。
 - warning 一覧を `scratch\hk_jump_warnings_summary.txt` に保存した。186 warning rows は重複を含む 93 関数、174 unique addresses。promoted 上位は `sub_00270A50` 10568、`sub_00242E80` 3888、`sub_001330A0` 2312、`sub_0013F940` 1816、`sub_00104548` 1676。
 
+### warning 分類（2026-11-26）
+
+- `docs\ai\tmp\hk_classify_jump_warnings.py` で `scratch\ps2recomp_stdout_analyzer_jump_tables.txt` の control-flow warning を再解析し、`scratch\hk_jump_warning_classification.txt` を生成した。
+- 結果: warning rows `186`、unique functions `93`、unique indirect jump addresses `174`、生成コード comment との match `174`。
+- 重要: `unresolved JR/JALR at ...` の後続アドレス列は jump target ではなく、その関数内で unresolved として fallback 昇格された indirect JR/JALR 命令アドレスの列。以前 `hk_jump_warnings_summary.txt` の `targets=` は target 候補ではなく warning 対象命令アドレスの集合だった。
+- 命令内訳: `jalr` 173 件、`jr` 1 件。runtime dispatch 内訳: `IndirectCall` 173 件、`IndirectJump` 1 件。
+- 唯一の `jr` indirect jump は `sub_00104548` の `0x1045FC` で、`jumpTarget = GPR_U32(ctx, 4)` から `$a0` 経由の dynamic jump。残りは `JALR` による indirect call。
+- 関数別の indirect branch 数上位: `sub_0011B860` 48、`sub_00104548` 46、`sub_002C5250` 34、`sub_00119150` 8、`sub_00137000` / `sub_001CE960` / `sub_00270A50` / `sub_00280D00` / `sub_00281720` 各 6。
+- 現行 `ControlFlowAnalyzer` の configured jump table 解決は、`lw` + `addu` + `jr` パターンから推定した table address を lookup する。warning 対象の多くは `JALR $reg` の dynamic call で、warning 命令アドレスそのものを configured jump table の key にしても local switch 化は期待できない。
+- したがって jump table 実験で削減できなかった warning の大半は、local switch 解決ではなく dynamic entry / indirect call dispatch 側で扱うべき候補として分類した。
+
 ### 本タイトル特有の不確実性（未実測）
 
 - ArcSys 2D 格闘はスプライト大量描画・alpha 合成・演出多用 → GS 命令依存が高く、GS 性能が「very bad」とされる現状の runtime では L3 が最難関と予測（**未実測**）
@@ -150,6 +161,7 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `docs\ai\tmp\hk_make_jump_table_toml.py` で `scratch\ps2recomp_analyzer_jump_tables.toml` を生成。合格: `0x2F5200` の 52 entries を追加。
 - `ps2_recomp.exe scratch/ps2recomp_analyzer_jump_tables.toml` 実行成功。合格: `scratch\ps2recomp_stdout_analyzer_jump_tables.txt` に decode failures `0`、Unhandled instructions `0`、Warnings `186`、Errors `0` を保存。失敗点: analyzer skip 版から warning/promoted 数が変化せず、`0x2F5200` 明示指定だけでは control-flow fallback を削減できなかった。
 - `docs\ai\tmp\hk_parse_jump_warnings.py` で warning を集計。合格: `scratch\hk_jump_warnings_summary.txt` に 186 warning rows、93 unique functions、174 unique addresses を保存。
+- `docs\ai\tmp\hk_classify_jump_warnings.py` で stdout warning を命令アドレスとして再解析し、生成コード comment と照合。合格: `scratch\hk_jump_warning_classification.txt` に `UNIQUE_FUNCTIONS=93`, `UNIQUE_INDIRECT_JUMP_ADDRESSES=174`, `MATCHED_GENERATED_COMMENTS=174`, `jalr=173`, `jr=1` を保存。失敗点: warning 後続アドレス列は target 候補ではなく warning 対象命令アドレスであるため、旧 summary の `targets=` 表記は誤解を招く。
 - 未実施: PCSX2 との L3 比較、callback invocation queue から `sub_00297FE0` へ入る直接ログ取得、残存 `Return target=0x0` の本来 return target 特定、invalid 0xFF path の本来の意味確定。
 
 ## 完了時 Memory Bank 操作
