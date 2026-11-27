@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（L1 完了・sub_00104548 direct caller cluster を docs/static で再整理。dynamic entry / jump table の残課題を継続）
+**Status**: 進行中（L1 完了・sub_00104548 / sub_0011B860 の indirect dispatch を docs/static で分類。dynamic entry 残課題を継続）
 **Date**: 2026-11-26
-**Next Action**: 次: sub_0011B860 の外部 indirect caller と sub_00104548 helper cluster の runtime 供給経路を docs/static で追跡し、jump table ではなく indirect call dispatch として分類を確定する。runtime 変更は行わない
+**Next Action**: 次: sub_00291F90 の $a1 count 供給元と
 
 ## 意図 / 背景
 
@@ -171,6 +171,15 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
   - `0x1052E0` は `$a2` が非ゼロなら `func_1042A8($a2)` を呼ぶ syscall helper。`func_1042A8` は syscall `0xA` に対して `func_1041C0(0xD)` 後に `func_1041C0(0xA)` を呼び、それ以外では `func_1041C0($a2)` を呼ぶ。`func_1041C0` は `0x1000F130` の bit `0x8000` が clear な場合に syscall number byte を `0x1000F180` へ書く。
 - `python tools\analysis\r006\hk_elf_ref_lookup.py --vaddr 0x104548 --out scratch\hk_elf_104548_refs.txt` は `refs to 0x00104548: count=0` を返した。ELF data 側に `0x104548` への直接 pointer は見つかっていない。生成コード検索でも `0x104548u` は関数定義、switch label、direct call dispatch にのみ現れ、data pointer 候補はない。
 - 現在の解釈更新: `sub_00104548` の unresolved JALR 群は、local jump table ではなく syscall helper cluster の indirect call dispatch として説明できる。direct caller 上では `$a0` は `0x105260` / `0x1052B8` / `0x1052E0` の helper target、または `sub_00104548` 自身の保存 pointer の再渡りに限定される。残る未解決は、生成コード/data pointer から見えない runtime indirect caller が `0x104548` へ別の function pointer を渡す経路の有無である。runtime 変更は行わない。
+
+### sub_0011B860 sort comparator dispatch（2026-11-27）
+
+- `python tools\analysis\r006_callers.py func_292038` は direct caller 0 件を返した。`python tools\analysis\r006\hk_elf_ref_lookup.py --vaddr 0x292038 --out scratch\hk_elf_292038_refs.txt` も `refs to 0x00292038: count=0` を返した。`0x292038` は独立関数ではなく、`sub_00291F90` 内の `jal func_11B860` 命令アドレスである。
+- `python tools\analysis\r006_callers.py func_291F90` は direct caller 1 件を返した。`sub_001234D0` の `0x123530` から `jal func_291F90` が呼ばれる。`python tools\analysis\r006_callers.py func_1234D0` は direct caller 1 件を返し、`sub_00100008` の `0x100208` から呼ばれる。したがって静的 direct chain は `0x100008 -> sub_001234D0 -> sub_00291F90 -> sub_0011B860` である。
+- `sub_00291F90` の `0x292028`〜`0x29203c` は `lui $a0, 0x31` / `addiu $a0, 0x7000` で `$a0 = 0x317000`、`lui $a3, 0x29` / `addiu $a3, 0x20A0` で `$a3 = 0x2920A0`、`addiu $a2, $zero, 0x8` で `$a2 = 8` を作り、`jal func_11B860` を呼ぶ。`$a1` はこの直前に明示設定されず、caller 経由の count 候補として残る。
+- `sub_002920A0` は comparator 候補である。`lwc1 $f1, 0x4($a1)` / `lwc1 $f0, 0x4($a0)` で float を比較し、一致時は `lw $v1, 0x0($a0)` / `lw $v0, 0x0($a1)` の int 値で `-1` / `1` を返し、不一致時は `c.le.s` により `1` / `-1` を返す。
+- `sub_0011B860` 入口は `$a0` を `$s6`、`$a2` を `$s3`、`$a3` を `$s7` に保存し、`$a1` を `0x0($sp)` に保存する。`$s6` と `$s3` の alignment 検査、`$s3` の element size 検査、`0x0($sp)` の count 検査、`mult $t6, $t5, $s3` による byte size 計算、`ld` / `sd` による 8-byte swap、`jalr $s7` による comparator call が確認できる。したがって `sub_0011B860` の high-count JALR は dynamic entry ではなく、sort comparator dispatch として説明できる。
+- 現在の解釈更新: `sub_0011B860` の warning 対象 `jalr $s7` は、`sub_00291F90` が渡す comparator `0x2920A0` を呼ぶ generic sort helper の call である。`sub_0011B860` 自体の外部 indirect caller を追加特定する必要はなく、R004 の jump table blocker としては comparator function pointer の静的解決側で扱える。残る未解決は、`sub_00291F90` の `$a1` count 供給元と、`0x317000` table の実行時要素数・内容である。runtime 変更は行わない。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
@@ -362,6 +371,10 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `python tools\analysis\r006_dump_func_disasm.py sub_00105260 sub_001052B8 sub_001052E0` を実行。合格: `scratch\r006_dump_func_disasm.txt` に queue writer / syscall queue helper / syscall helper の命令列を保存。失敗点: helper の正式名は未確定。
 - `python tools\analysis\r006_dump_func_disasm.py sub_001041F8 sub_001042A8 sub_001041C0 sub_00103C50 sub_00102B90` を実行。合格: `scratch\r006_dump_func_disasm.txt` に syscall queue / flush / syscall byte write 候補の命令列を保存。失敗点: `func_102B90` の syscall 番号供給経路は未確定。
 - `python tools\analysis\r006\hk_elf_ref_lookup.py --vaddr 0x104548 --out scratch\hk_elf_104548_refs.txt` を実行。合格: `refs to 0x00104548: count=0` を保存。失敗点: ELF data pointer 不在は runtime indirect caller の不在を意味しない。
+- `python tools\analysis\r006_callers.py func_292038` を実行。合格: direct caller 0 件を確認。失敗点: `0x292038` は独立関数ではなく `sub_00291F90` 内命令アドレスである。
+- `python tools\analysis\r006\hk_elf_ref_lookup.py --vaddr 0x292038 --out scratch\hk_elf_292038_refs.txt` を実行。合格: `refs to 0x00292038: count=0` を保存。失敗点: data pointer 不在は indirect call 不在を意味しない。
+- `python tools\analysis\r006_callers.py func_291F90` と `python tools\analysis\r006_callers.py func_1234D0` を実行。合格: `scratch\r006_callers.txt` に direct chain `0x100008 -> sub_001234D0 -> sub_00291F90` を保存。失敗点: `$a1` count 供給元は未特定。
+- `python tools\analysis\r006_dump_func_disasm.py sub_00291F90 sub_002920A0 sub_0011B860` を実行。合格: `scratch\r006_dump_func_disasm.txt` に `sub_00291F90` の `0x317000` / `0x2920A0` / element size 8 供給、`sub_002920A0` の comparator 命令列、`sub_0011B860` の alignment / count / swap / `jalr $s7` 命令列を保存。失敗点: `sub_0011B860` の正式名と `0x317000` table の実行時内容は未確定。
 - 未実施: PCSX2 との L3 比較、callback invocation queue から `sub_00297FE0` へ入る直接ログ取得、残存 `Return target=0x0` の本来 return target 特定、invalid 0xFF path の本来の意味確定。
 
 ## 完了時 Memory Bank 操作
