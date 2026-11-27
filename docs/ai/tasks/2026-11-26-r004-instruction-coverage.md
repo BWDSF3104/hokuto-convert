@@ -428,6 +428,9 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `[r004:gen-state]` は `obj=0x2fc5f8`, `+0=0x892c`, `+2=0x30`, `+4=0x0`, `+6=0x0`, `+8=0x0`, `+C=0x0`, `+10=0x0`, `+24=0x0`, `+30=0x0` を示した。`gp=0x304070` 基準で `gp-0x7A78` の住所は `0x2FC5F8` であり、その住所の先頭 32-bit は `0x0030892C` 候補。したがって state object pointer 候補 `0x30892C` は gp 変数の値として整合する。
 - ただし `[r004:gen-state]` の `obj` が `0x2FC5F8` だった。これは修正前の診断が `gp-0x7A78` の住所を object base として扱っていた場合と一致する。生成 file 自体は `stateObj = READ32(gp-0x7A78)` を読む形に修正済みだが、実行 exe が古い診断のままだった可能性が高い。run45を停止し、`ps2EntryRunner.exe` を recycle bin へ送って `r004_gen_diag3_build2` で再ビルドした。
 - `sub_00281720` / `sub_00281A50` の disasm では `lw $v0, -0x7A78($gp)` が複数箇所にある。`gp=0x304070` 基準の gp 変数住所は `0x2FC5F8` であり、以前 docs に書いた `0x2FC658` は計算誤り。正しくは `0x304070 - 0x7A78 = 0x2FC5F8`。
+- 再ビルド後の `r004_gen_diag3_run45b` でも `[r004:gen-state] obj=0x2fc5f8` を観測した。生成 code は `stateObj = READ32(gp-0x7A78)` を読む形だが、runtime の gp 変数値が `0x2FC5F8` である可能性が高い。この場合 state object base は `0x30892C` ではなく `0x2FC5F8` 候補。
+- `sub_00123020` の disasm では `$s1` は `func_120B20` ではなく `func_26D880` の返り値から作られる。`func_26D880` は `lw $v0, -0x7AE4($gp)` を delay slot で返し、`gp=0x304070` 基準では `gp-0x7AE4` 住所は `0x2FC58C`。`sub_00123020` の `0x123194` で `func_281CA0` を呼び、delay slot で `$a0 = $s1 + 0xC` を渡す。したがって `sub_00281CA0` が `gp-0x7A78` へ保存する値は `func_26D880` 経由の値 + 0xC 候補であり、`func_120B20` 由来の `0x30892C` という以前の見立ては未確認。
+- `sub_00123020` の `0x123274` で `func_281A50` を呼び、delay slot で `$a0 = 0x15` を渡す。これは handler table index 21 に対応し、`sub_00281A50` が object `+0x30` へ table entry address `0x2E4C4C` を保存する経路と整合する。run45b初期ログの `sub_00281720` entry では `+30=0x0` だったが、これは診断が object base を誤って `0x2FC5F8` として読んでいる可能性、または `sub_00281A50(0x15)` の store 経路が分岐でスキップされた可能性のどちらか未確定。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
