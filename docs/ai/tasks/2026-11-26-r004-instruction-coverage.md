@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（run53 0x145750登録実験runner起動）
+**Status**: 進行中（run53 0x2a46b0前提欠落判明・run54準備完了）
 **Date**: 2026-11-26
-**Next Action**: bg-build-notify/watch通知後にrun53ログ集計とmissing target追跡
+**Next Action**: run54ビルド起動と0x2a46b0/0x145750両登録のruntime確認
 
 ## 意図 / 背景
 
@@ -522,6 +522,9 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
   - `0x145CB0` -> `sub_001459D0_0x1459d0`, slot `71466` (登録済み)
 - 合間作業候補の素早い一覧化: `python tools\analysis\gap_work_probe.py` または `/gap-work` を使う。進行中 task、実行中 build/run、open known-issues、task file の未解決候補を一覧する。
 - `0x2C8DB0` handler table の次実験準備 plan を生成: `python docs\ai\tmp\r004_prepare_handler_table_plan.py`。run53 時点の scratch 実験状態では `0x145CB0` と `0x145750` のみ ready、残りは `register_functions.cpp` 登録と generated `case` / `label` 追加が必要。
+- run53 集計: `scratch\r004_gen_diag11_run53_summary.txt`。`max_tick=31080`, `dispatch_entries=1`, `scheduler_missing_targets=1`, `[r004:dispatch-tick]` 64 件すべてで `gpObj=0x30892c`, `obj=0x30893c`, `+8=0x0`, `+C=0x0`, `+14=0xffffffff` 不変。
+- run53 失敗原因: run52 後に scratch を revert した際 `0x2a46b0` 登録も消えたが、run53 では `0x145750` だけを追加した。log line 1599 で `[r004:dispatch-entry] target=0x2a46b0` 直後に `[EeScheduler:missing-target] thread=1 entry=0x100008 branch_pc=0x197474 ra=0x28182c` が出ており、前提の `0x2a46b0` が未登録だった。
+- run54 準備: scratch に `0x2a46b0` 登録 `g_ps2RecompiledFunctionTable[430506] = sub_002A45D0_0x2a45d0; // 0x2a46b0`、generated `case 0x2a46b0u: goto label_2a46b0;`、`label_2a46b0:` を追加済み。`0x145750` 登録と case/label も維持済み。差分は `scratch\r004_gen_diag12_vendor.diff` と `scratch\r004_gen_diag12_generated.diff`。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
