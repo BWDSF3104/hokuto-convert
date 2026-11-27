@@ -383,6 +383,10 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `sub_00288B70` は `sub_00289510` の `0x289b70` / `0x289bb4` から呼ばれる。`sub_00288B70` 内には `0x288ed8` の `jal func_2B9800` と、別 block `0x288fc4` の `jal func_123A30` がある。したがって run43で観測された task dispatcher direct call と run44対象の object dispatch は、同じ `sub_00288B70` 状態機械 cluster の別 block として関連する可能性が高い。
 - `sub_002BA0B0` は `$s2 = $a0`、`$s1 = $a2` を保持し、stack `0x40($sp)` へ 0x4CF 語を copy した後、`func_29EA60` の index から `$s1 + index*12` 付近の table valueを読み、条件により `func_2A4260` を `0x2ba158` で呼ぶ。`sub_002A4260` の `$a0` は `0x40($sp)` 付近の stack object 候補である。
 - run44解析用集計 script を `docs\ai\tmp\r004_gen_diag2_summary.py` に追加した。出力予定: `scratch\r004_gen_diag2_run44_summary.txt`。
+- `sub_00289510` は `gp-0x7A24` の state object を読み、`+0xC` state を多数の値で分岐する状態機械候補。`gp=0x304070` 基準では state object base は `0x2FC64C`。`0x289b70` / `0x289bb4` で `func_288B70` を呼び、delay slot で `lw $a0, 0x10($v0)` により state object `+0x10` を渡す。
+- `sub_00288B70` の block `0x288f00` は `$s1 = $a0` として state object `+0x10` を受け取り、`+0x8` state を読む。同じ block で `func_123610` の返り値 `$s1` を条件に `func_123A30` を `0x288fc4` で呼ぶ。したがって task dispatcher 呼び出しは state object `+0x10` 経由の cluster 内にある。
+- `sub_00288B70` の block `0x289004` 付近は `func_289160` を呼び、返り値を `$s0` に保持して `func_289050` を呼ぶ。`sub_00289160` は `0x28936c` で `func_253F90` を呼ぶ jump table 分岐を持ち、table base は `0x2F7D70`、index は `$s0 < 0xA` の範囲。これにより object callback 初期化候補 `sub_00253F90` も `sub_00288B70` 状態機械 cluster と直接接続する。
+- `sub_002B9800` は `$a1` から 0x4CF 語を stack `0x20($sp)` へ copy し、`gp-0x7854` の byte 状態に応じて `func_2BA1E0` / `func_2B9DF0` / `func_2B9B60` へ stack buffer を渡す。`sub_002B9DF0` は stack buffer を `0x30($sp)` へ copy し、`func_2A3930` と `func_2B9FA0` を呼ぶ。`sub_002BA0B0` は stack buffer を `0x40($sp)` へ copy し、`func_29EA60` の index から table value を読んで `func_2A4260` を呼ぶ。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
