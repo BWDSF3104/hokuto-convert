@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（run59 runner起動）
+**Status**: 進行中（run59集計完了/run60 0x29fea0登録準備）
 **Date**: 2026-11-26
-**Next Action**: bg-build-notify/watch通知後にrun59ログ集計と0x29fe20到達確認
+**Next Action**: run60 scratch差分適用とbackground_build起動
 
 ## 意図 / 背景
 
@@ -599,6 +599,8 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `sub_002A05D0` の直接 target を抽出。結果は `scratch\r004_sub_2A05D0_targets.txt`。`0x29E2F0`, `0x2A2C80`, `0x29E850` は登録済み。scene handler table の `0x2A06A0` はこの関数内の alias 入口。
 - run59 ビルド完了確認: `r004_gen_diag17_build` status `exit:0`, elapsed `21分1秒`。log 末尾は `ps2EntryRunner.vcxproj -> ...ps2EntryRunner.exe`。warning は `LNK4006` CloseWindow/ShowCursor と `LNK4088` /FORCE 生成警告。成果物 `scratch\build\PS2Recomp\ps2xRuntime\Release\ps2EntryRunner.exe` は size `56311808`, LastWriteTime `2026/11/28 1:53:02`。run59 runner は `r004_gen_diag17_run59` pid `12752` で起動した。
 - `sub_00122CB0` は dispatch target 0 件の object pointer calculator 候補。生成コードでは `$a0 * 0xB98 + 0x3199E0 + 0x14` を返し、run58 trace の `0x2A3930 -> 0x122CB0 -> 0x29EAF0` 経路で scene/request object base を計算している可能性が高い。
+- run59 集計: `scratch\r004_gen_diag17_run59_summary.txt`。`max_tick=5880`, `dispatch_entries=64`, `scheduler_missing_targets=1`, R010 heap 成功。dispatch entry targets は run58 と同じで `0x2a4670` 50 件など。`0x29fe20` は `[r004:dispatch-entry]` として観測されなかったが、missing target が run58 の `pc=0x29fe20` から run59 の `pc=0x29fea0` へ進んだ。これは scheduler が registered `context.pc` を `dispatchGuestBranch` 経由でなく直接実行した可能性を示す。次 run では scheduler direct execution 診断 `[r004:scheduler-exec]` を追加する。
+- run60 準備: scratch に `0x29fea0` 登録 `g_ps2RecompiledFunctionTable[425894] = sub_0029F7C0_0x29f7c0; // 0x29fea0`、generated `case 0x29fea0u: goto label_29fea0;`、`label_29fea0:` を追加。diagnostic 対象に `0x29fea0` を追加し、`EeScheduler.cpp` に `0x29fe20` / `0x29fea0` の scheduler direct execution 診断を追加。差分は `scratch\r004_gen_diag18_vendor.diff` と `scratch\r004_gen_diag18_generated.diff`。監視宣言は `scratch\r004_gen_diag18_run60.watch.json`。
 - request handler callee disasm を `scratch\r004_request_handler_callees_disasm.txt` に保存。`func_120190` / `func_1201A0` / `func_145FC0` は global `0x30896C`, `0x308968`, `0x30BA34` を返す getter 候補。`func_25EDD0` は `func_25EE10` 経由で size 差分を算出する helper 候補。`func_25F230` は object magic `0x48584554`, flags, list を walk して link を更新する object graph helper 候補。
 - request handler callee2 disasm を `scratch\r004_request_handler_callees2_disasm.txt` に保存。`func_11EB20` は `func_11A548` memcpy wrapper 候補。`func_25EE10` は `func_25EE70` 経由で object size/offset を算出する helper 候補。`func_263270` は global `0x314AE4` の DMA/request block に args を書き、busy bit `0x8000` を検査して submit する helper 候補。
 - memcpy size helper disasm を `scratch\r004_memcpy_size_helpers_disasm.txt` に保存。`func_11A548` は 16 byte / 8 byte / byte 単位でコピーする memcpy 候補。`func_25EE70` は `func_25EF30` 経由で object size/offset を算出し、flag bit `0x8000` に応じて object `+4` offset を加える helper 候補。
