@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（run67 stack-size workaround成功）
+**Status**: 進行中（run68 0x15db30通過）
 **Date**: 2026-11-26
-**Next Action**: run68 0x15db30 dynamic entry登録 build/run
+**Next Action**: run69 0x286420 dynamic entry登録 build/run
 
 ## 意図 / 背景
 
@@ -711,6 +711,7 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - run67 集計: `scratch\r004_gen_diag25_run67_summary.txt`。`max_tick=32640`, `dispatch_entries=64`, `scheduler_missing_targets=1`, R010 heap 成功。`STATUS_STACK_OVERFLOW` は再現せず、progress target 30000 を超えた。last tick は `pc=0x15db30 ra=0x283ea4 sp=0x1feff00 dma=3772 gif=3772 activeThreads=4`。missing target は `pc=0x15db30`, `branch_pc=0x283e38`, `ra=0x283ea4`。`0x15db30` は `sub_0015DB10` 内の別 block 入口で、`func_283BF0` を呼ぶ。次 run68 は `0x15db30` を dynamic entry 登録する。参照: `docs/ai/known-issues/KI-20261127-16-r004-run65-stack-overflow.md`。
 - run68 準備: scratch に `0x15db30` 登録 `g_ps2RecompiledFunctionTable[95946] = sub_0015DB10_0x15db10; // 0x15db30`、generated `case 0x15db30u: goto label_15db30;`、`label_15db30:` を追加。diagnostic 対象に `0x15db30` を追加し、`EeScheduler.cpp` の scheduler-exec 診断にも `0x15db30` を追加。差分は `scratch\r004_gen_diag26_vendor.diff` と `scratch\r004_gen_diag26_generated.diff`。監視宣言は `scratch\r004_gen_diag26_run68.watch.json`。ビルドは `r004_gen_diag26_build` で開始した。
 - run68 ビルド完了確認: `r004_gen_diag26_build` status `exit:0`, elapsed `14分31秒`。log 末尾は `ps2EntryRunner.vcxproj -> ...ps2EntryRunner.exe`。warning は `LNK4006` CloseWindow/ShowCursor と `LNK4088` /FORCE 生成警告。成果物 `scratch\build\PS2Recomp\ps2xRuntime\Release\ps2EntryRunner.exe` は size `56318464`, LastWriteTime `2026/11/28 7:23:49`。run68 runner は `r004_gen_diag26_run68` pid `15388` で起動した。
+- run68 集計: `scratch\r004_gen_diag26_run68_summary.txt`。`max_tick=32640`, `dispatch_entries=64`, `scheduler_missing_targets=1`, R010 heap 成功。`STATUS_STACK_OVERFLOW` は再現せず、progress target 30000 を超えた。missing target は run67 の `pc=0x15db30` から `pc=0x286420`, `branch_pc=0x28187c`, `ra=0x281884` へ進んだ。last tick は `pc=0x286420 ra=0x281884 sp=0x1feff90 dma=3958 gif=3958 activeThreads=4`。missing target 前後の trace に `0x260dd0`, `0x290c80`, `0x148460`, `0x148440`, `0x2629e0`, `0x261490`, `0x26da60`, `0x260fe0`, `0x260f00`, `0x295650`, `0x290f30`, `0x297c60`, `0x293bf0`, `0x290be0`, `0x25bc20`, `0x291dd0`, `0x291980`, `0x291960`, `0x293d10` などの display packet / asset / request helper 相当が現れた。`0x286420` は `sub_00286290` 内の別 block 入口。次 run69 は `0x286420` を dynamic entry 登録する。
 - runtime 実装確認: `SignalSema` / `iSignalSema` は `signalSemaphoreImpl` を経由し、`WaitSema` は `EeScheduler::waitSemaphore` を呼ぶ。`sub_0029D7D0` pump の sema 待ちが runtime 側で成立している。
 - run58 ビルド完了確認: `r004_gen_diag16_build` status `exit:0`, elapsed `21分31秒`。log 末尾は `ps2EntryRunner.vcxproj -> ...ps2EntryRunner.exe`。warning は `LNK4006` CloseWindow/ShowCursor と `LNK4088` /FORCE 生成警告。成果物 `scratch\build\PS2Recomp\ps2xRuntime\Release\ps2EntryRunner.exe` は size `56310784`, LastWriteTime `2026/11/28 1:22:37`。run58 runner は `r004_gen_diag16_run58` pid `16896` で起動した。
 - asset wrapper 差し替え実験の事前確認: `sub_0029A808`, `sub_0029A860`, `sub_0029A8C8`, `sub_00299570` の直接 target を抽出。結果は `scratch\r004_sub_29A808_targets.txt`, `scratch\r004_sub_29A860_targets.txt`, `scratch\r004_sub_29A8C8_targets.txt`, `scratch\r004_sub_299570_targets.txt`。`0x299570`, `0x103058`, `0x10C9A0`, `0x10C9F0`, `0x1027A0`, `0x106830`, `0x29A198`, `0x102780`, `0x106A30` はすべて登録済み。`docs\ai\tmp\r004_replace_asset_wrapper_stubs.py` の dry-run で `sub_0029A3C8` / `sub_0029A4A0` / `sub_0029A570` を skip 版へ置換可能と確認。run58 結果後に隔離実験として適用候補。
