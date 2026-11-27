@@ -318,3 +318,50 @@ sub_00123020:0x1231d4 → sub_001CEC50
 - 案 B の heap / callback stack 分離は、少なくとも boot 初期の 24 MB arena 確保では副作用なく成立している。
 - R004 の task queue enqueue 元は、case B heap 成功後も tick 9120 までの観測窓では特定できていない。次の観測対象は task queue 単体ではなく、object callback field / task record link を含む watch に拡張する必要がある。
 - この結果も案 B の正式採用決定ではない。正式採用には §13 の残る条件、特に Phase 06 / GGPO / 状態保存の確保量と guard 挙動の追加確認が必要。
+
+## 15. Phase 06 / GGPO 確保量と guard 挙動の追加観測条件（2026-11-27）
+
+**目的**: 案 B の正式採用判断に必要な、boot 初期以降の heap 需要・allocator 状態・callback stack 領域衝突・状態保存への影響を、隔離実験で測定できるようにする。
+
+### 観測対象
+
+1. 移植側 heap 使用量
+   - `m_guestHeapBase` / `m_guestHeapEnd` / `m_guestHeapLimit`
+   - `m_guestHeapBlocks` の occupied / free 数、総 free size、最大 free block size
+   - `guestMalloc` 要求サイズと返り値の系列
+   - `guestFree` による coalesce 後の空き再利用率
+
+2. callback stack 領域
+   - `m_asyncCallbackStackFloor`
+   - `m_asyncCallbackStackTop`
+   - `[callback-stack:reserve]` の `oldTop` / `newTop` / `returnedSp`
+   - `[r010:heap-guard]` の `allocEnd` / `callbackTop`
+
+3. GGPO / 状態保存候補
+   - guest RDRAM 32 MB 領域
+   - CPU context（GPR / PC / HI-LO / COP0 / COP1 / VU0 系）
+   - 移植側 allocator metadata（heap blocks、heap end、heap limit、callback stack top/floor）
+   - guest dlmalloc state（`0x2C7ED8` 付近の top / bins / sbrk cursor）が保存・復元対象になるか
+
+### 合格条件
+
+- boot 初期以降も `[r010:alloc-fail]` が 0 件。
+- `[r010:heap-guard]` が出た場合、`allocEnd` と `callbackTop` の差、要求サイズ、直前の callback reserve 履歴から「heap 需要不足」か「callback stack 予約との競合」かを区別できる。
+- heap 使用終端が `0x1F00000` を超える場合、超え量が `0x1F00000..0x2000000` のうち callback stack 予約領域と重ならないことを実測で確認できる。
+- 長時間 run で最大 heap 使用量と fragmentation が記録され、`0x2000000` 上限の余裕が数値で示せる。
+- 状態保存実験では、heap blocks / heap end / callback stack top/floor / guest dlmalloc state を保存・復元し、同一入力列で確保失敗パターンが再現されるか確認できる。
+
+### 隔離実験で追加すべき診断
+
+- `guestMalloc` / `guestFree` の有限回ログ: 要求サイズ、返り値、block 数、free 総量、最大 free block。
+- `allocateGuestBlockLocked` の guard ログ: 既存 `[r010:heap-guard]` に加え、skip 理由（blockEnd 超過か callbackTop 超過か）を分離。
+- `reserveAsyncCallbackStack` の top 変化ログ: 既存 `[callback-stack:reserve]` を維持し、heap 確保失敗との相関を取れるようにする。
+- 状態保存用の診断: heap allocator metadata と guest dlmalloc state の hash または word dump。保存前後で一致するかを確認する。
+
+### 現時点の分類
+
+- boot 初期 24 MB 確保: 案 B 単独で成功（run36 / run40）。
+- boot 初期以降の heap 需要: 未確認。
+- Phase 06 / GGPO 用の追加確保: 未確認。
+- 状態保存・復元時の allocator metadata 必要性: 原理的には必要。実装・検証は未実施。
+- guard の正式採用可否: 未決定。診断専用か常時安全装置にするかは、追加観測で失敗パターンを分類してから判断する。
