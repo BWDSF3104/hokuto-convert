@@ -525,6 +525,7 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - run53 集計: `scratch\r004_gen_diag11_run53_summary.txt`。`max_tick=31080`, `dispatch_entries=1`, `scheduler_missing_targets=1`, `[r004:dispatch-tick]` 64 件すべてで `gpObj=0x30892c`, `obj=0x30893c`, `+8=0x0`, `+C=0x0`, `+14=0xffffffff` 不変。
 - run53 失敗原因: run52 後に scratch を revert した際 `0x2a46b0` 登録も消えたが、run53 では `0x145750` だけを追加した。log line 1599 で `[r004:dispatch-entry] target=0x2a46b0` 直後に `[EeScheduler:missing-target] thread=1 entry=0x100008 branch_pc=0x197474 ra=0x28182c` が出ており、前提の `0x2a46b0` が未登録だった。
 - run54 準備: scratch に `0x2a46b0` 登録 `g_ps2RecompiledFunctionTable[430506] = sub_002A45D0_0x2a45d0; // 0x2a46b0`、generated `case 0x2a46b0u: goto label_2a46b0;`、`label_2a46b0:` を追加済み。`0x145750` 登録と case/label も維持済み。差分は `scratch\r004_gen_diag12_vendor.diff` と `scratch\r004_gen_diag12_generated.diff`。
+- 次の handler table target 登録用 snippet を生成: `python docs\ai\tmp\r004_prepare_next_registration_snippets.py > scratch\r004_next_registration_snippets.txt`。残る `0x145550`, `0x1451B0`, `0x1450B0`, `0x144F50`, `0x144E40`, `0x144D30`, `0x144C20`, `0x144B10`, `0x144A00`, `0x144930`, `0x144840` について、register line、generated case、label、挿入前後 case を出力した。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
