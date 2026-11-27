@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（run45診断実行中・build exit:0・caseB heap維持）
+**Status**: 進行中（run45初期ログで診断exe古い疑い・exe再ビルド中）
 **Date**: 2026-11-26
-**Next Action**: run45ログ/tick確認後 docs\ai\tmp\r004_gen_diag3_summary.py で gen-state/gen-handler を集計
+**Next Action**: r004_gen_diag3_build2完了確認後exe更新確認とrun45再起動
 
 ## 意図 / 背景
 
@@ -387,7 +387,7 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `sub_00288B70` の block `0x288f00` は `$s1 = $a0` として state object `+0x10` を受け取り、`+0x8` state を読む。同じ block で `func_123610` の返り値 `$s1` を条件に `func_123A30` を `0x288fc4` で呼ぶ。したがって task dispatcher 呼び出しは state object `+0x10` 経由の cluster 内にある。
 - `sub_00288B70` の block `0x289004` 付近は `func_289160` を呼び、返り値を `$s0` に保持して `func_289050` を呼ぶ。`sub_00289160` は `0x28936c` で `func_253F90` を呼ぶ jump table 分岐を持ち、table base は `0x2F7D70`、index は `$s0 < 0xA` の範囲。これにより object callback 初期化候補 `sub_00253F90` も `sub_00288B70` 状態機械 cluster と直接接続する。
 - `sub_002B9800` は `$a1` から 0x4CF 語を stack `0x20($sp)` へ copy し、`gp-0x7854` の byte 状態に応じて `func_2BA1E0` / `func_2B9DF0` / `func_2B9B60` へ stack buffer を渡す。`sub_002B9DF0` は stack buffer を `0x30($sp)` へ copy し、`func_2A3930` と `func_2B9FA0` を呼ぶ。`sub_002BA0B0` は stack buffer を `0x40($sp)` へ copy し、`func_29EA60` の index から table value を読んで `func_2A4260` を呼ぶ。
-- run44初期ログの `tick=8760 pc=0x2a46b0 ra=0x28182c` に対し、`ra=0x28182c` は `sub_00281720` 内 `0x281824` の `jalr $v0` の return address である。`sub_00281720` は `gp-0x7A78` の object を読み、`$a0 = object+0x10`、`$v0 = object+0x30`、`$v0 = [object+0x30]` として `jalr $v0` する。gp 実測 `0x304070` 基準では object base は `0x2FC658`、ELF data 側の aligned pointer 参照は 0 件。
+- run44初期ログの `tick=8760 pc=0x2a46b0 ra=0x28182c` に対し、`ra=0x28182c` は `sub_00281720` 内 `0x281824` の `jalr $v0` の return address である。`sub_00281720` は `gp-0x7A78` の object を読み、`$a0 = object+0x10`、`$v0 = object+0x30`、`$v0 = [object+0x30]` として `jalr $v0` する。gp 実測 `0x304070` 基準では `gp-0x7A78` 変数住所は `0x2FC5F8`、ELF data 側の aligned pointer 参照は 0 件。
 - `sub_00281720` の direct caller は `sub_00122F10` の `0x122fb8` だけ。したがって `sub_002A45D0` 付近の object dispatch は、`sub_00122F10 -> sub_00281720 -> object+0x30 function pointer` 経由の dynamic call 候補として `sub_00288B70` cluster とは別の入口を持つ可能性がある。
 - `sub_00122F10` の direct caller は `sub_001234D0` の `0x123528`。`sub_001234D0` は以前 task dispatcher direct caller として確認した main loop 候補であり、`sub_00122F10` は `func_148470` 返り値 object の `+0x58` bit0 が立っている場合に `func_281720` を呼ぶ。したがって main loop -> object `+0x30` function pointer -> `sub_002A45D0` 付近という入口候補が成立する。
 - `sub_00281720` は `gp-0x7A78` の state object を中心に `+0x00` state、`+0x06` sub-state、`+0x08` flag、`+0x0C` counter、`+0x24` value、`+0x30` handler pointer を更新する状態機械候補。`0x281818` で `$a0 = object+0x10` を作り、`0x28181c` の `lw $v0, 0x30($v0)` / `0x281820` の `lw $v0, 0x0($v0)` / `0x281824` の `jalr $v0` で handler を呼ぶ。返り値が 1 なら `+0x00` を 1、返り値が 0 なら `+0x00` を 2 へ進める。
@@ -419,11 +419,15 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - これは `sub_002A45D0` の関数入口 `0x2a45d0` ではなく、関数内 object dispatch block への dynamic entry である可能性が高い。関数入口診断だけでは捕捉できない理由として整合する。
 - state object pointer の初期化経路を静的に特定した。`sub_00123020` の `0x12302c` で `func_120B20` を呼び、`func_120B20` は `0x310000 - 0x76E0 = 0x308920` を返す。delay slot 経路により `sub_00123020` の `$s1` は `0x308920` になる。
 - `sub_00123020` の `0x123194` で `func_281CA0` を呼び、delay slot で `$a0 = $s1 + 0xC = 0x30892C` を渡す。`sub_00281CA0` は `$a0` が RAM 内であることを確認後、`func_11EB30(0, 0x34)` 相当の初期化と `func_281A50(0)` を呼び、`gp-0x7A78` へ `$s0 = 0x30892C` を保存する。
-- したがって `sub_00281720` / `sub_00281A50` が参照する state object pointer は、gp 実測 `0x304070` 基準の `gp-0x7A78` 変数に保存された `0x30892C` 候補である。`gp-0x7A78` 自体は `0x2FC658` だが、保存されている object pointer は `0x30892C` 側。
+- したがって `sub_00281720` / `sub_00281A50` が参照する state object pointer は、gp 実測 `0x304070` 基準の `gp-0x7A78` 変数に保存された `0x30892C` 候補である。`gp-0x7A78` 自体は `0x2FC5F8` だが、保存されている object pointer は `0x30892C` 側。
 - run45 診断初版は `gp-0x7A78` の住所を object base として扱っていたため、`gp-0x7A78` に保存された pointer 値を読み、その pointer 先頭の field をログする形へ修正した。修正後の generated diff は `scratch\r004_gen_diag3_generated.diff`。
 - build `r004_gen_diag3_build` 初回は `exit:1`。ログは `Unity_0_cxx.obj` を別のプロセスで使用しているため `CL.exe` を実行できない MSB6003。`ps2EntryRunner` プロセスが不在であることを確認後、同じ build を再実行して `exit:0` を確認した。
 - run45集計 script を `docs\ai\tmp\r004_gen_diag3_summary.py` に追加し、`python -m py_compile docs\ai\tmp\r004_gen_diag3_summary.py` で syntax 確認済み。出力予定: `scratch\r004_gen_diag3_run45_summary.txt`。
 - run45 を `PS2X_CALLBACK_STACK_DIAG=1` で起動した。launcher pid `4768`、log: `scratch\r004_gen_diag3_run45.log`。
+- run45初期ログで `sub_00281A50` / `sub_00281720` の `[r004:gen-entry]` を観測した。例: `sub_00281A50` entry `ra=0x281cf4`, `gp=0x304070`, `a0=0x0`, `v0=0x30892c`。`sub_00281720` entry `ra=0x122fc0`, `gp=0x304070`, `a0=0xab588c`, `v0=0x0`, `s0=0x308920`。
+- `[r004:gen-state]` は `obj=0x2fc5f8`, `+0=0x892c`, `+2=0x30`, `+4=0x0`, `+6=0x0`, `+8=0x0`, `+C=0x0`, `+10=0x0`, `+24=0x0`, `+30=0x0` を示した。`gp=0x304070` 基準で `gp-0x7A78` の住所は `0x2FC5F8` であり、その住所の先頭 32-bit は `0x0030892C` 候補。したがって state object pointer 候補 `0x30892C` は gp 変数の値として整合する。
+- ただし `[r004:gen-state]` の `obj` が `0x2FC5F8` だった。これは修正前の診断が `gp-0x7A78` の住所を object base として扱っていた場合と一致する。生成 file 自体は `stateObj = READ32(gp-0x7A78)` を読む形に修正済みだが、実行 exe が古い診断のままだった可能性が高い。run45を停止し、`ps2EntryRunner.exe` を recycle bin へ送って `r004_gen_diag3_build2` で再ビルドした。
+- `sub_00281720` / `sub_00281A50` の disasm では `lw $v0, -0x7A78($gp)` が複数箇所にある。`gp=0x304070` 基準の gp 変数住所は `0x2FC5F8` であり、以前 docs に書いた `0x2FC658` は計算誤り。正しくは `0x304070 - 0x7A78 = 0x2FC5F8`。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
