@@ -53,6 +53,14 @@
 - **修正は未実施**。実施には別途判断が必要（heap 容量を根拠なく増やさない、という指示を維持）。
 - 隔離検証 run36 / run40 では、移植側 heap 上限を `0x2000000` にし、async callback stack floor を `0x1F00000` へ分離した場合に初期 24 MB 確保が成功した。実測終端は `0x1FCB180` で、callback top `0x1FDC000` より下。詳細は `docs/ai/decisions/2026-11-27-r010-malloc-stub-guest-heap-ceiling.md` §10 / §14。
 
+## 静的 helper 追記（2026-11-27）
+
+- `func_102E60` の heap expand 候補は、interrupt disable 中に global `0x2C4B0C` を読み、`func_102740` で heap top を進め、必要なら `func_1188A8` で error block を作り、`0x2C4B0C` を更新する。
+- `func_102740` は syscall `$v1=0x3E` / `$v1=0x3F` を呼ぶ wrapper group 候補。
+- `func_1188A8` は `gp-0x7E38` の file system state から callback list を walk し、`gp-0x7E38+0x3C` callback を呼ぶ error/callback helper 候補。
+- `func_11C270` は `0x39B09C` を経由して `func_102E60` を呼ぶ heap/file request helper 候補。
+- `func_11A7C0` / `func_11A818` は `gp-0x79D0`, `gp-0x79CC` を使い `func_103230`, `func_10C9A0`, `func_10C9F0` を呼ぶ lock/heap helper 候補。
+
 ## 関連
 
 - `docs/ai/known-issues/KI-20261126-13-ps2entryrunner-chain-walk-hang.md`
