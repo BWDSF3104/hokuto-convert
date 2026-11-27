@@ -362,6 +362,14 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - run43 実験後、scratch vendor の caseB constants を baseline へ戻し、generated file を `scratch\r010_baseline_runner_generated\ps2_recompiled_functions.cpp` から復元し、baseline executable を `scratch\build\PS2Recomp\ps2xRuntime\Release\ps2EntryRunner.exe` へ戻した。
 - 次実験として `sub_002A45D0` / `sub_002A4260` の generated entry に `[r004:gen-entry]` / `[r004:gen-obj]` / `[r004:gen-dispatch]` を追加した。`sub_002A45D0` では `$a0` の `+4` / `+8` を明示ログする。
 - caseB heap constants を再適用し、build `r004_gen_diag2_build` を開始した。実験差分は `scratch\r004_gen_diag2_vendor.diff` と `scratch\r004_gen_diag2_generated.diff` に保存。
+- `sub_002A45D0` の object dispatch jump table を ELF から静的抽出した。出力: `scratch\r004_sub_2a45d0_jump_table.txt`。table base は `0x2F9CF0`、object `+8` 値 0..5 はそれぞれ `0x2a46f0` / `0x2a4760` / `0x2a4850` / `0x2a478c` / `0x2a47d4` / `0x2a4864` へ分岐し、6 以上は `0x2a4880` で return 候補。
+- 静的な分岐先候補:
+  - `+8=0` -> `0x2a46f0`: `func_264B80` / `func_1CB7A0` / `func_264C60` / `func_195190` 等。
+  - `+8=1` -> `0x2a4760`: `func_195180` / `func_195160` / `func_27EDC0` 等。
+  - `+8=2` -> `0x2a4850`: `func_2A3870` 後、object `+8` を 5 に更新。
+  - `+8=3` -> `0x2a478c`: `$s1+0xC` から index を取り `0x2E7190 + index*12` 付近の table から `+8` を読み `func_1444D0` を呼ぶ。
+  - `+8=4` -> `0x2a47d4`: `$s1+0x14` を `func_146C70` へ渡す。
+  - `+8=5` -> `0x2a4864`: `func_1CD000` / `func_120AE0(1)` 後、object `+8` を 0 に戻す。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
