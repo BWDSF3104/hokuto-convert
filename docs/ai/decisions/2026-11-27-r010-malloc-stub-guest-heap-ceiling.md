@@ -354,9 +354,13 @@ sub_00123020:0x1231d4 → sub_001CEC50
 ### 隔離実験で追加すべき診断
 
 - `guestMalloc` / `guestFree` の有限回ログ: 要求サイズ、返り値、block 数、free 総量、最大 free block。
+  - 追加ログ案: `[r010:heap-state] event=malloc|free size=0x... addr=0x... heapBase=0x... heapEnd=0x... heapLimit=0x... blocks=N freeBlocks=N freeTotal=0x... maxFree=0x...`。上限は 256 件。
 - `allocateGuestBlockLocked` の guard ログ: 既存 `[r010:heap-guard]` に加え、skip 理由（blockEnd 超過か callbackTop 超過か）を分離。
+  - 現行 `allocateGuestBlockLocked()` は free block の `blockEnd` 超過で continue する。callback top guard を追加する場合は `allocEnd > callbackTop` を別ログにし、`reason=blockEnd` / `reason=callbackTop` を区別する。
 - `reserveAsyncCallbackStack` の top 変化ログ: 既存 `[callback-stack:reserve]` を維持し、heap 確保失敗との相関を取れるようにする。
+  - 合格条件: `[callback-stack:reserve]` の `newTop` 最小値と `[r010:heap-state]` の `heapEnd` 最大値を同一 run で比較し、`newTop - heapEnd` が正であることを確認する。run42 基準では `0x1fd8000 - 0x1fcb180 = 0xce80`。
 - 状態保存用の診断: heap allocator metadata と guest dlmalloc state の hash または word dump。保存前後で一致するかを確認する。
+  - metadata 案: `m_guestHeapBase` / `m_guestHeapEnd` / `m_guestHeapLimit` / `m_guestHeapBlocks` の `(addr,size,free)` 列 / `m_asyncCallbackStackFloor` / `m_asyncCallbackStackTop` / guest dlmalloc `0x2C7ED8..0x2C85FF` の 16-byte hash。
 
 ### 現時点の分類
 
