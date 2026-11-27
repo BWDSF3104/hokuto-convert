@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（+0x64/+0x28静的追跡完了・runtime object型対応未確認）
+**Status**: 進行中（object field診断run41はbaseline heapで未到達・caseB併用が必要）
 **Date**: 2026-11-26
-**Next Action**: 次: sub_00253F90/sub_00242E80/sub_001330A0呼び出し時のobject field有限ログ隔離実験を設計
+**Next Action**: 次: caseB heap constants + object field診断を同一scratchビルドでrun42し[r004:obj]を取得
 
 ## 意図 / 背景
 
@@ -302,6 +302,21 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `sub_00297FE0` の direct caller は 0 件。callback queue / dynamic entry 経由の到達という従来の解釈は維持。
 - `func_123710` の caller は 817 件、`func_20D090` の caller は 787 件。task record / object allocator は広範囲の状態機械 cluster から呼ばれるため、単一の enqueue 元を静的に絞るには object pointer・type・field 値の runtime 観測が必要。
 - 次の観測条件: 固定 address watch ではなく、`sub_00253F90` / `sub_00242E80` / `sub_001330A0` / `sub_00137000` / `sub_0013F940` / `sub_00123710` / `sub_00123FD0` / `sub_0012FEA0` / `sub_001500A0` の呼び出し時に object pointer、`+0x4` type、`+0x50` / `+0x5C` / `+0x60` / `+0x64` / `+0xE0` field 値を有限回ログする隔離実験。これにより `+0x64` 初期化元と consumer 側の object 型対応を runtime で対応付ける。
+
+### object field 診断 run41（baseline heap・2026-11-27）
+
+- 隔離実験として scratch 内 `ps2_runtime.cpp` の `dispatchGuestBranch` に object field 診断を追加し、baseline heap 上限のまま `ps2EntryRunner` を実行した。
+- build: `r004_obj_diag_build`、`state=exit:0`。
+- run: `r004_obj_diag_run41`、launcher pid `15732`、child `ps2EntryRunner` pid `14980`。tick 3240 到達後に launcher と child を停止した。
+- log: `scratch\r004_obj_diag_run41.log`。
+- 観測:
+  - `[r004:obj-entry]` / `[r004:obj]` は 0 件。
+  - `[r010:alloc-fail]` が複数件。`heapBase=0x0` / `heapEnd=0x1700000` / `freeHead=0x0` / `freeCount=1` の baseline heap 失敗パターン。
+  - `[r010:mgr-create] source=0x1231d4 mgrBefore=0x0` は観測されるが、record manager 生成前の heap 失敗が残る。
+  - tick 3240 まで `pc=0x1cddc4` / `0x1cddcc` 中心、`gsw=0` / `vif=0`。
+- 判定: object field 診断対象関数はこの実行範囲では dispatch 経由で到達していない。baseline heap 上限のままでは R010 heap 失敗が上流に残り、R004 の object callback / task dispatch 経路へ進む前に停止する。
+- 次の観測条件: object field 診断は case B の heap limit `0x2000000` / callback floor `0x1F00000` 分離と同時適用が必要。次回は case B constants + object field 診断を同一 scratch ビルドに適用し、`[r004:obj-entry]` / `[r004:obj]` を取得する。
+- 実験後、scratch 診断変更は revert し、baseline executable を復元済み。実験差分は `scratch\r004_obj_diag_vendor.diff` に保存。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
