@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（L1 完了・0x317000 sort table と count 供給経路を docs/static で確定）
+**Status**: 進行中（L1 完了・0x317000 sort table の最大 2000 entries と count 供給経路を docs/static 確定）
 **Date**: 2026-11-26
-**Next Action**: 次: 0x317000 / 0x31AE80 の上位 entry 追加経路（sub_00152F30 以降）と最大 entry 数を docs/static で追跡し、必要なら runtime 観測条件を known issue 化。runtime 変更は行わない
+**Next Action**: 次: 0x317000 / 0x31AE80 の entry 追加上位経路（sub_00152F30 以降）を docs/static で絞り込み、実行時内容が必要なら known issue 化。runtime 変更は行わない
 
 ## 意図 / 背景
 
