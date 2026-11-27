@@ -59,3 +59,22 @@
 - dynamic entry 未登録は generated function table と switch/label の両方が揃わないと runtime 上で実行されない。
 - 登録は scratch 実験に限定し、mainline 統合は別途判断する。
 - 次の blocker が request/DMA 経路なのか、record manager / heap 確保失敗なのかを、dispatch entry と missing target の変化で切り分ける。
+
+## 2026-11-27 追記: run57 / run58 / run59 の状態
+
+- run57: `0x1451b0` 登録により request handler 実行、pump produce/consume、DMA send、textured GS prim、asset RPC wrapper trace を確認。missing target は `0x2a4670`。
+- run58: `0x2a4670` 登録により `sub_002A45D0` 内別 block が 50 回実行。memory card 検索、DMA/GIF 増加、GS textured draw loop を確認。missing target は `0x29fe20`。
+- run59: `0x29fe20` を `sub_0029F7C0_0x29f7c0` の alias 入口として登録済み。次は scene handler table `0x2F9140` の未登録入口と asset wrapper 誤分類実験を評価する。
+
+## 2026-11-27 追記: scene handler table 実験方針
+
+- `sub_0029EAF0` の `0x29eb38` で `0x2F9140 + index*4` から handler を load して `jalr` する。
+- `scratch\r004_scene_handler_table_2f9140.txt` と `scratch\r004_scene_handler_table_registration.txt` で table 値と登録状況を保存。
+- `scratch\r004_scene_handler_snippets.txt` に未登録候補の register/case/label snippet を生成済み。run59 以降は missing target が出た入口を 1 件ずつ登録し、scene state 遷移と描画/asset 完了への寄与を確認する。
+
+## 2026-11-27 追記: asset wrapper 誤分類実験方針
+
+- run57/58 の trace で `0x2988D0`, `0x29A570`, `0x29A3C8`, `0x29A4A0`, `0x29A6B0` が実行経路上に出る。
+- 現行 scratch generated では `0x29A3C8`, `0x29A4A0`, `0x29A570` が `scePad2Read`, `scePad2GetButtonProfile`, `scePad2GetState` stub へ誤分類されている。
+- `scratch\ps2recomp_out_skip` には同じ address の request table wrapper 版がある。`docs\ai\tmp\r004_replace_asset_wrapper_stubs.py` で 3 関数を skip 版へ置換する dry-run まで確認済み。
+- 実験は dynamic entry 登録実験と分離する。まず run59 で `0x29fe20` 登録後の missing target と asset/GS 進行を確認し、その後 wrapper 置換実験を単独 diff として適用する。置換後は baseline backup `scratch\r004_generated_before_asset_wrapper.cpp` と vendor/generated diff を保持し、heap guard / alloc fail / DMA / GS draw / missing target を比較する。
