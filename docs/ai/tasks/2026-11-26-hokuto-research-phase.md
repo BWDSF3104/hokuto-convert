@@ -1,8 +1,8 @@
 # 調査フェーズ R001〜R010 実施と実装方式選定
 
-**Status**: 進行中（R006 完了範囲確定済み。R004 は 0x317000 sort table と count 供給経路を docs/static 確定、R003 は -0x54 例外ハンドラ登録経路を反映）
+**Status**: 進行中（R004 は indirect dispatch を object callback / caller-supplied handler に分類、R003 -0x54 は PS2Recomp dispatcher 未対応として known issue 化）
 **Date**: 2026-11-26
-**Next Action**: 次: R004 の 0x317000 / 0x31AE80 entry 追加上位経路と最大 entry 数を docs/static で追跡。R003 -0x54 は docs/static blocker として保留。R010 修正案 A/B/C はユーザー判断待ち
+**Next Action**: 次: R004 の object callback 初期化元と 0x150000 状態機械 dynamic entry 供給元を追跡。R003 -0x54 は runtime 観測条件を記録済みで保留。R010 修正案 A/B/C はユーザー判断待ち
 
 ## 意図 / 背景
 
