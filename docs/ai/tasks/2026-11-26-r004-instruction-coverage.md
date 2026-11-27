@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（run56 0x144f50登録ビルド起動）
+**Status**: 進行中（run56 0x144f50登録runner起動）
 **Date**: 2026-11-26
-**Next Action**: bg-build-notify完了後にrun56 runner起動とmissing target追跡
+**Next Action**: bg-build-notify/watch通知後にrun56ログ集計とmissing target追跡
 
 ## 意図 / 背景
 
