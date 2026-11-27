@@ -387,6 +387,8 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `sub_00288B70` の block `0x288f00` は `$s1 = $a0` として state object `+0x10` を受け取り、`+0x8` state を読む。同じ block で `func_123610` の返り値 `$s1` を条件に `func_123A30` を `0x288fc4` で呼ぶ。したがって task dispatcher 呼び出しは state object `+0x10` 経由の cluster 内にある。
 - `sub_00288B70` の block `0x289004` 付近は `func_289160` を呼び、返り値を `$s0` に保持して `func_289050` を呼ぶ。`sub_00289160` は `0x28936c` で `func_253F90` を呼ぶ jump table 分岐を持ち、table base は `0x2F7D70`、index は `$s0 < 0xA` の範囲。これにより object callback 初期化候補 `sub_00253F90` も `sub_00288B70` 状態機械 cluster と直接接続する。
 - `sub_002B9800` は `$a1` から 0x4CF 語を stack `0x20($sp)` へ copy し、`gp-0x7854` の byte 状態に応じて `func_2BA1E0` / `func_2B9DF0` / `func_2B9B60` へ stack buffer を渡す。`sub_002B9DF0` は stack buffer を `0x30($sp)` へ copy し、`func_2A3930` と `func_2B9FA0` を呼ぶ。`sub_002BA0B0` は stack buffer を `0x40($sp)` へ copy し、`func_29EA60` の index から table value を読んで `func_2A4260` を呼ぶ。
+- run44初期ログの `tick=8760 pc=0x2a46b0 ra=0x28182c` に対し、`ra=0x28182c` は `sub_00281720` 内 `0x281824` の `jalr $v0` の return address である。`sub_00281720` は `gp-0x7A78` の object を読み、`$a0 = object+0x10`、`$v0 = object+0x30`、`$v0 = [object+0x30]` として `jalr $v0` する。gp 実測 `0x304070` 基準では object base は `0x2FC658`、ELF data 側の aligned pointer 参照は 0 件。
+- `sub_00281720` の direct caller は `sub_00122F10` の `0x122fb8` だけ。したがって `sub_002A45D0` 付近の object dispatch は、`sub_00122F10 -> sub_00281720 -> object+0x30 function pointer` 経由の dynamic call 候補として `sub_00288B70` cluster とは別の入口を持つ可能性がある。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
