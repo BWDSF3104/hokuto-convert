@@ -553,6 +553,7 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - run54 集計: `scratch\r004_gen_diag12_run54_summary.txt`。`max_tick=36120`, `dispatch_entries=6`, `scheduler_missing_targets=1`, R010 heap 成功。dispatch entry targets: `0x2a46b0` 5 件, `0x145750` 1 件。state 遷移は `0x2a46b0` 側で `+8=0x0`, `0x1`, `0x3`, `0x4`, `0x4` を確認。`0x145750` entry は `a0=0x30b7cc`, `+8=0xf`, `+14=0x2c9050`。
 - run54 の次の missing target は `0x145550` 候補。log line 1793 の `[EeScheduler:missing-target]` は `branch_pc=0x1447b4`, `ra=0x1447e4` を示し、last tick pc は `0x145550`。`sub_00144780` は `0x1447dc` で `0x2C8DB0 + (record+0x10)*4` table から handler を load して `jalr` するため、`0x145550` 未登録が原因候補。
 - run55 準備: scratch に `0x145550` 登録 `g_ps2RecompiledFunctionTable[70994] = sub_001454E0_0x1454e0; // 0x145550`、generated `case 0x145550u: goto label_145550;`、`label_145550:` を追加済み。`0x2a46b0` と `0x145750` 登録も維持。差分は `scratch\r004_gen_diag13_vendor.diff` と `scratch\r004_gen_diag13_generated.diff`。監視宣言は `scratch\r004_gen_diag13_run55.watch.json`。
+- `sub_001454E0` disasm を `scratch\r004_sub_1454E0_disasm.txt` に保存。`0x145550` block は request object の `+6`, `+C`, `+20`, `+1C`, `+A` を読み、`func_147660`, `func_145E60`, `func_145E90`, `func_1CB270`, `func_1CAC20`, `func_1B2550`, `func_144780`, `func_147D00`, `func_1467B0`, `func_145E10`, `func_1B2430` を呼ぶ request handler 候補。`0x145550` 登録後は DMA/request 経路へ進む可能性が高い。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
