@@ -417,6 +417,9 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `sub_00281A50` が state object `+0x30` へ保存する table base `0x2E4B50` の stride 12 entries を ELF から dump した。出力: `scratch\r004_281a50_handler_table.txt`。
 - table index 21 の `+0` は `0x002a46b0`、`+4` は `0x002a4670`、`+8` は `0x002a45f0`。run44最終 tick の `pc=0x2a46b0` は、この table entry の handler 先頭アドレスと一致する。したがって `sub_00281720` の `lw $v0, 0x30($object)` / `lw $v0, 0x0($v0)` / `jalr $v0` は、`sub_002A45D0` 内 block `0x2a46b0` を直接呼ぶ object dispatch 候補である。
 - これは `sub_002A45D0` の関数入口 `0x2a45d0` ではなく、関数内 object dispatch block への dynamic entry である可能性が高い。関数入口診断だけでは捕捉できない理由として整合する。
+- state object pointer の初期化経路を静的に特定した。`sub_00123020` の `0x12302c` で `func_120B20` を呼び、`func_120B20` は `0x310000 - 0x76E0 = 0x308920` を返す。delay slot 経路により `sub_00123020` の `$s1` は `0x308920` になる。
+- `sub_00123020` の `0x123194` で `func_281CA0` を呼び、delay slot で `$a0 = $s1 + 0xC = 0x30892C` を渡す。`sub_00281CA0` は `$a0` が RAM 内であることを確認後、`func_11EB30(0, 0x34)` 相当の初期化と `func_281A50(0)` を呼び、`gp-0x7A78` へ `$s0 = 0x30892C` を保存する。
+- したがって `sub_00281720` / `sub_00281A50` が参照する state object pointer は、gp 実測 `0x304070` 基準の `gp-0x7A78` 変数に保存された `0x30892C` 候補である。`gp-0x7A78` 自体は `0x2FC658` だが、保存されている object pointer は `0x30892C` 側。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
