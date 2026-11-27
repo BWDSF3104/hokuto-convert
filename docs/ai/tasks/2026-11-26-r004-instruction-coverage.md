@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（run51 dynamic entry未登録原因確定・scratch revert済み）
+**Status**: 進行中（run52 0x2a46b0登録実験ビルド起動）
 **Date**: 2026-11-26
-**Next Action**: generated register_functions.cppの0x2a46b0登録実験準備
+**Next Action**: bg-build-notify完了後にrun52 runner起動とdispatch-tick集計
 
 ## 意図 / 背景
 
