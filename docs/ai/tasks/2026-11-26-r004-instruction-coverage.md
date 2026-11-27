@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（run66 call depth診断準備）
+**Status**: 進行中（run66ビルド起動）
 **Date**: 2026-11-26
-**Next Action**: run66ビルド起動とdispatch-depthログ確認
+**Next Action**: bg-build-notify後にrun66 runner起動とdispatch-depth確認
 
 ## 意図 / 背景
 
