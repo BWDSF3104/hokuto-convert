@@ -467,6 +467,26 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
   - `ra=0x28182c`, `a0=0x30893C`, `+8=0x0`, `+C=0x0`, `+14=0xFFFFFFFF`
 - これにより `sub_00281720` の `jalr` から `sub_002A45D0` 内 `0x2a46b0` block への dynamic entry が runtime で確認できた。渡される object は state object `0x30892C + 0x10 = 0x30893C` であり、初期 state は `+8=0x0`。
 
+### sub_002A45D0 object dispatch block 静的状態遷移（2026-11-27）
+
+- `0x2a46b0` block は `$s1 = $a0` を保存し、`$v0 = object+0x8` state を読む。`state < 6` なら jump table `0x2F9CF0 + state*4` へ分岐し、`state >= 6` では `v0=0` で return する。
+- jump table targets:
+  - state 0: `0x2a46f0`
+  - state 1: `0x2a4760`
+  - state 2: `0x2a478c`
+  - state 3: `0x2a47d4`
+  - state 4: `0x2a4850`
+  - state 5: `0x2a4864`
+- 静的に確認できた状態遷移:
+  - state 0: 複数の初期化 / 参照系 call 群を実行し、`object+0x8 = 1` として return。
+  - state 1: `func_195180`, `func_195160`, `func_27EDC0`, `func_281A40(0)` を実行し、`object+0x8 = 3` として return。`func_281A40` は state object `+0x4` へ引数を保存する。
+  - state 2: `object+0xC` を index として table `0x2E7190 + index*12` を読み、entry `+0x8` を `func_1444D0(0x50434947, entry+0x8, 0, 0, t0=5)` へ渡す。返り値を `object+0x14` に保存し、`object+0x8 = 4` として return。
+  - state 3: `func_146C70(object+0x14)` が 0 なら return 0。非 0 なら `object+0x14` が `-1` かを確認し、そうでなければ `func_146CE0(object+0x14)` を呼んで `object+0x14 = -1` にする。その後 `object+0xC` を 1 増やし、table `0x2E7190 + (object+0xC+1)*12` の `+0x8` が `0xFFFF` であれば `object+0x8 = 2` かつ `object+0xC = 0`、そうでなければ `object+0x8 = 3` として return。
+  - state 4: `func_2A3870` を実行し、`object+0x8 = 5` として return。
+  - state 5: `func_1CD000`, `func_120AE0(1)` を実行し、`object+0x8 = 0`, `object+0xC = 0`, return value `1`。
+- table `0x2E7190` の初期値には `+4=0x50434947`, `+8=0x7670` の entry と、`+8=0xFFFF` sentinel が存在する。state 2/3 はこの table を index 単位で scan / consume する状態機械候補。
+- task queue global `gp-0x7CC4` / `gp-0x7CC0` への write は generated code 上で `sub_00123A30` 内のみ。`sub_00123A30` は dequeue 側であり、enqueue 元は未特定。初期化 write と enqueue を混同しないため、次は task node の `+0x10` / `+0x0C` を設定する供給元を追う。
+
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
 - public `osdsrc.c` の `_start(int syscall)` は `InitSystemConfig(&SystemConfiguration, 0x26)` を呼んだ後、`SyscallPatchData[]` 5 entries を scan する。syscall が `0xFFFFC402` なら `(function >> 2 & 0x03FFFFFF) | 0x0C000000` を返し、それ以外の一致では function pointer を返し、不一致では 0 を返す。
