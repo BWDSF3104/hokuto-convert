@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（generated entry診断run43準備・caseB heap再適用・build中）
+**Status**: 進行中（run43 generated entry診断完了・object target未到達・sub_002A45D0診断が次候補）
 **Date**: 2026-11-26
-**Next Action**: 次: r004_gen_diag_build完了後run43を実行し[r004:gen-entry]/[r004:gen-obj]/[r004:gen-task]を解析
+**Next Action**: 次: scratchでsub_002A45D0/sub_002A4260 object dispatch診断を追加しrun44を実行
 
 ## 意図 / 背景
 
@@ -342,6 +342,20 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - run43 準備として scratch 内 generated function entry に `[r004:gen-entry]` / `[r004:gen-obj]` / `[r004:gen-task]` 診断を追加した。対象は `sub_00253F90` / `sub_00242E80` / `sub_001330A0` / `sub_00137000` / `sub_0013F940` / `sub_00123710` / `sub_00123FD0` / `sub_0012FEA0` / `sub_001500A0` / `sub_00123A30` / `sub_00289160` / `sub_002C0CD0` / `sub_00292250` / `sub_00297FE0`。caseB heap constants も再適用し、build `r004_gen_diag_build` を開始した。実験差分は `scratch\r004_gen_diag_vendor.diff` と `scratch\r004_gen_diag_generated.diff` に保存。
 - task dispatcher 候補 `sub_00123A30` の direct caller は `sub_00123020` `0x1232f8`、`sub_001234D0` `0x123550`、`sub_00288B70` `0x288fc4` の 3 件。`sub_00123FD0` の direct caller は 8 件、`sub_0012FEA0` は 1 件、`sub_001500A0` は 2 件。run43 の `[r004:gen-task]` がこれらの direct call 経路で観測されるかを確認する。
 - run43 起動直後の tick は `pc=0x2a46b0` 付近で継続している。生成コード上 `0x2a46b0` は `sub_002A45D0` 内の block で、`lw $v0, 0x8($a0)` 後 `$v0 < 6` なら `0x2a4880` へ分岐し、それ以外は `lui $v1,0x30` / `addiu $v1,-0x6310` / `$v0*4 + $v1` の jump table から `$v0` を読み `jr $v0` する object dispatch 候補である。次診断では `sub_002A45D0` entry と `$a0` object field、jump table target を観測する価値が高い。`sub_002A45D0` の direct caller は `sub_002A4260` 内 `0x2a44c8` / `0x2a4530` の 2 件。
+
+### generated entry 診断 run43（caseB heap・2026-11-27）
+
+- build: `r004_gen_diag_build`、`state=exit:0`、成果物 `scratch\build\PS2Recomp\ps2xRuntime\Release\ps2EntryRunner.exe`、56,357,376 bytes、2026-11-27 14:13:03。
+- run: `r004_gen_diag_run43`、launcher pid `5168`、child `ps2EntryRunner` pid `19120`。tick 34440 到達後に launcher と child を停止した。
+- log: `scratch\r004_gen_diag_run43.log`。集計: `docs\ai\tmp\r004_gen_diag_summary.py` → `scratch\r004_gen_diag_run43_summary.txt`。
+- 観測:
+  - `[r004:gen-entry]` は `sub_00297FE0` 32 件、`sub_00292250` 32 件、`sub_00123A30` 1 件。診断上限 32 件に達しているため、callback loop 関連の総発生件数は 32 件以上。
+  - object target 候補 `sub_00253F90` / `sub_00242E80` / `sub_001330A0` / `sub_00137000` / `sub_0013F940` / `sub_00123710` / `sub_00123FD0` / `sub_0012FEA0` / `sub_001500A0` / `sub_00289160` / `sub_002C0CD0` の generated entry は 0 件。
+  - `[r004:gen-task]` は 1 件: `gp=0x304070`、`head=0x0`、`tail=0x0`。`sub_00123A30` 入口時点の task queue は空。静的に `sub_00123A30` は `gp-0x7CC4` から読んだ current task が 0 の場合 `0x123ad8` 経由で return するため、この観測は dequeue 対象なしを示す。
+  - `[r004:gen-obj]` は `sub_00123A30` の入口 `s0=0x30b110` について 1 件だけ。これは `sub_00123A30` が `gp-0x7CC4` を読む前の caller 由来 `$s0` であり、current task node と確定できない。
+  - R010 heap 成功: `target_candidates=1`、`dl_returns=1`、`mgr_create=1`、`alloc_fails=0`、`heap_guards=0`。
+- 判定: generated entry 診断は `dispatchGuestBranch` 経由でない direct call を捕捉できる。run43 では callback loop と task dispatcher への direct call は確認できたが、object callback / task record 候補関数は tick 34440 までの観測窓で到達していない。task queue の head/tail は観測された dispatcher 呼び出しで 0 であり、enqueue 元は依然未解決。
+- 次の観測条件: tick 停滞位置 `sub_002A45D0` / `sub_002A4260` の object dispatch を診断対象に追加する。`sub_002A45D0` entry の `$a0`、`+0x4` / `+0x8`、jump table target、および `sub_002A4260` が `sub_002A45D0` 返り値から読む `+0x4` / `+0x8` を観測する。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
