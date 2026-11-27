@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（run44 object dispatch診断未到達・scratch revert済み）
+**Status**: 進行中（run45 state object handler診断準備・caseB heap再適用・build中）
 **Date**: 2026-11-26
-**Next Action**: sub_00281720 / sub_00281A50 の state object handler pointer診断を準備し、run45でobject dispatch到達条件を特定
+**Next Action**: r004_gen_diag3_build完了確認後run45を実行し[r004:gen-state]/[r004:gen-handler]を解析
 
 ## 意図 / 背景
 
@@ -406,6 +406,14 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - 判定: caseB heap では boot 初期 heap 失敗は消えるが、`sub_002A4260` / `sub_002A45D0` の generated function entry 診断には到達しない。tick pc が `0x2a46b0` 付近にあることは object dispatch 候補の現在位置を示すが、generated function entry 診断が 0 件であるため、この実行では `sub_002A45D0` が診断付き C++ 関数入口から呼ばれていない。`dispatchGuestBranch` 経由でもない。
 - 次の観測条件: `sub_00281720` の `jalr [object+0x30]` 直前/直後、または `sub_00281A50` の handler pointer 設定を観測する診断が必要。単体 object dispatch 関数入口診断だけでは、state object `+0x30` が未設定または別 handler へ分岐している可能性を区別できない。
 - 実験後、scratch vendor の caseB constants を baseline へ戻し、generated file を `scratch\r010_baseline_runner_generated\ps2_recompiled_functions.cpp` から復元し、baseline executable を `scratch\r010_baseline_ps2EntryRunner.exe` から復元した。
+
+### state object handler 診断 run45 準備（2026-11-27）
+
+- run44で `sub_002A4260` / `sub_002A45D0` の generated function entry 診断が 0 件だったため、次は `sub_00281720` と `sub_00281A50` を診断対象にする。
+- `sub_00281720` 入口で `gp-0x7A78` state object の `+0x00`, `+0x02`, `+0x04`, `+0x06`, `+0x08`, `+0x0C`, `+0x10`, `+0x24`, `+0x30` をログし、`+0x30` handler pointer が RAM 内なら handler 先頭 word もログする。
+- `sub_00281A50` 入口で同じ state object field をログし、handler pointer 設定前後の状態を比較できるようにする。
+- 挿入 script: `docs\ai\tmp\r004_insert_gen_diag3.py`。実験差分: `scratch\r004_gen_diag3_vendor.diff`, `scratch\r004_gen_diag3_generated.diff`。
+- caseB heap constants を再適用し、build `r004_gen_diag3_build` を開始した。完了後は `PS2X_CALLBACK_STACK_DIAG=1` で `r004_gen_diag3_run45` を実行し、`[r004:gen-entry]`, `[r004:gen-state]`, `[r004:gen-handler]` を解析する。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
