@@ -576,6 +576,7 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - error syscall helper disasm を `scratch\r004_error_syscall_helpers_disasm.txt` に保存。`func_10CE80` は global `0x2C4F58` の buffer に args を encode し、`func_10CE70`, `func_10CE30`, `func_11C768` を呼ぶ syscall arg pack helper 候補。`func_10CF98` は `func_10C400` wrapper と `func_10CE80` 経由で `func_1023B0` / `func_1023A0` を呼ぶ syscall dispatch helper 候補。
 - syscall dispatch helper disasm を `scratch\r004_syscall_dispatch_helpers_disasm.txt` に保存。`func_1023B0` は syscall `$v1=0x7`〜`0xC` を呼ぶ wrapper group 候補。`func_102380`, `func_1023A0`, `func_102B80` はこの ELF 名では単独 dump できなかった。
 - syscall arg helper disasm を `scratch\r004_syscall_arg_helpers_disasm.txt` に保存。`func_10CE30` は syscall `$v1=0x5A` Copy wrapper と byte copy helper の複合候補。`func_10CE70` は syscall `$v1=0x74` SetSyscall wrapper 候補。`func_11C768` は SIMD で NUL byte を探す strlen helper 候補。
+- `func_10C400` は `sub_0010C400` 名では dump できなかった。`func_10CF98` の tail call 先として追跡対象。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
