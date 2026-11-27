@@ -1,7 +1,7 @@
 # R010 heap 確保失敗の dlmalloc / Ghidra 解析
 
-**Status**: 進行中（原因確定・修正案提示済み）
-**Next Action**: 案 B（kGuestHeapHardLimit / kDefaultGuestHeapEnd を 0x2000000 に）の単独検証 run36、次に案 A（malloc / sys_alloc スタブ解除）単独検証 run37。実装はユーザー判断待ち
+**Status**: 進行中（原因確定・案B単独隔離検証成功）
+**Next Action**: 次: 案A単独隔離検証 run37（malloc/sys_alloc/sbrk stub 解除）を実施し、案B採用案と技術比較する。正式採用判断は実験結果統合後
 **Date**: 2026-11-27
 
 ## 意図 / 背景
@@ -62,7 +62,8 @@
 - run35 `scratch\ps2EntryRunner_run35_dltrace.txt`（2,128,248 B）: `[r010:dl-trace]` **0 件**（malloc 範囲内からの dispatch が存在しない）。
 - Ghidra headless（`-noanalysis`・DumpRange.java）: `scratch\ghidra_dump_119cb8.txt`、`scratch\ghidra_dump_119a60.txt`、`scratch\ghidra_dump_11c270.txt`、`scratch\ghidra_dump_102e60.txt`。
 - `python tools\analysis\r010_elf_malloc_state.py`（0x2C8180..0x2C8700 の静的値）: bins 全自己連結・binmap 0・top = 0x2C81D8。
-- 未確認点: 修正案 1 単独 / 2 単独での成否、`0xB100` 要求（`sub_001CEC50` 側）の確保先と R010 への寄与。
+- 案 B 単独隔離検証 run36: `scratch\ps2EntryRunner_run36_case_b.txt`。合格: `[r010:dl-return] v0=0x8cb140`、`[guestMalloc:target-candidate] heapEnd=0x1fcb180`、`[r010:mgr-create]`、`[r010:alloc-fail]` 0 件、`[r010:heap-guard]` 0 件、tick 15960 到達。失敗点: `Return target=0x0` と `gsw=0` / `vif=0` は残る。詳細は `docs/ai/decisions/2026-11-27-r010-malloc-stub-guest-heap-ceiling.md` §10。
+- 未確認点: 案 A 単独での成否、`0xB100` 要求（`sub_001CEC50` 側）の確保先と R010 への寄与、案 B 正式採用時の heap limit / callback floor 分離の最小実装。
 
 ## 完了時 Memory Bank 操作
 
