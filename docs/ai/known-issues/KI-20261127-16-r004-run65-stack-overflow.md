@@ -2,7 +2,7 @@
 
 ## 状態
 
-Open
+Resolved（scratch stack-size workaround）
 
 ## 観測
 
@@ -29,6 +29,14 @@ Open
 2. run67 でも同じ tick 付近で `STATUS_STACK_OVERFLOW` が出るなら、run68 で `dispatchGuestBranch` と `dispatch:watch-call` に stack address probe を追加し、実際の C++ スタック使用量と最大 depth を計測する。
 3. run68 の代替として `dispatch:watch-call` の `0x292250` 診断を一時停止し、診断出力自体が進行を歪めていないか確認する。
 4. asset wrapper 誤分類実験は本 issue の原因が display loop stack overflow と混線するため、stack overflow 診断後に単独 diff として適用する。
+
+## run67 結果
+
+- run67 `r004_gen_diag25_run67` は `/STACK:16777216` のみを追加した scratch build で実行し、`STATUS_STACK_OVERFLOW` を再現しなかった。
+- 集計: `scratch\r004_gen_diag25_run67_summary.txt`。`max_tick=32640`, `dispatch_entries=64`, `scheduler_missing_targets=1`, `alloc_fails=0`, `heap_guards=0`。
+- 進行: `dma=3772`, `gif=3772`, `activeThreads=4`, `dispfb1=0x80000001400`, `display1=0x1dd9ff0182427c` まで到達。run65/run66 の `max_tick=2280` から大きく前進した。
+- 新しい missing target: `pc=0x15db30`, `branch_pc=0x283e38`, `ra=0x283ea4`。これは `sub_0015DB10` 内の別 block 入口で、`func_283BF0` を呼ぶ経路。次 run68 では `0x15db30` を dynamic entry 登録する。
+- 暫定結論: 原因の完全な frame size 解析は未実施だが、runner の C++ スタックサイズ不足が run65/run66 の直接の停止要因だった。scratch では 16MB stack で display/controller loop を通過できる。mainline 統合は別途判断。
 
 ## 関連
 
