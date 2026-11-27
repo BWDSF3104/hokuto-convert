@@ -540,6 +540,7 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - entry helper disasm を `scratch\r004_entry_helpers_disasm.txt` に保存。`func_147660` は global `0x30BA5C` の queue から key を検索し、entry base `0x30BA48 + index*64` を返す候補。`func_147970` は global `0x30BA4C` を返す helper 候補。`func_147B50` は global `0x30BA58` の entry list から entry `+C` data base を辿り、空き slot に value を書き、entry `+A` counter を increment する候補。
 - `func_1445A0` disasm を `scratch\r004_func_1445A0_disasm.txt` に保存。`func_1444D0` の fallback 候補。entry lookup 後に `0x2C92B0 + type*4` table を参照し、`func_146920` 経由で handler `0x144710` を使う分岐がある。`type-0xD` を `0x2C92E4`, `0x2C92F4`, `0x2C9304` へ書く分岐もあり、record type と handler table の関係を調べる手がかり。
 - fallback helper disasm を `scratch\r004_fallback_helpers_disasm.txt` に保存。`func_146920` は object/request 風の buffer に `+0`, `+4`, `+10`, `+A`, `+C`, `+14` などを書き、`func_146880` 経由で handler `0x146A50` を使う候補。`func_2815C0` は `0x2E4AFC + a0*4` から target を load して `jalr` する dynamic dispatch 候補で、`a1` に stack buffer への pointer を渡す。
+- request helper disasm を `scratch\r004_request_helpers_disasm.txt` に保存。`func_146880` は request object に `+8=9`, `+A=0`, `+18`, `+24`, `+28`, `+2C` を書き、global `0x30B7C0` が 1 のとき `func_146AC0` / `func_146A90` を呼ぶ候補。`func_146A50` は `gp-0x7C60` を load して `jalr` する dynamic entry 候補。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
