@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（L1 完了・high-count indirect dispatch を object callback / caller-supplied handler に分類。0x150000 状態機械 entry は dynamic dispatch 候補）
+**Status**: 進行中（dynamic task dispatcher sub_00123A30 を特定。task enqueue 元は未特定）
 **Date**: 2026-11-26
-**Next Action**: 次: object field +0x64 / +0x5C / +0x44 の初期化元と 0x150000 状態機械の dynamic entry 供給元を docs/static で追跡。実行時観測が必要な項目は known issue 化。runtime 変更は行わない
+**Next Action**: 次: gp-0x7CC4 / gp-0x7CC0 への enqueue 書き込み、task node 初期化元、object field +0x64 / +0x5C / +0x44 の初期化元を docs/static で追跡。R010 案B/案A は隔離検証で実行する
 
 ## 意図 / 背景
 
@@ -208,6 +208,15 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `sub_00270A50` の `0x275c6c` 付近には table load 由来の `jalr $v0` もある。これは callback iterator 内の table dispatch 候補だが、table 初期値・実行時内容は未特定。UNKNOWN。
 - 現在の解釈更新: R004 の high-count indirect dispatch 残候補は、local jump table ではなく object callback dispatch / caller-supplied handler dispatch に分類できる。`sub_00242E80`, `sub_001330A0`, `sub_0013F940`, `sub_001342D0`, `sub_00137000` は object field 経由の function pointer call、`sub_00270A50` は `$a2` 経由の callback dispatch、`sub_00104548` は syscall helper cluster、`sub_0011B860` は sort comparator dispatch である。残る未解決は、`0x150000` 番地群の状態機械 entry 供給元、object field `+0x64` / `+0x5C` / `+0x44` の初期化元、`sub_00270A50` 内 table dispatch の table 内容である。runtime 変更は行わない。
 
+### dynamic task dispatcher（2026-11-27）
+
+- `python tools\analysis\r006_dump_func_disasm.py sub_00123A30` で `sub_00123A30` を確認。入口 `0x123a3c` は `lw $s0, -0x7CC4($gp)` で current task pointer を読み、`0x123a58` の `lw $v0, 0x0($s0)` / `0x123a5c` の `jalr $v0` で task 先頭 field `+0x00` を function pointer として呼ぶ。delay slot で `lw $a0, 0x4($s0)` を読み、task field `+0x04` を引数として渡す。CONFIRMED。
+- `sub_00123A30` の task node layout 候補: `+0x00` function pointer、`+0x04` argument、`+0x08` flags、`+0x0C` next pointer、`+0x10` next pointer / queue link。`0x123a64`〜`0x123ab4` で flags bit 1 / bit 2 に応じて `+0x0C` / `+0x10` を queue head/tail global へ反映し、`0x123ab8` / `0x123abc` で `+0x00` / `+0x08` を 0 にして task を消費する。STRONGLY_SUPPORTED。
+- `python tools\analysis\r006_callers.py func_123A30` で direct caller 3 件を確認。`sub_00123020` の `0x1232f8`、`sub_001234D0` の `0x123550`、`sub_00288B70` の `0x288fc4` から呼ばれる。`sub_00123020` は main init、`sub_001234D0` は main loop 候補、`sub_00288B70` は別状態機候補。CONFIRMED。
+- `python tools\analysis\r006_callers.py func_12FEA0` で `sub_0012FEA0` の direct caller 1 件を確認。`sub_0012F1D0` の `0x12f39c` から呼ばれる。`sub_0012FEA0` は `lw $a0, 0xE0($s3)` で得た object field に `+0x00 = $s2`、`+0x04 = 0`、`+0x08 = $s1`、`+0x0C = $s0` を書き、`0x13FF40` 相当値を `0xD0($s3)` へ保存する。task queue 本体とは別候補だが、object callback / task record 初期化候補として関連する。HYPOTHESIS。
+- `python tools\analysis\r006\hk_elf_ref_lookup.py --vaddr 0x2F833C --out scratch\hk_elf_2f833c_refs.txt` を実行。gp 既定値 `0x300000` における `gp-0x7CC4` の絶対 address は `0x2F833C`。ELF data 側の aligned pointer 参照は `count=0`。これは static data pointer ではなく実行時 queue head であることを支持する。CONFIRMED（静的参照不在のみ）。
+- 現在の解釈更新: `0x150000` 番地群の dynamic entry 供給元の一つとして、`sub_00123A30` の task queue dispatch が静的に特定できた。task node 先頭 `+0x00` の function pointer が `jalr $v0` され、`+0x04` が引数になる。残る未解決は、task node の enqueue 元、`gp-0x7CC4` / `gp-0x7CC0` の初期化元、`0x150000` 番地群の各 handler がどの task record 経由で登録されるかである。runtime 変更は行わない。
+
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
 - public `osdsrc.c` の `_start(int syscall)` は `InitSystemConfig(&SystemConfiguration, 0x26)` を呼んだ後、`SyscallPatchData[]` 5 entries を scan する。syscall が `0xFFFFC402` なら `(function >> 2 & 0x03FFFFFF) | 0x0C000000` を返し、それ以外の一致では function pointer を返し、不一致では 0 を返す。
@@ -409,6 +418,9 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `python tools\analysis\r006_callers.py func_281D10` を実行。合格: `scratch\r006_callers.txt` に direct caller 28 件を保存。失敗点: 上位 entry 供給元は dynamic dispatch 候補で未特定。
 - `python tools\analysis\r006\hk_elf_ref_lookup.py --vaddr 0x281D10 --out scratch\hk_elf_281d10_refs.txt` と `python tools\analysis\r006\hk_elf_ref_lookup.py --vaddr 0x150000 --out scratch\hk_elf_150000_refs.txt` を実行。合格: `0x281D10` refs `count=0`、`0x150000` refs `count=102` だがすべて unaligned。失敗点: aligned data pointer 不在は dynamic dispatch 不在を意味しない。
 - `python tools\analysis\r006_dump_func_disasm.py sub_00242E80 sub_001330A0 sub_0013F940 sub_001342D0 sub_00137000 sub_00270A50` を実行。合格: `scratch\r006_dump_func_disasm.txt` に object field `+0x64` / `+0x5C` / `+0x44` 経由 JALR、`sub_00270A50` の `$s6 = $a2`、caller 供給 handler address `0x27140` / `0x27350` / `0x271C0` / `0x27360` / `0x27320` / `0x27330` を保存。失敗点: object field 初期化元と table dispatch 内容は未特定。
+- `python tools\analysis\r006_dump_func_disasm.py sub_00123A30 sub_0012FEA0` を実行。合格: `scratch\r006_dump_func_disasm.txt` に `sub_00123A30` の `lw $s0, -0x7CC4($gp)` / `lw $v0, 0x0($s0)` / `jalr $v0` / `lw $a0, 0x4($s0)` task dispatch と、`sub_0012FEA0` の object field `+0x00` / `+0x04` / `+0x08` / `+0x0C` 初期化を保存。失敗点: task enqueue 元は未特定。
+- `python tools\analysis\r006_callers.py func_123A30 func_12FEA0` を実行。合格: `scratch\r006_callers.txt` に `sub_00123020`, `sub_001234D0`, `sub_00288B70` の dispatcher 呼び出しと `sub_0012F1D0 -> sub_0012FEA0` を保存。失敗点: `sub_0012FEA0` が task queue enqueue かどうかは未確定。
+- `python tools\analysis\r006\hk_elf_ref_lookup.py --vaddr 0x2F833C --out scratch\hk_elf_2f833c_refs.txt` を実行。合格: `refs to 0x002f833c: count=0` を保存。失敗点: static data pointer 不在は runtime queue head であることを静的に確定する証拠ではない。
 - 未実施: PCSX2 との L3 比較、callback invocation queue から `sub_00297FE0` へ入る直接ログ取得、残存 `Return target=0x0` の本来 return target 特定、invalid 0xFF path の本来の意味確定。
 
 ## 完了時 Memory Bank 操作
