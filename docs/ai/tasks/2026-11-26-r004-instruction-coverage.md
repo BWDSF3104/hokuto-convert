@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（run45b実行中・state object base 0x2FC5F8候補）
+**Status**: 進行中（run45b集計完了・run46 call-site診断build中）
 **Date**: 2026-11-26
-**Next Action**: run45b tick 30000到達後 gen-state/gen-handler集計
+**Next Action**: r004_gen_diag4_build完了確認後run46を実行しcall-site/call-handler/handler-storeを解析
 
 ## 意図 / 背景
 
@@ -431,6 +431,16 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - 再ビルド後の `r004_gen_diag3_run45b` でも `[r004:gen-state] obj=0x2fc5f8` を観測した。生成 code は `stateObj = READ32(gp-0x7A78)` を読む形だが、runtime の gp 変数値が `0x2FC5F8` である可能性が高い。この場合 state object base は `0x30892C` ではなく `0x2FC5F8` 候補。
 - `sub_00123020` の disasm では `$s1` は `func_120B20` ではなく `func_26D880` の返り値から作られる。`func_26D880` は `lw $v0, -0x7AE4($gp)` を delay slot で返し、`gp=0x304070` 基準では `gp-0x7AE4` 住所は `0x2FC58C`。`sub_00123020` の `0x123194` で `func_281CA0` を呼び、delay slot で `$a0 = $s1 + 0xC` を渡す。したがって `sub_00281CA0` が `gp-0x7A78` へ保存する値は `func_26D880` 経由の値 + 0xC 候補であり、`func_120B20` 由来の `0x30892C` という以前の見立ては未確認。
 - `sub_00123020` の `0x123274` で `func_281A50` を呼び、delay slot で `$a0 = 0x15` を渡す。これは handler table index 21 に対応し、`sub_00281A50` が object `+0x30` へ table entry address `0x2E4C4C` を保存する経路と整合する。run45b初期ログの `sub_00281720` entry では `+30=0x0` だったが、これは診断が object base を誤って `0x2FC5F8` として読んでいる可能性、または `sub_00281A50(0x15)` の store 経路が分岐でスキップされた可能性のどちらか未確定。
+
+### run45b集計結果（2026-11-27）
+
+- run45b は tick 36600 到達後に停止した。集計: `scratch\r004_gen_diag3_run45b_summary.txt`。
+- R010 heap は成功: `target_candidates=1`, `dl_returns=1`, `mgr_create=1`, `alloc_fails=0`, `heap_guards=0`。
+- generated entry 診断: `sub_00281A50` 2件、`sub_00281720` 1件。`sub_00281A50` の 2件目は `ra=0x12327c`, `a0=0x15` で、main init の index 21 呼び出しと一致。
+- state 診断は全件で `obj=0x2FC5F8`, `+0=0x892C`, `+2=0x30`, `+30=0x0`。`gen-handler` は 0件。
+- 最終 tick は `pc=0x2a46b0 ra=0x28182c`。これは `sub_00281720` の `jalr` 先 `0x2a46b0` 側で状態機械が継続していることを示すが、entry 側 state 診断では handler pointer が見えない。
+- 次の診断として `sub_00281720` の dynamic call 直前 `0x28181c` / `0x281820` と、`sub_00281A50` の handler store `0x281b98` へ絞ったログを追加した。追加ログ tag: `[r004:call-site]`, `[r004:call-handler]`, `[r004:handler-store]`。
+- 実験差分: `scratch\r004_gen_diag4_vendor.diff`, `scratch\r004_gen_diag4_generated.diff`。build: `r004_gen_diag4_build`。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
