@@ -1,8 +1,8 @@
 # 調査フェーズ R001〜R010 実施と実装方式選定
 
-**Status**: 進行中（R006 完了範囲を IDX/BIN payload 抽出・PALH/TEXH 形式復元として確定。R010 修正案 A/B/C はユーザー判断待ち。R004/R003 の静的解析を継続）
+**Status**: 進行中（R006 完了範囲確定済み。R004 は syscall dispatcher / sort comparator を docs/static 分類、R003 は -0x54 の例外ハンドラ登録経路を docs/static 反映）
 **Date**: 2026-11-26
-**Next Action**: 次: R004 の dynamic entry / jump table 静的解析を優先し、R003 syscall -0x54 の根拠付き解析を docs/static で進める。R006 の GIBM asset ID / consumer path は runtime 観測が必要として保留
+**Next Action**: 次: R004 の dynamic entry / jump table 残課題（sub_00291F90 count 供給元、0x317000 table、残 indirect dispatch）を優先し、R003 -0x54 は docs/static blocker として保留。R010 修正案 A/B/C はユーザー判断待ち
 
 ## 意図 / 背景
 
