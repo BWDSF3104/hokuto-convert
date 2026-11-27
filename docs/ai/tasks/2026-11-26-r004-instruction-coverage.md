@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（L1 完了・docs/static blocker 整理済み。dynamic entry / jump table の残課題を優先）
+**Status**: 進行中（L1 完了・sub_00104548 direct caller cluster を docs/static で再整理。dynamic entry / jump table の残課題を継続）
 **Date**: 2026-11-26
-**Next Action**: 次: unresolved JR/JALR と jump table 構造の docs/static 解析を進め、Ghidra 生成コードの参照関係から dynamic entry 候補を根拠付きで分類する。runtime 変更は行わない
+**Next Action**: 次: sub_0011B860 の外部 indirect caller と sub_00104548 helper cluster の runtime 供給経路を docs/static で追跡し、jump table ではなく indirect call dispatch として分類を確定する。runtime 変更は行わない
 
 ## 意図 / 背景
 
@@ -158,6 +158,19 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `sub_002C5250` を追加で静的解析した。関数内には `0x80074000`, `0x80074088`, `0x80074138`, `0x800742A8`, `0x80074350`, `0x80074498` の byte load、`0x800747B0` 先頭への 0x80-byte copy、`0x80074760` / `0x80074764` などの function pointer load、`0x1000f000` への `sw 4` と `0x1000f000` bit 4 polling が含まれる。public info で `0x1000f000` は EE INTC_STAT である。
 - 現在の解釈更新: `sub_002C5250` は OSD config helper だけでは説明が狭く、libosd patch area の state/function pointer を参照しつつ EE interrupt status を扱う patch-state helper 候補として広い。runtime syscall override へ直接反映するより、まず patch area state と interrupt status の初期値・更新順序を docs/static で整理すべき。
 - 次の検証: `sub_002C5250` の helper 候補を runtime syscall override へ反映するかは、実装開始指示があるまで docs/static 判定に留める。`sub_00104548` の残る dynamic entry 候補は、外部から `0x1052B8` 以外の `$a0` を渡す indirect caller があるかだが、生成コード上の direct caller では `0x1052B8` 供給が確認できた。runtime 変更は行わない。
+
+### sub_00104548 direct caller cluster 再整理（2026-11-27）
+
+- `python tools\analysis\r006_callers.py func_104548` の現行生成コード逆引きで、`func_104548` の direct caller は 6 件と再確定した。内訳は `sub_00105308` 内 4 件、`sub_00105448` 内 1 件、`sub_001054C8` 内 1 件である。以前メモにあった `sub_00105448` 2 件は、`sub_001054C8` を含めた direct caller 数として読み替える必要がある。
+- `sub_00105308` の入口 `0x105308` は `$a0` を変更せず `func_104548` を呼ぶ。この `$a0` は caller `sub_00104370` から `$s5` 経由で渡された function pointer である。`sub_00104370` の direct caller は `sub_00104548` 内 `0x104ad0` の 1 件だけで、`lw $a0, 0x44($sp)` により `sub_00104548` 入口で保存された元の `$a0` を再渡している。したがって `sub_00104548 -> sub_00104370 -> sub_00105308 -> sub_00104548` は function pointer を保存・再渡す direct cycle であり、外部から新しい target を供給する経路ではない。
+- `sub_00105308` 内の残り 3 件の direct call は `$a0` を固定 helper へ設定する。`0x10537c` と `0x1053c4` は `lui $a0, 0x10` / `addiu $a0, 0x5260` で `$a0 = 0x105260` を作り、`0x105418` は `sub_0010C9A0` 経過後に `lui $a0, 0x10` / `addiu $a0, 0x52B8` で `$a0 = 0x1052B8` を作る。
+- `sub_00105448` は `$a0` を `$s0` に保存し、`sub_0010C9A0` 経過後に `$a0 = 0x1052B8`、`$a1 = $sp`、`$a2 = 0xFFFFFFFF`、`$a3 = $s0` として `func_104548` を呼ぶ。`sub_001054C8` は同型で `$a0 = 0x1052E0` を作る。したがって外部 direct caller 群は `0x1052B8` / `0x1052E0` への固定 helper call として分類できる。
+- helper target の静的分類:
+  - `0x105260` は `$a1` の count、`$a2` の byte value、`$a3` の cursor を受け取り、count が 0 なら 1 を返し、`$a2 < 0x100` なら cursor 先へ byte を書き cursor と count を更新する queue writer 候補。
+  - `0x1052B8` は `$a2` が非ゼロなら `func_1041F8($a2)` を呼ぶ syscall queue helper。`func_1041F8` は `0x2C4B18` の counter を読み、`0x30D600 + counter` へ syscall number byte を書き、counter を増やし、条件により `func_103C50` で flush する。syscall `0xA` には flush 経路が明示されている。
+  - `0x1052E0` は `$a2` が非ゼロなら `func_1042A8($a2)` を呼ぶ syscall helper。`func_1042A8` は syscall `0xA` に対して `func_1041C0(0xD)` 後に `func_1041C0(0xA)` を呼び、それ以外では `func_1041C0($a2)` を呼ぶ。`func_1041C0` は `0x1000F130` の bit `0x8000` が clear な場合に syscall number byte を `0x1000F180` へ書く。
+- `python tools\analysis\r006\hk_elf_ref_lookup.py --vaddr 0x104548 --out scratch\hk_elf_104548_refs.txt` は `refs to 0x00104548: count=0` を返した。ELF data 側に `0x104548` への直接 pointer は見つかっていない。生成コード検索でも `0x104548u` は関数定義、switch label、direct call dispatch にのみ現れ、data pointer 候補はない。
+- 現在の解釈更新: `sub_00104548` の unresolved JALR 群は、local jump table ではなく syscall helper cluster の indirect call dispatch として説明できる。direct caller 上では `$a0` は `0x105260` / `0x1052B8` / `0x1052E0` の helper target、または `sub_00104548` 自身の保存 pointer の再渡りに限定される。残る未解決は、生成コード/data pointer から見えない runtime indirect caller が `0x104548` へ別の function pointer を渡す経路の有無である。runtime 変更は行わない。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
@@ -344,6 +357,11 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `docs\ai\tmp\hk_elf_osdsrc_patch_area_initial_values.py` で high-memory offset を original ELF data へ逆写像。合格: `scratch\hk_elf_osdsrc_patch_area_initial_values.txt` に `0x80074780` syscall patch table 5 entries と `0x80074734`〜`0x80074764` function pointer 初期値候補を保存。失敗点: これらが実行時に後から上書きされないかは runtime 実測ではない。
 - `scratch\hk_high_count_jalr_context.txt` と generated code surrounding code で `sub_002C5250` の JALR 17 件の直前 load を確認。合格: 全 JALR が `0x80074730`〜`0x80074770` 付近の high-memory function pointer load 由来であることを docs に表で記録。失敗点: 各 kernel function pointer の public 名対応は未確定。
 - public `https://ps2dev.github.io/ps2sdk/_exec_p_s2_8c_source.html` を full content で確認。合格: `p_ThreadID`, `p_ThreadStatus`, `p_CancelWakeupThread`, `p_ChangeThreadPriority`, `p_InitPgifHandler2`, `p_InitSemaphores`, `p_DeleteThread`, `p_TerminateThread`, `p_TCBs`, `p_InitializeINTC`, `p_InitializeTIMER`, `p_InitializeFPU`, `p_InitializeScratchPad`, `p_ResetEE`, `p_InitializeGS`, `p_SetGSCrt`, `p_FlushDCache`, `p_FlushICache`, `p_eestrcpy`, `p_ArgsBuffer` の kernel address を確認し、patch area 初期値と名対応表を作成。失敗点: 本タイトル runtime でこれらの pointer が上書きされないかは未実測。
+- `python tools\analysis\r006_callers.py func_104548` を実行。合格: `scratch\r006_callers.txt` に direct caller 6 件を保存。内訳は `sub_00105308` 内 4 件、`sub_00105448` 内 1 件、`sub_001054C8` 内 1 件。失敗点: indirect call 経由の caller は検索対象外。
+- `python tools\analysis\r006_dump_func_disasm.py sub_00105308 sub_00105448 sub_001054C8` を実行。合格: `scratch\r006_dump_func_disasm.txt` に `sub_00105308` の `$a0` 固定 helper 供給、`sub_00105448` の `$a0 = 0x1052B8`、`sub_001054C8` の `$a0 = 0x1052E0` を保存。失敗点: 外部 indirect caller は未特定。
+- `python tools\analysis\r006_dump_func_disasm.py sub_00105260 sub_001052B8 sub_001052E0` を実行。合格: `scratch\r006_dump_func_disasm.txt` に queue writer / syscall queue helper / syscall helper の命令列を保存。失敗点: helper の正式名は未確定。
+- `python tools\analysis\r006_dump_func_disasm.py sub_001041F8 sub_001042A8 sub_001041C0 sub_00103C50 sub_00102B90` を実行。合格: `scratch\r006_dump_func_disasm.txt` に syscall queue / flush / syscall byte write 候補の命令列を保存。失敗点: `func_102B90` の syscall 番号供給経路は未確定。
+- `python tools\analysis\r006\hk_elf_ref_lookup.py --vaddr 0x104548 --out scratch\hk_elf_104548_refs.txt` を実行。合格: `refs to 0x00104548: count=0` を保存。失敗点: ELF data pointer 不在は runtime indirect caller の不在を意味しない。
 - 未実施: PCSX2 との L3 比較、callback invocation queue から `sub_00297FE0` へ入る直接ログ取得、残存 `Return target=0x0` の本来 return target 特定、invalid 0xFF path の本来の意味確定。
 
 ## 完了時 Memory Bank 操作
