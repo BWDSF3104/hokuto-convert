@@ -63,6 +63,12 @@
 - `func_11ECD0` は `gp-0x7714` free list を walk して隣接 free block を結合する heap coalescing helper 候補。
 - `func_11EE50` は `gp-0x7CF0` を decrement し、size に応じて `func_11F630` で free list から block を外す free helper 候補。
 
+## run57 / run58 での heap 状態（2026-11-27）
+
+- `scratch\r004_gen_diag15_run57_summary.txt` と `scratch\r004_gen_diag16_run58_summary.txt` で `alloc_fails=0`, `heap_guards=0`, `mgr_create=1` を確認。
+- run57 / run58 では `[r010:mgr-create]` 後に `[r010:rec-init]` が non-zero manager で実行され、record manager NULL 循環は再現していない。
+- これは caseB heap 条件（guest heap end `0x2000000`, callback floor `0x1F00000`）が初期 heap 確保を通過させている強い証拠。ただし file open/read や DMA で追加確保が発生した場合の上限不足が再発するかは未確認。次は asset read / DMA 完了後の heap 使用量と `alloc-fail` / `heap-guard` を継続監視する。
+
 ## 関連
 
 - `docs/ai/known-issues/KI-20261126-13-ps2entryrunner-chain-walk-hang.md`
