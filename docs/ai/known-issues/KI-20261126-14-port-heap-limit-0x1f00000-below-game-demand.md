@@ -60,6 +60,8 @@
 - `func_1188A8` は `gp-0x7E38` の file system state から callback list を walk し、`gp-0x7E38+0x3C` callback を呼ぶ error/callback helper 候補。
 - `func_11C270` は `0x39B09C` を経由して `func_102E60` を呼ぶ heap/file request helper 候補。
 - `func_11A7C0` / `func_11A818` は `gp-0x79D0`, `gp-0x79CC` を使い `func_103230`, `func_10C9A0`, `func_10C9F0` を呼ぶ lock/heap helper 候補。
+- `func_11ECD0` は `gp-0x7714` free list を walk して隣接 free block を結合する heap coalescing helper 候補。
+- `func_11EE50` は `gp-0x7CF0` を decrement し、size に応じて `func_11F630` で free list から block を外す free helper 候補。
 
 ## 関連
 
