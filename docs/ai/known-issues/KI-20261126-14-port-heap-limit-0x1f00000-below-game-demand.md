@@ -51,6 +51,7 @@
 
 - 最小案と影響範囲・回帰リスク・検証方法は `docs/ai/decisions/2026-11-26-r010-heap-alloc-failure-cause.md` §5〜§8。
 - **修正は未実施**。実施には別途判断が必要（heap 容量を根拠なく増やさない、という指示を維持）。
+- 隔離検証 run36 / run40 では、移植側 heap 上限を `0x2000000` にし、async callback stack floor を `0x1F00000` へ分離した場合に初期 24 MB 確保が成功した。実測終端は `0x1FCB180` で、callback top `0x1FDC000` より下。詳細は `docs/ai/decisions/2026-11-27-r010-malloc-stub-guest-heap-ceiling.md` §10 / §14。
 
 ## 関連
 
