@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（run58集計完了/run59 0x29fe20登録準備）
+**Status**: 進行中（run59ビルド起動）
 **Date**: 2026-11-26
-**Next Action**: run59 scratch差分適用とbackground_build起動
+**Next Action**: bg-build-notify後にrun59 runner起動と0x29fe20到達確認
 
 ## 意図 / 背景
 
