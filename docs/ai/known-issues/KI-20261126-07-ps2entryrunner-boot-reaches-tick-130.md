@@ -134,3 +134,4 @@ line 2619: [EeScheduler:missing-target] thread=1 entry=0x100008 branch_pc=0x28e5
 
 - run55 では `0x2a46b0`, `0x145750`, `0x145550` 登録により tick 33240 まで進み、last tick pc は `0x144f50`。
 - 元の `pc=0x6` / `pc=0x182327c` 型の boot 停止は解消済みで、現在は dynamic entry 未登録と request/DMA / heap 確保失敗の切り分けが中心。
+- run57 では `0x144f50` と `0x1451b0` 登録により tick 8520 まで進み、`[r010:mgr-create]` / `[r010:rec-init]` / `[r010:pump-body] produce=1 consume=1` / `[sceDmaSend]` / textured `[gs:prim]` を確認。現在の停止は dynamic entry 未登録 `pc=0x2a4670`。
