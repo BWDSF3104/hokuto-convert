@@ -37,5 +37,5 @@ R010 の record manager 生成で `func_11F210(0x3E0, 0x20)` が失敗する。a
 ## 未確定
 
 - 上限だけを 0x2000000 に上げた場合の成否（案 B 単独検証）: 隔離検証 run36 で解消を確認。詳細は `docs/ai/decisions/2026-11-27-r010-malloc-stub-guest-heap-ceiling.md` §10。正式採用は未決定。
-- スタブ解除単独での成否（`sbrk` 上限が 0x1F00000 のままなら失敗する可能性）。
-- スタブ対応表のどの設定（analyzer の libc 名照合か、runtime 側の登録か）で 0x119CB8 / 0x119A60 が置換されているかの特定。
+- スタブ解除単独での成否（案 A 単独検証）: 隔離検証 run37 で `sbrk` 経路は復旧するが `0x1F00000` 上限で 24 MB 要求が失敗。詳細は `docs/ai/decisions/2026-11-27-r010-malloc-stub-guest-heap-ceiling.md` §11。
+- スタブ対応表のどの設定（analyzer の libc 名照合か、runtime 側の登録か）で 0x119CB8 / 0x119A60 が置換されているかの特定: analyzer TOML の `stubs` 名と `ps2_runtime_calls::isStubName()` の両方が関与する候補。実験では `isStubFunction()` で address を強制 non-stub にして解除できた。

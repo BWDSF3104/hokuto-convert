@@ -193,3 +193,37 @@ sub_00123020:0x1231d4 → sub_001CEC50
 - `kGuestHeapHardLimit` を単純に `0x2000000` へ上げるだけでは callback stack isolation を壊す。正式採用するなら heap limit と callback floor を分離する必要がある。
 - 実験終了後に scratch vendor の該当変更を baseline へ復元し、baseline executable を `scratch\build\PS2Recomp\ps2xRuntime\Release\ps2EntryRunner.exe` へ戻した。
 - この結果は案 B の採用決定ではなく、案 B 単独検証の成功証拠として扱う。
+
+## 11. 隔離検証 run37（案 A 単独・2026-11-27）
+
+**実験状態**: scratch 内 PS2Recomp の recomp 側だけで `_malloc_r` / `malloc_extend_top` のスタブ化を解除し、生成コードを再生成して runner をビルドした。実行後に baseline へ復元した。
+
+### 実験変更
+
+- `ps2xRecomp/src/lib/ps2_recompiler.cpp` の `isStubFunction()` で `0x119CB8` と `0x119A60` を強制的に non-stub へ戻した。
+- `scratch\ps2recomp_analyzer_jump_tables2_case_a.toml` で出力先を `scratch/ps2recomp_out_r010_case_a` に変更し、`ps2_recomp.exe` を再実行した。
+- 生成物を `ps2xRuntime/src/runner/` と `ps2xRuntime/include/` に一時配置した。
+- heap 上限は baseline の `0x01F00000` のまま。
+
+### 生成結果
+
+- log: `scratch\ps2recomp_stdout_r010_case_a.txt`。
+- `Functions processed: 5613`, `recompiled: 5448`, `stubs: 157`, `skipped: 8`, `decode failures: 0`, `Unhandled instructions: 0`, `Warnings: 186`, `Errors: 0`。
+- baseline analyzer 版の stubs `159` に対し `157` へ減少し、`_malloc_r` / `malloc_extend_top` のスタブ解除を確認。
+
+### 実行結果
+
+- run log: `scratch\r010_case_a_run37b.log`。
+- `[r010:dl-trace]` が複数観測され、ゲスト dlmalloc 本体が実際に実行されている。
+- `[r010:sys-alloc]`, `[r010:hbrk]`, `[r010:sbrk]`, `[r010:EndOfHeap]` が観測された。
+- 24 MB 要求では `[r010:sbrk] want=0x1701000 heapCursor=0x90f000 heapNew=0x2010000 runtimeLimit=0x1f00000` となり、`[r010:EndOfHeap] ret=0x1f00000` で上限に阻止された。
+- `[r010:dl-return] source=0x119a04 v0=0x0` を観測。
+- `[r010:alloc-fail]` は 8 件。
+- `[r010:mgr-create]` と `run:tick` は観測されるが、`gsw=0` / `vif=0` は継続。
+
+### 判定
+
+- 案 A 単独では、ゲスト dlmalloc / sys_alloc / hbrk / sbrk 経路は復旧するが、移植側 `EndOfHeap` 上限 `0x01F00000` が 24 MB 要求を阻止するため R010 の heap 確保失敗は解消しない。
+- 案 B 単独は確保に成功し、案 A 単独は失敗した。したがって現段階では案 B が必須側、案 A は PS2 相当のゲスト sbrk 経路を復旧させる候補として位置づけられる。
+- 案 A と案 B の組み合わせが最適かは未検証。次は案 B + 案 A の隔離検証、または案 B 採用時の最小実装候補を比較する。
+- 実験終了後に `ps2_recompiler.cpp` の変更を revert し、baseline 生成物と baseline executable を復元した。
