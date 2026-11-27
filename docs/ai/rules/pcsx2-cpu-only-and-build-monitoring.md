@@ -10,7 +10,7 @@
 ## 長時間ビルド・runner 実行
 
 - foreground で待機しない。長時間ビルドと runner 実行は `S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build.ps1` の `start` で独立起動し、監視で待機しない。短時間コマンドに限り `background_process` を使える。
-- 完了確認は `bg-build-notify` プラグインが状態ファイルを監視し、ビルドが終端状態になった起動セッションへ `[bg-build-notify]` で始まる合成メッセージを差し込む方式を使う。エージェントは完了を能動的に確認しに行かない。ビルド完了確認のために `schedule_wakeup`、cron、定期 `status` 確認は使わない。
+- 完了確認は `bg-build-notify` プラグインが状態ファイルを監視し、ビルドが終端状態になった起動セッションへ `[bg-build-notify]` で始まる合成メッセージを差し込む方式を使う。エージェントは完了を能動的に確認しに行かない。ビルド完了確認のためだけに `schedule_wakeup`、cron、定期 `status` 確認は使わない。runner の tick 監視など、継続監視で意味がある場合は `schedule_wakeup` を使える。
 - `[bg-build-notify]` を受け取ったら完了イベントとして扱い、メッセージ内の `state:` とログ末尾を確認し、加えて成果物の更新日時とサイズを自分で確認する。完了判定は次を併せて確認する。成果物の存在だけでは成功としない:
   1. プロセス終了と終了コード
   2. ビルドログ末尾
