@@ -63,6 +63,11 @@ source=0x10dafc target=0x0 pc=0x0 ra=0x0 sp=0x1fdbff0
 - G1 の次の実質 blocker は `Return target=0x0` そのものではなく、CD invalid path / asset filename mapping / dynamic entry / syscall 番号の静的検証へ移る。
 - 残る問題は診断ノイズと報告上限である。`guest-branch:missing-target` が sentinel ばかりで 16 件を使い切ると、本当に解決すべき missing target が後続ログへ隠れる可能性がある。
 
+## 2026-11-27 追加: run54 監視
+
+- run54 以降の runner 監視宣言では `return-target-zero` pattern を追加し、`Return target=0x0` が sentinel として大量に出ている場合でも watch 側で検知できるようにした。
+- これは sentinel 自体の解消ではなく、診断ノイズと本当の missing target を分離するための監視補助。
+
 ## 次の調査候補
 
 - `guest-branch:missing-target` の報告上限を sentinel 検出と分離できるか評価する。runtime 変更をする場合は、`Return target=0x0` かつ active invocation があるケースを diagnostic-only で別カウントする最小実験に限定する。
