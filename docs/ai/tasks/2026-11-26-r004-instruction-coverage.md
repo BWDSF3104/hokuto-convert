@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（run60 runner起動）
+**Status**: 進行中（run60集計完了/run61 0x2a45f0登録準備）
 **Date**: 2026-11-26
-**Next Action**: bg-build-notify/watch通知後にrun60ログ集計と0x29fea0/scheduler-exec確認
+**Next Action**: run61 scratch差分適用とbackground_build起動
 
 ## 意図 / 背景
 
@@ -597,6 +597,8 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `sub_0029D7D0` 生成コード観測: entry `+0x24`, `+0x28`, `+0x2C`, `+0x74` を読み、`func_1027A0` / `func_105688` / `func_102780` / `func_102B00` を呼ぶ。`func_105688` は `$v0` が 0 の間 label_29d850 へ戻る poll loop に使われ、sema/DMA 完了待ち候補。
 - run60 ビルド完了確認: `r004_gen_diag18_build` status `exit:0`, elapsed `21分1秒`。log 末尾は `ps2EntryRunner.vcxproj -> ...ps2EntryRunner.exe`。warning は `LNK4006` CloseWindow/ShowCursor と `LNK4088` /FORCE 生成警告。成果物 `scratch\build\PS2Recomp\ps2xRuntime\Release\ps2EntryRunner.exe` は size `56313344`, LastWriteTime `2026/11/28 2:22:41`。run60 runner は `r004_gen_diag18_run60` pid `12292` で起動した。
 - pump syscall 対応: R003 確定表で `func_102780 = SignalSema 0x42`, `func_1027A0 = WaitSema 0x44`, `func_102B00 = sceSifDmaStat 0x76`。`sub_00105688` は現行 scratch generated で `ps2_stubs::sceSifSetDma` へ置換されている。したがって `sub_0029D7D0` pump は WaitSema / SignalSema / SifSetDma / SifDmaStat を使う DMA/sema pump 候補として整合する。
+- run60 集計: `scratch\r004_gen_diag18_run60_summary.txt`。`max_tick=6240`, `dispatch_entries=64`, `scheduler_missing_targets=1`, R010 heap 成功。dispatch entry targets は run59 と同じ。missing target は `pc=0x2a45f0`, `branch_pc=0x2818bc`, `ra=0x28190c`。`0x2a45f0` は `sub_002A45D0` 内の別 block で、`func_27EDC0`, `func_281A40`, `func_2A37F0`, `func_147000`, `func_25C630` を呼ぶ入口候補。次 run では `0x2a45f0` を登録する。
+- run61 準備: scratch に `0x2a45f0` 登録 `g_ps2RecompiledFunctionTable[430458] = sub_002A45D0_0x2a45d0; // 0x2a45f0`、generated `case 0x2a45f0u: goto label_2a45f0;`、`label_2a45f0:` を追加。diagnostic 対象に `0x2a45f0` を追加。差分は `scratch\r004_gen_diag19_vendor.diff` と `scratch\r004_gen_diag19_generated.diff`。監視宣言は `scratch\r004_gen_diag19_run61.watch.json`。
 - run58 ビルド完了確認: `r004_gen_diag16_build` status `exit:0`, elapsed `21分31秒`。log 末尾は `ps2EntryRunner.vcxproj -> ...ps2EntryRunner.exe`。warning は `LNK4006` CloseWindow/ShowCursor と `LNK4088` /FORCE 生成警告。成果物 `scratch\build\PS2Recomp\ps2xRuntime\Release\ps2EntryRunner.exe` は size `56310784`, LastWriteTime `2026/11/28 1:22:37`。run58 runner は `r004_gen_diag16_run58` pid `16896` で起動した。
 - asset wrapper 差し替え実験の事前確認: `sub_0029A808`, `sub_0029A860`, `sub_0029A8C8`, `sub_00299570` の直接 target を抽出。結果は `scratch\r004_sub_29A808_targets.txt`, `scratch\r004_sub_29A860_targets.txt`, `scratch\r004_sub_29A8C8_targets.txt`, `scratch\r004_sub_299570_targets.txt`。`0x299570`, `0x103058`, `0x10C9A0`, `0x10C9F0`, `0x1027A0`, `0x106830`, `0x29A198`, `0x102780`, `0x106A30` はすべて登録済み。`docs\ai\tmp\r004_replace_asset_wrapper_stubs.py` の dry-run で `sub_0029A3C8` / `sub_0029A4A0` / `sub_0029A570` を skip 版へ置換可能と確認。run58 結果後に隔離実験として適用候補。
 - run58 集計: `scratch\r004_gen_diag16_run58_summary.txt`。`max_tick=8520`, `dispatch_entries=64`, `scheduler_missing_targets=1`, R010 heap 成功。dispatch entry targets は `0x2a4670` 50 件, `0x2a46b0` 10 件, `0x145750` 1 件, `0x145550` 1 件, `0x144f50` 1 件, `0x1451b0` 1 件。`0x2a4670` は `a0=0x30893c`, `+8=0x0`, `+14=0xffffffff` で繰り返し実行。missing target は `pc=0x29fe20`, `branch_pc=0x29eb38`, `ra=0x29eb40`。`0x29fe20` は `sub_0029F7C0` 内の別 block で、`func_29E2F0` を呼ぶ入口候補。次 run では `0x29fe20` を登録する。
