@@ -568,6 +568,7 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - file request lower2 disasm を `scratch\r004_file_request_lower2_disasm.txt` に保存。`func_118940` は request flags を見て `func_118C38` を呼び、request `+24` callback を `jalr` して read size を進める file read callback helper 候補。`func_119630`, `func_118CB8`, `func_1196E0` も file request retry/submit 系 helper 候補。
 - file request lower3 disasm を `scratch\r004_file_request_lower3_disasm.txt` に保存。`func_118CB8` は `gp-0x7E28`, `gp-0x7A20`, `gp-0x7A18` などの allocator/list state を操作し、`func_11A7C0`, `func_118F98`, `func_11A818` を呼ぶ memory/list helper 候補。file request 経路の memory management 解析に有用。
 - memory list helper disasm を `scratch\r004_memory_list_helpers_disasm.txt` に保存。`func_118F98` は `gp-0x7E28` list と `func_11C270` を使い 0x1000 単位で memory を拡張/解放する helper 候補。`func_11A7C0` / `func_11A818` は `gp-0x79D0`, `gp-0x79CC` を使い `func_103230`, `func_10C9A0`, `func_10C9F0` を呼ぶ lock/heap helper 候補。
+- heap lock helper disasm を `scratch\r004_heap_lock_helpers_disasm.txt` に保存。`func_103230` は Status の interrupt bit を見る helper 候補。`func_10C9A0` は `di` で interrupt disable し、`func_10C9F0` は `ei` で interrupt enable する helper 候補。`func_11C270` は `0x39B09C` を経由して `func_102E60` を呼ぶ heap/file request helper 候補。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
