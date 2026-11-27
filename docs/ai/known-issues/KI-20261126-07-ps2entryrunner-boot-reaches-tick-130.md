@@ -129,3 +129,8 @@ line 2619: [EeScheduler:missing-target] thread=1 entry=0x100008 branch_pc=0x28e5
 - run24 では `callback-stack:setup-thread` が `exclusionBase=0x1fe0000 exclusionEnd=0x1ff0000` を出力し、callback reserve は `oldTop=0x1fe0000 newTop=0x1fdc000 returnedSp=0x1fdfff0` になった。
 - 以前の `EeScheduler:missing-target thread=1 entry=0x100008 branch_pc=0x28e514 ra=0x6 sp=0x1feffb0` は 0 件で、tick 10680 まで boot loop が継続した。
 - 残存する `guest-branch:missing-target kind=Return target=0x0` は別問題として `docs/ai/known-issues/KI-20261126-08-ps2entryrunner-return-target-zero.md` に分離した。
+
+## 2026-11-27 追加: 現在の boot 到達点
+
+- run55 では `0x2a46b0`, `0x145750`, `0x145550` 登録により tick 33240 まで進み、last tick pc は `0x144f50`。
+- 元の `pc=0x6` / `pc=0x182327c` 型の boot 停止は解消済みで、現在は dynamic entry 未登録と request/DMA / heap 確保失敗の切り分けが中心。
