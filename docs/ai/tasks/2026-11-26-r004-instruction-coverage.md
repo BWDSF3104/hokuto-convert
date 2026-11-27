@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（run45b集計完了・run46 call-site診断build中）
+**Status**: 進行中（run46 object dispatch経路runtime確認完了・scratch revert予定）
 **Date**: 2026-11-26
-**Next Action**: r004_gen_diag4_build完了確認後run46を実行しcall-site/call-handler/handler-storeを解析
+**Next Action**: scratch revert/baseline exe復元後、sub_002A45D0 object dispatch blockの継続状態を追跡
 
 ## 意図 / 背景
 
@@ -442,6 +442,20 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - 次の診断として `sub_00281720` の dynamic call 直前 `0x28181c` / `0x281820` と、`sub_00281A50` の handler store `0x281b98` へ絞ったログを追加した。追加ログ tag: `[r004:call-site]`, `[r004:call-handler]`, `[r004:handler-store]`。
 - 実験差分: `scratch\r004_gen_diag4_vendor.diff`, `scratch\r004_gen_diag4_generated.diff`。build: `r004_gen_diag4_build`。
 - `sub_00281720` の dynamic call 直前では `$v0 = gp-0x7A78` の値を state object base として使い、`$a0 = state object + 0x10` を handler へ渡す。handler 先頭 `0x2a46b0` は `$a0` を object として `+0x8` state を読み、`state < 6` なら jump table `0x2F9CF0 + state*4` へ分岐する。したがって handler に渡る object は state object そのものではなく `state object + 0x10` 候補。
+
+### run46 call-site 診断結果（2026-11-27）
+
+- run46 は tick 70920 到達後に停止した。集計: `scratch\r004_gen_diag4_run46_summary.txt`。
+- R010 heap は成功: `target_candidates=1`, `dl_returns=1`, `mgr_create=1`, `alloc_fails=0`, `heap_guards=0`。
+- `gp-0x7A78` の値は `0x30892C` であることが runtime で確認できた。run45b で `obj=0x2FC5F8` に見えたのは、診断 exe が古い / 参照誤りだったためで、state object base は `0x30892C` 候補で確定。
+- `sub_00281A50` の handler store 経路を実測:
+  - `pc=0x281b98`, `obj=0x30892C`, `tableEntry=0x2E4B50`, `obj+30=0x2E4B50`
+  - `pc=0x281b98`, `obj=0x30892C`, `tableEntry=0x2E4C4C`, `obj+30=0x2E4C4C`
+- `sub_00281720` の dynamic call 直前を実測:
+  - `pc=0x28181C`, `gp=0x304070`, `gpObj=0x30892C`, `obj=0x30892C`, `obj+30=0x2E4C4C`
+  - `pc=0x281820`, `tableEntry=0x2E4C4C`, `handler=0x2A46B0`
+- これにより `sub_00281720 -> [object+0x30] table entry -> table entry +0 handler -> jalr 0x2A46B0` の object dispatch 経路が runtime で確認できた。
+- ただし `sub_00281720` generated entry 診断は 1 件、call-site 診断も 1 件。tick 末尾では `pc=0x2A46B0 ra=0x28182C` が継続しており、初回 dynamic entry 後は `sub_002A45D0` 内 object dispatch block 側で状態機械が継続している可能性が高い。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
