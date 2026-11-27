@@ -179,6 +179,12 @@ caller: `sub_001CDC80`（`0x1cdcd0`, `0x1cdd14`）、`sub_001CE960`（`0x1cea44`
 - `scratch\r004_pump_callback_helpers_disasm.txt` に `func_29C340`, `func_29C4C0`, `func_29D7B0`, `func_29D7D0` の disasm を保存。
 - `func_29C340` は request id `1..0x24` を `0x3645BC` descriptor table で検査し、`0x364A70 + gp-0x78D4*124` entry へ callback/args を登録し、`SignalSema` 相当 `func_102780` を呼ぶ completion callback 登録候補。
 
+## 2026-11-27 追加: pump entry 初期化
+
+- `func_29C4C0` は `0x364A70` 要求 entry を初期化し、`entry+0x30` に callback、`entry+0x34` に args を保存する helper 候補。
+- `func_29D7B0` / `func_29D7D0` は pump thread loop と `WaitSema` / `SignalSema` / `sceSifDmaStat` 経由の callback 起動本体候補。
+- dynamic entry 登録で request handler へ到達した後は、この entry 初期化が呼ばれているか、`entry+0x30` が completion callback として正しいかを動的ログで確認する。
+
 ## 次の調査候補
 
 - `sub_0011F210` の確保失敗条件を docs/static で特定し、heap 制御 block（`0x310000-0x7724` = `0x3088DC`、`0x310000-0x7714` = `0x3088EC`）の初期化元を特定する。
