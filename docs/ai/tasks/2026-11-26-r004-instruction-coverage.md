@@ -543,6 +543,7 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - request helper disasm を `scratch\r004_request_helpers_disasm.txt` に保存。`func_146880` は request object に `+8=9`, `+A=0`, `+18`, `+24`, `+28`, `+2C` を書き、global `0x30B7C0` が 1 のとき `func_146AC0` / `func_146A90` を呼ぶ候補。`func_146A50` は `gp-0x7C60` を load して `jalr` する dynamic entry 候補。
 - request queue helper disasm を `scratch\r004_request_queue_helpers_disasm.txt` に保存。`func_146A90` は request pointer を global `0x30B7C8` に保存し、request `+8` に bit 4 を立てて `func_1CB050` へ tail call する候補。`func_146AC0` は `func_1CB040` と global `0x30B7C8` を見て submit 可否を返す候補。`func_146B10` は request slot を scan して空き slot index を返し、global `0x30B7C0` を increment する候補。
 - DMA submit helper disasm を `scratch\r004_dma_submit_helpers_disasm.txt` に保存。`func_1CB040` は `gp-0x7E80` を `$a0` にして `func_1CAC70` へ tail call する wrapper 候補。`func_1CB050` は size/alignment を調整し、`gp-0x7E80` を使って `func_1CAC90` / `func_1CAC10` を呼ぶ submit 候補。
+- DMA core helper disasm を `scratch\r004_dma_core_helpers_disasm.txt` に保存。`func_1CAC10` は `func_149770` へ tail call する wrapper 候補。`func_1CAC90` は `gp-0x7BC0` の table から entry を選び、`func_149B40` を呼ぶ submit 候補。`func_1CAC70` はこの ELF 名では単独 dump できなかった。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
