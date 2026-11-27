@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（0x150000 cluster task record初期化候補特定・gp queue direct store未特定）
+**Status**: 進行中（task queue watch runtime観測実施・non-zero enqueue未観測）
 **Date**: 2026-11-26
-**Next Action**: 次: runtime watchログで0x2FC3AC/0x2FC3B0 dynamic writeとtask record linkを確認。静的にはsub_00123710返り値の+0xE0初期化まで確定
+**Next Action**: 次: 案B heap上限隔離ビルドでtask queue watchを有効化し、0x2FC3AC/0x2FC3B0へのnon-zero writeとpc/ra/gp/valueLoを取得する
 
 ## 意図 / 背景
 
@@ -248,6 +248,17 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `sub_0012FEA0` の `0xE0($s3)` への `+0x00` / `+0x04` / `+0x08` / `+0x0C` 書き込みと、`sub_001500A0` の `0xE0($v0)` 初期化は同じ object field `+0xE0` task record を扱う候補だが、同一 layout と断定はできない。HYPOTHESIS。
 - `gp-0x7CC4` / `gp-0x7CC0` への direct store は静的生成コード上では `sub_00123A30` の queue 消費更新と clear 以外に見つからない。task record が queue へ連結される経路は、`sub_00123FD0` の list append、object field 経由、または runtime dynamic write のいずれかとして未確定。
 
+### runtime task queue watch run39（2026-11-27）
+
+- 隔離実験として `ps2TraceGuestWrite` に `0x2FC3AC` / `0x2FC3B0` watch を一時追加し、`ps2EntryRunner` を再ビルドして baseline ELF を実行した。実行後に header 変更を revert し、baseline executable を復元した。
+- log: `scratch\r004_task_watch_run39.log`。
+- 観測:
+  - `pc=0x100160` の初期 zero write で `0x2fc3a0` size 0x10 が `0x2FC3AC` を含み、`0x2fc3b0` size 0x10 が `0x2FC3B0` を含む。
+  - `pc=0x123b1c` / `pc=0x123b20` で `0x2FC3B0` / `0x2FC3AC` への zero write。これは `sub_00123B00` の queue clear 候補。
+  - tick 1920 までの範囲で、non-zero の task head / tail 設定 write は観測されなかった。
+- 失敗点: baseline heap 上限のままのため `[r010:alloc-fail]` 12 件。task queue へ non-zero current task を設定する write は、この実行範囲では未観測。
+- 次の runtime 観測条件: 案 B heap 上限隔離ビルドで task queue watch を有効化し、`0x2FC3AC` / `0x2FC3B0` への non-zero write、`pc`、`ra`、`gp`、`valueLo` を取得する。静的解析だけでは enqueue 元を確定できない。
+
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
 - public `osdsrc.c` の `_start(int syscall)` は `InitSystemConfig(&SystemConfiguration, 0x26)` を呼んだ後、`SyscallPatchData[]` 5 entries を scan する。syscall が `0xFFFFC402` なら `(function >> 2 & 0x03FFFFFF) | 0x0C000000` を返し、それ以外の一致では function pointer を返し、不一致では 0 を返す。
@@ -457,6 +468,7 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `python tools\analysis\r006\hk_elf_ref_lookup.py --vaddr 0x2FC3AC --out scratch\hk_elf_gp_2fc3ac_refs.txt`、`--vaddr 0x2FC3B0 --out scratch\hk_elf_gp_2fc3b0_refs.txt`、`--vaddr 0x2FC710 --out scratch\hk_elf_gp_2fc710_refs.txt` を実行。合格: 実測 gp `0x304070` 基準の gp 相対 global に対する aligned pointer 参照が 0 件であることを保存。失敗点: runtime での dynamic write 有無は未確認。
 - `python tools\analysis\r006_dump_func_disasm.py sub_00123020 sub_001234D0 sub_00288B70` を実行。合格: dispatcher caller 3 件に `gp-0x7CC4` / `gp-0x7CC0` direct store がないことを確認。失敗点: caller が task queue を設定する間接経路は未特定。
 - `scratch\ps2recomp_out_analyzer_jump_tables2\ps2_recompiled_functions.cpp` line 391836〜391929 を targeted read。合格: `sub_001500A0` が `func_123710` 返り値を object `+0xE0` へ保存し、task-like record field を初期化していることを確認。失敗点: `gp-0x7CC4` / `gp-0x7CC0` への enqueue direct store は未特定。
+- runtime task queue watch run39: `scratch\r004_task_watch_run39.log`。合格: `0x2FC3AC` / `0x2FC3B0` への初期 zero write と `sub_00123B00` 候補の clear write を観測。失敗点: tick 1920 まで non-zero task head/tail write は未観測。実験用 header 変更は revert 済み、baseline executable 復元済み。
 - 未実施: PCSX2 との L3 比較、callback invocation queue から `sub_00297FE0` へ入る直接ログ取得、残存 `Return target=0x0` の本来 return target 特定、invalid 0xFF path の本来の意味確定。
 
 ## 完了時 Memory Bank 操作
