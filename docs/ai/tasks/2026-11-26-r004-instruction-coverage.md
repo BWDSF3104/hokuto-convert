@@ -555,6 +555,7 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - run55 準備: scratch に `0x145550` 登録 `g_ps2RecompiledFunctionTable[70994] = sub_001454E0_0x1454e0; // 0x145550`、generated `case 0x145550u: goto label_145550;`、`label_145550:` を追加済み。`0x2a46b0` と `0x145750` 登録も維持。差分は `scratch\r004_gen_diag13_vendor.diff` と `scratch\r004_gen_diag13_generated.diff`。監視宣言は `scratch\r004_gen_diag13_run55.watch.json`。
 - `sub_001454E0` disasm を `scratch\r004_sub_1454E0_disasm.txt` に保存。`0x145550` block は request object の `+6`, `+C`, `+20`, `+1C`, `+A` を読み、`func_147660`, `func_145E60`, `func_145E90`, `func_1CB270`, `func_1CAC20`, `func_1B2550`, `func_144780`, `func_147D00`, `func_1467B0`, `func_145E10`, `func_1B2430` を呼ぶ request handler 候補。`0x145550` 登録後は DMA/request 経路へ進む可能性が高い。
 - request handler helper disasm を `scratch\r004_request_handler_helpers_disasm.txt` に保存。`func_145E60` は `gp-0x7C4C` getter、`func_145E90` は `gp-0x7C50` setter、`func_1CB270` は `gp-0x7E80` getter、`func_1CAC20` は `gp-0x7BC0` table から entry を選び `func_149FC0` へ tail call する helper 候補。
+- request handler helper2 disasm を `scratch\r004_request_handler_helpers2_disasm.txt` に保存。`func_145E10` は request object の `+4`, `+6`, `+A`, `+C`, `+10`, `+14`, `+1C`, `+20` をコピーする helper 候補。`func_1467B0` は request slot を確保し `+8=9`, `+18`, `+24`, `+28`, `+2C` を書いて submit する候補。`func_147D00` は object `+4` に加算して `func_11F210` へ tail call する helper 候補。`func_1B2430` は object を alloc して `+14` を decrement する helper 候補。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
