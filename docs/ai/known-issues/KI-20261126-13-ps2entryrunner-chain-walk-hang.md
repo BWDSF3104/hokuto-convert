@@ -167,6 +167,13 @@ caller: `sub_001CDC80`（`0x1cdcd0`, `0x1cdd14`）、`sub_001CE960`（`0x1cea44`
 - run54 では `0x2a46b0` / `0x145750` 登録により object dispatch が state4 まで進み、`0x145750` 経由で request handler 候補 `0x145550` へ到達する可能性が高まった。
 - ただし KI-13 の直接原因である record manager NULL / heap 確保失敗が解消した証拠はまだ無い。dynamic entry 登録は「到達経路を増やす」段階であり、heap 確保失敗そのものの解消とは区別する。
 
+## 2026-11-27 追加: completion callback helper 静的確認
+
+- `func_27F5A0` は `gp-0x7AA8 > 0` を返す flag getter。
+- `func_27F5B0` は `gp-0x7AA8` を 0 にし、`$a3 = 0x27F5D0` として `func_29C340` へ tail call する completion callback 登録候補。
+- `func_27F5D0` は `gp-0x7AA8 = 1` を書く completion callback 候補。
+- これは KI-13 内で以前から追跡している retry loop 離脱条件と同じ flag を使う。dynamic entry 登録で request handler へ到達した後は、この flag が 1 になる経路と record manager 生成の順序を突き合わせる。
+
 ## 次の調査候補
 
 - `sub_0011F210` の確保失敗条件を docs/static で特定し、heap 制御 block（`0x310000-0x7724` = `0x3088DC`、`0x310000-0x7714` = `0x3088EC`）の初期化元を特定する。
