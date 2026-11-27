@@ -197,3 +197,48 @@ Layer 0  morecore / sbrk       func_119A60 → func_11C270 → func_102E60 → s
 - 移植側 heap 領域は初回確保時に `0x39B100..0x1F00000` = 0x1B64F00（`kGuestHeapHardLimit = 0x01F00000`、`ps2_runtime.cpp:97`）。ゲームの確保要求合計 0x530040 + 0x1700040 = 0x1C30080 で 0xCB180 不足（値の導出と検証は `docs/ai/decisions/2026-11-27-r010-malloc-stub-guest-heap-ceiling.md` §9）。
 - 実測（run34 / run35）: `[r010:dl-trace]` 0 件、`[r010:sys-alloc]` / `[r010:hbrk]` / `[r010:sbrk]` / 移植側 `[r010:EndOfHeap]` 0 件、dlmalloc 状態（top / top size / binmap / sbrk cursor）は失敗前後で不変。
 - 診断の注意点: `dispatchGuestBranch` は生成コードが dispatch として emit した分岐のみ観測できる。不在を根拠にする前に、その呼び出しが dispatch 経由であることを生成コードで確認すること（0x1198d8 / 0x119cec / 0x119d44 / 0x11a050 / 0x11a0a4 は dispatch 経由と確認済み）。
+
+## 11. 案 B 単独成功・案 A 単独失敗・B+A 失敗の技術整理（2026-11-27）
+
+隔離検証結果は `docs/ai/decisions/2026-11-27-r010-malloc-stub-guest-heap-ceiling.md` §10〜§12。ここでは移植設計に使う形に要約する。
+
+### 案 B 単独の有効性
+
+- `kGuestHeapHardLimit` と `SetupHeap` / `EndOfHeap` の `kDefaultGuestHeapEnd` を `0x2000000` にすると、移植側 `allocateGuestBlockLocked` は `0x530040` と `0x1700040` を `0x39B100..0x1F00000` ではなく `0x39B100..0x2000000` に配置できる。
+- 実測終端は `0x1FCB180` で、`0x2000000` に対して `0x34E80` の余裕がある。
+- ただし `kGuestHeapHardLimit` を単純に `0x2000000` にすると async callback stack floor も `0x2000000` になり、callback stack exclusion が無効化される。正式実装では heap limit と callback floor を分離する必要がある。
+- 実験で有効だった分離値:
+  - heap hard limit: `0x2000000`
+  - async callback stack floor: `0x1F00000`
+  - SetupThread exclusion 適用後: callback top `0x1FE0000`、callback reserve 後 top `0x1FDC000`
+  - heap 要求終端 `0x1FCB180` は callback stack 領域 `0x1FDC000..0x1FE0000` より下。
+
+### 案 A 単独の失敗理由
+
+- `_malloc_r` / `malloc_extend_top` を non-stub にするとゲスト dlmalloc の `sys_alloc -> hbrk -> sbrk -> EndOfHeap` 経路が復旧する。
+- しかし移植側 `EndOfHeap` が `0x1F00000` のままでは、24 MB 要求の `sbrk` 終端 `0x2010000` が上限を超えて失敗する。
+
+### 案 B + 案 A 単純併用が失敗する理由
+
+`sys_alloc`（`0x119A60`）は `sbrk` 要求を page 単位に丸める。Ghidra dump `scratch/ghidra_dump_119a60.txt` では:
+
+- `a1 = nb + [0x2C85E8] + 0x10`
+- `s2 = (a1 + 0xFFF) & ~0xFFF`
+
+24 MB 要求 `nb=0x1700050` に対して `[0x2C85E8]` が 0 なら `sbrk` 要求は `0x1701000` になる。run38 実測では `heapCursor=0x90F000` なので終端は `0x2010000` となり、`0x2000000` を `0x10000` 超過する。
+
+cursor `0x90F000` は、案 A 併用時にゲスト dlmalloc が先に確保した page 丸め済み領域の合計で進む:
+
+- `0x39B100 + 0x42020 + 0xEE0 + 0x531000 = 0x90F000`
+
+移植側スタブ経路（案 B 単独）では同じ要求が `0x530040` / `0x1700040` として管理されるため終端 `0x1FCB180` に収まる。ゲスト dlmalloc 経路（案 A 併用）では page 丸めと dlmalloc top / morecore の overhead が加算され、同じ 32 MB 境界に収まらない。
+
+### 設計上の結論
+
+- 移植初期の heap blocker 解消候補としては **案 B 単独** が最も単純で実証済み。
+- 案 A は PS2 相当のゲスト allocator 経路を復旧させる価値があるが、併用には次を追加解決する必要がある:
+  - `sbrk` page 丸め overhead の静的追跡
+  - guest dlmalloc top / morecore 状態の初期化再現
+  - heap base / cursor 配置の調整
+  - `EndOfHeap` 上限と RAM 上限の分離（ただし RAM 終端 `0x2000000` を超える領域は使えない）
+- 正式採用判断は未実施。次は案 B 最小実装の副作用レビュー、または案 A 併用に必要な overhead 原因の追加解析。
