@@ -528,6 +528,7 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - 次の handler table target 登録用 snippet を生成: `python docs\ai\tmp\r004_prepare_next_registration_snippets.py > scratch\r004_next_registration_snippets.txt`。残る `0x145550`, `0x1451B0`, `0x1450B0`, `0x144F50`, `0x144E40`, `0x144D30`, `0x144C20`, `0x144B10`, `0x144A00`, `0x144930`, `0x144840` について、register line、generated case、label、挿入前後 case を出力した。
 - run54 監視宣言 `scratch\r004_gen_diag12_run54.watch.json` に state1/state3/state4 dispatch-entry pattern を追加し、`validate_kilo_jsonc` で JSON parse OK を確認。
 - 集計 script `docs\ai\tmp\r004_gen_diag8_summary.py` に `dispatch_entry_states` を追加し、run53 再集計で `target=0x2a46b0 +8=0x0 count=1` を確認。
+- `sub_00144710` disasm を `scratch\r004_sub_144710_disasm.txt` に保存。`0x144718` で `object+0x14` record を読み、`record+0x4` を `object+0x1C`、`record+0x8` を `object+0x20` へ写し、`record+0` が `0xD` なら `func_1447F0`、それ以外なら `0x2C8DB0 + (record+0)*4` から handler を load して `0x144764` で `jalr` する。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
