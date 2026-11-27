@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（run63集計完了/run64 0x143a00登録準備）
+**Status**: 進行中（run64ビルド起動）
 **Date**: 2026-11-26
-**Next Action**: run64 scratch差分適用とbackground_build起動
+**Next Action**: bg-build-notify後にrun64 runner起動と0x143a00到達確認
 
 ## 意図 / 背景
 
