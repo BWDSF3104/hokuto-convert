@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（run59集計完了/run60 0x29fea0登録準備）
+**Status**: 進行中（run60ビルド起動）
 **Date**: 2026-11-26
-**Next Action**: run60 scratch差分適用とbackground_build起動
+**Next Action**: bg-build-notify後にrun60 runner起動と0x29fea0/scheduler-exec確認
 
 ## 意図 / 背景
 
