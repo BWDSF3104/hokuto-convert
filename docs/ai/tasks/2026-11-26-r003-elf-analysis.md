@@ -1,8 +1,8 @@
 # R003 ELF 抽出・解析
 
-**Status**: 進行中（syscall 168 sites 照合済み。-0x54 は例外ハンドラ登録経路と接続したが正式名未確定）
+**Status**: 進行中（syscall 168 sites 照合済み。-0x54 は PS2Recomp dispatcher 未対応として known issue に記録）
 **Date**: 2026-11-26
-**Next Action**: 次: -0x54 の kernel 側意味は docs/static blocker として保留し、R004 の dynamic entry / jump table 残課題へ戻る。runtime 変更は行わない
+**Next Action**: 次: -0x54 の runtime 観測条件を KI-20261126-10 に記録済み。静的解決は保留し、R004 の object callback 初期化元 / dynamic entry 供給元を追跡。runtime 変更は行わない
 
 ## 意図 / 背景
 
