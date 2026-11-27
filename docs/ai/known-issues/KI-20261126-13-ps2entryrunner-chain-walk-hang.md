@@ -162,6 +162,11 @@ caller: `sub_001CDC80`（`0x1cdcd0`, `0x1cdd14`）、`sub_001CE960`（`0x1cea44`
 - 「原本の初期化順序の不具合」ではない: `func_1CEC50` は呼ばれており、`sub_0028A190`（destroy + create）も実行痕跡が無い（`[r010:mgr-destroy]` は 0 件）。
 - 未解決: `func_119CB8`（dlmalloc malloc）が `nb=0x1700040` で `sys_alloc`（`func_119A60`）へ進む前に 0 を返す内部分岐、dlmalloc の top（`[0x2C81E0]`）と top size（`[0x2C81DC]`）の実行時値、移植側 heap 上限 `0x1F00000` とゲーム要求終端 `0x1FB1100` の不一致が直接トリガーかどうか、`rec=0x380` が NULL manager のどの offset から読まれるか。
 
+## 2026-11-27 追加: R004 dynamic entry 経路との関係
+
+- run54 では `0x2a46b0` / `0x145750` 登録により object dispatch が state4 まで進み、`0x145750` 経由で request handler 候補 `0x145550` へ到達する可能性が高まった。
+- ただし KI-13 の直接原因である record manager NULL / heap 確保失敗が解消した証拠はまだ無い。dynamic entry 登録は「到達経路を増やす」段階であり、heap 確保失敗そのものの解消とは区別する。
+
 ## 次の調査候補
 
 - `sub_0011F210` の確保失敗条件を docs/static で特定し、heap 制御 block（`0x310000-0x7724` = `0x3088DC`、`0x310000-0x7714` = `0x3088EC`）の初期化元を特定する。
