@@ -420,6 +420,7 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - state object pointer の初期化経路を静的に特定した。`sub_00123020` の `0x12302c` で `func_120B20` を呼び、`func_120B20` は `0x310000 - 0x76E0 = 0x308920` を返す。delay slot 経路により `sub_00123020` の `$s1` は `0x308920` になる。
 - `sub_00123020` の `0x123194` で `func_281CA0` を呼び、delay slot で `$a0 = $s1 + 0xC = 0x30892C` を渡す。`sub_00281CA0` は `$a0` が RAM 内であることを確認後、`func_11EB30(0, 0x34)` 相当の初期化と `func_281A50(0)` を呼び、`gp-0x7A78` へ `$s0 = 0x30892C` を保存する。
 - したがって `sub_00281720` / `sub_00281A50` が参照する state object pointer は、gp 実測 `0x304070` 基準の `gp-0x7A78` 変数に保存された `0x30892C` 候補である。`gp-0x7A78` 自体は `0x2FC658` だが、保存されている object pointer は `0x30892C` 側。
+- run45 診断初版は `gp-0x7A78` の住所を object base として扱っていたため、`gp-0x7A78` に保存された pointer 値を読み、その pointer 先頭の field をログする形へ修正した。修正後の generated diff は `scratch\r004_gen_diag3_generated.diff`。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
