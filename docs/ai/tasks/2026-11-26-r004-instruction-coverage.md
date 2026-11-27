@@ -611,6 +611,7 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `sub_0011C330` は dispatch target 0 件の `ps2_stubs::sprintf` 置換。asset ID lookup helper がファイル名生成に sprintf を使う可能性を示す。
 - `sub_001CBF80` は dispatch target 0 件の float table selector 候補。生成コードでは `0x2D8700` 以降の float 群を stack に書き、global `0x316FB8 * 4` で index を選び `$v0` として返す。asset entry state handler の分岐で使われる graphics/camera/config selector 候補。
 - `sub_00264710` の直接 target を抽出。結果は `scratch\r004_sub_264710_targets.txt`。`0x264B70` は登録済み。生成コードでは object `+0x12` の 16-bit ID が `0xFFFF` でなければ `func_264B70` を呼び、object `+0x10` / `+0x12` を `0xFFFF` に戻す object cleanup helper 候補。
+- `sub_00264710` の直接 target を抽出。結果は `scratch\r004_sub_264710_targets.txt`。`0x264B70` は登録済み。生成コードでは object `+0x12` の 16-bit ID が `0xFFFF` でなければ `func_264B70` を呼び、object `+0x10` / `+0x12` を `0xFFFF` に戻す object cleanup helper 候補。
 - `sub_00264B70` は dispatch target 0 件の tail jump helper 候補。生成コードでは `$a1 = 元の $a0`, `$a0 = 0x31CEAC` として `func_123ED0` へ jump する。object cleanup から list/table 削除系 helper へ抜ける可能性が高い。
 - `sub_00123ED0` は dispatch target 0 件の list remove helper 候補。生成コードでは list header `+0x10` count, `+0x28` base, `+0x30` tail, `+0x2C` head を使い、index * 16 で entry を辿って link を外す。`0x31CEAC` は object cleanup 経路で使われる list/table base 候補。
 - `sub_0011F950` の直接 target を抽出。結果は `scratch\r004_sub_11F950_targets.txt`。`0x11FC40`, `0x11EB30` は登録済み。生成コードでは object が non-zero のとき `object+0x10` と `object+0x3C` を `func_11FC40` で free し、`func_11EB30(object, 0x68)` で object 自体を free する object destructor 候補。
