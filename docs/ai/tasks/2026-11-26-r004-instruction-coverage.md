@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（object field診断run41はbaseline heapで未到達・caseB併用が必要）
+**Status**: 進行中（caseB object診断run42はheap成功だがobject target未到達・generated-code entry診断が必要）
 **Date**: 2026-11-26
-**Next Action**: 次: caseB heap constants + object field診断を同一scratchビルドでrun42し[r004:obj]を取得
+**Next Action**: 次: scratchでgenerated function entry/object field診断を追加し、dispatchGuestBranch以外経由のsub_00253F90/sub_00242E80/sub_001330A0到達を確認
 
 ## 意図 / 背景
 
@@ -317,6 +317,22 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - 判定: object field 診断対象関数はこの実行範囲では dispatch 経由で到達していない。baseline heap 上限のままでは R010 heap 失敗が上流に残り、R004 の object callback / task dispatch 経路へ進む前に停止する。
 - 次の観測条件: object field 診断は case B の heap limit `0x2000000` / callback floor `0x1F00000` 分離と同時適用が必要。次回は case B constants + object field 診断を同一 scratch ビルドに適用し、`[r004:obj-entry]` / `[r004:obj]` を取得する。
 - 実験後、scratch 診断変更は revert し、baseline executable を復元済み。実験差分は `scratch\r004_obj_diag_vendor.diff` に保存。
+
+### object field 診断 run42（caseB heap + object field・2026-11-27）
+
+- 隔離実験として scratch 内 `ps2_runtime.cpp` の `dispatchGuestBranch` に object field 診断を追加し、case B の heap limit `0x2000000` / callback floor `0x1F00000` 分離を同一 scratch ビルドに適用して `ps2EntryRunner` を実行した。
+- build: `r004_caseb_obj_diag_build`、`state=exit:0`。
+- run: `r004_caseb_obj_diag_run42`、launcher pid `9256`、child `ps2EntryRunner` pid `7504`。tick 25080 到達後に launcher と child を停止した。
+- log: `scratch\r004_caseb_obj_diag_run42.log`。
+- 観測:
+  - `[r004:obj-entry]` / `[r004:obj]` は 0 件。診断対象 `0x253F90` / `0x242E80` / `0x1330A0` / `0x137000` / `0x13F940` / `0x123710` / `0x123FD0` / `0x12FEA0` / `0x1500A0` への `dispatchGuestBranch` target は 0 件。
+  - `[r010:alloc-fail]` は 0 件。`[guestMalloc:target-candidate] addr=0x8cb140 size=0x1700040 heapEnd=0x1fcb180`、`[r010:dl-return] source=0x119a04 v0=0x8cb140`、`[r010:mgr-create] source=0x1231d4 mgrBefore=0x0` を観測。
+  - callback stack は `floor=0x1f00000`、reserve 後 top `0x1fdc000` / `0x1fd8000` を維持。
+  - tick 25080 の `[run:tick]` は `pc=0x2a46b0` / `ra=0x28182c` / `activeThreads=4` / `dma=1` / `gif=1` / `gsw=0` / `vif=0`。
+  - 末尾付近の `dispatch:watch-call` は `target=0x292250` / `source=0x298034` の callback loop が継続し、`0x292250 -> 0x297fe0 -> 0x1201b0 -> 0x1027c0` の反復が見える。
+- 判定: case B heap 成功時は R010 の boot 初期 heap 失敗は消えるが、object field 診断対象関数は `dispatchGuestBranch` 経由では到達しない。`dispatchGuestBranch` は生成コードが dispatch として emit した分岐のみ観測するため、対象関数が直接 C++ 呼び出しへ最適化されている場合、または実行前に callback loop で停止している場合はこの診断では取得できない。
+- 次の観測条件: `dispatchGuestBranch` の target list 拡張だけでは不十分。scratch 内の generated function entry 側、または `ps2_recompiled_functions.cpp` の対象関数入口に object field 診断を追加し、直接呼び出し経路を含む到達を確認する。task queue watch は今回のビルドには含めていない。
+- 実験差分は `scratch\r004_caseb_obj_diag_vendor.diff` に保存。実験後は scratch 実験変更を revert し、baseline executable を復元する。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 

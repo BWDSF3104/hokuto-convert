@@ -360,8 +360,15 @@ sub_00123020:0x1231d4 → sub_001CEC50
 
 ### 現時点の分類
 
-- boot 初期 24 MB 確保: 案 B 単独で成功（run36 / run40）。
+- boot 初期 24 MB 確保: 案 B 単独で成功（run36 / run40 / run42）。
 - boot 初期以降の heap 需要: 未確認。
 - Phase 06 / GGPO 用の追加確保: 未確認。
 - 状態保存・復元時の allocator metadata 必要性: 原理的には必要。実装・検証は未実施。
 - guard の正式採用可否: 未決定。診断専用か常時安全装置にするかは、追加観測で失敗パターンを分類してから判断する。
+
+## 16. 隔離検証 run42（caseB heap + object field 診断・2026-11-27）
+
+- run42 は case B heap constants + object field 診断で boot 初期 heap 成功を再現した。
+- 観測: `[guestMalloc:target-candidate] addr=0x8cb140 size=0x1700040 heapEnd=0x1fcb180`、`[r010:dl-return] source=0x119a04 v0=0x8cb140`、`[r010:mgr-create] source=0x1231d4 mgrBefore=0x0`、`[r010:alloc-fail]` 0 件、`[r010:heap-guard]` 0 件、callback floor `0x1f00000`、reserve 後 top `0x1fdc000` / `0x1fd8000`。
+- ただし R004 object field 診断対象は `dispatchGuestBranch` 経由で 0 件。case B heap 成功だけでは object callback / task dispatch 経路が観測窓に入ることを意味しない。
+- 案 B の boot 初期 heap 安全性は run36 / run40 / run42 で再現。Phase 06 / GGPO 確保量と guard 挙動は未確認のまま。
