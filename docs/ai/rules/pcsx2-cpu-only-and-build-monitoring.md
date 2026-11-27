@@ -10,10 +10,21 @@
 ## 長時間ビルド・runner 実行
 
 - foreground で待機しない。長時間ビルドと runner 実行は `S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build.ps1` の `start` で独立起動し、監視で待機しない。短時間コマンドに限り `background_process` を使える。
-- 完了判定は次を併せて確認する。成果物の存在だけでは成功としない:
+- 完了確認は `bg-build-notify` プラグインが状態ファイルを監視し、ビルドが終端状態になった起動セッションへ `[bg-build-notify]` で始まる合成メッセージを差し込む方式を使う。エージェントは完了を能動的に確認しに行かない。
+- `[bg-build-notify]` を受け取ったら完了イベントとして扱い、メッセージ内の `state:` とログ末尾を確認し、加えて成果物の更新日時とサイズを自分で確認する。完了判定は次を併せて確認する。成果物の存在だけでは成功としない:
   1. プロセス終了と終了コード
   2. ビルドログ末尾
   3. 成果物の更新日時とサイズ
+- `state:` の意味:
+  - `exit:0`: 正常終了
+  - `exit:<0以外>`: 失敗。ログ末尾を読んで原因を切り分ける
+  - `launch-failed`: 起動自体に失敗
+  - `stopped`: そのセッション以外から停止された。中断として扱い、理由なく勝手に再起動しない
+  - `stale`: プロセスが状態を書かずに消えた。ログ末尾を確認する
+  - `lost`: 状態ファイル自体が消失した
+  - `timeout-running`: 45分経過の中間通知。完了ではない。ポーリングや状態確認はせず、現在の作業を続ける
+- 自分で `background_build.ps1 stop` したビルドは通知が抑制される。停止したターン内で結果を処理する。
+- Kilo 再起動で監視が消えた場合の例外として、セッション開始時点で前回のビルドが走っていたはずなら `status` を1回だけ確認して状態を把握する。
 - 待機中はビルドと独立した読み取り中心の作業（静的解析・既存資料照合・記録）を進める。ビルド対象ソース・生成物・build directory を同時に変更・削除しない。
 - 高頻度ポーリングと同じログの繰り返し確認をしない。
 
@@ -33,6 +44,7 @@ pwsh -NoProfile -File "S:\Documents\Kilo_Commons\Common_Operations\scripts\backg
 pwsh -NoProfile -File "S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build.ps1" stop <slug> -OutputDir scratch
 ```
 
+- `status` は通常使わない。プラグイン監視が消えた場合のフォールバックとしてのみ使う。
 - 成果物: `scratch/build/PS2Recomp/ps2xRuntime/Release/ps2EntryRunner.exe`
 - 許容される既存警告: `LNK4006`（raylib / user32 重複定義）、`LNK4088`（/FORCE によるイメージ生成）
 - runner はセッション終了前に `background_build.ps1` の `stop` で停止する
