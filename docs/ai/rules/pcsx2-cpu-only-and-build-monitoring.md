@@ -9,7 +9,7 @@
 
 ## 長時間ビルド・runner 実行
 
-- foreground で待機しない。Kilo の `background_process` の `start` で開始し、監視で待機しない。
+- foreground で待機しない。長時間ビルドと runner 実行は `S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build.ps1` の `start` で独立起動し、監視で待機しない。短時間コマンドに限り `background_process` を使える。
 - 完了判定は次を併せて確認する。成果物の存在だけでは成功としない:
   1. プロセス終了と終了コード
   2. ビルドログ末尾
@@ -19,14 +19,23 @@
 
 ## 実コマンド（現行）
 
+長時間ビルドは共通 launcher で起動し、エージェント側は起動直後に別の作業へ進む。
+
 ```text
-cmake --build scratch/build/PS2Recomp --config Release --target ps2EntryRunner *> scratch\build_<slug>.log
-& "scratch\build\PS2Recomp\ps2xRuntime\Release\ps2EntryRunner.exe" "scratch\extracted\SLPM_666.60" *> "scratch\ps2EntryRunner_run<NN>_<slug>.txt"
+pwsh -NoProfile -File "S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build.ps1" start <slug> -Command "cmake --build scratch/build/PS2Recomp --config Release --target ps2EntryRunner" -Workdir "S:\Documents\Kilo_Commons\HokutoConvert" -OutputDir scratch
+pwsh -NoProfile -File "S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build.ps1" status <slug> -OutputDir scratch
+```
+
+runner 実行も同じ launcher で独立起動できる。
+
+```text
+pwsh -NoProfile -File "S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build.ps1" start <slug> -Command "& 'scratch\build\PS2Recomp\ps2xRuntime\Release\ps2EntryRunner.exe' 'scratch\extracted\SLPM_666.60'" -Workdir "S:\Documents\Kilo_Commons\HokutoConvert" -OutputDir scratch
+pwsh -NoProfile -File "S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build.ps1" stop <slug> -OutputDir scratch
 ```
 
 - 成果物: `scratch/build/PS2Recomp/ps2xRuntime/Release/ps2EntryRunner.exe`
 - 許容される既存警告: `LNK4006`（raylib / user32 重複定義）、`LNK4088`（/FORCE によるイメージ生成）
-- runner はセッション終了前に `background_process` の `stop` で停止する
+- runner はセッション終了前に `background_build.ps1` の `stop` で停止する
 
 ## 関連
 
