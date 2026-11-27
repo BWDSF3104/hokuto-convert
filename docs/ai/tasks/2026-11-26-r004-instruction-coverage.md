@@ -560,6 +560,7 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - allocator helper disasm を `scratch\r004_allocator_helpers_disasm.txt` に保存。`func_11F630` は doubly-linked list から node を unlink する helper 候補。`func_11F6A0` は node を list へ insert する helper 候補。`func_11F6E0` は size 0x20 で `func_11EB30` へ tail call する memset wrapper 候補。
 - `func_1B2290` は global `0x30CCDC` を返す helper 候補、`func_1B22A0` は global `0x30CD4C` を返す helper 候補。`func_1B2550` は `func_1B2640` 経由で object table を検索し、id が範囲内なら entry `+0` / `+4` から object pointer を返す lookup 候補。
 - object table lookup disasm を `scratch\r004_object_table_lookup_disasm.txt` に保存。`func_1B2640` は global `0x30CD6C` の table header から entry list を scan し、entry `+0` id 一致で entry `+4` object pointer を返す lookup 候補。entry stride は 16 byte。
+- request object helper disasm を `scratch\r004_request_object_helpers_disasm.txt` に保存。`func_1B2490` / `func_1B24F0` は request object の `+20`, `+10`, `+8`, `+0`, `+4` から path/id を組み立て、`func_1B2730` / `func_1B27D0` を呼ぶ helper 候補。`func_1B2730` / `func_1B27D0` は address bytes から path を作って `func_11C330`, `func_1B2870` / `func_1B2900` を呼ぶ file/object lookup 候補。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
