@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（L1 完了・0x317000 sort table の最大 2000 entries と count 供給経路を docs/static 確定）
+**Status**: 進行中（L1 完了・high-count indirect dispatch を object callback / caller-supplied handler に分類。0x150000 状態機械 entry は dynamic dispatch 候補）
 **Date**: 2026-11-26
-**Next Action**: 次: 0x317000 / 0x31AE80 の entry 追加上位経路（sub_00152F30 以降）を docs/static で絞り込み、実行時内容が必要なら known issue 化。runtime 変更は行わない
+**Next Action**: 次: object field +0x64 / +0x5C / +0x44 の初期化元と 0x150000 状態機械の dynamic entry 供給元を docs/static で追跡。実行時観測が必要な項目は known issue 化。runtime 変更は行わない
 
 ## 意図 / 背景
 
@@ -193,6 +193,20 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `python tools\analysis\r006_callers.py func_292DA0 func_2661F0 func_152F30` で entry 追加経路を確認。direct chain は `sub_00152F30 -> sub_002661F0 -> sub_00292DA0` である。`sub_002661F0` は `0x26634c` で `jal func_292DA0` を呼び、`$a0 = $sp + 0x10`、`$a1` に object 内の count、`$a2 = 0x40` を渡す。`sub_00292DA0` はこの追加件数に応じて `0x317000` / `0x31AE80` / global count を更新する。
 - `0x317000` table の最大 entry 数は静的に 2000 と確定できる。`0x31AE80 - 0x317000 = 0x3E80 = 16000` bytes であり、entry size 8 なら 2000 entries。`sub_00291F90` の `slti $v0, $a1, 0x7D0` も 2000 上限と一致する。CONFIRMED。
 - 現在の解釈更新: `sub_00291F90` の dynamic entry 問題は、`0x317000` 自体が jump table ではなく `{index, float}` の sort 用 index table として説明できる。`sub_0011B860` の `jalr $s7` は comparator dispatch、`sub_00291F90` の `lw $v1, 0x0($s0)` は index table 読み取り、`sub_00291E80` は index 経由の entry 処理である。残る未解決は、`0x317000` / `0x31AE80` の実行時内容と、`sub_002661F0` の上位 caller がどのゲーム状態から entry を追加するかである。runtime 変更は行わない。
+
+### entry 追加経路の上位と indirect dispatch 残候補（2026-11-27）
+
+- `python tools\analysis\r006_callers.py func_281D10` で `sub_00281D10` の direct caller 28 件を確認。caller は `sub_001500A0`, `sub_00150DD0`, `sub_00150FA0`, `sub_001512F0`, `sub_001518F0`, `sub_00151F00`, `sub_001520F0`, `sub_001521D0`, `sub_001524B0`, `sub_00152770`, `sub_00152BA0`, `sub_00152F30`, `sub_00154890`, `sub_001548F0`, `sub_00155B10`, `sub_00155BA0`, `sub_00155E20`, `sub_00156450`, `sub_001565A0`, `sub_00156840`, `sub_001569F0`, `sub_00156CB0`, `sub_00156E10`, `sub_00157160`, `sub_00157B90`, `sub_00158710`, `sub_00158810`, `sub_00158840` である。
+- `sub_00281D10` は `0x281f6c`〜`0x282504` 付近で `func_1512F0`, `func_1518F0`, `func_152F30`, `func_150FA0`, `func_150DD0`, `func_1548F0`, `func_158840` などを呼ぶ状態分岐候補である。`sub_001500A0` / `sub_00150FA0` / `sub_001512F0` は `sub_00281D10` を呼ぶため、`0x150000` 番地群と `sub_00281D10` は相互参照を持つ状態機械 cluster として扱う。STRONGLY_SUPPORTED。
+- `python tools\analysis\r006\hk_elf_ref_lookup.py --vaddr 0x281D10 --out scratch\hk_elf_281d10_refs.txt` と `python tools\analysis\r006\hk_elf_ref_lookup.py --vaddr 0x150000 --out scratch\hk_elf_150000_refs.txt` を実行。`0x281D10` への aligned data pointer は 0 件、`0x150000` への aligned data pointer は 0 件（102 件は unaligned 一致）。したがって上位 entry は direct call / static data pointer ではなく dynamic dispatch 候補。UNKNOWN。
+- `sub_00242E80` の warning 対象 `0x2433b4` は `lw $v0, 0x64($s1)` / `lw $v0, 0x28($v0)` / `jalr $v0` である。object field `+0x64` が handler table pointer、`+0x28` が handler function pointer 候補。jump table ではなく object callback dispatch。CONFIRMED。
+- `sub_001330A0` の warning 対象 `0x1332b8` も `lw $v0, 0x64($s4)` / `lw $v0, 0x28($v0)` / `jalr $v0` であり、`sub_00242E80` と同じ object callback dispatch pattern。CONFIRMED。
+- `sub_0013F940` の warning 対象 `0x13f984` / `0x13f9d8` は `lw $v1, 0x5C($s2)` 経由で `+8` / `+0` の function pointer を呼ぶ。object field `+0x5C` が handler table pointer 候補。jump table ではなく object callback dispatch。CONFIRMED。
+- `sub_001342D0` の warning 対象 `0x134c48` は `lw $s0, 0x44($s2)` 後に `jalr $s0` である。object field `+0x44` が function pointer 候補。jump table ではなく object callback dispatch。CONFIRMED。
+- `sub_00137000` の warning 対象 `0x137090`, `0x1372ec`, `0x137334` は `lw $v0, 0x64($s4)` / `lw $v0, 0x28($v0)` 経由の object callback dispatch、および `lw $v0, 0x201C($s0)` 経由の global table dispatch を含む。jump table ではなく callback / global table dispatch。CONFIRMED。
+- `sub_00270A50` の warning 対象 `0x272308`, `0x275C80` は `$s6` を呼ぶ。`sub_00270A50` 入口 `0x270a70` で `$s6 = $a2` である。direct caller `sub_002700B0`, `sub_00270150`, `sub_00270160`, `sub_002701D0`, `sub_00270250`, `sub_002702B0` は `$a2` に `0x27140`, `0x27350`, `0x271C0`, `0x27360`, `0x27320`, `0x27330` の固定 handler address を渡す。したがって `sub_00270A50` の `jalr $s6` は unknown dynamic entry ではなく、caller が供給する callback handler dispatch として説明できる。STRONGLY_SUPPORTED。
+- `sub_00270A50` の `0x275c6c` 付近には table load 由来の `jalr $v0` もある。これは callback iterator 内の table dispatch 候補だが、table 初期値・実行時内容は未特定。UNKNOWN。
+- 現在の解釈更新: R004 の high-count indirect dispatch 残候補は、local jump table ではなく object callback dispatch / caller-supplied handler dispatch に分類できる。`sub_00242E80`, `sub_001330A0`, `sub_0013F940`, `sub_001342D0`, `sub_00137000` は object field 経由の function pointer call、`sub_00270A50` は `$a2` 経由の callback dispatch、`sub_00104548` は syscall helper cluster、`sub_0011B860` は sort comparator dispatch である。残る未解決は、`0x150000` 番地群の状態機械 entry 供給元、object field `+0x64` / `+0x5C` / `+0x44` の初期化元、`sub_00270A50` 内 table dispatch の table 内容である。runtime 変更は行わない。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
@@ -392,6 +406,9 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `python tools\analysis\r006_callers.py func_292DA0 func_2661F0 func_152F30` を実行。合格: `scratch\r006_callers.txt` に `sub_00152F30 -> sub_002661F0 -> sub_00292DA0` の direct chain を保存。失敗点: `sub_00152F30` の上位 caller とゲーム状態は未特定。
 - `python tools\analysis\r006\hk_elf_ref_lookup.py --vaddr 0x2F86A0 --out scratch\hk_elf_2f86a0_refs.txt` を実行。合格: `refs to 0x002f86a0: count=1` を保存。失敗点: data pointer 1 件の意味と初期値は未確定。
 - `0x317000` / `0x31AE80` の address gap と `sub_00291F90` の `slti $v0, $a1, 0x7D0` を照合。合格: `0x31AE80 - 0x317000 = 0x3E80 = 16000` bytes、entry size 8 で最大 2000 entries、cap `0x7D0` と一致。失敗点: 実行時に 2000 まで埋まるかは未観測。
+- `python tools\analysis\r006_callers.py func_281D10` を実行。合格: `scratch\r006_callers.txt` に direct caller 28 件を保存。失敗点: 上位 entry 供給元は dynamic dispatch 候補で未特定。
+- `python tools\analysis\r006\hk_elf_ref_lookup.py --vaddr 0x281D10 --out scratch\hk_elf_281d10_refs.txt` と `python tools\analysis\r006\hk_elf_ref_lookup.py --vaddr 0x150000 --out scratch\hk_elf_150000_refs.txt` を実行。合格: `0x281D10` refs `count=0`、`0x150000` refs `count=102` だがすべて unaligned。失敗点: aligned data pointer 不在は dynamic dispatch 不在を意味しない。
+- `python tools\analysis\r006_dump_func_disasm.py sub_00242E80 sub_001330A0 sub_0013F940 sub_001342D0 sub_00137000 sub_00270A50` を実行。合格: `scratch\r006_dump_func_disasm.txt` に object field `+0x64` / `+0x5C` / `+0x44` 経由 JALR、`sub_00270A50` の `$s6 = $a2`、caller 供給 handler address `0x27140` / `0x27350` / `0x271C0` / `0x27360` / `0x27320` / `0x27330` を保存。失敗点: object field 初期化元と table dispatch 内容は未特定。
 - 未実施: PCSX2 との L3 比較、callback invocation queue から `sub_00297FE0` へ入る直接ログ取得、残存 `Return target=0x0` の本来 return target 特定、invalid 0xFF path の本来の意味確定。
 
 ## 完了時 Memory Bank 操作

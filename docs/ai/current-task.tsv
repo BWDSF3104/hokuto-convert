@@ -1,6 +1,6 @@
 task_file	status	next_action
 docs/ai/tasks/2026-11-26-hokuto-research-phase.md	進行中（R006 完了範囲確定済み。R004 は 0x317000 sort table と count 供給経路を docs/static 確定、R003 は -0x54 例外ハンドラ登録経路を反映）	次: R004 の 0x317000 / 0x31AE80 entry 追加上位経路と最大 entry 数を docs/static で追跡。R003 -0x54 は docs/static blocker として保留。R010 修正案 A/B/C はユーザー判断待ち
 docs/ai/tasks/2026-11-26-r003-elf-analysis.md	進行中（syscall 168 sites 照合済み。-0x54 は例外ハンドラ登録経路と接続したが正式名未確定）	次: -0x54 の kernel 側意味は docs/static blocker として保留し、R004 の dynamic entry / jump table 残課題へ戻る。runtime 変更は行わない
-docs/ai/tasks/2026-11-26-r004-instruction-coverage.md	進行中（L1 完了・0x317000 sort table の最大 2000 entries と count 供給経路を docs/static 確定）	次: 0x317000 / 0x31AE80 の entry 追加上位経路（sub_00152F30 以降）を docs/static で絞り込み、実行時内容が必要なら known issue 化。runtime 変更は行わない
+docs/ai/tasks/2026-11-26-r004-instruction-coverage.md	進行中（L1 完了・high-count indirect dispatch を object callback / caller-supplied handler に分類。0x150000 状態機械 entry は dynamic dispatch 候補）	次: object field +0x64 / +0x5C / +0x44 の初期化元と 0x150000 状態機械の dynamic entry 供給元を docs/static で追跡。実行時観測が必要な項目は known issue 化。runtime 変更は行わない
 docs/ai/tasks/2026-11-26-ghidra-ee-analysis-env.md	進行中	導入と headless 解析は完了。残検証: (1) Ghidra が分割した 1,606 関数境界と PS2Recomp の連続区間のどちらが正しいかの命令列照合、(2) MMI / VU0 マクロのデコンパイル意味論の正誤確認、(3) ghidraRun.cmd による GUI 実起動の確認。MCP は見送り（判断記録済み）
 docs/ai/tasks/2026-11-27-r010-heap-dlmalloc-ghidra.md	進行中（原因確定・修正案提示済み）	案 B（kGuestHeapHardLimit / kDefaultGuestHeapEnd を 0x2000000 に）の単独検証 run36、次に案 A（malloc / sys_alloc スタブ解除）単独検証 run37。実装はユーザー判断待ち
