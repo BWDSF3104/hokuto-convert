@@ -51,6 +51,13 @@
 - `scratch\ps2recomp_out_skip\ps2_recompiled_functions.cpp` では `sub_00102FB0` が COP0 TagLo と cache/sync を扱う guest code として生成されている。
 - これは asset request buffer 確保経路に直接影響する可能性がある。asset wrapper 差し替え実験と同時ではなく、単独 diff として `sub_00102FB0` の skip 版置換実験を検討する。
 
+## 2026-11-27 追加: memory card state check 内の `sub_001105C0` も stub 化されている
+
+- `sub_0029E940` は `func_1105C0` を呼び、返り値 `-0x79`, `-0x78`, `-0x65`, `0` を state 値へ変換する memory card state check 候補。
+- 現行 scratch generated では `sub_001105C0` が `ps2_stubs::sceMcInit` へ置換されており、stub は memory card root を作って `0` を返す。
+- `scratch\ps2recomp_out_skip\ps2_recompiled_functions.cpp` では `sub_001105C0` が `0x2C7DCC` などの状態を読み、`func_102760` 等を経由する複雑な memory card init 候補として生成されている。
+- run58 / run59 で memory card syscall 相当は成功しているため、この stub が即 blocker とは限らない。ただしタイトル画面前の state check が stub 値に依存している可能性があり、dynamic entry が詰まった場合は `sub_001105C0` skip 版置換を単独実験として検討する。
+
 ## 次の検証
 
 - `ps2recomp_out_skip` 側で `0x364A48` table へ書き込む producer を grep する。
