@@ -191,6 +191,14 @@ caller: `sub_001CDC80`（`0x1cdcd0`, `0x1cdd14`）、`sub_001CE960`（`0x1cea44`
 - `func_100C10` は `func_100400`, `func_102BF0`, `func_102C80` を使い VSync bit を待つ wait helper 候補。
 - retry loop 離脱後の `func_28FAA0` 経路が VSync wait に入り、record manager 生成待ちと混同しないようにする。
 
+## 2026-11-27 追加: run57 で record manager 生成と pump 完了の動的証拠
+
+- `scratch\r004_gen_diag15_run57.log` で `[r010:mgr-create] source=0x1231d4 mgrBefore=0x0` を確認。
+- 直後の `[r010:rec-init]` 4 件は `a0=0xac8ce0/0xac8dcc/0xac8eb8/0xac8fa4`, `mgr=0xac88e0` で、manager pointer が NULL ではない。
+- `[r010:walk]` も `pool=0xac88e0`, `ptr=0xac88e0/0xac89cc/0xac8ab8` を返し、旧 run27 の `pool=0x0` による `idx=0` 循環とは異なる。
+- `[r010:pump-body]` は `produce=1 consume=1` まで進み、completion callback flag も `1` を確認。
+- したがって run57 時点では「record manager NULL による chain walk 循環」は再現していない。現在の停止は dynamic entry 未登録 `pc=0x2a4670` であり、KI-13 の直接原因は解消または回避されている可能性が高い。heap 確保失敗そのものが完全に解消したかは `alloc_fails=0` / `heap_guards=0` の証拠から強く示唆されるが、manager 生成の全経路が安定したかは run58 以降で確認する。
+
 ## 次の調査候補
 
 - `sub_0011F210` の確保失敗条件を docs/static で特定し、heap 制御 block（`0x310000-0x7724` = `0x3088DC`、`0x310000-0x7714` = `0x3088EC`）の初期化元を特定する。
