@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（run48 dispatch-entry runtime確認完了・scratch revert済み）
+**Status**: 進行中（run51 dynamic entry未登録原因確定・scratch revert済み）
 **Date**: 2026-11-26
-**Next Action**: sub_002A45D0 object dispatch blockの静的状態遷移を追跡
+**Next Action**: generated register_functions.cppの0x2a46b0登録実験準備
 
 ## 意図 / 背景
 
@@ -491,6 +491,12 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - 次の診断として、tick log 内で `pc=0x2a46b0` のときに `gp-0x7A78` の object pointer と `object+0x10` の `+8/+C/+14` をログする `[r004:dispatch-tick]` を追加した。build: `r004_gen_diag8_build`、vendor diff: `scratch\r004_gen_diag8_vendor.diff`。
 - run50 は tick 165480 まで進んだが、`[r004:dispatch-tick]` の 64 サンプルすべてで `gpObj=0x30892C`, `obj=0x30893C`, `+8=0x0`, `+C=0x0`, `+14=0xFFFFFFFF` が不変だった。R010 heap 成功。これは object dispatch block が state 0 へ入ったまま状態を進めていない、または dynamic entry が generated function 内で実行されず scheduler が `pc=0x2a46b0` で停止している可能性を示す。
 - 検証実験として、generated code の `sub_002A45D0` switch に `case 0x2a46b0u: goto label_2a46b0;` を追加し、`0x2a46b0` block 先頭に `label_2a46b0:` を定義した。これにより `dispatchGuestBranch` の dynamic entry が generated function 内へ直接进入できるか確認する。build: `r004_gen_diag9_build`、generated diff: `scratch\r004_gen_diag9_generated.diff`。
+- run51 は tick 28080 まで進み、`[r004:dispatch-tick]` 64 件すべてで `gpObj=0x30892C`, `obj=0x30893C`, `+8=0x0`, `+C=0x0`, `+14=0xFFFFFFFF` が不変だった。集計: `scratch\r004_gen_diag9_run51_summary.txt`。R010 heap 成功。
+- run51 の静的/実行ログ照合で、`case 0x2a46b0u` / `label_2a46b0` 追加だけでは dynamic entry が generated function 内へ入らないことを確認した。原因は function table 登録不足。`register_functions.cpp` には `0x2a4684` と `0x2a46f0` の登録があるが `0x2a46b0` の登録がない。`PS2Runtime::hasFunction(0x2a46b0)` は false になる。
+- `dispatchGuestBranch` は call target に対して `hasFunction(targetPc)` が false だと missing function 扱いにし、既定 policy `ContinueToTarget` では `ctx->pc = targetPc` として `false` を返す。caller 側 generated code は `if (!runtime->dispatchGuestBranch(...)) return;` で抜けるため、`0x2a46b0` の generated switch へは到達しない。
+- `EeScheduler::run()` は実行前に `m_runtime.hasFunction(context.pc)` を検査する。`pc=0x2a46b0` で function table 不在のため `[EeScheduler:missing-target]` を出し、main thread を dormant にする。run51 log の `line 1589` dispatch-entry 直後に `line 1590` `[EeScheduler:missing-target] thread=1 entry=0x100008 branch_pc=0x197474 ra=0x28182c` が出ている。以後の `[run:tick] pc=0x2a46b0` は dormant main thread の stale debug context であり、`0x2a46b0` が実行され続けている証拠ではない。
+- 次の実験予定: generated `register_functions.cpp` の dense table に `0x2a46b0` を `sub_002A45D0_0x2a45d0` として登録する。slot は `0x2a4684` が `430495`、`0x2a46f0` が `430522` であり、`0x2a46b0` は `430506` 相当で未使用。これと `case 0x2a46b0u` / `label_2a46b0` を同時に適用し、`dispatchGuestBranch` が target function を直接呼び出せるか確認する。必要なら `label_2a46f0`, `label_2a4758`, `label_2a4880` に state 遷移診断を追加する。
+- run51 実験後、scratch を baseline へ復元した。generated file は `scratch\r010_baseline_runner_generated\ps2_recompiled_functions.cpp` から復元し、caseB constants と `[r004:dispatch-entry]` / `[r004:dispatch-tick]` 診断を削除し、baseline executable を `scratch\r010_baseline_ps2EntryRunner.exe` から `scratch\build\PS2Recomp\ps2xRuntime\Release\ps2EntryRunner.exe` へ戻した。vendor diff 記録: `scratch\r004_gen_diag9_vendor.diff`。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
