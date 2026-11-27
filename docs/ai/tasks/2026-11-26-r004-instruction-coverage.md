@@ -520,6 +520,7 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
   - `0x144930` -> `sub_001448E0_0x1448e0`, slot `70218`
   - `0x144840` -> `sub_001447F0_0x1447f0`, slot `70158`
   - `0x145CB0` -> `sub_001459D0_0x1459d0`, slot `71466` (登録済み)
+- 合間作業候補の素早い一覧化: `python tools\analysis\gap_work_probe.py` または `/gap-work` を使う。進行中 task、実行中 build/run、open known-issues、task file の未解決候補を一覧する。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
