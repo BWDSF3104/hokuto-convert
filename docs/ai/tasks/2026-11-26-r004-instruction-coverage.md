@@ -191,7 +191,8 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `sub_00292DA0` は同時に `lui $a1, 0x32` / `addiu $a1, -0x5180` で `0x31AE80` を作り、`sll $s0, $t0, 4` で `count * 16` を計算し、`0x31AE80 + count*16` へ float / u16 / byte などの entry payload を書く。`0x317000` の index は `0x31AE80` 側の 16-byte entry を指す可能性が高い。STRONGLY_SUPPORTED。
 - `python tools\analysis\r006_dump_func_disasm.py sub_00291E80` で sort 後の entry 処理を確認。`sub_00291F90` は `0x317000 + i*8` の先頭 u32 を読み、`sll $v1, $v1, 4` で 16 倍して `0x31AE80` base に加え、`jal func_291E80` を呼ぶ。`sub_00291E80` は entry `+4` / `+6` の u16 を読み、`gp-0x795C` base の別テーブルを参照し、entry 先頭を 0 にして `func_290FA0` を呼ぶ。これは sort 後の index indirect table 処理として整合する。CONFIRMED。
 - `python tools\analysis\r006_callers.py func_292DA0 func_2661F0 func_152F30` で entry 追加経路を確認。direct chain は `sub_00152F30 -> sub_002661F0 -> sub_00292DA0` である。`sub_002661F0` は `0x26634c` で `jal func_292DA0` を呼び、`$a0 = $sp + 0x10`、`$a1` に object 内の count、`$a2 = 0x40` を渡す。`sub_00292DA0` はこの追加件数に応じて `0x317000` / `0x31AE80` / global count を更新する。
-- 現在の解釈更新: `sub_00291F90` の dynamic entry 問題は、`0x317000` 自体が jump table ではなく `{index, float}` の sort 用 index table として説明できる。`sub_0011B860` の `jalr $s7` は comparator dispatch、`sub_00291F90` の `lw $v1, 0x0($s0)` は index table 読み取り、`sub_00291E80` は index 経由の entry 処理である。残る未解決は、`0x317000` / `0x31AE80` の実行時内容、最大 entry 数、`sub_002661F0` の上位 caller がどのゲーム状態から entry を追加するかである。runtime 変更は行わない。
+- `0x317000` table の最大 entry 数は静的に 2000 と確定できる。`0x31AE80 - 0x317000 = 0x3E80 = 16000` bytes であり、entry size 8 なら 2000 entries。`sub_00291F90` の `slti $v0, $a1, 0x7D0` も 2000 上限と一致する。CONFIRMED。
+- 現在の解釈更新: `sub_00291F90` の dynamic entry 問題は、`0x317000` 自体が jump table ではなく `{index, float}` の sort 用 index table として説明できる。`sub_0011B860` の `jalr $s7` は comparator dispatch、`sub_00291F90` の `lw $v1, 0x0($s0)` は index table 読み取り、`sub_00291E80` は index 経由の entry 処理である。残る未解決は、`0x317000` / `0x31AE80` の実行時内容と、`sub_002661F0` の上位 caller がどのゲーム状態から entry を追加するかである。runtime 変更は行わない。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
@@ -390,6 +391,7 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `python tools\analysis\r006_dump_func_disasm.py sub_00291F90 sub_002920F0 sub_00292DA0 sub_002661F0 sub_00291E80` を実行。合格: `scratch\r006_dump_func_disasm.txt` に `$a1 = lw $a1, -0x7960($gp)`、counter reset、counter increment、`0x317000 + count*8` 書込、`0x31AE80 + count*16` payload 書込、sort 後 entry 処理を保存。失敗点: 実行時 table 内容と最大 entry 数は未確定。
 - `python tools\analysis\r006_callers.py func_292DA0 func_2661F0 func_152F30` を実行。合格: `scratch\r006_callers.txt` に `sub_00152F30 -> sub_002661F0 -> sub_00292DA0` の direct chain を保存。失敗点: `sub_00152F30` の上位 caller とゲーム状態は未特定。
 - `python tools\analysis\r006\hk_elf_ref_lookup.py --vaddr 0x2F86A0 --out scratch\hk_elf_2f86a0_refs.txt` を実行。合格: `refs to 0x002f86a0: count=1` を保存。失敗点: data pointer 1 件の意味と初期値は未確定。
+- `0x317000` / `0x31AE80` の address gap と `sub_00291F90` の `slti $v0, $a1, 0x7D0` を照合。合格: `0x31AE80 - 0x317000 = 0x3E80 = 16000` bytes、entry size 8 で最大 2000 entries、cap `0x7D0` と一致。失敗点: 実行時に 2000 まで埋まるかは未観測。
 - 未実施: PCSX2 との L3 比較、callback invocation queue から `sub_00297FE0` へ入る直接ログ取得、残存 `Return target=0x0` の本来 return target 特定、invalid 0xFF path の本来の意味確定。
 
 ## 完了時 Memory Bank 操作
