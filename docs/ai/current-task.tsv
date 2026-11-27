@@ -1,6 +1,6 @@
 task_file	status	next_action
 docs/ai/tasks/2026-11-26-hokuto-research-phase.md	進行中（R010案B単独成功・案A単独失敗・B+A失敗。R004 gp実測訂正）	次: R004 task queue dynamic write観測結果を解析。R010は案B最小実装の副作用レビューと正式採用判断を整理。隔離検証は実施済み、mainline統合は未実施
 docs/ai/tasks/2026-11-26-r003-elf-analysis.md	進行中（syscall 168 sites 照合済み。-0x54 は PS2Recomp dispatcher 未対応として known issue に記録）	次: -0x54 の runtime 観測条件を KI-20261126-10 に記録済み。静的解決は保留し、R004 の object callback 初期化元 / dynamic entry 供給元を追跡。runtime 変更は行わない
-docs/ai/tasks/2026-11-26-r004-instruction-coverage.md	進行中（run61集計完了/run62 0x283950登録準備）	run62 scratch差分適用とbackground_build起動
+docs/ai/tasks/2026-11-26-r004-instruction-coverage.md	進行中（run62ビルド起動）	bg-build-notify後にrun62 runner起動と0x283950到達確認
 docs/ai/tasks/2026-11-26-ghidra-ee-analysis-env.md	進行中	導入と headless 解析は完了。残検証: (1) Ghidra が分割した 1,606 関数境界と PS2Recomp の連続区間のどちらが正しいかの命令列照合、(2) MMI / VU0 マクロのデコンパイル意味論の正誤確認、(3) ghidraRun.cmd による GUI 実起動の確認。MCP は見送り（判断記録済み）
 docs/ai/tasks/2026-11-27-r010-heap-dlmalloc-ghidra.md	進行中（案B副作用レビュー・run40/run42 heap成功とmargin実測・正式採用未決定）	次: Phase06/GGPO確保量を実測するためheap使用量/callback top/alloc-fail/guardの診断追加条件を具体化する

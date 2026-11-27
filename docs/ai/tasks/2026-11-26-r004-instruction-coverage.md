@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（run61集計完了/run62 0x283950登録準備）
+**Status**: 進行中（run62ビルド起動）
 **Date**: 2026-11-26
-**Next Action**: run62 scratch差分適用とbackground_build起動
+**Next Action**: bg-build-notify後にrun62 runner起動と0x283950到達確認
 
 ## 意図 / 背景
 
