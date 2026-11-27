@@ -34,6 +34,12 @@ R010 の record manager 生成で `func_11F210(0x3E0, 0x20)` が失敗する。a
 - 移植側上限（KI-20261126-14）が直接確保の上限として効く。実機 32 MB 前提の確保要求は移植側で成立しない。
 - 観測手法の制約: `dispatchGuestBranch` 経由でない直接呼び出しは診断ログに出ない。不在を根拠にする場合は生成コードで dispatch 経由であることを先に確認する必要がある。
 
+## 静的 helper 追記（2026-11-27）
+
+- ゲスト `sbrk` 候補 `func_102E60` は global `0x2C4B0C` を読み、`func_102740` 経由で syscall `$v1=0x3E` / `$v1=0x3F` を呼ぶ。
+- `func_11C270` は `0x39B09C` を経由して `func_102E60` を呼ぶ heap/file request helper 候補。
+- `func_11A7C0` / `func_11A818` は `gp-0x79D0`, `gp-0x79CC` を使い `func_103230`, `func_10C9A0`, `func_10C9F0` を呼ぶ lock/heap helper 候補。dlmalloc の lock 経路を追う場合はこの group から見る。
+
 ## 未確定
 
 - 上限だけを 0x2000000 に上げた場合の成否（案 B 単独検証）: 隔離検証 run36 で解消を確認。詳細は `docs/ai/decisions/2026-11-27-r010-malloc-stub-guest-heap-ceiling.md` §10。正式採用は未決定。
