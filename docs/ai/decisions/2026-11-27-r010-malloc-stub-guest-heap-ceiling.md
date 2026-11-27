@@ -372,3 +372,11 @@ sub_00123020:0x1231d4 → sub_001CEC50
 - 観測: `[guestMalloc:target-candidate] addr=0x8cb140 size=0x1700040 heapEnd=0x1fcb180`、`[r010:dl-return] source=0x119a04 v0=0x8cb140`、`[r010:mgr-create] source=0x1231d4 mgrBefore=0x0`、`[r010:alloc-fail]` 0 件、`[r010:heap-guard]` 0 件、callback floor `0x1f00000`、reserve 後 top `0x1fdc000` / `0x1fd8000`。
 - ただし R004 object field 診断対象は `dispatchGuestBranch` 経由で 0 件。case B heap 成功だけでは object callback / task dispatch 経路が観測窓に入ることを意味しない。
 - 案 B の boot 初期 heap 安全性は run36 / run40 / run42 で再現。Phase 06 / GGPO 確保量と guard 挙動は未確認のまま。
+
+### run42 / run40 heap margin 実測
+
+- 集計スクリプト: `docs\ai\tmp\r010_heap_log_summary.py`。出力: `scratch\r010_run42_heap_summary.txt`。
+- run42: `max_tick=33240`、`target_candidates=1`、`dl_returns=1`、`callback_reserves=2`、`alloc_fails=0`、`heap_guards=0`。
+- run40: `max_tick=9240`、`target_candidates=1`、`dl_returns=1`、`callback_reserves=2`、`alloc_fails=0`、`heap_guards=0`。
+- 両 run で heap 終端最大は `0x1fcb180`、callback reserve 後の top 最小は `0x1fd8000`。callback top から見た heap 終端までの余裕は `0x1fd8000 - 0x1fcb180 = 0xce80`。hard limit `0x2000000` から見た heap 終端までの余裕は `0x2000000 - 0x1fcb180 = 0x34e80`。
+- したがって Phase 06 / GGPO 用の追加確保を boot 初期窓だけで判断するなら、最低限 `0xce80` 以上の追加確保が callback top と競合するか、`0x34e80` 以内で hard limit に収まるかを観測する必要がある。追加 callback reserve が発生する場合は callback top がさらに下がるため、`[callback-stack:reserve]` の `newTop` 最小値を同時に記録する。

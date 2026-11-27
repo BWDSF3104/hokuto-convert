@@ -1,7 +1,7 @@
 # R010 heap 確保失敗の dlmalloc / Ghidra 解析
 
-**Status**: 進行中（案B副作用レビュー・run40/run42 heap成功確認・正式採用未決定）
-**Next Action**: 次: Phase06/GGPO確保量とguard挙動のruntime観測条件を具体化する
+**Status**: 進行中（案B副作用レビュー・run40/run42 heap成功とmargin実測・正式採用未決定）
+**Next Action**: 次: Phase06/GGPO確保量を実測するためheap使用量/callback top/alloc-fail/guardの診断追加条件を具体化する
 **Date**: 2026-11-27
 
 ## 意図 / 背景
