@@ -174,6 +174,11 @@ caller: `sub_001CDC80`（`0x1cdcd0`, `0x1cdd14`）、`sub_001CE960`（`0x1cea44`
 - `func_27F5D0` は `gp-0x7AA8 = 1` を書く completion callback 候補。
 - これは KI-13 内で以前から追跡している retry loop 離脱条件と同じ flag を使う。dynamic entry 登録で request handler へ到達した後は、この flag が 1 になる経路と record manager 生成の順序を突き合わせる。
 
+## 2026-11-27 追加: pump callback helper 静的保存
+
+- `scratch\r004_pump_callback_helpers_disasm.txt` に `func_29C340`, `func_29C4C0`, `func_29D7B0`, `func_29D7D0` の disasm を保存。
+- `func_29C340` は request id `1..0x24` を `0x3645BC` descriptor table で検査し、`0x364A70 + gp-0x78D4*124` entry へ callback/args を登録し、`SignalSema` 相当 `func_102780` を呼ぶ completion callback 登録候補。
+
 ## 次の調査候補
 
 - `sub_0011F210` の確保失敗条件を docs/static で特定し、heap 制御 block（`0x310000-0x7724` = `0x3088DC`、`0x310000-0x7714` = `0x3088EC`）の初期化元を特定する。
