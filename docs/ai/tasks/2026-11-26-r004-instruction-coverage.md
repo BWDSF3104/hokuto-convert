@@ -489,6 +489,8 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - task queue global `gp-0x7CC4` / `gp-0x7CC0` への write は generated code 上で `sub_00123A30` 内のみ。`sub_00123A30` は dequeue 側であり、enqueue 元は未特定。初期化 write と enqueue を混同しないため、次は task node の `+0x10` / `+0x0C` を設定する供給元を追う。
 - run49 は tick 22800 到達後に停止した。集計: `scratch\r004_gen_diag7_run49_summary.txt`。R010 heap 成功。`[r004:dispatch-entry]` は 1 件だけで、`pc=0x2a46b0` が tick 末尾まで継続した。dynamic entry 後の状態遷移は `dispatchGuestBranch` を経由していない可能性が高い。
 - 次の診断として、tick log 内で `pc=0x2a46b0` のときに `gp-0x7A78` の object pointer と `object+0x10` の `+8/+C/+14` をログする `[r004:dispatch-tick]` を追加した。build: `r004_gen_diag8_build`、vendor diff: `scratch\r004_gen_diag8_vendor.diff`。
+- run50 は tick 165480 まで進んだが、`[r004:dispatch-tick]` の 64 サンプルすべてで `gpObj=0x30892C`, `obj=0x30893C`, `+8=0x0`, `+C=0x0`, `+14=0xFFFFFFFF` が不変だった。R010 heap 成功。これは object dispatch block が state 0 へ入ったまま状態を進めていない、または dynamic entry が generated function 内で実行されず scheduler が `pc=0x2a46b0` で停止している可能性を示す。
+- 検証実験として、generated code の `sub_002A45D0` switch に `case 0x2a46b0u: goto label_2a46b0;` を追加し、`0x2a46b0` block 先頭に `label_2a46b0:` を定義した。これにより `dispatchGuestBranch` の dynamic entry が generated function 内へ直接进入できるか確認する。build: `r004_gen_diag9_build`、generated diff: `scratch\r004_gen_diag9_generated.diff`。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
