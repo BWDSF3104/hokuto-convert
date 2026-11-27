@@ -547,6 +547,7 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - DMA lower helper disasm を `scratch\r004_dma_lower_helpers_disasm.txt` に保存。`func_149770` は `gp-0x7C10` / `gp-0x7C14` の DMA context を進め、`func_29ADE0`, `func_29AB80`, `func_29B0C0`, `func_29B090` を呼ぶ DMA pump 候補。`gp-0x7C14` の `+0x220` flags, `+0xD` channel/state byte, `+0x10` / `+0x14` / `+0x1C` transfer fields を参照する。
 - `func_149B40` は `func_14A030`, `func_149F30`, `func_149C60` / `func_149CC0` を組み合わせて submit 成否を or する DMA submit helper 候補。DMA 解析は `gp-0x7BC0`, `gp-0x7C10`, `gp-0x7C14`, `gp-0x7C20` 周辺を優先して追うべき。
 - DMA submit internals disasm を `scratch\r004_dma_submit_internals_disasm.txt` に保存。`func_149C60` / `func_149CC0` は `gp-0x7C20` の DMA channel table から entry を選び、flags bit 2 を検査し、`func_29B0C0`, `func_29ADE0`, `func_29ACB0` などを呼ぶ submit 候補。DMA channel entry は `gp-0x7C20 + index*156` 風の layout で、`+0x220` flags, `+0xD` state, `+0x10` / `+0x14` / `+0x1C` transfer fields を持つ候補。
+- `func_149F30` は DMA channel entry の state byte を increment し、`-0x210`, `-0x20C`, `-0x204` へ args を書く submit 候補。`func_14A030` は `func_149A40` を呼んで flags を clear し、state byte と transfer fields を 0 に戻す reset/cancel 候補。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
