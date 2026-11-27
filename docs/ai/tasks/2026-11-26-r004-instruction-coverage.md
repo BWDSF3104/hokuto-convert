@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（run55 0x145550登録runner起動）
+**Status**: 進行中（run55 0x144f50未登録判明・run56準備完了）
 **Date**: 2026-11-26
-**Next Action**: bg-build-notify/watch通知後にrun55ログ集計とmissing target追跡
+**Next Action**: run56ビルド起動と0x144f50登録後のmissing target追跡
 
 ## 意図 / 背景
 
@@ -554,6 +554,8 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - run54 の次の missing target は `0x145550` 候補。log line 1793 の `[EeScheduler:missing-target]` は `branch_pc=0x1447b4`, `ra=0x1447e4` を示し、last tick pc は `0x145550`。`sub_00144780` は `0x1447dc` で `0x2C8DB0 + (record+0x10)*4` table から handler を load して `jalr` するため、`0x145550` 未登録が原因候補。
 - run55 準備: scratch に `0x145550` 登録 `g_ps2RecompiledFunctionTable[70994] = sub_001454E0_0x1454e0; // 0x145550`、generated `case 0x145550u: goto label_145550;`、`label_145550:` を追加済み。`0x2a46b0` と `0x145750` 登録も維持。差分は `scratch\r004_gen_diag13_vendor.diff` と `scratch\r004_gen_diag13_generated.diff`。監視宣言は `scratch\r004_gen_diag13_run55.watch.json`。
 - `sub_001454E0` disasm を `scratch\r004_sub_1454E0_disasm.txt` に保存。`0x145550` block は request object の `+6`, `+C`, `+20`, `+1C`, `+A` を読み、`func_147660`, `func_145E60`, `func_145E90`, `func_1CB270`, `func_1CAC20`, `func_1B2550`, `func_144780`, `func_147D00`, `func_1467B0`, `func_145E10`, `func_1B2430` を呼ぶ request handler 候補。`0x145550` 登録後は DMA/request 経路へ進む可能性が高い。
+- run55 集計: `scratch\r004_gen_diag13_run55_summary.txt`。`max_tick=33240`, `dispatch_entries=7`, `scheduler_missing_targets=1`, R010 heap 成功。dispatch entry targets は `0x2a46b0` 6 件, `0x145750` 1 件。`0x145550` 登録後は last tick pc が `0x144f50` へ進み、missing target は `branch_pc=0x1447b4`, `ra=0x1447e4`。次の missing target は `0x144f50` 候補。
+- run56 準備: scratch に `0x144f50` 登録 `g_ps2RecompiledFunctionTable[70610] = sub_00144F00_0x144f00; // 0x144f50`、generated `case 0x144f50u: goto label_144f50;`、`label_144f50:` を追加済み。`0x2a46b0`, `0x145750`, `0x145550` 登録も維持。diagnostic 対象に `0x145550` と `0x144f50` を追加。差分は `scratch\r004_gen_diag14_vendor.diff` と `scratch\r004_gen_diag14_generated.diff`。監視宣言は `scratch\r004_gen_diag14_run56.watch.json`。
 - request handler helper disasm を `scratch\r004_request_handler_helpers_disasm.txt` に保存。`func_145E60` は `gp-0x7C4C` getter、`func_145E90` は `gp-0x7C50` setter、`func_1CB270` は `gp-0x7E80` getter、`func_1CAC20` は `gp-0x7BC0` table から entry を選び `func_149FC0` へ tail call する helper 候補。
 - request handler helper2 disasm を `scratch\r004_request_handler_helpers2_disasm.txt` に保存。`func_145E10` は request object の `+4`, `+6`, `+A`, `+C`, `+10`, `+14`, `+1C`, `+20` をコピーする helper 候補。`func_1467B0` は request slot を確保し `+8=9`, `+18`, `+24`, `+28`, `+2C` を書いて submit する候補。`func_147D00` は object `+4` に加算して `func_11F210` へ tail call する helper 候補。`func_1B2430` は object を alloc して `+14` を decrement する helper 候補。
 - object alloc helper disasm を `scratch\r004_object_alloc_helpers_disasm.txt` に保存。`func_11F210` は `gp-0x7CE8`, `gp-0x7CF0`, `gp-0x7714`, `gp-0x7724` などの allocator state を使い、0x20 byte block を分割/連結する allocator 候補。`func_1B2550`, `func_1B22A0`, `func_1B2290` も object/request 確保系の helper 候補。
