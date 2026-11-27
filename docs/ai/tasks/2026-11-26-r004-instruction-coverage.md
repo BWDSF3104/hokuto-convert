@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（run59ビルド起動）
+**Status**: 進行中（run59 runner起動）
 **Date**: 2026-11-26
-**Next Action**: bg-build-notify後にrun59 runner起動と0x29fe20到達確認
+**Next Action**: bg-build-notify/watch通知後にrun59ログ集計と0x29fe20到達確認
 
 ## 意図 / 背景
 
@@ -597,6 +597,7 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `sub_0029EBD0` の直接 target を抽出。結果は `scratch\r004_sub_29EBD0_targets.txt`。21 unique target はすべて登録済み。この関数は scene handler table の一部入口を含む親関数で、`0x2A2D20`, `0x2A0BE0`, `0x2A2FD0`, `0x2A3020`, `0x2A2220`, `0x2A21D0`, `0x2A23C0`, `0x2A0CD0` などを呼ぶ。
 - `sub_002A2D20`, `sub_002A0BE0`, `sub_002A2FD0` の直接 target を抽出。結果は `scratch\r004_sub_2A2D20_targets.txt`, `scratch\r004_sub_2A0BE0_targets.txt`, `scratch\r004_sub_2A2FD0_targets.txt`。`0x29E1E0`, `0x29E2F0`, `0x2A2C80` は登録済み。`sub_002A2FD0` は dispatch target 0 件の small helper 候補。
 - `sub_002A05D0` の直接 target を抽出。結果は `scratch\r004_sub_2A05D0_targets.txt`。`0x29E2F0`, `0x2A2C80`, `0x29E850` は登録済み。scene handler table の `0x2A06A0` はこの関数内の alias 入口。
+- run59 ビルド完了確認: `r004_gen_diag17_build` status `exit:0`, elapsed `21分1秒`。log 末尾は `ps2EntryRunner.vcxproj -> ...ps2EntryRunner.exe`。warning は `LNK4006` CloseWindow/ShowCursor と `LNK4088` /FORCE 生成警告。成果物 `scratch\build\PS2Recomp\ps2xRuntime\Release\ps2EntryRunner.exe` は size `56311808`, LastWriteTime `2026/11/28 1:53:02`。run59 runner は `r004_gen_diag17_run59` pid `12752` で起動した。
 - request handler callee disasm を `scratch\r004_request_handler_callees_disasm.txt` に保存。`func_120190` / `func_1201A0` / `func_145FC0` は global `0x30896C`, `0x308968`, `0x30BA34` を返す getter 候補。`func_25EDD0` は `func_25EE10` 経由で size 差分を算出する helper 候補。`func_25F230` は object magic `0x48584554`, flags, list を walk して link を更新する object graph helper 候補。
 - request handler callee2 disasm を `scratch\r004_request_handler_callees2_disasm.txt` に保存。`func_11EB20` は `func_11A548` memcpy wrapper 候補。`func_25EE10` は `func_25EE70` 経由で object size/offset を算出する helper 候補。`func_263270` は global `0x314AE4` の DMA/request block に args を書き、busy bit `0x8000` を検査して submit する helper 候補。
 - memcpy size helper disasm を `scratch\r004_memcpy_size_helpers_disasm.txt` に保存。`func_11A548` は 16 byte / 8 byte / byte 単位でコピーする memcpy 候補。`func_25EE70` は `func_25EF30` 経由で object size/offset を算出し、flag bit `0x8000` に応じて object `+4` offset を加える helper 候補。
