@@ -542,6 +542,7 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - fallback helper disasm を `scratch\r004_fallback_helpers_disasm.txt` に保存。`func_146920` は object/request 風の buffer に `+0`, `+4`, `+10`, `+A`, `+C`, `+14` などを書き、`func_146880` 経由で handler `0x146A50` を使う候補。`func_2815C0` は `0x2E4AFC + a0*4` から target を load して `jalr` する dynamic dispatch 候補で、`a1` に stack buffer への pointer を渡す。
 - request helper disasm を `scratch\r004_request_helpers_disasm.txt` に保存。`func_146880` は request object に `+8=9`, `+A=0`, `+18`, `+24`, `+28`, `+2C` を書き、global `0x30B7C0` が 1 のとき `func_146AC0` / `func_146A90` を呼ぶ候補。`func_146A50` は `gp-0x7C60` を load して `jalr` する dynamic entry 候補。
 - request queue helper disasm を `scratch\r004_request_queue_helpers_disasm.txt` に保存。`func_146A90` は request pointer を global `0x30B7C8` に保存し、request `+8` に bit 4 を立てて `func_1CB050` へ tail call する候補。`func_146AC0` は `func_1CB040` と global `0x30B7C8` を見て submit 可否を返す候補。`func_146B10` は request slot を scan して空き slot index を返し、global `0x30B7C0` を increment する候補。
+- DMA submit helper disasm を `scratch\r004_dma_submit_helpers_disasm.txt` に保存。`func_1CB040` は `gp-0x7E80` を `$a0` にして `func_1CAC70` へ tail call する wrapper 候補。`func_1CB050` は size/alignment を調整し、`gp-0x7E80` を使って `func_1CAC90` / `func_1CAC10` を呼ぶ submit 候補。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
