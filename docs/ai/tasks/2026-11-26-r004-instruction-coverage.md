@@ -573,6 +573,7 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - heap expand helper disasm を `scratch\r004_heap_expand_helpers_disasm.txt` に保存。`func_102740` は syscall `$v1=0x3E` / `$v1=0x3F` を呼ぶ heap syscall wrapper 候補。`func_1188A8` は `gp-0x7E38` の file system state から callback list を walk し、`gp-0x7E38+0x3C` callback を呼ぶ error/callback helper 候補。
 - error callback disasm を `scratch\r004_error_callback_disasm.txt` に保存。`func_100218` は `func_10D058` へ tail call する wrapper 候補。
 - error handler disasm を `scratch\r004_error_handler_disasm.txt` に保存。`func_10D058` は `func_10CF98` 経由で `func_102380` へ tail call する error handler 候補。別 block は path `0x2F15B0` で `func_10CE80` を呼び、global `0x2C4F58` を進めて `func_102B80` へ tail call する error/report helper 候補。
+- error syscall helper disasm を `scratch\r004_error_syscall_helpers_disasm.txt` に保存。`func_10CE80` は global `0x2C4F58` の buffer に args を encode し、`func_10CE70`, `func_10CE30`, `func_11C768` を呼ぶ syscall arg pack helper 候補。`func_10CF98` は `func_10C400` wrapper と `func_10CE80` 経由で `func_1023B0` / `func_1023A0` を呼ぶ syscall dispatch helper 候補。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
