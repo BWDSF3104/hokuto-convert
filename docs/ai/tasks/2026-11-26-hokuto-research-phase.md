@@ -1,8 +1,8 @@
 # 調査フェーズ R001〜R010 実施と実装方式選定
 
-**Status**: 進行中
+**Status**: 進行中（R006 完了範囲を IDX/BIN payload 抽出・PALH/TEXH 形式復元として確定。R010 修正案 A/B/C はユーザー判断待ち。R004/R003 の静的解析を継続）
 **Date**: 2026-11-26
-**Next Action**: R010 heap 失敗は直接原因確定（ゲスト dlmalloc malloc/sys_alloc のホストスタブ化。KI-20261127-15 / decisions/2026-11-27-r010-malloc-stub-guest-heap-ceiling.md）。修正案 A/B/C はユーザー判断待ちで実行しない。KI-20261126-08 は Return target=0x0 の正常 sentinel として解決済みで blocker ではない。現行の能動工程は R006: EE 側 RPC 要求発行から IOP 側処理・hk_i.idx / FARC 実データ取得・payload 解釈までの経路解析（GIBM 構造、PALH/TEXH 仕様）。R004 jump table / dynamic entry と R003 -0x54 は docs/static で継続。実装は明示的な開始指示まで行わない
+**Next Action**: 次: R004 の dynamic entry / jump table 静的解析を優先し、R003 syscall -0x54 の根拠付き解析を docs/static で進める。R006 の GIBM asset ID / consumer path は runtime 観測が必要として保留
 
 ## 意図 / 背景
 
@@ -19,7 +19,7 @@
 | R003 | `2026-11-26-r003-elf-analysis.md` | 進行中（ELF 実測・syscall 未解決） | 必須 |
 | R004 | `2026-11-26-r004-instruction-coverage.md` | 進行中（L1 完了・L2/L3 未実施） | 必須 |
 | R005 | `2026-11-26-r005-pcsx2-debug-bridge.md` | 完了（設計） | 実測は必須 |
-| R006 | `2026-11-26-r006-asset-formats.md` | 進行中（FARC/PALH/TEXH/VAGp sample 解析済み） | 必須 |
+| R006 | `2026-11-26-r006-asset-formats.md` | 完了（IDX/BIN からの payload 抽出・PALH/TEXH 形式復元。GIBM asset ID / consumer path は残課題） | 必須 |
 | R007 | `2026-11-26-r007-atomiswave-comparison.md` | 完了（文献） | 不要 |
 | R008 | `2026-11-26-r008-hd-patch-analysis.md` | 完了（公開情報） | 不要 |
 | R009 | `2026-11-26-r009-ggpo-determinism.md` | 完了（要件・リスク） | 試験は必須 |
@@ -42,8 +42,8 @@
 ## Verification
 
 - 各 R タスクファイルの Verification セクションに根拠（取得した一次情報 URL・未実施項目）を記録済み。
-- ISO 実測系: R002 完了、R003 一部完了、R004 L1 完了、R006 FARC/PALH/TEXH/VAGp sample 解析完了。
-- 未完了: R003 SCE call/syscall 番号、R004 L2/L3 と unresolved JR/JALR 解決、R006 完全抽出仕様、PCSX2 実環境（R005/R009）、パッチファイル実測（R008）。
+- ISO 実測系: R002 完了、R003 一部完了、R004 L1 完了、R006 完了（IDX/BIN からの payload 抽出・PALH/TEXH 形式復元）。
+- 未完了: R003 SCE call/syscall 番号、R004 L2/L3 と unresolved JR/JALR 解決、R006 の GIBM asset ID / consumer path・PALH/TEXH の GS 配置・runtime asset ID 参照元、PCSX2 実環境（R005/R009）、パッチファイル実測（R008）。
 
 ## 完了時 Memory Bank 操作
 

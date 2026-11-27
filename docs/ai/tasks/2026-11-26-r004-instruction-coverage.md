@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中
+**Status**: 進行中（L1 完了・docs/static blocker 整理済み。dynamic entry / jump table の残課題を優先）
 **Date**: 2026-11-26
-**Next Action**: R004 docs/static blocker 整理済み。sub_002C5250 / func_0741E8 / JALR dispatch は docs/static で説明可能。次は R006 asset dynamic entry / CD invalid path blocker 評価へ移動。runtime syscall override 反映は実装開始指示まで保留。
+**Next Action**: 次: unresolved JR/JALR と jump table 構造の docs/static 解析を進め、Ghidra 生成コードの参照関係から dynamic entry 候補を根拠付きで分類する。runtime 変更は行わない
 
 ## 意図 / 背景
 
