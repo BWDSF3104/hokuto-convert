@@ -141,3 +141,55 @@ sub_00123020:0x1231d4 → sub_001CEC50
 - 未確認: 要求 1 / 2 以外の `guestMalloc` 呼び出し（`calloc` 系スタブや他の確保）が同一プールから先に領域を消費していた可能性。その場合不足量は `0xCB180` より大きい。**`0xCB180` は下限**。
 - 未確認: memalign の `+0x40` が常に一定か（alignment 依存）。`[r010:arena]` の align が 0x20 以外の経路があれば `nb` が増える。
 - したがって「0x2000000 で収まる」も上記の未確認点が同じ方向にずれた場合は成立しない。案 B の検証では移植側のブロック状態（`m_guestHeapBlocks` の内容と `allocEnd`）を実測して `0xCB180` / `0x34E80` を実測値へ置き換える必要がある。
+
+## 10. 隔離検証 run36（案 B 単独・2026-11-27）
+
+**実験状態**: scratch 内 PS2Recomp だけを一時的に変更し、実行後に baseline へ復元した。本流の git 追跡ファイルは変更していない。
+
+### 基準状態
+
+- baseline executable: `scratch\r010_baseline_ps2EntryRunner.exe`、56,301,056 bytes、2026-11-27 1:49:48。
+- baseline vendor diff: `scratch\r010_baseline_heap_constants.diff`。
+- baseline 定数: `kGuestHeapHardLimit = 0x01F00000`、`SetupHeap` / `EndOfHeap` の `kDefaultGuestHeapEnd = 0x01F00000`。
+- callback stack 隔離 patch は baseline で適用済み。
+
+### 実験変更
+
+- `ps2_runtime.cpp`: `kGuestHeapHardLimit` を `0x02000000` に変更。
+- `ps2_runtime.cpp`: async callback stack floor を heap hard limit から分離し、`kAsyncCallbackStackFloorLimit = 0x01F00000` を使用。これがないと `kGuestHeapHardLimit = 0x02000000` が callback floor にも波及し、`excludeAsyncCallbackStackRange` が無効化される。
+- `ps2_runtime.cpp`: `allocateGuestBlockLocked` に `allocEnd > m_asyncCallbackStackTop` を skip する診断 guard を追加。
+- `System.cpp`: `SetupHeap` / `EndOfHeap` の `kDefaultGuestHeapEnd` を `0x02000000` に変更。
+- 実験 diff: `scratch\r010_case_b_vendor.diff`。
+
+### ビルド
+
+- build log: `scratch\build_r010_case_b.log`。
+- 成果物: `scratch\build\PS2Recomp\ps2xRuntime\Release\ps2EntryRunner.exe`、56,301,568 bytes、2026-11-27 10:58:29。
+- error 0 件。既存の `LNK4006` と `LNK4088` のみ。
+
+### 実行結果
+
+- run log: `scratch\ps2EntryRunner_run36_case_b.txt`。
+- `PS2X_CALLBACK_STACK_DIAG=1` で実行。
+- `[callback-stack:init]` は `callbackFloorLimit=0x1f00000 floor=0x1f00000 top=0x2000000`。
+- `[callback-stack:exclude-applied]` は `base=0x1fe0000 end=0x1ff0000 newTop=0x1fe0000 floor=0x1f00000`。
+- `[callback-stack:reserve]` は `oldTop=0x1fe0000 newTop=0x1fdc000 returnedSp=0x1fdfff0` を維持。
+- `[SetupHeap] base=0x39b100 alignedBase=0x39b100 size=0xffffffff runtimeBase=0x39b100 runtimeEnd=0x39b100`。
+- `[r010:arena]` は `size=0x530000` と `size=0x1700000` の両方を観測。
+- `[r010:dlmalloc]` は `nb=0x530040` と `nb=0x1700040` を観測。
+- `[guestMalloc:target-candidate] addr=0x8cb140 size=0x1700040 heapEnd=0x1fcb180` を観測。
+- `[r010:dl-return] source=0x119a04 v0=0x8cb140` を観測。
+- `[r010:alloc-fail]` は 0 件。
+- `[r010:heap-guard]` は 0 件。
+- `[r010:mgr-create] source=0x1231d4 mgrBefore=0x0` を観測。
+- `[run:tick]` は tick 15960 まで継続。
+- `EeScheduler:missing-target` は 1 件。`guest-branch:missing-target` は `Return target=0x0` 系として残る。
+- `gsw=0` / `vif=0` は継続し、描画・IO の完全進行には至っていない。
+
+### 判定
+
+- 案 B 単独は、R010 の 24 MB arena 確保失敗を解消する技術的候補として有効。実測で `0x1700040` 要求が `0x8cb140` を返し、`func_11F210` 失敗を示す `[r010:alloc-fail]` が消え、`[r010:mgr-create]` に到達した。
+- ただし案 B 単独でゲーム boot 完了や対戦到達は確認できていない。R010 の heap 確保失敗は解消したが、次の blocker は callback return target / GS・VU 進行側に残る。
+- `kGuestHeapHardLimit` を単純に `0x2000000` へ上げるだけでは callback stack isolation を壊す。正式採用するなら heap limit と callback floor を分離する必要がある。
+- 実験終了後に scratch vendor の該当変更を baseline へ復元し、baseline executable を `scratch\build\PS2Recomp\ps2xRuntime\Release\ps2EntryRunner.exe` へ戻した。
+- この結果は案 B の採用決定ではなく、案 B 単独検証の成功証拠として扱う。
