@@ -505,6 +505,21 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - run52 の missing target は `sub_00144710` の `0x144764` JALR で、jump table base `0x2C8DB0` の index 1 値 `0x145750` を呼ぼうとして失敗した。`0x145750` は generated `sub_001456A0_0x1456a0` の address range 内にあるが、`register_functions.cpp` に登録されておらず、generated switch にも `case 0x145750u` / `label_145750` がない。run51 の `0x2a46b0` と同じ mid-function dynamic entry 問題。
 - 次の実験予定: `register_functions.cpp` に `g_ps2RecompiledFunctionTable[71122] = sub_001456A0_0x1456a0; // 0x145750` を追加し、generated `sub_001456A0_0x1456a0` に `case 0x145750u: goto label_145750;` と `label_145750:` を追加する。`0x2C8DB0` table の他の target (`0x145550`, `0x1451B0`, `0x1450B0`, `0x144F50`, `0x144E40`, `0x144D30`, `0x144C20`, `0x144B10`, `0x144A00`, `0x144930`, `0x144840`) も未登録候補なので、必要に応じて同じ方式で登録する。
 - run52 実験後、scratch を baseline へ復元した。generated file を baseline へ戻し、`0x2a46b0` 登録と case/label、caseB constants、`[r004:dispatch-entry]` / `[r004:dispatch-tick]` 診断を削除し、baseline executable を復元した。run52 vendor diff: `scratch\r004_gen_diag10_vendor.diff`、generated diff: `scratch\r004_gen_diag10_generated.diff`。
+- runner 実更新間隔の wall-clock 推定: run52 は `progress-target-reached` まで elapsed 9分0秒、progress `31680`。`[run:tick]` は 120 tick ごとなので、約 `31680 / 9 = 3520 tick/分`、1 tick log あたり約 `120 / 3520 = 0.034分 = 2.0秒`。
+- `0x2C8DB0` handler table target の generated function 内包関係を `docs\ai\tmp\r004_map_144710_targets.py` で抽出した。未登録 mid-function target と slot:
+  - `0x145750` -> `sub_001456A0_0x1456a0`, slot `71122` (run53 で追加済み)
+  - `0x145550` -> `sub_001454E0_0x1454e0`, slot `70994`
+  - `0x1451B0` -> `sub_00145170_0x145170`, slot `70762`
+  - `0x1450B0` -> `sub_00145060_0x145060`, slot `70698`
+  - `0x144F50` -> `sub_00144F00_0x144f00`, slot `70610`
+  - `0x144E40` -> `sub_00144DF0_0x144df0`, slot `70542`
+  - `0x144D30` -> `sub_00144CE0_0x144ce0`, slot `70474`
+  - `0x144C20` -> `sub_00144BD0_0x144bd0`, slot `70406`
+  - `0x144B10` -> `sub_00144AC0_0x144ac0`, slot `70338`
+  - `0x144A00` -> `sub_001449C0_0x1449c0`, slot `70270`
+  - `0x144930` -> `sub_001448E0_0x1448e0`, slot `70218`
+  - `0x144840` -> `sub_001447F0_0x1447f0`, slot `70158`
+  - `0x145CB0` -> `sub_001459D0_0x1459d0`, slot `71466` (登録済み)
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
