@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（run44 object dispatch診断準備・caseB heap再適用・build中）
+**Status**: 進行中（run44 object dispatch診断準備・caseB heap再適用・build中・待機中静的追跡完了）
 **Date**: 2026-11-26
-**Next Action**: 次: r004_gen_diag2_build完了後run44を実行し[r004:gen-dispatch]/[r004:gen-obj]を解析
+**Next Action**: r004_gen_diag2_build完了確認後run44を実行し[r004:gen-dispatch]/[r004:gen-obj]を解析
 
 ## 意図 / 背景
 
@@ -370,6 +370,19 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
   - `+8=3` -> `0x2a478c`: `$s1+0xC` から index を取り `0x2E7190 + index*12` 付近の table から `+8` を読み `func_1444D0` を呼ぶ。
   - `+8=4` -> `0x2a47d4`: `$s1+0x14` を `func_146C70` へ渡す。
   - `+8=5` -> `0x2a4864`: `func_1CD000` / `func_120AE0(1)` 後、object `+8` を 0 に戻す。
+
+### run44待機中の静的追跡（build中・2026-11-27）
+
+- 待機対象: `r004_gen_diag2_build`。status: `scratch\r004_gen_diag2_build.status`、log: `scratch\r004_gen_diag2_build.log`。完了条件: statusが `exit:0`、成果物 `scratch\build\PS2Recomp\ps2xRuntime\Release\ps2EntryRunner.exe` が更新されること。
+- 復帰時に確認するファイル: `scratch\r004_gen_diag2_build.status`, `scratch\r004_gen_diag2_build.log`, `scratch\r004_gen_diag2_vendor.diff`, `scratch\r004_gen_diag2_generated.diff`, `scratch\r010_baseline_runner_generated\ps2_recompiled_functions.cpp`, `scratch\r010_baseline_ps2EntryRunner.exe`。
+- 復帰後の次工程: build成功なら `PS2X_CALLBACK_STACK_DIAG=1` で `r004_gen_diag2_run44` を起動し、`scratch\r004_gen_diag2_run44.log` を `docs\ai\tmp\r004_gen_diag2_summary.py` で集計する。その後 docs更新、runner停止、scratch revert、baseline exe復元を行う。
+- `sub_002A4260` の direct caller は `sub_002A3150` 5件、`sub_002A3930` 5件、`sub_002BA0B0` 1件。`sub_002A45D0` の direct caller は `sub_002A4260` 内 `0x2a44c8` / `0x2a4530` の2件。
+- `sub_002A4260` は `$s1 = $a0` として object を保持し、`+0x8` state、`+0xC` index、`+0x14` value を読む。`0x2a44c8` で `func_2A45D0` を呼び、返り値 object の `+0x4` を `$a0`、`+0x8` を `$a1` として `func_1444D0` へ渡す。`0x2a4530` でも `func_2A45D0` を呼び、返り値 object の `+0x8` を `0xFFFF` と比較して `$s1+0x8` を更新する。
+- `sub_002A45D0` の object dispatch block `0x2a46b0` は `$s1 = $a0`、`$v0 = +0x8`、`$v0 < 6` なら jump table `0x2F9CF0 + $v0*4` へ分岐し、`0x2a4880` で return する。分岐先では `+0x8` を `1`, `3`, `5`, `4`, `2`, `0` などへ更新する状態機械として読める。
+- 上位連鎖候補: `sub_00288B70 -> sub_002B9800 -> sub_002B9DF0 -> sub_002B9FA0 -> sub_002BA0B0 -> sub_002A4260 -> sub_002A45D0`。もう一方は `sub_00288B70 -> sub_002B9800 -> sub_002B9B60 -> sub_002B9CE0 -> sub_002BA0B0 -> sub_002A4260 -> sub_002A45D0`。
+- `sub_00288B70` は `sub_00289510` の `0x289b70` / `0x289bb4` から呼ばれる。`sub_00288B70` 内には `0x288ed8` の `jal func_2B9800` と、別 block `0x288fc4` の `jal func_123A30` がある。したがって run43で観測された task dispatcher direct call と run44対象の object dispatch は、同じ `sub_00288B70` 状態機械 cluster の別 block として関連する可能性が高い。
+- `sub_002BA0B0` は `$s2 = $a0`、`$s1 = $a2` を保持し、stack `0x40($sp)` へ 0x4CF 語を copy した後、`func_29EA60` の index から `$s1 + index*12` 付近の table valueを読み、条件により `func_2A4260` を `0x2ba158` で呼ぶ。`sub_002A4260` の `$a0` は `0x40($sp)` 付近の stack object 候補である。
+- run44解析用集計 script を `docs\ai\tmp\r004_gen_diag2_summary.py` に追加した。出力予定: `scratch\r004_gen_diag2_run44_summary.txt`。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
