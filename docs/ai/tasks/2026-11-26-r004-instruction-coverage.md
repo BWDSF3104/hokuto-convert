@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（run52完了・0x145750未登録を特定・scratch revert済み）
+**Status**: 進行中（run53 0x145750登録実験ビルド起動）
 **Date**: 2026-11-26
-**Next Action**: run53 0x145750登録実験準備
+**Next Action**: bg-build-notify完了後にrun53 runner起動とmissing target追跡
 
 ## 意図 / 背景
 
