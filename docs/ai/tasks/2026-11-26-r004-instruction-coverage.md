@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（run57集計完了/run58 0x2a4670登録準備）
+**Status**: 進行中（run58ビルド起動）
 **Date**: 2026-11-26
-**Next Action**: run58 scratch差分適用とbackground_build起動
+**Next Action**: bg-build-notify後にrun58 runner起動と0x2a4670到達確認
 
 ## 意図 / 背景
 
