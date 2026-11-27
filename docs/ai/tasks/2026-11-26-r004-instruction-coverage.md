@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（caseB object診断run42はheap成功だがobject target未到達・generated-code entry診断が必要）
+**Status**: 進行中（generated entry診断run43準備・caseB heap再適用・build中）
 **Date**: 2026-11-26
-**Next Action**: 次: scratchでgenerated function entry/object field診断を追加し、dispatchGuestBranch以外経由のsub_00253F90/sub_00242E80/sub_001330A0到達を確認
+**Next Action**: 次: r004_gen_diag_build完了後run43を実行し[r004:gen-entry]/[r004:gen-obj]/[r004:gen-task]を解析
 
 ## 意図 / 背景
 
@@ -333,6 +333,13 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - 判定: case B heap 成功時は R010 の boot 初期 heap 失敗は消えるが、object field 診断対象関数は `dispatchGuestBranch` 経由では到達しない。`dispatchGuestBranch` は生成コードが dispatch として emit した分岐のみ観測するため、対象関数が直接 C++ 呼び出しへ最適化されている場合、または実行前に callback loop で停止している場合はこの診断では取得できない。
 - 次の観測条件: `dispatchGuestBranch` の target list 拡張だけでは不十分。scratch 内の generated function entry 側、または `ps2_recompiled_functions.cpp` の対象関数入口に object field 診断を追加し、直接呼び出し経路を含む到達を確認する。task queue watch は今回のビルドには含めていない。
 - 実験差分は `scratch\r004_caseb_obj_diag_vendor.diff` に保存。実験後は scratch 実験変更を revert し、baseline executable を復元する。
+
+### callback loop 静的確認（run43 準備・2026-11-27）
+
+- run42 末尾の `target=0x292250` / `source=0x298034` は `sub_00297FE0` 内 `0x298034` の `jal func_292250` である。`sub_00297FE0` の direct caller は 0 件で、callback queue / dynamic entry 経由の候補として維持。
+- `sub_00292250` 入口は `gp-0x7984`（gp 実測 `0x304070` なら `0x2FC6EC`）を読み、値が 1 でない場合は末尾 `0x2926ec` の `jr $ra` で抜ける。`gp-0x7984` は `sub_00292D00` が 1 に設定し、`sub_00292250` 内の `0x2926e4` で 0 に戻す。`sub_00292D00` の direct caller は `sub_00292700` / `sub_002B3B30` / `sub_002B3DC0` の 3 件。
+- `sub_00297FE0` は `gp-0x7910` をインクリメントし `func_1201B0` を呼ぶ。条件分岐後に `gp-0x7908`、`gp-0x7DA8`、`gp-0x7DAC` を読み、`func_1027C0` / `func_102790` / `func_292250` を呼ぶ。したがって run42 の反復は GS callback 相当 entry から `sub_00292250` の state machine を呼ぶ窓として説明できる。
+- run43 準備として scratch 内 generated function entry に `[r004:gen-entry]` / `[r004:gen-obj]` / `[r004:gen-task]` 診断を追加した。対象は `sub_00253F90` / `sub_00242E80` / `sub_001330A0` / `sub_00137000` / `sub_0013F940` / `sub_00123710` / `sub_00123FD0` / `sub_0012FEA0` / `sub_001500A0` / `sub_00123A30` / `sub_00289160` / `sub_002C0CD0` / `sub_00292250` / `sub_00297FE0`。caseB heap constants も再適用し、build `r004_gen_diag_build` を開始した。実験差分は `scratch\r004_gen_diag_vendor.diff` に保存。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
