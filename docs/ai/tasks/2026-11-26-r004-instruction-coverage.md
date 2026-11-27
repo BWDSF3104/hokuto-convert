@@ -441,6 +441,7 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - 最終 tick は `pc=0x2a46b0 ra=0x28182c`。これは `sub_00281720` の `jalr` 先 `0x2a46b0` 側で状態機械が継続していることを示すが、entry 側 state 診断では handler pointer が見えない。
 - 次の診断として `sub_00281720` の dynamic call 直前 `0x28181c` / `0x281820` と、`sub_00281A50` の handler store `0x281b98` へ絞ったログを追加した。追加ログ tag: `[r004:call-site]`, `[r004:call-handler]`, `[r004:handler-store]`。
 - 実験差分: `scratch\r004_gen_diag4_vendor.diff`, `scratch\r004_gen_diag4_generated.diff`。build: `r004_gen_diag4_build`。
+- `sub_00281720` の dynamic call 直前では `$v0 = gp-0x7A78` の値を state object base として使い、`$a0 = state object + 0x10` を handler へ渡す。handler 先頭 `0x2a46b0` は `$a0` を object として `+0x8` state を読み、`state < 6` なら jump table `0x2F9CF0 + state*4` へ分岐する。したがって handler に渡る object は state object そのものではなく `state object + 0x10` 候補。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
