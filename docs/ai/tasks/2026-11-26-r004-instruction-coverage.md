@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（run52 runner起動・bg-build-notify監視待ち）
+**Status**: 進行中（run52完了・0x145750未登録を特定・scratch revert済み）
 **Date**: 2026-11-26
-**Next Action**: run52通知受信後にdispatch-tick集計とstate遷移判定
+**Next Action**: run53 0x145750登録実験準備
 
 ## 意図 / 背景
 
@@ -501,6 +501,10 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - run52 実験差分: vendor diff `scratch\r004_gen_diag10_vendor.diff`、generated diff `scratch\r004_gen_diag10_generated.diff`。runner 監視宣言: `scratch\r004_gen_diag10_run52.watch.json`。
 - runner 実更新間隔: `ps2_runtime.cpp` の UI loop は `(tick % 120) == 0` で `[run:tick]` を出力する。`[r004:dispatch-tick]` も同じ block 内にあるため、dispatch 対象 pc の間は 120 tick 間隔で最大 64 件まで記録される。run51 の dispatch-tick は tick 240 から 7800 まで 120 刻みで 64 件だった。
 - run52 中間 probe（tick 18600 時点）: `dispatch_entries=4`, `scheduler_missing_targets=1`, `dispatch_tick_counts=0`。dynamic entry は `0x2a46b0` で state `0 -> 1 -> 3 -> 4` へ遷移した。run51 のような `pc=0x2a46b0` 停滞は解消した。ただし `sub_00144710` 内の `0x144764` JALR 候補で missing target が発生し、scheduler log は `branch_pc=0x14473c`, `ra=0x14476c` を示す。次はこの JALR の jump target 特定。
+- run52 最終集計: `scratch\r004_gen_diag10_run52_summary.txt`。`max_tick=32520`, `dispatch_entries=4`, `scheduler_missing_targets=1`, `dispatch_tick_counts=0`, R010 heap 成功。`0x2a46b0` の function table 登録により object dispatch は state `0 -> 1 -> 3 -> 4` まで進んだ。
+- run52 の missing target は `sub_00144710` の `0x144764` JALR で、jump table base `0x2C8DB0` の index 1 値 `0x145750` を呼ぼうとして失敗した。`0x145750` は generated `sub_001456A0_0x1456a0` の address range 内にあるが、`register_functions.cpp` に登録されておらず、generated switch にも `case 0x145750u` / `label_145750` がない。run51 の `0x2a46b0` と同じ mid-function dynamic entry 問題。
+- 次の実験予定: `register_functions.cpp` に `g_ps2RecompiledFunctionTable[71122] = sub_001456A0_0x1456a0; // 0x145750` を追加し、generated `sub_001456A0_0x1456a0` に `case 0x145750u: goto label_145750;` と `label_145750:` を追加する。`0x2C8DB0` table の他の target (`0x145550`, `0x1451B0`, `0x1450B0`, `0x144F50`, `0x144E40`, `0x144D30`, `0x144C20`, `0x144B10`, `0x144A00`, `0x144930`, `0x144840`) も未登録候補なので、必要に応じて同じ方式で登録する。
+- run52 実験後、scratch を baseline へ復元した。generated file を baseline へ戻し、`0x2a46b0` 登録と case/label、caseB constants、`[r004:dispatch-entry]` / `[r004:dispatch-tick]` 診断を削除し、baseline executable を復元した。run52 vendor diff: `scratch\r004_gen_diag10_vendor.diff`、generated diff: `scratch\r004_gen_diag10_generated.diff`。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
