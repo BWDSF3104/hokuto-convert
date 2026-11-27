@@ -26,6 +26,11 @@
 - 報告上限を引き上げる実験。ただしログ量が増え、本当に重要な missing target が埋もれる可能性がある。
 - sentinel 検出を runtime 変更なしで docs/static 側で近似し、callback invocation 集計と突き合わせる。
 
+## 2026-11-27 追加: run54 集計
+
+- run54 集計では `[EeScheduler:missing-target]` が 1 件、`[r004:dispatch-entry]` が 6 件。sentinel return 自体はこの集計では主要な停止要因にならなかった。
+- run54 以降の watch 宣言に `return-target-zero` pattern を追加した。sentinel 大量発生時は watch 側で検知し、summary 側では scheduler missing target と dispatch entry を優先して見る。
+
 ## 次の検証
 
 - 最小 diagnostic-only 実験を行う場合は、既存 callback stack 隔離変更を維持したまま、`Return target=0x0` の分類のみを追加する。
