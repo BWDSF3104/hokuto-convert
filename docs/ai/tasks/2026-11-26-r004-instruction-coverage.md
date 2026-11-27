@@ -570,6 +570,7 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - memory list helper disasm を `scratch\r004_memory_list_helpers_disasm.txt` に保存。`func_118F98` は `gp-0x7E28` list と `func_11C270` を使い 0x1000 単位で memory を拡張/解放する helper 候補。`func_11A7C0` / `func_11A818` は `gp-0x79D0`, `gp-0x79CC` を使い `func_103230`, `func_10C9A0`, `func_10C9F0` を呼ぶ lock/heap helper 候補。
 - heap lock helper disasm を `scratch\r004_heap_lock_helpers_disasm.txt` に保存。`func_103230` は Status の interrupt bit を見る helper 候補。`func_10C9A0` は `di` で interrupt disable し、`func_10C9F0` は `ei` で interrupt enable する helper 候補。`func_11C270` は `0x39B09C` を経由して `func_102E60` を呼ぶ heap/file request helper 候補。
 - heap syscall disasm を `scratch\r004_heap_syscall_disasm.txt` に保存。`func_102E60` は interrupt disable 中に global `0x2C4B0C` を読み、`func_102740` で heap top を進め、必要なら `func_1188A8` で error block を作り、`0x2C4B0C` を更新する sbrk/heap expand 候補。
+- heap expand helper disasm を `scratch\r004_heap_expand_helpers_disasm.txt` に保存。`func_102740` は syscall `$v1=0x3E` / `$v1=0x3F` を呼ぶ heap syscall wrapper 候補。`func_1188A8` は `gp-0x7E38` の file system state から callback list を walk し、`gp-0x7E38+0x3C` callback を呼ぶ error/callback helper 候補。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
