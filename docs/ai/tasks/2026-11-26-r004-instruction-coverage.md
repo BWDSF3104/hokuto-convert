@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（run44 object dispatch診断実行中・caseB heap再適用・build exit:0）
+**Status**: 進行中（run44 object dispatch診断未到達・scratch revert済み）
 **Date**: 2026-11-26
-**Next Action**: run44ログを[r004:gen-dispatch]/[r004:gen-obj]中心に解析し、object dispatch到達とtask queue enqueue候補を判定
+**Next Action**: sub_00281720 / sub_00281A50 の state object handler pointer診断を準備し、run45でobject dispatch到達条件を特定
 
 ## 意図 / 背景
 
@@ -392,6 +392,20 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `sub_00122F10` の direct caller は `sub_001234D0` の `0x123528`。`sub_001234D0` は以前 task dispatcher direct caller として確認した main loop 候補であり、`sub_00122F10` は `func_148470` 返り値 object の `+0x58` bit0 が立っている場合に `func_281720` を呼ぶ。したがって main loop -> object `+0x30` function pointer -> `sub_002A45D0` 付近という入口候補が成立する。
 - `sub_00281720` は `gp-0x7A78` の state object を中心に `+0x00` state、`+0x06` sub-state、`+0x08` flag、`+0x0C` counter、`+0x24` value、`+0x30` handler pointer を更新する状態機械候補。`0x281818` で `$a0 = object+0x10` を作り、`0x28181c` の `lw $v0, 0x30($v0)` / `0x281820` の `lw $v0, 0x0($v0)` / `0x281824` の `jalr $v0` で handler を呼ぶ。返り値が 1 なら `+0x00` を 1、返り値が 0 なら `+0x00` を 2 へ進める。
 - `sub_00281A50` は state object の `+0x30` handler pointer を設定する候補。`$s1` を state index として `0x2E4B50 + $s1*12` 付近の table から handler address を選び、`sw $a0, 0x30($object)` で object へ保存する。同時に `+0x02` に `$s1`、`+0x0A` に object の旧 `+0x02`、`+0x04` に `-1`、`+0x00` に 0、`+0x0C` に 0 を書く。したがって `sub_00281720` の `jalr [object+0x30]` は、この state transition によって設定された handler 候補である。
+
+### object dispatch 診断 run44（caseB heap・2026-11-27）
+
+- build: `r004_gen_diag2_build`、`state=exit:0`、成果物 `scratch\build\PS2Recomp\ps2xRuntime\Release\ps2EntryRunner.exe`。警告は既存の `LNK4006` / `LNK4088` のみ。
+- run: `r004_gen_diag2_run44`、launcher pid `16276`。tick 40320 到達後に launcher と child を停止した。
+- log: `scratch\r004_gen_diag2_run44.log`。集計: `docs\ai\tmp\r004_gen_diag2_summary.py` → `scratch\r004_gen_diag2_run44_summary.txt`。
+- 観測:
+  - `[r004:gen-entry]` / `[r004:gen-obj]` / `[r004:gen-dispatch]` は 0 件。診断対象 `sub_002A4260` / `sub_002A45D0` の generated function entry は観測されなかった。
+  - R010 heap 成功: `target_candidates=1`、`dl_returns=1`、`mgr_create=1`、`alloc_fails=0`、`heap_guards=0`。
+  - 最終 tick は `tick=40320 pc=0x2a46b0 ra=0x28182c sp=0x1feff90 gp=0x304070`。`pc=0x2a46b0` は `sub_002A45D0` の object dispatch block 内だが、`ra=0x28182c` は `sub_00281720` の `jalr [object+0x30]` 後の return address である。
+  - 末尾付近の dispatch watch は `target=0x292250 source=0x298034` の callback loop が継続し、`0x292250 -> 0x297fe0 -> 0x1201b0 -> 0x1027c0` と `0x10d850 -> 0x10d290 -> 0x10d600 -> 0x10d2a0` の反復が見える。
+- 判定: caseB heap では boot 初期 heap 失敗は消えるが、`sub_002A4260` / `sub_002A45D0` の generated function entry 診断には到達しない。tick pc が `0x2a46b0` 付近にあることは object dispatch 候補の現在位置を示すが、generated function entry 診断が 0 件であるため、この実行では `sub_002A45D0` が診断付き C++ 関数入口から呼ばれていない。`dispatchGuestBranch` 経由でもない。
+- 次の観測条件: `sub_00281720` の `jalr [object+0x30]` 直前/直後、または `sub_00281A50` の handler pointer 設定を観測する診断が必要。単体 object dispatch 関数入口診断だけでは、state object `+0x30` が未設定または別 handler へ分岐している可能性を区別できない。
+- 実験後、scratch vendor の caseB constants を baseline へ戻し、generated file を `scratch\r010_baseline_runner_generated\ps2_recompiled_functions.cpp` から復元し、baseline executable を `scratch\r010_baseline_ps2EntryRunner.exe` から復元した。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
