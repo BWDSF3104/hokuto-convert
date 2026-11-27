@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（run65 stack overflow検出/display loop診断）
+**Status**: 進行中（run66 call depth診断準備）
 **Date**: 2026-11-26
-**Next Action**: KI-16 display/controller loop call depth診断とrun66実験準備
+**Next Action**: run66ビルド起動とdispatch-depthログ確認
 
 ## 意図 / 背景
 
@@ -695,6 +695,7 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - runtime 実装確認: `SignalSema` / `iSignalSema` は `signalSemaphoreImpl` を経由し、`WaitSema` は `EeScheduler::waitSemaphore` を呼ぶ。`sub_0029D7D0` pump の sema 待ちが runtime 側で成立している。
 - run65 ビルド完了確認: `r004_gen_diag23_build` status `exit:0`。log 末尾は `ps2EntryRunner.vcxproj -> ...ps2EntryRunner.exe`。warning は `LNK4006` CloseWindow/ShowCursor と `LNK4088` /FORCE 生成警告。成果物 `scratch\build\PS2Recomp\ps2xRuntime\Release\ps2EntryRunner.exe` は size `56317952`, LastWriteTime `2026/11/28 5:03:03`。run65 runner は `r004_gen_diag23_run65` pid `7564` で起動した。
 - run65 集計: `scratch\r004_gen_diag23_run65_summary.txt`。`max_tick=2280`, `dispatch_entries=64`, `scheduler_missing_targets=0`, R010 heap 成功。missing target は出なかったが runner は `exit:-1073741571` (`STATUS_STACK_OVERFLOW`) で終了。last tick は `pc=0x1027a8 ra=0x297d98`, log 末尾は `0x297FE0 -> 0x1201B0 -> 0x297FE0 -> 0x1201B0` を含む `target=0x292250` watch-call 反復。次は display/controller loop の call depth 診断を優先する。参照: `docs/ai/known-issues/KI-20261127-16-r004-run65-stack-overflow.md`。
+- run66 準備: `ps2_runtime.cpp` の `dispatchGuestBranch` に thread_local call depth 診断 `[r004:dispatch-depth]` を追加。dynamic entry 追加は行わず、まず display/controller loop の nested call depth を計測する。差分は `scratch\r004_gen_diag24_vendor.diff` と `scratch\r004_gen_diag24_generated.diff`。監視宣言は `scratch\r004_gen_diag24_run66.watch.json`。
 - runtime 実装確認: `SignalSema` / `iSignalSema` は `signalSemaphoreImpl` を経由し、`WaitSema` は `EeScheduler::waitSemaphore` を呼ぶ。`sub_0029D7D0` pump の sema 待ちが runtime 側で成立している。
 - run58 ビルド完了確認: `r004_gen_diag16_build` status `exit:0`, elapsed `21分31秒`。log 末尾は `ps2EntryRunner.vcxproj -> ...ps2EntryRunner.exe`。warning は `LNK4006` CloseWindow/ShowCursor と `LNK4088` /FORCE 生成警告。成果物 `scratch\build\PS2Recomp\ps2xRuntime\Release\ps2EntryRunner.exe` は size `56310784`, LastWriteTime `2026/11/28 1:22:37`。run58 runner は `r004_gen_diag16_run58` pid `16896` で起動した。
 - asset wrapper 差し替え実験の事前確認: `sub_0029A808`, `sub_0029A860`, `sub_0029A8C8`, `sub_00299570` の直接 target を抽出。結果は `scratch\r004_sub_29A808_targets.txt`, `scratch\r004_sub_29A860_targets.txt`, `scratch\r004_sub_29A8C8_targets.txt`, `scratch\r004_sub_299570_targets.txt`。`0x299570`, `0x103058`, `0x10C9A0`, `0x10C9F0`, `0x1027A0`, `0x106830`, `0x29A198`, `0x102780`, `0x106A30` はすべて登録済み。`docs\ai\tmp\r004_replace_asset_wrapper_stubs.py` の dry-run で `sub_0029A3C8` / `sub_0029A4A0` / `sub_0029A570` を skip 版へ置換可能と確認。run58 結果後に隔離実験として適用候補。
