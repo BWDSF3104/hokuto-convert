@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（+0x64 object callback初期化候補特定・caseB watchビルド中）
+**Status**: 進行中（caseB watch run40でheap成功確認・task queue non-zero write未観測）
 **Date**: 2026-11-26
-**Next Action**: 次: caseB watchビルド完了後run40で0x2FC3AC/0x2FC3B0 non-zero writeとobject callback初期化経路を確認
+**Next Action**: 次: object callback field / task record link watchの追加観測条件を設計（mainline実装は保留）
 
 ## 意図 / 背景
 
@@ -258,6 +258,29 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
   - tick 1920 までの範囲で、non-zero の task head / tail 設定 write は観測されなかった。
 - 失敗点: baseline heap 上限のままのため `[r010:alloc-fail]` 12 件。task queue へ non-zero current task を設定する write は、この実行範囲では未観測。
 - 次の runtime 観測条件: 案 B heap 上限隔離ビルドで task queue watch を有効化し、`0x2FC3AC` / `0x2FC3B0` への non-zero write、`pc`、`ra`、`gp`、`valueLo` を取得する。静的解析だけでは enqueue 元を確定できない。
+
+### runtime task queue watch run40（case B・2026-11-27）
+
+- 隔離実験として case B の heap constants / callback floor 分離と task queue watch を scratch 内 PS2Recomp に一時適用し、`ps2EntryRunner` を再ビルドして `scratch\extracted\SLPM_666.60` を実行した。実行後に scratch 実験変更を revert し、baseline executable を復元する。
+- build: `r004_caseb_watch_build`、`state=exit:0`、成果物 `scratch\build\PS2Recomp\ps2xRuntime\Release\ps2EntryRunner.exe`、55,473,152 bytes、2026/11/27 12:40:58。警告は既存の `LNK4006` / `LNK4088` のみ。
+- run: `r004_caseb_watch_run40`、launcher pid `4560`、child `ps2EntryRunner` pid `10644`。tick 9120 到達後に launcher と child を停止した。
+- log: `scratch\r004_caseb_watch_run40.log`。
+- R010 heap 側は成功を再現:
+  - `[guestMalloc:target-candidate] addr=0x8cb140 size=0x1700040 alignment=0x10 heapEnd=0x1fcb180`
+  - `[r010:dl-return] source=0x119a04 v0=0x8cb140 top=0x2c81d8 topSize=0x0 binMap=0x0 sbrkCur=0x39b100`
+  - `[r010:mgr-create] source=0x1231d4 mgrBefore=0x0`
+  - `[r010:alloc-fail]` 0 件、`[r010:heap-guard]` 0 件。
+- callback stack 側は case B の floor 分離を維持:
+  - `[callback-stack:init] callbackFloorLimit=0x1f00000 floor=0x1f00000 top=0x2000000`
+  - `[callback-stack:exclude-applied] base=0x1fe0000 end=0x1ff0000 newTop=0x1fe0000 floor=0x1f00000`
+  - `[callback-stack:reserve] oldTop=0x1fe0000 newTop=0x1fdc000 returnedSp=0x1fdfff0 floor=0x1f00000`
+  - 2 回目の reserve で `oldTop=0x1fdc000 newTop=0x1fd8000 returnedSp=0x1fdbff0 floor=0x1f00000`
+- task queue watch 観測:
+  - `pc=0x100160` の初期 zero write: `0x2fc3a0` size 0x10 が `0x2FC3AC` を含み、`0x2fc3b0` size 0x10 が `0x2FC3B0` を含む。
+  - `pc=0x123b1c` / `pc=0x123b20` で `0x2FC3B0` / `0x2FC3AC` への zero write。queue clear 候補。
+  - tick 9120 までの範囲で、non-zero の task head / tail 設定 write は観測されなかった。
+- 進行状態: tick 9120、`pc=0x2a46b0`、`activeThreads=4`、`dma=1`、`gif=1`、`gsw=0`、`vif=0`。
+- 判定: case B は R010 heap 確保失敗の解消を task queue watch 付きビルドでも再現したが、R004 の task queue enqueue 元はこの実行範囲では未特定。次は object callback field / task record link を対象にした追加 watch、またはより長い実行窓での観測条件を設計する。mainline 実装は行わない。
 
 ### object callback field +0x64 初期化候補（2026-11-27）
 

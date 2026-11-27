@@ -1,7 +1,7 @@
 # R010 heap 確保失敗の dlmalloc / Ghidra 解析
 
-**Status**: 進行中（案B単独成功・案A単独失敗・B+A単純併用失敗）
-**Next Action**: 次: 案B最小実装候補（heap limit 0x2000000 / callback floor 0x1F00000 分離）の副作用レビューと採用案整理。案A併用は sbrk オーバーヘッド原因解析が別途必要
+**Status**: 進行中（案B副作用レビュー・run40 heap成功確認・正式採用未決定）
+**Next Action**: 次: Phase06/GGPO確保量とguard挙動の追加runtime観測条件を整理（正式採用判断は保留）
 **Date**: 2026-11-27
 
 ## 意図 / 背景
@@ -65,6 +65,8 @@
 - 案 B 単独隔離検証 run36: `scratch\ps2EntryRunner_run36_case_b.txt`。合格: `[r010:dl-return] v0=0x8cb140`、`[guestMalloc:target-candidate] heapEnd=0x1fcb180`、`[r010:mgr-create]`、`[r010:alloc-fail]` 0 件、`[r010:heap-guard]` 0 件、tick 15960 到達。失敗点: `Return target=0x0` と `gsw=0` / `vif=0` は残る。詳細は `docs/ai/decisions/2026-11-27-r010-malloc-stub-guest-heap-ceiling.md` §10。
 - 案 A 単独隔離検証 run37: `scratch\r010_case_a_run37b.log`。合格: `[r010:dl-trace]`、`[r010:sys-alloc]`、`[r010:hbrk]`、`[r010:sbrk]`、`[r010:EndOfHeap]` を観測し、ゲスト dlmalloc 経路が復旧。失敗点: 24 MB 要求で `heapNew=0x2010000` が `runtimeLimit=0x1f00000` に阻止され、`[r010:dl-return] v0=0x0` と `[r010:alloc-fail]` 8 件。詳細は `docs/ai/decisions/2026-11-27-r010-malloc-stub-guest-heap-ceiling.md` §11。
 - 案 B + 案 A 組み合わせ隔離検証 run38: `scratch\r010_combo_run38.log`。合格: `EndOfHeap ret=0x2000000`、ゲスト dlmalloc / sbrk 経路復旧、`heap-guard` 0 件。失敗点: 24 MB 要求で `heapNew=0x2010000` が `0x2000000` を `0x10000` 超過し、`dl-return v0=0x0` と `alloc-fail` 8 件。詳細は `docs/ai/decisions/2026-11-27-r010-malloc-stub-guest-heap-ceiling.md` §12。
+- 案 B 副作用レビュー: run36 / run38 / run40 の既存ログと scratch ソースから、heap/callback 重複は条件付き、callback floor 分離は必須、guestMalloc/guestFree 分割結合は限定的に問題なし、target-candidate 監視は影響なし、Phase06/GGPO 確保量と guard 挙動は未確認と分類。詳細は `docs/ai/decisions/2026-11-27-r010-malloc-stub-guest-heap-ceiling.md` §13。
+- case B + task queue watch run40: `scratch\r004_caseb_watch_run40.log`。合格: `dl-return v0=0x8cb140`、`mgr-create`、`alloc-fail` 0 件、`heap-guard` 0 件、callback floor `0x1f00000` 維持、tick 9120 到達。失敗点: `0x2FC3AC` / `0x2FC3B0` への non-zero write 未観測、`gsw=0` / `vif=0` 継続。詳細は `docs/ai/decisions/2026-11-27-r010-malloc-stub-guest-heap-ceiling.md` §14 と `docs/ai/tasks/2026-11-26-r004-instruction-coverage.md` の run40 節。
 - 未確認点: 案 B 正式採用時の heap limit / callback floor 分離の最小実装副作用レビュー、案 A 併用に必要な sbrk オーバーヘッド原因、`0xB100` 要求（`sub_001CEC50` 側）の確保先と R010 への寄与。
 
 ## 完了時 Memory Bank 操作

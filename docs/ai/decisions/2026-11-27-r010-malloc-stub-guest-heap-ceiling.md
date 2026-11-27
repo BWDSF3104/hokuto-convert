@@ -247,3 +247,74 @@ sub_00123020:0x1231d4 → sub_001CEC50
 - 案 B 単独は移植側 `allocateGuestBlockLocked` が `0x1700040` を `0x8cb140` に配置し、終端 `0x1FCB180` で成功した。案 A を併用するとゲスト dlmalloc 側の top / sbrk オーバーヘッドが増え、同じ 32 MB 境界に収まらない。
 - したがって現段階の技術候補は「案 B 単独（heap limit 0x2000000、callback floor は 0x1F00000 へ分離）」が最も単純で有効。案 A は PS2 相当のゲスト allocator 経路を復旧させる別候補だが、併用には sbrk 要求の丸め・top 状態・heap base 配置の追加調整が必要。
 - 正式採用は未決定。次は案 B 最小実装の副作用レビュー、または案 A 併用に必要な sbrk オーバーヘッド原因の静的解析。
+
+## 13. 案 B 最小実装候補の副作用レビュー（run36 / run38 / run40 基準・2026-11-27）
+
+**レビュー状態**: 既存ログと scratch 内ソースのみ。新規ビルド・新規実行・mainline 変更は行っていない。正式採用判断ではなく、採用候補の副作用分類。
+
+### 最小変更候補
+
+採用候補として分離すべき変更:
+
+- `ps2_runtime.cpp`:
+  - `kGuestHeapHardLimit` を `0x02000000` にする。
+  - `kAsyncCallbackStackFloorLimit = 0x01F00000` を追加し、callback stack floor を heap hard limit から分離する。
+  - constructor と `loadELF()` の callback floor 初期化で `kAsyncCallbackStackFloorLimit` を使う。
+- `Kernel/Syscalls/System.cpp`:
+  - `SetupHeap` / `EndOfHeap` の `kDefaultGuestHeapEnd` を `0x02000000` にする。
+
+分離すべき診断・安全装置:
+
+- `allocateGuestBlockLocked()` の `allocEnd > m_asyncCallbackStackTop` skip は、run36 / run40 では 0 件だが、heap と callback stack の重複を防ぐ安全装置として意味がある。正式採用時は「診断専用」か「常時 guard」かを明示する必要がある。
+
+変更してはいけない候補:
+
+- guest 生成コード、`ps2_recompiler.cpp` の stub 解除、scheduler 制御フロー、mainline vendor、Phase 06 / GGPO 側の前提。案 A 併用は `sbrk` 終端 `0x2010000` が RAM 上限を超えるため、現段階では最小実装から除外する。
+
+### 副作用分類
+
+| 項目 | 分類 | 根拠 | 残る条件 |
+|---|---|---|---|
+| heap 領域と callback stack 領域の重複 | 条件付き | run36 / run40 で heap 要求終端 `0x1FCB180`、callback top は exclude 後 `0x1FE0000`、初回 reserve 後 `0x1FDC000`、2 回目 reserve 後 `0x1FD8000`。`[r010:heap-guard]` 0 件。初回 reserve 後の heap 終端から callback top までの余裕は `0x1FDC000 - 0x1FCB180 = 0x10E80`。 | 後続 callback reserve で top がさらに下がり、future heap allocation が guard で失敗する可能性がある。`[callback-stack:reserve]` の `newTop` と `[r010:heap-guard]` を実測する。 |
+| callback stack の floor / top / 予約処理 | 問題なし（case B 併用時） | run36 / run40 で `callbackFloorLimit=0x1f00000`、`exclude-applied newTop=0x1fe0000`、`reserve newTop=0x1fdc000` / `0x1fd8000`、`returnedSp=0x1fdfff0` / `0x1fdbff0`。 | `kGuestHeapHardLimit` だけ `0x2000000` に上げると callback floor も `0x2000000` になり exclusion が成立しない。floor 分離は必須。 |
+| `guestMalloc` / `guestFree` のブロック分割・結合 | 問題なし（限定的） | `allocateGuestBlockLocked()` は header を追加せず prefix / suffix を free block として分割し、`freeGuestBlockLocked()` は adjacent free を coalesce する。case B は初期 free block 領域を `0x39B100..0x2000000` に広げるだけ。run36 / run40 で `alloc-fail` 0 件。 | 他の `guestMalloc` / `guestRealloc` が先に領域を消費した場合の不足量は未実測。ブロック状態ログがないため、将来の確保要求総量は未確認。 |
+| `0x182327C` target-candidate 監視と heap guard | 問題なし | `guestMalloc()` の target-candidate 検査は `addr <= 0x182327C < addr + size` で独立。run40 で `addr=0x8cb140 size=0x1700040 heapEnd=0x1fcb180` を観測し、`0x182327C` を含む。heap guard は `allocEnd > callbackTop` の場合のみ skip。run36 / run40 で guard 0 件。 | guard を常時有効にする場合、callback top 付近の確保が失敗する可能性がある。失敗時の guest 側挙動を別途確認する。 |
+| Phase 06 以降の GGPO / 状態保存 / 復元での確保領域不足 | 未確認 | 現段階の実測 heap 終端は `0x1FCB180`。hard limit `0x2000000` までの余裕は `0x34E80`、初回 callback reserve 後の callback top までの余裕は `0x10E80`。GGPO / 状態保存の追加確保量は未観測。 | 長時間 run、保存 / 復元相当操作、`[r010:alloc-fail]` / `[r010:heap-guard]` / `[callback-stack:reserve]` の同時観測が必要。 |
+| 32 MB 境界に近い確保要求と失敗時挙動 | 条件付き | 案 B 単独では `0x1700040` 要求が `0x8cb140` で成功。案 A 併用では guest `sbrk` 終端 `0x2010000` が `0x2000000` を `0x10000` 超過して失敗。guard 導入時は callback top 超過確保が 0 返りになり得る。 | 正式採用時は「移植側 heap 上限 0x2000000」「callback floor 0x1F00000」「guard の挙動」を分離して決める。案 A 併用は sbrk page rounding 解決なしには採用しない。 |
+
+### 最小実装に必要な変更箇所と保留箇所
+
+必要:
+
+- heap hard limit と syscall 側 default heap end を `0x2000000` に統一する。
+- callback stack floor を `0x1F00000` に固定し、heap hard limit と共有しない。
+- callback exclusion / reserve の logs を維持し、top が heap 終端を下回らないことを確認できる状態にする。
+
+保留:
+
+- `allocateGuestBlockLocked()` の guard を常時有効にするかは未決定。run36 / run40 では不要だったが、将来の確保要求増加に対する安全装置としては意味がある。
+- 案 A の stub 解除は最小実装に含めない。併用する場合は `sys_alloc` の page rounding と guest dlmalloc top / sbrk 状態の追加解決が必要。
+- Phase 06 / GGPO / 状態保存の確保量は未確認。正式採用判断には追加 runtime 観測が必要。
+
+## 14. 隔離検証 run40（case B + task queue watch・2026-11-27）
+
+**実験状態**: case B の heap constants / callback floor 分離と、R004 task queue watch を scratch 内 PS2Recomp に一時適用した。実行後に scratch 実験変更を revert し、baseline executable を復元する。
+
+### 実行結果
+
+- build: `r004_caseb_watch_build`、`state=exit:0`、成果物 55,473,152 bytes、2026/11/27 12:40:58。
+- run: `r004_caseb_watch_run40`、tick 9120 到達後に停止。
+- `[guestMalloc:target-candidate] addr=0x8cb140 size=0x1700040 heapEnd=0x1fcb180` を観測。
+- `[r010:dl-return] source=0x119a04 v0=0x8cb140` を観測。
+- `[r010:mgr-create] source=0x1231d4 mgrBefore=0x0` を観測。
+- `[r010:alloc-fail]` 0 件、`[r010:heap-guard]` 0 件。
+- callback stack は `floor=0x1f00000`、reserve 後 top `0x1fdc000` / `0x1fd8000` を維持。
+- task queue watch は初期 zero write と clear zero write のみ。tick 9120 まで non-zero head/tail write は未観測。
+- `gsw=0` / `vif=0` は継続。
+
+### 判定
+
+- run40 は run36 の case B heap 成功を task queue watch 付きビルドで再現した。
+- 案 B の heap / callback stack 分離は、少なくとも boot 初期の 24 MB arena 確保では副作用なく成立している。
+- R004 の task queue enqueue 元は、case B heap 成功後も tick 9120 までの観測窓では特定できていない。次の観測対象は task queue 単体ではなく、object callback field / task record link を含む watch に拡張する必要がある。
+- この結果も案 B の正式採用決定ではない。正式採用には §13 の残る条件、特に Phase 06 / GGPO / 状態保存の確保量と guard 挙動の追加確認が必要。
