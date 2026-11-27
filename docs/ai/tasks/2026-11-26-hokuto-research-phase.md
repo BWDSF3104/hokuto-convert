@@ -1,8 +1,8 @@
 # 調査フェーズ R001〜R010 実施と実装方式選定
 
-**Status**: 進行中（R004 は indirect dispatch を object callback / caller-supplied handler に分類、R003 -0x54 は PS2Recomp dispatcher 未対応として known issue 化）
+**Status**: 進行中（R010案B単独成功・案A単独失敗・B+A失敗。R004 gp実測訂正）
 **Date**: 2026-11-26
-**Next Action**: 次: R004 の object callback 初期化元と 0x150000 状態機械 dynamic entry 供給元を追跡。R003 -0x54 は runtime 観測条件を記録済みで保留。R010 修正案 A/B/C はユーザー判断待ち
+**Next Action**: 次: R004 task queue dynamic write観測結果を解析。R010は案B最小実装の副作用レビューと正式採用判断を整理。隔離検証は実施済み、mainline統合は未実施
 
 ## 意図 / 背景
 
