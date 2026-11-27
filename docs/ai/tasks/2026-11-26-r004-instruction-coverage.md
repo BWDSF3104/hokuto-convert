@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（run46 object dispatch経路runtime確認完了・scratch revert予定）
+**Status**: 進行中（run48 dispatch-entry runtime確認完了・scratch revert済み）
 **Date**: 2026-11-26
-**Next Action**: scratch revert/baseline exe復元後、sub_002A45D0 object dispatch blockの継続状態を追跡
+**Next Action**: sub_002A45D0 object dispatch blockの静的状態遷移を追跡
 
 ## 意図 / 背景
 
