@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（run45 state object handler診断準備・caseB heap再適用・build中）
+**Status**: 進行中（run45診断実行中・build exit:0・caseB heap維持）
 **Date**: 2026-11-26
-**Next Action**: r004_gen_diag3_build完了確認後run45を実行し[r004:gen-state]/[r004:gen-handler]を解析
+**Next Action**: run45ログ/tick確認後 docs\ai\tmp\r004_gen_diag3_summary.py で gen-state/gen-handler を集計
 
 ## 意図 / 背景
 
@@ -421,6 +421,9 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `sub_00123020` の `0x123194` で `func_281CA0` を呼び、delay slot で `$a0 = $s1 + 0xC = 0x30892C` を渡す。`sub_00281CA0` は `$a0` が RAM 内であることを確認後、`func_11EB30(0, 0x34)` 相当の初期化と `func_281A50(0)` を呼び、`gp-0x7A78` へ `$s0 = 0x30892C` を保存する。
 - したがって `sub_00281720` / `sub_00281A50` が参照する state object pointer は、gp 実測 `0x304070` 基準の `gp-0x7A78` 変数に保存された `0x30892C` 候補である。`gp-0x7A78` 自体は `0x2FC658` だが、保存されている object pointer は `0x30892C` 側。
 - run45 診断初版は `gp-0x7A78` の住所を object base として扱っていたため、`gp-0x7A78` に保存された pointer 値を読み、その pointer 先頭の field をログする形へ修正した。修正後の generated diff は `scratch\r004_gen_diag3_generated.diff`。
+- build `r004_gen_diag3_build` 初回は `exit:1`。ログは `Unity_0_cxx.obj` を別のプロセスで使用しているため `CL.exe` を実行できない MSB6003。`ps2EntryRunner` プロセスが不在であることを確認後、同じ build を再実行して `exit:0` を確認した。
+- run45集計 script を `docs\ai\tmp\r004_gen_diag3_summary.py` に追加し、`python -m py_compile docs\ai\tmp\r004_gen_diag3_summary.py` で syntax 確認済み。出力予定: `scratch\r004_gen_diag3_run45_summary.txt`。
+- run45 を `PS2X_CALLBACK_STACK_DIAG=1` で起動した。launcher pid `4768`、log: `scratch\r004_gen_diag3_run45.log`。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
