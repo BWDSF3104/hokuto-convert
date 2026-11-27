@@ -390,6 +390,7 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - run44初期ログの `tick=8760 pc=0x2a46b0 ra=0x28182c` に対し、`ra=0x28182c` は `sub_00281720` 内 `0x281824` の `jalr $v0` の return address である。`sub_00281720` は `gp-0x7A78` の object を読み、`$a0 = object+0x10`、`$v0 = object+0x30`、`$v0 = [object+0x30]` として `jalr $v0` する。gp 実測 `0x304070` 基準では object base は `0x2FC658`、ELF data 側の aligned pointer 参照は 0 件。
 - `sub_00281720` の direct caller は `sub_00122F10` の `0x122fb8` だけ。したがって `sub_002A45D0` 付近の object dispatch は、`sub_00122F10 -> sub_00281720 -> object+0x30 function pointer` 経由の dynamic call 候補として `sub_00288B70` cluster とは別の入口を持つ可能性がある。
 - `sub_00122F10` の direct caller は `sub_001234D0` の `0x123528`。`sub_001234D0` は以前 task dispatcher direct caller として確認した main loop 候補であり、`sub_00122F10` は `func_148470` 返り値 object の `+0x58` bit0 が立っている場合に `func_281720` を呼ぶ。したがって main loop -> object `+0x30` function pointer -> `sub_002A45D0` 付近という入口候補が成立する。
+- `sub_00281720` は `gp-0x7A78` の state object を中心に `+0x00` state、`+0x06` sub-state、`+0x08` flag、`+0x0C` counter、`+0x24` value、`+0x30` handler pointer を更新する状態機械候補。`0x281818` で `$a0 = object+0x10` を作り、`0x28181c` の `lw $v0, 0x30($v0)` / `0x281820` の `lw $v0, 0x0($v0)` / `0x281824` の `jalr $v0` で handler を呼ぶ。返り値が 1 なら `+0x00` を 1、返り値が 0 なら `+0x00` を 2 へ進める。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
