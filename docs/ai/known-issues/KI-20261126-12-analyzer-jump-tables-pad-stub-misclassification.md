@@ -32,6 +32,11 @@
 - `ps2recomp_out_analyzer_jump_tables` の override 対象から `0x29A3C8` / `0x29A4A0` / `0x29A570` を除外する設定候補を docs/static で評価する。
 - runtime 変更や再生成は、実装開始指示があるまで行わない。
 
+## 2026-11-27 追加: request handler table との区別
+
+- R004 で追跡している `0x2C8DB0` handler table target 群（`0x145750`, `0x145550`, `0x144f50`, `0x1451b0` など）は、この KI の `0x364A48` request table wrapper 誤分類とは別経路。
+- ただし両方とも request / asset / DMA 経路に接続する可能性があるため、dynamic entry 登録で request handler へ到達した後は、`0x364A48` table producer 追跡と突き合わせる。
+
 ## 次の検証
 
 - `ps2recomp_out_skip` 側で `0x364A48` table へ書き込む producer を grep する。
