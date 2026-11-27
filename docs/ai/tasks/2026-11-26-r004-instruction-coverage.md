@@ -529,6 +529,7 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - run54 監視宣言 `scratch\r004_gen_diag12_run54.watch.json` に state1/state3/state4 dispatch-entry pattern を追加し、`validate_kilo_jsonc` で JSON parse OK を確認。
 - 集計 script `docs\ai\tmp\r004_gen_diag8_summary.py` に `dispatch_entry_states` を追加し、run53 再集計で `target=0x2a46b0 +8=0x0 count=1` を確認。
 - `sub_00144710` disasm を `scratch\r004_sub_144710_disasm.txt` に保存。`0x144718` で `object+0x14` record を読み、`record+0x4` を `object+0x1C`、`record+0x8` を `object+0x20` へ写し、`record+0` が `0xD` なら `func_1447F0`、それ以外なら `0x2C8DB0 + (record+0)*4` から handler を load して `0x144764` で `jalr` する。
+- `func_1447F0` disasm を `scratch\r004_func_1447F0_disasm.txt` に保存。`0x1447F0` 入口は `func_281710` 経由で object を取得し、`func_146C30` を呼ぶ短い block と、`0x144840` から始まる別 block が同一 generated range 内にある。`0x144840` は `0x2C8DB0` table target でもあり、mid-function dynamic entry 候補。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
