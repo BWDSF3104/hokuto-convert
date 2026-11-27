@@ -535,6 +535,7 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - slot data disasm を `scratch\r004_slot_data_disasm.txt` に保存。`func_146BA0` は slot flag が 0 のとき `0x30B7C0 + index*28` 基準で `+0x194`, `+0x198`, `+0x19C`, `+0x19A`, `+0x1A0` に引数を書き、slot data を設定する候補。`func_146BF0` は `0x30B94E + index*28` を set する候補。`func_146A30` は global `0x30B7C0` を読み、0 かどうかを見る候補。
 - `func_1473D0` disasm を `scratch\r004_func_1473D0_disasm.txt` に保存。`func_1444D0` から呼ばれ、global `0x30BA5C` 関連の queue/table 経由で entry を確保し、entry `+0` に `$s1`, `+8` に `$s0`, `+A` に counter, `+C` / `+D` に helper 結果, `+E` に 0 を書く。task queue enqueue 候補。
 - queue helper disasm を `scratch\r004_queue_helpers_disasm.txt` に保存。`func_123B80` は queue struct の `+8` count, `+C` head, `+10` data base を使い、`data[head] = value` して count を increment する enqueue 候補。`func_123C10` は queue 状態を見て enqueue 可否を返す候補。`func_147D20` は `func_11EB30` で 0x40 byte entry を確保し、`+0=0xFFFF`, `+C=-1`, `+D=0` を初期化する entry allocator 候補。
+- `func_11EB30` disasm を `scratch\r004_func_11EB30_disasm.txt` に保存。size が小さい場合 `$a1=0` で `func_11A700` を呼ぶ memset wrapper 候補。`func_147D20` の entry 確保が本当に heap allocation なのか、memset wrapper 経由の静的 buffer 初期化なのかは未確定。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
