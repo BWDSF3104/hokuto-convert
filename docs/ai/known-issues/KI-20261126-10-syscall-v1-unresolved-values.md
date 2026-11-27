@@ -37,7 +37,15 @@
 - `sub_0010C640` は syscall wrapper ではなく本タイトル独自の例外ハンドラ。全 GPR を `0x301E80` へ保存、`EPC = 0x10C740` を set して `eret`、`0x10C740` で handler pointer（slot `0x2C4F10`）を `jalr`、その後 `0x10C754` で `syscall -0x54`、context 復元後に再度 `eret`。`-0x54` は例外ハンドラ復帰経路の syscall。
 - 残存 unresolved は `-0x54` の syscall 名のみ。`-0x53` / `-0x5A` / `0xFD` / `-0xFE` は隣接 PS2SDK 名の i-variant / 符号規約違い候補として位置づけ済み（確定はしていない）。
 
+## 2026-11-27 追加検証: PS2Recomp dispatcher と -0x54
+
+- `scratch\vendor\PS2Recomp\ps2xRuntime\src\lib\Kernel\Syscalls\Dispatcher.cpp` を確認。PS2Recomp は `case 0x54` を `ClearEventFlag`、`case static_cast<uint32_t>(-0x55)` を `iClearEventFlag` として dispatch する。`case static_cast<uint32_t>(-0x54)` は存在しない。
+- したがって本タイトルの `syscall -0x54` は PS2Recomp 現行 dispatcher では未対応 syscall として default 経路へ落ちる可能性が高い。CONFIRMED（PS2Recomp 現行コード上）。
+- `-0x54` の正式な PS2 kernel 名は ps2sdk / psdevwiki の event flag 群では確定できない。`0x54 ClearEventFlag` / `-0x55 iClearEventFlag` の並びから外れるため、game-specific syscall variant または kernel exception epilogue 候補として UNKNOWN のまま保留する。
+- 次の検証は runtime 観測が必要: `0x10C754` の `syscall -0x54` 実行時に `$v1`, `$a0..$a3`, `$v0`, COP0 `EPC/Cause/Status` がどう変化するか、PS2Recomp default 経路が例外を返すか、実機 / PCSX2 で同じ syscall が kernel 側でどう扱われるか。
+
 ## 次の検証
 
 - unresolved 5 値を含む関数 `sub_00102530`, `sub_00102810`, `sub_0010C640`, `sub_001024D0` の命令列を確認し、syscall wrapper か game-specific stub かを判定する。
 - raw ELF bytes から `0x102540`, `0x102900`, `0x10c754`, `0x102890`, `0x1024f0` の immediate を再確認する。
+- `-0x54` の runtime 観測条件: `sub_0010C640` 例外ハンドラ起動、`0x10C740` handler pointer slot `0x2C4F10` の値、`0x10C754` 前後の `$v1/$a0..$a3/$v0`、COP0 register 差分。
