@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（caseB watch run40でheap成功確認・task queue non-zero write未観測）
+**Status**: 進行中（+0x64/+0x28静的追跡完了・runtime object型対応未確認）
 **Date**: 2026-11-26
-**Next Action**: 次: object callback field / task record link watchの追加観測条件を設計（mainline実装は保留）
+**Next Action**: 次: sub_00253F90/sub_00242E80/sub_001330A0呼び出し時のobject field有限ログ隔離実験を設計
 
 ## 意図 / 背景
 
@@ -288,6 +288,20 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - 一方 `sub_00253F90` 候補では、`func_1CDBE0` 経由で得た object `$s0` の `+0x4` が `0xB` の場合に、`func_20D090` が返す新 object の `+0x64` へ `$s0` を保存する。生成コード line 1687050〜1687095。
 - 同じ `+0x64` が object 型によって handler table pointer、source object pointer、または callback context になり得る。単一構造体とは断定しない。STRONGLY_SUPPORTED。
 - `sub_0013F940` の `+0x5C` 経由 dispatch と `sub_00242E80` の `+0x5C` 初期化は関連候補だが、同一 object 型かは未確定。HYPOTHESIS。
+
+### object callback +0x64 / +0x28 静的追跡（2026-11-27）
+
+- `sub_00253F90` の caller を `python tools\analysis\r006_callers.py` で確認した。direct caller は `sub_00289160` の `0x28936c`、`sub_002C0CD0` の `0x2c0d0c` / `0x2c0d2c` の 3 件。
+- `sub_00253F90` 内部は `func_1CDBE0` の返り値を `$s0` に保持し、続いて `func_20D090` を呼ぶ。`func_20D090` 返り値 `$v0` に対して source object の `+0x4` を検査する:
+  - `+0x4 == 0xB` のとき `sw $s0, 0x64($v0)`。生成コード line 1687094〜1687095。
+  - `+0x4 == 0xA` のとき `sw $s0, 0x50($v0)`。生成コード line 1687113〜1687114。
+- これは `+0x64` が object 型 `0xB` の source object 参照、`+0x50` が object 型 `0xA` の source object 参照になり得ることを示す。STRONGLY_SUPPORTED。
+- `sub_00242E80` 側の初期化列 `0x244528` 以降は `func_20D090` 返り値 object へ `+0x50=0`、`+0x54=0`、`+0x58=0`、`+0x5C=0x3DF5C28F`、`+0x60=0x41A00000`、`+0x64=0` を書く。生成コード line 1604426〜1604460。
+- `sub_00242E80` 内の consumer `0x24337c` / `0x243398` は `lw $v0, 0x64($s1)` 後 `lw $v0, 0x28($v0)` を読み、`0x2433a0` で `$v0 == 0` を検査する。生成コード line 1595573〜1595679。`+0x64` が handler table pointer、`+0x28` が handler function pointer 候補であることは CONFIRMED として維持できる。
+- `sub_001330A0` の consumer `0x13329c` / `0x1332a0` も `lw $v0, 0x64($s4)` 後 `lw $v0, 0x28($v0)` を読む。caller は `sub_00131650` の `0x131a1c`。`sub_00137000` は `sub_001330A0` の `0x133260` と `sub_001342D0` の `0x13495c` から呼ばれる。
+- `sub_00297FE0` の direct caller は 0 件。callback queue / dynamic entry 経由の到達という従来の解釈は維持。
+- `func_123710` の caller は 817 件、`func_20D090` の caller は 787 件。task record / object allocator は広範囲の状態機械 cluster から呼ばれるため、単一の enqueue 元を静的に絞るには object pointer・type・field 値の runtime 観測が必要。
+- 次の観測条件: 固定 address watch ではなく、`sub_00253F90` / `sub_00242E80` / `sub_001330A0` / `sub_00137000` / `sub_0013F940` / `sub_00123710` / `sub_00123FD0` / `sub_0012FEA0` / `sub_001500A0` の呼び出し時に object pointer、`+0x4` type、`+0x50` / `+0x5C` / `+0x60` / `+0x64` / `+0xE0` field 値を有限回ログする隔離実験。これにより `+0x64` 初期化元と consumer 側の object 型対応を runtime で対応付ける。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
