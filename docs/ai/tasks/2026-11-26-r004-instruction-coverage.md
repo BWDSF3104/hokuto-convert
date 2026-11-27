@@ -521,6 +521,7 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
   - `0x144840` -> `sub_001447F0_0x1447f0`, slot `70158`
   - `0x145CB0` -> `sub_001459D0_0x1459d0`, slot `71466` (登録済み)
 - 合間作業候補の素早い一覧化: `python tools\analysis\gap_work_probe.py` または `/gap-work` を使う。進行中 task、実行中 build/run、open known-issues、task file の未解決候補を一覧する。
+- `0x2C8DB0` handler table の次実験準備 plan を生成: `python docs\ai\tmp\r004_prepare_handler_table_plan.py`。run53 時点の scratch 実験状態では `0x145CB0` と `0x145750` のみ ready、残りは `register_functions.cpp` 登録と generated `case` / `label` 追加が必要。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
