@@ -536,6 +536,7 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `func_1473D0` disasm を `scratch\r004_func_1473D0_disasm.txt` に保存。`func_1444D0` から呼ばれ、global `0x30BA5C` 関連の queue/table 経由で entry を確保し、entry `+0` に `$s1`, `+8` に `$s0`, `+A` に counter, `+C` / `+D` に helper 結果, `+E` に 0 を書く。task queue enqueue 候補。
 - queue helper disasm を `scratch\r004_queue_helpers_disasm.txt` に保存。`func_123B80` は queue struct の `+8` count, `+C` head, `+10` data base を使い、`data[head] = value` して count を increment する enqueue 候補。`func_123C10` は queue 状態を見て enqueue 可否を返す候補。`func_147D20` は `func_11EB30` で 0x40 byte entry を確保し、`+0=0xFFFF`, `+C=-1`, `+D=0` を初期化する entry allocator 候補。
 - `func_11EB30` disasm を `scratch\r004_func_11EB30_disasm.txt` に保存。size が小さい場合 `$a1=0` で `func_11A700` を呼ぶ memset wrapper 候補。`func_147D20` の entry 確保が本当に heap allocation なのか、memset wrapper 経由の静的 buffer 初期化なのかは未確定。
+- queue internals disasm を `scratch\r004_queue_internals_disasm.txt` に保存。queue struct は `+0` capacity, `+10` data base, `+14` tail を持つ候補。`func_123D00` は `value % capacity` で index を求め、`func_123CD0` は tail を capacity で wrap して increment する。`func_123C40` は queue 内を検索して enqueue 可否を判定する候補。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
