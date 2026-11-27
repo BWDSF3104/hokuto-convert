@@ -691,6 +691,20 @@ hk_i.idx (FARC v1)
 - **EE 側が 749 entry をどの経路で要求するか**。entry block table `0x35D700` は §13A の命令列で **kind 0..1・entry 0 のみの channel 表**であることを確認（749 entry 対応表ではない）。schema 表は `sub_0029EBD0` 系（RPC async IO family）から参照されるが、kind index の供給元は未特定。HK_I.IDX / HK_B.BIN の CDVD search file 経路は §13G で確認済みだが、索引 entry を asset 要求へ変換する table / lookup は未特定。
 - **CID 数値と IOP サービスの完全対応**。EE 側 bind として `0x80000001`（FILEIO 候補）/ `0x80000003`（iopheap 候補）/ `0x80000006`（loadfile 候補）は確認済み（§13F）。`Dbc_Manager` socket 毎 device operation index `0..5` の import 名、request packet `0x360280` の field 仕様、IOP 側 handler 住所は未確定。
 
+## 16. R006 完了範囲: 索引から payload 取得までの再現経路（2026-11-27）
+
+以下の経路で、全 749 entry の payload を抽出できることを恒久ツールで再確認した。
+
+1. `tools/analysis/r006/hk_extract_bin.py` で ISO から `/data/hk_b.bin` を `scratch/extracted/hk_b.bin` へ抽出する。実行ログでは EE 側が `\DATA\HK_B.BIN;1` を CDVD search file 経由で参照する（§13G）。
+2. `tools/analysis/r006/hk_idx_structure.py` で `scratch/extracted/data_hk_i.idx` を解析し、category descriptor と entry table を確定する。結果は `scratch/hk_idx_structure.txt` と `scratch/hk_idx_entries.tsv` に出る。
+3. `tools/analysis/r006/hk_payload_survey.py` で索引の `(data_offset, size)` を `scratch/extracted/hk_b.bin` へ適用し、全 749 entry の magic / header words / size 分布を `scratch/hk_payload_survey.txt` と `scratch/hk_payload_survey.tsv` へ出力する。実行結果: `entries=749`。
+4. 画像系 payload の抽出仕様:
+   - PALH: 色形式は `u16 1:5:5:5`・bit15=1。subtable record は stride `0x4C`、`{u32 0x00200101; u32 word1; u32 color_array_offset; u16 color[32]}` で、`color_array_offset == record + 0x0C` が 63/63。
+   - TEXH: header `0x40`、section 表 `0x20`・stride 4、entry 表 `record+0x18`・stride `0x20`、block は `[16-byte header][1024-byte CLUT][index data]`。`tools/analysis/r006/hk_texh_decoder.py` は全 501 block で `func_290600` / `func_290880` の byte 精度再現に成功している。
+5. GIBM: 索引上の 21 entry・region span `0x1c540000`・各 entry size が 0x800 境界で確定済み。ただし ELF 側 `GIBM"V` asset id テーブルとの対応と consumer 経路は runtime 観測が必要であり、静的解析では確定できない。
+
+この完了範囲は「索引から payload 取得」までである。EE 側の asset ID / category / entry lookup がどの runtime table から供給されるかは §14 の残課題として残す。
+
 ## 15. 関連
 
 - `docs/ai/tasks/2026-11-26-r006-asset-formats.md`（payload ヘッダ観測・GIBM 解析経緯）

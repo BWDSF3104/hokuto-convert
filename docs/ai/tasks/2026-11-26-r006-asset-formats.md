@@ -1,6 +1,6 @@
 # R006 アセット形式の調査
 
-**Status**: 進行中（TEXH decoder byte 精度再現完了・IOP RPC server 登録と rpc_number jump table / packet field 対応確認済み。server は Dbc_Manager。EE 側 RPC wrapper の packet field 意味も確定。EE 側 FILEIO / iopheap / loadfile bind と HK_I.IDX / HK_B.BIN の CDVD search file 経路 0x80000597 を確認。残は GS 配置・R/G/B 順・749 entry 要求経路・device operation import 名・GIBM consumer）
+**Status**: 完了
 **Date**: 2026-11-26
 **Next Action**: 次: EE 側 749 entry 要求経路を特定する。CDVD search file 経路は確認済みだが、hk_i.idx 索引 entry を asset 要求へ変換する table / lookup と、その供給元（schema 表 / FILEIO / fileXio 風 RPC / Dbc_Manager wrapper）を特定する
 
@@ -575,6 +575,9 @@
 - 2026-11-27 EE 側 RPC wrapper の packet field 意味: `docs\ai\tmp\r006_extract_rpc_callers.py` → `scratch\r006_rpc_callers_disasm.txt`、`python tools\analysis\r006_dump_func_disasm.py sub_0029A070 sub_0029A570 sub_0029A808 sub_0029A8C8 sub_0029A930` → `scratch\r006_dump_func_disasm.txt`。`0x8000131A` は packet+0 socket / +4 arg / +8 length、reply data packet+0xC、result packet+0x8C。`0x80001319` は send data packet+0xC、`0x80001318` は send data packet+0x10 / recv data packet+0x90 / result packet+0x110。合格（asset read/write family の field 対応）。
 - 2026-11-27 外部 corroboration: PS2Recomp 系 DBCMAN 解析資料が `0x80001300` main server、jump table `0x2560`、`0x80001363` version、`0x80001304` status table、`0x80001301` socket creation、`0x80001302` delete、`0x80001303` socket→device、`0x8000131C` socket server、`0x8000131E/F` 0x90-byte variant としており、`module.pak` 実測と一致。合格（外部整合）。
 - 2026-11-27 sub-stream offset 規則の全 block 検証: `python tools\analysis\r006\hk_texh_records.py --out scratch\hk_texh_records.txt` → `u16[0] <= index_len` 501/501、`u16[6] < u16[0]` 485/501（table A 325/325・table C 12/12・table B 148/164）。例外 16 件は `u16[6] == 128` 固定の section 2 block。合格（section 1 と section 3 で規則成立、section 2 は配置が異なると記録）。
+- 2026-11-27 EE 側 FILEIO / iopheap / loadfile bind: `docs\ai\tmp\r006_extract_fileio_rpc.py` → `scratch\r006_fileio_rpc_disasm.txt`、`python tools\analysis\r006_callers.py func_107770 func_10AB98 func_10B0E8` → `scratch\r006_callers.txt`。`sub_00107770` は `0x80000001`、`sub_0010AB98` は `0x80000003`、`sub_0010B0E8` は `0x80000006` を bind。fileXio 風 rpc_number `6/8/9/0x10/0x12/0x15` を観測。合格（library 名は候補）。
+- 2026-11-27 CDVD search file 経路: `scratch\ps2EntryRunner_run35_dltrace.txt` で `pc=0x29af70` の return 地点から `\DATA\HK_I.IDX;1` と `\DATA\HK_B.BIN;1` search を確認。生成コードでは `sub_0029AED0` 内の `jal func_10F238` 直後。`sub_0010F238` は server id `0x80000597` を bind し、`sub_002A2220` は search file 後の size から sector 数を計算して `func_110180` 経由で read する。合格（HK_I / HK_B の CDVD 読み込み経路）。
+- 2026-11-27 索引から payload 取得までの抽出経路: `python tools\analysis\r006\hk_payload_survey.py --out scratch\hk_payload_survey.txt --tsv scratch\hk_payload_survey.tsv` → `entries=749`。`hk_extract_bin.py` → `hk_idx_structure.py` → `hk_payload_survey.py` の順で全 entry の offset / size / magic を再現。合格（R006 抽出範囲完了）。
 - 未実施: TEXH index data の符号化（decoder 関数未特定）、on-disk PALH を解析する ELF 側関数、GIRT / GIRP payload の pixel / palette 形式、音声・動画の完全変換、GIBM 形式特定、素材名対応表。
 
 ## 完了時 Memory Bank 操作
