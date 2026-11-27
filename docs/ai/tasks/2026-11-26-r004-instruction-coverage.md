@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（run44 object dispatch診断準備・caseB heap再適用・build中・待機中静的追跡完了）
+**Status**: 進行中（run44 object dispatch診断実行中・caseB heap再適用・build exit:0）
 **Date**: 2026-11-26
-**Next Action**: r004_gen_diag2_build完了確認後run44を実行し[r004:gen-dispatch]/[r004:gen-obj]を解析
+**Next Action**: run44ログを[r004:gen-dispatch]/[r004:gen-obj]中心に解析し、object dispatch到達とtask queue enqueue候補を判定
 
 ## 意図 / 背景
 
