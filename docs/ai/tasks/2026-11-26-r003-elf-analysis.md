@@ -1,8 +1,8 @@
 # R003 ELF 抽出・解析
 
-**Status**: 進行中
+**Status**: 進行中（syscall 168 sites 照合済み。-0x54 は例外ハンドラ登録経路と接続したが正式名未確定）
 **Date**: 2026-11-26
-**Next Action**: syscall 番号 168 sites を ps2sdk syscallnr.h と照合し sema/SIF/event flag 群の正式名を確定。-0x53 と -0x5A は i-variant 表記として解消。残 unresolved は -0x54 のみ (ps2sdk に対応定義なし)。次は -0x54 の用途を sub_0010C640 の例外復帰経路として docs/static で追跡し、0xFD/-0xFE/-0xFF の alarm 群対応を候補として検証。runtime 変更は不要。
+**Next Action**: 次: -0x54 の kernel 側意味は docs/static blocker として保留し、R004 の dynamic entry / jump table 残課題へ戻る。runtime 変更は行わない
 
 ## 意図 / 背景
 
@@ -81,6 +81,16 @@ PS2 版の実行コード（EE 側 ELF と IOP 側モジュール）を特定し
 - **`-0x54` は ps2sdk に定義が無く、games の正値/負値対応（0x53↔-0x53、0x55↔-0x55）にも収まらない**。event flag 群の interrupt 版と整合するが正式名は未確定。確定事項として記載しない。
 - 参照: `https://github.com/ps2dev/ps2sdk/blob/master/ee/kernel/include/syscallnr.h`、`https://www.psdevwiki.com/ps2/EE_Syscalls`。
 
+### -0x54 例外ハンドラ登録経路（2026-11-27）
+
+- `python tools\analysis\r006_dump_func_disasm.py sub_0010C018` で `sub_0010C018` を確認。`0x10c128` 以降は handler installer で、`lui $v0, 0x2C` / `sw $s1, 0x4F10($v0)` により引数 `$a0` を handler pointer slot `0x2C4F10` へ保存し、`$s0 = 0x110000 - 0x39C0 = 0x10C640` を `$a1` として `func_102410` を `$a0 = 1, 2, 3` で 3 回呼ぶ。
+- `python tools\analysis\r006_dump_func_disasm.py sub_00102410 sub_00102420` で wrapper を確認。`func_102410` は `addiu $v1, $zero, 0xD` / `syscall 0`、`func_102420` は `addiu $v1, $zero, 0xE` / `syscall 0`。ps2tek では `0x0D = SetVTLBRefillHandler`、`0x0E = SetVCommonHandler`、`0x0F = SetVInterruptHandler` である。したがって `sub_0010C018` の installer は V handler 登録 syscall 群を使う例外ハンドラ登録候補。
+- `python tools\analysis\r006_callers.py func_102410` は direct caller 4 件を返し、すべて `sub_0010C018` 内。`python tools\analysis\r006_callers.py func_10C018` は direct caller 1 件を返し、`sub_002980B0` の `0x2980f0` から呼ばれる。`sub_002980B0` は `lui $a0, 0x30` / `addiu $a0, -0x7340` で `$a0 = 0x2F8CE0`（`\MODULES\MODULE.PAK;1` path 候補）を渡す。
+- `python tools\analysis\r006_dump_func_disasm.py sub_0010C278` で SetSyscall installer を確認。`0x10c294` で `$s0 = 0x2C4F60` を作り、`0x2C4F60` / `0x2C4F68` / `0x2C4F70` の syscall number / handler pair を `func_10C268`（`syscall 0x74 = SetSyscall`）へ渡す。さらに `0x2C4F78` 以降の pair を `func_10C258` 経由で解決して `func_10C268` へ渡す。`python tools\analysis\r006_callers.py func_10C278` は direct caller 1 件を返し、startup `sub_0010CC58` の `0x10cc98` から呼ばれる。
+- `python tools\analysis\r006\hk_elf_ref_lookup.py --findhex 0xffffffac --out scratch\hk_elf_ffac_find.txt` は `count=0` を返した。ELF data 側に `-0x54` を u32 として保持する table entry は見つかっていない。したがって `-0x54` は SetSyscall table 経由で game 側 handler を差し替えた証拠ではなく、例外ハンドラ復帰経路で直接 `syscall` される kernel 側 syscall 番号候補として残る。
+- `python tools\analysis\r006\hk_elf_ref_lookup.py --vaddr 0x10C128 --out scratch\hk_elf_10c128_refs.txt` は `count=0` を返した。`0x10C128` installer 自体は data pointer 参照を持たず、`sub_002980B0` からの direct call 経由で実行される。
+- 現在の解釈更新: `-0x54` の名前は ps2sdk / psdevwiki の event flag 群では確定できない。ただし使用箇所は `sub_0010C640` 例外ハンドラが user handler を呼んだ直後の復帰 syscall であり、`sub_0010C018` が `0x2C4F10` slot と syscall `0xD` 群でハンドラを登録する経路と接続した。正式名は未確定のまま、R003 の docs/static blocker として保持する。runtime 変更は行わない。
+
 ### 実施手順（ISO 受領後）
 
 1. ISO 内の実行ファイルを特定（PS2 実行名の慣例に従う。実名は未確定）
@@ -109,6 +119,10 @@ PS2 版の実行コード（EE 側 ELF と IOP 側モジュール）を特定し
 - `docs\ai\tmp\hk_syscall_v1_scan.py` で `scratch\ps2recomp_out_analyzer_jump_tables\ps2_recompiled_functions.cpp` の syscall 直前 `$v1` 候補を抽出。合格: `scratch\hk_syscall_v1_candidates.txt` に 167 件の syscall と上位 `$v1` 候補を保存。失敗点: 負値候補の一部は現行 PS2SDK 表と直接対応しない。
 - `docs\ai\tmp\hk_classify_syscall_candidates.py` で `$v1` 候補を PS2SDK / wiki 名へ分類。合格: `scratch\hk_syscall_v1_classification.txt` に `MATCHED_SYSCALL_CALLS=167`, `UNMATCHED_CANDIDATE_ADDRESSES=0`, `unresolved=5` を保存。失敗点: unresolved 5 値は `KI-20261126-10` として保留。
 - `docs\ai\tmp\r003_syscall_raw_immediates.py` で raw ELF word を decode。合格: `scratch\r003_syscall_raw_immediates.txt` に 5 命令の raw word と surrounding 命令を保存し、PS2Recomp の符号拡張表記が raw bytes と一致することを確認。`docs\ai\tmp\r006_dump_func_disasm.py` で `sub_001024D0` / `sub_00102530` / `sub_00102810` / `sub_0010C640` の命令列を保存。PS2SDK `syscallnr.h` 全文を取得し `sub_00102810` の 29 値中 27 値を照合一致。失敗点: `-0x54` の syscall 名は未確定。
+- `python tools\analysis\r006_dump_func_disasm.py sub_0010C018 sub_00102410 sub_00102420 sub_0010C278 sub_0010CC58` を実行。合格: `scratch\r006_dump_func_disasm.txt` に handler installer、syscall `0xD` / `0xE` wrapper、SetSyscall installer、startup 呼び出し列を保存。失敗点: `-0x54` の正式名は未確定。
+- `python tools\analysis\r006_callers.py func_102410 func_10C018 func_10C278` を実行。合格: `scratch\r006_callers.txt` に `sub_002980B0 -> sub_0010C018`、`sub_0010CC58 -> sub_0010C278`、`sub_0010C018` 内の syscall wrapper 呼び出しを保存。失敗点: installer 自体の data pointer 参照は未検出。
+- `python tools\analysis\r006\hk_elf_ref_lookup.py --findhex 0xffffffac --out scratch\hk_elf_ffac_find.txt` を実行。合格: `count=0` を保存。失敗点: ELF data 側に `-0x54` table entry がないことは kernel 側 syscall 番号の可能性を排除しない。
+- `python tools\analysis\r006\hk_elf_ref_lookup.py --vaddr 0x10C128 --out scratch\hk_elf_10c128_refs.txt` を実行。合格: `refs to 0x0010c128: count=0` を保存。失敗点: indirect call 不在を意味しない。
 - 未実施: Ghidra による SCE 呼び出し完全列挙、リエロカ詳細、syscall 番号の runtime 解決実装、IOP `module.pak` の詳細解析。
 
 ## 完了時 Memory Bank 操作
