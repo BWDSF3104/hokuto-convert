@@ -44,6 +44,13 @@
 - `-0x54` の正式な PS2 kernel 名は ps2sdk / psdevwiki の event flag 群では確定できない。`0x54 ClearEventFlag` / `-0x55 iClearEventFlag` の並びから外れるため、game-specific syscall variant または kernel exception epilogue 候補として UNKNOWN のまま保留する。
 - 次の検証は runtime 観測が必要: `0x10C754` の `syscall -0x54` 実行時に `$v1`, `$a0..$a3`, `$v0`, COP0 `EPC/Cause/Status` がどう変化するか、PS2Recomp default 経路が例外を返すか、実機 / PCSX2 で同じ syscall が kernel 側でどう扱われるか。
 
+## 2026-11-27 追加静的観測: heap/file syscall wrapper
+
+- `func_102740` は syscall `$v1=0x3E` / `$v1=0x3F` を呼ぶ wrapper group 候補。heap expand 経路 `func_102E60` から呼ばれる。
+- `func_10CE30` は syscall `$v1=0x5A` Copy wrapper と byte copy helper の複合候補。
+- `func_10CE70` は syscall `$v1=0x74` SetSyscall wrapper 候補。
+- これらは unresolved 5 値そのものではないが、syscall wrapper 表の符号・番号対応を確認する手がかりになる。
+
 ## 次の検証
 
 - unresolved 5 値を含む関数 `sub_00102530`, `sub_00102810`, `sub_0010C640`, `sub_001024D0` の命令列を確認し、syscall wrapper か game-specific stub かを判定する。
