@@ -565,6 +565,7 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - file open helper disasm を `scratch\r004_file_open_helpers_disasm.txt` に保存。`func_11D000` は request block `+54` に `gp-0x7E38` を設定し、`func_118C38` 経由で `func_11D078` へ tail call する file open helper 候補。`func_1B2990` / `func_1B2A10` は global `0x30CCD8` / `0x30CD44` table から id を検索し、miss 時に path `0x2F2810` で `func_11C330` を呼ぶ lookup/open helper 候補。
 - file open lower disasm を `scratch\r004_file_open_lower_disasm.txt` に保存。`func_118C38` は request block に mode/size/offset fields を書き、`func_118A50` を複数回呼ぶ file request setup 候補。`func_11D078` は large file open/read implementation 候補で、`func_119668`, `func_11E958`, `func_11CF50` などを使う。
 - file request lower disasm を `scratch\r004_file_request_lower_disasm.txt` に保存。`func_118A50` は request block の mode/size/callback fields を初期化する setup 候補。`func_119668` は `gp-0x7E38` を `func_119630` へ渡す wrapper 候補。`func_11CF50` は stack 上に 0x400 byte request を作って `func_11D000` を呼ぶ read helper 候補。`func_11E958` は request flags を見て `func_118C38`, `func_118CB8`, `func_1196E0` を呼ぶ retry/submit helper 候補。
+- file request lower2 disasm を `scratch\r004_file_request_lower2_disasm.txt` に保存。`func_118940` は request flags を見て `func_118C38` を呼び、request `+24` callback を `jalr` して read size を進める file read callback helper 候補。`func_119630`, `func_118CB8`, `func_1196E0` も file request retry/submit 系 helper 候補。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
