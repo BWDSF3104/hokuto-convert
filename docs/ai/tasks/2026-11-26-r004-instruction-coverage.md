@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（run43 generated entry診断完了・object target未到達・sub_002A45D0診断が次候補）
+**Status**: 進行中（run44 object dispatch診断準備・caseB heap再適用・build中）
 **Date**: 2026-11-26
-**Next Action**: 次: scratchでsub_002A45D0/sub_002A4260 object dispatch診断を追加しrun44を実行
+**Next Action**: 次: r004_gen_diag2_build完了後run44を実行し[r004:gen-dispatch]/[r004:gen-obj]を解析
 
 ## 意図 / 背景
 
@@ -356,6 +356,12 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
   - R010 heap 成功: `target_candidates=1`、`dl_returns=1`、`mgr_create=1`、`alloc_fails=0`、`heap_guards=0`。
 - 判定: generated entry 診断は `dispatchGuestBranch` 経由でない direct call を捕捉できる。run43 では callback loop と task dispatcher への direct call は確認できたが、object callback / task record 候補関数は tick 34440 までの観測窓で到達していない。task queue の head/tail は観測された dispatcher 呼び出しで 0 であり、enqueue 元は依然未解決。
 - 次の観測条件: tick 停滞位置 `sub_002A45D0` / `sub_002A4260` の object dispatch を診断対象に追加する。`sub_002A45D0` entry の `$a0`、`+0x4` / `+0x8`、jump table target、および `sub_002A4260` が `sub_002A45D0` 返り値から読む `+0x4` / `+0x8` を観測する。
+
+### object dispatch 診断 run44 準備（2026-11-27）
+
+- run43 実験後、scratch vendor の caseB constants を baseline へ戻し、generated file を `scratch\r010_baseline_runner_generated\ps2_recompiled_functions.cpp` から復元し、baseline executable を `scratch\build\PS2Recomp\ps2xRuntime\Release\ps2EntryRunner.exe` へ戻した。
+- 次実験として `sub_002A45D0` / `sub_002A4260` の generated entry に `[r004:gen-entry]` / `[r004:gen-obj]` / `[r004:gen-dispatch]` を追加した。`sub_002A45D0` では `$a0` の `+4` / `+8` を明示ログする。
+- caseB heap constants を再適用し、build `r004_gen_diag2_build` を開始した。実験差分は `scratch\r004_gen_diag2_vendor.diff` と `scratch\r004_gen_diag2_generated.diff` に保存。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
