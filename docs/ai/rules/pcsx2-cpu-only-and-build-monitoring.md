@@ -10,7 +10,8 @@
 ## 長時間ビルド・runner 実行
 
 - foreground で待機しない。長時間ビルドと runner 実行は `S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build.ps1` の `start` で独立起動し、監視で待機しない。短時間コマンドに限り `background_process` を使える。
-- 完了確認は `bg-build-notify` プラグインが状態ファイルを監視し、ビルドが終端状態になった起動セッションへ `[bg-build-notify]` で始まる合成メッセージを差し込む方式を使う。エージェントは完了を能動的に確認しに行かない。ビルド完了確認のためだけに `schedule_wakeup`、cron、定期 `status` 確認は使わない。runner の tick 監視など、継続監視で意味がある場合は `schedule_wakeup` を使える。
+- 完了確認は `bg-build-notify` プラグインが状態ファイルを監視し、ビルドが終端状態になった起動セッションへ `[bg-build-notify]` で始まる合成メッセージを差し込む方式を使う。エージェントは完了を能動的に確認しに行かない。ビルド完了確認のためだけに `schedule_wakeup`、cron、定期 `status` 確認は使わない。
+- 継続監視（runner の tick 監視など）は `background_build.ps1 start` 前に OutputDir へ `<slug>.watch.json` を置き、プラグイン通知で受け取る。ログで判断できる監視に `schedule_wakeup` は使わない。`schedule_wakeup` はプラグインで検知できない外部サービスの状態変化などにだけ使う。
 - `[bg-build-notify]` を受け取ったら完了イベントとして扱い、メッセージ内の `state:` とログ末尾を確認し、加えて成果物の更新日時とサイズを自分で確認する。完了判定は次を併せて確認する。成果物の存在だけでは成功としない:
   1. プロセス終了と終了コード
   2. ビルドログ末尾
@@ -23,6 +24,19 @@
   - `stale`: プロセスが状態を書かずに消えた。ログ末尾を確認する
   - `lost`: 状態ファイル自体が消失した
   - `timeout-running`: 45分経過の中間通知。完了ではない。ポーリングや状態確認はせず、現在の作業を続ける
+- 継続監視 `<slug>.watch.json` の例:
+  - tick 監視: `{ "preset": "ps2tick", "progress": { "target": <目標tick> } }`
+  - 目標 tick が無い run: `{ "preset": "ps2tick" }`
+  - `ps2tick` は `tick=(\d+)` を抽出し、180秒停滞を検知する。
+  - 追加監視は `patterns` に正規表現を書く。
+- 継続監視で追加で届く通知:
+  - `progress-target-reached`: 進捗が目標値に到達。プラグインはプロセスを止めていない。止めて集計へ進むかは自分で判断する。
+  - `progress-stalled`: 進捗値が一定時間進んでいない。ログ末尾と停滞位置から切り分ける。
+  - `pattern-matched`: `<slug>.watch.json` の `patterns` に書いた正規表現の行が出現した。`label:` と一致行が通知に含まれる。
+  - `log-stalled`: プロセス生存中にログが一定時間更新されていない。
+- 進捗を設定したビルドでは、終端通知と `timeout-running` 通知に最新の `progress:` が併記される。
+- 複数ビルドを同時起動した場合は `name:` でどのビルドの通知かを区別する。`<slug>.notify-done` は二重通知防止マーカーであり触らない。プラグイン自体は変更対象外。
+- プラグイン監視はプラグイン配置後に起動（再起動）された Kilo セッションだけで有効。再起動前に起動されたビルドは監視されない。ビルド自体は独立プロセスとして継続し、状態ファイルとログは残る。
 - 自分で `background_build.ps1 stop` したビルドは通知が抑制される。停止したターン内で結果を処理する。
 - Kilo 再起動で監視が消えた場合の例外として、セッション開始時点で前回のビルドが走っていたはずなら `status` を1回だけ確認して状態を把握する。
 - 待機中はビルドと独立した読み取り中心の作業（静的解析・既存資料照合・記録）を進める。ビルド対象ソース・生成物・build directory を同時に変更・削除しない。
@@ -37,7 +51,16 @@ pwsh -NoProfile -File "S:\Documents\Kilo_Commons\Common_Operations\scripts\backg
 pwsh -NoProfile -File "S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build.ps1" status <slug> -OutputDir scratch
 ```
 
-runner 実行も同じ launcher で独立起動できる。
+runner 実行も同じ launcher で独立起動できる。tick 監視を使う run では、`start` 前に `scratch\<slug>.watch.json` を作成してから起動する。
+
+```json
+{
+  "preset": "ps2tick",
+  "progress": {
+    "target": 30000
+  }
+}
+```
 
 ```text
 pwsh -NoProfile -File "S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build.ps1" start <slug> -Command "& 'scratch\build\PS2Recomp\ps2xRuntime\Release\ps2EntryRunner.exe' 'scratch\extracted\SLPM_666.60'" -Workdir "S:\Documents\Kilo_Commons\HokutoConvert" -OutputDir scratch
