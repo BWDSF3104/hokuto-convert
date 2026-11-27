@@ -500,6 +500,7 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - run52 準備中の静的確認: `sub_002A45D0` の state0/state1/state2/state3/state4/state5 直接 callee 候補は `register_functions.cpp` に登録済み。確認した address は `0x264b80`, `0x1cb7a0`, `0x264c60`, `0x195190`, `0x264ec0`, `0x1201c0`, `0x1b4d70`, `0x26da60`, `0x26da80`, `0x265ce0`, `0x25c660`, `0x25c570`, `0x27edc0`, `0x195180`, `0x195160`, `0x281a40`, `0x1444d0`, `0x146c70`, `0x146ce0`, `0x146d10`, `0x146d90`, `0x2a3870`, `0x1cd000`, `0x120ae0`。したがって run52 で `0x2a46b0` 登録後は、state 遷移の直接 call が missing target で止まる可能性は低い。
 - run52 実験差分: vendor diff `scratch\r004_gen_diag10_vendor.diff`、generated diff `scratch\r004_gen_diag10_generated.diff`。runner 監視宣言: `scratch\r004_gen_diag10_run52.watch.json`。
 - runner 実更新間隔: `ps2_runtime.cpp` の UI loop は `(tick % 120) == 0` で `[run:tick]` を出力する。`[r004:dispatch-tick]` も同じ block 内にあるため、dispatch 対象 pc の間は 120 tick 間隔で最大 64 件まで記録される。run51 の dispatch-tick は tick 240 から 7800 まで 120 刻みで 64 件だった。
+- run52 中間 probe（tick 18600 時点）: `dispatch_entries=4`, `scheduler_missing_targets=1`, `dispatch_tick_counts=0`。dynamic entry は `0x2a46b0` で state `0 -> 1 -> 3 -> 4` へ遷移した。run51 のような `pc=0x2a46b0` 停滞は解消した。ただし `sub_00144710` 内の `0x144764` JALR 候補で missing target が発生し、scheduler log は `branch_pc=0x14473c`, `ra=0x14476c` を示す。次はこの JALR の jump target 特定。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
