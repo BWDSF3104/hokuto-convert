@@ -25,7 +25,7 @@ Open
 
 ## 次の検証候補
 
-1. run67 では dynamic entry 追加をやめ、scratch の `ps2EntryRunner` に MSVC `/STACK:16777216` を追加して C++ スタックサイズだけを上げる。これが stack overflow を回避するなら、原因は frame size / depth の合計であり、タイトル画面経路を先に進める暫定 workaround として使える。
+1. run67 では dynamic entry 追加をやめ、scratch の `ps2EntryRunner` に MSVC `/STACK:16777216` を追加して C++ スタックサイズだけを上げる。ビルド完了後、`docs\ai\tmp\r004_pe_stack_reserve.py` で成果物 PE header を確認し、`SizeOfStackReserve=0x1000000` (`16777216`) を確認済み。runner `r004_gen_diag25_run67` を起動した。これが stack overflow を回避するなら、原因は frame size / depth の合計であり、タイトル画面経路を先に進める暫定 workaround として使える。
 2. run67 でも同じ tick 付近で `STATUS_STACK_OVERFLOW` が出るなら、run68 で `dispatchGuestBranch` と `dispatch:watch-call` に stack address probe を追加し、実際の C++ スタック使用量と最大 depth を計測する。
 3. run68 の代替として `dispatch:watch-call` の `0x292250` 診断を一時停止し、診断出力自体が進行を歪めていないか確認する。
 4. asset wrapper 誤分類実験は本 issue の原因が display loop stack overflow と混線するため、stack overflow 診断後に単独 diff として適用する。
