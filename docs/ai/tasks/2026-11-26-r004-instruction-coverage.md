@@ -485,6 +485,7 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
   - state 4: `func_2A3870` を実行し、`object+0x8 = 5` として return。
   - state 5: `func_1CD000`, `func_120AE0(1)` を実行し、`object+0x8 = 0`, `object+0xC = 0`, return value `1`。
 - table `0x2E7190` の初期値には `+4=0x50434947`, `+8=0x7670` の entry と、`+8=0xFFFF` sentinel が存在する。state 2/3 はこの table を index 単位で scan / consume する状態機械候補。
+- `func_1444D0` は `func_146D90` を呼び、8 slot の object / task slot allocator から空き slot を確保する候補。`func_146D90` は slot flag byte を見つけて `+0x18C` 付近を set し、slot counter を増やす。`func_146C70` は slot flag を検査し、`func_146CE0` / `func_146D10` は slot flag と counter を clear する。したがって state 3 の `object+0x14` は table entry ではなく allocator slot index として扱う方が整合する。
 - task queue global `gp-0x7CC4` / `gp-0x7CC0` への write は generated code 上で `sub_00123A30` 内のみ。`sub_00123A30` は dequeue 側であり、enqueue 元は未特定。初期化 write と enqueue を混同しないため、次は task node の `+0x10` / `+0x0C` を設定する供給元を追う。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
