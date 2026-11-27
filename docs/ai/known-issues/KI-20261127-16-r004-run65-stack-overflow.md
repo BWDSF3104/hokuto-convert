@@ -10,18 +10,24 @@ Open
 - 集計: `scratch\r004_gen_diag23_run65_summary.txt`。`max_tick=2280`, `dispatch_entries=64`, `scheduler_missing_targets=0`, `alloc_fails=0`, `heap_guards=0`。
 - 最後の tick: `tick=2280 pc=0x1027a8 ra=0x297d98 sp=0x1feffd0 gp=0x304070 dispfb1=0x80000001400 display1=0x1dd9ff0182427c activeThreads=4 dma=1262 gif=1262 gsw=0 vif=0`。
 - ログ末尾は `[dispatch:watch-call] target=0x292250 source=0x298034 ... trace=...0x297fe0 -> 0x1201b0 -> 0x297fe0 -> 0x1201b0...` が繰り返される。
+- run66 runner `r004_gen_diag24_run66` は dynamic entry 追加をやめ、`dispatchGuestBranch` の call depth 診断 `[r004:dispatch-depth]` だけを追加して実行したが、同じ `exit:-1073741571` (`0xC00000FD`, STATUS_STACK_OVERFLOW) で終了した。
+- run66 集計: `scratch\r004_gen_diag24_run66_summary.txt`。`max_tick=2280`, `dispatch_entries=64`, `scheduler_missing_targets=0`, `alloc_fails=0`, `heap_guards=0`。background_build の progress 通知は `2400` を示したが、ログ上の最終 tick は `2280` だった。
+- run66 では `[r004:dispatch-depth]` が 1 件も出なかった。`[r004:scheduler-exec]` も出なかった。
+- run66 last tick: `tick=2280 pc=0x27e7f8 ra=0x27e7f8 sp=0x1feff90 gp=0x304070 dispfb1=0x80000001400 display1=0x1dd9ff0182427c activeThreads=4 dma=1269 gif=1269 gsw=0 vif=0`。
+- run66 ログ末尾は `[dispatch:watch-call] target=0x292250 source=0x298034 ... sp=0x1fdbfd0 savedRaAddr=0x1fdbf80 a0=0x5 s0=0x6 trace=...0x29a6b0...0x297fe0 -> 0x1201b0 -> 0x1027c0 -> 0x102790` の反復で、missing target は 0 件。
 
 ## 暫定解釈
 
 - dynamic entry 未登録による scheduler dormant は解消し、request/object lookup / display state 経路が進行した。
-- ただし `sub_00297FE0` 付近の display/controller loop で C++ スタックが深くなった可能性が高い。`dispatchGuestBranch` は generated function を直接呼ぶため、guest call depth が runtime C++ call depth になる。
-- `sub_001201B0` 自体は `jr $ra` 前に global を読むだけなので、単独の再帰原因とは断定できない。`sub_00297FE0` が `func_1201B0`, `func_1027C0`, `func_102790`, `func_292250` を順に呼ぶ経路で nested call が増えている可能性がある。
+- ただし `sub_00297FE0` / `sub_00292250` 付近の display/controller loop で C++ スタックが溢れている。run66 の `dispatchGuestBranch` depth 診断が `[r004:dispatch-depth]` を出さなかったため、単純な guest nested call depth が 32 以上である可能性は低い。
+- 残る原因候補は、(a) dispatch depth が 32 未満でも generated function / runtime helper の C++ スタックフレームが大きい、(b) scheduler が registered `context.pc` を直接実行する経路が dispatch-depth 診断の外で深い、(c) `dispatch:watch-call` 診断を含む logging 経路がスタック使用を増やしている、のいずれか。
+- `sub_001201B0` 自体は `jr $ra` 前に global を読むだけなので、単独の再帰原因とは断定できない。`sub_00297FE0` が `func_1201B0`, `func_1027C0`, `func_102790`, `func_292250` を順に呼ぶ経路で nested call が増えている可能性は run66 では確認できなかった。
 
 ## 次の検証候補
 
-1. run66 では dynamic entry 追加をやめ、まず `sub_00297FE0` / `sub_00292250` / `sub_001201B0` の call depth を診断する。
-2. 隔離実験として runner のスタックサイズを上げる linker option を検討する。ただし mainline 統合ではなく scratch 実験として扱い、副作用を確認する。
-3. `dispatch:watch-call` の `0x292250` 診断を一時停止し、診断出力自体が進行を歪めていないか確認する。
+1. run67 では dynamic entry 追加をやめ、scratch の `ps2EntryRunner` に MSVC `/STACK:16777216` を追加して C++ スタックサイズだけを上げる。これが stack overflow を回避するなら、原因は frame size / depth の合計であり、タイトル画面経路を先に進める暫定 workaround として使える。
+2. run67 でも同じ tick 付近で `STATUS_STACK_OVERFLOW` が出るなら、run68 で `dispatchGuestBranch` と `dispatch:watch-call` に stack address probe を追加し、実際の C++ スタック使用量と最大 depth を計測する。
+3. run68 の代替として `dispatch:watch-call` の `0x292250` 診断を一時停止し、診断出力自体が進行を歪めていないか確認する。
 4. asset wrapper 誤分類実験は本 issue の原因が display loop stack overflow と混線するため、stack overflow 診断後に単独 diff として適用する。
 
 ## 関連
