@@ -558,6 +558,7 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - request handler helper2 disasm を `scratch\r004_request_handler_helpers2_disasm.txt` に保存。`func_145E10` は request object の `+4`, `+6`, `+A`, `+C`, `+10`, `+14`, `+1C`, `+20` をコピーする helper 候補。`func_1467B0` は request slot を確保し `+8=9`, `+18`, `+24`, `+28`, `+2C` を書いて submit する候補。`func_147D00` は object `+4` に加算して `func_11F210` へ tail call する helper 候補。`func_1B2430` は object を alloc して `+14` を decrement する helper 候補。
 - object alloc helper disasm を `scratch\r004_object_alloc_helpers_disasm.txt` に保存。`func_11F210` は `gp-0x7CE8`, `gp-0x7CF0`, `gp-0x7714`, `gp-0x7724` などの allocator state を使い、0x20 byte block を分割/連結する allocator 候補。`func_1B2550`, `func_1B22A0`, `func_1B2290` も object/request 確保系の helper 候補。
 - allocator helper disasm を `scratch\r004_allocator_helpers_disasm.txt` に保存。`func_11F630` は doubly-linked list から node を unlink する helper 候補。`func_11F6A0` は node を list へ insert する helper 候補。`func_11F6E0` は size 0x20 で `func_11EB30` へ tail call する memset wrapper 候補。
+- `func_1B2290` は global `0x30CCDC` を返す helper 候補、`func_1B22A0` は global `0x30CD4C` を返す helper 候補。`func_1B2550` は `func_1B2640` 経由で object table を検索し、id が範囲内なら entry `+0` / `+4` から object pointer を返す lookup 候補。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
