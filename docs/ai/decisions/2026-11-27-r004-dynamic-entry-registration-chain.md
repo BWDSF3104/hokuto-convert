@@ -48,6 +48,12 @@
 - `0x144930` -> `sub_001448E0_0x1448e0`, slot `70218`
 - `0x144840` -> `sub_001447F0_0x1447f0`, slot `70158`
 
+## 残 target の性格
+
+- `0x1451b0`, `0x1450b0`, `0x144e40`, `0x144d30`, `0x144c20`, `0x144b10`, `0x144a00`, `0x144930`, `0x144840` は、静的に request handler 候補として似ている。
+- 多くが `func_147660`, `func_1B2550`, `func_144780`, `func_147D00`, `func_1467B0`, `func_145E10` を呼び、request object の `+6`, `+C`, `+20`, `+1C`, `+3C` / `+4C` を使う。
+- したがって dynamic entry 登録が一段進んだ後は、単なる table 登録だけでなく request object の初期化元と DMA submit 完了経路を追う必要がある。
+
 ## 判断
 
 - dynamic entry 未登録は generated function table と switch/label の両方が揃わないと runtime 上で実行されない。
