@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（run57 runner起動）
+**Status**: 進行中（run57集計完了/run58 0x2a4670登録準備）
 **Date**: 2026-11-26
-**Next Action**: bg-build-notify/watch通知後にrun57ログ集計とmissing target pc追跡
+**Next Action**: run58 scratch差分適用とbackground_build起動
 
 ## 意図 / 背景
 
@@ -572,6 +572,7 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - 残 handler 候補 `sub_00144AC0`, `sub_001449C0`, `sub_001448E0` の直接 target も抽出。結果は `scratch\r004_sub_144AC0_targets.txt`, `scratch\r004_sub_1449C0_targets.txt`, `scratch\r004_sub_1448E0_targets.txt`。`0x11F210`, `0x25FF60`, `0x27F8E0` を含む直接 target はすべて登録済み。
 - `sub_001467B0` request submit helper の直接 target を抽出。結果は `scratch\r004_sub_1467B0_targets.txt`。`0x146B10`, `0x1B22A0`, `0x1B2290`, `0x146AC0`, `0x146A90` はすべて登録済み。生成コードでは request slot 確保後、`slot+8=9`, `slot+18`, `slot+24`, `slot+28`, `slot+2C` を書き、global `0x30B7C0` が 1 のとき `func_146AC0` / `func_146A90` を呼ぶ。
 - run57 ビルド完了確認: `r004_gen_diag15_build` status `exit:0`, elapsed `19分31秒`。log 末尾は `ps2EntryRunner.vcxproj -> ...ps2EntryRunner.exe`。warning は `LNK4006` CloseWindow/ShowCursor と `LNK4088` /FORCE 生成警告。成果物 `scratch\build\PS2Recomp\ps2xRuntime\Release\ps2EntryRunner.exe` は size `56310272`, LastWriteTime `2026/11/27 22:29:00`。run57 runner は未起動。
+- run57 集計: `scratch\r004_gen_diag15_run57_summary.txt`。`max_tick=8520`, `dispatch_entries=14`, `scheduler_missing_targets=1`, R010 heap 成功。dispatch entry targets は `0x2a46b0` 10 件, `0x145750` 1 件, `0x145550` 1 件, `0x144f50` 1 件, `0x1451b0` 1 件。`0x1451b0` entry は `a0=0x30b85c`, `+8=0xf`, `+14=0x2c9080`。missing target は `pc=0x2a4670`, `branch_pc=0x28187c`, `ra=0x281884`。`0x2a4670` は `sub_002A45D0` 内の別 block で、`func_2A3930` を呼ぶ入口候補。次 run では `0x2a4670` を登録する。
 - request handler callee disasm を `scratch\r004_request_handler_callees_disasm.txt` に保存。`func_120190` / `func_1201A0` / `func_145FC0` は global `0x30896C`, `0x308968`, `0x30BA34` を返す getter 候補。`func_25EDD0` は `func_25EE10` 経由で size 差分を算出する helper 候補。`func_25F230` は object magic `0x48584554`, flags, list を walk して link を更新する object graph helper 候補。
 - request handler callee2 disasm を `scratch\r004_request_handler_callees2_disasm.txt` に保存。`func_11EB20` は `func_11A548` memcpy wrapper 候補。`func_25EE10` は `func_25EE70` 経由で object size/offset を算出する helper 候補。`func_263270` は global `0x314AE4` の DMA/request block に args を書き、busy bit `0x8000` を検査して submit する helper 候補。
 - memcpy size helper disasm を `scratch\r004_memcpy_size_helpers_disasm.txt` に保存。`func_11A548` は 16 byte / 8 byte / byte 単位でコピーする memcpy 候補。`func_25EE70` は `func_25EF30` 経由で object size/offset を算出し、flag bit `0x8000` に応じて object `+4` offset を加える helper 候補。
