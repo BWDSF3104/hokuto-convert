@@ -457,6 +457,9 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - これにより `sub_00281720 -> [object+0x30] table entry -> table entry +0 handler -> jalr 0x2A46B0` の object dispatch 経路が runtime で確認できた。
 - ただし `sub_00281720` generated entry 診断は 1 件、call-site 診断も 1 件。tick 末尾では `pc=0x2A46B0 ra=0x28182C` が継続しており、初回 dynamic entry 後は `sub_002A45D0` 内 object dispatch block 側で状態機械が継続している可能性が高い。
 - 次の診断として `sub_002A45D0` の dynamic entry 直後 `0x2a46c4` で handler へ渡された object の `+0x8` state、`+0xC` index、`+0x14` value をログする `[r004:dispatch-block]` を追加した。build: `r004_gen_diag5_build`、generated diff: `scratch\r004_gen_diag5_generated.diff`。
+- run47 は tick 16920 で停止した。集計: `scratch\r004_gen_diag5_run47_summary.txt`。`[r004:dispatch-block]` は 0 件。`sub_002A45D0` の generated switch に `0x2a46b0` case がないため、dynamic entry は generated function 内を通過していない可能性が高い。
+- run47 では run46 後に scratch を baseline へ revert していたため caseB heap が適用されておらず、`alloc_fails=12` を観測した。次 run では caseB を再適用する。
+- 次の診断として `PS2Runtime::dispatchGuestBranch` で `targetPc == 0x2a46b0` を捕捉する `[r004:dispatch-entry]` を追加した。差分: `scratch\r004_gen_diag6_vendor.diff`, `scratch\r004_gen_diag6_generated.diff`。build: `r004_gen_diag6_build`。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
