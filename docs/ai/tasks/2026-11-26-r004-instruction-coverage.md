@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（dynamic task dispatcher sub_00123A30 を特定。task enqueue 元は未特定）
+**Status**: 進行中（gp実測0x304070訂正・task allocator候補特定）
 **Date**: 2026-11-26
-**Next Action**: 次: gp-0x7CC4 / gp-0x7CC0 への enqueue 書き込み、task node 初期化元、object field +0x64 / +0x5C / +0x44 の初期化元を docs/static で追跡。R010 案B/案A は隔離検証で実行する
+**Next Action**: 次: gp=0x304070基準の0x2FC3AC/0x2FC3B0 dynamic writeとsub_00123710返り値のtask record追跡。静的に区別できない場合はruntime観測条件を設計
 
 ## 意図 / 背景
 
@@ -176,15 +176,15 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 
 - `python tools\analysis\r006_callers.py func_292038` は direct caller 0 件を返した。`python tools\analysis\r006\hk_elf_ref_lookup.py --vaddr 0x292038 --out scratch\hk_elf_292038_refs.txt` も `refs to 0x00292038: count=0` を返した。`0x292038` は独立関数ではなく、`sub_00291F90` 内の `jal func_11B860` 命令アドレスである。
 - `python tools\analysis\r006_callers.py func_291F90` は direct caller 1 件を返した。`sub_001234D0` の `0x123530` から `jal func_291F90` が呼ばれる。`python tools\analysis\r006_callers.py func_1234D0` は direct caller 1 件を返し、`sub_00100008` の `0x100208` から呼ばれる。したがって静的 direct chain は `0x100008 -> sub_001234D0 -> sub_00291F90 -> sub_0011B860` である。
-- `sub_00291F90` の `0x292028`〜`0x29203c` は `lui $a0, 0x31` / `addiu $a0, 0x7000` で `$a0 = 0x317000`、`lui $a3, 0x29` / `addiu $a3, 0x20A0` で `$a3 = 0x2920A0`、`addiu $a2, $zero, 0x8` で `$a2 = 8` を作り、`jal func_11B860` を呼ぶ。`$a1` は `0x291fac` の `lw $a1, -0x7960($gp)` で global counter から供給される。gp 既定値 `0x300000` なら counter address は `0x2F86A0`。
+- `sub_00291F90` の `0x292028`〜`0x29203c` は `lui $a0, 0x31` / `addiu $a0, 0x7000` で `$a0 = 0x317000`、`lui $a3, 0x29` / `addiu $a3, 0x20A0` で `$a3 = 0x2920A0`、`addiu $a2, $zero, 0x8` で `$a2 = 8` を作り、`jal func_11B860` を呼ぶ。`$a1` は `0x291fac` の `lw $a1, -0x7960($gp)` で global counter から供給される。gp 既定値 `0x300000` なら counter address は `0x2F86A0` だが、実行ログの実測 gp は `0x304070` であり、その gp 基準では `0x2FC710` になる。
 - `sub_002920A0` は comparator 候補である。`lwc1 $f1, 0x4($a1)` / `lwc1 $f0, 0x4($a0)` で float を比較し、一致時は `lw $v1, 0x0($a0)` / `lw $v0, 0x0($a1)` の int 値で `-1` / `1` を返し、不一致時は `c.le.s` により `1` / `-1` を返す。
 - `sub_0011B860` 入口は `$a0` を `$s6`、`$a2` を `$s3`、`$a3` を `$s7` に保存し、`$a1` を `0x0($sp)` に保存する。`$s6` と `$s3` の alignment 検査、`$s3` の element size 検査、`0x0($sp)` の count 検査、`mult $t6, $t5, $s3` による byte size 計算、`ld` / `sd` による 8-byte swap、`jalr $s7` による comparator call が確認できる。したがって `sub_0011B860` の high-count JALR は dynamic entry ではなく、sort comparator dispatch として説明できる。
 - 現在の解釈更新: `sub_0011B860` の warning 対象 `jalr $s7` は、`sub_00291F90` が渡す comparator `0x2920A0` を呼ぶ generic sort helper の call である。`sub_0011B860` 自体の外部 indirect caller を追加特定する必要はなく、R004 の jump table blocker としては comparator function pointer の静的解決側で扱える。runtime 変更は行わない。
 
 ### 0x317000 sort table と count 供給経路（2026-11-27）
 
-- `python tools\analysis\r006_dump_func_disasm.py sub_00291F90` で `sub_00291F90` の `$a1` 供給元を再確認。`0x291fac` は `lw $a1, -0x7960($gp)` であり、sort 対象 count は global counter `gp-0x7960` から供給される。gp 既定値 `0x300000` なら address は `0x2F86A0`。これは CONFIRMED。
-- `python tools\analysis\r006\hk_elf_ref_lookup.py --vaddr 0x2F86A0 --out scratch\hk_elf_2f86a0_refs.txt` は `refs to 0x002f86a0: count=1` を返した。ELF data 側に `0x2F86A0` への pointer が 1 件あるが、初期値そのものは PT_LOAD 外側・実行時 global として扱う。
+- `python tools\analysis\r006_dump_func_disasm.py sub_00291F90` で `sub_00291F90` の `$a1` 供給元を再確認。`0x291fac` は `lw $a1, -0x7960($gp)` であり、sort 対象 count は global counter `gp-0x7960` から供給される。gp 既定値 `0x300000` なら address は `0x2F86A0` だが、実行ログの実測 gp `0x304070` 基準では `0x2FC710` になる。gp 相対の供給元自体は CONFIRMED、絶対 address は gp 実測値に依存。
+- `python tools\analysis\r006\hk_elf_ref_lookup.py --vaddr 0x2F86A0 --out scratch\hk_elf_2f86a0_refs.txt` は `refs to 0x002f86a0: count=1` を返した。ELF data 側に `0x2F86A0` への pointer が 1 件あるが、初期値そのものは PT_LOAD 外側・実行時 global として扱う。実測 gp 基準の `0x2FC710` に対する aligned pointer 検索は `scratch\hk_elf_gp_2fc710_refs.txt` で `count=0`。
 - `python tools\analysis\r006_dump_func_disasm.py sub_002920F0` で counter 初期化を確認。`sub_002920F0` の `0x29210c` は `sw $zero, -0x7960($gp)` で count を 0 に戻す。同じ関数は `0x322B80` を base に stride `0x40`、count `0xBB8` の初期化 loop を持ち、`0x292140` で `func_29AA80` へ tail jump する。
 - `python tools\analysis\r006_dump_func_disasm.py sub_00292DA0` で counter 増加と table 書込を確認。`sub_00292DA0` は末尾 `0x292fa8`〜`0x292fb0` で `lw $v1, -0x7960($gp)` / `addiu $v1, $v1, 0x1` / `sw $v1, -0x7960($gp)` を行い、entry 追加時に count を 1 増やす。
 - `sub_00292DA0` の `0x292ef8`〜`0x292f28` は `lw $t0, -0x7960($gp)` で現在 count を読み、`lui $a0, 0x31` / `addiu $a0, 0x7000` で `0x317000` を作り、`sll $a3, $t0, 3` で `count * 8` を計算し、`sw $t0, 0x0($a2)` で `0x317000 + count*8` へ現在 count を書く。さらに `0x292f04` / `0x292f10` / `0x292f48` / `0x292fa4` 付近で `0x317004 + count*8` へ float 相当値を書く。したがって `0x317000` table は 8-byte entry `{u32 index; float value}` 候補である。STRONGLY_SUPPORTED。
@@ -215,7 +215,24 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `python tools\analysis\r006_callers.py func_123A30` で direct caller 3 件を確認。`sub_00123020` の `0x1232f8`、`sub_001234D0` の `0x123550`、`sub_00288B70` の `0x288fc4` から呼ばれる。`sub_00123020` は main init、`sub_001234D0` は main loop 候補、`sub_00288B70` は別状態機候補。CONFIRMED。
 - `python tools\analysis\r006_callers.py func_12FEA0` で `sub_0012FEA0` の direct caller 1 件を確認。`sub_0012F1D0` の `0x12f39c` から呼ばれる。`sub_0012FEA0` は `lw $a0, 0xE0($s3)` で得た object field に `+0x00 = $s2`、`+0x04 = 0`、`+0x08 = $s1`、`+0x0C = $s0` を書き、`0x13FF40` 相当値を `0xD0($s3)` へ保存する。task queue 本体とは別候補だが、object callback / task record 初期化候補として関連する。HYPOTHESIS。
 - `python tools\analysis\r006\hk_elf_ref_lookup.py --vaddr 0x2F833C --out scratch\hk_elf_2f833c_refs.txt` を実行。gp 既定値 `0x300000` における `gp-0x7CC4` の絶対 address は `0x2F833C`。ELF data 側の aligned pointer 参照は `count=0`。これは static data pointer ではなく実行時 queue head であることを支持する。CONFIRMED（静的参照不在のみ）。
+- 実行ログの実測 gp `0x304070` 基準では `gp-0x7CC4` は `0x2FC3AC`、`gp-0x7CC0` は `0x2FC3B0`。`scratch\hk_elf_gp_2fc3ac_refs.txt` と `scratch\hk_elf_gp_2fc3b0_refs.txt` の aligned pointer 参照は `count=0`。gp 相対 dispatch は CONFIRMED、絶対 queue head address は gp 実測値に依存。
 - 現在の解釈更新: `0x150000` 番地群の dynamic entry 供給元の一つとして、`sub_00123A30` の task queue dispatch が静的に特定できた。task node 先頭 `+0x00` の function pointer が `jalr $v0` され、`+0x04` が引数になる。残る未解決は、task node の enqueue 元、`gp-0x7CC4` / `gp-0x7CC0` の初期化元、`0x150000` 番地群の各 handler がどの task record 経由で登録されるかである。runtime 変更は行わない。
+
+### gp 実測値と task allocator 候補（2026-11-27）
+
+- 実行ログの `run:tick` では `gp=0x304070` が観測される。gp 既定値 `0x300000` を前提にした絶対 address 変換は、実行時 gp 基準では次になる。
+  - `gp-0x7CC4` = `0x2FC3AC`
+  - `gp-0x7CC0` = `0x2FC3B0`
+  - `gp-0x7960` = `0x2FC710`
+- `hk_elf_ref_lookup.py` による aligned pointer 検索:
+  - `0x2FC3AC`: `count=0`
+  - `0x2FC3B0`: `count=0`
+  - `0x2FC710`: `count=0`
+  - 出力: `scratch\hk_elf_gp_2fc3ac_refs.txt`, `scratch\hk_elf_gp_2fc3b0_refs.txt`, `scratch\hk_elf_gp_2fc710_refs.txt`
+- `sub_00123710` は pool base `0x31B114` 付近から object/task record を取り出し、`func_124090` で空き index を取得し、`func_123FD0` で list へ連結し、`func_11EB30` で初期化する候補。`0x150000` 番地群の多数の caller から呼ばれる。STRONGLY_SUPPORTED。
+- `sub_00123FD0` は pool object の `0x2C($pool)` / `0x30($pool)` を head/tail として、node `+0x08` / `+0x0C` を双方向 link する list append 候補。`sub_00123A30` の `gp-0x7CC4` / `gp-0x7CC0` と同一 queue かどうかは未確定。HYPOTHESIS。
+- `sub_001CEDC0` は object field `+0xE0` が 0 の場合に `func_123710` を呼び、その結果を `0xE0($object)` へ保存する。`sub_0012FEA0` は `0xE0($object)` 先頭に `+0x00 = $s2`、`+0x04 = 0`、`+0x08 = $s1`、`+0x0C = $s0` を書く。task-like record 初期化候補。STRONGLY_SUPPORTED。
+- 未解決: `gp-0x7CC4` / `gp-0x7CC0` へ current task pointer を設定する direct store は `sub_00123A30` の消費更新と `sub_00123AF0` / `sub_00123B00` の clear 以外に見つかっていない。enqueue 元は list append 経由、object field 経由、または runtime での dynamic write のいずれか。runtime 観測へ移行する場合は、`gp=0x304070` における `0x2FC3AC` / `0x2FC3B0` の書き込みと、`sub_00123710` 返り値の object/task record 追跡が有効。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
@@ -421,6 +438,9 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `python tools\analysis\r006_dump_func_disasm.py sub_00123A30 sub_0012FEA0` を実行。合格: `scratch\r006_dump_func_disasm.txt` に `sub_00123A30` の `lw $s0, -0x7CC4($gp)` / `lw $v0, 0x0($s0)` / `jalr $v0` / `lw $a0, 0x4($s0)` task dispatch と、`sub_0012FEA0` の object field `+0x00` / `+0x04` / `+0x08` / `+0x0C` 初期化を保存。失敗点: task enqueue 元は未特定。
 - `python tools\analysis\r006_callers.py func_123A30 func_12FEA0` を実行。合格: `scratch\r006_callers.txt` に `sub_00123020`, `sub_001234D0`, `sub_00288B70` の dispatcher 呼び出しと `sub_0012F1D0 -> sub_0012FEA0` を保存。失敗点: `sub_0012FEA0` が task queue enqueue かどうかは未確定。
 - `python tools\analysis\r006\hk_elf_ref_lookup.py --vaddr 0x2F833C --out scratch\hk_elf_2f833c_refs.txt` を実行。合格: `refs to 0x002f833c: count=0` を保存。失敗点: static data pointer 不在は runtime queue head であることを静的に確定する証拠ではない。
+- `python tools\analysis\r006\function_callees.py --addr 0x12FEA0 --out scratch\r006_12fea0.txt` と `python tools\analysis\r006\function_callees.py --addr 0x12F1D0 --out scratch\r006_12f1d0.txt` を実行。合格: `sub_0012FEA0` の callee が `func_1CE2D0` / `func_1CEDC0`、`sub_0012F1D0` の callee に `func_12FEA0` / `func_1CEDC0` / `func_1CE2D0` があることを保存。失敗点: task queue enqueue 経路は未確定。
+- `python tools\analysis\r006_callers.py func_123FD0 func_124090 func_123710` を実行。合格: `func_123710` が `0x150000` 番地群を含む多数の caller から呼ばれること、`func_123FD0` / `func_124090` が pool/list 候補であることを保存。失敗点: `gp-0x7CC4` / `gp-0x7CC0` への enqueue direct store は未特定。
+- `python tools\analysis\r006\hk_elf_ref_lookup.py --vaddr 0x2FC3AC --out scratch\hk_elf_gp_2fc3ac_refs.txt`、`--vaddr 0x2FC3B0 --out scratch\hk_elf_gp_2fc3b0_refs.txt`、`--vaddr 0x2FC710 --out scratch\hk_elf_gp_2fc710_refs.txt` を実行。合格: 実測 gp `0x304070` 基準の gp 相対 global に対する aligned pointer 参照が 0 件であることを保存。失敗点: runtime での dynamic write 有無は未確認。
 - 未実施: PCSX2 との L3 比較、callback invocation queue から `sub_00297FE0` へ入る直接ログ取得、残存 `Return target=0x0` の本来 return target 特定、invalid 0xFF path の本来の意味確定。
 
 ## 完了時 Memory Bank 操作
