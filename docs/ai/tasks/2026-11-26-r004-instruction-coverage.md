@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（run54 0x2a46b0/0x145750両登録runner起動）
+**Status**: 進行中（run54 0x145550未登録判明・run55準備完了）
 **Date**: 2026-11-26
-**Next Action**: bg-build-notify/watch通知後にrun54ログ集計とmissing target追跡
+**Next Action**: run55ビルド起動と0x145550登録後のmissing target追跡
 
 ## 意図 / 背景
 
@@ -550,6 +550,9 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - DMA submit internals disasm を `scratch\r004_dma_submit_internals_disasm.txt` に保存。`func_149C60` / `func_149CC0` は `gp-0x7C20` の DMA channel table から entry を選び、flags bit 2 を検査し、`func_29B0C0`, `func_29ADE0`, `func_29ACB0` などを呼ぶ submit 候補。DMA channel entry は `gp-0x7C20 + index*156` 風の layout で、`+0x220` flags, `+0xD` state, `+0x10` / `+0x14` / `+0x1C` transfer fields を持つ候補。
 - `func_149F30` は DMA channel entry の state byte を increment し、`-0x210`, `-0x20C`, `-0x204` へ args を書く submit 候補。`func_14A030` は `func_149A40` を呼んで flags を clear し、state byte と transfer fields を 0 に戻す reset/cancel 候補。
 - DMA lower primitives disasm を `scratch\r004_dma_lower_primitives_disasm.txt` に保存。`func_149A40` は DMA channel flags bit 2/4 を見て `func_29B0A0`, `func_29B090`, `func_29B0C0`, `func_149460` を呼ぶ status/reset helper 候補。`func_29ACB0` は size を 0x800 単位に丸め、`func_10FF60`, `func_1037D8`, `func_110180`, `func_10F748`, `func_110430` を呼ぶ DMA transfer primitive 候補。
+- run54 集計: `scratch\r004_gen_diag12_run54_summary.txt`。`max_tick=36120`, `dispatch_entries=6`, `scheduler_missing_targets=1`, R010 heap 成功。dispatch entry targets: `0x2a46b0` 5 件, `0x145750` 1 件。state 遷移は `0x2a46b0` 側で `+8=0x0`, `0x1`, `0x3`, `0x4`, `0x4` を確認。`0x145750` entry は `a0=0x30b7cc`, `+8=0xf`, `+14=0x2c9050`。
+- run54 の次の missing target は `0x145550` 候補。log line 1793 の `[EeScheduler:missing-target]` は `branch_pc=0x1447b4`, `ra=0x1447e4` を示し、last tick pc は `0x145550`。`sub_00144780` は `0x1447dc` で `0x2C8DB0 + (record+0x10)*4` table から handler を load して `jalr` するため、`0x145550` 未登録が原因候補。
+- run55 準備: scratch に `0x145550` 登録 `g_ps2RecompiledFunctionTable[70994] = sub_001454E0_0x1454e0; // 0x145550`、generated `case 0x145550u: goto label_145550;`、`label_145550:` を追加済み。`0x2a46b0` と `0x145750` 登録も維持。差分は `scratch\r004_gen_diag13_vendor.diff` と `scratch\r004_gen_diag13_generated.diff`。監視宣言は `scratch\r004_gen_diag13_run55.watch.json`。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
