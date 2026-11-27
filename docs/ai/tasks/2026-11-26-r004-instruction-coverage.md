@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（gp実測0x304070訂正・task allocator候補特定）
+**Status**: 進行中（0x150000 cluster task record初期化候補特定・gp queue direct store未特定）
 **Date**: 2026-11-26
-**Next Action**: 次: gp=0x304070基準の0x2FC3AC/0x2FC3B0 dynamic writeとsub_00123710返り値のtask record追跡。静的に区別できない場合はruntime観測条件を設計
+**Next Action**: 次: runtime watchログで0x2FC3AC/0x2FC3B0 dynamic writeとtask record linkを確認。静的にはsub_00123710返り値の+0xE0初期化まで確定
 
 ## 意図 / 背景
 
@@ -234,6 +234,20 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `sub_001CEDC0` は object field `+0xE0` が 0 の場合に `func_123710` を呼び、その結果を `0xE0($object)` へ保存する。`sub_0012FEA0` は `0xE0($object)` 先頭に `+0x00 = $s2`、`+0x04 = 0`、`+0x08 = $s1`、`+0x0C = $s0` を書く。task-like record 初期化候補。STRONGLY_SUPPORTED。
 - 未解決: `gp-0x7CC4` / `gp-0x7CC0` へ current task pointer を設定する direct store は `sub_00123A30` の消費更新と `sub_00123AF0` / `sub_00123B00` の clear 以外に見つかっていない。enqueue 元は list append 経由、object field 経由、または runtime での dynamic write のいずれか。runtime 観測へ移行する場合は、`gp=0x304070` における `0x2FC3AC` / `0x2FC3B0` の書き込みと、`sub_00123710` 返り値の object/task record 追跡が有効。
 
+### 0x150000 cluster の task record 初期化候補（2026-11-27）
+
+- `sub_001500A0` の `0x150420` で `func_123710` を呼び、返り値 `$v0` を `0x28($s4)` が指す object の `+0xE0` へ保存する。生成コード `scratch\ps2recomp_out_analyzer_jump_tables2\ps2_recompiled_functions.cpp` line 391836〜391862。
+- 続けて `0x150460` で `0xE0($v0)` を読み、task-like record の次を書き込む。
+  - `+0x00 = 0`
+  - `+0x04 = float`
+  - `+0x10 = $s2`
+  - `+0x14 = $s2`
+  - `+0x18 = float`
+  - `+0x1C = float`
+- `sub_001500A0` は `func_123710` の返り値 object へ `+0xD4 = 0x157B90` も設定する。これは state machine / handler table 候補。STRONGLY_SUPPORTED。
+- `sub_0012FEA0` の `0xE0($s3)` への `+0x00` / `+0x04` / `+0x08` / `+0x0C` 書き込みと、`sub_001500A0` の `0xE0($v0)` 初期化は同じ object field `+0xE0` task record を扱う候補だが、同一 layout と断定はできない。HYPOTHESIS。
+- `gp-0x7CC4` / `gp-0x7CC0` への direct store は静的生成コード上では `sub_00123A30` の queue 消費更新と clear 以外に見つからない。task record が queue へ連結される経路は、`sub_00123FD0` の list append、object field 経由、または runtime dynamic write のいずれかとして未確定。
+
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
 - public `osdsrc.c` の `_start(int syscall)` は `InitSystemConfig(&SystemConfiguration, 0x26)` を呼んだ後、`SyscallPatchData[]` 5 entries を scan する。syscall が `0xFFFFC402` なら `(function >> 2 & 0x03FFFFFF) | 0x0C000000` を返し、それ以外の一致では function pointer を返し、不一致では 0 を返す。
@@ -441,6 +455,8 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `python tools\analysis\r006\function_callees.py --addr 0x12FEA0 --out scratch\r006_12fea0.txt` と `python tools\analysis\r006\function_callees.py --addr 0x12F1D0 --out scratch\r006_12f1d0.txt` を実行。合格: `sub_0012FEA0` の callee が `func_1CE2D0` / `func_1CEDC0`、`sub_0012F1D0` の callee に `func_12FEA0` / `func_1CEDC0` / `func_1CE2D0` があることを保存。失敗点: task queue enqueue 経路は未確定。
 - `python tools\analysis\r006_callers.py func_123FD0 func_124090 func_123710` を実行。合格: `func_123710` が `0x150000` 番地群を含む多数の caller から呼ばれること、`func_123FD0` / `func_124090` が pool/list 候補であることを保存。失敗点: `gp-0x7CC4` / `gp-0x7CC0` への enqueue direct store は未特定。
 - `python tools\analysis\r006\hk_elf_ref_lookup.py --vaddr 0x2FC3AC --out scratch\hk_elf_gp_2fc3ac_refs.txt`、`--vaddr 0x2FC3B0 --out scratch\hk_elf_gp_2fc3b0_refs.txt`、`--vaddr 0x2FC710 --out scratch\hk_elf_gp_2fc710_refs.txt` を実行。合格: 実測 gp `0x304070` 基準の gp 相対 global に対する aligned pointer 参照が 0 件であることを保存。失敗点: runtime での dynamic write 有無は未確認。
+- `python tools\analysis\r006_dump_func_disasm.py sub_00123020 sub_001234D0 sub_00288B70` を実行。合格: dispatcher caller 3 件に `gp-0x7CC4` / `gp-0x7CC0` direct store がないことを確認。失敗点: caller が task queue を設定する間接経路は未特定。
+- `scratch\ps2recomp_out_analyzer_jump_tables2\ps2_recompiled_functions.cpp` line 391836〜391929 を targeted read。合格: `sub_001500A0` が `func_123710` 返り値を object `+0xE0` へ保存し、task-like record field を初期化していることを確認。失敗点: `gp-0x7CC4` / `gp-0x7CC0` への enqueue direct store は未特定。
 - 未実施: PCSX2 との L3 比較、callback invocation queue から `sub_00297FE0` へ入る直接ログ取得、残存 `Return target=0x0` の本来 return target 特定、invalid 0xFF path の本来の意味確定。
 
 ## 完了時 Memory Bank 操作
