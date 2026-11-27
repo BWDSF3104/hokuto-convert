@@ -414,6 +414,9 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `sub_00281A50` 入口で同じ state object field をログし、handler pointer 設定前後の状態を比較できるようにする。
 - 挿入 script: `docs\ai\tmp\r004_insert_gen_diag3.py`。実験差分: `scratch\r004_gen_diag3_vendor.diff`, `scratch\r004_gen_diag3_generated.diff`。
 - caseB heap constants を再適用し、build `r004_gen_diag3_build` を開始した。完了後は `PS2X_CALLBACK_STACK_DIAG=1` で `r004_gen_diag3_run45` を実行し、`[r004:gen-entry]`, `[r004:gen-state]`, `[r004:gen-handler]` を解析する。
+- `sub_00281A50` が state object `+0x30` へ保存する table base `0x2E4B50` の stride 12 entries を ELF から dump した。出力: `scratch\r004_281a50_handler_table.txt`。
+- table index 21 の `+0` は `0x002a46b0`、`+4` は `0x002a4670`、`+8` は `0x002a45f0`。run44最終 tick の `pc=0x2a46b0` は、この table entry の handler 先頭アドレスと一致する。したがって `sub_00281720` の `lw $v0, 0x30($object)` / `lw $v0, 0x0($v0)` / `jalr $v0` は、`sub_002A45D0` 内 block `0x2a46b0` を直接呼ぶ object dispatch 候補である。
+- これは `sub_002A45D0` の関数入口 `0x2a45d0` ではなく、関数内 object dispatch block への dynamic entry である可能性が高い。関数入口診断だけでは捕捉できない理由として整合する。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
