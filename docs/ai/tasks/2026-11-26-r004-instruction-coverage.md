@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（run45初期ログで診断exe古い疑い・exe再ビルド中）
+**Status**: 進行中（run45b実行中・state object base 0x2FC5F8候補）
 **Date**: 2026-11-26
-**Next Action**: r004_gen_diag3_build2完了確認後exe更新確認とrun45再起動
+**Next Action**: run45b tick 30000到達後 gen-state/gen-handler集計
 
 ## 意図 / 背景
 
