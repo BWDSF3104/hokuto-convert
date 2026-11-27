@@ -227,3 +227,23 @@ sub_00123020:0x1231d4 → sub_001CEC50
 - 案 B 単独は確保に成功し、案 A 単独は失敗した。したがって現段階では案 B が必須側、案 A は PS2 相当のゲスト sbrk 経路を復旧させる候補として位置づけられる。
 - 案 A と案 B の組み合わせが最適かは未検証。次は案 B + 案 A の隔離検証、または案 B 採用時の最小実装候補を比較する。
 - 実験終了後に `ps2_recompiler.cpp` の変更を revert し、baseline 生成物と baseline executable を復元した。
+
+## 12. 隔離検証 run38（案 B + 案 A 組み合わせ・2026-11-27）
+
+**実験状態**: 案 B の heap limit / callback floor 分離と、案 A の `_malloc_r` / `malloc_extend_top` non-stub 生成物を同時に適用した。実行後に baseline へ復元した。
+
+### 実行結果
+
+- run log: `scratch\r010_combo_run38.log`。
+- `[r010:EndOfHeap] ret=0x2000000` を観測し、移植側上限は 0x2000000 になっている。
+- ゲスト dlmalloc 経路は復旧し、`[r010:dl-trace]`, `[r010:sys-alloc]`, `[r010:hbrk]`, `[r010:sbrk]` を観測。
+- 24 MB 要求では `[r010:sbrk] want=0x1701000 heapCursor=0x90f000 heapNew=0x2010000 runtimeLimit=0x2000000` となり、`0x10000` 超過で失敗。
+- `[r010:dl-return] source=0x119a04 v0=0x0` と `[r010:alloc-fail]` 8 件を観測。
+- `[r010:heap-guard]` は 0 件。
+
+### 判定
+
+- 案 B + 案 A の単純組み合わせでは、ゲスト dlmalloc の `sbrk` 要求終端 `0x2010000` が PS2 RAM 上限 `0x2000000` を超えるため失敗した。
+- 案 B 単独は移植側 `allocateGuestBlockLocked` が `0x1700040` を `0x8cb140` に配置し、終端 `0x1FCB180` で成功した。案 A を併用するとゲスト dlmalloc 側の top / sbrk オーバーヘッドが増え、同じ 32 MB 境界に収まらない。
+- したがって現段階の技術候補は「案 B 単独（heap limit 0x2000000、callback floor は 0x1F00000 へ分離）」が最も単純で有効。案 A は PS2 相当のゲスト allocator 経路を復旧させる別候補だが、併用には sbrk 要求の丸め・top 状態・heap base 配置の追加調整が必要。
+- 正式採用は未決定。次は案 B 最小実装の副作用レビュー、または案 A 併用に必要な sbrk オーバーヘッド原因の静的解析。
