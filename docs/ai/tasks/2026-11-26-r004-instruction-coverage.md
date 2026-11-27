@@ -460,6 +460,12 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - run47 は tick 16920 で停止した。集計: `scratch\r004_gen_diag5_run47_summary.txt`。`[r004:dispatch-block]` は 0 件。`sub_002A45D0` の generated switch に `0x2a46b0` case がないため、dynamic entry は generated function 内を通過していない可能性が高い。
 - run47 では run46 後に scratch を baseline へ revert していたため caseB heap が適用されておらず、`alloc_fails=12` を観測した。次 run では caseB を再適用する。
 - 次の診断として `PS2Runtime::dispatchGuestBranch` で `targetPc == 0x2a46b0` を捕捉する `[r004:dispatch-entry]` を追加した。差分: `scratch\r004_gen_diag6_vendor.diff`, `scratch\r004_gen_diag6_generated.diff`。build: `r004_gen_diag6_build`。
+- `bg-build-notify` による build 完了通知は正しかった。`r004_gen_diag6_build` の `exit:0` 通知後、exe 更新日時 `2026-11-27 17:06:24` とサイズ `56,301,568` を確認して run48 を起動した。ビルド完了確認の `schedule_wakeup` 方式は廃止する。
+- run48 は tick 8760 到達後に停止した。集計: `scratch\r004_gen_diag6_run48_summary.txt`。R010 heap 成功: `target_candidates=1`, `dl_returns=1`, `mgr_create=1`, `alloc_fails=0`, `heap_guards=0`。
+- `[r004:dispatch-entry]` を 1 件観測:
+  - `target=0x2a46b0`, `source=0x281824`, `fallthrough=0x28182c`, `kind=IndirectCall`
+  - `ra=0x28182c`, `a0=0x30893C`, `+8=0x0`, `+C=0x0`, `+14=0xFFFFFFFF`
+- これにより `sub_00281720` の `jalr` から `sub_002A45D0` 内 `0x2a46b0` block への dynamic entry が runtime で確認できた。渡される object は state object `0x30892C + 0x10 = 0x30893C` であり、初期 state は `+8=0x0`。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
