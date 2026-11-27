@@ -185,6 +185,12 @@ caller: `sub_001CDC80`（`0x1cdcd0`, `0x1cdd14`）、`sub_001CE960`（`0x1cea44`
 - `func_29D7B0` / `func_29D7D0` は pump thread loop と `WaitSema` / `SignalSema` / `sceSifDmaStat` 経由の callback 起動本体候補。
 - dynamic entry 登録で request handler へ到達した後は、この entry 初期化が呼ばれているか、`entry+0x30` が completion callback として正しいかを動的ログで確認する。
 
+## 2026-11-27 追加: wait vsync helper
+
+- `func_28FAA0` は `$a0=0` で `func_100C10` へ tail jump する wrapper 候補。
+- `func_100C10` は `func_100400`, `func_102BF0`, `func_102C80` を使い VSync bit を待つ wait helper 候補。
+- retry loop 離脱後の `func_28FAA0` 経路が VSync wait に入り、record manager 生成待ちと混同しないようにする。
+
 ## 次の調査候補
 
 - `sub_0011F210` の確保失敗条件を docs/static で特定し、heap 制御 block（`0x310000-0x7724` = `0x3088DC`、`0x310000-0x7714` = `0x3088EC`）の初期化元を特定する。
