@@ -1,8 +1,8 @@
 # R006 アセット形式の調査
 
-**Status**: 進行中（TEXH decoder byte 精度再現完了・IOP RPC server 登録と rpc_number jump table / packet field 対応確認済み。server は Dbc_Manager。EE 側 RPC wrapper の packet field 意味も確定。残は GS 配置・R/G/B 順・749 entry 要求経路・device operation import 名・GIBM consumer）
+**Status**: 進行中（TEXH decoder byte 精度再現完了・IOP RPC server 登録と rpc_number jump table / packet field 対応確認済み。server は Dbc_Manager。EE 側 RPC wrapper の packet field 意味も確定。EE 側 FILEIO / iopheap / loadfile bind 0x80000001 / 0x80000003 / 0x80000006 と fileXio 風 rpc_number 候補を確認。残は GS 配置・R/G/B 順・749 entry 要求経路・device operation import 名・GIBM consumer）
 **Date**: 2026-11-26
-**Next Action**: 次: EE 側 749 entry 要求経路を特定する。0x35D700 表は kind 0..1・entry 0 のみの channel 表であり、schema 表 / asset ID lookup から RPC wrapper（0x8000131A read / 0x80001319 write / 0x80001318 transfer）へ渡る供給元を追跡する
+**Next Action**: 次: EE 側 749 entry 要求経路を特定する。0x35D700 表は kind 0..1・entry 0 のみの channel 表であり、schema 表 / asset ID lookup から RPC wrapper（0x8000131A read / 0x80001319 write / 0x80001318 transfer）または FILEIO / fileXio 風 RPC 経路へ渡る供給元を追跡する
 
 ## 意図 / 背景
 

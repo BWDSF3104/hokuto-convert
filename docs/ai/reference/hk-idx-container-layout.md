@@ -657,6 +657,18 @@ hk_i.idx (FARC v1)
 - `sub_0029A3C8` / `sub_0029A4A0` は slot record の info ptr（`+0x10` が指す buffer）から inline payload（`info+0x1C`、長さ `info+2` u8）を受け取る経路である。
 - 未確定: これらの wrapper を 749 entry（category / entry）へ接続する schema 表・asset ID lookup。
 
+## 13F. EE 側 FILEIO / fileXio 系 RPC client bind と command 候補（2026-11-27）
+
+生成コード `scratch/ps2recomp_out_skip/ps2_recompiled_functions.cpp` の `0x107770..0x10ab98` 付近。抽出: `docs/ai/tmp/r006_extract_fileio_rpc.py` → `scratch/r006_fileio_rpc_disasm.txt`、caller 逆引き: `python tools\analysis\r006_callers.py func_107770 func_10AB98 func_10B0E8` → `scratch/r006_callers.txt`。
+
+- `sub_00107770` は `func_106650` 経由で RPC server id `0x80000001` を bind する（`0x107820` `lui $a1,0x8000` / `0x107828` `ori $a1,0x1`）。ps2sdk の `fioInit()` は FILEIO server id `0x80000001` を bind するため、この bind は FILEIO client 候補。
+- `sub_0010AB98` は `0x80000003` を bind する（`0x10abd8` / `0x10abe0`）。ps2sdk の `SifInitIopHeap()` は iopheap server id `0x80000003` を bind するため、iopheap client 候補。
+- `sub_0010B0E8` は `0x80000006` を bind する（`0x10b110` / `0x10b118`）。ps2sdk の `SifLoadFileInit()` は loadfile server id `0x80000006` を bind するため、loadfile client 候補。
+- `sub_001070D8` は `func_106830`（`sceSifCallRpc` 候補）の retry wrapper である。`sub_00108D58` はこの wrapper を使い、`0x300000-0xE00` に 0x400-byte path buffer を用意して RPC を送る。
+- `sub_00108D58` 内の local wrapper から観測される rpc_number: `6`, `8`, `9`, `0x10`, `0x12`, `0x15`。ps2sdk `FILEXIO_CMDS` では `6=GETDIR`, `8=COPYFILE`, `9=OPEN`, `0x10=GETSTAT`, `0x12=FORMAT`, `0x15=RENAME` に対応する。ただし bind している server id は FILEIO の `0x80000001` であり、ps2sdk の fileXio は `FILEXIO_IRX 0x0b0b0b00` を bind する。したがってこれは「fileXio 風の command 番号を使う FILEIO server 経路」の候補であり、library 名は未確定。
+- `sub_00107A08` には rpc_number `0xFE` / `0xFD` の call がある。これは ps2sdk FILEIO / FILEXIO 列挙値には対応しない。custom command 候補。
+- 749 entry への接続: まだ未確定。`fileXioOpen` 候補 rpc_number `9` は観測したが、その local wrapper を asset ID / category / entry から呼ぶ caller は特定できていない。
+
 ## 14. 確定していない事項
 
 - **アセット ID と (category, entry index) の対応**。索引は ID を持たず、ELF 側 `GIBM"V` テーブル（asset id `0x2711`..`0x2726`）と GIBM entry 21 件の対応は件数一致以上の根拠が無い。
@@ -666,7 +678,7 @@ hk_i.idx (FARC v1)
 - **TEXH index data の byte 精度再現は完了**（§9C）。`func_290600`（selector 3）と `func_290880`（selector 1 以外）の制御 bit 順、3 リーダの消費順、終端 marker、sub-stream 境界を全 501 block で再現した。残る TEXH 未確定は `ori 0x10` literal の意味、selector 1 raw path、cursor base `0x10` / `0x50` 分岐、展開済み index 列の GS 配置。
 - **COLH / ANMH / SCRT / GIPS の field 意味**。
 - **EE 側が 749 entry をどの経路で要求するか**。entry block table `0x35D700` は §13A の命令列で **kind 0..1・entry 0 のみの channel 表**であることを確認（749 entry 対応表ではない）。schema 表は `sub_0029EBD0` 系（RPC async IO family）から参照されるが、kind index の供給元は未特定。
-- **CID 数値と IOP サービス（FILEIO / LOADFILE）の対応**、request packet `0x360280` の field 仕様、IOP 側 handler 住所。
+- **CID 数値と IOP サービスの完全対応**。EE 側 bind として `0x80000001`（FILEIO 候補）/ `0x80000003`（iopheap 候補）/ `0x80000006`（loadfile 候補）は確認済み（§13F）。`Dbc_Manager` socket 毎 device operation index `0..5` の import 名、request packet `0x360280` の field 仕様、IOP 側 handler 住所は未確定。
 
 ## 15. 関連
 
