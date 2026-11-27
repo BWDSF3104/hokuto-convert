@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（run58 runner起動）
+**Status**: 進行中（run58集計完了/run59 0x29fe20登録準備）
 **Date**: 2026-11-26
-**Next Action**: bg-build-notify/watch通知後にrun58ログ集計と0x2a4670到達確認
+**Next Action**: run59 scratch差分適用とbackground_build起動
 
 ## 意図 / 背景
 
@@ -583,6 +583,8 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `sub_002988D0` の直接 target を抽出。結果は `scratch\r004_sub_2988D0_targets.txt`。`0x29A570`, `0x29A3C8`, `0x29A4A0`, `0x29A6B0`, `0x11A548` はすべて登録済み。`sub_0029A6B0` は dispatch target 0 件の byte copy helper 候補。
 - run58 ビルド完了確認: `r004_gen_diag16_build` status `exit:0`, elapsed `21分31秒`。log 末尾は `ps2EntryRunner.vcxproj -> ...ps2EntryRunner.exe`。warning は `LNK4006` CloseWindow/ShowCursor と `LNK4088` /FORCE 生成警告。成果物 `scratch\build\PS2Recomp\ps2xRuntime\Release\ps2EntryRunner.exe` は size `56310784`, LastWriteTime `2026/11/28 1:22:37`。run58 runner は `r004_gen_diag16_run58` pid `16896` で起動した。
 - asset wrapper 差し替え実験の事前確認: `sub_0029A808`, `sub_0029A860`, `sub_0029A8C8`, `sub_00299570` の直接 target を抽出。結果は `scratch\r004_sub_29A808_targets.txt`, `scratch\r004_sub_29A860_targets.txt`, `scratch\r004_sub_29A8C8_targets.txt`, `scratch\r004_sub_299570_targets.txt`。`0x299570`, `0x103058`, `0x10C9A0`, `0x10C9F0`, `0x1027A0`, `0x106830`, `0x29A198`, `0x102780`, `0x106A30` はすべて登録済み。`docs\ai\tmp\r004_replace_asset_wrapper_stubs.py` の dry-run で `sub_0029A3C8` / `sub_0029A4A0` / `sub_0029A570` を skip 版へ置換可能と確認。run58 結果後に隔離実験として適用候補。
+- run58 集計: `scratch\r004_gen_diag16_run58_summary.txt`。`max_tick=8520`, `dispatch_entries=64`, `scheduler_missing_targets=1`, R010 heap 成功。dispatch entry targets は `0x2a4670` 50 件, `0x2a46b0` 10 件, `0x145750` 1 件, `0x145550` 1 件, `0x144f50` 1 件, `0x1451b0` 1 件。`0x2a4670` は `a0=0x30893c`, `+8=0x0`, `+14=0xffffffff` で繰り返し実行。missing target は `pc=0x29fe20`, `branch_pc=0x29eb38`, `ra=0x29eb40`。`0x29fe20` は `sub_0029F7C0` 内の別 block で、`func_29E2F0` を呼ぶ入口候補。次 run では `0x29fe20` を登録する。
+- run59 準備: scratch に `0x29fe20` 登録 `g_ps2RecompiledFunctionTable[425862] = sub_0029F7C0_0x29f7c0; // 0x29fe20`、generated `case 0x29fe20u: goto label_29fe20;`、`label_29fe20:` を追加。diagnostic 対象に `0x29fe20` を追加。差分は `scratch\r004_gen_diag17_vendor.diff` と `scratch\r004_gen_diag17_generated.diff`。監視宣言は `scratch\r004_gen_diag17_run59.watch.json`。
 - request handler callee disasm を `scratch\r004_request_handler_callees_disasm.txt` に保存。`func_120190` / `func_1201A0` / `func_145FC0` は global `0x30896C`, `0x308968`, `0x30BA34` を返す getter 候補。`func_25EDD0` は `func_25EE10` 経由で size 差分を算出する helper 候補。`func_25F230` は object magic `0x48584554`, flags, list を walk して link を更新する object graph helper 候補。
 - request handler callee2 disasm を `scratch\r004_request_handler_callees2_disasm.txt` に保存。`func_11EB20` は `func_11A548` memcpy wrapper 候補。`func_25EE10` は `func_25EE70` 経由で object size/offset を算出する helper 候補。`func_263270` は global `0x314AE4` の DMA/request block に args を書き、busy bit `0x8000` を検査して submit する helper 候補。
 - memcpy size helper disasm を `scratch\r004_memcpy_size_helpers_disasm.txt` に保存。`func_11A548` は 16 byte / 8 byte / byte 単位でコピーする memcpy 候補。`func_25EE70` は `func_25EF30` 経由で object size/offset を算出し、flag bit `0x8000` に応じて object `+4` offset を加える helper 候補。
