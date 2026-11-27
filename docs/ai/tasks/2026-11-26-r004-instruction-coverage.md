@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 一時中断（run57ビルド完了/runner未起動）
+**Status**: 進行中（run57 runner起動）
 **Date**: 2026-11-26
-**Next Action**: 再開時にrun57 runner起動と0x1451b0到達確認
+**Next Action**: bg-build-notify/watch通知後にrun57ログ集計とmissing target pc追跡
 
 ## 意図 / 背景
 
