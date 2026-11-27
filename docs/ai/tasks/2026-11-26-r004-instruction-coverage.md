@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（run61 runner起動）
+**Status**: 進行中（run61集計完了/run62 0x283950登録準備）
 **Date**: 2026-11-26
-**Next Action**: bg-build-notify/watch通知後にrun61ログ集計と0x2a45f0到達確認
+**Next Action**: run62 scratch差分適用とbackground_build起動
 
 ## 意図 / 背景
 
@@ -618,6 +618,8 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `sub_0011EE00` の直接 target を抽出。結果は `scratch\r004_sub_11EE00_targets.txt`。`0x11EE50`, `0x11ECD0` は登録済み。生成コードでは valid pointer に対して `func_11EE50` で free list から block を外し、`func_11ECD0` で coalescing する guest free wrapper 候補。
 - `sub_0011EB30` の直接 target を抽出。結果は `scratch\r004_sub_11EB30_targets.txt`。`0x11A700` は登録済み。生成コードでは valid pointer に対して `func_11A700` を呼び、object destructor から object memory を clear/free する helper 候補。
 - run61 ビルド完了確認: `r004_gen_diag19_build` status `exit:0`, elapsed `21分1秒`。log 末尾は `ps2EntryRunner.vcxproj -> ...ps2EntryRunner.exe`。warning は `LNK4006` CloseWindow/ShowCursor と `LNK4088` /FORCE 生成警告。成果物 `scratch\build\PS2Recomp\ps2xRuntime\Release\ps2EntryRunner.exe` は size `56313856`, LastWriteTime `2026/11/28 2:48:48`。run61 runner は `r004_gen_diag19_run61` pid `13556` で起動した。
+- run61 集計: `scratch\r004_gen_diag19_run61_summary.txt`。`max_tick=3840`, `dispatch_entries=64`, `scheduler_missing_targets=1`, R010 heap 成功。dispatch entry targets は run60 と同じ。missing target は `pc=0x283950`, `branch_pc=0x197474`, `ra=0x28182c`。`0x283950` は `sub_002835E0` 内の別 block 候補。次 run では `0x283950` を登録する。
+- run62 準備: scratch に `0x283950` 登録 `g_ps2RecompiledFunctionTable[396882] = sub_002835E0_0x2835e0; // 0x283950`、generated `case 0x283950u: goto label_283950;`、`label_283950:` を追加。diagnostic 対象に `0x283950` を追加。差分は `scratch\r004_gen_diag20_vendor.diff` と `scratch\r004_gen_diag20_generated.diff`。監視宣言は `scratch\r004_gen_diag20_run62.watch.json`。
 - run58 ビルド完了確認: `r004_gen_diag16_build` status `exit:0`, elapsed `21分31秒`。log 末尾は `ps2EntryRunner.vcxproj -> ...ps2EntryRunner.exe`。warning は `LNK4006` CloseWindow/ShowCursor と `LNK4088` /FORCE 生成警告。成果物 `scratch\build\PS2Recomp\ps2xRuntime\Release\ps2EntryRunner.exe` は size `56310784`, LastWriteTime `2026/11/28 1:22:37`。run58 runner は `r004_gen_diag16_run58` pid `16896` で起動した。
 - asset wrapper 差し替え実験の事前確認: `sub_0029A808`, `sub_0029A860`, `sub_0029A8C8`, `sub_00299570` の直接 target を抽出。結果は `scratch\r004_sub_29A808_targets.txt`, `scratch\r004_sub_29A860_targets.txt`, `scratch\r004_sub_29A8C8_targets.txt`, `scratch\r004_sub_299570_targets.txt`。`0x299570`, `0x103058`, `0x10C9A0`, `0x10C9F0`, `0x1027A0`, `0x106830`, `0x29A198`, `0x102780`, `0x106A30` はすべて登録済み。`docs\ai\tmp\r004_replace_asset_wrapper_stubs.py` の dry-run で `sub_0029A3C8` / `sub_0029A4A0` / `sub_0029A570` を skip 版へ置換可能と確認。run58 結果後に隔離実験として適用候補。
 - run58 集計: `scratch\r004_gen_diag16_run58_summary.txt`。`max_tick=8520`, `dispatch_entries=64`, `scheduler_missing_targets=1`, R010 heap 成功。dispatch entry targets は `0x2a4670` 50 件, `0x2a46b0` 10 件, `0x145750` 1 件, `0x145550` 1 件, `0x144f50` 1 件, `0x1451b0` 1 件。`0x2a4670` は `a0=0x30893c`, `+8=0x0`, `+14=0xffffffff` で繰り返し実行。missing target は `pc=0x29fe20`, `branch_pc=0x29eb38`, `ra=0x29eb40`。`0x29fe20` は `sub_0029F7C0` 内の別 block で、`func_29E2F0` を呼ぶ入口候補。次 run では `0x29fe20` を登録する。
