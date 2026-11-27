@@ -37,6 +37,13 @@
 - R004 で追跡している `0x2C8DB0` handler table target 群（`0x145750`, `0x145550`, `0x144f50`, `0x1451b0` など）は、この KI の `0x364A48` request table wrapper 誤分類とは別経路。
 - ただし両方とも request / asset / DMA 経路に接続する可能性があるため、dynamic entry 登録で request handler へ到達した後は、`0x364A48` table producer 追跡と突き合わせる。
 
+## 2026-11-27 追加: run57 動的証拠で asset completion wrapper 誤分類が実行経路上に出た
+
+- `scratch\r004_gen_diag15_run57.log` line 2051 の trace に `0x2988D0`, `0x29A570`, `0x29A3C8`, `0x29A4A0`, `0x29A6B0` が観測された。
+- 現行 scratch generated `scratch\vendor\PS2Recomp\ps2xRuntime\src\runner\ps2_recompiled_functions.cpp` では `sub_0029A3C8`, `sub_0029A4A0`, `sub_0029A570` が `ps2_stubs::scePad2Read`, `ps2_stubs::scePad2GetButtonProfile`, `ps2_stubs::scePad2GetState` へ置換されている。
+- `scratch\ps2recomp_out_skip\ps2_recompiled_functions.cpp` では同じアドレスが `func_29A808`, `func_29A860`, `func_29A8C8`, `func_29A930`, `func_29A990`, `func_11A548` を呼ぶ request table wrapper として生成されている。
+- したがって run57 の asset/RPC 完了 poll 経路は、実 wrapper ではなく pad stub を通っている可能性が高い。次実験では、隔離 scratch で `0x29A3C8` / `0x29A4A0` / `0x29A570` の generated body を `ps2recomp_out_skip` 側へ差し替え、`sub_002988D0` の status 取得と payload copy が変化するかを比較する。runtime 変更ではなく generated code 置換実験として扱い、baseline diff を保持する。
+
 ## 次の検証
 
 - `ps2recomp_out_skip` 側で `0x364A48` table へ書き込む producer を grep する。
