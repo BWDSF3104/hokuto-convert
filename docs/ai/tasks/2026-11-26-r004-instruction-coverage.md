@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（L1 完了・sub_00104548 / sub_0011B860 の indirect dispatch を docs/static で分類。dynamic entry 残課題を継続）
+**Status**: 進行中（L1 完了・0x317000 sort table と count 供給経路を docs/static で確定）
 **Date**: 2026-11-26
-**Next Action**: 次: sub_00291F90 の $a1 count 供給元と
+**Next Action**: 次: 0x317000 / 0x31AE80 の上位 entry 追加経路（sub_00152F30 以降）と最大 entry 数を docs/static で追跡し、必要なら runtime 観測条件を known issue 化。runtime 変更は行わない
 
 ## 意図 / 背景
 
@@ -176,10 +176,22 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 
 - `python tools\analysis\r006_callers.py func_292038` は direct caller 0 件を返した。`python tools\analysis\r006\hk_elf_ref_lookup.py --vaddr 0x292038 --out scratch\hk_elf_292038_refs.txt` も `refs to 0x00292038: count=0` を返した。`0x292038` は独立関数ではなく、`sub_00291F90` 内の `jal func_11B860` 命令アドレスである。
 - `python tools\analysis\r006_callers.py func_291F90` は direct caller 1 件を返した。`sub_001234D0` の `0x123530` から `jal func_291F90` が呼ばれる。`python tools\analysis\r006_callers.py func_1234D0` は direct caller 1 件を返し、`sub_00100008` の `0x100208` から呼ばれる。したがって静的 direct chain は `0x100008 -> sub_001234D0 -> sub_00291F90 -> sub_0011B860` である。
-- `sub_00291F90` の `0x292028`〜`0x29203c` は `lui $a0, 0x31` / `addiu $a0, 0x7000` で `$a0 = 0x317000`、`lui $a3, 0x29` / `addiu $a3, 0x20A0` で `$a3 = 0x2920A0`、`addiu $a2, $zero, 0x8` で `$a2 = 8` を作り、`jal func_11B860` を呼ぶ。`$a1` はこの直前に明示設定されず、caller 経由の count 候補として残る。
+- `sub_00291F90` の `0x292028`〜`0x29203c` は `lui $a0, 0x31` / `addiu $a0, 0x7000` で `$a0 = 0x317000`、`lui $a3, 0x29` / `addiu $a3, 0x20A0` で `$a3 = 0x2920A0`、`addiu $a2, $zero, 0x8` で `$a2 = 8` を作り、`jal func_11B860` を呼ぶ。`$a1` は `0x291fac` の `lw $a1, -0x7960($gp)` で global counter から供給される。gp 既定値 `0x300000` なら counter address は `0x2F86A0`。
 - `sub_002920A0` は comparator 候補である。`lwc1 $f1, 0x4($a1)` / `lwc1 $f0, 0x4($a0)` で float を比較し、一致時は `lw $v1, 0x0($a0)` / `lw $v0, 0x0($a1)` の int 値で `-1` / `1` を返し、不一致時は `c.le.s` により `1` / `-1` を返す。
 - `sub_0011B860` 入口は `$a0` を `$s6`、`$a2` を `$s3`、`$a3` を `$s7` に保存し、`$a1` を `0x0($sp)` に保存する。`$s6` と `$s3` の alignment 検査、`$s3` の element size 検査、`0x0($sp)` の count 検査、`mult $t6, $t5, $s3` による byte size 計算、`ld` / `sd` による 8-byte swap、`jalr $s7` による comparator call が確認できる。したがって `sub_0011B860` の high-count JALR は dynamic entry ではなく、sort comparator dispatch として説明できる。
-- 現在の解釈更新: `sub_0011B860` の warning 対象 `jalr $s7` は、`sub_00291F90` が渡す comparator `0x2920A0` を呼ぶ generic sort helper の call である。`sub_0011B860` 自体の外部 indirect caller を追加特定する必要はなく、R004 の jump table blocker としては comparator function pointer の静的解決側で扱える。残る未解決は、`sub_00291F90` の `$a1` count 供給元と、`0x317000` table の実行時要素数・内容である。runtime 変更は行わない。
+- 現在の解釈更新: `sub_0011B860` の warning 対象 `jalr $s7` は、`sub_00291F90` が渡す comparator `0x2920A0` を呼ぶ generic sort helper の call である。`sub_0011B860` 自体の外部 indirect caller を追加特定する必要はなく、R004 の jump table blocker としては comparator function pointer の静的解決側で扱える。runtime 変更は行わない。
+
+### 0x317000 sort table と count 供給経路（2026-11-27）
+
+- `python tools\analysis\r006_dump_func_disasm.py sub_00291F90` で `sub_00291F90` の `$a1` 供給元を再確認。`0x291fac` は `lw $a1, -0x7960($gp)` であり、sort 対象 count は global counter `gp-0x7960` から供給される。gp 既定値 `0x300000` なら address は `0x2F86A0`。これは CONFIRMED。
+- `python tools\analysis\r006\hk_elf_ref_lookup.py --vaddr 0x2F86A0 --out scratch\hk_elf_2f86a0_refs.txt` は `refs to 0x002f86a0: count=1` を返した。ELF data 側に `0x2F86A0` への pointer が 1 件あるが、初期値そのものは PT_LOAD 外側・実行時 global として扱う。
+- `python tools\analysis\r006_dump_func_disasm.py sub_002920F0` で counter 初期化を確認。`sub_002920F0` の `0x29210c` は `sw $zero, -0x7960($gp)` で count を 0 に戻す。同じ関数は `0x322B80` を base に stride `0x40`、count `0xBB8` の初期化 loop を持ち、`0x292140` で `func_29AA80` へ tail jump する。
+- `python tools\analysis\r006_dump_func_disasm.py sub_00292DA0` で counter 増加と table 書込を確認。`sub_00292DA0` は末尾 `0x292fa8`〜`0x292fb0` で `lw $v1, -0x7960($gp)` / `addiu $v1, $v1, 0x1` / `sw $v1, -0x7960($gp)` を行い、entry 追加時に count を 1 増やす。
+- `sub_00292DA0` の `0x292ef8`〜`0x292f28` は `lw $t0, -0x7960($gp)` で現在 count を読み、`lui $a0, 0x31` / `addiu $a0, 0x7000` で `0x317000` を作り、`sll $a3, $t0, 3` で `count * 8` を計算し、`sw $t0, 0x0($a2)` で `0x317000 + count*8` へ現在 count を書く。さらに `0x292f04` / `0x292f10` / `0x292f48` / `0x292fa4` 付近で `0x317004 + count*8` へ float 相当値を書く。したがって `0x317000` table は 8-byte entry `{u32 index; float value}` 候補である。STRONGLY_SUPPORTED。
+- `sub_00292DA0` は同時に `lui $a1, 0x32` / `addiu $a1, -0x5180` で `0x31AE80` を作り、`sll $s0, $t0, 4` で `count * 16` を計算し、`0x31AE80 + count*16` へ float / u16 / byte などの entry payload を書く。`0x317000` の index は `0x31AE80` 側の 16-byte entry を指す可能性が高い。STRONGLY_SUPPORTED。
+- `python tools\analysis\r006_dump_func_disasm.py sub_00291E80` で sort 後の entry 処理を確認。`sub_00291F90` は `0x317000 + i*8` の先頭 u32 を読み、`sll $v1, $v1, 4` で 16 倍して `0x31AE80` base に加え、`jal func_291E80` を呼ぶ。`sub_00291E80` は entry `+4` / `+6` の u16 を読み、`gp-0x795C` base の別テーブルを参照し、entry 先頭を 0 にして `func_290FA0` を呼ぶ。これは sort 後の index indirect table 処理として整合する。CONFIRMED。
+- `python tools\analysis\r006_callers.py func_292DA0 func_2661F0 func_152F30` で entry 追加経路を確認。direct chain は `sub_00152F30 -> sub_002661F0 -> sub_00292DA0` である。`sub_002661F0` は `0x26634c` で `jal func_292DA0` を呼び、`$a0 = $sp + 0x10`、`$a1` に object 内の count、`$a2 = 0x40` を渡す。`sub_00292DA0` はこの追加件数に応じて `0x317000` / `0x31AE80` / global count を更新する。
+- 現在の解釈更新: `sub_00291F90` の dynamic entry 問題は、`0x317000` 自体が jump table ではなく `{index, float}` の sort 用 index table として説明できる。`sub_0011B860` の `jalr $s7` は comparator dispatch、`sub_00291F90` の `lw $v1, 0x0($s0)` は index table 読み取り、`sub_00291E80` は index 経由の entry 処理である。残る未解決は、`0x317000` / `0x31AE80` の実行時内容、最大 entry 数、`sub_002661F0` の上位 caller がどのゲーム状態から entry を追加するかである。runtime 変更は行わない。
 
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
@@ -375,6 +387,9 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `python tools\analysis\r006\hk_elf_ref_lookup.py --vaddr 0x292038 --out scratch\hk_elf_292038_refs.txt` を実行。合格: `refs to 0x00292038: count=0` を保存。失敗点: data pointer 不在は indirect call 不在を意味しない。
 - `python tools\analysis\r006_callers.py func_291F90` と `python tools\analysis\r006_callers.py func_1234D0` を実行。合格: `scratch\r006_callers.txt` に direct chain `0x100008 -> sub_001234D0 -> sub_00291F90` を保存。失敗点: `$a1` count 供給元は未特定。
 - `python tools\analysis\r006_dump_func_disasm.py sub_00291F90 sub_002920A0 sub_0011B860` を実行。合格: `scratch\r006_dump_func_disasm.txt` に `sub_00291F90` の `0x317000` / `0x2920A0` / element size 8 供給、`sub_002920A0` の comparator 命令列、`sub_0011B860` の alignment / count / swap / `jalr $s7` 命令列を保存。失敗点: `sub_0011B860` の正式名と `0x317000` table の実行時内容は未確定。
+- `python tools\analysis\r006_dump_func_disasm.py sub_00291F90 sub_002920F0 sub_00292DA0 sub_002661F0 sub_00291E80` を実行。合格: `scratch\r006_dump_func_disasm.txt` に `$a1 = lw $a1, -0x7960($gp)`、counter reset、counter increment、`0x317000 + count*8` 書込、`0x31AE80 + count*16` payload 書込、sort 後 entry 処理を保存。失敗点: 実行時 table 内容と最大 entry 数は未確定。
+- `python tools\analysis\r006_callers.py func_292DA0 func_2661F0 func_152F30` を実行。合格: `scratch\r006_callers.txt` に `sub_00152F30 -> sub_002661F0 -> sub_00292DA0` の direct chain を保存。失敗点: `sub_00152F30` の上位 caller とゲーム状態は未特定。
+- `python tools\analysis\r006\hk_elf_ref_lookup.py --vaddr 0x2F86A0 --out scratch\hk_elf_2f86a0_refs.txt` を実行。合格: `refs to 0x002f86a0: count=1` を保存。失敗点: data pointer 1 件の意味と初期値は未確定。
 - 未実施: PCSX2 との L3 比較、callback invocation queue から `sub_00297FE0` へ入る直接ログ取得、残存 `Return target=0x0` の本来 return target 特定、invalid 0xFF path の本来の意味確定。
 
 ## 完了時 Memory Bank 操作
