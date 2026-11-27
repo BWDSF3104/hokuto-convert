@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（task queue watch runtime観測実施・non-zero enqueue未観測）
+**Status**: 進行中（+0x64 object callback初期化候補特定・caseB watchビルド中）
 **Date**: 2026-11-26
-**Next Action**: 次: 案B heap上限隔離ビルドでtask queue watchを有効化し、0x2FC3AC/0x2FC3B0へのnon-zero writeとpc/ra/gp/valueLoを取得する
+**Next Action**: 次: caseB watchビルド完了後run40で0x2FC3AC/0x2FC3B0 non-zero writeとobject callback初期化経路を確認
 
 ## 意図 / 背景
 
@@ -259,6 +259,13 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - 失敗点: baseline heap 上限のままのため `[r010:alloc-fail]` 12 件。task queue へ non-zero current task を設定する write は、この実行範囲では未観測。
 - 次の runtime 観測条件: 案 B heap 上限隔離ビルドで task queue watch を有効化し、`0x2FC3AC` / `0x2FC3B0` への non-zero write、`pc`、`ra`、`gp`、`valueLo` を取得する。静的解析だけでは enqueue 元を確定できない。
 
+### object callback field +0x64 初期化候補（2026-11-27）
+
+- `sub_00242E80` 内の `0x244528` で `func_20D090` から object を取得し、`+0x50` / `+0x54` / `+0x58` / `+0x5C` / `+0x60` / `+0x64` を初期化する列がある。この列では `+0x64 = 0`。
+- 一方 `sub_00253F90` 候補では、`func_1CDBE0` 経由で得た object `$s0` の `+0x4` が `0xB` の場合に、`func_20D090` が返す新 object の `+0x64` へ `$s0` を保存する。生成コード line 1687050〜1687095。
+- 同じ `+0x64` が object 型によって handler table pointer、source object pointer、または callback context になり得る。単一構造体とは断定しない。STRONGLY_SUPPORTED。
+- `sub_0013F940` の `+0x5C` 経由 dispatch と `sub_00242E80` の `+0x5C` 初期化は関連候補だが、同一 object 型かは未確定。HYPOTHESIS。
+
 ### sub_002C5250 の osdsrc payload 対応（2026-11-26）
 
 - public `osdsrc.c` の `_start(int syscall)` は `InitSystemConfig(&SystemConfiguration, 0x26)` を呼んだ後、`SyscallPatchData[]` 5 entries を scan する。syscall が `0xFFFFC402` なら `(function >> 2 & 0x03FFFFFF) | 0x0C000000` を返し、それ以外の一致では function pointer を返し、不一致では 0 を返す。
@@ -469,6 +476,7 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `python tools\analysis\r006_dump_func_disasm.py sub_00123020 sub_001234D0 sub_00288B70` を実行。合格: dispatcher caller 3 件に `gp-0x7CC4` / `gp-0x7CC0` direct store がないことを確認。失敗点: caller が task queue を設定する間接経路は未特定。
 - `scratch\ps2recomp_out_analyzer_jump_tables2\ps2_recompiled_functions.cpp` line 391836〜391929 を targeted read。合格: `sub_001500A0` が `func_123710` 返り値を object `+0xE0` へ保存し、task-like record field を初期化していることを確認。失敗点: `gp-0x7CC4` / `gp-0x7CC0` への enqueue direct store は未特定。
 - runtime task queue watch run39: `scratch\r004_task_watch_run39.log`。合格: `0x2FC3AC` / `0x2FC3B0` への初期 zero write と `sub_00123B00` 候補の clear write を観測。失敗点: tick 1920 まで non-zero task head/tail write は未観測。実験用 header 変更は revert 済み、baseline executable 復元済み。
+- `scratch\ps2recomp_out_analyzer_jump_tables2\ps2_recompiled_functions.cpp` line 1687040〜1687119 を targeted read。合格: `sub_00253F90` 候補が object type `+0x4 == 0xB` のとき新 object `+0x64` へ source object を保存することを確認。失敗点: consumer 側 `sub_00242E80` / `sub_00137000` との object 型対応は未確定。
 - 未実施: PCSX2 との L3 比較、callback invocation queue から `sub_00297FE0` へ入る直接ログ取得、残存 `Return target=0x0` の本来 return target 特定、invalid 0xFF path の本来の意味確定。
 
 ## 完了時 Memory Bank 操作
