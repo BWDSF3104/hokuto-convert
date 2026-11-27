@@ -44,6 +44,13 @@
 - `scratch\ps2recomp_out_skip\ps2_recompiled_functions.cpp` では同じアドレスが `func_29A808`, `func_29A860`, `func_29A8C8`, `func_29A930`, `func_29A990`, `func_11A548` を呼ぶ request table wrapper として生成されている。
 - したがって run57 の asset/RPC 完了 poll 経路は、実 wrapper ではなく pad stub を通っている可能性が高い。次実験では、隔離 scratch で `0x29A3C8` / `0x29A4A0` / `0x29A570` の generated body を `ps2recomp_out_skip` 側へ差し替え、`sub_002988D0` の status 取得と payload copy が変化するかを比較する。runtime 変更ではなく generated code 置換実験として扱い、baseline diff を保持する。
 
+## 2026-11-27 追加: malloc wrapper 内の `sub_00102FB0` も stub 化されている
+
+- `sub_00103058` は `func_10C9A0` 後に `func_102FB0` を呼び、その後 `func_10C9F0` へ抜ける malloc/cache wrapper 候補。
+- 現行 scratch generated では `sub_00102FB0` が `ps2_stubs::sceSDC` へ置換され、stub は `setReturnS32(ctx, 0)` だけを行う。
+- `scratch\ps2recomp_out_skip\ps2_recompiled_functions.cpp` では `sub_00102FB0` が COP0 TagLo と cache/sync を扱う guest code として生成されている。
+- これは asset request buffer 確保経路に直接影響する可能性がある。asset wrapper 差し替え実験と同時ではなく、単独 diff として `sub_00102FB0` の skip 版置換実験を検討する。
+
 ## 次の検証
 
 - `ps2recomp_out_skip` 側で `0x364A48` table へ書き込む producer を grep する。
