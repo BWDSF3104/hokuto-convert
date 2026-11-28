@@ -321,6 +321,9 @@ P2：再現性・開発基盤・資料の整合性
 - `tools/r004/r004_static_dispatch_candidates.py`（恒久）。出力 `scratch/r004_candidates_static_pointer.txt` / `scratch/r004_static_pointer_report.txt`。
 - 実測: functions 5582 / instruction boundaries 437041 / registered 72202 / unique code pointers 2361 / switch function 内未登録 917。applier v2 dry-run `candidates_applied=917`。
 - 未実施: 917 件の一括 apply は run92 の次 blocker 確定後（動的 harvest と突き合わせてから）。
+- 突合結果（2026-11-29・`docs/ai/tmp/static_vs_applied_overlap.py`）: 静的 candidate ファイルの `REGISTER_BLOCK_ENTRY` は 919 行。動的 harvest 由来の applied 系（diag49 / diag50 / diag51 の生 candidate 一覧 166 行）とのアドレス重複は **2 件のみ**。静的 pointer 走査と実行確認で見つかる住所はほぼ別集合であり、静的 batch の一括 apply は根拠が弱い（監査 item 10 の「既存行とツール挿入行の区別」「dry-run / audit 必須」の趣旨に沿って、動的確認のない batch は保留とする）。
+- 静的候補の所属関数上位: `0x1FAFF0`（145 件。run91 で `0x1fff80` を通った関数）、`0x213510`（39）、`0x1F7AD0`（36）、`0x1F8B30`（36）。関数単位での部分適用（実行で到達確認済みの関数内だけ登録）が現実的な次の検証形態。
+
 
 ### P2-8 patch 同期（恒久化）
 
@@ -356,7 +359,8 @@ P2：再現性・開発基盤・資料の整合性
 - apply 結果: generated edits 2、register lines 3（slot `262110` / `420039` / `420051`）。audit: raw PASS、combined `runner_config/harvest/r004_candidates_diag49_53_applied.txt` = `candidate_count=80 / block_count=76 / func_start_count=4 / PASS`。selftest PASS。
 - diag54 build `exit:0`（3分30秒。state-hash 追加後の再ビルド。exe 56,466,944 bytes @ 2026-11-29 4:05:56。error なし・warning は `C4819`（EeScheduler.cpp の非 ASCII。日本語コメント由来）と既存許容 `LNK4006` / `LNK4088`）。
 - run92（`r004_gen_diag54_run92_batch`）: `exit:0` / tick `13200` / vsync `12680`。`0x1fff80` の missing-target は消滅（apply 有効）。次 blocker: `pc=0x23f800`（`branch_pc=0x281124`・`ra=0x28112c`）。heap / callback summary は run91 と同一（`maxAllocEnd=0x1fcb180` / `minCallbackTop=0x1fd8000` / `minGap=0x10e80` / `worstGap=0xce80`）。`black_frames` は run91 で max 176（195 sample 中 189 が 0）、run92 で max 178（188 sample 中 182 が 0）と両 run で断続的に観測（guest_vps min 5.2-5.3 / max 53）。run 間で黒枠区間の位置が異なるが、量自体は同程度。frame buffer 内容の違いか scene 遷移の違いかは未解析。
-- 0x23f800 を apply（part_010 に case/label、register slot `327166` = `sub_0023F5D0_0x23f5d0`）。audit: combined 78 件 PASS・selftest PASS。diag55 build 起動。
+- 0x23f800 を apply（part_010 に case/label、register slot `327166` = `sub_0023F5D0_0x23f5d0`）。audit: combined 78 件 PASS・selftest PASS。diag55 build `exit:0`（2分10秒・生成物 `ps2_recompiled_functions_part_010.cpp` と `unity_0_cxx.cxx` 再コンパイル。exe 56,467,456 bytes @ 2026-11-29 4:32:21。error なし・warning は既存許容 `LNK4006` / `LNK4088`）。
+- run92 の s4 harvest（次 blocker 直前）: `s4primary_obj[0x68]=READ_OK:0xab085c`、`s4primary_hnd[0x68+0x0]=0x23f800`、`+0x4]=0x23f6f0`、`+0x8]=0x0`、`+0xc]=0x0`。run91 の `{0x2000d0, 0x2000c0, 0x1fffa0, 0x1fff80}` から table 内容が進んでおり、primary 経路の read OK 値が blocker 住所と一致する。
 - 運用上の発見（item 10 系）: `snapshot_runner_sources.py` は `runner_config\harvest` を rmtree して `scratch\` の `r004_candidates_diag*.txt` を再コピーする。candidate file を `runner_config\harvest` へ直接書いていた運用は snapshot で消えるため、harvest 出力先を `scratch\` 正へ変更（手順正典 §1・§2・Applied candidate 分離へ反映）。あわせて apply 後に harvest を再生成すると verdict が `ALREADY_REGISTERED` になり ledger から欠落する挙動を確認し、ledger は apply 前生成が正とする規則を記録した。
 
 ### 未解決事項と次の優先順位

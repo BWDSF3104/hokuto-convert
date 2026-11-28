@@ -227,7 +227,7 @@ Interpretation:
 | run | build | 終了 | tick | vsync | guest_vps min / max | `[perf]` sample 数 | black_frames max | black_frames=0 の sample |
 |---|---|---|---|---|---|---|---|---|
 | `r004_gen_diag53_run91_batch` | diag53（exit:0・28分32秒） | `exit:0` / 17分11秒 | 13200 | 12606 | 5.3 / 53.0 | 195 | 176 | 189 |
-| `r004_gen_diag54_run92_batch` | diag54（exit:0・3分30秒） | `exit:0` / 16分01秒（4:08:43→4:24:44） | 13200 | 12680 | 5.2 / 53.1 | 188 | 178 | 182 |
+| `r004_gen_diag54_run92_batch` | diag54（exit:0・3分30秒） | `exit:0` / 16分8秒（progress 13200・4:08:43→4:24:44） | 13200 | 12680 | 5.2 / 53.1 | 188 | 178 | 182 |
 
 - 両 run とも `[r004:diag] missing-stop-limit=1` の停止 policy で終わる（tick 13200 で一致）。
 - 低 FPS 区間は guest_vps 5-7 まで落ちる。同一 build 系でも run ごとに 5-53 VPS の幅があり、`[gsstats] gs-thread time` の `alone` 比率は 73-91 %。
