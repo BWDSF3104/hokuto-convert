@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（run72 0x286a90 ビルド成功・runner起動）
+**Status**: 進行中（run72 missing target消去・request state0 polling区間）
 **Date**: 2026-11-26
-**Next Action**: run72 runner 結果集計（progress target / missing target 追跡）
+**Next Action**: run72 long target100000 で new missing / request state進行確認
 
 ## 意図 / 背景
 
@@ -726,6 +726,7 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - run72 正当性確認: `sub_00281720` の object handler dispatch は `gp-0x7A78` 経由 object base `0x30892C`, `+0x30` table entry, `table entry +8` handler pointer を参照する既存 runtime 観測がある。ELF handler table `0x2E4B50` index8 は `+0=0x287010`, `+4=0x286d00`, `+8=0x286a90`。`0x286a90` は `sub_00286A80` 内の prologue block (`addiu $sp,$sp,-0x40` / callee-saved save / object `+0x14` 検査) で、無条件アドレスではなく handler table 由来の正当な dynamic entry 候補。直接 dispatch target 抽出 `scratch\r004_sub_286A80_targets.txt`: `unique_targets=78`, `unregistered=0`。
 - run72 準備: scratch に `g_ps2RecompiledFunctionTable[400034] = sub_00286A80_0x286a80; // 0x286a90`、generated `case 0x286a90u: goto label_286a90;`、`label_286a90:` を追加。diagnostics target/dbgPc/scheduler-exec へ `0x286a90` を追加。差分は `scratch\r004_gen_diag30_vendor.diff` と `scratch\r004_gen_diag30_generated.diff`、監視宣言 `scratch\r004_gen_diag30_run72.watch.json`。ビルドは `r004_gen_diag30_build` pid `8832` で開始し `exit:0`。成果物 size `56325120`, LastWriteTime `2026/11/28 11:07:19`。runner は `r004_gen_diag30_run72` pid `4912` で `PS2X_CALLBACK_STACK_DIAG=1`, `PS2X_PERF_LOG=1`, `PS2X_GS_STATS=1` で起動した。
 - run72 初期観測: dynamic entry chain は `0x2a46b0` の `+8` state が `0 -> 1 -> 3 -> 4 -> 2 -> 5` と遷移し、`0x145750`, `0x145550`, `0x144f50`, `0x1451b0`, `0x2a4670` の dispatch entry を観測。初期 GS stats では `tracked/s=0`, `untracked/s≈24`, `prims/batch=1`, `Mpx/s≈11`, `alone≈25-90%` となり batching はほぼ効いていない。`0x286a90` の scheduler-exec / dispatch-entry は初期ログでは未観測。
+- run72 集計: `scratch\r004_gen_diag30_run72_summary.txt`。`max_tick=30120`, `scheduler_missing_targets=0`, `dispatch_entries=64`, R010 heap 成功。`0x286a90` dynamic entry 追加により run71_gsstats で見えた missing target は消えた。ただし diagnostic cap 64 により `0x286a90` 実行そのものは明示ログで確認できていない。object dispatch state 診断では `0x2a4670` の `+8=0` 反復が支配的で、request check `func_2A3930` が `0` を返し続けて state 遷移していない可能性が高い。`gp-0x788C` byte が初期化済みでないと `func_2A3930` は `0` 側へ抜ける static path がある。low FPS は title request polling loop 区間で `guest_vps=6-8` 相当のまま。run72 long 監視を `scratch\r004_gen_diag30_run72_long.log` で progress target `100000` へ拡張して継続した。
 - run73 logging control 実装準備: run72 実行中は再ビルドせず、future build のための scratch source gate を追加した。`ps2_log.h` に `PS2X_WATCH_CALL_DIAG` env gate を追加し、`ps2_runtime.cpp` の high-volume `[dispatch:watch-call]` を default OFF・enabled 時最大 256 件へ変更。dynamic entry 自体は変更しない。run72 の vendor/generated diff と baseline executable は既に保存済み。run72 停止後、logging OFF variant build/run を単独原因実験として実行する。ZBUF reg log 追加 (`GS_REG_ZBUF_1/2` を `[gs:reg]` interesting list へ入れる) は有効だと判断したが、run73 の watch-call gate 実験と混ぜないため一旦 revert し、run74 の別 diagnostic run として適用する予定。
 - runtime 実装確認: `SignalSema` / `iSignalSema` は `signalSemaphoreImpl` を経由し、`WaitSema` は `EeScheduler::waitSemaphore` を呼ぶ。`sub_0029D7D0` pump の sema 待ちが runtime 側で成立している。
 - run58 ビルド完了確認: `r004_gen_diag16_build` status `exit:0`, elapsed `21分31秒`。log 末尾は `ps2EntryRunner.vcxproj -> ...ps2EntryRunner.exe`。warning は `LNK4006` CloseWindow/ShowCursor と `LNK4088` /FORCE 生成警告。成果物 `scratch\build\PS2Recomp\ps2xRuntime\Release\ps2EntryRunner.exe` は size `56310784`, LastWriteTime `2026/11/28 1:22:37`。run58 runner は `r004_gen_diag16_run58` pid `16896` で起動した。
