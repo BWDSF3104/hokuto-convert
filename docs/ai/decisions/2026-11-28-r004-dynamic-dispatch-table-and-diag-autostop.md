@@ -54,3 +54,10 @@ R004 は「1ランナー実行 → 未登録アドレス1個検出 → 停止/�
 
 - 静的 table の 64 block entry 一括登録は object-table 候補回収後に diag47 で実施（現状の直接 blocker は object-table 由来のため、speculative な大量編集を避ける）。
 - 生成コードへの case/label 挿入は構造を壊さないよう補助スクリプトで行い、挿入後は diff で命令位置を確認する。
+
+## 低FPS/黒の実測プロファイル（run85/run88 gsstats, 2026-11-28）
+
+- 低FPS遷移域（guest_vps 6〜10）での GS stats: `gs-thread time tracked=0.0% untracked=0.5% alone≈90% transfer≈1.7% upload≈5.8% idle≈0%`, `batches untracked/s≈6.5 prims/batch≈800 boxpx/batch≈158k-168k`, `Mpx/s box≈7.5 texsamples≈6 bigbox≈1.5`。
+- 解釈: GS CPU バックエンドが large box 単体プリミティブ（1バッチ当たり約16万px）の rasterize に ~90% を費やし律速。これは scheduler missing-target ハングではなく、重いデモ/タイトルシーンとゲーム側 VSync pacing 由来の低FPS。`black_frames` は遷移で 0/多数が交互。
+- 帰結: host present 省略（headless 診断案）だけでは guest_vps 低FPS は改善しない見込み（律速は GS raster とゲーム pacing）。速度改善は present 省略より「GS raster 効率」または診断専用で EE を VSync 待ちから解放する方向が要るが、GS 実処理維持の制約上、隔離検証で挙動・停止位置を比較してからでないと導入しない。
+- run88（scheduler 限定自動停止, `DIAG_STOP=1`）は遷移域を低速で進行中で、まだ object-table scheduler blocker（tick~16000, `0x23a150` 以降）未到達。到達時の `[EeScheduler:missing-target]` と `s1tbl` 一括回収を watch 通知で待つ（wakeup/ブロッキング待機は不使用）。
