@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（run84 247330 build retry）
+**Status**: 進行中（run84 247330 runner監視）
 **Date**: 2026-11-26
-**Next Action**: diag42 retry 完了確認後 run84 runner で 0x247330 実行と次の missing target を解析
+**Next Action**: run84 watch notification から 0x247330 実行と black transition / 次の missing target を解析
 
 ## 意図 / 背景
 
@@ -1069,6 +1069,7 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `progress-stalled progress=1080` / `progress=7925` は `[perf] last_black(tick=...)` の `tick` を progress として拾った結果であり、実際の `[run:tick]` は 21960 まで進行していた。監視方式そのものは変更しない。run83 監視補助として `scratch\r004_gen_diag41_run83_23cbb0_partial_summary.txt` と `scratch\r004_gen_diag41_run83_23cbb0_summary.txt` を生成。
 - run84 準備: target `0x247330` は generated part_011 の `sub_002464A0_0x2464a0` 内にある。`register_functions.cpp` に `g_ps2RecompiledFunctionTable[335050] = sub_002464A0_0x2464a0; // 0x247330` を追加し、`ps2_recompiled_functions_part_011.cpp` の dispatch switch に `case 0x247330u: goto label_247330;` を追加。diagnostic lists にも `0x247330` を追加。combined `scratch\r004_gen_diag42_combined_generated.cpp`、diffs `scratch\r004_gen_diag42_vendor.diff` / `scratch\r004_gen_diag42_generated.diff`。`validate_kilo_jsonc.cmd scratch\r004_gen_diag42_run84_247330.watch.json` parse OK。`r004_gen_diag42_build` pid `7308` で split incremental build 起動済み。
 - run84 build retry: 初回 `r004_gen_diag42_build` pid `7308` は `exit:1`。エラーは `ps2_recompiled_functions_part_011.cpp(40159,30): error C2094: ラベル 'label_247330' は定義されていません。`。`label_247330:` を target instruction 直前に追加し、combined/diff を再生成。retry `r004_gen_diag42_build` pid `2508` 起動済み。成果物は retry 完了まで未更新扱い。
+- run84 build完了: `r004_gen_diag42_build` status `exit:0`, elapsed `1分30秒`, log 末尾は `ps2EntryRunner.vcxproj -> ...ps2EntryRunner.exe`。warning は既存許容 `LNK4006` / `LNK4088`。成果物 `scratch\build\PS2Recomp\ps2xRuntime\Release\ps2EntryRunner.exe` size `56378368`, LastWriteTime `2026/11/28 18:38:03`。起動前 `ps2EntryRunner` プロセスなし。`r004_gen_diag42_run84_247330` pid `7292` で canonical watch JSON 監視起動済み。env は `PS2X_CALLBACK_STACK_DIAG=1`, `PS2X_PERF_LOG=1`, `PS2X_GS_STATS=1` のみ。
 - ユーザー目視更新: 停止操作後も同じ demo transition 付近で black out が見えていた。run81 残存 child 停止後は `ps2EntryRunner.exe` は 0 件。black 原因解析は run82 build 完了後、正常監視で得られる logs / watch notifications で行う。
 
 ## 完了時 Memory Bank 操作
