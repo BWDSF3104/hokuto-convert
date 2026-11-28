@@ -73,3 +73,9 @@ git push origin <branch>
 - 「実行するコード」の編集元は vendor scratch。
 - 「git 保存された正典」は main snapshot。
 - 「snapshot 出力先」は編集入口にしない。
+
+## candidate file の生成タイミング（2026-11-29 追加）
+
+- `tools/r004/r004_harvest_run_targets.py` の `--out` は `scratch\r004_candidates_diagNN_runMM.txt`（apply 前）。apply 後に同じログで再生成すると、登録済み住所は `ALREADY_REGISTERED` になり `r004_filter_applied_candidates.py` が `REGISTER_*` だけを残すため ledger から欠落する。ledger と audit は apply 前の生成物を使う。
+- 2026-11-29 に `runner_config\harvest\r004_candidates_diag53_run91.txt` と `r004_candidates_diag49_53_applied.txt` を snapshot 出力先へ直接作成して commit したところ、次回 snapshot の `rmtree` で削除された（削除を commit して整合）。git に残る `runner_config/harvest/` の該当ファイルは **snapshot が入力側から再生成したコピー**であって、編集・生成の入口ではない。
+- 過去世の状態へ照合し直す場合は `git show <commit>:runner_sources/...` で scratch へ取り出し、harvest / audit の `--register`・`--generated-dir` へ渡す（例: `scratch\pre_diag54_snapshot\`）。

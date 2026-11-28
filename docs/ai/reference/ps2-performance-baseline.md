@@ -220,6 +220,21 @@ Interpretation:
 - 低 FPS 区間では `Mpx/s` が上昇し `idle=0`, `upload=9-10%`。GS raster 自体が重い可能性と EE/request processing が重い可能性が混在している。
 - 現行 scratch build は `PS2X_ENABLE_AGRESSIVE_LOGS=ON` が既定で、`dispatch:watch-call` 等の diagnostic logging が多数出る。logging overhead を分離していない。
 
+## 4A. run91 / run92 実測（2026-11-29・diag53 / diag54・AGRESSIVE_LOGS ON）
+
+同じ exe 系（R004 candidate 登録直後）の連続 run。env は `PS2X_CALLBACK_STACK_DIAG=1`・`PS2X_PERF_LOG=1`・`PS2X_GS_STATS=1`・`PS2X_R004_DIAG_STOP=1`。
+
+| run | build | 終了 | tick | vsync | guest_vps min / max | `[perf]` sample 数 | black_frames max | black_frames=0 の sample |
+|---|---|---|---|---|---|---|---|---|
+| `r004_gen_diag53_run91_batch` | diag53（exit:0・28分32秒） | `exit:0` / 17分11秒 | 13200 | 12606 | 5.3 / 53.0 | 195 | 176 | 189 |
+| `r004_gen_diag54_run92_batch` | diag54（exit:0・3分30秒） | `exit:0` / 16分01秒（4:08:43→4:24:44） | 13200 | 12680 | 5.2 / 53.1 | 188 | 178 | 182 |
+
+- 両 run とも `[r004:diag] missing-stop-limit=1` の停止 policy で終わる（tick 13200 で一致）。
+- 低 FPS 区間は guest_vps 5-7 まで落ちる。同一 build 系でも run ごとに 5-53 VPS の幅があり、`[gsstats] gs-thread time` の `alone` 比率は 73-91 %。
+- `black_frames` は両 run で断続的に発生（最大 176-178）。sample 数の割には 0 の割合が高い（189/195・182/188）。run 間で黒枠区間の位置が違うが総量は同程度。frame buffer 起因か scene 遷移起因かは未解析。
+- heap / callback stack の watermark は両 run で同一（`maxAllocEnd=0x1fcb180`・`minCallbackTop=0x1fd8000`・`minGap=0x10e80`・`worstGap=0xce80`・`allocFailCount=0`）。値の正典は `docs/ai/reference/guest-heap-allocator-layout.md` §7。
+- run93 以降は `PS2X_STATE_HASH=100` を追加し `[r011:state-hash]` による决定論性比較を予定（§7 の未実施候補）。
+
 ## 5. 性能上問題の候補と根拠
 
 ### 5.1 GS CPU backend の hazard 過度保守化
