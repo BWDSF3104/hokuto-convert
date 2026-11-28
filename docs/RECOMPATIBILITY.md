@@ -142,9 +142,19 @@ guest から読める値（syscall 戻り値・stat 構造体・CD の現在時�
 | run94 / run95 | 同時起動（CPU 競合） | 両者同一: `ram=0x276345c9ef648cf5`・`ctx=0xb9be3171e0af9d47`・`sched=0x32a05d68e1ad4233` |
 
 - `heapEnd` は全 run 一致。`eeCycle` は vblank 100 では一致し、vblank 2600 で 16 cycle 差。
-- 競合条件が同じ run 同士は一致し、単独 run とは異なる → host 速度（`EeScheduler` の wall clock pacing・late-vblank 再アンカー）が guest 状態の分岐を作っている疑いが強い。壁時計由来の guest 可測値（`std::time`・file mtime）の寄与は未分離。
+- 逐次比較の実測:
+
+| 組 | 条件 | 最初の分歧 |
+|---|---|---|
+| run93 vs run94 | 単独 vs 競合 | `ram` / `ctx` / `sched` = vblank 100、`eeCycle` = 2600 |
+| run94 vs run95 | 競合同士 | `ram` / `sched` = vblank **200**、`ctx` = 300、`eeCycle` = 2600 |
+| run93 vs run95 | 単独 vs 競合 | `ram` / `ctx` / `sched` = vblank 100 |
+
+- **ram / sched が ctx より先に分歧する**（run94 vs run95 では vblank 200 で RAM と kernel 構造がズレ、実行コンテキストの分歧は 300）。分岐時点でも `eeCycle` は一致している → cycle 順序の揺れより先に **guest RAM の内容が変わっている**。したがって主因候補は §1 の壁時計由来値（`std::time(nullptr)`・file mtime→`system_clock`）の guest RAM 書き込み。host 速度依存（§2）は §ram 分歧の後で効いている可能性。
+- 3 run すべて `last_pc=0x24f790` で停止し vblank 12600 まで進行（進行距離は一致）。
 - 比較コマンド: `python tools/analysis/r011_state_hash_compare.py scratch\r004_gen_diag55_run93_batch.log scratch\r004_gen_diag55_run94_batch.log scratch\r004_gen_diag55_run95_batch.log`
-- 切り分け実験（未実施）: 同一 exe の単独実行を直列 2 回走かせて比較。一致すれば host 速度由来、分歧すれば時刻・host static 由来。分岐が確定したら 1 MB 単位 region hash で分岐住所を特定する。
+- 切り分け実験（次）: 同一 exe の単独実行を直列 2 回（時刻を空けて）比較し、§1 由来の恒時的分岐か競合依存かを分離。さらに `PS2X_GUEST_VIRTUAL_CLOCK=1` で §1 の 4 箇所（`std::time` と mtime 変換）を固定値へ差し替えて再比較し、原因確定と修正案の妥当性を検証する。
+
 
 **現時点の結論（確定）: 同一マシン内の別プロセス実行（D2 のローカル部分）で状態ハッシュ不一致を観測した。D1（同一プロセス内 3 回）は実行状態の reset 機構が不在で実施不能。§1・§2・§3 の壁時計・host static 経路を塞がない限りロールバック対戦は成立しない。**
 

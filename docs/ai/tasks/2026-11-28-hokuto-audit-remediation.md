@@ -1,5 +1,5 @@
 **Status**: 進行中
-**Next Action**: run92 完了確認と次 blocker harvest（0x1fff80 通過確認）→ 静的候補 917 件の動的 harvest との突合 → PS2X_STATE_HASH 3 回実行で決定論性 D1/D2 実測
+**Next Action**: run94/95 完了確認済み。docs 更新 commit → diag56 build 完了確認 → run96 単独実行で 0x24f790 通過確認と次 blocker harvest → PS2X_GUEST_VIRTUAL_CLOCK 実験準備
 **Date**: 2026-11-28
 **Origin**: remote received
 **Source**: 2026-11-28-hokuto-audit-remediation.md
@@ -302,25 +302,28 @@ P2：再現性・開発基盤・資料の整合性
 - 静的棚卸しを `docs/RECOMPATIBILITY.md` §「決定論性: 実時間・乱数・スレッドの実装棚卸し」へ恒久化（確定/未確定分離）。壁時計が guest 可視値になる 5 経路、scheduler の host 壁時計依存（late-vblank 再アンカー分岐を含む）、`ps2_stubs::rand` の host static state、SaveState/LoadState 不在を記録。
 - 測定手段として `[r011:state-hash]` を scratch vendor `EeScheduler.cpp` へ追加（env `PS2X_STATE_HASH=<interval>`、未設定時は無負荷）。diag54 build に含まれ **ビルド成功**（exit:0・exe 更新 2026-11-29 4:05:56）。run 間比較の実測は run92 以降。
 - 未解決: IOP / GS / DMA / host static はハッシュ対象外。状態保存機構の設計未着手（Phase 08 前必須）。
-- **D2 相当の初測定金利（2026-11-29 暫定・run94 / run95 実行中の途中比較）**: 同一 exe（diag55）・同一 ELF・入力なしの 3 run を `[r011:state-hash]` で比較 → **NON_DETERMINISTIC**。
+- **D2 相当の実測（2026-11-29 確定・diag55 / run93-95）**: 同一 exe（diag55・`ps2EntryRunner.exe` 56,467,456 bytes @ 2026-11-29 4:32:21）・同一 ELF・入力なしの 3 run を `[r011:state-hash]` で比較 → **NON_DETERMINISTIC**。run94 / run95 の通知完了確認は `exit:0`、status `exit:0`、log tail `[run] exiting loop`、heap summary 同一、`last_pc=0x24f790`、成果物更新時刻とサイズを併せて確認済み。
 
 ```text
-run=run93 hashes=126 vblank_range=100..12600
-run=run94 hashes=83  vblank_range=100..8300
-run=run95 hashes=82  vblank_range=100..8200
-common_vblanks=82
+run=run93 hashes=126 vblank_range=100..12600 last_pc=0x24f790
+run=run94 hashes=126 vblank_range=100..12600 last_pc=0x24f790 progress=13080 log=1,037,572 bytes @5:10:24
+run=run95 hashes=126 vblank_range=100..12600 last_pc=0x24f790 progress=13560 log=1,037,025 bytes @5:10:28
+common_vblanks=126
 identical_fields=['heapEnd']
-FIRST_DIFF ram   vblank=100  run93=0x3dfc05e92559c564 / run94=0x276345c9ef648cf5 / run95=0x276345c9ef648cf5
-FIRST_DIFF ctx   vblank=100  run93=0x59110a925cf3d320 / run94=0xb9be3171e0af9d47 / run95=0xb9be3171e0af9d47
-FIRST_DIFF sched vblank=100  run93=0x5c3d66f1da0da404 / run94=0x32a05d68e1ad4233 / run95=0x32a05d68e1ad4233
-FIRST_DIFF eeCycle vblank=2600 run93=12779777400 / run94=12779777416 / run95=12779777400
+FIRST_DIFF field=ram vblank=100 run93=0x3dfc05e92559c564 / run94=0x276345c9ef648cf5 / run95=0x276345c9ef648cf5
+FIRST_DIFF field=ctx vblank=100 run93=0x59110a925cf3d320 / run94=0xb9be3171e0af9d47 / run95=0xb9be3171e0af9d47
+FIRST_DIFF field=sched vblank=100 run93=0x5c3d66f1da0da404 / run94=0x32a05d68e1ad4233 / run95=0x32a05d68e1ad4233
+FIRST_DIFF field=eeCycle vblank=2600 run93=12779777400 / run94=12779777416 / run95=12779777400
 verdict=NON_DETERMINISTIC
 ```
 
-- 観測の読み取り（確定）: `heapEnd` は一致。guest RAM・実行中コンテキスト・kernel 構造は **vblank 100 時点から一致しない**。EE cycle 累計も vblank 2600 で 16 cycle 差。
-- 現時点の解釈（未確定・要追加実験）: run93 は単独実行、run94 / run95 は同時起動（CPU 競合下）で、run94 と run95 は vblank 100 で同一値。競合条件が同一の run 同士は一致し、単独 run とは異なる
- → host 速度依存（`EeScheduler` の wall clock pacing / late-vblank 再アンカー）が主因の可能性。壁時計由来の guest 可視値（`std::time` / file mtime）寄与の有無は未分離。
-- 追加実験計画: diag56 exe で **単独実行を直列に 2 回**（run96 / run97）走かせて比較し、単独 run 同士でも分岐するなら時刻・host static 由来、一致するなら host 速度由来と切り分ける。分岐が確定したら 1 MB 単位 region hash を出して分岐住所を特定する手順を追加する。
+- 観測の読み取り（確定）: 全 run vblank 12600 / `last_pc=0x24f790` / heap summary 同一だが、`ram` / `ctx` / `sched` は vblank 100 から分歧し、`eeCycle` は vblank 2600 で 16 cycle 差。
+- 逐次比較（確定・`tools/analysis/r011_state_hash_compare.py` 再実行）:
+  - run93 vs run94: `ram` / `ctx` / `sched` = vblank 100、`eeCycle` = 2600
+  - run94 vs run95: `ram` / `sched` = vblank 200、`ctx` = 300、`eeCycle` = 2600
+  - run93 vs run95: `ram` / `ctx` / `sched` = vblank 100
+- 現時点の解釈（未確定・要追加実験）: `ram` / `sched` が `ctx` より先に分歧するため、主因候補は壁時計由来値（`std::time(nullptr)`・file mtime→`system_clock`）の guest RAM 書き込み。host 速度依存（`EeScheduler` pacing / late-vblank 再アンカー）は RAM 分歧後に効く寄与要因の可能性がある。run94/95 同時起動の CPU 競合だけではない可能性を残す。
+- 追加実験計画: diag56 exe で run96 を単独実行して `0x24f790` 通過と次 blocker harvest を確認する。並行して `PS2X_GUEST_VIRTUAL_CLOCK=1` 相当の固定仮想時計実験を scratch vendor で用意し、run97/98 で壁時計由来 guest 可視値を固定した状態の A/B 比較を行う。分岐住所を特定するため 1 MB 単位 region hash を出す手順を追加する。
 
 
 ### P0-3 stub 誤分類監査
@@ -381,14 +384,19 @@ verdict=NON_DETERMINISTIC
 - run92（`r004_gen_diag54_run92_batch`）: `exit:0` / tick `13200` / vsync `12680`。`0x1fff80` の missing-target は消滅（apply 有効）。次 blocker: `pc=0x23f800`（`branch_pc=0x281124`・`ra=0x28112c`）。heap / callback summary は run91 と同一（`maxAllocEnd=0x1fcb180` / `minCallbackTop=0x1fd8000` / `minGap=0x10e80` / `worstGap=0xce80`）。`black_frames` は run91 で max 176（195 sample 中 189 が 0）、run92 で max 178（188 sample 中 182 が 0）と両 run で断続的に観測（guest_vps min 5.2-5.3 / max 53）。run 間で黒枠区間の位置が異なるが、量自体は同程度。frame buffer 内容の違いか scene 遷移の違いかは未解析。
 - 0x23f800 を apply（part_010 に case/label、register slot `327166` = `sub_0023F5D0_0x23f5d0`）。audit: combined 78 件 PASS・selftest PASS。diag55 build `exit:0`（2分10秒・生成物 `ps2_recompiled_functions_part_010.cpp` と `unity_0_cxx.cxx` 再コンパイル。exe 56,467,456 bytes @ 2026-11-29 4:32:21。error なし・warning は既存許容 `LNK4006` / `LNK4088`）。
 - run92 の s4 harvest（次 blocker 直前）: `s4primary_obj[0x68]=READ_OK:0xab085c`、`s4primary_hnd[0x68+0x0]=0x23f800`、`+0x4]=0x23f6f0`、`+0x8]=0x0`、`+0xc]=0x0`。run91 の `{0x2000d0, 0x2000c0, 0x1fffa0, 0x1fff80}` から table 内容が進んでおり、primary 経路の read OK 値が blocker 住所と一致する。
+- run93（`r004_gen_diag55_run93_batch`）: `exit:0` / 13分37秒 / vblank 12600 / state-hash 126 件 / `last_pc=0x24f790`。heap / callback summary は run91 / run92 と同一。run93 harvest: `scratch/r004_candidates_diag55_run93.txt`。s4 primary 直前値: `s4primary_obj[0x68]=READ_OK:0xab201c`、`s4primary_hnd[0x68+0x0]=READ_OK:0x24f790`、`+0x4]=0x24f680`、`+0x8]=0x1fc9e0`、`+0xc]=0x24f670`。
+- `0x24f790` apply（scratch vendor）: `ps2_recompiled_functions_part_011.cpp` に `case 0x24f790u: goto label_24f790;`・`label_24f790:`・命令先頭 `ctx->pc = 0x24f790u`。register: `g_ps2RecompiledFunctionTable[343522] = sub_0024F780_0x24f780; // 0x24f790`。raw candidate audit PASS。apply 後の run94 / run95 harvest は `ALREADY_REGISTERED=1` となり、同じ住所が remaining blocker ではなく既存登録済みであることを再確認した。
+- run94 / run95（diag55・決定論測定のため再実行）: `exit:0` / status `exit:0` / vblank 12600 / `last_pc=0x24f790`。run94 14分2秒 progress 13080・log 1,037,572 bytes @5:10:24。run95 13分52秒 progress 13560・log 1,037,025 bytes @5:10:28。`[r010:heap-callback-summary]` は `maxAllocEnd=0x1fcb180` / `minCallbackTop=0x1fd8000` / `minGap=0x10e80` / `worstGap=0xce80` / `allocFailCount=0` / `guardHits=0`。
+- applied ledger 再構築: `scratch/r004_candidates_diag49_55_applied.txt` = `candidate_count=82 / block_count=78 / func_start_count=4 / verdict=PASS / AUDIT_SELFTEST_PASS`。apply 前 baseline（`scratch/pre_diag53_register/register_functions.cpp`・`scratch/pre_diag54_snapshot`）を使い、apply 後 harvest の `ALREADY_REGISTERED` 化で ledger から欠落する挙動を補正した。diag56 build を `r004_gen_diag56_build` で開始（`0x24f790` 登録を exe へ反映するため）。
 - 運用上の発見（item 10 系）: `snapshot_runner_sources.py` は `runner_config\harvest` を rmtree して `scratch\` の `r004_candidates_diag*.txt` を再コピーする。candidate file を `runner_config\harvest` へ直接書いていた運用は snapshot で消えるため、harvest 出力先を `scratch\` 正へ変更（手順正典 §1・§2・Applied candidate 分離へ反映）。あわせて apply 後に harvest を再生成すると verdict が `ALREADY_REGISTERED` になり ledger から欠落する挙動を確認し、ledger は apply 前生成が正とする規則を記録した。
 
 ### 未解決事項と次の優先順位
 
-1. run92 の結果確認と次 blocker harvest（`0x1fff80` 通過確認）。
-2. 静的候補 917 件の一括 apply 可否（run92 の動的 harvest と突き合わせてから）。
-3. `[r011:state-hash]` による D1/D2 実測（同一 exe 3 回実行）と决定論ギャップの定量化。
-4. 診断無効 control build（`PS2X_ENABLE_AGRESSIVE_LOGS=OFF`）との比較。
-5. stub 誤分類 66 件の個別レビューと ELF symtab 解決。
-6. 状態保存機構の設計（Phase 08 ゲート G3 前提）。
+1. diag56 build 完了確認と run96 単独実行 → `0x24f790` 通過確認と次 blocker harvest。
+2. 壁時計由来 guest 可視値の分離: `PS2X_GUEST_VIRTUAL_CLOCK=1` 相当の固定仮想時計実験で `std::time(nullptr)` / mtime→`system_clock` 経路を guest RAM 分岐から切り離す。
+3. 状態ハッシュ対象拡張: 1 MB 単位 region hash、IOP / GS / DMA / host static / VU / alarm host deadline を追加。
+4. 診断無効 control build（`PS2X_ENABLE_AGRESSIVE_LOGS=OFF`）との性能比較。
+5. stub 誤分類候補 66 件の個別レビュー。ELF symtab 解なしは確定済みで、命令列と host handler 照合で進める。
+6. 状態保存機構の設計（Phase 08 ゲート G3 前提）。D1 同一プロセス 3 回試験は reset 機構ができるまで実施不能。
+7. 静的候補 919 件の一括 apply は保留。動的に到達確認済みの住所、または関数単位で境界検証できた候補だけを対象にする。
 
