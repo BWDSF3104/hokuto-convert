@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（run84 247330 runner監視）
+**Status**: 進行中（run84 24f830 new missing・run85 build）
 **Date**: 2026-11-26
-**Next Action**: run84 watch notification から 0x247330 実行と black transition / 次の missing target を解析
+**Next Action**: diag43 build 完了確認後 run85 runner で 0x24f830 実行と次の missing target を解析
 
 ## 意図 / 背景
 
@@ -1070,6 +1070,9 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - run84 準備: target `0x247330` は generated part_011 の `sub_002464A0_0x2464a0` 内にある。`register_functions.cpp` に `g_ps2RecompiledFunctionTable[335050] = sub_002464A0_0x2464a0; // 0x247330` を追加し、`ps2_recompiled_functions_part_011.cpp` の dispatch switch に `case 0x247330u: goto label_247330;` を追加。diagnostic lists にも `0x247330` を追加。combined `scratch\r004_gen_diag42_combined_generated.cpp`、diffs `scratch\r004_gen_diag42_vendor.diff` / `scratch\r004_gen_diag42_generated.diff`。`validate_kilo_jsonc.cmd scratch\r004_gen_diag42_run84_247330.watch.json` parse OK。`r004_gen_diag42_build` pid `7308` で split incremental build 起動済み。
 - run84 build retry: 初回 `r004_gen_diag42_build` pid `7308` は `exit:1`。エラーは `ps2_recompiled_functions_part_011.cpp(40159,30): error C2094: ラベル 'label_247330' は定義されていません。`。`label_247330:` を target instruction 直前に追加し、combined/diff を再生成。retry `r004_gen_diag42_build` pid `2508` 起動済み。成果物は retry 完了まで未更新扱い。
 - run84 build完了: `r004_gen_diag42_build` status `exit:0`, elapsed `1分30秒`, log 末尾は `ps2EntryRunner.vcxproj -> ...ps2EntryRunner.exe`。warning は既存許容 `LNK4006` / `LNK4088`。成果物 `scratch\build\PS2Recomp\ps2xRuntime\Release\ps2EntryRunner.exe` size `56378368`, LastWriteTime `2026/11/28 18:38:03`。起動前 `ps2EntryRunner` プロセスなし。`r004_gen_diag42_run84_247330` pid `7292` で canonical watch JSON 監視起動済み。env は `PS2X_CALLBACK_STACK_DIAG=1`, `PS2X_PERF_LOG=1`, `PS2X_GS_STATS=1` のみ。
+- run84 解析: `r004_gen_diag42_run84_247330_summary.txt` は `max_tick=15960`, `scheduler_missing_targets=1`, last `[run:tick]` `pc=0x24f830 ra=0x28159c sp=0x1fefec0`。new missing target は `[EeScheduler:missing-target] thread=1 entry=0x100008 pc=0x24f830 branch_pc=0x281594 ra=0x28159c ... sp[48]=0x2fc488 ...`。`0x247330` の direct `dispatch-entry` / `scheduler-exec` 証跡はまだ見えないが、missing target が `branch_pc=0x2816d0` から `branch_pc=0x281594` へ進んだため、`0x247330` の dense table 登録は進行に有効だった。stop で launcher pid `7292` 停止、child pid `18288` 停止、baseline `scratch\r004_gen_diag42_run84_247330_baseline.ps2EntryRunner.exe` 保全。run84 以降も new missing target 直後から `[perf]` が高 FPS かつ `black_frames=~288`, `last_black(tick=...)` 毎窓更新で黒継続。
+- Static analysis: `branch_pc=0x2816d0` は `sub_002815C0_0x2815c0` 内で、`$v0 & 0xffff` を index にして `lw $v1, 0x30($sp + index*4)` した handler table value を `jalr $v1` する。したがって run83 の `0x247330` は静的 ELF table `0x2F5050` 由来ではなく runtime stack table 由来。run83 log の候補 window には `sp[48]=0x220e80`, `sp[52]=0x23cbb0`, `sp[56]=0x2521f0`, `sp[60]=0x21ac40` が見える。`0x220e80` は未登録 candidate だが未観測。`0x2F5050` table dump `scratch\r004_handler_table_2f5050.txt` は登録済み target のみ。`sub_002815C0` dispatch target summary `scratch\r004_sub_2815C0_targets.txt` は generated static dispatch targets を示す。
+- run85 準備: target `0x24f830` は generated part_011 の `sub_0024F780_0x24f780` 内にある。`register_functions.cpp` に `g_ps2RecompiledFunctionTable[343562] = sub_0024F780_0x24f780; // 0x24f830` を追加し、`ps2_recompiled_functions_part_011.cpp` の dispatch switch に `case 0x24f830u: goto label_24f830;`、target instruction 前に `label_24f830:` を追加。diagnostic lists にも `0x24f830` を追加。combined `scratch\r004_gen_diag43_combined_generated.cpp`、diffs `scratch\r004_gen_diag43_vendor.diff` / `scratch\r004_gen_diag43_generated.diff`。`validate_kilo_jsonc.cmd scratch\r004_gen_diag43_run85_24f830.watch.json` parse OK。`r004_gen_diag43_build` pid `9736` で split incremental build 起動済み。
 - ユーザー目視更新: 停止操作後も同じ demo transition 付近で black out が見えていた。run81 残存 child 停止後は `ps2EntryRunner.exe` は 0 件。black 原因解析は run82 build 完了後、正常監視で得られる logs / watch notifications で行う。
 
 ## 完了時 Memory Bank 操作
