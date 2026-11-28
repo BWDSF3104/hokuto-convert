@@ -51,7 +51,14 @@ R004 は「1ランナー実行 → 未登録アドレス1個検出 → 停止/�
 5. baseline 比較で GS/黒画面/実行経路に退行がないことを確認。
 6. 隔離診断設定で headless/present 省略等の速度改善検証（GS 実処理・DMA/GIF/VIF・フレームバッファ遷移は維持）。
 
-## リスク・保留
+## 実行時 harvest 結果と一括登録（diag47 run88, 2026-11-28）
+
+- run88（`PS2X_R004_DIAG_STOP=1`）は scheduler blocker で自動停止 `exit:0`（15分, 最終 `[run:tick] tick=13200` 到達後）。低FPS遷移を抜けて `[EeScheduler:missing-target]` を検出し、自動停止で post-blocker スピンを回避。
+- 新しい scheduler missing target: `pc=0x2000d0`, `branch_pc=0x281124`, `entry=0x100008`, `ra=0x28112c`。`branch_pc=0x281124` は静的 jump-table dispatcher（`sub_002801A0`/`sub_002815C0` 系, part_013）。すなわち現在 blocker は静的 dispatcher 系 → 静的候補一括登録が正当。
+- `s1tbl[0x30..0x12C]` の値は `0x13831e0/0x13871e0/0x74c9000/0xdec9c0` 等 → code region(0x100000-0x2fc380) 外の heap/data。`$s1=sp[16]=0x1e47ec0` はこの分岐では data オブジェクトで、handler ではない（=`0x2000d0` 自体が target）。
+- `0x2000d0` は part_008 `sub_001FAFF0_0x1faff0`（0x1faff0〜0x20021c）内の fall-through block entry（直前が `jr $ra; return;` の死コード、通常フロー外、dispatcher からのみ到達, `label_2000d0` 未生成）。
+- 一括適用（`docs\ai\tmp\r004_apply_dispatch_entries.py scratch\r004_candidates_diag49.txt --apply`）: 静的検証済み候補68 + 実行時確認 `0x2000d0` = 69。生成 edit 138（part_008〜016）, register 新行 66。dry-run で `candidates_missing_context=0`。ビルドは `file(GLOB CONFIGURE_DEPENDS generated/*.cpp)` で split parts を直接コンパイルするため re-combine 不要。
+- 次の検証: diag49 ビルド→run89（`DIAG_STOP=1`）で `0x2000d0` 群通過と deeper blocker 再harvest 確認（実行回数を削減できるか）。
 
 - 静的 table の 64 block entry 一括登録は object-table 候補回収後に diag47 で実施（現状の直接 blocker は object-table 由来のため、speculative な大量編集を避ける）。
 - 生成コードへの case/label 挿入は構造を壊さないよう補助スクリプトで行い、挿入後は diff で命令位置を確認する。
