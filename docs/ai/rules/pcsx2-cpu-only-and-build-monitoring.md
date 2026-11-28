@@ -24,16 +24,23 @@
   - `stale`: プロセスが状態を書かずに消えた。ログ末尾を確認する
   - `lost`: 状態ファイル自体が消失した
   - `timeout-running`: 45分経過の中間通知。完了ではない。ポーリングや状態確認はせず、現在の作業を続ける
-- 継続監視 `<slug>.watch.json` の例:
-  - tick 監視: `{ "preset": "ps2tick", "progress": { "target": <目標tick> } }`
-  - 目標 tick が無い run: `{ "preset": "ps2tick" }`
-  - `ps2tick` は `tick=(\d+)` を抽出し、180秒停滞を検知する。
+- 継続監視 `<slug>.watch.json` の現行テンプレ:
+  - GS raster 律速で `[run:tick]` が sparse になる遷移域では、tick 停滞だけでは本物のハングと区別できない。run88・89・90 で `progress-stalled` が連続誤発火した。
+  - 次回以降に生成する runner 用 watch.json は、`progress-stalled` だけは無効化し、ログ完全停止だけを検知する。プラグイン自体は変更しない。
+  - tick target あり:
+    `{ "preset": "ps2tick", "logStallSeconds": 300, "progress": { "target": <目標tick>, "stallSeconds": null } }`
+  - 目標 tick が無い run:
+    `{ "preset": "ps2tick", "logStallSeconds": 300, "progress": { "stallSeconds": null } }`
+  - `progress.stallSeconds: null` はプリセット `ps2tick` の `stallSeconds=180` を打ち消し、`progress-stalled` だけを無効化する。`progress.target` 到達通知と終端メッセージへの `progress:` 併記は従来通り使う。
+  - `logStallSeconds: 300` はログが 5 分間完全に更新されなかった場合のみ `log-stalled` として検知する。
+  - 自動停止方式では必要な通知は `pattern-matched`（`missing-target`／`s1tbl`／`collect-complete`）と終端通知で足りる。
+  - `ps2tick` は `tick=(\d+)` を抽出するが、上記により正常な sparse tick を progress-stalled として扱わない。
   - 追加監視は `patterns` に正規表現を書く。
 - 継続監視で追加で届く通知:
   - `progress-target-reached`: 進捗が目標値に到達。プラグインはプロセスを止めていない。止めて集計へ進むかは自分で判断する。
-  - `progress-stalled`: 進捗値が一定時間進んでいない。ログ末尾と停滞位置から切り分ける。
+  - `progress-stalled`: 進捗値が一定時間進んでいない。現行 runner watch テンプレでは `stallSeconds: null` により無効化。既存の古い watch.json で届いた場合は GS sparse tick の誤発火候補として扱い、単独で停止判断にしない。
   - `pattern-matched`: `<slug>.watch.json` の `patterns` に書いた正規表現の行が出現した。`label:` と一致行が通知に含まれる。
-  - `log-stalled`: プロセス生存中にログが一定時間更新されていない。
+  - `log-stalled`: プロセス生存中にログが一定時間更新されていない。現行 runner watch テンプレでは 300 秒で検知する。
 - 進捗を設定したビルドでは、終端通知と `timeout-running` 通知に最新の `progress:` が併記される。
 - 複数ビルドを同時起動した場合は `name:` でどのビルドの通知かを区別する。`<slug>.notify-done` は二重通知防止マーカーであり触らない。プラグイン自体は変更対象外。
 - プラグイン監視はプラグイン配置後に起動（再起動）された Kilo セッションだけで有効。再起動前に起動されたビルドは監視されない。ビルド自体は独立プロセスとして継続し、状態ファイルとログは残る。
@@ -56,8 +63,10 @@ runner 実行も同じ launcher で独立起動できる。tick 監視を使う 
 ```json
 {
   "preset": "ps2tick",
+  "logStallSeconds": 300,
   "progress": {
-    "target": 30000
+    "target": 30000,
+    "stallSeconds": null
   }
 }
 ```

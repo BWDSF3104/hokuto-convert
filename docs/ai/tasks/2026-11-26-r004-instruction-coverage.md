@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（diag50 batch run89成功・diag51 s4 harvest build完了・run90起動）
+**Status**: 進行中（diag51 s4 harvest run90稼働・progress-stalled無効化テンプレ導入）
 **Date**: 2026-11-26
-**Next Action**: run90のbg-build-notify待ち→new blocker/s4 harvest候補をvalidation/audit/batch登録しcommit push
+**Next Action**: run90 terminal待ち。次回runの watch.json に progress.stallSeconds:null と logStallSeconds:300 を含め、patterns/targetは維持
 
 ## 意図 / 背景
 
@@ -1090,6 +1090,7 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - 一括登録 applier 準備（待機中の調査）: `docs\ai\tmp\r004_apply_dispatch_entries.py` を作成（dry-run 既定）。静的候補 `scratch\r004_dispatch_candidates.txt` に dry-run 適用: 候補68（block64/func4）すべて所属関数 switch を検出（missing_context=0）、生成 edit 134（part_008..016）・register 新68行。挿入方式=`case 0x<addr>u: goto label_<hex>;` を関数 `default: break;` 直前、`label_<hex>:` を `// 0x<addr>:` 命令行直前、`g_ps2RecompiledFunctionTable[(addr-0x100008)/4]=<symbol>; // 0x<addr>`。候補 `0x210970` は `jr $ra` 命令境界で正当な dispatch 先と確認（命令境界=妥当な block 入口）。run88 の object-table 候補と合流後に `--apply`→diag49→ビルドで一括通過検証予定。
 - 実行速度改善の調査（未実装）: host 側は `InitWindow`+`SetConfigFlags(FLAG_WINDOW_RESIZABLE)`+`SetTargetFPS(60)`（raylib vsync）。render ループが毎フレーム `UploadFrame→BeginDrawing→DrawTexturePro→EndDrawing`（`EndDrawing` が vsync で待機）。headless 診断案は GS バックエンド rasterize・GSメモリ・DMA/GIF/VIF を維持しつつ host の texture upload/present のみ省略（black 診断は `[perf]/gsstats` の GS レジスタ遷移で継続可能）。隔離設定で normal と挙動・停止位置を比較してから導入。GS 実処理無効化での高速化は禁止。
 - ユーザー目視更新: 停止操作後も同じ demo transition 付近で black out が見えていた。run81 残存 child 停止後は `ps2EntryRunner.exe` は 0 件。black 原因解析は run82 build 完了後、正常監視で得られる logs / watch notifications で行う。
+- run90 監視テンプレ改訂（ユーザー指示）: `progress-stalled` は GS raster 律速で `[run:tick]` が sparse になる遷移域で run88・89・90 に連続誤発火。次回以降に生成する watch.json には `progress.stallSeconds:null` と `logStallSeconds:300` を既定で含め、`progress-stalled` だけを無効化しログ完全停止だけを検知する。`patterns` と `progress.target` は従来通り。実行中の `scratch\r004_gen_diag51_run90_batch.watch.json` はプラグインが start 時に読み込むため変更しない。恒久化: `docs/ai/rules/pcsx2-cpu-only-and-build-monitoring.md`, `docs/ai/decisions/2026-11-28-r004-dynamic-dispatch-table-and-diag-autostop.md`。
 
 ## 完了時 Memory Bank 操作
 

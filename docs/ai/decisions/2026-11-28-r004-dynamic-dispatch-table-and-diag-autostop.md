@@ -96,3 +96,15 @@ R004 は「1ランナー実行 → 未登録アドレス1個検出 → 停止/�
   - `0x281104: lw $v0,0x68($s4)` → `0x281124: jalr $v0`（`GuestBranchKind::IndirectCall`, dispatchGuestBranch target=`$v0`）。handler 関数ポインタは scheduler thread control block の **`$s4+0x68`**。run88 の `pc=0x2000d0` は `[$s4+0x68]`。隣接 `0x60/0x64/0x70` にも handler 系ポインタがありうる。
 - 直前 `EeScheduler` harvest は `sp window` と `$s1(=sp[16]=0x1e47ec0)+0x30..0x12C` を dump していたが、この dispatcher 系では `$s1` ではなく `$s4` が handler table。dump 値（`0x13831e0` 等）が heap/data に見えた原因（見るべき領域違い）。
 - 方針（diag51 実装候補・要 run89 次 blocker 確認）: `EeScheduler:missing-target` 時に scheduler thread の `$s4`（GPR20）相当を読み `[$s4+0x58..0x74]` の code-region 内 4byte-aligned 値を handler 候補として一括 dump し、1 停止で複数 scheduler handler を回収する。実装可否（検知時点の thread ctx に `$s4` が取れるか）を先に確認。未実装・要検証。
+
+## runner watch.json の progress-stalled 無効化（2026-11-28）
+
+- 事実: GS raster 律速で `[run:tick]` が sparse になる遷移域では、tick 停滞だけでは本物のハングと区別できない。run88・89・90 で `progress-stalled` が連続誤発火した。run90 では tick 停滞中も `[perf]` / `[gsstats]` が継続し、scheduler blocker・Exception・stack overflow は未観測。
+- 判断: 次回以降に生成する runner 用 watch.json では `progress-stalled` だけは無効化し、ログ完全停止だけを検知する。プラグイン自体は変更しない。実行中の run90 watch.json は変更しない。
+- 現行テンプレ:
+  - tick target あり: `{ "preset": "ps2tick", "logStallSeconds": 300, "progress": { "target": <目標tick>, "stallSeconds": null } }`
+  - target なし: `{ "preset": "ps2tick", "logStallSeconds": 300, "progress": { "stallSeconds": null } }`
+- 意味:
+  - `progress.stallSeconds: null` は preset `ps2tick` の `stallSeconds=180` を打ち消し、`progress-stalled` だけを無効化する。`progress.target` 到達通知と終端通知の `progress:` 併記は維持する。
+  - `logStallSeconds: 300` はログファイルが 5 分間完全に更新されない場合だけ `log-stalled` として検知する。
+  - 自動停止方式では必要な検知は `pattern-matched`（`missing-target`, `s1tbl`/`s4hnd`, `collect-complete`）と終端通知で足りる。

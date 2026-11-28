@@ -44,6 +44,7 @@
 ## 関連
 
 - `docs/ai/reference/ps2recomp-scratch-environment.md`（再構成手順・期待結果）
+- `docs/ai/rules/pcsx2-cpu-only-and-build-monitoring.md`（長時間ビルドと runner 監視。現行 watch.json は `progress.stallSeconds:null` と `logStallSeconds:300` を既定とし、GS sparse tick による `progress-stalled` 誤発火を使わない）
 - `docs/ai/reference/guest-heap-allocator-layout.md` §7（診断の追加手順と hang signature）
 - `docs/ai/rules/canonical-pointer-rule.md`
 - `docs/ai/decisions/2026-11-26-ps2recomp-msvc-scratch-patch.md`
