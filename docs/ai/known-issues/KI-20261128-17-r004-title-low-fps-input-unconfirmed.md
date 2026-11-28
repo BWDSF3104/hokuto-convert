@@ -18,19 +18,24 @@ Open
 - 低FPS定量化のため run71 runner 起動時に `PS2X_PERF_LOG=1` を追加予定。runtime 側は host frame と `guest_vps` を `[perf]` で 5 秒ごとに出力する。
 - `sub_002988D0` 現行 generated を追跡: `0x298940` で `func_29A570` を呼び、返り値を request object `+0x38` に保存して `1` と比較する。現行 stub `scePad2GetState` は pad2 socket が開いていなければ `0` を返す。run70 ログに `scePad2CreateSocket` 相当の痕跡がないため、この比較は socket 未開放による `0` 側の分岐へ進んでいる可能性が高い。
 - `sub_0029A6B0` は guest dispatch target 0 件の bitfield 参照 helper で、`sub_002988D0` の 32 件 loop から繰り返し呼ばれている。trace の `0x29a6b0` 大量出現は未登録 child ではなく、request object scan loop 正常 part の可能性がある。
+- run71 で `PS2X_PERF_LOG=1` を有効化し、低 FPS を定量化した。初期タイトル表示直後は `53 VPS` から `17`, `6.8-8.7 VPS` へ低下し、`audio_rate` も `42k -> 13k -> 5k` 前後へ落ちた。ただし `run71_gsstats` では同一 exe で後の安定区間 `guest_vps=60.0`, `host_fps=59.8`, `audio_rate≈48k`, `underruns=0` まで回復した。低 FPS は永続状態ではなく初期化・loading 区間の症状として記録する。
+- `run71_gsstats` の missing target は `pc=0x286a90`, `branch_pc=0x2818bc`, `ra=0x28190c`。`0x286a90` は `sub_00286A80` 内 block 入口で dynamic entry 候補 slot `400546`。実行自体は title 安定区間で 60VPS を維持したため、この missing target は初期化後経路の一部停止または別 thread の stale context として扱う。
+- GS stats では load 中に `Mpx/s 9-18`, `alone` time `25-94%`, `tracked batches/s=0`, `idle=0` となる区間がある。低 FPS の主要候補として GS CPU backend 保守 batch 化を置いたが、logging overhead と request loop 負荷を分離していない。
+- 恒久調査記録: `docs/ai/reference/ps2-performance-baseline.md`。
 
 ## 暫定解釈
 
-- タイトル画面相当の描画は到達している可能性が高いが、GS raster / CPU backend / display packet 処理が重く、実時間表示には届いていない可能性が高い。
+- タイトル画面は到達済み。低 FPS は run71_gsstats で初期化/loading 区間は顕著だが、後の title 安定区間で 60VPS/60host へ回復した。したがって症状は「初期化中の heavy path」または「特定 request/asset phase の低速度」として扱う。永続的に 60fps が出ないとは断定しない。
 - 入力自体は runtime 側に keyboard/gamepad mapping 実装がある。`Pad.cpp` は keyboard 矢印・Z/X/C/V・Q/E・Enter 等を PS2 ボタンへ変換し、gamepad があればそちらも読む。
 - ただし本タイトルが実際にどの pad API 経路を使うか、現在 scratch generated の pad2 wrapper 誤分類が入力経路を正当に再現しているかは未確認。したがって「画面側で入力を受け付けているか」は logs からは確定できない。
 
 ## 次の検証候補
 
-1. run71 以降の dynamic entry chain 後も進行が止まる場合、asset / request wrapper 誤分類の分離実験を行う。ただし原因を混ぜないため、置換対象は `sub_0029A3C8` / `sub_0029A4A0` / `sub_0029A570` に絞り、skip 版へ差し替えた単一 run で比較する。
-2. 入力診断: `scePad2CreateSocket` / `scePad2Read` 呼び出しと戻り値を診断ログ化する。現行 libpad2 stub には `scePadRead` 用の `[padread]` 相当ログがないため、libpad2 専用の低頻度ログを追加する。または pad override で socket 経由の入力を確認する。
-3. 低FPS診断: `[perf]` / `[frame:upload]` / GS primitive 数 / VBlank pacing を追跡し、EE・GS raster・host upload のどれが遅いかを切り分ける。
-4. タイトル画面で Enter / gamepad Start を押したときに guest 状態へボタン値が反映されるかを debug panel または pad override で確認する。
+1. run72 候補: `0x286a90` dynamic entry 追加。根拠: `run71_gsstats` の missing target が `0x286a90`。まず初期化後経路の停止点を進める。
+2. diagnostic-off control run: `PS2X_ENABLE_AGRESSIVE_LOGS=OFF` 相当の比較ビルド、または watch-call を減らした run を作り、logging overhead と GS 実処理を切り分ける。実装変更ではなく診断実験として扱う。
+3. GS hazard counters: `DrawAlone` の理由を `frame/depth overlap`, `texture read`, `selfAlias`, `Z disabled` などで分類し、`ZBUF` packet value を確認する。低 FPS 直接原因を断定する前に測る。
+4. asset / request wrapper 置換実験: dynamic entry 変更なしで `sub_0029A3C8` / `sub_0029A4A0` / `sub_0029A570` の skip 版置換を単一原因 run で比較する。
+5. 入力診断: `scePad2CreateSocket` / `scePad2Read` / `scePad2GetState` 呼び出しと戻り値の low-volume log、または pad override で socket 経由入力確認する。
 
 ## 関連
 

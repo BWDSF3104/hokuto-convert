@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（run71 起動・perf ログ有効）
+**Status**: 進行中（run71_gsstats 60fps確認・性能基線調査記録）
 **Date**: 2026-11-26
-**Next Action**: run71 runner 結果集計（progress target 到達停止）
+**Next Action**: run72 0x286a90 dynamic entry登録
 
 ## 意図 / 背景
 
@@ -719,6 +719,9 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - run70 ビルド完了確認: `r004_gen_diag28_build` status `exit:0`, elapsed `12分30秒`。log 末尾は `ps2EntryRunner.vcxproj -> ...ps2EntryRunner.exe`。warning は `LNK4006` CloseWindow/ShowCursor と `LNK4088` /FORCE 生成警告。成果物 `scratch\build\PS2Recomp\ps2xRuntime\Release\ps2EntryRunner.exe` は size `56321024`, LastWriteTime `2026/11/28 8:23:53`。run70 runner は `r004_gen_diag28_run70` pid `18152` で起動した。
 - run70 集計: `scratch\r004_gen_diag28_run70_summary.txt`。`max_tick=63120`, `dispatch_entries=64`, `scheduler_missing_targets=1`, R010 heap 成功。`STATUS_STACK_OVERFLOW` は再現せず、progress target 30000 を大きく超えた。missing target は `pc=0x287010`, `branch_pc=0x197474`, `ra=0x28182c`。last tick は `pc=0x287010 ra=0x28182c sp=0x1feff90 dma=5882 gif=5882 activeThreads=4`。`0x287010` は `sub_00286A80` 内の別 block 入口。ユーザー目視でタイトル画面までは動いていたが FPS が非常に低いと報告。入力受領はログから未確認。参照: `docs/ai/known-issues/KI-20261128-17-r004-title-low-fps-input-unconfirmed.md`。
 - run71 準備: scratch に `0x287010` 登録 `g_ps2RecompiledFunctionTable[400386] = sub_00286A80_0x286a80; // 0x287010`、generated `case 0x287010u: goto label_287010;`、`label_287010:` を追加。diagnostic 対象に `0x287010` を追加し、`EeScheduler.cpp` の scheduler-exec 診断にも `0x287010` を追加。差分は `scratch\r004_gen_diag29_vendor.diff` と `scratch\r004_gen_diag29_generated.diff`。監視宣言は `scratch\r004_gen_diag29_run71.watch.json` で validate OK。ビルドは `r004_gen_diag29_build` pid `12684` で開始した。`0x1b74f0` は既に登録済み。run71 runner は `PS2X_CALLBACK_STACK_DIAG=1` に加えて `PS2X_PERF_LOG=1` を設定し、低FPSの `[perf] guest_vps/host_fps` を初めて定量計測する予定。
+- run71 集計: `scratch\r004_gen_diag29_run71_summary.txt`。`max_tick=9600`, `scheduler_missing_targets=0`, `alloc_fails=0`, `heap_guards=0`。ユーザー目視でタイトル画面へ入ったことを確認。low FPS を定量: 初期 `guest_vps=53.0 host_fps=53.3` から `17.0`, `6.8-8.7` まで低下し、audio rate も `42k -> 13k -> 5k` 前後。実行は `scratch\r004_gen_diag29_run71.log` で progress stalled 通知後に停止した。
+- run71 GS stats 診断: 同一 exe で `PS2X_GS_STATS=1` を追加し `scratch\r004_gen_diag29_run71_gsstats.log` を取得。後の title 安定区間で `guest_vps=60.0 host_fps=59.8 black_frames=0 audio_rate≈48k audio_underruns=+0` まで回復。`scratch\r004_gen_diag29_run71_gsstats_summary.txt` で `max_tick=72000`, missing target は `pc=0x286a90`, `branch_pc=0x2818bc`, `ra=0x28190c`。`0x286a90` は `sub_00286A80` 内 block 入口で dynamic entry slot `400546` 候補。低 FPS は初期化/loading 区間の症状として記録し、永続 60fps 欠如とは断定しない。
+- 性能基線調査記録: `docs/ai/reference/ps2-performance-baseline.md`。GS/GIF/DMA/EE/VU/IOP の PS2 本来動作、現行 scratch 実装、run71 GS stats、改善候補優先順位を整理した。次の性能診断提案は (1) `0x286a90` dynamic entry 実験、(2) aggressive logging OFF control run、(3) GS hazard reason counters、(4) pad/request wrapper 単一原因置換、(5) `GSRasterBackend` GPU 置換設計。
 - runtime 実装確認: `SignalSema` / `iSignalSema` は `signalSemaphoreImpl` を経由し、`WaitSema` は `EeScheduler::waitSemaphore` を呼ぶ。`sub_0029D7D0` pump の sema 待ちが runtime 側で成立している。
 - run58 ビルド完了確認: `r004_gen_diag16_build` status `exit:0`, elapsed `21分31秒`。log 末尾は `ps2EntryRunner.vcxproj -> ...ps2EntryRunner.exe`。warning は `LNK4006` CloseWindow/ShowCursor と `LNK4088` /FORCE 生成警告。成果物 `scratch\build\PS2Recomp\ps2xRuntime\Release\ps2EntryRunner.exe` は size `56310784`, LastWriteTime `2026/11/28 1:22:37`。run58 runner は `r004_gen_diag16_run58` pid `16896` で起動した。
 - asset wrapper 差し替え実験の事前確認: `sub_0029A808`, `sub_0029A860`, `sub_0029A8C8`, `sub_00299570` の直接 target を抽出。結果は `scratch\r004_sub_29A808_targets.txt`, `scratch\r004_sub_29A860_targets.txt`, `scratch\r004_sub_29A8C8_targets.txt`, `scratch\r004_sub_299570_targets.txt`。`0x299570`, `0x103058`, `0x10C9A0`, `0x10C9F0`, `0x1027A0`, `0x106830`, `0x29A198`, `0x102780`, `0x106A30` はすべて登録済み。`docs\ai\tmp\r004_replace_asset_wrapper_stubs.py` の dry-run で `sub_0029A3C8` / `sub_0029A4A0` / `sub_0029A570` を skip 版へ置換可能と確認。run58 結果後に隔離実験として適用候補。

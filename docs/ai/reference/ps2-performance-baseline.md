@@ -1,0 +1,360 @@
+# PS2 ハードウェア動作と PS2Recomp 移植実装の性能基線
+
+**Date**: 2026-11-28  
+**Purpose**: タイトル表示後の低 FPS を解析するための PS2 本来動作、現行移植実装、実測ログ、性能改善候補の対応を整理する。ここではコード変更は行わない。
+
+## 1. 情報源と信頼性
+
+| 情報源 | 版・取得日 | 扱い | 信頼性 |
+|---|---|---|---|
+| SCE Confidential `GS User's Manual` Version 6.0 (April 2002) | GitHub archival copy, accessed 2026-11-28: https://raw.githubusercontent.com/ninjadynamics/PS2Docs/main/GS_Users_Manual.pdf | GS の仕様一次情報 | 公式技術資料のアーカイブ。SCE 開発者向け機密資料の再配布だが、内容レベルは公式一次資料として扱う |
+| SCE Confidential `EE User's Manual` Version 6.0 (April 2002) | GitHub archival copy, accessed 2026-11-28: https://raw.githubusercontent.com/ninjadynamics/PS2Docs/main/EE_Users_Manual.pdf | EE / DMAC / GIF / VIF / SIF 仕様一次情報 | 同上 |
+| ps2dev `common/include/gif_tags.h` | GitHub master, accessed 2026-11-28: https://github.com/ps2dev/ps2sdk/blob/master/common/include/gif_tags.h | GIF tag と FLG 定数 | PS2SDK 公式ヘッダ。API・レジスタ定数の確認に使用 |
+| ps2dev `common/include/gs_gp.h` | GitHub master, accessed 2026-11-28: https://github.com/ps2dev/ps2sdk/blob/master/common/include/gs_gp.h | FRAME / ZBUF / TEST / TEX0 / ALPHA 等のレジスタマクロ | PS2SDK 公式ヘッダ |
+| PCSX2 `General Information` | https://pcsx2.net/docs/configuration/general, accessed 2026-11-28 | renderer backend と性能比較の参考実装 | PS2 仕様そのものではなく PCSX2 の実装判断。参考として扱う |
+| PCSX2 `Performance Issues` OSD metrics | https://pcsx2.net/docs/troubleshooting/performance/, accessed 2026-11-28 | GS 性能診断メトリクスの参考 | 仕様ではなく診断指標。PRIM / DRW / RB / TU / TC / Mpps 等の優先順位づけに使用 |
+| PCSX2 GitHub source | https://github.com/PCSX2/pcsx2, accessed 2026-11-28 | `GSRendererHW`, `GSRendererSW`, GS register handling の参考 | 参考実装。PS2 仕様と混同しない |
+| 本プロジェクト scratch 実装 | `scratch/vendor/PS2Recomp` origin: https://github.com/ran-j/PS2Recomp, scratch git HEAD `ccc1655f4fe015b1615eb1a5d63e15acf6d69561`, local scratch 差分あり | 現行移植実装 | 実測・コード根拠として最も直接的 |
+
+## 2. PS2 ハードウェア動作概要
+
+### 2.1 GS
+
+公式 GS User's Manual Version 6.0 によると、GS は以下を持つ。
+
+- ローカルメモリ: 4MB DRAM。フレームバッファ、Z バッファ、テクスチャ、CLUT が同一メモリ空間に置かれる。
+- 2 port 構成: frame/Z 用 port と texture 用 port が独立し、各 8KB page buffer を持ち並行アクセスできる。
+- bandwidth:
+  - frame buffer: 38.4 GB/s
+  - texture: 9.6 GB/s
+  - host/local/local/host/local/local transfer maximum: 1.2 GB/s
+- pixel pipeline: 最大 16 pixels 並列処理。
+- 性能目安:
+  - texture mapping なし: 2.4 Gpixel/s
+  - texture mapping あり: 1.2 Gpixel/s
+  - どちらも 32-bit pixel, Z-buffer ON, Alpha-Blending ON 前提。
+- local addressing: FBP/ZBP は 2K words 境界、TBP/CBP は 64 words 境界。buffer width は 64 pixel 単位。
+- primitive: point, line, line strip, triangle, triangle strip, triangle fan, sprite。
+- local transfer: BITBLTBUF/TRXPOS/TRXREG/TRXDIR/HWREG を用いた host<->local, local<->local 転送がある。
+- pixel test: ALPHA, DEST ALPHA, DEPTH 各 test と failure 時 write 制御がある。公式 docs では DEPTH test を省略する場合は ZTE=1, ZTST=ALWAYS, ZBUF.ZMSK=1 として Z buffer を read/write しない、という扱いが説明されている。
+
+PS2 の GS は「GPU が直接ローカル VRAM へ描画し、EE は GIF/DMA でコマンドとデータを流す」ことを前提にしたハードウェアである。現行実装の CPU raster backend は GS の local VRAM を C++ バッファで表現し、描画命令を CPU で pixel 変換している。このため実性能は PC CPU・memory bandwidth・backend parallelism に強く依存する。
+
+### 2.2 GIF / DMA
+
+公式 EE User's Manual と PS2SDK によると:
+
+- GIF は EE から GS への interface であり、GS packet を構成する。
+- GS packet は 1 つ以上の GS primitive で構成される。primitive は GIFtag + data。
+- GIF PATH:
+  - PATH1: VU1 `XGKICK` 由来。優先度最高。
+  - PATH2: VIF1 `DIRECT` / `DIRECTHL` 由来。優先度中。
+  - PATH3: DMAC GIF channel (ch2) 由来。優先度低。
+  - 通常 PATH は同時進行しない。PATH3 中断・mask・intermittent mode が存在する。
+- GIFtag:
+  - NLOOP, EOP, PRE, PRIM, FLG, NREG, REGS。
+  - PS2SDK 公式ヘッダでは FLG 0=PACKED, 1=REGLIST, 2=IMAGE。現行 runtime では FLG=3 も IMAGE と同じ挙動として扱っている。
+- DMAC:
+  - qword 単位 transfer。main RAM と scratchpad RAM、周辺装置間を transfer list / tag で動かす。
+  - Channel: VIF0, VIF1, GIF, fromIPU, toIPU, SIF0, SIF1, SIF2, fromSPR, toSPR など。
+  - Source Chain / Destination Chain / Interleave / stall / MFIFO / address stack などの制御機能がある。
+  - D_STAT, D_CHCR, D_MADR, D_QWC, D_TADR, D_ASR0/1, D_SADR がレジスタモデルとして存在する。
+
+重要な実装含意: PS2 の GIF/DMA は「EE が即座に全データを描画装置へ届ける」のではなく、PATH priority、FIFO、stall、tag chain、interrupt で同期を取る。移植実装が同期を粗くすると正確性リスクがあり、細かくしすぎると CPU 側に過剰な待ち・copy・queue を生む。
+
+### 2.3 EE
+
+公式 EE User's Manual によると:
+
+- EE Core は MIPS III 準拠の 64-bit core で、内部 bus/register は 128-bit。
+- I-Cache 16KB, D-Cache 8KB, D-Scratchpad 16KB。
+- 32MB RDRAM が main memory。
+- DMAC が主要な data movement を担い、INTC/TIMER と組み合わせる。
+- VPU0/COP2、VPU1、GIF、VIF0/VIF1、SIF を内蔵する。
+
+本移植では EE を native recompiled code で走らせており、MIPS cycle-level pipeline cache/MMU/superscalar を完全に再現してはいない。EE 処理の正確性と速度は、scheduler、function dispatch、checkpoint period、syscall/stub 実装、logging overhead に大きく依存する。
+
+### 2.4 VU / VIF
+
+公式 docs と本 runtime constants:
+
+- VU0: EE に結合した vector unit。runtime は VU microprogram 用に code/data 4KB 領域を用意している。
+- VU1: 独立 vector unit。runtime は code/data 16KB 領域を用意している。
+- VIF0/VIF1: VU data decompression unit。VIFcode で VU registers/memory へ unpack する。
+- VU1 `XGKICK` は PATH1 で GIF へ GS packet を送る主要経路。
+
+現行タイトル初期ログでは `vif=0` であり、このタイトル初期化では VIF/VU1 描画流が主経路になっていない可能性がある。ただしタイトル安定後や戦闘・シーン移行で有効になる可能性があるため、未調査領域として残す。
+
+### 2.5 IOP / SIF
+
+公式 docs と PS2SDK:
+
+- IOP は R3000A 系 CPU と I/O devices、IOP RAM を持つサブシステム。
+- EE は SIF DMA / SIF CMD / SIF RPC を通じて IOP 側のモジュールを呼ぶ。
+- IOP モジュールは IRX としてロードされ、FILEIO、CDVDMAN、MCMAN、SIFCMD などを提供する。
+- SIF RPC は client/server model で、EE 側 `sceSifBindRpc` / `sceSifCallRpc` が IOP 側 RPC server thread を叩く。
+
+本移植は `ps2xIOP` が original IRX を interpreter で動かし、一部 RPC を HLE/RPC bridge で処理する。IOP は別プロセス・別スレッドではなく、EE cycle batching で駆動される箇所がある。この同期設計は正確性には有用だが、EE thread を止める可能性がある。
+
+## 3. 現行移植実装の対応表
+
+### 3.1 GS frontend
+
+| 項目 | PS2 本来 | 現行実装 | 状態 | 性能影響 |
+|---|---|---|---|---|
+| GS register model | PRIM/TEXTURE/FRAME/ZBUF/TEST/ALPHA 等 | `scratch/vendor/PS2Recomp/ps2xRuntime/src/lib/gs/gs_frontend.cpp` | 実装済み。context1/2 あり | register write 自体は軽い |
+| GIF packet processing | GIFtag FLG, NLOOP, NREG, EOP, PATH priority | `GS::processGIFPacket`, `GS::processNativePackedGIFPacket`, `ps2_gif_arbiter.cpp` | PACKED/REGLIST/IMAGE を解釈。PATH priority/mask あり | 十分。ただし packet 毎に vector copy がある |
+| local memory | 4MB VRAM, PSMCT32/24/16, Z, T formats, swizzle pages | `ps2_gs_memory.cpp`, backend vram | 4MB local memory と page/table あり | CPU raster で heavy |
+| drawing pipeline | 16 pixel pipeline, local VRAM write/read overlap | `gs_cpu_backend.cpp::QueuePrimitive`, `DrawPrimitive` | CPU software rasterizer。batches、parallel bands、texture page cache、undo logs あり | 現行最大候補 |
+| GS host presentation | CRTC が local memory を読み video out | `GS::latchHostPresentationFrame`, `copyLatchedHostPresentationFrame`, `GS::Present` | local VRAM -> host RGBA frame -> raylib texture upload | 60Hz で全 frame 変換・upload あり。実測では main bottleneck ではない可能性 |
+| GPU backend hook | PS2 の GS 描画を PC GPU で疑似化 | `GSRasterBackend` abstract interface, `GS::setRasterBackend` | CPU backend 実装あり。現行 runner では raylib/GS CPU を使用。本番 GPU backend 未実装 | 差し替え余地大 |
+
+### 3.2 GS CPU backend の実挙動
+
+`scratch\vendor\PS2Recomp\ps2xRuntime\src\lib\gs\gs_cpu_backend.cpp` では:
+
+- `QueuePrimitive()` は primitive を pending batch へ入れる前に hazard を調べる。
+- hazard の代表的条件:
+  - `spansOverlap(frame, depth)` が true なら `FlushPendingUnlocked(FlushReason::DrawAlone)` としてその場で primitive を draw する。
+  - texture page が pending frame/depth pages と重なる場合も `DrawAlone` になりうる。
+  - `zbuf.zmask` を queue hazard では参照せず、depth pages を常に pending write pages に mark している。一方 actual pixel write 側では `ctx.zbuf.zmask` を参照する。
+- `FlushPendingAsyncUnlocked()` は batch が一定 pixel 数以上で parallel workers を起動するが、hazard が続くと batch が短くなる。
+- stats では `tracked`, `untracked`, `serialBatch`, `alone` に分類される。`alone` は batch に入れず直接 draw した primitive 数。
+
+これは「PS2 GS の厳密な pipeline 再現」というより、正しく order を保つための conservative CPU rasterizer である。最適化余地がある反面、hazard 判断を甘くすると描画破損・readback bug を招く。
+
+### 3.3 GIF / DMA 実装
+
+| 項目 | PS2 本来 | 現行実装 | 状態 | 性能影響 |
+|---|---|---|---|---|
+| DMAC 10 channel | VIF/GIF/IPU/SIF/SPR | `dma_regs[10]`, `writeIORegister`, `processPendingTransfers` | register model と主要経路あり | 十分 |
+| GIF CH2 | main/scratchpad -> GIF packet | `GIF_CHANNEL = 0x1000A000`, pending transfer drain | 実装済み | 即時 drain。cycle timing は粗い |
+| PATH priority/mask | PATH1 highest, PATH2 medium, PATH3 low | `GifArbiter`, `m_path3Masked`, `m_path3MaskedFifo` | あり | 妥当。ただし vector copy 負荷あり |
+| DMA chain tags | source chain / destination chain / call / ret / cnt | `processPendingTransfers` chain parser | あり | 妥当 |
+| stall / MFIFO | GIF/VIF stall, MFIFO | `dmaStallBlocks`, `m_stalledDrainChannel`, pending lists | 部分的 | cycle accurate bus timing ではない。game の待ち方に影響しうる |
+| D_STAT interrupt | DMA interrupt status | `raiseDStatChannel`, `queueCompletedDmacCause` | あり | 妥当 |
+
+現状 `dma=5893`, `gif=5893`, `gsw=0`, `vif=0`。つまり現タイトル初期化では GIF packet が多いが VIF/GS privileged write 計数は別集計に見える。GIF -> GS draw pipeline が主経路である。
+
+### 3.4 EE / scheduler
+
+`scratch\vendor\PS2Recomp\ps2xRuntime\src\lib\Kernel\EeScheduler.cpp` では:
+
+- `kEeClockHz = 294912000` を使う。
+- `kVBlankPeriod = 16667us`, `kVBlankDuration = 500us` で NTSC 相当 VBlank pacing をしている。
+- `kGuestDispatchCycles = 8u` で generated dispatch branch が scheduler checkpoint を要求する。
+- IOP は `kIopBatchEeCycles = 2048` の EE cycle 単位で batch 実行する。
+- `hostDeadline` を real time clock で置き、guest cycle が deadline を超えると VBlank interrupt を発火する。
+- `dispatchGuestBranch` は function table にない target を missing target として dormant にする。
+
+これは「リアルタイムに寄せるスケジューラ」であって cycle-accurate EE pipeline 再現ではない。性能上は host wall time と GS async thread のバランスが重要。
+
+### 3.5 IOP / SIF
+
+`scratch\vendor\PS2Recomp\ps2xRuntime\src\lib\ps2_runtime.cpp` と `ps2xIOP`:
+
+- `PS2IopHostAdapter` / `ps2x::iop::IopSubsystem` が IOP modules, RPC, SIF transfers を扱う。
+- `runEeCycles(eeCycles)` は EE scheduler 内 batch で呼ばれる。
+- original IRX を interpreter で走らせる。FILEIO/CDVD/MC/audio 系 RPC が一部 HLE になる。
+- `sceSifSetDma` は transfers を即時 apply する。`sceSifDmaStat` は完了扱い。
+
+性能観点: IOP は別 CPU thread ではなく EE thread で駆動されるため、IOP RPC が多い箇所では EE thread が延びる可能性がある。ただし現ログでは title load 初期の `[r010:walk]` / request loop が見えるだけで、IOP 実行が main bottleneck と断定できる evidence はない。
+
+## 4. 現行 run71 / run71_gsstats 実測
+
+### 4.1 run71 基本
+
+Files:
+- `scratch\r004_gen_diag29_run71.log`
+- `scratch\r004_gen_diag29_run71_summary.txt`
+
+Results:
+- `max_tick=9600`
+- `scheduler_missing_targets=0`
+- `alloc_fails=0`, `heap_guards=0`
+- user visual confirmation: タイトル画面へ到達。
+- `[perf]` 初期:
+  - `vsync=1025 guest_vps=53.0 host_fps=53.3 black_frames=183 audio_rate=42443`
+  - `vsync=2662 guest_vps=17.0 host_fps=17.5 black_frames=0 audio_rate=13620`
+  - `vsync=7853 guest_vps=6.8 host_fps=8.7 black_frames=0 audio_rate=5487`
+- 低 FPS 区間では audio rate が PS2 48kHz 相当から大幅低下。
+
+### 4.2 run71_gsstats 追加実測
+
+Files:
+- `scratch\r004_gen_diag29_run71_gsstats.log`
+- `scratch\r004_gen_diag29_run71_gsstats_summary.txt`
+
+実行条件:
+- `PS2X_CALLBACK_STACK_DIAG=1`
+- `PS2X_PERF_LOG=1`
+- `PS2X_GS_STATS=1`
+
+Results:
+- 初期 load では 28-36 VPS, 28-36 host fps。
+- 後の安定区間では:
+  - `vsync=69163 guest_vps=60.0 host_fps=59.8 black_frames=0 audio_rate=47969 audio_underruns=+0`
+  - `[run:tick] tick=72000 pc=0x286a90 ra=0x28190c activeThreads=4 dma=5893 gif=5893 gsw=0 vif=0`
+- scheduler missing target:
+  - `thread=1 entry=0x100008 pc=0x286a90 branch_pc=0x2818bc ra=0x28190c`
+  - `0x286a90` は `sub_00286A80_0x286a80` 内 block 入口。dynamic entry 候補 slot は `400546`。
+
+GS stats:
+- load 中:
+  - `prims/s point=0 line=0 tri=0 tristrip=890 trifan=0 sprite=25 textured=889 alone=889`
+  - `batches tracked/s=0.0 untracked/s=25.0 serial/s=0.0`
+  - `Mpx/s box=11.18 inside=10.97 written=10.97 texsamples=2.38`
+  - `gs-thread time tracked=0.0% untracked=3.3% serialBatch=0.0% alone=25.5% transfer=13.1% upload=3.0% idle=53.5%`
+- title load 後低 FPS 区間:
+  - `Mpx/s box=14.20-18.28`
+  - `alone=74-82%`, `untracked=2-3%`, `upload=9-10%`, `idle=0%`
+- 安定 60fps 直前:
+  - `prims/s tri=2364 tristrip? trifan=5872 sprite=4 textured=2364 alone=2364`
+  - `batches untracked/s=7.8 prims/batch=781.1 boxpx/batch=162920`
+  - `Mpx/s box=9.18 inside=8.59 written=8.59 texsamples=7.37`
+  - `gs-thread time alone=90.2% untracked=0.6% serialBatch=0.0% upload=6.3% idle=0.0%`
+
+Interpretation:
+- 低 FPS は永続ではない。初期化・asset/request completion 区間で発生し、その後は 60VPS/60host まで回復した。
+- GS thread は `alone` 比率が高く、parallel batch がほとんど効いていない。ただし 60fps 安定時には `alone` が高くても破綻していない。
+- 低 FPS 区間では `Mpx/s` が上昇し `idle=0`, `upload=9-10%`。GS raster 自体が重い可能性と EE/request processing が重い可能性が混在している。
+- 現行 scratch build は `PS2X_ENABLE_AGRESSIVE_LOGS=ON` が既定で、`dispatch:watch-call` 等の diagnostic logging が多数出る。logging overhead を分離していない。
+
+## 5. 性能上問題の候補と根拠
+
+### 5.1 GS CPU backend の hazard 過度保守化
+
+Root evidence:
+- `gs_cpu_backend.cpp::QueuePrimitive()` は frame/depth page overlap だけで `DrawAlone` を選ぶ。
+- queue hazard では `ctx.zbuf.zmask` を考慮しない。公式 docs では ZTE=ALWAYS + ZMSK=1 で Z buffer を read/write しない設定が説明されている。
+- stats では `tracked/s=0`, `alone/s` が全 textured prims に一致または近い。parallel batch は主に `untracked/s` での発生。
+
+Possible optimization:
+- Z buffer write/read が disabled (`ZMSK`, `ZTST`) のときに depth pages を hazard 対象から外す。
+- texture page aliasing を top-byte only / format-specific でより精密に判定する。
+- `DrawAlone` 理由を counters で分類し、`frame/depth overlap`, `texture read`, `selfAlias` のどれで起きているか測る。
+
+Expected effect:
+- batching が増え、worker parallelism が有効化される可能性がある。
+- ただし描画正確性検証が必要。readback/framebuffer sampling があるゲームでは危険。
+
+Classification:
+- 既存 backend 最適化で対応できる可能性が高い候補。ただし「安全に削る範囲」を PS2 docs と game trace で切り分けが必要。
+
+### 5.2 Host GPU GS renderer への置換
+
+Evidence:
+- `GSRasterBackend` interface が存在し、`GS::setRasterBackend(std::unique_ptr<GSRasterBackend>)` で差し替え可能。
+- プロジェクト暫定 architecture B は GS 描画層を Windows 自作に置換する前提。
+- PCSX2 docs は hardware renderer を fastest、software renderer を maximum accuracy / strong CPU 要求として区別する。
+- 現行 CPU backend は official GS fill rate の数% 程度の Mpx/s に留まり、load 時に GS thread idle=0 となる。
+
+Possible optimization:
+- `GSRasterBackend` の GPU 版を作り、GS primitive batch を host GPU draw calls へ変換する。
+- PCSX2 の hardware renderer は単純な triangle raster ではなく、targets、swizzle/unswizzle, texture copies, barriers, readbacks を管理する。置換は backend 設計から必要。
+
+Expected effect:
+- fill rate・pixel pipeline で大幅改善候補。
+- 最も効果は大きいが、実装範囲も最も大きい。
+
+Classification:
+- 置き換えが有効な候補。既存 CPU backend の micro-optimization より本質。ただし Phase 判定・GPU 競合・正確性ゲートが必要。
+
+### 5.3 request completion / pad wrapper bypass
+
+Evidence:
+- `sub_002988D0` が `0x29A570`, `0x29A3C8`, `0x29A4A0` を呼ぶ。
+- 現行 scratch generated では `0x29A3C8` -> `scePad2Read`, `0x29A4A0` -> `scePad2GetButtonProfile`, `0x29A570` -> `scePad2GetState` へ stub 置換されている。
+- skip 版 `sub_0029A3C8` は table lookup / helper call を含む本来 code であり、pad2 API 直接呼び出しではない。
+- run71 logs に `[scePad2CreateSocket]` 相当の痕跡はなく、`[padread]` は `scePadRead` 側にしか存在しない。
+- 低 FPS 区間では `[r010:walk]`, `[dispatch:watch-call]` が多く、request object polling が重い可能性がある。
+
+Expected effect:
+- input polling だけでなく request completion bypass が asset load loop を長引かせている可能性あり。
+- FPS への直接効果は未確定だが、初期化 FPS と入力反応の両方に影響しうる。
+
+Classification:
+- 置き換え候補。ただし dynamic entry breakthrough と原因を混ぜない実験が必要。
+
+### 5.4 Diagnostic logging overhead
+
+Evidence:
+- CMake option `PS2X_ENABLE_AGRESSIVE_LOGS` default ON and scratch build uses aggressive logs.
+- `run71_gsstats` に `[dispatch:watch-call]` 36423 行、`[r010:walk]` 603 行、`[perf]` 多数。
+- `std::cerr` output は EE/GS thread 内で synchronous output になりうる。
+
+Expected effect:
+- logging 自体が低 FPS 原因の一部または増幅要因になりうる。
+- 性能測定前に対象を区別する必要がある。
+
+Classification:
+- 最適化候補ではなく、まず診断変数。次段階で aggressive logs OFF、watch call OFF の control run を作るべき。
+
+### 5.5 EE scheduler / IOP batch synchronization
+
+Evidence:
+- scheduler checkpoint every 8 guest cycles.
+- IOP advances from EE thread in 2048 EE cycle batches.
+- SIF DMA transfers are immediate.
+
+Possible effect:
+- IOP RPC/request polling が多いとき、EE thread に IOP 実行が混ざり latency を生む可能性がある。
+- 実測では GS stats が先に heavy を示すため、EE/IOP が主因かは未確定。
+
+Classification:
+- 追加診断が必要。既存最適化で対応できるかは RPC 実負荷を測らないと判断不可。
+
+### 5.6 VU/VIF path unused in title initialization
+
+Evidence:
+- run71_gsstats last tick has `vif=0`.
+- `ps2_vu1_core.cpp` PATH1 XGKICK submit exists but title initialization does not show VIF writes.
+
+Possible effect:
+- 現タイトル初期化 FPS 問題の main path ではない可能性が高い。
+- 今後戦闘やシーン描画で VU/VIF が heavy になる可能性がある。
+
+Classification:
+- 優先度は低。タイトル FPS 突破より、後続 scene 性能で再評価。
+
+## 6. 改善候補の優先順位提案
+
+提案は「実装開始」ではなく「次の判断材料」としての順位。
+
+1. `0x286a90` dynamic entry 追加実験  
+   根拠: 現行 scheduler missing target が `0x286a90`。dynamic entry chain を進めると初期化経路がさらに進む可能性が高い。FPS 診断よりも先に実行停止点を進める方がタイトル突破に直結。
+
+2. diagnostic-off control run  
+   根拠: logging が重い可能性。`PS2X_ENABLE_AGRESSIVE_LOGS=OFF` または watch-call を減らした control build/run により、GS 実処理と診断 overhead を切り分ける。ただし scratch build を変えるので隔離実験として行う。
+
+3. GS hazard reason counters  
+   根拠: `alone` の原因が frame/depth overlap なのか texture alias なのか不明。reason-specific counters を追加し、Z mask / TEST / ZBUF state を低頻度で log する。実装は backend 最適化の前に診断精度を上げる。
+
+4. asset/request wrapper replacement experiment  
+   根拠: input/request completion bypass 候補が強い。ただし dynamic entry 変更と混ぜると原因切り分けが崩れるため、単一原因 run として実施する。
+
+5. GPU `GSRasterBackend` 置換設計  
+   根拠: 長期性能に最も効く可能性がある。ただし PCSX2 hardware renderer が扱う readback/copy/barrier/target aliasing を再現する設計が必要。本格的には別 Phase として扱う。
+
+6. EE/IOP cycle accounting 改善  
+   根拠: IOP RPC/request 処理が EE thread を止める可能性がある。ただし現状 evidence は GS backend に比べ弱い。優先度は 5.4/5.3 次。
+
+## 7. 追加調査が必要事項
+
+- `sub_00286A80` 内で `0x286a90` 以降の block 経路と dynamic entry 候補を順に追う。
+- `ZBUF_1/2` の実際の packet value と `ZMSK` を確認する。現在の debug log は ZBUF を capture していない。
+- `QueuePrimitive()` の `DrawAlone` reason を分類する counters を追加する。
+- `ps2EntryRunner` で aggressive logs OFF build と ON build の FPS/GS stats を比較する。
+- raylib OpenGL host presentation が host vsync で待っているか、raylib window loop の CPU/GPU 負荷を測る。
+- `scePad2CreateSocket`, `scePad2Read`, `scePad2GetState` 呼び出しと戻り値を低頻度 log する。
+- title load 時の `[dispatch:watch-call]` 対象を絞り、request completion loop が EE thread 占有かを測る。
+
+## 8. 現在の結論
+
+- タイトル画面表示後の低 FPS は「永続的低性能」と断定できない。run71_gsstats では初期化時に 17-28 VPS へ落ちたが、後の title 安定区間で 60.0 guest_vps / 59.8 host_fps / audio ~48k まで回復した。
+- 現行実装の GS は CPU software raster backend であり、公式 GS が想定する local VRAM・16 pipeline・texture/frame 並列 port ではなく、hazard 保守的な CPU batch/draw になっている。
+- 実測上、GS thread の `alone` 描画比率が高い。ただし 60fps 安定時に idle=0 であり、低 FPS の direct cause を `alone` 単体と断定はできない。
+- 最も有望な性能改善軸は 2 つ:
+  1. GS hazard 判断の最適化による既存 CPU backend の batching 改善。
+  2. `GSRasterBackend` を host GPU backend に置き換える長期設計。
+- 短期的には、低 FPS 解析より先に `0x286a90` dynamic entry 実験で初期化/タイトル進行を止めている guest path を進めるべきである。低 FPS 診断は diagnostic-off run と GS reason counters で分離する。
