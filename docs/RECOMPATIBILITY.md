@@ -153,10 +153,10 @@ guest から読める値（syscall 戻り値・stat 構造体・CD の現在時�
 - **ram / sched が ctx より先に分歧する**（run94 vs run95 では vblank 200 で RAM と kernel 構造がズレ、実行コンテキストの分歧は 300）。分岐時点でも `eeCycle` は一致している → cycle 順序の揺れより先に **guest RAM の内容が変わっている**。したがって主因候補は §1 の壁時計由来値（`std::time(nullptr)`・file mtime→`system_clock`）の guest RAM 書き込み。host 速度依存（§2）は §ram 分歧の後で効いている可能性。
 - 3 run すべて `last_pc=0x24f790` で停止し vblank 12600 まで進行（進行距離は一致）。
 - 比較コマンド: `python tools/analysis/r011_state_hash_compare.py scratch\r004_gen_diag55_run93_batch.log scratch\r004_gen_diag55_run94_batch.log scratch\r004_gen_diag55_run95_batch.log`
-- 切り分け実験（2026-11-29 diag57 で実施中）: 同一 exe で `PS2X_GUEST_VIRTUAL_CLOCK` 無しの baseline run97 と `=1` の virtual run98 を単独実行した。run97 vs run98 は `ram` / `ctx` / `sched` が vblank 100 で分歧し、`eeCycle` は vblank 3200 で分歧した。これは virtual-clock env が guest 状態を変える証拠だが、env 同一の run 間决定論性はまだ証明されていない。次は run99 baseline repeat（run97 vs run99）と run100 virtual repeat（run98 vs run100）で、固定 virtual clock が run 間の状態分歧を消すかを検証する。
+- 切り分け実験（2026-11-29 diag57）: 同一 exe の baseline 単独 2 回（run97 / run99、`PS2X_GUEST_VIRTUAL_CLOCK` 無し）を比較した。`ram` / `ctx` / `sched` は vblank 100 で分歧し、`eeCycle` は vblank 3200 で分歧した。virtual-clock off の env 同一反復でも不一致なので、§1 の壁時計由来値を固定するだけでは决定論性は回復しない。run100 virtual repeat で virtual on 反復の状態分歧も確認する。
 
 
-**現時点の結論（確定）: 同一マシン内の別プロセス実行（D2 のローカル部分）で状態ハッシュ不一致を観測した。D1（同一プロセス内 3 回）は実行状態の reset 機構が不在で実施不能。`PS2X_GUEST_VIRTUAL_CLOCK` は §1 の壁時計由来 guest 可視値を変えるが、env 同一の反復実行で状态一致するかどうかは未確定。§1・§2・§3 の壁時計・host static・scheduler host clock 経路を客観的に塞がない限りロールバック対戦は成立しない。**
+**現時点の結論（確定）: 同一マシン内の別プロセス実行（D2 のローカル部分）で状態ハッシュ不一致を観測した。D1（同一プロセス内 3 回）は実行状態の reset 機構が不在で実施不能。diag57 baseline の同一 env 反復（run97 / run99）でも `ram` / `ctx` / `sched` が vblank 100 で不一致。`PS2X_GUEST_VIRTUAL_CLOCK` は §1 の壁時計由来 guest 可視値を変えるが、単独では决定論性を回復させない。§1・§2・§3 の壁時計・host static・scheduler host clock 経路を客観的に塞がない限りロールバック対戦は成立しない。**
 
 ### 7B. 次に必要な測定
 
