@@ -19,7 +19,7 @@ Open
 - `sub_002988D0` 現行 generated を追跡: `0x298940` で `func_29A570` を呼び、返り値を request object `+0x38` に保存して `1` と比較する。現行 stub `scePad2GetState` は pad2 socket が開いていなければ `0` を返す。run70 ログに `scePad2CreateSocket` 相当の痕跡がないため、この比較は socket 未開放による `0` 側の分岐へ進んでいる可能性が高い。
 - `sub_0029A6B0` は guest dispatch target 0 件の bitfield 参照 helper で、`sub_002988D0` の 32 件 loop から繰り返し呼ばれている。trace の `0x29a6b0` 大量出現は未登録 child ではなく、request object scan loop 正常 part の可能性がある。
 - run71 で `PS2X_PERF_LOG=1` を有効化し、低 FPS を定量化した。初期タイトル表示直後は `53 VPS` から `17`, `6.8-8.7 VPS` へ低下し、`audio_rate` も `42k -> 13k -> 5k` 前後へ落ちた。ただし `run71_gsstats` では同一 exe で後の安定区間 `guest_vps=60.0`, `host_fps=59.8`, `audio_rate≈48k`, `underruns=0` まで回復した。低 FPS は永続状態ではなく初期化・loading 区間の症状として記録する。
-- `run71_gsstats` の missing target は `pc=0x286a90`, `branch_pc=0x2818bc`, `ra=0x28190c`。`0x286a90` は `sub_00286A80` 内 block 入口で dynamic entry 候補 slot `400546`。実行自体は title 安定区間で 60VPS を維持したため、この missing target は初期化後経路の一部停止または別 thread の stale context として扱う。
+- `run71_gsstats` の missing target は `pc=0x286a90`, `branch_pc=0x2818bc`, `ra=0x28190c`。`0x286a90` は `sub_00286A80` 内 block 入口で dynamic entry 候補 slot `400034`。実行自体は title 安定区間で 60VPS を維持したため、この missing target は初期化後経路の一部停止または別 thread の stale context として扱う。
 - GS stats では load 中に `Mpx/s 9-18`, `alone` time `25-94%`, `tracked batches/s=0`, `idle=0` となる区間がある。低 FPS の主要候補として GS CPU backend 保守 batch 化を置いたが、logging overhead と request loop 負荷を分離していない。
 - 恒久調査記録: `docs/ai/reference/ps2-performance-baseline.md`。
 

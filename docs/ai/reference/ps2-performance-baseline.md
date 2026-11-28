@@ -197,7 +197,7 @@ Results:
   - `[run:tick] tick=72000 pc=0x286a90 ra=0x28190c activeThreads=4 dma=5893 gif=5893 gsw=0 vif=0`
 - scheduler missing target:
   - `thread=1 entry=0x100008 pc=0x286a90 branch_pc=0x2818bc ra=0x28190c`
-  - `0x286a90` は `sub_00286A80_0x286a80` 内 block 入口。dynamic entry 候補 slot は `400546`。
+  - `0x286a90` は `sub_00286A80_0x286a80` 内 block 入口。dynamic entry 候補 slot は `400034`。
 
 GS stats:
 - load 中:
