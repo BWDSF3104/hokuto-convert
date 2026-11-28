@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（run85 24f830 runner監視）
+**Status**: 進行中（run85 24f830 runner監視・transition低FPS解析）
 **Date**: 2026-11-26
-**Next Action**: run85 watch notification から 0x24f830 実行と black transition / 次の missing target を解析
+**Next Action**: run85 watch notification から vsync/target progression / new missing target / black transition を解析
 
 ## 意図 / 背景
 
@@ -1074,6 +1074,7 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - Static analysis: `branch_pc=0x2816d0` は `sub_002815C0_0x2815c0` 内で、`$v0 & 0xffff` を index にして `lw $v1, 0x30($sp + index*4)` した handler table value を `jalr $v1` する。したがって run83 の `0x247330` は静的 ELF table `0x2F5050` 由来ではなく runtime stack table 由来。run83 log の候補 window には `sp[48]=0x220e80`, `sp[52]=0x23cbb0`, `sp[56]=0x2521f0`, `sp[60]=0x21ac40` が見える。`0x220e80` は未登録 candidate だが未観測。`0x2F5050` table dump `scratch\r004_handler_table_2f5050.txt` は登録済み target のみ。`sub_002815C0` dispatch target summary `scratch\r004_sub_2815C0_targets.txt` は generated static dispatch targets を示す。
 - run85 準備: target `0x24f830` は generated part_011 の `sub_0024F780_0x24f780` 内にある。`register_functions.cpp` に `g_ps2RecompiledFunctionTable[343562] = sub_0024F780_0x24f780; // 0x24f830` を追加し、`ps2_recompiled_functions_part_011.cpp` の dispatch switch に `case 0x24f830u: goto label_24f830;`、target instruction 前に `label_24f830:` を追加。diagnostic lists にも `0x24f830` を追加。combined `scratch\r004_gen_diag43_combined_generated.cpp`、diffs `scratch\r004_gen_diag43_vendor.diff` / `scratch\r004_gen_diag43_generated.diff`。`validate_kilo_jsonc.cmd scratch\r004_gen_diag43_run85_24f830.watch.json` parse OK。`r004_gen_diag43_build` pid `9736` で split incremental build 起動済み。
 - run85 build完了: `r004_gen_diag43_build` status `exit:0`, elapsed `2分0秒`, log 末尾は `ps2EntryRunner.vcxproj -> ...ps2EntryRunner.exe`。warning は既存許容 `LNK4006` / `LNK4088`。成果物 `scratch\build\PS2Recomp\ps2xRuntime\Release\ps2EntryRunner.exe` size `56379392`, LastWriteTime `2026/11/28 18:59:47`。起動前 `ps2EntryRunner` プロセスなし。`r004_gen_diag43_run85_24f830` pid `3304` で canonical watch JSON 監視起動済み。env は `PS2X_CALLBACK_STACK_DIAG=1`, `PS2X_PERF_LOG=1`, `PS2X_GS_STATS=1` のみ。
+- run85 stalled 通知解析: status は `running`, `scheduler_missing_targets=0`, last `[run:tick]` は `tick=7920 pc=0x1027a8`。通知 progress `7918` は `[perf] last_black(tick=7918 ...)` を progress として拾った結果。直後のログでは `[perf] vsync` が `10325` まで進み、`black_frames=0` だが `guest_vps` は約10へ低下。transition 付近に `[frame:upload] tick=7919 sourceFbp=160`, `tick=7921 sourceFbp=0`, `tick=7922 sourceFbp=160`, `tick=7923 sourceFbp=0` の交互闪现があり、その直後 `[perf]` に `black_frames=47 last_black(tick=7918)` が出る。run82/run83 の scheduler missing で pc 固定・黒継続とは異なるため、現時点では runner 生存中の低 FPS/transition 観測。`dispatch_entries=64` の cap により `0x24f830` 実行 direct log が抑止されている可能性がある。監視方式変更はしない。
 - ユーザー目視更新: 停止操作後も同じ demo transition 付近で black out が見えていた。run81 残存 child 停止後は `ps2EntryRunner.exe` は 0 件。black 原因解析は run82 build 完了後、正常監視で得られる logs / watch notifications で行う。
 
 ## 完了時 Memory Bank 操作
