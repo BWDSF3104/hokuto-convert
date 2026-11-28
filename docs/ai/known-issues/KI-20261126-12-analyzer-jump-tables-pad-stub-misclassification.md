@@ -64,6 +64,7 @@
 - 現行 scratch generated では `scePad2Init_0x29a1c0` として `ps2_stubs::scePad2Init` へ置換されている可能性がある。この code pattern は pad socket init より request table init に整合する。
 - 置換実験では `sub_0029A3C8` / `sub_0029A4A0` / `sub_0029A570` だけでなく、同じ request table helper cluster (`sub_0029A070`, `sub_0029A198`, `sub_0029A1C0`, `sub_0029A790`, `sub_0029A808`, `sub_0029A990`) の classification を docs/static で確認する必要がある。
 - 2026-11-28 cluster dry-run: 現行 generated の `sub_0029A1C0` から `sub_0029A6B0` 直前まで 58 行が `scePad2Init` / `scePad2End` / `scePad2CreateSocket` / `scePad2DeleteSocket` / `scePad2Read` / `scePad2GetButtonProfile` / `scePad2GetState` へ置換されている。skip 版の同一境界は 1644 行の request table cluster。置換には current の `scePad2End_0x29a200` を消すため register table `419966` を `sub_0029A1C0_0x29a1c0; // 0x29a200` へ変更する必要がある。記録: `scratch\r004_request_stub_cluster_replacement_plan.txt`。
+- 2026-11-28 run74 実測: cluster 置換を単独適用した build/run で new missing target `thread=2 entry=0x2984a0 pc=0x29a5b0` が発生。これは `sub_0029A570` 内 return continuation label で、generated switch/case は既に存在するため dynamic entry 追加で解消可能。FPS 自体は run73 baseline と同等だが、stub bypass ではなく本来 request helper path が実行されて scheduler 停止地点が進んだ。次の run75 で `0x29a5b0` 登録実験を継続する。記録: `scratch\r004_gen_diag32_run74_request_cluster_summary.txt`。
 
 ## 次の検証
 
