@@ -126,6 +126,7 @@ python tools/analysis/agents_pointer_check.py
 | 方式 B 暫定・フォールバック C・追加候補 D は承認待ち。ゲート G1〜G4 を守る | `docs/ai/decisions/2026-11-26-provisional-architecture-b-with-gates.md` |
 | Ghidra はプロジェクト外 `S:\AppS\Ghidra_PS2` に分離し、グローバル環境を変えない | `docs/ai/decisions/2026-11-26-ghidra-ee-analysis-environment.md` |
 | `osdsrc` payload copy base は静的方針で扱い推測修正しない | `docs/ai/decisions/2026-11-26-osdsrc-payload-copy-base-static-policy.md` |
+| R004 runner source は vendor scratch を編集元、main snapshot を正典とし、snapshot 出力先だけへ恒久物を置かない | `docs/ai/rules/r004-snapshot-canonical-source-rule.md` |
 
 ## 静的解析環境 Ghidra / PS2 Emotion Engine（本プロジェクト固有）
 
@@ -186,6 +187,7 @@ python tools/analysis/agents_pointer_check.py
   - `docs/ai/rules/canonical-pointer-rule.md`（正典ポインタ・archive 対象の区別）
   - `docs/ai/rules/ps2recomp-scratch-and-diagnostics.md`（PS2Recomp scratch 運用・ランタイム診断・スクリプト置き場）
   - `docs/ai/rules/pcsx2-cpu-only-and-build-monitoring.md`（PCSX2 CPU-only・長時間ビルド待機禁止・実コマンド）
+  - `docs/ai/rules/r004-snapshot-canonical-source-rule.md`（R004 runner source の vendor scratch → main snapshot 方向。`tools/r004/snapshot_runner_sources.py` の削除再生成で `runner_config/harvest/` や `tools/r004/pipeline/` だけへ恒久物を置かない）
 - 恒久スクリプト（git 追跡対象）: `tools/analysis/`
   - `tools/analysis/r006_dump_func_disasm.py`（生成コードからの関数 disasm 抽出）
   - `tools/analysis/r006_callers.py`（`func_XXXXXX` の caller 逆引き）
@@ -262,7 +264,7 @@ HokutoConvert/
 │       ├── tasks/                  # 11 本。一覧は「記録の規約」。archive/ は 0 件
 │       ├── known-issues/           # KI-20261126-01..14。一覧は「記録の規約」。archive/ は 0 件
 │       ├── reference/              # 4 正典。一覧は「記録の規約」
-│       ├── rules/                  # 恒久ルール 3 本。一覧は「記録の規約」
+│       ├── rules/                  # 恒久ルール 4 本。一覧は「記録の規約」
 │       └── tmp/                    # 使い捨てスクリプト（gitignore）
 ├── research/
 │   ├── iso/  elf/  ps2recomp/  pcsx2/  atomiswave/  reports/
