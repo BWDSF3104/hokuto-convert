@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（run74 wrapper置換で0x29a5b0停止点・run75 build中）
+**Status**: 進行中（split build検証成功・run77 0x286d00 incremental build）
 **Date**: 2026-11-26
-**Next Action**: run75 0x29a5b0 dynamic entry build/run 確認
+**Next Action**: run77 0x286d00 runner 結果集計
 
 ## 意図 / 背景
 
@@ -751,6 +751,8 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
      e. split build が現行実行と同等であることを build success、title boot、missing target、perf logs 数値で確認してから scratch 実験 build 方式へ採用する。mainline 統合はしない。
   6. Build time 改善後、logging/GS hazard/request wrapper の各独立実験を split incremental build で高速化し、必要なら GS hazard reason counters を導入する。ZMSK 最適化は reason counter 実測前に適用しない。
 - build time 短縮実施開始: 現行 scratch baseline 保全後に `docs\ai\tmp\r004_split_generated_functions.py` を実行。generated 97MB 相当の `ps2_recompiled_functions.cpp` を 17 chunk へ分割し、`src\runner\generated\ps2_recompiled_functions_part_*.cpp` を CMake glob へ追加、generated chunk だけ `SKIP_UNITY_BUILD_INCLUSION TRUE` を設定。元の巨大ファイルは79 byte のコメント placeholder へ縮退。isolated split copy にも同じ分割を適用済み。split incremental build `r004_gen_diag34_split_build` を開始した。結果: initial split build `exit:0`, elapsed `17分30秒` (全chunk新規)。chunk001 のみに無害コメントを追加した incremental build `r004_gen_diag34_split_incremental001` は `exit:0`, elapsed `1分30秒`, ログで再コンパイルされた generated source は `ps2_recompiled_functions_part_001.cpp` だけ。従来 dynamic entry build 12-18分に対し、chunk 分割 incremental は約1/10 に短縮。挙動検証 run `r004_gen_diag34_run76_split_verify` を起動した。baseline restore helper: `docs\ai\tmp\r004_restore_run75_baseline.ps1`。
+- split verify 成功: `r004_gen_diag34_run76_split_verify` は `exit:0` build の scratch split executable で title を表示し、ユーザー目視でも分割前との差異なし。集計 `scratch\r004_gen_diag34_run76_split_verify_summary.txt`: `max_tick=68400`, `scheduler_missing_targets=1`, stable `guest_vps≈59.9-60.2`, `host_fps≈57.4-59.6`, `audio_rate≈47.9k-48.2k`, underruns `0`。`0x29a5b0` dispatch 40件を確認しつつ、thread1 の次の new missing target は `pc=0x286d00`, `branch_pc=0x28187c`, `ra=0x281884`。これは handler table index8 `+4` と `sub_00286A80` 内 prologue helper の双方で正当性を確認済み。run76 split baseline exe は `scratch\r004_gen_diag34_run76_split_baseline.ps2EntryRunner.exe` に保全。
+- run77 準備: scratch split generated chunk013 に `case 0x286d00u: goto label_286d00;`, `label_286d00:` を追加。register slot `400190` 登録。diagnostics に `0x286d00` を追加。差分: `scratch\r004_gen_diag35_vendor.diff` と combined generated diff `scratch\r004_gen_diag35_generated.diff`。build `r004_gen_diag35_build` 起動。split incremental のため chunk013 再コンパイルのみになる想定。
 - run73 logging control 実装準備: run72 実行中は再ビルドせず、future build のための scratch source gate を追加した。`ps2_log.h` に `PS2X_WATCH_CALL_DIAG` env gate を追加し、`ps2_runtime.cpp` の high-volume `[dispatch:watch-call]` を default OFF・enabled 時最大 256 件へ変更。dynamic entry 自体は変更しない。run72 の vendor/generated diff と baseline executable は既に保存済み。run72 停止後、logging OFF variant build/run を単独原因実験として実行する。ZBUF reg log 追加 (`GS_REG_ZBUF_1/2` を `[gs:reg]` interesting list へ入れる) は有効だと判断したが、run73 の watch-call gate 実験と混ぜないため一旦 revert し、run74 の別 diagnostic run として適用する予定。
 - runtime 実装確認: `SignalSema` / `iSignalSema` は `signalSemaphoreImpl` を経由し、`WaitSema` は `EeScheduler::waitSemaphore` を呼ぶ。`sub_0029D7D0` pump の sema 待ちが runtime 側で成立している。
 - run58 ビルド完了確認: `r004_gen_diag16_build` status `exit:0`, elapsed `21分31秒`。log 末尾は `ps2EntryRunner.vcxproj -> ...ps2EntryRunner.exe`。warning は `LNK4006` CloseWindow/ShowCursor と `LNK4088` /FORCE 生成警告。成果物 `scratch\build\PS2Recomp\ps2xRuntime\Release\ps2EntryRunner.exe` は size `56310784`, LastWriteTime `2026/11/28 1:22:37`。run58 runner は `r004_gen_diag16_run58` pid `16896` で起動した。
