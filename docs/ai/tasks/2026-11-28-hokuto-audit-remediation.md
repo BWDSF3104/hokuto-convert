@@ -1,5 +1,5 @@
 **Status**: 進行中
-**Next Action**: run94/95 完了確認済み。docs 更新 commit → diag56 build 完了確認 → run96 単独実行で 0x24f790 通過確認と次 blocker harvest → PS2X_GUEST_VIRTUAL_CLOCK 実験準備
+**Next Action**: diag57 build 完了確認済み。run97 baseline（PS2X_STATE_HASH=100、PS2X_GUEST_VIRTUAL_CLOCK 無し）→ run98 同一 exe で PS2X_GUEST_VIRTUAL_CLOCK=1 A/B 比較 → 次 blocker harvest
 **Date**: 2026-11-28
 **Origin**: remote received
 **Source**: 2026-11-28-hokuto-audit-remediation.md
@@ -388,12 +388,16 @@ verdict=NON_DETERMINISTIC
 - `0x24f790` apply（scratch vendor）: `ps2_recompiled_functions_part_011.cpp` に `case 0x24f790u: goto label_24f790;`・`label_24f790:`・命令先頭 `ctx->pc = 0x24f790u`。register: `g_ps2RecompiledFunctionTable[343522] = sub_0024F780_0x24f780; // 0x24f790`。raw candidate audit PASS。apply 後の run94 / run95 harvest は `ALREADY_REGISTERED=1` となり、同じ住所が remaining blocker ではなく既存登録済みであることを再確認した。
 - run94 / run95（diag55・決定論測定のため再実行）: `exit:0` / status `exit:0` / vblank 12600 / `last_pc=0x24f790`。run94 14分2秒 progress 13080・log 1,037,572 bytes @5:10:24。run95 13分52秒 progress 13560・log 1,037,025 bytes @5:10:28。`[r010:heap-callback-summary]` は `maxAllocEnd=0x1fcb180` / `minCallbackTop=0x1fd8000` / `minGap=0x10e80` / `worstGap=0xce80` / `allocFailCount=0` / `guardHits=0`。
 - applied ledger 再構築: `scratch/r004_candidates_diag49_55_applied.txt` = `candidate_count=82 / block_count=78 / func_start_count=4 / verdict=PASS / AUDIT_SELFTEST_PASS`。apply 前 baseline（`scratch/pre_diag53_register/register_functions.cpp`・`scratch/pre_diag54_snapshot`）を使い、apply 後 harvest の `ALREADY_REGISTERED` 化で ledger から欠落する挙動を補正した。diag56 build を `r004_gen_diag56_build` で開始（`0x24f790` 登録を exe へ反映するため）。
+- diag56 build 完了確認: `exit:0` / elapsed `2分0秒` / log tail で `ps2EntryRunner.vcxproj -> ... ps2EntryRunner.exe`。成果物 `ps2EntryRunner.exe` 56,467,968 bytes @ 2026-11-29 05:36:33。warning は既存許容 `LNK4006` / `LNK4088`。
+- run96（`r004_gen_diag56_run96_batch`）: `exit:0` / elapsed `13分4秒` / log 1,030,822 bytes @ 05:52:49 / `last_pc=0x1fca30` / heap summary 同一（`heapEnd=0x1fcb180` / `callbackTop=0x1fd8000` / `minGap=0x10e80` / `allocFailCount=0` / `guardHits=0`）。run91-96 で `0x247150` → `0x1fff80` → `0x23f800` → `0x24f790` → `0x1fca30` と blocker が前進。
+- run96 harvest: `scratch/r004_candidates_diag56_run96.txt` = `candidate_count=1` / `REGISTER_BLOCK_ENTRY=1`。`0x1fca30` range `0x1FAFF0-0x200220`。scratch vendor へ apply: `ps2_recompiled_functions_part_008.cpp` に `case 0x1fca30u: goto label_1fca30;` / `label_1fca30:`、register `g_ps2RecompiledFunctionTable[258698] = sub_001FAFF0_0x1faff0; // 0x1fca30`。raw audit PASS、combined `scratch/r004_candidates_diag49_56_applied.txt` = `candidate_count=83 / block_count=79 / func_start_count=4 / PASS`、snapshot audit PASS。
+- virtual-clock 分離実験: `PS2X_GUEST_VIRTUAL_CLOCK=1` で `std::time(nullptr)` / file mtime→`system_clock` / timezone offset を固定値（`2000-01-01 UTC` 基準、timezone offset 0）へ差し替える edits を scratch vendor の `iop_cdvd.cpp` / `CD.cpp` / `MemoryCard.cpp` / `Runtime.h` / `ps2_vfs.cpp` へ追加。`snapshot_runner_sources.py` の instrumentation list に `MemoryCard.cpp` / `Runtime.h` / `ps2_vfs.cpp` を追加し tracked snapshot へ反映。patch sync 往復検証: `patch_files=15` / `gap_files=0`。diag57 build を `r004_gen_diag57_build` で開始。
 - 運用上の発見（item 10 系）: `snapshot_runner_sources.py` は `runner_config\harvest` を rmtree して `scratch\` の `r004_candidates_diag*.txt` を再コピーする。candidate file を `runner_config\harvest` へ直接書いていた運用は snapshot で消えるため、harvest 出力先を `scratch\` 正へ変更（手順正典 §1・§2・Applied candidate 分離へ反映）。あわせて apply 後に harvest を再生成すると verdict が `ALREADY_REGISTERED` になり ledger から欠落する挙動を確認し、ledger は apply 前生成が正とする規則を記録した。
 
 ### 未解決事項と次の優先順位
 
-1. diag56 build 完了確認と run96 単独実行 → `0x24f790` 通過確認と次 blocker harvest。
-2. 壁時計由来 guest 可視値の分離: `PS2X_GUEST_VIRTUAL_CLOCK=1` 相当の固定仮想時計実験で `std::time(nullptr)` / mtime→`system_clock` 経路を guest RAM 分岐から切り離す。
+1. diag57 build 完了確認と run97 baseline（virtual-clock 無し）→ `0x1fca30` 通過確認と次 blocker harvest。
+2. run98 同一 exe で `PS2X_GUEST_VIRTUAL_CLOCK=1` を実行し run97 と state hash 比較。固定 virtual-clock が guest RAM 分岐を消すか確認。
 3. 状態ハッシュ対象拡張: 1 MB 単位 region hash、IOP / GS / DMA / host static / VU / alarm host deadline を追加。
 4. 診断無効 control build（`PS2X_ENABLE_AGRESSIVE_LOGS=OFF`）との性能比較。
 5. stub 誤分類候補 66 件の個別レビュー。ELF symtab 解なしは確定済みで、命令列と host handler 照合で進める。

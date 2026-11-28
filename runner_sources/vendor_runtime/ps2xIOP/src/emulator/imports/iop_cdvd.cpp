@@ -10,6 +10,7 @@
 #include <ctime>
 #include <array>
 #include <cctype>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <limits>
@@ -44,6 +45,17 @@ namespace ps2x::iop::detail
         uint32_t alignSectors(uint64_t bytes)
         {
             return static_cast<uint32_t>((bytes + kSectorSize - 1u) / kSectorSize);
+        }
+
+        bool iopCdGuestVirtualClockEnabled()
+        {
+            const char *value = std::getenv("PS2X_GUEST_VIRTUAL_CLOCK");
+            return value != nullptr && value[0] == '1';
+        }
+
+        std::time_t iopCdVirtualClockTime()
+        {
+            return static_cast<std::time_t>(946684800);
         }
 
         void writeLe16(uint8_t *destination, uint16_t value)
@@ -369,7 +381,7 @@ namespace ps2x::iop::detail
         // card drivers stamp saved files with it, so an unanswered call leaves garbage dates on the card.
         bool readClock(uint32_t address)
         {
-            const std::time_t now = std::time(nullptr);
+            const std::time_t now = iopCdGuestVirtualClockEnabled() ? iopCdVirtualClockTime() : std::time(nullptr);
             std::tm local{};
 #ifdef _WIN32
             localtime_s(&local, &now);

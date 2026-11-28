@@ -1,8 +1,34 @@
 diff --git a/ps2xIOP/src/emulator/imports/iop_cdvd.cpp b/ps2xIOP/src/emulator/imports/iop_cdvd.cpp
-index 8589e09..4ad8652 100644
+index 8589e09..5c66beb 100644
 --- a/ps2xIOP/src/emulator/imports/iop_cdvd.cpp
 +++ b/ps2xIOP/src/emulator/imports/iop_cdvd.cpp
-@@ -348,6 +348,10 @@ namespace ps2x::iop::detail
+@@ -10,6 +10,7 @@
+ #include <ctime>
+ #include <array>
+ #include <cctype>
++#include <cstdlib>
+ #include <cstring>
+ #include <filesystem>
+ #include <limits>
+@@ -46,6 +47,17 @@ namespace ps2x::iop::detail
+             return static_cast<uint32_t>((bytes + kSectorSize - 1u) / kSectorSize);
+         }
+ 
++        bool iopCdGuestVirtualClockEnabled()
++        {
++            const char *value = std::getenv("PS2X_GUEST_VIRTUAL_CLOCK");
++            return value != nullptr && value[0] == '1';
++        }
++
++        std::time_t iopCdVirtualClockTime()
++        {
++            return static_cast<std::time_t>(946684800);
++        }
++
+         void writeLe16(uint8_t *destination, uint16_t value)
+         {
+             destination[0] = static_cast<uint8_t>(value);
+@@ -348,6 +360,10 @@ namespace ps2x::iop::detail
                  cpu.gpr[2] = 1u;
                  return true;
  
@@ -13,6 +39,15 @@ index 8589e09..4ad8652 100644
              default:
                  return false;
              }
+@@ -365,7 +381,7 @@ namespace ps2x::iop::detail
+         // card drivers stamp saved files with it, so an unanswered call leaves garbage dates on the card.
+         bool readClock(uint32_t address)
+         {
+-            const std::time_t now = std::time(nullptr);
++            const std::time_t now = iopCdGuestVirtualClockEnabled() ? iopCdVirtualClockTime() : std::time(nullptr);
+             std::tm local{};
+ #ifdef _WIN32
+             localtime_s(&local, &now);
 diff --git a/ps2xRuntime/CMakeLists.txt b/ps2xRuntime/CMakeLists.txt
 index 1d95b1f..9dd77f7 100644
 --- a/ps2xRuntime/CMakeLists.txt
@@ -573,10 +608,46 @@ index 2ded06e..ea24f43 100644
          if (m_gsVSyncCallback != 0u && m_runtime.hasFunction(m_gsVSyncCallback))
          {
 diff --git a/ps2xRuntime/src/lib/Kernel/Stubs/CD.cpp b/ps2xRuntime/src/lib/Kernel/Stubs/CD.cpp
-index f6f3e41..bbd5e23 100644
+index f6f3e41..773e340 100644
 --- a/ps2xRuntime/src/lib/Kernel/Stubs/CD.cpp
 +++ b/ps2xRuntime/src/lib/Kernel/Stubs/CD.cpp
-@@ -562,8 +562,41 @@ namespace ps2_stubs
+@@ -3,6 +3,8 @@
+ #include "MPEG.h"
+ #include "runtime/ee_scheduler.h"
+ 
++#include <cstdlib>
++
+ namespace ps2_stubs
+ {
+     namespace
+@@ -31,6 +33,17 @@ namespace ps2_stubs
+         uint32_t g_cdStReadTraceCount = 0u;
+         CdStreamTimingState g_cdStreamTiming;
+ 
++        bool cdGuestVirtualClockEnabled()
++        {
++            const char *value = std::getenv("PS2X_GUEST_VIRTUAL_CLOCK");
++            return value != nullptr && value[0] == '1';
++        }
++
++        std::time_t cdVirtualClockTime()
++        {
++            return static_cast<std::time_t>(946684800);
++        }
++
+         uint64_t currentCdStreamTick(PS2Runtime *runtime)
+         {
+             return runtime != nullptr ? runtime->eeScheduler().currentVSyncTick() : 0u;
+@@ -517,7 +530,7 @@ namespace ps2_stubs
+             return;
+         }
+ 
+-        std::time_t now = std::time(nullptr);
++        std::time_t now = cdGuestVirtualClockEnabled() ? cdVirtualClockTime() : std::time(nullptr);
+         std::tm localTm{};
+ #ifdef _WIN32
+         localtime_s(&localTm, &now);
+@@ -562,8 +575,41 @@ namespace ps2_stubs
      {
          uint32_t fileAddr = getRegU32(ctx, 4);
          uint32_t pathAddr = getRegU32(ctx, 5);
@@ -620,6 +691,99 @@ index f6f3e41..bbd5e23 100644
          static uint32_t traceCount = 0;
          const uint32_t callerRa = getRegU32(ctx, 31);
          const bool shouldTrace = (traceCount < 128u) || ((traceCount % 512u) == 0u);
+diff --git a/ps2xRuntime/src/lib/Kernel/Stubs/MemoryCard.cpp b/ps2xRuntime/src/lib/Kernel/Stubs/MemoryCard.cpp
+index 564d873..537d5d6 100644
+--- a/ps2xRuntime/src/lib/Kernel/Stubs/MemoryCard.cpp
++++ b/ps2xRuntime/src/lib/Kernel/Stubs/MemoryCard.cpp
+@@ -1,6 +1,8 @@
+ #include "Common.h"
+ #include "MemoryCard.h"
+ 
++#include <cstdlib>
++
+ namespace ps2_stubs
+ {
+     namespace
+@@ -252,6 +254,17 @@ namespace ps2_stubs
+             return resolved.lexically_normal();
+         }
+ 
++        bool mcGuestVirtualClockEnabled()
++        {
++            const char *value = std::getenv("PS2X_GUEST_VIRTUAL_CLOCK");
++            return value != nullptr && value[0] == '1';
++        }
++
++        std::time_t mcVirtualClockTime()
++        {
++            return static_cast<std::time_t>(946684800);
++        }
++
+         bool localtimeSafeMc(const std::time_t *value, std::tm *out)
+         {
+ #ifdef _WIN32
+@@ -263,6 +276,9 @@ namespace ps2_stubs
+ 
+         std::time_t fileTimeToTimeTMc(std::filesystem::file_time_type value)
+         {
++            if (mcGuestVirtualClockEnabled())
++                return mcVirtualClockTime();
++
+             const auto systemTime = std::chrono::time_point_cast<std::chrono::system_clock::duration>(
+                 value - std::filesystem::file_time_type::clock::now() + std::chrono::system_clock::now());
+             return std::chrono::system_clock::to_time_t(systemTime);
+@@ -764,7 +780,7 @@ namespace ps2_stubs
+                     if (std::filesystem::exists(hostDir, ec) && !ec &&
+                         std::filesystem::is_directory(hostDir, ec))
+                     {
+-                        const std::time_t now = std::time(nullptr);
++                        const std::time_t now = mcGuestVirtualClockEnabled() ? mcVirtualClockTime() : std::time(nullptr);
+                         auto appendSpecial = [&](const std::string &name)
+                         {
+                             if (!wildcardMatch(pattern, name))
+diff --git a/ps2xRuntime/src/lib/Kernel/Syscalls/Helpers/Runtime.h b/ps2xRuntime/src/lib/Kernel/Syscalls/Helpers/Runtime.h
+index 6204325..5673dbc 100644
+--- a/ps2xRuntime/src/lib/Kernel/Syscalls/Helpers/Runtime.h
++++ b/ps2xRuntime/src/lib/Kernel/Syscalls/Helpers/Runtime.h
+@@ -1,3 +1,5 @@
++#include <cstdlib>
++
+ static void setRegU32(R5900Context *ctx, int reg, uint32_t value)
+ {
+     if (!ctx || reg < 0 || reg > 31)
+@@ -173,8 +175,22 @@ static void encodePs2Time(std::time_t t, uint8_t out[8])
+     out[7] = static_cast<uint8_t>((year >> 8) & 0xFF);
+ }
+ 
++static bool sysGuestVirtualClockEnabled()
++{
++    const char *value = std::getenv("PS2X_GUEST_VIRTUAL_CLOCK");
++    return value != nullptr && value[0] == '1';
++}
++
++static std::time_t sysVirtualClockTime()
++{
++    return static_cast<std::time_t>(946684800);
++}
++
+ static std::time_t fileTimeToTimeT(std::filesystem::file_time_type ft)
+ {
++    if (sysGuestVirtualClockEnabled())
++        return sysVirtualClockTime();
++
+     auto sctp = std::chrono::time_point_cast<std::chrono::system_clock::duration>(
+         ft - std::filesystem::file_time_type::clock::now() + std::chrono::system_clock::now());
+     return std::chrono::system_clock::to_time_t(sctp);
+@@ -191,6 +207,9 @@ static bool gmtimeSafe(const std::time_t *t, std::tm *out)
+ 
+ static int getTimezoneOffsetMinutes()
+ {
++    if (sysGuestVirtualClockEnabled())
++        return 0;
++
+     std::time_t now = std::time(nullptr);
+     std::tm local{};
+     std::tm gmt{};
 diff --git a/ps2xRuntime/src/lib/Kernel/Syscalls/System.cpp b/ps2xRuntime/src/lib/Kernel/Syscalls/System.cpp
 index 401e53e..a038aa6 100644
 --- a/ps2xRuntime/src/lib/Kernel/Syscalls/System.cpp
@@ -1704,6 +1868,41 @@ index e60e0ba..a91dee0 100644
  
              }
          });
+diff --git a/ps2xRuntime/src/lib/ps2_vfs.cpp b/ps2xRuntime/src/lib/ps2_vfs.cpp
+index aff25e6..7945036 100644
+--- a/ps2xRuntime/src/lib/ps2_vfs.cpp
++++ b/ps2xRuntime/src/lib/ps2_vfs.cpp
+@@ -7,6 +7,7 @@
+ #include <chrono>
+ #include <cerrno>
+ #include <cstdio>
++#include <cstdlib>
+ #include <cstring>
+ #include <limits>
+ #include <utility>
+@@ -145,8 +146,22 @@ namespace
+         return true;
+     }
+ 
++    bool vfsGuestVirtualClockEnabled()
++    {
++        const char *value = std::getenv("PS2X_GUEST_VIRTUAL_CLOCK");
++        return value != nullptr && value[0] == '1';
++    }
++
++    std::time_t vfsVirtualClockTime()
++    {
++        return static_cast<std::time_t>(946684800);
++    }
++
+     std::time_t toTimeT(std::filesystem::file_time_type value)
+     {
++        if (vfsGuestVirtualClockEnabled())
++            return vfsVirtualClockTime();
++
+         const auto systemValue = std::chrono::time_point_cast<std::chrono::system_clock::duration>(value - std::filesystem::file_time_type::clock::now() + std::chrono::system_clock::now());
+         return std::chrono::system_clock::to_time_t(systemValue);
+     }
 diff --git a/ps2xRuntime/src/main.cpp b/ps2xRuntime/src/main.cpp
 index 563bcbd..5b967d1 100644
 --- a/ps2xRuntime/src/main.cpp

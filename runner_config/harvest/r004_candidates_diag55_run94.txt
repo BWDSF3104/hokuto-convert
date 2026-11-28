@@ -1,0 +1,6 @@
+gen=runner_sources\generated
+run=r004_gen_diag55_run94_batch.log
+candidate_count=1
+verdict_counts={'ALREADY_REGISTERED': 1}
+
+0x0024F790 registered=True range=0x0024F780-0x0024F8E0 code_loc=True func_start=False case=True label=True verdict=ALREADY_REGISTERED source=scheduler_missing_target confirmed_by_runtime_target=True hits=1

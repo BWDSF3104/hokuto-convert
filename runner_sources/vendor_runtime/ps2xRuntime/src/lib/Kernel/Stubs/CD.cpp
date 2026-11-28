@@ -3,6 +3,8 @@
 #include "MPEG.h"
 #include "runtime/ee_scheduler.h"
 
+#include <cstdlib>
+
 namespace ps2_stubs
 {
     namespace
@@ -30,6 +32,17 @@ namespace ps2_stubs
 
         uint32_t g_cdStReadTraceCount = 0u;
         CdStreamTimingState g_cdStreamTiming;
+
+        bool cdGuestVirtualClockEnabled()
+        {
+            const char *value = std::getenv("PS2X_GUEST_VIRTUAL_CLOCK");
+            return value != nullptr && value[0] == '1';
+        }
+
+        std::time_t cdVirtualClockTime()
+        {
+            return static_cast<std::time_t>(946684800);
+        }
 
         uint64_t currentCdStreamTick(PS2Runtime *runtime)
         {
@@ -517,7 +530,7 @@ namespace ps2_stubs
             return;
         }
 
-        std::time_t now = std::time(nullptr);
+        std::time_t now = cdGuestVirtualClockEnabled() ? cdVirtualClockTime() : std::time(nullptr);
         std::tm localTm{};
 #ifdef _WIN32
         localtime_s(&localTm, &now);

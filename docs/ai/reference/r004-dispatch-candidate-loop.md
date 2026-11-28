@@ -7,35 +7,41 @@
 
 R004 で scheduler / dynamic dispatch が呼ぶ未登録 handler を、実行観測と生成コード照合で分類し、安全な候補だけを dispatch table へ batch 登録して blocker を進める。
 
-## 現在の状態（2026-11-29 更新）
+## 現在の状態（2026-11-29 run96 更新）
 
 - 実行完了済み:
-  - `r004_gen_diag53_build`: `exit:0`, elapsed `28分32秒`, exe 更新 2026-11-29 03:28:23（`ps2_runtime.h` 変更で full rebuild。generated のみ変更なら 36 秒級）
-  - `r004_gen_diag53_run91_batch`: `exit:0`, elapsed `17分11秒`, tick `13200`, vsync `12606`
-- run91 の観測（確定）:
-  - `0x247150` の missing-target は消滅。apply は有効だった
-  - `[EeScheduler:missing-target]` は 1 件のみ: `pc=0x1fff80` / `branch_pc=0x280f30` / `ra=0x280f38` / `sp=0x1fefe40`。`missing-stop-limit=1` の停止 policy で正常終了（hang ではない）
-  - `[guest-branch:missing-target]` は `target=0x0` の return sentinel が 16 件（KI-20261126-08 相当・blocker ではない）
-  - `s4primary_hnd[0x68+0x0..0xc] = 0x2000d0 / 0x2000c0 / 0x1fffa0 / 0x1fff80`（4 件とも READ_OK）。`s4probe_obj[0x60]=0xffffffff` は READ_FAIL（OUT_OF_RANGE / OVERFLOW32）
-  - heap / callback stack の最終 margin: `docs/ai/reference/guest-heap-allocator-layout.md` §7
-- 現行 applied candidate set（audit PASS）: `runner_config/harvest/r004_candidates_diag49_53_applied.txt`
-  - `candidate_count=80` / `block_count=76` / `func_start_count=4` / 問題 0 / `verdict=PASS`
-- 次候補（apply 済み・diag54 build 中）:
-  - `0x1fff80` `REGISTER_BLOCK_ENTRY` / generated `ps2_recompiled_functions_part_008.cpp` / function range `0x1FAFF0-0x200220` / register slot `262110`（`sub_001FAFF0_0x1faff0`）。case と label は新規追加
-  - `0x29a324` / `0x29a354` `REGISTER_BLOCK_ENTRY` / range `0x29A268-0x29A370` / register slot `420039` / `420051`（`sub_0029A268_0x29a268`）。case・label は既存、register 行のみ追加
+  - diag53 build / run91: `0x247150` 通過、次 `0x1fff80`
+  - diag54 build / run92: `0x1fff80` 通過、次 `0x23f800`
+  - diag55 build / run93-95: `0x23f800` 通過、次 `0x24f790`
+  - diag56 build / run96: `0x24f790` 通過、次 `0x1fca30`
+- run96 完了確認（確定）:
+  - `r004_gen_diag56_run96_batch.status`: `exit:0`
+  - elapsed `13分4秒`、log `1,030,822` bytes @ 2026-11-29 05:52:49
+  - log tail: `scheduler-collect-complete reports=1 last_pc=0x1fca30` → `[run] exiting loop`
+  - heap / callback summary: `heapEnd=0x1fcb180` / `maxAllocEnd=0x1fcb180` / `callbackTop=0x1fd8000` / `minGap=0x10e80` / `allocFailCount=0` / `guardHits=0`
+  - `s4primary_obj[0x68]=0xab201c`、`s4primary_hnd[0x68+0x0..0xc]=0x24f790 / 0x24f680 / 0x1fc9e0 / 0x24f670`
+- run96 candidate（apply 済み・diag57 build 中）:
+  - `0x1fca30` `REGISTER_BLOCK_ENTRY` / function range `0x1FAFF0-0x200220` / `code_loc=True`
+  - generated `ps2_recompiled_functions_part_008.cpp`: `case 0x1fca30u: goto label_1fca30;` と `label_1fca30:` を追加
+  - register: `g_ps2RecompiledFunctionTable[258698] = sub_001FAFF0_0x1faff0; // 0x1fca30`
+  - raw audit PASS。selftest PASS
+- 現行 applied candidate set: `runner_config/harvest/r004_candidates_diag49_56_applied.txt`
+  - `candidate_count=83` / `block_count=79` / `func_start_count=4` / 問題 0 / `verdict=PASS`
+  - tracked snapshot audit も同条件で PASS
 - harvest は恒久ツールへ統合: `tools/r004/r004_harvest_run_targets.py`
   - 実行ログの `[EeScheduler:missing-target]`（`pc=`）と `[guest-branch:missing-target]`（`target=`）を抽出
   - `target=0x0` sentinel は既定除外（`--include-sentinel` で含める）
   - tracked snapshot（`runner_sources/generated`・`runner_sources/runner/register_functions.cpp`）へ照合して verdict を付与し、applier / audit が読む candidate 形式で出力
-- 安全 `$s4` harvest 修正は run91 で実測確認済み（`s4primary_*` READ_OK / `s4probe_*` READ_FAIL 識別が出力された）
+- 安全 `$s4` harvest 修正は run91 以降で実測確認済み（`s4primary_*` READ_OK / `s4probe_*` READ_FAIL 識別が出力された）
+- 决定論分離実験 `PS2X_GUEST_VIRTUAL_CLOCK` を scratch vendor へ追加済み。diag57 exe には候補 `0x1fca30` と virtual-clock env gate の両方が乗る。virtual-clock 実験は次 run で実施する。
 
 ## 次アクション
 
 ```text
-1. diag54 build 完了確認（exit:0・exe 更新日時とサイズ・ログ末尾）
-2. run92 を watch template 付きで起動（决定論試験時は PS2X_STATE_HASH=<interval> を追加）
-3. run92 で 0x1fff80 通過と次 blocker を r004_harvest_run_targets.py で harvest
-4. audit PASS 化 → snapshot / commit / push
+1. diag57 build 完了確認（exit:0・exe 更新日時とサイズ・ログ末尾）
+2. run97 を PS2X_STATE_HASH=100 で起動し、PS2X_GUEST_VIRTUAL_CLOCK なしの baseline として 0x1fca30 通過と次 blocker harvest を確認
+3. run98 は同一 diag57 exe で PS2X_GUEST_VIRTUAL_CLOCK=1 を付けて実行
+4. run97 と run98 の state hash を r011_state_hash_compare.py で比較し、壁時計由来 guest RAM 分岐の寄与を分離
 ```
 
 ## 次アクション用コマンド
@@ -94,10 +100,10 @@ commit 前に次を確認:
 - snapshot が `runner_config/harvest` を消していないか
 - 新恒久 helper が `tools/r004/pipeline` ではなく `tools/r004/` 直下か
 
-### 4) diag54 build
+### 4) diag57 build
 
 ```text
-pwsh -NoProfile -File "S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build.ps1" start r004_gen_diag54_build -Command "cmake --build scratch/build/PS2Recomp --config Release --target ps2EntryRunner" -Workdir "S:\Documents\Kilo_Commons\HokutoConvert" -OutputDir scratch
+pwsh -NoProfile -File "S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build.ps1" start r004_gen_diag57_build -Command "cmake --build scratch/build/PS2Recomp --config Release --target ps2EntryRunner" -Workdir "S:\Documents\Kilo_Commons\HokutoConvert" -OutputDir scratch
 ```
 
 完了条件:

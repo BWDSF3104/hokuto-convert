@@ -32,7 +32,7 @@ for p in sorted(gen_src.glob("ps2_recompiled_functions_part_*.cpp")):
 # 2) register_functions.cpp (dispatch table)
 shutil.copy2(VENDOR / r"ps2xRuntime\src\runner\register_functions.cpp", dest_runner / "register_functions.cpp")
 
-# 3) hand-edited vendor runtime instrumentation (13 tracked-modified files, mirror relative path)
+# 3) hand-edited vendor runtime instrumentation (15 tracked-modified files, mirror relative path)
 INSTRUMENT = [
     r"ps2xIOP\src\emulator\imports\iop_cdvd.cpp",
     r"ps2xRuntime\CMakeLists.txt",
@@ -40,7 +40,10 @@ INSTRUMENT = [
     r"ps2xRuntime\include\ps2_runtime.h",
     r"ps2xRuntime\src\lib\Kernel\EeScheduler.cpp",
     r"ps2xRuntime\src\lib\Kernel\Stubs\CD.cpp",
+    r"ps2xRuntime\src\lib\Kernel\Stubs\MemoryCard.cpp",
+    r"ps2xRuntime\src\lib\Kernel\Syscalls\Helpers\Runtime.h",
     r"ps2xRuntime\src\lib\Kernel\Syscalls\System.cpp",
+    r"ps2xRuntime\src\lib\ps2_vfs.cpp",
     r"ps2xRuntime\src\lib\gs\gs_cpu_backend.cpp",
     r"ps2xRuntime\src\lib\gs\ps2_gs_memory.cpp",
     r"ps2xRuntime\src\lib\ps2_memory.cpp",

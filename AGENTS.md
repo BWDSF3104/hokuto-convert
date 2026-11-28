@@ -12,7 +12,7 @@ PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉�
 2. 本ファイル §「重要事項（本ファイルへ直接記載する必須情報）」で現在の blocker・必須住所・禁止事項・実行コマンドを確認する
 3. 対象別の入口:
    - R010 heap blocker: 本ファイル §「R010 G1 blocker 調査の導線」→ `docs/ai/reference/guest-heap-allocator-layout.md`
-   - R004 dispatch candidate loop / 現在 blocker `0x247150`: 本ファイル §「R004 dispatch candidate loop 現在の計画」→ `docs/ai/reference/r004-dispatch-candidate-loop.md`
+   - R004 dispatch candidate loop / 現在 blocker `0x1fca30`: 本ファイル §「R004 dispatch candidate loop 現在の計画」→ `docs/ai/reference/r004-dispatch-candidate-loop.md`
    - PS2Recomp 環境の再構成・再ビルド・L1〜L3 再現: `docs/ai/reference/ps2recomp-scratch-environment.md`
    - Ghidra 解析（headless・スクリプト・MCP 判断）: `docs/ai/reference/ghidra-ee-environment.md`
    - 素材・アセット形式の実測値: `docs/RESEARCH_RESULTS.md` §5、`docs/ai/reference/hokuto-data-sources.md`
@@ -52,12 +52,13 @@ PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉�
 - 未解消のまま残る技術的根拠: ゲスト dlmalloc `malloc`（`0x119CB8`）と `sys_alloc`（`0x119A60`）が PS2Recomp の host stub（`ps2_stubs::malloc_r` / `ps2_stubs::malloc_extend_top`）へ差し替えられている事実。根拠: `docs/ai/reference/guest-heap-allocator-layout.md`・`docs/ai/decisions/2026-11-27-r010-malloc-stub-guest-heap-ceiling.md`。
 - **現行 blocker は R004 dispatch 側**（下記 §R004）。
 
-### R004 dispatch candidate loop 現在の計画（2026-11-28 更新）
+### R004 dispatch candidate loop 現在の計画（2026-11-29 run96 更新）
 
 - 現行 cycle: R004 scheduler dynamic dispatch の未登録 handler を候補化して登録し、blocker を進める実験。
-- `0x247150` は apply 済み（slot `335704`。raw candidate audit PASS。combined applied set `runner_config/harvest/r004_candidates_diag49_51_applied.txt` = `candidate_count=77` / `block_count=73` / `func_start_count=4` / verdict PASS）。commit `4704298`。
-- 次アクション 1〜4（apply / audit / snapshot+commit+push / `r004_gen_diag53_build`）は完了。`r004_gen_diag53_build` は exit:0（28分32秒。exe 更新 2026-11-29 3:28:23）。
-- 次アクション 5（run91）は実行中。観測済み: `0x247150` の missing-target は消え、`vsync=11523` まで進行。残る missing-target は `target=0x0` の return sentinel（KI-20261126-08 相当で blocker ではない）。次候補は run91 終了時の `s4primary` / `s4probe` harvest から出す。
+- 通過済み blocker: `0x247150`, `0x1fff80`, `0x23f800`, `0x24f790`。combined applied set `runner_config/harvest/r004_candidates_diag49_56_applied.txt` = `candidate_count=83` / `block_count=79` / `func_start_count=4` / verdict PASS。
+- 現行 blocker `0x1fca30` は apply 済み（generated part_008 の `case 0x1fca30u` / `label_1fca30`、register slot `258698`。raw candidate audit PASS。combined audit PASS。tracked snapshot audit PASS）。diag57 build 中。
+- run96 完了確認: `exit:0` / elapsed `13分4秒` / log `1,030,822` bytes @ 2026-11-29 05:52:49 / `last_pc=0x1fca30` / heap summary: `heapEnd=0x1fcb180` / `callbackTop=0x1fd8000` / `minGap=0x10e80` / `allocFailCount=0` / `guardHits=0`。
+- 次: diag57 完了後に run97 baseline（`PS2X_STATE_HASH=100`、`PS2X_GUEST_VIRTUAL_CLOCK` 無し）→ run98 同一 exe で `PS2X_GUEST_VIRTUAL_CLOCK=1` A/B → `tools/analysis/r011_state_hash_compare.py` 比較。
 - 恒久手順の正典: `docs/ai/reference/r004-dispatch-candidate-loop.md`
 - Snapshot 正典 rule: `docs/ai/rules/r004-snapshot-canonical-source-rule.md`
 - Runner watch 正典 rule: `docs/ai/rules/pcsx2-cpu-only-and-build-monitoring.md`。次回以降の runner watch JSON は `progress.stallSeconds:null` と `logStallSeconds:300` を既定で含める。
