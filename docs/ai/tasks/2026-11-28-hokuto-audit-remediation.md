@@ -302,6 +302,26 @@ P2：再現性・開発基盤・資料の整合性
 - 静的棚卸しを `docs/RECOMPATIBILITY.md` §「決定論性: 実時間・乱数・スレッドの実装棚卸し」へ恒久化（確定/未確定分離）。壁時計が guest 可視値になる 5 経路、scheduler の host 壁時計依存（late-vblank 再アンカー分岐を含む）、`ps2_stubs::rand` の host static state、SaveState/LoadState 不在を記録。
 - 測定手段として `[r011:state-hash]` を scratch vendor `EeScheduler.cpp` へ追加（env `PS2X_STATE_HASH=<interval>`、未設定時は無負荷）。diag54 build に含まれ **ビルド成功**（exit:0・exe 更新 2026-11-29 4:05:56）。run 間比較の実測は run92 以降。
 - 未解決: IOP / GS / DMA / host static はハッシュ対象外。状態保存機構の設計未着手（Phase 08 前必須）。
+- **D2 相当の初測定金利（2026-11-29 暫定・run94 / run95 実行中の途中比較）**: 同一 exe（diag55）・同一 ELF・入力なしの 3 run を `[r011:state-hash]` で比較 → **NON_DETERMINISTIC**。
+
+```text
+run=run93 hashes=126 vblank_range=100..12600
+run=run94 hashes=83  vblank_range=100..8300
+run=run95 hashes=82  vblank_range=100..8200
+common_vblanks=82
+identical_fields=['heapEnd']
+FIRST_DIFF ram   vblank=100  run93=0x3dfc05e92559c564 / run94=0x276345c9ef648cf5 / run95=0x276345c9ef648cf5
+FIRST_DIFF ctx   vblank=100  run93=0x59110a925cf3d320 / run94=0xb9be3171e0af9d47 / run95=0xb9be3171e0af9d47
+FIRST_DIFF sched vblank=100  run93=0x5c3d66f1da0da404 / run94=0x32a05d68e1ad4233 / run95=0x32a05d68e1ad4233
+FIRST_DIFF eeCycle vblank=2600 run93=12779777400 / run94=12779777416 / run95=12779777400
+verdict=NON_DETERMINISTIC
+```
+
+- 観測の読み取り（確定）: `heapEnd` は一致。guest RAM・実行中コンテキスト・kernel 構造は **vblank 100 時点から一致しない**。EE cycle 累計も vblank 2600 で 16 cycle 差。
+- 現時点の解釈（未確定・要追加実験）: run93 は単独実行、run94 / run95 は同時起動（CPU 競合下）で、run94 と run95 は vblank 100 で同一値。競合条件が同一の run 同士は一致し、単独 run とは異なる
+ → host 速度依存（`EeScheduler` の wall clock pacing / late-vblank 再アンカー）が主因の可能性。壁時計由来の guest 可視値（`std::time` / file mtime）寄与の有無は未分離。
+- 追加実験計画: diag56 exe で **単独実行を直列に 2 回**（run96 / run97）走かせて比較し、単独 run 同士でも分岐するなら時刻・host static 由来、一致するなら host 速度由来と切り分ける。分岐が確定したら 1 MB 単位 region hash を出して分岐住所を特定する手順を追加する。
+
 
 ### P0-3 stub 誤分類監査
 

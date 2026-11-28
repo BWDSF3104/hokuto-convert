@@ -132,6 +132,24 @@ guest から読める値（syscall 戻り値・stat 構造体・CD の現在時�
 
 ### 7. 未確定・次に必要な測定
 
+### 7A. state hash による run 間比較（2026-11-29 初計測）
+
+同一 exe（diag55）・同一 ELF・入力なしの 3 run を `[r011:state-hash]` で比較した結果 **一致せず**。
+
+| 比較対象 | 条件 | vblank 100 時点 |
+|---|---|---|
+| run93 | 単独実行 | `ram=0x3dfc05e92559c564`・`ctx=0x59110a925cf3d320`・`sched=0x5c3d66f1da0da404` |
+| run94 / run95 | 同時起動（CPU 競合） | 両者同一: `ram=0x276345c9ef648cf5`・`ctx=0xb9be3171e0af9d47`・`sched=0x32a05d68e1ad4233` |
+
+- `heapEnd` は全 run 一致。`eeCycle` は vblank 100 では一致し、vblank 2600 で 16 cycle 差。
+- 競合条件が同じ run 同士は一致し、単独 run とは異なる → host 速度（`EeScheduler` の wall clock pacing・late-vblank 再アンカー）が guest 状態の分岐を作っている疑いが強い。壁時計由来の guest 可測値（`std::time`・file mtime）の寄与は未分離。
+- 比較コマンド: `python tools/analysis/r011_state_hash_compare.py scratch\r004_gen_diag55_run93_batch.log scratch\r004_gen_diag55_run94_batch.log scratch\r004_gen_diag55_run95_batch.log`
+- 切り分け実験（未実施）: 同一 exe の単独実行を直列 2 回走かせて比較。一致すれば host 速度由来、分歧すれば時刻・host static 由来。分岐が確定したら 1 MB 単位 region hash で分岐住所を特定する。
+
+**現時点の結論（確定）: 同一マシン内の別プロセス実行（D2 のローカル部分）で状態ハッシュ不一致を観測した。D1（同一プロセス内 3 回）は実行状態の reset 機構が不在で実施不能。§1・§2・§3 の壁時計・host static 経路を塞がない限りロールバック対戦は成立しない。**
+
+### 7B. 次に必要な測定
+
 1. 同一 exe・同一入力の 3 回実行で `[r011:state-hash]` が全一致するか（D1・D2 の実測）。比較は `python tools/analysis/r011_state_hash_compare.py <run1.log> <run2.log> <run3.log>`（vblank 単位で `eeCycle` / `heapEnd` / `ram` / `ctx` / `sched` を突き合わせ、最初にズレた成分と vblank を返す）。一致しない場合、どの vblank で分岐するか（=`§2` の host 時計影響の実測）を特定する。
 2. `PS2X_ENABLE_AGRESSIVE_LOGS=OFF` / 診断無効ビルドとの実行順比較（診断負荷が順序を変えるか）。
 3. 保存機構不在（§5）を前提に、Phase 08 用の状態保存方式（guest RAM + host static 一覧）を設計する。

@@ -38,7 +38,7 @@ def load(path: Path):
 def main():
     if len(sys.argv) < 3:
         raise SystemExit("usage: r011_state_hash_compare.py <run1.log> <run2.log> [...]")
-    runs = {p.name: load(Path(p)) for p in sys.argv[1:]}
+    runs = {Path(p).name: load(Path(p)) for p in sys.argv[1:]}
     for name, data in runs.items():
         print(f"run={name} hashes={len(data)} vblank_range={min(data) if data else '-'}..{max(data) if data else '-'}")
 
