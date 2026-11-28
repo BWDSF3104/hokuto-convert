@@ -1053,6 +1053,8 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - scratch source 復帰: `ps2_runtime.cpp` から `<fstream>`、`PS2X_RUNNER_METRICS`、`PS2X_RUNNER_STATUS_FILE`、global `g_r004BlackFrames` 群、`[r004:metrics]`、sidecar file write を削除し、`[r004:request-state]` を `PS2X_CALLBACK_STACK_DIAG` gate 下の run80 型へ戻した。dynamic entry diagnostic target として `0x1433e0` を dispatch-entry / dispatch-tick / scheduler-exec / request-state 対象へ追加。
 - run82 準備: 新 missing target `0x1433e0` は `sub_001433A0_0x1433a0` 内 `0x1433e0` block 入口。`g_ps2RecompiledFunctionTable[68854] = sub_001433A0_0x1433a0; // 0x1433e0`、generated `case 0x1433e0u: goto label_1433e0;`、`label_1433e0:` を追加。差分は `scratch\r004_gen_diag40_vendor.diff` と `scratch\r004_gen_diag40_generated.diff`。監視宣言は `scratch\r004_gen_diag40_run82_1433e0.watch.json` で JSON parse OK。
 - run82 build: `r004_gen_diag40_build` pid `15576`、log `scratch\r004_gen_diag40_build.log`、status `scratch\r004_gen_diag40_build.status`。split incremental build として実行中。完了後は runner を `r004_gen_diag40_run82_1433e0` として `PS2X_CALLBACK_STACK_DIAG=1`, `PS2X_PERF_LOG=1`, `PS2X_GS_STATS=1` で起動し、sidecar 無しで watch JSON による正常監視に戻す。
+- `sub_001433A0_0x1433a0` の dispatch targets 抽出: `scratch\r004_sub_1433A0_targets.txt`。`0x1201a0`, `0x25ff60`, `0x147660`, `0x147e10`, `0x1b2550`, `0x1b1c50`, `0x143480` の 7 unique target はすべて register 済み。
+- `sub_001430B0` 内の `0x143208` indirect call 前にある handler table base `0x2C92F0` を dump。結果は `scratch\r004_handler_table_2c92f0.txt`。非 zero handler 13 件は `0x1443b0`, `0x143e10`, `0x143c60`, `0x143a00`, `0x143960`, `0x143860`, `0x143780`, `0x1436a0`, `0x1435c0`, `0x1434d0`, `0x1433e0`, `0x143300`, `0x143260` で、run82 時点で register 済み。
 
 ## 完了時 Memory Bank 操作
 
