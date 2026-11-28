@@ -15,6 +15,7 @@ R004 で scheduler / dynamic dispatch が呼ぶ未登録 handler を、実行観
   - diag55 build / run93-95: `0x23f800` 通過、次 `0x24f790`
   - diag56 build / run96: `0x24f790` 通過、次 `0x1fca30`
   - diag57 build / run97-100: `0x1fca30` 通過、次 `0x1e2ad0`。決定論 4 run（baseline / virtual の同一 env 反復）実施
+  - diag58 build / run101: `0x1e2ad0` 通過、次 `0x23a330`
 - run96 完了確認（確定）:
   - `r004_gen_diag56_run96_batch.status`: `exit:0`
   - elapsed `13分4秒`、log `1,030,822` bytes @ 2026-11-29 05:52:49
@@ -31,8 +32,13 @@ R004 で scheduler / dynamic dispatch が呼ぶ未登録 handler を、実行観
   - generated `ps2_recompiled_functions_part_007.cpp`: `case 0x1e2ad0u: goto label_1e2ad0;` と `label_1e2ad0:` を追加
   - register: `g_ps2RecompiledFunctionTable[232114] = sub_001E20C0_0x1e20c0; // 0x1e2ad0`
   - raw audit PASS（run97 candidate・run100 candidate）
-- 現行 applied candidate set: `runner_config/harvest/r004_candidates_diag49_57_applied.txt`
-  - `candidate_count=84` / `block_count=80` / `func_start_count=4` / 問題 0 / `verdict=PASS`
+- run101 candidate（apply 済み・diag59 build 中）:
+  - `0x23a330` `REGISTER_BLOCK_ENTRY` / function range `0x239440-0x23A860` / `code_loc=True`
+  - generated `ps2_recompiled_functions_part_010.cpp`: `case 0x23a330u: goto label_23a330;` と `label_23a330:` を追加
+  - register: `g_ps2RecompiledFunctionTable[321738] = sub_00239440_0x239440; // 0x23a330`
+  - raw audit PASS
+- 現行 applied candidate set: `runner_config/harvest/r004_candidates_diag49_58_applied.txt`
+  - `candidate_count=85` / `block_count=81` / `func_start_count=4` / 問題 0 / `verdict=PASS`
   - tracked snapshot audit も同条件で PASS
 - harvest は恒久ツールへ統合: `tools/r004/r004_harvest_run_targets.py`
   - 実行ログの `[EeScheduler:missing-target]`（`pc=`）と `[guest-branch:missing-target]`（`target=`）を抽出
@@ -44,8 +50,8 @@ R004 で scheduler / dynamic dispatch が呼ぶ未登録 handler を、実行観
 ## 次アクション
 
 ```text
-1. diag58 build 完了確認（exit:0・exe 更新日時とサイズ・ログ末尾）
-2. run101 baseline（同一 exe、PS2X_STATE_HASH=100、PS2X_GUEST_VIRTUAL_CLOCK 無し）で 0x1e2ad0 通過と次 blocker harvest
+1. diag59 build 完了確認（exit:0・exe 更新日時とサイズ・ログ末尾）
+2. run102 baseline（同一 exe、PS2X_STATE_HASH=100、PS2X_GUEST_VIRTUAL_CLOCK 無し）で 0x23a330 通過と次 blocker harvest
 3. 决定論性側は virtual-clock だけが無効と確定したため、scheduler host-clock 固定・無効化 env を separate 実験として設計する
 4. 実験・build・run の完了確認後に commit / push へ進む
 ```
