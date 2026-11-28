@@ -63,6 +63,7 @@
 - `scratch\ps2recomp_out_skip\ps2_recompiled_functions.cpp` の `sub_0029A1C0_0x29a1c0` は `$v0 = 0x360000 + 0xA48 = 0x360A48` を起点に、40 件分の stride `0x334` table entry の先頭 12 bytes を zero 初期化し、`0x2E7108 = 1` を書く。
 - 現行 scratch generated では `scePad2Init_0x29a1c0` として `ps2_stubs::scePad2Init` へ置換されている可能性がある。この code pattern は pad socket init より request table init に整合する。
 - 置換実験では `sub_0029A3C8` / `sub_0029A4A0` / `sub_0029A570` だけでなく、同じ request table helper cluster (`sub_0029A070`, `sub_0029A198`, `sub_0029A1C0`, `sub_0029A790`, `sub_0029A808`, `sub_0029A990`) の classification を docs/static で確認する必要がある。
+- 2026-11-28 cluster dry-run: 現行 generated の `sub_0029A1C0` から `sub_0029A6B0` 直前まで 58 行が `scePad2Init` / `scePad2End` / `scePad2CreateSocket` / `scePad2DeleteSocket` / `scePad2Read` / `scePad2GetButtonProfile` / `scePad2GetState` へ置換されている。skip 版の同一境界は 1644 行の request table cluster。置換には current の `scePad2End_0x29a200` を消すため register table `419966` を `sub_0029A1C0_0x29a1c0; // 0x29a200` へ変更する必要がある。記録: `scratch\r004_request_stub_cluster_replacement_plan.txt`。
 
 ## 次の検証
 
