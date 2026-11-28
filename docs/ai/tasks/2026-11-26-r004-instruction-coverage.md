@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（run88 object-table候補一括回収・scheduler限定自動停止検証中）
+**Status**: 進行中（diag50 batch run89成功・diag51 s4 harvest build完了・run90起動）
 **Date**: 2026-11-26
-**Next Action**: run88 の scheduler blocker 検出と s1tbl 候補を一括回収し、ELF/生成照合後に一括登録（diag49）
+**Next Action**: run90のbg-build-notify待ち→new blocker/s4 harvest候補をvalidation/audit/batch登録しcommit push
 
 ## 意図 / 背景
 
