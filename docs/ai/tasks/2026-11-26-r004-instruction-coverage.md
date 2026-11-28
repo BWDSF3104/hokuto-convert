@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（run83 247330 new missing・run84 247330 build）
+**Status**: 進行中（run84 247330 build retry）
 **Date**: 2026-11-26
-**Next Action**: diag42 build 完了確認後 run84 runner で 0x247330 実行と次の missing target を解析
+**Next Action**: diag42 retry 完了確認後 run84 runner で 0x247330 実行と次の missing target を解析
 
 ## 意図 / 背景
 
@@ -1068,6 +1068,7 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - run83 解析: canonical stop で launcher pid `5100` 停止、残 child `ps2EntryRunner.exe` pid `9520` を `Stop-Process` 停止。最終 log summary は `max_tick=21960`, `scheduler_missing_targets=1`, last `[run:tick]` `pc=0x247330`。new missing target は `[EeScheduler:missing-target] thread=1 entry=0x100008 pc=0x247330 branch_pc=0x2816d0 ra=0x2816d8 ... sp[52]=0x23cbb0 ...`。`0x23cbb0` 登録後は同じ `0x2816d0` 付近の indirect handler table が別の target `0x247330` を選んだ。run82 baseline 相当として `scratch\r004_gen_diag41_run83_23cbb0_baseline.ps2EntryRunner.exe` を保全。
 - `progress-stalled progress=1080` / `progress=7925` は `[perf] last_black(tick=...)` の `tick` を progress として拾った結果であり、実際の `[run:tick]` は 21960 まで進行していた。監視方式そのものは変更しない。run83 監視補助として `scratch\r004_gen_diag41_run83_23cbb0_partial_summary.txt` と `scratch\r004_gen_diag41_run83_23cbb0_summary.txt` を生成。
 - run84 準備: target `0x247330` は generated part_011 の `sub_002464A0_0x2464a0` 内にある。`register_functions.cpp` に `g_ps2RecompiledFunctionTable[335050] = sub_002464A0_0x2464a0; // 0x247330` を追加し、`ps2_recompiled_functions_part_011.cpp` の dispatch switch に `case 0x247330u: goto label_247330;` を追加。diagnostic lists にも `0x247330` を追加。combined `scratch\r004_gen_diag42_combined_generated.cpp`、diffs `scratch\r004_gen_diag42_vendor.diff` / `scratch\r004_gen_diag42_generated.diff`。`validate_kilo_jsonc.cmd scratch\r004_gen_diag42_run84_247330.watch.json` parse OK。`r004_gen_diag42_build` pid `7308` で split incremental build 起動済み。
+- run84 build retry: 初回 `r004_gen_diag42_build` pid `7308` は `exit:1`。エラーは `ps2_recompiled_functions_part_011.cpp(40159,30): error C2094: ラベル 'label_247330' は定義されていません。`。`label_247330:` を target instruction 直前に追加し、combined/diff を再生成。retry `r004_gen_diag42_build` pid `2508` 起動済み。成果物は retry 完了まで未更新扱い。
 - ユーザー目視更新: 停止操作後も同じ demo transition 付近で black out が見えていた。run81 残存 child 停止後は `ps2EntryRunner.exe` は 0 件。black 原因解析は run82 build 完了後、正常監視で得られる logs / watch notifications で行う。
 
 ## 完了時 Memory Bank 操作
