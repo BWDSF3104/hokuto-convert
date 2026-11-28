@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（demo transition black・run82 0x1433e0 build retry・runner lock解消）
+**Status**: 進行中（run82 0x1433e0 runner・正常監視方式復帰）
 **Date**: 2026-11-26
-**Next Action**: run82 build完了後、background_build.watch.json 正常監視で 0x1433e0 実行と demo transition black/request-state を確認
+**Next Action**: run82 runner log / watch notifications から demo transition black と new missing target を解析
 
 ## 意図 / 背景
 
@@ -1056,6 +1056,8 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - `sub_001433A0_0x1433a0` の dispatch targets 抽出: `scratch\r004_sub_1433A0_targets.txt`。`0x1201a0`, `0x25ff60`, `0x147660`, `0x147e10`, `0x1b2550`, `0x1b1c50`, `0x143480` の 7 unique target はすべて register 済み。
 - `sub_001430B0` 内の `0x143208` indirect call 前にある handler table base `0x2C92F0` を dump。結果は `scratch\r004_handler_table_2c92f0.txt`。非 zero handler 13 件は `0x1443b0`, `0x143e10`, `0x143c60`, `0x143a00`, `0x143960`, `0x143860`, `0x143780`, `0x1436a0`, `0x1435c0`, `0x1434d0`, `0x1433e0`, `0x143300`, `0x143260` で、run82 時点で register 済み。
 - `r004_gen_diag40_build` 初回失敗原因: 停止済みのはずの run81 runner の child `ps2EntryRunner.exe` pid `4960` が生存し、link 出力ファイルを lock していた。build log 末尾は `LNK1104: ... ps2EntryRunner.exe を開くことができません`。source compile 自体は `EeScheduler.cpp`, `ps2_runtime.cpp`, `ps2_recompiled_functions_part_002.cpp` まで進み、link だけ失敗。残存 child を `Stop-Process -Id 4960 -Force` で停止し、同一 build name で retry した。
+- `r004_gen_diag40_build` retry 完了確認: status `exit:0`, elapsed `30秒`。log 末尾は `ps2EntryRunner.vcxproj -> ...ps2EntryRunner.exe`。warning は `LNK4006` CloseWindow/ShowCursor と `LNK4088` /FORCE 生成警告。成果物 `scratch\build\PS2Recomp\ps2xRuntime\Release\ps2EntryRunner.exe` は size `56361984`, LastWriteTime `2026/11/28 17:31:34`。
+- run82 起動: `r004_gen_diag40_run82_1433e0` pid `5144`、log `scratch\r004_gen_diag40_run82_1433e0.log`、status `scratch\r004_gen_diag40_run82_1433e0.status`、watch `scratch\r004_gen_diag40_run82_1433e0.watch.json`。env は `PS2X_CALLBACK_STACK_DIAG=1`, `PS2X_PERF_LOG=1`, `PS2X_GS_STATS=1` のみ。sidecar status file / metrics log / 独自 Python watcher は不使用。
 - ユーザー目視更新: 停止操作後も同じ demo transition 付近で black out が見えていた。run81 残存 child 停止後は `ps2EntryRunner.exe` は 0 件。black 原因解析は run82 build 完了後、正常監視で得られる logs / watch notifications で行う。
 
 ## 完了時 Memory Bank 操作
