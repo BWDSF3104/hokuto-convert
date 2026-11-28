@@ -58,7 +58,7 @@ PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉�
 - 通過済み blocker: `0x247150`, `0x1fff80`, `0x23f800`, `0x24f790`。combined applied set `runner_config/harvest/r004_candidates_diag49_56_applied.txt` = `candidate_count=83` / `block_count=79` / `func_start_count=4` / verdict PASS。
 - 現行 blocker `0x1fca30` は apply 済み（generated part_008 の `case 0x1fca30u` / `label_1fca30`、register slot `258698`。raw candidate audit PASS。combined audit PASS。tracked snapshot audit PASS）。diag57 build 完了（exe 56,468,480 bytes @ 2026-11-29 06:03:46）。
 - run96 完了確認: `exit:0` / elapsed `13分4秒` / log `1,030,822` bytes @ 2026-11-29 05:52:49 / `last_pc=0x1fca30` / heap summary: `heapEnd=0x1fcb180` / `callbackTop=0x1fd8000` / `minGap=0x10e80` / `allocFailCount=0` / `guardHits=0`。
-- diag57 determinism runs: run97 baseline / run98 virtual / run99 baseline repeat / run100 virtual repeat 完了。同一 env 反復（run97 vs run99、run98 vs run100）で `ram` / `ctx` / `sched` が vblank100分歧。virtual-clock 単独では决定論性を回復しない。R004 は `0x1e2ad0` apply を進め、决定論性側は scheduler host-clock 固定実験を次候補として扱う。
+- diag57 determinism runs: run97 baseline / run98 virtual / run99 baseline repeat / run100 virtual repeat 完了。同一 env 反復（run97 vs run99、run98 vs run100）で `ram` / `ctx` / `sched` が vblank100分歧。virtual-clock 単独では决定論性を回復しない。R004 は `0x1e2ad0` apply / audit / snapshot 完了、diag58 build 完了、run101 baseline 実行中。决定論性側は scheduler host-clock 固定実験を次候補として扱う。
 - 恒久手順の正典: `docs/ai/reference/r004-dispatch-candidate-loop.md`
 - Snapshot 正典 rule: `docs/ai/rules/r004-snapshot-canonical-source-rule.md`
 - Runner watch 正典 rule: `docs/ai/rules/pcsx2-cpu-only-and-build-monitoring.md`。次回以降の runner watch JSON は `progress.stallSeconds:null` と `logStallSeconds:300` を既定で含める。
