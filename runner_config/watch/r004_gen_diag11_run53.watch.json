@@ -1,0 +1,20 @@
+{
+  "preset": "ps2tick",
+  "progress": {
+    "target": 30000
+  },
+  "patterns": [
+    {
+      "label": "dispatch-entry-145750",
+      "regex": "\\[r004:dispatch-entry\\] target=0x145750"
+    },
+    {
+      "label": "dispatch-entry-2a46b0",
+      "regex": "\\[r004:dispatch-entry\\] target=0x2a46b0"
+    },
+    {
+      "label": "scheduler-missing-target",
+      "regex": "\\[EeScheduler:missing-target\\]"
+    }
+  ]
+}

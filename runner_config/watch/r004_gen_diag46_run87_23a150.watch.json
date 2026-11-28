@@ -1,0 +1,48 @@
+{
+  "preset": "ps2tick",
+  "progress": {
+    "target": 30000
+  },
+  "patterns": [
+    {
+      "label": "perf",
+      "regex": "\\[perf\\]"
+    },
+    {
+      "label": "gsstats-time",
+      "regex": "\\[gsstats\\] gs-thread time"
+    },
+    {
+      "label": "r004-diag",
+      "regex": "\\[r004:diag\\]"
+    },
+    {
+      "label": "scheduler-missing-target",
+      "regex": "\\[EeScheduler:missing-target\\]"
+    },
+    {
+      "label": "dispatch-entry-23a150",
+      "regex": "\\[r004:dispatch-entry\\] target=0x23a150"
+    },
+    {
+      "label": "scheduler-exec-23a150",
+      "regex": "\\[r004:scheduler-exec\\] pc=0x23a150"
+    },
+    {
+      "label": "dispatch-entry-23a2d0",
+      "regex": "\\[r004:dispatch-entry\\] target=0x23a2d0"
+    },
+    {
+      "label": "scheduler-exec-23a2d0",
+      "regex": "\\[r004:scheduler-exec\\] pc=0x23a2d0"
+    },
+    {
+      "label": "dispatch-entry-29a5b0",
+      "regex": "\\[r004:dispatch-entry\\] target=0x29a5b0"
+    },
+    {
+      "label": "stack-overflow",
+      "regex": "STATUS_STACK_OVERFLOW|0xc00000fd"
+    }
+  ]
+}

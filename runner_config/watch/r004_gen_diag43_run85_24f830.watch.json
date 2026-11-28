@@ -1,0 +1,76 @@
+{
+  "preset": "ps2tick",
+  "progress": {
+    "target": 30000
+  },
+  "patterns": [
+    {
+      "label": "perf",
+      "regex": "\\[perf\\]"
+    },
+    {
+      "label": "gsstats-time",
+      "regex": "\\[gsstats\\] gs-thread time"
+    },
+    {
+      "label": "request-state",
+      "regex": "\\[r004:request-state\\]"
+    },
+    {
+      "label": "dispatch-entry-24f830",
+      "regex": "\\[r004:dispatch-entry\\] target=0x24f830"
+    },
+    {
+      "label": "scheduler-exec-24f830",
+      "regex": "\\[r004:scheduler-exec\\] pc=0x24f830"
+    },
+    {
+      "label": "dispatch-entry-247330",
+      "regex": "\\[r004:dispatch-entry\\] target=0x247330"
+    },
+    {
+      "label": "scheduler-exec-247330",
+      "regex": "\\[r004:scheduler-exec\\] pc=0x247330"
+    },
+    {
+      "label": "dispatch-entry-23cbb0",
+      "regex": "\\[r004:dispatch-entry\\] target=0x23cbb0"
+    },
+    {
+      "label": "scheduler-exec-23cbb0",
+      "regex": "\\[r004:scheduler-exec\\] pc=0x23cbb0"
+    },
+    {
+      "label": "dispatch-entry-1433e0",
+      "regex": "\\[r004:dispatch-entry\\] target=0x1433e0"
+    },
+    {
+      "label": "scheduler-exec-1433e0",
+      "regex": "\\[r004:scheduler-exec\\] pc=0x1433e0"
+    },
+    {
+      "label": "dispatch-entry-29a5b0",
+      "regex": "\\[r004:dispatch-entry\\] target=0x29a5b0"
+    },
+    {
+      "label": "dispatch-entry-2a4670",
+      "regex": "\\[r004:dispatch-entry\\] target=0x2a4670"
+    },
+    {
+      "label": "scheduler-missing-target",
+      "regex": "\\[EeScheduler:missing-target\\]"
+    },
+    {
+      "label": "r010-walk",
+      "regex": "\\[r010:walk\\]"
+    },
+    {
+      "label": "r010-heap-fail",
+      "regex": "alloc_fails|heap-guard|alloc-fail"
+    },
+    {
+      "label": "stack-overflow",
+      "regex": "STATUS_STACK_OVERFLOW|0xc00000fd"
+    }
+  ]
+}

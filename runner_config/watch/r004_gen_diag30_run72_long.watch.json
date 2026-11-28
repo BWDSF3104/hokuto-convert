@@ -1,0 +1,40 @@
+{
+  "preset": "ps2tick",
+  "progress": {
+    "target": 100000
+  },
+  "patterns": [
+    {
+      "label": "perf",
+      "regex": "\\[perf\\]"
+    },
+    {
+      "label": "gsstats-time",
+      "regex": "\\[gsstats\\] gs-thread time"
+    },
+    {
+      "label": "dispatch-entry-286a90",
+      "regex": "\\[r004:dispatch-entry\\] target=0x286a90"
+    },
+    {
+      "label": "scheduler-exec-286a90",
+      "regex": "\\[r004:scheduler-exec\\] pc=0x286a90"
+    },
+    {
+      "label": "dispatch-entry-286d00",
+      "regex": "\\[r004:dispatch-entry\\] target=0x286d00"
+    },
+    {
+      "label": "scheduler-exec-286d00",
+      "regex": "\\[r004:scheduler-exec\\] pc=0x286d00"
+    },
+    {
+      "label": "scheduler-missing-target",
+      "regex": "\\[EeScheduler:missing-target\\]"
+    },
+    {
+      "label": "r010-heap-fail",
+      "regex": "alloc_fails|heap-guard|alloc-fail"
+    }
+  ]
+}

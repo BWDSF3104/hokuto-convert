@@ -1,0 +1,88 @@
+{
+  "preset": "ps2tick",
+  "progress": {
+    "target": 30000
+  },
+  "patterns": [
+    {
+      "label": "dispatch-depth-32",
+      "regex": "\\[r004:dispatch-depth\\] max=32"
+    },
+    {
+      "label": "dispatch-entry-15db30",
+      "regex": "\\[r004:dispatch-entry\\] target=0x15db30"
+    },
+    {
+      "label": "scheduler-exec-15db30",
+      "regex": "\\[r004:scheduler-exec\\] pc=0x15db30"
+    },
+    {
+      "label": "dispatch-entry-2835f0",
+      "regex": "\\[r004:dispatch-entry\\] target=0x2835f0"
+    },
+    {
+      "label": "dispatch-entry-143a00",
+      "regex": "\\[r004:dispatch-entry\\] target=0x143a00"
+    },
+    {
+      "label": "dispatch-entry-143c60",
+      "regex": "\\[r004:dispatch-entry\\] target=0x143c60"
+    },
+    {
+      "label": "dispatch-entry-283950",
+      "regex": "\\[r004:dispatch-entry\\] target=0x283950"
+    },
+    {
+      "label": "dispatch-entry-2a45f0",
+      "regex": "\\[r004:dispatch-entry\\] target=0x2a45f0"
+    },
+    {
+      "label": "dispatch-entry-29fea0",
+      "regex": "\\[r004:dispatch-entry\\] target=0x29fea0"
+    },
+    {
+      "label": "dispatch-entry-2a4670",
+      "regex": "\\[r004:dispatch-entry\\] target=0x2a4670"
+    },
+    {
+      "label": "dispatch-entry-1451b0",
+      "regex": "\\[r004:dispatch-entry\\] target=0x1451b0"
+    },
+    {
+      "label": "dispatch-entry-144f50",
+      "regex": "\\[r004:dispatch-entry\\] target=0x144f50"
+    },
+    {
+      "label": "dispatch-entry-145550",
+      "regex": "\\[r004:dispatch-entry\\] target=0x145550"
+    },
+    {
+      "label": "dispatch-entry-145750",
+      "regex": "\\[r004:dispatch-entry\\] target=0x145750"
+    },
+    {
+      "label": "dispatch-entry-2a46b0",
+      "regex": "\\[r004:dispatch-entry\\] target=0x2a46b0"
+    },
+    {
+      "label": "dispatch-state1",
+      "regex": "\\[r004:dispatch-entry\\] target=0x2a46b0.*\\+8=0x1"
+    },
+    {
+      "label": "dispatch-state3",
+      "regex": "\\[r004:dispatch-entry\\] target=0x2a46b0.*\\+8=0x3"
+    },
+    {
+      "label": "dispatch-state4",
+      "regex": "\\[r004:dispatch-entry\\] target=0x2a46b0.*\\+8=0x4"
+    },
+    {
+      "label": "scheduler-missing-target",
+      "regex": "\\[EeScheduler:missing-target\\]"
+    },
+    {
+      "label": "return-target-zero",
+      "regex": "Return target=0x0"
+    }
+  ]
+}

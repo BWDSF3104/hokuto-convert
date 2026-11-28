@@ -1,0 +1,79 @@
+table_handler_pointers_total=84
+zero=12
+nonzero=72
+registered=28
+missing=44
+missing:
+  index=0 +0=0x0028c180
+  index=0 +4=0x0028b7e0
+  index=0 +8=0x0028c140
+  index=1 +8=0x00288b90
+  index=6 +0=0x0028b470
+  index=6 +4=0x0028a6f0
+  index=6 +8=0x0028a620
+  index=7 +4=0x00281ef0
+  index=7 +8=0x00281d20
+  index=9 +0=0x00283250
+  index=9 +4=0x00282e50
+  index=9 +8=0x00282cc0
+  index=11 +4=0x00287fb0
+  index=12 +0=0x00285280
+  index=12 +8=0x002850d0
+  index=15 +0=0x00284ba0
+  index=15 +4=0x00284510
+  index=15 +8=0x00284340
+  index=16 +0=0x00282b30
+  index=16 +4=0x00282ac0
+  index=16 +8=0x00282a00
+  index=17 +0=0x00286070
+  index=17 +4=0x00285c80
+  index=17 +8=0x00285b60
+  index=18 +0=0x00287960
+  index=18 +8=0x00287790
+  index=19 +0=0x00285930
+  index=19 +4=0x002856c0
+  index=19 +8=0x002855b0
+  index=20 +0=0x002827c0
+  index=20 +4=0x00282680
+  index=20 +8=0x00282590
+  index=22 +0=0x002a49f0
+  index=22 +8=0x002a48a0
+  index=23 +4=0x002a4320
+  index=23 +8=0x002a4270
+  index=24 +0=0x002a9bc0
+  index=24 +8=0x002a9860
+  index=25 +0=0x002ac430
+  index=25 +8=0x002ac2c0
+  index=26 +4=0x002bdb10
+  index=26 +8=0x002bd9d0
+  index=27 +0=0x002c4840
+  index=27 +4=0x002c4800
+registered:
+  index=1 +0=0x00288f00
+  index=1 +4=0x00288850
+  index=7 +0=0x002822d0
+  index=8 +0=0x00287010
+  index=8 +4=0x00286d00
+  index=8 +8=0x00286a90
+  index=10 +0=0x00283950
+  index=10 +4=0x002836f0
+  index=10 +8=0x002835f0
+  index=11 +0=0x002881d0
+  index=11 +8=0x00287d90
+  index=12 +4=0x002851c0
+  index=13 +0=0x00284020
+  index=13 +4=0x00283d40
+  index=13 +8=0x00283c00
+  index=14 +0=0x002867a0
+  index=14 +4=0x00286420
+  index=14 +8=0x002862a0
+  index=18 +4=0x002878b0
+  index=21 +0=0x002a46b0
+  index=21 +4=0x002a4670
+  index=21 +8=0x002a45f0
+  index=22 +4=0x002a49b0
+  index=23 +0=0x002a43f0
+  index=24 +4=0x002a9a10
+  index=25 +4=0x002ac400
+  index=26 +0=0x002bdba0
+  index=27 +8=0x002c4760

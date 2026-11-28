@@ -1,0 +1,56 @@
+{
+  "preset": "ps2tick",
+  "progress": {
+    "target": 30000
+  },
+  "patterns": [
+    {
+      "label": "perf",
+      "regex": "\\[perf\\]"
+    },
+    {
+      "label": "gsstats-time",
+      "regex": "\\[gsstats\\] gs-thread time"
+    },
+    {
+      "label": "r010-walk",
+      "regex": "\\[r010:walk\\]"
+    },
+    {
+      "label": "dispatch-entry-2a4670",
+      "regex": "\\[r004:dispatch-entry\\] target=0x2a4670"
+    },
+    {
+      "label": "dispatch-entry-2a46b0-state1",
+      "regex": "\\[r004:dispatch-entry\\] target=0x2a46b0.*\\+8=0x1"
+    },
+    {
+      "label": "dispatch-entry-2a46b0-state2",
+      "regex": "\\[r004:dispatch-entry\\] target=0x2a46b0.*\\+8=0x2"
+    },
+    {
+      "label": "dispatch-entry-2a46b0-state3",
+      "regex": "\\[r004:dispatch-entry\\] target=0x2a46b0.*\\+8=0x3"
+    },
+    {
+      "label": "dispatch-entry-2a46b0-state4",
+      "regex": "\\[r004:dispatch-entry\\] target=0x2a46b0.*\\+8=0x4"
+    },
+    {
+      "label": "dispatch-entry-2a46b0-state5",
+      "regex": "\\[r004:dispatch-entry\\] target=0x2a46b0.*\\+8=0x5"
+    },
+    {
+      "label": "scheduler-missing-target",
+      "regex": "\\[EeScheduler:missing-target\\]"
+    },
+    {
+      "label": "r010-heap-fail",
+      "regex": "alloc_fails|heap-guard|alloc-fail"
+    },
+    {
+      "label": "stack-overflow",
+      "regex": "STATUS_STACK_OVERFLOW|0xc00000fd"
+    }
+  ]
+}

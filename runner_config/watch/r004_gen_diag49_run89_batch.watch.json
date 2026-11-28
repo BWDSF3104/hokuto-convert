@@ -1,0 +1,40 @@
+{
+  "preset": "ps2tick",
+  "progress": {
+    "target": 30000
+  },
+  "patterns": [
+    {
+      "label": "perf",
+      "regex": "\\[perf\\]"
+    },
+    {
+      "label": "gsstats-time",
+      "regex": "\\[gsstats\\] gs-thread time"
+    },
+    {
+      "label": "r004-diag",
+      "regex": "\\[r004:diag\\]"
+    },
+    {
+      "label": "scheduler-missing-target",
+      "regex": "\\[EeScheduler:missing-target\\]"
+    },
+    {
+      "label": "s1tbl-harvest",
+      "regex": "s1tbl\\[0x30\\]"
+    },
+    {
+      "label": "dispatch-entry-2000d0",
+      "regex": "0x2000d0"
+    },
+    {
+      "label": "guest-branch-missing",
+      "regex": "\\[guest-branch:missing-target\\] kind=DirectCall"
+    },
+    {
+      "label": "stack-overflow",
+      "regex": "STATUS_STACK_OVERFLOW|0xc00000fd"
+    }
+  ]
+}
