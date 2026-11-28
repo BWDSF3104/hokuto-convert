@@ -58,6 +58,12 @@
 - `scratch\ps2recomp_out_skip\ps2_recompiled_functions.cpp` では `sub_001105C0` が `0x2C7DCC` などの状態を読み、`func_102760` 等を経由する複雑な memory card init 候補として生成されている。
 - run58 / run59 で memory card syscall 相当は成功しているため、この stub が即 blocker とは限らない。ただしタイトル画面前の state check が stub 値に依存している可能性があり、dynamic entry が詰まった場合は `sub_001105C0` skip 版置換を単独実験として検討する。
 
+## 2026-11-28 追加: `sub_0029A1C0` 現行 `scePad2Init` 誤分類の追加静的証拠
+
+- `scratch\ps2recomp_out_skip\ps2_recompiled_functions.cpp` の `sub_0029A1C0_0x29a1c0` は `$v0 = 0x360000 + 0xA48 = 0x360A48` を起点に、40 件分の stride `0x334` table entry の先頭 12 bytes を zero 初期化し、`0x2E7108 = 1` を書く。
+- 現行 scratch generated では `scePad2Init_0x29a1c0` として `ps2_stubs::scePad2Init` へ置換されている可能性がある。この code pattern は pad socket init より request table init に整合する。
+- 置換実験では `sub_0029A3C8` / `sub_0029A4A0` / `sub_0029A570` だけでなく、同じ request table helper cluster (`sub_0029A070`, `sub_0029A198`, `sub_0029A1C0`, `sub_0029A790`, `sub_0029A808`, `sub_0029A990`) の classification を docs/static で確認する必要がある。
+
 ## 次の検証
 
 - `ps2recomp_out_skip` 側で `0x364A48` table へ書き込む producer を grep する。
