@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（run82 0x1433e0 runner・正常監視方式復帰）
+**Status**: 進行中（run82 0x1433e0 監視進行・new missing 0x23cbb0・run83 build）
 **Date**: 2026-11-26
-**Next Action**: run82 runner log / watch notifications から demo transition black と new missing target を解析
+**Next Action**: run83 runner: background_build.watch.json 正常監視で 0x23cbb0 実行と次の missing target を確認
 
 ## 意図 / 背景
 
@@ -1060,6 +1060,9 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - run82 起動: `r004_gen_diag40_run82_1433e0` pid `5144`、log `scratch\r004_gen_diag40_run82_1433e0.log`、status `scratch\r004_gen_diag40_run82_1433e0.status`、watch `scratch\r004_gen_diag40_run82_1433e0.watch.json`。env は `PS2X_CALLBACK_STACK_DIAG=1`, `PS2X_PERF_LOG=1`, `PS2X_GS_STATS=1` のみ。sidecar status file / metrics log / 独自 Python watcher は不使用。
 - run82 初期監視: `[bg-build-notify]` の `pattern-matched` で `perf`, `gsstats-time`, `r010-walk` 受領。log では tick `149`, `248`, `877`, `1033` 附近に `sourceFbp=160` frame upload を確認。black は tick `1032` 付近の一時的なものとして現れ、以後の `[perf]` では `black_frames=0`。FPS は boot/loading 区間で `8.4` から `57.3` 前後まで変動。`0x1433e0` の dispatch/scheduler-exec 証拠は初期 log では未観測。
 - run82 progress-stalled 通知の切り分け: 通知時点の `progress=1080` は保留通知として遅延したもの。現在の partial summary `scratch\r004_gen_diag40_run82_1433e0_partial_summary.txt` では `max_tick=7920`, `scheduler_missing_targets=0`, `dispatch_entries=64`。last `[run:tick]` は `pc=0x1cd0b0`, `dma=3900`, `gif=3900`, `activeThreads=4`。したがって scheduler missing target による停止ではなく、run81 の `0x1433e0` 相当地点へまだ到達していない進行中と扱う。`[perf]` 側は `vsync≈9200`, guest/host `≈6-8`, `alone≈90%` の low FPS 継続。
+- run82 続報: `background_build stop` 前に partial summary を再取得し `max_tick=22080`, `scheduler_missing_targets=1` を確認。missing target は `thread=1 entry=0x100008 pc=0x23cbb0 branch_pc=0x2816d0 ra=0x2816d8`。`[run:tick]` は tick `8040` 以降も進行しており、先の stalled 通知は遅延情報だった。run82 は停止後 child `ps2EntryRunner.exe` pid `3344` を `Stop-Process` で停止済み。baseline exe は `scratch\r004_gen_diag40_run82_1433e0_baseline.ps2EntryRunner.exe` に保全。
+- run83 準備: `0x23cbb0` は `sub_0023C8A0_0x23c8a0` 内 `0x23cbb0` block 入口。`g_ps2RecompiledFunctionTable[324330] = sub_0023C8A0_0x23c8a0; // 0x23cbb0`、generated `case 0x23cbb0u: goto label_23cbb0;`、`label_23cbb0:` を追加。diagnostic target に `0x23cbb0` を追加。差分は `scratch\r004_gen_diag41_vendor.diff` と `scratch\r004_gen_diag41_generated.diff`。監視宣言は `scratch\r004_gen_diag41_run83_23cbb0.watch.json` で JSON parse OK。`r004_gen_diag41_build` pid `17284` で split incremental build 起動済み。
+- `sub_0023C8A0_0x23c8a0` dispatch targets 抽出: `scratch\r004_sub_23C8A0_targets.txt`。57 dispatch calls, 49 unique targets, unregistered 0。`0x23cbb0` は `sub_002816D0` 付近の handler table indirect call から選ばれた正当な候補として扱う。
 - ユーザー目視更新: 停止操作後も同じ demo transition 付近で black out が見えていた。run81 残存 child 停止後は `ps2EntryRunner.exe` は 0 件。black 原因解析は run82 build 完了後、正常監視で得られる logs / watch notifications で行う。
 
 ## 完了時 Memory Bank 操作
