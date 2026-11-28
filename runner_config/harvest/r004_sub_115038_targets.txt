@@ -1,0 +1,7 @@
+function=sub_00115038_0x115038
+line_start=77263
+line_end=77563
+dispatch_targets=1
+unique_targets=1
+targets:
+  0x115168 registered=yes

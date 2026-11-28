@@ -1,0 +1,39 @@
+FUNCTION sub_00107678 0x107678-0x107728
+  line 44994: addiu       $s4, $s0, 0x980 (Delay Slot)
+FUNCTION sub_00107770 0x107770-0x107978
+  line 45344: addiu       $s1, $s0, 0x980
+  line 45827: addiu       $t0, $a1, 0x928
+FUNCTION sub_00107978 0x107978-0x107a08
+  line 45960: addiu       $s1, $v1, 0x928
+FUNCTION sub_00107A08 0x107a08-0x107c70
+  line 46169: addiu       $a0, $a0, 0x928
+FUNCTION sub_0010AB98 0x10ab98-0x10ac90
+  line 62233: addiu       $s0, $s1, 0xA00
+  line 62392: addiu       $a0, $a0, 0xA00
+FUNCTION sub_0010AC90 0x10ac90-0x10ad10
+  line 62550: addiu       $a0, $a0, 0xA00
+FUNCTION sub_0010AD10 0x10ad10-0x10b0e8
+  line 62734: addiu       $a0, $a0, 0xA00
+  line 63064: addiu       $a0, $t1, 0xA00
+  line 63204: addiu       $a0, $a0, 0xA00
+  line 63344: addiu       $a0, $a0, 0xA00
+  line 63484: addiu       $a0, $a0, 0xA00
+  line 63633: addiu       $a0, $a0, 0xA00
+  line 63784: addiu       $a0, $a0, 0xA00
+FUNCTION sub_0012BD80 0x12bd80-0x12bdb0
+  line 238454: addiu       $a1, $zero, 0xA00 (Delay Slot)
+FUNCTION sub_0012CE40 0x12ce40-0x12cf10
+  line 243034: addiu       $a0, $zero, 0xA00
+  line 243064: addiu       $a1, $zero, 0xA00 (Delay Slot)
+FUNCTION sub_00298FC8 0x298fc8-0x299310
+  line 2121096: addiu       $v0, $v0, 0xA00
+  line 2121137: addiu       $s0, $s0, 0x980
+FUNCTION sub_00299570 0x299570-0x29a070
+  line 2122335: addiu       $a0, $s1, 0x980
+  line 2122368: addiu       $a2, $s1, 0x980
+  line 2122371: addiu       $a1, $v1, 0xA00
+  line 2122476: addiu       $s0, $v1, 0xA00 (Delay Slot)
+  line 2122723: addiu       $a0, $s2, 0x980
+  line 2122762: addiu       $a2, $s2, 0x980
+  line 2122765: addiu       $a1, $v1, 0xA00
+  line 2122870: addiu       $s1, $v1, 0xA00 (Delay Slot)

@@ -1,0 +1,9 @@
+function=sub_002A96A0_0x2a96a0
+line_start=2154372
+line_end=2154554
+dispatch_targets=3
+unique_targets=3
+targets:
+  0x11a700 registered=yes
+  0x2a6140 registered=yes
+  0x11ee00 registered=yes

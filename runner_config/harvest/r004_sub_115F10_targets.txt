@@ -1,0 +1,7 @@
+function=sub_00115F10_0x115f10
+line_start=81595
+line_end=81658
+dispatch_targets=1
+unique_targets=1
+targets:
+  0x115f30 registered=yes

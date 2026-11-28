@@ -1,0 +1,7 @@
+function=sub_0029EAF0_0x29eaf0
+line_start=2098376
+line_end=2098603
+dispatch_targets=1
+unique_targets=1
+targets:
+  0x29ea60 registered=yes

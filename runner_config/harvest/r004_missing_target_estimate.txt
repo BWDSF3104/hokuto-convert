@@ -1,0 +1,31 @@
+New missing target count estimate
+
+Observed dynamic chain so far:
+- Registered continuation / handler entries reached so far: 0x15db30, 0x287010, 0x286d00, 0x286a90, 0x29a5b0, 0x288f00, 0x1443b0.
+- Current run79 stopped at thread=1 pc=0x1435c0.
+
+Known table-derived candidate gaps:
+- Object handler table `0x2E4B50`:
+  - 28 table entries.
+  - 72 non-zero handler pointers.
+  - Current registration check: 28 registered, 44 missing.
+- Scene handler candidate snippets:
+  - 29 candidates.
+  - 1 registered, 28 missing.
+- Combined table-derived known missing candidates: about 72.
+
+Broad static prologue candidates:
+- Script `docs\ai\tmp\r004_count_unregistered_prologues.py` scanned split generated chunks.
+- Prologue-like candidates: 5310.
+- Registered: 4479.
+- Missing from registration table: 831.
+- Generated case labels found among prologues: 718.
+- This 831 number is an upper bound for all potential internal function entries in the whole executable. Most will not be reached during title initialization.
+
+Likely remaining before next meaningful scene/title interaction:
+- Conservative: 1-5 more, starting with 0x1435c0.
+- Moderate: 10-30 more, because object dispatch cluster `0x143xxx / 0x144xxx` already produced multiple continuation entries, and handler tables may select more object methods.
+- Upper static bound: 72 known table-derived candidates plus 831 total unregistered prologues, but only a subset is dynamically reachable.
+
+Current judgment:
+- Do not expect zero or hundreds on the immediate next path. Expect a chain of continuation labels in the active object dispatch code. Register one target at a time as they appear as scheduler missing targets.

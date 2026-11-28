@@ -1,0 +1,1 @@
+function=sub_00247300_0x247300 found=no

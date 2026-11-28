@@ -1,0 +1,6 @@
+function=sub_00123ED0_0x123ed0
+line_start=151273
+line_end=151628
+dispatch_targets=0
+unique_targets=0
+targets:

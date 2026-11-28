@@ -1,0 +1,16 @@
+function=sub_00292250_0x292250 found=yes line_start=2042644 line_end=2043716 dispatch_targets=0 unique_targets=0 unregistered=0
+function=sub_002988D0_0x2988d0 found=yes line_start=2067937 line_end=2068400 dispatch_targets=5 unique_targets=5 unregistered=0
+  0x29a570 registered=yes
+  0x29a3c8 registered=yes
+  0x29a4a0 registered=yes
+  0x29a6b0 registered=yes
+  0x11a548 registered=yes
+function=sub_0029A6B0_0x29a6b0 found=yes line_start=2075533 line_end=2075802 dispatch_targets=0 unique_targets=0 unregistered=0
+function=sub_0029A808_0x29a808 found=yes line_start=2075948 line_end=2076065 dispatch_targets=1 unique_targets=1 unregistered=0
+  0x299570 registered=yes
+function=sub_0029A860_0x29a860 found=yes line_start=2076066 line_end=2076184 dispatch_targets=1 unique_targets=1 unregistered=0
+  0x103058 registered=yes
+function=sub_0029A8C8_0x29a8c8 found=yes line_start=2076185 line_end=2076303 dispatch_targets=1 unique_targets=1 unregistered=0
+  0x103058 registered=yes
+function=sub_0029A930_0x29a930 found=yes line_start=2076304 line_end=2076450 dispatch_targets=1 unique_targets=1 unregistered=0
+  0x29a860 registered=yes

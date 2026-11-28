@@ -1,0 +1,13 @@
+function=sub_0011F210_0x11f210
+line_start=125950
+line_end=126834
+dispatch_targets=13
+unique_targets=7
+targets:
+  0x11f630 registered=yes
+  0x11f6e0 registered=yes
+  0x11f6a0 registered=yes
+  0x11eb00 registered=yes
+  0x105448 registered=yes
+  0x27ee10 registered=yes
+  0x11ea70 registered=yes

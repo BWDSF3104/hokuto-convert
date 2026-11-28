@@ -1,0 +1,10 @@
+function=sub_002A1040_0x2a1040
+line_start=2111514
+line_end=2113433
+dispatch_targets=10
+unique_targets=4
+targets:
+  0x29e2f0 registered=yes
+  0x29ea10 registered=yes
+  0x29ea60 registered=yes
+  0x2a2c80 registered=yes

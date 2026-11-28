@@ -1,0 +1,8 @@
+function=sub_00142A00_0x142a00
+line_start=320327
+line_end=320492
+dispatch_targets=2
+unique_targets=2
+targets:
+  0x20d340 registered=yes
+  0x1408f0 registered=yes

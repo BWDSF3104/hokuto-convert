@@ -1,0 +1,7 @@
+function=sub_0011EA70_0x11ea70
+line_start=123440
+line_end=123638
+dispatch_targets=4
+unique_targets=1
+targets:
+  0x105448 registered=yes

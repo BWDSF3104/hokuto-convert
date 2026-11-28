@@ -1,0 +1,55 @@
+function=sub_001440D0_0x1440d0 found=yes dispatch_targets=25 unique_targets=14 unregistered=0
+
+  0x147580 registered=yes
+
+  0x1474c0 registered=yes
+
+  0x25fed0 registered=yes
+
+  0x25fa60 registered=yes
+
+  0x20b9c0 registered=yes
+
+  0x1b6570 registered=yes
+
+  0x147660 registered=yes
+
+  0x145e60 registered=yes
+
+  0x145e90 registered=yes
+
+  0x1cb270 registered=yes
+
+  0x1cac20 registered=yes
+
+  0x1b2550 registered=yes
+
+  0x1b1c50 registered=yes
+
+  0x144480 registered=yes
+
+function=sub_001430B0_0x1430b0 found=yes dispatch_targets=18 unique_targets=12 unregistered=0
+
+  0x1473d0 registered=yes
+
+  0x147660 registered=yes
+
+  0x2815c0 registered=yes
+
+  0x1b22a0 registered=yes
+
+  0x1b1c50 registered=yes
+
+  0x11a548 registered=yes
+
+  0x1b24f0 registered=yes
+
+  0x281710 registered=yes
+
+  0x1b2550 registered=yes
+
+  0x27f8e0 registered=yes
+
+  0x1201a0 registered=yes
+
+  0x1433a0 registered=yes

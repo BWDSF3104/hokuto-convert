@@ -1,0 +1,8 @@
+function=sub_0027EFA0_0x27efa0
+line_start=1934761
+line_end=1934900
+dispatch_targets=2
+unique_targets=2
+targets:
+  0x1b41c0 registered=yes
+  0x27f070 registered=yes

@@ -1,0 +1,13 @@
+function=sub_002A0700_0x2a0700
+line_start=2108092
+line_end=2108514
+dispatch_targets=12
+unique_targets=7
+targets:
+  0x29e8d0 registered=yes
+  0x2a1040 registered=yes
+  0x29ea60 registered=yes
+  0x29e7e0 registered=yes
+  0x29ea40 registered=yes
+  0x2a2c80 registered=yes
+  0x2a4250 registered=yes

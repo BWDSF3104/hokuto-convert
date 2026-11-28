@@ -1,0 +1,11 @@
+function=sub_001CB500_0x1cb500
+line_start=970404
+line_end=970574
+dispatch_targets=5
+unique_targets=5
+targets:
+  0x290200 registered=yes
+  0x1cb640 registered=yes
+  0x1cb580 registered=yes
+  0x2901b0 registered=yes
+  0x2901e0 registered=yes

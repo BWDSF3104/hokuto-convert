@@ -1,0 +1,24 @@
+functions_with_18_offset_and_waitsema=3
+
+entry_108b70 start_line=29313 hits18=1
+  29651: // 0x108c6c: 0xafa00018  sw          $zero, 0x18($sp) (Delay Slot)
+
+sub_00108D58 start_line=29954 hits18=18
+  30502: // 0x108e40: 0xafa00018  sw          $zero, 0x18($sp) (Delay Slot)
+  31077: // 0x109018: 0xafa00018  sw          $zero, 0x18($sp) (Delay Slot)
+  31908: // 0x1092ac: 0xafa00018  sw          $zero, 0x18($sp) (Delay Slot)
+  32292: // 0x1093e4: 0xafa00018  sw          $zero, 0x18($sp) (Delay Slot)
+  33020: // 0x109620: 0xafa00018  sw          $zero, 0x18($sp) (Delay Slot)
+  33462: // 0x10978c: 0xafa00018  sw          $zero, 0x18($sp) (Delay Slot)
+  33991: // 0x109944: 0xafa00018  sw          $zero, 0x18($sp) (Delay Slot)
+  34523: // 0x109b04: 0x6e070018  ldr         $a3, 0x18($s0)
+  34535: // 0x109b14: 0xb6650018  sdr         $a1, 0x18($s3)
+  34622: // 0x109b84: 0xafa00018  sw          $zero, 0x18($sp) (Delay Slot)
+  35266: // 0x109d90: 0xafa00018  sw          $zero, 0x18($sp)
+  35859: // 0x109f70: 0xafa00018  sw          $zero, 0x18($sp) (Delay Slot)
+
+sub_00299570 start_line=2071766 hits18=4
+  2071949: // 0x2995d8: 0x6cc40018  ldr         $a0, 0x18($a2)
+  2071961: // 0x2995e8: 0xb4a40018  sdr         $a0, 0x18($a1)
+  2072344: // 0x299748: 0x6cc40018  ldr         $a0, 0x18($a2)
+  2072356: // 0x299758: 0xb4a40018  sdr         $a0, 0x18($a1)

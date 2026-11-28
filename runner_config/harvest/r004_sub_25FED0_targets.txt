@@ -1,0 +1,7 @@
+function=sub_0025FED0_0x25fed0
+line_start=1750351
+line_end=1750536
+dispatch_targets=1
+unique_targets=1
+targets:
+  0x25fbe0 registered=yes

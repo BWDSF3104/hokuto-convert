@@ -1,0 +1,18 @@
+function=sub_002A9560_0x2a9560
+line_start=2153919
+line_end=2154371
+dispatch_targets=12
+unique_targets=12
+targets:
+  0x2a8cb0 registered=yes
+  0x2a8c60 registered=yes
+  0x2a8be0 registered=yes
+  0x2a8a90 registered=yes
+  0x2a8930 registered=yes
+  0x2a87e0 registered=yes
+  0x2a8380 registered=yes
+  0x2a7e60 registered=yes
+  0x2a71f0 registered=yes
+  0x2a71b0 registered=yes
+  0x2a7160 registered=yes
+  0x2a70f0 registered=yes

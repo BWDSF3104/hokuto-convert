@@ -1,0 +1,6 @@
+function=sub_00298430_0x298430
+line_start=2066542
+line_end=2066604
+dispatch_targets=0
+unique_targets=0
+targets:

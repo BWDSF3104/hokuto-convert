@@ -1,0 +1,11 @@
+function=sub_002988D0_0x2988d0
+line_start=2067937
+line_end=2068400
+dispatch_targets=5
+unique_targets=5
+targets:
+  0x29a570 registered=yes
+  0x29a3c8 registered=yes
+  0x29a4a0 registered=yes
+  0x29a6b0 registered=yes
+  0x11a548 registered=yes

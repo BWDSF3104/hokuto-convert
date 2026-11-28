@@ -1,0 +1,8 @@
+function=sub_0029BE20_0x29be20
+line_start=2083259
+line_end=2083613
+dispatch_targets=2
+unique_targets=2
+targets:
+  0x1027d0 registered=yes
+  0x102780 registered=yes

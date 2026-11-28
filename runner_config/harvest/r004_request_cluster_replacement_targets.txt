@@ -1,0 +1,36 @@
+function=sub_0029A1C0_0x29a1c0 found=yes line_start=2075477 line_end=2075704 dispatch_targets=1 unique_targets=1 unregistered=0
+  0x29a370 registered=yes
+function=sub_0029A268_0x29a268 found=yes line_start=2075705 line_end=2076018 dispatch_targets=3 unique_targets=3 unregistered=0
+  0x105448 registered=yes
+  0x299380 registered=yes
+  0x29a790 registered=yes
+function=sub_0029A370_0x29a370 found=yes line_start=2076019 line_end=2076136 dispatch_targets=1 unique_targets=1 unregistered=0
+  0x2994b0 registered=yes
+function=sub_0029A3C8_0x29a3c8 found=yes line_start=2076137 line_end=2076426 dispatch_targets=4 unique_targets=4 unregistered=0
+  0x29a808 registered=yes
+  0x29a860 registered=yes
+  0x11a548 registered=yes
+  0x29a990 registered=yes
+function=sub_0029A4A0_0x29a4a0 found=yes line_start=2076427 line_end=2076708 dispatch_targets=5 unique_targets=5 unregistered=0
+  0x29a570 registered=yes
+  0x29a808 registered=yes
+  0x29a8c8 registered=yes
+  0x11a548 registered=yes
+  0x29a990 registered=yes
+function=sub_0029A570_0x29a570 found=yes line_start=2076709 line_end=2077120 dispatch_targets=6 unique_targets=5 unregistered=0
+  0x29a808 registered=yes
+  0x29a930 registered=yes
+  0x29a8c8 registered=yes
+  0x29a070 registered=yes
+  0x29a790 registered=yes
+function=sub_0029A070_0x29a070 found=yes line_start=2075066 line_end=2075422 dispatch_targets=5 unique_targets=4 unregistered=0
+  0x1027a0 registered=yes
+  0x106830 registered=yes
+  0x29a198 registered=yes
+  0x102780 registered=yes
+function=sub_0029A790_0x29a790 found=yes line_start=2077391 line_end=2077535 dispatch_targets=1 unique_targets=1 unregistered=0
+  0x11a700 registered=yes
+function=sub_0029A808_0x29a808 found=yes line_start=2077536 line_end=2077653 dispatch_targets=1 unique_targets=1 unregistered=0
+  0x299570 registered=yes
+function=sub_0029A930_0x29a930 found=yes line_start=2077892 line_end=2078038 dispatch_targets=1 unique_targets=1 unregistered=0
+  0x29a860 registered=yes

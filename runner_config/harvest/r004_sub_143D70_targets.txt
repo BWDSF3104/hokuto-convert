@@ -1,0 +1,21 @@
+function=sub_00143D70_0x143d70
+line_start=327400
+line_end=328492
+dispatch_targets=28
+unique_targets=15
+targets:
+  0x147660 registered=yes
+  0x25f230 registered=yes
+  0x1b1ad0 registered=yes
+  0x25f0d0 registered=yes
+  0x1b25e0 registered=yes
+  0x105448 registered=yes
+  0x147d00 registered=yes
+  0x145e60 registered=yes
+  0x145e90 registered=yes
+  0x1cb270 registered=yes
+  0x1cac20 registered=yes
+  0x1b2550 registered=yes
+  0x1b1c50 registered=yes
+  0x11a548 registered=yes
+  0x1440d0 registered=yes

@@ -1,0 +1,6 @@
+function=sub_0028FC10_0x28fc10
+line_start=2029675
+line_end=2029707
+dispatch_targets=0
+unique_targets=0
+targets:

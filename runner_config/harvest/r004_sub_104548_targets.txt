@@ -1,0 +1,13 @@
+function=sub_00104548_0x104548
+line_start=14496
+line_end=22204
+dispatch_targets=7
+unique_targets=7
+targets:
+  0x115038 registered=yes
+  0x114848 registered=yes
+  0x115f10 registered=yes
+  0x115830 registered=yes
+  0x117238 registered=yes
+  0x116738 registered=yes
+  0x104370 registered=yes

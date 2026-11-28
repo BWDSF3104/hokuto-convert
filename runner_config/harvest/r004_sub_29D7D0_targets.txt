@@ -1,0 +1,12 @@
+function=sub_0029D7D0_0x29d7d0
+line_start=2090982
+line_end=2092049
+dispatch_targets=12
+unique_targets=6
+targets:
+  0x1027a0 registered=yes
+  0x105688 registered=yes
+  0x102780 registered=yes
+  0x102b00 registered=yes
+  0x11a548 registered=yes
+  0x106830 registered=yes

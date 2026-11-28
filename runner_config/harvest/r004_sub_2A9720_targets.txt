@@ -1,0 +1,10 @@
+function=sub_002A9720_0x2a9720
+line_start=2154555
+line_end=2154876
+dispatch_targets=4
+unique_targets=4
+targets:
+  0x11f210 registered=yes
+  0x11eb30 registered=yes
+  0x11a700 registered=yes
+  0x2a61c0 registered=yes

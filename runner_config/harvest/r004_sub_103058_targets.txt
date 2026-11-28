@@ -1,0 +1,8 @@
+function=sub_00103058_0x103058
+line_start=10343
+line_end=10525
+dispatch_targets=2
+unique_targets=2
+targets:
+  0x10c9a0 registered=yes
+  0x102fb0 registered=yes

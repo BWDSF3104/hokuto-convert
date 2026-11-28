@@ -1,0 +1,12 @@
+function=sub_00281720_0x281720
+line_start=1949635
+line_end=1951078
+dispatch_targets=8
+unique_targets=6
+targets:
+  0x148ab0 registered=yes
+  0x197470 registered=yes
+  0x281a10 registered=yes
+  0x281a50 registered=yes
+  0x145ea0 registered=yes
+  0x1489f0 registered=yes

@@ -1,0 +1,7 @@
+function=sub_00298390_0x298390
+line_start=2066383
+line_end=2066543
+dispatch_targets=1
+unique_targets=1
+targets:
+  0x297820 registered=yes

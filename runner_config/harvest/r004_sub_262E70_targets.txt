@@ -1,0 +1,20 @@
+function=sub_00262E70_0x262e70
+line_start=1765130
+line_end=1767097
+dispatch_targets=18
+unique_targets=14
+targets:
+  0x148ab0 registered=yes
+  0x25ef60 registered=yes
+  0x25ee70 registered=yes
+  0x1cc400 registered=yes
+  0x145fc0 registered=yes
+  0x1489f0 registered=yes
+  0x264450 registered=yes
+  0x264780 registered=yes
+  0x149420 registered=yes
+  0x149440 registered=yes
+  0x149450 registered=yes
+  0x263440 registered=yes
+  0x263320 registered=yes
+  0x25fb90 registered=yes

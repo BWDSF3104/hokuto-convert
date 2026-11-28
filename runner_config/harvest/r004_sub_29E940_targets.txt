@@ -1,0 +1,7 @@
+function=sub_0029E940_0x29e940
+line_start=2097516
+line_end=2097651
+dispatch_targets=1
+unique_targets=1
+targets:
+  0x1105c0 registered=yes

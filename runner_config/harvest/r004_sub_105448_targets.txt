@@ -1,0 +1,9 @@
+function=sub_00105448_0x105448
+line_start=22884
+line_end=23044
+dispatch_targets=3
+unique_targets=3
+targets:
+  0x10c9a0 registered=yes
+  0x104548 registered=yes
+  0x10c9f0 registered=yes

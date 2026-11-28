@@ -1,0 +1,9 @@
+function=sub_001CB970_0x1cb970
+line_start=971826
+line_end=972043
+dispatch_targets=3
+unique_targets=3
+targets:
+  0x1cba00 registered=yes
+  0x1cbf80 registered=yes
+  0x11c330 registered=yes

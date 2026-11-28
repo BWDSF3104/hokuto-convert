@@ -1,0 +1,8 @@
+function=sub_002941C0_0x2941c0
+line_start=2050417
+line_end=2050575
+dispatch_targets=2
+unique_targets=2
+targets:
+  0x292240 registered=yes
+  0x298390 registered=yes

@@ -1,0 +1,9 @@
+function=sub_00264EC0_0x264ec0
+line_start=1776629
+line_end=1776713
+dispatch_targets=3
+unique_targets=3
+targets:
+  0x264ef0 registered=yes
+  0x11ecd0 registered=yes
+  0x264f50 registered=yes

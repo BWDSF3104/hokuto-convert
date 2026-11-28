@@ -1,0 +1,66 @@
+TOTAL_WARNINGS=186
+TOTAL_PROMOTED=41632
+UNIQUE_FUNCTIONS=93
+UNIQUE_ADDRESSES=174
+TOP_FUNCTIONS_BY_PROMOTED
+sub_00270A50 promoted=10568 warnings=2
+sub_00242E80 promoted=3888 warnings=2
+sub_001330A0 promoted=2312 warnings=2
+sub_0013F940 promoted=1816 warnings=2
+sub_00104548 promoted=1676 warnings=2
+sub_001342D0 promoted=1392 warnings=2
+sub_0011B860 promoted=1196 warnings=2
+sub_00137000 promoted=1096 warnings=2
+sub_002C5250 promoted=992 warnings=2
+sub_00283BF0 promoted=912 warnings=2
+sub_0028EB20 promoted=872 warnings=2
+sub_0021D6F0 promoted=784 warnings=2
+sub_001B2D10 promoted=768 warnings=2
+sub_00131650 promoted=720 warnings=2
+sub_00119150 promoted=652 warnings=2
+sub_00223690 promoted=648 warnings=2
+sub_0022E810 promoted=560 warnings=2
+sub_00261040 promoted=536 warnings=2
+sub_00262E70 promoted=496 warnings=2
+sub_0028C6C0 promoted=456 warnings=2
+sub_00280E50 promoted=448 warnings=2
+sub_001CE2D0 promoted=392 warnings=2
+sub_001430B0 promoted=376 warnings=2
+sub_0010D850 promoted=348 warnings=2
+sub_0013B330 promoted=328 warnings=2
+sub_001CE960 promoted=328 warnings=2
+sub_00281720 promoted=304 warnings=2
+sub_0010C640 promoted=288 warnings=2
+sub_0023FE30 promoted=264 warnings=2
+sub_0020ADA0 promoted=256 warnings=2
+TOP_FUNCTIONS_BY_WARNINGS
+sub_00104370 warnings=2 promoted=236
+sub_00104548 warnings=2 promoted=1676
+sub_001061A8 warnings=2 promoted=104
+sub_00107728 warnings=2 promoted=36
+sub_0010C640 warnings=2 promoted=288
+sub_0010C880 warnings=2 promoted=144
+sub_0010D850 warnings=2 promoted=348
+sub_0010E630 warnings=2 promoted=48
+sub_0010EB88 warnings=2 promoted=136
+sub_0010ED38 warnings=2 promoted=184
+sub_0010F168 warnings=2 promoted=44
+sub_001188A8 warnings=2 promoted=76
+sub_00119150 warnings=2 promoted=652
+sub_0011B860 warnings=2 promoted=1196
+sub_00123A30 warnings=2 promoted=96
+sub_00124090 warnings=2 promoted=152
+sub_00126630 warnings=2 promoted=64
+sub_001266F0 warnings=2 promoted=48
+sub_00126790 warnings=2 promoted=48
+sub_00131650 warnings=2 promoted=720
+sub_001330A0 warnings=2 promoted=2312
+sub_001342D0 warnings=2 promoted=1392
+sub_00135080 warnings=2 promoted=88
+sub_001356A0 warnings=2 promoted=112
+sub_00135780 warnings=2 promoted=104
+sub_00137000 warnings=2 promoted=1096
+sub_0013B330 warnings=2 promoted=328
+sub_0013C630 warnings=2 promoted=88
+sub_0013DA50 warnings=2 promoted=80
+sub_0013DCC0 warnings=2 promoted=88

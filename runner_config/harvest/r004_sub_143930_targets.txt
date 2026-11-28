@@ -1,0 +1,16 @@
+function=sub_00143930_0x143930
+line_start=326053
+line_end=327002
+dispatch_targets=15
+unique_targets=10
+targets:
+  0x147660 registered=yes
+  0x1253c0 registered=yes
+  0x1b2550 registered=yes
+  0x1b1c50 registered=yes
+  0x25f230 registered=yes
+  0x25ef60 registered=yes
+  0x25ee70 registered=yes
+  0x25eed0 registered=yes
+  0x25fb90 registered=yes
+  0x143c40 registered=yes

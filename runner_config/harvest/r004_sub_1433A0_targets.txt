@@ -1,0 +1,8 @@
+function=sub_001433A0_0x1433a0 found=yes line_start=324133 line_end=324440 dispatch_targets=7 unique_targets=7 unregistered=0
+  0x1201a0 registered=yes
+  0x25ff60 registered=yes
+  0x147660 registered=yes
+  0x147e10 registered=yes
+  0x1b2550 registered=yes
+  0x1b1c50 registered=yes
+  0x143480 registered=yes

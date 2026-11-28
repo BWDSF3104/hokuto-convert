@@ -1,0 +1,27 @@
+function=sub_0029EBD0_0x29ebd0
+line_start=2098783
+line_end=2102771
+dispatch_targets=70
+unique_targets=21
+targets:
+  0x2a2d20 registered=yes
+  0x29ea40 registered=yes
+  0x2a0700 registered=yes
+  0x29ea10 registered=yes
+  0x29e710 registered=yes
+  0x29e8d0 registered=yes
+  0x2a0be0 registered=yes
+  0x29e6b0 registered=yes
+  0x2a2fd0 registered=yes
+  0x11a548 registered=yes
+  0x29e230 registered=yes
+  0x2a3020 registered=yes
+  0x29f7c0 registered=yes
+  0x2a2c80 registered=yes
+  0x2a2220 registered=yes
+  0x2a21d0 registered=yes
+  0x2a23c0 registered=yes
+  0x29ea60 registered=yes
+  0x29e2f0 registered=yes
+  0x29e770 registered=yes
+  0x2a0cd0 registered=yes

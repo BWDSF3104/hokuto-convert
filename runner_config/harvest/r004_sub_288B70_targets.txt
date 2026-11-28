@@ -1,0 +1,235 @@
+function=sub_00288B70_0x288b70 found=yes dispatch_targets=95 unique_targets=91 unregistered=0
+
+  0x120b20 registered=yes
+
+  0x11fde0 registered=yes
+
+  0x25bc30 registered=yes
+
+  0x260940 registered=yes
+
+  0x1b5f80 registered=yes
+
+  0x1b4400 registered=yes
+
+  0x1b6c40 registered=yes
+
+  0x145f40 registered=yes
+
+  0x263250 registered=yes
+
+  0x145ef0 registered=yes
+
+  0x1b4d70 registered=yes
+
+  0x1b72b0 registered=yes
+
+  0x126630 registered=yes
+
+  0x27fa20 registered=yes
+
+  0x280930 registered=yes
+
+  0x25e710 registered=yes
+
+  0x12da50 registered=yes
+
+  0x1484d0 registered=yes
+
+  0x1486b0 registered=yes
+
+  0x1b4df0 registered=yes
+
+  0x27edc0 registered=yes
+
+  0x1d5480 registered=yes
+
+  0x1d46e0 registered=yes
+
+  0x1d5dc0 registered=yes
+
+  0x1d5690 registered=yes
+
+  0x2650b0 registered=yes
+
+  0x1cd7e0 registered=yes
+
+  0x1ce600 registered=yes
+
+  0x1ce6d0 registered=yes
+
+  0x1ce910 registered=yes
+
+  0x27f590 registered=yes
+
+  0x1d5a60 registered=yes
+
+  0x1d5e00 registered=yes
+
+  0x25be10 registered=yes
+
+  0x25c2a0 registered=yes
+
+  0x12ab20 registered=yes
+
+  0x12cd80 registered=yes
+
+  0x1e9210 registered=yes
+
+  0x13d680 registered=yes
+
+  0x1481c0 registered=yes
+
+  0x25bf10 registered=yes
+
+  0x265630 registered=yes
+
+  0x265d00 registered=yes
+
+  0x28a600 registered=yes
+
+  0x147890 registered=yes
+
+  0x13b240 registered=yes
+
+  0x147d60 registered=yes
+
+  0x147e40 registered=yes
+
+  0x122cf0 registered=yes
+
+  0x121f70 registered=yes
+
+  0x260040 registered=yes
+
+  0x1cdc00 registered=yes
+
+  0x1461a0 registered=yes
+
+  0x2652f0 registered=yes
+
+  0x28a590 registered=yes
+
+  0x281a30 registered=yes
+
+  0x2c1480 registered=yes
+
+  0x2c1440 registered=yes
+
+  0x264ef0 registered=yes
+
+  0x264b80 registered=yes
+
+  0x1cb7a0 registered=yes
+
+  0x11ecd0 registered=yes
+
+  0x264c60 registered=yes
+
+  0x123780 registered=yes
+
+  0x2a9550 registered=yes
+
+  0x281a40 registered=yes
+
+  0x281a10 registered=yes
+
+  0x281a50 registered=yes
+
+  0x11ff00 registered=yes
+
+  0x2b5f60 registered=yes
+
+  0x2b9800 registered=yes
+
+  0x140ac0 registered=yes
+
+  0x1b5090 registered=yes
+
+  0x1b5510 registered=yes
+
+  0x26da60 registered=yes
+
+  0x26da80 registered=yes
+
+  0x10db58 registered=yes
+
+  0x1cc400 registered=yes
+
+  0x262e60 registered=yes
+
+  0x149770 registered=yes
+
+  0x289510 registered=yes
+
+  0x123610 registered=yes
+
+  0x123660 registered=yes
+
+  0x123a30 registered=yes
+
+  0x142300 registered=yes
+
+  0x123690 registered=yes
+
+  0x1235b0 registered=yes
+
+  0x289160 registered=yes
+
+  0x289050 registered=yes
+
+  0x1b4db0 registered=yes
+
+  0x27f5e0 registered=yes
+
+function=sub_00289050_0x289050 found=yes dispatch_targets=26 unique_targets=25 unregistered=0
+
+  0x1b74f0 registered=yes
+
+  0x11fdd0 registered=yes
+
+  0x145e70 registered=yes
+
+  0x26d3e0 registered=yes
+
+  0x26da60 registered=yes
+
+  0x26da80 registered=yes
+
+  0x260d80 registered=yes
+
+  0x1d5480 registered=yes
+
+  0x26e020 registered=yes
+
+  0x1b58a0 registered=yes
+
+  0x1b5b40 registered=yes
+
+  0x11ff00 registered=yes
+
+  0x1d5dc0 registered=yes
+
+  0x1d5770 registered=yes
+
+  0x1d5df0 registered=yes
+
+  0x1d5de0 registered=yes
+
+  0x1b4870 registered=yes
+
+  0x27edc0 registered=yes
+
+  0x1b4900 registered=yes
+
+  0x120ae0 registered=yes
+
+  0x1b6e20 registered=yes
+
+  0x1b6750 registered=yes
+
+  0x11fd90 registered=yes
+
+  0x1b6d40 registered=yes
+
+  0x2c0950 registered=yes

@@ -1,0 +1,7 @@
+function=sub_00264EF0_0x264ef0
+line_start=1776714
+line_end=1776825
+dispatch_targets=1
+unique_targets=1
+targets:
+  0x11ee00 registered=yes

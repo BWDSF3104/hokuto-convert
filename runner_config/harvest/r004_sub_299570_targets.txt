@@ -1,0 +1,14 @@
+function=sub_00299570_0x299570
+line_start=2071776
+line_end=2075047
+dispatch_targets=55
+unique_targets=8
+targets:
+  0x103058 registered=yes
+  0x10c9a0 registered=yes
+  0x10c9f0 registered=yes
+  0x1027a0 registered=yes
+  0x106830 registered=yes
+  0x29a198 registered=yes
+  0x102780 registered=yes
+  0x106a30 registered=yes

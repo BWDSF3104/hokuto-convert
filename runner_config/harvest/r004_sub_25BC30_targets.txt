@@ -1,0 +1,9 @@
+function=sub_0025BC30_0x25bc30
+line_start=1729429
+line_end=1729946
+dispatch_targets=18
+unique_targets=3
+targets:
+  0x28fc10 registered=yes
+  0x28fc60 registered=yes
+  0x29aa80 registered=yes

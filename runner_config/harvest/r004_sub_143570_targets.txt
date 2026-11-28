@@ -1,0 +1,13 @@
+function=sub_00143570_0x143570 found=yes dispatch_targets=7 unique_targets=6 unregistered=0
+
+  0x147660 registered=yes
+
+  0x147e10 registered=yes
+
+  0x138ac0 registered=yes
+
+  0x1b2550 registered=yes
+
+  0x1b1c50 registered=yes
+
+  0x143670 registered=yes

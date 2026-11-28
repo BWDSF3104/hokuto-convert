@@ -1,0 +1,8 @@
+function=sub_0011EE00_0x11ee00
+line_start=124734
+line_end=124859
+dispatch_targets=2
+unique_targets=2
+targets:
+  0x11ee50 registered=yes
+  0x11ecd0 registered=yes

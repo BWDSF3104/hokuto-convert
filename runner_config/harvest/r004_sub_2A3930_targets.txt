@@ -1,0 +1,21 @@
+function=sub_002A3930_0x2a3930
+line_start=2125294
+line_end=2126902
+dispatch_targets=41
+unique_targets=15
+targets:
+  0x122cb0 registered=yes
+  0x29ea40 registered=yes
+  0x298430 registered=yes
+  0x2a4260 registered=yes
+  0x2a4250 registered=yes
+  0x27efa0 registered=yes
+  0x29ea50 registered=yes
+  0x29eaf0 registered=yes
+  0x29ea60 registered=yes
+  0x29ea10 registered=yes
+  0x2a2e30 registered=yes
+  0x29ea80 registered=yes
+  0x125120 registered=yes
+  0x1ccfd0 registered=yes
+  0x1ccc80 registered=yes

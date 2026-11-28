@@ -58,9 +58,33 @@ for rel in INSTRUMENT:
 for p in sorted((MAIN / "scratch").glob("*.watch.json")):
     shutil.copy2(p, dest_watch / p.name)
 
-# 5) harvest / candidate / analysis outputs (regenerable only with scripts+ELF)
-for pat in ("r004_dispatch_candidates.txt", "r004_candidates_diag49.txt", "r004_handler_table_*.txt"):
+# 5) address-table / candidate / target analysis outputs (regenerable only with scripts+ELF)
+HARVEST_PATTERNS = (
+    "r004_dispatch_candidates.txt",
+    "r004_candidates_diag49.txt",
+    "r004_handler_table_*.txt",
+    "r004_scene_handler_table_*.txt",
+    "r004_*_targets.txt",
+    "r004_*jump_table*.txt",
+    "r004_*state_table*.txt",
+    "r004_*chain_targets.txt",
+    "r004_*replacement_targets.txt",
+    "r004_unregistered_prologue_candidates.txt",
+    "r004_*candidate*gap*estimate.txt",
+    "r004_*target*estimate.txt",
+    "r004_handler_table_registration_gap.txt",
+    "r006_*table*.txt",
+    "r006_*candidates.txt",
+    "r006_*callees.txt",
+    "ps2recomp_analyzer_jump_tables*.toml",
+    "ps2recomp_*jump_tables*.txt",
+)
+harvest_seen = set()
+for pat in HARVEST_PATTERNS:
     for p in sorted((MAIN / "scratch").glob(pat)):
+        if p.name in harvest_seen:
+            continue
+        harvest_seen.add(p.name)
         shutil.copy2(p, dest_harv / p.name)
 
 # 6) core pipeline scripts from gitignored docs/ai/tmp (dispatch pipeline + summaries)

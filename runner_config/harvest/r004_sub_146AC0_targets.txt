@@ -1,0 +1,7 @@
+function=sub_00146AC0_0x146ac0
+line_start=343374
+line_end=343495
+dispatch_targets=1
+unique_targets=1
+targets:
+  0x1cb040 registered=yes

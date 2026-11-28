@@ -1,0 +1,7 @@
+function=sub_001B17D0_0x1b17d0
+line_start=837108
+line_end=837487
+dispatch_targets=1
+unique_targets=1
+targets:
+  0x11a548 registered=yes

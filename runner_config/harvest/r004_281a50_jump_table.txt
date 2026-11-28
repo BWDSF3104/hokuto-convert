@@ -1,0 +1,32 @@
+elf=scratch\extracted\SLPM_666.60
+table_vaddr=0x002f5410
+entries=28
+stride=4
+index=0 vaddr=0x002f5410 +0=0x00281c0c
+index=1 vaddr=0x002f5414 +0=0x00281bfc
+index=2 vaddr=0x002f5418 +0=0x00281c0c
+index=3 vaddr=0x002f541c +0=0x00281c0c
+index=4 vaddr=0x002f5420 +0=0x00281c0c
+index=5 vaddr=0x002f5424 +0=0x00281c0c
+index=6 vaddr=0x002f5428 +0=0x00281c0c
+index=7 vaddr=0x002f542c +0=0x00281bfc
+index=8 vaddr=0x002f5430 +0=0x00281bfc
+index=9 vaddr=0x002f5434 +0=0x00281bfc
+index=10 vaddr=0x002f5438 +0=0x00281c0c
+index=11 vaddr=0x002f543c +0=0x00281bfc
+index=12 vaddr=0x002f5440 +0=0x00281bfc
+index=13 vaddr=0x002f5444 +0=0x00281c0c
+index=14 vaddr=0x002f5448 +0=0x00281c0c
+index=15 vaddr=0x002f544c +0=0x00281bfc
+index=16 vaddr=0x002f5450 +0=0x00281bfc
+index=17 vaddr=0x002f5454 +0=0x00281bfc
+index=18 vaddr=0x002f5458 +0=0x00281c0c
+index=19 vaddr=0x002f545c +0=0x00281c0c
+index=20 vaddr=0x002f5460 +0=0x00281bfc
+index=21 vaddr=0x002f5464 +0=0x00281c0c
+index=22 vaddr=0x002f5468 +0=0x00281c0c
+index=23 vaddr=0x002f546c +0=0x00281bfc
+index=24 vaddr=0x002f5470 +0=0x00281bfc
+index=25 vaddr=0x002f5474 +0=0x00281bfc
+index=26 vaddr=0x002f5478 +0=0x00281bfc
+index=27 vaddr=0x002f547c +0=0x00281bfc

@@ -1,0 +1,14 @@
+function=sub_00144AC0_0x144ac0
+line_start=332062
+line_end=332442
+dispatch_targets=11
+unique_targets=8
+targets:
+  0x147660 registered=yes
+  0x147e10 registered=yes
+  0x138ac0 registered=yes
+  0x144780 registered=yes
+  0x1b2550 registered=yes
+  0x11f210 registered=yes
+  0x1467b0 registered=yes
+  0x145e10 registered=yes

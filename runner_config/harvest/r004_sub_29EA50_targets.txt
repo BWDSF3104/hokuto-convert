@@ -1,0 +1,6 @@
+function=sub_0029EA50_0x29ea50
+line_start=2098010
+line_end=2098048
+dispatch_targets=0
+unique_targets=0
+targets:

@@ -1,0 +1,2 @@
+function=sub_002815C0_0x2815c0 found=yes line_start=1948957 line_end=1949605 dispatch_targets=1 unique_targets=1 unregistered=0
+  0x1b65f0 registered=yes
