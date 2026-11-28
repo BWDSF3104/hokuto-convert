@@ -15,6 +15,7 @@ R004 は「1ランナー実行 → 未登録アドレス1個検出 → 停止/�
 2. 実行時オブジェクトテーブル（`branch_pc=0x1ce4cc`, 0x20d0d4 経路）
    - `lw $v0, 0x34($s1)` (`$s1≈0x1e47ec0`) 経由。handler 例 `0x23a2d0`,`0x23a150`（`sub_00239440` 内の命令境界）。
    - 実行時構築のため ELF file ダンプには現れない（BSS/heap）。ランタイム dump が必要。
+   - 静的抽出は不能: `lw $v0,0x34($s1)` の `+0x34` は part_012/014/006/011 各所で float/short 読み書きに使う汎用オブジェクトフィールドで、handler ポインタ値は実行時に計算される。従って object-table handler の一括収集は実行時 harvest（`EeScheduler` の `s1tbl` dump）に依存する。run88 は `0x23a150` 登録済みで次 blocker がやや深くなったため、低FPS遷移(tick~8040) を抜けて blocker 到達を待つ。
 
 ## テーブル値の有効性判定（データ混入の除外）
 
