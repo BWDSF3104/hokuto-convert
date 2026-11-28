@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（run73 logging control完了・run74 wrapper置換 build準備）
+**Status**: 進行中（run74 wrapper置換 build成功・runner起動）
 **Date**: 2026-11-26
-**Next Action**: run74 wrapper置換 build/run 結果集計
+**Next Action**: run74 wrapper置換 runner 結果集計（FPS/request state/new missing）
 
 ## 意図 / 背景
 
