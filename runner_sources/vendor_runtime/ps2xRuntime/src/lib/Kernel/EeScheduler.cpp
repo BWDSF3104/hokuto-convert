@@ -37,6 +37,16 @@ namespace
         return interval;
     }
 
+    bool schedulerDeterministicEnabled()
+    {
+        static const bool enabled = []()
+        {
+            const char *value = std::getenv("PS2X_SCHED_DETERMINISTIC");
+            return value != nullptr && value[0] == '1';
+        }();
+        return enabled;
+    }
+
     constexpr int KE_OK = 0;
     constexpr int KE_ERROR = -1;
     constexpr int KE_ILLEGAL_PRIORITY = -403;
@@ -2032,48 +2042,62 @@ void EeScheduler::processDueDeadlines()
     for (;;)
     {
         std::vector<ScheduledEvent> due;
-        std::chrono::steady_clock::time_point pacingDeadline{};
         {
             std::unique_lock lock(m_eventMutex);
-            const auto now = std::chrono::steady_clock::now();
-            for (const ScheduledEvent &item : m_deadlines)
+            if (schedulerDeterministicEnabled())
             {
-                if (item.deadlineCycle <= m_eeCycle &&
-                    (pacingDeadline == std::chrono::steady_clock::time_point{} ||
-                     item.hostDeadline < pacingDeadline))
-                {
-                    pacingDeadline = item.hostDeadline;
-                }
-            }
-
-            if (pacingDeadline == std::chrono::steady_clock::time_point{})
-            {
+                auto firstFuture = std::partition(m_deadlines.begin(), m_deadlines.end(),
+                                                  [this](const ScheduledEvent &item)
+                                                  { return item.deadlineCycle <= m_eeCycle; });
+                due.insert(due.end(),
+                           std::make_move_iterator(m_deadlines.begin()),
+                           std::make_move_iterator(firstFuture));
+                m_deadlines.erase(m_deadlines.begin(), firstFuture);
                 updateNextDeadline();
-                return;
             }
-
-            if (now < pacingDeadline)
+            else
             {
-                m_eventCv.wait_until(lock, pacingDeadline, [this]()
-                                     { return !m_events.empty() ||
-                                              m_stopRequested.load(std::memory_order_acquire); });
-                if (!m_events.empty() || m_stopRequested.load(std::memory_order_acquire))
+                std::chrono::steady_clock::time_point pacingDeadline{};
+                const auto now = std::chrono::steady_clock::now();
+                for (const ScheduledEvent &item : m_deadlines)
+                {
+                    if (item.deadlineCycle <= m_eeCycle &&
+                        (pacingDeadline == std::chrono::steady_clock::time_point{} ||
+                         item.hostDeadline < pacingDeadline))
+                    {
+                        pacingDeadline = item.hostDeadline;
+                    }
+                }
+
+                if (pacingDeadline == std::chrono::steady_clock::time_point{})
                 {
                     updateNextDeadline();
                     return;
                 }
-            }
 
-            const auto pacedNow = std::chrono::steady_clock::now();
-            auto firstFuture = std::partition(m_deadlines.begin(), m_deadlines.end(),
-                                              [this, pacedNow](const ScheduledEvent &item)
-                                              { return item.deadlineCycle <= m_eeCycle &&
-                                                       item.hostDeadline <= pacedNow; });
-            due.insert(due.end(),
-                       std::make_move_iterator(m_deadlines.begin()),
-                       std::make_move_iterator(firstFuture));
-            m_deadlines.erase(m_deadlines.begin(), firstFuture);
-            updateNextDeadline();
+                if (now < pacingDeadline)
+                {
+                    m_eventCv.wait_until(lock, pacingDeadline, [this]()
+                                         { return !m_events.empty() ||
+                                                  m_stopRequested.load(std::memory_order_acquire); });
+                    if (!m_events.empty() || m_stopRequested.load(std::memory_order_acquire))
+                    {
+                        updateNextDeadline();
+                        return;
+                    }
+                }
+
+                const auto pacedNow = std::chrono::steady_clock::now();
+                auto firstFuture = std::partition(m_deadlines.begin(), m_deadlines.end(),
+                                                  [this, pacedNow](const ScheduledEvent &item)
+                                                  { return item.deadlineCycle <= m_eeCycle &&
+                                                           item.hostDeadline <= pacedNow; });
+                due.insert(due.end(),
+                           std::make_move_iterator(m_deadlines.begin()),
+                           std::make_move_iterator(firstFuture));
+                m_deadlines.erase(m_deadlines.begin(), firstFuture);
+                updateNextDeadline();
+            }
         }
 
         std::sort(due.begin(), due.end(), [](const ScheduledEvent &left, const ScheduledEvent &right)
@@ -2101,18 +2125,30 @@ void EeScheduler::processDueDeadlines()
         {
             if (scheduled.event.type == EeEventType::VBlankStart)
             {
-                // A vblank that fired more than a period late (the GS or EE fell behind real
-                // time) is re-anchored to now. Chaining from the missed deadline would leave a
-                // backlog of past deadlines that fire back-to-back once the load drops, running
-                // the game faster than real time until the debt is repaid.
-                const auto now = std::chrono::steady_clock::now();
-                const auto hostBase = (now - scheduled.hostDeadline > kVBlankPeriod) ? now : scheduled.hostDeadline;
-                scheduleEvent(scheduled.deadlineCycle + kVBlankDurationCycles,
-                              hostBase + kVBlankDuration,
-                              EeEvent{EeEventType::VBlankEnd, 0, m_vsyncTick + 1u});
-                scheduleEvent(scheduled.deadlineCycle + kVBlankPeriodCycles,
-                              hostBase + kVBlankPeriod,
-                              EeEvent{EeEventType::VBlankStart, 0, 0});
+                if (schedulerDeterministicEnabled())
+                {
+                    scheduleEvent(scheduled.deadlineCycle + kVBlankDurationCycles,
+                                  scheduled.hostDeadline + kVBlankDuration,
+                                  EeEvent{EeEventType::VBlankEnd, 0, m_vsyncTick + 1u});
+                    scheduleEvent(scheduled.deadlineCycle + kVBlankPeriodCycles,
+                                  scheduled.hostDeadline + kVBlankPeriod,
+                                  EeEvent{EeEventType::VBlankStart, 0, 0});
+                }
+                else
+                {
+                    // A vblank that fired more than a period late (the GS or EE fell behind real
+                    // time) is re-anchored to now. Chaining from the missed deadline would leave a
+                    // backlog of past deadlines that fire back-to-back once the load drops, running
+                    // the game faster than real time until the debt is repaid.
+                    const auto now = std::chrono::steady_clock::now();
+                    const auto hostBase = (now - scheduled.hostDeadline > kVBlankPeriod) ? now : scheduled.hostDeadline;
+                    scheduleEvent(scheduled.deadlineCycle + kVBlankDurationCycles,
+                                  hostBase + kVBlankDuration,
+                                  EeEvent{EeEventType::VBlankEnd, 0, m_vsyncTick + 1u});
+                    scheduleEvent(scheduled.deadlineCycle + kVBlankPeriodCycles,
+                                  hostBase + kVBlankPeriod,
+                                  EeEvent{EeEventType::VBlankStart, 0, 0});
+                }
             }
             processEvent(scheduled.event);
         }
@@ -2337,6 +2373,47 @@ void EeScheduler::waitForEvent()
     {
         m_eventCv.wait(lock, [this]()
                        { return !m_events.empty() || m_stopRequested.load(std::memory_order_acquire); });
+        return;
+    }
+
+    if (schedulerDeterministicEnabled())
+    {
+        uint64_t deadlineCycle = std::numeric_limits<uint64_t>::max();
+        if (!m_deadlines.empty())
+        {
+            const auto next = std::min_element(m_deadlines.begin(), m_deadlines.end(),
+                                               [](const ScheduledEvent &left, const ScheduledEvent &right)
+                                               {
+                                                   if (left.deadlineCycle != right.deadlineCycle)
+                                                   {
+                                                       return left.deadlineCycle < right.deadlineCycle;
+                                                   }
+                                                   return left.sequence < right.sequence;
+                                               });
+            deadlineCycle = next->deadlineCycle;
+        }
+        if (hasTimerDeadline)
+        {
+            const uint64_t timerCycle = m_eeCycle + timerCycles;
+            if (timerCycle < deadlineCycle)
+            {
+                deadlineCycle = timerCycle;
+            }
+        }
+
+        const uint64_t elapsed = deadlineCycle != std::numeric_limits<uint64_t>::max() &&
+                                         deadlineCycle > m_eeCycle
+                                     ? deadlineCycle - m_eeCycle
+                                     : 0u;
+        lock.unlock();
+        uint64_t remaining = elapsed;
+        while (remaining > 0u)
+        {
+            const uint32_t step = static_cast<uint32_t>(std::min<uint64_t>(remaining, std::numeric_limits<uint32_t>::max()));
+            accountCycles(step);
+            remaining -= step;
+        }
+        m_checkpointPending.store(true, std::memory_order_release);
         return;
     }
 

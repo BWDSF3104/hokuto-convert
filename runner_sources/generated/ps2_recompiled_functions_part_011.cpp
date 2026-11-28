@@ -40031,6 +40031,7 @@ void sub_002464A0_0x2464a0(uint8_t* rdram, R5900Context* ctx, PS2Runtime *runtim
 
     switch (ctx->pc) {
         case 0x247150u: goto label_247150;
+        case 0x2472c0u: goto label_2472c0;
         case 0x247270u: goto label_247270;
         case 0x2464b0u: goto label_2464b0;
         case 0x2464d4u: goto label_2464d4;
@@ -44614,6 +44615,7 @@ label_2472a4:
     // 0x2472bc: 0x0  nop
     ctx->pc = 0x2472bcu;
     // NOP
+    label_2472c0:
     // 0x2472c0: 0x3e00008  jr          $ra
     ctx->pc = 0x2472C0u;
     {

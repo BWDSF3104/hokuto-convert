@@ -224,10 +224,10 @@ index 06d1dc1..9883a4c 100644
      DebugUiCallback m_debugUiInitCallback = nullptr;
      DebugUiCallback m_debugUiDrawCallback = nullptr;
 diff --git a/ps2xRuntime/src/lib/Kernel/EeScheduler.cpp b/ps2xRuntime/src/lib/Kernel/EeScheduler.cpp
-index 2ded06e..ea24f43 100644
+index 2ded06e..3d12071 100644
 --- a/ps2xRuntime/src/lib/Kernel/EeScheduler.cpp
 +++ b/ps2xRuntime/src/lib/Kernel/EeScheduler.cpp
-@@ -12,6 +12,31 @@
+@@ -12,6 +12,41 @@
  
  namespace
  {
@@ -256,10 +256,20 @@ index 2ded06e..ea24f43 100644
 +        return interval;
 +    }
 +
++    bool schedulerDeterministicEnabled()
++    {
++        static const bool enabled = []()
++        {
++            const char *value = std::getenv("PS2X_SCHED_DETERMINISTIC");
++            return value != nullptr && value[0] == '1';
++        }();
++        return enabled;
++    }
++
      constexpr int KE_OK = 0;
      constexpr int KE_ERROR = -1;
      constexpr int KE_ILLEGAL_PRIORITY = -403;
-@@ -71,6 +96,47 @@ namespace
+@@ -71,6 +106,47 @@ namespace
          } while (candidate != first);
          return 0;
      }
@@ -307,7 +317,7 @@ index 2ded06e..ea24f43 100644
  }
  
  EeScheduler::EeScheduler(PS2Runtime &runtime)
-@@ -194,6 +260,7 @@ void EeScheduler::run()
+@@ -194,6 +270,7 @@ void EeScheduler::run()
                  {
                      SET_GPR_U32(&invocation.context, 29, invocationStackTop());
                  }
@@ -315,7 +325,7 @@ index 2ded06e..ea24f43 100644
                  owner->invocations.push_back(std::move(invocation));
              }
          }
-@@ -269,6 +336,7 @@ void EeScheduler::run()
+@@ -269,6 +346,7 @@ void EeScheduler::run()
              {
                  SET_GPR_U32(&invocation.context, 29, invocationStackTop());
              }
@@ -323,7 +333,7 @@ index 2ded06e..ea24f43 100644
              running->invocations.push_back(std::move(invocation));
              continue;
          }
-@@ -281,6 +349,125 @@ void EeScheduler::run()
+@@ -281,6 +359,125 @@ void EeScheduler::run()
              }
              else
              {
@@ -449,7 +459,7 @@ index 2ded06e..ea24f43 100644
                  m_runtime.reportMissingFunction(m_rdram,
                                                  &context,
                                                  context.pc,
-@@ -294,6 +481,17 @@ void EeScheduler::run()
+@@ -294,6 +491,17 @@ void EeScheduler::run()
          }
          PS2Runtime::RecompiledFunction function = m_runtime.lookupFunction(context.pc);
  
@@ -467,7 +477,7 @@ index 2ded06e..ea24f43 100644
          if (checkpointDue(kGuestDispatchCycles))
          {
              continue;
-@@ -1130,6 +1328,7 @@ void EeScheduler::queueInvocation(GuestInvocation invocation)
+@@ -1130,6 +1338,7 @@ void EeScheduler::queueInvocation(GuestInvocation invocation)
  {
      assertExecutor();
      invocation.sequence = ++m_invocationSequence;
@@ -475,7 +485,7 @@ index 2ded06e..ea24f43 100644
      m_pendingInvocations.push_back(std::move(invocation));
      m_checkpointPending.store(true, std::memory_order_release);
  }
-@@ -1144,6 +1343,7 @@ void EeScheduler::queueInvocation(GuestInvocation invocation)
+@@ -1144,6 +1353,7 @@ void EeScheduler::queueInvocation(GuestInvocation invocation)
          SET_GPR_U32(&invocation.context, 29, invocationStackTop());
      }
      invocation.sequence = ++m_invocationSequence;
@@ -483,7 +493,7 @@ index 2ded06e..ea24f43 100644
      owner->invocations.push_back(std::move(invocation));
      publishSnapshot();
      throw EeDispatcherTransfer{};
-@@ -1162,6 +1362,7 @@ void EeScheduler::queueInvocation(GuestInvocation invocation)
+@@ -1162,6 +1372,7 @@ void EeScheduler::queueInvocation(GuestInvocation invocation)
              SET_GPR_U32(&it->context, 29, invocationStackTop());
          }
          it->sequence = ++m_invocationSequence;
@@ -491,7 +501,7 @@ index 2ded06e..ea24f43 100644
          owner->invocations.push_back(std::move(*it));
      }
      publishSnapshot();
-@@ -1196,6 +1397,18 @@ uint32_t EeScheduler::invocationStackTop()
+@@ -1196,6 +1407,18 @@ uint32_t EeScheduler::invocationStackTop()
      const auto existing = m_invocationStackTops.find(key);
      if (existing != m_invocationStackTops.end())
      {
@@ -510,7 +520,7 @@ index 2ded06e..ea24f43 100644
          return existing->second;
      }
      constexpr uint32_t kInvocationStackSize = 0x4000u;
-@@ -1204,6 +1417,19 @@ uint32_t EeScheduler::invocationStackTop()
+@@ -1204,6 +1427,19 @@ uint32_t EeScheduler::invocationStackTop()
      {
          throw std::runtime_error("EE invocation stack space exhausted");
      }
@@ -530,7 +540,144 @@ index 2ded06e..ea24f43 100644
      m_invocationStackTops.emplace(key, top);
      return top;
  }
-@@ -1922,6 +2148,76 @@ void EeScheduler::processEvent(const EeEvent &event)
+@@ -1806,48 +2042,62 @@ void EeScheduler::processDueDeadlines()
+     for (;;)
+     {
+         std::vector<ScheduledEvent> due;
+-        std::chrono::steady_clock::time_point pacingDeadline{};
+         {
+             std::unique_lock lock(m_eventMutex);
+-            const auto now = std::chrono::steady_clock::now();
+-            for (const ScheduledEvent &item : m_deadlines)
+-            {
+-                if (item.deadlineCycle <= m_eeCycle &&
+-                    (pacingDeadline == std::chrono::steady_clock::time_point{} ||
+-                     item.hostDeadline < pacingDeadline))
+-                {
+-                    pacingDeadline = item.hostDeadline;
+-                }
+-            }
+-
+-            if (pacingDeadline == std::chrono::steady_clock::time_point{})
++            if (schedulerDeterministicEnabled())
+             {
++                auto firstFuture = std::partition(m_deadlines.begin(), m_deadlines.end(),
++                                                  [this](const ScheduledEvent &item)
++                                                  { return item.deadlineCycle <= m_eeCycle; });
++                due.insert(due.end(),
++                           std::make_move_iterator(m_deadlines.begin()),
++                           std::make_move_iterator(firstFuture));
++                m_deadlines.erase(m_deadlines.begin(), firstFuture);
+                 updateNextDeadline();
+-                return;
+             }
+-
+-            if (now < pacingDeadline)
++            else
+             {
+-                m_eventCv.wait_until(lock, pacingDeadline, [this]()
+-                                     { return !m_events.empty() ||
+-                                              m_stopRequested.load(std::memory_order_acquire); });
+-                if (!m_events.empty() || m_stopRequested.load(std::memory_order_acquire))
++                std::chrono::steady_clock::time_point pacingDeadline{};
++                const auto now = std::chrono::steady_clock::now();
++                for (const ScheduledEvent &item : m_deadlines)
++                {
++                    if (item.deadlineCycle <= m_eeCycle &&
++                        (pacingDeadline == std::chrono::steady_clock::time_point{} ||
++                         item.hostDeadline < pacingDeadline))
++                    {
++                        pacingDeadline = item.hostDeadline;
++                    }
++                }
++
++                if (pacingDeadline == std::chrono::steady_clock::time_point{})
+                 {
+                     updateNextDeadline();
+                     return;
+                 }
+-            }
+ 
+-            const auto pacedNow = std::chrono::steady_clock::now();
+-            auto firstFuture = std::partition(m_deadlines.begin(), m_deadlines.end(),
+-                                              [this, pacedNow](const ScheduledEvent &item)
+-                                              { return item.deadlineCycle <= m_eeCycle &&
+-                                                       item.hostDeadline <= pacedNow; });
+-            due.insert(due.end(),
+-                       std::make_move_iterator(m_deadlines.begin()),
+-                       std::make_move_iterator(firstFuture));
+-            m_deadlines.erase(m_deadlines.begin(), firstFuture);
+-            updateNextDeadline();
++                if (now < pacingDeadline)
++                {
++                    m_eventCv.wait_until(lock, pacingDeadline, [this]()
++                                         { return !m_events.empty() ||
++                                                  m_stopRequested.load(std::memory_order_acquire); });
++                    if (!m_events.empty() || m_stopRequested.load(std::memory_order_acquire))
++                    {
++                        updateNextDeadline();
++                        return;
++                    }
++                }
++
++                const auto pacedNow = std::chrono::steady_clock::now();
++                auto firstFuture = std::partition(m_deadlines.begin(), m_deadlines.end(),
++                                                  [this, pacedNow](const ScheduledEvent &item)
++                                                  { return item.deadlineCycle <= m_eeCycle &&
++                                                           item.hostDeadline <= pacedNow; });
++                due.insert(due.end(),
++                           std::make_move_iterator(m_deadlines.begin()),
++                           std::make_move_iterator(firstFuture));
++                m_deadlines.erase(m_deadlines.begin(), firstFuture);
++                updateNextDeadline();
++            }
+         }
+ 
+         std::sort(due.begin(), due.end(), [](const ScheduledEvent &left, const ScheduledEvent &right)
+@@ -1875,18 +2125,30 @@ void EeScheduler::processDueDeadlines()
+         {
+             if (scheduled.event.type == EeEventType::VBlankStart)
+             {
+-                // A vblank that fired more than a period late (the GS or EE fell behind real
+-                // time) is re-anchored to now. Chaining from the missed deadline would leave a
+-                // backlog of past deadlines that fire back-to-back once the load drops, running
+-                // the game faster than real time until the debt is repaid.
+-                const auto now = std::chrono::steady_clock::now();
+-                const auto hostBase = (now - scheduled.hostDeadline > kVBlankPeriod) ? now : scheduled.hostDeadline;
+-                scheduleEvent(scheduled.deadlineCycle + kVBlankDurationCycles,
+-                              hostBase + kVBlankDuration,
+-                              EeEvent{EeEventType::VBlankEnd, 0, m_vsyncTick + 1u});
+-                scheduleEvent(scheduled.deadlineCycle + kVBlankPeriodCycles,
+-                              hostBase + kVBlankPeriod,
+-                              EeEvent{EeEventType::VBlankStart, 0, 0});
++                if (schedulerDeterministicEnabled())
++                {
++                    scheduleEvent(scheduled.deadlineCycle + kVBlankDurationCycles,
++                                  scheduled.hostDeadline + kVBlankDuration,
++                                  EeEvent{EeEventType::VBlankEnd, 0, m_vsyncTick + 1u});
++                    scheduleEvent(scheduled.deadlineCycle + kVBlankPeriodCycles,
++                                  scheduled.hostDeadline + kVBlankPeriod,
++                                  EeEvent{EeEventType::VBlankStart, 0, 0});
++                }
++                else
++                {
++                    // A vblank that fired more than a period late (the GS or EE fell behind real
++                    // time) is re-anchored to now. Chaining from the missed deadline would leave a
++                    // backlog of past deadlines that fire back-to-back once the load drops, running
++                    // the game faster than real time until the debt is repaid.
++                    const auto now = std::chrono::steady_clock::now();
++                    const auto hostBase = (now - scheduled.hostDeadline > kVBlankPeriod) ? now : scheduled.hostDeadline;
++                    scheduleEvent(scheduled.deadlineCycle + kVBlankDurationCycles,
++                                  hostBase + kVBlankDuration,
++                                  EeEvent{EeEventType::VBlankEnd, 0, m_vsyncTick + 1u});
++                    scheduleEvent(scheduled.deadlineCycle + kVBlankPeriodCycles,
++                                  hostBase + kVBlankPeriod,
++                                  EeEvent{EeEventType::VBlankStart, 0, 0});
++                }
+             }
+             processEvent(scheduled.event);
+         }
+@@ -1922,6 +2184,76 @@ void EeScheduler::processEvent(const EeEvent &event)
          }
          m_vsyncFlagAddress = 0u;
          m_vsyncTickAddress = 0u;
@@ -607,6 +754,54 @@ index 2ded06e..ea24f43 100644
          completeVSync(m_vsyncTick);
          if (m_gsVSyncCallback != 0u && m_runtime.hasFunction(m_gsVSyncCallback))
          {
+@@ -2044,6 +2376,47 @@ void EeScheduler::waitForEvent()
+         return;
+     }
+ 
++    if (schedulerDeterministicEnabled())
++    {
++        uint64_t deadlineCycle = std::numeric_limits<uint64_t>::max();
++        if (!m_deadlines.empty())
++        {
++            const auto next = std::min_element(m_deadlines.begin(), m_deadlines.end(),
++                                               [](const ScheduledEvent &left, const ScheduledEvent &right)
++                                               {
++                                                   if (left.deadlineCycle != right.deadlineCycle)
++                                                   {
++                                                       return left.deadlineCycle < right.deadlineCycle;
++                                                   }
++                                                   return left.sequence < right.sequence;
++                                               });
++            deadlineCycle = next->deadlineCycle;
++        }
++        if (hasTimerDeadline)
++        {
++            const uint64_t timerCycle = m_eeCycle + timerCycles;
++            if (timerCycle < deadlineCycle)
++            {
++                deadlineCycle = timerCycle;
++            }
++        }
++
++        const uint64_t elapsed = deadlineCycle != std::numeric_limits<uint64_t>::max() &&
++                                         deadlineCycle > m_eeCycle
++                                     ? deadlineCycle - m_eeCycle
++                                     : 0u;
++        lock.unlock();
++        uint64_t remaining = elapsed;
++        while (remaining > 0u)
++        {
++            const uint32_t step = static_cast<uint32_t>(std::min<uint64_t>(remaining, std::numeric_limits<uint32_t>::max()));
++            accountCycles(step);
++            remaining -= step;
++        }
++        m_checkpointPending.store(true, std::memory_order_release);
++        return;
++    }
++
+     uint64_t deadlineCycle = 0u;
+     auto hostDeadline = std::chrono::steady_clock::time_point::max();
+     if (!m_deadlines.empty())
 diff --git a/ps2xRuntime/src/lib/Kernel/Stubs/CD.cpp b/ps2xRuntime/src/lib/Kernel/Stubs/CD.cpp
 index f6f3e41..773e340 100644
 --- a/ps2xRuntime/src/lib/Kernel/Stubs/CD.cpp
