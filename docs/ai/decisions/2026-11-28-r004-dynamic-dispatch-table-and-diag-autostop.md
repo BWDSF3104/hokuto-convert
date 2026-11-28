@@ -77,3 +77,15 @@ R004 は「1ランナー実行 → 未登録アドレス1個検出 → 停止/�
 - v2（`r004_apply_dispatch_entries_v2.py`）: enclosing=命令直前の最後 `void sub_`（default 非依存）。addr==関数 entry なら register のみ。block ならその関数の `switch (ctx->pc) {` 直後へ case、label は命令直前（同一スコープ保証）。switch head 無し leaf の block は skip。dry-run 67 applied / 126 gen edits / 66 register。
 - 静的検証 `r004_verify_case_scope.py`: 関数スコープで case の goto label が同関数内に定義あるか確認。label 正規表現を `^\s*label_` に修正後 `scope_problems=0`。v1 検出 15 件はインデント付き既存 label の誤検知だった。
 - diag49b（`r004_gen_diag49b_batch_build`）でビルド真否を確認。ビルド対象の runner ソース（生成 part 17 + `register_functions.cpp` 1, 計 ~98.5MB）は `scratch/` 配下で gitignore され diff/revert が困難 → 復旧効率化のため git 追跡化を検討（未実施）。
+
+## ソース/成果物の git 管理（2026-11-28, diag49b 成功後に実施）
+
+- 検証: diag49b `exit:0`（error_lines=0）、成果物 `56448512` B `21:30:13` 更新、run89 起動で ELF ロード/実行開始/`[run:tick]` 進行（runnable 確認）。ゲート充足で追跡実行。
+- 問題: `scratch\vendor\PS2Recomp` は独立 clone（origin=ran-j/PS2Recomp）。vendor `.gitignore` が `ps2xRuntime/src/runner` 全体を無視 → 生成 part は vendor でも未追跡。main repo は nested repo 配下を追跡できない。
+- 追跡方針（低除外: exe/lib/obj/build, `*_combined_generated.cpp` 97MB 基线, 抽出ROM, runNN split snapshot 209MB は対象外）:
+  - `tools/r004/snapshot_runner_sources.py` で再生成可能なスナップショットを作成。
+  - `runner_sources/generated/`（生成 part 17）, `runner_sources/runner/register_functions.cpp`, `runner_sources/vendor_runtime/...`（hand-edit 計装12 + CMakeLists）。
+  - `runner_config/watch/*.watch.json`, `runner_config/harvest/*`（candidates/handler table）。
+  - `tools/r004/pipeline/*`（docs/ai/tmp の gitignore・7日 archive から `r004_/r010_/ps2recomp_` 計59 を救出）。
+  - main commit `1e35e07`（137ファイル/約99MB）。一次源保護として vendor clone にも計装13+register を local commit `e7a5543`（vendor_dirty=0、生成は ignore のまま）。
+- 更新手順: vendor/scratch ソース編集後に `python tools\r004\snapshot_runner_sources.py` → `git add -A` → commit で diff 化。次回ビルド前に snapshot 実行が推奨。
