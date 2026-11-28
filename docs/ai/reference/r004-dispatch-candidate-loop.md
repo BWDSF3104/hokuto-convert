@@ -32,7 +32,7 @@ R004 で scheduler / dynamic dispatch が呼ぶ未登録 handler を、実行観
   - generated `ps2_recompiled_functions_part_007.cpp`: `case 0x1e2ad0u: goto label_1e2ad0;` と `label_1e2ad0:` を追加
   - register: `g_ps2RecompiledFunctionTable[232114] = sub_001E20C0_0x1e20c0; // 0x1e2ad0`
   - raw audit PASS（run97 candidate・run100 candidate）
-- run101 candidate（apply 済み・diag59 build 中）:
+- run101 candidate（apply 済み・diag59 build 完了・run102 実行中）:
   - `0x23a330` `REGISTER_BLOCK_ENTRY` / function range `0x239440-0x23A860` / `code_loc=True`
   - generated `ps2_recompiled_functions_part_010.cpp`: `case 0x23a330u: goto label_23a330;` と `label_23a330:` を追加
   - register: `g_ps2RecompiledFunctionTable[321738] = sub_00239440_0x239440; // 0x23a330`
