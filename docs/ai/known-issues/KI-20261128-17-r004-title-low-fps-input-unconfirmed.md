@@ -24,6 +24,7 @@ Open
 - `run71_gsstats` の missing target は `pc=0x286a90`, `branch_pc=0x2818bc`, `ra=0x28190c`。`0x286a90` は `sub_00286A80` 内 block 入口で dynamic entry 候補 slot `400034`。実行自体は title 安定区間で 60VPS を維持したため、この missing target は初期化後経路の一部停止または別 thread の stale context として扱う。
 - GS stats では load 中に `Mpx/s 9-18`, `alone` time `25-94%`, `tracked batches/s=0`, `idle=0` となる区間がある。低 FPS の主要候補として GS CPU backend 保守 batch 化を置いたが、logging overhead と request loop 負荷を分離していない。
 - 恒久調査記録: `docs/ai/reference/ps2-performance-baseline.md`。
+- 監視効率化実験の失敗: run81 で `monitor_r004_runner.py` + sidecar status file + metrics log を使った監視は「スタックしている」と判断した。原因断定は保留だが、追加 sidecar 監視は恒久 rule の `background_build.ps1 start` + `<slug>.watch.json` 通知より不安定だった。run82 から正常監視方式へ復帰する。
 
 ## 暫定解釈
 

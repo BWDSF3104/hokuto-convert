@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（demo transition black・run80 0x1435c0 runner）
+**Status**: 進行中（demo transition black・run80 new missing 0x1433e0・run82 0x1433e0 build）
 **Date**: 2026-11-26
-**Next Action**: run80 demo transition/black/request-state/new missing 解析
+**Next Action**: run82 runner: background_build.watch.json による正常監視復帰で 0x1433e0 実行と demo transition black/request-state を確認
 
 ## 意図 / 背景
 
@@ -1039,6 +1039,20 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - runtime task queue watch run39: `scratch\r004_task_watch_run39.log`。合格: `0x2FC3AC` / `0x2FC3B0` への初期 zero write と `sub_00123B00` 候補の clear write を観測。失敗点: tick 1920 まで non-zero task head/tail write は未観測。実験用 header 変更は revert 済み、baseline executable 復元済み。
 - `scratch\ps2recomp_out_analyzer_jump_tables2\ps2_recompiled_functions.cpp` line 1687040〜1687119 を targeted read。合格: `sub_00253F90` 候補が object type `+0x4 == 0xB` のとき新 object `+0x64` へ source object を保存することを確認。失敗点: consumer 側 `sub_00242E80` / `sub_00137000` との object 型対応は未確定。
 - 未実施: PCSX2 との L3 比較、callback invocation queue から `sub_00297FE0` へ入る直接ログ取得、残存 `Return target=0x0` の本来 return target 特定、invalid 0xFF path の本来の意味確定。
+
+## run81 監視効率化失敗と正常監視復帰（2026-11-28）
+
+- ユーザー指示: ランナー監視の効率化は失敗。監視方式自体は以前の正常時から変更しない。
+- 失敗した追加方式:
+  - `docs\ai\tmp\monitor_r004_runner.py` による sidecar status file 監視。
+  - `PS2X_RUNNER_STATUS_FILE` / `PS2X_RUNNER_METRICS` による runner 内 sidecar/metrics 出力。
+  - `[r004:metrics]` を logs に残しつつ watch pattern から外す方式。
+- 復帰した正常方式: 恒久 rule `docs/ai/rules/pcsx2-cpu-only-and-build-monitoring.md` どおり、`background_build.ps1 start` と `<slug>.watch.json` によるプラグイン通知だけを使う。`schedule_wakeup` や独自 Python watcher は継続監視に使わない。
+- run81 停止: `background_build.ps1 stop r004_gen_diag39_run81_metrics` で pid `13276` を停止。独自 monitor pid `304` は停止済み。run81 baseline exe は `scratch\r004_gen_diag39_run81_metrics_baseline.ps2EntryRunner.exe` に保全。
+- run81 後から届いた保留通知: `progress-stalled` が progress `1026` と `7916`、pattern-matched が `scheduler-missing-target` で `thread=1 entry=0x100008 pc=0x1433e0 branch_pc=0x143208 ra=0x143210`。status TSV は tick `18000`, `pc=0x1433e0`, `black=5257` を示していた。
+- scratch source 復帰: `ps2_runtime.cpp` から `<fstream>`、`PS2X_RUNNER_METRICS`、`PS2X_RUNNER_STATUS_FILE`、global `g_r004BlackFrames` 群、`[r004:metrics]`、sidecar file write を削除し、`[r004:request-state]` を `PS2X_CALLBACK_STACK_DIAG` gate 下の run80 型へ戻した。dynamic entry diagnostic target として `0x1433e0` を dispatch-entry / dispatch-tick / scheduler-exec / request-state 対象へ追加。
+- run82 準備: 新 missing target `0x1433e0` は `sub_001433A0_0x1433a0` 内 `0x1433e0` block 入口。`g_ps2RecompiledFunctionTable[68854] = sub_001433A0_0x1433a0; // 0x1433e0`、generated `case 0x1433e0u: goto label_1433e0;`、`label_1433e0:` を追加。差分は `scratch\r004_gen_diag40_vendor.diff` と `scratch\r004_gen_diag40_generated.diff`。監視宣言は `scratch\r004_gen_diag40_run82_1433e0.watch.json` で JSON parse OK。
+- run82 build: `r004_gen_diag40_build` pid `15576`、log `scratch\r004_gen_diag40_build.log`、status `scratch\r004_gen_diag40_build.status`。split incremental build として実行中。完了後は runner を `r004_gen_diag40_run82_1433e0` として `PS2X_CALLBACK_STACK_DIAG=1`, `PS2X_PERF_LOG=1`, `PS2X_GS_STATS=1` で起動し、sidecar 無しで watch JSON による正常監視に戻す。
 
 ## 完了時 Memory Bank 操作
 
