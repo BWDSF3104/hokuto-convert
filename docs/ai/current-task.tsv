@@ -4,4 +4,4 @@ docs/ai/tasks/2026-11-26-r003-elf-analysis.md	進行中（syscall 168 sites 照�
 docs/ai/tasks/2026-11-26-r004-instruction-coverage.md	進行中（0x247150 apply 済み・run91 通過確認・次候補 0x1fff80 apply 済み・diag54 build exit:0）	run92（r004_gen_diag54_run92_batch）完了確認 → r004_harvest_run_targets.py で次 blocker harvest → audit PASS → snapshot/commit → diag55 build
 docs/ai/tasks/2026-11-26-ghidra-ee-analysis-env.md	進行中	導入と headless 解析は完了。残検証: (1) Ghidra が分割した 1,606 関数境界と PS2Recomp の連続区間のどちらが正しいかの命令列照合、(2) MMI / VU0 マクロのデコンパイル意味論の正誤確認、(3) ghidraRun.cmd による GUI 実起動の確認。MCP は見送り（判断記録済み）
 docs/ai/tasks/2026-11-27-r010-heap-dlmalloc-ghidra.md	進行中（案B副作用レビュー・run40/run42 heap成功とmargin実測・正式採用未決定）	次: Phase06/GGPO確保量を実測するためheap使用量/callback top/alloc-fail/guardの診断追加条件を具体化する
-docs/ai/tasks/2026-11-28-hokuto-audit-remediation.md	進行中	diag60 build 完了確認済み → run103 baseline 完了待ち（0x2472c0 通過/次 blocker harvest） → run104 PS2X_SCHED_DETERMINISTIC=1 → scheduler off/on state hash 比較
+docs/ai/tasks/2026-11-28-hokuto-audit-remediation.md	進行中	run104 scheduler deterministic 完了待ち → run103/run104 state hash 比較 → 次候補 0x23f6f0 apply 判断（diag61 build）

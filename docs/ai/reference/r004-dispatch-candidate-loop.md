@@ -7,7 +7,7 @@
 
 R004 で scheduler / dynamic dispatch が呼ぶ未登録 handler を、実行観測と生成コード照合で分類し、安全な候補だけを dispatch table へ batch 登録して blocker を進める。
 
-## 現在の状態（2026-11-29 run103 実行中更新）
+## 現在の状態（2026-11-29 run103 完了更新）
 
 - 実行完了済み:
   - diag53 build / run91: `0x247150` 通過、次 `0x1fff80`
@@ -17,7 +17,7 @@ R004 で scheduler / dynamic dispatch が呼ぶ未登録 handler を、実行観
   - diag57 build / run97-100: `0x1fca30` 通過、次 `0x1e2ad0`。決定論 4 run（baseline / virtual の同一 env 反復）実施
   - diag58 build / run101: `0x1e2ad0` 通過、次 `0x23a330`
   - diag59 build / run102: `0x23a330` 通過、次 `0x2472c0`
-  - diag60 build: 完了（exit:0・exe 56,470,528 bytes @ 07:49:25）。run103 baseline 実行中
+  - diag60 build / run103: `0x2472c0` 通過、次 `0x23f6f0`。run104 scheduler deterministic 実行中
 - run96 完了確認（確定）:
   - `r004_gen_diag56_run96_batch.status`: `exit:0`
   - elapsed `13分4秒`、log `1,030,822` bytes @ 2026-11-29 05:52:49
@@ -39,11 +39,14 @@ R004 で scheduler / dynamic dispatch が呼ぶ未登録 handler を、実行観
   - generated `ps2_recompiled_functions_part_010.cpp`: `case 0x23a330u: goto label_23a330;` と `label_23a330:` を追加
   - register: `g_ps2RecompiledFunctionTable[321738] = sub_00239440_0x239440; // 0x23a330`
   - raw audit PASS
-- run102 candidate（apply 済み・diag60 build 完了・run103 実行中）:
+- run102 candidate（apply 済み・diag60 build 完了・run103 で通過）:
   - `0x2472c0` `REGISTER_BLOCK_ENTRY` / function range `0x2464A0-0x2474B0` / `code_loc=True`
   - generated `ps2_recompiled_functions_part_011.cpp`: `case 0x2472c0u: goto label_2472c0;` と `label_2472c0:` を追加
   - register: `g_ps2RecompiledFunctionTable[335022] = sub_002464A0_0x2464a0; // 0x2472c0`
   - raw audit PASS
+- run103 candidate（harvest 済み・未 apply）:
+  - `0x23f6f0` `REGISTER_BLOCK_ENTRY` / function range `0x23F5D0-0x23FDD0` / `code_loc=True`
+  - source `scratch\r004_candidates_diag60_run103.txt`（git 管理外）
 - 現行 applied candidate set: `runner_config/harvest/r004_candidates_diag49_59_applied.txt`
   - `candidate_count=86` / `block_count=82` / `func_start_count=4` / 問題 0 / `verdict=PASS`
   - tracked snapshot audit も同条件で PASS
@@ -58,8 +61,8 @@ R004 で scheduler / dynamic dispatch が呼ぶ未登録 handler を、実行観
 
 ```text
 1. diag60 build 完了確認済み（exit:0・exe 56,470,528 bytes @ 07:49:25）
-2. run103 baseline（同一 exe、PS2X_STATE_HASH=100、PS2X_SCHED_DETERMINISTIC 無し）で 0x2472c0 通過と次 blocker harvest
-3. run104 determinism（同一 exe、PS2X_STATE_HASH=100、PS2X_SCHED_DETERMINISTIC=1）を実行
+2. run103 baseline 完了確認済み（`0x2472c0` 通過、次候補 `0x23f6f0` harvest済み）
+3. run104 determinism（同一 exe、PS2X_STATE_HASH=100、PS2X_SCHED_DETERMINISTIC=1）を実行中
 4. run103 / run104 と scheduler off 反復の state hash を比較し、host-clock pacing 除去が决定論性を回復するか確認する
 ```
 
