@@ -391,6 +391,9 @@ public:
     bool diagnosticCollectActive() const;
     uint32_t diagnosticMissingStopLimit() const;
 
+    // R010 diagnostic: heap allocation watermark vs async callback stack top. Observation only.
+    void logHeapCallbackMarginSummary() const;
+
     static const IoPaths &getIoPaths();
     static void setIoPaths(const IoPaths &paths);
     static void configureIoPathsFromElf(const std::string &elfPath);
@@ -553,6 +556,23 @@ private:
     bool m_guestHeapConfigured = false;
     uint32_t m_asyncCallbackStackFloor = 0x01F00000u;
     uint32_t m_asyncCallbackStackTop = PS2_RAM_SIZE;
+
+    // R010 diagnostic watermarks. guestMalloc() / guestFree() / reserveAsyncCallbackStack() are reachable
+    // from the EE, GS and IOP threads, so these cross-thread counters are atomic while the owning state
+    // stays behind m_guestHeapMutex / m_asyncCallbackStackMutex. PS2X_CALLBACK_STACK_DIAG gates the logs.
+    std::atomic<uint32_t> m_diagCallbackTop{PS2_RAM_SIZE};
+    std::atomic<uint32_t> m_diagMinCallbackTop{PS2_RAM_SIZE};
+    std::atomic<uint32_t> m_diagMaxAllocEnd{0u};
+    std::atomic<int64_t> m_diagMinGap{0};
+    std::atomic<bool> m_diagMinGapSet{false};
+    std::atomic<uint32_t> m_diagGuardHits{0u};
+    std::atomic<uint32_t> m_diagGuardSkips{0u};
+    std::atomic<uint32_t> m_diagAllocCount{0u};
+    std::atomic<uint32_t> m_diagAllocFailCount{0u};
+
+    bool guestHeapCallbackGuardEnabled() const;
+    void updateCallbackStackDiagLocked(uint32_t top);
+    void observeGuestHeapAllocDiagLocked(uint32_t alignedAddr, uint32_t allocSize, uint64_t allocEnd);
 
     std::atomic<uint32_t> m_missingFunctionPolicy{static_cast<uint32_t>(MissingFunctionPolicy::ContinueToTarget)};
     std::atomic<uint32_t> m_missingFunctionReports{0};

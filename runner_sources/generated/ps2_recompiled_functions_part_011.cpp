@@ -40030,6 +40030,7 @@ void sub_002464A0_0x2464a0(uint8_t* rdram, R5900Context* ctx, PS2Runtime *runtim
 #endif
 
     switch (ctx->pc) {
+        case 0x247150u: goto label_247150;
         case 0x247270u: goto label_247270;
         case 0x2464b0u: goto label_2464b0;
         case 0x2464d4u: goto label_2464d4;
@@ -44118,6 +44119,7 @@ label_247124:
     // 0x24714c: 0x0  nop
     ctx->pc = 0x24714cu;
     // NOP
+label_247150:
     // 0x247150: 0x27bdffe0  addiu       $sp, $sp, -0x20
     ctx->pc = 0x247150u;
     SET_GPR_S32(ctx, 29, (int32_t)ADD32(GPR_U32(ctx, 29), 4294967264));

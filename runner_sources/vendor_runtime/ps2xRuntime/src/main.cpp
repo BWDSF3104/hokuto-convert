@@ -241,6 +241,8 @@ int main(int argc, char *argv[])
 
         runtime.run();
 
+        runtime.logHeapCallbackMarginSummary();
+
 #ifdef _DEBUG
         ps2_log::print_saved_location();
 #endif

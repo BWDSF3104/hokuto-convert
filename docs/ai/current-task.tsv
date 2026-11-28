@@ -4,3 +4,4 @@ docs/ai/tasks/2026-11-26-r003-elf-analysis.md	進行中（syscall 168 sites 照�
 docs/ai/tasks/2026-11-26-r004-instruction-coverage.md	進行中（R004 dispatch candidate loop 恒久計画登録済み・次候補 0x247150 未登録）	docs/ai/reference/r004-dispatch-candidate-loop.md 手順で 0x247150 apply -> audit PASS -> diag53 build -> run91
 docs/ai/tasks/2026-11-26-ghidra-ee-analysis-env.md	進行中	導入と headless 解析は完了。残検証: (1) Ghidra が分割した 1,606 関数境界と PS2Recomp の連続区間のどちらが正しいかの命令列照合、(2) MMI / VU0 マクロのデコンパイル意味論の正誤確認、(3) ghidraRun.cmd による GUI 実起動の確認。MCP は見送り（判断記録済み）
 docs/ai/tasks/2026-11-27-r010-heap-dlmalloc-ghidra.md	進行中（案B副作用レビュー・run40/run42 heap成功とmargin実測・正式採用未決定）	次: Phase06/GGPO確保量を実測するためheap使用量/callback top/alloc-fail/guardの診断追加条件を具体化する
+docs/ai/tasks/2026-11-28-hokuto-audit-remediation.md	進行中	P0-1 heap guard 実装/記録整合監査から着手。R004 cycle (0x247150 apply -> diag53 build -> run91) は並行維持
