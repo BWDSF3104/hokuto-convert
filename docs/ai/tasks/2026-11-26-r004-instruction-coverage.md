@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（run86 23a150 回収済み・一括解析/自動停止導入 diag46 build）
+**Status**: 進行中（run88 object-table候補一括回収・scheduler限定自動停止検証中）
 **Date**: 2026-11-26
-**Next Action**: diag46 完了確認後 run87 を PS2X_R004_DIAG_STOP 付きで実行し s1tbl/object-table 候補を一括回収、ELF/生成照合後に一括登録（diag47）
+**Next Action**: run88 の scheduler blocker 検出と s1tbl 候補を一括回収し、ELF/生成照合後に一括登録（diag49）
 
 ## 意図 / 背景
 
@@ -1084,6 +1084,9 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - run87 準備: target `0x23a150` は generated part_010 の `sub_00239440_0x239440` 内。`register_functions.cpp` に `g_ps2RecompiledFunctionTable[321618] = sub_00239440_0x239440; // 0x23a150` を追加し、`ps2_recompiled_functions_part_010.cpp` の dispatch switch に `case 0x23a150u: goto label_23a150;`、target instruction 前に `label_23a150:` を追加。diagnostic lists にも `0x23a150` を追加。combined `scratch\r004_gen_diag45_combined_generated.cpp`、generated diff `scratch\r004_gen_diag45_generated.diff`。`validate_kilo_jsonc.cmd scratch\r004_gen_diag45_run87_23a150.watch.json` parse OK。`r004_gen_diag45_build` pid `11328` で `exit:0` 完了済み。
 - 一括解析の基礎確定（diag46 準備）: 静的ディスパッチテーブル `0x2E4A40`（`sub_002815C0` が `lui 0x2E / addiu 0x4A40|0x4AFC / sll*4 / lw / jalr・dispatchGuestBranch` で参照）を ELF ダンプ。run83 handler window と一致。別経路 `branch_pc=0x1ce4cc` は実行時 object-table（`lw $v0,0x34($s1)`, `$s1≈0x1e47ec0`）で `0x23a2d0`/`0x23a150` を供給。候補検証 helper `docs\ai\tmp\r004_validate_candidates.py` を生成コードの命令境界/関数範囲で照合し `scratch\r004_dispatch_candidates.txt`: 候補152 = ALREADY_REGISTERED72 / REGISTER_BLOCK_ENTRY64 / REGISTER_FUNC_START4 / DATA_OR_INVALID3 / NOT_IN_CODE_REGION9。データ混入 `0x50434947(GICP)` 等を除外。
 - 診断用自動停止実装（通常動作不変）: `ps2_runtime.h/.cpp` に `setDiagnosticMissingStopLimit/diagnosticCollectActive/diagnosticMissingStopLimit` と `m_diagMissingStopLimit` を追加。`reportMissingFunction` は収集上限 `n` 到達で `flush`→`requestStop`。`EeScheduler` は active 時に `$s1+0x30..` を `s1tbl[...]` として object-table 候補 dump。`main.cpp` は `PS2X_R004_DIAG_STOP=<count>` で有効化、既定（env無し・`ContinueToTarget`）は無変。decision `docs\ai\decisions\2026-11-28-r004-dynamic-dispatch-table-and-diag-autostop.md`。`validate_kilo_jsonc.cmd scratch\r004_gen_diag46_run87_23a150.watch.json` parse OK。`r004_gen_diag46_build` pid `5352` 起動済み。
+- diag46 build完了: `r004_gen_diag46_build` は全 generated part 再ビルド後 `ps2EntryRunner.exe -> ...`（elapsed 約40分相当、warning `LNK4006`/`LNK4088` 既存許容、error なし）。成果物 size `56381952`, LastWriteTime `2026/11/28 20:31:13`。監視は Kilo 再起動直後のため `Wait-Process` ではなくステータス確認で完了判定（ユーザー指示: 単なる終了待ち方式は使わない）。
+- run87 実測（自動停止の動作確認）: `r004_gen_diag46_run87_23a150` は `PS2X_R004_DIAG_STOP=1` で起動し `[r004:diag] missing-stop-limit=1` → 最初の `guest-branch:missing-target target=0x0`（benign `JR $ra`）で `[r004:diag] collect-complete reports=1 last_target=0x0` を記録後即 `exit:0`。自動停止機構は clean exit で機能したが、`reportMissingFunction` のカウンタが benign dispatch miss も数えるため本来の object-table blocker 以前で停止した。
+- 自動停止の修正: benign miss で止まらないよう収集カウンタを `reportMissingFunction` から撤去し、`EeScheduler.cpp` の scheduler handler missing 分岐（`[EeScheduler:missing-target]` + `s1tbl` dump 後）に限定して `s_diagSchedulerMissing >= diagnosticMissingStopLimit()` で `flush`→`m_runtime.requestStop()`。`r004_gen_diag47_build` pid `16908`（增量ビルド, `ps2EntryRunner.exe -> ...`, LastWriteTime `2026/11/28 20:34:31`, size `56381952`, error なし）。run88 `r004_gen_diag47_run88_objecttable` を `PS2X_R004_DIAG_STOP=1` で起動（watch `scratch\r004_gen_diag47_run88_objecttable.watch.json` parse OK）。scheduler blocker 検出時の s1tbl 一括回収と自動停止を検証予定。
 - ユーザー目視更新: 停止操作後も同じ demo transition 付近で black out が見えていた。run81 残存 child 停止後は `ps2EntryRunner.exe` は 0 件。black 原因解析は run82 build 完了後、正常監視で得られる logs / watch notifications で行う。
 
 ## 完了時 Memory Bank 操作
