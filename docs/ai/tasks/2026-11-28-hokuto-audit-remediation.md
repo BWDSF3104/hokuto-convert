@@ -1,5 +1,5 @@
 **Status**: 進行中
-**Next Action**: run99 baseline repeat 完了 NON_DETERMINISTIC。run100 virtual repeat 完了確認 → run98 vs run100 比較 → scheduler host clock/host static 追加実験か 0x1e2ad0 apply/diag58 判断
+**Next Action**: diag57 determinism 4 run 完了 NON_DETERMINISTIC。0x1e2ad0 apply audit PASS snapshot PASS。diag58 build 完了確認 → run101 baseline で 0x1e2ad0 通過確認と次 blocker harvest → scheduler host-clock 固定実験設計
 **Date**: 2026-11-28
 **Origin**: remote received
 **Source**: 2026-11-28-hokuto-audit-remediation.md
@@ -330,7 +330,7 @@ verdict=NON_DETERMINISTIC
   - `eeCycle` は vblank 3200 で 13 cycle 差。
   - `verdict=NON_DETERMINISTIC`
 - 現時点の読み取り（確定）: `PS2X_GUEST_VIRTUAL_CLOCK=1` は実行状態を変える（virtual on/off で guest RAM / kernel state が違う）。ただしこれは env 間比較であり、同一 env の run 間で决定論性が回復した証明にはならない。env 同一の反復実験が必要。
-- 反復実験結果（run99 まで）: diag57 exe 固定の baseline 単独 2 回（run97 / run99）で `ram` / `ctx` / `sched` が vblank100 から一致しない。したがって virtual-clock off でも同一 env 反復は非决定論的。virtual-clock 実験を消すだけでは决定論性は回復しない。run100 virtual repeat で virtual on 反復の一致/不一致も確認する。
+- 反復実験結果（run100 まで）: diag57 exe 固定で baseline 反復（run97 / run99）と virtual 反復（run98 / run100）をそれぞれ単独実行した。全 run で `heapEnd` 以外（特に `ram` / `ctx` / `sched`）が早期 vblank から一致しない。virtual-clock 反復も一致しないため、`PS2X_GUEST_VIRTUAL_CLOCK` 単独では决定論性ギャップを解消できない。
 
 
 ### P0-3 stub 誤分類監査
@@ -399,7 +399,9 @@ verdict=NON_DETERMINISTIC
 - run96（`r004_gen_diag56_run96_batch`）: `exit:0` / elapsed `13分4秒` / log 1,030,822 bytes @ 05:52:49 / `last_pc=0x1fca30` / heap summary 同一（`heapEnd=0x1fcb180` / `callbackTop=0x1fd8000` / `minGap=0x10e80` / `allocFailCount=0` / `guardHits=0`）。run91-96 で `0x247150` → `0x1fff80` → `0x23f800` → `0x24f790` → `0x1fca30` と blocker が前進。
 - run96 harvest: `scratch/r004_candidates_diag56_run96.txt` = `candidate_count=1` / `REGISTER_BLOCK_ENTRY=1`。`0x1fca30` range `0x1FAFF0-0x200220`。scratch vendor へ apply: `ps2_recompiled_functions_part_008.cpp` に `case 0x1fca30u: goto label_1fca30;` / `label_1fca30:`、register `g_ps2RecompiledFunctionTable[258698] = sub_001FAFF0_0x1faff0; // 0x1fca30`。raw audit PASS、combined `scratch/r004_candidates_diag49_56_applied.txt` = `candidate_count=83 / block_count=79 / func_start_count=4 / PASS`、snapshot audit PASS。
 - virtual-clock 分離実験: `PS2X_GUEST_VIRTUAL_CLOCK=1` で `std::time(nullptr)` / file mtime→`system_clock` / timezone offset を固定値（`2000-01-01 UTC` 基準、timezone offset 0）へ差し替える edits を scratch vendor の `iop_cdvd.cpp` / `CD.cpp` / `MemoryCard.cpp` / `Runtime.h` / `ps2_vfs.cpp` へ追加。`snapshot_runner_sources.py` の instrumentation list に `MemoryCard.cpp` / `Runtime.h` / `ps2_vfs.cpp` を追加し tracked snapshot へ反映。patch sync 往復検証: `patch_files=15` / `gap_files=0`。
-- diag57 build 完了: `exit:0` / elapsed `2分30秒` / exe 56,468,480 bytes @ 06:03:46。run97 baseline: `exit:0` / 11分49秒 / log 1,016,417 bytes @06:19:39 / `last_pc=0x1e2ad0`。run98 virtual: `exit:0` / 12分0秒 / log 1,016,509 bytes @06:32:04 / `last_pc=0x1e2ad0`。両 run heap summary 同一。run99 baseline repeat: `exit:0` / 13分30秒 / log 1,031,378 bytes @06:46:09 / `last_pc=0x1e2ad0` / heap summary 同一。run97 vs run99 は `ram` / `ctx` / `sched` が vblank100分歧、`eeCycle` が vblank3200分歧で `NON_DETERMINISTIC`。同一 env 反復で不一致。run100 virtual repeat を diag57 exe 単独実行中。
+- diag57 build 完了: `exit:0` / elapsed `2分30秒` / exe 56,468,480 bytes @ 06:03:46。run97 baseline: `exit:0` / 11分49秒 / log 1,016,417 bytes @06:19:39 / `last_pc=0x1e2ad0`。run98 virtual: `exit:0` / 12分0秒 / log 1,016,509 bytes @06:32:04 / `last_pc=0x1e2ad0`。run99 baseline repeat: `exit:0` / 13分30秒 / log 1,031,378 bytes @06:46:09 / `last_pc=0x1e2ad0`。run100 virtual repeat: `exit:0` / 12分30秒 / log 1,023,410 bytes @06:59:16 / `last_pc=0x1e2ad0`。全 run heap summary 同一。
+- diag57 determinism 4 run 比較: run97 vs run99（baseline 反復）は `ram` / `ctx` / `sched` vblank100分歧、`eeCycle` vblank3200分歧。run98 vs run100（virtual 反復）も `ram` / `ctx` / `sched` vblank100分歧、`eeCycle` vblank2600分歧。4 run 全体の vblank100 一致 field は `heapEnd` のみ。run99 baseline と run100 virtual は `ram` / `ctx` / `sched` が一致したが、env 反復の一致にはならなかった。
+- 現時点の実験結論: `PS2X_GUEST_VIRTUAL_CLOCK=1` だけでは决定論性を回復しない。壁時計由来 guest 可視値だけでなく、`EeScheduler` の host clock pacing / late-vblank 再アンカー、host static 初期化順序、I/O 状態など他の非决定要因が残っている可能性が強い。次实验は scheduler host-clock を固定・無効化する separate env を検討する。R004 側は `0x1e2ad0` apply へ進む。
 - run97 harvest 次 candidate: `0x1e2ad0` `REGISTER_BLOCK_ENTRY` / generated `ps2_recompiled_functions_part_007.cpp` / function range `0x1E20C0-0x1E2D80` / register slot 想定 `232114`（`sub_001E20C0_0x1e20c0`）。まだ apply していない。反復决定論比較が end するまで vendor 編集を保留し、次 candidate apply はその後の diag58 build へ回す。
 - 運用上の発見（item 10 系）: `snapshot_runner_sources.py` は `runner_config\harvest` を rmtree して `scratch\` の `r004_candidates_diag*.txt` を再コピーする。candidate file を `runner_config\harvest` へ直接書いていた運用は snapshot で消えるため、harvest 出力先を `scratch\` 正へ変更（手順正典 §1・§2・Applied candidate 分離へ反映）。あわせて apply 後に harvest を再生成すると verdict が `ALREADY_REGISTERED` になり ledger から欠落する挙動を確認し、ledger は apply 前生成が正とする規則を記録した。
 

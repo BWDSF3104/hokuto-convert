@@ -14,6 +14,7 @@ R004 で scheduler / dynamic dispatch が呼ぶ未登録 handler を、実行観
   - diag54 build / run92: `0x1fff80` 通過、次 `0x23f800`
   - diag55 build / run93-95: `0x23f800` 通過、次 `0x24f790`
   - diag56 build / run96: `0x24f790` 通過、次 `0x1fca30`
+  - diag57 build / run97-100: `0x1fca30` 通過、次 `0x1e2ad0`。決定論 4 run（baseline / virtual の同一 env 反復）実施
 - run96 完了確認（確定）:
   - `r004_gen_diag56_run96_batch.status`: `exit:0`
   - elapsed `13分4秒`、log `1,030,822` bytes @ 2026-11-29 05:52:49
@@ -25,24 +26,28 @@ R004 で scheduler / dynamic dispatch が呼ぶ未登録 handler を、実行観
   - generated `ps2_recompiled_functions_part_008.cpp`: `case 0x1fca30u: goto label_1fca30;` と `label_1fca30:` を追加
   - register: `g_ps2RecompiledFunctionTable[258698] = sub_001FAFF0_0x1faff0; // 0x1fca30`
   - raw audit PASS。selftest PASS
-- 現行 applied candidate set: `runner_config/harvest/r004_candidates_diag49_56_applied.txt`
-  - `candidate_count=83` / `block_count=79` / `func_start_count=4` / 問題 0 / `verdict=PASS`
+- run97 / run100 candidate（apply 済み・diag58 build 予定）:
+  - `0x1e2ad0` `REGISTER_BLOCK_ENTRY` / function range `0x1E20C0-0x1E2D80` / `code_loc=True`
+  - generated `ps2_recompiled_functions_part_007.cpp`: `case 0x1e2ad0u: goto label_1e2ad0;` と `label_1e2ad0:` を追加
+  - register: `g_ps2RecompiledFunctionTable[232114] = sub_001E20C0_0x1e20c0; // 0x1e2ad0`
+  - raw audit PASS（run97 candidate・run100 candidate）
+- 現行 applied candidate set: `runner_config/harvest/r004_candidates_diag49_57_applied.txt`
+  - `candidate_count=84` / `block_count=80` / `func_start_count=4` / 問題 0 / `verdict=PASS`
   - tracked snapshot audit も同条件で PASS
 - harvest は恒久ツールへ統合: `tools/r004/r004_harvest_run_targets.py`
   - 実行ログの `[EeScheduler:missing-target]`（`pc=`）と `[guest-branch:missing-target]`（`target=`）を抽出
   - `target=0x0` sentinel は既定除外（`--include-sentinel` で含める）
   - tracked snapshot（`runner_sources/generated`・`runner_sources/runner/register_functions.cpp`）へ照合して verdict を付与し、applier / audit が読む candidate 形式で出力
 - 安全 `$s4` harvest 修正は run91 以降で実測確認済み（`s4primary_*` READ_OK / `s4probe_*` READ_FAIL 識別が出力された）
-- 决定論分離実験 `PS2X_GUEST_VIRTUAL_CLOCK` を scratch vendor へ追加済み。diag57 exe には候補 `0x1fca30` と virtual-clock env gate の両方が乗る。virtual-clock 実験は次 run で実施する。
+- 决定論分離実験 `PS2X_GUEST_VIRTUAL_CLOCK` を scratch vendor へ追加済み。diag57 exe で run97 baseline / run98 virtual / run99 baseline repeat / run100 virtual repeat を実行した。同一 env 反復で `ram` / `ctx` / `sched` が vblank 100 から分歧し、virtual-clock 単独では决定論性を回復しなかった。次実験候補は scheduler host-clock 固定・無効化。
 
 ## 次アクション
 
 ```text
-1. run99 baseline repeat（同一 diag57 exe、PS2X_STATE_HASH=100、PS2X_GUEST_VIRTUAL_CLOCK 無し）完了確認
-2. run97 vs run99 を state hash 比較（baseline env 同一の决定論性）
-3. run100 virtual repeat（同一 exe、PS2X_GUEST_VIRTUAL_CLOCK=1）実行
-4. run98 vs run100 を state hash 比較（virtual env 同一の决定論性）
-5. 比較終了後に 0x1e2ad0 candidate apply / audit / snapshot / diag58 build へ進む
+1. diag58 build 完了確認（exit:0・exe 更新日時とサイズ・ログ末尾）
+2. run101 baseline（同一 exe、PS2X_STATE_HASH=100、PS2X_GUEST_VIRTUAL_CLOCK 無し）で 0x1e2ad0 通過と次 blocker harvest
+3. 决定論性側は virtual-clock だけが無効と確定したため、scheduler host-clock 固定・無効化 env を separate 実験として設計する
+4. 実験・build・run の完了確認後に commit / push へ進む
 ```
 
 ## 次アクション用コマンド
@@ -101,10 +106,10 @@ commit 前に次を確認:
 - snapshot が `runner_config/harvest` を消していないか
 - 新恒久 helper が `tools/r004/pipeline` ではなく `tools/r004/` 直下か
 
-### 4) diag57 build
+### 4) diag58 build
 
 ```text
-pwsh -NoProfile -File "S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build.ps1" start r004_gen_diag57_build -Command "cmake --build scratch/build/PS2Recomp --config Release --target ps2EntryRunner" -Workdir "S:\Documents\Kilo_Commons\HokutoConvert" -OutputDir scratch
+pwsh -NoProfile -File "S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build.ps1" start r004_gen_diag58_build -Command "cmake --build scratch/build/PS2Recomp --config Release --target ps2EntryRunner" -Workdir "S:\Documents\Kilo_Commons\HokutoConvert" -OutputDir scratch
 ```
 
 完了条件:
