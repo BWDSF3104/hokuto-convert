@@ -1,0 +1,56 @@
+# R004 動的ディスパッチテーブルの一括解析と診断用自動停止
+
+**Date**: 2026-11-28
+**Status**: 進行中（diag46 build / run87 検証待ち）
+
+## 背景
+
+R004 は「1ランナー実行 → 未登録アドレス1個検出 → 停止/解析/登録/再ビルド/再起動」を繰り返しており、起動シーケンスを毎回通過するため時間がかかる。1回の実行から複数の有効候補を回収し、一括登録する方式へ転換する。
+
+## 静的解析で確定したディスパッチテーブル
+
+1. 静的ジャンプテーブル `0x002E4A40`（別基点 `0x002E4AFC`、範囲は凡そ `0x2E4A40..0x2E4C98`）
+   - `sub_002815C0_0x2815c0` が `lui $v0,0x2E; addiu $v0,0x4A40|0x4AFC; sll $v1,$a0,2; addu; lw $v0,0($v0); jalr/dispatchGuestBranch(...)` で参照。
+   - 実値（ELF ダンプ `scratch\r004_handler_table_2e4a40.txt` / `..._2e4afc.txt`）: `0x220E80,0x23CBB0,0x2521F0,0x21AC40,0x242220,0x235A20,0x256EA0,0x247330,0x210970,0x22DAA0,0x2816F0,0x281610,0x2815B0,0x24F830,0x288F00,0x2A46B0,0x2A4670,0x2A45F0,0x2BDBA0,0x2C4760` など。run83 の handler window と一致。
+2. 実行時オブジェクトテーブル（`branch_pc=0x1ce4cc`, 0x20d0d4 経路）
+   - `lw $v0, 0x34($s1)` (`$s1≈0x1e47ec0`) 経由。handler 例 `0x23a2d0`,`0x23a150`（`sub_00239440` 内の命令境界）。
+   - 実行時構築のため ELF file ダンプには現れない（BSS/heap）。ランタイム dump が必要。
+
+## テーブル値の有効性判定（データ混入の除外）
+
+`r004_dump_jump_table.py` + `r004_validate_candidates.py`（生成コードの命令境界コメント `// 0xADDR:` と `// Address: lo - hi` 関数範囲に照合）で候補を分類:
+
+- 候補 152 → `ALREADY_REGISTERED=72`, `REGISTER_BLOCK_ENTRY=64`, `REGISTER_FUNC_START=4`, `DATA_OR_INVALID=3`, `NOT_IN_CODE_REGION=9`。
+- 除外例: `0x50434947`(=`GICP`), `0x5F464645`(=`_FFE`), `0x00027530`, `0x0000753x`, `0x00303030`, `0x002E2E00`, `0x002E3230`。
+- 有効判定の根拠: (a) 4 byte 境界, (b) 既知関数の `Address` 範囲内, (c) `// 0xADDR:` 命令境界コメントが存在。func_start か block 内かを区別。
+- 候補一覧: `scratch\r004_dispatch_candidates.txt`。
+
+## 既存診断が既に出力している情報
+
+- `EeScheduler.cpp` の missing-target ハンドラ: `sp[-0x40..0x3C]` の 32 word を dump（run83 の handler window の由来）。
+- `ps2_runtime::reportMissingFunction`: `[guest-branch:missing-target]` として `a0/s0/record/vtable` のオブジェクト窓を dump（max 16 reports）。全 missing の共通出口。
+
+## 診断用自動停止の実装（通常動作不変）
+
+既存 `MissingFunctionPolicy`（既定 `ContinueToTarget`, `Stop` は既存 test 用）と共通出口 `reportMissingFunction` を利用。診断限定の収集上限を導入:
+
+- `ps2_runtime.h/.cpp`: `setDiagnosticMissingStopLimit(uint32_t)` / `diagnosticCollectActive()` / `diagnosticMissingStopLimit()` と `m_diagMissingStopLimit{0}`。
+- `reportMissingFunction`: 収集上限 `n>0` かつ `reportIndex+1>=n` で `std::cerr.flush()` 後 `requestStop()`。上限 0 なら既存挙動のまま。
+- `EeScheduler.cpp`: 収集 active 時に `$s1+0x30..0x12C` の object-table 候補を `s1tbl[...]` として追記 dump（境界チェック付き）。
+- `main.cpp`: `PS2X_R004_DIAG_STOP=<count>` があれば `setDiagnosticMissingStopLimit(count)` を設定。無指定なら無変。
+
+停止経路（検証済み）: `reportMissingFunction`→`PS2Runtime::requestStop`→`m_eeScheduler->requestStop`→scheduler run() 終端→gameThreadFinished→main run() の `while(!isStopRequested() && !gameThreadFinished)` 終端→`CloseWindow()`→`main` の `std::cerr.flush(); std::_Exit(0)`。ログ flush は各 `std::endl` と明示 `flush()` で担保。通常実行（env 無し）は `ContinueToTarget` のまま無変。
+
+## 次の手順（本決定で確定した順序）
+
+1. diag46（auto-stop + `0x23a150` 登録）で run87 を `PS2X_R004_DIAG_STOP` 付き実行。`s1tbl` と missing 窓から実行時 object-table の複数候補を一括回収し、即停止で時間削減を確認。
+2. 回収候補を `r004_validate_candidates.py` で ELF/生成コード照合。
+3. 静的 table の `REGISTER_BLOCK_ENTRY`/`REGISTER_FUNC_START`（64+4）と object-table 候補を diag47 で一括登録（case/label/table entry）。
+4. run88 で一括通過（新 missing 数の減少・progress 前進・target 到達）を確認。
+5. baseline 比較で GS/黒画面/実行経路に退行がないことを確認。
+6. 隔離診断設定で headless/present 省略等の速度改善検証（GS 実処理・DMA/GIF/VIF・フレームバッファ遷移は維持）。
+
+## リスク・保留
+
+- 静的 table の 64 block entry 一括登録は object-table 候補回収後に diag47 で実施（現状の直接 blocker は object-table 由来のため、speculative な大量編集を避ける）。
+- 生成コードへの case/label 挿入は構造を壊さないよう補助スクリプトで行い、挿入後は diff で命令位置を確認する。
