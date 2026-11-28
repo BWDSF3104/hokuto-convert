@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（run70 0x2862a0通過・タイトル表示確認）
+**Status**: 進行中（run71 起動・perf ログ有効）
 **Date**: 2026-11-26
-**Next Action**: run71 0x287010 dynamic entry登録 build/run
+**Next Action**: run71 runner 結果集計（progress target 到達停止）
 
 ## 意図 / 背景
 
@@ -718,6 +718,7 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - run70 準備: scratch に `0x2862a0` 登録 `g_ps2RecompiledFunctionTable[399526] = sub_00286290_0x286290; // 0x2862a0`、generated `case 0x2862a0u: goto label_2862a0;`、`label_2862a0:` を追加。diagnostic 対象に `0x2862a0` を追加し、`EeScheduler.cpp` の scheduler-exec 診断にも `0x2862a0` を追加。差分は `scratch\r004_gen_diag28_vendor.diff` と `scratch\r004_gen_diag28_generated.diff`。監視宣言は `scratch\r004_gen_diag28_run70.watch.json`。ビルドは `r004_gen_diag28_build` で開始した。`sub_00146CE0` の dispatch target は `0x146D10` 1 件で登録済み。
 - run70 ビルド完了確認: `r004_gen_diag28_build` status `exit:0`, elapsed `12分30秒`。log 末尾は `ps2EntryRunner.vcxproj -> ...ps2EntryRunner.exe`。warning は `LNK4006` CloseWindow/ShowCursor と `LNK4088` /FORCE 生成警告。成果物 `scratch\build\PS2Recomp\ps2xRuntime\Release\ps2EntryRunner.exe` は size `56321024`, LastWriteTime `2026/11/28 8:23:53`。run70 runner は `r004_gen_diag28_run70` pid `18152` で起動した。
 - run70 集計: `scratch\r004_gen_diag28_run70_summary.txt`。`max_tick=63120`, `dispatch_entries=64`, `scheduler_missing_targets=1`, R010 heap 成功。`STATUS_STACK_OVERFLOW` は再現せず、progress target 30000 を大きく超えた。missing target は `pc=0x287010`, `branch_pc=0x197474`, `ra=0x28182c`。last tick は `pc=0x287010 ra=0x28182c sp=0x1feff90 dma=5882 gif=5882 activeThreads=4`。`0x287010` は `sub_00286A80` 内の別 block 入口。ユーザー目視でタイトル画面までは動いていたが FPS が非常に低いと報告。入力受領はログから未確認。参照: `docs/ai/known-issues/KI-20261128-17-r004-title-low-fps-input-unconfirmed.md`。
+- run71 準備: scratch に `0x287010` 登録 `g_ps2RecompiledFunctionTable[400386] = sub_00286A80_0x286a80; // 0x287010`、generated `case 0x287010u: goto label_287010;`、`label_287010:` を追加。diagnostic 対象に `0x287010` を追加し、`EeScheduler.cpp` の scheduler-exec 診断にも `0x287010` を追加。差分は `scratch\r004_gen_diag29_vendor.diff` と `scratch\r004_gen_diag29_generated.diff`。監視宣言は `scratch\r004_gen_diag29_run71.watch.json` で validate OK。ビルドは `r004_gen_diag29_build` pid `12684` で開始した。`0x1b74f0` は既に登録済み。run71 runner は `PS2X_CALLBACK_STACK_DIAG=1` に加えて `PS2X_PERF_LOG=1` を設定し、低FPSの `[perf] guest_vps/host_fps` を初めて定量計測する予定。
 - runtime 実装確認: `SignalSema` / `iSignalSema` は `signalSemaphoreImpl` を経由し、`WaitSema` は `EeScheduler::waitSemaphore` を呼ぶ。`sub_0029D7D0` pump の sema 待ちが runtime 側で成立している。
 - run58 ビルド完了確認: `r004_gen_diag16_build` status `exit:0`, elapsed `21分31秒`。log 末尾は `ps2EntryRunner.vcxproj -> ...ps2EntryRunner.exe`。warning は `LNK4006` CloseWindow/ShowCursor と `LNK4088` /FORCE 生成警告。成果物 `scratch\build\PS2Recomp\ps2xRuntime\Release\ps2EntryRunner.exe` は size `56310784`, LastWriteTime `2026/11/28 1:22:37`。run58 runner は `r004_gen_diag16_run58` pid `16896` で起動した。
 - asset wrapper 差し替え実験の事前確認: `sub_0029A808`, `sub_0029A860`, `sub_0029A8C8`, `sub_00299570` の直接 target を抽出。結果は `scratch\r004_sub_29A808_targets.txt`, `scratch\r004_sub_29A860_targets.txt`, `scratch\r004_sub_29A8C8_targets.txt`, `scratch\r004_sub_299570_targets.txt`。`0x299570`, `0x103058`, `0x10C9A0`, `0x10C9F0`, `0x1027A0`, `0x106830`, `0x29A198`, `0x102780`, `0x106A30` はすべて登録済み。`docs\ai\tmp\r004_replace_asset_wrapper_stubs.py` の dry-run で `sub_0029A3C8` / `sub_0029A4A0` / `sub_0029A570` を skip 版へ置換可能と確認。run58 結果後に隔離実験として適用候補。
