@@ -28,7 +28,9 @@ Open
 ## 暫定解釈
 
 - タイトル画面は到達済み。低 FPS は run71_gsstats で初期化/loading 区間は顕著だが、後の title 安定区間で 60VPS/60host へ回復した。したがって症状は「初期化中の heavy path」または「特定 request/asset phase の低速度」として扱う。永続的に 60fps が出ないとは断定しない。
-- 入力自体は runtime 側に keyboard/gamepad mapping 実装がある。`Pad.cpp` は keyboard 矢印・Z/X/C/V・Q/E・Enter 等を PS2 ボタンへ変換し、gamepad があればそちらも読む。
+- 入力 plumbing 詳細: 実際には `PSPadBackend::readState()` が返すため、port が open なら `ps2_pad.cpp` の mapping が優先される。gamepad 接続時は gamepad、無いときは WASD/矢印、X/C/Z/V、Q/E、Shift、Enter、Tab を読む。`Pad.cpp::applyKeyboardState()` fallback は通常使われない。詳細: `scratch\r004_input_acceptance_investigation.txt`。
+- 現行 title boot ログでは `sio2man`, `dbcman`, `sio2d` は load 済みだが `padman` / `xpadman` load は未観測。`scePad2*` API への guest 呼び出しも run78 初期では未観測。
+- debug panel PAD tab は libpad `scePadRead` の readLogCount / lastButtons / lastData を見る。libpad2 socket state / read events は現状 panel に出ないため、libpad2 入力確認には low-volume log が必要。
 - ただし本タイトルが実際にどの pad API 経路を使うか、現在 scratch generated の pad2 wrapper 誤分類が入力経路を正当に再現しているかは未確認。したがって「画面側で入力を受け付けているか」は logs からは確定できない。
 
 ## 次の検証候補
