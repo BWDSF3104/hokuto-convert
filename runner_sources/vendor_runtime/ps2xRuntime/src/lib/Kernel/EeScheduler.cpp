@@ -357,6 +357,36 @@ void EeScheduler::run()
                         std::cerr << " s1tbl[0x" << std::hex << off << "]=0x" << std::hex << word;
                     }
                     std::cerr << std::dec;
+
+                    // $s4-based scheduler handler table: two-level indirection (object pointer
+                    // at $s4+0x60/0x64/0x68/0x70 -> handler function at [pointer+0/4/8/C]).
+                    // This is a DIFFERENT dispatcher from the $s1 s1tbl path above; keep both and
+                    // let the offline validator classify code-region validity. Values here are NOT
+                    // assumed to be functions; only dereferenced candidates are logged.
+                    const uint32_t s4v = getRegU32(&context, 20);
+                    auto read32 = [&](uint32_t a) -> std::pair<bool, uint32_t> {
+                        const uint64_t addr = static_cast<uint64_t>(a);
+                        if (addr + 4u <= PS2_RAM_SIZE)
+                        {
+                            uint32_t w = 0u;
+                            std::memcpy(&w, m_rdram + addr, sizeof(w));
+                            return {true, w};
+                        }
+                        return {false, 0u};
+                    };
+                    std::cerr << " s4=0x" << std::hex << s4v << std::dec;
+                    for (const int off : {0x60, 0x64, 0x68, 0x70})
+                    {
+                        const auto pr = read32(s4v + static_cast<uint32_t>(off));
+                        std::cerr << " s4obj[0x" << std::hex << off << "]=0x" << std::hex << pr.second << std::dec;
+                        if (!pr.first || pr.second == 0u)
+                            continue;
+                        for (const int d : {0x0, 0x4, 0x8, 0xC})
+                        {
+                            const auto hr = read32(pr.second + static_cast<uint32_t>(d));
+                            std::cerr << " s4hnd[0x" << std::hex << off << "+0x" << d << "]=0x" << std::hex << hr.second << std::dec;
+                        }
+                    }
                 }
                 std::cerr << std::dec << std::endl;
                 if (m_runtime.diagnosticCollectActive())
