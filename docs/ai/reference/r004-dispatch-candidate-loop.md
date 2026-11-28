@@ -1,0 +1,246 @@
+# R004 dispatch candidate loop 恒久作業計画
+
+**Status**: 有効（恒久参照・新規セッション用入口）
+**Branch**: `experiment/r010-callback-stack-isolation`
+
+## 目的
+
+R004 で scheduler / dynamic dispatch が呼ぶ未登録 handler を、実行観測と生成コード照合で分類し、安全な候補だけを dispatch table へ batch 登録して blocker を進める。
+
+## 現在の状態
+
+- 実行完了済み:
+  - `r004_gen_diag51_run90_batch`: `exit:0`, elapsed `13分2秒`, max tick `13080`
+  - `r004_gen_diag52_build`: `exit:0`, elapsed `36秒`
+- 現行 applied candidate set は audit PASS:
+  - `candidate_count=76`
+  - `block_count=72`
+  - `func_start_count=4`
+  - `not_in_register_count=0`
+  - `case_missing_count=0`
+  - `label_missing_count=0`
+  - `range_violation_count=0`
+  - `symbol_mismatch_count=0`
+  - `verdict=PASS`
+- 次 blocker:
+  - `pc=0x247150`
+  - `branch_pc=0x20d0d4`
+  - `ra=0x20d0e4`
+  - `sp=0x1fefcf0`
+- 次候補:
+  - `0x247150`
+  - `REGISTER_BLOCK_ENTRY`
+  - generated: `ps2_recompiled_functions_part_011.cpp`, `sub_002464A0_0x2464a0`
+  - function range: `0x2464a0 - 0x2474b0`
+  - slot: `(0x247150 - 0x100008) / 4 = 335704`
+  - 未登録・case 無し・label 無し・func_start 無し
+- 安全 `$s4` harvest 修正はビルド検証済み:
+  - `EeScheduler.cpp` の `s4primary_*` / `s4probe_*` 形式で compile OK
+  - runtime 出力はまだ run91 で未検証
+
+## 次アクション
+
+推奨次サイクル:
+
+```text
+1. diag51 candidate 0x247150 を apply
+2. audit PASS 化を確認
+3. snapshot / commit / push
+4. diag53 build
+5. 新 watch template で run91 を起動
+6. run91 で 0x247150 通過と s4primary/s4probe harvest 出力確認
+```
+
+## 次アクション用コマンド
+
+### 1) candidate apply dry-run / apply
+
+```text
+python tools\r004\pipeline\r004_apply_dispatch_entries_v2.py runner_config\harvest\r004_candidates_diag51_run90.txt
+python tools\r004\pipeline\r004_apply_dispatch_entries_v2.py runner_config\harvest\r004_candidates_diag51_run90.txt --apply
+```
+
+期待: `candidates_applied=1`, part_011 に `case 0x247150u: goto label_247150;` と `label_247150:`, register 1 行。
+
+### 2) audit
+
+```text
+python tools\r004\audit_register_symbols.py --candidate runner_config\harvest\r004_candidates_diag51_run90.txt
+python tools\r004\audit_register_symbols.py --candidate runner_config\harvest\r004_candidates_diag49_50_applied.txt
+python tools\r004\test_audit_register_symbols.py
+```
+
+期待:
+- diag51 raw 候補 apply 後は `not_in_register_count=0`, `case_missing_count=0`, `label_missing_count=0`, `verdict=PASS`
+- applied set 全体も `verdict=PASS`
+- selftest `AUDIT_SELFTEST_PASS`
+
+### 3) snapshot / commit / push
+
+```text
+python tools\r004\snapshot_runner_sources.py
+git add -A
+git commit -m "feat: register R004 diag51 scheduler handler 0x247150"
+git push origin experiment/r010-callback-stack-isolation
+```
+
+commit 前に次を確認:
+- `git status --short`
+- snapshot が `runner_config/harvest` を消していないか
+- 新恒久 helper が `tools/r004/pipeline` ではなく `tools/r004/` 直下か
+
+### 4) diag53 build
+
+```text
+pwsh -NoProfile -File "S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build.ps1" start r004_gen_diag53_build -Command "cmake --build scratch/build/PS2Recomp --config Release --target ps2EntryRunner" -Workdir "S:\Documents\Kilo_Commons\HokutoConvert" -OutputDir scratch
+```
+
+完了条件:
+- `[bg-build-notify]` 終端通知で `state=exit:0`
+- log 末尾に `ps2EntryRunner.vcxproj -> ... ps2EntryRunner.exe`
+- error なし
+- 成果物 `scratch\build\PS2Recomp\ps2xRuntime\Release\ps2EntryRunner.exe` の更新日時とサイズが更新されている
+- 既存許容 warning: `LNK4006`, `LNK4088`
+
+### 5) run91 watch JSON
+
+新規 run の watch JSON は次を必須とする:
+
+```json
+{
+  "preset": "ps2tick",
+  "logStallSeconds": 300,
+  "progress": {
+    "target": 30000,
+    "stallSeconds": null
+  }
+}
+```
+
+`patterns` は run ごとに追加してよいが、`progress.stallSeconds:null` と `logStallSeconds:300` を削らない。
+
+推奨 patterns:
+- `\\[perf\\]`
+- `\\[gsstats\\] gs-thread time`
+- `\\[r004:diag\\]`
+- `\\[EeScheduler:missing-target\\]`
+- `s4primary_hnd\\[0x`
+- `s4probe_hnd\\[0x`
+- `READ_FAIL:`
+- `s1tbl\\[0x30\\]`
+- `0x247150`
+
+### 6) run91 起動
+
+`scratch\r004_gen_diag53_run91_batch.watch.json` を作ってから起動する。
+
+```text
+pwsh -NoProfile -File "S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build.ps1" start r004_gen_diag53_run91_batch -Command '$env:PS2X_CALLBACK_STACK_DIAG="1"; $env:PS2X_PERF_LOG="1"; $env:PS2X_GS_STATS="1"; $env:PS2X_R004_DIAG_STOP="1"; & "scratch\build\PS2Recomp\ps2xRuntime\Release\ps2EntryRunner.exe" "scratch\extracted\SLPM_666.60"' -Workdir "S:\Documents\Kilo_Commons\HokutoConvert" -OutputDir scratch
+```
+
+注意:
+- PowerShell で `-Command` 内の `$env:` 展開を防ぐため outer は single quote を使う。
+- 実行中 runner/build を勝手に停止しない。
+- `progress-stalled` が来ても、新テンプレでは本来発生しない。古い watch を使う場合は GS sparse tick 誤発火候補として扱い、単独で停止しない。
+
+## 候補登録ポリシー
+
+登録可:
+- runtime で scheduler target として確認された住所
+- generated 命令境界に存在する住所
+- `REGISTER_BLOCK_ENTRY` として applier v2 が switch/case/label を同一関数内へ挿入できる住所
+- `$s4+0x68` primary 経路で read OK かつ code-region 内の pointer deref 候補
+- 低確度 probe ではなく confirmed candidate として分類できる住所
+
+登録不可または保留:
+- `$s4+0x68` 以外の probe 住所だけで得た handler
+- read 失敗値
+- 実値 `0x0` と read 失敗が区別できないログから得た値
+- unaligned 値
+- not instruction boundary 値
+- data/heap 値
+- 別関数の case/label だけを持つ値
+- `0x2594f0` / `0x259500` のように switch-head 無しで applier v2 が skip する候補
+
+raw candidate には未登録 skip が残るため、監査では applied 候補ファイルを使う。
+
+## Applied candidate 分離
+
+```text
+python tools\r004\r004_filter_applied_candidates.py --candidate runner_config\harvest\r004_candidates_diag49.txt --candidate runner_config\harvest\r004_candidates_diag50.txt --out scratch\r004_candidates_diag49_50_applied.txt
+python tools\r004\snapshot_runner_sources.py
+```
+
+注意: `tools/r004/pipeline` へ置くと snapshot で消えるため、この helper は `tools/r004/` 直下を正典とする。
+
+## 重要ファイル
+
+### Runtime / dispatch sources
+
+- `scratch\vendor\PS2Recomp\ps2xRuntime\src\runner\generated\ps2_recompiled_functions_part_006.cpp`
+- `scratch\vendor\PS2Recomp\ps2xRuntime\src\runner\generated\ps2_recompiled_functions_part_008.cpp`
+- `scratch\vendor\PS2Recomp\ps2xRuntime\src\runner\generated\ps2_recompiled_functions_part_009.cpp`
+- `scratch\vendor\PS2Recomp\ps2xRuntime\src\runner\generated\ps2_recompiled_functions_part_011.cpp`
+- `scratch\vendor\PS2Recomp\ps2xRuntime\src\runner\generated\ps2_recompiled_functions_part_013.cpp`
+- `scratch\vendor\PS2Recomp\ps2xRuntime\src\runner\register_functions.cpp`
+- `scratch\vendor\PS2Recomp\ps2xRuntime\src\lib\Kernel\EeScheduler.cpp`
+
+### Main snapshot / config
+
+- `runner_sources/generated/ps2_recompiled_functions_part_*.cpp`
+- `runner_sources/runner/register_functions.cpp`
+- `runner_sources/vendor_runtime/ps2xRuntime/src/lib/Kernel/EeScheduler.cpp`
+- `runner_config/harvest/r004_candidates_diag49.txt`
+- `runner_config/harvest/r004_candidates_diag50.txt`
+- `runner_config/harvest/r004_candidates_diag49_50_applied.txt`
+- `runner_config/harvest/r004_candidates_diag51_run90.txt`
+- `runner_config/harvest/r004_candidates_diag51_run90_summary.txt`
+- `runner_config/watch/`
+
+### Audit / pipeline tools
+
+- `tools/r004/audit_register_symbols.py`
+- `tools/r004/test_audit_register_symbols.py`
+- `tools/r004/r004_filter_applied_candidates.py`
+- `tools/r004/pipeline/r004_apply_dispatch_entries_v2.py`
+- `tools/r004/pipeline/r004_verify_case_scope.py`
+- `tools/r004/pipeline/r004_validate_candidates.py`
+
+## Snapshot 運用
+
+恒久 rule: `docs/ai/rules/r004-snapshot-canonical-source-rule.md`
+
+必須:
+- source 編集は vendor scratch で行う。
+- main snapshot へは `snapshot_runner_sources.py` で反映する。
+- snapshot 出力先だけを編集入口にしない。
+- `runner_config/harvest/` と `tools/r004/pipeline/` の恒久物は入力側 scratch/docs tmp から再生成できる状態にする。
+- upstream vendor `ran-j/PS2Recomp` へ push しない。
+
+## 監視運用
+
+恒久 rule: `docs/ai/rules/pcsx2-cpu-only-and-build-monitoring.md`
+
+- 長時間 build/runner は `background_build.ps1 start`。
+- 完了/監視通知は `bg-build-notify` を待つ。
+- `progress-stalled` は runner 遷移域で GS sparse tick により誤発火するため、新 watch では `progress.stallSeconds:null` で無効化する。
+- ログ完全停止だけを検知するため `logStallSeconds:300` を入れる。
+- 実行中の runner/build を理由なく停止しない。
+- 完了確認は status だけでなく log 末尾と成果物の更新日時・サイズを併せて見る。
+
+## 低 FPS 現状制約
+
+- 主因候補: GS raster 律速 + game VSync pacing。
+- GS 実処理・DMA/GIF/VIF・frame buffer 診断を無効化して FPS を稼ぐ方針は取らない。
+- 速度改善は候補登録ループの進行状況を見てから隔離実験で判断する。
+- headless present 省略は候補であり、単独導入しない。
+
+## 完了ゲート
+
+次の cycle 完了:
+1. `0x247150` が case/label/register として audit PASS 化。
+2. `r004_gen_diag53_build` 成功。
+3. run91 で `0x247150` 通過を確認。
+4. run91 で `s4primary` / `s4probe` harvest 出力と read 成否識別を確認。
+5. 次 blocker 候補があれば harvest summary と candidate file を scratch 側に保存し snapshot。
+6. docs / current-task / commit / push 完了。

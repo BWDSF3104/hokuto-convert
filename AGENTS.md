@@ -12,6 +12,7 @@ PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉�
 2. 本ファイル §「重要事項（本ファイルへ直接記載する必須情報）」で現在の blocker・必須住所・禁止事項・実行コマンドを確認する
 3. 対象別の入口:
    - R010 heap blocker: 本ファイル §「R010 G1 blocker 調査の導線」→ `docs/ai/reference/guest-heap-allocator-layout.md`
+   - R004 dispatch candidate loop / 現在 blocker `0x247150`: 本ファイル §「R004 dispatch candidate loop 現在の計画」→ `docs/ai/reference/r004-dispatch-candidate-loop.md`
    - PS2Recomp 環境の再構成・再ビルド・L1〜L3 再現: `docs/ai/reference/ps2recomp-scratch-environment.md`
    - Ghidra 解析（headless・スクリプト・MCP 判断）: `docs/ai/reference/ghidra-ee-environment.md`
    - 素材・アセット形式の実測値: `docs/RESEARCH_RESULTS.md` §5、`docs/ai/reference/hokuto-data-sources.md`
@@ -51,6 +52,27 @@ PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉�
 - 確保を実際に行うのは移植側 `PS2Runtime::allocateGuestBlockLocked`（既存空きブロックの分割のみ・拡張なし）。移植側 heap 領域は初回確保時に `0x39B100 .. 0x1F00000`（`kGuestHeapHardLimit = 0x01F00000`）。5.3 MB 要求は成功し 24 MB 要求は空き不足で 0。
 - 移植側の不一致: `SetupHeap(0x39B100, 0xFFFFFFFF)` に対し `kDefaultGuestHeapEnd = 0x1F00000` 固定。PS2 本来の 32 MB（`0x2000000`）なら収まるが、要求合計と実測の不足量は `docs/ai/decisions/2026-11-27-r010-malloc-stub-guest-heap-ceiling.md` の検証値を参照（単純計算値の独り歩きを避ける）。
 - 修正候補（**ユーザー判断待ち・未実施**）: 案 A スタブ解除 / 案 B 上限 0x2000000 / 案 C 却下。単独検証手順は同 decisions §7・§8。
+
+### R004 dispatch candidate loop 現在の計画（2026-11-28）
+
+- 現行 cycle: R004 scheduler dynamic dispatch の未登録 handler を候補化して登録し、blocker を進める実験。
+- 現在 blocker:
+  - target: `0x247150`
+  - branch_pc: `0x20d0d4`
+  - ra: `0x20d0e4`
+  - sp: `0x1fefcf0`
+  - target は `runner_sources/generated/ps2_recompiled_functions_part_011.cpp` の `sub_002464A0_0x2464a0` range `0x2464a0-0x2474b0` 内命令境界。slot は `335704`。
+- 次アクション:
+  1. `runner_config/harvest/r004_candidates_diag51_run90.txt` の `0x247150` を `tools/r004/pipeline/r004_apply_dispatch_entries_v2.py` で apply
+  2. `tools/r004/audit_register_symbols.py` で diag51 raw candidate と applied set 全体が PASS 化を確認
+  3. snapshot / commit / push
+  4. `r004_gen_diag53_build`
+  5. 新 watch template で run91 を起動し、`0x247150` 通過と `s4primary` / `s4probe` harvest 出力を確認
+- 恒久手順の正典: `docs/ai/reference/r004-dispatch-candidate-loop.md`
+- Snapshot 正典 rule: `docs/ai/rules/r004-snapshot-canonical-source-rule.md`
+- Runner watch 正典 rule: `docs/ai/rules/pcsx2-cpu-only-and-build-monitoring.md`。次回以降の runner watch JSON は `progress.stallSeconds:null` と `logStallSeconds:300` を既定で含める。
+- 低 FPS 制約: GS raster 律速が主因候補。GS 実処理・DMA/GIF/VIF・frame buffer 診断を無効化して FPS を稼ぐ方針は取らない。
+- 実行中 runner/build を理由なく停止しない。完了判定は status だけでなく log 末尾と成果物の更新日時・サイズを併せて見る。
 
 ### 必須住所
 
@@ -181,6 +203,7 @@ python tools/analysis/agents_pointer_check.py
   - `docs/ai/reference/ghidra-ee-environment.md`（Ghidra 運用・実測制約・MCP 判断）
   - `docs/ai/reference/hokuto-data-sources.md`（データ出典）
   - `docs/ai/reference/guest-heap-allocator-layout.md`（guest heap / allocator 住所・診断観測・追加手順・hang signature）
+  - `docs/ai/reference/r004-dispatch-candidate-loop.md`（R004 dynamic dispatch blocker / 次候補 0x247150 / apply-audit-build-run 手順 / watch・snapshot・低FPS 制約）
   - `docs/ai/reference/hk-idx-container-layout.md`（hk_i.idx 索引レイアウト・hk_b.bin entry 配置規則・抽出手順）
   - `docs/ai/reference/ps2recomp-scratch-environment.md`（PS2Recomp 環境の再構成・L1〜L3 再現手順）
 - `docs/ai/rules/` の恒久ルール:
@@ -263,7 +286,7 @@ HokutoConvert/
 │       ├── architecture.md         # 構成図と現状（heap / allocator 層を含む）
 │       ├── tasks/                  # 11 本。一覧は「記録の規約」。archive/ は 0 件
 │       ├── known-issues/           # KI-20261126-01..14。一覧は「記録の規約」。archive/ は 0 件
-│       ├── reference/              # 4 正典。一覧は「記録の規約」
+│       ├── reference/              # 5 正典。一覧は「記録の規約」
 │       ├── rules/                  # 恒久ルール 4 本。一覧は「記録の規約」
 │       └── tmp/                    # 使い捨てスクリプト（gitignore）
 ├── research/
