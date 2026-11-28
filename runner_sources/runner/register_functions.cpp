@@ -49963,6 +49963,7 @@ struct GeneratedFunctionTableInitializer {
         g_ps2RecompiledFunctionTable[343503] = sub_0024F560_0x24f560; // 0x24f744
         g_ps2RecompiledFunctionTable[343509] = sub_0024F560_0x24f560; // 0x24f75c
         g_ps2RecompiledFunctionTable[343518] = sub_0024F780_0x24f780; // 0x24f780
+        g_ps2RecompiledFunctionTable[343522] = sub_0024F780_0x24f780; // 0x24f790
         g_ps2RecompiledFunctionTable[343531] = sub_0024F780_0x24f780; // 0x24f7b4
         g_ps2RecompiledFunctionTable[343537] = sub_0024F780_0x24f780; // 0x24f7cc
         g_ps2RecompiledFunctionTable[343554] = sub_0024F780_0x24f780; // 0x24f810
