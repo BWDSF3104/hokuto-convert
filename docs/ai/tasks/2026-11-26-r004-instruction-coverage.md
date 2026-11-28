@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（run79 stable60・new target0x1435c0・残数推定）
+**Status**: 進行中（demo transition black・run80 0x1435c0 runner）
 **Date**: 2026-11-26
-**Next Action**: run80 0x1435c0 dynamic entry登録
+**Next Action**: run80 demo transition/black/request-state/new missing 解析
 
 ## 意図 / 背景
 
@@ -759,6 +759,7 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - run78 結果と黒画面報告: ユーザー報告で game window が真っ暗。ログでは latest `vsync≈79133`, `guest_vps≈60.0`, `host_fps≈59.4`, `audio_rate≈48k`, underruns0, `black_frames≈291/79133` で全 frame 黒ではなく一部黒。missing target は `0x288f00` ではなく `thread=1 pc=0x1443b0 branch_pc=0x143208 ra=0x143210` へ移動。`sub_001440D0` 内の continuation prologue で、dispatch target 14 unique すべて登録済み。これは title から別 scene/object phase へ遷移したまたは遷移途中で thread1 だけが停止した状態の可能性がある。次 run79 で `0x1443b0` dynamic entry を登録し、黒画面が scene transition なのか regression なのかを切り分ける。
 - request state diagnostic 実装準備: `ps2_runtime.cpp` の aggressive tick diagnostic 後に `[r004:request-state]` を追加。対象 pc は `0x2a4670`, `0x29a5b0`, `0x1443b0`, `0x288f00`。ログ内容は `gp-0x788C` scene init byte、`gp-0x7888` request status byte、`gp-0x78A0` 16-bit timer, `gp-0x78A4` mode byte、absolute `0x39249C`, `0x398E70/74/78`。dynamic entry behavior は変更せず diagnostics のみ。run79 実行中のため次 build 以降で検証する。
 - new missing target 残数 estimate: `scratch\r004_missing_target_estimate.txt`。Object handler table は non-zero pointer72件中44件未登録。Scene handler snippets は29件中28件未登録。Known table-derived candidates 約72件。Broad static prologue candidates は831件未登録だが大半は到達しない見込み。現在の active object dispatch path は `0x1435c0` で停止しており、保守的には次に1-5件、現実的には10-30件、静的 upper bound としては72件(table candidates)+831件(all prologues)の範囲で考える。
+- ユーザー目視更新: タイトル画面を放置すると対戦デモが始まるタイミングでブラックアウト。run79 stable60 後に missing `0x1435c0` へ移動していた点と整合する。これは title idle から demo transition へ進む境界で thread1 停止、または scene/display transition が不完全な可能性。run80 で `0x1435c0` 登録後、black_frames 推移、request-state、new missing target を観測する。
 - run73 logging control 実装準備: run72 実行中は再ビルドせず、future build のための scratch source gate を追加した。`ps2_log.h` に `PS2X_WATCH_CALL_DIAG` env gate を追加し、`ps2_runtime.cpp` の high-volume `[dispatch:watch-call]` を default OFF・enabled 時最大 256 件へ変更。dynamic entry 自体は変更しない。run72 の vendor/generated diff と baseline executable は既に保存済み。run72 停止後、logging OFF variant build/run を単独原因実験として実行する。ZBUF reg log 追加 (`GS_REG_ZBUF_1/2` を `[gs:reg]` interesting list へ入れる) は有効だと判断したが、run73 の watch-call gate 実験と混ぜないため一旦 revert し、run74 の別 diagnostic run として適用する予定。
 - runtime 実装確認: `SignalSema` / `iSignalSema` は `signalSemaphoreImpl` を経由し、`WaitSema` は `EeScheduler::waitSemaphore` を呼ぶ。`sub_0029D7D0` pump の sema 待ちが runtime 側で成立している。
 - run58 ビルド完了確認: `r004_gen_diag16_build` status `exit:0`, elapsed `21分31秒`。log 末尾は `ps2EntryRunner.vcxproj -> ...ps2EntryRunner.exe`。warning は `LNK4006` CloseWindow/ShowCursor と `LNK4088` /FORCE 生成警告。成果物 `scratch\build\PS2Recomp\ps2xRuntime\Release\ps2EntryRunner.exe` は size `56310784`, LastWriteTime `2026/11/28 1:22:37`。run58 runner は `r004_gen_diag16_run58` pid `16896` で起動した。
