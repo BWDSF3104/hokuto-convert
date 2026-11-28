@@ -43,18 +43,20 @@ R004 で scheduler / dynamic dispatch が呼ぶ未登録 handler を、実行観
 ### 1) harvest と candidate apply
 
 ```text
-python tools\r004\r004_harvest_run_targets.py --log scratch\r004_gen_diag53_run91_batch.log --out runner_config\harvest\r004_candidates_diag53_run91.txt
-python tools\r004\pipeline\r004_apply_dispatch_entries_v2.py runner_config\harvest\r004_candidates_diag53_run91.txt
-python tools\r004\pipeline\r004_apply_dispatch_entries_v2.py runner_config\harvest\r004_candidates_diag53_run91.txt --apply
+python tools\r004\r004_harvest_run_targets.py --log scratch\r004_gen_diag53_run91_batch.log --out scratch\r004_candidates_diag53_run91.txt
+python tools\r004\pipeline\r004_apply_dispatch_entries_v2.py scratch\r004_candidates_diag53_run91.txt
+python tools\r004\pipeline\r004_apply_dispatch_entries_v2.py scratch\r004_candidates_diag53_run91.txt --apply
 ```
+
+出力先は `scratch\` にする（`runner_config\harvest\` へ直接書かない。`snapshot_runner_sources.py` が `runner_config\harvest` を rmtree して `scratch\` 側の `r004_candidates_diag*.txt` をコピーし直すため、直接書いたファイルは snapshot で消える）。
 
 期待: diag53 は `candidates_applied=3`（0x29a324 / 0x29a354 は case/label 既存なので generated edit は 2 件、register は 3 行）。
 
 ### 1A) 撤回が必要な場合（恒真条件の旧 unapply は使用しない）
 
 ```text
-python tools\r004\r004_revert_dispatch_entries.py --candidate runner_config\harvest\r004_candidates_diag53_run91.txt
-python tools\r004\r004_revert_dispatch_entries.py --candidate runner_config\harvest\r004_candidates_diag53_run91.txt --apply
+python tools\r004\r004_revert_dispatch_entries.py --candidate scratch\r004_candidates_diag53_run91.txt
+python tools\r004\r004_revert_dispatch_entries.py --candidate scratch\r004_candidates_diag53_run91.txt --apply
 ```
 
 dry-run 既定。既存 case / label を保護し、ツール挿入分だけ撤回する。
@@ -62,9 +64,9 @@ dry-run 既定。既存 case / label を保護し、ツール挿入分だけ撤�
 ### 2) audit
 
 ```text
-python tools\r004\audit_register_symbols.py --candidate runner_config\harvest\r004_candidates_diag53_run91.txt
-python tools\r004\r004_filter_applied_candidates.py --candidate runner_config\harvest\r004_candidates_diag49_51_applied.txt --candidate runner_config\harvest\r004_candidates_diag53_run91.txt --out runner_config\harvest\r004_candidates_diag49_53_applied.txt
-python tools\r004\audit_register_symbols.py --candidate runner_config\harvest\r004_candidates_diag49_53_applied.txt
+python tools\r004\audit_register_symbols.py --candidate scratch\r004_candidates_diag53_run91.txt
+python tools\r004\r004_filter_applied_candidates.py --candidate scratch\r004_candidates_diag49_51_applied.txt --candidate scratch\r004_candidates_diag53_run91.txt --out scratch\r004_candidates_diag49_53_applied.txt
+python tools\r004\audit_register_symbols.py --candidate scratch\r004_candidates_diag49_53_applied.txt
 python tools\r004\test_audit_register_symbols.py
 ```
 
@@ -178,6 +180,12 @@ python tools\r004\snapshot_runner_sources.py
 ```
 
 注意: `tools/r004/pipeline` へ置くと snapshot で消えるため、この helper は `tools/r004/` 直下を正典とする。
+
+ledger（applied set）の取り扱い（2026-11-29 実測で確定）:
+
+- `r004_harvest_run_targets.py` は**現在の注册状態**を見て verdict を決める。apply 後に同じ run ログで再生成すると `ALREADY_REGISTERED` になり、`r004_filter_applied_candidates.py` は `REGISTER_*` だけを継ぐため ledger から落ちる。
+- したがって ledger は **apply 前の harvest 結果から構築する**運用を正とする（diag53: 生成時点で 80 件 PASS、diag54: 生成時点で 78 件 PASS）。apply 後に再生成した ledger は過去 cycle の一部を欠く（diag49_54 実測 78 件 = 0x1fff80 / 0x29a324 / 0x29a354 を欠く）。欠く件数の検証は apply 時 audit と snapshot 実照合（`rg -n "case 0x1fff80u" runner_sources/generated/...` と register 行）で担保する。
+- apply 前の状態へ照合し直す場合は、過去世 snapshot を `git show <commit>:runner_sources/runner/register_functions.cpp` と `.../generated/*.cpp` から scratch へ取り出し、`--register` / `--generated-dir` で指す。
 
 ## 重要ファイル
 

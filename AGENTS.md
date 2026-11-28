@@ -210,11 +210,15 @@ python tools/analysis/agents_pointer_check.py
   - `tools/analysis/r010_elf_malloc_state.py`（dlmalloc state の word dump）
   - `tools/analysis/r010_compare_ghidra_ps2recomp.py`（Ghidra と PS2Recomp の比較）
   - `tools/analysis/agents_pointer_check.py`（AGENTS.md の参照実在と archive 対象引用の検査）
+  - `tools/analysis/r010_elf_sections.py`（ELF32 section header 一覧。`.symtab` / `.strtab` strip 済みの確認）
+  - `tools/analysis/r011_state_hash_compare.py`（`[r011:state-hash]` の run 間比較。决定論性 D1/D2 実測用）
+  - `tools/analysis/hk_stub_audit.py`（生成済み stub 一覧と analyzer TOML の照合・誤分類候補の抽出）
+  - `tools/analysis/ps2recomp_patch_sync.py`（scratch vendor 変更を恒久 patch へ同期し probe 往復で検証）
 - 解析設定（git 追跡対象・コミット必須）: `tools/analysis/config/`
   - `tools/analysis/config/ps2recomp_hokuto.toml`、`ps2recomp_hokuto_skip.toml`、`ps2recomp_hokuto_skip2.toml`
   - `tools/analysis/config/ps2recomp_analyzer.toml`、`ps2recomp_analyzer_skip.toml`、`ps2recomp_analyzer_jump_tables.toml`、`ps2recomp_analyzer_jump_tables2.toml`
   - jump table TOML の生成: `tools/analysis/hk_make_jump_table_toml.py`、`tools/analysis/hk_make_jump_table_toml2.py`
-- patch レコード（git 追跡対象）: `tools/analysis/patches/ps2recomp-scratch-modifications.patch`（PS2Recomp 調査 clone の変更 11 ファイル分。再クローン時は `docs/ai/reference/ps2recomp-scratch-environment.md` §0.1 で `scratch/` 内へ再適用する。vendor をリポジトリの恒久コードとして変更しない）
+- patch レコード（git 追跡対象）: `tools/analysis/patches/ps2recomp-scratch-modifications.patch`（PS2Recomp 調査 clone の変更 12 ファイル分。再生成と往復検証は `python tools/analysis/ps2recomp_patch_sync.py --vendor scratch/vendor/PS2Recomp --probe scratch/vendor_probe/ps2recomp_base --out tools/analysis/patches/ps2recomp-scratch-modifications.patch --verify-probe scratch/vendor_probe/ps2recomp_base2 --base-sha ccc1655f4fe015b1615eb1a5d63e15acf6d69561`（2026-11-29 実測 `patch_files=12 / gap_files=0`）。再クローン時は `docs/ai/reference/ps2recomp-scratch-environment.md` §0.1 で `scratch/` 内へ再適用する。vendor をリポジトリの恒久コードとして変更しない）
 - タスク別恒久スクリプト（git 追跡対象）: `tools/analysis/r003/`（8 本）、`tools/analysis/r004/`（18 本）、`tools/analysis/r006/`（66 本）、`tools/analysis/ghidra/`（1 本）。各タスクの Verification 節が参照するスクリプトはここへ恒久化する
 - 使い捨てスクリプト・一時成果物: `docs/ai/tmp/`（7 日で削除）と `scratch/`（git 外）。正典引用禁止。
 - 未解決一覧（優先度付き）: `docs/ai/backlog.md`。
@@ -234,7 +238,7 @@ python tools/analysis/agents_pointer_check.py
 | **直接原因（スタブ化と移植側ブロック不足）・案 A/B/C・単独検証手順** | `docs/ai/decisions/2026-11-27-r010-malloc-stub-guest-heap-ceiling.md` |
 | 研究全体の統合結果と次の実行項目 | `docs/RESEARCH_RESULTS.md` §10・§11、`docs/ai/architecture.md` §「実行時の heap / allocator 層」 |
 | 未解決一覧（優先度付き） | `docs/ai/backlog.md` P0 |
-| 恒久スクリプト | `tools/analysis/`（実パス 8 本の一覧は本ファイル §「記録の規約」） |
+| 恒久スクリプト | `tools/analysis/`（実パス一覧は本ファイル §「記録の規約」） |
 
 状態の記録（解決・未参照で archive される。技術的根拠の正典にしない）:
 
@@ -283,7 +287,7 @@ HokutoConvert/
 │   ├── iso/  elf/  ps2recomp/  pcsx2/  atomiswave/  reports/
 │   └── extracted/                  # 抽出素材（gitignore・リポジトリ外）
 ├── tools/
-│   └── analysis/                   # 恒久スクリプト 8 本（git 追跡）。一覧は「記録の規約」
+│   └── analysis/                   # 恒久スクリプト（git 追跡）。一覧は「記録の規約」
 ├── external/                       # ISO・BIOS 等の外部入力置き場（gitignore）
 ├── scratch/                        # 作業用（gitignore）。PS2Recomp 生成物・ps2EntryRunner・診断ログ
 ├── output/                         # 生成ファイル出力（gitignore）

@@ -1,0 +1,70 @@
+{
+  "preset": "ps2tick",
+  "logStallSeconds": 300,
+  "progress": {
+    "target": 30000,
+    "stallSeconds": null
+  },
+  "patterns": [
+    {
+      "label": "perf",
+      "regex": "\\[perf\\]"
+    },
+    {
+      "label": "gsstats-time",
+      "regex": "\\[gsstats\\] gs-thread time"
+    },
+    {
+      "label": "r004-diag",
+      "regex": "\\[r004:diag\\]"
+    },
+    {
+      "label": "scheduler-missing-target",
+      "regex": "\\[EeScheduler:missing-target\\]"
+    },
+    {
+      "label": "s4-primary-harvest",
+      "regex": "s4primary_hnd\\[0x"
+    },
+    {
+      "label": "s4-probe-harvest",
+      "regex": "s4probe_hnd\\[0x"
+    },
+    {
+      "label": "s4-read-fail",
+      "regex": "READ_FAIL:"
+    },
+    {
+      "label": "s1-harvest",
+      "regex": "s1tbl\\[0x30\\]"
+    },
+    {
+      "label": "dispatch-1fff80",
+      "regex": "0x1fff80"
+    },
+    {
+      "label": "heap-watermark",
+      "regex": "\\[r010:heap-watermark\\]"
+    },
+    {
+      "label": "stack-watermark",
+      "regex": "\\[r010:stack-watermark\\]"
+    },
+    {
+      "label": "heap-guard",
+      "regex": "\\[r010:heap-guard\\]"
+    },
+    {
+      "label": "heap-callback-summary",
+      "regex": "\\[r010:heap-callback-summary\\]"
+    },
+    {
+      "label": "state-hash",
+      "regex": "\\[r011:state-hash\\]"
+    },
+    {
+      "label": "stack-overflow",
+      "regex": "STATUS_STACK_OVERFLOW|0xc00000fd"
+    }
+  ]
+}

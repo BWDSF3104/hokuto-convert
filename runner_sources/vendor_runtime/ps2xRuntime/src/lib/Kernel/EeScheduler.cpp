@@ -2149,6 +2149,7 @@ void EeScheduler::processEvent(const EeEvent &event)
         m_vsyncFlagAddress = 0u;
         m_vsyncTickAddress = 0u;
 
+        {
         const uint64_t hashEvery = r011StateHashInterval();
         if (hashEvery != 0u && m_rdram != nullptr && (m_vsyncTick % hashEvery) == 0u)
         {
@@ -2159,7 +2160,10 @@ void EeScheduler::processEvent(const EeEvent &event)
                 ramHash = r011Fnv1a(m_rdram + off, chunk, ramHash);
             }
 
-            const R5900Context &hashCtx = activeContext();
+            const auto hashThreadIt = m_threads.find(m_currentThreadId);
+            const R5900Context &hashCtx = hashThreadIt != m_threads.end()
+                                             ? hashThreadIt->second.activeContext()
+                                             : m_runtime.cpu();
             uint64_t ctxHash = 0xcbf29ce484222325ull;
             const uint32_t hashPc = static_cast<uint32_t>(hashCtx.pc);
             ctxHash = r011Fnv1a(&hashPc, sizeof(hashPc), ctxHash);
@@ -2211,6 +2215,7 @@ void EeScheduler::processEvent(const EeEvent &event)
                       << " ctx=0x" << ctxHash
                       << " sched=0x" << schedHash
                       << std::dec << std::endl;
+        }
         }
 
         completeVSync(m_vsyncTick);

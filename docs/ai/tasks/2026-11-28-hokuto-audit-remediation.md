@@ -309,7 +309,7 @@ P2：再現性・開発基盤・資料の整合性
 - 実測: 現行生成物の active stub 148・analyzer TOML の stub 166。監査指摘の「159 件」とは一致せず（現行ビルドとの差を記録）。
 - 分類: `MISCLASS_CANDIDATE=66` / `UNDECIDED=1` / `LEGIT_STUB=81`。誤分類候補の例 `sceRead` / `sceClose` / `sceDmaSendN` / `malloc_extend_top` / `sceFsInit` / `sceFsReset`。
 - 原因機構（確定）: `ps2xAnalyzer/src/toml_generator.cpp` の `stubs` は symbol name 由来で、`FunctionClassifier::hasRuntimeHandler(name)` は host handler 名のみ参照。命令列検証なし。
-- 未解決: 66 件の semantic legitimacy 個別レビュー、ELF symtab 解決（`elf_symbols=0` のまま）。
+- 未解決: 66 件の semantic legitimacy 個別レビュー。ELF symtab 側は解なしとして確定: 対象 ELF は `.symtab` / `.strtab` が size 0 の strip 済み（`docs/ai/tmp/elf_section_dump.py` 実測。`.reginfo` は存在）。シンボル名由来の自動分類は不可能で、分類は命令列照合と host handler 照合に依存する。この事実は `docs/RECOMPATIBILITY.md` §移植性の制約へ転記済み。
 
 ### P1-4 / P1-5 診断負荷と thread safety
 
@@ -354,7 +354,10 @@ P2：再現性・開発基盤・資料の整合性
 - `0x247150` apply → run91: `exit:0` / 17分11秒 / tick 13200 / vsync 12606。`0x247150` の missing-target は消滅。
 - run91 harvest（恒久ツール）: `runner_config/harvest/r004_candidates_diag53_run91.txt` = `0x1fff80`（scheduler missing-target・初出 blocker）+ `0x29a324` / `0x29a354`（既存 case/label・register 行のみ追加）。
 - apply 結果: generated edits 2、register lines 3（slot `262110` / `420039` / `420051`）。audit: raw PASS、combined `runner_config/harvest/r004_candidates_diag49_53_applied.txt` = `candidate_count=80 / block_count=76 / func_start_count=4 / PASS`。selftest PASS。
-- diag54 build `exit:0`（state-hash 追加後の再ビルド。exe 56,466,944 bytes @ 2026-11-29 4:05:56）。run92 起動済み（`r004_gen_diag54_run92_batch`）。
+- diag54 build `exit:0`（3分30秒。state-hash 追加後の再ビルド。exe 56,466,944 bytes @ 2026-11-29 4:05:56。error なし・warning は `C4819`（EeScheduler.cpp の非 ASCII。日本語コメント由来）と既存許容 `LNK4006` / `LNK4088`）。
+- run92（`r004_gen_diag54_run92_batch`）: `exit:0` / tick `13200` / vsync `12680`。`0x1fff80` の missing-target は消滅（apply 有効）。次 blocker: `pc=0x23f800`（`branch_pc=0x281124`・`ra=0x28112c`）。heap / callback summary は run91 と同一（`maxAllocEnd=0x1fcb180` / `minCallbackTop=0x1fd8000` / `minGap=0x10e80` / `worstGap=0xce80`）。`black_frames` は run91 で 0、run92 では 178 → 85 → 37 → 58 → 30 と観測され、描画黒枠の発生が run 間で違う（未解析。frame buffer 内容か scene 遷移の違いかは未確認）。
+- 0x23f800 を apply（part_010 に case/label、register slot `327166` = `sub_0023F5D0_0x23f5d0`）。audit: combined 78 件 PASS・selftest PASS。diag55 build 起動。
+- 運用上の発見（item 10 系）: `snapshot_runner_sources.py` は `runner_config\harvest` を rmtree して `scratch\` の `r004_candidates_diag*.txt` を再コピーする。candidate file を `runner_config\harvest` へ直接書いていた運用は snapshot で消えるため、harvest 出力先を `scratch\` 正へ変更（手順正典 §1・§2・Applied candidate 分離へ反映）。あわせて apply 後に harvest を再生成すると verdict が `ALREADY_REGISTERED` になり ledger から欠落する挙動を確認し、ledger は apply 前生成が正とする規則を記録した。
 
 ### 未解決事項と次の優先順位
 

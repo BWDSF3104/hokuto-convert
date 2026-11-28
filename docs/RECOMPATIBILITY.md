@@ -59,6 +59,7 @@
 - 生成コードは巨大（Vanguard で 7.31M 行・ビルド 28.6 分）。`low_memory_mode` は単一出力 worker になる（`output_worker_threads` が無効化される）。
 - `ps2x_tests` は repo root 外実行で失敗する（相対パス解決）。root で実行する。
 - 設定した stub が関数境界外だと**警告なしで無視**される（#351 指摘）。設定の逆チェック（全 stub が適用されたか）を自前で行う。
+- 対象 ELF `SLPM_666.60` は `.symtab` / `.strtab` が **size 0 の strip 済み**（実測: e_shnum 8、`.symtab` type=SYMTAB off=0x0 size=0x0・entsz 16、`.strtab` size=0x0、`.reginfo` あり。e_entry `0x100008`・PHDR 2 個・`.comment` あり。再現: `python tools/analysis/r010_elf_sections.py`）。したがってシンボル名から stub 適否を判定する経路は ELF 側には存在せず、analyzer の stub 名は ps2sdk / host handler 名由来になる（stub 監査の分類限界の原因側）。
 
 ## 決定論性: 実時間・乱数・スレッドの実装棚卸し（2026-11-28 実測）
 
@@ -131,7 +132,7 @@ guest から読める値（syscall 戻り値・stat 構造体・CD の現在時�
 
 ### 7. 未確定・次に必要な測定
 
-1. 同一 exe・同一入力の 3 回実行で `[r011:state-hash]` が全一致するか（D1・D2 の実測）。一致しない場合、どの vblank で分岐するか（=`§2` の host 時計影響の実測）を特定する。
+1. 同一 exe・同一入力の 3 回実行で `[r011:state-hash]` が全一致するか（D1・D2 の実測）。比較は `python tools/analysis/r011_state_hash_compare.py <run1.log> <run2.log> <run3.log>`（vblank 単位で `eeCycle` / `heapEnd` / `ram` / `ctx` / `sched` を突き合わせ、最初にズレた成分と vblank を返す）。一致しない場合、どの vblank で分岐するか（=`§2` の host 時計影響の実測）を特定する。
 2. `PS2X_ENABLE_AGRESSIVE_LOGS=OFF` / 診断無効ビルドとの実行順比較（診断負荷が順序を変えるか）。
 3. 保存機構不在（§5）を前提に、Phase 08 用の状態保存方式（guest RAM + host static 一覧）を設計する。
 
