@@ -18,6 +18,7 @@ void sub_00240040_0x240040(uint8_t* rdram, R5900Context* ctx, PS2Runtime *runtim
 #endif
 
     switch (ctx->pc) {
+        case 0x240690u: goto label_240690;
         case 0x2400d4u: goto label_2400d4;
         case 0x240100u: goto label_240100;
         case 0x240134u: goto label_240134;
@@ -2070,6 +2071,7 @@ label_240674:
     // 0x24068c: 0x0  nop
     ctx->pc = 0x24068cu;
     // NOP
+label_240690:
     // 0x240690: 0x3084ffff  andi        $a0, $a0, 0xFFFF
     ctx->pc = 0x240690u;
     SET_GPR_U64(ctx, 4, GPR_U64(ctx, 4) & (uint64_t)(uint16_t)65535);
@@ -40028,6 +40030,7 @@ void sub_002464A0_0x2464a0(uint8_t* rdram, R5900Context* ctx, PS2Runtime *runtim
 #endif
 
     switch (ctx->pc) {
+        case 0x247270u: goto label_247270;
         case 0x2464b0u: goto label_2464b0;
         case 0x2464d4u: goto label_2464d4;
         case 0x246518u: goto label_246518;
@@ -44507,6 +44510,7 @@ label_247260:
     // 0x24726c: 0x0  nop
     ctx->pc = 0x24726cu;
     // NOP
+label_247270:
     // 0x247270: 0x27bdffe0  addiu       $sp, $sp, -0x20
     ctx->pc = 0x247270u;
     SET_GPR_S32(ctx, 29, (int32_t)ADD32(GPR_U32(ctx, 29), 4294967264));
@@ -94773,6 +94777,7 @@ void sub_00250E00_0x250e00(uint8_t* rdram, R5900Context* ctx, PS2Runtime *runtim
 #endif
 
     switch (ctx->pc) {
+        case 0x2510b0u: goto label_2510b0;
         case 0x250e1cu: goto label_250e1c;
         case 0x250e28u: goto label_250e28;
         case 0x250e38u: goto label_250e38;
@@ -95747,6 +95752,7 @@ label_2510a0:
     // 0x2510ac: 0x0  nop
     ctx->pc = 0x2510acu;
     // NOP
+label_2510b0:
     // 0x2510b0: 0x3e00008  jr          $ra
     ctx->pc = 0x2510B0u;
     {
@@ -112235,6 +112241,7 @@ void sub_002543E0_0x2543e0(uint8_t* rdram, R5900Context* ctx, PS2Runtime *runtim
 #endif
 
     switch (ctx->pc) {
+        case 0x254a60u: goto label_254a60;
         case 0x254400u: goto label_254400;
         case 0x254414u: goto label_254414;
         case 0x254424u: goto label_254424;
@@ -114407,6 +114414,7 @@ label_254a3c:
     // 0x254a5c: 0x0  nop
     ctx->pc = 0x254a5cu;
     // NOP
+label_254a60:
     // 0x254a60: 0x3083ffff  andi        $v1, $a0, 0xFFFF
     ctx->pc = 0x254a60u;
     SET_GPR_U64(ctx, 3, GPR_U64(ctx, 4) & (uint64_t)(uint16_t)65535);

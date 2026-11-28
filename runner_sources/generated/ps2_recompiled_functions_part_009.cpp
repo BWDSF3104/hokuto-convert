@@ -27920,6 +27920,7 @@ void sub_0020EC60_0x20ec60(uint8_t* rdram, R5900Context* ctx, PS2Runtime *runtim
 #endif
 
     switch (ctx->pc) {
+        case 0x20f1d0u: goto label_20f1d0;
         case 0x20ec88u: goto label_20ec88;
         case 0x20ec9cu: goto label_20ec9c;
         case 0x20eca8u: goto label_20eca8;
@@ -29841,6 +29842,7 @@ label_20f1b0:
     // 0x20f1cc: 0x0  nop
     ctx->pc = 0x20f1ccu;
     // NOP
+label_20f1d0:
     // 0x20f1d0: 0x3084ffff  andi        $a0, $a0, 0xFFFF
     ctx->pc = 0x20f1d0u;
     SET_GPR_U64(ctx, 4, GPR_U64(ctx, 4) & (uint64_t)(uint16_t)65535);
@@ -112925,6 +112927,7 @@ void sub_0021E510_0x21e510(uint8_t* rdram, R5900Context* ctx, PS2Runtime *runtim
 #endif
 
     switch (ctx->pc) {
+        case 0x21ea60u: goto label_21ea60;
         case 0x21e534u: goto label_21e534;
         case 0x21e540u: goto label_21e540;
         case 0x21e59cu: goto label_21e59c;
@@ -114499,6 +114502,7 @@ label_21ea44:
     // 0x21ea5c: 0x0  nop
     ctx->pc = 0x21ea5cu;
     // NOP
+label_21ea60:
     // 0x21ea60: 0x3084ffff  andi        $a0, $a0, 0xFFFF
     ctx->pc = 0x21ea60u;
     SET_GPR_U64(ctx, 4, GPR_U64(ctx, 4) & (uint64_t)(uint16_t)65535);

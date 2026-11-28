@@ -1,0 +1,16 @@
+gen=scratch\r004_gen_diag45_combined_generated.cpp
+candidate_count=12
+verdict_counts={'REGISTER_BLOCK_ENTRY': 9, 'ALREADY_REGISTERED': 2, 'NOT_IN_CODE_REGION': 1}
+
+0x0020F1D0 registered=False range=0x0020EC60-0x0020F8F0 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x00216AA0 registered=True range=0x00216960-0x00217D00 code_loc=True func_start=False case=True label=True verdict=ALREADY_REGISTERED
+0x0021EA60 registered=False range=0x0021E510-0x0021F7A0 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x00227890 registered=False range=0x002274F0-0x002278A0 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x00232920 registered=False range=0x00232850-0x00233D30 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x0023A500 registered=False range=0x00239440-0x0023A860 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x00240690 registered=False range=0x00240040-0x00240A80 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x00247270 registered=False range=0x002464A0-0x002474B0 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x00247320 registered=True range=0x002464A0-0x002474B0 code_loc=True func_start=False case=True label=True verdict=ALREADY_REGISTERED
+0x002510B0 registered=False range=0x00250E00-0x002510C0 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x00254A60 registered=False range=0x002543E0-0x00254DA0 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x002DFAD0 registered=False range=none code_loc=False func_start=False case=False label=False verdict=NOT_IN_CODE_REGION

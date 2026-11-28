@@ -61,7 +61,7 @@ for p in sorted((MAIN / "scratch").glob("*.watch.json")):
 # 5) address-table / candidate / target analysis outputs (regenerable only with scripts+ELF)
 HARVEST_PATTERNS = (
     "r004_dispatch_candidates.txt",
-    "r004_candidates_diag49.txt",
+    "r004_candidates_diag*.txt",
     "r004_handler_table_*.txt",
     "r004_scene_handler_table_*.txt",
     "r004_*_targets.txt",

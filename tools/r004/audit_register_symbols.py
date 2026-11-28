@@ -1,10 +1,14 @@
 import re
+import sys
 from pathlib import Path
 
 MAIN = Path(r"S:\Documents\Kilo_Commons\HokutoConvert")
 gen_dir = MAIN / "runner_sources/generated"
 reg_path = MAIN / "runner_sources/runner/register_functions.cpp"
-cand = MAIN / "runner_config/harvest/r004_candidates_diag49.txt"
+cand_name = sys.argv[1] if len(sys.argv) > 1 else "r004_candidates_diag49.txt"
+cand = MAIN / "runner_config/harvest" / cand_name
+if not cand.exists():
+    cand = MAIN / "scratch" / cand_name
 
 header_re = re.compile(r"^void sub_([0-9A-Fa-f]+)_0x([0-9a-fA-F]+)\(")
 reg_re = re.compile(r"g_ps2RecompiledFunctionTable\[(\d+)\] = (sub_[0-9A-Fa-f]+_0x[0-9a-fA-F]+); // (0x[0-9a-fA-F]+)")

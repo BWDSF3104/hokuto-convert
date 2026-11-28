@@ -13954,6 +13954,7 @@ void sub_002274F0_0x2274f0(uint8_t* rdram, R5900Context* ctx, PS2Runtime *runtim
 #endif
 
     switch (ctx->pc) {
+        case 0x227890u: goto label_227890;
         case 0x227508u: goto label_227508;
         case 0x227514u: goto label_227514;
         case 0x22754cu: goto label_22754c;
@@ -15105,6 +15106,7 @@ label_22786c:
     // 0x22788c: 0x0  nop
     ctx->pc = 0x22788cu;
     // NOP
+label_227890:
     // 0x227890: 0x3e00008  jr          $ra
     ctx->pc = 0x227890u;
     {
@@ -72591,6 +72593,7 @@ void sub_00232850_0x232850(uint8_t* rdram, R5900Context* ctx, PS2Runtime *runtim
 #endif
 
     switch (ctx->pc) {
+        case 0x232920u: goto label_232920;
         case 0x232864u: goto label_232864;
         case 0x23286cu: goto label_23286c;
         case 0x232880u: goto label_232880;
@@ -72998,6 +73001,7 @@ label_232904:
     // 0x23291c: 0x0  nop
     ctx->pc = 0x23291cu;
     // NOP
+label_232920:
     // 0x232920: 0x3084ffff  andi        $a0, $a0, 0xFFFF
     ctx->pc = 0x232920u;
     SET_GPR_U64(ctx, 4, GPR_U64(ctx, 4) & (uint64_t)(uint16_t)65535);
@@ -106998,6 +107002,7 @@ void sub_00239440_0x239440(uint8_t* rdram, R5900Context* ctx, PS2Runtime *runtim
 #endif
 
     switch (ctx->pc) {
+        case 0x23a500u: goto label_23a500;
         case 0x239468u: goto label_239468;
         case 0x239474u: goto label_239474;
         case 0x239484u: goto label_239484;
@@ -112330,6 +112335,7 @@ label_23a4dc:
     // 0x23a4fc: 0x0  nop
     ctx->pc = 0x23a4fcu;
     // NOP
+label_23a500:
     // 0x23a500: 0x3084ffff  andi        $a0, $a0, 0xFFFF
     ctx->pc = 0x23a500u;
     SET_GPR_U64(ctx, 4, GPR_U64(ctx, 4) & (uint64_t)(uint16_t)65535);
