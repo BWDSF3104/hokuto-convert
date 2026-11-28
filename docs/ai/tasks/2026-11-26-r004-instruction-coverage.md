@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（run82 0x1433e0 監視進行・new missing 0x23cbb0・run83 build）
+**Status**: 進行中（run82 0x23cbb0 new missing・run83 23cbb0 runner監視）
 **Date**: 2026-11-26
-**Next Action**: run83 runner: background_build.watch.json 正常監視で 0x23cbb0 実行と次の missing target を確認
+**Next Action**: run83 runner log / watch notifications から 0x23cbb0 実行と次の missing target を解析
 
 ## 意図 / 背景
 
@@ -1063,6 +1063,8 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - run82 続報: `background_build stop` 前に partial summary を再取得し `max_tick=22080`, `scheduler_missing_targets=1` を確認。missing target は `thread=1 entry=0x100008 pc=0x23cbb0 branch_pc=0x2816d0 ra=0x2816d8`。`[run:tick]` は tick `8040` 以降も進行しており、先の stalled 通知は遅延情報だった。run82 は停止後 child `ps2EntryRunner.exe` pid `3344` を `Stop-Process` で停止済み。baseline exe は `scratch\r004_gen_diag40_run82_1433e0_baseline.ps2EntryRunner.exe` に保全。
 - run83 準備: `0x23cbb0` は `sub_0023C8A0_0x23c8a0` 内 `0x23cbb0` block 入口。`g_ps2RecompiledFunctionTable[324330] = sub_0023C8A0_0x23c8a0; // 0x23cbb0`、generated `case 0x23cbb0u: goto label_23cbb0;`、`label_23cbb0:` を追加。diagnostic target に `0x23cbb0` を追加。差分は `scratch\r004_gen_diag41_vendor.diff` と `scratch\r004_gen_diag41_generated.diff`。監視宣言は `scratch\r004_gen_diag41_run83_23cbb0.watch.json` で JSON parse OK。`r004_gen_diag41_build` pid `17284` で split incremental build 起動済み。
 - `sub_0023C8A0_0x23c8a0` dispatch targets 抽出: `scratch\r004_sub_23C8A0_targets.txt`。57 dispatch calls, 49 unique targets, unregistered 0。`0x23cbb0` は `sub_002816D0` 付近の handler table indirect call から選ばれた正当な候補として扱う。
+- run82 最終 summary: `scratch\r004_gen_diag40_run82_1433e0_summary.txt`。`max_tick=30960`, `scheduler_missing_targets=1`, last `[run:tick]` は `pc=0x23cbb0`, `activeThreads=4`, `dma=6324`, `gif=6324`。保留通知の `progress-target-reached` は `[perf] vsync=31112 guest_vps=60.0 host_fps=56.6 black_frames=281 last_black(tick=31111 dispfbp=0x0 srcfbp=0x0)` で、目標到達自体は high FPS だが target 付近で black flash が重なっている。run82 は停止済み、残 child pid `3344` も停止済み。
+- run83 状態: `r004_gen_diag41_build` status `exit:0`, elapsed `2分16秒`, log 末尾は `ps2EntryRunner.vcxproj -> ...ps2EntryRunner.exe`。warning は既存許容 `LNK4006` / `LNK4088`。成果物 `scratch\build\PS2Recomp\ps2xRuntime\Release\ps2EntryRunner.exe` size `56377344`, LastWriteTime `2026/11/28 17:59:57`。`r004_gen_diag41_run83_23cbb0` pid `5100` で起動済み。env は `PS2X_CALLBACK_STACK_DIAG=1`, `PS2X_PERF_LOG=1`, `PS2X_GS_STATS=1` のみ。
 - ユーザー目視更新: 停止操作後も同じ demo transition 付近で black out が見えていた。run81 残存 child 停止後は `ps2EntryRunner.exe` は 0 件。black 原因解析は run82 build 完了後、正常監視で得られる logs / watch notifications で行う。
 
 ## 完了時 Memory Bank 操作
