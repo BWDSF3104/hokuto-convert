@@ -323,7 +323,14 @@ verdict=NON_DETERMINISTIC
   - run94 vs run95: `ram` / `sched` = vblank 200、`ctx` = 300、`eeCycle` = 2600
   - run93 vs run95: `ram` / `ctx` / `sched` = vblank 100
 - 現時点の解釈（未確定・要追加実験）: `ram` / `sched` が `ctx` より先に分歧するため、主因候補は壁時計由来値（`std::time(nullptr)`・file mtime→`system_clock`）の guest RAM 書き込み。host 速度依存（`EeScheduler` pacing / late-vblank 再アンカー）は RAM 分歧後に効く寄与要因の可能性がある。run94/95 同時起動の CPU 競合だけではない可能性を残す。
-- 追加実験計画: diag56 exe で run96 を単独実行して `0x24f790` 通過と次 blocker harvest を確認する。並行して `PS2X_GUEST_VIRTUAL_CLOCK=1` 相当の固定仮想時計実験を scratch vendor で用意し、run97/98 で壁時計由来 guest 可視値を固定した状態の A/B 比較を行う。分岐住所を特定するため 1 MB 単位 region hash を出す手順を追加する。
+- 追加実験実行（2026-11-29・diag57）: 同一 exe で run97 baseline（`PS2X_GUEST_VIRTUAL_CLOCK` 無し）と run98 virtual（`=1`）を単独実行した。両者 `exit:0` / vblank 12600 / `last_pc=0x1e2ad0` / heap summary 同一。run97 log 1,016,417 bytes @06:19:39、run98 log 1,016,509 bytes @06:32:04。
+- run97 vs run98 state hash 比較:
+  - `heapEnd` は一致。
+  - `ram` / `ctx` / `sched` は vblank 100 で分歧。
+  - `eeCycle` は vblank 3200 で 13 cycle 差。
+  - `verdict=NON_DETERMINISTIC`
+- 現時点の読み取り（確定）: `PS2X_GUEST_VIRTUAL_CLOCK=1` は実行状態を変える（virtual on/off で guest RAM / kernel state が違う）。ただしこれは env 間比較であり、同一 env の run 間で决定論性が回復した証明にはならない。env 同一の反復実験が必要。
+- 反復実験計画: diag57 exe 固定で run99 baseline repeat（virtual off）→ run97 vs run99 比較。次に run100 virtual repeat（virtual on）→ run98 vs run100 比較。同一 env 反復が一致するなら host speed / wall-clock 由来で、一致しないなら host static・scheduler host clock・入出力順序など他の非决定要因が残る。
 
 
 ### P0-3 stub 誤分類監査
@@ -391,7 +398,9 @@ verdict=NON_DETERMINISTIC
 - diag56 build 完了確認: `exit:0` / elapsed `2分0秒` / log tail で `ps2EntryRunner.vcxproj -> ... ps2EntryRunner.exe`。成果物 `ps2EntryRunner.exe` 56,467,968 bytes @ 2026-11-29 05:36:33。warning は既存許容 `LNK4006` / `LNK4088`。
 - run96（`r004_gen_diag56_run96_batch`）: `exit:0` / elapsed `13分4秒` / log 1,030,822 bytes @ 05:52:49 / `last_pc=0x1fca30` / heap summary 同一（`heapEnd=0x1fcb180` / `callbackTop=0x1fd8000` / `minGap=0x10e80` / `allocFailCount=0` / `guardHits=0`）。run91-96 で `0x247150` → `0x1fff80` → `0x23f800` → `0x24f790` → `0x1fca30` と blocker が前進。
 - run96 harvest: `scratch/r004_candidates_diag56_run96.txt` = `candidate_count=1` / `REGISTER_BLOCK_ENTRY=1`。`0x1fca30` range `0x1FAFF0-0x200220`。scratch vendor へ apply: `ps2_recompiled_functions_part_008.cpp` に `case 0x1fca30u: goto label_1fca30;` / `label_1fca30:`、register `g_ps2RecompiledFunctionTable[258698] = sub_001FAFF0_0x1faff0; // 0x1fca30`。raw audit PASS、combined `scratch/r004_candidates_diag49_56_applied.txt` = `candidate_count=83 / block_count=79 / func_start_count=4 / PASS`、snapshot audit PASS。
-- virtual-clock 分離実験: `PS2X_GUEST_VIRTUAL_CLOCK=1` で `std::time(nullptr)` / file mtime→`system_clock` / timezone offset を固定値（`2000-01-01 UTC` 基準、timezone offset 0）へ差し替える edits を scratch vendor の `iop_cdvd.cpp` / `CD.cpp` / `MemoryCard.cpp` / `Runtime.h` / `ps2_vfs.cpp` へ追加。`snapshot_runner_sources.py` の instrumentation list に `MemoryCard.cpp` / `Runtime.h` / `ps2_vfs.cpp` を追加し tracked snapshot へ反映。patch sync 往復検証: `patch_files=15` / `gap_files=0`。diag57 build を `r004_gen_diag57_build` で開始。
+- virtual-clock 分離実験: `PS2X_GUEST_VIRTUAL_CLOCK=1` で `std::time(nullptr)` / file mtime→`system_clock` / timezone offset を固定値（`2000-01-01 UTC` 基準、timezone offset 0）へ差し替える edits を scratch vendor の `iop_cdvd.cpp` / `CD.cpp` / `MemoryCard.cpp` / `Runtime.h` / `ps2_vfs.cpp` へ追加。`snapshot_runner_sources.py` の instrumentation list に `MemoryCard.cpp` / `Runtime.h` / `ps2_vfs.cpp` を追加し tracked snapshot へ反映。patch sync 往復検証: `patch_files=15` / `gap_files=0`。
+- diag57 build 完了: `exit:0` / elapsed `2分30秒` / exe 56,468,480 bytes @ 06:03:46。run97 baseline: `exit:0` / 11分49秒 / log 1,016,417 bytes @06:19:39 / `last_pc=0x1e2ad0`。run98 virtual: `exit:0` / 12分0秒 / log 1,016,509 bytes @06:32:04 / `last_pc=0x1e2ad0`。両 run heap summary 同一。run99 baseline repeat を diag57 exe 単独実行中。
+- run97 harvest 次 candidate: `0x1e2ad0` `REGISTER_BLOCK_ENTRY` / generated `ps2_recompiled_functions_part_007.cpp` / function range `0x1E20C0-0x1E2D80` / register slot 想定 `232114`（`sub_001E20C0_0x1e20c0`）。まだ apply していない。反復决定論比較が end するまで vendor 編集を保留し、次 candidate apply はその後の diag58 build へ回す。
 - 運用上の発見（item 10 系）: `snapshot_runner_sources.py` は `runner_config\harvest` を rmtree して `scratch\` の `r004_candidates_diag*.txt` を再コピーする。candidate file を `runner_config\harvest` へ直接書いていた運用は snapshot で消えるため、harvest 出力先を `scratch\` 正へ変更（手順正典 §1・§2・Applied candidate 分離へ反映）。あわせて apply 後に harvest を再生成すると verdict が `ALREADY_REGISTERED` になり ledger から欠落する挙動を確認し、ledger は apply 前生成が正とする規則を記録した。
 
 ### 未解決事項と次の優先順位

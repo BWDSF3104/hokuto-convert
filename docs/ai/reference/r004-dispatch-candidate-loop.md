@@ -38,10 +38,11 @@ R004 で scheduler / dynamic dispatch が呼ぶ未登録 handler を、実行観
 ## 次アクション
 
 ```text
-1. diag57 build 完了確認（exit:0・exe 更新日時とサイズ・ログ末尾）
-2. run97 を PS2X_STATE_HASH=100 で起動し、PS2X_GUEST_VIRTUAL_CLOCK なしの baseline として 0x1fca30 通過と次 blocker harvest を確認
-3. run98 は同一 diag57 exe で PS2X_GUEST_VIRTUAL_CLOCK=1 を付けて実行
-4. run97 と run98 の state hash を r011_state_hash_compare.py で比較し、壁時計由来 guest RAM 分岐の寄与を分離
+1. run99 baseline repeat（同一 diag57 exe、PS2X_STATE_HASH=100、PS2X_GUEST_VIRTUAL_CLOCK 無し）完了確認
+2. run97 vs run99 を state hash 比較（baseline env 同一の决定論性）
+3. run100 virtual repeat（同一 exe、PS2X_GUEST_VIRTUAL_CLOCK=1）実行
+4. run98 vs run100 を state hash 比較（virtual env 同一の决定論性）
+5. 比較終了後に 0x1e2ad0 candidate apply / audit / snapshot / diag58 build へ進む
 ```
 
 ## 次アクション用コマンド
