@@ -1,0 +1,8 @@
+gen=runner_sources\generated
+run=r004_gen_diag53_run91_batch.log
+candidate_count=3
+verdict_counts={'ALREADY_REGISTERED': 3}
+
+0x001FFF80 registered=True range=0x001FAFF0-0x00200220 code_loc=True func_start=False case=True label=True verdict=ALREADY_REGISTERED source=scheduler_missing_target confirmed_by_runtime_target=True hits=1
+0x0029A324 registered=True range=0x0029A268-0x0029A370 code_loc=True func_start=False case=True label=True verdict=ALREADY_REGISTERED source=guest_branch_missing_target confirmed_by_runtime_target=True hits=2
+0x0029A354 registered=True range=0x0029A268-0x0029A370 code_loc=True func_start=False case=True label=True verdict=ALREADY_REGISTERED source=guest_branch_missing_target confirmed_by_runtime_target=True hits=2

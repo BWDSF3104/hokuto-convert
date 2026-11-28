@@ -60,6 +60,81 @@
 - `ps2x_tests` は repo root 外実行で失敗する（相対パス解決）。root で実行する。
 - 設定した stub が関数境界外だと**警告なしで無視**される（#351 指摘）。設定の逆チェック（全 stub が適用されたか）を自前で行う。
 
+## 決定論性: 実時間・乱数・スレッドの実装棚卸し（2026-11-28 実測）
+
+監査指摘 P0-2 への対応。ロールバック対戦（Phase 09）の前に、PS2Recomp runtime が guest 可視状態へ「guest 外の時間・乱数・host 速度」を流入させている箇所を実コードから列挙する。以下はすべて 2026-11-28 時点の `scratch/vendor/PS2Recomp` 実コードで確認した事実（確定）。再取得コマンドを併記する（行番号は vendor 更新でずれるため、確認は grep 側で行う）。
+
+```text
+rg -n "std::time\(nullptr\)|system_clock::now\(\)|steady_clock::now\(\)" scratch/vendor/PS2Recomp/ps2xRuntime/src scratch/vendor/PS2Recomp/ps2xIOP/src
+rg -n "g_newlibRandNext" scratch/vendor/PS2Recomp/ps2xRuntime/src
+```
+
+### 1. 実時計が guest 可視値になる箇所（確定）
+
+guest から読める値（syscall 戻り値・stat 構造体・CD の現在時刻）に host の壁時計が直接書き込まれている。
+
+| 経路 | 実装位置 | guest への見え方 |
+|---|---|---|
+| IOP CDVD の現在時刻 | `ps2xIOP/src/emulator/imports/iop_cdvd.cpp` の `std::time(nullptr)` | CD サブシステム時刻として guest が読む |
+| EE `sceCdGetDiskType` 系 stub の時刻 | `ps2xRuntime/src/lib/Kernel/Stubs/CD.cpp` の `std::time(nullptr)` | stub 戻り値 |
+| メモリカードの更新時刻 | `ps2xRuntime/src/lib/Kernel/Stubs/MemoryCard.cpp` の `std::time(nullptr)` と file mtime→`system_clock` 変換 | `sceSif*`/mc 読み取りで guest が見る |
+| syscall helper の時刻・stat | `ps2xRuntime/src/lib/Kernel/Syscalls/Helpers/Runtime.h` の `std::time(nullptr)` と `file_time_type::clock::now()`→`system_clock` 変換 | file stat / syscall 戻り値 |
+| 仮想 FS の mtime | `ps2xRuntime/src/lib/ps2_vfs.cpp` の `std::chrono::system_clock` 変換 | guest の file stat |
+
+影響: 実行日時・ファイル mtime が guest 状態に混入するため、**保存→復元や 2 ノード比較で一致しない**。ロールバック前に「固定 clock 差し替え」または「guest 時刻の仮想化」が必要。
+
+### 2. EE スケジューラが host 壁時計で event 順を決めている（確定）
+
+`ps2xRuntime/src/lib/Kernel/EeScheduler.cpp`:
+
+- VBlank event を `std::chrono::steady_clock::now() + kVBlankPeriod` で再スケジュールする（`scheduleEvent` の hostDeadline 引数）。
+- alarm も `steady_clock::now() + microseconds(tickCount * kAlarmTickMicroseconds)`。
+- `processDueDeadlines()` は deadline を「`deadlineCycle <= m_eeCycle` **かつ** host wall clock の `hostDeadline` 到達」で発火させる。host が速い場合は cycle 側が律速、host が遅い場合は wall clock 側が律速になる。
+- VBlank が 1 period 以上遅れた場合、`hostBase` を `now` で再アンカーする（滞留 deadline を一度に流して game を速く走らせないための処理）。この分岐自体が host 速度に依存する。
+
+影響: guest 側 cycle 数だけでなく **host の実行速度が event 発火順を変える**。同一入力でも run ごとに vsync 間隔・alarm 発火順がずれうる（Phase 08 決定論性ゲート G3 の直接脅威）。低 FPS 制約（GS raster 律速を無効化して FPS を稼がない方針）はこの溝を隠さないために必要。
+
+### 3. 乱数（確定）
+
+- `ps2_stubs::rand` は newlib 系 LCG（`g_newlibRandNext * 6364136223846793005 + 1`、`>>32 & 0x7FFFFFFF`）。
+- `ps2_stubs::srand` は guest の `$a0` を seed にする（guest 入力由来）。
+- ただし state `g_newlibRandNext` は **host 側 static** で guest RAM 外。save/load・ロールバック時に復元対象にならない。
+
+影響: seed が guest 由来なので単一 run 内では再現性がある。ただし host static であるため**状態復元・2 ノード同期では別領域として显式に扱う必要がある**。
+
+### 4. スレッドモデル（確定）
+
+- guest 実行は GameThread 単一（`PS2Runtime` の gameThread が `EeScheduler::run()` を呼ぶ）。
+- GS 処理は別スレッド（`[gsstats] gs-thread time` で観測）。GS backend は guest RDRAM を参照しない。
+- `ps2xIOP` とオーディオ backend に `std::thread` なし。
+- guest memory write 経路の既存 static カウンタ（`ps2_memory.cpp` の watch log、`ps2_runtime.h` の trace カウンタ）は GameThread 専用。
+
+影響: guest 状態更新は現状単一スレッドで、**決定論性を壊すのはスレッド競合より host 時計**。診断用の共有カウンタのみ atomic を採用している（`[r010:*]` watermark 系）。
+
+### 5. 状態保存機構の不在（確定）
+
+`ps2xRuntime/src` に `SaveState` / `LoadState` / スナップショット復元 API は存在しない。あるのは `EeScheduler::snapshot()`（**読み取り専用**の debug 公開用。`publishSnapshot()` が host 側 mutex 下で生成）だけで、guest RAM・DLmalloc state・host static（rand state・stub の残り状態）を戻す機能はない。
+
+影響: TEST_STRATEGY の D3（状態保存→復元一致）・D4（ロールバック一致）は**この runtime 単体では実施不能**。Phase 08 前に保存機構の自作が必要。
+
+### 6. 状態ハッシュ計測ツール（2026-11-28 追加・未検証）
+
+決定論性試験 D1/D2 を測るため、scratch vendor の `EeScheduler.cpp` の VBlankStart 末尾に env gate 付き state hash 出力を追加した。
+
+- 起動: `PS2X_STATE_HASH=<interval>`（0 または未設定時は一切出力せず、負荷なし）
+- 出力: `[r011:state-hash] vblank=... eeCycle=... heapEnd=... ram=... ctx=... sched=...`
+  - `ram`: 32MB RDRAM 全域の FNV-1a
+  - `ctx`: 実行中コンテキストの PC と 32 レジスタ下位 32bit
+  - `sched`: `eeCycle` / `sliceEndCycle` / `nextEventCycle` / 実行中 thread id / vsync tick / id 採番カウンタ / deadline・invocation・sema・evflag・alarm 数 / priority queue 長 / thread・sema・evflag スナップショット列
+- **含まない（未測定）**: IOP 状態、GS レジスタ、DMA キュー、host static（`g_newlibRandNext`・DLmalloc host 状態・alarm host deadline）、VU 状態。
+- 状態: 実装済み・**ビルド/実行未検証**（run91 実行中のため未反映）。ハッシュ差分が実際に run 間で出るかは次ビルド後の実測で確定させる。
+
+### 7. 未確定・次に必要な測定
+
+1. 同一 exe・同一入力の 3 回実行で `[r011:state-hash]` が全一致するか（D1・D2 の実測）。一致しない場合、どの vblank で分岐するか（=`§2` の host 時計影響の実測）を特定する。
+2. `PS2X_ENABLE_AGRESSIVE_LOGS=OFF` / 診断無効ビルドとの実行順比較（診断負荷が順序を変えるか）。
+3. 保存機構不在（§5）を前提に、Phase 08 用の状態保存方式（guest RAM + host static 一覧）を設計する。
+
 ## 本タイトル向けの未測定項目（ISO 受領後に実施）
 
 1. ELF の decode 失敗数（opcode 別内訳） → 実施済み。decode failures `0`、Unhandled instructions は全関数 `8015` / 7 関数除外後 `1`

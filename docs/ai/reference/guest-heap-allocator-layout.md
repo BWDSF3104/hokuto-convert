@@ -161,6 +161,30 @@ Layer 0  morecore / sbrk       func_119A60 → func_11C270 → func_102E60 → s
 
 観測上限（件数 cap）はすべて 4〜24。ビルド・実行手順は `docs/ai/reference/ps2recomp-scratch-environment.md` と `docs/ai/rules/pcsx2-cpu-only-and-build-monitoring.md`。
 
+### heap / callback stack watermark 観測（2026-11-28 追加・run91 で実測）
+
+置き場所: `ps2_runtime.cpp` の `allocateGuestBlockLocked`（検出専用）・`reserveAsyncCallbackStack`・`logHeapCallbackMarginSummary`。有効化は `PS2X_CALLBACK_STACK_DIAG=1`。抑止はしない（抑止 flag `PS2X_GUEST_HEAP_GUARD=1` は実験用・既定 off）。
+
+| タグ | 内容 |
+|---|---|
+| `[r010:heap-watermark]` | 確保時の `addr` / `size` / `allocEnd` / `callbackTop` / `gap`（`callbackTop - allocEnd`） |
+| `[r010:stack-watermark]` | callback stack 予約時の `callbackTop` / `maxAllocEnd` / `floor` / `gap` |
+| `[r010:heap-guard]` | `allocEnd > callbackTop` の検出（`reason=callbackTop`）。guard off ではログのみ |
+| `[callback-stack:invocation-reserve]` / `[callback-stack:invocation-reuse]` |  invocation stack 予約（`kInvocationStackSize = 0x4000`）と再利用 |
+| `[r010:heap-callback-summary]` | 終了時の集計。`minGap` は**確保チェック時に同時観測した最小 gap**。`worstGap` は `minCallbackTop - maxAllocEnd`（独立極値の組合せで、同時に観測されていない可能性のある保守的下限） |
+
+run91 実測（`scratch/r004_gen_diag53_run91_batch.log` 末尾・2026-11-29 03:46 終了）:
+
+```text
+[r010:heap-callback-summary] heapBase=0x39b100 heapEnd=0x1fcb180 heapLimit=0x2000000 maxAllocEnd=0x1fcb180 callbackFloor=0x1f00000 callbackTop=0x1fd8000 minCallbackTop=0x1fd8000 minGap=0x10e80 worstGap=0xce80 blocks=3 allocCount=3 allocFailCount=0 guardHits=0 guardSkips=0 guard=off
+```
+
+確定した読み取り:
+
+- 確保終端の最大 `maxAllocEnd = 0x1FCB180`。`0x1F00000`（callback floor）を `0xCB180` 越える位置で、`docs/ai/decisions/2026-11-27-r010-malloc-stub-guest-heap-ceiling.md` の検証値（要求終端 `0x1FCB180` / 不足量 `0xCB180` / 上限 `0x2000000` での余裕 `0x34E80`）と**同一**。`0x2000000 - 0x1FCB180 = 0x34E80` も実測で一致。
+- heap と callback stack の重なりなし（`worstGap = 0xCE80 > 0`。同時最小は `minGap = 0x10E80`）。`allocFailCount=0`・`guardHits=0`（guard off）。
+- record manager pool は `0xAC88E0` で生成され `[r010:walk]` の successor walk が進んだ（`vsync=12606` まで。run91 は `missing-stop-limit=1` の停止 policy で正常終了）。
+
 ## 8. 補助スクリプト（恒久は `tools/analysis/`・git 追跡対象）
 
 - `tools/analysis/r010_elf_heap_base.py` — ELF program header / section と `0x2C81C8` 等の値

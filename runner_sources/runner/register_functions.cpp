@@ -34715,6 +34715,7 @@ struct GeneratedFunctionTableInitializer {
         g_ps2RecompiledFunctionTable[257008] = sub_001F8B30_0x1f8b30; // 0x1fafc8
         g_ps2RecompiledFunctionTable[257010] = sub_001F8B30_0x1f8b30; // 0x1fafd0
         g_ps2RecompiledFunctionTable[257018] = sub_001FAFF0_0x1faff0; // 0x1faff0
+        g_ps2RecompiledFunctionTable[262110] = sub_001FAFF0_0x1faff0; // 0x1fff80
         g_ps2RecompiledFunctionTable[262194] = sub_001FAFF0_0x1faff0; // 0x2000d0
         g_ps2RecompiledFunctionTable[257028] = sub_001FAFF0_0x1faff0; // 0x1fb018
         g_ps2RecompiledFunctionTable[257030] = sub_001FAFF0_0x1faff0; // 0x1fb020
@@ -66349,6 +66350,8 @@ struct GeneratedFunctionTableInitializer {
         g_ps2RecompiledFunctionTable[419950] = sub_0029A1C0_0x29a1c0; // 0x29a1c0
         g_ps2RecompiledFunctionTable[419966] = sub_0029A1C0_0x29a1c0; // 0x29a200
         g_ps2RecompiledFunctionTable[419992] = sub_0029A268_0x29a268; // 0x29a268
+        g_ps2RecompiledFunctionTable[420039] = sub_0029A268_0x29a268; // 0x29a324
+        g_ps2RecompiledFunctionTable[420051] = sub_0029A268_0x29a268; // 0x29a354
         g_ps2RecompiledFunctionTable[420058] = sub_0029A370_0x29a370; // 0x29a370
         g_ps2RecompiledFunctionTable[420080] = sub_0029A3C8_0x29a3c8; // 0x29a3c8
         g_ps2RecompiledFunctionTable[420134] = sub_0029A4A0_0x29a4a0; // 0x29a4a0

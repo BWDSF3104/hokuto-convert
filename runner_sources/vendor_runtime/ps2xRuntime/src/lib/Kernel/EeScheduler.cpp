@@ -12,6 +12,31 @@
 
 namespace
 {
+    // R011 決定論性監査用 state hash（PS2X_STATE_HASH=<interval>でのみ出力。未設定時は無負荷）。
+    // guest RAM 全域・実行中コンテキストのスカラー・EE kernel の scheduler 状態を hash する。
+    // IOP / GS レジスタ / DMA キューは含まない（未測定として扱う）。
+    uint64_t r011Fnv1a(const void *data, size_t size, uint64_t seed)
+    {
+        const uint8_t *p = static_cast<const uint8_t *>(data);
+        uint64_t h = seed;
+        for (size_t i = 0; i < size; ++i)
+        {
+            h ^= static_cast<uint64_t>(p[i]);
+            h *= 0x100000001b3ull;
+        }
+        return h;
+    }
+
+    uint64_t r011StateHashInterval()
+    {
+        static const uint64_t interval = []()
+        {
+            const char *value = std::getenv("PS2X_STATE_HASH");
+            return value != nullptr ? std::strtoull(value, nullptr, 10) : 0ull;
+        }();
+        return interval;
+    }
+
     constexpr int KE_OK = 0;
     constexpr int KE_ERROR = -1;
     constexpr int KE_ILLEGAL_PRIORITY = -403;
@@ -2123,6 +2148,71 @@ void EeScheduler::processEvent(const EeEvent &event)
         }
         m_vsyncFlagAddress = 0u;
         m_vsyncTickAddress = 0u;
+
+        const uint64_t hashEvery = r011StateHashInterval();
+        if (hashEvery != 0u && m_rdram != nullptr && (m_vsyncTick % hashEvery) == 0u)
+        {
+            uint64_t ramHash = 0xcbf29ce484222325ull;
+            for (uint32_t off = 0u; off < PS2_RAM_SIZE; off += 0x10000u)
+            {
+                const size_t chunk = static_cast<size_t>(std::min<uint32_t>(0x10000u, PS2_RAM_SIZE - off));
+                ramHash = r011Fnv1a(m_rdram + off, chunk, ramHash);
+            }
+
+            const R5900Context &hashCtx = activeContext();
+            uint64_t ctxHash = 0xcbf29ce484222325ull;
+            const uint32_t hashPc = static_cast<uint32_t>(hashCtx.pc);
+            ctxHash = r011Fnv1a(&hashPc, sizeof(hashPc), ctxHash);
+            for (int reg = 0; reg < 32; ++reg)
+            {
+                const uint32_t word = getRegU32(&hashCtx, reg);
+                ctxHash = r011Fnv1a(&word, sizeof(word), ctxHash);
+            }
+
+            publishSnapshot();
+            const EeKernelSnapshot snap = snapshot();
+            std::vector<uint64_t> scalars;
+            scalars.push_back(snap.eeCycle);
+            scalars.push_back(snap.sliceEndCycle);
+            scalars.push_back(snap.nextEventCycle);
+            scalars.push_back(static_cast<uint64_t>(snap.runningThreadId));
+            scalars.push_back(m_vsyncTick);
+            scalars.push_back(static_cast<uint64_t>(m_nextThreadId));
+            scalars.push_back(static_cast<uint64_t>(m_nextSemaphoreId));
+            scalars.push_back(static_cast<uint64_t>(m_nextEventFlagId));
+            scalars.push_back(static_cast<uint64_t>(m_nextAlarmId));
+            scalars.push_back(m_deadlines.size());
+            scalars.push_back(m_pendingInvocations.size());
+            scalars.push_back(m_semaphores.size());
+            scalars.push_back(m_eventFlags.size());
+            scalars.push_back(m_alarms.size());
+            for (int q = 0; q < kPriorityCount; ++q)
+            {
+                scalars.push_back(m_readyQueues[static_cast<size_t>(q)].size());
+            }
+            uint64_t schedHash = r011Fnv1a(scalars.data(), scalars.size() * sizeof(uint64_t), 0xcbf29ce484222325ull);
+            for (const EeThreadSnapshot &ts : snap.threads)
+            {
+                schedHash = r011Fnv1a(&ts, sizeof(ts), schedHash);
+            }
+            for (const EeSemaphoreSnapshot &ss : snap.semaphores)
+            {
+                schedHash = r011Fnv1a(&ss, sizeof(ss), schedHash);
+            }
+            for (const EeEventFlagSnapshot &es : snap.eventFlags)
+            {
+                schedHash = r011Fnv1a(&es, sizeof(es), schedHash);
+            }
+
+            std::cerr << "[r011:state-hash] vblank=" << m_vsyncTick
+                      << " eeCycle=" << snap.eeCycle
+                      << " heapEnd=0x" << std::hex << m_runtime.guestHeapEnd()
+                      << " ram=0x" << ramHash
+                      << " ctx=0x" << ctxHash
+                      << " sched=0x" << schedHash
+                      << std::dec << std::endl;
+        }
+
         completeVSync(m_vsyncTick);
         if (m_gsVSyncCallback != 0u && m_runtime.hasFunction(m_gsVSyncCallback))
         {

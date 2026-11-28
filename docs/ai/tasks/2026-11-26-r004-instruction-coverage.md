@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（R004 dispatch candidate loop 恒久計画登録済み・次候補 0x247150 未登録）
+**Status**: 進行中（0x247150 apply 済み・run91 通過確認・次候補 0x1fff80 apply 済み・diag54 build exit:0）
 **Date**: 2026-11-26
-**Next Action**: docs/ai/reference/r004-dispatch-candidate-loop.md 手順で 0x247150 apply -> audit PASS -> diag53 build -> run91
+**Next Action**: run92（r004_gen_diag54_run92_batch）完了確認 → r004_harvest_run_targets.py で次 blocker harvest → audit PASS → snapshot/commit → diag55 build
 
 ## 意図 / 背景
 

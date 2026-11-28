@@ -7,73 +7,76 @@
 
 R004 で scheduler / dynamic dispatch が呼ぶ未登録 handler を、実行観測と生成コード照合で分類し、安全な候補だけを dispatch table へ batch 登録して blocker を進める。
 
-## 現在の状態
+## 現在の状態（2026-11-29 更新）
 
 - 実行完了済み:
-  - `r004_gen_diag51_run90_batch`: `exit:0`, elapsed `13分2秒`, max tick `13080`
-  - `r004_gen_diag52_build`: `exit:0`, elapsed `36秒`
-- 現行 applied candidate set は audit PASS:
-  - `candidate_count=76`
-  - `block_count=72`
-  - `func_start_count=4`
-  - `not_in_register_count=0`
-  - `case_missing_count=0`
-  - `label_missing_count=0`
-  - `range_violation_count=0`
-  - `symbol_mismatch_count=0`
-  - `verdict=PASS`
-- 次 blocker:
-  - `pc=0x247150`
-  - `branch_pc=0x20d0d4`
-  - `ra=0x20d0e4`
-  - `sp=0x1fefcf0`
-- 次候補:
-  - `0x247150`
-  - `REGISTER_BLOCK_ENTRY`
-  - generated: `ps2_recompiled_functions_part_011.cpp`, `sub_002464A0_0x2464a0`
-  - function range: `0x2464a0 - 0x2474b0`
-  - slot: `(0x247150 - 0x100008) / 4 = 335704`
-  - 未登録・case 無し・label 無し・func_start 無し
-- 安全 `$s4` harvest 修正はビルド検証済み:
-  - `EeScheduler.cpp` の `s4primary_*` / `s4probe_*` 形式で compile OK
-  - runtime 出力はまだ run91 で未検証
+  - `r004_gen_diag53_build`: `exit:0`, elapsed `28分32秒`, exe 更新 2026-11-29 03:28:23（`ps2_runtime.h` 変更で full rebuild。generated のみ変更なら 36 秒級）
+  - `r004_gen_diag53_run91_batch`: `exit:0`, elapsed `17分11秒`, tick `13200`, vsync `12606`
+- run91 の観測（確定）:
+  - `0x247150` の missing-target は消滅。apply は有効だった
+  - `[EeScheduler:missing-target]` は 1 件のみ: `pc=0x1fff80` / `branch_pc=0x280f30` / `ra=0x280f38` / `sp=0x1fefe40`。`missing-stop-limit=1` の停止 policy で正常終了（hang ではない）
+  - `[guest-branch:missing-target]` は `target=0x0` の return sentinel が 16 件（KI-20261126-08 相当・blocker ではない）
+  - `s4primary_hnd[0x68+0x0..0xc] = 0x2000d0 / 0x2000c0 / 0x1fffa0 / 0x1fff80`（4 件とも READ_OK）。`s4probe_obj[0x60]=0xffffffff` は READ_FAIL（OUT_OF_RANGE / OVERFLOW32）
+  - heap / callback stack の最終 margin: `docs/ai/reference/guest-heap-allocator-layout.md` §7
+- 現行 applied candidate set（audit PASS）: `runner_config/harvest/r004_candidates_diag49_53_applied.txt`
+  - `candidate_count=80` / `block_count=76` / `func_start_count=4` / 問題 0 / `verdict=PASS`
+- 次候補（apply 済み・diag54 build 中）:
+  - `0x1fff80` `REGISTER_BLOCK_ENTRY` / generated `ps2_recompiled_functions_part_008.cpp` / function range `0x1FAFF0-0x200220` / register slot `262110`（`sub_001FAFF0_0x1faff0`）。case と label は新規追加
+  - `0x29a324` / `0x29a354` `REGISTER_BLOCK_ENTRY` / range `0x29A268-0x29A370` / register slot `420039` / `420051`（`sub_0029A268_0x29a268`）。case・label は既存、register 行のみ追加
+- harvest は恒久ツールへ統合: `tools/r004/r004_harvest_run_targets.py`
+  - 実行ログの `[EeScheduler:missing-target]`（`pc=`）と `[guest-branch:missing-target]`（`target=`）を抽出
+  - `target=0x0` sentinel は既定除外（`--include-sentinel` で含める）
+  - tracked snapshot（`runner_sources/generated`・`runner_sources/runner/register_functions.cpp`）へ照合して verdict を付与し、applier / audit が読む candidate 形式で出力
+- 安全 `$s4` harvest 修正は run91 で実測確認済み（`s4primary_*` READ_OK / `s4probe_*` READ_FAIL 識別が出力された）
 
 ## 次アクション
 
-推奨次サイクル:
-
 ```text
-1. diag51 candidate 0x247150 を apply
-2. audit PASS 化を確認
-3. snapshot / commit / push
-4. diag53 build
-5. 新 watch template で run91 を起動
-6. run91 で 0x247150 通過と s4primary/s4probe harvest 出力確認
+1. diag54 build 完了確認（exit:0・exe 更新日時とサイズ・ログ末尾）
+2. run92 を watch template 付きで起動（决定論試験時は PS2X_STATE_HASH=<interval> を追加）
+3. run92 で 0x1fff80 通過と次 blocker を r004_harvest_run_targets.py で harvest
+4. audit PASS 化 → snapshot / commit / push
 ```
 
 ## 次アクション用コマンド
 
-### 1) candidate apply dry-run / apply
+### 1) harvest と candidate apply
 
 ```text
-python tools\r004\pipeline\r004_apply_dispatch_entries_v2.py runner_config\harvest\r004_candidates_diag51_run90.txt
-python tools\r004\pipeline\r004_apply_dispatch_entries_v2.py runner_config\harvest\r004_candidates_diag51_run90.txt --apply
+python tools\r004\r004_harvest_run_targets.py --log scratch\r004_gen_diag53_run91_batch.log --out runner_config\harvest\r004_candidates_diag53_run91.txt
+python tools\r004\pipeline\r004_apply_dispatch_entries_v2.py runner_config\harvest\r004_candidates_diag53_run91.txt
+python tools\r004\pipeline\r004_apply_dispatch_entries_v2.py runner_config\harvest\r004_candidates_diag53_run91.txt --apply
 ```
 
-期待: `candidates_applied=1`, part_011 に `case 0x247150u: goto label_247150;` と `label_247150:`, register 1 行。
+期待: diag53 は `candidates_applied=3`（0x29a324 / 0x29a354 は case/label 既存なので generated edit は 2 件、register は 3 行）。
+
+### 1A) 撤回が必要な場合（恒真条件の旧 unapply は使用しない）
+
+```text
+python tools\r004\r004_revert_dispatch_entries.py --candidate runner_config\harvest\r004_candidates_diag53_run91.txt
+python tools\r004\r004_revert_dispatch_entries.py --candidate runner_config\harvest\r004_candidates_diag53_run91.txt --apply
+```
+
+dry-run 既定。既存 case / label を保護し、ツール挿入分だけ撤回する。
 
 ### 2) audit
 
 ```text
-python tools\r004\audit_register_symbols.py --candidate runner_config\harvest\r004_candidates_diag51_run90.txt
-python tools\r004\audit_register_symbols.py --candidate runner_config\harvest\r004_candidates_diag49_50_applied.txt
+python tools\r004\audit_register_symbols.py --candidate runner_config\harvest\r004_candidates_diag53_run91.txt
+python tools\r004\r004_filter_applied_candidates.py --candidate runner_config\harvest\r004_candidates_diag49_51_applied.txt --candidate runner_config\harvest\r004_candidates_diag53_run91.txt --out runner_config\harvest\r004_candidates_diag49_53_applied.txt
+python tools\r004\audit_register_symbols.py --candidate runner_config\harvest\r004_candidates_diag49_53_applied.txt
 python tools\r004\test_audit_register_symbols.py
 ```
 
 期待:
-- diag51 raw 候補 apply 後は `not_in_register_count=0`, `case_missing_count=0`, `label_missing_count=0`, `verdict=PASS`
-- applied set 全体も `verdict=PASS`
+- diag53 raw 候補 apply 後は `not_in_register_count=0`, `case_missing_count=0`, `label_missing_count=0`, `verdict=PASS`
+- combined applied set 全体も `verdict=PASS`（2026-11-29 実測: `candidate_count=80` / `block_count=76` / `func_start_count=4` / PASS）
 - selftest `AUDIT_SELFTEST_PASS`
+
+注意（apply 後に harvest を再実行した場合）:
+- `r004_harvest_run_targets.py` は現在の注册状態を見て `ALREADY_REGISTERED` を返す。apply 済みの candidate file を再生成すると filter は該当行を落とすため、combined audit は apply 前集合（diag53 では 77 件）だけを検査する。
+- apply 済み 3 件の検証は candidate audit ではなく snapshot 実照合で行う: `rg -n "case 0x1fff80u|label_1fff80:" runner_sources/generated/ps2_recompiled_functions_part_008.cpp` と `rg -n "0x1fff80|0x29a324|0x29a354" runner_sources/runner/register_functions.cpp`（slot `262110` / `420039` / `420051`）。
+- combined applied set は apply 前に生成する運用を守る。
 
 ### 3) snapshot / commit / push
 
@@ -89,10 +92,10 @@ commit 前に次を確認:
 - snapshot が `runner_config/harvest` を消していないか
 - 新恒久 helper が `tools/r004/pipeline` ではなく `tools/r004/` 直下か
 
-### 4) diag53 build
+### 4) diag54 build
 
 ```text
-pwsh -NoProfile -File "S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build.ps1" start r004_gen_diag53_build -Command "cmake --build scratch/build/PS2Recomp --config Release --target ps2EntryRunner" -Workdir "S:\Documents\Kilo_Commons\HokutoConvert" -OutputDir scratch
+pwsh -NoProfile -File "S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build.ps1" start r004_gen_diag54_build -Command "cmake --build scratch/build/PS2Recomp --config Release --target ps2EntryRunner" -Workdir "S:\Documents\Kilo_Commons\HokutoConvert" -OutputDir scratch
 ```
 
 完了条件:
@@ -102,7 +105,7 @@ pwsh -NoProfile -File "S:\Documents\Kilo_Commons\Common_Operations\scripts\backg
 - 成果物 `scratch\build\PS2Recomp\ps2xRuntime\Release\ps2EntryRunner.exe` の更新日時とサイズが更新されている
 - 既存許容 warning: `LNK4006`, `LNK4088`
 
-### 5) run91 watch JSON
+### 5) run92 watch JSON
 
 新規 run の watch JSON は次を必須とする:
 
@@ -128,15 +131,18 @@ pwsh -NoProfile -File "S:\Documents\Kilo_Commons\Common_Operations\scripts\backg
 - `s4probe_hnd\\[0x`
 - `READ_FAIL:`
 - `s1tbl\\[0x30\\]`
-- `0x247150`
+- `0x1fff80`
+- `\\[r011:state-hash\\]`（决定論試験 run のみ）
 
-### 6) run91 起動
+### 6) run92 起動
 
-`scratch\r004_gen_diag53_run91_batch.watch.json` を作ってから起動する。
+`scratch\r004_gen_diag54_run92_batch.watch.json` を作ってから起動する。
 
 ```text
-pwsh -NoProfile -File "S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build.ps1" start r004_gen_diag53_run91_batch -Command '$env:PS2X_CALLBACK_STACK_DIAG="1"; $env:PS2X_PERF_LOG="1"; $env:PS2X_GS_STATS="1"; $env:PS2X_R004_DIAG_STOP="1"; & "scratch\build\PS2Recomp\ps2xRuntime\Release\ps2EntryRunner.exe" "scratch\extracted\SLPM_666.60"' -Workdir "S:\Documents\Kilo_Commons\HokutoConvert" -OutputDir scratch
+pwsh -NoProfile -File "S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build.ps1" start r004_gen_diag54_run92_batch -Command '$env:PS2X_CALLBACK_STACK_DIAG="1"; $env:PS2X_PERF_LOG="1"; $env:PS2X_GS_STATS="1"; $env:PS2X_R004_DIAG_STOP="1"; & "scratch\build\PS2Recomp\ps2xRuntime\Release\ps2EntryRunner.exe" "scratch\extracted\SLPM_666.60"' -Workdir "S:\Documents\Kilo_Commons\HokutoConvert" -OutputDir scratch
 ```
+
+决定論試験 run では `$env:PS2X_STATE_HASH="100";` を追加する（`[r011:state-hash]` を 100 vblank ごとに出力）。
 
 注意:
 - PowerShell で `-Command` 内の `$env:` 展開を防ぐため outer は single quote を使う。

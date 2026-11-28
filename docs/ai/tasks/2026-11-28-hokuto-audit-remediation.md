@@ -1,4 +1,5 @@
 **Status**: 進行中
+**Next Action**: run92 完了確認と次 blocker harvest（0x1fff80 通過確認）→ 静的候補 917 件の動的 harvest との突合 → PS2X_STATE_HASH 3 回実行で決定論性 D1/D2 実測
 **Date**: 2026-11-28
 **Origin**: remote received
 **Source**: 2026-11-28-hokuto-audit-remediation.md
@@ -283,3 +284,84 @@ P2：再現性・開発基盤・資料の整合性
 6. 方式Bの成立性に関する現時点の評価
 
 問題を発見しただけで完了扱いにせず、可能なものは根拠を取得し、隔離環境で検証する。判断が必要な事項以外は、細かく作業を中断せず連続して進めること。
+
+---
+
+## 対応結果（2026-11-29 更新・状態の記録）
+
+### P0-1 heap / callback stack の実装・記録の不一致
+
+- 確定: tracked / scratch 両側で `kGuestHeapHardLimit = 0x02000000`（`ps2_runtime.cpp:95`）・`kAsyncCallbackStackFloorLimit = 0x01F00000`（`:96`）・`kDefaultGuestHeapEnd = 0x02000000`（`System.cpp:575,615`）。AGENTS.md の旧値 `0x1F00000` 記述は superseded → 訂正済み。
+- 確定: `allocateGuestBlockLocked` に `allocEnd > callbackTop` の**検出専用** guard（`[r010:heap-guard]`） exists。抑止は `PS2X_GUEST_HEAP_GUARD=1` の実験 flag（既定 off）。decision 資料の「guard あり」記録は検出専用である点を明示して整合させた。
+- run91 実測（`scratch/r004_gen_diag53_run91_batch.log`）: `[r010:heap-callback-summary] ... maxAllocEnd=0x1fcb180 heapLimit=0x2000000 callbackFloor=0x1f00000 minCallbackTop=0x1fd8000 minGap=0x10e80 worstGap=0xce80 allocCount=3 allocFailCount=0 guardHits=0 guard=off`
+- decision の検証値との一致: 要求終端 `0x1FCB180` = 実測 `maxAllocEnd`。floor 超過分 `0xCB180`、上限での余裕 `0x34E80`（`0x2000000 - 0x1FCB180`）を実測で確認。単一算出元は `docs/ai/decisions/2026-11-27-r010-malloc-stub-guest-heap-ceiling.md` とし、他の正典へ転記せず参照Only に統一。
+- 恒久転記: `docs/ai/reference/guest-heap-allocator-layout.md` §7（watermark タグ一覧・`minGap` / `worstGap` の意味・run91 実測値）。
+
+### P0-2 決定論性（実時間・乱数・スレッド）
+
+- 静的棚卸しを `docs/RECOMPATIBILITY.md` §「決定論性: 実時間・乱数・スレッドの実装棚卸し」へ恒久化（確定/未確定分離）。壁時計が guest 可視値になる 5 経路、scheduler の host 壁時計依存（late-vblank 再アンカー分岐を含む）、`ps2_stubs::rand` の host static state、SaveState/LoadState 不在を記録。
+- 測定手段として `[r011:state-hash]` を scratch vendor `EeScheduler.cpp` へ追加（env `PS2X_STATE_HASH=<interval>`、未設定時は無負荷）。diag54 build に含まれ **ビルド成功**（exit:0・exe 更新 2026-11-29 4:05:56）。run 間比較の実測は run92 以降。
+- 未解決: IOP / GS / DMA / host static はハッシュ対象外。状態保存機構の設計未着手（Phase 08 前必須）。
+
+### P0-3 stub 誤分類監査
+
+- 恒久ツール `tools/analysis/hk_stub_audit.py`、出力 `scratch/hk_stub_audit_report.txt` / `scratch/hk_stub_audit.csv`。
+- 実測: 現行生成物の active stub 148・analyzer TOML の stub 166。監査指摘の「159 件」とは一致せず（現行ビルドとの差を記録）。
+- 分類: `MISCLASS_CANDIDATE=66` / `UNDECIDED=1` / `LEGIT_STUB=81`。誤分類候補の例 `sceRead` / `sceClose` / `sceDmaSendN` / `malloc_extend_top` / `sceFsInit` / `sceFsReset`。
+- 原因機構（確定）: `ps2xAnalyzer/src/toml_generator.cpp` の `stubs` は symbol name 由来で、`FunctionClassifier::hasRuntimeHandler(name)` は host handler 名のみ参照。命令列検証なし。
+- 未解決: 66 件の semantic legitimacy 個別レビュー、ELF symtab 解決（`elf_symbols=0` のまま）。
+
+### P1-4 / P1-5 診断負荷と thread safety
+
+- P1-5 静的監査結論: guest memory write 経路の static カウンタ（`ps2_memory.cpp` storeScalar の watch 比較、`ps2_runtime.h` ps2TraceGuestWrite の counters）は GameThread 単一実行で、機械的 atomic 化は不要と判断（根拠: gameThread が `EeScheduler::run()` を回す、GS backend thread は guest memory を参照しない、`ps2xIOP`・audio に `std::thread` なし）。新規 heap / callback watermark は mutex 領域跨ぎのため relaxed atomic を採用。
+- P1-4: `PS2X_ENABLE_AGRESSIVE_LOGS` が CMake cache で ON であることを確認。診断無効 control build と env-off 比較は未実施（full rebuild 28 分級のコスト。次サイクルで実施）。
+
+### P1-7 静的 dispatch 候補
+
+- `tools/r004/r004_static_dispatch_candidates.py`（恒久）。出力 `scratch/r004_candidates_static_pointer.txt` / `scratch/r004_static_pointer_report.txt`。
+- 実測: functions 5582 / instruction boundaries 437041 / registered 72202 / unique code pointers 2361 / switch function 内未登録 917。applier v2 dry-run `candidates_applied=917`。
+- 未実施: 917 件の一括 apply は run92 の次 blocker 確定後（動的 harvest と突き合わせてから）。
+
+### P2-8 patch 同期（恒久化）
+
+- 恒久ツール `tools/analysis/ps2recomp_patch_sync.py`（base SHA 照合・probe への stage・patch 出力・`--verify-probe` で往復検証）。
+- 往復検証結果: `base_sha=ccc1655f4fe015b1615eb1a5d63e15acf6d69561 staged_files=12 patch_files=12 gap_files=0`（CRLF 変換は正規化して比較）。
+- 旧 patch は 11 files のみで stale だった。更新 patch は 12 files（`main.cpp` を含む）。
+
+### P2-9 古い数値・状態記述の訂正
+
+- `AGENTS.md` §現在の G1 blocker を run91 実測基準へ更新（heap blocker 解消・R004 側が現行 blocker・数値の単一算出元を decision へ固定・watermark の恒久転記先）。§必須住所 の `kDefaultGuestHeapEnd` / `kGuestHeapHardLimit` を `0x02000000` + floor `0x01F00000` へ訂正。remote task item 9 の明示指示に基づく。
+- `docs/RESEARCH_RESULTS.md` §10 の残存 blocker 行と §11 の次実行項目を最新状態へ更新（决定論性棚卸しの参照を追加）。
+- 検査: `python tools/analysis/agents_pointer_check.py` → `checked=199 result=OK`。
+- decision 資料は作成後不変の規則に従い書き換えず、AGENTS / reference 側だけ更新した。
+
+### P2-10 危険な unapply とスクリプト整理
+
+- `docs/ai/tmp/r004_unapply_dispatch_entries.py` の恒真条件（`if False else`・`or True`・`if True`）を退役 shim へ置換。
+- 安全撤回ツール `tools/r004/r004_revert_dispatch_entries.py`（dry-run 既定・baseline 照合・`--apply` 後 audit）。検証: `0x247150` 対象で `targets=1 / planned_gen_removals=2 / planned_register_removals=1`、既存 entry `0x2700e0` は `PROTECT`（case/label/register 元から存在 → 削除しない）。
+- harvest の恒久化: `tools/r004/r004_harvest_run_targets.py`（既定パスは tracked snapshot。`target=0x0` sentinel は既定除外）。絶対パスの集約は「既定値 + 引数上書き」の形へ寄せた。未実施: 各スクリプトの絶対パスを 1 か所の設定ファイルへ集約する作業（`tools/analysis/config/` への拡張は次の候補）。
+
+### P2-11 watch テンプレート
+
+- `docs/ai/reference/r004-dispatch-candidate-loop.md` §5 に必須フィールド（`logStallSeconds:300`・`progress.stallSeconds:null`）と run ごとに変わる `patterns` だけを記載。run92 の watch JSON は run91 基準で `dispatch-247150` → `dispatch-1fff80`、`state-hash` を追加しただけ。監視プラグイン自体は未変更。
+
+### P2-12 GPL-3.0 と配布
+
+- ユーザー指示により不採用（実施不要）。対応打ち切りとして記録。
+
+### R004 cycle の進捗（このタスクとは別枠の継続作業）
+
+- `0x247150` apply → run91: `exit:0` / 17分11秒 / tick 13200 / vsync 12606。`0x247150` の missing-target は消滅。
+- run91 harvest（恒久ツール）: `runner_config/harvest/r004_candidates_diag53_run91.txt` = `0x1fff80`（scheduler missing-target・初出 blocker）+ `0x29a324` / `0x29a354`（既存 case/label・register 行のみ追加）。
+- apply 結果: generated edits 2、register lines 3（slot `262110` / `420039` / `420051`）。audit: raw PASS、combined `runner_config/harvest/r004_candidates_diag49_53_applied.txt` = `candidate_count=80 / block_count=76 / func_start_count=4 / PASS`。selftest PASS。
+- diag54 build `exit:0`（state-hash 追加後の再ビルド。exe 56,466,944 bytes @ 2026-11-29 4:05:56）。run92 起動済み（`r004_gen_diag54_run92_batch`）。
+
+### 未解決事項と次の優先順位
+
+1. run92 の結果確認と次 blocker harvest（`0x1fff80` 通過確認）。
+2. 静的候補 917 件の一括 apply 可否（run92 の動的 harvest と突き合わせてから）。
+3. `[r011:state-hash]` による D1/D2 実測（同一 exe 3 回実行）と决定論ギャップの定量化。
+4. 診断無効 control build（`PS2X_ENABLE_AGRESSIVE_LOGS=OFF`）との比較。
+5. stub 誤分類 66 件の個別レビューと ELF symtab 解決。
+6. 状態保存機構の設計（Phase 08 ゲート G3 前提）。
+

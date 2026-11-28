@@ -42,32 +42,22 @@ PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉�
 
 ## 重要事項（本ファイルへ直接記載する必須情報）
 
-### 現在の G1 blocker（2026-11-26 時点）
+### 現在の G1 blocker（2026-11-28 更新）
 
-- `ps2EntryRunner` は boot するが record manager が生成されず、`sub_001CDD40` の predecessor search で無限循環して停止する。
-- 連鎖: `sub_001CEC50`（`0x1231d4` から呼ばれる）→ `func_11F530(0x3E0)` = `func_11F210(0x3E0, 0x20)` が 0 を返す → `gp-0x7BB0`（`0x2FC4C0`）へ NULL 検査なしで保存 → `sub_00122F10 → func_1CE770`（dirty flush）が NULL manager の `+0xDC` / `+0xE0` を読み `rec=0x380` を得る → `sub_001CDD40` に `-1` 終端検査がなく `idx=0` で循環。
-- `func_11F210` の失敗条件: **free list head `[0x3088EC] == 0`**（`0x11f278`）。実測 `freeHead=0x0` / `freeCount=1` / `used=0x0`。
-- free list が空の理由: **arena base `[0x3088D0] == 0`**。`func_11F570` の arena 要求 `0x1700000` が `func_28FF40 → func_119830 → func_119858 → func_119CB8(nb=0x1700040)` で 0 を返した。
-- **直接原因（2026-11-27 確定）**: ゲスト dlmalloc `malloc`（`0x119CB8`）と `sys_alloc`（`0x119A60`）はビルド済み生成物で命令列ではなく **PS2Recomp のホスト側スタブ**（`ps2_stubs::malloc_r` / `ps2_stubs::malloc_extend_top`）に差し替えられている。`scratch/vendor/PS2Recomp/ps2xRuntime/src/runner/ps2_recompiled_functions.cpp:101350`。したがってゲストの `sys_alloc → hbrk → sbrk → syscall EndOfHeap` 経路は一度も実行されない（run34 / run35 で 0 件、malloc アドレス範囲 0x119CB8..0x11A3A0 からの dispatch **0 件**、dlmalloc の top / top size / binmap / sbrk cursor は失敗前後で不変）。
-- 確保を実際に行うのは移植側 `PS2Runtime::allocateGuestBlockLocked`（既存空きブロックの分割のみ・拡張なし）。移植側 heap 領域は初回確保時に `0x39B100 .. 0x1F00000`（`kGuestHeapHardLimit = 0x01F00000`）。5.3 MB 要求は成功し 24 MB 要求は空き不足で 0。
-- 移植側の不一致: `SetupHeap(0x39B100, 0xFFFFFFFF)` に対し `kDefaultGuestHeapEnd = 0x1F00000` 固定。PS2 本来の 32 MB（`0x2000000`）なら収まるが、要求合計と実測の不足量は `docs/ai/decisions/2026-11-27-r010-malloc-stub-guest-heap-ceiling.md` の検証値を参照（単純計算値の独り歩きを避ける）。
-- 修正候補（**ユーザー判断待ち・未実施**）: 案 A スタブ解除 / 案 B 上限 0x2000000 / 案 C 却下。単独検証手順は同 decisions §7・§8。
+- **heap / record manager 系の旧 blocker は解消**（run91 実測）。record manager pool が生成され `sub_001CDD40` の無限循環は観測されない。`[r010:walk] idx=... pool=0xac88e0 ptr=...` が successor walk で続き、`vsync=11523` まで進行（2026-11-28 run91）。
+- 解消の実際の原因解決は **案 B 相当**: `kGuestHeapHardLimit = 0x02000000`（`ps2_runtime.cpp:95`）と `kAsyncCallbackStackFloorLimit = 0x01F00000`（`:96`）、`kDefaultGuestHeapEnd = 0x02000000`（`System.cpp:575,615`）。scratch vendor と tracked snapshot の両方で実測確認済み。旧値 `0x01F00000` 記述は superseded。
+- 残る検証課題: heap 終端と async callback stack の余裕。run91 実測（抜粋）`[r010:heap-watermark] addr=0x39b100 size=0x42000 allocEnd=0x3dd100 callbackTop=0x1fdc000 gap=0x1bfef00` / `[r010:stack-watermark] callbackTop=0x2000000 maxAllocEnd=0x0 floor=0x1f00000 gap=0x2000000`。最終 margin は `[r010:heap-callback-summary]` 確定後に恒久観測表 `docs/ai/reference/guest-heap-allocator-layout.md` §7 へ転記し、run 単位の値は状態の記録側（`docs/ai/tasks/2026-11-28-hokuto-audit-remediation.md`）にのみ置く。
+- guard の現状: `allocateGuestBlockLocked` は `allocEnd > callbackTop` を **検出専用**でログする（抑止しない）。抑止は `PS2X_GUEST_HEAP_GUARD=1` の実験 flag。
+- 数値の**単一算出元**: `docs/ai/decisions/2026-11-27-r010-malloc-stub-guest-heap-ceiling.md` の検証値（要求終端 `0x1FCB180` / 不足量 `0xCB180` / 上限 `0x2000000` での余裕 `0x34E80`）。他資料へ転記せずこの decision へ参照を張る。
+- 未解消のまま残る技術的根拠: ゲスト dlmalloc `malloc`（`0x119CB8`）と `sys_alloc`（`0x119A60`）が PS2Recomp の host stub（`ps2_stubs::malloc_r` / `ps2_stubs::malloc_extend_top`）へ差し替えられている事実。根拠: `docs/ai/reference/guest-heap-allocator-layout.md`・`docs/ai/decisions/2026-11-27-r010-malloc-stub-guest-heap-ceiling.md`。
+- **現行 blocker は R004 dispatch 側**（下記 §R004）。
 
-### R004 dispatch candidate loop 現在の計画（2026-11-28）
+### R004 dispatch candidate loop 現在の計画（2026-11-28 更新）
 
 - 現行 cycle: R004 scheduler dynamic dispatch の未登録 handler を候補化して登録し、blocker を進める実験。
-- 現在 blocker:
-  - target: `0x247150`
-  - branch_pc: `0x20d0d4`
-  - ra: `0x20d0e4`
-  - sp: `0x1fefcf0`
-  - target は `runner_sources/generated/ps2_recompiled_functions_part_011.cpp` の `sub_002464A0_0x2464a0` range `0x2464a0-0x2474b0` 内命令境界。slot は `335704`。
-- 次アクション:
-  1. `runner_config/harvest/r004_candidates_diag51_run90.txt` の `0x247150` を `tools/r004/pipeline/r004_apply_dispatch_entries_v2.py` で apply
-  2. `tools/r004/audit_register_symbols.py` で diag51 raw candidate と applied set 全体が PASS 化を確認
-  3. snapshot / commit / push
-  4. `r004_gen_diag53_build`
-  5. 新 watch template で run91 を起動し、`0x247150` 通過と `s4primary` / `s4probe` harvest 出力を確認
+- `0x247150` は apply 済み（slot `335704`。raw candidate audit PASS。combined applied set `runner_config/harvest/r004_candidates_diag49_51_applied.txt` = `candidate_count=77` / `block_count=73` / `func_start_count=4` / verdict PASS）。commit `4704298`。
+- 次アクション 1〜4（apply / audit / snapshot+commit+push / `r004_gen_diag53_build`）は完了。`r004_gen_diag53_build` は exit:0（28分32秒。exe 更新 2026-11-29 3:28:23）。
+- 次アクション 5（run91）は実行中。観測済み: `0x247150` の missing-target は消え、`vsync=11523` まで進行。残る missing-target は `target=0x0` の return sentinel（KI-20261126-08 相当で blocker ではない）。次候補は run91 終了時の `s4primary` / `s4probe` harvest から出す。
 - 恒久手順の正典: `docs/ai/reference/r004-dispatch-candidate-loop.md`
 - Snapshot 正典 rule: `docs/ai/rules/r004-snapshot-canonical-source-rule.md`
 - Runner watch 正典 rule: `docs/ai/rules/pcsx2-cpu-only-and-build-monitoring.md`。次回以降の runner watch JSON は `progress.stallSeconds:null` と `logStallSeconds:300` を既定で含める。
@@ -87,7 +77,7 @@ PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉�
 | sbrk cursor | `[0x2C4B0C]` = `0x39B100`（ELF 静的値） |
 | syscall wrapper | `0x3D SetupHeap` = `func_1026E0@0x102734`（起動時は `sub_00100008@0x1001e4`）/ `0x3E EndOfHeap` = `func_102740@0x102744` |
 | record manager | slot `gp-0x7BB0` = `0x2FC4C0`。record 236 bytes。`sub_001CE6D0(idx) = pool + idx*236`。link `+0x5E` parent / `+0x60` first child / `+0x62` next sibling |
-| 移植側 heap 上限 | `kDefaultGuestHeapEnd = 0x1F00000`（`scratch/vendor/PS2Recomp/ps2xRuntime/src/lib/Kernel/Syscalls/System.cpp:575,615`）かつ `kGuestHeapHardLimit = 0x01F00000`（`ps2_runtime.cpp:97`）。`EndOfHeap` は `guestHeapLimit()` を返す。`configureGuestHeap` は end を base と同じ値に初期化し、実際の単一ブロックは初回 `guestMalloc` の `ensureGuestHeapInitializedLocked` で作られる |
+| 移植側 heap 上限 | `kDefaultGuestHeapEnd = 0x02000000`（`scratch/vendor/PS2Recomp/ps2xRuntime/src/lib/Kernel/Syscalls/System.cpp:575,615`）かつ `kGuestHeapHardLimit = 0x02000000`（`ps2_runtime.cpp:95`）。async callback stack floor は `kAsyncCallbackStackFloorLimit = 0x01F00000`（`ps2_runtime.cpp:96`）。`EndOfHeap` は `guestHeapLimit()` を返す。`configureGuestHeap` は end を base と同じ値に初期化し、実際の単一ブロックは初回 `guestMalloc` の `ensureGuestHeapInitializedLocked` で作られる |
 | 初期化順序（変更禁止） | `sub_00123020`: `0x1230b4` heap init → `0x1230ec` request init → `0x123120` retry loop → `0x1231d4` record manager |
 
 ### 禁止事項（この調査）

@@ -14,10 +14,27 @@ index 8589e09..4ad8652 100644
                  return false;
              }
 diff --git a/ps2xRuntime/CMakeLists.txt b/ps2xRuntime/CMakeLists.txt
-index 1d95b1f..c7eec06 100644
+index 1d95b1f..9dd77f7 100644
 --- a/ps2xRuntime/CMakeLists.txt
 +++ b/ps2xRuntime/CMakeLists.txt
-@@ -500,7 +500,7 @@ if(PS2X_DEFAULT_BOOT_ELF_DEFINE)
+@@ -443,6 +443,16 @@ file(GLOB RUNNER_SRC_FILES CONFIGURE_DEPENDS
+     "${CMAKE_CURRENT_SOURCE_DIR}/src/runner/*.cpp"
+ )
+ 
++
++file(GLOB RUNNER_GENERATED_SRC_FILES CONFIGURE_DEPENDS
++    "${CMAKE_CURRENT_SOURCE_DIR}/src/runner/generated/*.cpp"
++)
++list(APPEND RUNNER_SRC_FILES ${RUNNER_GENERATED_SRC_FILES})
++foreach(RUNNER_GENERATED_SRC_FILE IN ITEMS ${RUNNER_GENERATED_SRC_FILES})
++    set_source_files_properties(${RUNNER_GENERATED_SRC_FILE} PROPERTIES
++        SKIP_UNITY_BUILD_INCLUSION TRUE
++    )
++endforeach()
+ set(RUNNER_MAIN_CPP "${CMAKE_CURRENT_SOURCE_DIR}/src/runner/main.cpp")
+ set(ROOT_MAIN_CPP "${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp")
+ 
+@@ -500,7 +510,7 @@ if(PS2X_DEFAULT_BOOT_ELF_DEFINE)
  endif()
  
  if(MSVC)
@@ -26,11 +43,22 @@ index 1d95b1f..c7eec06 100644
  endif()
  
  target_include_directories(ps2_runtime PUBLIC
+@@ -579,6 +589,10 @@ if(MSVC)
+     target_link_options(ps2EntryRunner PRIVATE "/FORCE:MULTIPLE")
+ endif()
+ 
++if(MSVC)
++    target_link_options(ps2EntryRunner PRIVATE "/STACK:16777216")
++endif()
++
+ # Vita: Work around for GCC 10's LTO plugin
+ if(PS2X_IS_VITA)
+     target_link_options(ps2EntryRunner PRIVATE "-Wl,--allow-multiple-definition")
 diff --git a/ps2xRuntime/include/ps2_log.h b/ps2xRuntime/include/ps2_log.h
-index bdc9ebd..55ce65c 100644
+index bdc9ebd..7d96eca 100644
 --- a/ps2xRuntime/include/ps2_log.h
 +++ b/ps2xRuntime/include/ps2_log.h
-@@ -115,6 +115,16 @@ inline void clear_runtime_log_entries()
+@@ -115,6 +115,26 @@ inline void clear_runtime_log_entries()
      std::lock_guard<std::mutex> lock(runtime_log_mutex());
      runtime_log_entries().clear();
  }
@@ -44,11 +72,21 @@ index bdc9ebd..55ce65c 100644
 +    }();
 +    return enabled;
 +}
++
++inline bool watch_call_diag_enabled()
++{
++    static const bool enabled = []()
++    {
++        const char *value = std::getenv("PS2X_WATCH_CALL_DIAG");
++        return value != nullptr && value[0] != '\0' && value[0] != '0';
++    }();
++    return enabled;
++}
  }
  
  #if PS2_RUNTIME_LOGS || AGRESSIVE_LOGS
 diff --git a/ps2xRuntime/include/ps2_runtime.h b/ps2xRuntime/include/ps2_runtime.h
-index 06d1dc1..ae56a1d 100644
+index 06d1dc1..9883a4c 100644
 --- a/ps2xRuntime/include/ps2_runtime.h
 +++ b/ps2xRuntime/include/ps2_runtime.h
 @@ -3,6 +3,7 @@
@@ -107,11 +145,86 @@ index 06d1dc1..ae56a1d 100644
  }
  
  inline void ps2TraceGuestRangeWrite(uint8_t *rdram,
+@@ -356,6 +385,15 @@ public:
+     MissingFunctionPolicy missingFunctionPolicy() const;
+     void resetMissingFunctionReportOnce();
+ 
++    // R004 diagnostic: when >0, missing-target reports are collected and the runtime is asked to
++    // stop after this many distinct reports, instead of spinning. 0 keeps normal behavior.
++    void setDiagnosticMissingStopLimit(uint32_t n);
++    bool diagnosticCollectActive() const;
++    uint32_t diagnosticMissingStopLimit() const;
++
++    // R010 diagnostic: heap allocation watermark vs async callback stack top. Observation only.
++    void logHeapCallbackMarginSummary() const;
++
+     static const IoPaths &getIoPaths();
+     static void setIoPaths(const IoPaths &paths);
+     static void configureIoPathsFromElf(const std::string &elfPath);
+@@ -519,8 +557,26 @@ private:
+     uint32_t m_asyncCallbackStackFloor = 0x01F00000u;
+     uint32_t m_asyncCallbackStackTop = PS2_RAM_SIZE;
+ 
++    // R010 diagnostic watermarks. guestMalloc() / guestFree() / reserveAsyncCallbackStack() are reachable
++    // from the EE, GS and IOP threads, so these cross-thread counters are atomic while the owning state
++    // stays behind m_guestHeapMutex / m_asyncCallbackStackMutex. PS2X_CALLBACK_STACK_DIAG gates the logs.
++    std::atomic<uint32_t> m_diagCallbackTop{PS2_RAM_SIZE};
++    std::atomic<uint32_t> m_diagMinCallbackTop{PS2_RAM_SIZE};
++    std::atomic<uint32_t> m_diagMaxAllocEnd{0u};
++    std::atomic<int64_t> m_diagMinGap{0};
++    std::atomic<bool> m_diagMinGapSet{false};
++    std::atomic<uint32_t> m_diagGuardHits{0u};
++    std::atomic<uint32_t> m_diagGuardSkips{0u};
++    std::atomic<uint32_t> m_diagAllocCount{0u};
++    std::atomic<uint32_t> m_diagAllocFailCount{0u};
++
++    bool guestHeapCallbackGuardEnabled() const;
++    void updateCallbackStackDiagLocked(uint32_t top);
++    void observeGuestHeapAllocDiagLocked(uint32_t alignedAddr, uint32_t allocSize, uint64_t allocEnd);
++
+     std::atomic<uint32_t> m_missingFunctionPolicy{static_cast<uint32_t>(MissingFunctionPolicy::ContinueToTarget)};
+     std::atomic<uint32_t> m_missingFunctionReports{0};
++    std::atomic<uint32_t> m_diagMissingStopLimit{0u};
+     std::atomic<bool> m_stopRequested{false};
+     DebugUiCallback m_debugUiInitCallback = nullptr;
+     DebugUiCallback m_debugUiDrawCallback = nullptr;
 diff --git a/ps2xRuntime/src/lib/Kernel/EeScheduler.cpp b/ps2xRuntime/src/lib/Kernel/EeScheduler.cpp
-index 2ded06e..e4289b8 100644
+index 2ded06e..ea24f43 100644
 --- a/ps2xRuntime/src/lib/Kernel/EeScheduler.cpp
 +++ b/ps2xRuntime/src/lib/Kernel/EeScheduler.cpp
-@@ -71,6 +71,47 @@ namespace
+@@ -12,6 +12,31 @@
+ 
+ namespace
+ {
++    // R011 決定論性監査用 state hash（PS2X_STATE_HASH=<interval>でのみ出力。未設定時は無負荷）。
++    // guest RAM 全域・実行中コンテキストのスカラー・EE kernel の scheduler 状態を hash する。
++    // IOP / GS レジスタ / DMA キューは含まない（未測定として扱う）。
++    uint64_t r011Fnv1a(const void *data, size_t size, uint64_t seed)
++    {
++        const uint8_t *p = static_cast<const uint8_t *>(data);
++        uint64_t h = seed;
++        for (size_t i = 0; i < size; ++i)
++        {
++            h ^= static_cast<uint64_t>(p[i]);
++            h *= 0x100000001b3ull;
++        }
++        return h;
++    }
++
++    uint64_t r011StateHashInterval()
++    {
++        static const uint64_t interval = []()
++        {
++            const char *value = std::getenv("PS2X_STATE_HASH");
++            return value != nullptr ? std::strtoull(value, nullptr, 10) : 0ull;
++        }();
++        return interval;
++    }
++
+     constexpr int KE_OK = 0;
+     constexpr int KE_ERROR = -1;
+     constexpr int KE_ILLEGAL_PRIORITY = -403;
+@@ -71,6 +96,47 @@ namespace
          } while (candidate != first);
          return 0;
      }
@@ -159,7 +272,7 @@ index 2ded06e..e4289b8 100644
  }
  
  EeScheduler::EeScheduler(PS2Runtime &runtime)
-@@ -194,6 +235,7 @@ void EeScheduler::run()
+@@ -194,6 +260,7 @@ void EeScheduler::run()
                  {
                      SET_GPR_U32(&invocation.context, 29, invocationStackTop());
                  }
@@ -167,7 +280,7 @@ index 2ded06e..e4289b8 100644
                  owner->invocations.push_back(std::move(invocation));
              }
          }
-@@ -269,6 +311,7 @@ void EeScheduler::run()
+@@ -269,6 +336,7 @@ void EeScheduler::run()
              {
                  SET_GPR_U32(&invocation.context, 29, invocationStackTop());
              }
@@ -175,12 +288,13 @@ index 2ded06e..e4289b8 100644
              running->invocations.push_back(std::move(invocation));
              continue;
          }
-@@ -281,6 +324,24 @@ void EeScheduler::run()
+@@ -281,6 +349,125 @@ void EeScheduler::run()
              }
              else
              {
 +                std::cerr << "[EeScheduler:missing-target] thread=" << running->id
 +                          << " entry=0x" << std::hex << running->entry
++                          << " pc=0x" << context.pc
 +                          << " branch_pc=0x" << context.branch_pc
 +                          << " ra=0x" << getRegU32(&context, 31)
 +                          << " sp=0x" << getRegU32(&context, 29)
@@ -196,11 +310,129 @@ index 2ded06e..e4289b8 100644
 +                    }
 +                    std::cerr << " sp[" << std::dec << off << "]=0x" << std::hex << word;
 +                }
++                if (m_runtime.diagnosticCollectActive())
++                {
++                    const uint32_t s1v = getRegU32(&context, 17);
++                    std::cerr << std::dec;
++                    for (int off = 0x30; off < 0x130; off += 4)
++                    {
++                        uint32_t word = 0u;
++                        const uint64_t addr = static_cast<uint64_t>(s1v) + static_cast<uint64_t>(off);
++                        if (addr + 4u <= PS2_RAM_SIZE)
++                        {
++                            std::memcpy(&word, m_rdram + addr, sizeof(word));
++                        }
++                        std::cerr << " s1tbl[0x" << std::hex << off << "]=0x" << std::hex << word;
++                    }
++                    std::cerr << std::dec;
++
++                    // $s4-based scheduler handler table. The confirmed run88 path is:
++                    //   $s4+0x68 -> pointer -> [pointer+0] -> jalr
++                    // Treat +0x68 as primary. Other offsets are exploratory probes only and
++                    // must not be considered the same confidence as the confirmed handler table.
++                    const uint32_t s4v = getRegU32(&context, 20);
++
++                    struct S4Read {
++                        bool ok;
++                        uint32_t value;
++                        const char* reason;
++                    };
++                    auto readAt = [&](uint64_t addr) -> S4Read {
++                        if (addr > 0xFFFFFFFFull)
++                            return {false, 0u, "OVERFLOW32"};
++                        if (addr + 4ull > PS2_RAM_SIZE)
++                            return {false, 0u, "OUT_OF_RANGE"};
++                        uint32_t w = 0u;
++                        std::memcpy(&w, m_rdram + static_cast<size_t>(addr), sizeof(w));
++                        return {true, w, "OK"};
++                    };
++                    auto printS4Read = [&](const char* kind, int off, int derefOff, bool deref, const S4Read& r) {
++                        if (deref)
++                            std::cerr << " s4" << kind << "_hnd[0x" << std::hex << off << "+0x" << derefOff << "]=" << std::dec;
++                        else
++                            std::cerr << " s4" << kind << "_obj[0x" << std::hex << off << "]=" << std::dec;
++                        if (r.ok)
++                            std::cerr << "READ_OK:0x" << std::hex << r.value << std::dec;
++                        else
++                            std::cerr << "READ_FAIL:" << r.reason;
++                    };
++
++                    std::cerr << " s4=0x" << std::hex << s4v << std::dec;
++
++                    const uint64_t primaryObjAddr = static_cast<uint64_t>(s4v) + 0x68ull;
++                    const auto primaryObj = readAt(primaryObjAddr);
++                    printS4Read("primary", 0x68, 0, false, primaryObj);
++                    if (primaryObj.ok)
++                    {
++                        const uint64_t primaryPtr = primaryObj.value;
++                        if (primaryPtr == 0u)
++                            std::cerr << " s4primary_deref_skip[0x68]=POINTER_ZERO";
++                        else
++                        {
++                            for (const int d : {0x0, 0x4, 0x8, 0xC})
++                            {
++                                const auto hnd = readAt(primaryPtr + static_cast<uint64_t>(d));
++                                printS4Read("primary", 0x68, d, true, hnd);
++                            }
++                        }
++                    }
++
++                    for (const int off : {0x60, 0x64, 0x70})
++                    {
++                        const uint64_t probeObjAddr = static_cast<uint64_t>(s4v) + static_cast<uint64_t>(off);
++                        const auto probeObj = readAt(probeObjAddr);
++                        printS4Read("probe", off, 0, false, probeObj);
++                        if (!probeObj.ok)
++                            continue;
++                        const uint64_t probePtr = probeObj.value;
++                        if (probePtr == 0u)
++                        {
++                            std::cerr << " s4probe_deref_skip[0x" << std::hex << off << "]=POINTER_ZERO" << std::dec;
++                            continue;
++                        }
++                        for (const int d : {0x0, 0x4, 0x8, 0xC})
++                        {
++                            const auto hnd = readAt(probePtr + static_cast<uint64_t>(d));
++                            printS4Read("probe", off, d, true, hnd);
++                        }
++                    }
++                }
 +                std::cerr << std::dec << std::endl;
++                if (m_runtime.diagnosticCollectActive())
++                {
++                    static uint32_t s_diagSchedulerMissing = 0u;
++                    ++s_diagSchedulerMissing;
++                    if (s_diagSchedulerMissing >= m_runtime.diagnosticMissingStopLimit())
++                    {
++                        std::cerr << "[r004:diag] scheduler-collect-complete reports="
++                                  << s_diagSchedulerMissing
++                                  << " last_pc=0x" << std::hex << context.pc << std::dec << std::endl;
++                        std::cerr.flush();
++                        m_runtime.requestStop();
++                    }
++                }
                  m_runtime.reportMissingFunction(m_rdram,
                                                  &context,
                                                  context.pc,
-@@ -1130,6 +1191,7 @@ void EeScheduler::queueInvocation(GuestInvocation invocation)
+@@ -294,6 +481,17 @@ void EeScheduler::run()
+         }
+         PS2Runtime::RecompiledFunction function = m_runtime.lookupFunction(context.pc);
+ 
++        if (ps2_log::callback_stack_diag_enabled() && (context.pc == 0x29fe20u || context.pc == 0x29fea0u || context.pc == 0x15db30u || context.pc == 0x286420u || context.pc == 0x2862a0u || context.pc == 0x287010u || context.pc == 0x286a90u || context.pc == 0x29a5b0u || context.pc == 0x286d00u || context.pc == 0x288f00u || context.pc == 0x1443b0u || context.pc == 0x1435c0u || context.pc == 0x1434d0u || context.pc == 0x1433e0u || context.pc == 0x23cbb0u || context.pc == 0x247330u || context.pc == 0x24f830u || context.pc == 0x23a2d0u || context.pc == 0x23a150u)) {
++            static uint32_t schedulerExecReports = 0;
++            if (schedulerExecReports < 64) {
++                ++schedulerExecReports;
++                std::cerr << "[r004:scheduler-exec] pc=0x" << std::hex << context.pc
++                          << " entry=0x" << running->entry
++                          << " ra=0x" << getRegU32(&context, 31)
++                          << std::dec << std::endl;
++            }
++        }
++
+         if (checkpointDue(kGuestDispatchCycles))
+         {
+             continue;
+@@ -1130,6 +1328,7 @@ void EeScheduler::queueInvocation(GuestInvocation invocation)
  {
      assertExecutor();
      invocation.sequence = ++m_invocationSequence;
@@ -208,7 +440,7 @@ index 2ded06e..e4289b8 100644
      m_pendingInvocations.push_back(std::move(invocation));
      m_checkpointPending.store(true, std::memory_order_release);
  }
-@@ -1144,6 +1206,7 @@ void EeScheduler::queueInvocation(GuestInvocation invocation)
+@@ -1144,6 +1343,7 @@ void EeScheduler::queueInvocation(GuestInvocation invocation)
          SET_GPR_U32(&invocation.context, 29, invocationStackTop());
      }
      invocation.sequence = ++m_invocationSequence;
@@ -216,7 +448,7 @@ index 2ded06e..e4289b8 100644
      owner->invocations.push_back(std::move(invocation));
      publishSnapshot();
      throw EeDispatcherTransfer{};
-@@ -1162,6 +1225,7 @@ void EeScheduler::queueInvocation(GuestInvocation invocation)
+@@ -1162,6 +1362,7 @@ void EeScheduler::queueInvocation(GuestInvocation invocation)
              SET_GPR_U32(&it->context, 29, invocationStackTop());
          }
          it->sequence = ++m_invocationSequence;
@@ -224,7 +456,7 @@ index 2ded06e..e4289b8 100644
          owner->invocations.push_back(std::move(*it));
      }
      publishSnapshot();
-@@ -1196,6 +1260,18 @@ uint32_t EeScheduler::invocationStackTop()
+@@ -1196,6 +1397,18 @@ uint32_t EeScheduler::invocationStackTop()
      const auto existing = m_invocationStackTops.find(key);
      if (existing != m_invocationStackTops.end())
      {
@@ -243,7 +475,7 @@ index 2ded06e..e4289b8 100644
          return existing->second;
      }
      constexpr uint32_t kInvocationStackSize = 0x4000u;
-@@ -1204,6 +1280,19 @@ uint32_t EeScheduler::invocationStackTop()
+@@ -1204,6 +1417,19 @@ uint32_t EeScheduler::invocationStackTop()
      {
          throw std::runtime_error("EE invocation stack space exhausted");
      }
@@ -263,6 +495,83 @@ index 2ded06e..e4289b8 100644
      m_invocationStackTops.emplace(key, top);
      return top;
  }
+@@ -1922,6 +2148,76 @@ void EeScheduler::processEvent(const EeEvent &event)
+         }
+         m_vsyncFlagAddress = 0u;
+         m_vsyncTickAddress = 0u;
++
++        {
++        const uint64_t hashEvery = r011StateHashInterval();
++        if (hashEvery != 0u && m_rdram != nullptr && (m_vsyncTick % hashEvery) == 0u)
++        {
++            uint64_t ramHash = 0xcbf29ce484222325ull;
++            for (uint32_t off = 0u; off < PS2_RAM_SIZE; off += 0x10000u)
++            {
++                const size_t chunk = static_cast<size_t>(std::min<uint32_t>(0x10000u, PS2_RAM_SIZE - off));
++                ramHash = r011Fnv1a(m_rdram + off, chunk, ramHash);
++            }
++
++            const auto hashThreadIt = m_threads.find(m_currentThreadId);
++            const R5900Context &hashCtx = hashThreadIt != m_threads.end()
++                                             ? hashThreadIt->second.activeContext()
++                                             : m_runtime.cpu();
++            uint64_t ctxHash = 0xcbf29ce484222325ull;
++            const uint32_t hashPc = static_cast<uint32_t>(hashCtx.pc);
++            ctxHash = r011Fnv1a(&hashPc, sizeof(hashPc), ctxHash);
++            for (int reg = 0; reg < 32; ++reg)
++            {
++                const uint32_t word = getRegU32(&hashCtx, reg);
++                ctxHash = r011Fnv1a(&word, sizeof(word), ctxHash);
++            }
++
++            publishSnapshot();
++            const EeKernelSnapshot snap = snapshot();
++            std::vector<uint64_t> scalars;
++            scalars.push_back(snap.eeCycle);
++            scalars.push_back(snap.sliceEndCycle);
++            scalars.push_back(snap.nextEventCycle);
++            scalars.push_back(static_cast<uint64_t>(snap.runningThreadId));
++            scalars.push_back(m_vsyncTick);
++            scalars.push_back(static_cast<uint64_t>(m_nextThreadId));
++            scalars.push_back(static_cast<uint64_t>(m_nextSemaphoreId));
++            scalars.push_back(static_cast<uint64_t>(m_nextEventFlagId));
++            scalars.push_back(static_cast<uint64_t>(m_nextAlarmId));
++            scalars.push_back(m_deadlines.size());
++            scalars.push_back(m_pendingInvocations.size());
++            scalars.push_back(m_semaphores.size());
++            scalars.push_back(m_eventFlags.size());
++            scalars.push_back(m_alarms.size());
++            for (int q = 0; q < kPriorityCount; ++q)
++            {
++                scalars.push_back(m_readyQueues[static_cast<size_t>(q)].size());
++            }
++            uint64_t schedHash = r011Fnv1a(scalars.data(), scalars.size() * sizeof(uint64_t), 0xcbf29ce484222325ull);
++            for (const EeThreadSnapshot &ts : snap.threads)
++            {
++                schedHash = r011Fnv1a(&ts, sizeof(ts), schedHash);
++            }
++            for (const EeSemaphoreSnapshot &ss : snap.semaphores)
++            {
++                schedHash = r011Fnv1a(&ss, sizeof(ss), schedHash);
++            }
++            for (const EeEventFlagSnapshot &es : snap.eventFlags)
++            {
++                schedHash = r011Fnv1a(&es, sizeof(es), schedHash);
++            }
++
++            std::cerr << "[r011:state-hash] vblank=" << m_vsyncTick
++                      << " eeCycle=" << snap.eeCycle
++                      << " heapEnd=0x" << std::hex << m_runtime.guestHeapEnd()
++                      << " ram=0x" << ramHash
++                      << " ctx=0x" << ctxHash
++                      << " sched=0x" << schedHash
++                      << std::dec << std::endl;
++        }
++        }
++
+         completeVSync(m_vsyncTick);
+         if (m_gsVSyncCallback != 0u && m_runtime.hasFunction(m_gsVSyncCallback))
+         {
 diff --git a/ps2xRuntime/src/lib/Kernel/Stubs/CD.cpp b/ps2xRuntime/src/lib/Kernel/Stubs/CD.cpp
 index f6f3e41..bbd5e23 100644
 --- a/ps2xRuntime/src/lib/Kernel/Stubs/CD.cpp
@@ -312,7 +621,7 @@ index f6f3e41..bbd5e23 100644
          const uint32_t callerRa = getRegU32(ctx, 31);
          const bool shouldTrace = (traceCount < 128u) || ((traceCount % 512u) == 0u);
 diff --git a/ps2xRuntime/src/lib/Kernel/Syscalls/System.cpp b/ps2xRuntime/src/lib/Kernel/Syscalls/System.cpp
-index 401e53e..adae3a0 100644
+index 401e53e..a038aa6 100644
 --- a/ps2xRuntime/src/lib/Kernel/Syscalls/System.cpp
 +++ b/ps2xRuntime/src/lib/Kernel/Syscalls/System.cpp
 @@ -534,8 +534,31 @@ namespace ps2_syscalls
@@ -349,7 +658,23 @@ index 401e53e..adae3a0 100644
          }
          setReturnU32(ctx, sp);
      }
-@@ -595,6 +618,19 @@ namespace ps2_syscalls
+@@ -549,7 +572,7 @@ namespace ps2_syscalls
+         const uint32_t heapBase = (heapBaseRaw + 0xFu) & ~0xFu;
+ 
+         // Silent Hill and other games often pass -1 (0xFFFFFFFF) to mean "rest of RAM".
+-        static constexpr uint32_t kDefaultGuestHeapEnd = 0x01F00000u;
++        static constexpr uint32_t kDefaultGuestHeapEnd = 0x02000000u;
+         uint32_t heapLimit = kDefaultGuestHeapEnd;
+ 
+         if (heapSize != 0u && heapSize != 0xFFFFFFFFu)
+@@ -589,12 +612,25 @@ namespace ps2_syscalls
+     {
+         (void)rdram;
+ 
+-        static constexpr uint32_t kDefaultGuestHeapEnd = 0x01F00000u;
++        static constexpr uint32_t kDefaultGuestHeapEnd = 0x02000000u;
+ 
+         const uint32_t ret = runtime
                                   ? runtime->guestHeapLimit()
                                   : kDefaultGuestHeapEnd;
  
@@ -498,25 +823,78 @@ index 95f0c19..6694f4d 100644
      }
  
 diff --git a/ps2xRuntime/src/lib/ps2_runtime.cpp b/ps2xRuntime/src/lib/ps2_runtime.cpp
-index e60e0ba..5c08311 100644
+index e60e0ba..a91dee0 100644
 --- a/ps2xRuntime/src/lib/ps2_runtime.cpp
 +++ b/ps2xRuntime/src/lib/ps2_runtime.cpp
-@@ -1058,6 +1058,14 @@ bool PS2Runtime::loadELF(const std::string &elfPath)
-         const uint32_t hardLimit = std::min(kGuestHeapHardLimit, PS2_RAM_SIZE);
-         m_asyncCallbackStackFloor = std::min(std::max(hardLimit, suggestedHeapBase), PS2_RAM_SIZE);
+@@ -18,13 +18,11 @@
+ 
+ #include <iostream>
+ #include <stdexcept>
+-#include <fstream>
+ #include <algorithm>
+ #include <array>
+ #include <cstring>
+ #include <limits>
+ #include <chrono>
+-#include <atomic>
+ #include <cstdio>
+ #include <cstdlib>
+ #include <thread>
+@@ -94,7 +92,8 @@ namespace
+     constexpr uint32_t kGuestHeapDefaultBase = 0x00100000u;
+     constexpr uint32_t kGuestHeapDefaultAlignment = 16u;
+     constexpr uint32_t kGuestHeapSafetyPad = 0x1000u;
+-    constexpr uint32_t kGuestHeapHardLimit = 0x01F00000u;
++    constexpr uint32_t kGuestHeapHardLimit = 0x02000000u;
++    constexpr uint32_t kAsyncCallbackStackFloorLimit = 0x01F00000u;
+ 
+     constexpr uint32_t COP0_CAUSE_EXCCODE_MASK = 0x0000007Cu;
+     constexpr uint32_t COP0_CAUSE_BD = 0x80000000u;
+@@ -582,7 +581,7 @@ PS2Runtime::PS2Runtime()
+     m_guestHeapLimit = std::min(kGuestHeapHardLimit, PS2_RAM_SIZE);
+     m_guestHeapSuggestedBase = kGuestHeapDefaultBase;
+     m_guestHeapConfigured = false;
+-    m_asyncCallbackStackFloor = std::min(kGuestHeapHardLimit, PS2_RAM_SIZE);
++    m_asyncCallbackStackFloor = std::min(kAsyncCallbackStackFloorLimit, PS2_RAM_SIZE);
+     m_asyncCallbackStackTop = PS2_RAM_SIZE;
+ }
+ 
+@@ -1055,9 +1054,10 @@ bool PS2Runtime::loadELF(const std::string &elfPath)
+     }
+     {
+         std::lock_guard<std::mutex> lock(m_asyncCallbackStackMutex);
+-        const uint32_t hardLimit = std::min(kGuestHeapHardLimit, PS2_RAM_SIZE);
+-        m_asyncCallbackStackFloor = std::min(std::max(hardLimit, suggestedHeapBase), PS2_RAM_SIZE);
++        const uint32_t floorLimit = std::min(kAsyncCallbackStackFloorLimit, PS2_RAM_SIZE);
++        m_asyncCallbackStackFloor = std::min(std::max(floorLimit, suggestedHeapBase), PS2_RAM_SIZE);
          m_asyncCallbackStackTop = PS2_RAM_SIZE;
-+        if (ps2_log::callback_stack_diag_enabled())
-+        {
-+            std::cerr << "[callback-stack:init] suggestedHeapBase=0x" << std::hex << suggestedHeapBase
-+                      << " hardLimit=0x" << hardLimit
-+                      << " floor=0x" << m_asyncCallbackStackFloor
-+                      << " top=0x" << m_asyncCallbackStackTop
-+                      << std::dec << std::endl;
-+        }
++        updateCallbackStackDiagLocked(m_asyncCallbackStackTop);
      }
  
      LoadedModule module;
-@@ -1401,8 +1409,14 @@ void PS2Runtime::reportMissingFunction(uint8_t *rdram,
+@@ -1268,6 +1268,21 @@ void PS2Runtime::resetMissingFunctionReportOnce()
+     m_missingFunctionReports.store(0u, std::memory_order_release);
+ }
+ 
++void PS2Runtime::setDiagnosticMissingStopLimit(uint32_t n)
++{
++    m_diagMissingStopLimit.store(n, std::memory_order_release);
++}
++
++bool PS2Runtime::diagnosticCollectActive() const
++{
++    return m_diagMissingStopLimit.load(std::memory_order_acquire) > 0u;
++}
++
++uint32_t PS2Runtime::diagnosticMissingStopLimit() const
++{
++    return m_diagMissingStopLimit.load(std::memory_order_acquire);
++}
++
+ void PS2Runtime::reportMissingFunction(uint8_t *rdram,
+                                        R5900Context *ctx,
+                                        uint32_t targetPc,
+@@ -1401,8 +1416,14 @@ void PS2Runtime::reportMissingFunction(uint8_t *rdram,
              << " vtbl[4]=0x" << vtableSlot4
              << " vtbl[8]=0x" << vtableSlot8
              << " vtbl[c]=0x" << vtableSlotC
@@ -533,12 +911,48 @@ index e60e0ba..5c08311 100644
              << " trace=" << formatDispatchHistory()
              << std::dec;
  
-@@ -1450,6 +1464,392 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
+@@ -1442,6 +1463,32 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
+     ctx->pc = targetPc;
+     const bool isCall = (kind == GuestBranchKind::DirectCall || kind == GuestBranchKind::IndirectCall);
+ 
++    if (ps2_log::callback_stack_diag_enabled() && (targetPc == 0x2a46b0u || targetPc == 0x145750u || targetPc == 0x145550u || targetPc == 0x144f50u || targetPc == 0x1451b0u || targetPc == 0x2a4670u || targetPc == 0x29fe20u || targetPc == 0x29fea0u || targetPc == 0x2a45f0u || targetPc == 0x283950u || targetPc == 0x143c60u || targetPc == 0x143a00u || targetPc == 0x2835f0u || targetPc == 0x15db30u || targetPc == 0x286420u || targetPc == 0x2862a0u || targetPc == 0x287010u || targetPc == 0x286a90u || targetPc == 0x29a5b0u || targetPc == 0x286d00u || targetPc == 0x288f00u || targetPc == 0x1443b0u || targetPc == 0x1435c0u || targetPc == 0x1434d0u || targetPc == 0x1433e0u || targetPc == 0x23cbb0u || targetPc == 0x247330u || targetPc == 0x24f830u || targetPc == 0x23a2d0u || targetPc == 0x23a150u)) {
++        static uint32_t r004DispatchEntryReports = 0u;
++        if (r004DispatchEntryReports < 64u) {
++            ++r004DispatchEntryReports;
++            const uint32_t obj = static_cast<uint32_t>(_mm_extract_epi32(ctx->r[4], 0));
++            uint32_t plus8 = 0u;
++            uint32_t plusC = 0u;
++            uint32_t plus14 = 0u;
++            if (rdram && obj <= PS2_RAM_SIZE - 0x18u) {
++                std::memcpy(&plus8, rdram + obj + 0x08u, sizeof(plus8));
++                std::memcpy(&plusC, rdram + obj + 0x0Cu, sizeof(plusC));
++                std::memcpy(&plus14, rdram + obj + 0x14u, sizeof(plus14));
++            }
++            std::cerr << "[r004:dispatch-entry] target=0x" << std::hex << targetPc
++                      << " source=0x" << sourcePc
++                      << " fallthrough=0x" << fallthroughPc
++                      << " kind=" << describeGuestBranchKind(kind)
++                      << " ra=0x" << static_cast<uint32_t>(_mm_extract_epi32(ctx->r[31], 0))
++                      << " a0=0x" << obj
++                      << " +8=0x" << plus8
++                      << " +C=0x" << plusC
++                      << " +14=0x" << plus14
++                      << std::dec << std::endl;
++        }
++    }
++
+     // Every inter-function transfer is also a deterministic EE safe point.
+     // Backward edges inside generated functions use eeCheckpointDue(), while
+     // this charge bounds straight-line call chains that have no local loop.
+@@ -1450,6 +1497,395 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
          return false;
      }
  
-+    if (targetPc == 0x27F8E0u || targetPc == 0x28E300u || targetPc == 0x115038u || targetPc == 0x115168u || targetPc == 0x297FE0u || targetPc == 0x292250u)
++    static uint32_t watchCallReports = 0u;
++    constexpr uint32_t kMaxWatchCallReports = 256u;
++    if (ps2_log::watch_call_diag_enabled() && watchCallReports < kMaxWatchCallReports && (targetPc == 0x27F8E0u || targetPc == 0x28E300u || targetPc == 0x115038u || targetPc == 0x115168u || targetPc == 0x297FE0u || targetPc == 0x292250u))
 +    {
++        watchCallReports++;
 +        const uint32_t callerSp = static_cast<uint32_t>(_mm_extract_epi32(ctx->r[29], 0));
 +        uint32_t savedRaAddr = 0u;
 +        if (targetPc == 0x27F8E0u || targetPc == 0x115038u || targetPc == 0x297FE0u)
@@ -926,7 +1340,145 @@ index e60e0ba..5c08311 100644
      if (!isCall)
      {
          if (!hasFunction(targetPc))
-@@ -1909,7 +2309,14 @@ uint32_t PS2Runtime::guestMalloc(uint32_t size, uint32_t alignment)
+@@ -1485,6 +1921,28 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
+ 
+     RecompiledFunction targetFn = lookupFunction(targetPc);
+     const uint32_t entryPc = ctx->pc;
++
++    static thread_local uint32_t r004DispatchDepth = 0u;
++    static thread_local uint32_t r004DispatchMaxDepth = 0u;
++    static uint32_t r004DispatchDepthReports = 0u;
++    ++r004DispatchDepth;
++    if (r004DispatchDepth > r004DispatchMaxDepth) {
++        r004DispatchMaxDepth = r004DispatchDepth;
++        if (ps2_log::callback_stack_diag_enabled() && r004DispatchMaxDepth >= 32u && r004DispatchDepthReports < 32u) {
++            ++r004DispatchDepthReports;
++            std::cerr << "[r004:dispatch-depth] max=" << r004DispatchMaxDepth
++                      << " depth=" << r004DispatchDepth
++                      << " target=0x" << std::hex << targetPc
++                      << " source=0x" << sourcePc
++                      << std::dec << std::endl;
++        }
++    }
++    struct DispatchDepthGuard {
++        uint32_t &depth;
++        explicit DispatchDepthGuard(uint32_t &d) : depth(d) {}
++        ~DispatchDepthGuard() { --depth; }
++    } dispatchDepthGuard(r004DispatchDepth);
++
+     targetFn(rdram, ctx, this);
+ 
+     if (isStopRequested() || ctx->pc == 0u)
+@@ -1725,6 +2183,65 @@ uint32_t PS2Runtime::clampGuestHeapLimit(uint32_t guestLimit) const
+     return guestLimit;
+ }
+ 
++bool PS2Runtime::guestHeapCallbackGuardEnabled() const
++{
++    // Isolated-experiment knob only. Default off keeps the current allocation behavior unchanged.
++    static const bool enabled = []()
++    {
++        const char *value = std::getenv("PS2X_GUEST_HEAP_GUARD");
++        return value != nullptr && value[0] != '\0' && value[0] != '0';
++    }();
++    return enabled;
++}
++
++void PS2Runtime::updateCallbackStackDiagLocked(uint32_t top)
++{
++    m_diagCallbackTop.store(top, std::memory_order_relaxed);
++    uint32_t cur = m_diagMinCallbackTop.load(std::memory_order_relaxed);
++    while (top < cur && !m_diagMinCallbackTop.compare_exchange_weak(cur, top, std::memory_order_relaxed))
++    {
++    }
++    if (ps2_log::callback_stack_diag_enabled())
++    {
++        const uint64_t maxAllocEnd = m_diagMaxAllocEnd.load(std::memory_order_relaxed);
++        const int64_t gap = static_cast<int64_t>(top) - static_cast<int64_t>(maxAllocEnd);
++        std::cerr << "[r010:stack-watermark] callbackTop=0x" << std::hex << top
++                  << " maxAllocEnd=0x" << maxAllocEnd
++                  << " floor=0x" << m_asyncCallbackStackFloor
++                  << " gap=0x" << (gap >= 0 ? static_cast<uint64_t>(gap) : 0ull)
++                  << (gap < 0 ? " OVERLAP" : "") << std::dec << std::endl;
++    }
++}
++
++void PS2Runtime::observeGuestHeapAllocDiagLocked(uint32_t alignedAddr, uint32_t allocSize, uint64_t allocEnd)
++{
++    m_diagAllocCount.fetch_add(1u, std::memory_order_relaxed);
++    const uint32_t newMax = static_cast<uint32_t>(allocEnd);
++    uint32_t prevMax = m_diagMaxAllocEnd.load(std::memory_order_relaxed);
++    while (newMax > prevMax && !m_diagMaxAllocEnd.compare_exchange_weak(prevMax, newMax, std::memory_order_relaxed))
++    {
++    }
++    const uint32_t top = m_diagCallbackTop.load(std::memory_order_relaxed);
++    const int64_t gap = static_cast<int64_t>(top) - static_cast<int64_t>(allocEnd);
++    bool first = !m_diagMinGapSet.load(std::memory_order_relaxed);
++    int64_t curGap = m_diagMinGap.load(std::memory_order_relaxed);
++    while ((first || gap < curGap) && !m_diagMinGap.compare_exchange_weak(curGap, gap, std::memory_order_relaxed))
++    {
++        first = false;
++    }
++    m_diagMinGapSet.store(true, std::memory_order_relaxed);
++
++    if (ps2_log::callback_stack_diag_enabled() && (newMax > prevMax || gap < 0))
++    {
++        std::cerr << "[r010:heap-watermark] addr=0x" << std::hex << alignedAddr
++                  << " size=0x" << allocSize
++                  << " allocEnd=0x" << newMax
++                  << " callbackTop=0x" << top
++                  << " gap=0x" << (gap >= 0 ? static_cast<uint64_t>(gap) : 0ull)
++                  << (gap < 0 ? " OVERLAP" : "") << std::dec << std::endl;
++    }
++}
++
+ void PS2Runtime::resetGuestHeapLocked(uint32_t guestBase, uint32_t guestLimit)
+ {
+     uint32_t base = alignGuestHeapValue(clampGuestHeapBase(guestBase), kGuestHeapDefaultAlignment);
+@@ -1831,6 +2348,30 @@ uint32_t PS2Runtime::allocateGuestBlockLocked(uint32_t size, uint32_t alignment)
+             continue;
+         }
+ 
++        // R010: overlap check against the async callback stack area. Default is observe-only;
++        // PS2X_GUEST_HEAP_GUARD=1 turns it into a hard rejection for isolated verification runs.
++        const uint32_t diagCallbackTop = m_diagCallbackTop.load(std::memory_order_relaxed);
++        if (allocEnd > diagCallbackTop)
++        {
++            const uint32_t hits = m_diagGuardHits.fetch_add(1u, std::memory_order_relaxed) + 1u;
++            const bool guard = guestHeapCallbackGuardEnabled();
++            if (ps2_log::callback_stack_diag_enabled() && hits <= 128u)
++            {
++                std::cerr << "[r010:heap-guard] reason=callbackTop addr=0x" << std::hex << alignedAddr
++                          << " size=0x" << allocSize
++                          << " allocEnd=0x" << static_cast<uint32_t>(allocEnd)
++                          << " callbackTop=0x" << diagCallbackTop
++                          << " floor=0x" << m_asyncCallbackStackFloor
++                          << " hits=" << std::dec << hits
++                          << " action=" << (guard ? "skip" : "allow") << std::endl;
++            }
++            if (guard)
++            {
++                m_diagGuardSkips.fetch_add(1u, std::memory_order_relaxed);
++                continue;
++            }
++        }
++
+         const uint32_t prefixSize = static_cast<uint32_t>(alignedStart - blockStart);
+         const uint32_t suffixSize = static_cast<uint32_t>(blockEnd - allocEnd);
+ 
+@@ -1852,9 +2393,11 @@ uint32_t PS2Runtime::allocateGuestBlockLocked(uint32_t size, uint32_t alignment)
+                                  replacement.end());
+ 
+         m_guestHeapEnd = std::max(m_guestHeapEnd, static_cast<uint32_t>(allocEnd));
++        observeGuestHeapAllocDiagLocked(alignedAddr, allocSize, allocEnd);
+         return alignedAddr;
+     }
+ 
++    m_diagAllocFailCount.fetch_add(1u, std::memory_order_relaxed);
+     return 0u;
+ }
+ 
+@@ -1909,7 +2452,14 @@ uint32_t PS2Runtime::guestMalloc(uint32_t size, uint32_t alignment)
  {
      std::lock_guard<std::mutex> lock(m_guestHeapMutex);
      ensureGuestHeapInitializedLocked();
@@ -942,7 +1494,7 @@ index e60e0ba..5c08311 100644
  }
  
  uint32_t PS2Runtime::guestCalloc(uint32_t count, uint32_t size, uint32_t alignment)
-@@ -2095,16 +2502,60 @@ uint32_t PS2Runtime::reserveAsyncCallbackStack(uint32_t size, uint32_t alignment
+@@ -2095,16 +2645,61 @@ uint32_t PS2Runtime::reserveAsyncCallbackStack(uint32_t size, uint32_t alignment
      base &= ~(normalizedAlignment - 1u);
      if (base < m_asyncCallbackStackFloor || base >= top)
      {
@@ -965,6 +1517,7 @@ index e60e0ba..5c08311 100644
      }
  
      m_asyncCallbackStackTop = base;
++    updateCallbackStackDiagLocked(base);
 +    if (ps2_log::callback_stack_diag_enabled())
 +    {
 +        static uint32_t s_reserveLogCount = 0u;
@@ -1003,10 +1556,11 @@ index e60e0ba..5c08311 100644
      if (end <= m_asyncCallbackStackFloor || base >= m_asyncCallbackStackTop)
      {
          return;
-@@ -2117,6 +2568,19 @@ void PS2Runtime::excludeAsyncCallbackStackRange(uint32_t base, uint32_t end)
+@@ -2117,6 +2712,53 @@ void PS2Runtime::excludeAsyncCallbackStackRange(uint32_t base, uint32_t end)
          return;
      }
      m_asyncCallbackStackTop = base & ~(kGuestHeapDefaultAlignment - 1u);
++    updateCallbackStackDiagLocked(m_asyncCallbackStackTop);
 +    if (ps2_log::callback_stack_diag_enabled())
 +    {
 +        static uint32_t s_excludeAppliedLogCount = 0u;
@@ -1020,6 +1574,161 @@ index e60e0ba..5c08311 100644
 +            ++s_excludeAppliedLogCount;
 +        }
 +    }
++}
++
++void PS2Runtime::logHeapCallbackMarginSummary() const
++{
++    if (!ps2_log::callback_stack_diag_enabled())
++    {
++        return;
++    }
++
++    const uint32_t maxAllocEnd = m_diagMaxAllocEnd.load(std::memory_order_relaxed);
++    const uint32_t minTop = m_diagMinCallbackTop.load(std::memory_order_relaxed);
++    const int64_t minGap = m_diagMinGap.load(std::memory_order_relaxed);
++    const int64_t worstGap = static_cast<int64_t>(minTop) - static_cast<int64_t>(maxAllocEnd);
++
++    std::cerr << "[r010:heap-callback-summary]"
++              << " heapBase=0x" << std::hex << m_guestHeapBase
++              << " heapEnd=0x" << m_guestHeapEnd
++              << " heapLimit=0x" << m_guestHeapLimit
++              << " maxAllocEnd=0x" << maxAllocEnd
++              << " callbackFloor=0x" << m_asyncCallbackStackFloor
++              << " callbackTop=0x" << m_asyncCallbackStackTop
++              << " minCallbackTop=0x" << minTop
++              << " minGap=0x" << (minGap >= 0 ? static_cast<uint64_t>(minGap) : 0ull)
++              << (minGap < 0 ? " OVERLAP" : "")
++              << " worstGap=0x" << (worstGap >= 0 ? static_cast<uint64_t>(worstGap) : 0ull)
++              << (worstGap < 0 ? " OVERLAP" : "")
++              << " blocks=" << std::dec << m_guestHeapBlocks.size()
++              << " allocCount=" << m_diagAllocCount.load(std::memory_order_relaxed)
++              << " allocFailCount=" << m_diagAllocFailCount.load(std::memory_order_relaxed)
++              << " guardHits=" << m_diagGuardHits.load(std::memory_order_relaxed)
++              << " guardSkips=" << m_diagGuardSkips.load(std::memory_order_relaxed)
++              << " guard=" << (guestHeapCallbackGuardEnabled() ? "on" : "off")
++              << std::endl;
  }
  
  uint8_t PS2Runtime::Load8(uint8_t *rdram, R5900Context *ctx, uint32_t vaddr)
+@@ -2534,8 +3176,91 @@ void PS2Runtime::run()
+                                                << " dma=" << curDma
+                                                << " gif=" << curGif
+                                                << " gsw=" << curGs
+-                                               << " vif=" << curVif
+-                                               << std::endl);
++                                                << " vif=" << curVif
++                                                << std::endl);
++
++                if (ps2_log::callback_stack_diag_enabled() && (dbgPc == 0x2a46b0u || dbgPc == 0x145550u || dbgPc == 0x144f50u || dbgPc == 0x1451b0u || dbgPc == 0x2a4670u || dbgPc == 0x29fe20u || dbgPc == 0x29fea0u || dbgPc == 0x2a45f0u || dbgPc == 0x283950u || dbgPc == 0x143c60u || dbgPc == 0x143a00u || dbgPc == 0x2835f0u || dbgPc == 0x15db30u || dbgPc == 0x286420u || dbgPc == 0x2862a0u || dbgPc == 0x287010u || dbgPc == 0x286a90u || dbgPc == 0x29a5b0u || dbgPc == 0x286d00u || dbgPc == 0x288f00u || dbgPc == 0x1443b0u || dbgPc == 0x1435c0u || dbgPc == 0x1434d0u || dbgPc == 0x1433e0u || dbgPc == 0x23cbb0u || dbgPc == 0x247330u || dbgPc == 0x24f830u || dbgPc == 0x23a2d0u || dbgPc == 0x23a150u)) {
++                    static uint32_t r004DispatchTickReports = 0u;
++                    if (r004DispatchTickReports < 64u) {
++                        ++r004DispatchTickReports;
++                        uint8_t *const rdram = m_memory.getRDRAM();
++                        uint32_t gpObj = 0u;
++                        uint32_t obj = 0u;
++                        uint32_t plus8 = 0u;
++                        uint32_t plusC = 0u;
++                        uint32_t plus14 = 0u;
++                        const uint32_t gpVar = dbgGp - 0x7A78u;
++                        if (rdram && gpVar <= PS2_RAM_SIZE - 4u) {
++                            std::memcpy(&gpObj, rdram + gpVar, sizeof(gpObj));
++                            obj = gpObj + 0x10u;
++                            if (obj <= PS2_RAM_SIZE - 0x18u) {
++                                std::memcpy(&plus8, rdram + obj + 0x08u, sizeof(plus8));
++                                std::memcpy(&plusC, rdram + obj + 0x0Cu, sizeof(plusC));
++                                std::memcpy(&plus14, rdram + obj + 0x14u, sizeof(plus14));
++                            }
++                        }
++                        RUNTIME_LOG("[r004:dispatch-tick] tick=" << tick
++                                                                 << " gpObj=0x" << std::hex << gpObj
++                                                                 << " obj=0x" << obj
++                                                                 << " +8=0x" << plus8
++                                                                 << " +C=0x" << plusC
++                                                                 << " +14=0x" << plus14
++                                                                 << std::dec << std::endl);
++                    }
++                }
++
++                if (ps2_log::callback_stack_diag_enabled() && (dbgPc == 0x2a4670u || dbgPc == 0x29a5b0u || dbgPc == 0x1443b0u || dbgPc == 0x288f00u || dbgPc == 0x1435c0u || dbgPc == 0x1434d0u || dbgPc == 0x1433e0u || dbgPc == 0x23cbb0u || dbgPc == 0x247330u || dbgPc == 0x24f830u || dbgPc == 0x23a2d0u || dbgPc == 0x23a150u)) {
++                    static uint32_t r004RequestStateReports = 0u;
++                    if (r004RequestStateReports < 32u) {
++                        ++r004RequestStateReports;
++                        uint8_t *const reqRdram = m_memory.getRDRAM();
++                        uint32_t gpSceneInit = 0u;
++                        uint32_t gpRequestStatus = 0u;
++                        uint32_t gpRequestTimer = 0u;
++                        uint32_t gpRequestMode = 0u;
++                        uint32_t dispState = 0u;
++                        uint32_t reqPtrLo = 0u;
++                        uint32_t reqPtrHi = 0u;
++                        uint32_t reqFlags = 0u;
++                        if (reqRdram && dbgGp >= 0x78A4u) {
++                            const uint32_t sceneInitAddr = dbgGp - 0x788Cu;
++                            const uint32_t requestStatusAddr = dbgGp - 0x7888u;
++                            const uint32_t requestTimerAddr = dbgGp - 0x78A0u;
++                            const uint32_t requestModeAddr = dbgGp - 0x78A4u;
++                            if (sceneInitAddr <= PS2_RAM_SIZE - 1u) {
++                                gpSceneInit = reqRdram[sceneInitAddr];
++                            }
++                            if (requestStatusAddr <= PS2_RAM_SIZE - 1u) {
++                                gpRequestStatus = reqRdram[requestStatusAddr];
++                            }
++                            if (requestTimerAddr <= PS2_RAM_SIZE - 2u) {
++                                gpRequestTimer = static_cast<uint16_t>(reqRdram[requestTimerAddr] | (reqRdram[requestTimerAddr + 1u] << 8u));
++                            }
++                            if (requestModeAddr <= PS2_RAM_SIZE - 1u) {
++                                gpRequestMode = reqRdram[requestModeAddr];
++                            }
++                        }
++                        if (reqRdram && 0x39249Cu <= PS2_RAM_SIZE - 4u) {
++                            std::memcpy(&dispState, reqRdram + 0x39249Cu, sizeof(dispState));
++                        }
++                        if (reqRdram && 0x398E70u <= PS2_RAM_SIZE - 12u) {
++                            std::memcpy(&reqPtrLo, reqRdram + 0x398E70u, sizeof(reqPtrLo));
++                            std::memcpy(&reqPtrHi, reqRdram + 0x398E74u, sizeof(reqPtrHi));
++                            std::memcpy(&reqFlags, reqRdram + 0x398E78u, sizeof(reqFlags));
++                        }
++                        RUNTIME_LOG("[r004:request-state] tick=" << tick
++                                                                << " pc=0x" << std::hex << dbgPc
++                                                                << " gp788C=0x" << gpSceneInit
++                                                                << " gp7888=0x" << gpRequestStatus
++                                                                << " gp78A0=0x" << gpRequestTimer
++                                                                << " gp78A4=0x" << gpRequestMode
++                                                                << " 39249c=0x" << dispState
++                                                                << " 398E70=0x" << reqPtrLo
++                                                                << " 398E74=0x" << reqPtrHi
++                                                                << " 398E78=0x" << reqFlags
++                                                                << std::dec << std::endl);
++                    }
++                }
+ 
+             }
+         });
+diff --git a/ps2xRuntime/src/main.cpp b/ps2xRuntime/src/main.cpp
+index 563bcbd..5b967d1 100644
+--- a/ps2xRuntime/src/main.cpp
++++ b/ps2xRuntime/src/main.cpp
+@@ -226,8 +226,23 @@ int main(int argc, char *argv[])
+             return 1;
+         }
+ 
++        // R004 diagnostic mode: PS2X_R004_DIAG_STOP=<count> collects up to <count> distinct
++        // missing-target reports in a single run, then auto-stops the runtime cleanly.
++        // Absent or 0 leaves normal execution behavior unchanged.
++        if (const char *diagStop = std::getenv("PS2X_R004_DIAG_STOP"))
++        {
++            const uint32_t diagCount = static_cast<uint32_t>(std::strtoul(diagStop, nullptr, 10));
++            if (diagCount > 0u)
++            {
++                runtime.setDiagnosticMissingStopLimit(diagCount);
++                std::cerr << "[r004:diag] missing-stop-limit=" << diagCount << std::endl;
++            }
++        }
++
+         runtime.run();
+ 
++        runtime.logHeapCallbackMarginSummary();
++
+ #ifdef _DEBUG
+         ps2_log::print_saved_location();
+ #endif
