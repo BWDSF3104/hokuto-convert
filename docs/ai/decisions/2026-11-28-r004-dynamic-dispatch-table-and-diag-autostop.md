@@ -89,3 +89,10 @@ R004 は「1ランナー実行 → 未登録アドレス1個検出 → 停止/�
   - `tools/r004/pipeline/*`（docs/ai/tmp の gitignore・7日 archive から `r004_/r010_/ps2recomp_` 計59 を救出）。
   - main commit `1e35e07`（137ファイル/約99MB）。一次源保護として vendor clone にも計装13+register を local commit `e7a5543`（vendor_dirty=0、生成は ignore のまま）。
 - 更新手順: vendor/scratch ソース編集後に `python tools\r004\snapshot_runner_sources.py` → `git add -A` → commit で diff 化。次回ビルド前に snapshot 実行が推奨。
+
+## scheduler dispatch の実機構と harvest 修正方針（part_013 `sub_00280180`, 2026-11-28）
+
+- 現在の scheduler blocker（`branch_pc=0x281124`, target `0x2000d0`）の dispatch を生成コードで確定:
+  - `0x281104: lw $v0,0x68($s4)` → `0x281124: jalr $v0`（`GuestBranchKind::IndirectCall`, dispatchGuestBranch target=`$v0`）。handler 関数ポインタは scheduler thread control block の **`$s4+0x68`**。run88 の `pc=0x2000d0` は `[$s4+0x68]`。隣接 `0x60/0x64/0x70` にも handler 系ポインタがありうる。
+- 直前 `EeScheduler` harvest は `sp window` と `$s1(=sp[16]=0x1e47ec0)+0x30..0x12C` を dump していたが、この dispatcher 系では `$s1` ではなく `$s4` が handler table。dump 値（`0x13831e0` 等）が heap/data に見えた原因（見るべき領域違い）。
+- 方針（diag51 実装候補・要 run89 次 blocker 確認）: `EeScheduler:missing-target` 時に scheduler thread の `$s4`（GPR20）相当を読み `[$s4+0x58..0x74]` の code-region 内 4byte-aligned 値を handler 候補として一括 dump し、1 停止で複数 scheduler handler を回収する。実装可否（検知時点の thread ctx に `$s4` が取れるか）を先に確認。未実装・要検証。
