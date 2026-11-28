@@ -16,6 +16,8 @@ Open
 - 一方 `scratch\ps2recomp_out_skip\ps2_recompiled_functions.cpp` の `sub_0029A3C8` は `0x334` 要素 table を参照し、`func_29A808` / `func_29A860` を呼ぶ本来 code を持つ。`0x29a808`, `0x29a860`, `0x29a8c8`, `0x299570` は register 済み。この wrapper が pad2 stub へ誤分類されていることは、request completion 経路 bypass、低FPS、入力 polling 欠如の候補として残す。
 - `docs\ai\tmp\r004_replace_asset_wrapper_stubs.py` の dry-run 再確認: `sub_0029A3C8_0x29a3c8` を 290 行、`sub_0029A4A0_0x29a4a0` を 282 行、`sub_0029A570_0x29a570` を 412 行の skip 版へ置換可能。run72 候補としては、dynamic entry 変更を加えずこの 3 関数の置換だけで差を出す単一原因実験が望ましい。
 - 低FPS定量化のため run71 runner 起動時に `PS2X_PERF_LOG=1` を追加予定。runtime 側は host frame と `guest_vps` を `[perf]` で 5 秒ごとに出力する。
+- `sub_002988D0` 現行 generated を追跡: `0x298940` で `func_29A570` を呼び、返り値を request object `+0x38` に保存して `1` と比較する。現行 stub `scePad2GetState` は pad2 socket が開いていなければ `0` を返す。run70 ログに `scePad2CreateSocket` 相当の痕跡がないため、この比較は socket 未開放による `0` 側の分岐へ進んでいる可能性が高い。
+- `sub_0029A6B0` は guest dispatch target 0 件の bitfield 参照 helper で、`sub_002988D0` の 32 件 loop から繰り返し呼ばれている。trace の `0x29a6b0` 大量出現は未登録 child ではなく、request object scan loop 正常 part の可能性がある。
 
 ## 暫定解釈
 
