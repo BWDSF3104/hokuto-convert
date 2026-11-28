@@ -69,3 +69,11 @@ R004 は「1ランナー実行 → 未登録アドレス1個検出 → 停止/�
 - 解釈: GS CPU バックエンドが large box 単体プリミティブ（1バッチ当たり約16万px）の rasterize に ~90% を費やし律速。これは scheduler missing-target ハングではなく、重いデモ/タイトルシーンとゲーム側 VSync pacing 由来の低FPS。`black_frames` は遷移で 0/多数が交互。
 - 帰結: host present 省略（headless 診断案）だけでは guest_vps 低FPS は改善しない見込み（律速は GS raster とゲーム pacing）。速度改善は present 省略より「GS raster 効率」または診断専用で EE を VSync 待ちから解放する方向が要るが、GS 実処理維持の制約上、隔離検証で挙動・停止位置を比較してからでないと導入しない。
 - run88（scheduler 限定自動停止, `DIAG_STOP=1`）は遷移域を低速で進行中で、まだ object-table scheduler blocker（tick~16000, `0x23a150` 以降）未到達。到達時の `[EeScheduler:missing-target]` と `s1tbl` 一括回収を watch 通知で待つ（wakeup/ブロッキング待機は不使用）。
+
+## 一括登録 applier 修正（v1→v2, 2026-11-28）
+
+- v1（`r004_apply_dispatch_entries.py`）は enclosing 関数を「直前の `default: break;`」で特定した。switch を持たない leaf 関数（例 `sub_001F37A0`）や巨大関数境界で誤判定し、`label` は命令の実関数、`case → goto` は別関数の switch に入り `C2094 ラベル未定義`（diag49: `label_1f37a0/259500/2594f0`）。さらに誤 symbol の register 行（例 `0x2594f0 -> sub_00258890`、実際は `sub_002594D0` 内）で実行時に関数誤呼び出しリスク。
+- 復旧: `r004_unapply_dispatch_entries.py` で v1 の挿入 138 生成行・69 register 行を除去（生成 138=138 完全一致）。register は既存 entry を 3 行過剰削除したが、すべて candidate の関数 entry 登録であり v2 が正しい symbol で再登録（`0x1f37a0 -> sub_001F37A0` 等 verified）。非候補の `0x210890` 等は元々未登録で無関係。
+- v2（`r004_apply_dispatch_entries_v2.py`）: enclosing=命令直前の最後 `void sub_`（default 非依存）。addr==関数 entry なら register のみ。block ならその関数の `switch (ctx->pc) {` 直後へ case、label は命令直前（同一スコープ保証）。switch head 無し leaf の block は skip。dry-run 67 applied / 126 gen edits / 66 register。
+- 静的検証 `r004_verify_case_scope.py`: 関数スコープで case の goto label が同関数内に定義あるか確認。label 正規表現を `^\s*label_` に修正後 `scope_problems=0`。v1 検出 15 件はインデント付き既存 label の誤検知だった。
+- diag49b（`r004_gen_diag49b_batch_build`）でビルド真否を確認。ビルド対象の runner ソース（生成 part 17 + `register_functions.cpp` 1, 計 ~98.5MB）は `scratch/` 配下で gitignore され diff/revert が困難 → 復旧効率化のため git 追跡化を検討（未実施）。
