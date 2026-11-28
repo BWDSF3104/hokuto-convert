@@ -95,7 +95,7 @@ R004 は「1ランナー実行 → 未登録アドレス1個検出 → 停止/�
 - 現在の scheduler blocker（`branch_pc=0x281124`, target `0x2000d0`）の dispatch を生成コードで確定:
   - `0x281104: lw $v0,0x68($s4)` → `0x281124: jalr $v0`（`GuestBranchKind::IndirectCall`, dispatchGuestBranch target=`$v0`）。handler 関数ポインタは scheduler thread control block の **`$s4+0x68`**。run88 の `pc=0x2000d0` は `[$s4+0x68]`。隣接 `0x60/0x64/0x70` にも handler 系ポインタがありうる。
 - 直前 `EeScheduler` harvest は `sp window` と `$s1(=sp[16]=0x1e47ec0)+0x30..0x12C` を dump していたが、この dispatcher 系では `$s1` ではなく `$s4` が handler table。dump 値（`0x13831e0` 等）が heap/data に見えた原因（見るべき領域違い）。
-- 方針（diag51 実装候補・要 run89 次 blocker 確認）: `EeScheduler:missing-target` 時に scheduler thread の `$s4`（GPR20）相当を読み `[$s4+0x58..0x74]` の code-region 内 4byte-aligned 値を handler 候補として一括 dump し、1 停止で複数 scheduler handler を回収する。実装可否（検知時点の thread ctx に `$s4` が取れるか）を先に確認。未実装・要検証。
+- 方針（diag51 初版実装済み・run90 で `$s4` 値 dump 確認済み）: `EeScheduler:missing-target` 時に scheduler thread の `$s4`（GPR20）相当を読み、`$s4+0x68` primary 経路と `+0x60/+0x64/+0x70` probe 候補を区別して dump する。run90 で branch_pc=`0x20d0d4` は `$s4+0x68` 直接スロットではない dispatcher 系と判明したため、primary/probe 分離・read 成否明示・overflow 対策を安全修正として追加した。run90 出力時点では旧形式 `s4obj/s4hnd` であり、安全修正後の形式は diag52 build で検証予定。
 
 ## runner watch.json の progress-stalled 無効化（2026-11-28）
 
@@ -108,3 +108,32 @@ R004 は「1ランナー実行 → 未登録アドレス1個検出 → 停止/�
   - `progress.stallSeconds: null` は preset `ps2tick` の `stallSeconds=180` を打ち消し、`progress-stalled` だけを無効化する。`progress.target` 到達通知と終端通知の `progress:` 併記は維持する。
   - `logStallSeconds: 300` はログファイルが 5 分間完全に更新されない場合だけ `log-stalled` として検知する。
   - 自動停止方式では必要な検知は `pattern-matched`（`missing-target`, `s1tbl`/`s4hnd`, `collect-complete`）と終端通知で足りる。
+
+## diag51 run90 実測と audit 修正（2026-11-28）
+
+- run90 結果:
+  - `r004_gen_diag51_run90_batch` state=`exit:0`, elapsed=`13分2秒`, progress=`13080`。
+  - diag50 batch 登録は有効: `0x247270` 通過後、新 scheduler blocker `pc=0x247150` まで進行。
+  - 新 blocker: `thread=1 entry=0x100008 pc=0x247150 branch_pc=0x20d0d4 ra=0x20d0e4 sp=0x1fefcf0 gp=0x304070`。
+  - `branch_pc=0x20d0d4` の生成コードは `lw $v1,0x4($a0)` → `sll` → `addu` → `lw $v0,0($v0)` → `jalr $v0` 型の table indirect dispatch。run88 の `$s4+0x68` 直接スロットとは別 dispatcher 系。
+- run90 harvest 実測:
+  - `$s4=0x199fd34`。primary `$s4+0x68` は `0x6` を返し、derefs はすべて `0x0`。run88 で確認済み primary 経路だが、run90 の branch_pc=0x20d0d4 では handler を供給していない。
+  - probe `$s4+0x60`, `+0x64`, `+0x70` からも有効 handler は取得できず。`0x100501` は generated instruction boundary ではなく、`0x8/0x9/0xa` 等は data 相当。
+  - sp window の `0x2700f8` / `0x2700e0` は code boundary で既に登録済み。
+  - 新規候補は runtime target `0x247150` のみ。これは part_011 `sub_002464A0_0x2464a0` range `0x2464a0-0x2474b0` 内の命令境界で、未登録・case 無し・label 無し・func_start 無し。
+- EeScheduler safe harvest 修正:
+  - `$s4` read は 64bit 加算で行い、32bit wraparound 防止、PS2 RAM bounds、read OK/FAIL をログに明示。
+  - `$s4+0x68` は `s4primary_obj` / `s4primary_hnd`、他 offset は `s4probe_obj` / `s4probe_hnd` に分離し、probe 候補を確認済み primary と同じ確度で扱わない。
+  - 既存 `$s1` s1tbl harvest は削除せず維持。
+  - diag51 実装の run90 出力は旧 `s4obj/s4hnd` 形式で、安全修正後の `s4primary/s4probe` 形式は diag52 build で検証予定。
+- audit 修正:
+  - 未登録 applied candidate を `NOT_REGISTERED` として failure 化し exit code 1。
+  - 宣言 `// Address` を解析し、split 境界で stale comment になる場合は command body min/max を fallback として使う。候補が function range 外なら `RANGE` failure。
+  - candidate kind を保持し、BLOCK 候補は対象 function の `switch(ctx->pc)` 内 `case 0x<addr>u: goto label_<addr>;` と同一 function 内 `label_<addr>:` を要求。FUNC_START 候補は func_start entry 検査で case 検査とは分離。
+  - 追加検査: slot 計算、4byte alignment、instruction boundary、symbol 存在/所属、duplicate register、slot collision/duplicate、function range overlap/unknown。
+- audit 再検証:
+  - raw diag49+diag50 candidate files: `candidate_count=78 block=74 func_start=4 not_in_register=2 verdict=FAIL exit=1`。2 件は applier v2 が switch-head 無しで skip した `0x2594f0` / `0x259500`。
+  - applied 候補へ分離: `tools/r004/pipeline/r004_filter_applied_candidates.py` で `runner_config/harvest/r004_candidates_applied_diag49_50.txt` を生成。`candidate_count=76 block=72 func_start=4`, `not_in_register=0`, `case_missing=0`, `label_missing=0`, `range_violation=0`, `symbol_mismatch=0`, `other=0`, `verdict=PASS exit=0`。
+  - diag51 raw 候補 `0x247150` だけ audit: `not_in_register=1`, `verdict=FAIL exit=1`。これは未登録の新規候補として正しく検出。
+- audit 異常検出テスト: `tools/r004/test_audit_register_symbols.py` で normal PASS に加え、register 削除、case 削除、label 削除、case 誤 function 挿入、candidate 誤 range をすべて FAIL 検出。出力: `AUDIT_SELFTEST_PASS exit=0`。
+- diag52 build 検証: safe harvest 修正後の `EeScheduler.cpp` 再コンパイルは `r004_gen_diag52_build` `exit:0`, elapsed `30秒`, 成果物 `scratch\build\PS2Recomp\ps2xRuntime\Release\ps2EntryRunner.exe` size `56456192`, LastWriteTime `2026/11/28 22:34:58`。error なし、既存許容 warning `LNK4006` / `LNK4088` のみ。まだ new format の harvest 出力実行は run91 で未検証。

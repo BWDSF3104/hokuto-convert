@@ -1,0 +1,50 @@
+{
+  "preset": "ps2tick",
+  "logStallSeconds": 300,
+  "progress": {
+    "target": 30000,
+    "stallSeconds": null
+  },
+  "patterns": [
+    {
+      "label": "perf",
+      "regex": "\\[perf\\]"
+    },
+    {
+      "label": "gsstats-time",
+      "regex": "\\[gsstats\\] gs-thread time"
+    },
+    {
+      "label": "r004-diag",
+      "regex": "\\[r004:diag\\]"
+    },
+    {
+      "label": "scheduler-missing-target",
+      "regex": "\\[EeScheduler:missing-target\\]"
+    },
+    {
+      "label": "s4-primary-harvest",
+      "regex": "s4primary_hnd\\[0x"
+    },
+    {
+      "label": "s4-probe-harvest",
+      "regex": "s4probe_hnd\\[0x"
+    },
+    {
+      "label": "s4-read-fail",
+      "regex": "READ_FAIL:"
+    },
+    {
+      "label": "s1-harvest",
+      "regex": "s1tbl\\[0x30\\]"
+    },
+    {
+      "label": "dispatch-247150",
+      "regex": "0x247150"
+    },
+    {
+      "label": "stack-overflow",
+      "regex": "STATUS_STACK_OVERFLOW|0xc00000fd"
+    }
+  ]
+}

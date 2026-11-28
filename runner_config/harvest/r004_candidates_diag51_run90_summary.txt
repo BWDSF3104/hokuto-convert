@@ -1,0 +1,50 @@
+run90 harvest candidate summary
+run_name=r004_gen_diag51_run90_batch
+state=exit:0
+max_run_tick=13080
+perf_vsync=12682
+perf_guest_vps=17.8
+perf_host_fps=22.2
+black_frames=26
+last_black_tick=12682
+terminal=EeScheduler scheduler-collect-complete
+scheduler_missing_target=0x247150
+scheduler_branch_pc=0x20d0d4
+scheduler_ra=0x20d0e4
+scheduler_thread=1
+scheduler_entry=0x100008
+scheduler_sp=0x1fefcf0
+scheduler_gp=0x304070
+
+generated_dispatch_evidence:
+- branch_pc 0x20d0d4 is part_009 sub_0020D0B0 range 0x20d0b0-0x20d110 sequence:
+  0x20d0bc addiu $v0,$v0,-0x5670
+  0x20d0c4 lhu $v1,0x4($a0)
+  0x20d0c8 sll $v1,2
+  0x20d0cc addu $v0,$v0,$v1
+  0x20d0d0 lw $v0,0($v0)
+  0x20d0d4 beqz $v0,...
+  0x20d0dc jalr $v0
+- target 0x247150 is a generated instruction boundary in part_011, sub_002464A0_0x2464a0 declared range 0x2464a0-0x2474b0.
+- 0x247150 is not registered, has no case, has label, and is not a function start.
+
+harvest_values_and_classification:
+0x247150 registered=False range=0x2464a0-0x2474b0 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY source=scheduler_missing_target confirmed_by_runtime_target=True
+0x2700e0 registered=True code_loc=True verdict=ALREADY_REGISTERED source=sp[-48]
+0x2700f8 registered=True code_loc=True verdict=ALREADY_REGISTERED source=sp[-64]
+
+$s4 harvest values:
+s4=0x199fd34
+s4obj[0x60]=0x199fb00 READ_OK
+s4hnd[0x60+0x0]=0x100501 READ_OK verdict=NOT_INSTRUCTION_BOUNDARY_OR_INVALID_ALIGNED source=probe_low_confidence
+s4hnd[0x60+0x4]=0x9 READ_OK verdict=DATA_OR_INVALID source=probe_low_confidence
+s4hnd[0x60+0x8]=0x8 READ_OK verdict=DATA_OR_INVALID source=probe_low_confidence
+s4hnd[0x60+0xc]=0xa READ_OK verdict=DATA_OR_INVALID source=probe_low_confidence
+s4obj[0x64]=0x28a READ_OK source=probe_low_confidence; deref all 0x0, no handler candidate
+s4obj[0x68]=0x6 READ_OK source=primary_confirmed_slot_for_run88_path, but deref all 0x0 for run90 branch_pc=0x20d0d4
+s4obj[0x70]=0x29e READ_OK source=probe_low_confidence; deref all 0x0, no handler candidate
+
+classification_note:
+- $s4+0x68 remains the confirmed run88 primary path. For run90 branch_pc=0x20d0d4, this slot contains 0x6, not a pointer to the target handler, so $s4 primary handler harvest did not yield the new target.
+- Other $s4 offsets are exploratory probes only and did not yield valid handlers in run90.
+- New candidate is only runtime target 0x247150. It has not been registered/applied in this audit-only step.

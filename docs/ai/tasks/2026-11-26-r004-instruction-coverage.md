@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（diag51 s4 harvest run90稼働・progress-stalled無効化テンプレ導入）
+**Status**: 進行中（run90結果回収・audit修正/selftest完了・diag52 build検証完了）
 **Date**: 2026-11-26
-**Next Action**: run90 terminal待ち。次回runの watch.json に progress.stallSeconds:null と logStallSeconds:300 を含め、patterns/targetは維持
+**Next Action**: 次runでは新watchテンプレと新s4primary/s4probe harvest形式で run91 を検証。diag51候補0x247150の登録可否は別途検証
 
 ## 意図 / 背景
 
@@ -1091,6 +1091,8 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - 実行速度改善の調査（未実装）: host 側は `InitWindow`+`SetConfigFlags(FLAG_WINDOW_RESIZABLE)`+`SetTargetFPS(60)`（raylib vsync）。render ループが毎フレーム `UploadFrame→BeginDrawing→DrawTexturePro→EndDrawing`（`EndDrawing` が vsync で待機）。headless 診断案は GS バックエンド rasterize・GSメモリ・DMA/GIF/VIF を維持しつつ host の texture upload/present のみ省略（black 診断は `[perf]/gsstats` の GS レジスタ遷移で継続可能）。隔離設定で normal と挙動・停止位置を比較してから導入。GS 実処理無効化での高速化は禁止。
 - ユーザー目視更新: 停止操作後も同じ demo transition 付近で black out が見えていた。run81 残存 child 停止後は `ps2EntryRunner.exe` は 0 件。black 原因解析は run82 build 完了後、正常監視で得られる logs / watch notifications で行う。
 - run90 監視テンプレ改訂（ユーザー指示）: `progress-stalled` は GS raster 律速で `[run:tick]` が sparse になる遷移域で run88・89・90 に連続誤発火。次回以降に生成する watch.json には `progress.stallSeconds:null` と `logStallSeconds:300` を既定で含め、`progress-stalled` だけを無効化しログ完全停止だけを検知する。`patterns` と `progress.target` は従来通り。実行中の `scratch\r004_gen_diag51_run90_batch.watch.json` はプラグインが start 時に読み込むため変更しない。恒久化: `docs/ai/rules/pcsx2-cpu-only-and-build-monitoring.md`, `docs/ai/decisions/2026-11-28-r004-dynamic-dispatch-table-and-diag-autostop.md`。
+- diag51 run90 実測: `r004_gen_diag51_run90_batch` `exit:0`, elapsed `13分2秒`, max tick/progress `13080`。diag50 batch で `0x247270` 通過、新 scheduler blocker `pc=0x247150 branch_pc=0x20d0d4 ra=0x20d0e4`。branch_pc は `lhu/sll/addu/lw/jalr` table indirect dispatch。`$s4=0x199fd34`, primary `s4obj[0x68]=0x6` で derefs 0x0, probe offsets も handler 候補なし。新規候補は runtime target `0x247150` のみで `runner_config/harvest/r004_candidates_diag51_run90.txt` に記録。harvest summary: `runner_config/harvest/r004_run90_harvest_summary.txt`。
+- audit 修正: `tools/r004/audit_register_symbols.py` を未登録候補 failure 化、`// Address` 宣言範囲解析、command body fallback、BLOCK/FUNC_START 種別分離、case/label 同一関数検査、slot/alignment/duplicate/symbol containment まで強化。異常検出 selftest `tools/r004/test_audit_register_symbols.py` で register 削除/case 削除/label 削除/case 誤 function 挿入/candidate 誤 range を検出 (`AUDIT_SELFTEST_PASS`)。current applied set: raw diag49+diag50 では `candidate_count=78 not_in_register=2 FAIL`（`0x2594f0`/`0x259500` は switch-head 無し skip）。applied 分離 `runner_config/harvest/r004_candidates_applied_diag49_50.txt`: `candidate_count=76 block=72 func_start=4 not_in_register=0 case_missing=0 label_missing=0 range_violation=0 symbol_mismatch=0 other=0 PASS exit=0`。diag51 raw candidate `0x247150` は `not_in_register=1 FAIL`（未登録新規候補）。
 
 ## 完了時 Memory Bank 操作
 
