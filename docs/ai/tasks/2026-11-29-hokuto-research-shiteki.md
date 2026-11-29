@@ -1,4 +1,4 @@
-**Status**: 進行中（generated candidate B1 build code generation中、docsは16:55時点で最新化）
+**Status**: 進行中（generated candidate B1 build code generation中、docsは17:09時点で最新化）
 **Next Action**: r014_pdb_generated_diag64 完了確認後、audit case=True label=True register=False を再確認し、generated exeで boot probe logs と短時間 run log を採取する。
 **Date**: 2026-11-29
 **Origin**: remote received
@@ -1033,7 +1033,7 @@ R011
 - 読み取り: `PS2X_SCHED_DETERMINISTIC=1` を設定した PDB exe 同一 env 反復では component hashレベルまで一致した。これは env 無し baseline の决定論性回復を証明しない。次は PDB exe で candidate `generated` / `both` の隔離 build/run を実施し、初期 AV が `0x23f6f0` の正しい switch entry 起因か、wrong prologue/table entry 起因かを切り分ける。
 - candidate baseline 保存: `ps2EntryRunner.none.exe`, `ps2EntryRunner.none.pdb`, `ps2EntryRunner.none.map` を `scratch/build/PS2Recomp_release_pdb/ps2xRuntime/Release/` へコピー。SHA-256: exe `93B78016046646A2C851AE654D94FB7FD38BCEE45F4C43D873CA05F920FCE114`, map `09001A822D0466448FEDE47948D8E5F7B679788E8DC28F94BF6EB125F7D09CFC`, pdb `6B3A42AA6F556AF05A088EE2FCB1E14EC32C394557263E7CE60CA565EEEA9561`。runner logs: run1 `9551E3243971439C9337DEA54647EA51ACA56A53E894A13FB9D984CB13286AAD`, run2 `5A999B473B6E20F7CFDFEA97F3358385AC280C2E8140D61CBCD5C05233B35B7A`。
 - `generated` 隔離 build 開始: `r014_pdb_generated_diag64`。candidate apply 後は `case=True label=True register=False audit=B1`。build 前 audit は `case=False label=False register=False mode=A`。
-- 2026-11-29 16:55 時点: `r014_pdb_generated_diag64` は `running`。`link` pid `3844` は `16:34:20` 開始、CPU `5328.69` sec、WS `100,499,456` bytes。log 末尾は `ps2_recompiled_functions_part_010.cpp` の `コード生成しています。`。エラー未観測。最終 `ps2EntryRunner.exe` / `.map` / `.pdb` はまだ更新前で、baseline 成果物は `.none.*` として保持済み。WS 減少は code generation の memory release の可能性がある。
+- 2026-11-29 17:09 時点: `r014_pdb_generated_diag64` は `running`。`link` pid `3844` は `16:34:20` 開始、CPU `6123.16` sec、WS `108,146,688` bytes。log 末尾は `ps2_recompiled_functions_part_010.cpp` の `コード生成しています。`。エラー未観測。最終 `ps2EntryRunner.exe` / `.map` / `.pdb` はまだ更新前で、baseline 成果物は `.none.*` として保持済み。`generated` candidate は `part_010` だけの変更だが、`/GL` / `/LTCG` により exe target の whole-program code generation/link が再実行されている。
 - R004 A/B 静的分離方針を `docs/ai/tasks/2026-11-26-r004-instruction-coverage.md` と `docs/ai/reference/r004-dispatch-candidate-loop.md` へ追記済み。`register` 単体は table だけ先行登録して wrong prologue へ落ちる可能性が高く、`generated` と `both` を先に確認する。
 - R011 component hash 反復比較用に `tools/analysis/r011/run_r011_component_pair.ps1` を追加。PDB exe 完成後、candidate `none` で 2 run を実行し `tools/analysis/r011_state_hash_compare.py` で `parts_cpu` / `parts_sched` / `parts_ready` / `parts_deadline` 等の first-difference を取得する。script syntax check として EXE_MISSING 分岐を実行済み。
 

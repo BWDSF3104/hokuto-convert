@@ -113,7 +113,7 @@ pwsh -NoProfile -File tools\analysis\r004\prepare_candidate_pdb_build.ps1 -Mode 
 現在の scratch vendor 状態: `case=False label=False register=False mode=A`。`generated` は candidate code だけ追加し dispatch table は A のまま。`both` が本来の candidate 形状。`register` は table だけ先行登録するため wrong prologue 危険があり、実施前に `generated` と `both` を先に確認する。
 
 - 2026-11-29 PDB component pair 実測: `r013_pdb_statepair_diag64` / candidate `none` / `PS2X_SCHED_DETERMINISTIC=1` / `PS2X_STATE_HASH=100`。2 run とも `exit:0` / `last_pc=0x23f6f0` / heap summary 同一。state-hash compare は `verdict=DETERMINISTIC` で `fields_first_diff={}`。次は `generated` / `both` を同一 build dir 名で隔離 build/run する。
-- 2026-11-29 16:55: `r014_pdb_generated_diag64` で `generated` candidate（B1: `case=True label=True register=False`）を build 中。scratch vendor へ `case 0x23f6f0u` / `label_23f6f0` のみ追加し、dispatch table slot は null のまま。link/code generation 継続、エラー未観測。
+- 2026-11-29 17:09: `r014_pdb_generated_diag64` で `generated` candidate（B1: `case=True label=True register=False`）を build 中。scratch vendor へ `case 0x23f6f0u` / `label_23f6f0` のみ追加し、dispatch table slot は null のまま。`part_010` だけの変更だが `/GL` / `/LTCG` で exe link/code generation が再実行され長時間化。エラー未観測。
 
 ### 2) audit
 
