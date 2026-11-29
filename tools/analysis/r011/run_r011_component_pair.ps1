@@ -5,6 +5,7 @@ param(
     [string]$Slug = "r011_component_pair",
     [ValidateSet("none", "generated", "register", "both")]
     [string]$CandidateMode = "none",
+    [int]$RunCount = 2,
     [string]$StateHash = "100",
     [string]$HeapGuard = "0"
 )
@@ -30,7 +31,7 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 $logs = @()
-for ($i = 1; $i -le 2; $i++) {
+for ($i = 1; $i -le $RunCount; $i++) {
     $env:PS2X_CALLBACK_STACK_DIAG = "1"
     $env:PS2X_PERF_LOG = "1"
     $env:PS2X_GS_STATS = "1"
@@ -46,5 +47,9 @@ for ($i = 1; $i -le 2; $i++) {
     Write-Host "run=$i exit=$LASTEXITCODE log=$log"
 }
 
-& python tools/analysis/r011_state_hash_compare.py $logs[0] $logs[1]
-exit $LASTEXITCODE
+if ($RunCount -ge 2) {
+    & python tools/analysis/r011_state_hash_compare.py $logs[0] $logs[1]
+    exit $LASTEXITCODE
+}
+
+exit 0
