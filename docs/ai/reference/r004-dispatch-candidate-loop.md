@@ -7,7 +7,7 @@
 
 R004 で scheduler / dynamic dispatch が呼ぶ未登録 handler を、実行観測と生成コード照合で分類し、安全な候補だけを dispatch table へ batch 登録して blocker を進める。
 
-## 現在の状態（2026-11-29 run104 更新）
+## 現在の状態（2026-11-29 run108 更新）
 
 - 実行完了済み:
   - diag53 build / run91: `0x247150` 通過、次 `0x1fff80`
@@ -19,6 +19,7 @@ R004 で scheduler / dynamic dispatch が呼ぶ未登録 handler を、実行観
   - diag59 build / run102: `0x23a330` 通過、次 `0x2472c0`
   - diag60 build / run103: `0x2472c0` 通過、次 `0x23f6f0`。
   - diag60 run104 scheduler deterministic: 同じ `0x23f6f0` で停止。`0x23f6f0` apply 済み・diag61 build 完了（exe 56,471,040 bytes @09:04:35）。run105 / run106 は `InitWindow` 付近で `exit:-1073741819` で初期停止。`0x23f6f0` 通過未確認。diag62 revert-diag61 build 完了（scratch vendor だけ revert / exe 56,470,528 bytes @10:08:27）。run107 revert baseline 完了（`exit:0` / 12分33秒 / log `1,026,765` bytes @10:26:11 / `last_pc=0x23f6f0` / heap summary 同一）。初期停止未再現。local tracked snapshotは revert 済み、GitHub HEADの candidate commitは保留。
+  - diag63 build / run108 (`r010_diag63_runner_guard0_diag`): `exit:0` / elapsed `16分2秒` / log `1,063,014` bytes @ `2026-11-29 14:43:17` / `tick=6360` / `last_pc=0x23f6f0` / `RA=0x280dd4` / heap summary `heapBase=0x39b100 heapEnd=0x1fcb180 heapLimit=0x2000000 maxAllocEnd=0x1fcb180 callbackTop=0x1fd8000 minGap=0x10e80 worstGap=0xce80 blocks=3 allocCount=3 allocFailCount=0 guardHits=0 guardSkips=0 guard=off`。log tail `[r004:diag] scheduler-collect-complete reports=1 last_pc=0x23f6f0` まで到達。harvest `scratch/r004_candidates_diag63_run108.txt` は `candidate_count=1` / `0x0023F6F0 REGISTER_BLOCK_ENTRY` / `registered=False` / `code_loc=True`。run107に対する実行完了条件は PASS。log が run107 より大きいのは diag63 の追加診断出力を含むため。
 - run96 完了確認（確定）:
   - `r004_gen_diag56_run96_batch.status`: `exit:0`
   - elapsed `13分4秒`、log `1,030,822` bytes @ 2026-11-29 05:52:49
@@ -71,6 +72,7 @@ R004 で scheduler / dynamic dispatch が呼ぶ未登録 handler を、実行観
 5. `0x23f6f0` apply / audit / snapshot 完了。diag61 build 完了。run105 / run106 初期停止。diag62 revert build 完了。run107 revert baseline 完了（初期停止未再現）。
 6. run107 harvest で `0x23f6f0` が再び unregistered blocker。candidate 起因の相関は強いが初期停止地点未確定。`sub_0023F5D0_0x23f5d0` 静的解析では、`label_23f6f0` は `0x280dcc` の indirect `jalr $v1` からの return target `0x280dd4` を持つ handlerと整合し、callee `0x20d090` / `0x1cf990` / `0x238480` / `0x1ce2d0` / `0x1cedc0` / `0x1ce130` と return target は登録済み。ただし run105 / run106 の access violation は DISPLAY初期化以前で、`0x23f6f0` 実行に到達した証拠はない。
 7. GitHub HEAD の `0x23f6f0` candidate commit を revert するか保留するか、静的解析結果で判断する。
+8. diag63 run108 PASS。candidate 状態は A（`case=False label=False register=False`）を維持。PDB probe build `r012_pdb_probe_build_diag64` を `scratch/build/PS2Recomp_release_pdb` で開始済み。この build には boot probe と R011 component hash 変更を含める予定。
 ```
 
 ## 次アクション用コマンド

@@ -406,6 +406,7 @@ verdict=NON_DETERMINISTIC
 - 運用上の発見（item 10 系）: `snapshot_runner_sources.py` は `runner_config\harvest` を rmtree して `scratch\` の `r004_candidates_diag*.txt` を再コピーする。candidate file を `runner_config\harvest` へ直接書いていた運用は snapshot で消えるため、harvest 出力先を `scratch\` 正へ変更（手順正典 §1・§2・Applied candidate 分離へ反映）。あわせて apply 後に harvest を再生成すると verdict が `ALREADY_REGISTERED` になり ledger から欠落する挙動を確認し、ledger は apply 前生成が正とする規則を記録した。
 
 - diag61 candidate-registered run105/106 failure vs diag62 candidate-reverted run107 comparison: diag62 run107 `exit:0` / 12分33秒 / log `1,026,765` bytes @10:26:11 / `last_pc=0x23f6f0` / heap summary 同一。run107 harvest: `0x23f6f0` `REGISTER_BLOCK_ENTRY` / registered=False。candidate登録と初期access violationの相関は強いが、failure logが `[r004:diag]` 以前で終わるため初期停止地点の正確な原因は未確定。local tracked snapshotは診断として revert 済みだが、GitHub HEADの candidate commitはまだ revert していない。断定は追加の静的解析または隔離再実験まで保留する。
+- diag63 run108 (`r010_diag63_runner_guard0_diag`): `exit:0` / elapsed `16分2秒` / log `1,063,014` bytes @ `2026-11-29 14:43:17` / `tick=6360` / `last_pc=0x23f6f0` / `RA=0x280dd4` / heap summary は run107 と同一。log tail は `[r004:diag] scheduler-collect-complete reports=1 last_pc=0x23f6f0` から `[r010:heap-callback-summary]`、`[run] exiting loop` まで到達。harvest `scratch/r004_candidates_diag63_run108.txt` は `candidate_count=1` で `0x23f6f0` 1件、run107 harvest と同じ verdict。log size の増加は diag63 の追加診断出力によるもの。R010 guard regression と R004 candidate harvest の再現時条件では PASS。
 
 ## 追加監査指摘（2026-11-29・ソース照合）
 
@@ -416,7 +417,7 @@ verdict=NON_DETERMINISTIC
   - `guestRealloc()` の隣接 free block 拡張は `allocateGuestBlockLocked()` を呼ばず、callback stack 検査も `observeGuestHeapAllocDiagLocked()` も通さない。拡張後に `m_guestHeapEnd` だけ更新し、watermark / guard / alloc stats に反映しない。
   - `reserveAsyncCallbackStack()` は `m_asyncCallbackStackMutex` の下で `m_asyncCallbackStackTop` を下げるが、heap block との重複を検査しない。
   - `excludeAsyncCallbackStackRange()` も callback mutex 側だけで top を動かす。heap 側は `m_guestHeapMutex` を使い、heap 確保と callback 予約は共通の排他区間になっていない。
-- 対応状態: scratch vendor で heap境界検査を実装済み・未commit。`reserveAsyncCallbackStack()` / `excludeAsyncCallbackStackRange()` は `m_guestHeapMutex` → `m_asyncCallbackStackMutex` 順で lockし、used heap blocks overlapを検査してrejectする。`guestRealloc()` の隣接free拡張は callback top overlapを検査し、既定はobserve allow、`PS2X_GUEST_HEAP_GUARD=1`ではskip後に新規確保へ遷移する。拡張observeは `countAllocation=false` でalloc countだけ水増ししない。isolated test は未実施。diag63 build `r010_heap_guard_diag63_build` は進行中（2026-11-29 10:45:36開始、10:49:52時点で`コードを生成中...`以降未完了、exe未更新）。
+- 対応状態: scratch vendor で heap境界検査を実装済み・未commit。`reserveAsyncCallbackStack()` / `excludeAsyncCallbackStackRange()` は `m_guestHeapMutex` → `m_asyncCallbackStackMutex` 順で lockし、used heap blocks overlapを検査してrejectする。`guestRealloc()` の隣接free拡張は callback top overlapを検査し、既定はobserve allow、`PS2X_GUEST_HEAP_GUARD=1`ではskip後に新規確保へ遷移する。拡張observeは `countAllocation=false` でalloc countだけ水増ししない。isolated test は完了済み。`r010_heap_guard_tests_fix2_guard0_diag` / `r010_heap_guard_tests_fix2_guard1_diag` が `exit:0` / `529/529 PASS`。diag63 exe runner regression `r010_diag63_runner_guard0_diag` も `exit:0` / log `1,063,014` bytes @ `2026-11-29 14:43:17` / `tick=6360` / `last_pc=0x23f6f0` / heap summary 同一。diag63 build `r010_heap_guard_diag63_build` は完了済み。
 - 検証条件:
   - malloc → callback reserve
   - callback reserve → malloc
@@ -434,7 +435,7 @@ verdict=NON_DETERMINISTIC
 - 現行 `R5900Context` は tracked source `runner_sources/vendor_runtime/ps2xRuntime/include/ps2_runtime.h` に 128-bit GPR、HI/LO、HI1/LO1、SA、VU0 VF/VI/Q/P/I/R/ACC/status/MAC/clip/TPC/CMSAR/FBRST、COP0、COP2 CCR、COP1 FPU/FCR31、LL/SC、delay slot、branch PC を持つ。state hash はこれらを含まない。
 - scheduler hash は件数・thread/semaphore/event flag snapshot を含むが、ready queue の順序、deadline イベント内容、pending invocation、waiter 順序、alarm 実行予定、scheduler 内部の実行位置までは明示比較していない。
 - `EeThreadSnapshot`、`EeSemaphoreSnapshot`、`EeEventFlagSnapshot` は `sizeof(struct)` で raw memory をハッシュしており、padding による不定値混入リスクを排除できていない。
-- 対応状態: 現行 state-hash 修正は未実施。run93～104 の NON_DETERMINISTIC 判定は有効のまま維持する。
+- 対応状態: scratch vendor `EeScheduler.cpp` に `[r011:state-parts]` component hash を追加済み。full CPU / GPR128 / COP0 / COP1 / COP2 / VU0 / delay / scheduler core / ready queue / pending invocation / alarm / deadline を出力する。比較 tool `tools/analysis/r011_state_hash_compare.py` も両行を読めるように拡張済み。未実施: component hash 付き exe での同一 env 反復、first-difference 実測。run93～104 の NON_DETERMINISTIC 判定は有効のまま維持する。
 
 ### P1-追加3: 診断無効 control build 未実施
 

@@ -1,5 +1,5 @@
 **Status**: 進行中
-**Next Action**: diag63 runner regressionの完了通知を待ち、run107と比較する。その後PDB probeビルド、R004 candidate A/B、R011 component hash実装へ進む。
+**Next Action**: diag63 run108 regression PASS。次はPDB probe build完了確認、PDB付き起動probe実験、R004 candidate A/B、R011 component hash反復比較へ進む。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
@@ -1021,4 +1021,7 @@ R011
 - PDB付きRelease probe準備用 script を `tools/analysis/crash/prepare_pdb_release_build.ps1` に追加。syntax check として vendor missing 分岐を実行し、configure 前終了を確認。実際の PDB build directory 作成は runner regression 完了後に行う。
 - R011 component hash 拡張方針を `docs/ai/decisions/2026-11-29-r011-state-hash-component-fields.md` に記録。
 - `scratch/vendor/PS2Recomp/ps2xRuntime/src/main.cpp` に `PS2X_BOOT_PROBE` による boot phase probe を追加。phase は `before-initialize` / `after-initialize` / `after-loadelf` / `before-run` / `after-run`、env 名と一致した phase で停止する。diag63 runner 実行済みプロセスには影響せず、次回の PDB probe build へ反映予定。
-- PDB付きRelease probe configure を `r010_pdb_probe_configure` として scratch build directory 別に開始済み。既存 diag63 runner の log/status はそのまま保護する。
+- PDB付きRelease probe configure を `r010_pdb_probe_configure` として scratch build directory 別に開始済み。既存 diag63 runner の log/status はそのまま保護する。configure は `exit:0` / elapsed `4分45秒` / `scratch/build/PS2Recomp_release_pdb` 生成完了。
+- diag63 runner regression `r010_diag63_runner_guard0_diag` 完了: `exit:0` / elapsed `16分2秒` / log `1,063,014` bytes @ `2026-11-29 14:43:17` / `tick=6360` / `last_pc=0x23f6f0` / `RA=0x280dd4`。heap summary は `heapBase=0x39b100 heapEnd=0x1fcb180 heapLimit=0x2000000 maxAllocEnd=0x1fcb180 callbackFloor=0x1f00000 callbackTop=0x1fd8000 minGap=0x10e80 worstGap=0xce80 blocks=3 allocCount=3 allocFailCount=0 guardHits=0 guardSkips=0 guard=off` で run107 と同一。log 末尾に `[run] exiting loop` を確認。
+- run108 harvest 完了: `python tools/r004/r004_harvest_run_targets.py --log scratch/r010_diag63_runner_guard0_diag.log --out scratch/r004_candidates_diag63_run108.txt` で `candidate_count=1`。候補は `0x0023F6F0` / `REGISTER_BLOCK_ENTRY` / `registered=False` / `code_loc=True`。R010 guard regression と R004 blocker harvest は PASS。
+- `r012_pdb_probe_build_diag64` を `scratch/build/PS2Recomp_release_pdb --target ps2EntryRunner` で開始。この build で boot probe と R011 component hash の compile を確認予定。candidate 状態は A のまま。
