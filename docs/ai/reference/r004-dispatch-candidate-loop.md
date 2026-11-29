@@ -126,6 +126,7 @@ pwsh -NoProfile -File tools\analysis\r004\prepare_candidate_pdb_build.ps1 -Mode 
 - `0x24f680` は analyzer 上では `sub_0024F560_0x24f560` (`0x24f560-0x24f780`) の内部 entry。apply 済み形状は dense table slot `343454` と generated part_011 の `case 0x24f680u` / `label_24f680`。
 - candidate 候補は analyzer の関数先頭とは限らない。apply 時に register だけで generated switch case/label を欠くと default prologue や誤経路の可能性がある。逆に case/label だけあっても dense table が null なら scheduler は実行しない。
 - 次候補 apply 前は最低限、runtime missing-target の source/target/ra、dispatch 元命令、candidate target の case/label/range、および candidate 実行中に呼ぶ直接 callee の dense table 登録を確認する。
+- diagnostic 実測では candidate 実行前後で `$s1` 周辺の handler table pointer が `[$s1+0x68]=0x10001`、`[$s1+0x64]=0x10007` として観測された。handler slot 例: `0x24f680` は `0x10001+0x4` 側、`0x2394a0` は `0x10007+0xC` 側の dispatch target と整合する。ただし pointer 意味の確定は次回 runner の live object dump へ照合して行う。
 
 ### 2) audit
 
