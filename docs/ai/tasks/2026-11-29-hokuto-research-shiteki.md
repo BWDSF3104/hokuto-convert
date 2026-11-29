@@ -1,5 +1,5 @@
-**Status**: 進行中（R010 guard0_diag再実行中）
-**Next Action**: R010 test/regression確定 → PDB付きRelease buildとProbe A/B → R004 A/B → R011 canonical hash
+**Status**: 進行中
+**Next Action**: diag63 runner regressionの完了通知を待ち、run107と比較する。その後PDB probeビルド、R004 candidate A/B、R011 component hash実装へ進む。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
@@ -1008,3 +1008,15 @@ R011
 最終目標は、runnerが終了コード0を返すだけではなく、PS2ゲームの処理を正しく再現し、タイトル画面からゲーム本編へ安定して進行できるWindows版を構築することである。
 
 クラッシュ・メモリ破壊・dispatch不整合・非決定性を曖昧なまま放置せず、実際の例外情報、ソースコード、再現実験に基づいて解決すること。
+
+## 実施記録（2026-11-29）
+
+- `r010_heap_guard_diag63_tests_fix2` 完了: `exit:0`、test exe `scratch/build/PS2Recomp/ps2xTest/Release/ps2x_tests.exe` = `5,094,912` bytes @ `2026-11-29 14:17:52`。
+- heap guard tests 完了: `r010_heap_guard_tests_fix2_guard0_diag` と `r010_heap_guard_tests_fix2_guard1_diag` が `exit:0`、`Total Tests: 529` / `Passed: 529` / `Failed: 0`。
+- `scratch/vendor/PS2Recomp/ps2xTest/src/ps2_runtime_kernel_tests.cpp` の旧 test 定数誤りが原因で、runtime 側の失敗ではなかった。`reserveAsyncCallbackStack` overlap test の確保サイズを `0x00020000u` に、`guestRealloc` extension test の heapEnd期待値を `PS2_RAM_SIZE` に修正済み。
+- VU0 macro test の失敗原因は test working directory からの相対探索不足。`scratch/vendor/PS2Recomp/ps2xTest/src/code_generator_tests.cpp` に `scratch/vendor/PS2Recomp/ps2xRecomp/include/ps2recomp/instructions.h` を candidate pathとして追加し、修正後 test 成功。
+- diag63 runner regression を `r010_diag63_runner_guard0_diag` で起動中。log `scratch/r010_diag63_runner_guard0_diag.log` は `972,238` bytes @ `2026-11-29 14:35:53`、status は `running`。現行 log 末尾付近では `vblank=700`, `heapEnd=0x1fcb180`, `[r011:state-hash] vblank=700 eeCycle=3440709300` を確認済み。完了通知を待ち、run107 の `last_pc` / heap summary / harvest と比較する。
+- R004 candidate 隔離用 helper を `tools/analysis/r004/r004_candidate_isolation_apply.py` に追加。現行 scratch vendor 状態 audit 結果は `case=False label=False register=False mode=A`。
+- PS2Recomp scratch patch を `tools/analysis/patches/ps2recomp-scratch-modifications.patch` へ同期。`patch_files=15`, `verify_probe applied_files=15`, `gap_files=0`。
+- PDB付きRelease probe準備用 script を `tools/analysis/crash/prepare_pdb_release_build.ps1` に追加。syntax check として vendor missing 分岐を実行し、configure 前終了を確認。実際の PDB build directory 作成は runner regression 完了後に行う。
+- R011 component hash 拡張方針を `docs/ai/decisions/2026-11-29-r011-state-hash-component-fields.md` に記録。

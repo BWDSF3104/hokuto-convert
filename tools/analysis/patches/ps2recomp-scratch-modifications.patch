@@ -121,7 +121,7 @@ index bdc9ebd..7d96eca 100644
  
  #if PS2_RUNTIME_LOGS || AGRESSIVE_LOGS
 diff --git a/ps2xRuntime/include/ps2_runtime.h b/ps2xRuntime/include/ps2_runtime.h
-index 06d1dc1..9883a4c 100644
+index 06d1dc1..1771359 100644
 --- a/ps2xRuntime/include/ps2_runtime.h
 +++ b/ps2xRuntime/include/ps2_runtime.h
 @@ -3,6 +3,7 @@
@@ -196,7 +196,7 @@ index 06d1dc1..9883a4c 100644
      static const IoPaths &getIoPaths();
      static void setIoPaths(const IoPaths &paths);
      static void configureIoPathsFromElf(const std::string &elfPath);
-@@ -519,8 +557,26 @@ private:
+@@ -519,8 +557,27 @@ private:
      uint32_t m_asyncCallbackStackFloor = 0x01F00000u;
      uint32_t m_asyncCallbackStackTop = PS2_RAM_SIZE;
  
@@ -214,8 +214,9 @@ index 06d1dc1..9883a4c 100644
 +    std::atomic<uint32_t> m_diagAllocFailCount{0u};
 +
 +    bool guestHeapCallbackGuardEnabled() const;
++    bool asyncCallbackStackOverlapsHeapBlocksLocked(uint32_t start, uint32_t end) const;
 +    void updateCallbackStackDiagLocked(uint32_t top);
-+    void observeGuestHeapAllocDiagLocked(uint32_t alignedAddr, uint32_t allocSize, uint64_t allocEnd);
++    void observeGuestHeapAllocDiagLocked(uint32_t alignedAddr, uint32_t allocSize, uint64_t allocEnd, bool countAllocation);
 +
      std::atomic<uint32_t> m_missingFunctionPolicy{static_cast<uint32_t>(MissingFunctionPolicy::ContinueToTarget)};
      std::atomic<uint32_t> m_missingFunctionReports{0};
@@ -1182,7 +1183,7 @@ index 95f0c19..6694f4d 100644
      }
  
 diff --git a/ps2xRuntime/src/lib/ps2_runtime.cpp b/ps2xRuntime/src/lib/ps2_runtime.cpp
-index e60e0ba..a91dee0 100644
+index e60e0ba..a6de3c2 100644
 --- a/ps2xRuntime/src/lib/ps2_runtime.cpp
 +++ b/ps2xRuntime/src/lib/ps2_runtime.cpp
 @@ -18,13 +18,11 @@
@@ -1728,7 +1729,7 @@ index e60e0ba..a91dee0 100644
      targetFn(rdram, ctx, this);
  
      if (isStopRequested() || ctx->pc == 0u)
-@@ -1725,6 +2183,65 @@ uint32_t PS2Runtime::clampGuestHeapLimit(uint32_t guestLimit) const
+@@ -1725,6 +2183,96 @@ uint32_t PS2Runtime::clampGuestHeapLimit(uint32_t guestLimit) const
      return guestLimit;
  }
  
@@ -1741,6 +1742,34 @@ index e60e0ba..a91dee0 100644
 +        return value != nullptr && value[0] != '\0' && value[0] != '0';
 +    }();
 +    return enabled;
++}
++
++bool PS2Runtime::asyncCallbackStackOverlapsHeapBlocksLocked(uint32_t start, uint32_t end) const
++{
++    if (end <= start)
++    {
++        return false;
++    }
++
++    const uint64_t reqStart = static_cast<uint64_t>(start);
++    const uint64_t reqEnd = static_cast<uint64_t>(end);
++
++    for (const GuestHeapBlock &block : m_guestHeapBlocks)
++    {
++        if (block.free)
++        {
++            continue;
++        }
++
++        const uint64_t blockStart = block.addr;
++        const uint64_t blockEnd = static_cast<uint64_t>(block.addr) + static_cast<uint64_t>(block.size);
++        if (reqStart < blockEnd && reqEnd > blockStart)
++        {
++            return true;
++        }
++    }
++
++    return false;
 +}
 +
 +void PS2Runtime::updateCallbackStackDiagLocked(uint32_t top)
@@ -1762,9 +1791,12 @@ index e60e0ba..a91dee0 100644
 +    }
 +}
 +
-+void PS2Runtime::observeGuestHeapAllocDiagLocked(uint32_t alignedAddr, uint32_t allocSize, uint64_t allocEnd)
++void PS2Runtime::observeGuestHeapAllocDiagLocked(uint32_t alignedAddr, uint32_t allocSize, uint64_t allocEnd, bool countAllocation)
 +{
-+    m_diagAllocCount.fetch_add(1u, std::memory_order_relaxed);
++    if (countAllocation)
++    {
++        m_diagAllocCount.fetch_add(1u, std::memory_order_relaxed);
++    }
 +    const uint32_t newMax = static_cast<uint32_t>(allocEnd);
 +    uint32_t prevMax = m_diagMaxAllocEnd.load(std::memory_order_relaxed);
 +    while (newMax > prevMax && !m_diagMaxAllocEnd.compare_exchange_weak(prevMax, newMax, std::memory_order_relaxed))
@@ -1794,7 +1826,7 @@ index e60e0ba..a91dee0 100644
  void PS2Runtime::resetGuestHeapLocked(uint32_t guestBase, uint32_t guestLimit)
  {
      uint32_t base = alignGuestHeapValue(clampGuestHeapBase(guestBase), kGuestHeapDefaultAlignment);
-@@ -1831,6 +2348,30 @@ uint32_t PS2Runtime::allocateGuestBlockLocked(uint32_t size, uint32_t alignment)
+@@ -1831,6 +2379,30 @@ uint32_t PS2Runtime::allocateGuestBlockLocked(uint32_t size, uint32_t alignment)
              continue;
          }
  
@@ -1825,11 +1857,11 @@ index e60e0ba..a91dee0 100644
          const uint32_t prefixSize = static_cast<uint32_t>(alignedStart - blockStart);
          const uint32_t suffixSize = static_cast<uint32_t>(blockEnd - allocEnd);
  
-@@ -1852,9 +2393,11 @@ uint32_t PS2Runtime::allocateGuestBlockLocked(uint32_t size, uint32_t alignment)
+@@ -1852,9 +2424,11 @@ uint32_t PS2Runtime::allocateGuestBlockLocked(uint32_t size, uint32_t alignment)
                                   replacement.end());
  
          m_guestHeapEnd = std::max(m_guestHeapEnd, static_cast<uint32_t>(allocEnd));
-+        observeGuestHeapAllocDiagLocked(alignedAddr, allocSize, allocEnd);
++        observeGuestHeapAllocDiagLocked(alignedAddr, allocSize, allocEnd, true);
          return alignedAddr;
      }
  
@@ -1837,7 +1869,7 @@ index e60e0ba..a91dee0 100644
      return 0u;
  }
  
-@@ -1909,7 +2452,14 @@ uint32_t PS2Runtime::guestMalloc(uint32_t size, uint32_t alignment)
+@@ -1909,7 +2483,14 @@ uint32_t PS2Runtime::guestMalloc(uint32_t size, uint32_t alignment)
  {
      std::lock_guard<std::mutex> lock(m_guestHeapMutex);
      ensureGuestHeapInitializedLocked();
@@ -1853,7 +1885,94 @@ index e60e0ba..a91dee0 100644
  }
  
  uint32_t PS2Runtime::guestCalloc(uint32_t count, uint32_t size, uint32_t alignment)
-@@ -2095,16 +2645,61 @@ uint32_t PS2Runtime::reserveAsyncCallbackStack(uint32_t size, uint32_t alignment
+@@ -1997,19 +2578,66 @@ uint32_t PS2Runtime::guestRealloc(uint32_t guestAddr, uint32_t newSize, uint32_t
+                                       static_cast<uint64_t>(next.size);
+             if (combined >= requestedSize)
+             {
+-                const uint32_t extraNeeded = requestedSize - m_guestHeapBlocks[blockIndex].size;
+-                m_guestHeapBlocks[blockIndex].size = requestedSize;
+-                if (next.size == extraNeeded)
++                const uint64_t extendedEnd64 = static_cast<uint64_t>(oldAddr) + static_cast<uint64_t>(requestedSize);
++                const uint32_t extendedEnd = static_cast<uint32_t>(extendedEnd64);
++                const uint32_t diagCallbackTop = m_diagCallbackTop.load(std::memory_order_relaxed);
++
++                if (extendedEnd64 > static_cast<uint64_t>(diagCallbackTop))
+                 {
+-                    m_guestHeapBlocks.erase(m_guestHeapBlocks.begin() + static_cast<std::ptrdiff_t>(blockIndex + 1u));
++                    const uint32_t hits = m_diagGuardHits.fetch_add(1u, std::memory_order_relaxed) + 1u;
++                    const bool guard = guestHeapCallbackGuardEnabled();
++                    if (ps2_log::callback_stack_diag_enabled() && hits <= 128u)
++                    {
++                        std::cerr << "[r010:realloc-guard] reason=callbackTop addr=0x" << std::hex << oldAddr
++                                  << " size=0x" << requestedSize
++                                  << " extendedEnd=0x" << extendedEnd
++                                  << " callbackTop=0x" << diagCallbackTop
++                                  << " floor=0x" << m_asyncCallbackStackFloor
++                                  << " hits=" << std::dec << hits
++                                  << " action=" << (guard ? "skip" : "allow") << std::endl;
++                    }
++                    if (guard)
++                    {
++                        m_diagGuardSkips.fetch_add(1u, std::memory_order_relaxed);
++                    }
++                    else
++                    {
++                        const uint32_t extraNeeded = requestedSize - oldSize;
++                        m_guestHeapBlocks[blockIndex].size = requestedSize;
++                        if (next.size == extraNeeded)
++                        {
++                            m_guestHeapBlocks.erase(m_guestHeapBlocks.begin() + static_cast<std::ptrdiff_t>(blockIndex + 1u));
++                        }
++                        else
++                        {
++                            next.addr += extraNeeded;
++                            next.size -= extraNeeded;
++                        }
++                        m_guestHeapEnd = std::max(m_guestHeapEnd, extendedEnd);
++                        observeGuestHeapAllocDiagLocked(oldAddr, requestedSize, extendedEnd64, false);
++                        return oldAddr;
++                    }
+                 }
+                 else
+                 {
+-                    next.addr += extraNeeded;
+-                    next.size -= extraNeeded;
++                    const uint32_t extraNeeded = requestedSize - oldSize;
++                    m_guestHeapBlocks[blockIndex].size = requestedSize;
++                    if (next.size == extraNeeded)
++                    {
++                        m_guestHeapBlocks.erase(m_guestHeapBlocks.begin() + static_cast<std::ptrdiff_t>(blockIndex + 1u));
++                    }
++                    else
++                    {
++                        next.addr += extraNeeded;
++                        next.size -= extraNeeded;
++                    }
++                    m_guestHeapEnd = std::max(m_guestHeapEnd, extendedEnd);
++                    if (extendedEnd64 > oldAddr + static_cast<uint64_t>(oldSize))
++                    {
++                        observeGuestHeapAllocDiagLocked(oldAddr, requestedSize, extendedEnd64, false);
++                    }
++                    return oldAddr;
+                 }
+-                m_guestHeapEnd = std::max(m_guestHeapEnd, oldAddr + requestedSize);
+-                return oldAddr;
+             }
+         }
+     }
+@@ -2078,7 +2706,10 @@ uint32_t PS2Runtime::reserveAsyncCallbackStack(uint32_t size, uint32_t alignment
+         return 0u;
+     }
+ 
+-    std::lock_guard<std::mutex> lock(m_asyncCallbackStackMutex);
++    std::lock_guard<std::mutex> heapLock(m_guestHeapMutex);
++    std::lock_guard<std::mutex> stackLock(m_asyncCallbackStackMutex);
++    ensureGuestHeapInitializedLocked();
++
+     uint32_t top = m_asyncCallbackStackTop;
+     if (top > PS2_RAM_SIZE)
+     {
+@@ -2095,17 +2726,87 @@ uint32_t PS2Runtime::reserveAsyncCallbackStack(uint32_t size, uint32_t alignment
      base &= ~(normalizedAlignment - 1u);
      if (base < m_asyncCallbackStackFloor || base >= top)
      {
@@ -1870,6 +1989,27 @@ index e60e0ba..a91dee0 100644
 +                          << " floor=0x" << m_asyncCallbackStackFloor
 +                          << std::dec << std::endl;
 +                ++s_reserveFailLogCount;
++            }
++        }
++        return 0u;
++    }
++
++    if (asyncCallbackStackOverlapsHeapBlocksLocked(base, top))
++    {
++        if (ps2_log::callback_stack_diag_enabled())
++        {
++            static uint32_t s_reserveOverlapLogCount = 0u;
++            if (s_reserveOverlapLogCount < 128u)
++            {
++                std::cerr << "[callback-stack:reserve-fail] reason=heap-overlap size=0x" << std::hex << size
++                          << " allocSize=0x" << allocSize
++                          << " alignment=0x" << normalizedAlignment
++                          << " top=0x" << top
++                          << " base=0x" << base
++                          << " floor=0x" << m_asyncCallbackStackFloor
++                          << " maxAllocEnd=0x" << m_diagMaxAllocEnd.load(std::memory_order_relaxed)
++                          << std::dec << std::endl;
++                ++s_reserveOverlapLogCount;
 +            }
 +        }
          return 0u;
@@ -1898,7 +2038,12 @@ index e60e0ba..a91dee0 100644
  
  void PS2Runtime::excludeAsyncCallbackStackRange(uint32_t base, uint32_t end)
  {
-     std::lock_guard<std::mutex> lock(m_asyncCallbackStackMutex);
+-    std::lock_guard<std::mutex> lock(m_asyncCallbackStackMutex);
+-    if (end <= m_asyncCallbackStackFloor || base >= m_asyncCallbackStackTop)
++    std::lock_guard<std::mutex> heapLock(m_guestHeapMutex);
++    std::lock_guard<std::mutex> stackLock(m_asyncCallbackStackMutex);
++    ensureGuestHeapInitializedLocked();
++
 +    if (ps2_log::callback_stack_diag_enabled())
 +    {
 +        static uint32_t s_excludeLogCount = 0u;
@@ -1912,13 +2057,44 @@ index e60e0ba..a91dee0 100644
 +            ++s_excludeLogCount;
 +        }
 +    }
-     if (end <= m_asyncCallbackStackFloor || base >= m_asyncCallbackStackTop)
++    const uint32_t oldTop = m_asyncCallbackStackTop;
++    if (end <= m_asyncCallbackStackFloor || base >= oldTop)
      {
          return;
-@@ -2117,6 +2712,53 @@ void PS2Runtime::excludeAsyncCallbackStackRange(uint32_t base, uint32_t end)
+     }
+@@ -2116,7 +2817,81 @@ void PS2Runtime::excludeAsyncCallbackStackRange(uint32_t base, uint32_t end)
+                   << std::dec << "; callbacks may corrupt it" << std::endl;
          return;
      }
-     m_asyncCallbackStackTop = base & ~(kGuestHeapDefaultAlignment - 1u);
+-    m_asyncCallbackStackTop = base & ~(kGuestHeapDefaultAlignment - 1u);
++
++    const uint32_t candidateTop = base & ~(kGuestHeapDefaultAlignment - 1u);
++    if (candidateTop >= oldTop || candidateTop < m_asyncCallbackStackFloor)
++    {
++        return;
++    }
++
++    if (asyncCallbackStackOverlapsHeapBlocksLocked(candidateTop, oldTop))
++    {
++        if (ps2_log::callback_stack_diag_enabled())
++        {
++            static uint32_t s_excludeOverlapLogCount = 0u;
++            if (s_excludeOverlapLogCount < 128u)
++            {
++                std::cerr << "[callback-stack:exclude-reject] reason=heap-overlap base=0x" << std::hex << base
++                          << " end=0x" << end
++                          << " newTop=0x" << candidateTop
++                          << " oldTop=0x" << oldTop
++                          << " floor=0x" << m_asyncCallbackStackFloor
++                          << " maxAllocEnd=0x" << m_diagMaxAllocEnd.load(std::memory_order_relaxed)
++                          << std::dec << std::endl;
++                ++s_excludeOverlapLogCount;
++            }
++        }
++        return;
++    }
++
++    m_asyncCallbackStackTop = candidateTop;
 +    updateCallbackStackDiagLocked(m_asyncCallbackStackTop);
 +    if (ps2_log::callback_stack_diag_enabled())
 +    {
@@ -1969,7 +2145,7 @@ index e60e0ba..a91dee0 100644
  }
  
  uint8_t PS2Runtime::Load8(uint8_t *rdram, R5900Context *ctx, uint32_t vaddr)
-@@ -2534,8 +3176,91 @@ void PS2Runtime::run()
+@@ -2534,8 +3309,91 @@ void PS2Runtime::run()
                                                 << " dma=" << curDma
                                                 << " gif=" << curGif
                                                 << " gsw=" << curGs
