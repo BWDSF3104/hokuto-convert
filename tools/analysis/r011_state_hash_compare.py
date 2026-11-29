@@ -16,22 +16,30 @@ LINE_RE = re.compile(
     r"\[r011:state-hash\] vblank=(\d+) eeCycle=(\d+) heapEnd=0x([0-9a-fA-F]+) "
     r"ram=0x([0-9a-fA-F]+) ctx=0x([0-9a-fA-F]+) sched=0x([0-9a-fA-F]+)"
 )
+PARTS_RE = re.compile(r"\[r011:state-parts\] vblank=(\d+) (.*)$")
+HEX_FIELD_RE = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)=0x([0-9a-fA-F]+)")
 
 
 def load(path: Path):
     out = {}
     for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
         m = LINE_RE.search(line)
-        if not m:
+        if m:
+            vb = int(m.group(1))
+            entry = out.setdefault(vb, {})
+            entry["eeCycle"] = int(m.group(2))
+            entry["heapEnd"] = m.group(3).lower()
+            entry["ram"] = m.group(4).lower()
+            entry["ctx"] = m.group(5).lower()
+            entry["sched"] = m.group(6).lower()
             continue
-        vb = int(m.group(1))
-        out[vb] = {
-            "eeCycle": int(m.group(2)),
-            "heapEnd": m.group(3).lower(),
-            "ram": m.group(4).lower(),
-            "ctx": m.group(5).lower(),
-            "sched": m.group(6).lower(),
-        }
+
+        m = PARTS_RE.search(line)
+        if m:
+            vb = int(m.group(1))
+            entry = out.setdefault(vb, {})
+            for name, value in HEX_FIELD_RE.findall(m.group(2)):
+                entry[f"parts_{name.lower()}"] = value.lower()
     return out
 
 
@@ -47,25 +55,57 @@ def main():
     if not common:
         raise SystemExit("no shared vblank samples (run 間に対比可能な出力なし)")
 
-    fields = ["eeCycle", "heapEnd", "ram", "ctx", "sched"]
     first = {}
+    identical = set()
     for vb in sorted(common):
-        base = {f: [runs[n][vb][f] for n in runs].count(runs[list(runs)[0]][vb][f]) == len(runs) for f in fields}
+        candidates = set()
+        for data in runs.values():
+            candidates.update(data[vb].keys())
+        fields = sorted(f for f in candidates if all(f in data[vb] for data in runs.values()))
         for f in fields:
-            if not base[f] and f not in first:
+            values = [data[vb][f] for data in runs.values()]
+            if len(set(values)) == 1:
+                identical.add(f)
+            elif f not in first:
                 first[f] = vb
 
-    identical = [f for f in fields if f not in first]
+    identical = sorted(identical - set(first))
     print(f"identical_fields={identical}")
     for f, vb in sorted(first.items(), key=lambda kv: kv[1]):
-        values = {n: runs[n][vb][f] for n in runs}
+        values = {name: data[vb][f] for name, data in runs.items()}
         print(f"FIRST_DIFF field={f} vblank={vb} values={values}")
         if f == "eeCycle":
             print("  解釈: scheduler cycle 自体が run 間でズレている（実行順/host 依存の分岐地点）")
-        if f == "ram":
+        if f in ("ram", "parts_ram"):
             print("  解釈: guest RAM 内容が分岐している（guest 状態そのものの非決定）")
+        if f == "ctx":
+            print("  解釈: 旧 format の low32 PC/GPR 状態が分岐している")
         if f == "sched":
-            print("  解釈: kernel 構造（thread/sema/evflag）が分岐している")
+            print("  解釈: 旧 format の raw kernel snapshot が分岐している")
+        if f == "parts_cpu":
+            print("  解釈: CPU full context が分岐している")
+        if f == "parts_gpr128":
+            print("  解釈: 128-bit GPR 状態が分岐している")
+        if f == "parts_cop0":
+            print("  解釈: COP0 状態が分岐している")
+        if f == "parts_cop1":
+            print("  解釈: COP1/FPU 状態が分岐している")
+        if f == "parts_cop2":
+            print("  解釈: COP2 register が分岐している")
+        if f == "parts_vu0":
+            print("  解釈: VU0 macro-mode 状態が分岐している")
+        if f == "parts_delay":
+            print("  解釈: delay slot / branch_pc 状態が分岐している")
+        if f == "parts_sched":
+            print("  解釈: scheduler core/thread/sema/evflag/alarm が分岐している")
+        if f == "parts_ready":
+            print("  解釈: ready queue の priority/size/thread id 列が分岐している")
+        if f == "parts_pending":
+            print("  解釈: pending invocation queue が分岐している")
+        if f == "parts_alarm":
+            print("  解釈: alarm registry が分岐している")
+        if f == "parts_deadline":
+            print("  解釈: scheduler deadline/event queue が分岐している")
 
     print(f"verdict={'DETERMINISTIC' if not first else 'NON_DETERMINISTIC'} fields_first_diff={first}")
 
