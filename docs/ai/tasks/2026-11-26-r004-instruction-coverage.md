@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中
+**Status**: 進行中（0x23f6f0 candidate静的解析済み、AV原因未確定）
 **Date**: 2026-11-26
-**Next Action**: diag61 0x23f6f0 candidate初期停止とdiag62 revert run107通過確認済み → 0x23f6f0 registration crash原因静的解析（generated sub_0023F5D0_0x23f5d0 range）→ tracked candidate維持/revert判断
+**Next Action**: PDB付きRelease buildとProbe A/Bでinitialize/loadELF/run段階を特定 → generated/register分離A/B
 
 ## 意図 / 背景
 

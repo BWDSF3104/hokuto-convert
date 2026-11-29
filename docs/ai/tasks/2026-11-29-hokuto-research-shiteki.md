@@ -1,0 +1,1010 @@
+**Status**: 進行中（R010 guard0_diag再実行中）
+**Next Action**: R010 test/regression確定 → PDB付きRelease buildとProbe A/B → R004 A/B → R011 canonical hash
+**Date**: 2026-11-29
+**Origin**: remote received
+**Source**: 2026-11-29-hokuto-research-shiteki.md
+**Received**: 2026-11-29
+
+長期タスク指示：PS2Recomp移植プロジェクトのクラッシュ原因特定・R010修正・R004 dispatch改善・R011決定性調査・性能改善
+
+0. 全体目的と優先順位
+
+現在の実験ブランチ "experiment/r010-callback-stack-isolation" において、PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』のWindowsネイティブ実行環境を安定させ、タイトル画面からゲーム本編へ進行できる状態を目指す。
+
+現状は、PS2Recompによる静的再コンパイル、runnerの起動、PS2ランタイムの初期化、一定のゲーム処理進行までは実現しているが、動的ディスパッチの未解決、起動時アクセス違反、決定性の不足などが残っている。
+
+今回から、クラッシュ調査の方法を変更する。
+
+これまでのようにcandidateを登録して長時間runnerを実行し、ログの最後のPCを見て推測するだけではなく、Windowsの例外情報・クラッシュダンプ・起動フェーズごとの実行記録を取得し、実際に落ちた命令と呼び出し経路を確認する。
+
+優先順位
+
+優先度| 対象| 目的
+P0| クラッシュ調査基盤| アクセス違反の例外アドレス・スタックを取得
+P0| 起動フェーズ切り分け| initialize / loadELF / runのどこで落ちるか確定
+P0| R010| 進行中のheap guardテストを完了し、安全性を確認
+P1| R004| "0x23f6f0" candidateの因果関係を隔離実験で確定
+P1| R011| state hashの不足を修正し、非決定性の発生源を特定
+P2| 性能改善| 大幅な変更を避け、runtimeのホットスポットを改善
+P2| その他の監査| stub誤分類、path問題、診断負荷、ドキュメント不整合等
+
+実行中のビルド・テスト・runnerは保護すること。R010のテストを不必要に停止せず、クラッシュ調査は独立したbuild directoryとログを使って並行準備する。
+
+一つの作業の完了待ちだけで全体作業を止めない。安全に独立実施できる作業はまとめて進める。
+
+---
+
+1. 作業開始時の状態確認
+
+最初に、実際のローカル環境とGitHubの状態を確認する。
+
+- Gitブランチ・HEAD・最新commit
+- tracked working treeの変更
+- scratch vendorとtracked snapshotの差分
+- 現在の生成コード・register tableの内容
+- 実行中のビルド・runner・unit testプロセス
+- 既存の実行ファイル・ログ・statusファイル
+- 各成果物の生成時刻とSHA-256
+- 実際にビルドに使用したソースと設定
+
+GitHub上の記録とローカル環境の実態を混同しないこと。
+
+特に、ローカルでR004の"0x23f6f0"登録を戻した状態と、GitHub上のcommit履歴を区別する。現在のHEADの内容を実際に確認してから実験基準を決める。
+
+既存成果物を上書きしない。ビルド・runnerの実行中プロセスを理由なく停止・再起動しない。
+
+---
+
+2. 最優先：Windowsアクセス違反の直接調査
+
+2.1 現状と問題
+
+過去の実験記録では次の結果になっている。
+
+実験| "0x23f6f0" candidate| 結果
+run105| 登録あり| "0xC0000005"
+run106| 登録あり| "0xC0000005"
+run107| 登録なし| "exit:0"
+
+run105・106のログは約490バイトで、末尾には以下の警告が残っている。
+
+"WARNING: GLFW: Failed to determine Monitor to center Window"
+
+ただし、このGLFW警告はアクセス違反の発生地点を示すものではない。
+
+これまでのログでは、以下が取得できていない。
+
+- Exception address
+- Fault address
+- Faulting module
+- Faulting thread
+- Call stack
+- CPU register state
+- 例外が発生した初期化段階
+
+この情報を取得できなければ、candidate登録、generated code、runtime初期化、GLFW/raylib、Audio、GPUドライバ、heap破壊などを確実に区別できない。
+
+以後、クラッシュ原因の判断はログ末尾の警告や終了コードだけに依存しないこと。
+
+2.2 WERによるクラッシュダンプ取得
+
+Windows 10環境で、まずWindows Error Reporting（WER）のLocalDumps機能を用いて、"ps2EntryRunner.exe" のフルダンプを取得する。
+
+候補の保存先は次とする。
+
+"C:\HokutoCrashDumps"
+
+設定の例：
+
+$dump = "C:\HokutoCrashDumps"
+New-Item -ItemType Directory -Force -Path $dump | Out-Null
+
+$key = "HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\ps2EntryRunner.exe"
+New-Item -Path $key -Force | Out-Null
+
+New-ItemProperty -Path $key -Name DumpFolder -PropertyType ExpandString -Value $dump -Force
+New-ItemProperty -Path $key -Name DumpCount -PropertyType DWord -Value 10 -Force
+New-ItemProperty -Path $key -Name DumpType -PropertyType DWord -Value 2 -Force
+
+実施条件：
+
+- 既存のLocalDumps設定があれば、最初に内容を記録して保護する。
+- 既存設定を無断で上書きしない。
+- HKLM変更に管理者権限が必要な場合は、許可された手順で行う。
+- 権限不足の場合は無理に回避せず、必要な操作だけをユーザーへ提示する。
+- 実験終了後は追加した設定を整理し、既存設定を復元する。
+- ダンプファイルはリポジトリへ入れない。
+- メモリ内容を含むため、外部公開・pushしない。
+
+WERでダンプが得られない場合は、WinDbgからの直接起動・attachなど代替手段を調査する。
+
+2.3 ReleaseビルドにPDBを付ける
+
+クラッシュの再現性を保つため、Debugビルドへの単純切り替えは行わない。
+
+現在のRelease最適化を可能な限り維持したまま、デバッグシンボルを追加する。
+
+基本方針：
+
+設定| 方針
+"/O2"| 維持
+"/Ob2"| 維持
+"/Oi"| 維持
+"/GL"| 原則維持
+"/LTCG"| 原則維持
+"/Zi"| 追加
+"/DEBUG:FULL"| リンク時に追加
+"/MAP"| 追加を推奨
+"/OPT:REF"| 維持
+"/OPT:ICF"| 維持
+"/arch:AVX2"| 現行条件を維持
+"/GS-"| 最初の再現実験では変更しない
+
+実際のCMake targetとコンパイルコマンドを調べ、"ps2_runtime"、runner、生成コードを含む必要なオブジェクトにシンボル情報が付くようにする。
+
+特に、EXEだけでなく、クラッシュする可能性があるruntime・generated function側のPDB情報も確保する。
+
+ビルド設定の変更が元のクラッシュ再現性に影響しないことを確認する。PDB追加前後で差が出る場合は、その差を記録する。
+
+各実験の次の成果物を同一識別子で保存する。
+
+- EXE
+- PDB
+- MAP
+- ELF
+- source commit
+- build log
+- 実行ログ
+- SHA-256
+
+EXEとPDBが完全に対応するよう管理する。異なるビルドのPDBを混ぜない。
+
+2.4 WinDbgでの解析
+
+ダンプ取得後、WinDbgで最低限次を確認する。
+
+!analyze -v
+.exr -1
+.ecxr
+r
+kv
+lm
+
+必要に応じて次も確認する。
+
+!address <fault_address>
+u <exception_address-20>
+
+確認内容：
+
+1. ExceptionCode
+2. ExceptionAddress
+3. Access violationの読み取り・書き込み・実行の区別
+4. Faulting module
+5. Faulting thread
+6. Call stack
+7. 例外発生時のレジスタ
+8. 不正なアクセス先アドレス
+9. 関連する関数・メモリ領域
+
+可能なら、faulting instructionを逆アセンブルし、ソースコード・PDB・MAPと照合する。
+
+アクセス違反をC++例外の"catch(...)"で回復させる方針は採用しない。MSVCの通常のC++例外処理とSEHの違いを踏まえ、必要な例外情報を取得して原因を特定する。
+
+安易に"/EHa"へ変更し、アクセス違反後も実行を続けるような実装は行わない。
+
+2.5 ダンプ解析後の分類
+
+原因を次のカテゴリに分類する。
+
+- runner内部の登録テーブル・関数ポインタ
+- generated code
+- runtime初期化
+- GLFW / raylib / OpenGL
+- Audio関連
+- GPUドライバ
+- heap / stack / メモリ破壊
+- その他の依存DLL
+- 原因未確定
+
+原因未確定の場合は、確定した事実と推測を分けて記録し、次の検証を定める。
+
+---
+
+3. 起動フェーズ別probeの実装
+
+3.1 目的
+
+これまでのR004調査は、通常の長時間runner実行に依存していた。
+
+しかし今回のクラッシュは、ゲームの処理開始前に起きている可能性がある。
+
+そのため、ゲーム実行ループに入らずに初期化・ELFロードまでを確認できる短時間probeを作成する。
+
+3.2 現在の起動処理
+
+"main.cpp"では、概ね次の順序になっている。
+
+1. 実行ファイル引数・ELFパスの確定
+2. "PS2Runtime"生成
+3. "runtime.initialize()"
+4. "runtime.loadELF()"
+5. "[r004:diag] missing-stop-limit" の設定
+6. "runtime.run()"
+7. heap callback margin summary
+
+"runtime.initialize()"内部では次の処理が行われる。
+
+- "m_memory.initialize()"
+- "syncCoreSubsystems()"
+- "SetConfigFlags()"
+- "InitWindow()"
+- "InitAudioDevice()"
+- "SetTargetFPS()"
+- debug UI初期化
+
+"[r004:diag]"のログは"initialize()"と"loadELF()"の後に出力される。
+
+したがって、最後にGLFW警告が記録されたことだけでは、クラッシュがDISPLAY初期化より前か後かを判断できない。
+
+3.3 起動probeの種類
+
+以下を用意する。
+
+Probe A：Runtime initialization only
+
+"PS2Runtime"生成から"runtime.initialize()"完了までを実行する。
+
+"runtime.loadELF()"と"runtime.run()"は実行しない。
+
+目的：
+
+- PS2メモリ初期化
+- core subsystem binding
+- Window初期化
+- Audio初期化
+- Debug UI初期化
+
+これらの正常終了を確認する。
+
+Probe B：ELF loading only
+
+Probe Aに加えて"runtime.loadELF()"まで実行する。
+
+"runtime.run()"は実行しない。
+
+目的：
+
+- ELF header解析
+- PT_LOAD処理
+- ゲストメモリへのロード
+- ELF初期PCの設定
+- 関連する初期化処理
+
+のどこで異常が起きるかを調べる。
+
+Probe C：Guest execution
+
+Probe Bが成功してから実行する。
+
+通常のR004診断機能を使用し、未登録targetの検出とdispatch進行を観測する。
+
+通常実行への副作用を避けるため、probeは専用の起動引数または診断フラグで切り替えられるようにする。
+
+通常のrunner起動方法は維持する。
+
+probe終了時には既存runtimeの適切なshutdown処理を使用し、単純な強制終了でcleanupを省略しない。
+
+3.4 初期化段階の詳細ログ
+
+各処理の前後に即時flushされるログを追加する。
+
+例：
+
+[boot] enter=m_memory.initialize
+[boot] exit=m_memory.initialize
+
+[boot] enter=syncCoreSubsystems
+[boot] exit=syncCoreSubsystems
+
+[boot] enter=SetConfigFlags
+[boot] exit=SetConfigFlags
+
+[boot] enter=InitWindow
+[boot] exit=InitWindow
+
+[boot] enter=InitAudioDevice
+[boot] exit=InitAudioDevice
+
+[boot] enter=SetTargetFPS
+[boot] exit=SetTargetFPS
+
+[boot] enter=debugUiInitialize
+[boot] exit=debugUiInitialize
+
+[boot] enter=runtime.loadELF
+[boot] exit=runtime.loadELF
+
+[boot] enter=runtime.run
+
+ELFロード内部についても、program header・segment単位で必要な境界を記録する。
+
+可能なら以下も付加する。
+
+- timestamp
+- thread ID
+- stage ID
+- ELF segment番号
+- address range
+- 処理前後のメモリ範囲
+
+ログを大量に出しすぎない。クラッシュ箇所の判別に必要な境界に限定する。
+
+各probeの実行回数は複数回とし、再現性を確認する。
+
+---
+
+4. R004："0x23f6f0" candidateの因果関係を隔離検証
+
+4.1 現在までの確定事項
+
+記録されているcandidateは以下。
+
+- address："0x23f6f0"
+- 分類："REGISTER_BLOCK_ENTRY"
+- function range："0x23F5D0–0x23FDD0"
+- generated function："sub_0023F5D0_0x23f5d0"
+- 追加case："case 0x23f6f0u"
+- 追加label："label_23f6f0"
+- register slot："327098"
+- raw candidate audit：PASS
+- combined audit：PASS
+- tracked snapshot audit：PASS
+
+run105・106ではcandidate登録ありで起動時アクセス違反が発生した。
+
+run107はcandidate登録を戻した状態で終了コード0になった。
+
+ただし、run107でも"last_pc=0x23f6f0"だった。
+
+このため、次の点を厳守する。
+
+"last_pc=0x23f6f0"になっただけではcandidateの正常実行・通過とは判断しない。
+
+candidateなしのrun107でも同じPCが記録されているため、candidate登録によるdispatchと、単なる最後の未登録target報告を区別する。
+
+また、現在の静的検証でアドレス・範囲が妥当でも、runtimeでの実行が正しいことは別途証明する必要がある。
+
+4.2 A/B実験を生成コードと登録処理に分離する
+
+候補登録の有無だけではなく、generated codeとregister tableの影響を分離する。
+
+以下の構成で隔離ビルドを作成する。
+
+構成| generated case/label| register table| 目的
+A| なし| なし| baseline
+B1| あり| なし| generated function変更の影響
+B2| なし| あり| register table変更の影響
+B3| あり| あり| candidate全体の影響
+
+B1・B2では、まずProbe A/Bまでの起動・ロードを確認する。guest dispatchを実行する場合は、意図しないdispatchや未定義経路に入らないよう、実験の安全条件を確認する。
+
+B3では起動・ELFロードが成功した後に、初めてguest executionでcandidateへの実際の到達を確認する。
+
+実験形式
+
+A → B1 → A → B2 → A → B3 → A の順で実施する。
+
+各条件は少なくとも複数回実行し、結果にばらつきがある場合は再現性確認を行う。
+
+各構成の条件：
+
+- 同一の基準source commit
+- 同一のELF
+- 同一の起動引数
+- 同一の環境変数
+- 同一のcompiler/linker条件
+- 同一の依存ライブラリ
+- 同一のrunner設定
+
+candidate変更以外の差分を作らない。
+
+ビルドディレクトリは構成ごとに分離する。古いobject fileの使い回しや、異なる構成の生成物の混在を防ぐ。
+
+各構成について以下を保全する。
+
+- EXE hash
+- PDB hash
+- MAP hash
+- ELF hash
+- ソース差分
+- build log
+- boot probe log
+- dump
+- 実行結果
+
+4.3 candidateの実際のdispatch確認
+
+B3がProbe A/Bを通過した後、guest executionで以下を記録する。
+
+- candidate entryへのdispatch回数
+- candidate entryの実行記録
+- entry直後のPC
+- entry以降のPC遷移
+- GPR / SP / RAの必要な状態
+- branch delay slotの処理
+- その後の処理進行状況
+- run107との差
+
+dispatchされた事実だけで成功扱いしない。
+
+candidate entryから正しい命令列が実行され、処理が進行したことを確認する。
+
+4.4 クラッシュ原因の判定
+
+各構成の結果から次を切り分ける。
+
+- B1だけ失敗：generated function変更の影響を重点調査
+- B2だけ失敗：登録テーブル・関数ポインタ・初期化の影響を重点調査
+- B3だけ失敗：生成コードと登録処理の組み合わせを調査
+- すべて成功：過去のビルド差分・一時的要因・再現条件を調べる
+- Aも失敗：candidate以外の環境差・runner・依存ライブラリ等を調べる
+
+単発のAVだけでGitHub HEADのcandidate commitをrevertしない。
+
+クラッシュダンプ・再現性・ソース差分を基に判断する。
+
+---
+
+5. クラッシュ原因ごとの追加調査
+
+ダンプから原因が絞られた場合、次の方針を適用する。
+
+5.1 登録テーブル・関数ポインタ
+
+- tableの確保サイズ
+- index計算
+- slotの範囲
+- 重複登録
+- null / invalid function pointer
+- 型と呼び出し規約
+- 初期化順序
+- 同時アクセスの可能性
+- 登録先の関数が実際に存在するか
+
+を確認する。
+
+5.2 generated function
+
+- caseとlabelの配置
+- switch内の制御フロー
+- PCと命令境界
+- GPR初期状態
+- SP / RA
+- HI/LO
+- branch delay slot
+- 関数の呼び出し規約
+- 関数途中からのentryに必要な前提条件
+
+を確認する。
+
+静的なentry addressの妥当性だけでなく、runtime contextの整合性を検証する。
+
+5.3 GLFW / raylib / OpenGL / Audio
+
+ダンプのfaulting moduleとcall stackから該当する場合のみ調査する。
+
+最後のGLFW警告だけで原因扱いしない。
+
+"InitWindow"、OpenGL context生成、Audio device初期化などを段階的に調べる。
+
+5.4 heap / stack破壊
+
+heapやstackが疑われた場合は、R010と関連するかを確認する。
+
+必要なら別の診断用Release buildでMSVC AddressSanitizer等を検討する。
+
+ASanは別ビルドとし、通常のReleaseクラッシュ再現用実行ファイルを置き換えない。
+
+"/GS-"、"/Qspectre-"など既存設定を変更する実験は、元の再現条件を保全した上で別条件として扱う。
+
+PageHeap等もメモリ破壊が疑われた場合に限定して使う。
+
+---
+
+6. R010：heap guard unit testとtracked統合
+
+6.1 現在の報告状態
+
+前回の記録では以下。
+
+- "r010_heap_guard_diag63_tests"：build "exit:0"
+- executable：
+  "scratch\build\PS2Recomp\ps2xTest\Release\ps2x_tests.exe"
+- guard0 test：
+  name "r010_heap_guard_tests_guard0"
+  PID "16736"
+  log "scratch\r010_heap_guard_tests_guard0.log"
+  status "scratch\r010_heap_guard_tests_guard0.status"
+
+これは前回報告時点の状態である。最初に実際のプロセス・status・ログを確認し、既に終了していれば結果を確定する。
+
+"exit:0"だけでテスト成功と判断しない。実際のテスト件数・成功件数・失敗件数を確認する。
+
+6.2 guard0 / guard1
+
+guard0の結果を確認後、"PS2X_GUEST_HEAP_GUARD=1"でも同じテストを実行する。
+
+guard off/onそれぞれの条件とログを分離する。
+
+失敗した場合は、追加testの不備、runtime修正の不備、無関係な既存test失敗を区別する。
+
+6.3 必須テスト
+
+1. malloc後にcallback stackをreserve
+2. callback stack reserve後にmalloc
+3. reallocの隣接free blockへのin-place拡張
+4. callback topを下げた状態でのrealloc
+5. 境界完全一致
+6. 1アラインメント単位の重なり
+7. mallocとcallback stack reserveの並行実行
+8. guard off/on両方の動作
+9. "excludeAsyncCallbackStackRange" の同期
+10. mutexロック順序、デッドロック、再入可能性
+
+特に以下を確認する。
+
+- heap確保とcallback stack予約が互いの既存使用領域を考慮する。
+- reallocのin-place拡張で検査が漏れない。
+- check/reserve間のTOCTOUがない。
+- 失敗時にheap metadataやcallback stack topが破損しない。
+- watermark、minGap、guardHitsが正しい。
+- guard offでも計測と境界検出が正常。
+- guard onで重複を拒否・skipできる。
+- mutex順序が全経路で整合している。
+
+6.4 runner regression
+
+unit test完了後、diag63のexeでrunner regressionを実施する。
+
+run107と比較する項目：
+
+- exit code
+- last_pc
+- DISPLAY初期化
+- heapEnd
+- maxAllocEnd
+- callbackTop
+- minGap
+- allocFailCount
+- guardHits
+- guard mode
+
+run107の記録値：
+
+exit:0
+last_pc=0x23f6f0
+heapEnd=0x1fcb180
+callbackTop=0x1fd8000
+minGap=0x10e80
+allocFailCount=0
+guardHits=0
+guard=off
+
+比較のため、次の条件を必ず記録する。
+
+- executable SHA-256
+- ELF SHA-256
+- 起動引数
+- 環境変数
+- build conditions
+- log
+- 終了状態
+
+heap summaryの完全一致だけを合否条件にしない。実際の非重複、allocation failure、guard hits、minGap、既存runner動作への影響を総合評価する。
+
+6.5 tracked snapshotへの統合
+
+以下を満たした場合に限りscratch修正をtracked snapshotへ統合する。
+
+- guard0 PASS
+- guard1 PASS
+- 必須boundary tests PASS
+- runner regression PASS
+- mutex・並行実行の安全性に重大な問題なし
+- tracked差分レビュー完了
+
+統合後も通常buildとunit testを再実行する。
+
+scratchでのみ成功した内容をtracked反映済みと記録しない。
+
+---
+
+7. R011：state hashと決定性の改善
+
+7.1 現在の状況
+
+同一環境での反復実行において、RAM・CPU context・scheduler状態の早期発散が確認されている。
+
+また、"PS2X_GUEST_VIRTUAL_CLOCK"や"PS2X_SCHED_DETERMINISTIC"の導入だけでは決定性が回復していない。
+
+現時点ではNON_DETERMINISTICとして扱う。
+
+7.2 実装前監査
+
+実際の構造体と更新経路を確認する。
+
+対象：
+
+- "R5900Context"全フィールド
+- GPR全体
+- HI/LO、HI1/LO1、SA
+- COP0 / COP1 / COP2
+- FPU / VU0
+- LL/SC予約状態
+- "in_delay_slot"
+- "branch_pc"
+- EE thread状態
+- scheduler ready queue
+- pending invocation
+- deadline / event / alarm
+- semaphore / event flag
+- IOP
+- DMA / GIF / VIF / GS
+
+ソースに存在するフィールド・型・意味を確認してから実装する。
+
+7.3 canonical hash
+
+raw struct hashingを廃止し、明示的なfield-by-field hashingに移行する。
+
+- paddingを含めない
+- 未初期化領域を含めない
+- process固有pointerを直接含めない
+- host依存データを含めない
+- queueの要素と順序を含める
+- eventやdeadlineを正規化する
+- threadごとの状態を含める
+- 同一状態から同じcanonical representationを作る
+
+まずEE CPU contextとschedulerから実装する。
+
+その後、IOP / GS / DMA / VIF / VU等へ段階的に拡張する。
+
+7.4 snapshot整合性
+
+ハッシュ対象を取得する際、状態が他スレッドから同時変更されないことを確認する。
+
+CPUとschedulerのsnapshotが同じ論理時点を表すようにする。
+
+既存のthread ownership、mutex、safe pointを監査し、安易にmutexを追加してdeadlockを誘発しない。
+
+7.5 発散箇所の特定
+
+同一のexe、ELF、入力、環境変数で複数回実行する。
+
+以下を記録する。
+
+- 最初に発散したvblank / frame
+- 最初に異なるRAM region
+- 最初に異なるCPU register
+- 最初に異なるscheduler state
+- 最初に異なるqueue item / order
+- 発散直前PC
+- 発散直前の実行経路
+
+カテゴリ別hashとfirst-difference diagnosticsを用意する。
+
+state hashが一致したことだけで決定性達成としない。
+
+最終目標はSaveState/LoadStateとrollback再実行の一致である。
+
+---
+
+8. PS2Recomp生成物の性能改善
+
+8.1 方針
+
+ゲームコードや生成コードの大規模な書き換えを優先しない。
+
+現在のRelease設定ですでに有効になっている最適化を確認し、同じ効果の設定を重複追加しない。
+
+特に現在のPS2Recomp Release設定には、次のような最適化が含まれている。
+
+- "/O2"
+- "/Ob2"
+- "/Oi"
+- "/GL"
+- "/LTCG"
+- "/OPT:REF"
+- "/OPT:ICF"
+- "/arch:AVX2"
+- "/fp:fast"
+
+このため、単に最適化フラグを追加するだけで大きな改善が得られるとは考えない。
+
+既存設定・実際のcompiler command・targetへの適用状況を確認してから判断する。
+
+8.2 参考事例の確認
+
+PS2Recomp利用例のRecomp-Dominationでは、GS描画処理のブロック単位最適化やVU1 interpreterの処理単位最適化により、描画場面で約4割、タイトル画面で約6割の性能改善が報告されている。
+
+参考：
+"https://github.com/pedrohenrique505/Recomp-Domination"
+
+ただし、他タイトルの数値を本プロジェクトにそのまま適用できるとは限らない。
+
+実装方式・データ形式・GSメモリ配置・測定条件を調べ、本プロジェクトのコードに適用できるか評価する。
+
+8.3 現在のGS CPU backendを監査
+
+現行の"gs_cpu_backend.cpp"には既に次の最適化がある。
+
+- "classifyAlphaTest()"のinline化
+- "WriteSpanFor()"によるピクセル処理のbatch化
+- "DrawSprite()"のspan単位の処理
+- raster workerによる並列化
+- "ClearFramebufferNow()"の行単位・worker並列化
+- texture page cacheによる処理
+- 一部のSIMD処理
+
+既存機能を把握せずに、同じ最適化を再実装しない。
+
+特に、GSのPS2固有のVRAM swizzle、PSM、texture cache、alpha test、frame/depth mask等の意味論を壊さないこと。
+
+8.4 性能測定
+
+最初に診断有効・無効のcontrol buildを別々に用意する。
+
+"PS2X_ENABLE_AGRESSIVE_LOGS=OFF" を含め、実際に診断負荷を除外できる設定を確認する。
+
+同一ELF・同一条件で比較する。
+
+記録項目：
+
+- guest VPS
+- host FPS
+- EE処理時間
+- GS処理時間
+- IOP処理時間
+- GS raster時間
+- worker待機時間
+- primitive数
+- processed pixels
+- ログ量
+- CPU使用率
+
+診断出力を減らすために、ゲーム処理やDMA/GIF/VIF/framebuffer更新を省略しない。
+
+8.5 低リスクの性能実験
+
+次を優先して隔離実験する。
+
+1. "PS2X_GS_THREADS" の1、2、4、6、8等の設定比較
+2. GS raster workerのスケーリング確認
+3. "ClearFramebufferNow()"のpixel単位処理の改善余地
+4. "CopyFrameToHostRgba()"等のframe readback経路
+5. "DrawSprite()" / "DrawTriangle()"のspan処理
+6. VU1処理系のhotspot
+7. 生成EE関数のprofile結果
+
+現在のコードで既に存在するbatch化や並列処理を評価し、さらに改善できる箇所だけを変更する。
+
+"memcpy"による高速化は、GSメモリ配置が連続領域であることを確認した範囲だけに適用する。PS2のVRAM配置を無視して単純な連続コピーに置き換えない。
+
+全体へ無条件に高最適化を適用せず、profile結果に基づいてホットスポットに限定する。
+
+変更前後で描画結果・framebuffer・ゲーム進行が一致することを確認する。
+
+8.6 性能改善の採用基準
+
+- 同一環境・同一ELFで測定
+- 複数回の再現性
+- 実際のゲーム処理を省略していない
+- 画面・メモリ結果が一致
+- 診断負荷と実際の性能を分離
+- 性能向上が計測誤差を超えている
+
+効果のない最適化や、正確性を損なう最適化は採用しない。
+
+---
+
+9. 追加監査
+
+主作業を妨げない範囲で次を継続する。
+
+9.1 PS2Recomp analyzerのstub誤分類
+
+現行TOMLのstub 159件を確認する。
+
+各stubについて命令列、呼び出し元、引数・返り値の利用方法、host stub実装を照合する。
+
+分類：
+
+- 正当なライブラリstub
+- ゲーム固有処理の誤分類
+- 判定保留
+
+対象は"scePad2Read"、"scePad2GetButtonProfile"、"scePad2GetState"、"sceSDC"、"sceMcInit"等を含む。
+
+名前だけで判断しない。一括解除しない。隔離した生成環境で個別に比較する。
+
+9.2 診断用static counterのスレッド安全性
+
+runtime診断コードのstatic counterについて、実際の呼び出しスレッドを確認する。
+
+本当に複数スレッドから共有されるものだけをatomic化・thread local化・mutex保護する。
+
+全カウンタを機械的に変更しない。
+
+9.3 invalid "0xFF" path
+
+"CD.cpp"の"\\DATA\\HK_B.BIN;1"置換は暫定workaroundとして維持する。
+
+以下を調査する。
+
+- guest側path生成
+- 文字列終端
+- 文字コード
+- buffer内容
+- sprintf等のstub
+- "HK_I.IDX"等への影響
+
+根本原因を確定する前にworkaroundを削除しない。
+
+9.4 PS2Recomp scratch patchの再現性
+
+固定SHAのPS2Recompを基準に、scratch vendorとtracked snapshotを比較する。
+
+patchに含まれない変更、再生成手順、依存関係を一覧化する。
+
+クリーンな隔離cloneで再構築できることを確認する。
+
+稼働中のscratchを再構成・破壊しない。
+
+9.5 candidate ledgerとドキュメント
+
+candidateごとに次を区別する。
+
+- harvest済み
+- static audit PASS
+- generated code適用済み
+- register table登録済み
+- build済み
+- runtimeでdispatch確認済み
+- entry以降の処理通過確認済み
+
+単なる登録や静的auditをruntime成功扱いしない。
+
+---
+
+10. ドキュメント・Git管理
+
+作業の進展に合わせて以下を更新する。
+
+- "AGENTS.md"
+- "docs/ai/current-task.tsv"
+- "docs/ai/tasks/2026-11-28-hokuto-audit-remediation.md"
+- "docs/ai/tasks/2026-11-26-r004-instruction-coverage.md"
+- "docs/ai/reference/r004-dispatch-candidate-loop.md"
+- "docs/ai/reference/ps2recomp-scratch-environment.md"
+- R010・R011関連のreference
+- 必要なら"docs/ai/decisions/"
+
+特に以下の不一致を解消する。
+
+- AGENTS.mdに残るR004の古いblocker・run104状態
+- run105/106のcandidate登録ありのAV
+- run107のcandidate登録なしの終了コード0
+- local snapshotとGitHub HEADの差
+- diag63 buildとheap unit testの進捗
+- R010 scratchとtrackedの差
+- R011の決定性が未達成である事実
+
+記録では必ず以下を区別する。
+
+1. GitHub HEADに反映済み
+2. tracked working treeの未commit変更
+3. scratchだけで確認
+4. build成功
+5. unit test成功
+6. runner完了
+7. runtimeでの動作確認
+8. ゲーム内での動作確認
+9. 仮説
+10. 再現性のある確定事実
+
+ダンプや個人環境のパス、機密性のあるメモリ内容をGitHubへpushしない。
+
+commit前にdiffを確認する。無関係な変更を混在させない。upstreamのPS2Recompへpushしない。
+
+---
+
+11. 自律作業方針
+
+以下を厳守する。
+
+- 現在進行中のR010 unit testや既存runnerを理由なく停止しない。
+- クラッシュ調査は独立したbuild directory・ログ・実行ファイルで行う。
+- 既存成果物・baseline・ログを上書きしない。
+- 実験条件を記録し、再現可能にする。
+- 一つの作業の完了待ちだけで停止しない。
+- ビルド中は静的監査、ログ解析、テスト準備、ドキュメント整備を並行する。
+- 単独で安全に進められる実装・検証を細かくユーザー確認待ちにしない。
+- 一度に複数の原因候補を変更しない。
+- 原因が不明なまま大規模revertしない。
+- scratchでの成功をtracked統合済みと扱わない。
+- 既存の承認済み方針を再度質問しない。
+- 破壊的・不可逆・権限が必要な操作は安全性を確認し、必要な場合のみユーザーに判断を求める。
+
+長時間のrunnerを使う必要があるのは、実際のguest executionやR004の進行確認など、長時間実行が必要な段階に限定する。
+
+起動時クラッシュの調査はProbe A/Bとダンプ取得を優先し、不要な長時間runner実行を避ける。
+
+---
+
+12. 作業終了・次段階への移行条件
+
+クラッシュ調査
+
+- Release PDB付き再現環境が用意されている。
+- WERまたは代替手段でダンプが取得できる。
+- 例外コード・例外アドレス・fault address・module・thread・stackが確認できる。
+- initialize / loadELF / runのどの段階か判定できる。
+- candidateの変更による影響をA/Bで分離できる。
+- 原因が確定した場合は局所修正と回帰試験が完了している。
+
+原因が確定できない場合も、取得できた証拠と次の具体的な実験条件を残す。単なる推測で終わらせない。
+
+R010
+
+- guard0 PASS
+- guard1 PASS
+- 必須テストPASS
+- runner regression PASS
+- tracked統合可否の判断完了
+- 統合後のbuild・test完了
+
+R004
+
+- "0x23f6f0"の起動時クラッシュ原因を再現性のある形で整理
+- candidate登録の影響をgenerated codeとregister tableに分離
+- 実際のdispatchとentry以降の処理進行を確認
+- candidate維持・修正・撤回の判断根拠を記録
+
+R011
+
+- CPU contextとschedulerのcanonical hash実装
+- snapshot整合性の確認
+- 発散時点のfirst-difference取得
+- IOP / GS / DMA等への拡張計画と実施状況を明確化
+
+性能改善
+
+- 診断無効control buildとの比較
+- GS・EE・IOP等の負荷切り分け
+- 低リスクの改善案を隔離検証
+- 画面・メモリの正確性を維持した性能向上の確認
+
+最終報告
+
+以下を報告する。
+
+- クラッシュの再現条件と原因
+- ダンプ解析結果
+- PDB・probeの成果
+- R010のunit testとrunner regression結果
+- R010のtracked統合結果
+- R004 candidateのA/B実験結果
+- R011の決定性調査結果
+- 性能計測と改善結果
+- 変更ファイル・commit hash
+- push済み／未pushの区別
+- scratchに残る未統合変更
+- 次の優先作業
+
+すべてが完了していない場合も、完了事項と未完了事項を分離して報告する。
+
+最終目標は、runnerが終了コード0を返すだけではなく、PS2ゲームの処理を正しく再現し、タイトル画面からゲーム本編へ安定して進行できるWindows版を構築することである。
+
+クラッシュ・メモリ破壊・dispatch不整合・非決定性を曖昧なまま放置せず、実際の例外情報、ソースコード、再現実験に基づいて解決すること。
