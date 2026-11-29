@@ -1,6 +1,6 @@
 # KI-20261126-13: ps2EntryRunner で main thread が sub_001CDD40 の chain walk から抜けない
 
-**Status**: Open（heap 確保失敗の連鎖を dlmalloc 呼び出しまで特定済み。残る未確定は dlmalloc が `sys_alloc` 前に 0 を返す内部分岐と移植側 heap 上限 `0x1F00000` の寄与）
+**Status**: Resolved（run91 以降、record manager pool が生成され `sub_001CDD40` の無限循環は未観測。現行 blocker は R004 dispatch candidate loop 側へ移行）
 **Date**: 2026-11-26
 **Related**: `docs/ai/known-issues/KI-20261126-08-ps2entryrunner-return-target-zero.md`, `docs/ai/decisions/2026-11-26-r010-callback-stack-isolation-experiment.md`, `docs/ai/tasks/2026-11-26-r010-architecture-decision.md`, `docs/ai/tasks/2026-11-26-r006-asset-formats.md`
 

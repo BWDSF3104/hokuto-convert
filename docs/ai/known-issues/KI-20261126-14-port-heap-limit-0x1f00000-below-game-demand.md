@@ -1,6 +1,6 @@
 # KI-20261126-14: 移植側 heap 上限 `0x1F00000` がゲームの要求終端 `0x1FB1100` より小さい
 
-**Status**: Open（移植側の不一致は確定。R010 hang の直接トリガーかどうかは未確定）
+**Status**: Resolved for R010 heap blocker（移植側 heap end `0x2000000` / async callback stack floor `0x1F00000` で初期 24 MB 確保と record manager 生成は通過。ゲスト dlmalloc スタブ化 KI-20261127-15 は技術的残存問題として維持）
 
 ## 現象
 
