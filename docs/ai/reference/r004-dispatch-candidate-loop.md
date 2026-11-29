@@ -126,7 +126,11 @@ pwsh -NoProfile -File tools\analysis\r004\prepare_candidate_pdb_build.ps1 -Mode 
 - `0x24f680` は analyzer 上では `sub_0024F560_0x24f560` (`0x24f560-0x24f780`) の内部 entry。apply 済み形状は dense table slot `343454` と generated part_011 の `case 0x24f680u` / `label_24f680`。
 - candidate 候補は analyzer の関数先頭とは限らない。apply 時に register だけで generated switch case/label を欠くと default prologue や誤経路の可能性がある。逆に case/label だけあっても dense table が null なら scheduler は実行しない。
 - 次候補 apply 前は最低限、runtime missing-target の source/target/ra、dispatch 元命令、candidate target の case/label/range、および candidate 実行中に呼ぶ直接 callee の dense table 登録を確認する。
-- diagnostic 実測では candidate 実行前後で `$s1` 周辺の handler table pointer が `[$s1+0x68]=0x10001`、`[$s1+0x64]=0x10007` として観測された。handler slot 例: `0x24f680` は `0x10001+0x4` 側、`0x2394a0` は `0x10007+0xC` 側の dispatch target と整合する。ただし pointer 意味の確定は次回 runner の live object dump へ照合して行う。
+- diagnostic 実測では handler table pointer は candidate / object ごとに変わる。slot offset と flag bit は次で安定している:
+  - `0x23f6f0`: dispatch source `0x280dcc`, return `0x280dd4`, handler field `[$s1+0x68]+0x4`. B1/run log では `s1=0x1e51440`, `[$s1+0x68]=0xab085c`, `[$s1+0x64]=0xab0cac` が同じ object 側で観測される。
+  - `0x2394a0`: dispatch source `0x280e24`, return `0x280e2c`, handler field `[$s1+0x64]+0xC`. B3 log では `s1=0x1e51440`, `[$s1+0x64]=0xab0cac` が観測される。
+  - `0x24f680`: dispatch source `0x280dcc`, return `0x280dd4`, handler field `[$s1+0x68]+0x4`. diag67 log では `s1=0x1e5152c`, `[$s1+0x68]=0x10001`, `[$s1+0x64]=0x10007` が観測される。
+- ただし pointer 意味の確定は次回 runner の live object dump へ照合して行う。特に `[$s1+0x68]` と `[$s1+0x64]` が同一 object で handler table を指すのか、flag branch によって別 table を選択しているのかは runtime 確認が必要。
 
 ### 2) audit
 
