@@ -1020,3 +1020,5 @@ R011
 - PS2Recomp scratch patch を `tools/analysis/patches/ps2recomp-scratch-modifications.patch` へ同期。`patch_files=15`, `verify_probe applied_files=15`, `gap_files=0`。
 - PDB付きRelease probe準備用 script を `tools/analysis/crash/prepare_pdb_release_build.ps1` に追加。syntax check として vendor missing 分岐を実行し、configure 前終了を確認。実際の PDB build directory 作成は runner regression 完了後に行う。
 - R011 component hash 拡張方針を `docs/ai/decisions/2026-11-29-r011-state-hash-component-fields.md` に記録。
+- `scratch/vendor/PS2Recomp/ps2xRuntime/src/main.cpp` に `PS2X_BOOT_PROBE` による boot phase probe を追加。phase は `before-initialize` / `after-initialize` / `after-loadelf` / `before-run` / `after-run`、env 名と一致した phase で停止する。diag63 runner 実行済みプロセスには影響せず、次回の PDB probe build へ反映予定。
+- PDB付きRelease probe configure を `r010_pdb_probe_configure` として scratch build directory 別に開始済み。既存 diag63 runner の log/status はそのまま保護する。
