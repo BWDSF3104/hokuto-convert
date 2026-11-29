@@ -18,7 +18,7 @@ R004 で scheduler / dynamic dispatch が呼ぶ未登録 handler を、実行観
   - diag58 build / run101: `0x1e2ad0` 通過、次 `0x23a330`
   - diag59 build / run102: `0x23a330` 通過、次 `0x2472c0`
   - diag60 build / run103: `0x2472c0` 通過、次 `0x23f6f0`。
-  - diag60 run104 scheduler deterministic: 同じ `0x23f6f0` で停止。`0x23f6f0` apply 済み・diag61 build 完了（exe 56,471,040 bytes @09:04:35）。run105 baseline 実行中。
+  - diag60 run104 scheduler deterministic: 同じ `0x23f6f0` で停止。`0x23f6f0` apply 済み・diag61 build 完了（exe 56,471,040 bytes @09:04:35）。run105 / run106 は `InitWindow` 付近で `exit:-1073741819` で初期停止。`0x23f6f0` 通過未確認。
 - run96 完了確認（確定）:
   - `r004_gen_diag56_run96_batch.status`: `exit:0`
   - elapsed `13分4秒`、log `1,030,822` bytes @ 2026-11-29 05:52:49
@@ -45,7 +45,7 @@ R004 で scheduler / dynamic dispatch が呼ぶ未登録 handler を、実行観
   - generated `ps2_recompiled_functions_part_011.cpp`: `case 0x2472c0u: goto label_2472c0;` と `label_2472c0:` を追加
   - register: `g_ps2RecompiledFunctionTable[335022] = sub_002464A0_0x2464a0; // 0x2472c0`
   - raw audit PASS
-- run103 candidate（apply 済み・diag61 build 完了・run105 実行中）:
+- run103 candidate（apply 済み・diag61 build 完了・run105/106 初期停止で通過未確認）:
   - `0x23f6f0` `REGISTER_BLOCK_ENTRY` / function range `0x23F5D0-0x23FDD0` / `code_loc=True`
   - generated `ps2_recompiled_functions_part_010.cpp`: `case 0x23f6f0u: goto label_23f6f0;` と `label_23f6f0:` を追加
   - register: `g_ps2RecompiledFunctionTable[327098] = sub_0023F5D0_0x23f5d0; // 0x23f6f0`
@@ -67,7 +67,7 @@ R004 で scheduler / dynamic dispatch が呼ぶ未登録 handler を、実行観
 2. run103 baseline 完了確認済み（`0x2472c0` 通過、次候補 `0x23f6f0` harvest済み）
 3. run104 determinism 完了（同一 exe、`PS2X_SCHED_DETERMINISTIC=1`。同じ `0x23f6f0` で停止）
 4. run103 vs run104 state-hash compare 完了（NON_DETERMINISTIC。同一 env scheduler on 反復は未実施）
-5. `0x23f6f0` apply / audit / snapshot 完了。diag61 build 完了。run105 baseline 実行中
+5. `0x23f6f0` apply / audit / snapshot 完了。diag61 build 完了。run105 / run106 初期停止。次は `InitWindow` 初期停止の原因分離（candidate revert 実験と display/GPU 環境確認）
 ```
 
 ## 次アクション用コマンド
