@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（0x247150 apply 済み・run91 通過確認・次候補 0x1fff80 apply 済み・diag54 build exit:0）
+**Status**: 進行中
 **Date**: 2026-11-26
-**Next Action**: run92（r004_gen_diag54_run92_batch）完了確認 → r004_harvest_run_targets.py で次 blocker harvest → audit PASS → snapshot/commit → diag55 build
+**Next Action**: diag61 0x23f6f0 candidate初期停止とdiag62 revert run107通過確認済み → 0x23f6f0 registration crash原因静的解析（generated sub_0023F5D0_0x23f5d0 range）→ tracked candidate維持/revert判断
 
 ## 意図 / 背景
 

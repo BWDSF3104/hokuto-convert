@@ -1,5 +1,5 @@
 **Status**: 進行中
-**Next Action**: run107 revert baseline 完了確認 → 次 blocker harvest / 初期停止再現性確認 → candidate 起因か環境起因かを判定し tracked snapshot の 0x23f6f0 維持 or revert 判断
+**Next Action**: 追加監査P0-1 heap realloc/callback reserve境界隔離テスト設計・実装 / P0-2 state hash CPU scheduler対象拡張 / P1-4 診断無効control build / P1-7 0xFF path根本解析 / R004 0x23f6f0 crash原因静的解析
 **Date**: 2026-11-28
 **Origin**: remote received
 **Source**: 2026-11-28-hokuto-audit-remediation.md
@@ -27,7 +27,7 @@ P0：優先して確認する問題
 確認された問題：
 
 - tracked sourceでは "kGuestHeapHardLimit = 0x02000000"、"kAsyncCallbackStackFloorLimit = 0x01F00000" と分離されている。
-- "allocateGuestBlockLocked()" の現行tracked sourceでは、heap確保時にcallback stackの現在位置 "m_asyncCallbackStackTop" との衝突を防ぐ検査が確認できない。
+- 当初の指摘時点では "allocateGuestBlockLocked()" の heap確保時に callback stack との衝突を防ぐ検査が確認できないとされた。現在の tracked source 照合では検出専用 guard が存在するが、realloc / callback stack 予約経路に迂回が残る（下記「P0-追加1」参照）。
 - 一方、R010のdecision資料には "allocEnd > callbackTop" によるguardが存在するとの記録がある。
 
 対応要求：
@@ -404,6 +404,54 @@ verdict=NON_DETERMINISTIC
 - 現時点の実験結論: `PS2X_GUEST_VIRTUAL_CLOCK=1` だけでは决定論性を回復しない。壁時計由来 guest 可視値だけでなく、`EeScheduler` の host clock pacing / late-vblank 再アンカー、host static 初期化順序、I/O 状態など他の非决定要因が残っている可能性が強い。次実験として `PS2X_SCHED_DETERMINISTIC=1` を scratch vendor `EeScheduler.cpp` に追加した。due deadline を EE cycle だけ選択、late-vblank 再アンカーを host `now` 依存から分離、`waitForEvent` を cycle-based へ分離する。まだ diag60 build 実行中で実測未検証。R004 側は `0x1e2ad0` apply / audit / snapshot / patch sync まで完了し、diag58 build 完了（exit:0 / 1分30秒 / exe 56,467,456 bytes @07:07:20）。run101 baseline 完了: `exit:0` / 12分30秒 / log 1,025,625 bytes @07:20:20 / `last_pc=0x23a330` / heap summary 同一。次 candidate `0x23a330` apply / audit / snapshot / patch sync 完了。diag59 build 完了: `exit:0` / exe 56,468,992 bytes @07:24:25。run102 baseline 完了: `exit:0` / 14分37秒 / log 1,042,719 bytes @07:45:12 / `last_pc=0x2472c0` / heap summary 同一。次 candidate `0x2472c0` apply / audit / snapshot / patch sync 完了。scheduler host-clock 固定 env `PS2X_SCHED_DETERMINISTIC` を scratch vendor `EeScheduler.cpp` に追加し snapshot / patch へ反映。diag60 build 完了: `exit:0` / exe 56,470,528 bytes @07:49:25。run103 baseline 完了: `exit:0` / 15分47秒 / log 1,059,073 bytes @08:19:18 / `last_pc=0x23f6f0` / heap summary 同一。run103 candidate: `0x23f6f0` `REGISTER_BLOCK_ENTRY` / range `0x23F5D0-0x23FDD0` / `code_loc=True`。apply 済み: generated part_010 `case 0x23f6f0u` / `label_23f6f0`、register slot `327098`、symbol `sub_0023F5D0_0x23f5d0`。raw audit PASS、combined `r004_candidates_diag49_60_applied.txt` 87件 PASS、tracked snapshot audit PASS。run104 scheduler deterministic 完了: `exit:0` / log 1,016,281 bytes @08:32:36 / `tick=6360` / `last_pc=0x23f6f0` / heap summary 同一。run103 vs run104 state-hash compare: hashes 126/124、common 124、identical field `heapEnd` のみ、`ram` / `ctx` / `sched` vblank100分歧、`eeCycle` vblank2400分歧、verdict NON_DETERMINISTIC。diag61 build 完了: `exit:0` / exe 56,471,040 bytes @09:04:35。run105 baseline 失敗: status `exit:-1073741819` / log 490 bytes @09:29:48 / tail `WARNING: GLFW: Failed to determine Monitor to center Window` before `[r004:diag] missing-stop-limit=1` / heap summary 無 / harvest candidate_count=0。run106 retry 同一 failure: status `exit:-1073741819` / log 490 bytes @10:01:57。`0x23f6f0` 通過未確認。`InitWindow` 付近の初期化 access violation が candidate起因か環境(display/GPU)起因か未分離。diag62 revert-diag61 build 完了: `exit:0` / exe 56,470,528 bytes @10:08:27（scratch vendor だけで `0x23f6f0` revert）。run107 revert baseline 実行中: status `running` @10:13:38 / log 960,518 bytes @10:20:58、初期停止未再現。
 - run97 harvest 次 candidate: `0x1e2ad0` `REGISTER_BLOCK_ENTRY` / generated `ps2_recompiled_functions_part_007.cpp` / function range `0x1E20C0-0x1E2D80` / register slot 想定 `232114`（`sub_001E20C0_0x1e20c0`）。まだ apply していない。反復决定論比較が end するまで vendor 編集を保留し、次 candidate apply はその後の diag58 build へ回す。
 - 運用上の発見（item 10 系）: `snapshot_runner_sources.py` は `runner_config\harvest` を rmtree して `scratch\` の `r004_candidates_diag*.txt` を再コピーする。candidate file を `runner_config\harvest` へ直接書いていた運用は snapshot で消えるため、harvest 出力先を `scratch\` 正へ変更（手順正典 §1・§2・Applied candidate 分離へ反映）。あわせて apply 後に harvest を再生成すると verdict が `ALREADY_REGISTERED` になり ledger から欠落する挙動を確認し、ledger は apply 前生成が正とする規則を記録した。
+
+- diag61 candidate-registered run105/106 failure vs diag62 candidate-reverted run107 comparison: diag62 run107 `exit:0` / 12分33秒 / log `1,026,765` bytes @10:26:11 / `last_pc=0x23f6f0` / heap summary 同一。run107 harvest: `0x23f6f0` `REGISTER_BLOCK_ENTRY` / registered=False。candidate登録と初期access violationの相関は強いが、failure logが `[r004:diag]` 以前で終わるため初期停止地点の正確な原因は未確定。local tracked snapshotは診断として revert 済みだが、GitHub HEADの candidate commitはまだ revert していない。断定は追加の静的解析または隔離再実験まで保留する。
+
+## 追加監査指摘（2026-11-29・ソース照合）
+
+### P0-追加1: heap / callback stack 境界検査の迂回
+
+- 現行 tracked source `runner_sources/vendor_runtime/ps2xRuntime/src/lib/ps2_runtime.cpp` で次を確認。
+  - `allocateGuestBlockLocked()` は `m_diagCallbackTop.load()` を読み、`allocEnd > callbackTop` で guard hit を記録し、`PS2X_GUEST_HEAP_GUARD=1` で skip する。既定は observe-only。
+  - `guestRealloc()` の隣接 free block 拡張は `allocateGuestBlockLocked()` を呼ばず、callback stack 検査も `observeGuestHeapAllocDiagLocked()` も通さない。拡張後に `m_guestHeapEnd` だけ更新し、watermark / guard / alloc stats に反映しない。
+  - `reserveAsyncCallbackStack()` は `m_asyncCallbackStackMutex` の下で `m_asyncCallbackStackTop` を下げるが、heap block との重複を検査しない。
+  - `excludeAsyncCallbackStackRange()` も callback mutex 側だけで top を動かす。heap 側は `m_guestHeapMutex` を使い、heap 確保と callback 予約は共通の排他区間になっていない。
+- 対応状態: 現状は未修正。isolated test 設計・実装は未実施。
+- 検証条件:
+  - malloc → callback reserve
+  - callback reserve → malloc
+  - realloc in-place extension
+  - top 降下後の realloc
+  - boundary exact / 1 alignment overlap
+  - multithread concurrent reserve / alloc
+  - guard on/off
+  - realloc extension watermark, guard hit, alloc count 更新
+  - heap block と callback reserved range の overlap なし
+
+### P0-追加2: R011 state hash の CPU / scheduler 対象不足
+
+- 現行 tracked source `runner_sources/vendor_runtime/ps2xRuntime/src/lib/Kernel/EeScheduler.cpp` の `[r011:state-hash]` は `ctxHash` として PC と 32 GPR の下位 32 bit のみハッシュする。
+- 現行 `R5900Context` は tracked source `runner_sources/vendor_runtime/ps2xRuntime/include/ps2_runtime.h` に 128-bit GPR、HI/LO、HI1/LO1、SA、VU0 VF/VI/Q/P/I/R/ACC/status/MAC/clip/TPC/CMSAR/FBRST、COP0、COP2 CCR、COP1 FPU/FCR31、LL/SC、delay slot、branch PC を持つ。state hash はこれらを含まない。
+- scheduler hash は件数・thread/semaphore/event flag snapshot を含むが、ready queue の順序、deadline イベント内容、pending invocation、waiter 順序、alarm 実行予定、scheduler 内部の実行位置までは明示比較していない。
+- `EeThreadSnapshot`、`EeSemaphoreSnapshot`、`EeEventFlagSnapshot` は `sizeof(struct)` で raw memory をハッシュしており、padding による不定値混入リスクを排除できていない。
+- 対応状態: 現行 state-hash 修正は未実施。run93～104 の NON_DETERMINISTIC 判定は有効のまま維持する。
+
+### P1-追加3: 診断無効 control build 未実施
+
+- 現状: `PS2X_ENABLE_AGRESSIVE_LOGS` は CMake cache で ON。現行診断は build に有効。
+- 未実施: `PS2X_ENABLE_AGRESSIVE_LOGS=OFF` 等の診断無効 control build、別 build directory、別 exe、同一条件比較。
+- 稼働中 runner・既存 build を保護する前提で、次段階で隔離 control build を作る。
+
+### P1-追加4: invalid 0xFF path 根本解析未完了
+
+- `CD.cpp` の `0xFF` 検出・`\\DATA\\HK_B.BIN;1` 置換は回避策として現行維持。
+- 未実施: 呼び出し経路、guest 側パス生成命令列、呼び出し元、引数、バッファ内容、string 終端、文字コード、メモリ破壊、stub 実装の影響、`HK_I.IDX` / `HK_B.BIN` 検索経路の隔離比較、暫定置換なし挙動確認。
+
+### P2-追加5: 進捗資料の状態更新
+
+- `docs/ai/current-task.tsv` の `2026-11-26-r004-instruction-coverage.md` 行が run92 / diag54 基準で古い。canonical `task_manager update` で現在の R004 状態へ更新した。
+- AGENTS / reference / task の R004 状態を run105 / run106 / run107 まで更新した。
+- local tracked snapshot、scratch vendor、GitHub HEAD の状態を分離して記録する。
 
 ### 未解決事項と次の優先順位
 

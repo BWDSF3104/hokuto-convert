@@ -1,7 +1,7 @@
 task_file	status	next_action
 docs/ai/tasks/2026-11-26-hokuto-research-phase.md	進行中（R010案B単独成功・案A単独失敗・B+A失敗。R004 gp実測訂正）	次: R004 task queue dynamic write観測結果を解析。R010は案B最小実装の副作用レビューと正式採用判断を整理。隔離検証は実施済み、mainline統合は未実施
 docs/ai/tasks/2026-11-26-r003-elf-analysis.md	進行中（syscall 168 sites 照合済み。-0x54 は PS2Recomp dispatcher 未対応として known issue に記録）	次: -0x54 の runtime 観測条件を KI-20261126-10 に記録済み。静的解決は保留し、R004 の object callback 初期化元 / dynamic entry 供給元を追跡。runtime 変更は行わない
-docs/ai/tasks/2026-11-26-r004-instruction-coverage.md	進行中（0x247150 apply 済み・run91 通過確認・次候補 0x1fff80 apply 済み・diag54 build exit:0）	run92（r004_gen_diag54_run92_batch）完了確認 → r004_harvest_run_targets.py で次 blocker harvest → audit PASS → snapshot/commit → diag55 build
+docs/ai/tasks/2026-11-26-r004-instruction-coverage.md	進行中	diag61 0x23f6f0 candidate初期停止とdiag62 revert run107通過確認済み → 0x23f6f0 registration crash原因静的解析（generated sub_0023F5D0_0x23f5d0 range）→ tracked candidate維持/revert判断
 docs/ai/tasks/2026-11-26-ghidra-ee-analysis-env.md	進行中	導入と headless 解析は完了。残検証: (1) Ghidra が分割した 1,606 関数境界と PS2Recomp の連続区間のどちらが正しいかの命令列照合、(2) MMI / VU0 マクロのデコンパイル意味論の正誤確認、(3) ghidraRun.cmd による GUI 実起動の確認。MCP は見送り（判断記録済み）
 docs/ai/tasks/2026-11-27-r010-heap-dlmalloc-ghidra.md	進行中（案B副作用レビュー・run40/run42 heap成功とmargin実測・正式採用未決定）	次: Phase06/GGPO確保量を実測するためheap使用量/callback top/alloc-fail/guardの診断追加条件を具体化する
-docs/ai/tasks/2026-11-28-hokuto-audit-remediation.md	進行中	run107 revert baseline 完了確認 → 次 blocker harvest / 初期停止再現性確認 → candidate 起因か環境起因かを判定し tracked snapshot の 0x23f6f0 維持 or revert 判断
+docs/ai/tasks/2026-11-28-hokuto-audit-remediation.md	進行中	追加監査P0-1 heap realloc/callback reserve境界隔離テスト設計・実装 / P0-2 state hash CPU scheduler対象拡張 / P1-4 診断無効control build / P1-7 0xFF path根本解析 / R004 0x23f6f0 crash原因静的解析
