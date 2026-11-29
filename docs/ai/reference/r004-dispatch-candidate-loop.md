@@ -115,7 +115,7 @@ pwsh -NoProfile -File tools\analysis\r004\prepare_candidate_pdb_build.ps1 -Mode 
 - 2026-11-29 PDB component pair 実測: `r013_pdb_statepair_diag64` / candidate `none` / `PS2X_SCHED_DETERMINISTIC=1` / `PS2X_STATE_HASH=100`。2 run とも `exit:0` / `last_pc=0x23f6f0` / heap summary 同一。state-hash compare は `verdict=DETERMINISTIC` で `fields_first_diff={}`。次は `generated` / `both` を同一 build dir 名で隔離 build/run する。
 - `r014_pdb_generated_diag64` 完了: generated candidate B1 (`case=True label=True register=False`) build `exit:0`。B1 exe の boot phases は 4段階 `exit:0`。A/B1 artifacts を `scratch/debug_artifacts/A_none` と `scratch/debug_artifacts/B1_generated` に original filename で保全。
 - `r015_pdb_b1_diag64_run` 完了: B1 full run `exit:0`。A baseline state compare は `verdict=DETERMINISTIC` / `fields_first_diff={}`、harvest は `0x23f6f0` 1件 `case=True label=True register=False` / `registered=False` / `hits=3`。generated-only では初期 AV 再現なし。- `r016_pdb_both_diag64` 完了: B3 (`case=True label=True register=True`) build `exit:0`。B3 boot phases は 4段階 `exit:0`。B3 artifacts を `scratch/debug_artifacts/B3_both` に保存。
-- `r017_pdb_b3_diag64_run` 完了: B3 full run `exit:0`。初期 AV 再現なし、`0x23f6f0` を通過し、blocker は `0x2394a0` へ前進。次 candidate `0x2394a0` apply / audit 完了。
+- `r017_pdb_b3_diag64_run` 完了: B3 full run `exit:0`。初期 AV 再現なし、`0x23f6f0` を通過し、blocker は `0x2394a0` へ前進。次 candidate `0x2394a0` apply / audit 完了。`r018_pdb_diag67_candidate_2394a0_build` を既存 PDB build dir で増分実行中。
 - WinDbg でクラッシュを解析する場合は `docs/ai/reference/windbg-ps2recomp-crash-analysis.md` を正典として使う。EXE / PDB / MAP 対応と native RIP / guest PC 分離を必須とする。
 
 ### 2) audit
