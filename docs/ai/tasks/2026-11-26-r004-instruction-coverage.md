@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（0x23f6f0 candidate静的解析済み、AV原因未確定）
+**Status**: 進行中（0x23f6f0 run108 harvest PASS、A/B静的分離方針あり、PDB build確認待ち）
 **Date**: 2026-11-26
-**Next Action**: PDB付きRelease buildとProbe A/Bでinitialize/loadELF/run段階を特定 → generated/register分離A/B
+**Next Action**: PDB build完了後にA/B候補モードで隔離build/runを実施し、boot phase logsでAV原因を特定する。
 
 ## 意図 / 背景
 
@@ -1094,6 +1094,17 @@ PS2Recomp が本タイトルの ELF をどの程度翻訳できるかを、デ�
 - diag51 run90 実測: `r004_gen_diag51_run90_batch` `exit:0`, elapsed `13分2秒`, max tick/progress `13080`。diag50 batch で `0x247270` 通過、新 scheduler blocker `pc=0x247150 branch_pc=0x20d0d4 ra=0x20d0e4`。branch_pc は `lhu/sll/addu/lw/jalr` table indirect dispatch。`$s4=0x199fd34`, primary `s4obj[0x68]=0x6` で derefs 0x0, probe offsets も handler 候補なし。新規候補は runtime target `0x247150` のみで `runner_config/harvest/r004_candidates_diag51_run90.txt` に記録。harvest summary: `runner_config/harvest/r004_candidates_diag51_run90_summary.txt`。
 - audit 修正: `tools/r004/audit_register_symbols.py` を未登録候補 failure 化、`// Address` 宣言範囲解析、command body fallback、BLOCK/FUNC_START 種別分離、case/label 同一関数検査、slot/alignment/duplicate/symbol containment まで強化。異常検出 selftest `tools/r004/test_audit_register_symbols.py` で register 削除/case 削除/label 削除/case 誤 function 挿入/candidate 誤 range を検出 (`AUDIT_SELFTEST_PASS`)。current applied set: raw diag49+diag50 では `candidate_count=78 not_in_register=2 FAIL`（`0x2594f0`/`0x259500` は switch-head 無し skip）。applied 分離 `runner_config/harvest/r004_candidates_diag49_50_applied.txt`: `candidate_count=76 block=72 func_start=4 not_in_register=0 case_missing=0 label_missing=0 range_violation=0 symbol_mismatch=0 other=0 PASS exit=0`。diag51 raw candidate `0x247150` は `not_in_register=1 FAIL`（未登録新規候補）。
 - R004 dispatch candidate loop の新規セッション向け恒久計画を `docs/ai/reference/r004-dispatch-candidate-loop.md` に記録し、`AGENTS.md` 入口・正典一覧・重要事項へポインタ追加済み。次アクションは同ファイル手順に従い `0x247150` apply -> audit PASS -> diag53 build -> run91。
+
+## 2026-11-29 run108 と `0x23f6f0` A/B 静的分離
+
+- diag63 run108 (`r010_diag63_runner_guard0_diag`) は `exit:0` / `tick=6360` / `last_pc=0x23f6f0` / `RA=0x280dd4` で、run107 と同じ blocker まで進行。harvest `scratch/r004_candidates_diag63_run108.txt` は `0x23f6f0` 1件、verdict `REGISTER_BLOCK_ENTRY`。
+- 次実験の candidate 分離方針は `tools/analysis/r004/r004_candidate_isolation_apply.py` で実装済み。
+  - `none`: `case 0x23f6f0u`, `label_23f6f0:`, register slot `327098` をすべて除去。A 基準。
+  - `generated`: generated code 側だけ候補化する。dispatch table slot は null のため scheduler は `0x23f6f0` を直接 entry として呼ばない。既に `sub_0023F5D0_0x23f5d0` 内へ別経路で入った場合のみ switch が `label_23f6f0` へ分岐しうる。
+  - `register`: dispatch table slot だけ `sub_0023F5D0_0x23f5d0` へ向ける。generated code に case/label がないため、`ctx->pc=0x23f6f0` で関数入口に入ると switch default から `0x23f5d0` の prologue に落ちて誤実行する可能性が高い。危険な対照実験であり、candidate 正常再現として使わない。
+  - `both`: `0x23f6f0` を table 経由で entry し、かつ switch case から正しい label へ入る本来の candidate 形状。
+- 重要: run105 / run106 の `0xC0000005` は `both` candidate で発生したが、`register` 単体で同様の初期 AV が出るなら、原因は `0x23f6f0` 本体ではなく table 登録による誤 entry / wrong prologue 可能性が高い。`generated` 単体で A と同じ blocker が出るなら、candidate の影響は scheduler entry ではなく生成 code 内の既存経路に限られる。
+- PDB build 完了後は、candidate 状態は既定 A のまま boot probe logs を取得し、次に `generated` -> `both` -> 危険性を確認済みの `register` の順で実施する。
 
 ## 完了時 Memory Bank 操作
 

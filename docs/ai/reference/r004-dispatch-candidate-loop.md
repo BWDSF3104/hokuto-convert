@@ -98,6 +98,20 @@ python tools\r004\r004_revert_dispatch_entries.py --candidate scratch\r004_candi
 
 dry-run 既定。既存 case / label を保護し、ツール挿入分だけ撤回する。
 
+### 1B) `0x23f6f0` A/B 隔離 helper
+
+```text
+python tools/analysis/r004/r004_candidate_isolation_apply.py --root . --mode audit
+python tools/analysis/r004/r004_candidate_isolation_apply.py --root . --mode none --backup
+python tools/analysis/r004/r004_candidate_isolation_apply.py --root . --mode generated --backup
+python tools/analysis/r004/r004_candidate_isolation_apply.py --root . --mode register --backup
+python tools/analysis/r004/r004_candidate_isolation_apply.py --root . --mode both --backup
+pwsh -NoProfile -File tools\analysis\r004\prepare_candidate_pdb_build.ps1 -Mode generated -BuildDir scratch\build\PS2Recomp_release_pdb_generated -ConfigureIfMissing -Build
+pwsh -NoProfile -File tools\analysis\r004\prepare_candidate_pdb_build.ps1 -Mode both -BuildDir scratch\build\PS2Recomp_release_pdb_both -ConfigureIfMissing -Build
+```
+
+現在の scratch vendor 状態: `case=False label=False register=False mode=A`。`generated` は candidate code だけ追加し dispatch table は A のまま。`both` が本来の candidate 形状。`register` は table だけ先行登録するため wrong prologue 危険があり、実施前に `generated` と `both` を先に確認する。
+
 ### 2) audit
 
 ```text
