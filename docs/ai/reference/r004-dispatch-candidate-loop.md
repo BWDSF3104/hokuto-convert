@@ -69,7 +69,7 @@ R004 で scheduler / dynamic dispatch が呼ぶ未登録 handler を、実行観
 3. run104 determinism 完了（同一 exe、`PS2X_SCHED_DETERMINISTIC=1`。同じ `0x23f6f0` で停止）
 4. run103 vs run104 state-hash compare 完了（NON_DETERMINISTIC。同一 env scheduler on 反復は未実施）
 5. `0x23f6f0` apply / audit / snapshot 完了。diag61 build 完了。run105 / run106 初期停止。diag62 revert build 完了。run107 revert baseline 完了（初期停止未再現）。
-6. run107 harvest で `0x23f6f0` が再び unregistered blocker。candidate 起因の相関は強いが初期停止地点未確定。次は `sub_0023F5D0_0x23f5d0` の generated / guest range 静的解析。
+6. run107 harvest で `0x23f6f0` が再び unregistered blocker。candidate 起因の相関は強いが初期停止地点未確定。`sub_0023F5D0_0x23f5d0` 静的解析では、`label_23f6f0` は `0x280dcc` の indirect `jalr $v1` からの return target `0x280dd4` を持つ handlerと整合し、callee `0x20d090` / `0x1cf990` / `0x238480` / `0x1ce2d0` / `0x1cedc0` / `0x1ce130` と return target は登録済み。ただし run105 / run106 の access violation は DISPLAY初期化以前で、`0x23f6f0` 実行に到達した証拠はない。
 7. GitHub HEAD の `0x23f6f0` candidate commit を revert するか保留するか、静的解析結果で判断する。
 ```
 

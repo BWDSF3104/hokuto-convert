@@ -4,4 +4,4 @@ docs/ai/tasks/2026-11-26-r003-elf-analysis.md	進行中（syscall 168 sites 照�
 docs/ai/tasks/2026-11-26-r004-instruction-coverage.md	進行中	diag61 0x23f6f0 candidate初期停止とdiag62 revert run107通過確認済み → 0x23f6f0 registration crash原因静的解析（generated sub_0023F5D0_0x23f5d0 range）→ tracked candidate維持/revert判断
 docs/ai/tasks/2026-11-26-ghidra-ee-analysis-env.md	進行中	導入と headless 解析は完了。残検証: (1) Ghidra が分割した 1,606 関数境界と PS2Recomp の連続区間のどちらが正しいかの命令列照合、(2) MMI / VU0 マクロのデコンパイル意味論の正誤確認、(3) ghidraRun.cmd による GUI 実起動の確認。MCP は見送り（判断記録済み）
 docs/ai/tasks/2026-11-27-r010-heap-dlmalloc-ghidra.md	進行中（案B副作用レビュー・run40/run42 heap成功とmargin実測・正式採用未決定）	次: Phase06/GGPO確保量を実測するためheap使用量/callback top/alloc-fail/guardの診断追加条件を具体化する
-docs/ai/tasks/2026-11-28-hokuto-audit-remediation.md	進行中（diag63 heap guard build進行中 / state hash 拡張設計中）	diag63 build完了確認 → heap境界unit test/run → 0x23f6f0静的解析 → R011 state hash拡張設計
+docs/ai/tasks/2026-11-28-hokuto-audit-remediation.md	進行中（diag63 build完了・heap境界unit tests build進行中）	r010_heap_guard_diag63_tests完了確認 → ps2x_tests run guard off/on → R011 state hash拡張設計/実装

@@ -1,5 +1,5 @@
-**Status**: 進行中（diag63 heap guard build進行中 / state hash 拡張設計中）
-**Next Action**: diag63 build完了確認 → heap境界unit test/run → 0x23f6f0静的解析 → R011 state hash拡張設計
+**Status**: 進行中（diag63 build完了・heap境界unit tests build進行中）
+**Next Action**: r010_heap_guard_diag63_tests完了確認 → ps2x_tests run guard off/on → R011 state hash拡張設計/実装
 **Date**: 2026-11-28
 **Origin**: remote received
 **Source**: 2026-11-28-hokuto-audit-remediation.md
@@ -416,7 +416,7 @@ verdict=NON_DETERMINISTIC
   - `guestRealloc()` の隣接 free block 拡張は `allocateGuestBlockLocked()` を呼ばず、callback stack 検査も `observeGuestHeapAllocDiagLocked()` も通さない。拡張後に `m_guestHeapEnd` だけ更新し、watermark / guard / alloc stats に反映しない。
   - `reserveAsyncCallbackStack()` は `m_asyncCallbackStackMutex` の下で `m_asyncCallbackStackTop` を下げるが、heap block との重複を検査しない。
   - `excludeAsyncCallbackStackRange()` も callback mutex 側だけで top を動かす。heap 側は `m_guestHeapMutex` を使い、heap 確保と callback 予約は共通の排他区間になっていない。
-- 対応状態: 現状は未修正。isolated test 設計・実装は未実施。
+- 対応状態: scratch vendor で heap境界検査を実装済み・未commit。`reserveAsyncCallbackStack()` / `excludeAsyncCallbackStackRange()` は `m_guestHeapMutex` → `m_asyncCallbackStackMutex` 順で lockし、used heap blocks overlapを検査してrejectする。`guestRealloc()` の隣接free拡張は callback top overlapを検査し、既定はobserve allow、`PS2X_GUEST_HEAP_GUARD=1`ではskip後に新規確保へ遷移する。拡張observeは `countAllocation=false` でalloc countだけ水増ししない。isolated test は未実施。diag63 build `r010_heap_guard_diag63_build` は進行中（2026-11-29 10:45:36開始、10:49:52時点で`コードを生成中...`以降未完了、exe未更新）。
 - 検証条件:
   - malloc → callback reserve
   - callback reserve → malloc
