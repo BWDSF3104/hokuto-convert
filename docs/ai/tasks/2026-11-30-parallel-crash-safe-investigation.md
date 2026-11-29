@@ -315,3 +315,12 @@ E. 今回のランナー終了後に実施する作業
 クラッシュを待つ時間を利用して、原因候補・次のGuest PC・dispatch上の問題点を事前に絞り込み、現在の実験終了直後に次の検証へ移れる状態を作ること。
 
 現在のクラッシュ実験を守るために少しでも影響が疑われる作業は延期し、安全に並行できる静的調査を優先する。
+
+## 実施済みの並行作業（2026-11-30）
+
+- 一時報告: `scratch/parallel_review/parallel-crash-safe-review-2026-11-30.md`
+- `r020_pdb_diag68_candidate_24f680_build` 実行中に ps2EntryRunner を起動せず、build dir / vendor sources / logs を変更していない。
+- `python tools/r004/test_audit_register_symbols.py` を実行し `AUDIT_SELFTEST_PASS` を確認。
+- `sub_00280D00`, `0x2394a0`, `0x24f680`, `0x23f6f0` の dispatch / handler table / callee 静的観測を恒久参照 `docs/ai/reference/r004-dispatch-candidate-loop.md` へ追記。
+- R010 heap blocker の状態を backlog と KI-20261126-13 / KI-20261126-14 で更新し、現行 blocker が R004 dispatch candidate loop 側であることを明示した。
+- WER LocalDumps の現状（`ps2EntryRunner.exe` subkey 未設定、管理者権限必要、`C:\HokutoCrashDumps` 未作成）と次回用手順を scratch 報告へ整理。
