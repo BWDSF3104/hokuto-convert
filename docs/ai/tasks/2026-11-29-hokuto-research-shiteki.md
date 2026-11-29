@@ -1,5 +1,5 @@
-**Status**: 進行中（diag71 fast build PASS、boot phases PASS、diag71 fast run 実行中）
-**Next Action**: diag71 fast run 完了後に log末尾、last_pc、heap summary、harvest、state compareを確認し、0x1e2d30通過後の次候補を記録する。
+**Status**: 進行中（diag71 fast run PASS、次 candidate 0x24f670 apply PASS、diag72 fast build 実行中）
+**Next Action**: diag72 fast build 完了後に boot probe/full run を実施し、0x24f670通過後の harvest・state compare を記録する。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
@@ -1083,6 +1083,11 @@ R011
 - `diag71_fast_1e2d30_build` 完了通知: status `exit:0` / elapsed `1分31秒` / log 末尾 `ps2EntryRunner.vcxproj -> ... ps2EntryRunner.exe` / error 検索 0件 / 許容 warning `LNK4006`, `LNK4088`。成果物 `scratch/build/PS2Recomp/ps2xRuntime/Release/ps2EntryRunner.exe` は `56,492,032` bytes @ `2026-11-30 05:07:53`。
 - diag71 fast boot phases 完了: `before-initialize` / `after-initialize` / `after-loadelf` / `before-run` の各 log 末尾に `exit=0`。初期停止は boot probe 範囲では再現せず。
 - diag71 fast runner を `diag71_fast_1e2d30_run` として起動。env は `PS2X_CALLBACK_STACK_DIAG=1`, `PS2X_PERF_LOG=1`, `PS2X_GS_STATS=1`, `PS2X_R004_DIAG_STOP=1`, `PS2X_STATE_HASH=100`, `PS2X_GUEST_HEAP_GUARD=0`, `PS2X_SCHED_DETERMINISTIC=1`。runner log は `scratch/diag71_fast_1e2d30_run.log`、watch JSON は `scratch/diag71_fast_1e2d30_run.watch.json`。
+- diag71 fast runner 完了: status `exit:0` / log `1,054,493` bytes @ `2026-11-30 05:21:31` / final `[r011:state-hash] vblank=12500` / `[r004:diag] scheduler-collect-complete reports=1 last_pc=0x24f670` / `Game thread returned. PC=0x24f670 RA=0x280f38` / heap summary は A/B1/B3/diag67/diag68/diag69/diag70 と同一。`0x1e2d30` blocker は通過し、scheduler 到達 PC は handler table 側の `0x24f670` へ前進。
+- diag71 harvest: `scratch/r004_candidates_diag71_run.txt` = `0x0024F670 registered=False range=0x0024F560-0x0024F780 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY confirmed_by_runtime_target=True hits=1`。runtime source は `branch_pc=0x280f30`、return RA は `0x280f38`。runtime handler table では `s4primary_obj[0x68]=0xab201c`、`+0x0..0xc = 0x24f790 / 0x24f680 / 0x1fc9e0 / 0x24f670`。
+- diag71 state compare: `diag70` vs `diag71` の common vblank `100..12400` は `DETERMINISTIC` / `fields_first_diff={}`。diag71 自体は `vblank=12500` まで進行。
+- 次 candidate `0x24f670` を scratch vendor へ apply 済み: generated part_011 `case 0x24f670u` / `label_24f670`、register slot `343450` / `sub_0024F560_0x24f560`。combined applied audit は diag49_59 + diag66 + diag67 + diag68 + diag69 + diag70 + diag71 で `candidate_count=92` / `block_count=88` / `func_start_count=4` / `total_problems=0` / `verdict=PASS`。
+- 次候補 fast control build を `diag72_fast_24f670_build` として `scratch/build/PS2Recomp` で開始。
 - 追加 remote task を `docs/ai/tasks/2026-11-30-parallel-crash-safe-investigation.md` として登録。現行 build を保護する読み取り専用並行調査を開始し、一時報告を `scratch/parallel_review/parallel-crash-safe-review-2026-11-30.md` に作成。`0x2394a0` / `0x24f680` と `sub_00280D00` dispatch の静的解析、run105/106 と PDB A/B1/B3/diag67 の条件差、WER / WinDbg 次回準備を整理した。
 - WinDbg 解析手順を恒久参照として `docs/ai/reference/windbg-ps2recomp-crash-analysis.md` に作成。EXE / PDB / MAP 対応、`.symfix` / `.sympath+` / `.srcpath+` / `!sym noisy` / `lmv`、`sxd av` / `sxe av` / `gn` の扱い、`.exr -1` の AV 分類、`.dump /ma`、native RIP と guest PC の分離、WER / PageHeap / TTD の使い分けを記録。
 - R004 A/B 静的分離方針を `docs/ai/tasks/2026-11-26-r004-instruction-coverage.md` と `docs/ai/reference/r004-dispatch-candidate-loop.md` へ追記済み。`register` 単体は table だけ先行登録して wrong prologue へ落ちる可能性が高く、`generated` と `both` を先に確認する。
