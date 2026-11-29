@@ -1,5 +1,5 @@
-**Status**: 進行中
-**Next Action**: diag63 run108 regression PASS。次はPDB probe build完了確認、PDB付き起動probe実験、R004 candidate A/B、R011 component hash反復比較へ進む。
+**Status**: 進行中（PDB build PASS、boot phases PASS、component pair 2 run実行中）
+**Next Action**: r013_pdb_statepair_diag64 完了後に [r011:state-parts] compare で first-difference を特定し、R004 candidate generated/both 隔離実験へ進む。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
@@ -1027,5 +1027,8 @@ R011
 - `r012_pdb_probe_build_diag64` を `scratch/build/PS2Recomp_release_pdb --target ps2EntryRunner` で開始。この build で boot probe と R011 component hash の compile を確認予定。candidate 状態は A のまま。
 - 2026-11-29 15:55 時点の PDB build 状態: `r012_pdb_probe_build_diag64` は `state=running` / status `running`。`link` pid `10924` は CPU `7165.61` sec、WS `195,911,680` bytes まで進行。log size は `10,210` bytes のまま変わらず、エラーは未観測。長時間の理由は fresh build directory での全 generated code 再ビルドと `/GL` / `/LTCG` whole-program optimization、`/Zi` / `/DEBUG:FULL` / `/MAP` debug symbol 追加による link-time コスト。
 - scratch vendor 変更は恒久 patch へ反映済み: `python tools/analysis/ps2recomp_patch_sync.py ...` 実測 `staged_files=15` / `patch_files=15` / `applied_files=15` / `gap_files=0`。patch には `ps2xRuntime/src/main.cpp` の boot probe と `ps2xRuntime/src/lib/Kernel/EeScheduler.cpp` の `[r011:state-parts]` component hash が含まれる。
+- `r012_pdb_probe_build_diag64` 完了: `exit:0` / elapsed `59分4秒` / log `11,322` bytes @ `2026-11-29 16:00:42`。成果物: `ps2EntryRunner.exe` `56,139,776` bytes @ `16:00:38`, `.map` `34,878,021` bytes @ `16:00:39`, `.pdb` `163,172,352` bytes @ `16:00:39`。log error検索 0件、許容 warning は `LNK4006` と `LNK4088`。
+- PDB exeで boot phase logs PASS: `before-initialize` / `after-initialize` / `after-loadelf` / `before-run` すべて `exit:0`。`after-initialize` で raylib DISPLAY/AUDIO初期化成功、`after-loadelf` で `0x100000-0x39b100` load成功、`before-run` 直前まで到達。初期 AV は初期化・ELF load 以前ではなく `run()` 以降の可能性が高い。
+- PDB exeで candidate `none` の component pair 2 run を開始: `r013_pdb_statepair_diag64`。log `scratch/r013_pdb_statepair_diag64.log`, runner logs `scratch/r011_diag64_pair_run1.log` / `scratch/r011_diag64_pair_run2.log` 予定。compare tool で `parts_*` first-difference を確認する。
 - R004 A/B 静的分離方針を `docs/ai/tasks/2026-11-26-r004-instruction-coverage.md` と `docs/ai/reference/r004-dispatch-candidate-loop.md` へ追記済み。`register` 単体は table だけ先行登録して wrong prologue へ落ちる可能性が高く、`generated` と `both` を先に確認する。
 - R011 component hash 反復比較用に `tools/analysis/r011/run_r011_component_pair.ps1` を追加。PDB exe 完成後、candidate `none` で 2 run を実行し `tools/analysis/r011_state_hash_compare.py` で `parts_cpu` / `parts_sched` / `parts_ready` / `parts_deadline` 等の first-difference を取得する。script syntax check として EXE_MISSING 分岐を実行済み。
