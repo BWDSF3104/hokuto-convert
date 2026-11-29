@@ -1,5 +1,5 @@
-**Status**: 進行中（PDB component pair 2 run DETERMINISTIC PASS、次は0x23f6f0 generated/both隔離）
-**Next Action**: tools/analysis/r004/prepare_candidate_pdb_build.ps1 で generated -> both を順にbuild/runし、candidate登録起因かswitch entry起因かを特定する。
+**Status**: 進行中（generated candidate PDB build実行中）
+**Next Action**: r014_pdb_generated_diag64 完了確認後、generated candidate exeで boot/run logsを取り、case True / table false の挙動を確認する。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
@@ -1031,5 +1031,6 @@ R011
 - PDB exeで boot phase logs PASS: `before-initialize` / `after-initialize` / `after-loadelf` / `before-run` すべて `exit:0`。`after-initialize` で raylib DISPLAY/AUDIO初期化成功、`after-loadelf` で `0x100000-0x39b100` load成功、`before-run` 直前まで到達。初期 AV は初期化・ELF load 以前ではなく `run()` 以降の可能性が高い。
 - PDB exeで candidate `none` の component pair 2 run 完了: `r013_pdb_statepair_diag64` / `exit:0`。run1 `1,036,656` bytes @ `16:16:00`, run2 `1,033,341` bytes @ `16:27:31`。両 run `last_pc=0x23f6f0` / `RA=0x280dd4` / heap summary 同一。compare: `hashes=124`, `vblank_range=100..12400`, `common_vblanks=124`, `verdict=DETERMINISTIC`, `fields_first_diff={}`。一致 field には `ctx`, `eeCycle`, `heapEnd`, `ram`, `sched`, `parts_cpu`, `parts_gpr128`, `parts_cop0`, `parts_cop1`, `parts_cop2`, `parts_vu0`, `parts_delay`, `parts_sched`, `parts_ready`, `parts_pending`, `parts_alarm`, `parts_deadline`, `parts_ram`, `parts_heapend` を含む。harvest は run1 / run2 とも `candidate_count=1` / `REGISTER_BLOCK_ENTRY`。
 - 読み取り: `PS2X_SCHED_DETERMINISTIC=1` を設定した PDB exe 同一 env 反復では component hashレベルまで一致した。これは env 無し baseline の决定論性回復を証明しない。次は PDB exe で candidate `generated` / `both` の隔離 build/run を実施し、初期 AV が `0x23f6f0` の正しい switch entry 起因か、wrong prologue/table entry 起因かを切り分ける。
+- candidate baseline 保存: `ps2EntryRunner.none.exe`, `ps2EntryRunner.none.pdb`, `ps2EntryRunner.none.map` を `scratch/build/PS2Recomp_release_pdb/ps2xRuntime/Release/` へコピー。`generated` 隔離 build 開始: `r014_pdb_generated_diag64`。candidate audit は build 前 `case=False label=False register=False mode=A`。
 - R004 A/B 静的分離方針を `docs/ai/tasks/2026-11-26-r004-instruction-coverage.md` と `docs/ai/reference/r004-dispatch-candidate-loop.md` へ追記済み。`register` 単体は table だけ先行登録して wrong prologue へ落ちる可能性が高く、`generated` と `both` を先に確認する。
 - R011 component hash 反復比較用に `tools/analysis/r011/run_r011_component_pair.ps1` を追加。PDB exe 完成後、candidate `none` で 2 run を実行し `tools/analysis/r011_state_hash_compare.py` で `parts_cpu` / `parts_sched` / `parts_ready` / `parts_deadline` 等の first-difference を取得する。script syntax check として EXE_MISSING 分岐を実行済み。

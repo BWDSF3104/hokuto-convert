@@ -5,4 +5,4 @@ docs/ai/tasks/2026-11-26-r004-instruction-coverage.md	進行中（0x23f6f0 run10
 docs/ai/tasks/2026-11-26-ghidra-ee-analysis-env.md	進行中	導入と headless 解析は完了。残検証: (1) Ghidra が分割した 1,606 関数境界と PS2Recomp の連続区間のどちらが正しいかの命令列照合、(2) MMI / VU0 マクロのデコンパイル意味論の正誤確認、(3) ghidraRun.cmd による GUI 実起動の確認。MCP は見送り（判断記録済み）
 docs/ai/tasks/2026-11-27-r010-heap-dlmalloc-ghidra.md	進行中（案B副作用レビュー・run40/run42 heap成功とmargin実測・正式採用未決定）	次: Phase06/GGPO確保量を実測するためheap使用量/callback top/alloc-fail/guardの診断追加条件を具体化する
 docs/ai/tasks/2026-11-28-hokuto-audit-remediation.md	進行中（guard0_diag全suite 529/529 PASS、guard1_diag進行中）	guard1_diag全suite確認 → diag63 runner regression → tracked snapshot反映判断
-docs/ai/tasks/2026-11-29-hokuto-research-shiteki.md	進行中（PDB component pair 2 run DETERMINISTIC PASS、次は0x23f6f0 generated/both隔離）	tools/analysis/r004/prepare_candidate_pdb_build.ps1 で generated -> both を順にbuild/runし、candidate登録起因かswitch entry起因かを特定する。
+docs/ai/tasks/2026-11-29-hokuto-research-shiteki.md	進行中（generated candidate PDB build実行中）	r014_pdb_generated_diag64 完了確認後、generated candidate exeで boot/run logsを取り、case True / table false の挙動を確認する。
