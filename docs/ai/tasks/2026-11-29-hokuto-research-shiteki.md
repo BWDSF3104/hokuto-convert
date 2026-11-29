@@ -1,5 +1,5 @@
-**Status**: 進行中（diag67 0x2394a0 candidate build実行中、docsは2026-11-30 1:39時点で最新化）
-**Next Action**: r018_pdb_diag67_candidate_2394a0_build 完了確認後、diag67 exeで boot probe logs と full run を実行し、0x2394a0登録後のblocker前進を確認する。
+**Status**: 進行中（diag67 build PASS、boot phases PASS、diag67 full run実行中）
+**Next Action**: r019_pdb_diag67_run 完了後に log末尾、last_pc、heap summary、harvest、state compareを確認し、0x2394a0通過後の次候補を記録する。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
@@ -1049,7 +1049,11 @@ R011
 - B3 vs A baseline state-hash compare: `vblank_range=100..12400`, `common_vblanks=124`, `verdict=DETERMINISTIC`, `fields_first_diff={}`。ただしこれは state hash 記録区間まで一致する意味であり、最終 scheduler 到達 PC は A/B1 の `0x23f6f0` から B3 の `0x2394a0` へ変化している。
 - 次 candidate `0x2394a0` を scratch vendor へ apply 済み: `ps2_recompiled_functions_part_010.cpp` に `case 0x2394a0u` / `label_2394a0`、register 1行追加。raw candidate audit PASS。
 - diag67 candidate build 開始: `r018_pdb_diag67_candidate_2394a0_build`。既存 PDB build dir `scratch/build/PS2Recomp_release_pdb` を増分使用。candidate状態: `0x23f6f0` case/label/register と `0x2394a0` case/label/register が scratch vendor に入っている。
-- 2026-11-30 2:08 時点: `r018_pdb_diag67_candidate_2394a0_build` は `running`。`link` pid `2712` は `1:35:45` 開始、CPU `6276.28` sec、WS `126,808,064` bytes。log 末尾は `unity_0_cxx.cxx` / `ps2_recompiled_functions_part_010.cpp` の `コード生成しています。`。エラー未観測。最終 exe はまだ interim `2,097,152` bytes @ `1:35:45` のまま。
+- `r018_pdb_diag67_candidate_2394a0_build` 完了: `exit:0` / elapsed `42分46秒`。log 末尾は `コード生成が終了しました。`、許容 warning `LNK4006` / `LNK4088`、error 検索 0件。成果物: exe `56,143,360` bytes @ `2:18:00`, map `34,877,828` bytes @ `2:18:00`, pdb `172,257,280` bytes @ `2:18:00`。
+- diag67 artifacts を `scratch/debug_artifacts/diag67_23f6f0_2394a0/ps2EntryRunner.exe|pdb|map` に original filename で保全。SHA-256: exe `FE91B932CFE12E6AEE9892B25BBA0DEC7E2F3B73BBC069571378FA016803D4E3`, map `25EFC74C628D3B373B5314124C521B3E8053CD10F972DE54AAB1270D4C5A42CE`, pdb `17FC13ECD16201E373F13F0A8B2F7E0B55DD00EDEBF11B617B38F39C7C179C39`。
+- scratch vendor の `ps2_recompiled_functions_part_010.cpp` に `case 0x2394a0u: goto label_2394a0;` と `label_2394a0:`、`register_functions.cpp` に `g_ps2RecompiledFunctionTable[320806] = sub_00239440_0x239440; // 0x2394a0` を確認。raw candidate audit PASS。
+- diag67 boot phase logs: `before-initialize` / `after-initialize` / `after-loadelf` / `before-run` すべて `exit:0`。
+- diag67 full run 開始: `r019_pdb_diag67_run` / candidate mode `both` / `RunCount=1` / `PS2X_SCHED_DETERMINISTIC=1`。
 - WinDbg 解析手順を恒久参照として `docs/ai/reference/windbg-ps2recomp-crash-analysis.md` に作成。EXE / PDB / MAP 対応、`.symfix` / `.sympath+` / `.srcpath+` / `!sym noisy` / `lmv`、`sxd av` / `sxe av` / `gn` の扱い、`.exr -1` の AV 分類、`.dump /ma`、native RIP と guest PC の分離、WER / PageHeap / TTD の使い分けを記録。
 - R004 A/B 静的分離方針を `docs/ai/tasks/2026-11-26-r004-instruction-coverage.md` と `docs/ai/reference/r004-dispatch-candidate-loop.md` へ追記済み。`register` 単体は table だけ先行登録して wrong prologue へ落ちる可能性が高く、`generated` と `both` を先に確認する。
 - R011 component hash 反復比較用に `tools/analysis/r011/run_r011_component_pair.ps1` を追加。PDB exe 完成後、candidate `none` で 2 run を実行し `tools/analysis/r011_state_hash_compare.py` で `parts_cpu` / `parts_sched` / `parts_ready` / `parts_deadline` 等の first-difference を取得する。script syntax check として EXE_MISSING 分岐を実行済み。
