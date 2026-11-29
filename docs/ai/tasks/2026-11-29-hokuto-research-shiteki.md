@@ -1,5 +1,5 @@
-**Status**: 進行中
-**Next Action**: diag68 build完了確認、並行調査報告の恒久docs転記、diagnostic commit準備。
+**Status**: 進行中（diag68 build PASS、boot phases PASS、diag68 full run実行中）
+**Next Action**: diag68 full run 完了後に log末尾、last_pc、heap summary、harvest、state compareを確認し、0x24f680通過後の次候補を記録する。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
@@ -1057,6 +1057,8 @@ R011
 - diag67 harvest: `scratch/r004_candidates_diag67_run.txt` = `0x0024F680 registered=False range=0x0024F560-0x0024F780 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY confirmed_by_runtime_target=True hits=3`。
 - B3 vs diag67 state-hash compare: `vblank_range=100..12400`, `common_vblanks=124`, `verdict=DETERMINISTIC`, `fields_first_diff={}`。ただし scheduler 最終到達 PC は `0x2394a0` から `0x24f680` へ前進。
 - 次 candidate `0x24f680` を scratch vendor へ apply 済み: generated part_011 `case 0x24f680u` / `label_24f680`、register slot `343454` / `sub_0024F560_0x24f560`。raw audit PASS。diag68 build 開始: `r020_pdb_diag68_candidate_24f680_build`。
+- `r020_pdb_diag68_candidate_24f680_build` 完了: `exit:0` / elapsed `58分26秒`。log 末尾は `コード生成が終了しました。` と `ps2EntryRunner.vcxproj -> ... ps2EntryRunner.exe`、許容 warning `LNK4006` / `LNK4088`、error 検索 0件。成果物: exe `56,145,408` bytes @ `2026-11-30 03:48:39`, map `34,877,828` bytes @ `03:48:40`, pdb `172,257,280` bytes @ `03:48:40`。artifacts を `scratch/debug_artifacts/diag68_24f680/ps2EntryRunner.exe|map|pdb` に original filename で保全。SHA-256: exe `16389EB39ACF45C044BCAFFDF6EB9A1E1C3CA5285FA320AF7F50D33D35FC520E`, map `480E55F83C1C2D74371A9B2241D15426FA2A06D2DAD1B5D9005A016CAFF80DE3`, pdb `617D4972C98A539B88F14C81113ED751231151DFC57FC0BECEAC10B0F63BEC5E`。
+- diag68 boot phase logs: `before-initialize` / `after-initialize` / `after-loadelf` / `before-run` すべて `exit:0`。初期 AV は初期化・ELF load・before-run 以前では再現せず。diag68 full runner `diag68_24f680_run` を実行中。
 - 追加 remote task を `docs/ai/tasks/2026-11-30-parallel-crash-safe-investigation.md` として登録。現行 build を保護する読み取り専用並行調査を開始し、一時報告を `scratch/parallel_review/parallel-crash-safe-review-2026-11-30.md` に作成。`0x2394a0` / `0x24f680` と `sub_00280D00` dispatch の静的解析、run105/106 と PDB A/B1/B3/diag67 の条件差、WER / WinDbg 次回準備を整理した。
 - WinDbg 解析手順を恒久参照として `docs/ai/reference/windbg-ps2recomp-crash-analysis.md` に作成。EXE / PDB / MAP 対応、`.symfix` / `.sympath+` / `.srcpath+` / `!sym noisy` / `lmv`、`sxd av` / `sxe av` / `gn` の扱い、`.exr -1` の AV 分類、`.dump /ma`、native RIP と guest PC の分離、WER / PageHeap / TTD の使い分けを記録。
 - R004 A/B 静的分離方針を `docs/ai/tasks/2026-11-26-r004-instruction-coverage.md` と `docs/ai/reference/r004-dispatch-candidate-loop.md` へ追記済み。`register` 単体は table だけ先行登録して wrong prologue へ落ちる可能性が高く、`generated` と `both` を先に確認する。
