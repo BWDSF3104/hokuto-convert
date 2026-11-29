@@ -110,13 +110,22 @@ pwsh -NoProfile -File tools\analysis\r004\prepare_candidate_pdb_build.ps1 -Mode 
 pwsh -NoProfile -File tools\analysis\r004\prepare_candidate_pdb_build.ps1 -Mode both -BuildDir scratch\build\PS2Recomp_release_pdb_both -ConfigureIfMissing -Build
 ```
 
-現在の scratch vendor 状態: `case=False label=False register=False mode=A`。`generated` は candidate code だけ追加し dispatch table は A のまま。`both` が本来の candidate 形状。`register` は table だけ先行登録するため wrong prologue 危険があり、実施前に `generated` と `both` を先に確認する。
+2026-11-30 時点の scratch vendor 状態: `0x23f6f0`, `0x2394a0`, `0x24f680` の candidate 形状はいずれも `case=True label=True register=True`。`0x23f6f0` の隔離 helper audit は `mode=B3` を示す。`generated` は candidate code だけ追加し dispatch table は A のまま。`both` が本来の candidate 形状。`register` は table だけ先行登録するため wrong prologue 危険があり、実施前に `generated` と `both` を先に確認する。
 
 - 2026-11-29 PDB component pair 実測: `r013_pdb_statepair_diag64` / candidate `none` / `PS2X_SCHED_DETERMINISTIC=1` / `PS2X_STATE_HASH=100`。2 run とも `exit:0` / `last_pc=0x23f6f0` / heap summary 同一。state-hash compare は `verdict=DETERMINISTIC` で `fields_first_diff={}`。次は `generated` / `both` を同一 build dir 名で隔離 build/run する。
 - `r014_pdb_generated_diag64` 完了: generated candidate B1 (`case=True label=True register=False`) build `exit:0`。B1 exe の boot phases は 4段階 `exit:0`。A/B1 artifacts を `scratch/debug_artifacts/A_none` と `scratch/debug_artifacts/B1_generated` に original filename で保全。
 - `r015_pdb_b1_diag64_run` 完了: B1 full run `exit:0`。A baseline state compare は `verdict=DETERMINISTIC` / `fields_first_diff={}`、harvest は `0x23f6f0` 1件 `case=True label=True register=False` / `registered=False` / `hits=3`。generated-only では初期 AV 再現なし。- `r016_pdb_both_diag64` 完了: B3 (`case=True label=True register=True`) build `exit:0`。B3 boot phases は 4段階 `exit:0`。B3 artifacts を `scratch/debug_artifacts/B3_both` に保存。
 - `r017_pdb_b3_diag64_run` 完了: B3 full run `exit:0`。初期 AV 再現なし、`0x23f6f0` を通過し、blocker は `0x2394a0` へ前進。次 candidate `0x2394a0` apply / audit 完了。`r018_pdb_diag67_candidate_2394a0_build` 完了: diag67 exe build `exit:0`。boot phases 4段階 `exit:0`。artifacts を `scratch/debug_artifacts/diag67_23f6f0_2394a0` に保全。- `r019_pdb_diag67_run` 完了: diag67 full run `exit:0`、`last_pc=0x24f680`、heap summary 同一。次 candidate `0x24f680` apply / audit 完了。`r020_pdb_diag68_candidate_24f680_build` 実行中。
 - WinDbg でクラッシュを解析する場合は `docs/ai/reference/windbg-ps2recomp-crash-analysis.md` を正典として使う。EXE / PDB / MAP 対応と native RIP / guest PC 分離を必須とする。
+
+## `sub_00280D00` dispatch 静的観測
+
+- runtime candidate `0x2394a0` は `sub_00280D00` 内の `0x280e24: jalr $v1` から来て、return target は `0x280e2c`。静的経路は `[$s1+0x64]` の handler table から `+0xC` を取り出し、flag bit `state & 0x80` が立ったときに呼ぶ。
+- runtime candidate `0x24f680` は `sub_00280D00` 内の `0x280dcc: jalr $v1` から来て、return target は `0x280dd4`。静的経路は `[$s1+0x68]` の handler table から `+0x4` を取り出し、flag bit `state & 0x20` が立ったときに呼ぶ。
+- `0x2394a0` は analyzer 上では `sub_00239440_0x239440` (`0x239440-0x23a860`) の内部 entry。apply 済み形状は dense table slot `320806` と generated part_010 の `case 0x2394a0u` / `label_2394a0`。
+- `0x24f680` は analyzer 上では `sub_0024F560_0x24f560` (`0x24f560-0x24f780`) の内部 entry。apply 済み形状は dense table slot `343454` と generated part_011 の `case 0x24f680u` / `label_24f680`。
+- candidate 候補は analyzer の関数先頭とは限らない。apply 時に register だけで generated switch case/label を欠くと default prologue や誤経路の可能性がある。逆に case/label だけあっても dense table が null なら scheduler は実行しない。
+- 次候補 apply 前は最低限、runtime missing-target の source/target/ra、dispatch 元命令、candidate target の case/label/range、および candidate 実行中に呼ぶ直接 callee の dense table 登録を確認する。
 
 ### 2) audit
 
