@@ -1035,3 +1035,13 @@ R011
 - `generated` 隔離 build 開始: `r014_pdb_generated_diag64`。candidate audit は build 前 `case=False label=False register=False mode=A`。build log は `ps2_runtime.lib` 生成後、`ps2_recompiled_functions_part_010.cpp` のコード生成段階。
 - R004 A/B 静的分離方針を `docs/ai/tasks/2026-11-26-r004-instruction-coverage.md` と `docs/ai/reference/r004-dispatch-candidate-loop.md` へ追記済み。`register` 単体は table だけ先行登録して wrong prologue へ落ちる可能性が高く、`generated` と `both` を先に確認する。
 - R011 component hash 反復比較用に `tools/analysis/r011/run_r011_component_pair.ps1` を追加。PDB exe 完成後、candidate `none` で 2 run を実行し `tools/analysis/r011_state_hash_compare.py` で `parts_cpu` / `parts_sched` / `parts_ready` / `parts_deadline` 等の first-difference を取得する。script syntax check として EXE_MISSING 分岐を実行済み。
+
+## 指摘項目の進捗（2026-11-29 16:37）
+
+- P0 クラッシュ調査基盤: 部分完了。PDB付きRelease build と EXE/PDB/MAP、baseline hash は完了。WER LocalDumps のフルダンプ取得は HKLM 管理者権限が必要で未実施。WinDbg解析に必要な exception/fault/module/thread/stack は未取得。
+- P0 起動フェーズ切り分け: 完了。PDB candidate none exeで `before-initialize` / `after-initialize` / `after-loadelf` / `before-run` すべて `exit:0`。初期 AV は初期化・ELF load 以前ではなく `run()` 以降の可能性が高い。
+- P0 R010: scratch側完了。guard0/guard1 `529/529 PASS`、diag63 runner regression PASS、heap summary 同一、恒久 patch record sync 済み。tracked snapshotへの変更ファイルと patch 更新はローカル反映済みだが、tracked snapshot commit/build/test と正式統合判断は未完了。
+- P1 R004: 部分完了。candidate A/B静的分離方針と helper 実装済み。`generated` candidate build は `r014_pdb_generated_diag64` で進行中。`generated` / `register` / `both` の runtime隔離run、dispatch確認、entry以降の処理進行確認、維持/修正/撤回判断は未完了。
+- P1 R011: 部分完了。component hash出力と compare tool実装済み。`PS2X_SCHED_DETERMINISTIC=1` を使った同一 env 2 runでは `verdict=DETERMINISTIC` / `fields_first_diff={}`。env無し baseline反復の原因特定、IOP/GS/DMA等への拡張、SaveState/LoadState前提の検証は未実施。
+- P2 性能改善: 未着手。診断無効 control build、GS worker scaling、span処理改善、VU1 hotspot profileは未実施。
+- P2 追加監査: 部分着手。scratch patch再現性は `patch_files=15` / `gap_files=0` で同期検証済み。stub誤分類個別レビュー、診断static counter監査、`0xFF` path根本原因、clean cloneからのフル再構築は未実施。
