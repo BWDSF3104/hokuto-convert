@@ -1,5 +1,5 @@
-**Status**: 進行中（B3 build PASS、B3 boot phases PASS、B3 full run実行中）
-**Next Action**: r017_pdb_b3_diag64_run 完了後に log末尾、last_pc、dispatch/missing-target、heap summary、harvestをA/B1と比較し、初期AV再現有無を判定する。
+**Status**: 進行中（B3 0x23f6f0通過、blocker 0x2394a0へ前進、次candidate apply済み）
+**Next Action**: diag67 build r018_pdb_diag67_candidate_2394a0_build を実行し、0x2394a0登録後のboot probe/full run/harvestでblocker前進を確認する。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
@@ -1043,7 +1043,11 @@ R011
 - `r016_pdb_both_diag64` 完了: `exit:0` / elapsed `3時間30分45秒`。log 末尾は `コード生成が終了しました。`、許容 warning `LNK4006` / `LNK4088`、error 検索 0件。candidate audit は `case=True label=True register=True mode=B3`。成果物: current exe `56,140,800` bytes @ `18:33:19`, map `34,877,825` bytes @ `18:33:19`, pdb `172,257,280` bytes @ `18:33:19`。
 - B3 artifacts を WinDbg 用に original filename で `scratch/debug_artifacts/B3_both/ps2EntryRunner.exe|pdb|map` へ保全。SHA-256: exe `B00414413F87F8A4C20345F7023CB3615E81D0677628C0DE8293481B7C56F2BF`, map `2FB3294E2A2A4282A3CD52C39506E2348F0B0AB782ECEE92E83B9DFBECFA7A7E`, pdb `58E8DC3554490B97A70121FDA89B67C3E15105DABB18C088B845362AA34F56D9`。
 - B3 boot phase logs: `before-initialize` / `after-initialize` / `after-loadelf` / `before-run` すべて `exit:0`。B3 register table entry ありでも初期化・ELF load・before-run 前では AV 再現なし。
-- B3 full run 開始: `r017_pdb_b3_diag64_run` / candidate `both` / `RunCount=1` / `PS2X_SCHED_DETERMINISTIC=1`。
+- B3 full run 完了: `r017_pdb_b3_diag64_run` / `exit:0`。runner log `1,036,859` bytes @ `2026-11-30 1:24:09`。末尾 `[r004:diag] scheduler-collect-complete reports=1 last_pc=0x2394a0`, `Game thread returned. PC=0x2394a0 RA=0x280e2c`, `[r010:heap-callback-summary]` は `heapEnd=0x1fcb180` / `callbackTop=0x1fd8000` / `minGap=0x10e80` / `allocFailCount=0` / `guardHits=0` で A/B1 と同一。初期 AV は B3 でも再現せず、candidate `both` は `0x23f6f0` を通過して blocker を `0x2394a0` へ前進させた。
+- B3 trace 内には `... -> 0x280d00 -> 0x23f6f0 -> 0x20d090 -> 0x20d340 -> 0x1cf990 -> 0x1b5ec0 -> 0x238480 -> ... -> 0x2394a0` が現れ、`0x23f6f0` dispatch 以降の進行が確認できた。
+- B3 harvest: `scratch/r004_candidates_diag66_b3_run.txt` = `0x002394A0 registered=False range=0x00239440-0x0023A860 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY confirmed_by_runtime_target=True hits=3`。
+- B3 vs A baseline state-hash compare: `vblank_range=100..12400`, `common_vblanks=124`, `verdict=DETERMINISTIC`, `fields_first_diff={}`。ただしこれは state hash 記録区間まで一致する意味であり、最終 scheduler 到達 PC は A/B1 の `0x23f6f0` から B3 の `0x2394a0` へ変化している。
+- 次 candidate `0x2394a0` を scratch vendor へ apply 済み: `ps2_recompiled_functions_part_010.cpp` に `case 0x2394a0u` / `label_2394a0`、register 1行追加。raw candidate audit PASS。
 - WinDbg 解析手順を恒久参照として `docs/ai/reference/windbg-ps2recomp-crash-analysis.md` に作成。EXE / PDB / MAP 対応、`.symfix` / `.sympath+` / `.srcpath+` / `!sym noisy` / `lmv`、`sxd av` / `sxe av` / `gn` の扱い、`.exr -1` の AV 分類、`.dump /ma`、native RIP と guest PC の分離、WER / PageHeap / TTD の使い分けを記録。
 - R004 A/B 静的分離方針を `docs/ai/tasks/2026-11-26-r004-instruction-coverage.md` と `docs/ai/reference/r004-dispatch-candidate-loop.md` へ追記済み。`register` 単体は table だけ先行登録して wrong prologue へ落ちる可能性が高く、`generated` と `both` を先に確認する。
 - R011 component hash 反復比較用に `tools/analysis/r011/run_r011_component_pair.ps1` を追加。PDB exe 完成後、candidate `none` で 2 run を実行し `tools/analysis/r011_state_hash_compare.py` で `parts_cpu` / `parts_sched` / `parts_ready` / `parts_deadline` 等の first-difference を取得する。script syntax check として EXE_MISSING 分岐を実行済み。
