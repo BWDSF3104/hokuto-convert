@@ -1,5 +1,5 @@
-**Status**: 進行中（diag68 full run PASS、次 candidate 0x1e2160 apply PASS、fast build 実行中）
-**Next Action**: diag69 fast build 完了後に boot probe/full run を実施し、0x1e2160通過後の harvest・state compare を記録する。
+**Status**: 進行中（diag69 fast build PASS、boot phases PASS、diag69 fast run 実行中）
+**Next Action**: diag69 fast run 完了後に log末尾、last_pc、heap summary、harvest、state compareを確認し、0x1e2160通過後の次候補を記録する。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
@@ -1064,6 +1064,9 @@ R011
 - diag67 vs diag68 state-hash compare: `vblank_range=100..12400`, `common_vblanks=124`, `identical_fields` に `ram`, `ctx`, `sched`, `eeCycle`, `heapEnd`, 全 state-parts を含み `verdict=DETERMINISTIC`, `fields_first_diff={}`。ただし最終 scheduler 到達 PC は `0x24f680` から `0x1e2160` へ前進しており、vblank=12400 以降の dispatch 分岐は state compare で区別できない。
 - 次 candidate `0x1e2160` を scratch vendor へ apply 済み: generated part_007 `case 0x1e2160u` / `label_1e2160`、register slot `231510` / `sub_001E20C0_0x1e20c0`。raw audit PASS。combined applied audit は `r004_candidates_diag49_59_applied.txt` + diag66/diag67/diag68 で `candidate_count=89` / `block_count=85` / `func_start_count=4` / `total_problems=0` / `verdict=PASS`。
 - 次候補 fast control build を `diag69_fast_1e2160_build` として `scratch/build/PS2Recomp` で開始。candidate iteration では PDB build を既定で再ビルドしない。
+- `diag69_fast_1e2160_build` 完了: status `exit:0` / log 末尾 `ps2EntryRunner.vcxproj -> ... ps2EntryRunner.exe` / error 検索 0件 / 許容 warning `LNK4006` と `LNK4088`。成果物 `scratch/build/PS2Recomp/ps2xRuntime/Release/ps2EntryRunner.exe` は `56,489,984` bytes @ `2026-11-30 04:27:59`。
+- diag69 fast boot phases 完了: `before-initialize` / `after-initialize` / `after-loadelf` / `before-run` の各 log 末尾に `exit=0`。初期停止は boot probe 範囲では再現せず。
+- diag69 fast runner を `diag69_fast_1e2160_run` として起動。env は `PS2X_CALLBACK_STACK_DIAG=1`, `PS2X_PERF_LOG=1`, `PS2X_GS_STATS=1`, `PS2X_R004_DIAG_STOP=1`, `PS2X_STATE_HASH=100`, `PS2X_GUEST_HEAP_GUARD=0`, `PS2X_SCHED_DETERMINISTIC=1`。runner log は `scratch/diag69_fast_1e2160_run.log`、watch JSON は `scratch/diag69_fast_1e2160_run.watch.json`。
 - 追加 remote task を `docs/ai/tasks/2026-11-30-parallel-crash-safe-investigation.md` として登録。現行 build を保護する読み取り専用並行調査を開始し、一時報告を `scratch/parallel_review/parallel-crash-safe-review-2026-11-30.md` に作成。`0x2394a0` / `0x24f680` と `sub_00280D00` dispatch の静的解析、run105/106 と PDB A/B1/B3/diag67 の条件差、WER / WinDbg 次回準備を整理した。
 - WinDbg 解析手順を恒久参照として `docs/ai/reference/windbg-ps2recomp-crash-analysis.md` に作成。EXE / PDB / MAP 対応、`.symfix` / `.sympath+` / `.srcpath+` / `!sym noisy` / `lmv`、`sxd av` / `sxe av` / `gn` の扱い、`.exr -1` の AV 分類、`.dump /ma`、native RIP と guest PC の分離、WER / PageHeap / TTD の使い分けを記録。
 - R004 A/B 静的分離方針を `docs/ai/tasks/2026-11-26-r004-instruction-coverage.md` と `docs/ai/reference/r004-dispatch-candidate-loop.md` へ追記済み。`register` 単体は table だけ先行登録して wrong prologue へ落ちる可能性が高く、`generated` と `both` を先に確認する。
