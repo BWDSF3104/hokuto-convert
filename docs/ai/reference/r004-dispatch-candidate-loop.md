@@ -7,7 +7,7 @@
 
 R004 で scheduler / dynamic dispatch が呼ぶ未登録 handler を、実行観測と生成コード照合で分類し、安全な候補だけを dispatch table へ batch 登録して blocker を進める。
 
-## 現在の状態（2026-11-29 run103 完了更新）
+## 現在の状態（2026-11-29 run104 更新）
 
 - 実行完了済み:
   - diag53 build / run91: `0x247150` 通過、次 `0x1fff80`
@@ -17,7 +17,8 @@ R004 で scheduler / dynamic dispatch が呼ぶ未登録 handler を、実行観
   - diag57 build / run97-100: `0x1fca30` 通過、次 `0x1e2ad0`。決定論 4 run（baseline / virtual の同一 env 反復）実施
   - diag58 build / run101: `0x1e2ad0` 通過、次 `0x23a330`
   - diag59 build / run102: `0x23a330` 通過、次 `0x2472c0`
-  - diag60 build / run103: `0x2472c0` 通過、次 `0x23f6f0`。run104 scheduler deterministic 実行中
+  - diag60 build / run103: `0x2472c0` 通過、次 `0x23f6f0`。
+  - diag60 run104 scheduler deterministic: 同じ `0x23f6f0` で停止。`0x23f6f0` apply 済み・diag61 build 予定。
 - run96 完了確認（確定）:
   - `r004_gen_diag56_run96_batch.status`: `exit:0`
   - elapsed `13分4秒`、log `1,030,822` bytes @ 2026-11-29 05:52:49
@@ -44,26 +45,29 @@ R004 で scheduler / dynamic dispatch が呼ぶ未登録 handler を、実行観
   - generated `ps2_recompiled_functions_part_011.cpp`: `case 0x2472c0u: goto label_2472c0;` と `label_2472c0:` を追加
   - register: `g_ps2RecompiledFunctionTable[335022] = sub_002464A0_0x2464a0; // 0x2472c0`
   - raw audit PASS
-- run103 candidate（harvest 済み・未 apply）:
+- run103 candidate（apply 済み・diag61 build 予定）:
   - `0x23f6f0` `REGISTER_BLOCK_ENTRY` / function range `0x23F5D0-0x23FDD0` / `code_loc=True`
-  - source `scratch\r004_candidates_diag60_run103.txt`（git 管理外）
-- 現行 applied candidate set: `runner_config/harvest/r004_candidates_diag49_59_applied.txt`
-  - `candidate_count=86` / `block_count=82` / `func_start_count=4` / 問題 0 / `verdict=PASS`
+  - generated `ps2_recompiled_functions_part_010.cpp`: `case 0x23f6f0u: goto label_23f6f0;` と `label_23f6f0:` を追加
+  - register: `g_ps2RecompiledFunctionTable[327098] = sub_0023F5D0_0x23f5d0; // 0x23f6f0`
+  - raw audit PASS
+- 現行 applied candidate set: `runner_config/harvest/r004_candidates_diag49_60_applied.txt`
+  - `candidate_count=87` / `block_count=83` / `func_start_count=4` / 問題 0 / `verdict=PASS`
   - tracked snapshot audit も同条件で PASS
 - harvest は恒久ツールへ統合: `tools/r004/r004_harvest_run_targets.py`
   - 実行ログの `[EeScheduler:missing-target]`（`pc=`）と `[guest-branch:missing-target]`（`target=`）を抽出
   - `target=0x0` sentinel は既定除外（`--include-sentinel` で含める）
   - tracked snapshot（`runner_sources/generated`・`runner_sources/runner/register_functions.cpp`）へ照合して verdict を付与し、applier / audit が読む candidate 形式で出力
 - 安全 `$s4` harvest 修正は run91 以降で実測確認済み（`s4primary_*` READ_OK / `s4probe_*` READ_FAIL 識別が出力された）
-- 决定論分離実験 `PS2X_GUEST_VIRTUAL_CLOCK` を scratch vendor へ追加済み。diag57 exe で run97 baseline / run98 virtual / run99 baseline repeat / run100 virtual repeat を実行した。同一 env 反復で `ram` / `ctx` / `sched` が vblank 100 から分歧し、virtual-clock 単独では决定論性を回復しなかった。次実験として `PS2X_SCHED_DETERMINISTIC=1` を `EeScheduler.cpp` に追加し、scheduler の host-clock pacing / late-vblank 再アンカーを EE cycle 基準へ分離した。diag60 build 完了。run103 baseline を実行中。
+- 决定論分離実験 `PS2X_GUEST_VIRTUAL_CLOCK` を scratch vendor へ追加済み。diag57 exe で run97 baseline / run98 virtual / run99 baseline repeat / run100 virtual repeat を実行した。同一 env 反復で `ram` / `ctx` / `sched` が vblank 100 から分歧し、virtual-clock 単独では决定論性を回復しなかった。次実験として `PS2X_SCHED_DETERMINISTIC=1` を `EeScheduler.cpp` に追加し、scheduler の host-clock pacing / late-vblank 再アンカーを EE cycle 基準へ分離した。diag60 build 完了。run103 baseline と run104 scheduler deterministic を実行した。run104 は run103 と同じ `0x23f6f0` で停止し、state-hash compare は run103 vs run104 で `ram` / `ctx` / `sched` vblank100分歧、`eeCycle` vblank2400分歧、verdict NON_DETERMINISTIC。scheduler host-clock 除去単独では决定論性を回復していない。
 
 ## 次アクション
 
 ```text
 1. diag60 build 完了確認済み（exit:0・exe 56,470,528 bytes @ 07:49:25）
 2. run103 baseline 完了確認済み（`0x2472c0` 通過、次候補 `0x23f6f0` harvest済み）
-3. run104 determinism（同一 exe、PS2X_STATE_HASH=100、PS2X_SCHED_DETERMINISTIC=1）を実行中
-4. run103 / run104 と scheduler off 反復の state hash を比較し、host-clock pacing 除去が决定論性を回復するか確認する
+3. run104 determinism 完了（同一 exe、`PS2X_SCHED_DETERMINISTIC=1`。同じ `0x23f6f0` で停止）
+4. run103 vs run104 state-hash compare 完了（NON_DETERMINISTIC。同一 env scheduler on 反復は未実施）
+5. `0x23f6f0` apply / audit / snapshot 完了。diag61 build → run105 baseline 予定
 ```
 
 ## 次アクション用コマンド

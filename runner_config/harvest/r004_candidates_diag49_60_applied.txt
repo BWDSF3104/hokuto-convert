@@ -1,0 +1,89 @@
+applied_candidate_count=87
+skipped_not_registered=0
+0x001F36F0 registered=False range=0x001F3620-0x001F3710 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x001F3700 registered=False range=0x001F3620-0x001F3710 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x001F3710 registered=True range=0x001F3620-0x001F3710 code_loc=True func_start=True case=False label=False verdict=REGISTER_FUNC_START
+0x001F3760 registered=False range=0x001F3710-0x001F3780 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x001F3770 registered=False range=0x001F3710-0x001F3780 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x001F3780 registered=True range=0x001F3710-0x001F3780 code_loc=True func_start=True case=False label=False verdict=REGISTER_FUNC_START
+0x001F37A0 registered=True range=0x001F3780-0x001F37A0 code_loc=True func_start=True case=False label=False verdict=REGISTER_FUNC_START
+0x001F37B0 registered=True range=0x001F37A0-0x001F37B0 code_loc=True func_start=True case=False label=False verdict=REGISTER_FUNC_START
+0x00210970 registered=False range=0x00210890-0x00210B60 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x0021CEF0 registered=False range=0x0021BEE0-0x0021CFD0 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x00220E80 registered=False range=0x00220D10-0x002210B0 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x00235A20 registered=False range=0x00235860-0x002360A0 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x002594A0 registered=False range=0x00258890-0x002594D0 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x002594B0 registered=False range=0x00258890-0x002594D0 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x002594C0 registered=False range=0x00258890-0x002594D0 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x00259680 registered=False range=0x00259550-0x002597D0 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x002596C0 registered=False range=0x00259550-0x002597D0 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x002596D0 registered=False range=0x00259550-0x002597D0 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x0025A6B0 registered=False range=0x0025A670-0x0025AE40 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x0025A930 registered=False range=0x0025A670-0x0025AE40 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x0025B600 registered=False range=0x0025B540-0x0025BC20 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x0025B730 registered=False range=0x0025B540-0x0025BC20 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x00281D20 registered=False range=0x00281D10-0x00282560 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x00281EF0 registered=False range=0x00281D10-0x00282560 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x00282590 registered=False range=0x00282580-0x00282830 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x00282680 registered=False range=0x00282580-0x00282830 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x002827C0 registered=False range=0x00282580-0x00282830 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x00282A00 registered=False range=0x002829F0-0x00282C90 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x00282AC0 registered=False range=0x002829F0-0x00282C90 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x00282B30 registered=False range=0x002829F0-0x00282C90 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x00282CC0 registered=False range=0x00282CB0-0x002835C0 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x00282E50 registered=False range=0x00282CB0-0x002835C0 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x00283250 registered=False range=0x00282CB0-0x002835C0 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x00284340 registered=False range=0x00284330-0x002850A0 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x00284510 registered=False range=0x00284330-0x002850A0 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x00284BA0 registered=False range=0x00284330-0x002850A0 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x002850D0 registered=False range=0x002850C0-0x002854B0 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x00285280 registered=False range=0x002850C0-0x002854B0 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x002855B0 registered=False range=0x002854D0-0x00285B30 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x002856C0 registered=False range=0x002854D0-0x00285B30 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x00285930 registered=False range=0x002854D0-0x00285B30 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x00285B60 registered=False range=0x00285B50-0x00286270 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x00285C80 registered=False range=0x00285B50-0x00286270 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x00286070 registered=False range=0x00285B50-0x00286270 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x00287790 registered=False range=0x002876E0-0x00287B30 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x00287960 registered=False range=0x002876E0-0x00287B30 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x00287FB0 registered=False range=0x00287CB0-0x002886E0 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x00288B90 registered=False range=0x00288B70-0x00289050 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x0028A620 registered=False range=0x0028A600-0x0028A980 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x0028A6F0 registered=False range=0x0028A600-0x0028A980 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x0028B470 registered=False range=0x0028B3D0-0x0028B7C0 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x0028B7E0 registered=False range=0x0028B7C0-0x0028BA20 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x0028C140 registered=False range=0x0028BFF0-0x0028C170 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x0028C180 registered=False range=0x0028C170-0x0028C2F0 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x002A4270 registered=False range=0x002A4260-0x002A45D0 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x002A4320 registered=False range=0x002A4260-0x002A45D0 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x002A48A0 registered=False range=0x002A45D0-0x002A5960 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x002A49F0 registered=False range=0x002A45D0-0x002A5960 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x002A9860 registered=False range=0x002A9850-0x002A9F40 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x002A9BC0 registered=False range=0x002A9850-0x002A9F40 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x002AC2C0 registered=False range=0x002AC1B0-0x002AC6E0 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x002AC430 registered=False range=0x002AC1B0-0x002AC6E0 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x002BD9D0 registered=False range=0x002BD9C0-0x002BDD80 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x002BDB10 registered=False range=0x002BD9C0-0x002BDD80 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x002C4800 registered=False range=0x002C4720-0x002C49F0 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x002C4840 registered=False range=0x002C4720-0x002C49F0 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x002000d0 verdict=REGISTER_BLOCK_ENTRY
+0x0020F1D0 registered=False range=0x0020EC60-0x0020F8F0 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x0021EA60 registered=False range=0x0021E510-0x0021F7A0 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x00227890 registered=False range=0x002274F0-0x002278A0 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x00232920 registered=False range=0x00232850-0x00233D30 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x0023A500 registered=False range=0x00239440-0x0023A860 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x00240690 registered=False range=0x00240040-0x00240A80 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x00247270 registered=False range=0x002464A0-0x002474B0 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x002510B0 registered=False range=0x00250E00-0x002510C0 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x00254A60 registered=False range=0x002543E0-0x00254DA0 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY
+0x00247150 registered=False range=0x002464A0-0x002474B0 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY source=scheduler_missing_target confirmed_by_runtime_target=True
+0x001FFF80 registered=False range=0x001FAFF0-0x00200220 code_loc=True func_start=False case=True label=True verdict=REGISTER_BLOCK_ENTRY source=scheduler_missing_target confirmed_by_runtime_target=True hits=1
+0x0029A324 registered=False range=0x0029A268-0x0029A370 code_loc=True func_start=False case=True label=True verdict=REGISTER_BLOCK_ENTRY source=guest_branch_missing_target confirmed_by_runtime_target=True hits=2
+0x0029A354 registered=False range=0x0029A268-0x0029A370 code_loc=True func_start=False case=True label=True verdict=REGISTER_BLOCK_ENTRY source=guest_branch_missing_target confirmed_by_runtime_target=True hits=2
+0x0023F800 registered=False range=0x0023F5D0-0x0023FDD0 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY source=scheduler_missing_target confirmed_by_runtime_target=True hits=1
+0x0024F790 registered=False range=0x0024F780-0x0024F8E0 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY source=scheduler_missing_target confirmed_by_runtime_target=True hits=1
+0x001FCA30 registered=False range=0x001FAFF0-0x00200220 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY source=scheduler_missing_target confirmed_by_runtime_target=True hits=1
+0x001E2AD0 registered=False range=0x001E20C0-0x001E2D80 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY source=scheduler_missing_target confirmed_by_runtime_target=True hits=1
+0x0023A330 registered=False range=0x00239440-0x0023A860 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY source=scheduler_missing_target confirmed_by_runtime_target=True hits=1
+0x002472C0 registered=False range=0x002464A0-0x002474B0 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY source=scheduler_missing_target confirmed_by_runtime_target=True hits=1
+0x0023F6F0 registered=False range=0x0023F5D0-0x0023FDD0 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY source=scheduler_missing_target confirmed_by_runtime_target=True hits=1
