@@ -1,5 +1,5 @@
-**Status**: 進行中（diag79 fast run PASS、次 candidate 0x2472d0 apply PASS、diag80 fast build 実行中）
-**Next Action**: diag80 fast build 完了後に boot probe/full run を実施し、0x2472d0通過後の harvest・state compare を記録する。目視のデモ内クラッシュは別観測として追跡する。
+**Status**: 進行中（diag80 fast build 完了 / boot probes exit0 / diag80_fast_2472d0_run 実行中）
+**Next Action**: diag80_fast_2472d0_run 完了後に harvest・state compare・docs 更新を実施する。目視のデモ内クラッシュは別観測として追跡する。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
