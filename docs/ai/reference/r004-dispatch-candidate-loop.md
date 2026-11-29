@@ -18,7 +18,7 @@ R004 で scheduler / dynamic dispatch が呼ぶ未登録 handler を、実行観
   - diag58 build / run101: `0x1e2ad0` 通過、次 `0x23a330`
   - diag59 build / run102: `0x23a330` 通過、次 `0x2472c0`
   - diag60 build / run103: `0x2472c0` 通過、次 `0x23f6f0`。
-  - diag60 run104 scheduler deterministic: 同じ `0x23f6f0` で停止。`0x23f6f0` apply 済み・diag61 build 完了（exe 56,471,040 bytes @09:04:35）。run105 / run106 は `InitWindow` 付近で `exit:-1073741819` で初期停止。`0x23f6f0` 通過未確認。
+  - diag60 run104 scheduler deterministic: 同じ `0x23f6f0` で停止。`0x23f6f0` apply 済み・diag61 build 完了（exe 56,471,040 bytes @09:04:35）。run105 / run106 は `InitWindow` 付近で `exit:-1073741819` で初期停止。`0x23f6f0` 通過未確認。diag62 revert-diag61 build 完了（scratch vendor だけ revert / exe 56,470,528 bytes @10:08:27）。run107 revert baseline 実行中、初期停止未再現。
 - run96 完了確認（確定）:
   - `r004_gen_diag56_run96_batch.status`: `exit:0`
   - elapsed `13分4秒`、log `1,030,822` bytes @ 2026-11-29 05:52:49
@@ -67,7 +67,8 @@ R004 で scheduler / dynamic dispatch が呼ぶ未登録 handler を、実行観
 2. run103 baseline 完了確認済み（`0x2472c0` 通過、次候補 `0x23f6f0` harvest済み）
 3. run104 determinism 完了（同一 exe、`PS2X_SCHED_DETERMINISTIC=1`。同じ `0x23f6f0` で停止）
 4. run103 vs run104 state-hash compare 完了（NON_DETERMINISTIC。同一 env scheduler on 反復は未実施）
-5. `0x23f6f0` apply / audit / snapshot 完了。diag61 build 完了。run105 / run106 初期停止。次は `InitWindow` 初期停止の原因分離（candidate revert 実験と display/GPU 環境確認）
+5. `0x23f6f0` apply / audit / snapshot 完了。diag61 build 完了。run105 / run106 初期停止。diag62 revert build 完了。run107 revert baseline 実行中（初期停止未再現）。
+6. run107 完了確認: 次 blocker harvest と初期停止再現性で candidate 起因 / 環境起因を切り分け
 ```
 
 ## 次アクション用コマンド
