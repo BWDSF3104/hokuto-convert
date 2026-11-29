@@ -1,5 +1,5 @@
-**Status**: 進行中（diag80 fast run PASS / 0x1f89a0 apply PASS / diag81 fast build 実行中）
-**Next Action**: diag81_fast_1f89a0_build 完了後に boot probe/full run、harvest・state compare・docs 更新を実施する。目視のデモ内クラッシュと低 FPS を別観測として追跡する。
+**Status**: 進行中（diag81 fast build 完了 / boot probes exit0 / diag81_fast_1f89a0_run 実行中）
+**Next Action**: diag81_fast_1f89a0_run 完了後に harvest・state compare・docs 更新を実施する。目視のデモ内クラッシュと低 FPS を別観測として追跡する。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
@@ -1152,7 +1152,8 @@ R011
 - diag80 state compare: `diag79` vs `diag80` common vblank `100..13500` は `DETERMINISTIC` / `fields_first_diff={}`。
 - 次 candidate `0x1f89a0` を scratch vendor へ apply 済み: generated part_008 `case 0x1f89a0u` / `label_1f89a0`、register slot `254566` / `sub_001F7AD0_0x1f7ad0`。raw audit PASS。combined applied audit は diag49_59 + diag66 + diag67 + diag68 + diag69 + diag70 + diag71 + diag72 + diag73 + diag74 + diag75 + diag76 + diag77 + diag78 + diag79 + diag80 で `candidate_count=101` / `block_count=97` / `func_start_count=4` / `total_problems=0` / `verdict=PASS`。
 - 目視 perf 観測: 対戦デモでは低 FPS が支配的で、数秒だけ 60fps へ戻る時間帯が複数ある。diag80 の `[perf]` log では該当 high-FPS 復帰区間をまだ特定していない。GS / EE / logging / display upload の分離実験は perf 追跡として低優先で保持し、現行 candidate loop を優先する。
-- 次候補 fast control build を `diag81_fast_1f89a0_build` として `scratch/build/PS2Recomp` で開始。
+- `diag81_fast_1f89a0_build` 完了: `background_build.ps1 status` は `exit:0` / pid `3516`。build log `2,672` bytes @ `2026-11-30 08:33:53`、fast exe `56,496,128` bytes @ `2026-11-30 08:33:52`。build log は `ps2_recompiled_functions_part_008.cpp` を再コンパイルして `ps2EntryRunner.exe` を生成し、warning は `LNK4006` / `LNK4088` のみ。boot phases 4段階はすべて `exit=0`。
+- `diag81_fast_1f89a0_run` 実行開始: pid `4892` / log `scratch/diag81_fast_1f89a0_run.log` / status `scratch/diag81_fast_1f89a0_run.status` / wakeup `2026-11-30T00:00:19.548Z`。
 - 追加 remote task を `docs/ai/tasks/2026-11-30-parallel-crash-safe-investigation.md` として登録。現行 build を保護する読み取り専用並行調査を開始し、一時報告を `scratch/parallel_review/parallel-crash-safe-review-2026-11-30.md` に作成。`0x2394a0` / `0x24f680` と `sub_00280D00` dispatch の静的解析、run105/106 と PDB A/B1/B3/diag67 の条件差、WER / WinDbg 次回準備を整理した。
 - WinDbg 解析手順を恒久参照として `docs/ai/reference/windbg-ps2recomp-crash-analysis.md` に作成。EXE / PDB / MAP 対応、`.symfix` / `.sympath+` / `.srcpath+` / `!sym noisy` / `lmv`、`sxd av` / `sxe av` / `gn` の扱い、`.exr -1` の AV 分類、`.dump /ma`、native RIP と guest PC の分離、WER / PageHeap / TTD の使い分けを記録。
 - R004 A/B 静的分離方針を `docs/ai/tasks/2026-11-26-r004-instruction-coverage.md` と `docs/ai/reference/r004-dispatch-candidate-loop.md` へ追記済み。`register` 単体は table だけ先行登録して wrong prologue へ落ちる可能性が高く、`generated` と `both` を先に確認する。
