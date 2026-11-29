@@ -5,5 +5,5 @@ docs/ai/tasks/2026-11-26-r004-instruction-coverage.md	進行中（0x23f6f0 run10
 docs/ai/tasks/2026-11-26-ghidra-ee-analysis-env.md	進行中	導入と headless 解析は完了。残検証: (1) Ghidra が分割した 1,606 関数境界と PS2Recomp の連続区間のどちらが正しいかの命令列照合、(2) MMI / VU0 マクロのデコンパイル意味論の正誤確認、(3) ghidraRun.cmd による GUI 実起動の確認。MCP は見送り（判断記録済み）
 docs/ai/tasks/2026-11-27-r010-heap-dlmalloc-ghidra.md	進行中（案B副作用レビュー・run40/run42 heap成功とmargin実測・正式採用未決定）	次: Phase06/GGPO確保量を実測するためheap使用量/callback top/alloc-fail/guardの診断追加条件を具体化する
 docs/ai/tasks/2026-11-28-hokuto-audit-remediation.md	進行中（guard0_diag全suite 529/529 PASS、guard1_diag進行中）	guard1_diag全suite確認 → diag63 runner regression → tracked snapshot反映判断
-docs/ai/tasks/2026-11-29-hokuto-research-shiteki.md	進行中（diag72 fast build PASS、boot phases PASS、diag72 fast run 実行中）	diag72 fast run 完了後に log末尾、last_pc、heap summary、harvest、state compareを確認し、0x24f670通過後の次候補を記録する。
+docs/ai/tasks/2026-11-29-hokuto-research-shiteki.md	進行中（diag72 fast run PASS、次 candidate 0x24f020 apply PASS、diag73 fast build PASS、diag73 fast runner 実行中）	diag73 fast run 完了後に log末尾、last_pc、heap summary、harvest、state compareを確認し、0x24f020通過後の次候補を記録する。
 docs/ai/tasks/2026-11-30-parallel-crash-safe-investigation.md	進行中	diag68 build完了を保護しつつ静的報告をdocs/taskへ転記し、diagnostic commit準備をする。
