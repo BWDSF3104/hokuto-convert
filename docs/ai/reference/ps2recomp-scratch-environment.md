@@ -7,7 +7,7 @@
 | 項目 | 値 |
 |---|---|
 | PS2Recomp 調査 clone | `scratch/vendor/PS2Recomp`（shallow clone）。**固定 SHA `ccc1655f4fe015b1615eb1a5d63e15acf6d69561`**（2026-11-24 時点の `main`。採用決定時の上流再評価は `docs/RECOMPATIBILITY.md`） |
-| 恒久 patch レコード | `tools/analysis/patches/ps2recomp-scratch-modifications.patch`（11 ファイル・MSVC 互換 + 実験パッチ + 診断観測。生成物 `register_functions.cpp` は除外） |
+| 恒久 patch レコード | `tools/analysis/patches/ps2recomp-scratch-modifications.patch`（2026-11-29 patch sync 実測: `patch_files=15` / verify `gap_files=0`。MSVC 互換 + 実験パッチ + 診断観測 + heap/callback境界検査。生成物 `register_functions.cpp` は除外） |
 | build directory | `scratch/build/PS2Recomp` |
 | コンパイラ | Visual Studio 2022 BuildTools / MSVC 19.44.35230.0 |
 | 対象 ELF | `scratch/extracted/SLPM_666.60`（読み取り専用。entry `0x100008`） |

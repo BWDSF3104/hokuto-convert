@@ -20,6 +20,7 @@
 - 通常の原因調査では機能動作・guest 制御フロー・スケジューラ・生成コードを変更せず、診断は「読む」だけに限定する。隔離実験として変更する場合は、上記「隔離実験と本流統合の区別」に従い、基準状態・差分・復元手順を記録する。
 - 診断で得た恒久事実（住所・値・分岐条件）は `docs/ai/reference/` へ転記する。ログファイル自体は正典にしない。
 - 診断タグと対象住所の一覧: `docs/ai/reference/guest-heap-allocator-layout.md` §7。
+- 診断 env 一覧: `PS2X_BOOT_PROBE` は `log` / `before-initialize` / `after-initialize` / `after-loadelf` / `before-run` / `after-run` で boot phase  logs を出し、env 値が phase 名と一致した地点で clean exit する。`PS2X_STATE_HASH=<interval>` は指定 vblank 間隔で `[r011:state-hash]` と `[r011:state-parts]` を出す。`PS2X_GUEST_HEAP_GUARD=1` は heap / callback stack overlap 抑止実験 flag。既定 env 未設定時は通常動作を変えない。
 
 ## 隔離実験と本流統合の区別
 
