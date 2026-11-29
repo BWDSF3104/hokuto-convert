@@ -1,4 +1,4 @@
-**Status**: 進行中（B3 both build実行中、docsは17:59時点で最新化）
+**Status**: 進行中（B3 both build実行中、docsは18:04時点で最新化）
 **Next Action**: r016_pdb_both_diag64 完了確認後、audit case=True label=True register=True を再確認し、B3 exeで boot probe logs と full run を実行する。
 **Date**: 2026-11-29
 **Origin**: remote received
@@ -1040,7 +1040,7 @@ R011
 - B1 vs A baseline state compare: `r011_diag64_pair_run1.log` vs `r015_pdb_b1_diag64_run1.log` で `hashes=124`, `vblank_range=100..12400`, `common_vblanks=124`, `verdict=DETERMINISTIC`, `fields_first_diff={}`。一致 field は `ctx`, `eeCycle`, `heapEnd`, `ram`, `sched` と component `parts_*`。
 - B1 harvest: `scratch/r004_candidates_diag65_b1_run.txt` は `candidate_count=1`, `0x0023F6F0 registered=False range=0x0023F5D0-0x0023FDD0 code_loc=True case=True label=True verdict=REGISTER_BLOCK_ENTRY confirmed_by_runtime_target=True hits=3`。generated-only の case/label が scheduler table entry なしで `0x23f6f0` 通過状態を変えていない。初期 AV は B1 generated-only では再現しない。
 - 次実験開始: `r016_pdb_both_diag64` で candidate `both` (`case=True label=True register=True`) build 実行中。目的は B3 の dispatch table entry 追加が初期 AV を再現するか確認すること。
-- 2026-11-29 17:59 時点: `r016_pdb_both_diag64` は `running`。`link` pid `16804` は `17:49:16` 開始、CPU `4931.03` sec、WS `3,279,339,520` bytes。log 末尾は `unity_0_cxx.cxx` の `コード生成しています。`。エラー未観測。B3 build は B1 と同じ build dir で incremental だが、register 変更のため unity/link code generation が再実行されている。
+- 2026-11-29 18:04 時点: `r016_pdb_both_diag64` は `running`。`link` pid `16804` は `17:49:16` 開始、CPU `5189.39` sec、WS `991,195,136` bytes。log 末尾は `unity_0_cxx.cxx` の `コード生成しています。`。エラー未観測。B3 build は B1 と同じ build dir で incremental だが、register 変更のため unity/link code generation が再実行されている。
 - WinDbg 解析手順を恒久参照として `docs/ai/reference/windbg-ps2recomp-crash-analysis.md` に作成。EXE / PDB / MAP 対応、`.symfix` / `.sympath+` / `.srcpath+` / `!sym noisy` / `lmv`、`sxd av` / `sxe av` / `gn` の扱い、`.exr -1` の AV 分類、`.dump /ma`、native RIP と guest PC の分離、WER / PageHeap / TTD の使い分けを記録。
 - R004 A/B 静的分離方針を `docs/ai/tasks/2026-11-26-r004-instruction-coverage.md` と `docs/ai/reference/r004-dispatch-candidate-loop.md` へ追記済み。`register` 単体は table だけ先行登録して wrong prologue へ落ちる可能性が高く、`generated` と `both` を先に確認する。
 - R011 component hash 反復比較用に `tools/analysis/r011/run_r011_component_pair.ps1` を追加。PDB exe 完成後、candidate `none` で 2 run を実行し `tools/analysis/r011_state_hash_compare.py` で `parts_cpu` / `parts_sched` / `parts_ready` / `parts_deadline` 等の first-difference を取得する。script syntax check として EXE_MISSING 分岐を実行済み。
