@@ -1,5 +1,5 @@
-**Status**: 進行中（generated candidate B1 build PASS、B1 full run実行中、docsは17:34時点で最新化）
-**Next Action**: r015_pdb_b1_diag64_run 完了後に log末尾、last_pc、dispatch/missing-target、heap summary、harvestをA baselineと比較し、B1 generated-onlyで初期AVまたは通過状態を判定する。
+**Status**: 進行中（B1 full run DETERMINISTIC PASS、初期AV再現なし、B3 both build実行中）
+**Next Action**: r016_pdb_both_diag64 完了確認後、B3 exeで boot probe logs と full run を実行し、register table entry 起因の初期AV再現有無を判定する。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
@@ -1036,7 +1036,10 @@ R011
 - `r014_pdb_generated_diag64` 完了: `exit:0`。log 末尾は `コード生成が終了しました。`、許容 warning `LNK4006` / `LNK4088`、error 検索 0件。candidate audit は `case=True label=True register=False mode=B1`。成果物: current exe `56,140,288` bytes @ `17:26:43`, map `34,877,825` bytes @ `17:26:44`, pdb `171,700,224` bytes @ `17:26:44`。
 - WinDbg 解析用に debug artifact を original filename で保全: `scratch/debug_artifacts/A_none/ps2EntryRunner.exe|pdb|map`, `scratch/debug_artifacts/B1_generated/ps2EntryRunner.exe|pdb|map`。B1 hashes: exe `52AFD860F5826D7F281D44B664F9DC7194E6CB7EBC8F1E3157C48A4E634AF033`, map `CF5B3EB7C60BDCC6BACEAC11D968F59DEFBB684D585C9AA1CBFC8C470710A95E`, pdb `3D37927F5640DA8BA661FC3BC83DEE6B8363A3CC16AD37D1BB6761D40172D492`。
 - B1 exe boot phase logs: `before-initialize` / `after-initialize` / `after-loadelf` / `before-run` すべて `exit:0`。log `scratch/boot_probe_B1_diag64_*.txt`。初期化・ELF load・before-run は candidate generated-only でも PASS。
-- B1 full run 開始: `r015_pdb_b1_diag64_run` / candidate `generated` / `RunCount=1` / `PS2X_SCHED_DETERMINISTIC=1`。17:34 時点: `running`、runner pid `12152` 開始 `17:32:10`、log `884,497` bytes @ `17:34:50`。candidate apply 後は audit `case=True label=True register=False audit=B1`。
+- B1 full run 完了: `r015_pdb_b1_diag64_run` / `exit:0`。runner log `1,044,424` bytes @ `17:44:40`。末尾は `[r004:diag] scheduler-collect-complete reports=1 last_pc=0x23f6f0` から `[r010:heap-callback-summary]`、`[run] exiting loop` まで到達。heap summary は A baseline と同一: `heapEnd=0x1fcb180` / `callbackTop=0x1fd8000` / `minGap=0x10e80` / `allocFailCount=0` / `guardHits=0`。
+- B1 vs A baseline state compare: `r011_diag64_pair_run1.log` vs `r015_pdb_b1_diag64_run1.log` で `hashes=124`, `vblank_range=100..12400`, `common_vblanks=124`, `verdict=DETERMINISTIC`, `fields_first_diff={}`。一致 field は `ctx`, `eeCycle`, `heapEnd`, `ram`, `sched` と component `parts_*`。
+- B1 harvest: `scratch/r004_candidates_diag65_b1_run.txt` は `candidate_count=1`, `0x0023F6F0 registered=False range=0x0023F5D0-0x0023FDD0 code_loc=True case=True label=True verdict=REGISTER_BLOCK_ENTRY confirmed_by_runtime_target=True hits=3`。generated-only の case/label が scheduler table entry なしで `0x23f6f0` 通過状態を変えていない。初期 AV は B1 generated-only では再現しない。
+- 次実験開始: `r016_pdb_both_diag64` で candidate `both` (`case=True label=True register=True`) build 実行中。目的は B3 の dispatch table entry 追加が初期 AV を再現するか確認すること。
 - WinDbg 解析手順を恒久参照として `docs/ai/reference/windbg-ps2recomp-crash-analysis.md` に作成。EXE / PDB / MAP 対応、`.symfix` / `.sympath+` / `.srcpath+` / `!sym noisy` / `lmv`、`sxd av` / `sxe av` / `gn` の扱い、`.exr -1` の AV 分類、`.dump /ma`、native RIP と guest PC の分離、WER / PageHeap / TTD の使い分けを記録。
 - R004 A/B 静的分離方針を `docs/ai/tasks/2026-11-26-r004-instruction-coverage.md` と `docs/ai/reference/r004-dispatch-candidate-loop.md` へ追記済み。`register` 単体は table だけ先行登録して wrong prologue へ落ちる可能性が高く、`generated` と `both` を先に確認する。
 - R011 component hash 反復比較用に `tools/analysis/r011/run_r011_component_pair.ps1` を追加。PDB exe 完成後、candidate `none` で 2 run を実行し `tools/analysis/r011_state_hash_compare.py` で `parts_cpu` / `parts_sched` / `parts_ready` / `parts_deadline` 等の first-difference を取得する。script syntax check として EXE_MISSING 分岐を実行済み。
