@@ -44,6 +44,24 @@ cmake --build scratch/build/PS2Recomp --config Release --target ps2EntryRunner
 - `ps2EntryRunner` は `/bigobj` が必要（`ps2xRuntime/CMakeLists.txt`）。
 - 許容される既存警告: `LNK4006`（raylib / user32）、`LNK4088`（/FORCE）。
 
+### 1A. PDB 付き Release probe build
+
+```text
+pwsh -NoProfile -File tools\analysis\crash\prepare_pdb_release_build.ps1 -BuildDir scratch\build\PS2Recomp_release_pdb -ConfigureIfMissing -Build
+```
+
+- 用途: crash 調査用の `.exe` / `.pdb` / `.map` を出す。
+- 既存 `scratch/build/PS2Recomp` を上書きしないため、build directory は `scratch/build/PS2Recomp_release_pdb` のような別名を使う。
+- 期待成果物: `scratch/build/PS2Recomp_release_pdb/ps2xRuntime/Release/ps2EntryRunner.exe`, `.pdb`, `.map`。
+- 実行コマンド:
+  ```text
+  pwsh -NoProfile -File tools\analysis\crash\run_boot_probe.ps1 -BuildDir scratch\build\PS2Recomp_release_pdb -Probe before-initialize *> scratch\boot_probe_before_initialize.txt
+  pwsh -NoProfile -File tools\analysis\crash\run_boot_probe.ps1 -BuildDir scratch\build\PS2Recomp_release_pdb -Probe after-initialize *> scratch\boot_probe_after_initialize.txt
+  pwsh -NoProfile -File tools\analysis\crash\run_boot_probe.ps1 -BuildDir scratch\build\PS2Recomp_release_pdb -Probe after-loadelf *> scratch\boot_probe_after_loadelf.txt
+  pwsh -NoProfile -File tools\analysis\crash\run_boot_probe.ps1 -BuildDir scratch\build\PS2Recomp_release_pdb -Probe before-run *> scratch\boot_probe_before_run.txt
+  pwsh -NoProfile -File tools\analysis\crash\run_boot_probe.ps1 -BuildDir scratch\build\PS2Recomp_release_pdb -Probe log -StateHash 24000 *> scratch\boot_probe_log.txt
+  ```
+
 ## 2. 翻訳（L1）
 
 ```text
