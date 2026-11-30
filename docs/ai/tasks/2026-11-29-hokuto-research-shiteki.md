@@ -1,5 +1,5 @@
-**Status**: 進行中（diag95_fast_1f8570_build 完了・probe pass、diag95_fast_1f8570_run 実行中）
-**Next Action**: diag95 runner 完了後に harvest / diag94 vs diag95 state compare / evidence annotator / region ranker / 次 candidate 適用へ進む。remote relay_run_fps_2 は別枠で監視。
+**Status**: 進行中（diag95_fast_1f8570_run 完了・DETERMINISTIC、candidate 0x246570 適用 PASS、diag96_fast_246570_build 実行中）
+**Next Action**: diag96 build 完了後に boot probe 4段階、diag96 runner 実行、harvest / diag95 vs diag96 state compare / evidence annotator / region ranker で次 candidate を評価。remote relay_run_fps_2 は別枠監視。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
@@ -1197,3 +1197,14 @@ R011
   - `label_1fdd00`: `func_20D340`, `func_20B920`, `func_200CC0`, `func_205C90`, `func_1CFBE0` 系統を呼ぶ wrapper 候補。
   - `label_1fdd70`: `func_20D340` を呼んだ後、object field mask を更新して return。
   - すべて同一 `sub_001FAFF0_0x1faff0` 範囲内の dispatch wrapper 群。同一 dispatch 系統の static batch として根拠あり。
+
+## diag95 完了と dispatch 改善反映（2026-11-30）
+
+- `diag95_fast_1f8570_run` 完了: status `exit:0` / log `1,093,144` bytes @ `15:05:13`。final scheduler 到達は `last_pc=0x246570` / `RA=0x13581c`、`branch_pc=0x135814`。heap summary は同一。
+- diag94 vs diag95 state compare: common vblank `100..13500` / `hashes=135` / `verdict=DETERMINISTIC` / `fields_first_diff={}`。
+- harvest: `scratch/r004_candidates_diag95_run.txt` = `0x00246570 registered=False range=0x002464A0-0x002474B0 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY source=scheduler_missing_target confirmed_by_runtime_target=True hits=1`。
+- evidence annotator: `scratch/r004_candidate_evidence_diag95.txt` = `classification=A`, `runtime_confirmed=True`, `static_present=True`, `ghidra_present=False`。apply 後は generated `case=True`, `label=True`, register comment `True`。
+- generated 静的観測: `label_246570` は `sub_002464A0_0x2464a0` 内。prologue 内の直接 `jal` は `func_20D090` (`0x20d090`) と `func_1F3860` (`0x1f3860`) で、両方 register line 確認済み。candidate 自体の直接 callee は未登録 blocker を増やさない。
+- region ranker: `scratch/r004_region_candidate_rank_246570.txt`。target range `0x2464A0-0x2474B0` の静的 candidate 7 件、未登録 6 件。高順位は `0x246500`, `0x247400`, `0x2472e0`, `0x246780`, `0x246870`, `0x2464f0`。runtime confirmed ではないため次 runner evidence まで一括 apply しない。
+- `diag96_fast_246570_build` 完了: status `exit:0` / log `2,672` bytes @ `15:11:29` / fast exe `56,502,784` bytes @ `15:11:28`。boot phases 4段階すべて `exit=0`。
+- `diag96_fast_246570_run` 実行中: log `scratch/diag96_fast_246570_run.log` / status `scratch/diag96_fast_246570_run.status` / insurance wakeup `wku_22b162166001YmxeC3Ms0MiUIP` @ `2026-11-30T06:43:20Z`。remote `relay_run_fps_2` は tracked process `bgp_22af18d6b001dE54vsbRkXHacs` で別枠監視。

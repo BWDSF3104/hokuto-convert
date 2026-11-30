@@ -1,10 +1,10 @@
-**Status**: 進行中（candidate evidence annotator、region candidate ranker、Ghidra map recompile config generator 準備完了。次は scratch analyzer 再実行差分検証）
+**Status**: 進行中（diag95 candidate 0x246570 が runtime_confirmed/static_present の A 候補として有効。次は scratch analyzer 差分検証と dispatch 表診断）
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-resolution-improvement.md
 **Received**: 2026-11-30
 
-**Next Action**: runner 待機中に scratch analyzer を安全な出力先で再実行し、case/label・decode failure・unresolved warning・生成行数を比較する。runner harvest 後は evidence annotator と region ranker で次 candidate を評価する。mainline vendor 更新は行わない。
+**Next Action**: diag96 実行中に scratch analyzer 再実行差分検証、Ghidra map overlap、dispatch 表診断の安全な実装可否を評価する。mainline vendor 更新は行わない。
 
 新規調査：PS2Recompのdispatch解決方式の改善可能性
 
@@ -327,3 +327,24 @@ label_280e0c: // 0x280e0c: lw $v1, 0xC($v0)
 - Ghidra CSV を `ghidra_output` にした scratch recompile を remote build で実施し、生成物差分を測る。ただし `runner_sources` の現行 candidate patch と混同しないため、出力先は別 scratch にする。
 - 静的 880 candidate を handler table dump の offset pattern で分類し、`0x1e0000..0x1f2000` 周辺の A/B/C 候補だけ audit する。
 - 次 runner の diag92 以降で、未登録 blocker が静的候補と Ghidra 候補で説明できるかを追跡する。
+
+### 5F. diag95 candidate 0x246570 の dispatch evidence 反映
+
+`diag95_fast_1f8570_run` harvest:
+
+```text
+0x00246570 registered=False range=0x002464A0-0x002474B0 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY source=scheduler_missing_target confirmed_by_runtime_target=True hits=1
+```
+
+runtime field:
+
+```text
+[EeScheduler:missing-target] thread=1 entry=0x100008 pc=0x246570 branch_pc=0x135814 ra=0x13581c
+```
+
+評価:
+- `classification=A`。runtime confirmed であり、apply 根拠は runtime evidence。
+- 静的 pointer scan でも同じ候補が存在していた。Ghidra old overlap には出ない。
+- `0x246570` は `sub_002464A0_0x2464a0` 内。prologue の direct `jal` 先 `0x20d090` と `0x1f3860` は register 済み。candidate 適用自体は新たな未登録 callee を増やさない。
+- region ranker (`scratch/r004_region_candidate_rank_246570.txt`) は同一 range の未登録候補として `0x246500`, `0x247400`, `0x2472e0`, `0x246780`, `0x246870`, `0x2464f0` を挙げる。これらは static/Ghidra overlap の補助証拠だが、runtime confirmed ではないため次 runner evidence まで apply しない。
+- この結果により「static pointer scan + Ghidra CSV overlap + region ranker」は candidate 予測の補助として有効。apply 許可は runtime evidence / raw audit のまま分離する。
