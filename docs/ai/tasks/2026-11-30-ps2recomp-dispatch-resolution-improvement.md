@@ -1,10 +1,10 @@
-**Status**: 進行中（diag100 FPS窓 8.3へ回復。0x1ffb30 batchは保留、次familyは0x2464A0-0x2474B0）
+**Status**: 進行中（diag101 run実行中。0x246870反映後のscheduler進行を確認中）
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-resolution-improvement.md
 **Received**: 2026-11-30
 
-**Next Action**: diag101 run evidenceで0x246780等同一block candidateの評価可否を判定。
+**Next Action**: diag101 final PCとFPS窓を確認し、同一block 0x246780等batch化の可否を判定。
 
 新規調査：PS2Recompのdispatch解決方式の改善可能性
 

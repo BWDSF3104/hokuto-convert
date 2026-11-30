@@ -1,5 +1,5 @@
-**Status**: 進行中（diag100完了・candidate 0x246870 apply PASS、diag101_fast_246870_build 実行中、diag99 remote building）
-**Next Action**: diag101 build/probe/run完了確認後に harvest/state compare/evidence/FPS parse。remote diag99完了も回収。
+**Status**: 進行中（diag101 build/probe PASS、diag101_fast_246870_run 実行中、diag99 remote building継続）
+**Next Action**: diag101 runner完了確認後に harvest/state compare/evidence/FPS parse。remote diag99完了確認も継続。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
@@ -1246,4 +1246,6 @@ R011
 - diag100 candidate apply / audit PASS。register line `g_ps2RecompiledFunctionTable[334362] = sub_002464A0_0x2464a0; // 0x246870`。
 - `label_246870` 直接 `jal` 先 `0x1f4c00`, `0x20d090`, `0x2464a0` はすべて register 済み。
 - diag100 FPS parse: demo `9000-13600` host_avg `8.3`, low `89`, high `0`, alone `87.9`, upload `7.1`, transfer `2.2`, untracked/s `11.47`, prims/batch `199.4`。diag99 `6.6` から回復したが diag98 `8.7` には戻らず。
-- `diag101_fast_246870_build` 実行開始: pid `15320` / log `scratch/diag101_fast_246870_build.log`。
+- `diag101_fast_246870_build` 完了: notify `exit:0` @ `17:17:19` / elapsed `1分25秒` / build log `2,672` bytes @ `17:17:14` / exe `56,511,488` bytes @ `17:17:14`。boot phases 4段階 all `exit=0`。
+- `diag101_fast_246870_run` 実行開始: pid `17652` / log `scratch/diag101_fast_246870_run.log`。
+- remote `relay_run_fps_diag99` は `17:18:35` 時点で local poller active、remote status `building`、remote `build.log` は `1,202` bytes @ `16:47:24` のまま。コード生成後 link/LTO 中と推定だが、完了前に断定しない。
