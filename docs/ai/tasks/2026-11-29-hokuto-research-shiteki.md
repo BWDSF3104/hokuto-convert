@@ -1,5 +1,5 @@
-**Status**: 進行中（diag104 build/probe PASS、diag104 run実行中、remote diag101 run実行中）
-**Next Action**: diag104 runner完了確認後に harvest/state compare/evidence/FPS parse。remote diag101完了確認も継続。
+**Status**: 進行中（diag104 run実行中、remote diag101完了）
+**Next Action**: diag104 runner完了確認後に harvest/state compare/evidence/FPS parse。remote diag101 evidenceは反映済み。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
@@ -1275,4 +1275,11 @@ R011
 - diag103 FPS window demo `9000-13600`: host_avg `8.7` / perf_samples `82` / guest_avg `10.9` / low `79` / high `0` / alone `87.9` / upload `7.3` / transfer `2.3` / untracked/s `12.61` / prims/batch `192.3` / boxpx `73446.6`。state compare同一のまま diag102 `7.5` -> `8.7` へ上昇。local host variation可能性を残す。
 - `diag104_fast_1ff950_build` 完了: notify `exit:0` @ `18:27:29` / elapsed `1分21秒` / build log `2,672` bytes @ `18:27:24` / exe `56,511,488` bytes @ `18:27:24`。boot phases 4段階 all `exit=0`。
 - `diag104_fast_1ff950_run` 実行開始: pid `17932` / log `scratch/diag104_fast_1ff950_run.log`。
-- remote `relay_run_fps_diag101` は 18:16:55 に build完了して run へ移行し、18:27:54 時点で remote `run.log` `1,028,117` bytes まで進行中。local poller logは `1,040,065` bytes @ `18:27:52`。完了通知待ち。
+- remote `relay_run_fps_diag101` 完了: local notify `exit:0` @ `18:28:58` / elapsed `46分41秒` / copied run log `1,046,297` bytes @ `18:28:40` / final `last_pc=0x1ff990` / heap summary stable / `[run] exiting loop`。remote artifacts exe `56,169,472` bytes @ `18:16:51`, PDB `172,265,472` bytes, map `34,883,388` bytes。
+- remote diag101 harvest: final target `0x1ff990` は remote build時点では未登録候補だが、local現行では `ALREADY_REGISTERED` として確認。remote build反映時点は candidate `0x1ff9a0` まで適用済み、`0x1ff990` 未適用。
+- remote diag101 FPS demo `9000-13500`: host_avg `9.1` / perf_samples `75` / guest_avg `11.8` / low `72` / high `0` / alone `87.5` / upload `7.4` / transfer `2.3` / untracked/s `13.22` / prims/batch `192.4` / boxpx `74577.9`。remote diag99 `9.1` とほぼ同じ。
+- state compare:
+  - remote diag99 vs remote diag101: `DETERMINISTIC`, common `100..13600`, fields diff なし。
+  - remote relay2 vs remote diag101: `DETERMINISTIC`, common `100..13600`, fields diff なし。
+  - local diag102 vs remote diag101: `NON_DETERMINISTIC`, first diff scheduler `100`, RAM `200`, CPU/delay/gpr128 `2400`。local fast trackとremote fps-pdb track分離維持。
+- remote track結論: candidate `0x1ff9a0` 反映により remote terminal blockerは `0x1ffb70` -> `0x1ff990` へ進んだが、sampled stateとdemo FPS窓はremote diag99/relay2と同じ。candidate反映のFPS効果はまだremote profile内でも未確認。

@@ -1,7 +1,7 @@
 # PS2Recomp dispatch 改善の追加調査
 
-**Status**: 進行中（0x1ff9a0/990/950 runtime confirmed。同一 handler table進行を個別applyで追跡中）
-**Next Action**: diag104 evidenceでterminal blocker進行とvblank進行を確認し、次候補の個別apply可否を判定。
+**Status**: 進行中（remote diag101完了: candidate反映でterminal blockerは進むがsampled FPS不変）
+**Next Action**: diag104 evidenceでterminal blocker進行とvblank進行を確認し、FPSへの実際の効果の有無を判定。
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-additional-investigation.md

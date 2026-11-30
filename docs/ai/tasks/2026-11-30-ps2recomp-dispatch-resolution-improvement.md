@@ -1,10 +1,10 @@
-**Status**: 進行中（diag104 run実行中、remote diag101 run実行中）
+**Status**: 進行中（diag104 run実行中、remote diag101完了。remote profile内FPS不変）
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-resolution-improvement.md
 **Received**: 2026-11-30
 
-**Next Action**: diag104 final PCで0x1fb000等の次候補を評価。remote diag101でremote profile内FPS変化を確認。
+**Next Action**: diag104 final PCで0x1fb000等の次候補を評価。remote FPS改善は未確認のため次remote jobはdiag102相当状態での検証にする。
 
 新規調査：PS2Recompのdispatch解決方式の改善可能性
 
@@ -568,3 +568,27 @@ FPS:
 candidate loop判断:
 - `0x1ff950` は `diag101` scheduler handle probe `+8` からの静的示唆と一致し、runtime confirmed Aへ昇格。
 - 同一 handler tableの候補は `0x1ff9a0` -> `0x1ff990` -> `0x1ff950` と進行している。次候補は `0x1ff920` ではなく、`diag104` final PCで `0x1fb000` 等を確認する。
+
+### 5O. remote diag101 完了と remote track分離
+
+remote job:
+- slug: `relay_run_fps_diag101`
+- local notify: `exit:0` @ `18:28:58`
+- copied run.log: `1,046,297` bytes @ `18:28:40`
+- final: `last_pc=0x1ff990`, `RA=0x280dd4`
+- heap summary stable
+
+remote source反映:
+- build開始時 local scratchは `0x1ff9a0` apply済み、`0x1ff990` 未apply。
+- remote final target `0x1ff990` は、local diag102が候補applyする前に remoteが独立に到達した blocker。
+- remote harvestは local現行 register状態では `ALREADY_REGISTERED` として報告。これはremote build時点では未登録だが、localが先行apply済みであることを意味する。
+
+FPS:
+- demo `9000-13500`: host_avg `9.1`, perf_samples `75`, guest_avg `11.8`, low `72`, high `0`, alone `87.5`, upload `7.4`, transfer `2.3`, untracked/s `13.22`, prims/batch `192.4`, boxpx `74577.9`
+- remote diag99 `9.1` とほぼ同じ。candidate `0x1ff9a0` 反映は remote profile内 FPS窓を変えていない。
+
+state:
+- remote diag99 vs remote diag101: `DETERMINISTIC`
+- remote relay2 vs remote diag101: `DETERMINISTIC`
+- local diag102 vs remote diag101: `NON_DETERMINISTIC`
+- 解釈: remote profileは再実行再現性が高いが、local fast buildとは初期schedulerから異なる。candidate反映がterminal blockerを進めても、sampled FPS窓への影響は remote/local両trackでまだ出ていない。

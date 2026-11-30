@@ -629,3 +629,17 @@ remote 側へ次に投げる実験候補:
   - local fast diag98/diag99 vs remote `relay_run_fps_diag99`: `NON_DETERMINISTIC`, first divergence scheduler `vblank100`, RAM `vblank200`, CPU/delay/gpr128 `vblank2400`
 - 暫定解釈: remote profile内は再現性がある。local fast と remote fps-pdb は compiler/linker flags が異なるため、同一 candidate状態でも guest状態が初期段階から分岐しうる。特に `/fp:fast` は COP1 分岐、`GL/LTO` は scheduler timing/codegen分岐の原因候補。断定は未確認。
 - 運用方針: remote FPSは remote profile内 track、local FPSは local fast trackで評価する。cross-host直接比較には local release_pdb run または同一 profile remote run が必要。
+
+## 22. remote diag101 FPS window
+
+- remote job: `relay_run_fps_diag101` / profile `fps-pdb`
+- local notify: `exit:0` @ `18:28:58`
+- copied run.log: `1,046,297` bytes @ `18:28:40`
+- final scheduler blocker: `last_pc=0x1ff990`, `RA=0x280dd4`
+- perf report: `scratch/ps2_perf_window_relay_run_fps_diag101_v5.txt`
+- demo `9000-13500`: perf_samples `75`, guest_avg `11.8`, host_avg `9.1`, low `72`, high `0`, alone `87.5`, upload `7.4`, transfer `2.3`, idle `0.0`, untracked/s `13.22`, prims/batch `192.4`, boxpx `74577.9`
+- 比較:
+  - remote `relay_run_fps_2`: demo host_avg `9.2`
+  - remote diag99: demo host_avg `9.1`
+  - remote diag101: demo host_avg `9.1`
+- 解釈: remote profile内では candidate反映により terminal blockerが進んだが、demo FPS窓は変わらない。remote state compareは relay2/diag99/diag101間で `DETERMINISTIC`。local diag102とremote diag101は scheduler vblank100から非一致であり、remote/local FPSは分離して扱う。
