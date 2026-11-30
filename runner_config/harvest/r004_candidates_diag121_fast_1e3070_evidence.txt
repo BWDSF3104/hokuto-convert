@@ -1,0 +1,17 @@
+candidate_file=scratch/r004_candidates_diag121_fast_1e3070.txt
+candidate_count=1
+
+candidate_addr=0x001e3060
+candidate_line=0x001E3060 registered=False range=0x001E2F60-0x001E3270 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY source=scheduler_missing_target confirmed_by_runtime_target=True hits=1
+classification=A
+runtime_confirmed=True
+static_present=True
+static_line=0x001e3060 registered=False range=0x001E2F60-0x001E3270 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY source=static_pointer_scan confirmed_by_runtime_target=False
+ghidra_present=False
+ghidra_line=
+current_generated_case=False
+current_generated_case_file=
+current_generated_label=False
+current_generated_label_file=
+current_register_comment=False
+current_register_line=

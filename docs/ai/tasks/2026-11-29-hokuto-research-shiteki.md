@@ -1,5 +1,5 @@
-**Status**: 進行中（diag120完了（vblank29600）、candidate 0x1e3070 apply PASS、diag121 fast run実行中、remote vendor_fps run完了）
-**Next Action**: diag121 wall timeとnext candidate evidence。remote vendor_fps visual safety gate確認。
+**Status**: 進行中（diag121完了（vblank29600）、candidate 0x1e3060 apply PASS、diag122 build準備、remote vendor_fps run完了）
+**Next Action**: diag122 wall timeとnext candidate evidence。remote vendor_fps visual safety gate確認。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
