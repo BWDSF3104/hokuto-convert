@@ -1,5 +1,5 @@
 **Status**: 進行中（diag83 batch build 完了 / boot probes exit0 / diag83_fast_batch4_run 実行中）
-**Next Action**: diag83_fast_batch4_run 完了後に harvest・state compare・docs 更新を実施し、static batch candidate の runtime 有効性を確認する。目視のデモ内異常終了と低 FPS を別観測として追跡する。
+**Next Action**: diag83_fast_batch4_run 完了後に harvest・state compare・docs 更新を実施し、static batch candidate の runtime 有効性を確認する。推奨可と判断できた場合のみ恒久手順化し、目視のデモ内異常終了と低 FPS を別観測として追跡する。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
