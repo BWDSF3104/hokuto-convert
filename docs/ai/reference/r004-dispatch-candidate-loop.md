@@ -128,9 +128,34 @@ pwsh -NoProfile -File tools\analysis\r004\prepare_candidate_pdb_build.ps1 -Mode 
 - 静的 batch apply 実施: `scratch/r004_candidates_diag82_static_batch.txt` として `0x001F8970`, `0x001F8930`, `0x001FFCD0`, `0x001FFD20` を batch 登録。根拠は diag82 runtime missing target と diag80/81 handler table dump、generated part_008 の instruction boundary。dry run PASS 後 apply した。static batch audit PASS。combined applied audit は diag49_59 + diag66 + diag67 + diag68 + diag69 + diag70 + diag71 + diag72 + diag73 + diag74 + diag75 + diag76 + diag77 + diag78 + diag79 + diag80 + diag81 + diag82 + diag82_static_batch で `candidate_count=106` / `block_count=102` / `func_start_count=4` / `total_problems=0` / `verdict=PASS`。
 - `diag83_fast_batch4_build` 完了: notification `exit:0` / elapsed `1分36秒` / pid `15104`。build log `2,672` bytes @ `2026-11-30 09:24:48`、fast exe `56,497,664` bytes @ `2026-11-30 09:24:47`。`background_build.ps1 status` は status file lifecycle により `not-started` を返すが、log 末尾と exe metadata で完了確認した。boot phases 4段階はすべて `exit=0`。
 - `diag83_fast_batch4_run` 完了: notification `exit:0` / elapsed `17分36秒` / log `1,122,812` bytes @ `2026-11-30 09:44:02` / `last_pc=0x1fe030` / `RA=0x28112c` / heap summary 同一。`scratch/diag83_fast_batch4_run.status` は status file lifecycle により存在せず、log 末尾と exe `56,497,664` bytes @ `2026-11-30 09:24:47` metadata で完了確認した。harvest は `scratch/r004_candidates_diag83_run.txt` の `0x001FE030` `REGISTER_BLOCK_ENTRY` 1件。diag82 vs diag83 common vblank `100..13500` state compare は `DETERMINISTIC` / `fields_first_diff={}`。
-- static batch 有効性評価: diag82 での `0x1f8970` stop が `0x1fe030` へ前進し state divergence はなし。runtime log には batch 4候補の個別 label/target は直接出ず、消費済み候補の個別証明は未確認。ただし `0x1f8970` blocker 解除と次候補前進が同時観測されたため、hybrid batch は candidate discovery 高速化候補として有効。次 run で次候補 `0x1fe030` 周辺を batch 化して評価を継続する。
+- static batch 有効性評価: diag82 での `0x1f8970` stop が `0x1fe030` へ前進し state divergence はなし。runtime log には batch 4候補の個別 label/target は直接出ず、全候補が実行された個別証明はない。この結果が示すのは「batch 適用で次の blocker まで進められる可能性」であり「batch 内全候補の正しさと実行確認」ではない。評価は registration correctness / execution confirmation / runtime stability を分離する。hybrid batch は candidate discovery 高速化候補として有効だが、恒久標準化するかは diag84 以降の full runner 結果で判断する。
 - diag83 次 candidate apply: `scratch/r004_candidates_diag83_static_batch.txt` で runtime blocker `0x001FE030`、handler table dump 候補 `0x001FDFB0` / `0x001FDFE0` / `0x001FE020`、静的 direct JAL 確認 `0x0020D340` / `0x0020B920` / `0x00200CC0` / `0x00205C90` / `0x001CFBE0` / `0x0013A9E0` を audit。dry run PASS、apply は generated edits `6` / register lines `3`。追加 register slot は `260106` (`0x1fe030`) / `260074` (`0x1fdfb0`) / `260102` (`0x1fe020`)。`0x1fdfe0` と direct JAL 候補は既に register 済み。raw audit `candidate_count=10` / PASS。combined applied audit `candidate_count=116` / `block_count=106` / `func_start_count=10` / `total_problems=0` / PASS。`diag84_fast_batch3_build` 開始: pid `4308` / log `scratch/diag84_fast_batch3_build.log`。
 - 静的 batch 候補観測: diag81 の handler table dump には `s4primary_hnd[0x68+0x0..0xc] = 0x1ffd70 / 0x1ffd20 / 0x1ffcd0 / 0x1ffc90` が出ている。`0x1ffc90` は登録済み、`0x1ffd20` と `0x1ffcd0` は未登録だが generated part_008 に instruction boundary が存在する。diag82 完了後、これらを handler table dump の runtime 証拠と static generated 証拠で batch 候補化できる。ただし間接分岐が本当に次へ選ばれるかは runtime 状態に依存するため、完全静的解決ではなく hybrid batch として扱う。
+## hybrid batch 評価基準
+
+外部指摘を精査した結果、hybrid batch は candidate discovery 高速化として採用する。ただし次の3つを混同しない。
+
+| 評価軸 | 意味 | 証拠 |
+|---|---|---|
+| registration correctness | case / label / dense table slot / generated range が audit 的に正しい | raw audit PASS / combined audit PASS / register line 実照合 |
+| execution confirmation | 実際にその candidate target へ dispatch された | runtime candidate hit、scheduler missing-target の target/source/branch_pc/RA、次 blocker 前進、必要なら generated code 経路の実行 trace |
+| runtime stability | 同一 exe / ELF / env / args で状態が再現する | `PS2X_STATE_HASH=100` state compare |
+
+`DETERMINISTIC` は registration correctness や candidate 正しさを保証しない。追加候補がまだ呼ばれていなくても比較区間で state が一致する可能性がある。runtime log に candidate label 名が出ないこと自体は、実行されていない証拠にはならない。 scheduler は registered target を dispatch しても label 名を出力しない。
+
+候補確度は次で扱う:
+
+| 分類 | 根拠 | batch 採用 |
+|---|---|---|
+| A | harvest で実際に観測した未登録 target | 採用 |
+| B | 実行中 blocker の直接 callee で、命令境界・symbol・slot が一致 | 条件付き採用 |
+| C | 実測 handler table dump に出て、generated boundary と handler 位置が整合する entry | 条件付き採用 |
+| D | 隣接アドレスや静的推測だけ | 原則保留 |
+
+当面の batch size は「A 候補 1 件 + 同一 handler / 呼び出し系統の B/C 候補 1〜3 件」を基本とする。4 件を超える batch は、候補が同一 dispatch 系統へ属する根拠を docs に書ける場合だけ実験として扱う。恒久標準サイズにするには、diag84 以降の full runner 結果で次 blocker 前進、実行確認の範囲、state compare、必要時の候補分割再検証まで確認する。
+
+diag84 の `scratch/r004_candidates_diag83_static_batch.txt` は audit candidate 数 10 件だが、apply で実際に追加したのは `0x1fe030` / `0x1fdfb0` / `0x1fe020` の 3 件であり、handler table 候補 `0x1fdfe0` と direct JAL 候補は登録済みだった。外部評価の「10 候補一括」は candidate file 数を指し、新規 apply 数とは区別する必要がある。
+
 - WinDbg でクラッシュを解析する場合は `docs/ai/reference/windbg-ps2recomp-crash-analysis.md` を正典として使う。EXE / PDB / MAP 対応と native RIP / guest PC 分離を必須とする。
 
 ## `sub_00280D00` dispatch 静的観測
