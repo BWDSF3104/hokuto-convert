@@ -1,10 +1,10 @@
-**Status**: 進行中（diag98 run実行中。0x1ffc10 apply済み、static batch5件もexeへ反映済み）
+**Status**: 進行中（diag98 candidate 0x1ffbc0 apply PASS。diag98はstatic batch複合効果を含む）
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-resolution-improvement.md
 **Received**: 2026-11-30
 
-**Next Action**: diag98 final handler table と harvest candidate により、同一 handler table の0x1ffbc0/0x1ffb70/0x1ffb30を次batch対象にするか判定。
+**Next Action**: diag99 run evidenceで同一 handler table family（0x1ffb70/0x1ffb30等）へ進むか確認し、次batch対象を判定。
 
 新規調査：PS2Recompのdispatch解決方式の改善可能性
 
@@ -422,3 +422,29 @@ diagnostic:
 ## Build / runtime 実験注意
 - 現在 scratch には `0x239440` block の static batch 5 件が apply 済み。diag97 exe には入っていなかったが、diag98 build には入る。
 - したがって diag98 の初回 blocker 変化は `0x1ffc10` 単独効果ではなく、`0x239440` block static batch の複合効果も含む。次 run の `last_pc`, handler table, harvest candidate を見て attribution を行う。
+
+### 5I. diag98 完了と candidate 0x1ffbc0
+
+diag98 metadata:
+- status / notify: `exit:0` @ `16:28:07`
+- log: `1,075,863` bytes @ `16:28:07`
+- final: `last_pc=0x1ffbc0`, `RA=0x280dd4`, `branch_pc=0x280dcc`
+- heap summary: 同一 (`heapEnd=0x1fcb180`, `callbackTop=0x1fd8000`, `minGap=0x10e80`, `worstGap=0xce80`, `allocFailCount=0`, `guardHits=0`, `guard=off`)
+
+state compare:
+- diag97 vs diag98: common vblank `100..13600`, `hashes=136`, `verdict=DETERMINISTIC`, `fields_first_diff={}`。
+- final vblank は `13600` で同じだが、scheduler 到達 PC は `0x1ffc10` から `0x1ffbc0` へ進んだ。
+
+candidate:
+- `scratch/r004_candidates_diag98_run.txt` = `0x001FFBC0 registered=False range=0x001FAFF0-0x00200220 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY source=scheduler_missing_target confirmed_by_runtime_target=True hits=1`。
+- evidence: `classification=A`, `runtime_confirmed=True`, `static_present=True`, `ghidra_present=False`。
+- generated 静的確認: `label_1ffbc0` の直接 `jal` 先は `0x20d340`, `0x20d260`, `0x28eae0`。3件とも register line 確認済みで、apply により新たな未登録 callee は増えない。
+
+apply:
+- dry / apply: `APPLIED: 2 generated edits, 1 register lines`。
+- audit: `candidate_count=1`, `not_in_register_count=0`, `total_problems=0`, `verdict=PASS`。
+- register line: `g_ps2RecompiledFunctionTable[261888] = sub_001FAFF0_0x1faff0; // 0x1ffbc0`。
+
+解釈:
+- diag98 前に `0x1ffc10` と `0x239440` block static batch が入っているため、`0x1ffbc0` 到達は複数 apply の複合結果。単独 attribution は行えない。
+- 次 `diag99` は `0x1ffbc0` 反映後の挙動を見る。もし `0x1ffb70` / `0x1ffb30` 等の同一 handler table family へ進むなら、同一 dispatch lineage の static batch 候補として raw audit と runtime evidence を組み合わせて評価する。

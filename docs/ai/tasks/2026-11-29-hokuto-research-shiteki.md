@@ -1,5 +1,5 @@
-**Status**: 進行中（diag98 build/probe PASS、diag98_fast_1ffc10_run 実行中）
-**Next Action**: diag98 runner完了確認後に harvest / diag97 vs diag98 state compare / evidence annotator / region ranker。0x1ffc10単独効果とstatic batch複合効果を区別。
+**Status**: 進行中（diag98完了・candidate 0x1ffbc0 apply PASS、diag99_fast_1ffbc0_build 実行中）
+**Next Action**: diag99 build完了後にprobe 4段階PASS、run開始、harvest/state compare/evidenceで次candidate評価。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
@@ -1221,4 +1221,10 @@ R011
 - 静的 batch 5 件 (`0x23a780`, `0x23a810`, `0x23a1e0`, `0x23a410`, `0x23a850`) は runner 待機中に scratch apply 済みだが、diag97 exe には未反映。diag98 build には反映されるため、diag98 結果は diag97 candidate `0x1ffc10` と同一 block static batch の複合効果になる。
 - `diag98_fast_1ffc10_build` 完了: notify `exit:0` / elapsed `2分42秒` / pid `8076` / build log `2,713` bytes @ `16:13:33` / notify `exit:0` @ `16:13:39` / exe `56,509,440` bytes @ `16:13:33`。warning は `LNK4006` / `LNK4088` のみ。
 - boot phases 4段階すべて `exit=0`: `before-initialize`, `after-initialize`, `after-loadelf`, `before-run`。
-- `diag98_fast_1ffc10_run` 実行開始: pid `2644` / log `scratch/diag98_fast_1ffc10_run.log`。この run には `0x1ffc10` と `0x239440` block static batch 5件が反映されている。
+- `diag98_fast_1ffc10_run` 完了: status `exit:0` / notify `2026-11-30T07:28:07Z` / log `1,075,863` bytes @ `16:28:07` / `[run] exiting loop` あり / final `last_pc=0x1ffbc0` / `RA=0x280dd4` / `branch_pc=0x280dcc`。
+- diag97 vs diag98 state compare: common vblank `100..13600` / `hashes=136` / `verdict=DETERMINISTIC` / `fields_first_diff={}`。同一 final vblank に到達。
+- diag98 harvest: `scratch/r004_candidates_diag98_run.txt` = `0x001FFBC0 registered=False range=0x001FAFF0-0x00200220 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY source=scheduler_missing_target confirmed_by_runtime_target=True hits=1`。
+- diag98 evidence: `scratch/r004_candidate_evidence_diag98.txt` = `classification=A`, `runtime_confirmed=True`, `static_present=True`, `ghidra_present=False`。
+- `0x1ffbc0` generated block: `label_1ffbc0` から prologue 後、直接 `jal` 先は `0x20d340`, `0x20d260`, `0x28eae0` で、3件とも register line 確認済み。candidate 適用は新たな未登録 callee を増やさない。
+- candidate apply / audit PASS: generated part_008 `case 0x1ffbc0u` / `label_1ffbc0`、register line `g_ps2RecompiledFunctionTable[261888] = sub_001FAFF0_0x1faff0; // 0x1ffbc0`。
+- `diag99_fast_1ffbc0_build` 実行開始: pid `10776` / log `scratch/diag99_fast_1ffbc0_build.log`。
