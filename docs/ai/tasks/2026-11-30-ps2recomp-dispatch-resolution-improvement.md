@@ -1,10 +1,10 @@
-**Status**: 進行中（diag107 run実行中、remote diag104 queued）
+**Status**: 進行中（candidate 0x239300 apply PASS、diag108 build実行中、remote diag104 queued）
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-resolution-improvement.md
 **Received**: 2026-11-30
 
-**Next Action**: diag107 runで0x1ff3d0/0x1fb000/0x1fa030等の次候補を評価。remote diag104でremote terminal 0x1ff3e0以降を確認。
+**Next Action**: diag108 runで0x239300反映後のterminal blockerとFPS窓を確認。remote diag104でremote terminal 0x1ff3e0以降を確認。
 
 新規調査：PS2Recompのdispatch解決方式の改善可能性
 

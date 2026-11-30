@@ -702,3 +702,12 @@ remote FPS:
 - 目的: remote profile内で local diag106 terminal `0x1ff3e0` 以降へ blockerが進行するか、demo FPS窓が変化するかを測る。remote/local direct compareではなく remote track内変化として評価する。
 - 2026-11-30 19:40 時点: remote statusは `state=queued`, `blockedBy=encoder`, `detail=waiting-gate`。`.114` 側の待ち行列 gateで保持されている。job自体は `19:39:21` に `build.log` を開始している。異常処置はしない。
 - 2026-11-30 19:51 時点: remote statusは `state=queued`, `blockedBy=encoder`, `detail=waiting-gate` を保持。`remote job-runner.ps1` の gateは `Test-EncoderActive` として `.114` 上の `AmatsukazeCLI` / `x264*` / `x265*` プロセスを検出し、その間 remote build/runを開始しない。local `diag107_fast_1ff3e0_run` 実行中であり、remote jobは追加送信しない。
+
+## 27. diag107完了とlocal terminal blocker進行
+
+- `diag107_fast_1ff3e0_run` 完了: notify `exit:0` @ `19:57:28` / elapsed `14分51秒` / log `1,094,228` bytes @ `19:57:27` / final `last_pc=0x239300`, `RA=0x13581c`, `branch_pc=0x135814`。
+- heap summary: `heapBase=0x39b100`, `heapEnd=0x1fcb180`, `heapLimit=0x2000000`, `maxAllocEnd=0x1fcb180`, `callbackFloor=0x1f00000`, `callbackTop=0x1fd8000`, `minGap=0x10e80`, `worstGap=0xce80`, `allocFailCount=0`, `guardHits=0`, `guard=off`。
+- diag106 vs diag107 state compare: `DETERMINISTIC`, common vblank `100..13600`, `fields_first_diff={}`。terminal blockerは `0x1ff3e0` -> `0x239300` へ進行。
+- candidate `0x239300` evidence: `classification=A`, `runtime_confirmed=True`, `static_present=True`; apply PASS; register `g_ps2RecompiledFunctionTable[320702] = sub_00239290_0x239290; // 0x239300`; direct call targets `0x1f3860`, `0x20d090` はregister済み。
+- FPS report `scratch/ps2_perf_window_diag107_fast_1ff3e0_v5.txt`: demo `9000-13655` host_avg `7.1`, perf_samples `105`, low `105`, high `0`, alone `87.0%`, upload `7.8%`, transfer `2.5%`。
+- Judgment: local candidate反映はterminal blocker進行を作るが、FPS窓改善は未確認。次は remote diag104完了待ちと `diag108_fast_239300` local runによる次terminal blocker/FPS窓確認。
