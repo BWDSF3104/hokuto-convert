@@ -177,6 +177,15 @@ diag84 実測では、diag83 batch の新規 apply 3 件 (`0x1fe030` / `0x1fdfb0
 - region ranker は対象 function range 内の静的 candidate を、現行 generated `case` / `label`、dense register、Ghidra CSV、runtime confirmed 数、anchor 距離で順位付けする。
 - 重要: region ranker の出力は apply 許可証ではなく、同一 dispatch 系統の次 blocker 予測と小 batch audit 用の候補順位。runtime evidence なしの一括 apply は禁止。
 
+## Review HIGH batch apply (2026-12-01)
+
+- 恒久判断: `docs/ai/decisions/2026-12-01-external-review-batch-dispatch-implementation.md`。`docs/ai/decisions/2026-11-30-ps2recomp-dispatch-evidence-overlay.md` の一括 apply 禁止は HIGH 候補に限り supersede する。
+- `diag115_fast_1f8490_run` 完了: `exit:0` / elapsed `18分16秒` / log `940,541` bytes @ `02:55:03` / terminal blocker `0x1f8450` / `RA=0x280e00` / heap allocFail 0 / guardHits 0。state compare `diag114_fast_1fefe0_run` vs `diag115_fast_1f8490_run` is `DETERMINISTIC`, common vblank `100..13700`。
+- Review audit helper: `tools/r004/r004_external_review_batch_audit.py`。出力 `scratch/r004_external_review_batch_audit.txt`, `scratch/r004_external_review_batch_candidates.csv`。主要値: `case_unregistered_count=60`, `nop_addiu_unregistered_count=689`, `unregistered_candidate_union_count=908`, `confidence_HIGH=747`, `confidence_MEDIUM=82`, `confidence_LOW=79`, `static_scan_mode=exec_segment_outside_generated_functions`。
+- Candidate writer: `tools/r004/r004_review_batch_candidate_writer.py --runtime scratch/r004_candidates_diag115_fast_1f8490.txt` -> `scratch/r004_candidates_review_batch.txt`, `candidates=747`。
+- Batch apply: `python tools/r004/pipeline/r004_apply_dispatch_entries_v2.py scratch/r004_candidates_review_batch.txt --apply` 実行後、post-audit `candidate_count=747 block_count=747 total_problems=0 verdict=PASS`。selftest `AUDIT_SELFTEST_PASS`。snapshot `snapshotted_files=422 total_bytes=104823530 picked_scripts=63`。
+- 現在: `diag116_fast_review_batch_build` 実行中。次の判定は batch build/run後の state compare、terminal blocker、個別 hit が log に出るか、heap/guard regression なしで構成する。`MEDIUM` / `LOW` 候補はこの batch には含めない。
+
 ## `sub_00280D00` dispatch 静的観測
 
 - runtime candidate `0x2394a0` は `sub_00280D00` 内の `0x280e24: jalr $v1` から来て、return target は `0x280e2c`。静的経路は `[$s1+0x64]` の handler table から `+0xC` を取り出し、flag bit `state & 0x80` が立ったときに呼ぶ。

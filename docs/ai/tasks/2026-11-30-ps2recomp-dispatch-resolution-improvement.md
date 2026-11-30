@@ -1,10 +1,10 @@
-**Status**: 進行中（diag114完了、candidate 0x1f8490 apply PASS、diag115 fast build完了、diag115 fast run実行中）
+**Status**: 進行中（Review実施方針採用、diag115完了、HIGH batch 747件 apply PASS、diag116 fast batch build実行中）
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-resolution-improvement.md
 **Received**: 2026-11-30
 
-**Next Action**: diag115完了後のcandidate evidence回収。GS Step2成果はdispatch main treeへ混入禁止。
+**Next Action**: diag116 batch run完了後のcandidate evidence/state compare。GS Step2成果はdispatch main treeへ混入禁止。
 
 新規調査：PS2Recompのdispatch解決方式の改善可能性
 

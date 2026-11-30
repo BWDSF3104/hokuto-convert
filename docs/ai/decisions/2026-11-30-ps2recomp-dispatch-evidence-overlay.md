@@ -1,7 +1,8 @@
 # PS2Recomp dispatch evidence overlay
 
 **Date**: 2026-11-30
-**Status**: 現行運用
+**Status**: 現行運用のうち静的/Ghidra一括apply禁止条のみ supersede
+**Superseded by**: `docs/ai/decisions/2026-12-01-external-review-batch-dispatch-implementation.md`
 
 ## 決定
 

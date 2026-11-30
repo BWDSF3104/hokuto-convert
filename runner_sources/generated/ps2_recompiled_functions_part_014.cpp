@@ -28861,6 +28861,7 @@ void sub_0028D070_0x28d070(uint8_t* rdram, R5900Context* ctx, PS2Runtime *runtim
 #endif
 
     switch (ctx->pc) {
+        case 0x28d0d0u: goto label_28d0d0;
         case 0x28d098u: goto label_28d098;
         case 0x28d0acu: goto label_28d0ac;
         case 0x28d0e4u: goto label_28d0e4;
@@ -28995,6 +28996,7 @@ label_28d0b8:
     // 0x28d0cc: 0x0  nop
     ctx->pc = 0x28d0ccu;
     // NOP
+label_28d0d0:
     // 0x28d0d0: 0x27bdffd0  addiu       $sp, $sp, -0x30
     ctx->pc = 0x28d0d0u;
     SET_GPR_S32(ctx, 29, (int32_t)ADD32(GPR_U32(ctx, 29), 4294967248));
@@ -85640,6 +85642,11 @@ void sub_00299570_0x299570(uint8_t* rdram, R5900Context* ctx, PS2Runtime *runtim
 #endif
 
     switch (ctx->pc) {
+        case 0x299c38u: goto label_299c38;
+        case 0x2999e8u: goto label_2999e8;
+        case 0x299938u: goto label_299938;
+        case 0x299888u: goto label_299888;
+        case 0x2997d8u: goto label_2997d8;
         case 0x299598u: goto label_299598;
         case 0x2995a0u: goto label_2995a0;
         case 0x299634u: goto label_299634;
@@ -86341,6 +86348,7 @@ label_2997a4:
     // 0x2997d4: 0x0  nop
     ctx->pc = 0x2997d4u;
     // NOP
+label_2997d8:
     // 0x2997d8: 0x27bdffb0  addiu       $sp, $sp, -0x50
     ctx->pc = 0x2997d8u;
     SET_GPR_S32(ctx, 29, (int32_t)ADD32(GPR_U32(ctx, 29), 4294967216));
@@ -86548,6 +86556,7 @@ label_29986c:
     // 0x299884: 0x0  nop
     ctx->pc = 0x299884u;
     // NOP
+label_299888:
     // 0x299888: 0x27bdffb0  addiu       $sp, $sp, -0x50
     ctx->pc = 0x299888u;
     SET_GPR_S32(ctx, 29, (int32_t)ADD32(GPR_U32(ctx, 29), 4294967216));
@@ -86755,6 +86764,7 @@ label_29991c:
     // 0x299934: 0x0  nop
     ctx->pc = 0x299934u;
     // NOP
+label_299938:
     // 0x299938: 0x27bdffb0  addiu       $sp, $sp, -0x50
     ctx->pc = 0x299938u;
     SET_GPR_S32(ctx, 29, (int32_t)ADD32(GPR_U32(ctx, 29), 4294967216));
@@ -86962,6 +86972,7 @@ label_2999cc:
     // 0x2999e4: 0x0  nop
     ctx->pc = 0x2999e4u;
     // NOP
+label_2999e8:
     // 0x2999e8: 0x27bdffb0  addiu       $sp, $sp, -0x50
     ctx->pc = 0x2999e8u;
     SET_GPR_S32(ctx, 29, (int32_t)ADD32(GPR_U32(ctx, 29), 4294967216));
@@ -87629,6 +87640,7 @@ label_299c08:
     // 0x299c34: 0x0  nop
     ctx->pc = 0x299c34u;
     // NOP
+label_299c38:
     // 0x299c38: 0x27bdff80  addiu       $sp, $sp, -0x80
     ctx->pc = 0x299c38u;
     SET_GPR_S32(ctx, 29, (int32_t)ADD32(GPR_U32(ctx, 29), 4294967168));
@@ -114233,6 +114245,15 @@ void sub_0029EBD0_0x29ebd0(uint8_t* rdram, R5900Context* ctx, PS2Runtime *runtim
 #endif
 
     switch (ctx->pc) {
+        case 0x29f5e0u: goto label_29f5e0;
+        case 0x29f580u: goto label_29f580;
+        case 0x29f280u: goto label_29f280;
+        case 0x29f250u: goto label_29f250;
+        case 0x29f1e0u: goto label_29f1e0;
+        case 0x29f160u: goto label_29f160;
+        case 0x29ed40u: goto label_29ed40;
+        case 0x29ecd0u: goto label_29ecd0;
+        case 0x29ec40u: goto label_29ec40;
         case 0x29ebf0u: goto label_29ebf0;
         case 0x29ebf8u: goto label_29ebf8;
         case 0x29ec54u: goto label_29ec54;
@@ -114490,6 +114511,7 @@ label_29ec18:
     // 0x29ec3c: 0x0  nop
     ctx->pc = 0x29ec3cu;
     // NOP
+label_29ec40:
     // 0x29ec40: 0x27bdfff0  addiu       $sp, $sp, -0x10
     ctx->pc = 0x29ec40u;
     SET_GPR_S32(ctx, 29, (int32_t)ADD32(GPR_U32(ctx, 29), 4294967280));
@@ -114665,6 +114687,7 @@ label_29ec98:
     // 0x29eccc: 0x0  nop
     ctx->pc = 0x29ecccu;
     // NOP
+label_29ecd0:
     // 0x29ecd0: 0x27bdfff0  addiu       $sp, $sp, -0x10
     ctx->pc = 0x29ecd0u;
     SET_GPR_S32(ctx, 29, (int32_t)ADD32(GPR_U32(ctx, 29), 4294967280));
@@ -114797,6 +114820,7 @@ label_29ed20:
     // 0x29ed3c: 0x0  nop
     ctx->pc = 0x29ed3cu;
     // NOP
+label_29ed40:
     // 0x29ed40: 0x27bdfff0  addiu       $sp, $sp, -0x10
     ctx->pc = 0x29ed40u;
     SET_GPR_S32(ctx, 29, (int32_t)ADD32(GPR_U32(ctx, 29), 4294967280));
@@ -116157,6 +116181,7 @@ label_29f148:
     // 0x29f15c: 0x0  nop
     ctx->pc = 0x29f15cu;
     // NOP
+label_29f160:
     // 0x29f160: 0x27bdf870  addiu       $sp, $sp, -0x790
     ctx->pc = 0x29f160u;
     SET_GPR_S32(ctx, 29, (int32_t)ADD32(GPR_U32(ctx, 29), 4294965360));
@@ -116327,6 +116352,7 @@ label_29f1d0:
     // 0x29f1dc: 0x0  nop
     ctx->pc = 0x29f1dcu;
     // NOP
+label_29f1e0:
     // 0x29f1e0: 0x27bdfff0  addiu       $sp, $sp, -0x10
     ctx->pc = 0x29f1e0u;
     SET_GPR_S32(ctx, 29, (int32_t)ADD32(GPR_U32(ctx, 29), 4294967280));
@@ -116444,6 +116470,7 @@ label_29f1f0:
     // 0x29f24c: 0x0  nop
     ctx->pc = 0x29f24cu;
     // NOP
+label_29f250:
     // 0x29f250: 0x27bdfff0  addiu       $sp, $sp, -0x10
     ctx->pc = 0x29f250u;
     SET_GPR_S32(ctx, 29, (int32_t)ADD32(GPR_U32(ctx, 29), 4294967280));
@@ -116503,6 +116530,7 @@ label_29f260:
     // 0x29f27c: 0x0  nop
     ctx->pc = 0x29f27cu;
     // NOP
+label_29f280:
     // 0x29f280: 0x27bdffc0  addiu       $sp, $sp, -0x40
     ctx->pc = 0x29f280u;
     SET_GPR_S32(ctx, 29, (int32_t)ADD32(GPR_U32(ctx, 29), 4294967232));
@@ -117464,6 +117492,7 @@ label_29f564:
     // 0x29f57c: 0x0  nop
     ctx->pc = 0x29f57cu;
     // NOP
+label_29f580:
     // 0x29f580: 0x27bdfff0  addiu       $sp, $sp, -0x10
     ctx->pc = 0x29f580u;
     SET_GPR_S32(ctx, 29, (int32_t)ADD32(GPR_U32(ctx, 29), 4294967280));
@@ -117578,6 +117607,7 @@ label_29f5ac:
     // 0x29f5dc: 0x0  nop
     ctx->pc = 0x29f5dcu;
     // NOP
+label_29f5e0:
     // 0x29f5e0: 0x27bdffe0  addiu       $sp, $sp, -0x20
     ctx->pc = 0x29f5e0u;
     SET_GPR_S32(ctx, 29, (int32_t)ADD32(GPR_U32(ctx, 29), 4294967264));
@@ -118222,6 +118252,11 @@ void sub_0029F7C0_0x29f7c0(uint8_t* rdram, R5900Context* ctx, PS2Runtime *runtim
 #endif
 
     switch (ctx->pc) {
+        case 0x29ffb0u: goto label_29ffb0;
+        case 0x29ff30u: goto label_29ff30;
+        case 0x29fd90u: goto label_29fd90;
+        case 0x29fbb0u: goto label_29fbb0;
+        case 0x29fad0u: goto label_29fad0;
         case 0x29f7fcu: goto label_29f7fc;
         case 0x29f804u: goto label_29f804;
         case 0x29f828u: goto label_29f828;
@@ -119418,6 +119453,7 @@ label_29fa94:
     // 0x29facc: 0x0  nop
     ctx->pc = 0x29faccu;
     // NOP
+label_29fad0:
     // 0x29fad0: 0x27bdfff0  addiu       $sp, $sp, -0x10
     ctx->pc = 0x29fad0u;
     SET_GPR_S32(ctx, 29, (int32_t)ADD32(GPR_U32(ctx, 29), 4294967280));
@@ -119718,6 +119754,7 @@ label_29fb94:
     // 0x29fbac: 0x0  nop
     ctx->pc = 0x29fbacu;
     // NOP
+label_29fbb0:
     // 0x29fbb0: 0x27bdfff0  addiu       $sp, $sp, -0x10
     ctx->pc = 0x29fbb0u;
     SET_GPR_S32(ctx, 29, (int32_t)ADD32(GPR_U32(ctx, 29), 4294967280));
@@ -120349,6 +120386,7 @@ label_29fd74:
     // 0x29fd8c: 0x0  nop
     ctx->pc = 0x29fd8cu;
     // NOP
+label_29fd90:
     // 0x29fd90: 0x27bdffe0  addiu       $sp, $sp, -0x20
     ctx->pc = 0x29fd90u;
     SET_GPR_S32(ctx, 29, (int32_t)ADD32(GPR_U32(ctx, 29), 4294967264));
@@ -120904,6 +120942,7 @@ label_29ff10:
     // 0x29ff2c: 0x0  nop
     ctx->pc = 0x29ff2cu;
     // NOP
+label_29ff30:
     // 0x29ff30: 0x27bdffe0  addiu       $sp, $sp, -0x20
     ctx->pc = 0x29ff30u;
     SET_GPR_S32(ctx, 29, (int32_t)ADD32(GPR_U32(ctx, 29), 4294967264));
@@ -121068,6 +121107,7 @@ label_29ff7c:
     // 0x29ffac: 0x0  nop
     ctx->pc = 0x29ffacu;
     // NOP
+label_29ffb0:
     // 0x29ffb0: 0x27bdfff0  addiu       $sp, $sp, -0x10
     ctx->pc = 0x29ffb0u;
     SET_GPR_S32(ctx, 29, (int32_t)ADD32(GPR_U32(ctx, 29), 4294967280));

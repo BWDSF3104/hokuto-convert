@@ -1,8 +1,8 @@
 # 調査フェーズ R001〜R010 実施と実装方式選定
 
-**Status**: 進行中（diag114完了、candidate 0x1f8490 apply PASS、diag115 fast build完了、diag115 fast run実行中、remote vendor_fps build実行中）
+**Status**: 進行中（diag115完了、Review HIGH batch 747件 apply PASS、diag116 fast batch build実行中、remote vendor_fps run完了 demo host_avg 13.7）
 **Date**: 2026-11-26
-**Next Action**: diag115 fast runでcandidate loop継続。remote vendor_fps jobでFPS評価開始。external review精査は読み取りのみ継続。
+**Next Action**: diag116 batch build/runでbatch検証。remote vendor_fps visual safety gate確認。Ghidra recompile隔離評価は次工程。
 
 ## 意図 / 背景
 

@@ -115231,6 +115231,7 @@ void sub_001CB3B0_0x1cb3b0(uint8_t* rdram, R5900Context* ctx, PS2Runtime *runtim
 #endif
 
     switch (ctx->pc) {
+        case 0x1cb3c0u: goto label_1cb3c0;
         case 0x1cb3e8u: goto label_1cb3e8;
         case 0x1cb400u: goto label_1cb400;
         case 0x1cb408u: goto label_1cb408;

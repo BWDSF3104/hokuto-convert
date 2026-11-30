@@ -830,3 +830,17 @@ remote FPS:
 - `background_build_remote.ps1` に `-SyncVendorFps` を追加し、このフラグを渡した remote job だけ `scratch\vendor_fps` を remote共有へ同期する。
 - 送信済み remote job: `relay_run_fps_diag106_vendor_fps`。profile: `fps-pdb-vendor-fps`。run envは full diagnostic: `PS2X_CALLBACK_STACK_DIAG=1`, `PS2X_PERF_LOG=1`, `PS2X_GS_STATS=1`, `PS2X_R004_DIAG_STOP=1`, `PS2X_STATE_HASH=100`, `PS2X_GUEST_HEAP_GUARD=0`, `PS2X_SCHED_DETERMINISTIC=1`。
 - 目的: localで出た Step2 bounds-based batchingの手応えを、main dispatch treeへ混入させずに remote側で FPS窓・state・visual safetyの切り分けに使う。完了まで main vendor へ GS成果は入れない。
+
+## 37. remote diag106 vendor_fps 実測
+
+- remote job: `relay_run_fps_diag106_vendor_fps` / profile `fps-pdb-vendor-fps` / `-SyncVendorFps`。
+- build milestone: `relay_run_fps_diag106_vendor_fps_build` completed, remote state `running`, elapsed `42分34秒`。
+- final: `exit:0`, elapsed `52分9秒`, copied run log `scratch/relay_artifacts/relay_run_fps_diag106_vendor_fps/run.log` `1,028,475` bytes @ `02:50:50`。
+- copied artifacts: exe `56,174,592` bytes @ `02:42:14`, PDB `163,188,736` bytes @ `02:42:14`, map `34,884,347` bytes @ `02:42:14`。
+- final remote blocker: `last_pc=0x1fc4c0`, `RA=0x280dd4`, `branch_pc=0x1fc4c0`。heap summary: `heapEnd=0x1fcb180`, `callbackTop=0x1fd8000`, `minGap=0x10e80`, `worstGap=0xce80`, `allocFailCount=0`, `guardHits=0`。
+- state compare `relay_diag105_remote_run.log` vs `relay_run_fps_diag106_vendor_fps/run.log`: `DETERMINISTIC`, common vblank `100..13600`, `fields_first_diff={}`。
+- perf report: `scratch/ps2_perf_window_relay_diag106_vendor_fps.txt`。
+  - overall: host_avg `13.4`, low `72`, high `0`, audio_avg `21480.2`, underruns `2288`, black_max `15`, alone `0.0`, upload `11.2`, transfer `5.4`, flush_transfer `2465.5`。
+  - demo `9000-13500`: host_avg `13.7`, perf_samples `50`, low `35`, high `0`, black_max `4`, alone `0.0`, upload `12.7`, transfer `4.0`, flush_transfer `2393.0`。
+- Comparison vs remote baseline `relay_run_fps_diag105`: demo host_avg `9.0` -> `13.7`, alone `87.4%` -> `0.0%`, state deterministic vs baseline。
+- Judgment: remote vendor_fps Step2 side shows a real FPS/GS-alone improvement in remote track and state compare passes, but visual correctness is not yet confirmed and `flush_transfer` remains very high. main dispatch treeへはvisual/safety gate完了まで反映しない。
