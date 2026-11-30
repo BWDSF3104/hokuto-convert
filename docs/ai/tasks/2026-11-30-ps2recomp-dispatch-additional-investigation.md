@@ -1,6 +1,7 @@
 # PS2Recomp dispatch 改善の追加調査
 
-**Status**: 進行中
+**Status**: 進行中（entry網羅全870は一括せず、block local small batchをscratchで実測中）
+**Next Action**: diag98 run evidenceでstatic batchの解消/増加/過剰を判定し、次block local batch方針を文書化。
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-additional-investigation.md

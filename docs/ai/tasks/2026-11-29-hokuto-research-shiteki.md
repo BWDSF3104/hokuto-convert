@@ -1,5 +1,5 @@
-**Status**: 進行中（diag97_fast_239e50_run 実行中、runner待機中に0x239440 block static small batch 5件 scratch apply PASS）
-**Next Action**: diag97 runner完了後に harvest / diag96 vs diag97 state compare / evidence annotator / region ranker へ進む。static batch の runtime 効果は diag98 build/run で確認。remote entry網羅生成評価は読み取り中心で継続。
+**Status**: 進行中（diag97完了・candidate 0x1ffc10 apply PASS、diag98_fast_1ffc10_build 実行中）
+**Next Action**: diag98 build完了後にprobe 4段階PASS、run開始、harvest/state compare/evidenceで次candidate評価。static batchとの複合効果も区別して記録。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
@@ -1213,4 +1213,10 @@ R011
 - diag96 candidate `0x239e50` evidence annotator: `classification=A`, `runtime_confirmed=True`, `static_present=True`, `ghidra_present=False`。apply / post-apply raw audit PASS。
 - remote `relay_run_fps_2` 完了: `state=done`, `exit=0`, `runExit=0`, `buildExit=0`, `runDetail=completed`, local artifact `scratch/relay_artifacts/relay_run_fps_2/run.log` `1,041,589` bytes @ `15:19:15`。remote側 blocker は `0x1f8570`。
 - 追加 remote task を `docs/ai/tasks/2026-11-30-ps2recomp-dispatch-additional-investigation.md` として登録済み。
-- `diag97_fast_239e50_build` 実行中: log `scratch/diag97_fast_239e50_build.log` / status `scratch/diag97_fast_239e50_build.status`。
+- `diag97_fast_239e50_run` 完了: `exit:0` / elapsed `14分49秒` / log `1,094,420` bytes @ `16:01:59` / `[run] exiting loop` あり。完了通知検知後に insurance wakeup `wku_22b34756c0016BTLOS00lL3r5N` を解除した。status file は `scratch/diag97_fast_239e50_run.status` ではなく `scratch/diag97_fast_239e50_run.notify-done` に `exit:0` が記録されていた。
+- diag96 vs diag97 state compare: common vblank `100..13500` / `hashes=135` / `verdict=DETERMINISTIC` / `fields_first_diff={}`。diag97 は `vblank=13600` まで到達。
+- diag97 harvest: `scratch/r004_candidates_diag97_run.txt` = `0x001FFC10 registered=False range=0x001FAFF0-0x00200220 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY source=scheduler_missing_target confirmed_by_runtime_target=True hits=1`。runtime source は `branch_pc=0x281124`、return RA は `0x28112c`。
+- diag97 evidence annotator: `scratch/r004_candidate_evidence_diag97.txt` = `classification=A`, `runtime_confirmed=True`, `static_present=True`, `ghidra_present=False`。apply 後は register line `g_ps2RecompiledFunctionTable[261890] = sub_001FAFF0_0x1faff0; // 0x1ffc10`。
+- region ranker: `scratch/r004_region_candidate_rank_1ffc10.txt`。target range `0x1FAFF0-0x200220` の静的 candidate 129 件、selected 40 件。高順位は `0x1ffc10`, `0x1ffbc0`, `0x1ffb70`, `0x1fb000`, `0x1fb1a0`, `0x1ffe10`。
+- 静的 batch 5 件 (`0x23a780`, `0x23a810`, `0x23a1e0`, `0x23a410`, `0x23a850`) は runner 待機中に scratch apply 済みだが、diag97 exe には未反映。diag98 build には反映されるため、diag98 結果は diag97 candidate `0x1ffc10` と同一 block static batch の複合効果になる。
+- `diag98_fast_1ffc10_build` 実行開始: pid `8076` / log `scratch/diag98_fast_1ffc10_build.log`。

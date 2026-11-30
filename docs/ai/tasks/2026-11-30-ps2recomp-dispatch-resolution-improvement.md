@@ -1,10 +1,10 @@
-**Status**: 進行中（diag96 candidate 0x239e50 と同一 block の static small batch 5件 scratch apply PASS。静的候補870件は未処理）
+**Status**: 進行中（diag97 candidate 0x1ffc10 apply PASS、同一 block周辺129静的候補のうち40をrank済み）
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-resolution-improvement.md
 **Received**: 2026-11-30
 
-**Next Action**: remote task entry網羅生成は、全870件一括ではなく runtime blocker 周辺 subset から batch化する。次 runner evidenceで static batch の有効/過剰を判定。
+**Next Action**: diag98 build/runで0x1ffc10とstatic batch5件のruntime効果を観測し、次候補またはbatch拡張の可否を判定。
 
 新規調査：PS2Recompのdispatch解決方式の改善可能性
 
@@ -391,3 +391,34 @@ static small batch 実験:
 - `python tools/r004/audit_register_symbols.py --candidate scratch/r004_candidates_static_pointer_20261130.txt`
 - 結果: `candidate_count=880`, `not_in_register_count=870`, `total_problems=870`。
 - 全 870 件の一括 apply は行わない。次は runtime blocker 周辺で同一 dispatch lineage / handler table / instruction boundary 証拠が揃う subset だけを増やす。
+
+### 5H. diag97 完了と candidate 0x1ffc10
+
+runner metadata:
+- `diag97_fast_239e50_run` 完了: `exit:0`, elapsed `14分49秒`, log `1,094,420` bytes @ `16:01:59`。
+- status file ではなく `scratch/diag97_fast_239e50_run.notify-done` に `exit:0`。
+- final: `last_pc=0x1ffc10`, `RA=0x28112c`, `branch_pc=0x281124`。
+- heap summary: `heapEnd=0x1fcb180`, `callbackTop=0x1fd8000`, `minGap=0x10e80`, `worstGap=0xce80`, `allocFailCount=0`, `guardHits=0`, `guard=off`。
+
+state compare:
+- diag96 vs diag97: common vblank `100..13500`, `hashes=135`, `verdict=DETERMINISTIC`, `fields_first_diff={}`。
+- diag97 は `vblank=13600` まで観測。
+
+candidate:
+- `scratch/r004_candidates_diag97_run.txt` = `0x001FFC10 registered=False range=0x001FAFF0-0x00200220 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY source=scheduler_missing_target confirmed_by_runtime_target=True hits=1`。
+- evidence annotator: `classification=A`, `runtime_confirmed=True`, `static_present=True`, `ghidra_present=False`。
+- region ranker: target range に静的 candidate 129 件、selected 40 件。高順位は `0x1ffbc0`, `0x1ffb70`, `0x1fb000`, `0x1fb1a0`, `0x1ffe10`。これらは runtime confirmed ではない。
+
+apply:
+- dry run: generated `ps2_recompiled_functions_part_008.cpp` に `+2 edits`, planned register lines `1`。
+- apply: `APPLIED: 2 generated edits, 1 register lines`。
+- audit: `candidate_count=1`, `not_in_register_count=0`, `total_problems=0`, `verdict=PASS`。
+- register line: `g_ps2RecompiledFunctionTable[261890] = sub_001FAFF0_0x1faff0; // 0x1ffc10`。
+
+diagnostic:
+- final handler table dump: `s4primary_obj[0x68]=READ_OK:0xab1b8c`, `s4primary_hnd[0x68+0..0xc]=0x1ffc10 / 0x1ffbc0 / 0x1ffb70 / 0x1ffb30`。
+- `0x1ffc10` だけ apply したが、同一 handler table の `0x1ffbc0` / `0x1ffb70` / `0x1ffb30` も未登録候補として region ranker 上位に出ている。次 build が `0x1ffc10` 通過後にどこへ落ちるかを見て batch 化するか判断する。
+
+## Build / runtime 実験注意
+- 現在 scratch には `0x239440` block の static batch 5 件が apply 済み。diag97 exe には入っていなかったが、diag98 build には入る。
+- したがって diag98 の初回 blocker 変化は `0x1ffc10` 単独効果ではなく、`0x239440` block static batch の複合効果も含む。次 run の `last_pc`, handler table, harvest candidate を見て attribution を行う。
