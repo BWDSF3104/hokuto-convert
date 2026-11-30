@@ -1,10 +1,10 @@
-**Status**: 進行中（diag105完了 candidate 0x1ff4a0 apply、diag106 run実行中）
+**Status**: 進行中（diag106完了 candidate 0x1ff3e0 apply、diag107 build実行中）
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-resolution-improvement.md
 **Received**: 2026-11-30
 
-**Next Action**: diag106 runで0x1ff3e0/0x1ff3d0/0x1fb000等の次候補を評価。remote diag102でremote profile内FPS変化を確認。
+**Next Action**: diag107 runで0x1ff3d0/0x1fb000/0x1fa030等の次候補を評価。remote diag102でremote terminal 0x1ff5a0確認済み。
 
 新規調査：PS2Recompのdispatch解決方式の改善可能性
 
@@ -642,3 +642,27 @@ candidate loop判断:
 - 進行順は `0x1ff9a0` -> `0x1ff990` -> `0x1ff950` -> `0x1ff5a0` -> `0x1ff4a0`。
 - 同一 handler table進行は runtime chainとして安定しているが、sampled FPS窓には影響が出ていない。
 - `diag106` は `0x1ff4a0` apply後の次 final PCで候補を確定する。static候補 `0x1ff3e0`, `0x1ff3d0` は runtime evidence待ち。
+
+### 5R. diag106 完了と candidate 0x1ff3e0
+
+diag106:
+- notify: `exit:0` @ `19:31:41`
+- log: `1,092,747` bytes @ `19:31:41`
+- final: `last_pc=0x1ff3e0`, `RA=0x280e00`, `branch_pc=0x280df8`
+- heap summary stable
+- diag105 vs diag106 state compare: `DETERMINISTIC`, common `100..13600`, `fields_first_diff={}`
+
+candidate:
+- `scratch/r004_candidates_diag106_run.txt`: `0x1ff3e0` registered=False、`confirmed_by_runtime_target=True`、hits=1。
+- `scratch/r004_candidate_evidence_diag106.txt`: classification A / runtime confirmed。
+- apply / audit PASS: generated part_008 2 edits, register line `g_ps2RecompiledFunctionTable[261366] = sub_001FAFF0_0x1faff0; // 0x1ff3e0`。
+- direct callees `0x122cd0`, `0x20d340`, `0x20d290`, `0x205c90`, `0x20bb30` register済み。
+
+FPS:
+- demo `9000-13600`: host_avg `7.6`, perf_samples `94`, guest_avg `9.6`, low `93`, high `0`, alone `87.1`, upload `7.8`, transfer `2.3`, untracked/s `11.01`, prims/batch `193.5`, boxpx `71867.7`
+- candidate反映によるFPS有意差は未確認。state compare同一のまま terminal blockerのみ進む。
+
+candidate loop判断:
+- 進行順は `0x1ff9a0` -> `0x1ff990` -> `0x1ff950` -> `0x1ff5a0` -> `0x1ff4a0` -> `0x1ff3e0`。
+- remote diag102 terminal `0x1ff5a0` は local diag104 terminalと一致した。remote/local両trackで `0x1ff5a0` 以降の候補同一系統が見える。
+- diag107 は `0x1ff3e0` apply後の次 final PCで候補を確定する。静的距離候補 `0x1ff3d0` が最も近い。

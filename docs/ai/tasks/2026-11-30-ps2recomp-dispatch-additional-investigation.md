@@ -1,7 +1,7 @@
 # PS2Recomp dispatch 改善の追加調査
 
-**Status**: 進行中（diag105 candidate 0x1ff4a0 runtime confirmed、diag106 run実行中）
-**Next Action**: diag106 final PCでterminal blocker進行とFPS窓変化を判定。0x1ff3e0/0x1ff3d0/0x1fb000はruntime evidence待ち。
+**Status**: 進行中（diag106 candidate 0x1ff3e0 runtime confirmed、diag107 build実行中）
+**Next Action**: diag107 final PCでterminal blocker進行とFPS窓変化を判定。0x1ff3d0/0x1fb000/0x1fa030はruntime evidence待ち。
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-additional-investigation.md
@@ -134,3 +134,12 @@ Source: https://chatgpt.com/s/t_6b0d1a3597b48191978224c8bbe24149
   - `0x1ff370`, `0x1ff310`, `0x1ff2d0`, `0x1fa1f0`: 同一 block内の距離候補。
   - `0x1ff3d0`: anchor距離 `0xd0`, Ghidra overlapなし、generated codeは `jr $ra` 入口。
 - 意味: diag106 実行中に「次に apply する候補」を待つだけで無駄にしないため、候補順だけ事前に準備する。applyは diag106 runtime confirmed 候補に限定する。
+
+## diag106 runtime昇格と次候補
+
+- `diag106` final blockerは `0x1ff3e0`。harvest/evidenceで `classification=A` / `runtime_confirmed=True` へ昇格。
+- 進行順は `0x1ff9a0` -> `0x1ff990` -> `0x1ff950` -> `0x1ff5a0` -> `0x1ff4a0` -> `0x1ff3e0`。
+- runner待機中の static ranker top候補 `0x1ff3e0` が runtime confirmed になった。
+- `0x1ff3e0` direct callees `0x122cd0`, `0x20d340`, `0x20d290`, `0x205c90`, `0x20bb30` は登録済み。
+- 次候補の静的最有力は `0x1ff3d0`。`0x1ff3d0` は generated code上 `jr $ra` 入口のleaf候補。applyは runtime evidence待ち。
+- `0x1fa030`, `0x1ff370`, `0x1ff310`, `0x1ff2d0`, `0x1fa1f0`, `0x1fb000` は候補池に残すが、terminal blockerが同一 object handler table系統から外れない限り一括applyしない。

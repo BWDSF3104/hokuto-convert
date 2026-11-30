@@ -1,5 +1,5 @@
-**Status**: 進行中（diag106 run実行中、remote diag102 running）
-**Next Action**: diag106 runner完了確認後に harvest/state compare/evidence/FPS parse。remote diag102 run完了確認も継続。
+**Status**: 進行中（diag107 build実行中、remote diag102完了）
+**Next Action**: diag107 build/run evidenceとremote diag102 evidenceを回収し、local/remote profile分離を維持して評価。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
@@ -1313,4 +1313,21 @@ R011
 - diag106 local build/run:
   - `diag106_fast_1ff4a0_build`: notify `exit:0` @ `19:14:27` / log `2,672` bytes @ `19:14:20` / exe `56,511,488` bytes @ `19:14:19`。
   - `diag106_fast_1ff4a0_run`: pid `8944` / log `scratch/diag106_fast_1ff4a0_run.log`。
-  - remote `relay_run_fps_diag102` は `19:10` 時点でまだ `building`。
+- remote `relay_run_fps_diag102` 完了確認:
+  - local notify `exit:0` @ `19:28:32` / copied run.log `1,053,110` bytes @ `19:28:23`。
+  - remote terminal `last_pc=0x1ff5a0`, `RA=0x28112c`。local diag104 terminalと一致。
+  - remote diag101/diag99 vs remote diag102 state compare: `DETERMINISTIC`, common `100..13600`。
+  - remote demo `9000-13500`: host_avg `8.8`, perf_samples `79`, low `77`, high `0`。candidate反映でFPS窓は改善していない。
+  - remote harvest: `0x1ff5a0` is `ALREADY_REGISTERED` in local current scratch。remote build時点の未登録候補到達証拠。
+- `diag106_fast_1ff4a0_run` 完了確認:
+  - notify `exit:0` @ `19:31:41` / log `1,092,747` bytes @ `19:31:41`。
+  - final `last_pc=0x1ff3e0`, `RA=0x280e00`, `branch_pc=0x280df8`。
+  - heap summary stable, `[run] exiting loop`あり。
+  - diag105 vs diag106 state compare: `DETERMINISTIC`, common `100..13600`。
+  - diag106 FPS demo `9000-13600`: host_avg `7.6`, perf_samples `94`, low `93`, high `0`。local variation。
+- diag106 candidate `0x1ff3e0`:
+  - harvest `1`件、evidence `classification=A`, `runtime_confirmed=True`。
+  - apply `2 generated edits, 1 register lines`, audit `PASS`。
+  - register: `g_ps2RecompiledFunctionTable[261366] = sub_001FAFF0_0x1faff0; // 0x1ff3e0`。
+  - direct callees `0x122cd0`, `0x20d340`, `0x20d290`, `0x205c90`, `0x20bb30` は登録済み。
+- diag107 build開始: `diag107_fast_1ff3e0_build` pid `1164`。次候補は `0x1ff3d0` が最も近い静的候補だが、run evidence待ち。

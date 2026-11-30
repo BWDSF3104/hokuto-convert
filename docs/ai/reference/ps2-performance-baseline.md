@@ -644,7 +644,7 @@ remote 側へ次に投げる実験候補:
   - remote diag101: demo host_avg `9.1`
 - 解釈: remote profile内では candidate反映により terminal blockerが進んだが、demo FPS窓は変わらない。remote state compareは relay2/diag99/diag101間で `DETERMINISTIC`。local diag102とremote diag101は scheduler vblank100から非一致であり、remote/local FPSは分離して扱う。
 
-## 23. diag102〜diag105 local chain
+## 23. diag102〜diag106 local chain
 
 | run | terminal blocker | state compare | demo `9000-13600` | 解釈 |
 |---|---:|---|---:|---|
@@ -652,10 +652,11 @@ remote 側へ次に投げる実験候補:
 | `diag103_fast_1ff990_run` | `0x1ff950` | diag102 vs diag103 deterministic common `100..13600` | host_avg `8.7` / perf_samples `82` / low `79` | candidate反映効果は未確認 |
 | `diag104_fast_1ff950_run` | `0x1ff5a0` | diag103 vs diag104 deterministic common `100..13600` | host_avg `8.8` / perf_samples `83` / low `82` | dispatch進行は進むがFPS窓不変 |
 | `diag105_fast_1ff5a0_run` | `0x1ff4a0` | diag104 vs diag105 deterministic common `100..13600` | host_avg `7.9` / perf_samples `95` / low `95` | dispatch進行は進むがFPS窓不変 |
+| `diag106_fast_1ff4a0_run` | `0x1ff3e0` | diag105 vs diag106 deterministic common `100..13600` | host_avg `7.6` / perf_samples `94` / low `93` | dispatch進行は進むがFPS窓不変 |
 
 - local candidate chainのsampled stateはdiag98以降 `vblank100..13600`で同じ。terminal blockerだけが進む。
-- local demo FPS差: diag102 `7.5`, diag103 `8.7`, diag104 `8.8`, diag105 `7.9` は、同一sampled state上ではhost load variationとして扱う。candidate反映がFPS窓へ効いたとはまだ言わない。
-- `diag106_fast_1ff4a0_run` は `0x1ff4a0` apply後の次final PCを回収予定。候補 `0x1ff3e0`, `0x1ff3d0`, `0x1fb000` はruntime evidence待ち。
+- local demo FPS差: diag102 `7.5`, diag103 `8.7`, diag104 `8.8`, diag105 `7.9`, diag106 `7.6` は、同一sampled state上ではhost load variationとして扱う。candidate反映がFPS窓へ効いたとはまだ言わない。
+- `diag106` で `0x1ff3e0` runtime confirmed / apply済み。`diag107` は `0x1ff3e0` 反映後の terminal blockerとFPS窓を回収予定。候補 `0x1ff3d0`, `0x1fb000`, `0x1fa030` 等はruntime evidence待ち。
 
 ## 24. remote diag102 送信
 
@@ -666,3 +667,29 @@ remote 側へ次に投げる実験候補:
 - 目的: remote profile内 terminal blocker進行とdemo FPS窓が候補反映で動くかを確認する。local diag104のterminal `0x1ff5a0` は送信前に適用済みだが、remote diag102 jobのbuild開始時点はlocal diag104完了前であり、remote側で同じ進行になるかはrun logで確認する。
 - 2026-11-30 19:10 時点: remote statusは `building`、`build.log` は `18:34:03` の `コード生成しています` まで、run.log と成果物は未確認。remote profileビルドは local fast build より長い可能性があり、現段階では異常断定しない。完了通知を待つ。
 - 2026-11-30 19:24 時点: remote build完了 `buildExit=0` @ `19:16:00`。status `state=running`, `detail=run`, pid `3564`。remote run.logは `985,250` bytes @ `19:24:27` まで、vblank `10100` 付近まで進行。まだ未完了。
+
+## 25. remote diag102 完了と remote candidate進行
+
+- remote job: `relay_run_fps_diag102` / profile `fps-pdb`
+- local notify: `exit:0` @ `19:28:32`
+- remote status: `done`, `runDetail=completed`, `runExit=0`, `buildExit=0`
+- copied run.log: `1,053,110` bytes @ `19:28:23`
+- artifacts: exe `56,169,472` bytes @ `19:15:55`, pdb `172,265,472` bytes, map `34,883,388` bytes
+- final: `last_pc=0x1ff5a0`, `RA=0x28112c`, `branch_pc=0x281124`
+- heap summary: `allocFailCount=0`
+- scheduler handle probe: primary object handler table `+0x68` に `0x1ff5a0`, `0x1ff4a0`, `0x1ff3e0`, `0x1ff3d0` Read OK。remote runでも同一候補順が見える。
+
+remote state compare:
+- remote diag101 vs remote diag102: `DETERMINISTIC`, common `100..13600`, `fields_first_diff={}`
+- remote diag99 vs remote diag102: `DETERMINISTIC`, common `100..13600`, `fields_first_diff={}`
+
+remote FPS:
+- perf report: `scratch/ps2_perf_window_relay_run_fps_diag102_v5.txt`
+- demo `9000-13500`: perf_samples `79`, guest_avg `11.2`, host_avg `8.8`, low `77`, high `0`, alone `87.5`, upload `7.4`, transfer `2.3`, untracked/s `12.52`, prims/batch `194.1`, boxpx `74483.0`
+- 比較: remote relay2 `9.2`, remote diag99 `9.1`, remote diag101 `9.1`, remote diag102 `8.8`
+
+判定:
+- remote terminal blockerは `0x1ffb70` -> `0x1ff990` -> `0x1ff5a0` へ進行。
+- remote profile内 state compareは deterministicだが、demo host_avgは candidate反映で改善していない。diag102の `8.8` は remote host variationの範囲として扱う。
+- local diag104 terminal `0x1ff5a0` と remote diag102 terminal `0x1ff5a0` が一致。local fast chainとremote fps-pdb chainの terminal blockerはここで同じに揃ったが、sampled state比較は profile non-determinismのため別 track のまま扱う。
+- remote harvestの `0x1ff5a0` は local現行 registerで `ALREADY_REGISTERED`。remote build時点では未登録候補として到達し、localが先行apply済みであることを意味する。
