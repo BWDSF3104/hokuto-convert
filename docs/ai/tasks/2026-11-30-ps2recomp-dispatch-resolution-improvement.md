@@ -1,10 +1,10 @@
-**Status**: 進行中（diag104完了 candidate 0x1ff5a0 apply、diag105 run実行中）
+**Status**: 進行中（diag105完了 candidate 0x1ff4a0 apply、diag106 build実行中）
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-resolution-improvement.md
 **Received**: 2026-11-30
 
-**Next Action**: diag105 final PCで0x1ff4a0/0x1ff3e0/0x1ff3d0等の次候補を評価。remote diag102でremote profile内FPS変化を確認。
+**Next Action**: diag106 runで0x1ff3e0/0x1ff3d0/0x1fb000等の次候補を評価。remote diag102でremote profile内FPS変化を確認。
 
 新規調査：PS2Recompのdispatch解決方式の改善可能性
 
@@ -617,3 +617,28 @@ FPS:
 candidate loop判断:
 - `0x1ff5a0` は diag104 runtime targetで確認。同一 handler table進行は `0x1ff9a0` -> `0x1ff990` -> `0x1ff950` -> `0x1ff5a0`。
 - `diag105` は `0x1ff5a0` apply後の次 final PCで候補を確定する。static候補 `0x1ff4a0`, `0x1ff3e0`, `0x1ff3d0` は次run evidenceがあるまで保留。
+
+### 5Q. diag105 完了と candidate 0x1ff4a0
+
+diag105:
+- notify: `exit:0` @ `19:09:36`
+- log: `1,105,858` bytes @ `19:09:36`
+- final: `last_pc=0x1ff4a0`, `RA=0x280dd4`, `branch_pc=0x280dcc`
+- heap summary stable
+- diag104 vs diag105 state compare: `DETERMINISTIC`, common `100..13600`, `fields_first_diff={}`
+
+candidate:
+- `scratch/r004_candidates_diag105_run.txt`: `0x1ff4a0` registered=False、`confirmed_by_runtime_target=True`、hits=1。
+- `scratch/r004_candidate_evidence_diag105.txt`: classification A / runtime confirmed。
+- apply / audit PASS: generated part_008 2 edits, register line `g_ps2RecompiledFunctionTable[261414] = sub_001FAFF0_0x1faff0; // 0x1ff4a0`。
+- direct callees `0x122cd0`, `0x20d340`, `0x20d260`, `0x20cdd0`, `0x28eb00`, `0x20cdc0`, `0x1b6010` register済み。
+- scheduler handle probeでは `s4primary_obj[0x68]` が `0x0` / `POINTER_ZERO`。この run は terminal blocker 直前に scheduler primary object が消えているため、次候補は final PC evidence で決める。
+
+FPS:
+- demo `9000-13600`: host_avg `7.9`, perf_samples `95`, guest_avg `9.5`, low `95`, high `0`, alone `87.6`, upload `7.4`, transfer `2.3`, untracked/s `10.91`, prims/batch `182.5`, boxpx `72587.4`
+- candidate反映によるFPS有意差は未確認。state compare同一のまま terminal blockerのみ進む。
+
+candidate loop判断:
+- 進行順は `0x1ff9a0` -> `0x1ff990` -> `0x1ff950` -> `0x1ff5a0` -> `0x1ff4a0`。
+- 同一 handler table進行は runtime chainとして安定しているが、sampled FPS窓には影響が出ていない。
+- `diag106` は `0x1ff4a0` apply後の次 final PCで候補を確定する。static候補 `0x1ff3e0`, `0x1ff3d0` は runtime evidence待ち。

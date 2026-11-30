@@ -1,5 +1,5 @@
-**Status**: 進行中（diag105 run実行中、remote diag102 building）
-**Next Action**: diag105 runner完了確認後に harvest/state compare/evidence/FPS parse。remote diag102完了確認も継続。
+**Status**: 進行中（diag106 build実行中、remote diag102 building）
+**Next Action**: diag106 build完了確認後に run開始/完了回収。remote diag102完了確認も継続。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
@@ -1298,3 +1298,16 @@ R011
 - diag105 candidate `0x1ff5a0` 反映後の local build/run 開始:
   - `diag105_fast_1ff5a0_build`: notify `exit:0` @ `18:49:12`。build log `2,672` bytes @ `18:49:04`、exe `56,511,488` bytes @ `18:49:03`。
   - `diag105_fast_1ff5a0_run`: pid `9104` / log `scratch/diag105_fast_1ff5a0_run.log`。
+- `diag105_fast_1ff5a0_run` 完了確認:
+  - notify `exit:0` @ `19:09:36`。
+  - log `1,105,858` bytes @ `19:09:36`。
+  - final `last_pc=0x1ff4a0`, `RA=0x280dd4`, `branch_pc=0x280dcc`。
+  - heap summaryは `allocFailCount=0`、`[run] exiting loop`あり。
+  - diag104 vs diag105 state compare: `DETERMINISTIC` / common vblank `100..13600` / `fields_first_diff={}`。
+  - diag105 FPS demo `9000-13600`: host_avg `7.9`, perf_samples `95`, low `95`, high `0`, alone `87.6`, upload `7.4`, transfer `2.3`, untracked/s `10.91`, prims/batch `182.5`, boxpx `72587.4`。local variation。
+- diag105 candidate `0x1ff4a0`:
+  - harvest `1`件、evidence `classification=A`, `runtime_confirmed=True`, `static_present=True`。
+  - apply `2 generated edits, 1 register lines`, audit `PASS`。
+  - register: `g_ps2RecompiledFunctionTable[261414] = sub_001FAFF0_0x1faff0; // 0x1ff4a0`。
+  - direct callees `0x122cd0`, `0x20d340`, `0x20d260`, `0x20cdd0`, `0x28eb00`, `0x20cdc0`, `0x1b6010` は登録済み。
+- diag106 local build 開始: `diag106_fast_1ff4a0_build` pid `13692`。remote `relay_run_fps_diag102` は `19:10` 時点でまだ `building`。
