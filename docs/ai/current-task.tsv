@@ -5,6 +5,6 @@ docs/ai/tasks/2026-11-26-r004-instruction-coverage.md	進行中（0x23f6f0 run10
 docs/ai/tasks/2026-11-26-ghidra-ee-analysis-env.md	進行中	導入と headless 解析は完了。残検証: (1) Ghidra が分割した 1,606 関数境界と PS2Recomp の連続区間のどちらが正しいかの命令列照合、(2) MMI / VU0 マクロのデコンパイル意味論の正誤確認、(3) ghidraRun.cmd による GUI 実起動の確認。MCP は見送り（判断記録済み）
 docs/ai/tasks/2026-11-27-r010-heap-dlmalloc-ghidra.md	進行中（案B副作用レビュー・run40/run42 heap成功とmargin実測・正式採用未決定）	次: Phase06/GGPO確保量を実測するためheap使用量/callback top/alloc-fail/guardの診断追加条件を具体化する
 docs/ai/tasks/2026-11-28-hokuto-audit-remediation.md	進行中（guard0_diag全suite 529/529 PASS、guard1_diag進行中）	guard1_diag全suite確認 → diag63 runner regression → tracked snapshot反映判断
-docs/ai/tasks/2026-11-29-hokuto-research-shiteki.md	進行中（diag92_fast_1fdca0_build 完了・probe pass、diag92_fast_1fdca0_run 実行中）	diag92 runner 完了後に harvest / diag91 vs diag92 state compare / 次 candidate 適用へ進む。
+docs/ai/tasks/2026-11-29-hokuto-research-shiteki.md	進行中（diag92 完了、diag93_fast_1f8590_build 実行中）	diag93 build 完了後に boot probes 4段階と runner 実行を確認し、diag92 vs diag93 state compare へ進む。
 docs/ai/tasks/2026-11-30-parallel-crash-safe-investigation.md	進行中	diag68 build完了を保護しつつ静的報告をdocs/taskへ転記し、diagnostic commit準備をする。
 docs/ai/tasks/2026-11-30-ps2recomp-dispatch-resolution-improvement.md	進行中（静的 pointer scan・Ghidra overlap・dry-run 調査完了。次は Ghidra map recompile 検証準備）	runner 待機中に static candidate の handler table 分類と、scratch 出力で ghidra_output / entry_points を使った recompile 差分計画を docs へ具体化する。mainline vendor 更新は行わない。

@@ -1,5 +1,5 @@
-**Status**: 進行中（diag92_fast_1fdca0_build 完了・probe pass、diag92_fast_1fdca0_run 実行中）
-**Next Action**: diag92 runner 完了後に harvest / diag91 vs diag92 state compare / 次 candidate 適用へ進む。
+**Status**: 進行中（diag92 完了、diag93_fast_1f8590_build 実行中）
+**Next Action**: diag93 build 完了後に boot probes 4段階と runner 実行を確認し、diag92 vs diag93 state compare へ進む。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
