@@ -1,5 +1,5 @@
-**Status**: 進行中（guard0_diag全suite 529/529 PASS、guard1_diag進行中）
-**Next Action**: guard1_diag全suite確認 → diag63 runner regression → tracked snapshot反映判断
+**Status**: 進行中（監査是正のR010/monitoring項目は反映済み。R004 dispatch改善とFPS窓は個別タスクで継続）
+**Next Action**: R004 candidate evidenceとFPS窓が揃った時点で監査項目の残反映/完了判定をレビュー。
 **Date**: 2026-11-28
 **Origin**: remote received
 **Source**: 2026-11-28-hokuto-audit-remediation.md

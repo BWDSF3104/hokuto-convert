@@ -1,8 +1,8 @@
 # 調査フェーズ R001〜R010 実施と実装方式選定
 
-**Status**: 進行中（R010案B単独成功・案A単独失敗・B+A失敗。R004 gp実測訂正）
+**Status**: 進行中（R010 heap blocker解消、R004 dynamic candidate loop継続、local diag101 run実行中、remote diag99 run実行中）
 **Date**: 2026-11-26
-**Next Action**: 次: R004 task queue dynamic write観測結果を解析。R010は案B最小実装の副作用レビューと正式採用判断を整理。隔離検証は実施済み、mainline統合は未実施
+**Next Action**: diag101 / remote diag99 evidence回収後、dispatch改善とFPS窓を統合。mainline実装はゲート待ち
 
 ## 意図 / 背景
 

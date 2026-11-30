@@ -1,5 +1,5 @@
-**Status**: 進行中
-**Next Action**: diag68 build完了を保護しつつ静的報告をdocs/taskへ転記し、diagnostic commit準備をする。
+**Status**: 進行中（現行R004 dynamic candidate loopへ統合済み。local diag101 runとremote diag99 runを並行監視中）
+**Next Action**: local diag101 evidenceとremote diag99 FPS baselineを回収し、static batch一括apply禁止方針を維持。
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-parallel-crash-safe-investigation.md

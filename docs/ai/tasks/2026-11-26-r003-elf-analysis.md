@@ -1,8 +1,8 @@
 # R003 ELF 抽出・解析
 
-**Status**: 進行中（syscall 168 sites 照合済み。-0x54 は PS2Recomp dispatcher 未対応として known issue に記録）
+**Status**: 進行中（R004 dynamic candidate loop側でdynamic entry供給の観測を継続。r003単独の静的解決は保留）
 **Date**: 2026-11-26
-**Next Action**: 次: -0x54 の runtime 観測条件を KI-20261126-10 に記録済み。静的解決は保留し、R004 の object callback 初期化元 / dynamic entry 供給元を追跡。runtime 変更は行わない
+**Next Action**: R004 candidate evidenceへ反映。r003静的解決が必要になった時点でのみ再開。
 
 ## 意図 / 背景
 

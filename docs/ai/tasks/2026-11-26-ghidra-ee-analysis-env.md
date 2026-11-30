@@ -1,8 +1,8 @@
 # Ghidra / PS2 Emotion Engine解析環境 導入
 
-**Status**: 進行中
+**Status**: 進行中（Ghidra環境確立済み。現行R004ではGhidra候補は証拠overlay扱いで直接applyしない）
 **Date**: 2026-11-26
-**Next Action**: 導入と headless 解析は完了。残検証: (1) Ghidra が分割した 1,606 関数境界と PS2Recomp の連続区間のどちらが正しいかの命令列照合、(2) MMI / VU0 マクロのデコンパイル意味論の正誤確認、(3) ghidraRun.cmd による GUI 実起動の確認。MCP は見送り（判断記録済み）
+**Next Action**: 恒久再評価条件を満たすときのみ導入/解析を再開。
 
 ## 意図 / 背景
 

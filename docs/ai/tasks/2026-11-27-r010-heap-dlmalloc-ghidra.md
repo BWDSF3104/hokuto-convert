@@ -1,7 +1,7 @@
 # R010 heap 確保失敗の dlmalloc / Ghidra 解析
 
-**Status**: 進行中（案B副作用レビュー・run40/run42 heap成功とmargin実測・正式採用未決定）
-**Next Action**: 次: Phase06/GGPO確保量を実測するためheap使用量/callback top/alloc-fail/guardの診断追加条件を具体化する
+**Status**: 進行中（R010 heap blockerはrun91/diag100で解消。案B相当0x2000000採用、残は最終margin記録と正式採用判断）
+**Next Action**: diag100以降のheap-callback-summary最終marginを恒久観測表へ転記し、正式採用判断をdocsへ反映。
 **Date**: 2026-11-27
 
 ## 意図 / 背景
