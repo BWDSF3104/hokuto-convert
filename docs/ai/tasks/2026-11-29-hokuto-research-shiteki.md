@@ -1,5 +1,5 @@
-**Status**: 進行中（diag84 harvest/state compare 完了、0x1f7e30 apply / audit PASS、diag85 build 実行中）
-**Next Action**: diag85_fast_1f7e30_build 完了後に boot probes と runner を実行し、次 blocker を harvest・state compare する。FPS 側は実施済み窓集計を繰り返さず、flush reason 解析の限界を docs に反映済み。
+**Status**: 進行中（diag85 build / boot probes 完了、diag85_fast_1f7e30_run 実行中）
+**Next Action**: diag85_fast_1f7e30_run 完了後に harvest・diag84 vs diag85 state compare・次 candidate 判断を行う。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
