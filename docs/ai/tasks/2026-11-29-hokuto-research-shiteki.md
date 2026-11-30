@@ -1,5 +1,5 @@
-**Status**: 進行中（diag96_fast_246570_run 完了・DETERMINISTIC、candidate 0x239e50 適用 PASS、diag97_fast_239e50_build 実行中）
-**Next Action**: diag97 build 完了後に boot probe 4段階、diag97 runner 実行、harvest / diag96 vs diag97 state compare / evidence annotator / region ranker で次 candidate を評価。remote relay_run_fps_2 は exit=0 完了済み。
+**Status**: 進行中（diag97_fast_239e50_build完了・probe pass、diag97_fast_239e50_run 実行中、remote relay_run_fps_2完了）
+**Next Action**: diag97 runner完了後に harvest / diag96 vs diag97 state compare / evidence annotator / region ranker で次 candidate を評価。remote entry網羅生成評価は runner待ち中に読み取り中心で続ける。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
