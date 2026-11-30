@@ -172,7 +172,10 @@ diag84 実測では、diag83 batch の新規 apply 3 件 (`0x1fe030` / `0x1fdfb0
 - 恒久 helper: `python tools/analysis/r004/r004_candidate_evidence_annotator.py <candidate_file> <out_file>`
 - 目的: harvest 済み candidate に対し、静的 pointer scan・Ghidra 候補・現行 generated code の `case` / `label` / dense table register 状態を付与し、候補順位と batch 可否の判断材料を増やす。
 - 境界: helper の出力は apply 許可証ではない。最終 apply は runtime evidence、handler table 証拠、同一 dispatch 系統の整合、raw / combined audit PASS で判断する。
-- diag92 例: `0x001F8590` は `confirmed_by_runtime_target=True` で A、静的 pointer scan にも存在し、Ghidra compare 出力には出ない。apply 後は generated `part_008` に `case` / `label`、`register_functions.cpp` に `// 0x1f8590` が確認できた。
+- diag92 例: `0x001F8590` は `confirmed_by_runtime_target=True` で A、静的 pointer scan にも存在し、Ghidra CSV 候補にも存在する。apply 後は generated `part_008` に `case` / `label`、`register_functions.cpp` に `// 0x1f8590` が確認できた。
+- region ranker helper: `python tools/analysis/r004/r004_dispatch_region_candidate_ranker.py --range 0xSTART-0xEND --anchor 0xCURRENT --runtime-file <candidate1> [--runtime-file <candidate2> ...] --out <rank_out> --limit <n>`
+- region ranker は対象 function range 内の静的 candidate を、現行 generated `case` / `label`、dense register、Ghidra CSV、runtime confirmed 数、anchor 距離で順位付けする。
+- 重要: region ranker の出力は apply 許可証ではなく、同一 dispatch 系統の次 blocker 予測と小 batch audit 用の候補順位。runtime evidence なしの一括 apply は禁止。
 
 ## `sub_00280D00` dispatch 静的観測
 

@@ -1,10 +1,10 @@
-**Status**: 進行中（静的 pointer scan・Ghidra overlap・dry-run・candidate evidence overlay helper 実装完了。次は Ghidra map recompile 検証準備）
+**Status**: 進行中（static/Ghidra overlap、candidate evidence annotator、region candidate ranker 実装完了。次は Ghidra map recompile scratch 差分検証）
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-resolution-improvement.md
 **Received**: 2026-11-30
 
-**Next Action**: diag93 harvest 後は `tools/analysis/r004/r004_candidate_evidence_annotator.py` で candidate の static/Ghidra/generated evidence を分類する。並行して handler table 分類と、scratch 出力で ghidra_output / entry_points を使った recompile 差分計画を docs へ具体化する。mainline vendor 更新は行わない。
+**Next Action**: diag94 harvest 後は evidence annotator と region ranker を実行し、runtime blocker と一致した候補だけ audit して次 build へ反映する。runner 待機中は Ghidra map recompile scratch 差分計画を docs へ具体化する。mainline vendor 更新は行わない。
 
 新規調査：PS2Recompのdispatch解決方式の改善可能性
 
@@ -248,6 +248,27 @@ python tools/analysis/r004/r004_candidate_evidence_annotator.py scratch/r004_can
 意味:
 - 静的 pointer scan は blocker を事前に検出していたが、apply 許可の根拠は runtime evidence と audit であることを helper 出力からも分離できる。
 - diag93 harvest 候補の順位付けに使う。
+
+### 5C. dispatch region candidate ranker（実装完了）
+
+恒久 script: `tools/analysis/r004/r004_dispatch_region_candidate_ranker.py`
+
+実行:
+```text
+python tools/analysis/r004/r004_dispatch_region_candidate_ranker.py --range 0x1f7ad0-0x1f8b30 --anchor 0x1f8580 --runtime-file scratch/r004_candidates_diag92_run.txt --runtime-file scratch/r004_candidates_diag93_run.txt --out scratch/r004_region_candidate_rank_1f7ad0_anchor.txt --limit 40
+```
+
+結果:
+- target function range `0x001F7AD0-0x001F8B30` 内の静的 pointer candidate は 31 件。
+- 現行 register で未登録は 29 件。
+- 高順位候補: `0x1f8610`, `0x1f8650`, `0x1f8490`, `0x1f8a70`, `0x1f8aa0`, `0x1f7ba0`, `0x1f7af0`。
+- これらは current generated code に `case` / `label` がまだ無いが、Ghidra CSV 上の関数入口でもある。
+- top 5 の dry-run: `planned generated edits = 10`, `planned new table lines = 5`。
+
+評価:
+- これは「次 blocker が同じ dispatch 系統で続く可能性が高い」証拠。
+- ただし runtime confirmed ではないため、apply するには diag94 以降の runtime blocker または handler table evidence が必要。
+- 次 runner harvest が top candidates と一致した場合、audit 済みの小 batch 化を検討できる。
 
 ### 6. 次の実証予定（未実施）
 
