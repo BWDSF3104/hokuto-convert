@@ -214,6 +214,11 @@ diag84 実測では、diag83 batch の新規 apply 3 件 (`0x1fe030` / `0x1fdfb0
 - state compare `diag120_fast_1fcc40_run` vs `diag121_fast_1e3070_run`: `DETERMINISTIC`, common vblank `100..29600`, `fields_first_diff={}`。terminal blockerが `0x1e3070` から同一 `sub_001E2F60_0x1e2f60` 内の `0x1e3060` へ進行した。
 - next candidate `0x1e3060`: harvest `REGISTER_BLOCK_ENTRY` 1件、evidence `classification=A`, `runtime_confirmed=True`, `static_present=True`, `ghidra_present=False`。apply `2 generated edits, 1 register line`、post-audit PASS。register `g_ps2RecompiledFunctionTable[232470] = sub_001E2F60_0x1e2f60; // 0x1e3060`; generated `case 0x1e3060u` / `label_1e3060` / `0x1e3060: jr $ra`。
 - 次は `diag122_fast_1e3060_build/run` で次 blockerを回収する。heap callback marginは `callbackTop=0x1fd4000` / `worstGap=0x8e80` で安定しているが、今後の runでも `allocFailCount` / `guardHits` / `callbackTop` の悪化を監視する。
+- `diag122_fast_1e3060_build` 完了: `exit:0` / elapsed `1分34秒` / exe `57,106,432` bytes @ `2026-12-01 05:40:12`。
+- `diag122_fast_1e3060_run` 完了: `exit:0` / elapsed `29分26秒` / log `1,043,953` bytes @ `2026-12-01 06:10:36` / terminal blocker `0x2403d0` / `RA=0x1b3158` / `branch_pc=0x1b3150` / heap `allocFailCount=0` / `guardHits=0` / `callbackTop=0x1fd4000` / `worstGap=0x8e80`。
+- state compare `diag121_fast_1e3070_run` vs `diag122_fast_1e3060_run`: `DETERMINISTIC`, common vblank `100..29600`, `fields_first_diff={}`。`diag122` runは `vblank30500` まで hashを305件出力し、terminal blockerが `0x1e3060` から `0x2403d0` へ進行した。
+- next candidate `0x2403d0`: harvest `REGISTER_BLOCK_ENTRY` 1件、evidence `classification=A`, `runtime_confirmed=True`, `static_present=True`, `ghidra_present=False`。apply `2 generated edits, 1 register line`、post-audit PASS。register `g_ps2RecompiledFunctionTable[327922] = sub_00240040_0x240040; // 0x2403d0`; generated `case 0x2403d0u` / `label_2403d0` / `0x2403d0: j func_1F4C00`。
+- 次は `diag123_fast_2403d0_build/run` で次 blockerを回収する。candidate `0x2403d0` は return blockではなく `func_1F4C00` への jump blockであり、次の runtime blockerは jump先または jump経路内の未登録block候補になる可能性がある。
 
 ## `sub_00280D00` dispatch 静的観測
 

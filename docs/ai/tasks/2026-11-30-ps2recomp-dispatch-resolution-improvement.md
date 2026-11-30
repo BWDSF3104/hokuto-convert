@@ -1,10 +1,10 @@
-**Status**: 進行中（Review HIGH batch検証完了、diag121完了（vblank29600）、candidate 0x1e3060 apply PASS、diag122 fast run実行中）
+**Status**: 進行中（Review HIGH batch検証完了、diag122完了（vblank30500）、candidate 0x2403d0 apply PASS、diag123 build準備）
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-resolution-improvement.md
 **Received**: 2026-11-30
 
-**Next Action**: diag122 fast run完了後のcandidate evidence/state compare。GS Step2成果はdispatch main treeへ混入禁止。
+**Next Action**: diag123 fast build/run完了後のcandidate evidence/state compare。GS Step2成果はdispatch main treeへ混入禁止。
 
 新規調査：PS2Recompのdispatch解決方式の改善可能性
 

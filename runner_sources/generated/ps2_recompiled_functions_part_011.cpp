@@ -18,6 +18,7 @@ void sub_00240040_0x240040(uint8_t* rdram, R5900Context* ctx, PS2Runtime *runtim
 #endif
 
     switch (ctx->pc) {
+        case 0x2403d0u: goto label_2403d0;
         case 0x2408c0u: goto label_2408c0;
         case 0x240850u: goto label_240850;
         case 0x2407b0u: goto label_2407b0;
@@ -1233,6 +1234,7 @@ label_2403a8:
     // 0x2403cc: 0x0  nop
     ctx->pc = 0x2403ccu;
     // NOP
+label_2403d0:
     // 0x2403d0: 0x807d300  j           func_1F4C00
     ctx->pc = 0x2403D0u;
     ctx->pc = 0x1F4C00u;
