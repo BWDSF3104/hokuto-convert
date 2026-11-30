@@ -1,8 +1,8 @@
 # 調査フェーズ R001〜R010 実施と実装方式選定
 
-**Status**: 進行中（diag111 run実行中、FPS Step2初回実測 state分岐）
+**Status**: 進行中（FPS向上優先度緊急、diag111 run実行中）
 **Date**: 2026-11-26
-**Next Action**: FPS Step2 safety gateと dispatch diag111 runを並行進行。
+**Next Action**: candidate loop wall time短縮をFPS urgent workとして継続。
 
 ## 意図 / 背景
 

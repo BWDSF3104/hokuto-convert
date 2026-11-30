@@ -1,11 +1,11 @@
 task_file	status	next_action
-docs/ai/tasks/2026-11-26-hokuto-research-phase.md	進行中（diag111 run実行中、FPS Step2初回実測 state分岐）	FPS Step2 safety gateと dispatch diag111 runを並行進行。
+docs/ai/tasks/2026-11-26-hokuto-research-phase.md	進行中（FPS向上優先度緊急、diag111 run実行中）	candidate loop wall time短縮をFPS urgent workとして継続。
 docs/ai/tasks/2026-11-26-r003-elf-analysis.md	進行中（R004 dynamic candidate loop側でdynamic entry供給の観測を継続。r003単独の静的解決は保留）	R004 candidate evidenceへ反映。r003静的解決が必要になった時点でのみ再開。
-docs/ai/tasks/2026-11-26-r004-instruction-coverage.md	進行中（diag111 run実行中、candidate chain 0x1ff3d0 apply）	diag111 harvest/state compare/evidence/FPS parse。
+docs/ai/tasks/2026-11-26-r004-instruction-coverage.md	進行中（diag111 run実行中、candidate loop fast env既定化）	diag111 harvest/state compare/evidence。次 runnerから fast env。
 docs/ai/tasks/2026-11-26-ghidra-ee-analysis-env.md	進行中（Ghidra環境確立済み。現行R004ではGhidra候補は証拠overlay扱いで直接applyしない）	恒久再評価条件を満たすときのみ導入/解析を再開。
 docs/ai/tasks/2026-11-27-r010-heap-dlmalloc-ghidra.md	進行中（R010 heap blockerはrun91/diag104で解消。案B相当0x2000000採用、残は正式採用判断）	diag104以降のheap-callback-summary最終marginを恒久観測表へ転記し、正式採用判断をdocsへ反映。
 docs/ai/tasks/2026-11-28-hokuto-audit-remediation.md	進行中（監査是正のR010/monitoring項目は反映済み。R004 dispatch改善とFPS窓は個別タスクで継続）	R004 candidate evidenceとFPS窓が揃った時点で監査項目の残反映/完了判定をレビュー。
-docs/ai/tasks/2026-11-29-hokuto-research-shiteki.md	進行中（diag111 run実行中、FPS Step2 safety gate必要、remote diag105 building）	diag111 run完了後に harvest/evidence/state compare。FPS safety gate調査は runner非占有の解析または次FPS control runで実施。
-docs/ai/tasks/2026-11-30-parallel-crash-safe-investigation.md	進行中（diag111 run実行中、FPS Step2 safety gate未完了）	dispatch evidence回収とFPS safety gate準備を並行。
-docs/ai/tasks/2026-11-30-ps2recomp-dispatch-resolution-improvement.md	進行中（diag111 run実行中）	diag111 run完了後に next candidate evidence回収。
-docs/ai/tasks/2026-11-30-ps2recomp-dispatch-additional-investigation.md	進行中（diag111 run実行中、FPS Step2 local実測 state分岐）	diag111 terminal blocker進行確認。remote diag105 building結果も並行回収。
+docs/ai/tasks/2026-11-29-hokuto-research-shiteki.md	進行中（FPS向上を candidate loop短縮の急務へ昇格、diag111 run実行中）	diag111 run後は fast envで dispatch runner継続。FPS側は pure control runまたは remote baseline評価を並行。
+docs/ai/tasks/2026-11-30-parallel-crash-safe-investigation.md	進行中（diag111 run実行中、FPS fast env導入）	dispatch fast runとFPS control/remote評価を並行。
+docs/ai/tasks/2026-11-30-ps2recomp-dispatch-resolution-improvement.md	進行中（diag111 run実行中、fast candidate runner既定化）	diag111完了後は next runnerを fast envで開始。
+docs/ai/tasks/2026-11-30-ps2recomp-dispatch-additional-investigation.md	進行中（diag111 run実行中、FPS fast env導入）	diag111 terminal blockerを確認し、次 runnerは fast env。

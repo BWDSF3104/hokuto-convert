@@ -1,5 +1,5 @@
-**Status**: 進行中（diag111 run実行中、FPS Step2 safety gate必要、remote diag105 building）
-**Next Action**: diag111 run完了後に harvest/evidence/state compare。FPS safety gate調査は runner非占有の解析または次FPS control runで実施。
+**Status**: 進行中（FPS向上を candidate loop短縮の急務へ昇格、diag111 run実行中）
+**Next Action**: diag111 run後は fast envで dispatch runner継続。FPS側は pure control runまたは remote baseline評価を並行。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
@@ -1373,3 +1373,6 @@ R011
 - 判断: FPS variantは速度改善候補だが、guest state分岐があるため main dispatch treeへ反映不可。vendor_fps側でさらに視覚/VRAM/決定論安全性を確認する必要がある。
 - dispatch並行: candidate `0x1ff3d0` apply済み、`diag111_fast_1ff3d0_build` 開始 pid `13252`。
 - `diag111_fast_1ff3d0_build` 完了: notify `exit:0` @ `00:38:21` / log `2,672` bytes @ `00:38:16` / exe `56,513,536` bytes @ `00:38:15`。`diag111_fast_1ff3d0_run` 開始: pid `10908`。
+- 2026-11-30 00:50 JST: ユーザー指示「速度比較よりも早急なFPS向上が急務」。FPS向上は candidate runner wall time短縮に直結する優先事項。恒久: `docs/ai/decisions/2026-11-30-candidate-runner-fast-env-and-fps-priority.md`。
+- 即時反映: AGENTS.mdのcandidate runner既定envをfast envへ変更。`PS2X_PERF_LOG` / `PS2X_GS_STATS` を既定でunsetし、`PS2X_R004_DIAG_STOP=1` / `PS2X_STATE_HASH=100` / `PS2X_GUEST_HEAP_GUARD=0` / `PS2X_SCHED_DETERMINISTIC=1` のみ。full diagnostic runは個別解析用へ分離。
+- 次action: `diag111` run完了後は next dispatch runnerをfast envで実行。FPS側は dispatch runner非占有中に pure FPS control runまたはremote FPS baseline完了評価を進める。

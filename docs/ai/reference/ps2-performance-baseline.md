@@ -806,3 +806,12 @@ remote FPS:
   - `flush_transfer` が demo window で `2428.2/s` 相当と非常に多い。
   - diag109 vs FPS Step2 variant state compare は `NON_DETERMINISTIC`。first diff: `parts_sched/sched` @ `100`, `parts_ram/ram` @ `200`, `ctx/eeCycle/cpu/delay/gpr128` @ `2400`, `parts_cop1` @ `13100`。
 - Interpretation: Step2 bounds-based batching は FPS改善の手応えを出す一方で、guest scheduler / RAM / COP1 の分岐を早期から起こしている。visual correctness未確認のため main dispatch treeへ反映不可。次のFPS workは「visual + VRAM/state safety gate」を優先し、safeな batch flush条件または pure speed control runを vendor_fps側で分離して行う。
+
+## 34. 緊急FPS優先度とfast candidate runner
+
+- ユーザー指示: 速度比較より早急なFPS向上が急務。FPSが上がらないとクラッシュ調査ランナーが1回15分以上かかり、candidate loop効率が低下する。
+- 恒久方針: `docs/ai/decisions/2026-11-30-candidate-runner-fast-env-and-fps-priority.md`。
+- 即時反映: local dispatch runnerの既定envから `PS2X_PERF_LOG` と `PS2X_GS_STATS` を外す。candidate harvest/state compareに必須な `PS2X_R004_DIAG_STOP=1`, `PS2X_STATE_HASH=100`, `PS2X_GUEST_HEAP_GUARD=0`, `PS2X_SCHED_DETERMINISTIC=1` だけを使う。
+- 解析用 full diagnostic run: `PS2X_CALLBACK_STACK_DIAG=1`, `PS2X_PERF_LOG=1`, `PS2X_GS_STATS=1` は必要なFPS/GS/heap原因解析時だけ個別実行する。
+- 期待効果: 診断log/GS統計負荷を削るだけで wall timeが短縮される可能性がある。純速度比較は vendor_fps側で `PERF_LOG` / `GS_STATS` unset の control runを行う。
+- 禁止: GS raster、DMA/GIF/VIF、frame buffer更新自体を無効化して見かけの wall timeだけ短縮する方針は取らない。

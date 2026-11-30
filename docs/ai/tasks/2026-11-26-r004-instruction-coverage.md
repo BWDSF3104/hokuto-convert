@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（diag111 run実行中、candidate chain 0x1ff3d0 apply）
+**Status**: 進行中（diag111 run実行中、candidate loop fast env既定化）
 **Date**: 2026-11-26
-**Next Action**: diag111 harvest/state compare/evidence/FPS parse。
+**Next Action**: diag111 harvest/state compare/evidence。次 runnerから fast env。
 
 ## 意図 / 背景
 
