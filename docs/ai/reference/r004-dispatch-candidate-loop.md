@@ -229,6 +229,11 @@ diag84 実測では、diag83 batch の新規 apply 3 件 (`0x1fe030` / `0x1fdfb0
 - state compare `diag123_fast_2403d0_run` vs `diag124_fast_1fa1e0_run`: `DETERMINISTIC`, common vblank `100..30500`, `fields_first_diff={}`。`diag124` runは `vblank30600` まで hashを306件出力し、terminal blockerが `0x1fa1e0` から scheduler missing target `0x1fae40` へ進行した。
 - next candidate `0x1fae40`: harvest `REGISTER_BLOCK_ENTRY` 1件、evidence `classification=A`, `runtime_confirmed=True`, `static_present=True`, `ghidra_present=False`。apply `2 generated edits, 1 register line`、post-audit PASS。register `g_ps2RecompiledFunctionTable[256910] = sub_001F8B30_0x1f8b30; // 0x1fae40`; generated `case 0x1fae40u` / `label_1fae40` / `0x1fae40: jr $ra`。
 - 次は `diag125_fast_1fae40_build/run` で次 blockerを回収する。heap callback marginは `callbackTop=0x1fd4000` / `worstGap=0x8e80` を維持し、`allocFailCount` / `guardHits` は 0 のまま。
+- `diag125_fast_1fae40_build` 完了: `exit:0` / elapsed `1分45秒` / exe `57,106,944` bytes @ `2026-12-01 07:33:18`。
+- `diag125_fast_1fae40_run` 完了: `exit:0` / elapsed `29分20秒` / log `1,045,780` bytes @ `2026-12-01 08:03:12` / terminal missing-target `0x1fdc10` / `entry=0x100008` / `RA=0x280dd4` / `branch_pc=0x280dcc` / `scheduler-collect-complete reports=1 last_pc=0x1fdc10` / heap `allocFailCount=0` / `guardHits=0` / `callbackTop=0x1fd4000` / `worstGap=0x8e80`。
+- state compare `diag124_fast_1fa1e0_run` vs `diag125_fast_1fae40_run`: `DETERMINISTIC`, common vblank `100..30600`, `fields_first_diff={}`。terminal blockerが `0x1fae40` から scheduler missing target `0x1fdc10` へ進行した。
+- next candidate `0x1fdc10`: harvest `REGISTER_BLOCK_ENTRY` 1件、evidence `classification=A`, `runtime_confirmed=True`, `static_present=True`, `ghidra_present=False`。apply `2 generated edits, 1 register line`、post-audit PASS。register `g_ps2RecompiledFunctionTable[259842] = sub_001FAFF0_0x1faff0; // 0x1fdc10`; generated `case 0x1fdc10u` / `label_1fdc10` / `0x1fdc10: jr $ra`。
+- 次は `diag126_fast_1fdc10_build/run` で次 blockerを回収する。heap callback marginは `callbackTop=0x1fd4000` / `worstGap=0x8e80` を維持し、`allocFailCount` / `guardHits` は 0 のまま。
 
 ## `sub_00280D00` dispatch 静的観測
 
