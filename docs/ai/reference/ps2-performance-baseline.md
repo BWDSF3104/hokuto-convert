@@ -776,4 +776,6 @@ remote FPS:
 - state compare: diag108 vs diag109 `DETERMINISTIC`, common vblank `100..13600`, `fields_first_diff={}`。terminal blockerは `0x24d210` -> `0x1fc4c0`。
 - candidate `0x1fc4c0`: harvest `1`件 / evidence `classification=A`, `runtime_confirmed=True`, `static_present=True` / apply `2 generated edits, 1 register lines` / audit `PASS`。register: `g_ps2RecompiledFunctionTable[258350] = sub_001FAFF0_0x1faff0; // 0x1fc4c0`。
 - FPS demo `9000-13668`: host_avg `7.5`, perf_samples `96`, low `94`, high `0`, alone `87.3%`。dispatch candidate進行だけではFPS窓改善なし。
-- 並行状態: `diag_fps_step2_off_build` は linker継続中で notifyなし。dispatch側は `diag110_fast_1fc4c0_build` を開始した。
+- 並行状態: dispatch側は `diag110_fast_1fc4c0_build` 完了後、`diag110_fast_1fc4c0_run` を実行中。
+- `diag_fps_step2_off_build` 完了: notify `exit:0` @ `00:23:07` / elapsed `59分29秒` / log `5,587` bytes / FPS variant exe `55,732,224` bytes @ `00:22:33`。
+- FPS成果判断: local FPS variant run未実施のため、Step2 bounds-based batchingの効果測定はまだ。local runner同時起動禁止により `diag110_fast_1fc4c0_run` 完了後に `diag_fps_step2_off_run` を開始する。remote `vendor_fps` 分離評価は remote FPS baseline `relay_run_fps_diag105` 完了後。

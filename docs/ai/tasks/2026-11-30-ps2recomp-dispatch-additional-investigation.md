@@ -1,7 +1,7 @@
 # PS2Recomp dispatch 改善の追加調査
 
-**Status**: 進行中（diag110 run実行中、FPS build linker継続）
-**Next Action**: diag110 terminal blocker進行を確認。
+**Status**: 進行中（diag110 run実行中、FPS build完了・FPS run待ち）
+**Next Action**: diag110 terminal blocker進行確認。FPS成果はrun未実施。
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-additional-investigation.md

@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（diag110 run実行中、FPS build linker継続）
+**Status**: 進行中（diag110 run実行中、FPS build完了・FPS run待ち）
 **Date**: 2026-11-26
-**Next Action**: diag110 harvest/state compare/evidence/FPS parse準備。
+**Next Action**: diag110 harvest/state compare/evidence/FPS parse。FPS Step2は local runner起動待ち。
 
 ## 意図 / 背景
 
