@@ -1,5 +1,5 @@
-**Status**: 進行中（diag87 build / boot probes 完了、diag87_fast_1fdf10_run 実行中）
-**Next Action**: diag87_fast_1fdf10_run 完了後に harvest・diag86 vs diag87 state compare・次 candidate 判断を行う。
+**Status**: 進行中（diag87 harvest/state compare 完了、0x1fdd70 apply・audit PASS、diag88 build 実行中）
+**Next Action**: diag88_fast_1fdd70_build 完了後に boot probes と runner を実行し、次 blocker を harvest・state compare する。FPS 側は diag87 full 集計まで記録済み。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
