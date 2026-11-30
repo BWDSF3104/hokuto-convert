@@ -1,5 +1,5 @@
 **Status**: 進行中（diag82 fast build 完了 / boot probes exit0 / diag82_fast_1ffd70_run 実行中）
-**Next Action**: diag82_fast_1ffd70_run 完了後に harvest・state compare・docs 更新を実施する。目視のデモ内ランナー終了と低 FPS を別観測として追跡する。
+**Next Action**: diag82_fast_1ffd70_run 完了後に harvest・state compare・docs 更新を実施する。目視のデモ内異常終了と低 FPS を別観測として追跡する。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
@@ -1141,7 +1141,7 @@ R011
 - 次候補 fast control build を `diag79_fast_247230_build` として `scratch/build/PS2Recomp` で開始し完了。status `exit:0` / elapsed `1分27秒` / log 23 lines @ `2026-11-30 07:40:51` / log 末尾 `ps2EntryRunner.vcxproj -> ... ps2EntryRunner.exe` / 許容 warning `LNK4006`, `LNK4088`。成果物 `scratch/build/PS2Recomp/ps2xRuntime/Release/ps2EntryRunner.exe` は `56,495,104` bytes @ `2026-11-30 07:40:50`。`background_build status` は status file lifecycle により `not-started` を返すが、log 末尾と exe metadata で完了確認した。
 - diag79 fast boot phases 完了: `before-initialize` / `after-initialize` / `after-loadelf` / `before-run` の各 log 末尾に `exit=0`。初期停止は boot probe 範囲では再現せず。
 - diag79 fast runner を `diag79_fast_247230_run` として起動し完了。env は `PS2X_CALLBACK_STACK_DIAG=1`, `PS2X_PERF_LOG=1`, `PS2X_GS_STATS=1`, `PS2X_R004_DIAG_STOP=1`, `PS2X_STATE_HASH=100`, `PS2X_GUEST_HEAP_GUARD=0`, `PS2X_SCHED_DETERMINISTIC=1`。runner log は `scratch/diag79_fast_247230_run.log` / 最終 `1,075,154` bytes @ `2026-11-30 07:56:55` / status `exit:0` / elapsed `13分5秒`。
-- 画面目視確認: タイトル画面から対戦デモへ入る時点のランナー終了は解消。ただし対戦デモ内ではまだランナー終了が観測される。ユーザー確認では、ここで言うクラッシュは runner 終了そのものを指す。diag79 以降の status/log は native access violation ではなく scheduler missing-target 収集後の `Game thread returned` / `[run] exiting loop` を示すため、目視の「クラッシュ」は diagnostic stop による正常 exit として扱う。残課題は、その正常 exit をデモ完走まで遅らせる guest dispatch 経路の特定である。
+- 画面目視確認: タイトル画面から対戦デモへ入る時点のランナー終了は解消。ただし対戦デモ内ではまだランナー終了が観測される。ユーザー確認では、ここで言うクラッシュは runner 終了そのもの、ただし「デモが続けられなくなる異常終了」を指す。host 側では diagnostic stop により exit code `0` になるため、native access violation とは別扱いで追跡する。残課題は、ゲーム進行としては予期しないランナー終了をデモ完走まで遅らせる guest dispatch 経路の特定である。
 - diag79 fast runner 完了: `tick=6960` / final state hash `vblank=13500` / `[r004:diag] scheduler-collect-complete reports=1 last_pc=0x2472d0` / `Game thread returned. PC=0x2472d0 RA=0x13c6d0` / heap summary は A/B1/B3/diag67/diag68/diag69/diag70/diag71/diag72/diag73/diag74/diag75/diag76/diag77/diag78 と同一。`0x247230` blocker は通過し、scheduler 到達 PC は `0x2472d0` へ前進。
 - diag79 harvest: `scratch/r004_candidates_diag79_run.txt` = `0x002472D0 registered=False range=0x002464A0-0x002474B0 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY confirmed_by_runtime_target=True hits=1`。runtime source は `branch_pc=0x13c5fc`、return RA は `0x13c6d0`。
 - diag79 state compare: `diag78` vs `diag79` common vblank `100..13500` は `DETERMINISTIC` / `fields_first_diff={}`。
