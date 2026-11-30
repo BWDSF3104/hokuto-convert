@@ -1,10 +1,10 @@
-**Status**: 進行中（静的 pointer scan・Ghidra overlap・dry-run 調査完了。次は Ghidra map recompile 検証準備）
+**Status**: 進行中（静的 pointer scan・Ghidra overlap・dry-run・candidate evidence overlay helper 実装完了。次は Ghidra map recompile 検証準備）
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-resolution-improvement.md
 **Received**: 2026-11-30
 
-**Next Action**: runner 待機中に static candidate の handler table 分類と、scratch 出力で ghidra_output / entry_points を使った recompile 差分計画を docs へ具体化する。mainline vendor 更新は行わない。
+**Next Action**: diag93 harvest 後は `tools/analysis/r004/r004_candidate_evidence_annotator.py` で candidate の static/Ghidra/generated evidence を分類する。並行して handler table 分類と、scratch 出力で ghidra_output / entry_points を使った recompile 差分計画を docs へ具体化する。mainline vendor 更新は行わない。
 
 新規調査：PS2Recompのdispatch解決方式の改善可能性
 
@@ -228,6 +228,26 @@ planned generated edits = 0
 - 37 件は generated code に `case` / `label` が存在するのに dense table register が欠けている候補。登録だけなら wrapper の switch へ到達させる候補。
 - ただし実行観測はない。runtime handler field の non-zero 値は object/data 領域 pointer を拾っており、dispatch candidate とは別物。
 - 次行動では runtime blocker 前進または handler table evidence がある subset だけ apply する。37 件の一括 apply は保留する。
+
+### 5B. candidate evidence overlay helper（実装完了）
+
+恒久 script: `tools/analysis/r004/r004_candidate_evidence_annotator.py`
+
+実行:
+```text
+python tools/analysis/r004/r004_candidate_evidence_annotator.py scratch/r004_candidates_diag92_run.txt scratch/r004_candidate_evidence_diag92.txt
+```
+
+結果:
+- diag92 candidate `0x001F8590` は `classification=A`
+- `runtime_confirmed=True`
+- `static_present=True`
+- `ghidra_present=False`
+- apply 後の generated `case=True`, `label=True`, register comment `True`
+
+意味:
+- 静的 pointer scan は blocker を事前に検出していたが、apply 許可の根拠は runtime evidence と audit であることを helper 出力からも分離できる。
+- diag93 harvest 候補の順位付けに使う。
 
 ### 6. 次の実証予定（未実施）
 

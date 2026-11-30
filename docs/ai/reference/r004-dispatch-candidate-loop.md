@@ -166,6 +166,14 @@ diag84 実測では、diag83 batch の新規 apply 3 件 (`0x1fe030` / `0x1fdfb0
 
 - WinDbg でクラッシュを解析する場合は `docs/ai/reference/windbg-ps2recomp-crash-analysis.md` を正典として使う。EXE / PDB / MAP 対応と native RIP / guest PC 分離を必須とする。
 
+## candidate evidence overlay (2026-11-30)
+
+- 恒久判断: `docs/ai/decisions/2026-11-30-ps2recomp-dispatch-evidence-overlay.md`
+- 恒久 helper: `python tools/analysis/r004/r004_candidate_evidence_annotator.py <candidate_file> <out_file>`
+- 目的: harvest 済み candidate に対し、静的 pointer scan・Ghidra 候補・現行 generated code の `case` / `label` / dense table register 状態を付与し、候補順位と batch 可否の判断材料を増やす。
+- 境界: helper の出力は apply 許可証ではない。最終 apply は runtime evidence、handler table 証拠、同一 dispatch 系統の整合、raw / combined audit PASS で判断する。
+- diag92 例: `0x001F8590` は `confirmed_by_runtime_target=True` で A、静的 pointer scan にも存在し、Ghidra compare 出力には出ない。apply 後は generated `part_008` に `case` / `label`、`register_functions.cpp` に `// 0x1f8590` が確認できた。
+
 ## `sub_00280D00` dispatch 静的観測
 
 - runtime candidate `0x2394a0` は `sub_00280D00` 内の `0x280e24: jalr $v1` から来て、return target は `0x280e2c`。静的経路は `[$s1+0x64]` の handler table から `+0xC` を取り出し、flag bit `state & 0x80` が立ったときに呼ぶ。

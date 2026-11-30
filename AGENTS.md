@@ -153,6 +153,8 @@ python tools/analysis/agents_pointer_check.py
 | Ghidra はプロジェクト外 `S:\AppS\Ghidra_PS2` に分離し、グローバル環境を変えない | `docs/ai/decisions/2026-11-26-ghidra-ee-analysis-environment.md` |
 | `osdsrc` payload copy base は静的方針で扱い推測修正しない | `docs/ai/decisions/2026-11-26-osdsrc-payload-copy-base-static-policy.md` |
 | R004 runner source は vendor scratch を編集元、main snapshot を正典とし、snapshot 出力先だけへ恒久物を置かない | `docs/ai/rules/r004-snapshot-canonical-source-rule.md` |
+| PS2Recomp dispatch 改善は R004 candidate evidence overlay に限定し、静的/Ghidra候補の一括 apply 禁止。当面は hybrid static + runtime register | `docs/ai/decisions/2026-11-30-ps2recomp-dispatch-evidence-overlay.md` |
+| wakeup polling は完了通知優先、統合 insurance 1 本へ最小化し、完了確認後に解除 | `docs/ai/decisions/2026-11-30-wakeup-notification-first.md` |
 
 ## 静的解析環境 Ghidra / PS2 Emotion Engine（本プロジェクト固有）
 
