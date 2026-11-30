@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（diag110 candidate 0x1ff3d0 apply、FPS run実行中）
+**Status**: 進行中（diag111 build実行中、candidate chain 0x1ff3d0 apply）
 **Date**: 2026-11-26
-**Next Action**: diag111_fast_1ff3d0 build/run準備。FPS Step2 effect runと分離評価。
+**Next Action**: diag111_fast_1ff3d0 run開始準備。candidate evidenceとFPS Step2 safety gateを分離評価。
 
 ## 意図 / 背景
 

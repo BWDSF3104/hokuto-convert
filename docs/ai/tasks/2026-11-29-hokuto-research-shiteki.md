@@ -1,5 +1,5 @@
-**Status**: 進行中（FPS run実行中、diag110 candidate apply済み、remote diag105 building）
-**Next Action**: FPS run完了後に Step2 effect evidence回収。dispatch側は diag111 build/run準備、remote diag105完了確認も並行。
+**Status**: 進行中（FPS Step2初回実測完了・state分岐検出、diag111 build並行）
+**Next Action**: FPS Step2は visual/VRAM/state safety gate追加。dispatch側 diag111 build完了後に run開始。remote diag105完了確認も並行。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
@@ -1366,3 +1366,9 @@ R011
 - diag110 candidate `0x1ff3d0`: harvest `1`件 / evidence `classification=A`, `runtime_confirmed=True`, `static_present=True` / apply `2 generated edits, 1 register lines` / audit `PASS`。
 - diag110 FPS demo `9000-13668`: host_avg `7.1`, perf_samples `108`, low `108`, high `0`, alone `86.6%`。dispatch進行だけではFPS窓改善なし。
 - `diag_fps_step2_off_run` 開始: pid `5652` / log `scratch/diag_fps_step2_off_run.log`。local FPS variantの効果測定を開始。
+- `diag_fps_step2_off_run` 完了: notify `exit:0` @ `00:35:17` / elapsed `9分3秒` / log `965,524` bytes @ `00:35:17` / final `last_pc=0x1fc4c0`, `RA=0x280dd4`。heap summary stable。
+- FPS variant perf demo `9000-13600`: host_avg `12.7`, perf_samples `50`, low `34`, high `0`, black_max `1`, alone `0.0%`, upload `13.6%`, transfer `4.4%`。baseline diag109 demo `7.5` / alone `87.3%` に対し host_avg は改善したが、`serialBatch` 大と `flush_transfer` 2428/s 相当の多発フラッシュが見える。
+- GS Step1診断: `alone_reasons frame_depth=0 reads_frame=0 reads_depth=0 self_alias=0`、`z_modes zte0=0 no_access=多数 read_only/write_only/read_write=0`。
+- FPS variant vs diag109 state compare: `NON_DETERMINISTIC`。first diffs `parts_sched/sched` @ `100`, `parts_ram/ram` @ `200`, `ctx/eeCycle/cpu/delay/gpr128` @ `2400`, `parts_cop1` @ `13100`。GS Step2適用は guest scheduler/RAMへ影響している疑い。visual correctnessは未確認。
+- 判断: FPS variantは速度改善候補だが、guest state分岐があるため main dispatch treeへ反映不可。vendor_fps側でさらに視覚/VRAM/決定論安全性を確認する必要がある。
+- dispatch並行: candidate `0x1ff3d0` apply済み、`diag111_fast_1ff3d0_build` 開始 pid `13252`。

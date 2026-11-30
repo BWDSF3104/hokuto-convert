@@ -788,3 +788,21 @@ remote FPS:
 - candidate `0x1ff3d0`: harvest `1`件 / evidence `classification=A`, `runtime_confirmed=True`, `static_present=True` / apply `2 generated edits, 1 register lines` / audit `PASS`。
 - FPS demo `9000-13668`: host_avg `7.1`, perf_samples `108`, low `108`, high `0`, alone `86.6%`。dispatch candidate進行だけではFPS窓改善なし。
 - `diag_fps_step2_off_run` 開始: pid `5652`。これで FPS variant runの `alone`, `alone_reasons`, `z_modes`, demo FPS, state compare, black_framesを測定する。
+
+## 33. FPS Step2 local variant初回実測
+
+- run: `diag_fps_step2_off_run` / `exit:0` / elapsed `9分3秒` / log `965,524` bytes @ `00:35:17`。
+- final blocker: `last_pc=0x1fc4c0`, `RA=0x280dd4`。heap summary stable。
+- perf demo `9000-13600`: host_avg `12.7`, perf_samples `50`, low `34`, high `0`, black_max `1`, alone `0.0%`, upload `13.6%`, transfer `4.4%`。
+- baseline comparison:
+  - local diag109 demo `9000-13668`: host_avg `7.5`, alone `87.3%`。
+  - local diag110 demo `9000-13668`: host_avg `7.1`, alone `86.6%`。
+  - FPS Step2 variantでは `alone` は 0% になったが、demo host_avg `12.7` へ改善。
+- GS diagnostic:
+  - `alone_reasons`: `frame_depth=0 reads_frame=0 reads_depth=0 self_alias=0`。
+  - `z_modes`: `zte0=0 no_access` 支配、`read_only/write_only/read_write=0`。
+  - gs-thread time 例: `serialBatch=54.3%`〜`71.7%`、`alone=0.0%`。
+- Negative signal:
+  - `flush_transfer` が demo window で `2428.2/s` 相当と非常に多い。
+  - diag109 vs FPS Step2 variant state compare は `NON_DETERMINISTIC`。first diff: `parts_sched/sched` @ `100`, `parts_ram/ram` @ `200`, `ctx/eeCycle/cpu/delay/gpr128` @ `2400`, `parts_cop1` @ `13100`。
+- Interpretation: Step2 bounds-based batching は FPS改善の手応えを出す一方で、guest scheduler / RAM / COP1 の分岐を早期から起こしている。visual correctness未確認のため main dispatch treeへ反映不可。次のFPS workは「visual + VRAM/state safety gate」を優先し、safeな batch flush条件または pure speed control runを vendor_fps側で分離して行う。
