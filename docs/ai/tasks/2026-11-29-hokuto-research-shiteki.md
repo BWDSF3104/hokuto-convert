@@ -1,5 +1,5 @@
-**Status**: 進行中（dispatch diag109 run実行中、FPS build linker実行中、remote diag105 building）
-**Next Action**: dispatch diag109 run完了後に candidate evidence回収。FPS build完了後に local FPS run開始。remote diag105完了確認も並行。
+**Status**: 進行中（dispatch diag109 run実行中、FPS build linker実行中、docs重複/矛盾監査完了）
+**Next Action**: FPS build完了後に local FPS runner開始。dispatch diag109 run完了後に harvest/evidence/state compare。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
@@ -1353,3 +1353,4 @@ R011
 - 実行反映: FPS build `diag_fps_step2_off_build` pid `696` と dispatch build `diag109_fast_24d210_build` pid `3792` を並行実行。remote dispatch `relay_run_fps_diag105` poller pid `10476` も並行。local runnerは同時起動しない。
 - 2026-11-30 23:47 JST: ユーザー確認「114側はビルドに時間のかかるfps調査用、ローカルでクラッシュ調査の並行」。恒久マッピング: `docs/ai/decisions/2026-11-30-remote-114-fps-local-crash-parallel-mapping.md`。
 - 修正反映: local crash runner `diag109_fast_24d210_run` pid `2164` 開始。remote `relay_run_fps_diag105` は remote FPS baselineとして扱い、dispatch candidate primary進行は local側で行う。remote GS Step2評価は local FPS variant確認後に `scratch/vendor_fps` をremote分離同期して行う。
+- 2026-11-30 23:57 JST: 過去指示の重複/矛盾監査。`2026-11-30-crash-and-fps-parallel-operation.md` は `2026-11-30-parallel-crash-fps-relay.md` の重複として superseded 表示。`performance-investigation-permission-phase.md` と `runner-wait-perf-prep.md` の新規 perf build tree禁止は `fps-source-separation-external-review-v3.md` で分離条件付きに superseded 表示。`candidate-build-dual-track.md` の FPS低優先は「停止しない並行」へ refined 表示。AGENTS.md のユーザー指示表とR004運用へ正典ポインタ追加。

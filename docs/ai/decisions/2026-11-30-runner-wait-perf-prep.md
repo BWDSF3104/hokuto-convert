@@ -2,7 +2,8 @@
 
 **Date**: 2026-11-30  
 **Origin**: user instruction  
-**Status**: 有効  
+**Status**: 有効だが一部 superseded  
+**Superseded in part by**: `docs/ai/decisions/2026-11-30-fps-source-separation-external-review-v3.md` (新規 perf vendor/build treeの作成は分離 source条件付きで許可済み。main dispatch tree混入は引き続き禁止)  
 **Scope**: runner 待機時間の使い方、FPS 改善調査準備、クラッシュ candidate loop との並行運用
 
 ## 指示

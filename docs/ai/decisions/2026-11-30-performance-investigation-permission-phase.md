@@ -2,7 +2,8 @@
 
 **Date**: 2026-11-30  
 **Origin**: user instruction  
-**Status**: 有効  
+**Status**: 有効だが一部 superseded  
+**Superseded in part by**: `docs/ai/decisions/2026-11-30-fps-source-separation-external-review-v3.md` (分離 `scratch/vendor_fps` / `scratch/build/PS2Recomp_fps` での FPS 本命実験はユーザー指示で許可済み)  
 **Scope**: FPS 改善調査、perf track、ビルド追加、candidate loop 優先順位
 
 ## 指示

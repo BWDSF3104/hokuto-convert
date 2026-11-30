@@ -2,7 +2,8 @@
 
 **Date**: 2026-11-30
 **Status**: Accepted
-**Refines**: `docs/ai/decisions/2026-11-30-crash-and-fps-parallel-operation.md`
+**Refines**: `docs/ai/decisions/2026-11-30-parallel-crash-fps-relay.md` and `docs/ai/decisions/2026-11-30-fps-source-separation-external-review-v3.md`
+**Supersedes**: `docs/ai/decisions/2026-11-30-crash-and-fps-parallel-operation.md`
 
 ## Decision
 ユーザー確認: `192.168.2.114` remote側はビルドに時間のかかるFPS調査用、ローカル側はクラッシュ調査用の並行実行に使う。

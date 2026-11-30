@@ -3,6 +3,7 @@
 **Date**: 2026-11-30
 **Status**: Accepted
 **Priority**: クラッシュ調査最優先。FPS 最適化は低優先。
+**Refined by**: `docs/ai/decisions/2026-11-30-parallel-crash-fps-relay.md` and `docs/ai/decisions/2026-11-30-remote-114-fps-local-crash-parallel-mapping.md` — low priority means local crash loop is not stopped, but FPS investigation advances in parallel on remote/vendor_fps.
 
 ## 背景
 

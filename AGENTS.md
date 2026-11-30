@@ -60,6 +60,7 @@ PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉�
   - `docs/ai/reference/r004-dispatch-candidate-loop.md`: candidate loop の恒久手順と run 記録
 - 恒久運用:
   - fast control build `scratch/build/PS2Recomp` を既定。`scratch/build/PS2Recomp_release_pdb` は native 検証・クラッシュ解析が必要なときだけ構築する。方針正典: `docs/ai/decisions/2026-11-30-candidate-build-dual-track.md`。
+  - クラッシュ調査とFPS調査の並行マッピング正典: `docs/ai/decisions/2026-11-30-parallel-crash-fps-relay.md`、`docs/ai/decisions/2026-11-30-remote-114-fps-local-crash-parallel-mapping.md`。localはクラッシュcandidate loop、114 remoteはFPS調査長時間ビルド。
   - hybrid batch 評価は `registration correctness` / `execution confirmation` / `runtime stability` を分離する。`DETERMINISTIC` は candidate が実際に呼ばれた保証ではない。当面は A 候補 1 件を基本にし、B/C 候補は同一 dispatch 系統の根拠があるときだけ 1〜3 件添える。
   - 実行中 runner/build を理由なく停止しない。完了判定は status だけでなく log 末尾と成果物の更新日時・サイズを併せて見る。
   - 低 FPS 制約: GS raster 律速が主因候補。GS 実処理・DMA/GIF/VIF・frame buffer 診断を無効化して FPS を稼ぐ方針は取らない。
@@ -154,6 +155,9 @@ python tools/analysis/agents_pointer_check.py
 | `osdsrc` payload copy base は静的方針で扱い推測修正しない | `docs/ai/decisions/2026-11-26-osdsrc-payload-copy-base-static-policy.md` |
 | R004 runner source は vendor scratch を編集元、main snapshot を正典とし、snapshot 出力先だけへ恒久物を置かない | `docs/ai/rules/r004-snapshot-canonical-source-rule.md` |
 | PS2Recomp dispatch 改善は R004 candidate evidence overlay に限定し、静的/Ghidra候補の一括 apply 禁止。当面は hybrid static + runtime register | `docs/ai/decisions/2026-11-30-ps2recomp-dispatch-evidence-overlay.md` |
+| クラッシュ調査側とFPS改善調査側は自律並行で進める。クラッシュ側は local fast candidate loop、FPS側は remote `.114` 長時間ビルドを主軸にする | `docs/ai/decisions/2026-11-30-parallel-crash-fps-relay.md` |
+| FPS改善調査は external review v3 と分離 sourceで実施。GS診断/本命GS変更は `scratch/vendor_fps` に限定し、クラッシュ側 `scratch/vendor` へ混入させない | `docs/ai/decisions/2026-11-30-fps-source-separation-external-review-v3.md` |
+| 114 remoteはビルドに時間のかかるFPS調査側、localはクラッシュ調査側として扱う | `docs/ai/decisions/2026-11-30-remote-114-fps-local-crash-parallel-mapping.md` |
 | wakeup polling は完了通知優先、統合 insurance 1 本へ最小化し、完了確認後に解除 | `docs/ai/decisions/2026-11-30-wakeup-notification-first.md` |
 
 ## 静的解析環境 Ghidra / PS2 Emotion Engine（本プロジェクト固有）
