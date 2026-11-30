@@ -711,3 +711,24 @@ remote FPS:
 - candidate `0x239300` evidence: `classification=A`, `runtime_confirmed=True`, `static_present=True`; apply PASS; register `g_ps2RecompiledFunctionTable[320702] = sub_00239290_0x239290; // 0x239300`; direct call targets `0x1f3860`, `0x20d090` はregister済み。
 - FPS report `scratch/ps2_perf_window_diag107_fast_1ff3e0_v5.txt`: demo `9000-13655` host_avg `7.1`, perf_samples `105`, low `105`, high `0`, alone `87.0%`, upload `7.8%`, transfer `2.5%`。
 - Judgment: local candidate反映はterminal blocker進行を作るが、FPS窓改善は未確認。次は remote diag104完了待ちと `diag108_fast_239300` local runによる次terminal blocker/FPS窓確認。
+
+## 28. external review `hokuto-convert-fps-fix-gs-cpu-backend-v3.md` 精査
+
+- 対象: `I:\マイドライブ\kilo\external_review\hokuto-convert-fps-fix-gs-cpu-backend-v3.md`
+- 結論: Step 1の診断カウンタ追加は低リスクで実施価値が高い。Step 2の `QueuePrimitive` 置換は本命候補だが、視覚崩れ・VRAM alias・batching決定論のリスクがあるため、Step 1実測と隔離A/B比較を経てから実装すべき。
+- 現行ログとの整合: `diag107` / `diag108` のGS timeは `alone` が `87.0%` / `91.1%` で支配的。demo FPS窓は `host_avg 7.1` / high 0 / low 105。dispatch candidate反映だけではFPS窓は改善していない。
+- 現行コードの直接原因候補は確認済み:
+  - `scratch/vendor/PS2Recomp/ps2xRuntime/src/lib/gs/gs_cpu_backend.cpp:1061` は `QueuePrimitive()` で `frame` / `depth` の `PageSpan` を `scissor.x1` / `scissor.y1` の全域で計算している。
+  - `scratch/vendor/PS2Recomp/ps2xRuntime/src/lib/gs/gs_cpu_backend.cpp:1086` の `spansOverlap(frame, depth)` と `readsChanged(...)` は、プリミティブ実描画範囲ではなくシザー全域のpage overlapで `DrawAlone` を選んでいる。
+  - `scratch/vendor/PS2Recomp/ps2xRuntime/src/lib/gs/gs_cpu_backend.cpp:1070` は `ctx.clamp` bit1が立つとtexture extentを `1024` へ広げる。
+  - `scratch/vendor/PS2Recomp/ps2xRuntime/src/lib/gs/gs_cpu_backend.cpp:1276` は `m_pendingPixels >= kMinParallelPixels && RasterParticipants() > 1u` で初めてworkersを使う。`DrawAlone` は `DrawPrimitive(batch)` を同期単独実行するため、alone比率が高いとworker parallel rasterが無効になる。
+  - `scratch/vendor/PS2Recomp/ps2xRuntime/src/lib/gs/gs_cpu_backend.cpp:2936` の `MakePixelPipeline()` は `ZTST` の2bitのみを読み、`ZTE` bit16を参照していない。したがって `ZTE=0` を「Z無効」としてbatching最適化へ流すのは危険で、v3の保守的除外は妥当。
+- 実装推奨順:
+  1. Step 1のみをscratch vendorへ追加し、`alone_reasons` と `z_modes` を実測する。診断カウンタの追加は挙動を変えない。
+  2. `aloneFrameDepthOverlap` が支配的なら、Step 2のprimitive boundsベースpage span分離が主因除去候補。
+  3. Step 2は同一binary内のA/B gate、または同一profile隔離buildでの比較が望ましい。remote `fps-pdb` 内Before/Afterと local fast isolationの両方で、`demo 9000-13655` FPS、`black_frames`、state hash、VRAM hash、目視表示を確認する。
+  4. `PS2X_GS_STATS` / `PS2X_PERF_LOG` は `getenv(...) != nullptr` 判定のため `=0` では無効化できない。純速度比較では環境変数をunsetにし、`PS2X_ENABLE_AGRESSIVE_LOGS=OFF` はCMakeビルドオプションで分離する。
+- 懸念点:
+  - Step 2はempty bounds primitiveを `return` する。現状は空boundsもpendingにpushする。描画副作用がないなら妥当だが、palette/clutやdisplay latch境界への影響をstate hash/screenshotで確認する必要がある。
+  - Step 2はdepth read用のspanとdepth write用のspanを分離する。Z読みだけの場合、texture samplingがdepth bufferを共有していてもwriteしないため安全側だが、既存 `spanKey` / `canTrack` 条件でflushが増える可能性がある。FPS改善とflush増加を分けて評価する必要がある。
+  - Step 2はvisual correctnessを伴う。`alone` を減らしても表示崩れが出た場合は非採用とし、D3D11 raster backendへ進むか、より狭い例外条件（spriteのみ / ZTE=1 write-only のみ）で段階適用する。
