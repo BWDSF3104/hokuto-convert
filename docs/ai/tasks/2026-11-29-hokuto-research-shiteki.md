@@ -1,5 +1,5 @@
-**Status**: 進行中（diag98完了・candidate 0x1ffbc0 apply PASS、diag99_fast_1ffbc0_build 実行中）
-**Next Action**: diag99 build完了後にprobe 4段階PASS、run開始、harvest/state compare/evidenceで次candidate評価。
+**Status**: 進行中（diag99 build/probe PASS、diag99_fast_1ffbc0_run 実行中）
+**Next Action**: diag99 runner完了確認後に harvest / diag98 vs diag99 state compare / evidence annotator / region ranker で次candidate評価。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
@@ -1227,4 +1227,6 @@ R011
 - diag98 evidence: `scratch/r004_candidate_evidence_diag98.txt` = `classification=A`, `runtime_confirmed=True`, `static_present=True`, `ghidra_present=False`。
 - `0x1ffbc0` generated block: `label_1ffbc0` から prologue 後、直接 `jal` 先は `0x20d340`, `0x20d260`, `0x28eae0` で、3件とも register line 確認済み。candidate 適用は新たな未登録 callee を増やさない。
 - candidate apply / audit PASS: generated part_008 `case 0x1ffbc0u` / `label_1ffbc0`、register line `g_ps2RecompiledFunctionTable[261888] = sub_001FAFF0_0x1faff0; // 0x1ffbc0`。
-- `diag99_fast_1ffbc0_build` 実行開始: pid `10776` / log `scratch/diag99_fast_1ffbc0_build.log`。
+- `diag99_fast_1ffbc0_build` 完了: notify `exit:0` @ `16:34:50` / elapsed `1分19秒` / build log `2,672` bytes @ `16:34:49` / exe `56,509,952` bytes @ `16:34:48`。warning は `LNK4006` / `LNK4088` のみ。
+- boot phases 4段階すべて `exit=0`: `before-initialize`, `after-initialize`, `after-loadelf`, `before-run`。
+- `diag99_fast_1ffbc0_run` 実行開始: pid `3648` / log `scratch/diag99_fast_1ffbc0_run.log`。この run は `0x1ffbc0` 反映後の scheduler blocker 進行を確認する。
