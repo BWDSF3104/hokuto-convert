@@ -1,4 +1,4 @@
-**Status**: 進行中（diag116 batch完了、candidate 0x1f8c40 apply PASS、diag117 build準備、remote vendor_fps run完了）
+**Status**: 進行中（diag116 batch完了、candidate 0x1f8c40 apply PASS、diag117 fast build実行中、remote vendor_fps run完了）
 **Next Action**: diag117 wall timeとnext candidate evidence。remote vendor_fps visual safety gate確認。
 **Date**: 2026-11-29
 **Origin**: remote received

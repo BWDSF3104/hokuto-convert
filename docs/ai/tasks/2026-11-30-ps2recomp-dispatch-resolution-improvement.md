@@ -1,4 +1,4 @@
-**Status**: 進行中（Review HIGH batch検証完了、diag116完了、candidate 0x1f8c40 apply PASS、diag117 build準備）
+**Status**: 進行中（Review HIGH batch検証完了、diag116完了、candidate 0x1f8c40 apply PASS、diag117 fast build実行中）
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-resolution-improvement.md
