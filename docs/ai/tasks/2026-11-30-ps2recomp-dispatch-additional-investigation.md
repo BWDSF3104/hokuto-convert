@@ -1,6 +1,6 @@
 # PS2Recomp dispatch 改善の追加調査
 
-**Status**: 進行中（diag106 candidate 0x1ff3e0 runtime confirmed、diag107 build実行中）
+**Status**: 進行中（diag106 candidate 0x1ff3e0 runtime confirmed、diag107 build実行中、remote diag104送信済み）
 **Next Action**: diag107 final PCでterminal blocker進行とFPS窓変化を判定。0x1ff3d0/0x1fb000/0x1fa030はruntime evidence待ち。
 **Date**: 2026-11-30
 **Origin**: remote received

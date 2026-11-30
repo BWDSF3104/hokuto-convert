@@ -1,5 +1,5 @@
-**Status**: 進行中（diag107 build実行中、remote diag102完了）
-**Next Action**: diag107 build/run evidenceとremote diag102 evidenceを回収し、local/remote profile分離を維持して評価。
+**Status**: 進行中（diag107 build実行中、remote diag104送信済み）
+**Next Action**: diag107 build/run evidenceとremote diag104完了を確認し、local/remote profile分離を維持して評価。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
@@ -1331,3 +1331,4 @@ R011
   - register: `g_ps2RecompiledFunctionTable[261366] = sub_001FAFF0_0x1faff0; // 0x1ff3e0`。
   - direct callees `0x122cd0`, `0x20d340`, `0x20d290`, `0x205c90`, `0x20bb30` は登録済み。
 - diag107 build開始: `diag107_fast_1ff3e0_build` pid `1164`。次候補は `0x1ff3d0` が最も近い静的候補だが、run evidence待ち。
+- remote `relay_run_fps_diag104` 送信: local poller pid `13564` / log `scratch/relay_run_fps_diag104.log`。current scratch candidatesは `0x1ff5a0`, `0x1ff4a0`, `0x1ff3e0` apply済み。remote profile内で次terminal blockerとFPS窓を確認する。

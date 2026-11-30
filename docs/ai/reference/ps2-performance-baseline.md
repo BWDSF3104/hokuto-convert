@@ -693,3 +693,10 @@ remote FPS:
 - remote profile内 state compareは deterministicだが、demo host_avgは candidate反映で改善していない。diag102の `8.8` は remote host variationの範囲として扱う。
 - local diag104 terminal `0x1ff5a0` と remote diag102 terminal `0x1ff5a0` が一致。local fast chainとremote fps-pdb chainの terminal blockerはここで同じに揃ったが、sampled state比較は profile non-determinismのため別 track のまま扱う。
 - remote harvestの `0x1ff5a0` は local現行 registerで `ALREADY_REGISTERED`。remote build時点では未登録候補として到達し、localが先行apply済みであることを意味する。
+
+## 26. remote diag104 送信
+
+- remote job: `relay_run_fps_diag104` / profile `fps-pdb`
+- local poller: pid `13564` / log `scratch/relay_run_fps_diag104.log`
+- current scratch sync対象: candidates `0x1ff5a0`, `0x1ff4a0`, `0x1ff3e0` apply済み
+- 目的: remote profile内で local diag106 terminal `0x1ff3e0` 以降へ blockerが進行するか、demo FPS窓が変化するかを測る。remote/local direct compareではなく remote track内変化として評価する。

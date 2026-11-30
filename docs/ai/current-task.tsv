@@ -1,11 +1,11 @@
 task_file	status	next_action
-docs/ai/tasks/2026-11-26-hokuto-research-phase.md	進行中（R010 heap blocker解消、R004 dynamic candidate loop diag107/remote diag102完了継続）	diag107 local evidenceとremote diag102 run evidenceを回収し、local/remote profile分離を維持して評価。
+docs/ai/tasks/2026-11-26-hokuto-research-phase.md	進行中（R010 heap blocker解消、R004 dynamic candidate loop diag107/remote diag104継続）	diag107 local evidenceとremote diag104 run evidenceを回収し、local/remote profile分離を維持して評価。
 docs/ai/tasks/2026-11-26-r003-elf-analysis.md	進行中（R004 dynamic candidate loop側でdynamic entry供給の観測を継続。r003単独の静的解決は保留）	R004 candidate evidenceへ反映。r003静的解決が必要になった時点でのみ再開。
-docs/ai/tasks/2026-11-26-r004-instruction-coverage.md	進行中（candidate loop: diag107 build実行中、remote diag102完了）	diag107 harvest/state compare/evidence/FPS parse。static candidate全870一括apply禁止、runtime confirmed個別apply優先。
+docs/ai/tasks/2026-11-26-r004-instruction-coverage.md	進行中（candidate loop: diag107 build実行中、remote diag104送信済み）	diag107 harvest/state compare/evidence/FPS parse。static candidate全870一括apply禁止、runtime confirmed個別apply優先。
 docs/ai/tasks/2026-11-26-ghidra-ee-analysis-env.md	進行中（Ghidra環境確立済み。現行R004ではGhidra候補は証拠overlay扱いで直接applyしない）	恒久再評価条件を満たすときのみ導入/解析を再開。
 docs/ai/tasks/2026-11-27-r010-heap-dlmalloc-ghidra.md	進行中（R010 heap blockerはrun91/diag104で解消。案B相当0x2000000採用、残は正式採用判断）	diag104以降のheap-callback-summary最終marginを恒久観測表へ転記し、正式採用判断をdocsへ反映。
 docs/ai/tasks/2026-11-28-hokuto-audit-remediation.md	進行中（監査是正のR010/monitoring項目は反映済み。R004 dispatch改善とFPS窓は個別タスクで継続）	R004 candidate evidenceとFPS窓が揃った時点で監査項目の残反映/完了判定をレビュー。
-docs/ai/tasks/2026-11-29-hokuto-research-shiteki.md	進行中（diag107 build実行中、remote diag102完了）	diag107 build/run evidenceとremote diag102 evidenceを回収し、local/remote profile分離を維持して評価。
-docs/ai/tasks/2026-11-30-parallel-crash-safe-investigation.md	進行中（diag107 local build実行中、remote diag102完了）	diag107 evidenceとremote diag102 FPS/state evidenceを回収し、remote/local profile分離を維持。
-docs/ai/tasks/2026-11-30-ps2recomp-dispatch-resolution-improvement.md	進行中（diag106完了 candidate 0x1ff3e0 apply、diag107 build実行中）	diag107 runで0x1ff3d0/0x1fb000/0x1fa030等の次候補を評価。remote diag102でremote terminal 0x1ff5a0確認済み。
-docs/ai/tasks/2026-11-30-ps2recomp-dispatch-additional-investigation.md	進行中（diag106 candidate 0x1ff3e0 runtime confirmed、diag107 build実行中）	diag107 final PCでterminal blocker進行とFPS窓変化を判定。0x1ff3d0/0x1fb000/0x1fa030はruntime evidence待ち。
+docs/ai/tasks/2026-11-29-hokuto-research-shiteki.md	進行中（diag107 build実行中、remote diag104送信済み）	diag107 build/run evidenceとremote diag104完了を確認し、local/remote profile分離を維持して評価。
+docs/ai/tasks/2026-11-30-parallel-crash-safe-investigation.md	進行中（diag107 local build実行中、remote diag104送信済み）	diag107 evidenceとremote diag104 run evidenceを回収し、remote/local profile分離を維持。
+docs/ai/tasks/2026-11-30-ps2recomp-dispatch-resolution-improvement.md	進行中（diag106完了 candidate 0x1ff3e0 apply、diag107 build実行中、remote diag104送信済み）	diag107 runで0x1ff3d0/0x1fb000/0x1fa030等の次候補を評価。remote diag104でremote terminal 0x1ff3e0以降を確認。
+docs/ai/tasks/2026-11-30-ps2recomp-dispatch-additional-investigation.md	進行中（diag106 candidate 0x1ff3e0 runtime confirmed、diag107 build実行中、remote diag104送信済み）	diag107 final PCでterminal blocker進行とFPS窓変化を判定。0x1ff3d0/0x1fb000/0x1fa030はruntime evidence待ち。

@@ -1,10 +1,10 @@
-**Status**: 進行中（diag106完了 candidate 0x1ff3e0 apply、diag107 build実行中）
+**Status**: 進行中（diag106完了 candidate 0x1ff3e0 apply、diag107 build実行中、remote diag104送信済み）
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-resolution-improvement.md
 **Received**: 2026-11-30
 
-**Next Action**: diag107 runで0x1ff3d0/0x1fb000/0x1fa030等の次候補を評価。remote diag102でremote terminal 0x1ff5a0確認済み。
+**Next Action**: diag107 runで0x1ff3d0/0x1fb000/0x1fa030等の次候補を評価。remote diag104でremote terminal 0x1ff3e0以降を確認。
 
 新規調査：PS2Recompのdispatch解決方式の改善可能性
 

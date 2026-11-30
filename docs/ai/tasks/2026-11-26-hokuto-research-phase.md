@@ -1,8 +1,8 @@
 # 調査フェーズ R001〜R010 実施と実装方式選定
 
-**Status**: 進行中（R010 heap blocker解消、R004 dynamic candidate loop diag107/remote diag102完了継続）
+**Status**: 進行中（R010 heap blocker解消、R004 dynamic candidate loop diag107/remote diag104継続）
 **Date**: 2026-11-26
-**Next Action**: diag107 local evidenceとremote diag102 run evidenceを回収し、local/remote profile分離を維持して評価。
+**Next Action**: diag107 local evidenceとremote diag104 run evidenceを回収し、local/remote profile分離を維持して評価。
 
 ## 意図 / 背景
 
