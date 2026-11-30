@@ -1,5 +1,5 @@
-**Status**: 進行中（diag101完了 candidate 0x1ff9a0 apply PASS、diag102 build実行中、remote diag99完了、remote diag101実行中）
-**Next Action**: diag102 build/probe/run evidenceとremote diag101完了確認。local/remote FPS trackを分離して評価。
+**Status**: 進行中（diag102 build/probe PASS、diag102 run実行中、remote diag101 building）
+**Next Action**: diag102 runner完了確認後に harvest/state compare/evidence/FPS parse。remote diag101完了確認も継続。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
@@ -1256,3 +1256,5 @@ R011
 - remote diag99 FPS window demo `9000-13500`: host_avg `9.1` / perf_samples `74` / guest_avg `12.0` / low `71` / high `0` / alone `87.4` / upload `7.4` / transfer `2.3` / untracked/s `13.39` / prims/batch `197.1` / boxpx `74477.5`。
 - remote diag99 state compare: remote relay2 vs remote diag99 は `DETERMINISTIC`。ただし local diag98/diag99 vs remote diag99 は `NON_DETERMINISTIC`: `parts_sched` / `sched` が vblank `100`, `ram` が vblank `200`, CPU/delay/gpr128 が vblank `2400` から分岐。remote FPS比較は remote profile内でのみ有効と扱う。
 - `diag102_fast_1ff9a0_build` 実行開始: pid `16172` / log `scratch/diag102_fast_1ff9a0_build.log`。remote `relay_run_fps_diag101` 送信完了: local poller pid `9532` / log `scratch/relay_run_fps_diag101.log` / remote accepted @ `17:42:21` / state `building` / remote pid `11524` / build.log `1,161` bytes @ `17:42:40`。remote sync 対象は current scratch candidate `0x1ff9a0` 適用済み状態。
+- `diag102_fast_1ff9a0_build` 完了: notify `exit:0` @ `17:42:38` / elapsed `1分27秒` / build log `2,672` bytes @ `17:42:33` / exe `56,511,488` bytes @ `17:42:32`。boot phases 4段階 all `exit=0`。
+- `diag102_fast_1ff9a0_run` 実行開始: pid `17352` / log `scratch/diag102_fast_1ff9a0_run.log`。
