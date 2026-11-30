@@ -373,3 +373,40 @@ Classification:
   1. GS hazard 判断の最適化による既存 CPU backend の batching 改善。
   2. `GSRasterBackend` を host GPU backend に置き換える長期設計。
 - 短期的には、低 FPS 解析より先に `0x286a90` dynamic entry 実験で初期化/タイトル進行を止めている guest path を進めるべきである。低 FPS 診断は diagnostic-off run と GS reason counters で分離する。
+
+## 9. 2026-11-30 diag82 実測と外部調査から得た改善候補
+
+### 9.1 diag82 低 FPS 区間の実測
+
+`scratch/diag82_fast_1ffd70_run.log` の対戦デモ付近では、`[perf]` が `vsync=10035` 前後で `guest_vps=5.7-9.2`, `host_fps=4.3-6.2`, `audio_rate=4484-7355` を示した。同時に `[gsstats]` は:
+
+- `tracked=0.0%`, `serialBatch=0.0%`
+- `untracked=0.4-0.6%`
+- `alone=89.9-90.9%`
+- `upload=5.7-6.6%`
+- `transfer=1.7-1.8%`
+- `idle=0.0%`
+- `Mpx/s=6.92-9.43`
+- `[frame:upload]` は `size=640x478` の frame upload を多数繰り返す
+
+初期化・load 区間の一部では `batches untracked/s=17-36`, `prims/batch=1`, `boxpx/batch=307200`, `Mpx/s=13-18` となり、単発の fullscreen 相当 primitive や upload/transfer が重い可能性が強い。
+
+### 9.2 外部調査から得た方針
+
+PCSX2 の software renderer は CPU scanline raster、worker sync、texture swizzle/unswizzle、Mpps/s を指標として管理している。PCSX2 の hardware renderer 関連 PR では、draw batching、overlap 判定、copy/barrier 削減、dirty/readback 最適化、texture cache loop の cache locality 改善が主要な性能向上手段として扱われている。
+
+PS2Recomp 系の別フォークでは、GS hardware backend、render submission worker、lazy texture upload、texture binding cache、upload/CLUT を primitive batch の前へ hoist する方式が有効と記録されている。PS2 Web GPU 実装では、upload/CLUT ごとに dispatch を分割せず、batch 前へ移動し、同一 upload をキャッシュすることで dispatch 数を大幅削減した例がある。
+
+### 9.3 提案 rank
+
+1. **diagnostic-off control run**: `PS2X_ENABLE_AGRESSIVE_LOGS` OFF または watch-call を減らした control build/run で、logging overhead と GS/EE 実処理を分離する。
+2. **GS hazard reason counters**: `DrawAlone` の reason を frame/depth overlap、texture read、CLUT read、upload、Z disabled などで分類する。現行 `alone=90%` がなぜ batch 化できないかを見る。
+3. **upload/CLUT hoist**: upload や CLUT load が primitive batch を分割しているなら、dependency hazard が無い範囲で batch 前に寄せる。PCSX2 / PS2Recomp フォークの実績に一致。
+4. **full-screen primitive strip 化**: `boxpx/batch=307200` 相当の fullscreen primitive が多く `Mpx/s` が高いなら、GS page/cache locality を考慮した strip 化 or bbox split を検討する。ゲーム出力を変えない実験が必須。
+5. **texture/CLUT cache locality**: swizzle page access pattern と CLUT lookup cache を最適化する。PCSX2 の block offset loop 最適化が参考になる。
+6. **render submission worker 分離**: GS front end / upload / CLUT / draw submit を game thread から切り離す。gta-vcs-recomp 系では driving/perf 改善実績が大きい。
+7. **host GPU backend**: 長期案。現行 CPU GS backend を OpenGL/Vulkan/D3D11 相当へ置き換える。ただし hazard、targets、readback、swizzle/unswizzle の正確性設計が必要で、低 FPS 解消には最も効果的だがリスクも最大。
+
+### 9.4 実施上の注意
+
+低 FPS を上げるために GS 実処理、DMA/GIF/VIF、frame buffer 診断を無効化して見かけの FPS を稼ぐ方針は取らない。まず control build と counters で、logging overhead、EE scheduler、IOP batch、GS upload/CLUT、GS raster、host presentation の内どれが dominant かを測る。
