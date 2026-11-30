@@ -1186,3 +1186,14 @@ R011
 - P1 R011: 部分完了。component hash出力と compare tool実装済み。`PS2X_SCHED_DETERMINISTIC=1` を使った同一 env 2 runでは `verdict=DETERMINISTIC` / `fields_first_diff={}`。env無し baseline反復の原因特定、IOP/GS/DMA等への拡張、SaveState/LoadState前提の検証は未実施。
 - P2 性能改善: 未着手。診断無効 control build、GS worker scaling、span処理改善、VU1 hotspot profileは未実施。
 - P2 追加監査: 部分着手。scratch patch再現性は `patch_files=15` / `gap_files=0` で同期検証済み。stub誤分類個別レビュー、診断static counter監査、`0xFF` path根本原因、clean cloneからのフル再構築は未実施。
+
+## runner 待機中の並行実施（2026-11-30 diag91）
+
+- `diag90` low-cost perf full report を生成済み: `scratch/ps2_perf_window_diag90_full_v5.txt`。demo `9000-13500` では host_avg `8.6` / guest_avg `10.4` / alone `87.8` / high `0` で、candidate 進行のみの FPS 改善効果は未確認。
+- `diag91_fast_1fdcb0_run` 実行中に remote FPS build を監視: `relay_e2e_fps` は `building`, `detail=build`。remote log では `ps2_runtime.lib` 完成後 `ps2_recompiled_functions_part_000..016.cpp` のコード生成へ進行済み。local runner と remote build は分離済み。
+- 静的解析で diag88 log の scheduler handler table `s4primary_hnd[0x68+0..0xc]=0x1fdd00 / 0x1fdcf0 / 0x1fdcb0 / 0x1fdca0` を確認。未登録の `0x1fdca0` を `scratch/r004_candidates_diag90_static_batch.txt` として apply し、audit PASS。次 build で exe へ反映する。
+- 生成コード静的根拠:
+  - `label_1fdcb0`: `func_122CD0` / `func_20D340` を経由して return。
+  - `label_1fdd00`: `func_20D340`, `func_20B920`, `func_200CC0`, `func_205C90`, `func_1CFBE0` 系統を呼ぶ wrapper 候補。
+  - `label_1fdd70`: `func_20D340` を呼んだ後、object field mask を更新して return。
+  - すべて同一 `sub_001FAFF0_0x1faff0` 範囲内の dispatch wrapper 群。同一 dispatch 系統の static batch として根拠あり。
