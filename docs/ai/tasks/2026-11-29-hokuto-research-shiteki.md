@@ -1,5 +1,5 @@
-**Status**: 進行中（diag83 run 完了 / static batch 次 candidate apply 済み / diag84 build 実行中）
-**Next Action**: diag84_fast_batch3_build 完了確認後に boot probes と diag84_fast_batch3_run を実行し、harvest・state compare・static batch 恒久手順化判断を更新する。
+**Status**: 進行中（diag84 build / boot probes 完了、diag84_fast_batch3_run 実行中、FPS 低コスト解析を並行準備中）
+**Next Action**: diag84_fast_batch3_run 完了後に harvest・state compare・static batch 恒久手順化判断を更新する。待機中は既存 log 窓別 FPS 集計と候補 rank 整理だけを進める。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md

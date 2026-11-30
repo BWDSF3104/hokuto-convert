@@ -439,3 +439,31 @@ diag82 `demo:9000-13500`: perf_samples `102` / guest_avg `8.6` / host_avg `7.2` 
 diag83 `demo:9000-13500`: perf_samples `119` / guest_avg `7.3` / host_avg `6.6` / host_min `3.4` / host_max `16.9` / high `0` / low `115` / mpx `8.5` / alone `87.8` / upload `7.0` / transfer `2.3` / idle `0.5` / tracked `4.09` / untracked `8.17` / boxpx `74223.8`。
 
 解釈: diag83 は進行距離が増えたが窓別 FPS は diag82 と同程度で、`alone` 高率・`idle` ほぼ 0 が続く。upload 単独より `alone` raster が支配的に見える。diagnostic-off control build や GS hazard reason counters のような source/build 実験に進む前に、既存 log の窓別集計と candidate loop 進行を優先する。
+
+## 12. 2026-11-30 ユーザー指示: ランナー待機中は FPS 調査準備を進める
+
+ユーザー指示により、毎ランナー待機中はクラッシュ candidate loop を止めないまま FPS 改善調査側の準備を進める。記録: `docs/ai/decisions/2026-11-30-runner-wait-perf-prep.md`。
+
+待機中に実施する準備は低コスト解析に限る:
+- 既存 log の `[perf]`, `[gsstats]`, `[frame:upload]` 集計
+- `tools/analysis/ps2_perf_window_report.py` による窓別比較
+- high FPS 復帰区間と low FPS 区間の特定
+- diagnostic ログ件数と perf/gsstats 件数の分離
+- 既存 exe で env 変更可な診断 flag の列挙
+
+source patch や新規 build tree が必要な GS hazard / upload / CLUT / scheduler / thread 実験は従来どおり許可制。
+
+diag84 partial 集計:
+- 実行中に `python tools/analysis/ps2_perf_window_report.py --log scratch/diag84_fast_batch3_run.log --out scratch/ps2_perf_window_diag84_partial.txt --window 1000 --range demo:9000-13500` で生成。
+- `demo:9000-13500`: perf_samples `4` / guest_avg `6.2` / host_avg `5.0` / low `4` / high `0` / mpx `7.9` / alone `90.7` / upload `5.8` / transfer `1.7` / idle `0.0` / boxpx `54272.1`。
+- diag83 の同窓では perf_samples `119` / host_avg `6.6` / alone `87.8` / upload `7.0` / idle `0.5`。partial のため sample 数は小さいが、同系統の低 FPS pattern が初期観測されている。
+
+diag83 診断ログ件数:
+- `[perf]`: `204`
+- `[gsstats]`: `1656`
+- `[frame:upload]`: `132`
+- `r010:walk`: `603`
+- `r004:diag`: `2`
+- `dispatch:watch-call`: `0`
+
+示唆: 現行 runner 診断では `watch-call` ではなく perf/gsstats と r010 walk が主たるログ負荷。logging overhead の完全分離には aggressive logs OFF control build が必要だが、それは source/build 実験なので許可前に実施しない。現段階では低コスト窓別集計を蓄積し、クラッシュ側候補の runtime 確認を優先する。
