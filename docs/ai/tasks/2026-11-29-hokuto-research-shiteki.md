@@ -1,5 +1,5 @@
-**Status**: 進行中（diag107 build実行中、remote diag104 queued）
-**Next Action**: diag107 build/run evidenceとremote diag104 gate解除/run完了を確認し、local/remote profile分離を維持して評価。
+**Status**: 進行中（diag107 run実行中、remote diag104 queued）
+**Next Action**: diag107 runner完了確認後に harvest/state compare/evidence/FPS parse。remote diag104完了確認も継続。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
@@ -1332,3 +1332,5 @@ R011
   - direct callees `0x122cd0`, `0x20d340`, `0x20d290`, `0x205c90`, `0x20bb30` は登録済み。
 - diag107 build開始: `diag107_fast_1ff3e0_build` pid `1164`。次候補は `0x1ff3d0` が最も近い静的候補だが、run evidence待ち。
 - remote `relay_run_fps_diag104` 送信: local poller pid `13564` / log `scratch/relay_run_fps_diag104.log`。current scratch candidatesは `0x1ff5a0`, `0x1ff4a0`, `0x1ff3e0` apply済み。remote profile内で次terminal blockerとFPS窓を確認する。
+- `diag107_fast_1ff3e0_build` 完了: notify `exit:0` @ `19:36:58` / log `2,672` bytes @ `19:36:53` / exe `56,511,488` bytes @ `19:36:52`。
+- `diag107_fast_1ff3e0_run` 開始: pid `17532` / log `scratch/diag107_fast_1ff3e0_run.log`。
