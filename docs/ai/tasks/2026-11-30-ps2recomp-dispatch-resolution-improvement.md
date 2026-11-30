@@ -1,4 +1,4 @@
-**Status**: 進行中（candidate 0x239300 apply PASS、diag108 build実行中、remote diag104 queued）
+**Status**: 進行中（diag108 run実行中、remote diag104 queued）
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-resolution-improvement.md

@@ -1,4 +1,4 @@
-**Status**: 進行中（diag107 local完了、diag108 local build実行中、remote diag104 queued）
+**Status**: 進行中（diag108 local run実行中、remote diag104 queued）
 **Next Action**: diag108 local evidenceとremote diag104 run evidenceを回収し、remote/local profile分離を維持。
 **Date**: 2026-11-30
 **Origin**: remote received

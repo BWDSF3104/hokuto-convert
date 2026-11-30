@@ -1,5 +1,5 @@
-**Status**: 進行中（diag107完了 candidate 0x239300 apply、diag108 build実行中、remote diag104 queued）
-**Next Action**: diag108 build/run完了確認後に harvest/state compare/evidence/FPS parse。remote diag104完了確認も継続。
+**Status**: 進行中（diag108 run実行中、remote diag104 queued）
+**Next Action**: diag108 runner完了確認後に harvest/state compare/evidence/FPS parse。remote diag104完了確認も継続。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
@@ -1336,4 +1336,4 @@ R011
 - `diag107_fast_1ff3e0_run` 完了: notify `exit:0` @ `19:57:28` / elapsed `14分51秒` / log `1,094,228` bytes @ `19:57:27` / final `last_pc=0x239300`, `RA=0x13581c`, `branch_pc=0x135814`。
 - diag106 vs diag107 state compare: `DETERMINISTIC`, common vblank `100..13600`, `fields_first_diff={}`。terminal blockerは `0x1ff3e0` から `0x239300` へ進行。
 - diag107 candidate `0x239300`: harvest `1`件 / evidence `classification=A`, `runtime_confirmed=True`, `static_present=True` / apply `2 generated edits, 1 register lines` / audit `PASS`。register line `g_ps2RecompiledFunctionTable[320702] = sub_00239290_0x239290; // 0x239300`。
-- diag107 FPS demo `9000-13655`: host_avg `7.1`, perf_samples `105`, low `105`, high `0`。terminal blocker進行のみでFPS窓改善なし。`diag108_fast_239300_build` pid `15212`。
+- diag107 FPS demo `9000-13655`: host_avg `7.1`, perf_samples `105`, low `105`, high `0`。terminal blocker進行のみでFPS窓改善なし。`diag108_fast_239300_build` 完了: notify `exit:0` @ `20:04:05` / log `2,672` bytes @ `20:04:00` / exe `56,513,024` bytes @ `20:04:00`。`diag108_fast_239300_run` 開始: pid `13656` / log `scratch/diag108_fast_239300_run.log`。
