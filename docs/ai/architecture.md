@@ -43,7 +43,9 @@ graph TD
 ## 状態
 
 - 実装済みコード: なし（Phase 06 以降は実装開始指示待ち）
-- 解析ツール: 未作成（Phase 01 で `tools/iso-analyzer` から）
+- 解析ツール: `tools/analysis/` と `tools/r004/` に恒久スクリプトあり。一覧は `AGENTS.md` §「記録の規約」と実ディレクトリを参照。
 - 外部依存: PS2Recomp は `scratch/` に導入済み（生成 C++ はリポジトリ外）。GGPO・PCSX2 は未導入
 - 方式: 暫定 B／フォールバック C／追加候補 D（承認待ち）
-- **G1 blocker**: `KI-20261126-13`（record manager 未生成 → NULL manager 参照 → `sub_001CDD40` 循環）。上流は `KI-20261126-14` の移植側 heap 上限不一致と dlmalloc 内部の失敗分岐。修正は未実施
+- **G1 旧 blocker**: heap 確保失敗 / record manager 未生成は解消。移植側上限 `0x02000000` と async callback stack floor `0x01F00000` の分離で `sub_001CDD40` 循環は未観測。技術的根拠の guest dlmalloc host-stub 化は残課題。
+- **G1 現行 blocker**: R004 dynamic dispatch の未登録 handler。最新の blocker PC は `docs/ai/current-task.tsv` / `docs/ai/backlog.md` / `docs/ai/reference/r004-dispatch-candidate-loop.md` を参照。
+- **性能現況**: 対戦デモ低 FPS が残る。窓別 perf/GS 解析は実施済みで、`alone` 高率・batch primitive 高が観測。重め source/build 実験は許可制。

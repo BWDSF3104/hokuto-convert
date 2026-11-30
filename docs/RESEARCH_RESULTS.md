@@ -105,7 +105,7 @@ PS2Recomp 経路の blocker は KI-20261126-02 に列挙。Phase 08 の 5 試験
 ## 11. 次の実行に必要なもの
 
 1. **R010 heap blocker は解消済み（2026-11-28）。** 移植側上限 `0x02000000` と async callback stack floor `0x01F00000` の分離（案 B 相当）が現行 runner に反映され、record manager が生成された。残課題は (a) run91 以降の heap 終端 / callback stack の実測 margin と guard（現行は検出専用。抑止 flag `PS2X_GUEST_HEAP_GUARD=1`）の方針判断、(b) ゲスト dlmalloc スタブ化そのものの是非（`KI-20261127-15`）。数値の単一算出元は `docs/ai/decisions/2026-11-27-r010-malloc-stub-guest-heap-ceiling.md` の検証値。住所正典: `docs/ai/reference/guest-heap-allocator-layout.md` §10。
-2. **R004 dispatch candidate loop が現行の前進経路。** 手順正典 `docs/ai/reference/r004-dispatch-candidate-loop.md`。静的候補抽出（`tools/r004/r004_static_dispatch_candidates.py`）で switch 内 command pointer の未登録境界 917 件を candidates 化済み（apply 前）。動的 harvest の次候補確定は run91 終了後。
+2. **R004 dispatch candidate loop が現行の前進経路。** 手順正典 `docs/ai/reference/r004-dispatch-candidate-loop.md`。静的候補抽出（`tools/r004/r004_static_dispatch_candidates.py`）で switch 内 command pointer の未登録境界 917 件を candidates 化済み（apply 前）。2026-11-30 以降も dynamic harvest を継続中。最新 blocker と candidate 状態は `docs/ai/current-task.tsv` / `docs/ai/backlog.md` / `docs/ai/reference/r004-dispatch-candidate-loop.md` を参照。
 3. 決定論性の実装棚卸しは `docs/RECOMPATIBILITY.md` §「決定論性: 実時間・乱数・スレッドの実装棚卸し」に確定・未確定を分離済み。D1〜D3 の実測（state hash による run 間比較）と状態保存機構の設計が Phase 08 前に必要。
 4. R004 の 192 件 `unresolved JR/JALR` と除外候補 8 関数の境界を解析し、PS2Recomp TOML の `jump_tables` / `entry_points` / `patches` で正規化できるか確定する。
 5. R003 の Ghidra/Capstone 解析で SCE 呼び出し・syscall 番号・関数境界を確定する。PS2Recomp 生成コードの `handleSyscall` 168 件はすべて code `0x0000` で出力されており、静的復元は未解決（ps2sdk 照合で sema/SIF/event flag 群は確定済み。未解決は `-0x54` のみ）。

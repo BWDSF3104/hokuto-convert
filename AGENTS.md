@@ -9,10 +9,10 @@ PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉�
 ## 続行手順（作業の入口）
 
 1. `docs/ai/current-task.tsv` を読む（アクティブタスクと `next_action`。更新は canonical `task_manager`）
-2. 本ファイル §「重要事項（本ファイルへ直接記載する必須情報）」で現在の blocker・必須住所・禁止事項・実行コマンドを確認する
+2. 本ファイル §「重要事項（本ファイルへ直接記載する必須情報）」で恒久の必須住所・禁止事項・実行コマンドを確認し、現在の blocker と run 状態は `docs/ai/current-task.tsv` / `docs/ai/backlog.md` で確認する
 3. 対象別の入口:
    - R010 heap blocker: 本ファイル §「R010 G1 blocker 調査の導線」→ `docs/ai/reference/guest-heap-allocator-layout.md`
-   - R004 dispatch candidate loop / 現在 blocker `0x1fca30`: 本ファイル §「R004 dispatch candidate loop 現在の計画」→ `docs/ai/reference/r004-dispatch-candidate-loop.md`
+   - R004 dispatch candidate loop: 変更する blocker と run 状態は `docs/ai/current-task.tsv` と `docs/ai/backlog.md`、恒久手順は `docs/ai/reference/r004-dispatch-candidate-loop.md` を参照
    - PS2Recomp 環境の再構成・再ビルド・L1〜L3 再現: `docs/ai/reference/ps2recomp-scratch-environment.md`
    - Ghidra 解析（headless・スクリプト・MCP 判断）: `docs/ai/reference/ghidra-ee-environment.md`
    - 素材・アセット形式の実測値: `docs/RESEARCH_RESULTS.md` §5、`docs/ai/reference/hokuto-data-sources.md`
@@ -52,31 +52,20 @@ PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉�
 - 未解消のまま残る技術的根拠: ゲスト dlmalloc `malloc`（`0x119CB8`）と `sys_alloc`（`0x119A60`）が PS2Recomp の host stub（`ps2_stubs::malloc_r` / `ps2_stubs::malloc_extend_top`）へ差し替えられている事実。根拠: `docs/ai/reference/guest-heap-allocator-layout.md`・`docs/ai/decisions/2026-11-27-r010-malloc-stub-guest-heap-ceiling.md`。
 - **現行 blocker は R004 dispatch 側**（下記 §R004）。
 
-### R004 dispatch candidate loop 現在の計画（2026-11-29 run108 更新）
+### R004 dispatch candidate loop の恒久運用
 
-- 現行 cycle: R004 scheduler dynamic dispatch の未登録 handler を候補化して登録し、blocker を進める実験。
-- 通過済み blocker: `0x247150`, `0x1fff80`, `0x23f800`, `0x24f790`, `0x1fca30`, `0x1e2ad0`, `0x23a330`, `0x2472c0`。combined applied set `runner_config/harvest/r004_candidates_diag49_59_applied.txt` = `candidate_count=86` / `block_count=82` / `func_start_count=4` / verdict PASS。`0x23f6f0` は一時 apply したが run105/106 で初期 access violation 後に revert 済み。
-- 現行 blocker `0x2472c0` は apply / run103 通過済み（generated part_011 の `case 0x2472c0u` / `label_2472c0`、register slot `335022`。raw candidate audit PASS。combined audit PASS。tracked snapshot audit PASS）。diag60 build 完了（exe 56,470,528 bytes @ 2026-11-29 07:49:25）。run103 baseline 完了（`exit:0` / 15分47秒 / log `1,059,073` bytes @ 2026-11-29 08:19:18 / `last_pc=0x23f6f0` / heap summary 同一）。run104 scheduler deterministic 完了（`exit:0` / log `1,016,281` bytes @ 2026-11-29 08:32:36 / `tick=6360` / `last_pc=0x23f6f0` / heap summary 同一）。次候補 `0x23f6f0` は harvest / 一時 apply した（generated part_010 の `case 0x23f6f0u` / `label_23f6f0`、register slot `327098`、symbol `sub_0023F5D0_0x23f5d0`。raw candidate audit PASS。combined audit PASS。tracked snapshot audit PASS）。diag61 build 完了（`exit:0` / exe 56,471,040 bytes @ 2026-11-29 09:04:35）。run105 baseline 失敗: status `exit:-1073741819`（0xC0000005 access violation）、log `490` bytes @ 09:29:48、末尾は `WARNING: GLFW: Failed to determine Monitor to center Window` で `[r004:diag] missing-stop-limit=1` 以前で停止。run106 retry も同一 failure: status `exit:-1073741819`、log `490` bytes @10:01:57。`0x23f6f0` 通過は未確認、harvest candidate_count=0、heap summary 未取得。scheduler host-clock 固定 env `PS2X_SCHED_DETERMINISTIC` を git 管理外 scratch の `scratch/vendor/PS2Recomp/ps2xRuntime/src/lib/Kernel/EeScheduler.cpp` に追加済み。diag62 revert-diag61 build 完了（scratch vendor だけで `0x23f6f0` revert / exe 56,470,528 bytes @ 2026-11-29 10:08:27）。run107 revert baseline 完了（`exit:0` / 12分33秒 / log `1,026,765` bytes @10:26:11 / `last_pc=0x23f6f0` / heap summary 同一）。run107 harvest: `0x23f6f0` `REGISTER_BLOCK_ENTRY` / registered=False。candidate登録と初期access violationの相関は強いが、初期停止地点の正確な原因は未確定。local tracked snapshotは診断として revert 済み、GitHub HEADの candidate commitは保留判断として維持。diag63 build完了後の run108 `r010_diag63_runner_guard0_diag` は `exit:0` / elapsed `16分2秒` / log `1,063,014` bytes @ `2026-11-29 14:43:17` / `tick=6360` / `last_pc=0x23f6f0` / `RA=0x280dd4` / heap summary同一、harvestは `scratch/r004_candidates_diag63_run108.txt` で `candidate_count=1` / `REGISTER_BLOCK_ENTRY`。R010 guard regression は PASS。
-- 追加監査P0-1の scratch vendor heap境界修正は作業済み: `reserveAsyncCallbackStack()` / `excludeAsyncCallbackStackRange()` は `m_guestHeapMutex` → `m_asyncCallbackStackMutex` の順でlockし heap used blocks overlapを検査してreject。`guestRealloc()` の隣接free拡張はcallback top overlapを検査し、既定はobserve allow、`PS2X_GUEST_HEAP_GUARD=1`ではskip後に新規確保へ遷移。拡張observeはalloc countを水増ししない。unit testsは `PS2X_GUEST_HEAP_GUARD=0` / `PS2X_GUEST_HEAP_GUARD=1` の両方で `529/529 PASS`、diag63 build と runner regression run108 も完了済み。
-- `0x23f6f0`静的解析: generated `sub_0023F5D0_0x23f5d0` 内のlabel_23f6f0は `0x280dcc` の `jalr $v1` で返ってくる handlerと整合し、callee targets `0x20d090`, `0x1cf990`, `0x238480`, `0x1ce2d0`, `0x1cedc0`, `0x1ce130`、return target `0x280dd4` は登録済み。run105/106の停止はDISPLAY初期化以前のため、0x23f6f0実行起因は未確定。
-- `0x23f6f0` A/B隔離 helper: `tools/analysis/r004/r004_candidate_isolation_apply.py`。mode は `none` / `generated` / `register` / `both`。`register` 単体は table だけ先行登録して wrong prologue へ落ちる可能性が高いので `generated` -> `both` を先に確認する。
-- 追加 remote task: `docs/ai/tasks/2026-11-30-parallel-crash-safe-investigation.md`。現行 runner/build を保護し、静的解析・過去実験比較・WER/WinDbg準備だけを進める。一時報告は `scratch/parallel_review/parallel-crash-safe-review-2026-11-30.md`（状態の記録・恒久正典引用禁止）。
-- WinDbg クラッシュ解析の恒久手順: `docs/ai/reference/windbg-ps2recomp-crash-analysis.md`。native RIP と guest PC を分離し、EXE / PDB / MAP の対応確認を必須とする。
-- 2026-11-29 16:00時点: PDB付きRelease probe build `r012_pdb_probe_build_diag64` は `exit:0` / elapsed `59分4秒` で完了。成果物: `scratch/build/PS2Recomp_release_pdb/ps2xRuntime/Release/ps2EntryRunner.exe` `56,139,776` bytes @ `16:00:38`, `.map` `34,878,021` bytes @ `16:00:39`, `.pdb` `163,172,352` bytes @ `16:00:39`。boot probe phase logs は `before-initialize` / `after-initialize` / `after-loadelf` / `before-run` すべて `exit:0`。初期 AV は初期化・ELF load 以前ではなく `run()` 以降の可能性が高い。
-- PDB component pair 2 run 完了: `r013_pdb_statepair_diag64` / candidate `none` / `PS2X_SCHED_DETERMINISTIC=1`。run1 `1,036,656` bytes @ `16:16:00`, run2 `1,033,341` bytes @ `16:27:31`, compare `verdict=DETERMINISTIC`, `fields_first_diff={}`。次は PDB exe で `generated` / `both` 隔離 build/run を実施し、`0x23f6f0` 初期 AV の切り分けを進める。
-- `r014_pdb_generated_diag64` 完了: generated candidate B1 (`case=True label=True register=False`) build `exit:0`。B1 exe の boot phases は 4段階 `exit:0`。A/B1 の WinDbg 用 artifacts は `scratch/debug_artifacts/A_none` と `scratch/debug_artifacts/B1_generated` に original filename で保全済み。
-- B1 full run 完了: `r015_pdb_b1_diag64_run` / `exit:0` / log `1,044,424` bytes @ `17:44:40`。A baseline state compare は `verdict=DETERMINISTIC` / `fields_first_diff={}`、harvest は `0x23f6f0` 1件 `REGISTER_BLOCK_ENTRY` / `case=True label=True register=False`。B1 generated-only では初期 AV 再現なし。
-- B3 both build 完了: `r016_pdb_both_diag64` / `exit:0` / elapsed `3時間30分45秒` / audit `case=True label=True register=True mode=B3`。成果物は exe `56,140,800` bytes, pdb `172,257,280` bytes, map `34,877,825` bytes @ `18:33:19`。B3 artifacts を `scratch/debug_artifacts/B3_both` に保存。B3 boot phases は 4段階 `exit:0`。
-- B3 full run 完了: `r017_pdb_b3_diag64_run` / `exit:0`。初期 AV 再現なし。`0x23f6f0` dispatch 以降が進行し、blocker は `0x2394a0` へ前進。trace は `... -> 0x23f6f0 -> 0x20d090 -> ... -> 0x2394a0`、末尾 `Game thread returned. PC=0x2394a0 RA=0x280e2c`。
-- 次 candidate `0x2394a0` を scratch vendor へ apply 済み（generated part_010 `case 0x2394a0u` / `label_2394a0`、register 1行）。raw audit PASS。`r018_pdb_diag67_candidate_2394a0_build` 完了: `exit:0` / elapsed `42分46秒`。diag67 exe の boot phases は 4段階 `exit:0`。diags67 artifacts は `scratch/debug_artifacts/diag67_23f6f0_2394a0` に保存。diag67 full run 完了: `exit:0` / `last_pc=0x24f680` / heap summary 同一。次 candidate `0x24f680` apply / audit 完了。`r020_pdb_diag68_candidate_24f680_build` 完了: `exit:0` / elapsed `58分26秒`; artifacts `exe 56,145,408` bytes @ `2026-11-30 03:48:39`, map `34,877,828` bytes @ `03:48:40`, pdb `172,257,280` bytes @ `03:48:40`。diag68 boot phases 4段階 `exit:0`。artifacts を `scratch/debug_artifacts/diag68_24f680` に保存。diag68 full runner `diag68_24f680_run` 実行中。
-- run96 完了確認: `exit:0` / elapsed `13分4秒` / log `1,030,822` bytes @ 2026-11-29 05:52:49 / `last_pc=0x1fca30` / heap summary: `heapEnd=0x1fcb180` / `callbackTop=0x1fd8000` / `minGap=0x10e80` / `allocFailCount=0` / `guardHits=0`。
-- diag57 determinism runs: run97 baseline / run98 virtual / run99 baseline repeat / run100 virtual repeat 完了。同一 env 反復（run97 vs run99、run98 vs run100）で `ram` / `ctx` / `sched` が vblank100分歧。virtual-clock 単独では决定論性を回復しない。R004 は `0x2472c0` apply / audit / snapshot 完了。combined applied set は 87 件 PASS。diag60 build 完了、run103 baseline 完了、run104 scheduler deterministic 完了。diag60 state-hash compare: run103 vs run104 で `ram` / `ctx` / `sched` は vblank100分歧、`eeCycle` は vblank2400分歧、一致 field は `heapEnd` のみ、verdict NON_DETERMINISTIC。scheduler deterministic 単独では决定論性を回復していない。同一 env scheduler on 反復は未実施。
-- 恒久手順の正典: `docs/ai/reference/r004-dispatch-candidate-loop.md`
-- Snapshot 正典 rule: `docs/ai/rules/r004-snapshot-canonical-source-rule.md`
-- Runner watch 正典 rule: `docs/ai/rules/pcsx2-cpu-only-and-build-monitoring.md`。次回以降の runner watch JSON は `progress.stallSeconds:null` と `logStallSeconds:300` を既定で含める。
-- 低 FPS 制約: GS raster 律速が主因候補。GS 実処理・DMA/GIF/VIF・frame buffer 診断を無効化して FPS を稼ぐ方針は取らない。
-- 実行中 runner/build を理由なく停止しない。完了判定は status だけでなく log 末尾と成果物の更新日時・サイズを併せて見る。
-- candidate iteration は fast control build `scratch/build/PS2Recomp` を既定とし、candidate ごとに `scratch/build/PS2Recomp_release_pdb` を再ビルドしない。PDB track はクラッシュ解析・native 検証が必要と判断したときだけ構築する。方針正典: `docs/ai/decisions/2026-11-30-candidate-build-dual-track.md`。
+- 状況によって変わる blocker / run status / candidate 数 / 直近 audit 値は本ファイルへ転記しない。次を取りまとめる。
+  - `docs/ai/current-task.tsv`: 現在作業と Next Action
+  - `docs/ai/backlog.md`: 未解決一覧と直近 blocker
+  - `docs/ai/reference/r004-dispatch-candidate-loop.md`: candidate loop の恒久手順と run 記録
+- 恒久運用:
+  - fast control build `scratch/build/PS2Recomp` を既定。`scratch/build/PS2Recomp_release_pdb` は native 検証・クラッシュ解析が必要なときだけ構築する。方針正典: `docs/ai/decisions/2026-11-30-candidate-build-dual-track.md`。
+  - hybrid batch 評価は `registration correctness` / `execution confirmation` / `runtime stability` を分離する。`DETERMINISTIC` は candidate が実際に呼ばれた保証ではない。当面は A 候補 1 件を基本にし、B/C 候補は同一 dispatch 系統の根拠があるときだけ 1〜3 件添える。
+  - 実行中 runner/build を理由なく停止しない。完了判定は status だけでなく log 末尾と成果物の更新日時・サイズを併せて見る。
+  - 低 FPS 制約: GS raster 律速が主因候補。GS 実処理・DMA/GIF/VIF・frame buffer 診断を無効化して FPS を稼ぐ方針は取らない。
+  - Snapshot 正典 rule: `docs/ai/rules/r004-snapshot-canonical-source-rule.md`
+  - Runner watch 正典 rule: `docs/ai/rules/pcsx2-cpu-only-and-build-monitoring.md`。runner watch JSON は `progress.stallSeconds:null` と `logStallSeconds:300` を既定で含める。
+  - WinDbg が必要な場合は `docs/ai/reference/windbg-ps2recomp-crash-analysis.md`。native RIP と guest PC を分離し、EXE / PDB / MAP の対応確認を必須とする。
 
 ### 必須住所
 
@@ -101,8 +90,19 @@ PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉�
 ### 実行コマンド
 
 ```text
-cmake --build scratch/build/PS2Recomp --config Release --target ps2EntryRunner *> scratch\build_<slug>.log
-& "scratch\build\PS2Recomp\ps2xRuntime\Release\ps2EntryRunner.exe" "scratch\extracted\SLPM_666.60" *> "scratch\ps2EntryRunner_run<NN>_<slug>.txt"
+# fast candidate build
+pwsh -NoProfile -File "S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build.ps1" start <slug>_build -Command "cmake --build scratch/build/PS2Recomp --config Release --target ps2EntryRunner" -Workdir "S:\Documents\Kilo_Commons\HokutoConvert" -OutputDir scratch
+
+# candidate runner
+pwsh -NoProfile -File "S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build.ps1" start <slug>_run -Command '$env:PS2X_CALLBACK_STACK_DIAG=1; $env:PS2X_PERF_LOG=1; $env:PS2X_GS_STATS=1; $env:PS2X_R004_DIAG_STOP=1; $env:PS2X_STATE_HASH=100; $env:PS2X_GUEST_HEAP_GUARD=0; $env:PS2X_SCHED_DETERMINISTIC=1; & "scratch/build/PS2Recomp/ps2xRuntime/Release/ps2EntryRunner.exe" "scratch/extracted/SLPM_666.60"' -Workdir "S:\Documents\Kilo_Commons\HokutoConvert" -OutputDir scratch
+
+# harvest / state compare / audit / apply
+python tools/r004/r004_harvest_run_targets.py --log scratch/<slug>_run.log --out scratch/r004_candidates_<slug>.txt --generated-dir scratch/vendor/PS2Recomp/ps2xRuntime/src/runner/generated --register scratch/vendor/PS2Recomp/ps2xRuntime/src/runner/register_functions.cpp
+python tools/analysis/r011_state_hash_compare.py scratch/<prev>_run.log scratch/<slug>_run.log
+python tools/r004/audit_register_symbols.py --candidate scratch/r004_candidates_<slug>.txt
+python tools/r004/pipeline/r004_apply_dispatch_entries_v2.py scratch/r004_candidates_<slug>.txt --apply
+
+# docs pointer check
 python tools/analysis/agents_pointer_check.py
 ```
 
@@ -166,7 +166,7 @@ python tools/analysis/agents_pointer_check.py
 
 ## 記録の規約（本プロジェクト固有）
 
-- Memory Bank のファイル構成・更新タイミング・アーカイブ規則の正典: `docs/ai/memory-bank-guide.md`。Git commit / push 手順の正典: `docs/ai/workflows.md`。`docs/ai/rules/` は現在 `.gitkeep` のみ（プロジェクト固有 rule は未作成）。
+- Memory Bank のファイル構成・更新タイミング・アーカイブ規則の正典: `docs/ai/memory-bank-guide.md`。Git commit / push 手順の正典: `docs/ai/workflows.md`。`docs/ai/rules/` には恒久ルール 4 本がある（一覧は「記録の規約」）。
 - 調査タスク R001〜R010 と研究全体のタスクファイル（1 調査 1 本。状態の記録であり、tsv 未参照 AND mtime 14 日以上で archive へ移動される。恒久事実の正典にはしない）:
   - `docs/ai/tasks/2026-11-26-hokuto-research-phase.md`（研究全体）
   - `docs/ai/tasks/2026-11-26-r001-ps2recomp-survey.md`
@@ -181,6 +181,9 @@ python tools/analysis/agents_pointer_check.py
   - `docs/ai/tasks/2026-11-26-ghidra-ee-analysis-env.md`
   - `docs/ai/tasks/2026-11-26-r010-architecture-decision.md`（Status 完了・新タスクに supersede。8 箇所から参照されるため archive へ移さず現パスで参照を維持する）
   - `docs/ai/tasks/2026-11-27-r010-heap-dlmalloc-ghidra.md`（R010 直接原因確定。旧 r010-architecture-decision タスクを supersede）
+  - `docs/ai/tasks/2026-11-28-hokuto-audit-remediation.md`（監査是正）
+  - `docs/ai/tasks/2026-11-29-hokuto-research-shiteki.md`（現行長期タスク）
+  - `docs/ai/tasks/2026-11-30-parallel-crash-safe-investigation.md`（並行 crash-safe 調査）
   - 完了済みは `docs/ai/tasks/archive/`（現在 0 件）。Status / Next Action の更新は canonical `task_manager`（`docs/ai/current-task.tsv` を直接編集しない）
 - 統合結果と方式選定: `docs/RESEARCH_RESULTS.md`（§10 未確定事項・§11 次の実行に必要なもの）。開発仕様: `docs/PROJECT_SPEC.md`。基本設計: `docs/BASIC_DESIGN.md`。暫定アーキテクチャ: `docs/ARCHITECTURE.md` と `docs/ai/architecture.md`。
 - 解析結果は「確定（一次情報・実測で確認）」「推測（未確認）」を明示的に区別する。未解析値を仮の数値で埋めて完成扱いしない。分離の実例: `docs/GAME_MECHANICS.md`、`docs/RESEARCH_RESULTS.md` §10、`docs/ai/decisions/2026-11-26-osdsrc-payload-copy-base-static-policy.md`。
@@ -201,15 +204,19 @@ python tools/analysis/agents_pointer_check.py
   - `docs/ai/known-issues/KI-20261126-13-ps2entryrunner-chain-walk-hang.md`
   - `docs/ai/known-issues/KI-20261126-14-port-heap-limit-0x1f00000-below-game-demand.md`
   - `docs/ai/known-issues/KI-20261127-15-guest-dlmalloc-replaced-by-host-stubs.md`（R010 heap 失敗の直接原因）
+  - `docs/ai/known-issues/KI-20261127-16-r004-run65-stack-overflow.md`（run65 stack overflow の状態記録）
+  - `docs/ai/known-issues/KI-20261128-17-r004-title-low-fps-input-unconfirmed.md`（タイトル低 FPS と入力確認）
   - 解決済みは `docs/ai/known-issues/archive/`（現在 0 件）
 - `docs/ai/reference/` の正典一覧:
   - `docs/ai/reference/external-input-paths.md`（ISO・BIOS 待受パス）
   - `docs/ai/reference/ghidra-ee-environment.md`（Ghidra 運用・実測制約・MCP 判断）
   - `docs/ai/reference/hokuto-data-sources.md`（データ出典）
   - `docs/ai/reference/guest-heap-allocator-layout.md`（guest heap / allocator 住所・診断観測・追加手順・hang signature）
-  - `docs/ai/reference/r004-dispatch-candidate-loop.md`（R004 dynamic dispatch blocker / 次候補 0x247150 / apply-audit-build-run 手順 / watch・snapshot・低FPS 制約）
+  - `docs/ai/reference/r004-dispatch-candidate-loop.md`（R004 dynamic dispatch candidate loop / hybrid batch 評価 / 現行 blocker `0x1f7df0` / apply-audit-build-run 手順 / watch・snapshot・低FPS 制約）
   - `docs/ai/reference/hk-idx-container-layout.md`（hk_i.idx 索引レイアウト・hk_b.bin entry 配置規則・抽出手順）
   - `docs/ai/reference/ps2recomp-scratch-environment.md`（PS2Recomp 環境の再構成・L1〜L3 再現手順）
+  - `docs/ai/reference/ps2-performance-baseline.md`（perf baseline / GS 窓解析 / FPS 調査許可境界）
+  - `docs/ai/reference/windbg-ps2recomp-crash-analysis.md`（WinDbg クラッシュ解析手順）
 - `docs/ai/rules/` の恒久ルール:
   - `docs/ai/rules/canonical-pointer-rule.md`（正典ポインタ・archive 対象の区別）
   - `docs/ai/rules/ps2recomp-scratch-and-diagnostics.md`（PS2Recomp scratch 運用・ランタイム診断・スクリプト置き場）
