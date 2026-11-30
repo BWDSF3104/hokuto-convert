@@ -1,5 +1,5 @@
-**Status**: 進行中（diag112 fast run実行中、FPS成果のクラッシュ反映保留）
-**Next Action**: dispatch fast evidenceとFPS safety gate準備を並行。支障候補はbacklog保留のみ。
+**Status**: 進行中（diag112 fast run完了、candidate 0x1ff100 apply、diag113 fast build実行中）
+**Next Action**: diag113 fast build/run完成後のnext candidate evidence。FPS成果は nonimpedance gateで保留。
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-parallel-crash-safe-investigation.md

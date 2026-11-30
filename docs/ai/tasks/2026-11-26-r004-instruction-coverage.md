@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（diag112 fast run実行中、candidate chain 0x1ff1a0 apply）
+**Status**: 進行中（diag112 fast run完了、candidate 0x1ff100 apply、diag113 fast build実行中）
 **Date**: 2026-11-26
-**Next Action**: diag112 harvest/state compare/evidence。GS Step2成果は dispatch main tree反映保留。
+**Next Action**: diag113 fast build/run完成後に harvest/state compare/evidence。remote diag105 baseline logs保存済み。
 
 ## 意図 / 背景
 

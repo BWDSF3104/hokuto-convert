@@ -1,5 +1,5 @@
-**Status**: 進行中（diag112 fast run実行中、FPS成果のクラッシュ反映は保留）
-**Next Action**: diag112 fast run wall timeとnext candidate evidence回収。FPS Step2成果は nonimpedance gate通過までmain tree反映禁止。
+**Status**: 進行中（diag112完了、candidate 0x1ff100 apply、diag113 build実行中。FPS成果反映は保留）
+**Next Action**: diag113 wall timeとnext candidate evidence。FPS Step2成果は nonimpedance gate通過までmain tree反映禁止。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md

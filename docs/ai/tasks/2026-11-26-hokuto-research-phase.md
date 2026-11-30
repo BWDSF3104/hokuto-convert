@@ -1,8 +1,8 @@
 # 調査フェーズ R001〜R010 実施と実装方式選定
 
-**Status**: 進行中（diag112 fast run実行中、FPS成果反映は保留）
+**Status**: 進行中（diag112完了、candidate 0x1ff100 apply、diag113 build実行中。FPS成果反映は保留）
 **Date**: 2026-11-26
-**Next Action**: dispatch fast runnerとFPS safety gateを並行。支障候補は記録のみ。
+**Next Action**: diag113 fast build/run完成後のcandidate loop継続。remote FPS baseline diag105 logs保存済み。
 
 ## 意図 / 背景
 
