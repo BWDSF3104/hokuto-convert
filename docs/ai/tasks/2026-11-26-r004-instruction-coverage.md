@@ -1,6 +1,6 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（candidate loop: diag107 build実行中、remote diag104送信済み）
+**Status**: 進行中（candidate loop: diag107 build実行中、remote diag104 queued）
 **Date**: 2026-11-26
 **Next Action**: diag107 harvest/state compare/evidence/FPS parse。static candidate全870一括apply禁止、runtime confirmed個別apply優先。
 

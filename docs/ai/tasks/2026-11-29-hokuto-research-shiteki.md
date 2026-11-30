@@ -1,5 +1,5 @@
-**Status**: 進行中（diag107 build実行中、remote diag104送信済み）
-**Next Action**: diag107 build/run evidenceとremote diag104完了を確認し、local/remote profile分離を維持して評価。
+**Status**: 進行中（diag107 build実行中、remote diag104 queued）
+**Next Action**: diag107 build/run evidenceとremote diag104 gate解除/run完了を確認し、local/remote profile分離を維持して評価。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md

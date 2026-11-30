@@ -1,4 +1,4 @@
-**Status**: 進行中（diag106完了 candidate 0x1ff3e0 apply、diag107 build実行中、remote diag104送信済み）
+**Status**: 進行中（diag106完了 candidate 0x1ff3e0 apply、diag107 build実行中、remote diag104 queued）
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-resolution-improvement.md
