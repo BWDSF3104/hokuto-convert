@@ -665,3 +665,4 @@ remote 側へ次に投げる実験候補:
 - sync source: candidates `0x1ff9a0`, `0x1ff990`, `0x1ff950` apply済み scratch
 - 目的: remote profile内 terminal blocker進行とdemo FPS窓が候補反映で動くかを確認する。local diag104のterminal `0x1ff5a0` は送信前に適用済みだが、remote diag102 jobのbuild開始時点はlocal diag104完了前であり、remote側で同じ進行になるかはrun logで確認する。
 - 2026-11-30 19:10 時点: remote statusは `building`、`build.log` は `18:34:03` の `コード生成しています` まで、run.log と成果物は未確認。remote profileビルドは local fast build より長い可能性があり、現段階では異常断定しない。完了通知を待つ。
+- 2026-11-30 19:24 時点: remote build完了 `buildExit=0` @ `19:16:00`。status `state=running`, `detail=run`, pid `3564`。remote run.logは `985,250` bytes @ `19:24:27` まで、vblank `10100` 付近まで進行。まだ未完了。

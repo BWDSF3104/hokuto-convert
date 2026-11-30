@@ -121,3 +121,16 @@ Source: https://chatgpt.com/s/t_6b0d1a3597b48191978224c8bbe24149
 - `0x1ff4a0` direct callees `0x122cd0`, `0x20d340`, `0x20d260`, `0x20cdd0`, `0x28eb00`, `0x20cdc0`, `0x1b6010` は登録済み。
 - `diag105` scheduler handle probeでは primary object `0x68` fieldが `0x0` / `POINTER_ZERO`。次候補は静的 table probe だけでは確定できず、diag106 final PC evidenceが必要。
 - static候補 `0x1ff3e0`, `0x1ff3d0`, `0x1fb000` は保持するが、applyは runtime confirmed 後の個別反映に限る。
+
+## runner待機中の static candidate ranker（diag106向け）
+
+- 出力: `scratch/r004_region_candidate_rank_1ff4a0.txt`
+- target range: `0x1fa000-0x200220`
+- anchor: `0x1ff4a0`
+- runtime evidence files: diag102/diag103/diag104/diag105
+- unregistered top候補:
+  - `0x1ff3e0`: anchor距離 `0xc0`, Ghidra overlapあり。generated direct callees `0x122cd0`, `0x20d340`, `0x20d290`, `0x205c90` register済み。
+  - `0x1fa030`: anchor距離 `0x30`, Ghidra overlapあり。generated direct callees `0x122cd0` register済み。
+  - `0x1ff370`, `0x1ff310`, `0x1ff2d0`, `0x1fa1f0`: 同一 block内の距離候補。
+  - `0x1ff3d0`: anchor距離 `0xd0`, Ghidra overlapなし、generated codeは `jr $ra` 入口。
+- 意味: diag106 実行中に「次に apply する候補」を待つだけで無駄にしないため、候補順だけ事前に準備する。applyは diag106 runtime confirmed 候補に限定する。

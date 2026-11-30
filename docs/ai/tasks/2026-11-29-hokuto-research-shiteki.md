@@ -1,5 +1,5 @@
-**Status**: 進行中（diag106 run実行中、remote diag102 building）
-**Next Action**: diag106 runner完了確認後に harvest/state compare/evidence/FPS parse。remote diag102完了確認も継続。
+**Status**: 進行中（diag106 run実行中、remote diag102 running）
+**Next Action**: diag106 runner完了確認後に harvest/state compare/evidence/FPS parse。remote diag102 run完了確認も継続。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
