@@ -7,3 +7,4 @@ docs/ai/tasks/2026-11-27-r010-heap-dlmalloc-ghidra.md	進行中（案B副作用�
 docs/ai/tasks/2026-11-28-hokuto-audit-remediation.md	進行中（guard0_diag全suite 529/529 PASS、guard1_diag進行中）	guard1_diag全suite確認 → diag63 runner regression → tracked snapshot反映判断
 docs/ai/tasks/2026-11-29-hokuto-research-shiteki.md	進行中（diag92_fast_1fdca0_build 完了・probe pass、diag92_fast_1fdca0_run 実行中）	diag92 runner 完了後に harvest / diag91 vs diag92 state compare / 次 candidate 適用へ進む。
 docs/ai/tasks/2026-11-30-parallel-crash-safe-investigation.md	進行中	diag68 build完了を保護しつつ静的報告をdocs/taskへ転記し、diagnostic commit準備をする。
+docs/ai/tasks/2026-11-30-ps2recomp-dispatch-resolution-improvement.md	進行中（受領済み。runner 待機中に静的調査開始）	PS2Recomp upstream/local diff、Analyzer/Recompiler/runtime dispatch 関連箇所、Ghidra 出力変換可能性を調査し、既存候補で小規模実証できる範囲を docs へ整理する。
