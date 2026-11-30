@@ -1258,3 +1258,8 @@ R011
 - `diag102_fast_1ff9a0_build` 実行開始: pid `16172` / log `scratch/diag102_fast_1ff9a0_build.log`。remote `relay_run_fps_diag101` 送信完了: local poller pid `9532` / log `scratch/relay_run_fps_diag101.log` / remote accepted @ `17:42:21` / state `building` / remote pid `11524` / build.log `1,161` bytes @ `17:42:40`。remote sync 対象は current scratch candidate `0x1ff9a0` 適用済み状態。
 - `diag102_fast_1ff9a0_build` 完了: notify `exit:0` @ `17:42:38` / elapsed `1分27秒` / build log `2,672` bytes @ `17:42:33` / exe `56,511,488` bytes @ `17:42:32`。boot phases 4段階 all `exit=0`。
 - `diag102_fast_1ff9a0_run` 実行開始: pid `17352` / log `scratch/diag102_fast_1ff9a0_run.log`。
+- 待機中静的 review:
+  - diag98 vs diag101 / diag99 vs diag101 state compareはすべて `DETERMINISTIC`, common `100..13600`, `fields_first_diff={}`。
+  - diag98以降の candidate applyはterminal scheduler blockerを進めているが、sampled vblank `100..13600` の guest状態を変えていない。demo FPS差はlocal host load/build variant差として扱い、candidate反映効果はnext runの `vblank` 進行が進むまで断定しない。
+  - 同一block次候補静的レビュー: `0x1ff990` 静的未登録・`jr $ra` 入口、`0x1ff950` 静的未登録・direct callee登録済み、`0x1fb000` 静的未登録・direct callees全部登録済み、`0x1ff920` generated case/labelあり register済み。runtime confirmedでないため一括applyしない。
+  - local fast build CMake flagsとremote fps-pdb profile flagsが異なる。remote profile内再現とlocal fast再現は別track。remote/local cross-host FPS比較には同一profile runが必要。

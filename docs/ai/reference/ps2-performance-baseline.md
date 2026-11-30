@@ -599,3 +599,33 @@ remote 側へ次に投げる実験候補:
   - local diag98 vs remote diag99: `NON_DETERMINISTIC`, first diff `parts_sched` / `sched` @ `100`, `ram` @ `200`, CPU/delay/gpr128 @ `2400`。
 - 解釈: remote profile 内では再実行の再現性が見えるが、local fast build/profileとは scheduler 初期段階から分岐している。従って remote FPS と local FPS を同一 run seriesとして直接比較できず、remote内 track と local内 track を分離して扱う。
 - remote `relay_run_fps_diag101` を `0x1ff9a0` 適用後の current scratch で送信済み。次 remote run は remote profile内の candidate反映効果のみを見るために使う。
+
+## 20. diag98〜diag101 local candidate反映とFPS窓の分離
+
+- local state compare:
+  - diag98 vs diag101: `DETERMINISTIC`, common vblank `100..13600`, `fields_first_diff={}`
+  - diag99 vs diag101: `DETERMINISTIC`, common vblank `100..13600`, `fields_first_diff={}`
+  - diag100 vs diag101: `DETERMINISTIC`, common vblank `100..13600`, `fields_first_diff={}`
+- local demo host_avg:
+  - diag98 `8.7`
+  - diag99 `6.6`
+  - diag100 `8.3`
+  - diag101 `7.1`
+- 解釈: diag98以降の candidate apply は、terminal scheduler missing target を進める効果はあるが、state-hash が sampled する `vblank 100..13600` の guest 状態には変化を与えていない。したがって diag98〜diag101 の demo FPS 差は candidate 反映後の guest 状態変化ではなく、local host load / logging / build variant の変動として扱う必要がある。
+- 次の判定に必要なもの: candidate反映が FPS窓へ実際に効くのは、blockerが sampled window 内で実行される、または missing target 解消により scheduler が 13600 以降の状態を通常実行できるようになった場合のみ。`diag102` / remote `diag101` 完走後の `vblank` 進行と perf窓で区別する。
+
+## 21. local fast build と remote fps-pdb profile の非一致
+
+- local fast build cache:
+  - `scratch/build/PS2Recomp/CMakeCache.txt`
+  - `CMAKE_CXX_FLAGS_RELEASE=/O2 /Ob2 /DNDEBUG`
+  - `CMAKE_EXE_LINKER_FLAGS_RELEASE=/INCREMENTAL:NO`
+- remote `fps-pdb` profile:
+  - `\\192.168.2.114\Build\relay\profiles.json`
+  - `CMAKE_CXX_FLAGS_RELEASE=/Zi /O2 /Ob2 /Oi /GL /Gy /Gw /GF /Zc:inline /fp:fast /DNDEBUG /arch:AVX2 /GS- /Qspectre-`
+  - `CMAKE_EXE_LINKER_FLAGS_RELEASE=/DEBUG:FULL /MAP /LTCG /OPT:REF /OPT:ICF`
+- 観測:
+  - remote `relay_run_fps_2` vs remote `relay_run_fps_diag99`: `DETERMINISTIC`
+  - local fast diag98/diag99 vs remote `relay_run_fps_diag99`: `NON_DETERMINISTIC`, first divergence scheduler `vblank100`, RAM `vblank200`, CPU/delay/gpr128 `vblank2400`
+- 暫定解釈: remote profile内は再現性がある。local fast と remote fps-pdb は compiler/linker flags が異なるため、同一 candidate状態でも guest状態が初期段階から分岐しうる。特に `/fp:fast` は COP1 分岐、`GL/LTO` は scheduler timing/codegen分岐の原因候補。断定は未確認。
+- 運用方針: remote FPSは remote profile内 track、local FPSは local fast trackで評価する。cross-host直接比較には local release_pdb run または同一 profile remote run が必要。
