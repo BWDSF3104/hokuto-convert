@@ -1,11 +1,11 @@
 task_file	status	next_action
-docs/ai/tasks/2026-11-26-hokuto-research-phase.md	進行中（diag109完了、diag110 build並行、FPS build linker継続）	dispatch candidate evidenceとFPS Step2 local build/run evidenceを並行回収。
+docs/ai/tasks/2026-11-26-hokuto-research-phase.md	進行中（diag110 run実行中、FPS build linker継続）	dispatch candidate evidenceとFPS Step2 build/run evidenceを並行回収。
 docs/ai/tasks/2026-11-26-r003-elf-analysis.md	進行中（R004 dynamic candidate loop側でdynamic entry供給の観測を継続。r003単独の静的解決は保留）	R004 candidate evidenceへ反映。r003静的解決が必要になった時点でのみ再開。
-docs/ai/tasks/2026-11-26-r004-instruction-coverage.md	進行中（diag109 candidate 0x1fc4c0 apply、diag110 build並行、FPS build linker継続）	diag110_fast_1fc4c0 build/run準備。candidate chainとFPS Step2 evidenceを分離評価。
+docs/ai/tasks/2026-11-26-r004-instruction-coverage.md	進行中（diag110 run実行中、FPS build linker継続）	diag110 harvest/state compare/evidence/FPS parse準備。
 docs/ai/tasks/2026-11-26-ghidra-ee-analysis-env.md	進行中（Ghidra環境確立済み。現行R004ではGhidra候補は証拠overlay扱いで直接applyしない）	恒久再評価条件を満たすときのみ導入/解析を再開。
 docs/ai/tasks/2026-11-27-r010-heap-dlmalloc-ghidra.md	進行中（R010 heap blockerはrun91/diag104で解消。案B相当0x2000000採用、残は正式採用判断）	diag104以降のheap-callback-summary最終marginを恒久観測表へ転記し、正式採用判断をdocsへ反映。
 docs/ai/tasks/2026-11-28-hokuto-audit-remediation.md	進行中（監査是正のR010/monitoring項目は反映済み。R004 dispatch改善とFPS窓は個別タスクで継続）	R004 candidate evidenceとFPS窓が揃った時点で監査項目の残反映/完了判定をレビュー。
-docs/ai/tasks/2026-11-29-hokuto-research-shiteki.md	進行中（diag109完了/0x1fc4c0 apply済み、diag110 build並行、FPS build linker継続）	diag110 build完了後に dispatch runner開始準備。FPS build完了後に local FPS runner開始。remote diag105確認も並行。
-docs/ai/tasks/2026-11-30-parallel-crash-safe-investigation.md	進行中（diag109完了、diag110 build並行、FPS build linker継続）	dispatch diag110 run準備とFPS build完了監視を並行。
-docs/ai/tasks/2026-11-30-ps2recomp-dispatch-resolution-improvement.md	進行中（diag109 run完了、candidate 0x1fc4c0 apply、diag110 build並行）	diag110 build完了確認後に diag110 run開始準備。remote diag105完了確認も並行。
-docs/ai/tasks/2026-11-30-ps2recomp-dispatch-additional-investigation.md	進行中（diag109 terminal 0x1fc4c0、diag110 build並行、FPS build linker継続）	diag110 runで terminal blocker進行を確認。remote diag105 building結果も並行回収。
+docs/ai/tasks/2026-11-29-hokuto-research-shiteki.md	進行中（diag110 run実行中、FPS build linker継続）	diag110 run完了後に harvest/evidence/state compare。FPS build完了通知後に FPS runner開始。
+docs/ai/tasks/2026-11-30-parallel-crash-safe-investigation.md	進行中（diag110 run実行中、FPS build linker継続）	dispatch evidenceとFPS build完了通知を並行回収。
+docs/ai/tasks/2026-11-30-ps2recomp-dispatch-resolution-improvement.md	進行中（diag110 run実行中、FPS build linker継続）	diag110 run完了後に next candidate evidence回収。
+docs/ai/tasks/2026-11-30-ps2recomp-dispatch-additional-investigation.md	進行中（diag110 run実行中、FPS build linker継続）	diag110 terminal blocker進行を確認。

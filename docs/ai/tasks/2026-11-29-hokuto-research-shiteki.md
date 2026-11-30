@@ -1,5 +1,5 @@
-**Status**: 進行中（diag109完了/0x1fc4c0 apply済み、diag110 build並行、FPS build linker継続）
-**Next Action**: diag110 build完了後に dispatch runner開始準備。FPS build完了後に local FPS runner開始。remote diag105確認も並行。
+**Status**: 進行中（diag110 run実行中、FPS build linker継続）
+**Next Action**: diag110 run完了後に harvest/evidence/state compare。FPS build完了通知後に FPS runner開始。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
