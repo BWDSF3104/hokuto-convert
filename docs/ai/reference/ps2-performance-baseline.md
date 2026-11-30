@@ -560,3 +560,15 @@ remote 側へ次に投げる実験候補:
   - diag98 demo `9000-13600`: host_avg `8.7`
   - diag99 demo `9000-13600`: host_avg `6.6`
 - 解釈: `0x1ffc10` / `0x1ffbc0` / `0x239440` block static batch 適用後の dispatch 進行は、FPS 窓の改善をもたらしていない。scheduler 到達 PC は進んだが demo FPS はむしろ低下。machine load 変動を完全には排除できないため、remote 側同一 profile で `relay_run_fps_diag99` を取り、再現を確認する。
+
+## 17. diag100 local FPS window
+
+- log: `scratch/diag100_fast_1ffb70_run.log` `1,095,856` bytes @ `17:12:28`
+- perf report: `scratch/ps2_perf_window_diag100_fast_1ffb70_v5.txt`
+- final scheduler blocker: `last_pc=0x246870`, `RA=0x1b3158`, `branch_pc=0x1b3150`
+- demo `9000-13600`: perf_samples `91`, guest_avg `9.9`, host_avg `8.3`, low `89`, high `0`, mpx `11.6`, alone `87.9`, upload `7.1`, transfer `2.2`, untracked/s `11.47`, prims/batch `199.4`, boxpx `72030.8`
+- 比較:
+  - diag98 demo: host_avg `8.7`
+  - diag99 demo: host_avg `6.6`
+  - diag100 demo: host_avg `8.3`
+- 解釈: diag99 の極端な低さから回復したが、candidate 進行と FPS の単調改善は成立していない。low count は diag98 `82` -> diag100 `89` で demo 低 FPS 区間は増えている。remote diag99 / diag101 で再現を見る。

@@ -1,5 +1,5 @@
-**Status**: 進行中（diag100 build/probe PASS、diag100_fast_1ffb70_run 実行中、diag99 remote building）
-**Next Action**: diag100 runner完了確認後に harvest / diag99 vs diag100 state compare / evidence annotator / FPS parse。remote diag99完了も回収。
+**Status**: 進行中（diag100完了・candidate 0x246870 apply PASS、diag101_fast_246870_build 実行中、diag99 remote building）
+**Next Action**: diag101 build/probe/run完了確認後に harvest/state compare/evidence/FPS parse。remote diag99完了も回収。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
@@ -1240,3 +1240,10 @@ R011
 - `diag99_fast_1ffbc0_run` FPS parse: demo `9000-13600` perf_samples `108`, host_avg `6.6`, low `108`, high `0`, alone `87.9`, upload `7.3`, transfer `2.3`, untracked/s `9.34`, prims/batch `187.1`。diag98 demo `8.7` より local 低 FPS は低下したが、machine load / deeper scene variation 可能性あり。remote diag99 baselineで比較する。
 - `diag100_fast_1ffb70_build` 完了: notify `exit:0` @ `16:55:34` / elapsed `1分20秒` / build log `2,672` bytes @ `16:55:33` / exe `56,509,952` bytes @ `16:55:32`。boot phases 4段階 all `exit=0`。
 - `diag100_fast_1ffb70_run` 実行開始: pid `13760` / log `scratch/diag100_fast_1ffb70_run.log`。
+- `diag100_fast_1ffb70_run` 完了: status `exit:0` @ `17:12:28` / log `1,095,856` bytes @ `17:12:28` / final `last_pc=0x246870` / `RA=0x1b3158` / `branch_pc=0x1b3150` / heap summary 同一 / `[run] exiting loop`。
+- diag99 vs diag100 state compare: common vblank `100..13600` / `hashes=136` / `verdict=DETERMINISTIC` / `fields_first_diff={}`。
+- diag100 harvest: `0x00246870` 1件 / range `0x2464A0-0x2474B0` / `REGISTER_BLOCK_ENTRY` / `runtime_confirmed=True` / `static_present=True` / `ghidra_present=False`。
+- diag100 candidate apply / audit PASS。register line `g_ps2RecompiledFunctionTable[334362] = sub_002464A0_0x2464a0; // 0x246870`。
+- `label_246870` 直接 `jal` 先 `0x1f4c00`, `0x20d090`, `0x2464a0` はすべて register 済み。
+- diag100 FPS parse: demo `9000-13600` host_avg `8.3`, low `89`, high `0`, alone `87.9`, upload `7.1`, transfer `2.2`, untracked/s `11.47`, prims/batch `199.4`。diag99 `6.6` から回復したが diag98 `8.7` には戻らず。
+- `diag101_fast_246870_build` 実行開始: pid `15320` / log `scratch/diag101_fast_246870_build.log`。

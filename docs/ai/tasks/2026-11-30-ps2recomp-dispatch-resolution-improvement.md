@@ -1,10 +1,10 @@
-**Status**: 進行中（diag100 run実行中。0x1ffb70反映後のscheduler進行を確認中）
+**Status**: 進行中（diag100 FPS窓 8.3へ回復。0x1ffb30 batchは保留、次familyは0x2464A0-0x2474B0）
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-resolution-improvement.md
 **Received**: 2026-11-30
 
-**Next Action**: diag100 final PCとFPS窓を確認し、0x1ffb30等同一handler family batch化の可否を判定。
+**Next Action**: diag101 run evidenceで0x246780等同一block candidateの評価可否を判定。
 
 新規調査：PS2Recompのdispatch解決方式の改善可能性
 
@@ -471,3 +471,28 @@ FPS:
 次:
 - `diag100_fast_1ffb70_build` 実行開始。
 - `0x1ffb30` 等同一 handler family の batch 化は、diag100 の runtime evidence を待ってから判断する。
+
+### 5K. diag100 完了と candidate 0x246870
+
+diag100:
+- status: `exit:0` @ `17:12:28`
+- log: `1,095,856` bytes @ `17:12:28`
+- final: `last_pc=0x246870`, `RA=0x1b3158`, `branch_pc=0x1b3150`
+- heap summary 同一、`[run] exiting loop` あり
+- diag99 vs diag100 state compare: `DETERMINISTIC`, common `100..13600`, `fields_first_diff={}`
+
+candidate:
+- `0x00246870 registered=False range=0x002464A0-0x002474B0 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY source=scheduler_missing_target confirmed_by_runtime_target=True hits=1`
+- evidence: `classification=A`, `runtime_confirmed=True`, `static_present=True`, `ghidra_present=False`
+- generated: `label_246870` 直接 `jal` 先 `0x1f4c00`, `0x20d090`, `0x2464a0`。3件 register 済み。
+- apply / audit PASS: generated part_011 2 edits, register line `g_ps2RecompiledFunctionTable[334362] = sub_002464A0_0x2464a0; // 0x246870`。
+
+FPS:
+- `scratch/ps2_perf_window_diag100_fast_1ffb70_v5.txt`
+- demo `9000-13600`: host_avg `8.3`, low `89`, high `0`, alone `87.9`, upload `7.1`, transfer `2.2`, untracked/s `11.47`, prims/batch `199.4`
+- diag99 `6.6` から回復したが diag98 `8.7` には戻らない。dispatch 進行と FPS は非単調のまま。
+
+batch 判断:
+- diag100 は `0x1ffb30` ではなく `0x246870` へ進んだ。
+- 同一 handler family batch 化は保留。次 candidate family は `0x2464A0-0x2474B0` 側。
+- 次は `diag101_fast_246870_build` / run evidence を取り、`0x246780` 等の同一 block candidate を評価する。
