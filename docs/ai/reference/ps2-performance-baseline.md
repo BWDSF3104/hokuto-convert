@@ -748,3 +748,5 @@ remote FPS:
   3. FPS variantが良好なら remote `fps-pdb` へ `relay_run_fps_diag104` 完了後に同一分離方針で送り、remote profile内 Before/Afterを測る。
 - Judgment: 計測だけ止め、本命改修は `scratch/vendor_fps` 側で実施する。main dispatch treeにはvisual/determinism確認完了までGS Step2を入れない。
 - 分離徹底: 一時的に main dispatch tree `scratch/vendor/PS2Recomp/.../gs_cpu_backend.cpp` へ Step1診断カウンタを入れていたが、FPS分離方針に反するため `scratch/gs_backend_diag109_step1_before.cpp` から元へ戻した。main dispatch treeは dispatch candidate apply のみ。GS診断/本命変更は `scratch/vendor_fps` に限定する。
+- 恒久方針: `docs/ai/decisions/2026-11-30-fps-source-separation-external-review-v3.md`。FPS改善は external review v3 の Step1・Step2・Step3を分離 `scratch/vendor_fps` で実施し、クラッシュ調査側 `scratch/vendor` へ混入させない。
+- Step3反映: 初回 `diag_fps_step2_fast_build` は aggressive logs ONのまま進めかけたが停止し、`diag_fps_step2_reconfigure_off` で `PS2X_ENABLE_AGRESSIVE_LOGS=OFF` へ再設定開始。
