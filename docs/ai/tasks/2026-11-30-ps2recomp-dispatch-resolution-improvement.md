@@ -1,10 +1,10 @@
-**Status**: 進行中（diag99 local runとdiag99 remote build/runが並行中）
+**Status**: 進行中（diag99 FPS窓は local host_avg 6.6へ低下。dispatch進行とFPS改善は非単調）
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-resolution-improvement.md
 **Received**: 2026-11-30
 
-**Next Action**: diag99 local/remote結果でcandidate batchの有効性とFPS窓変化を評価。
+**Next Action**: diag100 localとdiag99 remote結果で、0x1ffb30等同一handler family batch化の可否を判定。
 
 新規調査：PS2Recompのdispatch解決方式の改善可能性
 
@@ -448,3 +448,26 @@ apply:
 解釈:
 - diag98 前に `0x1ffc10` と `0x239440` block static batch が入っているため、`0x1ffbc0` 到達は複数 apply の複合結果。単独 attribution は行えない。
 - 次 `diag99` は `0x1ffbc0` 反映後の挙動を見る。もし `0x1ffb70` / `0x1ffb30` 等の同一 handler table family へ進むなら、同一 dispatch lineage の static batch 候補として raw audit と runtime evidence を組み合わせて評価する。
+
+### 5J. diag99 完了と candidate 0x1ffb70
+
+diag99:
+- notify: `exit:0` @ `16:51:05`, elapsed `15分11秒`, log `1,096,761` bytes @ `16:51:05`
+- final: `last_pc=0x1ffb70`, `RA=0x280e00`, `branch_pc=0x280df8`
+- heap summary 同一、`[run] exiting loop` あり
+- diag98 vs diag99 state compare: `DETERMINISTIC`, common `100..13600`, `fields_first_diff={}`
+
+candidate:
+- `0x001FFB70 registered=False range=0x001FAFF0-0x00200220 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY source=scheduler_missing_target confirmed_by_runtime_target=True hits=1`
+- evidence: `classification=A`, `runtime_confirmed=True`, `static_present=True`, `ghidra_present=False`
+- generated: `label_1ffb70` の直接 `jal` 先は `0x122cd0`, `0x205c90`, `0x1cfbe0`。3件 register 済み。
+- apply / audit: PASS。register line `g_ps2RecompiledFunctionTable[261850] = sub_001FAFF0_0x1faff0; // 0x1ffb70`
+
+FPS:
+- `scratch/ps2_perf_window_diag99_fast_1ffbc0_v5.txt`
+- demo `9000-13600`: host_avg `6.6`, low `108`, high `0`, alone `87.9`, upload `7.3`, transfer `2.3`, untracked/s `9.34`, prims/batch `187.1`
+- diag98 demo host_avg `8.7` に対し local FPS は低下。dispatch進行と FPS の単調改善は成立していない。remote diag99 baseline を取り、同一 remote build 条件で比較する。
+
+次:
+- `diag100_fast_1ffb70_build` 実行開始。
+- `0x1ffb30` 等同一 handler family の batch 化は、diag100 の runtime evidence を待ってから判断する。

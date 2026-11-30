@@ -549,3 +549,14 @@ remote 側へ次に投げる実験候補:
 - 同一 remote profile / 同一 candidate track で `PS2X_GS_THREADS=1/4/8` の env A/B。
 - 同一条件で `PS2X_GS_ASYNC=0/1` の env A/B。
 - ただし `relay_run_fps_diag99` の baseline を先に取得し、remote 側の interactive run / build config 差を固定してから行う。
+
+## 16. diag99 local FPS window
+
+- log: `scratch/diag99_fast_1ffbc0_run.log` `1,096,761` bytes @ `16:51:05`
+- perf report: `scratch/ps2_perf_window_diag99_fast_1ffbc0_v5.txt`
+- demo `9000-13600`: perf_samples `108`, guest_avg `8.3`, host_avg `6.6`, low `108`, high `0`, mpx `9.6`, alone `87.9`, upload `7.3`, transfer `2.3`, untracked/s `9.34`, prims/batch `187.1`, boxpx `75565.8`
+- 比較:
+  - diag90 demo `9000-13500`: host_avg `8.6`
+  - diag98 demo `9000-13600`: host_avg `8.7`
+  - diag99 demo `9000-13600`: host_avg `6.6`
+- 解釈: `0x1ffc10` / `0x1ffbc0` / `0x239440` block static batch 適用後の dispatch 進行は、FPS 窓の改善をもたらしていない。scheduler 到達 PC は進んだが demo FPS はむしろ低下。machine load 変動を完全には排除できないため、remote 側同一 profile で `relay_run_fps_diag99` を取り、再現を確認する。

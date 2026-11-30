@@ -1,5 +1,5 @@
-**Status**: 進行中（diag99 run実行中、remote relay_run_fps_diag99 building、remote FPS baseline更新済み）
-**Next Action**: diag99 local完了とdiag99 remote完了を待ち、local/remoteのFPS窓・scheduler blockerを比較。remote A/B (GS_THREADS/GS_ASYNC)はdiag99 baseline取得後。
+**Status**: 進行中（diag99完了・candidate 0x1ffb70 apply PASS、diag100_fast_1ffb70_build 実行中、diag99 remote building）
+**Next Action**: diag100 build/probe/run完了確認後に harvest/state compare/evidenceで次candidate評価。diag99 remote FPS baselineも回収。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
@@ -1233,3 +1233,9 @@ R011
 - remote `relay_run_fps_diag99` 送信済み: remote status `state=building`, updated `16:47:00`, profile `fps-pdb`, pid `9848`。local poller log `scratch/relay_run_fps_diag99.log`。
 - remote `relay_run_fps_2` FPS parse 更新: report `scratch/ps2_perf_window_relay_run_fps2_v5.txt`。demo `9000-13500` host_avg `9.2` / low `70` / high `0` / alone `87.5` / upload `7.4` / transfer `2.3`。interactive remote run 経路は成功したが FPS pattern は local と同程度。
 - local `diag98_fast_1ffc10_run` FPS parse 更新: report `scratch/ps2_perf_window_diag98_fast_1ffc10_v5.txt`。demo `9000-13600` host_avg `8.7` / low `82` / high `0` / alone `87.8` / upload `7.3` / transfer `2.3`。
+- `diag99_fast_1ffbc0_run` 完了: notify `exit:0` @ `16:51:05` / elapsed `15分11秒` / log `1,096,761` bytes @ `16:51:05` / final `last_pc=0x1ffb70` / `RA=0x280e00` / `branch_pc=0x280df8` / `[run] exiting loop` あり / heap summary 同一。status file は lifecycle により未生成、`notify-done` で確認。
+- diag98 vs diag99 state compare: common vblank `100..13600` / `hashes=136` / `verdict=DETERMINISTIC` / `fields_first_diff={}`。final vblank は同一。
+- diag99 harvest: `0x001FFB70` 1件 / `REGISTER_BLOCK_ENTRY` / `runtime_confirmed=True` / `static_present=True` / `ghidra_present=False`。apply / audit PASS: generated part_008 2 edits, register line `g_ps2RecompiledFunctionTable[261850] = sub_001FAFF0_0x1faff0; // 0x1ffb70`。
+- `label_1ffb70` 直接 `jal` 先 `0x122cd0`, `0x205c90`, `0x1cfbe0` はすべて register 済み。
+- `diag99_fast_1ffbc0_run` FPS parse: demo `9000-13600` perf_samples `108`, host_avg `6.6`, low `108`, high `0`, alone `87.9`, upload `7.3`, transfer `2.3`, untracked/s `9.34`, prims/batch `187.1`。diag98 demo `8.7` より local 低 FPS は低下したが、machine load / deeper scene variation 可能性あり。remote diag99 baselineで比較する。
+- `diag100_fast_1ffb70_build` 実行開始: pid `1028` / log `scratch/diag100_fast_1ffb70_build.log`。
