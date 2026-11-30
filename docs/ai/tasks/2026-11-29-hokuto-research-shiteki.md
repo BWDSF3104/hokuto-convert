@@ -1,5 +1,5 @@
-**Status**: 進行中（diag99 build/probe PASS、diag99_fast_1ffbc0_run 実行中）
-**Next Action**: diag99 runner完了確認後に harvest / diag98 vs diag99 state compare / evidence annotator / region ranker で次candidate評価。
+**Status**: 進行中（diag99 run実行中、remote relay_run_fps_diag99 building、remote FPS baseline更新済み）
+**Next Action**: diag99 local完了とdiag99 remote完了を待ち、local/remoteのFPS窓・scheduler blockerを比較。remote A/B (GS_THREADS/GS_ASYNC)はdiag99 baseline取得後。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
@@ -1230,3 +1230,6 @@ R011
 - `diag99_fast_1ffbc0_build` 完了: notify `exit:0` @ `16:34:50` / elapsed `1分19秒` / build log `2,672` bytes @ `16:34:49` / exe `56,509,952` bytes @ `16:34:48`。warning は `LNK4006` / `LNK4088` のみ。
 - boot phases 4段階すべて `exit=0`: `before-initialize`, `after-initialize`, `after-loadelf`, `before-run`。
 - `diag99_fast_1ffbc0_run` 実行開始: pid `3648` / log `scratch/diag99_fast_1ffbc0_run.log`。この run は `0x1ffbc0` 反映後の scheduler blocker 進行を確認する。
+- remote `relay_run_fps_diag99` 送信済み: remote status `state=building`, updated `16:47:00`, profile `fps-pdb`, pid `9848`。local poller log `scratch/relay_run_fps_diag99.log`。
+- remote `relay_run_fps_2` FPS parse 更新: report `scratch/ps2_perf_window_relay_run_fps2_v5.txt`。demo `9000-13500` host_avg `9.2` / low `70` / high `0` / alone `87.5` / upload `7.4` / transfer `2.3`。interactive remote run 経路は成功したが FPS pattern は local と同程度。
+- local `diag98_fast_1ffc10_run` FPS parse 更新: report `scratch/ps2_perf_window_diag98_fast_1ffc10_v5.txt`。demo `9000-13600` host_avg `8.7` / low `82` / high `0` / alone `87.8` / upload `7.3` / transfer `2.3`。

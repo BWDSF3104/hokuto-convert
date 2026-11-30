@@ -1,10 +1,10 @@
-**Status**: 進行中（diag99 run実行中。0x1ffbc0反映後のscheduler進行を確認中）
+**Status**: 進行中（diag99 local runとdiag99 remote build/runが並行中）
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-resolution-improvement.md
 **Received**: 2026-11-30
 
-**Next Action**: diag99 final PCが同一handler familyの0x1ffb70/0x1ffb30等か別系統かを判定し、次applyまたはbatch方針を決める。
+**Next Action**: diag99 local/remote結果でcandidate batchの有効性とFPS窓変化を評価。
 
 新規調査：PS2Recompのdispatch解決方式の改善可能性
 

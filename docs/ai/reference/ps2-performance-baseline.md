@@ -523,3 +523,29 @@ diag90 full demo `9000-13500`:
 - `[gsstats] flushes/s` の `drawAlone`, `targetOverlap`, `readsPendingWrites`, `writesPendingReads`, `trackMismatch`, `transfer`, `clut` 件数を窓別解析できるか評価する。
 - `PS2X_GS_THREADS=1/4/8` の env 反復が、現行 candidate track で state divergence なく batch/hazard pattern を変えるかを観測できるか準備する。
 - host loop 側の upload/present 負荷を確定するには、既存 log では `[frame:upload]` 件数と perf/gsstats 内訳までしか使えない。source/build 実験になるため、候補として提示してから許可を求める。
+
+## 15. remote interactive run baseline と diag98 窓比較
+
+remote job:
+- slug: `relay_run_fps_2`
+- remote status: `exit=0` / `runExit=0` / `buildExit=0` / `runDetail=completed`
+- remote final: `last_pc=0x1f8570`, `RA=0x280e00`
+- local artifact: `scratch/relay_artifacts/relay_run_fps_2/run.log` `1,041,589` bytes @ `15:19:15`
+- perf report: `scratch/ps2_perf_window_relay_run_fps2_v5.txt`
+- overall: perf_samples `134`, guest_avg `19.8`, host_avg `9.7`, host_min `2.7`, host_max `18.9`, high `0`, low `122`
+- demo `9000-13500`: perf_samples `74`, guest_avg `12.0`, host_avg `9.2`, low `70`, high `0`, alone `87.5`, upload `7.4`, transfer `2.3`, idle `0.0`, untracked/s `13.38`, prims/batch `195.7`, boxpx `74603.7`
+
+local diag98:
+- log: `scratch/diag98_fast_1ffc10_run.log` `1,075,863` bytes @ `16:28:07`
+- perf report: `scratch/ps2_perf_window_diag98_fast_1ffc10_v5.txt`
+- demo `9000-13600`: perf_samples `83`, guest_avg `10.8`, host_avg `8.7`, low `82`, high `0`, alone `87.8`, upload `7.3`, transfer `2.3`, untracked/s `12.47`, prims/batch `189.8`, boxpx `73356.4`
+
+比較解釈:
+- remote interactive run は成功したが、FPS pattern は local とほぼ同じ。demo 窓で remote `host_avg=9.2` / local `host_avg=8.7` と remote がわずかに高いが、build profile (`fps-pdb`) と同期時点 candidate が異なるため単変数比較ではない。
+- `relay_run_fps_2` は remote blocker `0x1f8570` 時点の古い scratch 状態。現行 local は `0x1ffbc0` まで進んでいる。
+- 新 remote job `relay_run_fps_diag99` は `0x1ffc10`, `0x1ffbc0`, `0x239440` block static batch を含む現行 scratch を remote build する。完了後に `relay_run_fps_2` と demo 窓を比較し、candidate 進行と FPS 窓の関係を見る。
+
+remote 側へ次に投げる実験候補:
+- 同一 remote profile / 同一 candidate track で `PS2X_GS_THREADS=1/4/8` の env A/B。
+- 同一条件で `PS2X_GS_ASYNC=0/1` の env A/B。
+- ただし `relay_run_fps_diag99` の baseline を先に取得し、remote 側の interactive run / build config 差を固定してから行う。
