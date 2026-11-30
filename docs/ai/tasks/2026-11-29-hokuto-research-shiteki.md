@@ -1,5 +1,5 @@
-**Status**: 進行中（diag82 fast run PASS / static batch 4 apply PASS / diag83 batch build 実行中）
-**Next Action**: diag83_fast_batch4_build 完了後に boot probe/full run、harvest・state compare・docs 更新を実施し、static batch candidate の runtime 有効性を確認する。目視のデモ内異常終了と低 FPS を別観測として追跡する。
+**Status**: 進行中（diag83 batch build 完了 / boot probes exit0 / diag83_fast_batch4_run 実行中）
+**Next Action**: diag83_fast_batch4_run 完了後に harvest・state compare・docs 更新を実施し、static batch candidate の runtime 有効性を確認する。目視のデモ内異常終了と低 FPS を別観測として追跡する。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
@@ -1162,7 +1162,8 @@ R011
 - diag82 harvest: `scratch/r004_candidates_diag82_run.txt` = `0x001F8970 registered=False range=0x001F7AD0-0x001F8B30 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY confirmed_by_runtime_target=True hits=1`。runtime source は `branch_pc=0x280df8`、return RA は `0x280e00`。
 - diag82 state compare: `diag81` vs `diag82` common vblank `100..13500` は `DETERMINISTIC` / `fields_first_diff={}`。
 - 静的 batch apply 実施: `scratch/r004_candidates_diag82_static_batch.txt` として `0x001F8970`, `0x001F8930`, `0x001FFCD0`, `0x001FFD20` を batch 登録した。根拠は diag82 runtime missing target と diag80/81 handler table dump、generated part_008 の instruction boundary。dry run PASS 後 apply し、static batch audit PASS。combined applied audit は diag49_59 + diag66 + diag67 + diag68 + diag69 + diag70 + diag71 + diag72 + diag73 + diag74 + diag75 + diag76 + diag77 + diag78 + diag79 + diag80 + diag81 + diag82 + diag82_static_batch で `candidate_count=106` / `block_count=102` / `func_start_count=4` / `total_problems=0` / `verdict=PASS`。
-- `diag83_fast_batch4_build` 実行開始: batch 4 候補を含む fast control build / pid `15104` / log `scratch/diag83_fast_batch4_build.log` / status `scratch/diag83_fast_batch4_build.status` / wakeup `2026-11-30T00:28:34.657Z`。次 run で batch candidate の runtime 有効性を確認する。
+- `diag83_fast_batch4_build` 完了: notification `exit:0` / elapsed `1分36秒` / pid `15104`。build log `2,672` bytes @ `2026-11-30 09:24:48`、fast exe `56,497,664` bytes @ `2026-11-30 09:24:47`。`background_build.ps1 status` は status file lifecycle により `not-started` を返すが、log 末尾と exe metadata で完了確認した。boot phases 4段階はすべて `exit=0`。
+- `diag83_fast_batch4_run` 実行開始: pid `6876` / log `scratch/diag83_fast_batch4_run.log` / status `scratch/diag83_fast_batch4_run.status` / wakeup `2026-11-30T00:46:36.416Z`。次 run で batch candidate の runtime 有効性を確認する。
 - 追加 remote task を `docs/ai/tasks/2026-11-30-parallel-crash-safe-investigation.md` として登録。現行 build を保護する読み取り専用並行調査を開始し、一時報告を `scratch/parallel_review/parallel-crash-safe-review-2026-11-30.md` に作成。`0x2394a0` / `0x24f680` と `sub_00280D00` dispatch の静的解析、run105/106 と PDB A/B1/B3/diag67 の条件差、WER / WinDbg 次回準備を整理した。
 - WinDbg 解析手順を恒久参照として `docs/ai/reference/windbg-ps2recomp-crash-analysis.md` に作成。EXE / PDB / MAP 対応、`.symfix` / `.sympath+` / `.srcpath+` / `!sym noisy` / `lmv`、`sxd av` / `sxe av` / `gn` の扱い、`.exr -1` の AV 分類、`.dump /ma`、native RIP と guest PC の分離、WER / PageHeap / TTD の使い分けを記録。
 - R004 A/B 静的分離方針を `docs/ai/tasks/2026-11-26-r004-instruction-coverage.md` と `docs/ai/reference/r004-dispatch-candidate-loop.md` へ追記済み。`register` 単体は table だけ先行登録して wrong prologue へ落ちる可能性が高く、`generated` と `both` を先に確認する。
