@@ -61006,6 +61006,7 @@ void sub_001FAFF0_0x1faff0(uint8_t* rdram, R5900Context* ctx, PS2Runtime *runtim
 #endif
 
     switch (ctx->pc) {
+        case 0x1fb770u: goto label_1fb770;
         case 0x1fdc10u: goto label_1fdc10;
         case 0x1fcc40u: goto label_1fcc40;
         case 0x1fd150u: goto label_1fd150;
@@ -64530,6 +64531,7 @@ label_1fb74c:
     // 0x1fb76c: 0x0  nop
     ctx->pc = 0x1fb76cu;
     // NOP
+label_1fb770:
     // 0x1fb770: 0x80834d0  j           func_20D340
     ctx->pc = 0x1FB770u;
     ctx->pc = 0x1FB774u;
