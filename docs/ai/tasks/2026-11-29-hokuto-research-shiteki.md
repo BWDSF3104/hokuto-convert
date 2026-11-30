@@ -1,5 +1,5 @@
-**Status**: 進行中（diag104 run実行中、remote diag101完了）
-**Next Action**: diag104 runner完了確認後に harvest/state compare/evidence/FPS parse。remote diag101 evidenceは反映済み。
+**Status**: 進行中（diag104 run実行中、remote diag102 building）
+**Next Action**: diag104 runner完了確認後に harvest/state compare/evidence/FPS parse。remote diag102完了確認も継続。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
@@ -1283,3 +1283,4 @@ R011
   - remote relay2 vs remote diag101: `DETERMINISTIC`, common `100..13600`, fields diff なし。
   - local diag102 vs remote diag101: `NON_DETERMINISTIC`, first diff scheduler `100`, RAM `200`, CPU/delay/gpr128 `2400`。local fast trackとremote fps-pdb track分離維持。
 - remote track結論: candidate `0x1ff9a0` 反映により remote terminal blockerは `0x1ffb70` -> `0x1ff990` へ進んだが、sampled stateとdemo FPS窓はremote diag99/relay2と同じ。candidate反映のFPS効果はまだremote profile内でも未確認。
+- remote `relay_run_fps_diag102` 送信完了: local poller pid `9916` / log `scratch/relay_run_fps_diag102.log` / remote accepted @ `18:33:49` / state `building` / remote pid `2940`。remote sync対象は current scratch candidates `0x1ff9a0`, `0x1ff990`, `0x1ff950` 適用済み状態。remote profile内でさらに terminal blockerが進むか確認する。

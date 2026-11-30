@@ -1,10 +1,10 @@
-**Status**: 進行中（diag104 run実行中、remote diag101完了。remote profile内FPS不変）
+**Status**: 進行中（diag104 run実行中、remote diag102 building）
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-resolution-improvement.md
 **Received**: 2026-11-30
 
-**Next Action**: diag104 final PCで0x1fb000等の次候補を評価。remote FPS改善は未確認のため次remote jobはdiag102相当状態での検証にする。
+**Next Action**: diag104 final PCで0x1fb000等の次候補を評価。remote diag102でremote profile内FPS変化を確認。
 
 新規調査：PS2Recompのdispatch解決方式の改善可能性
 

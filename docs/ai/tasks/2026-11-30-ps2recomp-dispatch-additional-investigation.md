@@ -1,6 +1,6 @@
 # PS2Recomp dispatch 改善の追加調査
 
-**Status**: 進行中（remote diag101完了: candidate反映でterminal blockerは進むがsampled FPS不変）
+**Status**: 進行中（remote diag102送信済み。candidate反映でterminal blocker進行とsampled FPS不変を分離評価中）
 **Next Action**: diag104 evidenceでterminal blocker進行とvblank進行を確認し、FPSへの実際の効果の有無を判定。
 **Date**: 2026-11-30
 **Origin**: remote received
