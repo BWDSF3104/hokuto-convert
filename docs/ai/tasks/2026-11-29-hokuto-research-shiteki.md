@@ -1,5 +1,5 @@
-**Status**: 進行中（diag84 build / boot probes 完了、diag84_fast_batch3_run 実行中、FPS 低コスト解析を並行準備中）
-**Next Action**: diag84_fast_batch3_run 完了後に harvest・state compare・static batch 恒久手順化判断を更新する。待機中は既存 log 窓別 FPS 集計と候補 rank 整理だけを進める。
+**Status**: 進行中（diag84 harvest/state compare 完了、0x1f7e30 apply / audit PASS、diag85 build 実行中）
+**Next Action**: diag85_fast_1f7e30_build 完了後に boot probes と runner を実行し、次 blocker を harvest・state compare する。FPS 側は実施済み窓集計を繰り返さず、flush reason 解析の限界を docs に反映済み。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md

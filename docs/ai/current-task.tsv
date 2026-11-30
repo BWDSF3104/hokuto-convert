@@ -5,5 +5,5 @@ docs/ai/tasks/2026-11-26-r004-instruction-coverage.md	進行中（0x23f6f0 run10
 docs/ai/tasks/2026-11-26-ghidra-ee-analysis-env.md	進行中	導入と headless 解析は完了。残検証: (1) Ghidra が分割した 1,606 関数境界と PS2Recomp の連続区間のどちらが正しいかの命令列照合、(2) MMI / VU0 マクロのデコンパイル意味論の正誤確認、(3) ghidraRun.cmd による GUI 実起動の確認。MCP は見送り（判断記録済み）
 docs/ai/tasks/2026-11-27-r010-heap-dlmalloc-ghidra.md	進行中（案B副作用レビュー・run40/run42 heap成功とmargin実測・正式採用未決定）	次: Phase06/GGPO確保量を実測するためheap使用量/callback top/alloc-fail/guardの診断追加条件を具体化する
 docs/ai/tasks/2026-11-28-hokuto-audit-remediation.md	進行中（guard0_diag全suite 529/529 PASS、guard1_diag進行中）	guard1_diag全suite確認 → diag63 runner regression → tracked snapshot反映判断
-docs/ai/tasks/2026-11-29-hokuto-research-shiteki.md	進行中（diag84 build / boot probes 完了、diag84_fast_batch3_run 実行中、FPS 低コスト解析を並行準備中）	diag84_fast_batch3_run 完了後に harvest・state compare・static batch 恒久手順化判断を更新する。待機中は既存 log 窓別 FPS 集計と候補 rank 整理だけを進める。
+docs/ai/tasks/2026-11-29-hokuto-research-shiteki.md	進行中（diag84 harvest/state compare 完了、0x1f7e30 apply / audit PASS、diag85 build 実行中）	diag85_fast_1f7e30_build 完了後に boot probes と runner を実行し、次 blocker を harvest・state compare する。FPS 側は実施済み窓集計を繰り返さず、flush reason 解析の限界を docs に反映済み。
 docs/ai/tasks/2026-11-30-parallel-crash-safe-investigation.md	進行中	diag68 build完了を保護しつつ静的報告をdocs/taskへ転記し、diagnostic commit準備をする。

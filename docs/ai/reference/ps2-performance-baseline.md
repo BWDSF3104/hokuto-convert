@@ -492,8 +492,10 @@ source/build 実験の前に、現行 scratch build だけで試せる診断 env
 diag83 demo `9000-13500`:
 - host_avg `6.6` / low `115` / mpx `8.5` / alone `87.8` / upload `7.0` / transfer `2.3` / idle `0.5` / clut `0.3` / capture `0.2` / submit_other `0.4` / untracked/s `8.17` / prims/batch `189.2` / boxpx `74223.8`。
 
-diag84 partial demo `9000-13500`:
-- perf_samples `116` / host_avg `6.3` / low `116` / mpx `8.8` / alone `88.3` / upload `7.0` / transfer `2.2` / idle `0.1` / clut `0.2` / capture `0.2` / submit_other `0.4` / untracked/s `8.44` / prims/batch `195.6` / boxpx `73862.4`。
+diag84 full demo `9000-13500`:
+- perf_samples `116` / guest_avg `7.6` / host_avg `6.3` / low `116` / mpx `8.8` / alone `88.3` / upload `7.0` / transfer `2.2` / idle `0.1` / clut `0.2` / capture `0.2` / submit_other `0.4` / untracked/s `8.44` / prims/batch `195.6` / boxpx `73862.4` / flush_transfer `14.0` / flush_capture `3.6` / flush_clut `2.9` / flush_idle `0.0`。
+- diag84 full diagnostic log counts: `[perf]` `197` / `[gsstats]` `1592` / `[frame:upload]` `130` / `r010:walk` `603` / `r004:diag` `2` / `dispatch:watch-call` `0`。
+- 現行 `[gsstats] flushes/s` 行には `transfer`, `capture`, `clut`, `idle` は出るが `drawAlone`, `targetOverlap`, `readsPendingWrites`, `writesPendingReads`, `trackMismatch` は出ていない。flush reason 解析は現行 log では transfer/capture/clut/idle に限定される。
 
 初期解釈:
 - demo 低 FPS 区間では `capture`・`clut`・`submitOther` は小さく、host presentation や CLUT/submit が GS thread 内で主因に見える証拠は弱い。
