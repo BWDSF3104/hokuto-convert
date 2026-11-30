@@ -1,10 +1,10 @@
-**Status**: 進行中（diag97 candidate 0x1ffc10 apply PASS、同一 block周辺129静的候補のうち40をrank済み）
+**Status**: 進行中（diag98 run実行中。0x1ffc10 apply済み、static batch5件もexeへ反映済み）
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-resolution-improvement.md
 **Received**: 2026-11-30
 
-**Next Action**: diag98 build/runで0x1ffc10とstatic batch5件のruntime効果を観測し、次候補またはbatch拡張の可否を判定。
+**Next Action**: diag98 final handler table と harvest candidate により、同一 handler table の0x1ffbc0/0x1ffb70/0x1ffb30を次batch対象にするか判定。
 
 新規調査：PS2Recompのdispatch解決方式の改善可能性
 

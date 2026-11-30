@@ -1,5 +1,5 @@
-**Status**: 進行中（diag97完了・candidate 0x1ffc10 apply PASS、diag98_fast_1ffc10_build 実行中）
-**Next Action**: diag98 build完了後にprobe 4段階PASS、run開始、harvest/state compare/evidenceで次candidate評価。static batchとの複合効果も区別して記録。
+**Status**: 進行中（diag98 build/probe PASS、diag98_fast_1ffc10_run 実行中）
+**Next Action**: diag98 runner完了確認後に harvest / diag97 vs diag98 state compare / evidence annotator / region ranker。0x1ffc10単独効果とstatic batch複合効果を区別。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
@@ -1219,4 +1219,6 @@ R011
 - diag97 evidence annotator: `scratch/r004_candidate_evidence_diag97.txt` = `classification=A`, `runtime_confirmed=True`, `static_present=True`, `ghidra_present=False`。apply 後は register line `g_ps2RecompiledFunctionTable[261890] = sub_001FAFF0_0x1faff0; // 0x1ffc10`。
 - region ranker: `scratch/r004_region_candidate_rank_1ffc10.txt`。target range `0x1FAFF0-0x200220` の静的 candidate 129 件、selected 40 件。高順位は `0x1ffc10`, `0x1ffbc0`, `0x1ffb70`, `0x1fb000`, `0x1fb1a0`, `0x1ffe10`。
 - 静的 batch 5 件 (`0x23a780`, `0x23a810`, `0x23a1e0`, `0x23a410`, `0x23a850`) は runner 待機中に scratch apply 済みだが、diag97 exe には未反映。diag98 build には反映されるため、diag98 結果は diag97 candidate `0x1ffc10` と同一 block static batch の複合効果になる。
-- `diag98_fast_1ffc10_build` 実行開始: pid `8076` / log `scratch/diag98_fast_1ffc10_build.log`。
+- `diag98_fast_1ffc10_build` 完了: notify `exit:0` / elapsed `2分42秒` / pid `8076` / build log `2,713` bytes @ `16:13:33` / notify `exit:0` @ `16:13:39` / exe `56,509,440` bytes @ `16:13:33`。warning は `LNK4006` / `LNK4088` のみ。
+- boot phases 4段階すべて `exit=0`: `before-initialize`, `after-initialize`, `after-loadelf`, `before-run`。
+- `diag98_fast_1ffc10_run` 実行開始: pid `2644` / log `scratch/diag98_fast_1ffc10_run.log`。この run には `0x1ffc10` と `0x239440` block static batch 5件が反映されている。
