@@ -1,8 +1,8 @@
 # 調査フェーズ R001〜R010 実施と実装方式選定
 
-**Status**: 進行中（R010 heap blocker解消、R004 dynamic candidate loop diag108 run/remote diag104継続）
+**Status**: 進行中（R004 dispatch diag108 run、gs_cpu_backend FPS改善精査済み、remote diag104 queued）
 **Date**: 2026-11-26
-**Next Action**: diag108 local evidenceとremote diag104 run evidenceを回収し、local/remote profile分離を維持して評価。
+**Next Action**: diag108 local evidenceとremote diag104 run evidenceを回収し、gs_cpu_backend Step1診断実装を準備。
 
 ## 意図 / 背景
 
