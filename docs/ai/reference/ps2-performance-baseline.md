@@ -424,3 +424,18 @@ PS2Recomp 系の別フォークでは、GS hardware backend、render submission 
 - 許可を要る範囲: source patch で GS raster / scheduler / IOP batch / upload / CLUT / host presentation の挙動を変える実験、別ビルドツリー構築、長尺 full rebuild。
 
 現行段階では、perf 改善候補 1〜7 のうち「有力修正候補として即実行すべき単独案」は未確定である。diag83 crash 進行結果を待ってから、クラッシュ進捗と FPS 候補の優先順位を判断する。
+
+## 11. 2026-11-30 diag82 / diag83 窓別低コスト集計
+
+既存 log 解析だけで実施した低コスト集計:
+
+```text
+python tools/analysis/ps2_perf_window_report.py --log scratch/diag82_fast_1ffd70_run.log --out scratch/ps2_perf_window_diag82_v2.txt --window 1000 --range demo:9000-13500
+python tools/analysis/ps2_perf_window_report.py --log scratch/diag83_fast_batch4_run.log --out scratch/ps2_perf_window_diag83.txt --window 1000 --range demo:9000-13500
+```
+
+diag82 `demo:9000-13500`: perf_samples `102` / guest_avg `8.6` / host_avg `7.2` / host_min `2.7` / host_max `24.4` / high `0` / low `99` / mpx `10.0` / alone `87.6` / upload `7.2` / transfer `2.2` / idle `0.7` / tracked `4.79` / untracked `9.58` / boxpx `75343.6`。
+
+diag83 `demo:9000-13500`: perf_samples `119` / guest_avg `7.3` / host_avg `6.6` / host_min `3.4` / host_max `16.9` / high `0` / low `115` / mpx `8.5` / alone `87.8` / upload `7.0` / transfer `2.3` / idle `0.5` / tracked `4.09` / untracked `8.17` / boxpx `74223.8`。
+
+解釈: diag83 は進行距離が増えたが窓別 FPS は diag82 と同程度で、`alone` 高率・`idle` ほぼ 0 が続く。upload 単独より `alone` raster が支配的に見える。diagnostic-off control build や GS hazard reason counters のような source/build 実験に進む前に、既存 log の窓別集計と candidate loop 進行を優先する。
