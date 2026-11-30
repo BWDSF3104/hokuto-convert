@@ -297,6 +297,31 @@ python tools/analysis/r004/make_ghidra_map_recompile_config.py --base-config too
 3. 差分が望ましい方向なら scratch recompile → build → boot probe → runner へ進む。
 4. mainline vendor 更新は比較結果を確認してから判断する。
 
+### 5E. scheduler dispatch field 静的観測（diag94）
+
+diag94 runtime log の `EeScheduler:missing-target`:
+
+```text
+pc=0x1f8570 branch_pc=0x280df8 ra=0x280e00 s1tbl[0x64]=0xab0cac s1tbl[0x68]=0xab026c
+```
+
+generated code 側:
+
+```text
+label_280df8: // 0x280df8: jalr $v1
+  jumpTarget = GPR_U32(ctx, 3)
+  SET_GPR_U32(ctx, 31, 0x280E00u)
+  ... dispatchGuestBranch(..., 0x280DF8u, 0x280E00u, IndirectCall, "JALR")
+label_280e00: // 0x280e00: lw $v0, 0x64($s1)
+label_280e0c: // 0x280e0c: lw $v1, 0xC($v0)
+```
+
+解釈:
+- 次候補は `[$s1+0x64]` が指す handler table の `+0xC` 値から来る。
+- diag94 では `$s1+0x64 = 0xab0cac` で、その handler table entry が `0x1f8570` になった可能性が高い。
+- 同一 dispatch 系統の次 blocker は、同じ handler table の他 slot、または別 object の `[$s1+0x68]` table slot である可能性が高い。
+- 次診断強化案: scratch runtime 側で `[$s1+0x64]` / `[$s1+0x68]` table の `+0x0..+0xC` を missing-target 検出時に dump する。実装は scratch 内のみ、生成 guest code とは分離して logs だけにする。
+
 ### 6. 次の実証予定（未実施）
 
 - Ghidra CSV を `ghidra_output` にした scratch recompile を remote build で実施し、生成物差分を測る。ただし `runner_sources` の現行 candidate patch と混同しないため、出力先は別 scratch にする。
