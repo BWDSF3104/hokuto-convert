@@ -1,5 +1,5 @@
-**Status**: 進行中（diag97_fast_239e50_build完了・probe pass、diag97_fast_239e50_run 実行中、remote relay_run_fps_2完了）
-**Next Action**: diag97 runner完了後に harvest / diag96 vs diag97 state compare / evidence annotator / region ranker で次 candidate を評価。remote entry網羅生成評価は runner待ち中に読み取り中心で続ける。
+**Status**: 進行中（diag97_fast_239e50_run 実行中、runner待機中に0x239440 block static small batch 5件 scratch apply PASS）
+**Next Action**: diag97 runner完了後に harvest / diag96 vs diag97 state compare / evidence annotator / region ranker へ進む。static batch の runtime 効果は diag98 build/run で確認。remote entry網羅生成評価は読み取り中心で継続。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md

@@ -1,10 +1,10 @@
-**Status**: 進行中（diag96 candidate 0x239e50 が runtime_confirmed/static_present の A 候補。追加 remote task 受領済み）
+**Status**: 進行中（diag96 candidate 0x239e50 と同一 block の static small batch 5件 scratch apply PASS。静的候補870件は未処理）
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-resolution-improvement.md
 **Received**: 2026-11-30
 
-**Next Action**: 追加 remote task の entry網羅生成と共通resolveExecutionTarget設計案を、scratchで測れる小規模実証計画に落とす。mainline runtime/JIT実装は行わない。
+**Next Action**: remote task entry網羅生成は、全870件一括ではなく runtime blocker 周辺 subset から batch化する。次 runner evidenceで static batch の有効/過剰を判定。
 
 新規調査：PS2Recompのdispatch解決方式の改善可能性
 
@@ -358,3 +358,36 @@ dispatchGuestBranch(..., jumpTarget, 0x135814u, 0x13581Cu, IndirectCall, "JALR")
 - `0x246570` は `sub_002464A0_0x2464a0` 内。prologue の direct `jal` 先 `0x20d090` と `0x1f3860` は register 済み。candidate 適用自体は新たな未登録 callee を増やさない。
 - region ranker (`scratch/r004_region_candidate_rank_246570.txt`) は同一 range の未登録候補として `0x246500`, `0x247400`, `0x2472e0`, `0x246780`, `0x246870`, `0x2464f0` を挙げる。これらは static/Ghidra overlap の補助証拠だが、runtime confirmed ではないため次 runner evidence まで apply しない。
 - この結果により「static pointer scan + Ghidra CSV overlap + region ranker」は candidate 予測の補助として有効。apply 許可は runtime evidence / raw audit のまま分離する。
+
+### 5G. diag96 candidate 0x239e50 と同一 block の static small batch
+
+runtime field:
+
+```text
+[EeScheduler:missing-target] thread=1 entry=0x100008 pc=0x239e50 branch_pc=0x13575c ra=0x135764
+```
+
+candidate:
+
+```text
+0x00239E50 registered=False range=0x00239440-0x0023A860 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY source=scheduler_missing_target confirmed_by_runtime_target=True hits=1
+```
+
+region ranker (`scratch/r004_region_candidate_rank_239e50.txt`):
+- target range: `0x239440-0x23a860`
+- static candidates in range: 6
+- unregistered selected: 5
+- candidates: `0x23a780`, `0x23a810`, `0x23a1e0`, `0x23a410`, `0x23a850`
+- 内訳: `0x23a780` / `0x23a810` / `0x23a1e0` / `0x23a410` は Ghidra overlap true。`0x23a850` は Ghidra overlap falseだが `jr $ra` return block。
+
+static small batch 実験:
+- `scratch/r004_candidates_diag96_region_batch_dry.txt` で 5 件を scratch vendor へ apply。
+- dry run: `planned generated edits=10`, `planned new table lines=5`。
+- apply: `APPLIED: 10 generated edits, 5 register lines`。
+- audit: `candidate_count=5`, `not_in_register_count=0`, `total_problems=0`, `verdict=PASS`。
+- この batch は current `diag97_fast_239e50_run` には反映しない。次の `diag98` build で runtime への影響を確認する。
+
+静的候補全体の現行状態:
+- `python tools/r004/audit_register_symbols.py --candidate scratch/r004_candidates_static_pointer_20261130.txt`
+- 結果: `candidate_count=880`, `not_in_register_count=870`, `total_problems=870`。
+- 全 870 件の一括 apply は行わない。次は runtime blocker 周辺で同一 dispatch lineage / handler table / instruction boundary 証拠が揃う subset だけを増やす。

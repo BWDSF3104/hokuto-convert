@@ -60,3 +60,17 @@ Source: https://chatgpt.com/s/t_6b0d1a3597b48191978224c8bbe24149
 
 - 現行 candidate loop の補助として「entry網羅生成」がどれだけ有効かを scratch で小規模評価する。
 - mainline vendor / runtime / JIT 実装は行わず、まず生成候補数、重複数、ビルド時間、実行時未登録PC解消率を測る。
+
+## 調査進捗（2026-11-30 runner待機中）
+
+- 静的 entry candidate の全件数は `880`、現行 scratch register 反映後の未登録 audit 件数は `870`。
+- 全 870 件を一括 entry 化すると generated edits / register table lines が大幅増加し、wrong prologue 登録やビルド時間増大のリスクが高い。
+- 代わりに、runtime confirmed blocker と同一 block / 同一 dispatch lineage の small batch が有効かを測る。
+- 実施例: `0x239e50` blocker の同一 block `0x239440-0x23a860` 内で region ranker が出した `0x23a780`, `0x23a810`, `0x23a1e0`, `0x23a410`, `0x23a850` の 5 件を scratch apply し、raw audit PASS。
+- 現行 `diag97_fast_239e50_run` にはこの batch を反映しない。次 build で runtime blocker 数・scheduler 到達 PC・ビルド時間差を見る。
+- 次の評価基準:
+  - `harvest candidate_count` が runtime confirmed 1 件から増えるか減るか。
+  - `last_pc` が前回より後方へ進むか。
+  - `DETERMINISTIC` が保たれるか。
+  - boot probe 4段階が PASSするか。
+  - fast build 時間が有意に増えないか。
