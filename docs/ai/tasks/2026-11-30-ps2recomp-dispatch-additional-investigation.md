@@ -1,7 +1,7 @@
 # PS2Recomp dispatch 改善の追加調査
 
-**Status**: 進行中（diag111 run実行中、FPS fast env導入）
-**Next Action**: diag111 terminal blockerを確認し、次 runnerは fast env。
+**Status**: 進行中（diag112 fast run実行中、FPS成果反映保留）
+**Next Action**: diag112 terminal blocker確認。FPS成果は非支障ゲートまで反映しない。
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-additional-investigation.md

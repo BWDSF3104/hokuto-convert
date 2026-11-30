@@ -2,8 +2,9 @@
 
 **Date**: 2026-11-30
 **Instruction source**: ユーザー指示「速度比較よりも早急なFPS向上が急務。これが直らないとクラッシュ調査側のランナー実行時間がこの先長すぎてサイクル効率がどんどん低下する」
-**Status**: Accepted
+**Status**: Accepted (partially gated)
 **Refines**: `docs/ai/decisions/2026-11-30-remote-114-fps-local-crash-parallel-mapping.md`
+**Gated by**: `docs/ai/decisions/2026-11-30-fps-result-crash-analysis-nonimpedance-gate.md`
 
 ## Decision
 FPS向上は単なる速度比較ではなく、クラッシュcandidate loopの実行時間短縮に直結する優先事項として扱う。次の candidate runner は既定で診断負荷を削る fast env を使う。

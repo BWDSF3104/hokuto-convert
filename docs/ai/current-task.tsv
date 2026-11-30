@@ -1,11 +1,11 @@
 task_file	status	next_action
-docs/ai/tasks/2026-11-26-hokuto-research-phase.md	進行中（FPS向上優先度緊急、diag111 run実行中）	candidate loop wall time短縮をFPS urgent workとして継続。
+docs/ai/tasks/2026-11-26-hokuto-research-phase.md	進行中（diag112 fast run実行中、FPS成果反映は保留）	dispatch fast runnerとFPS safety gateを並行。支障候補は記録のみ。
 docs/ai/tasks/2026-11-26-r003-elf-analysis.md	進行中（R004 dynamic candidate loop側でdynamic entry供給の観測を継続。r003単独の静的解決は保留）	R004 candidate evidenceへ反映。r003静的解決が必要になった時点でのみ再開。
-docs/ai/tasks/2026-11-26-r004-instruction-coverage.md	進行中（diag111 run実行中、candidate loop fast env既定化）	diag111 harvest/state compare/evidence。次 runnerから fast env。
+docs/ai/tasks/2026-11-26-r004-instruction-coverage.md	進行中（diag112 fast run実行中、candidate chain 0x1ff1a0 apply）	diag112 harvest/state compare/evidence。GS Step2成果は dispatch main tree反映保留。
 docs/ai/tasks/2026-11-26-ghidra-ee-analysis-env.md	進行中（Ghidra環境確立済み。現行R004ではGhidra候補は証拠overlay扱いで直接applyしない）	恒久再評価条件を満たすときのみ導入/解析を再開。
 docs/ai/tasks/2026-11-27-r010-heap-dlmalloc-ghidra.md	進行中（R010 heap blockerはrun91/diag104で解消。案B相当0x2000000採用、残は正式採用判断）	diag104以降のheap-callback-summary最終marginを恒久観測表へ転記し、正式採用判断をdocsへ反映。
 docs/ai/tasks/2026-11-28-hokuto-audit-remediation.md	進行中（監査是正のR010/monitoring項目は反映済み。R004 dispatch改善とFPS窓は個別タスクで継続）	R004 candidate evidenceとFPS窓が揃った時点で監査項目の残反映/完了判定をレビュー。
-docs/ai/tasks/2026-11-29-hokuto-research-shiteki.md	進行中（FPS向上を candidate loop短縮の急務へ昇格、diag111 run実行中）	diag111 run後は fast envで dispatch runner継続。FPS側は pure control runまたは remote baseline評価を並行。
-docs/ai/tasks/2026-11-30-parallel-crash-safe-investigation.md	進行中（diag111 run実行中、FPS fast env導入）	dispatch fast runとFPS control/remote評価を並行。
-docs/ai/tasks/2026-11-30-ps2recomp-dispatch-resolution-improvement.md	進行中（diag111 run実行中、fast candidate runner既定化）	diag111完了後は next runnerを fast envで開始。
-docs/ai/tasks/2026-11-30-ps2recomp-dispatch-additional-investigation.md	進行中（diag111 run実行中、FPS fast env導入）	diag111 terminal blockerを確認し、次 runnerは fast env。
+docs/ai/tasks/2026-11-29-hokuto-research-shiteki.md	進行中（diag112 fast run実行中、FPS成果のクラッシュ反映は保留）	diag112 fast run wall timeとnext candidate evidence回収。FPS Step2成果は nonimpedance gate通過までmain tree反映禁止。
+docs/ai/tasks/2026-11-30-parallel-crash-safe-investigation.md	進行中（diag112 fast run実行中、FPS成果のクラッシュ反映保留）	dispatch fast evidenceとFPS safety gate準備を並行。支障候補はbacklog保留のみ。
+docs/ai/tasks/2026-11-30-ps2recomp-dispatch-resolution-improvement.md	進行中（diag112 fast run実行中、FPS成果反映は保留）	diag112完了後に candidate evidence回収。GS Step2成果はdispatch main treeへ混入禁止。
+docs/ai/tasks/2026-11-30-ps2recomp-dispatch-additional-investigation.md	進行中（diag112 fast run実行中、FPS成果反映保留）	diag112 terminal blocker確認。FPS成果は非支障ゲートまで反映しない。

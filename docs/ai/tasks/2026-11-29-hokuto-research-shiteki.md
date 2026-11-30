@@ -1,5 +1,5 @@
-**Status**: 進行中（FPS向上を candidate loop短縮の急務へ昇格、diag111 run実行中）
-**Next Action**: diag111 run後は fast envで dispatch runner継続。FPS側は pure control runまたは remote baseline評価を並行。
+**Status**: 進行中（diag112 fast run実行中、FPS成果のクラッシュ反映は保留）
+**Next Action**: diag112 fast run wall timeとnext candidate evidence回収。FPS Step2成果は nonimpedance gate通過までmain tree反映禁止。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
@@ -1376,3 +1376,11 @@ R011
 - 2026-11-30 00:50 JST: ユーザー指示「速度比較よりも早急なFPS向上が急務」。FPS向上は candidate runner wall time短縮に直結する優先事項。恒久: `docs/ai/decisions/2026-11-30-candidate-runner-fast-env-and-fps-priority.md`。
 - 即時反映: AGENTS.mdのcandidate runner既定envをfast envへ変更。`PS2X_PERF_LOG` / `PS2X_GS_STATS` を既定でunsetし、`PS2X_R004_DIAG_STOP=1` / `PS2X_STATE_HASH=100` / `PS2X_GUEST_HEAP_GUARD=0` / `PS2X_SCHED_DETERMINISTIC=1` のみ。full diagnostic runは個別解析用へ分離。
 - 次action: `diag111` run完了後は next dispatch runnerをfast envで実行。FPS側は dispatch runner非占有中に pure FPS control runまたはremote FPS baseline完了評価を進める。
+- `diag111_fast_1ff3d0_run` 完了: notify `exit:0` @ `00:55:47` / elapsed `16分15秒` / log `1,111,017` bytes @ `00:55:47` / final `last_pc=0x1ff1a0`, `RA=0x28112c`。heap stable。
+- diag110 vs diag111 state compare: `DETERMINISTIC`, common vblank `100..13700`, `fields_first_diff={}`。terminal blockerは `0x1ff3d0` から `0x1ff1a0` へ進行。
+- diag111 candidate `0x1ff1a0`: harvest `1`件 / evidence `classification=A`, `runtime_confirmed=True`, `static_present=True` / apply `2 generated edits, 1 register lines` / audit `PASS`。
+- diag111 FPS demo `9000-13668`: host_avg `7.1`, low `110`, high `0`, alone `87.2%`。dispatch進行だけではFPS窓改善なし。
+- `diag112_fast_1ff1a0_build` 開始: pid `14792`。次 `diag112_fast_1ff1a0_run` は fast envで wall time短縮効果を実測予定。
+- 2026-11-30 01:06 JST: ユーザー指示「fps調査側の成果をクラッシュ調査側に反映する場合、クラッシュ調査の解析に支障が出るものはまだ実施しないでください。その場合は保留バックログとして記録だけ」。恒久ゲート: `docs/ai/decisions/2026-11-30-fps-result-crash-analysis-nonimpedance-gate.md`。
+- 反映: GS Step2 bounds-based batchingは `NON_DETERMINISTIC` と `flush_transfer` 多発のため保留バックログ。main dispatch treeへGS成果を入れない。fast candidate runnerは heap診断 `PS2X_CALLBACK_STACK_DIAG=1` を保持し、PERF/GSStatsのみ削る安全側へ修正。
+- `diag112_fast_1ff1a0_build` 完了: notify `exit:0` @ `01:01:51` / log `2,672` bytes @ `01:01:47` / exe `56,513,536` bytes @ `01:01:46`。`diag112_fast_1ff1a0_run` 開始: pid `16488` (fast heap diag keep, no PERF/GSStats)。

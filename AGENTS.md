@@ -94,8 +94,8 @@ PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉�
 # fast candidate build
 pwsh -NoProfile -File "S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build.ps1" start <slug>_build -Command "cmake --build scratch/build/PS2Recomp --config Release --target ps2EntryRunner" -Workdir "S:\Documents\Kilo_Commons\HokutoConvert" -OutputDir scratch
 
-# candidate runner (fast default: candidate loop用。PERF/GSStats/log負荷を削る)
-pwsh -NoProfile -File "S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build.ps1" start <slug>_run -Command '$env:PS2X_R004_DIAG_STOP=1; $env:PS2X_STATE_HASH=100; $env:PS2X_GUEST_HEAP_GUARD=0; $env:PS2X_SCHED_DETERMINISTIC=1; & "scratch/build/PS2Recomp/ps2xRuntime/Release/ps2EntryRunner.exe" "scratch/extracted/SLPM_666.60"' -Workdir "S:\Documents\Kilo_Commons\HokutoConvert" -OutputDir scratch
+# candidate runner (fast default: candidate loop用。PERF/GSStats/log負荷を削り、heap診断は保持)
+pwsh -NoProfile -File "S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build.ps1" start <slug>_run -Command '$env:PS2X_CALLBACK_STACK_DIAG=1; $env:PS2X_R004_DIAG_STOP=1; $env:PS2X_STATE_HASH=100; $env:PS2X_GUEST_HEAP_GUARD=0; $env:PS2X_SCHED_DETERMINISTIC=1; & "scratch/build/PS2Recomp/ps2xRuntime/Release/ps2EntryRunner.exe" "scratch/extracted/SLPM_666.60"' -Workdir "S:\Documents\Kilo_Commons\HokutoConvert" -OutputDir scratch
 
 # full diagnostic candidate runner (FPS/GS原因解析・heap再検査が必要なときだけ)
 pwsh -NoProfile -File "S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build.ps1" start <slug>_full_diag_run -Command '$env:PS2X_CALLBACK_STACK_DIAG=1; $env:PS2X_PERF_LOG=1; $env:PS2X_GS_STATS=1; $env:PS2X_R004_DIAG_STOP=1; $env:PS2X_STATE_HASH=100; $env:PS2X_GUEST_HEAP_GUARD=0; $env:PS2X_SCHED_DETERMINISTIC=1; & "scratch/build/PS2Recomp/ps2xRuntime/Release/ps2EntryRunner.exe" "scratch/extracted/SLPM_666.60"' -Workdir "S:\Documents\Kilo_Commons\HokutoConvert" -OutputDir scratch
@@ -162,6 +162,7 @@ python tools/analysis/agents_pointer_check.py
 | FPS改善調査は external review v3 と分離 sourceで実施。GS診断/本命GS変更は `scratch/vendor_fps` に限定し、クラッシュ側 `scratch/vendor` へ混入させない | `docs/ai/decisions/2026-11-30-fps-source-separation-external-review-v3.md` |
 | 114 remoteはビルドに時間のかかるFPS調査側、localはクラッシュ調査側として扱う | `docs/ai/decisions/2026-11-30-remote-114-fps-local-crash-parallel-mapping.md` |
 | FPS向上はcandidate loop実行時間短縮の急務。candidate runnerは既定でfast envを使い、PERF/GSStats/full diagは個別解析用に分ける | `docs/ai/decisions/2026-11-30-candidate-runner-fast-env-and-fps-priority.md` |
+| FPS調査側の成果をクラッシュ調査側へ反映するとき、クラッシュ解析に支障が出るものは実施せず保留バックログへ記録する | `docs/ai/decisions/2026-11-30-fps-result-crash-analysis-nonimpedance-gate.md` |
 | wakeup polling は完了通知優先、統合 insurance 1 本へ最小化し、完了確認後に解除 | `docs/ai/decisions/2026-11-30-wakeup-notification-first.md` |
 
 ## 静的解析環境 Ghidra / PS2 Emotion Engine（本プロジェクト固有）

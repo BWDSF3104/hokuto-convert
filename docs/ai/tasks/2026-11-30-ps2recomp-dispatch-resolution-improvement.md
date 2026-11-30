@@ -1,10 +1,10 @@
-**Status**: 進行中（diag111 run実行中、fast candidate runner既定化）
+**Status**: 進行中（diag112 fast run実行中、FPS成果反映は保留）
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-resolution-improvement.md
 **Received**: 2026-11-30
 
-**Next Action**: diag111完了後は next runnerを fast envで開始。
+**Next Action**: diag112完了後に candidate evidence回収。GS Step2成果はdispatch main treeへ混入禁止。
 
 新規調査：PS2Recompのdispatch解決方式の改善可能性
 

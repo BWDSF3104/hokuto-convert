@@ -1,8 +1,8 @@
 # 調査フェーズ R001〜R010 実施と実装方式選定
 
-**Status**: 進行中（FPS向上優先度緊急、diag111 run実行中）
+**Status**: 進行中（diag112 fast run実行中、FPS成果反映は保留）
 **Date**: 2026-11-26
-**Next Action**: candidate loop wall time短縮をFPS urgent workとして継続。
+**Next Action**: dispatch fast runnerとFPS safety gateを並行。支障候補は記録のみ。
 
 ## 意図 / 背景
 

@@ -1,5 +1,5 @@
-**Status**: 進行中（diag111 run実行中、FPS fast env導入）
-**Next Action**: dispatch fast runとFPS control/remote評価を並行。
+**Status**: 進行中（diag112 fast run実行中、FPS成果のクラッシュ反映保留）
+**Next Action**: dispatch fast evidenceとFPS safety gate準備を並行。支障候補はbacklog保留のみ。
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-parallel-crash-safe-investigation.md
