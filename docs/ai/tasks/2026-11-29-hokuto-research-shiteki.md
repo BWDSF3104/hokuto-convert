@@ -1,5 +1,5 @@
-**Status**: 進行中（diag95_fast_1f8570_run 完了・DETERMINISTIC、candidate 0x246570 適用 PASS、diag96_fast_246570_build 実行中）
-**Next Action**: diag96 build 完了後に boot probe 4段階、diag96 runner 実行、harvest / diag95 vs diag96 state compare / evidence annotator / region ranker で次 candidate を評価。remote relay_run_fps_2 は別枠監視。
+**Status**: 進行中（diag95 candidate 0x246570 適用 PASS、diag96_fast_246570_run 実行中、remote relay_run_fps_2 実行中）
+**Next Action**: diag96 runner 完了後に harvest / diag95 vs diag96 state compare / evidence annotator / region ranker で次 candidate を評価。remote relay_run_fps_2 は tracked process 完了通知後に run.log / artifacts を確認。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md

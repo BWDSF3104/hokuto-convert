@@ -1,10 +1,10 @@
-**Status**: 進行中（diag95 candidate 0x246570 が runtime_confirmed/static_present の A 候補として有効。次は scratch analyzer 差分検証と dispatch 表診断）
+**Status**: 進行中（diag95 candidate 0x246570 の caller jalr evidence と region ranker を記録。次 scratch analyzer 差分検証は未実施）
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-resolution-improvement.md
 **Received**: 2026-11-30
 
-**Next Action**: diag96 実行中に scratch analyzer 再実行差分検証、Ghidra map overlap、dispatch 表診断の安全な実装可否を評価する。mainline vendor 更新は行わない。
+**Next Action**: diag96 runner evidence を待ちつつ、Ghidra map scratch recompile の安全な実施条件と handler table 診断強化案を評価する。
 
 新規調査：PS2Recompのdispatch解決方式の改善可能性
 
@@ -340,6 +340,16 @@ runtime field:
 
 ```text
 [EeScheduler:missing-target] thread=1 entry=0x100008 pc=0x246570 branch_pc=0x135814 ra=0x13581c
+```
+
+caller 側 generated code:
+
+```text
+label_135814: // 0x135814: jalr $v0
+...
+jumpTarget = GPR_U32(ctx, 2)
+SET_GPR_U32(ctx, 31, 0x13581Cu)
+dispatchGuestBranch(..., jumpTarget, 0x135814u, 0x13581Cu, IndirectCall, "JALR")
 ```
 
 評価:
