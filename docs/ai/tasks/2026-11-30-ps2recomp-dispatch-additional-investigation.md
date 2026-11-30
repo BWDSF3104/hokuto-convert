@@ -1,7 +1,7 @@
 # PS2Recomp dispatch 改善の追加調査
 
-**Status**: 進行中（dispatch diag109 run実行中、FPS build linker実行中、remote diag105 building）
-**Next Action**: diag109 run terminal blockerとcandidate evidence回収。remote diag105 building結果も並行回収。
+**Status**: 進行中（diag109 terminal 0x1fc4c0、diag110 build並行、FPS build linker継続）
+**Next Action**: diag110 runで terminal blocker進行を確認。remote diag105 building結果も並行回収。
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-additional-investigation.md

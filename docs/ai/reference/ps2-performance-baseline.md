@@ -767,3 +767,13 @@ remote FPS:
 - Interpretation: remote profile内では candidate反映により terminal blockerが `0x1ff5a0` -> `0x239300` へ進み、stateもremote内では deterministic。しかし remote FPS窓は diag102 `host_avg 8.8` から `9.0` の微小差で、本命改善とは判定しない。GS `alone` 支配は remoteでも維持されている。
 - 114/localマッピング: 114 remoteはビルドに時間のかかるFPS調査側、localはクラッシュ調査側として使う。恒久: `docs/ai/decisions/2026-11-30-remote-114-fps-local-crash-parallel-mapping.md`。
 - `relay_run_fps_diag105` は current scratch/vendor candidate chainを反映しているが、remote側の主用途はFPS baselineとして扱う。dispatch candidate primary進行は local `diag109_fast_24d210_build` / `diag109_fast_24d210_run` で行う。
+
+## 31. local diag109 runとdispatch進行
+
+- `diag109_fast_24d210_run`: `exit:0` / elapsed `16分5秒` / log `1,107,164` bytes @ `00:01:37`。
+- final blocker: `last_pc=0x1fc4c0`, `RA=0x280dd4`, `branch_pc=0x280dcc`。
+- heap summary stable: `heapBase=0x39b100`, `heapEnd=0x1fcb180`, `heapLimit=0x2000000`, `callbackTop=0x1fd8000`, `allocFailCount=0`, `guardHits=0`。
+- state compare: diag108 vs diag109 `DETERMINISTIC`, common vblank `100..13600`, `fields_first_diff={}`。terminal blockerは `0x24d210` -> `0x1fc4c0`。
+- candidate `0x1fc4c0`: harvest `1`件 / evidence `classification=A`, `runtime_confirmed=True`, `static_present=True` / apply `2 generated edits, 1 register lines` / audit `PASS`。register: `g_ps2RecompiledFunctionTable[258350] = sub_001FAFF0_0x1faff0; // 0x1fc4c0`。
+- FPS demo `9000-13668`: host_avg `7.5`, perf_samples `96`, low `94`, high `0`, alone `87.3%`。dispatch candidate進行だけではFPS窓改善なし。
+- 並行状態: `diag_fps_step2_off_build` は linker継続中で notifyなし。dispatch側は `diag110_fast_1fc4c0_build` を開始した。

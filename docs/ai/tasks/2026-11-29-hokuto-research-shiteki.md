@@ -1,5 +1,5 @@
-**Status**: 進行中（dispatch diag109 run実行中、FPS build linker実行中、docs重複/矛盾監査完了）
-**Next Action**: FPS build完了後に local FPS runner開始。dispatch diag109 run完了後に harvest/evidence/state compare。
+**Status**: 進行中（diag109完了/0x1fc4c0 apply済み、diag110 build並行、FPS build linker継続）
+**Next Action**: diag110 build完了後に dispatch runner開始準備。FPS build完了後に local FPS runner開始。remote diag105確認も並行。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
@@ -1354,3 +1354,8 @@ R011
 - 2026-11-30 23:47 JST: ユーザー確認「114側はビルドに時間のかかるfps調査用、ローカルでクラッシュ調査の並行」。恒久マッピング: `docs/ai/decisions/2026-11-30-remote-114-fps-local-crash-parallel-mapping.md`。
 - 修正反映: local crash runner `diag109_fast_24d210_run` pid `2164` 開始。remote `relay_run_fps_diag105` は remote FPS baselineとして扱い、dispatch candidate primary進行は local側で行う。remote GS Step2評価は local FPS variant確認後に `scratch/vendor_fps` をremote分離同期して行う。
 - 2026-11-30 23:57 JST: 過去指示の重複/矛盾監査。`2026-11-30-crash-and-fps-parallel-operation.md` は `2026-11-30-parallel-crash-fps-relay.md` の重複として superseded 表示。`performance-investigation-permission-phase.md` と `runner-wait-perf-prep.md` の新規 perf build tree禁止は `fps-source-separation-external-review-v3.md` で分離条件付きに superseded 表示。`candidate-build-dual-track.md` の FPS低優先は「停止しない並行」へ refined 表示。AGENTS.md のユーザー指示表とR004運用へ正典ポインタ追加。
+- `diag109_fast_24d210_run` 完了: notify `exit:0` @ `00:01:37` / log `1,107,164` bytes @ `00:01:37` / final `last_pc=0x1fc4c0`, `RA=0x280dd4`。heap summary stable。
+- diag108 vs diag109 state compare: `DETERMINISTIC`, common vblank `100..13600`, `fields_first_diff={}`。terminal blockerは `0x24d210` から `0x1fc4c0` へ進行。
+- diag109 candidate `0x1fc4c0`: harvest `1`件 / evidence `classification=A`, `runtime_confirmed=True`, `static_present=True` / apply `2 generated edits, 1 register lines` / audit `PASS`。register line `g_ps2RecompiledFunctionTable[258350] = sub_001FAFF0_0x1faff0; // 0x1fc4c0`。
+- diag109 FPS demo `9000-13668`: host_avg `7.5`, perf_samples `96`, low `94`, high `0`, alone `87.3%`。dispatch進行だけではFPS窓改善なし。
+- `diag110_fast_1fc4c0_build` 開始: pid `15252`。FPS build `diag_fps_step2_off_build` は `link` 継続中で notifyなし。

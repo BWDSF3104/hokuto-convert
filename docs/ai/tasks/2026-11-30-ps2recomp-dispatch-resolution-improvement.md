@@ -1,10 +1,10 @@
-**Status**: 進行中（dispatch diag109 run実行中、FPS build linker実行中、remote diag105 building）
+**Status**: 進行中（diag109 run完了、candidate 0x1fc4c0 apply、diag110 build並行）
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-resolution-improvement.md
 **Received**: 2026-11-30
 
-**Next Action**: diag109_fast_24d210 run harvest/evidence/state compare。FPS sideは並行でbuild/run準備。
+**Next Action**: diag110 build完了確認後に diag110 run開始準備。remote diag105完了確認も並行。
 
 新規調査：PS2Recompのdispatch解決方式の改善可能性
 
