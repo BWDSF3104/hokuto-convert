@@ -1,5 +1,5 @@
-**Status**: 進行中（diag99完了・candidate 0x1ffb70 apply PASS、diag100_fast_1ffb70_build 実行中、diag99 remote building）
-**Next Action**: diag100 build/probe/run完了確認後に harvest/state compare/evidenceで次candidate評価。diag99 remote FPS baselineも回収。
+**Status**: 進行中（diag100 build/probe PASS、diag100_fast_1ffb70_run 実行中、diag99 remote building）
+**Next Action**: diag100 runner完了確認後に harvest / diag99 vs diag100 state compare / evidence annotator / FPS parse。remote diag99完了も回収。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
@@ -1238,4 +1238,5 @@ R011
 - diag99 harvest: `0x001FFB70` 1件 / `REGISTER_BLOCK_ENTRY` / `runtime_confirmed=True` / `static_present=True` / `ghidra_present=False`。apply / audit PASS: generated part_008 2 edits, register line `g_ps2RecompiledFunctionTable[261850] = sub_001FAFF0_0x1faff0; // 0x1ffb70`。
 - `label_1ffb70` 直接 `jal` 先 `0x122cd0`, `0x205c90`, `0x1cfbe0` はすべて register 済み。
 - `diag99_fast_1ffbc0_run` FPS parse: demo `9000-13600` perf_samples `108`, host_avg `6.6`, low `108`, high `0`, alone `87.9`, upload `7.3`, transfer `2.3`, untracked/s `9.34`, prims/batch `187.1`。diag98 demo `8.7` より local 低 FPS は低下したが、machine load / deeper scene variation 可能性あり。remote diag99 baselineで比較する。
-- `diag100_fast_1ffb70_build` 実行開始: pid `1028` / log `scratch/diag100_fast_1ffb70_build.log`。
+- `diag100_fast_1ffb70_build` 完了: notify `exit:0` @ `16:55:34` / elapsed `1分20秒` / build log `2,672` bytes @ `16:55:33` / exe `56,509,952` bytes @ `16:55:32`。boot phases 4段階 all `exit=0`。
+- `diag100_fast_1ffb70_run` 実行開始: pid `13760` / log `scratch/diag100_fast_1ffb70_run.log`。

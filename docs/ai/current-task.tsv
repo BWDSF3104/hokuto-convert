@@ -5,7 +5,7 @@ docs/ai/tasks/2026-11-26-r004-instruction-coverage.md	進行中（0x23f6f0 run10
 docs/ai/tasks/2026-11-26-ghidra-ee-analysis-env.md	進行中	導入と headless 解析は完了。残検証: (1) Ghidra が分割した 1,606 関数境界と PS2Recomp の連続区間のどちらが正しいかの命令列照合、(2) MMI / VU0 マクロのデコンパイル意味論の正誤確認、(3) ghidraRun.cmd による GUI 実起動の確認。MCP は見送り（判断記録済み）
 docs/ai/tasks/2026-11-27-r010-heap-dlmalloc-ghidra.md	進行中（案B副作用レビュー・run40/run42 heap成功とmargin実測・正式採用未決定）	次: Phase06/GGPO確保量を実測するためheap使用量/callback top/alloc-fail/guardの診断追加条件を具体化する
 docs/ai/tasks/2026-11-28-hokuto-audit-remediation.md	進行中（guard0_diag全suite 529/529 PASS、guard1_diag進行中）	guard1_diag全suite確認 → diag63 runner regression → tracked snapshot反映判断
-docs/ai/tasks/2026-11-29-hokuto-research-shiteki.md	進行中（diag99完了・candidate 0x1ffb70 apply PASS、diag100_fast_1ffb70_build 実行中、diag99 remote building）	diag100 build/probe/run完了確認後に harvest/state compare/evidenceで次candidate評価。diag99 remote FPS baselineも回収。
+docs/ai/tasks/2026-11-29-hokuto-research-shiteki.md	進行中（diag100 build/probe PASS、diag100_fast_1ffb70_run 実行中、diag99 remote building）	diag100 runner完了確認後に harvest / diag99 vs diag100 state compare / evidence annotator / FPS parse。remote diag99完了も回収。
 docs/ai/tasks/2026-11-30-parallel-crash-safe-investigation.md	進行中	diag68 build完了を保護しつつ静的報告をdocs/taskへ転記し、diagnostic commit準備をする。
-docs/ai/tasks/2026-11-30-ps2recomp-dispatch-resolution-improvement.md	進行中（diag99 FPS窓は local host_avg 6.6へ低下。dispatch進行とFPS改善は非単調）	diag100 localとdiag99 remote結果で、0x1ffb30等同一handler family batch化の可否を判定。
+docs/ai/tasks/2026-11-30-ps2recomp-dispatch-resolution-improvement.md	進行中（diag100 run実行中。0x1ffb70反映後のscheduler進行を確認中）	diag100 final PCとFPS窓を確認し、0x1ffb30等同一handler family batch化の可否を判定。
 docs/ai/tasks/2026-11-30-ps2recomp-dispatch-additional-investigation.md	進行中（entry網羅全870は一括せず、block local small batchをscratchで実測中）	diag98 run evidenceでstatic batchの解消/増加/過剰を判定し、次block local batch方針を文書化。

@@ -1,10 +1,10 @@
-**Status**: 進行中（diag99 FPS窓は local host_avg 6.6へ低下。dispatch進行とFPS改善は非単調）
+**Status**: 進行中（diag100 run実行中。0x1ffb70反映後のscheduler進行を確認中）
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-resolution-improvement.md
 **Received**: 2026-11-30
 
-**Next Action**: diag100 localとdiag99 remote結果で、0x1ffb30等同一handler family batch化の可否を判定。
+**Next Action**: diag100 final PCとFPS窓を確認し、0x1ffb30等同一handler family batch化の可否を判定。
 
 新規調査：PS2Recompのdispatch解決方式の改善可能性
 
