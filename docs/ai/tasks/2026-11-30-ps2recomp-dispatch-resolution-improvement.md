@@ -194,6 +194,41 @@ candidate_no_case_label_in_ghidra=672
 3. 検証候補: scratch recompile で `ghidra_output` に Ghidra CSV を指定し、`entry_points` や `[jump_tables]` を増やした生成物を作る。比較基準は関数数、decode failure、unhandled instruction 数、unresolved JR/JALR warning、生成行数、ビルド時間、boot probe、full runner の次 blocker。mainline vendor 更新は判断後。
 4. 長期: PCSX2 風の dynamic JIT ではなく、static 再コンパイルで generated entry を増やす方向を優先する。runtime dynamic compile は guest state 保存・決定論性・ロールバックへの影響が大きく、Phase 08 前に本格導入しない。
 
+### 5A. handler candidate 分類（追加実測）
+
+実行:
+```text
+python docs/ai/tmp/r004_handler_candidate_classification_20261130.py
+```
+
+出力: `scratch/r004_handler_candidate_classification_20261130.txt`
+
+結果:
+```text
+runtime_handler_addrs=11
+runtime_handler_unregistered_nonzero: 0xAB1A0C, 0x19AA344, 0x19AA350, plus 0x0 sentinel
+static candidates case/label unregistered: 37
+static candidate case/label overlap with Ghidra starts: 0
+static candidate inside 0x1e0000..0x1f2000 with Ghidra only: 0x1e0eb0, 0x1e0fb0, 0x1e1130, 0x1e1160
+```
+
+静的 filtered candidate file:
+```text
+scratch/r004_candidates_static_pointer_case_label_20261130.txt
+count=37
+```
+
+Dry-run apply:
+```text
+planned new table lines = 37
+planned generated edits = 0
+```
+
+所見:
+- 37 件は generated code に `case` / `label` が存在するのに dense table register が欠けている候補。登録だけなら wrapper の switch へ到達させる候補。
+- ただし実行観測はない。runtime handler field の non-zero 値は object/data 領域 pointer を拾っており、dispatch candidate とは別物。
+- 次行動では runtime blocker 前進または handler table evidence がある subset だけ apply する。37 件の一括 apply は保留する。
+
 ### 6. 次の実証予定（未実施）
 
 - Ghidra CSV を `ghidra_output` にした scratch recompile を remote build で実施し、生成物差分を測る。ただし `runner_sources` の現行 candidate patch と混同しないため、出力先は別 scratch にする。
