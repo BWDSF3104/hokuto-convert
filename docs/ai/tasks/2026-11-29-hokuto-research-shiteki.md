@@ -1,5 +1,5 @@
-**Status**: 進行中（diag106 build実行中、remote diag102 building）
-**Next Action**: diag106 build完了確認後に run開始/完了回収。remote diag102完了確認も継続。
+**Status**: 進行中（diag106 run実行中、remote diag102 building）
+**Next Action**: diag106 runner完了確認後に harvest/state compare/evidence/FPS parse。remote diag102完了確認も継続。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
@@ -1310,4 +1310,7 @@ R011
   - apply `2 generated edits, 1 register lines`, audit `PASS`。
   - register: `g_ps2RecompiledFunctionTable[261414] = sub_001FAFF0_0x1faff0; // 0x1ff4a0`。
   - direct callees `0x122cd0`, `0x20d340`, `0x20d260`, `0x20cdd0`, `0x28eb00`, `0x20cdc0`, `0x1b6010` は登録済み。
-- diag106 local build 開始: `diag106_fast_1ff4a0_build` pid `13692`。remote `relay_run_fps_diag102` は `19:10` 時点でまだ `building`。
+- diag106 local build/run:
+  - `diag106_fast_1ff4a0_build`: notify `exit:0` @ `19:14:27` / log `2,672` bytes @ `19:14:20` / exe `56,511,488` bytes @ `19:14:19`。
+  - `diag106_fast_1ff4a0_run`: pid `8944` / log `scratch/diag106_fast_1ff4a0_run.log`。
+  - remote `relay_run_fps_diag102` は `19:10` 時点でまだ `building`。

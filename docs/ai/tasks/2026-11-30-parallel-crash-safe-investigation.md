@@ -1,4 +1,4 @@
-**Status**: 進行中（diag106 local build実行中、remote diag102 building）
+**Status**: 進行中（diag106 local run実行中、remote diag102 building）
 **Next Action**: diag106 evidenceとremote diag102 FPS baselineを回収し、remote/local profile分離を維持。
 **Date**: 2026-11-30
 **Origin**: remote received

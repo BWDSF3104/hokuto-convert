@@ -1,4 +1,4 @@
-**Status**: 進行中（diag105完了 candidate 0x1ff4a0 apply、diag106 build実行中）
+**Status**: 進行中（diag105完了 candidate 0x1ff4a0 apply、diag106 run実行中）
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-resolution-improvement.md
