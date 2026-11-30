@@ -21,6 +21,8 @@ TRACKED_BATCH_RE = re.compile(r"\[gsstats\] batches.*?tracked/s=([0-9.]+)")
 UNTRACKED_BATCH_RE = re.compile(r"\[gsstats\] batches.*?untracked/s=([0-9.]+)")
 PRIMS_BATCH_RE = re.compile(r"\[gsstats\] batches.*?prims/batch=([0-9.]+)")
 BOXPX_BATCH_RE = re.compile(r"boxpx/batch=([0-9.]+)")
+FLUSH_HEADER_RE = re.compile(r"\[gsstats\] flushes/s(.+)")
+FLUSH_KV_RE = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)=([0-9.]+)")
 
 
 def parse_range(value):
@@ -50,6 +52,7 @@ def new_bucket():
         "clear": [],
         "submit_other": [],
         "other": [],
+        "flushes": {},
     }
 
 
@@ -83,11 +86,14 @@ def summarize(bucket, high_fps):
         "clear_avg": statistics.fmean(bucket["clear"]) if bucket["clear"] else 0.0,
         "submit_other_avg": statistics.fmean(bucket["submit_other"]) if bucket["submit_other"] else 0.0,
         "other_avg": statistics.fmean(bucket["other"]) if bucket["other"] else 0.0,
+        "flush_avg": {key: statistics.fmean(values) if values else 0.0 for key, values in bucket["flushes"].items()},
     }
     return out
 
 
 def format_summary(name, s):
+    flush_items = sorted(s.get("flush_avg", {}).items(), key=lambda item: item[1], reverse=True)
+    flush_string = " " + " ".join(f"flush_{key}={value:.1f}" for key, value in flush_items) if flush_items else ""
     return (
         f"{name}: perf_samples={s['perf_samples']} "
         f"guest_avg={s['guest_avg']:.1f} host_avg={s['host_avg']:.1f} "
@@ -100,7 +106,7 @@ def format_summary(name, s):
         f"clut={s['clut_avg']:.1f} capture={s['capture_avg']:.1f} clear={s['clear_avg']:.1f} "
         f"submit_other={s['submit_other_avg']:.1f} other={s['other_avg']:.1f} "
         f"tracked={s['tracked_avg']:.2f} untracked={s['untracked_avg']:.2f} prims={s['prims_avg']:.1f} "
-        f"boxpx={s['boxpx_avg']:.1f}"
+        f"boxpx={s['boxpx_avg']:.1f}{flush_string}"
     )
 
 
@@ -111,6 +117,16 @@ def append_match(rx, line, buckets, key):
     value = float(m.group(1))
     for bucket in buckets:
         bucket[key].append(value)
+
+
+def append_flush(line, buckets):
+    header = FLUSH_HEADER_RE.search(line)
+    if not header:
+        return
+    for key, value in FLUSH_KV_RE.findall(header.group(1)):
+        number = float(value)
+        for bucket in buckets:
+            bucket["flushes"].setdefault(key, []).append(number)
 
 
 def main():
@@ -193,6 +209,7 @@ def main():
                 append_match(UNTRACKED_BATCH_RE, line, buckets, "untracked")
                 append_match(PRIMS_BATCH_RE, line, buckets, "prims")
                 append_match(BOXPX_BATCH_RE, line, buckets, "boxpx")
+                append_flush(line, buckets)
 
     lines = [
         f"log={log_path}",
