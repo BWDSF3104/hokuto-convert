@@ -189,6 +189,11 @@ diag84 実測では、diag83 batch の新規 apply 3 件 (`0x1fe030` / `0x1fdfb0
 - state compare `diag115_fast_1f8490_run` vs `diag116_fast_review_batch_run`: `DETERMINISTIC`, common vblank `100..13700`, `fields_first_diff={}`。Review HIGH batch は sampled stateを崩さず terminal blockerを `0x1f8450` から `0x1f8c40` へ進行させた。wall timeは `diag115` の `18分16秒` から `13分11秒` へ短縮。
 - next candidate `0x1f8c40`: harvest `REGISTER_BLOCK_ENTRY` 1件、evidence `classification=A`, `runtime_confirmed=True`, `static_present=True`, `ghidra_present=False`。apply `2 generated edits, 1 register line`、post-audit PASS。register `g_ps2RecompiledFunctionTable[254734] = sub_001F8B30_0x1f8b30; // 0x1f8c40`; generated `case 0x1f8c40u` / `label_1f8c40` / `0x1f8c40: jr $ra`。
 - 個別 hit 確認: batch 内全候補の個別 hit は runtime log に出ていない。この batch の実行確認は「terminal blocker が前進し state divergence なし」レベルにとどめる。次は `diag117_fast_1f8c40_build/run` で terminal blocker 解消率と候補 evidence を回収する。
+- `diag117_fast_1f8c40_build` 完了: `exit:0` / elapsed `1分28秒` / exe `57,104,896` bytes @ `2026-12-01 03:36:35`。
+- `diag117_fast_1f8c40_run` 完了: `exit:0` / elapsed `13分13秒` / log `941,153` bytes @ `2026-12-01 03:50:43` / terminal blocker `0x1ff360` / `RA=0x280dd4` / `branch_pc=0x280dcc` / heap `allocFailCount=0` / `guardHits=0`。
+- state compare `diag116_fast_review_batch_run` vs `diag117_fast_1f8c40_run`: `DETERMINISTIC`, common vblank `100..13700`, `fields_first_diff={}`。`diag117` runは `vblank13800` hashを1件多く出力し、terminal blockerが `0x1f8c40` から `0x1ff360` へ進行した。
+- next candidate `0x1ff360`: harvest `REGISTER_BLOCK_ENTRY` 1件、evidence `classification=A`, `runtime_confirmed=True`, `static_present=True`, `ghidra_present=False`。apply `2 generated edits, 1 register line`、post-audit PASS。register `g_ps2RecompiledFunctionTable[261334] = sub_001FAFF0_0x1faff0; // 0x1ff360`; generated `case 0x1ff360u` / `label_1ff360` / `0x1ff360: jr $ra`。
+- Review HIGH batch後の candidate loopは `0x1f8c40` 単一apply後に `0x1ff360` まで進行しており、batch適用後の state divergenceは観測されていない。次は `diag118_fast_1ff360_build/run` でさらに次 blockerを回収する。
 
 ## `sub_00280D00` dispatch 静的観測
 
