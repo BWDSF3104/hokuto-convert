@@ -1,5 +1,5 @@
-**Status**: 進行中（FPS Step2初回実測完了・state分岐検出、diag111 build並行）
-**Next Action**: FPS Step2は visual/VRAM/state safety gate追加。dispatch側 diag111 build完了後に run開始。remote diag105完了確認も並行。
+**Status**: 進行中（diag111 run実行中、FPS Step2 safety gate必要、remote diag105 building）
+**Next Action**: diag111 run完了後に harvest/evidence/state compare。FPS safety gate調査は runner非占有の解析または次FPS control runで実施。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
@@ -1372,3 +1372,4 @@ R011
 - FPS variant vs diag109 state compare: `NON_DETERMINISTIC`。first diffs `parts_sched/sched` @ `100`, `parts_ram/ram` @ `200`, `ctx/eeCycle/cpu/delay/gpr128` @ `2400`, `parts_cop1` @ `13100`。GS Step2適用は guest scheduler/RAMへ影響している疑い。visual correctnessは未確認。
 - 判断: FPS variantは速度改善候補だが、guest state分岐があるため main dispatch treeへ反映不可。vendor_fps側でさらに視覚/VRAM/決定論安全性を確認する必要がある。
 - dispatch並行: candidate `0x1ff3d0` apply済み、`diag111_fast_1ff3d0_build` 開始 pid `13252`。
+- `diag111_fast_1ff3d0_build` 完了: notify `exit:0` @ `00:38:21` / log `2,672` bytes @ `00:38:16` / exe `56,513,536` bytes @ `00:38:15`。`diag111_fast_1ff3d0_run` 開始: pid `10908`。

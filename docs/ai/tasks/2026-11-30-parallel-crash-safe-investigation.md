@@ -1,5 +1,5 @@
-**Status**: 進行中（FPS Step2 state分岐検出、diag111 build並行）
-**Next Action**: FPSは safety gate側、dispatchは candidate loop側で並行。
+**Status**: 進行中（diag111 run実行中、FPS Step2 safety gate未完了）
+**Next Action**: dispatch evidence回収とFPS safety gate準備を並行。
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-parallel-crash-safe-investigation.md

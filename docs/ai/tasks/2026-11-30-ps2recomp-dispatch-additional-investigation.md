@@ -1,7 +1,7 @@
 # PS2Recomp dispatch 改善の追加調査
 
-**Status**: 進行中（diag111 build実行中、FPS Step2 local実測完了）
-**Next Action**: diag111 terminal blocker進行を確認。FPS Step2 remote評価は remote diag105 baseline完了後。
+**Status**: 進行中（diag111 run実行中、FPS Step2 local実測 state分岐）
+**Next Action**: diag111 terminal blocker進行確認。remote diag105 building結果も並行回収。
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-additional-investigation.md

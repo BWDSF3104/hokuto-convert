@@ -1,10 +1,10 @@
-**Status**: 進行中（candidate 0x1ff3d0 apply済み、diag111 build実行中）
+**Status**: 進行中（diag111 run実行中）
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-resolution-improvement.md
 **Received**: 2026-11-30
 
-**Next Action**: diag111 build完了後に diag111 run開始準備。FPS Step2 state分岐はdispatch main treeへ混入禁止。
+**Next Action**: diag111 run完了後に next candidate evidence回収。
 
 新規調査：PS2Recompのdispatch解決方式の改善可能性
 
