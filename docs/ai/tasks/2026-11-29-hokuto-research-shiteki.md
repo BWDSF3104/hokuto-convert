@@ -1,5 +1,5 @@
-**Status**: 進行中（diag102完了 candidate 0x1ff990 apply PASS、diag103 build実行中、remote diag101 building）
-**Next Action**: diag103 build/probe/run evidenceとremote diag101完了確認。
+**Status**: 進行中（diag103 build/probe PASS、diag103 run実行中、remote diag101 building）
+**Next Action**: diag103 runner完了確認後に harvest/state compare/evidence/FPS parse。remote diag101完了確認も継続。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
@@ -1268,4 +1268,5 @@ R011
 - diag102 static reviewとの整合: `0x1ff990` は `0x1ff9a0` apply後の scheduler handle probeで次候補として示唆され、diag102でruntime confirmed Aになった。
 - diag101 vs diag102 state compare: `DETERMINISTIC` / common vblank `100..13600` / `fields_first_diff={}`。
 - diag102 FPS window demo `9000-13600`: host_avg `7.5` / perf_samples `96` / guest_avg `9.3` / low `96` / high `0` / alone `88.3` / upload `7.0` / transfer `2.2` / untracked/s `10.78` / prims/batch `202.2` / boxpx `70792.9`。diag101 `7.1` から微小改善だが同一 guest状態のため host variation範囲として扱う。
-- `diag103_fast_1ff990_build` 実行開始: pid `2304` / log `scratch/diag103_fast_1ff990_build.log`。
+- `diag103_fast_1ff990_build` 完了: notify `exit:0` @ `18:07:20` / elapsed `1分9秒` / build log `2,672` bytes @ `18:07:19` / exe `56,511,488` bytes @ `18:07:19`。boot phases 4段階 all `exit=0`。
+- `diag103_fast_1ff990_run` 実行開始: pid `13472` / log `scratch/diag103_fast_1ff990_run.log`。

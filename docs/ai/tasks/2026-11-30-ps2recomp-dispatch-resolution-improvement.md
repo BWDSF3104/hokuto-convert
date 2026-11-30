@@ -1,4 +1,4 @@
-**Status**: 進行中（diag102 0x1ff990 apply PASS、diag103 build実行中、remote diag101 building）
+**Status**: 進行中（diag103 run実行中、remote diag101 building）
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-resolution-improvement.md
