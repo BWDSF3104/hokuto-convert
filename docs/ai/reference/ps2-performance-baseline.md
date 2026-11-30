@@ -700,3 +700,4 @@ remote FPS:
 - local poller: pid `13564` / log `scratch/relay_run_fps_diag104.log`
 - current scratch sync対象: candidates `0x1ff5a0`, `0x1ff4a0`, `0x1ff3e0` apply済み
 - 目的: remote profile内で local diag106 terminal `0x1ff3e0` 以降へ blockerが進行するか、demo FPS窓が変化するかを測る。remote/local direct compareではなく remote track内変化として評価する。
+- 2026-11-30 19:40 時点: remote statusは `state=queued`, `blockedBy=encoder`, `detail=waiting-gate`。`.114` 側の待ち行列 gateで保持されている。job自体は `19:39:21` に `build.log` を開始している。異常処置はしない。
