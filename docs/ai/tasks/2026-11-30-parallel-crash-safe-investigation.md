@@ -1,6 +1,6 @@
-**Status**: 進行中（diag126_fast_1fdc10_run実行中、remote FPS visual replay fps_visual_replay_diag106 running・visual崩れなし観測・FPS不足、gate部分解除）
+**Status**: 進行中（diag126_fast_1fdc10_run実行中、remote FPS visual replay完了・visual崩れなし観測・FPS不足、main tree反映は保留）
 ps_visual_replay_diag106 running、remote vendor_fps visual gate確認中）
-**Next Action**: local: diag126 run完了後のterminal blocker/heap summary回収、state compare、harvest/evidence/apply。remote: fps_visual_replay_diag106完了/run log回収とperf窓最終集計、pure speed control runとmain tree反映ゲート判定。
+**Next Action**: local: diag126 run完了後のterminal blocker/heap summary回収、state compare、harvest/evidence/apply。remote: FPS Review成果のpure speed control runとlocal main dispatch tree非支障ゲート検証。
 ps_visual_replay_diag106 status/run log/visual confirmation結果を記録し、visual safety gate判定を backlogs/referenceへ反映。
 **Date**: 2026-11-30
 **Origin**: remote received
