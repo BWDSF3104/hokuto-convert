@@ -1,4 +1,4 @@
-**Status**: 進行中（diag119完了、candidate 0x1fcc40 apply PASS、diag120 fast run実行中、remote vendor_fps run完了）
+**Status**: 進行中（diag119完了、candidate 0x1fcc40 apply PASS、diag120 fast run実行中（vblank29100通過）、remote vendor_fps run完了）
 **Next Action**: diag120 wall timeとnext candidate evidence。remote vendor_fps visual safety gate確認。
 **Date**: 2026-11-29
 **Origin**: remote received

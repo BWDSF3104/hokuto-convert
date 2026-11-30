@@ -1,6 +1,6 @@
 # 調査フェーズ R001〜R010 実施と実装方式選定
 
-**Status**: 進行中（diag119完了、candidate 0x1fcc40 apply PASS、diag120 fast run実行中、remote vendor_fps run完了 demo host_avg 13.7）
+**Status**: 進行中（diag119完了、candidate 0x1fcc40 apply PASS、diag120 fast run実行中（vblank29100通過）、remote vendor_fps run完了 demo host_avg 13.7）
 **Date**: 2026-11-26
 **Next Action**: diag120 fast runで次 terminal blocker回収。remote vendor_fps visual safety gate確認。Ghidra recompile隔離評価は次工程。
 

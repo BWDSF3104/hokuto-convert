@@ -1,4 +1,4 @@
-**Status**: 進行中（Review HIGH batch検証完了、diag119完了、candidate 0x1fcc40 apply PASS、diag120 fast run実行中）
+**Status**: 進行中（Review HIGH batch検証完了、diag119完了、candidate 0x1fcc40 apply PASS、diag120 fast run実行中（vblank29100通過））
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-resolution-improvement.md
