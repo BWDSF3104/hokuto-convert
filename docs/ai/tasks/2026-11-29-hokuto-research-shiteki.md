@@ -1,5 +1,5 @@
-**Status**: 進行中（diag118完了、candidate 0x1fd150 apply PASS、diag119 fast run実行中、remote vendor_fps run完了）
-**Next Action**: diag119 wall timeとnext candidate evidence。remote vendor_fps visual safety gate確認。
+**Status**: 進行中（diag119完了、candidate 0x1fcc40 apply PASS、diag120 build準備、remote vendor_fps run完了）
+**Next Action**: diag120 wall timeとnext candidate evidence。remote vendor_fps visual safety gate確認。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md

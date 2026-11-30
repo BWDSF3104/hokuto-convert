@@ -199,6 +199,11 @@ diag84 実測では、diag83 batch の新規 apply 3 件 (`0x1fe030` / `0x1fdfb0
 - state compare `diag117_fast_1f8c40_run` vs `diag118_fast_1ff360_run`: `DETERMINISTIC`, common vblank `100..13800`, `fields_first_diff={}`。`diag118` runは `vblank13900` hashを1件多く出力し、terminal blockerが `0x1ff360` から `0x1fd150` へ進行した。
 - next candidate `0x1fd150`: harvest `REGISTER_BLOCK_ENTRY` 1件、evidence `classification=A`, `runtime_confirmed=True`, `static_present=True`, `ghidra_present=False`。apply `2 generated edits, 1 register line`、post-audit PASS。register `g_ps2RecompiledFunctionTable[259154] = sub_001FAFF0_0x1faff0; // 0x1fd150`; generated `case 0x1fd150u` / `label_1fd150` / `0x1fd150: jr $ra`。
 - 次は `diag119_fast_1fd150_build/run` で terminal blocker進行を継続する。現状 candidate loopは `0x1ff360`, `0x1fd150` といった `sub_001FAFF0_0x1faff0` 内部 return blockを runtime evidenceで順次登録し、state divergenceなしで進行している。
+- `diag119_fast_1fd150_build` 完了: `exit:0` / elapsed `1分26秒` / exe `57,105,408` bytes @ `2026-12-01 04:13:31`。
+- `diag119_fast_1fd150_run` 完了: `exit:0` / elapsed `13分26秒` / log `942,916` bytes @ `2026-12-01 04:27:53` / terminal blocker `0x1fcc40` / `RA=0x280dd4` / `branch_pc=0x280dcc` / heap `allocFailCount=0` / `guardHits=0`。
+- state compare `diag118_fast_1ff360_run` vs `diag119_fast_1fd150_run`: `DETERMINISTIC`, common vblank `100..13900`, `fields_first_diff={}`。terminal blockerが `0x1fd150` から `0x1fcc40` へ進行した。
+- next candidate `0x1fcc40`: harvest `REGISTER_BLOCK_ENTRY` 1件、evidence `classification=A`, `runtime_confirmed=True`, `static_present=True`, `ghidra_present=False`。apply `2 generated edits, 1 register line`、post-audit PASS。register `g_ps2RecompiledFunctionTable[258830] = sub_001FAFF0_0x1faff0; // 0x1fcc40`; generated `case 0x1fcc40u` / `label_1fcc40` / `0x1fcc40: jr $ra`。
+- 次は `diag120_fast_1fcc40_build/run` で terminal blocker進行を継続する。`sub_001FAFF0_0x1faff0` 内の return block候補が複数続いており、runtime evidence中心の単一apply運用が安定している。
 
 ## `sub_00280D00` dispatch 静的観測
 
