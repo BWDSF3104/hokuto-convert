@@ -1,5 +1,5 @@
-**Status**: 進行中（diag95 candidate 0x246570 適用 PASS、diag96_fast_246570_run 実行中、remote relay_run_fps_2 実行中）
-**Next Action**: diag96 runner 完了後に harvest / diag95 vs diag96 state compare / evidence annotator / region ranker で次 candidate を評価。remote relay_run_fps_2 は tracked process 完了通知後に run.log / artifacts を確認。
+**Status**: 進行中（diag96_fast_246570_run 完了・DETERMINISTIC、candidate 0x239e50 適用 PASS、diag97_fast_239e50_build 実行中）
+**Next Action**: diag97 build 完了後に boot probe 4段階、diag97 runner 実行、harvest / diag96 vs diag97 state compare / evidence annotator / region ranker で次 candidate を評価。remote relay_run_fps_2 は exit=0 完了済み。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
@@ -1207,4 +1207,10 @@ R011
 - generated 静的観測: `label_246570` は `sub_002464A0_0x2464a0` 内。prologue 内の直接 `jal` は `func_20D090` (`0x20d090`) と `func_1F3860` (`0x1f3860`) で、両方 register line 確認済み。candidate 自体の直接 callee は未登録 blocker を増やさない。
 - region ranker: `scratch/r004_region_candidate_rank_246570.txt`。target range `0x2464A0-0x2474B0` の静的 candidate 7 件、未登録 6 件。高順位は `0x246500`, `0x247400`, `0x2472e0`, `0x246780`, `0x246870`, `0x2464f0`。runtime confirmed ではないため次 runner evidence まで一括 apply しない。
 - `diag96_fast_246570_build` 完了: status `exit:0` / log `2,672` bytes @ `15:11:29` / fast exe `56,502,784` bytes @ `15:11:28`。boot phases 4段階すべて `exit=0`。
-- `diag96_fast_246570_run` 実行中: log `scratch/diag96_fast_246570_run.log` / status `scratch/diag96_fast_246570_run.status` / insurance wakeup `wku_22b162166001YmxeC3Ms0MiUIP` @ `2026-11-30T06:43:20Z`。remote `relay_run_fps_2` は tracked process `bgp_22af18d6b001dE54vsbRkXHacs` で別枠監視。
+- `diag96_fast_246570_run` 完了: `exit:0` / elapsed `14分51秒` / log `1,093,367` bytes @ `15:28:00` / final `last_pc=0x239e50` / `RA=0x135764` / `[run] exiting loop`。完了確認後に insurance wakeup `wku_22b162166001YmxeC3Ms0MiUIP` を解除した。
+- diag96 harvest: `scratch/r004_candidates_diag96_run.txt` = `0x00239E50 registered=False range=0x00239440-0x0023A860 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY source=scheduler_missing_target confirmed_by_runtime_target=True hits=1`。runtime source は `branch_pc=0x13575c`、return RA は `0x135764`。
+- diag95 vs diag96 state compare: common vblank `100..13500` / `hashes=135` / `verdict=DETERMINISTIC` / `fields_first_diff={}`。
+- diag96 candidate `0x239e50` evidence annotator: `classification=A`, `runtime_confirmed=True`, `static_present=True`, `ghidra_present=False`。apply / post-apply raw audit PASS。
+- remote `relay_run_fps_2` 完了: `state=done`, `exit=0`, `runExit=0`, `buildExit=0`, `runDetail=completed`, local artifact `scratch/relay_artifacts/relay_run_fps_2/run.log` `1,041,589` bytes @ `15:19:15`。remote側 blocker は `0x1f8570`。
+- 追加 remote task を `docs/ai/tasks/2026-11-30-ps2recomp-dispatch-additional-investigation.md` として登録済み。
+- `diag97_fast_239e50_build` 実行中: log `scratch/diag97_fast_239e50_build.log` / status `scratch/diag97_fast_239e50_build.status`。

@@ -1,10 +1,10 @@
-**Status**: 進行中（diag95 candidate 0x246570 の caller jalr evidence と region ranker を記録。次 scratch analyzer 差分検証は未実施）
+**Status**: 進行中（diag96 candidate 0x239e50 が runtime_confirmed/static_present の A 候補。追加 remote task 受領済み）
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-resolution-improvement.md
 **Received**: 2026-11-30
 
-**Next Action**: diag96 runner evidence を待ちつつ、Ghidra map scratch recompile の安全な実施条件と handler table 診断強化案を評価する。
+**Next Action**: 追加 remote task の entry網羅生成と共通resolveExecutionTarget設計案を、scratchで測れる小規模実証計画に落とす。mainline runtime/JIT実装は行わない。
 
 新規調査：PS2Recompのdispatch解決方式の改善可能性
 
