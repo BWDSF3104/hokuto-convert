@@ -1,4 +1,4 @@
-**Status**: 進行中（Review HIGH batch検証完了、diag120完了（vblank29600）、candidate 0x1e3070 apply PASS、diag121 build準備）
+**Status**: 進行中（Review HIGH batch検証完了、diag120完了（vblank29600）、candidate 0x1e3070 apply PASS、diag121 fast build実行中）
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-resolution-improvement.md
