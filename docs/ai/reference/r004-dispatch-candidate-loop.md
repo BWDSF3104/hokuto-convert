@@ -194,6 +194,11 @@ diag84 実測では、diag83 batch の新規 apply 3 件 (`0x1fe030` / `0x1fdfb0
 - state compare `diag116_fast_review_batch_run` vs `diag117_fast_1f8c40_run`: `DETERMINISTIC`, common vblank `100..13700`, `fields_first_diff={}`。`diag117` runは `vblank13800` hashを1件多く出力し、terminal blockerが `0x1f8c40` から `0x1ff360` へ進行した。
 - next candidate `0x1ff360`: harvest `REGISTER_BLOCK_ENTRY` 1件、evidence `classification=A`, `runtime_confirmed=True`, `static_present=True`, `ghidra_present=False`。apply `2 generated edits, 1 register line`、post-audit PASS。register `g_ps2RecompiledFunctionTable[261334] = sub_001FAFF0_0x1faff0; // 0x1ff360`; generated `case 0x1ff360u` / `label_1ff360` / `0x1ff360: jr $ra`。
 - Review HIGH batch後の candidate loopは `0x1f8c40` 単一apply後に `0x1ff360` まで進行しており、batch適用後の state divergenceは観測されていない。次は `diag118_fast_1ff360_build/run` でさらに次 blockerを回収する。
+- `diag118_fast_1ff360_build` 完了: `exit:0` / elapsed `1分30秒` / exe `57,105,408` bytes @ `2026-12-01 03:55:09`。
+- `diag118_fast_1ff360_run` 完了: `exit:0` / elapsed `13分21秒` / log `942,915` bytes @ `2026-12-01 04:09:26` / terminal blocker `0x1fd150` / `RA=0x280dd4` / `branch_pc=0x280dcc` / heap `allocFailCount=0` / `guardHits=0`。
+- state compare `diag117_fast_1f8c40_run` vs `diag118_fast_1ff360_run`: `DETERMINISTIC`, common vblank `100..13800`, `fields_first_diff={}`。`diag118` runは `vblank13900` hashを1件多く出力し、terminal blockerが `0x1ff360` から `0x1fd150` へ進行した。
+- next candidate `0x1fd150`: harvest `REGISTER_BLOCK_ENTRY` 1件、evidence `classification=A`, `runtime_confirmed=True`, `static_present=True`, `ghidra_present=False`。apply `2 generated edits, 1 register line`、post-audit PASS。register `g_ps2RecompiledFunctionTable[259154] = sub_001FAFF0_0x1faff0; // 0x1fd150`; generated `case 0x1fd150u` / `label_1fd150` / `0x1fd150: jr $ra`。
+- 次は `diag119_fast_1fd150_build/run` で terminal blocker進行を継続する。現状 candidate loopは `0x1ff360`, `0x1fd150` といった `sub_001FAFF0_0x1faff0` 内部 return blockを runtime evidenceで順次登録し、state divergenceなしで進行している。
 
 ## `sub_00280D00` dispatch 静的観測
 

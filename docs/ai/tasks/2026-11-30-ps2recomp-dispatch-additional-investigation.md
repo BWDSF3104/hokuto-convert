@@ -1,7 +1,7 @@
 # PS2Recomp dispatch 改善の追加調査
 
-**Status**: 進行中（diag117完了、candidate 0x1ff360 apply PASS、diag118 fast run実行中）
-**Next Action**: diag118 terminal blockerとbatch解消率確認。remote vendor_fps FPS解析は別系統。
+**Status**: 進行中（diag118完了、candidate 0x1fd150 apply PASS、diag119 build準備）
+**Next Action**: diag119 terminal blockerとbatch解消率確認。remote vendor_fps FPS解析は別系統。
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-additional-investigation.md

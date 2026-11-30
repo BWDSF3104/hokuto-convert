@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（diag117完了、candidate 0x1ff360 apply PASS、diag118 fast run実行中）
+**Status**: 進行中（diag118完了、candidate 0x1fd150 apply PASS、diag119 build準備）
 **Date**: 2026-11-26
-**Next Action**: diag118 fast run完了後に harvest/state compare/evidence。
+**Next Action**: diag119 fast build/run完了後に harvest/state compare/evidence。
 
 ## 意図 / 背景
 
