@@ -467,3 +467,20 @@ diag83 診断ログ件数:
 - `dispatch:watch-call`: `0`
 
 示唆: 現行 runner 診断では `watch-call` ではなく perf/gsstats と r010 walk が主たるログ負荷。logging overhead の完全分離には aggressive logs OFF control build が必要だが、それは source/build 実験なので許可前に実施しない。現段階では低コスト窓別集計を蓄積し、クラッシュ側候補の runtime 確認を優先する。
+
+## 13. 既存 exe で試せる低コスト env variant 候補
+
+source/build 実験の前に、現行 scratch build だけで試せる診断 env 候補を列挙する。実施する場合は現行 runner/build を止めてから、同一 exe・同一 candidate track で `PS2X_STATE_HASH=100` state compare 付きの単一 run として行う。
+
+| env | 現在 | 候補 | 目的 | リスク |
+|---|---|---|---|---|
+| `PS2X_GS_THREADS` | 未指定。実装上 `hardware_concurrency` から `cores-2` を `1..8` に clamp。このマシンは logical processors `12` なので既定は `8` 相当。`scratch/vendor/PS2Recomp/ps2xRuntime/src/lib/gs/gs_cpu_backend.cpp:871` | `1` / `4` / `8` | raster worker 数が FPS と batch 効率へ与える影響を測る | scheduler timing・決定論性・worker sync 負荷。改善ではなく診断 |
+| `PS2X_GS_ASYNC` | 既定 async。`0` で game thread 同期描画。`scratch/vendor/PS2Recomp/ps2xRuntime/src/lib/ps2_runtime.cpp:3251` | `0` / `1` | GS async thread が本当に EE を助けているか測る | FPS 悪化可能性。低 FPS 改善手段とは断定しない |
+| `PS2X_WATCH_CALL_DIAG` | 未指定で off。`scratch/vendor/PS2Recomp/ps2xRuntime/include/ps2_log.h:133` | off のまま比較 | watch-call 負荷が今の perf/gsstats に対し無視可能か確認 | 不要ログ増加。診断のみ |
+| `PS2X_GUEST_HEAP_GUARD` | `0`。`scratch/vendor/PS2Recomp/ps2xRuntime/src/lib/ps2_runtime.cpp:2191` | `0` 維持 | heap guard が FPS 要因でないことを確認 | 変更しない |
+| `PS2X_SCHED_DETERMINISTIC` | `1`。`scratch/vendor/PS2Recomp/ps2xRuntime/src/lib/Kernel/EeScheduler.cpp:45` | `0` / `1` 反復 | scheduler host-clock 固定が FPS/決定論へ与える影響を分離 | 决定論性監査用。FPS 改善候補とは別軸 |
+
+次アクション:
+- diag84 完了後はクラッシュ候補 harvest/state compare を先に処理する。
+- その後の空 run で、同一 candidate track・同一 exe 上の `PS2X_GS_THREADS=1/4/8` と `PS2X_GS_ASYNC=0/1` のうち最小 1 系統だけを low-cost A/B できるか評価する。
+- 候補が有力で source patch へ進む場合は、ビルドコストと正確性リスクを提示して許可を求める。
