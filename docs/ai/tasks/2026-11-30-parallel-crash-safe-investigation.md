@@ -1,6 +1,6 @@
-**Status**: 進行中（diag126完了、candidate 0x1fb770 apply PASS、diag127_fast_1fb770_run実行中、remote FPS visual replay完了・main tree反映は保留）
+**Status**: 進行中（diag127_fast_1fb770_run実行中、remote FPS minimal control run fps_vendor_fps_minimal_1 実行中）
 ps_visual_replay_diag106 running、remote vendor_fps visual gate確認中）
-**Next Action**: diag127_fast_1fb770_run完了後のterminal blocker/heap summary回収、state compare vs diag126、harvest/evidence/apply。remote: FPS Review成果のpure speed control runとlocal main dispatch tree非支障ゲート検証。
+**Next Action**: local: diag127 run完了後のterminal blocker/heap summary回収、state compare、harvest/evidence/apply。remote: fps_vendor_fps_minimal_1完了/run log回収、PERF_LOGのみ/ GS_STATSなしのminimal control窓解析、diag106 full diag比較。
 ps_visual_replay_diag106 status/run log/visual confirmation結果を記録し、visual safety gate判定を backlogs/referenceへ反映。
 **Date**: 2026-11-30
 **Origin**: remote received
