@@ -1,8 +1,8 @@
 # 調査フェーズ R001〜R010 実施と実装方式選定
 
-**Status**: 進行中（FPS gs_cpu_backend Step2 OFF build/dispatch diag109 build/remote diag105並行）
+**Status**: 進行中（dispatch diag109 build完了、FPS build linker実行中、remote diag105送信済み）
 **Date**: 2026-11-26
-**Next Action**: FPS Step2 local evidenceとdispatch candidate local/remote evidenceを並行回収。
+**Next Action**: FPS Step2 local evidenceとdispatch candidate local/remote evidenceを並行回収。runner同時起動はしない。
 
 ## 意図 / 背景
 

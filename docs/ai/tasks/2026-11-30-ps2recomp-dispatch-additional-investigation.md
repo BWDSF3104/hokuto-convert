@@ -1,7 +1,7 @@
 # PS2Recomp dispatch 改善の追加調査
 
-**Status**: 進行中（dispatch diag109 build並行、remote diag105送信済み）
-**Next Action**: diag109_fast_24d210 build完了後にFPS run優先でdispatch run開始。remote terminal blocker進行をdiag105で確認。
+**Status**: 進行中（dispatch diag109 build完了、FPS build linker実行中、remote diag105送信済み）
+**Next Action**: dispatch run開始準備完了。FPS build完了待ちでrunner起動順を制御。
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-additional-investigation.md
