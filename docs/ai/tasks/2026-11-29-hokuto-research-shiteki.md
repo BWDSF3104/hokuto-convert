@@ -1349,3 +1349,5 @@ R011
 - remote `relay_run_fps_diag105` 送信開始: local poller `relay_diag105_remote_poll` pid `10476`。remote sourceは current `scratch/vendor` の dispatch candidate `0x24d210` を含む見込み。GS Step2は `vendor_fps` 側のみで remote dispatch trackには混入しない。
 - main dispatch treeへ一時的に入れた GS Step1診断カウンタは分離方針へ戻すため `scratch/gs_backend_diag109_step1_before.cpp` から元へ復元した。main vendorのGS診断/Step2はなし。
 - external review `hokuto-convert-fps-fix-gs-cpu-backend-v3.md` 精査済み。推奨はStep1診断カウンタ先行、Step2 bounds-based batchingは隔離A/B後に判断。詳細: `docs/ai/reference/ps2-performance-baseline.md` §28、`docs/ai/backlog.md` P0。
+- 2026-11-30 23:39 JST: ユーザー指示「クラッシュ調査とfps調査は常に並行で進めてください」。恒久方針: `docs/ai/decisions/2026-11-30-crash-and-fps-parallel-operation.md`。
+- 実行反映: FPS build `diag_fps_step2_off_build` pid `696` と dispatch build `diag109_fast_24d210_build` pid `3792` を並行実行。remote dispatch `relay_run_fps_diag105` poller pid `10476` も並行。local runnerは同時起動しない。
