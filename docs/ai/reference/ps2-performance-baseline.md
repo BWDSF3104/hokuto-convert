@@ -507,6 +507,12 @@ diag87 full demo `9000-13500`:
 - diag87 full diagnostic log counts: `[perf]` `155` / `[gsstats]` `1240` / `[frame:upload]` `130` / `r010:walk` `603` / `r004:diag` `2` / `dispatch:watch-call` `0`。
 - diag87 は diag85 同一 demo 窓とほぼ同じ低 FPS pattern を保つ。host_avg `8.5` -> `8.7` と微小に上がっても `high=0` は同じで、visual 側の 60fps 復帰を perf log が拾えていない可能性が残る。
 
+diag90 full demo `9000-13500`:
+- report: `scratch/ps2_perf_window_diag90_full_v5.txt`
+- perf_samples `85` / guest_avg `10.4` / host_avg `8.6` / host_min `4.3` / host_max `14.8` / low `85` / high `0` / mpx `12.1` / alone `87.8` / upload `7.1` / transfer `2.2` / idle `0.4` / clut `0.2` / capture `0.2` / submit_other `0.4` / untracked/s `11.53` / prims/batch `195.0` / boxpx `73213.7` / flush_transfer `19.2` / flush_capture `4.8` / flush_clut `3.2` / flush_idle `0.0`。
+- diag90 full diagnostic log counts: `[perf]` `170` / `[gsstats]` `1368` / `[frame:upload]` `132` / `r010:walk` `603` / `r004:diag` `2` / `dispatch:watch-call` `0`。
+- diag87 vs diag90 の demo 窓では host_avg `8.7` -> `8.6`、guest_avg `10.7` -> `10.4`、untracked/s `11.95` -> `11.53` とほぼ横ばい。candidate `0x1fdd70` -> `0x1fdd00` -> `0x1fdcf0` -> `0x1fdcb0` の dispatch 進行は FPS 窓の 60fps 復帰を顕著に変えていない。
+
 初期解釈:
 - demo 低 FPS 区間では `capture`・`clut`・`submitOther` は小さく、host presentation や CLUT/submit が GS thread 内で主因に見える証拠は弱い。
 - 低 FPS 区間は `alone` 高率、`untracked/s` 低、`prims/batch` 高、`boxpx` 低め。単純な fill-rate 不足というより、primitive が batch されず alone 描画される割合が高い状態として観測される。
