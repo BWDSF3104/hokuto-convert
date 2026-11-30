@@ -1,5 +1,5 @@
-**Status**: 進行中（diag93_fast_1f8590_build 完了・probe pass、diag93_fast_1f8590_run 実行中）
-**Next Action**: diag93 runner 完了後に harvest / diag92 vs diag93 state compare / 次 candidate 適用へ進む。
+**Status**: 進行中（diag93_fast_1f8590_run 完了・candidate 0x1f8580 apply PASS、diag94_fast_1f8580_build 実行中）
+**Next Action**: diag94 build完了を確認し boot probes 4段階 PASS後に diag94_fast_1f8580_run を開始する。remote relay_run_fps_1 は別枠で監視。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
