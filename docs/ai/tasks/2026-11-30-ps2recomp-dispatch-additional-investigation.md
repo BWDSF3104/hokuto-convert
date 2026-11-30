@@ -1,7 +1,7 @@
 # PS2Recomp dispatch 改善の追加調査
 
-**Status**: 進行中（FPS Step2分離 build実行中）
-**Next Action**: diag_fps_step2 final PCでterminal blocker進行とFPS窓変化を判定。GS alone原因は vendor_fps Step1 countersで実測。
+**Status**: 進行中（FPS Step2分離reconfigure OFF実行中）
+**Next Action**: diag_fps_step2_off final PCでterminal blocker進行とFPS窓変化を判定。GS変更は vendor_fps 分離のみ。
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-additional-investigation.md

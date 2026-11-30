@@ -1,5 +1,5 @@
-**Status**: 進行中（FPS Step2分離 build実行中、remote diag104 building）
-**Next Action**: diag_fps_step2_fast build完了確認後に FPS variant run。remote diag104完了確認も継続。
+**Status**: 進行中（FPS Step2分離reconfigure OFF実行中、remote diag104 building）
+**Next Action**: diag_fps_step2_reconfigure_off完了確認後に diag_fps_step2_off_build開始。remote diag104完了確認も継続。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
