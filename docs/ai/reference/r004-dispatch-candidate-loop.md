@@ -7,7 +7,12 @@
 
 R004 で scheduler / dynamic dispatch が呼ぶ未登録 handler を、実行観測と生成コード照合で分類し、安全な候補だけを dispatch table へ batch 登録して blocker を進める。
 
-## 現在の状態（2026-11-30 diag86 更新）
+## 現在の状態（2026-11-30 diag89 更新）
+
+- 直近 run 状態:
+  - diag87: `last_pc=0x1fdd70` 完了。candidate `0x1fdd70` apply / combined audit PASS。
+  - diag88: `exit:0` / elapsed `17分51秒` / log `1,116,695` bytes @ `12:05:00` / `last_pc=0x1fdd00` / `RA=0x28112c` / `[run] exiting loop` あり。diag87 vs diag88 state compare `DETERMINISTIC`。harvest `scratch/r004_candidates_diag88_run.txt` = `0x001FDD00` 1件。candidate `0x1fdd00` apply / raw audit PASS。
+  - diag89: build 完了 `exit:0` / elapsed `1分29秒` / exe `56,499,712` bytes @ `12:12:27`。boot probes 4段階 `exit=0`。`diag89_fast_1fdd00_run` 実行中。次 blocker が `0x1fdd00` 以降へ進むかを確認する。
 
 - 実行完了済み:
   - diag53 build / run91: `0x247150` 通過、次 `0x1fff80`
