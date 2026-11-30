@@ -815,3 +815,18 @@ remote FPS:
 - 解析用 full diagnostic run: `PS2X_CALLBACK_STACK_DIAG=1`, `PS2X_PERF_LOG=1`, `PS2X_GS_STATS=1` は必要なFPS/GS/heap原因解析時だけ個別実行する。
 - 期待効果: 診断log/GS統計負荷を削るだけで wall timeが短縮される可能性がある。純速度比較は vendor_fps側で `PERF_LOG` / `GS_STATS` unset の control runを行う。
 - 禁止: GS raster、DMA/GIF/VIF、frame buffer更新自体を無効化して見かけの wall timeだけ短縮する方針は取らない。
+
+## 35. diag112 / diag113 fast runner wall time
+
+- `diag112_fast_1ff1a0_run`: `exit:0` / elapsed `17分22秒` / log `907,558` bytes @ `01:26:41` / terminal blocker `0x1ff100` / `RA=0x280dd4` / heap `allocFailCount=0` `guardHits=0`。
+- `diag113_fast_1ff100_run`: `exit:0` / elapsed `15分3秒` / log `940,361` bytes @ `01:55:03` / terminal blocker `0x1fefe0` / `RA=0x280f38` / heap `allocFailCount=0` `guardHits=0`。
+- 両 run の既定envは heap diagnostic を保持し、`PS2X_PERF_LOG` と `PS2X_GS_STATS` を外している。
+- 1 runだけの差だが、fast envで wall timeは `17分22秒` -> `15分3秒` へ短縮した。candidate loop効率の改善として有効だが、FPS窓自体の改善は未測定。
+- `diag112` vs `diag113`: state compare `DETERMINISTIC`, common vblank `100..13700`, first diff none。
+
+## 36. remote vendor_fps 分離評価開始
+
+- remote profilesに `fps-pdb-vendor-fps` を追加済み。build sourceは remote共有上の `scratch/vendor_fps/PS2Recomp`、build dirは `scratch/build/PS2Recomp_fps_pdb`。
+- `background_build_remote.ps1` に `-SyncVendorFps` を追加し、このフラグを渡した remote job だけ `scratch\vendor_fps` を remote共有へ同期する。
+- 送信済み remote job: `relay_run_fps_diag106_vendor_fps`。profile: `fps-pdb-vendor-fps`。run envは full diagnostic: `PS2X_CALLBACK_STACK_DIAG=1`, `PS2X_PERF_LOG=1`, `PS2X_GS_STATS=1`, `PS2X_R004_DIAG_STOP=1`, `PS2X_STATE_HASH=100`, `PS2X_GUEST_HEAP_GUARD=0`, `PS2X_SCHED_DETERMINISTIC=1`。
+- 目的: localで出た Step2 bounds-based batchingの手応えを、main dispatch treeへ混入させずに remote側で FPS窓・state・visual safetyの切り分けに使う。完了まで main vendor へ GS成果は入れない。

@@ -1,5 +1,5 @@
-**Status**: 進行中（diag112 fast run完了、candidate 0x1ff100 apply、diag113 fast build実行中）
-**Next Action**: diag113 fast build/run完成後のnext candidate evidence。FPS成果は nonimpedance gateで保留。
+**Status**: 進行中（diag113完了、0x1fefe0 apply、diag114 build実行中、remote vendor_fps FPS build送信済み）
+**Next Action**: diag114 run完了後のcandidate evidence、remote vendor_fps完了後のFPS解析。GS Step2成果は保留。
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-parallel-crash-safe-investigation.md

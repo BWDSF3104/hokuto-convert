@@ -1,10 +1,10 @@
-**Status**: 進行中（diag112完了、candidate 0x1ff100 apply、diag113 build実行中）
+**Status**: 進行中（diag113完了、0x1fefe0 apply、diag114 build実行中）
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-resolution-improvement.md
 **Received**: 2026-11-30
 
-**Next Action**: diag113完了後のcandidate evidence回収。GS Step2成果はdispatch main treeへ混入禁止。
+**Next Action**: diag114完了後のcandidate evidence回収。GS Step2成果はdispatch main treeへ混入禁止。
 
 新規調査：PS2Recompのdispatch解決方式の改善可能性
 

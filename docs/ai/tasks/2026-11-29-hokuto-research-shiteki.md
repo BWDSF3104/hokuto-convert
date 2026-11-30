@@ -1,5 +1,5 @@
-**Status**: 進行中（diag112完了、candidate 0x1ff100 apply、diag113 build実行中。FPS成果反映は保留）
-**Next Action**: diag113 wall timeとnext candidate evidence。FPS Step2成果は nonimpedance gate通過までmain tree反映禁止。
+**Status**: 進行中（diag113完了、0x1fefe0 apply、diag114 build実行中、remote vendor_fps FPS build送信済み）
+**Next Action**: diag114 wall timeとnext candidate evidence。remote vendor_fps FPS解析を並行。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md

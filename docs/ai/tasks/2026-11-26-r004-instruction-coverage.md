@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（diag112 fast run完了、candidate 0x1ff100 apply、diag113 fast build実行中）
+**Status**: 進行中（diag113完了、candidate 0x1fefe0 apply、diag114 fast build実行中、remote vendor_fps build送信済み）
 **Date**: 2026-11-26
-**Next Action**: diag113 fast build/run完成後に harvest/state compare/evidence。remote diag105 baseline logs保存済み。
+**Next Action**: diag114 fast build/run完成後に harvest/state compare/evidence。remote vendor_fps job完了後にFPS解析。
 
 ## 意図 / 背景
 
