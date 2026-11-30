@@ -1,10 +1,10 @@
-**Status**: 進行中（candidate 0x24d210 apply PASS、FPS Step2分離build configure実行中、remote diag104 queued）
+**Status**: 進行中（FPS Step2分離 build実行中、remote diag104 building）
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-resolution-improvement.md
 **Received**: 2026-11-30
 
-**Next Action**: diag_fps_step2 runでGS alone低減効果を確認。dispatch next candidateはdiag108後 0x24d210反映済み。
+**Next Action**: diag_fps_step2_fast runでGS alone低減効果を確認。dispatch next candidate loopはFPS variant結果後も継続。
 
 新規調査：PS2Recompのdispatch解決方式の改善可能性
 
