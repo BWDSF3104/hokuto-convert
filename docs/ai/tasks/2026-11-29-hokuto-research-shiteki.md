@@ -1342,4 +1342,5 @@ R011
 - diag108 candidate `0x24d210`: harvest `1`件 / evidence `classification=A`, `runtime_confirmed=True`, `static_present=True` / apply `2 generated edits, 1 register lines` / audit `PASS`。
 - diag108 FPS demo `9000-13600`: host_avg `6.6`, perf_samples `115`, low `115`, high `0`, alone `88.0%`。dispatch進行だけではFPS窓改善なし。
 - FPS改善ソースを `scratch/vendor_fps/PS2Recomp` へ分離し、Step1診断カウンタとStep2 `QueuePrimitive` bounds-based置換を適用。`diag_fps_step2_configure` pid `8452` を開始。
+- main dispatch treeへ一時的に入れた GS Step1診断カウンタは分離方針へ戻すため `scratch/gs_backend_diag109_step1_before.cpp` から元へ復元した。main vendorのGS診断/Step2はなし。
 - external review `hokuto-convert-fps-fix-gs-cpu-backend-v3.md` 精査済み。推奨はStep1診断カウンタ先行、Step2 bounds-based batchingは隔離A/B後に判断。詳細: `docs/ai/reference/ps2-performance-baseline.md` §28、`docs/ai/backlog.md` P0。
