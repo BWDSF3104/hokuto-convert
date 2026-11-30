@@ -1,6 +1,6 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（diag122完了（vblank30500）、candidate 0x2403d0 apply PASS、diag123 build準備）
+**Status**: 進行中（diag122完了（vblank30500）、candidate 0x2403d0 apply PASS、diag123 fast build実行中）
 **Date**: 2026-11-26
 **Next Action**: diag123 fast build/run完了後に harvest/state compare/evidence。
 
