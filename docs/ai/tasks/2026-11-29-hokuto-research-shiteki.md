@@ -1,5 +1,5 @@
-**Status**: 進行中（FPS build完了、FPS run未開始、diag110 run実行中）
-**Next Action**: diag110 run完了後に harvest/evidence/state compare、直後に local FPS runner開始。remote diag105完了確認も並行。
+**Status**: 進行中（FPS run実行中、diag110 candidate apply済み、remote diag105 building）
+**Next Action**: FPS run完了後に Step2 effect evidence回収。dispatch側は diag111 build/run準備、remote diag105完了確認も並行。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
@@ -1361,3 +1361,8 @@ R011
 - `diag110_fast_1fc4c0_build` 開始: pid `15252`。`diag110_fast_1fc4c0_run` 開始: pid `6020` / `ps2EntryRunner` pid `13496`。
 - `diag_fps_step2_off_build` 完了: notify `exit:0` @ `00:23:07` / elapsed `59分29秒` / log `5,587` bytes @ `00:22:34` / exe `scratch/build/PS2Recomp_fps/ps2xRuntime/Release/ps2EntryRunner.exe` `55,732,224` bytes @ `00:22:33`。warnings `LNK4006`, `LNK4088` はfast track常時。
 - FPS成果未完了: local FPS variant runは dispatch runner `diag110` 実行中のため未開始。Step1/Step2の効果 (`alone_reasons`, `z_modes`, demo FPS, state hash, black_frames, 目視) は未測定。remote `vendor_fps` 分離評価は remote diag105 baseline完了後に実施予定。
+- `diag110_fast_1fc4c0_run` 完了: notify `exit:0` @ `00:24:50` / elapsed `15分13秒` / log `1,099,691` bytes @ `00:24:08` / final `last_pc=0x1ff3d0`, `RA=0x280f38`。heap summary stable。
+- diag109 vs diag110 state compare: `DETERMINISTIC`, common vblank `100..13600`, `fields_first_diff={}`。terminal blockerは `0x1fc4c0` から `0x1ff3d0` へ進行。
+- diag110 candidate `0x1ff3d0`: harvest `1`件 / evidence `classification=A`, `runtime_confirmed=True`, `static_present=True` / apply `2 generated edits, 1 register lines` / audit `PASS`。
+- diag110 FPS demo `9000-13668`: host_avg `7.1`, perf_samples `108`, low `108`, high `0`, alone `86.6%`。dispatch進行だけではFPS窓改善なし。
+- `diag_fps_step2_off_run` 開始: pid `5652` / log `scratch/diag_fps_step2_off_run.log`。local FPS variantの効果測定を開始。

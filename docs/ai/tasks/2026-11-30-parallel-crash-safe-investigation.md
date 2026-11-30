@@ -1,5 +1,5 @@
-**Status**: 進行中（diag110 run実行中、FPS build完了・FPS run待ち）
-**Next Action**: dispatch run完了通知後に local runnerをFPS runへ切替。
+**Status**: 進行中（FPS run実行中、dispatch diag110 candidate apply済み）
+**Next Action**: FPS run evidenceとdispatch next candidate準備を並行。
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-parallel-crash-safe-investigation.md

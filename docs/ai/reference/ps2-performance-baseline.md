@@ -779,3 +779,12 @@ remote FPS:
 - 並行状態: dispatch側は `diag110_fast_1fc4c0_build` 完了後、`diag110_fast_1fc4c0_run` を実行中。
 - `diag_fps_step2_off_build` 完了: notify `exit:0` @ `00:23:07` / elapsed `59分29秒` / log `5,587` bytes / FPS variant exe `55,732,224` bytes @ `00:22:33`。
 - FPS成果判断: local FPS variant run未実施のため、Step2 bounds-based batchingの効果測定はまだ。local runner同時起動禁止により `diag110_fast_1fc4c0_run` 完了後に `diag_fps_step2_off_run` を開始する。remote `vendor_fps` 分離評価は remote FPS baseline `relay_run_fps_diag105` 完了後。
+
+## 32. local diag110 runとFPS run開始
+
+- `diag110_fast_1fc4c0_run`: `exit:0` / elapsed `15分13秒` / log `1,099,691` bytes @ `00:24:08`。
+- final blocker: `last_pc=0x1ff3d0`, `RA=0x280f38`。terminal blockerは `0x1fc4c0` -> `0x1ff3d0`。
+- diag109 vs diag110 state compare: `DETERMINISTIC`, common vblank `100..13600`, `fields_first_diff={}`。
+- candidate `0x1ff3d0`: harvest `1`件 / evidence `classification=A`, `runtime_confirmed=True`, `static_present=True` / apply `2 generated edits, 1 register lines` / audit `PASS`。
+- FPS demo `9000-13668`: host_avg `7.1`, perf_samples `108`, low `108`, high `0`, alone `86.6%`。dispatch candidate進行だけではFPS窓改善なし。
+- `diag_fps_step2_off_run` 開始: pid `5652`。これで FPS variant runの `alone`, `alone_reasons`, `z_modes`, demo FPS, state compare, black_framesを測定する。
