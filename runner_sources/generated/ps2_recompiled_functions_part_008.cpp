@@ -48503,6 +48503,7 @@ void sub_001F8B30_0x1f8b30(uint8_t* rdram, R5900Context* ctx, PS2Runtime *runtim
 #endif
 
     switch (ctx->pc) {
+        case 0x1fae40u: goto label_1fae40;
         case 0x1fa1e0u: goto label_1fa1e0;
         case 0x1f8c40u: goto label_1f8c40;
         case 0x1faf20u: goto label_1faf20;
@@ -60454,6 +60455,7 @@ label_1fae1c:
     // 0x1fae3c: 0x0  nop
     ctx->pc = 0x1fae3cu;
     // NOP
+label_1fae40:
     // 0x1fae40: 0x3e00008  jr          $ra
     ctx->pc = 0x1FAE40u;
     {

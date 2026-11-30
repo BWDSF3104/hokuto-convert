@@ -1,5 +1,5 @@
-**Status**: 進行中（diag123完了、candidate 0x1fa1e0 apply PASS、diag124_fast_1fa1e0_run実行中、remote vendor_fps visual gate未確認）
-**Next Action**: diag124_fast_1fa1e0_run完了後のterminal blocker/heap summary回収、state compare vs diag123、harvest/evidence/apply。remote vendor_fps visual safety gate確認は保留。
+**Status**: 進行中（diag124完了、candidate 0x1fae40 apply PASS、diag125_fast_1fae40_run実行中、remote vendor_fps visual gate未確認）
+**Next Action**: diag125_fast_1fae40_run完了後のterminal blocker/heap summary回収、state compare vs diag124、harvest/evidence/apply。remote vendor_fps visual safety gate確認は保留。
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-parallel-crash-safe-investigation.md
