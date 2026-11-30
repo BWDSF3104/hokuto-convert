@@ -1,10 +1,10 @@
-**Status**: 進行中（diag102 run実行中、remote diag101 building）
+**Status**: 進行中（diag102 0x1ff990 apply PASS、diag103 build実行中、remote diag101 building）
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-resolution-improvement.md
 **Received**: 2026-11-30
 
-**Next Action**: diag102 final PCで0x1ff990/0x1ff950/0x1fb000等の次候補を評価。remote diag101でremote profile内FPS変化を確認。
+**Next Action**: diag103 final PCで0x1ff950/0x1fb000等の次候補を評価。remote diag101でremote profile内FPS変化を確認。
 
 新規調査：PS2Recompのdispatch解決方式の改善可能性
 
@@ -522,3 +522,26 @@ batch 判断:
 - `0x246780` 等 `0x2464A0-0x2474B0` batch より、diag101 runtime evidence は `0x1ff9a0` 同一 block を強く支持。
 - ただし `0x1ff990` / `0x1ff950` は scheduler handle に現れているが runtime confirmed ではないため、apply は `diag102` evidence まで保留。
 - remote `relay_run_fps_diag101` を同一 current scratch 状態で送信済み。remote profile 内比較で次candidate反映のFPS変化を見る。
+
+### 5M. diag102 完了と candidate 0x1ff990
+
+diag102:
+- notify: `exit:0` @ `18:03:11`
+- status: `exit:0`
+- log: `1,097,503` bytes @ `18:03:10`
+- final: `last_pc=0x1ff990`, `RA=0x280dd4`, `branch_pc=0x280dcc`
+- heap summary stable
+- diag101 vs diag102 state compare: `DETERMINISTIC`, common `100..13600`, `fields_first_diff={}`
+
+candidate:
+- `0x001FF990 registered=False range=0x001FAFF0-0x00200220 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY source=scheduler_missing_target confirmed_by_runtime_target=True hits=1`
+- evidence: `classification=A`, `runtime_confirmed=True`, `static_present=True`, `ghidra_present=False`
+- apply / audit PASS: generated part_008 2 edits, register line `g_ps2RecompiledFunctionTable[261730] = sub_001FAFF0_0x1faff0; // 0x1ff990`。
+
+FPS:
+- demo `9000-13600`: host_avg `7.5`, low `96`, high `0`, alone `88.3`, upload `7.0`, transfer `2.2`, untracked/s `10.78`, prims/batch `202.2`, boxpx `70792.9`
+- diag101 `7.1` から微小改善だが state compare同一のため host variationとして扱う。
+
+candidate loop判断:
+- `0x1ff990` は scheduler handle probe由来の静的示唆と一致し、runtime confirmedへ昇格。
+- 次の候補評価は `diag103` final PCで決める。static reviewでは `0x1ff950` / `0x1fb000` が候補だが、まだ runtime confirmed ではない。

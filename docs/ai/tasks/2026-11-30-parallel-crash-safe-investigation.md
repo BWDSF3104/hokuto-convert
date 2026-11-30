@@ -1,5 +1,5 @@
-**Status**: 進行中（runner待機中にdocs最新化と静的review完了。local diag102 run実行中、remote diag101 building）
-**Next Action**: diag102 evidenceとremote diag101 FPS baselineを回収し、local/remote profile分離を維持。
+**Status**: 進行中（diag102完了、diag103 build実行中、remote diag101 building）
+**Next Action**: diag103 evidenceとremote diag101 FPS baselineを回収し、local/remote profile分離を維持。
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-parallel-crash-safe-investigation.md

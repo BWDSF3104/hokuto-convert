@@ -1,5 +1,5 @@
-**Status**: 進行中（diag102 build/probe PASS、diag102 run実行中、remote diag101 building）
-**Next Action**: diag102 runner完了確認後に harvest/state compare/evidence/FPS parse。remote diag101完了確認も継続。
+**Status**: 進行中（diag102完了 candidate 0x1ff990 apply PASS、diag103 build実行中、remote diag101 building）
+**Next Action**: diag103 build/probe/run evidenceとremote diag101完了確認。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
@@ -1263,3 +1263,9 @@ R011
   - diag98以降の candidate applyはterminal scheduler blockerを進めているが、sampled vblank `100..13600` の guest状態を変えていない。demo FPS差はlocal host load/build variant差として扱い、candidate反映効果はnext runの `vblank` 進行が進むまで断定しない。
   - 同一block次候補静的レビュー: `0x1ff990` 静的未登録・`jr $ra` 入口、`0x1ff950` 静的未登録・direct callee登録済み、`0x1fb000` 静的未登録・direct callees全部登録済み、`0x1ff920` generated case/labelあり register済み。runtime confirmedでないため一括applyしない。
   - local fast build CMake flagsとremote fps-pdb profile flagsが異なる。remote profile内再現とlocal fast再現は別track。remote/local cross-host FPS比較には同一profile runが必要。
+- `diag102_fast_1ff9a0_run` 完了: notify `exit:0` @ `18:03:11` / status `exit:0` / log `1,097,503` bytes @ `18:03:10` / final `last_pc=0x1ff990` / `RA=0x280dd4` / `branch_pc=0x280dcc` / heap summary stable / `[run] exiting loop`。
+- diag102 candidate `0x1ff990`: harvest `1` 件 / evidence `classification=A` / `runtime_confirmed=True` / `static_present=True`。apply `2 generated edits, 1 register lines` / audit PASS。register line: `g_ps2RecompiledFunctionTable[261730] = sub_001FAFF0_0x1faff0; // 0x1ff990`。
+- diag102 static reviewとの整合: `0x1ff990` は `0x1ff9a0` apply後の scheduler handle probeで次候補として示唆され、diag102でruntime confirmed Aになった。
+- diag101 vs diag102 state compare: `DETERMINISTIC` / common vblank `100..13600` / `fields_first_diff={}`。
+- diag102 FPS window demo `9000-13600`: host_avg `7.5` / perf_samples `96` / guest_avg `9.3` / low `96` / high `0` / alone `88.3` / upload `7.0` / transfer `2.2` / untracked/s `10.78` / prims/batch `202.2` / boxpx `70792.9`。diag101 `7.1` から微小改善だが同一 guest状態のため host variation範囲として扱う。
+- `diag103_fast_1ff990_build` 実行開始: pid `2304` / log `scratch/diag103_fast_1ff990_build.log`。

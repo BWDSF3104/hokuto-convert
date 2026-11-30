@@ -1,6 +1,6 @@
 # PS2Recomp dispatch 改善の追加調査
 
-**Status**: 進行中（runner待機中に静的review完了: 0x1ff990/0x1ff950/0x1fb000/0x1ff920評価。diag98〜101 sampled state不変）
+**Status**: 進行中（0x1ff990が静的示唆からruntime confirmed Aへ昇格。diag103で次候補評価）
 **Next Action**: diag102 evidenceでterminal blocker進行とvblank進行を確認し、次候補の個別apply可否を判定。
 **Date**: 2026-11-30
 **Origin**: remote received
@@ -97,3 +97,9 @@ Source: https://chatgpt.com/s/t_6b0d1a3597b48191978224c8bbe24149
 - state compare evidence:
   - diag98 vs diag101 deterministic。candidate apply後のterminal blocker移動はあるが、sampled `vblank100..13600` 状態は不変。
   - したがって候補 apply がFPS窓へ効いたかどうかは terminal blocker進行とは独立に、次runで `vblank` 進行が13600以降へ続くかを見るまで判定できない。
+
+## 静的示唆から runtime昇格した例
+
+- `diag101` scheduler handle probeで `+4=0x1ff990` を示唆。
+- `diag102` final blockerは `0x1ff990` になり、harvest/evidenceで `classification=A` / `runtime_confirmed=True` へ昇格。
+- これにより、同一 object handler table上の次スタブ候補を scheduler handle probeから推定できる可能性が強まった。ただし applyは runtime confirmed後の個別反映を維持する。
