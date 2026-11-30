@@ -1,7 +1,7 @@
 # PS2Recomp dispatch 改善の追加調査
 
-**Status**: 進行中（remote diag102送信済み。candidate反映でterminal blocker進行とsampled FPS不変を分離評価中）
-**Next Action**: diag104 evidenceでterminal blocker進行とvblank進行を確認し、FPSへの実際の効果の有無を判定。
+**Status**: 進行中（diag104 candidate 0x1ff5a0 runtime confirmed、diag105 run実行中）
+**Next Action**: diag105 final PCでterminal blocker進行とFPS窓変化を判定。0x1ff4a0/0x1ff3e0/0x1ff3d0はruntime evidence待ち。
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-additional-investigation.md
@@ -105,3 +105,11 @@ Source: https://chatgpt.com/s/t_6b0d1a3597b48191978224c8bbe24149
 - これにより、同一 object handler table上の次スタブ候補を scheduler handle probeから推定できる可能性が強まった。ただし applyは runtime confirmed後の個別反映を維持する。
 - `diag103` final blockerは `0x1ff950`。静的reviewで示唆していた `0x1ff950` が runtime confirmed Aへ昇格した。
 - 進行順: `0x1ff9a0` -> `0x1ff990` -> `0x1ff950`。同一 object handler table上の候補が scheduler handle probe順に runtime確認されている。
+
+## diag104 runtime昇格と次候補
+
+- `diag104` final blockerは `0x1ff5a0`。harvest/evidenceで `classification=A` / `runtime_confirmed=True` へ昇格。
+- 進行順は `0x1ff9a0` -> `0x1ff990` -> `0x1ff950` -> `0x1ff5a0`。
+- `diag104` scheduler handle probeでは primary object `0xab1adc` の handler table `+0x68` に `0x1ff5a0`, `0x1ff4a0`, `0x1ff3e0`, `0x1ff3d0` が Read OK。
+- `0x1ff4a0`, `0x1ff3e0`, `0x1ff3d0` は静的候補として強いが、`diag105` final PCまたは runtime target evidenceが出るまで applyしない。
+- `0x1fb000` は static high候補として残るが、diag104 runtime chainでは `0x1ff5a0` が選ばれた。次runで `0x1ff4a0` 系が進まない場合は再評価する。

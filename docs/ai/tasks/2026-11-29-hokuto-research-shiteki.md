@@ -1,5 +1,5 @@
-**Status**: 進行中（diag104 run実行中、remote diag102 building）
-**Next Action**: diag104 runner完了確認後に harvest/state compare/evidence/FPS parse。remote diag102完了確認も継続。
+**Status**: 進行中（diag105 run実行中、remote diag102 building）
+**Next Action**: diag105 runner完了確認後に harvest/state compare/evidence/FPS parse。remote diag102完了確認も継続。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
@@ -1284,3 +1284,17 @@ R011
   - local diag102 vs remote diag101: `NON_DETERMINISTIC`, first diff scheduler `100`, RAM `200`, CPU/delay/gpr128 `2400`。local fast trackとremote fps-pdb track分離維持。
 - remote track結論: candidate `0x1ff9a0` 反映により remote terminal blockerは `0x1ffb70` -> `0x1ff990` へ進んだが、sampled stateとdemo FPS窓はremote diag99/relay2と同じ。candidate反映のFPS効果はまだremote profile内でも未確認。
 - remote `relay_run_fps_diag102` 送信完了: local poller pid `9916` / log `scratch/relay_run_fps_diag102.log` / remote accepted @ `18:33:49` / state `building` / remote pid `2940`。remote sync対象は current scratch candidates `0x1ff9a0`, `0x1ff990`, `0x1ff950` 適用済み状態。remote profile内でさらに terminal blockerが進むか確認する。
+- `diag104_fast_1ff950_run` 完了確認:
+  - notify `exit:0` @ `18:43:13` / status `exit:0`。
+  - log `1,091,213` bytes @ `18:43:13`。
+  - final `last_pc=0x1ff5a0`, `RA=0x28112c`。heap summaryは `allocFailCount=0`、`[run] exiting loop`あり。
+- diag104 candidate `0x1ff5a0`:
+  - harvest `1`件、evidence `classification=A`, `runtime_confirmed=True`, `static_present=True`, `ghidra_present=False`。
+  - apply `2 generated edits, 1 register lines`。audit `PASS`。
+  - register: `g_ps2RecompiledFunctionTable[261644] = sub_001FAFF0_0x1faff0; // 0x1ff5a0`。
+  - direct callees `0x20d340`, `0x20d290`, `0x20d260`, `0x122cd0`, `0x28f320` は登録済み。
+  - diag103 vs diag104 state compare: `DETERMINISTIC` / common vblank `100..13600` / `fields_first_diff={}`。
+  - diag104 FPS demo `9000-13600`: host_avg `8.8`, perf_samples `83`, low `82`, high `0`, alone `87.8`, upload `7.3`, transfer `2.3`, untracked/s `12.52`, prims/batch `192.5`, boxpx `73248.9`。local candidate反映によるFPS有意差は引き続き未確認。
+- diag105 candidate `0x1ff5a0` 反映後の local build/run 開始:
+  - `diag105_fast_1ff5a0_build`: notify `exit:0` @ `18:49:12`。build log `2,672` bytes @ `18:49:04`、exe `56,511,488` bytes @ `18:49:03`。
+  - `diag105_fast_1ff5a0_run`: pid `9104` / log `scratch/diag105_fast_1ff5a0_run.log`。

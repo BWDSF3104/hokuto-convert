@@ -1,10 +1,10 @@
-**Status**: 進行中（diag104 run実行中、remote diag102 building）
+**Status**: 進行中（diag104完了 candidate 0x1ff5a0 apply、diag105 run実行中）
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-resolution-improvement.md
 **Received**: 2026-11-30
 
-**Next Action**: diag104 final PCで0x1fb000等の次候補を評価。remote diag102でremote profile内FPS変化を確認。
+**Next Action**: diag105 final PCで0x1ff4a0/0x1ff3e0/0x1ff3d0等の次候補を評価。remote diag102でremote profile内FPS変化を確認。
 
 新規調査：PS2Recompのdispatch解決方式の改善可能性
 
@@ -592,3 +592,28 @@ state:
 - remote relay2 vs remote diag101: `DETERMINISTIC`
 - local diag102 vs remote diag101: `NON_DETERMINISTIC`
 - 解釈: remote profileは再実行再現性が高いが、local fast buildとは初期schedulerから異なる。candidate反映がterminal blockerを進めても、sampled FPS窓への影響は remote/local両trackでまだ出ていない。
+
+### 5P. diag104 完了と candidate 0x1ff5a0
+
+diag104:
+- notify: `exit:0` @ `18:43:13`
+- status: `exit:0`
+- log: `1,091,213` bytes @ `18:43:13`
+- final: `last_pc=0x1ff5a0`, `RA=0x28112c`, `branch_pc=0x281124`
+- heap summary stable
+- diag103 vs diag104 state compare: `DETERMINISTIC`, common `100..13600`, `fields_first_diff={}`
+
+candidate:
+- `scratch/r004_candidates_diag104_run.txt`: `0x1ff5a0` registered=False、`confirmed_by_runtime_target=True`、hits=1。
+- `scratch/r004_candidate_evidence_diag104.txt`: classification A / runtime confirmed。
+- apply / audit PASS: generated part_008 2 edits, register line `g_ps2RecompiledFunctionTable[261644] = sub_001FAFF0_0x1faff0; // 0x1ff5a0`。
+- direct callees `0x20d340`, `0x20d290`, `0x20d260`, `0x122cd0`, `0x28f320` register済み。
+- scheduler handle probe: primary object `0xab1adc` の handler table `+0x68` に `0x1ff5a0`, `0x1ff4a0`, `0x1ff3e0`, `0x1ff3d0` が Read OK。次候補は同一 tableの `0x1ff4a0` 以降だが、applyは runtime evidence待ち。
+
+FPS:
+- demo `9000-13600`: host_avg `8.8`, perf_samples `83`, guest_avg `10.9`, low `82`, high `0`, alone `87.8`, upload `7.3`, transfer `2.3`, untracked/s `12.52`, prims/batch `192.5`, boxpx `73248.9`
+- local FPS variationと candidate反映の効果は分離不能。dispatch進行は terminal blockerで確認できるが、sampled FPS窓は.diag98系と同じ。
+
+candidate loop判断:
+- `0x1ff5a0` は diag104 runtime targetで確認。同一 handler table進行は `0x1ff9a0` -> `0x1ff990` -> `0x1ff950` -> `0x1ff5a0`。
+- `diag105` は `0x1ff5a0` apply後の次 final PCで候補を確定する。static候補 `0x1ff4a0`, `0x1ff3e0`, `0x1ff3d0` は次run evidenceがあるまで保留。

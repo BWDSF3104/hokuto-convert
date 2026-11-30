@@ -643,3 +643,23 @@ remote 側へ次に投げる実験候補:
   - remote diag99: demo host_avg `9.1`
   - remote diag101: demo host_avg `9.1`
 - 解釈: remote profile内では candidate反映により terminal blockerが進んだが、demo FPS窓は変わらない。remote state compareは relay2/diag99/diag101間で `DETERMINISTIC`。local diag102とremote diag101は scheduler vblank100から非一致であり、remote/local FPSは分離して扱う。
+
+## 23. diag102〜diag104 local chain
+
+| run | terminal blocker | state compare | demo `9000-13600` | 解釈 |
+|---|---:|---|---:|---|
+| `diag102_fast_1ff9a0_run` | `0x1ff990` | diag101 vs diag102 deterministic common `100..13600` | host_avg `7.5` / perf_samples `96` / low `96` | terminal blocker進行、FPS窓はlocal variation |
+| `diag103_fast_1ff990_run` | `0x1ff950` | diag102 vs diag103 deterministic common `100..13600` | host_avg `8.7` / perf_samples `82` / low `79` | candidate反映効果は未確認 |
+| `diag104_fast_1ff950_run` | `0x1ff5a0` | diag103 vs diag104 deterministic common `100..13600` | host_avg `8.8` / perf_samples `83` / low `82` | dispatch進行は進むがFPS窓不変 |
+
+- local candidate chainのsampled stateはdiag98以降 `vblank100..13600`で同じ。terminal blockerだけが進む。
+- local demo FPS差: diag102 `7.5`, diag103 `8.7`, diag104 `8.8` は、同一sampled state上ではhost load variationとして扱う。candidate反映がFPS窓へ効いたとはまだ言わない。
+- `diag105_fast_1ff5a0_run` は `0x1ff5a0` apply後の次final PCを回収中。候補 `0x1ff4a0`, `0x1ff3e0`, `0x1ff3d0` はruntime evidence待ち。
+
+## 24. remote diag102 送信
+
+- remote job: `relay_run_fps_diag102` / profile `fps-pdb`
+- accepted: `2026-11-30T18:33:49+09:00`
+- status: `building`, remote pid `2940`
+- sync source: candidates `0x1ff9a0`, `0x1ff990`, `0x1ff950` apply済み scratch
+- 目的: remote profile内 terminal blocker進行とdemo FPS窓が候補反映で動くかを確認する。local diag104のterminal `0x1ff5a0` は送信前に適用済みだが、remote diag102 jobのbuild開始時点はlocal diag104完了前であり、remote側で同じ進行になるかはrun logで確認する。
