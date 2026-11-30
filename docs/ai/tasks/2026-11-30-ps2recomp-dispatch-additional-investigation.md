@@ -1,7 +1,7 @@
 # PS2Recomp dispatch 改善の追加調査
 
-**Status**: 進行中（0x1ff990が静的示唆からruntime confirmed Aへ昇格。diag103で次候補評価）
-**Next Action**: diag102 evidenceでterminal blocker進行とvblank進行を確認し、次候補の個別apply可否を判定。
+**Status**: 進行中（0x1ff9a0/990/950 runtime confirmed。同一 handler table進行を個別applyで追跡中）
+**Next Action**: diag104 evidenceでterminal blocker進行とvblank進行を確認し、次候補の個別apply可否を判定。
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-additional-investigation.md
@@ -103,3 +103,5 @@ Source: https://chatgpt.com/s/t_6b0d1a3597b48191978224c8bbe24149
 - `diag101` scheduler handle probeで `+4=0x1ff990` を示唆。
 - `diag102` final blockerは `0x1ff990` になり、harvest/evidenceで `classification=A` / `runtime_confirmed=True` へ昇格。
 - これにより、同一 object handler table上の次スタブ候補を scheduler handle probeから推定できる可能性が強まった。ただし applyは runtime confirmed後の個別反映を維持する。
+- `diag103` final blockerは `0x1ff950`。静的reviewで示唆していた `0x1ff950` が runtime confirmed Aへ昇格した。
+- 進行順: `0x1ff9a0` -> `0x1ff990` -> `0x1ff950`。同一 object handler table上の候補が scheduler handle probe順に runtime確認されている。

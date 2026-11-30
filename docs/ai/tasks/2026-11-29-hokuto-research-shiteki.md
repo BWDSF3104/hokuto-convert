@@ -1,5 +1,5 @@
-**Status**: 進行中（diag103 build/probe PASS、diag103 run実行中、remote diag101 building）
-**Next Action**: diag103 runner完了確認後に harvest/state compare/evidence/FPS parse。remote diag101完了確認も継続。
+**Status**: 進行中（diag104 build/probe PASS、diag104 run実行中、remote diag101 run実行中）
+**Next Action**: diag104 runner完了確認後に harvest/state compare/evidence/FPS parse。remote diag101完了確認も継続。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
@@ -1269,4 +1269,10 @@ R011
 - diag101 vs diag102 state compare: `DETERMINISTIC` / common vblank `100..13600` / `fields_first_diff={}`。
 - diag102 FPS window demo `9000-13600`: host_avg `7.5` / perf_samples `96` / guest_avg `9.3` / low `96` / high `0` / alone `88.3` / upload `7.0` / transfer `2.2` / untracked/s `10.78` / prims/batch `202.2` / boxpx `70792.9`。diag101 `7.1` から微小改善だが同一 guest状態のため host variation範囲として扱う。
 - `diag103_fast_1ff990_build` 完了: notify `exit:0` @ `18:07:20` / elapsed `1分9秒` / build log `2,672` bytes @ `18:07:19` / exe `56,511,488` bytes @ `18:07:19`。boot phases 4段階 all `exit=0`。
-- `diag103_fast_1ff990_run` 実行開始: pid `13472` / log `scratch/diag103_fast_1ff990_run.log`。
+- `diag103_fast_1ff990_run` 完了: notify `exit:0` @ `18:21:53` / elapsed `12分55秒` / log `1,074,065` bytes @ `18:21:53` / final `last_pc=0x1ff950` / `RA=0x280e00` / `branch_pc=0x280df8` / heap summary stable / `[run] exiting loop`。
+- diag103 candidate `0x1ff950`: harvest `1` 件 / evidence `classification=A` / `runtime_confirmed=True` / `static_present=True`。apply `2 generated edits, 1 register lines` / audit PASS。register line: `g_ps2RecompiledFunctionTable[261714] = sub_001FAFF0_0x1faff0; // 0x1ff950`。
+- diag102 vs diag103 state compare: `DETERMINISTIC` / common vblank `100..13600` / `fields_first_diff={}`。
+- diag103 FPS window demo `9000-13600`: host_avg `8.7` / perf_samples `82` / guest_avg `10.9` / low `79` / high `0` / alone `87.9` / upload `7.3` / transfer `2.3` / untracked/s `12.61` / prims/batch `192.3` / boxpx `73446.6`。state compare同一のまま diag102 `7.5` -> `8.7` へ上昇。local host variation可能性を残す。
+- `diag104_fast_1ff950_build` 完了: notify `exit:0` @ `18:27:29` / elapsed `1分21秒` / build log `2,672` bytes @ `18:27:24` / exe `56,511,488` bytes @ `18:27:24`。boot phases 4段階 all `exit=0`。
+- `diag104_fast_1ff950_run` 実行開始: pid `17932` / log `scratch/diag104_fast_1ff950_run.log`。
+- remote `relay_run_fps_diag101` は 18:16:55 に build完了して run へ移行し、18:27:54 時点で remote `run.log` `1,028,117` bytes まで進行中。local poller logは `1,040,065` bytes @ `18:27:52`。完了通知待ち。
