@@ -14,6 +14,7 @@
 #include <exception>
 #include <algorithm>
 #include <cstdlib>
+#include <cstring>
 
 #if defined(__ANDROID__)
 #include <android/log.h>
@@ -164,6 +165,35 @@ namespace
     }
 }
 
+namespace {
+    const char *r012BootProbe()
+    {
+        const char *probe = std::getenv("PS2X_BOOT_PROBE");
+        if (probe == nullptr || probe[0] == '\0')
+        {
+            return nullptr;
+        }
+        return probe;
+    }
+
+    bool r012BootProbeShouldStop(const char *phase)
+    {
+        const char *probe = r012BootProbe();
+        if (probe == nullptr)
+        {
+            return false;
+        }
+
+        std::cerr << "[r012:probe] phase=" << phase << std::endl;
+        if (std::strcmp(probe, phase) == 0)
+        {
+            std::cerr << "[r012:probe] stop-at=" << phase << std::endl;
+            return true;
+        }
+        return false;
+    }
+}
+
 int main(int argc, char *argv[])
 {
 #if defined(__ANDROID__)
@@ -214,16 +244,39 @@ int main(int argc, char *argv[])
             },
             &debugPanel);
 #endif
+        if (r012BootProbe() != nullptr)
+        {
+            std::cerr << "[r012:probe] elf=" << filePathStr << " title=" << windowTitle << std::endl;
+        }
+
+        if (r012BootProbeShouldStop("before-initialize"))
+        {
+            std::cerr.flush();
+            std::_Exit(0);
+        }
+
         if (!runtime.initialize(windowTitle.c_str()))
         {
             std::cerr << "Failed to initialize PS2 runtime" << std::endl;
             return 1;
         }
 
+        if (r012BootProbeShouldStop("after-initialize"))
+        {
+            std::cerr.flush();
+            std::_Exit(0);
+        }
+
         if (!runtime.loadELF(filePathStr))
         {
             std::cerr << "Failed to load ELF file: " << filePathStr << std::endl;
             return 1;
+        }
+
+        if (r012BootProbeShouldStop("after-loadelf"))
+        {
+            std::cerr.flush();
+            std::_Exit(0);
         }
 
         // R004 diagnostic mode: PS2X_R004_DIAG_STOP=<count> collects up to <count> distinct
@@ -239,7 +292,19 @@ int main(int argc, char *argv[])
             }
         }
 
+        if (r012BootProbeShouldStop("before-run"))
+        {
+            std::cerr.flush();
+            std::_Exit(0);
+        }
+
         runtime.run();
+
+        if (r012BootProbeShouldStop("after-run"))
+        {
+            std::cerr.flush();
+            std::_Exit(0);
+        }
 
         runtime.logHeapCallbackMarginSummary();
 

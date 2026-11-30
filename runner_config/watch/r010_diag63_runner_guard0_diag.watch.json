@@ -1,0 +1,41 @@
+{
+  "preset": "ps2tick",
+  "logStallSeconds": 300,
+  "progress": {
+    "stallSeconds": null
+  },
+  "patterns": [
+    {
+      "label": "r004-diag",
+      "regex": "\\[r004:diag\\]"
+    },
+    {
+      "label": "scheduler-missing-target",
+      "regex": "\\[EeScheduler:missing-target\\]"
+    },
+    {
+      "label": "heap-watermark",
+      "regex": "\\[r010:heap-watermark\\]"
+    },
+    {
+      "label": "stack-watermark",
+      "regex": "\\[r010:stack-watermark\\]"
+    },
+    {
+      "label": "heap-guard",
+      "regex": "\\[r010:heap-guard\\]"
+    },
+    {
+      "label": "heap-callback-summary",
+      "regex": "\\[r010:heap-callback-summary\\]"
+    },
+    {
+      "label": "state-hash",
+      "regex": "\\[r011:state-hash\\]"
+    },
+    {
+      "label": "stack-overflow",
+      "regex": "STATUS_STACK_OVERFLOW|0xc00000fd"
+    }
+  ]
+}

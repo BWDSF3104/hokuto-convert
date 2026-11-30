@@ -1,0 +1,17 @@
+{
+  "preset": "ps2tick",
+  "logStallSeconds": 300,
+  "progress": {
+    "target": 30000,
+    "stallSeconds": null
+  },
+  "patterns": [
+    "\\[perf\\]",
+    "\\[gsstats\\] gs-thread time",
+    "\\[r004:diag\\]",
+    "\\[EeScheduler:missing-target\\]",
+    "\\[guest-branch:missing-target\\]",
+    "\\[r010:heap-callback-summary\\]",
+    "\\[r011:state-hash\\]"
+  ]
+}

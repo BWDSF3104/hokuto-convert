@@ -9,6 +9,7 @@
 #include <iostream>
 #include <limits>
 #include <stdexcept>
+#include <vector>
 
 namespace
 {
@@ -45,6 +46,228 @@ namespace
             return value != nullptr && value[0] == '1';
         }();
         return enabled;
+    }
+
+    uint64_t r011HashU32(uint64_t h, uint32_t value)
+    {
+        return r011Fnv1a(&value, sizeof(value), h);
+    }
+
+    uint64_t r011HashI32(uint64_t h, int value)
+    {
+        return r011Fnv1a(&value, sizeof(value), h);
+    }
+
+    uint64_t r011HashU64(uint64_t h, uint64_t value)
+    {
+        return r011Fnv1a(&value, sizeof(value), h);
+    }
+
+    uint64_t r011HashBool(uint64_t h, bool value)
+    {
+        const uint32_t normalized = value ? 1u : 0u;
+        return r011HashU32(h, normalized);
+    }
+
+    uint64_t r011HashGpr128(const R5900Context &ctx, uint64_t h)
+    {
+        for (int reg = 0; reg < 32; ++reg)
+        {
+            const __m128i &regValue = ctx.r[reg];
+            h = r011Fnv1a(&regValue, sizeof(regValue), h);
+        }
+        return h;
+    }
+
+    uint64_t r011HashCop0(const R5900Context &ctx, uint64_t h)
+    {
+        h = r011HashU32(h, ctx.cop0_index);
+        h = r011HashU32(h, ctx.cop0_random);
+        h = r011HashU32(h, ctx.cop0_entrylo0);
+        h = r011HashU32(h, ctx.cop0_entrylo1);
+        h = r011HashU32(h, ctx.cop0_context);
+        h = r011HashU32(h, ctx.cop0_pagemask);
+        h = r011HashU32(h, ctx.cop0_wired);
+        h = r011HashU32(h, ctx.cop0_badvaddr);
+        h = r011HashU32(h, ctx.cop0_count);
+        h = r011HashU32(h, ctx.cop0_entryhi);
+        h = r011HashU32(h, ctx.cop0_compare);
+        h = r011HashU32(h, ctx.cop0_status);
+        h = r011HashU32(h, ctx.cop0_cause);
+        h = r011HashU32(h, ctx.cop0_epc);
+        h = r011HashU32(h, ctx.cop0_prid);
+        h = r011HashU32(h, ctx.cop0_config);
+        h = r011HashU32(h, ctx.cop0_badpaddr);
+        h = r011HashU32(h, ctx.cop0_debug);
+        h = r011HashU32(h, ctx.cop0_perf);
+        h = r011HashU32(h, ctx.cop0_taglo);
+        h = r011HashU32(h, ctx.cop0_taghi);
+        h = r011HashU32(h, ctx.cop0_errorepc);
+        return h;
+    }
+
+    uint64_t r011HashCop1(const R5900Context &ctx, uint64_t h)
+    {
+        for (int reg = 0; reg < 32; ++reg)
+        {
+            const float &f = ctx.f[reg];
+            h = r011Fnv1a(&f, sizeof(f), h);
+        }
+        const float &acc = ctx.f_acc;
+        h = r011Fnv1a(&acc, sizeof(acc), h);
+        return r011HashU32(h, ctx.fcr31);
+    }
+
+    uint64_t r011HashCop2(const R5900Context &ctx, uint64_t h)
+    {
+        for (int reg = 0; reg < 32; ++reg)
+        {
+            h = r011HashU32(h, ctx.cop2_ccr[reg]);
+        }
+        return h;
+    }
+
+    uint64_t r011HashVU0(const R5900Context &ctx, uint64_t h)
+    {
+        for (int reg = 0; reg < 32; ++reg)
+        {
+            const __m128 &vf = ctx.vu0_vf[reg];
+            h = r011Fnv1a(&vf, sizeof(vf), h);
+        }
+        for (int reg = 0; reg < 16; ++reg)
+        {
+            h = r011HashU32(h, static_cast<uint32_t>(ctx.vi[reg]));
+        }
+        h = r011Fnv1a(&ctx.vu0_q, sizeof(ctx.vu0_q), h);
+        h = r011Fnv1a(&ctx.vu0_p, sizeof(ctx.vu0_p), h);
+        h = r011Fnv1a(&ctx.vu0_i, sizeof(ctx.vu0_i), h);
+        h = r011Fnv1a(&ctx.vu0_r, sizeof(ctx.vu0_r), h);
+        h = r011Fnv1a(&ctx.vu0_acc, sizeof(ctx.vu0_acc), h);
+        h = r011HashU32(h, static_cast<uint32_t>(ctx.vu0_status));
+        h = r011HashU32(h, ctx.vu0_mac_flags);
+        h = r011HashU32(h, ctx.vu0_clip_flags);
+        h = r011HashU32(h, ctx.vu0_clip_flags2);
+        h = r011HashU32(h, ctx.vu0_cmsar0);
+        h = r011HashU32(h, ctx.vu0_cmsar1);
+        h = r011HashU32(h, ctx.vu0_cmsar2);
+        h = r011HashU32(h, ctx.vu0_cmsar3);
+        h = r011HashU32(h, ctx.vu0_vpu_stat);
+        h = r011HashU32(h, ctx.vu0_vpu_stat2);
+        h = r011HashU32(h, ctx.vu0_vpu_stat3);
+        h = r011HashU32(h, ctx.vu0_vpu_stat4);
+        h = r011HashU32(h, ctx.vu0_tpc);
+        h = r011HashU32(h, ctx.vu0_tpc2);
+        h = r011HashU32(h, ctx.vu0_fbrst);
+        h = r011HashU32(h, ctx.vu0_fbrst2);
+        h = r011HashU32(h, ctx.vu0_fbrst3);
+        h = r011HashU32(h, ctx.vu0_fbrst4);
+        h = r011HashU32(h, ctx.vu0_itop);
+        h = r011HashU32(h, ctx.vu0_top);
+        h = r011HashU32(h, ctx.vu0_info);
+        h = r011HashU32(h, ctx.vu0_xitop);
+        h = r011HashU32(h, ctx.vu0_pc);
+        for (int reg = 0; reg < 4; ++reg)
+        {
+            const float &cf = ctx.vu0_cf[reg];
+            h = r011Fnv1a(&cf, sizeof(cf), h);
+        }
+        return h;
+    }
+
+    uint64_t r011HashDelayState(const R5900Context &ctx, uint64_t h)
+    {
+        h = r011HashBool(h, ctx.in_delay_slot);
+        return r011HashU32(h, ctx.branch_pc);
+    }
+
+    uint64_t r011HashLLState(const R5900Context &ctx, uint64_t h)
+    {
+        h = r011HashU32(h, ctx.llbit);
+        return r011HashU32(h, ctx.lladdr);
+    }
+
+    uint64_t r011HashContextFull(const R5900Context &ctx, uint64_t h)
+    {
+        h = r011HashU32(h, ctx.pc);
+        h = r011HashU64(h, ctx.insn_count);
+        h = r011HashU64(h, ctx.hi);
+        h = r011HashU64(h, ctx.lo);
+        h = r011HashU64(h, ctx.hi1);
+        h = r011HashU64(h, ctx.lo1);
+        h = r011HashU32(h, ctx.sa);
+        h = r011HashGpr128(ctx, h);
+        h = r011HashLLState(ctx, h);
+        h = r011HashDelayState(ctx, h);
+        h = r011HashCop0(ctx, h);
+        h = r011HashCop1(ctx, h);
+        h = r011HashCop2(ctx, h);
+        return r011HashVU0(ctx, h);
+    }
+
+    uint64_t r011HashThreadSnapshot(const EeThreadSnapshot &ts, uint64_t h)
+    {
+        h = r011HashI32(h, ts.id);
+        h = r011HashU32(h, ts.pc);
+        h = r011HashU32(h, ts.ra);
+        h = r011HashU32(h, ts.sp);
+        h = r011HashU32(h, ts.contextGp);
+        h = r011HashU32(h, ts.entry);
+        h = r011HashU32(h, ts.stack);
+        h = r011HashU32(h, ts.stackSize);
+        h = r011HashU32(h, ts.gp);
+        h = r011HashI32(h, ts.initialPriority);
+        h = r011HashI32(h, ts.currentPriority);
+        h = r011HashU32(h, static_cast<uint32_t>(ts.status));
+        h = r011HashU32(h, static_cast<uint32_t>(ts.waitReason));
+        h = r011HashI32(h, ts.waitId);
+        h = r011HashI32(h, ts.suspendCount);
+        h = r011HashU32(h, ts.wakeupCount);
+        return r011HashU32(h, ts.invocationDepth);
+    }
+
+    uint64_t r011HashSemaphoreSnapshot(const EeSemaphoreSnapshot &ss, uint64_t h)
+    {
+        h = r011HashI32(h, ss.id);
+        h = r011HashI32(h, ss.count);
+        h = r011HashI32(h, ss.maxCount);
+        return r011HashU32(h, ss.waiters);
+    }
+
+    uint64_t r011HashEventFlagSnapshot(const EeEventFlagSnapshot &es, uint64_t h)
+    {
+        h = r011HashI32(h, es.id);
+        h = r011HashU32(h, es.bits);
+        h = r011HashU32(h, es.initBits);
+        h = r011HashU32(h, es.attr);
+        return r011HashU32(h, es.waiters);
+    }
+
+    uint64_t r011HashAlarm(const EeAlarm &alarm, uint64_t h)
+    {
+        h = r011HashI32(h, alarm.id);
+        h = r011HashU32(h, static_cast<uint32_t>(alarm.ticks));
+        h = r011HashU32(h, alarm.handler);
+        h = r011HashU32(h, alarm.argument);
+        h = r011HashU32(h, alarm.gp);
+        return r011HashU32(h, alarm.sp);
+    }
+
+    uint64_t r011HashEvent(const EeEvent &event, uint64_t h)
+    {
+        h = r011HashU32(h, static_cast<uint32_t>(event.type));
+        h = r011HashU32(h, event.id);
+        return r011HashU64(h, event.value);
+    }
+
+    uint64_t r011HashPendingInvocation(const GuestInvocation &invocation, uint64_t h)
+    {
+        h = r011HashU32(h, static_cast<uint32_t>(invocation.kind));
+        h = r011HashU64(h, invocation.sequence);
+        h = r011HashU64(h, invocation.tag);
+        h = r011HashU32(h, invocation.context.pc);
+        h = r011HashU32(h, getRegU32(&invocation.context, 31));
+        h = r011HashU32(h, getRegU32(&invocation.context, 29));
+        return r011HashU32(h, getRegU32(&invocation.context, 28));
     }
 
     constexpr int KE_OK = 0;
@@ -2244,12 +2467,118 @@ void EeScheduler::processEvent(const EeEvent &event)
                 schedHash = r011Fnv1a(&es, sizeof(es), schedHash);
             }
 
+            const uint64_t gpr128Hash = r011HashGpr128(hashCtx, 0xcbf29ce484222325ull);
+            const uint64_t cpuFullHash = r011HashContextFull(hashCtx, 0xcbf29ce484222325ull);
+            const uint64_t cop0Hash = r011HashCop0(hashCtx, 0xcbf29ce484222325ull);
+            const uint64_t cop1Hash = r011HashCop1(hashCtx, 0xcbf29ce484222325ull);
+            const uint64_t cop2Hash = r011HashCop2(hashCtx, 0xcbf29ce484222325ull);
+            const uint64_t vu0Hash = r011HashVU0(hashCtx, 0xcbf29ce484222325ull);
+            const uint64_t delayHash = r011HashDelayState(hashCtx, 0xcbf29ce484222325ull);
+
+            uint64_t schedPartsHash = 0xcbf29ce484222325ull;
+            schedPartsHash = r011HashU64(schedPartsHash, snap.eeCycle);
+            schedPartsHash = r011HashU64(schedPartsHash, snap.sliceEndCycle);
+            schedPartsHash = r011HashU64(schedPartsHash, snap.nextEventCycle);
+            schedPartsHash = r011HashI32(schedPartsHash, snap.runningThreadId);
+            schedPartsHash = r011HashU64(schedPartsHash, m_vsyncTick);
+            schedPartsHash = r011HashI32(schedPartsHash, m_nextThreadId);
+            schedPartsHash = r011HashI32(schedPartsHash, m_nextSemaphoreId);
+            schedPartsHash = r011HashI32(schedPartsHash, m_nextEventFlagId);
+            schedPartsHash = r011HashI32(schedPartsHash, m_nextAlarmId);
+            schedPartsHash = r011HashU64(schedPartsHash, m_deadlines.size());
+            schedPartsHash = r011HashU64(schedPartsHash, m_pendingInvocations.size());
+            schedPartsHash = r011HashU64(schedPartsHash, snap.threads.size());
+            schedPartsHash = r011HashU64(schedPartsHash, snap.semaphores.size());
+            schedPartsHash = r011HashU64(schedPartsHash, snap.eventFlags.size());
+            schedPartsHash = r011HashU64(schedPartsHash, m_alarms.size());
+            for (const EeThreadSnapshot &ts : snap.threads)
+            {
+                schedPartsHash = r011HashThreadSnapshot(ts, schedPartsHash);
+            }
+            for (const EeSemaphoreSnapshot &ss : snap.semaphores)
+            {
+                schedPartsHash = r011HashSemaphoreSnapshot(ss, schedPartsHash);
+            }
+            for (const EeEventFlagSnapshot &es : snap.eventFlags)
+            {
+                schedPartsHash = r011HashEventFlagSnapshot(es, schedPartsHash);
+            }
+
+            std::vector<int> alarmIds;
+            alarmIds.reserve(m_alarms.size());
+            for (const auto &[alarmId, alarm] : m_alarms)
+            {
+                (void)alarm;
+                alarmIds.push_back(alarmId);
+            }
+            std::sort(alarmIds.begin(), alarmIds.end());
+            for (const int alarmId : alarmIds)
+            {
+                const auto it = m_alarms.find(alarmId);
+                if (it != m_alarms.end())
+                {
+                    schedPartsHash = r011HashAlarm(it->second, schedPartsHash);
+                }
+            }
+
+            uint64_t readyHash = 0xcbf29ce484222325ull;
+            for (int q = 0; q < kPriorityCount; ++q)
+            {
+                const auto &queue = m_readyQueues[static_cast<size_t>(q)];
+                readyHash = r011HashI32(readyHash, q);
+                readyHash = r011HashU64(readyHash, queue.size());
+                for (const int threadId : queue)
+                {
+                    readyHash = r011HashI32(readyHash, threadId);
+                }
+            }
+
+            uint64_t pendingHash = 0xcbf29ce484222325ull;
+            for (const GuestInvocation &invocation : m_pendingInvocations)
+            {
+                pendingHash = r011HashPendingInvocation(invocation, pendingHash);
+            }
+
+            uint64_t alarmHash = 0xcbf29ce484222325ull;
+            for (const int alarmId : alarmIds)
+            {
+                const auto it = m_alarms.find(alarmId);
+                if (it != m_alarms.end())
+                {
+                    alarmHash = r011HashAlarm(it->second, alarmHash);
+                }
+            }
+
+            uint64_t deadlineHash = 0xcbf29ce484222325ull;
+            for (const auto &item : m_deadlines)
+            {
+                deadlineHash = r011HashU64(deadlineHash, item.deadlineCycle);
+                deadlineHash = r011HashEvent(item.event, deadlineHash);
+                deadlineHash = r011HashU64(deadlineHash, item.sequence);
+            }
+
             std::cerr << "[r011:state-hash] vblank=" << m_vsyncTick
                       << " eeCycle=" << snap.eeCycle
                       << " heapEnd=0x" << std::hex << m_runtime.guestHeapEnd()
                       << " ram=0x" << ramHash
                       << " ctx=0x" << ctxHash
                       << " sched=0x" << schedHash
+                      << std::dec << std::endl;
+            std::cerr << "[r011:state-parts] vblank=" << m_vsyncTick
+                      << " heapEnd=0x" << std::hex << m_runtime.guestHeapEnd()
+                      << " cpu=0x" << cpuFullHash
+                      << " gpr128=0x" << gpr128Hash
+                      << " cop0=0x" << cop0Hash
+                      << " cop1=0x" << cop1Hash
+                      << " cop2=0x" << cop2Hash
+                      << " vu0=0x" << vu0Hash
+                      << " delay=0x" << delayHash
+                      << " sched=0x" << schedPartsHash
+                      << " ready=0x" << readyHash
+                      << " pending=0x" << pendingHash
+                      << " alarm=0x" << alarmHash
+                      << " deadline=0x" << deadlineHash
+                      << " ram=0x" << ramHash
                       << std::dec << std::endl;
         }
         }

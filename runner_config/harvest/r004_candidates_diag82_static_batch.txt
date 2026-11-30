@@ -1,0 +1,9 @@
+gen=scratch/vendor/PS2Recomp/ps2xRuntime/src/runner/generated
+run=diag82_fast_1ffd70_run.log + diag80/81 handler_table_probe
+candidate_count=4
+verdict_counts={'REGISTER_BLOCK_ENTRY': 4}
+
+0x001F8970 registered=False range=0x001F7AD0-0x001F8B30 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY source=handler_table_probe confirmed_by_runtime_target=True hits=1
+0x001F8930 registered=False range=0x001F7AD0-0x001F8B30 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY source=handler_table_probe confirmed_by_runtime_target=True hits=1
+0x001FFCD0 registered=False range=0x001FAFF0-0x00200220 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY source=handler_table_probe confirmed_by_runtime_target=True hits=1
+0x001FFD20 registered=False range=0x001FAFF0-0x00200220 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY source=handler_table_probe confirmed_by_runtime_target=True hits=1

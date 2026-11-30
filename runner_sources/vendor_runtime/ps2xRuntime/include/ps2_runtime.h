@@ -571,8 +571,9 @@ private:
     std::atomic<uint32_t> m_diagAllocFailCount{0u};
 
     bool guestHeapCallbackGuardEnabled() const;
+    bool asyncCallbackStackOverlapsHeapBlocksLocked(uint32_t start, uint32_t end) const;
     void updateCallbackStackDiagLocked(uint32_t top);
-    void observeGuestHeapAllocDiagLocked(uint32_t alignedAddr, uint32_t allocSize, uint64_t allocEnd);
+    void observeGuestHeapAllocDiagLocked(uint32_t alignedAddr, uint32_t allocSize, uint64_t allocEnd, bool countAllocation);
 
     std::atomic<uint32_t> m_missingFunctionPolicy{static_cast<uint32_t>(MissingFunctionPolicy::ContinueToTarget)};
     std::atomic<uint32_t> m_missingFunctionReports{0};

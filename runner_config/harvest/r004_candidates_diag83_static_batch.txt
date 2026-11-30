@@ -1,0 +1,10 @@
+0x001FE030 registered=False range=0x001FAFF0-0x00200220 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY source=runtime_missing_target target=0x1fe030 branch_pc=0x281124 ra=0x28112c
+0x001FDFB0 registered=False range=0x001FAFF0-0x00200220 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY source=handler_table_dump table=s4primary_hnd offset=0x68+0xC
+0x001FDFE0 registered=False range=0x001FAFF0-0x00200220 code_loc=True func_start=False case=True label=True verdict=REGISTER_BLOCK_ENTRY source=handler_table_dump table=s4primary_hnd offset=0x68+0x8
+0x001FE020 registered=False range=0x001FAFF0-0x00200220 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY source=handler_table_dump table=s4primary_hnd offset=0x68+0x4
+0x0020D340 registered=False range=0x0020D340-0x0020D360 code_loc=True func_start=True case=False label=False verdict=REGISTER_FUNC_START source=static_direct_jal target_of=0x1fe030 branch_pc=0x1fe040 ra=0x1fe048
+0x0020B920 registered=False range=0x0020B920-0x0020B9C0 code_loc=True func_start=True case=False label=False verdict=REGISTER_FUNC_START source=static_direct_jal target_of=0x1fe030 branch_pc=0x1fe058 ra=0x1fe060
+0x00200CC0 registered=False range=0x00200CC0-0x00200CF0 code_loc=True func_start=True case=False label=False verdict=REGISTER_FUNC_START source=static_direct_jal target_of=0x1fe030 branch_pc=0x1fe064 ra=0x1fe06c
+0x00205C90 registered=False range=0x00205C90-0x00205D80 code_loc=True func_start=True case=False label=False verdict=REGISTER_FUNC_START source=static_direct_jal target_of=0x1fe030 branch_pc=0x1fe06c ra=0x1fe074
+0x001CFBE0 registered=False range=0x001CFBE0-0x001CFC20 code_loc=True func_start=True case=False label=False verdict=REGISTER_FUNC_START source=static_direct_jal target_of=0x1fe030 branch_pc=0x1fe07c ra=0x1fe084
+0x0013A9E0 registered=False range=0x0013A9E0-0x0013AA30 code_loc=True func_start=True case=False label=False verdict=REGISTER_FUNC_START source=static_direct_jal target_of=0x1fe030 branch_pc=0x1fe088 ra=0x1fe090
