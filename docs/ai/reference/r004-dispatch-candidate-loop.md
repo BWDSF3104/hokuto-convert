@@ -184,7 +184,11 @@ diag84 実測では、diag83 batch の新規 apply 3 件 (`0x1fe030` / `0x1fdfb0
 - Review audit helper: `tools/r004/r004_external_review_batch_audit.py`。出力 `scratch/r004_external_review_batch_audit.txt`, `scratch/r004_external_review_batch_candidates.csv`。主要値: `case_unregistered_count=60`, `nop_addiu_unregistered_count=689`, `unregistered_candidate_union_count=908`, `confidence_HIGH=747`, `confidence_MEDIUM=82`, `confidence_LOW=79`, `static_scan_mode=exec_segment_outside_generated_functions`。
 - Candidate writer: `tools/r004/r004_review_batch_candidate_writer.py --runtime scratch/r004_candidates_diag115_fast_1f8490.txt` -> `scratch/r004_candidates_review_batch.txt`, `candidates=747`。
 - Batch apply: `python tools/r004/pipeline/r004_apply_dispatch_entries_v2.py scratch/r004_candidates_review_batch.txt --apply` 実行後、post-audit `candidate_count=747 block_count=747 total_problems=0 verdict=PASS`。selftest `AUDIT_SELFTEST_PASS`。snapshot `snapshotted_files=422 total_bytes=104823530 picked_scripts=63`。
-- 現在: `diag116_fast_review_batch_build` 実行中。次の判定は batch build/run後の state compare、terminal blocker、個別 hit が log に出るか、heap/guard regression なしで構成する。`MEDIUM` / `LOW` 候補はこの batch には含めない。
+- `diag116_fast_review_batch_build` 完了: `exit:0` / elapsed `15分18秒` / log tail `ps2EntryRunner.vcxproj -> ... ps2EntryRunner.exe` / warning `LNK4006`, `LNK4088` / exe `57,104,896` bytes @ `2026-12-01 03:17:56`。
+- `diag116_fast_review_batch_run` 完了: `exit:0` / elapsed `13分11秒` / log `941,322` bytes @ `2026-12-01 03:31:36` / terminal blocker `0x1f8c40` / `RA=0x280f38` / `branch_pc=0x280f30` / heap `allocFailCount=0` / `guardHits=0`。
+- state compare `diag115_fast_1f8490_run` vs `diag116_fast_review_batch_run`: `DETERMINISTIC`, common vblank `100..13700`, `fields_first_diff={}`。Review HIGH batch は sampled stateを崩さず terminal blockerを `0x1f8450` から `0x1f8c40` へ進行させた。wall timeは `diag115` の `18分16秒` から `13分11秒` へ短縮。
+- next candidate `0x1f8c40`: harvest `REGISTER_BLOCK_ENTRY` 1件、evidence `classification=A`, `runtime_confirmed=True`, `static_present=True`, `ghidra_present=False`。apply `2 generated edits, 1 register line`、post-audit PASS。register `g_ps2RecompiledFunctionTable[254734] = sub_001F8B30_0x1f8b30; // 0x1f8c40`; generated `case 0x1f8c40u` / `label_1f8c40` / `0x1f8c40: jr $ra`。
+- 個別 hit 確認: batch 内全候補の個別 hit は runtime log に出ていない。この batch の実行確認は「terminal blocker が前進し state divergence なし」レベルにとどめる。次は `diag117_fast_1f8c40_build/run` で terminal blocker 解消率と候補 evidence を回収する。
 
 ## `sub_00280D00` dispatch 静的観測
 
