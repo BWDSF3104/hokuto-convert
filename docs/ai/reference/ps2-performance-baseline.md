@@ -497,6 +497,11 @@ diag84 full demo `9000-13500`:
 - diag84 full diagnostic log counts: `[perf]` `197` / `[gsstats]` `1592` / `[frame:upload]` `130` / `r010:walk` `603` / `r004:diag` `2` / `dispatch:watch-call` `0`。
 - 現行 `[gsstats] flushes/s` 行には `transfer`, `capture`, `clut`, `idle` は出るが `drawAlone`, `targetOverlap`, `readsPendingWrites`, `writesPendingReads`, `trackMismatch` は出ていない。flush reason 解析は現行 log では transfer/capture/clut/idle に限定される。
 
+diag85 full demo `9000-13500`:
+- perf_samples `80` / guest_avg `10.9` / host_avg `8.5` / low `80` / high `0` / mpx `12.7` / alone `87.5` / upload `7.7` / transfer `2.3` / idle `0.1` / clut `0.3` / capture `0.2` / submit_other `0.4` / untracked/s `12.14` / prims/batch `193.7` / boxpx `74275.8` / flush_transfer `20.0` / flush_capture `5.3` / flush_clut `3.6` / flush_idle `0.0`。
+- diag85 full diagnostic log counts: `[perf]` `156` / `[gsstats]` `1256` / `[frame:upload]` `130` / `r010:walk` `603` / `r004:diag` `2` / `dispatch:watch-call` `0`。
+- diag85 は diag84 同一 demo 窓より host_avg `6.3` -> `8.5`、guest_avg `7.6` -> `10.9`、untracked/s `8.44` -> `12.14` へ改善したが、`high=0` は変わらず、log 上の 60fps 復帰区間は依然特定できない。
+
 初期解釈:
 - demo 低 FPS 区間では `capture`・`clut`・`submitOther` は小さく、host presentation や CLUT/submit が GS thread 内で主因に見える証拠は弱い。
 - 低 FPS 区間は `alone` 高率、`untracked/s` 低、`prims/batch` 高、`boxpx` 低め。単純な fill-rate 不足というより、primitive が batch されず alone 描画される割合が高い状態として観測される。
