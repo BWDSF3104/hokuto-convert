@@ -1,10 +1,10 @@
-**Status**: 進行中（受領済み。runner 待機中に静的調査開始）
+**Status**: 進行中（静的 pointer scan・Ghidra overlap・dry-run 調査完了。次は Ghidra map recompile 検証準備）
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-resolution-improvement.md
 **Received**: 2026-11-30
 
-**Next Action**: PS2Recomp upstream/local diff、Analyzer/Recompiler/runtime dispatch 関連箇所、Ghidra 出力変換可能性を調査し、既存候補で小規模実証できる範囲を docs へ整理する。
+**Next Action**: runner 待機中に static candidate の handler table 分類と、scratch 出力で ghidra_output / entry_points を使った recompile 差分計画を docs へ具体化する。mainline vendor 更新は行わない。
 
 新規調査：PS2Recompのdispatch解決方式の改善可能性
 
@@ -82,3 +82,120 @@ PCSX2などの動的リコンパイル方式を参考に、PS2Recompに応用で
 6. 導入する場合の段階的な実装計画と検証条件
 
 調査結果は、公開版の仕様と現在のローカル実装を区別し、ソースコードに基づいて報告すること。
+
+## 調査結果 / 変更内容（2026-11-30 04:30 時点）
+
+### 1. PS2Recomp 標準機能の実装状態
+
+公開版の ran-j/PS2Recomp と、現行ローカル vendor `scratch/vendor/PS2Recomp` で同じ名前の機構を確認した。ローカル側は上流 base SHA `ccc1655f4fe015b1615eb1a5d63e15acf6d69561` を前提に、実行時診断用の local patch を乗せている。
+
+- 公開版の機能:
+  - `ps2xRuntime` は guest memory model と function dispatch table を持つ。
+  - `lookupFunction(address)` は dense table を lookup し、未登録なら missing function を報告する。
+  - `registerFunction` / `replaceFunction` は生成済み dense table slot を更新できる。
+  - 上流 README は unresolved static J/JAL sites を runtime lookup fallback に落とすと説明している。
+  - Recompiler は internal static entry targets を発見し `entry_...` wrapper を生成すると説明している。
+- ローカル実コードで確認した箇所:
+  - `scratch/vendor/PS2Recomp/ps2xRuntime/src/lib/ps2_runtime.cpp` の `generatedFunctionTableSlot`, `replaceFunction`, `registerFunction`, `hasFunction`, `lookupFunction`, `[guest-branch:missing-target]`。
+  - `scratch/vendor/PS2Recomp/ps2xRecomp/src/lib/elf_parser.cpp` の `ScanDataFunctionPointerTables`, `ScanAdjacentLeafThunkRuns`, `loadGhidraFunctionMap`, `m_ghidraMapStarts`。
+  - `scratch/vendor/PS2Recomp/ps2xRecomp/src/lib/control_flow_analyzer.cpp` の `result.entryPoints`, `result.jumpTableTargets`, `result.indirectFallbackEntryPoints`。
+  - `scratch/vendor/PS2Recomp/ps2xRecomp/src/lib/config_manager.cpp` の `[general].ghidra_output`, `entry_points`, `[jump_tables]`。
+  - `scratch/vendor/PS2Recomp/ps2xRecomp/tools/ghidra/ExportPS2Functions.java` は Ghidra から `Name,Start,End,Size` CSV と TOML の `ghidra_output` を出力する。
+
+### 2. 現行 candidate loop が個別登録に寄っている理由
+
+- 現行 runner の停止は generated code の命令境界に `case` / `label` が無く、dense register table にも slot が無い guest PC である。
+- `r004_harvest_run_targets.py` は runtime での `[EeScheduler:missing-target]` と `[guest-branch:missing-target]` を抽出する。したがって A 候補は実行観測済みで最も安全。
+- 静的 data pointer scan と analyzer の jump table detection は存在するが、本作で必要な handler table は object field の runtime value 経由で変わることがある。静的 ELF の `.data` 初期値だけでなく、heap 上の `[$s1+0x68]` / `[$s1+0x64]` table から選ばれる target がある。
+- 生成コードの switch case/label と dense table registration は別の必須要素。register だけ先行させると prologue 誤実行リスク、case/label だけだと scheduler dispatch で table lookup により default 経路になる可能性がある。
+
+### 3. 小規模静的実証（実行済み・本番 apply は未実施）
+
+#### 3A. Ghidra と PS2Recomp 関数境界比較
+
+実行:
+```text
+python tools/analysis/r010_compare_ghidra_ps2recomp.py
+```
+
+結果:
+```text
+ps2recomp_functions: 5463
+ghidra_functions: 6984
+common_starts: 5378
+ps2recomp_only_starts: 85
+ghidra_only_starts: 1606
+ghidra_only_inside_ps2_function: 1486
+ps2_only_inside_ghidra_function: 47
+```
+
+所見:
+- Ghidra は PS2Recomp 関数内部の additional entry candidates を 1,486 件持つ。
+- ただし Ghidra function boundaries が PS2Recomp の連続区間と常に一致するとは限らない。境界差分 4,192 件あり、Ghidra のみを正典にはできない。
+
+#### 3B. 静的 data pointer candidate 抽出
+
+実行:
+```text
+python tools/r004/r004_static_dispatch_candidates.py --elf scratch/extracted/SLPM_666.60 --out scratch/r004_candidates_static_pointer_20261130.txt --report scratch/r004_static_pointer_report_20261130.txt
+```
+
+結果:
+```text
+data_words_pointing_to_code=2361
+on_instruction_boundary=2359
+already_registered=1479
+has_case=37
+has_label=38
+in_switch_function=878
+candidate file lines=880
+```
+
+Dry-run apply:
+```text
+python tools/r004/pipeline/r004_apply_dispatch_entries_v2.py scratch/r004_candidates_static_pointer_20261130.txt
+```
+
+要約:
+```text
+planned new table lines = 878
+planned generated edits = 1281 across parts 000-015
+many candidates skipped for no instruction comment
+```
+
+所見:
+- 静的 pointer scan は大量の dispatch 候補を出す。特に `0x1e0000..0x1f2000`, `0x212000..0x240000`, `0x29ec00..0x2a0000`, `0x2b3000..0x2bad50` などに集中する。
+- ただし `source=static_pointer_scan` だけでは実行観測がない。全件一括 apply は危険。
+- `case=True label=True registered=False` の候補は、generated switch entry はあるのに dense table registration が欠けている可能性があり、audit 済み subset を追加登録する価値が高い。
+- Ghidra と静的 candidate の重複を照合した:
+```text
+candidate_count=880
+candidate_in_ghidra_functions=672
+candidate_case_label_in_ghidra=0
+candidate_no_case_label_in_ghidra=672
+```
+  出力: `scratch/r004_dispatch_improvement_overlap.txt`
+- Ghidra は未登録 candidate の 672 件を関数入口として持っている一方、それらは現行 generated code に case/label を持たない。したがって Ghidra map を入力に recompile し直せば case/label 生成候補を増やせる可能性がある。
+
+### 4. 動的実行先解決方式の評価
+
+| 方式 | 技術的実現可能性 | 導入難易度 | FPS影響 | クラッシュ解消への効果 | 判断 |
+|---|---|---|---|---|---|
+| 静的解析による事前一括登録 | 高。analyzer / Ghidra / static pointer scan で候補を出せる | 中。candidate 分類と audit が必要 | 低〜中。生成 size 増 | 未登録 PC の解消に有効 | 最有望 |
+| runtime lookup による動的解決 | 既存 `lookupFunction` はあるが、生成済み table entry が必要 | 低 | 中。dispatch hot path | 既存登録済み target の補助に限定 | 併用可能だが単独解決ではない |
+| 未登録コードの動的コンパイル | 上流に runtime JIT なし。recompiler を runtime へ組み込み、code cache / memory safety が必要 | 高 | 中〜高。compile pause、code cache 管理 | 最終的に有望 | 大規模変更。当面対象外 |
+| interpreter fallback | runtime に対応 interpreter なし。MMI/VU/GS とレジスタ状態を正確に再現する必要がある | 高 | 高。速度低下 | 部分的回避 | 当面対象外 |
+| hybrid static + runtime register | 高。static 候補で generated case/label を作り、runtime で table を補強 | 中 | 低〜中 | 現行 loop の延長として有効 | 当面推奨 |
+
+### 5. 現在の推奨
+
+1. 短期: 現行 R004 loop を止めない。A 候補 1 件を基本に、handler table dump と instruction boundary が一致する B/C 候補だけを小 batch 登録する。
+2. 中期: `static_pointer_scan` と Ghidra entries を合成し、`confirmed_by_runtime_target=True` / handler table 証拠 / audit PASS の subset を candidate file として作る。全 878 件の一括 apply はしない。
+3. 検証候補: scratch recompile で `ghidra_output` に Ghidra CSV を指定し、`entry_points` や `[jump_tables]` を増やした生成物を作る。比較基準は関数数、decode failure、unhandled instruction 数、unresolved JR/JALR warning、生成行数、ビルド時間、boot probe、full runner の次 blocker。mainline vendor 更新は判断後。
+4. 長期: PCSX2 風の dynamic JIT ではなく、static 再コンパイルで generated entry を増やす方向を優先する。runtime dynamic compile は guest state 保存・決定論性・ロールバックへの影響が大きく、Phase 08 前に本格導入しない。
+
+### 6. 次の実証予定（未実施）
+
+- Ghidra CSV を `ghidra_output` にした scratch recompile を remote build で実施し、生成物差分を測る。ただし `runner_sources` の現行 candidate patch と混同しないため、出力先は別 scratch にする。
+- 静的 880 candidate を handler table dump の offset pattern で分類し、`0x1e0000..0x1f2000` 周辺の A/B/C 候補だけ audit する。
+- 次 runner の diag92 以降で、未登録 blocker が静的候補と Ghidra 候補で説明できるかを追跡する。
