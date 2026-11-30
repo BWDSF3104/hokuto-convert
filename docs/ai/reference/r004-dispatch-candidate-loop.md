@@ -219,6 +219,11 @@ diag84 実測では、diag83 batch の新規 apply 3 件 (`0x1fe030` / `0x1fdfb0
 - state compare `diag121_fast_1e3070_run` vs `diag122_fast_1e3060_run`: `DETERMINISTIC`, common vblank `100..29600`, `fields_first_diff={}`。`diag122` runは `vblank30500` まで hashを305件出力し、terminal blockerが `0x1e3060` から `0x2403d0` へ進行した。
 - next candidate `0x2403d0`: harvest `REGISTER_BLOCK_ENTRY` 1件、evidence `classification=A`, `runtime_confirmed=True`, `static_present=True`, `ghidra_present=False`。apply `2 generated edits, 1 register line`、post-audit PASS。register `g_ps2RecompiledFunctionTable[327922] = sub_00240040_0x240040; // 0x2403d0`; generated `case 0x2403d0u` / `label_2403d0` / `0x2403d0: j func_1F4C00`。
 - 次は `diag123_fast_2403d0_build/run` で次 blockerを回収する。candidate `0x2403d0` は return blockではなく `func_1F4C00` への jump blockであり、次の runtime blockerは jump先または jump経路内の未登録block候補になる可能性がある。
+- `diag123_fast_2403d0_build` 完了: `exit:0` / elapsed `1分29秒` / exe `57,106,432` bytes @ `2026-12-01 06:15:05`。
+- `diag123_fast_2403d0_run` 完了: `exit:0` / elapsed `29分19秒` / log `1,044,421` bytes @ `2026-12-01 06:45:23` / terminal missing-target `0x1fa1e0` / `entry=0x100008` / `RA=0x280e00` / `branch_pc=0x280df8` / `scheduler-collect-complete reports=1 last_pc=0x1fa1e0` / heap `allocFailCount=0` / `guardHits=0` / `callbackTop=0x1fd4000` / `worstGap=0x8e80`。
+- state compare `diag122_fast_1e3060_run` vs `diag123_fast_2403d0_run`: `DETERMINISTIC`, common vblank `100..30500`, `fields_first_diff={}`。`diag123` runは `vblank30500` まで hashを305件出力し、terminal blockerが `0x2403d0` から scheduler missing target `0x1fa1e0` へ進行した。
+- next candidate `0x1fa1e0`: harvest `REGISTER_BLOCK_ENTRY` 1件、evidence `classification=A`, `runtime_confirmed=True`, `static_present=True`, `ghidra_present=False`。apply `2 generated edits, 1 register line`、post-audit PASS。register `g_ps2RecompiledFunctionTable[256118] = sub_001F8B30_0x1f8b30; // 0x1fa1e0`; generated `case 0x1fa1e0u` / `label_1fa1e0` / `0x1fa1e0: jr $ra`。
+- 次は `diag124_fast_1fa1e0_build/run` で次 blockerを回収する。heap callback marginは `callbackTop=0x1fd4000` / `worstGap=0x8e80` を維持し、`allocFailCount` / `guardHits` は 0 のまま。
 
 ## `sub_00280D00` dispatch 静的観測
 

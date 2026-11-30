@@ -1,5 +1,5 @@
-**Status**: 進行中（diag122完了（vblank30500）、candidate 0x2403d0 apply PASS、diag123 fast run実行中、remote vendor_fps run完了 demo host_avg 13.7）
-**Next Action**: diag123 fast run完了後のcandidate evidence/state compare、remote vendor_fps visual safety gate確認。GS Step2成果はvisual gateまで保留。
+**Status**: 進行中（diag123完了、candidate 0x1fa1e0 apply PASS、diag124予定、remote vendor_fps visual gate未確認）
+**Next Action**: diag123_fast_2403d0_run 完了: state deterministic vblank100..30500 / candidate 0x1fa1e0 evidence A / apply generated edits 2 / register line 1 / post-audit PASS / snapshot 438 files。次: diag124_fast_1fa1e0_build -> run -> state compare -> harvest。
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-parallel-crash-safe-investigation.md
