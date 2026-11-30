@@ -1,10 +1,10 @@
-**Status**: 進行中（static/Ghidra overlap、candidate evidence annotator、region candidate ranker 実装完了。次は Ghidra map recompile scratch 差分検証）
+**Status**: 進行中（candidate evidence annotator、region candidate ranker、Ghidra map recompile config generator 準備完了。次は scratch analyzer 再実行差分検証）
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-resolution-improvement.md
 **Received**: 2026-11-30
 
-**Next Action**: diag94 harvest 後は evidence annotator と region ranker を実行し、runtime blocker と一致した候補だけ audit して次 build へ反映する。runner 待機中は Ghidra map recompile scratch 差分計画を docs へ具体化する。mainline vendor 更新は行わない。
+**Next Action**: runner 待機中に scratch analyzer を安全な出力先で再実行し、case/label・decode failure・unresolved warning・生成行数を比較する。runner harvest 後は evidence annotator と region ranker で次 candidate を評価する。mainline vendor 更新は行わない。
 
 新規調査：PS2Recompのdispatch解決方式の改善可能性
 
@@ -269,6 +269,32 @@ python tools/analysis/r004/r004_dispatch_region_candidate_ranker.py --range 0x1f
 - これは「次 blocker が同じ dispatch 系統で続く可能性が高い」証拠。
 - ただし runtime confirmed ではないため、apply するには diag94 以降の runtime blocker または handler table evidence が必要。
 - 次 runner harvest が top candidates と一致した場合、audit 済みの小 batch 化を検討できる。
+
+### 5D. Ghidra map recompile config generator（準備完了）
+
+恒久 script: `tools/analysis/r004/make_ghidra_map_recompile_config.py`
+
+実行:
+```text
+python tools/analysis/r004/make_ghidra_map_recompile_config.py --base-config tools/analysis/config/ps2recomp_analyzer_jump_tables2.toml --ghidra-csv "S:\AppS\Ghidra_PS2\work\ghidra_functions.csv" --out-config scratch/ps2recomp_config_ghidra_map.toml --output-dir scratch/recomp_ghidra_map_out/
+```
+
+生成物:
+- `scratch/ps2recomp_config_ghidra_map.toml`
+- `ghidra_output = "S:\AppS\Ghidra_PS2\work\ghidra_functions.csv"`
+- `output = "scratch/recomp_ghidra_map_out/"`
+
+評価計画:
+1. この scratch config で analyzer を再実行し、現行 `scratch/ps2recomp_out_skip/` または current generated tree と比較する。
+2. 比較指標:
+   - 関数数
+   - `case` / `label` 数
+   - decode failure 数
+   - unresolved indirect jump warning 数
+   - 生成行数
+   - analyzer 実行時間
+3. 差分が望ましい方向なら scratch recompile → build → boot probe → runner へ進む。
+4. mainline vendor 更新は比較結果を確認してから判断する。
 
 ### 6. 次の実証予定（未実施）
 
