@@ -1,5 +1,5 @@
-**Status**: 進行中（FPS Step2分離reconfigure OFF実行中、remote diag104 building）
-**Next Action**: diag_fps_step2_reconfigure_off完了確認後に diag_fps_step2_off_build開始。remote diag104完了確認も継続。
+**Status**: 進行中（FPS OFF build実行中、remote diag104完了）
+**Next Action**: diag_fps_step2_off_build/run完了確認後に local FPS variant evidenceとvisual/state確認。dispatch candidate loopは remote/local evidenceを継続。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
@@ -1343,6 +1343,8 @@ R011
 - diag108 FPS demo `9000-13600`: host_avg `6.6`, perf_samples `115`, low `115`, high `0`, alone `88.0%`。dispatch進行だけではFPS窓改善なし。
 - FPS改善ソースを `scratch/vendor_fps/PS2Recomp` へ分離し、Step1診断カウンタとStep2 `QueuePrimitive` bounds-based置換を適用。
 - `diag_fps_step2_configure` 完了: notify `exit:0` @ `20:32:36` / log `37,151` bytes / `scratch/build/PS2Recomp_fps/PS2RetroX.sln` `47,174` bytes @ `20:32:36`。
-- `diag_fps_step2_fast_build` 開始: pid `15712` / log `scratch/diag_fps_step2_fast_build.log` / target `scratch/build/PS2Recomp_fps`。
+- `diag_fps_step2_fast_build` は aggressive logs ONのまま進めかけたため停止。`diag_fps_step2_reconfigure_off` 完了で `PS2X_ENABLE_AGRESSIVE_LOGS=OFF` をCMakeCacheで実測確認。`diag_fps_step2_off_build` pid `696` 開始。
+- remote `relay_run_fps_diag104` 完了: `done` / `exit=0` / run log `1,045,125` bytes @ `21:14:26` / final `last_pc=0x239300`, `RA=0x13581c`。
+- remote diag102 vs diag104 state compare: `DETERMINISTIC`。remote FPS demo `9000-13500`: host_avg `9.0`, low `71`, high `0`, alone `87.4%`。
 - main dispatch treeへ一時的に入れた GS Step1診断カウンタは分離方針へ戻すため `scratch/gs_backend_diag109_step1_before.cpp` から元へ復元した。main vendorのGS診断/Step2はなし。
 - external review `hokuto-convert-fps-fix-gs-cpu-backend-v3.md` 精査済み。推奨はStep1診断カウンタ先行、Step2 bounds-based batchingは隔離A/B後に判断。詳細: `docs/ai/reference/ps2-performance-baseline.md` §28、`docs/ai/backlog.md` P0。

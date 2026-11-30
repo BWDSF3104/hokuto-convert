@@ -750,3 +750,18 @@ remote FPS:
 - 分離徹底: 一時的に main dispatch tree `scratch/vendor/PS2Recomp/.../gs_cpu_backend.cpp` へ Step1診断カウンタを入れていたが、FPS分離方針に反するため `scratch/gs_backend_diag109_step1_before.cpp` から元へ戻した。main dispatch treeは dispatch candidate apply のみ。GS診断/本命変更は `scratch/vendor_fps` に限定する。
 - 恒久方針: `docs/ai/decisions/2026-11-30-fps-source-separation-external-review-v3.md`。FPS改善は external review v3 の Step1・Step2・Step3を分離 `scratch/vendor_fps` で実施し、クラッシュ調査側 `scratch/vendor` へ混入させない。
 - Step3反映: 初回 `diag_fps_step2_fast_build` は aggressive logs ONのまま進めかけたが停止し、`diag_fps_step2_reconfigure_off` で `PS2X_ENABLE_AGRESSIVE_LOGS=OFF` へ再設定開始。
+- `diag_fps_step2_reconfigure_off` 完了: notify `exit:0` @ `20:41:04` / log `14,589` bytes @ `20:41:04` / `scratch/build/PS2Recomp_fps/CMakeCache.txt` の `PS2X_ENABLE_AGRESSIVE_LOGS:BOOL=OFF` を実測確認。`diag_fps_step2_off_build` pid `696` 開始。
+
+## 30. remote diag104完了とremote blocker進行
+
+- remote job: `relay_run_fps_diag104` / profile `fps-pdb`。
+- remote status: `done`, `exit=0`, `buildExit=0`, `runExit=0`。
+- remote artifacts: exe `56,169,472` bytes @ `21:02:44`, PDB `172,265,472` bytes, map `34,883,369` bytes。
+- copied run log: `scratch/relay_artifacts/relay_run_fps_diag104/run.log` `1,045,125` bytes @ `21:14:26`。
+- final remote blocker: `last_pc=0x239300`, `RA=0x13581c`。remote `relay_run_fps_diag102` terminal `0x1ff5a0` から `0x239300` へ進行。
+- remote candidate harvest: `0x239300` registered locally `ALREADY_REGISTERED`, `classification=A`, `runtime_confirmed=True`, `current_register_line=g_ps2RecompiledFunctionTable[320702] = sub_00239290_0x239290; // 0x239300`。
+- remote state compare:
+  - remote diag102 vs remote diag104: `DETERMINISTIC`, common vblank `100..13600`, `fields_first_diff={}`。
+  - remote diag99 vs remote diag104: `DETERMINISTIC`, common vblank `100..13600`, `fields_first_diff={}`。
+- remote FPS: `demo 9000-13500` host_avg `9.0`, perf_samples `74`, low `71`, high `0`, alone `87.4%`, upload `7.4%`, transfer `2.3%`。
+- Interpretation: remote profile内では candidate反映により terminal blockerが `0x1ff5a0` -> `0x239300` へ進み、stateもremote内では deterministic。しかし remote FPS窓は diag102 `host_avg 8.8` から `9.0` の微小差で、本命改善とは判定しない。GS `alone` 支配は remoteでも維持されている。

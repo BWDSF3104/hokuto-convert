@@ -1,4 +1,4 @@
-**Status**: 進行中（FPS Step2分離reconfigure OFF実行中、remote diag104 building）
+**Status**: 進行中（FPS OFF build実行中、remote diag104完了）
 **Next Action**: local FPS Step2 evidenceとremote diag104 evidenceを分離回収。dispatch main tree影響なしを確認。
 **Date**: 2026-11-30
 **Origin**: remote received

@@ -1,7 +1,7 @@
 # PS2Recomp dispatch 改善の追加調査
 
-**Status**: 進行中（FPS Step2分離reconfigure OFF実行中）
-**Next Action**: diag_fps_step2_off final PCでterminal blocker進行とFPS窓変化を判定。GS変更は vendor_fps 分離のみ。
+**Status**: 進行中（FPS OFF build実行中、remote diag104完了）
+**Next Action**: diag_fps_step2_off final PCでterminal blocker進行とFPS窓変化を判定。remote terminal blockerは0x239300まで進行。
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-additional-investigation.md

@@ -1,6 +1,6 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（dispatch candidate 0x24d210 apply済み、FPS Step2分離reconfigure OFF実行中）
+**Status**: 進行中（dispatch candidate 0x24d210 apply済み、FPS OFF build実行中、remote diag104 0x239300確認）
 **Date**: 2026-11-26
 **Next Action**: diag_fps_step2_off harvest/state compare/evidence/FPS parse。dispatch candidate applyは current vendor、GS Step2は vendor_fps分離で評価。
 
