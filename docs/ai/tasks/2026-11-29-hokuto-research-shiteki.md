@@ -1,4 +1,4 @@
-**Status**: 進行中（diag122完了（vblank30500）、candidate 0x2403d0 apply PASS、diag123 fast build実行中、remote vendor_fps run完了）
+**Status**: 進行中（diag122完了（vblank30500）、candidate 0x2403d0 apply PASS、diag123 fast run実行中、remote vendor_fps run完了）
 **Next Action**: diag123 wall timeとnext candidate evidence。remote vendor_fps visual safety gate確認。
 **Date**: 2026-11-29
 **Origin**: remote received

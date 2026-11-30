@@ -1,5 +1,5 @@
-**Status**: 進行中（diag122完了（vblank30500）、candidate 0x2403d0 apply PASS、diag123 fast build実行中、remote vendor_fps run完了 demo host_avg 13.7）
-**Next Action**: diag123 fast build/run完了後のcandidate evidence/state compare、remote vendor_fps visual safety gate確認。GS Step2成果はvisual gateまで保留。
+**Status**: 進行中（diag122完了（vblank30500）、candidate 0x2403d0 apply PASS、diag123 fast run実行中、remote vendor_fps run完了 demo host_avg 13.7）
+**Next Action**: diag123 fast run完了後のcandidate evidence/state compare、remote vendor_fps visual safety gate確認。GS Step2成果はvisual gateまで保留。
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-parallel-crash-safe-investigation.md
