@@ -410,3 +410,17 @@ PS2Recomp 系の別フォークでは、GS hardware backend、render submission 
 ### 9.4 実施上の注意
 
 低 FPS を上げるために GS 実処理、DMA/GIF/VIF、frame buffer 診断を無効化して見かけの FPS を稼ぐ方針は取らない。まず control build と counters で、logging overhead、EE scheduler、IOP batch、GS upload/CLUT、GS raster、host presentation の内どれが dominant かを測る。
+
+## 10. 2026-11-30 ユーザー指示: perf 実験は許可制、クラッシュ調査優先
+
+ユーザー指示により、ビルド時間増幅は禁止事項ではない。ただし、有力な修正候補や代替手段がある場合は、その旨を提示してユーザーの許可を求める。許可が必要な Phase に入った場合、ユーザーの判断を受け取るまではクラッシュ candidate loop を優先する。
+
+この指示下での取り決め:
+
+- `diag83_fast_batch4_run` 完了までは現行 crash candidate loop を止めない。
+- FPS 調査はログ観測・既存 build での env 比較など、既存 runner/build を壊さない範囲で準備できる。
+- 新規 perf vendor 複製、新規 CMake target、GS backend/hazard/upload/thread 変更、permanent script 追加などで build 時間や source 影響が増える実験は、実施前に候補とコスト・リスクを提示して許可を求める。
+- 許可前に行える範囲: 既存 log 解析、既存 env variant 比較、提案 rank 整理、diag82/83 の窓別 FPS 集計。
+- 許可を要る範囲: source patch で GS raster / scheduler / IOP batch / upload / CLUT / host presentation の挙動を変える実験、別ビルドツリー構築、長尺 full rebuild。
+
+現行段階では、perf 改善候補 1〜7 のうち「有力修正候補として即実行すべき単独案」は未確定である。diag83 crash 進行結果を待ってから、クラッシュ進捗と FPS 候補の優先順位を判断する。
