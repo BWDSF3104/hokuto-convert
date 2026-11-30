@@ -1,8 +1,8 @@
 # 調査フェーズ R001〜R010 実施と実装方式選定
 
-**Status**: 進行中（R010 heap blocker解消、R004 dynamic candidate loop継続、local diag101 run実行中、remote diag99 run実行中）
+**Status**: 進行中（R010 heap blocker解消、R004 dynamic candidate loop diag102/remote diag101継続）
 **Date**: 2026-11-26
-**Next Action**: diag101 / remote diag99 evidence回収後、dispatch改善とFPS窓を統合。mainline実装はゲート待ち
+**Next Action**: diag102 local evidenceとremote diag101 FPS baselineを回収し、local/remote profile分離を維持して評価。
 
 ## 意図 / 背景
 

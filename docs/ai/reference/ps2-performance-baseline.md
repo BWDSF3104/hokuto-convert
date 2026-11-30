@@ -572,3 +572,30 @@ remote 側へ次に投げる実験候補:
   - diag99 demo: host_avg `6.6`
   - diag100 demo: host_avg `8.3`
 - 解釈: diag99 の極端な低さから回復したが、candidate 進行と FPS の単調改善は成立していない。low count は diag98 `82` -> diag100 `89` で demo 低 FPS 区間は増えている。remote diag99 / diag101 で再現を見る。
+
+## 18. diag101 local FPS window
+
+- log: `scratch/diag101_fast_246870_run.log` `1,104,497` bytes @ `17:34:22`
+- perf report: `scratch/ps2_perf_window_diag101_fast_246870_v5.txt`
+- final scheduler blocker: `last_pc=0x1ff9a0`, `RA=0x28112c`, `branch_pc=0x281124`
+- demo `9000-13600`: perf_samples `109`, guest_avg `8.2`, host_avg `7.1`, low `107`, high `0`, mpx `9.6`, alone `87.1`, upload `7.8`, transfer `2.3`, untracked/s `9.40`, prims/batch `189.8`, boxpx `74295.8`
+- 比較:
+  - diag98 demo: host_avg `8.7`
+  - diag99 demo: host_avg `6.6`
+  - diag100 demo: host_avg `8.3`
+  - diag101 demo: host_avg `7.1`
+- 解釈: scheduler blocker は `0x246870` から `0x1ff9a0` へ進んだが、demo FPS は diag100 から低下。dispatch 進行と FPS の相関は依然弱い。local fast chain の machine/load 変動は排除できないため、remote diag101 の同一 profile 内比較を待つ。
+
+## 19. remote diag99 FPS window と local non-determinism
+
+- remote job: `relay_run_fps_diag99` / profile `fps-pdb`
+- status: `exit=0`, `runExit=0`, `buildExit=0`, `runDetail=completed`
+- remote run.log copied: `scratch/relay_artifacts/relay_run_fps_diag99/run.log` `1,043,297` bytes @ `17:33:05`
+- perf report: `scratch/ps2_perf_window_relay_run_fps_diag99_v5.txt`
+- final scheduler blocker: `last_pc=0x1ffb70`, `RA=0x280e00`
+- demo `9000-13500`: perf_samples `74`, guest_avg `12.0`, host_avg `9.1`, low `71`, high `0`, alone `87.4`, upload `7.4`, transfer `2.3`, idle `0.0`, untracked/s `13.39`, prims/batch `197.1`, boxpx `74477.5`
+- state compare:
+  - `relay_run_fps_2` vs `relay_run_fps_diag99`: `DETERMINISTIC`, common `100..13600`, `fields_first_diff={}`。
+  - local diag98 vs remote diag99: `NON_DETERMINISTIC`, first diff `parts_sched` / `sched` @ `100`, `ram` @ `200`, CPU/delay/gpr128 @ `2400`。
+- 解釈: remote profile 内では再実行の再現性が見えるが、local fast build/profileとは scheduler 初期段階から分岐している。従って remote FPS と local FPS を同一 run seriesとして直接比較できず、remote内 track と local内 track を分離して扱う。
+- remote `relay_run_fps_diag101` を `0x1ff9a0` 適用後の current scratch で送信済み。次 remote run は remote profile内の candidate反映効果のみを見るために使う。

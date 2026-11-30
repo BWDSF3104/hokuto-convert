@@ -1,10 +1,10 @@
-**Status**: 進行中（diag101 run実行中、remote diag99 run実行中。0x246870反映後のscheduler進行を確認中）
+**Status**: 進行中（diag101 candidate 0x1ff9a0 apply PASS、diag102 run待ち、remote diag101 run待ち）
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-resolution-improvement.md
 **Received**: 2026-11-30
 
-**Next Action**: diag101 final PCとFPS窓、remote diag99 FPS窓を確認し、同一block 0x246780等batch化の可否を判定。
+**Next Action**: diag102 final PCで0x1ff990/0x1ff950/0x1fb000等の次候補を評価。remote diag101でremote profile内FPS変化を確認。
 
 新規調査：PS2Recompのdispatch解決方式の改善可能性
 
@@ -496,3 +496,29 @@ batch 判断:
 - diag100 は `0x1ffb30` ではなく `0x246870` へ進んだ。
 - 同一 handler family batch 化は保留。次 candidate family は `0x2464A0-0x2474B0` 側。
 - 次は `diag101_fast_246870_build` / run evidence を取り、`0x246780` 等の同一 block candidate を評価する。
+
+### 5L. diag101 完了と candidate 0x1ff9a0
+
+diag101:
+- status: `exit:0` @ `17:34:23`
+- log: `1,104,497` bytes @ `17:34:22`
+- final: `last_pc=0x1ff9a0`, `RA=0x28112c`, `branch_pc=0x281124`
+- heap summary 同一、`[run] exiting loop` あり
+- diag100 vs diag101 state compare: `DETERMINISTIC`, common `100..13600`, `fields_first_diff={}`
+
+candidate:
+- `0x001FF9A0 registered=False range=0x001FAFF0-0x00200220 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY source=scheduler_missing_target confirmed_by_runtime_target=True hits=1`
+- evidence: `classification=A`, `runtime_confirmed=True`, `static_present=True`, `ghidra_present=False`
+- generated: direct `jal` 先 `0x20d340`, `0x122cd0`, `0x20d290`, `0x200cc0`, `0x28f320`, `0x20b920`。6件 register 済み。
+- apply / audit PASS: generated part_008 2 edits, register line `g_ps2RecompiledFunctionTable[261734] = sub_001FAFF0_0x1faff0; // 0x1ff9a0`。
+- scheduler handle probe: `0x1ff9a0`, `0x1ff990`, `0x1ff950`, `0x1ff920`。次候補は同一 block の `0x1ff950` / `0x1ff990` / `0x1fb000` などが高い。
+
+FPS:
+- `scratch/ps2_perf_window_diag101_fast_246870_v5.txt`
+- demo `9000-13600`: host_avg `7.1`, low `107`, high `0`, alone `87.1`, upload `7.8`, transfer `2.3`, untracked/s `9.40`, prims/batch `189.8`, boxpx `74295.8`
+- diag100 `8.3` から低下。dispatch 進行と FPS は非単調。
+
+batch 判断:
+- `0x246780` 等 `0x2464A0-0x2474B0` batch より、diag101 runtime evidence は `0x1ff9a0` 同一 block を強く支持。
+- ただし `0x1ff990` / `0x1ff950` は scheduler handle に現れているが runtime confirmed ではないため、apply は `diag102` evidence まで保留。
+- remote `relay_run_fps_diag101` を同一 current scratch 状態で送信済み。remote profile 内比較で次candidate反映のFPS変化を見る。

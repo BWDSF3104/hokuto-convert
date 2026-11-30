@@ -1,7 +1,7 @@
 # PS2Recomp dispatch 改善の追加調査
 
-**Status**: 進行中（entry網羅全870一括apply禁止。0x239440 block small batch適用済み、diag101とremote diag99で実測中）
-**Next Action**: diag101 evidenceで同一block 0x246780等次batch化可否を判定。remote diag99のFPS変化も併せて評価。
+**Status**: 進行中（static batch一括禁止維持。diag101 runtime evidenceは0x1ff9a0同一blockを支持、remote diag101送信済み）
+**Next Action**: diag102 evidenceで同一block次候補の個別apply可否とsmall batch有効性を判定。
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-additional-investigation.md
@@ -75,3 +75,10 @@ Source: https://chatgpt.com/s/t_6b0d1a3597b48191978224c8bbe24149
   - `DETERMINISTIC` が保たれるか。
   - boot probe 4段階が PASSするか。
   - fast build 時間が有意に増えないか。
+
+## 調査進捗（2026-11-30 diag101 / remote diag99 回収後）
+
+- `diag101` 最終 PC は `0x1ff9a0`。`0x246780` 等の同一 block batch より、`0x1faaff0` block 内の `0x1ff990` / `0x1ff950` / `0x1fb000` 等が高い。
+- `diag101` candidate は runtime confirmed `A` 1 件のみ。同一 family の静的候補は scheduler handle probe には現れるが runtime confirmed ではないため一括 apply しない。
+- remote `relay_run_fps_diag99` は remote profile 内では `relay_run_fps_2` と state compare `DETERMINISTIC`。しかし local fast chain とは scheduler vblank100 段階から分岐するため、remote FPS は remote profile内の比較に限定する。
+- remote diag99 最終 PC は `0x1ffb70` で、remote build 反映時点は local diag98/diag99 chain相当。remote diag101 を candidate `0x1ff9a0` 適用後の current scratch で送信済み。次 remote run で remote profile内の FPS 推移を測る。

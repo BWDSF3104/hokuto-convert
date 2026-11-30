@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（candidate loop: diag100 0x246870 apply PASS、diag101 run実行中、remote diag99 run実行中）
+**Status**: 進行中（candidate loop: diag101 0x1ff9a0 apply PASS、diag102 build実行中、remote diag101実行中）
 **Date**: 2026-11-26
-**Next Action**: diag101 harvest/state compare/evidence/FPS parse。static candidate全870一括apply禁止、block local batch限定。
+**Next Action**: diag102 harvest/state compare/evidence/FPS parse。static candidate全870一括apply禁止、runtime confirmed個別apply優先。
 
 ## 意図 / 背景
 

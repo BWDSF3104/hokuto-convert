@@ -1,5 +1,5 @@
-**Status**: 進行中（diag101 build/probe PASS、diag101 run実行中、remote diag99 run実行中）
-**Next Action**: diag101 runner完了確認後に harvest/state compare/evidence/FPS parse。remote diag99完了確認も継続。
+**Status**: 進行中（diag101完了 candidate 0x1ff9a0 apply PASS、diag102 build実行中、remote diag99完了、remote diag101実行中）
+**Next Action**: diag102 build/probe/run evidenceとremote diag101完了確認。local/remote FPS trackを分離して評価。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
@@ -1247,5 +1247,12 @@ R011
 - `label_246870` 直接 `jal` 先 `0x1f4c00`, `0x20d090`, `0x2464a0` はすべて register 済み。
 - diag100 FPS parse: demo `9000-13600` host_avg `8.3`, low `89`, high `0`, alone `87.9`, upload `7.1`, transfer `2.2`, untracked/s `11.47`, prims/batch `199.4`。diag99 `6.6` から回復したが diag98 `8.7` には戻らず。
 - `diag101_fast_246870_build` 完了: notify `exit:0` @ `17:17:19` / elapsed `1分25秒` / build log `2,672` bytes @ `17:17:14` / exe `56,511,488` bytes @ `17:17:14`。boot phases 4段階 all `exit=0`。
-- `diag101_fast_246870_run` 実行開始: pid `17652` / log `scratch/diag101_fast_246870_run.log`。
-- remote `relay_run_fps_diag99` は 17:21:34 に build 完了して run へ移行し、17:32 時点で remote `run.log` `1,020,377` bytes / vblank `12720` 前後まで進行中。host FPS は窓により 11.0〜13.2 程度が観測されているが、完了前の中間値として扱い確定はしない。
+- `diag101_fast_246870_run` 完了: notify `exit:0` @ `17:34:23` / elapsed `15分44秒` / log `1,104,497` bytes @ `17:34:22` / final `last_pc=0x1ff9a0` / `RA=0x28112c` / `branch_pc=0x281124` / heap summary `allocFailCount=0` / `[run] exiting loop`。
+- diag101 candidate `0x1ff9a0`: harvest `1` 件 / evidence `classification=A` / `runtime_confirmed=True` / `static_present=True` / `ghidra_present=False`。apply `2 generated edits, 1 register lines` / audit PASS。register line: `g_ps2RecompiledFunctionTable[261734] = sub_001FAFF0_0x1faff0; // 0x1ff9a0`。generated case/label 追加確認: `case 0x1ff9a0u: goto label_1ff9a0;`。
+- diag101 direct callee 確認: `0x20d340`, `0x122cd0`, `0x20d290`, `0x200cc0`, `0x28f320`, `0x20b920` はすべて登録済み。scheduler handle probe では `s4primary_hnd[0x68+0x0]=0x1ff9a0`、`+4=0x1ff990`、`+8=0x1ff950`、`+c=0x1ff920`。
+- diag100 vs diag101 state compare: `DETERMINISTIC` / common vblank `100..13600` / `fields_first_diff={}`。
+- diag101 FPS window demo `9000-13600`: host_avg `7.1` / perf_samples `109` / guest_avg `8.2` / low `107` / high `0` / alone `87.1` / upload `7.8` / transfer `2.3` / untracked/s `9.40` / prims/batch `189.8` / boxpx `74295.8`。
+- remote `relay_run_fps_diag99` 完了: local poller notify `exit:0` @ `17:33:05` / elapsed `47分14秒` / remote build exit `0` / remote run exit `0` / copied `run.log` `1,043,297` bytes @ `17:33:05` / final `last_pc=0x1ffb70` / heap summary stable。remote build は `fps-pdb` profile, remote exe `56,167,936` bytes @ `17:21:29`, PDB/map copied。
+- remote diag99 FPS window demo `9000-13500`: host_avg `9.1` / perf_samples `74` / guest_avg `12.0` / low `71` / high `0` / alone `87.4` / upload `7.4` / transfer `2.3` / untracked/s `13.39` / prims/batch `197.1` / boxpx `74477.5`。
+- remote diag99 state compare: remote relay2 vs remote diag99 は `DETERMINISTIC`。ただし local diag98/diag99 vs remote diag99 は `NON_DETERMINISTIC`: `parts_sched` / `sched` が vblank `100`, `ram` が vblank `200`, CPU/delay/gpr128 が vblank `2400` から分岐。remote FPS比較は remote profile内でのみ有効と扱う。
+- `diag102_fast_1ff9a0_build` 実行開始: pid `16172` / log `scratch/diag102_fast_1ff9a0_build.log`。remote `relay_run_fps_diag101` 送信: pid `9532` / log `scratch/relay_run_fps_diag101.log` / current scratch candidate `0x1ff9a0` 適用済み状態を remote sync 予定。

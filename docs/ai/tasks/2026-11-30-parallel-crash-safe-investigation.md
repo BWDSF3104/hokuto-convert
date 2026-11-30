@@ -1,5 +1,5 @@
-**Status**: 進行中（現行R004 dynamic candidate loopへ統合済み。local diag101 runとremote diag99 runを並行監視中）
-**Next Action**: local diag101 evidenceとremote diag99 FPS baselineを回収し、static batch一括apply禁止方針を維持。
+**Status**: 進行中（diag102 local build実行中、remote diag101 build/run実行中）
+**Next Action**: local diag102 evidenceとremote diag101 FPS baselineを回収し、remote/local profile分離を確認。
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-parallel-crash-safe-investigation.md
