@@ -1,0 +1,6 @@
+gen=scratch/vendor/PS2Recomp/ps2xRuntime/src/runner/generated
+run=diag108_fast_239300_run.log
+candidate_count=1
+verdict_counts={'REGISTER_BLOCK_ENTRY': 1}
+
+0x0024D210 registered=False range=0x0024CFE0-0x0024D260 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY source=scheduler_missing_target confirmed_by_runtime_target=True hits=1

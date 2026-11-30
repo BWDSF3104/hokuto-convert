@@ -1,8 +1,8 @@
 # 調査フェーズ R001〜R010 実施と実装方式選定
 
-**Status**: 進行中（diag113完了、0x1fefe0 apply、diag114 build実行中、remote vendor_fps FPS build送信済み）
+**Status**: 進行中（diag114完了、candidate 0x1f8490 apply PASS、diag115 fast build完了、diag115 fast run実行中、remote vendor_fps build実行中）
 **Date**: 2026-11-26
-**Next Action**: diag114 runでcandidate loop継続。remote vendor_fps jobでFPS評価開始。
+**Next Action**: diag115 fast runでcandidate loop継続。remote vendor_fps jobでFPS評価開始。external review精査は読み取りのみ継続。
 
 ## 意図 / 背景
 

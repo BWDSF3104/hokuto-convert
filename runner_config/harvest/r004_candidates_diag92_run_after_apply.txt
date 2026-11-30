@@ -1,0 +1,6 @@
+gen=scratch/vendor/PS2Recomp/ps2xRuntime/src/runner/generated
+run=diag92_fast_1fdca0_run.log
+candidate_count=1
+verdict_counts={'ALREADY_REGISTERED': 1}
+
+0x001F8590 registered=True range=0x001F7AD0-0x001F8B30 code_loc=True func_start=False case=True label=True verdict=ALREADY_REGISTERED source=scheduler_missing_target confirmed_by_runtime_target=True hits=1

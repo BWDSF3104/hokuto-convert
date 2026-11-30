@@ -1,5 +1,5 @@
-**Status**: 進行中（diag113完了、0x1fefe0 apply、diag114 build実行中、remote vendor_fps FPS build送信済み）
-**Next Action**: diag114 run完了後のcandidate evidence、remote vendor_fps完了後のFPS解析。GS Step2成果は保留。
+**Status**: 進行中（diag114完了、candidate 0x1f8490 apply PASS、diag115 fast build完了、diag115 fast run実行中、remote vendor_fps build実行中）
+**Next Action**: diag115 run完了後のcandidate evidence、remote vendor_fps完了後のFPS解析、external review精査。GS Step2成果は保留。
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-parallel-crash-safe-investigation.md
@@ -324,3 +324,19 @@ E. 今回のランナー終了後に実施する作業
 - `sub_00280D00`, `0x2394a0`, `0x24f680`, `0x23f6f0` の dispatch / handler table / callee 静的観測を恒久参照 `docs/ai/reference/r004-dispatch-candidate-loop.md` へ追記。
 - R010 heap blocker の状態を backlog と KI-20261126-13 / KI-20261126-14 で更新し、現行 blocker が R004 dispatch candidate loop 側であることを明示した。
 - WER LocalDumps の現状（`ps2EntryRunner.exe` subkey 未設定、管理者権限必要、`C:\HokutoCrashDumps` 未作成）と次回用手順を scratch 報告へ整理。
+
+## 実施済みの並行作業（2026-12-01）
+
+- `diag114_fast_1fefe0_run` は wrapper status/meta が plugin adoption 後に削除済みだが、通知の `exit:0` と実ログで確認。
+- 実測成果物: `scratch/diag114_fast_1fefe0_run.log` `939,890` bytes、`2026-12-01 02:16:56`、elapsed `13分2秒`。
+- log末尾: `[r004:diag] scheduler-collect-complete reports=1 last_pc=0x1f8490`, `Game thread returned. PC=0x1f8490 RA=0x280dd4`, `[r010:heap-callback-summary] ... allocFailCount=0 guardHits=0`, `[run] exiting loop`。
+- heap/c callback margin は安定: `heapEnd=0x1fcb180`, `maxAllocEnd=0x1fcb180`, `callbackFloor=0x1f00000`, `callbackTop=0x1fd8000`, `minGap=0x10e80`, `worstGap=0xce80`。
+- state compare `diag113_fast_1ff100_run.log` vs `diag114_fast_1fefe0_run.log`: `DETERMINISTIC`, common vblank `100..13700`, first_diff なし。
+- terminal candidate: `0x1f8490`, verdict `REGISTER_BLOCK_ENTRY`, source `scheduler_missing_target`, confirmed_by_runtime_target `True`, hits `1`, range `0x1f7ad0..0x1f8b30`, registered before apply `False`。
+- apply: generated edits 2, register lines 1。audit post-apply: `PASS exit_code=0`。
+- next local build: `diag115_fast_1f8490_build` started pid `18240`, log `scratch/diag115_fast_1f8490_build.log`。
+- remote FPS: `relay_run_fps_diag106_vendor_fps` は local poller log で configure/build 進行中を確認。remote vendor 側の成果が local crash vendor へ混入していないことを `scratch/vendor_fps` 側ログで確認した時点では維持。
+- external review plan の読み取り精査は scratch audit のみ。静的 candidate 大量 apply は実施していない。
+- `diag115_fast_1f8490_build` 完了: `exit:0`, log `23` lines, build log `2026-12-01 02:32:11`, exe `56,514,560` bytes @ `02:32:11`。LNK warning は `LNK4006` / `LNK4088` の既存許容相当。
+- next local runner: `diag115_fast_1f8490_run` started pid `12464`, fast env: `PS2X_CALLBACK_STACK_DIAG=1`, `PS2X_R004_DIAG_STOP=1`, `PS2X_STATE_HASH=100`, `PS2X_GUEST_HEAP_GUARD=0`, `PS2X_SCHED_DETERMINISTIC=1`。
+- external review 数値精査で、現行 scratch audit の `nop_addiu` 0 件は generated instruction comment の複数空白を `INSTR_RE` が拾えていない parser 側欠陥である可能性が高い。Ghidra compare 既存 report では `ps2recomp_functions=5463`, `ghidra_functions=6984`, `ghidra_only_inside_ps2_function=1486` を確認済み。

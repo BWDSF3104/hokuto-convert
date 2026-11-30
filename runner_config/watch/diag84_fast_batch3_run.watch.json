@@ -1,0 +1,8 @@
+{
+  "preset": "ps2tick",
+  "logStallSeconds": 300,
+  "progress": {
+    "target": 30000,
+    "stallSeconds": null
+  }
+}

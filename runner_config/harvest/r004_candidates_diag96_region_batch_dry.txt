@@ -1,0 +1,5 @@
+0x0023a1e0 registered=False range=0x00239440-0x0023A860 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY source=static_pointer_scan confirmed_by_runtime_target=False
+0x0023a410 registered=False range=0x00239440-0x0023A860 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY source=static_pointer_scan confirmed_by_runtime_target=False
+0x0023a780 registered=False range=0x00239440-0x0023A860 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY source=static_pointer_scan confirmed_by_runtime_target=False
+0x0023a810 registered=False range=0x00239440-0x0023A860 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY source=static_pointer_scan confirmed_by_runtime_target=False
+0x0023a850 registered=False range=0x00239440-0x0023A860 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY source=static_pointer_scan confirmed_by_runtime_target=False
