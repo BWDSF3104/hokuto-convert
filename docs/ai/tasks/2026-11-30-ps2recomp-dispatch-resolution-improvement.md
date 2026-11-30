@@ -264,6 +264,7 @@ python tools/analysis/r004/r004_dispatch_region_candidate_ranker.py --range 0x1f
 - 高順位候補: `0x1f8610`, `0x1f8650`, `0x1f8490`, `0x1f8a70`, `0x1f8aa0`, `0x1f7ba0`, `0x1f7af0`。
 - これらは current generated code に `case` / `label` がまだ無いが、Ghidra CSV 上の関数入口でもある。
 - top 5 の dry-run: `planned generated edits = 10`, `planned new table lines = 5`。
+- region code inspection: applied block `0x1f8580` は `jr $ra` return block。隣接 handler `0x1f8590` prologue は direct JAL で `0x20d340` と `0x20b920` を呼び、両者は register line 確認済み。同一 region の次候補 batch を評価する場合、直接 callee の未登録有無を一緒に見る必要がある。
 
 評価:
 - これは「次 blocker が同じ dispatch 系統で続く可能性が高い」証拠。
