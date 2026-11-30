@@ -1,5 +1,5 @@
-**Status**: 進行中（diag125完了、candidate 0x1fdc10 apply PASS、diag126_fast_1fdc10_run実行中、remote vendor_fps visual gate未確認）
-**Next Action**: diag126_fast_1fdc10_run完了後のterminal blocker/heap summary回収、state compare vs diag125、harvest/evidence/apply。remote vendor_fps visual safety gate確認は保留。
+**Status**: 進行中（diag126_fast_1fdc10_run実行中、remote FPS visual replay ps_visual_replay_diag106 running、remote vendor_fps visual gate確認中）
+**Next Action**: local: diag126 run完了後のterminal blocker/heap summary回収、state compare、harvest/evidence/apply。remote: ps_visual_replay_diag106 status/run log/visual confirmation結果を記録し、visual safety gate判定を backlogs/referenceへ反映。
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-parallel-crash-safe-investigation.md
