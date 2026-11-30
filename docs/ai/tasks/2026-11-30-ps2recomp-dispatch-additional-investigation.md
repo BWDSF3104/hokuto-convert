@@ -1,7 +1,7 @@
 # PS2Recomp dispatch 改善の追加調査
 
-**Status**: 進行中（FPS OFF build実行中、remote diag104完了）
-**Next Action**: diag_fps_step2_off final PCでterminal blocker進行とFPS窓変化を判定。remote terminal blockerは0x239300まで進行。
+**Status**: 進行中（dispatch diag109 build並行、remote diag105送信済み）
+**Next Action**: diag109_fast_24d210 build完了後にFPS run優先でdispatch run開始。remote terminal blocker進行をdiag105で確認。
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-additional-investigation.md

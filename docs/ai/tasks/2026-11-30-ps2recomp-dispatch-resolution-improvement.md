@@ -1,10 +1,10 @@
-**Status**: 進行中（FPS OFF build実行中、remote diag104 terminal 0x239300確認）
+**Status**: 進行中（dispatch diag109 build並行、remote diag105送信済み）
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-resolution-improvement.md
 **Received**: 2026-11-30
 
-**Next Action**: diag_fps_step2_off runでGS alone低減効果を確認。dispatch next candidateは local 0x24d210、remote 0x239300確認済み。
+**Next Action**: diag109_fast_24d210_build完了後にFPS runの次でdispatch runner開始。remote diag105完了確認も並行。
 
 新規調査：PS2Recompのdispatch解決方式の改善可能性
 

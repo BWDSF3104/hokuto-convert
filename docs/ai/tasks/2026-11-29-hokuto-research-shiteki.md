@@ -1,5 +1,5 @@
-**Status**: 進行中（FPS OFF build実行中、remote diag104完了）
-**Next Action**: diag_fps_step2_off_build/run完了確認後に local FPS variant evidenceとvisual/state確認。dispatch candidate loopは remote/local evidenceを継続。
+**Status**: 進行中（FPS OFF build/dispatch diag109 build/remote diag105を並行実行中）
+**Next Action**: diag_fps_step2_off_build完了後にFPS runner開始。diag109_fast_24d210_build完了後にdispatch runner開始はFPS run完了後。remote diag105完了確認も継続。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md

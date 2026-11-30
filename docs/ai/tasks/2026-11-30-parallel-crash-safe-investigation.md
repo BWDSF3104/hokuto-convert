@@ -1,5 +1,5 @@
-**Status**: 進行中（FPS OFF build実行中、remote diag104完了）
-**Next Action**: local FPS Step2 evidenceとremote diag104 evidenceを分離回収。dispatch main tree影響なしを確認。
+**Status**: 進行中（FPS build/dispatch build/remoteを並行実行中）
+**Next Action**: local FPS runとdispatch run、remote diag105 evidenceを並行回収。
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-parallel-crash-safe-investigation.md
