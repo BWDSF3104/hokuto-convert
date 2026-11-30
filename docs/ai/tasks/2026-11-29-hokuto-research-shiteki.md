@@ -1,5 +1,5 @@
-**Status**: 進行中（dispatch diag109 build完了、FPS build linker実行中、remote diag105送信済み）
-**Next Action**: FPS build完了後にlocal FPS runner開始。その後 diag109_fast_24d210 dispatch runner開始。remote diag105完了確認も並行。
+**Status**: 進行中（dispatch diag109 run実行中、FPS build linker実行中、remote diag105 building）
+**Next Action**: dispatch diag109 run完了後に candidate evidence回収。FPS build完了後に local FPS run開始。remote diag105完了確認も並行。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md

@@ -1,5 +1,5 @@
-**Status**: 進行中（dispatch diag109 build完了、FPS build linker実行中、remote diag105送信済み）
-**Next Action**: local runner開始はFPS build完了待ち。docs/evidence解析は並行継続。
+**Status**: 進行中（dispatch diag109 run実行中、FPS build linker実行中、remote diag105 building）
+**Next Action**: dispatch run結果とFPS build完了通知を並行監視。local runnerは同時起動しない。
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-parallel-crash-safe-investigation.md

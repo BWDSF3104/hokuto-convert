@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（dispatch diag109 build完了、FPS build linker実行中、remote diag105送信済み）
+**Status**: 進行中（dispatch diag109 run実行中、FPS build linker実行中、remote diag105 building）
 **Date**: 2026-11-26
-**Next Action**: diag109_fast_24d210 run準備完了。FPS run完了後に harvest/state compare/evidence/FPS parse。
+**Next Action**: diag109_fast_24d210 harvest/state compare/evidence/FPS parseを回収。
 
 ## 意図 / 背景
 
