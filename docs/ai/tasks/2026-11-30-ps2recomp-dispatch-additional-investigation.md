@@ -1,6 +1,6 @@
 # PS2Recomp dispatch 改善の追加調査
 
-**Status**: 進行中（diag115完了、HIGH batch 747件 apply PASS、diag116 fast batch build実行中）
+**Status**: 進行中（Review HIGH batch 747件 apply PASS、diag116 batch build完了、diag116 batch run実行中）
 **Next Action**: diag116 terminal blockerとbatch解消率確認。remote vendor_fps FPS解析は別系統。
 **Date**: 2026-11-30
 **Origin**: remote received

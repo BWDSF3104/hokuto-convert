@@ -1,4 +1,4 @@
-**Status**: 進行中（Review実施方針採用、diag115完了、HIGH batch 747件 apply PASS、diag116 fast batch build実行中）
+**Status**: 進行中（Review実施方針採用、Review HIGH batch 747件 apply PASS、diag116 batch build完了、diag116 batch run実行中）
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-resolution-improvement.md
