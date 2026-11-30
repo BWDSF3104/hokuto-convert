@@ -1,5 +1,5 @@
-**Status**: 進行中（R004 blocker 0x1fdf10 / diag86 harvest・state compare 完了 / 0x1fdf10 apply・audit PASS / diag87 build 実行中）
-**Next Action**: AGENTS.md の状態情報は current-task / backlog / reference に寄せた。diag87 build 完了後に boot probes と runner を実行し、次 blocker を harvest・state compare する。
+**Status**: 進行中（diag87 build / boot probes 完了、diag87_fast_1fdf10_run 実行中）
+**Next Action**: diag87_fast_1fdf10_run 完了後に harvest・diag86 vs diag87 state compare・次 candidate 判断を行う。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
