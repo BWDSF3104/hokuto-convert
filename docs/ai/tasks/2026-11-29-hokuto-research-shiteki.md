@@ -1351,3 +1351,5 @@ R011
 - external review `hokuto-convert-fps-fix-gs-cpu-backend-v3.md` 精査済み。推奨はStep1診断カウンタ先行、Step2 bounds-based batchingは隔離A/B後に判断。詳細: `docs/ai/reference/ps2-performance-baseline.md` §28、`docs/ai/backlog.md` P0。
 - 2026-11-30 23:39 JST: ユーザー指示「クラッシュ調査とfps調査は常に並行で進めてください」。恒久方針: `docs/ai/decisions/2026-11-30-crash-and-fps-parallel-operation.md`。
 - 実行反映: FPS build `diag_fps_step2_off_build` pid `696` と dispatch build `diag109_fast_24d210_build` pid `3792` を並行実行。remote dispatch `relay_run_fps_diag105` poller pid `10476` も並行。local runnerは同時起動しない。
+- 2026-11-30 23:47 JST: ユーザー確認「114側はビルドに時間のかかるfps調査用、ローカルでクラッシュ調査の並行」。恒久マッピング: `docs/ai/decisions/2026-11-30-remote-114-fps-local-crash-parallel-mapping.md`。
+- 修正反映: local crash runner `diag109_fast_24d210_run` pid `2164` 開始。remote `relay_run_fps_diag105` は remote FPS baselineとして扱い、dispatch candidate primary進行は local側で行う。remote GS Step2評価は local FPS variant確認後に `scratch/vendor_fps` をremote分離同期して行う。

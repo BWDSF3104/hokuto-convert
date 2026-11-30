@@ -1,7 +1,8 @@
 # クラッシュ調査とFPS調査の並行運用
 
 **Date**: 2026-11-30
-**Status**: Accepted
+**Status**: Accepted (partially refined)
+**Superseded by**: `docs/ai/decisions/2026-11-30-remote-114-fps-local-crash-parallel-mapping.md`
 
 ## Decision
 クラッシュ調査(R004 dispatch candidate loop)と FPS調査(GS raster/`gs_cpu_backend`)は、常に並行で進める。片方の完了待ちだけで他方を停止しない。
