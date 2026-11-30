@@ -1,5 +1,5 @@
-**Status**: 進行中（diag108 run実行中、gs_cpu_backend v3精査済み、remote diag104 queued）
-**Next Action**: diag108 runner完了確認後に harvest/state compare/evidence/FPS parse。gs_cpu_backend Step1診断をscratchで準備。
+**Status**: 進行中（diag108完了 candidate 0x24d210 apply、FPS Step2分離build configure実行中、remote diag104 queued）
+**Next Action**: diag_fps_step2 build/run完了確認後に FPS variant evidenceとvisual/state確認。remote diag104完了確認も継続。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
@@ -1337,4 +1337,9 @@ R011
 - diag106 vs diag107 state compare: `DETERMINISTIC`, common vblank `100..13600`, `fields_first_diff={}`。terminal blockerは `0x1ff3e0` から `0x239300` へ進行。
 - diag107 candidate `0x239300`: harvest `1`件 / evidence `classification=A`, `runtime_confirmed=True`, `static_present=True` / apply `2 generated edits, 1 register lines` / audit `PASS`。register line `g_ps2RecompiledFunctionTable[320702] = sub_00239290_0x239290; // 0x239300`。
 - diag107 FPS demo `9000-13655`: host_avg `7.1`, perf_samples `105`, low `105`, high `0`。terminal blocker進行のみでFPS窓改善なし。`diag108_fast_239300_build` 完了: notify `exit:0` @ `20:04:05` / log `2,672` bytes @ `20:04:00` / exe `56,513,024` bytes @ `20:04:00`。`diag108_fast_239300_run` 開始: pid `13656` / log `scratch/diag108_fast_239300_run.log`。
+- `diag108_fast_239300_run` 完了: notify `exit:0` @ `20:20:56` / log `1,107,565` bytes @ `20:20:56` / final `last_pc=0x24d210`, `RA=0x1ce9e0`, `branch_pc=0x1ce9d8`。
+- diag107 vs diag108 state compare: `DETERMINISTIC`, common vblank `100..13600`, `fields_first_diff={}`。terminal blockerは `0x239300` から `0x24d210` へ進行。
+- diag108 candidate `0x24d210`: harvest `1`件 / evidence `classification=A`, `runtime_confirmed=True`, `static_present=True` / apply `2 generated edits, 1 register lines` / audit `PASS`。
+- diag108 FPS demo `9000-13600`: host_avg `6.6`, perf_samples `115`, low `115`, high `0`, alone `88.0%`。dispatch進行だけではFPS窓改善なし。
+- FPS改善ソースを `scratch/vendor_fps/PS2Recomp` へ分離し、Step1診断カウンタとStep2 `QueuePrimitive` bounds-based置換を適用。`diag_fps_step2_configure` pid `8452` を開始。
 - external review `hokuto-convert-fps-fix-gs-cpu-backend-v3.md` 精査済み。推奨はStep1診断カウンタ先行、Step2 bounds-based batchingは隔離A/B後に判断。詳細: `docs/ai/reference/ps2-performance-baseline.md` §28、`docs/ai/backlog.md` P0。

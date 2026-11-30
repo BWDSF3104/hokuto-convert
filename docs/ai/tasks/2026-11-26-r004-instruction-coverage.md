@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（candidate loop diag108 run、gs_cpu_backend v3 Step1推奨）
+**Status**: 進行中（candidate loop diag108完了 0x24d210 apply、FPS Step2分離実装）
 **Date**: 2026-11-26
-**Next Action**: diag108 harvest/state compare/evidence/FPS parse。gs_cpu_backend Step1診断はcandidate loopとは独立にScratch検証。
+**Next Action**: diag_fps_step2 harvest/state compare/evidence/FPS parse。dispatch candidate applyは current vendor、GS Step2は vendor_fps分離で評価。
 
 ## 意図 / 背景
 

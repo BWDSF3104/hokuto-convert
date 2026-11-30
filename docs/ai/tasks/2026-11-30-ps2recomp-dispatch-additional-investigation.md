@@ -1,7 +1,7 @@
 # PS2Recomp dispatch 改善の追加調査
 
-**Status**: 進行中（diag108 run実行中、gs_cpu_backend v3 Step1推奨）
-**Next Action**: diag108 final PCでterminal blocker進行とFPS窓変化を判定。GS alone原因はStep1で実測。
+**Status**: 進行中（diag108 terminal 0x24d210 runtime confirmed、FPS Step2分離実装済み）
+**Next Action**: diag_fps_step2 final PCでterminal blocker進行とFPS窓変化を判定。GS alone原因は Step1 countersで実測。
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-additional-investigation.md

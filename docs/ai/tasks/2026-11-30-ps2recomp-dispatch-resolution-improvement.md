@@ -1,10 +1,10 @@
-**Status**: 進行中（diag108 run実行中、gs_cpu_backend v3精査済み、remote diag104 queued）
+**Status**: 進行中（candidate 0x24d210 apply PASS、FPS Step2分離build configure実行中、remote diag104 queued）
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-resolution-improvement.md
 **Received**: 2026-11-30
 
-**Next Action**: diag108 runで0x239300反映後のterminal blockerとFPS窓を確認。gs_cpu_backend Step1診断カウンタはdispatchとは独立評価。
+**Next Action**: diag_fps_step2 runでGS alone低減効果を確認。dispatch next candidateはdiag108後 0x24d210反映済み。
 
 新規調査：PS2Recompのdispatch解決方式の改善可能性
 

@@ -732,3 +732,18 @@ remote FPS:
   - Step 2はempty bounds primitiveを `return` する。現状は空boundsもpendingにpushする。描画副作用がないなら妥当だが、palette/clutやdisplay latch境界への影響をstate hash/screenshotで確認する必要がある。
   - Step 2はdepth read用のspanとdepth write用のspanを分離する。Z読みだけの場合、texture samplingがdepth bufferを共有していてもwriteしないため安全側だが、既存 `spanKey` / `canTrack` 条件でflushが増える可能性がある。FPS改善とflush増加を分けて評価する必要がある。
   - Step 2はvisual correctnessを伴う。`alone` を減らしても表示崩れが出た場合は非採用とし、D3D11 raster backendへ進むか、より狭い例外条件（spriteのみ / ZTE=1 write-only のみ）で段階適用する。
+
+## 29. FPS改善用分離ソースでStep2実装
+
+- 分離先: `scratch/vendor_fps/PS2Recomp`（dispatch/candidate側 `scratch/vendor/PS2Recomp` とは分離）。
+- 適用内容:
+  - Step1: `GSStatCounters` へ `alone_reasons` と `z_modes` を追加。
+  - Step2: `GSCpuBackend::QueuePrimitive` を bounds-based page span版へ置換。
+  - Step2では `depthAccess` / `depthWritten` / `depthTop` を分離し、`ZTE=0` は `depthReads=true` として保守的に扱う。
+  - 既存の dispatch candidate `0x24d210` は copy前に反映済みなので、FPS variantは `diag108` 終了時点の状態を含む。
+- build: `scratch/build/PS2Recomp_fps` へ `diag_fps_step2_configure` を開始。local runnerは `diag108` 完了後のため待機解除済み。
+- 次検証:
+  1. FPS variant build/runを `diag108` と同じenv系で実行し、`demo 9000-13600` の host_avg、alone、alone_reasons、z_modes、flush理由を確認する。
+  2. `PS2X_STATE_HASH=100` の `diag108` vs `diag_fps_step2` 比較は、GS backend変更がguest stateに意図しない影響を与えたかを見る補助として扱う。GS raster ordering変更に伴うRAM/VRAM state差分が出たら、FPS改善とvisual correctnessを分離して判断する。
+  3. FPS variantが良好なら remote `fps-pdb` へ `relay_run_fps_diag104` 完了後に同一分離方針で送り、remote profile内 Before/Afterを測る。
+- Judgment: 計測だけ止め、本命改修は `scratch/vendor_fps` 側で実施する。main dispatch treeにはvisual/determinism確認完了までGS Step2を入れない。

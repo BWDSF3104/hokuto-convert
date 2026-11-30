@@ -1,5 +1,5 @@
-**Status**: 進行中（diag108 local run実行中、remote diag104 queued）
-**Next Action**: diag108 local evidenceとremote diag104 run evidenceを回収し、remote/local profile分離を維持。
+**Status**: 進行中（local dispatch diag108完了、FPS Step2分離build configure実行中、remote diag104 queued）
+**Next Action**: local dispatch evidenceとFPS Step2 variant evidenceを分離回収し、remote/local profile分離を維持。
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-parallel-crash-safe-investigation.md
