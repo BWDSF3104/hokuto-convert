@@ -204,6 +204,11 @@ diag84 実測では、diag83 batch の新規 apply 3 件 (`0x1fe030` / `0x1fdfb0
 - state compare `diag118_fast_1ff360_run` vs `diag119_fast_1fd150_run`: `DETERMINISTIC`, common vblank `100..13900`, `fields_first_diff={}`。terminal blockerが `0x1fd150` から `0x1fcc40` へ進行した。
 - next candidate `0x1fcc40`: harvest `REGISTER_BLOCK_ENTRY` 1件、evidence `classification=A`, `runtime_confirmed=True`, `static_present=True`, `ghidra_present=False`。apply `2 generated edits, 1 register line`、post-audit PASS。register `g_ps2RecompiledFunctionTable[258830] = sub_001FAFF0_0x1faff0; // 0x1fcc40`; generated `case 0x1fcc40u` / `label_1fcc40` / `0x1fcc40: jr $ra`。
 - 次は `diag120_fast_1fcc40_build/run` で terminal blocker進行を継続する。`sub_001FAFF0_0x1faff0` 内の return block候補が複数続いており、runtime evidence中心の単一apply運用が安定している。
+- `diag120_fast_1fcc40_build` 完了: `exit:0` / elapsed `1分31秒` / exe `57,105,408` bytes @ `2026-12-01 04:32:15`。
+- `diag120_fast_1fcc40_run` 完了: `exit:0` / elapsed `28分18秒` / log `1,036,230` bytes @ `2026-12-01 05:01:30` / terminal blocker `0x1e3070` / `RA=0x1d575c` / `branch_pc=0x2889d8` / heap `allocFailCount=0` / `guardHits=0` / `callbackTop=0x1fd4000` / `worstGap=0x8e80`。
+- state compare `diag119_fast_1fd150_run` vs `diag120_fast_1fcc40_run`: `DETERMINISTIC`, common vblank `100..13900`, `fields_first_diff={}`。`diag120` runは `vblank29600` まで hashを296件出力し、`sub_001FAFF0_0x1faff0` 内 return block連鎖を通過して `0x1e3070` へ到達した。wall timeは前回 `13分26秒` から `28分18秒` へ増えたが、これは scheduler進行範囲が `13900` から `29600` まで伸びたことと整合する。
+- next candidate `0x1e3070`: harvest `REGISTER_BLOCK_ENTRY` 1件、evidence `classification=A`, `runtime_confirmed=True`, `static_present=True`, `ghidra_present=False`。apply `2 generated edits, 1 register line`、post-audit PASS。register `g_ps2RecompiledFunctionTable[232474] = sub_001E2F60_0x1e2f60; // 0x1e3070`; generated `case 0x1e3070u` / `label_1e3070` / `0x1e3070: jr $ra`。
+- 次は `diag121_fast_1e3070_build/run` で次 blockerを回収する。heap marginは `callbackTop=0x1fd4000` / `worstGap=0x8e80` へ低下しているが、`allocFailCount=0` / `guardHits=0` を維持。次の runでも heap callback marginを監視する。
 
 ## `sub_00280D00` dispatch 静的観測
 
