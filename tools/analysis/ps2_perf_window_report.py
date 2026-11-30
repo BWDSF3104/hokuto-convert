@@ -12,8 +12,14 @@ GS_ALONE_RE = re.compile(r"\[gsstats\] gs-thread time.*?alone=([0-9.]+)%")
 GS_TRANSFER_RE = re.compile(r"\[gsstats\] gs-thread time.*?transfer=([0-9.]+)%")
 GS_UPLOAD_RE = re.compile(r"\[gsstats\] gs-thread time.*?upload=([0-9.]+)%")
 GS_IDLE_RE = re.compile(r"\[gsstats\] gs-thread time.*?idle=([0-9.]+)%")
+GS_CLUT_RE = re.compile(r"\[gsstats\] gs-thread time.*?clut=([0-9.]+)%")
+GS_CAPTURE_RE = re.compile(r"\[gsstats\] gs-thread time.*?capture=([0-9.]+)%")
+GS_CLEAR_RE = re.compile(r"\[gsstats\] gs-thread time.*?clear=([0-9.]+)%")
+GS_SUBMIT_OTHER_RE = re.compile(r"\[gsstats\] gs-thread time.*?submitOther=([0-9.]+)%")
+GS_OTHER_RE = re.compile(r"\[gsstats\] gs-thread time.*?other=([0-9.]+)%")
 TRACKED_BATCH_RE = re.compile(r"\[gsstats\] batches.*?tracked/s=([0-9.]+)")
 UNTRACKED_BATCH_RE = re.compile(r"\[gsstats\] batches.*?untracked/s=([0-9.]+)")
+PRIMS_BATCH_RE = re.compile(r"\[gsstats\] batches.*?prims/batch=([0-9.]+)")
 BOXPX_BATCH_RE = re.compile(r"boxpx/batch=([0-9.]+)")
 
 
@@ -37,7 +43,13 @@ def new_bucket():
         "idle": [],
         "tracked": [],
         "untracked": [],
+        "prims": [],
         "boxpx": [],
+        "clut": [],
+        "capture": [],
+        "clear": [],
+        "submit_other": [],
+        "other": [],
     }
 
 
@@ -64,7 +76,13 @@ def summarize(bucket, high_fps):
         "idle_avg": statistics.fmean(bucket["idle"]) if bucket["idle"] else 0.0,
         "tracked_avg": statistics.fmean(bucket["tracked"]) if bucket["tracked"] else 0.0,
         "untracked_avg": statistics.fmean(bucket["untracked"]) if bucket["untracked"] else 0.0,
+        "prims_avg": statistics.fmean(bucket["prims"]) if bucket["prims"] else 0.0,
         "boxpx_avg": statistics.fmean(bucket["boxpx"]) if bucket["boxpx"] else 0.0,
+        "clut_avg": statistics.fmean(bucket["clut"]) if bucket["clut"] else 0.0,
+        "capture_avg": statistics.fmean(bucket["capture"]) if bucket["capture"] else 0.0,
+        "clear_avg": statistics.fmean(bucket["clear"]) if bucket["clear"] else 0.0,
+        "submit_other_avg": statistics.fmean(bucket["submit_other"]) if bucket["submit_other"] else 0.0,
+        "other_avg": statistics.fmean(bucket["other"]) if bucket["other"] else 0.0,
     }
     return out
 
@@ -79,7 +97,10 @@ def format_summary(name, s):
         f"audio_avg={s['audio_avg']:.1f} underruns={s['underruns_sum']} black_max={s['black_max']} "
         f"mpx={s['mpx_avg']:.1f} alone={s['alone_avg']:.1f} upload={s['upload_avg']:.1f} "
         f"transfer={s['transfer_avg']:.1f} idle={s['idle_avg']:.1f} "
-        f"tracked={s['tracked_avg']:.2f} untracked={s['untracked_avg']:.2f} boxpx={s['boxpx_avg']:.1f}"
+        f"clut={s['clut_avg']:.1f} capture={s['capture_avg']:.1f} clear={s['clear_avg']:.1f} "
+        f"submit_other={s['submit_other_avg']:.1f} other={s['other_avg']:.1f} "
+        f"tracked={s['tracked_avg']:.2f} untracked={s['untracked_avg']:.2f} prims={s['prims_avg']:.1f} "
+        f"boxpx={s['boxpx_avg']:.1f}"
     )
 
 
@@ -163,8 +184,14 @@ def main():
                 append_match(GS_TRANSFER_RE, line, buckets, "transfer")
                 append_match(GS_UPLOAD_RE, line, buckets, "upload")
                 append_match(GS_IDLE_RE, line, buckets, "idle")
+                append_match(GS_CLUT_RE, line, buckets, "clut")
+                append_match(GS_CAPTURE_RE, line, buckets, "capture")
+                append_match(GS_CLEAR_RE, line, buckets, "clear")
+                append_match(GS_SUBMIT_OTHER_RE, line, buckets, "submit_other")
+                append_match(GS_OTHER_RE, line, buckets, "other")
                 append_match(TRACKED_BATCH_RE, line, buckets, "tracked")
                 append_match(UNTRACKED_BATCH_RE, line, buckets, "untracked")
+                append_match(PRIMS_BATCH_RE, line, buckets, "prims")
                 append_match(BOXPX_BATCH_RE, line, buckets, "boxpx")
 
     lines = [

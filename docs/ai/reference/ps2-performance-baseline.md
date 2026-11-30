@@ -484,3 +484,24 @@ source/build 実験の前に、現行 scratch build だけで試せる診断 env
 - diag84 完了後はクラッシュ候補 harvest/state compare を先に処理する。
 - その後の空 run で、同一 candidate track・同一 exe 上の `PS2X_GS_THREADS=1/4/8` と `PS2X_GS_ASYNC=0/1` のうち最小 1 系統だけを low-cost A/B できるか評価する。
 - 候補が有力で source patch へ進む場合は、ビルドコストと正確性リスクを提示して許可を求める。
+
+## 14. perf window report 拡張と GS 内訳の追加分離
+
+`tools/analysis/ps2_perf_window_report.py` を拡張し、`gs-thread time` の `clut`, `capture`, `clear`, `submitOther`, `other` と、batch の `prims/batch` を窓別集計へ追加した。既存 perf/gsstats log だけで実行できる低コスト解析であり、source/build 実験は不要。
+
+diag83 demo `9000-13500`:
+- host_avg `6.6` / low `115` / mpx `8.5` / alone `87.8` / upload `7.0` / transfer `2.3` / idle `0.5` / clut `0.3` / capture `0.2` / submit_other `0.4` / untracked/s `8.17` / prims/batch `189.2` / boxpx `74223.8`。
+
+diag84 partial demo `9000-13500`:
+- perf_samples `116` / host_avg `6.3` / low `116` / mpx `8.8` / alone `88.3` / upload `7.0` / transfer `2.2` / idle `0.1` / clut `0.2` / capture `0.2` / submit_other `0.4` / untracked/s `8.44` / prims/batch `195.6` / boxpx `73862.4`。
+
+初期解釈:
+- demo 低 FPS 区間では `capture`・`clut`・`submitOther` は小さく、host presentation や CLUT/submit が GS thread 内で主因に見える証拠は弱い。
+- 低 FPS 区間は `alone` 高率、`untracked/s` 低、`prims/batch` 高、`boxpx` 低め。単純な fill-rate 不足というより、primitive が batch されず alone 描画される割合が高い状態として観測される。
+- 高 guest_vps 区間では `untracked/s` が高く `prims/batch` が低い。batch 化されている場面では raster が並列で回っている可能性が見える。
+- ただし host_fps は `SetTargetFPS(60)` の host loop 側でも低く、`UploadFrame` / raylib `EndDrawing` 側の待機・texture update 候補は source/build 実験なしには確定できない。
+
+次の低コスト準備:
+- `[gsstats] flushes/s` の `drawAlone`, `targetOverlap`, `readsPendingWrites`, `writesPendingReads`, `trackMismatch`, `transfer`, `clut` 件数を窓別解析できるか評価する。
+- `PS2X_GS_THREADS=1/4/8` の env 反復が、現行 candidate track で state divergence なく batch/hazard pattern を変えるかを観測できるか準備する。
+- host loop 側の upload/present 負荷を確定するには、既存 log では `[frame:upload]` 件数と perf/gsstats 内訳までしか使えない。source/build 実験になるため、候補として提示してから許可を求める。
