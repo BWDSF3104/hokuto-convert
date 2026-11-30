@@ -1346,5 +1346,6 @@ R011
 - `diag_fps_step2_fast_build` は aggressive logs ONのまま進めかけたため停止。`diag_fps_step2_reconfigure_off` 完了で `PS2X_ENABLE_AGRESSIVE_LOGS=OFF` をCMakeCacheで実測確認。`diag_fps_step2_off_build` pid `696` 開始。
 - remote `relay_run_fps_diag104` 完了: `done` / `exit=0` / run log `1,045,125` bytes @ `21:14:26` / final `last_pc=0x239300`, `RA=0x13581c`。
 - remote diag102 vs diag104 state compare: `DETERMINISTIC`。remote FPS demo `9000-13500`: host_avg `9.0`, low `71`, high `0`, alone `87.4%`。
+- remote `relay_run_fps_diag105` 送信開始: local poller `relay_diag105_remote_poll` pid `10476`。remote sourceは current `scratch/vendor` の dispatch candidate `0x24d210` を含む見込み。GS Step2は `vendor_fps` 側のみで remote dispatch trackには混入しない。
 - main dispatch treeへ一時的に入れた GS Step1診断カウンタは分離方針へ戻すため `scratch/gs_backend_diag109_step1_before.cpp` から元へ復元した。main vendorのGS診断/Step2はなし。
 - external review `hokuto-convert-fps-fix-gs-cpu-backend-v3.md` 精査済み。推奨はStep1診断カウンタ先行、Step2 bounds-based batchingは隔離A/B後に判断。詳細: `docs/ai/reference/ps2-performance-baseline.md` §28、`docs/ai/backlog.md` P0。
