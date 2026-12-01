@@ -1,6 +1,6 @@
-**Status**: 進行中（Review Stage3 Ghidra split recompile完了、review runner build review_ghidra_map_runner_build_1実行中）
+**Status**: 進行中（Review runner build実行中、画面操作方法調査済み・運用方法は未実装）
 ps_visual_replay_diag106 running、remote vendor_fps visual gate確認中）
-**Next Action**: review runner build完了確認、成功ならscratch/build/PS2Recomp_review exeでfast diag runを実行しterminal/heap/state compareでReview版candidate loop効率を評価。失敗ならvendor_review/buildだけ修正。
+**Next Action**: Review build完了後、Review runnerで直接foreground screen-observation runを試す。必要ならrun_screen_observation.ps1とPS2X_SCREENSHOT/TakeScreenshot追加をscrach vendor_review側で個別実験。
 ps_visual_replay_diag106 status/run log/visual confirmation結果を記録し、visual safety gate判定を backlogs/referenceへ反映。
 **Date**: 2026-11-30
 **Origin**: remote received
