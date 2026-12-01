@@ -860,3 +860,35 @@ remote FPS:
 - state compare vs `scratch/fps_visual_replay_diag106_run.log`: `DETERMINISTIC`, common vblank `100..13600`, `fields_first_diff={}`。
 - Comparison vs full-diag visual replay: demo host_avg `13.9` -> `13.9`, perf_samples `51` -> `50`, low `35` -> `35`, high `0` -> `0`, terminal/heap identical。
 - Judgment: `PS2X_GS_STATS` removal alone does not explain the low FPS gap. The next FPS investigation should compare pure unset diagnostic control, host presentation/VSync pacing, and GS raster/flush path overhead separately.
+
+## Remote FPS gate series 2026-12-01
+
+- `fps_remote_gate_full_diag_1` / profile `fps-pdb-vendor-fps`
+  - run: `exit:0`, run log `1,028,530` bytes @ `12:20:55`
+  - perf report: `scratch/ps2_perf_window_fps_remote_gate_full_diag_1.txt`
+  - demo `9000-13600`: perf_samples `50`, host_avg `13.8`, low `35`, high `0`, black_max `1`, alone `0.0`, flush_transfer `2400.9`
+  - state compare vs `fps_visual_replay_diag106_run.log`: `DETERMINISTIC`, common vblank `100..13600`, `fields_first_diff={}`
+  - terminal: `last_pc=0x1fc4c0`, `RA=0x280dd4`, `branch_pc=0x280dcc`, heap `worstGap=0xce80`, `allocFailCount=0`, `guardHits=0`
+- `fps_remote_gate_minimal_off_1` / profile `fps-pdb-vendor-fps-minimal-off`
+  - run: `exit:0`, run log `838,460` bytes @ `13:31:10`
+  - perf report: `scratch/ps2_perf_window_fps_remote_gate_minimal_off_1.txt`
+  - perf_samples `0` because `PS2X_PERF_LOG` unset in profile
+  - state compare vs `fps_visual_replay_diag106_run.log`: `DETERMINISTIC`, common vblank `100..13600`, `fields_first_diff={}`
+  - terminal: `last_pc=0x1fc4c0`, `RA=0x280dd4`, `branch_pc=0x280dcc`, heap `worstGap=0xce80`, `allocFailCount=0`, `guardHits=0`
+- `fps_remote_gate_pure_unset_off_1` / profile `fps-pdb-vendor-fps-pure-unset-off`
+  - build `exit:0`, run `exit:1`, run log only `175` bytes @ `13:33:19`
+  - state/terminal/perf data not produced
+  - unresolved状态: `docs/ai/known-issues/KI-20261201-18-fps-remote-pure-unset-runner-exit-1.md`
+- `fps_remote_gate_minimal_test_1` / profile `fps-pdb-vendor-fps-minimal-test`
+  - run: `exit:0`, run log `937,513` bytes @ `14:02:15`
+  - perf report: `scratch/ps2_perf_window_fps_remote_gate_minimal_test_1.txt`
+  - demo `9000-13600`: perf_samples `50`, host_avg `13.9`, low `35`, high `0`, black_max `1`, `PS2X_GS_STATS` was enabled in this profile
+  - state compare vs `fps_visual_replay_diag106_run.log`: `DETERMINISTIC`, common vblank `100..13600`, `fields_first_diff={}`
+  - state compare vs `fps_remote_gate_minimal_off_1`: `DETERMINISTIC`, common vblank `100..13600`, `fields_first_diff={}`
+  - terminal: `last_pc=0x1fc4c0`, `RA=0x280dd4`, `branch_pc=0x280dcc`, heap `worstGap=0xce80`, `allocFailCount=0`, `guardHits=0`
+  - visual: user confirmed part of screen with no problem
+- Judgment:
+  - vendor_fps Step2 remote track has a significant FPS/GS effect versus old remote main-vendor profile: demo host_avg `9.0` -> `13.7-13.9`, `alone` `87.4%` -> `0.0%`.
+  - reached frames/state in the sampled window remain unchanged versus `fps_visual_replay_diag106`: vblank `100..13600`, terminal `0x1fc4c0`, heap summary unchanged.
+  - `PS2X_PERF_LOG`-only minimal-test and full-diag demo host_avg are effectively the same (`13.9` vs `13.8`); GS stats/log load alone is not the remaining FPS blocker.
+  - Not yet isolated: host presentation/VSync pacing, `flush_transfer` overhead, and pure-unset runner abnormality.

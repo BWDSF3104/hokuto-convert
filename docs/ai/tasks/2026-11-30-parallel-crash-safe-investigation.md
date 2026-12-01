@@ -1,6 +1,6 @@
-**Status**: 進行中（Review cl PID11204 CPU15829 WS1.495GB stalled-ish; pure_unset_off remote runExit=1 failed; minimal_test_1 remote run started）
+**Status**: 進行中（Review cl stalled-ish; pure_unset_off remote runExit=1 failed; minimal_test_1 remote exit=0 deterministic terminal 0x1fc4c0）
 ps_visual_replay_diag106 running、remote vendor_fps visual gate確認中）
-**Next Action**: fps_remote_gate_minimal_test_1のremote完了/artifacts確認。pure_unset failureはKI-20261201-18へ記録済み。Review vendor/build treeは変更しない。
+**Next Action**: FPS side effect確認済み: old remote host_avg 9.0 -> 13.7-13.9。次は host pacing/VSync/flush_transfer分離。Review vendor/build treeは変更しない。
 ps_visual_replay_diag106 status/run log/visual confirmation結果を記録し、visual safety gate判定を backlogs/referenceへ反映。
 **Date**: 2026-11-30
 **Origin**: remote received
