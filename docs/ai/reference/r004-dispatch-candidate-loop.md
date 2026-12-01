@@ -493,6 +493,10 @@ ledger（applied set）の取り扱い（2026-11-29 実測で確定）:
   - `FUN_00260de0_0x260de0.cpp`: `14,993,261` bytes
   - `FUN_0026d860_0x26d860.cpp`: `11,245,729` bytes
   - これらは単体で `max_bytes` を超えるため grouping では 1 function = 1 group になる。compile unit 数は 7022 から 23 へ減るが、巨大 file 自体は残る。
+- 巨大 function の直接原因候補は Ghidra CSV の重複境界:
+  - `S:\AppS\Ghidra_PS2\work\ghidra_functions.csv` line 2359: `FUN_001cc430,0x1CC430,0x2900C7,200486`。直後の line 2360 は `FUN_001cc440,0x1CC440,0x1CC457,6` で、同一開始域が巨大 range に包含されている。
+  - 同 CSV line 5271/5273/5447: `FUN_00260dc0` は `0x260DC0-0x28FAB7`、`FUN_00260de0` は `0x260DE0-0x28FAC7`、`FUN_0026d860` は `0x26D860-0x28FC37`。
+  - Review generated register は overlap 内でアドレスごとに別関数を選ぶ例がある。`0x1cc440` は `FUN_001cc440` へ、その周辺の `0x1cc434`, `0x1cc438`, `0x1cc444` は `FUN_001cc430` へ登録されている。runtime 機能以前に compile 負荷と境界妥当性が未検証。
 - 候補 `0x1fb5f0` の静的状態:
   - main crash vendor 側 `scratch/vendor/PS2Recomp/ps2xRuntime/src/runner/generated/ps2_recompiled_functions_part_008.cpp` には `// 0x1fb5f0: 0x3e00008 jr $ra` が存在するが、main generated register 側では `0x1fb5f0` 相当 comment が無かった。audit result は `NOT_REGISTERED`, `verdict=FAIL`。
   - Review vendor 側では `FUN_001cc430_0x1cc430.cpp` 内へ `case 0x1fb5f0u: goto label_1fb5f0;` と `label_1fb5f0` が生成済み。register でも `g_ps2RecompiledFunctionTable[257402] = FUN_001cc430_0x1cc430; // 0x1fb5f0` が存在する。
