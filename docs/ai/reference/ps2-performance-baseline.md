@@ -930,4 +930,5 @@ remote FPS:
   - build phase is configuring a new remote build directory `scratch\build\PS2Recomp_fps_pdb_off_ui` with `vendor_fps` source and `PS2X_ENABLE_DEBUG_UI=OFF`.
   - run env will include `PS2X_PERF_LOG=1`, `PS2X_GS_STATS=1`, `PS2X_STATE_HASH=100`, `PS2X_R004_DIAG_STOP=1`, `PS2X_SCHED_DETERMINISTIC=1`.
   - Purpose: test whether the host debug UI path is a remaining FPS overhead, without changing the crash vendor tree.
-  - Current 114 job state is build/configure; no `run.log` runner output exists yet.
+  - Current 114 job state at `2026-12-01 15:06` JST: `state=building`, `detail=build`, remote build pid `11028`, last local poller delta shows `MemoryCard.cpp`. No `run.log` runner output exists yet.
+  - This means the FPS side is currently progressing toward a FPS-overhead measurement, but the FPS runner itself has not started yet.

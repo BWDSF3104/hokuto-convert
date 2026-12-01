@@ -1,6 +1,6 @@
-**Status**: 進行中（main_gs_diag_1_run実行中 log1.3MB @15:02; sched_only stopped 0x1fc4c0 self-jump; fps_remote_gate_debug_ui_off_1 remote building/run前）
+**Status**: 進行中（main_gs_diag_1_run実行中 terminal未観測; fps_remote_gate_debug_ui_off_1 114 build中 detail=build pid11028/run前）
 ps_visual_replay_diag106 running、remote vendor_fps visual gate確認中）
-**Next Action**: main_gs_diag_1_run terminal/heap/state比較、debug_ui_off remote build完了後のrun.log/perf/state確認。114 runnerはbuild完了後に起動予定。Review vendor/build treeは変更しない。
+**Next Action**: 114 build完了を待って debug_ui_off runner/perf/state比較。FPS側はpure-unset triageからFPS overhead調査へ切替済み。Review vendor/build treeは変更しない。
 ps_visual_replay_diag106 status/run log/visual confirmation結果を記録し、visual safety gate判定を backlogs/referenceへ反映。
 **Date**: 2026-11-30
 **Origin**: remote received
