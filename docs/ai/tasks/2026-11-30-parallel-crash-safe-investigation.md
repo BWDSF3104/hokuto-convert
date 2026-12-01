@@ -1,6 +1,6 @@
-**Status**: 進行中（Review runner build実行中、画面操作方法調査済み・運用方法は未実装）
+**Status**: 進行中（review runner build実行中、screen observation wrapper script準備済み）
 ps_visual_replay_diag106 running、remote vendor_fps visual gate確認中）
-**Next Action**: Review build完了後、Review runnerで直接foreground screen-observation runを試す。必要ならrun_screen_observation.ps1とPS2X_SCREENSHOT/TakeScreenshot追加をscrach vendor_review側で個別実験。
+**Next Action**: Review build完了後はrun_screen_observation.ps1 -Side reviewでforeground/detached画面確認可能かを試す。次にPS2X_CONTROL_FILE/TakeScreenshot実装をvendor_review隔離実験として実施。
 ps_visual_replay_diag106 status/run log/visual confirmation結果を記録し、visual safety gate判定を backlogs/referenceへ反映。
 **Date**: 2026-11-30
 **Origin**: remote received
