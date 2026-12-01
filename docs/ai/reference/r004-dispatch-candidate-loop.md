@@ -505,6 +505,10 @@ ledger（applied set）の取り扱い（2026-11-29 実測で確定）:
     - `FUN_00260de0 start=0x260de0 end=0x28fac7 range_bytes=191720 instructions=47930 starts_inside=994`
     - `FUN_0026d860 start=0x26d860 end=0x28fc37 range_bytes=140248 instructions=35062 starts_inside=842`
   - Review build の obj 観測: `scratch/build/PS2Recomp_review` 配下に `2417` obj、合計 `817,797,561` bytes。最新 obj は `FUN_001cc430_0x1cc430.obj` size `0` @ `2026/12/01 10:50:02`。現行 cl.exe は巨大 `FUN_001cc430` 経路で時間を使っている可能性が高い。
+- Review register fan-in 集計:
+  - Review split register で `= FUN_001cc430` の map 行数は `196509`。
+  - 比較: main crash register の `= sub_001FAFF0` は `984`、`= sub_001F8B30` は `448`、`= sub_00270A50` は `5284`。
+  - Review の巨大関数は compile 負荷だけでなく、runtime dispatch 対象を広げすぎる可能性がある。Review Stage3 をそのまま runner gate へ進める前に、巨大境界を split/exclude するか、main crash generated + Review HIGH candidate の hybrid を評価すべき。
 - 候補 `0x1fb5f0` の静的状態:
   - main crash vendor 側 `scratch/vendor/PS2Recomp/ps2xRuntime/src/runner/generated/ps2_recompiled_functions_part_008.cpp` には `// 0x1fb5f0: 0x3e00008 jr $ra` が存在するが、main generated register 側では `0x1fb5f0` 相当 comment が無かった。audit result は `NOT_REGISTERED`, `verdict=FAIL`。
   - Review vendor 側では `FUN_001cc430_0x1cc430.cpp` 内へ `case 0x1fb5f0u: goto label_1fb5f0;` と `label_1fb5f0` が生成済み。register でも `g_ps2RecompiledFunctionTable[257402] = FUN_001cc430_0x1cc430; // 0x1fb5f0` が存在する。
