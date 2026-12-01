@@ -12,11 +12,19 @@ DEFAULT_REPORT = Path(r"scratch\r004_review_split_group_dry_run.txt")
 def collect_blocks(path):
     text = path.read_text(encoding="utf-8", errors="replace")
     lines = text.splitlines(keepends=True)
-    starts = [idx for idx, line in enumerate(lines) if FUNC_RE_START.match(line)]
+    starts = []
+    for idx, line in enumerate(lines):
+        if FUNC_RE_START.match(line):
+            start = idx
+            prev = idx - 1
+            while prev >= 0 and lines[prev].startswith("// "):
+                start = prev
+                prev -= 1
+            starts.append(start)
     if not starts:
         return lines, []
 
-    preamble = lines[:starts[0]]
+    preamble = [line for line in lines[:starts[0]] if not line.startswith("// Function:") and not line.startswith("// Address:")]
     blocks = []
     for idx, start in enumerate(starts):
         end = starts[idx + 1] if idx + 1 < len(starts) else len(lines)

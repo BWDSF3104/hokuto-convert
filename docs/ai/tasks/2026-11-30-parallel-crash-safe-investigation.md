@@ -1,6 +1,6 @@
-**Status**: 進行中（review runner build実行中：09:48開始、10:29時点で2278/7022 cpp、Review split grouping script準備済み）
+**Status**: 進行中（Review build: cl.exe alive but log stalled 10:49, exe未生成; grouped apply script修正済み dry-run grouped_parts=23 old_cpp_files=7021 old_generated_register=True; candidate 0x1fb5f0 main未登録/review登録済み静的確認）
 ps_visual_replay_diag106 running、remote vendor_fps visual gate確認中）
-**Next Action**: Review build完了/失敗をwakeupで確認。以後のReview buildはr004_group_review_split_functions.pyでps2_recompiled_functions_part_*へgroupedし、register_functions.cppを単一compile unitへ寄せて時間を抑える。実行中build treeは壊さない。
+**Next Action**: Review build完了確認までvendor/build非変更。以後safe調査: register_functions duplicate read-only diff、巨大FUN_001cc430解析、FPS pure unset準備。30分wakeup wku_22f671c10001xK94NDVwidGUuwでbuild確認。
 ps_visual_replay_diag106 status/run log/visual confirmation結果を記録し、visual safety gate判定を backlogs/referenceへ反映。
 **Date**: 2026-11-30
 **Origin**: remote received

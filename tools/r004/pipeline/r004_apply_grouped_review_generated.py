@@ -43,6 +43,10 @@ def main():
     old_fun_files = sorted(generated_dir.glob("FUN_*.cpp"))
     old_part_files = sorted(generated_dir.glob("ps2_recompiled_functions_part_*.cpp"))
     old_register = generated_dir / "register_functions.cpp"
+    old_cpp_files = sorted(
+        path for path in generated_dir.glob("*.cpp")
+        if path.name != "register_functions.cpp" and not path.name.startswith("ps2_recompiled_functions_part_")
+    )
 
     report = []
     report.append(f"grouped_dir={grouped_dir}")
@@ -50,6 +54,7 @@ def main():
     report.append(f"backup_dir={backup_dir}")
     report.append(f"grouped_parts={len(grouped_files)}")
     report.append(f"old_fun_files={len(old_fun_files)}")
+    report.append(f"old_cpp_files={len(old_cpp_files)}")
     report.append(f"old_part_files={len(old_part_files)}")
     report.append(f"old_generated_register_exists={old_register.exists()}")
 
@@ -61,7 +66,7 @@ def main():
 
     if args.apply:
         backup_dir.mkdir(parents=True, exist_ok=True)
-        for src in old_fun_files + old_part_files:
+        for src in old_cpp_files + old_part_files:
             move_unique(src, backup_dir)
         if old_register.exists():
             move_unique(old_register, backup_dir)
