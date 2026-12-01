@@ -948,3 +948,27 @@ remote FPS:
   - GS Step1 diagnostics imported into main crash vendor did not change guest state, terminal position, or heap failure behavior.
   - Candidate harvest still returns only known unapplied candidate `0x1fb5f0`.
   - main crash-side GS stats show `alone_reasons` concentrated in `reads_depth` and `z_modes` concentrated in `no_access`, supporting the view that main vendor currently lacks the batching behavior tested only in `vendor_fps`.
+
+## 2026-12-01 15:49 JST FPS debug-UI-off remote gate result
+
+- `fps_remote_gate_debug_ui_off_1` completed:
+  - profile: `fps-pdb-vendor-fps-debug-ui-off`
+  - remote status: `done`, `exit=0`, `buildExit=0`, `runExit=0`
+  - artifact: remote `scratch\build\PS2Recomp_fps_pdb_off_ui\ps2xRuntime\Release\ps2EntryRunner.exe`, `54,825,984` bytes @ `15:40:51`
+  - run log: `946,630` bytes / `7433` lines @ `15:49:24`
+  - local copy: `scratch/relay_artifacts/fps_remote_gate_debug_ui_off_1/run.log`
+  - perf report: `scratch/ps2recomp_fps_remote_gate_debug_ui_off_1_perf.md`
+- Terminal and heap:
+  - terminal: `scheduler-collect-complete reports=1 last_pc=0x1fc4c0`
+  - heap: `heapEnd=0x1fcb180`, `callbackTop=0x1fd8000`, `minGap=0x10e80`, `worstGap=0xce80`, `allocFailCount=0`, `guardHits=0`
+- State compare:
+  - `fps_remote_gate_minimal_test_1` vs `fps_remote_gate_debug_ui_off_1`
+  - verdict: `DETERMINISTIC`
+  - common vblank: `100..13600`
+  - `fields_first_diff={}`
+- Perf compare using aligned 100-vblank buckets from common range `300..13600`:
+  - `fps_remote_gate_minimal_test_1`: `host_avg=13.4`, n=`86`, p50=`11.9`
+  - `fps_remote_gate_debug_ui_off_1`: `host_avg=12.9`, n=`87`, p50=`11.3`
+- Interpretation:
+  - debug UI OFF preserves deterministic guest behavior and completes normally, but does not provide meaningful host FPS improvement against the current minimal control.
+  - The next FPS overhead gate should target host pacing / VSync / `flush_transfer` isolation rather than host debug UI.

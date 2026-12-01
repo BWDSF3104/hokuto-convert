@@ -42,6 +42,13 @@ Remote job `fps_remote_gate_pure_unset_off_1` は build は成功したが run p
   - log末尾: `source=0x280dcc target=0x1fc4c0` missing target後、`source=0x1fc4c0 target=0x1fc4c0` self DirectJumpが続き、`run exit` 行はまだ無い。
   - 解釈: scheduler-onlyは pure-unsetの即 `exit 1` 自体は回避したが、`R004_DIAG_STOP=1` が無いため通常FPS完了にはならず、known terminal `0x1fc4c0` 近傍でループしている可能性が高い。remote profileの `runTimeoutMinutes=30` で stop/fail になるまで待つ。
 
+## 2026-12-01 15:49 JST debug UI off gate result
+
+- `fps_remote_gate_debug_ui_off_1` は `exit=0` / `buildExit=0` / `runExit=0` で完了。terminalは `last_pc=0x1fc4c0`。
+- state compare: `fps_remote_gate_minimal_test_1` vs `fps_remote_gate_debug_ui_off_1` は `DETERMINISTIC`, common vblank `100..13600`, `fields_first_diff={}`。
+- perf compare: aligned 100-vblank buckets `300..13600` で minimal_test `host_avg=13.4`, debug_ui_off `host_avg=12.9`。debug UI OFFは pure-unset triage後のFPS向上にならない。
+- この issueの remaining FPS overheadは debug UIではなく host pacing / VSync / `flush_transfer` 分離側として扱う。
+
 ## 関連
 
 - `S:\Documents\Kilo_Commons\HokutoConvert\scratch\relay_artifacts\fps_remote_gate_diag_stop_only_off_2\run.log`

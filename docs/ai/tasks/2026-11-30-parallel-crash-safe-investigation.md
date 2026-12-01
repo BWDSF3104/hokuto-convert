@@ -1,6 +1,6 @@
-**Status**: 進行中（Review build cl CPU継続の可能性だが5.5h log/obj停止; sample2 15:23確認予定; main GS Step1非干渉完了）
+**Status**: 進行中（Review build cl 11204はprogressなしとして停止、isolated /Od PID16736実行中; FPS UI-off remote完了 host_avg12.9/minimal13.4 aligned; state DETERMINISTIC）
 ps_visual_replay_diag106 running、remote vendor_fps visual gate確認中）
-**Next Action**: Review build sample2で進行/停滞判定。停滞ならstopし巨大FUN_001cc430単体/Od検証またはgiant split/hybridへ。実行中Review vendor/build treeは変更しない。
+**Next Action**: Review巨大FUN_001cc430は/Od結果待ち。無改善/長時間ならgiant split/hybrid方針へ。FPS側はdebug UI offが無改善のため次gateでhost pacing/VSync/flush_transfer分離をremote vendor_fpsで検証。
 ps_visual_replay_diag106 status/run log/visual confirmation結果を記録し、visual safety gate判定を backlogs/referenceへ反映。
 **Date**: 2026-11-30
 **Origin**: remote received
@@ -378,3 +378,8 @@ E. 今回のランナー終了後に実施する作業
 - Review response file inspection: current `cl.exe` rsp is `/c` with `/Fo"ps2EntryRunner.dir\Release\\"` directory and multiple generated sources, including giant `FUN_001cc430_0x1cc430.cpp`. This confirms `/MP` would not split the giant file itself.
 - Isolated `/Od` test started: scratch script `docs/ai/tmp/run_review_od_test.ps1`, response `scratch\review_od_test\FUN_001cc430_one_source.rsp`, output `scratch\review_od_test\FUN_001cc430_0x1cc430_od.obj`. It is not integrated into Review vendor/build tree. Result pending.
 - FPS remote UI-off gate at `15:26` JST: remote status still `building`, `build.log` unchanged since `15:09:21`, no `run.log`. Runner not started. Insurance wakeup `wku_23050ef0d001E1WWCA9e74z7HO` @ `2026-12-01T06:45:40.157Z`.
+- `fps_remote_gate_debug_ui_off_1` 完了: remote status `done`, `exit=0`, `buildExit=0`, `runExit=0`, run log `946,630` bytes / `7433` lines @ `15:49:24`。terminal `scheduler-collect-complete reports=1 last_pc=0x1fc4c0`, heap `worstGap=0xce80`, `allocFailCount=0`, `guardHits=0`。
+- UI-off state compare: `fps_remote_gate_minimal_test_1` vs `fps_remote_gate_debug_ui_off_1` は `DETERMINISTIC`, common vblank `100..13600`, `fields_first_diff={}`。debug UI OFFは guest stateを崩していない。
+- UI-off perf compare: common 100-vblank buckets `300..13600` で minimal_test `host_avg=13.4` (n=86), debug_ui_off `host_avg=12.9` (n=87)。debug UI offは有意なFPS向上にならない。次FPS gateはhost pacing / VSync / `flush_transfer` 分離へ移る。
+- Review build判定: `cl.exe` PID `11204` は `15:45` 時点で CPU `22422.47` に増加していたが log/obj/exe進行はなし。isolated `/Od` test実行中に競合させる理由が薄いため wrapper `review_ghidra_map_runner_build_1` を `stopped`、cl PID `11204` を force stopした。Review vendor/build tree自体は編集していない。
+- Review isolated `/Od` test: cl PID `16736` started `15:35:21`, `15:49` CPU `802.44s`, WorkingSet `4.79 GB`, Private `8.78 GB`, obj未生成。`/O2`より`/Od`優先warningとC4653 PCH options warningのみ。10分保険 wakeup `wku_2305f86d6001NWSfdT8Nxa2wxs` @ `2026-12-01T07:01:36.350Z`。
