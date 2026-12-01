@@ -1,6 +1,6 @@
-**Status**: 進行中（Review split O2 isolated test実行中; GS async off完了 host_avg微増だがblack_frames増; GS threads4 remote gate実行中）
+**Status**: 進行中（Review split O2まだobjなし/Private10GB; GS threads4改善なし; GS threads8 remote gate実行中）
 ps_visual_replay_diag106 running、remote vendor_fps visual gate確認中）
-**Next Action**: Review split O2完了/長時間判定。FPS remote threads4完了ならperf/state/black比較しgs-threads最適値かasync再評価。
+**Next Action**: Review split 8分後に完了/停止判定。FPS remote threads8完了ならthread数系列perf/state/black比較。
 ps_visual_replay_diag106 status/run log/visual confirmation結果を記録し、visual safety gate判定を backlogs/referenceへ反映。
 **Date**: 2026-11-30
 **Origin**: remote received
@@ -391,3 +391,7 @@ E. 今回のランナー終了後に実施する作業
 - `fps_remote_gate_gs_async_off_1` 完了: remote status `done`, `exit=0`, `buildExit=0`, `runExit=0`, run log `856,405` bytes / `6428` lines @ `16:10:30`。terminal `scheduler-collect-complete reports=1 last_pc=0x1fc4c0`, heap `worstGap=0xce80`, `allocFailCount=0`, `guardHits=0`。
 - GS async off state compare: `debug_ui_off` と `minimal_test` に対して common vblank `100..13600`, `fields_first_diff={}`, `DETERMINISTIC`。
 - GS async off perf compare aligned: `minimal_test host_avg=13.5`, `debug_ui_off host_avg=12.9`, `gs_async_off host_avg=14.0`。overall report host_avg `15.8` but `black_max=31` and GS stats absent because raster is moved to game thread. FPS改善がある代わりに初期blackFramesが増える可能性。次gate `fps_remote_gate_gs_threads_4_1` / `PS2X_GS_THREADS=4` 実行中。保険 wakeup `wku_23076258f001ud4x0Dt7dkVtoo` @ `2026-12-01T07:28:18.950Z`。
+- `fps_remote_gate_gs_threads_4_1` 完了: remote status `done`, `exit=0`, `buildExit=0`, `runExit=0`, run log `945,746` bytes / `7423` lines @ `16:24:41`。terminal `scheduler-collect-complete reports=1 last_pc=0x1fc4c0`, heap `worstGap=0xce80`, `allocFailCount=0`, `guardHits=0`。
+- GS threads4 state compare: `minimal_test` vs `gs_threads4` は common vblank `100..13600`, `fields_first_diff={}`, `DETERMINISTIC`。
+- GS threads4 perf compare aligned: `minimal 13.5`, `debug_ui_off 12.9`, `gs_async_off 13.8`, `gs_threads4 13.0`。overall `host_avg=13.0`, `black_max=13`, GS statsあり。`GS_THREADS=4`はasync維持でhost_avg改善にならない。次gate `fps_remote_gate_gs_threads_8_1` / `PS2X_GS_THREADS=8` 実行中。保険 wakeup `wku_23082e1e5001sWO2aXyeDGUl5W` @ `2026-12-01T07:42:13.600Z`。
+- Review split O2 test `16:28` 時点: cl PID `13484` CPU `927.47s`, WorkingSet `4.07 GB`, Private `10.24 GB`, obj未生成。entry switch chunkだけでは巨大CFG全体を救わない可能性あり。最終確認 wakeup `wku_23082bf44001P2oUx3op9BJJDK` @ `2026-12-01T07:38:04.732Z`。

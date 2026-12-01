@@ -1002,3 +1002,31 @@ remote FPS:
   - async GS thread/queue overhead is not negligible: disabling async increases aligned host average slightly and removes GS-thread queue samples.
   - However, this is not a clean FPS win because black-frame behavior worsens and GS visibility diagnostics disappear.
 - Next gate started: `fps_remote_gate_gs_threads_4_1` / profile `fps-pdb-vendor-fps-gs-threads-4` with `PS2X_GS_THREADS=4`, preserving async GS and stats. Insurance wakeup `wku_23076258f001ud4x0Dt7dkVtoo` @ `2026-12-01T07:28:18.950Z`.
+
+## 2026-12-01 16:24 JST FPS GS-threads=4 remote gate result
+
+- `fps_remote_gate_gs_threads_4_1` completed:
+  - profile: `fps-pdb-vendor-fps-gs-threads-4`
+  - remote status: `done`, `exit=0`, `buildExit=0`, `runExit=0`
+  - run log: `945,746` bytes / `7423` lines @ `16:24:41`
+  - local copy: `scratch/relay_artifacts/fps_remote_gate_gs_threads_4_1/run.log`
+  - perf report: `scratch/ps2recomp_fps_remote_gate_gs_threads_4_1_perf.md`
+- Terminal and heap:
+  - terminal: `scheduler-collect-complete reports=1 last_pc=0x1fc4c0`
+  - heap: `worstGap=0xce80`, `allocFailCount=0`, `guardHits=0`
+- State compare:
+  - `fps_remote_gate_minimal_test_1` vs `fps_remote_gate_gs_threads_4_1`
+  - verdict: `DETERMINISTIC`
+  - common vblank: `100..13600`
+  - `fields_first_diff={}`
+- Aligned 100-vblank perf compare:
+  - `fps_remote_gate_minimal_test_1`: `host_avg=13.5`, n=`71`
+  - `fps_remote_gate_debug_ui_off_1`: `host_avg=12.9`, n=`72`
+  - `fps_remote_gate_gs_async_off_1`: `host_avg=13.8`, n=`75`
+  - `fps_remote_gate_gs_threads_4_1`: `host_avg=13.0`, n=`72`
+- GS-thread behavior:
+  - GS stats are present, unlike `gs_async_off`.
+  - overall perf report: `host_avg=13.0`, `black_max=13`, `flush_transfer=2467.2`, `serialBatch` prominent in late windows.
+- Interpretation:
+  - Reducing raster worker count to 4 does not improve host FPS against the minimal/debug UI controls.
+  - Next gate tests the upper end: `fps_remote_gate_gs_threads_8_1` / profile `fps-pdb-vendor-fps-gs-threads-8` with `PS2X_GS_THREADS=8`.
