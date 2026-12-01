@@ -1,6 +1,6 @@
-**Status**: 進行中（Review split O2失敗停止、exclusion experiment次; GS threads4/8改善なし; host pacing FPS gate remote実行中）
+**Status**: 進行中（review_ghidra_rebuild_remote_1 は打ち切らず完走待ち。132分でbuilding継続、link.exe PID4520 activeで1.75GB、RAM free24.7GB、CPU51%、progress stallではなく計測継続）
 ps_visual_replay_diag106 running、remote vendor_fps visual gate確認中）
-**Next Action**: Review FUN_001cc430 exclusion build experiment設計。FPS host target1000 remote完了ならperf/state/black比較。
+**Next Action**: review build/link 完走を待機。link.exe 18:44:23開始・obj7024・Release+LTCGの終了時刻/総所要時間を記録し報告へ反映。完了後はRelease mirrorとReview candidate runner実行、第3段階runと現行版比較。fps_remote_gate_host_fps_1000_clean_3は待機のまま。
 ps_visual_replay_diag106 status/run log/visual confirmation結果を記録し、visual safety gate判定を backlogs/referenceへ反映。
 **Date**: 2026-11-30
 **Origin**: remote received

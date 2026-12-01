@@ -1065,3 +1065,29 @@ remote FPS:
   - env: `PS2X_HOST_TARGET_FPS=1000`
   - purpose: test whether host raylib target FPS / pacing caps host FPS below the guest raster limit.
   - insurance wakeup `wku_230904a970016daFvbgsilLQf0` @ `2026-12-01T07:56:52.370Z`.
+
+## 2026-12-01 18:32 JST host pacing clean gate result
+
+- `fps_remote_gate_host_fps_1000_clean_2` / profile `fps-pdb-vendor-fps-host-fps-1000-off-ui-clean` completed:
+  - accepted `17:52:16`, build exit `18:24:11`, run exit `18:32:43`.
+  - remote status: `done`, `exit=0`, `buildExit=0`, `runExit=0`, `runDetail=completed`.
+  - run log: `scratch/relay_artifacts/fps_remote_gate_host_fps_1000_clean_2/run.log`, `946,846` bytes / `7434` lines.
+  - perf report: `scratch/ps2recomp_fps_remote_gate_host_fps_1000_clean_2_perf.md`.
+- Terminal and heap unchanged:
+  - `last_pc=0x1fc4c0`
+  - heap summary: `heapEnd=0x1fcb180`, `callbackTop=0x1fd8000`, `minGap=0x10e80`, `worstGap=0xce80`, `allocFailCount=0`, `guardHits=0`, `guard=off`.
+- Perf:
+  - overall: `perf_samples=101`, `guest_avg=26.8`, `host_avg=52.9`, `host_min=22.5`, `host_max=120.6`, `host_p50=49.3`, `high=27`, `low=0`, `black_max=33`, `flush_transfer=2460.2`.
+- State compare:
+  - `fps_remote_gate_minimal_test_1` vs `fps_remote_gate_host_fps_1000_clean_2`: `DETERMINISTIC`, common vblank `100..13600`, `fields_first_diff={}`.
+- Aligned 100-vblank bucket compare, common range `300..13600`, `common_bucket_count=58`:
+  - `fps_remote_gate_minimal_test_1`: `host_avg=13.6`, n=`69`
+  - `fps_remote_gate_debug_ui_off_1`: `host_avg=12.9`, n=`70`
+  - `fps_remote_gate_gs_async_off_1`: `host_avg=13.6`, n=`73`
+  - `fps_remote_gate_gs_threads_4_1`: `host_avg=13.0`, n=`70`
+  - `fps_remote_gate_gs_threads_8_1`: `host_avg=12.7`, n=`67`
+  - `fps_remote_gate_host_fps_1000_clean_2`: `host_avg=55.7`, n=`70`
+- Interpretation:
+  - `PS2X_HOST_TARGET_FPS=1000` produced a large host-loop FPS effect versus debug-UI, async-off, and GS-thread-count gates.
+  - However, terminal, heap summary, and vblank state hashes are unchanged from the known control track. This proves host pacing / raylib cap removal, not proof that guest game frame progression reached a new scene or visual 60fps stability.
+  - Next FPS gate should separate host presentation pacing from guest frame cadence, for example visual frame timing, display latch cadence, and black/underrun windows, while keeping state compare unchanged.

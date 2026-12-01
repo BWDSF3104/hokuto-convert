@@ -168,6 +168,9 @@ python tools/analysis/agents_pointer_check.py
 | FPS result crash nonimpedance gate | `docs/ai/decisions/2026-11-30-fps-result-crash-analysis-nonimpedance-gate.md` |
 | wakeup notification-first | `docs/ai/decisions/2026-11-30-wakeup-notification-first.md` |
 | ntfy priority3 / no-script notification integration | `docs/ai/decisions/2026-12-01-ntfy-priority3-no-script-notifications.md` |
+| local build stop threshold relaxation | `docs/ai/decisions/2026-12-01-local-review-build-stop-threshold-relaxed.md` |
+| 重量級 build remote 投入と local 用成果物取得 | `docs/ai/decisions/2026-12-01-heavy-remote-build-artifact-policy.md` |
+| `.114` resource 確認は同一 SSH 鍵の振り分け接続 | `docs/ai/decisions/2026-12-01-114-same-ssh-dispatch-resource-query.md` |
 
 ## 静的解析環境 Ghidra / PS2 Emotion Engine（本プロジェクト固有）
 
