@@ -1091,3 +1091,11 @@ remote FPS:
   - `PS2X_HOST_TARGET_FPS=1000` produced a large host-loop FPS effect versus debug-UI, async-off, and GS-thread-count gates.
   - However, terminal, heap summary, and vblank state hashes are unchanged from the known control track. This proves host pacing / raylib cap removal, not proof that guest game frame progression reached a new scene or visual 60fps stability.
   - Next FPS gate should separate host presentation pacing from guest frame cadence, for example visual frame timing, display latch cadence, and black/underrun windows, while keeping state compare unchanged.
+
+## 2026-12-01 23:07 JST host-fps-1000 gate廃止決定
+
+- `PS2X_HOST_TARGET_FPS=1000` は 2026-12-01 時点で廃止した。
+- `.114` で待機していた `fps_remote_gate_host_fps_1000_clean_3` は、前提 gate が無効になったため今後の FPS gate として扱わない。
+- `fps-pdb-vendor-fps-host-fps-1000*` 系プロファイルは当面今後の FPS gate に投入しない。
+- `scratch/vendor_fps` 側の `PS2X_HOST_TARGET_FPS` 読み取り除去と関連プロファイルの後片付けは、後で Kilo 側でまとめて実施する。
+- 上記 `fps_remote_gate_host_fps_1000_clean_2` の実測は過去の実験結果として保持するが、今後の gate 設計では標準前提にしない。参照: `docs/ai/decisions/2026-12-01-host-fps-1000-abolition.md`。

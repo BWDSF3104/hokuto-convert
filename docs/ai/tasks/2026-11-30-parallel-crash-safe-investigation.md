@@ -1,7 +1,5 @@
-**Status**: 進行中（Review remote LTCG build完走待ち。Review非LTCG exclusion作業開始: duplicate register backup済み、FUN sentinel更新、review_noltcg_exclusion_configure起動中）
-ps_visual_replay_diag106 running、remote vendor_fps visual gate確認中）
-**Next Action**: review_noltcg_exclusion_configure 完了確認後、review_noltcg_exclusion_build を background_build_heavy.ps1 で起動し、/GL /LTCG なしと sentinel buildを確認。remote review build/linkはそのまま完走待ち、fps clean_3待機。
-ps_visual_replay_diag106 status/run log/visual confirmation結果を記録し、visual safety gate判定を backlogs/referenceへ反映。
+**Status**: 進行中（Review非LTCG exclusion検証完了。remote review LTCG linkは2026-12-01 23:47:26 JST state=stopped。poller failedはジョブ失敗ではなくrun未到達。host-fps-1000 FPS gate前提は廃止）
+**Next Action**: .104側Review exclusionで0x11F570原因調査（実装指示待ち）。remote review jobはread-only確認のみ。FPS remoteはhost-fps-1000系整理を後続Kilo作業でまとめて行う。
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-parallel-crash-safe-investigation.md
@@ -402,3 +400,5 @@ E. 今回のランナー終了後に実施する作業
 - GS threads8 perf compare aligned: `minimal 13.6`, `debug_ui_off 12.9`, `gs_async_off 13.6`, `gs_threads4 13.0`, `gs_threads8 12.7`。overall `host_avg=13.0`, `black_max=14`, GS statsあり。GS thread数 4/8 どちらも改善にならない。
 - FPS次gate: host pacing分離として `scratch/vendor_fps/PS2Recomp/ps2xRuntime/src/lib/ps2_runtime.cpp` に `PS2X_HOST_TARGET_FPS` envを追加し、remote `fps_remote_gate_host_fps_1000_1` / `PS2X_HOST_TARGET_FPS=1000` を実行開始。保険 wakeup `wku_230904a970016daFvbgsilLQf0` @ `2026-12-01T07:56:52.370Z`。
 - Review exclusion experiment開始: original giant sourceは `scratch/review_giant_stub/FUN_001cc430_0x1cc430.cpp.orig` に backup済み。`scratch/vendor_review/PS2Recomp/ps2xRuntime/src/runner/generated/FUN_001cc430_0x1cc430.cpp` を minimal stubへ置換し、`review_giant_stub_build_1` で Review build開始。background id `bgp_230944bfb0010vez5S0XbBHD4q`、確認 wakeup `wku_23094e5ab001J7ZPjjBRYs9jBk` @ `2026-12-01T07:59:54.214Z`。main crash vendorには無関係。
+- 状態更正: `review_ghidra_rebuild_remote_1` は local poller の `run.log missing` で job失敗として扱わない。poller 検知時点では link 継続中で、その後 2026-12-01 23:47:26 JST に `state=stopped` へ遷移。EXE/run.log 未生成、stop コマンドは dispatch.log になく、.114 再起動もなく、原因は中継ログに記録なし。参照: `docs/ai/decisions/2026-12-01-remote-review-ltcg-link-stop-status.md`。
+- FPS次gate更正: `PS2X_HOST_TARGET_FPS=1000` は 2026-12-01 時点で廃止決定。`fps_remote_gate_host_fps_1000_clean_3` は前提無効。host-fps-1000 系プロファイルと vendor_fps 側の env 読み取り除去は後続の Kilo 側まとめで実施。参照: `docs/ai/decisions/2026-12-01-host-fps-1000-abolition.md`。

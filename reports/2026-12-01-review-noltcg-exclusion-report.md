@@ -217,6 +217,8 @@ Review exclusion build:
 
 - remote: `scratch/build/PS2Recomp_review_remote` on `.114`
 - local review remote profile では触っていない。
-- local poller `review_ghidra_rebuild_remote_1` は `run.log missing` で failed になっているが、remote job 自体には操作していない。
+- remote job `review_ghidra_rebuild_remote_1` は `run.log missing` 時点で link 継続中だったため、local poller の `run.log` 未到達判定は remote job 自体の失敗ではない。
+- remote job はその後 `2026-12-01 23:47:26` JST に `state=stopped` へ遷移し、link プロセス・EXE・`run.log` は未生成。stop コマンドは dispatch.log に無く、`.114` の再起動も無く、原因は中継ログに記録されていない。
+- この remote LTCG build/link は `.114` 側の FPS 参照系統であり、Review Stage3 の継続判断には紐付けない。参照: `docs/ai/decisions/2026-12-01-remote-review-ltcg-link-stop-status.md`。
 
 以後の Review 系統の調査・検証は開発ビルド `PS2Recomp_review_dev_noltcg` を使う前提とする。

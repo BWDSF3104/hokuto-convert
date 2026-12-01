@@ -1,7 +1,7 @@
 # Review開発ビルドのLTCG非依存化と巨大関数 exclusion 検証
 
 **Status**: 完了
-**Next Action**: run1完了通知後にlog/artifact検証、run2でstate hash比較、sentinel/terminal blocker/heapを確認。remote review pollerはrun.log missingでstoppedだがremote job自体は未接触。
+**Next Action**: 本タスク完了。remote review LTCG link停止状態は docs/ai/decisions/2026-12-01-remote-review-ltcg-link-stop-status.md で追跡し、Review exclusion検証の再runはこのタスクでは行わない。
 **Date**: 2026-12-01
 **Origin**: remote received
 **Source**: 2026-12-01-review-noltcg-exclusion.md
@@ -87,3 +87,9 @@ R004 第3段階（Ghidra関数境界での再生成と比較）を進めるに�
 - Runner candidates: `review_noltcg_exclusion_2_run1` / `run2` / `candidate_count=1` (`0x0011F570`, hits=3), audit PASS
 - State hash: `review_noltcg_exclusion_2_hash2_run1` vs `review_noltcg_exclusion_2_hash2_run2` / `verdict=DETERMINISTIC`, vblank=2, `fields_first_diff={}`
 - Sentinel: 未到達。巨大関数参照の sentinel 到達証拠なし。
+
+## 状態更正（2026-12-01 23:07 JST）
+
+- `review_ghidra_rebuild_remote_1` について、local poller の `run.log missing` 表示は remote job 自体の失敗ではない。poller 検知時点では link 継続中だった。
+- 同 remote job は 2026-12-01 23:47:26 JST に `state=stopped` へ遷移し、link プロセス・EXE・`run.log` は未生成。stop コマンドは dispatch.log に無く、`.114` の再起動も無く、原因は中継ログに記録されていない。
+- この remote LTCG build/link は `.114` 側の FPS 参照系統であり、Review Stage3 の local exclusion / GhidraRebuild 継続判断には紐付けない。参照: `docs/ai/decisions/2026-12-01-remote-review-ltcg-link-stop-status.md`。
