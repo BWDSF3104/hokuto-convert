@@ -463,3 +463,15 @@ ledger（applied set）の取り扱い（2026-11-29 実測で確定）:
 4. run91 で `s4primary` / `s4probe` harvest 出力と read 成否識別を確認。
 5. 次 blocker 候補があれば harvest summary と candidate file を scratch 側に保存し snapshot。
 6. docs / current-task / commit / push 完了。
+
+## diag127 result and Review pivot (2026-12-01)
+
+- `diag127_fast_1fb770_run` 完了: `exit:0`, elapsed `36分53秒`, log `1,049,074` bytes @ `2026/12/01 09:28:38`。
+- terminal missing target: `0x1fb5f0`。`branch_pc=0x280f30`, `RA=0x280f38`, `sp=0x1fefe70`, `gp=0x304070`。
+- `s4primary_hnd[0x68+0xc]=0x1fb5f0` が runtime 証拠。
+- heap summary: `callbackTop=0x1fd4000`, `worstGap=0x8e80`, `allocFailCount=0`, `guardHits=0`。
+- state compare `diag126_fast_1fdc10_run` vs `diag127_fast_1fb770_run`: `DETERMINISTIC`, common vblank `100..30700`。
+- harvest candidate: `scratch/r004_candidates_diag127_fast_1fb770.txt` の `0x001FB5F0` 1件。
+- evidence: `classification=A`, `runtime_confirmed=True`, `static_present=True`, `ghidra_present=False`, `current_generated_case=False`, `current_generated_label=False`, `func_start=False`。
+- 単一 candidate apply は実施しない。`0x1fb770` apply 後も vblank 進行は `30700` で止まり、次の missing target へ場所が移動しただけの状態が続いたため、candidate loop 飽和判断を確定した。
+- 次は `scratch/vendor_review/PS2Recomp` を Review Stage3 Ghidra 境界再コンパイルの base として使う。

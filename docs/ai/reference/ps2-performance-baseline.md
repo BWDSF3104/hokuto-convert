@@ -846,3 +846,17 @@ remote FPS:
 - Judgment: remote vendor_fps Step2 side shows a real FPS/GS-alone improvement in remote track and state compare passes. `fps_visual_replay_diag106` の visual confirmation で、ユーザー観測では画面崩れは無く、見た目の動作はクラッシュ調査側と同じ。visual correctness gate は部分解除。ただし FPS 改善は不足で、pure speed control run と state/audit nonimpedance gate 確認は未了。main dispatch treeへはvisual/safety gate完了まで反映しない。
 - `fps_visual_replay_diag106` direct SSH replay: remote `fps-pdb-vendor-fps`, accepted `queued`, final `exit:0`, `buildExit:0`, `runExit:0`, `runDetail=completed`, remote pid `13996`。copied run log: `scratch/fps_visual_replay_diag106_run.log` `1,028,865` bytes @ `08:33:19`。perf report: `scratch/ps2_perf_window_fps_visual_replay_diag106.txt`。final result: overall host_avg `13.4`, perf_samples `101`, demo `9000-13600` host_avg `13.9`, perf_samples `51`, high `0`, low `35`, alone `0.0`, flush_transfer `2412.3`, black_max `1`。terminal `last_pc=0x1fc4c0` / `RA=0x280dd4` / heap `allocFailCount=0` / `guardHits=0` / `callbackTop=0x1fd8000` / `worstGap=0xce80`。
 - state compare: `relay_diag105_remote_run.log` vs `fps_visual_replay_diag106_run.log` = `DETERMINISTIC`, common vblank `100..13600`, `fields_first_diff={}`。`relay_artifacts/relay_run_fps_diag106_vendor_fps/run.log` vs `fps_visual_replay_diag106_run.log` = `DETERMINISTIC`, common vblank `100..13600`, `fields_first_diff={}`。visual observation: no obvious screen corruption, appearance matches crash side. Review-side FPS improvement is reproducible in the remote vendor_fps track but remains insufficient for target FPS.
+
+## Remote vendor_fps minimal control run 2026-12-01
+
+- slug: `fps_vendor_fps_minimal_1`。profile: `fps-pdb-vendor-fps-minimal-test`。
+- 目的: `PS2X_GS_STATS` を unset し、`PS2X_PERF_LOG` と既存 heap/sched/state diag だけの minimal control で FPS 窓を比較する。
+- remote final: `state=done`, `exit:0`, `buildExit:0`, `runExit:0`, `runDetail=completed`, remote pid `13780`, updated `2026-12-01T09:05:02.745+09:00`。
+- copied run log: `scratch/fps_vendor_fps_minimal_1_run.log` `937,345` bytes @ `2026/12/01 09:05:02`。
+- perf report: `scratch/ps2_perf_window_fps_vendor_fps_minimal_1.txt`。
+  - overall: perf_samples `100`, guest_avg `26.9`, host_avg `13.3`, high `0`, low `75`, audio_avg `21558.2`, underruns `2303`, black_max `13`, alone/upload/transfer/tracked/untracked/prims/boxpx `0.0`。
+  - demo `9000-13600`: perf_samples `50`, guest_avg `17.8`, host_avg `13.9`, host_p50 `11.8`, host_p95 `23.8`, high `0`, low `35`, audio_avg `14275.1`, underruns `1076`, black_max `1`。
+- terminal / heap: `last_pc=0x1fc4c0`, `RA=0x280dd4`, `callbackTop=0x1fd8000`, `worstGap=0xce80`, `allocFailCount=0`, `guardHits=0`。
+- state compare vs `scratch/fps_visual_replay_diag106_run.log`: `DETERMINISTIC`, common vblank `100..13600`, `fields_first_diff={}`。
+- Comparison vs full-diag visual replay: demo host_avg `13.9` -> `13.9`, perf_samples `51` -> `50`, low `35` -> `35`, high `0` -> `0`, terminal/heap identical。
+- Judgment: `PS2X_GS_STATS` removal alone does not explain the low FPS gap. The next FPS investigation should compare pure unset diagnostic control, host presentation/VSync pacing, and GS raster/flush path overhead separately.

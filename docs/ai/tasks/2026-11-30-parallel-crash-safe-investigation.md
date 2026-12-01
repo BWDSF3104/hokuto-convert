@@ -1,6 +1,6 @@
-**Status**: 進行中（diag127_fast_1fb770_run実行中、Review Stage3優先、review base copy完了）
+**Status**: 進行中（diag127完了terminal=0x1fb5f0 candidate Aだが未apply、remote FPS minimal control完了、review vendor整理/git mirror反映済み、Review Stage3準備）
 ps_visual_replay_diag106 running、remote vendor_fps visual gate確認中）
-**Next Action**: diag127完了後は自動diag128単一candidate applyへ進まず、scratch/vendor_review/PS2RecompをbaseとしてReview Stage3 Ghidra境界再コンパイルと診断回収拡張を準備。screen-observationで現在のdispatch状態確認。remote FPS minimal controlは並行監視のみ。
+**Next Action**: scratch/vendor_review/PS2RecompでReview Stage3 Ghidra境界再コンパイルを実施。次candidate 0x1fb5f0は自動applyせずReview方式で候補を再評価。remote FPS minimalはGS_STATS除去がFPS差の主因でないと記録済み、pure speed controlを次に検討。
 ps_visual_replay_diag106 status/run log/visual confirmation結果を記録し、visual safety gate判定を backlogs/referenceへ反映。
 **Date**: 2026-11-30
 **Origin**: remote received
