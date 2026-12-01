@@ -1,6 +1,6 @@
-**Status**: 進行中（Review build: cl.exe alive but log stalled 10:49, exe未生成; grouped apply script修正済み dry-run grouped_parts=23 old_cpp_files=7021 old_generated_register=True; candidate 0x1fb5f0 main未登録/review登録済み静的確認）
+**Status**: 進行中（Review build: cl.exe alive log stalled 10:49, obj 2417, giant FUN_001cc430 obj size 0; grouped apply script修正済み dry-run 23/7021; Ghidra overlap giant=4; candidate 0x1fb5f0 main未登録/review静的登録）
 ps_visual_replay_diag106 running、remote vendor_fps visual gate確認中）
-**Next Action**: Review build完了確認までvendor/build非変更。以後safe調査: register_functions duplicate read-only diff、巨大FUN_001cc430解析、FPS pure unset準備。30分wakeup wku_22f671c10001xK94NDVwidGUuwでbuild確認。
+**Next Action**: Review build完了確認までvendor/build非変更。grouped applyはbuild完了後。巨大Ghidra境界FUN_001cc430のcompile負荷とruntime妥当性がReview runner gate前に未解決。
 ps_visual_replay_diag106 status/run log/visual confirmation結果を記録し、visual safety gate判定を backlogs/referenceへ反映。
 **Date**: 2026-11-30
 **Origin**: remote received
@@ -342,3 +342,13 @@ E. 今回のランナー終了後に実施する作業
 - `diag115_fast_1f8490_build` 完了: `exit:0`, log `23` lines, build log `2026-12-01 02:32:11`, exe `56,514,560` bytes @ `02:32:11`。LNK warning は `LNK4006` / `LNK4088` の既存許容相当。
 - next local runner: `diag115_fast_1f8490_run` started pid `12464`, fast env: `PS2X_CALLBACK_STACK_DIAG=1`, `PS2X_R004_DIAG_STOP=1`, `PS2X_STATE_HASH=100`, `PS2X_GUEST_HEAP_GUARD=0`, `PS2X_SCHED_DETERMINISTIC=1`。
 - external review 数値精査で、現行 scratch audit の `nop_addiu` 0 件は generated instruction comment の複数空白を `INSTR_RE` が拾えていない parser 側欠陥である可能性が高い。Ghidra compare 既存 report では `ps2recomp_functions=5463`, `ghidra_functions=6984`, `ghidra_only_inside_ps2_function=1486` を確認済み。
+
+## Review build snapshot / overlap audit（2026-12-01 11:30 JST）
+
+- Review build 非干渉確認: `review_ghidra_map_runner_build_1` は `cmake.exe` PID 10516、`MSBuild.exe` PID 9712、`cl.exe` PID 11204 が生存。`cl.exe` CPU `7580.19`、WorkingSet `440.8 MB`。exe 未生成。build obj は `2417` 個、`817,797,561` bytes。最新 obj `FUN_001cc430_0x1cc430.obj` size `0` @ `10:50:02`。
+- Review grouping script: `python -m py_compile tools/r004/pipeline/r004_group_review_split_functions.py` PASS、`python -m py_compile tools/r004/pipeline/r004_apply_grouped_review_generated.py` PASS。
+- Review grouping real: `scratch/r004_review_split_group_apply_real.txt` -> `source_files=7021`, `function_blocks=7021`, `group_count=23`, `max_bytes=6000000`。grouped 実出力 23 parts、`199,057,831` bytes。
+- Review apply dry-run real: `scratch/r004_review_split_apply_dry_run_real.txt` -> `grouped_parts=23`, `old_fun_files=6842`, `old_cpp_files=7021`, `old_part_files=0`, `old_generated_register_exists=True`。
+- Candidate `0x1fb5f0`: `python tools/r004/audit_register_symbols.py --candidate scratch/r004_candidates_diag127_fast_1fb770.txt` main crash vendor では `NOT_REGISTERED / verdict=FAIL`。Review vendor では `FUN_001cc430_0x1cc430.cpp` 内 `case 0x1fb5f0u` / `label_1fb5f0`、register `g_ps2RecompiledFunctionTable[257402] = FUN_001cc430_0x1cc430; // 0x1fb5f0` を静的確認。runtime 解消は未確認。
+- Ghidra overlap audit: `python tools/analysis/r004/ghidra_function_overlap_audit.py --csv "S:\AppS\Ghidra_PS2\work\ghidra_functions.csv" --out scratch\ghidra_function_overlap_audit.txt --max-rows 20` 実行成功。`rows=6984`, `overlap_function_count=5`, `giant_function_count=4`。巨大 top は `FUN_001cc430` `801944` bytes / `200486` instructions / `starts_inside=3977` ほか 3 件。
+- wakeup insurance: `wku_22f671c10001xK94NDVwidGUuw` @ `2026-12-01T02:50:16.265Z`。build 実行中は vendor/build tree を変更しない。
