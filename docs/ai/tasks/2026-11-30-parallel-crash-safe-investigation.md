@@ -1,6 +1,6 @@
-**Status**: 進行中（Review build stalled-ish: cl giant FUN_001cc430 active, obj unchanged since 10:50; FPS remote full diag done state deterministic demo host_avg 13.8; next FPS remote minimal-off building）
+**Status**: 進行中（Review giant cl PID11204 CPU12802 WS1.236GB obj unchanged since 10:50 stalled-ish; FPS remote minimal-off build.log tail codegen 12:51 JST building）
 ps_visual_replay_diag106 running、remote vendor_fps visual gate確認中）
-**Next Action**: Review build確認とFPS remote logs回収を並行。FPS next: minimal-off compare then pure-unset-off。Review vendor/build非変更。
+**Next Action**: 04:12 wakeup wku_22fc46ab6001D5hg1zhnchXn7fでFPS minimal-off run/artifacts確認、必要なら pure-unset-off送信。Review vendor/build非変更。
 ps_visual_replay_diag106 status/run log/visual confirmation結果を記録し、visual safety gate判定を backlogs/referenceへ反映。
 **Date**: 2026-11-30
 **Origin**: remote received
