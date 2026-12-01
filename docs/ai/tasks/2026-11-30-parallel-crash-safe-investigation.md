@@ -1,6 +1,6 @@
-**Status**: 進行中（diag127_fast_1fb770_run実行中、remote FPS minimal control run fps_vendor_fps_minimal_1 実行中）
+**Status**: 進行中（diag127_fast_1fb770_run実行中、Review Stage2完了/Stage3未着手、自動candidate wait長時間・画面操作確認フェーズへ切替予定）
 ps_visual_replay_diag106 running、remote vendor_fps visual gate確認中）
-**Next Action**: local: diag127 run完了後のterminal blocker/heap summary回収、state compare、harvest/evidence/apply。remote: fps_vendor_fps_minimal_1完了/run log回収、PERF_LOGのみ/ GS_STATSなしのminimal control窓解析、diag106 full diag比較。
+**Next Action**: diag127完了後にterminal/harvest/evidenceを回収しつつ、次は自動diag128だけでないscreen-observation runで状態確認。remote FPS minimal control結果も回収。
 ps_visual_replay_diag106 status/run log/visual confirmation結果を記録し、visual safety gate判定を backlogs/referenceへ反映。
 **Date**: 2026-11-30
 **Origin**: remote received
