@@ -972,3 +972,7 @@ remote FPS:
 - Interpretation:
   - debug UI OFF preserves deterministic guest behavior and completes normally, but does not provide meaningful host FPS improvement against the current minimal control.
   - The next FPS overhead gate should target host pacing / VSync / `flush_transfer` isolation rather than host debug UI.
+- Next gate started: `fps_remote_gate_gs_async_off_1` / profile `fps-pdb-vendor-fps-gs-async-off`.
+  - Reuses the completed `PS2Recomp_fps_pdb_off_ui` build and adds `PS2X_GS_ASYNC=0` to run the GS raster path on the game thread instead of async GS backend.
+  - Purpose: separate async GS thread/queue overhead from host pacing and raster cost.
+  - Insurance wakeup `wku_23068c66d001Cb2AhUMNdUl3mr` @ `2026-12-01T07:13:42.630Z`.

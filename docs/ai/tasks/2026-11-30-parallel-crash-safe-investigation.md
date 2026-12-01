@@ -1,6 +1,6 @@
-**Status**: 進行中（Review build cl 11204はprogressなしとして停止、isolated /Od PID16736実行中; FPS UI-off remote完了 host_avg12.9/minimal13.4 aligned; state DETERMINISTIC）
+**Status**: 進行中（Review build cl停止、/Od isolatedも24分objなし停止; FPS UI-off無改善完了; GS async off remote gate実行中）
 ps_visual_replay_diag106 running、remote vendor_fps visual gate確認中）
-**Next Action**: Review巨大FUN_001cc430は/Od結果待ち。無改善/長時間ならgiant split/hybrid方針へ。FPS側はdebug UI offが無改善のため次gateでhost pacing/VSync/flush_transfer分離をremote vendor_fpsで検証。
+**Next Action**: Review巨大FUN_001cc430はsplit feasibility調査優先。FPS remote GS async off完了ならperf/state比較しgs-threads gate判断。
 ps_visual_replay_diag106 status/run log/visual confirmation結果を記録し、visual safety gate判定を backlogs/referenceへ反映。
 **Date**: 2026-11-30
 **Origin**: remote received
@@ -383,3 +383,5 @@ E. 今回のランナー終了後に実施する作業
 - UI-off perf compare: common 100-vblank buckets `300..13600` で minimal_test `host_avg=13.4` (n=86), debug_ui_off `host_avg=12.9` (n=87)。debug UI offは有意なFPS向上にならない。次FPS gateはhost pacing / VSync / `flush_transfer` 分離へ移る。
 - Review build判定: `cl.exe` PID `11204` は `15:45` 時点で CPU `22422.47` に増加していたが log/obj/exe進行はなし。isolated `/Od` test実行中に競合させる理由が薄いため wrapper `review_ghidra_map_runner_build_1` を `stopped`、cl PID `11204` を force stopした。Review vendor/build tree自体は編集していない。
 - Review isolated `/Od` test: cl PID `16736` started `15:35:21`, `15:49` CPU `802.44s`, WorkingSet `4.79 GB`, Private `8.78 GB`, obj未生成。`/O2`より`/Od`優先warningとC4653 PCH options warningのみ。10分保険 wakeup `wku_2305f86d6001NWSfdT8Nxa2wxs` @ `2026-12-01T07:01:36.350Z`。
+- `/Od` isolated test停止: `16:01` JST で cl PID `16736` は CPU `1429.95s`, WorkingSet `4.384 GB`, Private `9.461 GB`, obj未生成。wrapper exit `-1`。24分以上で成果物なしのため停止。
+- Giant方針更新: `docs/ai/decisions/2026-12-01-review-giant-od-split-hybrid-policy.md`。`/O2`だけでなく巨大translation unit自体が問題。次はGhidra internal start/switch境界のsplit feasibility、または `FUN_001cc430` exclusion feasibilityへ進む。
