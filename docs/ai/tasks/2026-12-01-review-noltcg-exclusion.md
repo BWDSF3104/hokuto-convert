@@ -1,6 +1,6 @@
 # Review開発ビルドのLTCG非依存化と巨大関数 exclusion 検証
 
-**Status**: 進行中（Review exclusion build_2 exit:0完了。ps2EntryRunner.exe生成。run1起動済み）
+**Status**: 完了
 **Next Action**: run1完了通知後にlog/artifact検証、run2でstate hash比較、sentinel/terminal blocker/heapを確認。remote review pollerはrun.log missingでstoppedだがremote job自体は未接触。
 **Date**: 2026-12-01
 **Origin**: remote received
@@ -78,3 +78,12 @@ R004 第3段階（Ghidra関数境界での再生成と比較）を進めるに�
 - ビルドの実績所要時間（コンパイルとリンクを分けて記録。今後の参考値とする）。
 - heavy サイクルの実績：使用した slug、Strata の停止・復帰の時刻、復帰確認（max_model_len の一致）の結果。フォールバック（通常の `background_build.ps1` への切替）を使った場合は、その事実と理由。
 - 未実施の項目がある場合は、その理由を明記する。
+
+## Verification
+
+- 報告: `reports/2026-12-01-review-noltcg-exclusion-report.md`
+- Review exclusion build: `review_noltcg_exclusion_build_2` / `exit:0` / 5時間4分17秒 / exe `99,109,376` bytes @ `2026-12-02 03:22:33`
+- Boot probe: `review_noltcg_exclusion_2_bootprobe_before_run` / `exit:0` / `after-initialize`, `after-loadelf`, `before-run` 確認
+- Runner candidates: `review_noltcg_exclusion_2_run1` / `run2` / `candidate_count=1` (`0x0011F570`, hits=3), audit PASS
+- State hash: `review_noltcg_exclusion_2_hash2_run1` vs `review_noltcg_exclusion_2_hash2_run2` / `verdict=DETERMINISTIC`, vblank=2, `fields_first_diff={}`
+- Sentinel: 未到達。巨大関数参照の sentinel 到達証拠なし。
