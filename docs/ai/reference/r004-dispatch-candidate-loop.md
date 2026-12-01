@@ -475,3 +475,26 @@ ledger（applied set）の取り扱い（2026-11-29 実測で確定）:
 - evidence: `classification=A`, `runtime_confirmed=True`, `static_present=True`, `ghidra_present=False`, `current_generated_case=False`, `current_generated_label=False`, `func_start=False`。
 - 単一 candidate apply は実施しない。`0x1fb770` apply 後も vblank 進行は `30700` で止まり、次の missing target へ場所が移動しただけの状態が続いたため、candidate loop 飽和判断を確定した。
 - 次は `scratch/vendor_review/PS2Recomp` を Review Stage3 Ghidra 境界再コンパイルの base として使う。
+
+## Review build snapshot (2026-12-01 11:20 JST)
+
+- Review runner build `review_ghidra_map_runner_build_1` は 09:48 開始。`status` ファイルは `running` だが更新時刻は 09:48 で古い。ログ `scratch/review_ghidra_map_runner_build_1.log` は 10:49 まで進み、末尾は `コードを生成中...`。`ps2EntryRunner.exe` はまだ無い。
+- 実 process: `cmake.exe` PID 10516、`MSBuild.exe` PID 9712、`cl.exe` PID 11204 が生存。`cl.exe` は 09:52 開始、WorkingSet 約 2108.6 MB。実行中 build tree は変更しない。
+- Review build log line 265 に `MSB8027` duplicate `register_functions.cpp` 警告あり。対象は `scratch/vendor_review/PS2Recomp/ps2xRuntime/src/runner/register_functions.cpp` と `scratch/vendor_review/PS2Recomp/ps2xRuntime/src/runner/generated/register_functions.cpp`。両者は size `19,441,304` bytes / timestamp 同一で content 差は無視できた。
+- Review split grouped dry/apply 実測:
+  - input `scratch/recomp_ghidra_map_out_review_split`
+  - `source_files=7021`, `function_blocks=7021`, `group_count=23`, `max_bytes=6000000`
+  - grouped output `scratch/recomp_ghidra_map_out_review_split_grouped` に 23 parts、合計 `199,057,831` bytes
+  - apply dry-run: `grouped_parts=23`, `old_fun_files=6842`, `old_cpp_files=7021`, `old_part_files=0`, `old_generated_register_exists=True`
+  - `tools/r004/pipeline/r004_apply_grouped_review_generated.py` を修正し、`register_functions.cpp` と part files を除く全 generated `.cpp` を backup する形にした。これにより entry/thunk/stub 系 180 件の重複定義を残したまま grouped parts を適用する問題を回避する。
+- Review build 時間の本命ボトルネック候補は巨大 generated function:
+  - `FUN_001cc430_0x1cc430.cpp`: `62,574,371` bytes
+  - `FUN_00260dc0_0x260dc0.cpp`: `14,995,164` bytes
+  - `FUN_00260de0_0x260de0.cpp`: `14,993,261` bytes
+  - `FUN_0026d860_0x26d860.cpp`: `11,245,729` bytes
+  - これらは単体で `max_bytes` を超えるため grouping では 1 function = 1 group になる。compile unit 数は 7022 から 23 へ減るが、巨大 file 自体は残る。
+- 候補 `0x1fb5f0` の静的状態:
+  - main crash vendor 側 `scratch/vendor/PS2Recomp/ps2xRuntime/src/runner/generated/ps2_recompiled_functions_part_008.cpp` には `// 0x1fb5f0: 0x3e00008 jr $ra` が存在するが、main generated register 側では `0x1fb5f0` 相当 comment が無かった。audit result は `NOT_REGISTERED`, `verdict=FAIL`。
+  - Review vendor 側では `FUN_001cc430_0x1cc430.cpp` 内へ `case 0x1fb5f0u: goto label_1fb5f0;` と `label_1fb5f0` が生成済み。register でも `g_ps2RecompiledFunctionTable[257402] = FUN_001cc430_0x1cc430; // 0x1fb5f0` が存在する。
+  - これは Review runner 実行前の静的確認であり、runtime 成功の証拠ではない。Review runner が完成して screen observation / fast diag を行うまで `0x1fb5f0` の runtime 解消は未確定として扱う。
+- wakeup insurance: `wku_22f671c10001xK94NDVwidGUuw` @ `2026-12-01T02:50:16.265Z` で Review build 完了・停滞・失敗を確認する。build 実行中は runner 起動や vendor/build tree 変更を行わない。
