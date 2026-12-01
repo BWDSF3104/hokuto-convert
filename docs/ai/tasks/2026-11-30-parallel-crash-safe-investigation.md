@@ -374,3 +374,7 @@ E. 今回のランナー終了後に実施する作業
 - GS Step1 main反映の非干渉確認: `diag127_fast_1fb770_run.log` vs `main_gs_diag_1_run.log` は `DETERMINISTIC`, common vblank `100..30700`, `fields_first_diff={}`。記録: `docs/ai/decisions/2026-12-01-main-gs-diagnostics-step1-nonimpedance-validation.md`。
 - harvest: `scratch/r004_candidates_main_gs_diag_1.txt` -> `0x1fb5f0 REGISTER_BLOCK_ENTRY` 1件。audit `NOT_REGISTERED / FAIL` は意図的未apply候補のため regressionではない。
 - GS診断観測: main crash sideでは alone reasonがほぼ `reads_depth`、z_modesは `no_access` 支配。Step2 bounds batching未導入の現状を示す。
+- Review build sample2: `15:23:39` JST, cl PID `11204` CPU `21126.578`, WorkingSet `1.863 GB`, Private `9.099 GB`, threads `7`, handles `4763`。sample1から CPU `+342.0`、WorkingSet `+20.6 MB`、private不変。log/obj/exe更新なし。CPU-boundだが成果物進行がない巨大関数最適化候補。
+- Review response file inspection: current `cl.exe` rsp is `/c` with `/Fo"ps2EntryRunner.dir\Release\\"` directory and multiple generated sources, including giant `FUN_001cc430_0x1cc430.cpp`. This confirms `/MP` would not split the giant file itself.
+- Isolated `/Od` test started: scratch script `docs/ai/tmp/run_review_od_test.ps1`, response `scratch\review_od_test\FUN_001cc430_one_source.rsp`, output `scratch\review_od_test\FUN_001cc430_0x1cc430_od.obj`. It is not integrated into Review vendor/build tree. Result pending.
+- FPS remote UI-off gate at `15:26` JST: remote status still `building`, `build.log` unchanged since `15:09:21`, no `run.log`. Runner not started. Insurance wakeup `wku_23050ef0d001E1WWCA9e74z7HO` @ `2026-12-01T06:45:40.157Z`.
