@@ -62,7 +62,7 @@ PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉�
   - fast control build `scratch/build/PS2Recomp` を既定。`scratch/build/PS2Recomp_release_pdb` は native 検証・クラッシュ解析が必要なときだけ構築する。方針正典: `docs/ai/decisions/2026-11-30-candidate-build-dual-track.md`。
   - クラッシュ調査とFPS調査の並行の約束: local PCではクラッシュ/dispatch調査と candidate loop だけを行う。FPS調査は local runner禁止で、必ず `.114` remote jobで処理する。クラッシュ調査とFPS調査はどちらかが完全に完了するまで常に並行で進め、`.114`側を待機状態にしない。FPS成果は log/exe/artifact を localへ写して比較し、クラッシュ解析の非干渉確認後にだけクラッシュ側へ反映する。local `ps2EntryRunner.exe` は同時に1本だけ。
   - FPS remote送信正典コマンド: `pwsh -NoProfile -File "S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build_remote.ps1" -Slug <slug> -Profile <profile> -SyncVendorFps`。remote job-runner script/receiver自体は変更しない。FPS gate profileは remote profiles.json の `fps-pdb-vendor-fps-minimal-off` / `fps-pdb-vendor-fps-pure-unset-off` を使う。
-  - ntfy通知正典script: `S:\Documents\Kilo_Commons\Common_Operations\bin\kilo-ntfy-send.ps1`（PATH wrapper `kilo-ntfy-send`）。各調査のランナー開始時、およびユーザーに画面確認を要求したいときに使う。Title/Message/Priority/Tagは固定値にしない。Titleにhost名を入れる場合、そのhostは必ずrunner実行側のhostから取る（remote submitterのssh target、local job host、runner watch meta等）。Topic解決は `-Topic` > `KILO_NTFY_TOPIC` > Strata起動バッチ内の `-NtfyTopic` の順。例: `kilo-ntfy-send -RunnerHost <runner-execution-host> -Slug <slug> -Profile <profile>`、画面確認例: `kilo-ntfy-send -Title '<調査名>画面確認依頼（<runner-execution-host>）' -Message '<slug> / <profile> / 表示確認' -Priority 5 -Tag warning`。
+  - ntfy通知正典script: `S:\Documents\Kilo_Commons\Common_Operations\bin\kilo-ntfy-send.ps1`（PATH wrapper `kilo-ntfy-send`）。各調査のランナー開始時、およびユーザーに画面確認を要求したいときに agent が明示的に使う。Priority は 3 で送る。同じ通知を短時間で繰り返さない。自動 ntfy 送信や重複抑制ロジックを `S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build.ps1` / `S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build_remote.ps1` 等のスクリプトへ組み込まない。Title/Message/Tagは状況に応じて変える。Titleにhost名を入れる場合、そのhostは必ずrunner実行側のhostから取る（remote submitterのssh target、local job host、runner watch meta等）。Topic解決は `-Topic` > `KILO_NTFY_TOPIC` > Strata起動バッチ内の `-NtfyTopic` の順。例: `kilo-ntfy-send -Priority 3 -RunnerHost <runner-execution-host> -Slug <slug> -Profile <profile>`、画面確認例: `kilo-ntfy-send -Priority 3 -Title '<調査名>画面確認依頼（<runner-execution-host>）' -Message '<slug> / <profile> / 表示確認' -Tag info`。
   - wakeup運用: 完了・異常・画面確認は `bg-build-notify` と ntfy の基本通知を検知して処理する。wakeup は細かく置かず、通知未達に備えた保険を1本だけ持つ。保険wakeupは remote job の完了予定より後の時間帯に置き、発火時に未通知なら artifacts/status 確認と次の remote 送信まで行う。Review vendor/build tree は変更しない。
   - FPS source / dispatch overlay分離: GS診断・本命GS変更は `scratch/vendor_fps` 限定で、クラッシュ側 `scratch/vendor` へ混入しない。dispatch 改善は R004 candidate evidence overlay 限定で、静的/Ghidra候補の一括 apply は禁止。当面は hybrid static + runtime register。
   - candidate runner fast env: local dispatch candidate loop 既定は heap/sched/state diag のみ。PERF_LOG/GS_STATS/full diagnostic は FPS・GS・heap原因解析の個別 run だけ。
@@ -167,6 +167,7 @@ python tools/analysis/agents_pointer_check.py
 | candidate runner fast env | `docs/ai/decisions/2026-11-30-candidate-runner-fast-env-and-fps-priority.md` |
 | FPS result crash nonimpedance gate | `docs/ai/decisions/2026-11-30-fps-result-crash-analysis-nonimpedance-gate.md` |
 | wakeup notification-first | `docs/ai/decisions/2026-11-30-wakeup-notification-first.md` |
+| ntfy priority3 / no-script notification integration | `docs/ai/decisions/2026-12-01-ntfy-priority3-no-script-notifications.md` |
 
 ## 静的解析環境 Ghidra / PS2 Emotion Engine（本プロジェクト固有）
 
@@ -222,6 +223,7 @@ python tools/analysis/agents_pointer_check.py
   - `docs/ai/known-issues/KI-20261127-15-guest-dlmalloc-replaced-by-host-stubs.md`（R010 heap 失敗の直接原因）
   - `docs/ai/known-issues/KI-20261127-16-r004-run65-stack-overflow.md`（run65 stack overflow の状態記録）
   - `docs/ai/known-issues/KI-20261128-17-r004-title-low-fps-input-unconfirmed.md`（タイトル低 FPS と入力確認）
+  - `docs/ai/known-issues/KI-20261201-18-fps-remote-pure-unset-runner-exit-1.md`（FPS pure-unset gate の remote runner exit 1）
   - 解決済みは `docs/ai/known-issues/archive/`（現在 0 件）
 - `docs/ai/reference/` の正典一覧:
   - `docs/ai/reference/external-input-paths.md`（ISO・BIOS 待受パス）
@@ -316,7 +318,7 @@ HokutoConvert/
 │       ├── backlog.md              # 未解決一覧（優先度付き）
 │       ├── architecture.md         # 構成図と現状（heap / allocator 層を含む）
 │       ├── tasks/                  # 18 本。一覧は「記録の規約」。archive/ は 0 件
-│       ├── known-issues/           # KI-20261126-01..14 / 20261127-15..16 / 20261128-17。一覧は「記録の規約」。archive/ は 0 件
+│       ├── known-issues/           # KI-20261126-01..14 / 20261127-15..16 / 20261128-17 / 20261201-18。一覧は「記録の規約」。archive/ は 0 件
 │       ├── reference/              # 9 正典。一覧は「記録の規約」
 │       ├── rules/                  # 恒久ルール 4 本。一覧は「記録の規約」
 │       └── tmp/                    # 使い捨てスクリプト（gitignore）
