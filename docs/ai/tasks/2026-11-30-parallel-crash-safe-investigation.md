@@ -1,6 +1,6 @@
-**Status**: 進行中（Review giant cl PID11204 CPU12802 WS1.236GB obj unchanged since 10:50 stalled-ish; FPS remote minimal-off build.log tail codegen 12:51 JST building）
+**Status**: 進行中（Review giant cl PID11204 CPU12802 WS1.236GB obj unchanged stalled-ish; FPS remote minimal_off complete deterministic terminal 0x1fc4c0; pure_unset_off building）
 ps_visual_replay_diag106 running、remote vendor_fps visual gate確認中）
-**Next Action**: 04:12 wakeup wku_22fc46ab6001D5hg1zhnchXn7fでFPS minimal-off run/artifacts確認、必要なら pure-unset-off送信。Review vendor/build非変更。
+**Next Action**: 通知優先。純unset off remote完了/未通知確認。Review vendor/build非変更。
 ps_visual_replay_diag106 status/run log/visual confirmation結果を記録し、visual safety gate判定を backlogs/referenceへ反映。
 **Date**: 2026-11-30
 **Origin**: remote received

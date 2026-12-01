@@ -63,10 +63,13 @@ PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉�
   - クラッシュ調査とFPS調査の並行の約束: local PCではクラッシュ/dispatch調査と candidate loop だけを行う。FPS調査は local runner禁止で、必ず `.114` remote jobで処理する。クラッシュ調査とFPS調査はどちらかが完全に完了するまで常に並行で進め、`.114`側を待機状態にしない。FPS成果は log/exe/artifact を localへ写して比較し、クラッシュ解析の非干渉確認後にだけクラッシュ側へ反映する。local `ps2EntryRunner.exe` は同時に1本だけ。
   - FPS remote送信正典コマンド: `pwsh -NoProfile -File "S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build_remote.ps1" -Slug <slug> -Profile <profile> -SyncVendorFps`。remote job-runner script/receiver自体は変更しない。FPS gate profileは remote profiles.json の `fps-pdb-vendor-fps-minimal-off` / `fps-pdb-vendor-fps-pure-unset-off` を使う。
   - ntfy通知正典script: `S:\Documents\Kilo_Commons\Common_Operations\bin\kilo-ntfy-send.ps1`（PATH wrapper `kilo-ntfy-send`）。各調査のランナー開始時、およびユーザーに画面確認を要求したいときに使う。Title/Message/Priority/Tagは固定値にしない。Titleにhost名を入れる場合、そのhostは必ずrunner実行側のhostから取る（remote submitterのssh target、local job host、runner watch meta等）。Topic解決は `-Topic` > `KILO_NTFY_TOPIC` > Strata起動バッチ内の `-NtfyTopic` の順。例: `kilo-ntfy-send -RunnerHost <runner-execution-host> -Slug <slug> -Profile <profile>`、画面確認例: `kilo-ntfy-send -Title '<調査名>画面確認依頼（<runner-execution-host>）' -Message '<slug> / <profile> / 表示確認' -Priority 5 -Tag warning`。
+  - wakeup運用: 完了・異常・画面確認は `bg-build-notify` と ntfy の基本通知を検知して処理する。wakeup は細かく置かず、通知未達に備えた保険を1本だけ持つ。保険wakeupは remote job の完了予定より後の時間帯に置き、発火時に未通知なら artifacts/status 確認と次の remote 送信まで行う。Review vendor/build tree は変更しない。
+  - FPS source / dispatch overlay分離: GS診断・本命GS変更は `scratch/vendor_fps` 限定で、クラッシュ側 `scratch/vendor` へ混入しない。dispatch 改善は R004 candidate evidence overlay 限定で、静的/Ghidra候補の一括 apply は禁止。当面は hybrid static + runtime register。
+  - candidate runner fast env: local dispatch candidate loop 既定は heap/sched/state diag のみ。PERF_LOG/GS_STATS/full diagnostic は FPS・GS・heap原因解析の個別 run だけ。
   - hybrid batch 評価は `registration correctness` / `execution confirmation` / `runtime stability` を分離する。`DETERMINISTIC` は candidate が実際に呼ばれた保証ではない。当面は A 候補 1 件を基本にし、B/C 候補は同一 dispatch 系統の根拠があるときだけ 1〜3 件添える。
   - 実行中 runner/build を理由なく停止しない。完了判定は status だけでなく log 末尾と成果物の更新日時・サイズを併せて見る。
   - 低 FPS 制約: GS raster 律速が主因候補。GS 実処理・DMA/GIF/VIF・frame buffer 診断を無効化して FPS を稼ぐ方針は取らない。
-  - Snapshot 正典 rule: `docs/ai/rules/r004-snapshot-canonical-source-rule.md`
+  - Snapshot 運用: vendor scratch を編集元、main snapshot を正典とし、snapshot 出力先だけへ恒久物を置かない。正典 rule: `docs/ai/rules/r004-snapshot-canonical-source-rule.md`
   - Runner watch 正典 rule: `docs/ai/rules/pcsx2-cpu-only-and-build-monitoring.md`。runner watch JSON は `progress.stallSeconds:null` と `logStallSeconds:300` を既定で含める。
   - WinDbg が必要な場合は `docs/ai/reference/windbg-ps2recomp-crash-analysis.md`。native RIP と guest PC を分離し、EXE / PDB / MAP の対応確認を必須とする。
 
@@ -146,26 +149,24 @@ python tools/analysis/agents_pointer_check.py
 - PS2Recomp や `ps2EntryRunner` の再ビルド、runner 実行のような長時間コマンドは foreground で待たず、Kilo の `background_process` の `start` で開始する。監視で待機せず、完了確認は後で `status` / `logs` / `scratch/` のログで行う。詳細: `docs/ai/decisions/2026-11-26-pscx2-cpu-only-and-background-rebuild.md`。
 - ユーザーが示したやり方の指示は `docs/ai/decisions/YYYY-MM-DD-<slug>.md` に 1 指示 1 ファイルで記録し、下の表で行を追加する（文言だけの記録は禁止。必ず実ファイルパスを本ファイルから引く）。
 
-| ユーザー指示の内容 | 記録の正典 |
+| ユーザー指示の内容（要旨） | 記録の正典 |
 |---|---|
-| PCSX2 は CPU/software レンダリングのみ（GPU アクセラレーション無効） | `docs/ai/decisions/2026-11-26-pscx2-cpu-only-and-background-rebuild.md` |
-| 長時間ビルド・runner 実行は foreground で待機しない（`background_process` の `start`） | `docs/ai/decisions/2026-11-26-pscx2-cpu-only-and-background-rebuild.md` |
-| ISO 受領まで Phase 02 以降をゲートし、調査順序を守る | `docs/ai/decisions/2026-11-26-research-phase-iso-gated.md` |
-| ISO・BIOS の待受パスは指定パスから読む | `docs/ai/reference/external-input-paths.md` |
-| PS2Recomp は `scratch/` 内の patch 適用に限定し、本家リポジトリは変更しない | `docs/ai/decisions/2026-11-26-ps2recomp-msvc-scratch-patch.md` |
-| R010 は callback stack 隔離実験まで許可（機能修正は行わない） | `docs/ai/decisions/2026-11-26-r010-callback-stack-isolation-experiment.md` |
-| R010 heap 確保失敗は原因特定と修正案提示まで（修正は判断後） | `docs/ai/decisions/2026-11-26-r010-heap-alloc-failure-cause.md` |
-| 方式 B 暫定・フォールバック C・追加候補 D は承認待ち。ゲート G1〜G4 を守る | `docs/ai/decisions/2026-11-26-provisional-architecture-b-with-gates.md` |
-| Ghidra はプロジェクト外 `S:\AppS\Ghidra_PS2` に分離し、グローバル環境を変えない | `docs/ai/decisions/2026-11-26-ghidra-ee-analysis-environment.md` |
-| `osdsrc` payload copy base は静的方針で扱い推測修正しない | `docs/ai/decisions/2026-11-26-osdsrc-payload-copy-base-static-policy.md` |
-| R004 runner source は vendor scratch を編集元、main snapshot を正典とし、snapshot 出力先だけへ恒久物を置かない | `docs/ai/rules/r004-snapshot-canonical-source-rule.md` |
-| PS2Recomp dispatch 改善は R004 candidate evidence overlay に限定し、静的/Ghidra候補の一括 apply 禁止。当面は hybrid static + runtime register | `docs/ai/decisions/2026-11-30-ps2recomp-dispatch-evidence-overlay.md` |
-| クラッシュ調査側とFPS改善調査側は自律並行で進める。クラッシュ側は local fast candidate loop、FPS側は remote `.114` 長時間ビルドを主軸にする | `docs/ai/decisions/2026-11-30-parallel-crash-fps-relay.md` |
-| FPS改善調査は external review v3 と分離 sourceで実施。GS診断/本命GS変更は `scratch/vendor_fps` に限定し、クラッシュ側 `scratch/vendor` へ混入させない | `docs/ai/decisions/2026-11-30-fps-source-separation-external-review-v3.md` |
-| 114 remoteはビルドに時間のかかるFPS調査側、localはクラッシュ調査側として扱う | `docs/ai/decisions/2026-11-30-remote-114-fps-local-crash-parallel-mapping.md` |
-| FPS向上はcandidate loop実行時間短縮の急務。candidate runnerは既定でfast envを使い、PERF/GSStats/full diagは個別解析用に分ける | `docs/ai/decisions/2026-11-30-candidate-runner-fast-env-and-fps-priority.md` |
-| FPS調査側の成果をクラッシュ調査側へ反映するとき、クラッシュ解析に支障が出るものは実施せず保留バックログへ記録する | `docs/ai/decisions/2026-11-30-fps-result-crash-analysis-nonimpedance-gate.md` |
-| wakeup polling は完了通知優先、統合 insurance 1 本へ最小化し、完了確認後に解除 | `docs/ai/decisions/2026-11-30-wakeup-notification-first.md` |
+| PCSX2 CPU/software rendering・長時間ビルド/runner は background 起動 | `docs/ai/decisions/2026-11-26-pscx2-cpu-only-and-background-rebuild.md` |
+| ISO gate | `docs/ai/decisions/2026-11-26-research-phase-iso-gated.md` |
+| ISO・BIOS 待受パス | `docs/ai/reference/external-input-paths.md` |
+| PS2Recomp scratch patch 限定 | `docs/ai/decisions/2026-11-26-ps2recomp-msvc-scratch-patch.md` |
+| R010 callback stack 隔離実験 | `docs/ai/decisions/2026-11-26-r010-callback-stack-isolation-experiment.md` |
+| R010 heap 原因特定・修正判断ゲート | `docs/ai/decisions/2026-11-26-r010-heap-alloc-failure-cause.md` |
+| 方式 B 暫定・ゲート G1〜G4 | `docs/ai/decisions/2026-11-26-provisional-architecture-b-with-gates.md` |
+| Ghidra 環境分離 | `docs/ai/decisions/2026-11-26-ghidra-ee-analysis-environment.md` |
+| `osdsrc` payload copy base 静的方針 | `docs/ai/decisions/2026-11-26-osdsrc-payload-copy-base-static-policy.md` |
+| R004 runner source snapshot | `docs/ai/rules/r004-snapshot-canonical-source-rule.md` |
+| dispatch evidence overlay | `docs/ai/decisions/2026-11-30-ps2recomp-dispatch-evidence-overlay.md` |
+| crash/FPS parallel mapping | `docs/ai/decisions/2026-11-30-parallel-crash-fps-relay.md`、`docs/ai/decisions/2026-11-30-remote-114-fps-local-crash-parallel-mapping.md` |
+| FPS source separation | `docs/ai/decisions/2026-11-30-fps-source-separation-external-review-v3.md` |
+| candidate runner fast env | `docs/ai/decisions/2026-11-30-candidate-runner-fast-env-and-fps-priority.md` |
+| FPS result crash nonimpedance gate | `docs/ai/decisions/2026-11-30-fps-result-crash-analysis-nonimpedance-gate.md` |
+| wakeup notification-first | `docs/ai/decisions/2026-11-30-wakeup-notification-first.md` |
 
 ## 静的解析環境 Ghidra / PS2 Emotion Engine（本プロジェクト固有）
 
@@ -197,6 +198,8 @@ python tools/analysis/agents_pointer_check.py
   - `docs/ai/tasks/2026-11-28-hokuto-audit-remediation.md`（監査是正）
   - `docs/ai/tasks/2026-11-29-hokuto-research-shiteki.md`（現行長期タスク）
   - `docs/ai/tasks/2026-11-30-parallel-crash-safe-investigation.md`（並行 crash-safe 調査）
+  - `docs/ai/tasks/2026-11-30-ps2recomp-dispatch-resolution-improvement.md`（dispatch resolution 改善）
+  - `docs/ai/tasks/2026-11-30-ps2recomp-dispatch-additional-investigation.md`（dispatch additional 調査）
   - 完了済みは `docs/ai/tasks/archive/`（現在 0 件）。Status / Next Action の更新は canonical `task_manager`（`docs/ai/current-task.tsv` を直接編集しない）
 - 統合結果と方式選定: `docs/RESEARCH_RESULTS.md`（§10 未確定事項・§11 次の実行に必要なもの）。開発仕様: `docs/PROJECT_SPEC.md`。基本設計: `docs/BASIC_DESIGN.md`。暫定アーキテクチャ: `docs/ARCHITECTURE.md` と `docs/ai/architecture.md`。
 - 解析結果は「確定（一次情報・実測で確認）」「推測（未確認）」を明示的に区別する。未解析値を仮の数値で埋めて完成扱いしない。分離の実例: `docs/GAME_MECHANICS.md`、`docs/RESEARCH_RESULTS.md` §10、`docs/ai/decisions/2026-11-26-osdsrc-payload-copy-base-static-policy.md`。
@@ -225,7 +228,7 @@ python tools/analysis/agents_pointer_check.py
   - `docs/ai/reference/ghidra-ee-environment.md`（Ghidra 運用・実測制約・MCP 判断）
   - `docs/ai/reference/hokuto-data-sources.md`（データ出典）
   - `docs/ai/reference/guest-heap-allocator-layout.md`（guest heap / allocator 住所・診断観測・追加手順・hang signature）
-  - `docs/ai/reference/r004-dispatch-candidate-loop.md`（R004 dynamic dispatch candidate loop / hybrid batch 評価 / 現行 blocker `0x1f7df0` / apply-audit-build-run 手順 / watch・snapshot・低FPS 制約）
+  - `docs/ai/reference/r004-dispatch-candidate-loop.md`（R004 dynamic dispatch candidate loop / hybrid batch 評価 / candidate evidence overlay / apply-audit-build-run 手順 / watch・snapshot・低FPS 制約）
   - `docs/ai/reference/hk-idx-container-layout.md`（hk_i.idx 索引レイアウト・hk_b.bin entry 配置規則・抽出手順）
   - `docs/ai/reference/ps2recomp-scratch-environment.md`（PS2Recomp 環境の再構成・L1〜L3 再現手順）
   - `docs/ai/reference/ps2-performance-baseline.md`（perf baseline / GS 窓解析 / FPS 調査許可境界）
@@ -235,7 +238,7 @@ python tools/analysis/agents_pointer_check.py
   - `docs/ai/rules/ps2recomp-scratch-and-diagnostics.md`（PS2Recomp scratch 運用・ランタイム診断・スクリプト置き場）
   - `docs/ai/rules/pcsx2-cpu-only-and-build-monitoring.md`（PCSX2 CPU-only・長時間ビルド待機禁止・実コマンド）
   - `docs/ai/rules/r004-snapshot-canonical-source-rule.md`（R004 runner source の vendor scratch → main snapshot 方向。`tools/r004/snapshot_runner_sources.py` の削除再生成で `runner_config/harvest/` や `tools/r004/pipeline/` だけへ恒久物を置かない）
-- 恒久スクリプト（git 追跡対象）: `tools/analysis/`
+- 恒久スクリプト（git 追跡対象）: R004 pipeline は `tools/r004/`、汎用解析は `tools/analysis/`。
   - `tools/analysis/r006_dump_func_disasm.py`（生成コードからの関数 disasm 抽出）
   - `tools/analysis/r006_callers.py`（`func_XXXXXX` の caller 逆引き）
   - `tools/analysis/r010_gp_slot_refs.py`（gp 相対 slot 参照の検索）
@@ -252,7 +255,7 @@ python tools/analysis/agents_pointer_check.py
   - `tools/analysis/config/ps2recomp_hokuto.toml`、`ps2recomp_hokuto_skip.toml`、`ps2recomp_hokuto_skip2.toml`
   - `tools/analysis/config/ps2recomp_analyzer.toml`、`ps2recomp_analyzer_skip.toml`、`ps2recomp_analyzer_jump_tables.toml`、`ps2recomp_analyzer_jump_tables2.toml`
   - jump table TOML の生成: `tools/analysis/hk_make_jump_table_toml.py`、`tools/analysis/hk_make_jump_table_toml2.py`
-- patch レコード（git 追跡対象）: `tools/analysis/patches/ps2recomp-scratch-modifications.patch`（PS2Recomp 調査 clone の変更 12 ファイル分。再生成と往復検証は `python tools/analysis/ps2recomp_patch_sync.py --vendor scratch/vendor/PS2Recomp --probe scratch/vendor_probe/ps2recomp_base --out tools/analysis/patches/ps2recomp-scratch-modifications.patch --verify-probe scratch/vendor_probe/ps2recomp_base2 --base-sha ccc1655f4fe015b1615eb1a5d63e15acf6d69561`（2026-11-29 実測 `patch_files=12 / gap_files=0`）。再クローン時は `docs/ai/reference/ps2recomp-scratch-environment.md` §0.1 で `scratch/` 内へ再適用する。vendor をリポジトリの恒久コードとして変更しない）
+- patch レコード（git 追跡対象）: `tools/analysis/patches/ps2recomp-scratch-modifications.patch`（PS2Recomp 調査 clone の変更 15 ファイル分。再生成と往復検証は `python tools/analysis/ps2recomp_patch_sync.py --vendor scratch/vendor/PS2Recomp --probe scratch/vendor_probe/ps2recomp_base --out tools/analysis/patches/ps2recomp-scratch-modifications.patch --verify-probe scratch/vendor_probe/ps2recomp_base2 --base-sha ccc1655f4fe015b1615eb1a5d63e15acf6d69561`（2026-11-29 実測 `patch_files=12 / gap_files=0`、2026-12-01 実測 `patch_files=15 / gap_files=0`）。再クローン時は `docs/ai/reference/ps2recomp-scratch-environment.md` §0.1 で `scratch/` 内へ再適用する。vendor をリポジトリの恒久コードとして変更しない）
 - タスク別恒久スクリプト（git 追跡対象）: `tools/analysis/r003/`（8 本）、`tools/analysis/r004/`（18 本）、`tools/analysis/r006/`（66 本）、`tools/analysis/ghidra/`（1 本）。各タスクの Verification 節が参照するスクリプトはここへ恒久化する
 - 使い捨てスクリプト・一時成果物: `docs/ai/tmp/`（7 日で削除）と `scratch/`（git 外）。正典引用禁止。
 - 未解決一覧（優先度付き）: `docs/ai/backlog.md`。
@@ -312,9 +315,9 @@ HokutoConvert/
 │       ├── workflows.md            # git commit / push 手順の正典
 │       ├── backlog.md              # 未解決一覧（優先度付き）
 │       ├── architecture.md         # 構成図と現状（heap / allocator 層を含む）
-│       ├── tasks/                  # 11 本。一覧は「記録の規約」。archive/ は 0 件
-│       ├── known-issues/           # KI-20261126-01..14。一覧は「記録の規約」。archive/ は 0 件
-│       ├── reference/              # 5 正典。一覧は「記録の規約」
+│       ├── tasks/                  # 18 本。一覧は「記録の規約」。archive/ は 0 件
+│       ├── known-issues/           # KI-20261126-01..14 / 20261127-15..16 / 20261128-17。一覧は「記録の規約」。archive/ は 0 件
+│       ├── reference/              # 9 正典。一覧は「記録の規約」
 │       ├── rules/                  # 恒久ルール 4 本。一覧は「記録の規約」
 │       └── tmp/                    # 使い捨てスクリプト（gitignore）
 ├── research/
