@@ -1,6 +1,6 @@
-**Status**: 進行中（Review build: cl.exe CPU8593/WS673MB obj2417 giant obj0 still stalled-ish; FPS remote job fps_remote_gate_full_diag_1 building on .114）
+**Status**: 進行中（Review build stalled-ish: cl giant FUN_001cc430 active, obj unchanged since 10:50; FPS remote full diag done state deterministic demo host_avg 13.8; next FPS remote minimal-off building）
 ps_visual_replay_diag106 running、remote vendor_fps visual gate確認中）
-**Next Action**: Review build確認とFPS remote logs回収を並行で進める。FPS次gate: full diag/flush分離。Review vendor/build非変更。
+**Next Action**: Review build確認とFPS remote logs回収を並行。FPS next: minimal-off compare then pure-unset-off。Review vendor/build非変更。
 ps_visual_replay_diag106 status/run log/visual confirmation結果を記録し、visual safety gate判定を backlogs/referenceへ反映。
 **Date**: 2026-11-30
 **Origin**: remote received
