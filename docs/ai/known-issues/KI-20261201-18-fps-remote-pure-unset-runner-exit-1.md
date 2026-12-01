@@ -38,6 +38,9 @@ Remote job `fps_remote_gate_pure_unset_off_1` は build は成功したが run p
 - ただし run log 末尾は `scheduler-collect-complete reports=1 last_pc=0x1fe6d0` で止まり、`fps_remote_gate_minimal_test_1` の `last_pc=0x1fc4c0` 進行路とは別。
 - この結果から「pure-unset の exit 1 を止めるには最低限 `PS2X_R004_DIAG_STOP=1` が必要」という線は前进したが、`0x1fe6d0` の scheduler missing target 自体が新しい blocker 候補。
 - 次gate `fps_remote_gate_sched_only_off_2` は `PS2X_SCHED_DETERMINISTIC=1` だけを設定し、scheduler 単独で exit 1 を回避できるかを確認する。
+  - 2026-12-01 14:53 JST 途中確認: remote status は `running`, remote run log は `689,586` bytes / `5325` lines @ `14:41:03`。
+  - log末尾: `source=0x280dcc target=0x1fc4c0` missing target後、`source=0x1fc4c0 target=0x1fc4c0` self DirectJumpが続き、`run exit` 行はまだ無い。
+  - 解釈: scheduler-onlyは pure-unsetの即 `exit 1` 自体は回避したが、`R004_DIAG_STOP=1` が無いため通常FPS完了にはならず、known terminal `0x1fc4c0` 近傍でループしている可能性が高い。remote profileの `runTimeoutMinutes=30` で stop/fail になるまで待つ。
 
 ## 関連
 

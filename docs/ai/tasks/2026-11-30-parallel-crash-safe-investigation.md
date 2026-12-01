@@ -1,6 +1,6 @@
-**Status**: 進行中（diag-stop-only remote exit0だがlast_pc 0x1fe6d0; main_gs_diag_build完了 exe更新; main_gs_diag_1_run実行中; fps_remote_gate_sched_only_off_2 remote実行中）
+**Status**: 進行中（main_gs_diag_1_run実行中 log1.3MB @15:02; sched_only stopped 0x1fc4c0 self-jump; fps_remote_gate_debug_ui_off_1 remote building/run前）
 ps_visual_replay_diag106 running、remote vendor_fps visual gate確認中）
-**Next Action**: main_gs_diag_1_run log/state/gsstats確認と remote sched-only gate結果確認。pure-unset原因はdiag stop必要線は前进、scheduler-only単独確認待ち。Review vendor/build treeは変更しない。
+**Next Action**: main_gs_diag_1_run terminal/heap/state比較、debug_ui_off remote build完了後のrun.log/perf/state確認。114 runnerはbuild完了後に起動予定。Review vendor/build treeは変更しない。
 ps_visual_replay_diag106 status/run log/visual confirmation結果を記録し、visual safety gate判定を backlogs/referenceへ反映。
 **Date**: 2026-11-30
 **Origin**: remote received
@@ -362,3 +362,9 @@ E. 今回のランナー終了後に実施する作業
 - pure-unset triage conclusion: `PS2X_R004_DIAG_STOP=1` alone avoids immediate `exit 1`, but leaves `0x1fe6d0` scheduler missing-target blocker. Next scheduler-only gate is running.
 - remote gate: `fps_remote_gate_sched_only_off_2` started local poller pid `13572`, profile `fps-pdb-vendor-fps-sched-only-off`。ntfy runner-start sent with `Priority 3`. insurance wakeup `wku_2301803630019oeepVjHExxisT` @ `2026-12-01T05:53:29.819Z`.
 - source integration decision: `docs/ai/decisions/2026-12-01-import-fps-gs-diagnostics-step1-main-vendor.md`. Step1 GS diagnostics only; Step2 bounds/batching remains main vendor prohibited.
+- `main_gs_diag_1_run` 途中観測: log `1,137,863` bytes @ `14:52:40`, latest state-hash `vblank=12400`。`diag127_fast_1fb770_run.log` に対する `vblank 100..10100` state compareは `DETERMINISTIC`, first diffなし。
+- `fps_remote_gate_sched_only_off_2` timeout前の途中観測: remote log `689,586` bytes / `5325` lines @ `14:41:03`。末尾は `source=0x280dcc target=0x1fc4c0` missing target後、`source=0x1fc4c0 target=0x1fc4c0` self DirectJump。`run exit` 未観測、remote status `running`。scheduler-onlyは pure-unsetの immediate `exit 1` を回避するが、`R004_DIAG_STOP=1` が無い場合は known terminal 近傍でループしてFPS controlにならない線が前进。
+- `fps_remote_gate_sched_only_off_2` は FPS向上目的では不足と判断し `14:59:51` に `stop` した。local poller statusは `failed`、partial artifactは `scratch/relay_artifacts/fps_remote_gate_sched_only_off_2/run.log`。
+- FPS向上用 remote gateを `fps_remote_gate_debug_ui_off_1` / profile `fps-pdb-vendor-fps-debug-ui-off` に切り替えた。現状は `15:01:37` accepted、`15:03` JST で `building`。まだ runner 実行前。remote build.logは new build dir `scratch\build\PS2Recomp_fps_pdb_off_ui` configure、raylib populate、`ps2_runtime` / `ps2EntryRunner` optimize設定まで進行。
+- local main runner: `main_gs_diag_1_run` はまだ実行中。log `1,305,522` bytes @ `15:02:51`, wrapper PID `10392`, terminal/heap summary未観測。
+- 通知: ユーザー指示により当面ランナー通知は送らない。既存 scripts には自動通知ロジックはない。

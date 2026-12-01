@@ -909,3 +909,25 @@ remote FPS:
 - Next remote gate:
   - `fps_remote_gate_sched_only_off_2` / profile `fps-pdb-vendor-fps-sched-only-off` started at `2026-12-01 14:30` JST with `PS2X_SCHED_DETERMINISTIC=1` only.
   - This gate tests whether deterministic scheduling alone is sufficient to avoid the pure-unset `exit 1`.
+
+## 2026-12-01 15:00 JST remote gate state update
+
+- `fps_remote_gate_sched_only_off_2`
+  - stopped manually at `2026-12-01 14:59:51` JST after evidence was sufficient.
+  - reason: remote status remained `running`, but `run.log` stopped at `689,586` bytes / `5325` lines @ `14:41:03`.
+  - log tail reached known terminal target `0x1fc4c0`:
+    - `source=0x280dcc target=0x1fc4c0`
+    - then `source=0x1fc4c0 target=0x1fc4c0`
+  - no `run exit`, no scheduler-collect-complete, no perf/state-hash lines.
+  - conclusion: `PS2X_SCHED_DETERMINISTIC=1` alone avoids the immediate pure-unset `exit 1`, but does not complete a normal FPS control run. For FPS measurement, `PS2X_R004_DIAG_STOP=1` plus scheduler determinism remains necessary.
+- `main_gs_diag_1_run`
+  - local main-crash validation run with imported FPS-side GS Step1 diagnostics.
+  - partial state compare vs `diag127_fast_1fb770_run.log`: `DETERMINISTIC` through `vblank 100..10100`, `fields_first_diff={}`.
+  - latest observed state-hash at `14:52:40`: `vblank=12400`, log `1,137,863` bytes.
+- Next FPS-improvement gate:
+  - `fps_remote_gate_debug_ui_off_1` / new profile `fps-pdb-vendor-fps-debug-ui-off`
+  - accepted at `2026-12-01 15:01:37` JST; status at `15:03` JST is `building`, not yet a runner execution.
+  - build phase is configuring a new remote build directory `scratch\build\PS2Recomp_fps_pdb_off_ui` with `vendor_fps` source and `PS2X_ENABLE_DEBUG_UI=OFF`.
+  - run env will include `PS2X_PERF_LOG=1`, `PS2X_GS_STATS=1`, `PS2X_STATE_HASH=100`, `PS2X_R004_DIAG_STOP=1`, `PS2X_SCHED_DETERMINISTIC=1`.
+  - Purpose: test whether the host debug UI path is a remaining FPS overhead, without changing the crash vendor tree.
+  - Current 114 job state is build/configure; no `run.log` runner output exists yet.
