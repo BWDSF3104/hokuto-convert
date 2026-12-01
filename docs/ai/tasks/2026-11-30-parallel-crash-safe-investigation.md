@@ -1,6 +1,6 @@
-**Status**: 進行中（main_gs_diag_1_run実行中 terminal未観測; fps_remote_gate_debug_ui_off_1 114 build中 detail=build pid11028/run前）
+**Status**: 進行中（main_gs_diag_1_run実行中 36分経過 vblank29000 terminal近接候補; Review build 5.3h停滞; debug_ui_off 114 build中）
 ps_visual_replay_diag106 running、remote vendor_fps visual gate確認中）
-**Next Action**: 114 build完了を待って debug_ui_off runner/perf/state比較。FPS側はpure-unset triageからFPS overhead調査へ切替済み。Review vendor/build treeは変更しない。
+**Next Action**: main_gs_diag_1_run terminal/heap/state比較。Review build remaining estimate不能。114 build完了待ち。Review vendor/build treeは変更しない。
 ps_visual_replay_diag106 status/run log/visual confirmation結果を記録し、visual safety gate判定を backlogs/referenceへ反映。
 **Date**: 2026-11-30
 **Origin**: remote received
@@ -366,5 +366,7 @@ E. 今回のランナー終了後に実施する作業
 - `fps_remote_gate_sched_only_off_2` timeout前の途中観測: remote log `689,586` bytes / `5325` lines @ `14:41:03`。末尾は `source=0x280dcc target=0x1fc4c0` missing target後、`source=0x1fc4c0 target=0x1fc4c0` self DirectJump。`run exit` 未観測、remote status `running`。scheduler-onlyは pure-unsetの immediate `exit 1` を回避するが、`R004_DIAG_STOP=1` が無い場合は known terminal 近傍でループしてFPS controlにならない線が前进。
 - `fps_remote_gate_sched_only_off_2` は FPS向上目的では不足と判断し `14:59:51` に `stop` した。local poller statusは `failed`、partial artifactは `scratch/relay_artifacts/fps_remote_gate_sched_only_off_2/run.log`。
 - FPS向上用 remote gateを `fps_remote_gate_debug_ui_off_1` / profile `fps-pdb-vendor-fps-debug-ui-off` に切り替えた。現状は `15:01:37` accepted、`15:03` JST で `building`。まだ runner 実行前。remote build.logは new build dir `scratch\build\PS2Recomp_fps_pdb_off_ui` configure、raylib populate、`ps2_runtime` / `ps2EntryRunner` optimize設定まで進行。
-- local main runner: `main_gs_diag_1_run` はまだ実行中。log `1,305,522` bytes @ `15:02:51`, wrapper PID `10392`, terminal/heap summary未観測。
+- local main runner: `main_gs_diag_1_run` はまだ実行中。15:10 JST実測: wrapper PID `10392`, elapsed `35分38秒`, log `1,403,108` bytes @ `15:10:08`, latest state-hash `vblank=29000`。Previous terminal candidateが `30700` 付近なので、普通に進めば残りは数分以内の可能性があるが、terminal観測前なので保証はない。
+- local Review build: `review_ghidra_map_runner_build_1` は `09:48:34` wrapper開始、`cl.exe` PID11204は `09:52:27` 開始、15:10 JST elapsed `5.3時間`。logは `10:49:40` で停止、exe未生成。残り時間は推定不能。
+- local main GS diagnostics build: `main_gs_diag_build` は完了済み。elapsed `33秒`, exe更新 `14:25:43`。
 - 通知: ユーザー指示により当面ランナー通知は送らない。既存 scripts には自動通知ロジックはない。
