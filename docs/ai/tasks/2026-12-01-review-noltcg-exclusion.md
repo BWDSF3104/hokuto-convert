@@ -1,7 +1,7 @@
 # Review開発ビルドのLTCG非依存化と巨大関数 exclusion 検証
 
-**Status**: 進行中（heavy worker修正完了。review_noltcg_exclusion_build_2 idle待ち起動）
-**Next Action**: heavy_worker_fix_validate_2完了通知を確認済み。Review exclusion buildの完了通知を待機し、完了後にrsp/linkで/GL /LTCG不在を確認して検証ゲートへ進む。
+**Status**: 進行中（Review exclusion build_2 exit:0完了。ps2EntryRunner.exe生成。run1起動済み）
+**Next Action**: run1完了通知後にlog/artifact検証、run2でstate hash比較、sentinel/terminal blocker/heapを確認。remote review pollerはrun.log missingでstoppedだがremote job自体は未接触。
 **Date**: 2026-12-01
 **Origin**: remote received
 **Source**: 2026-12-01-review-noltcg-exclusion.md
