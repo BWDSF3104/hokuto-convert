@@ -1,6 +1,6 @@
-**Status**: 進行中（Review build: cl.exe alive log stalled 10:49, obj 2417, giant FUN_001cc430 obj size 0; grouped apply script修正済み dry-run 23/7021; Ghidra overlap giant=4; candidate 0x1fb5f0 main未登録/review静的登録）
+**Status**: 進行中（Review build: cl.exe CPU8593/WS673MB obj2417 giant obj0 still stalled-ish; FPS side standby no active local/remote job）
 ps_visual_replay_diag106 running、remote vendor_fps visual gate確認中）
-**Next Action**: Review build完了確認までvendor/build非変更。grouped applyはbuild完了後。巨大Ghidra境界FUN_001cc430のcompile負荷とruntime妥当性がReview runner gate前に未解決。
+**Next Action**: 13:36 wakeup wku_22f83ee470014KoAdYoAcOjFmXでReview build確認。FPS次runはpure unset/host pacing/flush_transfer分離を準備中。Review build実行中はvendor/build非変更。
 ps_visual_replay_diag106 status/run log/visual confirmation結果を記録し、visual safety gate判定を backlogs/referenceへ反映。
 **Date**: 2026-11-30
 **Origin**: remote received
