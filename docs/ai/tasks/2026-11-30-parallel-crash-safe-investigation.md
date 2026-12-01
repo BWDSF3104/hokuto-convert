@@ -1,6 +1,6 @@
-**Status**: 進行中（Review giant cl PID11204 CPU12802 WS1.236GB obj unchanged stalled-ish; FPS remote minimal_off complete deterministic terminal 0x1fc4c0; pure_unset_off building）
+**Status**: 進行中（Review cl PID11204 CPU15829 WS1.495GB stalled-ish; pure_unset_off remote runExit=1 failed; minimal_test_1 remote run started）
 ps_visual_replay_diag106 running、remote vendor_fps visual gate確認中）
-**Next Action**: 通知優先。純unset off remote完了/未通知確認。Review vendor/build非変更。
+**Next Action**: fps_remote_gate_minimal_test_1のremote完了/artifacts確認。pure_unset failureはKI-20261201-18へ記録済み。Review vendor/build treeは変更しない。
 ps_visual_replay_diag106 status/run log/visual confirmation結果を記録し、visual safety gate判定を backlogs/referenceへ反映。
 **Date**: 2026-11-30
 **Origin**: remote received
