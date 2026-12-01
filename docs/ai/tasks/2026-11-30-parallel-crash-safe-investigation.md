@@ -1,6 +1,6 @@
-**Status**: 進行中（diag127完了terminal=0x1fb5f0 candidate Aだが未apply、remote FPS minimal control完了、review vendor整理/git mirror反映済み、Review Stage3準備）
+**Status**: 進行中（Review Stage3 Ghidra split recompile完了、review runner build review_ghidra_map_runner_build_1実行中）
 ps_visual_replay_diag106 running、remote vendor_fps visual gate確認中）
-**Next Action**: scratch/vendor_review/PS2RecompでReview Stage3 Ghidra境界再コンパイルを実施。次candidate 0x1fb5f0は自動applyせずReview方式で候補を再評価。remote FPS minimalはGS_STATS除去がFPS差の主因でないと記録済み、pure speed controlを次に検討。
+**Next Action**: review runner build完了確認、成功ならscratch/build/PS2Recomp_review exeでfast diag runを実行しterminal/heap/state compareでReview版candidate loop効率を評価。失敗ならvendor_review/buildだけ修正。
 ps_visual_replay_diag106 status/run log/visual confirmation結果を記録し、visual safety gate判定を backlogs/referenceへ反映。
 **Date**: 2026-11-30
 **Origin**: remote received
