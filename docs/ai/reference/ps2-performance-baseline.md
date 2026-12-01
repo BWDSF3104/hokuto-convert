@@ -892,3 +892,20 @@ remote FPS:
   - reached frames/state in the sampled window remain unchanged versus `fps_visual_replay_diag106`: vblank `100..13600`, terminal `0x1fc4c0`, heap summary unchanged.
   - `PS2X_PERF_LOG`-only minimal-test and full-diag demo host_avg are effectively the same (`13.9` vs `13.8`); GS stats/log load alone is not the remaining FPS blocker.
   - Not yet isolated: host presentation/VSync pacing, `flush_transfer` overhead, and pure-unset runner abnormality.
+
+## 2026-12-01 14:20 JST remote gate / pure-unset triage
+
+- `fps_remote_gate_diag_stop_only_off_2` / profile `fps-pdb-vendor-fps-diagstop-only-off`
+  - run: `exit=0`, `buildExit=0`, `runExit=0`, `runDetail=completed`
+  - run log: `scratch/relay_artifacts/fps_remote_gate_diag_stop_only_off_2/run.log`, `691,361` bytes, `5324` lines @ `14:18:50`
+  - `PS2X_PERF_LOG` unset, so no perf report and no average frame rate for this control.
+  - `PS2X_STATE_HASH` unset, so no vblank state compare.
+  - terminal diagnostic: `[r004:diag] scheduler-collect-complete reports=1 last_pc=0x1fe6d0`
+  - preceding missing target: `source=0x281124 target=0x1fe6d0`, followed by self-jump `source=0x1fe6d0 target=0x1fe6d0`
+  - raylib cleanup lines appear before `run exit: 0`
+- Interpretation:
+  - `PS2X_R004_DIAG_STOP=1` alone is enough to avoid the immediate `exit 1` observed in pure-unset, but it does not reproduce the full `0x1fc4c0` visual/progression path and does not provide FPS average data.
+  - pure-unset failure is therefore at least partly dependent on missing diagnostic-stop behavior; scheduler-only behavior still needs separate confirmation.
+- Next remote gate:
+  - `fps_remote_gate_sched_only_off_2` / profile `fps-pdb-vendor-fps-sched-only-off` started at `2026-12-01 14:30` JST with `PS2X_SCHED_DETERMINISTIC=1` only.
+  - This gate tests whether deterministic scheduling alone is sufficient to avoid the pure-unset `exit 1`.

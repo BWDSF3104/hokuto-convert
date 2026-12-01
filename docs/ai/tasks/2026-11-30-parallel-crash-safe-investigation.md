@@ -1,6 +1,6 @@
-**Status**: 進行中（Review cl stalled-ish; pure_unset_off remote runExit=1 failed; minimal_test_1 remote exit=0 deterministic terminal 0x1fc4c0）
+**Status**: 進行中（diag-stop-only remote exit0だがlast_pc 0x1fe6d0; main_gs_diag_build完了 exe更新; main_gs_diag_1_run実行中; fps_remote_gate_sched_only_off_2 remote実行中）
 ps_visual_replay_diag106 running、remote vendor_fps visual gate確認中）
-**Next Action**: FPS side effect確認済み: old remote host_avg 9.0 -> 13.7-13.9。次は host pacing/VSync/flush_transfer分離。Review vendor/build treeは変更しない。
+**Next Action**: main_gs_diag_1_run log/state/gsstats確認と remote sched-only gate結果確認。pure-unset原因はdiag stop必要線は前进、scheduler-only単独確認待ち。Review vendor/build treeは変更しない。
 ps_visual_replay_diag106 status/run log/visual confirmation結果を記録し、visual safety gate判定を backlogs/referenceへ反映。
 **Date**: 2026-11-30
 **Origin**: remote received
@@ -352,3 +352,13 @@ E. 今回のランナー終了後に実施する作業
 - Candidate `0x1fb5f0`: `python tools/r004/audit_register_symbols.py --candidate scratch/r004_candidates_diag127_fast_1fb770.txt` main crash vendor では `NOT_REGISTERED / verdict=FAIL`。Review vendor では `FUN_001cc430_0x1cc430.cpp` 内 `case 0x1fb5f0u` / `label_1fb5f0`、register `g_ps2RecompiledFunctionTable[257402] = FUN_001cc430_0x1cc430; // 0x1fb5f0` を静的確認。runtime 解消は未確認。
 - Ghidra overlap audit: `python tools/analysis/r004/ghidra_function_overlap_audit.py --csv "S:\AppS\Ghidra_PS2\work\ghidra_functions.csv" --out scratch\ghidra_function_overlap_audit.txt --max-rows 20` 実行成功。`rows=6984`, `overlap_function_count=5`, `giant_function_count=4`。巨大 top は `FUN_001cc430` `801944` bytes / `200486` instructions / `starts_inside=3977` ほか 3 件。
 - wakeup insurance: `wku_22f671c10001xK94NDVwidGUuw` @ `2026-12-01T02:50:16.265Z`。build 実行中は vendor/build tree を変更しない。
+
+## FPS remote gate / Step1 GS diagnostics integration（2026-12-01 14:30 JST）
+
+- Review build: `main_gs_diag_build` 完了通知 `exit:0`, elapsed `33秒`。成果物 `scratch/build/PS2Recomp/ps2xRuntime/Release/ps2EntryRunner.exe` `57,108,480` bytes @ `14:25:43`。log末尾に `gs_cpu_backend.cpp` コンパイルと `ps2EntryRunner.exe` 生成を確認。warning は `LNK4006` / `LNK4088` 相当。
+- local runner: `main_gs_diag_1_run` started pid `10392`, env `PS2X_CALLBACK_STACK_DIAG=1`, `PS2X_R004_DIAG_STOP=1`, `PS2X_STATE_HASH=100`, `PS2X_GUEST_HEAP_GUARD=0`, `PS2X_SCHED_DETERMINISTIC=1`, `PS2X_GS_STATS=1`。log `scratch/main_gs_diag_1_run.log`。
+- remote gate: `fps_remote_gate_diag_stop_only_off_2` completed `exit=0`, `buildExit=0`, `runExit=0`, run log `691,361` bytes / `5324` lines @ `14:18:50`。
+- diag-stop-only terminal: `scheduler-collect-complete reports=1 last_pc=0x1fe6d0`, preceded by `source=0x281124 target=0x1fe6d0` missing target。これは minimal_test の `last_pc=0x1fc4c0` とは別経路。perf/state-hash なし。
+- pure-unset triage conclusion: `PS2X_R004_DIAG_STOP=1` alone avoids immediate `exit 1`, but leaves `0x1fe6d0` scheduler missing-target blocker. Next scheduler-only gate is running.
+- remote gate: `fps_remote_gate_sched_only_off_2` started local poller pid `13572`, profile `fps-pdb-vendor-fps-sched-only-off`。ntfy runner-start sent with `Priority 3`. insurance wakeup `wku_2301803630019oeepVjHExxisT` @ `2026-12-01T05:53:29.819Z`.
+- source integration decision: `docs/ai/decisions/2026-12-01-import-fps-gs-diagnostics-step1-main-vendor.md`. Step1 GS diagnostics only; Step2 bounds/batching remains main vendor prohibited.

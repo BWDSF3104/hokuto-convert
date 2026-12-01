@@ -32,8 +32,16 @@ Remote job `fps_remote_gate_pure_unset_off_1` は build は成功したが run p
 - pure-unset の exit 1 だけで low FPS の原因を host pacing / GS raster / log overhead とは断定できない。
 - 次の remote gateは `fps-pdb-vendor-fps-minimal-test` を送信し、perf log のみの control を取る。
 
+## 2026-12-01 14:20 JST triage
+
+- `fps_remote_gate_diag_stop_only_off_2` / profile `fps-pdb-vendor-fps-diagstop-only-off` は `runExit=0`。
+- ただし run log 末尾は `scheduler-collect-complete reports=1 last_pc=0x1fe6d0` で止まり、`fps_remote_gate_minimal_test_1` の `last_pc=0x1fc4c0` 進行路とは別。
+- この結果から「pure-unset の exit 1 を止めるには最低限 `PS2X_R004_DIAG_STOP=1` が必要」という線は前进したが、`0x1fe6d0` の scheduler missing target 自体が新しい blocker 候補。
+- 次gate `fps_remote_gate_sched_only_off_2` は `PS2X_SCHED_DETERMINISTIC=1` だけを設定し、scheduler 単独で exit 1 を回避できるかを確認する。
+
 ## 関連
 
+- `S:\Documents\Kilo_Commons\HokutoConvert\scratch\relay_artifacts\fps_remote_gate_diag_stop_only_off_2\run.log`
 - `S:\Documents\Kilo_Commons\HokutoConvert\scratch\relay_artifacts\fps_remote_gate_pure_unset_off_1\run.log`
 - `S:\Documents\Kilo_Commons\HokutoConvert\scratch\relay_artifacts\fps_remote_gate_minimal_off_1\run.log`
 - `\\192.168.2.114\Build\relay\profiles.json`
