@@ -932,3 +932,19 @@ remote FPS:
   - Purpose: test whether the host debug UI path is a remaining FPS overhead, without changing the crash vendor tree.
   - Current 114 job state at `2026-12-01 15:06` JST: `state=building`, `detail=build`, remote build pid `11028`, last local poller delta shows `MemoryCard.cpp`. No `run.log` runner output exists yet.
   - This means the FPS side is currently progressing toward a FPS-overhead measurement, but the FPS runner itself has not started yet.
+
+## 2026-12-01 15:13 JST main GS Step1 diagnostics nonimpedance result
+
+- `main_gs_diag_1_run` completed:
+  - `exit:0`, elapsed `38分48秒`
+  - log `1,455,075` bytes @ `15:13:20`
+  - terminal: `scheduler-collect-complete reports=1 last_pc=0x1fb5f0`, `Game thread returned. PC=0x1fb5f0 RA=0x280f38`
+  - heap: `heapEnd=0x1fcb180`, `callbackTop=0x1fd4000`, `minGap=0x10e80`, `worstGap=0x8e80`, `allocFailCount=0`, `guardHits=0`
+- State compare vs `diag127_fast_1fb770_run.log`:
+  - `DETERMINISTIC`
+  - common vblank `100..30700`
+  - `fields_first_diff={}`
+- Interpretation:
+  - GS Step1 diagnostics imported into main crash vendor did not change guest state, terminal position, or heap failure behavior.
+  - Candidate harvest still returns only known unapplied candidate `0x1fb5f0`.
+  - main crash-side GS stats show `alone_reasons` concentrated in `reads_depth` and `z_modes` concentrated in `no_access`, supporting the view that main vendor currently lacks the batching behavior tested only in `vendor_fps`.

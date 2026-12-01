@@ -1,6 +1,6 @@
-**Status**: 進行中（main_gs_diag_1_run実行中 36分経過 vblank29000 terminal近接候補; Review build 5.3h停滞; debug_ui_off 114 build中）
+**Status**: 進行中（main_gs_diag_1_run完了 terminal0x1fb5f0 state DETERMINISTIC nonimpedance確認; debug_ui_off 114 build/run前; Review build 5.3h停滞）
 ps_visual_replay_diag106 running、remote vendor_fps visual gate確認中）
-**Next Action**: main_gs_diag_1_run terminal/heap/state比較。Review build remaining estimate不能。114 build完了待ち。Review vendor/build treeは変更しない。
+**Next Action**: main GS Step1非干渉判断を恒久化済み。0x1fb5f0単独apply禁止維持。114 debug_ui_off build完了待ちでperf/state/gsstats比較。Review vendor/build treeは変更しない。
 ps_visual_replay_diag106 status/run log/visual confirmation結果を記録し、visual safety gate判定を backlogs/referenceへ反映。
 **Date**: 2026-11-30
 **Origin**: remote received
@@ -370,3 +370,7 @@ E. 今回のランナー終了後に実施する作業
 - local Review build: `review_ghidra_map_runner_build_1` は `09:48:34` wrapper開始、`cl.exe` PID11204は `09:52:27` 開始、15:10 JST elapsed `5.3時間`。logは `10:49:40` で停止、exe未生成。残り時間は推定不能。
 - local main GS diagnostics build: `main_gs_diag_build` は完了済み。elapsed `33秒`, exe更新 `14:25:43`。
 - 通知: ユーザー指示により当面ランナー通知は送らない。既存 scripts には自動通知ロジックはない。
+- `main_gs_diag_1_run` 完了: `exit:0` / elapsed `38分48秒` / log `1,455,075` bytes @ `15:13:20`。terminal `scheduler-collect-complete reports=1 last_pc=0x1fb5f0`, `Game thread returned. PC=0x1fb5f0 RA=0x280f38`。heap `worstGap=0x8e80`, `allocFailCount=0`, `guardHits=0`。
+- GS Step1 main反映の非干渉確認: `diag127_fast_1fb770_run.log` vs `main_gs_diag_1_run.log` は `DETERMINISTIC`, common vblank `100..30700`, `fields_first_diff={}`。記録: `docs/ai/decisions/2026-12-01-main-gs-diagnostics-step1-nonimpedance-validation.md`。
+- harvest: `scratch/r004_candidates_main_gs_diag_1.txt` -> `0x1fb5f0 REGISTER_BLOCK_ENTRY` 1件。audit `NOT_REGISTERED / FAIL` は意図的未apply候補のため regressionではない。
+- GS診断観測: main crash sideでは alone reasonがほぼ `reads_depth`、z_modesは `no_access` 支配。Step2 bounds batching未導入の現状を示す。
