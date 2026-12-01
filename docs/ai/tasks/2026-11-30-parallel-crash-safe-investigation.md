@@ -1,6 +1,6 @@
-**Status**: 進行中（review runner build実行中、screen observation wrapper script準備済み）
+**Status**: 進行中（review runner build実行中：09:48開始、10:29時点で2278/7022 cpp、Review split grouping script準備済み）
 ps_visual_replay_diag106 running、remote vendor_fps visual gate確認中）
-**Next Action**: Review build完了後はrun_screen_observation.ps1 -Side reviewでforeground/detached画面確認可能かを試す。次にPS2X_CONTROL_FILE/TakeScreenshot実装をvendor_review隔離実験として実施。
+**Next Action**: Review build完了/失敗をwakeupで確認。以後のReview buildはr004_group_review_split_functions.pyでps2_recompiled_functions_part_*へgroupedし、register_functions.cppを単一compile unitへ寄せて時間を抑える。実行中build treeは壊さない。
 ps_visual_replay_diag106 status/run log/visual confirmation結果を記録し、visual safety gate判定を backlogs/referenceへ反映。
 **Date**: 2026-11-30
 **Origin**: remote received
