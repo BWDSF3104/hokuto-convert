@@ -21,9 +21,10 @@ MSBuild は `MSB8027` で同じ出力名Warnings を出しており、Review bui
 
 1. 現行 `review_ghidra_map_runner_build_1` は止めない。完了または失敗確認まで status/log/exe metadata だけを観察する。
 2. Review build 時間抑制の第一案は、Review split 出力を既存 crash 側と同じ `ps2_recompiled_functions_part_*.cpp` へ grouped する。
-3. grouped 生成は正典 scratch 用 pipeline script を使う。
-   - `tools/r004/pipeline/r004_group_review_split_functions.py`
-4. Review register は既存 pipeline と同じ `src/runner/register_functions.cpp` を単一正典 compile unit にする。Review では重複する `generated/register_functions.cpp` を compile 対象から外す。
+3. grouped 生成と Review vendor への置換は正典 scratch 用 pipeline script を使う。
+   - grouping: `tools/r004/pipeline/r004_group_review_split_functions.py`
+   - vendor_review への適用: `tools/r004/pipeline/r004_apply_grouped_review_generated.py`
+4. Review register は既存 pipeline と同じ `src/runner/register_functions.cpp` を単一正典 compile unit にする。Review では重複する `generated/register_functions.cpp` を compile 対象から外す。置換 script は `generated/register_functions.cpp` を backup へ退避する。
 5. grouped を Review vendor へ適用するのは、次の条件を満たす場合だけ。
    - 現行 Review build が完了または失敗して状態が確定している。
    - 実行中の build tree / vendor_review 生成物を壊さない。
@@ -36,15 +37,20 @@ MSBuild は `MSB8027` で同じ出力名Warnings を出しており、Review bui
 
 ```text
 python tools/r004/pipeline/r004_group_review_split_functions.py --input scratch/recomp_ghidra_map_out_review_split --output scratch/recomp_ghidra_map_out_review_split_grouped --max-bytes 6000000
+python tools/r004/pipeline/r004_group_review_split_functions.py --input scratch/recomp_ghidra_map_out_review_split --output scratch/recomp_ghidra_map_out_review_split_grouped --max-bytes 6000000 --apply
+python tools/r004/pipeline/r004_apply_grouped_review_generated.py --grouped-dir scratch/recomp_ghidra_map_out_review_split_grouped
+python tools/r004/pipeline/r004_apply_grouped_review_generated.py --grouped-dir scratch/recomp_ghidra_map_out_review_split_grouped --apply
 ```
 
-`--apply` を使う場合も出力先は `scratch/recomp_ghidra_map_out_review_split_grouped/` に限定し、Review vendor へのコピーは別工程で確認して行う。
+grouping の `--apply` は出力先を `scratch/recomp_ghidra_map_out_review_split_grouped/` に限定する。Review vendor への実際の置換は、apply script の dry-run 後、レビュー完了ゲートと実行中 build 非干渉を確認してから行う。
 
 ## 検証状態
 
 - `python -m py_compile tools/r004/pipeline/r004_group_review_split_functions.py`: PASS
 - `python tools/r004/pipeline/r004_group_review_split_functions.py --help`: PASS
 - 小規模 sample grouping dry/apply: `scratch/review_group_test/` で PASS
+- `python tools/r004/pipeline/r004_apply_grouped_review_generated.py --help`: PASS
+- 小規模 sample apply dry/apply: `scratch/apply_test/` で PASS。old `FUN_*.cpp`, old generated part, duplicate generated register が backup へ移動し、grouped part だけが残ることを確認。
 - 実 Review split output への dry-run: 未実施。現行 Review build 完了後に実施する。
 
 ## 関連
