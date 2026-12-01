@@ -1,6 +1,6 @@
-**Status**: 進行中（Review split O2まだobjなし/Private10GB; GS threads4改善なし; GS threads8 remote gate実行中）
+**Status**: 進行中（Review split O2失敗停止、exclusion experiment次; GS threads4/8改善なし; host pacing FPS gate remote実行中）
 ps_visual_replay_diag106 running、remote vendor_fps visual gate確認中）
-**Next Action**: Review split 8分後に完了/停止判定。FPS remote threads8完了ならthread数系列perf/state/black比較。
+**Next Action**: Review FUN_001cc430 exclusion build experiment設計。FPS host target1000 remote完了ならperf/state/black比較。
 ps_visual_replay_diag106 status/run log/visual confirmation結果を記録し、visual safety gate判定を backlogs/referenceへ反映。
 **Date**: 2026-11-30
 **Origin**: remote received
@@ -396,3 +396,8 @@ E. 今回のランナー終了後に実施する作業
 - GS threads4 perf compare aligned: `minimal 13.5`, `debug_ui_off 12.9`, `gs_async_off 13.8`, `gs_threads4 13.0`。overall `host_avg=13.0`, `black_max=13`, GS statsあり。`GS_THREADS=4`はasync維持でhost_avg改善にならない。次gate `fps_remote_gate_gs_threads_8_1` / `PS2X_GS_THREADS=8` 実行中。保険 wakeup `wku_23082e1e5001sWO2aXyeDGUl5W` @ `2026-12-01T07:42:13.600Z`。
 - Review split O2 test `16:28` 時点: cl PID `13484` CPU `927.47s`, WorkingSet `4.07 GB`, Private `10.24 GB`, obj未生成。entry switch chunkだけでは巨大CFG全体を救わない可能性あり。最終確認 wakeup `wku_23082bf44001P2oUx3op9BJJDK` @ `2026-12-01T07:38:04.732Z`。
 - Review split O2 test `16:38` 時点: cl PID `13484` CPU `1677.56s`, WorkingSet `1.77 GB`, Private `1.84 GB`。objは `0` bytes @ `16:35:28` で作成されたがまだ最終化前。メモリが10 GB台から1.8 GBへ下がったため codegen完了後 write/link 段階の可能性あり。5分延長 wakeup `wku_2308aa6c2001CvvQtB5dEayzfN` @ `2026-12-01T07:43:42.748Z`。
+- Review split O2 test停止: `16:43` 時点で cl PID `13484` は CPU `2018.52s`, Private `4.37 GB`, obj `0` bytes。entry switch chunkだけでは巨大CFG全体を救わないと判断し停止。新decision: `docs/ai/decisions/2026-12-01-review-giant-entry-split-o2-failed-exclusion.md`。次はReview scratchで `FUN_001cc430` exclusion build experimentを優先する。
+- `fps_remote_gate_gs_threads_8_1` 完了: remote status `done`, `exit=0`, `buildExit=0`, `runExit=0`, run log `941,519` bytes / `7379` lines @ `16:38:05`。terminal `scheduler-collect-complete reports=1 last_pc=0x1fc4c0`, heap `worstGap=0xce80`, `allocFailCount=0`, `guardHits=0`。
+- GS threads8 state compare: `minimal_test` vs `gs_threads8` は common vblank `100..13600`, `fields_first_diff={}`, `DETERMINISTIC`。
+- GS threads8 perf compare aligned: `minimal 13.6`, `debug_ui_off 12.9`, `gs_async_off 13.6`, `gs_threads4 13.0`, `gs_threads8 12.7`。overall `host_avg=13.0`, `black_max=14`, GS statsあり。GS thread数 4/8 どちらも改善にならない。
+- FPS次gate: host pacing分離として `scratch/vendor_fps/PS2Recomp/ps2xRuntime/src/lib/ps2_runtime.cpp` に `PS2X_HOST_TARGET_FPS` envを追加し、remote `fps_remote_gate_host_fps_1000_1` / `PS2X_HOST_TARGET_FPS=1000` を実行開始。保険 wakeup `wku_230904a970016daFvbgsilLQf0` @ `2026-12-01T07:56:52.370Z`。

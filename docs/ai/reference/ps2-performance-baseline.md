@@ -1030,3 +1030,38 @@ remote FPS:
 - Interpretation:
   - Reducing raster worker count to 4 does not improve host FPS against the minimal/debug UI controls.
   - Next gate tests the upper end: `fps_remote_gate_gs_threads_8_1` / profile `fps-pdb-vendor-fps-gs-threads-8` with `PS2X_GS_THREADS=8`.
+
+## 2026-12-01 16:38 JST FPS GS-threads=8 remote gate result
+
+- `fps_remote_gate_gs_threads_8_1` completed:
+  - profile: `fps-pdb-vendor-fps-gs-threads-8`
+  - remote status: `done`, `exit=0`, `buildExit=0`, `runExit=0`
+  - run log: `941,519` bytes / `7379` lines @ `16:38:05`
+  - local copy: `scratch/relay_artifacts/fps_remote_gate_gs_threads_8_1/run.log`
+  - perf report: `scratch/ps2recomp_fps_remote_gate_gs_threads_8_1_perf.md`
+- State compare:
+  - `fps_remote_gate_minimal_test_1` vs `fps_remote_gate_gs_threads_8_1`
+  - verdict: `DETERMINISTIC`
+  - common vblank: `100..13600`
+  - `fields_first_diff={}`
+- Aligned 100-vblank perf compare:
+  - `fps_remote_gate_minimal_test_1`: `host_avg=13.6`, n=`69`
+  - `fps_remote_gate_debug_ui_off_1`: `host_avg=12.9`, n=`70`
+  - `fps_remote_gate_gs_async_off_1`: `host_avg=13.6`, n=`73`
+  - `fps_remote_gate_gs_threads_4_1`: `host_avg=13.0`, n=`70`
+  - `fps_remote_gate_gs_threads_8_1`: `host_avg=12.7`, n=`67`
+- Interpretation:
+  - `PS2X_GS_THREADS=8` does not improve host FPS against minimal/debug controls.
+  - Thread-count tuning is no longer the leading FPS improvement candidate.
+
+## 2026-12-01 16:44 JST host pacing gate started
+
+- Source change limited to FPS scratch vendor:
+  - `scratch/vendor_fps/PS2Recomp/ps2xRuntime/src/lib/ps2_runtime.cpp`
+  - `SetTargetFPS(60)` now reads `PS2X_HOST_TARGET_FPS` when present.
+- Remote gate:
+  - slug: `fps_remote_gate_host_fps_1000_1`
+  - profile: `fps-pdb-vendor-fps-host-fps-1000-off-ui`
+  - env: `PS2X_HOST_TARGET_FPS=1000`
+  - purpose: test whether host raylib target FPS / pacing caps host FPS below the guest raster limit.
+  - insurance wakeup `wku_230904a970016daFvbgsilLQf0` @ `2026-12-01T07:56:52.370Z`.
