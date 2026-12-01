@@ -39,6 +39,24 @@ Review Ghidra hybrid buildで巨大 source `FUN_001cc430_0x1cc430.cpp` がビル
   - 出力は C4653 PCH options warningのみ。
 - 処理を継続させる理由が薄いため `16:01` JST で wrapperと cl PID `16736` を停止した。停止時 CPU `1461.50s`。
 
+## Giant source structure audit
+
+Analyzed scratch source `scratch/vendor_review/PS2Recomp/ps2xRuntime/src/runner/generated/FUN_001cc430_0x1cc430.cpp`:
+
+- byte size: `62,574,371`
+- line count: `1,616,652`
+- function comment address range: `0x1cc430 - 0x2900c7`
+- `switch`: `40`
+- `case`: `200,965`
+- label definitions: `200,487`
+- first switch at line `21`: `switch (ctx->pc)`
+- remaining `39` switches are `switch (jumpTarget)`
+- largest gap between switches: line `1270413` to `1418723`, gap `148,310` lines
+- smallest gap: line `1484055` to `1484508`, gap `453` lines
+- no direct `FUN_xxxxxx` call lines matched by the generated-call pattern used by the audit.
+
+Interpretation: this is not merely one ordinary function body. It contains a very large number of target-switch branches and label blocks. MSVC must build an enormous control-flow problem in one translation unit. Splitting along the existing `switch (jumpTarget)` boundaries is the natural first feasibility probe, but the semantic boundary must be validated before rewriting Review code.
+
 ## 解釈
 
 - `/Od` でも `FUN_001cc430` は24分以上で objを出さず、メモリも約9 GBを保持した。

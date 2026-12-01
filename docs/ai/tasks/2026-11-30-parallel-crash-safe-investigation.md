@@ -1,6 +1,6 @@
-**Status**: 進行中（Review build cl停止、/Od isolatedも24分objなし停止; FPS UI-off無改善完了; GS async off remote gate実行中）
+**Status**: 進行中（Review split O2 isolated test実行中; GS async off完了 host_avg微増だがblack_frames増; GS threads4 remote gate実行中）
 ps_visual_replay_diag106 running、remote vendor_fps visual gate確認中）
-**Next Action**: Review巨大FUN_001cc430はsplit feasibility調査優先。FPS remote GS async off完了ならperf/state比較しgs-threads gate判断。
+**Next Action**: Review split O2完了/長時間判定。FPS remote threads4完了ならperf/state/black比較しgs-threads最適値かasync再評価。
 ps_visual_replay_diag106 status/run log/visual confirmation結果を記録し、visual safety gate判定を backlogs/referenceへ反映。
 **Date**: 2026-11-30
 **Origin**: remote received
@@ -385,3 +385,9 @@ E. 今回のランナー終了後に実施する作業
 - Review isolated `/Od` test: cl PID `16736` started `15:35:21`, `15:49` CPU `802.44s`, WorkingSet `4.79 GB`, Private `8.78 GB`, obj未生成。`/O2`より`/Od`優先warningとC4653 PCH options warningのみ。10分保険 wakeup `wku_2305f86d6001NWSfdT8Nxa2wxs` @ `2026-12-01T07:01:36.350Z`。
 - `/Od` isolated test停止: `16:01` JST で cl PID `16736` は CPU `1429.95s`, WorkingSet `4.384 GB`, Private `9.461 GB`, obj未生成。wrapper exit `-1`。24分以上で成果物なしのため停止。
 - Giant方針更新: `docs/ai/decisions/2026-12-01-review-giant-od-split-hybrid-policy.md`。`/O2`だけでなく巨大translation unit自体が問題。次はGhidra internal start/switch境界のsplit feasibility、または `FUN_001cc430` exclusion feasibilityへ進む。
+- Giant source structure audit: `FUN_001cc430_0x1cc430.cpp` is `1,616,652` lines. First switch `switch (ctx->pc)` contains `200,486` cases mapping `0x1cc430u` to `0x2900c4u` to local labels. There are `40` switches and `200,487` label definitions total. This is not just long linear code; MSVC must ingest an enormous entry switch/control-flow graph.
+- Split experiment started: generated `scratch\review_giant_split\FUN_001cc430_split.cpp` by chunking the first `switch (ctx->pc)` into `49` nested `4096`-case switches. Response: `scratch\review_giant_split\FUN_001cc430_split_one_source.rsp`. Isolated `/O2` compile test started via `docs\ai\tmp\run_review_split_o2_test.ps1`, background id `bgp_23072f61c001vmRObR9WdDNCp2`. Review vendor/build tree is not modified.
+- FPS GS async gate: `fps_remote_gate_gs_async_off_1` build completed `exit:0` elapsed `35秒`, run started. `16:07` JST remote status `running`, run log `825,306` bytes @ `16:07:13`. Mid-run host_fps is around `9.4..11.0`, currently lower than debug_ui_off. Insurance wakeup `wku_23068c66d001Cb2AhUMNdUl3mr` @ `2026-12-01T07:13:42.630Z`.
+- `fps_remote_gate_gs_async_off_1` 完了: remote status `done`, `exit=0`, `buildExit=0`, `runExit=0`, run log `856,405` bytes / `6428` lines @ `16:10:30`。terminal `scheduler-collect-complete reports=1 last_pc=0x1fc4c0`, heap `worstGap=0xce80`, `allocFailCount=0`, `guardHits=0`。
+- GS async off state compare: `debug_ui_off` と `minimal_test` に対して common vblank `100..13600`, `fields_first_diff={}`, `DETERMINISTIC`。
+- GS async off perf compare aligned: `minimal_test host_avg=13.5`, `debug_ui_off host_avg=12.9`, `gs_async_off host_avg=14.0`。overall report host_avg `15.8` but `black_max=31` and GS stats absent because raster is moved to game thread. FPS改善がある代わりに初期blackFramesが増える可能性。次gate `fps_remote_gate_gs_threads_4_1` / `PS2X_GS_THREADS=4` 実行中。保険 wakeup `wku_23076258f001ud4x0Dt7dkVtoo` @ `2026-12-01T07:28:18.950Z`。

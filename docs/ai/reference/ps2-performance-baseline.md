@@ -976,3 +976,29 @@ remote FPS:
   - Reuses the completed `PS2Recomp_fps_pdb_off_ui` build and adds `PS2X_GS_ASYNC=0` to run the GS raster path on the game thread instead of async GS backend.
   - Purpose: separate async GS thread/queue overhead from host pacing and raster cost.
   - Insurance wakeup `wku_23068c66d001Cb2AhUMNdUl3mr` @ `2026-12-01T07:13:42.630Z`.
+
+## 2026-12-01 16:10 JST FPS GS async-off remote gate result
+
+- `fps_remote_gate_gs_async_off_1` completed:
+  - profile: `fps-pdb-vendor-fps-gs-async-off`
+  - remote status: `done`, `exit=0`, `buildExit=0`, `runExit=0`
+  - run log: `856,405` bytes / `6428` lines @ `16:10:30`
+  - local copy: `scratch/relay_artifacts/fps_remote_gate_gs_async_off_1/run.log`
+  - perf report: `scratch/ps2recomp_fps_remote_gate_gs_async_off_1_perf.md`
+- Terminal and heap:
+  - terminal: `scheduler-collect-complete reports=1 last_pc=0x1fc4c0`
+  - heap: `worstGap=0xce80`, `allocFailCount=0`, `guardHits=0`
+- State compare:
+  - `fps_remote_gate_debug_ui_off_1` vs `fps_remote_gate_gs_async_off_1`: `DETERMINISTIC`, common vblank `100..13600`, `fields_first_diff={}`
+  - `fps_remote_gate_minimal_test_1` vs `fps_remote_gate_gs_async_off_1`: `DETERMINISTIC`, common vblank `100..13600`, `fields_first_diff={}`
+- Aligned 100-vblank perf compare:
+  - `fps_remote_gate_minimal_test_1`: `host_avg=13.5`, n=`73`, p50=`11.9`
+  - `fps_remote_gate_debug_ui_off_1`: `host_avg=12.9`, n=`74`, p50=`11.2`
+  - `fps_remote_gate_gs_async_off_1`: `host_avg=14.0`, n=`77`, p50=`10.3`
+- Caveat:
+  - `PS2X_GS_ASYNC=0` moves rasterization to the game thread, and the run log has no `[gsstats]` lines.
+  - overall perf report shows `host_avg=15.8`, but `black_max=31` in the early window.
+- Interpretation:
+  - async GS thread/queue overhead is not negligible: disabling async increases aligned host average slightly and removes GS-thread queue samples.
+  - However, this is not a clean FPS win because black-frame behavior worsens and GS visibility diagnostics disappear.
+- Next gate started: `fps_remote_gate_gs_threads_4_1` / profile `fps-pdb-vendor-fps-gs-threads-4` with `PS2X_GS_THREADS=4`, preserving async GS and stats. Insurance wakeup `wku_23076258f001ud4x0Dt7dkVtoo` @ `2026-12-01T07:28:18.950Z`.
