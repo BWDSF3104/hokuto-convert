@@ -1,7 +1,7 @@
 # リモートタスク: review 系統の閉鎖記録とメイン側クラッシュ調査への採取移植
 
-**Status**: 進行中(項目1-5完了。項目6: 5件適用(1fb510/1fb290/1fb180/1fd3f0/1fcee0)・進行 メトリクス dma 16711→16749/タイマー73→72、0x1fcee0 の検証run実行中。方針判断(単点継続 vs 解決側)が未解決。項目8 after 計測取得済み・vendor_fps rebase判断要。項目7未完了)
-**Next Action**: main_capture_fullenv_6_run 終端確認→方針判断の報告→項目7入力案→vendor_fps rebase 提案→報告2本
+**Status**: 進行中(項目1-5完了。項目6: 6件適用(1fb510/1fb290/1fb180/1fd3f0/1fcee0/1fe7f0)・dma 16711→16779/タイマー73→72/animation進行、0x1fe7f0 の検証run実行中。方針判断は提示済み・回答待ち。項目8 after 計測取得済み・vendor_fps rebase判断要。項目7未完了)
+**Next Action**: main_capture_fullenv_7_run 終端確認→方針判断の回答反映→項目7入力案→vendor_fps rebase 実行→報告2本
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-review-closeout-mainline-capture.md
@@ -134,3 +134,7 @@ review 側 runtime コピーに実装済みの採取一式（R013）を、メイ
 - **0x1fd3f0 単点適用（1 件）**: `scratch/r004_candidates_jumpin_1fd3f0.txt` → audit `NOT_REGISTERED 0x1fd3f0`（期待）→ apply `APPLIED: 2 generated edits, 1 register lines`（table `[259322]`）→ audit PASS。**`jr $ra` の return stub**（part_008:74019）。増分ビルド `main_apply1fd3f0_build_1` **1分10秒・exit:0**（exe 56,746,496 @05:45:57）。検証 run `main_capture_fullenv_5_run`（05:47 起動・ダンプ先 `scratch/r013_stall_dump_main_fullenv_5`・ntfy 送信済み）。
 - **項目8 の after 計測 取得（remote `fps_ninja_gate_1`・.114・done）**: build.log 区切り実測 = job accepted 01:36:37 → gate 解放 03:01:38 → **configure 36秒**（03:01:38→03:02:14）→ **build 14分01秒**（03:02:14→03:16:15・exit:0・143 ステップ unity batch 16・`--parallel 4`）→ **run 8分53秒**（03:16:15→03:25:08・exit:0）。before（.114・VS）= configure 4分10秒 / build 35分06秒 / run 8分31秒 → configure+build 39分16秒 → **14分37秒（約 2.7 倍速）**。成果物 `scratch\build\PS2Recomp_fps_dev_noltcg_ninja\ps2xRuntime\ps2EntryRunner.exe`（remote 側）。
 - **vendor_fps tree の rebase 必要性 実測**: remote run.log 終端は `IndirectCall JALR source=0x280dcc target=0x1fc4c0`・`Game thread returned. PC=0x1fc4c0`（0x1fc4c0 は main 側では登録済み・候補表 `[257118]` 系の同 site）。つまり `scratch/vendor_fps` は jump-in 適用が未反映で古い止点（0x1fc4c0）で停止 → FPS 系統へ jump-in 成果を反映する rebase 判断が要る（単点変更案として報告）。
+- **0x1fd3f0 適用の効果 実測（stall vblank 減少だが進行は前進）**: `main_capture_fullenv_5_run` elapsed **31分5秒・exit:0**・`[r013:capture] reason=stall vblank=130100 elapsed_s=1863.7`・`pc=0x1fcee0 ra=0x280dd4`・**dma/gif 16749**（16744 から増加）。`frame.png` は開鍵でき、タイマー **72**（run4 の 73 から 1 秒進行）・THOUGHTER の姿勢と位置が変化。→ stall vblank は前進判定に使えないと確定（基準は dma / frame / state-hash）。run4 vs run5 の state-hash 初分岐は vblank 30900（run3 vs run4 も 30900、run1 vs run2 は 30800）。
+- **0x1fcee0 単点適用（1 件）**: `scratch/r004_candidates_jumpin_1fcee0.txt` → apply `APPLIED: 2 generated edits, 1 register lines` → audit PASS（`jr $ra` return stub・part_008:72402）。増分ビルド `main_apply1fcee0_build_1` **1分11秒・exit:0**（exe 56,747,008 @06:21:46）。検証 run `main_capture_fullenv_6_run`（06:22 起動・ダンプ先 `scratch/r013_stall_dump_main_fullenv_6`・ntfy 送信済み）。
+- **0x1fcee0 適用の効果 実測（前進・ dma 最大増加）**: `main_capture_fullenv_6_run` elapsed **31分26秒・exit:0**・`[r013:capture] reason=stall vblank=132780 elapsed_s=1884.56`・`pc=0x1fe7f0 ra=0x280dd4`・**dma/gif 16779（+30）**・tick=17400。missing-target は 0x1fe7f0 系統 2 行。ダンプ 10 点（`frame.png` 502,739 bytes・開鍵確認: タイマー 72 のまま animation 状態が変わった＝THOUGHTER が起き上がり白服キャラクターと並立、下部の転倒キャラが消失）。allocFailCount=0。
+- **0x1fe7f0 単点適用（1 件）**: `scratch/r004_candidates_jumpin_1fe7f0.txt` → apply `APPLIED: 2 generated edits, 1 register lines`（table `[260602]`）→ audit PASS（`jr $ra` return stub・part_008:80799）。増分ビルド `main_apply1fe7f0_build_1` **exit:0**（exe @06:56:28）。検証 run `main_capture_fullenv_7_run`（06:57 起動・ダンプ先 `scratch/r013_stall_dump_main_fullenv_7`・ntfy 送信済み）。**方針判断（単点継続 vs 自動登録）はユーザー提示済み・回答待ち**。
