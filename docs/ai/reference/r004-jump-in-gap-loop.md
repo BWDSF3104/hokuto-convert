@@ -43,5 +43,6 @@
 
 ## 更新ルール
 
+- 本ファイルは `AGENTS.md` §「続行手順（作業の入口）」の jump-in 欠落系統の入口と §「重要事項」→ §「jump-in 欠落系統の標準手順（要点）」から参照される。手順そのものを変えたときは AGENTS.md の要点行も同時に更新する（`python tools/analysis/agents_pointer_check.py` で導線検査）。
 - 適用・棄却の判定が発生するたびに本表の該当行を更新する（状態・適用 run slug・検証結果の終端観測）。セッションが変わったら本ファイルと `docs/ai/current-task.tsv` から再開する。
 - 採取装置の恒久仕様は `docs/ai/reference/r004-dispatch-candidate-loop.md` §採取と、`docs/ai/decisions/2026-12-02-review-runtime-stall-capture-device.md` を参照。
