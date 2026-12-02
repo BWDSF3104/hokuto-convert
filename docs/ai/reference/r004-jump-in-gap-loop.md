@@ -4,15 +4,16 @@
 
 ## 標準手順
 
-1. **止点の分類**: 採取ダンプ（2回取り・`docs/ai/tmp/r013_diff_dumps.py` で diff し決定性を確認）とランタイム `[guest-branch:missing-target]` ログから、止点を「未登録 target への self-jump spin」「semaphore 等での wait」「ループ」に先に分類する。分類前は修正を開始しない。
-2. **候補の列挙**: 未登録 target の場合、その target を含む生成関数の範囲と register table を突き合わせ、範囲内でテーブル行の無い jump-in 先を静的に列挙する。列挙スクリプト: `docs/ai/tmp/jumpin_gap_enum.py <func>`（出力 `scratch/jumpin_gaps_<func>.txt`）。各候補に根拠を付ける: runtime 証拠（missing-target ログ・candidate ファイルの `confirmed_by_runtime_target`）→ 生成 part 内の参照（refs 値は同一 part のアドレスコメントも含むため相対比較にのみ使う）→ 隣接登録行の存在。優先順位は runtime 証拠 > refs 多数 > 隣接。同型 stub 関数へも広げてよい。
+1. **止点の分類**: 採取ダンプ（2回取り・`tools/analysis/r004/r013_diff_dumps.py` で diff し決定性を確認）とランタイム `[guest-branch:missing-target]` ログから、止点を「未登録 target への self-jump spin」「semaphore 等での wait」「ループ」に先に分類する。分類前は修正を開始しない。
+2. **候補の列挙**: 未登録 target の場合、その target を含む生成関数の範囲と register table を突き合わせ、範囲内でテーブル行の無い jump-in 先を静的に列挙する。列挙スクリプト: `tools/analysis/r004/jumpin_gap_enum.py <func>`（出力 `scratch/jumpin_gaps_<func>.txt`）。各候補に根拠を付ける: runtime 証拠（missing-target ログ・candidate ファイルの `confirmed_by_runtime_target`）→ 生成 part 内の参照（refs 値は同一 part のアドレスコメントも含むため相対比較にのみ使う）→ 隣接登録行の存在。優先順位は runtime 証拠 > refs 多数 > 隣接。同型 stub 関数へも広げてよい。
 3. **適用と検証の単位（単点サイクル）**: 列挙はまとめてよいが、テーブル追加は常に 1 件ずつ。「1 件追加（`tools/r004/pipeline/r004_apply_dispatch_entries_v2.py` 経由・候補ファイルは 1 件）→ 増分ビルド（`cmake --build scratch/build/PS2Recomp_main_dev_noltcg_ninja --target ps2EntryRunner`）→ 採取 run（full env）で検証」を繰り返す。経路は通常ビルド（`background_build.ps1`・Strata を生かしたまま）で回す。ヘビー経路（`background_build_heavy.ps1`）はフル／クリーンビルドとビルド時間計測 purpose のときだけ（基準: `AGENTS.md` §「ビルド実行経路の使い分け」、`docs/ai/decisions/2026-12-03-build-route-heavy-vs-normal.md`）。検証観測: 終端が動いたか・ダンプ/状態が DETERMINISTIC か・前進（dma/vblank/到達 pc）があったか。到達点が後退した場合はその 1 件を取り消し「棄却」と理由を本ファイルの候補表へ記録して次へ進む。**機械的な一括再生成・一括登録は禁止**（review 系統で fall-through の実行意味が変わり退行した実績: `docs/ai/decisions/2026-12-02-review-line-closure.md`）。
 4. **実行環境の固定**: 到達点の比較に使う run は candidate runner 正典 env 5 変数（`PS2X_CALLBACK_STACK_DIAG=1`・`PS2X_R004_DIAG_STOP=1`・`PS2X_STATE_HASH=100`・`PS2X_GUEST_HEAP_GUARD=0`・`PS2X_SCHED_DETERMINISTIC=1`）を必ず揃える。env の異なる run の結果を到達点比較に使わない。ベースライン再現（full env）が済むまで「真の止点」は確定扱いにしない。採取 run（DIAG_STOP なし）は `docs/ai/tmp/main_run_capture_fullenv.ps1`（5 変数のうち DIAG_STOP を抜いた form）。**run 起動運用**: 1 ジョブ 1 slug（同じ slug の再 start はログ上書きと watch `state=lost` を招く・`docs/ai/known-issues/KI-20261203-19-run-start-accessviolation-after-1fb510-apply.md`）。ビルドの `exit:0` と exe の更新日時/サイズを確認してから runner を起動し、local `ps2EntryRunner.exe` は同時に 1 本だけ。
 5. **許可範囲**: jump-in 登録の系統のテーブル行追加は本タスク範囲内で 1 件ごとのユーザー判断を不要。それ以外（wait の機構・IOP 側・入力・FPS 変更など）は従来通り単点変更案として報告に含めユーザー判断を仰ぐ。
 
 ## 対象領域の事実（実測で確定）
 
-- stub 領域 `sub_001FAFF0_0x1faff0` = 0x1faff0-0x200220（part_008・指令 5123 件・nop 列と末尾 `jr $ra`）。jump-in switch は存在し（`case 0x1fb4f0u: goto label_1fb4f0;` / `case 0x1fb5f0u: goto label_1fb5f0;` の 2 件のみ）、nop 列側のアドレス（0x1fb510・0x1fe6c0 など）は case/label 欠落。テーブル行が無い jump-in 先 4138 件（一覧 `scratch/jumpin_gaps_sub001faff0.txt`）。
+- stub 領域 `sub_001FAFF0_0x1faff0` = 0x1faff0-0x200220（part_008・指令 5123 件・nop 列と末尾 `jr $ra`）。jump-in switch は存在し（`case 0x1fb4f0u: goto label_1fb4f0;` / `case 0x1fb5f0u: goto label_1fb5f0;` の 2 件のみ）、nop 列側のアドレス（0x1fb510・0x1fe6c0 など）は case/label 欠落。テーブル行が無い jump-in 先 4138 件（一覧 `scratch/jumpin_gaps_sub_001faff0.txt`）。
+- **同一 thunk 群（実測・優先順位の材料）**: part_008 に `// 0x<addr>: 0x80834d0  j func_20D340` の同一命令が 8 箇所（0x1fa950・0x1fac00・0x1fad40・0x1faf10・0x1fb090・0x1fb290・0x1fb510・0x1fb770）。0x1fb510 / 0x1fb290 適用後の登録状況: registered=True は 0x1fa950・0x1fac00・0x1faf10・0x1fb510・0x1fb770・0x1fb290、**未登録は 0x1fad40・0x1fb090**。runtime が順に unresolved にする先はこの群の内側であり、次候補の絞り込みは 4138 件の全列挙ではなくこの thunk 群と missing-target ログから行う。
 - 領域内の runtime 観測 wall 群: 0x1fc4c0（旧終端・登録済み）、0x1fe6c0（partial env の wall・2026-12-03）、0x1fe6d0（登録済み・0x1fe6c0 の +0x10 隣接）、0x1ff5a0・0x1ff990・0x1ffb70（remote triage 期・登録済み）、**0x1fb510（full env の wall・vblank 30700・未適用）**、0x1fb5f0（登録済み）。
 - 登録済み候補は全て `g_ps2RecompiledFunctionTable[<idx>] = sub_001FAFF0_0x1faff0; // 0x<addr>` 形式（REGISTER_BLOCK_ENTRY）。この 1 件追加方式は 0x1fc4c0 系統で前進実績あり。
 - 採取 A/B（partial env・2026-12-03）: 止点 0x1fe6c0 は両 run で完全一致（ra=0x280dd4・dma=7150 で凍結・ee_context/gp_watch sha256 一致）。止点前の thread interleave は partial env では揺れる（tick_ring 相位差）→ 到達点比較には full env 必須。
@@ -34,7 +35,8 @@
 
 | 住所 | 状態 | 根拠 | 適用後終端 |
 |---|---|---|---|
-| 0x1fb510 | **適用済み（単点・case+label+table 1 行）・検証 run 待ち** | full env wall の runtime 証拠（`main_baseline_run_1` vblank30700 / `main_capture_fullenv_1` vblank125100・同じ pc=0x1fb510）。`r004_apply_dispatch_entries_v2.py --apply` 実測: `APPLIED: 2 generated edits, 1 register lines, 0 prototypes` → `case 0x1fb510u: goto label_1fb510;`（part_008 L61009）・`label_1fb510:`（L63726）・`g_ps2RecompiledFunctionTable[257346] = sub_001FAFF0_0x1faff0; // 0x1fb510`。audit `verdict=PASS`（problems 0） | 検証 run 待ち |
+| 0x1fb510 | 適用済み（単点・case+label+table 1 行）・**前進確認済み** | full env wall の runtime 証拠（`main_baseline_run_1` vblank30700 / `main_capture_fullenv_1` vblank125100）。apply 実測: `APPLIED: 2 generated edits, 1 register lines` → `case 0x1fb510u: goto label_1fb510;`（part_008 L61009）・`label_1fb510:`（L63726）・table `[257346]`。audit PASS | `main_capture_fullenv_2`: 止点 **0x1fb290** へ移動・vblank=108300・dma 16711→16732・state-hash は vblank30800 から分岐（100..30700 は一致）・frame.png 516,935 bytes（表示も進行） |
+| 0x1fb290 | **適用済み（単点・case+label+table 1 行）・検証 run 待ち** | `main_capture_fullenv_2` の missing-target（`JALR source=0x280dcc target=0x1fb290` 3 行）。apply 実測: `case 0x1fb290u: goto label_1fb290;`（L61009）・`label_1fb290:`（L62891）・table `[257186]`。audit PASS（problems 0） | 検証 run 待ち（`main_capture_fullenv_3`） |
 | 0x1fe6c0 | partial env 限定の止点（full env では unresolved 観測ゼロ・適用優先度を下げた） | 採取 A/B runtime 証拠（partial env）。`scratch/r004_candidates_jumpin_1fe6c0.txt`（audit PASS・未適用） | - |
 | 0x1fc4c0 | 適用済み（登録行あり） | 旧 wall・diag5x 期 | 領域前進実績 |
 | 0x1fe6d0 | 適用済み | remote triage 期 wall・登録行 `[260530]` | 0x1fe6c0 側が新しい jump-in 例 |
