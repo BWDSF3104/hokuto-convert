@@ -1,7 +1,7 @@
 # DriveReview Stage 3 の立て直し：Ghidra境界の分割再生成と main 側との比較ゲート
 
-**Status**: 進行中（項目1〜4完了。項目5: combined grouped適用済み、build_1は頭区間欠落でlink失敗(LNK2019 FUN_0026d860_0x26d860)。backup巨大head復元overlay済み、build_2実行中(pid 18688・Ninja系統-Parallel 8・metrics sampler pid 18208)）
-**Next Action**: build_2完了確認(ログ末尾のLNK/ninja build stopped無とEXE mtime/size併用・通知exit行だけを信じない)→runner実行→main側diag127(vblank30700/terminal0x1fb510)との比較ゲート(0x11F570突破/0x1fb5f0到達/state hash DETERMINISTIC/heap margin非悪化/画面確認ntfy)。0x26d860-0x28fc37は旧switch semantics保持としてgate解釈。その後項目6報告
+**Status**: 進行中（項目5: run1はbuild_3時代と同じ0x11f570 missing-targetで停止したが巨大領域執行を確認。candidate 0x11f570登録apply・post-audit PASS。build_3実行中(pid 15408・unity再コンパイル+link)。apply脚本をreviewツリー対応(--gen-dir/--register・FUN_名)に恒久修正）
+**Next Action**: build_3完了確認(ログ末尾LNK無+EXE mtime/size)→review_combined_grouped_ninja_run2実行→0x11F570突破確認→次blockerのharvest/evidence/applyを1候補ずつreview candidate loopで0x1fb5f0到達まで反復→diag127比較ゲート→項目6報告
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-drivereview-stage3-split-compare.md
@@ -109,3 +109,22 @@ HokutoConvert の現状態を、対象を明示してステージしたコミッ
 - EXE: `ps2EntryRunner.exe` 70,149,632 bytes @ 16:32:42（build_3 の全 vendor 7022 本時 99,109,376 bytes に対し、source 18 本（part 17 + head 1）化で縮小。head switch 巨大 body 含む）。
 - metrics csv: cl 0（コンパイル無し）で peak 0。
 - runner 起動: `review_combined_grouped_ninja_run1`（`background_build.ps1`・wrapper `-Mode run`）。判定基準（diag127 比較ゲート）: `0x11F570` 突破有無 / `0x1fb5f0` 以上到達 / state hash DETERMINISTIC / heap margin 非悪化 / 画面確認。0x26d860-0x28fc37 は head switch 巨大 body の旧 semantics 保持、dense table の巨大内部 pc エントリは head 関数参照のまま（table 未再生成）である点を解釈に反映する。
+
+### run1 結果（2026-12-02 16:38・terminal 0x11f570）
+
+- `review_combined_grouped_ninja_run1`: exit:0 / elapsed 3秒（diagnostic stop・クラッシュなし）。terminal は build_3 時代 run3/run4 と同じ `0x11F570` missing-target（`source=0x11f620 target=0x11f570`→ self-jump ループ）。missing-target 2件・scheduler reports=1（候補は `0x11f570` の1件だけ）。
+- 進行確認: trace に `0x26da70 → 0x26de40 → 0x28fe60 → 0x26d860 → 0x26d800 → 0x26d7d0 → 0x26d880 → 0x290090 → 0x28ff30 → 0x29b020 → 0x28fe50 → 0x28fff0 → 0x120210 → 0x11f620` の巨大領域執行が現れ、head switch body 経由で起動チェーン（heap init 0x123054 → 0x11eb30 → 0x11a700 系）が通っている。0x11f620 の j 先 `0x11f570`（request init・a0=0x1700000）が table 未登録のため停止。
+- heap summary: allocCount=0 / allocFailCount=0 / callbackTop=0x1fdc000（停止点が early で heap 確保前。build_3 時代と同一）。state hash サンプルは run4/run1 とも vblank100 前に終了のため 0 件（`r011_state_hash_compare` は hashes=0・比較不能。state hash ゲートは deeper progress まで N/A）。
+- candidate: `0x0011F570 registered=False range=0x0011F570-0x0011F61F code_loc=True func_start=True case=True label=True verdict=REGISTER_FUNC_START confirmed_by_runtime_target=True hits=3`（`scratch/r004_candidates_review_combined_grouped_run1.txt`）。body `FUN_0011f570_0x11f570`（entry switch case 0x11f570/0x11f594/0x11f5ac/0x11f5cc/0x11f5d8/0x11f5e4/0x11f5f4/0x11f60c 持ち）が part_000 に実在。table は `[32078]=0x11f540`・`[32086]=0x11f560` まで登録で `[32090]`(0x11f570) 未登録。
+
+### 恒久スクリプト修正（audit / apply の review ツリー対応）
+
+- 初回 audit FAIL は誤診だった: `audit_register_symbols.py` の既定が main vendor（`scratch\vendor`）で、`r004_apply_dispatch_entries_v2.py` は main 固定パス + `sub_` 名 frontmatch（review 生成は `FUN_` 名）。audit 側は `--generated-dir` / `--register` で review ツリーを指定可能と確認。
+- apply 脚本を修正（git 追跡・既定挙動不変）: `--gen-dir` / `--register` 追加、`header_re` / `reg_anchor_re` を `(?:sub_|FUN_)` 対応（entry group 修正）。
+- 適用: `apply --gen-dir scratch\vendor_review\...\generated --register scratch\vendor_review\...\register_functions.cpp --apply` → `APPLIED: 0 generated edits, 1 register lines`。新規 line `[32090] = FUN_0011f570_0x11f570; // 0x11f570`（register_functions.cpp:234447）。post-audit（review ツリー指定）`verdict=PASS total_problems=0`。16 件の SKIP 行は part 走査反復による同一候補の「instruction comment なし」で実害なし（candidates_applied=1）。
+- 意味判断: `0x11f570` は guest 実 entry point（request init・初期化順序 `0x1230ec` 相当）で専用 switch body が解決先。`FUN_0011f540`（`0x11f540-0x11f56b`）とは range 重複なし。main 側 candidate chain でも通過済みの同一地址。
+
+### build_3 起動（registration 反映）
+
+- slug `review_combined_grouped_ninja_build_3`（heavy・pid 15408・16:4x 起動）。`register_functions.cpp` 変更の反映は unity_0 再コンパイル＋link のみ（head body 変更なし）。sampler pid 4076 → `scratch/review_combined_grouped_ninja_build_3_metrics.csv`。
+- 次 run: `review_combined_grouped_ninja_run2` → `0x11F570` 突破確認 → 次の blocker の harvest / evidence / apply を 1 候補ずつ繰り返す（review candidate loop）。`0x1fb5f0` 到達まで同ループ。

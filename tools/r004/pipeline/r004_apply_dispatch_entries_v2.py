@@ -8,16 +8,20 @@ from pathlib import Path
 # always share the same function scope. Function-entry candidates (addr == function base) are
 # registered only (no case/label). Block candidates whose function has no switch head are skipped.
 #
-# usage: r004_apply_dispatch_entries_v2.py <candidates.txt> [--apply]
+# usage: r004_apply_dispatch_entries_v2.py <candidates.txt> [--apply] [--gen-dir DIR] [--register FILE]
 
 if len(sys.argv) < 2:
-    raise SystemExit("usage: r004_apply_dispatch_entries_v2.py <candidates.txt> [--apply]")
+    raise SystemExit("usage: r004_apply_dispatch_entries_v2.py <candidates.txt> [--apply] [--gen-dir DIR] [--register FILE]")
 
-cand_path = Path(sys.argv[1])
-apply = "--apply" in sys.argv[2:]
+argv = sys.argv[1:]
+cand_path = Path(argv[0])
+apply = "--apply" in argv
 
-gen_dir = Path(r"scratch\vendor\PS2Recomp\ps2xRuntime\src\runner\generated")
-reg_path = Path(r"scratch\vendor\PS2Recomp\ps2xRuntime\src\runner\register_functions.cpp")
+def _opt(name, default):
+    return Path(argv[argv.index(name) + 1]) if name in argv else Path(default)
+
+gen_dir = _opt("--gen-dir", r"scratch\vendor\PS2Recomp\ps2xRuntime\src\runner\generated")
+reg_path = _opt("--register", r"scratch\vendor\PS2Recomp\ps2xRuntime\src\runner\register_functions.cpp")
 BASE = 0x100008
 APPLY_VERDICTS = {"REGISTER_BLOCK_ENTRY", "REGISTER_FUNC_START"}
 
@@ -34,12 +38,12 @@ with cand_path.open("r", encoding="utf-8", errors="replace") as f:
 targets.sort()
 cand_set = {a for a, _ in targets}
 
-header_re = re.compile(r"^void (sub_([0-9A-Fa-f]+)_0x([0-9A-Fa-f]+))\(uint8_t\* rdram, R5900Context\* ctx, PS2Runtime \*runtime\) \{")
+header_re = re.compile(r"^void ((?:sub_|FUN_)[0-9A-Fa-f]+_0x([0-9A-Fa-f]+))\(uint8_t\* rdram, R5900Context\* ctx, PS2Runtime \*runtime\) \{")
 instr_re = re.compile(r"^\s*// 0x([0-9a-fa-f]{1,8}): ")
 switch_re = re.compile(r"^\s*switch \(ctx->pc\) \{")
 case_re = re.compile(r"case 0x([0-9a-fA-F]{1,8})u: goto label_")
 label_re = re.compile(r"^label_([0-9a-fA-F]{1,8}):")
-reg_anchor_re = re.compile(r"g_ps2RecompiledFunctionTable\[(\d+)\] = (sub_[0-9A-Fa-f]+_0x[0-9a-fA-F]+); // (0x[0-9a-fA-F]+)")
+reg_anchor_re = re.compile(r"g_ps2RecompiledFunctionTable\[(\d+)\] = ((?:sub_|FUN_)[0-9A-Fa-f]+_0x[0-9a-fA-F]+); // (0x[0-9a-fA-F]+)")
 addr2hex = lambda a: f"{a:x}"
 
 plan = []            # (addr, verdict, partname, symbol)
@@ -59,7 +63,7 @@ for part in sorted(gen_dir.glob("ps2_recompiled_functions_part_*.cpp")):
     for i, line in enumerate(lines):
         m = header_re.match(line)
         if m:
-            entry = int(m.group(3), 16)
+            entry = int(m.group(2), 16)
             headers.append((i, m.group(1), entry))
             continue
         m = switch_re.match(line)
