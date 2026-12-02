@@ -1,6 +1,6 @@
 # DriveReview Stage 3 の立て直し：Ghidra境界の分割再生成と main 側との比較ゲート
 
-**Status**: 進行中(項目5: 検証1回完了。build_8 58分11秒 exit:0 / run7_regen1 stall vblank=2523・止点0x10cac0 kernel polling・描画なし・request init未実行。単点修正3件は維持)
+**Status**: 完了
 **Next Action**: ユーザーの継続可否判定待ち(指示により次の壁の追跡はしない)
 **Date**: 2026-12-02
 **Origin**: remote received
@@ -228,3 +228,11 @@ HokutoConvert の現状態を、対象を明示してステージしたコミッ
 - 単点修正 3 件（0x11f570 登録・0x2900c0 gap・0x27e7f8 split）は再生成に取り込まれ維持（失われた修正なし）。
 - 解釈（確度明示・指示により次の壁の追跡はしない）: 旧 head fan-in 循環は消滅。ただし vblank 進行は scheduler 時間の進行で、game 進行証拠（DMA/GIF/GS 書込・heap 確保・request init）は再生成前より减少し、boot は request init より手前の kernel フラグ待機 loop（0x10cac0）で停止。改善と退行が混在する結果。
 - 状態: 検証 1 回まで実施完了。継続可否はユーザー判定待ち（次の壁の追跡・修正は未実施）。
+
+## 閉鎖（2026-12-02・ユーザー決定・本 task 完結）
+
+- 判定ゲート検証結果（vblank 2523 到達も request init 未実行・0x10cac0 kernel polling 停止・描画なし）を受けて **review 系統は閉鎖**。正典: `docs/ai/decisions/2026-12-02-review-line-closure.md`。review tree は読み取り専用で保持。
+- 得られた知見: 分割 body は fall-through 前提のコードで境界跨ぎの線形継続の仕事が抜け、巨大 head（`FUN_0026d860` switch body）の線形実行がブートを運んでいた面がある。per-entry 追跡・bulk 再生成の両方で境界品質の根本問題は解決しないことを実証。
+- 保持資産（削除禁止）: `tools/r004/pipeline/r004_regen_dispatch_table_from_bodies.py`・R013 採取装置（`scratch/vendor_review/.../ps2_runtime.cpp`）・decisions 一式（selfloop / overlap / regen / closure）・backup 一式（`scratch/old_vendor/`）。
+- 項目6 報告発行: `reports/2026-12-02-drivereview-stage3-split-compare-report.md`（6/6 項目完了・ゲート不成立判定・ビルド所要時間表）。
+- 以降: クラッシュ調査はメイン側（diag128・終端 0x1fb510）で継続。後続タスク `docs/ai/tasks/2026-12-02-review-closeout-mainline-capture.md` へ引き継ぎ。

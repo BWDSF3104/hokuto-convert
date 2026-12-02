@@ -1,0 +1,90 @@
+# リモートタスク: review 系統の閉鎖記録とメイン側クラッシュ調査への採取移植
+
+**Status**: 進行中
+**Date**: 2026-12-02
+**Origin**: remote received
+**Source**: 2026-12-02-review-closeout-mainline-capture.md
+**Received**: 2026-12-03
+
+受領プロジェクト: HokutoConvert
+受領は次の形で、受領プロジェクトを --root で明示して行うこと：
+`task_manager --root "S:\Documents\Kilo_Commons\HokutoConvert" receive --file "2026-12-02-review-closeout-mainline-capture.md"`
+
+## 背景（必要な範囲のみ）
+
+- review（GhidraRebuild）系統は、table 再生成ゲートの検証結果（vblank 2523 到達も request init 未実行・0x10cac0 停止・描画なし）を受けて、ユーザーが閉鎖を決定した。
+- メイン側クラッシュ調査は diag128（終端 0x1fb510・vblank 30700）まで到達済みで、0x1fb510 の正体特定が残っている。
+- 採取の仕組み（R013）は review 側 runtime コピーに実装済みで、停滞検出→ダンプ取得→自動終了まで実証済み。
+
+## 実施事項（全8件）
+
+### 1. review 系統の閉鎖記録
+
+Stage 3 タスク（docs/ai/tasks/2026-12-02-drivereview-stage3-split-compare.md）の記録を、ゲート実施・検証結果・閉鎖決定・得られた知見（分割 body は fall-through 前提のコードで仕事が抜け、巨大 head の線形実行がブートを運んでいた面がある）まで含めて完結させる。判断の正典として decisions にも閉鎖の記録を残す。
+
+### 2. review 側の残作業確認
+
+review 側で進行中のビルド／run が残っていないことを確認する。再生成スクリプト・採取装置・decisions は資産として保持し、削除しない。
+
+### 3. メイン側 Ninja ビルド系統の新設
+
+review 側の Ninja 系統（ninja_review_dev_noltcg.ps1 と configure 一式）を雛形に、メイン側の生成物一式（vendor 側、diag128 適用済みの現行状態）を対象とする Ninja 系統を新設する。設定は review 側の configure を踏襲し、対象ツリーとビルド出力先だけをメイン側に変える。VS 系統は従来通り残す。
+
+### 4. 採取＋早送りの仕組みのメイン側への移植
+
+review 側 runtime コピーに実装済みの採取一式（R013）を、メイン側 runtime コピーへ移植する。移植後も次の性質を保つこと：
+
+- 停滞判定は進行カウンタ（vblank／DMA／GIF／GS 書き込み）の停止を主信号とする
+- ダンプには RDRAM 全体、EE コンテキスト、スケジューラ snapshot、GS／DMA カウンタ、IOP 側の状態（到達可能な範囲。到達できない部分は報告に明記）、直近 tick 状態のリングバッファを含む
+- 早送り（環境変数で目標 vblank を指定し、到達まで観測・描画を最小化する）を含む
+
+移植箇所は review 側の変更記録と対応づけて、報告に残すこと。
+
+### 5. 検証
+
+- 通常 run で現行ベースライン（diag128、終端 0x1fb510、vblank 30700 到達）が再現すること
+- 採取 run で停滞検出が発火しダンプが取れること
+- 早送り経由の到達状態が通常 run と一致すること
+
+ビルドはメイン側 Ninja 系統とし、起動は background_build_heavy.ps1 の start に -AutoRunCommand（検証／採取 run のコマンド）と -AutoRunName（run の slug）を渡し、ビルド成功直後に run が自動起動する形にすること。
+
+### 6. 0x1fb510 の正体特定
+
+採取を2回行い差分で再現性を確認した上で、0x1fb510 で EE が何を待っているかを特定する。読みに行っているアドレス、期待値、その値を書くはずの主体（DMA／CDVD／IOP 応答等）の候補、IOP 側の応答状態を、ダンプと生成ソースの静的解析から示すこと。
+
+### 7. キー入力が効かない問題の特定と修正（KI-20261128-17 の引き継ぎ）
+
+タイトル画面の低FPSと入力受領未確認は、既存の既知問題 KI-20261128-17（Open）として調査済みで、入力の plumbing 詳細は `scratch\r004_input_acceptance_investigation.txt` にまとまっている。本件はその続きとして実施し、既存の記録と暫定解釈を前提にすること。ユーザーはメイン側ビルドの画面確認でもキー入力が効かないことを実測している。
+
+既存調査で残っている論点：
+
+- 本タイトルが実際に使う pad API 経路の確定（libpad の scePadRead か、libpad2 の scePad2* か）
+- scePad2CreateSocket が未観測で、scePad2Read が 0 を返している可能性
+- sub_0029A3C8／sub_0029A4A0／sub_0029A570 の pad2 stub 誤分類候補（本来は request／table completion helper の可能性）と、skip 版への置換による単一原因実験（KI の検証候補4）
+- scePad2* 呼び出しと戻り値の low-volume ログによる入力診断（KI の検証候補5）
+
+現在のメイン側ビルドと場面で入力受領を確認し、原因を特定して修正する。修正後は、画面上で確認できる応答か入力状態のログで、キーが届くことを示すこと。
+
+### 8. フレームレートの改善（既存FPS調査と KI-20261128-17 の引き継ぎ）
+
+フレームレートは既存の別調査系統（FPS系統）と KI-20261128-17 で調査済み。本件はその成果を引き継ぐ続きとして実施し、ゼロから測り直さないこと。前提となる記録：
+
+- `docs/ai/reference/ps2-performance-baseline.md`（恒久調査記録）
+- KI-20261128-17 の計測：低FPSは初期化／loading 区間の症状で、同 EXE のタイトル安定区間では guest_vps 60.0／host_fps 59.8 まで回復した実測がある。主要候補は GS CPU backend の保守 batch 化（alone time 25〜94%）だが、logging overhead と request loop 負荷は未分離
+- decisions `2026-12-01-host-fps-1000-abolition`（PS2X_HOST_TARGET_FPS=1000 は廃止済み）
+- decisions `2026-12-01-import-fps-gs-diagnostics-step1-main-vendor`（GS 診断 Step1 はメイン側 vendor へ反映済み。Step2 の batching 変更は意図的に未反映）
+
+ユーザーの実測では、現在のメイン側ビルドの場面（0x1fb510 へ向かう起動経路）で約13fpsしか出ていない。既存の診断（PS2X_PERF_LOG／PS2X_GS_STATS）と KI の検証候補を使い、この場面で何が支配的かを特定し、60fps に張り付くことを目標に改善する。Step2 相当の GS 本体変更が必要と判断した場合は、適用せずに報告へ含めてユーザー判断を仰ぐこと。改善前後の fps は同じ場面で実測し、報告に含めること。
+
+## 範囲と進め方
+
+- 変更前に現状態をコミットして保全すること
+- 変更対象ファイルの差分が必要分のみで内容が正しいことを確認すること
+- diag の適用状態（diag128 まで）には手を入れない
+- 特定の結果として修正が必要になった場合は、本タスクの範囲外とし、最小の単点変更案として報告に含めてユーザー判断を仰ぐこと
+
+## 報告
+
+- 報告ファイルは受領プロジェクトの reports/ へ `2026-12-02-review-closeout-mainline-capture-report.md` の名前で作成し、完了後はそのプロジェクト側で commit と push まで行うこと
+- 報告には「完了した件数／総数」と「すべて完了したかどうか」を表示すること
+- 報告には、採取にかかった時間と runtime 増分ビルドの実測時間を含めること
