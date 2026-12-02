@@ -1,7 +1,7 @@
 # DriveReview Stage 3 の立て直し：Ghidra境界の分割再生成と main 側との比較ゲート
 
-**Status**: 進行中（項目1保全コミット済み(a8c2ca7)。項目2〜3完了(commit e7975ce)。項目4 grouping完了、combined grouped準備済み(scratch/recomp_ghidra_map_out_review_split_combined_giant_gaps_grouped・17グループ)。項目5〜6未）
-**Next Action**: combined groupedをReview vendorへ適用し項目5をNinja系統ビルド＋main側diag127(vblank 30700)との比較ゲートで進める。比較ゲートが想定外の落ち方をした場合は同じ分割ソースをVS系統で1回だけクロスチェックして原因を切り分ける。その後項目6報告。
+**Status**: 進行中（項目1〜4完了。項目5着手: combined groupedをReview vendorへ適用済み(part17・旧7022はbackup退避・sentinel不使用を確認)、heavyビルドreview_combined_grouped_ninja_build_1起動(Ninja系統-Parallel 8・metrics sampler並走)）
+**Next Action**: review_combined_grouped_ninja_build_1完了後runner実行しmain側diag127(vblank30700/terminal0x1fb510)との比較ゲート(0x11F570突破/0x1fb5f0到達/state hash DETERMINISTIC/heap margin非悪化/画面確認)。ゲートが想定外の落ち方をしたら同じ分割ソースをVS系統で1回だけクロスチェック。その後項目6報告。
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-drivereview-stage3-split-compare.md
@@ -71,3 +71,17 @@ HokutoConvert の現状態を、対象を明示してステージしたコミッ
 - 完了した件数／総数と、すべて完了したかどうか
 - 各項目の結果（項目3は 0x11F570 の確定結果と前回記述の正否、項目5はゲート結果と Stage 3 の成否判定・移行所見）
 - ビルド所要時間（heavy サイクルの停止／復帰時刻と所要を含む）
+
+## 項目5 進捗記録（2026-12-02）
+
+### combined grouped の Review vendor 適用
+
+- dry run: `python tools/r004/pipeline/r004_apply_grouped_review_generated.py --grouped-dir scratch\recomp_ghidra_map_out_review_split_combined_giant_gaps_grouped --report scratch\r004_review_combined_group_vendor_apply_dry.txt` → grouped_parts=17・old_cpp_files=7022（うち FUN_ 6843）・register_functions.cpp なし（present 形式）。
+- 本適用（同一 script に `--apply -backup-dir scratch\old_vendor\vendor_review_pre_combined_grouped`）: 報告 `scratch\r004_review_combined_group_vendor_apply.txt`。適用後 `scratch/vendor_review/PS2Recomp/ps2xRuntime/src/runner/generated` は part 17 本・FUN_ 0 本。旧 7022 本は backup へ退避（復元可能）。
+- 内容照合（適用前に確認）: combined 入力 10008 ブロックは entry 31・thunk 74・syscall wrapper 群を含む（grouped parts 側にも該当コードが入り欠落なし）。`FUN_001cc430` は分割実体（split/gap 系 2218 ファイル、うち先頭ブロック `FUN_001cc430_0x1cc430.cpp` は `0x1cc430 - 0x1cc43f` の実コードで sentinel ではない）。main 側 blocker 領域 0x1fb510/0x1fb5f0 の参照が `ps2_recompiled_functions_part_006.cpp` に 8 箇所存在。sentinel（旧 vendor の 2433 bytes 版）は grouped に引き継いでいない。
+
+### heavy ビルド起動（Ninja 系統）
+
+- slug `review_combined_grouped_ninja_build_1`（`background_build_heavy.ps1` 起動・pid 19144・worker_task=Kilo-Background-Build-Heavy-Worker）。コマンド: `pwsh -NoProfile -File tools/analysis/r004/ninja_review_dev_noltcg.ps1 -Mode build -Parallel 8`（build tree は build_3 完成 EXE 99,109,376 bytes/13:56:58 と build4 部分 obj を保持した増分状態。grouped 17 obj の再コンパイル＋link が主な作業になる見込み）。
+- metrics sampler 並走: `tools/analysis/r004/sample_build_processes.ps1`（background_process pid 4028・10秒間隔・上限3時間・build status の exit: 検知で自動終了）→ `scratch/review_combined_grouped_ninja_build_1_metrics.csv`（同時 cl 数・ピークメモリを今回の本番実績として取得）。
+- 完了後の次ステップ: runner 実行 → main 側 diag127（到達 vblank=30700・terminal 0x1fb510）との比較ゲート。確認項目: `0x11F570` 突破有無、`0x1fb5f0` 以上への到達、state hash の DETERMINISTIC、heap margin の非悪化、画面確認。ゲートが想定外の落ち方をした場合は同じ分割ソースを VS 系統で1回だけクロスチェックする。
