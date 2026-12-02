@@ -86,5 +86,5 @@ HokutoConvert の現状態を、対象を明示してステージしたコミッ
 - コマンド: `pwsh -NoProfile -File "S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build.ps1" start ninja_review_dev_noltcg_run4 -Command 'pwsh -NoProfile -File "tools/analysis/r004/ninja_review_dev_noltcg.ps1" -Mode run' -Workdir "S:\Documents\Kilo_Commons\HokutoConvert" -OutputDir scratch`（ntfy Priority 3 送信済み）
 - 結果: bg-build-notify `exit:0`・elapsed 3秒。ログ（`scratch/ninja_review_dev_noltcg_run4.log`）に ELF load `Entry point: 0x100008`・IRX load・`[frame:upload] idx=1 tick=2`・`[r004:diag] scheduler-collect-complete last_pc=0x11f570`・`Game thread returned. PC=0x11f570 RA=0x120220`（`sp=0x1fefe40 gp=0x304070`）・`[run] exiting loop` を確認。
 - EXE 無変更確認: `ps2EntryRunner.exe` 99,109,376 bytes・更新日時 2026-12-02 13:56:58 のまま（再ビルドなし、build_3 の既存 EXE の実行であることを確認）。
-- 判定: VS 系統除外ビルド基準と terminal blocker・pc/ra/sp/gp が一致。等価性確認 PASS。
+- 判定: VS 系統除外ビルド基準と terminal blocker・pc/ra/sp/gp が一致。等価性確認 PASS。run4 と run3 のログ行差分 70 行は IOP モジュール読み込みログ（`[SIF module]` / `[ps2xIOP]`）の行順入れ替わりだけであり、スレッド競合による出力順序の揺れ（ユーザー確認済みの切り分け）。等価性判定は状態フィールド（exit code・last_pc・terminal blocker・pc/ra/sp/gp）で行い、行単位の完全一致は条件にしない。
 - 経過: 実測 3秒（runner 起動〜exit）。

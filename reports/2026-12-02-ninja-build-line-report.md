@@ -38,7 +38,7 @@
 - run3（build 直後の通し実行）: exit:0、tick=2 で停止、terminal blocker `0x11F570`（`[r004:diag] scheduler-collect-complete last_pc=0x11f570`）、`Game thread returned. PC=0x11f570 RA=0x120220`、`sp=0x1fefe40`、`gp=0x304070`。
 - run4（修正済み wrapper 経由・build_3 既存 EXE の通し実行1回・等価性確認の正式実施）: bg-build-notify `exit:0`・elapsed 3秒。terminal blocker・pc/ra/sp/gp・`[r010:heap-callback-summary]`（heapLimit=0x2000000 / callbackTop=0x1fdc000）まで run3 と同一。EXE の更新日時・サイズが無変更のまま（再ビルドなしを実測確認）。
 - VS 系統除外ビルド基準（`reports/2026-12-01-review-noltcg-exclusion-report.md`）との比較: terminal blocker `0x11F570`、vblank=2 停止、pc/ra/sp/gp 一致。差異なし。
-- 判定: 等価性は PASS。run1/run2 の失敗は wrapper の EXE パス不一致のみ（commit 817f363 で解消済み）で、ビルド成果物の問題ではない。
+- 判定: 等価性は PASS。判定は状態フィールド（exit code・`scheduler-collect-complete` の last_pc・terminal blocker・pc/ra/sp/gp・heap summary）で行った。run4 と run3 のログ行差分 70 行は IOP モジュール読み込みログ（`[SIF module]` / `[ps2xIOP]`）の行順入れ替わりだけであり、スレッド競合による出力順序の揺れである（ユーザー確認済みの切り分け）。行単位の完全一致は等価性の条件にしない。run1/run2 の失敗は wrapper の EXE パス不一致のみ（commit 817f363 で解消済み）で、ビルド成果物の問題ではない。
 
 ## ベンチマーク結果と Visual Studio 系統との比較
 
