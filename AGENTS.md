@@ -82,7 +82,7 @@ PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉�
 - **候補の列挙は静的にまとめてよい**: 止点を含む生成関数のアドレス範囲と register table を突き合わせ、case/label とテーブル行の無い jump-in 先を一括列挙する。優先順位は runtime 証拠 > refs 多数 > 隣接登録行。
 - **テーブル追加は常に 1 件ずつ**: 1 件追加（`tools/r004/pipeline/r004_apply_dispatch_entries_v2.py` 経由・候補ファイルは 1 件）→ 増分ビルド（通常経路）→ 採取 run（full env）で終端が動いたか・前進したか・状態が安定かを検証する。
 - **後退したら 1 件取り消し**: 到達点が後退した場合はその 1 件を取り消し、棄却と理由を候補状態表へ記録して次へ進む。
-- **一括再生成・一括登録は禁止**: review 系統で jump-in case の fall-through 意味が変わり退行した実績（`docs/ai/decisions/2026-12-02-review-line-closure.md`）。
+- **一括再生成・一括登録は禁止**: review 系統で jump-in case の fall-through 意味が変わり退行した実績（`docs/ai/decisions/2026-12-02-review-line-closure.md`）。**例外（型限定・このバッチ限り）**: return stub 型（対象 stub 関数の範囲内で、nop 列の末尾の `jr $ra` を指し、追加行が同一 stub 本体への `REGISTER_BLOCK_ENTRY` であるもの）の一括登録は `docs/ai/decisions/2026-12-03-return-stub-jumpin-batch-approval.md` の形状条件・手順・退行時の二分探索に限って許可（2026-12-03 承認）。形状外の候補（nop 前置なしの epilogue 138 件級）と一括再生成は引き続き禁止で、単点サイクルで扱う。
 - **env 固定**: 到達点の比較に使う run は candidate runner 正典 env 5 変数（`PS2X_CALLBACK_STACK_DIAG=1`・`PS2X_R004_DIAG_STOP=1`・`PS2X_STATE_HASH=100`・`PS2X_GUEST_HEAP_GUARD=0`・`PS2X_SCHED_DETERMINISTIC=1`）を揃える。env の違う run の結果を到達点比較に使わず、ベースライン再現までは「真の止点」を確定扱いしない。
 - **判断ゲート**: jump-in 登録のテーブル行追加は本タスク範囲内で 1 件ごとのユーザー判断を不要。それ以外（wait の機構・IOP 側・入力・FPS 変更など）は単点変更案として報告しユーザー判断を仰ぐ。
 
@@ -194,6 +194,8 @@ python tools/analysis/agents_pointer_check.py
 | 重量級 build remote 投入と local 用成果物取得 | `docs/ai/decisions/2026-12-01-heavy-remote-build-artifact-policy.md` |
 | `.114` resource 確認は同一 SSH 鍵の振り分け接続 | `docs/ai/decisions/2026-12-01-114-same-ssh-dispatch-resource-query.md` |
 | ビルド実行経路の使い分け（heavy / normal） | `docs/ai/decisions/2026-12-03-build-route-heavy-vs-normal.md` |
+| jump-in 一括禁止の例外ポインタ化（return stub 型の型限定一括を承認） | `docs/ai/decisions/2026-12-03-return-stub-jumpin-batch-approval.md` |
+| 形状外 138 件は単点維持（追加判断なし）・vendor_fps rebase 承認 | `docs/ai/decisions/2026-12-03-jumpin-batch-answer-fps-rebase.md` |
 
 ## 静的解析環境 Ghidra / PS2 Emotion Engine（本プロジェクト固有）
 
