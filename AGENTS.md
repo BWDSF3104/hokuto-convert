@@ -73,6 +73,13 @@ PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉�
   - Runner watch 正典 rule: `docs/ai/rules/pcsx2-cpu-only-and-build-monitoring.md`。runner watch JSON は `progress.stallSeconds:null` と `logStallSeconds:300` を既定で含める。
   - WinDbg が必要な場合は `docs/ai/reference/windbg-ps2recomp-crash-analysis.md`。native RIP と guest PC を分離し、EXE / PDB / MAP の対応確認を必須とする。
 
+### ビルド実行経路の使い分け（heavy / normal・2026-12-03 指示）
+
+- **ヘビービルド（`S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build_heavy.ps1`・Strata を止めて回す）**: フルビルド／クリーンビルド、ビルド時間そのものを計測するビルド（競合で計測値が汚れる）、巨大 TU を含む大量ステップのビルド、見込み 10〜15 分超のビルドは原則こちら。Strata 稼働中に並列コンパイルを回すと空き RAM が大きく落ちてコミット圧が上がる実績があるため、重いビルドは機械を独占させる。
+- **通常ビルド（`S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build.ps1`・Strata を生かしたまま）**: 増分ビルド（数ファイル〜runtime のみ・数分級）、ランナー実行はすべてこちら（採取・ベースライン等）、jump-in 単点サイクル（1 件追加 → 増分ビルド → 採取 run）はこちらで回す（ヘビーの停止・復帰を毎回挟まない）。
+- **迷う場合**: 「計測目的か」「ビルド中に並行して進める解析・記録があるか」で判断。前者ならヘビー、後者があるなら通常を優先。
+- 記録の正典: `docs/ai/decisions/2026-12-03-build-route-heavy-vs-normal.md`
+
 ### 必須住所
 
 | 項目 | 値 |
@@ -171,6 +178,7 @@ python tools/analysis/agents_pointer_check.py
 | local build stop threshold relaxation | `docs/ai/decisions/2026-12-01-local-review-build-stop-threshold-relaxed.md` |
 | 重量級 build remote 投入と local 用成果物取得 | `docs/ai/decisions/2026-12-01-heavy-remote-build-artifact-policy.md` |
 | `.114` resource 確認は同一 SSH 鍵の振り分け接続 | `docs/ai/decisions/2026-12-01-114-same-ssh-dispatch-resource-query.md` |
+| ビルド実行経路の使い分け（heavy / normal） | `docs/ai/decisions/2026-12-03-build-route-heavy-vs-normal.md` |
 
 ## 静的解析環境 Ghidra / PS2 Emotion Engine（本プロジェクト固有）
 

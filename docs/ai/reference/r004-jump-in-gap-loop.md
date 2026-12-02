@@ -6,7 +6,7 @@
 
 1. **止点の分類**: 採取ダンプ（2回取り・`docs/ai/tmp/r013_diff_dumps.py` で diff し決定性を確認）とランタイム `[guest-branch:missing-target]` ログから、止点を「未登録 target への self-jump spin」「semaphore 等での wait」「ループ」に先に分類する。分類前は修正を開始しない。
 2. **候補の列挙**: 未登録 target の場合、その target を含む生成関数の範囲と register table を突き合わせ、範囲内でテーブル行の無い jump-in 先を静的に列挙する。列挙スクリプト: `docs/ai/tmp/jumpin_gap_enum.py <func>`（出力 `scratch/jumpin_gaps_<func>.txt`）。各候補に根拠を付ける: runtime 証拠（missing-target ログ・candidate ファイルの `confirmed_by_runtime_target`）→ 生成 part 内の参照（refs 値は同一 part のアドレスコメントも含むため相対比較にのみ使う）→ 隣接登録行の存在。優先順位は runtime 証拠 > refs 多数 > 隣接。同型 stub 関数へも広げてよい。
-3. **適用と検証の単位（単点サイクル）**: 列挙はまとめてよいが、テーブル追加は常に 1 件ずつ。「1 件追加（`tools/r004/pipeline/r004_apply_dispatch_entries_v2.py` 経由・候補ファイルは 1 件）→ 増分ビルド（`cmake --build scratch/build/PS2Recomp_main_dev_noltcg_ninja --target ps2EntryRunner`）→ 採取 run（full env）で検証」を繰り返す。検証観測: 終端が動いたか・ダンプ/状態が DETERMINISTIC か・前進（dma/vblank/到達 pc）があったか。到達点が後退した場合はその 1 件を取り消し「棄却」と理由を本ファイルの候補表へ記録して次へ進む。**機械的な一括再生成・一括登録は禁止**（review 系統で fall-through の実行意味が変わり退行した実績: `docs/ai/decisions/2026-12-02-review-line-closure.md`）。
+3. **適用と検証の単位（単点サイクル）**: 列挙はまとめてよいが、テーブル追加は常に 1 件ずつ。「1 件追加（`tools/r004/pipeline/r004_apply_dispatch_entries_v2.py` 経由・候補ファイルは 1 件）→ 増分ビルド（`cmake --build scratch/build/PS2Recomp_main_dev_noltcg_ninja --target ps2EntryRunner`）→ 採取 run（full env）で検証」を繰り返す。経路は通常ビルド（`background_build.ps1`・Strata を生かしたまま）で回す。ヘビー経路（`background_build_heavy.ps1`）はフル／クリーンビルドとビルド時間計測 purpose のときだけ（基準: `AGENTS.md` §「ビルド実行経路の使い分け」、`docs/ai/decisions/2026-12-03-build-route-heavy-vs-normal.md`）。検証観測: 終端が動いたか・ダンプ/状態が DETERMINISTIC か・前進（dma/vblank/到達 pc）があったか。到達点が後退した場合はその 1 件を取り消し「棄却」と理由を本ファイルの候補表へ記録して次へ進む。**機械的な一括再生成・一括登録は禁止**（review 系統で fall-through の実行意味が変わり退行した実績: `docs/ai/decisions/2026-12-02-review-line-closure.md`）。
 4. **実行環境の固定**: 到達点の比較に使う run は candidate runner 正典 env 5 変数（`PS2X_CALLBACK_STACK_DIAG=1`・`PS2X_R004_DIAG_STOP=1`・`PS2X_STATE_HASH=100`・`PS2X_GUEST_HEAP_GUARD=0`・`PS2X_SCHED_DETERMINISTIC=1`）を必ず揃える。env の異なる run の結果を到達点比較に使わない。ベースライン再現（full env）が済むまで「真の止点」は確定扱いにしない。採取 run（DIAG_STOP なし）は `docs/ai/tmp/main_run_capture_fullenv.ps1`（5 変数のうち DIAG_STOP を抜いた form）。
 5. **許可範囲**: jump-in 登録の系統のテーブル行追加は本タスク範囲内で 1 件ごとのユーザー判断を不要。それ以外（wait の機構・IOP 側・入力・FPS 変更など）は従来通り単点変更案として報告に含めユーザー判断を仰ぐ。
 
@@ -16,7 +16,7 @@
 - 領域内の runtime 観測 wall 群: 0x1fc4c0（旧終端・登録済み）、0x1fe6c0（2026-12-03 現 wall）、0x1fe6d0（登録済み・0x1fe6c0 の +0x10 隣接）、0x1ff5a0・0x1ff990・0x1ffb70（remote triage 期・登録済み）、0x1fb510（diag128 候補・未適用）、0x1fb5f0（登録済み）。
 - 登録済み候補は全て `g_ps2RecompiledFunctionTable[<idx>] = sub_001FAFF0_0x1faff0; // 0x<addr>` 形式（REGISTER_BLOCK_ENTRY）。この 1 件追加方式は 0x1fc4c0 系統で前進実績あり。
 - 採取 A/B（partial env・2026-12-03）: 止点 0x1fe6c0 は両 run で完全一致（ra=0x280dd4・dma=7150 で凍結・ee_context/gp_watch sha256 一致）。止点前の thread interleave は partial env では揺れる（tick_ring 相位差）→ 到達点比較には full env 必須。
-- **env ゲート軸の実測（2026-12-03・`scratch/main_baseline_run_1.log`）**: 正典 env 5 変数（DIAG_STOP 込み）の full env run は 0x1fe6c0 を**通過して** vblank 26000 まで進行（heapEnd=0x1fcb180・dma/gif 13854 進行中）。→ 0x1fe6c0 は full env での真の wall ではない。full env の真の wall はベースライン終端（0x1fb510@30700 の再現可否）確定後に確定扱いする。
+- **env ゲート軸の実測（2026-12-03・`scratch/main_baseline_run_1.log`・elapsed 35分31秒・exit:0）**: 正典 env 5 変数（DIAG_STOP 込み）の full env run の終端は **vblank=30700・target 0x1fb510**（`IndirectCall JALR source=0x280dcc target=0x1fb510` → `DirectJump source=0x1fb510 target=0x1fb510` の self-jump spin・ra=0x280dd4）。ログ内 `missing-target` は 3 行のみ（全て 0x1fb510 系統）で、**0x1fe6c0 は 1 回も unresolved target として現れない**。→ full env の真の wall は 0x1fb510@30700（diag128 のベースライン再現）。0x1fe6c0 は partial env 固有の止点で、full env 比較には使わない。
 
 ## 採取ダンプ標準構成（frame.png 含む・2026-12-03 指示で固定）
 
@@ -31,8 +31,8 @@
 
 | 住所 | 状態 | 根拠 | 適用後終端 |
 |---|---|---|---|
-| 0x1fe6c0 | audit PASS・適用待ち | 採取 A/B runtime 証拠・隣接 0x1fe6d0/0x1fe5f8 系統は登録済み。`scratch/r004_candidates_jumpin_1fe6c0.txt` | - |
-| 0x1fb510 | 未適用（diag128 候補） | `scratch/r004_candidates_diag128_fast_1fb5f0.txt` confirmed_by_runtime_target=True | - |
+| 0x1fb510 | **full env の真の wall・次の単点適用候補**（diag128 候補・未適用） | `scratch/main_baseline_run_1.log`（vblank=30700・self-jump spin・missing-target 3 行）。`scratch/r004_candidates_diag128_fast_1fb5f0.txt` confirmed_by_runtime_target=True | - |
+| 0x1fe6c0 | partial env 限定の止点（full env では unresolved 観測ゼロ・適用優先度を下げた） | 採取 A/B runtime 証拠（partial env）。`scratch/r004_candidates_jumpin_1fe6c0.txt`（audit PASS・未適用） | - |
 | 0x1fc4c0 | 適用済み（登録行あり） | 旧 wall・diag5x 期 | 領域前進実績 |
 | 0x1fe6d0 | 適用済み | remote triage 期 wall・登録行 `[260530]` | 0x1fe6c0 側が新しい jump-in 例 |
 | 0x1ff5a0 | 適用済み | relay diag102 期 wall・登録行 `[261478]` | - |
