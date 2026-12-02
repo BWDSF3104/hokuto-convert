@@ -12,7 +12,7 @@
 
 ## 対象領域の事実（実測で確定）
 
-- stub 領域 `sub_001FAFF0_0x1faff0` = 0x1faff0-0x200220（part_008・指令 5123 件・nop 列と末尾 `jr $ra`・jump-in label/case 無し）。テーブル行が無い jump-in 先 4138 件（一覧 `scratch/jumpin_gaps_sub001faff0.txt`）。
+- stub 領域 `sub_001FAFF0_0x1faff0` = 0x1faff0-0x200220（part_008・指令 5123 件・nop 列と末尾 `jr $ra`）。jump-in switch は存在し（`case 0x1fb4f0u: goto label_1fb4f0;` / `case 0x1fb5f0u: goto label_1fb5f0;` の 2 件のみ）、nop 列側のアドレス（0x1fb510・0x1fe6c0 など）は case/label 欠落。テーブル行が無い jump-in 先 4138 件（一覧 `scratch/jumpin_gaps_sub001faff0.txt`）。
 - 領域内の runtime 観測 wall 群: 0x1fc4c0（旧終端・登録済み）、0x1fe6c0（2026-12-03 現 wall）、0x1fe6d0（登録済み・0x1fe6c0 の +0x10 隣接）、0x1ff5a0・0x1ff990・0x1ffb70（remote triage 期・登録済み）、0x1fb510（diag128 候補・未適用）、0x1fb5f0（登録済み）。
 - 登録済み候補は全て `g_ps2RecompiledFunctionTable[<idx>] = sub_001FAFF0_0x1faff0; // 0x<addr>` 形式（REGISTER_BLOCK_ENTRY）。この 1 件追加方式は 0x1fc4c0 系統で前進実績あり。
 - 採取 A/B（partial env・2026-12-03）: 止点 0x1fe6c0 は両 run で完全一致（ra=0x280dd4・dma=7150 で凍結・ee_context/gp_watch sha256 一致）。止点前の thread interleave は partial env では揺れる（tick_ring 相位差）→ 到達点比較には full env 必須。
@@ -31,7 +31,7 @@
 
 | 住所 | 状態 | 根拠 | 適用後終端 |
 |---|---|---|---|
-| 0x1fb510 | **full env の真の wall・次の単点適用候補**（diag128 候補・未適用） | `scratch/main_baseline_run_1.log`（vblank=30700・self-jump spin・missing-target 3 行）。`scratch/r004_candidates_diag128_fast_1fb5f0.txt` confirmed_by_runtime_target=True | - |
+| 0x1fb510 | **full env の真の wall・次の単点適用候補**（未適用・apply dry-run 確認済み） | `scratch/main_baseline_run_1.log`（vblank=30700・self-jump spin・missing-target 3 行）。`scratch/r004_candidates_diag128_fast_1fb5f0.txt` confirmed_by_runtime_target=True。dry-run: `part_008 +2 edits`（`case 0x1fb510u: goto label_1fb510;` + 0x1fb510 命令前の label。同一関数に `case 0x1fb5f0u` / `case 0x1fb4f0u` は既に存在）+ `[reg] planned new table lines = 1` | - |
 | 0x1fe6c0 | partial env 限定の止点（full env では unresolved 観測ゼロ・適用優先度を下げた） | 採取 A/B runtime 証拠（partial env）。`scratch/r004_candidates_jumpin_1fe6c0.txt`（audit PASS・未適用） | - |
 | 0x1fc4c0 | 適用済み（登録行あり） | 旧 wall・diag5x 期 | 領域前進実績 |
 | 0x1fe6d0 | 適用済み | remote triage 期 wall・登録行 `[260530]` | 0x1fe6c0 側が新しい jump-in 例 |
