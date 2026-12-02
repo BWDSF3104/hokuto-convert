@@ -1,4 +1,4 @@
-# KI-20261203-19: 0x1fb510 適用後の runner 起動で access violation（exit -1073741819）
+# KI-20261203-19: 増分ビルド直後の runner 起動で access violation（exit -1073741819）と slug 再使用による watch lost
 
 ## 状態
 
