@@ -101,3 +101,11 @@ HokutoConvert の現状態を、対象を明示してステージしたコミッ
 
 - slug `review_combined_grouped_ninja_build_2`（`background_build_heavy.ps1`・pid 18688・16:19:51 起動）。コマンドは build_1 と同一（`pwsh -NoProfile -File tools/analysis/r004/ninja_review_dev_noltcg.ps1 -Mode build -Parallel 8`）。CMake `CONFIGURE_DEPENDS` glob が復元 head を拾い、head 1 obj 追加コンパイル＋再 link の増分ビルドになる見込み。
 - metrics sampler 再設定: background_process pid 18208 → `scratch/review_combined_grouped_ninja_build_2_metrics.csv`（build_1 / build_4 の旧 sampler は停止済み）。build_1 実績: 同時 cl ピーク 8・cl 合計ピーク 5050.1 MB・単一 cl ピーク 1405.4 MB。
+
+### build_2 完了（16:32・link 解消）
+
+- `review_combined_grouped_ninja_build_2`: `exit:0` / elapsed 13分52秒（idle_wait 含む）。ログ末尾確認済み: `[0/4] Re-checking globbed directories` → `[1/4] Linking CXX executable ps2EntryRunner.exe` → `build_exit=0`。`Building CXX` 0行・`LNK` / `ninja: build stopped` 0行。
+- head obj は再コンパイル不要だった: obj `FUN_0026d860_0x26d860.cpp.obj` 19,805,027 bytes @ 2026-12-02 13:11:14（build_3 時代のコンパイル残存）。復元した source は Copy-Item が元の LastWriteTime を保持（2026-12-01 09:44:14）→ ninja は up-to-date 判定。build_1 で link 失敗した理由は source 削除で glob 計画から head ターゲットが落ち link 入力から外れたことで、obj 自体は build tree に残っていた。
+- EXE: `ps2EntryRunner.exe` 70,149,632 bytes @ 16:32:42（build_3 の全 vendor 7022 本時 99,109,376 bytes に対し、source 18 本（part 17 + head 1）化で縮小。head switch 巨大 body 含む）。
+- metrics csv: cl 0（コンパイル無し）で peak 0。
+- runner 起動: `review_combined_grouped_ninja_run1`（`background_build.ps1`・wrapper `-Mode run`）。判定基準（diag127 比較ゲート）: `0x11F570` 突破有無 / `0x1fb5f0` 以上到達 / state hash DETERMINISTIC / heap margin 非悪化 / 画面確認。0x26d860-0x28fc37 は head switch 巨大 body の旧 semantics 保持、dense table の巨大内部 pc エントリは head 関数参照のまま（table 未再生成）である点を解釈に反映する。
