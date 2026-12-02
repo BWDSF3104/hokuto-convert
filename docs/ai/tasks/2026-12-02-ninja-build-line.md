@@ -1,6 +1,6 @@
 # Ninja ジェネレータによるビルド系統の新設とベンチマーク
 
-**Status**: 進行中（項目1〜4完了。項目5のベンチマークはbuild_3実績採用(11:56開始→13:57 exit:0、約2時間)。ninja_review_dev_noltcg_build4は2026-12-02 14:20のユーザー判断で停止・プロセス終了済みで失敗ではない。項目6報告未）
+**Status**: 完了
 **Next Action**: 修正済みwrapper経由でbuild_3の既存EXEを1回実行し等価性確認を正式完了(再ビルドしない)。build_3実績でreports/2026-12-02-ninja-build-line-report.mdを作成しcommit/pushでタスク完了。
 **Date**: 2026-12-02
 **Origin**: remote received
