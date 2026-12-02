@@ -13,6 +13,7 @@ PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉�
 3. 対象別の入口:
    - R010 heap blocker: 本ファイル §「R010 G1 blocker 調査の導線」→ `docs/ai/reference/guest-heap-allocator-layout.md`
    - R004 dispatch candidate loop: 変更する blocker と run 状態は `docs/ai/current-task.tsv` と `docs/ai/backlog.md`、恒久手順は `docs/ai/reference/r004-dispatch-candidate-loop.md` を参照
+   - **jump-in 欠落系統（guest PC が未登録アドレスへ jump-in して self-jump spin する止点）: 手順の正典は `docs/ai/reference/r004-jump-in-gap-loop.md`**（採取→静的列挙→1件ずつ適用→増分ビルド→採取 run 検証。候補状態表の更新先も同ファイル）。要点は本ファイル §「jump-in 欠落系統の標準手順（要点）」
    - PS2Recomp 環境の再構成・再ビルド・L1〜L3 再現: `docs/ai/reference/ps2recomp-scratch-environment.md`
    - Ghidra 解析（headless・スクリプト・MCP 判断）: `docs/ai/reference/ghidra-ee-environment.md`
    - 素材・アセット形式の実測値: `docs/RESEARCH_RESULTS.md` §5、`docs/ai/reference/hokuto-data-sources.md`
@@ -72,6 +73,18 @@ PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉�
   - Snapshot 運用: vendor scratch を編集元、main snapshot を正典とし、snapshot 出力先だけへ恒久物を置かない。正典 rule: `docs/ai/rules/r004-snapshot-canonical-source-rule.md`
   - Runner watch 正典 rule: `docs/ai/rules/pcsx2-cpu-only-and-build-monitoring.md`。runner watch JSON は `progress.stallSeconds:null` と `logStallSeconds:300` を既定で含める。
   - WinDbg が必要な場合は `docs/ai/reference/windbg-ps2recomp-crash-analysis.md`。native RIP と guest PC を分離し、EXE / PDB / MAP の対応確認を必須とする。
+
+### jump-in 欠落系統の標準手順（要点）
+
+手順と候補状態表の正典: `docs/ai/reference/r004-jump-in-gap-loop.md`（適用・棄却の判定が発生するたびに更新するのはこのファイルの候補状態表）。
+
+- **止点の分類が先**: 未登録 target への self-jump spin / semaphore 等での wait / ループに分類してから修正に入る。分類の根拠は採取ダンプ 2 回分の diff と `[guest-branch:missing-target]` ログ。
+- **候補の列挙は静的にまとめてよい**: 止点を含む生成関数のアドレス範囲と register table を突き合わせ、case/label とテーブル行の無い jump-in 先を一括列挙する。優先順位は runtime 証拠 > refs 多数 > 隣接登録行。
+- **テーブル追加は常に 1 件ずつ**: 1 件追加（`tools/r004/pipeline/r004_apply_dispatch_entries_v2.py` 経由・候補ファイルは 1 件）→ 増分ビルド（通常経路）→ 採取 run（full env）で終端が動いたか・前進したか・状態が安定かを検証する。
+- **後退したら 1 件取り消し**: 到達点が後退した場合はその 1 件を取り消し、棄却と理由を候補状態表へ記録して次へ進む。
+- **一括再生成・一括登録は禁止**: review 系統で jump-in case の fall-through 意味が変わり退行した実績（`docs/ai/decisions/2026-12-02-review-line-closure.md`）。
+- **env 固定**: 到達点の比較に使う run は candidate runner 正典 env 5 変数（`PS2X_CALLBACK_STACK_DIAG=1`・`PS2X_R004_DIAG_STOP=1`・`PS2X_STATE_HASH=100`・`PS2X_GUEST_HEAP_GUARD=0`・`PS2X_SCHED_DETERMINISTIC=1`）を揃える。env の違う run の結果を到達点比較に使わず、ベースライン再現までは「真の止点」を確定扱いしない。
+- **判断ゲート**: jump-in 登録のテーブル行追加は本タスク範囲内で 1 件ごとのユーザー判断を不要。それ以外（wait の機構・IOP 側・入力・FPS 変更など）は単点変更案として報告しユーザー判断を仰ぐ。
 
 ### ビルド実行経路の使い分け（heavy / normal・2026-12-03 指示）
 
@@ -243,6 +256,7 @@ python tools/analysis/agents_pointer_check.py
   - `docs/ai/reference/hokuto-data-sources.md`（データ出典）
   - `docs/ai/reference/guest-heap-allocator-layout.md`（guest heap / allocator 住所・診断観測・追加手順・hang signature）
   - `docs/ai/reference/r004-dispatch-candidate-loop.md`（R004 dynamic dispatch candidate loop / hybrid batch 評価 / candidate evidence overlay / apply-audit-build-run 手順 / watch・snapshot・低FPS 制約）
+  - `docs/ai/reference/r004-jump-in-gap-loop.md`（jump-in 欠落解決の標準手順: 分類→静的列挙→単点適用→増分ビルド→採取 run 検証 / 候補状態表の更新先 / 採取ダンプ標準構成と frame.png）
   - `docs/ai/reference/hk-idx-container-layout.md`（hk_i.idx 索引レイアウト・hk_b.bin entry 配置規則・抽出手順）
   - `docs/ai/reference/ps2recomp-scratch-environment.md`（PS2Recomp 環境の再構成・L1〜L3 再現手順）
   - `docs/ai/reference/ps2-performance-baseline.md`（perf baseline / GS 窓解析 / FPS 調査許可境界）
