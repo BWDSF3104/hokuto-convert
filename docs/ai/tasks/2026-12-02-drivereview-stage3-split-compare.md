@@ -139,3 +139,9 @@ HokutoConvert の現状態を、対象を明示してステージしたコミッ
 - 混入と掃除: 修正 apply の検証実行で `--decl-header` 未指定だったため main vendor header（`scratch/vendor/PS2Recomp/ps2xRuntime/include/ps2_recompiled_functions.h:505`）に prototype 1 行が注入された。即削除（main header は sub_ 系 5583 prototype のみへ復旧）。main vendor ソースツリーへの review 名混入は禁止事項として今後の運用に反映。
 - 再検証: 同一 candidate での apply 再実行は `0 generated edits / 0 register lines`（table 冪等確認）、post-audit `verdict=PASS total_problems=0`、`[32090]` count 1。
 - build_4 起動: slug `review_combined_grouped_ninja_build_4`（heavy・pid 16804・16:5x）。sampler pid 5140 → `scratch/review_combined_grouped_ninja_build_4_metrics.csv`。unity_0 再コンパイル＋link のみ。
+
+### build_4 完了（2026-12-02 17:50・registration 反映成功）
+
+- `review_combined_grouped_ninja_build_4`: `exit:0` / elapsed 56分23秒。ログ検証: 22 ステップ完走（`[21/22] Linking ps2EntryRunner.exe`）、`error` マッチは `strata_stop` の空 `error=` 1 行のみ、`LNK` / `ninja: build stopped` / `command failed` 無し。EXE 70,154,752 bytes @ 17:50:34（build_2 比 +5,120 bytes = table line 1 追加相当）。
+- 再コンパイル範囲: prototype header（`ps2_recompiled_functions.h`）変更で part 17 本 + head + unity_0 が全て再コンパイルされ 56分23秒 になった（build_2 の 13分52秒 は link のみ）。sampler 実測: 同時 cl 8・単一 cl ピーク 25,279 MB（総計も 25,279 MB）— part/head の `/O2` 再コンパイルで 1 プロセスが 25 GB 級に膨らむ。次回 build 報告のメモリ実測として扱う。
+- run2 起動: `review_combined_grouped_ninja_run2`（pid 17768・wrapper `-Mode run`・ntfy 画面確認依頼送信済み）。`0x11F570` 突破有無と次 blocker を確認する。
