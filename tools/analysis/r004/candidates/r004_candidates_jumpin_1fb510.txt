@@ -1,0 +1,6 @@
+gen=scratch/vendor/PS2Recomp/ps2xRuntime/src/runner/generated
+run=main_baseline_run_1.log
+candidate_count=1
+verdict_counts={'REGISTER_BLOCK_ENTRY': 1}
+
+0x001FB510 registered=False range=0x001FAFF0-0x00200220 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY source=full_env_baseline_missing_target confirmed_by_runtime_target=True hits=2 part=ps2_recompiled_functions_part_008.cpp func=sub_001FAFF0 func_start=0x1faff0

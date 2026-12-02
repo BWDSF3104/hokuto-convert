@@ -49,6 +49,12 @@
 | 0x1fb5f0 | 適用済み | 登録行 `[257402]` | - |
 | 静的候補 4138 件 | 未検証（列挙のみ・一括登録禁止） | `scratch/jumpin_gaps_sub_001faff0.txt`（refs 順） | - |
 
+## vendor 再生成時の再適用（jump-in 成果の保持）
+
+- 恒久 patch `tools/analysis/patches/ps2recomp-scratch-modifications.patch` は**手書き runtime 源 15 ファイルのみ**を収録する（2026-12-03 実測: `staged_files=15 patch_files=15 / verify applied_files=15 gap_files=0`、`diff --git` 一覧に `src/runner/generated/*`・`register_functions.cpp` は含まれない）。生成 C++ は著作権境界でリポジトリに置かないため、**jump-in 適用（case/label/table 行）は patch に載らない**。
+- jump-in 成果の再現は候補ファイル从再適用で行う。恒久置き場: `tools/analysis/r004/candidates/`（git 追跡。現状 `r004_candidates_jumpin_1fb510/1fb290/1fb180/1fd3f0/1fe6c0.txt`）。手順: vendor を再クローン → patch 適用（`docs/ai/reference/ps2recomp-scratch-environment.md` §0.1）→ `python tools/r004/pipeline/r004_apply_dispatch_entries_v2.py tools/analysis/r004/candidates/<file> --apply` を**1 件ずつ**（各後に audit）→ ninja 増分ビルド → 採取 run で終端確認。
+- 新しい適用・棄却が発生するたびに本節のファイル一覧と §候補状態表を同時更新する。
+
 ## 更新ルール
 
 - 本ファイルは `AGENTS.md` §「続行手順（作業の入口）」の jump-in 欠落系統の入口と §「重要事項」→ §「jump-in 欠落系統の標準手順（要点）」から参照される。手順そのものを変えたときは AGENTS.md の要点行も同時に更新する（`python tools/analysis/agents_pointer_check.py` で導線検査）。
