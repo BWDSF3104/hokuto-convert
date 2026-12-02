@@ -1,7 +1,7 @@
 # DriveReview Stage 3 の立て直し：Ghidra境界の分割再生成と main 側との比較ゲート
 
-**Status**: 進行中(項目5: build_6完了(3分2秒・R013装置コンパイル成功・EXE 70,171,136@20:00:43)。capture run a 実行中(PS2X_R013_STALL_DUMP・dump先 r013_stall_dump_a))
-**Next Action**: capture a 完了確認(dump生成+自動終了)→capture b(r013_stall_dump_b)→ダンプdiff(再現性/レース)→生成ソース照合で0x27e7f8正体特定→TARGET_VBLANK高速フォワード検証→報告
+**Status**: 進行中(項目5: R013手順2〜4完了。capture a/b決定論的再現・0x27e7f8正体=landing slot head誤参照spinと確定。[391676]→FUN_0027e7d0再付着済み(overlap受理decisions化)。build_7実行中)
+**Next Action**: build_7完了確認→run7(0x27e7f8通過と次loop/停止点確認・必要ならcapture再利用)→次slot 1件ずつ再付着→0x1fb5f0到達→diag127比較ゲート→項目6報告
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-drivereview-stage3-split-compare.md
@@ -189,3 +189,12 @@ HokutoConvert の現状態を、対象を明示してステージしたコミッ
 ### capture run a 起動（R013 手順2・2026-12-02 20:0x）
 
 - 起動 script: `docs/ai/tmp/r013_run_capture.ps1`（`PS2X_R013_STALL_DUMP=1`・`STALL_SAMPLES=20`・`STALL_SAMPLE_TICKS=120`・`-DumpDir` 引数）。slug `review_combined_grouped_ninja_run5_capture_a`（pid 6352・dump 先 `scratch/r013_stall_dump_a`）。ntfy 送信済み。停滞 20 サンプル継続で full state dump + requestStop による自動終了を見込む。
+
+### capture a/b 結果・ダンプ diff（R013 手順2〜3 完了・2026-12-02 20:04-20:07）
+
+- capture a: `exit:0` / 46秒。`[r013:capture] reason=stall vblank=214 elapsed_s=42.09 dir=scratch/r013_stall_dump_a` → dump 9 件生成（rdram.bin 33,554,432・iop_ram.bin 2,097,152・ee_context・gp_watch・scheduler・gs_registers・iop_state・meta・tick_ring）→ requestStop で自動終了（`Game thread returned.`・`[run] exiting loop`）。capture b: 45秒 / `vblank=201` → `r013_stall_dump_b`（両 run 通知受信済み・ack 済み相当）。
+- ダンプ分析（a）: gp_watch `3088d4=3088d8=0x1700000`（request 記録済み）・`2fc4bc=0x1`（巨大 head delay slot `sw $v0,1` の毎反復書き込み痕跡）・`2fc4c0=0x0`。dlmalloc `2c7ed8=0xc top=0x90d168 top_size=0x1e98`・sbrk `2c4b0c=0x90f000`。scheduler: thread1 pc=0x27e7f8（wait=0・spin）、thread2・3・4 は semaphore 4/9/14 で wait=2（pc=0x1027a8 SleepThread 系・entry=0x2984a0/0x29daf0/0x29d7b0）。iop_state: `loaded_modules=11 iop_threads=13 rpc_servers=7`（MCSERV・dbcman・libsd active=0・reported_version=784）→ IOP はモジュール/RPC サーバ起動済み。
+- diff（`docs/ai/tmp/r013_diff_dumps.py`）: **ee_context.txt・gp_watch.txt は完全一致（sha256 同一）**、tick_ring は 21 サンプルすべて dma/gif/gsw/vif/threads・sp・ra 同一で vblank フェーズのみ差。差は timing フィールド（ee_cycle・vblank・csr=0x0↔0x2000・emulator_cycles）と rdram/iop_ram の timing 依存部のみ → 停滞状態は決定論的・レース不明なし（再現性 PASS）。
+- 正体特定（手順4・確定的根拠）: 0x27e7f8 は待機ではなく **table head 誤参照による spin**。loop 本体 `FUN_0027e7d0`（0x27e7d0-0x27e803・part_013:97376）= `jal 0x27EA10` → `jal 0x27E8A0` → `jal 0x29D9B0` → `jal 0x1037D8`（delay `addiu $a0,0x3E8`=DelayThread(1000μs)）→ `label_27e7f8: ld $ra; jr $ra`。entry slot `[391666]` と jal 先 `[391718]/[391810]/[423530]/[3572]`（0x27e8a0・0x27ea10・0x29d9b0・0x1037d8）はすべて正しい registration 済み（0x27e8a0/0x27ea10 は guest 実コードの 8 byte `jr $ra` stub）。**landing `[391676] // 0x27e7f8` だけ head 参照** → DelayThread 復帰毎に head 実行 → `j 0x2900c0` → gap `jr $ra`（ra=0x27e7f8 不変）→ 0x27e7f8 dispatch → head… の無限循環（0x2900c0 と同型の fan-in 誤参照）。main thread は DelayThread(1000μs) を繰り返すだけで calling 先が進行せず gsw/vif=0 → black。threads 2-4 の semaphore 待機は次の層（rpc_servers=7・active=0）。
+- 修正実施: candidate `scratch/r004_candidates_review_combined_grouped_loopfix2.txt`（verdict=REGISTER_BLOCK_ENTRY・source=r013_stall_capture_loop_analysis）→ `[391676] = FUN_0027e7d0_0x27e7d0; // 0x27e7f8` 再付着。apply は既存 head 行を置換せず直前に挿入するため重複行（210359）を manual 削除（apply 脚本の恒久改善候補: 同一 slot の head 参照置換）。post-audit は `RANGE_OVERLAP` 1 件（巨大 overlay と split body の領域重複）→ 受理判断を `decisions/2026-12-02-giant-overlay-range-overlap-handling.md` に記録（landing 命令は巨大 body:166554 と split body で同一と実測照合済み）。loopfix1 再 audit は PASS（0x2900c0 は巨大 range 外）。
+- build_7 起動: slug `review_combined_grouped_ninja_build_7`（heavy・table line 1 行変更のみ → unity_0 再コンパイル + link の見込み）。完了後 run7 で `0x27e7f8` 通過と次 loop を確認（R004 candidate loop 継続）。
