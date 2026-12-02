@@ -154,3 +154,9 @@ HokutoConvert の現状態を、対象を明示してステージしたコミッ
 - 脚本修正 2 件目（恒久）: apply のシンボル regex が gap 名（`_gap_` を含む）に不一致で plan 空・prototype 0 報告 → `[0-9A-Za-z_]+` 系へ修正し prototype 1 注入を実測。
 - 段階所見: `0x11F570` 突破は Stage3 項目5の初成果（request init 実行・巨大領域执行・起動チェーン到達）。画面空白の原因は分割 body と table 不整合の系統問題の runtime 実証であり、単点修正の当面運用と table 再生成の恒久解を decisions へ分離記録。
 - build_5 起動: slug `review_combined_grouped_ninja_build_5`（heavy・pid 9864）。header 変更で generated 18 本 + unity_0 再コンパイル見込み（~56分）。sampler pid 2608。完了後 run3 で `0x2900c0` 通過確認。
+
+### build_5 完了・run3 起動（2026-12-02 19:24-19:29）
+
+- `review_combined_grouped_ninja_build_5`: `exit:0` / elapsed 56分台。ログ検証済み: 22 ステップ完走（`[21/22] Linking`）、`error` マッチは `strata_stop` の空 `error=` 1 行のみ、`LNK` / `ninja: build stopped` / `command failed` 0 行。EXE 70,154,752 bytes @ 19:23:54（build_4 と同一サイズ = table 参照差し替え・prototype 追加はサイズ差になりにくい変更）。
+- 再コンパイル範囲: header prototype 1 行追加で unity_0 + generated 18 本が全て再コンパイル（build_4 と同型・56分）。
+- run3 起動: `review_combined_grouped_ninja_run3`（pid 14004・wrapper `-Mode run`）。ntfy 画面確認依頼送信済み。確認項目: `0x2900c0` 通過、`[run:tick]` pc 一定（ループ検出）有無、missing-target 候補、画面変化。
