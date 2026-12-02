@@ -8,7 +8,10 @@ ROOT = Path(__file__).resolve().parents[3]
 def replace_assignment(text: str, key: str, value: str):
     rx = re.compile(rf"^({re.escape(key)}\s*=\s*)(\".*\"|'.*')?\s*$", re.MULTILINE)
     safe_value = value.replace("\\", "\\\\")
-    replacement = r'\g<1>"' + safe_value + r'"'
+
+    def replacement(match):
+        return match.group(1) + '"' + safe_value + '"'
+
     new_text, count = rx.subn(replacement, text, count=1)
     if count == 0:
         raise SystemExit(f"config key not found: {key}")
