@@ -1,0 +1,37 @@
+# R004 jump-in 欠落解決の標準手順（採取→列挙→単点適用→検証サイクル）
+
+作成: 2026-12-03（ユーザー指示により標準手順として固定）。対象: dispatch テーブルの jump-in 欠落系統。項目6 のような「待ち」の特定ではなく、未登録 jump-in 先の系統問題として扱う。
+
+## 標準手順
+
+1. **止点の分類**: 採取ダンプ（2回取り・`docs/ai/tmp/r013_diff_dumps.py` で diff し決定性を確認）とランタイム `[guest-branch:missing-target]` ログから、止点を「未登録 target への self-jump spin」「semaphore 等での wait」「ループ」に先に分類する。分類前は修正を開始しない。
+2. **候補の列挙**: 未登録 target の場合、その target を含む生成関数の範囲と register table を突き合わせ、範囲内でテーブル行の無い jump-in 先を静的に列挙する。列挙スクリプト: `docs/ai/tmp/jumpin_gap_enum.py <func>`（出力 `scratch/jumpin_gaps_<func>.txt`）。各候補に根拠を付ける: runtime 証拠（missing-target ログ・candidate ファイルの `confirmed_by_runtime_target`）→ 生成 part 内の参照（refs 値は同一 part のアドレスコメントも含むため相対比較にのみ使う）→ 隣接登録行の存在。優先順位は runtime 証拠 > refs 多数 > 隣接。同型 stub 関数へも広げてよい。
+3. **適用と検証の単位（単点サイクル）**: 列挙はまとめてよいが、テーブル追加は常に 1 件ずつ。「1 件追加（`tools/r004/pipeline/r004_apply_dispatch_entries_v2.py` 経由・候補ファイルは 1 件）→ 増分ビルド（`cmake --build scratch/build/PS2Recomp_main_dev_noltcg_ninja --target ps2EntryRunner`）→ 採取 run（full env）で検証」を繰り返す。検証観測: 終端が動いたか・ダンプ/状態が DETERMINISTIC か・前進（dma/vblank/到達 pc）があったか。到達点が後退した場合はその 1 件を取り消し「棄却」と理由を本ファイルの候補表へ記録して次へ進む。**機械的な一括再生成・一括登録は禁止**（review 系統で fall-through の実行意味が変わり退行した実績: `docs/ai/decisions/2026-12-02-review-line-closure.md`）。
+4. **実行環境の固定**: 到達点の比較に使う run は candidate runner 正典 env 5 変数（`PS2X_CALLBACK_STACK_DIAG=1`・`PS2X_R004_DIAG_STOP=1`・`PS2X_STATE_HASH=100`・`PS2X_GUEST_HEAP_GUARD=0`・`PS2X_SCHED_DETERMINISTIC=1`）を必ず揃える。env の異なる run の結果を到達点比較に使わない。ベースライン再現（full env）が済むまで「真の止点」は確定扱いにしない。採取 run（DIAG_STOP なし）は `docs/ai/tmp/main_run_capture_fullenv.ps1`（5 変数のうち DIAG_STOP を抜いた form）。
+5. **許可範囲**: jump-in 登録の系統のテーブル行追加は本タスク範囲内で 1 件ごとのユーザー判断を不要。それ以外（wait の機構・IOP 側・入力・FPS 変更など）は従来通り単点変更案として報告に含めユーザー判断を仰ぐ。
+
+## 対象領域の事実（実測で確定）
+
+- stub 領域 `sub_001FAFF0_0x1faff0` = 0x1faff0-0x200220（part_008・指令 5123 件・nop 列と末尾 `jr $ra`・jump-in label/case 無し）。テーブル行が無い jump-in 先 4138 件（一覧 `scratch/jumpin_gaps_sub001faff0.txt`）。
+- 領域内の runtime 観測 wall 群: 0x1fc4c0（旧終端・登録済み）、0x1fe6c0（2026-12-03 現 wall）、0x1fe6d0（登録済み・0x1fe6c0 の +0x10 隣接）、0x1ff5a0・0x1ff990・0x1ffb70（remote triage 期・登録済み）、0x1fb510（diag128 候補・未適用）、0x1fb5f0（登録済み）。
+- 登録済み候補は全て `g_ps2RecompiledFunctionTable[<idx>] = sub_001FAFF0_0x1faff0; // 0x<addr>` 形式（REGISTER_BLOCK_ENTRY）。この 1 件追加方式は 0x1fc4c0 系統で前進実績あり。
+- 採取 A/B（partial env・2026-12-03）: 止点 0x1fe6c0 は両 run で完全一致（ra=0x280dd4・dma=7150 で凍結・ee_context/gp_watch sha256 一致）。止点前の thread interleave は partial env では揺れる（tick_ring 相位差）→ 到達点比較には full env 必須。
+
+## 候補状態表（jump-in 系統）
+
+| 住所 | 状態 | 根拠 | 適用後終端 |
+|---|---|---|---|
+| 0x1fe6c0 | 未検証（最初の適用候補） | 採取 A/B runtime 証拠・隣接 0x1fe6d0/0x1fe5f8 系統は登録済み | - |
+| 0x1fb510 | 未適用（diag128 候補） | `scratch/r004_candidates_diag128_fast_1fb5f0.txt` confirmed_by_runtime_target=True | - |
+| 0x1fc4c0 | 適用済み（登録行あり） | 旧 wall・diag5x 期 | 領域前進実績 |
+| 0x1fe6d0 | 適用済み | remote triage 期 wall・登録行 `[260530]` | 0x1fe6c0 側が新しい jump-in 例 |
+| 0x1ff5a0 | 適用済み | relay diag102 期 wall・登録行 `[261478]` | - |
+| 0x1ff990 | 適用済み | relay diag101 期 wall・登録行 `[261730]` | - |
+| 0x1ffb70 | 適用済み | relay diag99 期 wall・登録行 `[261850]` | - |
+| 0x1fb5f0 | 適用済み | 登録行 `[257402]` | - |
+| 静的候補 4138 件 | 未検証（列挙のみ・一括登録禁止） | `scratch/jumpin_gaps_sub001faff0.txt`（refs 順） | - |
+
+## 更新ルール
+
+- 適用・棄却の判定が発生するたびに本表の該当行を更新する（状態・適用 run slug・検証結果の終端観測）。セッションが変わったら本ファイルと `docs/ai/current-task.tsv` から再開する。
+- 採取装置の恒久仕様は `docs/ai/reference/r004-dispatch-candidate-loop.md` §採取と、`docs/ai/decisions/2026-12-02-review-runtime-stall-capture-device.md` を参照。
