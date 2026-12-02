@@ -1,7 +1,7 @@
 # Ninja ジェネレータによるビルド系統の新設とベンチマーク
 
-**Status**: 進行中（項目1保全コミット済み。項目2 Ninja configure wrapper確立済み。項目3 Ninja build tree構成済み。項目4〜6 heavy build2起動待ち）
-**Next Action**: ninja_review_dev_noltcg_build_2完了確認後にprobe/benchmarkとmetrics比較を行う。
+**Status**: 進行中（項目1保全コミット済み。項目2 Ninja configure wrapper確立済み。項目3 Ninja build tree構成済み。項目4 heavy build3 exit0/exe 99,109,376 bytes、run3 exit0でtick2 terminal blocker 0x11F570確認済み。項目5 bench4 idle待ち、項目6未）
+**Next Action**: ninja_review_dev_noltcg_build4完了確認後にmetrics/log/exeを比較し、NTFY disabled dummy検証と報告 commit/pushをCommon_Operations側で進める。
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-ninja-build-line.md
