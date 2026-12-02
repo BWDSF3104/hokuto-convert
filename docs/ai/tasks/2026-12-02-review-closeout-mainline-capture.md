@@ -1,7 +1,7 @@
 # リモートタスク: review 系統の閉鎖記録とメイン側クラッシュ調査への採取移植
 
-**Status**: 進行中(項目1-5完了。項目6: 単点7件適用済み(0x1fd820 の検証run実行中)+ return stub 型バッチ16件の一括適用がユーザー決定で許可済み(形状一致16/形状外138・決定 2026-12-03-return-stub-jumpin-batch-approval)。項目8 after 計測取得済み・vendor_fps rebase判断要。項目7未完了)
-**Next Action**: run8 終端=適用前ベースライン記録 → return stub バッチ16件適用 → 増分ビルド → main_capture_fullenv_9_run 検証(hash整合/dma 16896超/pc前進) → 項目7入力案 → vendor_fps rebase → 報告2本
+**Status**: 進行中(項目1-5完了。項目6: 単点7件+ return stub バッチ16件を一括適用・audit PASS・ビルド exit:0。run8 ベースライン(vblank115788/pc0x1fd700/dma16900/タイマー70)確定、検証 run9 実行中。項目8 after 計測取得済み・vendor_fps rebase判断要。項目7未完了)
+**Next Action**: run9 判定(hash整合/dma16900超/pc前進/frame) → 前進ならバッチ検証済み記録 → 項目7入力案報告 → vendor_fps rebase 実行 → 報告2本
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-review-closeout-mainline-capture.md
@@ -143,3 +143,6 @@ review 側 runtime コピーに実装済みの採取一式（R013）を、メイ
 - **ユーザー決定（2026-12-03・方針回答）**: return stub 型 jump-in 欠落に限り**一括登録を許可**（このバッチ限り。他の型・一括再生成への拡張不可）。形状条件と手順（バッチ前に候補表へ記録、適用前ベースライン確定、一括適用→増分ビルド→full env run 検証、前進なら検証済み記録、退行なら二分探索で該当行のみ棄却、形状条件外は単点維持）の正典: `docs/ai/decisions/2026-12-03-return-stub-jumpin-batch-approval.md`。
 - **形状条件による対象確定（実測）**: 列挙 `tools/analysis/r004/jumpin_return_stub_candidates.py`（nop 前置 1 件以上・命令語 `0x3e00008`・未登録）で `jr_ra_in_range=180 / unregistered=154 / 形状一致=16 / 形状外=138`。除外例 `0x1fb504` は `lq` 直後の epilogue（nop 前置なし）で形状条件外 → 単点側維持。バッチ 16 件: 0x1fb9e0・0x1fc110・0x1fc300・0x1fc640・0x1fc790・0x1fc960・0x1fd4e0・0x1fd550・0x1fd700・0x1fd890・0x1fd8e0・0x1fe490・0x1fe5a0・0x1fe670・0x1fe6c0・0x1ffe00（一覧 `scratch/jumpin_return_stub_list.txt`・candidate 恒久 `tools/analysis/r004/candidates/r004_candidates_jumpin_return_stub_batch.txt`）。audit 事前 `candidate_count=16 / not_in_register_count=16 total_problems=16`（期待値）・dry-run `part_008 +32 edits / +16 table lines / +0 prototypes`。形状条件に 0x1fe6c0（partial env 止点）が含まれることも確認。
 - **次の実行順（決定反映）**: run8 終端を適用前ベースラインとして記録 → バッチ 16 件適用 → 増分ビルド `main_apply_returnstub_batch_build_1` → 検証 run `main_capture_fullenv_9_run`（判定: state hash 整合・dma/gif 16896 超・到達 pc が 0x1fd820 より後方・frame.png の animation 進行）→ 項目7 入力案。関連 commit `f015a93` `6d2bb09` `a09cbbd` push 済み。
+- **手順1 完了（適用前ベースライン確定）**: `main_capture_fullenv_8_run` elapsed **36分20秒・exit:0**・`[r013:capture] reason=stall vblank=115788 elapsed_s=2178`・meta `pc=0x1fd700 ra=0x280dd4`・**dma/gif=16900**（16896 から +4）・tick=18000・allocFailCount=0。missing-target は 0x1fd700 系統 2 行（`IndirectCall JALR source=0x280dcc target=0x1fd700`）。ダンプ 10 点（`scratch/r013_stall_dump_main_fullenv_8`・frame.png 534,728 bytes・開鍵確認: **タイマー 70**（72 から 2 秒進行）＝THOUGHTER 空中・SHIN 白服で左側 crouch・GUARD バー表示）。runner 終了確認済み（process なし）。**0x1fd700 はバッチ 16 件に含まれる住所**。
+- **手順2 完了（バッチ一括適用）**: `python tools/r004/pipeline/r004_apply_dispatch_entries_v2.py scratch/r004_candidates_jumpin_return_stub_batch.txt --apply` → `candidates_applied=16`・`APPLIED: 32 generated edits, 16 register lines, 0 prototypes`。audit 再実行 → `not_in_register_count=0 / case_missing_count=0 / label_missing_count=0 / range_violation_count=0 / symbol_mismatch_count=0 / total_problems=0 / verdict=PASS`。増分ビルド `main_apply_returnstub_batch_build_1` **exit:0**（unity_0 + part_008 再コンパイル → link・exe 56,747,520 @08:29:48）。
+- **手順3 実行中（検証 run）**: `main_capture_fullenv_9_run`（08:31 起動・ダンプ先 `scratch/r013_stall_dump_main_fullenv_9`・ntfy Priority 3 送信済み・DESKTOP-2FQON5Q）。判定基準と退行時の二分探索（8 件差し戻し案）は wakeup 手順に固定。
