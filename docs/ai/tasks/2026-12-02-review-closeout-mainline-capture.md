@@ -1,7 +1,7 @@
 # リモートタスク: review 系統の閉鎖記録とメイン側クラッシュ調査への採取移植
 
-**Status**: 進行中(項目1-4完了。項目5完了(ベースライン再現 vblank30700/0x1fb510・frame.png 実画面一致)。項目6: 0x1fb510 単点適用済み・audit PASS・検証 run 実行中
-**Next Action**: 検証 run 終端比較(125100 と前进可否)→候補表更新→次候補→項目7→項目8→報告2本
+**Status**: 進行中(項目1-5完了。項目6: 0x1fb510 適用→止点0x1fb290へ移動確認、0x1fb290 適用→検証run実行中。増分ビルド実測1分3秒/1分20秒。項目7/8未完了)
+**Next Action**: main_capture_fullenv_3_run 終端確認→候補表更新→次候補0x1fb090→項目7→項目8→patch sync→報告2本
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-review-closeout-mainline-capture.md
@@ -122,3 +122,8 @@ review 側 runtime コピーに実装済みの採取一式（R013）を、メイ
 - **0x1fb510 単点適用（1 件）実施**: `python tools/r004/pipeline/r004_apply_dispatch_entries_v2.py scratch/r004_candidates_jumpin_1fb510.txt --apply` → `APPLIED: 2 generated edits, 1 register lines, 0 prototypes`（`case 0x1fb510u: goto label_1fb510;` part_008 L61009・`label_1fb510:` L63726・`g_ps2RecompiledFunctionTable[257346] = sub_001FAFF0_0x1faff0; // 0x1fb510`）。audit `verdict=PASS`（total_problems=0）。
 - **適用後 増分ビルド（通常経路）**: `main_apply1fb510_build_1` elapsed **1分3秒・exit:0**（unity_0 + part_008 再コンパイル + link・exe 56,746,496 bytes @03:13:42）。
 - **検証 run 起動**: `main_capture_fullenv_2_run`（03:15・ダンプ先 `scratch/r013_stall_dump_main_fullenv_2`・ntfy Priority 3 送信済み）→ 終端が 125100 から前進するか比較する。
+- **検証 run 1 試行目のクラッシュ**: elapsed 6 秒・`exit:-1073741819`（0xC0000005）。ログ末尾は raylib 5.5 初期化直後（`WARNING: GLFW: Failed to determine Monitor to center Window`）で guest 実行前。同一 slug を 2 回 start したためログは上書きされ証拠は残らず、watch は `state=lost`（03:23:15・elapsed 3分7秒）を報告（runner は生存して進行）。状態記録: `docs/ai/known-issues/KI-20261203-19-runner-start-before-link-completion-crash.md`。
+- **0x1fb510 適用の効果 実測（前進）**: `main_capture_fullenv_2_run`（2 試行目・pid 13104）完走。`[r013:capture] reason=stall vblank=108300 elapsed_s=2575.36`・meta `pc=0x1fb290 ra=0x280dd4`・dma/gif=16732（適用前 16711）・`Game thread returned. PC=0x1fb290`。missing-target は 0x1fb290 系統 3 行のみ（0x1fb510 は unresolved として出ない）。`r011_state_hash_compare.py` 比較: **vblank 100..30700 は全字段一致、vblank 30800 から ctx/gpr128/cpu/ram/sched が分岐**（= 適用が効いた点）。ダンプ 10 点（`frame.png` 516,935 bytes・開鍵でき、表示は適用前とは別の進行状態）。→ 次止点 **0x1fb290** 確定。
+- **0x1fb290 単点適用（1 件）**: `scratch/r004_candidates_jumpin_1fb290.txt` → apply `APPLIED: 2 generated edits, 1 register lines`（`case 0x1fb290u: goto label_1fb290;` L61009・`label_1fb290:` L62891・table `[257186]`）。audit PASS（problems 0）。増分ビルド `main_apply1fb290_build_1` **exit:0**（exe 更新 04:25:01）。検証 run `main_capture_fullenv_3_run`（04:25:42 起動・ダンプ先 `scratch/r013_stall_dump_main_fullenv_3`・ntfy 送信済み）。
+- **同一 thunk 群の登録状況（次候補の絞り込み）**: `// 0x<addr>: 0x80834d0  j func_20D340` が part_008 に 8 箇所。未登録は **0x1fad40・0x1fb090**（0x1fa950・0x1fac00・0x1faf10・0x1fb510・0x1fb770・0x1fb290 は登録済み）。
+- 副次観測: 終端ダンプの `gs_write=0 vif_write=0` は実フレームと食い違う（カウンターが提示経路を捕捉していない）→ KI-20261128-17 に記録。
