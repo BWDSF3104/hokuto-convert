@@ -78,6 +78,7 @@ HokutoConvert の現状態を、対象を明示してステージしたコミッ
 
 - dry run: `python tools/r004/pipeline/r004_apply_grouped_review_generated.py --grouped-dir scratch\recomp_ghidra_map_out_review_split_combined_giant_gaps_grouped --report scratch\r004_review_combined_group_vendor_apply_dry.txt` → grouped_parts=17・old_cpp_files=7022（うち FUN_ 6843）・register_functions.cpp なし（present 形式）。
 - 本適用（同一 script に `--apply -backup-dir scratch\old_vendor\vendor_review_pre_combined_grouped`）: 報告 `scratch\r004_review_combined_group_vendor_apply.txt`。適用後 `scratch/vendor_review/PS2Recomp/ps2xRuntime/src/runner/generated` は part 17 本・FUN_ 0 本。旧 7022 本は backup へ退避（復元可能）。
+  - 補足（2026-12-02 15:2x 再確認）: apply コマンドが2回実行される痕跡がある（backup 内 7039 件 = 旧 7022 + part 17 の重複写し。報告ファイルは2回目の走査値 old_fun=0/old_part=17 で上書き済み）。初回適用直前の状態は dry 報告（15:22:07・old_fun_files=6843/old_cpp_files=7022/old_part_files=0）が証跡。最終状態（vendor=part17・FUN 0・旧ファイルは backup に完全退避）は意図どおりで data 損失なし。
 - 内容照合（適用前に確認）: combined 入力 10008 ブロックは entry 31・thunk 74・syscall wrapper 群を含む（grouped parts 側にも該当コードが入り欠落なし）。`FUN_001cc430` は分割実体（split/gap 系 2218 ファイル、うち先頭ブロック `FUN_001cc430_0x1cc430.cpp` は `0x1cc430 - 0x1cc43f` の実コードで sentinel ではない）。main 側 blocker 領域 0x1fb510/0x1fb5f0 の参照が `ps2_recompiled_functions_part_006.cpp` に 8 箇所存在。sentinel（旧 vendor の 2433 bytes 版）は grouped に引き継いでいない。
 
 ### heavy ビルド起動（Ninja 系統）
