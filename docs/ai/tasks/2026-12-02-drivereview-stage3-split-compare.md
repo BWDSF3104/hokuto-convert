@@ -1,7 +1,7 @@
 # DriveReview Stage 3 の立て直し：Ghidra境界の分割再生成と main 側との比較ゲート
 
-**Status**: 進行中（項目5: run1の0x11f570候補登録済み。build_3はapply脚本のEOF挿入欠陥でcompile失敗、脚本恒久修正(slot順アンカー+prototype注入)と手動修復完了、main header混入は掃除済み。build_4実行中(pid 16804)）
-**Next Action**: build_4完了確認(ログ末尾+EXE mtime/size)→review_combined_grouped_ninja_run2実行→0x11F570突破確認→次blockerのharvest/evidence/apply(applyは--gen-dir/--register/--decl-header明示)を1候補ずつreview candidate loopで0x1fb5f0到達まで反復→diag127比較ゲート→項目6報告
+**Status**: 進行中（項目5: run2で0x11F570突破確認。0x2900c0 head自己ループ原因確定(main側比較でdecisions化)。gap_0x2900b8へのtable再付着+prototype注入+audit PASS。build_5実行中(pid 9864)）
+**Next Action**: build_5完了確認(ログ末尾+EXE mtime/size)→review_combined_grouped_ninja_run3実行→0x2900c0通過と次blocker/ループ確認(pc一定+missing-target 0件の検出手順適用)→1件ずつ再付着で0x1fb5f0到達→diag127比較ゲート→項目6報告
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-drivereview-stage3-split-compare.md
@@ -145,3 +145,12 @@ HokutoConvert の現状態を、対象を明示してステージしたコミッ
 - `review_combined_grouped_ninja_build_4`: `exit:0` / elapsed 56分23秒。ログ検証: 22 ステップ完走（`[21/22] Linking ps2EntryRunner.exe`）、`error` マッチは `strata_stop` の空 `error=` 1 行のみ、`LNK` / `ninja: build stopped` / `command failed` 無し。EXE 70,154,752 bytes @ 17:50:34（build_2 比 +5,120 bytes = table line 1 追加相当）。
 - 再コンパイル範囲: prototype header（`ps2_recompiled_functions.h`）変更で part 17 本 + head + unity_0 が全て再コンパイルされ 56分23秒 になった（build_2 の 13分52秒 は link のみ）。sampler 実測: 同時 cl 8・単一 cl ピーク 25,279 MB（総計も 25,279 MB）— part/head の `/O2` 再コンパイルで 1 プロセスが 25 GB 級に膨らむ。次回 build 報告のメモリ実測として扱う。
 - run2 起動: `review_combined_grouped_ninja_run2`（pid 17768・wrapper `-Mode run`・ntfy 画面確認依頼送信済み）。`0x11F570` 突破有無と次 blocker を確認する。
+
+### run2 結果: 0x11F570 突破 → 0x2900c0 head 自己ループで停止（2026-12-02 18:1x-18:17）
+
+- `0x11F570` 突破を確認（missing-target 0 件・run1 では 2 件）。tick 5160〜27840 で `pc=0x2900c0` 一定（ra=`0x1cab54` 不変、`dma=1 gif=1 activeThreads=2`）。ユーザー画面確認「何も映らない」。ループ有意性無しと判断し 18:17 手动停止（state=stopped・ack済み）。
+- 原因解析（main 側通常クラッシュ調査 source との比較で確定、正典: `decisions/2026-12-02-review-giant-head-selfloop-table-reattachment.md`）: review table `[409646] = FUN_001cc430_0x1cc430; // 0x2900c0` が switch 無し head（16 bytes・末尾 `j func_2900C0`）を指し、head 末尾 dispatch → 同一 head へ循環。main 側は同一 slot が `sub_002900B0_0x2900b0`（`case 0x2900c0u` + `jr $ra` 実 body）で進行（diag127 tick5040: gif=5586 activeThreads=4）。guest 実コード 0x2900c0 は `jr $ra`（巨大 end 0x2900c7 の関数終端）、caller 0x1cab4c `jal func_2900C0`。head ループは每反復 `sw $v0,-0x7BB4($gp)`（0x2FC4BC）で record manager 領域を汚染。
+- 修正実施: `[409644..409647]`（0x2900b8/0x2900bc/0x2900c0/0x2900c4）を `FUN_001cc430_gap_0x2900b8_0x2900b8`（`0x2900b8-0x2900c7`・`case 0x2900c0u: goto label_2900c0` + `label_2900c0: jr $ra`）へ行置換。prototype 6380 行目へ注入。post-audit PASS。candidate: `scratch/r004_candidates_review_combined_grouped_loopfix1.txt`（verdict=REGISTER_BLOCK_ENTRY・source=runtime_tick_loop_analysis）。
+- 脚本修正 2 件目（恒久）: apply のシンボル regex が gap 名（`_gap_` を含む）に不一致で plan 空・prototype 0 報告 → `[0-9A-Za-z_]+` 系へ修正し prototype 1 注入を実測。
+- 段階所見: `0x11F570` 突破は Stage3 項目5の初成果（request init 実行・巨大領域执行・起動チェーン到達）。画面空白の原因は分割 body と table 不整合の系統問題の runtime 実証であり、単点修正の当面運用と table 再生成の恒久解を decisions へ分離記録。
+- build_5 起動: slug `review_combined_grouped_ninja_build_5`（heavy・pid 9864）。header 変更で generated 18 本 + unity_0 再コンパイル見込み（~56分）。sampler pid 2608。完了後 run3 で `0x2900c0` 通過確認。

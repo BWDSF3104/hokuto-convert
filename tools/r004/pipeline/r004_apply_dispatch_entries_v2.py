@@ -38,12 +38,12 @@ with cand_path.open("r", encoding="utf-8", errors="replace") as f:
 targets.sort()
 cand_set = {a for a, _ in targets}
 
-header_re = re.compile(r"^void ((?:sub_|FUN_)[0-9A-Fa-f]+_0x([0-9A-Fa-f]+))\(uint8_t\* rdram, R5900Context\* ctx, PS2Runtime \*runtime\) \{")
+header_re = re.compile(r"^void ((?:sub_|FUN_)[0-9A-Za-z_]+_0x([0-9A-Fa-f]+))\(uint8_t\* rdram, R5900Context\* ctx, PS2Runtime \*runtime\) \{")
 instr_re = re.compile(r"^\s*// 0x([0-9a-fa-f]{1,8}): ")
 switch_re = re.compile(r"^\s*switch \(ctx->pc\) \{")
 case_re = re.compile(r"case 0x([0-9a-fA-F]{1,8})u: goto label_")
 label_re = re.compile(r"^label_([0-9a-fA-F]{1,8}):")
-reg_anchor_re = re.compile(r"g_ps2RecompiledFunctionTable\[(\d+)\] = ((?:sub_|FUN_)[0-9A-Fa-f]+_0x[0-9a-fA-F]+); // (0x[0-9a-fA-F]+)")
+reg_anchor_re = re.compile(r"g_ps2RecompiledFunctionTable\[(\d+)\] = ((?:sub_|FUN_)[0-9A-Za-z_]+_0x[0-9a-fA-F]+); // (0x[0-9a-fA-F]+)")
 addr2hex = lambda a: f"{a:x}"
 
 plan = []            # (addr, verdict, partname, symbol)
@@ -162,7 +162,7 @@ for a, verdict, partname, symbol in plan:
 
 # prototype injection: planned symbols lacking a declaration in the generated-functions header.
 decl_path = _opt("--decl-header", r"scratch\vendor\PS2Recomp\ps2xRuntime\include\ps2_recompiled_functions.h")
-proto_re = re.compile(r"^void ((?:sub_|FUN_)[0-9A-Fa-f]+_0x([0-9A-Fa-f]+))\(")
+proto_re = re.compile(r"^void ((?:sub_|FUN_)[0-9A-Za-z_]+_0x([0-9A-Fa-f]+))\(")
 new_proto_lines = {}
 decl_lines = None
 if decl_path.exists():
