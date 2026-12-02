@@ -1,7 +1,7 @@
 # Ninja ジェネレータによるビルド系統の新設とベンチマーク
 
-**Status**: 進行中（項目1保全コミット済み。項目2 Ninja configure wrapper確立済み。項目3 Ninja build tree構成済み。項目4 heavy build3 exit0/exe 99,109,376 bytes、run3 exit0でtick2 terminal blocker 0x11F570確認済み。項目5 bench4 idle待ち、項目6未）
-**Next Action**: ninja_review_dev_noltcg_build4完了確認後にmetrics/log/exeを比較し、NTFY disabled dummy検証と報告 commit/pushをCommon_Operations側で進める。
+**Status**: 進行中（項目1〜4完了。項目5のベンチマークはbuild_3実績採用(11:56開始→13:57 exit:0、約2時間)。ninja_review_dev_noltcg_build4は2026-12-02 14:20のユーザー判断で停止・プロセス終了済みで失敗ではない。項目6報告未）
+**Next Action**: 修正済みwrapper経由でbuild_3の既存EXEを1回実行し等価性確認を正式完了(再ビルドしない)。build_3実績でreports/2026-12-02-ninja-build-line-report.mdを作成しcommit/pushでタスク完了。
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-ninja-build-line.md
@@ -14,6 +14,19 @@
 受領は次の形で、受領プロジェクトを --root で明示して行うこと：`task_manager --root "S:\Documents\Kilo_Commons\HokutoConvert" receive --file "2026-12-02-ninja-build-line.md"`
 報告は受領プロジェクトの reports/ へ作成し、完了後はそのプロジェクト側で commit と push まで行うこと。
 
+## 記録是正（2026-12-02 セッション移行）
+
+- `ninja_review_dev_noltcg_build4` は失敗ではない。2026-12-02 14:20 のユーザー判断で停止され、ビルドプロセスも終了済み（scratch の notify-done `stopped` 14:20:37、ログ末尾 `[2568/7148]` で確認）。再開・完了待ち扱いはしない。旧 Next Action の「項目5 bench4 idle待ち」「build4完了確認後に比較」は無効とし、下の確定方針へ置き換える。
+- 確定方針（ユーザー承認済み）:
+  1. 修正済み wrapper 経由で build_3 の既存 EXE を1回実行し、等価性確認を正式に完了させる（再ビルドはしない）。
+  2. build_3 の実績で Ninja タスクの報告を作成し、タスクを完了させる。
+  3. Stage 3 の残り項目を進め、項目5のビルドには Ninja 系統を使う。比較ゲートが想定外の落ち方をした場合は、同じ分割ソースを VS 系統で1回だけクロスチェックして原因を切り分ける。
+- run1／run2 の失敗は wrapper の EXE パス不一致のみが原因（scratch ログの launcher-error で確認）。パス修正は commit 817f363 で取り込み済み。
+- run3（exit:0）は tick=2・terminal blocker `0x11F570`・`pc=0x11f570 ra=0x120220 sp=0x1fefe40 gp=0x304070` で、VS 系統除外ビルド基準（`reports/2026-12-01-review-noltcg-exclusion-report.md`）と一致。等価性は実質 PASS。未実施は「修正済み wrapper 経由の通し実行1回」のみ。
+- ベンチマーク実績: Ninja 系統 build_3 の heavy サイクルは 11:56 開始 → 13:57 exit:0（約2時間）。VS 系統基準は 5時間04分17秒（2026-12-01 22:19:29 開始 → 2026-12-02 03:22:37 build_exit）。
+- ゾンビ状態ファイルの除去: scratch の `review_noltcg_exclusion_build.status/.meta/.pid/.watch.json`（2026-12-01 21:39 の初回試行の残骸で、本番は `_2` の方）は、bg-build-notify が timeout-running 通知を繰り返す原因になっていたため、2026-12-02 にユーザー承認のうえ除去済み（ゴミ箱）。同名の状態ファイルが存在しないのは正常。
+- `scratch/build/PS2Recomp_review_dev_noltcg_ninja` には build_3 の完成 EXE（99,109,376 bytes）と build4 の部分コンパイル成果物が混在している。削除しないこと（Ninja は増分で再開できる）。
+
 ## 背景
 
 現行の Visual Studio ジェネレータのビルドでは、生成ソース約7,000ファイルがほぼ1個のターゲットに集中し、MSBuild がソース一覧を応答ファイルにして cl.exe を1回だけ起動するため、ファイルが直列にコンパイルされている。`--parallel` はプロジェクト間並列にしか効かず、実測でも cl プロセスは常に1個だった。結果として、開発ビルド（除外ビルド）の heavy サイクルは 5時間4分17秒（2026-12-01 22:19:29 開始、build_exit 2026-12-02 03:22:37）を要した。
@@ -25,7 +38,7 @@ Ninja ジェネレータはファイル単位で cl を起動し、ジョブプ�
 - 変更前に現状態をコミットして保全すること。
 - 変更対象ファイルの差分が必要分のみで内容が正しいことを確認すること。
 - 既存の Visual Studio ジェネレータ系統・既存ビルドディレクトリ・既存プロファイルは変更も削除もしないこと。新設はすべて別枠の追加とする。
-- .114 側のジョブと FPS 系統には触れないこと。
+- .114 側のジョブと FPS 調査は担当が別にいる。その作業の投入・変更は担当側の領分として扱い、こちらから行わないこと（状態の読み取り確認まで禁じる趣旨ではない）。
 - 構成（フラグ・定義）を現行開発ビルドと一致させられない場合は、フラグを黙って変えず、その旨を記録して止まること。
 
 ## 項目

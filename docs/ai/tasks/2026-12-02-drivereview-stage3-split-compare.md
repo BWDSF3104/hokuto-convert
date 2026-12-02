@@ -1,7 +1,7 @@
 # DriveReview Stage 3 の立て直し：Ghidra境界の分割再生成と main 側との比較ゲート
 
-**Status**: 進行中
-**Next Action**: Ninja等価性確認とベンチマーク後にcombined groupedをReview vendorへ適用して項目5をNinja系統で進める。
+**Status**: 進行中（項目1保全コミット済み(a8c2ca7)。項目2〜3完了(commit e7975ce)。項目4 grouping完了、combined grouped準備済み(scratch/recomp_ghidra_map_out_review_split_combined_giant_gaps_grouped・17グループ)。項目5〜6未）
+**Next Action**: combined groupedをReview vendorへ適用し項目5をNinja系統ビルド＋main側diag127(vblank 30700)との比較ゲートで進める。比較ゲートが想定外の落ち方をした場合は同じ分割ソースをVS系統で1回だけクロスチェックして原因を切り分ける。その後項目6報告。
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-drivereview-stage3-split-compare.md
@@ -13,6 +13,13 @@
 
 受領は次の形で、受領プロジェクトを --root で明示して行うこと：`task_manager --root "S:\Documents\Kilo_Commons\HokutoConvert" receive --file "2026-12-02-drivereview-stage3-split-compare.md"`
 報告は受領プロジェクトの reports/ へ作成し、完了後はそのプロジェクト側で commit と push まで行うこと。
+
+## 記録是正・確定方針（2026-12-02 セッション移行）
+
+- 項目5のビルドには Ninja 系統を使う（`scratch/build/PS2Recomp_review_dev_noltcg_ninja`）。比較ゲートが想定外の落ち方をした場合は、同じ分割ソースを VS 系統で1回だけクロスチェックして原因を切り分ける。
+- Ninja 側の `ninja_review_dev_noltcg_build4` は 2026-12-02 14:20 のユーザー判断で停止された（失敗ではない・再開しない）。Ninja 系統のベンチマーク実績は build_3（exit:0・約2時間）を用いる。詳細は `docs/ai/tasks/2026-12-02-ninja-build-line.md` §「記録是正（2026-12-02 セッション移行）」。
+- VS 系統除外ビルドのゾンビ状態ファイル（`review_noltcg_exclusion_build` の無印・2026-12-01 21:39 初回試行の残骸。本番は `_2`）はユーザー承認のうえ除去済み。同名の状態ファイルが存在しないのは正常。
+- `scratch/build/PS2Recomp_review_dev_noltcg_ninja` は build_3 の完成 EXE と build4 の部分コンパイル成果物が混在。削除しない（Ninja は増分で再開できる）。
 
 ## 背景と根拠資料
 
@@ -27,7 +34,7 @@ DriveReview（R004 外部レビュー計画）の進捗を第三者解析で棚�
 
 - 変更前に現状態をコミットして保全すること。
 - 変更対象ファイルの差分が必要分のみで内容が正しいことを確認すること。
-- .114 側のジョブと FPS 系統には触れないこと。開発ビルドの結果を FPS 比較・性能評価に使わないこと。
+- .114 側のジョブと FPS 調査は担当が別にいる。その作業の投入・変更は担当側の領分として扱い、こちらから行わないこと（状態の読み取り確認まで禁じる趣旨ではない）。開発ビルドの結果を FPS 比較・性能評価に使わないことは維持する。
 - 用語は `docs/ai/decisions/2026-12-01-drive-review-terminology.md` の呼称分離（DriveReview と GhidraRebuild）に従うこと。
 
 ## 項目
