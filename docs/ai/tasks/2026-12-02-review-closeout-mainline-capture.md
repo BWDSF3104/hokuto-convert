@@ -1,7 +1,7 @@
 # リモートタスク: review 系統の閉鎖記録とメイン側クラッシュ調査への採取移植
 
-**Status**: 進行中(項目1-4完了。項目5: 採取A/B完了・env軸実測でfull envは0x1fe6c0通過・baseline run実行中・frame.png実装objコンパイル検証済み
-**Next Action**: baseline終端(0x1fb510@30700)判定→frame.png link増分ビルド→full env採取run(frame.png確認)→0x1fb510単点適用→検証→項目7→項目8→報告2本
+**Status**: 進行中(項目1-4完了。項目5:ベースライン再現確定=full env終端 vblank30700/0x1fb510・elapsed35分31秒。frame.png link増分ビルド実行中
+**Next Action**: 増分ビルド完了→full env採取run(終端ダンプ+frame.png確認)→0x1fb510単点適用→検証→項目7→項目8→報告2本
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-review-closeout-mainline-capture.md
@@ -110,3 +110,11 @@ review 側 runtime コピーに実装済みの採取一式（R013）を、メイ
 - ベースライン未達（diag128: 0x1fb510・vblank30700 に未到達）。切り分け3軸: (1) Ninja 系統 (2) 採取装置移植 (3) env ゲート差。確定済みの env 差: 採取A は candidate runner 正典5変数のうち `PS2X_SCHED_DETERMINISTIC=1`・`PS2X_GUEST_HEAP_GUARD=0` を欠く（diag 系 run は設定済み）。→ `docs/ai/tmp/main_run_baseline.ps1` を正典5変数に修正、`main_run_capture_fullenv.ps1` 新規（採取+full env・DIAG_STOP なし）。
 - 実行計画（local 直列・1本ずつ）: 採取B（partial env 2本目・決定性比較中・01:19 起動）→ baseline full env（DIAG_STOP+STATE_HASH・0x1fb510@30700 再現可否）→ 採取C full env（正しい env での真の止点特定）→ 項目6 正体特定（0x1fe6c0 と 0x1fb510 は同一 stub 関数 sub_001FAFF0 の jump-in 欠落系統）。修正（例: 0x1fe6c0 の table 1 行追加）は単点変更案として報告へ。
 - fps_ninja_gate_1 未送信確定: 送信経路の実測失敗（`background_build_remote.ps1` が Invoke-Sync の robocopy で SMB 認証失敗・ssh start 前終了）。remote 側アカウント無変更・ローカル資格情報破損（KI-20261202-21）。到達確認手順（dispatch.log・job フォルダ・.status）を遵守し「送信済み」とは記録しない。資格情報修復後に再送。
+
+## 項目5-6 検証実測（2026-12-03 未明・続き）
+
+- **ベースライン再現 確定**: `main_baseline_run_1`（正典 env 5 変数・DIAG_STOP 込み・通常経路 run）elapsed **35分31秒・exit:0**・ログ 1,029,530 bytes。終端 **vblank=30700・0x1fb510**（`IndirectCall JALR source=0x280dcc target=0x1fb510` → `DirectJump target=0x1fb510` self-jump spin・ra=0x280dd4・`Game thread returned. PC=0x1fb510`・`[r004:diag] scheduler-collect-complete reports=1 last_pc=0x1fb510`）。`missing-target` は 3 行のみ（全て 0x1fb510 系統）、**0x1fe6c0 は unresolved として 1 回も出ない** → 3軸切り分けの env ゲート差が diag128 終端との差の原因（Ninja 系統・採取装置移植は非関与）。
+- 終端の heap 余裕（同 run `[r010:heap-callback-summary]`）: heapEnd=0x1fcb180・heapLimit=0x2000000・callbackTop=0x1fd8000・minGap=0x10e80・worstGap=0xce80・allocCount=3・**allocFailCount=0**・guardHits=0 → 終端は heap/callback 不足ではない。
+- **frame.png 実装のビルド検証**: obj コンパイル（`docs/ai/tmp/ninja_obj_compile.ps1`・実行中 runner を触らない）→ link 増分ビルド `main_build_framepng_1_build` elapsed **23秒・exit:0**（`ps2_runtime.lib` / `ps2EntryRunner.exe` の 2 ステップのみ・warning C4819 のみでエラーなし）。成果物 `scratch/build/PS2Recomp_main_dev_noltcg_ninja/ps2xRuntime/ps2EntryRunner.exe` 56,746,496 bytes @ 2026-12-03 02:23:42。二回目 `main_framepng_build_1` は `ninja: no work to do`・exit:0（5秒・差分なしの確認）。経路はいずれも通常ビルド（`background_build.ps1`）。
+- **終端採取 run（frame.png 含む）起動**: `main_capture_fullenv_1_run`（02:29 起動・`docs/ai/tmp/main_run_capture_fullenv.ps1`・正典 env のうち DIAG_STOP なし＋`PS2X_STATE_HASH=100`＋採取装置・ダンプ先 `scratch/r013_stall_dump_main_fullenv`）。ntfy Priority 3 送信済み（DESKTOP-2FQON5Q）。
+- 次の単点適用候補の準備: `scratch/r004_candidates_jumpin_1fb510.txt`（full env ベースラインの runtime 証拠・hits=2）と既存 `scratch/r004_candidates_diag128_fast_1fb5f0.txt`（confirmed_by_runtime_target=True）。audit は `NOT_REGISTERED 0x1fb510` の 1 件のみ（期待通り）。`r004_apply_dispatch_entries_v2.py` dry-run: `[gen] part_008 +2 edits / [reg] planned new table lines = 1`（part_000..016 の該当なし SKIP のみ）。**適用は終端採取 run 完了後（exe ロック解除後）に 1 件だけ**実施する。
