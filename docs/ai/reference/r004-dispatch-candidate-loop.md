@@ -514,3 +514,11 @@ ledger（applied set）の取り扱い（2026-11-29 実測で確定）:
   - Review vendor 側では `FUN_001cc430_0x1cc430.cpp` 内へ `case 0x1fb5f0u: goto label_1fb5f0;` と `label_1fb5f0` が生成済み。register でも `g_ps2RecompiledFunctionTable[257402] = FUN_001cc430_0x1cc430; // 0x1fb5f0` が存在する。
   - これは Review runner 実行前の静的確認であり、runtime 成功の証拠ではない。Review runner が完成して screen observation / fast diag を行うまで `0x1fb5f0` の runtime 解消は未確定として扱う。
 - wakeup insurance: `wku_22f671c10001xK94NDVwidGUuw` @ `2026-12-01T02:50:16.265Z` で Review build 完了・停滞・失敗を確認する。build 実行中は runner 起動や vendor/build tree 変更を行わない。
+
+## Review candidate loop 運用（2026-12-02 恒久化）
+
+- review vendor（`scratch/vendor_review`、`FUN_` 命名）への candidate apply は `r004_apply_dispatch_entries_v2.py` へ `--gen-dir` / `--register` / `--decl-header` を必ず明示する。既定は main vendor（`sub_` 命名）を指し、未指定だと main header へ `FUN_` prototype が混入する（2026-12-02 に 1 件混入・即削除。main vendor ツリーへ review 名を混入させない）。
+- 同脚本の table 挿入は 2026-12-02 修正で slot 順の直前 line アンカー（`GeneratedFunctionTableInitializer` constructor 内）。旧実装の EOF アンカー挿入は constructor 外に落ちて compile 失敗（build_3: C4430 / C2369 / C2065）。prototype 注入（`--decl-header`）と dry 表示 `planned new prototypes` を併せて追加済み。冪等: 既存 `(symbol, addr)` は再挿入しない。
+- `audit_register_symbols.py` も review ツリーでは `--generated-dir` / `--register` を明示する（既定 main 参照だと review candidate に対し誤 FAIL）。apply 前 audit は NOT_REGISTERED を報告して当然で、正式ゲートは post-apply audit の `verdict=PASS`。
+- review 側 `ps2_recompiled_functions.h` は prototype 6842 本で `FUN_0011f570_0x11f570` が欠落していた（元生成 table にも `[32090]` 相当が無く、review runner の `0x11F570` 停止と一致）。apply の prototype 注入がこの種の欠落を自動補う。
+- 完了判定は通知の exit 行だけでなくログ末尾（`error` / `ninja: build stopped` / `command failed`）と成果物 mtime/size の併用（`known-issues/KI-20261202-19` 誤報告 2 件実測: build_1 link 失敗・build_3 compile 失敗）。

@@ -1,7 +1,7 @@
 # DriveReview Stage 3 の立て直し：Ghidra境界の分割再生成と main 側との比較ゲート
 
-**Status**: 進行中（項目5: run1はbuild_3時代と同じ0x11f570 missing-targetで停止したが巨大領域執行を確認。candidate 0x11f570登録apply・post-audit PASS。build_3実行中(pid 15408・unity再コンパイル+link)。apply脚本をreviewツリー対応(--gen-dir/--register・FUN_名)に恒久修正）
-**Next Action**: build_3完了確認(ログ末尾LNK無+EXE mtime/size)→review_combined_grouped_ninja_run2実行→0x11F570突破確認→次blockerのharvest/evidence/applyを1候補ずつreview candidate loopで0x1fb5f0到達まで反復→diag127比較ゲート→項目6報告
+**Status**: 進行中（項目5: run1の0x11f570候補登録済み。build_3はapply脚本のEOF挿入欠陥でcompile失敗、脚本恒久修正(slot順アンカー+prototype注入)と手動修復完了、main header混入は掃除済み。build_4実行中(pid 16804)）
+**Next Action**: build_4完了確認(ログ末尾+EXE mtime/size)→review_combined_grouped_ninja_run2実行→0x11F570突破確認→次blockerのharvest/evidence/apply(applyは--gen-dir/--register/--decl-header明示)を1候補ずつreview candidate loopで0x1fb5f0到達まで反復→diag127比較ゲート→項目6報告
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-drivereview-stage3-split-compare.md
@@ -128,3 +128,14 @@ HokutoConvert の現状態を、対象を明示してステージしたコミッ
 
 - slug `review_combined_grouped_ninja_build_3`（heavy・pid 15408・16:4x 起動）。`register_functions.cpp` 変更の反映は unity_0 再コンパイル＋link のみ（head body 変更なし）。sampler pid 4076 → `scratch/review_combined_grouped_ninja_build_3_metrics.csv`。
 - 次 run: `review_combined_grouped_ninja_run2` → `0x11F570` 突破確認 → 次の blocker の harvest / evidence / apply を 1 候補ずつ繰り返す（review candidate loop）。`0x1fb5f0` 到達まで同ループ。
+
+### build_3 失敗と apply 脚本欠陥（2026-12-02 16:47）
+
+- `review_combined_grouped_ninja_build_3` は失敗（elapsed 4分01秒・`ninja: build stopped`・wrapper exit 1）。notify はまた `exit:0` を報告（KI-20261202-19 再発 2 件目）。実エラーは unity_0 コンパイル: `register_functions.cpp(234447)` の C4430（型指定子無し）/ C2369（`g_ps2RecompiledFunctionTable` 再定義・添字違い）/ C2065（`FUN_0011f570_0x11f570` 未定義）。
+- 欠陥1: apply 脚本の register 行アンカーは「同一シンボルの既存 line」が無ければ EOF（`len(reg_lines)-1`）に挿入した。`register_functions.cpp` の代入文群は `namespace { struct GeneratedFunctionTableInitializer { GeneratedFunctionTableInitializer() {...} }; ... }` の中にあり（10 行目に配列定義、234443-234446 で閉じる）、EOF 挿入はブロック外 → compile 失敗。候補シンボルは table 未登録（= 登録目的そのもの）なので必ず EOF アンカーになっていた。
+- 欠陥2: review 側 `ps2_recompiled_functions.h` の prototype は 6842 本で `FUN_0011f570_0x11f570` が欠落していた（元生成が table 入口を持たなかった関数と一致）。宣言なしの table 参照は C2065。
+- 恒久修正（`tools/r004/pipeline/r004_apply_dispatch_entries_v2.py`）: (1) table 挿入を slot 順の直前 line アンカーへ変更（initializer 内・index 順が保証され EOF 挿入がなくなる）。(2) `--decl-header`（既定 main vendor 側 include）による prototype 自動注入と dry 表示 `planned new prototypes` を追加。review ツリーでは `--gen-dir / --register / --decl-header` を必ず明示する。
+- 手動修復（scratch・git 外）: `register_functions.cpp` の `[32086]` 行直後へ `[32090] = FUN_0011f570_0x11f570; // 0x11f570` を挿入、EOF の誤挿入行を削除。review 側 header へ prototype 1 本追加（`FUN_0011f540` の直後）。
+- 混入と掃除: 修正 apply の検証実行で `--decl-header` 未指定だったため main vendor header（`scratch/vendor/PS2Recomp/ps2xRuntime/include/ps2_recompiled_functions.h:505`）に prototype 1 行が注入された。即削除（main header は sub_ 系 5583 prototype のみへ復旧）。main vendor ソースツリーへの review 名混入は禁止事項として今後の運用に反映。
+- 再検証: 同一 candidate での apply 再実行は `0 generated edits / 0 register lines`（table 冪等確認）、post-audit `verdict=PASS total_problems=0`、`[32090]` count 1。
+- build_4 起動: slug `review_combined_grouped_ninja_build_4`（heavy・pid 16804・16:5x）。sampler pid 5140 → `scratch/review_combined_grouped_ninja_build_4_metrics.csv`。unity_0 再コンパイル＋link のみ。

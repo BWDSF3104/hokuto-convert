@@ -130,37 +130,57 @@ for part in sorted(gen_dir.glob("ps2_recompiled_functions_part_*.cpp")):
             edits.append((sw + 1, f"        case 0x{a:x}u: goto label_{hex_a};\n"))
         plan.append((a, verdict, part.name, symbol))
 
-# register insertions
+# register insertions (slot-ordered inside the initializer block)
 reg_text = reg_path.read_text(encoding="utf-8", errors="replace")
 reg_lines = reg_text.splitlines(keepends=True)
 reg_existing = set()
-symbol_anchor_idx = {}
+slot_anchor = []
 for i, line in enumerate(reg_lines):
     m = reg_anchor_re.search(line)
     if not m:
         continue
-    sym = m.group(2)
-    addr = int(m.group(3), 16)
-    reg_existing.add((sym, addr))
-    if sym not in symbol_anchor_idx or addr < int(reg_anchor_re.search(reg_lines[symbol_anchor_idx[sym]]).group(3), 16):
-        symbol_anchor_idx[sym] = i
+    reg_existing.add((m.group(2), int(m.group(3), 16)))
+    slot_anchor.append((int(m.group(1)), i))
+slot_anchor.sort()
 
-by_symbol = {}
-for a, verdict, partname, symbol in plan:
-    by_symbol.setdefault(symbol, []).append(a)
+def last_before(pairs, key):
+    idx = None
+    for k, i in pairs:
+        if k < key:
+            idx = i
+        else:
+            break
+    return idx if idx is not None else (pairs[0][1] if pairs else 0)
 
 new_reg_lines = {}
-for symbol, addrs in by_symbol.items():
-    anchor = symbol_anchor_idx.get(symbol)
-    for a in addrs:
-        if (symbol, a) in reg_existing:
+for a, verdict, partname, symbol in plan:
+    if (symbol, a) in reg_existing:
+        continue
+    slot = (a - BASE) // 4
+    new_reg_lines.setdefault(last_before(slot_anchor, slot), []).append(
+        f"        g_ps2RecompiledFunctionTable[{slot}] = {symbol}; // 0x{a:x}\n")
+
+# prototype injection: planned symbols lacking a declaration in the generated-functions header.
+decl_path = _opt("--decl-header", r"scratch\vendor\PS2Recomp\ps2xRuntime\include\ps2_recompiled_functions.h")
+proto_re = re.compile(r"^void ((?:sub_|FUN_)[0-9A-Fa-f]+_0x([0-9A-Fa-f]+))\(")
+new_proto_lines = {}
+decl_lines = None
+if decl_path.exists():
+    decl_lines = decl_path.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
+    decl_syms = set()
+    proto_anchor = []
+    for i, line in enumerate(decl_lines):
+        m = proto_re.match(line)
+        if m:
+            decl_syms.add(m.group(1))
+            proto_anchor.append((int(m.group(2), 16), i))
+    proto_anchor.sort()
+    for symbol in {s for *_, s in plan}:
+        if symbol in decl_syms:
             continue
-        slot = (a - BASE) // 4
-        new_text = f"        g_ps2RecompiledFunctionTable[{slot}] = {symbol}; // 0x{a:x}\n"
-        if anchor is None:
-            new_reg_lines.setdefault(len(reg_lines) - 1, []).append(new_text)
-        else:
-            new_reg_lines.setdefault(anchor, []).append(new_text)
+        addr = int(symbol.rsplit("_0x", 1)[1], 16)
+        new_proto_lines.setdefault(last_before(proto_anchor, addr), []).append(
+            f"void {symbol}(uint8_t* rdram, R5900Context* ctx, PS2Runtime *runtime);\n")
 
 print(f"candidates_applied={len(plan)} candidates_skipped={len(skipped)}")
 for a, verdict, partname, why in skipped:
@@ -171,6 +191,7 @@ if not apply:
     for part, edits in file_edits.items():
         print(f"[gen] {part.name}: +{len(edits)} edits")
     print(f"[reg] planned new table lines = {sum(len(v) for v in new_reg_lines.values())}")
+    print(f"[decl] planned new prototypes = {sum(len(v) for v in new_proto_lines.values())}")
     raise SystemExit(0)
 
 for part, edits in file_edits.items():
@@ -186,4 +207,12 @@ for idx in sorted(new_reg_lines, reverse=True):
         lines.insert(idx + 1, ins)
 reg_path.write_text("".join(lines), encoding="utf-8")
 
-print(f"APPLIED: {sum(len(e) for e in file_edits.values())} generated edits, {sum(len(v) for v in new_reg_lines.values())} register lines")
+protos_added = 0
+if new_proto_lines and decl_lines is not None:
+    for idx in sorted(new_proto_lines, reverse=True):
+        for ins in reversed(new_proto_lines[idx]):
+            decl_lines.insert(idx + 1, ins)
+    decl_path.write_text("".join(decl_lines), encoding="utf-8")
+    protos_added = sum(len(v) for v in new_proto_lines.values())
+
+print(f"APPLIED: {sum(len(e) for e in file_edits.values())} generated edits, {sum(len(v) for v in new_reg_lines.values())} register lines, {protos_added} prototypes")

@@ -28,6 +28,10 @@
 - `S:\Documents\Kilo_Commons\HokutoConvert\scratch\review_combined_grouped_ninja_build_1_metrics.csv`（末尾サンプル cl 0 / link 0）
 - `S:\Documents\Kilo_Commons\HokutoConvert\scratch\review_combined_grouped_ninja_build_1.status`
 
+## 再発
+
+- `review_combined_grouped_ninja_build_3`（12-02 16:47・elapsed 4分1秒）も unity_0 コンパイル失敗（C4430 / C2369 / C2065・`ninja: build stopped`・wrapper exit 1）に対し notify `state=exit:0` / log `build_exit=0` で報告された。誤報告は 2 件目。
+
 ## 関連
 
 - `docs/ai/tasks/2026-12-02-drivereview-stage3-split-compare.md` 項目5 進捗記録
