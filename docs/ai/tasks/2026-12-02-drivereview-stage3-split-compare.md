@@ -1,6 +1,7 @@
 # DriveReview Stage 3 の立て直し：Ghidra境界の分割再生成と main 側との比較ゲート
 
-**Status**: 進行中
+**Status**: 進行中（項目1保全コミット、項目2状態是正、項目3harvest/audit FUN対応と0x11F570確定済み。項目4分割CSV作成済み、巨大gap再コンパイル生成中。項目5実際のビルドは未着手）
+**Next Action**: review_giant_gap_recompile_1完了を確認し、grouping適用まで実施。非LTCG開発ビルドは開始しない。
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-drivereview-stage3-split-compare.md
