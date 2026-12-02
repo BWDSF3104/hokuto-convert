@@ -1,7 +1,7 @@
 # DriveReview Stage 3 の立て直し：Ghidra境界の分割再生成と main 側との比較ゲート
 
-**Status**: 進行中(項目5: 方針転換。review table 再生成実施(r004_regen_dispatch_table_from_bodies.py・changed 196,513・head 196,500→split/gap・prototype+2,986)。単点修正3件は維持確認。検証1回のみのゲート待ち)
-**Next Action**: build_8(-AutoRunCommand で採取 run 自動起動)→検証 run 1回の 到達vblank/dma-gif-gsw/止点 を現状(vblank214・0x27e7f8・描画なし)と比較報告→ユーザーが継続可否判定(次の壁の追跡はしない)
+**Status**: 進行中(項目5: 検証1回完了。build_8 58分11秒 exit:0 / run7_regen1 stall vblank=2523・止点0x10cac0 kernel polling・描画なし・request init未実行。単点修正3件は維持)
+**Next Action**: ユーザーの継続可否判定待ち(指示により次の壁の追跡はしない)
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-drivereview-stage3-split-compare.md
@@ -211,3 +211,20 @@ HokutoConvert の現状態を、対象を明示してステージしたコミッ
 - 単点修正の取り込み確認（dry key slot + apply 後 rg 実測）: `[32090]//0x11f570`・`[409646]//0x2900c0`(gap)・`[391676]//0x27e7f8`(split) はいずれも再生成後も同じ向き先（失われていない）。`[391670..391674]//0x27e7e0/e8/f0` は head→`FUN_0027e7d0` へ解消、`[409634/409635]//0x290090/94` は head→`FUN_00290090` へ解消（run1 trace で head 経由だった内部 pc）。
 - 脚本修正 1 件: 検証用 ROW_RE に `re.MULTILINE` 不足で apply 後 `rows_after=0` 表示（実データは無傷: rg 実測 234,430 行 = 234,429 代入 + 定義 1）。修正後の dry 再実行で changed_rows=0（冪等）確認・py_compile OK。
 - 検証投入: build_8（heavy `-AutoRunCommand`=採取 run `r013_run_capture.ps1 -DumpDir scratch/r013_stall_dump_regen1`・`-AutoRunName=review_combined_grouped_ninja_run7_regen1`）でビルド成功直後に採取 run 自動起動（Strata 復帰待ちしない）。
+
+### 検証 1 回完了・比較（build_8 + run7_regen1・2026-12-02 21:29-21:30）
+
+- build_8: `exit:0` / 58分11秒 / 22 ステップ完走（prototype +2,986 で generated 18 本 + unity 全再コンパイル）。ログ末尾に `LNK` / `ninja: build stopped` / `command failed` 無し。EXE 70,744,064 bytes @ 21:29:01（build_6 比 +572,928）。`auto_run slug=review_combined_grouped_ninja_run7_regen1 ... started pid=18524` @21:29:09 — 採取 run が Strata 復帰（21:30:17）前に自動起動する設計どおり動作を実測。
+- run7_regen1: `exit:0` / 53秒 / `[r013:capture] reason=stall vblank=2523 elapsed_s=42.05`（dump 9 件 `scratch/r013_stall_dump_regen1`）。missing-target 0 行・`callback-stack` 0 行・`GsCallback` 0 行・旧止点（0x11f570/0x27e7f8/0x2900c0）の痕跡 0 行。
+- 比較（再生成前 = run4_perf/capture a・214 vblank 段階 → 再生成後 = run7_regen1）:
+  | 項目 | 再生成前 | 再生成後 |
+  |---|---|---|
+  | 到達 vblank | 214（42 秒） | **2523**（42 秒・vblank 進行 ~60/s） |
+  | 描画 | なし（dma=1 gif=1 gsw=0 vif=0 で不動） | **なし**（dma=0 gif=0 gsw=0 vif=0 全期間） |
+  | 止点 | 0x27e7f8↔0x2900c0 head 循環 | **0x10cac0 / 0x10ca98**（main 側 `sub_0010CAC0_0x10cac0`(0x10cac0-0x10cb00)・`sub_0010CA88`(0x10ca88-0x10cac0) の `lw $v0,0($a0)` フラグ読取り loop・ra=0x0・sp=0x1fdfff0・thread1 のみ） |
+  | request init | 実行済み（allocator 3088d4/d8=0x1700000・head 痕跡 0x2FC4BC=1） | **未実行**（gp_watch 全 0・sbrk cursor 0x39b100=ELF 静的値・dlmalloc top 0x2c81d8=初期値・0x2FC4BC=0） |
+  | GsCallback | 毎 vblank 実行（seq 253-258） | 0 件 |
+  | activeThreads | 4（sem 4/9/14 で 3 thread 待機） | 1（semaphore 残 2・library threads 消滅） |
+- 単点修正 3 件（0x11f570 登録・0x2900c0 gap・0x27e7f8 split）は再生成に取り込まれ維持（失われた修正なし）。
+- 解釈（確度明示・指示により次の壁の追跡はしない）: 旧 head fan-in 循環は消滅。ただし vblank 進行は scheduler 時間の進行で、game 進行証拠（DMA/GIF/GS 書込・heap 確保・request init）は再生成前より减少し、boot は request init より手前の kernel フラグ待機 loop（0x10cac0）で停止。改善と退行が混在する結果。
+- 状態: 検証 1 回まで実施完了。継続可否はユーザー判定待ち（次の壁の追跡・修正は未実施）。
