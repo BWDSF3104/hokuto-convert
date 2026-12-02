@@ -1,7 +1,7 @@
 # DriveReview Stage 3 の立て直し：Ghidra境界の分割再生成と main 側との比較ゲート
 
-**Status**: 進行中（項目5: run2で0x11F570突破確認。0x2900c0 head自己ループ原因確定(main側比較でdecisions化)。gap_0x2900b8へのtable再付着+prototype注入+audit PASS。build_5実行中(pid 9864)）
-**Next Action**: build_5完了確認(ログ末尾+EXE mtime/size)→review_combined_grouped_ninja_run3実行→0x2900c0通過と次blocker/ループ確認(pc一定+missing-target 0件の検出手順適用)→1件ずつ再付着で0x1fb5f0到達→diag127比較ゲート→項目6報告
+**Status**: 進行中(項目5: R013採取装置を review側 ps2_runtime.cpp に実装済み。run4_perf実測: main loop 0x27e7f8↔0x2900c0 で gsw/vif/dma/gif 不動・vblank/GsCallbackは進行。run4_perfは手动停止・EXEロック解除済)
+**Next Action**: build_6起動(R013装置コンパイル・増分実測時間記録)→完了確認→PS2X_R013_STALL_DUMP=1 で採取2回→ダンプdiff→0x27e7f8正体特定→TARGET_VBLANK高速フォワード検証→報告
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-drivereview-stage3-split-compare.md
@@ -160,3 +160,25 @@ HokutoConvert の現状態を、対象を明示してステージしたコミッ
 - `review_combined_grouped_ninja_build_5`: `exit:0` / elapsed 56分台。ログ検証済み: 22 ステップ完走（`[21/22] Linking`）、`error` マッチは `strata_stop` の空 `error=` 1 行のみ、`LNK` / `ninja: build stopped` / `command failed` 0 行。EXE 70,154,752 bytes @ 19:23:54（build_4 と同一サイズ = table 参照差し替え・prototype 追加はサイズ差になりにくい変更）。
 - 再コンパイル範囲: header prototype 1 行追加で unity_0 + generated 18 本が全て再コンパイル（build_4 と同型・56分）。
 - run3 起動: `review_combined_grouped_ninja_run3`（pid 14004・wrapper `-Mode run`）。ntfy 画面確認依頼送信済み。確認項目: `0x2900c0` 通過、`[run:tick]` pc 一定（ループ検出）有無、missing-target 候補、画面変化。
+
+### run3 結果（0x2900c0 通過確認 → 次止点 0x27e7f8）
+
+- `[run:tick]` は `pc=0x2900c0 ↔ 0x27e7f8` の振動（ra=`0x27e7f8` 一定・`activeThreads=4`・tick 9120 まで進行・missing-target 0 件）。gap 化した `0x2900c0`（`jr $ra`）が実行され復帰先 `0x27e7f8` へ戻る循環。run2 の activeThreads=2 から進行している。
+- 次止点 `0x27e7f8` の table 参照は `[391676] = FUN_001cc430_0x1cc430; // 0x27e7f8`（head 参照のまま。main 側同一 slot は `sub_0027E7D0_0x27e7d0`）。guest 断片: `// 0x27e7f4: 0x240403e8 addiu $a0, 0x3E8 (Delay Slot)`（part_013:97430・0x27e7f0 の jal 相当）。`dma=1 gif=1` のまま変化なし。
+- run3 は tick 27840 手前で手动停止 + ack。原因解析は R013 採取装置（下記）で実測するまで head 参照循環と実待機の切り分けを確定扱いしない。
+
+### R013 run 採取装置（ユーザー決定 2026-12-02・実装ゲート通過）
+
+- 決定正典: `docs/ai/decisions/2026-12-02-review-runtime-stall-capture-device.md`（perf 計測・停滞検出+full state dump・2 回比較・0x27e7f8 正体特定・target vblank 高速フォワードの 5 手順。変更は review コピー `scratch/vendor_review/PS2Recomp/ps2xRuntime` のみ・`ps2_runtime.cpp` 実装）。
+
+### run4_perf 計測（R013 手順1・2026-12-02 19:45-19:56）
+
+- 起動: `docs/ai/tmp/r013_run_perf.ps1` 経由（`PS2X_PERF_LOG=1`）。`background_build.ps1` の `-Command` 内直接 `$env:` 代入は引用崩壊で 2 回失敗（`launcher-error: 用語 '=1'`）→ スクラッチスクリプト化で解決（gitignore 対象）。
+- ループ進入は `tick=120`（壁時計 ~2 秒・vblank 到達前）: `pc=0x27e7f8/0x2900c0` 振動・ra=`0x27e7f8`・sp=`0x1feff70`・activeThreads=4・`dma=1 gif=1 gsw=0 vif=0` が tick 1800+ まで固定。`dispfb1=0x1400`（main diag127 tick5040 は `0x80000001400`）。
+- vblank は進行し続けている: `[callback-stack:*] GsCallback seq=253-258 pc=0x297fe0 ra=0x0 sp=0x1fdfff0 a0=vblank 数(0xdb-0xe0)`。perf: `vsync 230→424`・`guest_vps=4.6-7.4`（host_fps 60）・`black_frames=23-37`/5s・`last_black(tick=<vsync> dispfbp=0x0 srcfbp=0x0)`・audio_rate 3685-5938・underruns +9-14/窓。
+- 解釈（確度明示）: グローバル停止ではない（vblank callback 0x297fe0 は毎 vblank 実行）。EE main thread の 0x27e7f8↔0x2900c0 循環内で DMA/GIF/GS 書込/VIF 書込が 1 回も増加せず（gsw=0・vif=0・dispfbp=0x0）、表示リストが一度も提出されない = 画面全面 black（ユーザー確認と一致）。R013 の停滞判定（DMA/GIF/GS/VIF の 4 カウンタ、vblank は ring 記録のみ）はこの実測と整合。
+- 監視異常（KI-20261202-19 系の運用注意）: `background_build.ps1 stop` が `state=not-running pid=` と報告して actual kill せず、`ack` は ledger 消失（neither .meta nor .status exists）。notify は `state: lost` / elapsed 1分24秒 だったが pid 18876（wrapper pwsh）と 17952（ps2EntryRunner.exe）は生存し log 書込み継続中だった。`Get-CimInstance Win32_Process` で command line を確認後 `Stop-Process`（17952→18876 順）で手动停止、残プロセス 0・log 停止（239,385 bytes @ 19:56:07）を確認。通知受信済みなので ack 不要。EXE ロック解除 → build_6 投入可。
+
+### build_6 予定（R013 装置のコンパイル）
+
+- 変更対象: `scratch/vendor_review/PS2Recomp/ps2xRuntime/src/lib/ps2_runtime.cpp` のみ（R013 装置。変更箇所一覧は decisions）。generated 18 本は無変更 → 再コンパイルは ps2xRuntime 側 + link 中心（header 変更時の ~56 分より短い見込み）。実行環境のみ変更した増分ビルドの実測時間を記録する。
