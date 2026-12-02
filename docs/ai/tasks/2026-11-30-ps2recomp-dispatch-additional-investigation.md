@@ -1,7 +1,7 @@
 # PS2Recomp dispatch 改善の追加調査
 
-**Status**: 進行中（diag122完了（vblank30500）、candidate 0x2403d0 apply PASS、diag123 fast run実行中）
-**Next Action**: diag123 terminal blockerとbatch解消率確認。remote vendor_fps FPS解析は別系統。
+**Status**: 進行中（diag117〜diag127完了、diag127でcandidate loop飽和判定済み。0x1fb5f0解析後の単体検証run diag128実行中）
+**Next Action**: diag128 terminal blockerとsplit再生成結果を確認し、共通PC解決機構/全実行領域網羅生成への移行要否を評価。
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-additional-investigation.md

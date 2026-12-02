@@ -1,8 +1,8 @@
 # 調査フェーズ R001〜R010 実施と実装方式選定
 
-**Status**: 進行中（diag122完了（vblank30500）、candidate 0x2403d0 apply PASS、diag123 fast run実行中、remote vendor_fps run完了 demo host_avg 13.7）
+**Status**: 進行中（diag117〜diag127完了、diag127でcandidate loop飽和判定済み。0x1fb5f0は飽和判定で機械的登録禁止だが解析後の単体検証run diag128実行中。DriveReview Stage3 split-compare受領）
 **Date**: 2026-11-26
-**Next Action**: diag123 fast runで次 terminal blocker回収。remote vendor_fps visual safety gate確認。Ghidra recompile隔離評価は次工程。
+**Next Action**: diag128 run結果確認。DriveReview Stage3ではharvest/audit FUN対応、Ghidra境界分割再生成、非LTCG比較ゲート、報告まで実施。
 
 ## 意図 / 背景
 

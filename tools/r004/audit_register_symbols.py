@@ -9,13 +9,13 @@ REG_DEFAULT = MAIN / r"scratch\vendor\PS2Recomp\ps2xRuntime\src\runner\register_
 BASE = 0x100008
 
 range_re = re.compile(r"// Address:\s*(0x[0-9a-fA-F]+)\s*-\s*(0x[0-9a-fA-F]+)")
-function_re = re.compile(r"// Function:\s*(sub_[0-9A-Fa-f]+)")
-header_re = re.compile(r"^void sub_([0-9A-Fa-f]+)_0x([0-9a-fA-F]+)\(")
+function_re = re.compile(r"// Function:\s*([A-Za-z_][A-Za-z0-9_]+)")
+header_re = re.compile(r"^void ([A-Za-z_][A-Za-z0-9_]*_0x([0-9a-fA-F]+))\(")
 instr_re = re.compile(r"^\s*// 0x([0-9a-fA-F]{1,8}):")
 switch_re = re.compile(r"switch\s*\(ctx->pc\)\s*\{")
 case_re = re.compile(r"case 0x([0-9a-fA-F]{1,8})u:\s*goto label_([0-9a-fA-F]{1,8});")
 label_re = re.compile(r"^\s*label_([0-9a-fA-F]{1,8}):")
-reg_re = re.compile(r"g_ps2RecompiledFunctionTable\[(\d+)\] = (sub_[0-9A-Fa-f]+_0x[0-9a-fA-F]+); // (0x[0-9a-fA-F]+)")
+reg_re = re.compile(r"g_ps2RecompiledFunctionTable\[(\d+)\] = ([A-Za-z_][A-Za-z0-9_]*_0x[0-9A-Fa-f]+); // (0x[0-9A-Fa-f]+)")
 cand_re = re.compile(r"^(0x[0-9a-fA-F]{1,8}).*verdict=(\w+)")
 
 APPLY_VERDICTS = {
@@ -23,68 +23,76 @@ APPLY_VERDICTS = {
     "REGISTER_FUNC_START": "FUNC_START",
 }
 
+def generated_source_files(gen_dir):
+    skip_names = {"register_functions.cpp", "ps2_recompiled_functions.cpp"}
+    for part in sorted(gen_dir.glob("*.cpp")):
+        if part.name in skip_names:
+            continue
+        yield part
+
+
 def parse_functions(gen_dir):
     functions = []
-    for part in sorted(gen_dir.glob("ps2_recompiled_functions_part_*.cpp")):
-        text = part.read_text(encoding="utf-8", errors="replace")
+    for part in generated_source_files(gen_dir):
         current = None
         pending_range = None
         pending_function_name = None
-        for line in text.splitlines():
-            m = function_re.search(line)
-            if m:
-                pending_function_name = m.group(1)
-                continue
-            m = range_re.search(line)
-            if m:
-                pending_range = (int(m.group(1), 16), int(m.group(2), 16))
-                continue
-            m = header_re.match(line)
-            if m:
-                symbol = f"sub_{m.group(1)}_0x{m.group(2)}"
-                header_start = int(m.group(2), 16)
-                declared_start = None
-                declared_end = None
-                if pending_range is not None and (pending_range[0] == header_start or pending_function_name == symbol):
-                    declared_start, declared_end = pending_range
-                functions.append({
-                    "symbol": symbol,
-                    "header_start": header_start,
-                    "declared_start": declared_start,
-                    "declared_end": declared_end,
-                    "body_start": header_start,
-                    "body_end": header_start,
-                    "labels": set(),
-                    "cases": set(),
-                    "switch_seen": False,
-                    "instr": set(),
-                    "part": part.name,
-                })
-                current = functions[-1]
-                pending_range = None
-                pending_function_name = None
-                continue
-            if current is None:
-                continue
-            m = instr_re.match(line)
-            if m:
-                addr = int(m.group(1), 16)
-                current["instr"].add(addr)
-                current["body_start"] = min(current["body_start"], addr)
-                current["body_end"] = max(current["body_end"], addr + 4)
-                continue
-            if switch_re.search(line):
-                current["switch_seen"] = True
-                continue
-            m = label_re.match(line)
-            if m:
-                current["labels"].add(m.group(1).lower())
-                continue
-            m = case_re.search(line)
-            if m:
-                addr = int(m.group(1), 16)
-                label = m.group(2).lower()
-                current["cases"].add((addr, label))
+        with part.open("r", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                m = function_re.search(line)
+                if m:
+                    pending_function_name = m.group(1)
+                    continue
+                m = range_re.search(line)
+                if m:
+                    pending_range = (int(m.group(1), 16), int(m.group(2), 16))
+                    continue
+                m = header_re.match(line)
+                if m:
+                    symbol = m.group(1)
+                    header_start = int(m.group(2), 16)
+                    declared_start = None
+                    declared_end = None
+                    if pending_range is not None and (pending_range[0] == header_start or pending_function_name == symbol):
+                        declared_start, declared_end = pending_range
+                    functions.append({
+                        "symbol": symbol,
+                        "header_start": header_start,
+                        "declared_start": declared_start,
+                        "declared_end": declared_end,
+                        "body_start": header_start,
+                        "body_end": header_start,
+                        "labels": set(),
+                        "cases": set(),
+                        "switch_seen": False,
+                        "instr": set(),
+                        "part": part.name,
+                    })
+                    current = functions[-1]
+                    pending_range = None
+                    pending_function_name = None
+                    continue
+                if current is None:
+                    continue
+                m = instr_re.match(line)
+                if m:
+                    addr = int(m.group(1), 16)
+                    current["instr"].add(addr)
+                    current["body_start"] = min(current["body_start"], addr)
+                    current["body_end"] = max(current["body_end"], addr + 4)
+                    continue
+                if switch_re.search(line):
+                    current["switch_seen"] = True
+                    continue
+                m = label_re.match(line)
+                if m:
+                    current["labels"].add(m.group(1).lower())
+                    continue
+                m = case_re.search(line)
+                if m:
+                    addr = int(m.group(1), 16)
+                    label = m.group(2).lower()
+                    current["cases"].add((addr, label))
     return functions
 
 def parse_register(path):

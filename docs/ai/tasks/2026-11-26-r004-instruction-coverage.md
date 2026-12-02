@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（diag122完了（vblank30500）、candidate 0x2403d0 apply PASS、diag123 fast run実行中）
+**Status**: 進行中（diag117〜diag127完了、diag127でcandidate loop飽和判定済み。0x1fb5f0解析後の単体検証run diag128実行中）
 **Date**: 2026-11-26
-**Next Action**: diag123 fast run完了後に harvest/state compare/evidence。
+**Next Action**: diag128 terminal blocker/harvest/state compare確認。DriveReview Stage3ではharvest/audit FUN対応と0x11F570実態確定まで実施。
 
 ## 意図 / 背景
 

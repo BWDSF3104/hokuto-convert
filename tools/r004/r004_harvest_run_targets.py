@@ -23,7 +23,7 @@ RANGE_RE = re.compile(r"// Address: 0x([0-9a-fA-F]{1,8}) - 0x([0-9a-fA-F]{1,8})"
 INSTR_RE = re.compile(r"^\s*// 0x([0-9a-fA-F]{1,8}): ")
 CASE_RE = re.compile(r"case 0x([0-9a-fA-F]{1,8})u: goto label_")
 LABEL_RE = re.compile(r"^label_([0-9a-fA-F]{1,8}):")
-REG_RE = re.compile(r"g_ps2RecompiledFunctionTable\[\d+\] = (sub_[0-9A-Fa-f]+_0x[0-9A-Fa-f]+); // (0x[0-9A-Fa-f]{1,8})")
+REG_RE = re.compile(r"g_ps2RecompiledFunctionTable\[\d+\] = ([A-Za-z_][A-Za-z0-9_]*_0x[0-9A-Fa-f]+); // (0x[0-9A-Fa-f]{1,8})")
 
 
 def parse_args():
@@ -58,44 +58,54 @@ def collect_targets(log_paths, include_sentinel):
     return found
 
 
+def generated_source_files(gen_dir):
+    skip_names = {"register_functions.cpp", "ps2_recompiled_functions.cpp"}
+    for part in sorted(Path(gen_dir).glob("*.cpp")):
+        if part.name in skip_names:
+            continue
+        yield part
+
+
 def scan_generated(gen_dir):
     func_starts = set()
     ranges = []
     code_locs = set()
     case_addrs = set()
     label_addrs = set()
-    for part in sorted(Path(gen_dir).glob("ps2_recompiled_functions_part_*.cpp")):
-        for line in part.read_text(encoding="utf-8", errors="replace").splitlines():
-            m = RANGE_RE.search(line)
-            if m:
-                lo = int(m.group(1), 16)
-                hi = int(m.group(2), 16)
-                ranges.append((lo, hi))
-                func_starts.add(lo)
-                continue
-            m = INSTR_RE.match(line)
-            if m:
-                code_locs.add(int(m.group(1), 16))
-                continue
-            m = CASE_RE.search(line)
-            if m:
-                case_addrs.add(int(m.group(1), 16))
-                continue
-            m = LABEL_RE.match(line)
-            if m:
-                try:
-                    label_addrs.add(int(m.group(1), 16))
-                except ValueError:
-                    pass
+    for part in generated_source_files(gen_dir):
+        with part.open("r", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                m = RANGE_RE.search(line)
+                if m:
+                    lo = int(m.group(1), 16)
+                    hi = int(m.group(2), 16)
+                    ranges.append((lo, hi))
+                    func_starts.add(lo)
+                    continue
+                m = INSTR_RE.match(line)
+                if m:
+                    code_locs.add(int(m.group(1), 16))
+                    continue
+                m = CASE_RE.search(line)
+                if m:
+                    case_addrs.add(int(m.group(1), 16))
+                    continue
+                m = LABEL_RE.match(line)
+                if m:
+                    try:
+                        label_addrs.add(int(m.group(1), 16))
+                    except ValueError:
+                        pass
     return ranges, func_starts, code_locs, case_addrs, label_addrs
 
 
 def scan_registered(reg_path):
     registered = set()
-    for line in Path(reg_path).read_text(encoding="utf-8", errors="replace").splitlines():
-        m = REG_RE.search(line)
-        if m:
-            registered.add(int(m.group(2), 16))
+    with Path(reg_path).open("r", encoding="utf-8", errors="replace") as f:
+        for line in f:
+            m = REG_RE.search(line)
+            if m:
+                registered.add(int(m.group(2), 16))
     return registered
 
 
