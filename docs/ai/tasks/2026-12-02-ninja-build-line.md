@@ -78,3 +78,13 @@ HokutoConvert の現状態を、対象を明示してステージしたコミッ
 - 等価性確認の結果
 - ベンチマーク結果（総所要・コンパイル相・同時 cl 数・ピークメモリ・並列数）と Visual Studio 系統との比較
 - 先行タスク `2026-12-02-drivereview-stage3-split-compare` のビルドにこの Ninja 系統を使ってよいかどうかの所見（本採用の判断材料。本タスクでは既存系統の置き換えはしない）
+
+## Verification（2026-12-02）
+
+### run4: 修正済み wrapper 経由の build_3 既存 EXE 通し実行（等価性確認の正式完了）
+
+- コマンド: `pwsh -NoProfile -File "S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build.ps1" start ninja_review_dev_noltcg_run4 -Command 'pwsh -NoProfile -File "tools/analysis/r004/ninja_review_dev_noltcg.ps1" -Mode run' -Workdir "S:\Documents\Kilo_Commons\HokutoConvert" -OutputDir scratch`（ntfy Priority 3 送信済み）
+- 結果: bg-build-notify `exit:0`・elapsed 3秒。ログ（`scratch/ninja_review_dev_noltcg_run4.log`）に ELF load `Entry point: 0x100008`・IRX load・`[frame:upload] idx=1 tick=2`・`[r004:diag] scheduler-collect-complete last_pc=0x11f570`・`Game thread returned. PC=0x11f570 RA=0x120220`（`sp=0x1fefe40 gp=0x304070`）・`[run] exiting loop` を確認。
+- EXE 無変更確認: `ps2EntryRunner.exe` 99,109,376 bytes・更新日時 2026-12-02 13:56:58 のまま（再ビルドなし、build_3 の既存 EXE の実行であることを確認）。
+- 判定: VS 系統除外ビルド基準と terminal blocker・pc/ra/sp/gp が一致。等価性確認 PASS。
+- 経過: 実測 3秒（runner 起動〜exit）。
