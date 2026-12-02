@@ -1,7 +1,7 @@
 # リモートタスク: review 系統の閉鎖記録とメイン側クラッシュ調査への採取移植
 
-**Status**: 進行中(項目1-4完了。項目5: main_ninja_build_1 起動中・AutoRun 採取A待機。項目8: .114 relay 進行中)
-**Next Action**: main_ninja_build_1 完了判定→採取A/B ダンプ比較(項目6)→baseline/fastforward 一致確認(項目5)→項目7 単点実験→fps_ninja_gate_1 実測→報告2本
+**Status**: 進行中(項目1-4完了。項目5: full build 30分55秒実測・採取A完了・ベースライン未達→3軸切り分け中。採取B 実行中)
+**Next Action**: 採取B→diff→baseline full env 実行→採取C full env→0x1fe6c0/0x1fb510 正体特定(項目6)→項目7→報告2本。fps_ninja_gate_1 は資格情報修復後に再送
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-review-closeout-mainline-capture.md
@@ -101,3 +101,12 @@ review 側 runtime コピーに実装済みの採取一式（R013）を、メイ
 - 項目7: 素材確認済み（`scratch\r004_input_acceptance_investigation.txt`・KI-20261128-17 triage）。runtime 変更はメイン build 完了後。
 - 項目8: .114 relay 経由で進行中（訂正タスク `2026-12-03-mainline-capture-fps-correction.md` と併せて実施）。
 - 関連発見: `docs/ai/known-issues/KI-20261202-20-remote-ninja-c1002-unity-batch32.md`（remote ninja unity batch 32 の C1002 と batch 16 緩和）。
+
+## 項目5 検証実測（2026-12-03 未明）
+
+- main ninja full build 実測: **30分55秒・exit:0**（143 unity ステップ・link 込み。比較: VS full build_4 56分23秒 / build_8 58分11秒）。AutoRun で `main_capture_run_a` 起動（23:34→01:03→01:19）。
+- 採取A 実測（`scratch/r013_stall_dump_main_a`・ダンプ9点揃う）: stall vblank=16660・pc=0x1fe6c0（ra=0x280dd4）・dma/gif=7150・gs_write=0・elapsed 920秒（約18vps）。gp_watch: allocator 生成済み（base=0x8cb140・end=0x1fcb140・size=0x1700000・used=0x15957a0・used_list 117件）・record_pool=0x1e51040 生成済み・request gp788C/7888/78A0/78A4=0。scheduler: thread1 走行（status=5）、thread2-4 semaphore 4/9/10 で wait。
+- 止点の機構（実測）: `[guest-branch:missing-target] IndirectCall JALR source=0x280dcc target=0x1fe6c0` → 未登録のため self-jump spin。0x1fe6c0 は part_008 の `sub_001FAFF0_0x1faff0`（0x1faff0-0x200220）内の nop 列末尾の `jr $ra`。jump-in label/case なし。register table に 0x1fe6c0 の行なし（0x1fb510 も未登録、0x1fb5f0 のみ登録済み `[257402]`）。
+- ベースライン未達（diag128: 0x1fb510・vblank30700 に未到達）。切り分け3軸: (1) Ninja 系統 (2) 採取装置移植 (3) env ゲート差。確定済みの env 差: 採取A は candidate runner 正典5変数のうち `PS2X_SCHED_DETERMINISTIC=1`・`PS2X_GUEST_HEAP_GUARD=0` を欠く（diag 系 run は設定済み）。→ `docs/ai/tmp/main_run_baseline.ps1` を正典5変数に修正、`main_run_capture_fullenv.ps1` 新規（採取+full env・DIAG_STOP なし）。
+- 実行計画（local 直列・1本ずつ）: 採取B（partial env 2本目・決定性比較中・01:19 起動）→ baseline full env（DIAG_STOP+STATE_HASH・0x1fb510@30700 再現可否）→ 採取C full env（正しい env での真の止点特定）→ 項目6 正体特定（0x1fe6c0 と 0x1fb510 は同一 stub 関数 sub_001FAFF0 の jump-in 欠落系統）。修正（例: 0x1fe6c0 の table 1 行追加）は単点変更案として報告へ。
+- fps_ninja_gate_1 未送信確定: 送信経路の実測失敗（`background_build_remote.ps1` が Invoke-Sync の robocopy で SMB 認証失敗・ssh start 前終了）。remote 側アカウント無変更・ローカル資格情報破損（KI-20261202-21）。到達確認手順（dispatch.log・job フォルダ・.status）を遵守し「送信済み」とは記録しない。資格情報修復後に再送。
