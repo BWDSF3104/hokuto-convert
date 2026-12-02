@@ -1,7 +1,7 @@
 # リモートタスク: review 系統の閉鎖記録とメイン側クラッシュ調査への採取移植
 
-**Status**: 進行中(項目1-5完了。項目6: 6件適用(1fb510/1fb290/1fb180/1fd3f0/1fcee0/1fe7f0)・dma 16711→16779/タイマー73→72/animation進行、0x1fe7f0 の検証run実行中。方針判断は提示済み・回答待ち。項目8 after 計測取得済み・vendor_fps rebase判断要。項目7未完了)
-**Next Action**: main_capture_fullenv_7_run 終端確認→方針判断の回答反映→項目7入力案→vendor_fps rebase 実行→報告2本
+**Status**: 進行中(項目1-5完了。項目6: 7件適用(1fb510/1fb290/1fb180/1fd3f0/1fcee0/1fe7f0/1fd820)・dma 16711→16896、0x1fd820 の検証run実行中。静的見積り return stub 154件未登録 → 方針判断の回答待ちで次の単点保留。項目8 after 計測取得済み・vendor_fps rebase判断要。項目7未完了)
+**Next Action**: main_capture_fullenv_8_run 終端確認→方針判断の回答反映(A単点継続/B一括/C dispatch側 return扱い)→項目7入力案→vendor_fps rebase 実行→報告2本
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-review-closeout-mainline-capture.md
