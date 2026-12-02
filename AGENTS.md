@@ -249,6 +249,9 @@ python tools/analysis/agents_pointer_check.py
   - `docs/ai/known-issues/KI-20261127-16-r004-run65-stack-overflow.md`（run65 stack overflow の状態記録）
   - `docs/ai/known-issues/KI-20261128-17-r004-title-low-fps-input-unconfirmed.md`（タイトル低 FPS と入力確認）
   - `docs/ai/known-issues/KI-20261201-18-fps-remote-pure-unset-runner-exit-1.md`（FPS pure-unset gate の remote runner exit 1）
+  - `docs/ai/known-issues/KI-20261202-20-remote-ninja-c1002-unity-batch32.md`（remote ninja unity batch 32 の C1002 と batch 16 緩和）
+  - `docs/ai/known-issues/KI-20261202-21-114-smb-credential-broken-submit-stall.md`（SMB 資格情報破損による remote 送信停滞・修復済み）
+  - `docs/ai/known-issues/KI-20261203-19-runner-start-before-link-completion-crash.md`（link 完了前の runner 起動で access violation）
   - 解決済みは `docs/ai/known-issues/archive/`（現在 0 件）
 - `docs/ai/reference/` の正典一覧:
   - `docs/ai/reference/external-input-paths.md`（ISO・BIOS 待受パス）
