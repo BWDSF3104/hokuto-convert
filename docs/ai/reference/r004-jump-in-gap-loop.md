@@ -16,6 +16,9 @@
 - 領域内の runtime 観測 wall 群: 0x1fc4c0（旧終端・登録済み）、0x1fe6c0（partial env の wall・2026-12-03）、0x1fe6d0（登録済み・0x1fe6c0 の +0x10 隣接）、0x1ff5a0・0x1ff990・0x1ffb70（remote triage 期・登録済み）、**0x1fb510（full env の wall・vblank 30700・未適用）**、0x1fb5f0（登録済み）。
 - 登録済み候補は全て `g_ps2RecompiledFunctionTable[<idx>] = sub_001FAFF0_0x1faff0; // 0x<addr>` 形式（REGISTER_BLOCK_ENTRY）。この 1 件追加方式は 0x1fc4c0 系統で前進実績あり。
 - 採取 A/B（partial env・2026-12-03）: 止点 0x1fe6c0 は両 run で完全一致（ra=0x280dd4・dma=7150 で凍結・ee_context/gp_watch sha256 一致）。止点前の thread interleave は partial env では揺れる（tick_ring 相位差）→ 到達点比較には full env 必須。
+- **DIAG_STOP なしの採取 run の終端（2026-12-03・`scratch/main_capture_fullenv_1_run.log`・`scratch/r013_stall_dump_main_fullenv`）**: `reason=stall`・**vblank=125100**・`pc=0x1fb510 ra=0x280dd4`・`dma=16711 gif=16711 gs_write=0 vif_write=0`・elapsed 2448.91 秒。 scheduler: thread1 status=5（pc=0x1fb510）、thread2-4 は semaphore 4/9/10 で wait。→ 0x1fb510 の self-jump spin は full env では 30700 以降も繰り返され、DIAG_STOP あり run は最初の停滞検出（30700）で終了し、DIAG_STOP なし run は装置の停滞条件（125100）まで進む。到達点比較では「どの終端を見るか」を run 形式で揃えること。
+- **frame.png 実測（同一ダンプ・10 点揃う）**: meta `frame=1 frame_size=640x512`・`frame.png` 531,047 bytes。開鍵でき、内容は実際の表示画面（対戦シーン: GUARD/BOOST・AURA バー、タイマー 73、拳王と闘神、観客列）と一致。取得経路は §採取ダンプ標準構成 の CPU バッファ経路（`UploadFrame` の `s_uploadBuffer` → `ExportImage`）で、GS 提示内容そのものであることを確認。
+- **診断上の注意（同一ダンプで確認）**: meta は `gs_write=0 vif_write=0` だが frame.png は実際の対戦画面を映している。→ `gs_write` / `vif_write` カウンタは host 提示に至る書換経路を捕捉していない（FPS 律速解析でこの値だけを根拠にしない）。状态記録: `docs/ai/known-issues/KI-20261128-17-r004-title-low-fps-input-unconfirmed.md`。
 - **env ゲート軸の実測（2026-12-03・`scratch/main_baseline_run_1.log`・elapsed 35分31秒・exit:0）**: 正典 env 5 変数（DIAG_STOP 込み）の full env run の終端は **vblank=30700・target 0x1fb510**（`IndirectCall JALR source=0x280dcc target=0x1fb510` → `DirectJump source=0x1fb510 target=0x1fb510` の self-jump spin・ra=0x280dd4・`Game thread returned. PC=0x1fb510`）。ログの `missing-target` は 3 行のみで全て 0x1fb510 系統、**0x1fe6c0 は unresolved target として 1 回も出ない**。→ full env の真の wall は 0x1fb510@30700（diag128 のベースライン再現）。0x1fe6c0 は partial env 固有の止点で、到達点比較に使わない。終端の heap 余裕（`[r010:heap-callback-summary]`）: heapEnd=0x1fcb180・heapLimit=0x2000000・callbackTop=0x1fd8000・minGap=0x10e80・worstGap=0xce80・allocCount=3・**allocFailCount=0**・guardHits=0 → 終端は heap 不足ではない。
 
 ## 採取ダンプ標準構成（frame.png 含む・2026-12-03 指示で固定）
@@ -31,7 +34,7 @@
 
 | 住所 | 状態 | 根拠 | 適用後終端 |
 |---|---|---|---|
-| 0x1fb510 | **full env の真の wall・次の単点適用候補**（未適用・apply dry-run 確認済み） | `scratch/main_baseline_run_1.log`（vblank=30700・self-jump spin・missing-target 3 行）。`scratch/r004_candidates_diag128_fast_1fb5f0.txt` confirmed_by_runtime_target=True。dry-run: `part_008 +2 edits`（`case 0x1fb510u: goto label_1fb510;` + 0x1fb510 命令前の label。同一関数に `case 0x1fb5f0u` / `case 0x1fb4f0u` は既に存在）+ `[reg] planned new table lines = 1` | - |
+| 0x1fb510 | **適用済み（単点・case+label+table 1 行）・検証 run 待ち** | full env wall の runtime 証拠（`main_baseline_run_1` vblank30700 / `main_capture_fullenv_1` vblank125100・同じ pc=0x1fb510）。`r004_apply_dispatch_entries_v2.py --apply` 実測: `APPLIED: 2 generated edits, 1 register lines, 0 prototypes` → `case 0x1fb510u: goto label_1fb510;`（part_008 L61009）・`label_1fb510:`（L63726）・`g_ps2RecompiledFunctionTable[257346] = sub_001FAFF0_0x1faff0; // 0x1fb510`。audit `verdict=PASS`（problems 0） | 検証 run 待ち |
 | 0x1fe6c0 | partial env 限定の止点（full env では unresolved 観測ゼロ・適用優先度を下げた） | 採取 A/B runtime 証拠（partial env）。`scratch/r004_candidates_jumpin_1fe6c0.txt`（audit PASS・未適用） | - |
 | 0x1fc4c0 | 適用済み（登録行あり） | 旧 wall・diag5x 期 | 領域前進実績 |
 | 0x1fe6d0 | 適用済み | remote triage 期 wall・登録行 `[260530]` | 0x1fe6c0 側が新しい jump-in 例 |

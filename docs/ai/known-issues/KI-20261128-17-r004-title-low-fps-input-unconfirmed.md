@@ -27,6 +27,7 @@ Open
 - 監視効率化実験の失敗: run81 で `monitor_r004_runner.py` + sidecar status file + metrics log を使った監視は「スタックしている」と判断した。原因断定は保留だが、追加 sidecar 監視は恒久 rule の `background_build.ps1 start` + `<slug>.watch.json` 通知より不安定だった。run82 から正常監視方式へ復帰する。
 - run82 正常監視での進行: `r004_gen_diag40_run82_1433e0` は `max_tick=22080` まで `[run:tick]` 進行し、`0x1433e0` 登録後も scheduler missing target が `0x23cbb0` へ移動した。blackFrames は title区間で `black_frames=0` として現れたが、tick7921付近で black flash が観測。demo transition 付近の black/request-state 原因は run83 で追跡する。
 - **メイン側 Ninja 系統での再確認（2026-12-03・`scratch/main_baseline_run_1.log`・正典 env 5 変数・vblank 30700 終端）**: `padman` / `xpadman` / `libpad` を示すログ行は **0 件**、`[padread]` も **0 件**。review 系統と同じく、pad driver の load と pad API 呼びの痕跡が取れていない。入力受け付けの確認は driver load 側の観測（IRX load 通知）と pad API の low-volume log 追加が前提。
+- **GS 書換カウンターの捕捉漏れ（2026-12-03・`scratch/r013_stall_dump_main_fullenv/meta.txt`）**: 終端ダンプの meta は `gs_write=0 vif_write=0` だが、同一ダンプの `frame.png`（531,047 bytes・640x512）は実際の対戦画面（GUARD/BOOST・AURA バー・タイマー 73）を映している。→ host 提示に至る GS 書換がカウンターに載っていない。低 FPS 解析で `gs_write` / `vif_write` だけを根拠にしないこと。実測の手順側記載: `docs/ai/reference/r004-jump-in-gap-loop.md` §対象領域の事実。
 
 ## 暫定解釈
 
