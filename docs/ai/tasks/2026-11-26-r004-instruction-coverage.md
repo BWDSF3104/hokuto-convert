@@ -1,8 +1,8 @@
 # R004 命令対応率の測定
 
-**Status**: 進行中（diag117〜diag127完了、diag127でcandidate loop飽和判定済み。0x1fb5f0解析後の単体検証run diag128実行中）
+**Status**: 進行中（diag128で0x1fb5f0 apply/run完了。terminal 0x1fb510、vblank30700横ばい、candidate loop飽和維持）
 **Date**: 2026-11-26
-**Next Action**: diag128 terminal blocker/harvest/state compare確認。DriveReview Stage3ではharvest/audit FUN対応と0x11F570実態確定まで実施。
+**Next Action**: Ninjaベンチマークを優先。Main候補0x1fb510は機械的applyせずdispatch機構解析の証拠として保持。
 
 ## 意図 / 背景
 

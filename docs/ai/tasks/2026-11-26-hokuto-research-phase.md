@@ -1,8 +1,8 @@
 # 調査フェーズ R001〜R010 実施と実装方式選定
 
-**Status**: 進行中（diag117〜diag127完了、diag127でcandidate loop飽和判定済み。0x1fb5f0は飽和判定で機械的登録禁止だが解析後の単体検証run diag128実行中。DriveReview Stage3 split-compare受領）
+**Status**: 進行中（diag128で0x1fb5f0 apply/run完了。stateはDETERMINISTIC、terminalは0x1fb510へ移動したがvblank30700で横ばい。DriveReview Stage3はgrouping完了、Ninjaベンチマークを先実施）
 **Date**: 2026-11-26
-**Next Action**: diag128 run結果確認。DriveReview Stage3ではharvest/audit FUN対応、Ghidra境界分割再生成、非LTCG比較ゲート、報告まで実施。
+**Next Action**: Ninjaビルド系統ベンチマーク後、Stage3項目5をNinja系統で実施。Main候補0x1fb510は機械的に登録せず機構解析側で扱う。
 
 ## 意図 / 背景
 

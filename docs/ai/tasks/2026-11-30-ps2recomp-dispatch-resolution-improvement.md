@@ -1,10 +1,10 @@
-**Status**: 進行中（Review HIGH batch検証完了、diag117〜diag127完了、diag127でcandidate loop飽和判定済み。0x1fb5f0解析後の単体検証run diag128実行中）
+**Status**: 進行中（diag128で0x1fb5f0 apply/run完了。terminal 0x1fb510、vblank30700横ばい。Stage3 grouped準備済み）
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-resolution-improvement.md
 **Received**: 2026-11-30
 
-**Next Action**: diag128結果とDriveReview Stage3 split-compare結果を比較し、次候補か共通PC解決機構への移行を判断。
+**Next Action**: Ninjaベンチマーク後にStage3項目5ビルド/runner比較。0x1fb510は単体登録候補として保留。
 
 新規調査：PS2Recompのdispatch解決方式の改善可能性
 

@@ -1,7 +1,7 @@
 # PS2Recomp dispatch 改善の追加調査
 
-**Status**: 進行中（diag117〜diag127完了、diag127でcandidate loop飽和判定済み。0x1fb5f0解析後の単体検証run diag128実行中）
-**Next Action**: diag128 terminal blockerとsplit再生成結果を確認し、共通PC解決機構/全実行領域網羅生成への移行要否を評価。
+**Status**: 進行中（diag128で0x1fb5f0 apply/run完了。terminal 0x1fb510、vblank30700横ばい。単体候補飽和）
+**Next Action**: Ninjaベンチマーク後にStage3項目5ビルド。共通PC解決機構/全実行領域網羅生成への移行評価を継続。
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-ps2recomp-dispatch-additional-investigation.md

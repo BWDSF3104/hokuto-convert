@@ -1,5 +1,5 @@
-**Status**: 進行中（diag117〜diag127完了、diag127でcandidate loop飽和判定済み。0x1fb5f0解析後の単体検証run diag128実行中。remote vendor_fps成果は別系統）
-**Next Action**: diag128 wall timeとnext candidate evidence。DriveReview Stage3のsplit-compareゲート結果を統合して実質性判定。
+**Status**: 進行中（diag128で0x1fb5f0 apply/run完了。terminal 0x1fb510、vblank30700横ばい、DriveReview Stage3 grouping完了）
+**Next Action**: Ninjaベンチマーク後にStage3項目5ビルド。Mainは機構解析へ移行。
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
