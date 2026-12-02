@@ -1,7 +1,7 @@
 # DriveReview Stage 3 の立て直し：Ghidra境界の分割再生成と main 側との比較ゲート
 
-**Status**: 進行中(項目5: R013採取装置を review側 ps2_runtime.cpp に実装済み。run4_perf実測: main loop 0x27e7f8↔0x2900c0 で gsw/vif/dma/gif 不動・vblank/GsCallbackは進行。run4_perfは手动停止・EXEロック解除済)
-**Next Action**: build_6起動(R013装置コンパイル・増分実測時間記録)→完了確認→PS2X_R013_STALL_DUMP=1 で採取2回→ダンプdiff→0x27e7f8正体特定→TARGET_VBLANK高速フォワード検証→報告
+**Status**: 進行中(項目5: build_6完了(3分2秒・R013装置コンパイル成功・EXE 70,171,136@20:00:43)。capture run a 実行中(PS2X_R013_STALL_DUMP・dump先 r013_stall_dump_a))
+**Next Action**: capture a 完了確認(dump生成+自動終了)→capture b(r013_stall_dump_b)→ダンプdiff(再現性/レース)→生成ソース照合で0x27e7f8正体特定→TARGET_VBLANK高速フォワード検証→報告
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-drivereview-stage3-split-compare.md
@@ -179,6 +179,13 @@ HokutoConvert の現状態を、対象を明示してステージしたコミッ
 - 解釈（確度明示）: グローバル停止ではない（vblank callback 0x297fe0 は毎 vblank 実行）。EE main thread の 0x27e7f8↔0x2900c0 循環内で DMA/GIF/GS 書込/VIF 書込が 1 回も増加せず（gsw=0・vif=0・dispfbp=0x0）、表示リストが一度も提出されない = 画面全面 black（ユーザー確認と一致）。R013 の停滞判定（DMA/GIF/GS/VIF の 4 カウンタ、vblank は ring 記録のみ）はこの実測と整合。
 - 監視異常（KI-20261202-19 系の運用注意）: `background_build.ps1 stop` が `state=not-running pid=` と報告して actual kill せず、`ack` は ledger 消失（neither .meta nor .status exists）。notify は `state: lost` / elapsed 1分24秒 だったが pid 18876（wrapper pwsh）と 17952（ps2EntryRunner.exe）は生存し log 書込み継続中だった。`Get-CimInstance Win32_Process` で command line を確認後 `Stop-Process`（17952→18876 順）で手动停止、残プロセス 0・log 停止（239,385 bytes @ 19:56:07）を確認。通知受信済みなので ack 不要。EXE ロック解除 → build_6 投入可。
 
-### build_6 予定（R013 装置のコンパイル）
+### build_6 完了（R013 装置コンパイル・2026-12-02 20:01）
 
-- 変更対象: `scratch/vendor_review/PS2Recomp/ps2xRuntime/src/lib/ps2_runtime.cpp` のみ（R013 装置。変更箇所一覧は decisions）。generated 18 本は無変更 → 再コンパイルは ps2xRuntime 側 + link 中心（header 変更時の ~56 分より短い見込み）。実行環境のみ変更した増分ビルドの実測時間を記録する。
+- `review_combined_grouped_ninja_build_6`: `exit:0` / elapsed 3分2秒（idle_wait・strata stop/restore 含む）。ログ検証: `[1/4] Building CXX ps2_runtime.cpp.obj` → `[2/4] Linking ps2_runtime.lib` → `[3/4] Linking ps2EntryRunner.exe` → `build_exit=0`。`LNK` / `ninja: build stopped` / `command failed` 0 行。R013 装置コードはコンパイル成功。
+- 増分実測（実行環境のみ変更）: ninja 4 ステップ・sampler 実測 cl 1 プロセス（単一 234.2 MB）・稼働区間 20:00:20→20:00:50。generated 18 本の header 変更時 56 分に対し runtime 単体変更はけた違いに短い（実測 1 obj + link 2）。
+- 注意 1 件: `ps2_runtime.cpp(3054)` の warning C4819（コードページ 932 で表示不可の文字を含む=追加 R013 部の日本語コメントが原因候補。影響はコメントのみと判断）。正式 patch 化時には Unicode(BOM) 化を検討。
+- EXE: `ps2EntryRunner.exe` 70,171,136 bytes @ 20:00:43（build_5 の 70,154,752 比 +16,384 = R013 コード部）。
+
+### capture run a 起動（R013 手順2・2026-12-02 20:0x）
+
+- 起動 script: `docs/ai/tmp/r013_run_capture.ps1`（`PS2X_R013_STALL_DUMP=1`・`STALL_SAMPLES=20`・`STALL_SAMPLE_TICKS=120`・`-DumpDir` 引数）。slug `review_combined_grouped_ninja_run5_capture_a`（pid 6352・dump 先 `scratch/r013_stall_dump_a`）。ntfy 送信済み。停滞 20 サンプル継続で full state dump + requestStop による自動終了を見込む。
