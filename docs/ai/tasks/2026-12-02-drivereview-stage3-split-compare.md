@@ -1,7 +1,7 @@
 # DriveReview Stage 3 の立て直し：Ghidra境界の分割再生成と main 側との比較ゲート
 
-**Status**: 進行中（項目1〜4完了。項目5着手: combined groupedをReview vendorへ適用済み(part17・旧7022はbackup退避・sentinel不使用を確認)、heavyビルドreview_combined_grouped_ninja_build_1起動(Ninja系統-Parallel 8・metrics sampler並走)）
-**Next Action**: review_combined_grouped_ninja_build_1完了後runner実行しmain側diag127(vblank30700/terminal0x1fb510)との比較ゲート(0x11F570突破/0x1fb5f0到達/state hash DETERMINISTIC/heap margin非悪化/画面確認)。ゲートが想定外の落ち方をしたら同じ分割ソースをVS系統で1回だけクロスチェック。その後項目6報告。
+**Status**: 進行中（項目1〜4完了。項目5: combined grouped適用済み、build_1は頭区間欠落でlink失敗(LNK2019 FUN_0026d860_0x26d860)。backup巨大head復元overlay済み、build_2実行中(pid 18688・Ninja系統-Parallel 8・metrics sampler pid 18208)）
+**Next Action**: build_2完了確認(ログ末尾のLNK/ninja build stopped無とEXE mtime/size併用・通知exit行だけを信じない)→runner実行→main側diag127(vblank30700/terminal0x1fb510)との比較ゲート(0x11F570突破/0x1fb5f0到達/state hash DETERMINISTIC/heap margin非悪化/画面確認ntfy)。0x26d860-0x28fc37は旧switch semantics保持としてgate解釈。その後項目6報告
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-drivereview-stage3-split-compare.md
@@ -86,3 +86,18 @@ HokutoConvert の現状態を、対象を明示してステージしたコミッ
 - slug `review_combined_grouped_ninja_build_1`（`background_build_heavy.ps1` 起動・pid 19144・worker_task=Kilo-Background-Build-Heavy-Worker）。コマンド: `pwsh -NoProfile -File tools/analysis/r004/ninja_review_dev_noltcg.ps1 -Mode build -Parallel 8`（build tree は build_3 完成 EXE 99,109,376 bytes/13:56:58 と build4 部分 obj を保持した増分状態。grouped 17 obj の再コンパイル＋link が主な作業になる見込み）。
 - metrics sampler 並走: `tools/analysis/r004/sample_build_processes.ps1`（background_process pid 4028・10秒間隔・上限3時間・build status の exit: 検知で自動終了）→ `scratch/review_combined_grouped_ninja_build_1_metrics.csv`（同時 cl 数・ピークメモリを今回の本番実績として取得）。
 - 完了後の次ステップ: runner 実行 → main 側 diag127（到達 vblank=30700・terminal 0x1fb510）との比較ゲート。確認項目: `0x11F570` 突破有無、`0x1fb5f0` 以上への到達、state hash の DETERMINISTIC、heap margin の非悪化、画面確認。ゲートが想定外の落ち方をした場合は同じ分割ソースを VS 系統で1回だけクロスチェックする。
+
+### build_1 link 失敗と原因（2026-12-02 16:0x）
+
+- `review_combined_grouped_ninja_build_1`: elapsed 28分07秒。grouped 17 obj（unity 含む）は全てコンパイル成功、link のみ失敗。未解決外部シンボルは `FUN_0026d860_0x26d860` の1件だけ（`unity_0_cxx.cxx.obj` の `GeneratedFunctionTableInitializer` から参照）→ LNK2019 → LNK1120。
+- 監視側の誤報告: wrapper は `command failed with exit 1` で throw したが、heavy script の log 末尾は `build_exit=0` を記録し bg-build-notify も `exit:0`（成功）で通知した。実完了判定は通知だけでなくログ末尾（`LNK` / `ninja: build stopped`）と成果物 mtime/size の併用が必要 → `known-issues/KI-20261202-19` へ記録。
+- 成果物: link 失敗で `scratch/build/PS2Recomp_review_dev_noltcg_ninja/ps2xRuntime/ps2EntryRunner.exe`（build_3 の 99,109,376 bytes）は消失。build tree の部分 obj は保持（削除しない）。
+- 原因: combined 入力に頭区間の欠落がある。`scratch/recomp_ghidra_map_out_review_split_combined_giant_gaps` の `FUN_0026d860_*` は `0x26d87c` 開始の gap ファイルのみで、`FUN_0026d860_0x26d860`（entry 0x26d860 の定義ファイル）が存在しない。dense table `scratch/vendor_review/PS2Recomp/ps2xRuntime/src/runner/register_functions.cpp` の `[374294] = FUN_0026d860_0x26d860; // 0x26d860` は今回の適用で再生成されず元生成参照のまま → シンボル未定義で link 失敗。
+- 頭区間のGuest意味（backup の巨大関数 `FUN_0026d860_0x26d860.cpp` 11,245,729 bytes・`Address: 0x26d860 - 0x28fc37`・switch dispatch から実読: `label_26d860`〜`label_26d87c`）: `swc1 $f12,0xC8($a0)` @0x26d860 → `j func_28FC30` @0x26d864（delay `swc1 $f13,0xCC($a0)` @0x26d868）→ nop @0x26d86c → `lui $v0,0x2F` @0x26d870 → `jr $ra` @0x26d874（delay `addiu $v0,$v0,0x51E8` @0x26d878）。`FUN_0026d800_0x26d800` は `0x26d800 - 0x26d85f` までしか覆わず、0x26d860 以降の頭区間を覆うファイルは combined に無い。
+- オーバーレイ修正（今回の検証用・実施済み): backup の `FUN_0026d860_0x26d860.cpp`（11,245,729 bytes・switch 巨大 body）を vendor generated へそのまま復元（18 本目）。gap body は未登録のまま → 0x26d860-0x28fc37 領域は旧 switch 巨大 semantics で動作する。比較ゲート解釈ではこの領域を「分割 body 未反映・旧 semantics 保持」と明示する。
+- 恒久課題: combined 生成パイプラインの頭区間欠落修正と、分割 body 対応の `register_functions.cpp` 再生成（split境界に基づく table 再構築）が本採用品質の前提 → backlog へ記録。
+
+### build_2 起動（head 復元後）
+
+- slug `review_combined_grouped_ninja_build_2`（`background_build_heavy.ps1`・pid 18688・16:19:51 起動）。コマンドは build_1 と同一（`pwsh -NoProfile -File tools/analysis/r004/ninja_review_dev_noltcg.ps1 -Mode build -Parallel 8`）。CMake `CONFIGURE_DEPENDS` glob が復元 head を拾い、head 1 obj 追加コンパイル＋再 link の増分ビルドになる見込み。
+- metrics sampler 再設定: background_process pid 18208 → `scratch/review_combined_grouped_ninja_build_2_metrics.csv`（build_1 / build_4 の旧 sampler は停止済み）。build_1 実績: 同時 cl ピーク 8・cl 合計ピーク 5050.1 MB・単一 cl ピーク 1405.4 MB。
