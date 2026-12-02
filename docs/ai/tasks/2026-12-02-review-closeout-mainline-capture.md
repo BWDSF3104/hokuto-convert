@@ -1,7 +1,7 @@
 # リモートタスク: review 系統の閉鎖記録とメイン側クラッシュ調査への採取移植
 
-**Status**: 進行中(項目1-5完了。項目6: 0x1fb510 適用→止点0x1fb290へ移動確認、0x1fb290 適用→検証run実行中。増分ビルド実測1分3秒/1分20秒。項目7/8未完了)
-**Next Action**: main_capture_fullenv_3_run 終端確認→候補表更新→次候補0x1fb090→項目7→項目8→patch sync→報告2本
+**Status**: 進行中(項目1-5完了。項目6: 0x1fb510→0x1fb290→0x1fb180 の3件適用、前進確認 30700→108300→131300。0x1fb180 の検証 run 実行中。増分ビルド実測 1分3秒/1分20秒/1分18秒。項目7/8未完了)
+**Next Action**: main_capture_fullenv_4_run 終端確認→候補表更新→次候補(未登録 thunk 0x1fb090/0x1fad40 候補)→項目7→項目8→patch sync→報告2本
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-review-closeout-mainline-capture.md
