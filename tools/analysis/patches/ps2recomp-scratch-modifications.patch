@@ -90,10 +90,10 @@ index 1d95b1f..9dd77f7 100644
  if(PS2X_IS_VITA)
      target_link_options(ps2EntryRunner PRIVATE "-Wl,--allow-multiple-definition")
 diff --git a/ps2xRuntime/include/ps2_log.h b/ps2xRuntime/include/ps2_log.h
-index bdc9ebd..7d96eca 100644
+index bdc9ebd..19fa205 100644
 --- a/ps2xRuntime/include/ps2_log.h
 +++ b/ps2xRuntime/include/ps2_log.h
-@@ -115,6 +115,26 @@ inline void clear_runtime_log_entries()
+@@ -115,6 +115,46 @@ inline void clear_runtime_log_entries()
      std::lock_guard<std::mutex> lock(runtime_log_mutex());
      runtime_log_entries().clear();
  }
@@ -113,6 +113,26 @@ index bdc9ebd..7d96eca 100644
 +    static const bool enabled = []()
 +    {
 +        const char *value = std::getenv("PS2X_WATCH_CALL_DIAG");
++        return value != nullptr && value[0] != '\0' && value[0] != '0';
++    }();
++    return enabled;
++}
++
++inline bool pad_read_diag_enabled()
++{
++    static const bool enabled = []()
++    {
++        const char *value = std::getenv("PS2X_PAD_READ_DIAG");
++        return value != nullptr && value[0] != '\0' && value[0] != '0';
++    }();
++    return enabled;
++}
++
++inline bool pad_force_keyboard_enabled()
++{
++    static const bool enabled = []()
++    {
++        const char *value = std::getenv("PS2X_PAD_FORCE_KEYBOARD");
 +        return value != nullptr && value[0] != '\0' && value[0] != '0';
 +    }();
 +    return enabled;
@@ -1613,6 +1633,52 @@ index 95f0c19..6694f4d 100644
          std::memcpy(base + offset, &value, sizeof(T));
      }
  
+diff --git a/ps2xRuntime/src/lib/ps2_pad.cpp b/ps2xRuntime/src/lib/ps2_pad.cpp
+index 8590f14..24e1236 100644
+--- a/ps2xRuntime/src/lib/ps2_pad.cpp
++++ b/ps2xRuntime/src/lib/ps2_pad.cpp
+@@ -1,6 +1,9 @@
+ #include "runtime/ps2_pad.h"
+ #include "ps2_host_backend.h"
++#include "ps2_log.h"
++#include <cstdint>
+ #include <cstring>
++#include <iostream>
+ 
+ namespace
+ {
+@@ -39,7 +42,9 @@ bool PSPadBackend::readState(int /*port*/, int /*slot*/, uint8_t *data, size_t s
+ 
+     uint16_t btns = 0xFFFFu;
+     constexpr int kGamepad = 0;
+-    const bool useGamepad = IsGamepadAvailable(kGamepad);
++    bool useGamepad = IsGamepadAvailable(kGamepad);
++    if (ps2_log::pad_force_keyboard_enabled())
++        useGamepad = false;
+     auto clearBit = [&btns](uint16_t mask)
+     { btns &= ~mask; };
+ 
+@@ -121,5 +126,20 @@ bool PSPadBackend::readState(int /*port*/, int /*slot*/, uint8_t *data, size_t s
+ 
+     data[2] = static_cast<uint8_t>(btns & 0xFF);
+     data[3] = static_cast<uint8_t>(btns >> 8);
++
++    if (ps2_log::pad_read_diag_enabled())
++    {
++        static uint64_t readCount = 0;
++        static uint16_t lastBtns = 0xFFFFu;
++        ++readCount;
++        if (btns != lastBtns || (readCount % 256u) == 0u)
++        {
++            std::cerr << "[padread] calls=" << std::dec << readCount
++                      << " btns=0x" << std::hex << btns
++                      << " useGamepad=" << (useGamepad ? 1 : 0) << std::dec << "\n";
++            lastBtns = btns;
++        }
++    }
++
+     return true;
+ }
 diff --git a/ps2xRuntime/src/lib/ps2_runtime.cpp b/ps2xRuntime/src/lib/ps2_runtime.cpp
 index e60e0ba..7a6c0be 100644
 --- a/ps2xRuntime/src/lib/ps2_runtime.cpp
