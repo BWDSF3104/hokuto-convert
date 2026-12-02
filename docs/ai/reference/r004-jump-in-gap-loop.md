@@ -17,11 +17,20 @@
 - 登録済み候補は全て `g_ps2RecompiledFunctionTable[<idx>] = sub_001FAFF0_0x1faff0; // 0x<addr>` 形式（REGISTER_BLOCK_ENTRY）。この 1 件追加方式は 0x1fc4c0 系統で前進実績あり。
 - 採取 A/B（partial env・2026-12-03）: 止点 0x1fe6c0 は両 run で完全一致（ra=0x280dd4・dma=7150 で凍結・ee_context/gp_watch sha256 一致）。止点前の thread interleave は partial env では揺れる（tick_ring 相位差）→ 到達点比較には full env 必須。
 
+## 採取ダンプ標準構成（frame.png 含む・2026-12-03 指示で固定）
+
+ダンプ一式 = meta.txt・ee_context.txt・scheduler.txt・gs_registers.txt・gp_watch.txt・iop_state.txt・iop_ram.bin・rdram.bin・tick_ring.txt・**frame.png**。
+
+- **frame.png の取得元（採用経路）**: ホスト提示経路そのもの。`ps2_runtime.cpp` の `UploadFrame` は `rt->gs().latchHostPresentationFrame()` → `copyLatchedHostPresentationFrame()` → `s_scratch` → `s_uploadBuffer`（RGBA8・FB_WIDTH×FB_HEIGHT）へコピーして `UpdateTexture(tex, ...)` で raylib へ提示する。その `s_uploadBuffer` と同一内容を、アップロード成功時にファイルスコープ static（`s_r013LastFrame`/`W`/`H`）へコピーし、ダンプ時に raylib `ExportImage`（`PIXELFORMAT_UNCOMPRESSED_R8G8B8A8`）で `frame.png` として書き出す。GS backend 出力バッファからの直接取得ではなく、**提示済み内容の CPU バッファ経路**を正典とする。
+- **env ゲート**: スナップショットは `PS2X_R013_STALL_DUMP` または `PS2X_R013_TARGET_VBLANK` が有効な run だけで発生（static const env 判定）。装置無効な通常 run の挙動・コストに影響なし。
+- **注意点**: `PS2X_R013_MINIMAL_PRESENT=1`（fast-forward）はアップロード自体をスキップするため、frame.png は直前に実際に提示されたフレームの内容になる（提示 0 回の run では frame.png が出ず meta の `frame=0` になる）。
+- meta.txt に `frame=<0|1> frame_size=<W>x<H>` 行を追加。
+
 ## 候補状態表（jump-in 系統）
 
 | 住所 | 状態 | 根拠 | 適用後終端 |
 |---|---|---|---|
-| 0x1fe6c0 | 未検証（最初の適用候補） | 採取 A/B runtime 証拠・隣接 0x1fe6d0/0x1fe5f8 系統は登録済み | - |
+| 0x1fe6c0 | audit PASS・適用待ち | 採取 A/B runtime 証拠・隣接 0x1fe6d0/0x1fe5f8 系統は登録済み。`scratch/r004_candidates_jumpin_1fe6c0.txt` | - |
 | 0x1fb510 | 未適用（diag128 候補） | `scratch/r004_candidates_diag128_fast_1fb5f0.txt` confirmed_by_runtime_target=True | - |
 | 0x1fc4c0 | 適用済み（登録行あり） | 旧 wall・diag5x 期 | 領域前進実績 |
 | 0x1fe6d0 | 適用済み | remote triage 期 wall・登録行 `[260530]` | 0x1fe6c0 側が新しい jump-in 例 |
