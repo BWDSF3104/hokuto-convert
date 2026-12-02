@@ -1,7 +1,7 @@
 # リモートタスク: review 系統の閉鎖記録とメイン側クラッシュ調査への採取移植
 
-**Status**: 進行中(項目1-4完了。項目5: full build 30分55秒実測・採取A完了・ベースライン未達→3軸切り分け中。採取B 実行中)
-**Next Action**: 採取B→diff→baseline full env 実行→採取C full env→0x1fe6c0/0x1fb510 正体特定(項目6)→項目7→報告2本。fps_ninja_gate_1 は資格情報修復後に再送
+**Status**: 進行中(項目1-4完了。項目5: 採取A/B完了・env軸実測でfull envは0x1fe6c0通過・baseline run実行中・frame.png実装objコンパイル検証済み
+**Next Action**: baseline終端(0x1fb510@30700)判定→frame.png link増分ビルド→full env採取run(frame.png確認)→0x1fb510単点適用→検証→項目7→項目8→報告2本
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-review-closeout-mainline-capture.md

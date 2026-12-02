@@ -16,6 +16,7 @@
 - 領域内の runtime 観測 wall 群: 0x1fc4c0（旧終端・登録済み）、0x1fe6c0（2026-12-03 現 wall）、0x1fe6d0（登録済み・0x1fe6c0 の +0x10 隣接）、0x1ff5a0・0x1ff990・0x1ffb70（remote triage 期・登録済み）、0x1fb510（diag128 候補・未適用）、0x1fb5f0（登録済み）。
 - 登録済み候補は全て `g_ps2RecompiledFunctionTable[<idx>] = sub_001FAFF0_0x1faff0; // 0x<addr>` 形式（REGISTER_BLOCK_ENTRY）。この 1 件追加方式は 0x1fc4c0 系統で前進実績あり。
 - 採取 A/B（partial env・2026-12-03）: 止点 0x1fe6c0 は両 run で完全一致（ra=0x280dd4・dma=7150 で凍結・ee_context/gp_watch sha256 一致）。止点前の thread interleave は partial env では揺れる（tick_ring 相位差）→ 到達点比較には full env 必須。
+- **env ゲート軸の実測（2026-12-03・`scratch/main_baseline_run_1.log`）**: 正典 env 5 変数（DIAG_STOP 込み）の full env run は 0x1fe6c0 を**通過して** vblank 26000 まで進行（heapEnd=0x1fcb180・dma/gif 13854 進行中）。→ 0x1fe6c0 は full env での真の wall ではない。full env の真の wall はベースライン終端（0x1fb510@30700 の再現可否）確定後に確定扱いする。
 
 ## 採取ダンプ標準構成（frame.png 含む・2026-12-03 指示で固定）
 
