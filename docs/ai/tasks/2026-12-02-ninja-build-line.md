@@ -1,7 +1,7 @@
 # Ninja ジェネレータによるビルド系統の新設とベンチマーク
 
-**Status**: 進行中（項目1保全、項目2 Ninja configure wrapper確立、項目3 Ninja build tree構成済み。項目4〜6はprobe/build/benchmark待ち）
-**Next Action**: Ninja configure完了。probe/buildとmetricsでVS non-LTCGと等価性確認し、成功後にStage3項目5へ引き渡す。
+**Status**: 進行中（項目1保全コミット済み。項目2 Ninja configure wrapper確立済み。項目3 Ninja build tree構成済み。項目4〜6 heavy build2起動待ち）
+**Next Action**: ninja_review_dev_noltcg_build_2完了確認後にprobe/benchmarkとmetrics比較を行う。
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-ninja-build-line.md
