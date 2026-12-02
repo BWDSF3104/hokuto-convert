@@ -1,6 +1,7 @@
 # リモートタスク: review 系統の閉鎖記録とメイン側クラッシュ調査への採取移植
 
-**Status**: 進行中
+**Status**: 進行中(項目1-4完了。項目5: main_ninja_build_1 起動中・AutoRun 採取A待機。項目8: .114 relay 進行中)
+**Next Action**: main_ninja_build_1 完了判定→採取A/B ダンプ比較(項目6)→baseline/fastforward 一致確認(項目5)→項目7 単点実験→fps_ninja_gate_1 実測→報告2本
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-review-closeout-mainline-capture.md
@@ -88,3 +89,15 @@ review 側 runtime コピーに実装済みの採取一式（R013）を、メイ
 - 報告ファイルは受領プロジェクトの reports/ へ `2026-12-02-review-closeout-mainline-capture-report.md` の名前で作成し、完了後はそのプロジェクト側で commit と push まで行うこと
 - 報告には「完了した件数／総数」と「すべて完了したかどうか」を表示すること
 - 報告には、採取にかかった時間と runtime 増分ビルドの実測時間を含めること
+
+## 進捗記録（2026-12-02 夜）
+
+- 項目1: 完了（閉鎖記録 `docs/ai/decisions/2026-12-02-review-line-closure.md`、Stage3 task 閉鎖・end、報告 `reports/2026-12-02-drivereview-stage3-split-compare-report.md`）。
+- 項目2: 完了（review 側 ps2EntryRunner プロセス 0・heavy lock released・worker task Ready）。
+- 項目3: 完了（`tools/analysis/r004/ninja_main_dev_noltcg_configure.ps1`・`ninja_main_dev_noltcg.ps1` 作成、configure 成功 35.7 秒）。
+- 項目4: 移植編集完了・ビルド検証待ち（メイン側 `ps2_runtime.cpp` へ R013 装置一式。検証は項目5 の main_ninja_build_1 で行う）。
+- 項目5: 進行中（main_ninja_build_1 を 2026-12-02 23:34 JST heavy 起動・AutoRun=main_capture_run_a。採取スクリプト 3 点作成済み: `docs/ai/tmp/main_run_capture.ps1`（DIAG_STOP なし・stall ダンプ）/ `main_run_baseline.ps1`（STATE_HASH）/ `main_run_fastforward.ps1`（TARGET_VBLANK 30700・MINIMAL_PRESENT））。
+- 項目6: ダンプ待ち。
+- 項目7: 素材確認済み（`scratch\r004_input_acceptance_investigation.txt`・KI-20261128-17 triage）。runtime 変更はメイン build 完了後。
+- 項目8: .114 relay 経由で進行中（訂正タスク `2026-12-03-mainline-capture-fps-correction.md` と併せて実施）。
+- 関連発見: `docs/ai/known-issues/KI-20261202-20-remote-ninja-c1002-unity-batch32.md`（remote ninja unity batch 32 の C1002 と batch 16 緩和）。

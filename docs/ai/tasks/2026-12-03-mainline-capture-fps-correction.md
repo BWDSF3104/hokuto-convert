@@ -1,6 +1,7 @@
 # リモートタスク（訂正）: 2026-12-02-review-closeout-mainline-capture の8件目への追加
 
-**Status**: 進行中
+**Status**: 進行中(事項2完了・fps-dev-noltcg-ninja プロファイル追加済み・fps_ninja_gate_1 送信中)
+**Next Action**: fps_ninja_gate_1 完了確認→Ninja ビルド時間 after 実測→前後比較表(事項1)
 **Date**: 2026-12-03
 **Origin**: remote received
 **Source**: 2026-12-03-mainline-capture-fps-correction.md
@@ -33,3 +34,9 @@
 
 - 報告ファイルは受領プロジェクトの reports/ へ `2026-12-03-mainline-capture-fps-correction-report.md` の名前で作成し、完了後はそのプロジェクト側で commit と push まで行うこと
 - 報告には「完了した件数／総数」と「すべて完了したかどうか」を表示すること
+
+## 進捗記録（2026-12-02 夜）
+
+- 事項2: 完了 — remote profiles.json へ `fps-dev-noltcg-ninja` 追加（batch 16・parallel 4・runner script/receiver 自体は未変更。バックアップ `C:\Build\relay\profiles.json.bak-20261202-fps-ninja`）。job `fps_ninja_gate_1` を `-SyncVendorFps` で送信（ntfy Priority 3 送信済み）。
+- 事項1 前後実測: before 確定値（.114・VS・新 buildDir）= `fps_remote_gate_debug_ui_off_1` configure 4分10秒 / build 35分06秒 / run 8分31秒。増分例 = `fps_remote_gate_full_diag_1` build 5秒。after = `fps_ninja_gate_1` 完了時に build.log タイムスタンプから実測予定。
+- 関連発見: KI-20261202-20（remote ninja unity batch 32 で C1002 → 新プロファイルは batch 16）。
