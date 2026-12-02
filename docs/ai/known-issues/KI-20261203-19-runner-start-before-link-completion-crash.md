@@ -1,27 +1,27 @@
-# KI-20261203-19: 増分ビルド直後の runner 起動で access violation・slug 再使用で watch が lost
+# KI-20261203-19: 0x1fb510 適用後の runner 起動で access violation（exit -1073741819）
 
 ## 状態
 
-Open（再現条件未確定。現行 exe の決定論的欠陥とは未確認）
+Open（再現条件未確定。runner 自体は同一 exe で正常進行しており、決定論的なクラッシュではない）
 
-## 観測
+## 観測（実測）
 
-- 増分ビルド `main_apply1fb510_build_1`（03:12:41 起動・**elapsed 1分3秒・exit:0**・exe 56,746,496 bytes 更新 03:13:42）→ 直後の runner 起動 1 回目が **elapsed 6 秒・exit:-1073741819**（0xC0000005 access violation）で終了（bg-build-notify 検知 03:18:15）。
-- 1 回目のログ末尾は raylib 5.5 初期化直後まで（`INFO: Initializing raylib 5.5` → `WARNING: GLFW: Failed to determine Monitor to center Window`）。guest 起動（`Using argv boot path` 以降の tick）の痕跡なし。
-- 同一 slug `main_capture_fullenv_2_run` で再実行（runner pid 13104・03:20:09 起動）は**同一 exe で正常進行**（03:25 時点で vblank 11000、03:36 時点で vblank 15000・`missing-target` 0 件）。
-- 再実行側は watch が **`state=lost`（elapsed 3分7秒・notify 03:23:15）** を報告。プロセスは生存し続けており、slug 再使用（同一名で 2 度の start）で watch の台帳が壊れた可能性が高い。`scratch/main_capture_fullenv_2_run.log` の CreationTime は 03:18:10（1 回目）で、 raylib init は 1 回分のみ（再実行が同じログを上書き）。
-- ローカル runner は常に 1 本のみ（`Get-Process ps2EntryRunner` で確認）。
+- 増分ビルド `main_apply1fb510_build_1`（03:12:41 起動・**elapsed 1分3秒・exit:0**・unity_0 と part_008 再コンパイル + link・exe 56,746,496 bytes @03:13:42）。
+- 検証 run `main_capture_fullenv_2_run` の起動で、1 試行が **elapsed 6 秒・exit:-1073741819**（0xC0000005 access violation）で終了。ログ末尾は raylib 5.5 初期化直後（`WARNING: GLFW: Failed to determine Monitor to center Window`）で、guest 起動・tick 進行の痕跡なし。
+- 同一 slug を 2 回 start したため `scratch/main_capture_fullenv_2_run.log` は 2 回目（03:18:10 作成）で上書きされ、クラッシュ試行のログ証拠は残っていない。
+- 生存している runner（`ps2EntryRunner` pid 13104・03:20:09 起動・同一 exe）は正常に進行（03:24 時点で vblank 6800、03:33 時点で vblank 13800、`missing-target` 0 件）。local runner は同時に 1 本。
+- watch は `main_capture_fullenv_2_run` に対して `state=lost`（03:23:15 検知・elapsed 3分7秒）を報告。status ファイルは存在せず、完了通知は来ない見込み（ログ末尾・成果物・`Get-Process` で完了を判定する必要がある）。
 
 ## 暫定解釈
 
-- クラッシュの原因は未確定。候補: (a) link 完了直後の exe 起動（生成物書換えとの競合）、(b) window/GPU 初期化の一時失敗（`Failed to determine Monitor to center Window`。Strata 稼働中の表示資源競合）。
-- 同一 exe の再実行が 15000 vblank まで進行しているため、0x1fb510 適用（case/label + table 1 行）による決定論的なクラッシュではない。
-- `state=lost` の slug では完了通知が来ない。status ファイル消失・notify-done の有無で判別し、ログ末尾・`Get-Process`・ダンプ.dir で完了を確定する。
+- 1 回目の access violation の直接原因は未確定。link 完了は 03:13:42 でクラッシュ（03:18:10 頃）より前なので、link 途中の実行では説明できない。候補は window/GPU 初期化の一時失敗（GLFW monitor 警告）、同一 slug の重複 start による競合。
+- `lost` は slug 再使用で watch 台帳が上書きされた結果と考えるのが自然（runner は生存して進行している）。
 
 ## 次の検証候補
 
-- 再現確認は能動的には行わない。次の run 起動では slug を使い回さず、build `exit:0` と exe 更新日時/サイズ確認後に 1 回だけ起動する。
-- `state=lost` になった run は、ログ末尾・ダンプ出現・プロセス生存で完了を判定する（保険 wakeup で確認）。
+- 運用（本 KI の実効策）: **1 ジョブ 1 slug**。やり直しは新しい slug で行う（ログ上書きと watch 破損の回避）。run 起動は `exit:0` + exe の更新日時/サイズ確認後。
+- `state=lost` の run は `<slug>.log` 末尾・ダンプ成果物・`Get-Process ps2EntryRunner`（1 本）で完了を確定し、`<slug>.status` の有無を根拠にしない。
+- AV の再現確認は行わない（重複 start を意図的に再現しない）。
 
 ## 関連
 

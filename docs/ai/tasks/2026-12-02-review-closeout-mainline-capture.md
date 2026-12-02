@@ -1,7 +1,7 @@
 # リモートタスク: review 系統の閉鎖記録とメイン側クラッシュ調査への採取移植
 
-**Status**: 進行中(項目1-4完了。項目5:ベースライン再現確定=full env終端 vblank30700/0x1fb510・elapsed35分31秒。frame.png link増分ビルド実行中
-**Next Action**: 増分ビルド完了→full env採取run(終端ダンプ+frame.png確認)→0x1fb510単点適用→検証→項目7→項目8→報告2本
+**Status**: 進行中(項目1-4完了。項目5完了(ベースライン再現 vblank30700/0x1fb510・frame.png 実画面一致)。項目6: 0x1fb510 単点適用済み・audit PASS・検証 run 実行中
+**Next Action**: 検証 run 終端比較(125100 と前进可否)→候補表更新→次候補→項目7→項目8→報告2本
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-review-closeout-mainline-capture.md
