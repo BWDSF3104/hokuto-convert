@@ -1,7 +1,7 @@
 # DriveReview Stage 3 の立て直し：Ghidra境界の分割再生成と main 側との比較ゲート
 
-**Status**: 進行中(項目5: R013手順2〜4完了。capture a/b決定論的再現・0x27e7f8正体=landing slot head誤参照spinと確定。[391676]→FUN_0027e7d0再付着済み(overlap受理decisions化)。build_7実行中)
-**Next Action**: build_7完了確認→run7(0x27e7f8通過と次loop/停止点確認・必要ならcapture再利用)→次slot 1件ずつ再付着→0x1fb5f0到達→diag127比較ゲート→項目6報告
+**Status**: 進行中(項目5: 方針転換。review table 再生成実施(r004_regen_dispatch_table_from_bodies.py・changed 196,513・head 196,500→split/gap・prototype+2,986)。単点修正3件は維持確認。検証1回のみのゲート待ち)
+**Next Action**: build_8(-AutoRunCommand で採取 run 自動起動)→検証 run 1回の 到達vblank/dma-gif-gsw/止点 を現状(vblank214・0x27e7f8・描画なし)と比較報告→ユーザーが継続可否判定(次の壁の追跡はしない)
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-drivereview-stage3-split-compare.md
@@ -198,3 +198,16 @@ HokutoConvert の現状態を、対象を明示してステージしたコミッ
 - 正体特定（手順4・確定的根拠）: 0x27e7f8 は待機ではなく **table head 誤参照による spin**。loop 本体 `FUN_0027e7d0`（0x27e7d0-0x27e803・part_013:97376）= `jal 0x27EA10` → `jal 0x27E8A0` → `jal 0x29D9B0` → `jal 0x1037D8`（delay `addiu $a0,0x3E8`=DelayThread(1000μs)）→ `label_27e7f8: ld $ra; jr $ra`。entry slot `[391666]` と jal 先 `[391718]/[391810]/[423530]/[3572]`（0x27e8a0・0x27ea10・0x29d9b0・0x1037d8）はすべて正しい registration 済み（0x27e8a0/0x27ea10 は guest 実コードの 8 byte `jr $ra` stub）。**landing `[391676] // 0x27e7f8` だけ head 参照** → DelayThread 復帰毎に head 実行 → `j 0x2900c0` → gap `jr $ra`（ra=0x27e7f8 不変）→ 0x27e7f8 dispatch → head… の無限循環（0x2900c0 と同型の fan-in 誤参照）。main thread は DelayThread(1000μs) を繰り返すだけで calling 先が進行せず gsw/vif=0 → black。threads 2-4 の semaphore 待機は次の層（rpc_servers=7・active=0）。
 - 修正実施: candidate `scratch/r004_candidates_review_combined_grouped_loopfix2.txt`（verdict=REGISTER_BLOCK_ENTRY・source=r013_stall_capture_loop_analysis）→ `[391676] = FUN_0027e7d0_0x27e7d0; // 0x27e7f8` 再付着。apply は既存 head 行を置換せず直前に挿入するため重複行（210359）を manual 削除（apply 脚本の恒久改善候補: 同一 slot の head 参照置換）。post-audit は `RANGE_OVERLAP` 1 件（巨大 overlay と split body の領域重複）→ 受理判断を `decisions/2026-12-02-giant-overlay-range-overlap-handling.md` に記録（landing 命令は巨大 body:166554 と split body で同一と実測照合済み）。loopfix1 再 audit は PASS（0x2900c0 は巨大 range 外）。
 - build_7 起動: slug `review_combined_grouped_ninja_build_7`（heavy・table line 1 行変更のみ → unity_0 再コンパイル + link の見込み）。完了後 run7 で `0x27e7f8` 通過と次 loop を確認（R004 candidate loop 継続）。
+
+### 方針転換（ユーザー指示 2026-12-02 20:18）: review table 再生成ゲートへ
+
+- per-entry 追跡を終了。`register_functions.cpp` を body 宣言（`// Address: lo - hi`）の包含関係だけで再生成し、巨大領域内部 entry の head 参照を生成側で解消する。検証は build＋採取 run 1 回だけ（到達 vblank・dma/gif/gsw・止点を現状 vblank214/0x27e7f8/描画なし と比較）。次の壁の追跡はしない。正典: `decisions/2026-12-02-review-table-regen-from-body-ranges.md`（per-entry 一括置換禁止規定を table 再生成に限り supersede）。
+- build_7 完了（20:19:26・`exit:0`・4分46秒・unity_0+part_013+link・`build_exit=0` 確認）: 0x27e7f8 単点修正を含む EXE だが run7 は方針転換により実施しない。
+
+### table 再生成実施（2026-12-02 20:2x）
+
+- 恒久スクリプト新規: `tools/r004/pipeline/r004_regen_dispatch_table_from_bodies.py`（包含 body 中最小 span 選択・同 span tie は現行 sym 優先・包含無しは現行維持・sym トークンのみ差し替え・prototype は欠落分を `#endif` 前へ追記）。
+- dry→apply 実測: bodies=9,837（宣言重複 0）・table_rows=234,429・**changed=196,513**（unchanged 37,916）・head 参照 196,504 件のうち **196,500 再付着**（head 自身 range の 4 slot のみ head 維持）・unresolved=169（kernel/library の self 参照行を維持）・ambiguous tie 0・prototype **+2,986**（gap 系 prototype 0→2,987 へ）。report: `scratch/r004_table_regen_report.txt`・backup: `scratch/old_vendor/register_functions_pre_table_regen.cpp`。
+- 単点修正の取り込み確認（dry key slot + apply 後 rg 実測）: `[32090]//0x11f570`・`[409646]//0x2900c0`(gap)・`[391676]//0x27e7f8`(split) はいずれも再生成後も同じ向き先（失われていない）。`[391670..391674]//0x27e7e0/e8/f0` は head→`FUN_0027e7d0` へ解消、`[409634/409635]//0x290090/94` は head→`FUN_00290090` へ解消（run1 trace で head 経由だった内部 pc）。
+- 脚本修正 1 件: 検証用 ROW_RE に `re.MULTILINE` 不足で apply 後 `rows_after=0` 表示（実データは無傷: rg 実測 234,430 行 = 234,429 代入 + 定義 1）。修正後の dry 再実行で changed_rows=0（冪等）確認・py_compile OK。
+- 検証投入: build_8（heavy `-AutoRunCommand`=採取 run `r013_run_capture.ps1 -DumpDir scratch/r013_stall_dump_regen1`・`-AutoRunName=review_combined_grouped_ninja_run7_regen1`）でビルド成功直後に採取 run 自動起動（Strata 復帰待ちしない）。

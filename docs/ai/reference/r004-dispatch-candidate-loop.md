@@ -523,3 +523,9 @@ ledger（applied set）の取り扱い（2026-11-29 実測で確定）:
 - review 側 `ps2_recompiled_functions.h` は prototype 6842 本で `FUN_0011f570_0x11f570` が欠落していた（元生成 table にも `[32090]` 相当が無く、review runner の `0x11F570` 停止と一致）。apply の prototype 注入がこの種の欠落を自動補う。
 - 完了判定は通知の exit 行だけでなくログ末尾（`error` / `ninja: build stopped` / `command failed`）と成果物 mtime/size の併用（`known-issues/KI-20261202-19` 誤報告 2 件実測: build_1 link 失敗・build_3 compile 失敗）。
 - head 自己ループ検出（2026-12-02 追加・run2 実測）: `[run:tick]` の pc 一定 + ra 不変 + missing-target 0 件 + gif/dma 転送数が動かない → 画面空白を伴う boot 停止。原因は table の巨大内部 pc エントリが switch 無し head を指し head 末尾の `j` 先が自分自身へ循環する機構（詳細 `decisions/2026-12-02-review-giant-head-selfloop-table-reattachment.md`）。対処は該当 pc を覆う gap body（switch case 付き）への table 行置換 + prototype 注入 + post-audit。手作成 candidate（REGISTER_BLOCK_ENTRY・source=runtime_tick_loop_analysis）で運用する。apply 脚本のシンボル regex は gap 名対応のため `[0-9A-Za-z_]+` 系（2026-12-02 修正）。
+
+## review table 再生成ゲート（2026-12-02 方針転換）
+
+- review 系統では per-entry candidate loop（1 件ずつ追跡）を終了し、`tools/r004/pipeline/r004_regen_dispatch_table_from_bodies.py` による table 再生成ゲートへ切り替えた（ユーザー指示・正典 `decisions/2026-12-02-review-table-regen-from-body-ranges.md`）。根拠は body 宣言 `// Address: lo - hi` の包含関係（最小 span 選択・推測なし）。per-entry 修正（0x11f570 / 0x2900c0 gap / 0x27e7f8）は再生成に取り込まれる（2026-12-02 実測で key slot 維持を確認）。
+- 検証はビルド＋採取 run 1 回だけ（`background_build_heavy.ps1 -AutoRunCommand/-AutoRunName` で build 成功直後に自動起動）。到達 vblank・dma/gif/gsw 進行・止点を現状（vblank 214・0x27e7f8・描画なし）と並べて報告し、次の壁の追跡は行わない。
+- 上記の per-entry 恒久手順（apply 明示 3 引数・slot 順挿入・post-audit）は main 側 candidate loop では有効なまま。
