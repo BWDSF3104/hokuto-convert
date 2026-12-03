@@ -1,8 +1,8 @@
 # リモートタスク: review 系統の閉鎖記録とメイン側クラッシュ調査への採取移植
 
-**Status**: 進行中(項目6 run13実行中。項目8 DriveReview v3: minimal/pure/controlはvblank3800でRAM分岐しgate2/mainと一致。GS_STATS有無ではなくLTO ON/PDB build tree候補。remote control runは継続中だが分離判定は取得済み。その12 detached起動是正・known-issues整理済み。その9 host FPS checkはmain runner idle後)
+**Status**: 進行中
 ps_v3_pure_speed_control_1 remote build/run 投入済み。perf窓比較設計済み)
-**Next Action**: main_capture_fullenv_13_run完了判定で0x259500前進/後退を候補状態表へ記録。fps_v3_lto_gsstats_control_1 terminal回収後にperf wallも確認。その後LTO OFF logs-on control基準でGS Step2小単位diff remoteを検討。main runner idle後その9 host_target_fps unset/1000 state compare。
+**Next Action**: 項目6: main_capture_fullenv_14_run 実行中（0x1e1bc0 検証）。run14 terminal で run13 と state/wall/dump を比較し 0x1e1bc0 前進/後退を候補状態表へ記録。その14 は AGENTS decisions 追記・pointer check OK・commit/push 残。FPS control terminal/perf/state compare 追記済み。main runner idle後その9 host_target_fps unset/1000 state compare準備。
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-review-closeout-mainline-capture.md
@@ -22,7 +22,7 @@ ps_v3_pure_speed_control_1 remote build/run 投入済み。perf窓比較設計�
 
 ### 1. review 系統の閉鎖記録
 
-Stage 3 タスク（docs/ai/tasks/2026-12-02-drivereview-stage3-split-compare.md）の記録を、ゲート実施・検証結果・閉鎖決定・得られた知見（分割 body は fall-through 前提のコードで仕事が抜け、巨大 head の線形実行がブートを運んでいた面がある）まで含めて完結させる。判断の正典として decisions にも閉鎖の記録を残す。
+Stage 3 タスク（docs/ai/tasks/archive/2026-12-02-drivereview-stage3-split-compare.md）の記録を、ゲート実施・検証結果・閉鎖決定・得られた知見（分割 body は fall-through 前提のコードで仕事が抜け、巨大 head の線形実行がブートを運んでいた面がある）まで含めて完結させる。判断の正典として decisions にも閉鎖の記録を残す。
 
 ### 2. review 側の残作業確認
 
@@ -177,5 +177,6 @@ review 側 runtime コピーに実装済みの採取一式（R013）を、メイ
 - **その12 detached起動**: remote watcher を `-Detached` で分離し、local launcher を短時間で返すことを確認。`fps_v3_minimal_test_1` は detached watcher stdout 終端に remote file lock error が出た。run.log 自体は `1,170,891 bytes @2026-12-03 13:56:24` で回収済み。正典: `docs/ai/decisions/2026-12-03-background-process-start-detached-launch.md`、`docs/ai/known-issues/KI-20261203-23-background-process-start-detached-launch.md`、`docs/ai/known-issues/KI-20261203-24-remote-run-log-file-lock.md`。
 - **fps_v3_minimal_test_1 state compare**: remote run.log を `scratch/fps_v3_minimal_test_1.log` へ一意名コピーして `python tools/analysis/r011_state_hash_compare.py scratch/fps_v3_minimal_test_1.log scratch/fps_v3_pure_speed_control_1.log scratch/fps_full_rebase_gate_2.log scratch/main_capture_fullenv_10_run.log scratch/main_capture_fullenv_11_run2.log` を実行。結果は `NON_DETERMINISTIC`、common vblank `100..23300`、初分岐 `vblank3800` の `ram` / `parts_ram`。minimal_test `0xc1ff094b7a35bf71` と pure speed `0xc1ff094b7a35bf71` が一致し、gate2 / main run10 / main run11 `0x66e5357820a13936` と分岐。logs-on logs-off 差ではなく、minimal/pure 側の `PS2X_GS_STATS` 未設定または LTO ON build tree 側の可能性が上がった。
 - **FPS次の分離 remote**: `fps_v3_lto_gsstats_control_1` を `.114` remote relay で `-Detached` 投入。profile は `fps-pdb-vendor-fps`（logs-on / LTO ON / `PS2X_GS_STATS=1`）。これは minimal_test と同じ vendor_fps logs-on build tree で `PS2X_GS_STATS` だけ立てた control。ここが main/gate2 と一致するなら `GS_STATS` 欠落側、分岐するなら LTO ON build tree 側。保険 wakeup `wku_23a64bae4001CS6EkGY1EcLfDw` 15:20 相当。
+- **fps_v3_lto_gsstats_control_1 terminal 完了**: FPS 例外方針で agent が remote `stop` を実行し、remote status は `state=stopped @15:02:50`。remote `run.log` 1,481,811 bytes を local `scratch/fps_v3_lto_gsstats_control_1_full.log` へ回収済み。full state compare は control/pure/minimal だけで `DETERMINISTIC`、gate/main 混在では first diff `vblank3800` の `ram` / `parts_ram` で control 側 `0xc1ff094b7a35bf71`。perf 窓 `demo:9000-13700 host_avg=13.9` で gate2 `11.3` より速いが deterministic ではない。local terminal mirror `scratch/fps_v3_lto_gsstats_control_1_run.log` は `remote_run_terminal state=stopped exit=1`。
 - **fps_v3_lto_gsstats_control_1 build 実測**: build milestone は `14:33:26` 検知で `exit:0`・elapsed **1秒**。log 末尾は `remote_build_completed_and_run_started slug=fps_v3_lto_gsstats_control_1 profile=fps-pdb-vendor-fps state=running milestone=fps_v3_lto_gsstats_control_1_build`。run status file はまだ無く、run 継続中。
 - **fps_v3_lto_gsstats_control_1 途中 state compare**: detached watcher log を `scratch/fps_v3_lto_gsstats_control_1.log` へ一意名コピー。remote run はまだ running だが watcher log に `vblank400..9100` の state-hash がある。`python tools/analysis/r011_state_hash_compare.py scratch/fps_v3_lto_gsstats_control_1.log scratch/fps_v3_minimal_test_1.log scratch/fps_v3_pure_speed_control_1.log scratch/fps_full_rebase_gate_2.log scratch/main_capture_fullenv_10_run.log scratch/main_capture_fullenv_11_run2.log` 実行。結果は `NON_DETERMINISTIC`、初分岐 `vblank3800` の `ram` / `parts_ram` で、control `0xc1ff094b7a35bf71` は minimal/pure と一致し gate2/main `0x66e5357820a13936` と分岐。`scratch/fps_v3_lto_gsstats_control_1.log scratch/fps_v3_minimal_test_1.log scratch/fps_v3_pure_speed_control_1.log` だけの比較では `DETERMINISTIC`。したがって logs-on/off や `PS2X_GS_STATS` 有無ではなく、LTO ON / PDB build tree 側の候補が強い。

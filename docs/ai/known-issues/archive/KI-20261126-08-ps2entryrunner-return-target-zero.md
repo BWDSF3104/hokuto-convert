@@ -2,7 +2,7 @@
 
 **Status**: Resolved (callback sentinel として分類。診断ノイズと報告上限の問題は残る)
 **Date**: 2026-11-26
-**Related**: `docs/ai/known-issues/archive/KI-20261126-07-ps2entryrunner-boot-reaches-tick-130.md`, `docs/ai/decisions/2026-11-26-r010-callback-stack-isolation-experiment.md`, `docs/ai/tasks/2026-11-26-r010-architecture-decision.md`, `docs/ai/tasks/2026-11-26-r004-instruction-coverage.md`, `docs/ai/tasks/2026-11-26-r003-elf-analysis.md`
+**Related**: `docs/ai/known-issues/archive/KI-20261126-07-ps2entryrunner-boot-reaches-tick-130.md`, `docs/ai/decisions/2026-11-26-r010-callback-stack-isolation-experiment.md`, `docs/ai/tasks/archive/2026-11-26-r010-architecture-decision.md`, `docs/ai/tasks/2026-11-26-r004-instruction-coverage.md`, `docs/ai/tasks/2026-11-26-r003-elf-analysis.md`
 
 ## 症状
 

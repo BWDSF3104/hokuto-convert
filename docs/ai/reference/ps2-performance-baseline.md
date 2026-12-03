@@ -1193,3 +1193,13 @@ remote FPS:
   - `-SyncVendorFps`: 現行 `scratch/vendor_fps` を remote へ同期。
   - run env は `PS2X_CALLBACK_STACK_DIAG=1`, `PS2X_R004_DIAG_STOP=1`, `PS2X_STATE_HASH=100`, `PS2X_GUEST_HEAP_GUARD=0`, `PS2X_SCHED_DETERMINISTIC=1` を保持し、`PS2X_PERF_LOG` / `PS2X_GS_STATS` は unset。
   - 目的: 診断 log なしの wall time と state compare を得て、Step2 bounds-based batching の pure speed での効果を確認する。
+
+## 2026-12-03 DriveReview v3 LTO/GS_STATS 分離 control 完了
+
+- `fps_v3_minimal_test_1` / profile `fps-pdb-vendor-fps-minimal-test` は remote runner 側 `run.log` file lock で terminal `failed` になったが、remote `run.log` `1,170,891 bytes @13:56:24` は回収済み。一意名 `scratch/fps_v3_minimal_test_1.log` での state compare では pure speed 側と `vblank3800` の `ram` / `parts_ram` が `0xc1ff094b7a35bf71` に一致し、gate2 / main 側 `0x66e5357820a13936` と分岐。
+- `fps_v3_lto_gsstats_control_1` / profile `fps-pdb-vendor-fps`（logs-on / LTO ON / `PS2X_GS_STATS=1`）は remote `state=stopped @15:02:50`。agent が FPS 例外方針で remote stop した。remote `run.log` `1,481,811 bytes @15:02:48` を `scratch/fps_v3_lto_gsstats_control_1_full.log` へ回収済み。local terminal mirror `scratch/fps_v3_lto_gsstats_control_1_run.log` は `state=stopped exit=1`。
+- state compare:
+  - `fps_v3_lto_gsstats_control_1_full` / `fps_v3_minimal_test_1` / `fps_v3_pure_speed_control_1` だけ: `DETERMINISTIC`。
+  - gate2 / main を混ぜた比較: first diff `vblank3800` の `ram` / `parts_ram`。control / minimal / pure 側 `0xc1ff094b7a35bf71`、gate2 / main 側 `0x66e5357820a13936`。
+- perf report `scratch/fps_v3_lto_gsstats_control_1_perf.txt`: `demo:9000-13700 host_avg=13.9`。gate2 の `demo:9000-13700 host_avg=11.3` より速いが、guest RAM 分岐のため main integration admission gate には通さない。
+- 現時点の解釈: `PS2X_GS_STATS` 有無や logs-on/off より、LTO ON / PDB build tree 候補が強い。next は vendor_fps の GS Step2 / bounds batching / host pacing を小単位へ分解し、LTO OFF deterministic control（gate2）と比較して main 統合可否を判断する。

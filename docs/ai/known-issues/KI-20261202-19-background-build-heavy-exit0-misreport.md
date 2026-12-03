@@ -34,5 +34,5 @@
 
 ## 関連
 
-- `docs/ai/tasks/2026-12-02-drivereview-stage3-split-compare.md` 項目5 進捗記録
+- `docs/ai/tasks/archive/2026-12-02-drivereview-stage3-split-compare.md` 項目5 進捗記録
 - 原因側（head ブロック欠落）は task 記録と backlog へ記録（パイプライン恒久課題）

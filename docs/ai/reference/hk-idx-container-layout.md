@@ -455,7 +455,7 @@ struct asset_component_slot {   // 16 bytes
 - `modules_ioprp310.img` には raw data として `0x80001300` が 1 件（file off `0x1e23`）あるが、命令列 pair は 0 件。この image は FILEIO / LOADFILE / CD 系 libsd image であり、ゲーム独自 server id の登録は `module.pak` 側で確認できた。
 - 未確定: rpc_number 値と handler 内部の function 番号 switch の 1:1 対応、request packet `0x360280`（0x90 bytes）の field が IOP handler 側でどの引数として解釈されるか。次は `module.pak` の handler `0x1c88` / `0x1bcc` / `0x1b70` 内部と EE 側 packet field の照合。
 
-- **アセット ID と (category, entry index) の対応**。索引は ID を持たず、ELF 側の `GIBM"V` テーブル（asset id `0x2711`..`0x2726`）と GIBM entry 21 件の対応は件数一致以上の根拠が無い（`docs/ai/tasks/2026-11-26-r006-asset-formats.md` §R006 asset dynamic entry）。
+- **アセット ID と (category, entry index) の対応**。索引は ID を持たず、ELF 側の `GIBM"V` テーブル（asset id `0x2711`..`0x2726`）と GIBM entry 21 件の対応は件数一致以上の根拠が無い（`docs/ai/tasks/archive/2026-11-26-r006-asset-formats.md` §R006 asset dynamic entry）。
 - **カテゴリタグの意味**。`GICH` / `GIBG` / `GICP` / `GIS2` などが何を指すかは命令列側で未確定。空カテゴリ 8 件の用途も未確定。
 - **圧縮の有無**。`data_size` と payload magic の関係、0x800 パディングが圧縮ブロック境界かアラインメントのみかは未確定。
 - **nested FARC の child 配置規則**（`GIRP` / `GIRT` / `GIRA` / `GISV` の offset/size/flags の意味）は未確定。
@@ -707,7 +707,7 @@ hk_i.idx (FARC v1)
 
 ## 15. 関連
 
-- `docs/ai/tasks/2026-11-26-r006-asset-formats.md`（payload ヘッダ観測・GIBM 解析経緯）
+- `docs/ai/tasks/archive/2026-11-26-r006-asset-formats.md`（payload ヘッダ観測・GIBM 解析経緯）
 - `docs/ai/reference/hokuto-data-sources.md`（出典）
 - `docs/ai/reference/external-input-paths.md`（ISO パス・抽出物の置き場）
 - `docs/ai/known-issues/KI-20261126-04-hokuto-asset-filenames-missing.md`（ファイル名が存在しない問題）

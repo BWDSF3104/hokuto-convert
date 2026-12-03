@@ -2,7 +2,7 @@
 
 **Status**: Open
 **Date**: 2026-11-26
-**Related**: `docs/ai/tasks/2026-11-26-r006-asset-formats.md`, `scratch/ps2recomp_out_analyzer_jump_tables/ps2_recompiled_functions.cpp`, `scratch/ps2recomp_out_skip/ps2_recompiled_functions.cpp`
+**Related**: `docs/ai/tasks/archive/2026-11-26-r006-asset-formats.md`, `scratch/ps2recomp_out_analyzer_jump_tables/ps2_recompiled_functions.cpp`, `scratch/ps2recomp_out_skip/ps2_recompiled_functions.cpp`
 
 ## 症状
 

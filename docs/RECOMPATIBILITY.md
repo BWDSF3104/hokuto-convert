@@ -1,6 +1,6 @@
 # RECOMPATIBILITY — PS2Recomp 適合性評価
 
-一次情報と実測計画。詳細は `docs/ai/tasks/2026-11-26-r001-ps2recomp-survey.md`・`2026-11-26-r004-instruction-coverage.md`。
+一次情報と実測計画。詳細は `docs/ai/tasks/archive/2026-11-26-r001-ps2recomp-survey.md`・`2026-11-26-r004-instruction-coverage.md`。
 
 ## 対象プロジェクト
 

@@ -2,7 +2,7 @@
 
 **Status**: Resolved（run91 以降、record manager pool が生成され `sub_001CDD40` の無限循環は未観測。現行 blocker は R004 dispatch candidate loop 側へ移行）
 **Date**: 2026-11-26
-**Related**: `docs/ai/known-issues/archive/KI-20261126-08-ps2entryrunner-return-target-zero.md`, `docs/ai/decisions/2026-11-26-r010-callback-stack-isolation-experiment.md`, `docs/ai/tasks/2026-11-26-r010-architecture-decision.md`, `docs/ai/tasks/2026-11-26-r006-asset-formats.md`
+**Related**: `docs/ai/known-issues/archive/KI-20261126-08-ps2entryrunner-return-target-zero.md`, `docs/ai/decisions/2026-11-26-r010-callback-stack-isolation-experiment.md`, `docs/ai/tasks/archive/2026-11-26-r010-architecture-decision.md`, `docs/ai/tasks/archive/2026-11-26-r006-asset-formats.md`
 
 ## 症状
 

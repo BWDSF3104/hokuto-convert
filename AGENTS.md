@@ -43,15 +43,12 @@ PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉�
 
 ## 重要事項（本ファイルへ直接記載する必須情報）
 
-### 現在の G1 blocker（2026-11-28 更新）
+### G1 恒久定数（heap / callback stack）
 
-- **heap / record manager 系の旧 blocker は解消**（run91 実測）。record manager pool が生成され `sub_001CDD40` の無限循環は観測されない。`[r010:walk] idx=... pool=0xac88e0 ptr=...` が successor walk で続き、`vsync=11523` まで進行（2026-11-28 run91）。
-- 解消の実際の原因解決は **案 B 相当**: `kGuestHeapHardLimit = 0x02000000`（`ps2_runtime.cpp:95`）と `kAsyncCallbackStackFloorLimit = 0x01F00000`（`:96`）、`kDefaultGuestHeapEnd = 0x02000000`（`System.cpp:575,615`）。scratch vendor と tracked snapshot の両方で実測確認済み。旧値 `0x01F00000` 記述は superseded。
-- 残る検証課題: heap 終端と async callback stack の余裕。run91 実測（抜粋）`[r010:heap-watermark] addr=0x39b100 size=0x42000 allocEnd=0x3dd100 callbackTop=0x1fdc000 gap=0x1bfef00` / `[r010:stack-watermark] callbackTop=0x2000000 maxAllocEnd=0x0 floor=0x1f00000 gap=0x2000000`。最終 margin は `[r010:heap-callback-summary]` 確定後に恒久観測表 `docs/ai/reference/guest-heap-allocator-layout.md` §7 へ転記し、run 単位の値は状態の記録側（`docs/ai/tasks/2026-11-28-hokuto-audit-remediation.md`）にのみ置く。
-- guard の現状: `allocateGuestBlockLocked` は `allocEnd > callbackTop` を **検出専用**でログする（抑止しない）。抑止は `PS2X_GUEST_HEAP_GUARD=1` の実験 flag。
-- 数値の**単一算出元**: `docs/ai/decisions/2026-11-27-r010-malloc-stub-guest-heap-ceiling.md` の検証値（要求終端 `0x1FCB180` / 不足量 `0xCB180` / 上限 `0x2000000` での余裕 `0x34E80`）。他資料へ転記せずこの decision へ参照を張る。
-- 未解消のまま残る技術的根拠: ゲスト dlmalloc `malloc`（`0x119CB8`）と `sys_alloc`（`0x119A60`）が PS2Recomp の host stub（`ps2_stubs::malloc_r` / `ps2_stubs::malloc_extend_top`）へ差し替えられている事実。根拠: `docs/ai/reference/guest-heap-allocator-layout.md`・`docs/ai/decisions/2026-11-27-r010-malloc-stub-guest-heap-ceiling.md`。
-- **現行 blocker は R004 dispatch 側**（下記 §R004）。
+- G1 で確定済みの移植側 heap / callback stack 定数は §「必須住所」表の `kGuestHeapHardLimit = 0x02000000`、`kAsyncCallbackStackFloorLimit = 0x01F00000`、`kDefaultGuestHeapEnd = 0x02000000` を正典として使う。旧値 `0x01F00000` の heap 終端記述は superseded。
+- 数値の単一算出元: `docs/ai/decisions/2026-11-27-r010-malloc-stub-guest-heap-ceiling.md`。要求終端・不足量・上限での余裕は同 decision へのみ置き、AGENTS.md へ転記しない。
+- 恒久の技術根拠: `docs/ai/reference/guest-heap-allocator-layout.md`・`docs/ai/decisions/2026-11-27-r010-malloc-stub-guest-heap-ceiling.md`。
+- 現行 blocker、run 単位の watermark margin、guard 実験 flag の有無は状態記録側（`docs/ai/current-task.tsv`、`docs/ai/backlog.md`、`docs/ai/reference/guest-heap-allocator-layout.md`）で管理し、AGENTS.md へ run 単位の実測値を書かない。現行 blocker の所在は下記 §R004 を参照。
 
 ### R004 dispatch candidate loop の恒久運用
 
@@ -209,6 +206,7 @@ python tools/analysis/agents_pointer_check.py
 | FPS 改善は main dispatch tree 統合を前提とし、pure speed / nonimpedance gate は main admission として扱う（その8） | `docs/ai/decisions/2026-12-03-fps-main-integration-admission-gate.md` |
 | 長時間ジョブ投入は turn を保持せず status / 通知で拾う（その11） | `docs/ai/decisions/2026-12-03-long-job-turn-release.md` |
 | 長時間ジョブ投入は detached launcher でターン手放し（その12） | `docs/ai/decisions/2026-12-03-background-process-start-detached-launch.md` |
+| AGENTS.md の task/blocker 状態列挙を恒久定数・ポインタ運用へ是正（その14） | `docs/ai/decisions/2026-12-03-agents-state-enumeration-correction.md` |
 
 ## 静的解析環境 Ghidra / PS2 Emotion Engine（本プロジェクト固有）
 
@@ -223,26 +221,7 @@ python tools/analysis/agents_pointer_check.py
 ## 記録の規約（本プロジェクト固有）
 
 - Memory Bank のファイル構成・更新タイミング・アーカイブ規則の正典: `docs/ai/memory-bank-guide.md`。Git commit / push 手順の正典: `docs/ai/workflows.md`。`docs/ai/rules/` には恒久ルール 4 本がある（一覧は「記録の規約」）。
-- 調査タスク R001〜R010 と研究全体のタスクファイル（1 調査 1 本。状態の記録であり、tsv 未参照 AND mtime 14 日以上で archive へ移動される。恒久事実の正典にはしない）:
-  - `docs/ai/tasks/2026-11-26-hokuto-research-phase.md`（研究全体）
-  - `docs/ai/tasks/2026-11-26-r001-ps2recomp-survey.md`
-  - `docs/ai/tasks/2026-11-26-r002-iso-analysis.md`
-  - `docs/ai/tasks/2026-11-26-r003-elf-analysis.md`
-  - `docs/ai/tasks/2026-11-26-r004-instruction-coverage.md`
-  - `docs/ai/tasks/2026-11-26-r005-pcsx2-debug-bridge.md`
-  - `docs/ai/tasks/2026-11-26-r006-asset-formats.md`
-  - `docs/ai/tasks/2026-11-26-r007-atomiswave-comparison.md`
-  - `docs/ai/tasks/2026-11-26-r008-hd-patch-analysis.md`
-  - `docs/ai/tasks/2026-11-26-r009-ggpo-determinism.md`
-  - `docs/ai/tasks/2026-11-26-ghidra-ee-analysis-env.md`
-  - `docs/ai/tasks/2026-11-26-r010-architecture-decision.md`（Status 完了・新タスクに supersede。8 箇所から参照されるため archive へ移さず現パスで参照を維持する）
-  - `docs/ai/tasks/2026-11-27-r010-heap-dlmalloc-ghidra.md`（R010 直接原因確定。旧 r010-architecture-decision タスクを supersede）
-  - `docs/ai/tasks/2026-11-28-hokuto-audit-remediation.md`（監査是正）
-  - `docs/ai/tasks/2026-11-29-hokuto-research-shiteki.md`（現行長期タスク）
-  - `docs/ai/tasks/2026-11-30-parallel-crash-safe-investigation.md`（並行 crash-safe 調査）
-  - `docs/ai/tasks/2026-11-30-ps2recomp-dispatch-resolution-improvement.md`（dispatch resolution 改善）
-  - `docs/ai/tasks/2026-11-30-ps2recomp-dispatch-additional-investigation.md`（dispatch additional 調査）
-  - 完了済みは `docs/ai/tasks/archive/`（現在 0 件）。Status / Next Action の更新は canonical `task_manager`（`docs/ai/current-task.tsv` を直接編集しない）
+- 調査タスク R001〜R010 と研究全体は `docs/ai/tasks/` に置き、Status 完了は `docs/ai/tasks/archive/` へ移動する。AGENTS.md へ個別タスクファイルの列挙・Status 注記・件数を書かない。Status / Next Action は canonical `task_manager` と `docs/ai/current-task.tsv` で管理し、`docs/ai/current-task.tsv` を直接編集しない。task は状態の記録としてのみ参照し、恒久事実・判断・手順は `docs/ai/reference/` と `docs/ai/decisions/` を正典にする。
 - 統合結果と方式選定: `docs/RESEARCH_RESULTS.md`（§10 未確定事項・§11 次の実行に必要なもの）。開発仕様: `docs/PROJECT_SPEC.md`。基本設計: `docs/BASIC_DESIGN.md`。暫定アーキテクチャ: `docs/ARCHITECTURE.md` と `docs/ai/architecture.md`。
 - 解析結果は「確定（一次情報・実測で確認）」「推測（未確認）」を明示的に区別する。未解析値を仮の数値で埋めて完成扱いしない。分離の実例: `docs/GAME_MECHANICS.md`、`docs/RESEARCH_RESULTS.md` §10、`docs/ai/decisions/2026-11-26-osdsrc-payload-copy-base-static-policy.md`。
 - 原作の技・判定データは攻略資料と実測の照合で確定値を作る。出典を必ず併記する。出典一覧の正典: `docs/ai/reference/hokuto-data-sources.md`。
@@ -285,7 +264,7 @@ python tools/analysis/agents_pointer_check.py
 - 使い捨てスクリプト・一時成果物: `docs/ai/tmp/`（7 日で削除）と `scratch/`（git 外）。正典引用禁止。
 - 未解決一覧（優先度付き）: `docs/ai/backlog.md`。
 
-## R010 G1 blocker（heap 確保失敗 → record manager 未生成）調査の導線（本プロジェクト固有）
+## R010 heap / allocator 調査の導線（本プロジェクト固有）
 
 恒久の正典（アーカイブされない）:
 
@@ -308,7 +287,7 @@ python tools/analysis/agents_pointer_check.py
 |---|---|
 | 未解決の既知問題 | `docs/ai/known-issues/`（解決時は `docs/ai/known-issues/archive/` へ移動。個別 KI は AGENTS.md へ列挙しない） |
 
-| R010 の Status / Next Action（`task_manager update` で更新） | `docs/ai/tasks/2026-11-27-r010-heap-dlmalloc-ghidra.md`（現行）。旧 `docs/ai/tasks/2026-11-26-r010-architecture-decision.md` は archive 済み |
+| R010 の Status / Next Action（`task_manager update` で更新） | `docs/ai/tasks/2026-11-27-r010-heap-dlmalloc-ghidra.md`（現行）。旧 `docs/ai/tasks/archive/2026-11-26-r010-architecture-decision.md` は archive 済み |
 | 研究全体の Status / Next Action | `docs/ai/tasks/2026-11-26-hokuto-research-phase.md`・`docs/ai/current-task.tsv` |
 
 - 診断コードの置き場: `scratch/vendor/PS2Recomp/ps2xRuntime/src/lib/ps2_runtime.cpp` の `dispatchGuestBranch` 内観測専用ブロック。**scratch 内のみ・git 管理外**。機能コード・guest 生成物・ELF/IRX は変更しない。運用規則は `docs/ai/rules/ps2recomp-scratch-and-diagnostics.md`。
@@ -339,9 +318,9 @@ HokutoConvert/
 │       ├── workflows.md            # git commit / push 手順の正典
 │       ├── backlog.md              # 未解決一覧（優先度付き）
 │       ├── architecture.md         # 構成図と現状（heap / allocator 層を含む）
-│       ├── tasks/                  # 18 本。一覧は「記録の規約」。archive/ は 0 件
+│       ├── tasks/                  # 現行 task。一覧・状態は current-task.tsv。Status 完了は archive/
 │       ├── known-issues/           # 未解決の既知問題。個別 KI は AGENTS.md へ書かず folder 内の index.md で管理。解決済みは archive/
-│       ├── reference/              # 9 正典。一覧は「記録の規約」
+│       ├── reference/              # 恒久参照。一覧は「記録の規約」
 │       ├── rules/                  # 恒久ルール 4 本。一覧は「記録の規約」
 │       └── tmp/                    # 使い捨てスクリプト（gitignore）
 ├── research/

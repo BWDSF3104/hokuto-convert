@@ -204,7 +204,7 @@ run91 実測（`scratch/r004_gen_diag53_run91_batch.log` 末尾・2026-11-29 03:
 - `docs/ai/known-issues/archive/KI-20261126-13-ps2entryrunner-chain-walk-hang.md`（hang の連鎖と実行ログの状態記録）
 - `docs/ai/known-issues/archive/KI-20261126-14-port-heap-limit-0x1f00000-below-game-demand.md`（移植側 heap 上限の不一致の状態記録）
 - `docs/ai/known-issues/KI-20261127-15-guest-dlmalloc-replaced-by-host-stubs.md`（Layer 1 スタブ化）
-- `docs/ai/tasks/2026-11-26-r010-architecture-decision.md`（R010 タスク）
+- `docs/ai/tasks/archive/2026-11-26-r010-architecture-decision.md`（R010 タスク）
 - 診断ログ: `scratch/ps2EntryRunner_run30_heap.txt` / `run31_sbrk.txt` / `run32_chain.txt` / `run33_unlock.txt` / `run34_dlstate.txt` / `run35_dltrace.txt`
 
 ## 10. 実ビルドでは Layer 1 がスタブ化されている（2026-11-27 確定）

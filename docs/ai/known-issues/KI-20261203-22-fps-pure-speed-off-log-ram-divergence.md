@@ -41,7 +41,10 @@ DriveReview v3 の `fps-pdb-vendor-fps-minimal-off` pure speed control は main 
 - したがって logs-on / logs-off 単独の差ではなく、`vendor_fps` Step2 系統そのものが main / full-rebase 側と RAM 分岐している可能性が上がった。ただし minimal/pure の共通因子は `PS2X_GS_STATS` 未設定と LTO ON build tree で、gate2 / main は `PS2X_GS_STATS=1` かつ ninja dev LTO OFF 側。
 - 次の分離 remote: `fps_v3_lto_gsstats_control_1` / profile `fps-pdb-vendor-fps`（logs-on / LTO ON / `PS2X_GS_STATS=1`）。ここが main / gate2 と一致するなら `PS2X_GS_STATS` 欠落側、分岐するなら LTO ON build tree 側の候補。
 - control 途中 log 実測: `fps_v3_lto_gsstats_control_1` の watcher log に `vblank400..9100` があり、`vblank3800` で `ram=0xc1ff094b7a35bf71`。これは minimal/pure と一致し gate2/main の `0x66e5357820a13936` と分岐。control/pure/minimal 3 本だけの比較は `DETERMINISTIC`。
-- 現時点の判定: `PS2X_GS_STATS` 有無よりも LTO ON / PDB build tree 側の候補。完全な single-variable 分離は LTO OFF 側 logs-on control（gate2）と LTO ON 側 logs-on control（control）の比較として取れたが、LTO ON 自体か MSBuild/PDB/unity build tree 側の別要因かは追加分離が必要。
+- `fps_v3_lto_gsstats_control_1` terminal 実測: remote status は `state=stopped`, `updated=2026-12-03T15:02:50`。remote job dir の `run.log` は `1,481,811 bytes @15:02:48`。local mirror log は `remote_run_terminal ... state=stopped buildExit=1 runExit=1 exit=1` で、これは FPS 例外方針に従い agent が remote stop した結果。
+- 一意名コピー `scratch/fps_v3_lto_gsstats_control_1_full.log` 後の full state compare: `fps_v3_lto_gsstats_control_1_full` / `fps_v3_minimal_test_1` / `fps_v3_pure_speed_control_1` だけで `DETERMINISTIC`。gate2 / main 側との common 比較では `ram` / `parts_ram` first diff `vblank3800` で control 側 `0xc1ff094b7a35bf71`、gate2/main 側 `0x66e5357820a13936`。
+- perf 窓比較: `ps2_perf_window_report.py --range demo:9000-13700` 実測で control の `demo:9000-13700 host_avg=13.9`。gate2 側の `demo:9000-13700 host_avg=11.3` より速いが、guest RAM が非決定。
+- 現時点の判定: logs / `PS2X_GS_STATS` より LTO ON / PDB build tree 側の候補が強い。LTO ON 系は速いが main admission gate で要求する deterministic control ではない。次は LTO OFF 側 logs-on control（gate2）と LTO ON 側 logs-on control（control）の diff として、`vendor_fps` GS Step2 / bounds batching / host pacing 経路の小単位分離へ進む。
 - 切り分けは logs/env だけでなく、`vendor_fps` の GS Step2 / bounds batching / host pacing 経路の小単位 diff へ移す。
 
 ## 関連正典

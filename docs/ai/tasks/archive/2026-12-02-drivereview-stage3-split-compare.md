@@ -17,7 +17,7 @@
 ## 記録是正・確定方針（2026-12-02 セッション移行）
 
 - 項目5のビルドには Ninja 系統を使う（`scratch/build/PS2Recomp_review_dev_noltcg_ninja`）。比較ゲートが想定外の落ち方をした場合は、同じ分割ソースを VS 系統で1回だけクロスチェックして原因を切り分ける。
-- Ninja 側の `ninja_review_dev_noltcg_build4` は 2026-12-02 14:20 のユーザー判断で停止された（失敗ではない・再開しない）。Ninja 系統のベンチマーク実績は build_3（exit:0・約2時間）を用いる。詳細は `docs/ai/tasks/2026-12-02-ninja-build-line.md` §「記録是正（2026-12-02 セッション移行）」。
+- Ninja 側の `ninja_review_dev_noltcg_build4` は 2026-12-02 14:20 のユーザー判断で停止された（失敗ではない・再開しない）。Ninja 系統のベンチマーク実績は build_3（exit:0・約2時間）を用いる。詳細は `docs/ai/tasks/archive/2026-12-02-ninja-build-line.md` §「記録是正（2026-12-02 セッション移行）」。
 - VS 系統除外ビルドのゾンビ状態ファイル（`review_noltcg_exclusion_build` の無印・2026-12-01 21:39 初回試行の残骸。本番は `_2`）はユーザー承認のうえ除去済み。同名の状態ファイルが存在しないのは正常。
 - `scratch/build/PS2Recomp_review_dev_noltcg_ninja` は build_3 の完成 EXE と build4 の部分コンパイル成果物が混在。削除しない（Ninja は増分で再開できる）。
 
