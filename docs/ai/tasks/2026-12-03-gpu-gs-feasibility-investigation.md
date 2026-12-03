@@ -1,8 +1,8 @@
 # GPU GS導入可否調査（設計のみ）
 
-**Status**: 進行中
+**Status**: 進行中（その21照合セクション作成済み・GPU/input候補整理）
 **Date**: 2026-12-03
-**Next Action**: GPU GS設計案をdecisionへ記録済み。次はreadback dynamic detector設計と.104/.114 net cycle測定表を詰める（実装はしない）
+**Next Action**: Fixer patch hunk全文精読とGPU readback detector設計を詰める（実装しない）
 
 ## 意図 / 背景
 
@@ -24,9 +24,45 @@ DriveReview v3 で CPU GS の帳簿最適化 Step2 は速度中立と確定し�
 - VRAM readback: runtimeにはlocal-to-host能力があるが、本タイトルの既到達区間では `sceGsExecStoreImage` / LoadImage / StoreImage / SwapDBuff call、非ゼロ `extbuf/extdata/extwrite`、localToHost readback logは見つからない。結論は「出力のみで閉じている可能性が高い」。ただし全シーンは未確認で、dynamic detectorで確認する必要がある。
 - Strata VRAM: 現 .104 の nvidia-smi 実測は total 24576 MiB / used 22827 MiB / free estimate 1749 MiB。Strata と ps2EntryRunner がGPU側に存在。native 1x GPU GSは収まる可能性があるがheadroomが小さく、2x/4x/AAはStrata併用では危険。`.104` 既定はCPU GS、FPS gateはStrata-less `.114`、net cycleでGPU運用可否を判断する方針。
 
+## その21 PS2Recomp-Fixer クローン照合（2026-12-03）
+
+- clone 場所: `S:\Documents\Kilo_Commons\reference\PS2Recomp-Fixer`
+  - read-only reference。プロジェクト vendor / `scratch/vendor_fps` / `.114` sync 対象には混ぜない。
+  - HEAD: `4d99aa8 Merge pull request #18: capped IOP lead (opt-in) and the lazy VIF1 chain memo`
+  - 対応 base: `eb8688b2fd191129f103a39543002c005b33409c`。本プロジェクト base は `ccc1655f4fe015b1615eb1a5d63e15acf6d69561`。コード行は base 差を読んだ上で候補扱いにする。
+- 読了範囲:
+  - `IMPROVEMENTS.md` 上部一覧、`README.md` 入力/GPU 概要、`docs/DoD_RUNTIME_PATCHES.md` の GS/GIF/DMA/VIF/VU/SIO2/入力関連行、`third_party/src/PS2Recomp/ps2xRuntime/src/lib/gs/dod_pcsx2_gs.cpp`, `gs_frontend.cpp`, `ps2_memory.cpp`, `ps2_vif1_interpreter.cpp`, `Kernel/EeScheduler.cpp` の raw GIF 経路、`ps2xIOP/src/emulator/core/iop_sio2.cpp`, `ps2_pad.cpp`, `Kernel/Stubs/GS.cpp` の reset 系。
+  - 未読完了範囲: `IMPROVEMENTS.md` 全行の精読、`patches/PS2Recomp_vs_upstream_eb8688b.diff` の GS/GIF/DMA/VIF/VU/SIO2 該当 hunk の全文対照。次 move で追加する。
+
+### GPU GS への照合結果
+
+| 論点 | Fixer 側の実装/教訓 | 現行 Hokuto 側への示唆 |
+|---|---|---|
+| raw GIF seam | `dod_pcsx2_gs.cpp` は PCSX2 GS を「raw GIF consumer」として使い、`submitGifPacket` / `ps2_vif1_interpreter.cpp` / VU XGKICK の送付点ごとに `dodpcsx2::gif(path, data, size)` する。合成 IMAGE continuation tag は `SuppressRaw` で runtime parser だけに見せ、PCSX2 へ二重送しない。 | 推奨継ぎ目 `GS::processGifPacket` / `GifArbiter` ではなく、より素朴な `PS2Memory::submitGifPacket` 直前で path-tagged raw tap を置く形が Fixer と一致する。合成 tag を GPU へ渡さない処理が必須候補。 |
+| VBlank / 特権レジスタ | `EeScheduler.cpp` の presentation atStart/atEnd で `dodpcsx2::vsync(m_runtime.memory().gs())` を呼ぶ。GS 完了を guest へ伝播せず CPU scheduler が CSR/VSync 側を維持する。 | 本設計の「CPU scheduler authoritative / GPU renderer consumer」方針と一致。GPU adapter は scheduler VBlank 起点で `GSRegisters` を渡す形が妥当。 |
+| CPU 側 GS の残存役割 | `ps2_gif_arbiter.cpp` 系で PCSX2 GS 使用時も SIGNAL / FINISH / LABEL / TRXDIR など guest 可視な制御封包だけ内蔵 GS へ通す方針がある。 | 全 GIF を GPU へ逃がすだけでは guest interrupt / readback を壊す可能性。GPU 化でも SIGNAL/FINISH/LABEL/TRXDIR は CPU 帳簿で拾う分離が必要。 |
+| local-to-host / readback | `gs_frontend.cpp` の `consumeLocalToHostBytes` / `dodpcsx2::readFifo` で PCSX2 出力から readback を供給する。`ps2_memory.cpp` の native GIF shortcut は PCSX2 active 時に無効化して raw supply 経路へ寄せる。 | 本プロジェクトで readback 痕跡は未確認だが、GPU 採用時は dynamic detector だけでなく `readFifo`/TRXDIR/LoadImage/StoreImage の adapter 要否を Fixer の形を参考にする。native GIF shortcut を残すと GPU supply が飛ぶ。 |
+| 実行時リスク | `DoD_RUNTIME_PATCHES.md` に unaligned VIF1 direct crash、PCSX2 `Transfer` loop bounds、巨大 texture target、GS thread queue、GIF_CTRL reset 時の PATH3 pending image 状態残存、VIF1 garbage commands による PCSX2 target 爆発の教訓が並ぶ。 | 移植可否判断では「raw tap だけ」では不足。GIF path state reset、VIF invalid-code guard、GS thread queue、alignment copy、huge target guard を GPU feasibility gate の候補として残す。 |
+
+### 入力 SIO2 / DMA / VIF / request wrapper への照合結果
+
+| 未解決項目 | Fixer 側の関連変更 | Hokuto 側への候補 |
+|---|---|---|
+| KI-20261128-17: 入力受領未確認。`sio2man` / `dbcman` / `sio2d` load 済みだが `padman` / `xpadman` 未観測、`scePad2*` / `[padread]` 未観測。 | `DoD_RUNTIME_PATCHES.md` #32: IOP SIO2 (0x1F808200-0x1F808284) を PCSX2 Sio2/PadDualShock2 に準拠して実装し、command queue/FIFO/IRQ17/ch11/ch12 dmacman 対応、`g_dodPadStateProvider` で host pad 状態を IOP へ供給。#127: SDL2 gamepad / rumble。ゲーム独自の pad stack を emulated IOP 上で走らせる。 | 現行 Hokuto 側の「EE 側 libpad/scePad2 stub を補強する」方針より、Fixer 側は IOP 側 SIO2MAN/DBCMAN/DS2O_D 相当を本来動かす方向。項目7 設計案として「IOP SIO2 完整化 + 原 pad stack 経路」が候補に上がる。ただし入力系統変更なので jump-in サイクル外・ユーザー判断事項。 |
+| KI-20261126-12: `sub_0029A1C0` 以降の request/table wrapper が `scePad2*` stub へ誤分類されている疑い。 | #32 と codex103/104 の IOP sifman `sceSifSetDmaIntr`、原版 completion、iSignalSema 呼びを保持する実装が「鍵盤→SIO2→原版 DMA→EE 按鍵邊缘」の実証として書かれている。 | 本件では stub 化を進めるより、request/table completion 経路を原版 DMA/SIF callback として復元する実験が重要。Fixer はその実装例を提供する。ただし本プロジェクトでは jump-in candidate 以外の入力/request 機構変更は単点変更案として提示する。 |
+| GPU GS 採用時に VIF1 状態が壊れるリスク。 | #102: `sceGsResetPath` と `sceVpu0Reset` が空 stub だと VIF1/VIF0 CYCLE が 0 のまま残り、ゲームの UNPACK が VIFcode を食って DIRECT/MPG/MSCAL 誤読、黒画面や巨大 GS target を招く。Fixer は原版相当に FBRST.RST、ERR.ME0、初期 VIFcode FIFO write、GIF_CTRL.RST まで行う。 | 現行 `scratch/vendor/.../Kernel/Stubs/GS.cpp:874` の `sceGsResetPath` は `setReturnS32(0)` のみ。GPU GS 評価では、この空 stub が GIF/VIF 状態を崩す候補として明示すべき。実装自体は its19 範囲外。 |
+| VIF1_FBRST.RST の扱い差。 | Fixer は PCSX2 `vif1FBRST` に合わせ、RST では STAT/ERR/進行中 command だけ扱い、CYCLE/MODE/MASK/ROW/COL/BASE 等を丸ごと消さない。 | 現行 `scratch/vendor/.../ps2_memory.cpp:1269` は `std::memset(&vif1_regs, 0, ...)` で全消し。GPU 採用以前に DMA/VIF correctness の既存隔差として記録。 |
+| libvifpk / packet builder QWC 二重加算。 | #113: 上流の replace 関数と原版 close の混在で CNT が倍になり DMA overlap、invalid VIFcode、崩壊を招いた。修正は原版 close で一度だけ加算。 | 本プロジェクトは request/display packet builder 候補を追跡中。Fixer の教訓は「原版 libvifpk の close 意味と HLE 置換の混在」を静的に確かめる価値を示す。 |
+
+### その21 時点の結論
+
+- GPU GS 設計の本命継ぎ目は Fixer と同じ `submitGifPacket` 直前の raw GIF tap + VBlank `vsync(registers)` + `SuppressRaw` で合成 tag 分離、が最も一致する。
+- ただし本プロジェクトでの採用可否は、Fixer の「PCSX2 GS 実装済み」をそのまま信用するのではなく、現行 runtime の CPU scheduler / SIGNAL-FINISH / TRXDIR / readback / VIF reset の各条件を単点で検証してから判断する。
+- 項目7 入力問題への Fixer 側の関連性は強い: IOP SIO2 + DualShock2 + DBCMAN/SIF original completion。ただし入力/IOP 側変更は jump-in cycle 許可範囲外なので、次は its19 の調査材料として候補表に留め、実装にはユーザー判断を要る。
+
 ## Verification
 
-（記入）
+（その21 クローン照合は read-only。実装・vendor 変更は行っていない）
 
 ## 完了時 Memory Bank 操作
 
