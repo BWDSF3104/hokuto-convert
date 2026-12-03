@@ -1,8 +1,8 @@
 # GPU GS導入可否調査（設計のみ）
 
-**Status**: 進行中（GPU cumulative remote run 投入済み、run中）
+**Status**: 進行中（GPU cumulative terminal 解析済み）
 **Date**: 2026-12-03
-**Next Action**: fps_gpu_readback_cumulative_gate_3 terminal後にcumulative summary/readback/raw tap分布を解析し次診断設計へ反映
+**Next Action**: raw GIF tap packet 分布と authority signal/finish/label 0 の意味を切り分ける次診断設計へ進む
 
 ## 意図 / 背景
 
@@ -107,6 +107,9 @@ DriveReview v3 で CPU GS の帳簿最適化 Step2 は速度中立と確定し�
 - `fps_gpu_readback_diag_gate_2` run terminal 確認: remote 終端は old runner の file lock で `state=failed` / `detail=runner-error` になったが、run.log は 1,493,453 bytes @ 22:22:09 で保全済み。local copy: `scratch\relay_artifacts\fps_gpu_readback_diag_gate_2\run.log`。解析結果は `[gpu-raw-tap]=32`、`[gpu-authority]=32`（authority kind は `trxdir`）、`[gpu-readback]=0`、state-hash は `vblank=100..45100`。この観測範囲では guest GS readback は未见。runner-error 自体はその27修正で次 job 以降解消済み。
 - `fps_gpu_readback_diag_gate_2` state compare: `python tools/analysis/r011_state_hash_compare.py scratch/relay_artifacts/fps_gpu_readback_diag_gate_2/run.log scratch/fps_full_rebase_gate_2.log scratch/fps_v3_minimal_ltoff_1_full.log` 実測は `DETERMINISTIC`、common vblank `100..23300`、first diff なし。GPU readback diagnostic env 自体はこの範囲では RAM/ctx/sched 分岐を作っていない。次 GPU design では readback total/cumulative counter と raw tap 区間分布を取って、診断 log cap で readback 0 が本当に 0 かどうかを分離する。
 - cumulative diagnostic remote 投入: `scratch/vendor_fps` 側だけに low-volume summary を追加した。追加ログは `[gpu-raw-tap-summary]`（raw GIF tap total / packed / reglist / image / disabled）、`[gpu-authority-summary]`（trxdir / signal / finish / label）、`[gpu-readback-summary]`（csr / siglblid / extdata / extwrite）。remote job `fps_gpu_readback_cumulative_gate_3`、profile `fps-dev-noltcg-ninja-gpu-readback-diag`。detached submit stdout は sync 完了後に remote state building→running、build exit0 @ `23:43:57`、run starting profile `fps-dev-noltcg-ninja-gpu-readback-diag` timeout30分。remote `.status`: `state=running`, `slug=fps_gpu_readback_cumulative_gate_3`, `profile=fps-dev-noltcg-ninja-gpu-readback-diag`, `updated=2026-12-03T23:43:57.8371976+09:00`, `detail=run`, `buildExit=0`, `pid=7564`。local build milestone `fps_gpu_readback_cumulative_gate_3_build` は log 192 bytes @ `23:46:55`、末尾は `remote_build_completed_and_run_started`。remote run.log は `23:52:44` 時点で 11,146,440 bytes、`[gpu-raw-tap-summary]` / `[gpu-authority-summary]` 累積が観測開始済み。これは診断実測投入であり、GPU backend 採用判断ではない。
+- cumulative terminal 解析（2026-12-04）: remote terminal は `runExit=124`、remote log 末尾は `run timeout after 30 minutes`。remote `run.log` 35,754,292 bytes @ 00:13:58 を `scratch/fps_gpu_readback_cumulative_gate_3.remote.run.log` へコピーして解析。perf samples 355 件、host_avg 11.27、last state vblank 45100。`[gpu-raw-tap-summary]` 125,421 行、最終 `total=32118528 packed=20754707 reglist=2341496 image=9022325 disabled=0`。`[gpu-authority-summary]` 282,575 行、最終 `total=9046016 trxdir=9046016 signal=0 finish=0 label=0`。`[gpu-readback-summary]` は 0 行。
+- cumulative state compare: `python tools/analysis/r011_state_hash_compare.py scratch/fps_full_rebase_gate_2.log scratch/fps_gpu_readback_cumulative_gate_3.remote.run.log` は `DETERMINISTIC`、common vblank `100..23300`、first diff なし。`python tools/analysis/r011_state_hash_compare.py scratch/fps_v3_minimal_ltoff_1_full.log scratch/fps_gpu_readback_cumulative_gate_3.remote.run.log` も `DETERMINISTIC`、common vblank `100..26800`、first diff なし。
+- cumulative FPS 判定: host_avg 11.27 は control `fps_full_rebase_gate_2` 11.38 / `fps_v3_minimal_ltoff_1` 11.25 と同等で、採用目安 `+25%` には到達しない。cumulative diagnostic は診断負荷として state を壊さず 45100 まで進行したが、速度改善はない。したがって readback detector 実装の追加効果ではなく、raw tap packet 種別分布と authority 制御封包 0 の解釈を次の判断材料にする。
 
 ## 完了時 Memory Bank 操作
 
