@@ -1,8 +1,8 @@
 # GPU GS導入可否調査（設計のみ）
 
-**Status**: 進行中（GPU backend 判断表作成済み。next candidate 設計判断待ち）
+**Status**: 進行中（候補B image display-only tee 承認済み。remote gate 設計確定・実装開始）
 **Date**: 2026-12-03
-**Next Action**: image path display-only tee candidate の remote gate 設計を確定し、実装可否をユーザー判断で決める
+**Next Action**: CPU authority 維持・IMAGE packet display-only tee の remote gate 設計と実装を .114 側で進める
 
 ## 意図 / 背景
 
@@ -121,6 +121,7 @@ DriveReview v3 で CPU GS の帳簿最適化 Step2 は速度中立と確定し�
 - gate4 perf 判定: demo `9000..13700` host_avg11.18、battle `13000..25300` 11.76、common `100..23300` 11.26。fixed control に対して速化ではなく、診断 counter は state 中立だが速度中立。readback/local-to-host risk はこの区間でさらに低い側。
 - gate4 窓分布 summary: `docs/ai/tmp/gpu_counter_gate4_window_summary.txt` を生成。raw byte 総量は full で `packed=1,733,954,928`、`reglist=294,265,312`、`image=22,415,174,592`。authority `trxdir=8,995,328`、`t0=8,971,122`、`t2=24,206`、read/l2h 0。次 candidate 範囲は `image` byte 総量中心の display-only tee、`reglist/packed` は CPU authority 維持分離として decision §その27 に追記。
 - GPU authoritative backend 判断表: decision §その28 に A CPU control / B image path display-only tee / C packed-reglist tee / D TRXDIR authority / E readback adapter / F full GPU backend の表を作成。次 candidate 推奨は `image` path だけ display-only tee し state・visual・host_avg +25% を測る最小実験。
+- その26 ユーザー判断確定: 候補 B を承認。CPU authority 維持・`IMAGE` packet display-only tee の remote gate 設計を固定し、実装を `.114` FPS 線で主線単点サイクルと並行して進める。採用ラインは fixed control 比 host_avg `+25%`、visual / state DETERMINISTIC 必須。`+10%` 未満なら候補 A へ戻し GS 派生案は打ち切る。詳細: `docs/ai/decisions/2026-12-04-its26-approved-next-work-order.md`。
 
 ## 完了時 Memory Bank 操作
 

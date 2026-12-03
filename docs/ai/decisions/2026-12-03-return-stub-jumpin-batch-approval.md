@@ -37,3 +37,9 @@
 - 適用前ベースライン: `main_capture_fullenv_8_run`（0x1fd820 適用後・実行中）。
 - 検証 run: `main_capture_fullenv_9_run`（バッチ適用後・full env 正典 env 5 変数のうち DIAG_STOP なし・ダンプ先 `scratch/r013_stall_dump_main_fullenv_9`）。
 - 判定: ① state hash 軌跡が run8 と整合（分岐点はバッチの効果が出る点から）② 終端が従来の wall 群を越える（dma/gif 16896 超・到達 pc が 0x1fd820 より後方・frame.png の animation 進行）③ `allocFailCount=0` の維持。
+
+## その26 路線終了（2026-12-04）
+
+- r016 で return-stub 厳密形状（`jr $ra` + nop delay slot）の runtime boundary は 0 件、観測 candidate は非 return-stub `0x1facc0` のみ。
+- return stub 一括路線、および選択肢 (C) を含む一括拡大案は「基準未達で終了」とする。
+- その25 項目4の提案準備は不要として閉じる。以後の形状外 stub・new missing target は単点サイクルの材料として扱う。

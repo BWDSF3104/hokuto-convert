@@ -2,7 +2,7 @@
 
 **Status**: 進行中（Stage 0〜3 設計作成済み、run未実施）
 **Date**: 2026-12-04
-**Next Action**: main_capture_fullenv_18_run2終端優先後にStage 0入力受領確認用短時間run手順を具体化する
+**Next Action**: main jump-in 検証 run 終端後に Stage 0 入力受領確認用短時間 run 手順を実施
 
 ## 意図 / 背景
 

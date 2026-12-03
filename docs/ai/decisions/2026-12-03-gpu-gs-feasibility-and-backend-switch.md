@@ -530,6 +530,7 @@ GPU authoritative backend はまだ未実装のまま、raw tap / CSR read / aut
 - 実装範囲: `scratch/vendor_fps` の CPU GS frontend は authoritative のまま、`IMAGE` packet を display-only consumer へ tee する。`reglist` / `packed` / authority 制御は CPU 側を維持する。
 - 必須観測: `state compare DETERMINISTIC`、demo/common host_avg、`+25%`、visual frame、tee consumed bytes、read/l2h non-zero 検知。
 - 採用判断: `state DETERMINISTIC` と visual gate を満たし、demo/common の host_avg が control 比 `+25%` 以上で初めて GPU display consumer 拡大を判断する。満たさなければ full GPU authoritative backend へ進まない。
+- **2026-12-04 ユーザー判断確定**: 候補 B を承認し、remote gate 設計確定と実装開始へ進む。詳細は `docs/ai/decisions/2026-12-04-its26-approved-next-work-order.md`。`+10%` 未満なら候補 A へ戻し、GS 派生案は打ち切る。
 
 ## 参考
 
