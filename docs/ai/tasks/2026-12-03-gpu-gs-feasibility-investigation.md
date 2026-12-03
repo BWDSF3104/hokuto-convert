@@ -1,8 +1,8 @@
 # GPU GS導入可否調査（設計のみ）
 
-**Status**: 進行中（gate3 cumulative 集計と readback risk 評価完了）
+**Status**: 進行中（gate4 local-to-host/TRXDIR counter remote terminal 解析済み）
 **Date**: 2026-12-03
-**Next Action**: display-only GPU consumer candidate の次 remote 診断設計（rawBytesByFlg/tag bucket/storeImage/localToHost/TRXDIR value）を具体化する
+**Next Action**: GPU authoritative backend 判断表作成前に、raw tap/local-to-host 分布の要約と next candidate 実装範囲を整理する
 
 ## 意図 / 背景
 
