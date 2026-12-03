@@ -28,6 +28,7 @@ git -C scratch/vendor/PS2Recomp apply tools/analysis/patches/ps2recomp-scratch-m
 - patch に含まれる変更（11 ファイル）: `ps2xIOP/src/emulator/imports/iop_cdvd.cpp`、`ps2xRuntime/CMakeLists.txt`、`ps2xRuntime/include/ps2_log.h`、`ps2xRuntime/include/ps2_runtime.h`、`ps2xRuntime/src/lib/Kernel/EeScheduler.cpp`、`ps2xRuntime/src/lib/Kernel/Stubs/CD.cpp`、`ps2xRuntime/src/lib/Kernel/Syscalls/System.cpp`、`ps2xRuntime/src/lib/gs/gs_cpu_backend.cpp`、`ps2xRuntime/src/lib/gs/ps2_gs_memory.cpp`、`ps2xRuntime/src/lib/ps2_memory.cpp`、`ps2xRuntime/src/lib/ps2_runtime.cpp`。
 - 設計判断: `docs/ai/decisions/2026-11-26-ps2recomp-msvc-scratch-patch.md`（MSVC 互換・実験パッチ）と `docs/ai/decisions/2026-11-26-r010-callback-stack-isolation-experiment.md`（callback stack 隔離）。
 - 生成物（`ps2_recompiled_functions.cpp`・`register_functions.cpp`）は patch に含まない。§2 で再生成する。
+- patch 再生成と往復検証（正典）: `python tools/analysis/ps2recomp_patch_sync.py --vendor scratch/vendor/PS2Recomp --probe scratch/vendor_probe/ps2recomp_base --out tools/analysis/patches/ps2recomp-scratch-modifications.patch --verify-probe scratch/vendor_probe/ps2recomp_base2 --base-sha ccc1655f4fe015b1615eb1a5d63e15acf6d69561`（2026-11-29 実測 `patch_files=12 / gap_files=0`、2026-12-01 実測 `patch_files=15 / gap_files=0`）。
 
 ## 1. 設定・ビルド
 

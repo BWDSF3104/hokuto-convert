@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 ps_v3_pure_speed_control_1 remote build/run 投入済み。perf窓比較設計済み)
-**Next Action**: main_apply25aca0_build_1 実行中。build exit0確認後 main_capture_fullenv_15_run 検証。並行して AGENTS.md pointer duplicate cleanup 完了へ戻る
+**Next Action**: main_capture_fullenv_15_run 実行中（0x25aca0 検証）。terminal 後 run14比較と次候補。AGENTS.md 構造再設計記録は commit 待ち
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-review-closeout-mainline-capture.md

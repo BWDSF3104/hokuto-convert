@@ -19,6 +19,54 @@ docs/ai/ は git 追跡対象。変更履歴は git commit に委ね、docs/ai/ 
 | `tmp/` | スクラッチ置き場（使い捨てスクリプト・一時成果物） | 使用時に作成。タスク開始時のバッチクリーンアップ（`bin/archive_memory_bank.py`）で 7 日以上更新のないエントリを削除 | — |
 | `tools/analysis/`（`docs/` 外） | 恒久スクリプト（git 追跡対象）。再利用する解析・検証スクリプトはここに置く | `tmp/` から恒久化が必要なスクリプトをここへ移す。`tmp/` を正典として引用しない | ✅ |
 
+## AGENTS.md から移した恒久索引（本ファイルが索引）
+
+- `docs/ai/reference/` 正典: `external-input-paths.md`（ISO・BIOS 待受パス）、`ghidra-ee-environment.md`（Ghidra 運用・実測制約・MCP 判断）、`hokuto-data-sources.md`（データ出典）、`guest-heap-allocator-layout.md`（guest heap / allocator 住所・診断観測・追加手順・hang signature）、`r004-dispatch-candidate-loop.md`（R004 dynamic dispatch candidate loop / hybrid batch 評価 / candidate evidence overlay / apply-audit-build-run 手順 / watch・snapshot・低FPS 制約）、`r004-jump-in-gap-loop.md`（jump-in 欠落解決の標準手順 / 候補状態表 / 採取ダンプ標準構成と frame.png）、`hk-idx-container-layout.md`（hk_i.idx 索引レイアウト・hk_b.bin entry 配置規則・抽出手順）、`ps2recomp-scratch-environment.md`（PS2Recomp 環境の再構成・L1〜L3 再現手順）、`ps2-performance-baseline.md`（perf baseline / GS 窓解析 / FPS 調査許可境界）、`windbg-ps2recomp-crash-analysis.md`（WinDbg クラッシュ解析手順）。
+- `docs/ai/rules/` 恒久ルール: `canonical-pointer-rule.md`（正典ポインタ・archive 対象の区別）、`ps2recomp-scratch-and-diagnostics.md`（PS2Recomp scratch 運用・ランタイム診断・スクリプト置き場）、`pcsx2-cpu-only-and-build-monitoring.md`（PCSX2 CPU-only・長時間ビルド待機禁止・実コマンド）、`r004-snapshot-canonical-source-rule.md`（R004 runner source の vendor scratch → main snapshot 方向。`tools/r004/snapshot_runner_sources.py` の削除再生成で `runner_config/harvest/` や `tools/r004/pipeline/` だけへ恒久物を置かない）。
+- 恒久スクリプト: R004 pipeline は `tools/r004/`、汎用解析は `tools/analysis/`。代表: `r006_dump_func_disasm.py`、`r006_callers.py`、`r010_gp_slot_refs.py`、`r010_syscall_wrappers.py`、`r010_elf_heap_base.py`、`r010_elf_malloc_state.py`、`r010_compare_ghidra_ps2recomp.py`、`agents_pointer_check.py`、`r010_elf_sections.py`、`r011_state_hash_compare.py`、`hk_stub_audit.py`、`ps2recomp_patch_sync.py`。タスク別: `tools/analysis/r003/`（8 本）、`tools/analysis/r004/`（18 本）、`tools/analysis/r006/`（66 本）、`tools/analysis/ghidra/`（1 本）。
+- 解析設定: `tools/analysis/config/ps2recomp_hokuto.toml`、`ps2recomp_hokuto_skip.toml`、`ps2recomp_hokuto_skip2.toml`、`ps2recomp_analyzer.toml`、`ps2recomp_analyzer_skip.toml`、`ps2recomp_analyzer_jump_tables.toml`、`ps2recomp_analyzer_jump_tables2.toml`。jump table TOML 生成: `tools/analysis/hk_make_jump_table_toml.py`、`tools/analysis/hk_make_jump_table_toml2.py`。
+- patch レコード: `tools/analysis/patches/ps2recomp-scratch-modifications.patch`。再生成・往復検証と実測値は `docs/ai/reference/ps2recomp-scratch-environment.md` §0.1。
+- 使い捨てスクリプト・一時成果物: `docs/ai/tmp/`（7 日で削除）と `scratch/`（git 外）。正典引用禁止。
+
+## ユーザー指示 ledger（AGENTS.md から移した）
+
+ユーザーが示したやり方の指示は `docs/ai/decisions/YYYY-MM-DD-<slug>.md` に 1 指示 1 ファイルで記録し、この表で行を追加する。文言だけの記録は禁止。必ず実ファイルパスを引く。
+
+| ユーザー指示の内容（要旨） | 記録の正典 |
+|---|---|
+| PCSX2 CPU/software rendering・長時間ビルド/runner は background 起動 | `docs/ai/decisions/2026-11-26-pscx2-cpu-only-and-background-rebuild.md` |
+| ISO gate | `docs/ai/decisions/2026-11-26-research-phase-iso-gated.md` |
+| ISO・BIOS 待受パス | `docs/ai/reference/external-input-paths.md` |
+| PS2Recomp scratch patch 限定 | `docs/ai/decisions/2026-11-26-ps2recomp-msvc-scratch-patch.md` |
+| R010 callback stack 隔離実験 | `docs/ai/decisions/2026-11-26-r010-callback-stack-isolation-experiment.md` |
+| R010 heap 原因特定・修正判断ゲート | `docs/ai/decisions/2026-11-26-r010-heap-alloc-failure-cause.md` |
+| 方式 B 暫定・ゲート G1〜G4 | `docs/ai/decisions/2026-11-26-provisional-architecture-b-with-gates.md` |
+| Ghidra 環境分離 | `docs/ai/decisions/2026-11-26-ghidra-ee-analysis-environment.md` |
+| `osdsrc` payload copy base 静的方針 | `docs/ai/decisions/2026-11-26-osdsrc-payload-copy-base-static-policy.md` |
+| R004 runner source snapshot | `docs/ai/rules/r004-snapshot-canonical-source-rule.md` |
+| dispatch evidence overlay | `docs/ai/decisions/2026-11-30-ps2recomp-dispatch-evidence-overlay.md` |
+| crash/FPS parallel mapping | `docs/ai/decisions/2026-11-30-parallel-crash-fps-relay.md`、`docs/ai/decisions/2026-11-30-remote-114-fps-local-crash-parallel-mapping.md` |
+| FPS source separation | `docs/ai/decisions/2026-11-30-fps-source-separation-external-review-v3.md` |
+| candidate runner fast env | `docs/ai/decisions/2026-11-30-candidate-runner-fast-env-and-fps-priority.md` |
+| FPS result crash nonimpedance gate | `docs/ai/decisions/2026-11-30-fps-result-crash-analysis-nonimpedance-gate.md` |
+| wakeup notification-first | `docs/ai/decisions/2026-11-30-wakeup-notification-first.md` |
+| ntfy priority3 / no-script notification integration | `docs/ai/decisions/2026-12-01-ntfy-priority3-no-script-notifications.md` |
+| local build stop threshold relaxation | `docs/ai/decisions/2026-12-01-local-review-build-stop-threshold-relaxed.md` |
+| 重量級 build remote 投入と local 用成果物取得 | `docs/ai/decisions/2026-12-01-heavy-remote-build-artifact-policy.md` |
+| `.114` resource 確認は同一 SSH 鍵の振り分け接続 | `docs/ai/decisions/2026-12-01-114-same-ssh-dispatch-resource-query.md` |
+| ビルド実行経路の使い分け（heavy / normal） | `docs/ai/decisions/2026-12-03-build-route-heavy-vs-normal.md` |
+| jump-in 一括禁止の例外ポインタ化（return stub 型の型限定一括を承認） | `docs/ai/decisions/2026-12-03-return-stub-jumpin-batch-approval.md` |
+| 形状外 138 件は単点維持（追加判断なし）・vendor_fps rebase 承認 | `docs/ai/decisions/2026-12-03-jumpin-batch-answer-fps-rebase.md` |
+| main→vendor_fps 766（現 764）登録行 full rebase 承認（main 側変更なし） | `docs/ai/decisions/2026-12-03-full-766-register-rebase-approval.md` |
+| FPS gate run 早期打ち切り（perf 区間確保・壁通過証跡があれば stop、main 系統は対象外） | `docs/ai/decisions/2026-12-03-fps-gate-early-stop.md` |
+| FPS ランナーは通知原則の例外（その5）: run 中に status/log を能動確認し、目安2点充足で remote stop | `docs/ai/decisions/2026-12-03-fps-runner-notification-exception.md` |
+| FPS の次工程は main run 待機中に perf 窓比較設計を進める（その6・DriveReview Stage3 項目5 は前提にしない） | `docs/ai/decisions/2026-12-03-fps-perf-window-comparison-design.md` |
+| FPS 改善は main dispatch tree 統合を前提とし、pure speed / nonimpedance gate は main admission として扱う（その8） | `docs/ai/decisions/2026-12-03-fps-main-integration-admission-gate.md` |
+| 長時間ジョブ投入は turn を保持せず status / 通知で拾う（その11） | `docs/ai/decisions/2026-12-03-long-job-turn-release.md` |
+| 長時間ジョブ投入は detached launcher でターン手放し（その12） | `docs/ai/decisions/2026-12-03-background-process-start-detached-launch.md` |
+| AGENTS.md の task/blocker 状態列挙を恒久定数・ポインタ運用へ是正（その14） | `docs/ai/decisions/2026-12-03-agents-state-enumeration-correction.md` |
+| AGENTS.md 構造再設計（その17・その16を吸収） | `docs/ai/decisions/2026-12-03-agents-structure-redesign.md` |
+
 ## タスク管理の呼び出し（正典）
 
 呼び出しは PATH 登録済みの `task_manager`（`bin/task_manager.cmd` 経由）で行う。正典は `bin/` に1本のみで、プロジェクトごとにコピーは持たない。`--root` はトップレベル引数のためサブコマンドの前に置く。
