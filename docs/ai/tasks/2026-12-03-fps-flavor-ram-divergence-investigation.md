@@ -1,8 +1,8 @@
 # FPS flavor RAM 分岐調査
 
-**Status**: 進行中（その23計画反映済み・float owner解析）
+**Status**: 進行中（owner mapping 完了・更新コード特定待ち）
 **Date**: 2026-12-03
-**Next Action**: 0x9d2600/0x9d4600/0x1e58710 の owner 特定と FP/timer 原因・ゲーム進行影響を判定し、DriveReview v3 最終報告へ引き渡す
+**Next Action**: record pool 0x01e51440 の record idx 124 field +0x80 と heap object 0x009d2400 の packet/vector field を更新する命令列を特定し、ゲーム進行影響の有無を DriveReview v3 最終報告へ確定する
 
 ## 意図 / 背景
 
@@ -74,6 +74,17 @@
   - `gp_watch.txt`, `gs_registers.txt`, `scheduler.txt` は byte 一致。
   - `tick_ring.txt` は loop 番号窓は違うが target vblank13700 で `dma=7435`, `gif=7435`, `pc=0x1027a8`, `ra=0x297d98` は一致。
   - `frame.png` は ltoff `582,176 bytes` / lton `582,986 bytes` で差。
+  - PNG pixel compare (`docs/ai/tmp/r013_png_frame_compare.py`): `640x512 RGBA`、byte diff `8949/1310720` (`0.683%`)。diff 内訳は `>1`: `4216`、`>5`: `3328`、`>50`: `2034`、`>100`: `885`、`>200`: `143`。max diff は `255` だが例示は輪郭縁の色差。全体シーン差ではなく描画境界の差として強い。
+
+- その23 owner mapping 実測:
+  - `0x9d2600` / `0x9d4600` は同一 heap block。header `0x009d23e0`、object `0x009d2400`、size `0x00010020`。target offset は `0x9d2600=+0x0200`、`0x9d4600=+0x2200`。
+  - object `0x009d2400` への参照は static descriptor `0x00308970`、dynamic refs `0x00ab5a48` / `0x00ab5aa4` / `0x00de5e70`。`0x00308970` 窓には `0x009d2400` と `0x00010000` が並び、隣接 entry に別 buffer `0x008d23e0` / size `0x00100000` がある。
+  - `0x009d2400` 先頭は `{x,y,z,command-ish word}` 列。z は `23000`、第 4 word は `0x26000000` / `0x26260026` など。分岐する `0x9d2600` 系列も `{x,y,z,command-ish word}` で、z は `23000` / `0`。GS/draw primitive packet か vertex buffer 候補。
+  - `0x1e58710` は heap block header `0x01e51420`、object `0x01e51440`、size `0x0000b120` 内の `+0x72d0`。gp_watch の `record_pool 2fc4c0=0x1e51040` は manager object block (header `0x01e51020`, object `0x01e51040`, size `0x400`) を指す。manager object 内の `0x01e51040` と `0x01e51080` に pool 先頭 `0x01e51440` への pointer がある。
+  - manager object 内 `0x01e51120` に record base pointer 列 `0x01e581f4`, `0x01e582e0`, `0x01e583cc`, `0x01e584b8`, `0x01e585a4`, `0x01e58690`, `0x01e5877c`, `0x01e58868`。`0x1e58710` は base `0x1e58690` からの `+0x80`。pool 先頭からの index は `124`。
+  - record idx 124 は parent key `0x0077`、sibling 列の一部で、`+0x7c` / `+0x80` に `±15.524` / `±3.871` 前後の float pair を持つ。隣接 child record と対称で、scene/object child の位置または offset vector 候補。
+  - target PC `0x1027a8` は syscall `0x44` = `WaitSema` wrapper の return。return 先 `ra=0x297d98` の function は `-0x7DAC($gp)` / `-0x7DA8($gp)` を引数に syscall 群を呼ぶ表示 queue / packet 制御経路。allocator list / dlmalloc / request / disp control hash が一致していることと整合。
+  - 現時点判定: この採取点では scheduler / gp_watch / gs_registers / target pc/ra/dma/gif 一致、allocator list 一致。分岐 field は display packet / draw buffer と record manager child vector の float LSB 差。ゲーム進行状態の分岐はこの採取点では未確認。ただし更新命令と全シーン影響は未確定で、DriveReview v3 最終報告にはこの留保を保つ。
 
 ## その23 計画反映（2026-12-03・ユーザー承認済み）
 
@@ -86,6 +97,7 @@
 
 - 2026-12-03 18:17 JST: `fps_rambranch_diag_lton_3` は exit0・run.log/dump 回収済み。`fps_rambranch_diag_ltoff_3` は build exit0・run 継続中。terminal 後に chunk/dump 比較を完了する。
 - 2026-12-03 18:25 JST: `fps_rambranch_diag_ltoff_3` は exit0 terminal。full log/dump 回収済み。lton/ltoff full RAM chunk compare と target `rdram.bin` byte compare 完了。target state の allocator/GS/scheduler は一致し、分岐は `0x9d2600` 系列・`0x9d4600` 系列・`0x1e58710` の float field に限定。次はこの field の owner と FP/timer 分岐原因の解析。
+- 2026-12-03 19:30 JST: owner mapping 実測完了。`0x9d2600` / `0x9d4600` は heap object `0x009d2400` 内の `{x,y,z,command-ish}` 列、`0x1e58710` は record pool `0x01e51440` の record idx `124` field `+0x80` と特定。PNG compare で描画境界差を数値化。ゲーム進行影響はこの採取点では未確認、更新命令と全シーン影響は未確定。
 
 ## 完了時 Memory Bank 操作
 

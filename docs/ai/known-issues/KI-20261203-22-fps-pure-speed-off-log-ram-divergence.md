@@ -74,6 +74,16 @@ DriveReview v3 の `fps-pdb-vendor-fps-minimal-off` pure speed control は main 
   - 分岐バイトは IEEE754 float の下位 LSB 差。例: `0x9d2604` ltoff `0x43597610` / lton `0x4359760c`, `0x9d4604` ltoff `0x443e5d84` / lton `0x443e5d83`, `0x1e58710` ltoff `0xc077c39a` / lton `0xc077c393`。
   - 現時点の候補: LTO ON/off-log flavor 差そのものではなく、guest heap 上の float state（timer 依存の物理量・位置・タイマ値の可能性）が LTO 系統で 1〜2 LSB ずれる経路。allocator list / dlmalloc / request / disp control は一致しているため、まずこれらの float field を所有する object 型と更新命令を特定する。
 
+## その23 owner mapping 実測（2026-12-03）
+
+- `0x9d2600` / `0x9d4600` は同一 heap block。header `0x009d23e0`, object `0x009d2400`, size `0x00010020`。target offset は `0x9d2600=+0x0200`, `0x9d4600=+0x2200`。object 参照は `0x00308970`, `0x00ab5a48`, `0x00ab5aa4`, `0x00de5e70`。`0x00308970` 窓には object pointer と size `0x00010000` があり、隣接 buffer descriptor として `0x008d23e0` / `0x00100000` を持つ。
+- `0x009d2400` の内容は `{x,y,z,command-ish word}` 列で、z は `23000` / `0`、第 4 word は `0x26000000` / `0x26260026` など。GS/draw primitive packet か vertex buffer 候補。
+- `0x1e58710` は heap block header `0x01e51420`, object `0x01e51440`, size `0x0000b120` 内の `+0x72d0`。gp_watch の record slot `0x2fc4c0=0x1e51040` は manager object (header `0x01e51020`, object `0x01e51040`, size `0x400`) を指し、manager object 内 `0x1e51040` / `0x1e51080` に pool 先頭 `0x1e51440` への pointer がある。
+- manager object 内 `0x1e51120` に record base pointer 列があり、target は base `0x1e58690` の `+0x80`。pool 先頭からの record index は `124`。record idx 124 は parent `0x0077` 側 child 群で、`+0x7c` / `+0x80` に `±15.524` / `±3.871` 前後の対称 float pair がある。scene/object child vector 候補。
+- target PC `0x1027a8` は syscall `0x44` `WaitSema` wrapper return。return 先 `ra=0x297d98` は display queue / packet 制御側の関数。allocator list / dlmalloc / request / disp control hash 一致と整合。
+- frame PNG compare: lton/ltoff で byte diff `8949/1310720` (`0.683%`)、`>50` diff `2034` byte、`>200` diff `143` byte。max diff は `255` だが例示は輪郭縁の色差。全体シーン差ではなく描画境界の差として強い。
+- 現時点の判定: この採取点では scheduler / gp_watch / gs_registers / target pc/ra/dma/gif 一致、allocator list 一致。分岐 field は draw buffer / record child vector の float LSB 差。ゲーム進行状態の分岐は未確認。更新命令と全シーン影響は未確定なので KI は Open として残す。
+
 ## 関連正典
 
 - `docs/ai/decisions/2026-12-03-fps-main-integration-admission-gate.md`
