@@ -90,3 +90,33 @@ partial log evidence (run elapsed 約8分):
 - `[input-diag:sio2_irq_queue] irq=17 address=0x1f808268 value=0x000003bd delay=64`
 
 この partial evidence だけなら、SIO2 command / IRQ17 は FPS 実験系統で観測されている。`padman` / `xpadman` load、`scePadPortOpen`、`scePad2CreateSocket`、ch11/ch12 DMA は run 進行中にまだ観測されていない。terminal まで待ってから、observability gate の判定「SIO2 command / IRQ / DMA が現れる」を正式に採用し、Fixer full stack 前に B1/B2 の単一原因実験を優先するか判断する。
+
+## その26 observability gate 正式判定（2026-12-03）
+
+`fps_input_diag_gate_1` は 30分 timeout 時点で remote runner が `run.log` file lock を取得できず `runner-error` になった。ただし run.log には 30分分の FPS 実験ログが残り、terminal は runner 運用側の失敗であって game crash ではない。成果物 `scratch/relay_artifacts/fps_input_diag_gate_1/run.log` までコピー済み。
+
+run.log tail 証拠:
+- 最後の perf/vblank: `vblank=44900`, `eeCycle=220696925100`, `heapEnd=0x1fcb180`。
+- 最後の perf: `vsync=44908 guest_vps=15.3 host_fps=9.0`。
+- `[r013:capture]` は未観測。DIAG_STOP profile のため terminal capture ではなく 30分 timeout で終了。
+
+observability counts:
+- `input-diag:sio2_cmd_write` = 32
+- `input-diag:sio2_command_start` = 64
+- `input-diag:sio2_process` = 64
+- `input-diag:sio2_ctrl_start` = 32
+- `input-diag:sio2_irq_queue` = 32
+- `input-diag:sio2_dma` = 0
+- `input-diag:pad_port_open` = 0
+- `input-diag:pad2_socket_open` = 0
+- `input-diag:module` = 0
+- `padman` / `xpadman` / `scePad2` / `padread` 系 log = 0
+
+判断:
+- IOP SIO2 の command queue write、pad poll packet (`mode=0x01`, `command=0x42`, port 0/1、length=5)、ctrl start、IRQ17 queue は FPS 実験系統で明確に観測された。
+- ch11/ch12 SIO2 DMA、`padman` / `xpadman` load、`scePadPortOpen`、`scePad2CreateSocket` は vblank 44900 まで未観測。
+- observability gate の初期条件は「SIO2 command / IRQ / DMA が現れる」であり、command / IRQ17 が観測されたので Fixer full stack 前に B1/B2 の単一原因実験を優先する。
+- B2 の log gate は完了。次に B1 相当の既存 jump-in candidate / wrapper 経路の単点実験を main line 側で進める。Fixer SIO2 full stack 移植は保留。
+
+運用作業:
+- remote runner の file lock 原因はローカル watcher が remote run.log を読み取り中に remote runner が append した可能性が高い。次 run では watcher を短く保つ、または remote run.log を別ファイルにする、あるいは watcher の log delta 取得後に remote runner 完了を待つ。profiles.json 側は `timeoutMinutes=30` で問題はないが、30分ちょうどで runner 完了処理が競合した。

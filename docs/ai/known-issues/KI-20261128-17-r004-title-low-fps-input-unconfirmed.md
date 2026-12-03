@@ -65,6 +65,15 @@ Open
 - partial log evidence: SIO2 command write / command start / mode=0x01 command=0x42 pad poll / IRQ17 queue は観測。ch11/ch12 DMA、`padman` / `xpadman` module load、`scePadPortOpen`、`scePad2CreateSocket` は run 進行中に 0 件。
 - 詳細: `docs/ai/decisions/2026-12-03-input7-user-judgment-table.md` §その25。terminal 後に observability gate の正式判定を行う。
 
+## その25 IOP SIO2 observability gate 正式判定（2026-12-03）
+
+- `fps_input_diag_gate_1` は 30分 timeout 時に remote runner の file lock で `runner-error` になったが、run.log は 30分分コピー済み。game crash ではない。
+- vblank 44900 まで:
+  - SIO2 command write / command start / pad poll `mode=0x01 command=0x42` / ctrl start / IRQ17 queue は観測。
+  - SIO2 DMA ch11/ch12、`padman` / `xpadman` load、`scePadPortOpen`、`scePad2CreateSocket`、`padread` は未観測。
+- 判定: observability gate の初期条件は command / IRQ17 観測で成立。Fixer SIO2 full stack へ行く前に B1/B2 の単一原因実験を優先する。B2 log gate は完了、次は B1 相当の wrapper / candidate 単点実験。
+- 詳細: `docs/ai/decisions/2026-12-03-input7-user-judgment-table.md` §その26。
+
 ## 関連
 
 - `docs/ai/tasks/2026-11-26-r004-instruction-coverage.md` run70 集計
