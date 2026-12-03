@@ -10,4 +10,4 @@ docs/ai/tasks/2026-11-30-parallel-crash-safe-investigation.md	進行中（Review
 docs/ai/tasks/2026-11-30-ps2recomp-dispatch-resolution-improvement.md	進行中（diag128で0x1fb5f0 apply/run完了。terminal 0x1fb510、vblank30700横ばい。Stage3 grouped準備済み）	Ninjaベンチマーク後にStage3項目5ビルド/runner比較。0x1fb510は単体登録候補として保留。
 docs/ai/tasks/2026-11-30-ps2recomp-dispatch-additional-investigation.md	進行中（diag128で0x1fb5f0 apply/run完了。terminal 0x1fb510、vblank30700横ばい。単体候補飽和）	Ninjaベンチマーク後にStage3項目5ビルド。共通PC解決機構/全実行領域網羅生成への移行評価を継続。
 docs/ai/tasks/2026-12-02-review-closeout-mainline-capture.md	進行中（0x1fad40 build済みだが検証run18はits25 hostfps A/B差し込みのため停止。unset run DETERMINISTIC、=1000 run実行中）	main_hostfps_1000_1_run完了後unset/1000 state hashとwall timeを判定し、main fullenv run18相当の0x1fad40検証runを再開
-docs/ai/tasks/2026-12-03-gpu-gs-feasibility-investigation.md	進行中（GPU readback gate2 data取得済み、runner-errorは修正済み）	GPU gate2ログ解析結果を反映し、次のGPU remote diagnostic run設計（readback分布・raw tap分布・GPU skeleton A/B）を決める
+docs/ai/tasks/2026-12-03-gpu-gs-feasibility-investigation.md	進行中（GPU readback gate2 data・state compare済み、runner-error修正済み）	GPU cumulative readback counter / raw tap 分布設計を remote run 案として準備
