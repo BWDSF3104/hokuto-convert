@@ -1135,3 +1135,18 @@ remote FPS:
 - 候補生成の注意: `jumpin_return_stub_candidates.py` を `--lo 0x1ff3d0 --hi 0x1ff3d1` のような 1 住所範囲で実行すると、直前 nop が範囲外と判定され `batch_shape_ok_nop_run=0` になる。今回は runtime 証拠で `scratch/r004_candidates_jumpin_fps_1ff3d0.txt` を単点 candidate として作成し、audit FAIL → apply `APPLIED: 2 generated edits, 1 register lines` → audit PASS を確認。恒久 candidate 写し: `tools/analysis/r004/candidates/r004_candidates_jumpin_fps_1ff3d0.txt`。
 - 再 gate: `fps_rebase_gate_3` を `background_build_remote.ps1 -Slug fps_rebase_gate_3 -Profile fps-dev-noltcg-ninja -SyncVendorFps` で投入済み。remote job folder 到達確認済み（09:45 時点）: `.status` `state=running`・`detail=run`・`buildExit=0`・pid `236`・run.log 956,179 bytes。完了と終端壁は未確認。
 - gate_2 直前の速度観測（同一 remote run の抜粋）: `[perf] vsync=13659 guest_vps=21.0 host_fps=16.2 black_frames=0 audio_rate=16787 audio_underruns=+33 audio_dropped_frames=+0`。GS 側 `[gsstats] Mpx/s box=27.62 inside=26.24 written=26.24 texsamples=19.86 bigbox=0.16 biginside=0.16`、`gs-thread time tracked=0.0% untracked=29.3% serialBatch=38.3% upload=21.0% transfer=8.9%`。壁前進後も guest_vps は目標 60 に届かず、`serialBatch` 型律速は残る。
+
+## 2026-12-03 fps_rebase_gate_3 実測と full register rebase
+
+- remote job `fps_rebase_gate_3` / profile `fps-dev-noltcg-ninja` / `-SyncVendorFps`: done。`.status` `state=done`, `exit=0`, `runExit=0`, `buildExit=0`, updated `2026-12-03T09:53:53.624+09:00`。
+- 壁前進: `fps_rebase_gate_2` の `0x1ff3d0` から `0x1ff1a0` へ移動。終端観測:
+  - `[guest-branch:missing-target] kind=IndirectCall op=JALR source=0x281124 target=0x1ff1a0`
+  - `[EeScheduler:missing-target] thread=1 entry=0x100008 pc=0x1ff1a0 branch_pc=0x281124`
+  - `[guest-branch:missing-target] kind=DirectJump op=EE scheduler source=0x1ff1a0 target=0x1ff1a0`
+  - `Game thread returned. PC=0x1ff1a0 RA=0x28112c`
+- ユーザー判断（その2）により main-only register line の full rebase を承認。正典: `docs/ai/decisions/2026-12-03-full-766-register-rebase-approval.md`。承認範囲は vendor_fps への複写のみで、main 側一括変更は対象外。
+- 現行差分再生成: `tools/analysis/r004/register_table_diff_main_to_fps.py` 実測 `main_registered=72915 / fps_registered=72151 / only_in_main=764 / only_in_fps=0 / applicable_in_fps_code=764`。`0x1fc4c0` と `0x1ff3d0` の単点反映後は 764 件。
+- 全件事前監査: `tools/analysis/r004/register_diff_main_to_fps_preflight_audit.py` を新規追加し、全 764 件を `eligible_count=764 / excluded_count=0` と判定。除外内訳なし。出力: `scratch/r004_candidates_register_diff_to_fps_preflight.txt`、`scratch/register_diff_main_to_fps_excluded.txt`（`excluded_count=0`）、`scratch/register_diff_main_to_fps_preflight_summary.txt`。恒久 candidate 写し: `tools/analysis/r004/candidates/r004_candidates_register_diff_main_to_fps_full.txt`。
+- 一括適用前 backup: `scratch/vendor_fps_before_full_rebase_generated` と `scratch/vendor_fps_before_full_rebase_register_functions.cpp`。退行時の二分探索/取消しに使う。
+- 一括適用実測: `python tools/r004/pipeline/r004_apply_dispatch_entries_v2.py scratch/r004_candidates_register_diff_to_fps_preflight.txt --apply ...` → `candidates_applied=764`・`APPLIED: 1406 generated edits, 764 register lines, 0 prototypes`。audit `total_problems=0 / verdict=PASS`。適用後差分 `main_registered=72915 / fps_registered=72915 / only_in_main=0 / only_in_fps=0`。
+- full rebase 検証 gate: `fps_full_rebase_gate_1`（profile `fps-dev-noltcg-ninja`・`-SyncVendorFps`）投入済み。remote job folder 到達確認済み（09:58 時点 `state=building`・pid `13652`）。完了と前進/退行判定は未実施。
