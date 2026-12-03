@@ -73,6 +73,10 @@ PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉�
   - Snapshot 運用: vendor scratch を編集元、main snapshot を正典とし、snapshot 出力先だけへ恒久物を置かない。正典 rule: `docs/ai/rules/r004-snapshot-canonical-source-rule.md`
   - Runner watch 正典 rule: `docs/ai/rules/pcsx2-cpu-only-and-build-monitoring.md`。runner watch JSON は `progress.stallSeconds:null` と `logStallSeconds:300` を既定で含める。
   - WinDbg が必要な場合は `docs/ai/reference/windbg-ps2recomp-crash-analysis.md`。native RIP と guest PC を分離し、EXE / PDB / MAP の対応確認を必須とする。
+  - relay run 完了ミラー: `S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build_remote.ps1` は remote run が `done` / `failed` / `stopped` へ達した時点で、成果物回収より先に local `<slug>_run.status` / `.log` / `.watch.json` / `.meta` を書き、終了コード（overall / buildExit / runExit）だけを通す。成果物の有無や PDB 判定は完了シグナルに混ぜず、回収時に自ら判定する。適用は変更後に開始する relay ジョブからで、実行中ジョブへは遡らない。
+  - wakeup は「想定最大＋余裕」の保険に限定し、完了検知は local terminal `.status` / `bg-build-notify` / relay run 完了ミラーを原則とする。
+  - 2系統の位相ずらし: 片方の系統で長時間処理を開始したら、もう片方の系統の直列作業を進める。両系統が同時に待ちへ入る進め方は避ける。
+  - 待機中の先行作業は結果に依存しない範囲だけに限定する: 列挙済み候補の事前監査（main の return stub 残り分を含む）、取得済み perf ログ同士の比較・解析、記録の追いつき。候補選定と報告書の結果欄は run 結果の到着後に書く。
 
 ### jump-in 欠落系統の標準手順（要点）
 
