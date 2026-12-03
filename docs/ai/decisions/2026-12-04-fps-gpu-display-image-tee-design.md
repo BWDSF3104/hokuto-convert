@@ -81,3 +81,37 @@ Perf 窓:
    - `+10%` 以上 `+25%` 未満は「tee 自体は中立/小改善」のみ記録し、拡大判断は保留。
 4. readback:
    - local-to-host produced/consumed、CSR/SIGLBLID/EXT read、StoreImage が非 0 なら readback adapter または CPU fallback が必須。候補 B 単独採用は保留。
+
+## 候補B remote terminal 判定（2026-12-04）
+
+**Status**: 候補 B は speed gate 不達。候補 A（CPU authoritative 維持）へ戻す。
+
+Control terminal:
+- slug: `fps_gpu_display_image_tee_5_control2`
+- local run log: `scratch/relay_artifacts/fps_gpu_display_image_tee_5_control2/run.log` (`1,016,699` bytes @ `08:32:14`)
+- meta: `reason=target-vblank vblank=13700 elapsed_s=517.502 pc=0x1027a8 dma/gif=7435 frame=1 frame_size=640x512`
+- perf report: `scratch/fps_gpu_display_tee_control2_perf.txt`
+  - `demo:9000-13700 host_avg=11.4`
+  - `common:100-23300 host_avg=11.6`
+
+Candidate terminal:
+- slug: `fps_gpu_display_image_tee_5_candidate`
+- profile: `fps-dev-noltcg-ninja-display-tee-1`
+- local run log: `scratch/relay_artifacts/fps_gpu_display_image_tee_5_candidate/run.log` (`1,018,053` bytes @ `08:43:04`)
+- meta: `reason=target-vblank vblank=13700 elapsed_s=517.048 pc=0x1027a8 dma/gif=7435 frame=1 frame_size=640x512`
+- tee: first line `[gpu-display-tee] mode=authoritative-tee limit=100000000`; final summary `consumedBytes=97885184 consumedPackets=40960 limitedPackets=0 skippedBytes=0 limit=100000000`
+- perf report: `scratch/fps_gpu_display_tee_candidate_perf.txt`
+  - `demo:9000-13700 host_avg=11.6`
+  - `common:100-23300 host_avg=11.6`
+- elapsed wall: candidate `517.048` vs control `517.502`, `-0.454s` (`-0.09%`)
+
+Gate comparison:
+- state compare control2 vs candidate: `common_vblanks=137`, vblank `100..13700`, all compared fields identical, `verdict=DETERMINISTIC`.
+- visual: candidate/control remote frame `593,871` bytes, SHA256 `BDC31E0F7A1D1201AD5FD823888611017441EF82B731607F159611D07C7F6FC0`, identical. Target dump 10 点のサイズも同一。
+- readback / local-to-host / StoreImage: terminal logs no non-zero candidates. Candidate/control logs contain no new `local-to-host` / `StoreImage` counters; existing gate3/gate4 prerequisite values are treated as zero. This is consistent with the authority remaining CPU-side.
+- speed: candidate `demo host_avg=11.6` vs control `11.4`, `common host_avg=11.6` vs control `11.6`. Both below `+10%` and far below adoption `+25%`.
+
+Conclusion:
+- Display-only IMAGE tee は決定論と visual を壊さないことを確認できた。
+- しかし速度ゲートで `+10%` 未満のため、候補 B の GPU consumer 拡大へ進む根拠はない。
+- その26 の固定ルールに従い、候補 A（CPU authoritative 維持）へ戻し、GS display tee 派生案は終了として記録する。

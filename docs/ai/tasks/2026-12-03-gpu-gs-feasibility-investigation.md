@@ -1,8 +1,8 @@
 # GPU GS導入可否調査（設計のみ）
 
-**Status**: 進行中（候補B image display-only tee 承認済み。remote gate 設計確定・実装開始）
+**Status**: 進行中（候補B remote gate 不採用確定）
 **Date**: 2026-12-03
-**Next Action**: CPU authority 維持・IMAGE packet display-only tee の remote gate 設計と実装を .114 側で進める
+**Next Action**: 候補A CPU authoritative 維持へ復帰。GS display tee 派生拡大は終了
 
 ## 意図 / 背景
 

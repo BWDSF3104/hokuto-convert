@@ -1,7 +1,7 @@
 # リモートタスク: review 系統の閉鎖記録とメイン側クラッシュ調査への採取移植
 
-**Status**: 進行中（0x2165f0 fullenv run 起動中。ユーザー確定で terminal 判定後、次単点前に hostfps A/B）
-**Next Action**: apply_2165f0_fullenv_run terminal判定 → PS2X_HOST_TARGET_FPS unset/1000 早期停止 A/B → 次単点サイクル再開
+**Status**: 進行中（0x2165f0 検証前進。hostfps A/B 実施中）
+**Next Action**: PS2X_HOST_TARGET_FPS unset/1000 早期停止 A/B → 0x1e1a70 単点サイクル再開判断
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-review-closeout-mainline-capture.md
