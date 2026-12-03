@@ -47,6 +47,7 @@ DriveReview v3 の `fps-pdb-vendor-fps-minimal-off` pure speed control は main 
 - 現時点の判定: logs / `PS2X_GS_STATS` より LTO ON / PDB build tree 側の候補が強い。LTO ON 系は速いが main admission gate で要求する deterministic control ではない。次は LTO OFF 側 logs-on control（gate2）と LTO ON 側 logs-on control（control）の diff として、`vendor_fps` GS Step2 / bounds batching / host pacing 経路の小単位分離へ進む。
 - `fps_v3_minimal_test_2` 再検証: agent remote `stop` で clean terminal `state=stopped @15:38:51`。full log `1,014,248 bytes`。minimal2 / minimal1 / pure / control の 4 本だけでは `DETERMINISTIC`、gate/main 混在では `vblank3800` RAM 分岐が再現。perf 窓 `demo:9000-13700 host_avg=13.6`。`fps_v3_minimal_test_1` の file lock は content ではなくジョブ終端処理構成の問題と確定。
 - 切り分けは logs/env だけでなく、`vendor_fps` の GS Step2 / bounds batching / host pacing 経路の小単位 diff へ移す。
+- `fps_v3_minimal_ltoff_1` / LTO OFF logs-on control: remote `state=stopped @16:00:49`、full log `1,025,459 bytes @16:00`。`demo:9000-13700 host_avg=11.3`。state compare では gate2 / main 側 `0x66e5357820a13936` と一致し、minimal2 / minimal1 / pure / control 側 `0xc1ff094b7a35bf71` とは `vblank3800` の `ram` / `parts_ram` で分岐。これにより logs-on / `PS2X_GS_STATS` 未設定の単独差ではなく、LTO ON / PDB build tree 側の RAM 分岐候補が強い。LTO OFF deterministic 側は gate2 と同じ host_avg で FPS 改善なし。
 
 ## 関連正典
 

@@ -1205,6 +1205,8 @@ remote FPS:
 - 現時点の解釈: `PS2X_GS_STATS` 有無や logs-on/off より、LTO ON / PDB build tree 候補が強い。next は vendor_fps の GS Step2 / bounds batching / host pacing を小単位へ分解し、LTO OFF deterministic control（gate2）と比較して main 統合可否を判断する。
 - `fps_v3_minimal_test_2` clean re-run: agent remote `stop` で `state=stopped @15:38:51`。remote run.log `1,014,248 bytes` を `scratch/fps_v3_minimal_test_2_full.log` へ回収。minimal2 / minimal1 / pure / control だけ state compare は `DETERMINISTIC`、gate/main 混在では first diff `vblank3800` の `ram` / `parts_ram`。perf 窓 `demo:9000-13700 host_avg=13.6`。`fps_v3_minimal_test_1` の file lock は content ではなくジョブ終端処理構成の問題として確定。
 
+- `fps_v3_minimal_ltoff_1` / profile `fps-dev-noltcg-ninja-minimal-test`（LTO OFF / ninja / logs-on / `PS2X_PERF_LOG=1` / `PS2X_GS_STATS` 未設定）は agent remote `stop` で `state=stopped @16:00:49`。remote run.log `1,025,459 bytes @16:00` を `scratch/fps_v3_minimal_ltoff_1_full.log` へ回収。criteria 充足は `max_state_vblank=26400` / `demo_perf_samples=52`。state compare では LTO OFF は gate2 / main 側 `0x66e5357820a13936` と deterministic 側に残り、minimal2 / minimal1 / pure / control 側 `0xc1ff094b7a35bf71` とは初分岐 `vblank3800` の `ram` / `parts_ram` で分岐。perf 窓 `demo:9000-13700 host_avg=11.3`、gate2 と同水準。
+
 ## Step2 小変更候補（remote A/B 用静的分解）
 
 - source diff 保存: `scratch/gs_backend_vendor_to_fps_step2.diff`（`scratch/vendor/.../gs_cpu_backend.cpp` -> `scratch/vendor_fps/.../gs_cpu_backend.cpp`、60 insertions / 35 deletions）。
