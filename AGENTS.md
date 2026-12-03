@@ -203,6 +203,7 @@ python tools/analysis/agents_pointer_check.py
 | main→vendor_fps 766（現 764）登録行 full rebase 承認（main 側変更なし） | `docs/ai/decisions/2026-12-03-full-766-register-rebase-approval.md` |
 | FPS gate run 早期打ち切り（perf 区間確保・壁通過証跡があれば stop、main 系統は対象外） | `docs/ai/decisions/2026-12-03-fps-gate-early-stop.md` |
 | FPS ランナーは通知原則の例外（その5）: run 中に status/log を能動確認し、目安2点充足で remote stop | `docs/ai/decisions/2026-12-03-fps-runner-notification-exception.md` |
+| FPS の次工程は main run 待機中に perf 窓比較設計を進める（その6・DriveReview Stage3 項目5 は前提にしない） | `docs/ai/decisions/2026-12-03-fps-perf-window-comparison-design.md` |
 
 ## 静的解析環境 Ghidra / PS2 Emotion Engine（本プロジェクト固有）
 
