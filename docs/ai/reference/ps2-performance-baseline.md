@@ -1099,3 +1099,12 @@ remote FPS:
 - `fps-pdb-vendor-fps-host-fps-1000*` 系プロファイルは当面今後の FPS gate に投入しない。
 - `scratch/vendor_fps` 側の `PS2X_HOST_TARGET_FPS` 読み取り除去と関連プロファイルの後片付けは、後で Kilo 側でまとめて実施する。
 - 上記 `fps_remote_gate_host_fps_1000_clean_2` の実測は過去の実験結果として保持するが、今後の gate 設計では標準前提にしない。参照: `docs/ai/decisions/2026-12-01-host-fps-1000-abolition.md`。
+
+## 2026-12-03 Ninja 系統 gate 実測（remote `fps_ninja_gate_1`・profile `fps-dev-noltcg-ninja`・batch 16）
+
+- ビルド時間（before = VS 系統の実測）: configure **36 秒**（VS 4分10秒）/ build **14分01秒**（VS 35分06秒・143 unity ステップ・`--parallel 4`）/ run **8分53秒**（VS 8分31秒）。configure+build は 39分16秒 → **14分37秒（約 2.7 倍速）**。
+- 実行速度（同一 run.log の `[perf]`）: `vsync=13614 guest_vps=21.6 host_fps=16.6 black_frames=0 audio_rate=17298 audio_underruns=+34 audio_dropped_frames=+0`。tick 側は `tick=6000 pc=0x1cd0a0 dma=7414 gif=7414`。`host_fps=1000` 等の前提なしの標準 profile での値として記録。
+- 低 FPS は未解消: 21.6 guest_vps は目標 60 の約 36 %。 past 計測の回復例（run71_gsstats の 60.0 guest_vps / 59.8 host_fps）とは区間で一致しない。状態記録: `docs/ai/known-issues/KI-20261128-17-r004-title-low-fps-input-unconfirmed.md`。
+- vendor_fps ツリーの停止点（rebase 未実施の証拠）: `run.log` 終端が `[guest-branch:missing-target] kind=IndirectCall op=JALR source=0x280dcc target=0x1fc4c0`・`Game thread returned. PC=0x1fc4c0`。main 側で登録済みの同 site 止点で止まっており、jump-in 成果未反映であることを確認。
+- rebase の状態: 2026-12-03 承認済み・**未実行**（手順の正典 `docs/ai/decisions/2026-12-03-jumpin-batch-answer-fps-rebase.md`）。local では run しない（FPS 調査は `.114` remote job 限定）。
+- 2026-12-03 09:02 JST 時点の remote 状態: `C:\Build\jobs` の最新は `fps_ninja_gate_1`（done・03:25:08）。新規 job の投入なし・待機 queue なし（`dispatch.log` 末尾は status/照会行のみ）。
