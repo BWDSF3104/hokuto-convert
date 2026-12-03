@@ -1,0 +1,6 @@
+gen=scratch/vendor_fps/PS2Recomp/ps2xRuntime/src/runner/generated
+run=fps_rebase_gate_1.run.log
+candidate_count=1
+verdict_counts={'REGISTER_BLOCK_ENTRY': 1}
+
+0x001FC4C0 registered=False range=0x001FAFF0-0x00200220 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY source=register_table_diff_main_to_fps confirmed_by_runtime_target=True hits=3 part=ps2_recompiled_functions_part_008.cpp func=sub_001FAFF0 func_start=0x1faff0 main_side_registered=yes fps_runtime_missing_target=0x1fc4c0 fps_missing_site=0x280dcc reason=fps_tree_wall_after_return_stub_batch

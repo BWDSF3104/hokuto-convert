@@ -1,0 +1,6 @@
+gen=scratch/vendor/PS2Recomp/ps2xRuntime/src/runner/generated
+run=main_capture_fullenv_9_run.log
+candidate_count=1
+verdict_counts={'REGISTER_BLOCK_ENTRY': 1}
+
+0x001E3050 registered=False code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY source=stall_capture_after_return_stub_batch confirmed_by_runtime_target=True hits=2 part=ps2_recompiled_functions_part_007.cpp shape=return_stub_nop_run preceding_nops=1 runtime_missing_site=0x1d56b4 runtime_missing_op=JALR
