@@ -1,8 +1,8 @@
 # .114 中継 run のみルート追加
 
-**Status**: 進行中（remote/local 変更と検証 run 投入済み）
+**Status**: 進行中（実装済み・検証 run は FPS ジョブ完了後に再投入予定）
 **Date**: 2026-12-03
-**Next Action**: relay_runonly_selftest_1 が既存 FPS ジョブ完了後のゲート通過で building を経ずに running から terminal へ遷移することと .104 mirror 追従を確認
+**Next Action**: fps_rambranch_diag_lton_3 / fps_rambranch_diag_ltoff_3 終端後に relay_runonly_selftest_1 を再投入し、building を経ずに running から terminal へ遷移することと .104 mirror 追従を確認
 
 ## 意図 / 背景
 
@@ -34,7 +34,8 @@
 - `pwsh -NoProfile -File docs\ai\tmp\parse_ps_files.ps1 -Path 'S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build_remote.ps1'` -> `parse_ok`
 - Common_Operations tests: `python -m pytest tests/ -v` -> `129 passed`
 - Common_Operations smoke: `pwsh -NoProfile -File tests\smoke_safe_rmdir.ps1` -> `smoke result: 0 failure(s)`
-- 検証 run: `relay_runonly_selftest_1` / `selftest-run-only` を既存 exe に対し sending。投入時 remote `state=queued`, `blockedBy=other-build`, `detail=waiting-gate` 確認済み。`.status` が `queued` 後に `running`/terminal へ遷移し、`building` を経ないことを確認予定。
+- 検証 run: `relay_runonly_selftest_1` / `selftest-run-only` を既存 exe に対し sending。投入時 remote `state=queued`, `blockedBy=other-build`, `detail=waiting-gate` 確認済み。
+- 2026-12-03 18:15 JST: `fps_rambranch_diag_ltoff_3` が queued で待機しているため、同一ゲート上の queued 競合を避けて `relay_runonly_selftest_1` を `stopped` にした。FPS RAM 診断終端後に再投入する。
 - commit:
   - Common_Operations `33bf6b9` `feat: 114 relay run-only ルートを追加` (push済み)
   - HokutoConvert `569c486` `docs: 114 relay run-only ルートの設計記録を追加` (push済み)
