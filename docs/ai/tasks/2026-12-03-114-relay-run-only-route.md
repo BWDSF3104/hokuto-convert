@@ -34,7 +34,10 @@
 - `pwsh -NoProfile -File docs\ai\tmp\parse_ps_files.ps1 -Path 'S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build_remote.ps1'` -> `parse_ok`
 - Common_Operations tests: `python -m pytest tests/ -v` -> `129 passed`
 - Common_Operations smoke: `pwsh -NoProfile -File tests\smoke_safe_rmdir.ps1` -> `smoke result: 0 failure(s)`
-- 検証 run: `relay_runonly_selftest_1` / `selftest-run-only` を既存 exe に対し sending。`.status` が `queued` 後に `running`/terminal へ遷移し、`building` を経ないことを確認予定。
+- 検証 run: `relay_runonly_selftest_1` / `selftest-run-only` を既存 exe に対し sending。投入時 remote `state=queued`, `blockedBy=other-build`, `detail=waiting-gate` 確認済み。`.status` が `queued` 後に `running`/terminal へ遷移し、`building` を経ないことを確認予定。
+- commit:
+  - Common_Operations `33bf6b9` `feat: 114 relay run-only ルートを追加` (push済み)
+  - HokutoConvert `569c486` `docs: 114 relay run-only ルートの設計記録を追加` (push済み)
 
 ## 完了時 Memory Bank 操作
 
