@@ -1,8 +1,8 @@
 # FPS flavor RAM 分岐調査
 
-**Status**: 進行中（lton_3/ltoff_3 terminal 回収・target byte diff 特定済み）
+**Status**: 進行中（その23計画反映済み・float owner解析）
 **Date**: 2026-12-03
-**Next Action**: 0x9d2600/0x9d4600/0x1e58710 の float field の owner と FP/timer 分岐原因を解析
+**Next Action**: 0x9d2600/0x9d4600/0x1e58710 の owner 特定と FP/timer 原因・ゲーム進行影響を判定し、DriveReview v3 最終報告へ引き渡す
 
 ## 意図 / 背景
 
@@ -74,6 +74,13 @@
   - `gp_watch.txt`, `gs_registers.txt`, `scheduler.txt` は byte 一致。
   - `tick_ring.txt` は loop 番号窓は違うが target vblank13700 で `dma=7435`, `gif=7435`, `pc=0x1027a8`, `ra=0x297d98` は一致。
   - `frame.png` は ltoff `582,176 bytes` / lton `582,986 bytes` で差。
+
+## その23 計画反映（2026-12-03・ユーザー承認済み）
+
+- 正典: `docs/ai/decisions/2026-12-03-its23-approved-execution-plan.md`。
+- 分岐調査の決着を DriveReview v3 クローズの直近マイルストーンにする。
+- `0x9d2600` / `0x9d4600` / `0x1e58710` の float field について、owner、FP / timer 分岐原因、ゲーム進行への影響の有無を判定する。
+- 決着後は DriveReview v3 最終報告へ引き渡し、Step2 不統合の判断と RAM 分岐調査の結論を統合する。
 
 ## Verification
 

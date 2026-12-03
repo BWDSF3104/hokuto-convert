@@ -1,8 +1,8 @@
 # GPU GS導入可否調査（設計のみ）
 
-**Status**: 進行中（その22測定の決め方を追加済み）
+**Status**: 進行中（その23計画反映済み・GS占有率実測準備）
 **Date**: 2026-12-03
-**Next Action**: その22の固定control測定計画を詰め、Fixer patch hunk全文精読とreadback detector設計を継続（実装しない）
+**Next Action**: その22固定controlでGS占有率を実測する計画を確定し、Fixer patch/readback設計を継続（実装しない）
 
 ## 意図 / 背景
 
@@ -71,6 +71,13 @@ DriveReview v3 で CPU GS の帳簿最適化 Step2 は速度中立と確定し�
 5. 測定は複数回取り、ばらつきの幅を数字と一緒に報告する。1回の測定値だけで判定しない。
 
 進め方はその19と同じ。主線 jump-in cycle は止めず、成果物は decision 文書と報告に置く。
+
+## その23 計画反映（2026-12-03・ユーザー承認済み）
+
+- 正典: `docs/ai/decisions/2026-12-03-its23-approved-execution-plan.md`。
+- その19は測定の決め方を追加しただけで完了ではなく、次は固定 control での GS フレーム時間占有率実測へ進む。
+- Fixer patch 精読と readback detector 設計は実測と並行するが、実測結果と閾値判定が出るまでは GPU GS 実装へ進まない。
+- 入力項目7では、Fixer SIO2 / DualShock 2 スタック採用の可否と従来の単一原因実験案を比較したユーザー判断用提案を、主線待ち時間に用意する。
 
 ## Verification
 
