@@ -1203,3 +1203,14 @@ remote FPS:
   - gate2 / main を混ぜた比較: first diff `vblank3800` の `ram` / `parts_ram`。control / minimal / pure 側 `0xc1ff094b7a35bf71`、gate2 / main 側 `0x66e5357820a13936`。
 - perf report `scratch/fps_v3_lto_gsstats_control_1_perf.txt`: `demo:9000-13700 host_avg=13.9`。gate2 の `demo:9000-13700 host_avg=11.3` より速いが、guest RAM 分岐のため main integration admission gate には通さない。
 - 現時点の解釈: `PS2X_GS_STATS` 有無や logs-on/off より、LTO ON / PDB build tree 候補が強い。next は vendor_fps の GS Step2 / bounds batching / host pacing を小単位へ分解し、LTO OFF deterministic control（gate2）と比較して main 統合可否を判断する。
+
+## Step2 小変更候補（remote A/B 用静的分解）
+
+- source diff 保存: `scratch/gs_backend_vendor_to_fps_step2.diff`（`scratch/vendor/.../gs_cpu_backend.cpp` -> `scratch/vendor_fps/.../gs_cpu_backend.cpp`、60 insertions / 35 deletions）。
+- main 統合可否は LTO ON / PDB 高速 run ではなく、`fps-dev-noltcg-ninja` LTO OFF deterministic control を基準にして判断する。gate2 は vendor_fps 現行 Step2 相当で main と `vblank100..23300` deterministic を維持しているが、demo host_avg は `11.3` で FPS 改善は出ていない。
+- 小変更単位候補:
+  1. `QueuePrimitive()` 冒頭で `primitiveBounds()` を求め、empty bounds なら early return する変更。完全に scissor 外 primitive の pending 行・pixel 計上をやめる。
+  2. `frame` / `depth` span を `depthAccess`（read/write 可能性）と `depthWritten`（実際に書く span）へ分離し、overlap・pending page 判定を read/write span 基準へ寄せる変更。
+  3. texture extent を clamp/wrap から計算する変更。旧実装は clamp bit 2 のとき 1024 固定に近いが、新実装は `CLAMPMAX` 相当を見て texture page span を詰める。
+  4. pending へ積む `RowRange` / row weights / pixel 数を bounds 前提へ寄せる変更。
+- A/B 計画: 各単位を個別 remote job で main-side vendor_fps baseline へ乗せ、LTO OFF profile `fps-dev-noltcg-ninja` 基準で `r011_state_hash_compare.py` の first diff と `demo:9000-13700 host_avg` を比較する。同一 build tree・同一 source 単位だけを動かす。
