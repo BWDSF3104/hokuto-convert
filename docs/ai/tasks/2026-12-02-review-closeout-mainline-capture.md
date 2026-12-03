@@ -1,7 +1,7 @@
 # リモートタスク: review 系統の閉鎖記録とメイン側クラッシュ調査への採取移植
 
-**Status**: 進行中（r014 解析済み。r015 sema診断 build 起動中）
-**Next Action**: r015_sema_diag2_build 完了後、fullenv target なし run で sema4/9/10 wait source と早期 stall の起因を分離する
+**Status**: 進行中（r015 fullenv sema診断 run 起動中）
+**Next Action**: r015_sema_diag2_run terminal後に r014 と比較し、sema4/9/10 wait source と 17837 早期 stall の起因を分離する
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-review-closeout-mainline-capture.md
