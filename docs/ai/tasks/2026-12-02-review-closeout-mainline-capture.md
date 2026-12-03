@@ -1,7 +1,7 @@
 # リモートタスク: review 系統の閉鎖記録とメイン側クラッシュ調査への採取移植
 
-**Status**: 進行中（0x1facc0 適用検証済み・前進。new candidate 0x2165f0 未適用）
-**Next Action**: 0x2165f0 の静的形状評価と単点適用可否を判断し、可なら単点サイクルへ進む
+**Status**: 進行中（0x1facc0 検証前進。0x2165f0 単点適用済み・検証 run 待ち）
+**Next Action**: apply_2165f0_build 完了後に apply_2165f0_fullenv_run を起動し、0x2165f0 検証 run として wall/dma/gif/frame/state compare を判定する
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-review-closeout-mainline-capture.md
@@ -215,6 +215,7 @@ review 側 runtime コピーに実装済みの採取一式（R013）を、メイ
   - state compare: run18 common `100..64000` DETERMINISTIC、r016 common `100..82600` DETERMINISTIC。0x1facc0 適用地点後の new wall へ分岐。
   - new missing-target: `0x2165f0` 3行（`IndirectCall source=0x13dd58`、EE scheduler、DirectJump self-jump）。candidate `tools/analysis/r004/candidates/r004_candidates_jumpin_2165f0.txt`（range `0x215FA0-0x216830`、`REGISTER_BLOCK_ENTRY`、confirmed_by_runtime_target=True、hits=3）。`0x1facc0` unresolved は 0 件。
   - 判定: `0x1facc0` 単点適用は **前進**。run18 wall `0x28a1cc` vblank64006 → new wall `0x2165f0` vblank199700、dma/gif 34515→53309、未登録 target は `0x1facc0` から `0x2165f0` へ移動。frame は同じ黒だが壁移動・dma/gif増加・state 分岐から前進。退行ではないので 0x1facc0 取り消し不要。
+- **next candidate 0x2165f0 単点サイクル開始**: `0x2165f0` は ELF code segment 内・4byte 境界・part_009 `sub_00215FA0_0x215fa0`（range `0x215FA0-0x216830`）内。source `0x13dd58` は `jalr $v1`。target 先頭は `lw $v1,4($a0)` で return stub ではない。dry-run applied1/skipped16、part_009 +2、register1、prototypes0。pre-audit expected FAIL `NOT_REGISTERED 0x2165f0`。apply: `2 generated edits, 1 register lines, 0 prototypes`。post-audit PASS、`scope_problems=0`。増分ビルド `apply_2165f0_build` 起動（pid `17196`、log `scratch/apply_2165f0_build.log`）。
   - 途中 @ `03:41:46`: status running、log `1,373,723` bytes、latest state vblank79300、dma42945。`[jumpin-discover]` / `[jumpin-discover:boundary]` は現時点で 0 件。run18 terminal vblank64006 を超えて継続している。
 - **r016 terminal 解析**: `exit:0` elapsed `1時間20分11秒`、log `1,397,901` bytes @ `03:46:26`。r013 dump なし。heap summary `heapEnd=0x1fcb180`、`callbackTop=0x1fd8000`、`minGap=0x10e80`、`worstGap=0xce80`、`allocCount=3`、`allocFailCount=0`、`guardHits=0`。terminal 直前 state hashは `vblank=82600`。missing target/boundary は 1 件:
   - `[guest-branch:missing-target] kind=IndirectCall op=JALR source=0x280f30 target=0x1facc0 pc=0x1facc0 ra=0x280f38 sp=0x1fefe90 gp=0x304070 ... target[0x0]=0x3e00008 target[0x4]=0x102d ... policy=1`
