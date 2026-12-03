@@ -1,7 +1,7 @@
 # r011_state_hash_compare.py の basename 衝突
 
 **Date**: 2026-12-03  
-**Status**: Open
+**Status**: Downgraded / Archived — 独立 KI として保持しない。運用注意は `tools/analysis/r011_state_hash_compare.py` の usage/docstring へ移した。
 
 ## 症状
 

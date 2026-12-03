@@ -65,7 +65,7 @@ PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉�
   - FPS remote送信正典コマンド: `pwsh -NoProfile -File "S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build_remote.ps1" -Slug <slug> -Profile <profile> -SyncVendorFps -Detached`。remote job-runner script/receiver自体は変更しない。`background_process start` では `-Detached` 付き launcher だけを開始し、worker は `Start-Process` で分離して状態ファイル・通知で拾う。FPS gate profileは remote profiles.json の `fps-pdb-vendor-fps-minimal-off` / `fps-pdb-vendor-fps-pure-unset-off` を使う。
   - ntfy通知正典script: `S:\Documents\Kilo_Commons\Common_Operations\bin\kilo-ntfy-send.ps1`（PATH wrapper `kilo-ntfy-send`）。各調査のランナー開始時、およびユーザーに画面確認を要求したいときに agent が明示的に使う。Priority は 3 で送る。同じ通知を短時間で繰り返さない。自動 ntfy 送信や重複抑制ロジックを `S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build.ps1` / `S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build_remote.ps1` 等のスクリプトへ組み込まない。Title/Message/Tagは状況に応じて変える。Titleにhost名を入れる場合、そのhostは必ずrunner実行側のhostから取る（remote submitterのssh target、local job host、runner watch meta等）。Topic解決は `-Topic` > `KILO_NTFY_TOPIC` > Strata起動バッチ内の `-NtfyTopic` の順。例: `kilo-ntfy-send -Priority 3 -RunnerHost <runner-execution-host> -Slug <slug> -Profile <profile>`、画面確認例: `kilo-ntfy-send -Priority 3 -Title '<調査名>画面確認依頼（<runner-execution-host>）' -Message '<slug> / <profile> / 表示確認' -Tag info`。
   - wakeup運用: 完了・異常・画面確認は `bg-build-notify` と ntfy の基本通知を検知して処理する。wakeup は細かく置かず、通知未達に備えた保険を1本だけ持つ。保険wakeupは remote job の完了予定より後の時間帯に置き、発火時に未通知なら artifacts/status 確認と次の remote 送信まで行う。Review vendor/build tree は変更しない。
-  - 長時間ジョブ投入のターン保持禁止: `background_build_remote.ps1` の remote 投入は `background_process start` で launch だけ行い、tool 内でジョブ終端まで待たない。`monitor` や `ready.pattern` で終端検知を待つのではなく、local terminal `.status` / milestone / `bg-build-notify` / ntfy で後から拾う。local build / run も `background_build.ps1 start` で開始し `.status` と通知で完了を取り込む。remote 投入は `-Detached` を既定とし、launcher が `Start-Process` で worker を分離して即 exit する。正典: `docs/ai/decisions/2026-12-03-long-job-turn-release.md` / `docs/ai/decisions/2026-12-03-background-process-start-detached-launch.md`。
+  - 長時間ジョブ投入のターン保持禁止: `S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build_remote.ps1` の remote 投入は `background_process start` で launch だけ行い、tool 内でジョブ終端まで待たない。`monitor` や `ready.pattern` で終端検知を待つのではなく、local terminal `.status` / milestone / `bg-build-notify` / ntfy で後から拾う。local build / run も `background_build.ps1 start` で開始し `.status` と通知で完了を取り込む。remote 投入は `-Detached` を既定とし、launcher が `Start-Process` で worker を分離して即 exit する。正典: `docs/ai/decisions/2026-12-03-long-job-turn-release.md` / `docs/ai/decisions/2026-12-03-background-process-start-detached-launch.md`。
   - FPS source / dispatch overlay分離: GS診断・本命GS変更は `scratch/vendor_fps` 限定で、クラッシュ側 `scratch/vendor` へ混入しない。dispatch 改善は R004 candidate evidence overlay 限定で、静的/Ghidra候補の一括 apply は禁止。当面は hybrid static + runtime register。
   - candidate runner fast env: local dispatch candidate loop 既定は heap/sched/state diag のみ。PERF_LOG/GS_STATS/full diagnostic は FPS・GS・heap原因解析の個別 run だけ。
   - hybrid batch 評価は `registration correctness` / `execution confirmation` / `runtime stability` を分離する。`DETERMINISTIC` は candidate が実際に呼ばれた保証ではない。当面は A 候補 1 件を基本にし、B/C 候補は同一 dispatch 系統の根拠があるときだけ 1〜3 件添える。
@@ -152,7 +152,7 @@ python tools/analysis/agents_pointer_check.py
   - `tools/` は現在空（未作成）
 - **Phase 06 以降（ゲーム本体・ランタイム・ネットコードの本実装）は、ユーザーの明示的な実装開始指示があるまで開始しない。** 方式選定（Phase 05）まで大規模実装に進まない。ゲート定義の正典: `docs/PROJECT_SPEC.md` §11「開発工程・ゲート」・§14「Kilo Code 自律開発ルール」・§16「最初のマイルストーン（MVP）」、`docs/ai/decisions/2026-11-26-provisional-architecture-b-with-gates.md`、`docs/ai/decisions/2026-11-26-research-phase-iso-gated.md`。
 - 各 Phase は客観的な完了条件とテスト結果を要求する。ビルド成功だけで完了扱いしない。検証手順の正典: `docs/TEST_STRATEGY.md` §「Phase 別の検証コマンド」・§「記録」。
-- ゲート G1〜G4 の定義と現状の合否: `docs/RESEARCH_RESULTS.md` §9 のゲート指定行、`docs/TEST_STRATEGY.md` §「決定論性 5 試験（Phase 08 ゲート・G3）」・§「ロールバック試験（Phase 09）」・§「状態ハッシュ」。G1 相当の現 blocker: `docs/ai/known-issues/KI-20261126-13-ps2entryrunner-chain-walk-hang.md`、`docs/ai/known-issues/KI-20261126-14-port-heap-limit-0x1f00000-below-game-demand.md`。
+- ゲート G1〜G4 の定義と現状の合否: `docs/RESEARCH_RESULTS.md` §9 のゲート指定行、`docs/TEST_STRATEGY.md` §「決定論性 5 試験（Phase 08 ゲート・G3）」・§「ロールバック試験（Phase 09）」・§「状態ハッシュ」。G1 相当の旧 heap / record manager blocker は解消済み。G1 相当の現 blocker は R004 dispatch candidate loop 側で、状態は `docs/ai/backlog.md`、手順正典は `docs/ai/reference/r004-dispatch-candidate-loop.md` を参照。
 - Phase 02 の PS2Recomp 適合性評価: `docs/RECOMPATIBILITY.md`。適合性が低ければ無理に採用しない。
 
 ## 入力データと著作権境界
@@ -168,7 +168,7 @@ python tools/analysis/agents_pointer_check.py
 - PowerShell スクリプト変更後: `pwsh -NoProfile -File <script.ps1>`。
 - PS2Recomp / `ps2EntryRunner` の現行ビルドコマンド（Phase 06 前の scratch 運用）: `cmake --build scratch/build/PS2Recomp --config Release --target ps2EntryRunner`。生成物: `scratch/build/PS2Recomp/ps2xRuntime/Release/ps2EntryRunner.exe`。パッチ適用範囲の判断記録: `docs/ai/decisions/2026-11-26-ps2recomp-msvc-scratch-patch.md`。
 - C++ 本実装開始後（Phase 06〜）: CMake/Ninja の build・`ctest`。プリセット名は Phase 06 開始時に確定して本ファイルと `docs/TEST_STRATEGY.md` §「Phase 別の検証コマンド」へ追記する。
-- 決定論性テスト（Phase 08・G3）: 手順の正典は `docs/TEST_STRATEGY.md` §「決定論性 5 試験（Phase 08 ゲート・G3）」・§「状態ハッシュ」。適合性評価の正典は `docs/NETWORK.md` と `docs/RECOMPATIBILITY.md`。未解決ギャップの状態記録は `docs/ai/known-issues/KI-20261126-02-ps2recomp-determinism-gaps.md`（解決時 archive へ移動されるため技術的根拠の正典にしない。根拠は `docs/RECOMPATIBILITY.md` 側へ転記する）。合格まで対戦の本実装を進めない。
+- 決定論性テスト（Phase 08・G3）: 手順の正典は `docs/TEST_STRATEGY.md` §「決定論性 5 試験（Phase 08 ゲート・G3）」・§「状態ハッシュ」。適合性評価の正典は `docs/NETWORK.md` と `docs/RECOMPATIBILITY.md`。未解決ギャップの状態記録は `docs/ai/known-issues/` 参照（解決時 archive へ移動されるため技術的根拠の正典にしない。根拠は `docs/RECOMPATIBILITY.md` 側へ転記する）。合格まで対戦の本実装を進めない。
 - 検証結果の記録場所: 各タスクファイルの Verification 節（`docs/ai/tasks/`）。コマンド・結果・経過時間を記録し、`docs/ai/current-task.tsv` は canonical `task_manager` で更新する。
 
 ## 実行環境・ビルド運用（本プロジェクト固有）
@@ -246,32 +246,7 @@ python tools/analysis/agents_pointer_check.py
 - 統合結果と方式選定: `docs/RESEARCH_RESULTS.md`（§10 未確定事項・§11 次の実行に必要なもの）。開発仕様: `docs/PROJECT_SPEC.md`。基本設計: `docs/BASIC_DESIGN.md`。暫定アーキテクチャ: `docs/ARCHITECTURE.md` と `docs/ai/architecture.md`。
 - 解析結果は「確定（一次情報・実測で確認）」「推測（未確認）」を明示的に区別する。未解析値を仮の数値で埋めて完成扱いしない。分離の実例: `docs/GAME_MECHANICS.md`、`docs/RESEARCH_RESULTS.md` §10、`docs/ai/decisions/2026-11-26-osdsrc-payload-copy-base-static-policy.md`。
 - 原作の技・判定データは攻略資料と実測の照合で確定値を作る。出典を必ず併記する。出典一覧の正典: `docs/ai/reference/hokuto-data-sources.md`。
-- ローカル issue の状態記録（`docs/ai/known-issues/`。解決時 `docs/ai/known-issues/archive/` へ移動。技術的根拠の正典には `docs/ai/reference/` と `docs/ai/decisions/` を使う）:
-  - `docs/ai/known-issues/KI-20261126-01-spec-reference-urls-unusable.md`
-  - `docs/ai/known-issues/KI-20261126-02-ps2recomp-determinism-gaps.md`
-  - `docs/ai/known-issues/KI-20261126-03-release-date-source-conflict.md`
-  - `docs/ai/known-issues/KI-20261126-04-hokuto-asset-filenames-missing.md`
-  - `docs/ai/known-issues/KI-20261126-05-ps2recomp-tests-msvc-build-failure.md`
-  - `docs/ai/known-issues/KI-20261126-06-ps2recomp-output-worker-queue-error.md`
-  - `docs/ai/known-issues/KI-20261126-07-ps2entryrunner-boot-reaches-tick-130.md`
-  - `docs/ai/known-issues/KI-20261126-08-ps2entryrunner-return-target-zero.md`（Resolved: callback / syscall stub の正常 sentinel。blocker ではない）
-  - `docs/ai/known-issues/KI-20261126-09-missing-function-report-cap-hides-callback-sentinel-volume.md`
-  - `docs/ai/known-issues/KI-20261126-10-syscall-v1-unresolved-values.md`
-  - `docs/ai/known-issues/KI-20261126-11-osdsrc-payload-copy-base-j-target.md`
-  - `docs/ai/known-issues/KI-20261126-12-analyzer-jump-tables-pad-stub-misclassification.md`
-  - `docs/ai/known-issues/KI-20261126-13-ps2entryrunner-chain-walk-hang.md`
-  - `docs/ai/known-issues/KI-20261126-14-port-heap-limit-0x1f00000-below-game-demand.md`
-  - `docs/ai/known-issues/KI-20261127-15-guest-dlmalloc-replaced-by-host-stubs.md`（R010 heap 失敗の直接原因）
-  - `docs/ai/known-issues/KI-20261127-16-r004-run65-stack-overflow.md`（run65 stack overflow の状態記録）
-  - `docs/ai/known-issues/KI-20261128-17-r004-title-low-fps-input-unconfirmed.md`（タイトル低 FPS と入力確認）
-  - `docs/ai/known-issues/KI-20261201-18-fps-remote-pure-unset-runner-exit-1.md`（FPS pure-unset gate の remote runner exit 1）
-  - `docs/ai/known-issues/KI-20261203-19-runner-start-before-link-completion-crash.md`（runner 起動时机と link 完了待ち）
-  - `docs/ai/known-issues/KI-20261203-19-run-start-accessviolation-after-1fb510-apply.md`（0x1fb510 適用直後の access violation 状態記録）
-  - `docs/ai/known-issues/KI-20261203-20-vs-tree-build-wrong-exe-in-jumpin-cycle.md`（jump-in サイクルで VS/MSBuild ツリーを使うと run が使わない exe になる）
-  - `docs/ai/known-issues/KI-20261203-21-r011-compare-basename-collision.md`（r011 compare の basename 衝突と一意名回避）
-  - `docs/ai/known-issues/KI-20261203-22-fps-pure-speed-off-log-ram-divergence.md`（FPS pure speed off-log build / 診断 env 差の RAM 分岐）
-  - `docs/ai/known-issues/KI-20261203-23-background-process-start-detached-launch.md`（`background_process start` の長時間プロセス投入が返らない問題と `-Detached` 是正）
-  - 解決済みは `docs/ai/known-issues/archive/`（現在 0 件）
+- 未解決の既知問題は `docs/ai/known-issues/` を参照（解決時は `docs/ai/known-issues/archive/` へ移動）。KI の索引が必要な場合のみ `docs/ai/known-issues/index.md` を使う。AGENTS.md へ個別 KI 列挙を追記せず、KI の新規作成・状態変更・解決を AGENTS.md の変更理由にしない。技術的根拠の正典には `docs/ai/reference/` と `docs/ai/decisions/` を使う。
 - `docs/ai/reference/` の正典一覧:
   - `docs/ai/reference/external-input-paths.md`（ISO・BIOS 待受パス）
   - `docs/ai/reference/ghidra-ee-environment.md`（Ghidra 運用・実測制約・MCP 判断）
@@ -331,9 +306,8 @@ python tools/analysis/agents_pointer_check.py
 
 | 内容 | 記録 |
 |---|---|
-| hang の連鎖の未解決状態 | `docs/ai/known-issues/KI-20261126-13-ps2entryrunner-chain-walk-hang.md` |
-| 移植側 heap 上限不一致の未解決状態 | `docs/ai/known-issues/KI-20261126-14-port-heap-limit-0x1f00000-below-game-demand.md` |
-| ゲスト dlmalloc スタブ化の未解決状態（直接原因） | `docs/ai/known-issues/KI-20261127-15-guest-dlmalloc-replaced-by-host-stubs.md` |
+| 未解決の既知問題 | `docs/ai/known-issues/`（解決時は `docs/ai/known-issues/archive/` へ移動。個別 KI は AGENTS.md へ列挙しない） |
+
 | R010 の Status / Next Action（`task_manager update` で更新） | `docs/ai/tasks/2026-11-27-r010-heap-dlmalloc-ghidra.md`（現行）。旧 `docs/ai/tasks/2026-11-26-r010-architecture-decision.md` は archive 済み |
 | 研究全体の Status / Next Action | `docs/ai/tasks/2026-11-26-hokuto-research-phase.md`・`docs/ai/current-task.tsv` |
 
@@ -366,7 +340,7 @@ HokutoConvert/
 │       ├── backlog.md              # 未解決一覧（優先度付き）
 │       ├── architecture.md         # 構成図と現状（heap / allocator 層を含む）
 │       ├── tasks/                  # 18 本。一覧は「記録の規約」。archive/ は 0 件
-│       ├── known-issues/           # KI-20261126-01..14 / 20261127-15..16 / 20261128-17 / 20261201-18。一覧は「記録の規約」。archive/ は 0 件
+│       ├── known-issues/           # 未解決の既知問題。個別 KI は AGENTS.md へ書かず folder 内の index.md で管理。解決済みは archive/
 │       ├── reference/              # 9 正典。一覧は「記録の規約」
 │       ├── rules/                  # 恒久ルール 4 本。一覧は「記録の規約」
 │       └── tmp/                    # 使い捨てスクリプト（gitignore）

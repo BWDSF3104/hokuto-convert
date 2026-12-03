@@ -30,4 +30,4 @@
 
 ## 未解決の参照
 
-- 仕様書に記載された assemblergames の開発者スレッド（URL 破損・到達不能。`known-issues/KI-20261126-01`）
+- 仕様書に記載された assemblergames の開発者スレッド（URL 破損・到達不能。状態記録は `known-issues/archive/KI-20261126-01`。再検索は backlog で追跡）

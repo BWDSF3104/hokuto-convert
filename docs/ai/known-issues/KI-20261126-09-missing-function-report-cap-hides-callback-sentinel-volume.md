@@ -2,7 +2,7 @@
 
 **Status**: Open
 **Date**: 2026-11-26
-**Related**: `docs/ai/known-issues/KI-20261126-08-ps2entryrunner-return-target-zero.md`, `docs/ai/decisions/2026-11-26-r010-callback-stack-isolation-experiment.md`, `docs/ai/tasks/2026-11-26-r010-architecture-decision.md`
+**Related**: `docs/ai/known-issues/archive/KI-20261126-08-ps2entryrunner-return-target-zero.md`, `docs/ai/decisions/2026-11-26-r010-callback-stack-isolation-experiment.md`, `docs/ai/tasks/2026-11-26-r010-architecture-decision.md`
 
 ## 症状
 

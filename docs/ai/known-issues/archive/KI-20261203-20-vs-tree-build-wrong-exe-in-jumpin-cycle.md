@@ -1,6 +1,6 @@
 # KI-20261203-20: jump-in 単点サイクルで VS/MSBuild ツリーを呼ぶと増分ビルドが重く exe も更新されない
 
-**Status**: Workaround（正典コマンドを `AGENTS.md` §「ビルド実行経路の使い分け」と手順へ明記）
+**Status**: Resolved with workaround（正典コマンドを `AGENTS.md` §「ビルド実行経路の使い分け」と手順へ明記済み）
 **Date**: 2026-12-03
 **Slug**: ki-20261203-20-vs-tree-build-wrong-exe-in-jumpin-cycle
 

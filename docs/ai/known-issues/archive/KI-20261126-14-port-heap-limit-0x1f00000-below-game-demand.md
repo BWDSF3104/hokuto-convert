@@ -71,7 +71,7 @@
 
 ## 関連
 
-- `docs/ai/known-issues/KI-20261126-13-ps2entryrunner-chain-walk-hang.md`
+- `docs/ai/known-issues/archive/KI-20261126-13-ps2entryrunner-chain-walk-hang.md`
 - `docs/ai/reference/guest-heap-allocator-layout.md`
 - `docs/ai/decisions/2026-11-26-r010-heap-alloc-failure-cause.md`
 - `docs/ai/tasks/2026-11-26-r010-architecture-decision.md`

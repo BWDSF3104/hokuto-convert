@@ -40,7 +40,7 @@ cmake --build scratch/build/PS2Recomp --config Release --target ps2x_tests
 cmake --build scratch/build/PS2Recomp --config Release --target ps2EntryRunner
 ```
 
-- `ps2_runtime` / `ps2x_tests` / `ps2EntryRunner` は MSVC 互換最小パッチが前提（内容: `docs/ai/decisions/2026-11-26-ps2recomp-msvc-scratch-patch.md`、症状: `docs/ai/known-issues/KI-20261126-05-ps2recomp-tests-msvc-build-failure.md`）。
+- `ps2_runtime` / `ps2x_tests` / `ps2EntryRunner` は MSVC 互換最小パッチが前提（内容: `docs/ai/decisions/2026-11-26-ps2recomp-msvc-scratch-patch.md`、症状: `docs/ai/known-issues/archive/KI-20261126-05-ps2recomp-tests-msvc-build-failure.md`）。
 - `ps2EntryRunner` は `/bigobj` が必要（`ps2xRuntime/CMakeLists.txt`）。
 - 許容される既存警告: `LNK4006`（raylib / user32）、`LNK4088`（/FORCE）。
 

@@ -3,7 +3,7 @@
 **ID**: KI-20261127-15
 **Date**: 2026-11-27
 **Status**: 未解決（原因特定済み・修正未着手）
-**Related**: `docs/ai/decisions/2026-11-27-r010-malloc-stub-guest-heap-ceiling.md`, `docs/ai/known-issues/KI-20261126-14-port-heap-limit-0x1f00000-below-game-demand.md`, `docs/ai/reference/guest-heap-allocator-layout.md`
+**Related**: `docs/ai/decisions/2026-11-27-r010-malloc-stub-guest-heap-ceiling.md`, `docs/ai/known-issues/archive/KI-20261126-14-port-heap-limit-0x1f00000-below-game-demand.md`, `docs/ai/reference/guest-heap-allocator-layout.md`
 
 ## 現象
 

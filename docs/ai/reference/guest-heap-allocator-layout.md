@@ -1,7 +1,7 @@
 # guest heap / allocator 層の住所・構造（正典・2026-11-26）
 
 R010 G1 blocker の heap 確保失敗を扱うための住所・構造の正典 1 本。プロジェクト内に他のメモコピーを作らない。
-原因判断と修正案は `docs/ai/decisions/2026-11-26-r010-heap-alloc-failure-cause.md`。進行中の観測は `docs/ai/known-issues/KI-20261126-13-ps2entryrunner-chain-walk-hang.md` と `docs/ai/known-issues/KI-20261126-14-port-heap-limit-0x1f00000-below-game-demand.md`。
+原因判断と修正案は `docs/ai/decisions/2026-11-26-r010-heap-alloc-failure-cause.md`。旧 heap blocker の状態記録（archive 済み）は `docs/ai/known-issues/archive/KI-20261126-13-ps2entryrunner-chain-walk-hang.md` と `docs/ai/known-issues/archive/KI-20261126-14-port-heap-limit-0x1f00000-below-game-demand.md`。技術的根拠はこの reference と decisions 側にある。
 
 ## 0. 層の対応表
 
@@ -157,7 +157,7 @@ Layer 0  morecore / sbrk       func_119A60 → func_11C270 → func_102E60 → s
 - dlmalloc が morecore 前に失敗している証拠: `[r010:sys-alloc]`・`[r010:hbrk]`・`[r010:sbrk]` が **0 件**で `[r010:dlmalloc]` だけ出る。
 - record manager 未生成: `[r010:mgr-create] mgrBefore=0x0`、`[r010:rec-init] mgr=0x0`、`[r010:detach] pool=0x0`、`[r010:walk] idx=0` の反復。
 -  presentation 停止: `run:tick` が増加するが `gsw=0` / `vif=0` のまま。
-- 別系統の残存問題: `[guest-branch:missing-target] kind=Return op=JR $ra target=0x0`（heap 経路とは無関係。`docs/ai/known-issues/KI-20261126-08-ps2entryrunner-return-target-zero.md`）。
+- 別系統の残存問題: `[guest-branch:missing-target] kind=Return op=JR $ra target=0x0`（heap 経路とは無関係。状態記録は `docs/ai/known-issues/archive/KI-20261126-08-ps2entryrunner-return-target-zero.md`）。
 
 観測上限（件数 cap）はすべて 4〜24。ビルド・実行手順は `docs/ai/reference/ps2recomp-scratch-environment.md` と `docs/ai/rules/pcsx2-cpu-only-and-build-monitoring.md`。
 
@@ -201,8 +201,8 @@ run91 実測（`scratch/r004_gen_diag53_run91_batch.log` 末尾・2026-11-29 03:
 
 - `docs/ai/decisions/2026-11-26-r010-heap-alloc-failure-cause.md`（原因分類・修正案・検証方法）
 - `docs/ai/decisions/2026-11-27-r010-malloc-stub-guest-heap-ceiling.md`（直接原因としてのスタブ化と上限不足）
-- `docs/ai/known-issues/KI-20261126-13-ps2entryrunner-chain-walk-hang.md`（hang の連鎖と実行ログ）
-- `docs/ai/known-issues/KI-20261126-14-port-heap-limit-0x1f00000-below-game-demand.md`（移植側 heap 上限の不一致）
+- `docs/ai/known-issues/archive/KI-20261126-13-ps2entryrunner-chain-walk-hang.md`（hang の連鎖と実行ログの状態記録）
+- `docs/ai/known-issues/archive/KI-20261126-14-port-heap-limit-0x1f00000-below-game-demand.md`（移植側 heap 上限の不一致の状態記録）
 - `docs/ai/known-issues/KI-20261127-15-guest-dlmalloc-replaced-by-host-stubs.md`（Layer 1 スタブ化）
 - `docs/ai/tasks/2026-11-26-r010-architecture-decision.md`（R010 タスク）
 - 診断ログ: `scratch/ps2EntryRunner_run30_heap.txt` / `run31_sbrk.txt` / `run32_chain.txt` / `run33_unlock.txt` / `run34_dlstate.txt` / `run35_dltrace.txt`

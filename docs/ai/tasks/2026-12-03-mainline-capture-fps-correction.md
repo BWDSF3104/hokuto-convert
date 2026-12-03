@@ -1,7 +1,7 @@
 # リモートタスク（訂正）: 2026-12-02-review-closeout-mainline-capture の8件目への追加
 
-**Status**: 進行中(事項2プロファイル設置完了。送信はSMB資格情報破損で未到達・KI-20261202-21 修復待ち)
-**Next Action**: 資格情報修復確認(Test-Path=True)→fps_ninja_gate_1 再送→jobフォルダ+.statusで到達確認→queued待ち(正常)→完了後 after 実測
+**Status**: 進行中(事項2のSMB共有到達は2026-12-03に復旧確認済み。KI-20261202-21はarchive済み。現行FPS remote系統は継続成功。この訂正タスクの残はafter実測が後続FPS検証へ吸収されているか確認)
+**Next Action**: fps_ninja_gate_1系のafter実測が必要かを2026-12-02-review-closeout-mainline-capture側のFPS検証状況と突き合わせて判定。吸収済みならこの訂正タスクを閉じ、未反映ならremote再送。
 **Date**: 2026-12-03
 **Origin**: remote received
 **Source**: 2026-12-03-mainline-capture-fps-correction.md

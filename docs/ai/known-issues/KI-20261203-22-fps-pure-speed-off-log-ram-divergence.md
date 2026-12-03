@@ -31,8 +31,17 @@ DriveReview v3 の `fps-pdb-vendor-fps-minimal-off` pure speed control は main 
 - 分岐が同じ vblank3800 に出るなら `PS2X_GS_STATS` 欠落または host pacing 差側。
 - gate2 / main と一致するなら off-log build config 差側。
 
+## 2026-12-03 minimal_test 実測による更新
+
+- `fps_v3_minimal_test_1` は remote runner 側 `run.log` file lock で `failed` になったが、run log は `vblank100..45500` まで回収済み。
+- 一意名コピー後の `r011_state_hash_compare.py` 実測:
+  - `fps_v3_minimal_test_1` と `fps_v3_pure_speed_control_1` の `ram` / `parts_ram` は vblank3800 で `0xc1ff094b7a35bf71` に一致して分岐。
+  - `fps_full_rebase_gate_2`、`main_capture_fullenv_10_run`、`main_capture_fullenv_11_run2` は vblank3800 で `0x66e5357820a13936` 側。
+  - `ctx`, `cpu`, `gpr128`, `cop0`, `cop1`, `cop2`, `vu0`, `delay`, `sched`, `ready`, `pending`, `alarm`, `deadline`, `eeCycle`, `heapEnd` は一致。
+- したがって logs-on / logs-off 単独の差ではなく、`vendor_fps` Step2 系統そのものが main / full-rebase 側と RAM 分岐している可能性が上がった。切り分けは logs/env ではなく、`vendor_fps` の GS Step2 / bounds batching / host pacing 経路の小単位 diff へ移す。
+
 ## 関連正典
 
 - `docs/ai/decisions/2026-12-03-fps-main-integration-admission-gate.md`
 - `docs/ai/decisions/2026-12-03-fps-perf-window-comparison-design.md`
-- `docs/ai/known-issues/KI-20261203-21-r011-compare-basename-collision.md`
+- `tools/analysis/r011_state_hash_compare.py` の basename 衝突・一意名コピー注意（KI 索引ではなく tool usage 側へ移動）

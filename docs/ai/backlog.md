@@ -3,7 +3,7 @@
 ## P0 (Critical)
 
 - [ ] **jump-in 欠落系統（メイン側 Ninja 系統・現行 blocker）**: full env（正典 env 5 変数）の最初の wall は `0x1fb510`（`IndirectCall JALR source=0x280dcc` → self-jump spin・ra=0x280dd4）で、現行の wall は `0x1fcee0`（検証 run `main_capture_fullenv_6_run` 実行中）。DIAG_STOP あり run は vblank 30700 で終了、DIAG_STOP なし run は 125100 まで進む（同じ pc=0x1fb510）。heap/callback は終端で余裕（allocFailCount=0）。**単点適用 5 件実施**（0x1fb510 `[257346]` → 0x1fb290 `[257186]` → 0x1fb180 `[257118]` → 0x1fd3f0 `[259322]` → 0x1fcee0・全 audit PASS・candidate は `tools/analysis/r004/candidates/` に恒久化）。検証 run 系: `main_capture_fullenv_2..6`。進行メトリクス dma/gif 16711→16732→16743→16744→16749、frame.png のゲームタイマー 73→72（stall vblank は 125100→108300→131300→132800→130100 と単調でない・§標準手順3 の判定基準を使用）。**1 cycle ≒ 増分 1分8秒〜1分20秒＋採取 run 30分39秒〜34分**。静的見積り: 対象領域の `jr $ra` return stub は 180 件中 **154 件未登録**（`tools/analysis/r004/jumpin_return_stub_count.py`）→ 単点継続は最大 150 件級。 単点継続か dispatch 解決側（未登録 target を enclosing function の label 進入として機械扱う hybrid runtime register 案）かの方針判断が未解決（ユーザー判断事項・jump-in 単点追加自体は判断不要）。手順と候補状態表の正典: `docs/ai/reference/r004-jump-in-gap-loop.md`（AGENTS.md §「jump-in 欠落系統の標準手順（要点）」から参照）。0x1fe6c0 は partial env 限定の止点。**2026-12-03 run11 時点の現行 wall は 0x1e15a0**（0x2275d0 単点適用後、tick 26760→27480・dma/gif 25118→25119・state first diff 46900・frame は run10 と同一黒）。0x1e15a0 単点適用後の検証 run `main_capture_fullenv_12_run` 実行中。候補状態表の更新先は `docs/ai/reference/r004-jump-in-gap-loop.md` §候補状態表。
-- [x] **R010 G1 blocker の heap 確保失敗は解消済み（run91 実測で record manager pool が生成され、`sub_001CDD40` の無限循環は未観測）。** 残る技術的根拠: ゲスト dlmalloc `malloc`（`0x119CB8`）と `sys_alloc`（`0x119A60`）がビルド済み生成物で `ps2_stubs::malloc_r` / `malloc_extend_top` に差し替えられている事実。移植側上限は `0x2000000`、async callback stack floor は `0x1F00000` で通過。参照: `reference/guest-heap-allocator-layout.md` §10、`decisions/2026-11-27-r010-malloc-stub-guest-heap-ceiling.md`、`known-issues/KI-20261127-15`、`known-issues/KI-20261126-13`、`known-issues/KI-20261126-14`
+- [x] **R010 G1 blocker の heap 確保失敗は解消済み（run91 実測で record manager pool が生成され、`sub_001CDD40` の無限循環は未観測）。** 残る技術的根拠: ゲスト dlmalloc `malloc`（`0x119CB8`）と `sys_alloc`（`0x119A60`）がビルド済み生成物で `ps2_stubs::malloc_r` / `malloc_extend_top` に差し替えられている事実。移植側上限は `0x2000000`、async callback stack floor は `0x1F00000` で通過。参照: `reference/guest-heap-allocator-layout.md` §10、`decisions/2026-11-27-r010-malloc-stub-guest-heap-ceiling.md`、`known-issues/KI-20261127-15`、`known-issues/archive/KI-20261126-13`、`known-issues/archive/KI-20261126-14`
 - [x] 案 B（移植側 heap 上限 `kGuestHeapHardLimit` / `kDefaultGuestHeapEnd` を 0x2000000 へ）の単独隔離検証 run36: 確保成功、`alloc-fail` 0 件、`mgr-create` 到達。正式採用判断は未実施。参照: `decisions/2026-11-27-r010-malloc-stub-guest-heap-ceiling.md` §10
 - [x] 案 A（スタブ解除）の単独隔離検証 run37: ゲスト `sbrk` 経路は復旧するが `0x1F00000` 上限で 24 MB 要求が失敗。参照: `decisions/2026-11-27-r010-malloc-stub-guest-heap-ceiling.md` §11
 - [x] 案 B + 案 A 単純併用 run38: `EndOfHeap=0x2000000` でもゲスト `sbrk` 終端 `0x2010000` が RAM 上限を超過して失敗。参照: `decisions/2026-11-27-r010-malloc-stub-guest-heap-ceiling.md` §12
@@ -33,7 +33,7 @@
 
 ## P2 (Normal Priority)
 
-- [ ] 仕様書記載の assemblergames 開発者スレッドの再検索（URL 破損。`known-issues/KI-20261126-01`）
+- [ ] 仕様書記載の assemblergames 開発者スレッドの再検索（URL 破損。KI は解決扱いで `known-issues/archive/KI-20261126-01` へ移動済み。残課題はこの backlog で追う）
 - [ ] Demul 導入とアーケード版（Atomiswave）の動作確認 → PS2 版との差分観測手順の確定（R007 未完部分）
 - [ ] PCSX2-MCP のライセンス・保守状態・現行 PCSX2 との互換確認
 - [ ] PSRetrox の LICENSE.md の種類確認（参照実装利用の可否判断）

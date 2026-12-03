@@ -1,7 +1,13 @@
 # remote 共有 (.114) への SMB 資格情報が破損し送信が停止
 
 作成日: 2026-12-02
-状態: Open（修復はユーザー側の資格情報再登録待ち）
+状態: Resolved（2026-12-03 に SMB 共有到達と relay 送信継続成功を実測済み）
+
+## 2026-12-03 復旧実測
+
+- `Test-Path \\192.168.2.114\Build` = True
+- `\\192.168.2.114\Build\relay\profiles.json` へ到達
+- `fps_v3_minimal_test_1` の job dir / `run.log` へ SMB 経由で到達し、更新を確認
 
 ## 現象
 

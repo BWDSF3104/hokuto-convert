@@ -6,6 +6,13 @@ usage:
 期待（决定論性 D1/D2）: 全 run で vblank 番号・ram / ctx / sched ハッシュが完全一致すること。
 一致しない場合、最初の分岐 vblank と、ram / ctx / sched のどれが先にズレたかを返す。
 vblank 系列そのものが違う run（進行距離違い）は common 範囲だけ比較し、欠落を別枠で報告する。
+
+注意: 現行 tool は basename を run key にする。異なるフォルダの同名 run.log を直接渡すと、
+比較対象が dict 内で上書きされ誤判定することがある。remote relay 由来の run.log を比較するときは、
+まず scratch 配下へ一意名へコピーしてから実行する。例:
+  scratch/fps_v3_pure_speed_control_1.log
+  scratch/fps_full_rebase_gate_2.log
+  scratch/main_capture_fullenv_10_run.log
 """
 
 import re

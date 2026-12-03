@@ -1,0 +1,50 @@
+# known-issues 索引と運用ルール
+
+最終更新: 2026-12-03
+
+## 運用ルール
+
+- 未解決の既知問題は `docs/ai/known-issues/` にのみ置く。`AGENTS.md` へ個別 KI 索引を追記しない。
+- KI の新規作成・状態変更・解決は `AGENTS.md` の編集理由にしない。KI が増減しても `AGENTS.md` を触らない。
+- KI を Resolved にするときは、同じ作業で `docs/ai/known-issues/archive/` へ移動する。
+- KI の技術的根拠は `docs/ai/reference/` と `docs/ai/decisions/` に置く。KI ファイルは状態記録として扱う。
+- 新規採番時は当日分の既存番号と重複しないことを確認する。既存 KI を統合する場合は残すファイルに観測記録を統合し、削除側は git 履歴へ残す。
+
+## 現役 KI（17 件）
+
+- `KI-20261126-02-ps2recomp-determinism-gaps.md`
+- `KI-20261126-04-hokuto-asset-filenames-missing.md`
+- `KI-20261126-06-ps2recomp-output-worker-queue-error.md`
+- `KI-20261126-09-missing-function-report-cap-hides-callback-sentinel-volume.md`
+- `KI-20261126-10-syscall-v1-unresolved-values.md`
+- `KI-20261126-11-osdsrc-payload-copy-base-j-target.md`
+- `KI-20261126-12-analyzer-jump-tables-pad-stub-misclassification.md`
+- `KI-20261127-15-guest-dlmalloc-replaced-by-host-stubs.md`
+- `KI-20261127-16-r004-run65-stack-overflow.md`
+- `KI-20261128-17-r004-title-low-fps-input-unconfirmed.md`
+- `KI-20261201-18-fps-remote-pure-unset-runner-exit-1.md`
+- `KI-20261202-19-background-build-heavy-exit0-misreport.md`
+- `KI-20261202-20-remote-ninja-c1002-unity-batch32.md`
+- `KI-20261203-19-runner-start-before-link-completion-crash.md`
+- `KI-20261203-22-fps-pure-speed-off-log-ram-divergence.md`
+- `KI-20261203-23-background-process-start-detached-launch.md`
+- `KI-20261203-24-remote-run-log-file-lock.md`
+
+## アーカイブ済み（10 件）
+
+- `archive/KI-20261126-01-spec-reference-urls-unusable.md`
+- `archive/KI-20261126-03-release-date-source-conflict.md`
+- `archive/KI-20261126-05-ps2recomp-tests-msvc-build-failure.md`
+- `archive/KI-20261126-07-ps2entryrunner-boot-reaches-tick-130.md`
+- `archive/KI-20261126-08-ps2entryrunner-return-target-zero.md`
+- `archive/KI-20261126-13-ps2entryrunner-chain-walk-hang.md`
+- `archive/KI-20261126-14-port-heap-limit-0x1f00000-below-game-demand.md`
+- `archive/KI-20261202-21-114-smb-credential-broken-submit-stall.md`
+- `archive/KI-20261203-20-vs-tree-build-wrong-exe-in-jumpin-cycle.md`
+- `archive/KI-20261203-21-r011-compare-basename-collision.md`
+
+## 統合・降格の記録
+
+- `KI-20261203-19-run-start-accessviolation-after-1fb510-apply.md` と `KI-20261203-19-runner-start-before-link-completion-crash.md` は同一事象のため前者を削除し、後者へ統合した。
+- `KI-20261203-21-r011-compare-basename-collision.md` は独立 KI をやめ、注意書きを `tools/analysis/r011_state_hash_compare.py` の docstring へ移してアーカイブした。
+- `KI-20261126-01`, `KI-20261126-03`, `KI-20261202-21` は実態確認後に Resolved としてアーカイブした。
