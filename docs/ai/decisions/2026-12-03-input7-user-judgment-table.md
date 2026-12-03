@@ -11,6 +11,18 @@
   - これは `PSPadBackend::readState()` の poll 痕跡がその区間で取れていないことを示す。入力 API 不在の完全証明ではない。
 - 現行 generated では `sub_0029A3C8` / `sub_0029A4A0` / `sub_0029A570` が `scePad2*` stub へ直結されているが、skip 版本来 code は request/table completion helper 候補。入力 API 直接呼びなのか wrapper 誤分類なのか未確定。
 
+## Fixer SIO2 実装の要点（patch 精読より）
+
+- `iop_sio2.cpp` / `iop_sio2.h` は PCSX2 の `Sio2.cpp` / `PadDualshock2.cpp` を参考にした IOP SIO2 + DualShock2 model。
+- レジスタ空間: `0x1F808200`〜`0x1F808284` 付近。`handles()` は `0x1F808200`〜`0x1F808288`。
+- IOP memory は SIO2 に対して read-modify-write を避け、`readHardware32Raw()` / `writeHardware32()` で `m_sio2.read32()` / `write32()` を呼ぶ。`read32()` の output FIFO pop が重要。
+- command queue: `m_cmdQueue[16]`, `m_queueRead`, `m_queuePosition`, `m_commandLength`, `m_fifoIn`, `m_fifoOut`。
+- DMA: `dmaIn()` / `dmaOut()` は IOP DMA ch11 (SIO2in) / ch12 (SIO2out) 相当。Fixer では `dmac_request` (ordinal 28) と `dmac_transfer` (ordinal 32) で channel 11/12 を処理する。
+- interrupt: `takeInterrupt()` が transfer finished を返し、IOP scheduler が `pendingDmaInterrupts[17] = totalCycles + 64u` で INTC line 17 を予約する。
+- DualShock2 protocol: mode `0x41` digital, `0x73` analog, `0x79` DS2, config `0xF3`。`0x42` poll reply で buttons / sticks / pressure、`0x43` config、`0x44` mode switch、`0x45` status、`0x4D` actuator map を扱う。
+- host input supply: `g_dodPadStateProvider` と `g_dodPadPollStateProvider`。normal poll だけ retained press を消費する分離がある。`DOD_PAD_TRACE=1` で `[pad] sio2 poll=... buttons=...` low-volume trace。
+- SIF DMA: Fixer は `sceSifSetDma` case 7 に加え `sceSifSetDmaIntr` case 32 を same transfer completion として扱う。失敗時 traceDmaFailure を `[pad:sifdma] fail=...` で出す。
+
 ## 判断の目的
 
 - 「ゲーム独自の pad stack / libpad2 経路を再現する」ために Fixer 側のような IOP SIO2 完整化を本命にするか、
