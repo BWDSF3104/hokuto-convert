@@ -1,7 +1,7 @@
 # リモートタスク: review 系統の閉鎖記録とメイン側クラッシュ調査への採取移植
 
-**Status**: 進行中（run16 terminal 0x237f80新壁、candidate 0x237f80 apply済み・ビルド中）
-**Next Action**: main_apply237f80_build_1 exit0後 main_capture_fullenv_17_run 起動、terminalでvblank184600越えと新壁dma/gif/PC前進を判定
+**Status**: 進行中（candidate 0x237f80 apply/build exit0済み、main_capture_fullenv_17_run 実行中）
+**Next Action**: run17 terminalで0x237f80越えと新壁PC/dma/gif/vblank前進を判定し、次candidate harvest
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-review-closeout-mainline-capture.md
