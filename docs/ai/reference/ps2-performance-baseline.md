@@ -1161,3 +1161,35 @@ remote FPS:
 - GS 抜粋（同一 gate）: `vsync=13531` 付近で `Mpx/s box=25.10 inside=23.74 written=23.74 texsamples=18.42`、`gs-thread time untracked=24.5% serialBatch=47.4% upload=18.8% transfer=7.2%`。`vsync=13639` 付近で `Mpx/s box=28.38 inside=27.00 written=27.00 texsamples=20.32`、`untracked=31.6% serialBatch=34.6% upload=22.1% transfer=9.1%`。`alone` は 0.0% で、旧 main 系統のような `alone` 型ではなく `untracked/upload/serialBatch` 混在型。
 - 結論: full register rebase は壁解消・進行区間拡張に成功。FPS は target interval で旧 gate 同程度～やや改善（host_fps 15-19 級）だが目標 60 には未達。次は「壁取り除き後の速度計測」として、後方区間の perf/gsstats を解析し、必要なら追加 gate で perf 窓を絞った比較を行う。
 - perf window report: `python tools/analysis/ps2_perf_window_report.py --log scratch/relay_artifacts/fps_full_rebase_gate_1/run.log --out scratch/ps2_perf_window_fps_full_rebase_gate_1.md --range demo:9000-13700 --range battle:13000-25300 --range late:22000-25300` → `demo: perf_samples=52 guest_avg=17.7 host_avg=11.3 host_min=7.8 host_max=19.2 low=37 untracked=432.63 tracked=216.32 upload=13.0 transfer=4.1`; `battle: perf_samples=84 guest_avg=29.0 host_avg=12.0 host_min=6.5 host_max=18.9 low=72 untracked=326.06 tracked=163.03 upload=11.3 transfer=6.4`; `late: perf_samples=19 guest_avg=36.4 host_avg=13.0 host_min=8.1 host_max=15.3 low=18 untracked=232.52 tracked=116.26 upload=11.2 transfer=6.6`。full overall は `host_avg=11.5`、`low=155`。壁取り除き後も host FPS は 8-19 級で、`untracked` batch が `tracked` より多く律速候補は残る。
+
+## 2026-12-03 DriveReview v3 検証列: full rebase gate_2 と pure speed control 開始
+
+- 残項目（本指示で確定）:
+  1. pure speed control run: `PS2X_GS_STATS` / `PS2X_PERF_LOG` unset の純速度比較。
+  2. state / audit nonimpedance gate 確認。
+- 0x2275d0 の FPS 側反映: `register_table_diff_main_to_fps.py` 差分 `only_in_main=1` → `scratch/r004_candidates_register_diff_to_fps_2275d0.txt` → vendor_fps apply `APPLIED: 2 generated edits, 1 register lines` → 適用後 `only_in_main=0 / only_in_fps=0`。
+- `fps_full_rebase_gate_2` / profile `fps-dev-noltcg-ninja` / `-SyncVendorFps`:
+  - build milestone `fps_full_rebase_gate_2_build` `exit:0・1分3秒`。
+  - remote run 11:32 時点で `run.log 1,129,592 bytes`、`[guest-branch:missing-target]` 0 件。
+  - 早期打ち切り条件充足（旧壁消失、`demo:9000-13700` perf samples 53）で remote `stop`。
+  - remote `.status`: `state=stopped`, updated `2026-12-03T11:33:25+09:00`。
+  - local log: `scratch/relay_artifacts/fps_full_rebase_gate_2/run.log` `1,151,944 bytes` @ 停止後取得。
+  - perf report: `scratch/ps2_perf_window_fps_full_rebase_gate_2.md`。
+- perf 実測:
+  - overall: `perf_samples=168 guest_avg=27.3 host_avg=11.4 high=0 low=145 untracked=311.49 upload=10.8 transfer=5.7 flush_transfer=2383.0`。
+  - `demo:9000-13700`: `perf_samples=53 guest_avg=17.4 host_avg=11.3 host_min=7.6 host_max=18.8 low=38 untracked=423.04 upload=12.8 transfer=4.0 flush_transfer=2353.7`。
+  - `battle:13000-25300`: `perf_samples=73 guest_avg=27.8 host_avg=11.8 host_min=7.3 host_max=18.2 low=63 untracked=344.87 upload=11.1 transfer=6.2 flush_transfer=2403.3`。
+  - `late:22000-25300`: `perf_samples=7 guest_avg=39.4 host_avg=13.7 host_min=12.8 host_max=14.8 low=7 untracked=301.04 upload=10.7 transfer=6.1 flush_transfer=3032.1`。
+- state compare:
+  - `fps_rebase_gate_3` vs `fps_full_rebase_gate_2`: `DETERMINISTIC`, common vblank `100..23300`, `fields_first_diff={}`。
+  - `fps_full_rebase_gate_1` vs `fps_full_rebase_gate_2`: `DETERMINISTIC`, common vblank `100..23300`, `fields_first_diff={}`。
+  - main local `main_capture_fullenv_10_run.log` vs `fps_full_rebase_gate_2/run.log`: `DETERMINISTIC`, common vblank `100..23300`, `fields_first_diff={}`。これは Step2・full rebase・0x2275d0 を含む vendor_fps が main dispatch tree の guest state をこの共通区間で変えていない証拠として使える。
+- audit:
+  - `scratch/r004_candidates_register_diff_to_fps_after_2275d0.txt` で差分 0 件、`audit_register_symbols.py` `total_problems=0 verdict=PASS`。
+  - main 側 `0x2275d0` candidate audit PASS。
+- pure speed control run 投入:
+  - slug: `fps_v3_pure_speed_control_1`
+  - profile: `fps-pdb-vendor-fps-minimal-off`
+  - `-SyncVendorFps`: 現行 `scratch/vendor_fps` を remote へ同期。
+  - run env は `PS2X_CALLBACK_STACK_DIAG=1`, `PS2X_R004_DIAG_STOP=1`, `PS2X_STATE_HASH=100`, `PS2X_GUEST_HEAP_GUARD=0`, `PS2X_SCHED_DETERMINISTIC=1` を保持し、`PS2X_PERF_LOG` / `PS2X_GS_STATS` は unset。
+  - 目的: 診断 log なしの wall time と state compare を得て、Step2 bounds-based batching の pure speed での効果を確認する。
