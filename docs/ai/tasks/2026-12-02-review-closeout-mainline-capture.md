@@ -1,7 +1,7 @@
 # リモートタスク: review 系統の閉鎖記録とメイン側クラッシュ調査への採取移植
 
-**Status**: 進行中(項目1-5完了。項目6: 単点9件+return stub バッチ16件=検証済み前進、0x2275d0 適用済みで main run11_run2 実行中。項目7: 実装・pad run 完了だが padread 0 件で入力 poll 未確認。項目8: full register rebase 764件適用済み、FPS側へ 0x2275d0 再差分適用し fps_full_rebase_gate_2 実行中、perf window 解析済み。その4/その5: relay run terminal mirror 実装済み、FPS gate は通知例外で log確認予定)
-**Next Action**: main run11_run2 完了待ち（通知/11:52 保険）。FPS gate fps_full_rebase_gate_2 は 11:35 remote log確認、壁通過証跡と perf 目安2点で remote stop 判断。完了判定後に報告2本。
+**Status**: 進行中(項目1-5完了。項目6: 単点9件+return stub バッチ16件=検証済み前進、0x2275d0 適用済みで main run11_run2 実行中。項目7: 実装・pad run 完了だが padread 0 件で入力 poll 未確認。項目8: full register rebase 764件適用済み、FPS側へ 0x2275d0 再差分適用し fps_full_rebase_gate_2 実行中、perf窓比較設計済み。その4/その5/その6: relay terminal mirror、FPS通知例外、perf窓比較設計を正典化)
+**Next Action**: FPS gate fps_full_rebase_gate_2 を 11:35 remote log確認して早期打ち切り条件判定 → run.log取得 → perf window report → gate_1〜3/full_1と比較。main run11_run2 完了（通知/11:52 保険）後に 0x2275d0 前進判定。
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-review-closeout-mainline-capture.md
