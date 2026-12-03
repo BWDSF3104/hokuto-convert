@@ -1,8 +1,8 @@
 # リモートタスク: review 系統の閉鎖記録とメイン側クラッシュ調査への採取移植
 
-**Status**: 進行中(項目1-5完了。項目6 run12前進: 0x1e15a0検証済み、0x259500単点適用済みでrun13実行中。項目7 padread未確認。項目8 DriveReview v3: pure_speed admission不通過、minimal_test remote監視中。その9 host FPS checkはmain runner idle後。その11長時間ジョブターン保持是正記録)
+**Status**: 進行中(項目6 run13実行中。項目8 minimal_testはtool同期回避のため強制停止扱いとなりremote status/log/artifactは分離監視で取り込む。その12 detached起動是正・KI-20261203-23記録済み。その9 host FPS checkはmain runner idle後)
 ps_v3_pure_speed_control_1 remote build/run 投入済み。perf窓比較設計済み)
-**Next Action**: main_capture_fullenv_13_run完了判定で0x259500前進/後退を候補状態表へ記録。fps_v3_minimal_test_1 frame13700通知でremote status/log確認とwall/state compare。main runner idle後その9 host_target_fps unset/1000 state compare。
+**Next Action**: main_capture_fullenv_13_run完了判定で0x259500前進/後退を候補状態表へ記録。fps_v3_minimal_test_1のterminal status/log/artifactとwall/state compareを実施。main runner idle後その9 host_target_fps unset/1000 state compare。
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-review-closeout-mainline-capture.md

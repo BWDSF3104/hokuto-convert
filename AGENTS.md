@@ -62,10 +62,10 @@ PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉�
 - 恒久運用:
   - fast control build `scratch/build/PS2Recomp` を既定。`scratch/build/PS2Recomp_release_pdb` は native 検証・クラッシュ解析が必要なときだけ構築する。方針正典: `docs/ai/decisions/2026-11-30-candidate-build-dual-track.md`。
   - クラッシュ調査とFPS調査の並行の約束: local PCではクラッシュ/dispatch調査と candidate loop だけを行う。FPS調査は local runner禁止で、必ず `.114` remote jobで処理する。クラッシュ調査とFPS調査はどちらかが完全に完了するまで常に並行で進め、`.114`側を待機状態にしない。FPS成果は log/exe/artifact を localへ写して比較し、クラッシュ解析の非干渉確認後にだけクラッシュ側へ反映する。local `ps2EntryRunner.exe` は同時に1本だけ。
-  - FPS remote送信正典コマンド: `pwsh -NoProfile -File "S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build_remote.ps1" -Slug <slug> -Profile <profile> -SyncVendorFps`。remote job-runner script/receiver自体は変更しない。FPS gate profileは remote profiles.json の `fps-pdb-vendor-fps-minimal-off` / `fps-pdb-vendor-fps-pure-unset-off` を使う。
+  - FPS remote送信正典コマンド: `pwsh -NoProfile -File "S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build_remote.ps1" -Slug <slug> -Profile <profile> -SyncVendorFps -Detached`。remote job-runner script/receiver自体は変更しない。`background_process start` では `-Detached` 付き launcher だけを開始し、worker は `Start-Process` で分離して状態ファイル・通知で拾う。FPS gate profileは remote profiles.json の `fps-pdb-vendor-fps-minimal-off` / `fps-pdb-vendor-fps-pure-unset-off` を使う。
   - ntfy通知正典script: `S:\Documents\Kilo_Commons\Common_Operations\bin\kilo-ntfy-send.ps1`（PATH wrapper `kilo-ntfy-send`）。各調査のランナー開始時、およびユーザーに画面確認を要求したいときに agent が明示的に使う。Priority は 3 で送る。同じ通知を短時間で繰り返さない。自動 ntfy 送信や重複抑制ロジックを `S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build.ps1` / `S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build_remote.ps1` 等のスクリプトへ組み込まない。Title/Message/Tagは状況に応じて変える。Titleにhost名を入れる場合、そのhostは必ずrunner実行側のhostから取る（remote submitterのssh target、local job host、runner watch meta等）。Topic解決は `-Topic` > `KILO_NTFY_TOPIC` > Strata起動バッチ内の `-NtfyTopic` の順。例: `kilo-ntfy-send -Priority 3 -RunnerHost <runner-execution-host> -Slug <slug> -Profile <profile>`、画面確認例: `kilo-ntfy-send -Priority 3 -Title '<調査名>画面確認依頼（<runner-execution-host>）' -Message '<slug> / <profile> / 表示確認' -Tag info`。
   - wakeup運用: 完了・異常・画面確認は `bg-build-notify` と ntfy の基本通知を検知して処理する。wakeup は細かく置かず、通知未達に備えた保険を1本だけ持つ。保険wakeupは remote job の完了予定より後の時間帯に置き、発火時に未通知なら artifacts/status 確認と次の remote 送信まで行う。Review vendor/build tree は変更しない。
-  - 長時間ジョブ投入のターン保持禁止: `background_build_remote.ps1` の remote 投入は `background_process start` で launch だけ行い、tool 内でジョブ終端まで待たない。`monitor` や `ready.pattern` で終端検知を待つのではなく、local terminal `.status` / milestone / `bg-build-notify` / ntfy で後から拾う。local build / run も `background_build.ps1 start` で開始し `.status` と通知で完了を取り込む。正典: `docs/ai/decisions/2026-12-03-long-job-turn-release.md`。
+  - 長時間ジョブ投入のターン保持禁止: `background_build_remote.ps1` の remote 投入は `background_process start` で launch だけ行い、tool 内でジョブ終端まで待たない。`monitor` や `ready.pattern` で終端検知を待つのではなく、local terminal `.status` / milestone / `bg-build-notify` / ntfy で後から拾う。local build / run も `background_build.ps1 start` で開始し `.status` と通知で完了を取り込む。remote 投入は `-Detached` を既定とし、launcher が `Start-Process` で worker を分離して即 exit する。正典: `docs/ai/decisions/2026-12-03-long-job-turn-release.md` / `docs/ai/decisions/2026-12-03-background-process-start-detached-launch.md`。
   - FPS source / dispatch overlay分離: GS診断・本命GS変更は `scratch/vendor_fps` 限定で、クラッシュ側 `scratch/vendor` へ混入しない。dispatch 改善は R004 candidate evidence overlay 限定で、静的/Ghidra候補の一括 apply は禁止。当面は hybrid static + runtime register。
   - candidate runner fast env: local dispatch candidate loop 既定は heap/sched/state diag のみ。PERF_LOG/GS_STATS/full diagnostic は FPS・GS・heap原因解析の個別 run だけ。
   - hybrid batch 評価は `registration correctness` / `execution confirmation` / `runtime stability` を分離する。`DETERMINISTIC` は candidate が実際に呼ばれた保証ではない。当面は A 候補 1 件を基本にし、B/C 候補は同一 dispatch 系統の根拠があるときだけ 1〜3 件添える。
@@ -208,6 +208,7 @@ python tools/analysis/agents_pointer_check.py
 | FPS の次工程は main run 待機中に perf 窓比較設計を進める（その6・DriveReview Stage3 項目5 は前提にしない） | `docs/ai/decisions/2026-12-03-fps-perf-window-comparison-design.md` |
 | FPS 改善は main dispatch tree 統合を前提とし、pure speed / nonimpedance gate は main admission として扱う（その8） | `docs/ai/decisions/2026-12-03-fps-main-integration-admission-gate.md` |
 | 長時間ジョブ投入は turn を保持せず status / 通知で拾う（その11） | `docs/ai/decisions/2026-12-03-long-job-turn-release.md` |
+| 長時間ジョブ投入は detached launcher でターン手放し（その12） | `docs/ai/decisions/2026-12-03-background-process-start-detached-launch.md` |
 
 ## 静的解析環境 Ghidra / PS2 Emotion Engine（本プロジェクト固有）
 
@@ -269,6 +270,7 @@ python tools/analysis/agents_pointer_check.py
   - `docs/ai/known-issues/KI-20261203-20-vs-tree-build-wrong-exe-in-jumpin-cycle.md`（jump-in サイクルで VS/MSBuild ツリーを使うと run が使わない exe になる）
   - `docs/ai/known-issues/KI-20261203-21-r011-compare-basename-collision.md`（r011 compare の basename 衝突と一意名回避）
   - `docs/ai/known-issues/KI-20261203-22-fps-pure-speed-off-log-ram-divergence.md`（FPS pure speed off-log build / 診断 env 差の RAM 分岐）
+  - `docs/ai/known-issues/KI-20261203-23-background-process-start-detached-launch.md`（`background_process start` の長時間プロセス投入が返らない問題と `-Detached` 是正）
   - 解決済みは `docs/ai/known-issues/archive/`（現在 0 件）
 - `docs/ai/reference/` の正典一覧:
   - `docs/ai/reference/external-input-paths.md`（ISO・BIOS 待受パス）
