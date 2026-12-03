@@ -197,6 +197,7 @@ python tools/analysis/agents_pointer_check.py
 | jump-in 一括禁止の例外ポインタ化（return stub 型の型限定一括を承認） | `docs/ai/decisions/2026-12-03-return-stub-jumpin-batch-approval.md` |
 | 形状外 138 件は単点維持（追加判断なし）・vendor_fps rebase 承認 | `docs/ai/decisions/2026-12-03-jumpin-batch-answer-fps-rebase.md` |
 | main→vendor_fps 766（現 764）登録行 full rebase 承認（main 側変更なし） | `docs/ai/decisions/2026-12-03-full-766-register-rebase-approval.md` |
+| FPS gate run 早期打ち切り（perf 区間確保・壁通過証跡があれば stop、main 系統は対象外） | `docs/ai/decisions/2026-12-03-fps-gate-early-stop.md` |
 
 ## 静的解析環境 Ghidra / PS2 Emotion Engine（本プロジェクト固有）
 
