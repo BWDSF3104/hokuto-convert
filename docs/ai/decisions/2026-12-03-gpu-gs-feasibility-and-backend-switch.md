@@ -410,6 +410,22 @@ DriveReview v3 の検証では、比較にビルド構成の差が混ざった�
 - VIF1/GIF reset 状態は GPU 採用の前提リスクになる。Fixer は空の `sceGsResetPath` / `sceVpu0Reset` が VIF1 CYCLE を壊し、初期 VIFcode FIFO write と GIF_CTRL.RST で解決している。現行 main vendor の該当 stub は簡素なため、GPU gate 前に静的な差分候補として保持する。
 - 項目7 入力問題では、Fixer の IOP SIO2 + DualShock2 + DBCMAN/SIF original completion が最も直接的な参考。ただし入力/IOP 系統の変更は jump-in cycle 許可範囲外なので、本タスクでは候補記録までとし、実装判断は別途。
 
+## その23 readback / raw tap diagnostic skeleton 実装（2026-12-03）
+
+ユーザー承認後、GPU authoritative switch 自体は行わず、`scratch/vendor_fps` 実験系統のみで readback detector と raw GIF feed skeleton の前段を入れた。
+
+追加した env は `PS2X_GPU_READBACK_DIAG=1` で、既定 off。low-volume 計測:
+- `gs_frontend.cpp`: `processGIFPacket()` 入口で path-independent raw GIF tap 診断。PACKED / REGLIST / IMAGE / DISABLED tag 数を atomic counter に積み、先頭 32 tag だけ `[gpu-raw-tap]` log する。GS authoritative のまま SIGNAL / FINISH / LABEL / TRXDIR を `[gpu-authority]` log する。
+- `ps2_memory.cpp`: guest 側の CSR / SIGLBLID / EXT_DATA / EXT_WRITE read を `[gpu-readback]` log する。先頭 32 read のみ。
+
+設計上の接続方針はこの実装で固定した:
+- 将来 GPU 実験系統を作る場合も、guest が read back する SIGNAL / FINISH / LABEL / TRXDIR は CPU frontend に残す。
+- raw GIF tap は packet supply の観測用であり、upload / CLUT / draw を built-in GS にフル解析させる目的ではない。
+- CSR / SIGLBLID read が観測された場合は、GPU 完了だけを信じて authoritative を GPU へ移さない。readback adapter または CPU fallback が必須。
+- local-to-host byte counter はまだ hot path に追加していない。まず CSR / SIGLBLID / EXT read と raw tag 分布で readback risk の下限を見る。
+
+未実施: remote FPS GPU diagnostic run は `fps_input_diag_gate_1` 終了後に profile を追加して submit 予定。GPU authoritative backend はまだ許可・実装していない。
+
 ## 参考
 
 - PS2Recomp-Fixer: PCSX2 hardware GS `pcsx2gs.dll`, raw GIF feed, vsync regs, read_fifo/read_local API。 https://github.com/w1284603830/PS2Recomp-Fixer

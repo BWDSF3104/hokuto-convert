@@ -59,3 +59,34 @@
 - IOP SIO2 observability gate の log 設計と env 条件（実装はまだしない）。
 - 現行 `padman` / `xpadman` IRX が game ISO から読めるかどうか、load 対象に追加できるかどうかの静的確認。
 - Fixer patch の SIO2 / pad 該当 hunk 全文精読と、現行 `ps2xIOP` 構造への差分見積り。
+
+## その25 observability gate 実装と partial FPS evidence
+
+2026-12-03 のユーザー承認により、input observability gate を `scratch/vendor_fps` の FPS 実験系統のみで実装した。main dispatch tree には反映しない。
+
+追加した env は `PS2X_INPUT_DIAG=1` で、既定 off。low-volume 計測:
+- `iop_sio2.cpp`: SIO2 command queue write、command start、mode/command process、ctrl start / IRQ17 pending
+- `iop_memory.cpp`: SIO2 IRQ17 queue、SIO2 DMA ch11/ch12 start
+- `iop_module_manager.cpp`: `padman` / `xpadman` の HLE load / physical load
+- `Pad.cpp`: `scePadPortOpen`、`scePad2CreateSocket`
+
+remote profile を `\\192.168.2.114\Build\relay\profiles.json` へ追加し、job `fps_input_diag_gate_1` を detached 投入した。profile は `fps-dev-noltcg-ninja-input-diag`。build milestone `fps_input_diag_gate_1_build` は `exit:0`、elapsed 1分50秒、run 開始済み。remote status は 2026-12-03 21:19 時点で `state=running`。
+
+partial log evidence (run elapsed 約8分):
+- `input-diag:sio2_cmd_write` = 32
+- `input-diag:sio2_command_start` = 64
+- `input-diag:sio2_process` = 64
+- `input-diag:sio2_irq_queue` = 32
+- `input-diag:sio2_dma` = 0
+- `input-diag:pad_port_open` = 0
+- `input-diag:pad2_socket_open` = 0
+- `input-diag:module` = 0
+
+確認できた最初のパケット形状:
+- `[input-diag:sio2_cmd_write] address=0x1f808200 value=0x00140540`
+- `[input-diag:sio2_command_start] queue=0 port=0 length=5 descriptor=0x00140540`
+- `[input-diag:sio2_process] mode=0x01 command=0x42 port=0 fifoIn=4 fifoOut=0`
+- `[input-diag:sio2_ctrl_start] irq=17 ctrl=0x000003bd recv1=0x00001100 istat=0x00000001`
+- `[input-diag:sio2_irq_queue] irq=17 address=0x1f808268 value=0x000003bd delay=64`
+
+この partial evidence だけなら、SIO2 command / IRQ17 は FPS 実験系統で観測されている。`padman` / `xpadman` load、`scePadPortOpen`、`scePad2CreateSocket`、ch11/ch12 DMA は run 進行中にまだ観測されていない。terminal まで待ってから、observability gate の判定「SIO2 command / IRQ / DMA が現れる」を正式に採用し、Fixer full stack 前に B1/B2 の単一原因実験を優先するか判断する。

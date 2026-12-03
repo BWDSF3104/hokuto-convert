@@ -58,6 +58,13 @@ Open
 - 推奨は「Fixer SIO2 / DualShock 2 スタックを本命候補に置くが、full 実装の前に IOP SIO2 observability gate を単点診断で承認する」こと。実験や実装はまだ実施していない。
 - 現行 main run15 / run16 の起動部でも `sio2man` / `dbcman` / `sio2d` load 後は `padman` / `xpadman` / `libpad` / `scePad2` / `[padread]` が 0 件のまま。
 
+## その24 IOP SIO2 observability gate 実装投入（2026-12-03）
+
+- ユーザー承認後、`scratch/vendor_fps` 実験系統のみで `PS2X_INPUT_DIAG=1` ゲートを追加した。main dispatch tree には未反映。
+- remote profile `fps-dev-noltcg-ninja-input-diag` を追加し、job `fps_input_diag_gate_1` を detached 投入。build milestone `fps_input_diag_gate_1_build` は `exit:0` / elapsed 1分50秒、run 継続中。
+- partial log evidence: SIO2 command write / command start / mode=0x01 command=0x42 pad poll / IRQ17 queue は観測。ch11/ch12 DMA、`padman` / `xpadman` module load、`scePadPortOpen`、`scePad2CreateSocket` は run 進行中に 0 件。
+- 詳細: `docs/ai/decisions/2026-12-03-input7-user-judgment-table.md` §その25。terminal 後に observability gate の正式判定を行う。
+
 ## 関連
 
 - `docs/ai/tasks/2026-11-26-r004-instruction-coverage.md` run70 集計
