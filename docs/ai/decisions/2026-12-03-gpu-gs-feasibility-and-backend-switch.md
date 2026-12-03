@@ -493,7 +493,7 @@ GPU authoritative backend はまだ未実装のまま、raw tap / CSR read / aut
 
 ## その27 `fps_gpu_readback_counter_gate_4` local-to-host / TRXDIR counter 集計（2026-12-04）
 
-- remote slug: `fps_gpu_readback_counter_gate_4`。build exit `0`、run は `vblank=45000` 付近で agent remote stop により terminal `state=stopped @2026-12-04 01:33:03`。terminal log copy: `scratch/fps_gpu_readback_counter_gate_4.full.log`。
+- remote slug: `fps_gpu_readback_counter_gate_4`。local build watcher は `remote_build_completed_and_run_started` / `exit:0`。remote copied run log 末尾は `2026-12-04 01:32:42` の `run timeout after 30 minutes` 付近で、remote status は `state=stopped @2026-12-04 01:33:03`。local run watcher の後続 terminal 通知は `exit:1 elapsed0 @2026-12-04 02:23:48`、`state=stopped buildExit=1 runExit=1`。集計は copied log `scratch/fps_gpu_readback_counter_gate_4.full.log` の最終 counter を使う。
 - state compare: gate2 control と common vblank `100..23300` で `DETERMINISTIC`、`fps_v3_minimal_ltoff_1_full.log` と common vblank `100..26800` でも `DETERMINISTIC`。
 - perf: overall host_avg `10.97`、demo `11.18`、battle `11.76`、common `11.26`。+25% 採用条件には届かず、速度は neutral/negative 側に留まった。
 - raw tap: `total=31,968,000`、`packed=20,658,373`、`reglist=2,328,236`、`image=8,981,391`、`disabled=0`。byte 総量: `packedBytes=1,735,956,704`、`reglistBytes=294,771,200`、`imageBytes=22,440,373,952`。
