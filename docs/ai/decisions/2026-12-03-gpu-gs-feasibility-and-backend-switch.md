@@ -445,6 +445,22 @@ gs_frontend.cpp(1481): error C2440: 'static_cast': 'GSBitBltBuf' を 'unsigned _
 - build log evidence 2026-12-03 21:54 時点: `[1/6]`〜`[5/6]` linking 後 `build exit: 0`, `run starting`。remote artifact `scratch/build/PS2Recomp_fps_dev_noltcg_ninja/ps2xRuntime/ps2EntryRunner.exe` は 56753664 bytes / 2026-12-03 21:52:09。remote run.log は 979682 bytes / 2026-12-03 21:58:19 に成長中。
 - run terminal: old runner の file lock で remote status は `state=failed` / `detail=runner-error` だが run.log は 1,493,453 bytes @22:22:09 保全済み。local copy `scratch\relay_artifacts\fps_gpu_readback_diag_gate_2\run.log`。解析は `[gpu-raw-tap]=32`、`[gpu-authority]=32`（`trxdir`）、`[gpu-readback]=0`、state-hash `vblank=100..45100`。この範囲では readback risk は低い側。ただし diagnostic log cap の可能性があるため、分布の総量確定には次 run で cumulative counter dump が必要。
 
+## その25 cumulative readback diagnostic remote 投入（2026-12-03）
+
+`scratch/vendor_fps` 側にのみ cumulative summary を追加した。main dispatch tree へは入れない。
+
+追加ログ:
+- `[gpu-raw-tap-summary] total=... packed=... reglist=... image=... disabled=...`
+- `[gpu-authority-summary] total=... trxdir=... signal=... finish=... label=...`
+- `[gpu-readback-summary] total=... csr=... siglblid=... extdata=... extwrite=...`
+
+Remote 投入:
+- slug: `fps_gpu_readback_cumulative_gate_3`
+- profile: `fps-dev-noltcg-ninja-gpu-readback-diag`
+- submit: `background_build_remote.ps1 -Slug fps_gpu_readback_cumulative_gate_3 -Profile fps-dev-noltcg-ninja-gpu-readback-diag -SyncVendorFps -Detached`
+- detached stdout evidence: vendor_fps sync 後 remote `building` → `running`, `build exit: 0 @23:43:57`, `run starting`。
+- remote `.status` @23:43:57: `state=running`, `slug=fps_gpu_readback_cumulative_gate_3`, `profile=fps-dev-noltcg-ninja-gpu-readback-diag`, `detail=run`, `buildExit=0`, `pid=7564`。
+
 GPU authoritative backend はまだ未実装のまま、raw tap / CSR read / authority packet 分布だけを観測する。
 
 ## 参考
