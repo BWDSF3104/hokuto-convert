@@ -1,8 +1,8 @@
 # GPU GS導入可否調査（設計のみ）
 
-**Status**: 進行中（readback/raw tap diagnostic skeleton を scratch/vendor_fps に実装済・GPU diagnostic remote run 待ち）
+**Status**: 進行中（readback/raw tap diagnostic skeleton 実装済、fps_gpu_readback_diag_gate_1 remote run 投入済み）
 **Date**: 2026-12-03
-**Next Action**: fps_input_diag_gate_1 terminal後 profile追加し PS2X_GPU_READBACK_DIAG remote control run を submit、raw tap/CSR read分布解析
+**Next Action**: fps_gpu_readback_diag_gate_1 terminal確認、[gpu-readback]/[gpu-raw-tap] 分布解析、runner file lock 回避次run設計
 
 ## 意図 / 背景
 
