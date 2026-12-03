@@ -1,7 +1,7 @@
 # リモートタスク: review 系統の閉鎖記録とメイン側クラッシュ調査への採取移植
 
-**Status**: 進行中(項目1-5完了。項目6: 単点7件+return stub バッチ16件適用済み(audit PASS・ビルド1分23秒)、検証 run9 実行中。AGENTS.md 例外ポインタ化・形状外138件は単点維持・vendor_fps rebase 承認済み(2026-12-03 回答)。項目8 after 計測取得済み。項目7未完了)
-**Next Action**: run9 判定(hash整合/dma16900超/pc前進/frame) → 項目7入力案報告 → vendor_fps rebase 実行(remote job) → 報告2本
+**Status**: 進行中(項目1-5完了。項目6: 単点7件+return stub バッチ16件適用済み・検証run9実行中。項目7: 実装済み(PS2X_PAD_FORCE_KEYBOARD / PS2X_PAD_READ_DIAG・obj 検証のみ・link/run 未実施)。項目8 after 計測取得済み・vendor_fps rebase 承認済みで実行待ち)
+**Next Action**: run9 判定 → pad 観測 run(main_pad_diag_run_1) → vendor_fps rebase(remote job) → 報告2本
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-review-closeout-mainline-capture.md
