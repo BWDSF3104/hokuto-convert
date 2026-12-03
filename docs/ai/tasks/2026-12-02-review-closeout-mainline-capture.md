@@ -1,7 +1,7 @@
 # リモートタスク: review 系統の閉鎖記録とメイン側クラッシュ調査への採取移植
 
-**Status**: 進行中（main run18 分類済み。r014_sema_diag_run 起動中）
-**Next Action**: r014_sema_diag_run terminal後に gp_watch/r014 sema logs から sema4/10 signal/wait source を特定する
+**Status**: 進行中（r014 解析済み。r015 sema診断 build 起動中）
+**Next Action**: r015_sema_diag2_build 完了後、fullenv target なし run で sema4/9/10 wait source と早期 stall の起因を分離する
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-review-closeout-mainline-capture.md
@@ -200,3 +200,6 @@ review 側 runtime コピーに実装済みの採取一式（R013）を、メイ
 - **sema4/10 診断 build 完了・run 起動（2026-12-04）**: `r014_sema_diag_build` は `exit:0`・elapsed `9分4秒`・log 912 bytes。status file は観測できなかったが `r014_sema_diag_build.notify-done` があり、log 末尾は `[3/4] Linking CXX executable ps2xRuntime\ps2EntryRunner.exe`。成果物 `scratch/build/PS2Recomp_main_dev_noltcg_ninja/ps2xRuntime/ps2EntryRunner.exe` 56,750,080 bytes @ 00:33:14、`ps2_runtime.lib` 31,689,370 bytes @ 00:31:35。warning は C4819 のみ。
 - **sema4/10 診断 run 起動**: `docs/ai/tmp/r014_run_capture_fullenv_target65000.ps1` を作成し、正典 env に `PS2X_R013_TARGET_VBLANK=65000` を足した fullenv target dump run として `r014_sema_diag_run` を起動（pid 8304・log `scratch/r014_sema_diag_run.log`・ダンプ先 `scratch/r014_stall_dump_sema_diag`）。local main runner はこの 1 本のみ。
 - **GPU cumulative terminal 相乗り解析**: `fps_gpu_readback_cumulative_gate_3` terminal を remote log 35,754,292 bytes として回収・解析済み。詳細は `docs/ai/tasks/2026-12-03-gpu-gs-feasibility-investigation.md`。主線 jump-in には新 candidate を追加しない。
+- **r014_sema_diag_run terminal 解析（target65000）**: `exit:0`・elapsed `25分41秒`・log 950,955 bytes @01:11:15・dump 10点（`meta.txt`, `scheduler.txt`, `gp_watch.txt`, `ee_context.txt`, `gs_registers.txt`, `iop_state.txt`, `tick_ring.txt`, `frame.png`, `rdram.bin`, `iop_ram.bin`）。meta `reason=stall`・vblank17837・`pc=0x2840a8`・`ra=0x2840a8`・dma/gif9906・allocFail0。`main_capture_fullenv_18_run2` と state compare は common vblank `100..17800` で `DETERMINISTIC`、first diff なし。harvest は no missing-target、candidate 0。jump-in 対象外。
+- **sema owner 中間確定**: scheduler dump で thread2 `entry=0x2984a0` が sema4 wait、thread3 `entry=0x29daf0` が sema9 wait、thread4 `entry=0x29d7b0` が sema10 wait。`gp_watch.txt` の `cb_vars` は `signal_sema=gp-7DA0=9`、`pump_sema=gp-7D94=10`、`pump_thread=gp-7D98=4`。create log は sema4 `source=0x298ce4`、sema9 `source=0x29b8e0`、sema10 `source=0x29b914` を返す。ただし sema-wait/signal ログは vblank60000以上ゲートのため 17837 stall では 0 件。
+- **r015 次診断準備**: `scratch/vendor/.../ps2_runtime.cpp` の sema event log を `vblank >= 15000`、sema id `4/9/10` に拡大。増分ビルド `r015_sema_diag2_build` 起動（pid17960）。次 run は fullenv target なしで、target65000 run が出した 17837 早期 stall が診断ログ/target mode のどちらに起因するかを分離する。
