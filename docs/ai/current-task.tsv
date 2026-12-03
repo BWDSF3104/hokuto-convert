@@ -12,3 +12,4 @@ docs/ai/tasks/2026-11-30-ps2recomp-dispatch-additional-investigation.md	進行�
 docs/ai/tasks/2026-12-02-review-closeout-mainline-capture.md	進行中	main_capture_fullenv_15_run 実行中（0x25aca0 検証）。terminal 後 run14比較と次候補。並行して FPS flavor RAM 分岐 remote 診断（fps_rambranch_diag_lton_2 / fps_rambranch_diag_ltoff_2）を処理
 docs/ai/tasks/2026-12-03-fps-flavor-ram-divergence-investigation.md	進行中	fps_rambranch_diag_lton_3 / fps_rambranch_diag_ltoff_3 remote診断待機。scratch/vendor_fps へ診断移植済み。terminal後 run.log copy -> ram chunk first diff -> rdram.bin/frame diff
 docs/ai/tasks/2026-12-03-gpu-gs-feasibility-investigation.md	進行中	GPU GS設計案をdecisionへ記録済み。次はreadback dynamic detector設計と.104/.114 net cycle測定表を詰める（実装はしない）
+docs/ai/tasks/2026-12-03-114-relay-run-only-route.md	進行中（remote/local 変更と検証 run 投入済み）	relay_runonly_selftest_1 が既存 FPS ジョブ完了後のゲート通過で building を経ずに running から terminal へ遷移することと .104 mirror 追従を確認
