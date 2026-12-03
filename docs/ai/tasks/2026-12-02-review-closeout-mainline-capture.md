@@ -1,7 +1,7 @@
 # リモートタスク: review 系統の閉鎖記録とメイン側クラッシュ調査への採取移植
 
-**Status**: 進行中（hostfps A/B完了・DETERMINISTIC、main fullenv run18検証再開前）
-**Next Action**: main_capture_fullenv_18_run2で0x1fad40検証fullenv runを起動しterminal/harvest判定
+**Status**: 進行中（main run18 terminal・0x28a1cc は missing-target でない semaphore wait として分類済み）
+**Next Action**: docs/ai/decisions/2026-12-04-main-run18-stoppoint-classification.md に沿って sema4/10 signal経路と record mgr destroy後のcreate欠落を解析し、単点診断案を報告する（jump-in table applyは行わない）
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-review-closeout-mainline-capture.md
