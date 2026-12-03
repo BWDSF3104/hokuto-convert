@@ -500,6 +500,17 @@ GPU authoritative backend はまだ未実装のまま、raw tap / CSR read / aut
 - authority packet: `total=9,005,280`、TRXDIR value bucket `t0=8,981,058`、`t1=0`、`t2=24,222`、`tother=0`。全完全 summary で `signal=finish=label=0`。
 - readback / local-to-host: `[gpu-readback]`、`[gpu-readback-summary]`、`[gpu-local-to-host-summary]`、`StoreImage`、`localToHost`、`l2h` はいずれも 0 行。観測区間では CSR/SIGLBLID/EXTDATA/EXTWRITE read も local-to-host transfer produced/consumed も出なかった。
 - 評価: gate3 で残した local-to-host byte 総量と TRXDIR value 分布が 0 で確認でき、display-only consumer candidate の readback risk 観測は gate4 でクローズ方向に進んだ。ただし authoritative backend 採用は host_avg +25% に遠く、次段階は速度 gain を出す candidate 設計を別途要求する。
+- gate4 窓分布 (`docs/ai/tmp/gpu_counter_gate4_window_summary.txt`):
+
+| 窓 | raw packed | raw reglist | raw image | packedBytes | reglistBytes | imageBytes | auth trxdir | auth t0/t2 | read/l2h | host_avg |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| intro `100..3000` | 559,345 | 2,410 | 274,085 | 51,318,528 | 156,928 | 624,718,144 | 275,744 | 274,090 / 1,654 | 0 | 11.28 |
+| demo `9000..13700` | 3,351,029 | 554,392 | 1,368,179 | 268,363,056 | 54,017,120 | 4,220,283,424 | 1,371,072 | 1,368,194 / 2,878 | 0 | 11.88 |
+| battle `13000..25300` | 5,013,208 | 390,180 | 2,253,828 | 435,994,928 | 58,052,032 | 5,481,430,144 | 2,260,608 | 2,253,827 / 6,781 | 0 | 10.92 |
+| common `100..23300` | 9,739,089 | 1,025,183 | 4,272,400 | 823,549,616 | 124,645,856 | 10,754,127,520 | 4,285,024 | 4,272,450 / 12,574 | 0 | 11.28 |
+| full `100..45000` | 20,634,214 | 2,325,075 | 8,971,079 | 1,733,954,928 | 294,265,312 | 22,415,174,592 | 8,995,328 | 8,971,122 / 24,206 | 0 | 11.03 |
+
+- 次 candidate 範囲: authoritative backend 判断表では、まず `image` byte 総量と `t2` TRXDIR 非0 packet だけを対象にした display-only consumer tee を考える。`reglist` と `packed` は byte 量より packet 数が多いため、初期 candidate では `image` path の GPU 化、`reglist/packed` path は CPU authority 維持を候補として分離する。read/l2h が 0 なので readback adapter より先に packet class 別 GPU consumer の速度 gate が必要。
 
 ## 参考
 

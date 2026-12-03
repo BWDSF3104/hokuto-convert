@@ -119,6 +119,7 @@ DriveReview v3 で CPU GS の帳簿最適化 Step2 は速度中立と確定し�
 - gate4 final counter: raw tap `total=31,968,000`、`packed=20,658,373`、`reglist=2,328,236`、`image=8,981,391`、`disabled=0`。bytes `packed=1,735,956,704`、`reglist=294,771,200`、`image=22,440,373,952`。authority `total=9,005,280`、`t0=8,981,058`、`t1=0`、`t2=24,222`、`signal=finish=label=0`。readback summary 0、local-to-host summary 0。
 - gate4 state compare: `fps_full_rebase_gate_2` と common `100..23300` で `DETERMINISTIC`、first diff なし。`fps_v3_minimal_ltoff_1` と common `100..26800` でも `DETERMINISTIC`。
 - gate4 perf 判定: demo `9000..13700` host_avg11.18、battle `13000..25300` 11.76、common `100..23300` 11.26。fixed control に対して速化ではなく、診断 counter は state 中立だが速度中立。readback/local-to-host risk はこの区間でさらに低い側。
+- gate4 窓分布 summary: `docs/ai/tmp/gpu_counter_gate4_window_summary.txt` を生成。raw byte 総量は full で `packed=1,733,954,928`、`reglist=294,265,312`、`image=22,415,174,592`。authority `trxdir=8,995,328`、`t0=8,971,122`、`t2=24,206`、read/l2h 0。次 candidate 範囲は `image` byte 総量中心の display-only tee、`reglist/packed` は CPU authority 維持分離として decision §その27 に追記。
 
 ## 完了時 Memory Bank 操作
 
