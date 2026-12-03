@@ -1,7 +1,7 @@
 # リモートタスク: review 系統の閉鎖記録とメイン側クラッシュ調査への採取移植
 
-**Status**: 進行中(項目1-5完了。項目6: 単点8件+return stub バッチ16件=検証済み前進、run10 実行中。項目7: 実装・pad run 完了だが padread 0 件で入力 poll 未確認。項目8: vendor_fps full register rebase 764件適用済み・gate building)
-**Next Action**: main_capture_fullenv_10_run 結果比較 → fps_full_rebase_gate_1 結果で full rebase 前進/退行判定 → 必要なら pad longer/target run → 報告2本
+**Status**: 進行中(項目1-5完了。項目6: 単点8件+return stub バッチ16件=検証済み前進、run10 実行中。項目7: 実装・pad run 完了だが padread 0 件で入力 poll 未確認。項目8: full register rebase 764件適用・早期打ち切り gate で壁通過証跡あり・no missing-target)
+**Next Action**: main_capture_fullenv_10_run 結果比較 → full rebase gate の perf/gsstats 解析・必要なら次 gate 設計 → 報告2本
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-review-closeout-mainline-capture.md
@@ -153,3 +153,4 @@ review 側 runtime コピーに実装済みの採取一式（R013）を、メイ
 - **0x1e3050 単点適用**: `scratch/r004_candidates_jumpin_1e3050.txt` → audit FAIL 期待 → apply `APPLIED: 2 generated edits, 1 register lines`（table `[232466] = sub_001E2F60_0x1e2f60`）→ audit PASS。増分ビルド `main_apply1e3050_pad_build_1` **12分13秒・exit:0**（exe 56,747,520 bytes @09:28:27）。検証 run `main_capture_fullenv_10_run` 起動済み（09:41・pid 2908）。
 - **項目7 実行結果**: `main_pad_diag_run_1` `exit:0`・elapsed 5分52秒・`reason=target-vblank vblank=8109`・終端 `PC=0x297d98 RA=0x293bd8`・heap `allocFailCount=0`。しかし log に `padread` / `pad` / `padman` / `xpadman` / `libpad` / `scePad2` 観測 **0 件**。この区間では pad backend `readState()` の poll 痕跡が取れず、入力受け付けは未確認のまま。
 - **項目8 その2 full rebase 実施**: `fps_rebase_gate_3` done で壁 `0x1ff3d0→0x1ff1a0` 前進。ユーザー承認により main-only register line の vendor_fps full rebase を実施。差分 764 件（766 から既存単点 2 件解消後）。事前監査 `tools/analysis/r004/register_diff_main_to_fps_preflight_audit.py` で `eligible_count=764 / excluded_count=0`。一括適用 `APPLIED: 1406 generated edits, 764 register lines, 0 prototypes`、audit PASS、適用後差分 0。検証 gate `fps_full_rebase_gate_1` remote 到達済み（09:58 building）。退行時の backup は `scratch/vendor_fps_before_full_rebase_*`。
+- **項目8 その3 gate 早期打ち切り・full rebase 前進判定**: `fps_full_rebase_gate_1` を remote `stop` で停止（10:22 JST、`state=stopped`）。run.log 内に旧壁 `0x1ff1a0`、`missing-target`、`Game thread returned`、`run exit` は **0 件**で、最終 perf は `vsync=25282` まで進行。対戦区間 perf は 9000..13600 相当で 48 件以上あり、早期打ち切り条件を満たす。full rebase の退行は観測なし。run log 取得先: `scratch/relay_artifacts/fps_full_rebase_gate_1/run.log`。

@@ -1149,4 +1149,14 @@ remote FPS:
 - 全件事前監査: `tools/analysis/r004/register_diff_main_to_fps_preflight_audit.py` を新規追加し、全 764 件を `eligible_count=764 / excluded_count=0` と判定。除外内訳なし。出力: `scratch/r004_candidates_register_diff_to_fps_preflight.txt`、`scratch/register_diff_main_to_fps_excluded.txt`（`excluded_count=0`）、`scratch/register_diff_main_to_fps_preflight_summary.txt`。恒久 candidate 写し: `tools/analysis/r004/candidates/r004_candidates_register_diff_main_to_fps_full.txt`。
 - 一括適用前 backup: `scratch/vendor_fps_before_full_rebase_generated` と `scratch/vendor_fps_before_full_rebase_register_functions.cpp`。退行時の二分探索/取消しに使う。
 - 一括適用実測: `python tools/r004/pipeline/r004_apply_dispatch_entries_v2.py scratch/r004_candidates_register_diff_to_fps_preflight.txt --apply ...` → `candidates_applied=764`・`APPLIED: 1406 generated edits, 764 register lines, 0 prototypes`。audit `total_problems=0 / verdict=PASS`。適用後差分 `main_registered=72915 / fps_registered=72915 / only_in_main=0 / only_in_fps=0`。
-- full rebase 検証 gate: `fps_full_rebase_gate_1`（profile `fps-dev-noltcg-ninja`・`-SyncVendorFps`）投入済み。remote job folder 到達確認済み（09:58 時点 `state=building`・pid `13652`）。完了と前進/退行判定は未実施。
+- full rebase 検証 gate: `fps_full_rebase_gate_1`（profile `fps-dev-noltcg-ninja`・`-SyncVendorFps`）投入済み。remote job folder 到達確認済み（09:58 時点 `state=building`・pid `13652`）。build milestone は `fps_full_rebase_gate_1_build` 8分9秒・exit:0、run 開始後の remote `.status` は `state=running` / `buildExit=0` / pid `6012`。
+
+## 2026-12-03 fps_full_rebase_gate_1 早期打ち切りと full rebase 前進判定
+
+- 打ち切り方針（その3）を適用: FPS gate は stall まで待たず、壁通過証跡と perf 区間サンプルがそろった時点で stop してよい。正典: `docs/ai/decisions/2026-12-03-fps-gate-early-stop.md`。
+- remote job 状態: stop 実行後 `.status` `state=stopped`, updated `2026-12-03T10:22:04+09:00`, `buildExit=0`。run log を `scratch/relay_artifacts/fps_full_rebase_gate_1/run.log`（1,180,081 bytes @10:22:00）へ取得。
+- 壁通過証跡: `fps_rebase_gate_3` の旧壁 `0x1ff1a0` は `fps_full_rebase_gate_1` の run.log 中に **出現なし**。`missing-target`, `Game thread returned`, `run exit` も停止時点で **0 件**。最終 perf は `vsync=25282` まで到達しており、旧壁付近（13600 級）より後方まで進行している。full rebase による退行は観測されず、二分探索不要。
+- perf 区間サンプル: `[perf] vsync=9xxx` 13 件、`vsync=10xxx` 14 件、`vsync=11xxx` 11 件、`vsync=12xxx` 9 件、`vsync=13xxx` 11 件。対戦区間目安 9000..13600 相当で少なくとも 48 件あり、早期打ち切り条件 30 件以上を満たす。
+- 対戦区間付近の perf 抜粋: `vsync=13041 guest_vps=17.8 host_fps=17.6`, `vsync=13442 guest_vps=26.0 host_fps=15.0`, `vsync=13639 guest_vps=21.4 host_fps=16.2`。後方では `vsync=25282 guest_vps=15.3 host_fps=8.1` まで低下するが、黒画面は `black_frames=0`、audio underrun は継続。
+- GS 抜粋（同一 gate）: `vsync=13531` 付近で `Mpx/s box=25.10 inside=23.74 written=23.74 texsamples=18.42`、`gs-thread time untracked=24.5% serialBatch=47.4% upload=18.8% transfer=7.2%`。`vsync=13639` 付近で `Mpx/s box=28.38 inside=27.00 written=27.00 texsamples=20.32`、`untracked=31.6% serialBatch=34.6% upload=22.1% transfer=9.1%`。`alone` は 0.0% で、旧 main 系統のような `alone` 型ではなく `untracked/upload/serialBatch` 混在型。
+- 結論: full register rebase は壁解消・進行区間拡張に成功。FPS は target interval で旧 gate 同程度～やや改善（host_fps 15-19 級）だが目標 60 には未達。次は「壁取り除き後の速度計測」として、後方区間の perf/gsstats を解析し、必要なら追加 gate で perf 窓を絞った比較を行う。
