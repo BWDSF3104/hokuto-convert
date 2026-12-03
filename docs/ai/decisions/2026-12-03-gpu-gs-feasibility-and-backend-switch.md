@@ -443,6 +443,7 @@ gs_frontend.cpp(1481): error C2440: 'static_cast': 'GSBitBltBuf' を 'unsigned _
 - profile: `fps-dev-noltcg-ninja-gpu-readback-diag`
 - remote status 2026-12-03 21:52 時点: `state=running`, `buildExit=0`, `detail=run`
 - build log evidence 2026-12-03 21:54 時点: `[1/6]`〜`[5/6]` linking 後 `build exit: 0`, `run starting`。remote artifact `scratch/build/PS2Recomp_fps_dev_noltcg_ninja/ps2xRuntime/ps2EntryRunner.exe` は 56753664 bytes / 2026-12-03 21:52:09。remote run.log は 979682 bytes / 2026-12-03 21:58:19 に成長中。
+- run terminal: old runner の file lock で remote status は `state=failed` / `detail=runner-error` だが run.log は 1,493,453 bytes @22:22:09 保全済み。local copy `scratch\relay_artifacts\fps_gpu_readback_diag_gate_2\run.log`。解析は `[gpu-raw-tap]=32`、`[gpu-authority]=32`（`trxdir`）、`[gpu-readback]=0`、state-hash `vblank=100..45100`。この範囲では readback risk は低い側。ただし diagnostic log cap の可能性があるため、分布の総量確定には次 run で cumulative counter dump が必要。
 
 GPU authoritative backend はまだ未実装のまま、raw tap / CSR read / authority packet 分布だけを観測する。
 

@@ -1,8 +1,8 @@
 # GPU GS導入可否調査（設計のみ）
 
-**Status**: 進行中（fps_gpu_readback_diag_gate_2 remote build exit0/run.log成長中、terminal待ち）
+**Status**: 進行中（GPU readback gate2 data取得済み、runner-errorは修正済み）
 **Date**: 2026-12-03
-**Next Action**: fps_gpu_readback_diag_gate_2 terminal確認、[gpu-readback]/[gpu-raw-tap] 分布解析、runner file lock 回避次run設計
+**Next Action**: GPU gate2ログ解析結果を反映し、次のGPU remote diagnostic run設計（readback分布・raw tap分布・GPU skeleton A/B）を決める
 
 ## 意図 / 背景
 
@@ -104,6 +104,7 @@ DriveReview v3 で CPU GS の帳簿最適化 Step2 は速度中立と確定し�
 
 - その21 クローン照合は read-only。実装・vendor 変更は行っていない。
 - `fps_gpu_readback_diag_gate_2` build terminal 確認: remote build log は `[1/6]`〜`[5/6]` linking 後 `build exit: 0`、`run starting`。local build log は `remote_build_completed_and_run_started` 1 行のみ、180 bytes。remote `.status` は `state=running`, `detail=run`, `buildExit=0`, `pid=7872`。remote artifact `scratch/build/PS2Recomp_fps_dev_noltcg_ninja/ps2xRuntime/ps2EntryRunner.exe` は 56753664 bytes / 2026-12-03 21:52:09。remote run.log は 21:58 時点で 979682 bytes / 21:58:19 に成長中。
+- `fps_gpu_readback_diag_gate_2` run terminal 確認: remote 終端は old runner の file lock で `state=failed` / `detail=runner-error` になったが、run.log は 1,493,453 bytes @ 22:22:09 で保全済み。local copy: `scratch\relay_artifacts\fps_gpu_readback_diag_gate_2\run.log`。解析結果は `[gpu-raw-tap]=32`、`[gpu-authority]=32`（authority kind は `trxdir`）、`[gpu-readback]=0`、state-hash は `vblank=100..45100`。この観測範囲では guest GS readback は未见。runner-error 自体はその27修正で次 job 以降解消済み。
 
 ## 完了時 Memory Bank 操作
 

@@ -39,11 +39,14 @@ local detached watcher が remote run.log を log delta 取得用に読み取り
 - job status が `failed` になり、remote terminal 判定が運用ノイズで濁る。
 - jump-in cycle ではなく FPS 実験系統での diagnostics / control run で再発しうる。
 
-## 次候補（未実装）
+## その25 追加観測
 
-1. FPS diagnostic run の `runTimeoutMinutes` を watcher 完了より前に余裕を持たせる。
-2. remote runner の log append を一時ファイルから rename する方式へ変更する。
-3. local watcher が共有ロックを避ける read-share を使う。
-4. 診断 run では remote log ではなく remote status + 定期 artifact copy のみで完了判定する。
+`fps_gpu_readback_diag_gate_2` でも 30分 timeout 終端時に同じ `runner-error` が出た。remote `run.log` は 1,493,453 bytes / `vblank=45100` まで保全済みで、game crash / missing-target は tail に出なかった。local copy: `scratch\relay_artifacts\fps_gpu_readback_diag_gate_2\run.log`。
 
-本件は main dispatch blocker ではない。
+## 修正（2026-12-03 その27・実施済み）
+
+`C:\Build\relay\job-runner.ps1` の run 終端 log append を retry + fallback 化し、terminal note 失敗が job 全体を `runner-error` にしないようにした。詳細と検証実測: `docs/ai/decisions/2026-12-03-remote-runner-runlog-lock-fix.md`。
+
+## 現在状態
+
+Remote runner 側の直接原因は修正済み。timeout job は `state=done` / `runDetail=timeout` / `exit=124` で記録され、normal short job は `state=done` / `runDetail=completed` / `exit=0` で完了した。既存 job は起動時 script のため次 job から反映。
