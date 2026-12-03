@@ -1,7 +1,7 @@
 # リモートタスク: review 系統の閉鎖記録とメイン側クラッシュ調査への採取移植
 
-**Status**: 進行中（0x1fad40 build済みだが検証run18はits25 hostfps A/B差し込みのため停止。unset run DETERMINISTIC、=1000 run実行中）
-**Next Action**: main_hostfps_1000_1_run完了後unset/1000 state hashとwall timeを判定し、main fullenv run18相当の0x1fad40検証runを再開
+**Status**: 進行中（hostfps A/B完了・DETERMINISTIC、main fullenv run18検証再開前）
+**Next Action**: main_capture_fullenv_18_run2で0x1fad40検証fullenv runを起動しterminal/harvest判定
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-review-closeout-mainline-capture.md
@@ -193,3 +193,4 @@ review 側 runtime コピーに実装済みの採取一式（R013）を、メイ
 - **run17 state compare 判定**: `python tools/analysis/r011_state_hash_compare.py scratch/main_capture_fullenv_16_run.log scratch/main_capture_fullenv_17_run.log` 実測は `common_vblanks=1852`、初分岐 `vblank82300` の ctx/parts_cop1/parts_cpu/parts_delay/parts_gpr128/parts_ram/parts_sched/ram/sched。これは run16 で既に分岐していた 0x237f90 適用点と同じ vblank だが、run17 では additional 0x237f80 登録後 missing target が `0x1fad40` へ移動しており、実行経路変化として整合。次候補 `0x1fad40` を harvest: candidate_count=1・REGISTER_BLOCK_ENTRY・range `0x1F8B30-0x1FAFF0`・confirmed_by_runtime_target=True・hits=3。audit FAIL `NOT_REGISTERED 0x1fad40` → apply `2 generated edits / 1 register line / 0 prototypes` → post-audit PASS。増分ビルド `main_capture_fullenv_18_build` 起動済み。
 - **その25 放置項目反映（2026-12-03）**: stale poller pwsh pid `8032` は command line が `background_build_remote.ps1 -Slug relay_run_fps_diag105` 本人であることを確認後終了し、消滅を確認。frame watcher の初回実適用は `fps_v3_minimal_test_1_frame_13700` で確認済み。planned frame 13700 検知 milestone observed_vblank=40800、status exit0 @13:52:21、remote run.log の vblank13700 通過を確認。remote runner run.log lock 修正はその27で実施済み（次 job から反映、selftest timeout/normal で検証済み）。
 - **その25 hostfps A/B 差し込み**: `main_capture_fullenv_18_run` は its25 指示優先で停止（pid 11620 killed）。main scratch vendor の `ps2_runtime.cpp` に `PS2X_HOST_TARGET_FPS` env 読み取りを復旧し、`main_hostfps_ab_build_1` exit0・18秒・exe 56748032 bytes @22:12:22。unset early-stop run `main_hostfps_unset_1_run` は target-vblank 13700 で `reason=target-vblank`・`vblank=13809`・`elapsed_s=1013.75`・`pc=0x1cd128`・dma/gif7545・allocFail0。`main_hostfps_unset_1_run` vs `main_capture_fullenv_17_run` state compare は `vblank100..13800` 全字段一致（DETERMINISTIC）。unset 側は従来 run と重なる範囲で一致。次 run `main_hostfps_1000_1_run` 起動済み（target13700・env=1000）。
+- **その25 hostfps A/B 完了判定**: `main_hostfps_1000_1_run` は `exit:0`・elapsed `17分1秒`・log 908,344 bytes @22:51:53。meta `reason=target-vblank`・`vblank=13700`・`elapsed_s=1020.16`・pc `0x297d98`・dma/gif7436・allocFail0。dump 10点 `scratch\r013_hostfps_ab_1000_1` @22:51:53。`main_hostfps_unset_1_run` vs `main_hostfps_1000_1_run` state compare は `vblank100..13700` 全字段一致（DETERMINISTIC）。wall time は unset `1013.75s` に対し 1000 が `1020.16s` で `+6.41s`（約 `+0.63%`）だった。したがって `PS2X_HOST_TARGET_FPS` は main scratch での決定論的クラッシュ調査テスト設定として使える。FPS改善目的の効果はこの区間では観測されず、unset 側がわずかに速い。main scratch の env 読み取りは unset 動作が無効なまま従来 run と一致するため、当面保持してテスト用に使う。
