@@ -66,6 +66,13 @@ DriveReview v3 の `fps-pdb-vendor-fps-minimal-off` pure speed control は main 
     - `ram_9` vblank3800
     - ltoff `ram_9=0x798ae3678de65962`, lton `ram_9=0x698eae16bf342a69`
   - 1MB chunk `ram_9` は候補アドレス範囲 `0x900000..0x9FFFFF`。v3 診断では全体の RAM 分岐をこの 1MB へ絞れた。
+- 2026-12-03 18:25 JST v3 terminal full compare 更新:
+  - `fps_rambranch_diag_ltoff_3` は remote `state=done`, `runExit=0`, updated `2026-12-03T18:23:18+09:00`。run.log `1,036,195 bytes`, dump local `scratch/fps_rambranch_diag_ltoff_3_dump` を回収。
+  - full log chunk compare: first diff は `ram` / `ram_9` @ `vblank3800`。追加で `ram_3` @ `vblank12000`、`ram_1e` @ `vblank13700` が分岐。
+  - target vblank13700 `rdram.bin` byte compare: `0x9d2600` 系列、`0x9d4600` 系列、`0x1e58710` に diff。first byte diff `0x9d2604`。
+  - `gp_watch.txt`, `gs_registers.txt`, `scheduler.txt` は一致。`tick_ring.txt` の target dma/gif/pc/ra は一致。`frame.png` はサイズ差あり。
+  - 分岐バイトは IEEE754 float の下位 LSB 差。例: `0x9d2604` ltoff `0x43597610` / lton `0x4359760c`, `0x9d4604` ltoff `0x443e5d84` / lton `0x443e5d83`, `0x1e58710` ltoff `0xc077c39a` / lton `0xc077c393`。
+  - 現時点の候補: LTO ON/off-log flavor 差そのものではなく、guest heap 上の float state（timer 依存の物理量・位置・タイマ値の可能性）が LTO 系統で 1〜2 LSB ずれる経路。allocator list / dlmalloc / request / disp control は一致しているため、まずこれらの float field を所有する object 型と更新命令を特定する。
 
 ## 関連正典
 

@@ -1,8 +1,8 @@
 # FPS flavor RAM 分岐調査
 
-**Status**: 進行中（lton_3 terminal done・ltoff_3 run開始）
+**Status**: 進行中（lton_3/ltoff_3 terminal 回収・target byte diff 特定済み）
 **Date**: 2026-12-03
-**Next Action**: fps_rambranch_diag_ltoff_3 terminal後、lton full log/dump と比較。ram chunk first diff -> rdram.bin diff -> meta/gp_watch/frame compare
+**Next Action**: 0x9d2600/0x9d4600/0x1e58710 の float field の owner と FP/timer 分岐原因を解析
 
 ## 意図 / 背景
 
@@ -44,9 +44,41 @@
   - `ram_9` ltoff `0x798ae3678de65962`, lton `0x698eae16bf342a69`
   - 候補領域: 1MB chunk `0x900000..0x9FFFFF`
 
+- `fps_rambranch_diag_ltoff_3` terminal 完了:
+  - remote status: `state=done`, `buildExit=0`, `runExit=0`, `runDetail=completed`, updated `2026-12-03T18:23:18+09:00`
+  - run.log local: `scratch/relay_artifacts/fps_rambranch_diag_ltoff_3/run.log` `1,036,195 bytes @ 2026-12-03 18:23:18`
+  - 一意比較用 log: `scratch/fps_rambranch_diag_ltoff_3_full.log`
+  - dump dir remote: `C:\Build\HokutoConvert\scratch\r013_fps_ram_branch_diag_ltoff_ninja_1`
+  - dump local: `scratch/fps_rambranch_diag_ltoff_3_dump` 10 files
+    - `rdram.bin` `33,554,432 bytes`, `frame.png` `582,176 bytes`, `meta.txt` `270 bytes`
+  - target vblank13700 meta: `reason=target-vblank`, `host_tick=6009 loop_tick=6010 elapsed_s=521.289`, `pc=0x1027a8`, `ra=0x297d98`, `dma=7435`, `gif=7435`, `gs_write=0`, `vif_write=0`
+- full chunk compare 実測:
+  - `python docs\ai\tmp\r011_ram_chunk_first_diff.py scratch\fps_rambranch_diag_lton_3_full.log scratch\fps_rambranch_diag_ltoff_3_full.log`
+  - common vblanks `137`, range `0..20000`
+  - first diff `ram` / `ram_9` @ `vblank3800`
+  - additional first diffs: `ram_3` @ `vblank12000`, `ram_1e` @ `vblank13700`
+  - `ram_9` ltoff `0x798ae3678de65962`, lton `0x698eae16bf342a69`
+  - `ram_3` ltoff `0x8900868d857d999d`, lton `0x775ed0a8e2045c23`
+  - `ram_1e` ltoff `0x1e435c285dcc2176`, lton `0xc5f20439cd9a6df`
+- target `rdram.bin` byte compare 実測:
+  - `python docs\ai\tmp\r013_rdram_bin_diff.py scratch\fps_rambranch_diag_ltoff_3_dump\rdram.bin scratch\fps_rambranch_diag_lton_3_dump\rdram.bin`
+  - 64KB chunk diff: `0x009d0000`, `0x01e50000`; first diff chunk `0x009d0000`, total diff chunks `2`
+  - 4KB chunk diff: `0x009d2000`, `0x009d4000`, `0x01e58000`; first diff byte `0x009d2604`
+  - `python docs\ai\tmp\r013_rdram_range_diff.py ... 0x009d2600,0x009d2680 0x009d4600,0x009d4680 0x01e58700,0x01e58760`
+  - `0x9d2600` 側 diff: `+0x04`, `+0x10`, `+0x14`, `+0x34`, `+0x60`, `+0x70`, `+0x74`
+  - `0x9d4600` 側 diff: 同じ `+0x04`, `+0x10`, `+0x14`, `+0x34`, `+0x60`, `+0x70`, `+0x74`
+  - `0x1e58700` 側 diff: `+0x10` のみ
+  - 例: `0x9d2604` ltoff `0x43597610` / lton `0x4359760c`, `0x9d4604` ltoff `0x443e5d84` / lton `0x443e5d83`, `0x1e58710` ltoff `0xc077c39a` / lton `0xc077c393`
+  - 分岐バイトは IEEE754 float の下位 LSB が 1〜2 だけ違う形で、allocator list / dlmalloc / request / disp control 値の差ではない。
+- target 付随比較:
+  - `gp_watch.txt`, `gs_registers.txt`, `scheduler.txt` は byte 一致。
+  - `tick_ring.txt` は loop 番号窓は違うが target vblank13700 で `dma=7435`, `gif=7435`, `pc=0x1027a8`, `ra=0x297d98` は一致。
+  - `frame.png` は ltoff `582,176 bytes` / lton `582,986 bytes` で差。
+
 ## Verification
 
 - 2026-12-03 18:17 JST: `fps_rambranch_diag_lton_3` は exit0・run.log/dump 回収済み。`fps_rambranch_diag_ltoff_3` は build exit0・run 継続中。terminal 後に chunk/dump 比較を完了する。
+- 2026-12-03 18:25 JST: `fps_rambranch_diag_ltoff_3` は exit0 terminal。full log/dump 回収済み。lton/ltoff full RAM chunk compare と target `rdram.bin` byte compare 完了。target state の allocator/GS/scheduler は一致し、分岐は `0x9d2600` 系列・`0x9d4600` 系列・`0x1e58710` の float field に限定。次はこの field の owner と FP/timer 分岐原因の解析。
 
 ## 完了時 Memory Bank 操作
 
