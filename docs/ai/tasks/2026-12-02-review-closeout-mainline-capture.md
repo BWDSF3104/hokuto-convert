@@ -1,7 +1,7 @@
 # リモートタスク: review 系統の閉鎖記録とメイン側クラッシュ調査への採取移植
 
-**Status**: 進行中(項目1-5完了。項目6: 単点9件+return stub バッチ16件=検証済み前進、0x2275d0 適用済みで run11_run2 実行中。項目7: 実装・pad run 完了だが padread 0 件で入力 poll 未確認。項目8: full register rebase 764件適用・早期打ち切り gate で壁通過証跡あり、perf window 解析済み。その4: relay run terminal mirror 実装済み)
-**Next Action**: run11_run2 完了待ち（通知/11:52 保険）。完了後は run10 基準 0x2275d0 / vblank135500 / dma25118 と state-hash・dma/gif・frame.png で前進/後退判定 → 次単点候補 or 報告2本。FPS 次 gate は perf 窓比較設計。
+**Status**: 進行中(項目1-5完了。項目6: 単点9件+return stub バッチ16件=検証済み前進、0x2275d0 適用済みで main run11_run2 実行中。項目7: 実装・pad run 完了だが padread 0 件で入力 poll 未確認。項目8: full register rebase 764件適用済み、FPS側へ 0x2275d0 再差分適用し fps_full_rebase_gate_2 実行中、perf window 解析済み。その4/その5: relay run terminal mirror 実装済み、FPS gate は通知例外で log確認予定)
+**Next Action**: main run11_run2 完了待ち（通知/11:52 保険）。FPS gate fps_full_rebase_gate_2 は 11:35 remote log確認、壁通過証跡と perf 目安2点で remote stop 判断。完了判定後に報告2本。
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-review-closeout-mainline-capture.md
@@ -159,3 +159,4 @@ review 側 runtime コピーに実装済みの採取一式（R013）を、メイ
 - **項目6 0x2275d0 単点適用**: harvest `scratch/r004_candidates_fullenv_10.txt` → audit FAIL 期待（`NOT_REGISTERED 0x2275d0`）→ apply `APPLIED: 2 generated edits, 1 register lines`（table `[302450] = sub_002274F0_0x2274f0`）→ audit PASS。恒久 candidate `tools/analysis/r004/candidates/r004_candidates_jumpin_2275d0.txt`。増分ビルド `main_apply2275d0_build_1` **exit:0・1分31秒・exe 56,749,056 bytes @10:41:14**、ack済み。検証 run 初回 `main_capture_fullenv_11_run` は存在しない `tools/r013/run_main_fullenv_capture.ps1` を起動コマンドに用いて **exit:1・1秒**（launcher-error）。正しい fullenv stall dump は exe 直接起動 + `PS2X_R013_STALL_DUMP=1` + `PS2X_R013_DUMP_DIR=scratch/r013_stall_dump_main_fullenv_11` と確認。再起動 `main_capture_fullenv_11_run2` は 10:51 pid 4720 で raylib 初期化済み。
 - **その3 追加解析**: full gate perf window report を生成。`demo:9000-13700` は `host_avg=11.3`、`battle:13000-25300` は `host_avg=12.0`、`late:22000-25300` は `host_avg=13.0`。overall `host_avg=11.5`。壁取り除き後も低 FPS は残存し、`untracked/s` が `tracked/s` より多い。次 FPS 改善は perf 窓を絞った比較／GS batch 混在型の解析が必要。
 - **その5 FPS ランナー通知原則例外**: FPS gate run は通知待ちにせず、remote status/log を run 中に確認し、その3の目安2点（前回壁通過証跡・perf サンプル十分）充足で remote stop する。main 系統は対象外。AGENTS.md §恒久運用へ追記済み、正典 `docs/ai/decisions/2026-12-03-fps-runner-notification-exception.md`。
+- **FPS側進行（.114を待機させない）**: main 側 0x2275d0 単点適用後、`register_table_diff_main_to_fps.py` で `only_in_main=1` を確認し、`scratch/r004_candidates_register_diff_to_fps_2275d0.txt` を FPS 側へ適用（`APPLIED: 2 generated edits, 1 register lines`）。適用後差分 `only_in_main=0 / only_in_fps=0`。remote gate `fps_full_rebase_gate_2` を `fps-dev-noltcg-ninja` + `-SyncVendorFps` で投入済み（buildExit=0、11:19 detail=run、pid 11984）。通知待ちではなく 11:35 に remote log を確認して早期打ち切り条件を見る。
