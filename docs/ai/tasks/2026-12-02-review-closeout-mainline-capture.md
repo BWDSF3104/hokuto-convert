@@ -1,7 +1,7 @@
 # リモートタスク: review 系統の閉鎖記録とメイン側クラッシュ調査への採取移植
 
-**Status**: 進行中（run17で0x237f80壁が0x1fad40へ前進。next candidate 0x1fad40 apply済み、main_capture_fullenv_18_build実行中）
-**Next Action**: main_capture_fullenv_18_build完了後fullenv run18で0x1fad40終端越えと新壁PC/dma/gif/vblank前進を判定し、次candidate harvest
+**Status**: 進行中（0x1fad40 build exit0、main_capture_fullenv_18_run 実行中）
+**Next Action**: run18 terminalで0x1fad40越えと新壁PC/dma/gif/tick/vblank前進を判定し、次candidate harvest
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-review-closeout-mainline-capture.md
