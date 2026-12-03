@@ -16,10 +16,19 @@
 - 診断装置移植: remote 比較で `ram` 単独 hash から 1MB 単位 `ram_0..ram_31` まで特定するため `PS2X_STATE_RAM_CHUNKS=1` を追加。target vblank 13700 で `rdram.bin`, `frame.png`, `gp_watch.txt`, `meta.txt`, `scheduler.txt`, `gs_registers.txt`, `tick_ring.txt` を採取するため main vendor 側の R013 装置を vendor_fps へ移植。
 - 同期経路の落とし: remote sync は `scratch\vendor_fps` を対象にする。初回編集は `vendor/fps` だけに行われ、v1/v2 は診断なしで走った。以後 remote 診断は `scratch\vendor_fps` へ反映済みの v3 を使う。
 - 比較補助スクリプト: `docs/ai/tmp/r011_ram_chunk_first_diff.py` と `docs/ai/tmp/r013_rdram_bin_diff.py` を準備。
+- `fps_rambranch_diag_lton_3` build 完了/run 開始確認:
+  - local milestone: `fps_rambranch_diag_lton_3_build.status` `exit:0`
+  - remote status: `state=running`, `buildExit=0`, `pid=13480`, updated `2026-12-03T18:05:31+09:00`
+  - remote build.log tail: `build exit: 0` → `run starting ... timeoutMinutes=35`
+  - remote exe: `C:\Build\HokutoConvert\scratch\build\PS2Recomp_fps_pdb_off\ps2xRuntime\Release\ps2EntryRunner.exe` `56,331,776 bytes @ 2026/12/03 18:05`
+  - detached watcher: `scratch/fps_rambranch_diag_lton_3_partial.log` へ copy。`ram_0..ram_1f` 出力を観測。
+  - 部分 state compare: `python tools/analysis/r011_state_hash_compare.py scratch/fps_rambranch_diag_lton_3_partial.log scratch/main_capture_fullenv_14_run.log scratch/fps_v3_minimal_ltoff_1_full.log`
+    - common vblanks `132`, first diff `ram` / `parts_ram` @ `vblank3800`
+    - `fps_rambranch_diag_lton_3_partial` hash `0xc1ff094b7a35bf71`; main/ltoff hash `0x66e5357820a13936`
 
 ## Verification
 
-（記入）
+- 2026-12-03 18:11 JST 時点で `fps_rambranch_diag_lton_3` は build exit0・run 継続中。run terminal と `fps_rambranch_diag_ltoff_3` terminal を待って chunk/dump 比較を完了する。
 
 ## 完了時 Memory Bank 操作
 
