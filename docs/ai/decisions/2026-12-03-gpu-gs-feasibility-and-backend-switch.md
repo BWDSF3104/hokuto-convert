@@ -296,6 +296,14 @@ D. Speed gate:
 4. .104 net cycle experimentの測定表を作る（実行しない）:
    - CPU wall time / GPU wall time / Strata turn latency / VRAM free before-after。
 
+## その21 Fixer clone 精読で確定した設計寄与（2026-12-03）
+
+- `S:\Documents\Kilo_Commons\reference\PS2Recomp-Fixer` clone 照合の結果、Fixer 側 raw GIF feed は「`GS::processGIFPacket` 付近」ではなく `PS2Memory::submitGifPacket` 直前の path-tagged supply に最も近い。合成 IMAGE continuation は `SuppressRaw` で built-in parser だけに見せ、GPU 側には生 GIF を渡す。
+- PCSX2 GS active 時でも built-in GS は SIGNAL / FINISH / LABEL / TRXDIR(XDIR=1) などの guest が read back する制御封包だけを見るとよい。upload / CLUT / draw を built-in が全解析する意義は薄い。
+- local-to-host readback は `readFifo()` 相当で GPU 側から qwords を戻す形が Fixer にある。本件の readback dynamic detector は、未観測でもこの API 境界を設計から外さないほうが安全。
+- VIF1/GIF reset 状態は GPU 採用の前提リスクになる。Fixer は空の `sceGsResetPath` / `sceVpu0Reset` が VIF1 CYCLE を壊し、初期 VIFcode FIFO write と GIF_CTRL.RST で解決している。現行 main vendor の該当 stub は簡素なため、GPU gate 前に静的な差分候補として保持する。
+- 項目7 入力問題では、Fixer の IOP SIO2 + DualShock2 + DBCMAN/SIF original completion が最も直接的な参考。ただし入力/IOP 系統の変更は jump-in cycle 許可範囲外なので、本タスクでは候補記録までとし、実装判断は別途。
+
 ## 参考
 
 - PS2Recomp-Fixer: PCSX2 hardware GS `pcsx2gs.dll`, raw GIF feed, vsync regs, read_fifo/read_local API。 https://github.com/w1284603830/PS2Recomp-Fixer
