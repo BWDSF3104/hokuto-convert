@@ -491,6 +491,16 @@ GPU authoritative backend はまだ未実装のまま、raw tap / CSR read / aut
   - remote gate profile: `fps-dev-noltcg-ninja-gpu-readback-diag` を拡張し、state compare / host_avg / readback non-zero gate を同一窓 `demo:9000-13700` と `common:100-23300` で取る。
 - 判断点: GPU authoritative backend の本実装へ進むか止めるかは、上の display-only consumer candidate が state compare DETERMINISTIC・visual gate・+25% のいずれかで結果が出た時点で判断表を出す。
 
+## その27 `fps_gpu_readback_counter_gate_4` local-to-host / TRXDIR counter 集計（2026-12-04）
+
+- remote slug: `fps_gpu_readback_counter_gate_4`。build exit `0`、run は `vblank=45000` 付近で agent remote stop により terminal `state=stopped @2026-12-04 01:33:03`。terminal log copy: `scratch/fps_gpu_readback_counter_gate_4.full.log`。
+- state compare: gate2 control と common vblank `100..23300` で `DETERMINISTIC`、`fps_v3_minimal_ltoff_1_full.log` と common vblank `100..26800` でも `DETERMINISTIC`。
+- perf: overall host_avg `10.97`、demo `11.18`、battle `11.76`、common `11.26`。+25% 採用条件には届かず、速度は neutral/negative 側に留まった。
+- raw tap: `total=31,968,000`、`packed=20,658,373`、`reglist=2,328,236`、`image=8,981,391`、`disabled=0`。byte 総量: `packedBytes=1,735,956,704`、`reglistBytes=294,771,200`、`imageBytes=22,440,373,952`。
+- authority packet: `total=9,005,280`、TRXDIR value bucket `t0=8,981,058`、`t1=0`、`t2=24,222`、`tother=0`。全完全 summary で `signal=finish=label=0`。
+- readback / local-to-host: `[gpu-readback]`、`[gpu-readback-summary]`、`[gpu-local-to-host-summary]`、`StoreImage`、`localToHost`、`l2h` はいずれも 0 行。観測区間では CSR/SIGLBLID/EXTDATA/EXTWRITE read も local-to-host transfer produced/consumed も出なかった。
+- 評価: gate3 で残した local-to-host byte 総量と TRXDIR value 分布が 0 で確認でき、display-only consumer candidate の readback risk 観測は gate4 でクローズ方向に進んだ。ただし authoritative backend 採用は host_avg +25% に遠く、次段階は速度 gain を出す candidate 設計を別途要求する。
+
 ## 参考
 
 - PS2Recomp-Fixer: PCSX2 hardware GS `pcsx2gs.dll`, raw GIF feed, vsync regs, read_fifo/read_local API。 https://github.com/w1284603830/PS2Recomp-Fixer
