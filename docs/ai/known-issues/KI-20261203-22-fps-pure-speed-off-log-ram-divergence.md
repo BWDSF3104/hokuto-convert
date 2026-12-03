@@ -25,10 +25,11 @@ DriveReview v3 の `fps-pdb-vendor-fps-minimal-off` pure speed control は main 
 ## 次の分離
 
 - `fps_v3_minimal_test_1` / profile `fps-pdb-vendor-fps-minimal-test`:
-  - 同じ off-log build 系統（`PS2X_ENABLE_AGRESSIVE_LOGS=OFF`, `PS2X_ENABLE_RUNTIME_LOGS=OFF`, `PS2X_ENABLE_IOP_RPC_TRACE=OFF`）。
-  - ただし `PS2X_PERF_LOG=1` を設定。
-- 分岐が同じ vblank3800 に出るなら build config 差側。
-- gate2 / main と一致するなら `PS2X_PERF_LOG` / `PS2X_GS_STATS` 未設定側または pure run の host pacing 差側。
+  - build tree は `scratch/build/PS2Recomp_fps_pdb`。`AGRESSIVE_LOGS=ON` / `RUNTIME_LOGS=ON` / `IOP_RPC_TRACE=ON` で、pure speed の off-log build（`PS2Recomp_fps_pdb_off`）とは違う。
+  - env は `PS2X_CALLBACK_STACK_DIAG=1` / `PS2X_R004_DIAG_STOP=1` / `PS2X_STATE_HASH=100` / `PS2X_GUEST_HEAP_GUARD=0` / `PS2X_SCHED_DETERMINISTIC=1` / `PS2X_PERF_LOG=1` を設定し、`PS2X_GS_STATS` は未設定。gate2 は `PS2X_GS_STATS=1` を設定する。
+- したがって `fps_v3_minimal_test_1` は「off-log build 系統」ではなく、logs-on build で GS_STATS 欠落を分離する control に近い。
+- 分岐が同じ vblank3800 に出るなら `PS2X_GS_STATS` 欠落または host pacing 差側。
+- gate2 / main と一致するなら off-log build config 差側。
 
 ## 関連正典
 
