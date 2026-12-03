@@ -1,8 +1,8 @@
 # GPU GS導入可否調査（設計のみ）
 
-**Status**: 進行中（GPU cumulative terminal 解析済み）
+**Status**: 進行中（gate3 cumulative 集計と readback risk 評価完了）
 **Date**: 2026-12-03
-**Next Action**: raw GIF tap packet 分布と authority signal/finish/label 0 の意味を切り分ける次診断設計へ進む
+**Next Action**: display-only GPU consumer candidate の次 remote 診断設計（rawBytesByFlg/tag bucket/storeImage/localToHost/TRXDIR value）を具体化する
 
 ## 意図 / 背景
 
@@ -110,6 +110,11 @@ DriveReview v3 で CPU GS の帳簿最適化 Step2 は速度中立と確定し�
 - cumulative terminal 解析（2026-12-04）: remote terminal は `runExit=124`、remote log 末尾は `run timeout after 30 minutes`。remote `run.log` 35,754,292 bytes @ 00:13:58 を `scratch/fps_gpu_readback_cumulative_gate_3.remote.run.log` へコピーして解析。perf samples 355 件、host_avg 11.27、last state vblank 45100。`[gpu-raw-tap-summary]` 125,421 行、最終 `total=32118528 packed=20754707 reglist=2341496 image=9022325 disabled=0`。`[gpu-authority-summary]` 282,575 行、最終 `total=9046016 trxdir=9046016 signal=0 finish=0 label=0`。`[gpu-readback-summary]` は 0 行。
 - cumulative state compare: `python tools/analysis/r011_state_hash_compare.py scratch/fps_full_rebase_gate_2.log scratch/fps_gpu_readback_cumulative_gate_3.remote.run.log` は `DETERMINISTIC`、common vblank `100..23300`、first diff なし。`python tools/analysis/r011_state_hash_compare.py scratch/fps_v3_minimal_ltoff_1_full.log scratch/fps_gpu_readback_cumulative_gate_3.remote.run.log` も `DETERMINISTIC`、common vblank `100..26800`、first diff なし。
 - cumulative FPS 判定: host_avg 11.27 は control `fps_full_rebase_gate_2` 11.38 / `fps_v3_minimal_ltoff_1` 11.25 と同等で、採用目安 `+25%` には到達しない。cumulative diagnostic は診断負荷として state を壊さず 45100 まで進行したが、速度改善はない。したがって readback detector 実装の追加効果ではなく、raw tap packet 種別分布と authority 制御封包 0 の解釈を次の判断材料にする。
+- gate3 分布確定値: raw tap final `total=32,118,528`、`packed=20,754,707` (`64.62%`) / `reglist=2,341,496` (`7.29%`) / `image=9,022,325` (`28.09%`) / `disabled=0`。authority final tail `total=9,046,016`、全 complete summary で `signal=finish=label=0`。readback summary 0、CSR/SIGLBLID/EXTDATA/EXTWRITE read 0、`StoreImage` / `localToHost` / `l2h` log 0 件。
+- gate3 窓比較: demo `9000..13700` は control `fps_full_rebase_gate_2` 11.35 / `fps_v3_minimal_ltoff_1` 11.38 に対し gate3 11.70 で `+3.08%` / `+2.81%`。common `100..23300` は control 11.38 / 11.43 に対し gate3 11.60。全窓で `+25%` 未達。
+- 次設計: readback detector 単体の追加は不要。`docs/ai/decisions/2026-12-03-gpu-gs-feasibility-and-backend-switch.md` §その26 に従い、display-only GPU consumer candidate の診断として `rawBytesByFlg`、tag bucket、`storeImageCalls`、`localToHostProducedConsumedBytes`、TRXDIR value bucket を取る remote gate 設計へ進む。
+- gate4 投入: `scratch/vendor_fps` 側のみ診断 counter を拡張。`[gpu-raw-tap-summary]` に `packedBytes` / `reglistBytes` / `imageBytes` / `disabledBytes`、`[gpu-authority-summary]` に `t0` / `t1` / `t2` / `tother` を追加。`gs_cpu_backend.cpp` に `[gpu-local-to-host-summary] produced= consumed= transfers= consumes=` を追加。remote slug `fps_gpu_readback_counter_gate_4`、profile `fps-dev-noltcg-ninja-gpu-readback-diag`、detached submit @ `2026-12-04 01:02`。remote `.status` は `buildExit=0`・`state=running`・pid `5620`。
+- gate4 途中観測 @ `2026-12-04 01:04`: remote log 4,462,464 bytes、`last_state_vblank=6000`、perf25、`host_avg=12.34` (まだ intro/common 前半のみ)。authority `total=663904`、`t0=660712` / `t1=0` / `t2=3159` / `tother=0`、signal/finish/label 0。raw bytes `packedBytes=122,865,792`、`reglistBytes=419,040`、`imageBytes=1,432,383,232`、`disabledBytes=0`。local-to-host summary はまだ 0 行、`t1=0` のため direction=1 local-to-host transfer は未観測。判定は demo/common 窓到達後に行う。
 
 ## 完了時 Memory Bank 操作
 

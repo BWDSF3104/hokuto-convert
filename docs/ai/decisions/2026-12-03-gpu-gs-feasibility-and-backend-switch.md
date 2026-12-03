@@ -463,6 +463,34 @@ Remote 投入:
 
 GPU authoritative backend はまだ未実装のまま、raw tap / CSR read / authority packet 分布だけを観測する。
 
+## その26 `fps_gpu_readback_cumulative_gate_3` 集計と readback risk 評価（2026-12-04）
+
+- remote terminal: `runExit=124`、`run timeout after 30 minutes`。remote `run.log` 35,754,292 bytes @ `2026-12-04 00:13:58` を `scratch/fps_gpu_readback_cumulative_gate_3.remote.run.log` へ回収した。
+- state compare: gate2 control と common vblank `100..23300` で `DETERMINISTIC`、first diff なし。`fps_v3_minimal_ltoff_1_full.log` と common vblank `100..26800` でも `DETERMINISTIC`。cumulative diagnostic env はこの区間の RAM/ctx/sched/state hash を壊していない。
+- summary 行数: `[gpu-raw-tap-summary]` 125,421 行、`[gpu-authority-summary]` 282,575 行、`[gpu-readback-summary]` 0 行。
+- raw GIF tap 総量: `total=32,118,528`、内訳 `packed=20,754,707` (`64.62%`)、`reglist=2,341,496` (`7.29%`)、`image=9,022,325` (`28.09%`)、`disabled=0`。
+- authority 総量: 最終 tail `total=9,046,016`。最後の完全 summary は `total=9,045,984 trxdir=9,045,984 signal=0 finish=0 label=0` で、全 summary で `signal=finish=label=0`。つまり観測区間 vblank `100..45100` では guest 側の SIGNAL / FINISH / LABEL register write は未観測。
+- readback: `[gpu-readback]` / `[gpu-readback-summary]` は 0 行。`csr=0`、`siglblid=0`、`extdata=0`、`extwrite=0`。log 内に `StoreImage` / `LoadImage` / `localToHost` / `l2h` も 0 件。
+- state boundary 窓分布（summary と state-hash の到達順に基づく近似値）:
+
+| 窓 | raw packed | raw reglist | raw image | authority trxdir | perf host_avg |
+|---|---:|---:|---:|---:|---:|
+| intro `100..3000` | 559,345 | 2,410 | 274,085 | 275,744 | 11.06 |
+| demo `9000..13700` | 3,277,849 | 544,635 | 1,336,940 | 1,339,776 | 11.70 |
+| battle `13000..25300` | 4,927,494 | 390,180 | 2,211,286 | 2,217,984 | 11.99 |
+| gate2 common `100..23300` | 9,739,089 | 1,025,183 | 4,272,400 | 4,285,024 | 11.60 |
+| full final `..45100` | 20,754,707 | 2,341,496 | 9,022,325 | 9,046,016 | 11.27 |
+
+- +25% 判定: fixed control の demo 窓は `fps_full_rebase_gate_2` 11.35 / `fps_v3_minimal_ltoff_1` 11.38。gate3 の demo 窓 11.70 はそれぞれ `+3.08%` / `+2.81%`。common `100..23300` でも control 11.38 / 11.43 に対して gate3 11.60 で `+1.93%` / `+1.48%`。採用目安 `+25%` には遠い。
+- readback risk 評価: 設計時の判定では `storeImage` / `l2hConsumed` / `extWrite` / `extData` のいずれか非 0 なら GPU authoritative で readFifo 相当 adapter または CPU fallback 必須。今回観測した CSR / SIGLBLID / EXT read は 0、SIGNAL / FINISH / LABEL write も 0。したがって観測区間 vblank `100..45100` では readback risk は低い側に移動する。ただし local-to-host byte 総量 counter と `sceGsExecStoreImage` call counter は gate3 に直接埋め込んでいないため、risk 完全クローズではない。次の実測は readback detector 単体の追加ではなく、raw feed の byte 分布と local-to-host 発生量を同時に測る診断に進む。
+- 次の candidate 設計: GPU authoritative backend へ進む前の次実験は `display-only GPU consumer candidate` とする。CPU frontend は現行 authoritative を維持し、raw GIF packet を GPU consumer へ tee して host_avg と visual frame のみを測る。診断 counter は次を必須とする:
+  - `rawBytesByFlg` (`packed` / `reglist` / `image` / `disabled`)
+  - `gifPacketTagBuckets` (`nloop` / `nreg` / `payloadBytes` bucket)
+  - `localToHostProducedConsumedBytes` と `storeImageCalls`
+  - `trxdirValueBuckets` (`value=0|1|2` と `rrw*rrh` bucket)
+  - remote gate profile: `fps-dev-noltcg-ninja-gpu-readback-diag` を拡張し、state compare / host_avg / readback non-zero gate を同一窓 `demo:9000-13700` と `common:100-23300` で取る。
+- 判断点: GPU authoritative backend の本実装へ進むか止めるかは、上の display-only consumer candidate が state compare DETERMINISTIC・visual gate・+25% のいずれかで結果が出た時点で判断表を出す。
+
 ## 参考
 
 - PS2Recomp-Fixer: PCSX2 hardware GS `pcsx2gs.dll`, raw GIF feed, vsync regs, read_fifo/read_local API。 https://github.com/w1284603830/PS2Recomp-Fixer
