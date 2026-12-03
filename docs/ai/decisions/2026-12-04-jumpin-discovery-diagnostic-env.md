@@ -102,3 +102,12 @@ local main runner が空いた時点で 1 本だけ起動する。現行 main fu
 3. 上記 env で `r016_jumpin_discover_run` を 1 本起動する。
 4. `[jumpin-discover]` 集計スクリプトで候補一覧を生成し、task / candidate 状態表へ記録する。
 5. 候補の適用は行わず、従来の単点サイクル／batch 承認判断材料として保持する。
+
+## r016 発見 run 結果（2026-12-04）
+
+- `r016_jumpin_discover_run` exit0、elapsed 1時間20分11秒、log 1,397,901 bytes @03:46:26。r013 dump なし。
+- `[jumpin-discover]` skip は 0 件。
+- 最初の boundary: `[jumpin-discover:boundary] kind=IndirectCall target=0x1facc0 source=0x280f30 reason=not-jr-ra-nop-stub vblank=82664`。
+- 形状: `target[0]=0x3e00008` (`jr $ra`) だが `target[4]=0x102d` (`daddu $v0,$zero,$zero`)。return-stub nop delay 条件外なので素通りしなかった。
+- harvest は 0x1facc0 を `REGISTER_BLOCK_ENTRY`、range `0x1F8B30-0x1FAFF0`、confirmed_by_runtime_target=True、hits=1 と分類した。ファイル: `scratch/r004_candidates_r016_jumpin.txt` / 恒久 candidate `tools/analysis/r004/candidates/r004_candidates_jumpin_1facc0.txt`、集約: `scratch/jumpin_discovery_candidates_r016.txt`。
+- state compare: run18 と common `100..64000` で `DETERMINISTIC`、r015 と common `100..29600` で `DETERMINISTIC`。r016 は run18 no-progress wall を超えて 82600 まで進んだが、発見 env を使った candidate 採取 run であり、wall 前進の断定には使わない。

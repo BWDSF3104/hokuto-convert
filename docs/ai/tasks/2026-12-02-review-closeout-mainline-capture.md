@@ -1,7 +1,7 @@
 # リモートタスク: review 系統の閉鎖記録とメイン側クラッシュ調査への採取移植
 
-**Status**: 進行中（r016 jump-in 発見 run 起動中）
-**Next Action**: r016 terminal後に [jumpin-discover] candidate と boundary を集約し、候補は適用せずに task へ記録する
+**Status**: 進行中（r016 発見 run 解析済み。boundary candidate 0x1facc0 未適用）
+**Next Action**: 0x1facc0 の静的形状/領域確認と単点適用可否を評価する（r016 発見タスクでは候補適用は行わない）
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-review-closeout-mainline-capture.md
@@ -211,4 +211,9 @@ review 側 runtime コピーに実装済みの採取一式（R013）を、メイ
   - 評価: r015 の `vblank=29623` は run18 `vblank=64006` より早いが、`100..29600` の state hash が run18 と一致するため、r014 `17837` 早期 stall を真の main wall と扱うべきではない。lowered sema event log が no-progress 検知を早めた可能性が高い。次は jump-in 発見 run の candidate log 採取用とし、wall 前進比較には使わない。
 - **r016 jump-in 発見 run 投入**: `r016_jumpin_discover_build` exit0、build log 末尾 `Linking CXX executable ps2EntryRunner.exe`、exe `56,753,152` bytes @ `02:16:55`。`r016_jumpin_discover_run` を `docs/ai/tmp/main_run_jumpin_discover_fullenv.ps1` で起動（pid10236、log `scratch/r016_jumpin_discover_run.log`、dump `scratch/r016_jumpin_discover_dump`、env `PS2X_JUMPIN_DISCOVER=1`、max_vblank100000、max_skips10000）。ntfy Priority3 送信済み。
   - 途中 @ `03:41:46`: status running、log `1,373,723` bytes、latest state vblank79300、dma42945。`[jumpin-discover]` / `[jumpin-discover:boundary]` は現時点で 0 件。run18 terminal vblank64006 を超えて継続している。
+- **r016 terminal 解析**: `exit:0` elapsed `1時間20分11秒`、log `1,397,901` bytes @ `03:46:26`。r013 dump なし。heap summary `heapEnd=0x1fcb180`、`callbackTop=0x1fd8000`、`minGap=0x10e80`、`worstGap=0xce80`、`allocCount=3`、`allocFailCount=0`、`guardHits=0`。terminal 直前 state hashは `vblank=82600`。missing target/boundary は 1 件:
+  - `[guest-branch:missing-target] kind=IndirectCall op=JALR source=0x280f30 target=0x1facc0 pc=0x1facc0 ra=0x280f38 sp=0x1fefe90 gp=0x304070 ... target[0x0]=0x3e00008 target[0x4]=0x102d ... policy=1`
+  - `[jumpin-discover:boundary] kind=IndirectCall target=0x1facc0 source=0x280f30 reason=not-jr-ra-nop-stub vblank=82664`
+  - `[jumpin-discover]` skip は 0 件。集約候補: 0 件、boundary 候補: 1 件（`scratch/jumpin_discovery_candidates_r016.txt`、harvest: `scratch/r004_candidates_r016_jumpin.txt`）。harvest verdict `REGISTER_BLOCK_ENTRY`・range `0x1F8B30-0x1FAFF0`・registered=False・case/label False・confirmed_by_runtime_target=True・hits=1。
+  - state compare: `main_capture_fullenv_18_run2.log` と common vblank `100..64000` で `DETERMINISTIC`、`r015_sema_diag2_run.log` と common `100..29600` で `DETERMINISTIC`。r016 は run18 wall を超えて 82600 まで進み、非 return-stub の未登録 target `0x1facc0` で境界停止した。壁前進の断定ではなく、発見 run 由来の candidate/boundary 記録として扱う。
 - **jump-in 発見診断 env 実装（scratch）**: 精査は `docs/ai/decisions/2026-12-04-jumpin-discovery-diagnostic-env.md` に記録。`PS2X_JUMPIN_DISCOVER`、`PS2X_JUMPIN_DISCOVER_MAX_VBLANK`、`PS2X_JUMPIN_DISCOVER_MAX_SKIPS` を追加し、`dispatchGuestBranch` の missing-function path で形状 `jr $ra` + nop delay slot + code address + 4byte target + valid ra の場合に限り `ctx->pc=ra` へ素通りして `[jumpin-discover]` を log する。条件外 miss では `[jumpin-discover:boundary]` 後に `requestStop()`。`EE scheduler` entry 失敗と `vendor_fps` は対象外。静的検証として `ps2_runtime` static library だけを対象にコンパイル/link 成功（warning C4819 のみ）。準備スクリプト: `docs/ai/tmp/parse_jumpin_discovery_log.py`、`docs/ai/tmp/main_run_jumpin_discover_fullenv.ps1`。フル exe link と発見 run は main run 終端後。
