@@ -296,6 +296,30 @@ D. Speed gate:
 4. .104 net cycle experimentの測定表を作る（実行しない）:
    - CPU wall time / GPU wall time / Strata turn latency / VRAM free before-after。
 
+## その22 測定の決め方（2026-12-03）
+
+DriveReview v3 の検証では、比較にビルド構成の差が混ざったこと、alone 率のような代理指標の改善とフレーム時間の改善が一致しなかったこと、効果の判定基準を事前に置かなかったことで、結果の解釈が曖昧になった。GPU GS 調査では同じ形を避ける。
+
+1. 最初の成果物は「GS がフレーム時間に占める割合」とする。固定 control（LTO OFF deterministic control、gate2 と同一のビルド構成と perf 窓 `demo:9000-13700`）の上で測る。この割合が GPU GS 化で得られる効果の上限になる。
+2. 以後の FPS 系の比較は、この control と同一のビルド構成・同一の perf 窓に統一する。ビルド構成の異なる数字は比較に混ぜない。混ざる場合はその旨を明示し、結論の根拠に使わない。
+3. 判定は本指標（フレーム時間／host_avg）で行う。代理指標は診断用に留め、代理指標の改善だけをもって「効果あり」とは報告しない。
+4. 効果判定の閾値を測る前に置く。GPU GS の実装へ進むかの目安（GS 占有率の水準など）は測定方法とセットで提案し、報告では閾値に対してどうだったかを明示する。差が測定のばらつきの範囲内なら「効果は確認できない」とはっきり書く。
+5. 測定は複数回取り、ばらつきの幅を数字と一緒に報告する。1回の測定値だけで判定しない。
+
+### 測定計画への反映
+
+- その19の最初の成果物は「GS占有率」の算出方法と固定controlの定義にする。
+- `.114` remote jobを使う場合も、profileはLTO OFF deterministic control、perf窓 `demo:9000-13700`、同一candidate chain、同一dispatch table、同一ビルド系統に寄せる。
+- GPU GS導入後は「CPU GS対GPU GS」を比較するが、ビルド構成差が混ざる run は補助観察としてのみ扱い、主指標の判定には使わない。
+- 報告は以下を必ずセットで書く:
+  - 測定したperf窓
+  - ビルド構成
+  - host_avgまたはフレーム時間
+  - GS占有率
+  - 使用した閾値
+  - 複数回のばらつき幅
+  - 代理指標と本指標が一致したか不一致だったか
+
 ## その21 Fixer clone 精読で確定した設計寄与（2026-12-03）
 
 - `S:\Documents\Kilo_Commons\reference\PS2Recomp-Fixer` clone 照合の結果、Fixer 側 raw GIF feed は「`GS::processGIFPacket` 付近」ではなく `PS2Memory::submitGifPacket` 直前の path-tagged supply に最も近い。合成 IMAGE continuation は `SuppressRaw` で built-in parser だけに見せ、GPU 側には生 GIF を渡す。
