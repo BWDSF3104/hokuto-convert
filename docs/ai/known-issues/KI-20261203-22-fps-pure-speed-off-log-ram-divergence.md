@@ -58,6 +58,14 @@ DriveReview v3 の `fps-pdb-vendor-fps-minimal-off` pure speed control は main 
   - `vendor_fps/PS2Recomp/ps2xRuntime/src/lib/ps2_runtime.cpp` に main vendor 側の R013 採取装置を移植。`PS2X_R013_TARGET_VBLANK=13700` で `rdram.bin` / `frame.png` / `meta.txt` / `gp_watch.txt` / `gs_registers.txt` / `scheduler.txt` / `ee_context.txt` / `tick_ring.txt` を出す。
   - remote profiles.json に `fps-diag-rambranch-lton-off-dump` / `fps-diag-rambranch-ltoff-ninja-dump` を追加。バックアップ: remote `C:\Build\relay\profiles.json.bak-20261203-fps-ram-divergence`。
 - 投入ジョブ: 最初に起動した `fps_rambranch_diag_lton_1` / `fps_rambranch_diag_ltoff_1` は vendor_fps の R013 移植前に sync していたため停止し、診断移植後の `fps_rambranch_diag_lton_2` / `fps_rambranch_diag_ltoff_2` を再投入した。
+- v3 chunk 実測（2026-12-03 18:18 JST）:
+  - `fps_rambranch_diag_lton_3` は target vblank13700 で clean terminal `exit=0`、run.log `945,886 bytes`、dump `36,245,060 bytes` 回収済み。
+  - `fps_rambranch_diag_ltoff_3` は build exit0 後に run 継続中だが、partial log で vblank8600 まで到達。
+  - `python docs\ai\tmp\r011_ram_chunk_first_diff.py scratch/fps_rambranch_diag_lton_3_full.log scratch/fps_rambranch_diag_ltoff_3_partial.log --vblank-max 10000` の first diff:
+    - `ram` vblank3800
+    - `ram_9` vblank3800
+    - ltoff `ram_9=0x798ae3678de65962`, lton `ram_9=0x698eae16bf342a69`
+  - 1MB chunk `ram_9` は候補アドレス範囲 `0x900000..0x9FFFFF`。v3 診断では全体の RAM 分岐をこの 1MB へ絞れた。
 
 ## 関連正典
 

@@ -38,6 +38,11 @@
   - local milestone: `fps_rambranch_diag_ltoff_3_build.status` `exit:0`
   - remote status: `state=running`, `buildExit=0`, `pid=13732`, updated `2026-12-03T18:14:36+09:00`
   - remote exe: `C:\Build\HokutoConvert\scratch\build\PS2Recomp_fps_dev_noltcg_ninja\ps2xRuntime\ps2EntryRunner.exe` `56,749,056 bytes @ 2026/12/03 18:14`
+- chunk 絞り込み partial 実測:
+  - `python docs\ai\tmp\r011_ram_chunk_first_diff.py scratch/fps_rambranch_diag_lton_3_full.log scratch/fps_rambranch_diag_ltoff_3_partial.log --vblank-max 10000`
+  - first diff `ram` / `ram_9` @ `vblank3800`
+  - `ram_9` ltoff `0x798ae3678de65962`, lton `0x698eae16bf342a69`
+  - 候補領域: 1MB chunk `0x900000..0x9FFFFF`
 
 ## Verification
 
