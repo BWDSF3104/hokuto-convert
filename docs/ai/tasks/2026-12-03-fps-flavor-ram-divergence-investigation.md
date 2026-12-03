@@ -1,8 +1,8 @@
 # FPS flavor RAM 分岐調査
 
-**Status**: 進行中
+**Status**: 進行中（fps_rambranch_diag_lton_3 build完了/run開始）
 **Date**: 2026-12-03
-**Next Action**: fps_rambranch_diag_lton_3 / fps_rambranch_diag_ltoff_3 remote診断待機。scratch/vendor_fps へ診断移植済み。terminal後 run.log copy -> ram chunk first diff -> rdram.bin/frame diff
+**Next Action**: fps_rambranch_diag_lton_3 run terminal後、fps_rambranch_diag_ltoff_3 terminal待ち。terminal後 run.log を一意名コピーし r011_ram_chunk_first_diff.py / r013_rdram_bin_diff.py / meta compare
 
 ## 意図 / 背景
 
