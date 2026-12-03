@@ -74,6 +74,13 @@ Open
 - 判定: observability gate の初期条件は command / IRQ17 観測で成立。Fixer SIO2 full stack へ行く前に B1/B2 の単一原因実験を優先する。B2 log gate は完了、次は B1 相当の wrapper / candidate 単点実験。
 - 詳細: `docs/ai/decisions/2026-12-03-input7-user-judgment-table.md` §その26。
 
+## その27 自動キー入力シナリオ準備（2026-12-03）
+
+- タイトル放置以外の調査への段階拡張設計を作成した。正典: `docs/ai/decisions/2026-12-03-crash-auto-input-scenario-stages.md`。
+- Stage 0「入力受領確認」を通さない限り Stage 1 以降は起動しない。Stage 0 は `PS2X_PAD_READ_DIAG` の `[padread] btns` 変化だけでなく、タイトル→menu相当の画面遷移と state hash first diff の説明を要求する。
+- Stage 1 以降では vblank 固定 scenario provider を検討するが、それは本来 IOP / padman / scePad2 経路の再現証明ではなく、game が pad state を消費するかの確認として扱う。
+- Fixer SIO2 / DualShock 2 full stack 移植は引き続き判断待ち。
+
 ## 関連
 
 - `docs/ai/tasks/2026-11-26-r004-instruction-coverage.md` run70 集計
