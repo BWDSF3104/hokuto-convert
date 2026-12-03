@@ -1,0 +1,37 @@
+# FPS pure speed control の off-log build / 診断 env 差で RAM 分岐
+
+**Date**: 2026-12-03  
+**Status**: Open
+
+## 症状
+
+`fps_v3_pure_speed_control_1`（remote profile `fps-pdb-vendor-fps-minimal-off`）の vblank 進行は `vblank13700` 到達後に remote stop されたが、main / `fps_full_rebase_gate_2` と state compare すると vblank3800 で `ram` / `parts_ram` だけ分岐した。
+
+実測:
+- pure speed: `ram=0xc1ff094b7a35bf71`
+- `fps_full_rebase_gate_2`: `ram=0x66e5357820a13936`
+- `main_capture_fullenv_10_run`: `ram=0x66e5357820a13936`
+- `main_capture_fullenv_11_run2`: `ram=0x66e5357820a13936`
+- `ctx`, `cpu`, `gpr128`, `cop0`, `cop1`, `cop2`, `vu0`, `delay`, `sched`, `ready`, `pending`, `alarm`, `deadline`, `eeCycle`, `heapEnd` は一致。
+
+## 判定
+
+`PS2X_SCHED_DETERMINISTIC=1`・`PS2X_STATE_HASH=100` を含む正典 env 側で、guest RAM 内容が off-log build 系統でずれている。dispatch 進行そのものではなく、診断ログ / GS stats / perf log / host presentation 経路の設定差が guest RAM のタイミング依存部分へ影響している可能性が高い。
+
+## 影響
+
+DriveReview v3 の `fps-pdb-vendor-fps-minimal-off` pure speed control は main integration admission gate を通さない。Step2 全体を不採用にする材料ではなく、原因を小単位へ切り分ける必要がある。
+
+## 次の分離
+
+- `fps_v3_minimal_test_1` / profile `fps-pdb-vendor-fps-minimal-test`:
+  - 同じ off-log build 系統（`PS2X_ENABLE_AGRESSIVE_LOGS=OFF`, `PS2X_ENABLE_RUNTIME_LOGS=OFF`, `PS2X_ENABLE_IOP_RPC_TRACE=OFF`）。
+  - ただし `PS2X_PERF_LOG=1` を設定。
+- 分岐が同じ vblank3800 に出るなら build config 差側。
+- gate2 / main と一致するなら `PS2X_PERF_LOG` / `PS2X_GS_STATS` 未設定側または pure run の host pacing 差側。
+
+## 関連正典
+
+- `docs/ai/decisions/2026-12-03-fps-main-integration-admission-gate.md`
+- `docs/ai/decisions/2026-12-03-fps-perf-window-comparison-design.md`
+- `docs/ai/known-issues/KI-20261203-21-r011-compare-basename-collision.md`

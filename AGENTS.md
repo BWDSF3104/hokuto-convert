@@ -264,6 +264,11 @@ python tools/analysis/agents_pointer_check.py
   - `docs/ai/known-issues/KI-20261127-16-r004-run65-stack-overflow.md`（run65 stack overflow の状態記録）
   - `docs/ai/known-issues/KI-20261128-17-r004-title-low-fps-input-unconfirmed.md`（タイトル低 FPS と入力確認）
   - `docs/ai/known-issues/KI-20261201-18-fps-remote-pure-unset-runner-exit-1.md`（FPS pure-unset gate の remote runner exit 1）
+  - `docs/ai/known-issues/KI-20261203-19-runner-start-before-link-completion-crash.md`（runner 起動时机と link 完了待ち）
+  - `docs/ai/known-issues/KI-20261203-19-run-start-accessviolation-after-1fb510-apply.md`（0x1fb510 適用直後の access violation 状態記録）
+  - `docs/ai/known-issues/KI-20261203-20-vs-tree-build-wrong-exe-in-jumpin-cycle.md`（jump-in サイクルで VS/MSBuild ツリーを使うと run が使わない exe になる）
+  - `docs/ai/known-issues/KI-20261203-21-r011-compare-basename-collision.md`（r011 compare の basename 衝突と一意名回避）
+  - `docs/ai/known-issues/KI-20261203-22-fps-pure-speed-off-log-ram-divergence.md`（FPS pure speed off-log build / 診断 env 差の RAM 分岐）
   - 解決済みは `docs/ai/known-issues/archive/`（現在 0 件）
 - `docs/ai/reference/` の正典一覧:
   - `docs/ai/reference/external-input-paths.md`（ISO・BIOS 待受パス）
