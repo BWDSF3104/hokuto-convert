@@ -1,7 +1,7 @@
 # リモートタスク: review 系統の閉鎖記録とメイン側クラッシュ調査への採取移植
 
-**Status**: 進行中（r015 解析済み。jump-in 発見 run 準備中）
-**Next Action**: r016_jumpin_discover_build terminal確認後に r016_jumpin_discover_run を起動して [jumpin-discover] 候補を採取する
+**Status**: 進行中（r016 jump-in 発見 run 起動中）
+**Next Action**: r016 terminal後に [jumpin-discover] candidate と boundary を集約し、候補は適用せずに task へ記録する
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-review-closeout-mainline-capture.md
@@ -209,4 +209,5 @@ review 側 runtime コピーに実装済みの採取一式（R013）を、メイ
   - dump scheduler: thread2 `entry=0x2984a0 wait sema4`、thread4 `entry=0x29d7b0 wait sema10`、thread3 `entry=0x29daf0 status=1 wait=0`。sema4 `count=0 waiters=1`、sema10 `count=0 waiters=1`、sema9 `count=0 waiters=0`。この wait 状態は run18 terminal dump `r013_stall_dump_main_fullenv_18_run2` と同じ thread/semaphore 形状（run18 terminal: `vblank=64006 pc=0x28a1cc dma=34515`）。
   - tick_ring: loop47760 から `vblank=29623 pc=0x28a1b4 dma=15721 gif=15721` が 20 サンプル連続し r013 stall capture。run18 側は同 state hash の後続 progress があり、r015 は `0x28a1b4` 付近で progress counters と vblank が止まった。
   - 評価: r015 の `vblank=29623` は run18 `vblank=64006` より早いが、`100..29600` の state hash が run18 と一致するため、r014 `17837` 早期 stall を真の main wall と扱うべきではない。lowered sema event log が no-progress 検知を早めた可能性が高い。次は jump-in 発見 run の candidate log 採取用とし、wall 前進比較には使わない。
+- **r016 jump-in 発見 run 投入**: `r016_jumpin_discover_build` exit0、build log 末尾 `Linking CXX executable ps2EntryRunner.exe`、exe `56,753,152` bytes @ `02:16:55`。`r016_jumpin_discover_run` を `docs/ai/tmp/main_run_jumpin_discover_fullenv.ps1` で起動（pid10236、log `scratch/r016_jumpin_discover_run.log`、dump `scratch/r016_jumpin_discover_dump`、env `PS2X_JUMPIN_DISCOVER=1`、max_vblank100000、max_skips10000）。ntfy Priority3 送信済み。
 - **jump-in 発見診断 env 実装（scratch）**: 精査は `docs/ai/decisions/2026-12-04-jumpin-discovery-diagnostic-env.md` に記録。`PS2X_JUMPIN_DISCOVER`、`PS2X_JUMPIN_DISCOVER_MAX_VBLANK`、`PS2X_JUMPIN_DISCOVER_MAX_SKIPS` を追加し、`dispatchGuestBranch` の missing-function path で形状 `jr $ra` + nop delay slot + code address + 4byte target + valid ra の場合に限り `ctx->pc=ra` へ素通りして `[jumpin-discover]` を log する。条件外 miss では `[jumpin-discover:boundary]` 後に `requestStop()`。`EE scheduler` entry 失敗と `vendor_fps` は対象外。静的検証として `ps2_runtime` static library だけを対象にコンパイル/link 成功（warning C4819 のみ）。準備スクリプト: `docs/ai/tmp/parse_jumpin_discovery_log.py`、`docs/ai/tmp/main_run_jumpin_discover_fullenv.ps1`。フル exe link と発見 run は main run 終端後。
