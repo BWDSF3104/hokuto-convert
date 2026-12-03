@@ -70,6 +70,7 @@ PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉�
   - hybrid batch 評価は `registration correctness` / `execution confirmation` / `runtime stability` を分離する。`DETERMINISTIC` は candidate が実際に呼ばれた保証ではない。当面は A 候補 1 件を基本にし、B/C 候補は同一 dispatch 系統の根拠があるときだけ 1〜3 件添える。
   - 実行中 runner/build を理由なく停止しない。完了判定は status だけでなく log 末尾と成果物の更新日時・サイズを併せて見る。
   - 低 FPS 制約: GS raster 律速が主因候補。GS 実処理・DMA/GIF/VIF・frame buffer 診断を無効化して FPS を稼ぐ方針は取らない。
+  - FPS 改善の main 統合前提: `scratch/vendor_fps` 分離は安全に評価するための一時措置であり、最終形は main dispatch tree `scratch/vendor` への統合。pure speed control run と state / audit nonimpedance gate は FPS 側採用判定ではなく main 統合 admission として扱う。nonimpedance gate 不通過時は Step2 全体を不採用にせず、空 bounds 早期 return、depth read/write span 分離、primitive bounds ベース page span 化などの小変更単位で state hash と demo 区間 host_avg を A/B 比較し、GS 完了タイミングのずれが原因ならその旨を統合可否判断材料として報告する。正典: `docs/ai/decisions/2026-12-03-fps-main-integration-admission-gate.md`。
   - Snapshot 運用: vendor scratch を編集元、main snapshot を正典とし、snapshot 出力先だけへ恒久物を置かない。正典 rule: `docs/ai/rules/r004-snapshot-canonical-source-rule.md`
   - Runner watch 正典 rule: `docs/ai/rules/pcsx2-cpu-only-and-build-monitoring.md`。runner watch JSON は `progress.stallSeconds:null` と `logStallSeconds:300` を既定で含める。
   - WinDbg が必要な場合は `docs/ai/reference/windbg-ps2recomp-crash-analysis.md`。native RIP と guest PC を分離し、EXE / PDB / MAP の対応確認を必須とする。
@@ -204,6 +205,7 @@ python tools/analysis/agents_pointer_check.py
 | FPS gate run 早期打ち切り（perf 区間確保・壁通過証跡があれば stop、main 系統は対象外） | `docs/ai/decisions/2026-12-03-fps-gate-early-stop.md` |
 | FPS ランナーは通知原則の例外（その5）: run 中に status/log を能動確認し、目安2点充足で remote stop | `docs/ai/decisions/2026-12-03-fps-runner-notification-exception.md` |
 | FPS の次工程は main run 待機中に perf 窓比較設計を進める（その6・DriveReview Stage3 項目5 は前提にしない） | `docs/ai/decisions/2026-12-03-fps-perf-window-comparison-design.md` |
+| FPS 改善は main dispatch tree 統合を前提とし、pure speed / nonimpedance gate は main admission として扱う（その8） | `docs/ai/decisions/2026-12-03-fps-main-integration-admission-gate.md` |
 
 ## 静的解析環境 Ghidra / PS2 Emotion Engine（本プロジェクト固有）
 

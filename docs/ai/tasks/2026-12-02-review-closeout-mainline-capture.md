@@ -1,8 +1,8 @@
 # リモートタスク: review 系統の閉鎖記録とメイン側クラッシュ調査への採取移植
 
-**Status**: 進行中(項目1-5完了。項目6 main 0x2275d0適用済みでrun11_run2実行中。項目7 padread未確認。項目8 DriveReview v3検証列進行中: fps_full_rebase_gate_2完了・wall通過・state/audit PASS、pure_speed_control投入済み)
+**Status**: 進行中(項目1-5完了。項目6 main 0x2275d0適用済みでrun11_run2実行中。項目7 padread未確認。項目8 DriveReview v3検証列進行中: fps_full_rebase_gate_2完了・wall通過・state/audit PASS、pure_speed_control投入済み。その8でFPS改善はmain統合前提、gateはmain admission、nonimpedance不通過時はStep2小変更A/B分割で切り分け)
 ps_v3_pure_speed_control_1 remote build/run 投入済み。perf窓比較設計済み)
-**Next Action**: pure speed control remote log確認で wall time 算出。main run11_run2 完了判定と並行して、Step2 FPS側採用可否報告。
+**Next Action**: pure speed control remote log確認で wall time 算出。main run11_run2 完了判定と並行して、pure speedとnonimpedance gateをmain統合admissionとして評価し、必要ならStep2小変更単位A/B比較結果を報告。
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-review-closeout-mainline-capture.md
@@ -162,3 +162,4 @@ review 側 runtime コピーに実装済みの採取一式（R013）を、メイ
 - **その5 FPS ランナー通知原則例外**: FPS gate run は通知待ちにせず、remote status/log を run 中に確認し、その3の目安2点（前回壁通過証跡・perf サンプル十分）充足で remote stop する。main 系統は対象外。AGENTS.md §恒久運用へ追記済み、正典 `docs/ai/decisions/2026-12-03-fps-runner-notification-exception.md`。
 - **FPS側進行（.114を待機させない）**: main 側 0x2275d0 単点適用後、`register_table_diff_main_to_fps.py` で `only_in_main=1` を確認し、`scratch/r004_candidates_register_diff_to_fps_2275d0.txt` を FPS 側へ適用（`APPLIED: 2 generated edits, 1 register lines`）。適用後差分 `only_in_main=0 / only_in_fps=0`。remote gate `fps_full_rebase_gate_2` を `fps-dev-noltcg-ninja` + `-SyncVendorFps` で投入済み。build milestone `fps_full_rebase_gate_2_build` は **exit:0・1分3秒**、remote `.status` `state=running`, `buildExit=0`, pid `11984`, 11:21 時点で `run.log 903,544 bytes`。通知待ちではなく 11:35 に remote log を確認して早期打ち切り条件を見る。
 - **その6 FPS perf 窓比較設計**: gate_1〜3 と full rebase の `demo:9000-13700` 窓を比較。既存ログ取得済みで、主窓は gate_1 `host_avg=11.3` / gate_2 `11.3` / gate_3 `11.3` / full_gate1 `11.3`、`high=0`。dispatch 進行だけでは FPS 窓に効果なし。設計は `docs/ai/decisions/2026-12-03-fps-perf-window-comparison-design.md` に記録。次 gate 計画は `fps_full_rebase_gate_2` を最新 control として perf 窓を取得し、改善候補がなければ GS upload / presentation 診断分離へ移る。
+- **その8 FPS main 統合前提**: DriveReview v3 の `scratch/vendor_fps` 分離は最終形 main dispatch tree 統合のための一時評価と位置づけ、`fps_v3_pure_speed_control_1` と state / audit nonimpedance gate は FPS 側採用判定ではなく main 統合 admission として扱うことを決定。nonimpedance gate 不通過時は Step2 全体を不採用にせず、空 bounds 早期 return、depth read/write span 分離、primitive bounds ベース page span 化などの小変更単位で state hash と demo 区間 host_avg を A/B 比較する。原因が個別小変更でなく batch 化に伴う GS 完了タイミングのずれである可能性も含め、切り分け結果を報告に含める。正典: `docs/ai/decisions/2026-12-03-fps-main-integration-admission-gate.md`。
