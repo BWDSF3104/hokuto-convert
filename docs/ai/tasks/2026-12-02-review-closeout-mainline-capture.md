@@ -1,7 +1,7 @@
 # リモートタスク: review 系統の閉鎖記録とメイン側クラッシュ調査への採取移植
 
-**Status**: 進行中（r016 静的評価済み。0x1facc0 単点適用 可・未適用）
-**Next Action**: 0x1facc0 の単点適用サイクル（apply/audit/build/fullenv）は別途。r016 発見タスクでは適用しない
+**Status**: 進行中（0x1facc0 単点適用済み・fullenv 検証 run 待ち）
+**Next Action**: apply_1facc0_build terminal確認後に apply_1facc0_fullenv_run を full env で採取し、run18 control と state compare・wall/進行を判定する
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-review-closeout-mainline-capture.md
@@ -217,4 +217,5 @@ review 側 runtime コピーに実装済みの採取一式（R013）を、メイ
   - `[jumpin-discover]` skip は 0 件。集約候補: 0 件、boundary 候補: 1 件（`scratch/jumpin_discovery_candidates_r016.txt`、harvest: `scratch/r004_candidates_r016_jumpin.txt`）。harvest verdict `REGISTER_BLOCK_ENTRY`・range `0x1F8B30-0x1FAFF0`・registered=False・case/label False・confirmed_by_runtime_target=True・hits=1。
   - state compare: `main_capture_fullenv_18_run2.log` と common vblank `100..64000` で `DETERMINISTIC`、`r015_sema_diag2_run.log` と common `100..29600` で `DETERMINISTIC`。r016 は run18 wall を超えて 82600 まで進み、非 return-stub の未登録 target `0x1facc0` で境界停止した。壁前進の断定ではなく、発見 run 由来の candidate/boundary 記録として扱う。
   - 静的評価: `0x1facc0` は ELF code segment `0x100000..0x39B100` 内の 4byte 境界で、生成 part_008 の `sub_001F8B30_0x1f8b30`（range `0x1f8b30-0x1faff0`）内。source `0x280f30` は `lw $v0,0xC($v0)` → `beqz` guard → `jalr $v0` で、ra=`0x280f38`、delay slot は `daddu $a1,$zero,$zero`。target 形状は `jr $ra` だが delay が `daddu $v0,$zero,$zero` で nop ではない。return-stub 一括承認 range `0x1faff0-0x200220` 外であり、形状外のため一括対象外。単点 `REGISTER_BLOCK_ENTRY` として妥当性評価は「可」: 登録後は dispatch → switch `case 0x1facc0` → `label_1facc0` → `daddu $v0` → return to `0x280f38` の形になる。dry-run 実測 `candidates_applied=1`・part_008 `+2 edits`・planned table `1`・prototypes `0`。pre-audit 実測 `FAIL NOT_REGISTERED 1`（未適用として期待値）。ただし本タスクでは適用しない。
+- **0x1facc0 単点適用サイクル開始**: 静的評価後、ユーザー指示により単点適用実施。pre-audit `FAIL NOT_REGISTERED 1`（期待値）→ apply `APPLIED: 2 generated edits, 1 register lines, 0 prototypes`。実編集: `case 0x1facc0u: goto label_1facc0;`（part_008 L48506）、`label_1facc0:`（part_008 L59959）、`g_ps2RecompiledFunctionTable[256814] = sub_001F8B30_0x1f8b30; // 0x1facc0`（register line）。post-audit PASS（problems0）、`r004_verify_case_scope.py` `scope_problems=0`。検証前に scratch の r014 sema create/wait/signal event log を削除し、fullenv wall に診断 log が乗らないようにした。増分ビルド `apply_1facc0_build` 起動（pid10928）。ビルド terminal 後に full env 採取 run `apply_1facc0_fullenv_run` / dump `scratch/r017_stall_dump_main_fullenv_1facc0` を予定。
 - **jump-in 発見診断 env 実装（scratch）**: 精査は `docs/ai/decisions/2026-12-04-jumpin-discovery-diagnostic-env.md` に記録。`PS2X_JUMPIN_DISCOVER`、`PS2X_JUMPIN_DISCOVER_MAX_VBLANK`、`PS2X_JUMPIN_DISCOVER_MAX_SKIPS` を追加し、`dispatchGuestBranch` の missing-function path で形状 `jr $ra` + nop delay slot + code address + 4byte target + valid ra の場合に限り `ctx->pc=ra` へ素通りして `[jumpin-discover]` を log する。条件外 miss では `[jumpin-discover:boundary]` 後に `requestStop()`。`EE scheduler` entry 失敗と `vendor_fps` は対象外。静的検証として `ps2_runtime` static library だけを対象にコンパイル/link 成功（warning C4819 のみ）。準備スクリプト: `docs/ai/tmp/parse_jumpin_discovery_log.py`、`docs/ai/tmp/main_run_jumpin_discover_fullenv.ps1`。フル exe link と発見 run は main run 終端後。
