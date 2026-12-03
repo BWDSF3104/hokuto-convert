@@ -1203,6 +1203,7 @@ remote FPS:
   - gate2 / main を混ぜた比較: first diff `vblank3800` の `ram` / `parts_ram`。control / minimal / pure 側 `0xc1ff094b7a35bf71`、gate2 / main 側 `0x66e5357820a13936`。
 - perf report `scratch/fps_v3_lto_gsstats_control_1_perf.txt`: `demo:9000-13700 host_avg=13.9`。gate2 の `demo:9000-13700 host_avg=11.3` より速いが、guest RAM 分岐のため main integration admission gate には通さない。
 - 現時点の解釈: `PS2X_GS_STATS` 有無や logs-on/off より、LTO ON / PDB build tree 候補が強い。next は vendor_fps の GS Step2 / bounds batching / host pacing を小単位へ分解し、LTO OFF deterministic control（gate2）と比較して main 統合可否を判断する。
+- `fps_v3_minimal_test_2` clean re-run: agent remote `stop` で `state=stopped @15:38:51`。remote run.log `1,014,248 bytes` を `scratch/fps_v3_minimal_test_2_full.log` へ回収。minimal2 / minimal1 / pure / control だけ state compare は `DETERMINISTIC`、gate/main 混在では first diff `vblank3800` の `ram` / `parts_ram`。perf 窓 `demo:9000-13700 host_avg=13.6`。`fps_v3_minimal_test_1` の file lock は content ではなくジョブ終端処理構成の問題として確定。
 
 ## Step2 小変更候補（remote A/B 用静的分解）
 

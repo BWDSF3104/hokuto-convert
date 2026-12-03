@@ -45,6 +45,7 @@ DriveReview v3 の `fps-pdb-vendor-fps-minimal-off` pure speed control は main 
 - 一意名コピー `scratch/fps_v3_lto_gsstats_control_1_full.log` 後の full state compare: `fps_v3_lto_gsstats_control_1_full` / `fps_v3_minimal_test_1` / `fps_v3_pure_speed_control_1` だけで `DETERMINISTIC`。gate2 / main 側との common 比較では `ram` / `parts_ram` first diff `vblank3800` で control 側 `0xc1ff094b7a35bf71`、gate2/main 側 `0x66e5357820a13936`。
 - perf 窓比較: `ps2_perf_window_report.py --range demo:9000-13700` 実測で control の `demo:9000-13700 host_avg=13.9`。gate2 側の `demo:9000-13700 host_avg=11.3` より速いが、guest RAM が非決定。
 - 現時点の判定: logs / `PS2X_GS_STATS` より LTO ON / PDB build tree 側の候補が強い。LTO ON 系は速いが main admission gate で要求する deterministic control ではない。次は LTO OFF 側 logs-on control（gate2）と LTO ON 側 logs-on control（control）の diff として、`vendor_fps` GS Step2 / bounds batching / host pacing 経路の小単位分離へ進む。
+- `fps_v3_minimal_test_2` 再検証: agent remote `stop` で clean terminal `state=stopped @15:38:51`。full log `1,014,248 bytes`。minimal2 / minimal1 / pure / control の 4 本だけでは `DETERMINISTIC`、gate/main 混在では `vblank3800` RAM 分岐が再現。perf 窓 `demo:9000-13700 host_avg=13.6`。`fps_v3_minimal_test_1` の file lock は content ではなくジョブ終端処理構成の問題と確定。
 - 切り分けは logs/env だけでなく、`vendor_fps` の GS Step2 / bounds batching / host pacing 経路の小単位 diff へ移す。
 
 ## 関連正典
