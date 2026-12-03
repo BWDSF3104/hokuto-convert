@@ -512,6 +512,25 @@ GPU authoritative backend はまだ未実装のまま、raw tap / CSR read / aut
 
 - 次 candidate 範囲: authoritative backend 判断表では、まず `image` byte 総量と `t2` TRXDIR 非0 packet だけを対象にした display-only consumer tee を考える。`reglist` と `packed` は byte 量より packet 数が多いため、初期 candidate では `image` path の GPU 化、`reglist/packed` path は CPU authority 維持を候補として分離する。read/l2h が 0 なので readback adapter より先に packet class 別 GPU consumer の速度 gate が必要。
 
+## その28 GPU authoritative backend 判断表（2026-12-04）
+
+根拠区間: gate3/gate4 の vblank `100..45100` / `100..45000`。採用目安は同一 control に対し `host_avg +25%`。
+
+| 候補 | 実測根拠 | 利点 | リスク | 判定 |
+|---|---|---|---|---|
+| A. CPU authoritative 維持（control） | gate2/3/4 で state compare `DETERMINISTIC`、host_avg は control 帯 `11.25..11.43` 前後 | 状態再現と安全側 | FPS 改善根拠なし | 次 candidate の control として維持 |
+| B. `image` path だけの display-only tee | full raw byte: `imageBytes=22,440,373,952` に対し `packedBytes=1,735,956,704` / `reglistBytes=294,771,200`。authority `trxdir=9,005,280`、`t2=24,222`、signal/finish/label=0、read/l2h=0 | raster/upload byte 総量に対する GPU 化可能性を最小範囲で測れる | tee 負荷、visual mismatch、image packet 意味の誤解釈 | **次の candidate として推奨**。CPU frontend authority は維持し、image packet を display-only consumer へ tee して host_avg / visual / state を測る |
+| C. `packed` / `reglist` path の tee | packet 数では packed 20,658,373・reglist 2,328,236 だが byte 総量は image より大幅に小さい | 制御封包の一部 GPU 化余地 | reglist/packed は状態・描画命令解釈の影響が大きい。速度効果の期待値は byte 分布から低い | B 後の比較対象。当面は単独 candidate 不採用 |
+| D. TRXDIR authority 側を GPU 化する | `t2=24,222` のみ TRXDIR value 2、t1=0。signal/finish/label 未観測 | transfer 制御の GPU 化可能性を示す | authority 制御意味を CPU から奪うため regression 範囲が広い | B が通るまで保留。readback / signal / finish 非0 が出たら再評価 |
+| E. readback adapter 先行実装 | gate3/gate4 で CSR/SIGLBLID/EXTDATA/EXTWRITE read 0、local-to-host produced/consumed 0 | 将来の readback 必要時に有用 | 観測区間では必要性が低い。不要な同期 readFifo 相当経路を増やす | 当面不採用。read/l2h 非0 の remote gate が出た時点で投入 |
+| F. full GPU authoritative GS backend | GS busy/raster-ish gate は通過したが、gate3/4 の host_avg は control と同帯 | 大規模速化の可能性 | 状態再現・VIF/GS 整合・local-to-host・visual gate を一度に広げる | B（image tee）で `+25%` と visual/state gate を超えるまで不採用 |
+
+次 candidate 設計（判断表から出る最小実験）:
+- 名前案: `fps_gpu_display_image_tee_5`
+- 実装範囲: `scratch/vendor_fps` の CPU GS frontend は authoritative のまま、`IMAGE` packet を display-only consumer へ tee する。`reglist` / `packed` / authority 制御は CPU 側を維持する。
+- 必須観測: `state compare DETERMINISTIC`、demo/common host_avg、`+25%`、visual frame、tee consumed bytes、read/l2h non-zero 検知。
+- 採用判断: `state DETERMINISTIC` と visual gate を満たし、demo/common の host_avg が control 比 `+25%` 以上で初めて GPU display consumer 拡大を判断する。満たさなければ full GPU authoritative backend へ進まない。
+
 ## 参考
 
 - PS2Recomp-Fixer: PCSX2 hardware GS `pcsx2gs.dll`, raw GIF feed, vsync regs, read_fifo/read_local API。 https://github.com/w1284603830/PS2Recomp-Fixer
