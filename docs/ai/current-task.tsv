@@ -12,4 +12,3 @@ docs/ai/tasks/2026-11-30-ps2recomp-dispatch-additional-investigation.md	進行�
 docs/ai/tasks/2026-12-02-review-closeout-mainline-capture.md	進行中（run15 terminal・0x237f90 単点適用・検証 run16 起動）	main_capture_fullenv_16_run terminal 後、run15 と比較して 0x237f90 壁解消と dma/gif/新壁前進判定
 docs/ai/tasks/2026-12-03-fps-flavor-ram-divergence-investigation.md	進行中（lton_3/ltoff_3 terminal 回収・target byte diff 特定済み）	0x9d2600/0x9d4600/0x1e58710 の float field の owner と FP/timer 分岐原因を解析
 docs/ai/tasks/2026-12-03-gpu-gs-feasibility-investigation.md	進行中	GPU GS設計案をdecisionへ記録済み。次はreadback dynamic detector設計と.104/.114 net cycle測定表を詰める（実装はしない）
-docs/ai/tasks/2026-12-03-114-relay-run-only-route.md	進行中（実装済み・検証 run は FPS ジョブ完了後に再投入予定）	fps_rambranch_diag_lton_3 / fps_rambranch_diag_ltoff_3 終端後に relay_runonly_selftest_1 を再投入し、building を経ずに running から terminal へ遷移することと .104 mirror 追従を確認

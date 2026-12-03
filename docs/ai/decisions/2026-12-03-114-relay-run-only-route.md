@@ -1,7 +1,7 @@
 # .114 中継の run のみルート追加（2026-12-03 その20）
 
 **Date**: 2026-12-03
-**Status**: Accepted（実装・検証投入済み。検証 terminal 確認待ち）
+**Status**: Accepted（実装・検証完了）
 **Priority**: 低（主線 jump-in、その18 RAM 分岐調査、その19 GPU GS 調査より後）
 
 ## 決定
@@ -75,3 +75,10 @@ pwsh -NoProfile -File "S:\Documents\Kilo_Commons\Common_Operations\scripts\backg
   - profile: `selftest-run-only`
   - 投入時 remote status: `state=queued`, `blockedBy=other-build`, `detail=waiting-gate`
 - 次確認: 現行 FPS remote 診断のビルド/実行が終わった後、`relay_runonly_selftest_1` が `building` を経ずに `running` へ遷移し、`run.log` と local mirror が生成されることを確認する。
+- 2026-12-03 18:46 JST 検証完了:
+  - `relay_runonly_selftest_1` は queued 競合を避けるため停止済み。検証完了は新 slug `relay_runonly_selftest_2` で確認。
+  - remote status: `state=done`, `runDetail=completed`, `buildExit=0`, `runExit=0`, `exit=0`, updated `2026-12-03T18:46:10+09:00`。
+  - remote `build.log`: `run-only accepted; artifact=...` → `run starting` → `run exit: 0`。`building` 遷移は出ない。
+  - local milestone: `relay_runonly_selftest_2_run.*` のみ生成。`relay_runonly_selftest_2_build` は未生成。
+  - remote `run.log` に `run-phase-selftest-runonly` 出力を確認。
+  - 判定: `runOnly` ルートは remote 側で configure/build 省略・artifact gate・run phase 実行、local 側で sync/build milestone/artifact 回収抑制、run terminal mirror 生成を満たす。

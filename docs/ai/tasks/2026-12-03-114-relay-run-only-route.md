@@ -1,6 +1,6 @@
 # .114 中継 run のみルート追加
 
-**Status**: 進行中（実装済み・検証 run は FPS ジョブ完了後に再投入予定）
+**Status**: 完了
 **Date**: 2026-12-03
 **Next Action**: fps_rambranch_diag_lton_3 / fps_rambranch_diag_ltoff_3 終端後に relay_runonly_selftest_1 を再投入し、building を経ずに running から terminal へ遷移することと .104 mirror 追従を確認
 
@@ -43,6 +43,14 @@
 - commit:
   - Common_Operations `33bf6b9` `feat: 114 relay run-only ルートを追加` (push済み)
   - HokutoConvert `569c486` `docs: 114 relay run-only ルートの設計記録を追加` (push済み)
+- 2026-12-03 18:46 JST 検証 run 完了:
+  - slug: `relay_runonly_selftest_2`（前回 `relay_runonly_selftest_1` の terminal slug 再利用を避けるため新 slug）
+  - remote status: `state=done`, updated `2026-12-03T18:46:10+09:00`, `runDetail=completed`, `buildExit=0`, `runExit=0`, `exit=0`, artifact `build\Release\selftest.exe`
+  - remote job dir: `C:\Build\jobs\relay_runonly_selftest_2` に `.status` 210 bytes、`build.log` 300 bytes、`job.json` 141 bytes、`run.log` 157 bytes
+  - remote build.log: `run-only accepted; artifact=...` → `run starting` → `run exit: 0`。`building` 遷移なし。
+  - remote run.log: `run-phase-selftest-runonly` 出力あり。
+  - local terminal: `scratch/relay_runonly_selftest_2_run.log` `remote_run_terminal ... state=done buildExit=0 runExit=0 exit=0`
+  - local milestone files: `relay_runonly_selftest_2_run.*` のみ。`relay_runonly_selftest_2_build` マイルストーンは生成されていない。
 
 ## 完了時 Memory Bank 操作
 
