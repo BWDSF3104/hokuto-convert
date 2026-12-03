@@ -1,7 +1,7 @@
 # リモートタスク: review 系統の閉鎖記録とメイン側クラッシュ調査への採取移植
 
-**Status**: 進行中(項目1-5完了。項目6: 単点8件+return stub バッチ16件=検証済み前進(dma 16900→17222)、0x1e3050 適用済みで run10 待ち。項目7: 実装済み・pad 観測 run 実行中。項目8: remote ninja 計測済み・vendor_fps rebase 実行中(gate_1 は 0x1fc4c0 で同一壁・766件差分判明、単点反映で gate_2 投入)
-**Next Action**: pad 観測結果確認 → main_capture_fullenv_10_run(0x1e3050 検証) → fps_rebase_gate_2 結果確認(766件 full rebase の可否判断) → 報告2本
+**Status**: 進行中(項目1-5完了。項目6: 単点8件+return stub バッチ16件=検証済み前進、run10 実行中。項目7: 実装・pad run 完了だが padread 0 件で入力 poll 未確認。項目8: gate_2 で vendor_fps 壁 0x1fc4c0→0x1ff3d0 前進・gate_3 投入済み)
+**Next Action**: main_capture_fullenv_10_run 結果比較 → 必要なら pad longer/target run → fps_rebase_gate_3 到達確認と次壁単点反映 → 報告2本
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-review-closeout-mainline-capture.md

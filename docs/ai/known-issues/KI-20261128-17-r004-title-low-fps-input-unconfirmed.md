@@ -49,7 +49,7 @@ Open
 
 - 実装 1（キーボード強制）: `scratch/vendor/PS2Recomp/ps2xRuntime/include/ps2_log.h` に `pad_force_keyboard_enabled()`（env `PS2X_PAD_FORCE_KEYBOARD`）を追加し、`scratch/vendor/PS2Recomp/ps2xRuntime/src/lib/ps2_pad.cpp` の `readState` で `useGamepad = IsGamepadAvailable(kGamepad);` の直後に `if (ps2_log::pad_force_keyboard_enabled()) useGamepad = false;` を插入。env 未設定時は従来挙動のまま（既定無効）。
 - 実装 2（入力観測 log）: 同じく `pad_read_diag_enabled()`（env `PS2X_PAD_READ_DIAG`）で `readState` 末尾に low volume 出力。条件は「bit mask が変化」または「256 回に 1 回」で、形式 `[padread] calls=<dec> btns=0x<hex> useGamepad=0|1`。`std::cerr` 使用は `ps2_runtime.cpp` の `[r010:*]` 系と同じ慣習。
-- 検証状態: link せず obj 再コンパイルで妥当性確認（`docs/ai/tmp/ninja_obj_compile.ps1 -Obj ps2xRuntime/CMakeFiles/ps2EntryRunner.dir/Unity/unity_0_cxx.cxx.obj` → pch + unity_0 再コンパイル・エラーなし・obj 6,161,885 bytes @08:57:38）。**link と実行 run は未実施**（実行中の `main_capture_fullenv_9_run` の exe を触らないため）。run 実行後に「guest が pad を poll しているか」「キーボードで操作できるか」を確定する。
+- 検証状態: link 完了（`main_apply1e3050_pad_build_1` 12分13秒・exit:0・exe 56,747,520 bytes @09:28:27）。実行 run `main_pad_diag_run_1` は `exit:0`・elapsed 5分52秒・`[r013:capture] reason=target-vblank vblank=8109 elapsed_s=351.426`・終端 `Game thread returned. PC=0x297d98 RA=0x293bd8`・heap summary `allocFailCount=0`。ただし `scratch/main_pad_diag_run_1.log` に `padread` / `pad` / `padman` / `xpadman` / `libpad` / `scePad2` のいずれも **0 件**。→ env ゲートと obj 実装自体は通っているが、この target 8109 区間では `PSPadBackend::readState()` が呼ばれた痕跡が確認できない。poll 未確認は解消せず。
 - 関連観測（変更前の事実）: メイン baseline ログに `padman` / `xpadman` / `libpad` / `scePad2` / `[padread]` 観測 0 件（`sio2man` / `dbcman` / `sio2d` は各 1 件）。
 
 ## 関連

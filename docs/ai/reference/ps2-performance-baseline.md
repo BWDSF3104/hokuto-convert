@@ -1120,4 +1120,18 @@ remote FPS:
 - 判断事項として残る: **766 件をまとめて反映する full rebase は現在の許可（return stub 型このバッチ限り）の範囲外**。一括反映を承認するか、壁が指す住所だけ単点で順次反映するか（現状は後方で運用中）。
 - 進行中の速度（09:13 時点・`run.log` 953,396 bytes）: `[perf]` = `vsync=392 guest_vps=77.6 host_fps=18.2 black_frames=13 audio_rate=62010 audio_underruns=+48 audio_dropped_frames=+83434`（起動直後の Catch-up 域）、`vsync=1040 guest_vps=94.2 host_fps=11.4 audio_dropped_frames=+35585`、その後は `vsync=9667..9819 guest_vps=14.9..15.4 host_fps=8.5..9.2 black_frames=0 audio_rate=11.9k..12.3k audio_underruns=+18..+20`。
 - GS 側は実動作（同一 run の `[gsstats]`）: `Mpx/s box=18.14 inside=16.96 written=16.96 texsamples=14.59 bigbox=3.70`、`gs-thread time tracked=0.0% untracked=18.8% serialBatch=66.4% alone=0.0% clut=0.3% transfer=2.6% upload=10.0% capture=0.2% submitOther=1.0% idle=0.0%`。→ 対戦域の低 FPS（guest_vps ~15・host_fps ~9）は GS raster が実際に走る区間の律速であり、`alone` 型ではなく `serialBatch` 型であることが見えた。診断を無効化して FPS を稼ぐ方針は取っていない（禁止条）。
-- 未確認: この run の終端（到達住所・stall 有無・30 分 timeout で切れるか）、perf の区間別推移、`audio_dropped_frames` large spike の原因。次動作は artifact 取得と区間解析。
+- gate_1 の終端状態（後続観測で確定）: remote `.status` は後で `done / exit:0 / runExit:0 / buildExit=0` を確認したが、`scratch/relay_artifacts/fps_rebase_gate_1` の artifact 取得は未了。区間解析は remote `run.log` の `findstr` 抜き出しで行った。
+
+## 2026-12-03 fps_rebase_gate_2 実測と 0x1ff3d0 単点反映
+
+- remote job: `fps_rebase_gate_2` / profile `fps-dev-noltcg-ninja` / `-SyncVendorFps`。build milestone `fps_rebase_gate_2_build` は local 側 log に `remote_build_completed_and_run_started` を観測（09:32:02 検知）。remote job folder 到達確認済み。
+- remote 完了: `.status` `state=done`, `exit=0`, `runExit=0`, `buildExit=0`, `updated=2026-12-03T09:40:23.294+09:00`, artifact `scratch\build\PS2Recomp_fps_dev_noltcg_ninja\ps2xRuntime\ps2EntryRunner.exe`。missing-target 行数は **3**。
+- 壁前進: `fps_rebase_gate_1` まで保持していた `0x1fc4c0` から `0x1ff3d0` へ移動。終端観測:
+  - `[guest-branch:missing-target] kind=IndirectCall op=JALR source=0x280f30 target=0x1ff3d0`
+  - `[EeScheduler:missing-target] thread=1 entry=0x100008 pc=0x1ff3d0 branch_pc=0x280f30`
+  - `[guest-branch:missing-target] kind=DirectJump op=EE scheduler source=0x1ff3d0 target=0x1ff3d0`
+  - `Game thread returned. PC=0x1ff3d0 RA=0x280f38`
+- `0x1ff3d0` は main 側では登録済み（`g_ps2RecompiledFunctionTable[261362] = sub_001FAFF0_0x1faff0; // 0x1ff3d0`）、vendor_fps 側では未登録。生成 code 上の形状は `nop` 3 語（`0x1ff3c4` / `0x1ff3c8` / `0x1ff3cc`）の末尾の `jr $ra`。
+- 候補生成の注意: `jumpin_return_stub_candidates.py` を `--lo 0x1ff3d0 --hi 0x1ff3d1` のような 1 住所範囲で実行すると、直前 nop が範囲外と判定され `batch_shape_ok_nop_run=0` になる。今回は runtime 証拠で `scratch/r004_candidates_jumpin_fps_1ff3d0.txt` を単点 candidate として作成し、audit FAIL → apply `APPLIED: 2 generated edits, 1 register lines` → audit PASS を確認。恒久 candidate 写し: `tools/analysis/r004/candidates/r004_candidates_jumpin_fps_1ff3d0.txt`。
+- 再 gate: `fps_rebase_gate_3` を `background_build_remote.ps1 -Slug fps_rebase_gate_3 -Profile fps-dev-noltcg-ninja -SyncVendorFps` で投入済み（09:44 頃）。到着・完了は未確認。
+- gate_2 直前の速度観測（同一 remote run の抜粋）: `[perf] vsync=13659 guest_vps=21.0 host_fps=16.2 black_frames=0 audio_rate=16787 audio_underruns=+33 audio_dropped_frames=+0`。GS 側 `[gsstats] Mpx/s box=27.62 inside=26.24 written=26.24 texsamples=19.86 bigbox=0.16 biginside=0.16`、`gs-thread time tracked=0.0% untracked=29.3% serialBatch=38.3% upload=21.0% transfer=8.9%`。壁前進後も guest_vps は目標 60 に届かず、`serialBatch` 型律速は残る。
