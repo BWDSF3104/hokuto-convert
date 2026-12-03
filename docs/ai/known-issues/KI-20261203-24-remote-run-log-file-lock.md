@@ -2,7 +2,7 @@
 
 ## 状態
 
-Open（1 件観測。原因候補は relay run log への複数 local watcher / copy 接続。remote runner 側ログは `detail=runner-error`）
+Open（1 件観測。remote build 自体は成功し、run phase 終端時に remote runner が `run.log` を file lock で開けず `detail=runner-error` になった。local watcher / copy 接続の関与は未確定だが、直接の失敗は remote runner 側ファイルアクセス）
 
 ## 観測（実測）
 
@@ -16,6 +16,8 @@ Open（1 件観測。原因候補は relay run log への複数 local watcher / 
   - `runner error: 別のプロセスで使用されているため、プロセスはファイル 'C:\Build\jobs\fps_v3_minimal_test_1\run.log' にアクセスできません。`
 - run log 自体は remote job dir へ `1,170,891 bytes @ 2026-12-03T13:56:24+09:00` で存在し、local へ `scratch\relay_artifacts\fps_v3_minimal_test_1\run.log` として回収済み。
 - local terminal `.status` / `.meta` は bg-build-notify の terminal cleanup 後の可能性が高く、照合時点では存在しなかった。terminal 証拠は `scratch\fps_v3_minimal_test_1_run.log` と detached watcher stdout で確認。
+- その15 自力回収: remote job dir の build.log を local `scratch\fps_v3_minimal_test_1_build.log` へ copy して確認。build phase は `13:26:28 build exit: 0`。run phase は同秒 `run starting (timeoutMinutes=30)`、`13:56:28 runner error: ... run.log ... access denied`。remote `.status` は `state=failed`, `detail=runner-error`, `updated=13:56:28`。remote `run.log` は `1,170,891 bytes @13:56:24` まで `[perf] vsync=45516` / `[r011:state-hash] vblank=45500` まで出力があり、guest 側の crash / missing-target / Game thread returned は tail に出ない。
+- したがって `fps_v3_minimal_test_1` の失敗は test content の破損ではなく、remote job の run phase 終端処理が 30 分 timeout 地点で実行中 `run.log` を開けなかった構成上の失敗として扱える。watcher の planned-frame milestone は remote stop までは行わないため、以後 FPS gate は criteria 到達時に agent が remote `stop` を先に実行して terminal を整える。
 
 ## 状態解析への影響
 

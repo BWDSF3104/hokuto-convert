@@ -1196,7 +1196,7 @@ remote FPS:
 
 ## 2026-12-03 DriveReview v3 LTO/GS_STATS 分離 control 完了
 
-- `fps_v3_minimal_test_1` / profile `fps-pdb-vendor-fps-minimal-test` は remote runner 側 `run.log` file lock で terminal `failed` になったが、remote `run.log` `1,170,891 bytes @13:56:24` は回収済み。一意名 `scratch/fps_v3_minimal_test_1.log` での state compare では pure speed 側と `vblank3800` の `ram` / `parts_ram` が `0xc1ff094b7a35bf71` に一致し、gate2 / main 側 `0x66e5357820a13936` と分岐。
+- `fps_v3_minimal_test_1` / profile `fps-pdb-vendor-fps-minimal-test` は remote runner 側 `run.log` file lock で terminal `failed` になったが、remote build.log は `build exit:0 @13:26:28`、run timeout 30 分後の `13:56:28 runner error: run.log access denied` を確認した。guest crash / missing-target ではなくジョブ終端処理側の失敗。remote `run.log` `1,170,891 bytes @13:56:24` は回収済み。一意名 `scratch/fps_v3_minimal_test_1.log` での state compare では pure speed 側と `vblank3800` の `ram` / `parts_ram` が `0xc1ff094b7a35bf71` に一致し、gate2 / main 側 `0x66e5357820a13936` と分岐。
 - `fps_v3_lto_gsstats_control_1` / profile `fps-pdb-vendor-fps`（logs-on / LTO ON / `PS2X_GS_STATS=1`）は remote `state=stopped @15:02:50`。agent が FPS 例外方針で remote stop した。remote `run.log` `1,481,811 bytes @15:02:48` を `scratch/fps_v3_lto_gsstats_control_1_full.log` へ回収済み。local terminal mirror `scratch/fps_v3_lto_gsstats_control_1_run.log` は `state=stopped exit=1`。
 - state compare:
   - `fps_v3_lto_gsstats_control_1_full` / `fps_v3_minimal_test_1` / `fps_v3_pure_speed_control_1` だけ: `DETERMINISTIC`。

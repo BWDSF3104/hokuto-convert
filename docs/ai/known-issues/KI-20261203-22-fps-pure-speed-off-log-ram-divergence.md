@@ -33,7 +33,7 @@ DriveReview v3 の `fps-pdb-vendor-fps-minimal-off` pure speed control は main 
 
 ## 2026-12-03 minimal_test 実測による更新
 
-- `fps_v3_minimal_test_1` は remote runner 側 `run.log` file lock で `failed` になったが、run log は `vblank100..45500` まで回収済み。
+- `fps_v3_minimal_test_1` は remote runner 側 `run.log` file lock で `failed` になった。その15 自力回収で remote build.log は `build exit:0 @13:26:28`、run timeout 30 分後の `13:56:28 runner error: run.log access denied` を確認。run log は `vblank100..45500` まで回収済みで、guest crash / missing-target ではなくジョブ終端処理側の失敗。
 - 一意名コピー後の `r011_state_hash_compare.py` 実測:
   - `fps_v3_minimal_test_1` と `fps_v3_pure_speed_control_1` の `ram` / `parts_ram` は vblank3800 で `0xc1ff094b7a35bf71` に一致して分岐。
   - `fps_full_rebase_gate_2`、`main_capture_fullenv_10_run`、`main_capture_fullenv_11_run2` は vblank3800 で `0x66e5357820a13936` 側。
