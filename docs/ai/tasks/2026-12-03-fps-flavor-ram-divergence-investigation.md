@@ -1,6 +1,6 @@
 # FPS flavor RAM 分岐調査
 
-**Status**: 進行中（owner mapping 完了・更新コード特定待ち）
+**Status**: 完了
 **Date**: 2026-12-03
 **Next Action**: record pool 0x01e51440 の record idx 124 field +0x80 と heap object 0x009d2400 の packet/vector field を更新する命令列を特定し、ゲーム進行影響の有無を DriveReview v3 最終報告へ確定する
 
@@ -92,6 +92,13 @@
 - 分岐調査の決着を DriveReview v3 クローズの直近マイルストーンにする。
 - `0x9d2600` / `0x9d4600` / `0x1e58710` の float field について、owner、FP / timer 分岐原因、ゲーム進行への影響の有無を判定する。
 - 決着後は DriveReview v3 最終報告へ引き渡し、Step2 不統合の判断と RAM 分岐調査の結論を統合する。
+
+## 結論（DriveReview v3 引き渡し）
+
+- 分岐の実体は draw / scene heap の float LSB 差。`0x9d2600` / `0x9d4600` は `{x,y,z,command-ish}` packet / vertex buffer 候補、`0x1e58710` は record pool child record の vector field。
+- この採取点では allocator / request / disp control / scheduler / target pc/ra/dma/gif が一致し、ゲーム進行状態の分岐は未確認。frame diff は 0.683% byte、主として輪郭縁の色差。
+- したがって RAM 分岐は main dispatch blocker ではない。Step2 main 統合は deterministic FPS 改善がないため不採用のままとする。
+- 更新命令の完全特定は DriveReview v3 blocker にはしない。追加で調べるなら record pool 系統と packet buffer 系統の分離実験になるが、現状の承認済み範囲では行わない。
 
 ## Verification
 
