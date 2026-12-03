@@ -1,8 +1,8 @@
 # GPU GS導入可否調査（設計のみ）
 
-**Status**: 進行中（その23計画反映済み・GS占有率実測準備）
+**Status**: 進行中（GS実測・項目7判断表・readback detector設計完了・Fixer patch精読待ち）
 **Date**: 2026-12-03
-**Next Action**: その22固定controlでGS占有率を実測する計画を確定し、Fixer patch/readback設計を継続（実装しない）
+**Next Action**: Fixer patch hunk 全文精読を read-only で継続し、main run16 terminal 待ち中は main scratch を変更しない
 
 ## 意図 / 背景
 
@@ -72,12 +72,33 @@ DriveReview v3 で CPU GS の帳簿最適化 Step2 は速度中立と確定し�
 
 進め方はその19と同じ。主線 jump-in cycle は止めず、成果物は decision 文書と報告に置く。
 
+## その22 GS占有率実測（2026-12-03）
+
+- 正典判定: `docs/ai/decisions/2026-12-03-gpu-gs-feasibility-and-backend-switch.md` §その22 GS占有率実測。
+- 固定 control 4 本 (`fps_full_rebase_gate_2`, `fps_rebase_gate_2`, `fps_full_rebase_gate_1`, `fps_rebase_gate_3`) の `demo:9000-13700` 窓で `host_avg=11.25..11.34`, `guest_avg≈17.4`, GS thread busy `99.4..99.5%`, idle `0.0%`。
+- raster-ish GS カテゴリは `serialBatch≈58.5%`, `untracked≈22.7%`, `upload≈12.7%`, `transfer≈4.0%`。GS thread wall time 上では raster / upload / transfer 系がほぼ全域を占める。
+- 判定: 「GS busy 50%以上 / raster-ish 70%以上」のプロトタイプ調査ゲートは通過。GPU GS 実装そのものはユーザー判断待ち。candidate run では同一 control に対し `host_avg +25%`（目安 14.1fps）を FPS 系統採用評価の目安にする。
+- 限界: 既存 log は GS thread wall time だけを測り、EE/scheduler/host wait の待機時間は測っていない。`PS2X_GS_STATS` 自体の診断負荷も host_avg に混入しうる。
+
 ## その23 計画反映（2026-12-03・ユーザー承認済み）
 
 - 正典: `docs/ai/decisions/2026-12-03-its23-approved-execution-plan.md`。
 - その19は測定の決め方を追加しただけで完了ではなく、次は固定 control での GS フレーム時間占有率実測へ進む。
 - Fixer patch 精読と readback detector 設計は実測と並行するが、実測結果と閾値判定が出るまでは GPU GS 実装へ進まない。
 - 入力項目7では、Fixer SIO2 / DualShock 2 スタック採用の可否と従来の単一原因実験案を比較したユーザー判断用提案を、主線待ち時間に用意する。
+
+## 入力項目7 判断表（2026-12-03）
+
+- `docs/ai/decisions/2026-12-03-input7-user-judgment-table.md` に、Fixer SIO2 / DualShock 2 スタック採用案と従来の単一原因実験案の比較表を作成した。
+- 推奨は full 実装の前に IOP SIO2 observability gate を承認すること。実装・実験はユーザー判断後。
+- 関連記録: `docs/ai/known-issues/KI-20261128-17-r004-title-low-fps-input-unconfirmed.md` §その23 項目7 判断表。
+
+## GPU readback detector 設計（2026-12-03）
+
+- 設計正典: `docs/ai/decisions/2026-12-03-gpu-gs-feasibility-and-backend-switch.md` §GPU readback dynamic detector 設計。
+- 検出対象は `sceGsExecStoreImage` / `sceGsSetDefStoreImage`, local-to-host buffer produced/consumed bytes, CSR/SIGLBLID guest reads, EXT* non-zero, debug snapshot sync。
+- 診断 env 想定: `PS2X_GS_READBACK_DETECT=1`、既定 off、低頻度 log、atomic counter。
+- 判定: 全 counter 0 なら GPU authoritative の readback risk は低い。storeImage / l2hConsumed / EXT* non-zero が出たら `readFifo` 相当 adapter または CPU fallback 必須。
 
 ## Verification
 

@@ -320,6 +320,88 @@ DriveReview v3 の検証では、比較にビルド構成の差が混ざった�
   - 複数回のばらつき幅
   - 代理指標と本指標が一致したか不一致だったか
 
+## その22 GS占有率実測（2026-12-03）
+
+- 測定器: `docs/ai/tmp/r024_gs_share_from_log.py` は既存 remote log の `[perf]` と `[gsstats] gs-thread time` を `demo:9000-13700` 窓で集計する。出力は GS thread wall time のカテゴリ割合、`busy = 100 - idle`、host_avg、guest_avg、black_max。
+- 固定 control 候補（LTO OFF deterministic / gate rebase 系統）で同一 perf 窓の実測:
+  - `fps_full_rebase_gate_2`: `host_avg=11.25`, `host_min=7.60`, `host_max=18.80`, `guest_avg=17.40`, `busy=99.4%`, `idle=0.0%`, `serialBatch=58.7%`, `upload=12.5%`, `transfer=3.9%`, `untracked=22.7%`, `capture=0.3%`, `clut=0.4%`, `submitOther=0.9%`
+  - `fps_rebase_gate_2`: `host_avg=11.34`, `busy=99.5%`, `idle=0.0%`, `serialBatch=58.5%`, `upload=12.8%`, `transfer=4.0%`, `untracked=22.6%`
+  - `fps_full_rebase_gate_1`: `host_avg=11.32`, `busy=99.5%`, `idle=0.0%`, `serialBatch=58.3%`, `upload=12.8%`, `transfer=4.0%`, `untracked=22.7%`
+  - `fps_rebase_gate_3`: `host_avg=11.32`, `busy=99.5%`, `idle=0.0%`, `serialBatch=58.7%`, `upload=12.6%`, `transfer=3.9%`, `untracked=22.7%`
+- ばらつき: 固定 control 4 本で `host_avg` 11.25〜11.34、GS busy 99.4〜99.5%、idle 0.0%。host_min / host_max は窓内で大きく動くため、判定には `host_avg` と複数 run の範囲を併用する。
+- 解釈の限界: `gs-thread time` は GS thread の wall time 占有率であり、EE / scheduler / presentation / host wait の待機時間を直接測っていない。GS thread がほぼ 100% 混んでいるため、この control では GS raster 経路が host frame interval 相当の時間をほぼ埋めている可能性が高い。ただし `PS2X_GS_STATS` 診断負荷自体が host_avg を下げる可能性があるため、最終判定には診断なし logs-on control や candidate control との比較が必要。
+- 補助観察として `fps_v3_minimal_test_2` は logs-on / `PS2X_GS_STATS` 未設定で `demo host_avg=13.62` だが、GS占有率は測定できない。`fps_v3_lto_gsstats_control_1` は `demo host_avg=13.89` だが LTO / RAM 分岐候補が混じるため主指標には使わない。
+- 実装調査へ進むかの閾値（測定前に置く提案）:
+  - GS thread busy が固定 control で 50%以上、かつ raster-ish カテゴリ（`serialBatch` + `untracked` + `transfer` + `upload`）が 70%以上なら、GPU GS 候補のプロトタイプ調査を進める。
+  - 逆に GS busy が 30%未満なら、GPU GS 候補の実装調査を見送る。
+  - 実測は busy 99.4〜99.5%、raster-ish 97.7〜97.8%なので、この段階では「GPU GS 候補のプロトタイプ調査を進めてよい」と判定する。
+- GPU GS candidate の採用閾値（将来の candidate run で使う提案）:
+  - 同一 LTO OFF deterministic control、同一 perf 窓で、`host_avg` が gate2 control の 11.3 に対して +25% 以上（目安 14.1 fps 以上）なら FPS 系統候補として採用評価する。
+  - 改善が +10%〜+25%（目安 12.4〜14.1 fps）なら、補助効果は確認できるが mainline FPS 突破の本命としては弱いとして扱い、visual / state / readback gate の成否で次判断する。
+  - 改善が +10%未満なら「GPU GS の net cycle 効果は確認できない」と報告する。
+  - どの段階でも canonical state compare first diff ゼロ、visual gate（黒枠悪化・表示崩れ・進行退行なし）、CPU scheduler authoritative / readback fallback 条件を満たすことが必須。
+- 次アクション: 主線 run16 の待ち時間に、入力項目7のユーザー判断表と GPU readback dynamic detector 設計を継続する。GPU GS 実装はユーザー判断前には行わない。
+
+## GPU readback dynamic detector 設計（2026-12-03）
+
+目的は、GPU GS を authoritative にした場合に壊れうる「guest が GS 側の状態・像素・signal を読み戻す経路」を、実装前に既存 log と診断 counter で可視化すること。readback 検出そのものは低リスク診断だが、実装するなら `vendor_fps` / 実験系統限定で、既定 off・低頻度 log・hot path 軽量化を条件とする。
+
+### 検出対象
+
+- `PS2Memory::readIORegister()` 経由の CSR / BUSDIR / SIGLBLID / EXT* レジスタ read。
+- GIF / GS frontend の `SIGLBLID` write ではなく、guest 側の CSR/SIGLBLID read 完了確認。
+- `sceGsExecStoreImage` / `sceGsSetDefStoreImage` 呼び出しと `consumeLocalToHostBytes()` の消費 byte 数。
+- `GS::consumeLocalToHostBytes()` / `GSCpuBackend::ConsumeLocalToHostBytesNow()` の返り値。
+- `PerformLocalToHostTransfer()` で生成される `m_localToHostBuffer.size()` / `localToHostPendingBytes`。
+- `extbuf` / `extdata` / `extwrite` が非 0 になった回数と値。
+- debug snapshot / `GSSyncReason::DebugReadback` の呼び出し。これは診断経路だが、実ゲーム経路との区別が必要。
+
+### 診断 counter
+
+既定 env: `PS2X_GS_READBACK_DETECT=1`。未設定時は no-op。
+
+- `store_image_calls`
+- `def_store_image_calls`
+- `l2h_produced_bytes`
+- `l2h_consumed_bytes`
+- `csr_guest_reads`
+- `siglblid_guest_reads`
+- `ext_write_nonzero`
+- `ext_data_nonzero`
+- `debug_readback_syncs`
+- `first_nonzero_tick`
+- `first_nonzero_pc`
+- `first_nonzero_ra`
+
+### log 形式
+
+低頻度 summary を 256 vblank または counter 初回非 0 時に 1 行:
+
+```text
+[gs-readback-detect] tick=<vblank> storeImage=<n> defStore=<n> l2hProduced=<bytes> l2hConsumed=<bytes> csrReads=<n> siglblidReads=<n> extWrite=<n> extData=<n> pending=<bytes> first=<kind>pc=0x<hex>ra=0x<hex>
+```
+
+初回非 0 は immediate log:
+
+```text
+[gs-readback-detect:first] kind=<storeImage|l2hConsumed|csrRead|siglblidRead|extWrite|extData|debugReadback> tick=<vblank> pc=0x<hex> ra=0x<hex> bytes=<n> value=0x<hex>
+```
+
+### 判定基準
+
+- full title / demo 窓で全 counter が 0 なら、readback 経路は未使用として扱い、GPU authoritative の risk lower bound を上げてよい。
+- `storeImage` / `l2hConsumed` / `extWrite` / `extData` のいずれかが非 0 なら、GPU authoritative では `readFifo()` 相当の readback adapter または CPU fallback が必須。
+- CSR / SIGLBLID read が非 0 なら、GPU signal completion を CPU scheduler authoritative 側に残す必要がある。GPU 完了だけを信じてはいけない。
+- debug snapshot だけが非 0 なら、実ゲーム readback と区別するため `DebugReadback` 呼びの pc / caller を確認する。
+
+### 実装境界（将来の承認後）
+
+- 対象 file は `ps2_memory.cpp`, `gs_frontend.cpp`, `gs_cpu_backend.cpp`, `Kernel/Stubs/GS.cpp` を候補にする。
+- atomic counter と env gate を先に置き、string formatting は summary 時だけ行う。
+- `storeImage` / `consumeLocalToHostBytes` の hot path で lock を増やさない。既存 mutex の中で counter を更新するか、既存 `GSTransferSnapshot` の延長で取る。
+- main dispatch tree へ混入させず、まず `vendor_fps` 系統または分離 worktree で診断 run する。
+- main run 中は投入しない。remote FPS gate で diagnostic control として使い、state compare / perf 窓に混入しないよう env 既定 off を維持する。
+
 ## その21 Fixer clone 精読で確定した設計寄与（2026-12-03）
 
 - `S:\Documents\Kilo_Commons\reference\PS2Recomp-Fixer` clone 照合の結果、Fixer 側 raw GIF feed は「`GS::processGIFPacket` 付近」ではなく `PS2Memory::submitGifPacket` 直前の path-tagged supply に最も近い。合成 IMAGE continuation は `SuppressRaw` で built-in parser だけに見せ、GPU 側には生 GIF を渡す。

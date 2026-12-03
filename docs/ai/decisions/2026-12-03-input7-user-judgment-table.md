@@ -1,0 +1,49 @@
+# 入力項目7  Fixer SIO2 / DualShock 2 採用案と従来単一原因実験案の比較（ユーザー判断用）
+
+**Status**: 提案（未採用・実験未実施）
+**Date**: 2026-12-03
+**Scope**: KI-20261128-17 の入力受領未確認をどう解決するか。主線 jump-in cycle とは別に扱い、採用・実装・実験はユーザー判断後に開始する。
+
+## 前提事実（現行）
+
+- `main_capture_fullenv_15_run.log` / `main_capture_fullenv_16_run.log` 起動部で確認できる IOP IRX は `sio2man`, `dbcman`, `sio2d` の 3 件だけ。`padman` / `xpadman` / `libpad` / `scePad2` / `[padread]` は観測 0 件。
+- 先行した入力診断 `main_pad_diag_run_1` では `PS2X_PAD_FORCE_KEYBOARD` と `PS2X_PAD_READ_DIAG` を追加したが、terminal `vblank=8109` までの log に `padread` / `pad` / `padman` / `xpadman` / `libpad` / `scePad2` のいずれも 0 件。
+  - これは `PSPadBackend::readState()` の poll 痕跡がその区間で取れていないことを示す。入力 API 不在の完全証明ではない。
+- 現行 generated では `sub_0029A3C8` / `sub_0029A4A0` / `sub_0029A570` が `scePad2*` stub へ直結されているが、skip 版本来 code は request/table completion helper 候補。入力 API 直接呼びなのか wrapper 誤分類なのか未確定。
+
+## 判断の目的
+
+- 「ゲーム独自の pad stack / libpad2 経路を再現する」ために Fixer 側のような IOP SIO2 完整化を本命にするか、
+- まず request wrapper 復元や診断 log などの低リスク単一原因実験を先に進めるか、
+をユーザーが選べるようにする。
+
+## 比較表
+
+| 案 | 内容 | 期待できること | 根拠 | 実装規模・リスク | 次のゲート |
+|---|---|---|---|---|---|
+| A. Fixer SIO2 / DualShock 2 スタック採用 | IOP SIO2 register / command queue / FIFO / IRQ17 / ch11 / ch12 dmacman / DualShock2 command parsing / host pad state provider を Fixer 準拠で実装し、guest 側 `padman` / `xpadman` / `sio2d` 本来経路を走らせる | 入力未確認の根本原因が IOP SIO2 不在であるなら解消候補。ゲーム側の本来 pad polling と request completion を同時に確認できる | Fixer `DoD_RUNTIME_PATCHES.md` #32 / #127。現行 Hokuto は `sio2man` / `dbcman` / `sio2d` load 後、`padman` / `xpadman` / `scePad2` 痕跡なし | 大。IOP / kernel / input system 変更。jump-in cycle 外。IRQ / DMA / callback 順が guest state に影響する可能性があり、決定論比較と visual gate 必須。main dispatch tree へ直接入れるのは危険 | full 実装前に IOP SIO2 observability gate を承認。単点診断で command / IRQ / DMA 発生を観測してから採用可否を判断 |
+| B1. request / asset wrapper 復元 | `sub_0029A3C8` / `sub_0029A4A0` / `sub_0029A570` の skip 版復元、または関連 dynamic dispatch candidate を既存 jump-in 標準手順で慎重に進める | 低FPS・request loop・入力 polling 欠如が wrapper 誤分類由来なら進行前進の可能性 | 現行KI: wrapper 本来 code は table search / request table update / helper calls を含む。置換 target は静的に register済み候補あり | 中〜低。既存 candidate cycle に近い。入力直接解決かは不明 | 1件単点 apply → build → full env run → state compare / visual / input logs |
+| B2. pad API / socket 診断追加 | `scePad2CreateSocket` / `scePad2Read` / `scePad2GetState` / `scePad2RequestMode` / IRX load / SIO2 command 観測の low-volume log を追加 | 入力経路が本当に呼ばれているか、呼ばれているならどこで止まるかを確定できる | 既存 padread 区間未観測。`[padread]` は backend read 側であり libpad2 socket open を保証しない | 低。ただし log だけでは解決しない。診断負荷で FPS が変わる可能性あり | log-only gate を承認。main build 前に env 既定 off / low volume 条件を固定 |
+| B3. pad backend override / synthetic input | `PS2X_PAD_FORCE_KEYBOARD` 強化、guest queue に直接 synthetic button を流す、または backend mapping を明示化する | ゲーム state が pad bit を受け取るかだけを早く試せる | 現行 backend は gamepad availability 分岐を持つ。ただし poll 痕跡が未確認 | 低〜中。本来経路を bypass するため「解決した」と誤認しやすい。決定論 run では補助実験向き | guest state diff / UI response / visual confirmation を必須とする |
+
+## 推奨（判断依頼）
+
+第一推奨は **A の本命化、ただし full 実装ではなく observability gate から**です。
+
+1. まず IOP SIO2 側の観測だけを増やす: command write、FIFO、IRQ17、ch11/ch12 DMA、`padman` / `xpadman` load、`scePad2*` socket open の low-volume log。
+2. そこで SIO2 command / IRQ / DMA が現れるなら、Fixer full stack 前に B1/B2 の単一原因実験で足りる可能性が高い。
+3. SIO2 command / IRQ / DMA が最後まで現れないなら、入力問題は IOP SIO2 不在として扱い、Fixer SIO2 / DualShock 2 スタックの移植評価を本命に上げる。
+
+## 採用条件（案Aを先に進める場合）
+
+- 実装前にユーザー承認が必要。jump-in 単点サイクルの許可範囲ではない。
+- 実装場所は main dispatch tree ではなく、まず `vendor_fps` / 実験系統または分離 worktree で評価する。
+- state compare: RDRAM / ctx / sched first diff を確認し、入力系変更による分岐を説明できるまで mainline 反映禁止。
+- visual gate: タイトル / demo 進行、黒枠、入力応答、audio underrun を目視または log で確認。
+- determinism gate: 同一初期状態 + 同一入力で同一 state。IOP IRQ / DMA 追加は scheduler order を変えうるため特に注意。
+
+## 判断に必要な追加情報
+
+- IOP SIO2 observability gate の log 設計と env 条件（実装はまだしない）。
+- 現行 `padman` / `xpadman` IRX が game ISO から読めるかどうか、load 対象に追加できるかどうかの静的確認。
+- Fixer patch の SIO2 / pad 該当 hunk 全文精読と、現行 `ps2xIOP` 構造への差分見積り。

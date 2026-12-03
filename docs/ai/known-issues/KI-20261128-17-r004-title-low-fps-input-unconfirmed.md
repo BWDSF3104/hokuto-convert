@@ -52,6 +52,12 @@ Open
 - 検証状態: link 完了（`main_apply1e3050_pad_build_1` 12分13秒・exit:0・exe 56,747,520 bytes @09:28:27）。実行 run `main_pad_diag_run_1` は `exit:0`・elapsed 5分52秒・`[r013:capture] reason=target-vblank vblank=8109 elapsed_s=351.426`・終端 `Game thread returned. PC=0x297d98 RA=0x293bd8`・heap summary `allocFailCount=0`。ただし `scratch/main_pad_diag_run_1.log` に `padread` / `pad` / `padman` / `xpadman` / `libpad` / `scePad2` のいずれも **0 件**。→ env ゲートと obj 実装自体は通っているが、この target 8109 区間では `PSPadBackend::readState()` が呼ばれた痕跡が確認できない。poll 未確認は解消せず。
 - 関連観測（変更前の事実）: メイン baseline ログに `padman` / `xpadman` / `libpad` / `scePad2` / `[padread]` 観測 0 件（`sio2man` / `dbcman` / `sio2d` は各 1 件）。
 
+## その23 項目7 判断表（2026-12-03）
+
+- ユーザー判断用提案を `docs/ai/decisions/2026-12-03-input7-user-judgment-table.md` に作成した。
+- 推奨は「Fixer SIO2 / DualShock 2 スタックを本命候補に置くが、full 実装の前に IOP SIO2 observability gate を単点診断で承認する」こと。実験や実装はまだ実施していない。
+- 現行 main run15 / run16 の起動部でも `sio2man` / `dbcman` / `sio2d` load 後は `padman` / `xpadman` / `libpad` / `scePad2` / `[padread]` が 0 件のまま。
+
 ## 関連
 
 - `docs/ai/tasks/2026-11-26-r004-instruction-coverage.md` run70 集計
