@@ -426,6 +426,26 @@ DriveReview v3 の検証では、比較にビルド構成の差が混ざった�
 
 未実施: remote FPS GPU diagnostic run は `fps_input_diag_gate_1` 終了後に profile を追加して submit 予定。GPU authoritative backend はまだ許可・実装していない。
 
+## その24 GPU diagnostic build fix と retry（2026-12-03）
+
+`fps_gpu_readback_diag_gate_1` は remote build 時点で失敗した。原因は GPU diagnostic skeleton の log 生成:
+
+```text
+gs_frontend.cpp(1481): error C2440: 'static_cast': 'GSBitBltBuf' を 'unsigned __int64' に変換できない
+```
+
+修正:
+- `[gpu-authority] kind=trxdir` log で `GSBitBltBuf` を整数 cast せず、`sbp` / `sbw` / `spsm` / `dbp` / `dbw` / `dpsm` と `ssax` / `ssay` / `dsax` / `dsay` / `dir` / `rrw` / `rrh` を個別に log する形へ変更。
+- SIO2 observability log の `%u` / `size_t` 不一致 warning を `%zu` へ修正。
+
+再投入:
+- slug: `fps_gpu_readback_diag_gate_2`
+- profile: `fps-dev-noltcg-ninja-gpu-readback-diag`
+- remote status 2026-12-03 21:52 時点: `state=running`, `buildExit=0`, `detail=run`
+- build log evidence 2026-12-03 21:54 時点: `[1/6]`〜`[5/6]` linking 後 `build exit: 0`, `run starting`。remote artifact `scratch/build/PS2Recomp_fps_dev_noltcg_ninja/ps2xRuntime/ps2EntryRunner.exe` は 56753664 bytes / 2026-12-03 21:52:09。remote run.log は 979682 bytes / 2026-12-03 21:58:19 に成長中。
+
+GPU authoritative backend はまだ未実装のまま、raw tap / CSR read / authority packet 分布だけを観測する。
+
 ## 参考
 
 - PS2Recomp-Fixer: PCSX2 hardware GS `pcsx2gs.dll`, raw GIF feed, vsync regs, read_fifo/read_local API。 https://github.com/w1284603830/PS2Recomp-Fixer
