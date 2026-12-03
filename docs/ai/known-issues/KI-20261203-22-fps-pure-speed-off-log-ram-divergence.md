@@ -49,6 +49,16 @@ DriveReview v3 の `fps-pdb-vendor-fps-minimal-off` pure speed control は main 
 - 切り分けは logs/env だけでなく、`vendor_fps` の GS Step2 / bounds batching / host pacing 経路の小単位 diff へ移す。
 - `fps_v3_minimal_ltoff_1` / LTO OFF logs-on control: remote `state=stopped @16:00:49`、full log `1,025,459 bytes @16:00`。`demo:9000-13700 host_avg=11.3`。state compare では gate2 / main 側 `0x66e5357820a13936` と一致し、minimal2 / minimal1 / pure / control 側 `0xc1ff094b7a35bf71` とは `vblank3800` の `ram` / `parts_ram` で分岐。これにより logs-on / `PS2X_GS_STATS` 未設定の単独差ではなく、LTO ON / PDB build tree 側の RAM 分岐候補が強い。LTO OFF deterministic 側は gate2 と同じ host_avg で FPS 改善なし。
 
+## その18 以降: v3 統合判断と flavor 分岐調査（2026-12-03）
+
+- ユーザー判断: Step2 は LTO OFF deterministic control 基準で速度が変わらないため、現状 main へ統合しない。DriveReview v3 の最終判定として記録する。正典: `docs/ai/decisions/2026-12-03-fps-v3-step2-not-integrated.md`。
+- 小変更単位の A/B は統合判断工程として終了。ただし flavor 間 RAM 分岐の領域特定と描画影響判定は調査対象として remote 診断を許可する。
+- 調査用診断:
+  - `vendor_fps/PS2Recomp/ps2xRuntime/src/lib/Kernel/EeScheduler.cpp` に `PS2X_STATE_RAM_CHUNKS=1` 追加。`[r011:state-parts]` の末尾に 1MB 単位 `ram_0..ram_31` hash を出力し、分岐する RAM 領域を絞り込む。
+  - `vendor_fps/PS2Recomp/ps2xRuntime/src/lib/ps2_runtime.cpp` に main vendor 側の R013 採取装置を移植。`PS2X_R013_TARGET_VBLANK=13700` で `rdram.bin` / `frame.png` / `meta.txt` / `gp_watch.txt` / `gs_registers.txt` / `scheduler.txt` / `ee_context.txt` / `tick_ring.txt` を出す。
+  - remote profiles.json に `fps-diag-rambranch-lton-off-dump` / `fps-diag-rambranch-ltoff-ninja-dump` を追加。バックアップ: remote `C:\Build\relay\profiles.json.bak-20261203-fps-ram-divergence`。
+- 投入ジョブ: 最初に起動した `fps_rambranch_diag_lton_1` / `fps_rambranch_diag_ltoff_1` は vendor_fps の R013 移植前に sync していたため停止し、診断移植後の `fps_rambranch_diag_lton_2` / `fps_rambranch_diag_ltoff_2` を再投入した。
+
 ## 関連正典
 
 - `docs/ai/decisions/2026-12-03-fps-main-integration-admission-gate.md`

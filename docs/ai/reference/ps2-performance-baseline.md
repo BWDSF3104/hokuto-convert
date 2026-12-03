@@ -1217,3 +1217,9 @@ remote FPS:
   3. texture extent を clamp/wrap から計算する変更。旧実装は clamp bit 2 のとき 1024 固定に近いが、新実装は `CLAMPMAX` 相当を見て texture page span を詰める。
   4. pending へ積む `RowRange` / row weights / pixel 数を bounds 前提へ寄せる変更。
 - A/B 計画: 各単位を個別 remote job で main-side vendor_fps baseline へ乗せ、LTO OFF profile `fps-dev-noltcg-ninja` 基準で `r011_state_hash_compare.py` の first diff と `demo:9000-13700 host_avg` を比較する。同一 build tree・同一 source 単位だけを動かす。
+
+## DriveReview v3 最終判定（その18）
+
+- ユーザー判断（2026-12-03）: Step2 は LTO OFF deterministic control 基準で速度が変わらない。現状 main へ統合しない。小変更単位の A/B は統合判断工程として終了し、現状では remote ジョブを割いてまで実施しない。
+- 最終判定根拠: `fps_v3_minimal_ltoff_1` の `demo:9000-13700 host_avg=11.3` は `fps_full_rebase_gate_2` と同水準で、LTO ON / PDB 系の速さ（13.6-13.9）は deterministic 側の RAM 分岐を伴う。main integration admission gate 通過条件を満たさない。
+- 残す調査課題: LTO ON / PDB build tree 系と LTO OFF / ninja build tree 系の guest RAM 分岐が、ゲーム進行・描画に実影響を持つ host 側分岐か、host 最適化で顕在化する未初期化 RAM / timing 依存ノイズかを特定する。RAM 分岐調査に必要な remote 診断のみ例外として実施する。
