@@ -38,7 +38,9 @@ DriveReview v3 の `fps-pdb-vendor-fps-minimal-off` pure speed control は main 
   - `fps_v3_minimal_test_1` と `fps_v3_pure_speed_control_1` の `ram` / `parts_ram` は vblank3800 で `0xc1ff094b7a35bf71` に一致して分岐。
   - `fps_full_rebase_gate_2`、`main_capture_fullenv_10_run`、`main_capture_fullenv_11_run2` は vblank3800 で `0x66e5357820a13936` 側。
   - `ctx`, `cpu`, `gpr128`, `cop0`, `cop1`, `cop2`, `vu0`, `delay`, `sched`, `ready`, `pending`, `alarm`, `deadline`, `eeCycle`, `heapEnd` は一致。
-- したがって logs-on / logs-off 単独の差ではなく、`vendor_fps` Step2 系統そのものが main / full-rebase 側と RAM 分岐している可能性が上がった。切り分けは logs/env ではなく、`vendor_fps` の GS Step2 / bounds batching / host pacing 経路の小単位 diff へ移す。
+- したがって logs-on / logs-off 単独の差ではなく、`vendor_fps` Step2 系統そのものが main / full-rebase 側と RAM 分岐している可能性が上がった。ただし minimal/pure の共通因子は `PS2X_GS_STATS` 未設定と LTO ON build tree で、gate2 / main は `PS2X_GS_STATS=1` かつ ninja dev LTO OFF 側。
+- 次の分離 remote: `fps_v3_lto_gsstats_control_1` / profile `fps-pdb-vendor-fps`（logs-on / LTO ON / `PS2X_GS_STATS=1`）。ここが main / gate2 と一致するなら `PS2X_GS_STATS` 欠落側、分岐するなら LTO ON build tree 側の候補。
+- 切り分けは logs/env だけでなく、`vendor_fps` の GS Step2 / bounds batching / host pacing 経路の小単位 diff へ移す。
 
 ## 関連正典
 
