@@ -36,6 +36,10 @@
 - Common_Operations smoke: `pwsh -NoProfile -File tests\smoke_safe_rmdir.ps1` -> `smoke result: 0 failure(s)`
 - 検証 run: `relay_runonly_selftest_1` / `selftest-run-only` を既存 exe に対し sending。投入時 remote `state=queued`, `blockedBy=other-build`, `detail=waiting-gate` 確認済み。
 - 2026-12-03 18:15 JST: `fps_rambranch_diag_ltoff_3` が queued で待機しているため、同一ゲート上の queued 競合を避けて `relay_runonly_selftest_1` を `stopped` にした。FPS RAM 診断終端後に再投入する。
+- 一時停止 terminal:
+  - remote status: `state=stopped`, updated `2026-12-03T18:15:10+09:00`
+  - local terminal: `scratch/relay_runonly_selftest_1_run.log`
+  - `relay_runonly_selftest_1_build` マイルストーンは生成されていない。`runOnly` での build milestone 抑制は停止 case でも確認。
 - commit:
   - Common_Operations `33bf6b9` `feat: 114 relay run-only ルートを追加` (push済み)
   - HokutoConvert `569c486` `docs: 114 relay run-only ルートの設計記録を追加` (push済み)

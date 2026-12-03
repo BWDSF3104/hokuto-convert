@@ -1,8 +1,8 @@
 # FPS flavor RAM 分岐調査
 
-**Status**: 進行中（fps_rambranch_diag_lton_3 build完了/run開始）
+**Status**: 進行中（lton_3 terminal done・ltoff_3 run開始）
 **Date**: 2026-12-03
-**Next Action**: fps_rambranch_diag_lton_3 run terminal後、fps_rambranch_diag_ltoff_3 terminal待ち。terminal後 run.log を一意名コピーし r011_ram_chunk_first_diff.py / r013_rdram_bin_diff.py / meta compare
+**Next Action**: fps_rambranch_diag_ltoff_3 terminal後、lton full log/dump と比較。ram chunk first diff -> rdram.bin diff -> meta/gp_watch/frame compare
 
 ## 意図 / 背景
 
@@ -26,9 +26,22 @@
     - common vblanks `132`, first diff `ram` / `parts_ram` @ `vblank3800`
     - `fps_rambranch_diag_lton_3_partial` hash `0xc1ff094b7a35bf71`; main/ltoff hash `0x66e5357820a13936`
 
+- `fps_rambranch_diag_lton_3` terminal 完了:
+  - remote status: `state=done`, `buildExit=0`, `runExit=0`, `runDetail=completed`, updated `2026-12-03T18:14:02+09:00`
+  - run.log local: `scratch/relay_artifacts/fps_rambranch_diag_lton_3/run.log` `945,886 bytes @ 2026-12-03 18:14:02`
+  - 一意比較用 log: `scratch/fps_rambranch_diag_lton_3_full.log`
+  - dump dir remote: `C:\Build\HokutoConvert\scratch\r013_fps_ram_branch_diag_lton_off_1`
+  - dump local: `scratch/fps_rambranch_diag_lton_3_dump` 10 files `36,245,060 bytes`
+    - `rdram.bin` `33,554,432 bytes @18:14:02`, `frame.png` `582,986 bytes @18:14:02`, `meta.txt` `267 bytes @18:14:02`
+  - target vblank13700 の state parts: `ram=0x98d501faa67e29f3`, `ram_0=0xf4cbe302f561327`, `ram_1=0x5d46e4f1e1f6db4e`, `ram_1c=0xa96777069d622325`, `ram_1d=0xa96777069d622325`
+- `fps_rambranch_diag_ltoff_3` build 完了/run 開始確認:
+  - local milestone: `fps_rambranch_diag_ltoff_3_build.status` `exit:0`
+  - remote status: `state=running`, `buildExit=0`, `pid=13732`, updated `2026-12-03T18:14:36+09:00`
+  - remote exe: `C:\Build\HokutoConvert\scratch\build\PS2Recomp_fps_dev_noltcg_ninja\ps2xRuntime\ps2EntryRunner.exe` `56,749,056 bytes @ 2026/12/03 18:14`
+
 ## Verification
 
-- 2026-12-03 18:11 JST 時点で `fps_rambranch_diag_lton_3` は build exit0・run 継続中。run terminal と `fps_rambranch_diag_ltoff_3` terminal を待って chunk/dump 比較を完了する。
+- 2026-12-03 18:17 JST: `fps_rambranch_diag_lton_3` は exit0・run.log/dump 回収済み。`fps_rambranch_diag_ltoff_3` は build exit0・run 継続中。terminal 後に chunk/dump 比較を完了する。
 
 ## 完了時 Memory Bank 操作
 
