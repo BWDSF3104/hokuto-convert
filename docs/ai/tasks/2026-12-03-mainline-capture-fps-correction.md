@@ -1,6 +1,6 @@
 # リモートタスク（訂正）: 2026-12-02-review-closeout-mainline-capture の8件目への追加
 
-**Status**: 進行中(事項2のSMB共有到達は2026-12-03に復旧確認済み。KI-20261202-21はarchive済み。現行FPS remote系統は継続成功。この訂正タスクの残はafter実測が後続FPS検証へ吸収されているか確認)
+**Status**: 完了
 **Next Action**: fps_ninja_gate_1系のafter実測が必要かを2026-12-02-review-closeout-mainline-capture側のFPS検証状況と突き合わせて判定。吸収済みならこの訂正タスクを閉じ、未反映ならremote再送。
 **Date**: 2026-12-03
 **Origin**: remote received
