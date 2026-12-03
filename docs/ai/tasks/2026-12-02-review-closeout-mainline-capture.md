@@ -1,7 +1,7 @@
 # リモートタスク: review 系統の閉鎖記録とメイン側クラッシュ調査への採取移植
 
-**Status**: 進行中（r015 fullenv sema run 起動中。jump-in 発見 env scratch 実装済み）
-**Next Action**: r015 terminal後に main runner を空け、r016_jumpin_discover_build/run を実行して [jumpin-discover] を集約する
+**Status**: 進行中（r015 解析済み。jump-in 発見 run 準備中）
+**Next Action**: r016_jumpin_discover_build terminal確認後に r016_jumpin_discover_run を起動して [jumpin-discover] 候補を採取する
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-review-closeout-mainline-capture.md
@@ -203,4 +203,10 @@ review 側 runtime コピーに実装済みの採取一式（R013）を、メイ
 - **r014_sema_diag_run terminal 解析（target65000）**: `exit:0`・elapsed `25分41秒`・log 950,955 bytes @01:11:15・dump 10点（`meta.txt`, `scheduler.txt`, `gp_watch.txt`, `ee_context.txt`, `gs_registers.txt`, `iop_state.txt`, `tick_ring.txt`, `frame.png`, `rdram.bin`, `iop_ram.bin`）。meta `reason=stall`・vblank17837・`pc=0x2840a8`・`ra=0x2840a8`・dma/gif9906・allocFail0。`main_capture_fullenv_18_run2` と state compare は common vblank `100..17800` で `DETERMINISTIC`、first diff なし。harvest は no missing-target、candidate 0。jump-in 対象外。
 - **sema owner 中間確定**: scheduler dump で thread2 `entry=0x2984a0` が sema4 wait、thread3 `entry=0x29daf0` が sema9 wait、thread4 `entry=0x29d7b0` が sema10 wait。`gp_watch.txt` の `cb_vars` は `signal_sema=gp-7DA0=9`、`pump_sema=gp-7D94=10`、`pump_thread=gp-7D98=4`。create log は sema4 `source=0x298ce4`、sema9 `source=0x29b8e0`、sema10 `source=0x29b914` を返す。ただし sema-wait/signal ログは vblank60000以上ゲートのため 17837 stall では 0 件。
 - **r015 次診断準備**: `scratch/vendor/.../ps2_runtime.cpp` の sema event log を `vblank >= 15000`、sema id `4/9/10` に拡大。増分ビルド `r015_sema_diag2_build` 起動（pid17960）。次 run は fullenv target なしで、target65000 run が出した 17837 早期 stall が診断ログ/target mode のどちらに起因するかを分離する。
+- **r015 fullenv target-less 診断 terminal**: `r015_sema_diag2_run` exit0 elapsed `42分48秒`。log `scratch/r015_sema_diag2_run.log` `1,119,954` bytes @ `2026-12-04 02:00:47`。terminal dump `scratch/r015_stall_dump_sema_diag_fullenv`（10 files、`meta.txt` `264` bytes、`tick_ring.txt` `7,423` bytes @ `02:00:38`）。meta: `reason=stall vblank=29623 host_tick=50159 loop_tick=50160 elapsed_s=2555.21 pc=0x28a1b4 ra=0x28a1b4 sp=0x1fefea0 gp=0x304070 dma=15721 gif=15721 gs_write=0 vif_write=0 target_vblank=0`。
+  - state compare: `main_capture_fullenv_18_run2.log` と common vblank `100..29600` で `DETERMINISTIC`、first diff なし。`r014_sema_diag_run.log` と common `100..17800` でも `DETERMINISTIC`。
+  - log events: `[r014:sema-wait]` 500 行、すべて `id=4 source=0x2984ac ra=0x2984b4 sp=0x35fc70`、vblank `15000..15998`。`[r014:sema-signal]` 0 行。`[guest-branch:missing-target]` / `[EeScheduler:missing-target]` 0 行。jump-in 候補 0。
+  - dump scheduler: thread2 `entry=0x2984a0 wait sema4`、thread4 `entry=0x29d7b0 wait sema10`、thread3 `entry=0x29daf0 status=1 wait=0`。sema4 `count=0 waiters=1`、sema10 `count=0 waiters=1`、sema9 `count=0 waiters=0`。この wait 状態は run18 terminal dump `r013_stall_dump_main_fullenv_18_run2` と同じ thread/semaphore 形状（run18 terminal: `vblank=64006 pc=0x28a1cc dma=34515`）。
+  - tick_ring: loop47760 から `vblank=29623 pc=0x28a1b4 dma=15721 gif=15721` が 20 サンプル連続し r013 stall capture。run18 側は同 state hash の後続 progress があり、r015 は `0x28a1b4` 付近で progress counters と vblank が止まった。
+  - 評価: r015 の `vblank=29623` は run18 `vblank=64006` より早いが、`100..29600` の state hash が run18 と一致するため、r014 `17837` 早期 stall を真の main wall と扱うべきではない。lowered sema event log が no-progress 検知を早めた可能性が高い。次は jump-in 発見 run の candidate log 採取用とし、wall 前進比較には使わない。
 - **jump-in 発見診断 env 実装（scratch）**: 精査は `docs/ai/decisions/2026-12-04-jumpin-discovery-diagnostic-env.md` に記録。`PS2X_JUMPIN_DISCOVER`、`PS2X_JUMPIN_DISCOVER_MAX_VBLANK`、`PS2X_JUMPIN_DISCOVER_MAX_SKIPS` を追加し、`dispatchGuestBranch` の missing-function path で形状 `jr $ra` + nop delay slot + code address + 4byte target + valid ra の場合に限り `ctx->pc=ra` へ素通りして `[jumpin-discover]` を log する。条件外 miss では `[jumpin-discover:boundary]` 後に `requestStop()`。`EE scheduler` entry 失敗と `vendor_fps` は対象外。静的検証として `ps2_runtime` static library だけを対象にコンパイル/link 成功（warning C4819 のみ）。準備スクリプト: `docs/ai/tmp/parse_jumpin_discovery_log.py`、`docs/ai/tmp/main_run_jumpin_discover_fullenv.ps1`。フル exe link と発見 run は main run 終端後。
