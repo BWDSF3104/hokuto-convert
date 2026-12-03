@@ -40,6 +40,8 @@ DriveReview v3 の `fps-pdb-vendor-fps-minimal-off` pure speed control は main 
   - `ctx`, `cpu`, `gpr128`, `cop0`, `cop1`, `cop2`, `vu0`, `delay`, `sched`, `ready`, `pending`, `alarm`, `deadline`, `eeCycle`, `heapEnd` は一致。
 - したがって logs-on / logs-off 単独の差ではなく、`vendor_fps` Step2 系統そのものが main / full-rebase 側と RAM 分岐している可能性が上がった。ただし minimal/pure の共通因子は `PS2X_GS_STATS` 未設定と LTO ON build tree で、gate2 / main は `PS2X_GS_STATS=1` かつ ninja dev LTO OFF 側。
 - 次の分離 remote: `fps_v3_lto_gsstats_control_1` / profile `fps-pdb-vendor-fps`（logs-on / LTO ON / `PS2X_GS_STATS=1`）。ここが main / gate2 と一致するなら `PS2X_GS_STATS` 欠落側、分岐するなら LTO ON build tree 側の候補。
+- control 途中 log 実測: `fps_v3_lto_gsstats_control_1` の watcher log に `vblank400..9100` があり、`vblank3800` で `ram=0xc1ff094b7a35bf71`。これは minimal/pure と一致し gate2/main の `0x66e5357820a13936` と分岐。control/pure/minimal 3 本だけの比較は `DETERMINISTIC`。
+- 現時点の判定: `PS2X_GS_STATS` 有無よりも LTO ON / PDB build tree 側の候補。完全な single-variable 分離は LTO OFF 側 logs-on control（gate2）と LTO ON 側 logs-on control（control）の比較として取れたが、LTO ON 自体か MSBuild/PDB/unity build tree 側の別要因かは追加分離が必要。
 - 切り分けは logs/env だけでなく、`vendor_fps` の GS Step2 / bounds batching / host pacing 経路の小単位 diff へ移す。
 
 ## 関連正典
