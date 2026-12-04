@@ -53,6 +53,18 @@
   - `docs/ai/tasks/2026-12-05-status-after-restart.md`: 本 task。再起動後の状態整理と resume。
 - pending insurance wakeup: `wku_241ca36db001CS9UOxqRuRl0W1` due `2026-12-04T17:31:41Z`。
 
+### 01:15 JST 追記: Stage0 build-failed 原因特定後の進行
+
+- `fps_input_stage0_baseline_3` は remote build 成功 (`buildExit=0`)、run 失敗 (`runExit=1`) した。
+  - run.log 原因: `Unable to determine executable path. Pass the guest ELF as argv[1] or define PS2X_DEFAULT_BOOT_ELF.`
+  - これは input Stage0 profile の `runCommand` が runner だけを実行し、guest ELF `scratch\extracted\SLPM_666.60` を argv に渡していなかったため。
+- remote profile 修正:
+  - backup: `\\192.168.2.114\Build\relay\profiles.json.bak-20261205-input-stage0-run-elf`
+  - `fps-dev-noltcg-ninja-input-stage0-baseline` / `fps-dev-noltcg-ninja-input-stage0-scenario` の `runCommand` に `"scratch\build\...\ps2EntryRunner.exe" "scratch\extracted\SLPM_666.60"` を追加。
+  - scenario profile の broken `set PS2X_R013_DUMP_DIR=set PS2X_INPUT_SCENARIO=...` も正しい scenario env / dump dir 列へ置き換え。
+- `fps_input_stage0_baseline_4` 投入済み。remote build は `ninja: no work to do.` で `buildExit=0`、run は `running` へ遷移済み。
+- insurance wakeup は `wku_241d79bce001OzRwIBiTizjfvE` due `2026-12-04T16:46:18Z` に更新。
+
 ## Verification
 
 - `task_manager` で status-after-restart task を作成し、`docs/ai/current-task.tsv` に resume 用行を追加済み。

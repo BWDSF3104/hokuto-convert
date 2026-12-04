@@ -1,8 +1,8 @@
 # 入力線：.114 でコントローラ対応に着手
 
-**Status**: 進行中（SDL axis lambda修正後のStage0 remote再投入）
+**Status**: 進行中（Stage0 remote run再投入中）
 **Date**: 2026-12-04
-**Next Action**: fps_input_stage0_baseline_3 の remote build/run 完了を確認。成功後に fps_input_stage0_scenario_2 を投入して [padread] source=scenario と [input-diag:pad2_read] consumer を確認。保険wakeup wku_241ca36db001CS9UOxqRuRl0W1 2026-12-04T17:31:41.076Z。
+**Next Action**: fps_input_stage0_baseline_4 の remote run完了を確認。run.log/dumpで [padread] source と [input-diag:pad2_read] を確認し、成功後に fps_input_stage0_scenario_4 を投入。保険wakeup wku_241d79bce001OzRwIBiTizjfvE 2026-12-04T16:46:18Z。
 
 ## 意図 / 背景
 
@@ -44,6 +44,9 @@
 - known-issue: `docs/ai/known-issues/KI-20261204-28-input-sdl2-2-32-4-trigger-button-enum.md`。
 - 2026-12-05 00:55 JST: 初回修正後の `fps_input_stage0_baseline_2` は remote build 失敗。エラーは C2664。axis enum を button 用 `press()` へ渡していた。
 - 2026-12-05 00:57 JST: `pressAxis()` を追加し、trigger axis を 8000 超で press 扱いに再修正。remote 再投入は `fps_input_stage0_baseline_3`。
+- 2026-12-05 01:10 JST: `fps_input_stage0_baseline_3` は remote build 成功 (`buildExit=0`) したが run 失敗 (`runExit=1`)。原因は guest ELF argv 欠落。
+- remote profile 修正: `fps-dev-noltcg-ninja-input-stage0-baseline` / `fps-dev-noltcg-ninja-input-stage0-scenario` の `runCommand` 末尾に `"ps2EntryRunner.exe" "scratch\extracted\SLPM_666.60"` を追加。scenario の broken dump dir 列も修正。backup: `\\192.168.2.114\Build\relay\profiles.json.bak-20261205-input-stage0-run-elf`。
+- `fps_input_stage0_baseline_4` 投入済み。remote は build `ninja: no work to do.` 後 `running`。known-issue: `docs/ai/known-issues/KI-20261205-29-input-stage0-profile-missing-elf-arg.md`。
 
 ## Verification
 

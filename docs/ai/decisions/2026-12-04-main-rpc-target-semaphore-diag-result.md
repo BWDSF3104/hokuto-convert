@@ -253,3 +253,39 @@ handler `0x27f5d0` の body は request 完了そのものではなく、return 
 4. thread2 の `WaitSema(id=4)` 復帰後 `0x2984b4` から `0x298890` / `0x2988d0` に入るのか、あるいは wait 解除後に main 側が特定 status を必要とするのかを分離する。
 5. 新しい diagnostic 追加が必要な場合は、runtime 変更前の単点変更案として提示し、ユーザー判断を得る。
 
+## 01:20 JST pump-body 静的追跡
+
+`sub_0029D7D0_0x29d7d0` を直接読んだ結果、pump 側の完了動作は status byte 書き換えではなく consume cursor 進行と entry offset `0x04` 設定として見えた。
+
+- pump 入口:
+  - `WaitSema(gp-0x7D94)` から復帰する。
+  - `consume = gp-0x78D8`, `produce = gp-0x78D4` を読む。
+  - `consume == produce` なら末尾 `0x29d9a0` へ飛んで return。
+- request entry 計算:
+  - base `0x364A70`。
+  - `consume * 31 * 4 = consume * 0x7C` の stride。
+- status 分岐:
+  - entry offset `0x00` status が `0x11` なら handler 処理側へ進む。
+  - status が `0x1D` でも handler 処理側へ進む。
+  - どちらもでない status は handler を飛ばして entry offset `0x74` 処理側へ抜ける。
+- handler 処理前:
+  - entry offset `0x24` が 0 なら handler 呼び出しを飛ばす。
+  - entry offset `0x24` が非 0 なら `sub_00105688_0x105688` 系で一時 block を確保し、戻りが 0 なら再試行する。
+  - その後 syscall wrapper 経由で `SignalSema(gp-0x7D84)`、`WaitSema(gp-0x7D88)`、syscall `0x76` の組み合わせを実行し、`syscall 0x76` の戻りが非負なら `WaitSema(gp-0x7D88)` ループへ戻る。
+- handler 呼び出し:
+  - entry offset `0x30` の handler pointer を `jalr` で呼ぶ。
+  - delay slot で handler arg として entry offset `0x34` を読む。
+  - return address は `0x29d8b0`。
+- handler 復帰後:
+  - entry offset `0x74` を読む。
+  - global scratch table `0x3673B4` / `0x3673B8` / `0x367360` 系へ値を書き、`sub_0011A548_0x11a548` で entry offset `0x78` 以降や request payload block をコピーする箇所がある。
+  - entry offset `0x04` に `1` を書く。
+  - consume を 1 増やし、`consume & 0xF == 0` なら `consume - 0x10` で 16 slot modulo へ戻す。
+
+したがって、今回の dump に見えた `status=0x11`, `field04=1` の entry は、pump 自体が status を 0 に戻すわけではなく、その entry を pump が 1 回消費済みであることを示している可能性が高い。`sub_0027F5D0_0x27f5d0` の handler は `gp-0x7AA8` flag を 1 にするだけなので、この handler が RPC 完了本体ではない。
+
+次の静的追跡候補:
+- pump 入口の `WaitSema(gp-0x7D94)` / 内部 `SignalSema(gp-0x7D84)` / `WaitSema(gp-0x7D88)` / syscall `0x76` の意味を syscall wrapper と main 側 producer から確認する。
+- request entry offset `0x74` の意味と、`0x2988d0` 反復 RPC が pump 完了ではなく別 loop 側であることを切り分ける。
+- thread2 `WaitSema(id=4)` 復帰後経路が request pump 完了信号として使われるかを dump / log で分離する。
+

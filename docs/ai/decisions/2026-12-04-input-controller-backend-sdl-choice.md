@@ -87,5 +87,8 @@
 - 修正箇所: `scratch/vendor_fps/PS2Recomp/ps2xRuntime/src/lib/ps2_hid_pad_backend.cpp` のみ。main 線 `scratch/vendor/PS2Recomp` には触れていない。
 - 初回修正を投入した `fps_input_stage0_baseline_2` は axis enum を button 用 `press()` lambda へ渡したため C2664 で build 失敗した。
 - `pressAxis()` を追加し、trigger axis を 8000 超で press 扱いに再修正した。再投入は `fps_input_stage0_baseline_3`。
-- `fps_input_stage0_baseline_3` の build 成功確認後、`fps_input_stage0_scenario_2` で合成入力 consumer を確認する。
+- `fps_input_stage0_baseline_3` の build 成功確認後、`fps_input_stage0_scenario_2` で合成入力 consumer を確認する予定だった。
+- 2026-12-05 01:10 JST: `fps_input_stage0_baseline_3` は build 成功したが run は guest ELF argv 欠落で失敗。remote profile の `runCommand` を runner + `scratch\extracted\SLPM_666.60` 形式に修正し、`fps_input_stage0_baseline_4` を投入した。
+- remote profile backup: `\\192.168.2.114\Build\relay\profiles.json.bak-20261205-input-stage0-run-elf`。
+- 次の判断: baseline_4 の run 完了後に `[padread] source` と `[input-diag:pad2_read]` を確認し、成功なら `fps_input_stage0_scenario_4` を投入する。
 

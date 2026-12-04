@@ -10,7 +10,7 @@
 - KI の技術的根拠は `docs/ai/reference/` と `docs/ai/decisions/` に置く。KI ファイルは状態記録として扱う。
 - 新規採番時は当日分の既存番号と重複しないことを確認する。既存 KI を統合する場合は残すファイルに観測記録を統合し、削除側は git 履歴へ残す。
 
-## 現役 KI（18 件）
+## 現役 KI（19 件）
 
 - `KI-20261126-02-ps2recomp-determinism-gaps.md`
 - `KI-20261126-04-hokuto-asset-filenames-missing.md`
@@ -30,6 +30,7 @@
 - `KI-20261203-23-background-process-start-detached-launch.md`
 - `KI-20261203-24-remote-run-log-file-lock.md`
 - `KI-20261204-28-input-sdl2-2-32-4-trigger-button-enum.md`
+- `KI-20261205-29-input-stage0-profile-missing-elf-arg.md`
 
 ## アーカイブ済み（10 件）
 
