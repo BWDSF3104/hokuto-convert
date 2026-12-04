@@ -1,7 +1,7 @@
 # リモートタスク: review 系統の閉鎖記録とメイン側クラッシュ調査への採取移植
 
-**Status**: 診断完了・修正判断待ち
-**Next Action**: RPC target/semaphore 数値確定完了。次の調査は 0x123790 本体の RPC 完了条件と thread2 WaitSema 復帰後の状態に限定。修正実施はユーザー判断待ち。
+**Status**: 進行中（通信処理本体の完了条件解析）
+**Next Action**: 0x123790はcleanup/freeとして静的確定。次はrequest table status/handler、pump-body consume/produce、thread2 WaitSema id4復帰後の0x298890/0x2988d0系統を解析。run/diag変更は単点変更案としてユーザー判断待ち。
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-review-closeout-mainline-capture.md

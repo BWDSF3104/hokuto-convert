@@ -190,3 +190,66 @@ Pattern:
 2. `0x2984b4` は dispatch target として 0 件だが、semaphore 4 wait の return address として thread2 側に存在する。次調査は dispatch table 候補ではなく `WaitSema` 復帰後の thread2 状態に限定すべき。
 3. semaphore 10 は wall 前後でも main→pump signal→pump wait の pattern が成立している。semaphore signal 欠落よりも、main thread が壁で止まる側を優先調査する。
 4. `0x2988d0` の反復 (`>=2048`) は RPC target 側の高頻度 call であり、wall 単独原因とは分離されている。候補追加対象にはしない。
+
+## 通信処理本体の完了条件解析 初期結果
+
+**方向**: ユーザーが `通信処理本体の完了条件解析` を main wall の本命調査方向として承認。
+
+### 0x123790 本体の静的解析
+
+`0x123790` の body は RPC の完了待ちではなく、pending buffer / manager の cleanup として読める。
+
+- `0x123790` は `0x30B110` を読み、非 0 なら `0x11EE00` を呼ぶ。
+- `0x11EE00` は allocator 側では `0x11EE50` で block を free list へ戻し、`0x11ECD0` で adjacent free を coalesce する形になっている。
+- `0x123790` は `0x11EE00` の戻り後に `0x30B110` を 0 にする。
+- 次に `0x124290(0x30B114)` を呼び、`0x30B134` / `0x30B13C` が非 0 なら同じ allocator free 経路へ回して 0 にする。
+- 最後に `0x11EB30(0x30B110, 0x48)` を呼ぶ。`0x11EB30` は安全範囲判定付きで `0x11A700` (= `memset`) を呼ぶ。
+- `0x30B110` は元の `0x1237E0` 系で `0x11F530` 確保後に格納される buffer pointer として観測できる。
+- `0x30B114` / `0x30B118` の初期 dump 値は `MemB` / `lock` を ASCII として持っており、この領域は通信処理というより memory/table lock 用の管理 block として読むのが自然。
+
+したがって、`0x123790` 本体の「RPC 完了条件」を直接追うより、request table / pump / thread2 wait 側の完了条件へ書き換えるべき。
+
+### 実際の完了条件系
+
+main 側の request 完了条件は以下に分かれる。
+
+- produce / consume cursor:
+  - `produce = gp-0x78D4`
+  - `consume = gp-0x78D8`
+- pump-body `0x29d7d0`:
+  - `WaitSema(pump_sema=gp-0x7D94)` 復帰後、`consume != produce` のときだけ request table を処理する。
+  - request table base は `0x364A70`。entry stride は `consume * 31 * 4 = consume * 0x7C`。
+  - entry offset `0x30` の handler を `jalr` で呼ぶ。
+- main consumer `0x29c340`:
+  - `ReferSema(pump_sema=gp-0x7D94)` 後、`sub_0029C4C0` で request entry を構成し、`produce` / `consume` cursor を modulo 更新して `SignalSema(pump_sema)` する。
+- thread2 RPC loop `0x2984a0`:
+  - `WaitSema(gp-0x28FC 参照の semaphore id=4)` へ入る。
+  - 復帰後 `0x298890` を呼び、`0x2988d0` を index 0 / 1 の 2 件処理してまた wait へ戻る。
+- main loop 側の semaphore 4 signal:
+  - main loop `0x1234d0` 系から `0x2984d0` へ抜ける経路があり、`0x2984d0` は `SignalSema(gp-0x28FC 参照の semaphore id=4)` として読める。
+
+### Stage 0 dump での request table 初期観測
+
+dump: `scratch/r028_main_rpc_target_diag_lightweight_gpu_12430_3`
+
+`rdram.bin` から `docs\ai\tmp\parse_request_table_12430.py` で読んだ範囲:
+
+```text
+produce=2 consume=2
+entry[00] base=0x00364a70 status=0x00000011 field04=0x00000001 field0c=0x0000000d handler=0x0027f5d0
+entry[01] base=0x00364aec status=0x00000011 field04=0x00000001 field0c=0x0000000c handler=0x0027f5d0
+entry[02..15] status=0x00000000
+```
+
+handler `0x27f5d0` の body は request 完了そのものではなく、return delay slot で `gp-0x7AA8` flag を 1 にするだけの small handler として読める。
+
+### 次の調査案
+
+`0x123790` 本体の RPC 完了条件を追う方向は、次のように細分化するのが妥当。
+
+1. `0x123790` は cleanup / free として扱い、RPC 完了条件そのものの本命からは外す。
+2. request table の status / handler / field04 / field0c を dump と run log で追う。
+3. pump-body `0x29d7d0` が `consume != produce` で entry を処理するのか、status `0x11` / `0x1d` 系のどちらへ進むのかを特定する。
+4. thread2 の `WaitSema(id=4)` 復帰後 `0x2984b4` から `0x298890` / `0x2988d0` に入るのか、あるいは wait 解除後に main 側が特定 status を必要とするのかを分離する。
+5. 新しい diagnostic 追加が必要な場合は、runtime 変更前の単点変更案として提示し、ユーザー判断を得る。
+
