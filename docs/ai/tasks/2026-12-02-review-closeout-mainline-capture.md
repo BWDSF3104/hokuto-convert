@@ -1,7 +1,7 @@
 # リモートタスク: review 系統の閉鎖記録とメイン側クラッシュ調査への採取移植
 
-**Status**: 進行中（main_lowlogはdiag env presentで不正、main_no_diag_wall_run_1起動済み）
-**Next Action**: main_no_diag_wall_run_1 終端で 0x2840a8 / 0x28a1b4 / 29623 のどれが RPC build の no-diag wall か比較
+**Status**: 進行中（main_no_diag wall=12430確認 RPC target diag dead-code修正ビルド中）
+**Next Action**: main_rpc_target_diag_fix_build 完了後 no-diag + rpc-target-log run で 0x123790/0x2984B4/0x2988D0 の到達を確認
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-review-closeout-mainline-capture.md
@@ -239,3 +239,4 @@ review 側 runtime コピーに実装済みの採取一式（R013）を、メイ
   - 注意: この早期停止は main_sema_diag の vblank29623 診断より早い。診断ログ／host timing による divergence 可能性を排除するため、低ログ run 再実行で再現確認が必要。
 - **main_rpc_diag_run 遅延通知 ack・低ログ run 起動（2026-12-04）**: 13:04 検知・保留通知は `already-recorded` で ack 済み。低ログ run 用に `docs/ai/tmp/main_run_lowlog_wall.ps1` を作成し、`main_lowlog_wall_run_1` を起動（pid 16916、log `scratch/main_lowlog_wall_run_1.log`、dump `scratch/r023_main_lowlog_wall_1`、`PS2X_MAIN_PRIORITY_DIAG=0`、`PS2X_MAIN_SEMA_DIAG=0`、`PS2X_R013_STALL_SAMPLES=60`、`PS2X_R013_STALL_SAMPLE_TICKS=300`）。ntfy Priority3 送信済み。判定基準: vblank644/`0x2840a8` 早期 wall が再現するか、vblank29623/`0x28a1b4` 側へ戻るかを比較する。
 - **main_lowlog_wall_run_1 結果と低ログ run の欠陥（2026-12-04）**: `exit:0`・elapsed `49分37秒`・dump 10点。meta `reason=stall vblank=12430 host_tick=134999 loop_tick=135000 elapsed_s=2887.45 pc=0x28a1b4 ra=0x28a1b4 dma/gif=6324 frame=1 640x512`。state compare は `main_sema_diag_run` と common vblank `100..12400` `DETERMINISTIC`、`main_rpc_diag_run` と common `100..600` `DETERMINISTIC`。tick_ring は loop `117000` 以降 `vblank=12430` / `pc=0x28a1b4` / dma/gif `6324` 固定。低ログのはずだったが、`PS2X_MAIN_PRIORITY_DIAG='0'` / `PS2X_MAIN_SEMA_DIAG='0'` は env present であるため diagnostic enabled になり、`FROM_VBLANK` 欠落で vblank0 側から priority/sema diag が走った可能性が高い。したがって `main_lowlog_wall_run_1` の 12430 早期 wall は低ログ再現としては無効。診断 env を remove した `main_no_diag_wall_run_1` を `scratch/r024_main_no_diag_wall_1` へ起動済み。
+- **main_no_diag_wall_run_1 結果（2026-12-04）**: `exit:0`・elapsed `51分12秒`・dump 10点。meta `reason=stall vblank=12430 host_tick=128999 loop_tick=129000 elapsed_s=2821.4 pc=0x28a1b4 ra=0x28a1b4 dma/gif=6324 frame=1 640x512`。scheduler terminal は `ready_queues=q4(1)=[3]`, thread1 `prio=0/1 status=0`, thread2 sema4 wait, thread4 sema10 wait。state compare: no-diag / low-log / main_sema_diag は common vblank `100..12400` `DETERMINISTIC`。main_sema_diag だけが `vblank12500/12600` 以降へ進み、no-diag と low-log は `vblank12430` で DMA/GIF 固定。したがって current main binary の診断 env 無効時の実 wall は `vblank12430 pc=0x28a1b4` として扱う。`main_sema_diag_run` の 29623 は priority/sema diag active 下の timing-dependent progress 候補として区別する。原因調査のため、RPC target diag が outer `if` の外で dead-code になっていた `0x123790` / `0x2984B4` / `0x2988D0` を active 化する修正を入れ、`main_rpc_target_diag_fix_build` を開始した。
