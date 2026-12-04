@@ -32,17 +32,12 @@
   - 失敗時の window/module cleanup は worker 内ではなく、worker join 後 caller thread の `closeOnCallerThread()` で行う。
 - 目的は window 操作による cross-thread deadlock を除去しつつ、PCSX2GS レンダラ呼び出しの thread affinity を保つこと。
 
-## 次の検証
+## 追記: worker close split
 
-- remote job: `fps_gpu_candidate_window_split_1`
-- profile: `fps-gpu-authoritative-candidate-stage1-13700`
-- 期待ログ:
-  - `parent_style_done`
-  - `child_window_start`
-  - `child_window_done`
-  - `cache_prepare_done`
-  - `worker_run_start`
-  - `api_open_start`
-  - `api_open_done`
-  - `[pcsx2gs-open]`
-- `api_open_done` まで到達すれば window prep deadlock は解消。止まるなら PCSX2GS `GSopen` 側の D3D device / swap chain 初期化へ調査を進める。
+- window split 後の remote job `fps_gpu_candidate_window_split_1` で PCSX2GS open は `api_open_done` まで到達し、target vblank=13700 dump まで成功した。
+- ただし run exit が `0xC0000409` 相当 `-1073740791` となり、ログ末尾は target dump 後で切れている。
+- 原因候補: PCSX2GS API open/use が worker thread で行われている一方、adapter cleanup の `m_api->close()` を caller/main thread で呼んでいた。D3D device / renderer thread affinity に反する可能性が高い。
+- 追加方針:
+  - `closeApiOnWorkerThread()` を worker thread で実行する。
+  - PCSX2 API close 完了後、worker join してから `DestroyWindow` / `FreeLibrary` だけを caller thread で行う。
+  - これにより PCSX2 API は open/use と同じ worker thread で閉じ、window 所有権の cross-thread 操作は避ける。

@@ -1,8 +1,8 @@
 # GPU GS authoritative backend candidate F 実装
 
-**Status**: 進行中（window cross-thread 対策 remote 検証中）
+**Status**: 進行中（window split で target dump 到達; worker close split remote 検証中）
 **Date**: 2026-12-04
-**Next Action**: fps_gpu_candidate_window_split_1 の open-diag ログを確認
+**Next Action**: fps_gpu_candidate_close_split_1 の exit と close_caller/worker_close_api ログを確認
 
 ## 意図 / 背景
 
@@ -55,6 +55,14 @@
 - GPU control stage1: `fps_gpu_authoritative_control_stage1_1` started (remote run in progress)。
 - GPU open-diag: `fps_gpu_candidate_open_diag_1` は buildExit=0/run phase 到達後に停止済み。run.log は `scratch/relay_artifacts/fps_gpu_candidate_open_diag_1/run.log` へコピー予定。
 - GPU window split: `fps_gpu_candidate_window_split_1` を profile `fps-gpu-authoritative-candidate-stage1-13700` で detached 投入済み。
+- GPU window split 実行結果: open-diag で `api_open_done` / `[pcsx2gs-open]` を確認。target dump を remote 生成。local copy: `scratch/r020_gpu_authoritative_candidate_stage1_split1`。run exit 0xC0000409 相当。
+- GPU worker close split: `fps_gpu_candidate_close_split_1` を同じ profile で detached 投入済み。PCSX2 API close を worker thread 側へ移し、window/module cleanup を main join 後に caller thread で行う。
+- window split 結果: PCSX2GS open は `api_open_done` まで到達し、target vblank=13700 で dump 生成済み。remote dump: `\\192.168.2.114\Build\HokutoConvert\scratch\r020_gpu_authoritative_candidate_stage1`。local copy: `scratch/r020_gpu_authoritative_candidate_stage1_split1`。
+  - state hash at vblank=13700 is identical to control stage1: ram/ctx/sched/state-parts all match.
+  - `meta.txt`: reason=target-vblank, host_tick=2191, loop_tick=2192, elapsed_s=36.5207.
+  - `frame.png` は RADH vs THOUTHER の実写画面。ただし CPU host frame snapshot 抑制中のため `meta frame=0`。
+  - run exit は target dump 後に `0xC0000409` 相当 `-1073740791` で abnormal。候補としては状態・visual evidence は得られたが clean exit 未達。
+  - 原因候補: PCSX2GS API open/use が worker thread なのに adapter shutdown の `m_api->close()` を main/caller thread で呼んでいた。D3D device thread affinity 衝突。
 
 ## 完了時 Memory Bank 操作
 
