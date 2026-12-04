@@ -28,6 +28,9 @@
 #include <thread>
 #include <unordered_map>
 #include <sstream>
+#include <filesystem>
+#include <fstream>
+#include <system_error>
 
 namespace ps2_stubs
 {
@@ -376,6 +379,12 @@ namespace
     }
 }
 
+// R013 採取装置専用: 最後に host へ提示されたフレームの CPU バッファコピー (通常 run では常時 off)。
+static std::vector<uint8_t> s_r013LastFrame;
+static uint32_t s_r013LastFrameW = 0u;
+static uint32_t s_r013LastFrameH = 0u;
+static bool s_r013HasFrame = false;
+
 static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint32_t &outHeight)
 {
     static uint64_t s_lastPresentationTick = std::numeric_limits<uint64_t>::max();
@@ -550,6 +559,15 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
     }
 
     UpdateTexture(tex, s_uploadBuffer.data());
+    static const bool s_r013FrameSnap =
+        std::getenv("PS2X_R013_STALL_DUMP") != nullptr || std::getenv("PS2X_R013_TARGET_VBLANK") != nullptr;
+    if (s_r013FrameSnap)
+    {
+        s_r013LastFrame = s_uploadBuffer;
+        s_r013LastFrameW = FB_WIDTH;
+        s_r013LastFrameH = FB_HEIGHT;
+        s_r013HasFrame = true;
+    }
     outWidth = width;
     outHeight = height;
     s_hasUploadedFrame = true;
@@ -3280,11 +3298,270 @@ void PS2Runtime::run()
         gameThreadFinished.store(true, std::memory_order_release); });
 
     uint64_t tick = 0;
+
+    // R013 採取装置移植（main vendor 側の 2026-12-02 装置を vendor_fps へ対応移植）。
+    // PS2X_R013_TARGET_VBLANK=<n>: vblank <n> 到達で状態ダンプして requestStop()。
+    // PS2X_R013_STALL_DUMP=1 / PS2X_R013_STALL_SAMPLES / PS2X_R013_STALL_SAMPLE_TICKS / PS2X_R013_DUMP_DIR。
+    const bool r013StallDump = std::getenv("PS2X_R013_STALL_DUMP") != nullptr;
+    const uint32_t r013StallSamples = []() -> uint32_t
+    { const char *v = std::getenv("PS2X_R013_STALL_SAMPLES"); return (v && *v) ? static_cast<uint32_t>(std::strtoul(v, nullptr, 10)) : 20u; }();
+    const uint32_t r013SampleTicks = []() -> uint32_t
+    { const char *v = std::getenv("PS2X_R013_STALL_SAMPLE_TICKS"); return (v && *v) ? static_cast<uint32_t>(std::strtoul(v, nullptr, 10)) : 120u; }();
+    const uint64_t r013TargetVblank = []() -> uint64_t
+    { const char *v = std::getenv("PS2X_R013_TARGET_VBLANK"); return (v && *v) ? std::strtoull(v, nullptr, 10) : 0ull; }();
+    const bool r013FastForwardQuiet = r013TargetVblank > 0ull;
+    const std::string r013DumpDir = []() -> std::string
+    { const char *v = std::getenv("PS2X_R013_DUMP_DIR"); return (v && *v) ? std::string(v) : std::string("scratch/r013_stall_dump"); }();
+    const auto r013RunStart = std::chrono::steady_clock::now();
+    struct R013TickRecord
+    {
+        uint64_t loopTick = 0;
+        uint64_t vblank = 0;
+        uint32_t pc = 0;
+        uint32_t ra = 0;
+        uint32_t sp = 0;
+        uint32_t gp = 0;
+        uint64_t dma = 0;
+        uint64_t gif = 0;
+        uint64_t gsw = 0;
+        uint64_t vif = 0;
+        uint32_t threads = 0;
+    };
+    std::vector<R013TickRecord> r013Ring;
+    r013Ring.reserve(64);
+    uint64_t r013LoopTick = 0;
+    uint64_t r013PrevDma = std::numeric_limits<uint64_t>::max();
+    uint64_t r013PrevGif = r013PrevDma;
+    uint64_t r013PrevGs = r013PrevDma;
+    uint64_t r013PrevVif = r013PrevDma;
+    uint32_t r013NoProgressSamples = 0;
+    bool r013Dumped = false;
+
+    auto r013DumpState = [&](const char *reason)
+    {
+        if (r013Dumped)
+        {
+            return;
+        }
+        r013Dumped = true;
+        std::error_code ec;
+        const std::filesystem::path dir(r013DumpDir);
+        std::filesystem::create_directories(dir, ec);
+        const uint64_t vblank = m_eeScheduler ? m_eeScheduler->currentVSyncTick() : 0ull;
+        const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - r013RunStart).count();
+        const uint64_t dmaNow = m_memory.dmaStartCount();
+        const uint64_t gifNow = m_memory.gifCopyCount();
+        const uint64_t gsNow = m_memory.gsWriteCount();
+        const uint64_t vifNow = m_memory.vifWriteCount();
+        const uint32_t dbgPc = m_debugPc.load(std::memory_order_relaxed);
+        const uint32_t dbgRa = m_debugRa.load(std::memory_order_relaxed);
+        const uint32_t dbgSp = m_debugSp.load(std::memory_order_relaxed);
+        const uint32_t dbgGp = m_debugGp.load(std::memory_order_relaxed);
+        const auto snap = m_eeScheduler ? m_eeScheduler->snapshot() : EeKernelSnapshot{};
+        {
+            std::ofstream out(dir / "meta.txt");
+            out << "reason=" << reason << "\n";
+            out << "vblank=" << vblank << " host_tick=" << tick << " loop_tick=" << r013LoopTick << " elapsed_s=" << elapsed << "\n";
+            out << "pc=0x" << std::hex << dbgPc << " ra=0x" << dbgRa << " sp=0x" << dbgSp << " gp=0x" << dbgGp << std::dec << "\n";
+            out << "dma=" << dmaNow << " gif=" << gifNow << " gs_write=" << gsNow << " vif_write=" << vifNow << "\n";
+            out << "env: stall=" << (r013StallDump ? 1 : 0) << " stall_samples=" << r013StallSamples
+                << " sample_ticks=" << r013SampleTicks << " target_vblank=" << r013TargetVblank << "\n";
+            out << "frame=" << (s_r013HasFrame ? 1 : 0) << " frame_size=" << s_r013LastFrameW << "x" << s_r013LastFrameH << "\n";
+        }
+        {
+            std::ofstream out(dir / "ee_context.txt");
+            out << "pc=0x" << std::hex << m_cpuContext.pc << std::dec << "\n";
+            out << "insn_count=" << m_cpuContext.insn_count << "\n";
+            out << "hi=0x" << std::hex << m_cpuContext.hi << " lo=0x" << m_cpuContext.lo
+                << " hi1=0x" << m_cpuContext.hi1 << " lo1=0x" << m_cpuContext.lo1 << std::dec << "\n";
+            for (int i = 0; i < 32; ++i)
+            {
+                out << "r" << i << "=0x" << std::hex
+                    << static_cast<uint32_t>(_mm_extract_epi32(m_cpuContext.r[i], 1)) << "_"
+                    << static_cast<uint32_t>(_mm_extract_epi32(m_cpuContext.r[i], 0)) << std::dec << "\n";
+            }
+        }
+        {
+            std::ofstream out(dir / "scheduler.txt");
+            out << "sequence=" << snap.sequence << " ee_cycle=" << snap.eeCycle << " slice_end=" << snap.sliceEndCycle
+                << " next_event=" << snap.nextEventCycle << " running_thread=" << snap.runningThreadId << "\n";
+            for (const auto &t : snap.threads)
+            {
+                out << "thread id=" << t.id << " pc=0x" << std::hex << t.pc << " ra=0x" << t.ra << " sp=0x" << t.sp
+                    << " gp=0x" << t.gp << " entry=0x" << t.entry << " stack=0x" << t.stack << std::dec
+                    << " prio=" << t.initialPriority << "/" << t.currentPriority
+                    << " status=" << static_cast<int>(t.status) << " wait=" << static_cast<int>(t.waitReason) << "(id=" << t.waitId << ")"
+                    << " suspend=" << t.suspendCount << " wakeup=" << t.wakeupCount << " depth=" << t.invocationDepth << "\n";
+            }
+            for (const auto &s : snap.semaphores)
+            {
+                out << "semaphore id=" << s.id << " count=" << s.count << " max=" << s.maxCount << " waiters=" << s.waiters << "\n";
+            }
+            for (const auto &f : snap.eventFlags)
+            {
+                out << "eventflag id=" << f.id << " bits=0x" << std::hex << f.bits << " init=0x" << f.initBits
+                    << " attr=0x" << f.attr << std::dec << " waiters=" << f.waiters << "\n";
+            }
+        }
+        {
+            const GSRegisters &gsRegs = m_memory.gs();
+            std::ofstream out(dir / "gs_registers.txt");
+            out << std::hex;
+            out << "pmode=0x" << gsRegs.pmode << "\nsmode1=0x" << gsRegs.smode1 << "\nsmode2=0x" << gsRegs.smode2 << "\nsrfsh=0x" << gsRegs.srfsh << "\n";
+            out << "synch1=0x" << gsRegs.synch1 << "\nsynch2=0x" << gsRegs.synch2 << "\nsyncv=0x" << gsRegs.syncv << "\n";
+            out << "dispfb1=0x" << gsRegs.dispfb1 << "\ndisplay1=0x" << gsRegs.display1 << "\ndispfb2=0x" << gsRegs.dispfb2 << "\ndisplay2=0x" << gsRegs.display2 << "\n";
+            out << "extbuf=0x" << gsRegs.extbuf << "\nextdata=0x" << gsRegs.extdata << "\nextwrite=0x" << gsRegs.extwrite << "\nbgcolor=0x" << gsRegs.bgcolor << "\n";
+            out << "csr=0x" << gsRegs.csr.load() << "\nvsync_tick=0x" << gsRegs.vsyncTick.load() << "\nimr=0x" << gsRegs.imr << "\nbusdir=0x" << gsRegs.busdir << "\nsiglblid=0x" << gsRegs.siglblid << "\n";
+        }
+        {
+            uint8_t *const rdram = m_memory.getRDRAM();
+            if (rdram)
+            {
+                std::ofstream out(dir / "rdram.bin", std::ios::binary);
+                out.write(reinterpret_cast<const char *>(rdram), static_cast<std::streamsize>(PS2_RAM_SIZE));
+            }
+        }
+        {
+            std::ofstream out(dir / "gp_watch.txt");
+            uint8_t *const rdram = m_memory.getRDRAM();
+            if (!rdram)
+            {
+                out << "rdram null\n";
+            }
+            else
+            {
+                auto u32At = [rdram](uint32_t a) -> uint32_t
+                {
+                    if (a + 3u >= PS2_RAM_SIZE) return 0u;
+                    return static_cast<uint32_t>(rdram[a]) | (static_cast<uint32_t>(rdram[a + 1u]) << 8u)
+                         | (static_cast<uint32_t>(rdram[a + 2u]) << 16u) | (static_cast<uint32_t>(rdram[a + 3u]) << 24u);
+                };
+                out << std::hex;
+                out << "allocator 3088d0=0x" << u32At(0x3088D0u) << " 3088d4=0x" << u32At(0x3088D4u)
+                    << " 3088d8=0x" << u32At(0x3088D8u) << " 3088dc=0x" << u32At(0x3088DCu) << "\n";
+                out << "free_list 3088e8=0x" << u32At(0x3088E8u) << " 3088ec=0x" << u32At(0x3088ECu) << " 3088f0=0x" << u32At(0x3088F0u) << "\n";
+                out << "used_list 3088f4=0x" << u32At(0x3088F4u) << " 3088f8=0x" << u32At(0x3088F8u) << " 3088fc=0x" << u32At(0x3088FCu) << "\n";
+                out << "record_pool 2fc4c0=0x" << u32At(0x2FC4C0u) << " 2fc4c4=0x" << u32At(0x2FC4C4u) << " 2fc4bc=0x" << u32At(0x2FC4BCu) << "\n";
+                out << "sbrk_cursor 2c4b0c=0x" << u32At(0x2C4B0Cu) << "\n";
+                const uint32_t dlTop = u32At(0x2C81E0u);
+                out << "dlmalloc 2c7ed8=0x" << u32At(0x2C7ED8u) << " top=0x" << dlTop << " top_size=0x" << (dlTop + 4u + 3u < PS2_RAM_SIZE ? (u32At(dlTop + 4u) & ~3u) : 0u) << "\n";
+                out << "request gp788C(scene_init)=0x" << u32At(dbgGp - 0x788Cu) << " gp7888(status)=0x" << u32At(dbgGp - 0x7888u)
+                    << " gp78A0(timer16)=0x" << u32At(dbgGp - 0x78A0u) << " gp78A4(mode)=0x" << u32At(dbgGp - 0x78A4u)
+                    << " gp-7BB0(record_slot)=0x" << u32At(dbgGp - 0x7BB0u) << "\n";
+                out << "disp 39249c=0x" << u32At(0x39249Cu) << " req_ptr 398e70=0x" << u32At(0x398E70u)
+                    << " 398e74=0x" << u32At(0x398E74u) << " 398e78=0x" << u32At(0x398E78u) << "\n";
+            }
+        }
+        {
+            if (m_iopSubsystem)
+            {
+                const auto ds = m_iopSubsystem->debugSnapshot();
+                std::ofstream out(dir / "iop_state.txt");
+                out << "emulator_cycles=" << ds.emulatorCycles << " emulator_instructions=" << ds.emulatorInstructions
+                    << " loaded_modules=" << ds.emulatorLoadedModules << " iop_threads=" << ds.emulatorThreads
+                    << " rpc_servers=" << ds.emulatorRpcServers << "\n";
+                for (const auto &svc : ds.services)
+                {
+                    out << "service " << svc.name << " active=" << (svc.active ? 1 : 0) << " sids=";
+                    for (const auto sid : svc.sids) out << sid << ",";
+                    out << "\n";
+                    for (const auto &metric : svc.metrics) out << "  metric " << metric.name << "=" << metric.value << "\n";
+                }
+                for (const auto &diagLine : ds.diagnostics) out << "diag " << diagLine << "\n";
+                static uint8_t r013IopChunk[0x10000];
+                std::ofstream bin(dir / "iop_ram.bin", std::ios::binary);
+                bool lastOk = true;
+                uint32_t gapStart = 0;
+                for (uint32_t base = 0; base < 0x00200000u; base += 0x10000u)
+                {
+                    const bool ok = m_iopSubsystem->readMemory(base, r013IopChunk, sizeof(r013IopChunk));
+                    if (!ok) std::memset(r013IopChunk, 0, sizeof(r013IopChunk));
+                    bin.write(reinterpret_cast<const char *>(r013IopChunk), static_cast<std::streamsize>(sizeof(r013IopChunk)));
+                    if (ok != lastOk)
+                    {
+                        if (lastOk) out << "iop_ram_readable_end=0x" << std::hex << base << "\n";
+                        else { out << "iop_ram_gap_start=0x" << std::hex << base << "\n"; gapStart = base; }
+                        lastOk = ok;
+                    }
+                }
+                out << "iop_ram_readable_end=0x" << std::hex << 0x00200000u << std::dec << "\n";
+                (void)gapStart;
+            }
+        }
+        {
+            std::ofstream out(dir / "tick_ring.txt");
+            for (const auto &rec : r013Ring)
+            {
+                out << "loop=" << rec.loopTick << " vblank=" << rec.vblank << " pc=0x" << std::hex << rec.pc
+                    << " ra=0x" << rec.ra << " sp=0x" << rec.sp << " gp=0x" << rec.gp << std::dec
+                    << " dma=" << rec.dma << " gif=" << rec.gif << " gsw=" << rec.gsw << " vif=" << rec.vif
+                    << " threads=" << rec.threads << "\n";
+            }
+        }
+        {
+            if (s_r013HasFrame && !s_r013LastFrame.empty())
+            {
+                Image img = {};
+                img.data = s_r013LastFrame.data();
+                img.width = static_cast<int>(s_r013LastFrameW);
+                img.height = static_cast<int>(s_r013LastFrameH);
+                img.mipmaps = 1;
+                img.format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
+                const std::string pngPath = (dir / "frame.png").string();
+                ExportImage(img, pngPath.c_str());
+            }
+        }
+        RUNTIME_LOG("[r013:capture] reason=" << reason << " vblank=" << vblank << " elapsed_s=" << elapsed << " dir=" << r013DumpDir);
+        requestStop();
+    };
+
     while (!isStopRequested() && !gameThreadFinished.load(std::memory_order_acquire))
     {
+        ++r013LoopTick;
+        if ((r013StallDump || r013FastForwardQuiet) && (r013LoopTick % r013SampleTicks) == 0)
+        {
+            const uint64_t curVblank = m_eeScheduler ? m_eeScheduler->currentVSyncTick() : 0ull;
+            const uint64_t curDma = m_memory.dmaStartCount();
+            const uint64_t curGif = m_memory.gifCopyCount();
+            const uint64_t curGs = m_memory.gsWriteCount();
+            const uint64_t curVif = m_memory.vifWriteCount();
+            const auto ringSnap = m_eeScheduler ? m_eeScheduler->snapshot() : EeKernelSnapshot{};
+            if (r013Ring.size() >= r013Ring.capacity())
+            {
+                r013Ring.erase(r013Ring.begin());
+            }
+            r013Ring.push_back(R013TickRecord{
+                r013LoopTick, curVblank,
+                m_debugPc.load(std::memory_order_relaxed), m_debugRa.load(std::memory_order_relaxed),
+                m_debugSp.load(std::memory_order_relaxed), m_debugGp.load(std::memory_order_relaxed),
+                curDma, curGif, curGs, curVif, static_cast<uint32_t>(ringSnap.threads.size())});
+            if (r013StallDump && !r013Dumped)
+            {
+                const bool progressed = (curDma != r013PrevDma) || (curGif != r013PrevGif) || (curGs != r013PrevGs) || (curVif != r013PrevVif);
+                r013PrevDma = curDma;
+                r013PrevGif = curGif;
+                r013PrevGs = curGs;
+                r013PrevVif = curVif;
+                if (!progressed)
+                {
+                    if (++r013NoProgressSamples >= r013StallSamples)
+                    {
+                        r013DumpState("stall");
+                    }
+                }
+                else
+                {
+                    r013NoProgressSamples = 0;
+                }
+            }
+            if (r013TargetVblank > 0ull && curVblank >= r013TargetVblank)
+            {
+                r013DumpState("target-vblank");
+            }
+        }
         PS2_IF_AGRESSIVE_LOGS({
             tick++;
-            if ((tick % 120) == 0)
+            if ((tick % 120) == 0 && !r013FastForwardQuiet)
             {
                 uint64_t curDma = m_memory.dmaStartCount();
                 uint64_t curGif = m_memory.gifCopyCount();

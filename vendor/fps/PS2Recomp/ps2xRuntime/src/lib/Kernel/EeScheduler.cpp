@@ -38,6 +38,16 @@ namespace
         return interval;
     }
 
+    bool r011StateRamChunksEnabled()
+    {
+        static const bool enabled = []()
+        {
+            const char *value = std::getenv("PS2X_STATE_RAM_CHUNKS");
+            return value != nullptr && value[0] == '1';
+        }();
+        return enabled;
+    }
+
     bool schedulerDeterministicEnabled()
     {
         static const bool enabled = []()
@@ -2419,6 +2429,17 @@ void EeScheduler::processEvent(const EeEvent &event)
                 ramHash = r011Fnv1a(m_rdram + off, chunk, ramHash);
             }
 
+            std::vector<uint64_t> ramChunkHashes;
+            if (r011StateRamChunksEnabled())
+            {
+                ramChunkHashes.reserve(PS2_RAM_SIZE / 0x100000u);
+                for (uint32_t off = 0u; off < PS2_RAM_SIZE; off += 0x100000u)
+                {
+                    const size_t chunk = static_cast<size_t>(std::min<uint32_t>(0x100000u, PS2_RAM_SIZE - off));
+                    ramChunkHashes.push_back(r011Fnv1a(m_rdram + off, chunk, 0xcbf29ce484222325ull));
+                }
+            }
+
             const auto hashThreadIt = m_threads.find(m_currentThreadId);
             const R5900Context &hashCtx = hashThreadIt != m_threads.end()
                                              ? hashThreadIt->second.activeContext()
@@ -2578,8 +2599,12 @@ void EeScheduler::processEvent(const EeEvent &event)
                       << " pending=0x" << pendingHash
                       << " alarm=0x" << alarmHash
                       << " deadline=0x" << deadlineHash
-                      << " ram=0x" << ramHash
-                      << std::dec << std::endl;
+                      << " ram=0x" << ramHash;
+            for (size_t chunkIndex = 0; chunkIndex < ramChunkHashes.size(); ++chunkIndex)
+            {
+                std::cerr << " ram_" << chunkIndex << "=0x" << std::hex << ramChunkHashes[chunkIndex];
+            }
+            std::cerr << std::dec << std::endl;
         }
         }
 
