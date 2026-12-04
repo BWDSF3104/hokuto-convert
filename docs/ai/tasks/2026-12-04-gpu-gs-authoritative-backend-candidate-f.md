@@ -1,8 +1,8 @@
 # GPU GS authoritative backend candidate F 実装
 
-**Status**: 進行中（candidate stage1 timeout; PCSX2GS open-diag 追加済み remote 検証待ち）
+**Status**: 進行中（window cross-thread 対策 remote 検証中）
 **Date**: 2026-12-04
-**Next Action**: PCSX2GS open-diag を追加した candidate runner で remote 再検証
+**Next Action**: fps_gpu_candidate_window_split_1 の open-diag ログを確認
 
 ## 意図 / 背景
 
@@ -40,6 +40,11 @@
   - `fps-gpu-authoritative-control-stage1-13700`
   - `fps-gpu-authoritative-candidate-stage1-13700`
   - control run `fps_gpu_authoritative_control_stage1_1` detached 投入済み。
+- candidate stage1 失敗解析:
+  - `fps_gpu_authoritative_candidate_stage1_1` は remote timeout `exit=124`、dump 未生成。
+  - open-diag 追加後の `fps_gpu_candidate_open_diag_1` は `get_api_call_done` まで到達し、`child_window_start` 以降が出ないまま停止。job は `stop` 済み。
+  - 原因候補: main thread が worker ready 待ちで message pump を止め、worker thread 側 `SetWindowLongPtrW` / `CreateWindowExW` が parent HWND へ marshal して deadlock。
+  - 対処: PCSX2GS adapter open を `prepareOnCallerThread()` と `openApiOnWorkerThread()` に分離。window/module cleanup は caller thread で行う。decision: `docs/ai/decisions/2026-12-04-pcsx2gs-window-prep-on-caller-thread.md`。
 
 ## Verification
 
@@ -48,6 +53,8 @@
 - candidate F remote compile: `fps_gpu_authoritative_backend_build_1` は exit:1。修正後 `fps_gpu_authoritative_backend_build_2` exit:0・buildExit:0。
 - PCSX2 GS DLL: `fps_pcsx2gs_build_1` exit:0・buildExit:0、local DLL `scratch/build/pcsx2gs/Release/pcsx2gs.dll` `2,763,776` bytes @ `10:20:04` 確認済み。
 - GPU control stage1: `fps_gpu_authoritative_control_stage1_1` started (remote run in progress)。
+- GPU open-diag: `fps_gpu_candidate_open_diag_1` は buildExit=0/run phase 到達後に停止済み。run.log は `scratch/relay_artifacts/fps_gpu_candidate_open_diag_1/run.log` へコピー予定。
+- GPU window split: `fps_gpu_candidate_window_split_1` を profile `fps-gpu-authoritative-candidate-stage1-13700` で detached 投入済み。
 
 ## 完了時 Memory Bank 操作
 
