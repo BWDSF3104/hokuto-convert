@@ -1,7 +1,7 @@
 # リモートタスク: review 系統の閉鎖記録とメイン側クラッシュ調査への採取移植
 
-**Status**: 進行中（通信完了条件静的解析・request table producer 入口確定）
-**Next Action**: sub_0029C340/sub_0029C4C0 が status table gate を通した request entry 0x11 を gp-0x78D4 へ書き gp-0x78E8 seq を進め gp-0x7D94 signal まで確定。次は gp-0x78DC set 経路（generated direct set 不在）、sid 0x1010101 host RPC bridge server registration 内訳、0x364510/0x3645BC/0x3645CF 初期化経路を静的に確定する
+**Status**: 進行中（通信完了条件静的解析・status table gate initial set path 確認済み・gp-0x78DC/0x364510/handler dispatch 未確定）
+**Next Action**: gp-0x78DC active writer と 0x364510 writer を indirect/library/host RPC queue 側で追跡し、RPC consume command 0x18 / request status 0x11 が IOP handler 0x00056734 へ dispatch される接続を静的に確定する
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-review-closeout-mainline-capture.md
@@ -517,3 +517,87 @@ review 側 runtime コピーに実装済みの採取一式（R013）を、メイ
   - `sub_0027EBC0` 系は entry `$a2.offset10` が `4`, `8`, `10` などのときに `$t1 = 2` で `sub_0029C340` を呼ぶ。
   - `sub_0027F5BC` は `gp-0x7AA8` を 0 にしてから `sub_0029C340` へ tail jump する。`gp-0x7AA8` は `gp_watch` で `flag=1` だった場所であり、request 投入側の one-shot flag の候補である。
 - `gp-0x78DC` については generated direct writer が `0x29DBF4` の clear だけという状態は変わっていない。`0x78DC` / `2FC794` を literal に書き込む generated code も host src 内にも見つかっていないため、RPC queue active path は generated direct set が無いまま active flag off で skip されている可能性がある。
+
+## その33 sid 0x1010101 の IOP RPC bridge server registration 確認（2026-12-05 07:10 JST・main dump static scan）
+
+- 使用スクリプト:
+  - `python docs/ai/tmp/scan_iop_rpc_sid_layouts.py scratch/r024_main_no_diag_wall_1 scratch/iop_rpc_sid_layout_candidates_r024.txt`
+  - `python docs/ai/tmp/inspect_iop_rpc_candidate.py scratch/r024_main_no_diag_wall_1/iop_ram.bin scratch/iop_rpc_sid_1010101_inspect_r024.txt`
+  - `python docs/ai/tmp/scan_iop_refs_candidates.py scratch/r024_main_no_diag_wall_1/iop_ram.bin scratch/iop_rpc_sid_1010101_refs_r024.txt`
+  - `python docs/ai/tmp/inspect_iop_ranges.py scratch/r024_main_no_diag_wall_1/iop_ram.bin 0x1ffe80 0x1fff00 0x00105880 0x00056d2c > scratch/iop_rpc_sid_1010101_queue_context_r024.txt`
+- `IopRpcBridge::dispatchSifCmdImport` の case 17 は `sceSifRegisterRpc` 相当。`scratch/vendor/PS2Recomp/ps2xIOP/src/emulator/services/iop_rpc.cpp` では `$a4=serverData`, `$a5=sid`, `$a6=function`, `$a7=buffer`, stack args から callback / callbackBuffer / queue を取り、`m_servers[sid]` に登録し、`serverData + 0x20 = sid`, `serverData + 0x28 = function`, `serverData + 0x2C = buffer` を IOP RAM へ書く。
+- host `IopEmulator` は library 名 `sifcmd` の import を `rpc.dispatchSifCmdImport(ordinal, cpu)` へ送る。つまり IOP 側 IRX が `sifcmd` import ordinal 17 を実行すると host bridge に RPC server が登録される。
+- main dump `scratch/r024_main_no_diag_wall_1/iop_ram.bin` の scan で、sid `0x1010101` が bridge layout に合う 1 件の server registration として見つかった:
+  - `server_data = 0x000BD214`
+  - `server_data + 0x20 = 0x01010101`
+  - `server_data + 0x28 = 0x00056734`
+  - `server_data + 0x2C = 0x00098940`
+- target function `0x00056734` は load log の loaded IRX id9 系統にある:
+  - id9: `entry=0x571c8 base=0x52600 start=0`, exports 名なし。
+  - したがって `0x1010101` の server registration は game-side custom IRX / id9 系統の candidate として強い。host core service route ではなく emulated IOP bridge server 側で説明できる。
+- 同じ layout の validation candidate:
+  - DBCMAN `0x80001300`: sid @`0x018E00`, server_data `0x018DE0`, function `0x017C88`, buffer `0x018F08`。
+  - dynamic DBCMAN `0x8000131C`: sid @`0x018E48`, server_data `0x018E28`, function `0x017BCC`, buffer `0x018F98`。
+  - LIBSD `0x80000701`: sid @`0x03CB00`, server_data `0x03CAE0`, function `0x03BA88`, buffer `0x03D130`。
+  - MCSERV `0x80000400`: sid @`0x108DF8`, server_data `0x108DD8`, function `0x105924`, buffer `0x108990`。
+- これにより `iop_state.txt` の `rpc_servers=7` の内訳として、少なくとも以下が bridge server 候補として裏付けられる:
+  - target `0x1010101` -> function `0x00056734`, buffer `0x00098940`。
+  - DBCMAN `0x80001300`。
+  - dynamic DBCMAN `0x8000131C`。
+  - LIBSD `0x80000701`。
+  - MCSERV `0x80000400`。
+- host `IopRpcBridge::hasServer(sid)` は `function != 0` を要求する。target candidate は `function = 0x00056734` を持つため、`hasRpcServer(0x1010101)` を成立させる registration 形状と一致する。EE dummy server data `0x1F10200` の `func = 0` とは別に、IOP RAM 側 registered server descriptor は non-zero function を保持している。
+- target RPC handler candidate `0x00056734` の code 周辺、および別 handler candidate `0x00056D2C` の code にも `0x1010101` 相当の sid 組み立てが見える:
+  - `0x00056E20: 0x3c020101` = `lui 0x101`
+  - `0x00056E24: 0x34450101` = `ori 0x101`
+  - これは id9 module 内の service RPC 処理が `0x1010101` を扱う可能性を補強する。
+- target buffer `0x00098940` の先頭は `0x00000015`, `0x00002000`。IOP stack/queue 周辺 `0x001FFEC8`, `0x001FFEE4` でも `0x00098940` 参照が見える。server RPC buffer / queue 状態の candidate として保持する。
+- 更新された remaining blocker:
+  - `sid 0x1010101` の host RPC bridge server registration は、IOP RAM 配線・loaded IRX id9・non-zero function により「不在」ではなくなった。
+  - 現行 wall の rpcNum `0x18` / request status `0x11` 経路が実際に id9 handler `0x00056734` へ dispatch されたかは、dump だけからは未確定。
+  - `gp-0x78DC` active writer、`0x364510` writer、request table gate `0x3645BC` / `0x3645CF` の初期 set path は未確定のまま。
+
+## その34 status table gate initial set path の静的確定（2026-12-05 08:34 JST）
+
+- 追加の run / 実装変更なし。生成コードの静的確認のみで、その30 以降に残っていた `0x3645BC` / `0x3645CF` gate の non-zero initial set path を特定した。
+- status table layout 再確認:
+  - entry base: `0x3645D0`
+  - entry stride: 20 bytes
+  - loop index `s1 = 0..35` は status entry index。request producer 側 `statusIndex = 1..36` に対しては entry index = `statusIndex - 1`。
+  - `BC` gate = entry `+0x00`。absolute form: `0x3645BC + statusIndex * 20`。
+  - `C0` word = entry `+0x04`。absolute form: `0x3645C0 + statusIndex * 20`。
+  - `C4` word = entry `+0x08`。absolute form: `0x3645C4 + statusIndex * 20`。
+  - `CE` byte = entry `+0x12`。absolute form: `0x3645CE + statusIndex * 20`。
+  - `CF` byte = entry `+0x13`。absolute form: `0x3645CF + statusIndex * 20`。
+- gate set writer は `sub_0029D060_0x29d060` 内の jump-in entry `0x29D1F0` / `label_29d1f0` である。
+  - `scratch/vendor/PS2Recomp/ps2xRuntime/src/runner/register_functions.cpp:67448` に `g_ps2RecompiledFunctionTable[423034] = sub_0029D060_0x29d060; // 0x29d1f0` として登録済み。
+  - `scratch/vendor/PS2Recomp/ps2xRuntime/src/runner/generated/ps2_recompiled_functions_part_014.cpp:104427` の `case 0x29d1f0u: goto label_29d1f0;` から activation path へ入る。
+  - `label_29d1f0` の loop は `s1 = 0` から 36 まで status entry を舐め、`lb 0x13($v1)` こと `CF` が 0 の entry だけを書き換える。`CF` 非 0 の entry は skip する。
+  - 該当 entry に対する書き込み:
+    - `sb $a0, 0x00($a2)` で `BC` に引数 `$a0` を書く。generated line: `ps2_recompiled_functions_part_014.cpp:104935`。
+    - `sw $a1, 0x00($v1)` で `C0` に引数 `$a1` を書く。generated line: `ps2_recompiled_functions_part_014.cpp:104938`。
+    - `sw $zero, 0x00($v0)` で `C4` を 0 にする。generated line: `ps2_recompiled_functions_part_014.cpp:104944`。
+    - `sb $zero, 0x00($v0)` で `CE` を 0 にする。generated line: `ps2_recompiled_functions_part_014.cpp:104968`。
+    - `$a0 = 1` に更新後、`sb $a0, 0x00($v0)` で `CF` を 1 にする。generated line: `ps2_recompiled_functions_part_014.cpp:104983`。
+  - 同じ activation path は `0x3652B0 + gp-0x78E0 * 124` の RPC consume entry へ `offset0 = 5`, `offset12 = s1`, `offset16 = low byte($a0)` を書き、`ReferSemaStatus(gp-0x7DA0)` 系の handshake へ進む。これは status activation 要求を RPC queue 側にも通知する candidate である。
+- activation wrappers:
+  - `sub_0027F3C0_0x27f3c0`: `daddu $a1,$a0,$zero` 後に delay slot で `addiu $a0,$zero,0x3` を立て `0x29D1F0` へ tail jump。つまり `$a0=3`, `$a1=caller arg` で BC=3 を立てる path。
+  - `sub_0027F3D0_0x27f3d0`: `addiu $a0,$zero,0x1` / `daddu $a1,$zero,$zero` で `0x29D1F0` へ tail jump。つまり BC=1, C0=0 で status entry を活性化する path。
+  - `sub_0027F570_0x27f570`: delay slot で `andi $a0,$a0,0xFF` だけを行い `0x29D1F0` へ tail jump。caller の `$a0` / `$a1` を activation mode / C0 値として使う path。
+- request init 側の入口:
+  - `sub_00123020_0x123020` の `0x1230EC` で `sub_0027F9B0_0x27f9b0` が呼ばれる。
+  - `sub_0027F9B0_0x27f9b0` は `func_1201A0` 実行後、`gp-0x7AA0` が非 0 なら早期 return し、初回のみ `gp-0x7AA0=1`, `gp-0x7AA4=1` を立てて `sub_00280B80_0x280b80` と `sub_0027F1F0_0x27f1f0` を呼ぶ。
+  - `sub_0027F1F0_0x27f1f0` は `gp-0x7AB8` に `func_11F210(0x3C,0x20)` で 14 件分の領域を確保し、`sub_0027F3D0` を 14 回呼ぶ。したがって request init 初回に BC=1 activation path が実行される candidate が確定的になった。
+  - `sub_00280B80_0x280b80` は `sub_0027F3C0` / `sub_0027F570` を呼ぶ経路を持ち、mode 2 / mode 3 系の status activation candidate を供給する。
+- clear/reset 側との関係:
+  - `sub_0029D060_0x29d060` の通常入口 (`0x29D060`) は statusIndex を 1 件指定して `BC` / `C0` / `C4` / `CE` / `CF` を 0 にクリアし、RPC queue へ command `6` 相当の cancel を投入する。
+  - `sub_0029D1F0` 相当の activation loop は `CF` が 0 の entry のみを `BC` / `CF` 非 0 へ戻す。よって gate は「clear 側」と「activation 側」の両方を持ち、activation 側が request producer が必要とする non-zero 条件を満たす。
+- dump 側の整合:
+  - `scratch/status_gate_fields_r024.txt` では `idx=00 base=0x3645BC` の `bc=00`, `cf=00` だが、`idx=01 base=0x3645D0` 以降は `bc=01|02|03`, `cf=01` になっている。
+  - request producer は `0x3645BC + statusIndex * 20` を使うため、`statusIndex=1` の gate base は `0x3645D0`、すなわち dump の `idx=01` に対応する。dump 上の statusIndex 1 以降 gate non-zero は `0x29D1F0` activation path が実際に non-zero gate を立てる設計と矛盾しない。
+- 更新された判定:
+  - `request table gate 0x3645BC` / `0x3645CF` の初期 set path は未確定ではなくなった。status table 活性 path `0x29D1F0` があり、request init `0x1230EC` から到達する wrapper 群が確認できた。
+  - ただし現行 wall で request producer `sub_0029C340_0x29c340` が実際にどの `statusIndex` で gate を通過し、どの request entry として消費されたかまでの runtime mapping は未確定。dump 上の status table 値と request produce/consume index の対応づけが要る。
+  - `gp-0x78DC` active writer は generated direct writer として `0x29DBF4` の clear (`sw $zero, -0x78DC($gp)`) しか見えない状態は変わっていない。host `Kernel/Syscalls/RPC.cpp` には host 変数 `g_rpc_active_queue` の管理があるが、guest RAM の `gp-0x78DC` へ直接 1 を立てる host writer は未確認。
+  - `0x364510` writer は生成コード上で `ps2_recompiled_functions_part_014.cpp:107627` の read しか見えておらず、direct writer は未確定のまま。status helper が `0x364510` 非 0 時に `GetOtherData(0x364520, gp-0x78CC, 0x364490, 132)` 経路へ入る条件は確定しているが、flag 生成主体は library / computed path / host RPC state 側候補として残る。
+  - `rpcNum 0x18` / request status `0x11` から IOP handler `0x00056734` への dispatch 接続は、status gate 初期 set path の確定後も runtime evidence 未確定。
