@@ -88,12 +88,20 @@ terminal gp dump の `gp-7BB0=0x1e51040` は create 後の manager slot が有�
 
 したがって `0x28a1b4` に対する jump-in table 行追加は行わない。
 
+## scheduler priority 証拠
+
+`scratch/r019_stall_dump_main_fullenv_1e1a70/scheduler.txt` では main thread `1` が `prio=0/1 status=0` で Running、thread `3` が `prio=4/4 status=1` (Ready)、thread `2` / `4` はそれぞれ `prio=8/8` / `prio=4/4` で semaphore wait に入っている。
+
+`EeScheduler::hasReadyAtOrAbovePriority()` は `m_readyQueues[0..currentPriority]` を見る。main thread の currentPriority が 1 の場合、priority 4 の Ready thread を preempt 対象として拾わないため、pump / signal 側 thread が走る前に main thread 側のループが続く可能性がある。これは scheduler 優先度反転候補であり、jump-in table 候補ではない。
+
 ## 次の診断候補（実装前の報告）
 
 次は wait 機構側の単点診断案として扱い、ユーザー判断を仰ぐ。
 
-1. `SignalSema` / `iSignalSema` 呼び出しを `sema id` と caller PC で観測する診断を追加する。
+1. scheduler 優先度反転の有無を先に確認する。
+   - main thread が Ready thread に yield しない条件と、terminal 直前の scheduler ready queue を log する。
+2. `SignalSema` / `iSignalSema` 呼び出しを `sema id` と caller PC で観測する診断を追加する。
    - 狙い: semaphore `4` と `10` の signal 欠落箇所を特定する。
-2. thread `2` の sema id 取得元 `0x35d704` と thread `4` の sema id 取得元 `gp-7D94` の guest 内 owner を特定する。
-3. thread `4` の pump body が `produce` / `consume` を進める経路と、SIF / RPC server 応答側の完了条件を比較する。
-4. 診断結果が出るまで、jump-in candidate loop では新規 apply を行わない。
+3. thread `2` の sema id 取得元 `0x35d704` と thread `4` の sema id 取得元 `gp-7D94` の guest 内 owner を特定する。
+4. thread `4` の pump body が `produce` / `consume` を進める経路と、SIF / RPC server 応答側の完了条件を比較する。
+5. 診断結果が出るまで、jump-in candidate loop では新規 apply を行わない。
