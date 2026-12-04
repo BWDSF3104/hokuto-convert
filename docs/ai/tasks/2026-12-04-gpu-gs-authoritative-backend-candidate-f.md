@@ -1,8 +1,8 @@
 # GPU GS authoritative backend candidate F 実装
 
-**Status**: 進行中（FPS調査完了・main統合は main wall 観測待ち）
+**Status**: 進行中（候補 F main 統合 A/B remote 線開始）
 **Date**: 2026-12-04
-**Next Action**: main_rpc_target_diag_fix_build 完了後 no-diag + rpc-target-log run で main wall を確定し、PCSX2GS backend 統合 A/B 可否を判断
+**Next Action**: .114 control build 中。終端後に candidate build/run 投入し、共通 vblank 12430 まで state/host_tick/visual で判定してユーザー判断を仰ぐ
 
 ## 意図 / 背景
 
