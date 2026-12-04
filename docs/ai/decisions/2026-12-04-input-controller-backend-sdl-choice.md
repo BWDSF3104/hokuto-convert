@@ -1,0 +1,65 @@
+# 入力線: DS4 / DualSense / DualSense Edge host backend 実装方針（.114 vendor_fps）
+
+**Date**: 2026-12-04  
+**Status**: 実装投入済み・remote run 待機  
+**Scope**: `scratch/vendor_fps/PS2Recomp` のみ。main 線 `scratch/vendor/PS2Recomp` へは反映しない。
+
+## 選定
+
+- host 入力 backend は `SDL GameController` を採用する。
+- 理由:
+  - DS4 / DualSense / DualSense Edge のような Sony HID controller を `standard` mapping へ正規化する実績がある。
+  - raylib 側の gamepad 抽象は DInput / XInput 経由で機種差を吸収するが、button / axis の意味づけが間接的になりやすい。
+  - SDL の `SDL_GameControllerGetButton()` / `SDL_GameControllerGetAxis()` で PS2 側ボタンへ直接変換でき、vendor / product id と controller name をログに残せる。
+  - hidapi を直接使う場合、機種別の report parsing 実装が増える。SDL は 3 機種を 1 経路で扱う目的に合う。
+
+## 追加経路
+
+- 継ぎ目: `PSPadBackend::readState()`。
+- 既存 `PSPadBackend::readState()` は `Pad.cpp` の `readPadPortData()` から呼ばれ、`scePadRead` / `scePad2Read` の pad state を構成する。
+- 優先順位:
+  1. `PS2X_INPUT_SCENARIO` 有効時は vblank 固定合成入力を返す。
+  2. host controller backend が有効で HID controller が見つかった場合は SDL GameController 状態を返す。
+  3. それ以外は raylib keyboard fallback。
+- `PS2X_PAD_FORCE_KEYBOARD=1` は HID controller より keyboard を優先する。
+
+## 追加 env
+
+- `PS2X_PAD_HID_BACKEND`: 既定有効。`0` で無効化。
+- `PS2X_PAD_FORCE_KEYBOARD`: 既定無効。
+- `PS2X_PAD_READ_DIAG`: 既定無効。`[padread]` を low-volume 出力。
+- `PS2X_INPUT_SCENARIO`: 合成入力 scenario pattern。例: `3000:START:20|5000:START:20|7000:START:20`
+- `PS2X_INPUT_SCENARIO_TIMING`: 当面 `vblank` のみ。
+- `PS2X_INPUT_DIAG`: 既存の input observable env。`[input-diag:pad2_read]` を追加した。
+
+## 追加ログ
+
+- `[input-scenario] status=parse ...`
+- `[input-scenario] status=change vblank=... old_mask=... new_mask=... buttons=...`
+- `[pad-hid] status=init initialized=... controllers=...`
+- `[padread] vblank=... source=scenario|hid|keyboard btns=... pressed=... read=... controllers=...`
+- `[input-diag:pad2_read] index=... dataAddr=... size=...`
+
+## Remote profiles
+
+- backup: `\\192.168.2.114\Build\relay\profiles.json.bak-20261204-input-stage0`
+- new profiles:
+  - `fps-dev-noltcg-ninja-input-stage0-baseline`
+  - `fps-dev-noltcg-ninja-input-stage0-scenario`
+- scenario pattern: `3000:START:20|5000:START:20|7000:START:20`
+- target vblank: `8000`
+- build/run: `.114` relay、`fps-dev-noltcg-ninja` build tree、`-SyncVendorFps`、detached submit。
+
+## Stage 0 合成 run 設計
+
+- no-input baseline と scenario run を remote で取り、`r011_state_hash_compare.py` で比較する。
+- 合格には次が必要:
+  - scenario run だけで `[padread] source=scenario` が増える。
+  - `pressed` bit に START が現れる。
+  - no-input と scenario の state hash first diff が入力窓付近に出る。
+  - `[input-diag:pad2_read]` または `scePadRead` 系ログが consumer を示す。
+
+## 実機テスト境界
+
+- 実コントローラは `.104` にのみ接続されている。今回の remote `.114` では HID backend の実機 read 確認は行わない。
+- `.104` 実機テスト手順は本決定ファイルと task file に記録する。
