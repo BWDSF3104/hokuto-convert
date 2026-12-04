@@ -1,7 +1,7 @@
 # リモートタスク: review 系統の閉鎖記録とメイン側クラッシュ調査への採取移植
 
-**Status**: 進行中（通信完了条件静的解析・request pump handshake と RPC sendSize 確定）
-**Next Action**: request pump status0x11 DMA handshake は host PollSema が sema id を返すことを用い gp-0x7D84/gp-0x7D88 pair で完了確定。RPC tail の sendSize=[0x3673B4]+0x58。次は gp-0x78DC set 経路、sid 0x1010101 host RPC bridge server registration/dump、request table producer と RPC queue 系の変換を静的に確定する
+**Status**: 進行中（通信完了条件静的解析・scheduler dump で通信 thread 状態確定）
+**Next Action**: scheduler dump により RPC pump は gp-0x7DA0 signal 直後で consume 可能、request pump は gp-0x7D94 wait で status0x11 branch 外、status helper の PollSema gp-0x7D8C/84 は count0。次は gp-0x78DC set 経路、sid 0x1010101 bridge server registration 詳細、request table producer と RPC queue 系の変換を静的に確定する
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-review-closeout-mainline-capture.md
@@ -454,3 +454,33 @@ review 側 runtime コピーに実装済みの採取一式（R013）を、メイ
 - 更新された remaining blocker:
   - `gp-0x78DC` set 経路: RPC queue active path の handshake は clear 側だけ確認済み。set 候補は request pump / status table / RPC producer 周辺に残る。
   - sid `0x1010101` bridge server registration: host dump は `rpc_servers=7` の数だけ示し、`sid` / `function` / `serverData` 内訳を出さない。次は host dump 拡張または IOP 側 generated / module state の確認が必要。
+
+## その32 scheduler dump による wall 時点の通信 thread / semaphore 状態（2026-12-05 05:33 JST）
+
+- `scratch/r024_main_no_diag_wall_1/scheduler.txt` は通信系の thread と semaphore を直接示す。
+- wall 時点の thread:
+  - `thread id=1 pc=0x102788 ra=0x29bf24`: `sub_0029BE20` の末尾近く。`0x29bf1c` の `SignalSema(gp-0x7DA0)` 直後で、RPC queue producer が signal した状態。
+  - `thread id=3 pc=0x1027a8 ra=0x29db1c entry=0x29daf0`: RPC queue pump `sub_0029DAF0`。`gp-0x7DA0` 側で ready/wait-from-signal の状態。producer の `SignalSema(gp-0x7DA0)` によって RPC consume path が起動可能であることと整合する。
+  - `thread id=4 pc=0x1027a8 ra=0x29d7e8 entry=0x29d7b0 wait=2(id=10)`: request pump 側スレッド。`gp-0x7D94` pump sema id10 でブロック中。request produce/consume `0x2/0x2` と整合する。
+  - `thread id=2 pc=0x1027a8 ra=0x2984b4 entry=0x2984a0 wait=2(id=4)`: `sub_002984A0` が `0x35D704` に保存された sema id4 でブロック中。`0x35D704` には `sub_00298CD0_0x298cd0` が `CreateSema(init=0,max=0xFF)` の id を保存し、`sub_002984D0_0x2984d0` が同じ sema を signal する。
+- wall 時点の semaphore:
+  - id4: `count=0 max=255 waiters=1`。thread2 が `0x35D704` 経由で待機中。
+  - id7 `gp-0x7D80`: `count=1 max=1`。RPC mutex sema が available。
+  - id8 `gp-0x7D7C`: `count=1 max=1`。active handshake sema が available。
+  - id9 `gp-0x7DA0`: `count=0 max=64 waiters=0`。producer 直後で waiter が解放され count 0。host `SignalSema` は waiter がいる側で count を増やさず wake する。
+  - id10 `gp-0x7D94`: `count=0 max=16 waiters=1`。request pump が request 投入待ち。
+  - id11 `gp-0x7D9C`: `count=0 max=1`。
+  - id12 `gp-0x7D90`: `count=0 max=1`。
+  - id13 `gp-0x7D8C`: `count=0 max=1`。status helper の first PollSema は現在の dump では成功しない状態。
+  - id14 `gp-0x7D88`: `count=0 max=1`。request pump DMA handshake 開放待ちの状態。
+  - id15 `gp-0x7D84`: `count=0 max=1`。request pump が预積み signal を保持していない状態。
+- これにより wall 時点では status helper が request pump の DMA handshake を開放するための `gp-0x7D84` 预積みは無い。request pump id10 で待機中なので status `0x11` branch には入っていない可能性が高い。
+- RPC consume path 側の状態:
+  - `gp-0x7D80` id7 count1。RPC tail の `WaitSema(gp-0x7D80)` は取れる。
+  - `gp-0x7DA0` id9 は signal 直後で waiter を解放済み。RPC pump thread3 が consume entry idx `0x35` を処理できる位置にある。
+  - `gp-0x7D88` id14 count0 は RPC consume 本体ではなく request pump status `0x11` handshake 側で必要。
+- `0x35D704` sema id4 の system は通信完了 handshake とは別だが、main thread 起点で signal される worker loop であることが scheduler と code から分かる:
+  - `sub_002984A0`: `WaitSema(0x35D704)` -> `func_298890` 実行ループ。
+  - `sub_002984D0`: `SignalSema(0x35D704)`。
+  - `sub_00298CD0`: `CreateSema(init=0,max=0xFF)` して `0x35D704` に保存。
+  - `0x123538` から `sub_002984D0` が呼ばれる。
