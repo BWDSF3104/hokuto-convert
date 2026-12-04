@@ -9,7 +9,7 @@ docs/ai/tasks/2026-11-29-hokuto-research-shiteki.md	進行中（diag128で0x1fb5
 docs/ai/tasks/2026-11-30-parallel-crash-safe-investigation.md	進行中（Review非LTCG exclusion検証完了。remote review LTCG linkは2026-12-01 23:47:26 JST state=stopped。poller failedはジョブ失敗ではなくrun未到達。host-fps-1000 FPS gate前提は廃止）	.104側Review exclusionで0x11F570原因調査（実装指示待ち）。remote review jobはread-only確認のみ。FPS remoteはhost-fps-1000系整理を後続Kilo作業でまとめて行う。
 docs/ai/tasks/2026-11-30-ps2recomp-dispatch-resolution-improvement.md	進行中（diag128で0x1fb5f0 apply/run完了。terminal 0x1fb510、vblank30700横ばい。Stage3 grouped準備済み）	Ninjaベンチマーク後にStage3項目5ビルド/runner比較。0x1fb510は単体登録候補として保留。
 docs/ai/tasks/2026-11-30-ps2recomp-dispatch-additional-investigation.md	進行中（diag128で0x1fb5f0 apply/run完了。terminal 0x1fb510、vblank30700横ばい。単体候補飽和）	Ninjaベンチマーク後にStage3項目5ビルド。共通PC解決機構/全実行領域網羅生成への移行評価を継続。
-docs/ai/tasks/2026-12-02-review-closeout-mainline-capture.md	進行中（main_sema_diag_run 起動。診断ログで semaphore wait を観測中）	main_sema_diag_run 完了後、[r010:priority-diag] / [main-sema-diag] / ready_queues / scheduler.txt / gp_watch.txt を解析して signal 欠落箇所を特定
+docs/ai/tasks/2026-12-02-review-closeout-mainline-capture.md	進行中（main_sema_diag_run exit0; pump signal/reset 観測完了）	pump produce/consume reset と 0x28a1b4 停滞の因果を追加観測
 docs/ai/tasks/2026-12-03-gpu-gs-feasibility-investigation.md	進行中（候補B remote gate 不採用確定）	候補A CPU authoritative 維持へ復帰。GS display tee 派生拡大は終了
 docs/ai/tasks/2026-12-04-crash-auto-input-scenario.md	進行中（Stage 0〜3 設計作成済み、run未実施）	main jump-in 検証 run 終端後に Stage 0 入力受領確認用短時間 run 手順を実施
-docs/ai/tasks/2026-12-04-gpu-gs-authoritative-backend-candidate-f.md	進行中（window split で target dump 到達; worker close split remote 検証中）	fps_gpu_candidate_close_split_1 の exit と close_caller/worker_close_api ログを確認
+docs/ai/tasks/2026-12-04-gpu-gs-authoritative-backend-candidate-f.md	進行中（window split target dump 成功; dump-phase 診断 remote 検証中）	fps_gpu_candidate_dump_phase_diag_1 で target dump 後の abnormal exit 位置を特定
