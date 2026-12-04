@@ -1,7 +1,7 @@
 # リモートタスク: review 系統の閉鎖記録とメイン側クラッシュ調査への採取移植
 
-**Status**: 進行中（main_sema_diag_run exit0; pump signal/reset 観測完了）
-**Next Action**: pump produce/consume reset と 0x28a1b4 停滞の因果を追加観測
+**Status**: 進行中（main_rpc_diag_run 起動。0x123790/thread2 RPC 診断ログ観測中）
+**Next Action**: main_rpc_diag_run terminal 後に thread2 RPC と pump produce/consume の因果を解析
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-review-closeout-mainline-capture.md
