@@ -1,7 +1,7 @@
 # リモートタスク: review 系統の閉鎖記録とメイン側クラッシュ調査への採取移植
 
-**Status**: 進行中（main_no_diag wall=12430確認 RPC target diag dead-code修正ビルド中）
-**Next Action**: main_rpc_target_diag_fix_build 完了後 no-diag + rpc-target-log run で 0x123790/0x2984B4/0x2988D0 の到達を確認
+**Status**: 進行中（main RPC target diag fix build 完了。run 起動準備中）
+**Next Action**: main_rpc_target_diag_run_1 で no-diag + RPC target log の 0x123790/0x2984B4/0x2988D0 到達と wall を確認
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-review-closeout-mainline-capture.md
