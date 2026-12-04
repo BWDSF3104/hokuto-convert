@@ -1,8 +1,8 @@
 # 入力線：.114 でコントローラ対応に着手
 
-**Status**: 進行中（Stage0 remote run再投入中）
+**Status**: 進行中（baseline成功・scenario remote run確認中）
 **Date**: 2026-12-04
-**Next Action**: fps_input_stage0_baseline_4 の remote run完了を確認。run.log/dumpで [padread] source と [input-diag:pad2_read] を確認し、成功後に fps_input_stage0_scenario_4 を投入。保険wakeup wku_241d79bce001OzRwIBiTizjfvE 2026-12-04T16:46:18Z。
+**Next Action**: fps_input_stage0_scenario_4 完了後、scenarioの input-scenario/padread/pad2_read と baseline scenario state compare を確認。target8000で consumer痕跡がなければ target-vblank 12430 延長案を単点変更案として報告。保険wakeup wku_241e0da88001exRV9MxHQvYeDH 2026-12-04T16:56:24Z。
 
 ## 意図 / 背景
 
@@ -47,6 +47,9 @@
 - 2026-12-05 01:10 JST: `fps_input_stage0_baseline_3` は remote build 成功 (`buildExit=0`) したが run 失敗 (`runExit=1`)。原因は guest ELF argv 欠落。
 - remote profile 修正: `fps-dev-noltcg-ninja-input-stage0-baseline` / `fps-dev-noltcg-ninja-input-stage0-scenario` の `runCommand` 末尾に `"ps2EntryRunner.exe" "scratch\extracted\SLPM_666.60"` を追加。scenario の broken dump dir 列も修正。backup: `\\192.168.2.114\Build\relay\profiles.json.bak-20261205-input-stage0-run-elf`。
 - `fps_input_stage0_baseline_4` 投入済み。remote は build `ninja: no work to do.` 後 `running`。known-issue: `docs/ai/known-issues/KI-20261205-29-input-stage0-profile-missing-elf-arg.md`。
+- 2026-12-05 01:16 JST: `fps_input_stage0_baseline_4` は `buildExit=0`, `runExit=0`, `exit=0` で完了。target-vblank 8000 到達、dump log は remote run log / local relay artifact に保存。成果物 exe は local mirror 更新、pdb は remote 側に不在で copy warning。
+- baseline run log scan: `[padread]`, `[pad-hid]`, `[input-diag:pad2_read]`, `scePad`, `Pad2`, `libpad` は 0 件。`[input-diag:sio2_ctrl_start]` は 32 件。つまり run 自体は成功したが、この Stage0 target 8000 時点では pad API consumer の痕跡は未確認。
+- 2026-12-05 01:24 JST: `fps_input_stage0_scenario_4` 投入済み。scenario env / dump dir 修正後の状態確認と baseline scenario state compare を行う。
 
 ## Verification
 

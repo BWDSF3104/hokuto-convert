@@ -91,4 +91,5 @@
 - 2026-12-05 01:10 JST: `fps_input_stage0_baseline_3` は build 成功したが run は guest ELF argv 欠落で失敗。remote profile の `runCommand` を runner + `scratch\extracted\SLPM_666.60` 形式に修正し、`fps_input_stage0_baseline_4` を投入した。
 - remote profile backup: `\\192.168.2.114\Build\relay\profiles.json.bak-20261205-input-stage0-run-elf`。
 - 次の判断: baseline_4 の run 完了後に `[padread] source` と `[input-diag:pad2_read]` を確認し、成功なら `fps_input_stage0_scenario_4` を投入する。
+- 2026-12-05 01:16 JST: baseline_4 は run exit 0 で完了したが、`[padread]` / `[pad-hid]` / `[input-diag:pad2_read]` / `scePad` / `Pad2` / `libpad` は 0 件。target-vblank 8000 では pad API consumer 痕跡が確認できなかった。scenario_4 を投入して scenario provider による state 変化を確認する。consumer 痕跡が scenario でも出ない場合、target-vblank を main wall 側の 12430 へ延長するか、pad2 socket open 経路を追うかを単点変更案として提示する。
 
