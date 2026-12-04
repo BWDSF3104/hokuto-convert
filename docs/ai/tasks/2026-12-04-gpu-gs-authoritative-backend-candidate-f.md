@@ -1,8 +1,8 @@
 # GPU GS authoritative backend candidate F 実装
 
-**Status**: 進行中（候補 F main 統合 A/B remote 線開始）
+**Status**: 進行中（候補 F main 統合 A/B: control build 完了）
 **Date**: 2026-12-04
-**Next Action**: .114 control build 中。終端後に candidate build/run 投入し、共通 vblank 12430 まで state/host_tick/visual で判定してユーザー判断を仰ぐ
+**Next Action**: .114 candidate build 投入済み。build/run 終端後に共通 vblank 12430 まで state/host_tick/visual で判定
 
 ## 意図 / 背景
 
