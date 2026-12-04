@@ -12,4 +12,4 @@ docs/ai/tasks/2026-11-30-ps2recomp-dispatch-additional-investigation.md	進行�
 docs/ai/tasks/2026-12-02-review-closeout-mainline-capture.md	進行中（main_lowlogはdiag env presentで不正、main_no_diag_wall_run_1起動済み）	main_no_diag_wall_run_1 終端で 0x2840a8 / 0x28a1b4 / 29623 のどれが RPC build の no-diag wall か比較
 docs/ai/tasks/2026-12-03-gpu-gs-feasibility-investigation.md	進行中（候補B remote gate 不採用確定）	候補A CPU authoritative 維持へ復帰。GS display tee 派生拡大は終了
 docs/ai/tasks/2026-12-04-crash-auto-input-scenario.md	進行中（Stage 0〜3 設計作成済み、run未実施）	main jump-in 検証 run 終端後に Stage 0 入力受領確認用短時間 run 手順を実施
-docs/ai/tasks/2026-12-04-gpu-gs-authoritative-backend-candidate-f.md	進行中（battle-side run-only host_tick/sec 60維持確認）	run-only route と battle-side 数値を統合判断に反映し、main wall 側待ち
+docs/ai/tasks/2026-12-04-gpu-gs-authoritative-backend-candidate-f.md	保留（.114 目視確認ランナー起動中のため FPS job 投入保留）	.114 目視確認ランナー停止通知後に FPS 関連 run を再開。統合判断は main wall 側待ち

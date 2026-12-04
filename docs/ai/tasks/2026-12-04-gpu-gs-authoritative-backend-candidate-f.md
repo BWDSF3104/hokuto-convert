@@ -1,8 +1,8 @@
 # GPU GS authoritative backend candidate F 実装
 
-**Status**: 進行中（battle-side run-only host_tick/sec 60維持確認）
+**Status**: 保留（.114 目視確認ランナー起動中のため FPS job 投入保留）
 **Date**: 2026-12-04
-**Next Action**: run-only route と battle-side 数値を統合判断に反映し、main wall 側待ち
+**Next Action**: .114 目視確認ランナー停止通知後に FPS 関連 run を再開。統合判断は main wall 側待ち
 
 ## 意図 / 背景
 
@@ -67,6 +67,7 @@
 - battle-side perf 拡張 remote 投入（2026-12-04）: remote profiles backup `\\192.168.2.114\Build\relay\profiles.json.bak-20261204-gpu-candidate-f-battle-perf` 作成後、`fps-gpu-authoritative-control-stage2-23300` / `fps-gpu-authoritative-candidate-stage2-23300` を追加し `json_ok` 確認済み。target は stage2 `vblank=23300`、perf 窓は `demo:9000-13700` / `battle:13700-23300` / `common:100-23300` として解析予定。control slug `fps_gpu_authoritative_control_stage2_23300_1` は `buildExit=0` / `state=running`。candidate 初回 slug `fps_gpu_candidate_stage2_23300_1` は `ninja: no work to do.` 後に `runner-error` 失敗。KI-20261204-26 記録。同一 profile で `fps_gpu_candidate_stage2_23300_2` を再投入済み。main dispatch tree への統合は行わない。
 - battle-side target23300 一次結果（2026-12-04）: control `fps_gpu_authoritative_control_stage2_23300_1` は remote `.status` `state=done runExit=0`、meta `vblank=23300 host_tick=9739 elapsed_s=847.135`。candidate 再投入 `fps_gpu_candidate_stage2_23300_2` は `state=done runExit=0`、meta `vblank=23300 host_tick=3496 elapsed_s=58.2514`。state compare: control vs candidate `vblank100..23300` `DETERMINISTIC` `fields_first_diff={}`。control perf report: `demo host_avg=11.4` / `battle host_avg=11.5` / `common host_avg=11.5`。candidate remote perf report は `[perf]` log 0 件で 0 行。candidate dump 10点、frame.png visual 確認（control/candidate とも同一場面、candidate は字幕あり）。candidate の host tick/sec は target23300 overall `3496/58.2514=59.98`。window 単位 host_avg 導出のため backup `profiles.json.bak-20261204-gpu-candidate-f-battle-perf-targets` 作成後 `fps-gpu-authoritative-candidate-stage2-9000` / `13700` を追加し `json_ok`、`fps_gpu_candidate_stage2_9000_1` / `fps_gpu_candidate_stage2_13700_1` を投入済み。
 - run-only 軽量ルート検証と battle-side 確定（2026-12-04）: `fps_gpu_candidate_runonly_stage1_1` で `target-vblank vblank=13700 host_tick=2175 elapsed_s=36.2345`・`runExit=0`・dump 10点・terminal close を確認。run-only stage2 candidate: target9000 `1056/17.5846`, target13700 `2224/37.0512`, target23300 `3535/58.9014`。derived host_tick/sec: demo `60.000`, battle `60.000`, common overall `60.016`。state compare: control target23300 vs candidate run-only target23300 `DETERMINISTIC` `vblank100..23300`。runner-error 原因は build exit 直前の job-runner process/status race として KI-20261204-26 に更新。正典: `docs/ai/decisions/2026-12-04-run-only-measurement-route.md`。
+- FPS job 投入保留（2026-12-04 15:02）: ユーザー依頼で `.114` デスクトップに候補 F 構成の目視確認用ランナーが直接起動中。診断・target env なしの通常実行で、relay 外。同じ checkout / binary を使うため、停止指示があるまで `.114` への FPS job 投入を保留する。主線 local run には影響しない。
 - window split 結果: PCSX2GS open は `api_open_done` まで到達し、target vblank=13700 で dump 生成済み。remote dump: `\\192.168.2.114\Build\HokutoConvert\scratch\r020_gpu_authoritative_candidate_stage1`。local copy: `scratch/r020_gpu_authoritative_candidate_stage1_split1`。
   - state hash at vblank=13700 is identical to control stage1: ram/ctx/sched/state-parts all match.
   - `meta.txt`: reason=target-vblank, host_tick=2191, loop_tick=2192, elapsed_s=36.5207.
