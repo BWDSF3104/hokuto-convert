@@ -65,3 +65,13 @@
 
 - 実コントローラは `.104` にのみ接続されている。今回の remote `.114` では HID backend の実機 read 確認は行わない。
 - `.104` 実機テスト手順は本決定ファイルと task file に記録する。
+
+## 2026-12-04 21:03 JST 時点の状態
+
+- main 側は `通信処理本体の完了条件解析` 方向の初期静的解析を完了し、`0x123790` は RPC 完了待ちではなく cleanup / free 側として docs へ記録済み。
+- remote 入力 Stage 0 job は両方 `queued` / `blockedBy=encoder`。失敗ではない。
+  - `fps_input_stage0_baseline_1`: `waiting-gate`
+  - `fps_input_stage0_scenario_1`: `waiting-gate`
+- insurance wakeup: `wku_240c5fbfa001KUXIw42qQPKk0U`, due `2026-12-04T12:17:26.642Z`。
+- `.104` 実機コントローラテストは技術的には `.104` 手順で実施可能だが、現段階では recommended ではない。理由は SDL HID backend remote build による `source=hid` / `controllers` 確認、および合成 Stage0 の input consumer 確認が未完了のため。
+

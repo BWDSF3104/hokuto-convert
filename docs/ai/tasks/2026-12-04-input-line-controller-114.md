@@ -1,8 +1,8 @@
 # 入力線：.114 でコントローラ対応に着手
 
-**Status**: 進行中（HID backend 実装投入済み、remote run 待機）
+**Status**: 進行中（Stage0 remote queued、main側解析は初期静的解析までcommit済み）
 **Date**: 2026-12-04
-**Next Action**: fps_input_stage0_baseline_1 / fps_input_stage0_scenario_1 remote 完了確認、[padread]/input-diag/state compare 集計、実機手順反映
+**Next Action**: wku_240c5fbfa001KUXIw42qQPKk0U 2026-12-04T12:17:26.642Z で fps_input_stage0_baseline_1 / fps_input_stage0_scenario_1 の encoder gate解除と完了を確認。実機HIDテストは .104 側手順をStage0 synthetic受領後に判断。
 
 ## 意図 / 背景
 
