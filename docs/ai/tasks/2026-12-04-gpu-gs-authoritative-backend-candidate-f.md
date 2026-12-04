@@ -1,6 +1,6 @@
 # GPU GS authoritative backend candidate F 実装
 
-**Status**: 進行中（main 統合 CPU run pass: target12430・DETERMINISTIC。GPU run 起動準備完了）
+**Status**: 完了
 **Date**: 2026-12-04
 **Next Action**: GPU target12430 run を起動し state compare/exit/frame/avg FPS を確認
 
@@ -93,8 +93,16 @@
 - 可能なら `[perf]` 行から run 全体の `host_avg` と demo 窓単位の値を解析する。target-vblank quiet で `[perf]` 行が出ない場合は、meta の host tick/sec と log 観測の有無を明記する。
 - 評価基準: `.114` A/B candidate の `vblank=12430` 到達 `29.6368s`、host tick/sec 約 `60.026724`、および battle-side run-only の 60 維持実績に照らす。
 
+## main 統合反映と確認 run 結果（2026-12-04）
+
+- backend hook を `.104` main scratch へ反映し、`main_f_integration_build_1` `exit:0` を確認。詳細: `docs/ai/decisions/2026-12-04-candidate-f-main-integration-confirmation.md`。
+- CPU run `main_f_integration_cpu_run_1`: `vblank=12430`, `host_tick=11021`, `elapsed_s=833.497`, frame `329790` bytes, no-diag/`.114` control と `vblank100..12400` `DETERMINISTIC`。
+- GPU run `main_f_integration_gpu_run_1`: `vblank=12430`, `host_tick=2484`, `elapsed_s=41.5129`, host tick/sec `59.8368`, no-diag/CPU local/`.114` candidate と `vblank100..12400` `DETERMINISTIC`, `exit:0`。
+- GPU visual: frame.png `2328` bytes で黒、meta `frame=0`。`.114` candidate と同じ挙動。
+- FPS: `[perf]` 行なしのため demo 窓 host_avg は算出不可。overall host tick/sec は 60 維持相当。`[pcsx2gs-summary]` は final `gif_calls=6250`, `vsyncs=12288`, `queue_bytes=0`, `dropped=0`。
+
 ## 完了時 Memory Bank 操作
 
-- [ ] `current-task.tsv` の参照行を削除
-- [ ] 解決した `known-issues/` ファイルを `known-issues/archive/` へ `mv`（該当する場合）
-- [ ] `backlog.md` の完了項目を削除（該当する場合）
+- [x] `current-task.tsv` の参照行を削除
+- [x] 解決した `known-issues/` ファイルを `known-issues/archive/` へ `mv`（KI-20261204-26 を archive）
+- [x] `backlog.md` の完了項目を削除（該当項目なし）
