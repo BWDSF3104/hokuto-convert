@@ -55,3 +55,12 @@
   - `r013:dump-return`
 - 直後で `run exit: -1073740791`。dump 自体は成功し、異常終了は dump 後の main loop 終了／shutdown 側。
 - 次の診断として `[run:loop-stop-before-draw]`、`[run:loop-stop-after-draw]`、`[run:main-loop-exit]`、`[run:game-join-start/done]`、`[run:debug-shutdown-start/done]`、`[run:pcsx2-shutdown-start/done]`、`[run:unload-texture-start/done]`、`[run:close-window-start/done]` を追加。remote job `fps_gpu_candidate_shutdown_diag_1` 投入済み。
+
+## 追記: worker mutex 解放修正
+
+- `fps_gpu_candidate_shutdown_diag_1` で異常位置は `pcsx2gs::shutdown()` 進入直後と確定。
+- `fps_gpu_candidate_shutdown_phase_diag_2` で worker thread は `worker_loop_exit` まで到達するが `worker_close_api_start` へ入らないことを確認。
+- 原因: worker の `std::unique_lock<std::mutex> lock(m_mutex)` が loop 終了時点でも保持されており、tail の `std::lock_guard<std::mutex> clearLock(m_mutex)` で同一 mutex を再取得しようとして adapter shutdown 側と詰まっていた。
+- 修正: worker loop 終了後、tail cleanup 前に `if (lock.owns_lock()) lock.unlock();` を行う。
+- 検証: `fps_gpu_candidate_worker_unlock_diag_1` は `buildExit=0 runExit=0 exit=0`。PCSX2 adapter shutdown は `worker_close_api_start/done`, `adapter_shutdown_join_done`, `close_caller_done` まで完了し、target vblank=13700 dump も生成。
+- candidate F stage1 evidence: state compare control と `DETERMINISTIC`, main_diag とも target 範囲 `DETERMINISTIC`, host_tick=2190 / elapsed_s=36.4867、`frame.png` 実写確認。candidate F stage1 は clean pass と判定。

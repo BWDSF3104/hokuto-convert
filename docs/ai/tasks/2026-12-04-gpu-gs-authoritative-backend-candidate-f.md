@@ -1,8 +1,8 @@
 # GPU GS authoritative backend candidate F 実装
 
-**Status**: 進行中（pcsx2gs::shutdown 進入確定; adapter shutdown phase 診断 remote 投入済み）
+**Status**: 進行中（candidate F stage1 clean pass; main integration 非阻害ゲート準備）
 **Date**: 2026-12-04
-**Next Action**: fps_gpu_candidate_shutdown_phase_diag_2 で adapter shutdown 内部ログを確認
+**Next Action**: worker unlock 成功を正典化し、main dispatch tree 統合用の小変更単位 A/B 条件を確定
 
 ## 意図 / 背景
 
@@ -61,6 +61,9 @@
 - worker close split 結果: remote status `done`、`buildExit=0`、`runExit=-1073740791`。open-diag は `api_open_done` / `worker_open_ready_active` まで到達し、target vblank=13700 dump 生成済み。remote dump は前回同じ `scratch\r020_gpu_authoritative_candidate_stage1` を上書き。`meta.txt`: `reason=target-vblank`、host_tick=2262、elapsed_s=37.6844。`frame.png` は RADH vs THOUTHER の実写画面。state-hash at vblank=13700 は control と一致。`worker_close_api_start` / `close_caller_start` は未観測で、異常終了は shutdown 前または dump 中／直後。
 - dump-phase 診断 `fps_gpu_candidate_dump_phase_diag_1`: remote status done、runExit=-1073740791。target dump は `meta_done` → `rdram_done` → `iop_done` → `snapshot_done` → `r013:capture` → `r013:dump-return` まで完了し、直後に exit。異常は dump 後の main loop shutdown 側。
 - shutdown-loop 診断 `fps_gpu_candidate_shutdown_diag_1`: remote status done、runExit=-1073740791。`dump-return` 後に `loop-stop-before-draw`、`loop-stop-after-draw`、`main-loop-exit`、`game-join-done` まで到達し、`pcsx2-shutdown-start` で異常終了。adapter 内 shutdown 段階を logs 化して `fps_gpu_candidate_shutdown_phase_diag_2` 投入済み。
+- adapter shutdown phase 診断 `fps_gpu_candidate_shutdown_phase_diag_2`: remote status done、runExit=-1073740791。`adapter_shutdown_join_joinable` まで到達し、worker thread 側の `worker_loop_exit` まで確認、`worker_close_api_start` 未達。原因候補: worker loop 終了時点で `m_mutex` を保持したまま `clearLock(m_mutex)` へ入り、adapter shutdown join 側で deadlock/異常終了。
+- worker unlock 修正 `fps_gpu_candidate_worker_unlock_diag_1`: remote status done、`buildExit=0 runExit=0 exit=0`。adapter shutdown は `adapter_shutdown_start` → `worker_loop_exit` → `worker_close_api_start` → `worker_close_api_done` → `adapter_shutdown_join_done` → `close_caller_done` まで完走。target vblank=13700 dump も成功。local copy: `scratch/r020_gpu_authoritative_candidate_stage1_unlock1`。
+- candidate F stage1 判定: clean pass。`meta.txt` host_tick=2190 elapsed_s=36.4867、host_tick/sec≈60.0。state compare: control と vblank100..13700 `DETERMINISTIC` fields_first_diff 0。main_diag と candidate も common 137 hashes `DETERMINISTIC`。`frame.png` は RADH vs THOUTHER の実写画面。次は main dispatch tree 統合評価へ進む。
 - window split 結果: PCSX2GS open は `api_open_done` まで到達し、target vblank=13700 で dump 生成済み。remote dump: `\\192.168.2.114\Build\HokutoConvert\scratch\r020_gpu_authoritative_candidate_stage1`。local copy: `scratch/r020_gpu_authoritative_candidate_stage1_split1`。
   - state hash at vblank=13700 is identical to control stage1: ram/ctx/sched/state-parts all match.
   - `meta.txt`: reason=target-vblank, host_tick=2191, loop_tick=2192, elapsed_s=36.5207.
