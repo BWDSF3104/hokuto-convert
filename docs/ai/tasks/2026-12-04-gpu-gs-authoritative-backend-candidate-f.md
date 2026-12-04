@@ -1,8 +1,8 @@
 # GPU GS authoritative backend candidate F 実装
 
-**Status**: 進行中（.114 目視確認停止・FPS job 投入再開可）
+**Status**: 進行中（FPS調査完了・main統合は main wall 観測待ち）
 **Date**: 2026-12-04
-**Next Action**: battle-side 60維持は run-only で確定済み。追加 FPS run は main wall 側の必要に応じ run-only で投入
+**Next Action**: main_rpc_target_diag_fix_build 完了後 no-diag + rpc-target-log run で main wall を確定し、PCSX2GS backend 統合 A/B 可否を判断
 
 ## 意図 / 背景
 
