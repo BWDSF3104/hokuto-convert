@@ -1,7 +1,7 @@
 # リモートタスク: review 系統の閉鎖記録とメイン側クラッシュ調査への採取移植
 
-**Status**: 進行中（通信処理本体の完了条件解析）
-**Next Action**: SIF bind/call静的追跡で0x80001300/0x80001363と0x1010101/0x3873C0候補を記録。次は0x364A70 request entryと0x365230/0x3652B0 RPC queueおよび0x364520 status completion、0x1010101/0x80001300 server route対応を静的切り分ける。run/diag変更は単点変更案としてユーザー判断待ち。
+**Status**: 進行中（通信完了条件静的解析・bound client 0x3873C0 と request pump DMA handshake）
+**Next Action**: bound client 0x3873C0 / server data 0x1F10200 / request pump sceSifSetDma+sceSifDmaStat / status helper PollSema 完了条件を記録済み。次は RPC queue consume entry 0x35 の producer、request pump DMA handshake と status helper semaphore 完了接続、gp-0x78DC set 経路、sid 0x1010101 の host RPC bridge server registration を静的に確定する
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-review-closeout-mainline-capture.md
@@ -252,11 +252,124 @@ review 側 runtime コピーに実装済みの採取一式（R013）を、メイ
     - `sub_0029D7D0_0x29d7d0` の RPC tail と `sub_0029DAF0_0x29daf0` の RPC queue は client `0x3873C0` を `SifCallRpc` の `$a0` として使う。RPC number は entry offset `0x00` から来る。request table `0x364A70` の status `0x11` entry が rpcNum `0x11` として RPC へ渡されうる。`status=0x11` は ps2sdk 標準 `SifRpcClientData` status ではなく本タイトル側 request status として扱う。
   - `status` field write observation candidate:
     - main pump request table: `sub_0029D7D0_0x29d7d0` base `0x364A70`, stride `(idx*32-idx)*4 = 124`, consume `gp-0x78D8`, produce `gp-0x78D4`。status compare は `0x11` → `0x1D` の順。`0x11`/`0x1D` は DMA/handler path を経由するが、handler 後に entry offset `0x74 > 0` なら RPC tail へ進む。status が `0x11`/`0x1D` 以外の場合は `0x29d8b4` の RPC path へ直接進む。
-    - RPC queue table: `sub_0029DAF0_0x29daf0` は `WaitSema(gp-0x7DA0)` で起動し、active flag `gp-0x78DC`, active table base `0x365230`, consume table base `0x3652B0`, produce `gp-0x78E0`, consume `gp-0x78E4` 系を使う。RPC 完了時には entry offset `0x04 = 1` を書き、`SignalSema(gp-0x7D9C)` と `SignalSema(gp-0x7D7C)` を呼ぶ。call site `$t0 = [0x3673B4] + 0x54`, `$t1 = 0x367340`, `$t2 = 0x14`, `$t3 = 0` を確認。
+    - RPC queue table: `sub_0029DAF0_0x29daf0` は `WaitSema(gp-0x7DA0)` で起動し、active flag `gp-0x78DC`, active table base `0x365230`, consume table base `0x3652B0`, produce `gp-0x78E0`, consume `gp-0x78E4` 系を使う。call site `$t0 = [0x3673B4] + 0x54`, `$t1 = 0x367340`, `$t2 = 0x14`, `$t3 = 0` を確認。active/hardcoded entry 経路では RPC 応答 copy 後に `SignalSema(gp-0x7D80)`、`gp-0x78DC = 0`、entry offset `0x04 = 1`、`SignalSema(gp-0x7D9C)`、`SignalSema(gp-0x7D7C)` まで進む。consume loop 経路では RPC 応答 copy 後に `SignalSema(gp-0x7D80)` と entry offset `0x04 = 1` だけを書き、consume を modulo 64 で進めて `gp-0x7D9C` / `gp-0x7D7C` は signal しない。つまり status 完了 signal が立つのは queue の active entry 経路であり、consume 経路だけ消化している run では status signal が立たない。
     - RPC status completion: `sub_0029D9B0_0x29d9b0` は parity gate `gp-0x78C4` で動作し、特定条件でのみ `SifCheckStatRpc(0x364520)` を呼ぶ。RPC busy なら skip 側に回り、非 busy なら `0x364510`, `0x364540`, `0x364490` size `132` 系のデータ受け取り経路 (`GetOtherData(0x364520, gp-0x78CC, 0x364490, 132)`) や `PollSema(gp-0x7D8C)` 系へ進む可能性がある。status check client `0x364520` と RPC call client `0x3873C0` の同一 request への対応が未確定であり、host `SifCheckStatRpc` が unknown client に対して 0 を返すため、client 対応がズレると RPC busy 判定が偽の「完了」になる可能性がある。
     - RPC helper table: base `0x360A48`, stride `0x334`。`sub_0029A570_0x29a570` は entry offset4 を見て helper state を選び、`sub_0029A808_0x29a808` 系は `sub_00299570_0x299570` を呼んで entry active 化と offset12 への結果書き込みを行う可能性がある。`sub_00299570_0x299570` の RPC manager/state transition は未確定。
   - EE/IOP stub 実装差異 candidate:
     - host EE `SifBindRpc` は第 2 引数 rpcId/SID を `g_rpc_clients[clientPtr].sid` に保存し、server 登録可否が `PS2IopTransport::canBindRpc` → `PS2Runtime::canBindIopRpc` → `IopSubsystem::canBindRpc` に依存する。emulated IOP が `hasRpcServer(sid)` を持たず、`IopSubsystem::routes` にも route が無い場合は server dummy を作らない。
     - host `SifCallRpc` は register ABI pack を `$t0`, `$t1`, `$t2`, `$t3` と stack fallback から推定する。RPC が IOP transport 側で unhandled の場合でも client を synchronous に完了させうるが、`signalCompletion` は registered server などの条件で立つため、target server 不在時は status 書き込み・semaphore signal・IOP service 応答のどれが欠けているかを runtime 確認する必要がある。
     - host source literal search で `0x1010101`, `0x10101` は見つからなかった。`0x80001300` DBCMAN route は test/HLE expectations 側に存在するが、ゲーム側 IRX load / `SifLoadModule` 呼び出し痕跡は静的 grep で見つかっていない。`sceSifLoadModule` wrapper `sub_0010B8C0_0x10b8c0` と `sceSifLoadModuleBuffer` wrapper `sub_0010B2B0_0x10b2b0` はあるが、ゲーム直接 call は未観測。
+    - RPC queue producer owners: `sub_0029B640_0x29b640`, `sub_0029BBE0_0x29bbe0`, `sub_0029BD00_0x29bd00`, `sub_0029BE20_0x29be20`, `sub_0029BF40_0x29bf40`, `sub_0029C060_0x29c060`, `sub_0029C1C0_0x29c1c0`, `sub_0029C610_0x29c610`, `sub_0029C730_0x29c730`, `sub_0029C860_0x29c860`, `sub_0029C9F0_0x29c9f0`, `sub_0029CB10_0x29cb10`, `sub_0029CC40_0x29cc40`, `sub_0029CE70_0x29ce70`, `sub_0029D060_0x29d060`, `sub_0029D3A0_0x29d3a0` が `gp-0x78EC` を modulo `0x8000`、`gp-0x78E0` を modulo 64 で更新し、`SignalSema(gp-0x7DA0)` で RPC queue thread を起こす。これらは `0x3652B0 + idx * 124` 系の queue entry を書く。main-loop 側では `sub_0027EA10_0x27ea10` / `sub_0027E8A0_0x27e8a0` 経由で一部 producer が呼ばれる。`gp-0x78DC` active flag は generated code 上で clear (`sw $zero`) と read しか見えず、1 へ立てる writer が generated code 側に無い。ELF static init や library IRX が立てない限り `sub_0029DAF0_0x29daf0` は consume 経路だけを進め、`gp-0x7D9C` / `gp-0x7D7C` 完了 signal を出さない可能性が高い。
+    - host RPC loop gap: `sceSifRpcLoop` stub (`ps2_stubs::sceSifRpcLoop`) と `sceSifExecRequest` stub は 0 を返すだけ。generated RPC server thread `sub_00111EC0_0x111ec0` は `sceSifSetRpcQueue` を queue `0x35FC0` に対し、`sceSifRegisterRpc` を sd `0x35FD8`, sid `0x80000400`, func `0x1122F8`, buf `0x306040` で呼んだ後 `sceSifRpcLoop(0x35FC0)` へ tail call するため、host stub では RPC request queue loop が継続しない。現行 wall の直接対象がこの sid かは未確認だが、EE-side RPC queue 要求を host が処理していない候補として保持する。
     - よって target RPC server の最有力候補は (a) `0x80001300` / `0x80001363` の DBCMAN version query 系統、(b) `0x1010101` のゲーム側独自 service / IRX server 系統。どちらが現行 `vblank=12430`, `pc=0x28a1b4` wall に対応するかは runtime mapping が必要だが、本指示により実装は行わない。
+
+## その28 通信完了条件静的解析（2026-12-05 04:30 JST・status client 0x364520）
+
+- 対象 dump: `scratch/r024_main_no_diag_wall_1/rdram.bin`。検査スクリプト `docs/ai/tmp/inspect_rpc_completion_addresses.py` を実行し、出力 `scratch/main_rpc_status_table_inspect.txt` を全 206 行確認した。実行コマンド:
+  `python docs/ai/tmp/inspect_rpc_completion_addresses.py scratch/r024_main_no_diag_wall_1/rdram.bin > scratch\main_rpc_status_table_inspect.txt`
+- `0x364520` は host `sceSifGetOtherData` の metadata 更新により生成された痕跡がある。dump では:
+  - `0x364520 + 0x10 = 0x364530 = 0x001C7F40`
+  - `0x364520 + 0x14 = 0x364534 = 0x00364490`
+  - `0x364520 + 0x18 = 0x364538 = 0x00000084`
+  - `0x364520 + 0x20 = 0x364540` 以降に status data 相当の `0x02/0x01/0x03` pattern が続く。
+- host `SIF.cpp::sceSifGetOtherData` は成功時に第 1 引数 `rdAddr` の offset `0x10`, `0x14`, `0x18` へ src/dst/size を書く。上の dump 値は status helper `sub_0029D9B0_0x29d9b0` が呼ぶ `GetOtherData(0x364520, gp-0x78CC, 0x364490, 132)` に対応する。つまり `gp-0x78CC = 0x1C7F40` からの IOP→EE 転送が少なくとも 1 回成功し、`0x364520` の receive metadata が更新されている。
+- `gp-0x78CC` の静的生成経路は `sub_0029B640_0x29b640` 内にある。`sceSifAllocSysMemory` 系呼び出しの結果を `gp-0x78FC` / `gp-0x78F8` / `gp-0x78D0` へ保持し、`0x29B714`〜`0x29B724` で `gp-0x78D0` から 16 byte 丸めした値を `gp-0x78CC` へ保存する。`gp-0x78D0` への direct write は `sub_0029B640_0x29b640` 内のみ、`gp-0x78CC` への direct write も同じ関数内のみ。
+- status helper の gate:
+  - `sub_0027E7D0_0x27e7d0` が `sub_0027EA10_0x27ea10`, `sub_0027E8A0_0x27e8a0` の後に `sub_0029D9B0_0x29d9b0` を呼ぶ。
+  - `sub_0029D9B0_0x29d9b0` は `gp-0x78C4` を 1 増やし、`gp-0x78C4 + 1` の LSB が 0 のときだけ `SifCheckStatRpc(0x364520)` 経路へ入る。LSB が 1 のとき、データ取得を飛ばして semaphore completion 側へ進む。
+  - host `SifCheckStatRpc` は `g_rpc_clients` に `0x364520` が無いと 0 を返す。生成コードで `0x364520` を `sceSifBindRpc` へ渡す direct call は未観測。よって host 上では RPC busy 判定が常に false になりうるが、data copy 側は実行されうる。
+- status helper の flag/data 分岐:
+  - `SifCheckStatRpc` 戻り値 0 後に `FAST_READ32(0x364510)` を読む。dump では `0x364510=0x00000000`。
+  - `0x364510 != 0` なら `GetOtherData(0x364520, gp-0x78CC, 0x364490, 132)` 経路。
+  - `0x364510 == 0` なら `func_11A548` = `ps2_stubs::memcpy(dst=0x364540, src=0x364490, size=0x84)` へ行き、続く 36 件 loop で `0x364540 + i` と `0x364540 + 0x40 + i` を調べ、条件により `0x3645D0 + 20*i + 0x11` / `0x3645D0 + 20*i + 0x12` を 0 にクリアする。dump では `0x364490` と `0x364540` の先頭 132 byte pattern が一致し、memcpy 後の状態と整合する。
+- `0x364510` への generated direct writer は未発見。`lw $v0, 0x4510($v0)` は status helper 1 箇所のみで、`sw $..., 0x4510($...)` や `FAST_WRITE32(0x3645...)` は無い。flag の writer は生成コード内の直接参照ではなく、computed path / library / static init 候補として未確定。
+- `sub_0029B640_0x29b640` は RPC status 領域初期化も行う。`gp-0x78E4`, `gp-0x78E0`, `gp-0x78D8`, `gp-0x78D4` を 0 にし、`0x3645D0` に対して 36 件分の 0 reset を `sb/sw` で書く。`gp-0x78C4` の direct writer は status helper 1 箇所のみ。
+- request table / RPC queue の dump 対応候補:
+  - request table `0x364A70` には `gp_watch.txt` の `gp-0x78D4=2`, `gp-0x78D8=2` と整合して idx0/idx1 のみ nonzero。
+  - request idx0: `offset0=0x11`, `offset4=1`, `offsetC=0x0D`, `offset10=1`, `offset18=1`, `offset20=0x000A1000`, `offset24=0x0010A000`, `offset28=0x000A1000`, `offset2C=0x008D23E0`, `offset30=0x0027F5D0`。
+  - request idx1: `offset0=0x11`, `offset4=1`, `offset8=1`, `offsetC=0x0C`, `offset10=1`, `offset14=2`, `offset18=3`, `offset20=0x00049000`, `offset24=0x0010A000`, `offset28=0x00049000`, `offset2C=0x008D23E0`, `offset30=0x0027F5D0`。
+  - RPC queue consume table `0x3652B0` と active table `0x365230` は dump 上で overlap が見える。`gp_watch.txt` の `gp-0x78E0=0x36`, `gp-0x78EC=0xb6` は consume table index と RPC manager seq の現在値だが、これだけでは request table idx と consume entry idx の 1:1 対応は確定できない。
+  - 静的候補: `sub_0029BBE0_0x29bbe0` 系 producer は `0x3652B0 + gp-0x78E0*124` の `offset0` に command 相当（例 `0x1B`）、`offset10` に `gp-0x7DA0` semaphore id、`offsetC` に引数を書き、`gp-0x78E0` を modulo 64、`gp-0x78EC` を modulo `0x8000` で進めて `SignalSema(gp-0x7DA0)` する。この shape から、request table の `offsetC` と consume table の `offset0` が同一 command で対応する候補が残る。
+  - dump 上の候補照合:
+    - request idx0 `offsetC=0x0D` ↔ consume idx10 `offset0=0x0D`, `offset4=1`, `offsetC=0x0D`
+    - request idx1 `offsetC=0x0C` ↔ consume idx35 `offset0=0x0C`, `offset4=1`, `offsetC=0x0C`
+    - ただし request table の `offset20/24/28` 系 memory fields は該当 consume entry にそのまま現れておらず、exact mapping は未確定。
+- server route dump 状態:
+  - `scratch/r024_main_no_diag_wall_1/iop_state.txt` には `loaded_modules=11`, `iop_threads=13`, `rpc_servers=7`。
+  - services: MCSERV `active=0`, sid decimal `2147484672` / `2147484800` = `0x80000400` / `0x80000480`。dbcman `active=0`, sid decimal `2147488512` = `0x80001300`, `version_queries=0`, `failed_version_replies=0`。libsd `active=0`, sid decimal `2147485441` = `0x80000701`。
+  - `0x1010101` に対応する host service/route は dump に無い。`sub_0029B640_0x29b640` の `sceSifBindRpc(client=0x3873C0, sid=0x1010101)` は host route 不在候補。一方 `GetOtherData` による `0x364520` / `0x364490` / `0x364540` 更新は server route とは別に IOP memory copy として成立している。
+- 評価: status client `0x364520` は generated code の direct bind 先ではなく、host `GetOtherData` metadata と status data copy の中心として更新されている。通信完了条件は「RPC server route 応答そのもの」より、`GetOtherData` 完了後の status buffer copy と `sub_0029D9B0` の semaphore completion 条件、そして RPC queue active entry の完了 signal のどれが欠けるかを分ける必要がある。次はこの 3 点のうち `0x364510` writer と request table / consume entry mapping、`gp-0x78DC` active writer を静的に確定する。
+
+## その29 通信完了条件静的解析（2026-12-05 04:58 JST・bound client 0x3873C0 / server data 0x1F10200）
+
+- 対象 dump: `scratch/r024_main_no_diag_wall_1/rdram.bin`。追加検査スクリプト:
+  - `python docs/ai/tmp/inspect_rpc_active_queue.py scratch/r024_main_no_diag_wall_1/rdram.bin > scratch\main_rpc_active_queue_inspect.txt`
+  - `python docs/ai/tmp/inspect_rpc_client_semas.py scratch/r024_main_no_diag_wall_1/rdram.bin > scratch\main_rpc_client_semas_inspect.txt`
+  - `python docs/ai/tmp/inspect_rpc_server_data.py scratch/r024_main_no_diag_wall_1/rdram.bin > scratch\main_rpc_server_data_inspect.txt`
+- その28 の「`0x1010101` host route 不在候補」は、bound client dump により一部修正する。`sub_0029B640_0x29b640` の冒頭で `func_106650` = `sceSifBindRpc(client=0x3873C0, sid=0x1010101, mode=0)` が呼ばれ、host bind 後は client `+0x24` である `0x3873E4` が `0x01F10200` になっている。host `SifBindRpc` は `canBindRpc(sid)` が true のとき guest RAM 上の dummy `t_SifRpcServerData` を確保し `client->server` へ入れるため、少なくとも bind 時点で host RPC server registry に sid `0x1010101` が許容されている。
+- bound client `0x3873C0` dump:
+  - `hdr.pkt_addr = 0x00000000`
+  - `hdr.rpc_id = 0x00000005`
+  - `hdr.sema_id = 0xFFFFFFFF`
+  - `hdr.mode = 0x00000000`
+  - `command = 0x00000018`
+  - `buf = 0x00000000`
+  - `cbuf = 0x00000000`
+  - `end_function = 0x00000000`
+  - `end_param = 0x00000000`
+  - `server = 0x01F10200`
+- server data `0x01F10200` dump:
+  - `sid = 0x01010101`
+  - `func = 0x00000000`
+  - `buf = 0x00000000`
+  - `size = 0x00000058`
+  - `client = 0x003873C0`
+  - `rpc_number = 0x00000018`
+  - `recvbuf = 0x00367340`
+  - `rsize = 0x00000014`
+  - `rmode = 0x00000001`
+  - `rid = 0x00000000`
+- これらは host `SifCallRpc` が更新した dummy server data と整合する。`server->func = 0` なので、この server descriptor 自体は IOP 側 RPC handler function を保持していない。`iop_state.txt` の `rpc_servers=7` は IOP RPC bridge の server 数を示すが、`sids` 一覧は dump されていない。sid `0x1010101` が bridge 側に function 付きで登録されているかは未確定。
+- wrapper 名確定:
+  - `func_102760` = `CreateSema` / syscall `0x40`
+  - `func_102770` = `DeleteSema` / syscall `0x41`
+  - `func_102780` = `SignalSema` / syscall `0x42`
+  - `func_1027A0` = `WaitSema` / syscall `0x44`
+  - `func_1027B0` = `PollSema` / syscall `0x45`
+  - `func_105688` = `ps2_stubs::sceSifSetDma`
+  - `func_102B00` = `sceSifDmaStat` / syscall `0x76`
+  - `func_106830` = `ps2_syscalls::sceSifCallRpc`
+  - `func_106650` = `sceSifBindRpc`
+  - `func_106A30` = `SifCheckStatRpc`
+  - `func_106388` = `sceSifGetOtherData`
+  - `func_11A548` = `ps2_stubs::memcpy`
+- status helper の semaphore completion は `PollSema` である。`sub_0029D9B0_0x29d9b0` の末尾:
+  - `$s0 = gp-0x7D8C` を保存し、`PollSema(gp-0x7D8C)` を呼ぶ。
+  - 保存値と戻り値が一致する場合、`SignalSema(gp-0x7D90)` → `SignalSema(gp-0x7D8C)` を行い、次へ進む。
+  - 一致しない場合、`$s0 = gp-0x7D84` を保存し、`PollSema(gp-0x7D84)` を呼ぶ。
+  - 保存値と戻り値が一致する場合、`SignalSema(gp-0x7D88)` → `SignalSema(gp-0x7D84)` を行う。
+- request pump `sub_0029D7D0_0x29d7d0` の status `0x11` 分岐は DMA transfer を待つ:
+  - `WaitSema(gp-0x7D94)` から開始。
+  - `gp-0x78D8 != gp-0x78D4` のとき request entry を処理。
+  - `entry.offset0 == 0x11` なら stack に `src=entry.offset2C`, `dest=entry.offset24`, `size=entry.offset28`, `attr=0` の DMA descriptor を組み、`sceSifSetDma(sp+0x40, 1)` を呼ぶ。
+  - DMA id を `$s1` に保持し、`SignalSema(gp-0x7D84)` → `WaitSema(gp-0x7D88)` → `sceSifDmaStat($s1)` の loop を `sceSifDmaStat` が負になるまで回し、最後に `WaitSema(gp-0x7D84)` へ進む。
+  - dump request idx0 の DMA descriptor 相当: `src=0x008D23E0`, `dest=0x0010A000`, `size=0x000A1000`。idx1 相当: `src=0x008D23E0`, `dest=0x00049000`, `size=0x00049000`。
+- request pump / RPC queue consume の RPC tail は bound client `0x3873C0` を使う:
+  - `WaitSema(gp-0x7D80)`
+  - `memcpy(0x367360, entry + 0xC, 0x54)`
+  - `sceSifCallRpc(client=0x3873C0, command=entry.offset0, mode=0, send=0x367360, sendSize=0, recv=0x367340, recvSize=0x14, endFunction=0, endParameter=0)`
+  - response 先頭 20 byte を `entry + 0x60` へ copy
+  - `SignalSema(gp-0x7D80)`
+  - `entry.offset4 = 1`
+- host `SifCallRpc` の completion semaphore は `client->hdr.sema_id`、またはそれが `0xFFFFFFFF` / `0` なら `endParameter`。dump client では `hdr.sema_id = 0xFFFFFFFF` かつ `endParameter = 0` なので、host RPC 完了 signal は id 0 として無効化される。guest 側の完了進行は `gp-0x7D80`, `gp-0x7D84` / `gp-0x7D88`, `gp-0x7D8C` / `gp-0x7D90` の semaphore handshake で見る必要がある。
+- current wall の RPC queue 状態:
+  - `gp-0x78E4 = 0x35` = consume index
+  - `gp-0x78E0 = 0x36` = produce index
+  - `gp-0x78EC = 0xB6` = seq counter
+  - `gp-0x78DC = 0x00000000` = active flag off
+  - hard-coded active entry base `0x365230` の `offset0x74 = 0`、active entry idx0 は全 0。active path は active flag off で skip。
+  - consume entry idx `0x35` は `0x366C5C`: `offset0=0x18`, `offset4=2`, `offset8=0xB5`, `offsetC=0x16`, `offset10=0x2000`。
+  - produce slot idx `0x36` は `0x366CD8`: `offset0=0x0D`, `offset4=1`, `offset8=0x76`, `offsetC=0x17`, `offset10=0x2000`。
+- これにより current wall では RPC queue consume path が command `0x18` を RPC tail へ渡す状態にある。request table 側の `0x11` DMA entries と RPC queue consume `0x18` / `0x0D` は、current dump 上では同じ index・同じ entry としては対応しない。request pump と RPC queue pump は bound client `0x3873C0` を共通利用するが、entry layout の producer 経路は別系統として扱うべき。
+- `gp-0x78DC` は generated direct writer が `0x29DBF4` の clear (`sw $zero, -0x78DC($gp)`) 1 箇所のみで、set 経路は未確定。active path の handshake semas `gp-0x7D9C` / `gp-0x7D7C` も、init で `CreateSema` され dump では id `0xB` / `0x8` だが、runtime でどちらが signal されうるかは静的に未確定。
+- 次の静的解析: sid `0x1010101` の host RPC bridge server registration (`function != 0`)、RPC queue consume entry `0x35` の producer、request pump DMA handshake と status helper `PollSema` 完了条件の接続、`gp-0x78DC` set 経路を特定する。
