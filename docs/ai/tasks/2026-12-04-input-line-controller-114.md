@@ -1,8 +1,8 @@
 # 入力線：.114 でコントローラ対応に着手
 
-**Status**: 進行中（baseline成功・scenario remote run確認中）
+**Status**: 進行中（baseline/scenario remote run完了・guest consumer未確認）
 **Date**: 2026-12-04
-**Next Action**: fps_input_stage0_scenario_4 完了後、scenarioの input-scenario/padread/pad2_read と baseline scenario state compare を確認。target8000で consumer痕跡がなければ target-vblank 12430 延長案を単点変更案として報告。保険wakeup wku_241e0da88001exRV9MxHQvYeDH 2026-12-04T16:56:24Z。
+**Next Action**: scenario_4はexit0だがpad/scenario log 0件、baseline/scenario sanitized state compareはvblank100..8000でDETERMINISTIC。次はpad2 socket open/libpad初期化追跡またはtarget-vblank 12430延長の単点変更案をdocsへ整理しユーザー判断を仰ぐ。
 
 ## 意図 / 背景
 
@@ -50,6 +50,12 @@
 - 2026-12-05 01:16 JST: `fps_input_stage0_baseline_4` は `buildExit=0`, `runExit=0`, `exit=0` で完了。target-vblank 8000 到達、dump log は remote run log / local relay artifact に保存。成果物 exe は local mirror 更新、pdb は remote 側に不在で copy warning。
 - baseline run log scan: `[padread]`, `[pad-hid]`, `[input-diag:pad2_read]`, `scePad`, `Pad2`, `libpad` は 0 件。`[input-diag:sio2_ctrl_start]` は 32 件。つまり run 自体は成功したが、この Stage0 target 8000 時点では pad API consumer の痕跡は未確認。
 - 2026-12-05 01:24 JST: `fps_input_stage0_scenario_4` 投入済み。scenario env / dump dir 修正後の状態確認と baseline scenario state compare を行う。
+- 2026-12-05 01:31 JST: `fps_input_stage0_scenario_4` は remote build / run 完了。`buildExit=0`, `runExit=0`, `exit=0`。remote run log copy: `scratch\relay_artifacts\fps_input_stage0_scenario_4\run.log`。
+- scenario run log scan: `[padread]`, `[pad-hid]`, `[input-diag:pad2_read]`, `[input-scenario]`, `scePad`, `Pad2`, `libpad` は 0 件。`[input-diag:sio2_ctrl_start]` は 32 件、`Game thread returned. PC=0x297d98 RA=0x293bd8`、target-vblank 8000 capture あり。
+- baseline / scenario state compare:
+  - 生ログ比較では baseline の `[r011:state-parts] vblank=8000` 混線 artifact で `parts_ram` first diff が出た。known-issue: `docs/ai/known-issues/KI-20261205-30-r011-state-parts-log-truncated-by-dump-phase.md`。
+  - sanitized copy 比較では `vblank=100..8000` の 80 sample で全 field 一致、`verdict=DETERMINISTIC`。
+- 判断: Stage0 target-vblank 8000 では baseline / scenario の guest state 差も pad/scenario consumer 痕跡も出ない。次の単点変更案は pad2 socket open / libpad 初期化追跡または target-vblank 12430 延長。実装判断待ち。
 
 ## Verification
 

@@ -289,3 +289,73 @@ handler `0x27f5d0` の body は request 完了そのものではなく、return 
 - request entry offset `0x74` の意味と、`0x2988d0` 反復 RPC が pump 完了ではなく別 loop 側であることを切り分ける。
 - thread2 `WaitSema(id=4)` 復帰後経路が request pump 完了信号として使われるかを dump / log で分離する。
 
+## 01:34 JST producer / pump / thread2 semaphore 静的分離
+
+`sub_0029C340_0x29c340`, `sub_0029C4C0_0x29c4c0`, `sub_002984A0_0x2984a0`, `sub_00298890_0x298890`, `sub_002988D0_0x2988d0`, `sub_002984D0_0x2984d0`, `sub_00298CD0_0x298cd0` を直接読んだ結果、request pump 側と thread2 RPC 完了待ち側は semaphore が別系統として分離できた。
+
+### request producer / pump wake
+
+`sub_0029C340_0x29c340` は request entry を作って pump を起こす側として読める。
+
+- request index / type 系の table を読み、valid でないと return 0 相当で抜ける。
+- `sub_0029C4C0_0x29c4c0` を `0x29c3e4` で呼び、produce slot の request entry を構成する。
+- `sub_0029C4C0_0x29c4c0` は entry offset `0x00` に `0x11` を書く。
+- 同じく entry へ次を書く:
+  - offset `0x0c`: request index / type-1 相当の値
+  - offset `0x14`, `0x18`, `0x1c`, `0x20`, `0x28`, `0x2c`, `0x30`, `0x34`: 引数・handler pointer・arg pointer 相当
+  - offset `0x24`: `sub_0029B0D0_0x29b0d0` の戻り値。valid でない場合は末尾で 0 に戻される。
+  - offset `0x74`, `0x78`: 0 で初期化
+- producer 側は `gp-0x78E8` を 1 増やし、`& 0x7FFF` で modulo 0x8000 に戻す。
+- `gp-0x78D4` produce cursor を 1 増やし、`& 0xF` で modulo 16 に戻す。
+- 最後に `SignalSema(gp-0x7D94)` を呼ぶ。ここで呼ぶ wrapper は `sub_00102780_0x102780` = syscall `0x42` = SignalSema。
+
+したがって main 側の request 投入は `produce` 更新 + `SignalSema(pump_sema)` で完了し、thread2 RPC loop の `WaitSema` を直接 signal してはいない。
+
+### pump 内部 DMA / handler 完了条件
+
+`sub_0029D7D0_0x29d7d0` の handler 前処理は次順。
+
+1. `sub_00105688_0x105688` = `sceSifSetDma` 系を呼び、戻り 0 なら retry。
+2. `sub_00102780_0x102780` = `SignalSema(gp-0x7D84)`。
+3. `sub_001027A0_0x1027a0` = `WaitSema(gp-0x7D88)`。
+4. `sub_00102B00_0x102b00` = syscall `0x76` を呼ぶ。Dispatcher では `ps2_stubs::sceSifDmaStat` へ対応する。
+5. `sceSifDmaStat` の戻りが非負なら `WaitSema(gp-0x7D88)` へループし、戻りが負なら抜ける。
+6. 抜けたら `sub_001027A0_0x1027a0` = `WaitSema(gp-0x7D84)`。
+7. entry offset `0x30` handler を `jalr` し、delay slot で entry offset `0x34` を arg にする。return address は `0x29d8b0`。
+
+重要: 現 runtime の `sceSifDmaStat` stub は `SIF.cpp` で常に `-1` を返す。コメント上は transfer が `sceSifSetDma` 即反映であるため、pump の DMA 完了待ちループは host stub 側では 1 回で負値終了する。つまり `0x76` の反復は guest 上の DMA 完了待ち形状であって、host runtime の IOP DMA 完了を表していない。
+
+### thread2 RPC 完了待ち semaphore
+
+thread2 loop `sub_002984A0_0x2984a0` は次。
+
+- `lui $v0,0x36` + delay slot `lw $a0,-0x28FC($v0)` で `0x35D704` に格納された semaphore id を読み、`WaitSema` へ入る。
+- 復帰後 `sub_00298890_0x298890` を呼び、index 0 / 1 の RPC slot を 2 件処理して再び `WaitSema` へ戻る。
+
+semaphore id の作成側は `sub_00298CD0_0x298cd0` として確認できた。
+
+- `sub_00102760_0x102760` = syscall `0x40` = `CreateSema` を呼ぶ。
+- 戻り値を `0x35D704` へ格納する。
+
+signal 側は `sub_002984D0_0x2984d0` として確認できた。
+
+- `0x35D704` の semaphore id を読み、`sub_00102780_0x102780` = `SignalSema` を呼ぶ。
+- `sub_002984D0` の caller は generated part_000 の `0x123538` 付近にあり、main loop 側の後続 subsystem 呼び出しの後に呼ばれている。
+
+したがって診断ログで出ていた `signal id4 ra=0x123540`, `wait id4 ra=0x2984b4` は、pump 内部の `gp-0x7D84` / `gp-0x7D88` / `0x76` 完了条件とは別の thread2 RPC 完了 wake として扱える。
+
+### thread2 RPC slot 側の処理条件
+
+`sub_00298890_0x298890` は `sub_002988D0_0x2988d0` を RPC slot 0 / 1 の 2 件ぶん呼ぶだけ。
+
+`sub_002988D0_0x2988d0` は base `0x35D700` 系の RPC entry を index 0 / 1 で計算し、entry offset `0x54` が `1` のときだけ処理へ進む。
+
+- entry offset `0x4c` を `sub_0029A570_0x29a570` へ渡す。
+- 戻り値を entry offset `0x38` へ書く。
+- 戻りが 1 のときは `sub_0029A3C8_0x29a3c8` / `sub_0029A4A0_0x29a4a0` / `sub_0029A6B0_0x29a6b0` 系を使い、entry offset `0x14` 以降の 32 byte へ byte 単位で response を埋める。
+- 処理終了時に entry offset `0x3c` に `1` を書き、失敗・分岐では offset `0x3c` を 0 にして offset `0x14` 以降を 32 byte 分ゼロで埋める経路がある。
+
+次の静的追跡候補:
+- `sub_0029A570_0x29a570`, `sub_0029A3C8_0x29a3c8`, `sub_0029A4A0_0x29a4a0`, `sub_0029A6B0_0x29a6b0` が RPC entry offset `0x54` / `0x38` / `0x3c` をどの状態へ進めるかを確認する。
+- pump 側 entry `status=0x11`, `field04=1` の消費 mark と thread2 RPC entry offset `0x54=1` の生成・消費が同じ request を指すかを、address / index 変換式で対応付ける。
+

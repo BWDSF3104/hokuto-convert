@@ -93,3 +93,37 @@
 - 次の判断: baseline_4 の run 完了後に `[padread] source` と `[input-diag:pad2_read]` を確認し、成功なら `fps_input_stage0_scenario_4` を投入する。
 - 2026-12-05 01:16 JST: baseline_4 は run exit 0 で完了したが、`[padread]` / `[pad-hid]` / `[input-diag:pad2_read]` / `scePad` / `Pad2` / `libpad` は 0 件。target-vblank 8000 では pad API consumer 痕跡が確認できなかった。scenario_4 を投入して scenario provider による state 変化を確認する。consumer 痕跡が scenario でも出ない場合、target-vblank を main wall 側の 12430 へ延長するか、pad2 socket open 経路を追うかを単点変更案として提示する。
 
+## 2026-12-05 01:31 JST 時点
+
+- `fps_input_stage0_scenario_4` は remote build / run 完了。
+  - terminal: `state=done`, `buildExit=0`, `runExit=0`, `exit=0`
+  - build elapsed: 2分14秒
+  - run log artifact: `scratch\relay_artifacts\fps_input_stage0_scenario_4\run.log` (941428 bytes)
+  - local detached stdout: `scratch\detached\fps_input_stage0_scenario_4.20261205T012413.stdout.log`
+- scenario run 側 env は修正後 profile で `PS2X_INPUT_SCENARIO=1`, `PS2X_INPUT_SCENARIO_TIMING=vblank`, `PS2X_INPUT_SCENARIO="3000:START:20|5000:START:20|7000:START:20"` を受け取っている。
+- scenario run log scan:
+  - `[padread]`: 0
+  - `[pad-hid]`: 0
+  - `[input-diag:pad2_read]`: 0
+  - `[input-scenario]`: 0
+  - `scePad`: 0
+  - `Pad2`: 0
+  - `libpad`: 0
+  - `[input-diag:sio2_ctrl_start]`: 32
+  - `Game thread returned. PC=0x297d98 RA=0x293bd8`
+  - `[r013:capture] reason=target-vblank vblank=8000`
+- state compare:
+  - 生ログ比較では baseline の `[r011:state-parts] vblank=8000` 行が `ram=0x907cc4[r013:dump-phase] rdram_done` と混線し、`parts_ram` の artifact-first-diff が出た。
+  - 混線を除去した sanitized copy での比較結果:
+    - `run=...baseline4_relay_run.sanitized.log hashes=80 vblank_range=100..8000`
+    - `run=...scenario4_relay_run.sanitized.log hashes=80 vblank_range=100..8000`
+    - `identical_fields=['ctx', 'eeCycle', 'heapEnd', 'parts_alarm', 'parts_cop0', 'parts_cop1', 'parts_cop2', 'parts_cpu', 'parts_deadline', 'parts_delay', 'parts_gpr128', 'parts_heapend', 'parts_pending', 'parts_ram', 'parts_ready', 'parts_sched', 'parts_vu0', 'ram', 'sched']`
+    - `verdict=DETERMINISTIC fields_first_diff={}`
+- 判断:
+  - Stage0 target-vblank 8000 では baseline と scenario の guest state が区別できない。
+  - scenario provider が host backend へ到達していないか、あるいは libpad / pad2 consumer がこの時点で呼ばれていない。
+  - 次の単点変更案は 2 系統:
+    1. pad2 socket open / libpad 初期化経路を追う。`scePad2Init` / `scePad2Open` 相当の痕跡が無い状態で `readState()` だけを増やしても consumer に到達しない可能性がある。
+    2. target-vblank を main wall 側の 12430 へ延長し、pad API が呼ばれるまで consumer 観測窓を広げる。
+  - remote profile env の `PS2X_INPUT_SCENARIO=1` と `PS2X_INPUT_SCENARIO="3000..."` の二重指定は Windows `set` の後勝ちで scenario pattern 側が有効だが、future profile 整形時は意味の重複を削るのがよい。
+
