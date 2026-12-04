@@ -11,4 +11,4 @@ docs/ai/tasks/2026-11-30-ps2recomp-dispatch-resolution-improvement.md	進行中�
 docs/ai/tasks/2026-11-30-ps2recomp-dispatch-additional-investigation.md	進行中（diag128で0x1fb5f0 apply/run完了。terminal 0x1fb510、vblank30700横ばい。単体候補飽和）	Ninjaベンチマーク後にStage3項目5ビルド。共通PC解決機構/全実行領域網羅生成への移行評価を継続。
 docs/ai/tasks/2026-12-02-review-closeout-mainline-capture.md	進行中（main RPC target diag run 完了。state compare DETERMINISTIC、RPC target log cap飽和、次診断候補記録済み）	ユーザー判断: target 別 cap と semaphore owner 観測の次診断案を承認するか
 docs/ai/tasks/2026-12-04-crash-auto-input-scenario.md	進行中（Stage 0〜3 設計作成済み、run未実施）	main jump-in 検証 run 終端後に Stage 0 入力受領確認用短時間 run 手順を実施
-docs/ai/tasks/2026-12-04-gpu-gs-authoritative-backend-candidate-f.md	進行中（候補 F main 統合 A/B: runs/state compare/visual evidence 完了。visual black ため clean pass 未達、採否判断待ち）	ユーザー判断: 候補 F main 統合を採用するか、visual/readback 確認のための次実験を承認するか
+docs/ai/tasks/2026-12-04-gpu-gs-authoritative-backend-candidate-f.md	進行中（candidate F main 統合 build 完了。CPU target12430 run 稼働中）	CPU run 完了後に GPU target12430 run を起動し state compare/exit/frame 確認

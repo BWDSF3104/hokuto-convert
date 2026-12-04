@@ -1,8 +1,8 @@
 # GPU GS authoritative backend candidate F 実装
 
-**Status**: 進行中（候補 F main 統合 A/B: runs/state compare/visual evidence 完了。visual black ため clean pass 未達、採否判断待ち）
+**Status**: 進行中（candidate F main 統合 build 完了。CPU target12430 run 稼働中）
 **Date**: 2026-12-04
-**Next Action**: ユーザー判断: 候補 F main 統合を採用するか、visual/readback 確認のための次実験を承認するか
+**Next Action**: CPU run 完了後に GPU target12430 run を起動し state compare/exit/frame 確認
 
 ## 意図 / 背景
 
@@ -85,6 +85,13 @@
 - visual: control frame.png `329790` bytes で実写、candidate frame.png `2328` bytes で黒扱い。candidate final visual gate は未達。
 - readback: 両 log に `[gpu-readback-summary]` / `[gpu-local-to-host-summary]` 0 件。authority の signal/finish/label/tother は 0。
 - 判定: state compare・clean exit・host_tick は合格寄りだが、candidate final visual が黒のため main 統合 clean pass ではない。採用/不採用はユーザー判断待ち。
+
+## main 統合 GPU 確認 run の追加計測項目（2026-12-04 ユーザー指示）
+
+- GPU backend target `12430` 確認 run では、決定論・正常終了・visual に加えて平均フレームレートを報告へ含める。
+- 実装側は `docs\ai\tmp\main_f_integration_gpu_run.ps1` で `PS2X_PERF_LOG=1` を有効化し、`meta.txt` の `host_tick` / `elapsed_s` から host tick/sec を算出する。
+- 可能なら `[perf]` 行から run 全体の `host_avg` と demo 窓単位の値を解析する。target-vblank quiet で `[perf]` 行が出ない場合は、meta の host tick/sec と log 観測の有無を明記する。
+- 評価基準: `.114` A/B candidate の `vblank=12430` 到達 `29.6368s`、host tick/sec 約 `60.026724`、および battle-side run-only の 60 維持実績に照らす。
 
 ## 完了時 Memory Bank 操作
 
