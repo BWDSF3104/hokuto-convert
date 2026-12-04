@@ -32,6 +32,7 @@
 - `KI-20261204-28-input-sdl2-2-32-4-trigger-button-enum.md`
 - `KI-20261205-29-input-stage0-profile-missing-elf-arg.md`
 - `KI-20261205-30-r011-state-parts-log-truncated-by-dump-phase.md`
+- `KI-20261205-31-gpu-dump-target-black-while-cpu-frame-nonblack.md`
 
 ## アーカイブ済み（10 件）
 
