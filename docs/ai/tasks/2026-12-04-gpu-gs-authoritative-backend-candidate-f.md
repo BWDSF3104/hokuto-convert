@@ -1,8 +1,8 @@
 # GPU GS authoritative backend candidate F 実装
 
-**Status**: 進行中（candidate F main 統合 build 完了。CPU target12430 run 稼働中）
+**Status**: 進行中（main 統合 CPU run pass: target12430・DETERMINISTIC。GPU run 起動準備完了）
 **Date**: 2026-12-04
-**Next Action**: CPU run 完了後に GPU target12430 run を起動し state compare/exit/frame 確認
+**Next Action**: GPU target12430 run を起動し state compare/exit/frame/avg FPS を確認
 
 ## 意図 / 背景
 
