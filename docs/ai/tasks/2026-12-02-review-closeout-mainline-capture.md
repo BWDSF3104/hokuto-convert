@@ -1,7 +1,7 @@
 # リモートタスク: review 系統の閉鎖記録とメイン側クラッシュ調査への採取移植
 
-**Status**: 進行中（0x2165f0 検証前進。hostfps A/B 実施中）
-**Next Action**: PS2X_HOST_TARGET_FPS unset/1000 早期停止 A/B → 0x1e1a70 単点サイクル再開判断
+**Status**: 進行中（0x1e1a70 build exit:0、fullenv run稼働中）
+**Next Action**: apply_1e1a70_fullenv_run終端 → 前進/後退判定 → GPU candidate Fと並行継続
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-review-closeout-mainline-capture.md

@@ -84,3 +84,33 @@ Stage 0 は既存の記録順を維持し、現在の main 検証 run の後に�
 
 次手順:
 - main jump-in 検証 run 終端判定後、Stage 0 入力受領確認用短時間 run 手順を実施する。
+
+## 実施結果（hostfps A/B・2026-12-04）
+
+unset control:
+- slug: `main_hostfps_unset_2_run`
+- elapsed: `14分41秒`
+- log: `scratch/main_hostfps_unset_2_run.log` (`908,670` bytes @ `09:04:14`)
+- dump: `scratch/r013_hostfps_ab_unset_2` 10 点
+- meta: `reason=target-vblank vblank=13723 elapsed_s=878.125 dma/gif=7459 allocFailCount=0`
+
+candidate `PS2X_HOST_TARGET_FPS=1000`:
+- slug: `main_hostfps_1000_2_run`
+- elapsed: `14分31秒`
+- log: `scratch/main_hostfps_1000_2_run.log` (`908,517` bytes @ `09:19:34`)
+- dump: `scratch/r013_hostfps_ab_1000_2` 10 点
+- meta: `reason=target-vblank vblank=13700 elapsed_s=867.626 dma/gif=7459 allocFailCount=0`
+
+state compare:
+- `main_hostfps_unset_2_run` vs `main_hostfps_1000_2_run`: vblank `100..13700`, all fields identical, `DETERMINISTIC`.
+- `apply_2165f0_fullenv_run` vs `main_hostfps_unset_2_run`: vblank `100..13700`, all fields identical, `DETERMINISTIC`.
+
+wall time:
+- unset: `878.125s`
+- hostfps 1000: `867.626s`
+- difference: `-10.499s`, about `1.20%` faster.
+
+判断:
+- `PS2X_HOST_TARGET_FPS=1000` は現在の main scratch candidate 適用済み系統で決定論を壊さない。
+- ただし wall time 効果は小さい。FPS 改善目的ではなく、クラッシュ調査 run の高速化テスト設定としてのみ採用する。
+- 目視確認用・FPS 計測用には引き続き使わない。
