@@ -1,7 +1,7 @@
 # リモートタスク: review 系統の閉鎖記録とメイン側クラッシュ調査への採取移植
 
-**Status**: 進行中（通信完了条件静的解析・scheduler dump で通信 thread 状態確定）
-**Next Action**: scheduler dump により RPC pump は gp-0x7DA0 signal 直後で consume 可能、request pump は gp-0x7D94 wait で status0x11 branch 外、status helper の PollSema gp-0x7D8C/84 は count0。次は gp-0x78DC set 経路、sid 0x1010101 bridge server registration 詳細、request table producer と RPC queue 系の変換を静的に確定する
+**Status**: 進行中（通信完了条件静的解析・request table producer 入口確定）
+**Next Action**: sub_0029C340/sub_0029C4C0 が status table gate を通した request entry 0x11 を gp-0x78D4 へ書き gp-0x78E8 seq を進め gp-0x7D94 signal まで確定。次は gp-0x78DC set 経路（generated direct set 不在）、sid 0x1010101 host RPC bridge server registration 内訳、0x364510/0x3645BC/0x3645CF 初期化経路を静的に確定する
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-review-closeout-mainline-capture.md
@@ -484,3 +484,36 @@ review 側 runtime コピーに実装済みの採取一式（R013）を、メイ
   - `sub_002984D0`: `SignalSema(0x35D704)`。
   - `sub_00298CD0`: `CreateSema(init=0,max=0xFF)` して `0x35D704` に保存。
   - `0x123538` から `sub_002984D0` が呼ばれる。
+
+## その33 request table producer `sub_0029C340` / `sub_0029C4C0` の入口と queue signal（2026-12-05 05:40 JST）
+
+- `sub_0029C340_0x29c340` の signature は `$a0 = statusIndex` として振る舞い、`0 < $a0 < 0x25` のときだけ status table を見る。
+- status table gate:
+  - `$v1 = ($a0 << 2 + $a0) << 2` こと `$a0 * 20`。
+  - `0x3645CF + $a0 * 20` の byte が 0 なら request を作らない。
+  - `0x3645BC + $a0 * 20` の byte が 0 なら request を作らない。
+  - 両方許可されたときだけ label `0x29C3BC` で request entry を生成する。
+- `sub_0029C340` は request entry base として `0x364A70 + gp-0x78D4 * 124` を選び、`sub_0029C4C0` を呼ぶ。
+- `sub_0029C4C0` の確定した entry 展開:
+  - `entry.offset0 = 0x11` を常に書く。
+  - `entry.offset14 = [0x3645C0 + statusIndex * 20]`。
+  - `entry.offset18 = byte [0x3645BC + statusIndex * 20]`。
+  - `entry.offset1C = [0x3645C4 + statusIndex * 20]`。
+  - `entry.offset20 = $a3`。
+  - `entry.offset24`, `offset28`, `offset2C` は request pump の DMA descriptor src/dest/size として使われる。`sub_0029C4C0` は `$a2`, `$a3`, `[0x3645C0...]` 等からこれらを埋める。
+  - `entry.offset30`, `offset34` は handler function pointer / handler arg として request pump が `jalr` で使う。
+  - `entry.offset74`, `offset78` は 0 に初期化され、RPC response length / response data pointer として後段で使う。
+- `sub_0029C4C0` には status table 値の追加 check もある:
+  - `$a1 == 2` なら byte を 1 にして check 分岐へ進む。
+  - status table の `0x3649C8 + statusIndex*4`, `0x3649F0 + statusIndex*4`, `0x364A38 + statusIndex*4` を見て、`$a3` より小さい場合に `$t5 = -1` となり、後続で `entry.offset24` を 0 に戻す。
+  - これにより status table 側の容量/状態条件が request entry の DMA dest field を無効化することがある。
+- `sub_0029C340` の queue commit:
+  - `sub_0029C4C0` 後、`ReferSemaStatus(gp-0x7D94)` を読み、sema count `< max` のときだけ request queue を進める。
+  - request entry `0x364A74 + gp-0x78D4 * 124` の `offset4` に `2`、`0x364A78 + gp-0x78D4 * 124` の `offset8` に `gp-0x78E8` 旧 seq を書く。
+  - `gp-0x78E8` を modulo `0x8000` で進める。
+  - `gp-0x78D4` request produce index を modulo `0x10` で進める。
+  - `SignalSema(gp-0x7D94)` して request pump を起こす。
+- request table producer の caller:
+  - `sub_0027EBC0` 系は entry `$a2.offset10` が `4`, `8`, `10` などのときに `$t1 = 2` で `sub_0029C340` を呼ぶ。
+  - `sub_0027F5BC` は `gp-0x7AA8` を 0 にしてから `sub_0029C340` へ tail jump する。`gp-0x7AA8` は `gp_watch` で `flag=1` だった場所であり、request 投入側の one-shot flag の候補である。
+- `gp-0x78DC` については generated direct writer が `0x29DBF4` の clear だけという状態は変わっていない。`0x78DC` / `2FC794` を literal に書き込む generated code も host src 内にも見つかっていないため、RPC queue active path は generated direct set が無いまま active flag off で skip されている可能性がある。
