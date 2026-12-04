@@ -1,7 +1,7 @@
 # GPU candidate stage2 remote runner-error
 
 **Date**: 2026-12-04
-**Status**: 初回投入失敗・再投入で継続中
+**Status**: 原因特定済み・run-only 軽量ルートで回避
 
 ## 症状
 
@@ -17,13 +17,14 @@
 - remote control status: `\\192.168.2.114\Build\jobs\fps_gpu_authoritative_control_stage2_23300_1\.status`
 - local terminal: `scratch/fps_gpu_candidate_stage2_23300_1_run.log` に `state=failed buildExit=1 runExit=1`
 
-## 原因候補
+## 原因
 
-- remote `job-runner.ps1` の build 直後の `Log("build exit: ...")` またはその前後の file I/O が一時的に失敗し、outer catch で `runner-error` 化した可能性。
-- `ninja: no work to do.` 自体は成功であり、guest run 失敗や profile JSON 破損ではない。profiles.json は `json_ok` 確認済み。
-- control が同一 build tree で成功しているため、candidate 固有の実装破損ではなく初回ジョブ投入時の一時的な job-runner/file contention 候補として扱う。
+- remote `job-runner.ps1` の build 工程で、build command の `cmd.exe` プロセスが非常に短時間で終了した後、build exit を job-runner 本体が処理する前に job-runner 側の process/status I/O が失敗した。
+- 失敗箇所は `Start-Process` で build を起動した直後から `Log("build exit: ...")` を書く前の範囲。失敗後は outer catch が `.status` を `state=failed` / `detail=runner-error` で上書きするため、`build exit` 行や `run.log` 作成前に終了する。
+- control 側は同一 build tree で `build exit: 0`・`run starting` へ到達しており、profile JSON・guest code・ninja 失敗ではない。candidate 初回は `ninja: no work to do.` での即時終了と local submitter の status 観測が重なった job-runner/process status race と判断する。
 
 ## 処置
 
-- `fps_gpu_candidate_stage2_23300_1_run` は ack 済み。
-- 同一 profile で `fps_gpu_candidate_stage2_23300_2` を再投入した。remote gate で control 実行中は queued になる可能性がある。
+- `fps_gpu_candidate_stage2_23300_1_run` は ack 済み。同一 profile で `fps_gpu_candidate_stage2_23300_2` を再投入し成功した。
+- 計測・診断 run 用に `runOnly: true` プロファイルを追加し、ビルド工程をスキップする軽量ルートを用意した。
+- remote `job-runner.ps1` の gate を `requestedAt` 順に queue するよう修正し、queued 同時投入で deadlock しないようにした。backup: `job-runner.ps1.bak-20261204-runonly-gate`。
