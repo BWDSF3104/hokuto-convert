@@ -1,7 +1,7 @@
 # リモートタスク: review 系統の閉鎖記録とメイン側クラッシュ調査への採取移植
 
-**Status**: 進行中（main_rpc_diag_run 起動。0x123790/thread2 RPC 診断ログ観測中）
-**Next Action**: main_rpc_diag_run terminal 後に thread2 RPC と pump produce/consume の因果を解析
+**Status**: 進行中（main_rpc_diag_run exit0 早期 stall vblank644 pc 0x2840a8 捕获）
+**Next Action**: 早期 divergence が診断ログ起因か scheduler timing 起因かを切り分け、低ログ run で再現確認
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-review-closeout-mainline-capture.md
@@ -232,3 +232,8 @@ review 側 runtime コピーに実装済みの採取一式（R013）を、メイ
   - pump evidence: `[r010:pump-body]` は vblank14000 まで `produce=15 consume=15` まで追従したが、vblank14100 で `produce=0 consume=0` にリセット後、terminal まで pump-body 再出なし。terminal `gp_watch.txt` の `cb_vars` は `flag=1`、`produce=0`、`consume=0`、`index_a=0x16`、`index_b=0x156`。
   - manager evidence: vblank12400 前後と vblank29500 前後で `[r010:mgr-destroy] source=0x28a1d4` → `[r010:mgr-create] source=0x28a244`。2回目は create 後 `pc=0x28a1b4` で dma/gif 停止。record_slot は create 後 `0x1ccf940`。
   - 評価: semaphore signal 自体は main thread から届いている。現在の main wall は sema signal 欠落よりも、manager 再作成後に pump produce/consume が 0 のまま新しい pump 仕事が生成されない／消費されない系統が `0x28a1b4` 停滞に関与している可能性が高い。次の診断は pump produce/consume index、RPC completion、manager recreate の因果を追加観測する。
+- **main_rpc_diag_run terminal 解析（2026-12-04）**: `main_rpc_diag_run` exit0 elapsed `1分42秒`、log `scratch/main_rpc_diag_run.log` 827,784 bytes @ `13:04`。dump `scratch/r022_main_rpc_diag_1` 10 files。meta: `reason=stall vblank=644 host_tick=5519 loop_tick=5520 elapsed_s=102.998 pc=0x2840a8 ra=0x2840a8 dma=gif=509`。
+  - 起動初期 vblank100..600 の state hash は `main_sema_diag_run` と同じ `ram/ctx/sched`。したがって画面停止はアプリ起動処理そのものの長さではなく、vblank600 後の早期 wall 捕獲。
+  - scheduler dump: thread1 status1 running、threads2/3/4 wait sema4/9/10、ready_queues none。gp_watch: `flag=1 produce=2 consume=2 index_a=0x19 index_b=0x99 disp 39249c=0xe`。`0x2840a8` 付近では `sub_1CB7A0` の record list walk が `idx=0,1,2,4` ばかりで `idx=5` が出ず、dma/gif 509 固定。
+  - new diagnostic logs `[r010:main-123790]` / `[r010:thread2-rpc]` は 0 件。この run が `0x123790` 系統へ到達する前に早期 wall で止まった。
+  - 注意: この早期停止は main_sema_diag の vblank29623 診断より早い。診断ログ／host timing による divergence 可能性を排除するため、低ログ run 再実行で再現確認が必要。
