@@ -1,7 +1,7 @@
 # リモートタスク: review 系統の閉鎖記録とメイン側クラッシュ調査への採取移植
 
-**Status**: 進行中（通信完了条件静的解析・RPC queue producer と request table producer 分離）
-**Next Action**: RPC queue consume entry 0x35 / command 0x18 producer sub_0029BE20、gate sub_0027EDC0、request table producer sub_0029C340→sub_0029C4C0 を記録済み。次は request pump DMA handshake と status helper PollSema 完了接続、sid 0x1010101 の host RPC bridge server registration、gp-0x78DC set 経路を静的に確定する
+**Status**: 進行中（通信完了条件静的解析・request pump handshake と RPC sendSize 確定）
+**Next Action**: request pump status0x11 DMA handshake は host PollSema が sema id を返すことを用い gp-0x7D84/gp-0x7D88 pair で完了確定。RPC tail の sendSize=[0x3673B4]+0x58。次は gp-0x78DC set 経路、sid 0x1010101 host RPC bridge server registration/dump、request table producer と RPC queue 系の変換を静的に確定する
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-review-closeout-mainline-capture.md
@@ -407,3 +407,50 @@ review 側 runtime コピーに実装済みの採取一式（R013）を、メイ
 - 未確定は次の 2 点に絞れた:
   - request pump の DMA handshake 完了が `gp-0x7D84` / `gp-0x7D88` pair を介して status helper の `PollSema(gp-0x7D84)` 条件にどう接続するか、host `sceSifDmaStat` が guest 側の負値待ちを終了させる条件になっているか。
   - sid `0x1010101` の host IOP RPC bridge 側に `function != 0` の server registration があるか。dummy server data `0x1F10200` は存在するが `func = 0` なので、RPC handler が実際に呼ばれたかは bridge 内部状態を見ない限り確定できない。
+
+## その31 request pump DMA handshake と status helper 完了接続の確定（2026-12-05 05:25 JST・PollSema host semantics）
+
+- host `sceSifDmaStat` は `scratch/vendor/PS2Recomp/ps2xRuntime/src/lib/Kernel/Stubs/SIF.cpp` で常に `-1` を返す。コメントは "Transfers are applied immediately by `sceSifSetDma` in this runtime"。したがって request pump の status `0x11` DMA ループは host DMA 完了待ちでは回っておらず、guest semaphore handshake が完了条件本体である。
+- request pump `sub_0029D7D0_0x29d7d0` の status `0x11` branch 確定:
+  - request entry `+0x2C` src, `+0x24` dest, `+0x28` size を stack descriptor `sp+0x40`, `sp+0x44`, `sp+0x48` に書き、attr `sp+0x4C` は 0。
+  - dest が 0 なら DMA branch を skip して label `0x29D89C` の handler/RPC tail へ飛ぶ。
+  - `sceSifSetDma(sp+0x40, 1)` が 0 を返したときだけ `0x29D850` で再試行する。
+  - 0 でない返り値 `$s1` を DMA transfer id として保持する。
+  - `SignalSema(gp-0x7D84)` して `gp-0x7D84` に 1 を预積みする。
+  - `WaitSema(gp-0x7D88)` でブロックする。
+  - `sceSifDmaStat($s1)` を呼び、結果が 0 以上なら `WaitSema(gp-0x7D88)` ループへ戻る。この host では `-1` が即返るので通常 1 回で抜ける。
+  - `WaitSema(gp-0x7D84)` で status helper 側の signal を待つ。
+- status helper `sub_0029D9B0_0x29d9b0` の完了接続確定:
+  - `sceSifGetOtherData(client=0x364520, 0x364490, 0x364540, 0x84, gp-0x78CC)` を呼ぶ。
+  - `gp-0x7D8C` の semaphore id を `$s0` に退避し、`PollSema(gp-0x7D8C)` を呼ぶ。
+  - host `PollSema` は count ではなく、成功時は semaphore id を返し、count が 0 なら `KE_SEMA_ZERO` を返す (`EeScheduler::pollSemaphore` が `--count` 後 id を返す)。
+  - `$s0 == $v0` は「PollSema がその sema を消費できた」判定であり、semaphore id と return id を比較している。
+  - 分岐:
+    - `PollSema(gp-0x7D8C)` 成功時: `SignalSema(gp-0x7D90)`、`SignalSema(gp-0x7D8C)` してから `gp-0x7D84` 側を消費する。
+    - `PollSema(gp-0x7D8C)` 失敗時: `gp-0x7D84` 側を消費する。
+    - いずれの場合も `PollSema(gp-0x7D84)` を試し、成功時のみ `SignalSema(gp-0x7D88)` してから `SignalSema(gp-0x7D84)` を返す。失敗時は signal せず戻る。
+- これにより request pump status `0x11` handshake と status helper の接続は次の形で確定した:
+  1. request pump が `gp-0x7D84` を signal して预積み、`gp-0x7D88` でブロックする。
+  2. status helper が `PollSema(gp-0x7D84)` でその预積みを消費する。
+  3. status helper が `gp-0x7D88` を signal して request pump の `WaitSema(gp-0x7D88)` を開放する。
+  4. status helper が `gp-0x7D84` を signal して request pump の `WaitSema(gp-0x7D84)` を開放する。
+- したがって request pump の DMA 完了は host `sceSifDmaStat` の返り値ではなく、status helper が `gp-0x7D84` を消費できる状態にあるかどうかで完了する。dump の wall 時点では request produce/consume が `0x2/0x2` なので request pump は status `0x11` branch に留まっていない可能性が高い。
+- RPC tail の `sceSifCallRpc` 引数訂正:
+  - `sub_0029D7D0` / `sub_0029DAF0` とも、host `SifCallRpc` は register convention を採用している:
+    - `$a0 = client = 0x3873C0`
+    - `$a1 = entry.offset0 = command/rpcNum`
+    - `$a2 = mode = 0`
+    - `$a3 = 0x367360`
+    - `$t0 = sendSize = [0x3673B4] + (0x3673B8 - 0x367360) = [0x3673B4] + 0x58`
+    - `$t1 = recv = 0x367340`
+    - `$t2 = recvSize = 0x14`
+    - `$t3 = endFunction = 0`
+  - host は `sendSize` を `server->size` に書く。dump server `size = 0x58` は `sendSize` であり、旧記録の `sendSize=0` は誤り。
+- host `handleRpc` の server route:
+  - `IopSubsystem::canBindRpc(sid)` は core service route または `emulator.hasRpcServer(sid)` が true なら server dummy を alloc する。
+  - `SifBindRpc` は IOP bridge 側 `hasRpcServer(0x1010101)` が true なら guest dummy `0x1F10200` を作って `g_rpc_servers[0x1010101]` に登録する。dummy の `func` は 0 のまま。
+  - `SifCallRpc` では bridge が handled なら `serverDispatchPolicy = Suppress` で guest `server->func` dispatch  suppress、bridge の `RpcServer.function` を実行して recv buffer へ写す。
+  - bridge 未 handle で guest dummy `server->func=0` なら、host RPC は unhandled fallback で recv buffer を 0 で埋める可能性がある。つまり通信完了そのものは semaphore/queue で進むが、server handler による意味的な応答があるかは IOP bridge registration の dump が無い限り未確定として残す。
+- 更新された remaining blocker:
+  - `gp-0x78DC` set 経路: RPC queue active path の handshake は clear 側だけ確認済み。set 候補は request pump / status table / RPC producer 周辺に残る。
+  - sid `0x1010101` bridge server registration: host dump は `rpc_servers=7` の数だけ示し、`sid` / `function` / `serverData` 内訳を出さない。次は host dump 拡張または IOP 側 generated / module state の確認が必要。
