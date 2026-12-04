@@ -1,7 +1,7 @@
 # リモートタスク: review 系統の閉鎖記録とメイン側クラッシュ調査への採取移植
 
-**Status**: 進行中（main_rpc_diag_run exit0 早期 stall vblank644 pc 0x2840a8 捕获）
-**Next Action**: 早期 divergence が診断ログ起因か scheduler timing 起因かを切り分け、低ログ run で再現確認
+**Status**: 進行中（main_rpc_diag_run ack済み low-log run main_lowlog_wall_run_1起動）
+**Next Action**: main_lowlog_wall_run_1 終端で vblank644/0x2840a8 早期 wall の再現有無を main_sema_diag_run と比較
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-review-closeout-mainline-capture.md
@@ -237,3 +237,4 @@ review 側 runtime コピーに実装済みの採取一式（R013）を、メイ
   - scheduler dump: thread1 status1 running、threads2/3/4 wait sema4/9/10、ready_queues none。gp_watch: `flag=1 produce=2 consume=2 index_a=0x19 index_b=0x99 disp 39249c=0xe`。`0x2840a8` 付近では `sub_1CB7A0` の record list walk が `idx=0,1,2,4` ばかりで `idx=5` が出ず、dma/gif 509 固定。
   - new diagnostic logs `[r010:main-123790]` / `[r010:thread2-rpc]` は 0 件。この run が `0x123790` 系統へ到達する前に早期 wall で止まった。
   - 注意: この早期停止は main_sema_diag の vblank29623 診断より早い。診断ログ／host timing による divergence 可能性を排除するため、低ログ run 再実行で再現確認が必要。
+- **main_rpc_diag_run 遅延通知 ack・低ログ run 起動（2026-12-04）**: 13:04 検知・保留通知は `already-recorded` で ack 済み。低ログ run 用に `docs/ai/tmp/main_run_lowlog_wall.ps1` を作成し、`main_lowlog_wall_run_1` を起動（pid 16916、log `scratch/main_lowlog_wall_run_1.log`、dump `scratch/r023_main_lowlog_wall_1`、`PS2X_MAIN_PRIORITY_DIAG=0`、`PS2X_MAIN_SEMA_DIAG=0`、`PS2X_R013_STALL_SAMPLES=60`、`PS2X_R013_STALL_SAMPLE_TICKS=300`）。ntfy Priority3 送信済み。判定基準: vblank644/`0x2840a8` 早期 wall が再現するか、vblank29623/`0x28a1b4` 側へ戻るかを比較する。
