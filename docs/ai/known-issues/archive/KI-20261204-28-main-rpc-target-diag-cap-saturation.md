@@ -1,7 +1,7 @@
 # main RPC target diagnostic の共有 report cap が飽和した
 
 **Date**: 2026-12-04
-**Status**: Open（次診断設計で扱う）
+**Status**: Resolved（軽量後の main scratch で target 別 cap と semaphore per-op cap を導入済み）
 
 ## 症状
 
@@ -20,3 +20,11 @@
 - `[r010:rpc-target]` を target 別 cap へ変更する。
 - 反復 target の出力を抑え、初回観測と PC-level counter を優先する。
 - scheduler checkpoint ではなく、RPC target 付近の dispatch target 側で low-volume target counter を出す。
+
+## 解決
+
+- `docs/ai/decisions/2026-12-04-main-rpc-target-semaphore-diag-result.md` の run で、`PS2X_MAIN_RPC_TARGET_DIAG` による target 別 cap と summary を導入した。
+- `0x123790`: `target_total=1`、`source=0x28a1b4` direct call として到達確認。
+- `0x2984b4`: target log 0 件。target 別 cap 導入後も到達せず。
+- `0x2988d0`: `target_total>=2048` の summary 確認。共有 cap 飽和問題は解消。
+- semaphore 側も `PS2X_MAIN_SEMA_DIAG_SIGNAL_MAX` / `PS2X_MAIN_SEMA_DIAG_OTHER_MAX` で id/op ごとに low-volume 化し、id10 signal 履歴を確認した。

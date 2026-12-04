@@ -1,7 +1,7 @@
 # リモートタスク: review 系統の閉鎖記録とメイン側クラッシュ調査への採取移植
 
-**Status**: 進行中（main FPSログ軽量完了。GPU target12430 exit clean、state compare DETERMINISTIC、host tick/sec 59.875）
-**Next Action**: 軽量後の main scratch で承認済み semaphore/RPC 診断（target 別 cap 等）を実装・run
+**Status**: 診断完了・修正判断待ち
+**Next Action**: RPC target/semaphore 数値確定完了。次の調査は 0x123790 本体の RPC 完了条件と thread2 WaitSema 復帰後の状態に限定。修正実施はユーザー判断待ち。
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-review-closeout-mainline-capture.md
