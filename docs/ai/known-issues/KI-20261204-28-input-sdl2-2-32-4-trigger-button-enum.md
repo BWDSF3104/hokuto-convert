@@ -27,9 +27,12 @@
 ## 対処
 
 - `scratch/vendor_fps/PS2Recomp/ps2xRuntime/src/lib/ps2_hid_pad_backend.cpp` の L2 / R2 変換を axis enum 基準へ修正した。
+- 初回修正 `fps_input_stage0_baseline_2` では axis enum を既存の button 用 `press()` lambda へ渡したため C2664 になった。
+- 追加で `pressAxis()` lambda を作り、`SDL_CONTROLLER_AXIS_TRIGGERLEFT` / `SDL_CONTROLLER_AXIS_TRIGGERRIGHT` を 8000 超で press 扱いに修正した。
+- 修正後の remote 再投入は `fps_input_stage0_baseline_3`。
 - main 線 `scratch/vendor/PS2Recomp` には触れていない。
 
 ## Open point
 
-- 修正後の remote build 成功は未確認。
+- `fps_input_stage0_baseline_3` の remote build 成功は未確認。
 - Stage0 synthetic input consumer 確認は未完了。

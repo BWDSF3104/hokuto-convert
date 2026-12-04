@@ -1,8 +1,8 @@
 # 入力線：.114 でコントローラ対応に着手
 
-**Status**: 進行中（SDL2 axis修正後のStage0 remote再投入）
+**Status**: 進行中（SDL axis lambda修正後のStage0 remote再投入）
 **Date**: 2026-12-04
-**Next Action**: fps_input_stage0_baseline_2 の remote build/run 完了を確認。成功後に fps_input_stage0_scenario_2 を投入して [padread] source=scenario と [input-diag:pad2_read] consumer を確認。保険wakeup wku_241c4ae28001fON3z3VCdkavFN 2026-12-04T17:25:38.400Z。
+**Next Action**: fps_input_stage0_baseline_3 の remote build/run 完了を確認。成功後に fps_input_stage0_scenario_2 を投入して [padread] source=scenario と [input-diag:pad2_read] consumer を確認。保険wakeup wku_241ca36db001CS9UOxqRuRl0W1 2026-12-04T17:31:41.076Z。
 
 ## 意図 / 背景
 
@@ -42,6 +42,8 @@
   - 原因: SDL2 standard controller mapping で L2 / R2 は button enum ではなく `SDL_CONTROLLER_AXIS_TRIGGERLEFT` / `SDL_CONTROLLER_AXIS_TRIGGERRIGHT` として扱う。
 - 修正: `scratch/vendor_fps/PS2Recomp/ps2xRuntime/src/lib/ps2_hid_pad_backend.cpp` の L2 / R2 取得を axis enum 基準へ変更。main 線 `scratch/vendor/PS2Recomp` は未変更。
 - known-issue: `docs/ai/known-issues/KI-20261204-28-input-sdl2-2-32-4-trigger-button-enum.md`。
+- 2026-12-05 00:55 JST: 初回修正後の `fps_input_stage0_baseline_2` は remote build 失敗。エラーは C2664。axis enum を button 用 `press()` へ渡していた。
+- 2026-12-05 00:57 JST: `pressAxis()` を追加し、trigger axis を 8000 超で press 扱いに再修正。remote 再投入は `fps_input_stage0_baseline_3`。
 
 ## Verification
 

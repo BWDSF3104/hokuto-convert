@@ -85,5 +85,7 @@
   - `SDL_CONTROLLER_BUTTON_RIGHTTRIGGER`
 - remote build で FetchContent された SDL2 は `release-2.32.4`。SDL2 の standard game controller mapping では L2 / R2 は axis `SDL_CONTROLLER_AXIS_TRIGGERLEFT` / `SDL_CONTROLLER_AXIS_TRIGGERRIGHT` として扱うため、backend 側を axis 参照へ修正した。
 - 修正箇所: `scratch/vendor_fps/PS2Recomp/ps2xRuntime/src/lib/ps2_hid_pad_backend.cpp` のみ。main 線 `scratch/vendor/PS2Recomp` には触れていない。
-- 再投入予定: まず `fps_input_stage0_baseline_2` で SDL link / runner build 確認、必要なら `fps_input_stage0_scenario_2` で合成入力 consumer を確認する。
+- 初回修正を投入した `fps_input_stage0_baseline_2` は axis enum を button 用 `press()` lambda へ渡したため C2664 で build 失敗した。
+- `pressAxis()` を追加し、trigger axis を 8000 超で press 扱いに再修正した。再投入は `fps_input_stage0_baseline_3`。
+- `fps_input_stage0_baseline_3` の build 成功確認後、`fps_input_stage0_scenario_2` で合成入力 consumer を確認する。
 
