@@ -1,8 +1,8 @@
 # GPU GS authoritative backend candidate F 実装
 
-**Status**: 進行中（adapter compile成功、PCSX2GS DLL成功、control stage1 run中）
+**Status**: 進行中（control stage1 target-vblank 13700 完了。candidate stage1 remote run投入済み）
 **Date**: 2026-12-04
-**Next Action**: control terminal確認 → candidate stage1 run → visual/readback/queue/perf判断
+**Next Action**: candidate remote log/status確認: pcsx2gs-open/fallback, state compare, frame, queue/perf gate
 
 ## 意図 / 背景
 
