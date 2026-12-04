@@ -41,3 +41,17 @@
   - `closeApiOnWorkerThread()` を worker thread で実行する。
   - PCSX2 API close 完了後、worker join してから `DestroyWindow` / `FreeLibrary` だけを caller thread で行う。
   - これにより PCSX2 API は open/use と同じ worker thread で閉じ、window 所有権の cross-thread 操作は避ける。
+
+## 追記: dump-phase 診断結果
+
+- `fps_gpu_candidate_dump_phase_diag_1` の remote run.log で target dump 全 phase を確認:
+  - `r013:dump-start`
+  - `meta_begin` / `meta_done`
+  - `rdram_begin` / `rdram_done`
+  - `iop_begin` / `iop_done`
+  - `snapshot_begin adapter=1 hasFrame=0`
+  - `snapshot_done`
+  - `r013:capture`
+  - `r013:dump-return`
+- 直後で `run exit: -1073740791`。dump 自体は成功し、異常終了は dump 後の main loop 終了／shutdown 側。
+- 次の診断として `[run:loop-stop-before-draw]`、`[run:loop-stop-after-draw]`、`[run:main-loop-exit]`、`[run:game-join-start/done]`、`[run:debug-shutdown-start/done]`、`[run:pcsx2-shutdown-start/done]`、`[run:unload-texture-start/done]`、`[run:close-window-start/done]` を追加。remote job `fps_gpu_candidate_shutdown_diag_1` 投入済み。

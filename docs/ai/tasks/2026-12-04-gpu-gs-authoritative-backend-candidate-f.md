@@ -1,8 +1,8 @@
 # GPU GS authoritative backend candidate F 実装
 
-**Status**: 進行中（window split target dump 成功; dump-phase 診断 remote 検証中）
+**Status**: 進行中（dump 全 phase 成功; shutdown 位置特定 remote 検証中）
 **Date**: 2026-12-04
-**Next Action**: fps_gpu_candidate_dump_phase_diag_1 で target dump 後の abnormal exit 位置を特定
+**Next Action**: fps_gpu_candidate_shutdown_diag_1 の run shutdown ログで異常終了位置を特定
 
 ## 意図 / 背景
 
@@ -59,6 +59,7 @@
 - GPU worker close split 実行結果: `fps_gpu_candidate_close_split_1` exit 0xC0000409 相当のまま。open/target visual/state は window split と同様に成功。close logs なしのまま dump 後 abnormal exit。dump-phase 診断を追加し `fps_gpu_candidate_dump_phase_diag_1` 投入済み。
 - GPU worker close split: `fps_gpu_candidate_close_split_1` を同じ profile で detached 投入済み。PCSX2 API close を worker thread 側へ移し、window/module cleanup を main join 後に caller thread で行う。
 - worker close split 結果: remote status `done`、`buildExit=0`、`runExit=-1073740791`。open-diag は `api_open_done` / `worker_open_ready_active` まで到達し、target vblank=13700 dump 生成済み。remote dump は前回同じ `scratch\r020_gpu_authoritative_candidate_stage1` を上書き。`meta.txt`: `reason=target-vblank`、host_tick=2262、elapsed_s=37.6844。`frame.png` は RADH vs THOUTHER の実写画面。state-hash at vblank=13700 は control と一致。`worker_close_api_start` / `close_caller_start` は未観測で、異常終了は shutdown 前または dump 中／直後。
+- dump-phase 診断 `fps_gpu_candidate_dump_phase_diag_1`: remote status done、runExit=-1073740791。target dump は `meta_done` → `rdram_done` → `iop_done` → `snapshot_done` → `r013:capture` → `r013:dump-return` まで完了し、直後に exit。異常は dump 後の main loop shutdown 側。
 - window split 結果: PCSX2GS open は `api_open_done` まで到達し、target vblank=13700 で dump 生成済み。remote dump: `\\192.168.2.114\Build\HokutoConvert\scratch\r020_gpu_authoritative_candidate_stage1`。local copy: `scratch/r020_gpu_authoritative_candidate_stage1_split1`。
   - state hash at vblank=13700 is identical to control stage1: ram/ctx/sched/state-parts all match.
   - `meta.txt`: reason=target-vblank, host_tick=2191, loop_tick=2192, elapsed_s=36.5207.
