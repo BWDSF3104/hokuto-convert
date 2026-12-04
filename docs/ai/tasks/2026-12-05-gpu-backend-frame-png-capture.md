@@ -1,6 +1,6 @@
 # GPU backend run で frame.png を取得可能にする単点変更
 
-**Status**: 進行中（GPU readLocal 実装済み、CPU 確認 run 待ち）
+**Status**: 完了
 **Date**: 2026-12-05
 **Next Action**: CPU confirmation run 完了後に frame/meta と state compare を docs へ記録し、target12430 黒の位置づけを known issue / task 結果で峻別
 
