@@ -1,8 +1,8 @@
 # GPU GS authoritative backend candidate F 実装
 
-**Status**: 進行中（control running / candidate初回runner-error・再投入queued）
+**Status**: 進行中（battle-side target23300 candidate/control clean・host窓導出のため candidate target9000/13700 remote投入）
 **Date**: 2026-12-04
-**Next Action**: control terminal 後 candidate stage2 remote の perf log/dump を回収し demo/battle/common host_avg、state compare、frame visual を判定
+**Next Action**: candidate stage2 target9000/13700/23300 の meta host_tick/elapsed から demo/battle/common host_avg を算出し control perf window と比較
 
 ## 意図 / 背景
 
@@ -65,6 +65,7 @@
 - worker unlock 修正 `fps_gpu_candidate_worker_unlock_diag_1`: remote status done、`buildExit=0 runExit=0 exit=0`。adapter shutdown は `adapter_shutdown_start` → `worker_loop_exit` → `worker_close_api_start` → `worker_close_api_done` → `adapter_shutdown_join_done` → `close_caller_done` まで完走。target vblank=13700 dump も成功。local copy: `scratch/r020_gpu_authoritative_candidate_stage1_unlock1`。
 - candidate F stage1 判定: clean pass。`meta.txt` host_tick=2190 elapsed_s=36.4867、host_tick/sec≈60.0。state compare: control と vblank100..13700 `DETERMINISTIC` fields_first_diff 0。main_diag と candidate も common 137 hashes `DETERMINISTIC`。`frame.png` は RADH vs THOUTHER の実写画面。次は main dispatch tree 統合評価へ進む。
 - battle-side perf 拡張 remote 投入（2026-12-04）: remote profiles backup `\\192.168.2.114\Build\relay\profiles.json.bak-20261204-gpu-candidate-f-battle-perf` 作成後、`fps-gpu-authoritative-control-stage2-23300` / `fps-gpu-authoritative-candidate-stage2-23300` を追加し `json_ok` 確認済み。target は stage2 `vblank=23300`、perf 窓は `demo:9000-13700` / `battle:13700-23300` / `common:100-23300` として解析予定。control slug `fps_gpu_authoritative_control_stage2_23300_1` は `buildExit=0` / `state=running`。candidate 初回 slug `fps_gpu_candidate_stage2_23300_1` は `ninja: no work to do.` 後に `runner-error` 失敗。KI-20261204-26 記録。同一 profile で `fps_gpu_candidate_stage2_23300_2` を再投入済み。main dispatch tree への統合は行わない。
+- battle-side target23300 一次結果（2026-12-04）: control `fps_gpu_authoritative_control_stage2_23300_1` は remote `.status` `state=done runExit=0`、meta `vblank=23300 host_tick=9739 elapsed_s=847.135`。candidate 再投入 `fps_gpu_candidate_stage2_23300_2` は `state=done runExit=0`、meta `vblank=23300 host_tick=3496 elapsed_s=58.2514`。state compare: control vs candidate `vblank100..23300` `DETERMINISTIC` `fields_first_diff={}`。control perf report: `demo host_avg=11.4` / `battle host_avg=11.5` / `common host_avg=11.5`。candidate remote perf report は `[perf]` log 0 件で 0 行。candidate dump 10点、frame.png visual 確認（control/candidate とも同一場面、candidate は字幕あり）。candidate の host tick/sec は target23300 overall `3496/58.2514=59.98`。window 単位 host_avg 導出のため backup `profiles.json.bak-20261204-gpu-candidate-f-battle-perf-targets` 作成後 `fps-gpu-authoritative-candidate-stage2-9000` / `13700` を追加し `json_ok`、`fps_gpu_candidate_stage2_9000_1` / `fps_gpu_candidate_stage2_13700_1` を投入済み。
 - window split 結果: PCSX2GS open は `api_open_done` まで到達し、target vblank=13700 で dump 生成済み。remote dump: `\\192.168.2.114\Build\HokutoConvert\scratch\r020_gpu_authoritative_candidate_stage1`。local copy: `scratch/r020_gpu_authoritative_candidate_stage1_split1`。
   - state hash at vblank=13700 is identical to control stage1: ram/ctx/sched/state-parts all match.
   - `meta.txt`: reason=target-vblank, host_tick=2191, loop_tick=2192, elapsed_s=36.5207.
