@@ -1,7 +1,7 @@
 # リモートタスク: review 系統の閉鎖記録とメイン側クラッシュ調査への採取移植
 
-**Status**: 進行中（0x28a1b4 semaphore wait 診断ログを実装。jump-in apply なし）
-**Next Action**: main_sema_diag_build 完了後、PS2X_MAIN_PRIORITY_DIAG / PS2X_MAIN_SEMA_DIAG 付き fullenv diag run で ready queue と sema 4/9/10 signal 欠落を確認
+**Status**: 進行中（main_sema_diag_run 起動。診断ログで semaphore wait を観測中）
+**Next Action**: main_sema_diag_run 完了後、[r010:priority-diag] / [main-sema-diag] / ready_queues / scheduler.txt / gp_watch.txt を解析して signal 欠落箇所を特定
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-review-closeout-mainline-capture.md
