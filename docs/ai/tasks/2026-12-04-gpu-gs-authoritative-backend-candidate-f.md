@@ -1,8 +1,8 @@
 # GPU GS authoritative backend candidate F 実装
 
-**Status**: 進行中（候補 F main 統合 A/B: control build 完了）
+**Status**: 進行中（候補 F main 統合 A/B: control/candidate build 完了、control run 稼働、candidate queued）
 **Date**: 2026-12-04
-**Next Action**: .114 candidate build 投入済み。build/run 終端後に共通 vblank 12430 まで state/host_tick/visual で判定
+**Next Action**: run-only control/candidate wall12430 終端後に state/host_tick/visual 比較
 
 ## 意図 / 背景
 
@@ -69,6 +69,7 @@
 - run-only 軽量ルート検証と battle-side 確定（2026-12-04）: `fps_gpu_candidate_runonly_stage1_1` で `target-vblank vblank=13700 host_tick=2175 elapsed_s=36.2345`・`runExit=0`・dump 10点・terminal close を確認。run-only stage2 candidate: target9000 `1056/17.5846`, target13700 `2224/37.0512`, target23300 `3535/58.9014`。derived host_tick/sec: demo `60.000`, battle `60.000`, common overall `60.016`。state compare: control target23300 vs candidate run-only target23300 `DETERMINISTIC` `vblank100..23300`。runner-error 原因は build exit 直前の job-runner process/status race として KI-20261204-26 に更新。正典: `docs/ai/decisions/2026-12-04-run-only-measurement-route.md`。
 - FPS job 投入保留（2026-12-04 15:02）: ユーザー依頼で `.114` デスクトップに候補 F 構成の目視確認用ランナーが直接起動中。診断・target env なしの通常実行で、relay 外。同じ checkout / binary を使うため、停止指示があるまで `.114` への FPS job 投入を保留する。主線 local run には影響しない。
 - FPS job 投入保留解除（2026-12-04 15:08）: 目視確認は完了し、ランナー停止済み。`.114` への FPS job 投入を通常通り再開可。ただし battle-side host tick/sec 60 維持は run-only で確定済みのため、追加 FPS run は主線 wall 側の必要に応じて run-only で投入する。
+- 候補 F main 統合 A/B build 完了（2026-12-04 16:49）: control `fps_main_f_integration_control_build_1` は `exit:0`、local exe `scratch\build\PS2Recomp_main_f_cpu\ps2xRuntime\ps2EntryRunner.exe` `56792064` bytes @ `16:31:27`。candidate `fps_main_f_integration_candidate_build_1` は detached stdout 末尾 `[143/144] Linking CXX executable ps2xRuntime\ps2EntryRunner.exe`、`build exit: 0 @16:46:03`、local exe `scratch\build\PS2Recomp_main_f_gpu\ps2xRuntime\ps2EntryRunner.exe` `56792064` bytes @ `16:46:01`。candidate PDB remote artifact missing は nonfatal。run-only profile 2系の `runTimeoutMinutes` を 70 分へ更新後、control run `fps_main_f_integration_control_run_1` を投入して remote `running`、candidate run `fps_main_f_integration_candidate_run_1` を投入して remote `queued`。
 - window split 結果: PCSX2GS open は `api_open_done` まで到達し、target vblank=13700 で dump 生成済み。remote dump: `\\192.168.2.114\Build\HokutoConvert\scratch\r020_gpu_authoritative_candidate_stage1`。local copy: `scratch/r020_gpu_authoritative_candidate_stage1_split1`。
   - state hash at vblank=13700 is identical to control stage1: ram/ctx/sched/state-parts all match.
   - `meta.txt`: reason=target-vblank, host_tick=2191, loop_tick=2192, elapsed_s=36.5207.
