@@ -47,6 +47,8 @@
   - `fps-dev-noltcg-ninja-input-stage0-baseline`
   - `fps-dev-noltcg-ninja-input-stage0-scenario`
 - scenario pattern: `3000:START:20|5000:START:20|7000:START:20`
+- Windows cmd の `set PS2X_INPUT_SCENARIO="..."` で env へ付く surrounding quote は parse 時に除去する。
+- resync: `fps_input_stage0_resync_1 -SyncOnly -SyncVendorFps` で fixed parser を remote へ反映済み。`scratch\vendor_fps` robocopy exit1 / 3 files copied。
 - target vblank: `8000`
 - build/run: `.114` relay、`fps-dev-noltcg-ninja` build tree、`-SyncVendorFps`、detached submit。
 
