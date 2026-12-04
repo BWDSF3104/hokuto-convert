@@ -1,7 +1,7 @@
 # リモートタスク: review 系統の閉鎖記録とメイン側クラッシュ調査への採取移植
 
-**Status**: 進行中（0x1e1a70 単点検証は退行、revertビルド完了。次の停止点分類待ち）
-**Next Action**: 0x28a1b4 停止点分類 / GPU candidate F 並行。0x1e1a70 は再投入禁止
+**Status**: 進行中（0x28a1b4 分類完了。jump-in ではなく semaphore wait 系）
+**Next Action**: GPU control terminal待ち。main は SignalSema / pump signal 診断案のユーザー判断後に単点診断。0x1e1a70 再投入禁止
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-review-closeout-mainline-capture.md
