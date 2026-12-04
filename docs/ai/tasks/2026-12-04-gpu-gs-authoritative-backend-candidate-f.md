@@ -1,8 +1,8 @@
 # GPU GS authoritative backend candidate F 実装
 
-**Status**: 進行中（candidate F stage1 clean pass; main integration 非阻害ゲート準備）
+**Status**: 進行中（battle-side perf remote candidate/control 投入済み）
 **Date**: 2026-12-04
-**Next Action**: worker unlock 成功を正典化し、main dispatch tree 統合用の小変更単位 A/B 条件を確定
+**Next Action**: fps_gpu_candidate_stage2_23300_1 と fps_gpu_authoritative_control_stage2_23300_1 の perf log/dump を回収し demo/battle/common host_avg、state compare、frame visual を判定
 
 ## 意図 / 背景
 
@@ -64,6 +64,7 @@
 - adapter shutdown phase 診断 `fps_gpu_candidate_shutdown_phase_diag_2`: remote status done、runExit=-1073740791。`adapter_shutdown_join_joinable` まで到達し、worker thread 側の `worker_loop_exit` まで確認、`worker_close_api_start` 未達。原因候補: worker loop 終了時点で `m_mutex` を保持したまま `clearLock(m_mutex)` へ入り、adapter shutdown join 側で deadlock/異常終了。
 - worker unlock 修正 `fps_gpu_candidate_worker_unlock_diag_1`: remote status done、`buildExit=0 runExit=0 exit=0`。adapter shutdown は `adapter_shutdown_start` → `worker_loop_exit` → `worker_close_api_start` → `worker_close_api_done` → `adapter_shutdown_join_done` → `close_caller_done` まで完走。target vblank=13700 dump も成功。local copy: `scratch/r020_gpu_authoritative_candidate_stage1_unlock1`。
 - candidate F stage1 判定: clean pass。`meta.txt` host_tick=2190 elapsed_s=36.4867、host_tick/sec≈60.0。state compare: control と vblank100..13700 `DETERMINISTIC` fields_first_diff 0。main_diag と candidate も common 137 hashes `DETERMINISTIC`。`frame.png` は RADH vs THOUTHER の実写画面。次は main dispatch tree 統合評価へ進む。
+- battle-side perf 拡張 remote 投入（2026-12-04）: remote profiles backup `\\192.168.2.114\Build\relay\profiles.json.bak-20261204-gpu-candidate-f-battle-perf` 作成後、`fps-gpu-authoritative-control-stage2-23300` / `fps-gpu-authoritative-candidate-stage2-23300` を追加し `json_ok` 確認済み。target は stage2 `vblank=23300`、perf 窓は `demo:9000-13700` / `battle:13700-23300` / `common:100-23300` として解析予定。candidate slug `fps_gpu_candidate_stage2_23300_1`、control slug `fps_gpu_authoritative_control_stage2_23300_1` を detached 投入済み。main dispatch tree への統合は行わない。
 - window split 結果: PCSX2GS open は `api_open_done` まで到達し、target vblank=13700 で dump 生成済み。remote dump: `\\192.168.2.114\Build\HokutoConvert\scratch\r020_gpu_authoritative_candidate_stage1`。local copy: `scratch/r020_gpu_authoritative_candidate_stage1_split1`。
   - state hash at vblank=13700 is identical to control stage1: ram/ctx/sched/state-parts all match.
   - `meta.txt`: reason=target-vblank, host_tick=2191, loop_tick=2192, elapsed_s=36.5207.
