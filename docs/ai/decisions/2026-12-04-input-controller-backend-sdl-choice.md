@@ -1,7 +1,7 @@
 # 入力線: DS4 / DualSense / DualSense Edge host backend 実装方針（.114 vendor_fps）
 
 **Date**: 2026-12-04  
-**Status**: 実装投入済み・remote run 待機  
+**Status**: remote build 失敗原因を scratch 側で修正済み・再投入待機  
 **Scope**: `scratch/vendor_fps/PS2Recomp` のみ。main 線 `scratch/vendor/PS2Recomp` へは反映しない。
 
 ## 選定
@@ -74,4 +74,16 @@
   - `fps_input_stage0_scenario_1`: `waiting-gate`
 - insurance wakeup: `wku_240c5fbfa001KUXIw42qQPKk0U`, due `2026-12-04T12:17:26.642Z`。
 - `.104` 実機コントローラテストは技術的には `.104` 手順で実施可能だが、現段階では recommended ではない。理由は SDL HID backend remote build による `source=hid` / `controllers` 確認、および合成 Stage0 の input consumer 確認が未完了のため。
+
+## 2026-12-04 21:45 JST 時点
+
+- `fps_input_stage0_baseline_1` / `fps_input_stage0_scenario_1` は remote build 失敗で終了した。
+  - remote `.status`: `state=failed`, `exit=1`, `detail=build-failed`
+  - local terminal mirror: `buildExit=1`, `runExit=1`, `exit=1`
+- remote `build.log` の失敗点は `ps2_hid_pad_backend.cpp` の C2065。
+  - `SDL_CONTROLLER_BUTTON_LEFTTRIGGER`
+  - `SDL_CONTROLLER_BUTTON_RIGHTTRIGGER`
+- remote build で FetchContent された SDL2 は `release-2.32.4`。SDL2 の standard game controller mapping では L2 / R2 は axis `SDL_CONTROLLER_AXIS_TRIGGERLEFT` / `SDL_CONTROLLER_AXIS_TRIGGERRIGHT` として扱うため、backend 側を axis 参照へ修正した。
+- 修正箇所: `scratch/vendor_fps/PS2Recomp/ps2xRuntime/src/lib/ps2_hid_pad_backend.cpp` のみ。main 線 `scratch/vendor/PS2Recomp` には触れていない。
+- 再投入予定: まず `fps_input_stage0_baseline_2` で SDL link / runner build 確認、必要なら `fps_input_stage0_scenario_2` で合成入力 consumer を確認する。
 

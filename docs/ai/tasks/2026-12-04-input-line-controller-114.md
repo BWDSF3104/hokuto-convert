@@ -1,8 +1,8 @@
 # 入力線：.114 でコントローラ対応に着手
 
-**Status**: 進行中（Stage0 remote queued、main側解析は初期静的解析までcommit済み）
+**Status**: 進行中（SDL2 axis修正後のStage0 remote再投入）
 **Date**: 2026-12-04
-**Next Action**: wku_240c5fbfa001KUXIw42qQPKk0U 2026-12-04T12:17:26.642Z で fps_input_stage0_baseline_1 / fps_input_stage0_scenario_1 の encoder gate解除と完了を確認。実機HIDテストは .104 側手順をStage0 synthetic受領後に判断。
+**Next Action**: fps_input_stage0_baseline_2 の remote build/run 完了を確認。成功後に fps_input_stage0_scenario_2 を投入して [padread] source=scenario と [input-diag:pad2_read] consumer を確認。保険wakeup wku_241c4ae28001fON3z3VCdkavFN 2026-12-04T17:25:38.400Z。
 
 ## 意図 / 背景
 
@@ -35,6 +35,13 @@
   - `fps_input_stage0_baseline_1`: `state=queued`, `blockedBy=encoder`, `detail=waiting-gate`。失敗ではない。
   - `fps_input_stage0_scenario_1`: submit 済み、status 確認待ち。
 - insurance wakeup: 60 分後。remote gate queue を待って完了確認する。
+- 2026-12-04 21:33 JST: `fps_input_stage0_baseline_1` / `fps_input_stage0_scenario_1` は remote build 失敗で終了した。
+  - remote `.status`: `state=failed`, `exit=1`, `detail=build-failed`。
+  - local mirror: `state=failed`, `buildExit=1`, `runExit=1`, `exit=1`。
+  - remote `build.log`: SDL2 `release-2.32.4` の `ps2_hid_pad_backend.cpp` で `SDL_CONTROLLER_BUTTON_LEFTTRIGGER` / `SDL_CONTROLLER_BUTTON_RIGHTTRIGGER` が C2065。
+  - 原因: SDL2 standard controller mapping で L2 / R2 は button enum ではなく `SDL_CONTROLLER_AXIS_TRIGGERLEFT` / `SDL_CONTROLLER_AXIS_TRIGGERRIGHT` として扱う。
+- 修正: `scratch/vendor_fps/PS2Recomp/ps2xRuntime/src/lib/ps2_hid_pad_backend.cpp` の L2 / R2 取得を axis enum 基準へ変更。main 線 `scratch/vendor/PS2Recomp` は未変更。
+- known-issue: `docs/ai/known-issues/KI-20261204-28-input-sdl2-2-32-4-trigger-button-enum.md`。
 
 ## Verification
 
