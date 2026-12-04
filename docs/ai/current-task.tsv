@@ -12,3 +12,4 @@ docs/ai/tasks/2026-11-30-ps2recomp-dispatch-additional-investigation.md	進行�
 docs/ai/tasks/2026-12-02-review-closeout-mainline-capture.md	進行中（通信処理本体の完了条件解析）	0x123790はcleanup/freeとして静的確定。次はrequest table status/handler、pump-body consume/produce、thread2 WaitSema id4復帰後の0x298890/0x2988d0系統を解析。run/diag変更は単点変更案としてユーザー判断待ち。
 docs/ai/tasks/2026-12-04-crash-auto-input-scenario.md	進行中（Stage 0〜3 設計作成済み、run未実施）	main jump-in 検証 run 終端後に Stage 0 入力受領確認用短時間 run 手順を実施
 docs/ai/tasks/2026-12-04-input-line-controller-114.md	進行中（SDL axis lambda修正後のStage0 remote再投入）	fps_input_stage0_baseline_3 の remote build/run 完了を確認。成功後に fps_input_stage0_scenario_2 を投入して [padread] source=scenario と [input-diag:pad2_read] consumer を確認。保険wakeup wku_241ca36db001CS9UOxqRuRl0W1 2026-12-04T17:31:41.076Z。
+docs/ai/tasks/2026-12-05-status-after-restart.md	進行中	再起動後の記録を作成し、current-task.tsv の next_action 通りに input Stage0 build-failed 原因特定と再投入後の確認を継続する。
