@@ -1,6 +1,6 @@
 # 再起動後の状況整理と作業再開
 
-**Status**: 進行中
+**Status**: 完了
 **Date**: 2026-12-05
 **Next Action**: 再起動後の記録を作成し、current-task.tsv の next_action 通りに input Stage0 build-failed 原因特定と再投入後の確認を継続する。
 
