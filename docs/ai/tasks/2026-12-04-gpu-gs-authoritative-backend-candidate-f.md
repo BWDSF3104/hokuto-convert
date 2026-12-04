@@ -1,8 +1,8 @@
 # GPU GS authoritative backend candidate F 実装
 
-**Status**: 進行中（control stage1 target-vblank 13700 完了。candidate stage1 remote run投入済み）
+**Status**: 進行中（candidate stage1 は open/fallback 前にフリーズ。timeout 待ち）
 **Date**: 2026-12-04
-**Next Action**: candidate remote log/status確認: pcsx2gs-open/fallback, state compare, frame, queue/perf gate
+**Next Action**: timeout terminal 確認 → interactive direct run で relay/window 環境か PCSX2GS open/DLL 連携かを分離
 
 ## 意図 / 背景
 
