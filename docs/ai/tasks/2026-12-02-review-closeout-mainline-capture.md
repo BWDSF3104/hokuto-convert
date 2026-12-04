@@ -1,7 +1,7 @@
 # リモートタスク: review 系統の閉鎖記録とメイン側クラッシュ調査への採取移植
 
-**Status**: 進行中（通信完了条件静的解析・bound client 0x3873C0 と request pump DMA handshake）
-**Next Action**: bound client 0x3873C0 / server data 0x1F10200 / request pump sceSifSetDma+sceSifDmaStat / status helper PollSema 完了条件を記録済み。次は RPC queue consume entry 0x35 の producer、request pump DMA handshake と status helper semaphore 完了接続、gp-0x78DC set 経路、sid 0x1010101 の host RPC bridge server registration を静的に確定する
+**Status**: 進行中（通信完了条件静的解析・RPC queue producer と request table producer 分離）
+**Next Action**: RPC queue consume entry 0x35 / command 0x18 producer sub_0029BE20、gate sub_0027EDC0、request table producer sub_0029C340→sub_0029C4C0 を記録済み。次は request pump DMA handshake と status helper PollSema 完了接続、sid 0x1010101 の host RPC bridge server registration、gp-0x78DC set 経路を静的に確定する
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-review-closeout-mainline-capture.md
@@ -373,3 +373,37 @@ review 側 runtime コピーに実装済みの採取一式（R013）を、メイ
 - これにより current wall では RPC queue consume path が command `0x18` を RPC tail へ渡す状態にある。request table 側の `0x11` DMA entries と RPC queue consume `0x18` / `0x0D` は、current dump 上では同じ index・同じ entry としては対応しない。request pump と RPC queue pump は bound client `0x3873C0` を共通利用するが、entry layout の producer 経路は別系統として扱うべき。
 - `gp-0x78DC` は generated direct writer が `0x29DBF4` の clear (`sw $zero, -0x78DC($gp)`) 1 箇所のみで、set 経路は未確定。active path の handshake semas `gp-0x7D9C` / `gp-0x7D7C` も、init で `CreateSema` され dump では id `0xB` / `0x8` だが、runtime でどちらが signal されうるかは静的に未確定。
 - 次の静的解析: sid `0x1010101` の host RPC bridge server registration (`function != 0`)、RPC queue consume entry `0x35` の producer、request pump DMA handshake と status helper `PollSema` 完了条件の接続、`gp-0x78DC` set 経路を特定する。
+
+## その30 RPC queue producer 静的解析（2026-12-05 05:03 JST・consume entry 0x35 / command 0x18）
+
+- RPC queue consume entry idx `0x35` command `0x18` の producer は `sub_0029BE20_0x29be20` と確定した。`sub_0029BE20` は:
+  - `0x3652B0 + gp-0x78E0 * 124` の `offset0` に `0x18` を書く。
+  - 同じ entry の `offset0x74` / `offset0x78` を 0 にして応答待ち状態にする。
+  - `func_1027D0` = `ReferSemaStatus(gp-0x7DA0)` を読み、signal sema の count が max より小さいときだけ producer を進める。
+  - `0x3652B4 + idx*124` こと `offset4` に `2` を書く。
+  - `0x3652B8 + idx*124` こと `offset8` に `gp-0x78EC` の旧 seq を書く。
+  - `gp-0x78EC` を modulo `0x8000`、`gp-0x78E0` を modulo 64 で進め、`SignalSema(gp-0x7DA0)` する。
+- dump 値はこの producer と整合する:
+  - consume idx `0x35` entry `0x366C5C`: `offset0=0x18`, `offset4=2`, `offset8=0xB5`
+  - `gp-0x78EC=0xB6` は producer 後の seq。
+  - `gp-0x78E0=0x36` は producer 後の produce index。
+  - produce slot idx `0x36` の `offset0=0x0D`, `offset4=1`, `offset8=0x76` は別 producer 系統の古い残存値であり、この producer による現在の書き込みではない。
+- `sub_0029BE20` の直接 caller には `sub_0027EDC0_0x27edc0` がある。`sub_0027EDC0` は:
+  - `gp-0x7ACC != 0` なら、
+  - `gp-0x7ABC != 0xFF` なら、
+  - `sub_0029BE20` を呼び、
+  - 呼び出し後に `gp-0x7AC0 = 0` へクリアする。
+  - `gp-0x7ABC == 0xFF` のとき producer を呼ばず `gp-0x7AC0` をクリアする。
+- wall dump の gate:
+  - `gp-0x7ACC @0x2FC5A4 = 1`
+  - `gp-0x7ABC @0x2FC5B4 = 4`
+  - `gp-0x7AC0 @0x2FC5B0 = 0`
+  - つまり command `0x18` producer は gate を通過できる状態、かつ `gp-0x7AC0` は producer 後の clear 状態と整合する。
+- request table producer 系統は別にある。`sub_0029C340_0x29c340` は status index `< 0x25` を受理し、`0x3645CF + statusIndex * 36` などの status table 値を見て、`sub_0029C4C0_0x29c4c0` 経由で request entry を生成する。`sub_0029C4C0` は request entry `offset0` に `0x11` を書き、status table 由来の値を `offset10/14/18/1C/20/24/28/2C/30/34` などに展開する。その後の request pump が status `0x11` を DMA として処理し、bound client `0x3873C0` へ RPC tail を渡す。
+- 現在分離できた系統:
+  - status data 系統: `sub_0029D9B0` が `0x364520`, `gp-0x78CC`, `0x364490`, `0x364540`, `0x3645D0` を扱い、`PollSema(gp-0x7D8C)` / `PollSema(gp-0x7D84)` で完了 semaphore を確認する。
+  - request table 系統: status table から request entry `0x11` を生成し、request pump が `sceSifSetDma` / `sceSifDmaStat` handshake を行い、bound client `0x3873C0` へ RPC する。
+  - RPC queue 系統: `sub_0029BE20` 系が consume entry command `0x18` を queue へ投入し、`sub_0029DAF0` consume path が bound client `0x3873C0` へ RPC する。
+- 未確定は次の 2 点に絞れた:
+  - request pump の DMA handshake 完了が `gp-0x7D84` / `gp-0x7D88` pair を介して status helper の `PollSema(gp-0x7D84)` 条件にどう接続するか、host `sceSifDmaStat` が guest 側の負値待ちを終了させる条件になっているか。
+  - sid `0x1010101` の host IOP RPC bridge 側に `function != 0` の server registration があるか。dummy server data `0x1F10200` は存在するが `func = 0` なので、RPC handler が実際に呼ばれたかは bridge 内部状態を見ない限り確定できない。
