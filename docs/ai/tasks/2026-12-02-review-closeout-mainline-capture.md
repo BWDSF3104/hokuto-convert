@@ -1,7 +1,7 @@
 # リモートタスク: review 系統の閉鎖記録とメイン側クラッシュ調査への採取移植
 
-**Status**: 進行中（main RPC target diag run 完了。state compare DETERMINISTIC、RPC target log cap飽和、次診断候補記録済み）
-**Next Action**: ユーザー判断: target 別 cap と semaphore owner 観測の次診断案を承認するか
+**Status**: 進行中（main FPSログ軽量完了。GPU target12430 exit clean、state compare DETERMINISTIC、host tick/sec 59.875）
+**Next Action**: 軽量後の main scratch で承認済み semaphore/RPC 診断（target 別 cap 等）を実装・run
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-review-closeout-mainline-capture.md
