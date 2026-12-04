@@ -1,8 +1,8 @@
 # GPU GS authoritative backend candidate F 実装
 
-**Status**: 進行中（candidate stage1 remote timeout exit124。adapter open/fallback 未観測、dump 未生成）
+**Status**: 進行中（candidate stage1 timeout; PCSX2GS open-diag 追加済み remote 検証待ち）
 **Date**: 2026-12-04
-**Next Action**: interactive direct probe で relay/window 実行環境と PCSX2GS open/DLL 連携を分離
+**Next Action**: PCSX2GS open-diag を追加した candidate runner で remote 再検証
 
 ## 意図 / 背景
 
