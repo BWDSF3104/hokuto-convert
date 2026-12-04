@@ -1,7 +1,7 @@
 # リモートタスク: review 系統の閉鎖記録とメイン側クラッシュ調査への採取移植
 
-**Status**: 進行中（0x1e1a70 build exit:0、fullenv run稼働中）
-**Next Action**: apply_1e1a70_fullenv_run終端 → 前進/後退判定 → GPU candidate Fと並行継続
+**Status**: 進行中（0x1e1a70 単点検証は退行、revertビルド完了。次の停止点分類待ち）
+**Next Action**: 0x28a1b4 停止点分類 / GPU candidate F 並行。0x1e1a70 は再投入禁止
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-review-closeout-mainline-capture.md
