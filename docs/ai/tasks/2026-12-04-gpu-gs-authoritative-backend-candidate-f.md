@@ -1,8 +1,8 @@
 # GPU GS authoritative backend candidate F 実装
 
-**Status**: 進行中（候補 F main 統合 A/B: control/candidate build 完了、control run 稼働、candidate queued）
+**Status**: 進行中（候補 F main 統合 A/B: runs/state compare/visual evidence 完了。visual black ため clean pass 未達、採否判断待ち）
 **Date**: 2026-12-04
-**Next Action**: run-only control/candidate wall12430 終端後に state/host_tick/visual 比較
+**Next Action**: ユーザー判断: 候補 F main 統合を採用するか、visual/readback 確認のための次実験を承認するか
 
 ## 意図 / 背景
 
@@ -76,6 +76,15 @@
   - `frame.png` は RADH vs THOUTHER の実写画面。ただし CPU host frame snapshot 抑制中のため `meta frame=0`。
   - run exit は target dump 後に `0xC0000409` 相当 `-1073740791` で abnormal。候補としては状態・visual evidence は得られたが clean exit 未達。
   - 原因候補: PCSX2GS API open/use が worker thread なのに adapter shutdown の `m_api->close()` を main/caller thread で呼んでいた。D3D device thread affinity 衝突。
+
+## 候補 F main 統合 A/B 結果（2026-12-04）
+
+- control `fps_main_f_integration_control_run_1` / candidate `fps_main_f_integration_candidate_run_1` は remote `.status` ともに `state=done`, `runExit=0`, `exit=0`, `buildExit=0`。
+- state compare: `scratch\fps_main_f_integration_control_run_1.log` vs `scratch\fps_main_f_integration_candidate_run_1.log` は `vblank100..12400` `DETERMINISTIC`, `fields_first_diff={}`。詳細は `docs/ai/decisions/2026-12-04-candidate-f-main-integration-ab-result.md`。
+- meta: control `host_tick=4859`, `elapsed_s=608.757`, `frame=1`; candidate `host_tick=1779`, `elapsed_s=29.6368`, `frame=0`。candidate host_tick/sec は約 `60.026724`、control 比約 `7.520413`。
+- visual: control frame.png `329790` bytes で実写、candidate frame.png `2328` bytes で黒扱い。candidate final visual gate は未達。
+- readback: 両 log に `[gpu-readback-summary]` / `[gpu-local-to-host-summary]` 0 件。authority の signal/finish/label/tother は 0。
+- 判定: state compare・clean exit・host_tick は合格寄りだが、candidate final visual が黒のため main 統合 clean pass ではない。採用/不採用はユーザー判断待ち。
 
 ## 完了時 Memory Bank 操作
 

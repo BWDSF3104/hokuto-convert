@@ -44,6 +44,13 @@
   - common `100-23300`: overall `3535/58.9014=60.016`
 - state compare: control target23300 vs candidate run-only target23300 は `vblank100..23300` `DETERMINISTIC`, `fields_first_diff={}`。
 
+## target13700 再確認 run（2026-12-04）
+
+- `fps_gpu_candidate_runonly_stage2_13700_2` / profile `fps-gpu-candidate-run-only-stage2-13700` は remote `.status` `state=done`, `buildExit=0`, `runExit=0`, `exit=0`, updated `2026-12-04T14:38:20.6168037+09:00`。
+- remote `run.log` 末尾: `[r013:capture] reason=target-vblank vblank=13700 elapsed_s=37.0512 dir=scratch\r020_gpu_candidate_runonly_stage2_13700`, `[r013:dump-return]`, `[2026-12-04 14:38:20] run exit: 0`。
+- meta: `vblank=13700 host_tick=2224 loop_tick=2225 elapsed_s=37.0512 dma/gif=7435 frame=0`。
+- 既存 target13700 計測値と同一で、run-only 軽量ルートの再現確認として採用。通知 `fps_gpu_candidate_runonly_stage2_13700_2_run` の ack は `already-recorded`。
+
 ## 運用ルール
 
 - stage2 以降の perf 計測 run は原則 `fps-gpu-candidate-run-only-*` / `fps-gpu-control-run-only-*` を使う。
