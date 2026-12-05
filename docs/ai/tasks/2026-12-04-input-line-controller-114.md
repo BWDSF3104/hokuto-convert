@@ -1,8 +1,8 @@
 # 入力線：.114 でコントローラ対応に着手
 
-**Status**: 進行中（pad_init 観測 run 完了・target-vblank 12430 まで libpad/padman 初期化未開始を確認・延長指示なし）
+**Status**: 進行中（入力線 GPU authoritative 切替済み・切替後最初 run fps_input_stage0_gpu_12430_1 実行中・CPU との state 比較待ち）
 **Date**: 2026-12-04
-**Next Action**: 観測単点案2件とも完了（target-vblank 12430 時点で初期化未開始を確認・指示によりこれ以上の延長はしない）。残は実機コントローラ実機テスト（.104 帰宅後）と host HID backend の実機検証。ユーザー指示待ち。
+**Next Action**: GPU run 完了後、CPU baseline_12430_1 との state-hash 共通範囲（vblank 100..12400）比較を必ず実施して結果を本ファイルへ記録する。不一致なら CPU へ戻して記録。のち実機コントローラ実機テスト（.104 帰宅後）。
 
 ## 意図 / 背景
 
@@ -70,6 +70,14 @@
   - 整合確認: vblank=8000 state-hash `ram=0x907cc4b09490ad21`（ctx/sched も含む）が padinit run と完全一致 → 決定論的・観測点は guest state を変えていない。vblank=12400 は `ram=0x4d2b7a0dddabf00b`（新規記録・比較先行なし）。heap-callback-summary も前回と同一（heapEnd=0x1fcb180・allocFailCount=0・guard=off）。
   - **確定事項**: target-vblank 12430 時点でも libpad/padman 初期化は未開始（module 未ロード・scePadInit 未呼び出し・port/socket/read とも 0）。指示どおりここまでを確定事項として記録し、**さらなる target-vblank 延長は行わない**。
   - 残: 実機コントローラ実機テスト（`.104` 帰宅後）と host HID backend の実機検証は本タスクの元意図の残項目として維持。ユーザー指示待ち。
+- 2026-12-05 12:40 JST: ユーザー指示により入力線 run を **GPU authoritative へ切替**（次回以降）。
+  - profile 切替: `fps-dev-noltcg-ninja-input-stage0-baseline` / `-scenario` / `-baseline-12430` の runCommand env に既存 GPU profile の確立パターン（同一 build tree `PS2Recomp_fps_dev_noltcg_ninja`）として `PS2X_GPU_READBACK_DIAG=1`・`PS2X_GS_BACKEND=pcsx2`・`PS2X_GS_AUTHORITATIVE=1`・`PS2X_PCSX2GS_DLL=scratch\build\pcsx2gs\Release\pcsx2gs.dll`・`PS2X_PCSX2GS_RESOURCES=scratch\vendor_fps\PS2Recomp\ps2xRuntime\third_party\pcsx2gs_ref\pcsx2-gs\resources`・`PS2X_PCSX2GS_CACHE=scratch\pcsx2gs_cache`・`PS2X_PCSX2GS_SCALE=1`・`PS2X_PCSX2GS_VSYNC=0` を追加。バックアップ: `profiles.json.bak-20261205-input-gpu-switch`。スクリプト: `docs/ai/tmp/switch_input_profiles_gpu.py`。
+  - 前提確認: vendor_fps に pcsx2gs backend 対応あり（`gs_pcsx2_backend.cpp` 等）・DLL は .114 に存在・resources は local に存在・GPU profile と同一 buildDir/configureCommand（exe 共通）。
+  - `baseline_12430_1`（CPU）は切替時点で既に完了済み（12:35:56・exit 0）→ 指示「実行中 run には適用しない」は自然充足（影響なし・CPU 完了 run として記録済み）。
+  - 切替後最初の run: `fps_input_stage0_gpu_12430_1`（profile `-baseline-12430`・target 12430・dump dir は CPU run と同一 `scratch\r029_input_stage0_baseline_12430`・CPU run.log は local 回収済み）を 12:40:04 に detached 投入。GPU backend 稼働確認済み（run log に `gpu-authority-summary` / `gpu-raw-tap-summary` 行）。
+  - **比較プロトコル（ユーザー指示）**: 切替後最初の run は従来の CPU run（`fps_input_stage0_baseline_12430_1`）との state-hash 共通範囲（vblank 100..12400）比較を必ず実施し、結果を本ファイルへ記録する。不一致の場合は CPU へ戻しその旨を記録する。先行例: main_f_integration の CPU vs GPU 12430 は vblank100..12400 `DETERMINISTIC`（GPU 41.5s vs CPU 833s）。
+  - 投入方式の訂正（ユーザー指示・違反確認）: `-Detached` ランチャーを bash 直呼びすると親プロセス残留でターンが最大120秒ブロックされる（本セッションで2回発生）。今後は bash 呼び出しが即座に返る方式（Start-Process ラッパー / background_process start）で投入し、回収は .status / milestone / bg-build-notify / wakeup のみで行う。巨大な増加中ログ（detached stdout）の blocking 読み取りも禁止。
+  - 状態: GPU run 実行中（12:42 時点で vblank≈2900・pace ≈38/s・ETA ≈12:47・timeout 15分）。state 比較は完了後に記録（未）。
 
 ## Verification
 
