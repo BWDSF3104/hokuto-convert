@@ -1,7 +1,7 @@
 # R010 heap 確保失敗: ゲスト dlmalloc のスタブ化と移植側 heap 上限
 
 **Date**: 2026-11-27
-**Status**: 原因確定・修正案提示（実装未着手）
+**Status**: 案B 正式採用済み（2026-12-05・§17）。原因確定・実装済み（mainline 定数は §17 正典）
 **Related**: `docs/ai/tasks/2026-11-27-r010-heap-dlmalloc-ghidra.md`, `docs/ai/known-issues/KI-20261126-14-port-heap-limit-0x1f00000-below-game-demand.md`, `docs/ai/known-issues/KI-20261127-15-guest-dlmalloc-replaced-by-host-stubs.md`, `docs/ai/reference/guest-heap-allocator-layout.md`
 
 ## 1. ヒープ初期化から失敗までの確保経路
@@ -384,3 +384,37 @@ sub_00123020:0x1231d4 → sub_001CEC50
 - run40: `max_tick=9240`、`target_candidates=1`、`dl_returns=1`、`callback_reserves=2`、`alloc_fails=0`、`heap_guards=0`。
 - 両 run で heap 終端最大は `0x1fcb180`、callback reserve 後の top 最小は `0x1fd8000`。callback top から見た heap 終端までの余裕は `0x1fd8000 - 0x1fcb180 = 0xce80`。hard limit `0x2000000` から見た heap 終端までの余裕は `0x2000000 - 0x1fcb180 = 0x34e80`。
 - したがって Phase 06 / GGPO 用の追加確保を boot 初期窓だけで判断するなら、最低限 `0xce80` 以上の追加確保が callback top と競合するか、`0x34e80` 以内で hard limit に収まるかを観測する必要がある。追加 callback reserve が発生する場合は callback top がさらに下がるため、`[callback-stack:reserve]` の `newTop` 最小値を同時に記録する。
+
+## 17. 案B の正式採用（2026-12-05）
+
+**決定**: リモートタスク `docs/ai/tasks/2026-12-05-hokuto-comm-analysis-handover.md` 実施内容5（ユーザー判断済み）により、**ヒープ案B を正式採用**として確定する。
+
+### 採用内容（G1 恒久定数・数値は変更しない）
+
+正典の単一算出元は本ファイルであり、AGENTS.md §「G1 恒久定数」が指す値は以下（変更禁止）:
+
+| 定数 | 値 | 位置 |
+|---|---|---|
+| `kGuestHeapHardLimit` | `0x02000000` | `scratch/vendor/PS2Recomp/ps2xRuntime/src/lib/ps2_runtime.cpp:95` |
+| `kAsyncCallbackStackFloorLimit` | `0x01F00000` | `scratch/vendor/PS2Recomp/ps2xRuntime/src/lib/ps2_runtime.cpp:96` |
+| `kDefaultGuestHeapEnd` | `0x02000000` | `scratch/vendor/PS2Recomp/ps2xRuntime/src/lib/Kernel/Syscalls/System.cpp:575,615` |
+
+旧値 `0x01F00000` の heap 終端記述（§4 の移植側現状態行など）は superseded 済み。技術根拠は `docs/ai/reference/guest-heap-allocator-layout.md`。
+
+### 採用範囲
+
+- **案B 単独**: heap 上限 `0x2000000` + callback stack floor `0x1F00000` 分離（`kAsyncCallbackStackFloorLimit`）。heap limit と callback floor の分離は必須（§10 判定・§13: limit だけ上げると exclusion が無効化される）。
+- **案A（guest dlmalloc スタブ解除）は不採用**: run37 単独は `EndOfHeap` 上限 `0x1F00000` で阻止され失敗、run38 併用は guest `sbrk` 終端 `0x2010000` が RAM 上限 `0x2000000` を超過して失敗（§11・§12）。PS2 相当のゲスト allocator 経路復旧が必要になった時点で別途検証。
+- **案C（guest コード側での失敗伝播遮断）は不採用**: 生成済み guest コード変更であり現行禁止事項に反する（§7）。
+- `allocateGuestBlockLocked` の callback top guard は環境変数制御（現行恒久 env は `PS2X_GUEST_HEAP_GUARD=0` = guard off・run log `guard=off` で確認）。「診断専用か常時安全装置か」の明示（§13 保留項）は本決定では解決せず未決のまま。
+
+### 根拠（実測）
+
+- 案B 単独の成功: run36 / run40 / run42（§10・§14・§16）— `0x1700040` 要求が `0x8cb140` を返し、`[r010:alloc-fail]` 0 件、`[r010:heap-guard]` 0 件、`[r010:mgr-create]` 到達。heap 終端 `0x1fcb180`・hard limit までの余裕 `0x34e80`・callback reserve 後 top `0x1fd8000` までの余裕 `0xce80`。
+- mainline 定数はすでに採用値（`0x02000000` / `0x01F00000` / `0x02000000`）で稼働済み（AGENTS.md 必須住所表）。本決定は「採用候補」を「正式採用」へ格上げする記録であり、コード変更を伴わない。
+- 最新の heap-callback-summary 実測（2026-12-05・`fps_input_stage0_padinit_1` run・target-vblank 8000・`scratch/relay_artifacts/fps_input_stage0_padinit_1/run.log` 末尾）: `heapBase=0x39b100 heapEnd=0x1fcb180 heapLimit=0x2000000 maxAllocEnd=0x1fcb180 callbackFloor=0x1f00000 callbackTop=0x1fd8000 minCallbackTop=0x1fd8000 minGap=0x10e80 worstGap=0xce80 blocks=3 allocCount=3 allocFailCount=0 guardHits=0 guard=off` — run36/40/42 と同一の余裕値を維持。
+
+### 残課題（本決定のスコープ外）
+
+- diag104 以降の heap-callback-summary 最終 margin の恒久観測表への転記は `docs/ai/tasks/2026-11-27-r010-heap-dlmalloc-ghidra.md` の残項目として維持。
+- Phase 06 / GGPO / 状態保存の追加確保量と guard の常時有効化判断（§13・§15）は未確認のまま。

@@ -1,8 +1,8 @@
 # 入力線：.114 でコントローラ対応に着手
 
-**Status**: 進行中（baseline/scenario remote run完了・guest consumer未確認）
+**Status**: 進行中（pad_init 観測 run 完了・target-vblank 8000 で libpad/padman 初期化未開始を確認）
 **Date**: 2026-12-04
-**Next Action**: scenario_4はexit0だがpad/scenario log 0件、baseline/scenario sanitized state compareはvblank100..8000でDETERMINISTIC。次はpad2 socket open/libpad初期化追跡またはtarget-vblank 12430延長の単点変更案をdocsへ整理しユーザー判断を仰ぐ。
+**Next Action**: pad2 socket open / libpad 初期化追跡は完了（全観測点 0 件）。残る単点変更案は target-vblank 12430 延長のみでリモートタスク 2026-12-05 の範囲外。ユーザー判断待ち。
 
 ## 意図 / 背景
 
@@ -56,6 +56,13 @@
   - 生ログ比較では baseline の `[r011:state-parts] vblank=8000` 混線 artifact で `parts_ram` first diff が出た。known-issue: `docs/ai/known-issues/KI-20261205-30-r011-state-parts-log-truncated-by-dump-phase.md`。
   - sanitized copy 比較では `vblank=100..8000` の 80 sample で全 field 一致、`verdict=DETERMINISTIC`。
 - 判断: Stage0 target-vblank 8000 では baseline / scenario の guest state 差も pad/scenario consumer 痕跡も出ない。次の単点変更案は pad2 socket open / libpad 初期化追跡または target-vblank 12430 延長。実装判断待ち。
+- 2026-12-05 11:52 JST: リモートタスク `docs/ai/tasks/2026-12-05-hokuto-comm-analysis-handover.md` 実施内容4（ユーザー判断済み単点案）として pad2 socket open / libpad 初期化追跡を実施。
+  - 観測点追加: `scratch/vendor_fps/PS2Recomp/ps2xRuntime/src/lib/Kernel/Stubs/Pad.cpp` の `scePadInit` / `scePadInit2` に `[input-diag:pad_init]` / `[input-diag:pad_init2]`（slot counter `g_padInitLogRemaining=8`、`PS2X_INPUT_DIAG` ゲート・既存 `pad_port_open`/`pad2_socket_open` 観測点と同じ style）。既存観測点（`pad_port_open` Pad.cpp:658 / `pad2_socket_open` :900 / `pad2_read` :977 / IOP `padman`/`xpadman` module load iop_module_manager.cpp:24）は Stage 0 時点から存在し、前回のスキャン用語（`Pad2` 大文字等）で取りこぼしていたため、今回すべて再スキャンした。
+  - remote 投入: `fps_input_stage0_padinit_1` / profile `fps-dev-noltcg-ninja-input-stage0-baseline` / `-SyncVendorFps -Detached`。build `exit:0`・2分15秒・ログ先頭側で `[1/4] Building CXX object ... Pad.cpp.obj` を確認（観測点変更がビルドに反映済み）。run `exit:0`・`reason=target-vblank vblank=8000 elapsed_s=181.857`・`Game thread returned. PC=0x297d98 RA=0x293bd8`・dump dir `scratch\r029_input_stage0_baseline_8000`（remote）。ntfy `.114 input stage0 pad_init run 開始` Priority3 送信済み。
+  - 結果集計（`scratch/relay_artifacts/fps_input_stage0_padinit_1/run.log` 941,113 bytes @ 11:55:38）: `pad_init` / `pad_init2` / `pad_port_open` / `pad2_socket_open` / `pad2_read` / `input-diag:module` / `padman` / `xpadman` = **すべて 0 件**。sio2 内訳 = `ctrl_start` 32 / `command_start` 64 / `process` 64 / `cmd_write` 32 / `irq_queue` 32（baseline_4 と同一内訳）。`PS2X_INPUT_DIAG=1` は sio2 観測点の発火で確認（run env にもあり）。
+  - 非干与確認: vblank=8000 の state-hash `ram=0x907cc4b09490ad21` が baseline_4 / scenario_4 と一致。観測点追加は guest state を変えていない。
+  - **結論**: target-vblank 8000 時点で libpad/padman 初期化は**未開始**（IOP module 未ロード、`scePadInit` 未呼び出し、port open / socket open / read とも 0）。パッド関連の唯一の_activity は SIO2 ハードレベルのコマンドポーリング（command 0x42・port 0/1・descriptor 0x140540/0x140541・ctrl 0x3bd）で、padman 経由ではない。Stage 0 では pad consumer 経路は未実行のまま。
+  - 後続: target-vblank 延長（pad 初期化の開始点探索）は本リモートタスクの範囲外（「target-vblank の延長は本タスクの範囲に含まない」）。ユーザー判断待ち。
 
 ## Verification
 

@@ -1,7 +1,7 @@
 # リモートタスク: review 系統の閉鎖記録とメイン側クラッシュ調査への採取移植
 
-**Status**: 進行中（通信完了条件静的解析・status table gate initial set path 確認済み・gp-0x78DC/0x364510/handler dispatch 未確定）
-**Next Action**: gp-0x78DC active writer と 0x364510 writer を indirect/library/host RPC queue 側で追跡し、RPC consume command 0x18 / request status 0x11 が IOP handler 0x00056734 へ dispatch される接続を静的に確定する
+**Status**: 進行中（§35 通信完了条件静的解析完了・wall は main thread 死亡の jump-in 欠落（0x1e1a70 既知候補・再投入禁止））
+**Next Action**: §35 記録済み。wall 解決は KI-20261204-25 / decision 2026-12-04 に従い sema4/10 signal 経路 + pump/record manager lifecycle 診断 + scheduler 優先度反転確認を別タスクで扱う。RPC プール重複は KI-20261205-32。
 **Date**: 2026-12-02
 **Origin**: remote received
 **Source**: 2026-12-02-review-closeout-mainline-capture.md
@@ -598,6 +598,80 @@ review 側 runtime コピーに実装済みの採取一式（R013）を、メイ
 - 更新された判定:
   - `request table gate 0x3645BC` / `0x3645CF` の初期 set path は未確定ではなくなった。status table 活性 path `0x29D1F0` があり、request init `0x1230EC` から到達する wrapper 群が確認できた。
   - ただし現行 wall で request producer `sub_0029C340_0x29c340` が実際にどの `statusIndex` で gate を通過し、どの request entry として消費されたかまでの runtime mapping は未確定。dump 上の status table 値と request produce/consume index の対応づけが要る。
-  - `gp-0x78DC` active writer は generated direct writer として `0x29DBF4` の clear (`sw $zero, -0x78DC($gp)`) しか見えない状態は変わっていない。host `Kernel/Syscalls/RPC.cpp` には host 変数 `g_rpc_active_queue` の管理があるが、guest RAM の `gp-0x78DC` へ直接 1 を立てる host writer は未確認。
-  - `0x364510` writer は生成コード上で `ps2_recompiled_functions_part_014.cpp:107627` の read しか見えておらず、direct writer は未確定のまま。status helper が `0x364510` 非 0 時に `GetOtherData(0x364520, gp-0x78CC, 0x364490, 132)` 経路へ入る条件は確定しているが、flag 生成主体は library / computed path / host RPC state 側候補として残る。
-  - `rpcNum 0x18` / request status `0x11` から IOP handler `0x00056734` への dispatch 接続は、status gate 初期 set path の確定後も runtime evidence 未確定。
+- `gp-0x78DC` active writer は generated direct writer として `0x29DBF4` の clear (`sw $zero, -0x78DC($gp)`) しか見えない状態は変わっていない。host `Kernel/Syscalls/RPC.cpp` には host 変数 `g_rpc_active_queue` の管理があるが、guest RAM の `gp-0x78DC` へ直接 1 を立てる host writer は未確認。
+- `0x364510` writer は生成コード上で `ps2_recompiled_functions_part_014.cpp:107627` の read しか見えておらず、direct writer は未確定のまま。status helper が `0x364510` 非 0 時に `GetOtherData(0x364520, gp-0x78CC, 0x364490, 132)` 経路へ入る条件は確定しているが、flag 生成主体は library / computed path / host RPC state 側候補として残る。
+- `rpcNum 0x18` / request status `0x11` から IOP handler `0x00056734` への dispatch 接続は、status gate 初期 set path の確定後も runtime evidence 未確定。
+
+## その35 通信完了条件静的解析（2026-12-05 12:03 JST・gp-0x78DC / 0x364510 / dispatch 接続の確定と wall 性格修正）
+
+- リモートタスク `docs/ai/tasks/2026-12-05-hokuto-comm-analysis-handover.md` §35 分（実施内容1〜3）の実施記録。静的解析のみ：新規 run / build / dump は行っていない。既存 `scratch/r018_stall_dump_main_fullenv_2165f0`（= `apply_2165f0_fullenv_run` 終端 wall・vblank=166348・pc=0x1e1a70・dma/gif=53310）、`scratch/r024_main_no_diag_wall_1`（退行 run `apply_1e1a70_fullenv_run` 終端・vblank=12430・pc=0x28a1b4・dma/gif=6324）、`scratch/status_gate_fields_r024.txt` を再利用した（同じ status/gate fields の再取得はしない）。
+- 引き継ぎの「確定事項（§34 以降・主タスクファイル未記録）」（リモートタスクファイル §引き継ぎ時点の確定事項）は本節の前提として取り込む。再調査はしていない。取り込む項目：gp-0x78CC writer=sub_0029B640（0x29B724 set / 0x29B698 clear）、RPC consume command writer 群（7=sub_0029CE70 / 2=sub_0029D6A0 / 3=sub_0029D590 / 0x16=sub_0029C060 / 0x17=sub_0029BF40 / 0x18=sub_0029BE20）、request status 0x11 writer=sub_0029C4C0、status helper sub_0029D9B0 の分岐、host stub 対応表（sub_00106388=GetOtherData / sub_00106A30=CheckStatRpc / sub_00106A70=SetRpcQueue / sub_00106B08=RegisterRpc / sub_00106BD8=RemoveRpc / sub_00106C70=RemoveRpcQueue / sub_00106650=BindRpc）、RPC client 初期化経路（sub_0027EF40 を 0x27F9F8 から呼ぶ）、sub_0029B0D0 lookup helper。
+- RPC consume table base `0x3652B0`・stride 124・write cursor gp-0x78E0・read cursor gp-0x78E4。request table base `0x364A70 + gp-0x78D4 * 124`。
+
+### 35-1 gp-0x78DC active writer：setter 不在。active path は現ビルドではデッドコード
+
+- generated コードの網羅検索（gp 相対 decimal offset 4294936356、絶対 0x2FC794、コメント `78DC`、FAST_WRITE32 形）：直接アクセスは 2 箇所のみ。
+  - read: `0x29DB1C`（`lw $v1, -0x78DC($gp)`・sub_0029DAF0 の active 分岐判定。part_014.cpp:108021）
+  - clear: `0x29DBF4`（`sw $zero, -0x78DC($gp)`。part_014.cpp:108257）
+  - **non-zero を立てる writer は存在しない**。
+- active table `0x365230`：generated 側への書き込みなし（sub_0029DAF0 が read のみ）。r018 / r024 dump とも全ゼロ。
+- handshake sema `gp-0x7D9C`(id11) / `gp-0x7D7C`(id8)：全 part 検索で参照は sub_0029B640 の作成・保存（0x29b86c-0x29b9a8）と active path の signal load（0x29dbfc / 0x29dc0c）のみ。generated 側に **WaitSema なし** → EE 側 waiter 不在（wall 時点の scheduler dump でも sema8 waiters=0・sema11 waiters=0）。part_006 の `lwc1 $f0, -0x7D9C($v1)`（0x1c2b68）は $v1 基準の float load で無関係。
+- active path（0x29DB2C-0x29DC0C）の構造：sceSifCallRpc 呼び出し（0x29dbd0 `jal func_106830`）→ gp-78DC clear（0x29dbf4）→ entry+4 書き込み（0x29dc04 delay slot）→ SignalSema(gp-7D9C)（0x29dc00 `jal func_102780`=syscall 0x42）→ SignalSema(gp-7D7C)（0x29dc08-0x29dc0c）。ただし gp-78DC が 1 になることが無く、この path は実行されない。
+- host `g_rpc_active_queue`（Kernel/Syscalls/RPC.cpp:310/923-974）との関係：**無関係**。これは host 内部の `t_SifRpcDataQueue` チェーン先頭（SifSetRpcQueue / SifRemoveRpcQueue で管理）であり、EE RPC server thread（sub_00111EC0・sid 0x80000400）が登録する queue は 0x35FC0 のみ。host は gp-0x78DC に書き込まない。
+- host 側 guest RAM 書き込み経路を照合（SifCallRpc/SifBindRpc は client/server descriptor、GetOtherData は 0x364490、SetDma は DMA descriptor の dest — 観測 dest は 0x10A000/0x12A000/0x15A000/0x182000 等の framebuffer 領域）：いずれも 0x2FC794 に書き込まない。IOP→EE DMA でも 0x2FC794 を target とする descriptor の証拠なし。
+- ELF 静的初期値 0（0x2FC794 は .bss・filesz 0x2FC380 終端）。r018 / r024 dump とも gp-78DC=0。
+- **結論**：現ビルドで gp-0x78DC に 1 を立てる主体は存在しない。sub_0029DAF0 の active 入口 path は到達不能なデッドコード。RPC 完了は consume path でのみ進行し、consume path は gp-0x7D9C/gp-0x7D7C を signal しない（両 sema は EE 側 waiter 不在のまま）。§29 の仮説と整合。「active path 完了待ち」型の完了条件は存在しない。
+
+### 35-2 0x364510 writer：host sceSifGetOtherData の IOP→EE コピー。最終 writer は IOP 側 producer
+
+- generated EE コード：read のみ `ps2_recompiled_functions_part_014.cpp:107627`（0x29d9fc・status helper sub_0029D9B0）。direct write なし（offset 0x4510 の sw、FAST_WRITE32(0x364510)、絶対参照いずれも不在）。
+- writer = host `sceSifGetOtherData`（Kernel/Stubs/SIF.cpp:383）：IOP source → EE destination へ `size` bytes コピー。status helper の呼び出し引数は dest=0x364490・size=132 → コピー範囲 0x364490..0x364513、**0x364510 = source offset 0x80**。
+- source = `gp-0x78CC` = 0x1C7F40（r018 dump）。0x1C7F40 < 0x200000 = IOP RAM（dump `iop_ram_readable_end=0x200000`・host readIopMemory は isMemoryRange（iop_emulator.cpp:983）で判定）→ 有効な IOP アドレス。
+- **最終 writer**：IOP 0x1C7F40+0x80 の status buffer を埋める IOP 側 producer（RPC handler 0x00056734 / id9 の背後にあるゲームの IOP モジュール）。EE 側は GetOtherData 経由で受動的に受け取るのみ。
+- 初期値 0（0x364510 は .bss）。r018 / r024 dump とも 0x364510=0 → 最終コピー時の IOP source[0x80] は 0 だった。
+- flag 分岐と GetOtherData 経路の関係（**§28 の記述を精密化**）：
+  - status helper sub_0029D9B0（偶数 parity + SifCheckStatRpc(0x364520)==0 の反復）:
+    - `0x364510 != 0` → GetOtherData のみ。
+    - `0x364510 == 0` → 先に memcpy(0x364540←0x364490, 132) + 36 entry gate clear loop（entry+0x12/CE は statusData[i]==1、entry+0x11 は statusData[0x40+i]∈{1,2}）→ **fall through で GetOtherData へ**（0x29da74 nop → 0x29da78）。
+  - つまり **GetOtherData は両分岐とも呼ばれる**。0x364510 が選ぶのは local data 再処理（0x364540 コピー + gate clear）の有無のみ。§28 の「非 0 → GetOtherData 経路、0 → copy 経路」は「0 → copy 経路 + GetOtherData」と理解する。
+  - 末尾：PollSema(gp-0x7D8C)/(gp-0x7D84) ハンドシェークが request pump の DMA ハンドシェーク（gp-7D84 先行 signal / gp-7D88 wait・§31）に接続。
+
+### 35-3 RPC consume 0x18 / request 0x11 と IOP handler 0x00056734 の dispatch 接続：同一値チェーン確定
+
+- `func_106830` = `ps2_syscalls::sceSifCallRpc` 直呼び stub（part_000.cpp:25700-25706）。両 RPC pump がこれを呼ぶ。
+- **consume path**（sub_0029DAF0・0x29DCA4-0x29DCD8）：`lw $a1, 0x0($s0)`（rpcNum = consume entry offset0 = command）→ `lui/addiu $a0` で client=0x3873C0 構成 → `jal func_106830`（sceSifCallRpc(client=0x3873C0, rpcNum=command, mode=0, send=0x367360, sendSize=[0x3673B4]+s1, recv=0x367340, recvSize=0x14, endFunc=0)）→ recv コピー（entry+0x60←0x367340）。
+- **request pump RPC 尾部**（sub_0029D7D0・0x29d8b0-0x29d988）：entry+0x74 レスポンス参数処理（0x3673B8 scratch・0x3673B4 へ size 保存）→ WaitSema(gp-0x7D80)（0x29d8f4 `jal func_1027A0`=syscall 0x44）→ memcpy(0x367360←entry+0xC, 0x54)（0x29d908）→ `jal func_106830`（0x29d950・rpcNum=entry+0=0x11・sendSize=[0x3673B4]+0x58）→ memcpy(entry+0x60←0x367340, 0x14)（0x29d964）→ SignalSema(gp-0x7D80)（0x29d96c `jal func_102780`=syscall 0x42）→ **`sw $a0=1, 0x4($s0)` 消費マーク（0x29d97c）** → gp-78D8+1 mod 16（0x29d980-0x29d988）。RPC 尾部是无条件収束（status 0x11/0x1D は DMA+handler 後、その他 status は直接 0x29d8b4 へ、両方 0x29d950 の sceSifCallRpc へ）。
+- host チェーン：SifCallRpc（RPC.cpp:414）が `$a1`(reg5) を rpcNum として読む → `RpcRequest.function = rpcNum` → IopRpcBridge::handleRpc（iop_rpc.cpp:293）が `m_servers[sid=0x1010101]` を引き → `executeGuestFunction(0x00056734, request.function, server.buffer=0x98940, sendSize, 0, gp)`（iop_rpc.cpp:312）→ `callFunction(address, a0..a3, gp)`（iop_emulator.cpp:515-523）が rpcNum を **IOP handler 0x00056734 の第 1 引数（$a0）** として渡す。
+- **引き継ぎの重要な未確定点を解消：consume command 0x18 と host `RpcRequest.function = rpcNum = 0x18` は同一値**。generated 側の queue command フィールド（offset0）は rpcNum として直接使用されており、ゲーム側 queue 値だけではない。IOP handler は 0x18（consume）/ 0x11（request）を自己的呼び出し引数として受け取る。
+- runtime evidence（r018 wall）：request entry 16 件すべて offset4=1（消費マークは RPC 尾部之后に書かれる）→ 全 request が rpcNum 0x11 で 0x00056734 への RPC dispatch を完了。RPC consume queue は drained（produce=consume=gp-78E0/78E4=0x31=49）。最後の RPC = command 0x1A（consume idx48・seq 1264）で client->command=0x1A と server rpc_number=0x1A が一致。
+- request producer mapping（§34 の残課題「runtime mapping」）：request entry offsetC = statusIndex-1。消費済み 16 entry は **statusIndex {1, 5, 9, 11}** 由来（handler 0x27EA00 = si9/11・bc=02、0x27F5D0 = si1/5・bc=03）。gate 値は §34 の activation 設計と整合（idx01-08+13 bc=03、idx09-12 bc=02、idx14-27 bc=01=sub_0027F1F0 の14回、idx28-36 ゼロ）。
+  - 対照：r024 wall（退行 run）は si14→idx0（BC=1）、si13→idx1（BC=3/C0=2）。run が違っても mapping 規則（offsetC=si-1）は同一。
+
+### wall 性格の修正：通信完了待ちではなく main thread 死亡（jump-in 欠落）
+
+- 引き継ぎ「現在地」の「デモ再生後に通信処理の完了待ちで停止する」という性格付けは成立しない。r018 wall の証拠：
+  - `[guest-branch:missing-target] kind=IndirectCall op=JALR source=0x1d5754 target=0x1e1a70`（apply_2165f0_fullenv_run.log:9386）。
+  - `[EeScheduler:missing-target] thread=1 entry=0x100008 pc=0x1e1a70` + `[guest-branch:missing-target] kind=DirectJump op=EE scheduler source=0x1e1a70 target=0x1e1a70`（self-jump）。
+  - vblank=98500 以降 r011 state hash の ram/ctx が凍結（EE 実行停止）。vblank カウンタは 166348 まで進む（IOP 側）→ R013 stall detector 発火。
+- 機構（EeScheduler.cpp:605-741）：`!hasFunction(pc)` かつ pending invocation 無し → `reportMissingFunction` → **`makeDormant(*running)` = thread 殺伤** → `m_currentThreadId=0`。thread 1（main・prio 0/1）が殺伤 → runnable thread 無 → `run()` return → "Game thread returned. PC=0x1e1a70" → EE 凍結。
+- **thread 1 の状態 = DORMANT（status=5・wait=0(id=0)）** — READY でも WAIT でもない（EeThreadStatus: Running=0/Ready=1/Waiting=2/WaitingSuspended=3/Suspended=4/Dormant=5・ee_scheduler.h:26-34。wait=2=Semaphore）。thread 2/3/4 は空 sema sema4/9/10 への Waiting（status=2・count=0・waiters=1）。通信系 thread はすべて正しく idle（queue drained）。「通信完了待ち」型の停止は存在しない。
+- 呼び出し文脈：0x1d5754 は block `0x1d5720-0x1d5770` 内（part_007.cpp:22455）。`lw $v1,-0x7BA4($gp)` → `[v1+0xC4]` 非ゼロゲート → `jalr $a0`（$a0=0x1e1a70）。trace に record manager 系統（0x1ce6d0 等）が載る。
+- 0x1e1a70 本体：word=0x3e00008=`jr $ra`（return stub）、後続 nop（0x1e1a74-7c）、実関数 prologue は 0x1e1a80（`addiu $sp,-0x30` / `jal func_11F210`）。元のゲームではこの呼び出しは**即座に戻る no-op**。
+- **これは退行歴のある既知候補**：`docs/ai/reference/r004-jump-in-gap-loop.md` 候補表 + known-issue `KI-20261204-25-jumpin-1e1a70-regression.md` — 単点適用（`apply_1e1a70_build`）→ 検証 run `apply_1e1a70_fullenv_run` が**退行**（state は vblank>12400 で分岐・terminal `pc=0x28a1b4 vblank=12430 dma/gif=6324` = r024 dump）→ **取り消し済み**（`revert_1e1a70_build`）。**再投入禁止**。次の main jump-in 投入は 0x28a1b4 分類完了まで保留 → 分類は完了済み（`docs/ai/decisions/2026-12-04-main-1e1a70-revert-stoppoint-28a1b4-classification.md`：semaphore wait 系で jump-in ではない。次は sema4/10 signal 経路 + pump/record manager lifecycle 診断）。
+- 退行原因候補（KI-20261204-25）：scheduler 優先度反転 — terminal で main thread1 `status=0`（Running・prio 0/1）、thread3（RPC pump）`status=1`（Ready・prio 4/4）。`EeScheduler::hasReadyAtOrAbovePriority()` は `m_readyQueues[0..currentPriority]` を見るため、priority 4 の Ready thread は currentPriority=1 の main に preempt されない。stub を登録すると main が走り続け thread3 が Ready 状態でstarve する可能性がある。
+- 現行 build 状態：0x1e1a70 未登録 → wall は vblank=166348 / pc=0x1e1a70（main thread Dormant）のまま。r024 dump の所在 = 退行 run 側の止点（vblank=12430・pc=0x28a1b4・dma/gif=6324・elapsed 2821s・stall_samples=60/sample_ticks=300）。§28〜§34 が用いた gate fields（status_gate_fields_r024.txt）はここ由来。構造は r018 と一致（gate は init 時点で確定・両 run 同一）。
+
+### 副次発見：host RPC 固定プールがゲーム arena と重複（descriptor 上書き）
+
+- host 固定プール（State.h:245-260）：packet `0x1F00000`（64KB）/ server `0x1F10000`（64KB・stride 0x80・512 slot）/ TLS `0x1F20000`（64KB）/ bootmode `0x1F30000`（4KB）— いずれもゲーム arena `[0x8CB140, 0x1FCB140)` 内（gp_watch: allocator 3088d0/d4/d8=0x8cb140/0x1fcb140/0x1700000）。
+- r018 wall：server descriptor 0x1F10200（slot 4・client->server）の sid/func/buf/cfunc/cbuf/size2 がゲームデータで上書き済み（sid=0x3B01120A・func=0x47044009・buf=0xBBB15F05・cfunc=0x000101FF・cbuf=0x9BAAABB1・size2=0x18888887）。一方 host 書き込みフィールド（size=0x58・client=0x3873C0・rpc_number=0x1A）は無傷（host が毎 SifCallRpc で書き直すため）。r024 wall では同一 descriptor が無傷（sid=0x01010101・func=0）→ 上書きはゲーム実行中に発生（ゲーム側 allocator が 0x1F10200 を自身の領域として割り当てて書き込み）。
+- dispatch への影響：**なし**。SifCallRpc/handleRpc は host 側 `g_rpc_clients`/`g_rpc_servers` と IOP bridge の `m_servers[sid]`（sid=0x1010101・function=0x00056734）を使い、guest descriptor の sid/func は参照しない。かつ `serverDispatchPolicy=Suppress`（bridge処理済み）により不正な func の EE 側 dispatch も防がれる。
+- ただし packet/TLS/bootmode プールも同様に arena 内 → 潜在的上書きリスク。known-issue `KI-20261205-32-rpc-fixed-pools-overlap-game-arena.md` に記録。数値・プールレイアウトの変更は行わない（実装変更は別タスク要）。
+
+### 本節の結論 / 変更なし項目 / 変更案
+
+- 結論：35-1（setter 不在・active path デッドコード）、35-2（writer=host GetOtherData の IOP→EE コピー・最終 writer は IOP 側 producer・flag は local 再処理のみ選択）、35-3（0x18/0x11 = rpcNum = IOP handler 0x00056734 の第 1 引数・dispatch 接続確定・mapping si{1,5,9,11}）— すべて静的に確定。wall は通信待ちではなく main thread 死亡による jump-in 欠落（既知候補・退行歴あり・再投入禁止）。
+- 実装変更なし（§35 分は静的解析のみ）。記録：§35（本節）、Status/Next Action、current-task.tsv（task_manager 経由）、known-issue KI-20261205-32。
+- 変更案（実施は別タスク。本タスクでは実施しない）：
+  1. wall 解決：0x1e1a70 の再投入は禁止（KI-20261204-25）。0x28a1b4 分類決定（decision 2026-12-04）に従い sema4/10 signal 経路 + pump/record manager lifecycle 診断へ移行。その前に scheduler 優先度反転候補（hasReadyAtOrAbovePriority の [0..currentPriority] 範囲）の有無を確認する。
+  2. プール重複：host RPC 固定プール（0x1F00000-0x1F31000）をゲーム arena 外へ移すか host heap 側で予約する — レイアウト変更は別検証要（KI-20261205-32）。

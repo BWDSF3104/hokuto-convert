@@ -1,7 +1,7 @@
 # R010 heap 確保失敗の dlmalloc / Ghidra 解析
 
-**Status**: 進行中（R010 heap blockerはrun91/diag104で解消。案B相当0x2000000採用、残は正式採用判断）
-**Next Action**: diag104以降のheap-callback-summary最終marginを恒久観測表へ転記し、正式採用判断をdocsへ反映。
+**Status**: 進行中（R010 heap blocker 解消済み・案B 0x2000000 を正式採用（2026-12-05・decisions §17））
+**Next Action**: diag104 以降の heap-callback-summary 最終 margin を恒久観測表へ転記。
 **Date**: 2026-11-27
 
 ## 意図 / 背景
