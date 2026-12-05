@@ -1,8 +1,8 @@
 # 入力線：.114 でコントローラ対応に着手
 
-**Status**: 進行中（pad_init 観測 run 完了・target-vblank 8000 で libpad/padman 初期化未開始を確認）
+**Status**: 進行中（pad_init 観測 run 完了・target-vblank 12430 まで libpad/padman 初期化未開始を確認・延長指示なし）
 **Date**: 2026-12-04
-**Next Action**: pad2 socket open / libpad 初期化追跡は完了（全観測点 0 件）。残る単点変更案は target-vblank 12430 延長のみでリモートタスク 2026-12-05 の範囲外。ユーザー判断待ち。
+**Next Action**: 観測単点案2件とも完了（target-vblank 12430 時点で初期化未開始を確認・指示によりこれ以上の延長はしない）。残は実機コントローラ実機テスト（.104 帰宅後）と host HID backend の実機検証。ユーザー指示待ち。
 
 ## 意図 / 背景
 
@@ -63,6 +63,13 @@
   - 非干与確認: vblank=8000 の state-hash `ram=0x907cc4b09490ad21` が baseline_4 / scenario_4 と一致。観測点追加は guest state を変えていない。
   - **結論**: target-vblank 8000 時点で libpad/padman 初期化は**未開始**（IOP module 未ロード、`scePadInit` 未呼び出し、port open / socket open / read とも 0）。パッド関連の唯一の_activity は SIO2 ハードレベルのコマンドポーリング（command 0x42・port 0/1・descriptor 0x140540/0x140541・ctrl 0x3bd）で、padman 経由ではない。Stage 0 では pad consumer 経路は未実行のまま。
   - 後続: target-vblank 延長（pad 初期化の開始点探索）は本リモートタスクの範囲外（「target-vblank の延長は本タスクの範囲に含まない」）。ユーザー判断待ち。
+- 2026-12-05 12:28 JST: ユーザー指示により残件「target-vblank 12430 延長」を実施（Stage 0 観測を 8000 → 12430 へ延長・.114 リモート・baseline・detached・ターン非保持・前回と同一観測点/同一 profile 系）。
+  - profile 新設: `fps-dev-noltcg-ninja-input-stage0-baseline-12430`（baseline 由来・`PS2X_R013_TARGET_VBLANK=12430`・dump dir `scratch\r029_input_stage0_baseline_12430`・timeout 15分）。旧 baseline 8000 profile は不変。profiles.json バックアップ: `\\192.168.2.114\Build\relay\profiles.json.bak-20261205-input-12430`。追加スクリプト: `docs/ai/tmp/add_profile_input_12430.py`。ソース変更なし（観測点は前回追加済み・ビルドは即時完了）。
+  - remote 投入: `fps_input_stage0_baseline_12430_1` / `-SyncVendorFps -Detached`。build `exit:0`・2分15秒。run `exit:0`・`reason=target-vblank vblank=12430 elapsed_s=449.078`・`Game thread returned. PC=0x297d98 RA=0x293bd8`（8000 run と同一終端 PC）・dump dir `scratch\r029_input_stage0_baseline_12430`（remote）。ntfy `.114 input stage0 12430 run 開始` Priority 3 送信済み。
+  - 結果集計（`scratch/relay_artifacts/fps_input_stage0_baseline_12430_1/run.log` 1,021,224 bytes @ 12:35:56）: `pad_init` / `pad_init2` / `pad_port_open` / `pad2_socket_open` / `pad2_read` / `input-diag:module` / `padman` / `xpadman` = **すべて 0 件**。sio2 内訳 = ctrl_start 32 / command_start 64 / process 64 / cmd_write 32 / irq_queue 32 / dma 0（8000 run と同一。観測点は slot 上限で 8000 手前に枯れており、12430 でも内訳不变）。
+  - 整合確認: vblank=8000 state-hash `ram=0x907cc4b09490ad21`（ctx/sched も含む）が padinit run と完全一致 → 決定論的・観測点は guest state を変えていない。vblank=12400 は `ram=0x4d2b7a0dddabf00b`（新規記録・比較先行なし）。heap-callback-summary も前回と同一（heapEnd=0x1fcb180・allocFailCount=0・guard=off）。
+  - **確定事項**: target-vblank 12430 時点でも libpad/padman 初期化は未開始（module 未ロード・scePadInit 未呼び出し・port/socket/read とも 0）。指示どおりここまでを確定事項として記録し、**さらなる target-vblank 延長は行わない**。
+  - 残: 実機コントローラ実機テスト（`.104` 帰宅後）と host HID backend の実機検証は本タスクの元意図の残項目として維持。ユーザー指示待ち。
 
 ## Verification
 
