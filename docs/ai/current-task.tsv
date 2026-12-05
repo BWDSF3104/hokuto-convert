@@ -12,3 +12,4 @@ docs/ai/tasks/2026-11-30-ps2recomp-dispatch-additional-investigation.md	進行�
 docs/ai/tasks/2026-12-02-review-closeout-mainline-capture.md	進行中（通信完了条件静的解析・status table gate initial set path 確認済み・gp-0x78DC/0x364510/handler dispatch 未確定）	gp-0x78DC active writer と 0x364510 writer を indirect/library/host RPC queue 側で追跡し、RPC consume command 0x18 / request status 0x11 が IOP handler 0x00056734 へ dispatch される接続を静的に確定する
 docs/ai/tasks/2026-12-04-crash-auto-input-scenario.md	進行中（Stage 0〜3 設計作成済み、run未実施）	main jump-in 検証 run 終端後に Stage 0 入力受領確認用短時間 run 手順を実施
 docs/ai/tasks/2026-12-04-input-line-controller-114.md	進行中（baseline/scenario remote run完了・guest consumer未確認）	scenario_4はexit0だがpad/scenario log 0件、baseline/scenario sanitized state compareはvblank100..8000でDETERMINISTIC。次はpad2 socket open/libpad初期化追跡またはtarget-vblank 12430延長の単点変更案をdocsへ整理しユーザー判断を仰ぐ。
+docs/ai/tasks/2026-12-05-hokuto-comm-analysis-handover.md	進行中	
