@@ -69,7 +69,7 @@ PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉�
 - 低 FPS 制約: GS raster 律速が主因候補。GS 実処理・DMA/GIF/VIF・frame buffer 診断を無効化して FPS を稼ぐ方針は取らない。
 - FPS 改善の main 統合前提: `scratch/vendor_fps` 分離は最終形 main dispatch tree 統合のための一時評価。pure speed control run と state / audit nonimpedance gate は FPS 側採用判定ではなく main integration admission として扱う。nonimpedance gate 不通過時は Step2 全体を不採用にせず、小変更単位で state hash と demo host_avg を A/B 比較する。
 - Snapshot 運用: vendor scratch を編集元、main snapshot を正典とし、snapshot 出力先だけへ恒久物を置かない。Runner watch 正典 rule: `docs/ai/rules/pcsx2-cpu-only-and-build-monitoring.md`。WinDbg が必要な場合は `docs/ai/reference/windbg-ps2recomp-crash-analysis.md`。
-- 長時間ジョブ投入は turn を保持せず、local terminal `.status` / milestone / `bg-build-notify` / ntfy で拾う。remote 投入は detached launcher を既定とし、launcher 側は worker を分離して即 exit する。wakeup は想定最大＋余裕の保険を 1 本だけ持つ。FPS gate run は通知原則の例外: run 中に remote status/log を能動確認し、前回壁の通過証跡と perf サンプル十分がそろった時点で remote stop する。
+- 長時間ジョブ投入は turn を保持せず、local terminal `.status` / milestone / `bg-build-notify` / ntfy で拾う。remote 投入は detached launcher を既定とし、launcher 側は worker を分離して即 exit する。**launcher の呼び出し自体を agent のフォアグラウンド（bash 直呼びなど）で実行しない — `background_build.ps1 start`（-Command で remote launcher を包む）などの、即座に制御が戻る形を使う。** `-SyncVendorFps` の同期もジョブの一部として切り離し、launcher / worker 側で実施して turn を保持しない。根拠: 2026-12-05 に `background_build_remote.ps1 -Detached` を bash 直呼びした際、同期・投入フェーズで親プロセスが残留し turn が約2分ブロックされた。wakeup は想定最大＋余裕の保険を 1 本だけ持つ。FPS gate run は通知原則の例外: run 中に remote status/log を能動確認し、前回壁の通過証跡と perf サンプル十分がそろった時点で remote stop する。
 - ntfy はランナー開始時と画面確認依頼時に `kilo-ntfy-send` を Priority 3 で明示的に使う。自動送信や重複抑制ロジックを build / remote スクリプトへ組み込まない。詳細 topic 解決順序は R004 正典参照。
 
 ### jump-in 欠落系統の標準手順（要点）
@@ -101,6 +101,8 @@ pwsh -NoProfile -File "S:\Documents\Kilo_Commons\Common_Operations\scripts\backg
 pwsh -NoProfile -File "S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build.ps1" start <slug>_run -Command 'pwsh -NoProfile -File docs/ai/tmp/main_run_capture_fullenv.ps1 -DumpDir scratch/<dump_dir>' -Workdir "S:\Documents\Kilo_Commons\HokutoConvert" -OutputDir scratch
 
 # FPS remote submit (launch only; do not hold turn)
+# launcher の呼び出し自体を agent の bash フォアグラウンドで直接実行しない（turn がブロックされる — 2026-12-05 事例参照）。
+# background_build.ps1 start 等で即座に制御が戻る形に包む。下行は -Command で包む内部コマンド。-SyncVendorFps の同期もジョブ側で実施。
 pwsh -NoProfile -File "S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build_remote.ps1" -Slug <slug> -Profile <profile> -SyncVendorFps -Detached
 
 # harvest / state compare / audit / apply
