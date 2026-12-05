@@ -1,8 +1,8 @@
 # 入力線：.114 でコントローラ対応に着手
 
-**Status**: 進行中（入力線 GPU authoritative 切替済み・切替後最初 run fps_input_stage0_gpu_12430_1 実行中・CPU との state 比較待ち）
+**Status**: 進行中（GPU authoritative 切替検証済み: 初回 run が CPU と共通範囲 DETERMINISTIC・GPU 維持）
 **Date**: 2026-12-04
-**Next Action**: GPU run 完了後、CPU baseline_12430_1 との state-hash 共通範囲（vblank 100..12400）比較を必ず実施して結果を本ファイルへ記録する。不一致なら CPU へ戻して記録。のち実機コントローラ実機テスト（.104 帰宅後）。
+**Next Action**: 入力線は GPU authoritative env で運用。残は実機コントローラ実機テスト（.104 帰宅後）と host HID backend の実機検証。ユーザー指示待ち。
 
 ## 意図 / 背景
 
@@ -77,7 +77,14 @@
   - 切替後最初の run: `fps_input_stage0_gpu_12430_1`（profile `-baseline-12430`・target 12430・dump dir は CPU run と同一 `scratch\r029_input_stage0_baseline_12430`・CPU run.log は local 回収済み）を 12:40:04 に detached 投入。GPU backend 稼働確認済み（run log に `gpu-authority-summary` / `gpu-raw-tap-summary` 行）。
   - **比較プロトコル（ユーザー指示）**: 切替後最初の run は従来の CPU run（`fps_input_stage0_baseline_12430_1`）との state-hash 共通範囲（vblank 100..12400）比較を必ず実施し、結果を本ファイルへ記録する。不一致の場合は CPU へ戻しその旨を記録する。先行例: main_f_integration の CPU vs GPU 12430 は vblank100..12400 `DETERMINISTIC`（GPU 41.5s vs CPU 833s）。
   - 投入方式の訂正（ユーザー指示・違反確認）: `-Detached` ランチャーを bash 直呼びすると親プロセス残留でターンが最大120秒ブロックされる（本セッションで2回発生）。今後は bash 呼び出しが即座に返る方式（Start-Process ラッパー / background_process start）で投入し、回収は .status / milestone / bg-build-notify / wakeup のみで行う。巨大な増加中ログ（detached stdout）の blocking 読み取りも禁止。
-  - 状態: GPU run 実行中（12:42 時点で vblank≈2900・pace ≈38/s・ETA ≈12:47・timeout 15分）。state 比較は完了後に記録（未）。
+  - GPU run 結果（`fps_input_stage0_gpu_12430_1`・12:40:15 開始 / 12:40:45 完了・`scratch/relay_artifacts/fps_input_stage0_gpu_12430_1/run.log` 13,854,953 bytes）:
+    - `reason=target-vblank vblank=12430 elapsed_s=29.544`・`Game thread returned. PC=0x1ce35c RA=0x272f1c`・run exit: 0。**CPU baseline_12430_1（449.078s）に対し wall clock 15.2 倍高速**。
+    - GPU 初期化確認: `[pcsx2gs-open-diag] initialize_start` / `load_library_start` / `load_library_done`（run.log 53-55 行）・env に `PS2X_GS_BACKEND=pcsx2` / `PS2X_GS_AUTHORITATIVE=1` / DLL / RESOURCES / CACHE / SCALE / VSYNC / `PS2X_GPU_READBACK_DIAG=1` 反映（run.log 1 行目）。ログが 13.8MB と大きいのは readback 診断（`gpu-authority-summary` / `gpu-raw-tap-summary`）出力負荷。
+    - **state 比較（プロトコルゲート・結果）**: `python tools/analysis/r011_state_hash_compare.py scratch/relay_artifacts/fps_input_stage0_baseline_12430_1/run.log scratch/relay_artifacts/fps_input_stage0_gpu_12430_1/run.log` → `hashes=124 common_vblanks=124`（vblank 100..12400）**`verdict=DETERMINISTIC fields_first_diff={}`** — ram / ctx / sched / cpu / gpr128 / cop0 / cop1 / cop2 / vu0 / delay / ready / pending / alarm / deadline / heapEnd / eeCycle 全 field 一致。spot check: vblank=8000 `ram=0x907cc4b09490ad21`、vblank=12400 `ram=0x4d2b7a0dddabf00b` が CPU run と完全一致。
+    - pad 観測点: GPU run でも **全 0 件**（pad_init / pad_init2 / pad_port_open / pad2_socket_open / pad2_read / module / padman / xpadman）。sio2 内訳 = 32 / 64 / 64 / 32 / 32（CPU run と同一）→ 「libpad/padman 初期化未開始」の結論は GPU/CPU で整合。
+    - heap-callback-summary: CPU run と同一（heapEnd=0x1fcb180・heapLimit=0x2000000・callbackFloor=0x1f00000・callbackTop=0x1fd8000・minGap=0x10e80・worstGap=0xce80・allocFailCount=0・guard=off）。
+    - 観察（プロトコル範囲外・不調べる）: 終端 PC が CPU run と異なる（GPU `PC=0x1ce35c RA=0x272f1c` vs CPU `PC=0x297d98 RA=0x293bd8`）。最終 state サンプルは 12400 であり (12400, 12430] はサンプルなし — host 側の stop 注入タイミング差か 12400 以降の分岐かは未切り分け。プロトコルゲート（共通範囲 state-hash 一致）は通過のため GPU 維持の判断には用いない。将来 reference: 必要時はより細かい state-hash 間隔で切り分け可能。
+    - **判定**: 共通範囲 state 一致により **GPU authoritative 切替を維持**（CPU へは戻さない）。プロトコル（ユーザー指示 2026-12-05 12:37 JST）充足。
 
 ## Verification
 
