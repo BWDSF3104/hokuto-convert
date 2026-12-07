@@ -494,6 +494,16 @@ r070/r071 証拠（scheduler.txt／gp_watch／tick_ring／stack）との照合:
 - **順序ルール（恒久）**: 必要時のビルドは単一・逐次のみ（並行禁止）。buildonly ジョブと runner-only run の重複投入禁止（exe ロック）。build → 完了確認 → runner-only 並行 の順を崩さない。
 - **ビルド完了・run 再投入（2026-12-07 19:4x）**: stall_build_1 完了実確認（state=done・buildExit=0・19:45:29・**exe 19:45 更新 58,836,992 bytes**・LNK4088 /FORCE 警告は既有構成）。旧 exe 回収 wake-up はキャンセル。**stall_ro_a3/b3**（unified-runner-only・2並行・90分・target 600000・計装exe）投入 → 両方 **state=running** 確認（19:46・runner 初期化済み）。回収 wake-up 100分（計装データ: [sched-counters]/[ready-orphan]/[sema-deadlock]＋dump scheduler.txt）。
 
+### .114 低速の真因と GS バックエンド設定修正（2026-12-07 19:5x・ユーザー指摘「ビルド時の設定を誤っているのでは」）
+
+- **症状**: .114 run が **~25-26 vblank/s**（local ~308/s の 1/12）。r077 も同速度（30分/45500）。
+- **真因**: **run 環境変数に `PS2X_GS_BACKEND` が無く、CPU（ソフトウェア）GS バックエンドへフォールバックしていた**。根拠: (1) `ps2_runtime.cpp:308-312` の `tryInitializePcsx2GsBackend` は `PS2X_GS_BACKEND=pcsx2/gpu` 必須（不在で return false）。(2) .114 run.log に `[pcsx2gs-open-diag]` 行**皆無**（DLL 未ロード。local r083 は initialize_start/load_library_done あり）。(3) local `unified_line_run.ps1` は GS_BACKEND=pcsx2＋DLL＋resources＋AUTHORITATIVE を明示設定、relay profile（unified 系統）は未設定。(4) **r076/r077 も同一欠落**＝CPU GS で実行されていた。
+- **ソース/ビルドは正常**: .114 の `scratch/vendor_unified` に Stage3a 計装あり（dumpSchedulerCounters 実検）。`pcsx2gs.dll` 存在（2026-12-04・2,763,776 bytes）。resources 存在（RES_OK）。exe ビルドも正常（19:45・計装入り）。→ ユーザー仮説は結果的に正当（実行設定の誤り）だが、ソースコピー/ビルドではなく **run 環境変数の欠落**。
+- **修正（検証＋share 反映済み）**: `unified-runner-only` runCommand に `PS2X_GS_BACKEND=pcsx2`・`PS2X_GS_AUTHORITATIVE=1`・`PS2X_PCSX2GS_DLL`（絶対）・`PS2X_PCSX2GS_RESOURCES`（絶対）・`PS2X_PCSX2GS_VSYNC=0` を追加。validator に必須検査追加。
+- **停止・片付け**: stall_ro_a3/b3 をユーザー指示で即時停止（runner 残存なし確認）。回収 wake-up キャンセル。
+- **未処理（要判断）**: `unified` profile（build＋run）の runCommand も同じ GS 環境欠落のまま（r076/r077 系統・未変更）。修正するかはユーザー判断待ち。
+- **再投入準備完了**: 修正済み profile で runner-only 2並行（GPU GS 期待速度 ~300/s なら 600000 は 90分内到達可）。**再投入はユーザー指示待ち**（r083 local は無影響で継続中）。
+
 ## r080/r081 wall 探索結果（2026-12-07 18:5x・local）
 
 - **r080**（target 600000・Stage3a 計装exe）: **stall 再現 @ vblank 575986**（exit:0・30分58秒・elapsed 1851.72s）。シグネチャ: running_thread=0・ready_queues=none・thread1 **status=1(Ready) wait=0** pc=0x1027a8・thread2/3/4 Waiting sema4/9/10（r074 と同型）。**[sched-counters]: orphan_passes=0・remove=0**（idle パス 1,230,612 回で Ready-orphan 検出ゼロ）→ **r074/r080 の「Ready なのに queue 不在」は executor 側 invariant 違反ではなくダンプ側アーティファクト（stale snapshot＋ライブ queue 読み）である可能性が強い**。
