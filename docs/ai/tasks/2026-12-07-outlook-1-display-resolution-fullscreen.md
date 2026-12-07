@@ -1,6 +1,6 @@
 # 展望1: 表示の解像度選択＋フルスクリーン／ボーダレス（設計ドラフト）
 
-**Status**: 設計ドラフト完了（2026-12-07・**未実装・ユーザー確定待ち** — 確定後、ランナー待機中に実装する。ユーザー指示 20261207-1112「旧 20261207-1058『全シリーズ完了後』を置き換え」）
+**Status**: **確定（ユーザー確認済み 2026-12-07）・runner 側実装＋検証済み** — runner 側 display 参数化（`PS2X_DISPLAY_MODE`/`_WIDTH`/`_HEIGHT` env＋子 window AR 適合＋borderless＋exclusive option 付与）実装・検証完了（§検証結果 参照）。**ランチャー UI は未構築**（確定した「実装形」・展望1/2/3 共通基盤・ユーザー判断待ち: 今構築 vs 展望3 とまとめる）。ユーザー指示 20261207-1112「確定後、ランナー待機中に実装」（旧 20261207-1058「全シリーズ完了後」を置き換え）。
 **確定済み方針**: 実装形 = ゲーム起動前のランチャー設定（ユーザー決定 2026-12-07・`2026-12-04-input-line-controller-114.md` 展望項）。解像度選択肢 = **ディスプレイの対応解像度を動的取得して一覧化**（ユーザー決定 2026-12-07・固定リストにしない）。**画面比率 = 原作維持（640×448・10:7）**（ユーザー注意点 2026-12-07: 現状はまだ画面比率を原作維持 — stretch せず、レターボックス／pillarbox で比率を保つ）。
 **関連**: 展望2（純2Dの高解像度化 — 内部解像度／アップスケーリング系・別途ドラフト）、展望3（コントローラマッピング — ランチャー設定）、R008 高解像度改造分析（`tasks/archive/2026-11-26-r008-hd-patch-analysis.md`・歴史的）、`decisions/2026-12-03-gpu-gs-feasibility-and-backend-switch.md`（gs_options profile）、研究フェーズタスク line 34（内部解像度 640×448 既定・「内部座標系固定」と「可視領域変化」の分離原則）。
 
@@ -80,3 +80,26 @@
 - runner: `PS2X_DISPLAY_WIDTH/HEIGHT`/`PS2X_DISPLAY_MODE` の env 読み＋window サイズ参数化＋borderless Win32 調整＋子 window サイズ追従。
 - launcher: 設定 UI（解像度／window モード／[展望2] 内部スケール／[展望3] マッピング）＋`launcher.ini`＋env 組立＋起動。
 - 検証: 3 モード × 解像度選択肢の screenshot／ログ（`[pcsx2gs-open] size=...` 欄の値確認）・state-hash 同一性（提示非関与の証明）・guest 実行不変（dump 同等）・FPS 実測（提示負荷の観測）。
+
+## 検証結果（2026-12-07・runner 側・検証済み）
+
+実装: `scratch/vendor_unified/PS2Recomp`（`ps2_runtime.cpp` display env 読み＋AR 適合子 window＋borderless＋exclusive option／`gs_pcsx2_backend.cpp` 子 window x,y／`gs_pcsx2_gs.h` InitParams x,y）。ビルド `outlook1_display_build` exit:0・exe 58,723,840 bytes。正典ランナー `-DisplayMode/-DisplayWidth/-DisplayHeight` 引数追加（指定時のみ env 設定・後方互換）。
+
+| run | mode | host | child-rect（AR 適合・中央） | 完走 | FPS |
+|---|---|---|---|---|---|
+| `outlook1_verify_default` | windowed | 640x448 | 640x448@0,0（native・後方互換） | vblank 20500・64s | ~320/s |
+| `outlook1_verify_1280` | windowed | 1280x720 | 1029x720@125,0（10:7・pillarbox） | vblank 20189・58s | ~348/s |
+| `outlook1_verify_borderless2` | borderless | 3840x2160（4K デスクトップ） | 3086x2160@377,0（10:7・pillarbox） | vblank 20034・58s | ~343/s |
+| `outlook1_verify_default2` | windowed | 640x448 | 640x448@0,0（回帰） | vblank 20900・64s | ~327/s |
+
+- **state-hash 同一性（表示は guest に非関与）**: default vs 1280 vs borderless vs borderless2 vs default2 すべて **DETERMINISTIC**（全フィールド一致・first_diff 空）。
+- **guest 実行不変（コード変更またぎ）**: r063（旧 exe・表示変更前）vs default（新 exe）**DETERMINISTIC**（common 206・全一致）。
+- **AR 維持**: 子 window は全ケース 10:7（640x448・1029x720・3086x2160）— stretch なし・レターボックス／pillarbox（`widescreen=1` 非有効化確認）。
+- **borderless バグ修正**: 初回 `GetCurrentMonitor()` を InitWindow 前に呼んだため raylib 未初期化で 0 を返し 640x448 へ fallback していた。InitWindow 後クエリ＋`SetWindowSize`/`SetWindowPosition` でデスクトップ矩形へリサイズするよう修正（borderless2 host=3840x2160 を確認）。
+- **FPS**: 320-348/s・run 間 Comparable（表示変更による顕著な性能低下なし）。
+- **exclusive**: 自動 run には不含（ディスプレイを乗っ取るため）。既存 DLL 機序（`exclusive_fullscreen=1` option 付与）の結線は済・手動／対話検証推奨。
+- **視覚レイアウト（pillarbox 帯）**: sizing はログ（child-rect）で確認。frame.png は guest フレームバッファ キャプチャ（window レイアウトを含まない）— 帯の見た目は対話／window screenshot での確認要。
+
+## 残課題: ランチャー UI（未構築）
+
+確定した「実装形」= ゲーム起動前のランチャー設定。ランチャー UI（ネイティブ C++ 小型 UI: 解像度動的一般＋window モード＋[展望2] 内部スケール＋[展望3] マッピング＋`launcher.ini`＋env 組立＋起動）は**未構築**。ユーザー判断待ち: 今構築（展望1 の仕上げ・展望1/2/3 共通基盤）vs 展望3（マッピング）とまとめて後段。当面は表示設定を env（正典ランナー `-DisplayMode` 等）でのみ変更可能 — 開発期の入口。

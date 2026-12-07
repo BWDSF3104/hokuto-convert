@@ -7,6 +7,9 @@ param(
     [string]$RunName = "",
     [string]$LogFile = "",
     [string]$CacheDir = "",
+    [string]$DisplayMode = "",
+    [int]$DisplayWidth = 0,
+    [int]$DisplayHeight = 0,
     [switch]$Interactive,
     [switch]$Lean,
     [switch]$Diag,
@@ -151,6 +154,12 @@ $env:PS2X_PCSX2GS_SCALE = "1"
 $env:PS2X_PCSX2GS_VSYNC = "0"
 $env:PS2X_R013_DUMP_DIR = $DumpDir
 if (-not $Interactive) { $env:PS2X_R013_TARGET_VBLANK = $TargetVblank }
+
+# Display (Outlook 1: resolution selection + fullscreen/borderless, original AR kept). Set only when
+# specified; unset otherwise so an external env cannot leak (default = runner native 640x448 windowed).
+if ($DisplayMode) { $env:PS2X_DISPLAY_MODE = $DisplayMode } else { Remove-Item Env:PS2X_DISPLAY_MODE -ErrorAction SilentlyContinue }
+if ($DisplayWidth -gt 0) { $env:PS2X_DISPLAY_WIDTH = "$DisplayWidth" } else { Remove-Item Env:PS2X_DISPLAY_WIDTH -ErrorAction SilentlyContinue }
+if ($DisplayHeight -gt 0) { $env:PS2X_DISPLAY_HEIGHT = "$DisplayHeight" } else { Remove-Item Env:PS2X_DISPLAY_HEIGHT -ErrorAction SilentlyContinue }
 
 # Continuous-sampling diagnostics: default off (near-only = terminal dump capture). ON only with explicit -Diag.
 if ($Diag) {
