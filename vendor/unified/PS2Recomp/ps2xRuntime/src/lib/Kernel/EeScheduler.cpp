@@ -543,7 +543,15 @@ void EeScheduler::run()
                         }
                         if (item.currentPriority < 0 || item.currentPriority >= kPriorityCount)
                         {
-                            continue;
+                            // Ready with out-of-range priority: selectReady() iterates valid
+                            // priorities only, so this thread can never be dispatched - a silent
+                            // orphan the membership check below would skip. Count and capture once.
+                            ++m_cntReadyOrphanInvalidPrio;
+                            if (!m_readyOrphanCaptured)
+                            {
+                                captureReadyOrphanOnce(item, tid);
+                            }
+                            break;
                         }
                         const auto &queue = m_readyQueues[item.currentPriority];
                         if (std::find(queue.begin(), queue.end(), tid) == queue.end())
@@ -1639,6 +1647,7 @@ void EeScheduler::dumpSchedulerCounters() const noexcept
               << " make_ready_susp=" << m_cntMakeReadySuspended
               << " sema_wake=" << m_cntSignalSemaWakeup
               << " orphan_passes=" << m_cntReadyOrphanPasses
+              << " orphan_invalid_prio=" << m_cntReadyOrphanInvalidPrio
               << std::endl;
 }
 
@@ -2285,6 +2294,12 @@ void EeScheduler::publishSnapshot()
         snapshot.waitEnterCycle = item.waitEnterCycle;
         snapshot.waitEnterVblank = item.waitEnterVblank;
         snapshot.waitCount = item.waitCount;
+        snapshot.readyQueuePriority = item.currentPriority;
+        if (item.currentPriority >= 0 && item.currentPriority < kPriorityCount)
+        {
+            const auto &queue = m_readyQueues[static_cast<size_t>(item.currentPriority)];
+            snapshot.inReadyQueue = std::find(queue.begin(), queue.end(), id) != queue.end();
+        }
         next.threads.push_back(snapshot);
     }
     std::sort(next.threads.begin(), next.threads.end(), [](const auto &left, const auto &right)

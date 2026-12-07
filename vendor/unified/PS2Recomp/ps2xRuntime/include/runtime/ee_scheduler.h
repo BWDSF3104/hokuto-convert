@@ -221,6 +221,14 @@ struct EeThreadSnapshot
     uint64_t waitEnterCycle = 0;
     uint64_t waitEnterVblank = 0;
     uint32_t waitCount = 0;
+    // Diag (2026-12-08 stall instrumentation (c)): ready-queue membership captured at
+    // publish time, so the stall dump pairs status and queue membership from the same
+    // live-state read (the r087 dump paired snapshot statuses with a separate live
+    // readyQueueSummary() read, leaving the READY_ORPHAN verdict ambiguous).
+    // readyQueuePriority stays out-of-range when the priority is invalid: such a thread
+    // can never be selected by selectReady() (silent orphan).
+    bool inReadyQueue = false;
+    int readyQueuePriority = -1;
 };
 
 struct EeSemaphoreSnapshot
@@ -483,6 +491,10 @@ private:
     uint64_t m_cntMakeReadySuspended = 0;
     uint64_t m_cntSignalSemaWakeup = 0;
     uint64_t m_cntReadyOrphanPasses = 0;
+    // Diag (2026-12-08 stall instrumentation (c)): Ready threads with an out-of-range
+    // priority are unschedulable but were skipped by the membership scan; count them
+    // separately (silent orphans).
+    uint64_t m_cntReadyOrphanInvalidPrio = 0;
     bool m_readyOrphanCaptured = false;
     std::unordered_map<int, EeEventFlag> m_eventFlags;
     std::unordered_map<int, EeAlarm> m_alarms;

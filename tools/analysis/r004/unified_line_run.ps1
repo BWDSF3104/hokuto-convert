@@ -28,6 +28,8 @@ param(
     [int]$JumpinMaxSkips = 10000,
     [switch]$MainPriorityDiag,
     [switch]$MainSemaDiag,
+    [switch]$CompletionSemaDiag,
+    [int]$CompletionSemaCap = 0,
     [int]$StallSamples = 20,
     [int]$StallSampleTicks = 120,
     [switch]$DryRun
@@ -78,6 +80,10 @@ param(
 #     -MainSemaDiag     PS2X_MAIN_SEMA_DIAG=1 + FROM_VBLANK=10000; was in main_run_sema_wait_diag.
 #                      NOTE: the legacy script's PS2X_MAIN_SEMA_DIAG_MAX is NOT read by the current runtime;
 #                      current caps are SIGNAL_MAX/OTHER_MAX/SUMMARY_EVERY/MAX_SUMMARIES (runtime defaults).
+#     -CompletionSemaDiag  PS2X_COMPLETION_SEMA_DIAG=1 (request-completion sema lifecycle log; added 2026-12-08
+#                      for the stall investigation task main-wall-sema-pump-scheduler-diag, instrumentation (a)).
+#     -CompletionSemaCap N  PS2X_COMPLETION_SEMA_CAP=N (runtime default 65536, exhausted at ~vblank 29761 in
+#                      r087 - raise for long stall-hunt runs; runtime prints a one-shot CAP_REACHED marker).
 #     -StallSamples / -StallSampleTicks  stall-net window (defaults 20/120 = previous hardcoded values;
 #                      main_run_lowlog_wall used 60/300)
 #
@@ -199,6 +205,10 @@ if ($MainSemaDiag) {
     $env:PS2X_MAIN_SEMA_DIAG = "1"
     $env:PS2X_MAIN_SEMA_DIAG_FROM_VBLANK = "10000"
 }
+# Completion-sema lifecycle diag (stall investigation instrumentation (a), 2026-12-08):
+# presence-gated env, so unset when the switch is off to prevent caller-env leakage.
+if ($CompletionSemaDiag) { $env:PS2X_COMPLETION_SEMA_DIAG = "1" } else { Remove-Item Env:PS2X_COMPLETION_SEMA_DIAG -ErrorAction SilentlyContinue }
+if ($CompletionSemaCap -gt 0) { $env:PS2X_COMPLETION_SEMA_CAP = "$CompletionSemaCap" } else { Remove-Item Env:PS2X_COMPLETION_SEMA_CAP -ErrorAction SilentlyContinue }
 
 if ($Line -eq "input") {
     $items = @()
@@ -241,6 +251,7 @@ if ($MinimalPresent) { $optIns += "MinimalPresent" }
 if ($JumpinDiscover) { $optIns += "JumpinDiscover" }
 if ($MainPriorityDiag) { $optIns += "MainPriorityDiag" }
 if ($MainSemaDiag) { $optIns += "MainSemaDiag" }
+if ($CompletionSemaDiag) { $optIns += "CompletionSemaDiag" }
 if ($Interactive) { $optIns += "Interactive" }
 $header = "unified_line_run: line={0} run={1} dump={2} target_vblank={3} cache={4} log={5} optins=[{6}] exe={7}" -f `
     $Line, $RunName, $DumpDir, $(if ($Interactive) { "(none)" } else { $TargetVblank }), $CacheDir, `

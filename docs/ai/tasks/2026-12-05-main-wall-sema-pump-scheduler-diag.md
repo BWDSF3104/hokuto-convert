@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-05
-**Next Action**: sub_002C49F0 アーケード結末クラッシュ修正実施済み(案A: game_overrides ネイティブハンドラ・新規 src/lib/game_overrides_hokuto.cpp・ps2EntryRunner へ target_sources 追加でリンカ drop 回避・elfName SLPM_666.60 照合)。ビルド exit:0 exe 58,782,720 B @ 02:02:41。boot probe(PS2X_BOOT_PROBE=after-loadelf)で override bind 実確認: [game_overrides] applying + replaceFunction(0x2c49f0)->ok + applied 1 matching・entry 0x100008。機構検証完了。アーケード結末クラッシュ(vblank ~55100 到達必要)と必殺技フリーズ(0x224e50 登録済)はユーザープレイ検証待ち。同期待ち: ユーザー確認後 scratch/vendor_unified→vendor/unified + commit(コントローラマップ変更も未コミット・累積)・push ブランチ experiment/r010-callback-stack-isolation。残 TODO stub 7件(0x2c4be0/2c5a18/2c7d80/2ee290/eec88/2ef308/2ef348)未実装・到達時個別解析。decisions/2026-12-08-game-override-todo-stub-native-handler.md 記録済。
+**Next Action**: 長期検証 run r088_stall_instr_1（target 700000・cap 3000000・-SemaDiag + completion-sema diag）投入済み（wrapper r088_stall_run・pid 19924・log scratch/r088_stall_run.log）→ 終了後 stall dump を三分岐（真 orphan / silent orphan / 完了デッドロック）で読み root cause 確定 → 修正 → 検証 → 記録 → 同期 push。計装 (a)(b)(c) 実装＋smoke 検証済み（2026-12-08・exe 58,784,768 B @ 03:04:11）
 
 ## 意図 / 背景
 
@@ -699,6 +699,38 @@ r070/r071 証拠（scheduler.txt／gp_watch／tick_ring／stack）との照合:
 - **機構検証完了**（override 適用・ハンドラ bind・build 成功）。**アーケード結末クラッシュの解消はユーザープレイ検証待ち**（vblank ~55100 結末到達が必要・自動検証不可）。
 - 残 TODO stub 7件（0x2c4be0／0x2c5a18／0x2c7d80／0x2ee290／0xeec88／0x2ef308／0x2ef348）は未実装。到達すれば同型のクラッシュの可能性（各自別解析・別途判断）。0x2c4be0／0x2c5a18 は sub_002C49F0 と異なり単純な accessor では無い（0x2c4be0: `lui $v0,0x8007`＋ポインタ walk 系）。
 - 同期待ち: ユーザープレイ確認後に scratch/vendor_unified → vendor/unified ＋ commit（コントローラマップ変更も未コミット・累積）。push はブランチ `experiment/r010-callback-stack-isolation`。
+
+## ストール調査再開: 計装 (a)(b)(c) 実装＋長期検証 run 投入（2026-12-08・ユーザー指示: 自律進行・判断待ち最小化）
+
+**経緯**: ユーザー指示（2026-12-08）:「ストール調査と修正を自律的に実施。判断待ちを最小に」＋「各チェックポイントで同期と PUSH」。r087 READY_ORPHAN 調査（§r087・中断中）を再開。直前にバックログ同期（commit 147a702・controller map＋sub_002C49F0＋記録）を push 済み。
+
+**特定したコード事実（計装設計の根拠）**:
+- stall dump の scheduler.txt は 2 タイミング混在: thread status は `snapshot()`（m_snapshot の最終 publish）、`ready_queues=` は live `m_readyQueues` を lock なしで読む `readyQueueSummary()` → r087「snapshot Ready＋live queue empty」不一致の第一候補（Stage 3(a) artifact 仮説を支持）。
+- orphan scan（run() idle path）は `currentPriority` が [0, kPriorityCount=128) 外なら `continue` → 無効 priority の Ready thread は **silent orphan**（selectReady も有効 priority のみ走査するため最後までスケジュールされず・カウントもされない）。
+- publishSnapshot() は status/priority を取るが ready-queue membership は取らない。
+- gp_watch は request 系グローバル（gp-788C/7888/78A0/78A4・req_ptr 398e70/74/78）を読むが参照先スロット内容从未ダンプ（rdram.bin 全ダンプはあるが slot layout 未知でオフライン判別不可だった）。
+
+**計装（observation only・挙動変更なし）**:
+- **(c) READY_ORPHAN 真偽確定**: `EeThreadSnapshot` に `inReadyQueue`＋`readyQueuePriority` 追加（publish 時点で membership を計算し capture → dump が同一タイミング一貫読みに）。orphan scan の invalid-priority 分岐を `++m_cntReadyOrphanInvalidPrio`＋one-shot capture へ変更（従来 continue）。`[sched-counters]` に `orphan_invalid_prio=`、scheduler.txt thread 行に `in_ready_queue=`/`ready_prio=` 追加。stall 時点の三分岐: Ready＋in_queue=0＋有効 prio → **真の orphan**（scheduler バグ）／invalid prio → **silent orphan**（priority 処理バグ）／Waiting → **完了待ちデッドロック**（sema の signalCount/lastSignal＋completion-sema log＋req_slot で request 特定）。
+- **(a) completion-sema cap**: 固定 65536 → env `PS2X_COMPLETION_SEMA_CAP` 設定可（既定 65536）＋one-shot `CAP_REACHED` マーカー。r087 は ~29761 vblank で枯渇（2.2 events/vblank）・smoke 実測 4.2/vblank → 検証 run は 3000000（700k vblank をカバー）。
+- **(b) request-type**: gp_watch に req_ptr（398e70/74/78）参照先 0x40 バイトのインライン hex ダンプ追加。
+- `unified_line_run.ps1` に `-CompletionSemaDiag`／`-CompletionSemaCap N` スイッチ追加（正典 runner policy: 新条件は同一 script のスイッチ・off 時は env Remove でリーク防止）。
+
+**ビルド＋smoke（検証済み）**:
+- ビルド exit:0（bgp_251acf293001BloBfAwnyx0tsr・20ステップ: header 変更で 16 TU＋EeScheduler/ps2_runtime/Sync＋unity_0＋link）。C4819 警告は既存 em dash（ps2_runtime.cpp:1055 raylib コメント）由来で本編集と無関係（編集 4ファイルは ASCII クリーンをBytes scan で確認）。**exe 58,784,768 B @ 2026-12-08 03:04:11**（前 58,782,720 B @ 02:02:41・+2,048 B）。
+- smoke（`r088_smoke`・target 600・`-SemaDiag -CompletionSemaDiag`・`reason=target-vblank` クリーン終了・crash なし）で計装全部位検証:
+  - thread1 `status=1 in_ready_queue=1 ready_prio=1` の一方で live `ready_queues=none` — **snapshot vs live のタイミング乖離を dump 時点で再現**（target 到達直後の transient。一貫読み（in_ready_queue）の必要性を実証）。
+  - `req_ptr 398e78=0x2f9950`（r087 と一致・pointer 安定）→ slot 内容 16 word インライン採取。398e70/74=0x0 → `(no slot)` 処理確認。
+  - `[sched-counters] ... orphan_passes=0 orphan_invalid_prio=0`（健康時ゼロ）。
+  - completion-sema 2552 events/607 vblank（~4.2/vblank）: create(ra=0x103828)→wait(ra=0x103880)→signal(thread=-1・interruptSafe=1・ra=0x103a28) — r087 の lifecycle 知見と一致。
+
+**長期検証 run（投入済み・回収待ち）**:
+- `background_build.ps1 start r088_stall_run`（pid=19924・wrapper log `scratch/r088_stall_run.log`・status `scratch/r088_stall_run.status`・2026-12-08 03:5x 投入）。
+- 内部: `unified_line_run.ps1 -Line main -RunName r088_stall_instr_1 -SemaDiag -CompletionSemaDiag -CompletionSemaCap 3000000 -TargetVblank 700000`。
+- runner log `scratch/runs/r088_stall_instr_1/r088_stall_instr_1.log`・dump 同ディレクトリ。
+- target 700000 は既知 wall 領域（319549 r087・684212/684300 r082/r083）をカバー。stall 検出で dump＋終了（lottery・どの点で止まるか不明）、stall しなければ 700k で正常終了。bg-build-notify 通知＋保険 wakeup で回収。
+
+**Next**: run 終了後 stall dump（scheduler.txt の三分岐フィールド＋gp_watch req_slot＋completion-sema log の stall 近傍）read → root cause 確定 → 修正 → 検証 → 記録 → 同期＋push。
 
 ## Verification
 

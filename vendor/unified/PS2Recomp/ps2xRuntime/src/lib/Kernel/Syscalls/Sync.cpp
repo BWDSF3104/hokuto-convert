@@ -156,6 +156,33 @@ namespace ps2_syscalls
             return count;
         }
 
+        // Diag (a) 2026-12-08: env-configurable cap (PS2X_COMPLETION_SEMA_CAP). The fixed
+        // 65536 cap was exhausted at ~vblank 29761, long before the stall points under
+        // investigation (r087: 319549), leaving the completion timeline blank near the stall.
+        uint32_t completionSemaLogCap()
+        {
+            static const uint32_t cap = []() -> uint32_t
+            {
+                const char *v = std::getenv("PS2X_COMPLETION_SEMA_CAP");
+                if (v != nullptr && *v != '\0')
+                {
+                    const unsigned long parsed = std::strtoul(v, nullptr, 10);
+                    if (parsed > 0ul)
+                    {
+                        return static_cast<uint32_t>(parsed);
+                    }
+                }
+                return 65536u;
+            }();
+            return cap;
+        }
+
+        bool &completionSemaCapReachedLogged()
+        {
+            static bool logged = false;
+            return logged;
+        }
+
         // Completion sema lifecycle diagnostic (observation only, no behavior change).
         // Tracks semas created by sub_001037D8 (CreateSema caller ra within the
         // sub_001037D8 body 0x1037d8..0x1038a0) and logs create/signal/wait/delete with
@@ -175,8 +202,16 @@ namespace ps2_syscalls
             {
                 return;
             }
-            if (completionSemaLogCount() >= 65536u)
+            const uint32_t cap = completionSemaLogCap();
+            if (completionSemaLogCount() >= cap)
             {
+                if (!completionSemaCapReachedLogged())
+                {
+                    completionSemaCapReachedLogged() = true;
+                    std::cerr << "[completion-sema] CAP_REACHED cap=" << cap
+                              << " vblank=" << ee.currentVSyncTick()
+                              << " further completion-sema events dropped (log truncated)" << std::endl;
+                }
                 return;
             }
             ++completionSemaLogCount();

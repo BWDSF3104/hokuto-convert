@@ -4460,7 +4460,8 @@ void PS2Runtime::run()
                 << " suspend=" << t.suspendCount << " wakeup=" << t.wakeupCount << " depth=" << t.invocationDepth
                 << " waitEnterCycle=" << t.waitEnterCycle
                 << " waitAgeCycles=" << (snap.eeCycle >= t.waitEnterCycle ? snap.eeCycle - t.waitEnterCycle : 0ull)
-                << " waitEnterVblank=" << t.waitEnterVblank << " waitCount=" << t.waitCount << "\n";
+                << " waitEnterVblank=" << t.waitEnterVblank << " waitCount=" << t.waitCount
+                << " in_ready_queue=" << (t.inReadyQueue ? 1 : 0) << " ready_prio=" << t.readyQueuePriority << "\n";
             }
             for (const auto &s : snap.semaphores)
             {
@@ -4542,6 +4543,29 @@ void PS2Runtime::run()
                     << " gp-78EC(index_b)=0x" << u32At(dbgGp - 0x78ECu) << "\n";
                 out << "disp 39249c=0x" << u32At(0x39249Cu) << " req_ptr 398e70=0x" << u32At(0x398E70u)
                     << " 398e74=0x" << u32At(0x398E74u) << " 398e78=0x" << u32At(0x398E78u) << "\n";
+                // Diag (b) 2026-12-08: dump the request slot each runtime-side request
+                // pointer references (r087: req_ptr 398e78=0x2f9950, but the slot contents
+                // were never captured inline, so the pending request type stayed unknown).
+                for (const uint32_t ptrVar : {0x398E70u, 0x398E74u, 0x398E78u})
+                {
+                    const uint32_t target = u32At(ptrVar);
+                    out << "req_slot ptr_var=0x" << ptrVar << " target=0x" << target;
+                    if (target == 0u || target + 0x40u >= PS2_RAM_SIZE)
+                    {
+                        out << " (no slot)\n";
+                        continue;
+                    }
+                    out << "\n";
+                    for (uint32_t off = 0u; off < 0x40u; off += 0x10u)
+                    {
+                        out << "  slot+0x" << off << ":";
+                        for (uint32_t w = 0u; w < 4u; ++w)
+                        {
+                            out << " 0x" << u32At(target + off + w * 4u);
+                        }
+                        out << "\n";
+                    }
+                }
             }
         }
         RUNTIME_LOG("[r013:dump-phase] iop_begin\n");
