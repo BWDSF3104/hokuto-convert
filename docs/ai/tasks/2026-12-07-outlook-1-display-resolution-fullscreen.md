@@ -1,0 +1,82 @@
+# 展望1: 表示の解像度選択＋フルスクリーン／ボーダレス（設計ドラフト）
+
+**Status**: 設計ドラフト完了（2026-12-07・**未実装** — 展望項目の本実装は全シリーズ完了後。ユーザー指示 20261207-1058「ランナー待機中に展望項目の設計・ドラフト」の項目1）
+**確定済み方針**: 実装形 = ゲーム起動前のランチャー設定（ユーザー決定 2026-12-07・`2026-12-04-input-line-controller-114.md` 展望項）。
+**関連**: 展望2（純2Dの高解像度化 — 内部解像度／アップスケーリング系・別途ドラフト）、展望3（コントローラマッピング — ランチャー設定）、R008 高解像度改造分析（`tasks/archive/2026-11-26-r008-hd-patch-analysis.md`・歴史的）、`decisions/2026-12-03-gpu-gs-feasibility-and-backend-switch.md`（gs_options profile）、研究フェーズタスク line 34（内部解像度 640×448 既定・「内部座標系固定」と「可視領域変化」の分離原則）。
+
+## 現状（実測事実・2026-12-07 コード調査・統合ツリー `scratch/vendor_unified/PS2Recomp`）
+
+### 表示スタック（runner → GS）
+
+| 層 | 現状 | 根拠 |
+|---|---|---|
+| ホスト window | raylib `InitWindow(640, 448)`・`FLAG_WINDOW_RESIZABLE` 設定済み | `ps2_runtime.cpp:58-59`（HOST_WINDOW_WIDTH=FB_WIDTH=640・HOST_WINDOW_HEIGHT=DEFAULT_DISPLAY_HEIGHT=448）・`:986-987` |
+| GS 子 window | pcsx2gs バックエンドが host 内 `WS_CHILD` 子 window を作成・サイズ **640×448 ハードコード**（env 上書きなし） | `gs_pcsx2_backend.cpp:655-668`・`ps2_runtime.cpp:281-282`（`params.width=FB_WIDTH`・`params.height=DEFAULT_DISPLAY_HEIGHT`） |
+| 提示 | pcsx2gs アクティブ時: DLL の DX11 swap chain が子 window へ提示（swap chain サイズ = 子 window クライアント矩形）。非アクティブ時: raylib がレターボックス中央倍率で描画（presentWidth/Height 既定 640×448） | `GSDevice11.cpp:868-870`・`ps2_runtime.cpp:4591-4624` |
+| 内部解像度 | ゲーム frame buffer 640×448（FB_HEIGHT=512・表示領域 448）。PCSX2 GS の `GSConfig.UpscaleMultiplier`（内部解像度倍率）は DLL 内に存在。[DoD] ssaa（dod.ini・_supersampling_）は **DoD ホスト側設定で本ツリーにローダーなし**（コメント言及のみ・Bridge.cpp:129,134） | `ps2_runtime.cpp:49-51`・`GSRendererHW.cpp:86`・Bridge.cpp:127-135 |
+
+### 既存の表示系オプション（DLL [DoD] アダプタ・`PS2X_PCSX2GS_OPTIONS` の "key=value;..." 文字列で渡す・`Bridge.cpp:86-237` ApplyOptions）
+
+**既存（そのまま使える）:**
+- `exclusive_fullscreen=1` — DXGI exclusive fullscreen（デスクトップ現モード・`HostStubs.cpp:402-449`・`GSDevice11.cpp:844-907`）。fullscreen モード選択設定は `GSDevice.cpp:276 GetRequestedExclusiveFullscreenMode`（"EmuCore/GS"/"FullscreenMode" 読み・host 提供経路は実装時調査）。
+- `adapter=<DXGI 名>` — GPU 選択（「written by the launcher（画面設定 → ）」コメントあり・DoD ランチャーの前例が DLL に刻まれている、`Bridge.cpp:202-206`）。
+- 画質系: `present_filter`（LinearPresent 0-2）・`native_scaling`（0-4）・`bilinear_upscale`（0-2）・`fxaa`/`fxaa_quality`・`widescreen`・`cas`/`cas_sharpness`・`shadeboost` 群（brightness/contrast/saturation/gamma）・`tv_shader`・`dithering`・`blending`・`half_pixel_offset`・`round_sprite`/`align_sprite`/`merge_sprite`・`tc_offset_x/y`・`autoflush`。
+- `texture_dir`（HD テクスチャ pack・replacement 読込）— 展望2 の資産。
+
+**欠落（本項で新規実装が必要）:**
+- **ボーダレス window モード** — exclusive fullscreen のみ。borderless 経路なし。
+- **表示 window サイズの env/設定** — 子 window・host window とも 640×448 ハードコード。
+- （独断だが関連注記）`dod.ini` ローダーなし — ssaa/supersampling は本ツリーで未結線（展望2 の open question にも記載）。
+
+## 設計
+
+### ランチャー（展望1/2/3 共通基盤・概略）
+
+- **形**: ゲーム起動前のランチャー（ユーザー決定）。実装開始時の候補: (a) ネイティブ C++ 小型 UI（Win32 dialog または raylib — 解像度／ウィンドウモード／[展望2] 内部スケール／[展望3] マッピングを1画面）、(b) 設定ファイル（ini）のみ＋マッピング用 UI 単独。**推奨 (a)**（展望3 のマッピングが対話 UI を要求するため）。
+- **設定永続化**: `launcher.ini`（exe 隣またはユーザーディレクトリ）— ランチャーが書き、起動時に env へ展開して runner を起動。
+- **設定の流れ**: ランチャー UI → ini 保存 → 「ゲーム起動」で env 組立 → `ps2EntryRunner.exe` 起動:
+  - `PS2X_DISPLAY_WIDTH` / `PS2X_DISPLAY_HEIGHT`（**新規**・提示 window サイズ。既定 = 現行定数 640×448 → 後方互換）
+  - `PS2X_DISPLAY_MODE`（**新規**・`windowed` / `borderless` / `exclusive`。既定 `windowed`）
+  - `PS2X_PCSX2GS_OPTIONS`（**既存**・DLL key を "key=value;..." 組立: `exclusive_fullscreen`/`adapter`/`present_filter` 等）
+  - 既存 `PS2X_PCSX2GS_SCALE`/`_VSYNC`/`_DLL`/`_RESOURCES`/`_CACHE` は据え置き（ランチャーが既定値を管理）。
+
+### 解像度選択（項目1 スコープ = 提示／window 解像度）
+
+- **選択肢（launcher 設定）**: native（640×448）/ 2x（1280×896）/ 3x（1920×1344）/ 720p（1280×720）/ 1080p（1920×1080）/ デスクトップフィット。
+- **実装（runner 側・未来）**:
+  1. `PS2X_DISPLAY_WIDTH/HEIGHT` 読み → host `InitWindow` と GS 子 window `params.width/height` を参数化（ハードコード置換・既定は現行定数で後方互換）。
+  2. **アスペクト比**: ゲーム AR 640×448（10:7）vs window AR。DLL 経路は子 window クライアント矩形がそのまま提示サイズ — 子 window をゲーム AR に保ち、host window を選択サイズ＋黑帯（レターボックス／pillarbox）で構成。raylib 非アクティブ経路は既存の中央レターボックス倍率（`ps2_runtime.cpp:4606-4619`）がそのまま機能。stretch（引き伸ばし）は DLL `widescreen=1`（既存）をユーザー選択で提供。
+  3. **内部解像度（アップスケーリング）は項目1 スコープ外** → 展望2 ドラフト（`UpscaleMultiplier`/ssaa 結線/`native_scaling`/`present_filter`/HD pack）。項目1 は提示 window 解像度のみ。
+- **不変条件**: guest 側 frame buffer（640×448）は不変 — 提示層のみの変更。state hash / dump / guest 実行は不変のはず（r013 minimal present の「提示は観測非関与」実績が根拠）。実装時は state-hash 同一性で検証。
+
+### フルスクリーン／ボーダレス（項目1 スコープ）
+
+- `windowed`: 現行動作（host window + GS 子 window）。
+- `borderless`（**新規実装**）: デスクトップ解像度の枠なし window（フォーカス追従・alt-tab 円滑・exclusive 切り替え遅延なし・DPI/マルチモニタで実用）。
+  - 実装候補: (a) **runner 側 Win32**（`GetWindowHandle()` → `WS_POPUP` 化＋デスクトップ矩形 `SetWindowPos`＋子 window サイズ追従）— DLL 非変更・raylib host の style 調整のみ。**推奨**。(b) DLL 側 borderless モード追加（swap chain 経路）— DoD アダプタは exclusive のみ・変更面大。
+  - 検証: DPI awareness（マルチモニタ・スケーリング 100/125/150%）、フォーカス／キーボード／_gamepad_ 入力、解像度変更タイミング（**起動時のみ**を推奨・実行中トグルは後段）。
+- `exclusive`: DLL 既存機序（`exclusive_fullscreen=1`＋デスクトップ現モード）。launcher が options 文字列で渡す。注意: 切り替え遅延・alt-tab 挙動・`FullscreenMode` 設定の host 提供経路（実装時調査）。マルチモニタ時は `HostStubs.cpp` の `DesktopFullscreenMode`（monitor 選択）の挙動確認。
+- **モニタ選択**: マルチモニタ時 — borderless は対象 monitor（launcher 設定 or 現在値）、exclusive はデスクトップモードの monitor。実装時判断（open question）。
+
+### 境界・非目標
+
+- **内部解像度の高解像度化（純2D の鮮度向上）= 展望2**（別ドラフト: `UpscaleMultiplier`/ssaa 結線・HD テクスチャ pack（`texture_dir` 機序既存）・R008 の 640×480 可視領域拡大と「内部座標系固定・可視領域変化分離」原則）。
+- ゲーム側解像度／可視領域の変更（R008 型）は項目1 に含めない（guest 座標系不変・提示層のみ）。
+- FPS / rate: 提示変更は guest 状態に触れない（r013 minimal present の実績）。
+- 本ドラフトは設計のみ — 実装は全シリーズ完了後（ユーザー指示）。
+
+## Open questions（実装開始時に決定）
+
+1. ランチャーの形: ネイティブ exe UI（推奨）vs ini のみ＋マッピング単独 UI。
+2. borderless 実装側: runner Win32（推奨）vs DLL。
+3. exclusive fullscreen のモニタ選択: launcher 設定 vs デスクトップ既定。
+4. stretch（`widescreen=1`）vs レターボックス: 既定とユーザー選択（launcher 設定）。
+5. 実行中の表示切替（ゲーム中フルスクリーン切替キー）vs 起動時設定のみ — 起動時のみ先行を推奨。
+6. dod.ini ssaa 機序: 移植 vs `GSConfig.UpscaleMultiplier` 直接結線 vs 見送り（展望2 関連）。
+7. 解像度選択肢の固定リスト vs 任意入力（desktop fit 含めランチャーで検証）。
+
+## ドラフト成果物（実装開始時・今は行わない）
+
+- runner: `PS2X_DISPLAY_WIDTH/HEIGHT`/`PS2X_DISPLAY_MODE` の env 読み＋window サイズ参数化＋borderless Win32 調整＋子 window サイズ追従。
+- launcher: 設定 UI（解像度／window モード／[展望2] 内部スケール／[展望3] マッピング）＋`launcher.ini`＋env 組立＋起動。
+- 検証: 3 モード × 解像度選択肢の screenshot／ログ（`[pcsx2gs-open] size=...` 欄の値確認）・state-hash 同一性（提示非関与の証明）・guest 実行不変（dump 同等）・FPS 実測（提示負荷の観測）。
