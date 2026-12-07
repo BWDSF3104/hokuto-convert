@@ -346,6 +346,8 @@
 - **ユーザー裁定（04:10）**: FPS 制限を**つけない**のが正しい（env 無時 `SetTargetFPS` 非呼出の post-fix 挙動を維持）。run に `-FpsLimit` は付けない。
 - **state-hash 確認（制限なしで決定論変化なし）**: r066（制限なし・12000・-Diag）vs r067（制限あり 60・12000・-Diag）→ `r011_state_hash_compare.py` 共通 vblank 100..12100（121）**DETERMINISTIC**・`fields_first_diff={}` → 制限なしでも guest 決定論に変化なしを実証。
 - **r064 stall（open blocker）**: r064（制限なし・400000・-SemaDiag）は vblank 12445 で `reason=stall`（missing-target／sema capture 0＝plain wait）。r063（pre-fix・制限 60）は 200000 完走のため stall は pacing 感受性（制限なし timing で顕在）。>200000 探索は本 stall が block；制限なしでの ~12445 停止点調査を次のステップとする。
+- **r069/r070: stall 点可変＋signature 一致**: r069 stall@81198、r070 stall@**288256（200000 超過到達）**。stall 時点 `scheduler.txt` は r069/r070 同一 signature: running=prio0 thread1（pc=0x102788）、thread2(prio8)→sema4・thread4(prio4)→sema10（count=0・waiters=1）、thread3(prio4) ready(q4) 未スケジュール。`-SemaDiag` trigger 0 行。＝決定論 wall ではなく **intermittent な guest scheduler/sema 待ち停止**（priority-inversion 型）。stall dump（rdram/scheduler/ee_context 等）は stall 毎に disk 採取済み。
+- **next（stall 解決の本命）**: sema 4/10 の signaller と prio0 thread1 の機関解析（誰が sema 4/10 を signal すべきか・なぜ prio4 ready thread3 が走らないか）を guest 側で行う。
 
 ## Verification
 
