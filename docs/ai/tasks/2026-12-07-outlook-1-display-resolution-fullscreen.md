@@ -106,3 +106,4 @@
 - **GUI 実機描画確認＝成就**: GLFW window を `AttachThreadInput`（foreground lock 回避）で最前面化＋ランチャーコンソールを画面外移動のうえ、タスクスケジューラ `MuragonScreenCapture`（非表示 pwsh・全面・`C:\Users\fujim\kilo_screen\screen_full.jpg`）を発火して捕獲。全面スクリーンショットで ImGui window "Display & Performance" の描画を確認: 解像度コンボ（3840x2160 60Hz）／Window Mode（Windowed）／FPS Limit（60）／VSync（オフ）／Launch Game・Save ボタン。
 - **以前の未成就原因**: キャプチャ領域が他の画面内容（孤児化 launcher コンソール・Kilo ステータス window）に繰り返し遮蔽され、`SetForegroundWindow` 単独では GLFW を手前へ出せなかった。孤児プロセス（`hokuto_launcher` 10488/15408）停止＋`AttachThreadInput` 最前面化＋全面タスクキャプチャで確認。
 - **状態**: GUI 実機描画＝**成就**。ランチャー v1 はコミット・push 済み（`dfaf51c`）；本記録更新は後続コミット。
+- **後続: native Win32 dialog へ作り直し（ユーザー決定 2026-12-07 04:04）**: 現 raylib+ImGui 版の見た目は不評（デフォルト debug 風・ユーザーに分かりにくい）。ユーザー決定によりランチャー UI を **native Win32 dialog** へ作り直す。**設計・作業は今行わない**；**メイン側調査のランナー待機中**に実施する（20261207-1112「ランナー待機中に実装」と同窓）。作り直し完了までは現 raylib+ImGui 版を据え置き。
