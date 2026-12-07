@@ -383,6 +383,7 @@ r070/r071 証拠（scheduler.txt／gp_watch／tick_ring／stack）との照合:
 
 - **(B)**: 変更＝DMA/GS 完了の deadline/event スケジュール＋no-ready 配送＋pump 完了通知。場所＝EeScheduler.cpp（waitForEvent/scheduleEvent）＋DMA/GS 完了通知箇所。なぜ直るか＝全待ちでも完了割込が配送され waiter が wake するため。リスク＝完了タイミング変化による決定論影響。検証＝上記。
 - **(A)**: 変更＝chunk 内 checkpoint＋strictly-higher preempt。場所＝EeScheduler.cpp run() guest 実行ループ／checkpointDue。なぜ直るか＝spin 中にも高 prio ready が preempt されるため。リスク＝preempt 増加の性能低下・順序変化。検証＝上記。
+- **r072 検証（05:0x）**: stall@326826。scheduler signature は r071 と同一の**全待ち変異**（running=0・ready=none・thread1 status=5・thread2→sema4・thread3→sema9・thread4→sema14）。＝ **(B) 的全待ち変異の再確認**（主改修の妥当性を裏付け）；starve 変異（A）は再発せず。設計前提と矛盾なし。stall 点は可変（324642→326826）だが signature 一定。
 
 ## Verification
 
