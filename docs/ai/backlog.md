@@ -10,7 +10,6 @@
 
 ## P1 (High Priority)
 
-- [ ] Dustloop「Hokuto No Ken Wiki」のフレームデータ・ヒットボックス取得可否と網羅性の確認（GAME_MECHANICS の数値確定）
 - [ ] romhacking hack #6903 v2 の実パッチファイルと作者ブログを取得し、変更箇所の実測値を確定（R008 未完部分）
 - [ ] PS2Recomp をビルドし `ps2x_tests` の失敗命令一覧を取得（ISO 不要の部分だけ先に行える）
 - [ ] コマンド入力の資料間不一致（グレイヴシュート）を実機/PS2 版で確定

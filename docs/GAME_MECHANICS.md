@@ -74,7 +74,7 @@
 
 ### 取得予定のデータ源（`docs/ai/reference/hokuto-data-sources.md`）
 
-- **Dustloop「Hokuto No Ken Wiki」**: フレームデータ＆ヒットボックス（**取得可否・網羅性は未確認**。次の調査で確定）
+- **Dustloop「Hokuto No Ken Wiki」**: フレームデータ＆ヒットボックス — **外部の参考資料**（ユーザー判断 2026-12-07: 個別の調査項目として追跡しない。ゲームが動作すればゲーム自体からの実測を正とする）
 - AC 北斗の拳 仕様Wiki / 攻略Wiki、hokutosite 技コマンド一覧、攻略本 2 冊、大会アーカイブ動画
 - PCSX2 での実測（R005 のアドレス確定 → フレーム単位採取）
 
