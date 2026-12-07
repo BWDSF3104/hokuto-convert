@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-05
-**Next Action**: 長期検証 run r088_stall_instr_1（target 700000・cap 3000000・-SemaDiag + completion-sema diag）投入済み（wrapper r088_stall_run・pid 19924・log scratch/r088_stall_run.log）→ 終了後 stall dump を三分岐（真 orphan / silent orphan / 完了デッドロック）で読み root cause 確定 → 修正 → 検証 → 記録 → 同期 push。計装 (a)(b)(c) 実装＋smoke 検証済み（2026-12-08・exe 58,784,768 B @ 03:04:11）
+**Next Action**: r088_stall_instr_1 回収済（exit:0・34m56s・reason=target-vblank 700018）: stall 無し＋orphan ゼロ（orphan_passes=0/orphan_invalid_prio=0・full-run scan 有効）＋684k wall（0x21bd70）修正検証（missing-target hits=0・684212/684300 通過）＋CAP_REACHED 無し＋完了機構 full-run 健全。健康 700k 参照 = scratch/runs/r088_stall_instr_1/。r085-r087 の stall は freeze 登録前 exe のもの。lottery 再 run r088_stall_instr_2 投入済み（wrapper r088_stall_run2・pid 19224・同 config target 700000・cap 3000000）→ stall なら三分岐（真 orphan/silent orphan/完了デッドロック）で root cause 確定へ、stall 無しなら 700k クリーン 2 連続として「現行 build 非再現」記録＋報告
 
 ## 意図 / 背景
 
@@ -731,6 +731,21 @@ r070/r071 証拠（scheduler.txt／gp_watch／tick_ring／stack）との照合:
 - target 700000 は既知 wall 領域（319549 r087・684212/684300 r082/r083）をカバー。stall 検出で dump＋終了（lottery・どの点で止まるか不明）、stall しなければ 700k で正常終了。bg-build-notify 通知＋保険 wakeup で回収。
 
 **Next**: run 終了後 stall dump（scheduler.txt の三分岐フィールド＋gp_watch req_slot＋completion-sema log の stall 近傍）read → root cause 確定 → 修正 → 検証 → 記録 → 同期＋push。
+
+## r088_stall_instr_1 結果: 700k stall 無し＋684k wall 修正検証＋orphan ゼロ（2026-12-08 03:40 回収）
+
+**run 結果**（wrapper r088_stall_run・exit:0・elapsed 34分56秒・`reason=target-vblank` vblank=700018・クリーン終了・ack 済み）:
+- **stall 無し**。既知 wall 領域すべて通過（12445 r085/r086・319549 r087・684212/684300 r082/r083）。
+- **[sched-counters]（shutdown 時）**: enqueue=1160898・select_hit=1160899・select_miss=2663454・idle_no_ready=1495515・block=1160889・sema_wake=1160593・**orphan_passes=0・orphan_invalid_prio=0**（SEMA_DEADLOCK_DIAG 有効下有効 scan の full-run → orphan ゼロ。r087 の READY_ORPHAN signature 再発せず・真/silent orphan とも不在）。
+- **missing-target total=16**（すべて 0x1e1a70・JALR@0x1d5754・graceful（target word 0x3e00008）・再投入禁止対象）vs r087 15029。**0x21bd70 hits=0** → 684k wall（0x21bd70）不発生。684212/684300 通過と合わせ **r084 登録が 684k wall を修正した概率高**（初検証・ユーザーゲームプレイでの確認は別）。0x1e1f10/f20 spin 系統（sub_001D5720・r087 では 4500 件）は今回不発生（ゲーム状態依存）。
+- **CAP_REACHED 無し**（completion event ~1.2M／cap 3M・runner log 214MB・I/O 負荷 ~100KB/s で観測者効果は無視小）。
+- **完了機構は full-run 健全**: sema_signal_ring が 700018 まで毎 vblank 正常サイクル（sema 5・completion sema 388685（+1/vblank）・4・6 from thread1・sema 3 from thread2）。dump 時点 thread1 は status=0（Running）pc=0x102778 ra=0x103888（DeleteSema ハットパス）・waitCount=771002・running_thread=1・ready_queues=none — **snapshot/live 一致（健康時乖離なし）**。
+- **700k 健康参照**（将来の stall run 比較用・`scratch/runs/r088_stall_instr_1/`）: thread2 Waiting sema4（waitCount=382041＝DMA count と一致）・thread3 Waiting sema9（waitEnterVblank=699464・正常サイクル）・thread4 Waiting sema10（waitEnterVblank=684774・長期待ちは thread4 の定番 pattern: smoke でも vblank 69 から待機）IOP 健全（11 modules・13 threads・7 RPC servers・failed_version_replies=0）・**req_ptr 398e78=0x2f9950 安定・slot 内容は静的テーブル**（vblank 607 と 700018 で同一・0x2f9950 < file_end 0x2fc380 = file-backed 初期化データ → 動的 request 特定には限定的）・gp request 変数（788C/7888/78A0/78A4）は依然 all 0x0。
+- tick_ring: 健康進行（vblank 699930→700006・dma/gif 増加・threads=4 固定）。main thread の pump loop ハットパスが pc=0x123530/0x123548 領域 — **r087 の thread1 pc=0x123548 と同一領域** → その pc 自体は病的でない・r087 の異常は Ready+queue 不在 state の方。
+
+**解釈**: r085/r086/r087 の stall はすべて **freeze 登録前の exe**（0x23f2e0/0x224ed0/0x224e50 登録＋IOP port 修正前）で発生。現行 exe では同領域を stall ゼロ・orphan ゼロで通過。可能性: (1) lottery 分散（stall 確率がもともと低い）・(2) 初期修正（登録／IOP port）がゲームフロー／タイミングを変えて stall 条件を解消。区別不可 → **同 config の再 run で再現性を検証**。
+
+**対応**: r088_stall_instr_2 投入済み（同 config: target 700000・cap 3000000・-SemaDiag + completion-sema・wrapper r088_stall_run2・pid 19224・2026-12-08 04:0x 投入）。stall → 三分岐で root cause 確定へ。stall 無し → 700k クリーン 2 連続となり、stochastic stall は「現行 build で非再現」として記録・報告（ユーザー実機プレイが受け入れ基準）。
 
 ## Verification
 
