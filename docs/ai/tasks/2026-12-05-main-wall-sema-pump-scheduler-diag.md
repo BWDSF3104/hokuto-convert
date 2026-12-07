@@ -396,6 +396,7 @@ r070/r071 証拠（scheduler.txt／gp_watch／tick_ring／stack）との照合:
 6. **不確かさを明言**: root cause 未特定なら「不確か」と明言し修正案を出さない。証拠を集める run／解析を先に行う。
 
 **適用**: 以降のすべての stall／deadlock 解析に適用。**(B)/(A) 再評価＝反証により保留維持**: (A)「preemption 失敗」は「running alive＋高 prio ready 存在」を要するが thread1 は **Dormant（死亡）** で反証；(B)「interrupt 未配送／wakeup 消失」も正本が missing-target→dormant（jump-in wall）であるため反証。**jump-in 0x1fb090 単点サイクルは規則3に適合（missing-target 存在→jump-in 登録第一候補）のため継続**。以降の解析報告は root cause 特定過程（thread 状態／missing-target／前提検証／反証）を明示する。
+- **r073 jump-in 0x1fb090 検証 PASSED（05:3x）**: canonical・target 400000・-SemaDiag。`reason=target-vblank vblank=400015`（**target 到達・stall なし**）・elapsed 1176.67s（~340 vblank/s・r070 ~329 並・性能低下なし）。**0x1fb090 missing-target=0**・**thread1 status=1（Ready・dormant 化なし）**・**全待ち変異再発なし**（run は target 完走）。到達 vblank 400015 > 326826。**jump-in 単点登録 0x1fb090 で main-wall 解消**。missing-target 総数 15031 はすべて graceful（0x1e1f00〜f20 等・非致命）。
 
 ## Verification
 
