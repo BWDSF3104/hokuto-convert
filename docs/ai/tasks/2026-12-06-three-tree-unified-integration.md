@@ -1,8 +1,8 @@
 # 3本-tree統合 scratch/vendor_unified（メイン線＋入力線の両再現ゲート）
 
-**Status**: 進行中。宣言: 現行のソースツリーは scratch/vendor_unified/PS2Recomp のみ。旧ツリーは削除済み（2026-12-07・ゴミ箱へ・復元可能）。文書同期完了。統合: 入力線ゲート PASS、メイン線ゲート未達（readback 主因ではなく切り分け停止・無入力 window close 早期終端は未解決）。
+**Status**: 完了（2026-12-07・ゲート承認済み・repo 着地済み）。宣言: repo 正典ソーススナップショット = vendor/unified/PS2Recomp（commit 6be68ff）・build/edit 作業ツリー = scratch/vendor_unified/PS2Recomp。旧ツリー削除済み。残るは観察レベルの未確認項目（0x1e1f10/f20 の graceful 停止理由・window close と HID churn の関連）で blocker ではない。クローズ（完了時 Memory Bank 操作）はユーザー指示待ち。
 **Date**: 2026-12-06
-**Next Action**: メイン線ゲート・フル span run 検証済み（2026-12-07・main_gate_200k）: 到達 200,237 vblank（target 200K 超過・旧 wall ~170,600 超過）・平均 365.4/sec・クリーン終端（window close/stall なし）・dump 10ファイル完全・title 描画健全・IOP 5,589 命令/vblank 平坦。missing-target: hard 16 + graceful 9,010（0x1e1a70/1e1f10/1e1f20 各 3,000・jr \ return stub・0x1e1a70 は再投入禁止候補→graceful 維持・領域初到達 run）。ゲート合否解釈＋repo 取り込み（最終着地）実施はユーザー判断待ち。
+**Next Action**: repo 着地完了（2026-12-07・commit 6be68ff・third_party バイト同一検証済み 378/378・検証 313 ファイル staged・build 健全性 OK・pointer check OK）。AGENTS.md 宣言更新済み。ユーザーの次の指示待ち（クローズ判断・観察項目の追及はいずれもユーザー判断）。
 
 ## 意図 / 背景
 
@@ -427,6 +427,25 @@
 - 短 span run（5K〜80K）は 0x1e1xxx 領域に未到達のため missing-target 0 件だった — 本 run が領域初到達。
 
 **結論:** フル span 到達（200,237）・クリーン終端・dump 完全・title 描画健全・IOP 平坦。速度は障害ならず（365/sec・9分10秒）。missing-target は 0x1e1xxx return stub 領域で graceful handling 継続（hard 16 + graceful 9,010・禁止候補 0x1e1a70 含む）— ゲート合否の解釈はユーザー判断。repo 取り込み（最終着地）は本ゲート結果の判断後。
+
+### 2026-12-07 repo 着地実施（vendor/unified 取り込み・完了）
+
+ユーザー指示（ゲート承認済み・missing-target graceful 継続を合格とみなす）: 取り込み実施。決定: ブランチは現行 `experiment/r010-callback-stack-isolation` のまま（main へ統合しない）・root `.gitignore` へ `vendor/**/third_party/` 追記・統合 repo の `.git`（385e2fa 系）は scratch 内残置（bundle 不要）。追加条件: **third_party は一切未改変（由来とバイト同一）が着地条件**。scratch ツリーの repo 主ツリーへの昇格は行わない。
+
+**third_party 検証（着地前・合格）:**
+- 由来記録: `S:\Documents\Kilo_Commons\reference\PS2Recomp-Fixer\third_party\src\pcsx2gs`（staging 記録: 本タスク参照元 `2026-12-04-gpu-gs-authoritative-backend-candidate-f.md:35`・378 files / 13.57 MiB）。
+- `docs/ai/tmp/third_party_verify.ps1`（SHA256 逐ファイル比較・read-only）: working 378 / origin 378・mismatch 0・両側欠落 0 → **BYTE_IDENTICAL**。
+
+**実施手順（ユーザー指示どおり）:**
+1. 前セッション staged バッチ（22 ファイル）を先行コミット（index 整理・着地コミットと分離）。
+2. `robocopy scratch\vendor_unified\PS2Recomp vendor\unified\PS2Recomp /E /XD .git third_party build`（exit 1 = 成功・119.82 MB）。
+3. root `.gitignore` へ `vendor/**/third_party/` 追記・`git add vendor/unified`・`git add -u vendor/crash vendor/fps`（削除ステージ: 312 D + 306 rename = 618 全量）。
+4. 検証: staged `vendor/unified` = **313 ファイル**（tracked 314 − `register_functions.cpp`（ignore 設計）− フォント 2（root `external/` ルール除外・旧ツリーも未追跡の先行例）+ HID バックエンド 2）・`generated|third_party|register_functions` の staged ヒット 0・vendor/unified の untracked 0・scratch build 健全性: ninja no-op exit 0（exe 不変 08:29:49/58720768）・`agents_pointer_check.py` OK（28 checked）。
+   - **付随修正**: `ninja_main_dev_noltcg.ps1` の既定 `BuildDir` が旧ディレクトリ `PS2Recomp_main_dev_noltcg_ninja`（CMake cache が削除済み `scratch/vendor` を指し再生成時に失敗）だった → 既定を `PS2Recomp_unified_dev_noltcg_ninja` へ修正・コメント英語更新。
+5. 着地コミット **`6be68ff`**（feat: 統合ツリーを vendor/unified として repo へ取り込み（旧 crash/fps ツリー削除））。
+6. 文書更新: AGENTS.md「現行ソースツリー」宣言（repo 正典スナップショット = vendor/unified・作業ツリー = scratch/vendor_unified・同期方向 scratch→vendor）・本節・current-task.tsv。
+
+**留意:** repo 単体では runner ビルド不可（生成物 + third_party 非同梱・旧ツリーと同じ situation）。fresh clone 時は scratch ツリーからの再生成または ISO からの再生成が必要。
 
 ## 完了時 Memory Bank 操作
 

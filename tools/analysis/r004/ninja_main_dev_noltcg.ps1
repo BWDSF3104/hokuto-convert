@@ -1,13 +1,14 @@
 param(
     [ValidateSet("build", "probe", "run")]
     [string]$Mode = "build",
-    [string]$SourceDir = "scratch/vendor/PS2Recomp",
-    [string]$BuildDir = "scratch/build/PS2Recomp_main_dev_noltcg_ninja",
+    [string]$SourceDir = "scratch/vendor_unified/PS2Recomp",
+    [string]$BuildDir = "scratch/build/PS2Recomp_unified_dev_noltcg_ninja",
     [int]$Parallel = 8
 )
 
-# メイン側 Ninja 系統 build/run ラッパー（2026-12-02・review 側 ninja_review_dev_noltcg.ps1 の踏襲。
-# 対象: scratch/vendor（diag128 適用済みメイン側 generated）・出力: scratch/build/PS2Recomp_main_dev_noltcg_ninja）。
+# Main-side Ninja build/run wrapper (2026-12-02, follows review-side ninja_review_dev_noltcg.ps1).
+# Target: scratch/vendor_unified/PS2Recomp (unified tree); output: scratch/build/PS2Recomp_unified_dev_noltcg_ninja.
+# Default BuildDir updated 2026-12-07: the old main_dev build dir cache pointed at the deleted scratch/vendor tree.
 
 $ErrorActionPreference = "Stop"
 

@@ -8,7 +8,9 @@ PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉�
 
 ## 現行ソースツリー（宣言）
 
-現行のソースツリーは `scratch/vendor_unified/PS2Recomp` のみ。旧ツリーは削除済み。履歴文書中の旧ツリーへの言及は当時の記録であり、現行の作業場所を示さない。
+- repo 正典ソーススナップショット: `vendor/unified/PS2Recomp`（2026-12-07・ゲート承認済み着地・commit 6be68ff）。生成物（`generated/`・`register_functions.cpp`・`ps2_recompiled_functions.*`）と `third_party/` は repo 非同梱（`.gitignore` 除外・third_party は由来と SHA256 バイト同一検証済み 378/378）。
+- build/edit 作業ツリー: `scratch/vendor_unified/PS2Recomp`（生成物 + third_party を含む・runner ビルドはこちら）。同期方向: scratch（編集元）→ vendor/unified（正典スナップショット）をマイルストーン時。scratch ツリーを repo の主ツリーへ昇格しない。
+- 旧ツリー（`vendor/crash`・`vendor/fps`・`scratch/vendor`・`scratch/vendor_fps`）は削除済み。履歴文書中の旧ツリーへの言及は当時の記録であり、現行の作業場所を示さない。
 
 ## 続行手順（作業の入口）
 
