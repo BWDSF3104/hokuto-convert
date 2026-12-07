@@ -1,9 +1,41 @@
+import os
 import re
 import sys
 from pathlib import Path
 
 ROOT = Path(r"S:\Documents\Kilo_Commons\HokutoConvert")
 AGENTS = ROOT / "AGENTS.md"
+
+# KI-20261207-34 fix: a backtick span may also refer to something that exists in
+# the working tree (scratch/vendor_unified/PS2Recomp) instead of the repo root.
+# Generated artifacts and third_party are intentionally not shipped in the repo,
+# and bare names such as "generated/" resolve deeper inside the tree
+# (ps2xRuntime/src/runner/generated), so the existence check uses two bases:
+# repo root first, then the working tree as a path-suffix match. The worktree
+# relative-path set is built lazily (only when a root miss occurs).
+WORKTREE = ROOT / "scratch" / "vendor_unified" / "PS2Recomp"
+_worktree_paths = None
+
+
+def _worktree_relative_paths():
+    global _worktree_paths
+    if _worktree_paths is None:
+        _worktree_paths = set()
+        if WORKTREE.exists():
+            for dirpath, _dirnames, filenames in os.walk(WORKTREE):
+                rel = Path(dirpath).relative_to(WORKTREE).as_posix()
+                if rel != ".":
+                    _worktree_paths.add(rel)
+                for name in filenames:
+                    _worktree_paths.add(Path(dirpath, name).relative_to(WORKTREE).as_posix())
+    return _worktree_paths
+
+
+def _exists_in_worktree(span):
+    needle = span.rstrip("/")
+    if not needle:
+        return False
+    return any(rel == needle or rel.endswith("/" + needle) for rel in _worktree_relative_paths())
 
 SKIP_EXACT = {
     "bin/", "docs/", "research/", "tools/", "docs/ai/", "external/", "scratch/", "output/",
@@ -22,9 +54,6 @@ SKIP_EXACT = {
     "*.iso", "*.bin", "*.chd", "__pycache__/", "*.pyc", "build-*/", ".cache/",
     "CMakeCache.txt", "CMakeFiles", ".vs/", ".vscode/", "research/extracted/",
     "0x2C81E0", "0x2C81CC", "sub_001CDD40", "func_11A7C0", "func_119CB8",
-    # AGENTS.md "現行ソースツリー" declaration mentions (not pointers): artifacts
-    # intentionally not shipped in the repo (KI-20261207-34, user decision 2026-12-07).
-    "generated/", "register_functions.cpp", "third_party/",
 }
 
 ARCHIVE_BOUND = (
@@ -81,7 +110,8 @@ for lineno, line in enumerate(lines, 1):
         if not (s.endswith((".md", ".py", ".tsv", ".cpp", ".txt", ".h", ".ps1")) or s.endswith("/")):
             continue
         checked += 1
-        if not (ROOT / s).exists():
+        # Two-base existence check (KI-20261207-34): repo root or working tree.
+        if not (ROOT / s).exists() and not _exists_in_worktree(s):
             missing.append((lineno, s))
         if s.startswith(ARCHIVE_BOUND):
             archive_refs += 1
