@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-05
-**Next Action**: run 7 = クリーン 700k（vblank 700008・4 連続クリーン run4/5/6/7 → 恒久 stall 1/7 ~14%）。健康定格との対比: run 7 meta pc=0x297d98（thread1 main pump 待機点 sub_00297D80 内＝健康時定格）、run 3 stall = thread1 待機点から逸脱し sub_00293BA0 内部（epilogue）で停止。run 8 実行中（強化 exe・同 config・wrapper r088_stall_run8・pid 8188）→ stall なら full dump で spin ループ特定＋root cause；clean なら探索継続（~14%）。連続クリーン累積したら決定論的捕獲（pc-history 計装: watchdog が stall 中 thread1 ctx->pc 反復サンプル）を再検討。stall 線収束後 GGPO 設計へ（受け入れ基準ユーザー実機プレイ）
+**Next Action**: run 8 クリーン 700k（vblank 700048・5 連続クリーン run4-8 → 恒久 stall 1/8 ~12.5%）。静的解析 call chain 確定: main loop（jal @0x123540→sub_00297D80・唯一呼叫 site）→ sub_00297D80（straight-line・ループ無し）→ sub_00293BA0（straight-line wrapper）→ spin 候補は外側 main loop（0x123540 領域）。.114 パラレル stall 再現投入: unified-runner-only profile を stall 計装 config へ更新（target 700000・stall 60×300・completion-sema diag/cap 3M・state/callback diag 除去・validator PASS・bak-20261208-stall-hunt）＋.114 ビルド r089_build_hardening（unified-buildonly・(a)(b)(c)＋hardening 再ビルド・building）＋ローカル run 9（r088_stall_instr_9・pid 18716）投入。Next: .114 ビルド完了実確認 → 3 並行 stall 再現 run（stall_par2_a/b/c・強化 exe）投入 → dump で main loop spin ループ特定＋root cause。stall 線収束後 GGPO 設計へ。
 
 ## 意図 / 背景
 
@@ -838,6 +838,31 @@ s1=a0, s0=a1 → func_1029E0(0) → func_100CA8(0,0) → func_1014E8(s1,s0) → 
 **健康定格との対比**: run 7 meta pc=0x297d98（thread1 が main pump 待機点 sub_00297D80 内＝健康時定格・run 4 ra=0x297d98／run 3 dbgPc=0x297d98 と同一）。run 3 stall は thread1 がこの待機点から逸脱して sub_00293BA0 内部（epilogue）で停止 → **定格（0x297d98 待機）と stall 状態（sub_00293BA0 内部）の対比が clearer に**。
 
 **Next**: r088_stall_instr_8 投入済み（強化 exe・同 config・wrapper r088_stall_run8・pid 8188）→ stall: full dump で spin ループ特定＋root cause；clean: 探索継続（~14%）。**連続クリーンが累積したら決定論的捕獲（pc-history 計装: watchdog が stall 中 thread1 ctx->pc を反復サンプル）を再検討**。stall 線収束後は GGPO 設計へ（受け入れ基準はユーザー実機プレイ）。
+
+## run 8 結果＋静的解析 call chain 確定＋.114 パラレル stall 再現投入（ストール再現：数を投げる・ユーザー指示 2026-12-08）
+
+**run 8 結果**（wrapper r088_stall_run8・exit:0・elapsed 35分56秒・meta 2151.42s・`reason=target-vblank` vblank=700048・クリーン終了・通知受領＝ack 不要・ledger already-recorded）: stall 無し。post_capture frame=1 640x478 gs-read-local:display1（frame.png 271,460 B 実 frame）・EDEADLK 0・watchdog なし・clean shutdown。**5 連続クリーン（run 4,5,6,7,8）→ 恒久 stall 1/8（~12.5%）**。meta pc=0x1027a8 ra=0x297d98（thread1 main pump 待機点＝健康定格）。
+
+**静的解析 call chain 確定（run 3 stall pc 0x293bd8 の caller 追跡・蓄積分を統合）**:
+```
+main pump loop（jal @0x123540 → sub_00297D80・return 0x123548・part_000.cpp:147884・唯一の呼叫 site）
+  → sub_00297D80（0x297d80-0x297e70・straight-line・末尾 jal func_260D80 → ld ra → jr $ra @0x297e5c・内部ループ無し・待機 syscall @0x297d94→ra 0x297d98）
+    → sub_00293BA0（0x293ba0-0x293bf0・straight-line wrapper・jal @0x293bb8 func_1029E0(0) / @0x293bc4 func_100CA8(0,0) / @0x293bd0 func_1014E8(s1,s0)・epilogue label_293bd8）
+```
+両 pump 関値いずれもループ無し → **spin 候補は外側 caller＝main loop（0x123540 領域）**。run 1 tick_ring ハットパス pc=0x123530/0x123548 と同一領域だがそれ自体は病的でない（r087 thread1 pc=0x123548 も同領域）。健康定格＝thread1 が sub_00297D80 待機点（pc/ra=0x297d98・run 4 ra／run 7 meta／run 3 dbgPc）、run 3 stall はここから逸脱して sub_00293BA0 epilogue（0x293bd8）。sub_00297D80 の gp 変数（-0x79AC=0x2FC6C4・-0x7940/-0x7920/-0x793C/-0x791C/-0x7914/-0x795C・call func_292D80/292D60/292D10/260D80）は rdram.bin からオフライン検証可能。→ **stall 再現 dump で main loop（0x123540 領域）の spin ループ＋thread1 実在 pc/ra を確定** necessity。
+
+**.114 パラレル stall 再現（ユーザー指示「とにかく数で攻める」・現行リレー interface を記録＋コードから確認済み・想定投入ではない）**:
+- **現行リレー interface（2026-12-07 パラレル対応・`\\192.168.2.114\Build\relay\job-runner.ps1` 実読）**: ゲートは encoder（Amatsukaze/x264/x265）＋ **build-dir conflict のみ**（全ジョブ直列化ではない・`Test-BuildDirConflict`）。`jobIsolation: true` ジョブは per-job build/run ディレクトリ（`C:\Build\jobs\<slug>\{build,run}`）使用・`Resolve-JobCommand` が buildDir トークンを置換・isolated ジョブ同士は競合せず**並行可能**（`if ($otherIsolated -or $ownIsolated) { continue }`）。`runOnly: true` は configure/build を飛ばし artifact 存在確認（`Test-RunOnlyArtifact`・workRoot 相対）後に run。**buildDir フィールドの不存在が必須**（トークン置換が runCommand の絶対 exe パスを garbage 化するため・validator「runner-only の buildDir 必須不在」検査済み・12-07 バグ修正）。`unified-parallel`（per-job 並行 build）はルール違反のため削除済み・現行は `unified-runner-only`（runOnly＋jobIsolation）＋`unified-buildonly`（単一逐次 build）。
+- **前提（要再ビルド）**: .114 exe は 12-07 19:45 の Stage3a 版（58,836,992 B）で **(a)(b)(c) 計装＋dump hardening 欠落** → 強化 exe での再現には単一・逐次再ビルドが前提。buildonly ジョブと runner-only run の重複投入禁止（exe ファイルロック）。
+- **profile 更新（`unified-runner-only`・ローカル stall 計装 config へ整合・`docs/ai/tmp/update_profile_stall_hunt.py`）**: target 600000→**700000**・**stall window 60×300**（`PS2X_R013_STALL_DUMP=1`/`STALL_SAMPLES=60`/`STALL_SAMPLE_TICKS=300`・KI-36 一時的ポーズ誤発火回避）・**completion-sema diag＋cap**（`PS2X_COMPLETION_SEMA_DIAG=1`/`COMPLETION_SEMA_CAP=3000000`・計装 (a)）追加・**`PS2X_CALLBACK_STACK_DIAG`/`PS2X_STATE_HASH` 除去**（ローカル stall run は -Diag 未設定・観測者効果・timing 同化のため）。GS backend pcsx2（絶対 DLL/resources）／`GS_AUTHORITATIVE=1`／`PCSX2GS_VSYNC=0`／heap guard 0／sched det／per-job dump（`%CD%\dump`）／gs_cache（`%CD%\gs_cache`）／ISO 絶対パスは維持。バックアップ `profiles.json.bak-20261208-stall-hunt`・validator **ALL_CHECKS_PASSED（77 profiles・runOnly/jobIsolation/buildDir 不在/timeout 90/全 env 検査）**。
+- **投入（2026-12-08 08:0x JST）**:
+  - **.114 ビルド** `r089_build_hardening`（profile `unified-buildonly`・自動同期込み（scratch/vendor_unified ほか）・(a)(b)(c)＋hardening 再ビルド・`background_build.ps1 start` で包み pid 19236・remote state=building 確認 08:09:55 JST・pid 8608・C4819 は既存 em dash のみ・ps2_runtime.cpp コンパイル済み→unity コード生成中）。
+  - **ローカル run 9** `r088_stall_instr_9`（強化 exe・同 config: wide window 60×300・target 700000・cap 3000000・-SemaDiag + completion-sema・wrapper `r089_stall_run9`・pid 18716・起動確認済み optins=[SemaDiag,CompletionSemaDiag]）。
+- **計画（build 完了確認後）**: .114 ビルド完了実確認（`scratch/r089_build_hardening.log` 末尾＋remote `.status` state=done/buildExit=0＋exe 更新日時/サイズが旧 58,836,992 B @12-07 19:45:24 から変化）後、**更新済み `unified-runner-only` で stall 再現 run を 3 並行投入**（slug `stall_par2_a/b/c`・`background_build_remote.ps1 -Detached` を `background_build.ps1 start` で包み turn 非保持・launcher 直呼び禁止）。並行数 3 は GTX 1660 Ti 負荷考慮の moderate 設定（前例 2 の増・native 640x448 で GPU 律速ではなく CPU/JIT 律速・stall run は早期終端のため clean run のみtimeout 90分に接近）。回収は bg-build-notify＋保険 wakeup（ビルド +50m・run 9 +55m・投入後 run +100m）。
+
+**投入 run 数（集計・2026-12-08 08:1x 時点）**: ローカル run 9（実行中・結果待ち）＋ .114 ビルド r089_build_hardening（building・run は build 完了後に 3 並行投入予定）。run 8 はクリーン 700k（結果確定・5 連続クリーン）。
+
+**Next**: .114 ビルド完了実確認 → **3 並行 stall 再現 run 投入**（stall_par2_a/b/c・強化 exe・stall 計装 config）→ 回収（bg-build-notify＋保険 wakeup）。stall 再現 run の dump（scheduler.txt thread1 三分岐 in_ready_queue/ready_prio＋gp_watch req_slot＋completion-sema log stall 近傍＋rdram.bin の sub_00297D80 gp 変数）で **main loop（0x123540 領域）の spin ループ特定＋root cause 確定**へ。ローカル run 9 と合算して stall を捕獲（~12.5%/run・並行で再現確率上げる）。stall 線収束後は GGPO 設計へ（受け入れ基準はユーザー実機プレイ）。連続クリーンがさらに累積したら決定論的捕獲（pc-history 計装）も選択肢として再検討。
 
 ## Verification
 
