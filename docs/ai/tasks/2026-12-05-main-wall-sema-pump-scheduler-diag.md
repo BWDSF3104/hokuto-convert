@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-05
-**Next Action**: run 8 クリーン 700k（vblank 700048・5 連続クリーン run4-8 → 恒久 stall 1/8 ~12.5%）。静的解析 call chain 確定: main loop（jal @0x123540→sub_00297D80・唯一呼叫 site）→ sub_00297D80（straight-line・ループ無し）→ sub_00293BA0（straight-line wrapper）→ spin 候補は外側 main loop（0x123540 領域）。.114 パラレル stall 再現投入: unified-runner-only profile を stall 計装 config へ更新（target 700000・stall 60×300・completion-sema diag/cap 3M・state/callback diag 除去・validator PASS・bak-20261208-stall-hunt）＋.114 ビルド r089_build_hardening（unified-buildonly・(a)(b)(c)＋hardening 再ビルド・building）＋ローカル run 9（r088_stall_instr_9・pid 18716）投入。Next: .114 ビルド完了実確認 → 3 並行 stall 再現 run（stall_par2_a/b/c・強化 exe）投入 → dump で main loop spin ループ特定＋root cause。stall 線収束後 GGPO 設計へ。
+**Next Action**: .104/.114 分担（ユーザー指示「再現待ちにこれ以上時間をかけない」）: .104 は GGPO 設計へ移り設計ドラフト完成（docs/ai/reference/ggpo-rollback-design.md・設計のみ・未実装・G3 未達・SaveState 不在・改善案は §10 記録のみ・6範囲＝API 統合/advance_frame 対応/state serialize/入力 delay 予測/G3 決定論要件/ネットワーク）。.114 は stall ハント継続: ビルド r089_build_hardening building 中（EeScheduler.h 変更に伴う LTCG 再コンパイル・~32分・build.log「コード生成しています」unity/part_009/010・exe 2MB 途中）→ 完了実確認後 3 並行 stall run（stall_par2_a/b/c・unified-runner-only 更新済み stall 計装 config・target 700000・stall 60×300・completion-sema）投入（buildonly と runner-only 重複禁止・予約 wakeup +50m／通知）。ローカル run 9（r088_stall_instr_9・pid 18716）実行中（vblank 424197・回収予約 +55m）。Next: .114 ビルド完了 → 3 並行 run 投入 → stall 再現 dump で main loop（0x123540 領域）spin 特定＋root cause（GGPO 設計と並行）。GGPO 実装はユーザー明示指示＋G3 合格待ち。run 8 はクリーン 700k 記録済み（5 連続クリーン・stall 1/8）。
 
 ## 意図 / 背景
 
@@ -863,6 +863,25 @@ main pump loop（jal @0x123540 → sub_00297D80・return 0x123548・part_000.cpp
 **投入 run 数（集計・2026-12-08 08:1x 時点）**: ローカル run 9（実行中・結果待ち）＋ .114 ビルド r089_build_hardening（building・run は build 完了後に 3 並行投入予定）。run 8 はクリーン 700k（結果確定・5 連続クリーン）。
 
 **Next**: .114 ビルド完了実確認 → **3 並行 stall 再現 run 投入**（stall_par2_a/b/c・強化 exe・stall 計装 config）→ 回収（bg-build-notify＋保険 wakeup）。stall 再現 run の dump（scheduler.txt thread1 三分岐 in_ready_queue/ready_prio＋gp_watch req_slot＋completion-sema log stall 近傍＋rdram.bin の sub_00297D80 gp 変数）で **main loop（0x123540 領域）の spin ループ特定＋root cause 確定**へ。ローカル run 9 と合算して stall を捕獲（~12.5%/run・並行で再現確率上げる）。stall 線収束後は GGPO 設計へ（受け入れ基準はユーザー実機プレイ）。連続クリーンがさらに累積したら決定論的捕獲（pc-history 計装）も選択肢として再検討。
+
+## .104 GGPO 設計着手＋.114 stall ハント継続の分担（ユーザー指示 2026-12-08「再現待ちにこれ以上時間をかけない」）
+
+**指示**: .104（メイン）は GGPO 設計へ移る（Phase 06・設計のみ・キューに入っていた GGPO 設計指示を開始）。.114 は stall 再現ハントを継続（パラレルで複数 run 投入・stall 時 dump 取得）。再現したら dump 解析→根因確定→改修を GGPO 設計と並行。改善案は記録だけして実装しない。
+
+**GGPO 設計ドラフト作成（`docs/ai/reference/ggpo-rollback-design.md`・設計のみ・未実装）**:
+- **Status**: ドラフト。**G3（決定論性5試験）未達・SaveState/LoadState API 不在・決定論 blocker 有効（KI-20261126-02）**。Phase 08 合格前に実装へ進まない（PROJECT_SPEC §11・NETWORK.md）。実装許可を意味しない。改善案は §10 に記録のみ。
+- **範囲（6）**: ① GGPO セッション構築＋API 統合（C API・ggponet.h・`ggpo_start_session`＋必須6コールバック begin_game/advance_frame/load_game_state/save_game_state/free_buffer/on_event・毎フレーム `ggpo_add_local_input`→`ggpo_synchronize_inputs`（prediction limit 超過時非OKなら進行しない）→`ggpo_advance_frame`・SyncTest 決定論検証）② runner simulation ループ→advance_frame 対応（現行 `PS2Runtime::run()`→`EeScheduler::run()` host-clock 進行＋GS/vsync 別スレッドを headless fixed-step `step(frame_input)`＋GGPO セッション駆動へ・simulation/presentation 分離）③ 状態保存/復元（現行 SaveState 不在・保存対象＝guest RAM/CPU context/EE scheduler/RNG 状態（host static→保存へ）・IOP/VU1/DMA 要確定・non-game state 分離・単一 GameState 構造体・<1.67ms 速度要件・state hash カバーレッジ缺口）④ 入力（論理入力固定長・frame 番号紐付け・used inputs で step・frame delay・prediction limit→停止・演出 cancel・desync 検出）⑤ 決定論要件（G3 5試験 D1〜D5・現状 D2 不一致観測済み・blocker 充足＝壁時計5経路仮想化＋cycle ベース scheduler＋RNG 状態保存＋命令スカラー化＋FPU 実測＋upstream PR）⑥ ネットワーク（GGPO MIT・UDP/P2P・relay 分離・同期するもの/しないもの・セッションフロー・著作権境界）。
+- **根拠**: 方式 B decision・R009・RECOMPATIBILITY §決定論性・KI-20261126-02・TEST_STRATEGY（5試験＋rollback R1〜R4）・NETWORK・BASIC_DESIGN §4.8/§9/§10・PROJECT_SPEC §9/§11/§16・GGPO DeveloperGuide（pond3r/ggpo・実 fetch 確認）。
+- **未確定・要実測（§11 に記録）**: 保存対象の完全範囲（IOP/DMA/VU1/GS 進行）・浮動小数丸め一致・GGPO Windows/MSVC ビルド状態・入力遅延/予測上限パラメータ・原作入力仕様・guest dlmalloc stub 化と save/load 整合・advance_frame callback 規約。
+
+**.114 stall ハント状態（本ターン時点）**:
+- **ビルド `r089_build_hardening`**: 現在も `state=building`（投入 08:09:55 JST・~32分経過・pid 8608）。EeScheduler.h ヘッダー変更（inReadyQueue/readyQueuePriority 追加）による LTCG 再コンパイルで通常より長期。build.log 末尾「コード生成しています。」（unity_0_cxx.cxx＋ps2_recompiled_functions_part_009/010＋game_overrides_hokuto.cpp の codegen 中・~28分無音＝LTCG 大型 TU のsilent compile）。exe は 2,097,152 B（2MB）途中（link 未完了・SMB キャッシュ）。**3 並行 run（stall_par2_a/b.c）はビルド完了確認後に投入**（buildonly と runner-only の重複投入禁止＝exe ロック・予約: 保険 wakeup +50m／bg-build-notify）。
+- **profile 更新済み**: `unified-runner-only` を stall 計装 config へ（target 700000・stall 60×300・completion-sema diag/cap 3M・state/callback diag 除去・validator PASS・bak-20261208-stall-hunt）— 前 section 記録。
+- **ローカル run 9（`r088_stall_instr_9`・wrapper r089_stall_run9・pid 18716）**: 実行中（最終確認 vblank 424197・completion-sema 健全サイクル・meta 未生成・~36分 target）。保険 wakeup +55m／通知で回収。
+
+**分担の現状**: .104 → GGPO 設計ドラフト完成（本記録・push）。.114 → stall ハントはビルド完了後に 3 並行 run 投入へ（予約・ブロックしない）。run 9 は実行中。stall 再現時の dump 解析（main loop 0x123540 領域の spin 特定）は再現後に着手。
+
+**Next**: .114 ビルド完了実確認 → 3 並行 stall 再現 run 投入（stall_par2_a/b/c）→ 回収 → stall 再現 dump で main loop spin ループ特定＋root cause（GGPO 設計と並行）。run 9 回収。GGPO 設計はドラフト完了・実装はユーザー明示指示＋G3 合格待ち。
 
 ## Verification
 
