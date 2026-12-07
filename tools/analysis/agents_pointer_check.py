@@ -22,6 +22,9 @@ SKIP_EXACT = {
     "*.iso", "*.bin", "*.chd", "__pycache__/", "*.pyc", "build-*/", ".cache/",
     "CMakeCache.txt", "CMakeFiles", ".vs/", ".vscode/", "research/extracted/",
     "0x2C81E0", "0x2C81CC", "sub_001CDD40", "func_11A7C0", "func_119CB8",
+    # AGENTS.md "現行ソースツリー" declaration mentions (not pointers): artifacts
+    # intentionally not shipped in the repo (KI-20261207-34, user decision 2026-12-07).
+    "generated/", "register_functions.cpp", "third_party/",
 }
 
 ARCHIVE_BOUND = (
