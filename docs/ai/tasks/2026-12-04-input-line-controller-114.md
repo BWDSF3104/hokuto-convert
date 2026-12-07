@@ -654,7 +654,28 @@
 - その際、**デッドロック検知と jump-in 検知は有効にしてログを残す**こと — テストプレイの形で解析していけるようにする。
   - デッドロック検知: `PS2X_SEMA_DEADLOCK_DIAG`（トリガー方式 capture + SignalSema リング・実装済み: メイン線 wall タスク §15・2026-12-07）。
   - jump-in 検知: `[guest-branch:missing-target]` / `[missing-target:graceful-return]` ログ（停止点分類の証拠源）。
+- **コントローラのマッピング機能: コントローラ実装の残作業の一つとして扱う（展望段階・今は実装しない）。**（ユーザー決定 2026-12-07・記録のみ）
 - 状態: **記録のみ。** コントローラ実機確認そのものは明日以降で、開始はユーザー合図待ちであることに変わりはない。
+
+### 実機テスト手順（2026-12-07 準備完了・開始はユーザー合図待ち・今は起動しない）
+
+前提:
+- .104 本端末・DualSense Edge 本端末接続（Bluetooth/USB）。
+- exe: 現行ビルド（src_english 8:29 以降 = HID フィックス込み。`sema_diag_build` 完了後の exe なら sema 診断も込み）。
+- 起動スクリプト: `docs/ai/tmp/launch_local_hid_interactive.ps1`（2026-12-07 確認済み: パス・env・exe 現行。GPU pcsx2 backend + DLL/resources 指定・readback OFF・シナリオなし・`PS2X_PAD_READ_DIAG=1`・展望決定により `PS2X_SEMA_DEADLOCK_DIAG=1` 追加済み）。
+
+起動: `pwsh -NoProfile -File docs/ai/tmp/launch_local_hid_interactive.ps1`（開始タイミングはユーザー合図）。
+
+確認項目:
+1. **DualSense Edge の検出**: `[pad-hid] status=init` の後 `status=poll controllers=1 identity=Sony-candidate vendor=1356 product=3570 name=DualSense Edge Wireless Controller`。
+2. **GS 初期化行・フォールバック無し**: `[pcsx2gs-open] DX11 ...` 行あり・`[pcsx2gs-open-diag]` チェーン完走・`[pcsx2gs-fallback]` / `[gpu-authority-fallback]` 不在。
+3. **ボタン押下が guest に届くこと**: `[padread]`（PAD_READ_DIAG=1・変化時/周期・cap 128）で `source=hid` の btns が押下に変化。プレイ中の画面反応でも可。
+
+診断とログ（展望決定どおり）: sema デッドロック検知（`[sema-deadlock:trigger/thread/signal]`・トリガー方式）と jump-in 検知（`[guest-branch:missing-target]` / `[missing-target:graceful-return]`）を有効のままログを残す。ログと dump（`scratch/r058_hid_interactive_unified`）をテストプレイ解析用に保持する。
+
+終止: ユーザーが window を閉じるか `[run] exiting loop` まで。dump は終端時に dump dir へ出力。
+
+禁止: 開始合図の前は起動しない。実機テストそのものは後回し（本手順は準備の範囲）。
 
 ## Verification
 
