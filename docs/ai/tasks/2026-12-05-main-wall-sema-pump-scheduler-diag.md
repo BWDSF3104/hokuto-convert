@@ -1,8 +1,8 @@
 # 主線 wall 解決診断：sema 4/10 signal 経路・pump/record manager lifecycle・scheduler 優先度反転
 
-**Status**: 進行中（~684.2k wall 機構確定: thread1 missing-target 0x21bd70→Dormant→sema4/9/10 デッドロック（r082/r083 再現 2/2・r083=684300）。0x21bd70 単点登録済み（case+label+table・part_009+register[290650]）→ 増分ビルド中（r084_jumpin_21bd70_build）。.114 は GS_BACKEND 欠落修正済み・runner-only 2並行 再投入はユーザー指示待ち。.114 stall_ro_a3/b3 は停止済み）
+**Status**: 進行中
 **Date**: 2026-12-05
-**Next Action**: r084_jumpin_21bd70_build 完了通知→ack→検証 run r084（-Line main -TargetVblank 1000000 -SemaDiag -Diag・DumpDir scratch/r084_jumpin_verify）で 684.2k wall 通過確認（0x21bd70 missing=0・thread1 non-Dormant・684300 越え到達）。結果は候補状態表＋task へ記録し jump-in 次点へ連続進行。.114 再投入（unified-runner-only・GS 修正済み）と unified profile GS 修正はユーザー判断待ち
+**Next Action**: r084 検証 run（target 1000000・pid 17528）完了待ち: 0x21bd70 missing=0・thread1 非 Dormant・684300 超到達を確認 → 次 wall へ単点サイクル継続。.114 speed_probe/stall_probe_b は 2h 後 wakeup で回収
 
 ## 意図 / 背景
 
@@ -516,6 +516,8 @@ r070/r071 証拠（scheduler.txt／gp_watch／tick_ring／stack）との照合:
 - **r083 結果**（2026-12-07 20:0x・exit:0・37分7秒）: **stall @ vblank 684300** — r082（684212）と**ほぼ同一**（pc=0x21bd70 同一・enqueue=1133923 同一・missing-target 27185 同一）→ **~684.2k wall は再現性高**（2/2 run）。
 - **wall 機構確定（jump-in 系統）**: `[EeScheduler:missing-target] thread=1 pc=0x21bd70 branch_pc=0x280f30 ra=0x280f38` → `Game thread returned` → **thread1 Dormant** → sema 4/9/10 未 signal → thread2/3/4 永久待ち＝デッドロック。r082 と同一機構（同 pc・同 counters）。
 - **単点サイクル実施（0x21bd70）**: harvest（r083・3候補: 0x21bd70 wall / 0x1f9190 graceful 系統延期 / 0x1e1a70 NOT_INSTRUCTION_BOUNDARY＋KI-20261204-25 禁止・除外）→ audit（NOT_REGISTERED 期待・range/symbol 違反 0）→ 単点 apply（`APPLIED: 2 generated edits, 1 register lines`: part_009 case L97716＋label L98314＋table [290650]=sub_0021BBA0 L40559）→ 増分ビルド `r084_jumpin_21bd70_build`（pid 18176）→ 検証 run r084（target 1000000）へ進む。恒久 candidate `tools/analysis/r004/candidates/r004_candidates_jumpin_21bd70.txt`・候補状態表＋再適用一覧更新済み。
+- **r084 build 完了**（2026-12-07 20:11・exit:0・2分0秒）: exe `scratch/build/PS2Recomp_unified_dev_noltcg_ninja/ps2xRuntime/ps2EntryRunner.exe` 20:11:14 更新（58,762,240 bytes）・part_009.cpp.obj 20:10:34 / unity_0_cxx.cxx.obj 20:09:41（source 20:09:08 編集後・登録反映を確認）・ack 済み。**検証 run `r084_jumpin_verify_run` 起動**（20:13・pid 17528・`unified_line_run.ps1 -Line main -TargetVblank 1000000 -Diag -SemaDiag -DumpDir scratch/r084_jumpin_verify`・~54分見込・60分制限内）。判定: 0x21bd70 missing=0・thread1 非 Dormant・684300 超到達。
+- **.114 stall 調査再投入**（2026-12-07 20:14・ユーザー指示）: GS fix 入り `unified-runner-only` で speed_probe（pid 4660・20:14:52）＋ stall_probe_b（pid 13976・20:18:22）の 2 並行。速度計測: `[pcsx2gs-open-diag]` あり（GPU GS 稼働）・実測 **304.2 vblank/s**（60s サンプル 45700→64000）＝ local ~308/s 同等・CPU fallback（~25/s）から回復。600000 は ~33 分で到達見込み（90分制限内）。回収は wakeup 保険（2h・wku_2503a5d49001BgwafNR7wp7oih）。
 
 ## Verification
 
