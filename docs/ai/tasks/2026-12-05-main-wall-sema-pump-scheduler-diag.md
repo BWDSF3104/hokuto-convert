@@ -1,8 +1,8 @@
 # 主線 wall 解決診断：sema 4/10 signal 経路・pump/record manager lifecycle・scheduler 優先度反転
 
-**Status**: 進行中（.114 relay 並行実行対応 completed: jobIsolation＋Test-BuildDirConflict・並行/直列/トークン置換すべて検証 PASS。stall_par_a/b 投入済み（unified-parallel・2並行・90分・target 600000・build 中）。r080 stall@575986・r081 stall@115579（新シグネチャ: thread1 Running・executor guest spin 仮説）・両方 orphan_passes=0。r082 wall 探索起動済み）
+**Status**: 進行中（.114 relay: 並行実行対応済み（jobIsolation＋Test-BuildDirConflict・検証 PASS）＋ runner-only 改修済み（unified-runner-only・buildDir トークン破損バグ修正・unified-buildonly 単一逐次ビルド経路追加・unified-parallel 削除=並行ビルド禁止）。stall_par_a/b は停止済み→旧exe の stall_ro_a2/b2 も停止→**stall_build_1 単一ビルド building 中**（完了後 runner-only 2並行 再投入）。r080 stall@575986・r081 stall@115579（新シグネチャ）・両方 orphan_passes=0。r082 wall 探索 local 実行中）
 **Date**: 2026-12-05
-**Next Action**: r082（target 800000・pid=19512）完了通知で wall 結果記録＋次 run 起動（jump-in 連続）。wake-up（12:51 UTC・wku_24fead302001xbgogZEPahZCeb）で .114 stall_par_a/b 回収→stall 再現時は scheduler.txt＋[sched-counters]/[ready-orphan] を厳格解析規則で解析・記録・報告
+**Next Action**: stall_build_1（.114・unified-buildonly・単一逐次・building）完了を bg-build-notify／wake-up 19:59 JST（wku_24ffabbf5001uiyZBqfAxT2ez5）で実確認→完了済みなら runner-only 2並行 stall_ro_a3/b3（unified-runner-only・90分・target 600000・計装exe）投入＋回収 wake-up。r082（local・target 800000・pid=19512）は通知で wall 結果記録＋jump-in 次 run へ連続進行
 
 ## 意図 / 背景
 
@@ -472,6 +472,26 @@ r070/r071 証拠（scheduler.txt／gp_watch／tick_ring／stack）との照合:
   - **トークン置換実検**: stall_par_a/b の build.log で `cmake -S scratch/vendor_unified/PS2Recomp -B C:\Build\jobs\stall_par_<x>\build` を確認（per-job 置換・両ジョブ並行 configure 18:49:17/18）。
 - **投入**: stall_par_a/b（unified-parallel・2並行・各90分・target 600000・負荷=2 run の GPU/CPU 共有・並行そのものが負荷のため追加負荷プロセスなし）。build は per-job フル LTCG（30〜60分見込）→ run。回収は wake-up 保険（+3h）＋r082 通知時に状況確認。
 - **ソース同期**: SyncOnly 済み（vendor_unified 10ファイル・vendor/unified 8ファイル・ISO 変更不要）。Stage3a 計装含む。
+
+### relay runner-only 改修＋stall_par 停止・再投入（2026-12-07 19:0x・ユーザー指示）
+
+- **ユーザー指示**: (1) 「リモートランナーはビルドする必要性がないはず、今すぐ停止」（ビルドが前提ではないはず→停止）→ stall_par_a/b を `stop`（state=stopped・cl/cmake/link/msbuild 残存なし確認・+3h wake-up キャンセル）。(2) 「ランナーだけを実行できるように改修」→ run-only 経路。(3) 「**ビルドはもし必要なら一度のみ、並行でやってはならない**」（ビルドが必要になる場合は単一・逐次のみ）。
+- **profiles 変更（検証＋share 反映済み・77件）**:
+  - `unified-parallel` **削除**（per-job 並行 build はルール違反のため）。
+  - `unified-runner-only` **追加**: runOnly＋jobIsolation・build/configure 定義なし・exe/ISO 絶対パス・`PS2X_R013_DUMP_DIR=%CD%\dump`・`PS2X_PCSX2GS_CACHE=%CD%\gs_cache`・90分・target 600000・sema/callback/state diag・heap guard 0・sched det。**buildDir フィールドなし**（下記バグ修正）。
+  - `unified-buildonly` **追加**: build のみ（runCommand なし）・共有 buildDir・非 isolation → 同一 buildDir の legacy ジョブと直列（gate 競合）。**必要時の単一・逐次 build 経路**。
+- **バグ検出・修正**: 初回投入 stall_ro_a/b が即 runExit=1。原因 = `Resolve-JobCommand` のトークン置換が runCommand 内の**絶対 exe パス中の buildDir トークン**も置換し `C:\Build\HokutoConvert\C:\Build\jobs\<slug>\build\...` の garbage パス化（「パスが見つかりません」）。**修正**: unified-runner-only から buildDir フィールド削除（トークン空 → 置換なし・guard 既有）。validator に「runner-only の buildDir 必須不在」検査追加。
+- **再投入**: stall_ro_a2/b2（unified-runner-only・2並行・90分・target 600000・負荷=2 run の GPU/CPU 共有）→ 両方 **state=running** 確認（run.log の exe パス正・raylib 初期化まで到達・19:06:33 開始）。
+- **運用ルール**: buildonly ジョブと runner-only run の重複投入禁止（exe ファイルロック: run 中に link 失敗）。build が必要になったら単一・逐次で buildonly → 完了後に runner-only 並行。
+- **注意**: 現行 .114 exe は r077 期（Stage3a 計装前）。本 run は stall 再現＋r013 ダンプ（scheduler.txt）のみ。[sched-counters]/[ready-orphan] は取得不可。計装付き exe で再 run する場合は buildonly を一度だけ実施。
+- **回収**: wake-up 保険 1h55m（stall_ro_a2/b2・90分上限＋余裕）。r082（local・target 800000）は通知で回収。
+
+### 単一ビルドへの切り替え（2026-12-07 19:0x・ユーザー確認「並行のビルドは禁止だが一度する必要があるのでは」）
+
+- **判断**: 計装データ（[sched-counters]/[ready-orphan]）を .114 で取得するには exe の単一ビルドが必要。旧 exe run は stall 再現＋r013 ダンプのみ。ユーザー指示「ビルドはもし必要なら一度のみ、並行でやってはならない」に従い単一逐次ビルドへ切替。
+- **実施**: stall_ro_a2/b2（旧 exe・開始 ~2分）を `stop`（exe ファイルロック回避・runner 残存なし確認・回収 wake-up キャンセル）→ **stall_build_1**（unified-buildonly・単一・共有 buildDir・state=building 確認 19:09）を `background_build_remote.ps1 -Detached`（background_build.ps1 start で包み turn 非保持・watcher 通知付き）で投入。
+- **保険**: wake-up 19:59 JST（wku_24ffabbf5001uiyZBqfAxT2ez5）— ビルド完了実確認（status＋build.log 末尾＋exe 更新日時）→ 完了済みなら runner-only 2並行 **stall_ro_a3/b3**（unified-runner-only・90分・target 600000・計装exe）投入＋回収 wake-up。bg-build-notify が先に来れば冗長（二重処理しない）。
+- **順序ルール（恒久）**: 必要時のビルドは単一・逐次のみ（並行禁止）。buildonly ジョブと runner-only run の重複投入禁止（exe ロック）。build → 完了確認 → runner-only 並行 の順を崩さない。
 
 ## r080/r081 wall 探索結果（2026-12-07 18:5x・local）
 
