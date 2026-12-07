@@ -653,7 +653,7 @@ private:
         }
 
         HWND child = CreateWindowExW(0, className, L"PCSX2 GS", WS_CHILD | WS_VISIBLE,
-                                     0, 0, static_cast<int>(m_config.width), static_cast<int>(m_config.height),
+                                     m_config.x, m_config.y, static_cast<int>(m_config.width), static_cast<int>(m_config.height),
                                      parent, nullptr, GetModuleHandleW(nullptr), nullptr);
         if (child)
         {

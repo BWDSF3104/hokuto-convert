@@ -60,6 +60,10 @@ struct InitParams
     void *hwnd = nullptr;
     uint32_t width = 0u;
     uint32_t height = 0u;
+    // Child-window position relative to the parent client area (Outlook 1: AR-fit
+    // presentation rect is centered with letterbox/pillarbox). Internal ABI only.
+    int32_t x = 0;
+    int32_t y = 0;
     float scale = 1.0f;
     std::string dllPath = "pcsx2gs.dll";
     std::string resources;

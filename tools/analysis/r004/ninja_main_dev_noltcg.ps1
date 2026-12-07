@@ -3,7 +3,8 @@ param(
     [string]$Mode = "build",
     [string]$SourceDir = "scratch/vendor_unified/PS2Recomp",
     [string]$BuildDir = "scratch/build/PS2Recomp_unified_dev_noltcg_ninja",
-    [int]$Parallel = 8
+    [int]$Parallel = 8,
+    [string]$Target = "ps2EntryRunner"
 )
 
 # Main-side Ninja build/run wrapper (2026-12-02, follows review-side ninja_review_dev_noltcg.ps1).
@@ -37,7 +38,7 @@ function Invoke-VsCmd {
 }
 
 if ($Mode -eq "build") {
-    Invoke-VsCmd "cmake --build `"$BuildDir`" --target ps2EntryRunner --parallel $Parallel"
+    Invoke-VsCmd "cmake --build `"$BuildDir`" --target $Target --parallel $Parallel"
     exit $LASTEXITCODE
 }
 

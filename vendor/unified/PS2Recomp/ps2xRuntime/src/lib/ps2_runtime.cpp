@@ -58,6 +58,45 @@ static constexpr int HOST_WINDOW_HEIGHT = 544;
 static constexpr int HOST_WINDOW_WIDTH = FB_WIDTH;
 static constexpr int HOST_WINDOW_HEIGHT = DEFAULT_DISPLAY_HEIGHT;
 #endif
+
+// Display layout (Outlook 1: resolution selection + fullscreen/borderless, original AR kept).
+// Host window size is chosen at InitWindow from PS2X_DISPLAY_WIDTH/HEIGHT (windowed) or the
+// desktop mode (borderless). The GS child window is then AR-fit inside it (letterbox/pillarbox)
+// so the original 640x448 (10:7) ratio is never stretched.
+static int g_displayHostWidth = HOST_WINDOW_WIDTH;
+static int g_displayHostHeight = HOST_WINDOW_HEIGHT;
+
+// Fit a gameW x gameH aspect rectangle inside hostW x hostH, centered. Integer math only.
+static void computeChildLayout(int hostW, int hostH, int gameW, int gameH,
+                               int &cw, int &ch, int &cx, int &cy)
+{
+    if (hostW <= 0 || hostH <= 0 || gameW <= 0 || gameH <= 0)
+    {
+        cw = gameW > 0 ? gameW : 1;
+        ch = gameH > 0 ? gameH : 1;
+        cx = 0;
+        cy = 0;
+        return;
+    }
+    if ((long long)hostW * gameH > (long long)hostH * gameW)
+    {
+        // Host relatively wider -> height-limited.
+        ch = hostH;
+        cw = (int)(((long long)hostH * gameW + gameH / 2) / gameH);
+    }
+    else
+    {
+        // Host relatively taller or equal -> width-limited.
+        cw = hostW;
+        ch = (int)(((long long)hostW * gameH + gameW / 2) / gameW);
+    }
+    if (cw < 1) cw = 1;
+    if (ch < 1) ch = 1;
+    cx = (hostW - cw) / 2;
+    cy = (hostH - ch) / 2;
+    if (cx < 0) cx = 0;
+    if (cy < 0) cy = 0;
+}
 struct ElfHeader
 {
     uint32_t magic;
@@ -278,8 +317,18 @@ namespace
 
         pcsx2gs::InitParams params;
         params.hwnd = hwnd;
-        params.width = static_cast<uint32_t>(FB_WIDTH);
-        params.height = static_cast<uint32_t>(DEFAULT_DISPLAY_HEIGHT);
+        // Child presentation rect: AR-fit the game's native size inside the host window so the
+        // original aspect ratio is preserved (letterbox/pillarbox, no stretch). Default host
+        // (640x448) yields the native rect at (0,0) -> identical to the previous behavior.
+        int cw = 0, ch = 0, cx = 0, cy = 0;
+        computeChildLayout(g_displayHostWidth, g_displayHostHeight, FB_WIDTH, DEFAULT_DISPLAY_HEIGHT, cw, ch, cx, cy);
+        params.width = static_cast<uint32_t>(cw);
+        params.height = static_cast<uint32_t>(ch);
+        params.x = cx;
+        params.y = cy;
+        std::cout << "[display] child-rect=" << cw << "x" << ch << "@" << cx << "," << cy
+                  << " host=" << g_displayHostWidth << "x" << g_displayHostHeight
+                  << " native=" << FB_WIDTH << "x" << DEFAULT_DISPLAY_HEIGHT << std::endl;
 
         const char *dllPath = std::getenv("PS2X_PCSX2GS_DLL");
         if (dllPath && dllPath[0])
@@ -310,6 +359,17 @@ namespace
         const char *options = std::getenv("PS2X_PCSX2GS_OPTIONS");
         if (options && options[0])
             params.options = options;
+
+        // Outlook 1: PS2X_DISPLAY_MODE=exclusive routes to the DLL's existing DXGI exclusive
+        // fullscreen path (Bridge.cpp sets g_dodExclusiveFullscreen from exclusive_fullscreen=1).
+        const char *modeEnv = std::getenv("PS2X_DISPLAY_MODE");
+        if (modeEnv && std::strcmp(modeEnv, "exclusive") == 0 &&
+            params.options.find("exclusive_fullscreen") == std::string::npos)
+        {
+            if (!params.options.empty())
+                params.options += ";";
+            params.options += "exclusive_fullscreen=1";
+        }
 
         if (!pcsx2gs::configure(params))
             return false;
@@ -983,17 +1043,61 @@ bool PS2Runtime::initialize(const char *title)
 #if defined(PLATFORM_VITA)
         InitWindow(HOST_WINDOW_WIDTH, HOST_WINDOW_HEIGHT, title); // raylib vita does not support audio
 #else
-        SetConfigFlags(FLAG_WINDOW_RESIZABLE);
-        InitWindow(HOST_WINDOW_WIDTH, HOST_WINDOW_HEIGHT, title);
+        {
+            const char *modeEnv = std::getenv("PS2X_DISPLAY_MODE");
+            const std::string displayMode = modeEnv ? modeEnv : "windowed";
+            const bool borderless = (displayMode == "borderless");
+            int hostW = HOST_WINDOW_WIDTH;
+            int hostH = HOST_WINDOW_HEIGHT;
+            if (borderless)
+            {
+                // Borderless fullscreen: cover the current monitor with an undecorated window.
+                // The monitor size is queried AFTER InitWindow — raylib's monitor enumeration
+                // needs an initialized window context and returns 0 before it (which previously
+                // fell back to the native size). The flag must be set before InitWindow.
+                SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_WINDOW_UNDECORATED);
+            }
+            else
+            {
+                const char *we = std::getenv("PS2X_DISPLAY_WIDTH");
+                const char *he = std::getenv("PS2X_DISPLAY_HEIGHT");
+                if (we && we[0]) hostW = std::atoi(we);
+                if (he && he[0]) hostH = std::atoi(he);
+                if (hostW < 1) hostW = HOST_WINDOW_WIDTH;
+                if (hostH < 1) hostH = HOST_WINDOW_HEIGHT;
+                SetConfigFlags(FLAG_WINDOW_RESIZABLE);
+            }
+            InitWindow(hostW, hostH, title);
+            if (borderless)
+            {
+                const int mon = GetCurrentMonitor();
+                const int mw = GetMonitorWidth(mon);
+                const int mh = GetMonitorHeight(mon);
+                if (mw > 0 && mh > 0)
+                {
+                    hostW = mw;
+                    hostH = mh;
+                    SetWindowSize(hostW, hostH);
+                }
+                SetWindowPosition(0, 0);
+            }
+            g_displayHostWidth = hostW;
+            g_displayHostHeight = hostH;
+            std::cout << "[display] mode=" << displayMode << " host=" << hostW << "x" << hostH
+                      << " borderless=" << (borderless ? 1 : 0) << std::endl;
+        }
         InitAudioDevice();
         m_audioBackend.setAudioReady(IsAudioDeviceReady());
 #endif
-        int targetFps = 60;
+        // Frame-rate limit is applied ONLY when the launcher sets PS2X_HOST_TARGET_FPS.
+        // Without the env the runner keeps raylib's default (no host FPS cap), so direct
+        // runner runs (dispatch / R004) are not affected by the launcher frame-rate setting.
         if (const char *targetFpsEnv = std::getenv("PS2X_HOST_TARGET_FPS"))
         {
-            targetFps = std::atoi(targetFpsEnv);
+            const int targetFps = std::atoi(targetFpsEnv);
+            SetTargetFPS(targetFps);
+            std::cout << "[display] host-target-fps=" << targetFps << std::endl;
         }
-        SetTargetFPS(targetFps);
         if (m_debugUiInitCallback)
         {
             m_debugUiInitCallback(*this, m_debugUiUserData);
@@ -4600,9 +4704,11 @@ void PS2Runtime::run()
             std::cout.flush();
         }
         BeginDrawing();
+        // Always clear the host to black: with the pcsx2gs child window this paints the
+        // letterbox/pillarbox bars around the AR-fit game rect; the child covers its own area.
+        ClearBackground(BLACK);
         if (!pcsx2gsActive)
         {
-            ClearBackground(BLACK);
             const float srcWidth = static_cast<float>(std::max<uint32_t>(1u, presentWidth));
             const float srcHeight = static_cast<float>(std::max<uint32_t>(1u, presentHeight));
             const float screenWidth = static_cast<float>(GetScreenWidth());
