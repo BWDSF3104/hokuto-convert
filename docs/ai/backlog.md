@@ -17,6 +17,3 @@
 
 ## P2 (Normal Priority)
 
-- [ ] 仕様書記載の assemblergames 開発者スレッドの再検索（URL 破損。KI は解決扱いで `known-issues/archive/KI-20261126-01` へ移動済み。残課題はこの backlog で追う）
-- [ ] Demul 導入とアーケード版（Atomiswave）の動作確認 → PS2 版との差分観測手順の確定（R007 未完部分）
-- [ ] 高画質化 AI 超解像モデルの候補比較（Phase 07 用。GPU 負荷含む）
