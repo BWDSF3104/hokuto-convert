@@ -512,12 +512,53 @@ void EeScheduler::run()
                 copyMainContextToRuntime();
                 publishIdleDebugContext();
                 publishSnapshot();
+                if (ps2_log::sema_deadlock_diag_enabled() && !m_semaDeadlockCaptured)
+                {
+                    // Deadlock condition (user decision 2026-12-07): no runnable thread
+                    // (implied here: selectReady() returned null) and every sema with
+                    // waiters is at count 0 (no signal in flight). Integer comparison only.
+                    uint32_t semaWaiters = 0u;
+                    bool waitedSemaHasCount = false;
+                    for (const auto &[semaId, sema] : m_semaphores)
+                    {
+                        if (!sema.waiters.empty())
+                        {
+                            ++semaWaiters;
+                            if (sema.count != 0)
+                            {
+                                waitedSemaHasCount = true;
+                            }
+                        }
+                    }
+                    if (semaWaiters > 0u && !waitedSemaHasCount)
+                    {
+                        // Persistence condition (user decision 2026-12-07, option (c)):
+                        // fire only after kSemaDeadlockIdleStreakLimit consecutive
+                        // matching idle passes with no thread run in between. Boot
+                        // transient idle stays far below the limit; a real deadlock
+                        // persists >= 2400 passes, so this fires mid-freeze.
+                        ++m_semaDeadlockIdleStreak;
+                        if (m_semaDeadlockIdleStreak >= kSemaDeadlockIdleStreakLimit)
+                        {
+                            captureSemaDeadlockOnce();
+                        }
+                    }
+                    else
+                    {
+                        m_semaDeadlockIdleStreak = 0u;
+                    }
+                }
                 waitForEvent();
                 continue;
             }
             if (next)
             {
                 makeRunning(*next);
+                // Any thread run breaks the idle streak (persistence condition).
+                if (ps2_log::sema_deadlock_diag_enabled())
+                {
+                    m_semaDeadlockIdleStreak = 0u;
+                }
             }
             else
             {
@@ -533,6 +574,11 @@ void EeScheduler::run()
                 }
                 logCallbackInvocation("start", owner->id, invocation);
                 owner->invocations.push_back(std::move(invocation));
+                // Invocation dispatch also breaks the idle streak.
+                if (ps2_log::sema_deadlock_diag_enabled())
+                {
+                    m_semaDeadlockIdleStreak = 0u;
+                }
             }
         }
 
@@ -1401,6 +1447,16 @@ int EeScheduler::deleteSemaphore(int id, bool interruptSafe)
                       << " waiters_before=" << (diagObj ? diagObj->waiters.size() : 0u)
                       << std::endl;
         }
+        if (ps2_log::sema_deadlock_diag_enabled())
+        {
+            m_semaSignalRing[m_semaSignalRingNext] =
+                SemaSignalEvent{currentVSyncTick(), m_currentThreadId, static_cast<uint32_t>(id)};
+            m_semaSignalRingNext = (m_semaSignalRingNext + 1u) % kSemaSignalRingCapacity;
+            if (m_semaSignalRingCount < kSemaSignalRingCapacity)
+            {
+                ++m_semaSignalRingCount;
+            }
+        }
         EeSemaphore *object = semaphore(id);
     if (!object)
     {
@@ -1466,6 +1522,49 @@ void EeScheduler::waitSemaphore(int id)
     assert(self != nullptr);
     object->waiters.push_back(self->id);
     blockCurrent(EeWaitState{EeWaitReason::Semaphore, EeSemaphoreWait{id}});
+}
+
+void EeScheduler::captureSemaDeadlockOnce()
+{
+    // One-shot deadlock capture (user decision 2026-12-07, task 2026-12-05-main-wall).
+    // Observation only: integer state dump + SignalSema ring; no behavior change.
+    // Feeds the jump-in stop-point classification (sema wait vs spin vs loop).
+    m_semaDeadlockCaptured = true;
+    std::cerr << "[sema-deadlock:trigger] vblank=" << currentVSyncTick()
+              << " threads=" << m_threads.size()
+              << " streak=" << m_semaDeadlockIdleStreak << std::endl;
+    for (const auto &[id, item] : m_threads)
+    {
+        if (id < 0)
+        {
+            continue;
+        }
+        const R5900Context &context = item.activeContext();
+        int waitSema = -1;
+        if (item.wait.reason == EeWaitReason::Semaphore)
+        {
+            waitSema = std::get<EeSemaphoreWait>(item.wait.payload).id;
+        }
+        std::cerr << "[sema-deadlock:thread] id=" << id
+                  << " status=" << static_cast<int>(item.status)
+                  << " wait_reason=" << static_cast<int>(item.wait.reason)
+                  << " wait_sema=" << waitSema
+                  << " pc=0x" << std::hex << context.pc
+                  << " ra=0x" << static_cast<uint32_t>(getRegU32(&context, 31))
+                  << std::dec << std::endl;
+    }
+    const uint32_t count = m_semaSignalRingCount;
+    for (uint32_t i = 0; i < count; ++i)
+    {
+        const uint32_t slot =
+            (m_semaSignalRingNext + kSemaSignalRingCapacity - 1u - i) % kSemaSignalRingCapacity;
+        const SemaSignalEvent &event = m_semaSignalRing[slot];
+        std::cerr << "[sema-deadlock:signal] age=" << i
+                  << " vblank=" << event.vblank
+                  << " thread=" << event.threadId
+                  << " sema=" << event.semaId << std::endl;
+    }
+    std::cerr.flush();
 }
 
 int EeScheduler::createEventFlag(uint32_t initialBits, uint32_t attr, uint32_t option)

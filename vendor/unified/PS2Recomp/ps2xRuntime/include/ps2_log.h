@@ -159,6 +159,18 @@ inline bool pad_read_diag_enabled()
     return enabled;
 }
 
+// 2026-12-07: sema/deadlock investigation diag (trigger capture + SignalSema ring).
+// Default off; opt in via PS2X_SEMA_DEADLOCK_DIAG. Observation only, no behavior change.
+inline bool sema_deadlock_diag_enabled()
+{
+    static const bool enabled = []()
+    {
+        const char *value = std::getenv("PS2X_SEMA_DEADLOCK_DIAG");
+        return value != nullptr && value[0] != '\0' && value[0] != '0';
+    }();
+    return enabled;
+}
+
 inline bool pad_force_keyboard_enabled()
 {
     static const bool enabled = []()

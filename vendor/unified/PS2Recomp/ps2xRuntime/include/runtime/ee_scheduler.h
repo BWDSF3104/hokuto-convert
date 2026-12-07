@@ -399,6 +399,7 @@ private:
     static int waitObjectId(const EeWaitState &wait);
     void writeGuestU32(uint32_t address, uint32_t value);
     void waitForEvent();
+    void captureSemaDeadlockOnce();
     void scheduleEvent(uint64_t deadlineCycle, std::chrono::steady_clock::time_point hostDeadline, EeEvent event);
     void updateNextDeadline();
     [[nodiscard]] bool hasReadyAtOrAbovePriority(int priority) const;
@@ -413,6 +414,30 @@ private:
     std::array<std::deque<int>, kPriorityCount> m_readyQueues{};
     std::unordered_map<int, GuestThread> m_threads;
     std::unordered_map<int, EeSemaphore> m_semaphores;
+
+    // Sema/deadlock investigation diag (2026-12-07): fixed-size SignalSema ring +
+    // one-shot trigger capture. Observation only; gated by sema_deadlock_diag_enabled().
+    struct SemaSignalEvent
+    {
+        uint64_t vblank = 0;
+        int32_t threadId = 0;
+        uint32_t semaId = 0;
+    };
+    static constexpr uint32_t kSemaSignalRingCapacity = 64u;
+    std::array<SemaSignalEvent, kSemaSignalRingCapacity> m_semaSignalRing{};
+    uint32_t m_semaSignalRingNext = 0;
+    uint32_t m_semaSignalRingCount = 0;
+    bool m_semaDeadlockCaptured = false;
+    // Persistence condition (user decision 2026-12-07, option (c)): the deadlock
+    // condition (no runnable thread + every sema with waiters at count 0) must hold
+    // for this many consecutive idle passes, with no thread run in between, before
+    // the one-shot capture fires. Boot transient idle (vblank=2 single-shot) stays
+    // far below the limit; a real deadlock persists >= 2400 idle passes (stall
+    // detection window 20 samples x 120 ticks; target-terminated freezes reach
+    // ~35600 vblank ticks), so the capture fires mid-freeze. The streak resets on
+    // condition break and on any thread run (makeRunning / invocation dispatch).
+    static constexpr uint32_t kSemaDeadlockIdleStreakLimit = 1024u;
+    uint32_t m_semaDeadlockIdleStreak = 0;
     std::unordered_map<int, EeEventFlag> m_eventFlags;
     std::unordered_map<int, EeAlarm> m_alarms;
     std::unordered_map<int, EeIrqHandler> m_intcHandlers;
