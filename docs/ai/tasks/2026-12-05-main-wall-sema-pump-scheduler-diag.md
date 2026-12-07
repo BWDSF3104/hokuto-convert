@@ -2,7 +2,7 @@
 
 **Status**: 進行中（Stage 3(a) scheduler 計装実装済み: グローバルカウンタ＋Ready-orphan 検出/one-shot capture＋[sched-counters] ダンプ・PS2X_SEMA_DEADLOCK_DIAG ゲート・r074 シグネチャ（Ready だが queue 不在）の直接検出狙い。コントローラ機器選択は完了済み c9d33ad。17:10 訂正は無効・確定指示は訂正の訂正（17:1x）に従う）
 **Date**: 2026-12-05
-**Next Action**: stage3a_counters_build（ninja・pid=10824）の完了を bg-build-notify＋exe 更新日時で実確認→ack。その後 -SemaDiag 付き stall 再現 run（236826 到達 target・local 1本）で [ready-orphan:trigger]/[sched-counters] を採取し root cause 解析。FPS は meta.txt vblank/sec で確認（A/B 比較不要・ユーザー指示 17:1x）
+**Next Action**: r079_stage3a_stall_repro（pid=14100・r074 同条件: target 600000・-SemaDiag -Diag・no-limit・DumpDir scratch/r079_stage3a_stall_repro）完了通知待ち。stall 再現時は [ready-orphan:trigger]/[sched-counters] を厳格解析規則で解析し本タスクへ記録。非再現時は counter 傾向（enqueue/remove 不均衡・orphan_passes=0）で invariant 維持を評価のうえ再現 run 継続判断
 
 ## 意図 / 背景
 
