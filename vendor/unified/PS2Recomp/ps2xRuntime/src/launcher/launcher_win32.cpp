@@ -7,10 +7,15 @@
 #include "launcher_win32.h"
 
 #include <windows.h>
+#include <setupapi.h>
+#include <hidsdi.h>
+#include <hidpi.h>
+#include <hidusage.h>
 
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <cwctype>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -54,6 +59,150 @@ std::vector<Resolution> EnumerateResolutions()
         if (a.height != b.height) return a.height > b.height;
         return a.hz > b.hz;
     });
+    return out;
+}
+
+// ---------------------------------------------------------------------------
+// Controller enumeration (Backlog 3): native Win32 via SetupAPI + HID.
+//
+// Enumerates present HID device interfaces, keeps those whose top-level
+// collection usage is Generic Desktop / Joystick or Gamepad (i.e. game
+// controllers, not keyboards/mice), and reports VID:PID + product name. VID:PID
+// is parsed from the device interface path (\\?\hid#vid_xxxx&pid_yyyy#...). The
+// runner consumes the same "VID:PID" form via PS2X_PAD_CONTROLLER_VID_PID, so
+// the selection is stable regardless of enumeration order or plug-in sequence.
+// ---------------------------------------------------------------------------
+namespace
+{
+
+std::string FormatVidPid(uint16_t vid, uint16_t pid)
+{
+    char buf[16];
+    std::snprintf(buf, sizeof(buf), "%04X:%04X", static_cast<unsigned>(vid), static_cast<unsigned>(pid));
+    return std::string(buf);
+}
+
+// Parse "vid_xxxx" / "pid_yyyy" (4 hex digits each, case-insensitive) from a
+// device interface path. Returns false when either field is missing/malformed.
+bool ParseVidPidFromDevicePath(const std::wstring &path, uint16_t &vid, uint16_t &pid)
+{
+    std::wstring lower = path;
+    std::transform(lower.begin(), lower.end(), lower.begin(),
+                   [](wchar_t c) { return static_cast<wchar_t>(std::towlower(c)); });
+    const size_t v = lower.find(L"vid_");
+    const size_t p = lower.find(L"pid_");
+    if (v == std::wstring::npos || p == std::wstring::npos)
+        return false;
+    if (v + 7 > lower.size() || p + 7 > lower.size())
+        return false;
+    auto hex4 = [](const std::wstring &s, size_t pos, unsigned int &outVal) -> bool
+    {
+        outVal = 0;
+        for (int i = 0; i < 4; ++i)
+        {
+            const wchar_t c = s[pos + static_cast<size_t>(i)];
+            unsigned int d;
+            if (c >= L'0' && c <= L'9') d = static_cast<unsigned>(c - L'0');
+            else if (c >= L'a' && c <= L'f') d = static_cast<unsigned>(c - L'a') + 10u;
+            else if (c >= L'A' && c <= L'F') d = static_cast<unsigned>(c - L'A') + 10u;
+            else return false;
+            outVal = outVal * 16u + d;
+        }
+        return true;
+    };
+    unsigned int vidVal = 0, pidVal = 0;
+    if (!hex4(lower, v + 4, vidVal)) return false;
+    if (!hex4(lower, p + 4, pidVal)) return false;
+    vid = static_cast<uint16_t>(vidVal);
+    pid = static_cast<uint16_t>(pidVal);
+    return true;
+}
+
+} // namespace
+
+std::vector<ControllerDevice> EnumerateControllers()
+{
+    std::vector<ControllerDevice> out;
+
+    GUID hidGuid;
+    HidD_GetHidGuid(&hidGuid);
+
+    HDEVINFO devInfo = SetupDiGetClassDevsW(&hidGuid, nullptr, nullptr,
+                                            DIGCF_PRESENT | DIGCF_DEVICEINTERFACE);
+    if (devInfo == INVALID_HANDLE_VALUE)
+        return out;
+
+    SP_DEVICE_INTERFACE_DATA ifaceData;
+    ifaceData.cbSize = sizeof(ifaceData);
+    for (DWORD i = 0; SetupDiEnumDeviceInterfaces(devInfo, nullptr, &hidGuid, i, &ifaceData); ++i)
+    {
+        // First pass: query the required detail buffer size.
+        DWORD required = 0;
+        SetupDiGetDeviceInterfaceDetailW(devInfo, &ifaceData, nullptr, 0, &required, nullptr);
+        if (required == 0)
+            continue;
+        std::vector<BYTE> buffer(required);
+        auto *detail = reinterpret_cast<PSP_DEVICE_INTERFACE_DETAIL_DATA_W>(buffer.data());
+        detail->cbSize = sizeof(SP_DEVICE_INTERFACE_DETAIL_DATA_W);
+        if (!SetupDiGetDeviceInterfaceDetailW(devInfo, &ifaceData, detail, required, nullptr, nullptr))
+            continue;
+
+        const std::wstring path = detail->DevicePath;
+        uint16_t vid = 0, pid = 0;
+        if (!ParseVidPidFromDevicePath(path, vid, pid))
+            continue;
+
+        // Query-only open (access 0) to read the HID capabilities + product
+        // string. Sharing flags let the runner / SDL open the same device
+        // concurrently; we close immediately after querying.
+        HANDLE hDev = CreateFileW(path.c_str(), 0,
+                                  FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                                  OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (hDev == INVALID_HANDLE_VALUE)
+            continue;
+
+        std::wstring name;
+        wchar_t productBuf[128] = {};
+        if (HidD_GetProductString(hDev, productBuf, sizeof(productBuf)))
+            name = productBuf;
+
+        // Game-controller test: top-level collection must be Generic Desktop
+        // with Joystick (0x04) or Gamepad (0x05) usage. This excludes keyboards
+        // (0x06), mice (0x02), and other HID devices.
+        bool isController = false;
+        PHIDP_PREPARSED_DATA preparsed = nullptr;
+        if (HidD_GetPreparsedData(hDev, &preparsed) == TRUE)
+        {
+            HIDP_CAPS caps;
+            if (HidP_GetCaps(preparsed, &caps) == HIDP_STATUS_SUCCESS)
+            {
+                isController = (caps.UsagePage == HID_USAGE_PAGE_GENERIC) &&
+                               (caps.Usage == HID_USAGE_GENERIC_JOYSTICK ||
+                                caps.Usage == HID_USAGE_GENERIC_GAMEPAD);
+            }
+            HidD_FreePreparsedData(preparsed);
+        }
+        CloseHandle(hDev);
+
+        if (!isController)
+            continue;
+
+        // Deduplicate by VID:PID: one physical controller can expose several HID
+        // interfaces, and the runner selects by VID:PID regardless, so listing
+        // the same VID:PID twice would be noise.
+        const std::string vidPid = FormatVidPid(vid, pid);
+        bool dup = false;
+        for (const ControllerDevice &o : out)
+            if (o.vidPid == vidPid) { dup = true; break; }
+        if (dup)
+            continue;
+
+        if (name.empty())
+            name = L"Controller";
+        out.push_back(ControllerDevice{vidPid, name});
+    }
+
+    SetupDiDestroyDeviceInfoList(devInfo);
     return out;
 }
 
@@ -121,6 +270,18 @@ void ApplyEnv(const Settings &s, const std::vector<Resolution> &resolutions)
     {
         SetEnvironmentVariableA("PS2X_CONTROLLER_MAP", nullptr);
     }
+    // Controller device selection (Backlog 3): hand the runner the chosen USB
+    // VID:PID so it selects that controller instead of "first found". Empty
+    // setting = leave the env unset (runner falls back to its default
+    // first-game-controller-found behavior).
+    if (!s.controllerVidPid.empty())
+    {
+        SetEnvironmentVariableA("PS2X_PAD_CONTROLLER_VID_PID", s.controllerVidPid.c_str());
+    }
+    else
+    {
+        SetEnvironmentVariableA("PS2X_PAD_CONTROLLER_VID_PID", nullptr);
+    }
 }
 
 void PrintEnv()
@@ -128,7 +289,7 @@ void PrintEnv()
     const char *keys[] = {"PS2X_DISPLAY_MODE", "PS2X_DISPLAY_WIDTH", "PS2X_DISPLAY_HEIGHT",
                           "PS2X_HOST_TARGET_FPS", "PS2X_PCSX2GS_VSYNC", "PS2X_GS_BACKEND",
                           "PS2X_PCSX2GS_DLL", "PS2X_PCSX2GS_CACHE", "PS2X_PCSX2GS_SCALE",
-                          "PS2X_CONTROLLER_MAP"};
+                          "PS2X_CONTROLLER_MAP", "PS2X_PAD_CONTROLLER_VID_PID"};
     for (const char *k : keys)
     {
         char buf[512];

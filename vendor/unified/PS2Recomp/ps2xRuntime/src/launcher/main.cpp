@@ -90,6 +90,7 @@ static void LoadIni(Settings &s)
         else if (key == "resources") s.resources = val;
         else if (key == "cache") s.cache = val;
         else if (key == "controller_map") s.controllerMap = val;
+        else if (key == "controller_vid_pid") s.controllerVidPid = val;
     }
 }
 
@@ -110,6 +111,7 @@ static void SaveIni(const Settings &s)
     out << "resources=" << s.resources << "\n";
     out << "cache=" << s.cache << "\n";
     out << "controller_map=" << s.controllerMap << "\n";
+    out << "controller_vid_pid=" << s.controllerVidPid << "\n";
 }
 
 // ---------------------------------------------------------------------------
@@ -121,6 +123,31 @@ static int RunSelfTest(const Settings &s)
     std::printf("[launcher-selftest] enumerated %zu display resolutions:\n", resolutions.size());
     for (size_t i = 0; i < resolutions.size(); ++i)
         std::printf("[launcher-selftest]   [%zu] %s\n", i, FormatResolution(resolutions[i]).c_str());
+
+    // Controller device enumeration (Backlog 3): show what the UI would list and
+    // confirm the runner-facing VID:PID form. PrintEnv below shows whether
+    // PS2X_PAD_CONTROLLER_VID_PID is set from the persisted setting.
+    const std::vector<ControllerDevice> controllers = EnumerateControllers();
+    std::printf("[launcher-selftest] enumerated %zu controllers:\n", controllers.size());
+    for (size_t i = 0; i < controllers.size(); ++i)
+    {
+        std::string name;
+        const std::wstring &w = controllers[i].name;
+        if (!w.empty())
+        {
+            const int n = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), static_cast<int>(w.size()),
+                                              nullptr, 0, nullptr, nullptr);
+            if (n > 0)
+            {
+                name.resize(static_cast<size_t>(n), '\0');
+                WideCharToMultiByte(CP_UTF8, 0, w.c_str(), static_cast<int>(w.size()),
+                                    &name[0], n, nullptr, nullptr);
+            }
+        }
+        std::printf("[launcher-selftest]   [%zu] %s [%s]\n",
+                    i, name.c_str(), controllers[i].vidPid.c_str());
+    }
+
     ApplyEnv(s, resolutions);
     PrintEnv();
     std::printf("[launcher-selftest] ini=%s\n", IniPath().c_str());
@@ -164,6 +191,10 @@ static const int kIdSaveBtn = 1006;
 static const int kIdStatusBar = 1007;
 static const int kIdScaleCombo = 1008;
 static const int kIdControllerBtn = 1009;
+// Controller device selection (Backlog 3): combo lists the attached game
+// controllers; refresh re-enumerates them.
+static const int kIdControllerCombo = 1010;
+static const int kIdControllerRefresh = 1011;
 
 // Controller mapping dialog (Outlook 3): modal-style owned popup window with
 // one combo per PS2 button (2 columns x 8 rows). Combos carry the host-token
@@ -183,6 +214,11 @@ struct GuiState
 {
     Settings settings;
     std::vector<Resolution> resolutions;
+    // Controller device selection (Backlog 3): enumerated game controllers and
+    // the combo / refresh controls that drive the choice.
+    std::vector<ControllerDevice> controllers;
+    HWND controllerCombo = nullptr;
+    HWND controllerRefreshBtn = nullptr;
     HWND resCombo = nullptr;
     HWND modeCombo = nullptr;
     HWND fpsEdit = nullptr;
@@ -242,6 +278,38 @@ static void PopulateScaleCombo(GuiState *g)
     SendMessageW(g->scaleCombo, CB_SETCURSEL, (WPARAM)sel, 0);
 }
 
+// Controller device selection (Backlog 3). Item 0 is "Auto" (no env var; the
+// runner uses its default first-found behavior). Item i+1 maps to
+// g->controllers[i]; its item data carries the controller index. The saved
+// settings.controllerVidPid is re-selected when still attached.
+static void PopulateControllerCombo(GuiState *g)
+{
+    if (!g->controllerCombo)
+        return;
+    SendMessageW(g->controllerCombo, CB_RESETCONTENT, 0, 0);
+    SendMessageW(g->controllerCombo, CB_ADDSTRING, 0, (LPARAM)L"Auto (first controller found)");
+    SendMessageW(g->controllerCombo, CB_SETITEMDATA, 0, (LPARAM)-1);
+    for (size_t i = 0; i < g->controllers.size(); ++i)
+    {
+        const std::wstring label = g->controllers[i].name + L"  [" + ToWide(g->controllers[i].vidPid) + L"]";
+        SendMessageW(g->controllerCombo, CB_ADDSTRING, 0, (LPARAM)label.c_str());
+        SendMessageW(g->controllerCombo, CB_SETITEMDATA, (WPARAM)(i + 1), (LPARAM)(long)i);
+    }
+    int sel = 0;
+    if (!g->settings.controllerVidPid.empty())
+    {
+        for (size_t i = 0; i < g->controllers.size(); ++i)
+        {
+            if (g->controllers[i].vidPid == g->settings.controllerVidPid)
+            {
+                sel = static_cast<int>(i) + 1;
+                break;
+            }
+        }
+    }
+    SendMessageW(g->controllerCombo, CB_SETCURSEL, (WPARAM)sel, 0);
+}
+
 static bool ReadControls(GuiState *g, std::wstring *err)
 {
     const int resSel = (int)SendMessageW(g->resCombo, CB_GETCURSEL, 0, 0);
@@ -267,6 +335,21 @@ static bool ReadControls(GuiState *g, std::wstring *err)
         return false;
     }
     g->settings.gsScale = scaleSel + 1;
+
+    // Controller device selection (Backlog 3): item 0 = Auto (empty VID:PID),
+    // item i+1 = controllers[i]. The VID:PID is what ApplyEnv hands to the
+    // runner as PS2X_PAD_CONTROLLER_VID_PID.
+    if (g->controllerCombo)
+    {
+        const int ctrlSel = (int)SendMessageW(g->controllerCombo, CB_GETCURSEL, 0, 0);
+        g->settings.controllerVidPid.clear();
+        if (ctrlSel > 0)
+        {
+            const INT_PTR data = (INT_PTR)SendMessageW(g->controllerCombo, CB_GETITEMDATA, (WPARAM)ctrlSel, 0);
+            if (data >= 0 && data < static_cast<INT_PTR>(g->controllers.size()))
+                g->settings.controllerVidPid = g->controllers[data].vidPid;
+        }
+    }
     return true;
 }
 
@@ -578,17 +661,36 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         if (g->font) SendMessageW(g->scaleCombo, WM_SETFONT, (WPARAM)g->font, TRUE);
         mkStatic(L"(guest FB 640x448)", 232, 180, 104, 20);
 
+        // Group: Controller (Backlog 3) - device selection handed to the runner
+        // as PS2X_PAD_CONTROLLER_VID_PID. "Auto" leaves it unset (runner default).
+        HWND grpController = CreateWindowExW(0, L"BUTTON", L"Controller",
+                                             WS_CHILD | WS_VISIBLE | BS_GROUPBOX,
+                                             8, 212, 328, 76, hwnd, nullptr, hInst, nullptr);
+        if (g->font) SendMessageW(grpController, WM_SETFONT, (WPARAM)g->font, TRUE);
+        mkStatic(L"Device:", 20, 238, 52, 20);
+        g->controllerCombo = CreateWindowExW(WS_EX_CLIENTEDGE, L"COMBOBOX", L"",
+                                             WS_CHILD | WS_VISIBLE | WS_TABSTOP | CBS_DROPDOWNLIST,
+                                             76, 234, 190, 300, hwnd,
+                                             (HMENU)(INT_PTR)kIdControllerCombo, hInst, nullptr);
+        if (g->font) SendMessageW(g->controllerCombo, WM_SETFONT, (WPARAM)g->font, TRUE);
+        g->controllerRefreshBtn = CreateWindowExW(0, L"BUTTON", L"Refresh",
+                                                  WS_CHILD | WS_VISIBLE | WS_TABSTOP,
+                                                  270, 234, 58, 24, hwnd,
+                                                  (HMENU)(INT_PTR)kIdControllerRefresh, hInst, nullptr);
+        if (g->font) SendMessageW(g->controllerRefreshBtn, WM_SETFONT, (WPARAM)g->font, TRUE);
+        mkStatic(L"Choose which controller the runner reads.", 20, 262, 308, 18);
+
         // Buttons.
         CreateWindowExW(0, L"BUTTON", L"Launch Game",
                         WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON,
-                        104, 212, 120, 30, hwnd, (HMENU)(INT_PTR)kIdLaunchBtn, hInst, nullptr);
+                        104, 296, 120, 30, hwnd, (HMENU)(INT_PTR)kIdLaunchBtn, hInst, nullptr);
         CreateWindowExW(0, L"BUTTON", L"Save",
                         WS_CHILD | WS_VISIBLE | WS_TABSTOP,
-                        232, 212, 80, 30, hwnd, (HMENU)(INT_PTR)kIdSaveBtn, hInst, nullptr);
+                        232, 296, 80, 30, hwnd, (HMENU)(INT_PTR)kIdSaveBtn, hInst, nullptr);
         // Controller mapping (Outlook 3): opens the modal-style mapping dialog.
         HWND controllerBtn = CreateWindowExW(0, L"BUTTON", L"Controller Mapping...",
                                              WS_CHILD | WS_VISIBLE | WS_TABSTOP,
-                                             104, 248, 208, 26, hwnd,
+                                             104, 332, 208, 26, hwnd,
                                              (HMENU)(INT_PTR)kIdControllerBtn, hInst, nullptr);
         if (g->font) SendMessageW(controllerBtn, WM_SETFONT, (WPARAM)g->font, TRUE);
 
@@ -601,6 +703,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         PopulateResCombo(g);
         PopulateModeCombo(g);
         PopulateScaleCombo(g);
+        PopulateControllerCombo(g);
         wchar_t fps[16];
         swprintf(fps, 16, L"%d", g->settings.fpsLimit);
         SetWindowTextW(g->fpsEdit, fps);
@@ -621,6 +724,48 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                 swprintf(txt, 96, L"Presentation scale: %dx (guest frame buffer stays 640x448)", sel + 1);
                 SetStatus(g, txt);
             }
+            return 0;
+        }
+        if (id == kIdControllerCombo && HIWORD(wParam) == CBN_SELCHANGE)
+        {
+            // Controller device selection (Backlog 3): show the picked device.
+            const int sel = (int)SendMessageW(g->controllerCombo, CB_GETCURSEL, 0, 0);
+            if (sel <= 0)
+            {
+                SetStatus(g, L"Controller: Auto - runner uses the first controller found.");
+            }
+            else
+            {
+                const INT_PTR data = (INT_PTR)SendMessageW(g->controllerCombo, CB_GETITEMDATA, (WPARAM)sel, 0);
+                if (data >= 0 && data < static_cast<INT_PTR>(g->controllers.size()))
+                {
+                    const std::wstring text = L"Controller: " + g->controllers[static_cast<size_t>(data)].name +
+                                              L" [" + ToWide(g->controllers[static_cast<size_t>(data)].vidPid) +
+                                              L"] - Save / Launch to apply.";
+                    SetStatus(g, text);
+                }
+            }
+            return 0;
+        }
+        if (id == kIdControllerRefresh)
+        {
+            // Re-enumerate attached controllers, preserving the previous choice
+            // when that device is still present.
+            const std::string prev = g->settings.controllerVidPid;
+            g->controllers = EnumerateControllers();
+            g->settings.controllerVidPid.clear();
+            for (const ControllerDevice &c : g->controllers)
+            {
+                if (c.vidPid == prev)
+                {
+                    g->settings.controllerVidPid = prev;
+                    break;
+                }
+            }
+            PopulateControllerCombo(g);
+            wchar_t txt[96];
+            swprintf(txt, 96, L"Controllers: %u detected.", static_cast<unsigned>(g->controllers.size()));
+            SetStatus(g, txt);
             return 0;
         }
         if (id == kIdSaveBtn)
@@ -707,6 +852,7 @@ static int RunGui(Settings &s)
     GuiState g;
     g.settings = s;
     g.resolutions = EnumerateResolutions();
+    g.controllers = EnumerateControllers();
 
     const DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
     HWND hwnd = CreateWindowExW(0, kWndClass, L"Hokuto Launcher", style,
@@ -715,9 +861,10 @@ static int RunGui(Settings &s)
     if (!hwnd)
         return 1;
 
-    // Fit the client area so all controls are visible (the controller-mapping
-    // button ends at y=274; the status bar occupies the bottom ~22px).
-    RECT rc{ 0, 0, 352, 296 };
+    // Fit the client area so all controls are visible (the controller group ends
+    // at y=288, the controller-mapping button at y=358; the status bar occupies
+    // the bottom ~22px).
+    RECT rc{ 0, 0, 352, 380 };
     AdjustWindowRectEx(&rc, style, FALSE, 0);
     SetWindowPos(hwnd, nullptr, 0, 0, rc.right - rc.left, rc.bottom - rc.top, SWP_NOMOVE | SWP_NOZORDER);
 

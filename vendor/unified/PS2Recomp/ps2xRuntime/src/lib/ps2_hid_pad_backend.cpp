@@ -12,6 +12,9 @@
 
 #if PS2X_HID_PAD_BACKEND
 #include <SDL.h>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <vector>
 #endif
 
@@ -76,6 +79,16 @@ namespace
         std::string identity = "none";
         uint16_t vendorId = 0;
         uint16_t productId = 0;
+        // Device selection (Backlog 3). selectionSource records how the current
+        // device was chosen ("fallback" / "env-vidpid" / "env-index" / "none")
+        // so a change of the choice is logged once. probeHandles caches raw
+        // SDL_Joystick handles (indexed by SDL joystick instance) used only to
+        // read VID/PID for the PS2X_PAD_CONTROLLER_VID_PID filter; keeping them
+        // open avoids per-read open/close churn. SDL ref-counts joystick handles,
+        // so a handle shared with the open GameController stays valid until both
+        // sides close it.
+        std::string selectionSource = "none";
+        std::vector<SDL_Joystick *> probeHandles;
     };
 
     // Host-token resolution (Outlook 3): maps a token from
@@ -118,6 +131,163 @@ namespace
         }
         return nullptr;
     }
+
+    // -----------------------------------------------------------------------
+    // Device selection via environment (Backlog 3).
+    //
+    // PS2X_PAD_CONTROLLER_VID_PID selects a controller by USB VID:PID (hex,
+    // "VID:PID", optional 0x prefix), which is stable across enumeration
+    // systems and does not depend on plug-in order. PS2X_PAD_CONTROLLER_INDEX
+    // selects by SDL joystick instance number. VID:PID takes precedence; when
+    // it is unset, invalid, or matches no attached game controller, selection
+    // falls back to the legacy "first game controller found" behavior so
+    // existing setups are unchanged.
+    // -----------------------------------------------------------------------
+    struct DeviceSelectionRequest
+    {
+        bool hasVidPid = false;
+        uint16_t vid = 0;
+        uint16_t pid = 0;
+        bool hasIndex = false;
+        int index = -1;
+    };
+
+    std::string FormatVidPid(uint16_t vid, uint16_t pid)
+    {
+        char buf[16];
+        std::snprintf(buf, sizeof(buf), "%04X:%04X",
+                      static_cast<unsigned>(vid), static_cast<unsigned>(pid));
+        return std::string(buf);
+    }
+
+    // Parse "VID:PID" (hex, optional 0x prefix) into 16-bit values. Rejects
+    // malformed input (missing separator, non-hex characters, out of range).
+    bool ParseVidPid(const char *text, uint16_t &vid, uint16_t &pid)
+    {
+        if (text == nullptr)
+        {
+            return false;
+        }
+        const char *colon = std::strchr(text, ':');
+        if (colon == nullptr)
+        {
+            return false;
+        }
+        const std::string vidText(text, colon);
+        const std::string pidText(colon + 1);
+        if (vidText.empty() || pidText.empty())
+        {
+            return false;
+        }
+        char *end = nullptr;
+        const long vidVal = std::strtol(vidText.c_str(), &end, 16);
+        if (end == nullptr || *end != '\0' || vidVal < 0 || vidVal > 0xFFFF)
+        {
+            return false;
+        }
+        end = nullptr;
+        const long pidVal = std::strtol(pidText.c_str(), &end, 16);
+        if (end == nullptr || *end != '\0' || pidVal < 0 || pidVal > 0xFFFF)
+        {
+            return false;
+        }
+        vid = static_cast<uint16_t>(vidVal);
+        pid = static_cast<uint16_t>(pidVal);
+        return true;
+    }
+
+    bool ParseControllerIndex(const char *text, int &index)
+    {
+        if (text == nullptr)
+        {
+            return false;
+        }
+        char *end = nullptr;
+        const long val = std::strtol(text, &end, 10);
+        if (end == nullptr || *end != '\0' || val < 0)
+        {
+            return false;
+        }
+        index = static_cast<int>(val);
+        return true;
+    }
+
+    // Parsed once (static) on first use; an invalid env value is logged a single
+    // time and ignored (selection then falls back).
+    const DeviceSelectionRequest &DeviceSelectionRequestFromEnv()
+    {
+        static const DeviceSelectionRequest request = []
+        {
+            DeviceSelectionRequest r;
+            if (const char *vidPid = std::getenv("PS2X_PAD_CONTROLLER_VID_PID"))
+            {
+                if (vidPid[0] != '\0')
+                {
+                    if (ParseVidPid(vidPid, r.vid, r.pid))
+                    {
+                        r.hasVidPid = true;
+                    }
+                    else
+                    {
+                        RUNTIME_LOG("[pad-hid] status=env-invalid var=PS2X_PAD_CONTROLLER_VID_PID value=\""
+                                    << vidPid << "\" (ignored)\n");
+                    }
+                }
+            }
+            if (const char *idx = std::getenv("PS2X_PAD_CONTROLLER_INDEX"))
+            {
+                if (idx[0] != '\0')
+                {
+                    int parsed = -1;
+                    if (ParseControllerIndex(idx, parsed))
+                    {
+                        r.hasIndex = true;
+                        r.index = parsed;
+                    }
+                    else
+                    {
+                        RUNTIME_LOG("[pad-hid] status=env-invalid var=PS2X_PAD_CONTROLLER_INDEX value=\""
+                                    << idx << "\" (ignored)\n");
+                    }
+                }
+            }
+            return r;
+        }();
+        return request;
+    }
+
+    // Ensure a cached raw joystick handle for `instance` and read its VID/PID.
+    // Returns false when the device cannot be opened (caller skips it). The
+    // handle is cached in backend->probeHandles so repeated reads do not churn
+    // RawInput registration. SDL_JoystickOpen is ref-counted, so this is safe
+    // even when the same instance is also open as an SDL_GameController.
+    bool ReadInstanceVidPid(SdlPadBackend *backend, int instance, uint16_t &vid, uint16_t &pid)
+    {
+        if (backend == nullptr || instance < 0 ||
+            static_cast<size_t>(instance) >= backend->probeHandles.size())
+        {
+            return false;
+        }
+        SDL_Joystick *probe = backend->probeHandles[instance];
+        if (probe != nullptr && !SDL_JoystickGetAttached(probe))
+        {
+            SDL_JoystickClose(probe);
+            probe = nullptr;
+            backend->probeHandles[instance] = nullptr;
+        }
+        if (probe == nullptr)
+        {
+            probe = SDL_JoystickOpen(instance);
+            if (probe == nullptr)
+            {
+                return false;
+            }
+            backend->probeHandles[instance] = probe;
+        }
+        vid = static_cast<uint16_t>(SDL_JoystickGetVendor(probe));
+        pid = static_cast<uint16_t>(SDL_JoystickGetProduct(probe));
+        return true;
+    }
 }
 #endif
 
@@ -144,10 +314,21 @@ PSPadHidBackend::~PSPadHidBackend()
     if (m_initialized)
     {
         auto *backend = static_cast<SdlPadBackend *>(m_context);
-        if (backend && backend->controller)
+        if (backend)
         {
-            SDL_GameControllerClose(backend->controller);
-            backend->controller = nullptr;
+            for (SDL_Joystick *probe : backend->probeHandles)
+            {
+                if (probe)
+                {
+                    SDL_JoystickClose(probe);
+                }
+            }
+            backend->probeHandles.clear();
+            if (backend->controller)
+            {
+                SDL_GameControllerClose(backend->controller);
+                backend->controller = nullptr;
+            }
         }
         SDL_QuitSubSystem(SDL_INIT_GAMECONTROLLER);
     }
@@ -197,23 +378,96 @@ bool PSPadHidBackend::readController(uint16_t &btns, uint8_t &rx, uint8_t &ry, u
 
     SDL_GameControllerUpdate();
 
+    const int numJoysticks = SDL_NumJoysticks();
+
+    // Maintain the raw joystick probe handle cache (Backlog 3): grow/shrink to
+    // the current device count and drop handles whose device detached, so the
+    // VID/PID env scan below reads from cached handles instead of churning
+    // RawInput registration every frame.
+    if (static_cast<int>(backend->probeHandles.size()) > numJoysticks)
+    {
+        for (size_t i = static_cast<size_t>(numJoysticks); i < backend->probeHandles.size(); ++i)
+        {
+            if (backend->probeHandles[i])
+            {
+                SDL_JoystickClose(backend->probeHandles[i]);
+            }
+        }
+        backend->probeHandles.resize(static_cast<size_t>(numJoysticks));
+    }
+    else if (static_cast<int>(backend->probeHandles.size()) < numJoysticks)
+    {
+        backend->probeHandles.resize(static_cast<size_t>(numJoysticks), nullptr);
+    }
+    for (int i = 0; i < numJoysticks; ++i)
+    {
+        SDL_Joystick *probe = backend->probeHandles[i];
+        if (probe != nullptr && !SDL_JoystickGetAttached(probe))
+        {
+            SDL_JoystickClose(probe);
+            backend->probeHandles[i] = nullptr;
+        }
+    }
+
     int count = 0;
-    int selected = -1;
-    for (int instance = 0; instance < SDL_NumJoysticks(); ++instance)
+    int firstFound = -1;
+    for (int instance = 0; instance < numJoysticks; ++instance)
     {
         if (!SDL_IsGameController(instance))
         {
             continue;
         }
         ++count;
-        if (selected < 0)
+        if (firstFound < 0)
         {
-            selected = instance;
+            firstFound = instance;
         }
     }
 
     m_controllerCount = count;
     controllerCount = count;
+
+    // Device selection (Backlog 3): PS2X_PAD_CONTROLLER_VID_PID takes
+    // precedence, then PS2X_PAD_CONTROLLER_INDEX. Unset / invalid / no-match
+    // falls back to the legacy "first game controller found" behavior.
+    const DeviceSelectionRequest &request = DeviceSelectionRequestFromEnv();
+    int selected = -1;
+    const char *selectionSource = "fallback";
+    if (request.hasVidPid)
+    {
+        for (int instance = 0; instance < numJoysticks; ++instance)
+        {
+            if (!SDL_IsGameController(instance))
+            {
+                continue;
+            }
+            uint16_t vid = 0;
+            uint16_t pid = 0;
+            if (!ReadInstanceVidPid(backend, instance, vid, pid))
+            {
+                continue;
+            }
+            if (vid == request.vid && pid == request.pid)
+            {
+                selected = instance;
+                selectionSource = "env-vidpid";
+                break;
+            }
+        }
+    }
+    if (selected < 0 && request.hasIndex)
+    {
+        if (request.index >= 0 && request.index < numJoysticks && SDL_IsGameController(request.index))
+        {
+            selected = request.index;
+            selectionSource = "env-index";
+        }
+    }
+    if (selected < 0)
+    {
+        selected = firstFound;
+        selectionSource = "fallback";
+    }
 
     if (selected < 0)
     {
@@ -223,9 +477,36 @@ bool PSPadHidBackend::readController(uint16_t &btns, uint8_t &rx, uint8_t &ry, u
             backend->controller = nullptr;
         }
         backend->selectedInstance = -1;
+        backend->selectionSource = "none";
         backend->identity = "none";
         identity = backend->identity;
         return false;
+    }
+
+    // Log the selection when it changes (instance or source), so the chosen
+    // device and whether it came from the env vars or the fallback are
+    // observable in the runner log.
+    if (selected != backend->selectedInstance || std::string(selectionSource) != backend->selectionSource)
+    {
+        uint16_t logVid = 0;
+        uint16_t logPid = 0;
+        const bool haveVidPid = ReadInstanceVidPid(backend, selected, logVid, logPid);
+        const char *rawName = SDL_JoystickNameForIndex(selected);
+        std::string reqSuffix;
+        if (request.hasVidPid)
+        {
+            reqSuffix += " requested-vidpid=" + FormatVidPid(request.vid, request.pid);
+        }
+        if (request.hasIndex)
+        {
+            reqSuffix += " requested-index=" + std::to_string(request.index);
+        }
+        RUNTIME_LOG("[pad-hid] status=select instance=" << selected
+                  << " vidpid=" << (haveVidPid ? FormatVidPid(logVid, logPid) : std::string("unknown"))
+                  << " name=\"" << (rawName ? rawName : "unknown") << "\""
+                  << " source=" << selectionSource
+                  << reqSuffix << "\n");
+        backend->selectionSource = selectionSource;
     }
 
     // Keep the controller open across reads (re-open only on first detection or

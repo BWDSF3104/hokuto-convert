@@ -26,6 +26,17 @@ struct Resolution
     int hz = 0;
 };
 
+// A game controller detected by the launcher (Backlog 3). vidPid is the USB
+// VID:PID in "VID:PID" uppercase-hex form (e.g. "054C:0DF2"), which is what the
+// runner consumes via PS2X_PAD_CONTROLLER_VID_PID. name is the HID product
+// string (wide, for display; may be a generic fallback when the device exposes
+// no product string).
+struct ControllerDevice
+{
+    std::string vidPid;
+    std::wstring name;
+};
+
 struct Settings
 {
     // Display (Outlook 1). resIndex -1 = native/default (runner 640x448).
@@ -52,11 +63,21 @@ struct Settings
     // loads exactly the file the launcher edits. Empty = runner default
     // (<cwd>/runner_config/controller_map.ini) / built-in defaults.
     std::string controllerMap = "runner_config/controller_map.ini";
+    // Controller device selection (Backlog 3): USB VID:PID ("VID:PID" hex) of
+    // the controller the runner should use, handed to the runner as
+    // PS2X_PAD_CONTROLLER_VID_PID. Empty = auto (runner uses its default
+    // "first game controller found" behavior). Chosen from the enumerated
+    // controller list in the UI; persisted to launcher.ini as controller_vid_pid.
+    std::string controllerVidPid;
 };
 
 std::string FormatResolution(const Resolution &r);
 bool FileExists(const std::string &path);
 std::vector<Resolution> EnumerateResolutions();
+// Enumerate attached game controllers (Backlog 3) via SetupAPI + HID. Returns
+// devices whose top-level HID collection is Generic Desktop / Joystick or
+// Gamepad, deduplicated by VID:PID. Empty when none are attached.
+std::vector<ControllerDevice> EnumerateControllers();
 std::string IniPath();
 void ApplyEnv(const Settings &s, const std::vector<Resolution> &resolutions);
 void PrintEnv();

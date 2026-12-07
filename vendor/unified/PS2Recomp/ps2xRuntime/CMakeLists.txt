@@ -583,7 +583,10 @@ if(WIN32 AND NOT PS2X_IS_VITA AND NOT PS2X_IS_ANDROID)
         src/lib/ps2_controller_map.cpp
     )
     target_include_directories(hokuto_launcher PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
-    target_link_libraries(hokuto_launcher PRIVATE user32 comctl32)
+    # setupapi + hid: controller enumeration for the device-selection UI
+    # (Backlog 3). hid provides HidD_*/HidP_* used to read VID/PID, product
+    # name, and the top-level HID usage that identifies a game controller.
+    target_link_libraries(hokuto_launcher PRIVATE user32 comctl32 setupapi hid)
     if(MSVC)
         target_compile_options(hokuto_launcher PRIVATE /FS)
     endif()
