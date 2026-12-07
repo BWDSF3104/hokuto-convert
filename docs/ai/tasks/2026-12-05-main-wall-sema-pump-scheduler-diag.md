@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-05
-**Next Action**: signaler 確定済（callback sub_00103A18→iSignalSema・thread=-1 割込み文脈・16302/16302・'i'=interrupt-safe で IOP でなく device/割込み発生源未確定）。r087 run 完走: stall @319549（新規停止点・684300 wall 未到達・12445 通過後・completion-sema cap 65536 は ~29761 で枯渇・一時的 0x1e1f10 スピン脱出済み・dump 採取）。コントローラ実機テスト準備完了（別 record 8a04821・local runner slot 解放済み）。残 root cause: 完了割込みが stall 時 raise されない理由 — consumer 間接（slot +0xC）・割込み発生源未確定・dispatch 候補 sub_0010DB58=packed 演算で外れ。次回: request 種別/割込み発生源の特定（consumer or 割込み dispatch 側計装）→ root cause → 改修要否判断
+**Next Action**: r087 stall dump 解析記録済（@319549・READY_ORPHAN+RING_FREEZE）。完了割込みは stall 前まで毎 vblank 発火済み（完了 sema 177330→177339・thread=-1 割込み文脈・機構健全確認）。stall 主機構=thread1 READY_ORPHAN（request 投稿停止→完了割込み停止は副次効果）だが r074/r080 同一シグネチャで Stage3(a) artifact 仮説适用（orphan_passes=0）→ thread1 真機構不確か。request 種別は dump 不可（gp_watch 全 0）。調査中断—コントローラ実機テスト優先（launcher dialog 起動・ユーザー指示）。再開時: 計装 (a) completion sema cap 引上/リング化 (b) request 種別/slot entry log (c) thread1 READY_ORPHAN 真偽確定
 
 ## 意図 / 背景
 
@@ -546,6 +546,22 @@ r070/r071 証拠（scheduler.txt／gp_watch／tick_ring／stack）との照合:
 - **r087 run 進捗**: **12445 通過**（健全・completion sema 16302 捕捉後 cap 枯渇）→ vblank 163500+ まで健全進行中（state-hash 出力・background 継続・684300 wall=0x21bd70 検証へ）。**一時的 missing-target スピン**: vblank ~116809 で thread1 が `0x1e1f10/0x1e1f20`（word=0x3e00008=`jr $ra`・未登録・ra=0x1d570c/0x1d575c）を `[missing-target:graceful-return]` flood — **sub_001D5720 の `0x1d5754: jalr $a0` 由来の未登録 stub spin**（既知候補 0x1e2150/0x1e2160・sub_001E20C0 と同系統・r004-dispatch-candidate-loop.md:249-250）。**脱出済み**（run は 163500 へ継続・恒久 blocker ではない）。
 - **root cause 残 gap**: 完了割込みが stall 時 raise されない理由 **未確定**。consumer（callback 呼出側）は間接（slot entry +0xC・thread=-1 割り込み文脈）で静的特定困難。stall 時 DMA/GIF frozen（r085）→ request が GS DMA/レンダー転送なら完了=GS 割込みだが、GS raster 律速は lottery 説明できない（r085b/r087 は通過）。**要: 割込み発生源 / request 種別の特定**（consumer 側 or 割込み dispatch 側の計装、または IOP/GS 側深掘り）。
 - **次回**: (1) r087 run 回収（wall 検証 or stall・background 通知待ち）。(2) 完了割込みの発生源特定 — request 種別（slot entry 内容 / GS DMA 関連か IOP RPC か）と割込み dispatch 経路の計装または深掘り。(3) root cause 確定後、改修要否を判断（改修案は指示あるまで出さない）。
+
+## r087 stall dump 解析：完了割込みは stall 前まで発火済み・thread1 READY_ORPHAN が主機構（2026-12-07 22:2x・オフライン解析・新規 run なし）
+
+**解析対象**: `scratch/runs/r087_completion_sema`（stall @319549・r013_stall_report.py 分類: **READY_ORPHAN + RING_FREEZE**）。
+
+- **完了割込みは stall 前まで正常発火済み**: sema_signal_ring に **完了 sema（ID 177330→177339・vblank 毎 +1）が thread=-1（割込み文脈）で毎 vblank signal**（319529〜319547）。→ 完了割込み機構は動作済み・signaler=割込み文脈（thread=-1）を再確認（§完了 sema 計装 16302/16302 と整合）。
+- **stall 時点（319549）で完了 sema サイクル停止**: ring 末尾は `sema5（signaler=-1）` のみ — 完了 sema（17734x）+ sema4/6/3 の signal 消滅。DMA/GIF frozen（dma=gif=174268・gs_write=0・vif=0）。host loop は tick 進行（21 samples ×120 ticks）だが vblank 不動・running_thread=0・pc=0x123548。
+- **thread1（main・entry=0x100008）READY_ORPHAN**: status=1（Ready）だが ready_queues=none・running_thread=0・idle_no_ready=682927・waitAge=7057287（enterVblank=319547）。scheduler が thread1 を ready queue が見つからず実行不能 → main loop 停止。thread2/3/4 全員 Waiting（sema4/9/10・count=0・waiters=1）。
+- **再枠組み**: r087 の stall は「完了割込みが raise されない」では**ない** — 完了割込みは stall 前まで毎 vblank 発火していた。**thread1（request 投稿元・完了 sema 計装の create/wait/delete 全て thread=1）が READY_ORPHAN → request 投稿停止 → 完了割込みも自然停止（副次効果）**。root cause は thread1 の停止であって完了割込み機構ではない。
+- **Stage 3(a) artifact 仮説との関係**: thread1 READY_ORPHAN は r074/r080 と同一シグネチャ（Ready なのに未スケジュール）。Stage 3(a)（§r080）は orphan_passes=0（idle パス 1.2M 回で検出ゼロ）→「ダンプ側アーティファクト（stale snapshot＋ライブ queue 読み）である可能性が強い」と結論。r087 も orphan_passes=0・remove=0。→ thread1 の stall 時点の真 state/機構は**不確か**（dump は Ready-orphan 示すが stale snapshot artifact の可能性）。真の stall 機構（thread1 がなぜ request 投稿を停止したか）は未確定。
+- **request 種別は dump から不可**: gp_watch request 変数全 0x0（gp788C scene_init/gp7888 status/gp78A0 timer16/gp78A4 mode）・req_ptr 398e78=0x2f9950。request 種別（GS DMA 関連か IOP RPC か）は dump から特定不可 → 計装必要。
+- missing-target=15029: 0x1e1a70 ×6015（KI-20261204-25 禁止 gracefully-return）・0x1e1f10/0x1e1f20 ×4500（sub_001D5720 jalr spin 系統・脱出済み）。
+
+**結論**: 完了割込みは stall 前まで発火済み（機構健全・signaler=割込み文脈確認）。stall の主機構は thread1 READY_ORPHAN（request 投稿停止 → 完了割込み停止は副次効果）。thread1 READY_ORPHAN は r074/r080 同一シグネチャで Stage 3(a) artifact 仮説が适用（orphan_passes=0）→ thread1 の真機構は不確か。
+
+**次回（中断 — コントローラ実機テスト優先・ユーザー指示 2026-12-07 22:2x）**: 計装が必要: (a) completion sema cap 65536 の引き上げ/リング化（~29761 で枯渇・stall 時点未記録）→ stall 時点まで追跡。(b) request 種別/slot entry 内容の log（GS DMA 関連か IOP RPC か）。(c) thread1 READY_ORPHAN の真偽確定（executor 側 ready queue 状態 vs ダンプ snapshot タイミング）。ビルドは background_build.ps1・run は正典 unified_line_run.ps1 -Line main（-TargetVblank 1000000・-SemaDiag 等）・通知で回収。
 
 ## Verification
 
