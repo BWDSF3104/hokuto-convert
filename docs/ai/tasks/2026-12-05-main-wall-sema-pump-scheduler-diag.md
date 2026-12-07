@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-05
-**Next Action**: run 6 = クリーン 700k（vblank 700012・3 連続クリーン run4/5/6 → 恒久 stall 6 run 中 1 ~17%）。run 3 stall データ採掘: 完了ポンプは id=254239@vblank457922 まで健全（毎 2 vblank 規則サイクル）後 完全停止；watchdog: thread1 Running（pc=0x293bd8 sub_00293BA0 epilogue・wait=0 sema 待ちでない）、thread2 Waiting sem4（signalCount=249835=waitCount-1・thread1 の 249836 番目 signal 餓死）、sem3 count=1 未消費。判定: thread1 は sub_00297D80→sub_00293BA0 領域を実行中だがポンプ sema 作成も sem4 signal もしない → host_loop_stale=thread1 guest 実行が host loop 占有（spin/長処理）。欠落: spin ループ正確位置（単発 pc=epilogue・静的解析 caller=sub_00297D80 特定だが呼び出し部周辺ループ未検出）。run 7 実行中（強化 exe・同 config・wrapper r088_stall_run7・pid 20904）→ full dump で stall 再捕獲し thread1 実在位置（pc/ra＋rdram gp 変数 -0x79AC=0x2FC6C4 等）確定。clean なら探索継続（~17%）。stall 線収束後 GGPO 設計へ（受け入れ基準ユーザー実機プレイ）
+**Next Action**: run 7 = クリーン 700k（vblank 700008・4 連続クリーン run4/5/6/7 → 恒久 stall 1/7 ~14%）。健康定格との対比: run 7 meta pc=0x297d98（thread1 main pump 待機点 sub_00297D80 内＝健康時定格）、run 3 stall = thread1 待機点から逸脱し sub_00293BA0 内部（epilogue）で停止。run 8 実行中（強化 exe・同 config・wrapper r088_stall_run8・pid 8188）→ stall なら full dump で spin ループ特定＋root cause；clean なら探索継続（~14%）。連続クリーン累積したら決定論的捕獲（pc-history 計装: watchdog が stall 中 thread1 ctx->pc 反復サンプル）を再検討。stall 線収束後 GGPO 設計へ（受け入れ基準ユーザー実機プレイ）
 
 ## 意図 / 背景
 
@@ -830,6 +830,14 @@ s1=a0, s0=a1 → func_1029E0(0) → func_100CA8(0,0) → func_1014E8(s1,s0) → 
 - **欠落**: spin ループの正確位置（単発 pc サンプルは epilogue のみ）。静的解析で caller=sub_00297D80（0x297d80-0x297e70・唯一 dispatch 呼叫 0x297DE0）は特定だが呼び出し部周辺は逐次処理でタイトループ未検出。**強化 dump（run 7〜）で stall 再捕獲し thread1 実在位置（pc/ra＋rdram.bin）を確定** 必要 — caller の gp 変数（-0x79AC=0x2FC6C4 等）は rdram.bin からオフライン検証可能。
 
 **Next**: r088_stall_instr_7 投入済み（強化 exe・同 config: wide window 60×300・target 700000・cap 3000000・-SemaDiag + completion-sema・wrapper r088_stall_run7・pid 20904）→ stall: full dump で spin ループ特定（thread1 pc/ra＋rdram gp 変数）＋root cause；clean: 探索継続（stall 率 ~17%）。stall 線収束後は GGPO 設計へ（受け入れ基準はユーザー実機プレイ）。
+
+## r088_stall_instr_7 結果: クリーン 700k（vblank 700008）— 4 連続クリーン・恒久 stall 1/7（~14%）（2026-12-08 回収）
+
+**run 結果**（wrapper r088_stall_run7・exit:0・elapsed 35分18秒・`reason=target-vblank` vblank=700008・クリーン終了・通知受領＝ack 不要）: stall 無し。orphan_passes=0・orphan_invalid_prio=0・EDEADLK 0・watchdog なし・post_capture gs-read-local:display1（frame.png 実 frame）。**4 連続クリーン（run 4,5,6,7）→ 恒久 stall 1/7（~14%）**。
+
+**健康定格との対比**: run 7 meta pc=0x297d98（thread1 が main pump 待機点 sub_00297D80 内＝健康時定格・run 4 ra=0x297d98／run 3 dbgPc=0x297d98 と同一）。run 3 stall は thread1 がこの待機点から逸脱して sub_00293BA0 内部（epilogue）で停止 → **定格（0x297d98 待機）と stall 状態（sub_00293BA0 内部）の対比が clearer に**。
+
+**Next**: r088_stall_instr_8 投入済み（強化 exe・同 config・wrapper r088_stall_run8・pid 8188）→ stall: full dump で spin ループ特定＋root cause；clean: 探索継続（~14%）。**連続クリーンが累積したら決定論的捕獲（pc-history 計装: watchdog が stall 中 thread1 ctx->pc を反復サンプル）を再検討**。stall 線収束後は GGPO 設計へ（受け入れ基準はユーザー実機プレイ）。
 
 ## Verification
 
