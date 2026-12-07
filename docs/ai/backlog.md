@@ -36,6 +36,4 @@
 
 - [ ] 仕様書記載の assemblergames 開発者スレッドの再検索（URL 破損。KI は解決扱いで `known-issues/archive/KI-20261126-01` へ移動済み。残課題はこの backlog で追う）
 - [ ] Demul 導入とアーケード版（Atomiswave）の動作確認 → PS2 版との差分観測手順の確定（R007 未完部分）
-- [ ] PCSX2-MCP のライセンス・保守状態・現行 PCSX2 との互換確認
-- [ ] PSRetrox の LICENSE.md の種類確認（参照実装利用の可否判断）
 - [ ] 高画質化 AI 超解像モデルの候補比較（Phase 07 用。GPU 負荷含む）
