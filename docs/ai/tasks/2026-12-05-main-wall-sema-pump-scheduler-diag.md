@@ -341,6 +341,12 @@
 - 「統合で解消した可能性」の記録は十分 run 数揃えてから行い、単発の run で結論しない。
 - 集計: `scratch/sema_diag_ab_summary.txt`・ログ `scratch/sema_diag_ab_off.log` / `scratch/sema_diag_ab_on.log`。
 
+## 2026-12-07 制限なし裁定と state-hash 確認／r064 stall（04:1x）
+
+- **ユーザー裁定（04:10）**: FPS 制限を**つけない**のが正しい（env 無時 `SetTargetFPS` 非呼出の post-fix 挙動を維持）。run に `-FpsLimit` は付けない。
+- **state-hash 確認（制限なしで決定論変化なし）**: r066（制限なし・12000・-Diag）vs r067（制限あり 60・12000・-Diag）→ `r011_state_hash_compare.py` 共通 vblank 100..12100（121）**DETERMINISTIC**・`fields_first_diff={}` → 制限なしでも guest 決定論に変化なしを実証。
+- **r064 stall（open blocker）**: r064（制限なし・400000・-SemaDiag）は vblank 12445 で `reason=stall`（missing-target／sema capture 0＝plain wait）。r063（pre-fix・制限 60）は 200000 完走のため stall は pacing 感受性（制限なし timing で顕在）。>200000 探索は本 stall が block；制限なしでの ~12445 停止点調査を次のステップとする。
+
 ## Verification
 
 - r032 案A/案B build+run（2026-12-05・経過 6分14秒）: `background_build.ps1 start main_wall_diag_1`（内部 = `tools/analysis/r004/main_wall_diag_build_run.ps1` → ninja 増分ビルド exit 0 → `PS2X_WALL_DIAG=1` → `tools/analysis/r004/main_run_capture_fullenv.ps1 -DumpDir scratch/r032_wall_diag`）→ exit:0・exe 17:37:56 更新（56,801,792 bytes）・dump 10 ファイル @17:43:50・ログ末尾 `[run] exiting loop`（完了判定は終了コード＋ログ末尾＋成果物日時で確認）。
