@@ -348,6 +348,7 @@
 - **r064 stall（open blocker）**: r064（制限なし・400000・-SemaDiag）は vblank 12445 で `reason=stall`（missing-target／sema capture 0＝plain wait）。r063（pre-fix・制限 60）は 200000 完走のため stall は pacing 感受性（制限なし timing で顕在）。>200000 探索は本 stall が block；制限なしでの ~12445 停止点調査を次のステップとする。
 - **r069/r070: stall 点可変＋signature 一致**: r069 stall@81198、r070 stall@**288256（200000 超過到達）**。stall 時点 `scheduler.txt` は r069/r070 同一 signature: running=prio0 thread1（pc=0x102788）、thread2(prio8)→sema4・thread4(prio4)→sema10（count=0・waiters=1）、thread3(prio4) ready(q4) 未スケジュール。`-SemaDiag` trigger 0 行。＝決定論 wall ではなく **intermittent な guest scheduler/sema 待ち停止**（priority-inversion 型）。stall dump（rdram/scheduler/ee_context 等）は stall 毎に disk 採取済み。
 - **next（stall 解決の本命）**: sema 4/10 の signaller と prio0 thread1 の機関解析（誰が sema 4/10 を signal すべきか・なぜ prio4 ready thread3 が走らないか）を guest 側で行う。
+- **stall 機関解析（r070・04:3x）**: tick_ring で running thread が `pc=0x1cd128` loop 中に `dma/gif` counter 凍結・vblank 横ばい。gp_watch で `pump_sema(gp-7D94)=0xa(10)`・`pump_thread(gp-7D98)=4`・`signal_sema(gp-7DA0)=9`・`produce=consume=0xa`。scheduler で thread4(pump)→sema10 待ち・thread2→sema4 待ち。＝ **producer（running thread1）が GS/DMA 完了待ちで spin／consumer（pump thread4）が pump_sema 待ち** の相互待ち（pump 停止→DMA/GS/vblank 凍結）。main-wall pump/sema 系の intermittent デッドロックと判断。次 runner `r071_nolimit_500k`（no-limit・500000・-SemaDiag -MainSemaDiag）投入済み。
 
 ## Verification
 
