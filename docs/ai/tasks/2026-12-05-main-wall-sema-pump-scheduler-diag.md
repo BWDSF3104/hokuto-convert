@@ -2,7 +2,7 @@
 
 **Status**: 進行中（0x21b0c0 単点登録 検証通過: missing-target 消滅（refs=0）・ゲームは旧凍結点 ~100000 を通過し ~170600 まで活性進行（dma 54760→91719 +36959・graceful 12145）・state-hash r038 vs 100..99900 一致→100000 乖離（進行乖離・退行ではなく heap 健全）。ただし新しい停止点 0x225210（~170600・未登録・part_010:2179 sw $zero,0x84($a0)・branch_pc=0x280f30 ra=0x280f38・jr $ra でなく graceful 非適用→makeDormant→sema4/9/10 デッドロック・0x21b0c0 と同一クラス）— 条件どおり記録のみ・追加登録なし。§13＋候補状態表 反映済み）
 **Date**: 2026-12-05
-**Next Action**: 判断待ち: (a) 0x225210 の単点登録継続か（whack-a-mole 継続・さらに同クラス候補が控える可能性）(b) sema4/9/10 デッドロック機構自体（本体1/3・未承認領域 — 解消しない限り他 missing-target でも再発）(c) 一旦ここで止めるか（0x21b0c0 前進確認済み）。0x21b0c0 は登録済み・検証済み（前進確認）・連鎖登録しない — ここで判断待ちで停止。frame.png（r039・凍結時 ~170600）はモルガナ側確認要（Kilo 側 image input 非対応）。入力線はユーザー指示で停止中。セマフォデッドロック診断は実装＋A/B 検証済み（§15・フレームレート影響なし・elapsed_s Δ0.09%）。ただしトリガーが vblank=2 の起動過渡の正当アイドルで発火し one-shot capture を消費 — 現行トリガーでは実際の壁（sema4/9/10・0x225210）の capture は不可能。修正案（しきい値ガード／再アーム／idle 継続条件）は判断待ち（§15）。境界: 0x1e1a70 静的再投入禁止・本体1/3 未承認・host ハーネス禁止・.104 local runner 同時1本。
+**Next Action**: 判断待ち: (a) 0x225210 の単点登録継続か（whack-a-mole 継続・さらに同クラス候補が控える可能性）(b) sema4/9/10 デッドロック機構自体（本体1/3・未承認領域 — 解消しない限り他 missing-target でも再発）(c) 一旦ここで止めるか（0x21b0c0 前進確認済み）。0x21b0c0 は登録済み・検証済み（前進確認）・連鎖登録しない — ここで判断待ちで停止。frame.png（r039・凍結時 ~170600）はモルガナ側確認要（Kilo 側 image input 非対応）。入力線はユーザー指示で停止中。セマフォデッドロック診断トリガー修正 (c) 実装＋検証済み（§15: N=1024 連続 idle パス・起動過渡発火せず・ON ログ [sema-deadlock] 0 行・rate 差 -0.35% フレームレート影響なし）。実デッドロック発生時の capture は発生時に記録される（再現は不要・ユーザー指示）。境界: 0x1e1a70 静的再投入禁止・本体1/3 未承認・host ハーネス禁止・.104 local runner 同時1本。
 
 ## 意図 / 背景
 
@@ -327,7 +327,12 @@
   - 偽陽性リスク: 正当な全 thread sema アイドルが 1024 連続パス（スレッド実行なしの 1024+ wakeup）続くケース — 実測検証（ON run・target 20000・capture ゼロ期待）で確認。
 - trigger ログに `streak=` フィールド追加（発火時点の継続パス数＝証拠）。
 - 変更ファイル: `ee_scheduler.h`（メンバ＋定数）・`EeScheduler.cpp`（idle 分岐の streak ロジック＋実行時リセット＋trigger フィールド）。
-- 状態: **実装済み・検証待ち**（増分ビルド → ON run で起動時 capture 不出＋ON/OFF elapsed 比較を確認後、結果を上記に追記）。
+- 検証結果（2026-12-07・`sema_trigger_fix_build` exit:0・29秒・exe 58,722,816 bytes @10:25:06（前回 +512 bytes）・エラー/C4819 0・job `sema_trig_fix_verify` exit:0・1分48秒）:
+  - 構成: 正典ランナー2回呼び（§2 方針）・ON（`-SemaDiag -RunName sema_trig_fix_on`）→ OFF（`-RunName sema_trig_fix_off`）順次・target 20000・キャッシュは RunName 派生の cold 別個（対称・公正比較）。
+  - **起動時 capture 不出**: ON ログの `[sema-deadlock:*]` = **0 行**（vblank=2 の起動過渡では発火せず・20K vblank 通算でもトリガーなし）。OFF も 0（診断無効・当然）。
+  - **フレームレート影響なし**: ON 20763 vblank / 52.0173 秒 = 399.2/sec・OFF 20035 / 50.0154 秒 = 400.6/sec → rate 差 **-0.35%**（run 間ばらつき範囲内。前回 A/B は逆方向 +3.72%）。elapsed_s の差（52.02 vs 50.02）は停止チェックの overshoot 差（763 vs 35）による metric artifact でスループット差ではない。
+  - 両 run `[run] exiting loop`・`reason=target-vblank`・dump 各10ファイル。
+  - 状態: **実装済み・検証済み**（トリガー修正 (c) 有効: N=1024 で起動過渡を発火させない。実デッドロック発生時の capture は発生時に記録される — 再現はユーザー指示どおり不要）。
 - 集計: `scratch/sema_diag_ab_summary.txt`・ログ `scratch/sema_diag_ab_off.log` / `scratch/sema_diag_ab_on.log`。
 
 ## Verification

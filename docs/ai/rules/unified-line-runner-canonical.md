@@ -43,5 +43,6 @@
 
 ## 検証記録
 
-- `-DryRun`（2026-12-07・exe 不要部分）: 既定（dump=`scratch/r055_unified_main_wall_1`・target=1000000・cache=共有・log=stdout）/ `-RunName sema_trig_on`（dump/cache/log 派生）/ `-RunName foo -DumpDir/-CacheDir` 明示上書き（派生より優先・log のみ RunName 派生）/ `-Interactive`（target=(none)・optins=[SemaDiag,Interactive]）— すべて期待どおり。`-Interactive -Line input` は throw（exit=1）。
-- `-RunName` 別 dump/ログ/キャッシュの分離実 run 検証は `sema_trigger_fix_build` 完了後に行う（結果は task §15 / 対応表へ追記）。
+- `-DryRun`（2026-12-07・exe 不要部分）: 既定（dump=`scratch/r055_unified_main_wall_1`・target=1000000・cache=共有・log=stdout）/ `-RunName sema_trig_on`（dump/cache/log 派生）/ `-RunName foo -DumpDir/-CacheDir` 明示上書き（派生より優先・log のみ RunName 派生）/ `-Interactive`（target=(none)・optins=[SemaDiag,Interactive]）/ `-Line input`（target=60000・dump=r054 既定）— すべて期待どおり。`-Interactive -Line input` は throw（exit=1）。
+- `-RunName` 別 dump/ログ/キャッシュの分離実 run 検証（2026-12-07・job `sema_trig_fix_verify`・正典2回呼び ON→OFF・target 20000）: dump `scratch/sema_trig_fix_on`（10 ファイル @10:30:27）/ `scratch/sema_trig_fix_off`（10 ファイル @10:31:19）分離・ログ `scratch/sema_trig_fix_on_run.log` / `scratch/sema_trig_fix_off_run.log` 分離（`-LogFile` 振り分け有効・ジョブログには `log ->` ポインタのみ）・キャッシュ `scratch/pcsx2gs_cache_sema_trig_fix_on`（2 ファイル）/ `scratch/pcsx2gs_cache_sema_trig_fix_off`（2 ファイル）分離 — **3 成果物すべて分離確認**。
+- 同 job の §1 検証（セマフォトリガー修正 (c)・N=1024）: ON ログ `[sema-deadlock:*]` 0 行（起動過渡発火せず）・rate 差 -0.35%（影響なし）。詳細は task 2026-12-05-main-wall §15。
