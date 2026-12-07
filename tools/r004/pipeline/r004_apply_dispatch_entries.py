@@ -15,8 +15,8 @@ if len(sys.argv) < 2:
 cand_path = Path(sys.argv[1])
 apply = "--apply" in sys.argv[2:]
 
-gen_dir = Path(r"scratch\vendor\PS2Recomp\ps2xRuntime\src\runner\generated")
-reg_path = Path(r"scratch\vendor\PS2Recomp\ps2xRuntime\src\runner\register_functions.cpp")
+gen_dir = Path(r"scratch\vendor_unified\PS2Recomp\ps2xRuntime\src\runner\generated")
+reg_path = Path(r"scratch\vendor_unified\PS2Recomp\ps2xRuntime\src\runner\register_functions.cpp")
 BASE = 0x100008
 APPLY_VERDICTS = {"REGISTER_BLOCK_ENTRY", "REGISTER_FUNC_START"}
 

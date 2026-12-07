@@ -8,7 +8,7 @@ vaddr = int(sys.argv[1], 16)
 count = int(sys.argv[2])
 out_path = sys.argv[3]
 elf_path = r"scratch\extracted\SLPM_666.60"
-reg_path = r"scratch\vendor\PS2Recomp\ps2xRuntime\src\runner\register_functions.cpp"
+reg_path = r"scratch\vendor_unified\PS2Recomp\ps2xRuntime\src\runner\register_functions.cpp"
 
 with open(elf_path, "rb") as f:
     data = f.read()

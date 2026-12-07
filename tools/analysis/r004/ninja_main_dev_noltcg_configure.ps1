@@ -1,5 +1,5 @@
 param(
-    [string]$SourceDir = "scratch/vendor/PS2Recomp",
+    [string]$SourceDir = "scratch/vendor_unified/PS2Recomp",
     [string]$BuildDir = "scratch/build/PS2Recomp_main_dev_noltcg_ninja",
     [switch]$DryRun
 )

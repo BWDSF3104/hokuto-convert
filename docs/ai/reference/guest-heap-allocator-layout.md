@@ -100,7 +100,7 @@ Layer 0  morecore / sbrk       func_119A60 → func_11C270 → func_102E60 → s
   - `0x3D SetupHeap` = `sub_001026E0@0x102734`、および起動時 `sub_00100008@0x1001e4`
   - `0x3E EndOfHeap` = `sub_00102740@0x102744`（caller は `sub_00102E60@0x102eb0` のみ）
   - `0x3F` / `0x40` / `0x41` = `sub_00102740@0x102754` / `sub_00102760` / `sub_00102770`
-- 移植側実装: `scratch/vendor/PS2Recomp/ps2xRuntime/src/lib/Kernel/Syscalls/System.cpp:567 SetupHeap` / `:611 EndOfHeap`。`ps2_runtime.cpp:2200 configureGuestHeap`、`:2360 guestHeapBase` / `:2366 guestHeapEnd` / `:2372 guestHeapLimit`。詳細は KI-20261126-14。
+- 移植側実装: `scratch/vendor_unified/PS2Recomp/ps2xRuntime/src/lib/Kernel/Syscalls/System.cpp:567 SetupHeap` / `:611 EndOfHeap`。`ps2_runtime.cpp:2200 configureGuestHeap`、`:2360 guestHeapBase` / `:2366 guestHeapEnd` / `:2372 guestHeapLimit`。詳細は KI-20261126-14。
 
 ## 5. Layer 3: record manager
 
@@ -123,7 +123,7 @@ Layer 0  morecore / sbrk       func_119A60 → func_11C270 → func_102E60 → s
 
 ## 7. 診断観測の正典（`dispatchGuestBranch` の観測専用ブロック）
 
-置き場所: `scratch/vendor/PS2Recomp/ps2xRuntime/src/lib/ps2_runtime.cpp`（**git 管理外・scratch 内のみ**）。機能コードは変更しない。
+置き場所: `scratch/vendor_unified/PS2Recomp/ps2xRuntime/src/lib/ps2_runtime.cpp`（**git 管理外・scratch 内のみ**）。機能コードは変更しない。
 
 | タグ | 対象住所 | 観測内容 |
 |---|---|---|

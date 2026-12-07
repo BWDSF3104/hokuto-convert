@@ -295,6 +295,24 @@
 
 状態: **記録のみ。トリガー／リングバッファの実装は行わない。** セマフォ調査そのものは引き続き保留（本体1／3 は未承認）。
 
+### 15. セマフォ／デッドロック検知診断の実装と jump-in 調査への並行取り込み（ユーザー指示 2026-12-07・§14 の方法の実装）
+
+§14 の決定（記録のみ）をユーザー指示により実装指示が上書き: 診断を実装する。機構の変更（本体1／3）は行わない。
+
+**実装（env ゲート・既定 OFF・観測のみ・無効 run では速度・コスト影響なし）:**
+- env: `PS2X_SEMA_DEADLOCK_DIAG`（`ps2_log.h` の `sema_deadlock_diag_enabled()`・static const 判定・既定 OFF・R013 と同方式）。
+- SignalSema リングバッファ: `ee_scheduler.h` の固定長 64 エントリ（`{vblank, threadId, semaId}`・`EeScheduler::signalSemaphore` 入口で push・合図がいつ止まったか／最後に誰が出したかが追える形・先行例: `PS2X_SEMA_DIAG` sema4 signal 観測）。
+- トリガー判定: `EeScheduler::run()` の idle 分岐（`selectReady()` null・動けるスレッド 0）で整数比較のみ — 待機ありの sema がすべて count 0 かつ待機あり → デッドロック条件成立。判定・push とも env 無効時は cached bool 分岐のみ。
+- capture: トリガー時1回だけ `captureSemaDeadlockOnce()` — `[sema-deadlock:trigger]`（vblank・thread 数）+ `[sema-deadlock:thread]`（id/status/wait_reason/wait_sema/pc/ra）+ `[sema-deadlock:signal]`（リング最古→age 順・vblank/thread/sema）。jump-in 手順の停止点分類（semaphore wait／spin／loop の切り分け）へ流し込む情報（wait_reason・wait_sema・pc・ra・signal 履歴）を含む。
+- run スクリプト: `unified_line_run.ps1 -SemaDiag`（`PS2X_SEMA_DEADLOCK_DIAG=1`・opt-in・既定 OFF）。
+- 変更ファイル: `ps2_log.h`・`runtime/ee_scheduler.h`・`EeScheduler.cpp`・`unified_line_run.ps1`。
+
+**並行調査の方法（jump-in 調査への取り込み）:**
+- セマフォ専用 run は立てない。jump-in 調査（メイン線の検証 run）と並行して同一 run で調査する（`-SemaDiag` オフ＝jump-in 検証・オン＝セマフォ調査を同一 run 構成で比較）。
+- フレームレート影響なしの制約: env 無効 run では判定パスが cached bool 分岐のみ・capture はトリガー時1回・リング push は signal 時のみ（固定長・alloc なし）。実測で ON/OFF の vblank/sec を比較して確認する（結果は下記追記）。
+
+**状態:** 機構変更（本体1／3）は行っていない。セマフォ調査そのものは保留 continuation（本体1／3 未承認）。A/B 実測結果はビルド完了後に追記。
+
 ## Verification
 
 - r032 案A/案B build+run（2026-12-05・経過 6分14秒）: `background_build.ps1 start main_wall_diag_1`（内部 = `tools/analysis/r004/main_wall_diag_build_run.ps1` → ninja 増分ビルド exit 0 → `PS2X_WALL_DIAG=1` → `tools/analysis/r004/main_run_capture_fullenv.ps1 -DumpDir scratch/r032_wall_diag`）→ exit:0・exe 17:37:56 更新（56,801,792 bytes）・dump 10 ファイル @17:43:50・ログ末尾 `[run] exiting loop`（完了判定は終了コード＋ログ末尾＋成果物日時で確認）。

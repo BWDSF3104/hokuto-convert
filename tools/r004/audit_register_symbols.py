@@ -4,8 +4,8 @@ import sys
 from pathlib import Path
 
 MAIN = Path(r"S:\Documents\Kilo_Commons\HokutoConvert")
-GEN_DEFAULT = MAIN / r"scratch\vendor\PS2Recomp\ps2xRuntime\src\runner\generated"
-REG_DEFAULT = MAIN / r"scratch\vendor\PS2Recomp\ps2xRuntime\src\runner\register_functions.cpp"
+GEN_DEFAULT = MAIN / r"scratch\vendor_unified\PS2Recomp\ps2xRuntime\src\runner\generated"
+REG_DEFAULT = MAIN / r"scratch\vendor_unified\PS2Recomp\ps2xRuntime\src\runner\register_functions.cpp"
 BASE = 0x100008
 
 range_re = re.compile(r"// Address:\s*(0x[0-9a-fA-F]+)\s*-\s*(0x[0-9a-fA-F]+)")

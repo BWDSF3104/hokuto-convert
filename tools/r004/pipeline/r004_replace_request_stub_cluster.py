@@ -2,7 +2,7 @@ import re
 import sys
 
 SKIP_PATH = r"scratch\ps2recomp_out_skip\ps2_recompiled_functions.cpp"
-TARGET_PATH = r"scratch\vendor\PS2Recomp\ps2xRuntime\src\runner\ps2_recompiled_functions.cpp"
+TARGET_PATH = r"scratch\vendor_unified\PS2Recomp\ps2xRuntime\src\runner\ps2_recompiled_functions.cpp"
 OUT_PATH = r"scratch\r004_request_stub_cluster_dry_run.txt"
 
 START_NAME = "sub_0029A1C0_0x29a1c0"

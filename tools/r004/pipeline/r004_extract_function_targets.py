@@ -1,8 +1,8 @@
 import re
 import sys
 
-GEN_PATH = r"scratch\vendor\PS2Recomp\ps2xRuntime\src\runner\ps2_recompiled_functions.cpp"
-REG_PATH = r"scratch\vendor\PS2Recomp\ps2xRuntime\src\runner\register_functions.cpp"
+GEN_PATH = r"scratch\vendor_unified\PS2Recomp\ps2xRuntime\src\runner\ps2_recompiled_functions.cpp"
+REG_PATH = r"scratch\vendor_unified\PS2Recomp\ps2xRuntime\src\runner\register_functions.cpp"
 
 if len(sys.argv) < 3:
     raise SystemExit("usage: r004_extract_function_targets.py <function_name> <output_path>")

@@ -2,8 +2,8 @@ import pathlib
 import re
 import sys
 
-GEN = pathlib.Path("scratch/vendor/PS2Recomp/ps2xRuntime/src/runner/generated")
-TABLE = pathlib.Path("scratch/vendor/PS2Recomp/ps2xRuntime/src/runner/register_functions.cpp")
+GEN = pathlib.Path("scratch/vendor_unified/PS2Recomp/ps2xRuntime/src/runner/generated")
+TABLE = pathlib.Path("scratch/vendor_unified/PS2Recomp/ps2xRuntime/src/runner/register_functions.cpp")
 FUNC = sys.argv[1] if len(sys.argv) > 1 else "sub_001FAFF0"
 OUT = pathlib.Path("scratch/jumpin_gaps_%s.txt" % FUNC.lower())
 

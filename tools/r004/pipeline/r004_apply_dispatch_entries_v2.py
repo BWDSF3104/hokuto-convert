@@ -20,8 +20,8 @@ apply = "--apply" in argv
 def _opt(name, default):
     return Path(argv[argv.index(name) + 1]) if name in argv else Path(default)
 
-gen_dir = _opt("--gen-dir", r"scratch\vendor\PS2Recomp\ps2xRuntime\src\runner\generated")
-reg_path = _opt("--register", r"scratch\vendor\PS2Recomp\ps2xRuntime\src\runner\register_functions.cpp")
+gen_dir = _opt("--gen-dir", r"scratch\vendor_unified\PS2Recomp\ps2xRuntime\src\runner\generated")
+reg_path = _opt("--register", r"scratch\vendor_unified\PS2Recomp\ps2xRuntime\src\runner\register_functions.cpp")
 BASE = 0x100008
 APPLY_VERDICTS = {"REGISTER_BLOCK_ENTRY", "REGISTER_FUNC_START"}
 
@@ -161,7 +161,7 @@ for a, verdict, partname, symbol in plan:
         f"        g_ps2RecompiledFunctionTable[{slot}] = {symbol}; // 0x{a:x}\n")
 
 # prototype injection: planned symbols lacking a declaration in the generated-functions header.
-decl_path = _opt("--decl-header", r"scratch\vendor\PS2Recomp\ps2xRuntime\include\ps2_recompiled_functions.h")
+decl_path = _opt("--decl-header", r"scratch\vendor_unified\PS2Recomp\ps2xRuntime\include\ps2_recompiled_functions.h")
 proto_re = re.compile(r"^void ((?:sub_|FUN_)[0-9A-Za-z_]+_0x([0-9A-Fa-f]+))\(")
 new_proto_lines = {}
 decl_lines = None

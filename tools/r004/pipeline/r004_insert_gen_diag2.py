@@ -1,6 +1,6 @@
 from pathlib import Path
 
-GEN_PATH = Path(r"S:\Documents\Kilo_Commons\HokutoConvert\scratch\vendor\PS2Recomp\ps2xRuntime\src\runner\ps2_recompiled_functions.cpp")
+GEN_PATH = Path(r"S:\Documents\Kilo_Commons\HokutoConvert\scratch\vendor_unified\PS2Recomp\ps2xRuntime\src\runner\ps2_recompiled_functions.cpp")
 
 TARGETS = {
     "sub_002A45D0_0x2a45d0": ["a0", "s1"],

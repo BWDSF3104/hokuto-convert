@@ -11,8 +11,8 @@
 """
 import argparse, pathlib, re
 
-GEN_DEFAULT = "scratch/vendor/PS2Recomp/ps2xRuntime/src/runner/generated"
-REG_DEFAULT = "scratch/vendor/PS2Recomp/ps2xRuntime/src/runner/register_functions.cpp"
+GEN_DEFAULT = "scratch/vendor_unified/PS2Recomp/ps2xRuntime/src/runner/generated"
+REG_DEFAULT = "scratch/vendor_unified/PS2Recomp/ps2xRuntime/src/runner/register_functions.cpp"
 JR_RA = "0x3e00008"
 NOP = "0x0"
 

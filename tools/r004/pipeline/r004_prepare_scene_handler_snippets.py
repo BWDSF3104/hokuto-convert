@@ -1,7 +1,7 @@
 import re
 
 TABLE_REG_PATH = r"scratch\r004_scene_handler_table_registration.txt"
-GEN_PATH = r"scratch\vendor\PS2Recomp\ps2xRuntime\src\runner\ps2_recompiled_functions.cpp"
+GEN_PATH = r"scratch\vendor_unified\PS2Recomp\ps2xRuntime\src\runner\ps2_recompiled_functions.cpp"
 OUT_PATH = r"scratch\r004_scene_handler_snippets.txt"
 
 FUNC_COMMENT_RE = re.compile(r"^// Function: (?P<short>[A-Za-z0-9_]+)\n")

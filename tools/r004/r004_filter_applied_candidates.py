@@ -3,7 +3,7 @@ import re
 from pathlib import Path
 
 MAIN = Path(r"S:\Documents\Kilo_Commons\HokutoConvert")
-REG_DEFAULT = MAIN / r"scratch\vendor\PS2Recomp\ps2xRuntime\src\runner\register_functions.cpp"
+REG_DEFAULT = MAIN / r"scratch\vendor_unified\PS2Recomp\ps2xRuntime\src\runner\register_functions.cpp"
 cand_re = re.compile(r"^(0x[0-9a-fA-F]{1,8}).*verdict=(REGISTER_BLOCK_ENTRY|REGISTER_FUNC_START)")
 reg_re = re.compile(r"g_ps2RecompiledFunctionTable\[(\d+)\] = (sub_[0-9A-Fa-f]+_0x[0-9a-fA-F]+); // (0x[0-9a-fA-F]+)")
 

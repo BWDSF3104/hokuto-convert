@@ -5,8 +5,8 @@ from pathlib import Path
 from collections import Counter
 
 MAIN = Path(__file__).resolve().parents[3]
-GEN_DIR = MAIN / "scratch/vendor/PS2Recomp/ps2xRuntime/src/runner/generated"
-REG_PATH = MAIN / "scratch/vendor/PS2Recomp/ps2xRuntime/src/runner/register_functions.cpp"
+GEN_DIR = MAIN / "scratch/vendor_unified/PS2Recomp/ps2xRuntime/src/runner/generated"
+REG_PATH = MAIN / "scratch/vendor_unified/PS2Recomp/ps2xRuntime/src/runner/register_functions.cpp"
 GHIDRA_CSV = Path(r"S:\AppS\Ghidra_PS2\work\ghidra_functions.csv")
 OUT = MAIN / "scratch/r004_external_review_plan_audit.txt"
 

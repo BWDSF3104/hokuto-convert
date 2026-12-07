@@ -1,7 +1,7 @@
 import re
 
-GEN = r"S:\Documents\Kilo_Commons\HokutoConvert\scratch\vendor\PS2Recomp\ps2xRuntime\src\runner\ps2_recompiled_functions.cpp"
-REG = r"S:\Documents\Kilo_Commons\HokutoConvert\scratch\vendor\PS2Recomp\ps2xRuntime\src\runner\register_functions.cpp"
+GEN = r"S:\Documents\Kilo_Commons\HokutoConvert\scratch\vendor_unified\PS2Recomp\ps2xRuntime\src\runner\ps2_recompiled_functions.cpp"
+REG = r"S:\Documents\Kilo_Commons\HokutoConvert\scratch\vendor_unified\PS2Recomp\ps2xRuntime\src\runner\register_functions.cpp"
 TABLE_BASE = 0x2C8DB0
 TABLE_BASE_FUNC = 0x100008
 TARGETS = [

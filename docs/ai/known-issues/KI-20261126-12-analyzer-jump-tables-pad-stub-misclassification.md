@@ -71,3 +71,10 @@
 - `ps2recomp_out_skip` 側で `0x364A48` table へ書き込む producer を grep する。
 - `0x364980` / `0x364A00` / `0x364928` / `0x3649D8` へ書き込む absolute / relative producer を grep する。
 - `func_29CE70` record `+0x18` が `0x364A48` table handle 経由で asset loader へ渡るかを docs/static で判定する。
+
+## 2026-12-05 追加: 現行 vendor 判定 — request-wrapper が正・scePad2 routing は生成パス誤分類（入力線 (ii) 調査）
+
+- 現行 vendor generated（`ps2xRuntime/src/runner/generated/ps2_recompiled_functions_part_014.cpp:89992`）の `sub_0029A3C8` は **request table wrapper**（`lui $v1,0x36`＋`addiu $a2,$v1,0xA48`＝0x360A48 table・stride 0x334・`mult $a0,$s1,$v0`）であり、**scePad2Read stub ではない**。現行 vendor part file には scePad2Read/scePad2GetState/scePad2GetButtonProfile 呼び出しが存在しない。
+- → `sub_0029A3C8`/`A4A0`/`A570`（＋`A1C0` cluster）の正体は **request/table completion helper**; `scePad2*` への routing は **analyzer_jump_tables 生成パスの誤分類**（本 KI の当初症状・run57 trace/run74 実測）であり、**現行 vendor には存在しない**（現行 vendor は正常な request-wrapper）。
+- **libpad/padman 未呼び出しの理由**（入力線 (ii)）: 誤分類で乗っ取られているのではなく、**到達範囲（fps 側壁 ~46850 まで）ではゲストがまだ入力読み取りを開始していない**ため（frame 16000 星空 intro・20000/30000 切り絵 = boot/intro/切り絵自動再生; タイトル/メニュー入力待机上位ではない）。入力読み取り（libpad）はタイトル/メニュー以降、あるいは壁の先で開始する可能性。
+- 記録: `docs/ai/tasks/2026-12-04-input-line-controller-114.md` 2026-12-05 21:5x JST エントリ（(ii) 調査）。再分類作業は現行 vendor で不要（既に request-wrapper）; 入力経路の接続は「fps 側での進行（壁越え・タイトル入力待ち到達）」が前提手当てとして判断待ち。

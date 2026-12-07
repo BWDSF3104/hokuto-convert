@@ -1,7 +1,7 @@
 import re
 
 TABLE_PATH = r"scratch\r004_scene_handler_table_2f9140.txt"
-REG_PATH = r"scratch\vendor\PS2Recomp\ps2xRuntime\src\runner\register_functions.cpp"
+REG_PATH = r"scratch\vendor_unified\PS2Recomp\ps2xRuntime\src\runner\register_functions.cpp"
 OUT_PATH = r"scratch\r004_scene_handler_table_registration.txt"
 
 addr_re = re.compile(r"value=0x([0-9a-fA-F]{8})")

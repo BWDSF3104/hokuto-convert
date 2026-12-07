@@ -2,7 +2,7 @@ import re
 import sys
 from pathlib import Path
 
-REG_PATH = Path(r"scratch\vendor\PS2Recomp\ps2xRuntime\src\runner\register_functions.cpp")
+REG_PATH = Path(r"scratch\vendor_unified\PS2Recomp\ps2xRuntime\src\runner\register_functions.cpp")
 ADDR_RE = re.compile(r"addr=0x([0-9A-Fa-f]{4,8})")
 
 def load_reg():

@@ -1,6 +1,6 @@
 param(
     [string]$Root = ".",
-    [string]$Vendor = "scratch/vendor/PS2Recomp",
+    [string]$Vendor = "scratch/vendor_unified/PS2Recomp",
     [string]$BuildDir = "scratch/build/PS2Recomp_release_pdb",
     [string]$CxxFlagsRelease = "/Zi /O2 /Ob2 /Oi /GL /Gy /Gw /GF /Zc:inline /fp:fast /DNDEBUG /arch:AVX2 /GS- /Qspectre-",
     [string]$LinkerFlagsRelease = "/DEBUG:FULL /MAP /LTCG /OPT:REF /OPT:ICF"

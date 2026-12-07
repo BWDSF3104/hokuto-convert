@@ -29,8 +29,8 @@ from pathlib import Path
 
 MAIN = Path(__file__).resolve().parents[2]
 
-GEN_DIR_DEFAULT = MAIN / "scratch/vendor/PS2Recomp/ps2xRuntime/src/runner/generated"
-REG_PATH_DEFAULT = MAIN / "scratch/vendor/PS2Recomp/ps2xRuntime/src/runner/register_functions.cpp"
+GEN_DIR_DEFAULT = MAIN / "scratch/vendor_unified/PS2Recomp/ps2xRuntime/src/runner/generated"
+REG_PATH_DEFAULT = MAIN / "scratch/vendor_unified/PS2Recomp/ps2xRuntime/src/runner/register_functions.cpp"
 BASELINE_DEFAULT = MAIN / "scratch/r010_baseline_runner_generated"
 
 BASE = 0x100008

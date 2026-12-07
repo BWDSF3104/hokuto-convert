@@ -430,7 +430,7 @@ ledger（applied set）の取り扱い（2026-11-29 実測で確定）:
 恒久 rule: `docs/ai/rules/r004-snapshot-canonical-source-rule.md`
 
 必須:
-- source 編集は vendor scratch で行う。
+- source 編集は vendor_unified scratch で行う。
 - main snapshot へは `snapshot_runner_sources.py` で反映する。
 - snapshot 出力先だけを編集入口にしない。
 - `runner_config/harvest/` と `tools/r004/pipeline/` の恒久物は入力側 scratch/docs tmp から再生成できる状態にする。

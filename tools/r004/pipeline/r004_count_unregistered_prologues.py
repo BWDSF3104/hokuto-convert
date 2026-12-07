@@ -1,8 +1,8 @@
 import re
 from pathlib import Path
 
-GEN_DIR = Path(r"scratch\vendor\PS2Recomp\ps2xRuntime\src\runner\generated")
-REG_PATH = Path(r"scratch\vendor\PS2Recomp\ps2xRuntime\src\runner\register_functions.cpp")
+GEN_DIR = Path(r"scratch\vendor_unified\PS2Recomp\ps2xRuntime\src\runner\generated")
+REG_PATH = Path(r"scratch\vendor_unified\PS2Recomp\ps2xRuntime\src\runner\register_functions.cpp")
 OUT_PATH = Path(r"scratch\r004_unregistered_prologue_candidates.txt")
 
 PROLOGUE_RE = re.compile(r"// 0x([0-9A-Fa-f]+): 0x[0-9A-Fa-f]+ +addiu +\$sp, \$sp, -")

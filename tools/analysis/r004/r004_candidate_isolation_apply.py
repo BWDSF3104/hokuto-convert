@@ -166,8 +166,8 @@ def main():
     parser.add_argument("--root", default=".")
     parser.add_argument("--mode", choices=["none", "generated", "register", "both", "audit"])
     parser.add_argument("--backup", action="store_true")
-    parser.add_argument("--gen", default="scratch/vendor/PS2Recomp/ps2xRuntime/src/runner/generated/ps2_recompiled_functions_part_010.cpp")
-    parser.add_argument("--reg", default="scratch/vendor/PS2Recomp/ps2xRuntime/src/runner/register_functions.cpp")
+    parser.add_argument("--gen", default="scratch/vendor_unified/PS2Recomp/ps2xRuntime/src/runner/generated/ps2_recompiled_functions_part_010.cpp")
+    parser.add_argument("--reg", default="scratch/vendor_unified/PS2Recomp/ps2xRuntime/src/runner/register_functions.cpp")
     args = parser.parse_args()
 
     root = Path(args.root).resolve()

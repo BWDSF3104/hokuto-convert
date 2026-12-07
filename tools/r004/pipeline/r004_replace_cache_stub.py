@@ -2,8 +2,8 @@ import re
 import sys
 
 SKIP_PATH = r"scratch\ps2recomp_out_skip\ps2_recompiled_functions.cpp"
-TARGET_PATH = r"scratch\vendor\PS2Recomp\ps2xRuntime\src\runner\ps2_recompiled_functions.cpp"
-OUT_PATH = r"scratch\vendor\PS2Recomp\ps2xRuntime\src\runner\ps2_recompiled_functions.cpp"
+TARGET_PATH = r"scratch\vendor_unified\PS2Recomp\ps2xRuntime\src\runner\ps2_recompiled_functions.cpp"
+OUT_PATH = r"scratch\vendor_unified\PS2Recomp\ps2xRuntime\src\runner\ps2_recompiled_functions.cpp"
 BACKUP_PATH = r"scratch\r004_generated_before_cache_stub.cpp"
 
 FUNCTIONS = [

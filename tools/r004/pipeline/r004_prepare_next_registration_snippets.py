@@ -1,5 +1,5 @@
 GEN = r"scratch\r010_baseline_runner_generated\ps2_recompiled_functions.cpp"
-REG = r"scratch\vendor\PS2Recomp\ps2xRuntime\src\runner\register_functions.cpp"
+REG = r"scratch\vendor_unified\PS2Recomp\ps2xRuntime\src\runner\register_functions.cpp"
 TABLE_BASE_FUNC = 0x100008
 TARGETS = [
     0x145550,

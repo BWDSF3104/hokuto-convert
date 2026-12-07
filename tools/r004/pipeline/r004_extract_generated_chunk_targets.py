@@ -2,8 +2,8 @@ import re
 import sys
 from pathlib import Path
 
-GEN_DIR = Path(r"scratch\vendor\PS2Recomp\ps2xRuntime\src\runner\generated")
-REG_PATH = Path(r"scratch\vendor\PS2Recomp\ps2xRuntime\src\runner\register_functions.cpp")
+GEN_DIR = Path(r"scratch\vendor_unified\PS2Recomp\ps2xRuntime\src\runner\generated")
+REG_PATH = Path(r"scratch\vendor_unified\PS2Recomp\ps2xRuntime\src\runner\register_functions.cpp")
 FUNC_RE = re.compile(r"^void (?P<name>[A-Za-z0-9_]+)\(uint8_t\* rdram, R5900Context\* ctx, PS2Runtime \*runtime\) \{\n")
 TARGET_RE = re.compile(r"dispatchGuestBranch\(rdram, ctx, 0x([0-9a-fA-F]+)u")
 

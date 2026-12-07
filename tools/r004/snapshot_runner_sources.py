@@ -9,7 +9,7 @@ from pathlib import Path
 # Re-run after editing vendor/scratch sources, then `git add -A` to capture the diff.
 
 MAIN = Path(r"S:\Documents\Kilo_Commons\HokutoConvert")
-VENDOR = MAIN / r"scratch\vendor\PS2Recomp"
+VENDOR = MAIN / r"scratch\vendor_unified\PS2Recomp"
 
 dest_gen = MAIN / "runner_sources" / "generated"
 dest_runner = MAIN / "runner_sources" / "runner"

@@ -101,8 +101,8 @@ def main():
     out_file = ROOT / out_arg
     static_file = ROOT / "scratch/r004_candidates_static_pointer_20261130.txt"
     ghidra_file = ROOT / "scratch/r010_ghidra_vs_ps2recomp.txt"
-    generated_dir = ROOT / "scratch/vendor/PS2Recomp/ps2xRuntime/src/runner/generated"
-    register_file = ROOT / "scratch/vendor/PS2Recomp/ps2xRuntime/src/runner/register_functions.cpp"
+    generated_dir = ROOT / "scratch/vendor_unified/PS2Recomp/ps2xRuntime/src/runner/generated"
+    register_file = ROOT / "scratch/vendor_unified/PS2Recomp/ps2xRuntime/src/runner/register_functions.cpp"
 
     candidates = parse_candidates(candidate_file)
     static_map = {addr: line for addr, line, _ in parse_candidates(static_file)}

@@ -6,8 +6,8 @@ ROOT = Path(r"S:\Documents\Kilo_Commons\HokutoConvert")
 SCR = ROOT / "scratch"
 CAND = SCR / "r004_candidates_static_pointer_20261130.txt"
 GH = Path(r"S:\AppS\Ghidra_PS2\work\ghidra_functions.csv")
-GEN = ROOT / "scratch/vendor/PS2Recomp/ps2xRuntime/src/runner/generated"
-REG = ROOT / "scratch/vendor/PS2Recomp/ps2xRuntime/src/runner/register_functions.cpp"
+GEN = ROOT / "scratch/vendor_unified/PS2Recomp/ps2xRuntime/src/runner/generated"
+REG = ROOT / "scratch/vendor_unified/PS2Recomp/ps2xRuntime/src/runner/register_functions.cpp"
 OUT = SCR / "r004_handler_candidate_classification_20261130.txt"
 
 logs = sorted(SCR.glob("diag8[8-9]_fast_*_run.log")) + sorted(SCR.glob("diag9[0-2]_fast_*_run.log"))

@@ -14,7 +14,7 @@ import argparse
 import re
 from pathlib import Path
 
-DEFAULT_SRC = "scratch/vendor/PS2Recomp/ps2xRuntime/src/runner/ps2_recompiled_functions.cpp"
+DEFAULT_SRC = "scratch/vendor_unified/PS2Recomp/ps2xRuntime/src/runner/ps2_recompiled_functions.cpp"
 
 
 def main():

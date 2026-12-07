@@ -23,12 +23,12 @@ from pathlib import Path
 
 MAIN = Path(__file__).resolve().parents[2]
 
-GEN_DIR = MAIN / "scratch/vendor/PS2Recomp/ps2xRuntime/src/runner/generated"
+GEN_DIR = MAIN / "scratch/vendor_unified/PS2Recomp/ps2xRuntime/src/runner/generated"
 REF_FILE = MAIN / "scratch/ps2recomp_out_skip/ps2_recompiled_functions.cpp"
 ELF_FILE = MAIN / "scratch/extracted/SLPM_666.60"
 STUB_DIRS = (
-    MAIN / "scratch/vendor/PS2Recomp/ps2xRuntime/src/lib/Kernel/Stubs",
-    MAIN / "scratch/vendor/PS2Recomp/ps2xRuntime/src/lib/Kernel/Syscalls",
+    MAIN / "scratch/vendor_unified/PS2Recomp/ps2xRuntime/src/lib/Kernel/Stubs",
+    MAIN / "scratch/vendor_unified/PS2Recomp/ps2xRuntime/src/lib/Kernel/Syscalls",
 )
 ANALYZER_CONFIG_DIR = MAIN / "tools/analysis/config"
 

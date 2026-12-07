@@ -1,7 +1,7 @@
-"""scratch/vendor/PS2Recomp の変更を恒久 patch へ同期する。
+"""scratch/vendor_unified/PS2Recomp の変更を恒久 patch へ同期する。
 
 正典: tools/analysis/patches/ps2recomp-scratch-modifications.patch
-入力: scratch/vendor/PS2Recomp（変更済み vendor）
+入力: scratch/vendor_unified/PS2Recomp（変更済み vendor）
 基準: 隔離 probe（base SHA の clean clone）。probe へ vendor の該当ファイルをコピーし、
       probe の git diff を patch として書き出す。生成物（src/runner/generated、
       register_functions.cpp）は patch 対象にしない。

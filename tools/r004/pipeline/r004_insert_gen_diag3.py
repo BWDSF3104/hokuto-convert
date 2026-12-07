@@ -1,7 +1,7 @@
 import re
 import sys
 
-path = sys.argv[1] if len(sys.argv) > 1 else r"scratch\vendor\PS2Recomp\ps2xRuntime\src\runner\ps2_recompiled_functions.cpp"
+path = sys.argv[1] if len(sys.argv) > 1 else r"scratch\vendor_unified\PS2Recomp\ps2xRuntime\src\runner\ps2_recompiled_functions.cpp"
 
 targets = {
     "sub_00281720_0x281720": """    if (ps2_log::callback_stack_diag_enabled()) {

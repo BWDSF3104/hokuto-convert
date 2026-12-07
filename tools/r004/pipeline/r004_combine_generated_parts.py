@@ -1,6 +1,6 @@
 from pathlib import Path
 
-GEN_DIR = Path(r"scratch\vendor\PS2Recomp\ps2xRuntime\src\runner\generated")
+GEN_DIR = Path(r"scratch\vendor_unified\PS2Recomp\ps2xRuntime\src\runner\generated")
 OUT = Path(r"scratch\r004_gen_diag45_combined_generated.cpp")
 
 parts = sorted(GEN_DIR.glob("ps2_recompiled_functions_part_*.cpp"))

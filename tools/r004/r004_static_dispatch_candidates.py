@@ -27,8 +27,8 @@ from pathlib import Path
 
 MAIN = Path(__file__).resolve().parents[2]
 
-GEN_DIR = MAIN / "scratch/vendor/PS2Recomp/ps2xRuntime/src/runner/generated"
-REG_PATH = MAIN / "scratch/vendor/PS2Recomp/ps2xRuntime/src/runner/register_functions.cpp"
+GEN_DIR = MAIN / "scratch/vendor_unified/PS2Recomp/ps2xRuntime/src/runner/generated"
+REG_PATH = MAIN / "scratch/vendor_unified/PS2Recomp/ps2xRuntime/src/runner/register_functions.cpp"
 
 ENTRY = 0x100008
 HEADER_RE = re.compile(r"^void sub_([0-9A-Fa-f]+)_0x([0-9a-fA-F]+)\(uint8_t\* rdram, R5900Context\* ctx, PS2Runtime \*runtime\) \{")

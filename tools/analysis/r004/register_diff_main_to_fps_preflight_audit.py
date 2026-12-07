@@ -50,8 +50,8 @@ def containing_header(info, instr_idx):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--candidate", required=True)
-    ap.add_argument("--fps-register", default="scratch/vendor_fps/PS2Recomp/ps2xRuntime/src/runner/register_functions.cpp")
-    ap.add_argument("--fps-gen", default="scratch/vendor_fps/PS2Recomp/ps2xRuntime/src/runner/generated")
+    ap.add_argument("--fps-register", default="scratch/vendor_unified/PS2Recomp/ps2xRuntime/src/runner/register_functions.cpp")
+    ap.add_argument("--fps-gen", default="scratch/vendor_unified/PS2Recomp/ps2xRuntime/src/runner/generated")
     ap.add_argument("--out", required=True)
     ap.add_argument("--excluded-out", required=True)
     ap.add_argument("--summary-out", required=True)

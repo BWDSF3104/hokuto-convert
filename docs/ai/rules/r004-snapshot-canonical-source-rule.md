@@ -4,8 +4,8 @@
 
 ## 結論
 
-- `scratch/vendor/PS2Recomp/` は PS2Recomp runner の **実行・ビルド用 scratch 編集元** である。
-- `runner_sources/`・`runner_config/`・`tools/r004/pipeline/` は `tools/r004/snapshot_runner_sources.py` が scratch/vendor/docs tmp から生成する **main 側保存 snapshot** である。
+- `scratch/vendor_unified/PS2Recomp/` は PS2Recomp runner の **実行・ビルド用 scratch 編集元** である。
+- `runner_sources/`・`runner_config/`・`tools/r004/pipeline/` は `tools/r004/snapshot_runner_sources.py` が scratch/vendor_unified/docs tmp から生成する **main 側保存 snapshot** である。
 - main 側 snapshot は git 上の正典成果物だが、**snapshot 出力先だけを直接編集・追加する運用は禁止**である。同じファイルは次回 snapshot で削除・再生成されうる。
 
 ## 実際に起きた失敗
@@ -14,16 +14,16 @@
 - そのため、以下のような「snapshot 出力先に直接置いたファイル」は snapshot 操作で失われやすい。
   - `tools/r004/pipeline/r004_filter_applied_candidates.py` を pipeline 直下に作っていたケース
   - `runner_config/harvest/r004_run90_harvest_summary.txt` を harvest 直下に作っていたケース
-- 正しくは、snapshot が拾う入力側（`scratch/`・`docs/ai/tmp/`・`scratch/vendor/`）に置き、snapshot 経由で tracked snapshot へ反映する。
+- 正しくは、snapshot が拾う入力側（`scratch/`・`docs/ai/tmp/`・`scratch/vendor_unified/`）に置き、snapshot 経由で tracked snapshot へ反映する。
 
 ## 必須運用
 
-1. C++ source・generated dispatch・register table の編集は `scratch/vendor/PS2Recomp/...` で行う。
+1. C++ source・generated dispatch・register table の編集は `scratch/vendor_unified/PS2Recomp/...` で行う。
 2. main 側 `runner_sources/...` は snapshot として扱い、直接編集しない。編集が必要なら vendor scratch 側を編集する。
 3. source 編集後は `python tools/r004/snapshot_runner_sources.py` を実行し、直後に audit/build/selftest 検証して commit/push する。
 4. snapshot 前に、snapshot 先ディレクトリへ入力側から再生成できないファイルが残っていないか確認する。残っている場合は先に scratch/docs tmp/vendor の正しい入力側へ移動する。
 5. upstream vendor repo（`ran-j/PS2Recomp`）へは push しない。vendor clone の local commit は scratch 用安全策であり、main repo snapshot が正典である。
-6. 実行には `scratch/vendor/PS2Recomp` 側が必要である。main snapshot だけを更新しても build には反映されない。restore する場合は main snapshot から vendor scratch へコピーする。
+6. 実行には `scratch/vendor_unified/PS2Recomp` 側が必要である。main snapshot だけを更新しても build には反映されない。restore する場合は main snapshot から vendor scratch へコピーする。
 
 ## 恒久ファイルの置き場
 
@@ -53,7 +53,7 @@
 ## 推奨コマンド順
 
 ```text
-# 1) source 編集は scratch/vendor 内で行う。
+# 1) source 編集は scratch/vendor_unified 内で行う。
 
 # 2) snapshot 更新
 python tools\r004\snapshot_runner_sources.py

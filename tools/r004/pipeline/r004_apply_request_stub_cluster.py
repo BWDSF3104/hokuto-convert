@@ -3,8 +3,8 @@ import sys
 from pathlib import Path
 
 SKIP_PATH = Path(r"scratch\ps2recomp_out_skip\ps2_recompiled_functions.cpp")
-TARGET_PATH = Path(r"scratch\vendor\PS2Recomp\ps2xRuntime\src\runner\ps2_recompiled_functions.cpp")
-REG_PATH = Path(r"scratch\vendor\PS2Recomp\ps2xRuntime\src\runner\register_functions.cpp")
+TARGET_PATH = Path(r"scratch\vendor_unified\PS2Recomp\ps2xRuntime\src\runner\ps2_recompiled_functions.cpp")
+REG_PATH = Path(r"scratch\vendor_unified\PS2Recomp\ps2xRuntime\src\runner\register_functions.cpp")
 BACKUP_GEN = Path(r"scratch\r004_generated_before_request_cluster.cpp")
 BACKUP_REG = Path(r"scratch\r004_register_before_request_cluster.cpp")
 

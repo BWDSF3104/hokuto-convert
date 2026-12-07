@@ -1,7 +1,7 @@
 import re, pathlib
 
-gen = pathlib.Path("scratch/vendor/PS2Recomp/ps2xRuntime/src/runner/generated")
-reg = pathlib.Path("scratch/vendor/PS2Recomp/ps2xRuntime/src/runner/register_functions.cpp")
+gen = pathlib.Path("scratch/vendor_unified/PS2Recomp/ps2xRuntime/src/runner/generated")
+reg = pathlib.Path("scratch/vendor_unified/PS2Recomp/ps2xRuntime/src/runner/register_functions.cpp")
 
 registered = set()
 for line in reg.read_text(encoding="utf-8", errors="replace").splitlines():

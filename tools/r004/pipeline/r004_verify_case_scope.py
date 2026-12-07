@@ -1,7 +1,7 @@
 import re
 from pathlib import Path
 
-gen_dir = Path(r"scratch\vendor\PS2Recomp\ps2xRuntime\src\runner\generated")
+gen_dir = Path(r"scratch\vendor_unified\PS2Recomp\ps2xRuntime\src\runner\generated")
 header_re = re.compile(r"^void (sub_[0-9A-Fa-f]+_0x[0-9a-fA-F]+)\(")
 case_re = re.compile(r"case 0x([0-9a-fA-F]{1,8})u: goto label_([0-9a-fA-F]{1,8});")
 label_re = re.compile(r"^\s*label_([0-9a-fA-F]{1,8}):")

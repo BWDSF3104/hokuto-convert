@@ -1,7 +1,7 @@
 from pathlib import Path
 
 TABLE_PATH = Path(r"scratch\r004_281a50_handler_table.txt")
-REG_PATH = Path(r"scratch\vendor\PS2Recomp\ps2xRuntime\src\runner\register_functions.cpp")
+REG_PATH = Path(r"scratch\vendor_unified\PS2Recomp\ps2xRuntime\src\runner\register_functions.cpp")
 
 def read_registered_addrs():
     reg_addrs = set()
