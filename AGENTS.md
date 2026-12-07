@@ -31,6 +31,7 @@ PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉�
 ## 置き場の原則
 
 - 状態の記録: tasks / backlog / known-issues。Status・Next Action は canonical `task_manager` と `docs/ai/current-task.tsv` で管理し、tsv を直接編集しない。
+- **バックログは完了時点で消す**: 完了した項目をチェック済み（`- [x]`）として `docs/ai/backlog.md` に残さない。完了したらその時点でファイルから削除し、バックログは常に未完了の項目だけにする（ユーザー指示 2026-12-07）。
 - 正典: docs/ai/reference / docs/ai/rules / docs/ai/decisions / docs/*.md / tools。恒久事実・判断・手順はそこへ書く。
 - AGENTS.md には恒久事項と実働の入口だけを書く。索引・歴史的 ledger・Project Structure は memory-bank-guide / reference 側へ寄せる。
 - 正典ポインタ規則の核は canonical-pointer-rule を参照。詳細索引は `docs/ai/memory-bank-guide.md`。
