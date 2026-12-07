@@ -81,6 +81,14 @@ Open
 - Stage 1 以降では vblank 固定 scenario provider を検討するが、それは本来 IOP / padman / scePad2 経路の再現証明ではなく、game が pad state を消費するかの確認として扱う。
 - Fixer SIO2 / DualShock 2 full stack 移植は引き続き判断待ち。
 
+## その28 タイトル画面入力経路の同定（2026-12-05）
+
+- **同定**: タイトル画面の pad 入力経路は **SIO2 ハードレベル 0x42 ポーリング → IOP 側 `IopDualShock2::transfer`（`case 0x42`・`ps2xIOP/src/emulator/core/iop_sio2.cpp:414/434`）**。このクラスは **resting／no-input スタブ** — `pollData()`（422-430）はボタン `{0xFF,0xFF}`（active-low で全離し）+ アナログ `{0x7F×4}`（センター）+ 圧力 0 をハードコード返却し、状態メンバを一切読まない。クラスメンバはモードフラグのみ（`iop_sio2.h:53-67`）で**ボタン状態メンバ・セッタ・ホスト入力への接続 none**。`iop_sio2.h:51-52` のコメントが「Real input reaches the game through the EE-side pad library」と明示 — IopDualShock2 は IOP ドライバ（sio2d）のバス存在判定用であり、入力搬送用ではない。
+- **`PSPadBackend::readState` はこの経路上にない**: readState（`ps2_pad.cpp:255`・HID/keyboard/scenario 読込）の呼び出し元は `readPadPortData`（`Pad.cpp:340`）のみ、readPadPortData の呼び出し元は `scePadRead`（`Pad.cpp:691`）/ `scePad2Read`（`Pad.cpp:979`）のみで、両方とも port open（`scePadPortOpen`）/ libpad2 socket open（`scePad2CreateSocket`）を要求 — いずれの観測点も 0 呼び → readState は到達しない。HID バックエンド（`ps2_hid_pad_backend.cpp`）は readState に供給されるが、readState は非アクティブな EE 側 libpad 経路上にある。
+- **入力受領未確認の説明**: ゲームはタイトル画面で pad をポーリングする（SIO2 0x42 観測）が、応答する唯一の経路（IopDualShock2）が常に「入力なし」を返し、ゲームはボタン押しを一度も見ない → タイトルは待ち（遷移しない）。本物の入力経路（EE 側 libpad → readState → HID）はゲームが呼んでいない。従来の「libpad/padman 初期化未開始」（観測点全 0）は libpad API 経路未使用を示すのみで、guest の pad 読み取り不在を証明しない — タイトル画面は到達済み + ユーザー目視確認済み（本 KI・run70）。
+- **絞り込み後の未解決**: ゲームのタイトル入力は EE 側 libpad（scePad*・非呼び出し。本 KI の sub_0029A570/A3C8/A4A0 が scePad2* へ誤分類／実際は request/table completion helper 仮説は有効）を経る予定か、それとも SIO2 0x42 ポーリングこそが入力経路か（後者なら IopDualShock2 を本物入力へ接続要）。また観測された SIO2 0x42 ポーリングはゲームの入力読み取りか sio2d のバス存在判定かも未確定。
+- **切り出し案（判断待ち — 不実施）**: 案A（IopDualShock2 の 0x42 応答を readState/HID へ接続 — IOP↔Runtime ブリッジ + ボタン状態メンバ要・コンポーネント境界越え）、案B（libpad dispatch 調査: scePad* 0 呼びの理由 / sub_0029A570 等の誤分類 / padman load 失敗）、案C（IopDualShock2 0x42 と libpad dispatch 入口に low-volume 観測点追加して A/B 切り分け）。詳細・記録: `docs/ai/tasks/2026-12-04-input-line-controller-114.md`「入力線前提の訂正」エントリ（2026-12-05 19:2x）。
+
 ## 関連
 
 - `docs/ai/tasks/2026-11-26-r004-instruction-coverage.md` run70 集計

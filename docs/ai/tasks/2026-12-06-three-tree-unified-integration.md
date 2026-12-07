@@ -2,7 +2,7 @@
 
 **Status**: 進行中。宣言: 現行のソースツリーは scratch/vendor_unified/PS2Recomp のみ。旧ツリーは削除済み（2026-12-07・ゴミ箱へ・復元可能）。文書同期完了。統合: 入力線ゲート PASS、メイン線ゲート未達（readback 主因ではなく切り分け停止・無入力 window close 早期終端は未解決）。
 **Date**: 2026-12-06
-**Next Action**: 速度原因特定済み（2026-12-07 計測）: メイン線低速は HID バックエンドの read ごと open/close churn（無入力時のみ全パッド読みで発火・scenario 時はバイパスだったため入力線 163/sec と 8 倍差に見えた）。hid_fix（r058）済みで現行 exe はメイン線 342-684/sec・80K span 平坦・入力線 272.6/sec に反転。IOP ポンプ候補は棄却（命令数/vblank ~5.6K 平坦）。Phase 4 診断も A/B で棄却（ON でも 663/sec）。window close は現行 run 6/6 再発なし（旧exe時代は常発・関連未実証）。残るはメイン線ゲート（フル span run）の実施判断のみ — 速度は障害ならず（200K≈10分見込み）。
+**Next Action**: メイン線ゲート・フル span run 検証済み（2026-12-07・main_gate_200k）: 到達 200,237 vblank（target 200K 超過・旧 wall ~170,600 超過）・平均 365.4/sec・クリーン終端（window close/stall なし）・dump 10ファイル完全・title 描画健全・IOP 5,589 命令/vblank 平坦。missing-target: hard 16 + graceful 9,010（0x1e1a70/1e1f10/1e1f20 各 3,000・jr \ return stub・0x1e1a70 は再投入禁止候補→graceful 維持・領域初到達 run）。ゲート合否解釈＋repo 取り込み（最終着地）実施はユーザー判断待ち。
 
 ## 意図 / 背景
 
@@ -325,6 +325,45 @@
 
 **ビルド運用ルールの記録（2026-12-07 ユーザー指示）:** プロジェクト AGENTS.md「重要事項」に「ビルドの完了を同期で待たない」（background_build.ps1 start → 通知待ち → state/elapsed/ログパス → exe 更新時刻・サイズ＋ログ末尾で実確認 → ack）を追記済み。
 
+### repo 取り込み（最終着地）準備（2026-12-07・ゲート合格待ち・実施未）
+
+ユーザー指示: メイン線ゲート（200K vblank・`main_gate_200k`・pid 14148・log `scratch/main_gate_200k.log`・dump `scratch/r061_main_gate_200k`）の並行して、統合ツリーをプロジェクト repo へ取り込む（最終着地）内容と手順を整理する。取り込み実施はゲート合格後。
+
+**現状（確認済み事実）:**
+- root repo ブランチ: `experiment/r010-callback-stack-isolation`（main より 1099 commit 先進・main は experiment に完全収-contained・origin 両方存在）。未 push 1件（add1934・本セッション docs）。staged バッチ 21ファイル（前セッションの docs/tools 記録）が index に残留。
+- root `.gitignore`: `scratch/` ignore（統合ツリーは未追跡）。`vendor/**/{build,.git}` + `vendor/**/ps2xRuntime/src/runner/generated/` + `register_functions.cpp` + `ps2_recompiled_functions.cpp` ignore（生成物排除は設計済み）。
+- 旧ツリー: `vendor/crash`（309ファイル）+ `vendor/fps`（309ファイル）はディスク上削除済み（旧ツリー削除タスク完了）が **git では未ステージ/未コミット**。`vendor/unified` は未存在。
+- 統合ツリー: `scratch/vendor_unified/PS2Recomp` は独立 git repo（HEAD `385e2fa` vendor スナップショット・tracked 314）。作業ツリー: M 24 + ?? 3（`ps2_hid_pad_backend.h/.cpp`・`third_party/`）。
+- `register_functions.cpp`（6MB・union マージ済み）は統合 repo では tracked だが root repo では ignore 済み → 着地コミットに含めない。`ps2_recompiled_functions.cpp` は 79B スタブ（両 repo で ignore/未追跡）。生成 part 17は `src/runner/generated/`（両 repo ignore）。
+- `third_party/`（378ファイル・pcsx2gs_ref 等）は**旧ツリーでも root repo で未追跡**（crash/fps とも third_party 0件）→ 先行例どおり local のみ。
+- `main.cpp` は `src/` 配下（ignore された `src/runner/` の外）→ force-add 不要。
+- サイズ: ソース（build/.git/third_party/generated 除く）317ファイル / 21.2MB。最大: `sce_symbol_database_data.h` 11.8MB・vita `.suprx` 1.9/1.3MB・フォント 854/327KB — 旧ツリーで同カテゴリ tracked 実績あり（LFS 不要）。
+
+**取り込む内容（コミット対象）:**
+- 新規 `vendor/unified/PS2Recomp/`: 統合 repo tracked 314 − `register_functions.cpp`（root ignore で除外）+ hid バックエンド 2ファイル（新規 add）≒ **315ファイル**。M 24 の作業ツリー変更（fps 版 17 + マージ 6 等）は新しい内容で反映。
+- 除外（root `.gitignore` が自動処理）: `register_functions.cpp`・`ps2_recompiled_functions.cpp`・`generated/`・`build/`・`.git`。
+- 除外（先行例）: `third_party/` — scratch ツリーのみに残る。
+- 削除: `vendor/crash` + `vendor/fps`（618ファイル・ディスク上は削除済み・ステージのみ未実施）。
+- 文書: AGENTS.md「現行ソースツリー」宣言の更新（着地後: `vendor/unified` = 正典ソーススナップショット・`scratch/vendor_unified` = build/edit 作業ツリー・同期方向 scratch→vendor）。
+
+**手順（ゲート合格後・未実施）:**
+1. 前セッション staged バッチ（21ファイル）を先行コミットして index を整理（推奨: 着地コミットと分離）。
+2. `robocopy scratch\vendor_unified\PS2Recomp vendor\unified\PS2Recomp /E /XD .git third_party build`（robocopy exit 0-7 = 成功・$LASTEXITCODE 注意）。生成物/register_functions/stub は root ignore が自動除外（コピー自体は也不要だが残ってもコミットされない）。
+3. `git add vendor/unified` + `git add -u vendor/crash vendor/fps`（削除ステージ）+（採用時）root `.gitignore` へ `vendor/**/third_party/` 追記。
+4. 検証: `git ls-tree -r vendor/unified` 件数 ≒ 315・`generated|third_party|register_functions` の ls-tree ヒット 0・scratch ツリー build 無影響（増分 ninja 簡易確認または skip）・`python tools/analysis/agents_pointer_check.py`。
+5. コミット（prefix 英語・説明日本語: 例 `feat: 統合ツリーを vendor/unified として repo へ取り込み（旧 crash/fps ツリー削除）`）。push は experiment ブランチで自己判断可。
+6. 着地後文書同期: AGENTS.md 宣言・本タスク Status・current-task.tsv。
+
+**判断点（ゲート後・ユーザー）:**
+- コミットブランチ: 現行 `experiment/r010-callback-stack-isolation`（推奨）か `main`（1099 commit 乖離・main への同期は別途判断）。
+- root `.gitignore` へ `vendor/**/third_party/` 追記するか（推奨: 追記・誤コミット防止。旧ツリーは未設定だった）。
+- 統合 repo の `.git`（vendor 履歴 `385e2fa` 系譜）の扱い: scratch 内に残す（scratch/ ignore・参照記録）推奨。保全用 bundle/patch 出力は任意。
+- 別案（非推奨・記録のみ）: scratch ツリーを repo の主ツリーへ昇格（build/生成物/third_party が ignore 規則と衝突しやすく、旧ツリー先行例と不一致）。
+
+**リスク・注意:**
+- repo 単体では runner ビルド不可（register_functions 6MB + 生成 part 17 + third_party 非同梱）→ fresh clone では scratch ツリーからの再生成/コピーが必要。旧ツリーと同じ situation（先行例として文書化で対応）。
+- 行末: root repo は LF→CRLF warning 既知（core.autocrlf 系）→ テキスト文件的正規化はコミット時に無害だが、取り込み diff に行末変化が混ざり得る点に注意。
+
 ## Verification
 
 ### 2026-12-07 フェーズ4/5 検証（診断インベントリ・既定ゼロ有効）
@@ -360,6 +399,34 @@
 - 維持マーカー（想定通り・ログ300行）: `[pcsx2gs-*]` 35・`[run:*]` 12・`[pad-hid]` 9・`[particle-edges]` 1・`guest-branch:missing-target` 0。
 
 **結論:** 判断#1 完了。既定 run で `[gs:*]` を含む全常時診断がゼロになり、維持マーカー（機能・ライフサイクル・GS 権威・HID 証拠）と target 到達・dump 完全・クリーン終端を確認。判断#2/#3/#4 は変更不要（現状維持）。
+
+### 2026-12-07 メイン線ゲート・フル span run（main_gate_200k）検証
+
+**完了実確認（exit:0 単独でなく併査）:**
+- `background_build.ps1` 通知: state=exit:0・elapsed 9分10秒・log `scratch/main_gate_200k.log`（1,060,898 B・09:19:40）。status ファイルは完了後削除（正常）。
+- log 末尾: `[r013:capture] reason=target-vblank` → `Game thread returned. PC=0x292040` → `[run:main-loop-exit]` → クリーン shutdown。**window close なし・stall なし**。
+- dump `scratch/r061_main_gate_200k/` 10ファイル完全（09:19:40）: `frame.png`(570,038)・`rdram.bin`(32MB)・`iop_ram.bin`(2MB)・`meta.txt`・`ee_context.txt`・`scheduler.txt`・`tick_ring.txt`・`gp_watch.txt`・`gs_registers.txt`・`iop_state.txt`。
+
+**到達 vblank・速度:**
+- `meta.txt`: vblank=200,237（target 200,000 到達）/ elapsed_s=548.029 → **平均 365.4/sec**。旧凍結点 ~170,600 を超過。
+- 旧 wall（0x225210 sema deadlock・~170,600）は**未-hit**（graceful handling が通過を許した）。
+- tick_ring: dma 83,547→109,007（~0.54/vblank）・gif 同等・threads=4 — 進行は健全（dead spin ではない）。
+- IOP: emulator_instructions=1,119,161,898 → **5,589 命令/vblank**（全 run 平坦確認）。
+
+**frame.png 視覚確認:** タイトル画面完全描画（「北斗の拳 審判の双蒼星 拳豪列伝」ロゴ・PRESS START BUTTON・©表示）。黒画面・崩れなし。無入力のためタイトル状態での着地は妥当。
+
+**missing-target（本 run が 0x1e1xxx 領域に初到達・新規観測）:**
+- hard `[guest-branch:missing-target]`: **16 件** — 15× target=0x1e1a70（source=0x1d5754・ra=0x1d575c）・1× target=0x1f9190（source=0x280f30）。
+- graceful `[missing-target:graceful-return]`（cap なし・実イベント数・`EeScheduler.cpp:641`）: **9,010 件** —
+  - 0x1e1a70: 3,000（vblank 81,214..186,065）
+  - 0x1e1f10: 3,000（vblank 98,404..117,234）
+  - 0x1e1f20: 3,000（vblank 98,404..117,234）
+  - 0x214820: 5・0x1f9190: 2・0x1e1f00: 2・0x1f8e30: 1
+- 全 graceful 行 `word=0x03E00008`（`jr $ra` return stub）→ body 2 の graceful handling が設計どおり作動（thread 生存・ゲーム進行維持）。
+- **0x1e1a70 は静的再投入禁止候補（KI-20261204-25）** → 登録せず graceful handling に残すのがルールどおり。0x1e1f00/f10/f20 は隣接未登録。
+- 短 span run（5K〜80K）は 0x1e1xxx 領域に未到達のため missing-target 0 件だった — 本 run が領域初到達。
+
+**結論:** フル span 到達（200,237）・クリーン終端・dump 完全・title 描画健全・IOP 平坦。速度は障害ならず（365/sec・9分10秒）。missing-target は 0x1e1xxx return stub 領域で graceful handling 継続（hard 16 + graceful 9,010・禁止候補 0x1e1a70 含む）— ゲート合否の解釈はユーザー判断。repo 取り込み（最終着地）は本ゲート結果の判断後。
 
 ## 完了時 Memory Bank 操作
 

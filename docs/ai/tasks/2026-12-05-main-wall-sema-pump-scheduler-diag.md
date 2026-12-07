@@ -1,0 +1,295 @@
+# 主線 wall 解決診断：sema 4/10 signal 経路・pump/record manager lifecycle・scheduler 優先度反転
+
+**Status**: 進行中（0x21b0c0 単点登録 検証通過: missing-target 消滅（refs=0）・ゲームは旧凍結点 ~100000 を通過し ~170600 まで活性進行（dma 54760→91719 +36959・graceful 12145）・state-hash r038 vs 100..99900 一致→100000 乖離（進行乖離・退行ではなく heap 健全）。ただし新しい停止点 0x225210（~170600・未登録・part_010:2179 sw $zero,0x84($a0)・branch_pc=0x280f30 ra=0x280f38・jr $ra でなく graceful 非適用→makeDormant→sema4/9/10 デッドロック・0x21b0c0 と同一クラス）— 条件どおり記録のみ・追加登録なし。§13＋候補状態表 反映済み）
+**Date**: 2026-12-05
+**Next Action**: 判断待ち: (a) 0x225210 の単点登録継続か（whack-a-mole 継続・さらに同クラス候補が控える可能性）(b) sema4/9/10 デッドロック機構自体（本体1/3・未承認領域 — 解消しない限り他 missing-target でも再発）(c) 一旦ここで止めるか（0x21b0c0 前進確認済み）。0x21b0c0 は登録済み・検証済み（前進確認）・連鎖登録しない — ここで判断待ちで停止。frame.png（r039・凍結時 ~170600）はモルガナ側確認要（Kilo 側 image input 非対応）。入力線はユーザー指示で停止中。境界: 0x1e1a70 静的再投入禁止・本体1/3 未承認・host ハーネス禁止・.104 local runner 同時1本。
+
+## 意図 / 背景
+
+- 主線の現行 wall: full env capture run で main thread（thread 1・prio 0/1）が block `0x1d5720-0x1d5770` 内の `jalr $a0`（0x1d5754・`lw $v1,-0x7BA4($gp)` → `[v1+0xC4]` ゲート）で未登録 return stub `0x1e1a70`（word=0x3e00008=`jr $ra`）へ遷移 → `[guest-branch:missing-target]` → scheduler が `makeDormant` で thread 殺傷 → runnable thread 無 → `run()` return → EE 凍結（vblank=98500 以降 ctx/cpu/gpr hash 固定・ram hash は決定論的に継続変化するが run 間で同一・IOP 側 vblank は 166348 まで進行して R013 stall 発火）。
+- `0x1e1a70` の単点 jump-in 適用は退行確定・**再投入禁止**（`known-issues/KI-20261204-25-jumpin-1e1a70-regression.md`）。退行 run（`apply_1e1a70_fullenv_run`）の止点 `0x28a1b4` は semaphore wait 系と分類済み（`decisions/2026-12-04-main-1e1a70-revert-stoppoint-28a1b4-classification.md`）。
+- 退行原因候補: scheduler 優先度反転 — 退行 run terminal で main thread1 `status=0`（Running・prio 0/1）、thread3（RPC pump）`status=1`（Ready・prio 4/4）。`EeScheduler::hasReadyAtOrAbovePriority()` は `m_readyQueues[0..currentPriority]` を見るため currentPriority=1 の main は priority 4 の Ready thread に preempt されない可能性。
+- 本タスクの目的（ユーザー指示 2026-12-05 16:16 JST・診断先行）:
+  1. sema 4/10 の signal 経路（thread 2 は sema 4 wait・thread 4 は sema 10 wait・count=0・waiters=1）
+  2. pump／record manager の lifecycle（gp-7BB0 slot・sub_001CEBF0 destroy / sub_001CEC50 create・gp-7D94 pump_sema=0xa / gp-7D98 pump_thread=0x4）
+  3. scheduler の優先度反転（`hasReadyAtOrAbovePriority` の判定範囲を含む）
+- 制約: 診断結果を記録し、対処が必要なら単点変更案として切り出す。待ち機構や scheduler の変更本体は判断材料が揃った時点で停止してユーザー判断を仰ぐ。`0x1e1a70` 再投入禁止。主線標準採取スクリプト群の GPU GS 化は予約解除済み（ユーザー指示 2026-12-05・8 スクリプト切替・共通範囲 DETERMINISTIC 検証済み・GPU 維持・`backlog.md` 実施済み項目および `decisions/2026-12-05-main-capture-gpu-switch-tmp-premise-correction.md` 参照）。入力線は保留。ビルド/run 起動はランチャー呼び出しをフォアグラウンドで行わず `background_build.ps1 start` 等の制御が即座に戻る方式。
+
+## 調査結果 / 変更内容
+
+### 証拠源（2026-12-05 静的読解＋既存 dump）
+
+- wall dump: `scratch/r031_main_wall_gpu_fullenv_1`（GPU・pc=0x1e1a70）・`scratch/r018_stall_dump_main_fullenv_2165f0`（CPU・pc=0x1e1a70）。両者の state-hash は common vblank 100..166900 `DETERMINISTIC`（`sched` フィールド含む全一致）→ wall の thread/semaphore 状態は CPU/GPU で同一。
+- 退行 dump: `scratch/r019_stall_dump_main_fullenv_1e1a70`（pc=0x28a1b4）・`scratch/r024_main_no_diag_wall_1`。
+- code: `scratch/vendor/PS2Recomp/ps2xRuntime/src/lib/Kernel/EeScheduler.cpp`・`include/runtime/ee_scheduler.h`・generated `sub_0029DAF0`（thread3 entry）。
+- 記録: `decisions/2026-12-04-main-1e1a70-revert-stoppoint-28a1b4-classification.md`・`decisions/2026-12-04-main-rpc-target-semaphore-diag-result.md`・`known-issues/KI-20261204-25-jumpin-1e1a70-regression.md`。
+
+### 0. EeScheduler 機構（静的確認）
+
+- `EeThreadStatus`（ee_scheduler.h:26-34）: Running=0 / Ready=1 / Waiting=2 / WaitingSuspended=3 / Suspended=4 / **Dormant=5**。`EeWaitReason`: None=0 / Sleep=1 / **Semaphore=2**。
+- `makeDormant`（EeScheduler.cpp:2157-2166）: `removeReady` + `removeFromWaitObject` + status=Dormant + wait/resumeCompletion/suspendCount/wakeupCount/invocations クリア。
+- `selectReady`（2130-2141）: `m_readyQueues` を index 0→N-1 順に走査し、最初に非空の queue の front を取得 → strict priority（**数値が小さいほど高優先**）。
+- `hasReadyAtOrAbovePriority(P)`（2855-2862）: `m_readyQueues[0..clamp(P,0,N-1)]` **のみ**を参照。P より大きい（低優先）queue は見ない。
+- `checkpointDue`（844-858）: slice 期限超過時、`running != nullptr && hasReadyAtOrAbovePriority(running->currentPriority)` なら yield（`m_rescheduleRequested`/`m_timeSliceExpired`=true・return true）。否则 `renewTimeSlice()` して**降伏せず継続**（return false）。
+- `run()` ループ（489-510）: `m_currentThreadId==0` → `selectReady()`；`!next && m_pendingInvocations.empty()` → `copyMainContextToRuntime` + `publishIdleDebugContext` + `publishSnapshot` + **`waitForEvent()`**（499-506）→ continue。
+- missing-target 経路（729-742）: `reportMissingFunction(...)` → **`makeDormant(*running)`** → `m_currentThreadId=0` → continue。entry 復帰（pc=0）も同様に makeDormant（579-589）。
+
+### 1. wall 凍結機構（Scenario A・0x1e1a70・現行 blocker）— 確定
+
+- main（thread1・prio 0/1）が 0x1d5754 の `jalr $a0`（`lw $v1,-0x7BA4($gp)` → `[v1+0xC4]` ゲート経路・$a0=r4=**0x1e1a70**・ra=0x1d575c）で**未登録** `0x1e1a70`（word=0x3e00008=`jr $ra`）へ遷移。r031 ee_context: pc=0x1e1a70・r4=0x1e1a70・r31=0x1d575c・insn_count=0。
+- runtime missing-target → `makeDormant(main)` → status=5（Dormant）・`m_currentThreadId=0`。
+- `run()`: `selectReady()` → `ready_queues=none`（thread2/3/4 とも Semaphore wait）→ null・invocation 無 → **`waitForEvent()`**。
+- **main は sema4/9/10 の唯一の signaler**（§2）。main Dormant 後だれも signal せず → `waitForEvent()` にイベント来ず → EE 凍結。
+- r031 実測: `running_thread=0`・`ready_queues=none`・thread1 status=5 wait=0・thread2 status=2 wait(id=4)・thread3 status=2 wait(id=9)・thread4 status=2 wait(id=10)・sema4/9/10 とも count=0 waiters=1・dma=gif=53310（stall）・gs_write=0/vif_write=0・meta reason=stall vblank=369900 elapsed_s=437.7。
+- gp_watch r031: record_slot(`gp-7BB0`)=0x1ccf940（有効）・`35d704`=0x4・signal_sema(`gp-7DA0`)=0x9・pump_sema(`gp-7D94`)=0xa・pump_thread(`gp-7D98`)=4・flag(`gp-7AA8`)=1・produce(`gp-78D4`)=4・consume(`gp-78D8`)=4。
+- **結論: wall 凍結は「main thread が未登録地址で殺傷され → semaphore wait 群が未 signal のまま → scheduler がイベント待ちで固まる」。signal 欠落・manager/pump 欠陥ではない。優先度反転も here には applicable（main は Running でなく Dormant・ready thread 無し）。**
+
+### 2. sema 4/9/10 signal 経路（点1）
+
+| sema | id 取得元 | waiter | signaler | 根拠 |
+|---|---|---|---|---|
+| 4 | `35d704=0x4`（`sub_00298CD0` が CreateSema して格納） | thread2（prio8・RPC loop `sub_002984A0`） | main 系（`sub_002984D0`→`SignalSema`・caller は main loop `0x123538` 近傍） | decision rpc-semaphore-diag |
+| 9（signal_sema） | `gp-7DA0=0x9` | thread3（prio4・entry `sub_0029DAF0`） | main 系（signal_sema のため・signal 側 caller は未確定） | r031 gp_watch |
+| 10（pump_sema） | `gp-7D94=0xa` | thread4（pump・`gp-7D98(pump_thread)=4`・pump-body `sub_0029D7D0`） | main 系 producer `sub_0029C340`（request entry 構成 → produce cursor 更新 → `SignalSema(gp-7D94)`） | decision rpc-semaphore-diag |
+
+- **発見: signal 経路自体は健全（main が signal・waiter が wait）。wall 凍結の原因は「signal 消失」ではなく「main が走らない（Dormant）」。** decision rpc-semaphore-diag も「semaphore signal 欠落よりも、main thread が壁で止まる側を優先調査」と結論済み。
+- thread3 の状態違い: wall（r031）は thread3 `status=2 wait sema9`（Waiting・sema9 waiters=1）に対し、退行（r019）は thread3 `status=1`（Ready・sema9 waiters=0）。→ thread3 の遷移が両シナリオで異なる（退行は 0x1e1a70 適用で flow が変化）。
+- 未確定: sema9（signal_sema）の signal 側 caller（main 系と推定だが静的に未特定）。thread3（`sub_0029DAF0`・0x36xxxx 領域 touch）の正確な役割。
+
+### 3. pump / record manager lifecycle（点2）
+
+- manager slot `gp-7BB0`: wall r031=**0x1ccf940**（有効）、退行 r019=**0x1e51040**（有効）。**両シナリオとも有効。**
+- lifecycle: destroy（`sub_001CEBF0` @0x28a1d4・gp-7BB0 を解放/clear）→ create（`sub_001CEC50` @0x28a244・`func_11F530(0x3E0)` 確保して gp-7BB0 へ記述）。decision: 「destroy 後 create 欠落ではなく、terminal 時点で create 相当 manager 参照が存在」。rpc-semaphore-diag でも destroy/create 前後で produce/consume/index は動かず（2→2・35→35）、その後 pump-body で進行。
+- pump-body `sub_0029D7D0`（thread4）: `WaitSema(pump_sema=sema10)` 復帰後、`consume != produce` のときだけ request table（base 0x364A70・stride 0x7C）を処理。`consume == produce` なら末尾 0x29d9a0 へ return（wait へ戻る）。
+- produce/consume: wall r031 `produce==consume==4`（drained）、退行 r019 `produce==consume==2`（drained）。index_a/index_b は wall 0x31/0x4f1。
+- **発見: manager lifecycle は健全（slot 有効・destroy→create 動作）。pump は drained（produce==consume）で thread4 は sema10（pump_sema）待ち。新 work は main（producer）が走って SignalSema 必要。manager/pump 欠陥は凍結原因ではない。**
+
+### 4. scheduler 優先度反転（点3）
+
+- **機構は確定**: `hasReadyAtOrAbovePriority(P)` は `[0..P]` のみ参照・`checkpointDue` は同一or高優先の Ready thread があるときだけ降伏し否则 slice 更新して継続。→ **Running の thread は自分より低優先（数値大）の Ready thread に absolutely 降伏しない。slice を更新し続ける。**
+- **Scenario B（退行・0x28a1b4・r019）**: main（prio1）Running + thread3（prio4）Ready。`hasReadyAtOrAbovePriority(1)`=[0..1] は thread3（prio4）を見ない → main は slice を更新し続け、thread3 は starve。KI-20261204-25 の仮説: 0x1e1a70 登録で main が走り続け、thread3/thread4 の pump/signal が完了できず semaphore wait に留まった。
+- **未確定（hypothesis）**: 優先度反転が退行停止の**因果**である点は未確認。既存 priority-diag ログ（`main_sema_diag_run` vblank 10001-10045・`main_lowlog_wall_run_1` vblank 0-191）はいずれも readyCount=0/highReady=0（starvation 証拠なし）で、**stall 領域（退行 vblank 12430 / wall vblank 98500+）を未カバー**。確認には stall 領域をカバーする priority-diag run が必要だが、Scenario B は禁止済み 0x1e1a70 再適用を要する。
+- **Scenario A（wall・0x1e1a70・r031）では優先度反転は applicableでない**: main は Dormant（Running でなく）、`ready_queues=none`。wall 凍結は §1 の通り main 殺傷 + waitForEvent。
+- **注意**: ユーザー指示 #3 の状態記述（main Running prio1・thread3 Ready prio4）は **Scenario B（退行 r019）に一致**。wall（r031）は main Dormant・thread3 sema9 Waiting であり一致しない。
+
+### 5. wall（Scenario A）vs 退行停止（Scenario B）の区別
+
+| | Scenario A（wall・現行 blocker） | Scenario B（退行・revert 済み/再投入禁止） |
+|---|---|---|
+| 条件 | 0x1e1a70 未登録 | 0x1e1a70 を `jr $ra` 登録 |
+| main thread1 | status=5（Dormant）・pc=0x1e1a70 | status=0（Running）・pc=0x102788（meta は 0x28a1b4） |
+| thread3 | status=2（Waiting sema9） | status=1（Ready・prio4） |
+| thread2/4 | Waiting sema4/sema10 | Waiting sema4/sema10 |
+| ready_queues | none | thread3 Ready（prio4） |
+| 凍結機構 | main 殺傷 → waitForEvent（event 来ず） | 優先度反転候補（main Running が thread3 を starve）— 未確認 |
+| 終端 | vblank 166348（CPU）/369900（GPU） | vblank 12430（より早い・dma/gif 6324） |
+
+- 両者は**別機構**。wall は dispatch gap（main → 未登録地址）、退行停止は wait/pump/scheduler 側。0x1e1a70 登録は wall を進めずにより早い停止（12430） brought → 退行として revert（KI-20261204-25）。
+
+### 6. 未確定・追加調査項目
+
+- sema9（signal_sema）の signal 側 caller: **特定済み（§8・案B runtime）** — sub_0029B640 / sub_0029C1C0 / sub_0029D060（dominant）/ sub_0029D3A0 の 5 site から sub_00102780（syscall wrapper・$v1=0x42）経由。signal 側 thread 帰属のみ未 log（main / pump 系と推定）。
+- thread3（`sub_0029DAF0`・0x29daf0-0x29dd30・0x36xxxx 領域 touch）の正確な役割と、pump（thread4）との関係。
+- 退行 r019 で meta pc=0x28a1b4 と scheduler thread1 pc=0x102788 が食い違う件（capture trigger 時 vs dump 時の pc との推定・未検証）。
+- Scenario B で main が spin（busy-wait）か computing か（stall 検測だが Running）。
+- 優先度反転の Scenario B における因果（stall 領域 priority-diag 必要・Scenario B は禁止済み 0x1e1a70 再適用を要するため検証困難）。
+
+### 7. 単点変更案（診断）と判断待ち項目
+
+**単点変更案（診断目的・案A/案B は実施済み・r032）**:
+- （案A）**実施済み（r032・2026-12-05・結果 §8）**: wall 0x1d5754 の `jalr $a0` 直前に $a0 とゲート条件（`[v1+0xC4]`・`lw $v1,-0x7BA4($gp)`）を log する単点診断（ps2_runtime.cpp `dispatchGuestBranch`・targetPc==0x1e1a70 ゲート・cap 16・`[wall-diag-a]`）。**runtime 動作は変えない観測のみ。**
+- （案B）**実施済み（r032・2026-12-05・結果 §8）**: sema9（signal_sema）の signal 側 caller 特定用の単点診断（Sync.cpp `signalSemaphoreImpl`・id==9 ゲート・full log cap 24 + 256 ごとの summary・`[wall-diag-b-sema9]`）。**観測のみ。**
+
+**判断状態（待ち機構 / scheduler 変更本体）**:
+- （本体1）`hasReadyAtOrAbovePriority` / `checkpointDue` の変更: Running thread が stall している条件下で低優先 Ready thread へ降伏させる（または time-slice 降伏規則見直し）。→ Scenario B の優先度反転対策になるが、**scheduler 変更本体**のため判断待ち（未実施）。
+- （本体2）missing-target の handling 変更: **承認（2026-12-05）済み・実施済み・検証中（§9 参照）** — 遷移先の runtime 先頭ワードが `jr $ra`（0x03E00008）の target のみ graceful return 扱い、他は makeDormant 維持。0x1e1a70 の静的再投入は引き続き禁止（KI-20261204-25）。
+- （本体3）wait/pump signal 機構の変更: main 死亡/停止時 sema4/9/10 の waiter が永久 wait する問題への機構的対策。判断待ち（未実施）。
+
+**禁止**: 0x1e1a70 の再投入（KI-20261204-25・退行確定）。
+
+### 8. runtime 裏取り（r032・案A/案B 実施済み run・2026-12-05）
+
+**run と検証**:
+- ジョブ `main_wall_diag_1`（増分ビルド → 診断 run 統合・exit:0・6分14秒）。exe 更新 2026-12-05 17:37:56 / 56,801,792 bytes（ビルド前 03:57:07 / 56,800,256）。dump `scratch/r032_wall_diag`（10 ファイル @17:43:50）。ログ `scratch/main_wall_diag_1.log`。
+- env: 正典 GPU fullenv（`tools/analysis/r004/main_run_capture_fullenv.ps1`）＋ `PS2X_WALL_DIAG=1`。ラッパー `tools/analysis/r004/main_wall_diag_build_run.ps1`（ビルド → env 設定 → 正典スクリプト呼出・inline `$env:` 引用崩壊回避）。
+- 診断は観測のみ（`PS2X_WALL_DIAG` ゲート・動作変更なし・scheduler 本体変更なし）: 案A = ps2_runtime.cpp `dispatchGuestBranch`（targetPc==0x1e1a70・cap 16・`[wall-diag-a]`・実質 1 行のみ＝wall 一回性）、案B = Sync.cpp `signalSemaphoreImpl`（id==9・full cap 24 + summary 256ごと・`[wall-diag-b-sema9]`）。
+- **state-hash r031 vs r032**: common vblank 100..191500（1915 サンプル）`DETERMINISTIC`・`fields_first_diff={}`（ram/sched/ctx 含む全フィールド一致）→ r031 から逸脱なし・wall も同一位置。stall capture vblank の差（r032=191000/elapsed 346.1s vs r031=369900/437.7s）はホスト側 pacing のみ（r032 は cerr 診断增多）。guest 状態は同一。
+- run 終端: pc=0x1e1a70 ra=0x1d575c・dma=gif=53310・activeThreads=4・frame snapshot ok=1・heap allocFailCount=0 guardHits=0・`[run] exiting loop`。
+
+**案A 結果 — Scenario A（§1）の機構が runtime で確定**:
+- `[wall-diag-a] source=0x1d5754 target=0x1e1a70 kind=IndirectCall fallthrough=0x1d575c a0=0x1e1a70 v1_gate=0x1 gatePtr_gp-7BA4=0xab5800 gateVal_ptr+C4=0x1 callerRa_sp=0x2889e0 ra=0x1d575c gp=0x304070 sp=0x1feff20 report=1`。
+- 呼び出し鎖（generated code と runtime 照合・part_014.cpp）: `sub_002887E0`（0x2887E0..0x288B70）内 @0x2889d0 `jal sub_001D5DC0` → $v0 = manager->[0xCC]（handler index・delay slot 0x2889dc `daddu $a0,$v0,$zero`）→ @0x2889d8 `jal sub_001D5720`（return 0x2889e0 = sp[0] = callerRa_sp）→ table[0x2D8C14+idx*16] 読出 → $a0=0x1e1a70 → ゲート `[0xab5800+0xC4]`=1 → @0x1d5754 `jalr $a0` → 未登録 → missing-target → thread1 `makeDormant`。@0x2889e0 の 2 つ目 `jal sub_001D5DC0` は wall で未到達。
+- `sub_001D5DC0`（0x1d5dc0-0x1d5dd0・2 命令）= `[[gp-0x7BA4]+0xCC]` の getter（manager object 0xab5800 → handler index）。
+- **0x1e1a70 の runtime 先頭ワード = 0x03E00008 = `jr $ra`**（missing-target dump で確認）・0x1e1a80 から関数プロローグ（`addiu $sp,-0x30`）。→ 原作では正当な空 handler（「何もしない」・実行すれば 0x1d575c へ戻って継続）。recompiler は未登録 target として makeDormant → 凍結。wall は guest 側の欠陥ではなく recompiler 側 missing-target handling の問題。
+- wall 直前の系列: mgr-destroy(0x28a1d4)/mgr-create(0x28a244) 最終ペア（mgrBefore=0x1ccf940・produce=2/consume=2・index_a=0xd）＋ sceSifSetDma×2（pc=0x29d85c ∈ pump body sub_0029D7D0 領域・list=0x3893d0・0x11922e0→0x15a000/0x14000 と 0x1843b00→0x182000/0x11000・thread 帰属は未 log）。mgr lifecycle は run 全体で destroy/create ×6 ペア＋初期 create(0x1231d4) の反復イベント → wall の直接原因ではない（場面の文脈）。
+
+**案B 結果 — sema9 signal caller 特定（§6 未確定の埋め）**:
+- 5 site とも `jal sub_00102780` 経由（0x102780-0x102790・`$v1=0x42` syscall wrapper・generated code は `handleSyscall` 前に pc を 0x102788 `jr $ra` へ進めるため caller_pc=0x102788 となる。caller_ra = jal site + 8）。
+- site: **0x29bbc0 ∈ sub_0029B640**（R010 初期診断 target にも列入）/ **0x29c2c0 ∈ sub_0029C1C0** / **0x29d368 ∈ sub_0029D060（dominant・full log 24 中 20）** / **0x29d488・0x29d574 ∈ sub_0029D3A0**。
+- total=1024・last signal vblank=81212（summary: 256@13538・512@31075・768@64021・1024@81212）→ wall（≈98450）の約 17k vblank 前に signal 停止・以降なし。stall 時 sema9 count=0 waiters=1（thread3）— r031 gp_watch と整合。
+- 未確定: signal 側 thread id（案B は未 log）→ 帰属推定（main / pump 系）。追加観測が必要なら単点診断で補える。
+
+**stall 状態（r032 dump vs r031 一致）**:
+- scheduler.txt: running_thread=0・ready_queues=none・thread1 status=5（Dormant）pc=0x1e1a70 entry=0x100008・thread2/3/4 status=2 wait sema4/9/10（全 count=0・waiters=1）・3 thread とも pc=0x1027a8（syscall wrapper の `jr $ra`・wait=2(id=N) と整合）。
+- gp_watch.txt: record_slot(gp-7BB0)=0x1ccf940・35d704=0x4・gp-7DA0=0x9・gp-7D94=0xa・gp-7D98=4・gp-7AA8=1・produce=4/consume=4・index_a=0x31・index_b=0x4f1・sbrk 0x39b100 — r031 と全部一致。
+- ee_context.txt: pc=0x1e1a70・r4=0x1e1a70・r31=0x1d575c・r3=0x1・r13=0x1ccfe2c・r14=0xa・r5=0x30bb08・r16=0x308920・r28=0x304070・r29=0x1feff20 — r031 と一致。
+
+**結論**: §1 Scenario A 機構が runtime で完全に裏付けられた。新たに実行可能な単点修正案は不存在 — 修正候補は従来どおり本体1〜3（判断待ち）の領域であり、0x1e1a70 再投入は禁止（KI-20261204-25）。追加観測候補（未実施・必要時）: sema9 signal 側 thread id・dispatch 時 handler index（manager->[0xCC]）値・manager object 0xab5800 の正体。
+
+### 9. 本体2（missing-target graceful handling）— 承認・実施・検証中（2026-12-05）
+
+**承認（ユーザー 2026-12-05）と条件**: 主線ツリー（`scratch/vendor`）のみ。遷移先の runtime 先頭ワードが `jr $ra`（0x03E00008）と確認できた target のみ graceful な return 扱いを適用し、それ以外の missing-target は従来どおり makeDormant を維持（一律の緩和なし）。0x1e1a70 の静的登録による再投入は引き続き禁止（KI-20261204-25）— 変更は runtime の missing-target 処理側。検証必須（GPU 正典採取 run + 変更前 run（r031/r032）との state-hash 比較 + 通過・先への進み方の記録）。本体1・3 は未承認のため不実施。検証先で新たな対処が見えた場合は単点変更案として切り出して判断待ちで停止。
+
+**設計（最小変更・実施済み）**:
+- 挿入点: EeScheduler run loop の `!m_runtime.hasFunction(context.pc)`（EeScheduler.cpp:605）内の `else` 分岐（invocations 空・旧 611）先頭、`[EeScheduler:missing-target]` 診断（旧 613）の前。
+- ロジック: 遷移先（context.pc）の先頭ワードを m_rdram から range guard 付きで読出 → `0x03E00008`（`jr $ra`）かつ `$ra != 0` かつ `$ra != context.pc`（退行スピンガード）の場合のみ: `[missing-target:graceful-return]`（thread/pc/word/ra/entry/vblank）を log + `context.pc = $ra` + `continue`（return uemulate・$ra から実行再開）。**それ以外は従来経路（診断 log + sp/s1tbl/s4 dump + reportMissingFunction + makeDormant + m_currentThreadId=0）を一切変更しない。**
+- スピンガードの根拠: graceful return は命令を実行しないため $ra 不変 → 2 回目 miss では pc==ra が常に成立し従来 handling に落ちる（self-spin / 2-cycle 防止）。wall case（ra=0x1d575c ≠ pc=0x1e1a70）は通過。
+- 再開メカニズム: $ra=0x1d575c は登録済み関数 sub_001D5720（0x1d5720-0x1d5770）内 → lookupFunction + generated switch が 0x1d575c から再開 → epilogue → `jr $ra` → 0x2889e0（sub_002887E0 継続）= 原作 semantics（空 handler の return）。
+- 不変: dispatchGuestBranch 側 reportMissingFunction（log #1 `[guest-branch:missing-target]` はイベント証拠として残る）/ invocations 分岐（607-610）/ policy 処理（SkipCallDebug・ContinueToTarget・Stop）。
+- env ゲートなし（承認条件どおり常時有効・イベント量は自ずと低減 + スピンガードで暴走防止）。
+
+**実施**: `scratch/vendor/PS2Recomp/ps2xRuntime/src/lib/Kernel/EeScheduler.cpp` に graceful ブロック（約 30 行）挿入。主線ツリーのみ（vendor_fps 無変更・scratch は gitignore 対象のためコミット対象外）。
+
+**検証（完了 2026-12-05 19:09 JST — inconclusive）**:
+- ビルド前 exe 状態: 2026-12-05 17:37:56 / 56,801,792 bytes（wall-diag build 由来）。
+- ジョブ `main_body2_1_build_run`（pid 7420・18:52 JST 投入・非同期）: `tools/analysis/r004/main_body2_verify_build_run.ps1` = ninja 増分ビルド（主線ツリー・dev LTO OFF）→ 正典 GPU fullenv 採取（`tools/analysis/r004/main_run_capture_fullenv.ps1`・stall env は r031/r032 と同一）＋ `PS2X_R013_TARGET_VBLANK=150000` 追加（wall ≈98500 を越えた run 上限・状態比較には影響なし）→ dump `scratch/r035_main_body2_fullenv_1`。ログ `scratch/main_body2_1_build_run.log`。
+- 比較計画: `python tools/analysis/r011_state_hash_compare.py scratch/main_wall_diag_1.log scratch/main_body2_1_build_run.log`（r032 ベースライン）— 期待: wall 手前（100..98400）全フィールド一致 + first diff は wall 地点（≈98500）以降（変更が wall 地点でのみ効いた証拠）。通過観察: `[missing-target:graceful-return]` 発火（0x1e1a70）・`Game thread returned` PC・新しい停止点の有無と内容・停止理由（target 150000 / stall）。
+- **回収結果（2026-12-05 19:09 JST）— 検証は inconclusive**:
+  - ジョブ `main_body2_1_build_run` 完了（exit:0・elapsed 16m6s）。exe 18:55:50 / 56,801,792 bytes（ビルド前 17:37:56 と同一バイト数）だが `findstr` で画像内 `[missing-target:graceful-return]` 文字列を確認、ビルドログは `EeScheduler.cpp.obj` 再コンパイル（[1/4]→[3/4] link）を示す → graceful コードは画像に込み済み。dump `scratch/r035_main_body2_fullenv_1` 一式（frame.png 黒画面・scheduler.txt/ee_context.txt/gp_watch.txt 等）。
+  - **graceful ブロックは一度も発火しない**: run ログ全体で `[missing-target:graceful-return]` 0・`[EeScheduler:missing-target]` 0・`[guest-branch:missing-target]` 0・`0x1e1a70` 参照 0 → **wall（0x1e1a70@≈98450）に到達せず、graceful handling は一度も実行されていない**。
+  - **run は早期終端**: capture `reason=stall vblank=12430 elapsed_s=278.06`・`Game thread returned. PC=0x28a1b4 RA=0x29ac2c`。state-hash 比較: r031（`main_wall_gpu_fullenv_1_run.log`）/ r032（`main_wall_diag_1.log`）との common 100..12400 = **DETERMINISTIC（124 サンプル全フィールド一致）** → vblank 12400 までは r031/r032 と同一。比較計画の期待（wall 手前 100..98400 一致 + first diff ≈98500）は **body2 run が 12430 で終端したため wall 到達前に打ち切り**、first diff は観測不能。
+  - **r031/r032 との対照**: r031 は game thread が wall に到達（missing-target 3 行・log 8952-8954: `target=0x1e1a70 branch_pc=0x2889d8 ra=0x1d575c` sp[0]=0x2889e0 policy=1・`a0[0]=0x3e00008`）、`Game thread returned. PC=0x1e1a70`・capture@369900（state-hash 370400 まで）。r032 も同 wall（capture@191000・state-hash 191500 まで）。両者とも vblank 12430 を **通過**している。
+  - **乖離は説明未確定**: body2 は state-hash 12400 一致かつ graceful が no-op（missing-target 0）であるにもかかわらず 12430 で早期終端。停止 pc `0x28a1b4` は `KI-20261204-25` + `docs/ai/decisions/2026-12-04-main-1e1a70-revert-stoppoint-28a1b4-classification.md` による **semaphore wait 系統の停止点**（jump-in 候補ではない）。KI-25 回帰 run も `0x28a1b4@vblank=12430` で終端するが `ra=0x28a1b4`（==pc）・dma/gif=6324；本 run は `ra=0x29ac2c`（≠pc）→ **KI-25 と同一 terminal ではない**し、本 run は 0x1e1a70 を静的再投入していない。乖離原因（12400..12430 間の semaphore signal タイミング非決定論 / ホスト側要因 / 他）は未特定 — 仮説: game thread が 0x28a1b4 で semaphore wait にブロックして stall した（scheduler.txt で sema4/sema10 waiters=1）、r031/r032 の game thread はブロックせず通過した。
+  - **r035 scheduler.txt**: thread1（game・entry=0x100008・prio=0/1）pc=0x102788 status=0 wait=0；thread2 pc=0x1027a8 status=2 wait=sema4；thread3 pc=0x1027a8 status=1；thread4 pc=0x1027a8 status=2 wait=sema10；sema4 waiters=1 / sema10 waiters=1（r031/r032 の wall 時 wait 状態と整合）。ただし `Game thread returned. PC=0x28a1b4` と scheduler.txt の thread1 pc=0x102788 は不整合 — dump と return log のタイミング/文脈は未確認。
+  - heap-callback-summary: guardHits=0 guardSkips=0 allocFailCount=0 guard=off（heap 健全・乖離と無関係）。
+  - **結論**: 本体2 の graceful handling（0x1e1a70 での graceful return）は **wall に到達しなかったため未検証**。graceful コード自体は画像込み・実装正しく（コードレビュー: range guard / 0x03E00008 判定 / ra≠0 / ra≠pc スピンガード / log / pc=$ra+continue を確認済み）だが runtime 検証は未実施。次の一歩は (a) body2 run の 12430 早期終端（0x28a1b4 semaphore wait 停止点）原因の調査、または (b) wall（≥98450）に到達する構成で再 run して graceful handling を発火・検証 — いずれも単点変更/検証の判断項目として切り出して判断待ちで停止（本体1・3 は未実施のまま）。
+
+### 10. 本体2 再調査（再 run `main_body2_rerun_1`）— 12430 非決定論・graceful 依然未検証（2026-12-05）
+
+**承認**: ユーザー 2026-12-05 に再調査を承認（12430 終端の再現性切り分け + 壁到達 run での検証完了）。主線優先・入力線はその後。
+
+**再 run**: `main_body2_rerun_1`（pid 14628・18:5x JST 投入・`tools/analysis/r004/main_body2_verify_build_run.ps1 -DumpDir scratch/r036_main_body2_rerun_1`）。ビルドは `ninja: no work to do.`（exe は 18:55:50 / 56,801,792 bytes の graceful 版のまま = **同一構成確認**）。exit:0・elapsed 1分18秒。
+
+**結果 — 12430 は再現せず（非決定論）**:
+- run は **vblank=644**（elapsed_s=50.01）で早期終端: `Game thread returned. PC=0x2840a8 RA=0x29ac2c`（stall capture）。**12430（0x28a1b4）ではない**。
+- state-hash 比較: r031/r032/body2 と common 100..600 = **DETERMINISTIC（全フィールド一致）** → vblank 600 までは r031/r032/body2 と同一。body2 vs r031 は 12400 まで DETERMINISTIC。
+- → **終端点が非決定論**: body2 は 12430（0x28a1b4）、再 run は 644（0x2840a8）で停止 — 同一 exe・同一構成で停止点が異なる。12430 は再現可能な乖離ではなく非決定論的停止。
+
+**停止の性質 = 自己ループスピン / semaphore デッドロック（KI-25 回帰と同一クラス）**:
+- r036 tick_ring: `pc=0x2840a8 ra=0x2840a8`（**pc==ra 自己ループ**）、loop=1680..3000 で vblank=644 / dma=509 / gif=509 / gsw=0 / vif=0 **凍結** → スピン停止（進行なし）。
+- KI-25 回帰 terminal は `vblank=12430 pc=0x28a1b4 ra=0x28a1b4 dma/gif=6324`（pc==ra 自己ループ・dma/gif 凍結）— **同一クラス**。`0x28a1b4` は `decision 2026-12-04-main-1e1a70-revert-stoppoint-28a1b4-classification.md` により semaphore wait 系統の停止点。
+- r036 scheduler.txt: thread2（wait sema4）/ thread3（wait sema9）/ thread4（wait sema10）全 status=2・各 sema waiters=1；thread1 status=1 wait=0；**running_thread=0・ready_queues=none** → 実行可能 thread 不在 = semaphore デッドロック停止。（r035/body2 も thread2 wait sema4・thread4 wait sema10 で同様。）
+
+**graceful は依然未検証**:
+- 再 run ログ全体で `[missing-target]` 0・`[missing-target:graceful-return]` 0・`0x1e1a70` 参照 0 → **wall（0x1e1a70@≈98450）に到達せず、graceful handling は一度も発火していない**。
+- body2（12430）と再 run（644）はともに wall（≈98450）の**手前で停止** → **graceful exe の run は wall に到達しない**。r031/r032（graceful 前 exe）は wall 到達したが別 exe。
+- graceful コードは no-op（missing-target 0 → `if (!hasFunction(pc))` 分岐が評価されない；guest state は 600/12400 まで r031 と同一）→ 非決定論的停止は graceful コードのせいではない。
+
+**結論**:
+- 12430 早期終端は**非決定論**（再 run で再現せず・停止点は run 間で漂移: 644 / 12430 / wall@98450-capture-369900 / 191000）。性質は自己ループスピン / semaphore デッドロック停止（pc==ra・sema4/9/10 waiters=1・running_thread=0）— KI-25 回帰停止点（semaphore wait 系統）と同一クラス。
+- **本体2 の graceful handling 検証は未完了のまま** — wall 到達 run が得られない（graceful exe の run は非決定論的 semaphore デッドロックで早期停止する）。
+- **調査は実行可能な単点修正案を示唆しない** — 非決定論的停止は単一再現点ではなく（個別 pc への単点変更は不可）、停止クラス（semaphore デッドロック / sema pump）は本体1（降伏規則）/ 本体3（signal 機構）の領域と隣接（未承認）。**指示どおりここで判断待ちで停止**: さらなる再 run 試行で wall 到達 run を得るか / 非決定論的 semaphore デッドロック停止を調査するか（本体1/3 関連）/ その他 — はユーザー判断に委ねる。
+
+**境界**: 本体1（降伏規則）/ 本体3（signal 機構）は未実施のまま（未承認）。0x1e1a70 静的再投入は禁止のまま。host 側ハーネス作成禁止。主線の他判断待ち項目に影響なし。
+
+### 11. 本体2 wallhunt 系列（最大5 run）— 承認 2026-12-05 19:59 JST
+
+**承認（ユーザー 2026-12-05 19:59 JST）**: 本体2（missing-target graceful handling）の検証のための再 run を最大5本まで実施。条件:
+
+1. 設定は r035／r036 と同一: graceful 適用済み exe（18:55:50 / 56,801,792 bytes）、wrapper `tools/analysis/r004/main_body2_verify_build_run.ps1`（ninja 増分ビルド → `PS2X_R013_TARGET_VBLANK=150000` → `tools/analysis/r004/main_run_capture_fullenv.ps1` GPU 正典採取）。
+2. 各 run 記録: 終端 vblank、終端 PC／RA、graceful 発火の有無（`[missing-target]` / `[missing-target:graceful-return]` ログ）、r031／r032 との共通範囲 state-hash 比較結果。
+3. 壁（0x1e1a70、vblank 約98500）へ到達した run が得られた時点で系列を打ち切り、検証を完了（graceful 発火の確認、DETERMINISTIC 比較、壁の先の挙動の記録）。
+4. 5本すべて早期停止 → 早期停止率と各停止の内訳を記録し、判断待ちで停止。その先（semaphore デッドロック自体の調査＝本体1／3 隣接領域）は本次承認に含む。
+5. 入力線（案C→案A）の作業と並行してよい（入力線は .114 remote、主線は local — local runner 同時1本の競合なし）。
+
+**系列命名**: slug `main_body2_wallhunt_N`（N=1..5）、dump `scratch/r037..r041_main_body2_wallhunt_N`、log `scratch/main_body2_wallhunt_N.log`、status `scratch/main_body2_wallhunt_N.status`。投入: `background_build.ps1 start <slug> -Command "pwsh -NoProfile -File tools/analysis/r004/main_body2_verify_build_run.ps1 -DumpDir scratch/r03X_main_body2_wallhunt_N" -Workdir <root> -OutputDir scratch`。逐次実行（local runner 同時1本）。完了判定は終了コード不只らログ末尾＋dump 更新日時/サイズ。
+
+**run 記録**:
+
+- **run 1**: `main_body2_wallhunt_1`（dump `scratch/r037_main_body2_wallhunt_1`）— 2026-12-05 20:01 JST 投入・pid 15812・20:07 完了通知（exit:0・6分14秒）。**回収済み — 壁到達・graceful 発火 → 系列は run 1 で打ち切り（条件3 fulfilled）**。
+  - **build**: `ninja: no work to do.`（no-op）・exe 18:55:50 / 56,801,792 bytes（graceful 版のまま = 同一構成確認・r035/r036 と同一設定）。
+  - **run**: exit:0・log 1,954,224 bytes @20:07:15・dump 10 ファイル @20:07:15（ee_context/frame.png/gp_watch/gs_registers/iop_ram.bin/iop_state/meta/rdram.bin/scheduler/tick_ring）。
+  - **終端**: `[r013:capture] reason=target-vblank vblank=183800 elapsed_s=366.233`（wrapper TARGET=150000 — capture vblank と target 値の乖離は未調査: dump 書き込み中の overshoot / runner 終端 semantics の可能性・壁検証には影響しない）+ `Game thread returned. PC=0x21b0c0 RA=0x13581c`（log 12001 行・capture と同一行 = clean shutdown join）+ frame.png saved + heap-callback-summary 健全（heapEnd=0x1fcb180・allocFailCount=0・guardHits=0・guard=off）+ `[run] exiting loop`。**stall・semaphore デッドロック・早期終端なし**。
+  - **壁到達＋graceful 発火（条件3 核心）**: 初回 `[guest-branch:missing-target] kind=IndirectCall op=JALR source=0x1d5754 target=0x1e1a70 pc=0x1e1a70 ra=0x1d575c`（log 8793 行・**vblank=98404**）→ 直後に `[missing-target:graceful-return] thread=1 pc=0x1e1a70 word=0x3e00008 ra=0x1d575c entry=0x100008 vblank=98404`（8794 行）。**graceful-return 計 1450 件**（missing-target 1467 行 / 0x1e1a70 参照 1466）— word=0x3e00008（jr $ra）・ra=0x1d575c が壁スタブ形状と一致。ゲームは未登録スタブを繰り返し呼び、その都度 graceful に ra へ戻って生存した。
+  - **state-hash 比較（条件2）**: vs r031（main_wall_gpu_fullenv_1_run.log）・vs r032（main_wall_diag_1.log）— common vblank 100..184400（1844）で **first diff は vblank=98500**（分岐 field: ctx/cop1/cpu/delay/gpr128/ram/sched = ゲーム実行状態・eeCycle/heapEnd/cop0/cop2/vu0/alarm/pending/ready/deadline は全域同一）→ **壁前 98400 まで同一・98500（= 壁 98404 の最初のサンプル）で乖離** = graceful exe は壁を通過して継続、pre-graceful（r031/r032）は壁で凍結 — 期待どおりの乖離 signature。verdict=NON_DETERMINISTIC（fields_first_diff@98500）は壁通過の期待結果（退行ではない）。
+  - **壁の先の挙動（条件3）**: ゲームは 98404 から 184400 まで（壁の先 ~85,000 vblank）実行継続・graceful return 1450 回を生存・heap 健全・frame 描画継続（frame.png）・clean target capture + shutdown。終端 PC=0x21b0c0（shutdown join 時の clean exit 経路・stall ではない）。
+  - **観察（調査スコープ外）**: 早期停止 run（r035 12430 / r036 644）は実行速度 ~13-69 vblank/s、本 run は ~502 vblank/s（r032 も ~510）— 同一 exe・同一 env。host タイミング/競合が候補だが、非決定論的早期停止の調査は本体1/3 隣接（未承認）のため行わない。
+- **系列結論**: **run 1 で壁（0x1e1a70@vblank 98404）到達＋graceful 発火（1450 件）→ 条件3 成立、系列は run 1 で打ち切り（run 2-5 は投入しない）。本体2（missing-target graceful handling）の検証は完了**: graceful handling は壁を「game thread dormant/死亡」（r031/r032: Game thread returned. PC=0x1e1a70）から「ra へ戻って継続」へ変換したことを実測で確認（ゲームは壁を通過し ~85,000 vblank 継続・heap 健全・clean 終端）。0x1e1a70 の静的再投入は禁止のまま（KI-20261204-25・退行の教訓）; graceful runtime handling が検証済み回避策。**（訂正 2026-12-05・§12 run 記録参照: 本 run（r037）と後続長尺 run（r038）はいずれも新しい未登録 target 0x21b0c0（~vblank 102000）で凍結 — 「target-vblank による clean 終端」は凍結状態での target 発火であり、「壁の先 ~85,000 vblank 活性進行」は活性進行ではなく凍結経過。graceful が 0x1e1a70 を通過させる結論自体は有効。）**
+
+### 12. 壁の先ゲーム進行品質調査 — 承認 2026-12-05 20:40 JST（11:40 UTC）
+
+**承認（ユーザー 2026-12-05）と条件**:
+1. graceful handling 有効の現行構成で、壁（0x1e1a70・vblank≈98400）の先へ長尺の正典採取 run を回し、ゲームがどこまで・どのように進行するか（到達 vblank、画面／状態の推移、state-hash の継続性、frame の内容）を実測して記録。**run と観測のみ・実装変更なし**。
+2. 壁の先で新しい停止点（未登録 target、stall 等）が見つかった場合は切り分けと記録までを行い、対処は単点案として切り出して判断待ち。
+3. 非決定論的早期停止が発生した場合、その回の終端情報（vblank／PC／RA）を保留中の早期停止調査の材料として記録し、再 runして調査を継続。**早期停止自体の原因調査は本次承認に含む**。
+4. 0x1e1a70 の静的登録は引き続き行わない（graceful が検証済みの回避策として確定）。
+5. .104 のローカル runner は同時1本まで。今夜のコントローラ実機テスト（Mode B・.104）が走っている間は主線のローカル採取 run を重ねない。
+6. 記録は本タスクファイルへ。節目ごとに状態報告へ明示。
+
+**実施計画（長尺 run・run1）**:
+- 設定: graceful 適用済み exe（2026-12-05 18:55:50 / 56,801,792 bytes・r035/r036/r037 と同一・変更なし）＋ ninja 増分ビルド（no-op 想定・構成確認）＋ 正典 GPU fullenv 採取（`tools/analysis/r004/main_run_capture_fullenv.ps1`・stall env は r031/r032/r037 と同一）。
+- ラッパー: `tools/analysis/r004/main_wall_progress_long_build_run.ps1`（param `-DumpDir` / `-TargetVblank`・`PS2X_R013_TARGET_VBLANK` を設定して正典スクリプトを呼出・inline `$env:` 引用崩壊回避）。
+- run 上限: `PS2X_R013_TARGET_VBLANK=1000000`（壁 ≈98404 の先 ~900,000 vblank・wallhunt run1 の ~86,000 の約10倍・見込み ~33分 @ ~502 vblank/s）。stall 検測（20 サンプル無進捗）は安全網として機能し、真正の停止点で早期終端する。
+- slug `main_wall_progress_long_1`・dump `scratch/r038_main_wall_progress_long_1`・log `scratch/main_wall_progress_long_1.log`・status `scratch/main_wall_progress_long_1.status`。投入: `background_build.ps1 start`（制御即返回・local .104）。
+- 観測項目: (a) 終端 vblank と終端理由（target-vblank / stall / game thread returned）・終端 PC／RA。(b) `[missing-target:graceful-return]` と `[guest-branch:missing-target]` の件数と target 内訳（0x1e1a70 以外の新しい未登録 target 有无）。(c) state-hash 継続性（vs r031/r032/r037・共通範囲の一致と乖離点）。(d) tick_ring / dma-gif-gs-vif カウンタの推移（描画活動の継続）。(e) frame.png（終端画面の内容・必要なら画像解析）。(f) heap-callback-summary（健全性）。
+- 早期停止対応（条件3）: 終端 vblank／PC／RA を記録（早期停止調査の材料）→ 再 run。再 run は最大5 attempt（wallhunt 系列の前例・早期停止 run は 50秒〜5分と低成本）。5 attempt 連続早期停止 → 早期停止率と内訳を記録して判断待ちで停止。壁到達 run が得られた時点でその run の進行データを記録（条件1）。
+- 競合管理（条件5）: 投入前に .104 でローカル runner 非実行を確認済み（2026-12-05 20:4x JST・ps2EntryRunner プロセスなし・直近 .status は input_plana_verify_1 完了済み）。主線 run 実行中に Mode B（.104 実機テスト）が起動された場合は同時1本制約が冲突するため、実行中 runner は理由なく停止せず、Mode B 側との調整をユーザーに報告。
+- 境界: 実装変更なし（run と観測のみ）・0x1e1a70 静的再投入禁止・本体1/3 未承認・host ハーネス禁止・早期停止の原因調査は本次承認に含まない（記録のみ）。
+
+**run 記録**:
+
+- **run1（`main_wall_progress_long_1`・target 1000000・graceful 現行構成 exe 18:55:50・.104 local）**: 2026-12-05 20:4x JST 投入（job pid 13644 / runner 10504）・完了通知 exit:0・6分28秒。log `scratch/main_wall_progress_long_1.log`・dump `scratch/r038_main_wall_progress_long_1`（10 ファイル @20:50:34）。
+  - **終端**: `[r013:capture] reason=stall vblank=253200 elapsed_s=380.897` + `Game thread returned. PC=0x21b0c0 RA=0x13581c` + `[run] exiting loop`。heap 健全（heapEnd=0x1fcb180・allocFailCount=0・guardHits=0・guard=off）。frame=1（640x478・gs-read-local:display1）。
+  - **壁通過（graceful）**: `[missing-target:graceful-return]` **1450 件**（全て 0x1e1a70・vblank 98404-99994）・`[guest-branch:missing-target]` 16 件（cap・全て 0x1e1a70）・`[EeScheduler:missing-target]` **1 件（0x21b0c0）**。0x1e1a70 と 0x21b0c0 以外の新しい未登録 target なし（条件2 チェック: 0x21b0c0 のみ新規）。
+  - **state-hash**: vs r037（wallhunt・`scratch/main_body2_wallhunt_1.log`）common vblank 100..184400（1844）**DETERMINISTIC・fields_first_diff={}**（全 field・sched/parts_sched 含む）→ 184400 まで wallhunt と完全一致（両 run 同一点凍結）。
+  - **新しい停止点 = 未登録 target 0x21b0c0（main 凍結 → sema4/9/10 デッドロック）**:
+    - `[EeScheduler:missing-target] thread=1 entry=0x100008 pc=0x21b0c0 branch_pc=0x135814 ra=0x13581c sp=0x1fef970 gp=0x304070` → 通常経路（graceful 非適用）→ makeDormant。
+    - **graceful 非適用理由**: 0x21b0c0 先頭ワード = 0x2402ffff（`addiu $v0,$zero,-0x1`）≠ `jr $ra`（0x03E00008）→ graceful（`jr $ra` スタブ限定・§9）発火せず → 従来 makeDormant。
+    - **scheduler.txt（凍結状態）**: running_thread=0・ready_queues=none・thread1（game・prio0/1）status=5（Dormant）pc=0x21b0c0・thread2/3/4 status=2（Waiting）sema4/9/10 各 count=0 waiters=1 → **semaphore デッドロック**（元 wall r031/r032 と同一クラス: main Dormant → signal 不在 → waitForEvent 凍結）。
+    - **tick_ring（凍結時点）**: 最終活性 loop=18960 vblank=99834（pc=0x297d98・dma=54599 増加中）→ 初凍結 loop=19080 **vblank=101639**（pc=0x21b0c0・dma=gif=54760 凍結）→ 以降 pc=0x21b0c0 一定・dma/gif=54760 凍結（vblank のみ継続 = 凍結経過・guest 進行なし）。**ゲームは壁（98404）の先を活性実行できるのは ~1400-3200 vblank（~99834-101639）で 0x21b0c0 凍結**。gs_write=0/vif_write=0 は KI-20261128-17 既知の GS 書換カウンター捕捉漏れ（stall 検測は dma/gif 基準）。
+    - **0x21b0c0 同定**: generated code 存在（`generated/ps2_recompiled_functions_part_009.cpp:93593`・`addiu $v0,$zero,-0x1`（v0=-1）に続き `bne $a2,$v0` 等 — -1 を返す実関数の内部点）だが **未登録**（`register_functions.cpp` 0 件）→ `hasFunction=false` → missing-target。**既知候補**: `r004_candidates_static_pointer*.txt`（static_pointer/_review/素）検出済み・apply 未実施。branch_pc=0x135814 = `jalr $v0`（`part_001.cpp:94997`・間接呼び・元 wall 0x1d5754 `jalr $a0` と同パターン）。0x21b0 近傍登録済み: sub_00219FB0/A040/A3C0/A6C0（0x21a008-0x21a800）— 0x21b0c0 は別領域。
+  - **§11 結論の訂正（重要・r037 wallhunt 再解釈）**: §11 は wallhunt を「target-vblank clean 終端・壁の先 ~85,000 vblank 活性進行・stall/semaphore デッドロックなし」と記録 → **誤解釈**。証拠: r037 meta = `reason=target-vblank vblank=183800 pc=0x21b0c0 dma=54760 gif=54760 gs_write=0 vif_write=0`（r038 と同一凍結状態）・r037 tick_ring も vblank ~102000（loop 19920）から pc=0x21b0c0・dma/gif=54760 凍結・r037 vs r038 state-hash 100..184400 DETERMINISTIC（sched 含む全 field 一致 → r037 scheduler 状態も r038 と同一 = thread1 Dormant + sema4/9/10 デッドロック）。→ **wallhunt「clean 終端」の正体**: ゲームは 0x21b0c0（~102000）で凍結し、凍結状態で vblank が進行し target 150000（capture 183800）到達で target-vblank 発火（stall 検測 20 サンプル貯留より target が先発）。r038 は target 1000000（遠方）のため stall 検測が先発（253200）。**「~85,000 vblank 進行」は活性進行ではなく凍結経過**。「frame 描画継続」は凍結前（~102000）最終フレーム（DEMO PLAY）のことであり凍結後活性描画ではない。**訂正後結論**: graceful は 0x1e1a70 wall を「dormant/死亡」→「ra へ戻って継続」へ変換（1450 件・壁通過し活性実行 ~99834 まで）は有効だが、**壁直後（~101639）に新しい未登録 target 0x21b0c0 で再凍結**（sema4/9/10 デッドロック・同一クラス）。「本体2 検証完了」は「graceful は 0x1e1a70 通過（実測）・ただし壁の先に新しい停止点 0x21b0c0 があり ~102000 で再凍結」へ訂正。
+  - **画面証拠（frame.png・モルガナ側確認・Kilo 側 image input 非対応）**: **DEMO PLAY（アトラクトモードのデモ対戦）** — ジャギ（左）対 シン（右）・タイマー 71・両者体力全量・GUARD 表示・BOOST／AURA ゲージ・ステージ/キャラ/HUD 正常描画。→ ゲームはタイトルを経てデモプレイに入り、その最中に 0x21b0c0 で凍結。（以後の frame 確認は状態報告に明記すればモルガナ側で確認可 — Kilo 側 local read は image input 非対応・grok も結果なし。）
+  - **単点修正案（条件2 — 不実施・判断待ち）**: **案: 0x21b0c0 を dispatch/jump-in 候補として単点登録**（根拠: generated code 存在・既知 static_pointer 候補・`jalr $v0` 間接呼び到達）。登録すれば main 継続し makeDormant→デッドロック回避。留保: (a) 退行リスク（KI-20261204-25 教訓・ただし 0x21b0c0 は -1 返す実関数で 0x1e1a70 の jr $ra スタブと性質不同）(b) 先に further 未登録 target の可能性（whack-a-mole・登録後再 run で次停止点確認要）(c) sema4/9/10 デッドロック自体は本体1/3（未承認）領域 — 0x21b0c0 登録しても他 missing-target でデッドロック残る。検証経路（承認時）: jump-in 単点サイクル（1 件追加 → ninja 増分 → fullenv 採取 → 検証）。**境界: 0x1e1a70 静的再投入禁止・本体1/3 未承認・host ハーネス禁止・本次は run と観測のみ（条件1）— ここで判断待ちで停止。**
+
+### 13. 0x21b0c0 単点登録（jump-in 単点サイクル）— 承認 2026-12-06 00:22 UTC / 検証: 通過＋進行・新停止点 0x225210
+
+**承認（ユーザー 2026-12-06 00:22 UTC）**: 主線ツリー（scratch/vendor）で未登録 target 0x21b0c0 を jump-in 単点サイクル（`docs/ai/reference/r004-jump-in-gap-loop.md` 標準手順）で1件だけ登録し検証。**登録はこの1件のみ・連鎖登録しない**。0x1e1a70 は引き続き禁止。検証観点: state-hash が旧凍結点（~101639）まで r037/r038 と一致→以降は乖離（進行）が正しい姿 / 0x21b0c0 通過＋vblank 102000 以降へ進行（通過証跡）/ 次の停止点があれば pc・先頭ワード・呼び出し元を記録して停止（追加登録しない）/ 進行したら frame 確認。結果分岐: 0x21b0c0 と無関係な早期終了（r035/r036 型）は結論を出さず最大3回再 run / 検証通過なら記録＋判断待ち報告。
+
+**登録（単点サイクル・実施済み）**:
+- **分類**: 0x21b0c0 は未登録 target への遷移停止点（self-jump spin ではない）。実関数の内部地点（先頭ワード 0x2402ffff `addiu $v0,$zero,-0x1` ≠ `jr $ra`）/ `jalr $v0`（0x135814）経由到達。
+- **candidate**: r038 ログから harvest（`r004_harvest_run_targets.py` → 2 候補: 0x21b0c0 `REGISTER_BLOCK_ENTRY`・range 0x21B090-0x21B110・code_loc=True・scheduler_missing_target・hits=1 ＋ 0x1e1a70 `NOT_INSTRUCTION_BOUNDARY`）。**0x21b0c0 のみ**を恒久 candidate `tools/analysis/r004/candidates/r004_candidates_jumpin_21b0c0.txt` へ作成（**0x1e1a70 は登録禁止のため除外**）。
+- **pre-audit**: FAIL `NOT_REGISTERED 0x21b0c0`（期待どおり・kinds=BLOCK）。
+- **apply dry-run**: part_009 +2 edits / register +1 line / prototypes 0（他 part は SKIP「no instruction comment」）→ 0x21b0c0 のみ適用確認。
+- **apply**: `APPLIED: 2 generated edits, 1 register lines, 0 prototypes` → `register_functions.cpp[289838] = sub_0021B090_0x21b090; // 0x21b0c0`（関数 sub_0021B090 の内部 block entry・range 0x21B090-0x21B110・func_start=False＝jump-in 先）＋ part_009 `case 0x21b0c0u: goto label_21b0c0`（L93527）/ `label_21b0c0:`（L93594）。
+- **post-audit**: **PASS**（total_problems=0・not_in_register=0・case/label missing=0）。
+
+**検証 run（`main_apply21b0c0_verify_1`・wrapper `tools/analysis/r004/main_wall_progress_long_build_run.ps1` = ninja 増分ビルド→fullenv 採取 `PS2X_R013_TARGET_VBLANK=200000`・.104 local・graceful 構成維持）**:
+- 投入/完了: 2026-12-06 09:3x JST 投入（job pid 10076）/ 完了通知 exit:0 / 11分16秒。**build exit:0・exe 更新 56,802,816 bytes @ 2026-12-06 9:32:12**（登録前 18:55:50 / 56,801,792 から変化＝part_009+register 再コンパイル確認）。log `scratch/main_apply21b0c0_verify_1.log`・dump `scratch/r039_main_apply21b0c0_fullenv_1`。
+- **0x21b0c0 通過（登録成功）**: ログ内 `0x21b0c0` 参照 = **0 件**（missing-target 再発なし）。ゲームは旧凍結点（~vblank 100000）を通過。
+- **進行（条件3 達成）**: ゲームは 0x21b0c0（~100000）から **~vblank 170600 まで活性進行**（dma/gif 54760→**91719**（+36959）/ tick_ring 最終活性 vblank 134407 dma=73550 増加中→初 0x225210 sample vblank=170600 dma=91719）。graceful-return **12145 件**（0x1e1a70・r038 の 1450 より遙か多＝0x21b0c0 通過後に多数到達）。**旧凍結点より ~69,000 vblank 先へ進行** — 有意な前進。
+- **state-hash（r038 ベースライン）**: `python tools/analysis/r011_state_hash_compare.py scratch/main_wall_progress_long_1.log scratch/main_apply21b0c0_verify_1.log` → common **100..99900 一致** → **vblank=100000 で乖離**（ctx/parts_cpu/parts_ram/parts_sched/ram/sched 等・eeCycle 105800）verdict=NON_DETERMINISTIC。→ **乖離点 100000＝r038 の 0x21b0c0 凍結点**（graceful 98404-99994 の直後。tick_ring の初凍結 101639 は 120-tick サンプル遅れ・state-hash 100-vblank 分解能が ~100000 を捕捉）。r039 は 0x21b0c0 を通過して進行 / r038 は凍結 → 乖離＝**進行乖離（正しい姿）・退行ではない**。
+- **新しい停止点 = 0x225210（~vblank 170600）・記録のみ・追加登録しない（条件）**:
+  - `[EeScheduler:missing-target] thread=1 entry=0x100008 pc=0x225210 branch_pc=0x280f30 ra=0x280f38 sp=0x1fefe90 gp=0x304070`。
+  - **先頭ワード = 0xac800084（`sw $zero, 0x84($a0)`）**（generated code `part_010.cpp:2179` 存在＝再コンパイル済みだが **未登録** → hasFunction=false）。`jr $ra` スタブでない → graceful 非適用 → makeDormant。
+  - **scheduler.txt（r039）**: running_thread=0・ready_queues=none・thread1（game・prio0/1）status=5（Dormant）pc=0x225210・thread2/3/4 status=2（Waiting）sema4/9/10 各 count=0 waiters=1 → **sema4/9/10 デッドロック**（0x21b0c0／元 wall と同一クラス）。
+  - 呼び出し元 branch_pc=0x280f30・ra=0x280f38。**0x21b0c0 と同一クラス（jump-in gap・実関数の未登録内部地点 → makeDormant → sema デッドロック）**。追加登録は行わない（条件）— 判断待ち。
+- **終端**: `reason=target-vblank vblank=206200 elapsed_s=580.143` + `Game thread returned. PC=0x225210 RA=0x280f38` + `[run] exiting loop`。**ただし実態は 0x225210（~170600）で凍結**し、凍結状態で vblank が target 200000（capture 206200）まで進行して target-vblank 発火 — wallhunt §11 訂正と同じ pattern（target-vblank が凍結を.mask）。tick_ring 終端も pc=0x225210・dma=91719 凍結。
+- **heap**: 健全（heapEnd=0x1fcb180・allocFailCount=0・guardHits=0・guard=off・callbackTop=0x1fd4000・minGap=0x10e80）。
+- **frame.png**（r039・640x478・gs-read-local:display1・保存成功）: 凍結（~170600）時の最終フレーム。**Kilo 側 local read は image input 非対応・grok 結果なし → モルガナ側確認要**（状態報告に明記済み。デモ対戦画面または新画面と予想 — 確認待ち）。
+
+**結論（検証成功・判断待ち）**:
+- **0x21b0c0 単点登録の検証は通過**: 登録後 0x21b0c0 missing-target 消滅（参照0）/ ゲームは旧凍結点（~100000）を通過し ~170600 まで活性進行（dma +36959・graceful 12145）/ state-hash は 100..99900 一致→100000 乖離（進行乖離・正しい姿）/ 退行なし（さらに進行・heap 健全）。
+- **ただし壁の先に新しい停止点 0x225210**（未登録・`sw $zero,0x84($a0)`・part_010:2179・branch_pc=0x280f30・→ sema4/9/10 デッドロック）— 0x21b0c0 と同一クラス（jump-in gap）。条件どおり記録のみ・追加登録なし。
+- **判断待ち項目**: (a) 0x225210 の単点登録を継続するか（whack-a-mole 継続・ただしさらに同クラス候補が控える可能性）。(b) sema4/9/10 デッドロック機構自体（本体1/3・未承認領域 — 解消しない限り他の missing-target でもデッドロックが再発）。(c) 一旦ここで止めるか（0x21b0c0 による前進は確認済み・次は判断待ち）。**0x21b0c0 のみ承認済み・連鎖登録しない— ここで判断待ちで停止。**
+
+## Verification
+
+- r032 案A/案B build+run（2026-12-05・経過 6分14秒）: `background_build.ps1 start main_wall_diag_1`（内部 = `tools/analysis/r004/main_wall_diag_build_run.ps1` → ninja 増分ビルド exit 0 → `PS2X_WALL_DIAG=1` → `tools/analysis/r004/main_run_capture_fullenv.ps1 -DumpDir scratch/r032_wall_diag`）→ exit:0・exe 17:37:56 更新（56,801,792 bytes）・dump 10 ファイル @17:43:50・ログ末尾 `[run] exiting loop`（完了判定は終了コード＋ログ末尾＋成果物日時で確認）。
+- 非退行検証: `python tools/analysis/r011_state_hash_compare.py scratch/main_wall_gpu_fullenv_1_run.log scratch/main_wall_diag_1.log` → common vblank 100..191500（1915）`DETERMINISTIC` `fields_first_diff={}` → 診断 log 追加が guest 状態に影響なし・r031 との逸脱なし。
+
+## 完了時 Memory Bank 操作
+
+- [ ] `current-task.tsv` の参照行を削除
+- [ ] 解決した `known-issues/` ファイルを `known-issues/archive/` へ `mv`（該当する場合）
+- [ ] `backlog.md` の完了項目を削除（該当する場合）

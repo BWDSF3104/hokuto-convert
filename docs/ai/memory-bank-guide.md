@@ -66,6 +66,8 @@ docs/ai/ は git 追跡対象。変更履歴は git commit に委ね、docs/ai/ 
 | 長時間ジョブ投入は detached launcher でターン手放し（その12） | `docs/ai/decisions/2026-12-03-background-process-start-detached-launch.md` |
 | AGENTS.md の task/blocker 状態列挙を恒久定数・ポインタ運用へ是正（その14） | `docs/ai/decisions/2026-12-03-agents-state-enumeration-correction.md` |
 | AGENTS.md 構造再設計（その17・その16を吸収） | `docs/ai/decisions/2026-12-03-agents-structure-redesign.md` |
+| 主線採取スクリプト GPU GS 化: tmp/ 前提の訂正（削除でありアーカイブではない・移動先なし）＋正典スクリプトが tmp/ にのみ存在するリスク（tools/ 移転の要否は判断待ち） | `docs/ai/decisions/2026-12-05-main-capture-gpu-switch-tmp-premise-correction.md` |
+| 主線採取スクリプト tools/ 移転（正典の所在移行・9 スクリプト・tmp/ 残置・AGENTS.md 101 行不整合報告） | `docs/ai/decisions/2026-12-05-main-capture-scripts-migrate-to-tools.md` |
 
 ## タスク管理の呼び出し（正典）
 
