@@ -492,6 +492,7 @@ r070/r071 証拠（scheduler.txt／gp_watch／tick_ring／stack）との照合:
 - **実施**: stall_ro_a2/b2（旧 exe・開始 ~2分）を `stop`（exe ファイルロック回避・runner 残存なし確認・回収 wake-up キャンセル）→ **stall_build_1**（unified-buildonly・単一・共有 buildDir・state=building 確認 19:09）を `background_build_remote.ps1 -Detached`（background_build.ps1 start で包み turn 非保持・watcher 通知付き）で投入。
 - **保険**: wake-up 19:59 JST（wku_24ffabbf5001uiyZBqfAxT2ez5）— ビルド完了実確認（status＋build.log 末尾＋exe 更新日時）→ 完了済みなら runner-only 2並行 **stall_ro_a3/b3**（unified-runner-only・90分・target 600000・計装exe）投入＋回収 wake-up。bg-build-notify が先に来れば冗長（二重処理しない）。
 - **順序ルール（恒久）**: 必要時のビルドは単一・逐次のみ（並行禁止）。buildonly ジョブと runner-only run の重複投入禁止（exe ロック）。build → 完了確認 → runner-only 並行 の順を崩さない。
+- **ビルド完了・run 再投入（2026-12-07 19:4x）**: stall_build_1 完了実確認（state=done・buildExit=0・19:45:29・**exe 19:45 更新 58,836,992 bytes**・LNK4088 /FORCE 警告は既有構成）。旧 exe 回収 wake-up はキャンセル。**stall_ro_a3/b3**（unified-runner-only・2並行・90分・target 600000・計装exe）投入 → 両方 **state=running** 確認（19:46・runner 初期化済み）。回収 wake-up 100分（計装データ: [sched-counters]/[ready-orphan]/[sema-deadlock]＋dump scheduler.txt）。
 
 ## r080/r081 wall 探索結果（2026-12-07 18:5x・local）
 
