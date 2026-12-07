@@ -100,6 +100,9 @@
 - **exclusive**: 自動 run には不含（ディスプレイを乗っ取るため）。既存 DLL 機序（`exclusive_fullscreen=1` option 付与）の結線は済・手動／対話検証推奨。
 - **視覚レイアウト（pillarbox 帯）**: sizing はログ（child-rect）で確認。frame.png は guest フレームバッファ キャプチャ（window レイアウトを含まない）— 帯の見た目は対話／window screenshot での確認要。
 
-## 残課題: ランチャー UI（未構築）
+## ランチャー v1（構築済み）と GUI 実機描画確認（未成就）（2026-12-07）
 
-確定した「実装形」= ゲーム起動前のランチャー設定。ランチャー UI（ネイティブ C++ 小型 UI: 解像度動的一般＋window モード＋[展望2] 内部スケール＋[展望3] マッピング＋`launcher.ini`＋env 組立＋起動）は**未構築**。ユーザー判断待ち: 今構築（展望1 の仕上げ・展望1/2/3 共通基盤）vs 展望3（マッピング）とまとめて後段。当面は表示設定を env（正典ランナー `-DisplayMode` 等）でのみ変更可能 — 開発期の入口。
+- **ランチャー v1 構築済み**: `src/launcher/`（TU 分離: `main.cpp` = raylib+rlImGui UI のみ／`launcher_win32.cpp`+`.h` = Win32 のみ・raylib と windows.h 同包を回避）＋ CMake `hokuto_launcher` ターゲット（＋`/FORCE:MULTIPLE`）。UI = 解像度動的一般＋window モード＋FPS Limit（既定 60）＋VSync（既定オフ）＋Launch/Save＋`launcher.ini`。CLI `--selftest`／`--launch` 検証済み（解像度 157 件動的一般・env 組立正確）。コミット `dfaf51c`（**未 push**）。
+- **GUI 実機描画確認（スクリーンキャプチャ）＝未成就**: GLFW30 window（title "Hokuto Launcher"）は存在し `IsWindowVisible` は true だがサイズ 293x226（`InitWindow(560,380)` より小さい・原因未識別）。キャプチャした画面領域は繰り返し**無関係な画面内容**を表示: 初回は以前キャプチャ run の孤児化 launcher コンソール（凍結コンソール文本）、孤児 `hokuto_launcher`（PID 10488/15408）停止後は Kilo ステータス window（tok/s 表示）。`SetForegroundWindow` で GLFW window を手前へ出せず（foreground lock）、ImGui UI の視覚確認は未成就。
+- **間接証拠（部分）**: GLFW window 存在＋表示／exe 新しさ（`hokuto_launcher.exe` 12:08:31 > `main.cpp` 12:07:01）／`--selftest` CLI 動作。ImGui ウィジェットの直接視覚確認は**欠落**。
+- **状態**: GUI 実機描画＝キャプチャによる確認**未成就**（画面／foreground 制約でブロック）。**push しない**。ユーザー指示待ち。
