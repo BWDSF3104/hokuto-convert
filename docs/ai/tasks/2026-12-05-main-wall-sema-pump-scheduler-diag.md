@@ -361,6 +361,29 @@ r070/r071 証拠（scheduler.txt／gp_watch／tick_ring／stack）との照合:
 - **(c) guest-cycle 順序付け（#423）＝該当**: stall 点が run 毎に可変（12445→81198→288256→324642）＝stall trigger timing が host-timing／thread interleaving 依存。#423 系（全 sleep 時 host wall-clock が順序を決める）と整合。state-hash DETERMINISTIC（初期 vblank）と stall 点非決定は別層。
 - **(d) 改修判断材料（実装しない・判断待ち）**: PR #137 N=1 fiber scheduler＝工数大／リスク高（yield-resumption hazard 前例 SDBZ black-screen・未マージ draft）→ 現時点非推奨。#441 patch＝工数小だが本 issue 非該当。Fixer backport＝工数大・selective fix（DI/EI preempt・masked interrupt pending・DMAC 完了割込）のみ有効。**自前 targeted 改修（A chunk 内 preemption＝starve／B 全待ち状態の interrupt 配送＝hard deadlock）を先推奨**。適用はユーザー判断待ち。
 
+## 改修詳細設計（B）（A）（2026-12-07 05:0x・設計のみ・実装なし）
+
+### (B) 主改修: 全待ち状態の interrupt/event 配送＋DMA/GS pump model 修正
+
+**no-ready 経路の解析（完了）**: run() は ready 空／current=0 で `waitForEvent()`（EeScheduler.cpp:2883）に入る。waitForEvent は (i) events/stop ありなら即 return、(ii) deterministic mode: deadlines＋EE timer deadline の最小まで guest cycle を advance（accountCycles）し checkpointPending、(iii) non-deterministic: hostDeadline wait_until→timeout 時 deadline まで advance。**no-ready でも guest cycle は次 deadline まで進む**。だが **deadline/timer/event が一切無い場合（2894 の indefinite wait）は永久停止**。r071 の全待ち（ready none・全 sema count=0）は signaller を wake する deadline/event が無いため indefinite wait に到達した変異。
+**失われる割込源**: DMA/GS 完了割込は **running thread の polling（producer が dma/gif を読む）に紐付き、独立 deadline/event としてスケジュールされない**。ゆえに全待ち状態（running 無し）では DMA/GS 完了が処理されず、完了待ち waiter が wake されない。EE timer/VBlank は deadline 配送されるが handler が signaller を wake せず（signaller も blocked）連鎖しない。
+**配送設計**: DMA/GS 完了を **guest-cycle deadline/event として scheduleEvent**（完了予定 cycle）。no-ready waitForEvent は該 deadline まで advance→割込 dispatch→完了 waiter を wake。トリガ＝next deadline（timer/deadline/DMA 完了の最小）。wakeup 後 scheduling＝割込 dispatch で makeReady（rescheduleRequested）→通常 priority dispatch（strictly-higher preempt）。
+**pump model 修正**: producer（DMA/GS 完了待ち spin）／consumer（pump_sema 待ち）相互待ちの解消は、**DMA/GS 完了通知を pump sema／完了割込として独立配送**し、consumer が完了を待って block しない形にする（完了時に pump を signal／完了割込で wake）。semaphore 扱いは標準のまま変更なし；変えるのは完了通知の配送経路。
+**決定論への影響**: DMA 完了タイミングが guest polling 依存→deadline 依存に変わり同一 vblank の guest 順序が変わる可能性。許容範囲: state-hash が baseline と DETERMINISTIC なら問題なし；逸脱時は vblank 同期の順序依存を確認し、不可なら完了割込 dispatch 点を vblank 境界に揃える。検証: 修正前後 state-hash compare（初期 vblank・同一 target）＋複数 run 再現性。
+**検証方法**: 修正後 no-limit 400000/600000 を ≥5 run、stall 再現率・到達 vblank・全待ち変異の消滅を確認；state-hash compare で baseline 同一性確認。「直った」判定＝全待ち変異ゼロ＋stall 再現率低下＋state-hash DETERMINISTIC 維持。
+
+### (A) 従改修: chunk 内 preemption
+
+**checkpoint 配置**: 現行は dispatch-chunk 境界（run():840 checkpointDue(kGuestDispatchCycles)）のみ。chunk 内に (i) guest loop 後方分岐（back-edge）、(ii) MMIO read/write、(iii) syscall 境界へ周期 checkpoint を追加。
+**頻度**: event-driven（back-edge/MMIO/syscall 毎）推奨。固定 timer より性能影響小・spin loop（back-edge 反復）で効く。根拠: 現行 chunk size と spin の back-edge 間隔の試算；計測で調整。
+**preempt 条件**: **strictly-higher priority の ready のみ**即時 preempt（等優先度は slice expiry の時のみ・#441 教訓）。prio4 ready が prio0 running を preempt でき starve 解消、等優先度 thrash 回避。
+**決定論への影響と検証**: preempt で実行順序が変わる可能性→state-hash compare（初期 vblank）で baseline 同一性確認；複数 run 再現性確認。starve 解消は stall 再現率・到達 vblank で確認。
+
+### 共通（何を変更／どこを／なぜ直る／リスク／検証）
+
+- **(B)**: 変更＝DMA/GS 完了の deadline/event スケジュール＋no-ready 配送＋pump 完了通知。場所＝EeScheduler.cpp（waitForEvent/scheduleEvent）＋DMA/GS 完了通知箇所。なぜ直るか＝全待ちでも完了割込が配送され waiter が wake するため。リスク＝完了タイミング変化による決定論影響。検証＝上記。
+- **(A)**: 変更＝chunk 内 checkpoint＋strictly-higher preempt。場所＝EeScheduler.cpp run() guest 実行ループ／checkpointDue。なぜ直るか＝spin 中にも高 prio ready が preempt されるため。リスク＝preempt 増加の性能低下・順序変化。検証＝上記。
+
 ## Verification
 
 - r032 案A/案B build+run（2026-12-05・経過 6分14秒）: `background_build.ps1 start main_wall_diag_1`（内部 = `tools/analysis/r004/main_wall_diag_build_run.ps1` → ninja 増分ビルド exit 0 → `PS2X_WALL_DIAG=1` → `tools/analysis/r004/main_run_capture_fullenv.ps1 -DumpDir scratch/r032_wall_diag`）→ exit:0・exe 17:37:56 更新（56,801,792 bytes）・dump 10 ファイル @17:43:50・ログ末尾 `[run] exiting loop`（完了判定は終了コード＋ログ末尾＋成果物日時で確認）。
