@@ -1,6 +1,6 @@
 # 3本-tree統合 scratch/vendor_unified（メイン線＋入力線の両再現ゲート）
 
-**Status**: 完了（2026-12-07・ゲート承認済み・repo 着地済み）。宣言: repo 正典ソーススナップショット = vendor/unified/PS2Recomp（commit 6be68ff）・build/edit 作業ツリー = scratch/vendor_unified/PS2Recomp。旧ツリー削除済み。残るは観察レベルの未確認項目（0x1e1f10/f20 の graceful 停止理由・window close と HID churn の関連）で blocker ではない。クローズ（完了時 Memory Bank 操作）はユーザー指示待ち。
+**Status**: 完了
 **Date**: 2026-12-06
 **Next Action**: repo 着地完了（2026-12-07・commit 6be68ff・third_party バイト同一検証済み 378/378・検証 313 ファイル staged・build 健全性 OK・pointer check OK）。AGENTS.md 宣言更新済み。ユーザーの次の指示待ち（クローズ判断・観察項目の追及はいずれもユーザー判断）。
 
@@ -446,6 +446,11 @@
 6. 文書更新: AGENTS.md「現行ソースツリー」宣言（repo 正典スナップショット = vendor/unified・作業ツリー = scratch/vendor_unified・同期方向 scratch→vendor）・本節・current-task.tsv。
 
 **留意:** repo 単体では runner ビルド不可（生成物 + third_party 非同梱・旧ツリーと同じ situation）。fresh clone 時は scratch ツリーからの再生成または ISO からの再生成が必要。
+
+### 2026-12-07 クローズ時検証（旧ディレクトリ参照スキャン・フォントコミット）
+
+- 旧ディレクトリ参照スキャン（`vendor/crash`・`vendor/fps`・`vendor_fps`・`vendor_main_f`・`scratch/vendor`（`_` 除く））: tools/・runner_config/・runner_sources/・.kilo/・docs/ai/reference・docs/ai/rules・AGENTS.md・README.md（622 ファイル）で **live な実運用参照なし**。残存ヒットはすべて: (a) 歴史記録（backlog ledger・task file・decisions・memory-bank-guide 索引）、(b) `tools/analysis/r004/candidates/*.txt`・`runner_config/harvest/*.txt` の write-only provenance ヘッダ（`gen=` 行は出力専用メタデータで読み戻し消費なし）、(c) 廃止済み diff ツール（`register_table_diff_main_to_fps.py` 等 — 旧 main-vs-fps 差分が目的のツール）と `main_body2_verify_build_run.ps1` のコメント（実呼び出しは相対ツール経路で機能影響なし）。
+- フォント: `ps2xStudio/external/Font/Font_1.ttf`（874,708 B）+ `Font_2.ttf`（335,068 B）≈ 1.18MB を small と判断し force-add コミット（root `external/` ignore ルールはゲームデータ除外の目的どおり維持）。
 
 ## 完了時 Memory Bank 操作
 
