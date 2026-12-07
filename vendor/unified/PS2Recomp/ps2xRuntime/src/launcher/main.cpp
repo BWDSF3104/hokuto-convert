@@ -4,22 +4,22 @@
 // frame-rate limit (default = original 60), VSync (default = off). Persists to
 // launcher.ini, assembles the runner environment, and launches ps2EntryRunner.exe.
 //
-// This translation unit is the raylib+imgui UI only. All Win32 APIs (display
-// enumeration, ini path, env assembly, process launch) live in launcher_win32.cpp
-// so that raylib.h and <windows.h> are never included together (they collide).
+// Native Win32 dialog UI (replaces the earlier raylib+imgui version, which looked
+// like a debug overlay). All Win32 APIs (display enumeration, ini path, env
+// assembly, process launch) live in launcher_win32.cpp; this TU builds the native
+// dialog window + standard controls and runs the message loop.
 //
 // CLI modes (for automated verification without GUI interaction):
 //   --selftest : enumerate resolutions + print the assembled env, then exit.
 //   --launch   : load launcher.ini, launch the game, then exit.
-// (no args)    : interactive GUI.
+// (no args)    : interactive native dialog.
 //
 // English-only source comments (MSVC C4819 codepage avoidance / portability).
 
 #include "launcher_win32.h"
 
-#include "raylib.h"
-#include "rlImGui.h"
-#include "imgui.h"
+#include <windows.h>
+#include <commctrl.h>
 
 #include <cstdio>
 #include <cstdlib>
@@ -31,6 +31,16 @@ using namespace hokuto_launcher;
 
 namespace
 {
+
+static std::wstring ToWide(const std::string &s)
+{
+    if (s.empty())
+        return std::wstring();
+    int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), nullptr, 0);
+    std::wstring w((size_t)n, L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), &w[0], n);
+    return w;
+}
 
 // ---------------------------------------------------------------------------
 // Settings + launcher.ini (flat key=value, '#' comments). Path from IniPath().
@@ -112,110 +122,199 @@ static int RunLaunch(const Settings &s)
 }
 
 // ---------------------------------------------------------------------------
-// Interactive GUI.
+// Native Win32 dialog UI.
 // ---------------------------------------------------------------------------
-static void RunGui(Settings &s)
+static const wchar_t *kWndClass = L"HokutoLauncherWnd";
+static const int kIdResCombo = 1001;
+static const int kIdModeCombo = 1002;
+static const int kIdFpsEdit = 1003;
+static const int kIdVSyncCheck = 1004;
+static const int kIdLaunchBtn = 1005;
+static const int kIdSaveBtn = 1006;
+static const int kIdResLabel = 1007;
+static const int kIdModeLabel = 1008;
+static const int kIdFpsLabel = 1009;
+
+struct GuiState
 {
-    const std::vector<Resolution> resolutions = EnumerateResolutions();
-    SetConfigFlags(FLAG_WINDOW_RESIZABLE);
-    InitWindow(560, 380, "Hokuto Launcher");
-    rlImGuiSetup(true);
+    Settings settings;
+    std::vector<Resolution> resolutions;
+    HWND resCombo = nullptr;
+    HWND modeCombo = nullptr;
+    HWND fpsEdit = nullptr;
+    HWND vsyncCheck = nullptr;
+    bool launched = false;
+};
 
-    bool dirty = false;
-    bool doLaunch = false;
-    std::string launchErr;
-
-    while (!WindowShouldClose())
+static void PopulateResCombo(GuiState *g)
+{
+    SendMessageW(g->resCombo, CB_ADDSTRING, 0, (LPARAM)L"Native / default (640x448)");
+    for (size_t i = 0; i < g->resolutions.size(); ++i)
     {
-        BeginDrawing();
-        ClearBackground(Color{24, 24, 28, 255});
-        rlImGuiBegin();
-        ImGui::SetNextWindowPos(ImVec2(12, 12));
-        ImGui::Begin("Display & Performance");
+        std::wstring w = ToWide(FormatResolution(g->resolutions[i]));
+        SendMessageW(g->resCombo, CB_ADDSTRING, 0, (LPARAM)w.c_str());
+    }
+    int sel = (g->settings.resIndex >= 0 && g->settings.resIndex < static_cast<int>(g->resolutions.size()))
+                  ? (g->settings.resIndex + 1)
+                  : 0;
+    SendMessageW(g->resCombo, CB_SETCURSEL, (WPARAM)sel, 0);
+}
 
-        // Resolution (dynamic list + native/default option).
-        const bool resOpen = ImGui::BeginCombo("Resolution",
-            (s.resIndex >= 0 && s.resIndex < static_cast<int>(resolutions.size()))
-                ? FormatResolution(resolutions[s.resIndex]).c_str()
-                : "Native / default (640x448)");
-        if (resOpen)
+static void PopulateModeCombo(GuiState *g)
+{
+    SendMessageW(g->modeCombo, CB_ADDSTRING, 0, (LPARAM)L"windowed");
+    SendMessageW(g->modeCombo, CB_ADDSTRING, 0, (LPARAM)L"borderless");
+    SendMessageW(g->modeCombo, CB_ADDSTRING, 0, (LPARAM)L"exclusive");
+    int sel = 0;
+    if (g->settings.mode == "borderless") sel = 1;
+    else if (g->settings.mode == "exclusive") sel = 2;
+    SendMessageW(g->modeCombo, CB_SETCURSEL, (WPARAM)sel, 0);
+}
+
+static void ReadControls(GuiState *g)
+{
+    const int resSel = (int)SendMessageW(g->resCombo, CB_GETCURSEL, 0, 0);
+    g->settings.resIndex = (resSel <= 0) ? -1 : (resSel - 1);
+    const int modeSel = (int)SendMessageW(g->modeCombo, CB_GETCURSEL, 0, 0);
+    g->settings.mode = (modeSel == 1) ? "borderless" : (modeSel == 2) ? "exclusive" : "windowed";
+    wchar_t buf[32] = L"";
+    GetWindowTextW(g->fpsEdit, buf, 32);
+    g->settings.fpsLimit = _wtoi(buf);
+    if (g->settings.fpsLimit < 1) g->settings.fpsLimit = 1;
+    g->settings.vsync = (SendMessageW(g->vsyncCheck, BM_GETCHECK, 0, 0) == BST_CHECKED);
+}
+
+static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
+{
+    GuiState *g = reinterpret_cast<GuiState *>(GetWindowLongPtr(hwnd, GWLP_USERDATA));
+    switch (msg)
+    {
+    case WM_CREATE:
+    {
+        CREATESTRUCT *cs = reinterpret_cast<CREATESTRUCT *>(lParam);
+        g = reinterpret_cast<GuiState *>(cs->lpCreateParams);
+        SetWindowLongPtr(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(g));
+
+        HFONT font = (HFONT)GetStockObject(DEFAULT_GUI_FONT);
+        auto mk = [&](const wchar_t *text, int id, int x, int y, int w, int h, int style)
         {
-            if (ImGui::Selectable("Native / default (640x448)", s.resIndex == -1))
-            { s.resIndex = -1; dirty = true; }
-            for (int i = 0; i < static_cast<int>(resolutions.size()); ++i)
-            {
-                if (ImGui::Selectable(FormatResolution(resolutions[i]).c_str(), s.resIndex == i))
-                { s.resIndex = i; dirty = true; }
-            }
-            ImGui::EndCombo();
+            HWND c = CreateWindowExW(0, text ? L"STATIC" : L"STATIC", text, WS_CHILD | WS_VISIBLE | style,
+                                     x, y, w, h, hwnd, (HMENU)(INT_PTR)id, GetModuleHandle(nullptr), nullptr);
+            if (font) SendMessageW(c, WM_SETFONT, (WPARAM)font, TRUE);
+            return c;
+        };
+        mk(L"Resolution:", kIdResLabel, 12, 16, 90, 20, SS_LEFT);
+        g->resCombo = CreateWindowExW(WS_EX_CLIENTEDGE, L"COMBOBOX", L"",
+                                      WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST,
+                                      110, 12, 220, 300, hwnd, (HMENU)kIdResCombo, GetModuleHandle(nullptr), nullptr);
+        if (font) SendMessageW(g->resCombo, WM_SETFONT, (WPARAM)font, TRUE);
+
+        mk(L"Window Mode:", kIdModeLabel, 12, 52, 90, 20, SS_LEFT);
+        g->modeCombo = CreateWindowExW(WS_EX_CLIENTEDGE, L"COMBOBOX", L"",
+                                       WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST,
+                                       110, 48, 160, 200, hwnd, (HMENU)kIdModeCombo, GetModuleHandle(nullptr), nullptr);
+        if (font) SendMessageW(g->modeCombo, WM_SETFONT, (WPARAM)font, TRUE);
+
+        mk(L"FPS Limit:", kIdFpsLabel, 12, 88, 90, 20, SS_LEFT);
+        g->fpsEdit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
+                                     WS_CHILD | WS_VISIBLE | ES_NUMBER,
+                                     110, 84, 80, 24, hwnd, (HMENU)kIdFpsEdit, GetModuleHandle(nullptr), nullptr);
+        if (font) SendMessageW(g->fpsEdit, WM_SETFONT, (WPARAM)font, TRUE);
+
+        g->vsyncCheck = CreateWindowExW(0, L"BUTTON", L"VSync",
+                                        WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
+                                        110, 116, 120, 22, hwnd, (HMENU)kIdVSyncCheck, GetModuleHandle(nullptr), nullptr);
+        if (font) SendMessageW(g->vsyncCheck, WM_SETFONT, (WPARAM)font, TRUE);
+
+        CreateWindowExW(0, L"BUTTON", L"Launch Game", WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON,
+                        110, 150, 120, 30, hwnd, (HMENU)kIdLaunchBtn, GetModuleHandle(nullptr), nullptr);
+        CreateWindowExW(0, L"BUTTON", L"Save", WS_CHILD | WS_VISIBLE,
+                        240, 150, 80, 30, hwnd, (HMENU)kIdSaveBtn, GetModuleHandle(nullptr), nullptr);
+
+        PopulateResCombo(g);
+        PopulateModeCombo(g);
+        wchar_t fps[16];
+        swprintf(fps, 16, L"%d", g->settings.fpsLimit);
+        SetWindowTextW(g->fpsEdit, fps);
+        SendMessageW(g->vsyncCheck, BM_SETCHECK, g->settings.vsync ? BST_CHECKED : BST_UNCHECKED, 0);
+        return 0;
+    }
+    case WM_COMMAND:
+    {
+        const int id = LOWORD(wParam);
+        if (id == kIdSaveBtn)
+        {
+            ReadControls(g);
+            SaveIni(g->settings);
+            return 0;
         }
-
-        // Window mode.
-        const char *modes[] = {"windowed", "borderless", "exclusive"};
-        int modeIdx = 0;
-        for (int i = 0; i < 3; ++i) if (s.mode == modes[i]) modeIdx = i;
-        if (ImGui::BeginCombo("Window Mode", modes[modeIdx]))
+        if (id == kIdLaunchBtn)
         {
-            for (int i = 0; i < 3; ++i)
-            {
-                if (ImGui::Selectable(modes[i], modeIdx == i)) { s.mode = modes[i]; dirty = true; }
-            }
-            ImGui::EndCombo();
-        }
-        if (s.mode == "borderless")
-            ImGui::TextDisabled("borderless covers the desktop; resolution list applies to windowed.");
-
-        // Frame-rate limit (default original 60).
-        dirty |= ImGui::InputInt("FPS Limit", &s.fpsLimit, 1, 10);
-        if (s.fpsLimit < 1) s.fpsLimit = 1;
-        ImGui::TextDisabled("default = original (60 FPS)");
-
-        // VSync (default off).
-        dirty |= ImGui::Checkbox("VSync", &s.vsync);
-        ImGui::TextDisabled("default = off");
-
-        ImGui::Spacing();
-        if (ImGui::Button("Launch Game", ImVec2(160, 32)))
-            doLaunch = true;
-        ImGui::SameLine();
-        if (ImGui::Button("Save", ImVec2(80, 32)))
-        { SaveIni(s); }
-        ImGui::End();
-
-        if (!launchErr.empty())
-        {
-            ImGui::SetNextWindowPos(ImVec2(12, 300));
-            ImGui::Begin("##err", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize);
-            ImGui::TextColored(ImVec4(1, 0.4f, 0.4f, 1), "%s", launchErr.c_str());
-            ImGui::End();
-        }
-        rlImGuiEnd();
-        EndDrawing();
-
-        if (doLaunch)
-        {
-            doLaunch = false;
-            SaveIni(s);
+            ReadControls(g);
+            SaveIni(g->settings);
             const std::vector<Resolution> rr = EnumerateResolutions();
-            ApplyEnv(s, rr);
+            ApplyEnv(g->settings, rr);
             std::string err;
-            if (LaunchGame(s, err))
+            if (LaunchGame(g->settings, err))
             {
-                launchErr.clear();
-                // Game launched; close the launcher.
-                break;
+                g->launched = true;
+                DestroyWindow(hwnd);
             }
             else
             {
-                launchErr = err;
+                MessageBoxW(hwnd, L"Launch failed. Check runner path / ELF.", L"Hokuto Launcher", MB_OK | MB_ICONERROR);
             }
+            return 0;
         }
+        return 0;
     }
+    case WM_DESTROY:
+        PostQuitMessage(g && g->launched ? 0 : 0);
+        return 0;
+    }
+    return DefWindowProc(hwnd, msg, wParam, lParam);
+}
 
-    if (dirty)
-        SaveIni(s);
-    rlImGuiShutdown();
-    CloseWindow();
+static int RunGui(Settings &s)
+{
+    INITCOMMONCONTROLSEX icc{ sizeof(icc), ICC_STANDARD_CLASSES };
+    InitCommonControlsEx(&icc);
+
+    WNDCLASSEXW wc{ sizeof(wc) };
+    wc.style = CS_HREDRAW | CS_VREDRAW;
+    wc.lpfnWndProc = WndProc;
+    wc.hInstance = GetModuleHandle(nullptr);
+    wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
+    wc.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1);
+    wc.lpszClassName = kWndClass;
+    RegisterClassExW(&wc);
+
+    GuiState g;
+    g.settings = s;
+    g.resolutions = EnumerateResolutions();
+
+    HWND hwnd = CreateWindowExW(0, kWndClass, L"Hokuto Launcher",
+                                WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU,
+                                CW_USEDEFAULT, CW_USEDEFAULT, 360, 240,
+                                nullptr, nullptr, GetModuleHandle(nullptr), &g);
+    if (!hwnd)
+        return 1;
+
+    // Fit client area to 360x240.
+    RECT rc{ 0, 0, 360, 240 };
+    AdjustWindowRectEx(&rc, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU, FALSE, 0);
+    SetWindowPos(hwnd, nullptr, 0, 0, rc.right - rc.left, rc.bottom - rc.top, SWP_NOMOVE | SWP_NOZORDER);
+
+    ShowWindow(hwnd, SW_SHOW);
+    UpdateWindow(hwnd);
+
+    MSG msg;
+    while (GetMessage(&msg, nullptr, 0, 0) > 0)
+    {
+        TranslateMessage(&msg);
+        DispatchMessage(&msg);
+    }
+    return (int)msg.wParam;
 }
 
 } // namespace
@@ -234,6 +333,5 @@ int main(int argc, char **argv)
             return RunLaunch(s);
     }
 
-    RunGui(s);
-    return 0;
+    return RunGui(s);
 }

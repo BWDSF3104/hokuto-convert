@@ -567,21 +567,18 @@ if(PS2X_ENABLE_DEBUG_UI AND NOT PS2X_IS_VITA AND NOT PS2X_IS_ANDROID)
 endif()
 
 # Hokuto launcher (Outlook 1/2/3 common foundation): pre-game settings UI.
-# Windows-only native raylib+imgui app. Assembles the runner env (display resolution/
-# mode, frame-rate limit default 60, VSync default off, pcsx2gs backend paths) and
-# launches ps2EntryRunner.exe. CLI: --selftest / --launch (automated verification).
-# Console subsystem kept for v1 (selftest/launch logs visible); WIN32_EXECUTABLE is a polish step.
+# Windows-only NATIVE Win32 dialog app (replaces the earlier raylib+imgui version).
+# Assembles the runner env (display resolution/mode, frame-rate limit default 60,
+# VSync default off, pcsx2gs backend paths) and launches ps2EntryRunner.exe.
+# CLI: --selftest / --launch (automated verification). Console subsystem kept for v1.
 if(WIN32 AND NOT PS2X_IS_VITA AND NOT PS2X_IS_ANDROID)
     add_executable(hokuto_launcher
         src/launcher/main.cpp
         src/launcher/launcher_win32.cpp
     )
-    target_link_libraries(hokuto_launcher PRIVATE rlImGui imgui user32)
+    target_link_libraries(hokuto_launcher PRIVATE user32 comctl32)
     if(MSVC)
         target_compile_options(hokuto_launcher PRIVATE /FS)
-        # Work around WinAPI vs raylib symbol clash for CloseWindow/ShowCursor
-        # (raylib.lib and user32.lib both define them); same as ps2EntryRunner.
-        target_link_options(hokuto_launcher PRIVATE /FORCE:MULTIPLE)
     endif()
 endif()
 
