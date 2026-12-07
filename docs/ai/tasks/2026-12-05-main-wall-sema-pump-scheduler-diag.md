@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-05
-**Next Action**: r088_stall_instr_2 分析済: 一時的ポーズ（vblank 30025・~0.3-0.5s）が自己回復 — 恒久 stall 系統ではない（sema 16582 は同一 vblank 内 lifecycle 完結・dump 後 30052-30053 に正常完了フロー・orphan_passes=0/orphan_invalid_prio=0/missing-target=0）→ KI-20261208-36 記録（検出器既定窓 0.26s が過敏感・ポーズ原因未特定・非 blocker）。r088_stall_instr_3 実行中（広い窓 -StallSamples 60 -StallSampleTicks 300 ≈ 2s・target 700000・wrapper r088_stall_run3・pid 5396）→ stall なら恒久/一時的判別（dump 後完了フロー停止か）して分析、700k 到達なら恒久 stall 非再現 3 連続として記録＋報告（受け入れ基準はユーザー実機プレイ）。stall 線収束後は GGPO 設計へ
+**Next Action**: r088_stall_instr_3 分析済: 恒久 stall 捕獲（vblank 457924・thread1 Running pc=0x293bd8 = sub_00293BA0 epilogue・spin/デッドロック疑い・完了フロー 457922 停止・現行 exe 初）だが dump 喪失（captureR013DumpFrame live GS read ハング＋game thread EDEADLK 例外＋zombie 34分 → KI-20261208-37・緩和実装: dump 順変更（capture 最後）＋watchdog quick_exit(93)・smoke 2種検証済み・exe 58,785,792 B @ 04:52:26）。r088_stall_instr_4 実行中（強化 exe・wide window 60×300・target 700000・cap 3000000・wrapper r088_stall_run4・pid 21336）→ 恒久 stall を full dump 付きで再捕獲し thread1 spin の full-state 分析＋EDEADLK 再発観察。700k 到達なら非再現として記録＋報告（受け入れ基準はユーザー実機プレイ）
 
 ## 意図 / 背景
 
@@ -759,9 +759,33 @@ r070/r071 証拠（scheduler.txt／gp_watch／tick_ring／stack）との照合:
 - IOP 健全（11 modules・13 threads・7 RPC servers・failed_version_replies=0）。tick_ring 凍結 pc=0x1cd128 = sub_001CD000 内（登録関数）。
 - gp_watch: req_ptr 398e78=0x2f9950 安定・slot は静的テーブル（run1/smoke と同一内容）・gp request 変数依然 all 0x0・gp-78D4/D8(produce/consume)=0x4。
 
-**結論**: **恒久 stall 系統は現行 exe で非再現**（3 run 連続: r088_1 700k クリーン・r088_2 一時的ポーズのみ・両方とも既知 stall 点 12445/319549 を通過）。検出器既定窓（20×120 ticks ≈ 0.26s・9133 ticks/s 実測）が一時的ポーズに誤発火 → **KI-20261208-36 記録**（非 blocker・ポーズ原因は未特定: ゲーム側シーン遷移/CD 読み込み or ホスト側一時的要因・ユーザー可視影響なし）。
+**結論**: **恒久 stall 系統は現行 exe で非再現**（2 run 連続: r088_1 700k クリーン・r088_2 一時的ポーズのみ・両方とも既知 stall 点 12445/319549 を通過）。検出器既定窓（20×120 ticks ≈ 0.26s・9133 ticks/s 実測）が一時的ポーズに誤発火 → **KI-20261208-36 記録**（非 blocker・ポーズ原因は未特定: ゲーム側シーン遷移/CD 読み込み or ホスト側一時的要因・ユーザー可視影響なし）。（※この「非再現」結論は次 section の run 3 恒久 stall 捕獲により superseded。）
 
 **対応**: r088_stall_instr_3 投入済み（広い窓 `-StallSamples 60 -StallSampleTicks 300` ≈ 2s・wrapper r088_stall_run3・pid 5396・2026-12-08 04:0x）— 一時的ポーズで run が終わらず恒久 stall（>2s）は引き続き発火。判別基準: 恒久 = dump 後も完了フロー停止＋sema signalCount=0 永続；一時的 = dump 後完了フロー継続（vblank ジャンプ）。
+
+## r088_stall_instr_3 結果: 恒久 stall 捕獲（vblank 457924）だが dump 喪失 — capture ハング＋EDEADLK 例外＋zombie（2026-12-08 回収・強化実装済み）
+
+**run 経緯**（wrapper r088_stall_run3・03:47 投入・wide window 60×300・ack 済み）: guest stall → 検出器発火 → **dump capture ハング** → game thread EDEADLK 例外 → host loop ハング → watchdog が watchdog.txt のみ記述 → **zombie**（log 34 分以上無音・CPU ~17%）→ 手動 stop（exit:-1）。
+
+**guest stall 特性（watchdog.txt）— 現行 exe での恒久 stall 系統初捕獲**:
+- vblank=457924 凍結・**完了フロー 457922 で停止**（completion-sema log 末尾 id=254239 完結サイクル）。
+- thread1 **status=0（Running）pc=0x293bd8** — sub_00293BA0 内（wrapper: func_1029E0(0)→func_100CA8(0,0)→func_1014E8(a0,a1)・0x293bd8 = func_1014E8 直後 epilogue・part_014:62696）。sema 待機でもなく request 投稿もしない → **guest 側 spin/デッドロック疑い**（worker が立てる flag を待ち、worker は thread1 が signal する sema を待ち — main-wall-sema-pump パターンそのもの）。
+- thread2-4 Waiting（sema 4/9/10・定番 worker pattern）。dbgPc=0x297d98（sub_00297D80 内・run 1 tick_ring ハットパスと同一）。orphan/silent-orphan: 該当なし（thread1 は Running）。
+
+**dump 喪失機構（新規 failure mode）**:
+- dump ファイル全不在（meta.txt 等なし）→ ハング位置 = captureR013DumpFrame（live GS read: pcsx2gs::readLocal/saveVram/snapshot 同期 DLL 呼び出し）。s_r013HasFrame 未 primed（upload キャッシュ 771-781 は Observation run 全通で primed 実績なし — run1/2/smoke 全て frame_source=live read）。
+- 同時刻に **game thread が "resource deadlock would occur: resource deadlock would occur"（EDEADLK 系）例外** → catch（ps2_runtime.cpp:4014）→ gameThreadFinished=1。runtime/IOP ソースに throw site 無し（broad grep ゼロ）→ ライブラリ/STL（MSVC self-join 等）or pcsx2gs DLL 内部。
+- host loop はハング継続 → watchdog（observation only）は dump したがプロセス終始せず zombie。
+- **KI-20261208-37 記録**（root cause 未特定・緩和済み）。
+
+**強化（実装＋build＋smoke 検証済み）**:
+- exe **58,785,792 B @ 2026-12-08 04:52:26**（+1,024 B・build exit:0・C4819 は既存 em dash のみ）。
+- (1) **captureR013DumpFrame を frame.png snapshot 直前へ移動**（meta/scheduler/gp_watch/tick_ring/iop/rdram の後）→ live GS read ハングでも状態ファイル保全。meta.txt に post_capture 行追加。
+- (2) **watchdog hard-exit**: one-shot dump 後 stale 追加 5 ラウンド（~10s）→ std::quick_exit(93)（デストラクタ実行せず）→ zombie 防止。
+- smoke 1（target 600 回帰・r088_smoke_regress）: exit 0・全ファイル・post_capture frame_source=pcsx2-snapshot（live read black/short → 最終 fallback・snapshot_ok=1・frame.png 10874 B）。
+- smoke 2（極小窓 2×10 stall 経路強制・r088_smoke_stallpath）: reason=stall 発火（vblank 133）・exit 0・全ファイル・capture 最後実行（log 順 meta→rdram→iop→gpu-read-local→snapshot）・post_capture frame=1 640x478 gs-read-local:display1・watchdog 誤発火なし。
+
+**Next**: r088_stall_instr_4 投入済み（強化 exe・wide window 60×300・target 700000・cap 3000000・-SemaDiag + completion-sema・wrapper r088_stall_run4・pid 21336・04:5x）→ 恒久 stall を **full dump 付きで再捕獲**。stall なら thread1 spin の full-state 分析（gp_watch/ready queue/completion log 近傍/tick_ring）＋ EDEADLK 再発観察（強化後も出るか）。700k 到達なら非再現として記録。
 
 ## Verification
 

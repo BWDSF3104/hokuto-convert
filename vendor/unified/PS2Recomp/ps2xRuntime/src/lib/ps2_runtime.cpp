@@ -4095,6 +4095,18 @@ void PS2Runtime::run()
                 RUNTIME_LOG("[r013:watchdog] watchdog-dump-done dir=" << r013DumpDir << "\n");
                 std::cout.flush();
             }
+            // Hardening (2026-12-08, r088_stall_instr_3): after the one-shot watchdog dump,
+            // hard-exit if the host loop stays stale for 5 more rounds (~10s). Run 3 zombied
+            // (host loop hung in dump frame capture; log silent 34+ min; single-runner slot
+            // blocked). Evidence is on disk by then; exit code 93 marks a watchdog kill.
+            // quick_exit: no static destructors / atexit (they could hang on the stuck state).
+            if (watchdogDumped && staleRounds >= 10u)
+            {
+                RUNTIME_LOG("[r013:watchdog] host-loop-stale rounds=" << staleRounds
+                            << " sustained after watchdog dump - hard exit 93\n");
+                std::cout.flush();
+                std::quick_exit(93);
+            }
         }
     });
 
@@ -4403,7 +4415,12 @@ void PS2Runtime::run()
             r013FrameSource = r013SnapshotOk ? "pcsx2-snapshot" : "pcsx2-snapshot-failed";
         };
 
-        captureR013DumpFrame(dir);
+        // Hardening (2026-12-08, r088_stall_instr_3): captureR013DumpFrame moved to just
+        // before the frame.png snapshot phase (after all state/dump files below). The live
+        // GS read inside it can hang when the guest is mid-GS-operation at stall time (run 3:
+        // host loop hung in the capture, no dump files written, process zombied 34+ min).
+        // Writing meta/scheduler/gp_watch/tick_ring/iop/rdram first keeps those files even if
+        // the frame capture hangs; the watchdog hard-exit then reclaims the process.
         const uint64_t vblank = m_eeScheduler ? m_eeScheduler->currentVSyncTick() : 0ull;
         const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - r013RunStart).count();
         const uint64_t dmaNow = m_memory.dmaStartCount();
@@ -4617,6 +4634,17 @@ void PS2Runtime::run()
                     << " dma=" << rec.dma << " gif=" << rec.gif << " gsw=" << rec.gsw << " vif=" << rec.vif
                     << " threads=" << rec.threads << " running=" << rec.runningThread << "\n";
             }
+        }
+        // Hardening (2026-12-08): frame capture runs here (last, before frame.png export) so
+        // a hung live GS read cannot prevent the state/dump files written above.
+        captureR013DumpFrame(dir);
+        {
+            std::ofstream metaAppend(dir / "meta.txt", std::ios::app);
+            metaAppend << "post_capture frame=" << (s_r013HasFrame ? 1 : 0)
+                       << " frame_size=" << s_r013LastFrameW << "x" << s_r013LastFrameH
+                       << " frame_source=" << r013FrameSource
+                       << (r013SnapshotAttempted ? (r013SnapshotOk ? " snapshot_ok=1" : " snapshot_ok=0") : "")
+                       << "\n";
         }
         RUNTIME_LOG("[r013:dump-phase] snapshot_begin adapter=" << pcsx2gs::active() << " hasFrame=" << s_r013HasFrame << "\n");
         std::cout.flush();
