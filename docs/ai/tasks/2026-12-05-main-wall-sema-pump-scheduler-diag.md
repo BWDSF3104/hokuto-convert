@@ -398,6 +398,12 @@ r070/r071 証拠（scheduler.txt／gp_watch／tick_ring／stack）との照合:
 **適用**: 以降のすべての stall／deadlock 解析に適用。**(B)/(A) 再評価＝反証により保留維持**: (A)「preemption 失敗」は「running alive＋高 prio ready 存在」を要するが thread1 は **Dormant（死亡）** で反証；(B)「interrupt 未配送／wakeup 消失」も正本が missing-target→dormant（jump-in wall）であるため反証。**jump-in 0x1fb090 単点サイクルは規則3に適合（missing-target 存在→jump-in 登録第一候補）のため継続**。以降の解析報告は root cause 特定過程（thread 状態／missing-target／前提検証／反証）を明示する。
 - **r073 jump-in 0x1fb090 検証 PASSED（05:3x）**: canonical・target 400000・-SemaDiag。`reason=target-vblank vblank=400015`（**target 到達・stall なし**）・elapsed 1176.67s（~340 vblank/s・r070 ~329 並・性能低下なし）。**0x1fb090 missing-target=0**・**thread1 status=1（Ready・dormant 化なし）**・**全待ち変異再発なし**（run は target 完走）。到達 vblank 400015 > 326826。**jump-in 単点登録 0x1fb090 で main-wall 解消**。missing-target 総数 15031 はすべて graceful（0x1e1f00〜f20 等・非致命）。
 
+## scratch／vendor 分岐対策（a）＋（b）（2026-12-07 05:5x）
+
+- **(a) 登録ごとの vendor 同期（jump-in 単点サイクルの正式手順）**: 「検証通過後、vendor/unified へ同期」を単点サイクルに追加。以後登録1件ごとに vendor を最新化（マイルストーン待ち廃止）。追跡対象ソース（git 管理下）= scratch→vendor コピー＋repo コミット。生成物（`register_functions.cpp`／`generated/`／`ps2_recompiled_functions.*`）= gitignore のためコミット対象外だが scratch→vendor ディスクコピーし vendor ディスクツリーも最新保つ（同步をタスクへ記録）。third_party は同期対象外（由来＋SHA256 バイト同一検証済み 378/378）。
+- **(b) 分岐チェックスクリプト**: `tools/analysis/check_scratch_vendor_divergence.py`（作成・実行可）。`scratch/vendor_unified/PS2Recomp` と `vendor/unified/PS2Recomp` を比較（`third_party`／`.git` 除外）、追跡ソース＋生成物（ディスク上）の差分ファイル一覧を出力。同期の前に毎回実行し結果を記録。exit 0＝分岐なし・1＝分岐あり。
+- **0x1fb090 vendor 同期結果**: 同期前分岐＝**6 ファイル**（tracked: `ps2_log.h`／`ee_scheduler.h`／`EeScheduler.cpp`＋generated: `register_functions.cpp`／`generated/ps2_recompiled_functions_part_008.cpp`／`_part_010.cpp`）。同期: tracked 3 をコピー＋コミット（`b1284ef`）・generated 3 をディスクコピー。同期後分岐＝**0（解消確認）**。
+
 ## Verification
 
 - r032 案A/案B build+run（2026-12-05・経過 6分14秒）: `background_build.ps1 start main_wall_diag_1`（内部 = `tools/analysis/r004/main_wall_diag_build_run.ps1` → ninja 増分ビルド exit 0 → `PS2X_WALL_DIAG=1` → `tools/analysis/r004/main_run_capture_fullenv.ps1 -DumpDir scratch/r032_wall_diag`）→ exit:0・exe 17:37:56 更新（56,801,792 bytes）・dump 10 ファイル @17:43:50・ログ末尾 `[run] exiting loop`（完了判定は終了コード＋ログ末尾＋成果物日時で確認）。
