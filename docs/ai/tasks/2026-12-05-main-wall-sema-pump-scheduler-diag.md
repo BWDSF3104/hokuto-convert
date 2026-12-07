@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-05
-**Next Action**: consumer 特定: 0x2C61C0 manager 読取側 / func_10DE50 caller / slot 処理後 sema signal 側の静的 grep（IOP mailbox なら RPC handler）。sub_001037D8 は完了待ちヘルパと確定（CreateSema→func_10E690(callback=sub_00103A18, sema)→WaitSema→DeleteSema・callback は syscall -0x43 未実装で r085/r086 で未呼出）。循環依存仮説確定後 684300 wall 再検証
+**Next Action**: 完了 sema signaler 確定: callback sub_00103A18→iSignalSema(-0x43)・thread=-1（IOP/割り込み側）・全 16302 signal がこれ経由（直接 SignalSema 皆無）→ consumer は EE worker でなく IOP/host。循環依存仮説は訂正（完了依存は thread1↔IOP）。stall 未 signal 理由=r085 signalCount=0・IOP idle → IOP 側完了未 raise（深い原因は追跡項目: slot 0x2C61C0 の IOP delivery/RPC handler トレース）。r087 run は 12445 通過・background 継続中（wall=0x21bd70 検証 or stall・通知回収）
 
 ## 意図 / 背景
 
@@ -537,7 +537,11 @@ r070/r071 証拠（scheduler.txt／gp_watch／tick_ring／stack）との照合:
 - **既存 sema diag のカバー範囲**: mainSemaDiagWatchId = **`id==4||9||10` のみ**（Sync.cpp:125）→ 完了 sema（6634 等）は**カバー外** → 新規 observation-only 計装（`PS2X_COMPLETION_SEMA_DIAG`・ra==0x103828 で生成された sema を追跡し create/signal/wait/delete を記録）が必要。
 - **func_123790 チェーン = allocator/record cleanup**（リクエスト投稿ではない）: sub_00123790 = flag[0x30B110] 確認 → func_11EE00（pointer 検証/free・sltu 範囲チェック）→ flag clear → func_124290(0x30B114)（条件付き free: *[s0+0x20] 非 null なら func_11EE00・+0x20 clear）→ func_11EB30(0x30B110, 0x48)。0x28a1b4 freeze は cleanup/flush 処理。
 - **consumer の手がかり**: func_10E2A8/func_10DE50 は func_10E690（producer）＋自己再入（0x10E3F8/0x10DF1C）から呼ばれる。0x2C61C0 読取はアクセッサ sub_0010DB08/DB58 のみ。**consumer の callback 呼出は間接（slot entry +0xC）で静的特定不可**。thread3（r085 ra=0x29dc90 / r086 ra=0x29db1c ∈ SignalSema cluster 0x2994-0x29DC）が consumer/processor の候補。
-- **次回**: 計装（`PS2X_COMPLETION_SEMA_DIAG`）で consumer 特定 — run 中に callback が呼ばれたか／完了 sema を誰が signal したか（thread/pc/ra）、呼ばれなかった（=consumer 未実行）を確認。build → run（target 1M・12445 stall 再現）→ 回収 → 解析。循環依存仮説の成立条件確定後、684300 wall を再検証（新 exe は 12445 で 2/3 stall）。
+- **完了 sema 計装による実測確定**（r087_completion_sema_run・`PS2X_COMPLETION_SEMA_DIAG`・observation-only 計装 Sync.cpp 6 箇所・ra∈[0x1037d8,0x1038a0] で生成 sema を追跡）: 健全通過 run で **16,302 生命周期完全捕捉**（create→wait→signal→delete）。**signal 経路 100% 確定**: 全 16,302 signal が `ra=0x103a28`（= callback sub_00103A18 内 `jal func_102790` 帰還）+ `interruptSafe=1`（iSignalSema）+ **`thread=-1`**（EE guest thread 外コンテキスト）。**guest thread からの直接 SignalSema(0x42) は皆無**。create: ra=0x103828・init=0・max=1・thread=1 / wait: ra=0x103880・thread=1 / delete: ra=0x103888・thread=1。
+- **signaler 結論**: 完了 sema $s0 の唯一 signaler = **callback sub_00103A18 → iSignalSema(-0x43)**、実行コンテキスト **thread=-1（EE guest thread 外 = 割り込み/IOP 側・callback 末尾の sync+ei が割り込みハンドラ特徴）**。**consumer は IOP/host 割り込み側であり EE worker ではない** → 従来の「循環依存（thread1 ↔ EE worker pump）」仮説は**訂正**: 完了待ち依存は thread1(EE) ↔ IOP 側。EE worker starvation（r085/r086・sema4/9/10）は thread1 block 併走症状（pump 停止）であって完了 sema の依存元ではない。
+- **signal されなかった理由（stall/r085 sema 6634・signalCount=0）**: callback 未実行 → IOP/割り込み側が完了割込み raise せず。r085 IOP idle（全 service active=0・rpc_servers=7）→ リクエストが IOP に delivery されなかったか IOP が処理しなかったか。**より深い原因（IOP 側が完了を raise しない理由）は未確定 = 追跡項目**（IOP 側 slot delivery / RPC handler トレースが必要）。
+- **計装 cap**: 65536 行上限が vblank ~29761 で枯渇（request レート ~1.5/vblank）→ 以降の stall 時 completion sema は未記録。r087 run は **12445 通過**（lottery 通過）・29761 時点も継続中（background・684300 wall=0x21bd70 検証に到達 or 46831 stall の可能性）。stall dump（scheduler.txt）は completion-sema cap とは無関係に書かれる。
+- **次回**: (1) r087 run 回収（wall 検証 or stall dump・background 通知待ち）。(2) IOP 側完了未 raise のより深い原因 — slot table（0x2C61C0）request の IOP delivery / RPC handler トレース。(3) 機構解決後 684300 wall 再検証。
 
 ## Verification
 
