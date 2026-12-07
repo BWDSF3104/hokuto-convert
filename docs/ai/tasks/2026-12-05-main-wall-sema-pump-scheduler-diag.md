@@ -1,8 +1,8 @@
 # 主線 wall 解決診断：sema 4/10 signal 経路・pump/record manager lifecycle・scheduler 優先度反転
 
-**Status**: 進行中（Stage 3(a) scheduler 計装実装済み: グローバルカウンタ＋Ready-orphan 検出/one-shot capture＋[sched-counters] ダンプ・PS2X_SEMA_DEADLOCK_DIAG ゲート・r074 シグネチャ（Ready だが queue 不在）の直接検出狙い。コントローラ機器選択は完了済み c9d33ad。17:10 訂正は無効・確定指示は訂正の訂正（17:1x）に従う）
+**Status**: 進行中（.114 relay 並行実行対応 completed: jobIsolation＋Test-BuildDirConflict・並行/直列/トークン置換すべて検証 PASS。stall_par_a/b 投入済み（unified-parallel・2並行・90分・target 600000・build 中）。r080 stall@575986・r081 stall@115579（新シグネチャ: thread1 Running・executor guest spin 仮説）・両方 orphan_passes=0。r082 wall 探索起動済み）
 **Date**: 2026-12-05
-**Next Action**: r079 完了（exit:0・600000 完走・stall 非再現・[sched-counters] 取得: orphan_passes=0・remove=0 で健康 run は invariant 維持・308.5 vblank/s）。r080_stage3a_stall_repro（pid=14032・同条件）完了通知待ち。stall 再現＋orphan capture 発火→executor 側 orphan 確定。再現＋非発火→ダンプ race/CV 待ち仮説へ計装追加。非再現→再現 run 継続
+**Next Action**: r082（target 800000・pid=19512）完了通知で wall 結果記録＋次 run 起動（jump-in 連続）。wake-up（12:51 UTC・wku_24fead302001xbgogZEPahZCeb）で .114 stall_par_a/b 回収→stall 再現時は scheduler.txt＋[sched-counters]/[ready-orphan] を厳格解析規則で解析・記録・報告
 
 ## 意図 / 背景
 
@@ -458,6 +458,28 @@ r070/r071 証拠（scheduler.txt／gp_watch／tick_ring／stack）との照合:
 - **静的精査（全状態遷移経路）**: deleteThread（Dormant のみ）・startThread（Dormant→enqueue）・exitCurrent/terminateThread（makeDormant）・suspendThread（Ready→remove→Suspended）・resumeThread（Suspended→enqueue）・wakeupThread（Waiting+Sleep→makeReady）・changePriority（Ready→remove→prio 変更→再 enqueue）・rotateReadyQueue・releaseWait（Waiting→makeReady）・transferIfRequested/applyPendingPreemption/run 先占（Running→enqueue・currentThreadId=0）・**completeVSync/completeExternalWait も assertExecutor 付き**（cross-thread 変更経路なし）・readyQueueSummary は 128 queue 全走査で正しく "none" 判定。**executor スレッド単一所有の限り全経路が invariant（Ready ⟺ queue 在）を維持する。**
 - **残る仮説**: (i) **executor 側 orphan バグ**（r080 の orphan スキャンが直接捕捉＝アイドルパス毎に走査済みのため検出可能）、(ii) **ダンプ側 race**: scheduler.txt は m_snapshot（publish 済みコピー・mutex）と readyQueueSummary（ライブ読み・無ロック）を別タイミングで混ぜるため、stale snapshot の Ready＋ライブ queue 空で「Ready なのに queue 不在」のアーティファクトになり得る、(iii) **executor の CV 無期限待ち**（m_deadlines 空＋timer なしの分岐）— ただし状態変更は全て executor 所有のため wake source は postEvent/deadline のみ。
 - **次のステップ**: r080（同条件・pid=14032）実行中。stall 再現＋orphan capture 発火 → (i) 確定・機構特定。stall 再現＋capture 非発火 → (ii)/(iii) 側へ計装追加（snapshot/queue 整合または CV 待ち状態のログ）。非再現 → 再現 run 継続（stall は間欠・可変停止点: r064=12445/r069=81198/r070=288256/r071=324642/r072=326826/r074=236826）。
+
+## relay 並行実行対応（.114・2026-12-07 18:4x・ユーザー指示「relay 自体を並行実行に対応させる」）
+
+- **修正（job-runner.ps1・share バックアップ .bak-20261207-parallel 済み・ローカルコピー docs/ai/tmp/relay_parallel_20261207/）**:
+  - ゲート: `Test-OtherBuildActive`（全他ジョブ直列化）を `Test-BuildDirConflict`（**同一実効 buildDir を共有するジョブとのみ競合**）へ置換。encoder ゲート（Amatsukaze）は維持。jobIsolation ジョブは unique ディレクトリのため互いに及ばない。
+  - **profile オプション `jobIsolation: true`**: per-job build dir（`C:\Build\jobs\<slug>\build`）＋ per-job run dir（`...\run`・run の cwd）。profile の buildDir トークン（`\` 形と `/` 形）を configure/build/run コマンド内で per-job 絶対パスへ置換（`Resolve-JobCommand`）。非 isolation profile は legacy 動作そのまま（共有 buildDir・workRoot cwd・トークン置換なし）。
+  - status に jobBuild/jobRun 追加。
+- **profiles.json 追加3件（76件・バックアップ済み）**: `unified-parallel`（unified 克隆＋jobIsolation＋runTimeoutMinutes=90＋`PS2X_R013_DUMP_DIR=%CD%\dump`＋`PS2X_PCSX2GS_CACHE=%CD%\gs_cache`＋ISO 絶対パス）、`parallel-selftest`（隔離・ lightweight）、`selftest-legacy`（非隔離・legacy 経路検証用）。
+- **検証（すべて PASS）**:
+  - **並行**: ptest_par_a/b（parallel-selftest）同時投入 → build 18:46:39-44/45・run 44-54/45-55 で**時間重複**（旧ゲートなら B は A 完了 ~54s まで待った）。隔離確認（jobBuild/jobRun 別ディレクトリ）。
+  - **legacy 直列維持**: ptest_leg_a/b（selftest-legacy・同一 buildDir）同時投入 → A 18:47:38-53 完了後、B が 18:48:39 開始（gate 待ち・poll 60s）。単独 legacy ジョブも従来通り動作（workDir=共有 workRoot）。
+  - **トークン置換実検**: stall_par_a/b の build.log で `cmake -S scratch/vendor_unified/PS2Recomp -B C:\Build\jobs\stall_par_<x>\build` を確認（per-job 置換・両ジョブ並行 configure 18:49:17/18）。
+- **投入**: stall_par_a/b（unified-parallel・2並行・各90分・target 600000・負荷=2 run の GPU/CPU 共有・並行そのものが負荷のため追加負荷プロセスなし）。build は per-job フル LTCG（30〜60分見込）→ run。回収は wake-up 保険（+3h）＋r082 通知時に状況確認。
+- **ソース同期**: SyncOnly 済み（vendor_unified 10ファイル・vendor/unified 8ファイル・ISO 変更不要）。Stage3a 計装含む。
+
+## r080/r081 wall 探索結果（2026-12-07 18:5x・local）
+
+- **r080**（target 600000・Stage3a 計装exe）: **stall 再現 @ vblank 575986**（exit:0・30分58秒・elapsed 1851.72s）。シグネチャ: running_thread=0・ready_queues=none・thread1 **status=1(Ready) wait=0** pc=0x1027a8・thread2/3/4 Waiting sema4/9/10（r074 と同型）。**[sched-counters]: orphan_passes=0・remove=0**（idle パス 1,230,612 回で Ready-orphan 検出ゼロ）→ **r074/r080 の「Ready なのに queue 不在」は executor 側 invariant 違反ではなくダンプ側アーティファクト（stale snapshot＋ライブ queue 読み）である可能性が強い**。
+- **r081**（wall 探索 target 800000・60分制限指示）: **stall @ vblank 115579**（exit:0・6分32秒・elapsed 388.7s・missing-target 4518 graceful）。**新シグネチャ**: running_thread=**1**（thread1 Running pc=0x102788）・ready_queues=**q4(1)=[3]**（thread3 Ready かつ queue 在）・thread2 Waiting sema4・thread4 Waiting sema10・thread1 の debug context pc=ra=0x28a1b4（meta.txt）。orphan_passes=0・remove=0。→ **executor が thread1 の guest 関数内で帰還せずディスパッチループに戻らない（guest spin 仮説）と整合**。r074/r080（running_thread=0）とは別型。
+- **stall 停止点の推移（可変）**: r064=12445・r069=81198・r070=288256・r071=324642・r072=326826・r074=236826・r080=575986・r081=115579。
+- **厳格解析は保留**: ユーザー指示「ストール調査はまだやらない、並行調査可能にする作業終了後」→ 並行調査基盤は完成（relay 並行対応済み）。.114 stall_par_a/b のデータ取得後に厳格解析規則で機構解析する。
+- **r082**（wall 探索 target 800000・同条件）起動済み（pid=19512）。jump-in 連続進行の次点。
 
 ## Verification
 
