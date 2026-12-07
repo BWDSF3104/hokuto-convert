@@ -384,6 +384,7 @@ r070/r071 証拠（scheduler.txt／gp_watch／tick_ring／stack）との照合:
 - **(B)**: 変更＝DMA/GS 完了の deadline/event スケジュール＋no-ready 配送＋pump 完了通知。場所＝EeScheduler.cpp（waitForEvent/scheduleEvent）＋DMA/GS 完了通知箇所。なぜ直るか＝全待ちでも完了割込が配送され waiter が wake するため。リスク＝完了タイミング変化による決定論影響。検証＝上記。
 - **(A)**: 変更＝chunk 内 checkpoint＋strictly-higher preempt。場所＝EeScheduler.cpp run() guest 実行ループ／checkpointDue。なぜ直るか＝spin 中にも高 prio ready が preempt されるため。リスク＝preempt 増加の性能低下・順序変化。検証＝上記。
 - **r072 検証（05:0x）**: stall@326826。scheduler signature は r071 と同一の**全待ち変異**（running=0・ready=none・thread1 status=5・thread2→sema4・thread3→sema9・thread4→sema14）。＝ **(B) 的全待ち変異の再確認**（主改修の妥当性を裏付け）；starve 変異（A）は再発せず。設計前提と矛盾なし。stall 点は可変（324642→326826）だが signature 一定。
+- **前提矛盾の発見（05:1x）**: r071/r072 の全待ち変異の正本は **main thread1 が missing-target `pc=0x1fb090`（未登録）→ makeDormant（status=5）→ main 死亡 → consumer（thread2/3/4）が main が signal する sema で永久待ち**。stall 前に graceful missing（0x1e1f00〜f20・vblank ~306411-416）。＝ **R004 jump-in 欠落 wall（main-wall）** であり scheduler preemption／DMA deadline 問題ではない。**(B)/(A) 設計は main thread の dormant 化をfixせず・前提矛盾→要修正**。訂正修正案＝ jump-in 単点登録 `0x1fb090`（または main missing-target 処理）。(B)/(A) 実装は保留・方向待ち。
 
 ## Verification
 
