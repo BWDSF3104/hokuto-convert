@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-05
-**Next Action**: r088_stall_instr_3 分析済: 恒久 stall 捕獲（vblank 457924・thread1 Running pc=0x293bd8 = sub_00293BA0 epilogue・spin/デッドロック疑い・完了フロー 457922 停止・現行 exe 初）だが dump 喪失（captureR013DumpFrame live GS read ハング＋game thread EDEADLK 例外＋zombie 34分 → KI-20261208-37・緩和実装: dump 順変更（capture 最後）＋watchdog quick_exit(93)・smoke 2種検証済み・exe 58,785,792 B @ 04:52:26）。r088_stall_instr_4 実行中（強化 exe・wide window 60×300・target 700000・cap 3000000・wrapper r088_stall_run4・pid 21336）→ 恒久 stall を full dump 付きで再捕獲し thread1 spin の full-state 分析＋EDEADLK 再発観察。700k 到達なら非再現として記録＋報告（受け入れ基準はユーザー実機プレイ）
+**Next Action**: r088_stall_instr_4 = クリーン 700k（vblank 700018・強化 dump 検証成功 post_capture gs-read-local:display1・EDEADLK 0 件・orphan 0・thread 状態==run1 健康参照）。run 3 タイムライン明確化: guest 凍結先行・EDEADLK は dump 中の帰結（原因でない）。恒久 stall stochastic 確定（4 run 中 1 捕獲）— 固定 wall でない（457924 通過）。r088_stall_instr_5 実行中（強化 exe・同 config・wrapper r088_stall_run5・pid 14852）→ 恒久 stall を full dump 付きで再捕獲し thread1 spin root cause 確定；700k なら非再現（2〜4 run で捕獲予想）。待ちの間は sub_00293BA0/func_1014E8 静的解析で spin 仮説構築。stall 線収束後 GGPO 設計へ（受け入れ基準ユーザー実機プレイ）
 
 ## 意図 / 背景
 
@@ -786,6 +786,21 @@ r070/r071 証拠（scheduler.txt／gp_watch／tick_ring／stack）との照合:
 - smoke 2（極小窓 2×10 stall 経路強制・r088_smoke_stallpath）: reason=stall 発火（vblank 133）・exit 0・全ファイル・capture 最後実行（log 順 meta→rdram→iop→gpu-read-local→snapshot）・post_capture frame=1 640x478 gs-read-local:display1・watchdog 誤発火なし。
 
 **Next**: r088_stall_instr_4 投入済み（強化 exe・wide window 60×300・target 700000・cap 3000000・-SemaDiag + completion-sema・wrapper r088_stall_run4・pid 21336・04:5x）→ 恒久 stall を **full dump 付きで再捕獲**。stall なら thread1 spin の full-state 分析（gp_watch/ready queue/completion log 近傍/tick_ring）＋ EDEADLK 再発観察（強化後も出るか）。700k 到達なら非再現として記録。
+
+## r088_stall_instr_4 結果: クリーン 700k（vblank 700018）— 強化 dump 検証成功・恒久 stall 非再現（stochastic）（2026-12-08 回収）
+
+**run 結果**（wrapper r088_stall_run4・exit:0・elapsed 36分7秒・meta 2153.9s・`reason=target-vblank` vblank=700018・クリーン終了・通知受領＝ack 不要）:
+- **stall 無し**。既知 wall 領域すべて通過（12445・319549・**457924＝run 3 の stall 点**・684212/684300）。
+- **強化 dump 検証成功**: 全ファイル健全（meta/ee_context/scheduler/gp_watch/gs_registers/rdram.bin/iop_state/iop_ram.bin/tick_ring/frame.png **285,634 B 実 frame**）。`post_capture frame=1 frame_size=640x478 frame_source=gs-read-local:display1` — capture が最後（状態ファイル後）に実行され live GS read は今回成功（nonblack=259029・frame_bytes=1223680）。log 順 meta→rdram→iop→gpu-read-local→snapshot→capture→dump-return（強化の移動が機能）。
+- **EDEADLK 例外なし**（0 occurrence）・watchdog なし・clean shutdown（`[run] exiting loop`）。
+- **[sched-counters]**: orphan_passes=0・orphan_invalid_prio=0（scan 有効下 full-run で orphan ゼロ）。select_hit=1160923・block=1160914・sema_wake=1160617（完了機構健全）。CAP_REACHED なし（~1.2M events／cap 3M）。
+- **thread 状態 == run 1 健康参照**: 全 4 thread Waiting（1→sema5 waitCount=771001≈run1 771002・2→sema4 waitCount=382041==dma・3→sema9 waitEnterVblank=699464・4→sema10 waitEnterVblank=684774）・running_thread=-1・ready_queues=none（run 終端 idle）。gp_watch: req_ptr 398e78=0x2f9950 安定・gp request 変数 all 0x0（run 1 と同一）。
+
+**run 3 タイムライン明確化**（r088_stall_instr_3 log）: `dump-start reason=stall`（L1035632）→ `EDEADLK 例外`（L1035633）→ `watchdog gameThreadFinished=1`（L1035634）。stall 検出器は guest 凍結 ~2s 後に発火 → **guest 凍結が先行・EDEADLK は dump 中の帰結で原因ではない**。KI-20261208-37 の「EDEADLK throw site」は dump パス（captureR013DumpFrame live GS read）と凍結 game thread の相互作用に絞られる。
+
+**結論**: **恒久 stall は stochastic（4 run 中 1 回捕獲）**: r088_1 クリーン 700k・r088_2 一時的ポーズ・r088_3 恒久 stall（dump 喪失）・r088_4 クリーン 700k。現行 exe は run 3 の stall 点（457924）を通過 → 固定 wall でなく状態依存。強化 dump は準備完了（stall 時状態ファイル保全）→ **full dump 付きで再捕獲し root cause 確定**。
+
+**Next**: r088_stall_instr_5 投入済み（強化 exe・同 config: wide window 60×300・target 700000・cap 3000000・-SemaDiag + completion-sema・wrapper r088_stall_run5・pid 14852）→ stall: full dump 三分岐＋thread1 spin root cause；700k: 非再現（stall 率 ~25% → 2〜4 run で捕獲予想）。run 5 待ちの間は sub_00293BA0/func_1014E8 の静的解析で spin 仮説を構築。stall 線収束後は GGPO 設計へ（受け入れ基準はユーザー実機プレイ）。
 
 ## Verification
 
