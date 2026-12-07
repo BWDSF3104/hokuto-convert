@@ -97,14 +97,19 @@ void ApplyEnv(const Settings &s, const std::vector<Resolution> &resolutions)
     SetEnvironmentVariableA("PS2X_PCSX2GS_DLL", s.dll.c_str());
     SetEnvironmentVariableA("PS2X_PCSX2GS_RESOURCES", s.resources.c_str());
     SetEnvironmentVariableA("PS2X_PCSX2GS_CACHE", s.cache.c_str());
-    SetEnvironmentVariableA("PS2X_PCSX2GS_SCALE", "1");
+    // GS presentation scale (Outlook 2: pure-2D high resolution). The guest frame
+    // buffer stays 640x448; the multiplier only scales the presented 2D image
+    // (handed to the pcsx2gs DLL as UpscaleMultiplier). Clamp to >= 1: the DLL
+    // also floors at 1.0, but a sane env is better than a silent floor.
+    const std::string scaleStr = std::to_string(s.gsScale < 1 ? 1 : s.gsScale);
+    SetEnvironmentVariableA("PS2X_PCSX2GS_SCALE", scaleStr.c_str());
 }
 
 void PrintEnv()
 {
     const char *keys[] = {"PS2X_DISPLAY_MODE", "PS2X_DISPLAY_WIDTH", "PS2X_DISPLAY_HEIGHT",
                           "PS2X_HOST_TARGET_FPS", "PS2X_PCSX2GS_VSYNC", "PS2X_GS_BACKEND",
-                          "PS2X_PCSX2GS_DLL", "PS2X_PCSX2GS_CACHE"};
+                          "PS2X_PCSX2GS_DLL", "PS2X_PCSX2GS_CACHE", "PS2X_PCSX2GS_SCALE"};
     for (const char *k : keys)
     {
         char buf[512];

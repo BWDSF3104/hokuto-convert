@@ -1,8 +1,10 @@
 // Hokuto launcher (Outlook 1/2/3 common foundation).
 //
 // Pre-game settings UI: display resolution (dynamically enumerated), window mode,
-// frame-rate limit (default = original 60), VSync (default = off). Persists to
-// launcher.ini, assembles the runner environment, and launches ps2EntryRunner.exe.
+// frame-rate limit (default = original 60), VSync (default = off), GS presentation
+// scale (Outlook 2: pure-2D high resolution; guest frame buffer stays 640x448).
+// Persists to launcher.ini, assembles the runner environment, and launches
+// ps2EntryRunner.exe.
 //
 // Native Win32 dialog UI (replaces the earlier raylib+imgui version). Modern
 // common-controls v6 theme, Segoe UI, grouped layout, and a status bar for
@@ -78,6 +80,7 @@ static void LoadIni(Settings &s)
         else if (key == "res_index") s.resIndex = std::atoi(val.c_str());
         else if (key == "fps_limit") s.fpsLimit = std::atoi(val.c_str());
         else if (key == "vsync") s.vsync = (val == "1" || val == "true");
+        else if (key == "gs_scale") s.gsScale = std::atoi(val.c_str());
         else if (key == "runner_exe") s.runnerExe = val;
         else if (key == "elf") s.elf = val;
         else if (key == "dll") s.dll = val;
@@ -96,6 +99,7 @@ static void SaveIni(const Settings &s)
     out << "res_index=" << s.resIndex << "\n";
     out << "fps_limit=" << s.fpsLimit << "\n";
     out << "vsync=" << (s.vsync ? 1 : 0) << "\n";
+    out << "gs_scale=" << s.gsScale << "\n";
     out << "runner_exe=" << s.runnerExe << "\n";
     out << "elf=" << s.elf << "\n";
     out << "dll=" << s.dll << "\n";
@@ -139,6 +143,12 @@ static const int kIdVSyncCheck = 1004;
 static const int kIdLaunchBtn = 1005;
 static const int kIdSaveBtn = 1006;
 static const int kIdStatusBar = 1007;
+static const int kIdScaleCombo = 1008;
+
+// GS presentation scale choices (Outlook 2). Index i -> multiplier i+1.
+// The guest frame buffer stays 640x448; the multiplier only scales the
+// presented 2D image (pcsx2gs DLL UpscaleMultiplier).
+static const int kScaleChoices = 4;
 
 struct GuiState
 {
@@ -148,6 +158,7 @@ struct GuiState
     HWND modeCombo = nullptr;
     HWND fpsEdit = nullptr;
     HWND vsyncCheck = nullptr;
+    HWND scaleCombo = nullptr;
     HWND statusBar = nullptr;
     HFONT font = nullptr;
     bool launched = false;
@@ -184,6 +195,18 @@ static void PopulateModeCombo(GuiState *g)
     SendMessageW(g->modeCombo, CB_SETCURSEL, (WPARAM)sel, 0);
 }
 
+static void PopulateScaleCombo(GuiState *g)
+{
+    SendMessageW(g->scaleCombo, CB_ADDSTRING, 0, (LPARAM)L"1x (native)");
+    SendMessageW(g->scaleCombo, CB_ADDSTRING, 0, (LPARAM)L"2x");
+    SendMessageW(g->scaleCombo, CB_ADDSTRING, 0, (LPARAM)L"3x");
+    SendMessageW(g->scaleCombo, CB_ADDSTRING, 0, (LPARAM)L"4x");
+    int sel = g->settings.gsScale - 1;
+    if (sel < 0) sel = 0;
+    if (sel > kScaleChoices - 1) sel = kScaleChoices - 1;
+    SendMessageW(g->scaleCombo, CB_SETCURSEL, (WPARAM)sel, 0);
+}
+
 static bool ReadControls(GuiState *g, std::wstring *err)
 {
     const int resSel = (int)SendMessageW(g->resCombo, CB_GETCURSEL, 0, 0);
@@ -201,6 +224,14 @@ static bool ReadControls(GuiState *g, std::wstring *err)
     }
     g->settings.fpsLimit = fps;
     g->settings.vsync = (SendMessageW(g->vsyncCheck, BM_GETCHECK, 0, 0) == BST_CHECKED);
+
+    const int scaleSel = (int)SendMessageW(g->scaleCombo, CB_GETCURSEL, 0, 0);
+    if (scaleSel < 0 || scaleSel > kScaleChoices - 1)
+    {
+        if (err) *err = L"GS scale must be between 1x and 4x.";
+        return false;
+    }
+    g->settings.gsScale = scaleSel + 1;
     return true;
 }
 
@@ -248,7 +279,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         // Group: Performance.
         HWND grpPerf = CreateWindowExW(0, L"BUTTON", L"Performance",
                                        WS_CHILD | WS_VISIBLE | BS_GROUPBOX,
-                                       8, 104, 328, 76, hwnd, nullptr, hInst, nullptr);
+                                       8, 104, 328, 104, hwnd, nullptr, hInst, nullptr);
         if (g->font) SendMessageW(grpPerf, WM_SETFONT, (WPARAM)g->font, TRUE);
         mkStatic(L"FPS limit:", 20, 128, 80, 20);
         g->fpsEdit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
@@ -260,14 +291,20 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                                         WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX,
                                         104, 152, 200, 22, hwnd, (HMENU)(INT_PTR)kIdVSyncCheck, hInst, nullptr);
         if (g->font) SendMessageW(g->vsyncCheck, WM_SETFONT, (WPARAM)g->font, TRUE);
+        mkStatic(L"Scale:", 20, 180, 80, 20);
+        g->scaleCombo = CreateWindowExW(WS_EX_CLIENTEDGE, L"COMBOBOX", L"",
+                                        WS_CHILD | WS_VISIBLE | WS_TABSTOP | CBS_DROPDOWNLIST,
+                                        104, 176, 120, 200, hwnd, (HMENU)(INT_PTR)kIdScaleCombo, hInst, nullptr);
+        if (g->font) SendMessageW(g->scaleCombo, WM_SETFONT, (WPARAM)g->font, TRUE);
+        mkStatic(L"(guest FB 640x448)", 232, 180, 104, 20);
 
         // Buttons.
         CreateWindowExW(0, L"BUTTON", L"Launch Game",
                         WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON,
-                        104, 188, 120, 30, hwnd, (HMENU)(INT_PTR)kIdLaunchBtn, hInst, nullptr);
+                        104, 212, 120, 30, hwnd, (HMENU)(INT_PTR)kIdLaunchBtn, hInst, nullptr);
         CreateWindowExW(0, L"BUTTON", L"Save",
                         WS_CHILD | WS_VISIBLE | WS_TABSTOP,
-                        232, 188, 80, 30, hwnd, (HMENU)(INT_PTR)kIdSaveBtn, hInst, nullptr);
+                        232, 212, 80, 30, hwnd, (HMENU)(INT_PTR)kIdSaveBtn, hInst, nullptr);
 
         // Status bar.
         g->statusBar = CreateWindowExW(0, L"msctls_statusbar32", L"",
@@ -277,6 +314,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
 
         PopulateResCombo(g);
         PopulateModeCombo(g);
+        PopulateScaleCombo(g);
         wchar_t fps[16];
         swprintf(fps, 16, L"%d", g->settings.fpsLimit);
         SetWindowTextW(g->fpsEdit, fps);
@@ -287,6 +325,18 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
     case WM_COMMAND:
     {
         const int id = LOWORD(wParam);
+        if (id == kIdScaleCombo && HIWORD(wParam) == CBN_SELCHANGE)
+        {
+            // Feedback for the presentation-scale invariant (Outlook 2).
+            const int sel = (int)SendMessageW(g->scaleCombo, CB_GETCURSEL, 0, 0);
+            if (sel >= 0)
+            {
+                wchar_t txt[96];
+                swprintf(txt, 96, L"Presentation scale: %dx (guest frame buffer stays 640x448)", sel + 1);
+                SetStatus(g, txt);
+            }
+            return 0;
+        }
         if (id == kIdSaveBtn)
         {
             std::wstring err;
@@ -320,7 +370,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             }
             else
             {
-                SetStatus(g, L"Launch failed — check runner path / ELF.");
+                SetStatus(g, L"Launch failed - check runner path / ELF.");
                 MessageBoxW(hwnd, L"Launch failed. Check runner path / ELF.",
                             L"Hokuto Launcher", MB_OK | MB_ICONERROR);
             }
@@ -359,13 +409,14 @@ static int RunGui(Settings &s)
 
     const DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
     HWND hwnd = CreateWindowExW(0, kWndClass, L"Hokuto Launcher", style,
-                                CW_USEDEFAULT, CW_USEDEFAULT, 360, 260,
+                                CW_USEDEFAULT, CW_USEDEFAULT, 360, 300,
                                 nullptr, nullptr, GetModuleHandle(nullptr), &g);
     if (!hwnd)
         return 1;
 
-    // Fit the client area so all controls are visible.
-    RECT rc{ 0, 0, 352, 232 };
+    // Fit the client area so all controls are visible (buttons end at y=242;
+    // the status bar occupies the bottom ~22px of the client area).
+    RECT rc{ 0, 0, 352, 268 };
     AdjustWindowRectEx(&rc, style, FALSE, 0);
     SetWindowPos(hwnd, nullptr, 0, 0, rc.right - rc.left, rc.bottom - rc.top, SWP_NOMOVE | SWP_NOZORDER);
 

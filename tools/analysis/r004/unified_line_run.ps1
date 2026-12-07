@@ -10,6 +10,7 @@ param(
     [string]$DisplayMode = "",
     [int]$DisplayWidth = 0,
     [int]$DisplayHeight = 0,
+    [int]$GsScale = 1,
     [int]$FpsLimit = 0,
     [switch]$Vsync,
     [switch]$Interactive,
@@ -152,7 +153,11 @@ $env:PS2X_GS_AUTHORITATIVE = "1"
 $env:PS2X_PCSX2GS_DLL = "scratch\build\pcsx2gs\Release\pcsx2gs.dll"
 $env:PS2X_PCSX2GS_RESOURCES = "scratch\vendor_unified\PS2Recomp\ps2xRuntime\third_party\pcsx2gs_ref\pcsx2-gs\resources"
 $env:PS2X_PCSX2GS_CACHE = $CacheDir
-$env:PS2X_PCSX2GS_SCALE = "1"
+# GS presentation scale (Outlook 2: pure-2D high resolution). Guest frame buffer
+# stays 640x448; the multiplier only scales the presented image (DLL
+# UpscaleMultiplier, Bridge.cpp). Default 1 = native (backward compatible).
+if ($GsScale -lt 1) { $GsScale = 1 }
+$env:PS2X_PCSX2GS_SCALE = "$GsScale"
 if ($Vsync) { $env:PS2X_PCSX2GS_VSYNC = "1" } else { $env:PS2X_PCSX2GS_VSYNC = "0" }
 $env:PS2X_R013_DUMP_DIR = $DumpDir
 if (-not $Interactive) { $env:PS2X_R013_TARGET_VBLANK = $TargetVblank }

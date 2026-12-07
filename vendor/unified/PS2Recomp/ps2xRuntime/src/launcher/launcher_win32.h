@@ -36,6 +36,10 @@ struct Settings
     // Frame rate + VSync (user decision 2026-12-07). Defaults = original / off.
     int fpsLimit = 60;
     bool vsync = false;
+    // Outlook 2 (pure-2D high resolution): GS presentation scale multiplier.
+    // Guest frame buffer stays 640x448; this scales the presented 2D image
+    // (passed to the pcsx2gs DLL as PS2X_PCSX2GS_SCALE). 1 = native.
+    int gsScale = 1;
     // Launch paths (relative to the working directory / project root by default).
     std::string runnerExe = "scratch/build/PS2Recomp_unified_dev_noltcg_ninja/ps2xRuntime/ps2EntryRunner.exe";
     std::string elf = "scratch/extracted/SLPM_666.60";
