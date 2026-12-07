@@ -426,6 +426,17 @@ r070/r071 証拠（scheduler.txt／gp_watch／tick_ring／stack）との照合:
 - unified プロファイル runCommand を r074 同条件へ更新（単一バックスラッシュ・no fps limit・sema deadlock diag）。
 - **展望3 ドラフト作成**: `docs/ai/reference/outlook3-controller-mapping-draft.md`（ランチャー コントローラ マッピング UI・未確定・runner 待機中実装候補）。展望1 に引き続く展望3 の起点。
 
+## Stage 2 厳格解析：r074 stall（236826）根因（2026-12-07 16:0x・6規則適用）
+
+- **r077 結果（.114 実確認）**: **タイムアウト終了**（state=done・runDetail=timeout・runExit=124・exit=124・buildExit=0・30分）。run.log の state-hash は **vblank 45500 まで進行**（44900→45500 と増加＝stall ではなく進行中）→ **236826 未到達・stall 再現せず**・stall ダンプなし。r077 の 30分 timeout は 236826 到達に不足（r074 は 236826 まで到達）。
+- **r074 stall（236826）scheduler.txt 実測**: `running_thread=0`・`ready_queues=none`。thread1 `status=1`(Ready) prio=0/1・wait=0(id=0)・suspend=0・wakeup=0・pc=0x1027a8。thread2 `status=2`(Waiting) prio=8/8 wait=sema4・thread3 `status=2` prio=4/4 wait=sema9・thread4 `status=2` prio=4/4 wait=sema10。sema4 count=0 max=255 waiters=1（sema9/10 も待ち）。
+- **異常（第3の stall シグネチャ）**: thread1 が **Ready（status=1）なのに ready queue に入れず未スケジュール**（ready_queues=none・running_thread=0）→ scheduler がディスパッチしない → thread1 が signal する sema 4/9/10 が signal されず → thread2/3/4 が永久待ち＝デッドロック。r071/r072（thread1 Dormant status=5）とは別変異。
+- **r077 との突き合わせ**: r077 は 45500 で timeout（236826 未到達）＝**再現証拠なし**。r074 の単一ダンプのみの解析。
+- **missing-target 確認（規則3）**: r074 stall は jump-in missing-target self-jump spin ではなく **scheduler デッドロック**（thread1 Ready 未スケジュール）。missing-target 系統ではない。
+- **前提検証（規則4）/反証（規則5）**: thread1 Ready 未スケジュールは (a) status=1 の stale／(b) ready queue 入れ損な scheduler バグ／(c) prio 0 のディスパッチ欠如 のいずれかだが、単一原因へは反証していない。
+- **根因（規則1・6）**: **未特定**。thread1 が「Ready なのに ready queue に入れずディスパッチされない」機構が確定していない。r077 timeout は証拠を加えない。
+- **必要な証拠**: (a) Ready thread1 が ready queue に入れずディスパッチされない理由の **scheduler 計装**（ready queue 状態・ディスパッチ選択ロジック・thread1 の enqueue 経路）、または (b) **成功再現**（236826 到達する run＋stall ダump。r077 は timeout 延長または target 低下で到達可能）。
+
 ## Verification
 
 - r032 案A/案B build+run（2026-12-05・経過 6分14秒）: `background_build.ps1 start main_wall_diag_1`（内部 = `tools/analysis/r004/main_wall_diag_build_run.ps1` → ninja 増分ビルド exit 0 → `PS2X_WALL_DIAG=1` → `tools/analysis/r004/main_run_capture_fullenv.ps1 -DumpDir scratch/r032_wall_diag`）→ exit:0・exe 17:37:56 更新（56,801,792 bytes）・dump 10 ファイル @17:43:50・ログ末尾 `[run] exiting loop`（完了判定は終了コード＋ログ末尾＋成果物日時で確認）。
