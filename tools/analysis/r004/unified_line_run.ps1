@@ -75,10 +75,13 @@ param(
 #     -StallSamples / -StallSampleTicks  stall-net window (defaults 20/120 = previous hardcoded values;
 #                      main_run_lowlog_wall used 60/300)
 #
-# 2026-12-07 run-identity arguments (section 3, user instruction):
-#     -RunName   derives run-exclusive DumpDir (scratch/<RunName>), log (scratch/<RunName>_run.log) and
-#                GS cache (scratch/pcsx2gs_cache_<RunName>). Explicit -DumpDir / -LogFile / -CacheDir
-#                override the derived values. Without -RunName the previous defaults are kept.
+# 2026-12-07 run-identity arguments (section 3, user instruction; paths revised same day):
+#     -RunName   consolidates all run output under scratch/runs/<RunName>/: DumpDir =
+#                scratch/runs/<RunName>, log = scratch/runs/<RunName>/<RunName>.log,
+#                GS cache = scratch/runs/<RunName>/gs_cache. Explicit -DumpDir / -LogFile /
+#                -CacheDir override the derived values. Without -RunName the previous
+#                defaults are kept (backward compatible). Past flat scratch logs/dumps and
+#                build logs are out of scope (not moved).
 #     -LogFile   this script redirects its own stdout and the runner's stdout/stderr to the file
 #                (overwrite: fresh log per run), so parallel runs never mix. Console gets a "log ->" pointer.
 #     -CacheDir  GS cache directory (default scratch\pcsx2gs_cache, shared across runs when not derived).
@@ -107,11 +110,17 @@ if ($Interactive -and $TargetVblank) {
     Write-Output "warning: -Interactive runs without a target vblank; -TargetVblank is ignored"
 }
 
-# -RunName derivation: run-exclusive dump dir / log / GS cache. Explicit args win.
+# -RunName derivation (2026-12-07 revision): all run output under scratch/runs/<RunName>/:
+#   DumpDir = scratch/runs/<RunName>, LogFile = scratch/runs/<RunName>/<RunName>.log,
+#   CacheDir = scratch/runs/<RunName>/gs_cache. Explicit -DumpDir / -LogFile / -CacheDir win.
+#   Without -RunName the previous defaults are kept (backward compatible). Past flat scratch
+#   logs/dumps and build logs are out of scope (not moved).
 if ($RunName) {
-    if (-not $DumpDir) { $DumpDir = "scratch/$RunName" }
-    if (-not $LogFile) { $LogFile = "scratch/${RunName}_run.log" }
-    if (-not $CacheDir) { $CacheDir = "scratch/pcsx2gs_cache_$RunName" }
+    $runDir = "scratch/runs/$RunName"
+    if (-not $DumpDir) { $DumpDir = $runDir }
+    if (-not $LogFile) { $LogFile = "$runDir/$RunName.log" }
+    $cacheDerived = -not $CacheDir
+    if ($cacheDerived) { $CacheDir = "$runDir/gs_cache" }
 }
 if (-not $CacheDir) { $CacheDir = "scratch\pcsx2gs_cache" }
 
@@ -223,6 +232,13 @@ if ($DryRun) {
     Write-Output $header
     Write-Output "dry-run: run not executed"
     exit 0
+}
+
+# Create run output dirs here (not on DryRun): run dir (dump / log parent) and the
+# derived per-run GS cache dir.
+if ($RunName) {
+    New-Item -ItemType Directory -Path $runDir -Force | Out-Null
+    if ($cacheDerived) { New-Item -ItemType Directory -Path $CacheDir -Force | Out-Null }
 }
 
 if ($LogFile) {
