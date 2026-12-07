@@ -625,6 +625,37 @@
 - frame.png: 対戦画面（CHALLENGER vs CHALLENGER・timer 74・KENSHIRO vs RAOH・体力/BOOST/AURA）＝タイトル画面（無入力／応答破壊時の基準）から進行。START 入力へのゲーム反応を確認。
 - フェーズ1 完了条件（メモリーカード確認画面以降の画面遷移級反応・証拠付き）を満たした。chain end-to-end: 転送完了→応答消費（reply 保護）→jump-in 解消→進行→反応。
 
+### 2026-12-06 23:1x JST 環境事实: .104＝本端末（実コントローラは本端末接続）
+
+- .104（192.168.2.104）は本端末のこと。S:\Documents\Kilo_Commons\HokutoConvert は .104 上にあり、実コントローラ（DualSense Edge）も本端末に接続。
+- 以降の入力検証の build／runner は .104＝本端末で実施する（ローカル セッション1 で GUI window）。relay .114 は別マシンのヘッドレス検証用。
+- 実 HID 入力の生死はローカル run の [pad-hid] controllers=1／[padread] source=hid で判定。HID backend は既定 ON（CMake PS2X_ENABLE_HID_PAD_BACKEND・非VITA）＋runtime env PS2X_PAD_HID_BACKEND=1。
+
+### 2026-12-07 01:2x JST コントローラ線: 実 HID 対話 run 準備（ps2_hid_pad_backend.cpp 編集＋launch_local_hid_interactive.ps1 作成）・実装済み未検証
+
+2026-12-06 23:1x の環境事実（.104＝本端末・実コントローラ DualSense Edge 本端末接続・以降の入力検証は .104＝本端末のローカル run・[pad-hid] controllers=1／[padread] source=hid で生死判定）を踏まえ、実 HID コントローラ対話 run のローカル実施準備を旧セッション（入力線）が今夜加えた。変更は 2 件・いずれも**実装済み・未検証（ビルド未実施、実機確認は明日以降）**。
+
+**変更1: `scratch/vendor_unified/PS2Recomp/ps2xRuntime/src/lib/ps2_hid_pad_backend.cpp` 編集**
+- 内容（現行ファイル）: `PSPadBackend::readController` に (a) SDL イベントポンプ（`SDL_PollEvent` ドレイン＋`SDL_GameControllerUpdate`）と (b) コントローラハンドラの永続化（read ごとの open/close ではなく、初回検出または選択インスタンス変更時のみ `SDL_GameControllerOpen`・デストラクタ/デバイス喪失時クローズ）実装。
+- ねらい（ファイル内コメント）: DualSense Edge の btns が 0xffff（全離し）固定となり実押下が guest に到達しない問題の修正。イベントをポンプしないとボタン状態が open 時（全離し）のまま残り `SDL_GameControllerGetButton` が常に 0、per-read open/close は RawInput 登録を churn して状態更新を取りこぼす。
+- 状態: **実装済み・未検証（ビルド未実施、実機確認は明日以降）**。
+- diff 確認: 現行 hash `a8f94d99`・LastWriteTime 2026-12-07 1:25:59。統合時点 hash `d057bb39`（vendor_fps 完全一致・integration task 記録）から変更あり。本ファイルは vendor_unified git で untracked・統合元 vendor_fps ツリーは削除済み（ゴミ箱）のため行単位 diff は直接取得できず、変更内容は現行ファイルのポンプ処理＋永続化＋修正コメントから確認。
+
+**変更2: `docs/ai/tmp/launch_local_hid_interactive.ps1` 作成**
+- 内容: 統合ツリー（scratch/vendor_unified）向け実 HID 対話 run の launch。GPU authoritative（`PS2X_GS_BACKEND=pcsx2`・`PS2X_GS_AUTHORITATIVE=1`・DLL/resources は統合ツリー third_party・CACHE/SCALE=1/VSYNC=0）＋ candidate runner 基盤（`PS2X_GUEST_HEAP_GUARD=0`・`PS2X_SCHED_DETERMINISTIC=1`）＋ `PS2X_PAD_READ_DIAG=1`（[padread] 実 device 入力証拠）＋ `PS2X_R013_TARGET_VBLANK=10000000`・dump `scratch/r058_hid_interactive_unified`。`PS2X_INPUT_SCENARIO` 意図的に未設定（実 HID のみ・合成入力なし）。`PS2X_GPU_READBACK_DIAG` 未設定（ユーザー指示 2026-12-07: 対話 run は readback 診断 OFF・[gpu-authority-summary] 常時流しはノイズ。GPUGS 証拠は [pcsx2gs-open]/[pcsx2gs-open-diag]＋[pcsx2gs-fallback] 不在で担保）。build=`scratch/build/PS2Recomp_unified_dev_noltcg_ninja`。
+- ねらい: .104（本端末）実コントローラ（DualSense Edge）対話 run 起動（23:1x の検証方針・[pad-hid]/[padread] source=hid で実 HID 入力の生死判定）。
+- 状態: **実装済み・未検証（ビルド未実施、実機確認は明日以降）**。
+
+**共通**: 変更はいずれも**実装済み・未検証（ビルド未実施、実機確認は明日以降）**。コードの変更自体は本監査・記録の段階では加えていない（ユーザー指示: 監査と記録のみ）。ビルドはメイン側ランナーの余計な処理削除の検証として後日実施（ユーザー指示・順序修正済み）。
+
+### 展望: 実機確認の次段（ユーザー決定 2026-12-07・記録のみ）
+
+- **コントローラ操作可能になったら、一度遊べる状態にしておくこと。**
+- その際、**デッドロック検知と jump-in 検知は有効にしてログを残す**こと — テストプレイの形で解析していけるようにする。
+  - デッドロック検知: `PS2X_SEMA_DEADLOCK_DIAG`（トリガー方式 capture + SignalSema リング・実装済み: メイン線 wall タスク §15・2026-12-07）。
+  - jump-in 検知: `[guest-branch:missing-target]` / `[missing-target:graceful-return]` ログ（停止点分類の証拠源）。
+- 状態: **記録のみ。** コントローラ実機確認そのものは明日以降で、開始はユーザー合図待ちであることに変わりはない。
+
 ## Verification
 
 （記入）
