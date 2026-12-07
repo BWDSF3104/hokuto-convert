@@ -178,6 +178,19 @@ DualSense Edge（vendor=1356=0x054C・product=3570=0x0DF2）。
 8. **"Auto" 選択時の記憶**: Auto 選択時 `controller_vid_pid` は空。次回のため前回の
    選択 VID:PID を "remember" ヒントとして保持する手がある。
 
+## 準備再開核（2026-12-07 22:2x JST・ユーザー帰宅前のコントローラ実機テスト準備）
+
+ユーザーがまもなく帰宅。コントローラ実機テスト（DualSense Edge）をいつでも実施できる状態にした。Kilo は準備・確認のみで**実機テストは開始していない**（DualSense 検出の事前確認はテスト実施時にユーザーが行う・Kilo は -DryRun のみ実行し controller 検出しない）。
+
+- **current runner exe に機器選択込み**: `ps2EntryRunner.exe` 58778624 bytes @ 21:59:55（r087 build・completion-sema 計装込み）。findstr で `PS2X_PAD_CONTROLLER_VID_PID` + `status=select` 文字列存在確認。`ps2_hid_pad_backend.cpp` mtime 17:12:58（backlog3 検証後無変更）→ 機器選択 .obj が current exe にリンク済み。
+- **launcher 選択 UI あり**: `hokuto_launcher.exe` 156672 bytes @ 17:19:19（backlog3 検証 build）。`controller_vid_pid` 文字列存在。`ApplyEnv()`（launcher_win32.cpp:220）が full env 設定: GPU（PS2X_GS_BACKEND=pcsx2 / AUTHORITATIVE / DLL / RESOURCES / CACHE / SCALE）+ display（MODE/WIDTH/HEIGHT）+ FPS + controller map + **PS2X_PAD_CONTROLLER_VID_PID**（:279/283）。`LaunchGame()`（:301）→ `CreateProcessA(lpEnvironment=nullptr)` が launcher env 継承 → runner へ機器選択伝播。
+- **正典 interactive 経路 利用可能**: `tools/analysis/r004/unified_line_run.ps1 -Line main -Interactive`（正典 rule 方針4・`docs/ai/rules/unified-line-runner-canonical.md`）。`-DryRun` 検証: `target_vblank=(none) optins=[Interactive] exe=...ps2EntryRunner.exe` + "run not executed"（実行せず経路確認・controller 検出なし）。interactive = 目標 vblank なし・stall ネットなし・停止されるまで走る・`PS2X_PAD_READ_DIAG=1` 内蔵。elf 存在（`scratch/extracted/SLPM_666.60` 2082224 bytes @ 2026-11-26）。
+- **launch_local_hid_interactive.ps1**（docs/ai/tmp/）= 入口ではない（歴史的参照・正典 rule 方針4）。
+- **起動経路 2 本（両方準備済み）**:
+  - (a) `hokuto_launcher.exe`（機器選択 UI + GPU/display 設定 → Launch → interactive runner）。注意: launcher は `PS2X_PAD_READ_DIAG` を既定設定しない（パッド入力証拠が必要なら env 追加 or 経路 (b)）。
+  - (b) `unified_line_run.ps1 -Line main -Interactive`（正典・PS2X_PAD_READ_DIAG 内蔵）。機器選択は `PS2X_PAD_CONTROLLER_VID_PID` env（手動設定）or first-found fallback — DualSense Edge が単一コントローラなら自動選択（別環境で VID:PID 明示可 `054C:0DF2`）。
+- **r087 run 走行中**（background・wall 検証・main-wall task 2026-12-05）: local runner slot を占有。ユーザー実機テスト前に完了待ち or r087 停止要（local `ps2EntryRunner.exe` は同時 1 本）。Kilo は能動的に停止しない（ストール調査を中断しない指示）。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除
