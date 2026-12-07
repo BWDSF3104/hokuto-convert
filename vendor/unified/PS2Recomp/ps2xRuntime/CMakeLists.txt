@@ -412,6 +412,7 @@ add_library(ps2_runtime STATIC
     src/lib/ps2_ipu.cpp
     src/lib/ps2_pad.cpp
     src/lib/ps2_hid_pad_backend.cpp
+    src/lib/ps2_controller_map.cpp
     src/lib/ps2_rom_device.cpp
     src/lib/ps2_vfs.cpp
     src/lib/ps2_runtime.cpp
@@ -569,13 +570,19 @@ endif()
 # Hokuto launcher (Outlook 1/2/3 common foundation): pre-game settings UI.
 # Windows-only NATIVE Win32 dialog app (replaces the earlier raylib+imgui version).
 # Assembles the runner env (display resolution/mode, frame-rate limit default 60,
-# VSync default off, pcsx2gs backend paths) and launches ps2EntryRunner.exe.
-# CLI: --selftest / --launch (automated verification). Console subsystem kept for v1.
+# VSync default off, pcsx2gs backend paths, controller map path) and launches
+# ps2EntryRunner.exe. CLI: --selftest / --launch (automated verification).
+# Console subsystem kept for v1.
 if(WIN32 AND NOT PS2X_IS_VITA AND NOT PS2X_IS_ANDROID)
     add_executable(hokuto_launcher
         src/launcher/main.cpp
         src/launcher/launcher_win32.cpp
+        # Shared pure-C++ controller map module (Outlook 3): PS2 button model,
+        # host token list, config parse/save. No SDL/raylib/Win32 dependency,
+        # so it compiles into the launcher as well as ps2_runtime.
+        src/lib/ps2_controller_map.cpp
     )
+    target_include_directories(hokuto_launcher PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
     target_link_libraries(hokuto_launcher PRIVATE user32 comctl32)
     if(MSVC)
         target_compile_options(hokuto_launcher PRIVATE /FS)

@@ -2,9 +2,10 @@
 //
 // Pre-game settings UI: display resolution (dynamically enumerated), window mode,
 // frame-rate limit (default = original 60), VSync (default = off), GS presentation
-// scale (Outlook 2: pure-2D high resolution; guest frame buffer stays 640x448).
-// Persists to launcher.ini, assembles the runner environment, and launches
-// ps2EntryRunner.exe.
+// scale (Outlook 2: pure-2D high resolution; guest frame buffer stays 640x448),
+// controller mapping (Outlook 3: PS2 button <- host gamepad input; modal native
+// dialog editing runner_config/controller_map.ini). Persists to launcher.ini,
+// assembles the runner environment, and launches ps2EntryRunner.exe.
 //
 // Native Win32 dialog UI (replaces the earlier raylib+imgui version). Modern
 // common-controls v6 theme, Segoe UI, grouped layout, and a status bar for
@@ -20,12 +21,14 @@
 // English-only source comments (MSVC C4819 codepage avoidance / portability).
 
 #include "launcher_win32.h"
+#include "runtime/ps2_controller_map.h"
 
 #include <windows.h>
 #include <commctrl.h>
 
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <string>
 #include <vector>
@@ -86,6 +89,7 @@ static void LoadIni(Settings &s)
         else if (key == "dll") s.dll = val;
         else if (key == "resources") s.resources = val;
         else if (key == "cache") s.cache = val;
+        else if (key == "controller_map") s.controllerMap = val;
     }
 }
 
@@ -105,6 +109,7 @@ static void SaveIni(const Settings &s)
     out << "dll=" << s.dll << "\n";
     out << "resources=" << s.resources << "\n";
     out << "cache=" << s.cache << "\n";
+    out << "controller_map=" << s.controllerMap << "\n";
 }
 
 // ---------------------------------------------------------------------------
@@ -119,6 +124,20 @@ static int RunSelfTest(const Settings &s)
     ApplyEnv(s, resolutions);
     PrintEnv();
     std::printf("[launcher-selftest] ini=%s\n", IniPath().c_str());
+
+    // Controller map (Outlook 3): show what the runner will load through
+    // PS2X_CONTROLLER_MAP (same module the runner uses, so this exercises the
+    // real parse/default path).
+    std::string mapStatus;
+    const hokuto_input::ControllerMap map =
+        hokuto_input::LoadControllerMap(s.controllerMap, mapStatus);
+    std::printf("[launcher-selftest] controller-map: %s\n", mapStatus.c_str());
+    for (int i = 0; i < hokuto_input::kPs2ButtonCount; ++i)
+    {
+        std::printf("[launcher-selftest]   %-8s = %s\n",
+                    hokuto_input::kPs2Buttons[i].name,
+                    hokuto_input::FormatBindings(map, i).c_str());
+    }
     return 0;
 }
 
@@ -144,6 +163,16 @@ static const int kIdLaunchBtn = 1005;
 static const int kIdSaveBtn = 1006;
 static const int kIdStatusBar = 1007;
 static const int kIdScaleCombo = 1008;
+static const int kIdControllerBtn = 1009;
+
+// Controller mapping dialog (Outlook 3): modal-style owned popup window with
+// one combo per PS2 button (2 columns x 8 rows). Combos carry the host-token
+// index in their item data (0 = unbound, otherwise tokenIndex + 1).
+static const wchar_t *kMapWndClass = L"HokutoControllerMapWnd";
+static const int kIdMapComboBase = 1100;
+static const int kIdMapResetBtn = 1120;
+static const int kIdMapSaveBtn = 1121;
+static const int kIdMapCloseBtn = 1122;
 
 // GS presentation scale choices (Outlook 2). Index i -> multiplier i+1.
 // The guest frame buffer stays 640x448; the multiplier only scales the
@@ -162,6 +191,12 @@ struct GuiState
     HWND statusBar = nullptr;
     HFONT font = nullptr;
     bool launched = false;
+
+    // Controller mapping dialog state (Outlook 3).
+    HWND mapWnd = nullptr;
+    HWND mapCombos[hokuto_input::kPs2ButtonCount] = {};
+    HWND mapStatus = nullptr;
+    hokuto_input::ControllerMap map;
 };
 
 static void SetStatus(GuiState *g, const std::wstring &text)
@@ -235,6 +270,251 @@ static bool ReadControls(GuiState *g, std::wstring *err)
     return true;
 }
 
+// ---------------------------------------------------------------------------
+// Controller mapping dialog (Outlook 3). Native Win32 popup owned by the main
+// window; the parent is disabled while it is open (modal-style). Edits the
+// shared controller map (runner_config/controller_map.ini by default) that the
+// runner loads through PS2X_CONTROLLER_MAP. The UI edits one host input per
+// PS2 button (the config format also accepts comma-separated OR lists for
+// hand editing; saving from the dialog collapses a button to a single token).
+// ---------------------------------------------------------------------------
+static void SetMapStatus(GuiState *g, const std::wstring &text)
+{
+    if (g->mapStatus)
+        SendMessageW(g->mapStatus, WM_SETTEXT, 0, (LPARAM)text.c_str());
+}
+
+static void PopulateMapCombo(GuiState *g, int buttonIndex)
+{
+    HWND combo = g->mapCombos[buttonIndex];
+    if (!combo)
+        return;
+    SendMessageW(combo, CB_RESETCONTENT, 0, 0);
+    SendMessageW(combo, CB_ADDSTRING, 0, (LPARAM)L"- unbound -");
+    SendMessageW(combo, CB_SETITEMDATA, 0, 0);
+    for (int t = 0; t < hokuto_input::kHostInputCount; ++t)
+    {
+        const std::wstring w = ToWide(hokuto_input::kHostInputs[t].label);
+        SendMessageW(combo, CB_ADDSTRING, 0, (LPARAM)w.c_str());
+        SendMessageW(combo, CB_SETITEMDATA, (WPARAM)(t + 1), (LPARAM)(t + 1));
+    }
+    int sel = 0;
+    const std::vector<std::string> &binds = g->map.bindings[buttonIndex];
+    if (!binds.empty())
+    {
+        const int tokenIndex = hokuto_input::HostInputIndexByToken(binds[0]);
+        if (tokenIndex >= 0)
+            sel = tokenIndex + 1;
+    }
+    SendMessageW(combo, CB_SETCURSEL, (WPARAM)sel, 0);
+}
+
+static void RepopulateAllMapCombos(GuiState *g)
+{
+    for (int i = 0; i < hokuto_input::kPs2ButtonCount; ++i)
+        PopulateMapCombo(g, i);
+}
+
+// Absolute path the dialog saves to (same resolution as ApplyEnv).
+static std::string ResolveMapSavePath(const Settings &s)
+{
+    const std::string &configured = s.controllerMap.empty()
+                                        ? hokuto_input::DefaultConfigPath()
+                                        : s.controllerMap;
+    std::error_code ec;
+    const std::filesystem::path absPath =
+        std::filesystem::absolute(std::filesystem::path(configured), ec);
+    return ec ? configured : absPath.lexically_normal().string();
+}
+
+static bool ReadMapControls(GuiState *g, hokuto_input::ControllerMap &out, std::wstring *err)
+{
+    out = g->map;
+    out.source = "dialog";
+    for (int i = 0; i < hokuto_input::kPs2ButtonCount; ++i)
+    {
+        const HWND combo = g->mapCombos[i];
+        if (!combo)
+        {
+            if (err) *err = L"Controller dialog is not fully initialized.";
+            return false;
+        }
+        const int sel = (int)SendMessageW(combo, CB_GETCURSEL, 0, 0);
+        out.bindings[i].clear();
+        if (sel <= 0)
+            continue; // "- unbound -" (or nothing selected)
+        const INT_PTR data = (INT_PTR)SendMessageW(combo, CB_GETITEMDATA, (WPARAM)sel, 0);
+        if (data <= 0 || data > hokuto_input::kHostInputCount)
+        {
+            if (err) *err = L"Invalid host input selection.";
+            return false;
+        }
+        out.bindings[i].emplace_back(hokuto_input::kHostInputs[data - 1].token);
+    }
+    return true;
+}
+
+static LRESULT CALLBACK MapWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
+{
+    GuiState *g = reinterpret_cast<GuiState *>(GetWindowLongPtr(hwnd, GWLP_USERDATA));
+    switch (msg)
+    {
+    case WM_CREATE:
+    {
+        CREATESTRUCT *cs = reinterpret_cast<CREATESTRUCT *>(lParam);
+        g = reinterpret_cast<GuiState *>(cs->lpCreateParams);
+        SetWindowLongPtr(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(g));
+        g->mapWnd = hwnd;
+
+        HINSTANCE hInst = GetModuleHandle(nullptr);
+        auto mkStatic = [&](const wchar_t *text, int x, int y, int w, int h)
+        {
+            HWND c = CreateWindowExW(0, L"STATIC", text, WS_CHILD | WS_VISIBLE | SS_LEFT,
+                                     x, y, w, h, hwnd, nullptr, hInst, nullptr);
+            if (g->font) SendMessageW(c, WM_SETFONT, (WPARAM)g->font, TRUE);
+            return c;
+        };
+
+        mkStatic(L"PS2 button  <-  gamepad input", 12, 10, 416, 18);
+        mkStatic(L"Save persists to the config file; the runner applies it on next launch.",
+                 12, 30, 416, 18);
+
+        // 16 rows: two columns of eight. Button i -> column i/8, row i%8.
+        for (int i = 0; i < hokuto_input::kPs2ButtonCount; ++i)
+        {
+            const int column = i / 8;
+            const int row = i % 8;
+            const int labelX = (column == 0) ? 12 : 224;
+            const int comboX = (column == 0) ? 80 : 292;
+            const int y = 56 + row * 26;
+
+            const std::wstring label = ToWide(hokuto_input::kPs2Buttons[i].label);
+            mkStatic(label.c_str(), labelX, y, 64, 20);
+
+            g->mapCombos[i] = CreateWindowExW(WS_EX_CLIENTEDGE, L"COMBOBOX", L"",
+                                              WS_CHILD | WS_VISIBLE | WS_TABSTOP | CBS_DROPDOWNLIST,
+                                              comboX, y - 2, 136, 300, hwnd,
+                                              (HMENU)(INT_PTR)(kIdMapComboBase + i), hInst, nullptr);
+            if (g->font) SendMessageW(g->mapCombos[i], WM_SETFONT, (WPARAM)g->font, TRUE);
+        }
+        RepopulateAllMapCombos(g);
+
+        auto mkButton = [&](const wchar_t *text, int x, int y, int w, int h, int id, DWORD extraStyle)
+        {
+            HWND c = CreateWindowExW(0, L"BUTTON", text,
+                                     WS_CHILD | WS_VISIBLE | WS_TABSTOP | extraStyle,
+                                     x, y, w, h, hwnd, (HMENU)(INT_PTR)id, hInst, nullptr);
+            if (g->font) SendMessageW(c, WM_SETFONT, (WPARAM)g->font, TRUE);
+            return c;
+        };
+        mkButton(L"Reset Defaults", 12, 268, 130, 26, kIdMapResetBtn, 0);
+        mkButton(L"Save", 150, 268, 90, 26, kIdMapSaveBtn, BS_DEFPUSHBUTTON);
+        mkButton(L"Close", 348, 268, 80, 26, kIdMapCloseBtn, 0);
+
+        g->mapStatus = CreateWindowExW(0, L"STATIC", L"",
+                                       WS_CHILD | WS_VISIBLE | SS_LEFT,
+                                       12, 302, 416, 18, hwnd, nullptr, hInst, nullptr);
+        if (g->font) SendMessageW(g->mapStatus, WM_SETFONT, (WPARAM)g->font, TRUE);
+
+        SetMapStatus(g, ToWide("Loaded: " + g->map.source));
+        return 0;
+    }
+    case WM_COMMAND:
+    {
+        const int id = LOWORD(wParam);
+        if (id >= kIdMapComboBase && id < kIdMapComboBase + hokuto_input::kPs2ButtonCount &&
+            HIWORD(wParam) == CBN_SELCHANGE)
+        {
+            const int i = id - kIdMapComboBase;
+            const int sel = (int)SendMessageW(g->mapCombos[i], CB_GETCURSEL, 0, 0);
+            std::wstring text = ToWide(hokuto_input::kPs2Buttons[i].label) + L" <- ";
+            if (sel > 0 && sel <= hokuto_input::kHostInputCount)
+                text += ToWide(hokuto_input::kHostInputs[sel - 1].label);
+            else
+                text += L"unbound";
+            text += L"  (Save to persist)";
+            SetMapStatus(g, text);
+            return 0;
+        }
+        if (id == kIdMapResetBtn)
+        {
+            g->map = hokuto_input::DefaultControllerMap();
+            RepopulateAllMapCombos(g);
+            SetMapStatus(g, L"Defaults loaded - press Save to persist.");
+            return 0;
+        }
+        if (id == kIdMapSaveBtn)
+        {
+            hokuto_input::ControllerMap out;
+            std::wstring err;
+            if (!ReadMapControls(g, out, &err))
+            {
+                SetMapStatus(g, err.empty() ? L"Save failed." : err);
+                return 0;
+            }
+            const std::string path = ResolveMapSavePath(g->settings);
+            std::string saveErr;
+            if (hokuto_input::SaveControllerMapFile(out, path, saveErr))
+            {
+                g->map = out;
+                SetMapStatus(g, ToWide("Saved: " + path));
+            }
+            else
+            {
+                SetMapStatus(g, ToWide("Save failed: " + saveErr));
+            }
+            return 0;
+        }
+        if (id == kIdMapCloseBtn)
+        {
+            DestroyWindow(hwnd);
+            return 0;
+        }
+        return 0;
+    }
+    case WM_DESTROY:
+        if (g)
+        {
+            g->mapWnd = nullptr;
+            g->mapStatus = nullptr;
+            for (int i = 0; i < hokuto_input::kPs2ButtonCount; ++i)
+                g->mapCombos[i] = nullptr;
+            HWND owner = GetWindow(hwnd, GW_OWNER);
+            if (owner)
+                EnableWindow(owner, TRUE);
+        }
+        return 0;
+    }
+    return DefWindowProc(hwnd, msg, wParam, lParam);
+}
+
+static void OpenControllerDialog(GuiState *g, HWND mainWnd)
+{
+    if (g->mapWnd && IsWindow(g->mapWnd))
+    {
+        SetForegroundWindow(g->mapWnd);
+        return;
+    }
+    std::string status;
+    g->map = hokuto_input::LoadControllerMap(g->settings.controllerMap, status);
+
+    HINSTANCE hInst = GetModuleHandle(nullptr);
+    const DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU;
+    HWND hwnd = CreateWindowExW(0, kMapWndClass, L"Controller Mapping", style,
+                                CW_USEDEFAULT, CW_USEDEFAULT, 456, 365,
+                                mainWnd, nullptr, hInst, g);
+    if (!hwnd)
+        return;
+    // Fit the client area (controls end at y=320; caption adds the rest).
+    RECT rc{0, 0, 440, 326};
+    AdjustWindowRectEx(&rc, style, FALSE, 0);
+    SetWindowPos(hwnd, nullptr, 0, 0, rc.right - rc.left, rc.bottom - rc.top,
+                 SWP_NOMOVE | SWP_NOZORDER);
+    EnableWindow(mainWnd, FALSE);
+    ShowWindow(hwnd, SW_SHOW);
+    UpdateWindow(hwnd);
+}
+
 static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 {
     GuiState *g = reinterpret_cast<GuiState *>(GetWindowLongPtr(hwnd, GWLP_USERDATA));
@@ -305,6 +585,12 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         CreateWindowExW(0, L"BUTTON", L"Save",
                         WS_CHILD | WS_VISIBLE | WS_TABSTOP,
                         232, 212, 80, 30, hwnd, (HMENU)(INT_PTR)kIdSaveBtn, hInst, nullptr);
+        // Controller mapping (Outlook 3): opens the modal-style mapping dialog.
+        HWND controllerBtn = CreateWindowExW(0, L"BUTTON", L"Controller Mapping...",
+                                             WS_CHILD | WS_VISIBLE | WS_TABSTOP,
+                                             104, 248, 208, 26, hwnd,
+                                             (HMENU)(INT_PTR)kIdControllerBtn, hInst, nullptr);
+        if (g->font) SendMessageW(controllerBtn, WM_SETFONT, (WPARAM)g->font, TRUE);
 
         // Status bar.
         g->statusBar = CreateWindowExW(0, L"msctls_statusbar32", L"",
@@ -349,6 +635,11 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             {
                 SetStatus(g, err.c_str());
             }
+            return 0;
+        }
+        if (id == kIdControllerBtn)
+        {
+            OpenControllerDialog(g, hwnd);
             return 0;
         }
         if (id == kIdLaunchBtn)
@@ -403,6 +694,16 @@ static int RunGui(Settings &s)
     wc.lpszClassName = kWndClass;
     RegisterClassExW(&wc);
 
+    // Controller mapping dialog class (Outlook 3).
+    WNDCLASSEXW mc{ sizeof(mc) };
+    mc.style = CS_HREDRAW | CS_VREDRAW;
+    mc.lpfnWndProc = MapWndProc;
+    mc.hInstance = GetModuleHandle(nullptr);
+    mc.hCursor = LoadCursor(nullptr, IDC_ARROW);
+    mc.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1);
+    mc.lpszClassName = kMapWndClass;
+    RegisterClassExW(&mc);
+
     GuiState g;
     g.settings = s;
     g.resolutions = EnumerateResolutions();
@@ -414,9 +715,9 @@ static int RunGui(Settings &s)
     if (!hwnd)
         return 1;
 
-    // Fit the client area so all controls are visible (buttons end at y=242;
-    // the status bar occupies the bottom ~22px of the client area).
-    RECT rc{ 0, 0, 352, 268 };
+    // Fit the client area so all controls are visible (the controller-mapping
+    // button ends at y=274; the status bar occupies the bottom ~22px).
+    RECT rc{ 0, 0, 352, 296 };
     AdjustWindowRectEx(&rc, style, FALSE, 0);
     SetWindowPos(hwnd, nullptr, 0, 0, rc.right - rc.left, rc.bottom - rc.top, SWP_NOMOVE | SWP_NOZORDER);
 

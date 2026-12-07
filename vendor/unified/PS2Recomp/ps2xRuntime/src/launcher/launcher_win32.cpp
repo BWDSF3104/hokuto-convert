@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -103,13 +104,31 @@ void ApplyEnv(const Settings &s, const std::vector<Resolution> &resolutions)
     // also floors at 1.0, but a sane env is better than a silent floor.
     const std::string scaleStr = std::to_string(s.gsScale < 1 ? 1 : s.gsScale);
     SetEnvironmentVariableA("PS2X_PCSX2GS_SCALE", scaleStr.c_str());
+    // Controller map (Outlook 3): hand the runner the config path the launcher
+    // edits. Resolve relative paths against the current working directory so
+    // the runner loads the same file regardless of its own working directory.
+    // Empty setting = leave the env unset (runner falls back to its default
+    // <cwd>/runner_config/controller_map.ini, then built-in defaults).
+    if (!s.controllerMap.empty())
+    {
+        std::error_code ec;
+        const std::filesystem::path absPath =
+            std::filesystem::absolute(std::filesystem::path(s.controllerMap), ec);
+        const std::string mapPath = ec ? s.controllerMap : absPath.lexically_normal().string();
+        SetEnvironmentVariableA("PS2X_CONTROLLER_MAP", mapPath.c_str());
+    }
+    else
+    {
+        SetEnvironmentVariableA("PS2X_CONTROLLER_MAP", nullptr);
+    }
 }
 
 void PrintEnv()
 {
     const char *keys[] = {"PS2X_DISPLAY_MODE", "PS2X_DISPLAY_WIDTH", "PS2X_DISPLAY_HEIGHT",
                           "PS2X_HOST_TARGET_FPS", "PS2X_PCSX2GS_VSYNC", "PS2X_GS_BACKEND",
-                          "PS2X_PCSX2GS_DLL", "PS2X_PCSX2GS_CACHE", "PS2X_PCSX2GS_SCALE"};
+                          "PS2X_PCSX2GS_DLL", "PS2X_PCSX2GS_CACHE", "PS2X_PCSX2GS_SCALE",
+                          "PS2X_CONTROLLER_MAP"};
     for (const char *k : keys)
     {
         char buf[512];

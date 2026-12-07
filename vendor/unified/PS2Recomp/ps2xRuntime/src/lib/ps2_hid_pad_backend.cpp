@@ -1,4 +1,7 @@
 #include "runtime/ps2_hid_pad_backend.h"
+#include "runtime/ps2_controller_map.h"
+
+#include "ps2_log.h"
 
 #include <cstdint>
 #include <string>
@@ -14,23 +17,8 @@
 
 namespace
 {
-    constexpr uint16_t PAD_LEFT = 0x0080u;
-    constexpr uint16_t PAD_DOWN = 0x0040u;
-    constexpr uint16_t PAD_RIGHT = 0x0020u;
-    constexpr uint16_t PAD_UP = 0x0010u;
-    constexpr uint16_t PAD_START = 0x0008u;
-    constexpr uint16_t PAD_R3 = 0x0004u;
-    constexpr uint16_t PAD_L3 = 0x0002u;
-    constexpr uint16_t PAD_SELECT = 0x0001u;
-    constexpr uint16_t PAD_SQUARE = 0x8000u;
-    constexpr uint16_t PAD_CROSS = 0x4000u;
-    constexpr uint16_t PAD_CIRCLE = 0x2000u;
-    constexpr uint16_t PAD_TRIANGLE = 0x1000u;
-    constexpr uint16_t PAD_R1 = 0x0800u;
-    constexpr uint16_t PAD_L1 = 0x0400u;
-    constexpr uint16_t PAD_R2 = 0x0200u;
-    constexpr uint16_t PAD_L2 = 0x0100u;
-
+    // PS2 button masks live in runtime/ps2_controller_map.h (kPs2Buttons) since
+    // Outlook 3; this TU only resolves host tokens and clears response bits.
     constexpr uint8_t kPadStickCenter = 0x80;
 
 #if PS2X_HID_PAD_BACKEND
@@ -89,6 +77,47 @@ namespace
         uint16_t vendorId = 0;
         uint16_t productId = 0;
     };
+
+    // Host-token resolution (Outlook 3): maps a token from
+    // hokuto_input::kHostInputs to an SDL gamepad input. The ids mirror
+    // SDL_GameControllerButton / SDL_GameControllerAxis of the pinned SDL2
+    // build; `isAxis` selects the getter (triggers are axes). Every token in
+    // kHostInputs must appear here; a missing token is skipped with a one-time
+    // warning at poll time (drift guard between module and SDL table).
+    struct SdlBindingEntry
+    {
+        const char *token;
+        bool isAxis;
+        int id;
+    };
+
+    const SdlBindingEntry *FindSdlBinding(const std::string &token)
+    {
+        static const SdlBindingEntry kTable[] = {
+            {"DPAD_UP", false, SDL_CONTROLLER_BUTTON_DPAD_UP},
+            {"DPAD_DOWN", false, SDL_CONTROLLER_BUTTON_DPAD_DOWN},
+            {"DPAD_LEFT", false, SDL_CONTROLLER_BUTTON_DPAD_LEFT},
+            {"DPAD_RIGHT", false, SDL_CONTROLLER_BUTTON_DPAD_RIGHT},
+            {"A", false, SDL_CONTROLLER_BUTTON_A},
+            {"B", false, SDL_CONTROLLER_BUTTON_B},
+            {"X", false, SDL_CONTROLLER_BUTTON_X},
+            {"Y", false, SDL_CONTROLLER_BUTTON_Y},
+            {"L1", false, SDL_CONTROLLER_BUTTON_LEFTSHOULDER},
+            {"R1", false, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER},
+            {"L2", true, SDL_CONTROLLER_AXIS_TRIGGERLEFT},
+            {"R2", true, SDL_CONTROLLER_AXIS_TRIGGERRIGHT},
+            {"L3", false, SDL_CONTROLLER_BUTTON_LEFTSTICK},
+            {"R3", false, SDL_CONTROLLER_BUTTON_RIGHTSTICK},
+            {"SELECT", false, SDL_CONTROLLER_BUTTON_BACK},
+            {"START", false, SDL_CONTROLLER_BUTTON_START},
+        };
+        for (const SdlBindingEntry &entry : kTable)
+        {
+            if (token == entry.token)
+                return &entry;
+        }
+        return nullptr;
+    }
 }
 #endif
 
@@ -159,7 +188,7 @@ bool PSPadHidBackend::readController(uint16_t &btns, uint8_t &rx, uint8_t &ry, u
     // Pump SDL events so HID reports (WM_INPUT etc.) are processed and joystick /
     // button state is refreshed. Without pumping, button state stays at the value
     // captured when the controller was opened (all released) and
-    // SDL_GameControllerGetButton always returns 0 — real presses never reach the
+    // SDL_GameControllerGetButton always returns 0 - real presses never reach the
     // guest. This is the fix for DualSense Edge btns stuck at 0xffff.
     SDL_Event sdlEvent;
     while (SDL_PollEvent(&sdlEvent))
@@ -235,38 +264,48 @@ bool PSPadHidBackend::readController(uint16_t &btns, uint8_t &rx, uint8_t &ry, u
                         " name=" + name;
     identity = backend->identity;
 
-    auto press = [&](SDL_GameControllerButton button, uint16_t mask)
+    // Outlook 3: apply the controller map (config file or built-in defaults)
+    // instead of the previously hardcoded SDL->PS2 table. The default map
+    // reproduces the old bindings exactly (DPad->D-Pad, A/B/X/Y->Cross/Circle/
+    // Square/Triangle, shoulders->L1/R1, trigger axes->L2/R2, stick clicks->
+    // L3/R3, Back->Select, Start->Start), so guest-visible behavior is
+    // unchanged unless the user rebinds inputs in the launcher.
+    const auto &map = hokuto_input::EffectiveControllerMap();
+    for (int i = 0; i < hokuto_input::kPs2ButtonCount; ++i)
     {
-        if (SDL_GameControllerGetButton(controller, button) == 1)
+        for (const std::string &token : map.bindings[i])
         {
-            btns = static_cast<uint16_t>(btns & ~mask);
-        }
-    };
+            const SdlBindingEntry *binding = FindSdlBinding(token);
+            if (binding == nullptr)
+            {
+                static bool gapLogged = false;
+                if (!gapLogged)
+                {
+                    gapLogged = true;
+                    RUNTIME_LOG("[pad-map] status=token-gap token=" << token << " skipped\n");
+                }
+                continue;
+            }
 
-    press(SDL_CONTROLLER_BUTTON_DPAD_UP, PAD_UP);
-    press(SDL_CONTROLLER_BUTTON_DPAD_DOWN, PAD_DOWN);
-    press(SDL_CONTROLLER_BUTTON_DPAD_LEFT, PAD_LEFT);
-    press(SDL_CONTROLLER_BUTTON_DPAD_RIGHT, PAD_RIGHT);
-    press(SDL_CONTROLLER_BUTTON_X, PAD_SQUARE);
-    press(SDL_CONTROLLER_BUTTON_A, PAD_CROSS);
-    press(SDL_CONTROLLER_BUTTON_B, PAD_CIRCLE);
-    press(SDL_CONTROLLER_BUTTON_Y, PAD_TRIANGLE);
-    auto pressAxis = [&](SDL_GameControllerAxis axis, uint16_t mask)
-    {
-        if (SDL_GameControllerGetAxis(controller, axis) > 8000)
-        {
-            btns = static_cast<uint16_t>(btns & ~mask);
+            bool pressed = false;
+            if (binding->isAxis)
+            {
+                // Triggers are analog axes: pressed when fully pulled
+                // (same >8000 threshold as the pre-Outlook-3 pressAxis path).
+                pressed = SDL_GameControllerGetAxis(controller,
+                                                    static_cast<SDL_GameControllerAxis>(binding->id)) > 8000;
+            }
+            else
+            {
+                pressed = SDL_GameControllerGetButton(controller,
+                                                      static_cast<SDL_GameControllerButton>(binding->id)) == 1;
+            }
+            if (pressed)
+            {
+                btns = static_cast<uint16_t>(btns & ~hokuto_input::kPs2Buttons[i].mask);
+            }
         }
-    };
-
-    press(SDL_CONTROLLER_BUTTON_LEFTSHOULDER, PAD_L1);
-    press(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, PAD_R1);
-    pressAxis(SDL_CONTROLLER_AXIS_TRIGGERLEFT, PAD_L2);
-    pressAxis(SDL_CONTROLLER_AXIS_TRIGGERRIGHT, PAD_R2);
-    press(SDL_CONTROLLER_BUTTON_BACK, PAD_SELECT);
-    press(SDL_CONTROLLER_BUTTON_START, PAD_START);
-    press(SDL_CONTROLLER_BUTTON_LEFTSTICK, PAD_L3);
-    press(SDL_CONTROLLER_BUTTON_RIGHTSTICK, PAD_R3);
+    }
 
     lx = axisToByte(axisToFloat(SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_LEFTX)));
     ly = axisToByte(axisToFloat(SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_LEFTY)));

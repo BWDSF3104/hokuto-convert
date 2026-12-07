@@ -46,6 +46,12 @@ struct Settings
     std::string dll = "scratch/build/pcsx2gs/Release/pcsx2gs.dll";
     std::string resources = "scratch/vendor_unified/PS2Recomp/ps2xRuntime/third_party/pcsx2gs_ref/pcsx2-gs/resources";
     std::string cache = "scratch/pcsx2gs_cache";
+    // Controller map (Outlook 3): PS2 button <- host gamepad input bindings.
+    // Relative paths resolve against the working directory (project root).
+    // The absolute path is handed to the runner as PS2X_CONTROLLER_MAP so it
+    // loads exactly the file the launcher edits. Empty = runner default
+    // (<cwd>/runner_config/controller_map.ini) / built-in defaults.
+    std::string controllerMap = "runner_config/controller_map.ini";
 };
 
 std::string FormatResolution(const Resolution &r);

@@ -1,5 +1,6 @@
 #include "runtime/ps2_pad.h"
 #include "runtime/ps2_hid_pad_backend.h"
+#include "runtime/ps2_controller_map.h"
 #include "ps2_host_backend.h"
 #include "ps2_log.h"
 
@@ -92,6 +93,29 @@ PSPadBackend::PSPadBackend()
       m_forceKeyboard(ps2_log::pad_force_keyboard_enabled()),
       m_hidBackend(std::make_unique<PSPadHidBackend>())
 {
+    // Outlook 3: warm the controller map once at construction so the load is
+    // logged before the first pad poll and the HID backend never pays the
+    // lazy-init cost mid-run. PS2X_CONTROLLER_MAP_DUMP=1 additionally logs
+    // the full effective binding table (verification aid).
+    const hokuto_input::ControllerMap &map = hokuto_input::EffectiveControllerMap();
+    int bound = 0;
+    for (int i = 0; i < hokuto_input::kPs2ButtonCount; ++i)
+    {
+        if (!map.bindings[i].empty())
+            ++bound;
+    }
+    RUNTIME_LOG("[pad-map] status=loaded source=" << map.source
+                                                  << " bound=" << bound
+                                                  << "/" << hokuto_input::kPs2ButtonCount << "\n");
+    const char *dump = std::getenv("PS2X_CONTROLLER_MAP_DUMP");
+    if (dump != nullptr && dump[0] != '\0' && dump[0] != '0')
+    {
+        for (int i = 0; i < hokuto_input::kPs2ButtonCount; ++i)
+        {
+            RUNTIME_LOG("[pad-map] button=" << hokuto_input::kPs2Buttons[i].name
+                                            << " bindings=" << hokuto_input::FormatBindings(map, i) << "\n");
+        }
+    }
 }
 
 PSPadBackend::~PSPadBackend() = default;
