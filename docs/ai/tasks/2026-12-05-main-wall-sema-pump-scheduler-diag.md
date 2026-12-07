@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-05
-**Next Action**: r088_stall_instr_5 = クリーン 700k（vblank 700018・強化 exe 連続 2 回クリーン・post_capture gs-read-local:display1・EDEADLK 0・orphan 0・thread 状態==run1/4 健康参照）。静的解析確定: sub_00293BA0（run 3 stall pc 0x293bd8）= straight-line wrapper（func_1029E0→func_100CA8→func_1014E8→epilogue・ループ無し）、0x293bd8=epilogue（3 関数すべて return 済み）→ thread1 は sub_00293BA0/func_1014E8 内部で spin せず・spin/poll は caller 側。恒久 stall stochastic 確定（5 run 中 1 捕獲）。r088_stall_instr_6 実行中（強化 exe・同 config・wrapper r088_stall_run6・pid 15100）→ 恒久 stall を full dump 付きで再捕獲し sub_00293BA0 caller（spin ループ）＋root cause 確定；clean なら探索継続（stall 率 ~20%）。stall 線収束後 GGPO 設計へ（受け入れ基準ユーザー実機プレイ）
+**Next Action**: run 6 = クリーン 700k（vblank 700012・3 連続クリーン run4/5/6 → 恒久 stall 6 run 中 1 ~17%）。run 3 stall データ採掘: 完了ポンプは id=254239@vblank457922 まで健全（毎 2 vblank 規則サイクル）後 完全停止；watchdog: thread1 Running（pc=0x293bd8 sub_00293BA0 epilogue・wait=0 sema 待ちでない）、thread2 Waiting sem4（signalCount=249835=waitCount-1・thread1 の 249836 番目 signal 餓死）、sem3 count=1 未消費。判定: thread1 は sub_00297D80→sub_00293BA0 領域を実行中だがポンプ sema 作成も sem4 signal もしない → host_loop_stale=thread1 guest 実行が host loop 占有（spin/長処理）。欠落: spin ループ正確位置（単発 pc=epilogue・静的解析 caller=sub_00297D80 特定だが呼び出し部周辺ループ未検出）。run 7 実行中（強化 exe・同 config・wrapper r088_stall_run7・pid 20904）→ full dump で stall 再捕獲し thread1 実在位置（pc/ra＋rdram gp 変数 -0x79AC=0x2FC6C4 等）確定。clean なら探索継続（~17%）。stall 線収束後 GGPO 設計へ（受け入れ基準ユーザー実機プレイ）
 
 ## 意図 / 背景
 
@@ -818,6 +818,18 @@ s1=a0, s0=a1 → func_1029E0(0) → func_100CA8(0,0) → func_1014E8(s1,s0) → 
 **結論**: **恒久 stall は stochastic（5 run 中 1 回捕獲）**: r088_1 クリーン・r088_2 一時的ポーズ・r088_3 恒久 stall（dump 喪失）・r088_4 クリーン・r088_5 クリーン。強化 exe（run 4, 5）連続 2 回検証（full dump＋実 frame＋post_capture）。現行 exe は 457924（run 3 stall 点）通過 → 固定 wall でない。
 
 **Next**: r088_stall_instr_6 投入済み（強化 exe・同 config: wide window 60×300・target 700000・cap 3000000・-SemaDiag + completion-sema・wrapper r088_stall_run6・pid 15100）→ stall: full dump で sub_00293BA0 の caller（spin ループ）＋root cause 確定（thread1 pc/ra）；clean: 探索継続（stall 率 ~20% → 2〜5 run で捕獲予想）。stall 線収束後は GGPO 設計へ（受け入れ基準はユーザー実機プレイ）。
+
+## run 6 結果＋run 3 stall データ採掘: thread1 guest spin 領域確定（sub_00297D80/sub_00293BA0）— 完了ポンプ 457922 停止・thread2 sem4 餓死（2026-12-08）
+
+**run 6 結果**（wrapper r088_stall_run6・exit:0・elapsed 35分54秒・`reason=target-vblank` vblank=700012・クリーン終了・通知受領＝ack 不要）: stall 無し。orphan_passes=0・orphan_invalid_prio=0・EDEADLK 0・watchdog なし・post_capture gs-read-local:display1（frame.png 実 frame）。**3 連続クリーン（run 4,5,6）→ 恒久 stall 6 run 中 1 捕獲（~17%）**。
+
+**run 3 stall データ採掘（watchdog.txt＋completion-sema log 末尾 — 唯一の恒久 stall 捕獲・2026-12-08 回収）**:
+- **完了ポンプは id=254239 @ vblank 457922 まで健全**: 厳密規則パターン（毎 2 vblank: create→wait→signal(thread=-1・interruptSafe=1)→delete・同一 vblank 内完結・ra=0x103828/0x103880/0x103a28/0x103888）→ **457922 以降 新規定なし**（flow 完全停止・劣化なし・abrupt）。
+- **watchdog.txt（vblank 457924）**: thread1 Running・pc=0x293bd8（sub_00293BA0 epilogue）・**wait=0（sema 待ちでない）**・waitCount=504295。thread2 Waiting **sem4**（count=0・waiters=1・lastSignaler=**thread1**@457922・waitCount=**249836**）。thread3/4 Waiting sem9/sem10（waitAge 15.3B/68.5B サイクル — 通常アイドル worker）。**sem4 signalCount=249835**（=thread2 waitCount-1 → thread2 は thread1 の 249836 番目 signal 待ち）。**sem3 count=1**（未消費 signal）・waiters=0。
+- **判定**: thread1 は sub_00297D80→sub_00293BA0 領域の guest コードを **実行中**（Running・sema 待ちでない）だが **ポンプ sema 作成も sem4 signal もしない** → thread2 が sem4 で餓死・ポンプ停止・vblank 凍結。**host_loop_stale = thread1 の guest 実行が host loop を占有**（spin または長処理）。
+- **欠落**: spin ループの正確位置（単発 pc サンプルは epilogue のみ）。静的解析で caller=sub_00297D80（0x297d80-0x297e70・唯一 dispatch 呼叫 0x297DE0）は特定だが呼び出し部周辺は逐次処理でタイトループ未検出。**強化 dump（run 7〜）で stall 再捕獲し thread1 実在位置（pc/ra＋rdram.bin）を確定** 必要 — caller の gp 変数（-0x79AC=0x2FC6C4 等）は rdram.bin からオフライン検証可能。
+
+**Next**: r088_stall_instr_7 投入済み（強化 exe・同 config: wide window 60×300・target 700000・cap 3000000・-SemaDiag + completion-sema・wrapper r088_stall_run7・pid 20904）→ stall: full dump で spin ループ特定（thread1 pc/ra＋rdram gp 変数）＋root cause；clean: 探索継続（stall 率 ~17%）。stall 線収束後は GGPO 設計へ（受け入れ基準はユーザー実機プレイ）。
 
 ## Verification
 
