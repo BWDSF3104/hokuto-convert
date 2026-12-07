@@ -353,6 +353,14 @@
 - **デッドロック解消調査（04:5x・runtime scheduler）**: 実装 = `ps2xRuntime/src/lib/Kernel/EeScheduler.cpp`＋`include/runtime/ee_scheduler.h`。preemption は `checkpointDue`（slice  expiry＋`hasReadyAtOrAbovePriority`）が **dispatch-chunk 境界でのみ評価**（run():840/867）→ 単一 chunk 内の長い guest spin は ready 高 prio を.starve する（r069/r070 の starve 変異）。全待ち変異（r071）= ready 空＋全 thread sema 待ち（count=0）→ signaller 不在の hard deadlock。semaphore の wait/signal 自体（`waitSemaphore`:1501／`signalSemaphore`:1438）は標準実装で異常なし。
 - **改修方法候補**: (A) **chunk 内 preemption** — guest loop／MMIO／syscall 境界に周期的 checkpoint を追加し ready 高 prio を即時 preempt（starve 変異対策）。(B) **全待ち状態でも interrupt/event を配送して waiter を wake**＋DMA/GS pump の producer/consumer model 修正（全待ち変異対策・hard deadlock）。(C) deadlock recovery（observation `captureSemaDeadlockOnce` は既在；recovery は決定論リスク高・非推奨寄り）。**推奨: B の no-ready 経路解析を先**（hard deadlock のため）、次に A。実装はユーザー指示待ち。
 
+## 上流先行事例の照合と改修判断材料（2026-12-07 04:5x）
+
+r070/r071 証拠（scheduler.txt／gp_watch／tick_ring／stack）との照合:
+- **(a) 等優先度 slicing（#441）＝該当しない**: producer thread1=prio0/1・pump thread4=prio4/4 で優先度非共有。thread3/4 は prio4 共有だが stall 時 ready は片方のみ（r069/r070 thread3 ready・thread4 wait／r071 両 wait）で等優先度 ready 競合なし。starve 変異は「高 prio(4) ready が prio0 running を preempt しない」preemption 失敗であり等優先度 slicing ではない（#441 patch は strict-higher preempt のため本ケースも解消せず・原因せず）。
+- **(b) lost-wakeup／no-current-thread／ownership＝部分該当**: 本 runtime の semaphore は ownership 概念なし（GetThreadId owner 無し）→ ownership 破損 N/A。lost-wakeup は二形で顕在: starve 変異は makeReady（wakeup） occurring but scheduling not executed（preemption 失敗）；全待ち変異（r071 running=0・ready=none）は signaller 不在／interrupt 未配送で waiter が wake されない。GoW fork 型「スレッド無し WaitSema 偽装成功」は無し。.focus = run() no-ready 経路（interrupt/event 配送）と wakeup 後 scheduling。
+- **(c) guest-cycle 順序付け（#423）＝該当**: stall 点が run 毎に可変（12445→81198→288256→324642）＝stall trigger timing が host-timing／thread interleaving 依存。#423 系（全 sleep 時 host wall-clock が順序を決める）と整合。state-hash DETERMINISTIC（初期 vblank）と stall 点非決定は別層。
+- **(d) 改修判断材料（実装しない・判断待ち）**: PR #137 N=1 fiber scheduler＝工数大／リスク高（yield-resumption hazard 前例 SDBZ black-screen・未マージ draft）→ 現時点非推奨。#441 patch＝工数小だが本 issue 非該当。Fixer backport＝工数大・selective fix（DI/EI preempt・masked interrupt pending・DMAC 完了割込）のみ有効。**自前 targeted 改修（A chunk 内 preemption＝starve／B 全待ち状態の interrupt 配送＝hard deadlock）を先推奨**。適用はユーザー判断待ち。
+
 ## Verification
 
 - r032 案A/案B build+run（2026-12-05・経過 6分14秒）: `background_build.ps1 start main_wall_diag_1`（内部 = `tools/analysis/r004/main_wall_diag_build_run.ps1` → ninja 増分ビルド exit 0 → `PS2X_WALL_DIAG=1` → `tools/analysis/r004/main_run_capture_fullenv.ps1 -DumpDir scratch/r032_wall_diag`）→ exit:0・exe 17:37:56 更新（56,801,792 bytes）・dump 10 ファイル @17:43:50・ログ末尾 `[run] exiting loop`（完了判定は終了コード＋ログ末尾＋成果物日時で確認）。
