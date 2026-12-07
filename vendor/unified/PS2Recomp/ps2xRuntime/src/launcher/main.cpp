@@ -4,10 +4,11 @@
 // frame-rate limit (default = original 60), VSync (default = off). Persists to
 // launcher.ini, assembles the runner environment, and launches ps2EntryRunner.exe.
 //
-// Native Win32 dialog UI (replaces the earlier raylib+imgui version, which looked
-// like a debug overlay). All Win32 APIs (display enumeration, ini path, env
-// assembly, process launch) live in launcher_win32.cpp; this TU builds the native
-// dialog window + standard controls and runs the message loop.
+// Native Win32 dialog UI (replaces the earlier raylib+imgui version). Modern
+// common-controls v6 theme, Segoe UI, grouped layout, and a status bar for
+// feedback. All Win32 APIs (display enumeration, ini path, env assembly, process
+// launch) live in launcher_win32.cpp; this TU builds the native dialog and runs
+// the message loop.
 //
 // CLI modes (for automated verification without GUI interaction):
 //   --selftest : enumerate resolutions + print the assembled env, then exit.
@@ -26,6 +27,12 @@
 #include <fstream>
 #include <string>
 #include <vector>
+
+// Enable the modern (Aero) common-controls v6 theme so native controls render
+// with the current Windows visual style instead of the classic look.
+#pragma comment(linker, "/manifestdependency:\"type='win32' " \
+    "name='Microsoft.Windows.Common-Controls' version='6.0.0.0' " \
+    "processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'\"")
 
 using namespace hokuto_launcher;
 
@@ -131,9 +138,7 @@ static const int kIdFpsEdit = 1003;
 static const int kIdVSyncCheck = 1004;
 static const int kIdLaunchBtn = 1005;
 static const int kIdSaveBtn = 1006;
-static const int kIdResLabel = 1007;
-static const int kIdModeLabel = 1008;
-static const int kIdFpsLabel = 1009;
+static const int kIdStatusBar = 1007;
 
 struct GuiState
 {
@@ -143,8 +148,16 @@ struct GuiState
     HWND modeCombo = nullptr;
     HWND fpsEdit = nullptr;
     HWND vsyncCheck = nullptr;
+    HWND statusBar = nullptr;
+    HFONT font = nullptr;
     bool launched = false;
 };
+
+static void SetStatus(GuiState *g, const std::wstring &text)
+{
+    if (g->statusBar)
+        SendMessageW(g->statusBar, SB_SETTEXTW, 0, (LPARAM)text.c_str());
+}
 
 static void PopulateResCombo(GuiState *g)
 {
@@ -171,17 +184,24 @@ static void PopulateModeCombo(GuiState *g)
     SendMessageW(g->modeCombo, CB_SETCURSEL, (WPARAM)sel, 0);
 }
 
-static void ReadControls(GuiState *g)
+static bool ReadControls(GuiState *g, std::wstring *err)
 {
     const int resSel = (int)SendMessageW(g->resCombo, CB_GETCURSEL, 0, 0);
     g->settings.resIndex = (resSel <= 0) ? -1 : (resSel - 1);
     const int modeSel = (int)SendMessageW(g->modeCombo, CB_GETCURSEL, 0, 0);
     g->settings.mode = (modeSel == 1) ? "borderless" : (modeSel == 2) ? "exclusive" : "windowed";
+
     wchar_t buf[32] = L"";
     GetWindowTextW(g->fpsEdit, buf, 32);
-    g->settings.fpsLimit = _wtoi(buf);
-    if (g->settings.fpsLimit < 1) g->settings.fpsLimit = 1;
+    const int fps = _wtoi(buf);
+    if (fps < 1 || fps > 1000)
+    {
+        if (err) *err = L"FPS limit must be between 1 and 1000.";
+        return false;
+    }
+    g->settings.fpsLimit = fps;
     g->settings.vsync = (SendMessageW(g->vsyncCheck, BM_GETCHECK, 0, 0) == BST_CHECKED);
+    return true;
 }
 
 static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
@@ -195,41 +215,65 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         g = reinterpret_cast<GuiState *>(cs->lpCreateParams);
         SetWindowLongPtr(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(g));
 
-        HFONT font = (HFONT)GetStockObject(DEFAULT_GUI_FONT);
-        auto mk = [&](const wchar_t *text, int id, int x, int y, int w, int h, int style)
+        // Segoe UI 9pt (modern Windows default UI font).
+        g->font = CreateFontW(-12, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+                              OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                              DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+
+        HINSTANCE hInst = GetModuleHandle(nullptr);
+        auto mkStatic = [&](const wchar_t *text, int x, int y, int w, int h)
         {
-            HWND c = CreateWindowExW(0, text ? L"STATIC" : L"STATIC", text, WS_CHILD | WS_VISIBLE | style,
-                                     x, y, w, h, hwnd, (HMENU)(INT_PTR)id, GetModuleHandle(nullptr), nullptr);
-            if (font) SendMessageW(c, WM_SETFONT, (WPARAM)font, TRUE);
+            HWND c = CreateWindowExW(0, L"STATIC", text, WS_CHILD | WS_VISIBLE | SS_LEFT,
+                                     x, y, w, h, hwnd, nullptr, hInst, nullptr);
+            if (g->font) SendMessageW(c, WM_SETFONT, (WPARAM)g->font, TRUE);
             return c;
         };
-        mk(L"Resolution:", kIdResLabel, 12, 16, 90, 20, SS_LEFT);
+
+        // Group: Display.
+        HWND grpDisplay = CreateWindowExW(0, L"BUTTON", L"Display",
+                                          WS_CHILD | WS_VISIBLE | WS_GROUP | BS_GROUPBOX,
+                                          8, 4, 328, 96, hwnd, nullptr, hInst, nullptr);
+        if (g->font) SendMessageW(grpDisplay, WM_SETFONT, (WPARAM)g->font, TRUE);
+        mkStatic(L"Resolution:", 20, 28, 80, 20);
         g->resCombo = CreateWindowExW(WS_EX_CLIENTEDGE, L"COMBOBOX", L"",
-                                      WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST,
-                                      110, 12, 220, 300, hwnd, (HMENU)kIdResCombo, GetModuleHandle(nullptr), nullptr);
-        if (font) SendMessageW(g->resCombo, WM_SETFONT, (WPARAM)font, TRUE);
-
-        mk(L"Window Mode:", kIdModeLabel, 12, 52, 90, 20, SS_LEFT);
+                                      WS_CHILD | WS_VISIBLE | WS_TABSTOP | CBS_DROPDOWNLIST,
+                                      104, 24, 216, 300, hwnd, (HMENU)(INT_PTR)kIdResCombo, hInst, nullptr);
+        if (g->font) SendMessageW(g->resCombo, WM_SETFONT, (WPARAM)g->font, TRUE);
+        mkStatic(L"Window mode:", 20, 60, 80, 20);
         g->modeCombo = CreateWindowExW(WS_EX_CLIENTEDGE, L"COMBOBOX", L"",
-                                       WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST,
-                                       110, 48, 160, 200, hwnd, (HMENU)kIdModeCombo, GetModuleHandle(nullptr), nullptr);
-        if (font) SendMessageW(g->modeCombo, WM_SETFONT, (WPARAM)font, TRUE);
+                                       WS_CHILD | WS_VISIBLE | WS_TABSTOP | CBS_DROPDOWNLIST,
+                                       104, 56, 160, 200, hwnd, (HMENU)(INT_PTR)kIdModeCombo, hInst, nullptr);
+        if (g->font) SendMessageW(g->modeCombo, WM_SETFONT, (WPARAM)g->font, TRUE);
 
-        mk(L"FPS Limit:", kIdFpsLabel, 12, 88, 90, 20, SS_LEFT);
+        // Group: Performance.
+        HWND grpPerf = CreateWindowExW(0, L"BUTTON", L"Performance",
+                                       WS_CHILD | WS_VISIBLE | BS_GROUPBOX,
+                                       8, 104, 328, 76, hwnd, nullptr, hInst, nullptr);
+        if (g->font) SendMessageW(grpPerf, WM_SETFONT, (WPARAM)g->font, TRUE);
+        mkStatic(L"FPS limit:", 20, 128, 80, 20);
         g->fpsEdit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
-                                     WS_CHILD | WS_VISIBLE | ES_NUMBER,
-                                     110, 84, 80, 24, hwnd, (HMENU)kIdFpsEdit, GetModuleHandle(nullptr), nullptr);
-        if (font) SendMessageW(g->fpsEdit, WM_SETFONT, (WPARAM)font, TRUE);
+                                     WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_NUMBER | ES_AUTOHSCROLL,
+                                     104, 124, 72, 24, hwnd, (HMENU)(INT_PTR)kIdFpsEdit, hInst, nullptr);
+        if (g->font) SendMessageW(g->fpsEdit, WM_SETFONT, (WPARAM)g->font, TRUE);
+        mkStatic(L"(default = original 60)", 184, 128, 140, 20);
+        g->vsyncCheck = CreateWindowExW(0, L"BUTTON", L"VSync  (default = off)",
+                                        WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX,
+                                        104, 152, 200, 22, hwnd, (HMENU)(INT_PTR)kIdVSyncCheck, hInst, nullptr);
+        if (g->font) SendMessageW(g->vsyncCheck, WM_SETFONT, (WPARAM)g->font, TRUE);
 
-        g->vsyncCheck = CreateWindowExW(0, L"BUTTON", L"VSync",
-                                        WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
-                                        110, 116, 120, 22, hwnd, (HMENU)kIdVSyncCheck, GetModuleHandle(nullptr), nullptr);
-        if (font) SendMessageW(g->vsyncCheck, WM_SETFONT, (WPARAM)font, TRUE);
+        // Buttons.
+        CreateWindowExW(0, L"BUTTON", L"Launch Game",
+                        WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON,
+                        104, 188, 120, 30, hwnd, (HMENU)(INT_PTR)kIdLaunchBtn, hInst, nullptr);
+        CreateWindowExW(0, L"BUTTON", L"Save",
+                        WS_CHILD | WS_VISIBLE | WS_TABSTOP,
+                        232, 188, 80, 30, hwnd, (HMENU)(INT_PTR)kIdSaveBtn, hInst, nullptr);
 
-        CreateWindowExW(0, L"BUTTON", L"Launch Game", WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON,
-                        110, 150, 120, 30, hwnd, (HMENU)kIdLaunchBtn, GetModuleHandle(nullptr), nullptr);
-        CreateWindowExW(0, L"BUTTON", L"Save", WS_CHILD | WS_VISIBLE,
-                        240, 150, 80, 30, hwnd, (HMENU)kIdSaveBtn, GetModuleHandle(nullptr), nullptr);
+        // Status bar.
+        g->statusBar = CreateWindowExW(0, L"msctls_statusbar32", L"",
+                                       WS_CHILD | WS_VISIBLE | SBARS_SIZEGRIP,
+                                       0, 0, 0, 0, hwnd, (HMENU)(INT_PTR)kIdStatusBar, hInst, nullptr);
+        if (g->font) SendMessageW(g->statusBar, WM_SETFONT, (WPARAM)g->font, TRUE);
 
         PopulateResCombo(g);
         PopulateModeCombo(g);
@@ -237,6 +281,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         swprintf(fps, 16, L"%d", g->settings.fpsLimit);
         SetWindowTextW(g->fpsEdit, fps);
         SendMessageW(g->vsyncCheck, BM_SETCHECK, g->settings.vsync ? BST_CHECKED : BST_UNCHECKED, 0);
+        SetStatus(g, L"Ready.");
         return 0;
     }
     case WM_COMMAND:
@@ -244,32 +289,51 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         const int id = LOWORD(wParam);
         if (id == kIdSaveBtn)
         {
-            ReadControls(g);
-            SaveIni(g->settings);
+            std::wstring err;
+            if (ReadControls(g, &err))
+            {
+                SaveIni(g->settings);
+                SetStatus(g, L"Settings saved.");
+            }
+            else
+            {
+                SetStatus(g, err.c_str());
+            }
             return 0;
         }
         if (id == kIdLaunchBtn)
         {
-            ReadControls(g);
+            std::wstring err;
+            if (!ReadControls(g, &err))
+            {
+                SetStatus(g, err.c_str());
+                return 0;
+            }
             SaveIni(g->settings);
             const std::vector<Resolution> rr = EnumerateResolutions();
             ApplyEnv(g->settings, rr);
-            std::string err;
-            if (LaunchGame(g->settings, err))
+            std::string lerr;
+            if (LaunchGame(g->settings, lerr))
             {
                 g->launched = true;
                 DestroyWindow(hwnd);
             }
             else
             {
-                MessageBoxW(hwnd, L"Launch failed. Check runner path / ELF.", L"Hokuto Launcher", MB_OK | MB_ICONERROR);
+                SetStatus(g, L"Launch failed — check runner path / ELF.");
+                MessageBoxW(hwnd, L"Launch failed. Check runner path / ELF.",
+                            L"Hokuto Launcher", MB_OK | MB_ICONERROR);
             }
             return 0;
         }
         return 0;
     }
+    case WM_SIZE:
+        if (g && g->statusBar)
+            SendMessageW(g->statusBar, WM_SIZE, 0, 0);
+        return 0;
     case WM_DESTROY:
-        PostQuitMessage(g && g->launched ? 0 : 0);
+        PostQuitMessage(0);
         return 0;
     }
     return DefWindowProc(hwnd, msg, wParam, lParam);
@@ -277,7 +341,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
 
 static int RunGui(Settings &s)
 {
-    INITCOMMONCONTROLSEX icc{ sizeof(icc), ICC_STANDARD_CLASSES };
+    INITCOMMONCONTROLSEX icc{ sizeof(icc), ICC_STANDARD_CLASSES | ICC_BAR_CLASSES };
     InitCommonControlsEx(&icc);
 
     WNDCLASSEXW wc{ sizeof(wc) };
@@ -293,16 +357,16 @@ static int RunGui(Settings &s)
     g.settings = s;
     g.resolutions = EnumerateResolutions();
 
-    HWND hwnd = CreateWindowExW(0, kWndClass, L"Hokuto Launcher",
-                                WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU,
-                                CW_USEDEFAULT, CW_USEDEFAULT, 360, 240,
+    const DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+    HWND hwnd = CreateWindowExW(0, kWndClass, L"Hokuto Launcher", style,
+                                CW_USEDEFAULT, CW_USEDEFAULT, 360, 260,
                                 nullptr, nullptr, GetModuleHandle(nullptr), &g);
     if (!hwnd)
         return 1;
 
-    // Fit client area to 360x240.
-    RECT rc{ 0, 0, 360, 240 };
-    AdjustWindowRectEx(&rc, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU, FALSE, 0);
+    // Fit the client area so all controls are visible.
+    RECT rc{ 0, 0, 352, 232 };
+    AdjustWindowRectEx(&rc, style, FALSE, 0);
     SetWindowPos(hwnd, nullptr, 0, 0, rc.right - rc.left, rc.bottom - rc.top, SWP_NOMOVE | SWP_NOZORDER);
 
     ShowWindow(hwnd, SW_SHOW);
