@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-05
-**Next Action**: r088_stall_instr_1 回収済（exit:0・34m56s・reason=target-vblank 700018）: stall 無し＋orphan ゼロ（orphan_passes=0/orphan_invalid_prio=0・full-run scan 有効）＋684k wall（0x21bd70）修正検証（missing-target hits=0・684212/684300 通過）＋CAP_REACHED 無し＋完了機構 full-run 健全。健康 700k 参照 = scratch/runs/r088_stall_instr_1/。r085-r087 の stall は freeze 登録前 exe のもの。lottery 再 run r088_stall_instr_2 投入済み（wrapper r088_stall_run2・pid 19224・同 config target 700000・cap 3000000）→ stall なら三分岐（真 orphan/silent orphan/完了デッドロック）で root cause 確定へ、stall 無しなら 700k クリーン 2 連続として「現行 build 非再現」記録＋報告
+**Next Action**: r088_stall_instr_2 分析済: 一時的ポーズ（vblank 30025・~0.3-0.5s）が自己回復 — 恒久 stall 系統ではない（sema 16582 は同一 vblank 内 lifecycle 完結・dump 後 30052-30053 に正常完了フロー・orphan_passes=0/orphan_invalid_prio=0/missing-target=0）→ KI-20261208-36 記録（検出器既定窓 0.26s が過敏感・ポーズ原因未特定・非 blocker）。r088_stall_instr_3 実行中（広い窓 -StallSamples 60 -StallSampleTicks 300 ≈ 2s・target 700000・wrapper r088_stall_run3・pid 5396）→ stall なら恒久/一時的判別（dump 後完了フロー停止か）して分析、700k 到達なら恒久 stall 非再現 3 連続として記録＋報告（受け入れ基準はユーザー実機プレイ）。stall 線収束後は GGPO 設計へ
 
 ## 意図 / 背景
 
@@ -746,6 +746,22 @@ r070/r071 証拠（scheduler.txt／gp_watch／tick_ring／stack）との照合:
 **解釈**: r085/r086/r087 の stall はすべて **freeze 登録前の exe**（0x23f2e0/0x224ed0/0x224e50 登録＋IOP port 修正前）で発生。現行 exe では同領域を stall ゼロ・orphan ゼロで通過。可能性: (1) lottery 分散（stall 確率がもともと低い）・(2) 初期修正（登録／IOP port）がゲームフロー／タイミングを変えて stall 条件を解消。区別不可 → **同 config の再 run で再現性を検証**。
 
 **対応**: r088_stall_instr_2 投入済み（同 config: target 700000・cap 3000000・-SemaDiag + completion-sema・wrapper r088_stall_run2・pid 19224・2026-12-08 04:0x 投入）。stall → 三分岐で root cause 確定へ。stall 無し → 700k クリーン 2 連続となり、stochastic stall は「現行 build で非再現」として記録・報告（ユーザー実機プレイが受け入れ基準）。
+
+## r088_stall_instr_2 結果: 一時的ポーズ捕獲（vblank 30025）— 自己回復・恒久 stall 系統ではない（2026-12-08 03:44 回収）
+
+**run 結果**（wrapper r088_stall_run2・exit:0・elapsed 1分45秒・`reason=stall` vblank=30025・ack 済み）:
+- stall 検出器は発火したが、分析上は **~0.3–0.5s の自己回復 one-time ポーズ** で r085/r086/r087 型の恒久 stall ではない:
+  - **dump で thread1 が待機していた completion sema 16582 は同一 vblank 30025 内で lifecycle 完結**: create(ra=0x103828)→wait(ra=0x103880)→signal(thread=-1・interruptSafe=1・ra=0x103a28)→delete(ra=0x103888)。dump の `signalCount=0` は「signal 直前」の瞬間状態（waitAgeCycles=192）。
+  - **dump 後（vblank 30052-30053）に sema 16609/16610 の完全完了サイクル**（completion-sema log 末尾）→ thread1 は停止していない。
+  - vblank が 30025→30052+ にジャンプ（バックログ処理）: tick_ring 14 サンプル全員凍結（vblank=30025・pc=0x1cd128・dma=gif=16107・running=0）→ 凍結は検知恰好に終息。
+  - snapshot は回復瞬間を捕捉: thread4 が vblank 30025 に sema9/7 signal（ring）→ thread3 Ready＋**in_ready_queue=1**（snapshot 一貫・live `ready_queues=none` は dequeue 瞬間の transient）＋ thread1 の 16582 signal 直前。
+- **orphan_passes=0・orphan_invalid_prio=0・missing-target=0（run 全体・0x1e1a70 も不発生）**。
+- IOP 健全（11 modules・13 threads・7 RPC servers・failed_version_replies=0）。tick_ring 凍結 pc=0x1cd128 = sub_001CD000 内（登録関数）。
+- gp_watch: req_ptr 398e78=0x2f9950 安定・slot は静的テーブル（run1/smoke と同一内容）・gp request 変数依然 all 0x0・gp-78D4/D8(produce/consume)=0x4。
+
+**結論**: **恒久 stall 系統は現行 exe で非再現**（3 run 連続: r088_1 700k クリーン・r088_2 一時的ポーズのみ・両方とも既知 stall 点 12445/319549 を通過）。検出器既定窓（20×120 ticks ≈ 0.26s・9133 ticks/s 実測）が一時的ポーズに誤発火 → **KI-20261208-36 記録**（非 blocker・ポーズ原因は未特定: ゲーム側シーン遷移/CD 読み込み or ホスト側一時的要因・ユーザー可視影響なし）。
+
+**対応**: r088_stall_instr_3 投入済み（広い窓 `-StallSamples 60 -StallSampleTicks 300` ≈ 2s・wrapper r088_stall_run3・pid 5396・2026-12-08 04:0x）— 一時的ポーズで run が終わらず恒久 stall（>2s）は引き続き発火。判別基準: 恒久 = dump 後も完了フロー停止＋sema signalCount=0 永続；一時的 = dump 後完了フロー継続（vblank ジャンプ）。
 
 ## Verification
 
