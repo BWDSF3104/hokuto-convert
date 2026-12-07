@@ -91,6 +91,11 @@ static void LoadIni(Settings &s)
         else if (key == "cache") s.cache = val;
         else if (key == "controller_map") s.controllerMap = val;
         else if (key == "controller_vid_pid") s.controllerVidPid = val;
+        else if (key == "diag_stall_dump") s.diagStallDump = (val == "1" || val == "true");
+        else if (key == "diag_pad_read") s.diagPadRead = (val == "1" || val == "true");
+        else if (key == "diag_state_hash") s.diagStateHash = (val == "1" || val == "true");
+        else if (key == "diag_sema") s.diagSema = (val == "1" || val == "true");
+        else if (key == "diag_callback_stack") s.diagCallbackStack = (val == "1" || val == "true");
     }
 }
 
@@ -112,6 +117,11 @@ static void SaveIni(const Settings &s)
     out << "cache=" << s.cache << "\n";
     out << "controller_map=" << s.controllerMap << "\n";
     out << "controller_vid_pid=" << s.controllerVidPid << "\n";
+    out << "diag_stall_dump=" << (s.diagStallDump ? 1 : 0) << "\n";
+    out << "diag_pad_read=" << (s.diagPadRead ? 1 : 0) << "\n";
+    out << "diag_state_hash=" << (s.diagStateHash ? 1 : 0) << "\n";
+    out << "diag_sema=" << (s.diagSema ? 1 : 0) << "\n";
+    out << "diag_callback_stack=" << (s.diagCallbackStack ? 1 : 0) << "\n";
 }
 
 // ---------------------------------------------------------------------------
@@ -195,6 +205,14 @@ static const int kIdControllerBtn = 1009;
 // controllers; refresh re-enumerates them.
 static const int kIdControllerCombo = 1010;
 static const int kIdControllerRefresh = 1011;
+// Diagnostics (2026-12-07): observation-only diagnostic toggles (Diagnostics
+// group). Each maps to a runner env var via ApplyEnv; log/dump capture is wired
+// in LaunchGame (per-launch timestamped runner.log + dump dir).
+static const int kIdDiagStallDump = 1012;
+static const int kIdDiagPadRead = 1013;
+static const int kIdDiagStateHash = 1014;
+static const int kIdDiagSema = 1015;
+static const int kIdDiagCallbackStack = 1016;
 
 // Controller mapping dialog (Outlook 3): modal-style owned popup window with
 // one combo per PS2 button (2 columns x 8 rows). Combos carry the host-token
@@ -223,6 +241,12 @@ struct GuiState
     HWND modeCombo = nullptr;
     HWND fpsEdit = nullptr;
     HWND vsyncCheck = nullptr;
+    // Diagnostics (2026-12-07): the five observation-only diagnostic toggles.
+    HWND diagStallDump = nullptr;
+    HWND diagPadRead = nullptr;
+    HWND diagStateHash = nullptr;
+    HWND diagSema = nullptr;
+    HWND diagCallbackStack = nullptr;
     HWND scaleCombo = nullptr;
     HWND statusBar = nullptr;
     HFONT font = nullptr;
@@ -350,6 +374,18 @@ static bool ReadControls(GuiState *g, std::wstring *err)
                 g->settings.controllerVidPid = g->controllers[data].vidPid;
         }
     }
+
+    // Diagnostics (2026-12-07): read the five toggles into settings.
+    if (g->diagStallDump)
+        g->settings.diagStallDump = (SendMessageW(g->diagStallDump, BM_GETCHECK, 0, 0) == BST_CHECKED);
+    if (g->diagPadRead)
+        g->settings.diagPadRead = (SendMessageW(g->diagPadRead, BM_GETCHECK, 0, 0) == BST_CHECKED);
+    if (g->diagStateHash)
+        g->settings.diagStateHash = (SendMessageW(g->diagStateHash, BM_GETCHECK, 0, 0) == BST_CHECKED);
+    if (g->diagSema)
+        g->settings.diagSema = (SendMessageW(g->diagSema, BM_GETCHECK, 0, 0) == BST_CHECKED);
+    if (g->diagCallbackStack)
+        g->settings.diagCallbackStack = (SendMessageW(g->diagCallbackStack, BM_GETCHECK, 0, 0) == BST_CHECKED);
     return true;
 }
 
@@ -680,17 +716,38 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         if (g->font) SendMessageW(g->controllerRefreshBtn, WM_SETFONT, (WPARAM)g->font, TRUE);
         mkStatic(L"Choose which controller the runner reads.", 20, 262, 308, 18);
 
+        // Group: Diagnostics (2026-12-07). Observation-only toggles; each maps
+        // to a runner env var via ApplyEnv, and LaunchGame captures stdout/stderr
+        // + stall dumps to a per-launch timestamped directory (scratch/runs/).
+        HWND grpDiag = CreateWindowExW(0, L"BUTTON", L"Diagnostics",
+                                       WS_CHILD | WS_VISIBLE | BS_GROUPBOX,
+                                       8, 292, 328, 152, hwnd, nullptr, hInst, nullptr);
+        if (g->font) SendMessageW(grpDiag, WM_SETFONT, (WPARAM)g->font, TRUE);
+        auto mkDiagCheck = [&](const wchar_t *text, int y, int id, HWND *out)
+        {
+            HWND c = CreateWindowExW(0, L"BUTTON", text,
+                                     WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX,
+                                     20, y, 300, 22, hwnd, (HMENU)(INT_PTR)id, hInst, nullptr);
+            if (g->font) SendMessageW(c, WM_SETFONT, (WPARAM)g->font, TRUE);
+            *out = c;
+        };
+        mkDiagCheck(L"Stall dump  (freeze -> capture dump)", 316, kIdDiagStallDump, &g->diagStallDump);
+        mkDiagCheck(L"Pad read diagnostic  (input evidence)", 340, kIdDiagPadRead, &g->diagPadRead);
+        mkDiagCheck(L"State hash  (determinism)", 364, kIdDiagStateHash, &g->diagStateHash);
+        mkDiagCheck(L"Sema deadlock diagnostic", 388, kIdDiagSema, &g->diagSema);
+        mkDiagCheck(L"Callback stack diagnostic", 412, kIdDiagCallbackStack, &g->diagCallbackStack);
+
         // Buttons.
         CreateWindowExW(0, L"BUTTON", L"Launch Game",
                         WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON,
-                        104, 296, 120, 30, hwnd, (HMENU)(INT_PTR)kIdLaunchBtn, hInst, nullptr);
+                        104, 452, 120, 30, hwnd, (HMENU)(INT_PTR)kIdLaunchBtn, hInst, nullptr);
         CreateWindowExW(0, L"BUTTON", L"Save",
                         WS_CHILD | WS_VISIBLE | WS_TABSTOP,
-                        232, 296, 80, 30, hwnd, (HMENU)(INT_PTR)kIdSaveBtn, hInst, nullptr);
+                        232, 452, 80, 30, hwnd, (HMENU)(INT_PTR)kIdSaveBtn, hInst, nullptr);
         // Controller mapping (Outlook 3): opens the modal-style mapping dialog.
         HWND controllerBtn = CreateWindowExW(0, L"BUTTON", L"Controller Mapping...",
                                              WS_CHILD | WS_VISIBLE | WS_TABSTOP,
-                                             104, 332, 208, 26, hwnd,
+                                             104, 488, 208, 26, hwnd,
                                              (HMENU)(INT_PTR)kIdControllerBtn, hInst, nullptr);
         if (g->font) SendMessageW(controllerBtn, WM_SETFONT, (WPARAM)g->font, TRUE);
 
@@ -708,6 +765,12 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         swprintf(fps, 16, L"%d", g->settings.fpsLimit);
         SetWindowTextW(g->fpsEdit, fps);
         SendMessageW(g->vsyncCheck, BM_SETCHECK, g->settings.vsync ? BST_CHECKED : BST_UNCHECKED, 0);
+        // Initialize diagnostic toggles from persisted settings.
+        SendMessageW(g->diagStallDump, BM_SETCHECK, g->settings.diagStallDump ? BST_CHECKED : BST_UNCHECKED, 0);
+        SendMessageW(g->diagPadRead, BM_SETCHECK, g->settings.diagPadRead ? BST_CHECKED : BST_UNCHECKED, 0);
+        SendMessageW(g->diagStateHash, BM_SETCHECK, g->settings.diagStateHash ? BST_CHECKED : BST_UNCHECKED, 0);
+        SendMessageW(g->diagSema, BM_SETCHECK, g->settings.diagSema ? BST_CHECKED : BST_UNCHECKED, 0);
+        SendMessageW(g->diagCallbackStack, BM_SETCHECK, g->settings.diagCallbackStack ? BST_CHECKED : BST_UNCHECKED, 0);
         SetStatus(g, L"Ready.");
         return 0;
     }
@@ -861,10 +924,10 @@ static int RunGui(Settings &s)
     if (!hwnd)
         return 1;
 
-    // Fit the client area so all controls are visible (the controller group ends
-    // at y=288, the controller-mapping button at y=358; the status bar occupies
+    // Fit the client area so all controls are visible (the diagnostics group ends
+    // at y=444, the controller-mapping button at y=514; the status bar occupies
     // the bottom ~22px).
-    RECT rc{ 0, 0, 352, 380 };
+    RECT rc{ 0, 0, 352, 536 };
     AdjustWindowRectEx(&rc, style, FALSE, 0);
     SetWindowPos(hwnd, nullptr, 0, 0, rc.right - rc.left, rc.bottom - rc.top, SWP_NOMOVE | SWP_NOZORDER);
 

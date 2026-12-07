@@ -282,6 +282,20 @@ void ApplyEnv(const Settings &s, const std::vector<Resolution> &resolutions)
     {
         SetEnvironmentVariableA("PS2X_PAD_CONTROLLER_VID_PID", nullptr);
     }
+    // Diagnostics (2026-12-07): observation-only diagnostic toggles from the
+    // dialog's Diagnostics group. Each sets (or unsets, when off) the matching
+    // runner env var so the runner's diagnostics follow the UI. Log capture
+    // (stdout/stderr redirect) and the stall-dump directory are wired in
+    // LaunchGame, which owns the per-launch timestamped output directory.
+    auto setDiag = [](const char *name, bool on, const char *value)
+    {
+        SetEnvironmentVariableA(name, on ? value : nullptr);
+    };
+    setDiag("PS2X_R013_STALL_DUMP", s.diagStallDump, "1");
+    setDiag("PS2X_PAD_READ_DIAG", s.diagPadRead, "1");
+    setDiag("PS2X_STATE_HASH", s.diagStateHash, "100");
+    setDiag("PS2X_SEMA_DEADLOCK_DIAG", s.diagSema, "1");
+    setDiag("PS2X_CALLBACK_STACK_DIAG", s.diagCallbackStack, "1");
 }
 
 void PrintEnv()
@@ -289,7 +303,9 @@ void PrintEnv()
     const char *keys[] = {"PS2X_DISPLAY_MODE", "PS2X_DISPLAY_WIDTH", "PS2X_DISPLAY_HEIGHT",
                           "PS2X_HOST_TARGET_FPS", "PS2X_PCSX2GS_VSYNC", "PS2X_GS_BACKEND",
                           "PS2X_PCSX2GS_DLL", "PS2X_PCSX2GS_CACHE", "PS2X_PCSX2GS_SCALE",
-                          "PS2X_CONTROLLER_MAP", "PS2X_PAD_CONTROLLER_VID_PID"};
+                          "PS2X_CONTROLLER_MAP", "PS2X_PAD_CONTROLLER_VID_PID",
+                          "PS2X_R013_STALL_DUMP", "PS2X_PAD_READ_DIAG", "PS2X_STATE_HASH",
+                          "PS2X_SEMA_DEADLOCK_DIAG", "PS2X_CALLBACK_STACK_DIAG"};
     for (const char *k : keys)
     {
         char buf[512];
@@ -312,13 +328,56 @@ bool LaunchGame(const Settings &s, std::string &err)
     }
     // Quote the ELF argument (paths may contain spaces).
     const std::string cmd = "\"" + s.runnerExe + "\" \"" + s.elf + "\"";
+
+    // Per-launch timestamped output directory: scratch/runs/launcher_<stamp>/.
+    // The GUI launcher has no console, so capture the runner's stdout/stderr to
+    // runner.log and point the stall-dump directory here -- freeze/stall dumps
+    // and diagnostic logs are then captured even when launched from the dialog.
+    // Best effort: if directory/file creation fails we still launch (uncaptured).
+    SYSTEMTIME st{};
+    GetLocalTime(&st);
+    char stamp[32];
+    std::snprintf(stamp, sizeof(stamp), "%04d%02d%02d_%02d%02d%02d", st.wYear, st.wMonth,
+                  st.wDay, st.wHour, st.wMinute, st.wSecond);
+    std::error_code ec;
+    std::filesystem::path outPath =
+        std::filesystem::absolute(std::string("scratch/runs/launcher_") + stamp, ec);
+    const std::string outDir =
+        ec ? (std::string("scratch/runs/launcher_") + stamp) : outPath.lexically_normal().string();
+    const std::string dumpDir = (std::filesystem::path(outDir) / "dump").string();
+    const std::string logPath = (std::filesystem::path(outDir) / "runner.log").string();
+    std::filesystem::create_directories(dumpDir, ec);
+    // The stall detector writes its dumps here (only consumed when
+    // PS2X_R013_STALL_DUMP is on; harmless otherwise). Set before CreateProcessA
+    // so the runner inherits it; the runner resolves it against its cwd, which
+    // is inherited from the launcher (project root), matching outDir.
+    SetEnvironmentVariableA("PS2X_R013_DUMP_DIR", dumpDir.c_str());
+
+    // Redirect the runner's stdout/stderr to runner.log. The runner sets stderr
+    // unbuffered (_IONBF) and stdout line-buffered (_IOLBF), so diagnostic lines
+    // flush per line and are captured even without a console.
+    HANDLE logHandle = CreateFileA(logPath.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr,
+                                   CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+
     STARTUPINFOA si{};
     si.cb = sizeof(si);
     PROCESS_INFORMATION pi{};
     std::vector<char> mutableCmd(cmd.begin(), cmd.end());
     mutableCmd.push_back('\0');
-    const BOOL ok = CreateProcessA(nullptr, mutableCmd.data(), nullptr, nullptr, FALSE,
+    BOOL inheritHandles = FALSE;
+    if (logHandle != INVALID_HANDLE_VALUE)
+    {
+        SetHandleInformation(logHandle, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+        si.dwFlags = STARTF_USESTDHANDLES;
+        si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+        si.hStdOutput = logHandle;
+        si.hStdError = logHandle;
+        inheritHandles = TRUE;
+    }
+    const BOOL ok = CreateProcessA(nullptr, mutableCmd.data(), nullptr, nullptr, inheritHandles,
                                    0, nullptr, nullptr, &si, &pi);
+    if (logHandle != INVALID_HANDLE_VALUE)
+        CloseHandle(logHandle);
     if (!ok)
     {
         err = std::string("CreateProcessA failed: ") + std::to_string(GetLastError());

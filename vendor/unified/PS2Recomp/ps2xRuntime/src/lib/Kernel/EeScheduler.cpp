@@ -454,6 +454,21 @@ void EeScheduler::reset(uint8_t *rdram, const R5900Context &mainContext)
     m_stopRequested.store(false, std::memory_order_release);
     m_checkpointPending.store(false, std::memory_order_release);
     m_debugPublishCountdown = 0u;
+    m_cntEnqueueReady = 0;
+    m_cntEnqueueReadyFront = 0;
+    m_cntRemoveReady = 0;
+    m_cntSelectReadyHit = 0;
+    m_cntSelectReadyMiss = 0;
+    m_cntIdleNoReady = 0;
+    m_cntMakeRunning = 0;
+    m_cntInvocationDispatch = 0;
+    m_cntMakeDormant = 0;
+    m_cntBlockCurrent = 0;
+    m_cntMakeReadyEnqueued = 0;
+    m_cntMakeReadySuspended = 0;
+    m_cntSignalSemaWakeup = 0;
+    m_cntReadyOrphanPasses = 0;
+    m_readyOrphanCaptured = false;
     {
         std::lock_guard lock(m_eventMutex);
         m_events.clear();
@@ -512,6 +527,36 @@ void EeScheduler::run()
                 copyMainContextToRuntime();
                 publishIdleDebugContext();
                 publishSnapshot();
+                ++m_cntIdleNoReady;
+                // Stage 3(a) Ready-orphan scan: a thread with status == Ready that is
+                // absent from m_readyQueues violates the scheduler invariant and would
+                // never be dispatched (r074 stall signature: thread1 Ready, queues
+                // empty, running_thread=0). Detection is O(threads); capture is
+                // one-shot. Gated by sema_deadlock_diag_enabled().
+                if (ps2_log::sema_deadlock_diag_enabled())
+                {
+                    for (const auto &[tid, item] : m_threads)
+                    {
+                        if (tid < 0 || item.status != EeThreadStatus::Ready)
+                        {
+                            continue;
+                        }
+                        if (item.currentPriority < 0 || item.currentPriority >= kPriorityCount)
+                        {
+                            continue;
+                        }
+                        const auto &queue = m_readyQueues[item.currentPriority];
+                        if (std::find(queue.begin(), queue.end(), tid) == queue.end())
+                        {
+                            ++m_cntReadyOrphanPasses;
+                            if (!m_readyOrphanCaptured)
+                            {
+                                captureReadyOrphanOnce(item, tid);
+                            }
+                            break;
+                        }
+                    }
+                }
                 if (ps2_log::sema_deadlock_diag_enabled() && !m_semaDeadlockCaptured)
                 {
                     // Deadlock condition (user decision 2026-12-07): no runnable thread
@@ -567,6 +612,7 @@ void EeScheduler::run()
                 m_pendingInvocations.pop_front();
                 owner->status = EeThreadStatus::Running;
                 m_currentThreadId = owner->id;
+                ++m_cntInvocationDispatch;
                 renewTimeSlice();
                 if (getRegU32(&invocation.context, 29) == 0u)
                 {
@@ -879,6 +925,10 @@ void EeScheduler::run()
     m_running.store(false, std::memory_order_release);
     copyMainContextToRuntime();
     publishSnapshot();
+    if (ps2_log::sema_deadlock_diag_enabled())
+    {
+        dumpSchedulerCounters();
+    }
 }
 
 void EeScheduler::requestStop()
@@ -1450,7 +1500,7 @@ int EeScheduler::deleteSemaphore(int id, bool interruptSafe)
         if (ps2_log::sema_deadlock_diag_enabled())
         {
             m_semaSignalRing[m_semaSignalRingNext] =
-                SemaSignalEvent{currentVSyncTick(), m_currentThreadId, static_cast<uint32_t>(id)};
+                SemaSignalEvent{currentVSyncTick(), m_eeCycle, m_currentThreadId, static_cast<uint32_t>(id)};
             m_semaSignalRingNext = (m_semaSignalRingNext + 1u) % kSemaSignalRingCapacity;
             if (m_semaSignalRingCount < kSemaSignalRingCapacity)
             {
@@ -1462,12 +1512,17 @@ int EeScheduler::deleteSemaphore(int id, bool interruptSafe)
     {
         return KE_UNKNOWN_SEMID;
     }
+    object->lastSignalCycle = m_eeCycle;
+    object->lastSignalVblank = currentVSyncTick();
+    object->lastSignalerThreadId = m_currentThreadId;
+    ++object->signalCount;
     if (!object->waiters.empty())
     {
         const int waiterId = object->waiters.front();
         object->waiters.pop_front();
         GuestThread *waiter = thread(waiterId);
         assert(waiter != nullptr);
+        ++m_cntSignalSemaWakeup;
         makeReady(*waiter, id, interruptSafe);
         publishSnapshot();
         return id;
@@ -1564,6 +1619,55 @@ void EeScheduler::captureSemaDeadlockOnce()
                   << " thread=" << event.threadId
                   << " sema=" << event.semaId << std::endl;
     }
+    dumpSchedulerCounters();
+    std::cerr.flush();
+}
+
+void EeScheduler::dumpSchedulerCounters() const noexcept
+{
+    std::cerr << "[sched-counters] enqueue=" << m_cntEnqueueReady
+              << " enqueue_front=" << m_cntEnqueueReadyFront
+              << " remove=" << m_cntRemoveReady
+              << " select_hit=" << m_cntSelectReadyHit
+              << " select_miss=" << m_cntSelectReadyMiss
+              << " idle_no_ready=" << m_cntIdleNoReady
+              << " make_running=" << m_cntMakeRunning
+              << " invocation_dispatch=" << m_cntInvocationDispatch
+              << " make_dormant=" << m_cntMakeDormant
+              << " block=" << m_cntBlockCurrent
+              << " make_ready_enq=" << m_cntMakeReadyEnqueued
+              << " make_ready_susp=" << m_cntMakeReadySuspended
+              << " sema_wake=" << m_cntSignalSemaWakeup
+              << " orphan_passes=" << m_cntReadyOrphanPasses
+              << std::endl;
+}
+
+void EeScheduler::captureReadyOrphanOnce(const GuestThread &item, int threadId)
+{
+    // One-shot capture of the invariant violation: status == Ready but the thread
+    // id is absent from m_readyQueues[currentPriority]. Integer state only.
+    m_readyOrphanCaptured = true;
+    const R5900Context &context = item.activeContext();
+    int waitSema = -1;
+    if (item.wait.reason == EeWaitReason::Semaphore)
+    {
+        waitSema = std::get<EeSemaphoreWait>(item.wait.payload).id;
+    }
+    std::cerr << "[ready-orphan:trigger] vblank=" << currentVSyncTick()
+              << " ee_cycle=" << m_eeCycle
+              << " thread=" << threadId
+              << " priority=" << item.currentPriority
+              << " suspend=" << item.suspendCount
+              << " wakeup=" << item.wakeupCount
+              << " last_ready_cycle=" << item.lastReadyCycle
+              << " invocation_depth=" << item.invocations.size()
+              << " wait_reason=" << static_cast<int>(item.wait.reason)
+              << " wait_sema=" << waitSema
+              << " pc=0x" << std::hex << context.pc
+              << " ra=0x" << static_cast<uint32_t>(getRegU32(&context, 31))
+              << " sp=0x" << static_cast<uint32_t>(getRegU32(&context, 29))
+              << std::dec << std::endl;
+    dumpSchedulerCounters();
     std::cerr.flush();
 }
 
@@ -2178,6 +2282,9 @@ void EeScheduler::publishSnapshot()
         snapshot.suspendCount = item.suspendCount;
         snapshot.wakeupCount = item.wakeupCount;
         snapshot.invocationDepth = static_cast<uint32_t>(item.invocations.size());
+        snapshot.waitEnterCycle = item.waitEnterCycle;
+        snapshot.waitEnterVblank = item.waitEnterVblank;
+        snapshot.waitCount = item.waitCount;
         next.threads.push_back(snapshot);
     }
     std::sort(next.threads.begin(), next.threads.end(), [](const auto &left, const auto &right)
@@ -2185,10 +2292,15 @@ void EeScheduler::publishSnapshot()
     next.semaphores.reserve(m_semaphores.size());
     for (const auto &[id, item] : m_semaphores)
     {
-        next.semaphores.push_back(EeSemaphoreSnapshot{id,
-                                                      item.count,
-                                                      item.maxCount,
-                                                      static_cast<uint32_t>(item.waiters.size())});
+        EeSemaphoreSnapshot semaSnap{id,
+                                      item.count,
+                                      item.maxCount,
+                                      static_cast<uint32_t>(item.waiters.size())};
+        semaSnap.lastSignalCycle = item.lastSignalCycle;
+        semaSnap.lastSignalVblank = item.lastSignalVblank;
+        semaSnap.lastSignalerThreadId = item.lastSignalerThreadId;
+        semaSnap.signalCount = item.signalCount;
+        next.semaphores.push_back(semaSnap);
     }
     std::sort(next.semaphores.begin(), next.semaphores.end(), [](const auto &left, const auto &right)
               { return left.id < right.id; });
@@ -2203,6 +2315,16 @@ void EeScheduler::publishSnapshot()
     }
     std::sort(next.eventFlags.begin(), next.eventFlags.end(), [](const auto &left, const auto &right)
               { return left.id < right.id; });
+    if (m_semaSignalRingCount > 0u)
+    {
+        next.semaSignalRing.reserve(m_semaSignalRingCount);
+        const uint32_t ringStart =
+            (m_semaSignalRingNext + kSemaSignalRingCapacity - m_semaSignalRingCount) % kSemaSignalRingCapacity;
+        for (uint32_t i = 0u; i < m_semaSignalRingCount; ++i)
+        {
+            next.semaSignalRing.push_back(m_semaSignalRing[(ringStart + i) % kSemaSignalRingCapacity]);
+        }
+    }
     {
         std::lock_guard lock(m_snapshotMutex);
         m_snapshot = std::move(next);
@@ -2250,10 +2372,13 @@ void EeScheduler::enqueueReady(GuestThread &item, bool front)
 {
     assert(item.currentPriority >= 0 && item.currentPriority < kPriorityCount);
     item.status = EeThreadStatus::Ready;
+    item.lastReadyCycle = m_eeCycle;
+    ++m_cntEnqueueReady;
     auto &queue = m_readyQueues[item.currentPriority];
     if (front)
     {
         queue.push_front(item.id);
+        ++m_cntEnqueueReadyFront;
     }
     else
     {
@@ -2271,6 +2396,7 @@ void EeScheduler::removeReady(GuestThread &item)
     auto it = std::find(queue.begin(), queue.end(), item.id);
     assert(it != queue.end());
     queue.erase(it);
+    ++m_cntRemoveReady;
 }
 
 GuestThread *EeScheduler::selectReady()
@@ -2286,8 +2412,10 @@ GuestThread *EeScheduler::selectReady()
         GuestThread *selected = thread(id);
         assert(selected != nullptr);
         assert(selected->status == EeThreadStatus::Ready);
+        ++m_cntSelectReadyHit;
         return selected;
     }
+    ++m_cntSelectReadyMiss;
     return nullptr;
 }
 
@@ -2297,11 +2425,13 @@ void EeScheduler::makeRunning(GuestThread &item)
     assert(item.status == EeThreadStatus::Ready);
     item.status = EeThreadStatus::Running;
     m_currentThreadId = item.id;
+    ++m_cntMakeRunning;
     renewTimeSlice();
 }
 
 void EeScheduler::makeDormant(GuestThread &item)
 {
+    ++m_cntMakeDormant;
     removeReady(item);
     removeFromWaitObject(item);
     item.status = EeThreadStatus::Dormant;
@@ -2347,8 +2477,12 @@ void EeScheduler::blockCurrent(EeWaitState wait)
     GuestThread *self = currentThread();
     assert(self != nullptr);
     self->wait = std::move(wait);
+    self->waitEnterCycle = m_eeCycle;
+    self->waitEnterVblank = currentVSyncTick();
+    ++self->waitCount;
     self->status = self->suspendCount == 0 ? EeThreadStatus::Waiting : EeThreadStatus::WaitingSuspended;
     m_currentThreadId = 0;
+    ++m_cntBlockCurrent;
     publishSnapshot();
     throw EeDispatcherTransfer{};
 }
@@ -2362,8 +2496,10 @@ void EeScheduler::makeReady(GuestThread &item, int result, bool interruptSafe)
     if (item.suspendCount != 0)
     {
         item.status = EeThreadStatus::Suspended;
+        ++m_cntMakeReadySuspended;
         return;
     }
+    ++m_cntMakeReadyEnqueued;
     enqueueReady(item);
     requestPreemptionIfHigher(item, interruptSafe);
 }

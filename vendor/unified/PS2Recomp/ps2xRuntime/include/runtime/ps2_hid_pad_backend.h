@@ -10,7 +10,7 @@ public:
     PSPadHidBackend();
     ~PSPadHidBackend();
 
-    bool readController(uint16_t &btns, uint8_t &rx, uint8_t &ry, uint8_t &lx, uint8_t &ly,
+    bool readController(int port, uint16_t &btns, uint8_t &rx, uint8_t &ry, uint8_t &lx, uint8_t &ly,
                         std::string &identity, int &controllerCount);
 
     bool initialized() const;

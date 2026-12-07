@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
+#include <set>
 
 namespace ps2_syscalls
 {
@@ -137,6 +138,73 @@ namespace ps2_syscalls
             return out;
         }
 
+        bool completionSemaDiagEnabled()
+        {
+            static const bool enabled = std::getenv("PS2X_COMPLETION_SEMA_DIAG") != nullptr;
+            return enabled;
+        }
+
+        std::set<int> &completionSemaIds()
+        {
+            static std::set<int> ids;
+            return ids;
+        }
+
+        uint32_t &completionSemaLogCount()
+        {
+            static uint32_t count = 0u;
+            return count;
+        }
+
+        // Completion sema lifecycle diagnostic (observation only, no behavior change).
+        // Tracks semas created by sub_001037D8 (CreateSema caller ra within the
+        // sub_001037D8 body 0x1037d8..0x1038a0) and logs create/signal/wait/delete with
+        // caller thread/pc/ra, to identify the signaler of the request-completion sema at
+        // the 12445 wall stall (task main-wall-sema-pump-scheduler-diag).
+        // Gated by PS2X_COMPLETION_SEMA_DIAG; capped to bound log volume.
+        void logCompletionSema(const char *op,
+                               uint8_t *rdram,
+                               R5900Context *ctx,
+                               EeScheduler &ee,
+                               int id,
+                               bool interruptSafe,
+                               bool hasResult,
+                               int result)
+        {
+            if (!completionSemaDiagEnabled())
+            {
+                return;
+            }
+            if (completionSemaLogCount() >= 65536u)
+            {
+                return;
+            }
+            ++completionSemaLogCount();
+            const uint64_t vblank = ee.currentVSyncTick();
+            const uint32_t pc = ctx->pc;
+            const uint32_t ra = getRegU32(ctx, 31);
+            const GuestThread *thread = ee.currentThread();
+            const EeSemaphore *sema = ee.semaphore(id);
+            std::cerr << "[completion-sema] op=" << op
+                      << " id=" << id
+                      << " vblank=" << vblank
+                      << " thread=" << (thread ? thread->id : 0)
+                      << " interruptSafe=" << (interruptSafe ? 1 : 0)
+                      << " pc=0x" << std::hex << pc << " ra=0x" << ra << std::dec;
+            if (sema)
+            {
+                std::cerr << " count=" << sema->count
+                          << " max=" << sema->maxCount
+                          << " init=" << sema->initCount
+                          << " waiters=" << sema->waiters.size();
+            }
+            if (hasResult)
+            {
+                std::cerr << " result=" << result;
+            }
+            std::cerr << std::endl;
+        }
+
         void logSemaDiag(const char *op,
                         uint8_t *rdram,
                         R5900Context *ctx,
@@ -257,6 +325,11 @@ namespace ps2_syscalls
             {
                 logSemaDiag("delete-before", rdram, ctx, ee, id, 0, false, interruptSafe);
             }
+            if (completionSemaDiagEnabled() && completionSemaIds().count(id) != 0)
+            {
+                logCompletionSema("delete", rdram, ctx, ee, id, interruptSafe, false, 0);
+                completionSemaIds().erase(id);
+            }
             const int result = ee.deleteSemaphore(id, interruptSafe);
             if (diag)
             {
@@ -285,6 +358,10 @@ namespace ps2_syscalls
             if (diag)
             {
                 logSemaDiag("signal-before", rdram, ctx, ee, id, 0, false, interruptSafe);
+            }
+            if (completionSemaDiagEnabled() && completionSemaIds().count(id) != 0)
+            {
+                logCompletionSema("signal", rdram, ctx, ee, id, interruptSafe, false, 0);
             }
             // Wall diagnostic B (2026-12-05, task main-wall-sema-pump-scheduler-diag):
             // observation only, no behavior change. Focused low-volume log of sema 9
@@ -383,6 +460,12 @@ namespace ps2_syscalls
                       << " attr=0x" << std::hex << param->attr
                       << " option=0x" << param->option << std::dec << std::endl;
         }
+        if (completionSemaDiagEnabled() && result > 0 &&
+            getRegU32(ctx, 31) >= 0x1037d8u && getRegU32(ctx, 31) <= 0x1038a0u)
+        {
+            completionSemaIds().insert(result);
+            logCompletionSema("create", rdram, ctx, ee, result, false, true, result);
+        }
         setReturnS32(ctx, result);
     }
 
@@ -413,6 +496,10 @@ namespace ps2_syscalls
         if (mainSemaDiagShouldLogCall(ee, id))
         {
             logSemaDiag("wait-before", rdram, ctx, ee, id, 0, false, false);
+        }
+        if (completionSemaDiagEnabled() && completionSemaIds().count(id) != 0)
+        {
+            logCompletionSema("wait", rdram, ctx, ee, id, false, false, 0);
         }
         ee.waitSemaphore(id);
     }

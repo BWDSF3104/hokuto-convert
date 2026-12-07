@@ -74,8 +74,16 @@ namespace
 {
     struct SdlPadBackend
     {
-        int selectedInstance = -1;
-        SDL_GameController *controller = nullptr;
+        // Per-port controller state (port 0 = P1, port 1 = P2). The previous
+        // design kept a single open handle and ignored the requested port, so
+        // every scePadRead port returned the same device and P1 input mirrored
+        // onto P2 (the enemy driven by the same pad). Each port now selects its
+        // own SDL instance and keeps its own handle; a port with no distinct
+        // device reports disconnected instead of borrowing the P1 pad.
+        static constexpr int kPortCount = 2;
+        SDL_GameController *controllers[kPortCount] = {nullptr, nullptr};
+        int selectedInstanceByPort[kPortCount] = {-1, -1};
+        std::string selectionSourceByPort[kPortCount] = {"none", "none"};
         std::string identity = "none";
         uint16_t vendorId = 0;
         uint16_t productId = 0;
@@ -87,7 +95,6 @@ namespace
         // open avoids per-read open/close churn. SDL ref-counts joystick handles,
         // so a handle shared with the open GameController stays valid until both
         // sides close it.
-        std::string selectionSource = "none";
         std::vector<SDL_Joystick *> probeHandles;
     };
 
@@ -324,10 +331,13 @@ PSPadHidBackend::~PSPadHidBackend()
                 }
             }
             backend->probeHandles.clear();
-            if (backend->controller)
+            for (int p = 0; p < SdlPadBackend::kPortCount; ++p)
             {
-                SDL_GameControllerClose(backend->controller);
-                backend->controller = nullptr;
+                if (backend->controllers[p])
+                {
+                    SDL_GameControllerClose(backend->controllers[p]);
+                    backend->controllers[p] = nullptr;
+                }
             }
         }
         SDL_QuitSubSystem(SDL_INIT_GAMECONTROLLER);
@@ -347,7 +357,7 @@ int PSPadHidBackend::controllerCount() const
     return m_controllerCount;
 }
 
-bool PSPadHidBackend::readController(uint16_t &btns, uint8_t &rx, uint8_t &ry, uint8_t &lx, uint8_t &ly,
+bool PSPadHidBackend::readController(int port, uint16_t &btns, uint8_t &rx, uint8_t &ry, uint8_t &lx, uint8_t &ly,
                                      std::string &identity, int &controllerCount)
 {
     btns = 0xFFFFu;
@@ -362,6 +372,12 @@ bool PSPadHidBackend::readController(uint16_t &btns, uint8_t &rx, uint8_t &ry, u
     if (!backend)
     {
         identity = "uninitialized";
+        controllerCount = 0;
+        return false;
+    }
+    if (port < 0 || port >= SdlPadBackend::kPortCount)
+    {
+        identity = "bad-port";
         controllerCount = 0;
         return false;
     }
@@ -411,6 +427,8 @@ bool PSPadHidBackend::readController(uint16_t &btns, uint8_t &rx, uint8_t &ry, u
 
     int count = 0;
     int firstFound = -1;
+    std::vector<int> gameInstances;
+    gameInstances.reserve(static_cast<size_t>(numJoysticks));
     for (int instance = 0; instance < numJoysticks; ++instance)
     {
         if (!SDL_IsGameController(instance))
@@ -418,6 +436,7 @@ bool PSPadHidBackend::readController(uint16_t &btns, uint8_t &rx, uint8_t &ry, u
             continue;
         }
         ++count;
+        gameInstances.push_back(instance);
         if (firstFound < 0)
         {
             firstFound = instance;
@@ -469,15 +488,36 @@ bool PSPadHidBackend::readController(uint16_t &btns, uint8_t &rx, uint8_t &ry, u
         selectionSource = "fallback";
     }
 
+    // Port mapping: port 0 keeps the VID:PID/INDEX/fallback device above. For
+    // port >= 1 pick the first game-controller instance that is NOT the port-0
+    // device so the two ports never share one pad. With a single controller the
+    // secondary stays -1 and this port reports disconnected (selected < 0 below)
+    // instead of mirroring P1. `selected` is recomputed every call, so the
+    // exclusion is correct regardless of which port the guest reads first.
+    if (port > 0)
+    {
+        int secondary = -1;
+        for (int inst : gameInstances)
+        {
+            if (inst != selected)
+            {
+                secondary = inst;
+                break;
+            }
+        }
+        selected = secondary;
+        selectionSource = (selected >= 0) ? "port-secondary" : "none";
+    }
+
     if (selected < 0)
     {
-        if (backend->controller)
+        if (backend->controllers[port])
         {
-            SDL_GameControllerClose(backend->controller);
-            backend->controller = nullptr;
+            SDL_GameControllerClose(backend->controllers[port]);
+            backend->controllers[port] = nullptr;
         }
-        backend->selectedInstance = -1;
-        backend->selectionSource = "none";
+        backend->selectedInstanceByPort[port] = -1;
+        backend->selectionSourceByPort[port] = "none";
         backend->identity = "none";
         identity = backend->identity;
         return false;
@@ -486,7 +526,8 @@ bool PSPadHidBackend::readController(uint16_t &btns, uint8_t &rx, uint8_t &ry, u
     // Log the selection when it changes (instance or source), so the chosen
     // device and whether it came from the env vars or the fallback are
     // observable in the runner log.
-    if (selected != backend->selectedInstance || std::string(selectionSource) != backend->selectionSource)
+    if (selected != backend->selectedInstanceByPort[port] ||
+        std::string(selectionSource) != backend->selectionSourceByPort[port])
     {
         uint16_t logVid = 0;
         uint16_t logPid = 0;
@@ -501,30 +542,31 @@ bool PSPadHidBackend::readController(uint16_t &btns, uint8_t &rx, uint8_t &ry, u
         {
             reqSuffix += " requested-index=" + std::to_string(request.index);
         }
-        RUNTIME_LOG("[pad-hid] status=select instance=" << selected
+        RUNTIME_LOG("[pad-hid] status=select port=" << port
+                  << " instance=" << selected
                   << " vidpid=" << (haveVidPid ? FormatVidPid(logVid, logPid) : std::string("unknown"))
                   << " name=\"" << (rawName ? rawName : "unknown") << "\""
                   << " source=" << selectionSource
                   << reqSuffix << "\n");
-        backend->selectionSource = selectionSource;
+        backend->selectionSourceByPort[port] = selectionSource;
     }
 
     // Keep the controller open across reads (re-open only on first detection or
     // when the selected instance changes). Per-read open/close churns RawInput
     // registration and drops button-state updates; a persistent handle lets the
     // pumped events above keep button state current.
-    if (!backend->controller || backend->selectedInstance != selected)
+    if (!backend->controllers[port] || backend->selectedInstanceByPort[port] != selected)
     {
-        if (backend->controller)
+        if (backend->controllers[port])
         {
-            SDL_GameControllerClose(backend->controller);
-            backend->controller = nullptr;
+            SDL_GameControllerClose(backend->controllers[port]);
+            backend->controllers[port] = nullptr;
         }
-        backend->controller = SDL_GameControllerOpen(selected);
-        backend->selectedInstance = selected;
+        backend->controllers[port] = SDL_GameControllerOpen(selected);
+        backend->selectedInstanceByPort[port] = selected;
     }
 
-    SDL_GameController *controller = backend->controller;
+    SDL_GameController *controller = backend->controllers[port];
     if (!controller)
     {
         backend->identity = "open-failed";

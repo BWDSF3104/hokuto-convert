@@ -327,18 +327,28 @@ bool PSPadBackend::readState(int port, int slot, uint8_t *data, size_t size)
     {
         std::string identity;
         int controllerCount = 0;
-        if (m_hidBackend->readController(btns, rx, ry, lx, ly, identity, controllerCount))
+        if (m_hidBackend->readController(port, btns, rx, ry, lx, ly, identity, controllerCount))
         {
             source = "hid";
             if (m_hidIdentityLogCount < 8u)
             {
                 ++m_hidIdentityLogCount;
-                RUNTIME_LOG("[pad-hid] status=poll controllers=" << controllerCount
-                                                                << " identity=" << identity
-                                                                << " btns=0x" << std::hex << static_cast<unsigned>(btns)
-                                                                << std::dec
-                                                                << "\n");
+                RUNTIME_LOG("[pad-hid] status=poll port=" << port
+                                                          << " controllers=" << controllerCount
+                                                          << " identity=" << identity
+                                                          << " btns=0x" << std::hex << static_cast<unsigned>(btns)
+                                                          << std::dec
+                                                          << "\n");
             }
+        }
+        else if (port > 0)
+        {
+            // No physical controller is mapped to this port (e.g. P2 with only
+            // one pad attached). Report it idle/disconnected for this port and
+            // do NOT fall through to the raylib gamepad/keyboard path below:
+            // that path reads the same host device the HID backend already uses
+            // for P1 and would re-introduce the P1->P2 mirror this removes.
+            source = "disconnected";
         }
     }
 

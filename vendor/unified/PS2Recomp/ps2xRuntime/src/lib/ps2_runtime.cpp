@@ -4019,6 +4019,85 @@ void PS2Runtime::run()
         }
         gameThreadFinished.store(true, std::memory_order_release); });
 
+    const std::string r013DumpDir = []() -> std::string
+    { const char *v = std::getenv("PS2X_R013_DUMP_DIR"); return (v && *v) ? std::string(v) : std::string("scratch/r013_stall_dump"); }();
+
+    // Host-loop watchdog (2026-12-07 stall analysis): the r013 stall detector runs inside
+    // the host loop, so a stuck host loop produces no dump at all (silent hang, .114
+    // speed_probe 2026-12-07: frozen at vblank~65400 with no dump). This independent
+    // thread watches a heartbeat the host loop bumps every iteration; after ~10s stale
+    // it logs and writes a best-effort watchdog.txt (exposed debug context + scheduler
+    // snapshot). Observation only.
+    std::atomic<uint64_t> r013Heartbeat{0};
+    std::thread r013Watchdog([&]()
+    {
+        ThreadNaming::SetCurrentThreadName("R013Watchdog");
+        uint64_t lastBeat = r013Heartbeat.load(std::memory_order_relaxed);
+        uint32_t staleRounds = 0u;
+        bool watchdogDumped = false;
+        while (!isStopRequested())
+        {
+            std::this_thread::sleep_for(std::chrono::seconds(2));
+            if (isStopRequested())
+            {
+                break;
+            }
+            const uint64_t beat = r013Heartbeat.load(std::memory_order_relaxed);
+            if (beat != lastBeat)
+            {
+                lastBeat = beat;
+                staleRounds = 0u;
+                continue;
+            }
+            ++staleRounds;
+            if (staleRounds >= 5u && !watchdogDumped)
+            {
+                watchdogDumped = true;
+                const uint64_t staleVblank = m_eeScheduler ? m_eeScheduler->currentVSyncTick() : 0ull;
+                RUNTIME_LOG("[r013:watchdog] host-loop-stale rounds=" << staleRounds
+                          << " approx_stale_s=" << (staleRounds * 2u)
+                          << " gameThreadFinished=" << (gameThreadFinished.load(std::memory_order_acquire) ? 1 : 0)
+                          << " vblank=" << staleVblank
+                          << " dbgPc=0x" << std::hex << m_debugPc.load(std::memory_order_relaxed)
+                          << " dbgRa=0x" << m_debugRa.load(std::memory_order_relaxed)
+                          << " dbgSp=0x" << m_debugSp.load(std::memory_order_relaxed)
+                          << " dbgGp=0x" << m_debugGp.load(std::memory_order_relaxed) << std::dec);
+                std::cout.flush();
+                std::error_code ec;
+                const std::filesystem::path wdir(r013DumpDir);
+                std::filesystem::create_directories(wdir, ec);
+                std::ofstream wout(wdir / "watchdog.txt");
+                wout << "host_loop_stale rounds=" << staleRounds << " approx_stale_s=" << (staleRounds * 2u) << "\n"
+                     << "vblank=" << staleVblank << "\n"
+                     << "dbgPc=0x" << std::hex << m_debugPc.load(std::memory_order_relaxed)
+                     << " dbgRa=0x" << m_debugRa.load(std::memory_order_relaxed)
+                     << " dbgSp=0x" << m_debugSp.load(std::memory_order_relaxed)
+                     << " dbgGp=0x" << m_debugGp.load(std::memory_order_relaxed) << std::dec << "\n";
+                if (m_eeScheduler)
+                {
+                    const auto wsnap = m_eeScheduler->snapshot();
+                    wout << "eeCycle=" << wsnap.eeCycle << " running_thread=" << wsnap.runningThreadId << "\n";
+                    for (const auto &t : wsnap.threads)
+                    {
+                        wout << "thread id=" << t.id << " pc=0x" << std::hex << t.pc << " ra=0x" << t.ra
+                             << " sp=0x" << t.sp << std::dec << " status=" << static_cast<int>(t.status)
+                             << " wait=" << static_cast<int>(t.waitReason) << "(id=" << t.waitId << ")"
+                             << " waitAgeCycles=" << (wsnap.eeCycle >= t.waitEnterCycle ? wsnap.eeCycle - t.waitEnterCycle : 0ull)
+                             << " waitCount=" << t.waitCount << "\n";
+                    }
+                    for (const auto &s : wsnap.semaphores)
+                    {
+                        wout << "semaphore id=" << s.id << " count=" << s.count << " waiters=" << s.waiters
+                             << " lastSignalVblank=" << s.lastSignalVblank << " lastSignaler=" << s.lastSignalerThreadId
+                             << " signalCount=" << s.signalCount << "\n";
+                    }
+                }
+                RUNTIME_LOG("[r013:watchdog] watchdog-dump-done dir=" << r013DumpDir << "\n");
+                std::cout.flush();
+            }
+        }
+    });
+
     uint64_t tick = 0;
 
     // R013 experimental device (2026-12-02 main-side port; mirrors review-side ps2_runtime.cpp 3295-3543).
@@ -4035,8 +4114,6 @@ void PS2Runtime::run()
     const uint64_t r013TargetVblank = []() -> uint64_t
     { const char *v = std::getenv("PS2X_R013_TARGET_VBLANK"); return (v && *v) ? std::strtoull(v, nullptr, 10) : 0ull; }();
     const bool r013FastForwardQuiet = r013TargetVblank > 0ull;
-    const std::string r013DumpDir = []() -> std::string
-    { const char *v = std::getenv("PS2X_R013_DUMP_DIR"); return (v && *v) ? std::string(v) : std::string("scratch/r013_stall_dump"); }();
     const auto r013RunStart = std::chrono::steady_clock::now();
     struct R013TickRecord
     {
@@ -4051,6 +4128,7 @@ void PS2Runtime::run()
         uint64_t gsw = 0;
         uint64_t vif = 0;
         uint32_t threads = 0;
+        int runningThread = 0;
     };
     std::vector<R013TickRecord> r013Ring;
     r013Ring.reserve(64);
@@ -4060,6 +4138,8 @@ void PS2Runtime::run()
     uint64_t r013PrevGs = r013PrevDma;
     uint64_t r013PrevVif = r013PrevDma;
     uint32_t r013NoProgressSamples = 0;
+    uint64_t r013PrevVblank = 0ull;
+    uint32_t r013VblankFrozenSamples = 0;
     bool r013Dumped = false;
 
     auto r013DumpState = [&](const char *reason)
@@ -4376,12 +4456,25 @@ void PS2Runtime::run()
                 out << "thread id=" << t.id << " pc=0x" << std::hex << t.pc << " ra=0x" << t.ra << " sp=0x" << t.sp
                     << " gp=0x" << t.gp << " entry=0x" << t.entry << " stack=0x" << t.stack << std::dec
                     << " prio=" << t.initialPriority << "/" << t.currentPriority
-                    << " status=" << static_cast<int>(t.status) << " wait=" << static_cast<int>(t.waitReason) << "(id=" << t.waitId << ")"
-                    << " suspend=" << t.suspendCount << " wakeup=" << t.wakeupCount << " depth=" << t.invocationDepth << "\n";
+                << " status=" << static_cast<int>(t.status) << " wait=" << static_cast<int>(t.waitReason) << "(id=" << t.waitId << ")"
+                << " suspend=" << t.suspendCount << " wakeup=" << t.wakeupCount << " depth=" << t.invocationDepth
+                << " waitEnterCycle=" << t.waitEnterCycle
+                << " waitAgeCycles=" << (snap.eeCycle >= t.waitEnterCycle ? snap.eeCycle - t.waitEnterCycle : 0ull)
+                << " waitEnterVblank=" << t.waitEnterVblank << " waitCount=" << t.waitCount << "\n";
             }
             for (const auto &s : snap.semaphores)
             {
-                out << "semaphore id=" << s.id << " count=" << s.count << " max=" << s.maxCount << " waiters=" << s.waiters << "\n";
+                out << "semaphore id=" << s.id << " count=" << s.count << " max=" << s.maxCount << " waiters=" << s.waiters
+                    << " lastSignalCycle=" << s.lastSignalCycle
+                    << " lastSignalVblank=" << s.lastSignalVblank
+                    << " lastSignaler=" << s.lastSignalerThreadId
+                    << " signalCount=" << s.signalCount << "\n";
+            }
+            out << "sema_signal_ring count=" << snap.semaSignalRing.size() << "\n";
+            for (const auto &ev : snap.semaSignalRing)
+            {
+                out << "  signal vblank=" << ev.vblank << " eeCycle=" << ev.eeCycle
+                    << " signaler=" << ev.threadId << " sema=" << ev.semaId << "\n";
             }
             for (const auto &f : snap.eventFlags)
             {
@@ -4498,7 +4591,7 @@ void PS2Runtime::run()
                 out << "loop=" << rec.loopTick << " vblank=" << rec.vblank << " pc=0x" << std::hex << rec.pc
                     << " ra=0x" << rec.ra << " sp=0x" << rec.sp << " gp=0x" << rec.gp << std::dec
                     << " dma=" << rec.dma << " gif=" << rec.gif << " gsw=" << rec.gsw << " vif=" << rec.vif
-                    << " threads=" << rec.threads << "\n";
+                    << " threads=" << rec.threads << " running=" << rec.runningThread << "\n";
             }
         }
         RUNTIME_LOG("[r013:dump-phase] snapshot_begin adapter=" << pcsx2gs::active() << " hasFrame=" << s_r013HasFrame << "\n");
@@ -4535,6 +4628,7 @@ void PS2Runtime::run()
     while (!isStopRequested() && !gameThreadFinished.load(std::memory_order_acquire))
     {
         ++r013LoopTick;
+        r013Heartbeat.fetch_add(1u, std::memory_order_relaxed);
         if ((r013StallDump || r013FastForwardQuiet) && (r013LoopTick % r013SampleTicks) == 0)
         {
             const uint64_t curVblank = m_eeScheduler ? m_eeScheduler->currentVSyncTick() : 0ull;
@@ -4552,7 +4646,22 @@ void PS2Runtime::run()
                 r013LoopTick, curVblank,
                 m_debugPc.load(std::memory_order_relaxed), m_debugRa.load(std::memory_order_relaxed),
                 m_debugSp.load(std::memory_order_relaxed), m_debugGp.load(std::memory_order_relaxed),
-                curDma, curGif, curGs, curVif, static_cast<uint32_t>(ringSnap.threads.size())});
+                curDma, curGif, curGs, curVif, static_cast<uint32_t>(ringSnap.threads.size()),
+                ringSnap.runningThreadId});
+            if (curVblank == 0ull)
+            {
+                r013VblankFrozenSamples = 0u;
+                r013PrevVblank = 0ull;
+            }
+            else if (curVblank != r013PrevVblank)
+            {
+                r013VblankFrozenSamples = 0u;
+                r013PrevVblank = curVblank;
+            }
+            else
+            {
+                ++r013VblankFrozenSamples;
+            }
             if (r013StallDump && !r013Dumped)
             {
                 const bool progressed = (curDma != r013PrevDma) || (curGif != r013PrevGif) || (curGs != r013PrevGs) || (curVif != r013PrevVif);
@@ -4570,6 +4679,10 @@ void PS2Runtime::run()
                 else
                 {
                     r013NoProgressSamples = 0;
+                }
+                if (r013VblankFrozenSamples >= r013StallSamples * 3u)
+                {
+                    r013DumpState("vblank-stall");
                 }
             }
             if (r013TargetVblank > 0ull && curVblank >= r013TargetVblank)
@@ -4746,6 +4859,10 @@ void PS2Runtime::run()
     RUNTIME_LOG("[run:main-loop-exit]\n");
     std::cout.flush();
     requestStop();
+    if (r013Watchdog.joinable())
+    {
+        r013Watchdog.join();
+    }
     RUNTIME_LOG("[run:game-join-start]\n");
     std::cout.flush();
     if (gameThread.joinable())

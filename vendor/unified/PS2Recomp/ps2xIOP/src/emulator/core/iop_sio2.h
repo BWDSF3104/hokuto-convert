@@ -56,9 +56,12 @@ namespace ps2x::iop::detail
     {
     public:
         void reset() noexcept;
-        // Answers one packet (command byte first, after the 0x01 address byte) with a reply of equal length.
-        void transfer(const std::deque<uint8_t> &command, std::deque<uint8_t> &reply, uint32_t callerPc);
-        // Wires the host-side pad input source (port 0). Without it the pad reports "no input".
+        // Answers one packet (command byte first, after the 0x01 address byte) with a reply of equal
+        // length. `port` is the pad port the guest command addressed (0 = P1, 1 = P2); it is routed
+        // through to the host pad read so each port answers with its own controller instead of always
+        // answering port 0 (which made P2 mirror P1 input).
+        void transfer(const std::deque<uint8_t> &command, std::deque<uint8_t> &reply, uint32_t callerPc, uint32_t port);
+        // Wires the host-side pad input source. Without it the pad reports "no input".
         void setHost(IopHost *host) noexcept { m_host = host; }
 
     private:

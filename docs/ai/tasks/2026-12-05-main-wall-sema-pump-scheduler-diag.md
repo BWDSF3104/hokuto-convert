@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-05
-**Next Action**: r087 stall dump 解析記録済（@319549・READY_ORPHAN+RING_FREEZE）。完了割込みは stall 前まで毎 vblank 発火済み（完了 sema 177330→177339・thread=-1 割込み文脈・機構健全確認）。stall 主機構=thread1 READY_ORPHAN（request 投稿停止→完了割込み停止は副次効果）だが r074/r080 同一シグネチャで Stage3(a) artifact 仮説适用（orphan_passes=0）→ thread1 真機構不確か。request 種別は dump 不可（gp_watch 全 0）。調査中断—コントローラ実機テスト優先（launcher dialog 起動・ユーザー指示）。再開時: 計装 (a) completion sema cap 引上/リング化 (b) request 種別/slot entry log (c) thread1 READY_ORPHAN 真偽確定
+**Next Action**: ユーザー実測第3ラウンド(launcher_20261208_003306): 2P入力解消✓/必殺技フリーズ Timing 後退(0x224ed0登録後、次未登録点0x224e50 sub_00224BA0途中・lw a1,0x74(a0)・jalr $v0@0x280f30 で makeDormant・vblank4241)。sub_00224BA0(0x224BA0-0x225490)は21候補クラスタ=必殺技がstage毎にjalr $v0で複数内部handler呼ぶjr $ra stub(0x224ec0/0x225100等)graceful無害・非stub未登録点はfreeze。0x224e50単件登録(case L21+label L973+table[299922]=sub_00224BA0)→ビルドexit:0 exe 58,780,672 B @ 00:37:57→smoke boot健全。非return-stub候補は1件ずつルール(一括禁止・例外はdecision 2026-12-03 return-stubのみ)。次:ユーザー実測(必殺技完走るか/次停止点)。0x225210(§13同一関数r039確認)次既知候補だが文脈異(attract~170600)先回り登録せず。必殺技再freeze→captureが次点特定→次サイクル登録。確認後同期+commit。
 
 ## 意図 / 背景
 
@@ -562,6 +562,110 @@ r070/r071 証拠（scheduler.txt／gp_watch／tick_ring／stack）との照合:
 **結論**: 完了割込みは stall 前まで発火済み（機構健全・signaler=割込み文脈確認）。stall の主機構は thread1 READY_ORPHAN（request 投稿停止 → 完了割込み停止は副次効果）。thread1 READY_ORPHAN は r074/r080 同一シグネチャで Stage 3(a) artifact 仮説が适用（orphan_passes=0）→ thread1 の真機構は不確か。
 
 **次回（中断 — コントローラ実機テスト優先・ユーザー指示 2026-12-07 22:2x）**: 計装が必要: (a) completion sema cap 65536 の引き上げ/リング化（~29761 で枯渇・stall 時点未記録）→ stall 時点まで追跡。(b) request 種別/slot entry 内容の log（GS DMA 関連か IOP RPC か）。(c) thread1 READY_ORPHAN の真偽確定（executor 側 ready queue 状態 vs ダンプ snapshot タイミング）。ビルドは background_build.ps1・run は正典 unified_line_run.ps1 -Line main（-TargetVblank 1000000・-SemaDiag 等）・通知で回収。
+
+## ラウンド2 フリーズ：missing-target 0x23f2e0 → makeDormant で main thread 殺菌（2026-12-07 23:2x・launcher_20261207_232506 回収・新規 failure mode）
+
+**経緯**: ユーザー arcade モードプレイ（診断5項目すべて ON）。報告「ラウンド2に入るタイミングでフリーズ」＋「アーケードモードでコントローラ操作が敵側にも適用される」（敵側は別issue・§末）。capture `scratch/runs/launcher_20261207_232506`（r013 stall 検出 @vblank 9530・elapsed 161s・dump 10ファイル）。
+
+**root cause（確定）**: main thread thread1（entry=0x100008）が pc=0x23f2e0 の missing-target で scheduler の makeDormant により殺された。
+- 機構: sub_00280D00 内 0x280dcc の `JALR $v1`（間接関数ポインタ呼出・a0=record(s1=0x1e51440)・a1=-1）→ target **0x23f2e0**。dispatchGuestBranch が checkpointDue（ps2_runtime.cpp:1868）で false 返す（**guest-branch log なし**）→ native code が scheduler へ return → hasFunction(0x23f2e0)=false → missing-target（EeScheduler.cpp:743）。graceful-return は 0x23f2e0 の word=0x00A0102D(daddu) ≠ 0x03E00008(jr $ra) のため不适用 → 従来どおり **makeDormant**（EeScheduler.cpp:868）→ thread1 **Dormant(status=5)**。
+- 0x23f2e0 = sub_0023D960（0x23d960-0x23f5d0）の**途中**・`daddu $v0,$a1,$zero`・未登録（register_functions は 0x23d960/0x23d970/0x23db10 等の entry を持つが 0x23f2e0 は無し）・case/label 共なし。
+- 後続: thread1 Dormant → worker 2-4 が sema4/9/10（count=0・waiters=1）で永久待機 → DMA/GIF frozen（6240）→ host は tick 継続 → r013 stall 検出 vblank 9530 → dump → shutdown。
+- timeline（tick_ring）: 健康最終 vblank 7024（pc=0x1cd090・dma=6203）→ **7143 以降 frozen**（pc=0x23f2e0・ra=0x280dd4・dma=6240・running=0）。ctx hash 0xf61c0344e5256bed(7000)→0x218f285e8b990b8a(7100以降 constant)。sp[32]=0x1cd550（sub_00280D00 の caller 0x1cd548 の戻り地址）で call chain 確認。
+- **新規 failure mode**: r087 の READY_ORPHAN（thread1 Ready だが未スケジュール）とは別。今回は scheduler が thread1 を能動的に殺す。
+- 同一 JALR（0x280dcc）は previously target 0x225440（jr $ra stub → graceful-return・無害・vblank 4045-4075 で31回）。ラウンド2 移行で v1 が 0x23f2e0 に変化した。
+
+**0x23f2e0 = 既知 static candidate・今回が初の runtime 確認**:
+- `scratch/r004_candidates_static_pointer*.txt`: `0x23f2e0 registered=False range=0x23D960-0x23F5D0 code_loc=True func_start=False case=False label=False verdict=REGISTER_BLOCK_ENTRY source=static_pointer_scan confirmed_by_runtime_target=False`。
+- 本 freeze = confirmed_by_runtime_target=False の初 runtime 確認（優先順位: runtime 証拠が最強）。
+- 修正方針: R004 process で 0x23f2e0 を block entry 登録（1件→増分ビルド→検証 run）。**留意**: case=False/label=False — case label 無しで dispatch が成立するか（mid-function entry の登録機構が対応するか）要確認。
+
+**敵側入力（arcade モード）— root cause 特定・修正実装済み（2026-12-08・次section参照）**:
+- 従来「padread は port=0 のみ（128回）」は**診断 cap artifact**（logRead 128行 cap＋グローバル m_lastBtns 変化追跡・read counter が vblank 2998 で 6171 に達し以降 log 停止）。ゲームが port 1 を読まない証拠ではない。
+- **root cause（特定）**: `PSPadBackend::readState(port, slot, ...)`（ps2_pad.cpp:284）が port/slot を**無視** → `readController(...)`（port 引数なし）が全 port に同一の選択済みデバイス（DualSense Edge）を返す。ゲームは P1（port 0）と P2（port 1）の両方を読み → 両方同一コントローラ → **P2 が P1 入力ミラー**（arcade で敵側が AI ではなく pad 入力で動く）。
+- ユーザー承認 **案A（port→controller マッピング）**: port 0→主デバイス・port 1→secondary（無ければ disconnected）。実装済み — 詳細は次section「入力ミラーリング修正」。
+
+## ラウンド2 フリーズ修正（0x23f2e0 登録）＋入力ミラーリング修正（per-port pad）— 実装・ビルド検証（2026-12-08）
+
+**経緯**: ユーザー実機プレイ（2026-12-07 23:xx arcade・診断5項目すべて ON）で2件報告: (1) ラウンド2移行フリーズ、(2) コントローラ入力が 1P・2P 両方に反映（敵側ミラー）。両方とも root cause 特定済み（前section）。ユーザーが修正を承認（freeze: 0x23f2e0 block entry 登録 / 入力: 案A port→controller マッピング）＋「のち問題なければ同期実施」と指示。
+
+### freeze 修正: 0x23f2e0 block entry 登録（実装済み・runtime 検証はユーザープレイ待ち）
+
+- **分類**: 未登録 target への遷移停止点（self-jump spin ではない）。実関数 sub_0023D960 の内部地点（先頭ワード 0x00A0102D `daddu $v0,$a1,$zero` ≠ `jr $ra`・graceful 非該当）/ `jalr $v1`（0x280dcc・間接関数ポインタ呼出・a0=record s1=0x1e51440・a1=-1）経由到達。
+- **candidate**: `scratch/r004_candidates_0x23f2e0_single.txt`（1件・verdict=REGISTER_BLOCK_ENTRY・confirmed_by_runtime_target=True）。本 static candidate の初の runtime 確認（従来 False）。
+- **apply**: dry-run（part_010 +2 edits / register +1 line / prototypes 0・他16 part は SKIP「no instruction comment」）→ `--apply`: `APPLIED: 2 generated edits, 1 register lines, 0 prototypes`。
+  - `ps2_recompiled_functions_part_010.cpp`: `case 0x23f2e0u: goto label_23f2e0;`（L128625・sub_0023D960 switch 内）＋ `label_23f2e0:`（L136814・命令直前）。
+  - `register_functions.cpp`: `g_ps2RecompiledFunctionTable[326838] = sub_0023D960_0x23d960; // 0x23f2e0`（L46487・index=(0x23f2e0-0x100008)/4=326838 ✓）。
+  - 前section の留意「case=False/label=False — case label 無しで dispatch が成立するか」→ **解消**: apply ツールの標準 mid-function block entry 登録が case+label を挿入（同関数の既存 0x23db10/0x23d970 と同一機構）。
+- **ビルド**: ninja dev LTO OFF 増分（`tools/analysis/r004/ninja_main_dev_noltcg.ps1 -Mode build -Target ps2EntryRunner`・background_process monitor）。exit:0・全7ステップエラーなし（ps2_pad.cpp / ps2_hid_pad_backend.cpp / ps2_runtime.lib / unity_0_cxx（register_functions）/ part_010 / link）。**exe 更新 58,779,648 bytes @ 2026-12-08 00:11:30**（修正前 58,778,624 bytes @ 2026-12-07 21:59:55・+1,024 bytes = freeze 修正＋入力修正込み）。
+- **smoke run**（`PS2X_PAD_READ_DIAG=1`・local runner・25s cap・停止・競合インスタンスなし確認済み）: **boot 健全**（ELF entry 0x100008・IOP IRX 読込・HK_I.IDX/HK_B.BIN データ検索・raylib/windowed 初期化・crash/exception なし）。per-port pad backend 初期化: `[pad-hid] status=init initialized=1` → `status=select port=0 instance=0 vidpid=054C:0DF2 name="DualSense Edge Wireless Controller" source=fallback` → `status=poll port=0 ... btns=0xffff`・`[padread] vblank=0 port=0 slot=0 source=hid`。
+- **未検証（ユーザープレイ必須）**: freeze 解消の確認にはラウンド2（freeze 点 vblank ~9530 / ~161s）到達が必要。smoke run は vblank=0（タイトル/データ読込）のみ到達・ラウンド2 未到達。**ユーザープレイ通し検証待ち**。
+
+### 入力ミラーリング修正: per-port pad（案A・実装済み・実測待ち）
+
+- **root cause（特定・前section参照）**: readState が port を無視 → readController が全 port に同一デバイスを返す → P2 が P1 ミラー。
+- **修正（案A・port→controller マッピング・低リスク）**:
+  - `ps2_hid_pad_backend.h` / `.cpp`: `readController` に `int port` 第1引数追加。backend struct を **per-port 状態**へ変更（`SDL_GameController *controllers[kPortCount=2]` / `int selectedInstanceByPort[2]` / `std::string selectionSourceByPort[2]`・旧単一 `controller`/`selectedInstance`/`selectionSource` 削除）。
+  - 選択: **port 0** → VID:PID/INDEX/fallback（既存 Backlog 3 選択は不変）。**port ≥1** → port 0 のデバイスと異なる最初の game-controller instance（gameInstances を列挙順に走査・無ければ `selected=-1` → disconnected）。`selected` は毎呼び再計算 → 読取順序に関わらず exclusion 正しく動作。
+  - `ps2_pad.cpp` readState: `port` を渡す。**port>0 で readController 失敗（該当コントローラ無し）のとき `source="disconnected"`（idle/disconnected・btns=0xFFFF）とし raylib gamepad/keyboard 経路へフォールスルーしない**（同経路は P1 と同一ホストデバイスを IsGamepadAvailable/IsGamepadButtonDown で読みミラーを再導入するため）。port 0 失敗時は raylib keyboard フォールバック維持（従来挙動）。
+  - デストラクタは全 port ハンドルを close。防御的 port guard 追加（`port < 0 || port >= kPortCount` → identity="bad-port" return false）。
+  - 設計境界: 「disconnected」報告は idle analog report（data[0]=0x01・btns=0xFFFF）。これでゲームが「P2 コントローラ無し」と判定し AI へ切り替えるかは未検証 — 敵が idle のまま AI にならない場合は接続信号（scePadGetState の port-open 基準判定 → コントローラ存在基準）の補強要。
+- **ビルド**: 上記同一ビルド（exit:0・exe 58,779,648 bytes @ 00:11:30）。
+- **smoke 検証**: per-port 選択動作確認（`status=select port=0 instance=0 ... source=fallback`・poll log の port=0）。**port 1 の挙動（1台構成で disconnected）は smoke 未観測** — ゲームはタイトルで port 0 のみ読込・P2 読込は 2P/arcade 実測 required。
+- **未検証（ユーザー実測必須）**: (a) arcade 敵が AI へ戻る（P2 disconnected・ミラーなし）。(b) 2P モード入力ミラーなし（2台構成で port 1→secondary）。(c) 「disconnected」（idle 報告）で AI 判定が成立するか。
+
+### 状態と次step
+
+- 両修正: **実装＋ビルド成功（exe 58,779,648 bytes @ 00:11:30）＋smoke 検証済み（boot 健全 / port 0 pad 初始化動作確認）**。
+- **ユーザー実測検証待ち**: (1) ラウンド2 freeze 解消（~vblank 9530+ へのプレイ通し）。(2) 入力ミラーリング解消（2P/arcade・敵 AI 復帰・P2 ミラーなし）。
+- **同期待ち**: ユーザー確認後に scratch/vendor_unified → vendor/unified ＋ commit。同期前分岐チェック（`tools/analysis/check_scratch_vendor_divergence.py`）は前回 9 ファイル報告 → 今ラウンド変更（ps2_hid_pad_backend.h/.cpp・ps2_pad.cpp・part_010.cpp・register_functions.cpp 等）で増える見込み。
+- r087 READY_ORPHAN 調査 / sema デッドロック（本体1/3）は中断維持（今ラウンド修正と無関係・0x23f2e0 は missing-target 系統の jump-in 登録）。
+- 0x1e1a70 静的再投入は引き続き禁止（KI-20261204-25）。
+
+## ユーザー実測フィードバック第2ラウンド（2026-12-08 00:2x）— IOP port routing 修正＋0x224ed0 登録（必殺技フリーズ）
+
+**ユーザー実測結果（`scratch/runs/launcher_20261208_001910`・00:19 capture・exe 00:11:30 = EE per-port 修正版）**:
+1. ラウンド切り替えフリーズ: **解消** ✓（0x23f2e0 登録有効）。
+2. P2 入力: **依旧ミラー** ✗ — EE 側修正では不足。
+3. 新規: **特定の必殺技後にフリーズ** — capture `pc=0x224ed0 ra=0x280f38`（vblank 10294・elapsed 174s・dma=gif=6841 凍結・gs_write=0）。
+
+### P2 ミラー継続の root cause: IOP SIO2 port ハードコード（特定・修正実装済み）
+
+- **EE 側修正は正しく作用的だがバイパスされた**: 新規 smoke run でゲームが EE scePadRead 経由 port 1 を読み `source=disconnected btns=0xffff` を取得することを確認（`[padread] vblank=0 port=1 slot=0 source=disconnected read=512`）→ EE 経路の port 1 は disconnect 済み。だがユーザー実測では P2 入力は継続 → **P2 入力は EE scePadRead(1) ではなく IOP SIO2 ポーリング経路（入力線作業: sio2man が SIO2 で pad を poll → RPC 配送 → EE）経由**。
+- **root cause**: `iop_sio2.cpp` の `IopDualShock2::transfer` → `pollData()` が `m_host->readPadState(0u, ...)` と **port 0 ハードコード**。IOP SIO2 の pad ポーリングが port 1 poll に対し port 0 のコントローラを返答 → P2 が IOP 配送経由で P1 ミラー。`IopSio2` は `m_port`（`command & 1u`・line 323）を持つが `IopDualShock2` へ渡していなかった。
+- **修正（実装済み・port  thru-put）**:
+  - `iop_sio2.h`: `transfer(...)` に `uint32_t port` 第4引数追加。
+  - `iop_sio2.cpp`: caller `m_pad.transfer(m_fifoIn, m_fifoOut, m_callerPc, m_port)`（L415）/ 定義 signature に port（L464）/ `pollData = [this, port]()`（L472）/ `readPadState(port, buttons, analogOut)`（L483・旧 `0u`）。
+  - 挙動: port 0 poll → 主デバイス（不変・P1 正常）。port 1 poll → per-port readState（第2コントローラ無ければ disconnected/idle・ミラーなし）。
+- **境界（未検証・要ユーザー実測）**: 修正後 port 1 は「connected だが idle」（有効 DS2 応答・`m_recv1 |= kRecvNoDevicesMissing` は無条件 line 410 のまま）。ゲームが P2 存在を recv1 の missing bit（0x2D000=port1 missing）で判定し、arcade 敵が AI ではなく idle（動かない）になる場合は **recv1 missing bit＋ホスト側 controller-presence クエリ（`hasPad(port)`）補強**が follow-up。
+
+### 必殺技フリーズ修正: 0x224ed0 block entry 登録（実装済み・runtime 検証待ち）
+
+- **分類**: 未登録 target への遷移停止点。`jalr $v0`（0x280f30・ra=0x280f38・a0=record 0x1e51440）→ **0x224ed0**（sub_00224BA0 の途中・先頭ワード 0xac800084 `sw $zero,0x84($a0)` ≠ `jr $ra` → graceful 非該当 → makeDormant）。
+- **同一 caller 系統**: 同じ `jalr $v0`（0x280f30）が複数 target に到達: 0x1f9190 / 0x225100（両方 `jr $ra` stub → graceful・無害）/ **0x225210（§13 r039 停止点・未登録）** / **0x224ed0（今回）**。0x23f2e0（ラウンド2 freeze）は別 caller（0x280dcc `jalr $v1`）だが同一 record callback パターン。
+- **candidate**: 0x224ed0 と 0x225210 は同一関数 range **0x224BA0-0x225490** の既知 static candidate（REGISTER_BLOCK_ENTRY・func_start=False・confirmed_by_runtime_target は従来 False・今回 0x224ed0 が本 capture で runtime 確認）。
+- **apply**: 単件 `scratch/r004_candidates_0x224ed0_single.txt` → dry-run（part_010 +2 / register +1 / prototypes 0）→ `APPLIED: 2 generated edits, 1 register lines`。
+  - `part_010.cpp`: `case 0x224ed0u: goto label_224ed0`（L21）＋ `label_224ed0:`（L1155・命令直前）。
+  - `register_functions.cpp`: `g_ps2RecompiledFunctionTable[299954] = sub_00224BA0_0x224ba0; // 0x224ed0`（L42496・index=(0x224ed0-0x100008)/4=299954 ✓）。
+- **「1件ずつ」ルール遵守**: 0x225210（§13・同一関数・r039 で runtime 確認済み）は**併せて登録しない**。ユーザーが 0x225210 freeze を踏ら next サイクルで登録。
+- **ビルド**: ninja dev LTO OFF 増分・exit:0・23ステップ（ps2xIOP ライブラリ全再コンパイル＝iop_sio2.h ヘッダ変更波及＋unity_0＋part_010＋link）。**exe 更新 58,780,672 bytes @ 2026-12-08 00:30:18**（修正前 58,779,648 @ 00:11:30・+1,024 bytes）。
+- **smoke run**: boot 健全（ELF/IOP/データ読込・crash なし）・`[pad-hid] status=select port=0` 正常・**`[padread] port=1 source=disconnected` 確認**（EE per-port 修正有効・ゲームが P2 を読んでいる証拠）。
+
+### 状態（ユーザー実測待ち）
+
+- **今ラウンド修正**: IOP port routing（P2 ミラー）＋ 0x224ed0 登録（必殺技フリーズ）— 両方実装＋ビルド成功＋smoke 検証済み。
+- **ユーザー実測で確認したいこと**: (1) 必殺技後フリーズ解消。(2) P2 入力ミラーなし（arcade 敵 AI 復帰・2P は単体コントローラで idle）。(3) arcade 敵が idle のまま AI にならない場合 → recv1 missing bit 補強（上記境界参照）。(4) 0x225210 freeze 踏んだ場合 → 次サイクル登録。
+- **同期待ち**: ユーザー確認後に scratch/vendor_unified → vendor/unified ＋ commit（分岐ファイル増: iop_sio2.h/.cpp・part_010.cpp・register_functions.cpp 等追加）。
+
+### 追加: 0x224e50 登録（必殺技フリーズ第2停止点・2026-12-08 00:3x・ユーザー実測フィードバック第3ラウンド）
+
+ユーザー実測（`scratch/runs/launcher_20261208_003306`）: **2P 入力解消 ✓** / 必殺技は依然フリーズするが**タイミングが後退** — 0x224ed0 登録でその stage を通過し、次の未登録点 **0x224e50**（sub_00224BA0 途中・`lw $a1,0x74($a0)`・`jalr $v0`@0x280f30・ra=0x280f38・vblank 4241・elapsed 71s）で makeDormant。同一 jalr $v0 系統で 0x1f9190/0x225100/0x224ec0（`jr $ra` stub・graceful・無害）も確認。
+
+- **sub_00224BA0（0x224BA0-0x225490）は 21 候補クラスタ**: 必殺技が stage ごとに `jalr $v0` で複数の内部 handler 点を呼ぶ。`jr $ra` stub は graceful で無害；非 stub 点（0x224ed0→0x224e50→…）は未登録だと makeDormant でフリーズ。
+- **0x224e50 登録（単件サイクル）**: `scratch/r004_candidates_0x224e50_single.txt`（confirmed_by_runtime_target=True・本 capture で runtime 確認）→ apply `APPLIED: 2 generated edits, 1 register lines`。part_010 `case 0x224e50u`（L21）/`label_224e50`（L973）＋ register `table[299922]=sub_00224BA0`（index=(0x224e50-0x100008)/4=299922 ✓）。
+- **ビルド**: ninja 増分 exit:0（unity_0＋part_010＋link・4ステップ）。**exe 58,780,672 B @ 2026-12-08 00:37:57**（サイズ同一＝register テーブルは固定長配列・追加 case/label はアライメント内）。smoke: boot 健全（`[padread] port=1 source=disconnected` 確認・crash なし）。
+- **ルール遵守**: 非 return-stub 候補は「1件ずつ」で単点登録（一括登録禁止・return-stub 例外は decision 2026-12-03 のみ）。必殺技が再フリーズ → capture が次停止点を特定 → 次サイクル登録。**0x225210**（§13・同一関数・r039 runtime 確認済み）は次既知候補だが文脈が異なる（attract mode ~170600）ため先回り登録しない。
+- **状態**: 0x224e50 実装＋ビルド＋smoke 済。**ユーザー実測待ち**（必殺技が完走するか／次の停止点在哪か）。
 
 ## Verification
 

@@ -412,7 +412,7 @@ namespace ps2x::iop::detail
         m_fifoOut.push_back(0x00u);
         // Port mapping (consumption-side branch A): port 1 pad-mode transfers also answer with the
         // same DS2 response generation as port 0. Response format / wait / scheduler / dispatch unchanged.
-        m_pad.transfer(m_fifoIn, m_fifoOut, m_callerPc);
+        m_pad.transfer(m_fifoIn, m_fifoOut, m_callerPc, m_port);
         if (inputDiagEnabled())
         {
             static int remaining = 100000;
@@ -461,7 +461,7 @@ namespace ps2x::iop::detail
         return m_pressure ? 0x79u : 0x73u;
     }
 
-    void IopDualShock2::transfer(const std::deque<uint8_t> &command, std::deque<uint8_t> &reply, uint32_t callerPc)
+    void IopDualShock2::transfer(const std::deque<uint8_t> &command, std::deque<uint8_t> &reply, uint32_t callerPc, uint32_t port)
     {
         // Replies follow the DualShock 2 protocol: mode id, 0x5A, then command data. Buttons are active low.
         const auto arg = [&command](size_t index) -> uint8_t
@@ -469,14 +469,18 @@ namespace ps2x::iop::detail
         const uint8_t cmd = arg(0);
         const uint8_t id = modeId();
         std::vector<uint8_t> data;
-        const auto pollData = [this]()
+        const auto pollData = [this, port]()
         {
             uint16_t buttons = 0xFFFFu;
             uint8_t analog[4] = {0x7Fu, 0x7Fu, 0x7Fu, 0x7Fu};
             if (m_host)
             {
                 uint8_t analogOut[4] = {0x7Fu, 0x7Fu, 0x7Fu, 0x7Fu};
-                if (m_host->readPadState(0u, buttons, analogOut))
+                // Route the polled port through to the host. This was hardcoded 0u, so a port-1 pad
+                // poll answered with the port-0 controller and P2 mirrored P1 input (the enemy in
+                // arcade moved with the player's pad). With one attached controller the backend now
+                // reports no device for port 1, so P2 answers idle instead of mirroring.
+                if (m_host->readPadState(port, buttons, analogOut))
                 {
                     analog[0] = analogOut[0];
                     analog[1] = analogOut[1];

@@ -119,6 +119,13 @@ struct GuestThread
     EeThreadStatus status = EeThreadStatus::Dormant;
     int suspendCount = 0;
     uint32_t wakeupCount = 0;
+    // Diag (Stage 3a): m_eeCycle recorded at the last enqueueReady() of this thread.
+    uint64_t lastReadyCycle = 0;
+    // Diag (2026-12-07 stall analysis): cycle/vblank when the thread entered its
+    // current wait, and the total number of waits entered.
+    uint64_t waitEnterCycle = 0;
+    uint64_t waitEnterVblank = 0;
+    uint32_t waitCount = 0;
     bool ownsStack = false;
     uint32_t tlsBase = 0;
     EeWaitState wait{};
@@ -145,6 +152,10 @@ struct EeSemaphore
     uint32_t attr = 0;
     uint32_t option = 0;
     std::deque<int> waiters;
+    uint64_t lastSignalCycle = 0;
+    uint64_t lastSignalVblank = 0;
+    int32_t lastSignalerThreadId = -1;
+    uint32_t signalCount = 0;
 };
 
 struct EeEventFlag
@@ -179,6 +190,15 @@ struct EeIrqHandler
     int order = 0;
 };
 
+// Sema signal history event (file scope since 2026-12-07 so EeKernelSnapshot can carry it).
+struct SemaSignalEvent
+{
+    uint64_t vblank = 0;
+    uint64_t eeCycle = 0;
+    int32_t threadId = 0;
+    uint32_t semaId = 0;
+};
+
 struct EeThreadSnapshot
 {
     int id = 0;
@@ -198,6 +218,9 @@ struct EeThreadSnapshot
     int suspendCount = 0;
     uint32_t wakeupCount = 0;
     uint32_t invocationDepth = 0;
+    uint64_t waitEnterCycle = 0;
+    uint64_t waitEnterVblank = 0;
+    uint32_t waitCount = 0;
 };
 
 struct EeSemaphoreSnapshot
@@ -206,6 +229,10 @@ struct EeSemaphoreSnapshot
     int count = 0;
     int maxCount = 0;
     uint32_t waiters = 0;
+    uint64_t lastSignalCycle = 0;
+    uint64_t lastSignalVblank = 0;
+    int32_t lastSignalerThreadId = -1;
+    uint32_t signalCount = 0;
 };
 
 struct EeEventFlagSnapshot
@@ -227,6 +254,7 @@ struct EeKernelSnapshot
     std::vector<EeThreadSnapshot> threads;
     std::vector<EeSemaphoreSnapshot> semaphores;
     std::vector<EeEventFlagSnapshot> eventFlags;
+    std::vector<SemaSignalEvent> semaSignalRing;
 };
 
 enum class EeEventType : uint8_t
@@ -366,6 +394,8 @@ public:
     [[nodiscard]] EeKernelSnapshot snapshot() const;
     void publishSnapshot();
     [[nodiscard]] std::string readyQueueSummary() const;
+    // Stage 3(a) scheduler counters dump ([sched-counters] lines on stderr).
+    void dumpSchedulerCounters() const noexcept;
 
 private:
     struct ScheduledEvent
@@ -417,12 +447,7 @@ private:
 
     // Sema/deadlock investigation diag (2026-12-07): fixed-size SignalSema ring +
     // one-shot trigger capture. Observation only; gated by sema_deadlock_diag_enabled().
-    struct SemaSignalEvent
-    {
-        uint64_t vblank = 0;
-        int32_t threadId = 0;
-        uint32_t semaId = 0;
-    };
+    // SemaSignalEvent is file-scope (carried by EeKernelSnapshot for r013 dumps).
     static constexpr uint32_t kSemaSignalRingCapacity = 64u;
     std::array<SemaSignalEvent, kSemaSignalRingCapacity> m_semaSignalRing{};
     uint32_t m_semaSignalRingNext = 0;
@@ -438,6 +463,27 @@ private:
     // condition break and on any thread run (makeRunning / invocation dispatch).
     static constexpr uint32_t kSemaDeadlockIdleStreakLimit = 1024u;
     uint32_t m_semaDeadlockIdleStreak = 0;
+
+    // Stage 3(a) scheduler counters (2026-12-07): plain uint64 counters touched on
+    // the executor thread only; observation only. The Ready-orphan scan, its
+    // one-shot capture, and the counter dump are gated by
+    // sema_deadlock_diag_enabled(); the increments themselves are cheap integers.
+    void captureReadyOrphanOnce(const GuestThread &item, int threadId);
+    uint64_t m_cntEnqueueReady = 0;
+    uint64_t m_cntEnqueueReadyFront = 0;
+    uint64_t m_cntRemoveReady = 0;
+    uint64_t m_cntSelectReadyHit = 0;
+    uint64_t m_cntSelectReadyMiss = 0;
+    uint64_t m_cntIdleNoReady = 0;
+    uint64_t m_cntMakeRunning = 0;
+    uint64_t m_cntInvocationDispatch = 0;
+    uint64_t m_cntMakeDormant = 0;
+    uint64_t m_cntBlockCurrent = 0;
+    uint64_t m_cntMakeReadyEnqueued = 0;
+    uint64_t m_cntMakeReadySuspended = 0;
+    uint64_t m_cntSignalSemaWakeup = 0;
+    uint64_t m_cntReadyOrphanPasses = 0;
+    bool m_readyOrphanCaptured = false;
     std::unordered_map<int, EeEventFlag> m_eventFlags;
     std::unordered_map<int, EeAlarm> m_alarms;
     std::unordered_map<int, EeIrqHandler> m_intcHandlers;

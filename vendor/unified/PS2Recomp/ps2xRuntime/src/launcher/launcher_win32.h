@@ -69,6 +69,18 @@ struct Settings
     // "first game controller found" behavior). Chosen from the enumerated
     // controller list in the UI; persisted to launcher.ini as controller_vid_pid.
     std::string controllerVidPid;
+    // Diagnostics (2026-12-07): observation-only diagnostic toggles surfaced in
+    // the dialog's Diagnostics group. When enabled, ApplyEnv sets the matching
+    // runner env var; LaunchGame additionally redirects the runner stdout/stderr
+    // to a timestamped runner.log and points PS2X_R013_DUMP_DIR at a per-launch
+    // dump directory so freeze/stall dumps are captured even from the GUI
+    // (which has no console). Defaults favor freeze-capture + controller
+    // evidence; the heavier analyzers default off. Persisted to launcher.ini.
+    bool diagStallDump = true;      // PS2X_R013_STALL_DUMP (freeze -> dump capture)
+    bool diagPadRead = true;        // PS2X_PAD_READ_DIAG (controller input evidence)
+    bool diagStateHash = false;     // PS2X_STATE_HASH=100 (determinism tracking)
+    bool diagSema = false;          // PS2X_SEMA_DEADLOCK_DIAG (deadlock capture)
+    bool diagCallbackStack = false; // PS2X_CALLBACK_STACK_DIAG (callback stack)
 };
 
 std::string FormatResolution(const Resolution &r);
