@@ -1,8 +1,8 @@
 # 主線 wall 解決診断：sema 4/10 signal 経路・pump/record manager lifecycle・scheduler 優先度反転
 
-**Status**: 進行中（0x225210 単点登録 検証通過・前進: r063 run 200000 target 完走 vblank 200153 elapsed 654s・通し活性 gif_calls 698→108729 / vsyncs 1024→199680・0x225210/0x224ba0 missing-target 0・sema-deadlock capture 0・target 範囲内に新 fatal 停止点なし（残 missing-target 9026 はすべて graceful 非致命）。壁は 200000 越へ後退（tested 範囲）。0x21b0c0＋0x225210 登録済み検証済み。§13＋候補状態表 反映済み）
+**Status**: 進行中（Stage 3(a) scheduler 計装実装済み: グローバルカウンタ＋Ready-orphan 検出/one-shot capture＋[sched-counters] ダンプ・PS2X_SEMA_DEADLOCK_DIAG ゲート・r074 シグネチャ（Ready だが queue 不在）の直接検出狙い。コントローラ機器選択は完了済み c9d33ad。17:10 訂正は無効・確定指示は訂正の訂正（17:1x）に従う）
 **Date**: 2026-12-05
-**Next Action**: 自律進行中（ユーザー指示 20261207-1101）。r063 完了（0x225210 検証済み・前進・run 200000 完走）。次ステップ: 展望1 表示検証を先（outlook1_display_build 増分ビルド起動済み・exe/build dir は jump-in と共有のため直列化）、その後 jump-in target 延長（>200000）run で新 wall 探索（自律継続・判断待ちではない）。sema4/9/10 デッドロック機構自体（本体1/3）は未承認のまま（latent）。専用観測 run は取り下げ済み（20261207-105553）— jump-in 検証 run に -SemaDiag 常時待機・capture 時 §15 記録＋報告・非 capture 時何もしない。入力線はユーザー指示で停止中。境界: host ハーネス禁止・.104 local runner 同時1本。
+**Next Action**: stage3a_counters_build（ninja・pid=10824）の完了を bg-build-notify＋exe 更新日時で実確認→ack。その後 -SemaDiag 付き stall 再現 run（236826 到達 target・local 1本）で [ready-orphan:trigger]/[sched-counters] を採取し root cause 解析。FPS は meta.txt vblank/sec で確認（A/B 比較不要・ユーザー指示 17:1x）
 
 ## 意図 / 背景
 
@@ -436,6 +436,18 @@ r070/r071 証拠（scheduler.txt／gp_watch／tick_ring／stack）との照合:
 - **前提検証（規則4）/反証（規則5）**: thread1 Ready 未スケジュールは (a) status=1 の stale／(b) ready queue 入れ損な scheduler バグ／(c) prio 0 のディスパッチ欠如 のいずれかだが、単一原因へは反証していない。
 - **根因（規則1・6）**: **未特定**。thread1 が「Ready なのに ready queue に入れずディスパッチされない」機構が確定していない。r077 timeout は証拠を加えない。
 - **必要な証拠**: (a) Ready thread1 が ready queue に入れずディスパッチされない理由の **scheduler 計装**（ready queue 状態・ディスパッチ選択ロジック・thread1 の enqueue 経路）、または (b) **成功再現**（236826 到達する run＋stall ダump。r077 は timeout 延長または target 低下で到達可能）。
+
+## Stage 3 (a) scheduler 計装：カウンタ＋Ready-orphan 検出（2026-12-07 17:1x・実装）
+
+- **指示の経緯**: 17:06 キュー指示（Stage 3a 先行・コントローラ中断）→ 17:10 force 訂正（Stage 3a 先行・検証簡素化）→ 17:1x **訂正の訂正：17:10 訂正は無効**。確定順序: コントローラ機器選択（完了済み・commit c9d33ad・サブエージェント完了）→ Stage 3 (a) scheduler 計測。検証要件は簡素化: **A/B フレームレート比較・10% 低下報告待ちは不要**。計測は単純カウンタで実装し進む。FPS は run の meta.txt vblank/sec で確認できれば十分。
+- **実装（scratch/vendor_unified・EeScheduler）**:
+  - **グローバルカウンタ（uint64・executor スレッドのみ・lock なし）**: enqueue / enqueue_front / remove / select_hit / select_miss / idle_no_ready / make_running / invocation_dispatch / make_dormant / block / make_ready_enq / make_ready_susp / sema_wake / orphan_passes。reset() でゼロクリア。
+  - **GuestThread.lastReadyCycle**: 直近 enqueueReady 時の m_eeCycle（orphan 検出時に「いつ最終 enqueue されたか」の文脈を与える）。
+  - **Ready-orphan 走査**: run() のアイドルパス（selectReady 空＋invocation 空）で status==Ready かつ m_readyQueues[currentPriority] に id が不在の thread を検出 → **invariant 違反**（r074 シグネチャそのもの）。one-shot capture `[ready-orphan:trigger]`（vblank・ee_cycle・thread・priority・suspend・wakeup・last_ready_cycle・invocation_depth・wait・pc/ra/sp）＋カウンタダンプ。
+  - **カウンタダンプ `[sched-counters]`**: captureSemaDeadlockOnce 末尾・run() 終了時・orphan capture 時に stderr 出力。
+  - **ゲート**: カウンタ増分は無条件（整数加算のみ・動作変化なし）。orphan 走査・capture・ダンプは既存 `PS2X_SEMA_DEADLOCK_DIAG=1`（sema_deadlock_diag_enabled）ゲート。新規 env なし。
+- **狙い**: orphan capture が発火すれば「Ready なのに queue 不在」の実検出＋last_ready_cycle とカウンタ（enqueue vs remove の不均衡）で脱落経路（removeReady 系・changePriority・suspend/resume 等）を切り分け。発火しなければ invariant 維持＝r074 の ready_queues=none は別機構（snapshot タイミング等）を示す。
+- **ビルド**: `background_build.ps1 start stage3a_counters_build`（ninja dev・pid=10824・log scratch/stage3a_counters_build.log）。完了は bg-build-notify 通知＋exe 更新日時で実確認後、stall 再現 run（-SemaDiag 付き・236826 到達 targets）へ進む。
 
 ## Verification
 
