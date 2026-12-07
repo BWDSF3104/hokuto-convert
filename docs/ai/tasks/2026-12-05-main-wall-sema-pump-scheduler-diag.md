@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-05
-**Next Action**: signaler 確定済（callback sub_00103A18→iSignalSema・thread=-1 割込み文脈・16302/16302）。残 root cause: 完了割込みが stall 時 raise されない理由未確定 — consumer は間接（slot +0xC）で静的特定困難・「i」=interrupt-safe（IOP でなく device/割込み発生源未確定）。dispatch 候補 sub_0010DB58=packed 演算で外れ。r087 run は 12445 通過・163500+ 健全進行中（684300 wall 検証へ・background）。一時的 0x1e1f10 missing-target スピンは脱出済み（sub_001D5720 jalr 系統・既知候補近縁）。次回: request 種別/割込み発生源の特定（consumer or 割込み dispatch 側計装）→ root cause → 改修要否判断
+**Next Action**: signaler 確定済（callback sub_00103A18→iSignalSema・thread=-1 割込み文脈・16302/16302・'i'=interrupt-safe で IOP でなく device/割込み発生源未確定）。r087 run 完走: stall @319549（新規停止点・684300 wall 未到達・12445 通過後・completion-sema cap 65536 は ~29761 で枯渇・一時的 0x1e1f10 スピン脱出済み・dump 採取）。コントローラ実機テスト準備完了（別 record 8a04821・local runner slot 解放済み）。残 root cause: 完了割込みが stall 時 raise されない理由 — consumer 間接（slot +0xC）・割込み発生源未確定・dispatch 候補 sub_0010DB58=packed 演算で外れ。次回: request 種別/割込み発生源の特定（consumer or 割込み dispatch 側計装）→ root cause → 改修要否判断
 
 ## 意図 / 背景
 
