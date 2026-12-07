@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-05
-**Next Action**: .104/.114 分担（ユーザー指示「再現待ちにこれ以上時間をかけない」）: .104 は GGPO 設計へ移り設計ドラフト完成（docs/ai/reference/ggpo-rollback-design.md・設計のみ・未実装・G3 未達・SaveState 不在・改善案は §10 記録のみ・6範囲＝API 統合/advance_frame 対応/state serialize/入力 delay 予測/G3 決定論要件/ネットワーク）。.114 は stall ハント継続: ビルド r089_build_hardening building 中（EeScheduler.h 変更に伴う LTCG 再コンパイル・~32分・build.log「コード生成しています」unity/part_009/010・exe 2MB 途中）→ 完了実確認後 3 並行 stall run（stall_par2_a/b/c・unified-runner-only 更新済み stall 計装 config・target 700000・stall 60×300・completion-sema）投入（buildonly と runner-only 重複禁止・予約 wakeup +50m／通知）。ローカル run 9（r088_stall_instr_9・pid 18716）実行中（vblank 424197・回収予約 +55m）。Next: .114 ビルド完了 → 3 並行 run 投入 → stall 再現 dump で main loop（0x123540 領域）spin 特定＋root cause（GGPO 設計と並行）。GGPO 実装はユーザー明示指示＋G3 合格待ち。run 8 はクリーン 700k 記録済み（5 連続クリーン・stall 1/8）。
+**Next Action**: run 9 クリーン 700k（vblank 700022・6 連続クリーン run4-9 → 恒久 stall 1/9 ~11%）。.114 ビルド r089_build_hardening 完了（exe 58,859,008 B @08:46:48・(a)(b)(c)＋hardening 反映・buildExit=0）。3 並行 stall 再現 run 投入済み（stall_par2_a/b/c・unified-runner-only 更新済み stall 計装 config・remote state=running・buildExit=0・jobIsolation per-job dump・GTX1660Ti moderate 3並行）→ 回収 bg-build-notify＋保険 wakeup +100m（wku_252e8d552001）。stall 再現時 .114 dump 回収→scheduler.txt thread1 三分岐＋gp_watch req_slot＋completion-sema log＋rdram.bin sub_00297D80 gp 変数で main loop（0x123540 領域）spin 特定＋root cause。GGPO 設計ドラフト完成済み（docs/ai/reference/ggpo-rollback-design.md・設計のみ・G3 未達・実装はユーザー明示指示待ち）。
 
 ## 意図 / 背景
 
@@ -882,6 +882,22 @@ main pump loop（jal @0x123540 → sub_00297D80・return 0x123548・part_000.cpp
 **分担の現状**: .104 → GGPO 設計ドラフト完成（本記録・push）。.114 → stall ハントはビルド完了後に 3 並行 run 投入へ（予約・ブロックしない）。run 9 は実行中。stall 再現時の dump 解析（main loop 0x123540 領域の spin 特定）は再現後に着手。
 
 **Next**: .114 ビルド完了実確認 → 3 並行 stall 再現 run 投入（stall_par2_a/b/c）→ 回収 → stall 再現 dump で main loop spin ループ特定＋root cause（GGPO 設計と並行）。run 9 回収。GGPO 設計はドラフト完了・実装はユーザー明示指示＋G3 合格待ち。
+
+## run 9 クリーン＋.114 ビルド完了＋3 並行 stall 再現 run 投入（2026-12-08 08:4x）
+
+**run 9 結果**（wrapper r089_stall_run9・exit:0・elapsed 37分12秒・meta 2227.38s・`reason=target-vblank` vblank=700022・クリーン終了・通知受領＋自己確認・ack already-recorded）: stall 無し。meta pc=0x297d98 ra=0x297d98（thread1 main pump 待機点＝健康定格）・post_capture frame=1 640x478 gs-read-local:display1（frame.png 278,525 B）・full dump 健全（scheduler/gp_watch/tick_ring/rdram.bin/iop）・`[run] exiting loop`。**6 連続クリーン（run 4,5,6,7,8,9）→ 恒久 stall 1/9（~11%）**。
+
+**.114 ビルド完了**（r089_build_hardening・state=done・buildExit=0・exit:0・通知受領＋自己確認・ack already-recorded）: exe **58,859,008 B @ 2026-12-08 08:46:48 JST**（旧 58,836,992 B @12-07 19:45 から更新・(a)(b)(c)＋hardening 反映）。build.log「コード生成が終了しました」→ link（LNK4006/LNK4088 /FORCE は既有構成）→ `build exit: 0`。EeScheduler.h 変更に伴う LTCG 再コンパイルで ~37分（08:09→08:46）。
+
+**3 並行 stall 再現 run 投入（.114・強化 exe・stall 計装 config）**:
+- slug `stall_par2_a`（pid 10496）/ `stall_par2_b`（pid 13736）/ `stall_par2_c`（pid 15576）・profile `unified-runner-only`（更新済み: target 700000・stall 60×300・completion-sema diag/cap 3M・state/callback diag 除去・GS backend pcsx2・per-job dump `%CD%\dump`）・`background_build.ps1 start` で包み non-detached 投入（turn 非保持・build と同一 pattern）。
+- **3 run とも remote `state=running`・buildExit=0 確認（08:48 JST）**。jobIsolation により per-job run dir（`C:\Build\jobs\<slug>\run`）＋dump dir 分離・並行可（build-dir conflict gate は isolated job 間スキップ・encoder gate のみ待避）。
+- 負荷: GTX 1660 Ti・3 並行（native 640x448・CPU/JIT 律速・moderate・前例 2 の増）。clean run は ~40-80min 見込（並行 contention）、stall run は早期終端。
+- 回収: bg-build-notify（各 run terminal）＋保険 wakeup +100m（wku_252e8d552001・due 01:28:40Z）。run.log は local mirror `scratch\relay_artifacts\<slug>\run.log` へ自動回収。**stall 再現時**は .114 dump dir（scheduler.txt/gp_watch.txt/meta.txt/rdram.bin）を回収し解析（thread1 三分岐 in_ready_queue/ready_prio＋gp_watch req_slot（398e78 参照先）＋completion-sema log stall 近傍＋rdram.bin の sub_00297D80 gp 変数 gp-0x79AC=0x2FC6C4 等）→ **main loop（0x123540 領域・jal→sub_00297D80）の spin ループ特定＋root cause 確定**へ。
+
+**投入 run 数集計（2026-12-08 08:5x）**: ローカル run 9（クリーン・結果確定）＋ .114 3 並行（stall_par2_a/b/c・running・結果待ち）。stall ハント総数: run 1-9（local）＋ stall_par2_a/b/c（.114）。恒久 stall 1 捕獲（run 3・dump 喪失・強化 exe で再捕獲試行中）／ stochastic ~11-14%。
+
+**Next**: .114 3 run 回収（通知／wakeup）→ stall 再現 dump で main loop（0x123540 領域）spin ループ特定＋root cause 確定（GGPO 設計と並行）→ 根因確定後改修（判断点は報告・symptom-avoidance 修正禁止・初期化順序変更禁止・heap 容量の根拠なき増量禁止）。GGPO 設計はドラフト完了・実装はユーザー明示指示＋G3 合格待ち。
 
 ## Verification
 
