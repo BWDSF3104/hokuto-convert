@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-05
-**Next Action**: ユーザー実測第3ラウンド(launcher_20261208_003306): 2P入力解消✓/必殺技フリーズ Timing 後退(0x224ed0登録後、次未登録点0x224e50 sub_00224BA0途中・lw a1,0x74(a0)・jalr $v0@0x280f30 で makeDormant・vblank4241)。sub_00224BA0(0x224BA0-0x225490)は21候補クラスタ=必殺技がstage毎にjalr $v0で複数内部handler呼ぶjr $ra stub(0x224ec0/0x225100等)graceful無害・非stub未登録点はfreeze。0x224e50単件登録(case L21+label L973+table[299922]=sub_00224BA0)→ビルドexit:0 exe 58,780,672 B @ 00:37:57→smoke boot健全。非return-stub候補は1件ずつルール(一括禁止・例外はdecision 2026-12-03 return-stubのみ)。次:ユーザー実測(必殺技完走るか/次停止点)。0x225210(§13同一関数r039確認)次既知候補だが文脈異(attract~170600)先回り登録せず。必殺技再freeze→captureが次点特定→次サイクル登録。確認後同期+commit。
+**Next Action**: sub_002C49F0 アーケード結末クラッシュ修正実施済み(案A: game_overrides ネイティブハンドラ・新規 src/lib/game_overrides_hokuto.cpp・ps2EntryRunner へ target_sources 追加でリンカ drop 回避・elfName SLPM_666.60 照合)。ビルド exit:0 exe 58,782,720 B @ 02:02:41。boot probe(PS2X_BOOT_PROBE=after-loadelf)で override bind 実確認: [game_overrides] applying + replaceFunction(0x2c49f0)->ok + applied 1 matching・entry 0x100008。機構検証完了。アーケード結末クラッシュ(vblank ~55100 到達必要)と必殺技フリーズ(0x224e50 登録済)はユーザープレイ検証待ち。同期待ち: ユーザー確認後 scratch/vendor_unified→vendor/unified + commit(コントローラマップ変更も未コミット・累積)・push ブランチ experiment/r010-callback-stack-isolation。残 TODO stub 7件(0x2c4be0/2c5a18/2c7d80/2ee290/eec88/2ef308/2ef348)未実装・到達時個別解析。decisions/2026-12-08-game-override-todo-stub-native-handler.md 記録済。
 
 ## 意図 / 背景
 
@@ -666,6 +666,39 @@ r070/r071 証拠（scheduler.txt／gp_watch／tick_ring／stack）との照合:
 - **ビルド**: ninja 増分 exit:0（unity_0＋part_010＋link・4ステップ）。**exe 58,780,672 B @ 2026-12-08 00:37:57**（サイズ同一＝register テーブルは固定長配列・追加 case/label はアライメント内）。smoke: boot 健全（`[padread] port=1 source=disconnected` 確認・crash なし）。
 - **ルール遵守**: 非 return-stub 候補は「1件ずつ」で単点登録（一括登録禁止・return-stub 例外は decision 2026-12-03 のみ）。必殺技が再フリーズ → capture が次停止点を特定 → 次サイクル登録。**0x225210**（§13・同一関数・r039 runtime 確認済み）は次既知候補だが文脈が異なる（attract mode ~170600）ため先回り登録しない。
 - **状態**: 0x224e50 実装＋ビルド＋smoke 済。**ユーザー実測待ち**（必殺技が完走するか／次の停止点在哪か）。
+
+## アーケード結末クラッシュ修正: sub_002C49F0 を game_overrides ネイティブハンドラへ（2026-12-08・ユーザー承認案A）
+
+**経緯**: ユーザー実機 arcade プレイで結末（vblank ~55100）に到達し `Unimplemented PS2 stub called: sub_002C49F0`（$a0=0x0）でクラッシュ。sub_002C49F0 は TODO stub 8件のうち1つ（`docs/RECOMPATIBILITY.md` 除外リスト＝データ混入／関数境界誤認の疑い）。missing-target 24078件はすべて graceful（word 0x3e00008=`jr $ra`）で非致命。
+
+**root cause（特定）**: sub_002C49F0（0x2c49f0）は PS2Recomp が TODO stub として生成（`ps2_recompiled_functions_part_016.cpp` L13721: `ctx->pc=$ra` ＋ `TODO_NAMED` で throw）。ELF をデコード（little-endian・0x2c4920=0x8c440004 でエンディアン検証・`docs/ai/tmp/disasm_todo.py`）すると純粋な配列アクセス関数：
+
+```
+0x2c49f0: sll   $v0, $a0, 1        ; $v0 = $a0*2
+0x2c49f4: addu  $v1, $v0, $a0      ; $v1 = $a0*3
+0x2c49f8: lui   $v0, 0x002f
+0x2c49fc: sll   $v1, $v1, 2        ; $v1 = $a0*12
+0x2c4a00: addiu $v0, $v0, 0xe110   ; $v0 = 0x002EE110
+0x2c4a04: jr    $ra
+0x2c4a08: addu  $v0, $v0, $v1      ; delay slot: $v0 = 0x002EE110 + $a0*12
+```
+
+すなわち `sub_002C49F0(index) -> 0x002EE110 + index*12`（12バイト stride のテーブル先頭ポインタ）。base 0x002EE110 は第1 PT_LOAD segment（0x100000..0x39b100・file_end 0x2fc380）内の **file-backed 初期化データ**（`docs/ai/tmp/check_2ee110_region.py` で検証）。caller（jal @0x2c4918／0x2c4980）は返り値の +0x4 word／+0x8 halfword を読み出し func_1444D0 へ渡す。ELF entry=0x100008（実測確認）。
+
+**修正（ユーザー承認 案A: semantics 復元＋game_overrides ネイティブハンドラ・生成コード非編集）**:
+- 新規 `src/lib/game_overrides_hokuto.cpp`: ネイティブハンドラ `hokuto_sub_002C49F0`（`$v0 = 0x002EE110 + $a0*12` を ADD32/SLL32＋SET_GPR_S32 で計算・`ctx->pc = $ra`）＋ `PS2_REGISTER_GAME_OVERRIDE("hokuto-slpm-666.60-sub002C49F0", "SLPM_666.60", 0u, 0u, applyHokutoOverrides)` → `runtime.replaceFunction(0x2c49f0, handler)`。elfName のみで照合（entry/crc32=0＝スキップ）。
+- **生成 guest コード／ELF／IRX 非変更**（R004 dispatch candidate overlay 限定・静的候補一括 apply 禁止の制約を遵守）。game_overrides 機構（`applyMatching` @`ps2_runtime.cpp:1368`・loadELF 中で呼び出し・テーブルは静的初期化済み＝順序安全）を利用。
+- **リンク保証**: `ps2_runtime` は STATIC（`--whole-archive` なし）のため、自己登録 static initializer のみの新規オブジェクトはリンカに drop される。`ps2_debug_panel.cpp` の前例に従い **ps2EntryRunner 実行ファイルへ直接 `target_sources` 追加**（＋`SKIP_UNITY_BUILD_INCLUSION TRUE`）して確定。
+- `CMakeLists.txt`: 上記 target_sources ＋ set_source_files_properties を追加（debug UI ブロック後・無条件）。
+
+**検証**:
+- ビルド: ninja dev LTO OFF 増分（`tools/analysis/r004/ninja_main_dev_noltcg.ps1 -Mode build -Target ps2EntryRunner`・background_process monitor）。CMake 再実行 → `game_overrides_hokuto.cpp.obj` コンパイル → リンク。**exit:0**・**exe 58,782,720 B @ 2026-12-08 02:02:41**（修正前 58,782,208 B @ 01:09:06・+512 B）。
+- boot probe（`PS2X_BOOT_PROBE=after-loadelf`・loadELF 後に clean exit）: ELF 読込 → `[game_overrides] applying 'hokuto-slpm-666.60-sub002C49F0'` → `[game_overrides:hokuto] sub_002C49F0 replaceFunction(0x2c49f0) -> ok` → `[game_overrides] applied 1 matching override(s).` → `ELF file loaded successfully. Entry point: 0x100008`。**override bind ＋ replaceFunction 成功を実確認**（raylib/audio 初期化も健全・crash なし）。
+
+**状態 / Next**:
+- **機構検証完了**（override 適用・ハンドラ bind・build 成功）。**アーケード結末クラッシュの解消はユーザープレイ検証待ち**（vblank ~55100 結末到達が必要・自動検証不可）。
+- 残 TODO stub 7件（0x2c4be0／0x2c5a18／0x2c7d80／0x2ee290／0xeec88／0x2ef308／0x2ef348）は未実装。到達すれば同型のクラッシュの可能性（各自別解析・別途判断）。0x2c4be0／0x2c5a18 は sub_002C49F0 と異なり単純な accessor では無い（0x2c4be0: `lui $v0,0x8007`＋ポインタ walk 系）。
+- 同期待ち: ユーザープレイ確認後に scratch/vendor_unified → vendor/unified ＋ commit（コントローラマップ変更も未コミット・累積）。push はブランチ `experiment/r010-callback-stack-isolation`。
 
 ## Verification
 

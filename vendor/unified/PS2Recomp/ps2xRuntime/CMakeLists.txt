@@ -567,6 +567,19 @@ if(PS2X_ENABLE_DEBUG_UI AND NOT PS2X_IS_VITA AND NOT PS2X_IS_ANDROID)
     target_compile_definitions(ps2EntryRunner PRIVATE PS2X_ENABLE_DEBUG_UI=1)
 endif()
 
+# Hokuto game-specific address overrides (native sub_002C49F0 accessor replacing
+# the recompiler's TODO stub). Added directly to the ps2EntryRunner executable --
+# not the ps2_runtime static lib -- so the self-registering
+# PS2_REGISTER_GAME_OVERRIDE initializer is guaranteed to be linked: the static
+# lib is linked without --whole-archive and would otherwise drop an object that
+# only carries internal-linkage static initializers.
+target_sources(ps2EntryRunner PRIVATE
+    src/lib/game_overrides_hokuto.cpp
+)
+set_source_files_properties(src/lib/game_overrides_hokuto.cpp PROPERTIES
+    SKIP_UNITY_BUILD_INCLUSION TRUE
+)
+
 # Hokuto launcher (Outlook 1/2/3 common foundation): pre-game settings UI.
 # Windows-only NATIVE Win32 dialog app (replaces the earlier raylib+imgui version).
 # Assembles the runner env (display resolution/mode, frame-rate limit default 60,
@@ -577,6 +590,10 @@ if(WIN32 AND NOT PS2X_IS_VITA AND NOT PS2X_IS_ANDROID)
     add_executable(hokuto_launcher
         src/launcher/main.cpp
         src/launcher/launcher_win32.cpp
+        # Press-to-assign controller capture (SDL game controller polling for the
+        # mapping dialog). Kept in its own TU so <SDL.h> stays out of the Win32 UI
+        # TUs (same separation rule as launcher_win32.cpp vs raylib).
+        src/launcher/launcher_pad_capture.cpp
         # Shared pure-C++ controller map module (Outlook 3): PS2 button model,
         # host token list, config parse/save. No SDL/raylib/Win32 dependency,
         # so it compiles into the launcher as well as ps2_runtime.
@@ -587,6 +604,17 @@ if(WIN32 AND NOT PS2X_IS_VITA AND NOT PS2X_IS_ANDROID)
     # (Backlog 3). hid provides HidD_*/HidP_* used to read VID/PID, product
     # name, and the top-level HID usage that identifies a game controller.
     target_link_libraries(hokuto_launcher PRIVATE user32 comctl32 setupapi hid)
+    # Press-to-assign capture: the launcher polls a game controller through SDL,
+    # the same library and shared binding table (runtime/ps2_sdl_bindings.h) the
+    # runner HID backend uses. SDL2-static is only fetched when the HID pad
+    # backend is enabled, so the capture feature and its SDL dependency are gated
+    # on that; without it the dialog keeps dropdown selection only. winmm is an
+    # explicit SDL2 static-link dependency the launcher would not otherwise pull
+    # in (the runner gets it transitively via raylib).
+    if(PS2X_ENABLE_HID_PAD_BACKEND)
+        target_link_libraries(hokuto_launcher PRIVATE SDL2-static winmm)
+        target_compile_definitions(hokuto_launcher PRIVATE PS2X_LAUNCHER_PAD_CAPTURE=1)
+    endif()
     if(MSVC)
         target_compile_options(hokuto_launcher PRIVATE /FS)
     endif()

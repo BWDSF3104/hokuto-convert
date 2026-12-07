@@ -46,6 +46,17 @@ const HostInputDef kHostInputs[kHostInputCount] = {
     {"R3", "R3 (Stick)"},
     {"SELECT", "Select"},
     {"START", "Start"},
+    // Analog stick directions (digital: pressed while the stick is deflected
+    // past the deadzone in that direction). These make the sticks usable as
+    // button sources (e.g. L-Stick -> D-Pad) in games that never read analog.
+    {"LSTICK_UP", "L-Stick Up"},
+    {"LSTICK_DOWN", "L-Stick Down"},
+    {"LSTICK_LEFT", "L-Stick Left"},
+    {"LSTICK_RIGHT", "L-Stick Right"},
+    {"RSTICK_UP", "R-Stick Up"},
+    {"RSTICK_DOWN", "R-Stick Down"},
+    {"RSTICK_LEFT", "R-Stick Left"},
+    {"RSTICK_RIGHT", "R-Stick Right"},
 };
 
 namespace
@@ -269,7 +280,9 @@ bool SaveControllerMapFile(const ControllerMap &map, const std::string &path, st
     out << "# '-' or empty = unbound (button never presses). Multiple tokens = OR.\n";
     out << "# PS2 buttons: UP DOWN LEFT RIGHT SQUARE CROSS CIRCLE TRIANGLE L1 R1 L2 R2 SELECT START L3 R3\n";
     out << "# Host tokens: DPAD_UP DPAD_DOWN DPAD_LEFT DPAD_RIGHT A B X Y L1 R1 L2 R2 L3 R3 SELECT START\n";
-    out << "# (L2/R2 are the trigger axes: pressed when fully pulled. Token names follow the\n";
+    out << "#              LSTICK_UP LSTICK_DOWN LSTICK_LEFT LSTICK_RIGHT RSTICK_UP RSTICK_DOWN RSTICK_LEFT RSTICK_RIGHT\n";
+    out << "# (L2/R2 are the trigger axes: pressed when fully pulled. LSTICK_*/RSTICK_* are the\n";
+    out << "#  stick directions: pressed while deflected past the deadzone. Token names follow the\n";
     out << "#  SDL_GameController layout; SELECT is the Back/View button.)\n";
     out << "# Buttons missing from this file keep the built-in default binding.\n";
     out << "# The runner loads this file at startup (env PS2X_CONTROLLER_MAP overrides).\n";

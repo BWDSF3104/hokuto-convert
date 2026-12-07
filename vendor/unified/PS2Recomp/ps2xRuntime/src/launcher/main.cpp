@@ -14,13 +14,16 @@
 // the message loop.
 //
 // CLI modes (for automated verification without GUI interaction):
-//   --selftest : enumerate resolutions + print the assembled env, then exit.
-//   --launch   : load launcher.ini, launch the game, then exit.
-// (no args)    : interactive native dialog.
+//   --selftest         : enumerate resolutions + print the assembled env, then exit.
+//   --launch           : load launcher.ini, launch the game, then exit.
+//   --capture-selftest : poll a controller for ~20s and print each input detected
+//                        as a host token (verifies press-to-assign capture).
+// (no args)            : interactive native dialog.
 //
 // English-only source comments (MSVC C4819 codepage avoidance / portability).
 
 #include "launcher_win32.h"
+#include "launcher_pad_capture.h"
 #include "runtime/ps2_controller_map.h"
 
 #include <windows.h>
@@ -188,6 +191,66 @@ static int RunLaunch(const Settings &s)
     return ok ? 0 : 1;
 }
 
+// Press-to-assign capture self-test (2026-12-08): verify the SDL capture path
+// end to end without opening the GUI. Runs the launcher message loop for a short
+// window (so WM_INPUT reaches SDL's internal message window) and prints each
+// distinct controller input detected as a host token. Press buttons / deflect
+// sticks while it runs. Exit 0 when capture is available, 1 when it is not
+// (launcher built without the HID pad backend) so automation can tell the
+// difference.
+static int RunCaptureSelfTest(const Settings &s)
+{
+    const bool initOk = hokuto_launcher::PadCaptureInit();
+    std::printf("[capture-selftest] init=%d controllers=%d vidpid=%s\n",
+                initOk ? 1 : 0,
+                hokuto_launcher::PadCaptureControllerCount(),
+                s.controllerVidPid.empty() ? "(auto)" : s.controllerVidPid.c_str());
+    if (!initOk)
+    {
+        std::printf("[capture-selftest] SDL game controller init failed; capture unavailable.\n");
+        return 1;
+    }
+    if (hokuto_launcher::PadCaptureControllerCount() == 0)
+        std::printf("[capture-selftest] WARNING: no game controller detected.\n");
+    std::printf("[capture-selftest] polling ~20s; press controller buttons / deflect sticks...\n");
+
+    const DWORD start = GetTickCount();
+    std::string lastToken;
+    bool running = true;
+    while (running && (GetTickCount() - start) < 20000u)
+    {
+        MSG msg;
+        while (PeekMessage(&msg, nullptr, 0, 0, PM_REMOVE))
+        {
+            if (msg.message == WM_QUIT)
+            {
+                running = false;
+                break;
+            }
+            TranslateMessage(&msg);
+            DispatchMessage(&msg);
+        }
+        std::string token;
+        if (hokuto_launcher::PadCapturePoll(s.controllerVidPid, token))
+        {
+            if (token != lastToken)
+            {
+                std::printf("[capture-selftest] t=%lums token=%s\n",
+                            static_cast<unsigned long>(GetTickCount() - start), token.c_str());
+                lastToken = token;
+            }
+        }
+        else
+        {
+            lastToken.clear(); // allow the same input to re-report on the next press
+        }
+        Sleep(16);
+    }
+    hokuto_launcher::PadCaptureShutdown();
+    std::printf("[capture-selftest] done.\n");
+    return 0;
+}
+
 // ---------------------------------------------------------------------------
 // Native Win32 dialog UI.
 // ---------------------------------------------------------------------------
@@ -222,6 +285,11 @@ static const int kIdMapComboBase = 1100;
 static const int kIdMapResetBtn = 1120;
 static const int kIdMapSaveBtn = 1121;
 static const int kIdMapCloseBtn = 1122;
+// Press-to-assign (2026-12-08): one "Set" button per PS2 button row. Clicking
+// it arms capture for that row; the next controller input pressed is assigned.
+static const int kIdMapSetBtnBase = 1130;
+// WM_TIMER id used to poll the controller while a row is armed for capture.
+static const UINT_PTR kCaptureTimerId = 1;
 
 // GS presentation scale choices (Outlook 2). Index i -> multiplier i+1.
 // The guest frame buffer stays 640x448; the multiplier only scales the
@@ -255,8 +323,13 @@ struct GuiState
     // Controller mapping dialog state (Outlook 3).
     HWND mapWnd = nullptr;
     HWND mapCombos[hokuto_input::kPs2ButtonCount] = {};
+    HWND mapSetBtns[hokuto_input::kPs2ButtonCount] = {};
     HWND mapStatus = nullptr;
     hokuto_input::ControllerMap map;
+    // Press-to-assign: index of the PS2 button row currently armed for capture,
+    // or -1 when idle. While >= 0 a WM_TIMER polls the controller and assigns the
+    // first input detected (see StartMapCapture / StopMapCapture / WM_TIMER).
+    int captureButton = -1;
 };
 
 static void SetStatus(GuiState *g, const std::wstring &text)
@@ -473,6 +546,48 @@ static bool ReadMapControls(GuiState *g, hokuto_input::ControllerMap &out, std::
     return true;
 }
 
+// ---------------------------------------------------------------------------
+// Press-to-assign capture (2026-12-08). Arming a row starts a WM_TIMER that
+// polls the controller (launcher_pad_capture); the first input detected is
+// written into the in-memory map and reflected in that row's combo. The user
+// still presses Save to persist, matching the dropdown flow. Esc / re-click
+// cancels. Switching rows moves the capture without leaking the old timer.
+// ---------------------------------------------------------------------------
+static void StopMapCapture(GuiState *g)
+{
+    if (g->captureButton >= 0 && g->mapSetBtns[g->captureButton])
+        SetWindowTextW(g->mapSetBtns[g->captureButton], L"Set");
+    if (g->mapWnd)
+        KillTimer(g->mapWnd, kCaptureTimerId);
+    g->captureButton = -1;
+}
+
+static void StartMapCapture(GuiState *g, int buttonIndex)
+{
+    if (buttonIndex < 0 || buttonIndex >= hokuto_input::kPs2ButtonCount)
+        return;
+    // Moving capture to another row: disarm the previous one first.
+    if (g->captureButton >= 0 && g->captureButton != buttonIndex)
+    {
+        if (g->mapSetBtns[g->captureButton])
+            SetWindowTextW(g->mapSetBtns[g->captureButton], L"Set");
+        if (g->mapWnd)
+            KillTimer(g->mapWnd, kCaptureTimerId);
+    }
+
+    g->captureButton = buttonIndex;
+    if (g->mapSetBtns[buttonIndex])
+        SetWindowTextW(g->mapSetBtns[buttonIndex], L"…");
+    if (g->mapWnd)
+        SetTimer(g->mapWnd, kCaptureTimerId, 60, nullptr);
+
+    const std::wstring label = ToWide(hokuto_input::kPs2Buttons[buttonIndex].label);
+    if (hokuto_launcher::PadCaptureControllerCount() == 0)
+        SetMapStatus(g, label + L": no controller detected - connect one, then press an input…");
+    else
+        SetMapStatus(g, label + L": press a controller input to assign…  (Esc to cancel)");
+}
+
 static LRESULT CALLBACK MapWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 {
     GuiState *g = reinterpret_cast<GuiState *>(GetWindowLongPtr(hwnd, GWLP_USERDATA));
@@ -493,31 +608,6 @@ static LRESULT CALLBACK MapWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             if (g->font) SendMessageW(c, WM_SETFONT, (WPARAM)g->font, TRUE);
             return c;
         };
-
-        mkStatic(L"PS2 button  <-  gamepad input", 12, 10, 416, 18);
-        mkStatic(L"Save persists to the config file; the runner applies it on next launch.",
-                 12, 30, 416, 18);
-
-        // 16 rows: two columns of eight. Button i -> column i/8, row i%8.
-        for (int i = 0; i < hokuto_input::kPs2ButtonCount; ++i)
-        {
-            const int column = i / 8;
-            const int row = i % 8;
-            const int labelX = (column == 0) ? 12 : 224;
-            const int comboX = (column == 0) ? 80 : 292;
-            const int y = 56 + row * 26;
-
-            const std::wstring label = ToWide(hokuto_input::kPs2Buttons[i].label);
-            mkStatic(label.c_str(), labelX, y, 64, 20);
-
-            g->mapCombos[i] = CreateWindowExW(WS_EX_CLIENTEDGE, L"COMBOBOX", L"",
-                                              WS_CHILD | WS_VISIBLE | WS_TABSTOP | CBS_DROPDOWNLIST,
-                                              comboX, y - 2, 136, 300, hwnd,
-                                              (HMENU)(INT_PTR)(kIdMapComboBase + i), hInst, nullptr);
-            if (g->font) SendMessageW(g->mapCombos[i], WM_SETFONT, (WPARAM)g->font, TRUE);
-        }
-        RepopulateAllMapCombos(g);
-
         auto mkButton = [&](const wchar_t *text, int x, int y, int w, int h, int id, DWORD extraStyle)
         {
             HWND c = CreateWindowExW(0, L"BUTTON", text,
@@ -526,14 +616,48 @@ static LRESULT CALLBACK MapWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             if (g->font) SendMessageW(c, WM_SETFONT, (WPARAM)g->font, TRUE);
             return c;
         };
-        mkButton(L"Reset Defaults", 12, 268, 130, 26, kIdMapResetBtn, 0);
-        mkButton(L"Save", 150, 268, 90, 26, kIdMapSaveBtn, BS_DEFPUSHBUTTON);
-        mkButton(L"Close", 348, 268, 80, 26, kIdMapCloseBtn, 0);
+
+        mkStatic(L"PS2 button  <-  gamepad input    (\"Set\" = press a controller input to assign)",
+                 12, 10, 480, 18);
+        mkStatic(L"Save persists to the config file; the runner applies it on next launch.",
+                 12, 30, 480, 18);
+
+        // 16 rows: two columns of eight. Button i -> column i/8, row i%8.
+        // Each row: label + dropdown (selection) + "Set" button (press-to-assign).
+        for (int i = 0; i < hokuto_input::kPs2ButtonCount; ++i)
+        {
+            const int column = i / 8;
+            const int row = i % 8;
+            const int labelX = (column == 0) ? 12 : 256;
+            const int comboX = (column == 0) ? 78 : 322;
+            const int setX = (column == 0) ? 198 : 442;
+            const int y = 56 + row * 26;
+
+            const std::wstring label = ToWide(hokuto_input::kPs2Buttons[i].label);
+            mkStatic(label.c_str(), labelX, y, 64, 20);
+
+            g->mapCombos[i] = CreateWindowExW(WS_EX_CLIENTEDGE, L"COMBOBOX", L"",
+                                              WS_CHILD | WS_VISIBLE | WS_TABSTOP | CBS_DROPDOWNLIST,
+                                              comboX, y - 2, 116, 300, hwnd,
+                                              (HMENU)(INT_PTR)(kIdMapComboBase + i), hInst, nullptr);
+            if (g->font) SendMessageW(g->mapCombos[i], WM_SETFONT, (WPARAM)g->font, TRUE);
+
+            g->mapSetBtns[i] = mkButton(L"Set", setX, y - 2, 46, 24, kIdMapSetBtnBase + i, 0);
+        }
+        RepopulateAllMapCombos(g);
+
+        mkButton(L"Reset Defaults", 12, 270, 130, 26, kIdMapResetBtn, 0);
+        mkButton(L"Save", 150, 270, 90, 26, kIdMapSaveBtn, BS_DEFPUSHBUTTON);
+        mkButton(L"Close", 408, 270, 80, 26, kIdMapCloseBtn, 0);
 
         g->mapStatus = CreateWindowExW(0, L"STATIC", L"",
                                        WS_CHILD | WS_VISIBLE | SS_LEFT,
-                                       12, 302, 416, 18, hwnd, nullptr, hInst, nullptr);
+                                       12, 304, 480, 18, hwnd, nullptr, hInst, nullptr);
         if (g->font) SendMessageW(g->mapStatus, WM_SETFONT, (WPARAM)g->font, TRUE);
+
+        // Press-to-assign capture: bring up SDL game controller polling. No-op
+        // stub when the launcher was built without the HID pad backend.
+        hokuto_launcher::PadCaptureInit();
 
         SetMapStatus(g, ToWide("Loaded: " + g->map.source));
         return 0;
@@ -553,6 +677,17 @@ static LRESULT CALLBACK MapWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
                 text += L"unbound";
             text += L"  (Save to persist)";
             SetMapStatus(g, text);
+            return 0;
+        }
+        if (id >= kIdMapSetBtnBase && id < kIdMapSetBtnBase + hokuto_input::kPs2ButtonCount)
+        {
+            // Press-to-assign: click arms capture for this row (or disarms it if
+            // already armed). The WM_TIMER handler assigns the next input.
+            const int i = id - kIdMapSetBtnBase;
+            if (g->captureButton == i)
+                StopMapCapture(g);
+            else
+                StartMapCapture(g, i);
             return 0;
         }
         if (id == kIdMapResetBtn)
@@ -591,13 +726,59 @@ static LRESULT CALLBACK MapWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         }
         return 0;
     }
+    case WM_TIMER:
+    {
+        // Press-to-assign poll: while a row is armed, assign the first controller
+        // input detected and disarm. The launcher message loop dispatches WM_INPUT
+        // to SDL's internal message window, so controller state is current here.
+        if (wParam == kCaptureTimerId && g && g->captureButton >= 0)
+        {
+            std::string token;
+            if (hokuto_launcher::PadCapturePoll(g->settings.controllerVidPid, token))
+            {
+                const int i = g->captureButton;
+                g->map.bindings[i].clear();
+                g->map.bindings[i].push_back(token);
+                PopulateMapCombo(g, i); // reflect the new binding in the dropdown
+                StopMapCapture(g);
+
+                std::wstring tokenLabel = L"?";
+                for (int t = 0; t < hokuto_input::kHostInputCount; ++t)
+                {
+                    if (token == hokuto_input::kHostInputs[t].token)
+                    {
+                        tokenLabel = ToWide(hokuto_input::kHostInputs[t].label);
+                        break;
+                    }
+                }
+                SetMapStatus(g, ToWide(hokuto_input::kPs2Buttons[i].label) + L" <- " + tokenLabel +
+                                    L"  (Save to persist)");
+            }
+        }
+        return 0;
+    }
+    case WM_KEYDOWN:
+    {
+        if (wParam == VK_ESCAPE && g && g->captureButton >= 0)
+        {
+            StopMapCapture(g);
+            SetMapStatus(g, L"Capture cancelled.");
+            return 0;
+        }
+        return 0;
+    }
     case WM_DESTROY:
         if (g)
         {
+            StopMapCapture(g); // stop the capture timer + restore Set button labels
+            hokuto_launcher::PadCaptureShutdown();
             g->mapWnd = nullptr;
             g->mapStatus = nullptr;
             for (int i = 0; i < hokuto_input::kPs2ButtonCount; ++i)
+            {
                 g->mapCombos[i] = nullptr;
+                g->mapSetBtns[i] = nullptr;
+            }
             HWND owner = GetWindow(hwnd, GW_OWNER);
             if (owner)
                 EnableWindow(owner, TRUE);
@@ -620,12 +801,12 @@ static void OpenControllerDialog(GuiState *g, HWND mainWnd)
     HINSTANCE hInst = GetModuleHandle(nullptr);
     const DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU;
     HWND hwnd = CreateWindowExW(0, kMapWndClass, L"Controller Mapping", style,
-                                CW_USEDEFAULT, CW_USEDEFAULT, 456, 365,
+                                CW_USEDEFAULT, CW_USEDEFAULT, 516, 367,
                                 mainWnd, nullptr, hInst, g);
     if (!hwnd)
         return;
-    // Fit the client area (controls end at y=320; caption adds the rest).
-    RECT rc{0, 0, 440, 326};
+    // Fit the client area (controls end at x=488 / y=322; caption adds the rest).
+    RECT rc{0, 0, 500, 328};
     AdjustWindowRectEx(&rc, style, FALSE, 0);
     SetWindowPos(hwnd, nullptr, 0, 0, rc.right - rc.left, rc.bottom - rc.top,
                  SWP_NOMOVE | SWP_NOZORDER);
@@ -957,6 +1138,8 @@ int main(int argc, char **argv)
             return RunSelfTest(s);
         if (arg == "--launch")
             return RunLaunch(s);
+        if (arg == "--capture-selftest")
+            return RunCaptureSelfTest(s);
     }
 
     return RunGui(s);

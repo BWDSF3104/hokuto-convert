@@ -33,7 +33,11 @@ namespace hokuto_input
 {
 
 constexpr int kPs2ButtonCount = 16;
-constexpr int kHostInputCount = 16;
+// 16 face/d-pad/shoulder/meta inputs + 8 analog-stick directions (L/R stick
+// up/down/left/right). Stick directions let a stick deflect stand in for a
+// digital press (e.g. map L-Stick Right -> D-Pad Right) so the sticks are
+// usable even in games that never read analog mode.
+constexpr int kHostInputCount = 24;
 
 // One PS2 digital button (dual analog pad; active-low mask in response bytes 2-3).
 struct Ps2ButtonDef

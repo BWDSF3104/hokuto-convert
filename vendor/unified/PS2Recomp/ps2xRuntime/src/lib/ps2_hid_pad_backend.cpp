@@ -12,6 +12,7 @@
 
 #if PS2X_HID_PAD_BACKEND
 #include <SDL.h>
+#include "runtime/ps2_sdl_bindings.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -98,43 +99,18 @@ namespace
         std::vector<SDL_Joystick *> probeHandles;
     };
 
-    // Host-token resolution (Outlook 3): maps a token from
-    // hokuto_input::kHostInputs to an SDL gamepad input. The ids mirror
-    // SDL_GameControllerButton / SDL_GameControllerAxis of the pinned SDL2
-    // build; `isAxis` selects the getter (triggers are axes). Every token in
-    // kHostInputs must appear here; a missing token is skipped with a one-time
-    // warning at poll time (drift guard between module and SDL table).
-    struct SdlBindingEntry
+    // Host-token resolution: maps a token from hokuto_input::kHostInputs to an
+    // SDL gamepad input via the shared table in runtime/ps2_sdl_bindings.h (the
+    // same table the launcher press-to-assign capture uses, so the two sides
+    // cannot drift). Every token in kHostInputs must appear there; a missing
+    // token is skipped with a one-time warning at poll time (drift guard
+    // between the module and the SDL table).
+    const hokuto_input::SdlBinding *FindSdlBinding(const std::string &token)
     {
-        const char *token;
-        bool isAxis;
-        int id;
-    };
-
-    const SdlBindingEntry *FindSdlBinding(const std::string &token)
-    {
-        static const SdlBindingEntry kTable[] = {
-            {"DPAD_UP", false, SDL_CONTROLLER_BUTTON_DPAD_UP},
-            {"DPAD_DOWN", false, SDL_CONTROLLER_BUTTON_DPAD_DOWN},
-            {"DPAD_LEFT", false, SDL_CONTROLLER_BUTTON_DPAD_LEFT},
-            {"DPAD_RIGHT", false, SDL_CONTROLLER_BUTTON_DPAD_RIGHT},
-            {"A", false, SDL_CONTROLLER_BUTTON_A},
-            {"B", false, SDL_CONTROLLER_BUTTON_B},
-            {"X", false, SDL_CONTROLLER_BUTTON_X},
-            {"Y", false, SDL_CONTROLLER_BUTTON_Y},
-            {"L1", false, SDL_CONTROLLER_BUTTON_LEFTSHOULDER},
-            {"R1", false, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER},
-            {"L2", true, SDL_CONTROLLER_AXIS_TRIGGERLEFT},
-            {"R2", true, SDL_CONTROLLER_AXIS_TRIGGERRIGHT},
-            {"L3", false, SDL_CONTROLLER_BUTTON_LEFTSTICK},
-            {"R3", false, SDL_CONTROLLER_BUTTON_RIGHTSTICK},
-            {"SELECT", false, SDL_CONTROLLER_BUTTON_BACK},
-            {"START", false, SDL_CONTROLLER_BUTTON_START},
-        };
-        for (const SdlBindingEntry &entry : kTable)
+        for (int i = 0; i < hokuto_input::kSdlBindingCount; ++i)
         {
-            if (token == entry.token)
-                return &entry;
+            if (token == hokuto_input::kSdlBindings[i].token)
+                return &hokuto_input::kSdlBindings[i];
         }
         return nullptr;
     }
@@ -598,7 +574,7 @@ bool PSPadHidBackend::readController(int port, uint16_t &btns, uint8_t &rx, uint
     {
         for (const std::string &token : map.bindings[i])
         {
-            const SdlBindingEntry *binding = FindSdlBinding(token);
+            const hokuto_input::SdlBinding *binding = FindSdlBinding(token);
             if (binding == nullptr)
             {
                 static bool gapLogged = false;
@@ -611,12 +587,22 @@ bool PSPadHidBackend::readController(int port, uint16_t &btns, uint8_t &rx, uint
             }
 
             bool pressed = false;
-            if (binding->isAxis)
+            if (binding->kind == hokuto_input::kSdlBindTriggerAxis)
             {
                 // Triggers are analog axes: pressed when fully pulled
-                // (same >8000 threshold as the pre-Outlook-3 pressAxis path).
+                // (same >threshold as the pre-Outlook-3 pressAxis path).
                 pressed = SDL_GameControllerGetAxis(controller,
-                                                    static_cast<SDL_GameControllerAxis>(binding->id)) > 8000;
+                                                    static_cast<SDL_GameControllerAxis>(binding->id)) >
+                          hokuto_input::kSdlTriggerThreshold;
+            }
+            else if (binding->kind == hokuto_input::kSdlBindStickDir)
+            {
+                // Stick direction: pressed while the axis is deflected past the
+                // deadzone in the binding's polarity direction (SDL thumbsticks
+                // run -32768 up/left .. 32767 down/right).
+                const int axisValue =
+                    SDL_GameControllerGetAxis(controller, static_cast<SDL_GameControllerAxis>(binding->id));
+                pressed = (axisValue * binding->polarity) > hokuto_input::kSdlStickDeadzone;
             }
             else
             {
