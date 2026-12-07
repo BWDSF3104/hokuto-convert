@@ -311,7 +311,16 @@
 - セマフォ専用 run は立てない。jump-in 調査（メイン線の検証 run）と並行して同一 run で調査する（`-SemaDiag` オフ＝jump-in 検証・オン＝セマフォ調査を同一 run 構成で比較）。
 - フレームレート影響なしの制約: env 無効 run では判定パスが cached bool 分岐のみ・capture はトリガー時1回・リング push は signal 時のみ（固定長・alloc なし）。実測で ON/OFF の vblank/sec を比較して確認する（結果は下記追記）。
 
-**状態:** 機構変更（本体1／3）は行っていない。セマフォ調査そのものは保留 continuation（本体1／3 未承認）。A/B 実測結果はビルド完了後に追記。
+**状態:** 機構変更（本体1／3）は行っていない。セマフォ調査そのものは保留 continuation（本体1／3 未承認）。A/B 実測結果は下記追記（フレームレート影響なしを確認・ただし one-shot capture が vblank=2 の起動過渡トリガーで消費された）。
+
+**A/B 実測結果（2026-12-07・`sema_diag_build` exe（exit:0・11分14秒・エラー/C4819 0・exe 58,722,304 bytes @10:07:30・前回 +1,536 bytes）・job `sema_diag_ab`（exit:0・1分52秒）・ハーネス `docs/ai/tmp/sema_diag_ab.ps1`（docs/ai/tmp・gitignore 対象）):**
+- 構成: 同一 exe・`unified_line_run.ps1 -Line main -TargetVblank 20000`・OFF（env なし）→ ON（`-SemaDiag`）の順次 run（local runner 同時1本）。両 run とも exit:0・`reason=target-vblank`。
+- OFF: vblank=20437・elapsed_s=53.9747・378.6/sec
+- ON: vblank=21214・elapsed_s=54.0211・392.7/sec
+- **結論: フレームレート影響なし。** elapsed_s がほぼ同一（53.97 vs 54.02 秒・Δ0.09%）— 診断（signal 時リング push・idle 時整数比較・capture）の実測コストは検出不能。rate の +3.72% 差は停止チェックの overshoot 差（target 20000 に対し 20437 vs 21214・host 側停止検知時点のばらつき）による metric artifact であり、スループット差ではない。
+- **重要発見: トリガーが vblank=2（起動過渡）で発火し、one-shot capture が消費された。** `[sema-deadlock:trigger] vblank=2 threads=4` — 全 4 thread status=2・wait_reason=2・pc=0x1027a8・wait_sema=16/4/9/14。signal リングは full（64 エントリ・すべて vblank=2）。ON ログの `[sema-deadlock:*]` 69 行 = capture 1 回（trigger 1 + thread 4 + signal 64）。すなわち「idle＋待機 sema 全 count 0」の条件は起動時の正当なアイドル状態にも一致し、one-shot 方式では実際の壁（vblank ~100000+ の sema4/9/10・~170600 の 0x225210）の capture が記録されない。
+- 修正案（**未実装・ユーザー判断待ち**）: (a) vblank しきい値ガード（一定 vblank 未満は無視）、(b) one-shot の再アーム／条件付き化、(c) idle 継続条件（連続 N 回チェックで一致して初めて trigger）。
+- 集計: `scratch/sema_diag_ab_summary.txt`・ログ `scratch/sema_diag_ab_off.log` / `scratch/sema_diag_ab_on.log`。
 
 ## Verification
 
