@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-05
-**Next Action**: r088_stall_instr_4 = クリーン 700k（vblank 700018・強化 dump 検証成功 post_capture gs-read-local:display1・EDEADLK 0 件・orphan 0・thread 状態==run1 健康参照）。run 3 タイムライン明確化: guest 凍結先行・EDEADLK は dump 中の帰結（原因でない）。恒久 stall stochastic 確定（4 run 中 1 捕獲）— 固定 wall でない（457924 通過）。r088_stall_instr_5 実行中（強化 exe・同 config・wrapper r088_stall_run5・pid 14852）→ 恒久 stall を full dump 付きで再捕獲し thread1 spin root cause 確定；700k なら非再現（2〜4 run で捕獲予想）。待ちの間は sub_00293BA0/func_1014E8 静的解析で spin 仮説構築。stall 線収束後 GGPO 設計へ（受け入れ基準ユーザー実機プレイ）
+**Next Action**: r088_stall_instr_5 = クリーン 700k（vblank 700018・強化 exe 連続 2 回クリーン・post_capture gs-read-local:display1・EDEADLK 0・orphan 0・thread 状態==run1/4 健康参照）。静的解析確定: sub_00293BA0（run 3 stall pc 0x293bd8）= straight-line wrapper（func_1029E0→func_100CA8→func_1014E8→epilogue・ループ無し）、0x293bd8=epilogue（3 関数すべて return 済み）→ thread1 は sub_00293BA0/func_1014E8 内部で spin せず・spin/poll は caller 側。恒久 stall stochastic 確定（5 run 中 1 捕獲）。r088_stall_instr_6 実行中（強化 exe・同 config・wrapper r088_stall_run6・pid 15100）→ 恒久 stall を full dump 付きで再捕獲し sub_00293BA0 caller（spin ループ）＋root cause 確定；clean なら探索継続（stall 率 ~20%）。stall 線収束後 GGPO 設計へ（受け入れ基準ユーザー実機プレイ）
 
 ## 意図 / 背景
 
@@ -801,6 +801,23 @@ r070/r071 証拠（scheduler.txt／gp_watch／tick_ring／stack）との照合:
 **結論**: **恒久 stall は stochastic（4 run 中 1 回捕獲）**: r088_1 クリーン 700k・r088_2 一時的ポーズ・r088_3 恒久 stall（dump 喪失）・r088_4 クリーン 700k。現行 exe は run 3 の stall 点（457924）を通過 → 固定 wall でなく状態依存。強化 dump は準備完了（stall 時状態ファイル保全）→ **full dump 付きで再捕獲し root cause 確定**。
 
 **Next**: r088_stall_instr_5 投入済み（強化 exe・同 config: wide window 60×300・target 700000・cap 3000000・-SemaDiag + completion-sema・wrapper r088_stall_run5・pid 14852）→ stall: full dump 三分岐＋thread1 spin root cause；700k: 非再現（stall 率 ~25% → 2〜4 run で捕獲予想）。run 5 待ちの間は sub_00293BA0/func_1014E8 の静的解析で spin 仮説を構築。stall 線収束後は GGPO 設計へ（受け入れ基準はユーザー実機プレイ）。
+
+## r088_stall_instr_5 結果: クリーン 700k（vblank 700018）— 強化 exe 連続 2 回クリーン・恒久 stall 非再現（stochastic 1/5）＋静的解析: sub_00293BA0 は straight-line wrapper（2026-12-08 回収）
+
+**run 結果**（wrapper r088_stall_run5・exit:0・elapsed 36分28秒・meta 2183.42s・`reason=target-vblank` vblank=700018・クリーン終了・通知受領＝ack 不要）:
+- **stall 無し**。既知 wall 領域すべて通過（12445・319549・457924・684212/684300）。
+- **強化 dump 再検証**: 全ファイル健全（frame.png 227,721 B 実 frame）・`post_capture frame=1 frame_size=640x478 frame_source=gs-read-local:display1`。EDEADLK 例外なし（0）・watchdog なし・clean shutdown（`[run] exiting loop`）。
+- **[sched-counters]**: orphan_passes=0・orphan_invalid_prio=0。select_hit=1160867・block=1160857・sema_wake=1160561（健全）。CAP_REACHED なし（~1.2M／cap 3M）。thread 状態 == run 1/4 健康参照（全 4 thread Waiting sema 4/5/9/10）。
+
+**静的解析（sub_00293BA0 — run 3 の stall pc 0x293bd8）**: **straight-line wrapper**（0x293ba0-0x293bf0・**ループ無し**）:
+```
+s1=a0, s0=a1 → func_1029E0(0) → func_100CA8(0,0) → func_1014E8(s1,s0) → epilogue(ld ra/lq s1/lq s0/jr ra)
+```
+0x293bd8 = label_293bd8 = **epilogue（3 関数すべて return 済み）**。→ **thread1 は sub_00293BA0/func_1014E8 内部で spin していない**; spin/poll は **caller 側**（sub_00293BA0 を呼ぶループ）。run 3 記録の「guest 側 spin/デッドロック疑い（worker が立てる flag を待ち）」を **caller 側 poll ループ**へ refine（特定 caller＋poll 条件は run 6 dump＝stall 時点 thread1 pc/ra で確定待ち）。
+
+**結論**: **恒久 stall は stochastic（5 run 中 1 回捕獲）**: r088_1 クリーン・r088_2 一時的ポーズ・r088_3 恒久 stall（dump 喪失）・r088_4 クリーン・r088_5 クリーン。強化 exe（run 4, 5）連続 2 回検証（full dump＋実 frame＋post_capture）。現行 exe は 457924（run 3 stall 点）通過 → 固定 wall でない。
+
+**Next**: r088_stall_instr_6 投入済み（強化 exe・同 config: wide window 60×300・target 700000・cap 3000000・-SemaDiag + completion-sema・wrapper r088_stall_run6・pid 15100）→ stall: full dump で sub_00293BA0 の caller（spin ループ）＋root cause 確定（thread1 pc/ra）；clean: 探索継続（stall 率 ~20% → 2〜5 run で捕獲予想）。stall 線収束後は GGPO 設計へ（受け入れ基準はユーザー実機プレイ）。
 
 ## Verification
 
