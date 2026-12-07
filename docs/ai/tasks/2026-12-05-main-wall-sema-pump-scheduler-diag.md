@@ -420,6 +420,12 @@ r070/r071 証拠（scheduler.txt／gp_watch／tick_ring／stack）との照合:
 - **relay 結合テスト**: `selftest-run-only` ジョブを .114 へ投入 → queued→accepted→run→**run exit 0**・milestone_exit=0。relay 機構の end-to-end 動作を確認。統合ツリーの本体ビルドは .114 上でのフルコンパイル（heavy・30分超）のためオンデマンド。
 - 注: .114 の buildDir は同期除外（build）のためビルド時に .114 側で生成される。
 
+## .114 stall 再現 job 投入＋展望3 ドラフト（2026-12-07 15:06）
+
+- **r076_stall_repro_236826 を .114 へ投入**（unified プロファイル・r074 同条件: `PS2X_R013_TARGET_VBLANK=600000`・`PS2X_SEMA_DEADLOCK_DIAG=1`・no-limit・callback stack diag・state hash・heap guard 0・sched det）。jobs に投入確認（15:06:27）。build は .114 上でheavy（30分超）、完了は bg-build-notify 待ち。236826 の stall 再現／シグネチャ一致を確認後、厳格解析規則で根本原因解析し本タスクへ記録。
+- unified プロファイル runCommand を r074 同条件へ更新（単一バックスラッシュ・no fps limit・sema deadlock diag）。
+- **展望3 ドラフト作成**: `docs/ai/reference/outlook3-controller-mapping-draft.md`（ランチャー コントローラ マッピング UI・未確定・runner 待機中実装候補）。展望1 に引き続く展望3 の起点。
+
 ## Verification
 
 - r032 案A/案B build+run（2026-12-05・経過 6分14秒）: `background_build.ps1 start main_wall_diag_1`（内部 = `tools/analysis/r004/main_wall_diag_build_run.ps1` → ninja 増分ビルド exit 0 → `PS2X_WALL_DIAG=1` → `tools/analysis/r004/main_run_capture_fullenv.ps1 -DumpDir scratch/r032_wall_diag`）→ exit:0・exe 17:37:56 更新（56,801,792 bytes）・dump 10 ファイル @17:43:50・ログ末尾 `[run] exiting loop`（完了判定は終了コード＋ログ末尾＋成果物日時で確認）。
