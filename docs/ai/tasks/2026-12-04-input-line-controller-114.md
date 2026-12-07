@@ -662,17 +662,17 @@
 
 前提:
 - .104 本端末・DualSense Edge 本端末接続（Bluetooth/USB）。
-- exe: 現行ビルド（src_english 8:29 以降 = HID フィックス込み。`sema_diag_build` 完了後の exe なら sema 診断も込み）。
-- 起動スクリプト: `docs/ai/tmp/launch_local_hid_interactive.ps1`（2026-12-07 確認済み: パス・env・exe 現行。GPU pcsx2 backend + DLL/resources 指定・readback OFF・シナリオなし・`PS2X_PAD_READ_DIAG=1`・展望決定により `PS2X_SEMA_DEADLOCK_DIAG=1` 追加済み）。
+- exe: 現行ビルド（src_english 8:29 以降 = HID フィックス込み。`sema_trigger_fix_build` 完了後の exe なら sema 診断＋トリガー修正 (c)（連続 1024 回一致で発火）込み）。
+- 正典ランナー: `tools/analysis/r004/unified_line_run.ps1 -Line main -Interactive`（2026-12-07 統合済み: 目標 vblank なし・stall ネットなし・停止されるまで走る・`PS2X_PAD_READ_DIAG=1` 内蔵・GPU pcsx2 backend + DLL/resources 指定・readback OFF・シナリオなし）。`docs/ai/tmp/launch_local_hid_interactive.ps1` は入口ではない（歴史的参照・`docs/ai/rules/unified-line-runner-canonical.md` 方針4）。
 
-起動: `pwsh -NoProfile -File docs/ai/tmp/launch_local_hid_interactive.ps1`（開始タイミングはユーザー合図）。
+起動: `pwsh -NoProfile -File tools/analysis/r004/unified_line_run.ps1 -Line main -Interactive -SemaDiag -RunName hid_interactive_1`（開始タイミングはユーザー合図。`-SemaDiag` は展望決定のデッドロック検知有効化どおり。RunName は実行時確定 — dump `scratch/hid_interactive_1`・ログ `scratch/hid_interactive_1_run.log`・キャッシュ `scratch/pcsx2gs_cache_hid_interactive_1` に派生）。
 
 確認項目:
 1. **DualSense Edge の検出**: `[pad-hid] status=init` の後 `status=poll controllers=1 identity=Sony-candidate vendor=1356 product=3570 name=DualSense Edge Wireless Controller`。
 2. **GS 初期化行・フォールバック無し**: `[pcsx2gs-open] DX11 ...` 行あり・`[pcsx2gs-open-diag]` チェーン完走・`[pcsx2gs-fallback]` / `[gpu-authority-fallback]` 不在。
 3. **ボタン押下が guest に届くこと**: `[padread]`（PAD_READ_DIAG=1・変化時/周期・cap 128）で `source=hid` の btns が押下に変化。プレイ中の画面反応でも可。
 
-診断とログ（展望決定どおり）: sema デッドロック検知（`[sema-deadlock:trigger/thread/signal]`・トリガー方式）と jump-in 検知（`[guest-branch:missing-target]` / `[missing-target:graceful-return]`）を有効のままログを残す。ログと dump（`scratch/r058_hid_interactive_unified`）をテストプレイ解析用に保持する。
+診断とログ（展望決定どおり）: sema デッドロック検知（`[sema-deadlock:trigger/thread/signal]`・トリガー方式・連続 1024 回一致で発火）と jump-in 検知（`[guest-branch:missing-target]` / `[missing-target:graceful-return]`）を有効のままログを残す。ログ（`scratch/hid_interactive_1_run.log`）と dump（`scratch/hid_interactive_1`・RunName 派生）をテストプレイ解析用に保持する。
 
 終止: ユーザーが window を閉じるか `[run] exiting loop` まで。dump は終端時に dump dir へ出力。
 

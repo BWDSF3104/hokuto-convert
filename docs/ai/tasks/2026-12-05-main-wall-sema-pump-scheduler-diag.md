@@ -319,7 +319,15 @@
 - ON: vblank=21214・elapsed_s=54.0211・392.7/sec
 - **結論: フレームレート影響なし。** elapsed_s がほぼ同一（53.97 vs 54.02 秒・Δ0.09%）— 診断（signal 時リング push・idle 時整数比較・capture）の実測コストは検出不能。rate の +3.72% 差は停止チェックの overshoot 差（target 20000 に対し 20437 vs 21214・host 側停止検知時点のばらつき）による metric artifact であり、スループット差ではない。
 - **重要発見: トリガーが vblank=2（起動過渡）で発火し、one-shot capture が消費された。** `[sema-deadlock:trigger] vblank=2 threads=4` — 全 4 thread status=2・wait_reason=2・pc=0x1027a8・wait_sema=16/4/9/14。signal リングは full（64 エントリ・すべて vblank=2）。ON ログの `[sema-deadlock:*]` 69 行 = capture 1 回（trigger 1 + thread 4 + signal 64）。すなわち「idle＋待機 sema 全 count 0」の条件は起動時の正当なアイドル状態にも一致し、one-shot 方式では実際の壁（vblank ~100000+ の sema4/9/10・~170600 の 0x225210）の capture が記録されない。
-- 修正案（**未実装・ユーザー判断待ち**）: (a) vblank しきい値ガード（一定 vblank 未満は無視）、(b) one-shot の再アーム／条件付き化、(c) idle 継続条件（連続 N 回チェックで一致して初めて trigger）。
+- 修正案の決定（ユーザー指示 2026-12-07）: **(c) idle 継続条件（連続 N 回一致で発火）を採用し実装**。(a) しきい値ガード・(b) 再アームは不採用。
+- **N = 1024 連続 idle パス**（`kSemaDeadlockIdleStreakLimit`・`ee_scheduler.h`）。根拠:
+  - 「連続」の定義: 条件（idle ＋ 待機あり sema 全 count 0）が成立する idle 分岐パスが連続し、間にスレッド実行（makeRunning／invocation dispatch）が一切挟まらないこと。条件不成立時とスレッド実行時は streak=0（リセットは cached bool ゲート・OFF パスは不変）。
+  - 下界（起動過渡を発火させない）: vblank=2 のアイドルは起動過渡 — signal アクティビティが活発（リングが vblank=2 の signal で full）で、スレッド実行が idle チェーンを断続的にリセットする。過渡チェーンは 1024 はるかに下（検証 run で実測確認）。
+  - 上界（本物のデッドロックを発火させる）: デッドロックは stall 検知窓（20 sample × 120 tick = 2400 tick → 2400+ idle パス）以上持続する。vblank はスケジューラ所有イベントのため凍結中も進行する（0x225210 は ~170600 凍結 → target 206200 まで ~35600 tick 進行を実測）。N=1024 < 2400 なので、stall 終端でも target 終端でも凍結中盤に発火し、リングには凍結直前の直近 64 signal が残る。
+  - 偽陽性リスク: 正当な全 thread sema アイドルが 1024 連続パス（スレッド実行なしの 1024+ wakeup）続くケース — 実測検証（ON run・target 20000・capture ゼロ期待）で確認。
+- trigger ログに `streak=` フィールド追加（発火時点の継続パス数＝証拠）。
+- 変更ファイル: `ee_scheduler.h`（メンバ＋定数）・`EeScheduler.cpp`（idle 分岐の streak ロジック＋実行時リセット＋trigger フィールド）。
+- 状態: **実装済み・検証待ち**（増分ビルド → ON run で起動時 capture 不出＋ON/OFF elapsed 比較を確認後、結果を上記に追記）。
 - 集計: `scratch/sema_diag_ab_summary.txt`・ログ `scratch/sema_diag_ab_off.log` / `scratch/sema_diag_ab_on.log`。
 
 ## Verification

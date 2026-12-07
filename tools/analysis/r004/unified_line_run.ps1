@@ -4,6 +4,10 @@ param(
     [string]$DumpDir = "",
     [string]$TargetVblank = "",
     [string]$BuildDir = "scratch/build/PS2Recomp_unified_dev_noltcg_ninja",
+    [string]$RunName = "",
+    [string]$LogFile = "",
+    [string]$CacheDir = "",
+    [switch]$Interactive,
     [switch]$Lean,
     [switch]$Diag,
     [bool]$ReadbackDiag = $false,
@@ -11,10 +15,28 @@ param(
     [switch]$WatchStackDiag,
     [switch]$AggressiveLogs,
     [switch]$SemaDiag,
+    [switch]$DiagStop,
+    [switch]$MinimalPresent,
+    [switch]$JumpinDiscover,
+    [int]$JumpinMaxVblank = 100000,
+    [int]$JumpinMaxSkips = 10000,
+    [switch]$MainPriorityDiag,
+    [switch]$MainSemaDiag,
+    [int]$StallSamples = 20,
+    [int]$StallSampleTicks = 120,
     [switch]$DryRun
 )
 
 # Canonical run-launch script for the unified tree (2026-12-06, task 2026-12-06-three-tree-unified-integration P4).
+#
+# CANONICAL RUNNER POLICY (user instruction 2026-12-07, task 2026-12-05-main-wall section 2):
+#   - Every run goes through this script. No per-run scripts. New conditions become
+#     switches here, not separate scripts.
+#   - A/B comparison = invoke this script twice (switch ON / OFF).
+#   - Interactive runs are integrated here as -Interactive (no separate launcher script).
+#   - Build scripts (ninja_*.ps1) and docs/ai/tmp disposable probes are not runners
+#     and are out of scope for this policy.
+#   - Legacy main_run_*.ps1 replacement table: docs/ai/rules/unified-line-runner-canonical.md
 # Mirrors:
 #   -Line input: .114 profile fps-dev-noltcg-ninja-input-padflow-diag (input_sio2jump_4, input-line phase-1 complete run:
 #     scenario START presses 100..59800 / 300 interval, TARGET_VBLANK=60000, stall sample ticks 1, input/padread diag, DIAG_STOP)
@@ -28,7 +50,8 @@ param(
 #   disabled (default) during the run, leaving the terminal dump at the stop point (capture on target/stall).
 #   Continuous state-hash / callback-stack diagnostics only with explicit -Diag (for state-comparison runs).
 #   [guest-branch:missing-target] is a runtime-default diagnostic needed as gate evidence (zero-count matching),
-#   so it survives in all modes. r004 dispatch trace knobs (PS2X_R004_DIAG_STOP etc.) are not set for main.
+#   so it survives in all modes. r004 dispatch trace knobs (PS2X_R004_DIAG_STOP etc.) are not set for main
+#   unless -DiagStop is given.
 #
 # 2026-12-07 diagnostic inventory (task 2026-12-06-three-tree-unified-integration):
 #   By default neither the runtime nor this script enables any measurement. Independent opt-in per purpose:
@@ -36,6 +59,34 @@ param(
 #     -ReadbackDiag (GS-authoritative readback, resolved, default OFF), input measurement under -Diag,
 #     -SemaDiag (sema/deadlock trigger capture + SignalSema ring, default OFF, observation only).
 #   No removal; opt-in is the base. Only determinism (state-hash) and GS authority (readback) may be treated as resolved.
+#
+# 2026-12-07 switches added from the main_run_*.ps1 review (section 2 table; runtime knobs verified live):
+#     -DiagStop        PS2X_R004_DIAG_STOP=1 (count=1: collect first missing-target report, then auto-stop;
+#                      was in main_run_baseline / main_run_fastforward)
+#     -MinimalPresent  PS2X_R013_MINIMAL_PRESENT (presence-based; skip host frame copy/upload, GS pipeline keeps
+#                      running; was in main_run_fastforward)
+#     -JumpinDiscover  PS2X_JUMPIN_DISCOVER=1 + -JumpinMaxVblank (default 100000) + -JumpinMaxSkips
+#                      (default 10000); was in main_run_jumpin_discover_fullenv
+#     -MainPriorityDiag  PS2X_MAIN_PRIORITY_DIAG=1 + FROM_VBLANK=10000 + MAX=400 (legacy r021 values);
+#                      was in main_run_sema_wait_diag
+#     -MainSemaDiag     PS2X_MAIN_SEMA_DIAG=1 + FROM_VBLANK=10000; was in main_run_sema_wait_diag.
+#                      NOTE: the legacy script's PS2X_MAIN_SEMA_DIAG_MAX is NOT read by the current runtime;
+#                      current caps are SIGNAL_MAX/OTHER_MAX/SUMMARY_EVERY/MAX_SUMMARIES (runtime defaults).
+#     -StallSamples / -StallSampleTicks  stall-net window (defaults 20/120 = previous hardcoded values;
+#                      main_run_lowlog_wall used 60/300)
+#
+# 2026-12-07 run-identity arguments (section 3, user instruction):
+#     -RunName   derives run-exclusive DumpDir (scratch/<RunName>), log (scratch/<RunName>_run.log) and
+#                GS cache (scratch/pcsx2gs_cache_<RunName>). Explicit -DumpDir / -LogFile / -CacheDir
+#                override the derived values. Without -RunName the previous defaults are kept.
+#     -LogFile   this script redirects its own stdout and the runner's stdout/stderr to the file
+#                (overwrite: fresh log per run), so parallel runs never mix. Console gets a "log ->" pointer.
+#     -CacheDir  GS cache directory (default scratch\pcsx2gs_cache, shared across runs when not derived).
+#     -Interactive  main-line manual play test: no target vblank, no stall net, runs until stopped
+#                   (window close / [run] exiting loop; terminal dump still captured). Sets
+#                   PS2X_PAD_READ_DIAG=1 because pad-input evidence is the purpose of interactive runs
+#                   (capped at 128 lines). Requires -Line main. Replaces the former
+#                   docs/ai/tmp/launch_local_hid_interactive.ps1 launcher.
 #
 # -Lean: light gate run (main-line gate verification). Continuous sampling OFF (default), TARGET_VBLANK default 200000,
 #   stall-detection safety net ON, terminal dump capture. GS-authority evidence env (GS_BACKEND=pcsx2 / GS_AUTHORITATIVE=1) kept.
@@ -49,12 +100,27 @@ $ErrorActionPreference = "Continue"
 $ProjectRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\..\.."))
 Set-Location $ProjectRoot
 
+if ($Interactive -and $Line -ne "main") {
+    throw "-Interactive requires -Line main (interactive = manual play test on the main line)"
+}
+if ($Interactive -and $TargetVblank) {
+    Write-Output "warning: -Interactive runs without a target vblank; -TargetVblank is ignored"
+}
+
+# -RunName derivation: run-exclusive dump dir / log / GS cache. Explicit args win.
+if ($RunName) {
+    if (-not $DumpDir) { $DumpDir = "scratch/$RunName" }
+    if (-not $LogFile) { $LogFile = "scratch/${RunName}_run.log" }
+    if (-not $CacheDir) { $CacheDir = "scratch/pcsx2gs_cache_$RunName" }
+}
+if (-not $CacheDir) { $CacheDir = "scratch\pcsx2gs_cache" }
+
 if (-not $DumpDir) {
     if ($Lean) { $DumpDir = "scratch/r056_unified_main_lean_1" }
     elseif ($Line -eq "input") { $DumpDir = "scratch/r054_unified_input_60000" }
     else { $DumpDir = "scratch/r055_unified_main_wall_1" }
 }
-if (-not $TargetVblank) {
+if (-not $TargetVblank -and -not $Interactive) {
     if ($Lean) { $TargetVblank = "200000" }
     elseif ($Line -eq "input") { $TargetVblank = "60000" }
     else { $TargetVblank = "1000000" }
@@ -71,11 +137,11 @@ $env:PS2X_GS_BACKEND = "pcsx2"
 $env:PS2X_GS_AUTHORITATIVE = "1"
 $env:PS2X_PCSX2GS_DLL = "scratch\build\pcsx2gs\Release\pcsx2gs.dll"
 $env:PS2X_PCSX2GS_RESOURCES = "scratch\vendor_unified\PS2Recomp\ps2xRuntime\third_party\pcsx2gs_ref\pcsx2-gs\resources"
-$env:PS2X_PCSX2GS_CACHE = "scratch\pcsx2gs_cache"
+$env:PS2X_PCSX2GS_CACHE = $CacheDir
 $env:PS2X_PCSX2GS_SCALE = "1"
 $env:PS2X_PCSX2GS_VSYNC = "0"
-$env:PS2X_R013_TARGET_VBLANK = $TargetVblank
 $env:PS2X_R013_DUMP_DIR = $DumpDir
+if (-not $Interactive) { $env:PS2X_R013_TARGET_VBLANK = $TargetVblank }
 
 # Continuous-sampling diagnostics: default off (near-only = terminal dump capture). ON only with explicit -Diag.
 if ($Diag) {
@@ -89,6 +155,23 @@ if ($WatchStackDiag) { $env:PS2X_WATCH_STACK_DIAG = "1" }
 if ($SemaDiag) { $env:PS2X_SEMA_DEADLOCK_DIAG = "1" }
 # Aggressive logs ([gs:*] and other PS2_IF_AGRESSIVE_LOGS): default off, independent opt-in (2026-12-07 user decision).
 if ($AggressiveLogs) { $env:PS2X_AGRESSIVE_LOGS = "1" }
+# 2026-12-07 review switches (main_run_*.ps1 purposes; see header and rules/unified-line-runner-canonical.md).
+if ($DiagStop) { $env:PS2X_R004_DIAG_STOP = "1" }
+if ($MinimalPresent) { $env:PS2X_R013_MINIMAL_PRESENT = "1" }
+if ($JumpinDiscover) {
+    $env:PS2X_JUMPIN_DISCOVER = "1"
+    $env:PS2X_JUMPIN_DISCOVER_MAX_VBLANK = "$JumpinMaxVblank"
+    $env:PS2X_JUMPIN_DISCOVER_MAX_SKIPS = "$JumpinMaxSkips"
+}
+if ($MainPriorityDiag) {
+    $env:PS2X_MAIN_PRIORITY_DIAG = "1"
+    $env:PS2X_MAIN_PRIORITY_DIAG_FROM_VBLANK = "10000"
+    $env:PS2X_MAIN_PRIORITY_DIAG_MAX = "400"
+}
+if ($MainSemaDiag) {
+    $env:PS2X_MAIN_SEMA_DIAG = "1"
+    $env:PS2X_MAIN_SEMA_DIAG_FROM_VBLANK = "10000"
+}
 
 if ($Line -eq "input") {
     $items = @()
@@ -104,19 +187,55 @@ if ($Line -eq "input") {
         $env:PS2X_R013_STALL_SAMPLE_TICKS = "1"
     }
 }
-else {
-    # Stall-detection safety net (same termination mechanism as r039), terminal dump capture
+elseif (-not $Interactive) {
+    # Stall-detection safety net (same termination mechanism as r039), terminal dump capture.
+    # Window parameterized 2026-12-07 (defaults 20/120 = previous hardcoded values; main_run_lowlog_wall used 60/300).
     $env:PS2X_R013_STALL_DUMP = "1"
-    $env:PS2X_R013_STALL_SAMPLES = "20"
-    $env:PS2X_R013_STALL_SAMPLE_TICKS = "120"
+    $env:PS2X_R013_STALL_SAMPLES = "$StallSamples"
+    $env:PS2X_R013_STALL_SAMPLE_TICKS = "$StallSampleTicks"
+}
+else {
+    # Interactive main-line run: no target vblank, no stall net, runs until stopped.
+    # Pad-read diag on: pad-input evidence is the purpose of interactive runs (capped at 128 lines).
+    $env:PS2X_PAD_READ_DIAG = "1"
 }
 
-Write-Output ("unified_line_run: line={0} lean={1} diag={2} dump={3} target_vblank={4} exe={5}" -f $Line, $Lean.IsPresent, $Diag.IsPresent, $DumpDir, $TargetVblank, (Join-Path $BuildDir "ps2xRuntime/ps2EntryRunner.exe"))
+$exePath = Join-Path $BuildDir "ps2xRuntime/ps2EntryRunner.exe"
+$elfPath = "scratch/extracted/SLPM_666.60"
+$optIns = @()
+if ($Diag) { $optIns += "Diag" }
+if ($ReadbackDiag) { $optIns += "ReadbackDiag" }
+if ($R010Diag) { $optIns += "R010Diag" }
+if ($WatchStackDiag) { $optIns += "WatchStackDiag" }
+if ($SemaDiag) { $optIns += "SemaDiag" }
+if ($AggressiveLogs) { $optIns += "AggressiveLogs" }
+if ($DiagStop) { $optIns += "DiagStop" }
+if ($MinimalPresent) { $optIns += "MinimalPresent" }
+if ($JumpinDiscover) { $optIns += "JumpinDiscover" }
+if ($MainPriorityDiag) { $optIns += "MainPriorityDiag" }
+if ($MainSemaDiag) { $optIns += "MainSemaDiag" }
+if ($Interactive) { $optIns += "Interactive" }
+$header = "unified_line_run: line={0} run={1} dump={2} target_vblank={3} cache={4} log={5} optins=[{6}] exe={7}" -f `
+    $Line, $RunName, $DumpDir, $(if ($Interactive) { "(none)" } else { $TargetVblank }), $CacheDir, `
+    $(if ($LogFile) { $LogFile } else { "(stdout)" }), ($optIns -join ","), $exePath
 
 if ($DryRun) {
+    Write-Output $header
     Write-Output "dry-run: run not executed"
     exit 0
 }
 
-& (Join-Path $BuildDir "ps2xRuntime/ps2EntryRunner.exe") "scratch/extracted/SLPM_666.60"
-exit $LASTEXITCODE
+if ($LogFile) {
+    # Redirect this script's stdout and the runner's stdout/stderr to the file (overwrite:
+    # fresh log per run) so parallel runs never mix. Console gets a pointer line.
+    Set-Content -Path $LogFile -Value $header -Encoding utf8
+    & $exePath $elfPath >> $LogFile 2>&1
+    $code = $LASTEXITCODE
+    Write-Output "log -> $LogFile"
+}
+else {
+    Write-Output $header
+    & $exePath $elfPath
+    $code = $LASTEXITCODE
+}
+exit $code
