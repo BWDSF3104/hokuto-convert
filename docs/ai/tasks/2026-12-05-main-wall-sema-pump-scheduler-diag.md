@@ -386,6 +386,17 @@ r070/r071 証拠（scheduler.txt／gp_watch／tick_ring／stack）との照合:
 - **r072 検証（05:0x）**: stall@326826。scheduler signature は r071 と同一の**全待ち変異**（running=0・ready=none・thread1 status=5・thread2→sema4・thread3→sema9・thread4→sema14）。＝ **(B) 的全待ち変異の再確認**（主改修の妥当性を裏付け）；starve 変異（A）は再発せず。設計前提と矛盾なし。stall 点は可変（324642→326826）だが signature 一定。
 - **前提矛盾の発見（05:1x）**: r071/r072 の全待ち変異の正本は **main thread1 が missing-target `pc=0x1fb090`（未登録）→ makeDormant（status=5）→ main 死亡 → consumer（thread2/3/4）が main が signal する sema で永久待ち**。stall 前に graceful missing（0x1e1f00〜f20・vblank ~306411-416）。＝ **R004 jump-in 欠落 wall（main-wall）** であり scheduler preemption／DMA deadline 問題ではない。**(B)/(A) 設計は main thread の dormant 化をfixせず・前提矛盾→要修正**。訂正修正案＝ jump-in 単点登録 `0x1fb090`（または main missing-target 処理）。(B)/(A) 実装は保留・方向待ち。
 
+## 厳格な解析規則（2026-12-07 05:19・ユーザー指示）
+
+1. **root cause を先に特定し、修正案はその後に**: stall の表面症状（スレッド待ち状態）だけで修正案を出さない。「なぜそのスレッドがその状態なのか」を掘り root cause 特定後に修正案。
+2. **全スレッドの状態を確認**: stall 解析は scheduler.txt の全 thread の status／pc／ra／wait を確認。status=5（Dormant）＝**死亡**（スケジューリング問題ではない）；Dormant があれば何が殺したか（missing-target か）を先に特定。status=0（Running）spin はその spin pc が何を待つか確認。
+3. **missing-target を必ず確認**: main thread が missing-target に当たり dormant になった場合それは **R004 jump-in 欠落 wall**（scheduler／semaphore 問題ではない）。missing-target があれば **jump-in 単点登録を修正案の第一候補**。
+4. **前提を証拠で検証**: 修正案の前提（preemption 失敗／wakeup 消失／interrupt 未配送等）が成り立つために必要な証拠を明示し証拠と照合。矛盾する証拠があればその修正案を出さない。
+5. **反証を試みる**: 仮説を否定する証拠を積極的に探索。反証が見つかったら仮説を捨て root cause を再特定。
+6. **不確かさを明言**: root cause 未特定なら「不確か」と明言し修正案を出さない。証拠を集める run／解析を先に行う。
+
+**適用**: 以降のすべての stall／deadlock 解析に適用。**(B)/(A) 再評価＝反証により保留維持**: (A)「preemption 失敗」は「running alive＋高 prio ready 存在」を要するが thread1 は **Dormant（死亡）** で反証；(B)「interrupt 未配送／wakeup 消失」も正本が missing-target→dormant（jump-in wall）であるため反証。**jump-in 0x1fb090 単点サイクルは規則3に適合（missing-target 存在→jump-in 登録第一候補）のため継続**。以降の解析報告は root cause 特定過程（thread 状態／missing-target／前提検証／反証）を明示する。
+
 ## Verification
 
 - r032 案A/案B build+run（2026-12-05・経過 6分14秒）: `background_build.ps1 start main_wall_diag_1`（内部 = `tools/analysis/r004/main_wall_diag_build_run.ps1` → ninja 増分ビルド exit 0 → `PS2X_WALL_DIAG=1` → `tools/analysis/r004/main_run_capture_fullenv.ps1 -DumpDir scratch/r032_wall_diag`）→ exit:0・exe 17:37:56 更新（56,801,792 bytes）・dump 10 ファイル @17:43:50・ログ末尾 `[run] exiting loop`（完了判定は終了コード＋ログ末尾＋成果物日時で確認）。
