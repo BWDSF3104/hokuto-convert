@@ -1,0 +1,4676 @@
+#include "ps2_runtime.h"
+#include "ps2_log.h"
+#include "ps2_stubs.h"
+#include "ps2_syscalls.h"
+#include "game_overrides.h"
+#include "ps2_runtime_macros.h"
+#include "runtime/gs/gs_frontend.h"
+#include "runtime/gs/gs_cpu_backend.h"
+#include "runtime/gs/gs_pcsx2_gs.h"
+#include "runtime/ee_scheduler.h"
+#include "ThreadNaming.h"
+#include "Kernel/Stubs/Audio.h"
+#include "Kernel/Stubs/GS.h"
+#include "Kernel/Stubs/MPEG.h"
+#include "ps2_host_backend.h"
+#include "ps2_iop_host.h"
+#include "ps2_audio_stream.h"
+#include "ps2x/iop/iop_subsystem.h"
+
+#include <iostream>
+#include <stdexcept>
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cstring>
+#include <limits>
+#include <memory>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <thread>
+#include <unordered_map>
+#include <sstream>
+#include <filesystem>
+#include <fstream>
+#include <system_error>
+#include <vector>
+
+namespace ps2_stubs
+{
+    void resetSifState();
+}
+
+#define ELF_MAGIC 0x464C457F // "\x7FELF" in little endian
+#define ET_EXEC 2            // Executable file
+#define EM_MIPS 8            // MIPS architecture
+#define PT_LOAD 1            // Loadable segment
+
+static constexpr int FB_WIDTH = 640;
+static constexpr int FB_HEIGHT = 512;
+static constexpr int DEFAULT_DISPLAY_HEIGHT = 448;
+static constexpr uint32_t DEFAULT_FB_SIZE = FB_WIDTH * FB_HEIGHT * 4;
+static constexpr uint32_t DEFAULT_FB_ADDR = (PS2_RAM_SIZE - DEFAULT_FB_SIZE - 0x10000u);
+#if defined(PLATFORM_VITA)
+static constexpr int HOST_WINDOW_WIDTH = 960;
+static constexpr int HOST_WINDOW_HEIGHT = 544;
+#else
+static constexpr int HOST_WINDOW_WIDTH = FB_WIDTH;
+static constexpr int HOST_WINDOW_HEIGHT = DEFAULT_DISPLAY_HEIGHT;
+#endif
+struct ElfHeader
+{
+    uint32_t magic;
+    uint8_t elf_class;
+    uint8_t endianness;
+    uint8_t version;
+    uint8_t os_abi;
+    uint8_t abi_version;
+    uint8_t padding[7];
+    uint16_t type;
+    uint16_t machine;
+    uint32_t version2;
+    uint32_t entry;
+    uint32_t phoff;
+    uint32_t shoff;
+    uint32_t flags;
+    uint16_t ehsize;
+    uint16_t phentsize;
+    uint16_t phnum;
+    uint16_t shentsize;
+    uint16_t shnum;
+    uint16_t shstrndx;
+};
+
+struct ProgramHeader
+{
+    uint32_t type;
+    uint32_t offset;
+    uint32_t vaddr;
+    uint32_t paddr;
+    uint32_t filesz;
+    uint32_t memsz;
+    uint32_t flags;
+    uint32_t align;
+};
+
+namespace
+{
+    constexpr uint32_t kGuestHeapDefaultBase = 0x00100000u;
+    constexpr uint32_t kGuestHeapDefaultAlignment = 16u;
+    constexpr uint32_t kGuestHeapSafetyPad = 0x1000u;
+    constexpr uint32_t kGuestHeapHardLimit = 0x02000000u;
+    constexpr uint32_t kAsyncCallbackStackFloorLimit = 0x01F00000u;
+
+    class GSDisplayImageTeeBackend final : public GSRasterBackend
+    {
+    public:
+        explicit GSDisplayImageTeeBackend(std::unique_ptr<GSRasterBackend> authority, uint64_t teeLimitBytes)
+            : m_authority(std::move(authority)),
+              m_teeLimitBytes(teeLimitBytes != 0u ? teeLimitBytes : std::numeric_limits<uint64_t>::max())
+        {
+        }
+
+        void Initialize(uint8_t *vram, uint32_t vramSize) override
+        {
+            if (m_authority)
+                m_authority->Initialize(vram, vramSize);
+            m_teeVram.assign(vramSize, 0u);
+        }
+
+        void Reset() override
+        {
+            if (m_authority)
+                m_authority->Reset();
+            std::fill(m_teeVram.begin(), m_teeVram.end(), 0u);
+            m_teeWritePos = 0u;
+        }
+
+        void Submit(const GSPrimitiveBatch &batch) override
+        {
+            if (m_authority)
+                m_authority->Submit(batch);
+        }
+
+        void LoadClut(const GSTex0Reg &tex0, const GSTexClutReg &texclut) override
+        {
+            if (m_authority)
+                m_authority->LoadClut(tex0, texclut);
+        }
+
+        void BeginTransfer(const GSTransferCommand &command) override
+        {
+            if (m_authority)
+                m_authority->BeginTransfer(command);
+        }
+
+        void UploadImage(const uint8_t *data, uint32_t sizeBytes) override
+        {
+            if (m_authority)
+                m_authority->UploadImage(data, sizeBytes);
+
+            if (!data || sizeBytes == 0u || m_teeVram.empty())
+                return;
+
+            const uint64_t consumedBefore = m_teeConsumedBytes.load(std::memory_order_relaxed);
+            uint64_t allowed = sizeBytes;
+            if (consumedBefore + allowed > m_teeLimitBytes)
+                allowed = consumedBefore < m_teeLimitBytes ? m_teeLimitBytes - consumedBefore : 0u;
+            if (allowed != sizeBytes)
+                m_teeLimitedPackets.fetch_add(1u, std::memory_order_relaxed);
+            if (allowed == 0u)
+            {
+                m_teeSkippedBytes.fetch_add(sizeBytes, std::memory_order_relaxed);
+                return;
+            }
+
+            const size_t teeSize = m_teeVram.size();
+            size_t dst = m_teeWritePos % teeSize;
+            const size_t first = std::min<size_t>(allowed, teeSize - dst);
+            std::memcpy(m_teeVram.data() + dst, data, first);
+            const size_t second = static_cast<size_t>(allowed) - first;
+            if (second > 0u)
+                std::memcpy(m_teeVram.data(), data + first, second);
+            m_teeWritePos = (dst + static_cast<size_t>(allowed)) % teeSize;
+            m_teeConsumedBytes.fetch_add(allowed, std::memory_order_relaxed);
+            m_teeConsumedPackets.fetch_add(1u, std::memory_order_relaxed);
+            maybeLogSummary();
+        }
+
+        void Flush() override
+        {
+            if (m_authority)
+                m_authority->Flush();
+        }
+
+        void TextureFlush() override
+        {
+            if (m_authority)
+                m_authority->TextureFlush();
+        }
+
+        void Sync(GSSyncReason reason) override
+        {
+            if (m_authority)
+                m_authority->Sync(reason);
+            maybeLogSummary();
+        }
+
+        PresentationFrame Present(const GSPresentationRequest &request) override
+        {
+            return m_authority ? m_authority->Present(request) : PresentationFrame{};
+        }
+
+        bool ClearFramebuffer(const GSContext &context, uint32_t rgba) override
+        {
+            return m_authority ? m_authority->ClearFramebuffer(context, rgba) : false;
+        }
+
+        uint32_t ConsumeLocalToHostBytes(uint8_t *dst, uint32_t maxBytes) override
+        {
+            return m_authority ? m_authority->ConsumeLocalToHostBytes(dst, maxBytes) : 0u;
+        }
+
+        uint32_t ReadVram(uint32_t psm, uint32_t base, uint32_t bw, uint32_t x, uint32_t y) const override
+        {
+            return m_authority ? m_authority->ReadVram(psm, base, bw, x, y) : 0u;
+        }
+
+        void WriteVram(uint32_t psm, uint32_t base, uint32_t bw, uint32_t x, uint32_t y, uint32_t value) override
+        {
+            if (m_authority)
+                m_authority->WriteVram(psm, base, bw, x, y, value);
+        }
+
+        void SnapshotVram(std::vector<uint8_t> &out) const override
+        {
+            if (m_authority)
+                m_authority->SnapshotVram(out);
+        }
+
+        GSTransferSnapshot GetTransferSnapshot() const override
+        {
+            return m_authority ? m_authority->GetTransferSnapshot() : GSTransferSnapshot{};
+        }
+
+    private:
+        void maybeLogSummary()
+        {
+            const uint64_t packets = m_teeConsumedPackets.load(std::memory_order_relaxed);
+            const uint64_t consumed = m_teeConsumedBytes.load(std::memory_order_relaxed);
+            if (packets == 0u)
+                return;
+            if ((packets % 4096u) != 0u && consumed - m_lastLoggedConsumedBytes < (1ull << 27ull))
+                return;
+            if (packets == m_lastLoggedPackets && consumed == m_lastLoggedConsumedBytes)
+                return;
+            m_lastLoggedPackets = packets;
+            m_lastLoggedConsumedBytes = consumed;
+            std::printf("[gpu-display-tee-summary] consumedBytes=%llu consumedPackets=%llu limitedPackets=%llu skippedBytes=%llu limit=%llu\n",
+                        static_cast<unsigned long long>(consumed),
+                        static_cast<unsigned long long>(packets),
+                        static_cast<unsigned long long>(m_teeLimitedPackets.load(std::memory_order_relaxed)),
+                        static_cast<unsigned long long>(m_teeSkippedBytes.load(std::memory_order_relaxed)),
+                        static_cast<unsigned long long>(m_teeLimitBytes));
+        }
+
+        std::unique_ptr<GSRasterBackend> m_authority;
+        std::vector<uint8_t> m_teeVram;
+        uint64_t m_teeLimitBytes = 0u;
+        uint64_t m_teeWritePos = 0u;
+        std::atomic<uint64_t> m_teeConsumedBytes{0u};
+        std::atomic<uint64_t> m_teeConsumedPackets{0u};
+        std::atomic<uint64_t> m_teeLimitedPackets{0u};
+        std::atomic<uint64_t> m_teeSkippedBytes{0u};
+        uint64_t m_lastLoggedPackets = 0u;
+        uint64_t m_lastLoggedConsumedBytes = 0u;
+    };
+
+    bool tryInitializePcsx2GsBackend(void *hwnd)
+    {
+        const char *backend = std::getenv("PS2X_GS_BACKEND");
+        if (!backend || (std::strcmp(backend, "pcsx2") != 0 && std::strcmp(backend, "gpu") != 0))
+            return false;
+
+        const char *authoritative = std::getenv("PS2X_GS_AUTHORITATIVE");
+        if (authoritative && authoritative[0] == '0')
+            return false;
+
+        pcsx2gs::InitParams params;
+        params.hwnd = hwnd;
+        params.width = static_cast<uint32_t>(FB_WIDTH);
+        params.height = static_cast<uint32_t>(DEFAULT_DISPLAY_HEIGHT);
+
+        const char *dllPath = std::getenv("PS2X_PCSX2GS_DLL");
+        if (dllPath && dllPath[0])
+            params.dllPath = dllPath;
+
+        const char *resources = std::getenv("PS2X_PCSX2GS_RESOURCES");
+        if (resources && resources[0])
+            params.resources = resources;
+
+        const char *cache = std::getenv("PS2X_PCSX2GS_CACHE");
+        if (cache && cache[0])
+            params.cache = cache;
+        else
+            params.cache = "scratch/pcsx2gs_cache";
+
+        const char *scale = std::getenv("PS2X_PCSX2GS_SCALE");
+        if (scale && scale[0])
+            params.scale = std::strtof(scale, nullptr);
+
+        const char *vsync = std::getenv("PS2X_PCSX2GS_VSYNC");
+        if (vsync && vsync[0])
+            params.vsync = static_cast<uint32_t>(std::strtoul(vsync, nullptr, 10));
+
+        const char *stretch = std::getenv("PS2X_PCSX2GS_STRETCH");
+        if (stretch && stretch[0])
+            params.stretch = static_cast<uint32_t>(std::strtoul(stretch, nullptr, 10));
+
+        const char *options = std::getenv("PS2X_PCSX2GS_OPTIONS");
+        if (options && options[0])
+            params.options = options;
+
+        if (!pcsx2gs::configure(params))
+            return false;
+        return pcsx2gs::initializeConfigured();
+    }
+
+    constexpr uint32_t COP0_CAUSE_EXCCODE_MASK = 0x0000007Cu;
+    constexpr uint32_t COP0_CAUSE_BD = 0x80000000u;
+    constexpr uint32_t COP0_STATUS_EXL = 0x00000002u;
+    constexpr uint32_t COP0_STATUS_BEV = 0x00400000u;
+    constexpr uint32_t EXCEPTION_VECTOR_GENERAL = 0x80000080u;
+    constexpr uint32_t EXCEPTION_VECTOR_TLB_REFILL = 0x80000000u;
+    constexpr uint32_t EXCEPTION_VECTOR_BOOT = 0xBFC00200u;
+
+    struct DispatchHistory
+    {
+        std::array<uint32_t, 64> pcs{};
+        uint32_t next = 0u;
+        bool wrapped = false;
+    };
+
+    thread_local DispatchHistory g_dispatchHistory;
+
+    bool computeFileCrc32(const std::string &path, uint32_t &crcOut)
+    {
+        std::ifstream file(path, std::ios::binary);
+        if (!file.is_open())
+        {
+            return false;
+        }
+
+        static const std::array<uint32_t, 256> table = []
+        {
+            std::array<uint32_t, 256> values{};
+            for (uint32_t i = 0; i < values.size(); ++i)
+            {
+                uint32_t value = i;
+                for (uint32_t bit = 0; bit < 8; ++bit)
+                {
+                    value = (value & 1u) ? (0xEDB88320u ^ (value >> 1u)) : (value >> 1u);
+                }
+                values[i] = value;
+            }
+            return values;
+        }();
+
+        uint32_t crc = 0xFFFFFFFFu;
+        std::array<uint8_t, 16 * 1024> buffer{};
+        while (file.good())
+        {
+            file.read(reinterpret_cast<char *>(buffer.data()), static_cast<std::streamsize>(buffer.size()));
+            const std::streamsize count = file.gcount();
+            for (std::streamsize i = 0; i < count; ++i)
+            {
+                crc = table[(crc ^ buffer[static_cast<size_t>(i)]) & 0xFFu] ^ (crc >> 8u);
+            }
+        }
+        if (file.bad())
+        {
+            return false;
+        }
+        crcOut = ~crc;
+        return true;
+    }
+
+    void pushDispatchPc(uint32_t pc)
+    {
+        DispatchHistory &h = g_dispatchHistory;
+        h.pcs[h.next] = pc;
+        h.next = (h.next + 1u) % static_cast<uint32_t>(h.pcs.size());
+        if (h.next == 0u)
+        {
+            h.wrapped = true;
+        }
+    }
+
+    std::string formatDispatchHistory()
+    {
+        const DispatchHistory &h = g_dispatchHistory;
+        const uint32_t count = h.wrapped ? static_cast<uint32_t>(h.pcs.size()) : h.next;
+        if (count == 0u)
+        {
+            return "(empty)";
+        }
+
+        std::ostringstream oss;
+        bool first = true;
+        for (uint32_t i = 0u; i < count; ++i)
+        {
+            const uint32_t idx = (h.next + h.pcs.size() - count + i) % static_cast<uint32_t>(h.pcs.size());
+            if (!first)
+            {
+                oss << " -> ";
+            }
+            first = false;
+            oss << "0x" << std::hex << h.pcs[idx];
+        }
+        return oss.str();
+    }
+
+    uint32_t selectExceptionVector(const R5900Context *ctx, bool tlbRefill)
+    {
+        if (ctx->cop0_status & COP0_STATUS_BEV)
+        {
+            return EXCEPTION_VECTOR_BOOT;
+        }
+        return tlbRefill ? EXCEPTION_VECTOR_TLB_REFILL : EXCEPTION_VECTOR_GENERAL;
+    }
+
+    void seedVu0IdleSuccess(R5900Context *ctx)
+    {
+        if (!ctx)
+        {
+            return;
+        }
+
+        ctx->vu0_clip_flags = 0;
+        ctx->vu0_clip_flags2 = 0;
+        ctx->vu0_mac_flags = 0;
+        ctx->vu0_status = 0;
+        ctx->vu0_q = 1.0f;
+        ctx->vu0_r = _mm_castsi128_ps(_mm_set1_epi32(0x3F800000));
+        ctx->vu0_vpu_stat = 0;
+        ctx->vu0_vpu_stat2 = 0;
+    }
+
+    void copyVu0ContextToState(const R5900Context *ctx, VU1State &state)
+    {
+        std::memset(&state, 0, sizeof(state));
+
+        for (uint32_t i = 0; i < 32u; ++i)
+        {
+            _mm_storeu_ps(state.vf[i], ctx->vu0_vf[i]);
+        }
+        for (uint32_t i = 0; i < 16u; ++i)
+        {
+            state.vi[i] = static_cast<int16_t>(ctx->vi[i]);
+        }
+
+        _mm_storeu_ps(state.acc, ctx->vu0_acc);
+        state.q = ctx->vu0_q;
+        state.p = ctx->vu0_p;
+        state.i = ctx->vu0_i;
+        alignas(16) uint32_t rWords[4]{};
+        _mm_storeu_si128(reinterpret_cast<__m128i *>(rWords), _mm_castps_si128(ctx->vu0_r));
+        state.r = 0x3F800000u | (rWords[0] & 0x007FFFFFu);
+        state.pc = ctx->vu0_pc;
+        state.mac = ctx->vu0_mac_flags;
+        state.clip = ctx->vu0_clip_flags;
+        state.status = ctx->vu0_status;
+        state.itop = ctx->vu0_itop;
+        state.dBitEnabled = (ctx->vu0_fbrst & (1u << 2)) != 0u;
+        state.tBitEnabled = (ctx->vu0_fbrst & (1u << 3)) != 0u;
+
+        state.vf[0][0] = 0.0f;
+        state.vf[0][1] = 0.0f;
+        state.vf[0][2] = 0.0f;
+        state.vf[0][3] = 1.0f;
+        state.vi[0] = 0;
+    }
+
+    void copyVu0StateToContext(const VU1State &state, R5900Context *ctx)
+    {
+        for (uint32_t i = 0; i < 32u; ++i)
+        {
+            ctx->vu0_vf[i] = _mm_loadu_ps(state.vf[i]);
+        }
+        for (uint32_t i = 0; i < 16u; ++i)
+        {
+            ctx->vi[i] = static_cast<uint16_t>(state.vi[i]);
+        }
+
+        ctx->vu0_acc = _mm_loadu_ps(state.acc);
+        ctx->vu0_q = state.q;
+        ctx->vu0_p = state.p;
+        ctx->vu0_i = state.i;
+        ctx->vu0_r = _mm_castsi128_ps(_mm_set1_epi32(static_cast<int32_t>(state.r)));
+        ctx->vu0_mac_flags = state.mac;
+        ctx->vu0_clip_flags = state.clip;
+        ctx->vu0_clip_flags2 = state.clip;
+        ctx->vu0_status = static_cast<uint16_t>(state.status);
+        ctx->vu0_itop = state.itop;
+        ctx->vu0_pc = state.pc;
+        ctx->vu0_tpc = state.pc;
+        ctx->vu0_vpu_stat = (ctx->vu0_vpu_stat & 0xFF00u) | (state.stoppedByD ? (1u << 1) : 0u) | (state.stoppedByT ? (1u << 2) : 0u);
+        ctx->vu0_vpu_stat2 = 0;
+
+        ctx->vu0_vf[0] = _mm_set_ps(1.0f, 0.0f, 0.0f, 0.0f);
+        ctx->vi[0] = 0;
+    }
+
+    void raiseCop0Exception(R5900Context *ctx, uint32_t exceptionCode, bool tlbRefill = false)
+    {
+        if (ctx->in_delay_slot)
+        {
+            ctx->cop0_epc = ctx->branch_pc;
+            ctx->cop0_cause = (ctx->cop0_cause & ~COP0_CAUSE_EXCCODE_MASK) |
+                              ((exceptionCode << 2) & COP0_CAUSE_EXCCODE_MASK) |
+                              COP0_CAUSE_BD;
+        }
+        else
+        {
+            ctx->cop0_epc = ctx->pc;
+            ctx->cop0_cause = (ctx->cop0_cause & ~(COP0_CAUSE_EXCCODE_MASK | COP0_CAUSE_BD)) |
+                              ((exceptionCode << 2) & COP0_CAUSE_EXCCODE_MASK);
+        }
+
+        ctx->cop0_status |= COP0_STATUS_EXL;
+        ctx->pc = selectExceptionVector(ctx, tlbRefill);
+        ctx->in_delay_slot = false;
+    }
+
+    std::filesystem::path normalizeAbsolutePath(const std::filesystem::path &path)
+    {
+        if (path.empty())
+        {
+            return {};
+        }
+
+#if defined(PLATFORM_VITA)
+        const std::string generic = path.generic_string();
+        const std::size_t colon = generic.find(':');
+        if (colon != std::string::npos && colon != 0u)
+        {
+            const std::size_t slash = generic.find_first_of("/\\");
+            if (slash == std::string::npos || colon < slash)
+            {
+                return path.lexically_normal();
+            }
+        }
+#endif
+
+        std::error_code ec;
+        const std::filesystem::path absolute = std::filesystem::absolute(path, ec);
+        if (ec)
+        {
+            return path.lexically_normal();
+        }
+        return absolute.lexically_normal();
+    }
+
+    PS2Runtime::IoPaths &runtimeIoPaths()
+    {
+        static PS2Runtime::IoPaths paths = []()
+        {
+            PS2Runtime::IoPaths defaults;
+            std::error_code ec;
+            const std::filesystem::path cwd = std::filesystem::current_path(ec);
+            defaults.elfDirectory = ec ? std::filesystem::path(".") : cwd.lexically_normal();
+            defaults.hostRoot = defaults.elfDirectory;
+            defaults.cdRoot = defaults.elfDirectory;
+            defaults.mcRoot = defaults.elfDirectory / "mc0";
+            return defaults;
+        }();
+
+        return paths;
+    }
+
+    std::string readGuestPrintableString(const uint8_t *rdram, uint32_t addr, size_t maxLen)
+    {
+        std::string out;
+        if (!rdram || maxLen == 0)
+        {
+            return out;
+        }
+
+        out.reserve(std::min<size_t>(maxLen, 64));
+        for (size_t i = 0; i < maxLen; ++i)
+        {
+            const char ch = static_cast<char>(rdram[(addr + static_cast<uint32_t>(i)) & PS2_RAM_MASK]);
+            if (ch == '\0')
+            {
+                break;
+            }
+            if (ch >= 0x20 && ch < 0x7F)
+            {
+                out.push_back(ch);
+            }
+            else
+            {
+                out.push_back('.');
+            }
+        }
+        return out;
+    }
+}
+
+// R013 capture-device only: CPU buffer copy of the last frame presented to the host (always off in normal runs).
+static std::vector<uint8_t> s_r013LastFrame;
+static uint32_t s_r013LastFrameW = 0u;
+static uint32_t s_r013LastFrameH = 0u;
+static bool s_r013HasFrame = false;
+
+static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint32_t &outHeight)
+{
+    static uint64_t s_lastPresentationTick = std::numeric_limits<uint64_t>::max();
+    static bool s_hasLatchedInitialFrame = false;
+    static uint32_t s_lastDisplayFbp = std::numeric_limits<uint32_t>::max();
+    static uint32_t s_lastSourceFbp = std::numeric_limits<uint32_t>::max();
+    static bool s_lastPreferred = false;
+    static uint32_t s_lastWidth = 0u;
+    static uint32_t s_lastHeight = 0u;
+    static bool s_hasUploadedFrame = false;
+    static std::vector<uint8_t> s_scratch;
+    static std::vector<uint8_t> s_uploadBuffer(DEFAULT_FB_SIZE, 0u);
+
+    const uint64_t currentTick = rt->eeScheduler().currentVSyncTick();
+    const bool needsLatch = !s_hasLatchedInitialFrame || currentTick != s_lastPresentationTick;
+    // R013 fast-forward (ported from review side): PS2X_R013_MINIMAL_PRESENT=1 skips the host-side frame copy/upload (presentation only; the GS pipeline itself keeps running).
+    static const bool s_r013MinimalPresent = std::getenv("PS2X_R013_MINIMAL_PRESENT") != nullptr;
+    if (s_r013MinimalPresent)
+    {
+        outWidth = FB_WIDTH;
+        outHeight = DEFAULT_DISPLAY_HEIGHT;
+        return;
+    }
+    if (needsLatch)
+    {
+        rt->gs().latchHostPresentationFrame();
+        s_lastPresentationTick = currentTick;
+        s_hasLatchedInitialFrame = true;
+    }
+    else if (s_hasUploadedFrame)
+    {
+        outWidth = (s_lastWidth != 0u) ? s_lastWidth : FB_WIDTH;
+        outHeight = (s_lastHeight != 0u) ? s_lastHeight : DEFAULT_DISPLAY_HEIGHT;
+        return;
+    }
+
+    s_scratch.clear();
+    uint32_t width = 0u;
+    uint32_t height = 0u;
+    uint32_t displayFbp = 0u;
+    uint32_t sourceFbp = 0u;
+    bool usedPreferredDisplaySource = false;
+    if (!rt->gs().copyLatchedHostPresentationFrame(s_scratch,
+                                                   width,
+                                                   height,
+                                                   &displayFbp,
+                                                   &sourceFbp,
+                                                   &usedPreferredDisplaySource))
+    {
+        Image blank = GenImageColor(FB_WIDTH, FB_HEIGHT, MAGENTA);
+        UpdateTexture(tex, blank.data);
+        UnloadImage(blank);
+        outWidth = FB_WIDTH;
+        outHeight = DEFAULT_DISPLAY_HEIGHT;
+        s_lastWidth = outWidth;
+        s_lastHeight = outHeight;
+        s_hasUploadedFrame = true;
+        return;
+    }
+
+    PS2_IF_AGRESSIVE_LOGS({
+        static uint32_t s_uploadDebugCount = 0u;
+        if (s_uploadDebugCount < 128u ||
+            displayFbp != s_lastDisplayFbp ||
+            sourceFbp != s_lastSourceFbp ||
+            usedPreferredDisplaySource != s_lastPreferred ||
+            width != s_lastWidth ||
+            height != s_lastHeight)
+        {
+            std::cout << "[frame:upload] idx=" << s_uploadDebugCount
+                      << " tick=" << currentTick
+                      << " displayFbp=" << displayFbp
+                      << " sourceFbp=" << sourceFbp
+                      << " size=" << width << "x" << height
+                      << " preferred=" << static_cast<uint32_t>(usedPreferredDisplaySource ? 1u : 0u)
+                      << std::endl;
+        }
+        ++s_uploadDebugCount;
+    });
+    s_lastDisplayFbp = displayFbp;
+    s_lastSourceFbp = sourceFbp;
+    s_lastPreferred = usedPreferredDisplaySource;
+    s_lastWidth = width;
+    s_lastHeight = height;
+
+    std::fill(s_uploadBuffer.begin(), s_uploadBuffer.end(), 0u);
+    if (!s_scratch.empty() && width != 0u && height != 0u)
+    {
+        const uint32_t copyWidth = std::min<uint32_t>(width, FB_WIDTH);
+        const uint32_t copyHeight = std::min<uint32_t>(height, FB_HEIGHT);
+        const size_t srcRowBytes = static_cast<size_t>(width) * 4u;
+        const size_t dstRowBytes = static_cast<size_t>(FB_WIDTH) * 4u;
+        const size_t copyRowBytes = static_cast<size_t>(copyWidth) * 4u;
+        for (uint32_t y = 0; y < copyHeight; ++y)
+        {
+            const size_t srcOffset = static_cast<size_t>(y) * srcRowBytes;
+            const size_t dstOffset = static_cast<size_t>(y) * dstRowBytes;
+            if (srcOffset + copyRowBytes > s_scratch.size() ||
+                dstOffset + copyRowBytes > s_uploadBuffer.size())
+            {
+                break;
+            }
+            std::memcpy(s_uploadBuffer.data() + dstOffset, s_scratch.data() + srcOffset, copyRowBytes);
+        }
+    }
+
+    UpdateTexture(tex, s_uploadBuffer.data());
+    static const bool s_r013FrameSnap =
+        std::getenv("PS2X_R013_STALL_DUMP") != nullptr || std::getenv("PS2X_R013_TARGET_VBLANK") != nullptr;
+    if (s_r013FrameSnap)
+    {
+        s_r013LastFrame = s_uploadBuffer;
+        s_r013LastFrameW = FB_WIDTH;
+        s_r013LastFrameH = FB_HEIGHT;
+        s_r013HasFrame = true;
+    }
+    outWidth = width;
+    outHeight = height;
+    s_hasUploadedFrame = true;
+}
+
+PS2Runtime::PS2Runtime()
+{
+    m_iopHost = std::make_unique<PS2IopHostAdapter>(*this);
+    m_iopSubsystem = std::make_unique<ps2x::iop::IopSubsystem>(*m_iopHost);
+
+    m_eeScheduler = std::make_unique<EeScheduler>(*this);
+
+    // Assign rather than memset: R5900Context's constructor zeroes itself and
+    // then applies the COP0 reset values, which a memset here would discard.
+    m_cpuContext = R5900Context{};
+
+    // R0 is always zero in MIPS
+    m_cpuContext.r[0] = _mm_set1_epi32(0);
+    m_cpuContext.vu0_vf[0] = _mm_set_ps(1.0f, 0.0f, 0.0f, 0.0f);
+    m_cpuContext.vu0_q = 1.0f;
+    m_cpuContext.vu0_r = _mm_castsi128_ps(_mm_set1_epi32(0x3F800000));
+
+    // Stack pointer (SP) and global pointer (GP) will be set by the loaded ELF
+
+    m_loadedModules.clear();
+    m_guestHeapBlocks.clear();
+    m_guestHeapBase = kGuestHeapDefaultBase;
+    m_guestHeapEnd = kGuestHeapDefaultBase;
+    m_guestHeapLimit = std::min(kGuestHeapHardLimit, PS2_RAM_SIZE);
+    m_guestHeapSuggestedBase = kGuestHeapDefaultBase;
+    m_guestHeapConfigured = false;
+    m_asyncCallbackStackFloor = std::min(kAsyncCallbackStackFloorLimit, PS2_RAM_SIZE);
+    m_asyncCallbackStackTop = PS2_RAM_SIZE;
+}
+
+void PS2Runtime::setDebugUiCallbacks(DebugUiCallback initCallback,
+                                     DebugUiCallback drawCallback,
+                                     DebugUiCallback shutdownCallback,
+                                     void *userData)
+{
+    if (m_debugUiInitialized && m_debugUiShutdownCallback)
+    {
+        m_debugUiShutdownCallback(*this, m_debugUiUserData);
+        m_debugUiInitialized = false;
+    }
+
+    m_debugUiInitCallback = initCallback;
+    m_debugUiDrawCallback = drawCallback;
+    m_debugUiShutdownCallback = shutdownCallback;
+    m_debugUiUserData = userData;
+}
+
+PS2Runtime::~PS2Runtime()
+{
+    try
+    {
+        requestStop();
+        m_iopSubsystem.reset();
+        m_iopHost.reset();
+#if defined(PLATFORM_VITA)
+        m_audioBackend.stopAll();
+        m_audioBackend.setAudioReady(false);
+#else
+        if (IsAudioDeviceReady())
+        {
+            CloseAudioDevice();
+            m_audioBackend.setAudioReady(false);
+        }
+#endif
+        if (m_debugUiInitialized && m_debugUiShutdownCallback)
+        {
+            m_debugUiShutdownCallback(*this, m_debugUiUserData);
+            m_debugUiInitialized = false;
+        }
+
+        if (IsWindowReady())
+        {
+            CloseWindow();
+        }
+
+        m_loadedModules.clear();
+    }
+    catch (const std::exception &e)
+    {
+        std::cerr << "[~PS2Runtime] cleanup exception: " << e.what() << std::endl;
+    }
+    catch (...)
+    {
+        std::cerr << "[~PS2Runtime] cleanup exception: unknown" << std::endl;
+    }
+}
+
+ps2x::iop::ModuleLoadResult PS2Runtime::loadIopModule(std::string_view path, const void *arguments, uint32_t argumentSize)
+{
+    auto scope = m_iopHost->enterCall(nullptr, m_memory.getRDRAM());
+    return m_iopSubsystem->loadModule(path, arguments, argumentSize);
+}
+
+ps2x::iop::ModuleLoadResult PS2Runtime::loadIopModuleBuffer(uint32_t guestAddress, const void *arguments, uint32_t argumentSize)
+{
+    auto scope = m_iopHost->enterCall(nullptr, m_memory.getRDRAM());
+    return m_iopSubsystem->loadModuleBuffer(guestAddress, arguments, argumentSize);
+}
+
+bool PS2Runtime::stopIopModule(int32_t moduleId, int32_t *result)
+{
+    auto scope = m_iopHost->enterCall(nullptr, m_memory.getRDRAM());
+    return m_iopSubsystem->stopModule(moduleId, result);
+}
+
+ps2x::iop::RpcAbi PS2Runtime::selectIopRpcAbi(const ps2x::iop::RpcAbiRequest &request) const
+{
+    return m_iopSubsystem->selectRpcAbi(request);
+}
+
+int32_t PS2Runtime::findIopModuleByAddress(uint32_t iopAddress) const noexcept
+{
+    return m_iopSubsystem->findModuleByAddress(iopAddress);
+}
+
+bool PS2Runtime::canBindIopRpc(uint32_t sid) const noexcept
+{
+    return m_iopSubsystem->canBindRpc(sid);
+}
+
+ps2x::iop::RpcResult PS2Runtime::handleIopRpc(uint8_t *rdram, R5900Context *ctx, ps2x::iop::RpcRequest request)
+{
+    auto scope = m_iopHost->enterCall(ctx, rdram);
+    request.callToken = scope.token();
+    return m_iopSubsystem->handleRpc(request);
+}
+
+void PS2Runtime::notifyIopSifTransfer(uint8_t *rdram, const ps2x::iop::SifTransfer &transfer)
+{
+    auto scope = m_iopHost->enterCall(nullptr, rdram);
+    m_iopSubsystem->onSifTransfer(transfer);
+}
+
+void PS2Runtime::advanceIopEeCycles(uint64_t eeCycles) noexcept
+{
+    m_iopSubsystem->runEeCycles(eeCycles);
+}
+
+void PS2Runtime::resetIop()
+{
+    m_iopSubsystem->reset();
+}
+
+ps2x::iop::DebugSnapshot PS2Runtime::iopDebugSnapshot() const
+{
+    return m_iopSubsystem->debugSnapshot();
+}
+
+uint32_t PS2Runtime::allocateIopMemory(uint32_t size, uint32_t alignment)
+{
+    return m_iopSubsystem ? m_iopSubsystem->allocateMemory(size, alignment) : 0u;
+}
+
+bool PS2Runtime::freeIopMemory(uint32_t address)
+{
+    return m_iopSubsystem && m_iopSubsystem->freeMemory(address);
+}
+
+bool PS2Runtime::readIopMemory(uint32_t address, void *destination, size_t size) const
+{
+    return m_iopSubsystem && m_iopSubsystem->readMemory(address, destination, size);
+}
+
+bool PS2Runtime::writeIopMemory(uint32_t address, const void *source, size_t size)
+{
+    return m_iopSubsystem && m_iopSubsystem->writeMemory(address, source, size);
+}
+
+bool PS2Runtime::zeroIopMemory(uint32_t address, size_t size)
+{
+    return m_iopSubsystem && m_iopSubsystem->zeroMemory(address, size);
+}
+
+bool PS2Runtime::isIopMemoryRange(uint32_t address, size_t size) const
+{
+    return m_iopSubsystem && m_iopSubsystem->isMemoryRange(address, size);
+}
+
+bool PS2Runtime::syncCoreSubsystems()
+{
+    uint8_t *const rdram = m_memory.getRDRAM();
+    uint8_t *const gsVram = m_memory.getGSVRAM();
+    if (!rdram || !gsVram)
+    {
+        return false;
+    }
+
+    if (m_boundRdram == rdram && m_boundGSVram == gsVram)
+    {
+        return true;
+    }
+
+    m_gs.init(gsVram, static_cast<uint32_t>(PS2_GS_VRAM_SIZE), &m_memory.gs());
+    m_gifArbiter.setProcessPacketFn([this](const uint8_t *data, uint32_t size)
+                                    { m_gs.processGIFPacket(data, size); });
+    m_memory.setGifArbiter(&m_gifArbiter);
+    m_memory.setVu1MscalCallback([this](uint32_t startPC, uint32_t top, uint32_t itop)
+                                 {
+                                     R5900Context *cpuContext = m_eeScheduler ? m_eeScheduler->currentContext() : nullptr;
+                                     if (!cpuContext)
+                                     {
+                                         cpuContext = &m_cpuContext;
+                                     }
+                                     m_vu1.state().dBitEnabled =
+                                         (cpuContext->vu0_fbrst & (1u << 10)) != 0u;
+                                     m_vu1.state().tBitEnabled =
+                                         (cpuContext->vu0_fbrst & (1u << 11)) != 0u;
+                                     m_vu1.execute(m_memory.getVU1Code(), PS2_VU1_CODE_SIZE,
+                                                   m_memory.getVU1Data(), PS2_VU1_DATA_SIZE,
+                                                   m_gs, &m_memory, startPC, top, itop, 65536);
+                                     cpuContext->vu0_vpu_stat =
+                                         (cpuContext->vu0_vpu_stat & ~0x0600u) |
+                                         (m_vu1.state().stoppedByD ? 0x0200u : 0u) |
+                                         (m_vu1.state().stoppedByT ? 0x0400u : 0u); });
+    m_memory.setVu1MscntCallback([this](uint32_t top, uint32_t itop)
+                                 {
+                                     R5900Context *cpuContext = m_eeScheduler ? m_eeScheduler->currentContext() : nullptr;
+                                     if (!cpuContext)
+                                     {
+                                         cpuContext = &m_cpuContext;
+                                     }
+                                     m_vu1.state().dBitEnabled =
+                                         (cpuContext->vu0_fbrst & (1u << 10)) != 0u;
+                                     m_vu1.state().tBitEnabled =
+                                         (cpuContext->vu0_fbrst & (1u << 11)) != 0u;
+                                     m_vu1.resume(m_memory.getVU1Code(), PS2_VU1_CODE_SIZE,
+                                                  m_memory.getVU1Data(), PS2_VU1_DATA_SIZE,
+                                                  m_gs, &m_memory, top, itop, 65536);
+                                     cpuContext->vu0_vpu_stat =
+                                         (cpuContext->vu0_vpu_stat & ~0x0600u) |
+                                         (m_vu1.state().stoppedByD ? 0x0200u : 0u) |
+                                         (m_vu1.state().stoppedByT ? 0x0400u : 0u); });
+    resetIop();
+    m_vu0.reset();
+    m_vu1.reset();
+
+    m_boundRdram = rdram;
+    m_boundGSVram = gsVram;
+    return true;
+}
+
+bool PS2Runtime::initialize(const char *title)
+{
+    try
+    {
+        if (!m_memory.initialize())
+        {
+            std::cerr << "Failed to initialize PS2 memory" << std::endl;
+            return false;
+        }
+
+        if (!syncCoreSubsystems())
+        {
+            std::cerr << "Failed to bind runtime core subsystems" << std::endl;
+            return false;
+        }
+#if defined(PLATFORM_VITA)
+        InitWindow(HOST_WINDOW_WIDTH, HOST_WINDOW_HEIGHT, title); // raylib vita does not support audio
+#else
+        SetConfigFlags(FLAG_WINDOW_RESIZABLE);
+        InitWindow(HOST_WINDOW_WIDTH, HOST_WINDOW_HEIGHT, title);
+        InitAudioDevice();
+        m_audioBackend.setAudioReady(IsAudioDeviceReady());
+#endif
+        int targetFps = 60;
+        if (const char *targetFpsEnv = std::getenv("PS2X_HOST_TARGET_FPS"))
+        {
+            targetFps = std::atoi(targetFpsEnv);
+        }
+        SetTargetFPS(targetFps);
+        if (m_debugUiInitCallback)
+        {
+            m_debugUiInitCallback(*this, m_debugUiUserData);
+            m_debugUiInitialized = true;
+        }
+
+        return true;
+    }
+    catch (const std::exception &e)
+    {
+        std::cerr << "Failed to initialize PS2 runtime: " << e.what() << std::endl;
+    }
+    catch (...)
+    {
+        std::cerr << "Failed to initialize PS2 runtime: unknown exception" << std::endl;
+    }
+
+    return false;
+}
+
+bool PS2Runtime::loadELF(const std::string &elfPath)
+{
+    configureIoPathsFromElf(elfPath);
+
+    std::ifstream file(elfPath, std::ios::binary);
+    if (!file)
+    {
+        std::cerr << "Failed to open ELF file: " << elfPath << std::endl;
+        return false;
+    }
+
+    file.seekg(0, std::ios::end);
+    const std::streamoff fileSize = file.tellg();
+    if (fileSize < static_cast<std::streamoff>(sizeof(ElfHeader)))
+    {
+        std::cerr << "ELF file is too small: " << elfPath << std::endl;
+        return false;
+    }
+    file.seekg(0, std::ios::beg);
+
+    ElfHeader header{};
+    if (!file.read(reinterpret_cast<char *>(&header), sizeof(header)))
+    {
+        std::cerr << "Failed to read ELF header from: " << elfPath << std::endl;
+        return false;
+    }
+
+    if (header.magic != ELF_MAGIC)
+    {
+        std::cerr << "Invalid ELF magic number" << std::endl;
+        return false;
+    }
+
+    if (header.elf_class != 1u || header.endianness != 1u)
+    {
+        std::cerr << "Unsupported ELF format (expected 32-bit little-endian)." << std::endl;
+        return false;
+    }
+
+    if (header.machine != EM_MIPS || header.type != ET_EXEC)
+    {
+        std::cerr << "Not a MIPS executable ELF file" << std::endl;
+        return false;
+    }
+
+    if (header.phnum != 0u && header.phentsize < sizeof(ProgramHeader))
+    {
+        std::cerr << "Unsupported ELF program-header entry size: " << header.phentsize << std::endl;
+        return false;
+    }
+
+    const uint64_t programHeaderTableEnd =
+        static_cast<uint64_t>(header.phoff) +
+        static_cast<uint64_t>(header.phnum) * static_cast<uint64_t>(header.phentsize);
+    if (programHeaderTableEnd > static_cast<uint64_t>(fileSize))
+    {
+        std::cerr << "ELF program-header table is out of range." << std::endl;
+        return false;
+    }
+
+    m_cpuContext.pc = header.entry;
+    m_debugPc.store(m_cpuContext.pc, std::memory_order_relaxed);
+
+    uint32_t maxLoadedRdramEnd = kGuestHeapDefaultBase;
+    uint32_t moduleBase = std::numeric_limits<uint32_t>::max();
+    uint32_t moduleEnd = 0u;
+    bool loadedAnySegment = false;
+
+    for (uint16_t i = 0; i < header.phnum; i++)
+    {
+        const uint64_t phOffset =
+            static_cast<uint64_t>(header.phoff) +
+            static_cast<uint64_t>(i) * static_cast<uint64_t>(header.phentsize);
+        if (phOffset + sizeof(ProgramHeader) > static_cast<uint64_t>(fileSize))
+        {
+            std::cerr << "ELF program header " << i << " is out of range." << std::endl;
+            return false;
+        }
+
+        ProgramHeader ph{};
+        file.seekg(static_cast<std::streamoff>(phOffset), std::ios::beg);
+        if (!file.read(reinterpret_cast<char *>(&ph), sizeof(ph)))
+        {
+            std::cerr << "Failed to read ELF program header " << i << std::endl;
+            return false;
+        }
+
+        if (ph.type != PT_LOAD || ph.memsz == 0u)
+        {
+            continue;
+        }
+
+        if (ph.filesz > ph.memsz)
+        {
+            std::cerr << "ELF segment " << i << " has filesz > memsz." << std::endl;
+            return false;
+        }
+
+        const uint64_t segmentFileEnd = static_cast<uint64_t>(ph.offset) + static_cast<uint64_t>(ph.filesz);
+        if (segmentFileEnd > static_cast<uint64_t>(fileSize))
+        {
+            std::cerr << "ELF segment " << i << " exceeds file bounds." << std::endl;
+            return false;
+        }
+
+        const bool scratch =
+            ph.vaddr >= PS2_SCRATCHPAD_BASE &&
+            ph.vaddr < (PS2_SCRATCHPAD_BASE + PS2_SCRATCHPAD_SIZE);
+
+        uint32_t physAddr = 0u;
+        try
+        {
+            physAddr = m_memory.translateAddress(ph.vaddr);
+        }
+        catch (const std::exception &e)
+        {
+            std::cerr << "Failed to translate ELF segment " << i
+                      << " virtual address 0x" << std::hex << ph.vaddr
+                      << std::dec << ": " << e.what() << std::endl;
+            return false;
+        }
+        const uint64_t regionSize = scratch ? static_cast<uint64_t>(PS2_SCRATCHPAD_SIZE)
+                                            : static_cast<uint64_t>(PS2_RAM_SIZE);
+        const uint64_t segmentMemEnd = static_cast<uint64_t>(physAddr) + static_cast<uint64_t>(ph.memsz);
+        if (segmentMemEnd > regionSize)
+        {
+            std::cerr << "ELF segment " << i << " exceeds "
+                      << (scratch ? "scratchpad" : "RDRAM")
+                      << " bounds (vaddr=0x" << std::hex << ph.vaddr
+                      << " memsz=0x" << ph.memsz << std::dec << ")." << std::endl;
+            return false;
+        }
+
+        uint8_t *destBase = scratch ? m_memory.getScratchpad() : m_memory.getRDRAM();
+        if (!destBase)
+        {
+            std::cerr << "ELF segment " << i << " has no destination memory backing." << std::endl;
+            return false;
+        }
+
+        uint8_t *dest = destBase + physAddr;
+        if (ph.filesz > 0u)
+        {
+            file.seekg(static_cast<std::streamoff>(ph.offset), std::ios::beg);
+            if (!file.read(reinterpret_cast<char *>(dest), ph.filesz))
+            {
+                std::cerr << "Failed to read ELF segment " << i << " payload." << std::endl;
+                return false;
+            }
+        }
+
+        if (ph.memsz > ph.filesz)
+        {
+            std::memset(dest + ph.filesz, 0, ph.memsz - ph.filesz);
+        }
+
+        RUNTIME_LOG("Loading segment: 0x" << std::hex << ph.vaddr
+                                          << " - 0x" << (static_cast<uint64_t>(ph.vaddr) + static_cast<uint64_t>(ph.memsz))
+                                          << " (filesz: 0x" << ph.filesz
+                                          << ", memsz: 0x" << ph.memsz << ")"
+                                          << std::dec << std::endl);
+
+        if (!scratch)
+        {
+            maxLoadedRdramEnd = std::max(maxLoadedRdramEnd, static_cast<uint32_t>(segmentMemEnd));
+        }
+
+        if (ph.flags & 0x1u) // PF_X
+        {
+            const uint64_t execEnd = static_cast<uint64_t>(ph.vaddr) + static_cast<uint64_t>(ph.filesz);
+            if (execEnd <= std::numeric_limits<uint32_t>::max())
+            {
+                m_memory.registerCodeRegion(ph.vaddr, static_cast<uint32_t>(execEnd));
+            }
+        }
+
+        loadedAnySegment = true;
+        moduleBase = std::min(moduleBase, ph.vaddr);
+        const uint64_t segmentVirtualEnd = static_cast<uint64_t>(ph.vaddr) + static_cast<uint64_t>(ph.memsz);
+        const uint32_t clampedVirtualEnd =
+            (segmentVirtualEnd > std::numeric_limits<uint32_t>::max())
+                ? std::numeric_limits<uint32_t>::max()
+                : static_cast<uint32_t>(segmentVirtualEnd);
+        moduleEnd = std::max(moduleEnd, clampedVirtualEnd);
+    }
+
+    if (!loadedAnySegment)
+    {
+        std::cerr << "ELF contains no loadable PT_LOAD segments." << std::endl;
+        return false;
+    }
+
+    if (maxLoadedRdramEnd > PS2_RAM_SIZE)
+    {
+        maxLoadedRdramEnd = PS2_RAM_SIZE;
+    }
+
+    const uint32_t paddedEnd = (maxLoadedRdramEnd > (PS2_RAM_SIZE - kGuestHeapSafetyPad))
+                                   ? PS2_RAM_SIZE
+                                   : (maxLoadedRdramEnd + kGuestHeapSafetyPad);
+    const uint32_t suggestedHeapBase = alignGuestHeapValue(paddedEnd, kGuestHeapDefaultAlignment);
+    {
+        std::lock_guard<std::mutex> lock(m_guestHeapMutex);
+        if (!m_guestHeapConfigured)
+        {
+            const uint32_t hardLimit = std::min(kGuestHeapHardLimit, PS2_RAM_SIZE);
+            m_guestHeapSuggestedBase = std::min(suggestedHeapBase, hardLimit);
+            m_guestHeapBase = m_guestHeapSuggestedBase;
+            m_guestHeapEnd = m_guestHeapSuggestedBase;
+            m_guestHeapLimit = hardLimit;
+        }
+    }
+    {
+        std::lock_guard<std::mutex> lock(m_asyncCallbackStackMutex);
+        const uint32_t floorLimit = std::min(kAsyncCallbackStackFloorLimit, PS2_RAM_SIZE);
+        m_asyncCallbackStackFloor = std::min(std::max(floorLimit, suggestedHeapBase), PS2_RAM_SIZE);
+        m_asyncCallbackStackTop = PS2_RAM_SIZE;
+        updateCallbackStackDiagLocked(m_asyncCallbackStackTop);
+    }
+
+    LoadedModule module;
+    module.name = elfPath.substr(elfPath.find_last_of("/\\") + 1);
+    module.baseAddress = (moduleBase == std::numeric_limits<uint32_t>::max()) ? 0x00100000u : moduleBase;
+    module.size = (moduleEnd > module.baseAddress) ? static_cast<size_t>(moduleEnd - module.baseAddress) : 0u;
+    module.active = true;
+
+    m_loadedModules.push_back(module);
+
+    uint32_t elfCrc32 = 0u;
+    const bool elfCrc32Valid = computeFileCrc32(elfPath, elfCrc32);
+    if (!elfCrc32Valid)
+    {
+        std::cerr << "[ps2xIOP] failed to compute ELF CRC32 for '" << elfPath << "'" << std::endl;
+    }
+    ps2x::iop::GameIdentity identity;
+    identity.elfName = module.name;
+    identity.entryPoint = m_cpuContext.pc;
+    identity.crc32 = elfCrc32;
+    std::string romError;
+    if (!m_romDevice.configure(identity, &romError))
+    {
+        std::cerr << "[ROM0] failed to configure profile: " << romError << std::endl;
+        return false;
+    }
+
+    m_iopSubsystem->reset();
+
+    ps2_game_overrides::applyMatching(*this,
+                                      elfPath,
+                                      m_cpuContext.pc,
+                                      elfCrc32,
+                                      elfCrc32Valid);
+
+    RUNTIME_LOG("ELF file loaded successfully. Entry point: 0x" << std::hex << m_cpuContext.pc << std::dec);
+    return true;
+}
+
+const PS2Runtime::IoPaths &PS2Runtime::getIoPaths()
+{
+    return runtimeIoPaths();
+}
+
+void PS2Runtime::setIoPaths(const IoPaths &paths)
+{
+    IoPaths normalized = paths;
+    normalized.elfPath = normalizeAbsolutePath(normalized.elfPath);
+    normalized.elfDirectory = normalizeAbsolutePath(normalized.elfDirectory);
+    normalized.hostRoot = normalizeAbsolutePath(normalized.hostRoot);
+    normalized.cdRoot = normalizeAbsolutePath(normalized.cdRoot);
+    normalized.mcRoot = normalizeAbsolutePath(normalized.mcRoot);
+    normalized.cdImage = normalizeAbsolutePath(normalized.cdImage);
+
+    if (normalized.elfDirectory.empty() && !normalized.elfPath.empty())
+    {
+        normalized.elfDirectory = normalized.elfPath.parent_path();
+    }
+
+    if (normalized.hostRoot.empty())
+    {
+        normalized.hostRoot = normalized.elfDirectory;
+    }
+    if (normalized.cdRoot.empty())
+    {
+        normalized.cdRoot = normalized.elfDirectory;
+    }
+    if (normalized.mcRoot.empty())
+    {
+        normalized.mcRoot = normalized.elfDirectory / "mc0";
+    }
+
+    runtimeIoPaths() = normalized;
+}
+
+void PS2Runtime::configureIoPathsFromElf(const std::string &elfPath)
+{
+    IoPaths paths = runtimeIoPaths();
+    paths.elfPath = normalizeAbsolutePath(std::filesystem::path(elfPath));
+    if (!paths.elfPath.empty())
+    {
+        paths.elfDirectory = paths.elfPath.parent_path();
+    }
+
+    if (!paths.elfDirectory.empty())
+    {
+        paths.hostRoot = paths.elfDirectory;
+        paths.cdRoot = paths.elfDirectory;
+        paths.mcRoot = paths.elfDirectory / "mc0";
+    }
+
+    setIoPaths(paths);
+}
+
+namespace
+{
+    bool generatedFunctionTableSlot(uint32_t address, uint32_t &slot)
+    {
+        if ((address & 3u) != 0u || g_ps2RecompiledFunctionTableSlotCount == 0u)
+        {
+            return false;
+        }
+
+        if (address < g_ps2RecompiledFunctionTableBase || address >= g_ps2RecompiledFunctionTableEnd)
+        {
+            return false;
+        }
+
+        const uint32_t offset = address - g_ps2RecompiledFunctionTableBase;
+        slot = offset >> 2;
+        return slot < g_ps2RecompiledFunctionTableSlotCount;
+    }
+}
+
+bool PS2Runtime::replaceFunction(uint32_t address, RecompiledFunction func)
+{
+    uint32_t slot = 0u;
+    if (!generatedFunctionTableSlot(address, slot))
+    {
+        std::cerr << "[function-table] cannot replace guest PC 0x" << std::hex << address
+                  << ": outside generated dense table [0x" << g_ps2RecompiledFunctionTableBase
+                  << ", 0x" << g_ps2RecompiledFunctionTableEnd << ")"
+                  << std::dec << std::endl;
+        return false;
+    }
+
+    g_ps2RecompiledFunctionTable[slot] = func;
+    return true;
+}
+
+bool PS2Runtime::registerFunction(uint32_t address, RecompiledFunction func)
+{
+    return replaceFunction(address, func);
+}
+
+bool PS2Runtime::hasFunction(uint32_t address) const
+{
+    uint32_t slot = 0u;
+    return generatedFunctionTableSlot(address, slot) && g_ps2RecompiledFunctionTable[slot] != nullptr;
+}
+
+const char *describeGuestBranchKind(PS2Runtime::GuestBranchKind kind)
+{
+    switch (kind)
+    {
+    case PS2Runtime::GuestBranchKind::DirectJump:
+        return "DirectJump";
+    case PS2Runtime::GuestBranchKind::DirectCall:
+        return "DirectCall";
+    case PS2Runtime::GuestBranchKind::IndirectJump:
+        return "IndirectJump";
+    case PS2Runtime::GuestBranchKind::IndirectCall:
+        return "IndirectCall";
+    case PS2Runtime::GuestBranchKind::Return:
+        return "Return";
+    default:
+        return "Unknown";
+    }
+}
+
+PS2Runtime::RecompiledFunction PS2Runtime::lookupFunction(uint32_t address)
+{
+    pushDispatchPc(address);
+
+    uint32_t slot = 0u;
+    if (generatedFunctionTableSlot(address, slot))
+    {
+        RecompiledFunction fn = g_ps2RecompiledFunctionTable[slot];
+        if (fn != nullptr)
+        {
+            return fn;
+        }
+    }
+
+    std::cerr << "Error: No exact recompiled function for guest PC 0x" << std::hex << address
+              << " tableBase=0x" << g_ps2RecompiledFunctionTableBase
+              << " tableEnd=0x" << g_ps2RecompiledFunctionTableEnd
+              << " codeRegion=" << (m_memory.isCodeAddress(address) ? "yes" : "no")
+              << " trace=" << formatDispatchHistory()
+              << std::dec << std::endl;
+
+    static RecompiledFunction missingFunction = [](uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        const uint32_t badPc = ctx->pc;
+        runtime->reportMissingFunction(rdram,
+                                       ctx,
+                                       badPc,
+                                       0u,
+                                       PS2Runtime::GuestBranchKind::IndirectJump,
+                                       "dispatch");
+    };
+
+    return missingFunction;
+}
+
+void PS2Runtime::setMissingFunctionPolicy(MissingFunctionPolicy policy)
+{
+    m_missingFunctionPolicy.store(static_cast<uint32_t>(policy), std::memory_order_release);
+}
+
+PS2Runtime::MissingFunctionPolicy PS2Runtime::missingFunctionPolicy() const
+{
+    return static_cast<MissingFunctionPolicy>(m_missingFunctionPolicy.load(std::memory_order_acquire));
+}
+
+void PS2Runtime::resetMissingFunctionReportOnce()
+{
+    m_missingFunctionReports.store(0u, std::memory_order_release);
+}
+
+void PS2Runtime::setDiagnosticMissingStopLimit(uint32_t n)
+{
+    m_diagMissingStopLimit.store(n, std::memory_order_release);
+}
+
+bool PS2Runtime::diagnosticCollectActive() const
+{
+    return m_diagMissingStopLimit.load(std::memory_order_acquire) > 0u;
+}
+
+uint32_t PS2Runtime::diagnosticMissingStopLimit() const
+{
+    return m_diagMissingStopLimit.load(std::memory_order_acquire);
+}
+
+bool PS2Runtime::tryJumpinDiscoverSkip(uint8_t *rdram,
+                                       R5900Context *ctx,
+                                       uint32_t targetPc,
+                                       uint32_t sourcePc,
+                                       GuestBranchKind kind,
+                                       const char *debugName,
+                                       int &reason) const
+{
+    reason = 0;
+    if (!ps2_log::jumpin_discover_enabled())
+        return false;
+
+    constexpr int jumpinReasonDisabled = 0;
+    constexpr int jumpinReasonScheduler = 1;
+    constexpr int jumpinReasonBadTarget = 2;
+    constexpr int jumpinReasonNotReturnStub = 3;
+    constexpr int jumpinReasonNotCode = 4;
+    constexpr int jumpinReasonVblankLimit = 5;
+    constexpr int jumpinReasonSkipLimit = 6;
+    constexpr int jumpinReasonBadReturn = 7;
+    (void)jumpinReasonDisabled;
+
+    if (debugName && std::strcmp(debugName, "EE scheduler") == 0)
+    {
+        reason = jumpinReasonScheduler;
+        return false;
+    }
+
+    if (!rdram || !ctx || (targetPc & 3u) != 0u || targetPc + 8u > PS2_RAM_SIZE)
+    {
+        reason = jumpinReasonBadTarget;
+        return false;
+    }
+
+    uint32_t word0 = 0u;
+    uint32_t word4 = 0u;
+    std::memcpy(&word0, rdram + targetPc, sizeof(word0));
+    std::memcpy(&word4, rdram + targetPc + 4u, sizeof(word4));
+    if (word0 != 0x03E00008u || word4 != 0x00000000u)
+    {
+        reason = jumpinReasonNotReturnStub;
+        return false;
+    }
+
+    if (!m_memory.isCodeAddress(targetPc))
+    {
+        reason = jumpinReasonNotCode;
+        return false;
+    }
+
+    const uint64_t vblank = m_eeScheduler ? m_eeScheduler->currentVSyncTick() : 0ull;
+    if (vblank > ps2_log::jumpin_discover_max_vblank())
+    {
+        reason = jumpinReasonVblankLimit;
+        return false;
+    }
+
+    static std::atomic<uint64_t> s_jumpinDiscoverSkips{0u};
+    const uint64_t skipCount = s_jumpinDiscoverSkips.fetch_add(1u, std::memory_order_relaxed) + 1u;
+    if (skipCount > ps2_log::jumpin_discover_max_skips())
+    {
+        reason = jumpinReasonSkipLimit;
+        return false;
+    }
+
+    const uint32_t ra = static_cast<uint32_t>(_mm_extract_epi32(ctx->r[31], 0));
+    if (ra == 0u || (ra & 3u) != 0u)
+    {
+        reason = jumpinReasonBadReturn;
+        return false;
+    }
+
+    ctx->pc = ra;
+    std::cerr << "[jumpin-discover] kind=" << describeGuestBranchKind(kind)
+              << " target=0x" << std::hex << targetPc
+              << " source=0x" << sourcePc
+              << " ra=0x" << ra
+              << " word0=0x" << word0
+              << " word4=0x" << word4
+              << " vblank=" << std::dec << vblank
+              << " skipCount=" << skipCount
+              << std::endl;
+    return true;
+}
+
+void PS2Runtime::reportMissingFunction(uint8_t *rdram,
+                                       R5900Context *ctx,
+                                       uint32_t targetPc,
+                                       uint32_t sourcePc,
+                                       GuestBranchKind kind,
+                                       const char *debugName)
+{
+    const MissingFunctionPolicy policy = missingFunctionPolicy();
+    // One line per distinct failure is what a play log needs; a game that keeps hitting missing
+    // targets after the first would otherwise hide every later one, so report the first few.
+    constexpr uint32_t kMaxMissingFunctionReports = 16u;
+    const uint32_t reportIndex = m_missingFunctionReports.fetch_add(1u, std::memory_order_acq_rel);
+    const bool firstReport = reportIndex < kMaxMissingFunctionReports;
+    const bool breakOnce = reportIndex == 0u;
+
+    const uint32_t pc = ctx->pc;
+    const uint32_t ra = static_cast<uint32_t>(_mm_extract_epi32(ctx->r[31], 0));
+    const uint32_t sp = static_cast<uint32_t>(_mm_extract_epi32(ctx->r[29], 0));
+    const uint32_t gp = static_cast<uint32_t>(_mm_extract_epi32(ctx->r[28], 0));
+    const uint32_t a0 = static_cast<uint32_t>(_mm_extract_epi32(ctx->r[4], 0));
+    const uint32_t a1 = static_cast<uint32_t>(_mm_extract_epi32(ctx->r[5], 0));
+    const uint32_t a2 = static_cast<uint32_t>(_mm_extract_epi32(ctx->r[6], 0));
+    const uint32_t a3 = static_cast<uint32_t>(_mm_extract_epi32(ctx->r[7], 0));
+    const uint32_t s0 = static_cast<uint32_t>(_mm_extract_epi32(ctx->r[16], 0));
+    const uint32_t s1 = static_cast<uint32_t>(_mm_extract_epi32(ctx->r[17], 0));
+    const uint32_t v0 = static_cast<uint32_t>(_mm_extract_epi32(ctx->r[2], 0));
+    const uint32_t v1 = static_cast<uint32_t>(_mm_extract_epi32(ctx->r[3], 0));
+
+    auto readGuestU32At = [rdram](uint32_t addr, uint32_t &out) -> bool
+    {
+        // TODO this !rdram exist only because of test fix those test later
+        if (!rdram || addr > PS2_RAM_SIZE - sizeof(uint32_t))
+        {
+            out = 0u;
+            return false;
+        }
+
+        std::memcpy(&out, rdram + addr, sizeof(uint32_t));
+        return true;
+    };
+
+    auto readGuestU32Offset = [&readGuestU32At](uint32_t base, uint32_t offset, uint32_t &out) -> bool
+    {
+        if (base > PS2_RAM_SIZE - sizeof(uint32_t) || offset > PS2_RAM_SIZE - sizeof(uint32_t) - base)
+        {
+            out = 0u;
+            return false;
+        }
+
+        return readGuestU32At(base + offset, out);
+    };
+
+    uint32_t a0Word0 = 0u;
+    uint32_t a0Word4 = 0u;
+    uint32_t a0Word8 = 0u;
+    uint32_t a0WordC = 0u;
+    const bool a0Readable =
+        readGuestU32Offset(a0, 0x00u, a0Word0) &&
+        readGuestU32Offset(a0, 0x04u, a0Word4) &&
+        readGuestU32Offset(a0, 0x08u, a0Word8) &&
+        readGuestU32Offset(a0, 0x0cu, a0WordC);
+
+    uint32_t s0Word0 = 0u;
+    uint32_t s0Word4 = 0u;
+    uint32_t s0Word8 = 0u;
+    uint32_t s0WordC = 0u;
+    const bool s0Readable =
+        readGuestU32Offset(s0, 0x00u, s0Word0) &&
+        readGuestU32Offset(s0, 0x04u, s0Word4) &&
+        readGuestU32Offset(s0, 0x08u, s0Word8) &&
+        readGuestU32Offset(s0, 0x0cu, s0WordC);
+
+    uint32_t recordWord0 = 0u;
+    uint32_t recordWord4 = 0u;
+    uint32_t recordWord8 = 0u;
+    uint32_t recordWordC = 0u;
+    const bool recordReadable =
+        s0Readable && s0Word4 != 0u &&
+        readGuestU32Offset(s0Word4, 0x00u, recordWord0) &&
+        readGuestU32Offset(s0Word4, 0x04u, recordWord4) &&
+        readGuestU32Offset(s0Word4, 0x08u, recordWord8) &&
+        readGuestU32Offset(s0Word4, 0x0cu, recordWordC);
+
+    uint32_t vtableSlot0 = 0u;
+    uint32_t vtableSlot4 = 0u;
+    uint32_t vtableSlot8 = 0u;
+    uint32_t vtableSlotC = 0u;
+    const bool vtableReadable =
+        a0Readable && a0Word0 != 0u &&
+        readGuestU32Offset(a0Word0, 0x00u, vtableSlot0) &&
+        readGuestU32Offset(a0Word0, 0x04u, vtableSlot4) &&
+        readGuestU32Offset(a0Word0, 0x08u, vtableSlot8) &&
+        readGuestU32Offset(a0Word0, 0x0cu, vtableSlotC);
+
+    if (firstReport)
+    {
+        std::ostringstream oss;
+        oss << "[guest-branch:missing-target] kind=" << describeGuestBranchKind(kind)
+            << " op=" << (debugName ? debugName : "<unknown>")
+            << " source=0x" << std::hex << sourcePc
+            << " target=0x" << targetPc
+            << " pc=0x" << pc
+            << " ra=0x" << ra
+            << " sp=0x" << sp
+            << " gp=0x" << gp
+            << " a0=0x" << a0
+            << " a1=0x" << a1
+            << " a2=0x" << a2
+            << " a3=0x" << a3
+            << " s0=0x" << s0
+            << " s1=0x" << s1
+            << " v0=0x" << v0
+            << " v1=0x" << v1
+            << " a0Readable=" << (a0Readable ? "yes" : "no")
+            << " a0[0]=0x" << a0Word0
+            << " a0[4]=0x" << a0Word4
+            << " a0[8]=0x" << a0Word8
+            << " a0[c]=0x" << a0WordC
+            << " s0Readable=" << (s0Readable ? "yes" : "no")
+            << " s0[0]=0x" << s0Word0
+            << " s0[4]=0x" << s0Word4
+            << " s0[8]=0x" << s0Word8
+            << " s0[c]=0x" << s0WordC
+            << " recordReadable=" << (recordReadable ? "yes" : "no")
+            << " record[0]=0x" << recordWord0
+            << " record[4]=0x" << recordWord4
+            << " record[8]=0x" << recordWord8
+            << " record[c]=0x" << recordWordC
+            << " vtableReadable=" << (vtableReadable ? "yes" : "no")
+            << " vtbl[0]=0x" << vtableSlot0
+            << " vtbl[4]=0x" << vtableSlot4
+            << " vtbl[8]=0x" << vtableSlot8
+            << " vtbl[c]=0x" << vtableSlotC
+            << " codeRegion=" << (m_memory.isCodeAddress(targetPc) ? "yes" : "no");
+        for (uint32_t off = 0u; off < 0x20u; off += 4u)
+        {
+            uint32_t word = 0u;
+            readGuestU32At(targetPc + off, word);
+            oss << " target[0x" << std::hex << off << "]=0x" << word;
+        }
+        oss << " policy=" << static_cast<uint32_t>(policy)
+            << " trace=" << formatDispatchHistory()
+            << std::dec;
+
+        static std::mutex s_missingFunctionLogMutex;
+        {
+            std::lock_guard<std::mutex> lock(s_missingFunctionLogMutex);
+            std::cerr << oss.str() << std::endl;
+        }
+    }
+
+    if (breakOnce && policy == MissingFunctionPolicy::BreakOnce)
+    {
+#if defined(_MSC_VER)
+        __debugbreak();
+#endif // TODO others breakpoints
+    }
+
+    if (ctx)
+    {
+        ctx->pc = targetPc;
+    }
+
+    if (policy == MissingFunctionPolicy::Stop)
+    {
+        requestStop();
+    }
+}
+
+// R010 dispatch diagnostics (record-manager detach/walk + pump/init/register/mgr/rec-init).
+// Observation-only (no behaviour change). Opt-in via PS2X_R010_DIAG (default off) so the
+// default main-side runner emits no r010 dispatch-trace lines. See task
+// 2026-12-06-three-tree-unified-integration.md (diagnostic inventory, 2026-12-07).
+static bool r010DispatchDiagEnabled()
+{
+    static const bool enabled = std::getenv("PS2X_R010_DIAG") != nullptr;
+    return enabled;
+}
+
+bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
+                                     R5900Context *ctx,
+                                     uint32_t targetPc,
+                                     uint32_t sourcePc,
+                                     uint32_t fallthroughPc,
+                                     GuestBranchKind kind,
+                                     const char *debugName)
+{
+    ctx->pc = targetPc;
+    const bool isCall = (kind == GuestBranchKind::DirectCall || kind == GuestBranchKind::IndirectCall);
+
+    if (ps2_log::callback_stack_diag_enabled() && (targetPc == 0x2a46b0u || targetPc == 0x145750u || targetPc == 0x145550u || targetPc == 0x144f50u || targetPc == 0x1451b0u || targetPc == 0x2a4670u || targetPc == 0x29fe20u || targetPc == 0x29fea0u || targetPc == 0x2a45f0u || targetPc == 0x283950u || targetPc == 0x143c60u || targetPc == 0x143a00u || targetPc == 0x2835f0u || targetPc == 0x15db30u || targetPc == 0x286420u || targetPc == 0x2862a0u || targetPc == 0x287010u || targetPc == 0x286a90u || targetPc == 0x29a5b0u || targetPc == 0x286d00u || targetPc == 0x288f00u || targetPc == 0x1443b0u || targetPc == 0x1435c0u || targetPc == 0x1434d0u || targetPc == 0x1433e0u || targetPc == 0x23cbb0u || targetPc == 0x247330u || targetPc == 0x24f830u || targetPc == 0x23a2d0u || targetPc == 0x23a150u)) {
+        static uint32_t r004DispatchEntryReports = 0u;
+        if (r004DispatchEntryReports < 64u) {
+            ++r004DispatchEntryReports;
+            const uint32_t obj = static_cast<uint32_t>(_mm_extract_epi32(ctx->r[4], 0));
+            uint32_t plus8 = 0u;
+            uint32_t plusC = 0u;
+            uint32_t plus14 = 0u;
+            if (rdram && obj <= PS2_RAM_SIZE - 0x18u) {
+                std::memcpy(&plus8, rdram + obj + 0x08u, sizeof(plus8));
+                std::memcpy(&plusC, rdram + obj + 0x0Cu, sizeof(plusC));
+                std::memcpy(&plus14, rdram + obj + 0x14u, sizeof(plus14));
+            }
+            std::cerr << "[r004:dispatch-entry] target=0x" << std::hex << targetPc
+                      << " source=0x" << sourcePc
+                      << " fallthrough=0x" << fallthroughPc
+                      << " kind=" << describeGuestBranchKind(kind)
+                      << " ra=0x" << static_cast<uint32_t>(_mm_extract_epi32(ctx->r[31], 0))
+                      << " a0=0x" << obj
+                      << " +8=0x" << plus8
+                      << " +C=0x" << plusC
+                      << " +14=0x" << plus14
+                      << std::dec << std::endl;
+        }
+    }
+
+    // Every inter-function transfer is also a deterministic EE safe point.
+    // Backward edges inside generated functions use eeCheckpointDue(), while
+    // this charge bounds straight-line call chains that have no local loop.
+    if (m_eeScheduler && m_eeScheduler->checkpointDue(EeScheduler::kGuestDispatchCycles))
+    {
+        return false;
+    }
+
+    static uint32_t watchCallReports = 0u;
+    constexpr uint32_t kMaxWatchCallReports = 256u;
+    if (ps2_log::watch_call_diag_enabled() && watchCallReports < kMaxWatchCallReports && (targetPc == 0x27F8E0u || targetPc == 0x28E300u || targetPc == 0x115038u || targetPc == 0x115168u || targetPc == 0x297FE0u || targetPc == 0x292250u))
+    {
+        watchCallReports++;
+        const uint32_t callerSp = static_cast<uint32_t>(_mm_extract_epi32(ctx->r[29], 0));
+        uint32_t savedRaAddr = 0u;
+        if (targetPc == 0x27F8E0u || targetPc == 0x115038u || targetPc == 0x297FE0u)
+        {
+            savedRaAddr = callerSp - 0x10u;
+        }
+        else if (targetPc == 0x28E300u)
+        {
+            savedRaAddr = callerSp - 0x30u;
+        }
+        else if (targetPc == 0x292250u)
+        {
+            savedRaAddr = callerSp - 0x50u;
+        }
+
+        std::cerr << "[dispatch:watch-call] target=0x" << std::hex << targetPc
+                  << " source=0x" << sourcePc
+                  << " fallthrough=0x" << fallthroughPc
+                  << " kind=" << describeGuestBranchKind(kind)
+                  << " ra=0x" << static_cast<uint32_t>(_mm_extract_epi32(ctx->r[31], 0))
+                  << " sp=0x" << callerSp
+                  << " savedRaAddr=0x" << savedRaAddr
+                  << " a0=0x" << static_cast<uint32_t>(_mm_extract_epi32(ctx->r[4], 0))
+                  << " a1=0x" << static_cast<uint32_t>(_mm_extract_epi32(ctx->r[5], 0))
+                  << " a2=0x" << static_cast<uint32_t>(_mm_extract_epi32(ctx->r[6], 0))
+                  << " s0=0x" << static_cast<uint32_t>(_mm_extract_epi32(ctx->r[16], 0))
+                  << " s1=0x" << static_cast<uint32_t>(_mm_extract_epi32(ctx->r[17], 0))
+                  << " trace=" << formatDispatchHistory()
+                  << std::dec << std::endl;
+    }
+
+    // R010 diagnostic only (KI-20261126-13): bounded dump of the sub_001CDD40 record
+    // detach entry and the sub_001CE6D0 link accessor walk. No behaviour change.
+    if (r010DispatchDiagEnabled() && (targetPc == 0x1CDD40u || targetPc == 0x1CE6D0u))
+    {
+        static uint32_t r010DetachReports = 0u;
+        static uint32_t r010WalkReports = 0u;
+        constexpr uint32_t kMaxR010DetachReports = 12u;
+        constexpr uint32_t kMaxR010WalkReports = 60u;
+
+        auto r010ReadU32 = [rdram](uint32_t addr, uint32_t &out) -> bool
+        {
+            if (!rdram || addr > PS2_RAM_SIZE - sizeof(uint32_t))
+            {
+                out = 0u;
+                return false;
+            }
+
+            std::memcpy(&out, rdram + addr, sizeof(uint32_t));
+            return true;
+        };
+
+        const uint32_t r010Gp = static_cast<uint32_t>(_mm_extract_epi32(ctx->r[28], 0));
+        uint32_t r010Pool = 0u;
+        r010ReadU32(r010Gp - 0x7BB0u, r010Pool);
+
+        if (targetPc == 0x1CDD40u && r010DetachReports < kMaxR010DetachReports)
+        {
+            r010DetachReports++;
+            r010WalkReports = 0u;
+
+            const uint32_t rec = static_cast<uint32_t>(_mm_extract_epi32(ctx->r[4], 0));
+            uint32_t w10 = 0u;
+            uint32_t w5c = 0u;
+            uint32_t w60 = 0u;
+            uint32_t flags = 0u;
+            r010ReadU32(rec + 0x10u, w10);
+            r010ReadU32(rec + 0x5cu, w5c);
+            r010ReadU32(rec + 0x60u, w60);
+            r010ReadU32(rec + 0x24u, flags);
+
+            std::cerr << "[r010:detach] rec=0x" << std::hex << rec
+                      << " pool=0x" << r010Pool
+                      << " key=0x" << (w10 & 0xFFFFu)
+                      << " parent=0x" << ((w5c >> 16) & 0xFFFFu)
+                      << " child=0x" << (w60 & 0xFFFFu)
+                      << " next=0x" << ((w60 >> 16) & 0xFFFFu)
+                      << " flags=0x" << (flags & 0xFFFFu)
+                      << std::dec << std::endl;
+        }
+        else if (targetPc == 0x1CE6D0u && r010WalkReports < kMaxR010WalkReports)
+        {
+            r010WalkReports++;
+
+            const uint32_t idx = static_cast<uint32_t>(_mm_extract_epi32(ctx->r[4], 0));
+            const uint32_t ptr = static_cast<uint32_t>(static_cast<int32_t>(idx) * 236) + r010Pool;
+
+            std::cerr << "[r010:walk] idx=" << static_cast<int32_t>(idx)
+                      << " pool=0x" << std::hex << r010Pool
+                      << " ptr=0x" << ptr
+                      << std::dec << std::endl;
+        }
+    }
+
+    {
+        static const bool rpcTargetDiagEnabled = std::getenv("PS2X_MAIN_RPC_TARGET_DIAG") != nullptr;
+        static const uint32_t rpcTargetDiagMax = []() -> uint32_t
+        {
+            const char *raw = std::getenv("PS2X_MAIN_RPC_TARGET_DIAG_MAX");
+            const uint32_t value = raw != nullptr ? static_cast<uint32_t>(std::strtoul(raw, nullptr, 10)) : 64u;
+            return value != 0u ? value : 64u;
+        }();
+
+        static uint32_t rpcTarget123790Total = 0u;
+        static uint32_t rpcTarget2984B4Total = 0u;
+        static uint32_t rpcTarget2988D0Total = 0u;
+        static uint32_t rpcTarget123790Logged = 0u;
+        static uint32_t rpcTarget2984B4Logged = 0u;
+        static uint32_t rpcTarget2988D0Logged = 0u;
+        static uint32_t rpcTarget123790Summary = 0u;
+        static uint32_t rpcTarget2984B4Summary = 0u;
+        static uint32_t rpcTarget2988D0Summary = 0u;
+        static uint32_t mainDirectCallTotal = 0u;
+        static uint32_t mainDirectCallLogged = 0u;
+        static uint32_t mainDirectCallSummary = 0u;
+
+        if (rpcTargetDiagEnabled && (targetPc == 0x123790u || targetPc == 0x2984B4u || targetPc == 0x2988D0u))
+        {
+            uint32_t *total = nullptr;
+            uint32_t *logged = nullptr;
+            uint32_t *summary = nullptr;
+            const char *label = "other";
+            if (targetPc == 0x123790u)
+            {
+                total = &rpcTarget123790Total;
+                logged = &rpcTarget123790Logged;
+                summary = &rpcTarget123790Summary;
+                label = "main-123790";
+            }
+            else if (targetPc == 0x2984B4u)
+            {
+                total = &rpcTarget2984B4Total;
+                logged = &rpcTarget2984B4Logged;
+                summary = &rpcTarget2984B4Summary;
+                label = "thread2-wait-return-2984b4";
+            }
+            else if (targetPc == 0x2988D0u)
+            {
+                total = &rpcTarget2988D0Total;
+                logged = &rpcTarget2988D0Logged;
+                summary = &rpcTarget2988D0Summary;
+                label = "thread2-rpc-2988d0";
+            }
+
+            if (total != nullptr)
+            {
+                *total += 1u;
+                const bool directBoundary = targetPc == 0x123790u && sourcePc == 0x28A1B4u && kind == GuestBranchKind::DirectCall;
+                if (directBoundary)
+                    mainDirectCallTotal += 1u;
+
+                auto r010RpcReadU32 = [rdram](uint32_t addr, uint32_t &out) -> bool
+                {
+                    if (!rdram || addr > PS2_RAM_SIZE - sizeof(uint32_t))
+                    {
+                        out = 0u;
+                        return false;
+                    }
+                    std::memcpy(&out, rdram + addr, sizeof(uint32_t));
+                    return true;
+                };
+
+                const uint32_t r010RpcGp = static_cast<uint32_t>(_mm_extract_epi32(ctx->r[28], 0));
+                uint32_t r010RpcProduce = 0u;
+                uint32_t r010RpcConsume = 0u;
+                uint32_t r010RpcSema = 0u;
+                uint32_t r010RpcThread = 0u;
+                uint32_t r010RpcFlag = 0u;
+                uint32_t r010RpcMgr = 0u;
+                uint32_t r010RpcIndexA = 0u;
+                uint32_t r010RpcIndexB = 0u;
+                uint32_t r010RpcS110 = 0u;
+                uint32_t r010RpcS114 = 0u;
+                uint32_t r010RpcS118 = 0u;
+                uint32_t r010RpcS120 = 0u;
+
+                r010RpcReadU32(r010RpcGp - 0x78D4u, r010RpcProduce);
+                r010RpcReadU32(r010RpcGp - 0x78D8u, r010RpcConsume);
+                r010RpcReadU32(r010RpcGp - 0x7D94u, r010RpcSema);
+                r010RpcReadU32(r010RpcGp - 0x7D98u, r010RpcThread);
+                r010RpcReadU32(r010RpcGp - 0x7AA8u, r010RpcFlag);
+                r010RpcReadU32(r010RpcGp - 0x7BB0u, r010RpcMgr);
+                r010RpcReadU32(r010RpcGp - 0x78E4u, r010RpcIndexA);
+                r010RpcReadU32(r010RpcGp - 0x78D0u, r010RpcIndexB);
+                r010RpcReadU32(0x30B110u, r010RpcS110);
+                r010RpcReadU32(0x30B114u, r010RpcS114);
+                r010RpcReadU32(0x30B118u, r010RpcS118);
+                r010RpcReadU32(0x30B120u, r010RpcS120);
+
+                if (logged != nullptr && *logged < rpcTargetDiagMax)
+                {
+                    ++*logged;
+                    std::cerr << "[r010:rpc-target] label=" << label
+                              << " target=0x" << std::hex << targetPc
+                              << " source=0x" << sourcePc
+                              << " kind=" << describeGuestBranchKind(kind)
+                              << " target_total=" << std::dec << *total
+                              << " direct_total=" << mainDirectCallTotal
+                              << " a0=" << static_cast<int32_t>(_mm_extract_epi32(ctx->r[4], 0))
+                              << " a1=" << static_cast<int32_t>(_mm_extract_epi32(ctx->r[5], 0))
+                              << " produce=" << static_cast<int32_t>(r010RpcProduce)
+                              << " consume=" << static_cast<int32_t>(r010RpcConsume)
+                              << " index_a=" << std::hex << r010RpcIndexA
+                              << " index_b=" << r010RpcIndexB
+                              << " flag=" << std::dec << static_cast<int32_t>(r010RpcFlag)
+                              << " mgr=0x" << std::hex << r010RpcMgr
+                              << " sema=0x" << r010RpcSema
+                              << " pumpThread=" << std::dec << static_cast<int32_t>(r010RpcThread)
+                              << " s30b110=0x" << std::hex << r010RpcS110
+                              << " s30b114=0x" << r010RpcS114
+                              << " s30b118=0x" << r010RpcS118
+                              << " s30b120=0x" << r010RpcS120
+                              << std::dec << std::endl;
+                }
+
+                if (summary != nullptr && *total % 256u == 0u && *summary < 8u)
+                {
+                    ++*summary;
+                    std::cerr << "[r010:rpc-target-summary] label=" << label
+                              << " target=0x" << std::hex << targetPc
+                              << " target_total=" << std::dec << *total
+                              << " direct_total=" << mainDirectCallTotal
+                              << std::endl;
+                }
+
+                if (directBoundary)
+                {
+                    if (mainDirectCallLogged < 32u)
+                    {
+                        ++mainDirectCallLogged;
+                        std::cerr << "[r010:main-direct-call] source=0x" << std::hex << sourcePc
+                                  << " target=0x" << targetPc
+                                  << " return=0x" << fallthroughPc
+                                  << " kind=" << describeGuestBranchKind(kind)
+                                  << " direct_total=" << std::dec << mainDirectCallTotal
+                                  << " ra=0x" << std::hex << static_cast<uint32_t>(_mm_extract_epi32(ctx->r[31], 0))
+                                  << std::dec
+                                  << " produce=" << static_cast<int32_t>(r010RpcProduce)
+                                  << " consume=" << static_cast<int32_t>(r010RpcConsume)
+                                  << " index_a=" << std::hex << r010RpcIndexA
+                                  << " index_b=" << r010RpcIndexB
+                                  << " mgr=0x" << r010RpcMgr
+                                  << " sema=0x" << r010RpcSema
+                                  << " pumpThread=" << std::dec << static_cast<int32_t>(r010RpcThread)
+                                  << std::endl;
+                    }
+
+                    if (mainDirectCallTotal % 256u == 0u && mainDirectCallSummary < 8u)
+                    {
+                        ++mainDirectCallSummary;
+                        std::cerr << "[r010:main-direct-call-summary] direct_total=" << mainDirectCallTotal << std::endl;
+                    }
+                }
+            }
+        }
+    }
+
+    // Wall diagnostic A (2026-12-05, task main-wall-sema-pump-scheduler-diag): observation
+    // only, no behavior change. When a branch reaches the unregistered return stub 0x1e1a70
+    // (the current main wall), log the handler-dispatch call site (jalr $a0 at 0x1d5754 in
+    // sub_001D5720), its gate ([gp-0x7BA4] -> [+0xC4]) and the caller's saved ra, to identify
+    // the caller and condition that lead main to call 0x1e1a70.
+    {
+        static const bool wallDiagAEnabled = std::getenv("PS2X_WALL_DIAG") != nullptr;
+        static uint32_t wallDiagAReports = 0u;
+        constexpr uint32_t kMaxWallDiagA = 16u;
+        if (wallDiagAEnabled && targetPc == 0x1e1a70u && wallDiagAReports < kMaxWallDiagA)
+        {
+            ++wallDiagAReports;
+            auto wallReadU32 = [rdram](uint32_t addr) -> uint32_t
+            {
+                if (!rdram || addr > PS2_RAM_SIZE - sizeof(uint32_t))
+                {
+                    return 0u;
+                }
+                uint32_t value = 0u;
+                std::memcpy(&value, rdram + addr, sizeof(value));
+                return value;
+            };
+            const uint32_t wallA0 = static_cast<uint32_t>(_mm_extract_epi32(ctx->r[4], 0));
+            const uint32_t wallV1Gate = static_cast<uint32_t>(_mm_extract_epi32(ctx->r[3], 0));
+            const uint32_t wallGp = static_cast<uint32_t>(_mm_extract_epi32(ctx->r[28], 0));
+            const uint32_t wallSp = static_cast<uint32_t>(_mm_extract_epi32(ctx->r[29], 0));
+            const uint32_t wallRa = static_cast<uint32_t>(_mm_extract_epi32(ctx->r[31], 0));
+            const uint32_t wallGatePtr = wallReadU32(wallGp - 0x7BA4u);
+            const uint32_t wallGateVal = wallReadU32(wallGatePtr + 0xC4u);
+            const uint32_t wallCallerRa = wallReadU32(wallSp);
+            std::cerr << "[wall-diag-a] source=0x" << std::hex << sourcePc
+                      << " target=0x" << targetPc
+                      << " kind=" << describeGuestBranchKind(kind)
+                      << " fallthrough=0x" << fallthroughPc
+                      << " a0=0x" << wallA0
+                      << " v1_gate=0x" << wallV1Gate
+                      << " gatePtr_gp-7BA4=0x" << wallGatePtr
+                      << " gateVal_ptr+C4=0x" << wallGateVal
+                      << " callerRa_sp=0x" << wallCallerRa
+                      << " ra=0x" << wallRa
+                      << " gp=0x" << wallGp
+                      << " sp=0x" << wallSp
+                      << " report=" << std::dec << wallDiagAReports
+                      << std::endl;
+        }
+    }
+
+    // R010 diagnostic only (KI-20261126-13): bounded dump of the request-table
+    // registration, its pump thread entry/body, and the completion cursors.
+    if (r010DispatchDiagEnabled() && (targetPc == 0x29B640u || targetPc == 0x29C340u || targetPc == 0x29D7B0u || targetPc == 0x29D7D0u || targetPc == 0x1CEC50u || targetPc == 0x1CEBF0u || targetPc == 0x1CFE30u))
+    {
+        static uint32_t r010InitReports = 0u;
+        static uint32_t r010RegisterReports = 0u;
+        static uint32_t r010PumpEntryReports = 0u;
+        static uint32_t r010PumpBodyReports = 0u;
+        static uint32_t r010MgrCreateReports = 0u;
+        static uint32_t r010MgrDestroyReports = 0u;
+        static uint32_t r010RecInitReports = 0u;
+        constexpr uint32_t kMaxR010MgrReports = 24u;
+        constexpr uint32_t kMaxR010RecInitReports = 24u;
+        constexpr uint32_t kMaxR010InitReports = 4u;
+        constexpr uint32_t kMaxR010RegisterReports = 24u;
+        constexpr uint32_t kMaxR010PumpEntryReports = 8u;
+        constexpr uint32_t kMaxR010PumpBodyReports = 24u;
+
+        auto r010CbReadU32 = [rdram](uint32_t addr, uint32_t &out) -> bool
+        {
+            if (!rdram || addr > PS2_RAM_SIZE - sizeof(uint32_t))
+            {
+                out = 0u;
+                return false;
+            }
+
+            std::memcpy(&out, rdram + addr, sizeof(uint32_t));
+            return true;
+        };
+
+        const uint32_t r010CbGp = static_cast<uint32_t>(_mm_extract_epi32(ctx->r[28], 0));
+        uint32_t r010Produce = 0u;
+        uint32_t r010Consume = 0u;
+        uint32_t r010Sema = 0u;
+        uint32_t r010Thread = 0u;
+        uint32_t r010Flag = 0u;
+        r010CbReadU32(r010CbGp - 0x78D4u, r010Produce);
+        r010CbReadU32(r010CbGp - 0x78D8u, r010Consume);
+        r010CbReadU32(r010CbGp - 0x7D94u, r010Sema);
+        r010CbReadU32(r010CbGp - 0x7D98u, r010Thread);
+        r010CbReadU32(r010CbGp - 0x7AA8u, r010Flag);
+        uint32_t r010Mgr = 0u;
+        r010CbReadU32(r010CbGp - 0x7BB0u, r010Mgr);
+        uint32_t r010IndexA = 0u;
+        uint32_t r010IndexB = 0u;
+        r010CbReadU32(r010CbGp - 0x78E4u, r010IndexA);
+        r010CbReadU32(r010CbGp - 0x78D0u, r010IndexB);
+        static uint32_t r010Main123790Reports = 0u;
+        static uint32_t r010Thread2WaitReturnReports = 0u;
+        static uint32_t r010Thread2RpcReports = 0u;
+
+        if (targetPc == 0x29B640u && r010InitReports < kMaxR010InitReports)
+        {
+            r010InitReports++;
+            std::cerr << "[r010:reqinit] source=0x" << std::hex << sourcePc
+                      << " produce=" << std::dec << static_cast<int32_t>(r010Produce)
+                      << " consume=" << static_cast<int32_t>(r010Consume)
+                      << " sema=0x" << std::hex << r010Sema
+                      << " pumpThread=" << std::dec << static_cast<int32_t>(r010Thread)
+                      << std::endl;
+        }
+        else if (targetPc == 0x29C340u && r010RegisterReports < kMaxR010RegisterReports)
+        {
+            r010RegisterReports++;
+            std::cerr << "[r010:register] source=0x" << std::hex << sourcePc
+                      << " id=" << std::dec << static_cast<int32_t>(_mm_extract_epi32(ctx->r[4], 0))
+                      << " cb=0x" << std::hex << static_cast<uint32_t>(_mm_extract_epi32(ctx->r[7], 0))
+                      << " produce=" << std::dec << static_cast<int32_t>(r010Produce)
+                      << " consume=" << static_cast<int32_t>(r010Consume)
+                      << " sema=0x" << std::hex << r010Sema
+                      << " flag=" << std::dec << static_cast<int32_t>(r010Flag)
+                      << std::endl;
+        }
+        else if (targetPc == 0x29D7B0u && r010PumpEntryReports < kMaxR010PumpEntryReports)
+        {
+            r010PumpEntryReports++;
+            std::cerr << "[r010:pump-entry] source=0x" << std::hex << sourcePc
+                      << " kind=" << describeGuestBranchKind(kind)
+                      << " produce=" << std::dec << static_cast<int32_t>(r010Produce)
+                      << " consume=" << static_cast<int32_t>(r010Consume)
+                      << std::endl;
+        }
+        else if (targetPc == 0x29D7D0u && r010PumpBodyReports < kMaxR010PumpBodyReports)
+        {
+            r010PumpBodyReports++;
+            std::cerr << "[r010:pump-body] source=0x" << std::hex << sourcePc
+                      << " produce=" << std::dec << static_cast<int32_t>(r010Produce)
+                      << " consume=" << static_cast<int32_t>(r010Consume)
+                      << " sema=0x" << std::hex << r010Sema
+                      << " flag=" << std::dec << static_cast<int32_t>(r010Flag)
+                      << std::endl;
+        }
+        else if (targetPc == 0x1CEC50u && r010MgrCreateReports < kMaxR010MgrReports)
+        {
+            r010MgrCreateReports++;
+            std::cerr << "[r010:mgr-create] source=0x" << std::hex << sourcePc
+                      << " mgrBefore=0x" << r010Mgr
+                      << " produce=" << std::dec << static_cast<int32_t>(r010Produce)
+                      << " consume=" << static_cast<int32_t>(r010Consume)
+                      << " index_a=" << std::hex << r010IndexA
+                      << " index_b=" << r010IndexB
+                      << " sema=0x" << r010Sema
+                      << " pumpThread=" << std::dec << static_cast<int32_t>(r010Thread)
+                      << " flag=" << static_cast<int32_t>(r010Flag)
+                      << std::dec << std::endl;
+        }
+        else if (targetPc == 0x1CEBF0u && r010MgrDestroyReports < kMaxR010MgrReports)
+        {
+            r010MgrDestroyReports++;
+            std::cerr << "[r010:mgr-destroy] source=0x" << std::hex << sourcePc
+                      << " mgrBefore=0x" << r010Mgr
+                      << " produce=" << std::dec << static_cast<int32_t>(r010Produce)
+                      << " consume=" << static_cast<int32_t>(r010Consume)
+                      << " index_a=" << std::hex << r010IndexA
+                      << " index_b=" << r010IndexB
+                      << " sema=0x" << r010Sema
+                      << " pumpThread=" << std::dec << static_cast<int32_t>(r010Thread)
+                      << " flag=" << static_cast<int32_t>(r010Flag)
+                      << std::dec << std::endl;
+        }
+        else if (targetPc == 0x1CFE30u && r010RecInitReports < kMaxR010RecInitReports)
+        {
+            r010RecInitReports++;
+            std::cerr << "[r010:rec-init] a0=0x" << std::hex
+                      << static_cast<uint32_t>(_mm_extract_epi32(ctx->r[4], 0))
+                      << " mgr=0x" << r010Mgr
+                      << " produce=" << std::dec << static_cast<int32_t>(r010Produce)
+                      << " consume=" << static_cast<int32_t>(r010Consume)
+                      << " index_a=" << std::hex << r010IndexA
+                      << " index_b=" << r010IndexB
+                      << " sema=0x" << r010Sema
+                      << " pumpThread=" << std::dec << static_cast<int32_t>(r010Thread)
+                      << " flag=" << static_cast<int32_t>(r010Flag)
+                      << std::dec << std::endl;
+        }
+        else if (targetPc == 0x123790u && r010Main123790Reports < 24u)
+        {
+            r010Main123790Reports++;
+            uint32_t s110 = 0u, s114 = 0u, s118 = 0u, s120 = 0u;
+            r010CbReadU32(0x30B110u, s110);
+            r010CbReadU32(0x30B114u, s114);
+            r010CbReadU32(0x30B118u, s118);
+            r010CbReadU32(0x30B120u, s120);
+            std::cerr << "[r010:main-123790] source=0x" << std::hex << sourcePc
+                      << " produce=" << std::dec << static_cast<int32_t>(r010Produce)
+                      << " consume=" << static_cast<int32_t>(r010Consume)
+                      << " index_a=" << std::hex << r010IndexA
+                      << " index_b=" << r010IndexB
+                      << " flag=" << std::dec << static_cast<int32_t>(r010Flag)
+                      << " mgr=0x" << std::hex << r010Mgr
+                      << " s30b110=0x" << s110
+                      << " s30b114=0x" << s114
+                      << " s30b118=0x" << s118
+                      << " s30b120=0x" << s120
+                      << std::dec << std::endl;
+        }
+        else if (targetPc == 0x2984B4u && r010Thread2WaitReturnReports < 24u)
+        {
+            r010Thread2WaitReturnReports++;
+            std::cerr << "[r010:thread2-wait-return] source=0x" << std::hex << sourcePc
+                      << " produce=" << std::dec << static_cast<int32_t>(r010Produce)
+                      << " consume=" << static_cast<int32_t>(r010Consume)
+                      << " index_a=" << std::hex << r010IndexA
+                      << " index_b=" << r010IndexB
+                      << " flag=" << std::dec << static_cast<int32_t>(r010Flag)
+                      << " sema=0x" << std::hex << r010Sema
+                      << " pumpThread=" << std::dec << static_cast<int32_t>(r010Thread)
+                      << std::endl;
+        }
+        else if (targetPc == 0x2988D0u && r010Thread2RpcReports < 40u)
+        {
+            r010Thread2RpcReports++;
+            std::cerr << "[r010:thread2-rpc] source=0x" << std::hex << sourcePc
+                      << " a0=" << std::dec << static_cast<int32_t>(_mm_extract_epi32(ctx->r[4], 0))
+                      << " a1=" << static_cast<int32_t>(_mm_extract_epi32(ctx->r[5], 0))
+                      << " produce=" << static_cast<int32_t>(r010Produce)
+                      << " consume=" << static_cast<int32_t>(r010Consume)
+                      << " flag=" << std::dec << static_cast<int32_t>(r010Flag)
+                      << std::endl;
+        }
+    }
+
+    // R010 diagnostic only (KI-20261126-13): every branch dispatched from inside
+    // dlmalloc malloc (0x119CB8-0x11A3A0), to see which internal path really runs.
+    if (r010DispatchDiagEnabled() && sourcePc >= 0x119CB8u && sourcePc <= 0x11A3A0u)
+    {
+        static uint32_t r010MallocTraceReports = 0u;
+        if (r010MallocTraceReports < 40u)
+        {
+            r010MallocTraceReports++;
+            std::cerr << "[r010:dl-trace] src=0x" << std::hex << sourcePc
+                      << " dst=0x" << targetPc
+                      << " kind=" << (isCall ? "call" : "other")
+                      << " v0=0x" << static_cast<uint32_t>(_mm_extract_epi32(ctx->r[2], 0))
+                      << " s1=0x" << static_cast<uint32_t>(_mm_extract_epi32(ctx->r[17], 0))
+                      << std::dec << std::endl;
+        }
+    }
+
+    // R010 diagnostic only (KI-20261126-13): bounded dump of the guest heap arena
+    // init, the arena provider call, the heap teardown, and func_11F210 failures.
+    if (r010DispatchDiagEnabled() && (targetPc == 0x11F570u || targetPc == 0x11F540u || targetPc == 0x119830u || targetPc == 0x11EB00u || targetPc == 0x102E60u || targetPc == 0x119CB8u || targetPc == 0x119A60u || targetPc == 0x11C270u || targetPc == 0x11A818u || targetPc == 0x11F5ACu))
+    {
+        static uint32_t r010HeapInitReports = 0u;
+        static uint32_t r010HeapFreeReports = 0u;
+        static uint32_t r010ArenaReports = 0u;
+        static uint32_t r010AllocFailReports = 0u;
+        static uint32_t r010ChainReports = 0u;
+        static uint32_t r010MallocReturnReports = 0u;
+        constexpr uint32_t kMaxR010HeapReports = 4u;
+        constexpr uint32_t kMaxR010AllocFailReports = 12u;
+        constexpr uint32_t kMaxR010ChainReports = 12u;
+        constexpr uint32_t kMaxR010MallocReturnReports = 4u;
+
+        auto r010HeapReadU32 = [rdram](uint32_t addr, uint32_t &out) -> bool
+        {
+            if (!rdram || addr > PS2_RAM_SIZE - sizeof(uint32_t))
+            {
+                out = 0u;
+                return false;
+            }
+
+            std::memcpy(&out, rdram + addr, sizeof(uint32_t));
+            return true;
+        };
+
+        uint32_t r010MallocCtl = 0u;
+        uint32_t r010HeapBase = 0u;
+        uint32_t r010HeapEnd = 0u;
+        uint32_t r010HeapSize = 0u;
+        uint32_t r010HeapUsed = 0u;
+        uint32_t r010FreeHead = 0u;
+        uint32_t r010FreeCount = 0u;
+        uint32_t r010UsedCount = 0u;
+        uint32_t r010SbrkCur = 0u;
+        r010HeapReadU32(0x2C81C8u, r010MallocCtl);
+        r010HeapReadU32(0x2C4B0Cu, r010SbrkCur);
+        r010HeapReadU32(0x3088D0u, r010HeapBase);
+        r010HeapReadU32(0x3088D4u, r010HeapEnd);
+        r010HeapReadU32(0x3088D8u, r010HeapSize);
+        r010HeapReadU32(0x3088DCu, r010HeapUsed);
+        r010HeapReadU32(0x3088ECu, r010FreeHead);
+        r010HeapReadU32(0x3088F0u, r010FreeCount);
+        r010HeapReadU32(0x3088FCu, r010UsedCount);
+
+        if (targetPc == 0x11F570u && r010HeapInitReports < kMaxR010HeapReports)
+        {
+            r010HeapInitReports++;
+            std::cerr << "[r010:heap-init] source=0x" << std::hex << sourcePc
+                      << " want=0x" << static_cast<uint32_t>(_mm_extract_epi32(ctx->r[4], 0))
+                      << " mallocCtl=0x" << r010MallocCtl
+                      << " heapBase=0x" << r010HeapBase
+                      << " heapSize=0x" << r010HeapSize
+                      << std::dec << std::endl;
+        }
+        else if (targetPc == 0x11F540u && r010HeapFreeReports < kMaxR010HeapReports)
+        {
+            r010HeapFreeReports++;
+            std::cerr << "[r010:heap-free] source=0x" << std::hex << sourcePc
+                      << " heapBase=0x" << r010HeapBase
+                      << " heapSize=0x" << r010HeapSize
+                      << " used=0x" << r010HeapUsed
+                      << " freeCount=" << std::dec << static_cast<int32_t>(r010FreeCount)
+                      << std::endl;
+        }
+        else if (targetPc == 0x119830u && r010ArenaReports < kMaxR010HeapReports)
+        {
+            r010ArenaReports++;
+            std::cerr << "[r010:arena] source=0x" << std::hex << sourcePc
+                      << " align=0x" << static_cast<uint32_t>(_mm_extract_epi32(ctx->r[4], 0))
+                      << " size=0x" << static_cast<uint32_t>(_mm_extract_epi32(ctx->r[5], 0))
+                      << " mallocCtl=0x" << r010MallocCtl
+                      << std::dec << std::endl;
+        }
+        else if (targetPc == 0x11A818u && r010ChainReports < kMaxR010ChainReports)
+        {
+            r010ChainReports++;
+            std::cerr << "[r010:dl-unlock] source=0x" << std::hex << sourcePc
+                      << " s1=0x" << static_cast<uint32_t>(_mm_extract_epi32(ctx->r[17], 0))
+                      << " v0=0x" << static_cast<uint32_t>(_mm_extract_epi32(ctx->r[2], 0))
+                      << std::dec << std::endl;
+        }
+        else if (targetPc == 0x119CB8u && r010ChainReports < kMaxR010ChainReports)
+        {
+            r010ChainReports++;
+            uint32_t r010Top = 0u;
+            uint32_t r010TopSize = 0u;
+            uint32_t r010BinMap = 0u;
+            uint32_t r010MmapLim = 0u;
+            r010HeapReadU32(0x2C81E0u, r010Top);
+            r010HeapReadU32(r010Top + 4u, r010TopSize);
+            r010HeapReadU32(0x2C81DCu, r010BinMap);
+            r010HeapReadU32(0x2C85F0u, r010MmapLim);
+            std::cerr << "[r010:dlmalloc] source=0x" << std::hex << sourcePc
+                      << " nb=0x" << static_cast<uint32_t>(_mm_extract_epi32(ctx->r[5], 0))
+                      << " top=0x" << r010Top
+                      << " topSize=0x" << (r010TopSize & ~3u)
+                      << " binMap=0x" << r010BinMap
+                      << " w2C85F0=0x" << r010MmapLim
+                      << " sbrkCur=0x" << r010SbrkCur
+                      << std::dec << std::endl;
+        }
+        else if (targetPc == 0x11F5ACu && r010MallocReturnReports < kMaxR010MallocReturnReports)
+        {
+            r010MallocReturnReports++;
+            uint32_t r010Top = 0u;
+            uint32_t r010TopSize = 0u;
+            uint32_t r010BinMap = 0u;
+            r010HeapReadU32(0x2C81E0u, r010Top);
+            r010HeapReadU32(r010Top + 4u, r010TopSize);
+            r010HeapReadU32(0x2C81DCu, r010BinMap);
+            std::cerr << "[r010:dl-return] source=0x" << std::hex << sourcePc
+                      << " v0=0x" << static_cast<uint32_t>(_mm_extract_epi32(ctx->r[2], 0))
+                      << " top=0x" << r010Top
+                      << " topSize=0x" << (r010TopSize & ~3u)
+                      << " binMap=0x" << r010BinMap
+                      << " sbrkCur=0x" << r010SbrkCur
+                      << std::dec << std::endl;
+        }
+        else if (targetPc == 0x119A60u && r010ChainReports < kMaxR010ChainReports)
+        {
+            r010ChainReports++;
+            std::cerr << "[r010:sys-alloc] source=0x" << std::hex << sourcePc
+                      << " nb=0x" << static_cast<uint32_t>(_mm_extract_epi32(ctx->r[5], 0))
+                      << std::dec << std::endl;
+        }
+        else if (targetPc == 0x11C270u && r010ChainReports < kMaxR010ChainReports)
+        {
+            r010ChainReports++;
+            std::cerr << "[r010:hbrk] source=0x" << std::hex << sourcePc
+                      << " size=0x" << static_cast<uint32_t>(_mm_extract_epi32(ctx->r[5], 0))
+                      << " heapCursor=0x" << r010SbrkCur
+                      << " runtimeLimit=0x" << guestHeapLimit()
+                      << std::dec << std::endl;
+        }
+        else if (targetPc == 0x102E60u && r010AllocFailReports < kMaxR010AllocFailReports)
+        {
+            r010AllocFailReports++;
+            const uint32_t r010Want = static_cast<uint32_t>(_mm_extract_epi32(ctx->r[4], 0));
+            std::cerr << "[r010:sbrk] want=0x" << std::hex << r010Want
+                      << " heapCursor=0x" << r010SbrkCur
+                      << " heapNew=0x" << static_cast<uint32_t>(r010SbrkCur + r010Want)
+                      << " runtimeBase=0x" << guestHeapBase()
+                      << " runtimeEnd=0x" << guestHeapEnd()
+                      << " runtimeLimit=0x" << guestHeapLimit()
+                      << std::dec << std::endl;
+        }
+        else if (targetPc == 0x11EB00u && sourcePc == 0x11F4A0u && r010AllocFailReports < kMaxR010AllocFailReports)
+        {
+            r010AllocFailReports++;
+            std::cerr << "[r010:alloc-fail] want=0x" << std::hex
+                      << static_cast<uint32_t>(_mm_extract_epi32(ctx->r[18], 0))
+                      << " heapBase=0x" << r010HeapBase
+                      << " heapEnd=0x" << r010HeapEnd
+                      << " heapSize=0x" << r010HeapSize
+                      << " used=0x" << r010HeapUsed
+                      << " freeHead=0x" << r010FreeHead
+                      << " freeCount=" << std::dec << static_cast<int32_t>(r010FreeCount)
+                      << " usedCount=" << static_cast<int32_t>(r010UsedCount)
+                      << std::endl;
+        }
+    }
+
+    auto logJumpinDiscoverBoundary = [&](int reason)
+    {
+        const char *reasonText = "unknown";
+        switch (reason)
+        {
+        case 1:
+            reasonText = "ee-scheduler-excluded";
+            break;
+        case 2:
+            reasonText = "bad-target-read";
+            break;
+        case 3:
+            reasonText = "not-jr-ra-nop-stub";
+            break;
+        case 4:
+            reasonText = "not-code-address";
+            break;
+        case 5:
+            reasonText = "vblank-limit";
+            break;
+        case 6:
+            reasonText = "skip-limit";
+            break;
+        case 7:
+            reasonText = "bad-return-address";
+            break;
+        default:
+            break;
+        }
+
+        std::cerr << "[jumpin-discover:boundary] kind=" << describeGuestBranchKind(kind)
+                  << " target=0x" << std::hex << targetPc
+                  << " source=0x" << sourcePc
+                  << " reason=" << reasonText
+                  << " vblank=" << std::dec << (m_eeScheduler ? m_eeScheduler->currentVSyncTick() : 0ull)
+                  << std::endl;
+    };
+
+    if (!isCall)
+    {
+        if (!hasFunction(targetPc))
+        {
+            int jumpinReason = 0;
+            if (tryJumpinDiscoverSkip(rdram, ctx, targetPc, sourcePc, kind, debugName, jumpinReason))
+                return true;
+
+            reportMissingFunction(rdram, ctx, targetPc, sourcePc, kind, debugName);
+            if (ps2_log::jumpin_discover_enabled())
+            {
+                logJumpinDiscoverBoundary(jumpinReason);
+                requestStop();
+                return false;
+            }
+        }
+
+        ctx->pc = targetPc;
+        return false;
+    }
+
+    if (!hasFunction(targetPc))
+    {
+        int jumpinReason = 0;
+        if (tryJumpinDiscoverSkip(rdram, ctx, targetPc, sourcePc, kind, debugName, jumpinReason))
+            return true;
+
+        reportMissingFunction(rdram, ctx, targetPc, sourcePc, kind, debugName);
+        if (ps2_log::jumpin_discover_enabled())
+        {
+            logJumpinDiscoverBoundary(jumpinReason);
+            requestStop();
+            return false;
+        }
+
+        const MissingFunctionPolicy policy = missingFunctionPolicy();
+
+        if (policy == MissingFunctionPolicy::SkipCallDebug && isCall)
+        {
+            ctx->pc = fallthroughPc;
+            return true;
+        }
+
+        if (policy == MissingFunctionPolicy::ContinueToTarget)
+        {
+            ctx->pc = targetPc;
+            // if you need the app to keep open to open debug pannel change this to false
+            return false;
+        }
+
+        return false;
+    }
+
+    RecompiledFunction targetFn = lookupFunction(targetPc);
+    const uint32_t entryPc = ctx->pc;
+
+    static thread_local uint32_t r004DispatchDepth = 0u;
+    static thread_local uint32_t r004DispatchMaxDepth = 0u;
+    static uint32_t r004DispatchDepthReports = 0u;
+    ++r004DispatchDepth;
+    if (r004DispatchDepth > r004DispatchMaxDepth) {
+        r004DispatchMaxDepth = r004DispatchDepth;
+        if (ps2_log::callback_stack_diag_enabled() && r004DispatchMaxDepth >= 32u && r004DispatchDepthReports < 32u) {
+            ++r004DispatchDepthReports;
+            std::cerr << "[r004:dispatch-depth] max=" << r004DispatchMaxDepth
+                      << " depth=" << r004DispatchDepth
+                      << " target=0x" << std::hex << targetPc
+                      << " source=0x" << sourcePc
+                      << std::dec << std::endl;
+        }
+    }
+    struct DispatchDepthGuard {
+        uint32_t &depth;
+        explicit DispatchDepthGuard(uint32_t &d) : depth(d) {}
+        ~DispatchDepthGuard() { --depth; }
+    } dispatchDepthGuard(r004DispatchDepth);
+
+    targetFn(rdram, ctx, this);
+
+    if (isStopRequested() || ctx->pc == 0u)
+    {
+        return false;
+    }
+
+    if (ctx->pc == entryPc)
+    {
+        ctx->pc = fallthroughPc;
+    }
+
+    return ctx->pc == fallthroughPc;
+}
+
+void PS2Runtime::SignalException(R5900Context *ctx, PS2Exception exception)
+{
+    if (exception == EXCEPTION_INTEGER_OVERFLOW)
+    {
+        HandleIntegerOverflow(ctx);
+        return;
+    }
+
+    raiseCop0Exception(ctx, static_cast<uint32_t>(exception),
+                       exception == EXCEPTION_TLB_REFILL);
+}
+
+void PS2Runtime::executeVU0Microprogram(uint8_t *rdram, R5900Context *ctx, uint32_t address)
+{
+    (void)rdram;
+
+    uint8_t *const vu0Code = m_memory.getVU0Code();
+    uint8_t *const vu0Data = m_memory.getVU0Data();
+    const uint32_t startPC = address & ~0x7u;
+
+    if (!vu0Code || !vu0Data || startPC + 8u > PS2_VU0_CODE_SIZE)
+    {
+        seedVu0IdleSuccess(ctx);
+        return;
+    }
+
+    m_vu0.reset();
+    copyVu0ContextToState(ctx, m_vu0.state());
+    m_vu0.execute(vu0Code, PS2_VU0_CODE_SIZE,
+                  vu0Data, PS2_VU0_DATA_SIZE,
+                  m_gs, &m_memory,
+                  startPC, 0u, ctx->vu0_itop, 4096);
+    copyVu0StateToContext(m_vu0.state(), ctx);
+}
+
+void PS2Runtime::vu0StartMicroProgram(uint8_t *rdram, R5900Context *ctx, uint32_t address)
+{
+    // VCALLMS and VCALLMSR both route here.
+    executeVU0Microprogram(rdram, ctx, address);
+}
+
+void PS2Runtime::handleSyscall(uint8_t *rdram, R5900Context *ctx)
+{
+    handleSyscall(rdram, ctx, 0);
+}
+
+void PS2Runtime::handleSyscall(uint8_t *rdram, R5900Context *ctx, uint32_t encodedSyscallId)
+{
+    if (ctx->in_delay_slot)
+    {
+        throw std::runtime_error("Attempted to execute a syscall inside a branch delay slot! "
+                                 "This breaks the atomic basic block model and is structurally unsupported by the emulator.");
+    }
+
+    const uint32_t syscallId = (encodedSyscallId != 0u)
+                                   ? encodedSyscallId
+                                   : getRegU32(ctx, 3); // $v1 / $3 is the EE kernel syscall number
+
+    if (ps2_syscalls::dispatchNumericSyscall(syscallId, rdram, ctx, this))
+    {
+        return;
+    }
+
+    // God help you
+    ps2_syscalls::TODO(rdram, ctx, this, encodedSyscallId);
+}
+
+void PS2Runtime::handleBreak(uint8_t *rdram, R5900Context *ctx)
+{
+    raiseCop0Exception(ctx, EXCEPTION_BREAKPOINT);
+}
+
+void PS2Runtime::drainCompletedDmacHandlers(uint8_t *rdram)
+{
+    for (uint32_t cause : m_memory.consumeCompletedDmacCauses())
+    {
+        ps2_syscalls::dispatchDmacHandlersForCause(rdram, this, cause);
+    }
+}
+
+void PS2Runtime::handleTrap(uint8_t *rdram, R5900Context *ctx)
+{
+    raiseCop0Exception(ctx, EXCEPTION_TRAP);
+}
+
+void PS2Runtime::handleTLBR(uint8_t *rdram, R5900Context *ctx)
+{
+    uint32_t vpn = 0;
+    uint32_t pfn = 0;
+    uint32_t mask = 0;
+    bool valid = false;
+
+    const uint32_t index = ctx->cop0_index & 0x3Fu;
+    if (!m_memory.tlbRead(index, vpn, pfn, mask, valid))
+    {
+        raiseCop0Exception(ctx, EXCEPTION_RESERVED_INSTRUCTION);
+        return;
+    }
+
+    // Preserve low ASID bits in EntryHi.
+    ctx->cop0_entryhi = (ctx->cop0_entryhi & 0x00000FFFu) | (vpn & 0xFFFFF000u);
+    ctx->cop0_entrylo0 = (ctx->cop0_entrylo0 & ~0x03FFFFC2u) |
+                         ((pfn & 0x000FFFFFu) << 6) |
+                         (valid ? 0x2u : 0u);
+    ctx->cop0_pagemask = mask & 0x01FFE000u;
+}
+
+void PS2Runtime::handleTLBWI(uint8_t *rdram, R5900Context *ctx)
+{
+    const uint32_t index = ctx->cop0_index & 0x3Fu;
+    const uint32_t vpn = ctx->cop0_entryhi & 0xFFFFF000u;
+    const uint32_t pfn = (ctx->cop0_entrylo0 >> 6) & 0x000FFFFFu;
+    const uint32_t mask = ctx->cop0_pagemask & 0x01FFE000u;
+    const bool valid = (ctx->cop0_entrylo0 & 0x2u) != 0u;
+
+    if (!m_memory.tlbWrite(index, vpn, pfn, mask, valid))
+    {
+        raiseCop0Exception(ctx, EXCEPTION_RESERVED_INSTRUCTION);
+    }
+}
+
+void PS2Runtime::handleTLBWR(uint8_t *rdram, R5900Context *ctx)
+{
+    const uint32_t entryCount = static_cast<uint32_t>(m_memory.tlbEntryCount());
+    if (entryCount == 0)
+    {
+        raiseCop0Exception(ctx, EXCEPTION_RESERVED_INSTRUCTION);
+        return;
+    }
+
+    const uint32_t wired = std::min(ctx->cop0_wired, entryCount - 1);
+    uint32_t random = ctx->cop0_random % entryCount;
+    if (random < wired)
+    {
+        random = wired;
+    }
+
+    const uint32_t vpn = ctx->cop0_entryhi & 0xFFFFF000u;
+    const uint32_t pfn = (ctx->cop0_entrylo0 >> 6) & 0x000FFFFFu;
+    const uint32_t mask = ctx->cop0_pagemask & 0x01FFE000u;
+    const bool valid = (ctx->cop0_entrylo0 & 0x2u) != 0u;
+
+    if (!m_memory.tlbWrite(random, vpn, pfn, mask, valid))
+    {
+        raiseCop0Exception(ctx, EXCEPTION_RESERVED_INSTRUCTION);
+        return;
+    }
+
+    // Keep COP0 bookkeeping in sync with the selected slot.
+    ctx->cop0_index = (ctx->cop0_index & ~0x3Fu) | (random & 0x3Fu);
+    ctx->cop0_random = (random <= wired) ? (entryCount - 1) : (random - 1);
+}
+
+void PS2Runtime::handleTLBP(uint8_t *rdram, R5900Context *ctx)
+{
+    const int32_t index = m_memory.tlbProbe(ctx->cop0_entryhi & 0xFFFFF000u);
+    if (index >= 0)
+    {
+        ctx->cop0_index = (ctx->cop0_index & ~0x8000003Fu) |
+                          (static_cast<uint32_t>(index) & 0x3Fu);
+    }
+    else
+    {
+        // MIPS sets probe failure bit (P) in Index[31].
+        ctx->cop0_index |= 0x80000000u;
+    }
+}
+
+void PS2Runtime::clearLLBit(R5900Context *ctx)
+{
+    // LL/SC reservation is tracked separately from COP0 Status.
+    ctx->llbit = 0;
+    ctx->lladdr = 0;
+}
+
+uint32_t PS2Runtime::alignGuestHeapValue(uint32_t value, uint32_t alignment)
+{
+    if (alignment == 0)
+    {
+        return value;
+    }
+
+    const uint32_t mask = alignment - 1u;
+    if (value > (std::numeric_limits<uint32_t>::max() - mask))
+    {
+        return std::numeric_limits<uint32_t>::max();
+    }
+    return (value + mask) & ~mask;
+}
+
+bool PS2Runtime::isGuestHeapAlignmentValid(uint32_t alignment)
+{
+    return alignment != 0u && (alignment & (alignment - 1u)) == 0u;
+}
+
+uint32_t PS2Runtime::normalizeGuestHeapAlignment(uint32_t alignment)
+{
+    if (!isGuestHeapAlignmentValid(alignment))
+    {
+        return kGuestHeapDefaultAlignment;
+    }
+    return std::max(alignment, kGuestHeapDefaultAlignment);
+}
+
+uint32_t PS2Runtime::clampGuestHeapBase(uint32_t guestBase) const
+{
+    uint32_t normalized = guestBase;
+    if (normalized >= PS2_RAM_SIZE)
+    {
+        normalized &= PS2_RAM_MASK;
+    }
+    const uint32_t hardLimit = std::min(kGuestHeapHardLimit, PS2_RAM_SIZE);
+    return std::min(normalized, hardLimit);
+}
+
+uint32_t PS2Runtime::clampGuestHeapLimit(uint32_t guestLimit) const
+{
+    const uint32_t hardLimit = std::min(kGuestHeapHardLimit, PS2_RAM_SIZE);
+    if (guestLimit == 0u || guestLimit > hardLimit)
+    {
+        return hardLimit;
+    }
+    return guestLimit;
+}
+
+bool PS2Runtime::guestHeapCallbackGuardEnabled() const
+{
+    // Isolated-experiment knob only. Default off keeps the current allocation behavior unchanged.
+    static const bool enabled = []()
+    {
+        const char *value = std::getenv("PS2X_GUEST_HEAP_GUARD");
+        return value != nullptr && value[0] != '\0' && value[0] != '0';
+    }();
+    return enabled;
+}
+
+bool PS2Runtime::asyncCallbackStackOverlapsHeapBlocksLocked(uint32_t start, uint32_t end) const
+{
+    if (end <= start)
+    {
+        return false;
+    }
+
+    const uint64_t reqStart = static_cast<uint64_t>(start);
+    const uint64_t reqEnd = static_cast<uint64_t>(end);
+
+    for (const GuestHeapBlock &block : m_guestHeapBlocks)
+    {
+        if (block.free)
+        {
+            continue;
+        }
+
+        const uint64_t blockStart = block.addr;
+        const uint64_t blockEnd = static_cast<uint64_t>(block.addr) + static_cast<uint64_t>(block.size);
+        if (reqStart < blockEnd && reqEnd > blockStart)
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+void PS2Runtime::updateCallbackStackDiagLocked(uint32_t top)
+{
+    m_diagCallbackTop.store(top, std::memory_order_relaxed);
+    uint32_t cur = m_diagMinCallbackTop.load(std::memory_order_relaxed);
+    while (top < cur && !m_diagMinCallbackTop.compare_exchange_weak(cur, top, std::memory_order_relaxed))
+    {
+    }
+    if (ps2_log::callback_stack_diag_enabled())
+    {
+        const uint64_t maxAllocEnd = m_diagMaxAllocEnd.load(std::memory_order_relaxed);
+        const int64_t gap = static_cast<int64_t>(top) - static_cast<int64_t>(maxAllocEnd);
+        std::cerr << "[r010:stack-watermark] callbackTop=0x" << std::hex << top
+                  << " maxAllocEnd=0x" << maxAllocEnd
+                  << " floor=0x" << m_asyncCallbackStackFloor
+                  << " gap=0x" << (gap >= 0 ? static_cast<uint64_t>(gap) : 0ull)
+                  << (gap < 0 ? " OVERLAP" : "") << std::dec << std::endl;
+    }
+}
+
+void PS2Runtime::observeGuestHeapAllocDiagLocked(uint32_t alignedAddr, uint32_t allocSize, uint64_t allocEnd, bool countAllocation)
+{
+    if (countAllocation)
+    {
+        m_diagAllocCount.fetch_add(1u, std::memory_order_relaxed);
+    }
+    const uint32_t newMax = static_cast<uint32_t>(allocEnd);
+    uint32_t prevMax = m_diagMaxAllocEnd.load(std::memory_order_relaxed);
+    while (newMax > prevMax && !m_diagMaxAllocEnd.compare_exchange_weak(prevMax, newMax, std::memory_order_relaxed))
+    {
+    }
+    const uint32_t top = m_diagCallbackTop.load(std::memory_order_relaxed);
+    const int64_t gap = static_cast<int64_t>(top) - static_cast<int64_t>(allocEnd);
+    bool first = !m_diagMinGapSet.load(std::memory_order_relaxed);
+    int64_t curGap = m_diagMinGap.load(std::memory_order_relaxed);
+    while ((first || gap < curGap) && !m_diagMinGap.compare_exchange_weak(curGap, gap, std::memory_order_relaxed))
+    {
+        first = false;
+    }
+    m_diagMinGapSet.store(true, std::memory_order_relaxed);
+
+    if (ps2_log::callback_stack_diag_enabled() && (newMax > prevMax || gap < 0))
+    {
+        std::cerr << "[r010:heap-watermark] addr=0x" << std::hex << alignedAddr
+                  << " size=0x" << allocSize
+                  << " allocEnd=0x" << newMax
+                  << " callbackTop=0x" << top
+                  << " gap=0x" << (gap >= 0 ? static_cast<uint64_t>(gap) : 0ull)
+                  << (gap < 0 ? " OVERLAP" : "") << std::dec << std::endl;
+    }
+}
+
+void PS2Runtime::resetGuestHeapLocked(uint32_t guestBase, uint32_t guestLimit)
+{
+    uint32_t base = alignGuestHeapValue(clampGuestHeapBase(guestBase), kGuestHeapDefaultAlignment);
+    uint32_t limit = clampGuestHeapLimit(guestLimit);
+    if (base == 0u)
+    {
+        const uint32_t fallbackBase = (m_guestHeapSuggestedBase != 0u) ? m_guestHeapSuggestedBase : kGuestHeapDefaultBase;
+        base = alignGuestHeapValue(clampGuestHeapBase(fallbackBase), kGuestHeapDefaultAlignment);
+    }
+
+    if (limit <= base)
+    {
+        base = alignGuestHeapValue(clampGuestHeapBase(m_guestHeapSuggestedBase), kGuestHeapDefaultAlignment);
+        limit = clampGuestHeapLimit(0u);
+    }
+
+    if (limit <= base)
+    {
+        base = 0u;
+        limit = 0u;
+    }
+
+    m_guestHeapBlocks.clear();
+    if (limit > base)
+    {
+        m_guestHeapBlocks.push_back({base, limit - base, true});
+    }
+
+    m_guestHeapBase = base;
+    m_guestHeapEnd = base;
+    m_guestHeapLimit = limit;
+    m_guestHeapConfigured = true;
+}
+
+void PS2Runtime::ensureGuestHeapInitializedLocked()
+{
+    if (m_guestHeapConfigured)
+    {
+        return;
+    }
+
+    const uint32_t suggested = (m_guestHeapSuggestedBase == 0u) ? kGuestHeapDefaultBase : m_guestHeapSuggestedBase;
+    resetGuestHeapLocked(suggested, clampGuestHeapLimit(0u));
+}
+
+int32_t PS2Runtime::findGuestHeapBlockIndexLocked(uint32_t guestAddr) const
+{
+    const uint32_t normalizedAddr = guestAddr & PS2_RAM_MASK;
+    for (size_t i = 0; i < m_guestHeapBlocks.size(); ++i)
+    {
+        const GuestHeapBlock &block = m_guestHeapBlocks[i];
+        if (!block.free && block.addr == normalizedAddr)
+        {
+            return static_cast<int32_t>(i);
+        }
+    }
+    return -1;
+}
+
+uint32_t PS2Runtime::allocateGuestBlockLocked(uint32_t size, uint32_t alignment)
+{
+    if (size == 0u)
+    {
+        return 0u;
+    }
+
+    const uint32_t normalizedAlignment = normalizeGuestHeapAlignment(alignment);
+    if (size > (std::numeric_limits<uint32_t>::max() - (kGuestHeapDefaultAlignment - 1u)))
+    {
+        return 0u;
+    }
+
+    const uint32_t allocSize = alignGuestHeapValue(size, kGuestHeapDefaultAlignment);
+    if (allocSize == 0u)
+    {
+        return 0u;
+    }
+
+    for (size_t i = 0; i < m_guestHeapBlocks.size(); ++i)
+    {
+        const GuestHeapBlock block = m_guestHeapBlocks[i];
+        if (!block.free)
+        {
+            continue;
+        }
+
+        const uint64_t blockStart = block.addr;
+        const uint64_t blockEnd = blockStart + static_cast<uint64_t>(block.size);
+        const uint32_t alignedAddr = alignGuestHeapValue(block.addr, normalizedAlignment);
+        if (alignedAddr < block.addr)
+        {
+            continue;
+        }
+
+        const uint64_t alignedStart = alignedAddr;
+        if (alignedStart > blockEnd)
+        {
+            continue;
+        }
+
+        const uint64_t allocEnd = alignedStart + static_cast<uint64_t>(allocSize);
+        if (allocEnd > blockEnd)
+        {
+            continue;
+        }
+
+        // R010: overlap check against the async callback stack area. Default is observe-only;
+        // PS2X_GUEST_HEAP_GUARD=1 turns it into a hard rejection for isolated verification runs.
+        const uint32_t diagCallbackTop = m_diagCallbackTop.load(std::memory_order_relaxed);
+        if (allocEnd > diagCallbackTop)
+        {
+            const uint32_t hits = m_diagGuardHits.fetch_add(1u, std::memory_order_relaxed) + 1u;
+            const bool guard = guestHeapCallbackGuardEnabled();
+            if (ps2_log::callback_stack_diag_enabled() && hits <= 128u)
+            {
+                std::cerr << "[r010:heap-guard] reason=callbackTop addr=0x" << std::hex << alignedAddr
+                          << " size=0x" << allocSize
+                          << " allocEnd=0x" << static_cast<uint32_t>(allocEnd)
+                          << " callbackTop=0x" << diagCallbackTop
+                          << " floor=0x" << m_asyncCallbackStackFloor
+                          << " hits=" << std::dec << hits
+                          << " action=" << (guard ? "skip" : "allow") << std::endl;
+            }
+            if (guard)
+            {
+                m_diagGuardSkips.fetch_add(1u, std::memory_order_relaxed);
+                continue;
+            }
+        }
+
+        const uint32_t prefixSize = static_cast<uint32_t>(alignedStart - blockStart);
+        const uint32_t suffixSize = static_cast<uint32_t>(blockEnd - allocEnd);
+
+        std::vector<GuestHeapBlock> replacement;
+        replacement.reserve(3);
+        if (prefixSize > 0u)
+        {
+            replacement.push_back({block.addr, prefixSize, true});
+        }
+        replacement.push_back({alignedAddr, allocSize, false});
+        if (suffixSize > 0u)
+        {
+            replacement.push_back({static_cast<uint32_t>(allocEnd), suffixSize, true});
+        }
+
+        m_guestHeapBlocks.erase(m_guestHeapBlocks.begin() + static_cast<std::ptrdiff_t>(i));
+        m_guestHeapBlocks.insert(m_guestHeapBlocks.begin() + static_cast<std::ptrdiff_t>(i),
+                                 replacement.begin(),
+                                 replacement.end());
+
+        m_guestHeapEnd = std::max(m_guestHeapEnd, static_cast<uint32_t>(allocEnd));
+        observeGuestHeapAllocDiagLocked(alignedAddr, allocSize, allocEnd, true);
+        return alignedAddr;
+    }
+
+    m_diagAllocFailCount.fetch_add(1u, std::memory_order_relaxed);
+    return 0u;
+}
+
+void PS2Runtime::coalesceGuestHeapLocked()
+{
+    if (m_guestHeapBlocks.empty())
+    {
+        return;
+    }
+
+    size_t i = 1;
+    while (i < m_guestHeapBlocks.size())
+    {
+        GuestHeapBlock &prev = m_guestHeapBlocks[i - 1];
+        GuestHeapBlock &curr = m_guestHeapBlocks[i];
+        const uint64_t prevEnd = static_cast<uint64_t>(prev.addr) + static_cast<uint64_t>(prev.size);
+        if (prev.free && curr.free && prevEnd == curr.addr)
+        {
+            prev.size += curr.size;
+            m_guestHeapBlocks.erase(m_guestHeapBlocks.begin() + static_cast<std::ptrdiff_t>(i));
+            continue;
+        }
+        ++i;
+    }
+}
+
+void PS2Runtime::freeGuestBlockLocked(uint32_t guestAddr)
+{
+    const int32_t index = findGuestHeapBlockIndexLocked(guestAddr);
+    if (index < 0)
+    {
+        return;
+    }
+
+    m_guestHeapBlocks[static_cast<size_t>(index)].free = true;
+    coalesceGuestHeapLocked();
+}
+
+void PS2Runtime::configureGuestHeap(uint32_t guestBase, uint32_t guestLimit)
+{
+    std::lock_guard<std::mutex> lock(m_guestHeapMutex);
+    uint32_t normalizedBase = alignGuestHeapValue(clampGuestHeapBase(guestBase), kGuestHeapDefaultAlignment);
+    if (normalizedBase == 0u)
+    {
+        normalizedBase = (m_guestHeapSuggestedBase != 0u) ? m_guestHeapSuggestedBase : kGuestHeapDefaultBase;
+    }
+    m_guestHeapSuggestedBase = normalizedBase;
+    resetGuestHeapLocked(normalizedBase, guestLimit);
+}
+
+uint32_t PS2Runtime::guestMalloc(uint32_t size, uint32_t alignment)
+{
+    std::lock_guard<std::mutex> lock(m_guestHeapMutex);
+    ensureGuestHeapInitializedLocked();
+    const uint32_t addr = allocateGuestBlockLocked(size, alignment);
+    if (addr != 0u && addr <= 0x182327cu && 0x182327cu < addr + size)
+    {
+        std::cerr << "[guestMalloc:target-candidate] addr=0x" << std::hex << addr
+                  << " size=0x" << size << " alignment=0x" << alignment
+                  << " heapEnd=0x" << m_guestHeapEnd << std::dec << std::endl;
+    }
+    return addr;
+}
+
+uint32_t PS2Runtime::guestCalloc(uint32_t count, uint32_t size, uint32_t alignment)
+{
+    if (count == 0u || size == 0u)
+    {
+        return 0u;
+    }
+    if (count > (std::numeric_limits<uint32_t>::max() / size))
+    {
+        return 0u;
+    }
+
+    const uint32_t totalSize = count * size;
+    const uint32_t guestAddr = guestMalloc(totalSize, alignment);
+    if (guestAddr != 0u)
+    {
+        uint8_t *rdram = m_memory.getRDRAM();
+        if (rdram)
+        {
+            uint32_t physAddr = guestAddr & PS2_RAM_MASK;
+            if (physAddr + totalSize <= PS2_RAM_SIZE)
+                std::memset(rdram + physAddr, 0, totalSize);
+        }
+    }
+
+    return guestAddr;
+}
+
+uint32_t PS2Runtime::guestRealloc(uint32_t guestAddr, uint32_t newSize, uint32_t alignment)
+{
+    if (guestAddr == 0u)
+    {
+        return guestMalloc(newSize, alignment);
+    }
+    if (newSize == 0u)
+    {
+        guestFree(guestAddr);
+        return 0u;
+    }
+
+    if (newSize > (std::numeric_limits<uint32_t>::max() - (kGuestHeapDefaultAlignment - 1u)))
+    {
+        return 0u;
+    }
+
+    const uint32_t normalizedAlignment = normalizeGuestHeapAlignment(alignment);
+    const uint32_t requestedSize = alignGuestHeapValue(newSize, kGuestHeapDefaultAlignment);
+
+    std::lock_guard<std::mutex> lock(m_guestHeapMutex);
+    ensureGuestHeapInitializedLocked();
+
+    const int32_t index = findGuestHeapBlockIndexLocked(guestAddr);
+    if (index < 0)
+    {
+        return 0u;
+    }
+
+    const size_t blockIndex = static_cast<size_t>(index);
+    const uint32_t oldAddr = m_guestHeapBlocks[blockIndex].addr;
+    const uint32_t oldSize = m_guestHeapBlocks[blockIndex].size;
+
+    if (requestedSize <= oldSize)
+    {
+        if (requestedSize < oldSize)
+        {
+            const uint32_t tailAddr = oldAddr + requestedSize;
+            const uint32_t tailSize = oldSize - requestedSize;
+            m_guestHeapBlocks[blockIndex].size = requestedSize;
+            m_guestHeapBlocks.insert(m_guestHeapBlocks.begin() + static_cast<std::ptrdiff_t>(blockIndex + 1u),
+                                     GuestHeapBlock{tailAddr, tailSize, true});
+            coalesceGuestHeapLocked();
+        }
+        return oldAddr;
+    }
+
+    if (blockIndex + 1u < m_guestHeapBlocks.size())
+    {
+        GuestHeapBlock &next = m_guestHeapBlocks[blockIndex + 1u];
+        const uint64_t blockEnd = static_cast<uint64_t>(m_guestHeapBlocks[blockIndex].addr) +
+                                  static_cast<uint64_t>(m_guestHeapBlocks[blockIndex].size);
+        if (next.free && blockEnd == next.addr)
+        {
+            const uint64_t combined = static_cast<uint64_t>(m_guestHeapBlocks[blockIndex].size) +
+                                      static_cast<uint64_t>(next.size);
+            if (combined >= requestedSize)
+            {
+                const uint64_t extendedEnd64 = static_cast<uint64_t>(oldAddr) + static_cast<uint64_t>(requestedSize);
+                const uint32_t extendedEnd = static_cast<uint32_t>(extendedEnd64);
+                const uint32_t diagCallbackTop = m_diagCallbackTop.load(std::memory_order_relaxed);
+
+                if (extendedEnd64 > static_cast<uint64_t>(diagCallbackTop))
+                {
+                    const uint32_t hits = m_diagGuardHits.fetch_add(1u, std::memory_order_relaxed) + 1u;
+                    const bool guard = guestHeapCallbackGuardEnabled();
+                    if (ps2_log::callback_stack_diag_enabled() && hits <= 128u)
+                    {
+                        std::cerr << "[r010:realloc-guard] reason=callbackTop addr=0x" << std::hex << oldAddr
+                                  << " size=0x" << requestedSize
+                                  << " extendedEnd=0x" << extendedEnd
+                                  << " callbackTop=0x" << diagCallbackTop
+                                  << " floor=0x" << m_asyncCallbackStackFloor
+                                  << " hits=" << std::dec << hits
+                                  << " action=" << (guard ? "skip" : "allow") << std::endl;
+                    }
+                    if (guard)
+                    {
+                        m_diagGuardSkips.fetch_add(1u, std::memory_order_relaxed);
+                    }
+                    else
+                    {
+                        const uint32_t extraNeeded = requestedSize - oldSize;
+                        m_guestHeapBlocks[blockIndex].size = requestedSize;
+                        if (next.size == extraNeeded)
+                        {
+                            m_guestHeapBlocks.erase(m_guestHeapBlocks.begin() + static_cast<std::ptrdiff_t>(blockIndex + 1u));
+                        }
+                        else
+                        {
+                            next.addr += extraNeeded;
+                            next.size -= extraNeeded;
+                        }
+                        m_guestHeapEnd = std::max(m_guestHeapEnd, extendedEnd);
+                        observeGuestHeapAllocDiagLocked(oldAddr, requestedSize, extendedEnd64, false);
+                        return oldAddr;
+                    }
+                }
+                else
+                {
+                    const uint32_t extraNeeded = requestedSize - oldSize;
+                    m_guestHeapBlocks[blockIndex].size = requestedSize;
+                    if (next.size == extraNeeded)
+                    {
+                        m_guestHeapBlocks.erase(m_guestHeapBlocks.begin() + static_cast<std::ptrdiff_t>(blockIndex + 1u));
+                    }
+                    else
+                    {
+                        next.addr += extraNeeded;
+                        next.size -= extraNeeded;
+                    }
+                    m_guestHeapEnd = std::max(m_guestHeapEnd, extendedEnd);
+                    if (extendedEnd64 > oldAddr + static_cast<uint64_t>(oldSize))
+                    {
+                        observeGuestHeapAllocDiagLocked(oldAddr, requestedSize, extendedEnd64, false);
+                    }
+                    return oldAddr;
+                }
+            }
+        }
+    }
+
+    const uint32_t newAddr = allocateGuestBlockLocked(newSize, normalizedAlignment);
+    if (newAddr == 0u)
+    {
+        return 0u;
+    }
+
+    uint8_t *rdram = m_memory.getRDRAM();
+    if (rdram)
+    {
+        const uint32_t copyBytes = std::min(oldSize, newSize);
+        uint32_t dstPhys = newAddr & PS2_RAM_MASK;
+        uint32_t srcPhys = oldAddr & PS2_RAM_MASK;
+        if (dstPhys + copyBytes <= PS2_RAM_SIZE && srcPhys + copyBytes <= PS2_RAM_SIZE)
+            std::memmove(rdram + dstPhys, rdram + srcPhys, copyBytes);
+    }
+
+    freeGuestBlockLocked(oldAddr);
+    return newAddr;
+}
+
+void PS2Runtime::guestFree(uint32_t guestAddr)
+{
+    if (guestAddr == 0u)
+    {
+        return;
+    }
+
+    std::lock_guard<std::mutex> lock(m_guestHeapMutex);
+    ensureGuestHeapInitializedLocked();
+    freeGuestBlockLocked(guestAddr);
+}
+
+uint32_t PS2Runtime::guestHeapBase() const
+{
+    std::lock_guard<std::mutex> lock(m_guestHeapMutex);
+    return m_guestHeapConfigured ? m_guestHeapBase : m_guestHeapSuggestedBase;
+}
+
+uint32_t PS2Runtime::guestHeapEnd() const
+{
+    std::lock_guard<std::mutex> lock(m_guestHeapMutex);
+    return m_guestHeapConfigured ? m_guestHeapEnd : m_guestHeapSuggestedBase;
+}
+
+uint32_t PS2Runtime::guestHeapLimit() const
+{
+    std::lock_guard<std::mutex> lock(m_guestHeapMutex);
+    return m_guestHeapConfigured ? m_guestHeapLimit : m_guestHeapSuggestedBase;
+}
+
+uint32_t PS2Runtime::reserveAsyncCallbackStack(uint32_t size, uint32_t alignment)
+{
+    if (size == 0u)
+    {
+        return 0u;
+    }
+
+    const uint32_t normalizedAlignment = normalizeGuestHeapAlignment(alignment);
+    const uint32_t allocSize = alignGuestHeapValue(size, kGuestHeapDefaultAlignment);
+    if (allocSize == 0u)
+    {
+        return 0u;
+    }
+
+    std::lock_guard<std::mutex> heapLock(m_guestHeapMutex);
+    std::lock_guard<std::mutex> stackLock(m_asyncCallbackStackMutex);
+    ensureGuestHeapInitializedLocked();
+
+    uint32_t top = m_asyncCallbackStackTop;
+    if (top > PS2_RAM_SIZE)
+    {
+        top = PS2_RAM_SIZE;
+    }
+    top &= ~(kGuestHeapDefaultAlignment - 1u);
+
+    if (top <= allocSize)
+    {
+        return 0u;
+    }
+
+    uint32_t base = top - allocSize;
+    base &= ~(normalizedAlignment - 1u);
+    if (base < m_asyncCallbackStackFloor || base >= top)
+    {
+        if (ps2_log::callback_stack_diag_enabled())
+        {
+            static uint32_t s_reserveFailLogCount = 0u;
+            if (s_reserveFailLogCount < 128u)
+            {
+                std::cerr << "[callback-stack:reserve-fail] size=0x" << std::hex << size
+                          << " allocSize=0x" << allocSize
+                          << " alignment=0x" << normalizedAlignment
+                          << " top=0x" << top
+                          << " base=0x" << base
+                          << " floor=0x" << m_asyncCallbackStackFloor
+                          << std::dec << std::endl;
+                ++s_reserveFailLogCount;
+            }
+        }
+        return 0u;
+    }
+
+    if (asyncCallbackStackOverlapsHeapBlocksLocked(base, top))
+    {
+        if (ps2_log::callback_stack_diag_enabled())
+        {
+            static uint32_t s_reserveOverlapLogCount = 0u;
+            if (s_reserveOverlapLogCount < 128u)
+            {
+                std::cerr << "[callback-stack:reserve-fail] reason=heap-overlap size=0x" << std::hex << size
+                          << " allocSize=0x" << allocSize
+                          << " alignment=0x" << normalizedAlignment
+                          << " top=0x" << top
+                          << " base=0x" << base
+                          << " floor=0x" << m_asyncCallbackStackFloor
+                          << " maxAllocEnd=0x" << m_diagMaxAllocEnd.load(std::memory_order_relaxed)
+                          << std::dec << std::endl;
+                ++s_reserveOverlapLogCount;
+            }
+        }
+        return 0u;
+    }
+
+    m_asyncCallbackStackTop = base;
+    updateCallbackStackDiagLocked(base);
+    if (ps2_log::callback_stack_diag_enabled())
+    {
+        static uint32_t s_reserveLogCount = 0u;
+        if (s_reserveLogCount < 128u)
+        {
+            std::cerr << "[callback-stack:reserve] size=0x" << std::hex << size
+                      << " allocSize=0x" << allocSize
+                      << " alignment=0x" << normalizedAlignment
+                      << " oldTop=0x" << top
+                      << " newTop=0x" << base
+                      << " returnedSp=0x" << (top - 0x10u)
+                      << " floor=0x" << m_asyncCallbackStackFloor
+                      << std::dec << std::endl;
+            ++s_reserveLogCount;
+        }
+    }
+    return top - 0x10u;
+}
+
+void PS2Runtime::excludeAsyncCallbackStackRange(uint32_t base, uint32_t end)
+{
+    std::lock_guard<std::mutex> heapLock(m_guestHeapMutex);
+    std::lock_guard<std::mutex> stackLock(m_asyncCallbackStackMutex);
+    ensureGuestHeapInitializedLocked();
+
+    if (ps2_log::callback_stack_diag_enabled())
+    {
+        static uint32_t s_excludeLogCount = 0u;
+        if (s_excludeLogCount < 128u)
+        {
+            std::cerr << "[callback-stack:exclude-request] base=0x" << std::hex << base
+                      << " end=0x" << end
+                      << " oldTop=0x" << m_asyncCallbackStackTop
+                      << " floor=0x" << m_asyncCallbackStackFloor
+                      << std::dec << std::endl;
+            ++s_excludeLogCount;
+        }
+    }
+    const uint32_t oldTop = m_asyncCallbackStackTop;
+    if (end <= m_asyncCallbackStackFloor || base >= oldTop)
+    {
+        return;
+    }
+    if (base < m_asyncCallbackStackFloor)
+    {
+        std::cerr << "[runtime] stack range 0x" << std::hex << base << "-0x" << end
+                  << " covers the async callback stack area starting at 0x" << m_asyncCallbackStackFloor
+                  << std::dec << "; callbacks may corrupt it" << std::endl;
+        return;
+    }
+
+    const uint32_t candidateTop = base & ~(kGuestHeapDefaultAlignment - 1u);
+    if (candidateTop >= oldTop || candidateTop < m_asyncCallbackStackFloor)
+    {
+        return;
+    }
+
+    if (asyncCallbackStackOverlapsHeapBlocksLocked(candidateTop, oldTop))
+    {
+        if (ps2_log::callback_stack_diag_enabled())
+        {
+            static uint32_t s_excludeOverlapLogCount = 0u;
+            if (s_excludeOverlapLogCount < 128u)
+            {
+                std::cerr << "[callback-stack:exclude-reject] reason=heap-overlap base=0x" << std::hex << base
+                          << " end=0x" << end
+                          << " newTop=0x" << candidateTop
+                          << " oldTop=0x" << oldTop
+                          << " floor=0x" << m_asyncCallbackStackFloor
+                          << " maxAllocEnd=0x" << m_diagMaxAllocEnd.load(std::memory_order_relaxed)
+                          << std::dec << std::endl;
+                ++s_excludeOverlapLogCount;
+            }
+        }
+        return;
+    }
+
+    m_asyncCallbackStackTop = candidateTop;
+    updateCallbackStackDiagLocked(m_asyncCallbackStackTop);
+    if (ps2_log::callback_stack_diag_enabled())
+    {
+        static uint32_t s_excludeAppliedLogCount = 0u;
+        if (s_excludeAppliedLogCount < 128u)
+        {
+            std::cerr << "[callback-stack:exclude-applied] base=0x" << std::hex << base
+                      << " end=0x" << end
+                      << " newTop=0x" << m_asyncCallbackStackTop
+                      << " floor=0x" << m_asyncCallbackStackFloor
+                      << std::dec << std::endl;
+            ++s_excludeAppliedLogCount;
+        }
+    }
+}
+
+void PS2Runtime::logHeapCallbackMarginSummary() const
+{
+    if (!ps2_log::callback_stack_diag_enabled())
+    {
+        return;
+    }
+
+    const uint32_t maxAllocEnd = m_diagMaxAllocEnd.load(std::memory_order_relaxed);
+    const uint32_t minTop = m_diagMinCallbackTop.load(std::memory_order_relaxed);
+    const int64_t minGap = m_diagMinGap.load(std::memory_order_relaxed);
+    const int64_t worstGap = static_cast<int64_t>(minTop) - static_cast<int64_t>(maxAllocEnd);
+
+    std::cerr << "[r010:heap-callback-summary]"
+              << " heapBase=0x" << std::hex << m_guestHeapBase
+              << " heapEnd=0x" << m_guestHeapEnd
+              << " heapLimit=0x" << m_guestHeapLimit
+              << " maxAllocEnd=0x" << maxAllocEnd
+              << " callbackFloor=0x" << m_asyncCallbackStackFloor
+              << " callbackTop=0x" << m_asyncCallbackStackTop
+              << " minCallbackTop=0x" << minTop
+              << " minGap=0x" << (minGap >= 0 ? static_cast<uint64_t>(minGap) : 0ull)
+              << (minGap < 0 ? " OVERLAP" : "")
+              << " worstGap=0x" << (worstGap >= 0 ? static_cast<uint64_t>(worstGap) : 0ull)
+              << (worstGap < 0 ? " OVERLAP" : "")
+              << " blocks=" << std::dec << m_guestHeapBlocks.size()
+              << " allocCount=" << m_diagAllocCount.load(std::memory_order_relaxed)
+              << " allocFailCount=" << m_diagAllocFailCount.load(std::memory_order_relaxed)
+              << " guardHits=" << m_diagGuardHits.load(std::memory_order_relaxed)
+              << " guardSkips=" << m_diagGuardSkips.load(std::memory_order_relaxed)
+              << " guard=" << (guestHeapCallbackGuardEnabled() ? "on" : "off")
+              << std::endl;
+}
+
+uint8_t PS2Runtime::Load8(uint8_t *rdram, R5900Context *ctx, uint32_t vaddr)
+{
+    try
+    {
+        return m_memory.read8(vaddr);
+    }
+    catch (const std::exception &)
+    {
+        SignalException(ctx, EXCEPTION_ADDRESS_ERROR_LOAD);
+        return 0;
+    }
+}
+
+uint16_t PS2Runtime::Load16(uint8_t *rdram, R5900Context *ctx, uint32_t vaddr)
+{
+    try
+    {
+        return m_memory.read16(vaddr);
+    }
+    catch (const std::exception &)
+    {
+        SignalException(ctx, EXCEPTION_ADDRESS_ERROR_LOAD);
+        return 0;
+    }
+}
+
+uint32_t PS2Runtime::Load32(uint8_t *rdram, R5900Context *ctx, uint32_t vaddr)
+{
+    try
+    {
+        return m_memory.read32(vaddr);
+    }
+    catch (const std::exception &)
+    {
+        SignalException(ctx, EXCEPTION_ADDRESS_ERROR_LOAD);
+        return 0;
+    }
+}
+
+uint64_t PS2Runtime::Load64(uint8_t *rdram, R5900Context *ctx, uint32_t vaddr)
+{
+    try
+    {
+        return m_memory.read64(vaddr);
+    }
+    catch (const std::exception &)
+    {
+        SignalException(ctx, EXCEPTION_ADDRESS_ERROR_LOAD);
+        return 0;
+    }
+}
+
+__m128i PS2Runtime::Load128(uint8_t *rdram, R5900Context *ctx, uint32_t vaddr)
+{
+    try
+    {
+        return m_memory.read128(vaddr);
+    }
+    catch (const std::exception &)
+    {
+        SignalException(ctx, EXCEPTION_ADDRESS_ERROR_LOAD);
+        return _mm_setzero_si128();
+    }
+}
+
+void PS2Runtime::Store8(uint8_t *rdram, R5900Context *ctx, uint32_t vaddr, uint8_t value)
+{
+    ps2TraceGuestWrite(rdram, vaddr, 1u, value, 0u, "WRITE8", ctx);
+    try
+    {
+        m_memory.write8(vaddr, value);
+    }
+    catch (const std::exception &)
+    {
+        SignalException(ctx, EXCEPTION_ADDRESS_ERROR_STORE);
+    }
+}
+
+void PS2Runtime::Store16(uint8_t *rdram, R5900Context *ctx, uint32_t vaddr, uint16_t value)
+{
+    ps2TraceGuestWrite(rdram, vaddr, 2u, value, 0u, "WRITE16", ctx);
+    try
+    {
+        m_memory.write16(vaddr, value);
+    }
+    catch (const std::exception &)
+    {
+        SignalException(ctx, EXCEPTION_ADDRESS_ERROR_STORE);
+    }
+}
+
+void PS2Runtime::Store32(uint8_t *rdram, R5900Context *ctx, uint32_t vaddr, uint32_t value)
+{
+    ps2TraceGuestWrite(rdram, vaddr, 4u, value, 0u, "WRITE32", ctx);
+    try
+    {
+        m_memory.write32(vaddr, value);
+        drainCompletedDmacHandlers(rdram);
+    }
+    catch (const std::exception &)
+    {
+        SignalException(ctx, EXCEPTION_ADDRESS_ERROR_STORE);
+    }
+}
+
+void PS2Runtime::Store64(uint8_t *rdram, R5900Context *ctx, uint32_t vaddr, uint64_t value)
+{
+    ps2TraceGuestWrite(rdram, vaddr, 8u, value, 0u, "WRITE64", ctx);
+    try
+    {
+        m_memory.write64(vaddr, value);
+    }
+    catch (const std::exception &)
+    {
+        SignalException(ctx, EXCEPTION_ADDRESS_ERROR_STORE);
+    }
+}
+
+void PS2Runtime::Store128(uint8_t *rdram, R5900Context *ctx, uint32_t vaddr, __m128i value)
+{
+    alignas(16) uint64_t _parts[2];
+    _mm_storeu_si128(reinterpret_cast<__m128i *>(_parts), value);
+    ps2TraceGuestWrite(rdram, vaddr, 16u, _parts[0], _parts[1], "WRITE128", ctx);
+    try
+    {
+        m_memory.write128(vaddr, value);
+    }
+    catch (const std::exception &)
+    {
+        SignalException(ctx, EXCEPTION_ADDRESS_ERROR_STORE);
+    }
+}
+
+void PS2Runtime::kickGifDmaChainFromMMIO(uint8_t *rdram,
+                                         R5900Context *ctx,
+                                         uint32_t dPcrValue,
+                                         uint32_t dStatValue,
+                                         uint32_t tadr,
+                                         uint32_t chcr)
+{
+    constexpr uint32_t D_PCR = 0x1000E020u;
+    constexpr uint32_t D_STAT = 0x1000E010u;
+    constexpr uint32_t GIF_TADR = 0x1000A030u;
+    constexpr uint32_t GIF_CHCR = 0x1000A000u;
+
+    ps2TraceGuestWrite(rdram, D_PCR, 4u, dPcrValue, 0u, "WRITE32", ctx);
+    m_memory.writeIORegister(D_PCR, dPcrValue);
+    ps2TraceGuestWrite(rdram, D_STAT, 4u, dStatValue, 0u, "WRITE32", ctx);
+    m_memory.writeIORegister(D_STAT, dStatValue);
+    ps2TraceGuestWrite(rdram, GIF_TADR, 4u, tadr, 0u, "WRITE32", ctx);
+    m_memory.writeIORegister(GIF_TADR, tadr);
+    ps2TraceGuestWrite(rdram, GIF_CHCR, 4u, chcr, 0u, "WRITE32", ctx);
+    if (m_memory.tryProcessNativeGifImageUploadChain(m_gs, tadr, chcr))
+    {
+        drainCompletedDmacHandlers(rdram);
+        return;
+    }
+    if (m_memory.tryProcessNativeGifPackedChain(m_gs, tadr, chcr))
+    {
+        drainCompletedDmacHandlers(rdram);
+        return;
+    }
+    m_memory.writeIORegister(GIF_CHCR, chcr);
+    m_memory.processPendingTransfers();
+    drainCompletedDmacHandlers(rdram);
+}
+
+void PS2Runtime::requestStop()
+{
+    m_stopRequested.store(true, std::memory_order_relaxed);
+    if (m_eeScheduler)
+    {
+        m_eeScheduler->requestStop();
+    }
+}
+
+bool PS2Runtime::isStopRequested() const
+{
+    return m_stopRequested.load(std::memory_order_relaxed);
+}
+
+EeScheduler &PS2Runtime::eeScheduler()
+{
+    return *m_eeScheduler;
+}
+
+const EeScheduler &PS2Runtime::eeScheduler() const
+{
+    return *m_eeScheduler;
+}
+
+void PS2Runtime::postEeEvent(EeEvent event)
+{
+    m_eeScheduler->postEvent(event);
+}
+
+bool PS2Runtime::eeCheckpointDue(uint32_t cycles) noexcept
+{
+    return m_eeScheduler->checkpointDue(cycles);
+}
+
+[[noreturn]] void PS2Runtime::eeWaitVSyncTicks(uint32_t ticks, uint32_t resumePc)
+{
+    const uint64_t currentTick = m_eeScheduler->currentVSyncTick();
+    const uint64_t waitTicks = std::max<uint64_t>(1u, ticks);
+    m_eeScheduler->waitVSync(currentTick + waitTicks - 1u,
+                             0,
+                             [resumePc](R5900Context &context)
+                             {
+                                 context.pc = resumePc;
+                             });
+}
+
+void PS2Runtime::addEeExitHandler(int threadId, uint32_t function, uint32_t argument)
+{
+    std::lock_guard lock(m_eeKernelStateMutex);
+    m_eeExitHandlers[threadId].push_back({function, argument});
+}
+
+std::vector<PS2Runtime::EeExitHandlerRegistration> PS2Runtime::takeEeExitHandlers(int threadId)
+{
+    std::lock_guard lock(m_eeKernelStateMutex);
+    auto it = m_eeExitHandlers.find(threadId);
+    if (it == m_eeExitHandlers.end())
+    {
+        return {};
+    }
+    auto handlers = std::move(it->second);
+    m_eeExitHandlers.erase(it);
+    return handlers;
+}
+
+void PS2Runtime::removeEeExitHandlers(int threadId)
+{
+    std::lock_guard lock(m_eeKernelStateMutex);
+    m_eeExitHandlers.erase(threadId);
+}
+
+bool PS2Runtime::findEeSyscallOverride(uint32_t syscallNumber, uint32_t &handler) const
+{
+    std::lock_guard lock(m_eeKernelStateMutex);
+    const auto it = m_eeSyscallOverrides.find(syscallNumber);
+    if (it == m_eeSyscallOverrides.end())
+    {
+        return false;
+    }
+    handler = it->second;
+    return true;
+}
+
+void PS2Runtime::setEeSyscallOverride(uint8_t *rdram, uint32_t syscallNumber, uint32_t handler)
+{
+    constexpr uint32_t kTableBase = 0x80011F80u & 0x1FFFFFFFu;
+    constexpr uint32_t kMirrorLimit = 0x00080000u;
+    const int64_t offset = static_cast<int64_t>(static_cast<int32_t>(syscallNumber)) * 4;
+    const int64_t address = static_cast<int64_t>(kTableBase) + offset;
+
+    std::lock_guard lock(m_eeKernelStateMutex);
+    if (handler == 0u)
+    {
+        m_eeSyscallOverrides.erase(syscallNumber);
+    }
+    else
+    {
+        m_eeSyscallOverrides[syscallNumber] = handler;
+    }
+    if (!rdram || address < 0 || address + 4 > kMirrorLimit)
+    {
+        return;
+    }
+    const uint32_t guestAddress = static_cast<uint32_t>(address);
+    std::memcpy(rdram + guestAddress, &handler, sizeof(handler));
+    if (handler == 0u)
+    {
+        m_eeSyscallMirrorAddresses.erase(guestAddress);
+    }
+    else
+    {
+        m_eeSyscallMirrorAddresses.insert(guestAddress);
+    }
+}
+
+void PS2Runtime::initializeEeKernelState(uint8_t *rdram)
+{
+    if (!rdram)
+    {
+        return;
+    }
+    constexpr uint32_t kTableGuestBase = 0x80011F80u;
+    constexpr uint32_t kTableBase = kTableGuestBase & 0x1FFFFFFFu;
+    constexpr uint32_t kMirrorLimit = 0x00080000u;
+    constexpr uint32_t kProbeBase = 0x000002F0u;
+
+    std::lock_guard lock(m_eeKernelStateMutex);
+    for (const uint32_t address : m_eeSyscallMirrorAddresses)
+    {
+        const uint32_t zero = 0u;
+        std::memcpy(rdram + address, &zero, sizeof(zero));
+    }
+    m_eeSyscallMirrorAddresses.clear();
+    const uint32_t high = kTableGuestBase >> 16;
+    const uint32_t low = kTableGuestBase & 0xFFFFu;
+    std::memcpy(rdram + kProbeBase, &high, sizeof(high));
+    std::memcpy(rdram + kProbeBase + 8u, &low, sizeof(low));
+    m_eeSyscallMirrorAddresses.insert(kProbeBase);
+    m_eeSyscallMirrorAddresses.insert(kProbeBase + 8u);
+
+    for (const auto &[syscallNumber, handler] : m_eeSyscallOverrides)
+    {
+        const int64_t offset = static_cast<int64_t>(static_cast<int32_t>(syscallNumber)) * 4;
+        const int64_t address = static_cast<int64_t>(kTableBase) + offset;
+        if (address < 0 || address + 4 > kMirrorLimit)
+        {
+            continue;
+        }
+        const uint32_t guestAddress = static_cast<uint32_t>(address);
+        std::memcpy(rdram + guestAddress, &handler, sizeof(handler));
+        m_eeSyscallMirrorAddresses.insert(guestAddress);
+    }
+}
+
+void PS2Runtime::HandleIntegerOverflow(R5900Context *ctx)
+{
+    raiseCop0Exception(ctx, EXCEPTION_INTEGER_OVERFLOW);
+}
+
+void PS2Runtime::run()
+{
+    m_stopRequested.store(false, std::memory_order_relaxed);
+    ps2_stubs::resetSifState();
+    resetIop();
+    ps2_stubs::resetAudioStubState();
+    ps2_stubs::resetMpegStubState();
+    initializeEeKernelState(m_memory.getRDRAM());
+    m_cpuContext.r[4] = _mm_setzero_si128();
+    m_cpuContext.r[5] = _mm_setzero_si128();
+    m_cpuContext.r[29] = _mm_set_epi64x(0, static_cast<int64_t>(PS2_RAM_SIZE - 0x10u));
+    m_debugPc.store(m_cpuContext.pc, std::memory_order_relaxed);
+    m_debugRa.store(static_cast<uint32_t>(_mm_extract_epi32(m_cpuContext.r[31], 0)), std::memory_order_relaxed);
+    m_debugSp.store(static_cast<uint32_t>(_mm_extract_epi32(m_cpuContext.r[29], 0)), std::memory_order_relaxed);
+    m_debugGp.store(static_cast<uint32_t>(_mm_extract_epi32(m_cpuContext.r[28], 0)), std::memory_order_relaxed);
+
+    RUNTIME_LOG("Starting execution at address 0x" << std::hex << m_cpuContext.pc << std::dec);
+
+    // A blank image to use as a framebuffer
+    Image blank = GenImageColor(FB_WIDTH, FB_HEIGHT, BLANK);
+    Texture2D frameTex = LoadTextureFromImage(blank);
+    UnloadImage(blank);
+
+    std::atomic<bool> gameThreadFinished{false};
+
+    {
+#if defined(_WIN32) && !defined(PLATFORM_VITA)
+        if (tryInitializePcsx2GsBackend(GetWindowHandle()))
+        {
+            m_gs.setRasterBackend(std::make_unique<pcsx2gs::Backend>());
+        }
+        else
+        {
+        }
+#endif
+    }
+
+    if (!pcsx2gs::active())
+    {
+        const char *asyncSetting = std::getenv("PS2X_GS_ASYNC");
+        if (!asyncSetting || asyncSetting[0] != '0')
+        {
+            auto backend = std::make_unique<GSCpuBackend>();
+            backend->SetAsync(true);
+            backend->SetDisplayRegisters(&m_memory.gs());
+
+            const char *displayTeeSetting = std::getenv("PS2X_GPU_DISPLAY_IMAGE_TEE");
+            if (displayTeeSetting && displayTeeSetting[0] != '0')
+            {
+                const char *displayTeeLimit = std::getenv("PS2X_GPU_DISPLAY_IMAGE_TEE_LIMIT");
+                const uint64_t teeLimitBytes = (displayTeeLimit && displayTeeLimit[0])
+                    ? std::strtoull(displayTeeLimit, nullptr, 10)
+                    : 100000000ull;
+                std::printf("[gpu-display-tee] mode=authoritative-tee limit=%llu\n",
+                            static_cast<unsigned long long>(teeLimitBytes));
+                m_gs.setRasterBackend(std::make_unique<GSDisplayImageTeeBackend>(std::move(backend), teeLimitBytes));
+            }
+            else
+            {
+                m_gs.setRasterBackend(std::move(backend));
+            }
+        }
+    }
+
+    std::thread gameThread([&]()
+                           {
+        ThreadNaming::SetCurrentThreadName("GameThread");
+        try
+        {
+            m_eeScheduler->reset(m_memory.getRDRAM(), m_cpuContext);
+            m_eeScheduler->run();
+            uint32_t pc = m_debugPc.load(std::memory_order_relaxed);
+            RUNTIME_LOG("Game thread returned. PC=0x" << std::hex << pc
+                      << " RA=0x" << static_cast<uint32_t>(_mm_extract_epi32(m_cpuContext.r[31], 0)) << std::dec << std::endl);
+        }
+        catch (const std::exception &e)
+        {
+            std::cerr << "Error during program execution: " << e.what() << std::endl;
+        }
+        catch (...)
+        {
+            std::cerr << "Error during program execution: unknown exception" << std::endl;
+        }
+        gameThreadFinished.store(true, std::memory_order_release); });
+
+    uint64_t tick = 0;
+
+    // R013 experimental device (2026-12-02 main-side port; mirrors review-side ps2_runtime.cpp 3295-3543).
+    // PS2X_R013_STALL_DUMP=1: watch progress counters (DMA/GIF/GS-write/VIF-write) in the host loop;
+    //   if there is no progress for N consecutive samples (PS2X_R013_STALL_SAMPLES, default 20), dump state and requestStop().
+    //   Sample interval is PS2X_R013_STALL_SAMPLE_TICKS (host-loop iterations, default 120). vblank is recorded per sample.
+    // PS2X_R013_TARGET_VBLANK=<n>: minimize observation logs; on reaching vblank <n>, dump state and exit normally.
+    // PS2X_R013_DUMP_DIR=<dir>: dump output directory (default scratch/r013_stall_dump).
+    const bool r013StallDump = std::getenv("PS2X_R013_STALL_DUMP") != nullptr;
+    const uint32_t r013StallSamples = []() -> uint32_t
+    { const char *v = std::getenv("PS2X_R013_STALL_SAMPLES"); return (v && *v) ? static_cast<uint32_t>(std::strtoul(v, nullptr, 10)) : 20u; }();
+    const uint32_t r013SampleTicks = []() -> uint32_t
+    { const char *v = std::getenv("PS2X_R013_STALL_SAMPLE_TICKS"); return (v && *v) ? static_cast<uint32_t>(std::strtoul(v, nullptr, 10)) : 120u; }();
+    const uint64_t r013TargetVblank = []() -> uint64_t
+    { const char *v = std::getenv("PS2X_R013_TARGET_VBLANK"); return (v && *v) ? std::strtoull(v, nullptr, 10) : 0ull; }();
+    const bool r013FastForwardQuiet = r013TargetVblank > 0ull;
+    const std::string r013DumpDir = []() -> std::string
+    { const char *v = std::getenv("PS2X_R013_DUMP_DIR"); return (v && *v) ? std::string(v) : std::string("scratch/r013_stall_dump"); }();
+    const auto r013RunStart = std::chrono::steady_clock::now();
+    struct R013TickRecord
+    {
+        uint64_t loopTick = 0;
+        uint64_t vblank = 0;
+        uint32_t pc = 0;
+        uint32_t ra = 0;
+        uint32_t sp = 0;
+        uint32_t gp = 0;
+        uint64_t dma = 0;
+        uint64_t gif = 0;
+        uint64_t gsw = 0;
+        uint64_t vif = 0;
+        uint32_t threads = 0;
+    };
+    std::vector<R013TickRecord> r013Ring;
+    r013Ring.reserve(64);
+    uint64_t r013LoopTick = 0;
+    uint64_t r013PrevDma = std::numeric_limits<uint64_t>::max();
+    uint64_t r013PrevGif = r013PrevDma;
+    uint64_t r013PrevGs = r013PrevDma;
+    uint64_t r013PrevVif = r013PrevDma;
+    uint32_t r013NoProgressSamples = 0;
+    bool r013Dumped = false;
+
+    auto r013DumpState = [&](const char *reason)
+    {
+        if (r013Dumped)
+        {
+            return;
+        }
+        r013Dumped = true;
+        RUNTIME_LOG("[r013:dump-start] reason=" << reason << "\n");
+        std::cout.flush();
+        std::error_code ec;
+        const std::filesystem::path dir(r013DumpDir);
+        std::filesystem::create_directories(dir, ec);
+
+        std::string r013FrameSource = "none";
+        bool r013SnapshotAttempted = false;
+        bool r013SnapshotOk = false;
+
+        auto captureR013DumpFrame = [&](const std::filesystem::path &dumpDir) {
+            if (s_r013HasFrame && !s_r013LastFrame.empty()) {
+                r013FrameSource = "upload";
+                return;
+            }
+            if (!pcsx2gs::active()) {
+                return;
+            }
+
+            {
+                const GSRegisters &gs = m_memory.gs();
+                auto decodeLocalDisplaySize = [](uint64_t display64, uint32_t &width, uint32_t &height) {
+                    const uint32_t dw = static_cast<uint32_t>((display64 >> 32u) & 0xFFFu);
+                    const uint32_t dh = static_cast<uint32_t>((display64 >> 44u) & 0x7FFu);
+                    const uint32_t magh = static_cast<uint32_t>((display64 >> 23u) & 0xFu);
+                    width = (dw + 1u) / (magh + 1u);
+                    height = dh + 1u;
+                    if (width < 64u || height < 64u) {
+                        width = static_cast<uint32_t>(FB_WIDTH);
+                        height = static_cast<uint32_t>(DEFAULT_DISPLAY_HEIGHT);
+                    }
+                    width = std::min<uint32_t>(width, static_cast<uint32_t>(FB_WIDTH));
+                    height = std::min<uint32_t>(height, static_cast<uint32_t>(FB_HEIGHT));
+                };
+                auto decodeLocalDisplayFrame = [](uint64_t dispfb64) {
+                    GSFrameReg frame{};
+                    frame.fbp = static_cast<uint32_t>(dispfb64 & 0x1FFu);
+                    frame.fbw = static_cast<uint32_t>((dispfb64 >> 9u) & 0x3Fu);
+                    frame.psm = static_cast<uint8_t>((dispfb64 >> 15u) & 0x1Fu);
+                    return frame;
+                };
+                auto decodeLocalReadOrigin = [](uint64_t dispfb64, uint32_t &x, uint32_t &y) {
+                    x = static_cast<uint32_t>((dispfb64 >> 32u) & 0x7FFu);
+                    y = static_cast<uint32_t>((dispfb64 >> 43u) & 0x7FFu);
+                };
+
+                uint32_t display1Width = 0u, display1Height = 0u;
+                uint32_t display2Width = 0u, display2Height = 0u;
+                decodeLocalDisplaySize(gs.display1, display1Width, display1Height);
+                decodeLocalDisplaySize(gs.display2, display2Width, display2Height);
+                const GSFrameReg displayFrame1 = decodeLocalDisplayFrame(gs.dispfb1);
+                const GSFrameReg displayFrame2 = decodeLocalDisplayFrame(gs.dispfb2);
+                uint32_t displayOrigin1X = 0u, displayOrigin1Y = 0u;
+                uint32_t displayOrigin2X = 0u, displayOrigin2Y = 0u;
+                decodeLocalReadOrigin(gs.dispfb1, displayOrigin1X, displayOrigin1Y);
+                decodeLocalReadOrigin(gs.dispfb2, displayOrigin2X, displayOrigin2Y);
+
+                auto tryReadLocalCandidate = [&](const GSFrameReg &frame,
+                                                 uint32_t originX,
+                                                 uint32_t originY,
+                                                 uint32_t width,
+                                                 uint32_t height,
+                                                 const char *label) -> bool {
+                    if (width == 0u || height == 0u) {
+                        return false;
+                    }
+
+                    uint32_t bpp = 0u;
+                    if (frame.psm == GS_PSM_CT32) {
+                        bpp = 4u;
+                    } else if (frame.psm == GS_PSM_CT24) {
+                        bpp = 3u;
+                    } else if (frame.psm == GS_PSM_CT16 || frame.psm == GS_PSM_CT16S) {
+                        bpp = 2u;
+                    } else {
+                        return false;
+                    }
+
+                    const uint64_t rawBytes64 = static_cast<uint64_t>(width) * static_cast<uint64_t>(height) * bpp;
+                    if (rawBytes64 == 0ull || rawBytes64 > 4ull * 1024ull * 1024ull) {
+                        return false;
+                    }
+
+                    std::vector<uint8_t> raw(static_cast<size_t>(rawBytes64));
+                    const uint64_t sbp = static_cast<uint64_t>(frame.fbp & 0x3FFFu);
+                    const uint64_t sbw = static_cast<uint64_t>((frame.fbw != 0u ? frame.fbw : static_cast<uint32_t>((width + 63u) / 64u)) & 0x3Fu);
+                    const uint64_t psm = static_cast<uint64_t>(frame.psm & 0x3Fu);
+                    const uint64_t bitbltbuf = sbp | (sbw << 16u) | (psm << 24u) | (sbp << 32u) | (sbw << 48u) | (psm << 56u);
+                    const uint64_t xOrigin = static_cast<uint64_t>(originX & 0x7FFu);
+                    const uint64_t yOrigin = static_cast<uint64_t>(originY & 0x7FFu);
+                    const uint64_t trxpos = xOrigin | (yOrigin << 16u) | (xOrigin << 32u) | (yOrigin << 48u);
+                    const uint64_t trxreg = static_cast<uint64_t>(width & 0xFFFu) | (static_cast<uint64_t>(height & 0xFFFu) << 32u);
+
+                    const uint32_t got = pcsx2gs::readLocal(raw.data(), static_cast<uint32_t>(raw.size()), bitbltbuf, trxpos, trxreg);
+                    if (got < static_cast<uint32_t>(raw.size())) {
+                        RUNTIME_LOG("[r013:gpu-read-local] label=" << label << " got=" << got
+                                                                 << " expected=" << raw.size() << " result=short\n");
+                        return false;
+                    }
+
+                    std::vector<uint8_t> packed(static_cast<size_t>(width) * static_cast<size_t>(height) * 4u, 0u);
+                    uint32_t nonblack = 0u;
+                    for (uint32_t y = 0u; y < height; ++y) {
+                        for (uint32_t x = 0u; x < width; ++x) {
+                            const size_t pixelIndex = static_cast<size_t>(y) * width + x;
+                            const size_t dstOffset = pixelIndex * 4u;
+                            uint8_t *dst = packed.data() + dstOffset;
+                            if (frame.psm == GS_PSM_CT32) {
+                                const size_t srcOffset = pixelIndex * 4u;
+                                const uint32_t color = static_cast<uint32_t>(raw[srcOffset]) |
+                                                       (static_cast<uint32_t>(raw[srcOffset + 1u]) << 8u) |
+                                                       (static_cast<uint32_t>(raw[srcOffset + 2u]) << 16u) |
+                                                       (static_cast<uint32_t>(raw[srcOffset + 3u]) << 24u);
+                                dst[0u] = static_cast<uint8_t>(color);
+                                dst[1u] = static_cast<uint8_t>(color >> 8u);
+                                dst[2u] = static_cast<uint8_t>(color >> 16u);
+                            } else if (frame.psm == GS_PSM_CT24) {
+                                const size_t srcOffset = pixelIndex * 3u;
+                                dst[0u] = raw[srcOffset];
+                                dst[1u] = raw[srcOffset + 1u];
+                                dst[2u] = raw[srcOffset + 2u];
+                            } else {
+                                const size_t srcOffset = pixelIndex * 2u;
+                                uint16_t color = 0u;
+                                std::memcpy(&color, raw.data() + srcOffset, sizeof(color));
+                                const uint32_t r = static_cast<uint32_t>(color & 31u);
+                                const uint32_t g = static_cast<uint32_t>((color >> 5u) & 31u);
+                                const uint32_t b = static_cast<uint32_t>((color >> 10u) & 31u);
+                                dst[0u] = static_cast<uint8_t>((r << 3u) | (r >> 2u));
+                                dst[1u] = static_cast<uint8_t>((g << 3u) | (g >> 2u));
+                                dst[2u] = static_cast<uint8_t>((b << 3u) | (b >> 2u));
+                            }
+                            dst[3u] = 255u;
+                            if (dst[0u] != 0u || dst[1u] != 0u || dst[2u] != 0u) {
+                                ++nonblack;
+                            }
+                        }
+                    }
+
+                    if (nonblack == 0u) {
+                        RUNTIME_LOG("[r013:gpu-read-local] label=" << label << " size=" << width << "x" << height
+                                                                   << " nonblack=0 result=black\n");
+                        return false;
+                    }
+
+                    s_r013LastFrame.swap(packed);
+                    s_r013LastFrameW = width;
+                    s_r013LastFrameH = height;
+                    s_r013HasFrame = true;
+                    RUNTIME_LOG("[r013:gpu-read-local] label=" << label << " size=" << width << "x" << height
+                                                               << " nonblack=" << nonblack << " frame_bytes=" << s_r013LastFrame.size() << "\n");
+                    r013FrameSource = std::string("gs-read-local:") + label;
+                    return true;
+                };
+
+                GSFrameReg preferredFrame{};
+                uint32_t preferredDestFbp = 0u;
+                const bool hasPreferred = m_gs.getPreferredDisplaySource(preferredFrame, preferredDestFbp);
+
+                const bool gotDisplay1 = tryReadLocalCandidate(displayFrame1, displayOrigin1X, displayOrigin1Y,
+                                                               display1Width, display1Height, "display1");
+                if (gotDisplay1) {
+                    return;
+                }
+                if (tryReadLocalCandidate(displayFrame2, displayOrigin2X, displayOrigin2Y,
+                                          display2Width, display2Height, "display2")) {
+                    return;
+                }
+                if (hasPreferred) {
+                    const bool preferredForDisplay1 = preferredDestFbp == displayFrame1.fbp;
+                    const uint32_t prefWidth = preferredForDisplay1 ? display1Width : display2Width;
+                    const uint32_t prefHeight = preferredForDisplay1 ? display1Height : display2Height;
+                    if (tryReadLocalCandidate(preferredFrame, 0u, 0u, prefWidth, prefHeight, "preferred")) {
+                        return;
+                    }
+                }
+                const GSFrameReg contextFrame0 = m_gs.getContextFrame(0);
+                const GSFrameReg contextFrame1 = m_gs.getContextFrame(1);
+                if (tryReadLocalCandidate(contextFrame0, 0u, 0u, display1Width, display1Height, "context0")) {
+                    return;
+                }
+                if (tryReadLocalCandidate(contextFrame1, 0u, 0u, display1Width, display1Height, "context1")) {
+                    return;
+                }
+            }
+
+            std::vector<uint8_t> gsVram;
+            if (pcsx2gs::saveVram(gsVram) && !gsVram.empty()) {
+                const GSRegisters &gs = m_memory.gs();
+                GSPresentationRequest request{};
+                request.pmode = gs.pmode;
+                request.smode2 = gs.smode2;
+                request.dispfb1 = gs.dispfb1;
+                request.display1 = gs.display1;
+                request.dispfb2 = gs.dispfb2;
+                request.display2 = gs.display2;
+                request.bgcolor = gs.bgcolor;
+                request.vsyncTick = gs.vsyncTick.load(std::memory_order_acquire);
+                request.contextFrames[0] = m_gs.getContextFrame(0);
+                request.contextFrames[1] = m_gs.getContextFrame(1);
+                request.hasPreferredSource = m_gs.getPreferredDisplaySource(request.preferredSource, request.preferredDestFbp);
+
+                GSCpuBackend snapshotBackend;
+                snapshotBackend.SetAsync(false);
+                snapshotBackend.SetDisplayRegisters(&m_memory.gs());
+                snapshotBackend.Initialize(gsVram.data(), static_cast<uint32_t>(gsVram.size()));
+                PresentationFrame frame = snapshotBackend.Present(request);
+
+                if (frame) {
+                    const uint32_t outWidth = std::min<uint32_t>(std::max<uint32_t>(1u, frame.width), static_cast<uint32_t>(FB_WIDTH));
+                    const uint32_t outHeight = std::min<uint32_t>(std::max<uint32_t>(1u, frame.height), static_cast<uint32_t>(FB_HEIGHT));
+                    const size_t srcStride = static_cast<size_t>(FB_WIDTH) * 4u;
+                    const size_t dstStride = static_cast<size_t>(outWidth) * 4u;
+                    std::vector<uint8_t> packed(dstStride * outHeight, 0u);
+                    uint32_t nonblack = 0u;
+                    for (uint32_t y = 0; y < outHeight; ++y) {
+                        const size_t srcOffset = static_cast<size_t>(y) * srcStride;
+                        const size_t dstOffset = static_cast<size_t>(y) * dstStride;
+                        if (srcOffset + dstStride <= frame.pixels.size() && dstOffset + dstStride <= packed.size()) {
+                            std::memcpy(packed.data() + dstOffset, frame.pixels.data() + srcOffset, dstStride);
+                            const uint8_t *row = packed.data() + dstOffset;
+                            for (uint32_t x = 0; x < outWidth; ++x) {
+                                if (row[x * 4u] != 0u || row[x * 4u + 1u] != 0u || row[x * 4u + 2u] != 0u)
+                                    ++nonblack;
+                            }
+                        }
+                    }
+                    if (nonblack == 0u) {
+                        RUNTIME_LOG("[r013:gpu-frame] source=savevram size=" << outWidth << "x" << outHeight
+                                                                            << " nonblack=0 result=black vram_bytes=" << gsVram.size() << "\n");
+                    } else {
+                        s_r013LastFrame.swap(packed);
+                        s_r013LastFrameW = outWidth;
+                        s_r013LastFrameH = outHeight;
+                        s_r013HasFrame = true;
+                        RUNTIME_LOG("[r013:gpu-frame] source=savevram size=" << outWidth << "x" << outHeight
+                                                                            << " nonblack=" << nonblack
+                                                                            << " frame_bytes=" << s_r013LastFrame.size()
+                                                                            << " vram_bytes=" << gsVram.size() << "\n");
+                        r013FrameSource = "gs-savevram";
+                        return;
+                    }
+                }
+            }
+
+            r013SnapshotAttempted = true;
+            const std::string pngPath = (dumpDir / "frame.png").string();
+            const int snapshotResult = pcsx2gs::snapshot(pngPath);
+            r013SnapshotOk = (snapshotResult != 0);
+            RUNTIME_LOG("[r013:pcsx2-snapshot] ok=" << snapshotResult << " path=" << pngPath << "\n");
+            std::cout.flush();
+            r013FrameSource = r013SnapshotOk ? "pcsx2-snapshot" : "pcsx2-snapshot-failed";
+        };
+
+        captureR013DumpFrame(dir);
+        const uint64_t vblank = m_eeScheduler ? m_eeScheduler->currentVSyncTick() : 0ull;
+        const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - r013RunStart).count();
+        const uint64_t dmaNow = m_memory.dmaStartCount();
+        const uint64_t gifNow = m_memory.gifCopyCount();
+        const uint64_t gsNow = m_memory.gsWriteCount();
+        const uint64_t vifNow = m_memory.vifWriteCount();
+        const uint32_t dbgPc = m_debugPc.load(std::memory_order_relaxed);
+        const uint32_t dbgRa = m_debugRa.load(std::memory_order_relaxed);
+        const uint32_t dbgSp = m_debugSp.load(std::memory_order_relaxed);
+        const uint32_t dbgGp = m_debugGp.load(std::memory_order_relaxed);
+        const auto snap = m_eeScheduler ? m_eeScheduler->snapshot() : EeKernelSnapshot{};
+        RUNTIME_LOG("[r013:dump-phase] meta_begin\n");
+        std::cout.flush();
+        {
+            std::ofstream out(dir / "meta.txt");
+            out << "reason=" << reason << "\n";
+            out << "vblank=" << vblank << " host_tick=" << tick << " loop_tick=" << r013LoopTick << " elapsed_s=" << elapsed << "\n";
+            out << "pc=0x" << std::hex << dbgPc << " ra=0x" << dbgRa << " sp=0x" << dbgSp << " gp=0x" << dbgGp << std::dec << "\n";
+            out << "dma=" << dmaNow << " gif=" << gifNow << " gs_write=" << gsNow << " vif_write=" << vifNow << "\n";
+            out << "env: stall=" << (r013StallDump ? 1 : 0) << " stall_samples=" << r013StallSamples
+                << " sample_ticks=" << r013SampleTicks << " target_vblank=" << r013TargetVblank << "\n";
+            out << "frame=" << (s_r013HasFrame ? 1 : 0) << " frame_size=" << s_r013LastFrameW << "x" << s_r013LastFrameH
+                << " frame_source=" << r013FrameSource;
+            if (r013SnapshotAttempted)
+                out << " snapshot_ok=" << (r013SnapshotOk ? 1 : 0);
+            out << "\n";
+        }
+        RUNTIME_LOG("[r013:dump-phase] meta_done\n");
+        std::cout.flush();
+        {
+            std::ofstream out(dir / "ee_context.txt");
+            out << "pc=0x" << std::hex << m_cpuContext.pc << std::dec << "\n";
+            out << "insn_count=" << m_cpuContext.insn_count << "\n";
+            out << "hi=0x" << std::hex << m_cpuContext.hi << " lo=0x" << m_cpuContext.lo
+                << " hi1=0x" << m_cpuContext.hi1 << " lo1=0x" << m_cpuContext.lo1 << std::dec << "\n";
+            for (int i = 0; i < 32; ++i)
+            {
+                out << "r" << i << "=0x" << std::hex
+                    << static_cast<uint32_t>(_mm_extract_epi32(m_cpuContext.r[i], 1)) << "_"
+                    << static_cast<uint32_t>(_mm_extract_epi32(m_cpuContext.r[i], 0)) << std::dec << "\n";
+            }
+        }
+        {
+            std::ofstream out(dir / "scheduler.txt");
+            out << "sequence=" << snap.sequence << " ee_cycle=" << snap.eeCycle << " slice_end=" << snap.sliceEndCycle
+                << " next_event=" << snap.nextEventCycle << " running_thread=" << snap.runningThreadId << "\n";
+            out << "ready_queues=" << (m_eeScheduler ? m_eeScheduler->readyQueueSummary() : std::string("none")) << "\n";
+            for (const auto &t : snap.threads)
+            {
+                out << "thread id=" << t.id << " pc=0x" << std::hex << t.pc << " ra=0x" << t.ra << " sp=0x" << t.sp
+                    << " gp=0x" << t.gp << " entry=0x" << t.entry << " stack=0x" << t.stack << std::dec
+                    << " prio=" << t.initialPriority << "/" << t.currentPriority
+                    << " status=" << static_cast<int>(t.status) << " wait=" << static_cast<int>(t.waitReason) << "(id=" << t.waitId << ")"
+                    << " suspend=" << t.suspendCount << " wakeup=" << t.wakeupCount << " depth=" << t.invocationDepth << "\n";
+            }
+            for (const auto &s : snap.semaphores)
+            {
+                out << "semaphore id=" << s.id << " count=" << s.count << " max=" << s.maxCount << " waiters=" << s.waiters << "\n";
+            }
+            for (const auto &f : snap.eventFlags)
+            {
+                out << "eventflag id=" << f.id << " bits=0x" << std::hex << f.bits << " init=0x" << f.initBits
+                    << " attr=0x" << f.attr << std::dec << " waiters=" << f.waiters << "\n";
+            }
+        }
+        {
+            const GSRegisters &gsRegs = m_memory.gs();
+            std::ofstream out(dir / "gs_registers.txt");
+            out << std::hex;
+            out << "pmode=0x" << gsRegs.pmode << "\nsmode1=0x" << gsRegs.smode1 << "\nsmode2=0x" << gsRegs.smode2 << "\nsrfsh=0x" << gsRegs.srfsh << "\n";
+            out << "synch1=0x" << gsRegs.synch1 << "\nsynch2=0x" << gsRegs.synch2 << "\nsyncv=0x" << gsRegs.syncv << "\n";
+            out << "dispfb1=0x" << gsRegs.dispfb1 << "\ndisplay1=0x" << gsRegs.display1 << "\ndispfb2=0x" << gsRegs.dispfb2 << "\ndisplay2=0x" << gsRegs.display2 << "\n";
+            out << "extbuf=0x" << gsRegs.extbuf << "\nextdata=0x" << gsRegs.extdata << "\nextwrite=0x" << gsRegs.extwrite << "\nbgcolor=0x" << gsRegs.bgcolor << "\n";
+            out << "csr=0x" << gsRegs.csr.load() << "\nvsync_tick=0x" << gsRegs.vsyncTick.load() << "\nimr=0x" << gsRegs.imr << "\nbusdir=0x" << gsRegs.busdir << "\nsiglblid=0x" << gsRegs.siglblid << "\n";
+        }
+        RUNTIME_LOG("[r013:dump-phase] rdram_begin\n");
+        std::cout.flush();
+        {
+            uint8_t *const rdram = m_memory.getRDRAM();
+            if (rdram)
+            {
+                std::ofstream out(dir / "rdram.bin", std::ios::binary);
+                out.write(reinterpret_cast<const char *>(rdram), static_cast<std::streamsize>(PS2_RAM_SIZE));
+            }
+        }
+        RUNTIME_LOG("[r013:dump-phase] rdram_done\n");
+        std::cout.flush();
+        {
+            std::ofstream out(dir / "gp_watch.txt");
+            uint8_t *const rdram = m_memory.getRDRAM();
+            if (!rdram)
+            {
+                out << "rdram null\n";
+            }
+            else
+            {
+                auto u32At = [rdram](uint32_t a) -> uint32_t
+                {
+                    if (a + 3u >= PS2_RAM_SIZE) return 0u;
+                    return static_cast<uint32_t>(rdram[a]) | (static_cast<uint32_t>(rdram[a + 1u]) << 8u)
+                         | (static_cast<uint32_t>(rdram[a + 2u]) << 16u) | (static_cast<uint32_t>(rdram[a + 3u]) << 24u);
+                };
+                out << std::hex;
+                out << "allocator 3088d0=0x" << u32At(0x3088D0u) << " 3088d4=0x" << u32At(0x3088D4u)
+                    << " 3088d8=0x" << u32At(0x3088D8u) << " 3088dc=0x" << u32At(0x3088DCu) << "\n";
+                out << "free_list 3088e8=0x" << u32At(0x3088E8u) << " 3088ec=0x" << u32At(0x3088ECu) << " 3088f0=0x" << u32At(0x3088F0u) << "\n";
+                out << "used_list 3088f4=0x" << u32At(0x3088F4u) << " 3088f8=0x" << u32At(0x3088F8u) << " 3088fc=0x" << u32At(0x3088FCu) << "\n";
+                out << "record_pool 2fc4c0=0x" << u32At(0x2FC4C0u) << " 2fc4c4=0x" << u32At(0x2FC4C4u) << " 2fc4bc=0x" << u32At(0x2FC4BCu) << "\n";
+                out << "sbrk_cursor 2c4b0c=0x" << u32At(0x2C4B0Cu) << "\n";
+                const uint32_t dlTop = u32At(0x2C81E0u);
+                out << "dlmalloc 2c7ed8=0x" << u32At(0x2C7ED8u) << " top=0x" << dlTop << " top_size=0x" << (dlTop + 4u + 3u < PS2_RAM_SIZE ? (u32At(dlTop + 4u) & ~3u) : 0u) << "\n";
+                out << "request gp788C(scene_init)=0x" << u32At(dbgGp - 0x788Cu) << " gp7888(status)=0x" << u32At(dbgGp - 0x7888u)
+                    << " gp78A0(timer16)=0x" << u32At(dbgGp - 0x78A0u) << " gp78A4(mode)=0x" << u32At(dbgGp - 0x78A4u)
+                    << " gp-7BB0(record_slot)=0x" << u32At(dbgGp - 0x7BB0u) << "\n";
+                out << "cb_vars 35d704=0x" << u32At(0x35D704u)
+                    << " gp-7DA0(signal_sema)=0x" << u32At(dbgGp - 0x7DA0u)
+                    << " gp-7D94(pump_sema)=0x" << u32At(dbgGp - 0x7D94u)
+                    << " gp-7D98(pump_thread)=0x" << u32At(dbgGp - 0x7D98u)
+                    << " gp-7AA8(flag)=0x" << u32At(dbgGp - 0x7AA8u)
+                    << " gp-78D4(produce)=0x" << u32At(dbgGp - 0x78D4u)
+                    << " gp-78D8(consume)=0x" << u32At(dbgGp - 0x78D8u)
+                    << " gp-78E0(index_a)=0x" << u32At(dbgGp - 0x78E0u)
+                    << " gp-78EC(index_b)=0x" << u32At(dbgGp - 0x78ECu) << "\n";
+                out << "disp 39249c=0x" << u32At(0x39249Cu) << " req_ptr 398e70=0x" << u32At(0x398E70u)
+                    << " 398e74=0x" << u32At(0x398E74u) << " 398e78=0x" << u32At(0x398E78u) << "\n";
+            }
+        }
+        RUNTIME_LOG("[r013:dump-phase] iop_begin\n");
+        std::cout.flush();
+        {
+            if (m_iopSubsystem)
+            {
+                const auto ds = m_iopSubsystem->debugSnapshot();
+                std::ofstream out(dir / "iop_state.txt");
+                out << "emulator_cycles=" << ds.emulatorCycles << " emulator_instructions=" << ds.emulatorInstructions
+                    << " loaded_modules=" << ds.emulatorLoadedModules << " iop_threads=" << ds.emulatorThreads
+                    << " rpc_servers=" << ds.emulatorRpcServers << "\n";
+                for (const auto &svc : ds.services)
+                {
+                    out << "service " << svc.name << " active=" << (svc.active ? 1 : 0) << " sids=";
+                    for (const auto sid : svc.sids) out << sid << ",";
+                    out << "\n";
+                    for (const auto &metric : svc.metrics) out << "  metric " << metric.name << "=" << metric.value << "\n";
+                }
+                for (const auto &diagLine : ds.diagnostics) out << "diag " << diagLine << "\n";
+                static uint8_t r013IopChunk[0x10000];
+                std::ofstream bin(dir / "iop_ram.bin", std::ios::binary);
+                bool lastOk = true;
+                uint32_t gapStart = 0;
+                for (uint32_t base = 0; base < 0x00200000u; base += 0x10000u)
+                {
+                    const bool ok = m_iopSubsystem->readMemory(base, r013IopChunk, sizeof(r013IopChunk));
+                    if (!ok) std::memset(r013IopChunk, 0, sizeof(r013IopChunk));
+                    bin.write(reinterpret_cast<const char *>(r013IopChunk), static_cast<std::streamsize>(sizeof(r013IopChunk)));
+                    if (ok != lastOk)
+                    {
+                        if (lastOk) out << "iop_ram_readable_end=0x" << std::hex << base << "\n";
+                        else { out << "iop_ram_gap_start=0x" << std::hex << base << "\n"; gapStart = base; }
+                        lastOk = ok;
+                    }
+                }
+                out << "iop_ram_readable_end=0x" << std::hex << 0x00200000u << std::dec << "\n";
+                (void)gapStart;
+            }
+        }
+        RUNTIME_LOG("[r013:dump-phase] iop_done\n");
+        std::cout.flush();
+        {
+            std::ofstream out(dir / "tick_ring.txt");
+            for (const auto &rec : r013Ring)
+            {
+                out << "loop=" << rec.loopTick << " vblank=" << rec.vblank << " pc=0x" << std::hex << rec.pc
+                    << " ra=0x" << rec.ra << " sp=0x" << rec.sp << " gp=0x" << rec.gp << std::dec
+                    << " dma=" << rec.dma << " gif=" << rec.gif << " gsw=" << rec.gsw << " vif=" << rec.vif
+                    << " threads=" << rec.threads << "\n";
+            }
+        }
+        RUNTIME_LOG("[r013:dump-phase] snapshot_begin adapter=" << pcsx2gs::active() << " hasFrame=" << s_r013HasFrame << "\n");
+        std::cout.flush();
+        {
+            if (s_r013HasFrame && !s_r013LastFrame.empty())
+            {
+                Image img = {};
+                img.data = s_r013LastFrame.data();
+                img.width = static_cast<int>(s_r013LastFrameW);
+                img.height = static_cast<int>(s_r013LastFrameH);
+                img.mipmaps = 1;
+                img.format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
+                const std::string pngPath = (dir / "frame.png").string();
+                ExportImage(img, pngPath.c_str());
+            }
+            else if (!r013SnapshotAttempted && pcsx2gs::active())
+            {
+                const std::string pngPath = (dir / "frame.png").string();
+                const int snapshotResult = pcsx2gs::snapshot(pngPath);
+                RUNTIME_LOG("[r013:pcsx2-snapshot] ok=" << snapshotResult << " path=" << pngPath << "\n");
+                std::cout.flush();
+            }
+        }
+        RUNTIME_LOG("[r013:dump-phase] snapshot_done\n");
+        std::cout.flush();
+        RUNTIME_LOG("[r013:capture] reason=" << reason << " vblank=" << vblank << " elapsed_s=" << elapsed << " dir=" << r013DumpDir << "\n");
+        std::cout.flush();
+        RUNTIME_LOG("[r013:dump-return] reason=" << reason << " vblank=" << vblank << "\n");
+        std::cout.flush();
+        requestStop();
+    };
+
+    while (!isStopRequested() && !gameThreadFinished.load(std::memory_order_acquire))
+    {
+        ++r013LoopTick;
+        if ((r013StallDump || r013FastForwardQuiet) && (r013LoopTick % r013SampleTicks) == 0)
+        {
+            const uint64_t curVblank = m_eeScheduler ? m_eeScheduler->currentVSyncTick() : 0ull;
+            m_padBackend.setCurrentVblank(curVblank);
+            const uint64_t curDma = m_memory.dmaStartCount();
+            const uint64_t curGif = m_memory.gifCopyCount();
+            const uint64_t curGs = m_memory.gsWriteCount();
+            const uint64_t curVif = m_memory.vifWriteCount();
+            const auto ringSnap = m_eeScheduler ? m_eeScheduler->snapshot() : EeKernelSnapshot{};
+            if (r013Ring.size() >= r013Ring.capacity())
+            {
+                r013Ring.erase(r013Ring.begin());
+            }
+            r013Ring.push_back(R013TickRecord{
+                r013LoopTick, curVblank,
+                m_debugPc.load(std::memory_order_relaxed), m_debugRa.load(std::memory_order_relaxed),
+                m_debugSp.load(std::memory_order_relaxed), m_debugGp.load(std::memory_order_relaxed),
+                curDma, curGif, curGs, curVif, static_cast<uint32_t>(ringSnap.threads.size())});
+            if (r013StallDump && !r013Dumped)
+            {
+                const bool progressed = (curDma != r013PrevDma) || (curGif != r013PrevGif) || (curGs != r013PrevGs) || (curVif != r013PrevVif);
+                r013PrevDma = curDma;
+                r013PrevGif = curGif;
+                r013PrevGs = curGs;
+                r013PrevVif = curVif;
+                if (!progressed)
+                {
+                    if (++r013NoProgressSamples >= r013StallSamples)
+                    {
+                        r013DumpState("stall");
+                    }
+                }
+                else
+                {
+                    r013NoProgressSamples = 0;
+                }
+            }
+            if (r013TargetVblank > 0ull && curVblank >= r013TargetVblank)
+            {
+                r013DumpState("target-vblank");
+            }
+        }
+        PS2_IF_AGRESSIVE_LOGS({
+            tick++;
+            if ((tick % 120) == 0 && !r013FastForwardQuiet)
+            {
+                uint64_t curDma = m_memory.dmaStartCount();
+                uint64_t curGif = m_memory.gifCopyCount();
+                uint64_t curGs = m_memory.gsWriteCount();
+                uint64_t curVif = m_memory.vifWriteCount();
+                const GSRegisters &gs = m_memory.gs();
+                const uint32_t dbgPc = m_debugPc.load(std::memory_order_relaxed);
+                const uint32_t dbgRa = m_debugRa.load(std::memory_order_relaxed);
+                const uint32_t dbgSp = m_debugSp.load(std::memory_order_relaxed);
+                const uint32_t dbgGp = m_debugGp.load(std::memory_order_relaxed);
+                const auto eeSnapshot = m_eeScheduler->snapshot();
+
+                RUNTIME_LOG("[run:tick] tick=" << tick
+                                               << " pc=0x" << std::hex << dbgPc
+                                               << " ra=0x" << dbgRa
+                                               << " sp=0x" << dbgSp
+                                               << " gp=0x" << dbgGp
+                                               << " dispfb1=0x" << gs.dispfb1
+                                               << " display1=0x" << gs.display1
+                                               << std::dec
+                                               << " activeThreads=" << eeSnapshot.threads.size()
+                                               << " dma=" << curDma
+                                               << " gif=" << curGif
+                                               << " gsw=" << curGs
+                                                << " vif=" << curVif
+                                                << std::endl);
+
+                if (ps2_log::callback_stack_diag_enabled() && (dbgPc == 0x2a46b0u || dbgPc == 0x145550u || dbgPc == 0x144f50u || dbgPc == 0x1451b0u || dbgPc == 0x2a4670u || dbgPc == 0x29fe20u || dbgPc == 0x29fea0u || dbgPc == 0x2a45f0u || dbgPc == 0x283950u || dbgPc == 0x143c60u || dbgPc == 0x143a00u || dbgPc == 0x2835f0u || dbgPc == 0x15db30u || dbgPc == 0x286420u || dbgPc == 0x2862a0u || dbgPc == 0x287010u || dbgPc == 0x286a90u || dbgPc == 0x29a5b0u || dbgPc == 0x286d00u || dbgPc == 0x288f00u || dbgPc == 0x1443b0u || dbgPc == 0x1435c0u || dbgPc == 0x1434d0u || dbgPc == 0x1433e0u || dbgPc == 0x23cbb0u || dbgPc == 0x247330u || dbgPc == 0x24f830u || dbgPc == 0x23a2d0u || dbgPc == 0x23a150u)) {
+                    static uint32_t r004DispatchTickReports = 0u;
+                    if (r004DispatchTickReports < 64u) {
+                        ++r004DispatchTickReports;
+                        uint8_t *const rdram = m_memory.getRDRAM();
+                        uint32_t gpObj = 0u;
+                        uint32_t obj = 0u;
+                        uint32_t plus8 = 0u;
+                        uint32_t plusC = 0u;
+                        uint32_t plus14 = 0u;
+                        const uint32_t gpVar = dbgGp - 0x7A78u;
+                        if (rdram && gpVar <= PS2_RAM_SIZE - 4u) {
+                            std::memcpy(&gpObj, rdram + gpVar, sizeof(gpObj));
+                            obj = gpObj + 0x10u;
+                            if (obj <= PS2_RAM_SIZE - 0x18u) {
+                                std::memcpy(&plus8, rdram + obj + 0x08u, sizeof(plus8));
+                                std::memcpy(&plusC, rdram + obj + 0x0Cu, sizeof(plusC));
+                                std::memcpy(&plus14, rdram + obj + 0x14u, sizeof(plus14));
+                            }
+                        }
+                        RUNTIME_LOG("[r004:dispatch-tick] tick=" << tick
+                                                                 << " gpObj=0x" << std::hex << gpObj
+                                                                 << " obj=0x" << obj
+                                                                 << " +8=0x" << plus8
+                                                                 << " +C=0x" << plusC
+                                                                 << " +14=0x" << plus14
+                                                                 << std::dec << std::endl);
+                    }
+                }
+
+                if (ps2_log::callback_stack_diag_enabled() && (dbgPc == 0x2a4670u || dbgPc == 0x29a5b0u || dbgPc == 0x1443b0u || dbgPc == 0x288f00u || dbgPc == 0x1435c0u || dbgPc == 0x1434d0u || dbgPc == 0x1433e0u || dbgPc == 0x23cbb0u || dbgPc == 0x247330u || dbgPc == 0x24f830u || dbgPc == 0x23a2d0u || dbgPc == 0x23a150u)) {
+                    static uint32_t r004RequestStateReports = 0u;
+                    if (r004RequestStateReports < 32u) {
+                        ++r004RequestStateReports;
+                        uint8_t *const reqRdram = m_memory.getRDRAM();
+                        uint32_t gpSceneInit = 0u;
+                        uint32_t gpRequestStatus = 0u;
+                        uint32_t gpRequestTimer = 0u;
+                        uint32_t gpRequestMode = 0u;
+                        uint32_t dispState = 0u;
+                        uint32_t reqPtrLo = 0u;
+                        uint32_t reqPtrHi = 0u;
+                        uint32_t reqFlags = 0u;
+                        if (reqRdram && dbgGp >= 0x78A4u) {
+                            const uint32_t sceneInitAddr = dbgGp - 0x788Cu;
+                            const uint32_t requestStatusAddr = dbgGp - 0x7888u;
+                            const uint32_t requestTimerAddr = dbgGp - 0x78A0u;
+                            const uint32_t requestModeAddr = dbgGp - 0x78A4u;
+                            if (sceneInitAddr <= PS2_RAM_SIZE - 1u) {
+                                gpSceneInit = reqRdram[sceneInitAddr];
+                            }
+                            if (requestStatusAddr <= PS2_RAM_SIZE - 1u) {
+                                gpRequestStatus = reqRdram[requestStatusAddr];
+                            }
+                            if (requestTimerAddr <= PS2_RAM_SIZE - 2u) {
+                                gpRequestTimer = static_cast<uint16_t>(reqRdram[requestTimerAddr] | (reqRdram[requestTimerAddr + 1u] << 8u));
+                            }
+                            if (requestModeAddr <= PS2_RAM_SIZE - 1u) {
+                                gpRequestMode = reqRdram[requestModeAddr];
+                            }
+                        }
+                        if (reqRdram && 0x39249Cu <= PS2_RAM_SIZE - 4u) {
+                            std::memcpy(&dispState, reqRdram + 0x39249Cu, sizeof(dispState));
+                        }
+                        if (reqRdram && 0x398E70u <= PS2_RAM_SIZE - 12u) {
+                            std::memcpy(&reqPtrLo, reqRdram + 0x398E70u, sizeof(reqPtrLo));
+                            std::memcpy(&reqPtrHi, reqRdram + 0x398E74u, sizeof(reqPtrHi));
+                            std::memcpy(&reqFlags, reqRdram + 0x398E78u, sizeof(reqFlags));
+                        }
+                        RUNTIME_LOG("[r004:request-state] tick=" << tick
+                                                                << " pc=0x" << std::hex << dbgPc
+                                                                << " gp788C=0x" << gpSceneInit
+                                                                << " gp7888=0x" << gpRequestStatus
+                                                                << " gp78A0=0x" << gpRequestTimer
+                                                                << " gp78A4=0x" << gpRequestMode
+                                                                << " 39249c=0x" << dispState
+                                                                << " 398E70=0x" << reqPtrLo
+                                                                << " 398E74=0x" << reqPtrHi
+                                                                << " 398E78=0x" << reqFlags
+                                                                << std::dec << std::endl);
+                    }
+                }
+
+            }
+        });
+        uint32_t presentWidth = FB_WIDTH;
+        uint32_t presentHeight = DEFAULT_DISPLAY_HEIGHT;
+        const bool pcsx2gsActive = pcsx2gs::active();
+        if (!pcsx2gsActive)
+            UploadFrame(frameTex, this, presentWidth, presentHeight);
+
+        if (isStopRequested())
+        {
+            RUNTIME_LOG("[run:loop-stop-before-draw]\n");
+            std::cout.flush();
+        }
+        BeginDrawing();
+        if (!pcsx2gsActive)
+        {
+            ClearBackground(BLACK);
+            const float srcWidth = static_cast<float>(std::max<uint32_t>(1u, presentWidth));
+            const float srcHeight = static_cast<float>(std::max<uint32_t>(1u, presentHeight));
+            const float screenWidth = static_cast<float>(GetScreenWidth());
+            const float screenHeight = static_cast<float>(GetScreenHeight());
+            const float scale = std::min(screenWidth / srcWidth, screenHeight / srcHeight);
+            const float dstWidth = srcWidth * scale;
+            const float dstHeight = srcHeight * scale;
+            const Rectangle srcRect{0.0f, 0.0f, srcWidth, srcHeight};
+            const Rectangle dstRect{
+                (screenWidth - dstWidth) * 0.5f,
+                (screenHeight - dstHeight) * 0.5f,
+                dstWidth,
+                dstHeight};
+            DrawTexturePro(frameTex, srcRect, dstRect, Vector2{0.0f, 0.0f}, 0.0f, WHITE);
+            if (m_debugUiInitialized && m_debugUiDrawCallback)
+            {
+                m_debugUiDrawCallback(*this, m_debugUiUserData);
+            }
+        }
+        EndDrawing();
+        if (isStopRequested())
+        {
+            RUNTIME_LOG("[run:loop-stop-after-draw]\n");
+            std::cout.flush();
+        }
+
+        if (WindowShouldClose())
+        {
+            RUNTIME_LOG("[run] window close requested, breaking out of loop");
+            requestStop();
+            break;
+        }
+    }
+
+    RUNTIME_LOG("[run:main-loop-exit]\n");
+    std::cout.flush();
+    requestStop();
+    RUNTIME_LOG("[run:game-join-start]\n");
+    std::cout.flush();
+    if (gameThread.joinable())
+    {
+        gameThread.join();
+    }
+    RUNTIME_LOG("[run:game-join-done]\n");
+    std::cout.flush();
+
+    if (m_debugUiInitialized && m_debugUiShutdownCallback)
+    {
+        RUNTIME_LOG("[run:debug-shutdown-start]\n");
+        std::cout.flush();
+        m_debugUiShutdownCallback(*this, m_debugUiUserData);
+        m_debugUiInitialized = false;
+        RUNTIME_LOG("[run:debug-shutdown-done]\n");
+        std::cout.flush();
+    }
+    RUNTIME_LOG("[run:pcsx2-shutdown-start]\n");
+    std::cout.flush();
+    pcsx2gs::shutdown();
+    RUNTIME_LOG("[run:pcsx2-shutdown-done]\n");
+    std::cout.flush();
+    RUNTIME_LOG("[run:unload-texture-start]\n");
+    std::cout.flush();
+    UnloadTexture(frameTex);
+    RUNTIME_LOG("[run:unload-texture-done]\n");
+    std::cout.flush();
+    RUNTIME_LOG("[run:close-window-start]\n");
+    std::cout.flush();
+    CloseWindow();
+
+    RUNTIME_LOG("[run] exiting loop");
+}

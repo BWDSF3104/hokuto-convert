@@ -30,3 +30,4 @@ vendor/**/ps2xRuntime/src/runner/ps2_recompiled_functions.cpp
 
 # 実行時生成
 imgui.ini
+vendor/**/third_party/
