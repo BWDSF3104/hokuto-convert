@@ -500,6 +500,8 @@ r070/r071 証拠（scheduler.txt／gp_watch／tick_ring／stack）との照合:
 - **stall 停止点の推移（可変）**: r064=12445・r069=81198・r070=288256・r071=324642・r072=326826・r074=236826・r080=575986・r081=115579。
 - **厳格解析は保留**: ユーザー指示「ストール調査はまだやらない、並行調査可能にする作業終了後」→ 並行調査基盤は完成（relay 並行対応済み）。.114 stall_par_a/b のデータ取得後に厳格解析規則で機構解析する。
 - **r082**（wall 探索 target 800000・同条件）起動済み（pid=19512）。jump-in 連続進行の次点。
+- **r082 結果**（2026-12-07 19:28・exit:0・37分13秒）: **stall @ vblank 684212**（現在最深・elapsed 2227.61s・missing-target 27185 graceful）。**シグネチャ: thread1 Dormant（status=5）pc=0x21bd70**・ready_queues=none・running_thread=0・thread2/3/4 Waiting sema4/9/10 — **r071/r072 系統（第4変異確認）**。orphan_passes=0・remove=0（invariant 維持・r080/r081 と同じ）。stall 停止点推移更新: …r080=575986・r081=115579・**r082=684212**。
+- **r083**（wall 探索 target **1000000**・684k〜1M 領域探索・~54分見込・60分制限内）起動済み。jump-in 連続進行中。
 
 ## Verification
 
