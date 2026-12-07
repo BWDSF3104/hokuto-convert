@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-05
-**Next Action**: 完了 sema signaler 確定: callback sub_00103A18→iSignalSema(-0x43)・thread=-1（IOP/割り込み側）・全 16302 signal がこれ経由（直接 SignalSema 皆無）→ consumer は EE worker でなく IOP/host。循環依存仮説は訂正（完了依存は thread1↔IOP）。stall 未 signal 理由=r085 signalCount=0・IOP idle → IOP 側完了未 raise（深い原因は追跡項目: slot 0x2C61C0 の IOP delivery/RPC handler トレース）。r087 run は 12445 通過・background 継続中（wall=0x21bd70 検証 or stall・通知回収）
+**Next Action**: signaler 確定済（callback sub_00103A18→iSignalSema・thread=-1 割込み文脈・16302/16302）。残 root cause: 完了割込みが stall 時 raise されない理由未確定 — consumer は間接（slot +0xC）で静的特定困難・「i」=interrupt-safe（IOP でなく device/割込み発生源未確定）。dispatch 候補 sub_0010DB58=packed 演算で外れ。r087 run は 12445 通過・163500+ 健全進行中（684300 wall 検証へ・background）。一時的 0x1e1f10 missing-target スピンは脱出済み（sub_001D5720 jalr 系統・既知候補近縁）。次回: request 種別/割込み発生源の特定（consumer or 割込み dispatch 側計装）→ root cause → 改修要否判断
 
 ## 意図 / 背景
 
@@ -541,7 +541,11 @@ r070/r071 証拠（scheduler.txt／gp_watch／tick_ring／stack）との照合:
 - **signaler 結論**: 完了 sema $s0 の唯一 signaler = **callback sub_00103A18 → iSignalSema(-0x43)**、実行コンテキスト **thread=-1（EE guest thread 外 = 割り込み/IOP 側・callback 末尾の sync+ei が割り込みハンドラ特徴）**。**consumer は IOP/host 割り込み側であり EE worker ではない** → 従来の「循環依存（thread1 ↔ EE worker pump）」仮説は**訂正**: 完了待ち依存は thread1(EE) ↔ IOP 側。EE worker starvation（r085/r086・sema4/9/10）は thread1 block 併走症状（pump 停止）であって完了 sema の依存元ではない。
 - **signal されなかった理由（stall/r085 sema 6634・signalCount=0）**: callback 未実行 → IOP/割り込み側が完了割込み raise せず。r085 IOP idle（全 service active=0・rpc_servers=7）→ リクエストが IOP に delivery されなかったか IOP が処理しなかったか。**より深い原因（IOP 側が完了を raise しない理由）は未確定 = 追跡項目**（IOP 側 slot delivery / RPC handler トレースが必要）。
 - **計装 cap**: 65536 行上限が vblank ~29761 で枯渇（request レート ~1.5/vblank）→ 以降の stall 時 completion sema は未記録。r087 run は **12445 通過**（lottery 通過）・29761 時点も継続中（background・684300 wall=0x21bd70 検証に到達 or 46831 stall の可能性）。stall dump（scheduler.txt）は completion-sema cap とは無関係に書かれる。
-- **次回**: (1) r087 run 回収（wall 検証 or stall dump・background 通知待ち）。(2) IOP 側完了未 raise のより深い原因 — slot table（0x2C61C0）request の IOP delivery / RPC handler トレース。(3) 機構解決後 684300 wall 再検証。
+- **dispatch 候補の検証（sub_0010DB08/DB58）= 外れ**: 0x28a1b4 freeze 関数 sub_0028A190 の内部（0x28A520/0x28A568）が呼ぶ sub_0010DB58 は **MMIO 0x10001000 = EE Timer2**（kEeTimerBases={0x10000000,0x10000800,0x10001000,0x10001800}・ps2_memory.cpp:165）+ slot manager 0x2C61C0 を読むが、本体は **packed 演算**（Timer2 count | (slot+1)<<16 をシフト結合 → func_10C9F0）で **device dispatch ではない**。consumer/dispatcher は sub_0010DB58 ではない。
+- **「i」接頭辞の訂正**: iSignalSema の「i」= **interrupt-safe**（割り込みコンテキストから呼べる SignalSema・signalSemaphoreImpl の interruptSafe=true）。**IOP を意味しない**。callback sub_00103A18 は割り込み文脈（thread=-1・sync+ei）で走るが、**割込みの発生源（GS DMA 完了 / IOP RPC / デバイス）は未確定**。前回「consumer は IOP」は言い過ぎ — 正確には「thread=-1 の割り込み/ホスト側コンテキスト」。
+- **r087 run 進捗**: **12445 通過**（健全・completion sema 16302 捕捉後 cap 枯渇）→ vblank 163500+ まで健全進行中（state-hash 出力・background 継続・684300 wall=0x21bd70 検証へ）。**一時的 missing-target スピン**: vblank ~116809 で thread1 が `0x1e1f10/0x1e1f20`（word=0x3e00008=`jr $ra`・未登録・ra=0x1d570c/0x1d575c）を `[missing-target:graceful-return]` flood — **sub_001D5720 の `0x1d5754: jalr $a0` 由来の未登録 stub spin**（既知候補 0x1e2150/0x1e2160・sub_001E20C0 と同系統・r004-dispatch-candidate-loop.md:249-250）。**脱出済み**（run は 163500 へ継続・恒久 blocker ではない）。
+- **root cause 残 gap**: 完了割込みが stall 時 raise されない理由 **未確定**。consumer（callback 呼出側）は間接（slot entry +0xC・thread=-1 割り込み文脈）で静的特定困難。stall 時 DMA/GIF frozen（r085）→ request が GS DMA/レンダー転送なら完了=GS 割込みだが、GS raster 律速は lottery 説明できない（r085b/r087 は通過）。**要: 割込み発生源 / request 種別の特定**（consumer 側 or 割込み dispatch 側の計装、または IOP/GS 側深掘り）。
+- **次回**: (1) r087 run 回収（wall 検証 or stall・background 通知待ち）。(2) 完了割込みの発生源特定 — request 種別（slot entry 内容 / GS DMA 関連か IOP RPC か）と割込み dispatch 経路の計装または深掘り。(3) root cause 確定後、改修要否を判断（改修案は指示あるまで出さない）。
 
 ## Verification
 
