@@ -6,6 +6,10 @@ PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉�
 
 言語・分かりやすい説明・実装開始ゲート・ターミナル安全・コマンド実行ルール・正典ツール（`bin/`）・コード検証の共通条・Memory Bank 運用・Git 規約は global 正典 `AGENTS.md`（`C:\Users\fujim\.config\kilo\AGENTS.md`）を参照。このファイルにはプロジェクト固有項目のみ記載する。
 
+## 現行ソースツリー（宣言）
+
+現行のソースツリーは `scratch/vendor_unified/PS2Recomp` のみ。旧ツリーは削除済み。履歴文書中の旧ツリーへの言及は当時の記録であり、現行の作業場所を示さない。
+
 ## 続行手順（作業の入口）
 
 1. `docs/ai/current-task.tsv` を読む（アクティブタスクと `next_action`。更新は canonical `task_manager`）
@@ -50,7 +54,7 @@ PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉�
 | sbrk cursor | `[0x2C4B0C]` = `0x39B100`（ELF 静的値） |
 | syscall wrapper | `0x3D SetupHeap` = `func_1026E0@0x102734`（起動時は `sub_00100008@0x1001e4`）/ `0x3E EndOfHeap` = `func_102740@0x102744` |
 | record manager | slot `gp-0x7BB0` = `0x2FC4C0`。record 236 bytes。`sub_001CE6D0(idx) = pool + idx*236`。link `+0x5E` parent / `+0x60` first child / `+0x62` next sibling |
-| 移植側 heap 上限 | `kDefaultGuestHeapEnd = 0x02000000`（`scratch/vendor/PS2Recomp/ps2xRuntime/src/lib/Kernel/Syscalls/System.cpp:575,615`）かつ `kGuestHeapHardLimit = 0x02000000`（`ps2_runtime.cpp:95`）。async callback stack floor は `kAsyncCallbackStackFloorLimit = 0x01F00000`（`ps2_runtime.cpp:96`）。`EndOfHeap` は `guestHeapLimit()` を返す。`configureGuestHeap` は end を base と同じ値に初期化し、実際の単一ブロックは初回 `guestMalloc` の `ensureGuestHeapInitializedLocked` で作られる |
+| 移植側 heap 上限 | `kDefaultGuestHeapEnd = 0x02000000`（`scratch/vendor_unified/PS2Recomp/ps2xRuntime/src/lib/Kernel/Syscalls/System.cpp:575,615`）かつ `kGuestHeapHardLimit = 0x02000000`（`ps2_runtime.cpp:95`）。async callback stack floor は `kAsyncCallbackStackFloorLimit = 0x01F00000`（`ps2_runtime.cpp:96`）。`EndOfHeap` は `guestHeapLimit()` を返す。`configureGuestHeap` は end を base と同じ値に初期化し、実際の単一ブロックは初回 `guestMalloc` の `ensureGuestHeapInitializedLocked` で作られる |
 | 初期化順序（変更禁止） | `sub_00123020`: `0x1230b4` heap init → `0x1230ec` request init → `0x123120` retry loop → `0x1231d4` record manager |
 
 ### 禁止事項（この調査）
@@ -62,13 +66,14 @@ PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉�
 - 状況によって変わる blocker / run status / candidate 数 / 直近 audit 値は本ファイルへ転記しない。現在作業は current-task、未解決は backlog、candidate loop 詳細は §「続行手順」の正典参照。
 - local PC はクラッシュ / dispatch 調査と candidate loop だけ。FPS 調査は local runner 禁止で、必ず `.114` remote job で処理する。クラッシュ側と FPS 側は並行で進め、`.114` を待機させない。local `ps2EntryRunner.exe` は同時に 1 本だけ。
 - fast control build は `scratch/build/PS2Recomp` を既定、`scratch/build/PS2Recomp_release_pdb` は native 検証・クラッシュ解析が必要なときだけ構築する。jump-in 単点サイクルは ninja dev LTO OFF ツリーを使う。
-- FPS source / dispatch overlay 分離: GS 診断・本命 GS 変更は `scratch/vendor_fps` 限定で、クラッシュ側 `scratch/vendor` へ混入しない。dispatch 改善は R004 candidate evidence overlay 限定で、静的 / Ghidra 候補の一括 apply は禁止。当面は hybrid static + runtime register。
+- dispatch / GS の作業場所: `scratch/vendor_unified` に統一（統合前の「FPS source / クラッシュ側分離」方針はツリー統合により廃止）。dispatch 改善は R004 candidate evidence overlay 限定で、静的 / Ghidra 候補の一括 apply は禁止。当面は hybrid static + runtime register。
 - candidate runner fast env は local dispatch candidate loop 既定として heap / sched / state diag のみ。PERF_LOG / GS_STATS / full diagnostic は FPS・GS・heap 原因解析の個別 run だけ。
 - hybrid batch 評価は registration correctness / execution confirmation / runtime stability を分離する。DETERMINISTIC は candidate が実際に呼ばれた保証ではない。当面は A 候補 1 件を基本にし、B/C 候補は同一 dispatch 系統の根拠があるときだけ 1〜3 件添える。
 - 実行中 runner / build を理由なく停止しない。完了判定は status だけでなく log 末尾と成果物の更新日時・サイズを併せて見る。
+- **ビルドの完了を同期で待たない**: `background_build.ps1 start` で起動したら、その場でターンを終えるか無依存の作業（記録・解析等）に進む。`Wait-Process`・`Start-Sleep`・`.status` のポーリングで完了を同期待ちしない。完了は `bg-build-notify` の通知で受け、通知の state（exit:0）・elapsed・ログパスを確認し、exe の更新時刻・サイズとログ末尾で完了を実確認してから次工程へ進む。結果処理後は `ack <slug>` を実行する（2026-12-07 ユーザー指示）。
 - 低 FPS 制約: GS raster 律速が主因候補。GS 実処理・DMA/GIF/VIF・frame buffer 診断を無効化して FPS を稼ぐ方針は取らない。
-- FPS 改善の main 統合前提: `scratch/vendor_fps` 分離は最終形 main dispatch tree 統合のための一時評価。pure speed control run と state / audit nonimpedance gate は FPS 側採用判定ではなく main integration admission として扱う。nonimpedance gate 不通過時は Step2 全体を不採用にせず、小変更単位で state hash と demo host_avg を A/B 比較する。
-- Snapshot 運用: vendor scratch を編集元、main snapshot を正典とし、snapshot 出力先だけへ恒久物を置かない。Runner watch 正典 rule: `docs/ai/rules/pcsx2-cpu-only-and-build-monitoring.md`。WinDbg が必要な場合は `docs/ai/reference/windbg-ps2recomp-crash-analysis.md`。
+- FPS 改善の main 統合前提（歴史的方針 — FPS 線は決着済み・ツリーは `scratch/vendor_unified` へ統合）: pure speed control run と state / audit nonimpedance gate は FPS 側採用判定ではなく main integration admission として扱う。nonimpedance gate 不通過時は Step2 全体を不採用にせず、小変更単位で state hash と demo host_avg を A/B 比較する。
+- Snapshot 運用: `scratch/vendor_unified` を編集元、main snapshot を正典とし、snapshot 出力先だけへ恒久物を置かない。Runner watch 正典 rule: `docs/ai/rules/pcsx2-cpu-only-and-build-monitoring.md`。WinDbg が必要な場合は `docs/ai/reference/windbg-ps2recomp-crash-analysis.md`。
 - 長時間ジョブ投入は turn を保持せず、local terminal `.status` / milestone / `bg-build-notify` / ntfy で拾う。remote 投入は detached launcher を既定とし、launcher 側は worker を分離して即 exit する。**launcher の呼び出し自体を agent のフォアグラウンド（bash 直呼びなど）で実行しない — `background_build.ps1 start`（-Command で remote launcher を包む）などの、即座に制御が戻る形を使う。** `-SyncVendorFps` の同期もジョブの一部として切り離し、launcher / worker 側で実施して turn を保持しない。根拠: 2026-12-05 に `background_build_remote.ps1 -Detached` を bash 直呼びした際、同期・投入フェーズで親プロセスが残留し turn が約2分ブロックされた。wakeup は想定最大＋余裕の保険を 1 本だけ持つ。FPS gate run は通知原則の例外: run 中に remote status/log を能動確認し、前回壁の通過証跡と perf サンプル十分がそろった時点で remote stop する。
 - ntfy はランナー開始時と画面確認依頼時に `kilo-ntfy-send` を Priority 3 で明示的に使う。自動送信や重複抑制ロジックを build / remote スクリプトへ組み込まない。詳細 topic 解決順序は R004 正典参照。
 
@@ -106,7 +111,7 @@ pwsh -NoProfile -File "S:\Documents\Kilo_Commons\Common_Operations\scripts\backg
 pwsh -NoProfile -File "S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build_remote.ps1" -Slug <slug> -Profile <profile> -SyncVendorFps -Detached
 
 # harvest / state compare / audit / apply
-python tools/r004/r004_harvest_run_targets.py --log scratch/<slug>_run.log --out scratch/r004_candidates_<slug>.txt --generated-dir scratch/vendor/PS2Recomp/ps2xRuntime/src/runner/generated --register scratch/vendor/PS2Recomp/ps2xRuntime/src/runner/register_functions.cpp
+python tools/r004/r004_harvest_run_targets.py --log scratch/<slug>_run.log --out scratch/r004_candidates_<slug>.txt --generated-dir scratch/vendor_unified/PS2Recomp/ps2xRuntime/src/runner/generated --register scratch/vendor_unified/PS2Recomp/ps2xRuntime/src/runner/register_functions.cpp
 python tools/analysis/r011_state_hash_compare.py scratch/<prev>_run.log scratch/<slug>_run.log
 python tools/r004/audit_register_symbols.py --candidate scratch/r004_candidates_<slug>.txt
 python tools/r004/pipeline/r004_apply_dispatch_entries_v2.py scratch/r004_candidates_<slug>.txt --apply
