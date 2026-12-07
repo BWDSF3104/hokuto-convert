@@ -412,6 +412,14 @@ r070/r071 証拠（scheduler.txt／gp_watch／tick_ring／stack）との照合:
 - missing-target 9757（0x1e1a70 等・graceful-return）。0x1fb090 は missing=0（登録有効・main-wall は解消済みのまま）。
 - **root cause 未確定**: thread1 が Ready なのに `ready_queues=none` で未スケジュールになる機構を導く必要あり。r071/r072 とは別変異のため、次ステップで thread1 の ready queue 脱落／スケジュール不能を調査する。
 
+## .114 relay 統合ツリー対応（2026-12-07 15:00）
+
+- **同期リスト更新**: `background_build_remote.ps1` の同期対象に `scratch\vendor_unified`＋`vendor\unified` を追加、削除済み旧ツリー（`scratch\vendor`／`scratch\vendor_fps`／`scratch\vendor_review`）を除去。`$SyncVendorFps` スイッチ＋Conditional＋childArgs パススルーを整理除去（旧ツリー前提が不要になったため）。
+- **統合プロファイル**: .114 `profiles.json` に `unified` プロファイル追加（計73件）。buildDir=`scratch\build\PS2Recomp_unified_dev_noltcg_ninja`・ソース=`scratch/vendor_unified/PS2Recomp`・workRoot=`C:\Build\HokutoConvert`・runCommand は統合 exe＋candidate env。既存 fps 系プロファイルは統合前の記録として残置。
+- **SyncOnly 検証**: `vendor_unified`（861 ファイル／147MB）＋`vendor\unified`（339 ファイル／125MB）が .114 へ到達。`.114\...\scratch\vendor_unified\...\register_functions.cpp` と `vendor\unified\...\register_functions.cpp` の存在を実確認（True）。旧ツリーは .114 上に stale で残るが同期リスト外（次回から同期されず）。
+- **relay 結合テスト**: `selftest-run-only` ジョブを .114 へ投入 → queued→accepted→run→**run exit 0**・milestone_exit=0。relay 機構の end-to-end 動作を確認。統合ツリーの本体ビルドは .114 上でのフルコンパイル（heavy・30分超）のためオンデマンド。
+- 注: .114 の buildDir は同期除外（build）のためビルド時に .114 側で生成される。
+
 ## Verification
 
 - r032 案A/案B build+run（2026-12-05・経過 6分14秒）: `background_build.ps1 start main_wall_diag_1`（内部 = `tools/analysis/r004/main_wall_diag_build_run.ps1` → ninja 増分ビルド exit 0 → `PS2X_WALL_DIAG=1` → `tools/analysis/r004/main_run_capture_fullenv.ps1 -DumpDir scratch/r032_wall_diag`）→ exit:0・exe 17:37:56 更新（56,801,792 bytes）・dump 10 ファイル @17:43:50・ログ末尾 `[run] exiting loop`（完了判定は終了コード＋ログ末尾＋成果物日時で確認）。
