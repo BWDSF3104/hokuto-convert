@@ -2,7 +2,7 @@
 
 **Status**: 進行中（Stage 3(a) scheduler 計装実装済み: グローバルカウンタ＋Ready-orphan 検出/one-shot capture＋[sched-counters] ダンプ・PS2X_SEMA_DEADLOCK_DIAG ゲート・r074 シグネチャ（Ready だが queue 不在）の直接検出狙い。コントローラ機器選択は完了済み c9d33ad。17:10 訂正は無効・確定指示は訂正の訂正（17:1x）に従う）
 **Date**: 2026-12-05
-**Next Action**: r079_stage3a_stall_repro（pid=14100・r074 同条件: target 600000・-SemaDiag -Diag・no-limit・DumpDir scratch/r079_stage3a_stall_repro）完了通知待ち。stall 再現時は [ready-orphan:trigger]/[sched-counters] を厳格解析規則で解析し本タスクへ記録。非再現時は counter 傾向（enqueue/remove 不均衡・orphan_passes=0）で invariant 維持を評価のうえ再現 run 継続判断
+**Next Action**: r079 完了（exit:0・600000 完走・stall 非再現・[sched-counters] 取得: orphan_passes=0・remove=0 で健康 run は invariant 維持・308.5 vblank/s）。r080_stage3a_stall_repro（pid=14032・同条件）完了通知待ち。stall 再現＋orphan capture 発火→executor 側 orphan 確定。再現＋非発火→ダンプ race/CV 待ち仮説へ計装追加。非再現→再現 run 継続
 
 ## 意図 / 背景
 
@@ -448,6 +448,16 @@ r070/r071 証拠（scheduler.txt／gp_watch／tick_ring／stack）との照合:
   - **ゲート**: カウンタ増分は無条件（整数加算のみ・動作変化なし）。orphan 走査・capture・ダンプは既存 `PS2X_SEMA_DEADLOCK_DIAG=1`（sema_deadlock_diag_enabled）ゲート。新規 env なし。
 - **狙い**: orphan capture が発火すれば「Ready なのに queue 不在」の実検出＋last_ready_cycle とカウンタ（enqueue vs remove の不均衡）で脱落経路（removeReady 系・changePriority・suspend/resume 等）を切り分け。発火しなければ invariant 維持＝r074 の ready_queues=none は別機構（snapshot タイミング等）を示す。
 - **ビルド**: `background_build.ps1 start stage3a_counters_build`（ninja dev・pid=10824・log scratch/stage3a_counters_build.log）。完了は bg-build-notify 通知＋exe 更新日時で実確認後、stall 再現 run（-SemaDiag 付き・236826 到達 targets）へ進む。
+
+### r079 結果（2026-12-07 18:06・exit:0・32分28秒・Stage 3(a) 計測データ取得）
+
+- **run**: `-Line main -TargetVblank 600000 -SemaDiag -Diag`・**stall 非再現**（reason=target-vblank・vblank 600000 完走・elapsed 1944.93s → **308.5 vblank/s**・meta.txt vblank/sec で FPS 健全確認・A/B 不要の指示どおり）。dump 10 ファイル @18:06:32 実確認。
+- **[sched-counters]（600000 vblank 一様）**: `enqueue=996445 enqueue_front=4 remove=0 select_hit=996446 select_miss=2283541 idle_no_ready=1281935 make_running=996446 invocation_dispatch=1001606 make_dormant=1001606 block=996441 make_ready_enq=996438 make_ready_susp=0 sema_wake=996165 orphan_passes=0`
+- ** Healthy run での invariant 維持**: **orphan_passes=0**（idle パス 1,281,935 回で Ready-queue 脱落を 0 検出）・**remove=0**（Ready デキュー経路＝suspendThread(Ready)/changePriority(Ready)/makeDormant(Ready) が健康 run では一度も発火しない）。balance: select_hit=enqueue+1（reset() が main を queue 直挿入し enqueueReady 経由でないため整合）。
+- **終端 scheduler.txt（健康）**: running_thread=0・ready_queues=none・thread1 **Waiting(sema5)** pc=0x1027a8・thread2/3/4 Waiting(sema4/9/10)。→ **r074 stall との差分は thread1 の sema5 待ちからの変位の有無**: r074 は thread1 **Ready(wait=0)**（makeReady 経由で wait クリア済み・pc も 0x1027a8_same）だが queue 不在。r079 終端は Waiting(sema5) のまま。
+- **静的精査（全状態遷移経路）**: deleteThread（Dormant のみ）・startThread（Dormant→enqueue）・exitCurrent/terminateThread（makeDormant）・suspendThread（Ready→remove→Suspended）・resumeThread（Suspended→enqueue）・wakeupThread（Waiting+Sleep→makeReady）・changePriority（Ready→remove→prio 変更→再 enqueue）・rotateReadyQueue・releaseWait（Waiting→makeReady）・transferIfRequested/applyPendingPreemption/run 先占（Running→enqueue・currentThreadId=0）・**completeVSync/completeExternalWait も assertExecutor 付き**（cross-thread 変更経路なし）・readyQueueSummary は 128 queue 全走査で正しく "none" 判定。**executor スレッド単一所有の限り全経路が invariant（Ready ⟺ queue 在）を維持する。**
+- **残る仮説**: (i) **executor 側 orphan バグ**（r080 の orphan スキャンが直接捕捉＝アイドルパス毎に走査済みのため検出可能）、(ii) **ダンプ側 race**: scheduler.txt は m_snapshot（publish 済みコピー・mutex）と readyQueueSummary（ライブ読み・無ロック）を別タイミングで混ぜるため、stale snapshot の Ready＋ライブ queue 空で「Ready なのに queue 不在」のアーティファクトになり得る、(iii) **executor の CV 無期限待ち**（m_deadlines 空＋timer なしの分岐）— ただし状態変更は全て executor 所有のため wake source は postEvent/deadline のみ。
+- **次のステップ**: r080（同条件・pid=14032）実行中。stall 再現＋orphan capture 発火 → (i) 確定・機構特定。stall 再現＋capture 非発火 → (ii)/(iii) 側へ計装追加（snapshot/queue 整合または CV 待ち状態のログ）。非再現 → 再現 run 継続（stall は間欠・可変停止点: r064=12445/r069=81198/r070=288256/r071=324642/r072=326826/r074=236826）。
 
 ## Verification
 
