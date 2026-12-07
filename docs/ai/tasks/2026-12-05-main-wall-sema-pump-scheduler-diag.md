@@ -1,8 +1,8 @@
 # 主線 wall 解決診断：sema 4/10 signal 経路・pump/record manager lifecycle・scheduler 優先度反転
 
-**Status**: 進行中（.114 relay: 並行実行対応済み（jobIsolation＋Test-BuildDirConflict・検証 PASS）＋ runner-only 改修済み（unified-runner-only・buildDir トークン破損バグ修正・unified-buildonly 単一逐次ビルド経路追加・unified-parallel 削除=並行ビルド禁止）。stall_par_a/b は停止済み→旧exe の stall_ro_a2/b2 も停止→**stall_build_1 単一ビルド building 中**（完了後 runner-only 2並行 再投入）。r080 stall@575986・r081 stall@115579（新シグネチャ）・両方 orphan_passes=0。r082 wall 探索 local 実行中）
+**Status**: 進行中（~684.2k wall 機構確定: thread1 missing-target 0x21bd70→Dormant→sema4/9/10 デッドロック（r082/r083 再現 2/2・r083=684300）。0x21bd70 単点登録済み（case+label+table・part_009+register[290650]）→ 増分ビルド中（r084_jumpin_21bd70_build）。.114 は GS_BACKEND 欠落修正済み・runner-only 2並行 再投入はユーザー指示待ち。.114 stall_ro_a3/b3 は停止済み）
 **Date**: 2026-12-05
-**Next Action**: stall_build_1（.114・unified-buildonly・単一逐次・building）完了を bg-build-notify／wake-up 19:59 JST（wku_24ffabbf5001uiyZBqfAxT2ez5）で実確認→完了済みなら runner-only 2並行 stall_ro_a3/b3（unified-runner-only・90分・target 600000・計装exe）投入＋回収 wake-up。r082（local・target 800000・pid=19512）は通知で wall 結果記録＋jump-in 次 run へ連続進行
+**Next Action**: r084_jumpin_21bd70_build 完了通知→ack→検証 run r084（-Line main -TargetVblank 1000000 -SemaDiag -Diag・DumpDir scratch/r084_jumpin_verify）で 684.2k wall 通過確認（0x21bd70 missing=0・thread1 non-Dormant・684300 越え到達）。結果は候補状態表＋task へ記録し jump-in 次点へ連続進行。.114 再投入（unified-runner-only・GS 修正済み）と unified profile GS 修正はユーザー判断待ち
 
 ## 意図 / 背景
 
@@ -513,6 +513,9 @@ r070/r071 証拠（scheduler.txt／gp_watch／tick_ring／stack）との照合:
 - **r082**（wall 探索 target 800000・同条件）起動済み（pid=19512）。jump-in 連続進行の次点。
 - **r082 結果**（2026-12-07 19:28・exit:0・37分13秒）: **stall @ vblank 684212**（現在最深・elapsed 2227.61s・missing-target 27185 graceful）。**シグネチャ: thread1 Dormant（status=5）pc=0x21bd70**・ready_queues=none・running_thread=0・thread2/3/4 Waiting sema4/9/10 — **r071/r072 系統（第4変異確認）**。orphan_passes=0・remove=0（invariant 維持・r080/r081 と同じ）。stall 停止点推移更新: …r080=575986・r081=115579・**r082=684212**。
 - **r083**（wall 探索 target **1000000**・684k〜1M 領域探索・~54分見込・60分制限内）起動済み。jump-in 連続進行中。
+- **r083 結果**（2026-12-07 20:0x・exit:0・37分7秒）: **stall @ vblank 684300** — r082（684212）と**ほぼ同一**（pc=0x21bd70 同一・enqueue=1133923 同一・missing-target 27185 同一）→ **~684.2k wall は再現性高**（2/2 run）。
+- **wall 機構確定（jump-in 系統）**: `[EeScheduler:missing-target] thread=1 pc=0x21bd70 branch_pc=0x280f30 ra=0x280f38` → `Game thread returned` → **thread1 Dormant** → sema 4/9/10 未 signal → thread2/3/4 永久待ち＝デッドロック。r082 と同一機構（同 pc・同 counters）。
+- **単点サイクル実施（0x21bd70）**: harvest（r083・3候補: 0x21bd70 wall / 0x1f9190 graceful 系統延期 / 0x1e1a70 NOT_INSTRUCTION_BOUNDARY＋KI-20261204-25 禁止・除外）→ audit（NOT_REGISTERED 期待・range/symbol 違反 0）→ 単点 apply（`APPLIED: 2 generated edits, 1 register lines`: part_009 case L97716＋label L98314＋table [290650]=sub_0021BBA0 L40559）→ 増分ビルド `r084_jumpin_21bd70_build`（pid 18176）→ 検証 run r084（target 1000000）へ進む。恒久 candidate `tools/analysis/r004/candidates/r004_candidates_jumpin_21bd70.txt`・候補状態表＋再適用一覧更新済み。
 
 ## Verification
 
