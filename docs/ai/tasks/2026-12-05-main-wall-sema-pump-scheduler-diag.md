@@ -404,6 +404,14 @@ r070/r071 証拠（scheduler.txt／gp_watch／tick_ring／stack）との照合:
 - **(b) 分岐チェックスクリプト**: `tools/analysis/check_scratch_vendor_divergence.py`（作成・実行可）。`scratch/vendor_unified/PS2Recomp` と `vendor/unified/PS2Recomp` を比較（`third_party`／`.git` 除外）、追跡ソース＋生成物（ディスク上）の差分ファイル一覧を出力。同期の前に毎回実行し結果を記録。exit 0＝分岐なし・1＝分岐あり。
 - **0x1fb090 vendor 同期結果**: 同期前分岐＝**6 ファイル**（tracked: `ps2_log.h`／`ee_scheduler.h`／`EeScheduler.cpp`＋generated: `register_functions.cpp`／`generated/ps2_recompiled_functions_part_008.cpp`／`_part_010.cpp`）。同期: tracked 3 をコピー＋コミット（`b1284ef`）・generated 3 をディスクコピー。同期後分岐＝**0（解消確認）**。
 
+## r074 residual stall repro（2026-12-07・最新 exe・0x1fb090 登録後）
+
+- local 逐次・target 600000・`-SemaDiag`。exit:0・11分54秒。
+- **stall 再現**: `reason=stall vblank=236826`（新停止点）・stall_samples=20・pc=0x123548。
+- **シグネチャ（r071/r072 の全待ち/dormant とは別変異）**: `running_thread=0`・`ready_queues=none`・thread1 `status=1`(Ready) prio=0/1 だが ready queue に載せず未スケジュール・thread2/3/4 `status=2`(Waiting) が sema 4/9/10（count=0・waiters=1）待ち。
+- missing-target 9757（0x1e1a70 等・graceful-return）。0x1fb090 は missing=0（登録有効・main-wall は解消済みのまま）。
+- **root cause 未確定**: thread1 が Ready なのに `ready_queues=none` で未スケジュールになる機構を導く必要あり。r071/r072 とは別変異のため、次ステップで thread1 の ready queue 脱落／スケジュール不能を調査する。
+
 ## Verification
 
 - r032 案A/案B build+run（2026-12-05・経過 6分14秒）: `background_build.ps1 start main_wall_diag_1`（内部 = `tools/analysis/r004/main_wall_diag_build_run.ps1` → ninja 増分ビルド exit 0 → `PS2X_WALL_DIAG=1` → `tools/analysis/r004/main_run_capture_fullenv.ps1 -DumpDir scratch/r032_wall_diag`）→ exit:0・exe 17:37:56 更新（56,801,792 bytes）・dump 10 ファイル @17:43:50・ログ末尾 `[run] exiting loop`（完了判定は終了コード＋ログ末尾＋成果物日時で確認）。
