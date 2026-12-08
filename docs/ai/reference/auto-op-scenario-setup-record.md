@@ -41,13 +41,15 @@
 | observe_start_1 | START 連打（script 自動生成 200 entry・300 間隔・target 8000 まで実効 ~27 回） | 8000 | 対戦シーン（KENSHIRO vs RAOH）＋ポーズメニュー（RETURN/KEY CONFIG/COMMAND LIST/EXIT） | 8008 |
 | observe_dir_1 | START×3 + RIGHT@4200（duration 150） | 5000 | charselect と同一画面・**RIGHT でキャラ変化なし**（背景アニメのみ差） | 5008 |
 | observe_circle_1 | CIRCLE@1500:150（注入窓 1518-1653・parse entries=1 invalid=0・mask 0xdfff 確認） | 5000 | **タイトル画面**（北斗の拳ロゴ＋著作権表示）。baseline_2（デモ）と frame 差があるが dump vblank（5011 vs 5014）がタイトル→デモ遷移 ~5012 をまたぐため交絡 → **CIRCLE@1518（タイトル画中）は視覚的 no-op**・0x30bfc1=0（両 run）。副次候補差（0x2fc11c=0vs1・0x2fc120=1vs2・0x30892e=14vs13）はサブフェーズ差と整合。**attract 序列 = タイトル ~0-5012 → キャラデモ ~5012-** の新観察 | 5011 |
+| observe_circle_select_1 | START×3（1500/2500/3500・duration 75）+ CIRCLE@4200:150（注入窓 4202-4352・mask 0xdfff・parse entries=4 invalid=0） | 5000 | **charselect 画面のまま不変**（KENSHIRO 選択・"STAGE 1/PLAYER 1/PUSH START"・技一覧表示）→ **charselect での CIRCLE も no-op**。RAM 候補 11 オフセットすべて charselect_1 と一致（同一 scene 安定性 3 点目）。画面の "PUSH START" 表示＋observe_start_1（START 連打→対戦=2）と整合: charselect の進行／確定入力 = START | 5012 |
 
 **確定した事実**:
 - scenario 入力はゲームに届く（START が認識され進行・ポーズメニュー open）。入力配送 chain は Phase 1 で確立（§2.7）。
 - START 進行深度: 約 3 回 → キャラ選択/VS、連打（27）→ 対戦。対戦中の START = ポーズメニュー。
+- 確定／進行ボタン: CIRCLE はタイトル（observe_circle_1）と charselect（observe_circle_select_1）で両方 no-op。charselect 画面に "PUSH START" 表示＋START 連打で対戦進行（observe_start_1）→ 観測済み画面での確定／進行入力 = START。
 - vblank 窓（部分）: アトラクト 0-5014 安定・キャラ選択 ~5000（START 3 回）・対戦 ~8000（連打）。
 
-**未観測（残課題）**: 方向移動量（RIGHT 非反映の理由 = 誤画面 or 誤タイミングか不明）・〇（Circle）確定・versus P1/P2・アーケード構造。詳細は §6。
+**未観測（残課題）**: 方向移動量（RIGHT 非反映の理由 = 誤画面 or 誤タイミングか不明）・〇（Circle）のタイトル／charselect 以外の画面（ポーズ menu 等）・versus P1/P2・アーケード構造。詳細は §6。
 
 ---
 
@@ -205,7 +207,7 @@ Remove-Item Env:PS2X_INPUT_SCENARIO
 | シーン | 必要入力 | 準備度 | 検証方法 | 0x30bfc1 値 |
 |---|---|---|---|---|
 | アトラクト（title/デモ） | なし（放置） | **ready**（observe_baseline_2 実測済み） | frame.png「THOUTHHER」デモ目視 + rdram diff | 0 |
-| キャラセレクト（charselect/VS 画面） | START×3 @1500/2500/3500・duration 75 | **ready**（observe_charselect_1 実測済み。方向移動は未計測） | frame.png「KENSHIRO / STAGE 1/PLAYER 1/PUSH START」+ diff | 1 |
+| キャラセレクト（charselect/VS 画面） | START×3 @1500/2500/3500・duration 75 | **ready**（observe_charselect_1 実測済み。方向移動は未計測。CIRCLE no-op 実測 observe_circle_select_1・確定／進行 = START（画面 "PUSH START"）） | frame.png「KENSHIRO / STAGE 1/PLAYER 1/PUSH START」+ diff | 1 |
 | 対戦（versus scene） | START 連打（~27 回・300 間隔・duration 75） | **ready**（observe_start_1 実測済み。対戦中入力は未検証） | frame.png「KENSHIRO vs RAOH」+ timer/体力 | 2 |
 | ポーズメニュー | 対戦中に START（incidental 観測） | **部分 ready**（observe_start_1 frame で一度観測。専用 run と独立 scene 値は未確認。0x30bfc1=2 はポーズメニュー表示中に dump された 1 点 → overlay が値を変えない可能性あり〔推測・1 点観測〕） | frame.png「RETURN/KEY CONFIG/COMMAND LIST/EXIT」+ 専用 run diff | 未独立映射 |
 | 対戦 P1/P2 個別 | per-port scenario が必要 | **blocked** — scenario 単一マスク制限（ps2_pad.cpp:320-325）。per-port 拡張は未実装（設計書 §8 案のみ）。game 側が 2 ポートを読み runtime が両方配送かも未確定 | per-port 拡張実装後に P2 駆動 run で反映確認 | 不明 |
@@ -216,7 +218,7 @@ Remove-Item Env:PS2X_INPUT_SCENARIO
 
 ## 5. 今後の観測 run 手順（step-by-step）
 
-1. **scenario 設計**: §4 表から対象 scene の入力を決定。形式 `<start_vblank>:<BUTTON>:<duration>|...`（§2.2）。duration は guest poll 間隔（~30 vblank 実測）超を推奨。窓境界粒度はサンプル間隔（scene 負荷で ~4-15 vblank・推測 §2.4）を考慮。確定ボタンは 〇（Circle）または START（設計書 §5 確定 2026-12-08）。CIRCLE を第一候補に含める指示あり（入力線 task 2026-12-05 21:4x・タイトル系確定）。
+1. **scenario 設計**: §4 表から対象 scene の入力を決定。形式 `<start_vblank>:<BUTTON>:<duration>|...`（§2.2）。duration は guest poll 間隔（~30 vblank 実測）超を推奨。窓境界粒度はサンプル間隔（scene 負荷で ~4-15 vblank・推測 §2.4）を考慮。確定／進行ボタン: CIRCLE はタイトル（observe_circle_1）と charselect（observe_circle_select_1）で実測 no-op、charselect 画面は "PUSH START" 表示＋START 連打進行（observe_start_1）→ 観測済み画面での確定／進行入力 = START（入力線 task の 〇第一候補指示は実測により supersede。ポーズ menu 等の CIRCLE は未計測）。
 2. **run 起動**: 呼び出しシェルで `$env:PS2X_INPUT_SCENARIO = "<pattern>"` を設定 → `pwsh -NoProfile -File tools/analysis/r004/unified_line_run.ps1 -Line main -TargetVblank <N> -RunName <slug>`（§3.2）。無入力 baseline は env 未設定。起動後、log 先頭の `[input-scenario] status=parse ... entries=N invalid=0` と `unified_line_run:` ヘッダで条件を確認。`[input-scenario] status=change` 行で注入窓を確認（cap 4096）。
 3. **採取確認**: `scratch/runs/<slug>/` に rdram.bin（33,554,432 bytes）・frame.png（640x478）・meta.txt（`reason=target-vblank`）等 11 ファイルを確認（§3.3）。meta の post_capture 行で frame source を確認。rdram.bin 0 bytes なら dump ハング（KI-20261208-37 系統）→ 再投入。
 4. **ground truth クロスチェック**: frame.png を local read（vision）で確認し scene を確定（設計書 §4 検証要件: 状態検出は frame.png と必ずクロスチェック）。
@@ -229,7 +231,7 @@ Remove-Item Env:PS2X_INPUT_SCENARIO
 ## 6. 未計測項目リスト
 
 - **メニュー方向入力のタイミング・移動量**: charselect/VS 画面（KENSHIRO/PUSH START）で RIGHT@4200 duration 150 がキャラを変えない（observe_dir_1 実測）。誤画面（非インタラクティブ）か誤タイミングか不明。インタラクティブメニュー（ポーズメニュー・キャラグリッド）での方向移動は未実測。
-- **〇（Circle）確定**: observe_circle_1（CIRCLE@1500:150・タイトル画中）で **no-op**（frame はタイトルそのまま・遷移 ~5012 は baseline と同一）→ タイトル系での CIRCLE 確定効果は未確認（no-op）。charselect／ポーズ menu 等其他画面での CIRCLE は未計測。確定ボタン候補は 〇/START（設計書 §5）。あわせて **attract 序列のタイトル→キャラデモ遷移 ~5012** を新観察（dump タイミング交絡の排除に有効: 遷移窓を避けた target での run）。
+- **〇（Circle）確定**: observe_circle_1（CIRCLE@1500:150・タイトル画中）と observe_circle_select_1（CIRCLE@4202:150・charselect 画中・注入窓 4202-4352）で両方 **no-op**（frame 不変・RAM 候補 11 オフセットが charselect baseline と一致）。ポーズ menu 等其他画面での CIRCLE は未計測。観測済み画面での確定／進行ボタン = START（画面 "PUSH START"＋observe_start_1）。あわせて **attract 序列のタイトル→キャラデモ遷移 ~5012** を新観察（dump タイミング交絡の排除に有効: 遷移窓を避けた target での run）。
 - **対戦 P1/P2 個別入力**: blocked（scenario 単一マスク・§2.5）。per-port 拡張未実装。
 - **アーケード構造**: stage 数・遷移条件・到達 path とも未観測（設計書 §10 #4）。
 - **vblank 跨ぎ安定性**: rdram は diagnostic stop 時 1 回 dump のみ（§3.4）。同一 scene 2 点（charselect_1 vs dir_1）で安定は確認したが、vblank を跨ぐ安定性は未検証。
