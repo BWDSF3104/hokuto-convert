@@ -1,6 +1,6 @@
 # 自動操作コントローラ v1 実装（Option A closed-loop フック）
 
-**Status**: 進行中（実装＋検証完了・closed-loop 決定論の扱いがユーザー判断待ち）
+**Status**: 完了
 **Date**: 2026-12-08
 **Next Action**: ユーザー判断: closed-loop 経路の NON_DETERMINISTIC（press anchor 変動）を豁免（ground-truth 検証のみ）とするか v1.1 per-vblank 検出フック（実装ゲート）にするか
 
@@ -17,6 +17,8 @@
 - マスク意味 = **優先**（auto-op が信頼済みアクションを持つときのみ auto-op 優先・それ以外は scenario）。OR 合成は窓重なりでの二重押しを避けるため不採用。
 - 設計からの逸脱（コードコメント記載）: (1) untrusted 時でも press フェーズならサイクルマスク維持（遷移点の一時的 inconsistency で charselect→battle 停止しないため）、(2) 信頼済み未知 enum（≥3）はフェーズ不変、(3) `status=apply` ログを readState 側に追加（guest 到達証拠・cap 4096）。
 - 既存経路: AUTO_OP 未設定時 byte-identical（run N で `[auto-op]` 行ゼロを確認）。
+
+**v1 確定（ユーザー決定 2026-12-08）**: closed-loop 経路の NON_DETERMINISTIC（press anchor 検出 vblank がホストタイミングでぶれる）は決定論の要求から豁免（v1 の目的は ground-truth 検証・G3 の決定論は固定入力でのゲーム本体の話のため豁免しても G3 は弱まらない）。auto-op コントローラ v1 確定。v1.1 per-vblank 検出フックは不実施・再現可能な自動操作シナリオが必要になった時に別タスクで検討。bp_target_2 凍結は既知ギャップとして保留（KI-20261208-38・解析タスクは立てない）。
 
 ## Verification
 

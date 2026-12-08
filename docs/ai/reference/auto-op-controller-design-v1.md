@@ -1,6 +1,6 @@
 # 自動操作コントローラ設計 v1（系統B・実測3シーン限定）
 
-**Status**: 設計のみ・未実装（実装はユーザーの明示指示が要る — 実装ゲート対象）・2026-12-08 v1 スコープ確定（attract = 観測／無入力・Option A・ユーザー確認）
+**Status**: 設計のみ・未実装（実装はユーザーの明示指示が要る — 実装ゲート対象）・2026-12-08 v1 スコープ確定（attract = 観測／無入力・Option A・ユーザー確認）・2026-12-08 v1 確定（closed-loop 決定論豁免・ユーザー決定・v1.1 per-vblank フックは不実施・再現可能な自動操作シナリオが必要になった時に別タスクで検討）
 **Date**: 2026-12-08
 **Scope**: 設計書（`docs/ai/reference/jump-in-auto-operation-design.md`、以下「設計書」）§3〜§5 の枠内での状態検出駆動・自動操作コントローラ具体設計（v1）。実測観測 run でシーン映射が確定済みの 3 シーン（attract / charselect / battle）に限定する。
 **設計書との関係**: 自動操作システム全体の正典設計は設計書。本ファイルはその §3（自動操作の全体像）／§4（状態検出）／§5（入力シーケンス）の範囲を v1 として具象化したものであり、設計書を supersede しない（設計書の broader ゴール — アーケード進行・versus P1/P2・停止条件・jump-in 連携 — は有効のまま）。
@@ -212,7 +212,7 @@
 ### 6.5 実測結果（2026-12-08・実装検証）
 
 - **run F/N/G 全 PASS**（task file `2026-12-08-auto-op-controller-v1.md` Verification 参照）: enum 遷移 0→1→2・frame ground truth 一致・crash/stall ゼロ・AUTO_OP 未設定時 byte-identical。
-- **決定論ペア**: scenario 経路（AUTO_OP 未設定）= DETERMINISTIC（common vblank 50 点・fields_first_diff={}）。**closed-loop 経路（AUTO_OP=1）= NON_DETERMINISTIC**（first diff vblank 5000・press anchor = charselect 検出 vblank が host タイミング依存で run 間変動）→ §5.2 の「決定論維持」claim は closed-loop 経路で実測により否定。§6.4 条件 4 は closed-loop 経路では未達 → 豁免（ground-truth 検証のみ）vs v1.1 per-vblank 検出フックはユーザー判断待ち。
+- **決定論ペア**: scenario 経路（AUTO_OP 未設定）= DETERMINISTIC（common vblank 50 点・fields_first_diff={}）。**closed-loop 経路（AUTO_OP=1）= NON_DETERMINISTIC**（first diff vblank 5000・press anchor = charselect 検出 vblank が host タイミング依存で run 間変動）→ §5.2 の「決定論維持」claim は closed-loop 経路で実測により否定。§6.4 条件 4 は closed-loop 経路では未達 → **ユーザー決定（2026-12-08）: 豁免採用・v1 確定**（v1 の目的は ground-truth 検証であり再現性のあるシナリオ実行ではない。press 着弾のずレは数 vblank で到達シーン不変。G3 の決定論は固定入力でのゲーム本体の話であり対象外のため豁免しても G3 は弱まらない）。v1.1 per-vblank 検出フックは不実施・再現可能な自動操作シナリオ（回帰テスト等）が必要になった時に別タスクで検討。
 - **enum 発振観察**: run F で対戦中に enum 2→1（vblank 6988・reverse-no-input）→2（7867）→ §7 ポーズメニュー独立値 / overlay 映射の候補証拠。
 
 ---

@@ -1,6 +1,6 @@
 # known-issues 索引と運用ルール
 
-最終更新: 2026-12-04
+最終更新: 2026-12-08
 
 ## 運用ルール
 
@@ -10,7 +10,7 @@
 - KI の技術的根拠は `docs/ai/reference/` と `docs/ai/decisions/` に置く。KI ファイルは状態記録として扱う。
 - 新規採番時は当日分の既存番号と重複しないことを確認する。既存 KI を統合する場合は残すファイルに観測記録を統合し、削除側は git 履歴へ残す。
 
-## 現役 KI（20 件）
+## 現役 KI（30 件）
 
 - `KI-20261126-02-ps2recomp-determinism-gaps.md`
 - `KI-20261126-04-hokuto-asset-filenames-missing.md`
@@ -29,12 +29,21 @@
 - `KI-20261203-22-fps-pure-speed-off-log-ram-divergence.md`
 - `KI-20261203-23-background-process-start-detached-launch.md`
 - `KI-20261203-24-remote-run-log-file-lock.md`
+- `KI-20261203-remote-runner-runlog-file-lock.md`
+- `KI-20261204-25-jumpin-1e1a70-regression.md`
+- `KI-20261204-27-main-lowlog-diag-env-presence.md`
 - `KI-20261204-28-input-sdl2-2-32-4-trigger-button-enum.md`
 - `KI-20261205-29-input-stage0-profile-missing-elf-arg.md`
 - `KI-20261205-30-r011-state-parts-log-truncated-by-dump-phase.md`
 - `KI-20261205-31-gpu-dump-target-black-while-cpu-frame-nonblack.md`
+- `KI-20261205-32-rpc-fixed-pools-overlap-game-arena.md`
+- `KI-20261206-33-background-build-status-file-missing.md`
+- `KI-20261207-34-agents-pointer-check-false-positive-artifact-mentions.md`
+- `KI-20261207-35-launcher-window-title-truncated-to-first-char.md`
+- `KI-20261208-36-r013-stall-detector-transient-pause-false-positive.md`
+- `KI-20261208-38-gs-backpressure-targeted-freeze-artificial-queue-limit.md`
 
-## アーカイブ済み（10 件）
+## アーカイブ済み（11 件）
 
 - `archive/KI-20261126-01-spec-reference-urls-unusable.md`
 - `archive/KI-20261126-03-release-date-source-conflict.md`
@@ -46,6 +55,7 @@
 - `archive/KI-20261202-21-114-smb-credential-broken-submit-stall.md`
 - `archive/KI-20261203-20-vs-tree-build-wrong-exe-in-jumpin-cycle.md`
 - `archive/KI-20261203-21-r011-compare-basename-collision.md`
+- `archive/KI-20261208-37-stall-dump-gs-read-hang-deadlk-exception.md`
 
 ## 統合・降格の記録
 
