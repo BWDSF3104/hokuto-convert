@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-08
-**Next Action**: stall 窓検証 合格（stallwin800_verify_1・reason=stall ゼロ・vblank 1000022 到達・clean exit・KI-20261208-36 解決 archive 移動）。Phase 2 jump-in 再開: stallwin800_verify_1 ログ（1M vblank）を harvest し missing-target 候補・停止点を特定 → 正典 jump-in-gap-loop に従い次の欠落 target を単点サイクル（1 件追加→増分ビルド→検証 run）で登録（auto-op v1 使用・0x1e1a70 再投入禁止・0x1f9190 再適用禁止）。GGPO 設計最終化完了済み（実装ゲート項目除く）。モジュール規模設計保留。
+**Next Action**: Phase 2 harvest 完了: stallwin800_verify_1（1M・default flow）の missing-target は exhausted（0x1e1a70 登録禁止/0x1f9190 棄却）+ graceful stub 12（jr ・non-fatal）のみ・fatal なし → jump-in 連鎖は 1M まで exhaustion。auto-op battle 表面は discovery run で sema 4/9/10 デッドロック（wait 系統・手順 step 5・ユーザー判断）に遮断。新規 jump-in 候補なし → 進行方向はユーザー判断待ち（wait 機構解析 / 探索 scene 指定 / 連鎖 exhaustion 受容）。GGPO 設計最終化完了済み。モジュール規模設計保留。
 
 ## 意図 / 背景
 
@@ -54,6 +54,13 @@
 - **変更（step 2）**: `tools/analysis/r004/unified_line_run.ps1` StallSamples 既定 20 → 800（canonical runner 設定・即時効力・commit 対象）+ `ps2_runtime.cpp:4147` ランタイム既定 20u → 800u（恒久・次回ビルドで効力・scratch ツリーは gitignore のため未 commit）。StallSampleTicks 120 据え置き。
 - **残存リスク（記録）**: (1) ランタイム既定は次回ビルドまで非効力（直接 invocation は 20/120 のまま）。(2) `.114` remote profile は stall env 非明示 → remote run は次回ビルド前は 20/120。wide 窓が要る場合は profile 側 env 追加（別途判断）。(3) tick ベース窓はレート依存: ストール中 host loop レートが 9600 ticks/s を超えれば 10s 読みはなお誤発火しうる（観測最大 9133 を超出）。wall-clock ベース窓はレート依存を除去するがディテクタ再設計（スコープ外）。
 - **検証 run（step 3・投入済み）**: `stallwin800_verify_1`（`-Line main -Diag -SemaDiag -TargetVblank 1000000`・stall override 無し → 新既定 800/120）。exe 58,791,936 B @17:25:31（r084 状態不変）→ r084 との差分は窓既定のみ。期待: 停止点 201600 を reason=stall 無しで通過し前進。background job `stallwin800_verify_run`（pid 14472・wrapper log scratch\stallwin800_verify_run.log・run log scratch/runs/stallwin800_verify_1/stallwin800_verify_1.log）。完了通知で評価: reason=stall 再発没有・201600 超過・state-hash 前進。
+
+**Phase 2 harvest（stallwin800_verify_1・1M vblank・default flow・2026-12-08）**:
+- **missing-target = exhausted のみ**: `[guest-branch:missing-target]` は 0x1e1a70（登録禁止 KI-20261204-25）・0x1f9190（棄却済み）の 2 住所。fatal なし。
+- **graceful-return stub 12 種**: 0x1e0f80/0x1e0f90/0x1e0fa0・0x1e1f00/0x1e1f10/0x1e1f20・0x1f8e30・0x2135c0/0x2135d0・0x214820・0x1e1a70・0x1f9190。すべて先頭語 `0x03E00008`（`jr $ra`）で `EeScheduler.cpp:732-750` が `ra != pc` 条件で ra に返回＝non-fatal。graceful stub は登録不要（`jr $ra`＝ra 返回と実行結果が同一）。
+- **結論**: default flow の jump-in 連鎖は **1M vblank まで exhaustion**（新規 fatal target なし）。0x28a1b4 は一時ストール（解決済み・窓拡大で前進確認）。
+- **auto-op battle 表面**: discovery run（jumpin_autoop_disc_1・旧窓 stall_samples=20・target 20000）は vblank 7883 で sema 4/9/10 デッドロック（thread1 dormant・`Game thread returned. PC=0x1cd0b0`・missing-target 0 行・self-jump なし）→ wait 系統（手順 step 5・ユーザー判断事項）。battle 表面の jump-in 探索ははこの stall で遮断。run F は 9007 まで stochastic 通過（非決定論的）。
+- **次**: jump-in 新規候補なし・battle は wait デッドロックで遮断 → 進行方向はユーザー判断（wait 機構解析 / 探索 scene 指定 / 連鎖 exhaustion 受容）。
 
 ## Verification
 
