@@ -118,6 +118,6 @@
 
 ## 完了時 Memory Bank 操作
 
-- [ ] `current-task.tsv` の参照行を削除
-- [ ] 解決した `known-issues/` ファイルを `known-issues/archive/` へ `mv`（該当する場合）
-- [ ] `backlog.md` の完了項目を削除（該当する場合）
+- [x] `current-task.tsv` の参照行を削除（`task_manager end` 実施済み・2026-12-09）
+- [x] 解決した `known-issues/` ファイルを `known-issues/archive/` へ `mv`（該当する場合）→ 該当なし（本タスクは既存 KI を解決しない。新規 KI-20261209-39 は snapshot スクリプト競合で未解決・open 維持）
+- [x] `backlog.md` の完了項目を削除（該当する場合）→ 該当なし（P2-a 関連の backlog 項目なし）
