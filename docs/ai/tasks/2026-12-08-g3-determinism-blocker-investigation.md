@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-08
-**Next Action**: P2-a 完了（2026-12-09・task close）: D1 3×600 PASS drift=0・D4 100×100 PASS drift=0・D2 3run DETERMINISTIC。根本原因＝SifBindRpc の g_rpc_next_id（guest-visible RPC client ID）が determinismReset で未 reset → resetRpcState() 追加で解消。G3 残項目: D3/D5 は headless step(frame_input) 不在で実施不能 — 維持/クローズ判断はユーザー待ち。
+**Next Action**: ユーザー決定（2026-12-09）: D3/D5 は維持・クローズしない。「実施不能（P2-b 要）」の既知ギャップとして記録（D3=保存→復元一致・D5=headless step 検証・どちらも headless step(frame_input) が必要）。D1/D2/D4 は合格済み（P2-a 完了・drift=0・DETERMINISTIC）。G3 を D1/D2/D4 で十分とするか P2-b 実施かは GGPO 実装の判断と一緒に決定。P1-a 延期維持・P1-b/P1-c/P2-b 範囲外・GGPO 実装禁止。
 
 ## 意図 / 背景
 
@@ -178,3 +178,12 @@
 - **項目1〜4 のコード grounding**: 調査結果 §§項目1-4 参照（wall-clock 経路・scheduler host-clock・RNG host static・SaveState/reset 不在をコード path・値・ゲートで特定）。
 - **項目5（R009 5試験）**: D2 逐次 = DETERMINISTIC（新鲜実測・上記）。D1/D3/D4 = 実施不能（reset/SaveState/LoadState 不在・項目4）。D5 = 実施不能（headless fixed-step 不在・項目5）。Automated determinism tests 不在（`ps2xTest/src` に該当なし・`ctest -R determinism` 対象なし・手動 run + state-hash 比較で測定）。
 - **実装計画案**: 提示済み（P1-a/b/c → P2-a/b・見積り S/M/L）。実装はユーザー指示待ち・未実施。
+
+## D3/D5 状態記録・G3 判断（2026-12-09 ユーザー決定）
+
+- **ユーザー決定: D3/D5 は維持（クローズしない）**。「P2-b なしでは実施不能」という既知のギャップとして残す。**「合格」としない**。
+- **D3**（保存→復元の一致）: SaveState/LoadState は P2-a で導入済み（項目4 の旧記述「実施不能 — SaveState/LoadState 不在」は superseded）。ただし復元一致の検証には制御可能な再実行が必要で、headless `step(frame_input)` がないと実施できない → **実施不能（P2-b 要）**。
+- **D5**（headless・描画音声無効・1フレーム step 検証）: headless fixed-step `step(frame_input)` 機構不在 → **実施不能（P2-b 要）**。
+- **現状**: D1 PASS（3×600・drift=0）・D2 DETERMINISTIC（逐次＋競合・P2-a 後 3run 再確認済み）・D4 PASS（100×100・drift=0）。D3/D5 = 実施不能（P2-b 要）。
+- **G3 を D1/D2/D4 の合格で十分とするか・P2-b を実施するかは GGPO 実装の判断と一緒に決める**。現時点では D3/D5 を閉じない。
+- 範囲外（継続）: P1-a は延期のまま（実装しない）。P1-b・P1-c・P2-b は今回の範囲外。GGPO 実装禁止・v1.1 per-vblank フックなし。

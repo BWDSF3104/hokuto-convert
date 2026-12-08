@@ -5,12 +5,12 @@
 ## 結論
 
 - `scratch/vendor_unified/PS2Recomp/` は PS2Recomp runner の **実行・ビルド用 scratch 編集元** である。
-- `runner_sources/`・`runner_config/`・`tools/r004/pipeline/` は `tools/r004/snapshot_runner_sources.py` が scratch/vendor_unified/docs tmp から生成する **main 側保存 snapshot** である。
+- `runner_sources/`・`runner_config/`・`tools/r004/pipeline/` は `tools/r004/snapshot_runner_sources.py` が scratch/vendor_unified/docs tmp から生成する **main 側保存 snapshot** である。ただし `tools/r004/pipeline/` は **merge 方式**（KI-20261209-39 修正・2026-12-09 ユーザー指示）: rmtree せず、tmp スクリプトを上書きコピーするが既存ファイルは削除しない（tmp ソースは 7 日ルールでエフェメラルなため）。
 - main 側 snapshot は git 上の正典成果物だが、**snapshot 出力先だけを直接編集・追加する運用は禁止**である。同じファイルは次回 snapshot で削除・再生成されうる。
 
 ## 実際に起きた失敗
 
-- `tools/r004/snapshot_runner_sources.py` は対象ディレクトリを `shutil.rmtree()` で削除してから再生成する。
+- `tools/r004/snapshot_runner_sources.py` は対象ディレクトリを `shutil.rmtree()` で削除してから再生成する。**ただし `tools/r004/pipeline/` は例外**: 2026-12-09 に merge 方式へ変更済み（KI-20261209-39 修正・git 保全済みスクリプトの削除事故に対するユーザー指示）。他 5 ディレクトリ（runner_sources/generated・runner・vendor_runtime・runner_config/watch・harvest）は rmtree＋再生成のまま。
 - そのため、以下のような「snapshot 出力先に直接置いたファイル」は snapshot 操作で失われやすい。
   - `tools/r004/pipeline/r004_filter_applied_candidates.py` を pipeline 直下に作っていたケース
   - `runner_config/harvest/r004_run90_harvest_summary.txt` を harvest 直下に作っていたケース

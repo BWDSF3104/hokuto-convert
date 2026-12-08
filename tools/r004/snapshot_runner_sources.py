@@ -19,10 +19,18 @@ dest_watch = dest_cfg / "watch"
 dest_harv = dest_cfg / "harvest"
 dest_tools = MAIN / "tools" / "r004" / "pipeline"
 
-for d in (dest_gen, dest_runner, dest_lib, dest_watch, dest_harv, dest_tools):
+# tools/r004/pipeline (dest_tools) is merge-preserved, NOT rmtree'd: its source
+# (docs/ai/tmp r004_*.py / r010_*.py / ps2recomp_*.py) is ephemeral (7-day archive
+# rule), so rmtree would destroy git-preserved pipeline scripts whose tmp source is
+# already gone (KI-20261209-39). tmp scripts are still copied on top (merge below),
+# but existing pipeline files are never deleted. The five scratch-sourced dirs keep
+# full regenerate semantics (their sources are persistent scratch state).
+REGEN_DIRS = (dest_gen, dest_runner, dest_lib, dest_watch, dest_harv)
+for d in REGEN_DIRS:
     if d.exists():
         shutil.rmtree(d)
     d.mkdir(parents=True, exist_ok=True)
+dest_tools.mkdir(parents=True, exist_ok=True)
 
 # 1) generated dispatch parts (17)
 gen_src = VENDOR / r"ps2xRuntime\src\runner\generated"
@@ -91,6 +99,9 @@ for pat in HARVEST_PATTERNS:
         shutil.copy2(p, dest_harv / p.name)
 
 # 6) core pipeline scripts from gitignored docs/ai/tmp (dispatch pipeline + summaries)
+# Merge semantics (KI-20261209-39): copy on top of dest_tools, never delete.
+# dest_tools is NOT rmtree'd above because tmp is ephemeral and git preserves
+# the pipeline scripts whose tmp source has been archived away.
 tmp = MAIN / r"docs\ai\tmp"
 picked = []
 for pat in ("r004_*.py", "r010_*.py", "ps2recomp_*.py"):
