@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-08
-**Next Action**: 調査5項目完了・D2 逐次 DETERMINISTIC 実測・実装計画案提示済み。commit/push 完了。ユーザーの実装開始指示待ち（実装ゲート・実装禁止）。
+**Next Action**: 調査5項目完了・D2 逐次＋競合（.114 パラレル）とも DETERMINISTIC 実測・実装計画案提示済み。commit/push 完了。ユーザーの実装開始指示待ち（実装ゲート・実装禁止）。
 
 ## 意図 / 背景
 
@@ -81,7 +81,7 @@
 
 **試験現状（5試験）**:
 - **D1**（同一初期状態＋同一入力・600フレーム・同一プロセス3回）: **実施不能** — リセット機構不在（項目4）。
-- **D2**（別プロセス・別マシン・各3回）: **歴史的 NON_DETERMINISTIC・新鲜実測（逐次）DETERMINISTIC**。run93-95（旧ツリー・同時起動 CPU 競合）では `ram`/`ctx`/`sched` vblank 100 分歧・`eeCycle` 2600 分歧（項目1）。**2026-12-08 新鲜実測（現ツリー・同一マシン逐次別プロセス・`PS2X_SCHED_DETERMINISTIC=1`）では d2_a/b/c 3 run state-hash 19 field 全一致・verdict DETERMINISTIC**（下記「D2 新鲜実測」）。→ 逐次 D2 の blocker は解消済み。分歧は競合/CPU contention 依存と解釈。マシン間は未測・競合時は現ツリー未測。
+- **D2**（別プロセス・別マシン・各3回）: **歴史的 NON_DETERMINISTIC・新鲜実測（逐次）DETERMINISTIC**。run93-95（旧ツリー・同時起動 CPU 競合）では `ram`/`ctx`/`sched` vblank 100 分歧・`eeCycle` 2600 分歧（項目1）。**2026-12-08 新鲜実測（現ツリー・同一マシン逐次別プロセス・`PS2X_SCHED_DETERMINISTIC=1`）では d2_a/b/c 3 run state-hash 19 field 全一致・verdict DETERMINISTIC**（下記「D2 新鲜実測」）。→ 逐次 D2 の blocker は解消済み。**競合 D2 も現ツリーで DETERMINISTIC（2026-12-08・gcd2_par・.114 パラレル 3 runner 同時・下記「競合 D2 実測」）— 分岐再現せず**。マシン間は未測。
 - **D3**（保存→復元→同一入力再実行）: **実施不能** — SaveState/LoadState 不在（項目4）。
 - **D4**（保存→復元100回・漂移0）: **実施不能** — 同上。
 - **D5**（headless・描画音声無効・1フレーム step）: **実施不能** — headless fixed-step `step(frame_input)` 機構不在。現行は `PS2Runtime::run()`→`EeScheduler::run()` の host-clock 進行＋GS/vsync 別スレッド（ggpo-rollback-design §4.2 の simulation/presentation 分離未実装）。
@@ -106,9 +106,41 @@
 - **未測**: 競合時（同時起動・CPU contention）の現ツリー決定論性・マシン間決定論性。state-hash カバレッジ缺口（RNG host static・壁時計値・DLmalloc host 状態・alarm host deadline は hash 外・RECOMPATIBILITY §6）は残る。
 - capture 時点 pc は run 間で異なる（d2_a/c `0x1027a8`・d2_b `0x261410`）が、これは capture vblank の差（1015/1038/1016）によるもの。共通 vblank の state-hash は全一致。dma/gif 数も capture vblank 差（694/706/695）。状態分歧ではない。
 
+### 競合 D2 実測（2026-12-08・gcd2_par・.114 パラレル・分岐再現せず）
+
+**指示**: ユーザー判断（2026-12-08）で競合 D2 を実測。.114 上で複数 runner を同時起動して CPU 競合を作り、歴史的 run93-95（同時起動・CPU 競合）と同じ条件で状態ハッシュの分岐を再現するかを測定。.104 は runner を走らせない（指示・監視・分析のみ）。実装なし・サブエージェント不要（メインセッション自身で実施）。
+
+**方法**:
+- **.114 リレー（スケジュールタスク）経由**。SSH セッションはディスプレイ没有で raylib/GLFW クラッシュ（exit -1073741819・`Failed to determine Monitor`）するため、リレー機構（ディスプレイアクセスあり・gsfix_run1 で `DISPLAY: Device initialized 1920x1080` 確認済み）を使用した。
+- profile `gcd2-contention`（runOnly + jobIsolation・runCommand = `powershell -NoProfile -File C:\Build\gcd2_launch.ps1`）を profiles.json に追加（backup `.bak-20261208-gcd2`・78 profiles）。
+- `gcd2_launch.ps1`（`docs/ai/tmp/`・.114 `C:\Build\` 配置）が **3 runner を同時起動**（Start-Process・launch_ms=81）。各 instance は D2 env（`PS2X_STATE_HASH=100`・`PS2X_SCHED_DETERMINISTIC=1`・`PS2X_GUEST_HEAP_GUARD=0`・`PS2X_CALLBACK_STACK_DIAG=1`・pcsx2 GS backend・`PS2X_R013_TARGET_VBLANK=1000`・入力なし）。
+- ジョブ `gcd2_par` 投入 → exit:0・runExit:0・completed（elapsed 5s）。.114 は 6 コア/6 logical・メモリ 28GB free。
+
+**競合の証拠**（host-loop pacing が variation = 競合が実際に発生）:
+- loop_tick（同一 vblank=1000）: gcd2_a=4800 / gcd2_b=1920 / gcd2_c=6600（3.4 倍の幅）。
+- elapsed_s: a=2.609 / b=2.668 / c=1.552。
+- → host loop は競合で速度が variation したが、guest 状態は不影响。
+
+**state-hash 比較**（`r011_state_hash_compare.py`・3 ペア・log を local `scratch/gcd2/` へコピー）:
+- a vs b: common_vblanks=10（100..1000）・全 19 field 一致・**verdict=DETERMINISTIC・fields_first_diff={}**。
+- b vs c: common_vblanks=10（100..1000）・全 19 field 一致・**DETERMINISTIC**。
+- a vs c: common_vblanks=10（100..1000）・全 19 field 一致・**DETERMINISTIC**。
+- 完了確認: 3 run とも `reason=target-vblank`・vblank=1000・ログ末尾 `[run] exiting loop`・heap summary `guard=off`・`allocFailCount=0`・crash なし。成果物 `.114 C:\Build\jobs\gcd2_a|b|c\dump\`（meta.txt 356 B・rdram.bin 33,554,432 B・frame.png・scheduler.txt）@ 21:45。
+
+**解釈**:
+- **競合は run93-95 の分岐を再現しなかった**。3 runner 同時（81ms スpread・6 コア・~5s 競合）で、host-loop pacing は変化した（loop_tick 1920-6600・elapsed 1.55-2.67s）が、guest 状態（state-hash 19 field）は全共通 vblank（100..1000）で完全一致。
+- **決定論 scheduler（`PS2X_SCHED_DETERMINISTIC=1`）が guest 状態を host-loop pacing から分離**ことを実証。競合は host 速度に影響するが、guest 可視状態（vblank 基準・cycle 基準）は不影响。
+- 歴史的 run93-95 の分岐は現ツリー（決定論 scheduler 有効）では再現しない。run93-95 は異なる env（決定論 scheduler 無）または旧ツリー由来と解釈。
+- **残る未測**: マシン間 D2（第二マシン）・より強い競合（6 コア超過 oversubscription）・より長い run（vblank 1000 超）。state-hash カバレッジ缺口（RNG host static・壁時計値・DLmalloc host 状態・alarm host deadline は hash 外）は残る。
+
+**注記**:
+- .114 profiles.json に `gcd2-contention` profile を残留（削除リスク回避・backup あり）。
+- .114 ジョブ dir `gcd2_par` / `gcd2_a|b|c`（dump 含む・~105 MB）は証拠として残置。
+- SSH 直接起動は .114 で不可（ディスプレイ没有 → GLFW クラッシュ）。リレー（スケジュールタスク）のみが runner を動作可能。
+
 ## 実装計画案（提示・実装はユーザー指示待ち）
 
-**前提（新鲜実測）**: 逐次 D2 は現ツリーで DETERMINISTIC（上記）。したがって「逐次 D2」の blocker は解消済み。残るは (a) **競合時**（同時起動・CPU contention）決定論性、(b) **マシン間**決定論性、(c) **保存/復元**（D1/D3/D4）と RNG・壁時計の保存対象化、(d) headless step（D5）。
+**前提（新鲜実測）**: 逐次 D2 と**競合 D2（.114 パラレル・3 runner 同時・81ms スpread）ともに現ツリーで DETERMINISTIC**（上記）。したがって「逐次 D2」「同一マシン競合 D2」の blocker は解消済み。残るは (a) **マシン間**決定論性（未測）、(b) **保存/復元**（D1/D3/D4）と RNG・壁時計の保存対象化、(c) headless step（D5）。競合 D2 は決定論 scheduler が host-loop pacing から guest 状態を分離実証（loop_tick 1920-6600 variation でも state-hash 一致）。
 
 **修正順序と見積り（S/M/L・実装はユーザーの明示指示待ち）**:
 
@@ -121,7 +153,7 @@
 **検証順序**: P1-a/b/c 後 → 競合 D2・マシン間 D2 再測。P2-a 後 → D1/D3/D4。P2-b 後 → D5。R009 5試験ゲート（`docs/TEST_STRATEGY.md`）。
 
 **注記・制約**:
-- **競合 D2**（同時起動・CPU contention）は local「`ps2EntryRunner.exe` 同時 1 本」制約により単一 local では測れない。remote `.114`（FPS 側・local runner 禁止）または 2 runner 並列はユーザー判断要。
+- **競合 D2** は .114 パラレル（3 runner 同時・81ms スpread・6 コア）で実測済み・DETERMINISTIC（分岐再現せず）。local「runner 同時 1 本」制約は回避済み（.114 リレー経由・.104 は runner 非実行）。SSH 直接起動は .114 でディスプレイ没有のため不可（GLFW クラッシュ）・リレー（スケジュールタスク）のみ動作。
 - **マシン間 D2** は第二マシン不要（現環境では未測・remote job で代替可か要検討）。
 - P1（決定論強化）と P2（保存/復元）はほぼ独立だが、保存/復元の正当性は決定論状態に依存するため P1 先行が安全。並行 development も可。
 - **実装はユーザーの明示的開始指示待ち**。この計画案は提示のみで実施しない。
@@ -131,7 +163,11 @@
 - **D2 新鲜実測（2026-12-08・d2_baseline_run・exit:0・elapsed 15 s）**: launcher `docs/ai/tmp/d2_baseline.ps1`（`unified_line_run.ps1 -Line main -Diag -TargetVblank 1000 -RunName d2_a|b|c` 逐次 + `r011_state_hash_compare.py`）。env: `PS2X_SCHED_DETERMINISTIC=1`・`PS2X_GUEST_HEAP_GUARD=0`・`PS2X_STATE_HASH=100`・`PS2X_CALLBACK_STACK_DIAG=1`（`unified_line_run.ps1:152-153,181-184`）。
   - 完了確認: 3 run とも `reason=target-vblank`・vblank 1015/1038/1016・ログ末尾 `[run] exiting loop`・guard=off・crash なし。成果物 `scratch/runs/d2_a|b|c/`（log ~105.7〜106.3 KB・rdram.bin 33,554,432 B・frame.png ~351.8〜354.7 KB・meta.txt 357 B）@ 2026-12-08 21:08:24〜37。
   - 判定: d2_a vs d2_b → **DETERMINISTIC**（common vblank 100..1100・19 field 全一致・`fields_first_diff={}`）・d2_b vs d2_c → **DETERMINISTIC**（common vblank 100..1200・19 field 全一致・`fields_first_diff={}`）。
-  - 解釈: 逐次 D2 blocker 解消。歴史的分歧（run93-95）は競合依存と解釈。競合時・マシン間・state-hash カバレッジ缺口は未測/残存。
+  - 解釈: 逐次 D2 blocker 解消。歴史的分歧（run93-95）は競合依存と解釈。マシン間・state-hash カバレッジ缺口は未測/残存。
+- **競合 D2 実測（2026-12-08・gcd2_par・.114 パラレル・exit:0・elapsed 5s）**: profile `gcd2-contention`（runOnly+jobIsolation・runCommand=`gcd2_launch.ps1`）+ `docs/ai/tmp/gcd2_launch.ps1`（3 runner 同時起動・launch_ms=81）。env: `PS2X_STATE_HASH=100`・`PS2X_SCHED_DETERMINISTIC=1`・`PS2X_GUEST_HEAP_GUARD=0`・`PS2X_CALLBACK_STACK_DIAG=1`・pcsx2 GS・target 1000。
+  - 競合の証拠: loop_tick 4800/1920/6600（vblank 1000 に対し 3.4 倍 variation）・elapsed 2.609/2.668/1.552 → host-loop pacing が variation（競合発生）。
+  - 判定: a vs b / b vs c / a vs c 全 **DETERMINISTIC**（common vblank 100..1000・19 field 全一致・`fields_first_diff={}`）。完了確認: `reason=target-vblank`・vblank=1000・`[run] exiting loop`・guard=off・crash なし。成果物 `.114 C:\Build\jobs\gcd2_a|b|c\dump\` @ 21:45。
+  - 解釈: **競合は run93-95 分岐を再現せず**。決定論 scheduler が guest 状態を host-loop pacing から分離実証。マシン間・強い競合・長い run は未測。
 - **項目1〜4 のコード grounding**: 調査結果 §§項目1-4 参照（wall-clock 経路・scheduler host-clock・RNG host static・SaveState/reset 不在をコード path・値・ゲートで特定）。
 - **項目5（R009 5試験）**: D2 逐次 = DETERMINISTIC（新鲜実測・上記）。D1/D3/D4 = 実施不能（reset/SaveState/LoadState 不在・項目4）。D5 = 実施不能（headless fixed-step 不在・項目5）。Automated determinism tests 不在（`ps2xTest/src` に該当なし・`ctest -R determinism` 対象なし・手動 run + state-hash 比較で測定）。
 - **実装計画案**: 提示済み（P1-a/b/c → P2-a/b・見積り S/M/L）。実装はユーザー指示待ち・未実施。
