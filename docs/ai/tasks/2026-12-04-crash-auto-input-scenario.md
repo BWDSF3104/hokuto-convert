@@ -10,6 +10,7 @@
 
 ## 調査結果 / 変更内容
 
+- **jump-in 自動操作システム設計（2026-12-08・設計のみ）**: `docs/ai/reference/jump-in-auto-operation-design.md` を作成。タイトル→キャラ選択→対戦→アーケード進行の自動操作を 7 項目（全体像／状態検出／入力シーケンス／既存 auto-input との関係／jump-in 調査連携／対戦モードの扱い／停止条件）で設計。確定事実（scenario provider 単一マスク制限・HID port 対応・状態検出未実装）と提案・未確定を分離。実装は設計確定後のユーザー指示待ち。stall root cause（KI-20261208-37）解消が長時間 run の前提。
 - 設計正典: `docs/ai/decisions/2026-12-03-crash-auto-input-scenario-stages.md`
 - 関連 B1 設計: `docs/ai/decisions/2026-12-03-input-b1-experiment-design.md`
 - 関連 observability gate: `docs/ai/decisions/2026-12-03-input7-user-judgment-table.md` §その26
