@@ -207,6 +207,29 @@
 - **〇（Circle）確定**: 未実測（START のみ確認）。
 - **versus P1/P2・アーケード構造**: 未観測。
 
+### RAM diff: scene/mode 変数候補（2026-12-08・系統B 状態検出器準備）
+
+既存観測 run の rdram.bin（32MB guest RAM・attract/charselect/charselect+RIGHT/battle の 4 dump）を `docs/ai/tmp/rdram_scene_diff.py`（4KB block diff＋3-way enum 抽出）で比較。同一 scene 安定性は `docs/ai/tmp/rdram_candidate_check.py`（charselect_1 == charselect+RIGHT）で検証。rdram.bin offset == guest address（RAM base 0・32MB）前提・AGENTS.md guest アドレス（allocator 0x3088D0 等）と整合。
+
+**主力候補: `0x30bfc1` stride-0x10 enum（0x30bfc1 / d1 / e1 / f1・4 entry）**
+- 値: attract=0 / charselect=1 / charselect+RIGHT=1 / battle=2 → **シーン進行 enum（0=attract・1=charselect・2=battle）の可能性**。
+- 同一 scene で安定（charselect_1 == charselect+RIGHT）。検証候補 16/16 が同一 scene 安定。
+- stride 0x10（16 byte）× 4 entry が同値 → struct 配列または 4 slot の scene state の可能性。1 点（0x30bfc1）読取りで状態検出に使える見込み。
+
+**他の安定候補**（scene 依存・エンコーディングは各々異なる）:
+- `0x30c141` 系（stride 0x10）: 0 / 2 / 2 / 11
+- `0x30c22f` 系（stride 0x10）: 0 / 7 / 7 / 3
+- `0x2fc11c`: 1 / 6 / 6 / 3・`0x2fc120`: 2 / 7 / 7 / 5
+- `0x30892e`（allocator 0x3088D0 近傍）: 13 / 8 / 8 / 1
+- `0x367360`（ELF 領域）: 0 / 1 / 1 / 0（battle で 0 へ戻る → charselect 固有 flag の可能性）
+- `0x1e500ec`（high RAM）: 0 / 0 / 0 / 1（battle 固有 flag の可能性）
+
+**未確定（要確認）**:
+- 試行 scene は 3 種（attract/charselect/battle）のみ。menu / versus P1・P2 / アーケード / エンディング等への拡張で full enum mapping が必要。
+- 0x30bfc1 への書き込み元・読取り元の Ghidra 確認（scene state 変数かどうか）未実施。scene handler table `0x2F9140` との対応も未確認。
+- frame.png（ground truth）とのクロスチェック未実施。
+- 各 dump は scene ごと 1 点（診断 stop 時・vblank が異なる）。同一 scene 2 点（charselect_1 vs dir_1）で安定は確認したが、vblank 横断の安定性は未確認。
+
 ---
 
 ## 6. 項目4：既存 auto-input との関係
@@ -348,7 +371,7 @@ versus 対戦の自動操作（両キャラクターの操作）と、アーケ�
 
 | # | 未確定事項 | 調査手法 |
 |---|---|---|
-| 1 | guest RAM の scene / mode 変数の実アドレス・エンコーディング | 無入力 run の RAM diff・Ghidra で scene handler table `0x2F9140` と書き込み元を逆アセンブル・frame.png と照合 |
+| 1 | guest RAM の scene / mode 変数の実アドレス・エンコーディング | **主力候補検出済み（2026-12-08・§5 RAM diff）**: `0x30bfc1` stride-0x10 enum（0=attract/1=charselect/2=battle・同一 scene 安定・16/16 候補安定）。残: 他 scene（menu/versus/アーケード）への拡張・0x30bfc1 書き込み元の Ghidra 確認・frame.png クロスチェック |
 | 2 | メニュー／キャラ選択の **vblank 窓・方向移動量**（確定ボタンは確定済み: 〇（Circle）または START で確定・2026-12-08） | **部分観測済み**（2026-12-08・§5 観測結果）: アトラクト 0-5014 安定・キャラ選択 ~5000（START 3 回）・対戦 ~8000（連打）。**方向移動量未観測**（KENSHIRO/PUSH START 画面で RIGHT 非反映 → インタラクティブメニューでの方向実測が残課題） |
 | 3 | game の versus モードが 2 ポートを読み runtime が両方配送するか | P2 を駆動した観測 run（versus 入力の反映確認・§5 決定方法 #3） |
 | 4 | アーケードモードのステージ構造（stage 数・遷移条件） | 観測 run + 状態検出器のプロファイリング（§5 決定方法 #4） |
