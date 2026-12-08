@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-05
-**Next Action**: stall_par2_c 完了確認 → buildonly r090_build_spin_diag 投入（unified-buildonly・scratch/vendor_unified の spin 診断計装反映・~37min LTCG）→ 完了実確認後 parallel 再現 run 投入（stall_par3・計装 exe）→ tick_ring executing/livePc で非yield spin 関数を特定 → root cause 確定 → 改修判断（symptom-avoidance 禁止・初期化順序変更禁止・heap 増量禁止・判断点は報告）。GGPO 設計はドラフト完了・実装はユーザー明示指示＋G3 合格待ち。
+**Next Action**: buildonly r090_build_spin_diag 走行中（unified-buildonly・spin 診断計装反映・~37min LTCG）→ 完了実確認後 parallel 再現 run 投入（stall_par3・計装 exe）→ tick_ring executing/livePc で非yield spin 関数を特定 → root cause 確定 → 改修判断（symptom-avoidance 禁止・初期化順序変更禁止・heap 増量禁止・判断点は報告）。GGPO Phase 6 詳細設計は完了（ggpo-rollback-design.md §12: 保存範囲/build/reset/frame delay=1/state hash 拡張/入力枠組み/advance_frame 規約の 7 項目確定・未確定項目は理由記録済み）、実装はユーザー明示指示＋G3 合格待ち。
 
 ## 意図 / 背景
 

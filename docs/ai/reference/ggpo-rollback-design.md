@@ -45,7 +45,7 @@ DeveloperGuide（pond3r/ggpo）の C API に基づく。**正確なシグネチ�
 
 ### 3.1 セッション生成とコールバック
 
-`GGPOSession` オブジェクトが GGPO framework との接口。`GGPOSessionCallbacks` を filled in して `ggpo_start_session` で生成する（ローカル bind port・opponent の IP/port・プレイヤー数・入力パケットサイズ）。**全コールバック必須**（未使用でも至少 `return true`）:
+`GGPOSession` オブジェクトが GGPO framework とのインターフェース。`GGPOSessionCallbacks` を設定して `ggpo_start_session` で生成する（ローカル bind port・opponent の IP/port・プレイヤー数・入力パケットサイズ）。**全コールバック必須**（未使用でも少なくとも `return true`）:
 
 | コールバック | 役割 |
 |---|---|
@@ -80,13 +80,13 @@ DeveloperGuide（pond3r/ggpo）の C API に基づく。**正確なシグネチ�
 
 ### 3.4 SyncTest（決定論性検証の主要ツール）
 
-- 単一プレイヤー.special session。毎フレーム 1 フレーム rollback を実行し、初回実行時と rollback 時の状態を比較し、相違時に error をraising。
+- 単一プレイヤー.special session。毎フレーム 1 フレーム rollback を実行し、初回実行時と rollback 時の状態を比較し、相違時に エラーを送出。
 - **決定論性バグの自動検出**に使用。D1〜D4 の検証・回帰 suite 化に組み込む（§10 改善案）。
 
 ### 3.5 ベストプラクティス（DeveloperGuide）
 
 - **ゲーム状態を non-game state から隔離**（可能なら単一 C 構造体にカプセル化）→ game/non-game 境界明確化・save/load callback 容易化。
-- **ゲーム状態更新とレンダリングを分離** → rollback 中に generated された effects/sounds は rollback 完了まで defer。
+- **ゲーム状態更新とレンダリングを分離** → rollback 中に 生成された effects/sounds は rollback 完了まで defer。
 - **static 変数・hidden state に警戒** → counter 等を global へ移動し `load_game_state` callback で復元。
 - **SyncTest を多用**。
 
@@ -146,7 +146,7 @@ R009/DeveloperGuide「次の決定論的状態に影響しうる全値」に基�
 **要確定（保存漏れは desync として現れる・R009）**:
 - **IOP 状態**（R3000A IRX 実行・DMA・SIF・RPC server 状態）。
 - **VU1 パイプライン状態**（上位/下位命令・vf0 タイミング）。
-- **DMA キュー／VIF／GS コマンド進行状態**（guest 進行に影響するもの。GS の描画出力像素は presentation だが、guest RAM 内 framebuffer は simulation state に含まれる）。
+- **DMA キュー／VIF／GS コマンド進行状態**（guest 進行に影響するもの。GS の描画出力ピクセルは presentation だが、guest RAM 内 framebuffer は simulation state に含まれる）。
 - **guest dlmalloc state**（`0x2C7ED8` 系・top 含む）。※ guest dlmalloc は host stub 化されているため（KI-20261127-15）保存対象は host stub 側状態＋guest 側要求終端の整合で要確定。
 - **RNG 状態**: `g_newlibRandNext`（host static だが guest 可視・**明示的に保存対象へ移す**・§6 §3）。
 - **alarm host deadline**（host clock 依存を除去し cycle 基準へ・§6 §2）。
@@ -155,7 +155,7 @@ R009/DeveloperGuide「次の決定論的状態に影響しうる全値」に基�
 
 ### 5.3 non-game state（保存しない）
 
-レンダラ状態・テクスチャ/LUT・音声データ・コードセグメント（再コンパイル済み guest コード）・GS の描画出力（framebuffer 像素は presentation。ただし guest RAM 内 framebuffer は §5.2 参照）・UI ウィンドウ状態（BASIC_DESIGN §4.1「UIアニメーションやウィンドウ状態は rollback 対象に含めない」）。
+レンダラ状態・テクスチャ/LUT・音声データ・コードセグメント（再コンパイル済み guest コード）・GS の描画出力（framebuffer ピクセルは presentation。ただし guest RAM 内 framebuffer は §5.2 参照）・UI ウィンドウ状態（BASIC_DESIGN §4.1「UIアニメーションやウィンドウ状態は rollback 対象に含めない」）。
 
 ### 5.4 直列化方式（候補・記録のみ）
 
@@ -165,7 +165,7 @@ R009/DeveloperGuide「次の決定論的状態に影響しうる全値」に基�
 
 ### 5.5 state hash カバーレッジ缺口（現行・未測定）
 
-現行 `[r011:state-hash]`（RECOMPATIBILITY §6）が**含まない（未測定）**: IOP 状態・GS レジスタ・DMA キュー・host static（`g_newlibRandNext`・DLmalloc host 状態・alarm host deadline）・VU 状態。→ 保存機構設計時に**これらをハッシュ対象＋保存対象へ追加** necessity（保存漏れ早期検出のため）。ハッシュ対象と保存対象は一致させる。
+現行 `[r011:state-hash]`（RECOMPATIBILITY §6）が**含まない（未測定）**: IOP 状態・GS レジスタ・DMA キュー・host static（`g_newlibRandNext`・DLmalloc host 状態・alarm host deadline）・VU 状態。→ 保存機構設計時に**これらをハッシュ対象＋保存対象へ追加が必要**（保存漏れ早期検出のため）。ハッシュ対象と保存対象は一致させる。
 
 ---
 
@@ -226,7 +226,7 @@ R009/DeveloperGuide「次の決定論的状態に影響しうる全値」に基�
 ### 6.4 thread model（確定・RECOMPATIBILITY §4）
 
 - guest 実行は GameThread 単一（`PS2Runtime` の gameThread が `EeScheduler::run()`）。GS 処理は別スレッド（GS backend は guest RDRAM 非参照）。`ps2xIOP`・オーディオ backend に `std::thread` なし。
-- → **決定論性を壊すのはスレッド競合より host 時計**。診断用共有カウンタのみ atomic（`[r010:*]` watermark 系）。simulation step は単一スレッド決定論的に保ち、GS/presentation は別スレッドで simulation 非干与。
+- → **決定論性を壊すのはスレッド競合より host 時計**。診断用共有カウンタのみ atomic（`[r010:*]` watermark 系）。simulation step は単一スレッド決定論的に保ち、GS/presentation は別スレッドで simulation 非干渉。
 
 ### 6.5 検証手段
 
@@ -255,7 +255,7 @@ R009/DeveloperGuide「次の決定論的状態に影響しうる全値」に基�
 
 ### 7.3 入力遅延（frame delay）
 
-- rollback の影響（断裂）を緩和するため local 入りに delay を付与（GGPO frame delay 設定 or manual）。
+- rollback の影響（断裂）を緩和するため local 入力に delay を付与（GGPO frame delay 設定 or manual）。
 - delay 長いと反応性低下・短いと rollback glitch が見えやすい（§3.3・DeveloperGuide の flash 例）。
 - **パラメータは実測で調整**（NETWORK.md 未確定）。
 
@@ -267,7 +267,7 @@ R009/DeveloperGuide「次の決定論的状態に影響しうる全値」に基�
 
 ### 7.5 演出と入力の非依存性
 
-- 演出（パーティクル/SE）は gameplay 非影響なら「発生した」状態だけ保持・誤予測時 presentation 層でキャンセル（TEST_STRATEGY R3・simulation 非干与）。
+- 演出（パーティクル/SE）は gameplay 非影響なら「発生した」状態だけ保持・誤予測時 presentation 層でキャンセル（TEST_STRATEGY R3・simulation 非干渉）。
 - rollback 再実行時に同じ SE/BGM を重複再生しないよう、イベント ID・frame 番号で抑制/取消し（BASIC_DESIGN §4.6）。
 
 ### 7.6 desync 検出
@@ -317,7 +317,7 @@ matchmaking（相手特定・game version 一致確認）→ 対戦初期条件�
 5. **GGPO 導入**（C API・§3）→ ローカル 2 プロセス rollback 試験（R1〜R4・desync 0）→ Phase 09。
 6. 別 PC・インターネット対戦（transport・Phase 10）。
 
-ロールバック試験（Phase 09・TEST_STRATEGY）: R1（ローカル 2 プロセス・RTT 0ms・予測誤り 0 → desync 0）／R2（意図的な入力遅延 +100/+200ms と予測誤り発生下で rollback 発生 → 最終状態一致）／R3（rollback 中の演出誤予測は presentation 層のみでキャンセル・simulation 非干与）／R4（予測上限到達時に GGPO が停止報告・guessed input で進行しない）。
+ロールバック試験（Phase 09・TEST_STRATEGY）: R1（ローカル 2 プロセス・RTT 0ms・予測誤り 0 → desync 0）／R2（意図的な入力遅延 +100/+200ms と予測誤り発生下で rollback 発生 → 最終状態一致）／R3（rollback 中の演出誤予測は presentation 層のみでキャンセル・simulation 非干渉）／R4（予測上限到達時に GGPO が停止報告・guessed input で進行しない）。
 
 ---
 
@@ -339,14 +339,135 @@ matchmaking（相手特定・game version 一致確認）→ 対戦初期条件�
 
 ## 11. 未確定・要実測（実装前に確定）
 
-- **保存対象の完全範囲**（IOP/DMA/VIF/GS 進行/VU1 パイプラインの保存要否）— 実測＋desync 検出で確定。**guest RAM だけで完全と仮定しない**（BASIC_DESIGN §4.3「状態保存の対象範囲は実測に基づき確定し、guest RAM だけで完全と仮定しない」）。
-- **浮動小数丸め一致**（PS2 FPU/VU vs host IEEE754）— 未検証。
-- **GGPO 現行コードの Windows/MSVC ビルド状態**。
-- **入力遅延/予測上限/rollback 幅のパラメータ**実測。
-- **原作入力仕様**（同時押し・優先順位・先行入力受付・方向保持・バッファ）— PCSX2 実測。
-- **guest dlmalloc stub 化と状態保存の整合**。
-- **state hash の save/load 整合**（ハッシュ対象＝保存対象）。
-- **GGPO `advance_frame` callback の正確な呼出規約**（ggponet.h / Reference 節で確定・§3.1）。
+**2026-12-08 更新**: 大半を §12 で詳細設計確定（**設計のみ・未実装・G3 未達のため実装禁止**）。各項目の状態:
+
+- **保存対象の完全範囲** → **§12.1 で確定**（IOP／DMA queue＋VIF／GS レジスタ／VU1／RNG／演出カウンタ＝保存対象・**guest RAM だけで完全でない**）。**要確定 3**: ① GS コマンド進行の simulation 帰属 ② guest dlmalloc host stub 状態の方針 ③ VU0 マイクロプログラムメモリ分離（desync 検出＋実測で確定・§10）。
+- **浮動小数丸め一致**（PS2 FPU/VU vs host IEEE754）— **依然未確定**（実測要・Phase 02・今回 7 項目に含まず）。
+- **GGPO 現行コードの Windows/MSVC ビルド状態** → **§12.2 で確定**（**ビルド可能**・CMake 4.x は `-DCMAKE_POLICY_VERSION_MINIMUM=3.5` 回避要・実測 GGPO.lib/dll 生成・エラーなし）。
+- **入力遅延/予測上限/rollback 幅のパラメータ** → **§12.4 で初期値確定**（frame delay=1・根拠付）・**実測調整は依然未確定**（NETWORK.md）。
+- **原作入力仕様**（同時押し・優先順位・先行入力受付・方向保持・バッファ）→ **§12.6 で枠組み確定**（ControllerMap 論理入力）・**gameplay 挙動は依然未確定**（PCSX2 実測要・自律環境で manual playtest 不可）。
+- **guest dlmalloc stub 化と状態保存の整合** → **§12.1 要確定**（host stub 状態の方針未定・KI-20261127-15）。
+- **state hash の save/load 整合**（ハッシュ対象＝保存対象）→ **§12.5 で拡張設計確定**（IOP/GS/DMA/host static/VU ハッシュ追加・ハッシュ＝保存一致）。
+- **GGPO `advance_frame` callback の正確な呼出規約** → **§12.7 で確定**（ggponet.h 実読・§3.1 の修正含む: コールバック 7 個／log_game_state／ggpo_idle／ggpo_add_player／synchronize_input 単数）。
+
+---
+
+## 12. 詳細設計確定（2026-12-08・§11 未確定項目の固め・設計のみ／未実装）
+
+ユーザー指示（2026-12-08）: stall ランナー待ち中に Phase 6（GGPO）残詳細設計を固める。本節は §11 未確定項目を項目別に確定する。**すべて設計であり、G3 未達のため実装へ進まない**（PROJECT_SPEC §11・§9 統合順序）。改善案は記録のみ（§10）。
+
+### 12.1 保存対象の完全範囲（項目1・§5.2「要確定」の解消）
+
+原則: 「次の決定論的状態に影響しうる全値」（DeveloperGuide・§2）。**guest RAM だけで完全と仮定しない**（BASIC_DESIGN §4.3）。保存／復元の要否判定（**ハッシュ対象＝保存対象一致・§12.5**）:
+
+| 状態 | 保存要否 | 位置／根拠 |
+|---|---|---|
+| guest RAM（32MB RDRAM＋16KB scratchpad） | **要** | simulation 中核（framebuffer／ゲームデータ／スタック／heap とも内包）。 |
+| EE thread CPU context（GPR/PC/HI-LO/COP0/COP1） | **要** | 実行状態・state hash `ctx` カバー済み。 |
+| EE scheduler 状態（eeCycle/sliceEnd/threads/sema/evflag/readyQueues/invocations/deadlines） | **要** | kernel 状態・state hash `sched` カバー済み（EeScheduler.cpp:2840-2896）。 |
+| alarm／deadline | **要（cycle 基準化後）** | 現行 host deadline（steady_clock）→ cycle 基準化（§6.3 §2）後 cycle として保存。`m_alarms`/`m_deadlines`。 |
+| **IOP 状態**（IOP RAM・IOP CPU context・IOP scheduler/timers・SIF・RPC server） | **要** | IOP が guest code（CDVD/メモリカード/SIF）を実行し simulation に影響。`IopSubsystem`（ps2_runtime.h:542 `m_iopSubsystem`・`:790` 生成）・`IopSubsystem::reset()` 存在（SIF.cpp:530）。 |
+| **DMA queue／VIF 状態** | **要** | DMA 転送（guest RAM↔IOP↔GS）＋VIF FIFO/packet 状態が guest 進行に影響。m_memory の dma/gif counter は observation のみ・queue/packet 状態本体が保存対象。 |
+| **GS レジスタ**（display mode 等・guest 可視） | **要** | guest が読む GS レジスタ＝simulation 状態。`m_memory.gs()`（GSRegisters）。 |
+| GS コマンド進行（コマンド FIFO/status） | **部分／要確定** | GS raster 描画出力＝presentation（ピクセルは保存しない・guest RAM 内 framebuffer は RAM として保存）。guest 可視のコマンドインターフェース状態（FIFO position/status）は保存対象。GS thread 処理の simulation 帰属は要確定（現行 GS thread は RDRAM 非参照・§6.4）。 |
+| **VU1 パイプライン**（マイクロプログラムメモリ・レジスタ・上位/下位命令・vf0 タイミング） | **要** | VU1 が guest マイクロプログラムを実行し simulation に影響（出力→RAM/レジスタ）。`ps2_vu1_core/upper/lower.cpp`・`VU1Interpreter::resetScheduler()`（ps2_vu1_core.cpp:67）。 |
+| VU0 状態 | **要（CPU context 随伴）** | VU0 マクロ状態は CPU context（cop2）内。VU0 マイクロプログラムメモリ/レジスタの分離要否は要確認。 |
+| **guest dlmalloc 状態** | **要確定（方針未定）** | host stub 化（KI-20261127-15）。guest 側制御 block（0x2C7ED8 系）は RAM として保存。host stub 側 allocation metadata の保存／復元＋guest 要求終端整合の方針要確定（§10 改善案）。 |
+| **RNG 状態（g_newlibRandNext）** | **要** | host static だが guest 可視（LibC.cpp:1117・LCG）。**game state へ明示移設**（§6.3 §3）・seed は frame 0 一致（guest 由来）。 |
+| 演出イベントカウンタ（「発生した」記録） | **要** | TEST_STRATEGY 状態ハッシュ対象・誤予測時 cancel（§7.5・presentation 層）。 |
+| ゲームが読むアニメーション状態・隠しカウンタ | **要** | DeveloperGuide「次の決定論的状態に影響しうる全値」（位置/タイマ/隠しカウンタ）。 |
+
+**確定**: guest RAM／CPU context／EE scheduler／IOP／DMA queue＋VIF／GS レジスタ／VU1／RNG／演出カウンタ／アニメーション状態＝保存対象。**要確定 3**: GS コマンド進行（simulation 帰属）／guest dlmalloc host stub 状態の方針／VU0 マイクロプログラムメモリ分離 → desync 検出＋実測で確定（§10）。**non-game state（保存しない・§5.3）**: レンダラ状態／テクスチャ LUT／音声データ／コードセグメント／GS raster 描画出力ピクセル／UI ウィンドウ状態。
+
+### 12.2 GGPO Windows/MSVC ビルド状態（項目2・§8.4 解消・実測確定）
+
+**結論: Windows/MSVC でビルド可能**。実測（2026-12-08・`scratch/ggpo_build_test` 隔離実験・clone `pond3r/ggpo`）:
+- **障害**: リポジトリ `CMakeLists.txt:1 cmake_minimum_required(VERSION 3.2)` を CMake 4.x が拒否（"Compatibility with CMake < 3.5 has been removed from CMake"）。
+- **回避策**: `-DCMAKE_POLICY_VERSION_MINIMUM=3.5`（CMake 提示の escape hatch）→ configure 成功。または CMakeLists.txt を `VERSION 3.5` へ patch、または CMake 3.x 使用。**引用符で渡すこと**（引用符なしだと "3" に丸められ "Invalid CMAKE_POLICY_VERSION_MINIMUM value" エラー）。
+- **実測結果**: VS2022 BuildTools（MSVC 14.44.35207）＋CMake 4.4.4＋`-G "Visual Studio 17 2022" -A x64 -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DGGPO_BUILD_VECTORWAR=OFF` → configure 成功（CMP0177 install DESTINATION warning は無害）→ **GGPO 全ソース compile・`GGPO.lib`＋`GGPO.dll` 生成・エラーなし**（bitvector/game_input/input_queue/log/main/poll/sync/timesync/platform_windows/udp/udp_proto/p2p/spectator/synctest・成果物 `b2/bin/x64/Release/GGPO.dll`）。
+- **補足**: `BUILD_SHARED_LIBS=ON` 既定（DLL＋import lib・winmm/ws2_32 リンク・`GGPO_SHARED_LIB`/`GGPO_SDK_EXPORT` 定義）／static リンク＝`BUILD_SHARED_LIBS=OFF`（configure_windows.cmd 既定 off）。vectorwar（Windows 専用 demo app）は `-DGGPO_BUILD_VECTORWAR=OFF` で省略可（SDK 単独ビルド可）。公式 CI＝AppVeyor VS2019（appveyor.yml・Debug/Release x64・shared on/off 両 matrix）・本実測は VS2022。
+- **対処（記録のみ）**: 統合時は回避策使用または CMakeLists patch（使う commit SHA を RECOMPATIBILITY へ固定・§6.3 upstream PR 方針と併記）。
+
+### 12.3 D1 実施のための reset 機構（項目3・§6.2「D1 実施不能」の解消設計）
+
+D1＝同一プロセス内 3 回状態ハッシュ一致（同一初期状態＋同一入力列 600 フレーム・§6.1）。**全 simulation 状態（§12.1 保存対象）を初期状態（load 後・run 前）へ復元**する機構が必要。
+
+**既存 reset primitive（確定・実在）**:
+- `loadElfIntoGuestMemory(hostPath, rdram, runtime, ...)`（Loader.h:270/430）— ELF→guest RAM 再ロード。
+- `PS2Runtime::resetIop()`（ps2_runtime.cpp:925・宣言 ps2_runtime.h:532・`:1019`/`:3941` 初期化経路で呼ばれる）＋ `IopSubsystem::reset()`（SIF.cpp:530・physical IOP allocator 初期化）。
+- `EeScheduler::reset(uint8_t *rdram, const R5900Context &mainContext)`（EeScheduler.cpp:422）。
+- `PS2Runtime::resetGuestHeapLocked(guestBase, guestLimit)`（ps2_runtime.cpp:2990）。
+- `VU1Interpreter::resetScheduler()`（ps2_vu1_core.cpp:67）。
+
+**設計: `determinismReset()`**（初期化逆順合成・記録のみ・未実装）:
+1. guest RAM 再ロード（`loadElfIntoGuestMemory` または初期 RAM スナップショット復元）。
+2. CPU context＋全 EE thread 復元（`EeScheduler::reset`）。
+3. IOP 復元（`resetIop`＋`IopSubsystem::reset`）。
+4. DMA/VIF/GS レジスタ復元。
+5. VU1 復元（`resetScheduler`）＋VU0 復元。
+6. **host static 復元（鍵・ELF 再ロードではカバーされないため明示的に要）**: `g_newlibRandNext`＝初期値、dlmalloc host 状態、その他 host static（§6.3 §3）。
+7. guest heap 復元（`resetGuestHeapLocked`）。
+8. RNG seed は frame 0 で一致（guest 由来・§6.3 §3）。
+
+**実装経路 2 案**:
+- (a) **再初期化経路**: ELF/ISO 再ロード＋全サブシステム reset＋host static reset。**SaveState 実装前から利用可**（D1 を早期実施可能）。
+- (b) **初期状態スナップショット復元**: SaveState/LoadState 実装（§5・GGPO save と共通機構）後、初期スナップショットを復元。**D3/D4 と共通機構**（保存→復元の一貫性を同時に検証）。
+
+**検証**: reset 後 frame 0＋600 フレーム後の状態ハッシュ一致（3 run 一致・`tools/analysis/r011_state_hash_compare.py`）。**注意**: host static 復元漏れ（g_newlibRandNext 等）は D1 不一致の原因→§12.5 state hash 拡張で各成分を覆う。
+
+### 12.4 frame delay 初期値（項目4・§7.3 解消）
+
+**初期値: frame delay = 1**（local player 毎・`ggpo_set_frame_delay(session, player, 1)`・**初回 `ggpo_synchronize_input` の前に必須**・ggponet.h:420-427）。
+
+**根拠**:
+- DeveloperGuide:178: **格闘ゲームは frame delay >1 を中級者の大半が知覚し、上級者は 1 フレームでも知覚しうる**→平滑化を保ちつつ最小化。北斗の拳は格闘ゲーム（pixel perfect・tight joystick motion・§3.3）。
+- rollback 断裂（DeveloperGuide:180「2 フレームフラッシュが rollback に丸ごと消費され相手ユーザーが見えない」例・§3.3）は **frame delay 拡大ではなく presentation 層の defer/cancel（§7.5・演出を rollback 確定まで defer）で処理**するのが同ガイド推奨。
+- 予測上限 `GGPO_MAX_PREDICTION_FRAMES=8`（ggponet.h:34）→ frame delay=1 でも rollback 幅 ≈ transport−1 で上限内（60Hz・RTT 100ms≈6 frames なら rollback ~5 frames < 8）。
+- **実測調整残**（NETWORK.md 未確定・§8.4）: 反応性優先なら 0（rollback 最大・断裂は presentation で処理）、断裂不耐なら 2（ただし知覚される）。初期=1 が平衡点。
+
+### 12.5 state hash カバレッジ拡張（項目5・§5.5 缺口の解消設計）
+
+**現行**（EeScheduler.cpp:17-19 宣言／`:2840-2909` 実装・FNV-1a `r011Hash*` 群・offset basis 0xcbf29ce484222325）: `ram`（32MB 全域）＋`ctx`（running-context scalars）＋`sched`（threads/sema/evflag/alarms/readyQueues/invocations/deadlines・`:2840-2896`）＋`[r011:state-parts]`（cpu/gpr128/cop0 等・`:2905-2909`）。**除外＝IOP／GS レジスタ／DMA queue／host static／VU**（`:19` 明示 "Excludes IOP / GS registers / DMA queues (treated as unmeasured)"）。
+
+**拡張設計（ハッシュ対象＝保存対象 §12.1 一致・`r011Hash*` 流用）**:
+- **IOP 状態ハッシュ**: IOP RAM＋IOP CPU context＋IOP scheduler/timers＋SIF 状態。
+- **GS レジスタハッシュ**: `m_memory.gs()`（GSRegisters 全域）。
+- **DMA queue ハッシュ**: DMA channel 状態＋VIF FIFO/packet 状態。
+- **host static ハッシュ**: `g_newlibRandNext`＋dlmalloc host 状態＋その他 host static。
+- **VU ハッシュ**: VU0（マイクロプログラムメモリ/レジスタ/マクロ状態）＋VU1（マイクロプログラムメモリ/レジスタ/上位下位命令状態）。
+
+**実装位置**: 現行 state hash は EeScheduler 内（EE scheduler 状態）。IOP/GS/VU 状態は PS2Runtime/m_memory にあるが、EeScheduler は `m_runtime` 参照を持つ（`m_runtime.guestHeapEnd()` 等を既使用・`:2900`）→ EeScheduler.cpp state hash 側で拡張可能、または PS2Runtime 側で独立ハッシュ追加。
+**用途**: 保存漏れの早期検出（§5.5）＋run 間比較（`r011_state_hash_compare.py`）で成分単位の漏れ特定。**§12.1 保存対象はすべてハッシュ対象とする**（ハッシュ＝保存一致）。
+
+### 12.6 原作入力仕様（項目6・§7.1 未確定・PCSX2 実測要）
+
+**枠組み（既存・確定）**: 物理デバイス→`hokuto_input::ControllerMap`（`ps2_controller_map.cpp`・物理→論理ボタンマッピング・ユーザー変更可能・`DefaultControllerMap`/`ParseControllerMapFile`/`LoadControllerMap`/`SaveControllerMapFile`・launcher GUI `ReadMapControls`）→**論理入力（固定長決定論的ビット列・frame 番号紐付け・§7.1/§7.2）**→guest Sio2/pad。方向＝方向ビットの組み合わせ・ボタン＝弱P/強P/弱K/強K/ブースト等（§7.1）。
+
+**未確定（PCSX2 実測要）**: 原作の **同時押し・入力優先順位・先行入力受付・方向保持・入力バッファ** の詳細。
+- **未確定理由**:  これらは **game 側入力処理の挙動**であり、確定には原作を PCSX2 で動作させコントローラ入力で実測する必要がある。現行自律環境では manual playtest（PCSX2 エミュレータ＋ISO＋コントローラ操作）が不可。
+- **実測計画**: PCSX2 で原作を動作→各項目を実測（同時押し組み合わせ＋優先順位、バッファフレーム数、方向保持フレーム、先行入力受付ウィンドウ）→§7.1 へ記録＋論理入力ビット列確定。
+- **静的解析候補**: guest の pad/Sio2 読取りコード（Sio2Man syscall handler）でバッファ構造等を予備特定可能だが、**挙動確定は実測要**。
+
+### 12.7 GGPO `advance_frame` 呼出規約（項目7・§3.1 解消・ggponet.h 実読確定）
+
+**`advance_frame` callback**（ggponet.h:243）: `bool (__cdecl *advance_frame)(int flags)`。
+- **rollback 中に呼ばれる**（`:235` "Called during a rollback"）。内部規約（`:236-239`）: **毎フレーム前**に `ggpo_synchronize_input`（そのフレーム使用入力取得）→**ゲーム状態を正確に 1 フレーム進行**→**毎フレーム後に** `ggpo_advance_frame`（GGPO へ完了通知）。
+- `flags` パラメータは予約・現在は無視して安全（`:241`）。戻り値 bool。
+
+**`ggpo_advance_frame(GGPOSession*)`**（`:500`）: ゲーム状態を 1 フレーム進行する**たび**（rollback 含む）呼ぶ（`:496-497`）。**この関数が戻る前に GGPO が save_game_state callback を呼ぶことがある**（`:498`）→ save_game_state は再入可能・軽微でなければならない。
+
+**`ggpo_synchronize_input(GGPOSession*, void*values, int size, int*disconnect_flags)`**（`:478`・**単数形**）: 毎フレーム実行の前（rollback 中のフレームも含め・`:464-465`）に呼ぶ。`values`＝出力：そのフレームの used inputs（全プレイヤー・配列サイズ ≥ size×players・`:467-469`）。`disconnect_flags`＝切断プレイヤーフラグ（1<<flag・`:473-476`）。戻り値 `GGPOErrorCode`・**`GGPO_ERRORCODE_SUCCESS` のときのみ進行**（`GGPO_SUCCEEDED` マクロ `:114`）— 非 OK（例 `GGPO_ERRORCODE_PREDICTION_THRESHOLD=4`）は state を進めず停止（§3.2/R4）。
+
+**ドラフト §3.1/§3.2 への修正（ggponet.h 実読・正本は本節）**:
+1. **コールバックは 6 個でなく 7 個**: `log_game_state(char*filename, unsigned char*buffer, int len)`（`:226`・診断用・save state を ggpo_log へ human-readable 出力）が §3.1 table に欠落。全 7 個必須（未使用でも少なくとも `return true`・`:309-310`）。
+2. `ggpo_synchronize_inputs`（複数形）は実際は **`ggpo_synchronize_input`（単数形）**＋`disconnect_flags` out パラメータ（`:478`）。§3.2 の「used inputs で進行」は本規約で確認（values に used inputs 返る・`:467-469`）。
+3. **`ggpo_add_player(session, GGPOPlayer*, handle)` 必須**（`:341`・各プレイヤーごとに呼ぶ・type=LOCAL/REMOTE/SPECTATOR `:43-47`・GGPOPlayer に size/type/player_num/remote ip+port）。§3.1 は start_session のみ記載で add_player 欠落。
+4. **`ggpo_idle(session, timeout_ms)` 必須**（`:438`・DeveloperGuide:172「at least once per-frame」・**packet 転送と rollback の大半はここで実行** `:433`）→ 主ループで毎フレーム呼ぶ必要（§4.2 GGPO 駆動ループへ追加）。
+5. `ggpo_start_session` シグネチャ確定（`:322`）: `(GGPOSession** session, GGPOSessionCallbacks* cb, const char* game, int num_players, int input_size, unsigned short localport)`。num_players は固定（変更/切断時は新規セッション・`:314-316`）。
+6. **SyncTest**: `ggpo_start_synctest(session, cb, game, num_players, input_size, frames)`（`:370`）— **毎フレームを 2 回実行（prediction mode＋検証）・save state checksum 不一致で test abort**（`:349-352`）・frames 推奨値 1（`:366-367`）。D1〜D4 決定論性検証の主要ツール（§3.4/§6.5）。
+7. 定数: `GGPO_MAX_PREDICTION_FRAMES=8`（`:34`・予測上限）／`GGPO_MAX_PLAYERS=4`（`:33`）／`GGPO_MAX_SPECTATORS=32`（`:35`）。
+8. エラーコード（`:92-106`）: `GGPO_OK=0`／`GGPO_ERRORCODE_SUCCESS=0`／`GENERAL_FAILURE=-1`／`PREDICTION_THRESHOLD=4`／`UNSUPPORTED=5`／`NOT_SYNCHRONIZED=6`／`IN_ROLLBACK=7`／`INPUT_DROPPED=8`／`PLAYER_DISCONNECTED=9` 等。
+9. `save_game_state` 規約確認（`:204-210`）: client がバッファ確保＋状態全内容コピー＋`*len` 設定＋optional `*checksum`＋`frame` 引数。`load_game_state`（`:212-219`）: rollback 冒頭に呼ばれ buffer/len から状態復元。`free_buffer`（`:228-232`）: save で確保したバッファ解放。`begin_game`（`:198-202`）: **deprecated**（実装必須だが `game` パラメータ無視）。
 
 ---
 
