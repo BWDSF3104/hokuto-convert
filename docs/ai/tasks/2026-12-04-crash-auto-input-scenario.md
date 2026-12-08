@@ -10,7 +10,8 @@
 
 ## 調査結果 / 変更内容
 
-- **jump-in 自動操作システム設計（2026-12-08・設計のみ）**: `docs/ai/reference/jump-in-auto-operation-design.md` を作成。タイトル→キャラ選択→対戦→アーケード進行の自動操作を 7 項目（全体像／状態検出／入力シーケンス／既存 auto-input との関係／jump-in 調査連携／対戦モードの扱い／停止条件）で設計。確定事実（scenario provider 単一マスク制限・HID port 対応・状態検出未実装）と提案・未確定を分離。実装は設計確定後のユーザー指示待ち。stall root cause（KI-20261208-37）解消が長時間 run の前提。
+- **jump-in 自動操作システム設計（2026-12-08・設計のみ）**: `docs/ai/reference/jump-in-auto-operation-design.md` を作成。タイトル→キャラ選択→対戦→アーケード進行の自動操作を 7 項目（全体像／状態検出／入力シーケンス／既存 auto-input との関係／jump-in 調査連携／対戦モードの扱い／停止条件）で設計。確定事実（scenario provider 単一マスク制限・HID port 対応・状態検出未実装）と提案・未確定を分離。実装は設計確定後のユーザー指示待ち。長時間の自動操作 run のみ stall root cause（KI-20261208-37）解消が前提（観測短 run は前記訂正により stall 解消前から実施可）。
+- **観測 run 実測（2026-12-08・.104 ローカル・`scratch/runs/observe_*`）**: 無入力 baseline = アトラクト（vblank 0-5014 安定・frame.png 取得）。START 連打（27・target 8000）= 対戦シーン＋ポーズメニュー（**scenario 入力がゲームに届くことを確認**・対戦中 START = ポーズメニュー）。START×3（1500/2500/3500・target 5000）= キャラ選択/VS 画面（KENSHIRO）。START×3+RIGHT = 同一画面・RIGHT でキャラ変化なし（方向移動はインタラクティブメニューで未実測）。設計書 §5 観測結果＋§10 に反映済み。診断計装 dump ハング（StackWalk64/dbghelp・observe_baseline_1 で検出）は context-only 版に修正・observe_baseline_2 で dump 完走検証。
 - 設計正典: `docs/ai/decisions/2026-12-03-crash-auto-input-scenario-stages.md`
 - 関連 B1 設計: `docs/ai/decisions/2026-12-03-input-b1-experiment-design.md`
 - 関連 observability gate: `docs/ai/decisions/2026-12-03-input7-user-judgment-table.md` §その26

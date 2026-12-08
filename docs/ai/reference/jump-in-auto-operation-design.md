@@ -173,7 +173,7 @@
 
 ### 残りの入力詳細の決定方法（観測実測・2026-12-08 確定）
 
-確定ボタン（〇／START）を除く残りの入力詳細は、**観測 run ＋ frame.png による実測**で決める。観測 run 自体は**ストールの root cause 解消後に実施する**（§1 の前提・KI-20261208-37）。今は設計への反映のみで、実装・run は行わない。
+確定ボタン（〇／START）を除く残りの入力詳細は、**観測 run ＋ frame.png による実測**で決める。**前提訂正（2026-12-08）**: 観測 run は短 run（メニュー／キャラ選択／vblank 窓の観測）であり長時間 run ではない。ストールは確率的で短 run は完走率が高いため、ストール解消前でも実施できる（§1 の「stall 解消まで観測 run は進めない」は長時間の自動操作 run に対する前提のみ）。ストールした場合は再投入する。
 
 | # | 決定すべき詳細 | 決定方法 |
 |---|---|---|
@@ -185,6 +185,27 @@
 - これらは §10 の未確定事項 #2（vblank 窓）／#3（versus 2 ポート配送）／#4（アーケード構造）／#5（状態分類閾値）の決定手段に対応する。
 - 各観測 run は Stage 0-3 設計の slug 分離方針（`main_input_stage*_run`）に従い、log / status / dump dir を docs に記録する。
 - 改善案は記録だけを行い、実装しない（設計確定後のユーザー指示で判断）。
+
+### 観測 run 実測結果（2026-12-08・.104 ローカル・修正後 exe）
+
+`scratch/runs/observe_*`（dump + frame.png + tick_ring + all_thread_stacks）。診断計装の dump ハング（StackWalk64/dbghelp）は context-only 版に修正済み（observe_baseline_2 で dump 完走検証）。
+
+| run | 入力 | target | 観測状態（frame.png） |
+|---|---|---|---|
+| observe_baseline_2 | なし | 5000 | **アトラクト**（キャラ紹介デモ「THOUTHHER」）vblank 0-5014 安定・gameCpuMs 進行（活性実行）・他スレッドは DLL 待ち |
+| observe_start_1 | START×27（300 間隔連打） | 8000 | **対戦シーン（KENSHIRO vs RAOH）＋ポーズメニュー**（RETURN/KEY CONFIG/COMMAND LIST/EXIT） |
+| observe_charselect_1 | START×3（1500/2500/3500） | 5000 | **キャラ選択/VS 画面**（KENSHIRO・技一覧・"STAGE 1/PLAYER 1/PUSH START"） |
+| observe_dir_1 | START×3 + RIGHT@4200 | 5000 | charselect と同一画面・**RIGHT でキャラ変化なし**（背景アニメのみ差） |
+
+**確定した事実**:
+- **scenario 入力はゲームに届く**（START が認識され進行・ポーズメニューopen）。
+- **START 進行深度**: 約 3 回 → キャラ選択/VS、連打（27）→ 対戦。対戦中の START = ポーズメニュー。
+- **vblank 窓（部分）**: アトラクト 0-5014 安定・キャラ選択 ~5000（START 3 回）・対戦 ~8000（連打）。
+
+**未観測（残課題）**:
+- **方向移動量**: キャラ選択/VS 画面（KENSHIRO/PUSH START）で RIGHT がキャラを変えない → この画面は非インタラクティブまたは方向/timing 未反映。**インタラクティブメニュー（ポーズメニュー・キャラグリッド）での方向移動は未実測**。
+- **〇（Circle）確定**: 未実測（START のみ確認）。
+- **versus P1/P2・アーケード構造**: 未観測。
 
 ---
 
@@ -328,7 +349,7 @@ versus 対戦の自動操作（両キャラクターの操作）と、アーケ�
 | # | 未確定事項 | 調査手法 |
 |---|---|---|
 | 1 | guest RAM の scene / mode 変数の実アドレス・エンコーディング | 無入力 run の RAM diff・Ghidra で scene handler table `0x2F9140` と書き込み元を逆アセンブル・frame.png と照合 |
-| 2 | メニュー／キャラ選択の **vblank 窓**（確定ボタンは確定済み: 〇（Circle）または START で確定・2026-12-08） | 無入力 baseline run で各状態が安定する区間を観測（§5 決定方法 #2） |
+| 2 | メニュー／キャラ選択の **vblank 窓・方向移動量**（確定ボタンは確定済み: 〇（Circle）または START で確定・2026-12-08） | **部分観測済み**（2026-12-08・§5 観測結果）: アトラクト 0-5014 安定・キャラ選択 ~5000（START 3 回）・対戦 ~8000（連打）。**方向移動量未観測**（KENSHIRO/PUSH START 画面で RIGHT 非反映 → インタラクティブメニューでの方向実測が残課題） |
 | 3 | game の versus モードが 2 ポートを読み runtime が両方配送するか | P2 を駆動した観測 run（versus 入力の反映確認・§5 決定方法 #3） |
 | 4 | アーケードモードのステージ構造（stage 数・遷移条件） | 観測 run + 状態検出器のプロファイリング（§5 決定方法 #4） |
 | 5 | 状態分類の閾値（カウンタ／RAM のどの値で状態を切り分けるか） | baseline（無入力）+ 入力 run のカウンタ／RAM プロファイリング（§5 決定方法） |
