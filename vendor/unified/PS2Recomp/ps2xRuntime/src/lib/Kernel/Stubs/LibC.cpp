@@ -1128,6 +1128,20 @@ namespace ps2_stubs
         setReturnS32(ctx, 0);
     }
 
+    // Save/restore access for the guest-visible RNG state (ggpo-rollback-design §12.1:
+    // g_newlibRandNext is a host static but guest-visible, so it must be part of the
+    // save scope and restored on load/reset). External linkage so ps2_runtime.cpp can
+    // capture and restore it around save/load/determinismReset.
+    uint64_t getRandState()
+    {
+        return g_newlibRandNext;
+    }
+
+    void setRandState(uint64_t state)
+    {
+        g_newlibRandNext = state;
+    }
+
     void strcasecmp(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
         const uint32_t lhsAddr = getRegU32(ctx, 4);

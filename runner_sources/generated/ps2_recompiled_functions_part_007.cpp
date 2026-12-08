@@ -74388,6 +74388,9 @@ void sub_001E0DF0_0x1e0df0(uint8_t* rdram, R5900Context* ctx, PS2Runtime *runtim
 #endif
 
     switch (ctx->pc) {
+        case 0x1e0e80u: goto label_1e0e80;
+        case 0x1e0e90u: goto label_1e0e90;
+        case 0x1e0ea0u: goto label_1e0ea0;
         case 0x1e0fb0u: goto label_1e0fb0;
         case 0x1e0eb0u: goto label_1e0eb0;
         case 0x1e0e14u: goto label_1e0e14;
@@ -74587,6 +74590,7 @@ label_1e0e6c:
     // 0x1e0e7c: 0x0  nop
     ctx->pc = 0x1e0e7cu;
     // NOP
+label_1e0e80:
     // 0x1e0e80: 0x3e00008  jr          $ra
     ctx->pc = 0x1E0E80u;
     {
@@ -74607,6 +74611,7 @@ label_1e0e6c:
     // 0x1e0e8c: 0x0  nop
     ctx->pc = 0x1e0e8cu;
     // NOP
+label_1e0e90:
     // 0x1e0e90: 0x3e00008  jr          $ra
     ctx->pc = 0x1E0E90u;
     {
@@ -74627,6 +74632,7 @@ label_1e0e6c:
     // 0x1e0e9c: 0x0  nop
     ctx->pc = 0x1e0e9cu;
     // NOP
+label_1e0ea0:
     // 0x1e0ea0: 0x3e00008  jr          $ra
     ctx->pc = 0x1E0EA0u;
     {
@@ -75264,6 +75270,7 @@ void sub_001E10D0_0x1e10d0(uint8_t* rdram, R5900Context* ctx, PS2Runtime *runtim
 #endif
 
     switch (ctx->pc) {
+        case 0x1e15a0u: goto label_1e15a0;
         case 0x1e15b0u: goto label_1e15b0;
         case 0x1e1160u: goto label_1e1160;
         case 0x1e1130u: goto label_1e1130;
@@ -76634,6 +76641,7 @@ label_1e1590:
     // 0x1e159c: 0x0  nop
     ctx->pc = 0x1e159cu;
     // NOP
+label_1e15a0:
     // 0x1e15a0: 0x3e00008  jr          $ra
     ctx->pc = 0x1E15A0u;
     {
@@ -77295,6 +77303,7 @@ void sub_001E17F0_0x1e17f0(uint8_t* rdram, R5900Context* ctx, PS2Runtime *runtim
 #endif
 
     switch (ctx->pc) {
+        case 0x1e1bc0u: goto label_1e1bc0;
         case 0x1e1f30u: goto label_1e1f30;
         case 0x1e1da0u: goto label_1e1da0;
         case 0x1e1c10u: goto label_1e1c10;
@@ -77996,19 +78005,6 @@ label_1e1a48:
     // 0x1e1a6c: 0x0  nop
     ctx->pc = 0x1e1a6cu;
     // NOP
-    // 0x1e1a70: 0x3e00008  jr          $ra
-    ctx->pc = 0x1E1A70u;
-    {
-        const uint32_t jumpTarget = GPR_U32(ctx, 31);
-        ctx->pc = jumpTarget;
-        #if defined(PS2X_STRICT_RETURN_DIAGNOSTICS) && PS2X_STRICT_RETURN_DIAGNOSTICS
-        (void)runtime->dispatchGuestBranch(rdram, ctx, jumpTarget, 0x1E1A70u, 0u, PS2Runtime::GuestBranchKind::Return, "JR $ra");
-        return;
-        #else
-        ctx->pc = jumpTarget;
-        return;
-        #endif
-    }
     ctx->pc = 0x1E1A78u;
     // 0x1e1a78: 0x0  nop
     ctx->pc = 0x1e1a78u;
@@ -78371,6 +78367,7 @@ label_1e1bb4:
     // 0x1e1bbc: 0x0  nop
     ctx->pc = 0x1e1bbcu;
     // NOP
+label_1e1bc0:
     // 0x1e1bc0: 0x3e00008  jr          $ra
     ctx->pc = 0x1E1BC0u;
     {
@@ -84107,6 +84104,7 @@ void sub_001E2F60_0x1e2f60(uint8_t* rdram, R5900Context* ctx, PS2Runtime *runtim
 #endif
 
     switch (ctx->pc) {
+        case 0x1e3050u: goto label_1e3050;
         case 0x1e3060u: goto label_1e3060;
         case 0x1e3070u: goto label_1e3070;
         case 0x1e3080u: goto label_1e3080;
@@ -84400,6 +84398,7 @@ label_1e3018:
     // 0x1e304c: 0x0  nop
     ctx->pc = 0x1e304cu;
     // NOP
+label_1e3050:
     // 0x1e3050: 0x3e00008  jr          $ra
     ctx->pc = 0x1E3050u;
     {

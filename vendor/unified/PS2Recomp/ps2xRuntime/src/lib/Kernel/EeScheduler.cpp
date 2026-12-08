@@ -3,6 +3,7 @@
 #include "ps2_log.h"
 #include "ps2_runtime_macros.h"
 #include "runtime/gs/gs_pcsx2_gs.h"
+#include "runtime/ps2_stall_diag.h"
 
 #include <algorithm>
 #include <cassert>
@@ -10,6 +11,7 @@
 #include <iostream>
 #include <limits>
 #include <stdexcept>
+#include <system_error>
 #include <vector>
 
 namespace
@@ -477,6 +479,11 @@ void EeScheduler::reset(uint8_t *rdram, const R5900Context &mainContext)
     }
     m_eventSequence = 0;
     m_invocationSequence = 0;
+    // Invocation stack tops are a per-run cache keyed by (thread, depth). They must not
+    // survive a reset: a stale cache makes the next run reuse prior invocation stack
+    // addresses while the runtime callback-stack top has been restored, so callbacks at
+    // non-cached depths run at different stack pointers and diverge guest RAM writes.
+    m_invocationStackTops.clear();
     m_vsyncTick = 0;
     m_vsyncFlagAddress = 0;
     m_vsyncTickAddress = 0;
@@ -504,6 +511,547 @@ void EeScheduler::reset(uint8_t *rdram, const R5900Context &mainContext)
                   std::chrono::steady_clock::now() + kVBlankPeriod,
                   EeEvent{EeEventType::VBlankStart, 0, 0});
     publishSnapshot();
+}
+
+// P2-a determinism save/restore (ggpo-rollback-design §5 / §12.1). Captures the
+// scheduler data state that the [r011:state-hash] instrumentation measures. The
+// std::function callbacks (thread wait completion / resume, invocation onComplete)
+// and the host-clock hostDeadline are NOT captured: deterministic event selection is
+// cycle-based, and D1 rebuilds the scheduler via reset() (callbacks reconstructed).
+// Must be called while the scheduler is idle (not running).
+void EeScheduler::saveState(EeSchedulerStateSnapshot &out) const
+{
+    out.eeCycle = m_eeCycle;
+    out.sliceEndCycle = m_sliceEndCycle;
+    out.nextEventCycle = m_nextDeadlineCycle.load(std::memory_order_acquire);
+    out.currentThreadId = m_currentThreadId;
+    out.vsyncTick = m_vsyncTick;
+    out.nextThreadId = m_nextThreadId;
+    out.nextInvocationThreadId = m_nextInvocationThreadId;
+    out.nextSemaphoreId = m_nextSemaphoreId;
+    out.nextEventFlagId = m_nextEventFlagId;
+    out.nextAlarmId = m_nextAlarmId;
+    out.nextIntcHandlerId = m_nextIntcHandlerId;
+    out.nextDmacHandlerId = m_nextDmacHandlerId;
+    out.intcHeadOrder = m_intcHeadOrder;
+    out.intcTailOrder = m_intcTailOrder;
+    out.dmacHeadOrder = m_dmacHeadOrder;
+    out.dmacTailOrder = m_dmacTailOrder;
+    out.enabledIntcMask = m_enabledIntcMask;
+    out.enabledDmacMask = m_enabledDmacMask;
+    out.eventSequence = m_eventSequence;
+    out.invocationSequence = m_invocationSequence;
+    out.vsyncFlagAddress = m_vsyncFlagAddress;
+    out.vsyncTickAddress = m_vsyncTickAddress;
+    out.gsVSyncCallback = m_gsVSyncCallback;
+    out.gsVSyncCallbackGp = m_gsVSyncCallbackGp;
+    out.gsVSyncCallbackSp = m_gsVSyncCallbackSp;
+
+    out.threads.clear();
+    out.threads.reserve(m_threads.size());
+    for (const auto &[id, item] : m_threads)
+    {
+        if (id < 0)
+        {
+            continue;
+        }
+        EeThreadStateSnapshot ts{};
+        ts.id = id;
+        ts.context = item.context;
+        ts.entry = item.entry;
+        ts.stack = item.stack;
+        ts.stackSize = item.stackSize;
+        ts.gp = item.gp;
+        ts.attr = item.attr;
+        ts.option = item.option;
+        ts.arg = item.arg;
+        ts.initialPriority = item.initialPriority;
+        ts.currentPriority = item.currentPriority;
+        ts.status = static_cast<uint8_t>(item.status);
+        ts.suspendCount = item.suspendCount;
+        ts.wakeupCount = item.wakeupCount;
+        ts.lastReadyCycle = item.lastReadyCycle;
+        ts.waitEnterCycle = item.waitEnterCycle;
+        ts.waitEnterVblank = item.waitEnterVblank;
+        ts.waitCount = item.waitCount;
+        ts.ownsStack = item.ownsStack;
+        ts.tlsBase = item.tlsBase;
+        ts.waitReason = static_cast<uint8_t>(item.wait.reason);
+        const auto &payload = item.wait.payload;
+        switch (payload.index())
+        {
+        case 1:
+        {
+            const auto &p = std::get<EeSemaphoreWait>(payload);
+            ts.waitSemaId = p.id;
+            break;
+        }
+        case 2:
+        {
+            const auto &p = std::get<EeEventFlagWait>(payload);
+            ts.waitEvflagId = p.id;
+            ts.waitEvflagBits = p.bits;
+            ts.waitEvflagMode = p.mode;
+            ts.waitEvflagResultAddress = p.resultAddress;
+            break;
+        }
+        case 3:
+        {
+            const auto &p = std::get<EeVSyncWait>(payload);
+            ts.waitVsyncAfterTick = p.afterTick;
+            ts.waitVsyncFixedResult = p.fixedResult;
+            break;
+        }
+        case 4:
+        {
+            const auto &p = std::get<EeExternalWait>(payload);
+            ts.waitExternalType = p.type;
+            ts.waitExternalToken = p.token;
+            break;
+        }
+        default:
+            break;
+        }
+        for (const auto &invocation : item.invocations)
+        {
+            EeInvocationStateSnapshot is{};
+            is.kind = static_cast<uint8_t>(invocation.kind);
+            is.sequence = invocation.sequence;
+            is.tag = invocation.tag;
+            is.context = invocation.context;
+            ts.invocations.push_back(is);
+        }
+        out.threads.push_back(std::move(ts));
+    }
+    std::sort(out.threads.begin(), out.threads.end(),
+              [](const auto &a, const auto &b)
+              { return a.id < b.id; });
+
+    out.semaphores.clear();
+    out.semaphores.reserve(m_semaphores.size());
+    for (const auto &[id, item] : m_semaphores)
+    {
+        EeSemaStateSnapshot ss{};
+        ss.id = id;
+        ss.count = item.count;
+        ss.maxCount = item.maxCount;
+        ss.initCount = item.initCount;
+        ss.attr = item.attr;
+        ss.option = item.option;
+        ss.waiters.assign(item.waiters.begin(), item.waiters.end());
+        ss.lastSignalCycle = item.lastSignalCycle;
+        ss.lastSignalVblank = item.lastSignalVblank;
+        ss.lastSignalerThreadId = item.lastSignalerThreadId;
+        ss.signalCount = item.signalCount;
+        out.semaphores.push_back(std::move(ss));
+    }
+    std::sort(out.semaphores.begin(), out.semaphores.end(),
+              [](const auto &a, const auto &b)
+              { return a.id < b.id; });
+
+    out.eventFlags.clear();
+    out.eventFlags.reserve(m_eventFlags.size());
+    for (const auto &[id, item] : m_eventFlags)
+    {
+        EeEvflagStateSnapshot es{};
+        es.id = id;
+        es.attr = item.attr;
+        es.option = item.option;
+        es.initBits = item.initBits;
+        es.bits = item.bits;
+        es.waiters.assign(item.waiters.begin(), item.waiters.end());
+        out.eventFlags.push_back(std::move(es));
+    }
+    std::sort(out.eventFlags.begin(), out.eventFlags.end(),
+              [](const auto &a, const auto &b)
+              { return a.id < b.id; });
+
+    out.alarms.clear();
+    out.alarms.reserve(m_alarms.size());
+    for (const auto &[id, item] : m_alarms)
+    {
+        EeAlarmStateSnapshot as{};
+        as.id = id;
+        as.ticks = item.ticks;
+        as.handler = item.handler;
+        as.argument = item.argument;
+        as.gp = item.gp;
+        as.sp = item.sp;
+        out.alarms.push_back(std::move(as));
+    }
+    std::sort(out.alarms.begin(), out.alarms.end(),
+              [](const auto &a, const auto &b)
+              { return a.id < b.id; });
+
+    auto saveIrq = [](const std::unordered_map<int, EeIrqHandler> &handlers)
+    {
+        std::vector<EeIrqStateSnapshot> result;
+        result.reserve(handlers.size());
+        for (const auto &[id, item] : handlers)
+        {
+            EeIrqStateSnapshot rs{};
+            rs.id = id;
+            rs.cause = item.cause;
+            rs.handler = item.handler;
+            rs.argument = item.argument;
+            rs.gp = item.gp;
+            rs.sp = item.sp;
+            rs.enabled = item.enabled;
+            rs.order = item.order;
+            result.push_back(std::move(rs));
+        }
+        std::sort(result.begin(), result.end(),
+                  [](const auto &a, const auto &b)
+                  { return a.id < b.id; });
+        return result;
+    };
+    out.intcHandlers = saveIrq(m_intcHandlers);
+    out.dmacHandlers = saveIrq(m_dmacHandlers);
+
+    out.readyQueues.assign(static_cast<size_t>(kPriorityCount), {});
+    for (int q = 0; q < kPriorityCount; ++q)
+    {
+        const auto &queue = m_readyQueues[static_cast<size_t>(q)];
+        out.readyQueues[static_cast<size_t>(q)].assign(queue.begin(), queue.end());
+    }
+
+    {
+        std::lock_guard lock(m_eventMutex);
+        out.deadlines.clear();
+        out.deadlines.reserve(m_deadlines.size());
+        for (const auto &item : m_deadlines)
+        {
+            EeDeadlineStateSnapshot ds{};
+            ds.deadlineCycle = item.deadlineCycle;
+            ds.eventType = static_cast<uint8_t>(item.event.type);
+            ds.eventId = item.event.id;
+            ds.eventValue = item.event.value;
+            ds.sequence = item.sequence;
+            out.deadlines.push_back(std::move(ds));
+        }
+        out.pendingInvocations.clear();
+        out.pendingInvocations.reserve(m_pendingInvocations.size());
+        for (const auto &item : m_pendingInvocations)
+        {
+            EeInvocationStateSnapshot is{};
+            is.kind = static_cast<uint8_t>(item.kind);
+            is.sequence = item.sequence;
+            is.tag = item.tag;
+            is.context = item.context;
+            out.pendingInvocations.push_back(std::move(is));
+        }
+    }
+}
+
+void EeScheduler::loadState(const EeSchedulerStateSnapshot &in)
+{
+    m_eeCycle = in.eeCycle;
+    m_sliceEndCycle = in.sliceEndCycle;
+    m_nextDeadlineCycle.store(in.nextEventCycle, std::memory_order_release);
+    m_currentThreadId = in.currentThreadId;
+    m_vsyncTick = in.vsyncTick;
+    m_nextThreadId = in.nextThreadId;
+    m_nextInvocationThreadId = in.nextInvocationThreadId;
+    m_nextSemaphoreId = in.nextSemaphoreId;
+    m_nextEventFlagId = in.nextEventFlagId;
+    m_nextAlarmId = in.nextAlarmId;
+    m_nextIntcHandlerId = in.nextIntcHandlerId;
+    m_nextDmacHandlerId = in.nextDmacHandlerId;
+    m_intcHeadOrder = in.intcHeadOrder;
+    m_intcTailOrder = in.intcTailOrder;
+    m_dmacHeadOrder = in.dmacHeadOrder;
+    m_dmacTailOrder = in.dmacTailOrder;
+    m_enabledIntcMask = in.enabledIntcMask;
+    m_enabledDmacMask = in.enabledDmacMask;
+    m_eventSequence = in.eventSequence;
+    m_invocationSequence = in.invocationSequence;
+    m_vsyncFlagAddress = in.vsyncFlagAddress;
+    m_vsyncTickAddress = in.vsyncTickAddress;
+    m_gsVSyncCallback = in.gsVSyncCallback;
+    m_gsVSyncCallbackGp = in.gsVSyncCallbackGp;
+    m_gsVSyncCallbackSp = in.gsVSyncCallbackSp;
+    m_rescheduleRequested = false;
+    m_timeSliceExpired = false;
+    m_insideInterrupt = false;
+    m_pendingEeTimerInterrupts = 0u;
+    m_iopPendingEeCycles = 0u;
+
+    m_threads.clear();
+    for (const auto &ts : in.threads)
+    {
+        GuestThread item{};
+        item.id = ts.id;
+        item.context = ts.context;
+        item.entry = ts.entry;
+        item.stack = ts.stack;
+        item.stackSize = ts.stackSize;
+        item.gp = ts.gp;
+        item.attr = ts.attr;
+        item.option = ts.option;
+        item.arg = ts.arg;
+        item.initialPriority = ts.initialPriority;
+        item.currentPriority = ts.currentPriority;
+        item.status = static_cast<EeThreadStatus>(ts.status);
+        item.suspendCount = ts.suspendCount;
+        item.wakeupCount = ts.wakeupCount;
+        item.lastReadyCycle = ts.lastReadyCycle;
+        item.waitEnterCycle = ts.waitEnterCycle;
+        item.waitEnterVblank = ts.waitEnterVblank;
+        item.waitCount = ts.waitCount;
+        item.ownsStack = ts.ownsStack;
+        item.tlsBase = ts.tlsBase;
+        item.wait.reason = static_cast<EeWaitReason>(ts.waitReason);
+        switch (ts.waitReason)
+        {
+        case static_cast<uint8_t>(EeWaitReason::Semaphore):
+            item.wait.payload = EeSemaphoreWait{ts.waitSemaId};
+            break;
+        case static_cast<uint8_t>(EeWaitReason::EventFlag):
+            item.wait.payload = EeEventFlagWait{static_cast<int>(ts.waitEvflagId),
+                                                ts.waitEvflagBits,
+                                                ts.waitEvflagMode,
+                                                ts.waitEvflagResultAddress};
+            break;
+        case static_cast<uint8_t>(EeWaitReason::VSync):
+            item.wait.payload = EeVSyncWait{ts.waitVsyncAfterTick, ts.waitVsyncFixedResult};
+            break;
+        case static_cast<uint8_t>(EeWaitReason::External):
+            item.wait.payload = EeExternalWait{ts.waitExternalType, ts.waitExternalToken};
+            break;
+        default:
+            item.wait.payload = std::monostate{};
+            break;
+        }
+        // item.wait.completion / item.resumeCompletion are not restored (std::function).
+        for (const auto &is : ts.invocations)
+        {
+            GuestInvocation invocation{};
+            invocation.kind = static_cast<GuestInvocationKind>(is.kind);
+            invocation.sequence = is.sequence;
+            invocation.tag = is.tag;
+            invocation.context = is.context;
+            // invocation.onComplete is not restored (std::function).
+            item.invocations.push_back(std::move(invocation));
+        }
+        m_threads.emplace(item.id, std::move(item));
+    }
+
+    m_semaphores.clear();
+    for (const auto &ss : in.semaphores)
+    {
+        EeSemaphore item{};
+        item.id = ss.id;
+        item.count = ss.count;
+        item.maxCount = ss.maxCount;
+        item.initCount = ss.initCount;
+        item.attr = ss.attr;
+        item.option = ss.option;
+        item.waiters.assign(ss.waiters.begin(), ss.waiters.end());
+        item.lastSignalCycle = ss.lastSignalCycle;
+        item.lastSignalVblank = ss.lastSignalVblank;
+        item.lastSignalerThreadId = ss.lastSignalerThreadId;
+        item.signalCount = ss.signalCount;
+        m_semaphores.emplace(item.id, std::move(item));
+    }
+
+    m_eventFlags.clear();
+    for (const auto &es : in.eventFlags)
+    {
+        EeEventFlag item{};
+        item.id = es.id;
+        item.attr = es.attr;
+        item.option = es.option;
+        item.initBits = es.initBits;
+        item.bits = es.bits;
+        item.waiters.assign(es.waiters.begin(), es.waiters.end());
+        m_eventFlags.emplace(item.id, std::move(item));
+    }
+
+    m_alarms.clear();
+    for (const auto &as : in.alarms)
+    {
+        EeAlarm item{};
+        item.id = as.id;
+        item.ticks = as.ticks;
+        item.handler = as.handler;
+        item.argument = as.argument;
+        item.gp = as.gp;
+        item.sp = as.sp;
+        m_alarms.emplace(item.id, std::move(item));
+    }
+
+    auto loadIrq = [](const std::vector<EeIrqStateSnapshot> &snapshots,
+                      std::unordered_map<int, EeIrqHandler> &target)
+    {
+        target.clear();
+        for (const auto &rs : snapshots)
+        {
+            EeIrqHandler item{};
+            item.id = rs.id;
+            item.cause = rs.cause;
+            item.handler = rs.handler;
+            item.argument = rs.argument;
+            item.gp = rs.gp;
+            item.sp = rs.sp;
+            item.enabled = rs.enabled;
+            item.order = rs.order;
+            target.emplace(item.id, std::move(item));
+        }
+    };
+    loadIrq(in.intcHandlers, m_intcHandlers);
+    loadIrq(in.dmacHandlers, m_dmacHandlers);
+
+    m_readyQueues = {};
+    for (size_t q = 0; q < in.readyQueues.size() && q < static_cast<size_t>(kPriorityCount); ++q)
+    {
+        m_readyQueues[q].assign(in.readyQueues[q].begin(), in.readyQueues[q].end());
+    }
+
+    {
+        std::lock_guard lock(m_eventMutex);
+        m_deadlines.clear();
+        m_pendingInvocations.clear();
+        m_events.clear();
+        // hostDeadline is not meaningfully restored: deterministic selection is
+        // cycle-based (deadlineCycle <= m_eeCycle). Anchor to now so a stale host
+        // deadline cannot make the non-deterministic host gate fire past events.
+        const auto now = std::chrono::steady_clock::now();
+        for (const auto &ds : in.deadlines)
+        {
+            ScheduledEvent item{};
+            item.deadlineCycle = ds.deadlineCycle;
+            item.hostDeadline = now;
+            item.event.type = static_cast<EeEventType>(ds.eventType);
+            item.event.id = ds.eventId;
+            item.event.value = ds.eventValue;
+            item.sequence = ds.sequence;
+            m_deadlines.push_back(item);
+        }
+        for (const auto &is : in.pendingInvocations)
+        {
+            GuestInvocation invocation{};
+            invocation.kind = static_cast<GuestInvocationKind>(is.kind);
+            invocation.sequence = is.sequence;
+            invocation.tag = is.tag;
+            invocation.context = is.context;
+            m_pendingInvocations.push_back(std::move(invocation));
+        }
+    }
+}
+
+// On-demand state hash mirroring the [r011:state-hash] ram/ctx/sched fields, for
+// D1/D4 in-process comparison. rng is left 0 here; PS2Runtime fills it from the
+// guest-visible RNG state. Must be called while the scheduler is idle.
+DeterminismFingerprint EeScheduler::computeStateHashFingerprint() const
+{
+    DeterminismFingerprint fp{};
+    fp.eeCycle = m_eeCycle;
+    fp.vsyncTick = m_vsyncTick;
+
+    if (m_rdram != nullptr)
+    {
+        uint64_t ramHash = 0xcbf29ce484222325ull;
+        for (uint32_t off = 0; off < PS2_RAM_SIZE; off += 0x10000u)
+        {
+            const size_t chunk = static_cast<size_t>(std::min<uint32_t>(0x10000u, PS2_RAM_SIZE - off));
+            ramHash = r011Fnv1a(m_rdram + off, chunk, ramHash);
+        }
+        fp.ramHash = ramHash;
+    }
+
+    const auto hashThreadIt = m_threads.find(m_currentThreadId);
+    const R5900Context &hashCtx = hashThreadIt != m_threads.end()
+                                     ? hashThreadIt->second.activeContext()
+                                     : m_runtime.cpu();
+    uint64_t ctxHash = 0xcbf29ce484222325ull;
+    const uint32_t hashPc = static_cast<uint32_t>(hashCtx.pc);
+    ctxHash = r011Fnv1a(&hashPc, sizeof(hashPc), ctxHash);
+    for (int reg = 0; reg < 32; ++reg)
+    {
+        const uint32_t word = getRegU32(&hashCtx, reg);
+        ctxHash = r011Fnv1a(&word, sizeof(word), ctxHash);
+    }
+    fp.ctxHash = ctxHash;
+
+    std::vector<uint64_t> scalars;
+    scalars.push_back(m_eeCycle);
+    scalars.push_back(m_sliceEndCycle);
+    scalars.push_back(m_nextDeadlineCycle.load(std::memory_order_acquire));
+    scalars.push_back(static_cast<uint64_t>(m_currentThreadId));
+    scalars.push_back(m_vsyncTick);
+    scalars.push_back(static_cast<uint64_t>(m_nextThreadId));
+    scalars.push_back(static_cast<uint64_t>(m_nextSemaphoreId));
+    scalars.push_back(static_cast<uint64_t>(m_nextEventFlagId));
+    scalars.push_back(static_cast<uint64_t>(m_nextAlarmId));
+    scalars.push_back(m_deadlines.size());
+    scalars.push_back(m_pendingInvocations.size());
+    scalars.push_back(m_semaphores.size());
+    scalars.push_back(m_eventFlags.size());
+    scalars.push_back(m_alarms.size());
+    for (int q = 0; q < kPriorityCount; ++q)
+    {
+        scalars.push_back(m_readyQueues[static_cast<size_t>(q)].size());
+    }
+    uint64_t schedHash = r011Fnv1a(scalars.data(), scalars.size() * sizeof(uint64_t), 0xcbf29ce484222325ull);
+
+    std::vector<int> threadIds;
+    threadIds.reserve(m_threads.size());
+    for (const auto &[id, item] : m_threads)
+    {
+        if (id >= 0)
+        {
+            threadIds.push_back(id);
+        }
+    }
+    std::sort(threadIds.begin(), threadIds.end());
+    for (int id : threadIds)
+    {
+        const GuestThread &item = m_threads.find(id)->second;
+        const R5900Context &context = item.activeContext();
+        const uint64_t tid = static_cast<uint64_t>(id);
+        const uint32_t pc32 = static_cast<uint32_t>(context.pc);
+        const uint32_t status = static_cast<uint32_t>(item.status);
+        const int priority = item.currentPriority;
+        const uint32_t waitReason = static_cast<uint32_t>(item.wait.reason);
+        schedHash = r011Fnv1a(&tid, sizeof(tid), schedHash);
+        schedHash = r011Fnv1a(&pc32, sizeof(pc32), schedHash);
+        schedHash = r011Fnv1a(&status, sizeof(status), schedHash);
+        schedHash = r011Fnv1a(&priority, sizeof(priority), schedHash);
+        schedHash = r011Fnv1a(&waitReason, sizeof(waitReason), schedHash);
+    }
+
+    std::vector<int> semaIds;
+    semaIds.reserve(m_semaphores.size());
+    for (const auto &[id, item] : m_semaphores)
+    {
+        semaIds.push_back(id);
+    }
+    std::sort(semaIds.begin(), semaIds.end());
+    for (int id : semaIds)
+    {
+        const EeSemaphore &item = m_semaphores.find(id)->second;
+        const uint64_t buf[3] = {static_cast<uint64_t>(id),
+                                 static_cast<uint64_t>(item.count),
+                                 item.waiters.size()};
+        schedHash = r011Fnv1a(buf, sizeof(buf), schedHash);
+    }
+
+    std::vector<int> evflagIds;
+    evflagIds.reserve(m_eventFlags.size());
+    for (const auto &[id, item] : m_eventFlags)
+    {
+        evflagIds.push_back(id);
+    }
+    std::sort(evflagIds.begin(), evflagIds.end());
+    for (int id : evflagIds)
+    {
+        const EeEventFlag &item = m_eventFlags.find(id)->second;
+        const uint64_t buf[2] = {static_cast<uint64_t>(id), item.bits};
+        schedHash = r011Fnv1a(buf, sizeof(buf), schedHash);
+    }
+
+    fp.schedHash = schedHash;
+    return fp;
 }
 
 void EeScheduler::run()
@@ -908,6 +1456,21 @@ void EeScheduler::run()
         {
             m_guestExecuting.store(false, std::memory_order_release);
             m_insideInterrupt = false;
+        }
+        catch (const std::system_error &e)
+        {
+            // Stall diagnosis (2026-12-08): log the std::system_error (e.g. the stochastic
+            // EDEADLK) with the VECH-captured throw-site stack, then rethrow unchanged.
+            m_guestExecuting.store(false, std::memory_order_release);
+            m_running.store(false, std::memory_order_release);
+            publishSnapshot();
+            std::cerr << "[ee-scheduler:system-error] code=" << e.code().value()
+                      << " category=" << e.code().category().name()
+                      << " what=" << e.what()
+                      << " thread=" << m_currentThreadId
+                      << " dbgPc=0x" << std::hex << context.pc << std::dec << std::endl;
+            ps2StallDiag::logLastThrowSite("ee-scheduler-dispatch");
+            throw;
         }
         catch (...)
         {
@@ -2714,6 +3277,12 @@ void EeScheduler::processEvent(const EeEvent &event)
     case EeEventType::VBlankStart:
         ++m_vsyncTick;
         m_runtime.memory().gs().vsyncTick.store(m_vsyncTick, std::memory_order_release);
+        // P2-a determinism test stop: end the run once the target vblank is reached.
+        // Disabled (0) in normal runs, so the host-loop target-vblank stop is unaffected.
+        if (m_targetVSyncTick != 0u && m_vsyncTick >= m_targetVSyncTick)
+        {
+            requestStop();
+        }
         if ((m_vsyncTick & 1u) != 0u)
         {
             m_runtime.memory().gs().csr.fetch_or(0x2000ull, std::memory_order_acq_rel);

@@ -298,6 +298,28 @@ int main(int argc, char *argv[])
             std::_Exit(0);
         }
 
+        // P2-a determinism test mode (D1 / D4). Gated; absent => normal single run().
+        // D1: 3 in-process runs from the same initial state (reset between), compare
+        //     final state-hash fingerprints. D4: 100 reset+re-run cycles vs reference.
+        if (const char *determinismTest = std::getenv("PS2X_DETERMINISM_TEST"))
+        {
+            const std::string kind = determinismTest;
+            uint32_t iterations = (kind == "D4") ? 100u : 3u;
+            uint64_t targetVblank = (kind == "D4") ? 100u : 600u;
+            if (const char *iterEnv = std::getenv("PS2X_DETERMINISM_ITERATIONS"))
+            {
+                iterations = static_cast<uint32_t>(std::strtoul(iterEnv, nullptr, 10));
+            }
+            if (const char *targetEnv = std::getenv("PS2X_DETERMINISM_TARGET_VBLANK"))
+            {
+                targetVblank = std::strtoull(targetEnv, nullptr, 10);
+            }
+            runtime.runDeterminismTest(kind, iterations, targetVblank);
+            std::cout.flush();
+            std::cerr.flush();
+            std::_Exit(0);
+        }
+
         runtime.run();
 
         if (r012BootProbeShouldStop("after-run"))

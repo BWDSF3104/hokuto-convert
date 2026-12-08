@@ -139314,6 +139314,10 @@ void sub_002594D0_0x2594d0(uint8_t* rdram, R5900Context* ctx, PS2Runtime *runtim
     PS_LOG_ENTRY("sub_002594D0_0x2594d0");
 #endif
 
+    switch (ctx->pc) {
+        case 0x259500u: goto label_259500;
+    }
+
     ctx->pc = 0x2594d0u;
 
     // 0x2594d0: 0x8c850020  lw          $a1, 0x20($a0)
@@ -139374,6 +139378,7 @@ void sub_002594D0_0x2594d0(uint8_t* rdram, R5900Context* ctx, PS2Runtime *runtim
     // 0x2594fc: 0x0  nop
     ctx->pc = 0x2594fcu;
     // NOP
+    label_259500:
     // 0x259500: 0x8051f84  j           func_147E10
     ctx->pc = 0x259500u;
     ctx->pc = 0x259504u;

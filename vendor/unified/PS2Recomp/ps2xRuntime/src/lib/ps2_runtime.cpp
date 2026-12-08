@@ -8,10 +8,12 @@
 #include "runtime/gs/gs_cpu_backend.h"
 #include "runtime/gs/gs_pcsx2_gs.h"
 #include "runtime/ee_scheduler.h"
+#include "runtime/ps2_stall_diag.h"
 #include "ThreadNaming.h"
 #include "Kernel/Stubs/Audio.h"
 #include "Kernel/Stubs/GS.h"
 #include "Kernel/Stubs/MPEG.h"
+#include "Kernel/Stubs/LibC.h"
 #include "ps2_host_backend.h"
 #include "ps2_iop_host.h"
 #include "ps2_audio_stream.h"
@@ -3998,6 +4000,11 @@ void PS2Runtime::run()
         }
     }
 
+    // Stall diagnosis (2026-12-08): first-chance VECH records the native stack of the
+    // most recent C++ throw per thread, so the catch sites below can log where an
+    // exception (e.g. the stochastic EDEADLK system_error) was thrown. Observation only.
+    ps2StallDiag::installThrowSiteVech();
+
     std::thread gameThread([&]()
                            {
         ThreadNaming::SetCurrentThreadName("GameThread");
@@ -4009,15 +4016,33 @@ void PS2Runtime::run()
             RUNTIME_LOG("Game thread returned. PC=0x" << std::hex << pc
                       << " RA=0x" << static_cast<uint32_t>(_mm_extract_epi32(m_cpuContext.r[31], 0)) << std::dec << std::endl);
         }
+        catch (const std::system_error &e)
+        {
+            std::cerr << "Error during program execution: " << e.what() << std::endl;
+            std::cerr << "[game-thread:system-error] code=" << e.code().value()
+                      << " category=" << e.code().category().name()
+                      << " vblank=" << (m_eeScheduler ? m_eeScheduler->currentVSyncTick() : 0ull)
+                      << " dbgPc=0x" << std::hex << m_debugPc.load(std::memory_order_relaxed)
+                      << std::dec << std::endl;
+            ps2StallDiag::logLastThrowSite("game-thread-system-error");
+        }
         catch (const std::exception &e)
         {
             std::cerr << "Error during program execution: " << e.what() << std::endl;
+            ps2StallDiag::logLastThrowSite("game-thread-exception");
         }
         catch (...)
         {
             std::cerr << "Error during program execution: unknown exception" << std::endl;
+            ps2StallDiag::logLastThrowSite("game-thread-unknown");
         }
         gameThreadFinished.store(true, std::memory_order_release); });
+
+#if defined(_WIN32) && !defined(PLATFORM_VITA)
+    void *const r013GameThreadHandle = static_cast<void *>(gameThread.native_handle());
+#else
+    void *const r013GameThreadHandle = nullptr;
+#endif
 
     const std::string r013DumpDir = []() -> std::string
     { const char *v = std::getenv("PS2X_R013_DUMP_DIR"); return (v && *v) ? std::string(v) : std::string("scratch/r013_stall_dump"); }();
@@ -4114,13 +4139,13 @@ void PS2Runtime::run()
 
     // R013 experimental device (2026-12-02 main-side port; mirrors review-side ps2_runtime.cpp 3295-3543).
     // PS2X_R013_STALL_DUMP=1: watch progress counters (DMA/GIF/GS-write/VIF-write) in the host loop;
-    //   if there is no progress for N consecutive samples (PS2X_R013_STALL_SAMPLES, default 20), dump state and requestStop().
+    //   if there is no progress for N consecutive samples (PS2X_R013_STALL_SAMPLES, default 800 — 2026-12-08 widening to cover ~10s transient CD reads), dump state and requestStop().
     //   Sample interval is PS2X_R013_STALL_SAMPLE_TICKS (host-loop iterations, default 120). vblank is recorded per sample.
     // PS2X_R013_TARGET_VBLANK=<n>: minimize observation logs; on reaching vblank <n>, dump state and exit normally.
     // PS2X_R013_DUMP_DIR=<dir>: dump output directory (default scratch/r013_stall_dump).
     const bool r013StallDump = std::getenv("PS2X_R013_STALL_DUMP") != nullptr;
     const uint32_t r013StallSamples = []() -> uint32_t
-    { const char *v = std::getenv("PS2X_R013_STALL_SAMPLES"); return (v && *v) ? static_cast<uint32_t>(std::strtoul(v, nullptr, 10)) : 20u; }();
+    { const char *v = std::getenv("PS2X_R013_STALL_SAMPLES"); return (v && *v) ? static_cast<uint32_t>(std::strtoul(v, nullptr, 10)) : 800u; }();
     const uint32_t r013SampleTicks = []() -> uint32_t
     { const char *v = std::getenv("PS2X_R013_STALL_SAMPLE_TICKS"); return (v && *v) ? static_cast<uint32_t>(std::strtoul(v, nullptr, 10)) : 120u; }();
     const uint64_t r013TargetVblank = []() -> uint64_t
@@ -4141,6 +4166,17 @@ void PS2Runtime::run()
         uint64_t vif = 0;
         uint32_t threads = 0;
         int runningThread = 0;
+        // Spin diagnosis (2026-12-08): executing = isExecutingGuest (true only while a recompiled
+        // function is running, EeScheduler dispatch); livePc = running thread's live activeContext pc
+        // (currentContext()), updated per guest instruction. m_debugPc is republished only at dispatch,
+        // so a stall with executing=1 and livePc cycling in a narrow range is a guest tight-spin;
+        // executing=0 with frozen livePc is a blocked/idle scheduler state.
+        bool executing = false;
+        uint32_t livePc = 0;
+        // Blocked vs spinning discriminator (2026-12-08): cumulative kernel+user CPU
+        // time of the game thread at sample time. A spinning guest loop burns CPU
+        // (rising), a natively blocked thread does not (flat).
+        uint64_t gameCpuMs = 0;
     };
     std::vector<R013TickRecord> r013Ring;
     r013Ring.reserve(64);
@@ -4154,6 +4190,39 @@ void PS2Runtime::run()
     uint32_t r013VblankFrozenSamples = 0;
     bool r013Dumped = false;
 
+    // Auto-op controller v1 (Option A closed loop, 2026-12-08). Scene-state
+    // detection reads the 0x30bfc1 stride-0x10 enum quad from guest RAM at the
+    // R013 vblank sample point; the trusted enum drives a minimal state machine
+    // (attract=observe only, charselect=START press cycle until battle,
+    // battle=observe only). The resulting mask is pushed into PSPadBackend via
+    // setAutoOpMask(); the pad backend prefers it over the scenario mask only
+    // while a trusted action is active. Gated by PS2X_AUTO_OP=1 (additive):
+    // when unset, nothing here runs and the existing pad path is unchanged.
+    const bool r013AutoOpEnabled = []() -> bool
+    {
+        const char *v = std::getenv("PS2X_AUTO_OP");
+        return v != nullptr && v[0] != '\0' && v[0] != '0';
+    }();
+    constexpr uint32_t kAutoOpEnumAddr = 0x30bfc1u;
+    constexpr uint32_t kAutoOpEnumStride = 0x10u;
+    constexpr uint8_t kAutoOpSceneAttract = 0u;
+    constexpr uint8_t kAutoOpSceneCharSelect = 1u;
+    constexpr uint8_t kAutoOpSceneBattle = 2u;
+    // START press window: hold 75 vblank, re-press every 300 vblank. Guest
+    // sio2 poll is ~30 vblank, so the 75-vblank hold stays well above the poll
+    // interval (same recipe shape as the observe_start_1 mash that reached
+    // battle).
+    constexpr uint64_t kAutoOpPressDurationVblank = 75u;
+    constexpr uint64_t kAutoOpPressIntervalVblank = 300u;
+    constexpr uint16_t kAutoOpMaskReleased = 0xFFFFu;      // active-low, all up
+    constexpr uint16_t kAutoOpMaskStartPressed = 0xFFF7u;  // START bit (0x0008) cleared
+    constexpr uint32_t kAutoOpLogMax = 1024u;
+    int autoOpPhase = 0;                   // 0=idle/attract, 1=charselect pressing, 2=battle observe
+    uint8_t autoOpLastEnum = 0xFFu;       // last trusted enum seen (0xFF = none yet)
+    uint64_t autoOpPressStartVblank = 0;  // vblank anchor of the current press cycle
+    uint32_t autoOpLogCount = 0;
+    bool autoOpNoRdramLogged = false;
+
     auto r013DumpState = [&](const char *reason)
     {
         if (r013Dumped)
@@ -4166,6 +4235,10 @@ void PS2Runtime::run()
         std::error_code ec;
         const std::filesystem::path dir(r013DumpDir);
         std::filesystem::create_directories(dir, ec);
+        // Stall diagnosis (2026-12-08): suspended-thread StackWalk64 for every process
+        // thread, written FIRST (before any phase that can hang, e.g. the live GS read
+        // in captureR013DumpFrame). Shows where each thread is blocked or spinning.
+        ps2StallDiag::captureAllThreadStacks(r013DumpDir.c_str());
 
         std::string r013FrameSource = "none";
         bool r013SnapshotAttempted = false;
@@ -4632,7 +4705,9 @@ void PS2Runtime::run()
                 out << "loop=" << rec.loopTick << " vblank=" << rec.vblank << " pc=0x" << std::hex << rec.pc
                     << " ra=0x" << rec.ra << " sp=0x" << rec.sp << " gp=0x" << rec.gp << std::dec
                     << " dma=" << rec.dma << " gif=" << rec.gif << " gsw=" << rec.gsw << " vif=" << rec.vif
-                    << " threads=" << rec.threads << " running=" << rec.runningThread << "\n";
+                    << " threads=" << rec.threads << " running=" << rec.runningThread
+                    << " executing=" << (rec.executing ? 1 : 0) << " livePc=0x" << std::hex << rec.livePc
+                    << " gameCpuMs=" << rec.gameCpuMs << std::dec << "\n";
             }
         }
         // Hardening (2026-12-08): frame capture runs here (last, before frame.png export) so
@@ -4685,11 +4760,124 @@ void PS2Runtime::run()
         {
             const uint64_t curVblank = m_eeScheduler ? m_eeScheduler->currentVSyncTick() : 0ull;
             m_padBackend.setCurrentVblank(curVblank);
+            if (r013AutoOpEnabled)
+            {
+                uint8_t *const autoOpRdram = m_memory.getRDRAM();
+                if (autoOpRdram == nullptr)
+                {
+                    if (!autoOpNoRdramLogged)
+                    {
+                        autoOpNoRdramLogged = true;
+                        RUNTIME_LOG("[auto-op] status=no-rdram vblank=" << curVblank << "\n");
+                    }
+                }
+                else
+                {
+                    // Scene enum quad (design v1 section 2.1): four stride-0x10
+                    // bytes at 0x30bfc1 must agree for the detection to be
+                    // trusted; a mismatch means "untrusted" (no state change,
+                    // no new action). rdram offset == guest address (RAM base 0).
+                    const uint8_t autoOpE0 = autoOpRdram[kAutoOpEnumAddr];
+                    const uint8_t autoOpE1 = autoOpRdram[kAutoOpEnumAddr + kAutoOpEnumStride];
+                    const uint8_t autoOpE2 = autoOpRdram[kAutoOpEnumAddr + 2u * kAutoOpEnumStride];
+                    const uint8_t autoOpE3 = autoOpRdram[kAutoOpEnumAddr + 3u * kAutoOpEnumStride];
+                    const bool autoOpTrusted = (autoOpE0 == autoOpE1) && (autoOpE1 == autoOpE2) && (autoOpE2 == autoOpE3);
+                    const uint8_t autoOpPrevEnum = autoOpLastEnum;
+                    const uint8_t autoOpEnum = autoOpTrusted ? autoOpE0 : 0xFFu;
+                    bool autoOpLogEvent = false;
+                    bool autoOpReverse = false;
+                    const char *autoOpAction = "none";
+
+                    if (!autoOpTrusted)
+                    {
+                        // Entries disagree (likely a scene-transition point):
+                        // keep the current phase. A pressing phase keeps its
+                        // cycling mask below so a transient mismatch cannot
+                        // stall the charselect -> battle transition.
+                        autoOpLogEvent = true;
+                        autoOpAction = "untrusted";
+                    }
+                    else if (autoOpEnum != autoOpPrevEnum)
+                    {
+                        autoOpLogEvent = true;
+                        autoOpReverse = (autoOpPrevEnum != 0xFFu) && (autoOpEnum < autoOpPrevEnum);
+                        if (autoOpReverse)
+                        {
+                            // Unexpected reverse transition: no input, observe only.
+                            autoOpAction = "reverse-no-input";
+                            autoOpPhase = 0;
+                            autoOpLastEnum = autoOpEnum;
+                        }
+                        else if (autoOpEnum == kAutoOpSceneCharSelect)
+                        {
+                            autoOpAction = "start-press";
+                            autoOpPhase = 1;
+                            autoOpPressStartVblank = curVblank;
+                            autoOpLastEnum = autoOpEnum;
+                        }
+                        else if (autoOpEnum == kAutoOpSceneBattle)
+                        {
+                            autoOpAction = "observe-battle";
+                            autoOpPhase = 2;
+                            autoOpLastEnum = autoOpEnum;
+                        }
+                        else if (autoOpEnum == kAutoOpSceneAttract)
+                        {
+                            autoOpAction = "observe-idle";
+                            autoOpPhase = 0;
+                            autoOpLastEnum = autoOpEnum;
+                        }
+                        else
+                        {
+                            // Trusted but unmapped enum value: no action, keep
+                            // the current phase (and mask) unchanged.
+                            autoOpAction = "unknown-enum";
+                        }
+                    }
+
+                    // Mask emission for the current phase: the pressing phase
+                    // cycles START (hold 75, period 300) anchored at the vblank
+                    // where charselect was first trusted; any other phase emits
+                    // nothing (inactive) so the scenario/HID path stays in charge.
+                    uint16_t autoOpMask = kAutoOpMaskReleased;
+                    bool autoOpActive = false;
+                    if (autoOpPhase == 1)
+                    {
+                        const uint64_t autoOpCycle = (curVblank - autoOpPressStartVblank) % kAutoOpPressIntervalVblank;
+                        autoOpMask = (autoOpCycle < kAutoOpPressDurationVblank) ? kAutoOpMaskStartPressed : kAutoOpMaskReleased;
+                        autoOpActive = true;
+                    }
+                    m_padBackend.setAutoOpMask(autoOpMask, autoOpActive);
+
+                    if (autoOpLogEvent && autoOpLogCount < kAutoOpLogMax)
+                    {
+                        ++autoOpLogCount;
+                        RUNTIME_LOG("[auto-op] status=sample vblank=" << curVblank
+                                                     << " enum=" << (autoOpTrusted ? static_cast<int>(autoOpEnum) : -1)
+                                                     << " prev_enum=" << (autoOpPrevEnum == 0xFFu ? -1 : static_cast<int>(autoOpPrevEnum))
+                                                     << " entries=" << static_cast<unsigned>(autoOpE0) << ","
+                                                     << static_cast<unsigned>(autoOpE1) << ","
+                                                     << static_cast<unsigned>(autoOpE2) << ","
+                                                     << static_cast<unsigned>(autoOpE3)
+                                                     << " trusted=" << (autoOpTrusted ? 1 : 0)
+                                                     << " reverse=" << (autoOpReverse ? 1 : 0)
+                                                     << " action=" << autoOpAction
+                                                     << " phase=" << autoOpPhase
+                                                     << " active=" << (autoOpActive ? 1 : 0)
+                                                     << " mask=0x" << std::hex << static_cast<unsigned>(autoOpMask) << std::dec
+                                                     << "\n");
+                    }
+                }
+            }
             const uint64_t curDma = m_memory.dmaStartCount();
             const uint64_t curGif = m_memory.gifCopyCount();
             const uint64_t curGs = m_memory.gsWriteCount();
             const uint64_t curVif = m_memory.vifWriteCount();
             const auto ringSnap = m_eeScheduler ? m_eeScheduler->snapshot() : EeKernelSnapshot{};
+            const bool r013Executing = m_eeScheduler ? m_eeScheduler->isExecutingGuest() : false;
+            const R5900Context *r013LiveCtx = m_eeScheduler ? m_eeScheduler->currentContext() : nullptr;
+            const uint32_t r013LivePc = r013LiveCtx ? r013LiveCtx->pc : 0u;
+            const uint64_t r013GameCpuMs = ps2StallDiag::threadCpuMs(r013GameThreadHandle);
             if (r013Ring.size() >= r013Ring.capacity())
             {
                 r013Ring.erase(r013Ring.begin());
@@ -4699,7 +4887,7 @@ void PS2Runtime::run()
                 m_debugPc.load(std::memory_order_relaxed), m_debugRa.load(std::memory_order_relaxed),
                 m_debugSp.load(std::memory_order_relaxed), m_debugGp.load(std::memory_order_relaxed),
                 curDma, curGif, curGs, curVif, static_cast<uint32_t>(ringSnap.threads.size()),
-                ringSnap.runningThreadId});
+                ringSnap.runningThreadId, r013Executing, r013LivePc, r013GameCpuMs});
             if (curVblank == 0ull)
             {
                 r013VblankFrozenSamples = 0u;
@@ -4948,4 +5136,485 @@ void PS2Runtime::run()
     CloseWindow();
 
     RUNTIME_LOG("[run] exiting loop");
+}
+
+// ---------------------------------------------------------------------------
+// P2-a determinism save/restore (ggpo-rollback-design §5 / §12.1, §12.3).
+// ---------------------------------------------------------------------------
+
+namespace
+{
+    // GSRegisters contains std::atomic<uint64_t> members (csr, vsyncTick), so it is
+    // not copy-assignable. Copy field-by-field; atomics go through load/store.
+    void copyGsRegisters(GSRegisters &dst, const GSRegisters &src)
+    {
+        dst.pmode = src.pmode;
+        dst.smode1 = src.smode1;
+        dst.smode2 = src.smode2;
+        dst.srfsh = src.srfsh;
+        dst.synch1 = src.synch1;
+        dst.synch2 = src.synch2;
+        dst.syncv = src.syncv;
+        dst.dispfb1 = src.dispfb1;
+        dst.display1 = src.display1;
+        dst.dispfb2 = src.dispfb2;
+        dst.extbuf = src.extbuf;
+        dst.extdata = src.extdata;
+        dst.extwrite = src.extwrite;
+        dst.bgcolor = src.bgcolor;
+        dst.csr.store(src.csr.load(std::memory_order_relaxed), std::memory_order_relaxed);
+        dst.vsyncTick.store(src.vsyncTick.load(std::memory_order_relaxed), std::memory_order_relaxed);
+        dst.imr = src.imr;
+        dst.busdir = src.busdir;
+        dst.siglblid = src.siglblid;
+    }
+
+    constexpr size_t kIopRamSize = 2u * 1024u * 1024u;
+}
+
+void PS2Runtime::saveState(GameState &out)
+{
+    PS2Memory &mem = m_memory;
+
+    out.rdram.assign(mem.getRDRAM(), mem.getRDRAM() + PS2_RAM_SIZE);
+    out.scratchpad.assign(mem.getScratchpad(), mem.getScratchpad() + PS2_SCRATCHPAD_SIZE);
+    out.iopRam.assign(mem.getIOPRAM(), mem.getIOPRAM() + kIopRamSize);
+    out.gsVram.assign(mem.getGSVRAM(), mem.getGSVRAM() + PS2_GS_VRAM_SIZE);
+
+    copyGsRegisters(out.gs, mem.gs());
+    out.vif0 = mem.vif0_regs;
+    out.vif1 = mem.vif1_regs;
+    for (int i = 0; i < 10; ++i)
+    {
+        out.dma[i] = mem.dma_regs[i];
+    }
+
+    for (int i = 0; i < 4; ++i)
+    {
+        const auto &t = mem.m_eeTimers[static_cast<size_t>(i)];
+        out.eeTimers[static_cast<size_t>(i)].count = t.count;
+        out.eeTimers[static_cast<size_t>(i)].mode = t.mode;
+        out.eeTimers[static_cast<size_t>(i)].compare = t.compare;
+        out.eeTimers[static_cast<size_t>(i)].hold = t.hold;
+        out.eeTimers[static_cast<size_t>(i)].clockRemainder = t.clockRemainder;
+    }
+
+    out.tlb.clear();
+    out.tlb.reserve(mem.m_tlbEntries.size());
+    for (const auto &entry : mem.m_tlbEntries)
+    {
+        TlbEntryStateSnapshot s{};
+        s.vpn = entry.vpn;
+        s.pfn = entry.pfn;
+        s.mask = entry.mask;
+        s.valid = entry.valid;
+        out.tlb.push_back(s);
+    }
+
+    out.ioRegisters = mem.m_ioRegisters;
+    if (mem.m_vu0Code != nullptr)
+    {
+        out.vu0Code.assign(mem.m_vu0Code, mem.m_vu0Code + PS2_VU0_CODE_SIZE);
+        out.vu0Data.assign(mem.m_vu0Data, mem.m_vu0Data + PS2_VU0_DATA_SIZE);
+        out.vu1Code.assign(mem.m_vu1Code, mem.m_vu1Code + PS2_VU1_CODE_SIZE);
+        out.vu1Data.assign(mem.m_vu1Data, mem.m_vu1Data + PS2_VU1_DATA_SIZE);
+    }
+    out.codeRegions.clear();
+    out.codeRegions.reserve(mem.m_codeRegions.size());
+    for (const auto &region : mem.m_codeRegions)
+    {
+        GameState::CodeRegionSnapshot s;
+        s.start = region.start;
+        s.end = region.end;
+        s.modified = region.modified;
+        out.codeRegions.push_back(std::move(s));
+    }
+
+    out.rng = ps2_stubs::getRandState();
+    out.cpu = m_cpuContext;
+
+    out.guestHeapBase = m_guestHeapBase;
+    out.guestHeapEnd = m_guestHeapEnd;
+    out.guestHeapLimit = m_guestHeapLimit;
+    out.guestHeapSuggestedBase = m_guestHeapSuggestedBase;
+    out.guestHeapConfigured = m_guestHeapConfigured;
+    out.asyncCallbackStackFloor = m_asyncCallbackStackFloor;
+    out.asyncCallbackStackTop = m_asyncCallbackStackTop;
+    out.guestHeapBlocks.clear();
+    out.guestHeapBlocks.reserve(m_guestHeapBlocks.size());
+    for (const auto &block : m_guestHeapBlocks)
+    {
+        GuestHeapBlockStateSnapshot s{};
+        s.addr = block.addr;
+        s.size = block.size;
+        s.free = block.free;
+        out.guestHeapBlocks.push_back(s);
+    }
+
+    if (m_eeScheduler)
+    {
+        m_eeScheduler->saveState(out.scheduler);
+    }
+}
+
+void PS2Runtime::loadState(const GameState &in)
+{
+    PS2Memory &mem = m_memory;
+
+    if (mem.getRDRAM() != nullptr && in.rdram.size() == PS2_RAM_SIZE)
+    {
+        std::memcpy(mem.getRDRAM(), in.rdram.data(), PS2_RAM_SIZE);
+    }
+    if (mem.getScratchpad() != nullptr && in.scratchpad.size() == PS2_SCRATCHPAD_SIZE)
+    {
+        std::memcpy(mem.getScratchpad(), in.scratchpad.data(), PS2_SCRATCHPAD_SIZE);
+    }
+    if (mem.getIOPRAM() != nullptr && in.iopRam.size() == kIopRamSize)
+    {
+        std::memcpy(mem.getIOPRAM(), in.iopRam.data(), kIopRamSize);
+    }
+    if (mem.getGSVRAM() != nullptr && in.gsVram.size() == PS2_GS_VRAM_SIZE)
+    {
+        std::memcpy(mem.getGSVRAM(), in.gsVram.data(), PS2_GS_VRAM_SIZE);
+    }
+
+    copyGsRegisters(mem.gs(), in.gs);
+    mem.vif0_regs = in.vif0;
+    mem.vif1_regs = in.vif1;
+    for (int i = 0; i < 10; ++i)
+    {
+        mem.dma_regs[i] = in.dma[i];
+    }
+
+    for (int i = 0; i < 4; ++i)
+    {
+        auto &t = mem.m_eeTimers[static_cast<size_t>(i)];
+        t.count = in.eeTimers[static_cast<size_t>(i)].count;
+        t.mode = in.eeTimers[static_cast<size_t>(i)].mode;
+        t.compare = in.eeTimers[static_cast<size_t>(i)].compare;
+        t.hold = in.eeTimers[static_cast<size_t>(i)].hold;
+        t.clockRemainder = in.eeTimers[static_cast<size_t>(i)].clockRemainder;
+    }
+
+    mem.m_tlbEntries.clear();
+    mem.m_tlbEntries.reserve(in.tlb.size());
+    for (const auto &s : in.tlb)
+    {
+        PS2Memory::TLBEntry entry{s.vpn, s.pfn, s.mask, s.valid};
+        mem.m_tlbEntries.push_back(entry);
+    }
+
+    mem.m_ioRegisters = in.ioRegisters;
+    if (mem.m_vu0Code != nullptr && in.vu0Code.size() == PS2_VU0_CODE_SIZE)
+    {
+        std::memcpy(mem.m_vu0Code, in.vu0Code.data(), PS2_VU0_CODE_SIZE);
+        std::memcpy(mem.m_vu0Data, in.vu0Data.data(), PS2_VU0_DATA_SIZE);
+        std::memcpy(mem.m_vu1Code, in.vu1Code.data(), PS2_VU1_CODE_SIZE);
+        std::memcpy(mem.m_vu1Data, in.vu1Data.data(), PS2_VU1_DATA_SIZE);
+    }
+    mem.m_codeRegions.clear();
+    mem.m_codeRegions.reserve(in.codeRegions.size());
+    for (const auto &s : in.codeRegions)
+    {
+        PS2Memory::CodeRegion region;
+        region.start = s.start;
+        region.end = s.end;
+        region.modified = s.modified;
+        mem.m_codeRegions.push_back(std::move(region));
+    }
+    // Reset transient transfer/completion state. These are empty at the initial state,
+    // so restoring the initial snapshot means clearing leftovers from a prior run.
+    // (Capturing mid-run transient state for GGPO rollback is a follow-up.)
+    mem.m_pendingGifTransfers.clear();
+    mem.m_pendingVif0Transfers.clear();
+    mem.m_pendingVif1Transfers.clear();
+    {
+        std::lock_guard<std::mutex> lock(mem.m_completedDmacMutex);
+        mem.m_completedDmacCauses.clear();
+    }
+    mem.m_path3Masked = false;
+    mem.m_path3MaskedFifo.clear();
+    mem.m_vif1PendingPath2ImageQwc = 0;
+    mem.m_vif1PendingPath2DirectHl = false;
+    mem.m_stalledDrainChannel = 0;
+
+    ps2_stubs::setRandState(in.rng);
+    m_cpuContext = in.cpu;
+
+    m_guestHeapBase = in.guestHeapBase;
+    m_guestHeapEnd = in.guestHeapEnd;
+    m_guestHeapLimit = in.guestHeapLimit;
+    m_guestHeapSuggestedBase = in.guestHeapSuggestedBase;
+    m_guestHeapConfigured = in.guestHeapConfigured;
+    m_asyncCallbackStackFloor = in.asyncCallbackStackFloor;
+    m_asyncCallbackStackTop = in.asyncCallbackStackTop;
+    m_guestHeapBlocks.clear();
+    m_guestHeapBlocks.reserve(in.guestHeapBlocks.size());
+    for (const auto &s : in.guestHeapBlocks)
+    {
+        GuestHeapBlock block{s.addr, s.size, s.free};
+        m_guestHeapBlocks.push_back(block);
+    }
+
+    if (m_eeScheduler)
+    {
+        m_eeScheduler->loadState(in.scheduler);
+    }
+}
+
+void PS2Runtime::captureInitialState()
+{
+    saveState(m_initialState);
+    m_initialStateCaptured = true;
+}
+
+void PS2Runtime::determinismReset()
+{
+    if (!m_initialStateCaptured)
+    {
+        std::cerr << "[determinism] reset requested but no initial state captured\n";
+        return;
+    }
+    // Restore memory / registers / RNG / CPU / heap from the initial snapshot.
+    loadState(m_initialState);
+    // Reset subsystems whose internal state is not part of the snapshot (IOP modules,
+    // VU interpreters, stub state). The EE scheduler is rebuilt by the caller via
+    // EeScheduler::reset() (D1/D4 test loop) so its std::function callbacks are recreated.
+    resetIop();
+    // RPC state is host-global and guest-visible (SifBindRpc assigns g_rpc_next_id into
+    // the guest client structs); restart it so every iteration binds IDs from 1 again.
+    ps2_syscalls::resetRpcState();
+    m_vu0.reset();
+    m_vu1.reset();
+    ps2_stubs::resetSifState();
+    ps2_stubs::resetAudioStubState();
+    ps2_stubs::resetMpegStubState();
+    m_stopRequested.store(false, std::memory_order_relaxed);
+}
+
+void PS2Runtime::runDeterminismTest(const std::string &kind, uint32_t iterations, uint64_t targetVblank)
+{
+    // Simulation-only boot (mirrors PS2Runtime::run() initialization without the
+    // GS presentation / host loop). The EE scheduler is driven directly here.
+    m_stopRequested.store(false, std::memory_order_relaxed);
+    ps2_stubs::resetSifState();
+    resetIop();
+    ps2_stubs::resetAudioStubState();
+    ps2_stubs::resetMpegStubState();
+    initializeEeKernelState(m_memory.getRDRAM());
+    m_cpuContext.r[4] = _mm_setzero_si128();
+    m_cpuContext.r[5] = _mm_setzero_si128();
+    m_cpuContext.r[29] = _mm_set_epi64x(0, static_cast<int64_t>(PS2_RAM_SIZE - 0x10u));
+    m_debugPc.store(m_cpuContext.pc, std::memory_order_relaxed);
+
+    captureInitialState();
+    std::cerr << "[determinism:" << kind << "] boot done target_vblank=" << targetVblank
+              << " iterations=" << iterations << std::endl;
+
+    DeterminismFingerprint reference{};
+    bool haveReference = false;
+    uint32_t driftCount = 0;
+    // Diagnostic (PS2X_DETERMINISM_RAM_DIFF): compare each iteration's RAM against the
+    // first iteration's post-run RAM to localize reset drift (first differing offset,
+    // differing-byte count, and a per-1MB differing-chunk summary). The host-state
+    // probe prints subsystem state that is NOT part of the save/restore snapshot, at
+    // boot and after every iteration, to identify which host-side value accumulates
+    // across determinismReset() iterations (the +5-per-iteration guest BSR drift).
+    const bool ramDiffDiag = std::getenv("PS2X_DETERMINISM_RAM_DIFF") != nullptr;
+    auto dumpHostState = [&](const char *phase, uint32_t iter)
+    {
+        if (!ramDiffDiag)
+        {
+            return;
+        }
+        PS2Memory &mem = m_memory;
+        const Ps2Ipu &ipu = mem.ipu();
+        const PSPadBackend::DiagState pad = padBackend().diagState();
+        std::cerr << "[determinism:" << kind << "] iter=" << iter << " host-state " << phase << ":"
+                  << " seenGifCopy=" << (mem.hasSeenGifCopy() ? 1 : 0)
+                  << " dmaStart=" << mem.dmaStartCount()
+                  << " gifCopy=" << mem.gifCopyCount()
+                  << " gsWrite=" << mem.gsWriteCount()
+                  << " vifWrite=" << mem.vifWriteCount()
+                  << " vu0Gen=" << mem.getVU0CodeGeneration()
+                  << " vu1Gen=" << mem.getVU1CodeGeneration()
+                  << " toIpuTag=" << (mem.m_toIpuLastTag ? 1 : 0)
+                  << " | ipu: busy=" << (ipu.busy() ? 1 : 0)
+                  << " outBytes=" << ipu.outputBytes()
+                  << " cmd=0x" << std::hex << ipu.readRegister(Ps2Ipu::kRegCmd)
+                  << " ctrl=0x" << ipu.readRegister(Ps2Ipu::kRegCtrl)
+                  << " bp=0x" << ipu.readRegister(Ps2Ipu::kRegBp)
+                  << " top=0x" << ipu.readRegister(Ps2Ipu::kRegTop) << std::dec
+                  << " | pad: readCount=" << pad.readCount
+                  << " lastBtns=0x" << std::hex << pad.lastBtns << std::dec
+                  << " hidEnabled=" << (pad.hidEnabled ? 1 : 0)
+                  << " hidBackend=" << (pad.hidBackendAlive ? 1 : 0)
+                  << " | cb: gifPacket=" << (mem.m_gifPacketCallback ? 1 : 0)
+                  << " gifArbiter=0x" << std::hex
+                  << reinterpret_cast<uintptr_t>(mem.m_gifArbiter)
+                  << " vu1Mscal=" << (mem.m_vu1MscalCallback ? 1 : 0)
+                  << " vu1Mscnt=" << (mem.m_vu1MscntCallback ? 1 : 0)
+                  << std::dec << std::endl;
+    };
+    dumpHostState("boot", 0);
+    std::vector<uint8_t> referenceRam;
+    for (uint32_t i = 0; i < iterations; ++i)
+    {
+        if (i > 0)
+        {
+            determinismReset();
+        }
+        if (ramDiffDiag)
+        {
+            std::cerr << "[determinism:" << kind << "] iter=" << (i + 1)
+                      << " pre-run: callbackTop=0x" << std::hex << m_asyncCallbackStackTop
+                      << " heapEnd=0x" << m_guestHeapEnd << " heapBlocks=" << std::dec
+                      << m_guestHeapBlocks.size();
+            if (m_memory.getRDRAM() != nullptr)
+            {
+                static const uint32_t kProbeAddrs[] = {0x360184u, 0x3601d4u, 0x3601fcu,
+                                                      0x360224u, 0x3873c4u, 0x1f10200u};
+                std::cerr << " probe:";
+                for (uint32_t a : kProbeAddrs)
+                {
+                    uint32_t v = 0u;
+                    std::memcpy(&v, m_memory.getRDRAM() + a, sizeof(v));
+                    std::cerr << " [0x" << std::hex << a << "]=0x" << v;
+                }
+            }
+            std::cerr << std::dec << std::endl;
+        }
+        m_eeScheduler->reset(m_memory.getRDRAM(), m_cpuContext);
+        m_eeScheduler->setTargetVSyncTick(targetVblank);
+        m_eeScheduler->run();
+        m_eeScheduler->setTargetVSyncTick(0);
+        if (ramDiffDiag)
+        {
+            std::cerr << "[determinism:" << kind << "] iter=" << (i + 1)
+                      << " post-run: callbackTop=0x" << std::hex << m_asyncCallbackStackTop
+                      << " heapEnd=0x" << m_guestHeapEnd << " heapBlocks=" << std::dec
+                      << m_guestHeapBlocks.size();
+            if (m_memory.getRDRAM() != nullptr)
+            {
+                static const uint32_t kProbeAddrs2[] = {0x360184u, 0x3601d4u, 0x3601fcu,
+                                                        0x360224u, 0x3873c4u, 0x1f10200u};
+                std::cerr << " probe:";
+                for (uint32_t a : kProbeAddrs2)
+                {
+                    uint32_t v = 0u;
+                    std::memcpy(&v, m_memory.getRDRAM() + a, sizeof(v));
+                    std::cerr << " [0x" << std::hex << a << "]=0x" << v;
+                }
+            }
+            std::cerr << std::dec << std::endl;
+            dumpHostState("post-run", i + 1);
+        }
+
+        DeterminismFingerprint fp = m_eeScheduler->computeStateHashFingerprint();
+        fp.rng = ps2_stubs::getRandState();
+
+        const bool matches = haveReference &&
+                             fp.ramHash == reference.ramHash &&
+                             fp.ctxHash == reference.ctxHash &&
+                             fp.schedHash == reference.schedHash &&
+                             fp.rng == reference.rng &&
+                             fp.eeCycle == reference.eeCycle &&
+                             fp.vsyncTick == reference.vsyncTick;
+        if (!haveReference)
+        {
+            reference = fp;
+            haveReference = true;
+        }
+        else if (!matches)
+        {
+            ++driftCount;
+        }
+
+        std::cerr << "[determinism:" << kind << "] iter=" << (i + 1)
+                  << " vblank=" << fp.vsyncTick
+                  << " eeCycle=" << fp.eeCycle
+                  << " ram=0x" << std::hex << fp.ramHash
+                  << " ctx=0x" << fp.ctxHash
+                  << " sched=0x" << fp.schedHash
+                  << " rng=0x" << fp.rng
+                  << " match=" << (haveReference ? (matches ? 1 : 0) : -1) << std::dec << std::endl;
+
+        if (ramDiffDiag && m_memory.getRDRAM() != nullptr)
+        {
+            const uint8_t *cur = m_memory.getRDRAM();
+            if (referenceRam.empty())
+            {
+                referenceRam.assign(cur, cur + PS2_RAM_SIZE);
+                std::cerr << "[determinism:" << kind << "] iter=" << (i + 1)
+                          << " ram-diff: reference RAM saved" << std::endl;
+            }
+            else
+            {
+                std::vector<uint32_t> diffs;
+                for (uint32_t off = 0; off < PS2_RAM_SIZE; ++off)
+                {
+                    if (cur[off] != referenceRam[static_cast<size_t>(off)])
+                    {
+                        diffs.push_back(off);
+                    }
+                }
+                std::cerr << "[determinism:" << kind << "] iter=" << (i + 1)
+                          << " ram-diff: diffBytes=" << std::dec << diffs.size();
+                if (!diffs.empty())
+                {
+                    std::cerr << " firstDiff=0x" << std::hex << diffs.front();
+                }
+                std::cerr << std::dec << std::endl;
+                for (uint32_t off : diffs)
+                {
+                    std::cerr << "[determinism:" << kind << "]   diff @0x" << std::hex << off
+                              << " cur=0x" << static_cast<uint32_t>(cur[off])
+                              << " ref=0x" << static_cast<uint32_t>(referenceRam[static_cast<size_t>(off)])
+                              << std::dec << std::endl;
+                }
+                auto dumpWindow = [&](uint32_t center)
+                {
+                    const uint32_t start = (center >= 16u) ? (center - 16u) : 0u;
+                    uint32_t end = center + 16u;
+                    if (end > PS2_RAM_SIZE)
+                    {
+                        end = PS2_RAM_SIZE;
+                    }
+                    std::cerr << "[determinism:" << kind << "]   window @0x" << std::hex << start
+                              << " cur:";
+                    for (uint32_t o = start; o < end; ++o)
+                    {
+                        std::cerr << " " << static_cast<uint32_t>(cur[o]);
+                    }
+                    std::cerr << std::dec << std::endl;
+                    std::cerr << "[determinism:" << kind << "]   window @0x" << std::hex << start
+                              << " ref:";
+                    for (uint32_t o = start; o < end; ++o)
+                    {
+                        std::cerr << " " << static_cast<uint32_t>(referenceRam[static_cast<size_t>(o)]);
+                    }
+                    std::cerr << std::dec << std::endl;
+                };
+                if (!diffs.empty())
+                {
+                    dumpWindow(diffs.front());
+                }
+                for (uint32_t off : diffs)
+                {
+                    if (off >= m_asyncCallbackStackFloor)
+                    {
+                        dumpWindow(off);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    std::cerr << "[determinism:" << kind << "] verdict=" << (driftCount == 0 ? "PASS" : "FAIL")
+              << " iterations=" << iterations
+              << " target_vblank=" << targetVblank
+              << " drift=" << driftCount << std::endl;
+    std::cout.flush();
+    std::cerr.flush();
 }

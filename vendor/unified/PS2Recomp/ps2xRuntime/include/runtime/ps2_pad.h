@@ -1,6 +1,7 @@
 #ifndef PS2_PAD_H
 #define PS2_PAD_H
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -29,6 +30,25 @@ public:
     bool readState(int port, int slot, uint8_t *data, size_t size);
     void setCurrentVblank(uint64_t vblank);
 
+    // Determinism diagnostics (2026-12-09): snapshot of backend state that is
+    // not part of any save/restore path, for the D1 host-state probe.
+    struct DiagState
+    {
+        uint32_t readCount = 0;
+        uint16_t lastBtns = 0xFFFFu;
+        bool hidEnabled = false;
+        bool hidBackendAlive = false;
+    };
+    DiagState diagState() const;
+
+    // Auto-op (closed-loop) mask injection, v1 (2026-12-08). The host loop
+    // writes the mask at the R013 vblank sample point while readState runs on
+    // the IOP/guest thread, so the pair is exchanged through atomics (release
+    // store / acquire load). When active, the auto-op mask takes priority over
+    // the scenario mask; when inactive (attract/battle observation or untrusted
+    // detection), the existing scenario/HID/keyboard path is used unchanged.
+    void setAutoOpMask(uint16_t mask, bool active);
+
 private:
     bool parseScenario();
     void updateScenario();
@@ -42,6 +62,14 @@ private:
     uint32_t m_readLogCount = 0;
     uint32_t m_scenarioLogCount = 0;
     uint32_t m_hidIdentityLogCount = 0;
+
+    // Auto-op state is written by the host loop and read by readState on the
+    // IOP/guest thread; the mask/active pair uses atomics, the two counters
+    // below are readState-private (single IOP thread) like m_readLogCount.
+    std::atomic<uint16_t> m_autoOpMask{0xFFFFu};
+    std::atomic<bool> m_autoOpActive{false};
+    uint16_t m_autoOpLastLoggedMask = 0xFFFFu;
+    uint32_t m_autoOpLogCount = 0;
 
     bool m_hidEnabled = false;
     bool m_scenarioEnabled = false;

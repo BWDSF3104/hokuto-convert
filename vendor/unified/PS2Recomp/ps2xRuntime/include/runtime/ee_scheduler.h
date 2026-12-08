@@ -401,6 +401,20 @@ public:
 
     [[nodiscard]] EeKernelSnapshot snapshot() const;
     void publishSnapshot();
+
+    // P2-a determinism save/restore of the scheduler data state (no std::function
+    // callbacks). Used by PS2Runtime::saveState/loadState and determinismReset.
+    void saveState(EeSchedulerStateSnapshot &out) const;
+    void loadState(const EeSchedulerStateSnapshot &in);
+
+    // P2-a determinism test support: stop the scheduler once vsyncTick reaches the target.
+    // 0 (default) disables it, so normal runs (host-loop target-vblank stop) are unaffected.
+    void setTargetVSyncTick(uint64_t tick) noexcept { m_targetVSyncTick = tick; }
+    uint64_t targetVSyncTick() const noexcept { return m_targetVSyncTick; }
+
+    // On-demand state hash (ram/ctx/sched) matching the [r011:state-hash] fields, for
+    // D1/D4 in-process comparison without parsing logs.
+    DeterminismFingerprint computeStateHashFingerprint() const;
     [[nodiscard]] std::string readyQueueSummary() const;
     // Stage 3(a) scheduler counters dump ([sched-counters] lines on stderr).
     void dumpSchedulerCounters() const noexcept;
@@ -536,6 +550,7 @@ private:
     uint64_t m_eventSequence = 0;
     uint64_t m_invocationSequence = 0;
     uint64_t m_vsyncTick = 0;
+    uint64_t m_targetVSyncTick = 0; // P2-a determinism test: stop at this vblank (0 = off).
     uint32_t m_vsyncFlagAddress = 0;
     uint32_t m_vsyncTickAddress = 0;
     uint32_t m_gsVSyncCallback = 0;

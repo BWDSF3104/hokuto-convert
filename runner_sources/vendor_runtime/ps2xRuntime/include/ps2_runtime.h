@@ -246,6 +246,44 @@ inline void ps2TraceGuestWrite(uint8_t *rdram,
                                const char *op,
                                const R5900Context *ctx)
 {
+    // Stack-range write watch (saved-ra / low stack). Observation-only (the actual write
+    // is performed by the caller); opt-in via PS2X_WATCH_STACK_DIAG (default off) so the
+    // default main-side runner emits no [watch:write-stack-range] lines.
+    static const bool watchStackDiagEnabled = std::getenv("PS2X_WATCH_STACK_DIAG") != nullptr;
+    if (!watchStackDiagEnabled)
+    {
+        // Slot-write watch (P2-a drift investigation, 2026-12-09): log guest writes to the
+        // drifting addresses observed in D1 (5 BSS slots + 1 heap dword) with the writing
+        // PC/RA/value, to identify the guest code path and its host-derived input. Opt-in
+        // via PS2X_DETERMINISM_RAM_DIFF (same diagnostic family). Observation-only: the
+        // actual write is performed by the caller.
+        static const bool slotWatchEnabled = std::getenv("PS2X_DETERMINISM_RAM_DIFF") != nullptr;
+        if (slotWatchEnabled)
+        {
+            static constexpr uint32_t kWatchSlots[] = {0x360184u, 0x3601d4u, 0x3601fcu,
+                                                       0x360224u, 0x3873c4u, 0x1f10200u};
+            static uint32_t s_slotWatchLogCount = 0u;
+            for (uint32_t w : kWatchSlots)
+            {
+                if (w >= guestAddr && w < guestAddr + size)
+                {
+                    if (s_slotWatchLogCount < 512u)
+                    {
+                        std::cerr << "[watch:slot-write] addr=0x" << std::hex << w
+                                  << " writeAddr=0x" << guestAddr << " size=" << std::dec << size
+                                  << " op=" << op << " valueLo=0x" << std::hex << valueLo
+                                  << " pc=0x" << (ctx ? ctx->pc : 0u)
+                                  << " ra=0x" << (ctx ? static_cast<uint32_t>(_mm_extract_epi32(ctx->r[31], 0)) : 0u)
+                                  << " sp=0x" << (ctx ? static_cast<uint32_t>(_mm_extract_epi32(ctx->r[29], 0)) : 0u)
+                                  << std::dec << std::endl;
+                        ++s_slotWatchLogCount;
+                    }
+                    break;
+                }
+            }
+        }
+        return;
+    }
     (void)rdram;
     (void)valueHi;
     static constexpr uint32_t kWatchStackLow = 0x01FEFC80u;
@@ -291,12 +329,275 @@ inline void ps2TraceGuestRangeWrite(uint8_t *rdram,
                                     const R5900Context *ctx)
 {
     (void)rdram;
-    (void)guestAddr;
-    (void)size;
-    (void)op;
-    (void)ctx;
-    // TODO we dont need this anymore so on next release it will be deleted
+    // Slot-range watch (P2-a drift investigation, 2026-12-09): host-side range writes
+    // (libc copy stubs / syscalls / IOP host / SIF / GS image paths) bypass
+    // ps2TraceGuestWrite, so log the ones overlapping the drifting D1 addresses to
+    // identify which path writes the guest-visible values. Observation-only; opt-in
+    // via PS2X_DETERMINISM_RAM_DIFF (same diagnostic family).
+    static const bool slotRangeWatchEnabled = std::getenv("PS2X_DETERMINISM_RAM_DIFF") != nullptr;
+    if (!slotRangeWatchEnabled)
+        return;
+    static constexpr uint32_t kRangeWatchSlots[] = {0x360184u, 0x3601d4u, 0x3601fcu,
+                                                    0x360224u, 0x3873c4u, 0x1f10200u};
+    static uint32_t s_slotRangeWatchLogCount = 0u;
+    for (uint32_t w : kRangeWatchSlots)
+    {
+        if (w >= guestAddr && w < guestAddr + size)
+        {
+            if (s_slotRangeWatchLogCount < 512u)
+            {
+                std::cerr << "[watch:slot-range-write] addr=0x" << std::hex << w
+                          << " range=0x" << guestAddr << "+0x" << std::dec << size
+                          << " op=" << op
+                          << " pc=0x" << std::hex << (ctx ? ctx->pc : 0u)
+                          << " ra=0x" << (ctx ? static_cast<uint32_t>(_mm_extract_epi32(ctx->r[31], 0)) : 0u)
+                          << std::dec << std::endl;
+                ++s_slotRangeWatchLogCount;
+            }
+            break;
+        }
+    }
 }
+
+// ---------------------------------------------------------------------------
+// Save/restore snapshot types (ggpo-rollback-design §5 / §12.1, P2-a).
+//
+// These are POD, serializable snapshots of the deterministic guest state that the
+// [r011:state-hash] instrumentation measures (ram / ctx / sched / heapEnd + parts)
+// plus the guest-visible RNG state. std::function callbacks (thread completion /
+// resume, invocation onComplete) are deliberately NOT captured: restoring a mid-run
+// scheduler loses them. D1 (determinismReset) rebuilds the scheduler via
+// EeScheduler::reset(), so callbacks are reconstructed there; D4 verifies
+// captured-state losslessness without re-running. Full callback serialization is a
+// follow-up required for GGPO rollback re-execution from a mid-run state.
+// ---------------------------------------------------------------------------
+
+struct EeInvocationStateSnapshot
+{
+    uint8_t kind = 0; // GuestInvocationKind as uint8
+    uint64_t sequence = 0;
+    uint64_t tag = 0;
+    R5900Context context{};
+};
+
+struct EeThreadStateSnapshot
+{
+    int id = 0;
+    R5900Context context{};
+    uint32_t entry = 0;
+    uint32_t stack = 0;
+    uint32_t stackSize = 0;
+    uint32_t gp = 0;
+    uint32_t attr = 0;
+    uint32_t option = 0;
+    uint32_t arg = 0;
+    int initialPriority = 0;
+    int currentPriority = 0;
+    uint8_t status = 0; // EeThreadStatus as uint8
+    int suspendCount = 0;
+    uint32_t wakeupCount = 0;
+    uint64_t lastReadyCycle = 0;
+    uint64_t waitEnterCycle = 0;
+    uint64_t waitEnterVblank = 0;
+    uint32_t waitCount = 0;
+    bool ownsStack = false;
+    uint32_t tlsBase = 0;
+    uint8_t waitReason = 0; // EeWaitReason as uint8
+    // Wait payload (flattened; the std::variant completion callback is not captured).
+    int waitSemaId = 0;
+    uint32_t waitEvflagId = 0;
+    uint32_t waitEvflagBits = 0;
+    uint32_t waitEvflagMode = 0;
+    uint32_t waitEvflagResultAddress = 0;
+    uint64_t waitVsyncAfterTick = 0;
+    int waitVsyncFixedResult = -1;
+    uint32_t waitExternalType = 0;
+    uint64_t waitExternalToken = 0;
+    std::vector<EeInvocationStateSnapshot> invocations;
+};
+
+struct EeSemaStateSnapshot
+{
+    int id = 0;
+    int count = 0;
+    int maxCount = 0;
+    int initCount = 0;
+    uint32_t attr = 0;
+    uint32_t option = 0;
+    std::vector<int> waiters;
+    uint64_t lastSignalCycle = 0;
+    uint64_t lastSignalVblank = 0;
+    int32_t lastSignalerThreadId = -1;
+    uint32_t signalCount = 0;
+};
+
+struct EeEvflagStateSnapshot
+{
+    int id = 0;
+    uint32_t attr = 0;
+    uint32_t option = 0;
+    uint32_t initBits = 0;
+    uint32_t bits = 0;
+    std::vector<int> waiters;
+};
+
+struct EeAlarmStateSnapshot
+{
+    int id = 0;
+    uint16_t ticks = 0;
+    uint32_t handler = 0;
+    uint32_t argument = 0;
+    uint32_t gp = 0;
+    uint32_t sp = 0;
+};
+
+struct EeIrqStateSnapshot
+{
+    int id = 0;
+    uint32_t cause = 0;
+    uint32_t handler = 0;
+    uint32_t argument = 0;
+    uint32_t gp = 0;
+    uint32_t sp = 0;
+    bool enabled = true;
+    int order = 0;
+};
+
+struct EeDeadlineStateSnapshot
+{
+    uint64_t deadlineCycle = 0;
+    uint8_t eventType = 0;
+    uint32_t eventId = 0;
+    uint64_t eventValue = 0;
+    uint64_t sequence = 0;
+};
+
+struct EeSchedulerStateSnapshot
+{
+    uint64_t eeCycle = 0;
+    uint64_t sliceEndCycle = 0;
+    uint64_t nextEventCycle = 0;
+    int currentThreadId = 0;
+    uint64_t vsyncTick = 0;
+    int nextThreadId = 0;
+    int nextInvocationThreadId = -1;
+    int nextSemaphoreId = 1;
+    int nextEventFlagId = 1;
+    int nextAlarmId = 1;
+    int nextIntcHandlerId = 1;
+    int nextDmacHandlerId = 1;
+    int intcHeadOrder = 0;
+    int intcTailOrder = 1000;
+    int dmacHeadOrder = 0;
+    int dmacTailOrder = 1000;
+    uint32_t enabledIntcMask = 0xFFFFFFFFu;
+    uint32_t enabledDmacMask = 0xFFFFFFFFu;
+    uint64_t eventSequence = 0;
+    uint64_t invocationSequence = 0;
+    uint32_t vsyncFlagAddress = 0;
+    uint32_t vsyncTickAddress = 0;
+    uint32_t gsVSyncCallback = 0;
+    uint32_t gsVSyncCallbackGp = 0;
+    uint32_t gsVSyncCallbackSp = 0;
+    std::vector<EeThreadStateSnapshot> threads;
+    std::vector<EeSemaStateSnapshot> semaphores;
+    std::vector<EeEvflagStateSnapshot> eventFlags;
+    std::vector<EeAlarmStateSnapshot> alarms;
+    std::vector<EeIrqStateSnapshot> intcHandlers;
+    std::vector<EeIrqStateSnapshot> dmacHandlers;
+    std::vector<std::vector<int>> readyQueues; // size EeScheduler::kPriorityCount
+    std::vector<EeDeadlineStateSnapshot> deadlines;
+    std::vector<EeInvocationStateSnapshot> pendingInvocations;
+};
+
+// POD copies of PS2Memory / PS2Runtime private bookkeeping types (kept serializable
+// without exposing the host classes' internals).
+struct EeTimerStateSnapshot
+{
+    uint32_t count = 0;
+    uint32_t mode = 0;
+    uint32_t compare = 0;
+    uint32_t hold = 0;
+    uint64_t clockRemainder = 0;
+};
+
+struct TlbEntryStateSnapshot
+{
+    uint32_t vpn = 0;
+    uint32_t pfn = 0;
+    uint32_t mask = 0;
+    bool valid = false;
+};
+
+struct GuestHeapBlockStateSnapshot
+{
+    uint32_t addr = 0;
+    uint32_t size = 0;
+    bool free = true;
+};
+
+struct GameState
+{
+    // Guest memory (byte copies).
+    std::vector<uint8_t> rdram;      // PS2_RAM_SIZE
+    std::vector<uint8_t> scratchpad; // PS2_SCRATCHPAD_SIZE
+    std::vector<uint8_t> iopRam;     // IOP RAM
+    std::vector<uint8_t> gsVram;     // PS2_GS_VRAM_SIZE
+    // Hardware registers.
+    GSRegisters gs{};
+    VIFRegisters vif0{};
+    VIFRegisters vif1{};
+    DMARegisters dma[10]{};
+    // EE timers + TLB.
+    std::array<EeTimerStateSnapshot, 4> eeTimers{};
+    std::vector<TlbEntryStateSnapshot> tlb;
+    // PS2Memory I/O register map: DMAC channel state (MADR/QWC/TADR/ASR), D_CTRL,
+    // GIF STAT and other IO registers the guest writes. Drives DMA processing, so it
+    // must be restored for a deterministic re-run.
+    std::unordered_map<uint32_t, uint32_t> ioRegisters;
+    // VU microprogram memory (boot-read constant; ggpo-rollback-design §12.1).
+    std::vector<uint8_t> vu0Code;
+    std::vector<uint8_t> vu0Data;
+    std::vector<uint8_t> vu1Code;
+    std::vector<uint8_t> vu1Data;
+    // Code-region self-modifying-code tracking (modified bitmap per region).
+    struct CodeRegionSnapshot
+    {
+        uint32_t start = 0;
+        uint32_t end = 0;
+        std::vector<bool> modified;
+    };
+    std::vector<CodeRegionSnapshot> codeRegions;
+    // Guest-visible RNG state (host static, LibC.cpp g_newlibRandNext).
+    uint64_t rng = 1u;
+    // CPU context (runtime main context).
+    R5900Context cpu{};
+    // Guest heap bookkeeping.
+    uint32_t guestHeapBase = 0;
+    uint32_t guestHeapEnd = 0;
+    uint32_t guestHeapLimit = 0;
+    uint32_t guestHeapSuggestedBase = 0;
+    bool guestHeapConfigured = false;
+    uint32_t asyncCallbackStackFloor = 0;
+    uint32_t asyncCallbackStackTop = 0;
+    std::vector<GuestHeapBlockStateSnapshot> guestHeapBlocks;
+    // EE scheduler data state.
+    EeSchedulerStateSnapshot scheduler;
+};
+
+// On-demand determinism fingerprint (ram/ctx/sched hashes matching the
+// [r011:state-hash] fields) plus the guest-visible RNG, for D1/D4 in-process
+// comparison. rng is reported separately because it is not part of the current
+// state hash (ggpo-rollback-design §12.5 hash-extension follow-up).
+struct DeterminismFingerprint
+{
+    uint64_t ramHash = 0;
+    uint64_t ctxHash = 0;
+    uint64_t schedHash = 0;
+    uint64_t eeCycle = 0;
+    uint64_t vsyncTick = 0;
+    uint64_t rng = 0;
+};
 
 class PS2Runtime
 {
@@ -318,6 +619,22 @@ public:
     bool syncCoreSubsystems();
     bool loadELF(const std::string &elfPath);
     void run();
+
+    // P2-a determinism save/restore (ggpo-rollback-design §5 / §12.1, §12.3).
+    // saveState/loadState serialize the deterministic guest state measured by the
+    // [r011:state-hash] instrumentation plus the guest-visible RNG. captureInitialState
+    // records the post-loadELF state; determinismReset() restores it (D1 reset primitive).
+    void saveState(GameState &out);
+    void loadState(const GameState &in);
+    void captureInitialState();
+    void determinismReset();
+    bool initialStateCaptured() const { return m_initialStateCaptured; }
+
+    // P2-a determinism test driver (D1 / D4). Runs the simulation-only path (no GS
+    // presentation) repeatedly with reset between iterations and compares state-hash
+    // fingerprints. kind: "D1" (compare iterations pairwise) or "D4" (compare each to
+    // a reference). Gated by PS2X_DETERMINISM_TEST in main.cpp; never invoked normally.
+    void runDeterminismTest(const std::string &kind, uint32_t iterations, uint64_t targetVblank);
 
     [[nodiscard]] ps2x::iop::ModuleLoadResult loadIopModule(std::string_view path, const void *arguments = nullptr, uint32_t argumentSize = 0);
     [[nodiscard]] ps2x::iop::ModuleLoadResult loadIopModuleBuffer(uint32_t guestAddress, const void *arguments = nullptr, uint32_t argumentSize = 0);
@@ -574,6 +891,13 @@ private:
     bool asyncCallbackStackOverlapsHeapBlocksLocked(uint32_t start, uint32_t end) const;
     void updateCallbackStackDiagLocked(uint32_t top);
     void observeGuestHeapAllocDiagLocked(uint32_t alignedAddr, uint32_t allocSize, uint64_t allocEnd, bool countAllocation);
+    bool tryJumpinDiscoverSkip(uint8_t *rdram,
+                               R5900Context *ctx,
+                               uint32_t targetPc,
+                               uint32_t sourcePc,
+                               GuestBranchKind kind,
+                               const char *debugName,
+                               int &reason) const;
 
     std::atomic<uint32_t> m_missingFunctionPolicy{static_cast<uint32_t>(MissingFunctionPolicy::ContinueToTarget)};
     std::atomic<uint32_t> m_missingFunctionReports{0};
@@ -603,6 +927,11 @@ private:
     std::vector<LoadedModule> m_loadedModules;
     uint8_t *m_boundRdram = nullptr;
     uint8_t *m_boundGSVram = nullptr;
+
+    // P2-a determinism: initial-state snapshot captured after loadELF (before the first
+    // scheduler run); determinismReset() restores it for D1.
+    GameState m_initialState;
+    bool m_initialStateCaptured = false;
 };
 
 // Generated by ps2xRecomp in ps2xRuntime/src/runner/register_functions.cpp.

@@ -60,4 +60,8 @@ namespace ps2_stubs
     void vfprintf(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
     void vsprintf(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
     void __divdi3(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
+
+    // Save/restore access for the guest-visible RNG state (ggpo-rollback-design §12.1).
+    uint64_t getRandState();
+    void setRandState(uint64_t state);
 }

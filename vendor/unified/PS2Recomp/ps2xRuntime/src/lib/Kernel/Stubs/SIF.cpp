@@ -223,6 +223,15 @@ namespace ps2_stubs
 
     void resetSifState()
     {
+        // Determinism (P2-a, 2026-12-09): the SIF DMA transfer ID sequence is
+        // guest-visible (sceSifSetDma returns it and the game stores the IDs),
+        // so it must restart from the boot value on every reset. Without this,
+        // IDs keep accumulating across determinismReset() iterations (+5 per
+        // run observed in D1) and the guest-written BSS slots drift.
+        {
+            std::lock_guard<std::mutex> lock(g_sifDmaTransferMutex);
+            g_nextSifDmaTransferId = 1u;
+        }
         std::lock_guard<std::mutex> lock(g_sifCmdStateMutex);
         seedDefaultSifRegsLocked();
     }

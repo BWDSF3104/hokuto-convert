@@ -339,6 +339,31 @@ namespace ps2_syscalls
         setReturnS32(ctx, 0);
     }
 
+    void resetRpcState()
+    {
+        // Determinism (P2-a, 2026-12-09): the RPC state is host-global and guest-visible
+        // (SifBindRpc writes g_rpc_next_id into the guest client struct's hdr.rpc_id).
+        // SifInitRpc only resets it while !g_rpc_initialized, so across determinismReset()
+        // iterations the guest's boot-time SifInitRpc became a no-op and the IDs kept
+        // accumulating (+5 per run observed in D1: the game binds 5 RPC clients per boot).
+        // Reset the full RPC state to fresh-boot values so every iteration starts
+        // identically. GGPO mid-run save/restore would need RPC-state snapshotting too
+        // (follow-up, outside P2-a scope).
+        std::lock_guard<std::mutex> lock(g_rpc_mutex);
+        g_rpc_servers.clear();
+        g_rpc_clients.clear();
+        g_rpc_next_id = 1;
+        g_rpc_packet_index = 0;
+        g_rpc_server_index = 0;
+        g_rpc_active_queue = 0;
+        g_sif_rpc_debug_next_seq = 0;
+        for (size_t i = 0; i < kSifRpcDebugHistoryCount; ++i)
+        {
+            g_sif_rpc_debug_history[i] = SifRpcDebugEvent{};
+        }
+        g_rpc_initialized = false;
+    }
+
     void SifBindRpc(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
         uint32_t clientPtr = getRegU32(ctx, 4);

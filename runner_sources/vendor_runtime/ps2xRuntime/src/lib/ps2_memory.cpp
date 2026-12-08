@@ -1,8 +1,11 @@
 #include "runtime/ps2_memory.h"
 #include "runtime/ps2_address.h"
 #include "runtime/gs/gs_frontend.h"
+#include "runtime/gs/gs_pcsx2_gs.h"
 #include "ps2_log.h"
 #include <atomic>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <iostream>
 #include <limits>
@@ -783,6 +786,7 @@ uint32_t PS2Memory::read32(uint32_t address)
         if (!reg)
             return 0;
         uint64_t val = *reg;
+
         return (uint32_t)(val >> (off * 8));
     }
 
@@ -823,10 +827,15 @@ uint64_t PS2Memory::read64(uint32_t address)
         const uint32_t regOff = (address - PS2_GS_PRIV_REG_BASE) & ~0x7u;
         if (regOff == kGsCsrRegOffset)
         {
-            return gs_regs.csr.load();
+            uint64_t val = gs_regs.csr.load();
+            return val;
         }
         uint64_t *reg = gsRegPtr(gs_regs, address);
-        return reg ? *reg : 0;
+        if (!reg)
+            return 0;
+        uint64_t val = *reg;
+
+        return val;
     }
 
     const bool scratch = isScratchpad(address);
@@ -2296,6 +2305,8 @@ void PS2Memory::flushMaskedPath3Packets(bool drainImmediately)
 
     auto emit = [&](const uint8_t *packetData, uint32_t packetSize)
     {
+        if (pcsx2gs::active())
+            pcsx2gs::submitGif(GifPathId::Path3, packetData, packetSize);
         if (m_gifArbiter)
             m_gifArbiter->submit(GifPathId::Path3, packetData, packetSize, false);
         else if (m_gifPacketCallback)
@@ -2317,6 +2328,9 @@ void PS2Memory::submitGifPacket(GifPathId pathId, const uint8_t *data, uint32_t 
 {
     if (!data || sizeBytes < 16)
         return;
+
+    if (pcsx2gs::active())
+        pcsx2gs::submitGif(pathId, data, sizeBytes);
 
     if (pathId == GifPathId::Path3)
     {
@@ -2377,6 +2391,8 @@ bool PS2Memory::tryProcessNativeGifImageUploadChain(GS &gs, uint32_t tadr, uint3
     static constexpr uint32_t D_STAT = 0x1000E010u;
     static constexpr uint32_t D_CTRL = 0x1000E000u;
 
+    if (pcsx2gs::active())
+        return false;
     if (!m_rdram || !m_gsVRAM || m_path3Masked)
         return false;
     if (m_gifArbiter && !m_gifArbiter->empty())
@@ -2573,6 +2589,8 @@ bool PS2Memory::tryProcessNativeGifPackedChain(GS &gs, uint32_t tadr, uint32_t c
     static constexpr uint32_t D_STAT = 0x1000E010u;
     static constexpr uint32_t D_CTRL = 0x1000E000u;
 
+    if (pcsx2gs::active())
+        return false;
     if (!m_rdram || !m_gsVRAM || m_path3Masked)
         return false;
     if (m_gifArbiter && !m_gifArbiter->empty())

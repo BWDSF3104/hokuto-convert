@@ -20,6 +20,7 @@
 #include <thread>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <iostream>
@@ -35,6 +36,49 @@ namespace
     {
         static const bool enabled = std::getenv("PS2X_GS_STATS") != nullptr;
         return enabled;
+    }
+
+    bool gpuReadbackDiagEnabledBackend()
+    {
+        static const bool enabled = std::getenv("PS2X_GPU_READBACK_DIAG") != nullptr;
+        return enabled;
+    }
+
+    std::atomic<uint64_t> g_gpuLocalToHostProducedBytes{0};
+    std::atomic<uint64_t> g_gpuLocalToHostConsumedBytes{0};
+    std::atomic<uint64_t> g_gpuLocalToHostTransfers{0};
+    std::atomic<uint64_t> g_gpuLocalToHostConsumes{0};
+
+    void logGpuLocalToHostProduced(uint64_t bytes)
+    {
+        if (!gpuReadbackDiagEnabledBackend())
+            return;
+        const uint64_t transfers = g_gpuLocalToHostTransfers.fetch_add(1u, std::memory_order_relaxed) + 1u;
+        const uint64_t produced = g_gpuLocalToHostProducedBytes.fetch_add(bytes, std::memory_order_relaxed) + bytes;
+        if (transfers % 16u == 0u || produced == bytes)
+        {
+            std::printf("[gpu-local-to-host-summary] produced=%llu consumed=%llu transfers=%llu consumes=%llu\n",
+                        static_cast<unsigned long long>(produced),
+                        static_cast<unsigned long long>(g_gpuLocalToHostConsumedBytes.load(std::memory_order_relaxed)),
+                        static_cast<unsigned long long>(transfers),
+                        static_cast<unsigned long long>(g_gpuLocalToHostConsumes.load(std::memory_order_relaxed)));
+        }
+    }
+
+    void logGpuLocalToHostConsumed(uint64_t bytes)
+    {
+        if (!gpuReadbackDiagEnabledBackend())
+            return;
+        const uint64_t consumes = g_gpuLocalToHostConsumes.fetch_add(1u, std::memory_order_relaxed) + 1u;
+        const uint64_t consumed = g_gpuLocalToHostConsumedBytes.fetch_add(bytes, std::memory_order_relaxed) + bytes;
+        if (consumes % 16u == 0u || consumed == bytes)
+        {
+            std::printf("[gpu-local-to-host-summary] produced=%llu consumed=%llu transfers=%llu consumes=%llu\n",
+                        static_cast<unsigned long long>(g_gpuLocalToHostProducedBytes.load(std::memory_order_relaxed)),
+                        static_cast<unsigned long long>(consumed),
+                        static_cast<unsigned long long>(g_gpuLocalToHostTransfers.load(std::memory_order_relaxed)),
+                        static_cast<unsigned long long>(consumes));
+        }
     }
 
     enum GSTimeCategory : uint32_t
@@ -67,6 +111,15 @@ namespace
         std::atomic<uint64_t> batchPrims[3]{};
         std::atomic<uint64_t> batchPixels[3]{};
         std::atomic<uint64_t> alonePrims{};
+        std::atomic<uint64_t> aloneFrameDepthOverlap{};
+        std::atomic<uint64_t> aloneReadsFrame{};
+        std::atomic<uint64_t> aloneReadsDepth{};
+        std::atomic<uint64_t> aloneSelfAlias{};
+        std::atomic<uint64_t> zModeZteZero{};
+        std::atomic<uint64_t> zModeNoAccess{};
+        std::atomic<uint64_t> zModeReadOnly{};
+        std::atomic<uint64_t> zModeWriteOnly{};
+        std::atomic<uint64_t> zModeReadWrite{};
         std::atomic<uint64_t> trackStart[2]{}; // a primitive sampling its own target, or a page queued ones draw
         std::atomic<uint32_t> trackSample[7]{};
         std::atomic<uint64_t> flushes[16]{};
@@ -103,8 +156,19 @@ namespace
         const double perSec = 1.0 / seconds;
         std::fprintf(stderr, "[gsstats] prims/s point=%.0f line=%.0f tri=%.0f tristrip=%.0f trifan=%.0f sprite=%.0f textured=%.0f alone=%.0f\n",
                      take(s.prims[0]) * perSec, (take(s.prims[1]) + take(s.prims[2])) * perSec, take(s.prims[3]) * perSec,
-                     take(s.prims[4]) * perSec, take(s.prims[5]) * perSec, take(s.prims[6]) * perSec, take(s.texturedPrims) * perSec,
+                      take(s.prims[4]) * perSec, take(s.prims[5]) * perSec, take(s.prims[6]) * perSec, take(s.texturedPrims) * perSec,
                      take(s.alonePrims) * perSec);
+        std::fprintf(stderr, "[gsstats] alone_reasons frame_depth=%llu reads_frame=%llu reads_depth=%llu self_alias=%llu\n",
+                     static_cast<unsigned long long>(take(s.aloneFrameDepthOverlap) * perSec),
+                     static_cast<unsigned long long>(take(s.aloneReadsFrame) * perSec),
+                     static_cast<unsigned long long>(take(s.aloneReadsDepth) * perSec),
+                     static_cast<unsigned long long>(take(s.aloneSelfAlias) * perSec));
+        std::fprintf(stderr, "[gsstats] z_modes zte0=%llu no_access=%llu read_only=%llu write_only=%llu read_write=%llu\n",
+                     static_cast<unsigned long long>(take(s.zModeZteZero) * perSec),
+                     static_cast<unsigned long long>(take(s.zModeNoAccess) * perSec),
+                     static_cast<unsigned long long>(take(s.zModeReadOnly) * perSec),
+                     static_cast<unsigned long long>(take(s.zModeWriteOnly) * perSec),
+                     static_cast<unsigned long long>(take(s.zModeReadWrite) * perSec));
         const char *batchNames[3] = {"tracked", "untracked", "serial"};
         for (int i = 0; i < 3; ++i)
         {
@@ -1056,45 +1120,105 @@ uint32_t GSCpuBackend::RasterParticipants() const
 
 void GSCpuBackend::QueuePrimitive(const GSPrimitiveBatch &batch)
 {
+    const PixelBounds bounds = primitiveBounds(batch);
+    if (bounds.empty())
+        return;
+
     const GSDrawState &state = batch.state;
     const auto &ctx = state.context;
-    const uint32_t maxX = ctx.scissor.x1;
-    const uint32_t maxY = ctx.scissor.y1;
+    const uint32_t bx0 = static_cast<uint32_t>(std::max(0, bounds.x0));
+    const uint32_t by0 = static_cast<uint32_t>(std::max(0, bounds.y0));
+    const uint32_t bx1 = static_cast<uint32_t>(std::max(bounds.x0, bounds.x1));
+    const uint32_t by1 = static_cast<uint32_t>(std::max(bounds.y0, bounds.y1));
     const uint32_t fbw = std::max<u32>(ctx.frame.fbw, 1u);
-    const PageSpan frame = pageSpan(GSInternal::framePageBaseToBlock(ctx.frame.fbp), fbw, ctx.frame.psm, 0u, 0u, maxX, maxY);
-    const PageSpan depth = pageSpan(GSInternal::framePageBaseToBlock(ctx.zbuf.zbp), fbw, ctx.zbuf.psm, 0u, 0u, maxX, maxY);
+
+    const PageSpan frame = pageSpan(GSInternal::framePageBaseToBlock(ctx.frame.fbp), fbw, ctx.frame.psm, bx0, by0, bx1, by1);
+
+    // ZTE (bit 16), ZTST (bits 17..18), ZMSK (ctx.zbuf.zmask)
+    // MakePixelPipeline() currently decides ztest from ZTST only, so ZTE == 0 is kept conservative.
+    const bool zte = (ctx.test & 0x10000ull) != 0ull;
+    const uint32_t ztst = static_cast<uint32_t>((ctx.test >> 17) & 3u);
+    const bool depthReads = !zte || (ztst == 2u || ztst == 3u);
+    const bool depthWrites = (ctx.zbuf.zmask == 0u);
+
+    if (gsStatsEnabled())
+    {
+        GSStatCounters &z = gsStats();
+        if (!zte)
+            z.zModeZteZero.fetch_add(1u, std::memory_order_relaxed);
+        else if (!depthReads && !depthWrites)
+            z.zModeNoAccess.fetch_add(1u, std::memory_order_relaxed);
+        else if (depthReads && !depthWrites)
+            z.zModeReadOnly.fetch_add(1u, std::memory_order_relaxed);
+        else if (!depthReads && depthWrites)
+            z.zModeWriteOnly.fetch_add(1u, std::memory_order_relaxed);
+        else
+            z.zModeReadWrite.fetch_add(1u, std::memory_order_relaxed);
+    }
+
+    const PageSpan depthAccess = (depthReads || depthWrites)
+                                     ? pageSpan(GSInternal::framePageBaseToBlock(ctx.zbuf.zbp), fbw, ctx.zbuf.psm, bx0, by0, bx1, by1)
+                                     : PageSpan{};
+    const PageSpan depthWritten = depthWrites ? depthAccess : PageSpan{};
+
     PageSpan texture{};
     if (state.prim.tme)
     {
         const auto &tex = ctx.tex0;
-        const uint32_t extentU = (ctx.clamp & 0x2u) != 0u ? 1024u : std::max<uint32_t>(state.textureWidth, 1u);
-        const uint32_t extentV = ((ctx.clamp >> 2) & 0x2u) != 0u ? 1024u : std::max<uint32_t>(state.textureHeight, 1u);
+        const uint8_t wrapU = static_cast<uint8_t>(ctx.clamp & 0x3u);
+        const uint8_t wrapV = static_cast<uint8_t>((ctx.clamp >> 2) & 0x3u);
+        const uint32_t baseW = std::max<uint32_t>(state.textureWidth, 1u);
+        const uint32_t baseH = std::max<uint32_t>(state.textureHeight, 1u);
+        uint32_t extentU = baseW;
+        uint32_t extentV = baseH;
+        if (wrapU == 2u)
+        {
+            const uint32_t maxU = static_cast<uint32_t>((ctx.clamp >> 14) & 0x3FFu);
+            extentU = std::min<uint32_t>(1024u, std::max<uint32_t>(baseW, maxU + 1u));
+        }
+        else if (wrapU == 3u)
+        {
+            extentU = 1024u;
+        }
+        if (wrapV == 2u)
+        {
+            const uint32_t maxV = static_cast<uint32_t>((ctx.clamp >> 34) & 0x3FFu);
+            extentV = std::min<uint32_t>(1024u, std::max<uint32_t>(baseH, maxV + 1u));
+        }
+        else if (wrapV == 3u)
+        {
+            extentV = 1024u;
+        }
         texture = pageSpan(tex.tbp0, tex.tbw, tex.psm, 0u, 0u, extentU - 1u, extentV - 1u);
     }
-    // T8H/T4HL/T4HH sample only the top byte of 32-bit words, which RGB24/Z24 writes leave alone, so
-    // such reads do not depend on the order of those writes.
+
     const bool topReader = texture.count != 0u && readsTopByteOnly(ctx.tex0.psm);
     const PageSpan frameTop = keepsTopByte(ctx.frame.psm) ? PageSpan{} : frame;
-    const PageSpan depthTop = keepsTopByte(ctx.zbuf.psm) ? PageSpan{} : depth;
+    const PageSpan depthTop = (depthWrites && !keepsTopByte(ctx.zbuf.psm)) ? depthWritten : PageSpan{};
     auto readsChanged = [&](const PageSpan &written, const PageSpan &writtenTop)
     {
         return topReader ? spansOverlap(texture, writtenTop) : spansOverlap(texture, written);
     };
 
-    // A pixel's colour and depth must not share memory, and the primitive must not sample anything its
-    // own writes change; otherwise it is drawn alone, in order.
-    if (spansOverlap(frame, depth) || (texture.count != 0u && (readsChanged(frame, frameTop) || readsChanged(depth, depthTop))))
+    const bool fdOverlap = spansOverlap(frame, depthAccess);
+    const bool rFrame = (texture.count != 0u) && readsChanged(frame, frameTop);
+    const bool rDepth = (texture.count != 0u) && readsChanged(depthWritten, depthTop);
+    if (fdOverlap || rFrame || rDepth)
     {
         FlushPendingUnlocked(FlushReason::DrawAlone);
         GSStatTimer timer(kTimeAlone);
         if (gsStatsEnabled())
-            gsStats().alonePrims.fetch_add(1u, std::memory_order_relaxed);
+        {
+            GSStatCounters &s = gsStats();
+            s.alonePrims.fetch_add(1u, std::memory_order_relaxed);
+            if (fdOverlap) s.aloneFrameDepthOverlap.fetch_add(1u, std::memory_order_relaxed);
+            if (rFrame) s.aloneReadsFrame.fetch_add(1u, std::memory_order_relaxed);
+            if (rDepth) s.aloneReadsDepth.fetch_add(1u, std::memory_order_relaxed);
+        }
         DrawPrimitive(batch);
         return;
     }
-    const bool selfAlias = texture.count != 0u && (spansOverlap(texture, frame) || spansOverlap(texture, depth));
-    // Tracked batches log overwritten words through direct target addressing, and rely on every
-    // primitive reading a texel before writing a pixel and on all of them writing the same pages.
+    const bool selfAlias = texture.count != 0u && (spansOverlap(texture, frame) || spansOverlap(texture, depthWritten));
     const bool samplesEveryPixel = state.prim.type == GS_PRIM_SPRITE || state.prim.type == GS_PRIM_TRIANGLE ||
                                    state.prim.type == GS_PRIM_TRISTRIP || state.prim.type == GS_PRIM_TRIFAN;
     const bool trackable = state.prim.tme && samplesEveryPixel && GSMem::TargetPixelOffset(ctx.frame.psm) && GSMem::TargetPixelOffset(ctx.zbuf.psm);
@@ -1103,36 +1227,37 @@ void GSCpuBackend::QueuePrimitive(const GSPrimitiveBatch &batch)
         FlushPendingUnlocked(FlushReason::DrawAlone);
         GSStatTimer timer(kTimeAlone);
         if (gsStatsEnabled())
-            gsStats().alonePrims.fetch_add(1u, std::memory_order_relaxed);
+        {
+            GSStatCounters &s = gsStats();
+            s.alonePrims.fetch_add(1u, std::memory_order_relaxed);
+            s.aloneSelfAlias.fetch_add(1u, std::memory_order_relaxed);
+        }
         DrawPrimitive(batch);
         return;
     }
 
-    // Every queued primitive must address colour and depth the same way, so a pixel's bytes stay on the
-    // row range that owns the pixel.
     const uint64_t targetKey = (static_cast<uint64_t>(ctx.frame.fbp) << 0u) ^ (static_cast<uint64_t>(fbw) << 12u) ^
                                (static_cast<uint64_t>(ctx.frame.psm) << 20u) ^ (static_cast<uint64_t>(ctx.zbuf.zbp) << 28u) ^
                                (static_cast<uint64_t>(ctx.zbuf.psm) << 40u) ^ (1ull << 63u);
     const uint64_t spanKey = (static_cast<uint64_t>(frame.first) << 0u) | (static_cast<uint64_t>(frame.count) << 16u) |
-                             (static_cast<uint64_t>(depth.first) << 32u) | (static_cast<uint64_t>(depth.count) << 48u);
+                             (static_cast<uint64_t>(depthAccess.first) << 32u) | (static_cast<uint64_t>(depthAccess.count) << 48u);
     auto aliasesPending = [&]()
     {
         return selfAlias || anyPage(m_pendingWritePages, texture) || anyPage(m_pendingTexturePages, frame) ||
-               anyPage(m_pendingTexturePages, depth);
+               anyPage(m_pendingTexturePages, depthWritten);
     };
     if (!m_pending.empty())
     {
         const bool readsPendingWrites = topReader ? anyPage(m_pendingTopWritePages, texture) : anyPage(m_pendingWritePages, texture);
-        const bool writesPendingReads = anyPage(m_pendingFullTexturePages, frame) || anyPage(m_pendingFullTexturePages, depth) ||
+        const bool writesPendingReads = anyPage(m_pendingFullTexturePages, frame) || anyPage(m_pendingFullTexturePages, depthWritten) ||
                                         anyPage(m_pendingTexturePages, frameTop) || anyPage(m_pendingTexturePages, depthTop);
         const bool tracked = m_pendingTracked || aliasesPending();
-        // An untracked batch that already let a palette load read VRAM cannot become tracked (see LoadClutNow).
         const bool canTrack = m_pendingTrackable && trackable && spanKey == m_pendingSpanKey &&
                               (m_pendingTracked || m_pendingClutReadIndex == 0u);
         FlushReason reason = FlushReason::Count;
         if (targetKey != m_pendingTargetKey)
             reason = FlushReason::TargetChange;
-        else if (anyPage(m_pendingDepthPages, frame) || anyPage(m_pendingFramePages, depth))
+        else if (anyPage(m_pendingDepthPages, frame) || anyPage(m_pendingFramePages, depthAccess))
             reason = FlushReason::TargetOverlap;
         else if (readsPendingWrites)
             reason = FlushReason::ReadsPendingWrites;
@@ -1168,9 +1293,9 @@ void GSCpuBackend::QueuePrimitive(const GSPrimitiveBatch &batch)
 
     m_pendingTargetKey = targetKey;
     markPages(m_pendingWritePages, frame);
-    markPages(m_pendingWritePages, depth);
+    markPages(m_pendingWritePages, depthWritten);
     markPages(m_pendingFramePages, frame);
-    markPages(m_pendingDepthPages, depth);
+    markPages(m_pendingDepthPages, depthAccess);
     markPages(m_pendingTopWritePages, frameTop);
     markPages(m_pendingTopWritePages, depthTop);
     markPages(m_pendingTexturePages, texture);
@@ -1194,9 +1319,7 @@ void GSCpuBackend::QueuePrimitive(const GSPrimitiveBatch &batch)
     }
     m_pendingClutIndex.push_back(clutIndex);
     m_pending.push_back(batch);
-    const PixelBounds bounds = primitiveBounds(batch);
-    // A row of slack on each side: bands only use this to skip primitives that cannot reach them.
-    m_pendingRows.push_back(bounds.empty() ? RowRange{0, -1} : RowRange{bounds.y0 - 1, bounds.y1 + 1});
+    m_pendingRows.push_back(RowRange{bounds.y0 - 1, bounds.y1 + 1});
     addRowWeights(m_pendingRowWeights, bounds);
     m_pendingPixels += bounds.area();
     if (m_pending.size() >= kMaxPendingPrimitives || m_pendingPixels >= kMaxPendingPixels)
@@ -4027,6 +4150,7 @@ void GSCpuBackend::PerformLocalToHostTransfer()
 
     m_transferState.copiedPixels = total;
     m_transferState.localToHostPendingBytes = m_localToHostBuffer.size();
+    logGpuLocalToHostProduced(static_cast<uint64_t>(m_localToHostBuffer.size()));
 }
 
 uint32_t GSCpuBackend::ConsumeLocalToHostBytesNow(uint8_t *dst, uint32_t maxBytes)
@@ -4039,6 +4163,7 @@ uint32_t GSCpuBackend::ConsumeLocalToHostBytesNow(uint8_t *dst, uint32_t maxByte
     std::memcpy(dst, m_localToHostBuffer.data() + m_localToHostReadPos, count);
     m_localToHostReadPos += count;
     m_transferState.localToHostPendingBytes = m_localToHostBuffer.size() - m_localToHostReadPos;
+    logGpuLocalToHostConsumed(static_cast<uint64_t>(count));
     return static_cast<uint32_t>(count);
 }
 

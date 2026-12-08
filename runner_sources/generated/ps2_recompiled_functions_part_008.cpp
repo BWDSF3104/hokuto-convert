@@ -48503,6 +48503,8 @@ void sub_001F8B30_0x1f8b30(uint8_t* rdram, R5900Context* ctx, PS2Runtime *runtim
 #endif
 
     switch (ctx->pc) {
+        case 0x1facc0u: goto label_1facc0;
+        case 0x1fad40u: goto label_1fad40;
         case 0x1fae40u: goto label_1fae40;
         case 0x1fa1e0u: goto label_1fa1e0;
         case 0x1f8c40u: goto label_1f8c40;
@@ -59954,6 +59956,7 @@ label_1faca0:
     // 0x1facbc: 0x0  nop
     ctx->pc = 0x1facbcu;
     // NOP
+label_1facc0:
     // 0x1facc0: 0x3e00008  jr          $ra
     ctx->pc = 0x1FACC0u;
     {
@@ -60121,6 +60124,7 @@ label_1fad2c:
     // 0x1fad3c: 0x0  nop
     ctx->pc = 0x1fad3cu;
     // NOP
+label_1fad40:
     // 0x1fad40: 0x80834d0  j           func_20D340
     ctx->pc = 0x1FAD40u;
     ctx->pc = 0x1FAD44u;
@@ -61006,6 +61010,31 @@ void sub_001FAFF0_0x1faff0(uint8_t* rdram, R5900Context* ctx, PS2Runtime *runtim
 #endif
 
     switch (ctx->pc) {
+        case 0x1fb090u: goto label_1fb090;
+        case 0x1ffe00u: goto label_1ffe00;
+        case 0x1fe6c0u: goto label_1fe6c0;
+        case 0x1fe670u: goto label_1fe670;
+        case 0x1fe5a0u: goto label_1fe5a0;
+        case 0x1fe490u: goto label_1fe490;
+        case 0x1fd8e0u: goto label_1fd8e0;
+        case 0x1fd890u: goto label_1fd890;
+        case 0x1fd700u: goto label_1fd700;
+        case 0x1fd550u: goto label_1fd550;
+        case 0x1fd4e0u: goto label_1fd4e0;
+        case 0x1fc960u: goto label_1fc960;
+        case 0x1fc790u: goto label_1fc790;
+        case 0x1fc640u: goto label_1fc640;
+        case 0x1fc300u: goto label_1fc300;
+        case 0x1fc110u: goto label_1fc110;
+        case 0x1fb9e0u: goto label_1fb9e0;
+        case 0x1fd820u: goto label_1fd820;
+        case 0x1fe7f0u: goto label_1fe7f0;
+        case 0x1fcee0u: goto label_1fcee0;
+        case 0x1fd3f0u: goto label_1fd3f0;
+        case 0x1fb180u: goto label_1fb180;
+        case 0x1fb290u: goto label_1fb290;
+        case 0x1fb510u: goto label_1fb510;
+        case 0x1fb5f0u: goto label_1fb5f0;
         case 0x1fb770u: goto label_1fb770;
         case 0x1fdc10u: goto label_1fdc10;
         case 0x1fcc40u: goto label_1fcc40;
@@ -62224,6 +62253,7 @@ label_1fb074:
     // 0x1fb08c: 0x0  nop
     ctx->pc = 0x1fb08cu;
     // NOP
+label_1fb090:
     // 0x1fb090: 0x80834d0  j           func_20D340
     ctx->pc = 0x1FB090u;
     ctx->pc = 0x1FB094u;
@@ -62523,6 +62553,7 @@ label_1fb164:
     // 0x1fb17c: 0x0  nop
     ctx->pc = 0x1fb17cu;
     // NOP
+label_1fb180:
     // 0x1fb180: 0x8c850074  lw          $a1, 0x74($a0)
     ctx->pc = 0x1fb180u;
     SET_GPR_S32(ctx, 5, (int32_t)READ32(ADD32(GPR_U32(ctx, 4), 116)));
@@ -62885,6 +62916,7 @@ label_1fb26c:
     // 0x1fb28c: 0x0  nop
     ctx->pc = 0x1fb28cu;
     // NOP
+label_1fb290:
     // 0x1fb290: 0x80834d0  j           func_20D340
     ctx->pc = 0x1FB290u;
     ctx->pc = 0x1FB294u;
@@ -63721,6 +63753,7 @@ label_1fb4f4:
     // 0x1fb50c: 0x0  nop
     ctx->pc = 0x1fb50cu;
     // NOP
+label_1fb510:
     // 0x1fb510: 0x80834d0  j           func_20D340
     ctx->pc = 0x1FB510u;
     ctx->pc = 0x1FB514u;
@@ -63999,6 +64032,7 @@ label_1fb5d4:
     // 0x1fb5ec: 0x0  nop
     ctx->pc = 0x1fb5ecu;
     // NOP
+label_1fb5f0:
     // 0x1fb5f0: 0x3e00008  jr          $ra
     ctx->pc = 0x1FB5F0u;
     {
@@ -65358,6 +65392,7 @@ label_1fb9c8:
     // 0x1fb9dc: 0x0  nop
     ctx->pc = 0x1fb9dcu;
     // NOP
+label_1fb9e0:
     // 0x1fb9e0: 0x3e00008  jr          $ra
     ctx->pc = 0x1FB9E0u;
     {
@@ -67722,6 +67757,7 @@ label_1fc0ec:
     // 0x1fc10c: 0x0  nop
     ctx->pc = 0x1fc10cu;
     // NOP
+label_1fc110:
     // 0x1fc110: 0x3e00008  jr          $ra
     ctx->pc = 0x1FC110u;
     {
@@ -68379,6 +68415,7 @@ label_1fc2ec:
     // 0x1fc2fc: 0x0  nop
     ctx->pc = 0x1fc2fcu;
     // NOP
+label_1fc300:
     // 0x1fc300: 0x3e00008  jr          $ra
     ctx->pc = 0x1FC300u;
     {
@@ -69522,6 +69559,7 @@ label_1fc628:
     // 0x1fc63c: 0x0  nop
     ctx->pc = 0x1fc63cu;
     // NOP
+label_1fc640:
     // 0x1fc640: 0x3e00008  jr          $ra
     ctx->pc = 0x1FC640u;
     {
@@ -69968,6 +70006,7 @@ label_1fc770:
     // 0x1fc78c: 0x0  nop
     ctx->pc = 0x1fc78cu;
     // NOP
+label_1fc790:
     // 0x1fc790: 0x3e00008  jr          $ra
     ctx->pc = 0x1FC790u;
     {
@@ -70580,6 +70619,7 @@ label_1fc940:
     // 0x1fc95c: 0x0  nop
     ctx->pc = 0x1fc95cu;
     // NOP
+label_1fc960:
     // 0x1fc960: 0x3e00008  jr          $ra
     ctx->pc = 0x1FC960u;
     {
@@ -72390,6 +72430,7 @@ label_1fcec0:
     // 0x1fcedc: 0x0  nop
     ctx->pc = 0x1fcedcu;
     // NOP
+label_1fcee0:
     // 0x1fcee0: 0x3e00008  jr          $ra
     ctx->pc = 0x1FCEE0u;
     {
@@ -74008,6 +74049,7 @@ label_1fd3d0:
     // 0x1fd3ec: 0x0  nop
     ctx->pc = 0x1fd3ecu;
     // NOP
+label_1fd3f0:
     // 0x1fd3f0: 0x3e00008  jr          $ra
     ctx->pc = 0x1FD3F0u;
     {
@@ -74267,6 +74309,7 @@ label_1fd4ac:
     // 0x1fd4dc: 0x0  nop
     ctx->pc = 0x1fd4dcu;
     // NOP
+label_1fd4e0:
     // 0x1fd4e0: 0x3e00008  jr          $ra
     ctx->pc = 0x1FD4E0u;
     {
@@ -74427,6 +74470,7 @@ label_1fd534:
     // 0x1fd54c: 0x0  nop
     ctx->pc = 0x1fd54cu;
     // NOP
+label_1fd550:
     // 0x1fd550: 0x3e00008  jr          $ra
     ctx->pc = 0x1FD550u;
     {
@@ -74985,6 +75029,7 @@ label_1fd6e0:
     // 0x1fd6fc: 0x0  nop
     ctx->pc = 0x1fd6fcu;
     // NOP
+label_1fd700:
     // 0x1fd700: 0x3e00008  jr          $ra
     ctx->pc = 0x1FD700u;
     {
@@ -75382,6 +75427,7 @@ label_1fd804:
     // 0x1fd81c: 0x0  nop
     ctx->pc = 0x1fd81cu;
     // NOP
+label_1fd820:
     // 0x1fd820: 0x3e00008  jr          $ra
     ctx->pc = 0x1FD820u;
     {
@@ -75525,6 +75571,7 @@ label_1fd874:
     // 0x1fd88c: 0x0  nop
     ctx->pc = 0x1fd88cu;
     // NOP
+label_1fd890:
     // 0x1fd890: 0x3e00008  jr          $ra
     ctx->pc = 0x1FD890u;
     {
@@ -75632,6 +75679,7 @@ label_1fd8c0:
     // 0x1fd8dc: 0x0  nop
     ctx->pc = 0x1fd8dcu;
     // NOP
+label_1fd8e0:
     // 0x1fd8e0: 0x3e00008  jr          $ra
     ctx->pc = 0x1FD8E0u;
     {
@@ -79674,6 +79722,7 @@ label_1fe470:
     // 0x1fe48c: 0x0  nop
     ctx->pc = 0x1fe48cu;
     // NOP
+label_1fe490:
     // 0x1fe490: 0x3e00008  jr          $ra
     ctx->pc = 0x1FE490u;
     {
@@ -79994,6 +80043,7 @@ label_1fe580:
     // 0x1fe59c: 0x0  nop
     ctx->pc = 0x1fe59cu;
     // NOP
+label_1fe5a0:
     // 0x1fe5a0: 0x3e00008  jr          $ra
     ctx->pc = 0x1FE5A0u;
     {
@@ -80251,6 +80301,7 @@ label_1fe63c:
     // 0x1fe66c: 0x0  nop
     ctx->pc = 0x1fe66cu;
     // NOP
+label_1fe670:
     // 0x1fe670: 0x3e00008  jr          $ra
     ctx->pc = 0x1FE670u;
     {
@@ -80358,6 +80409,7 @@ label_1fe6a0:
     // 0x1fe6bc: 0x0  nop
     ctx->pc = 0x1fe6bcu;
     // NOP
+label_1fe6c0:
     // 0x1fe6c0: 0x3e00008  jr          $ra
     ctx->pc = 0x1FE6C0u;
     {
@@ -80784,6 +80836,7 @@ label_1fe7d4:
     // 0x1fe7ec: 0x0  nop
     ctx->pc = 0x1fe7ecu;
     // NOP
+label_1fe7f0:
     // 0x1fe7f0: 0x3e00008  jr          $ra
     ctx->pc = 0x1FE7F0u;
     {
@@ -88012,6 +88065,7 @@ label_1ffde8:
     // 0x1ffdfc: 0x0  nop
     ctx->pc = 0x1ffdfcu;
     // NOP
+label_1ffe00:
     // 0x1ffe00: 0x3e00008  jr          $ra
     ctx->pc = 0x1FFE00u;
     {

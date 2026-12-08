@@ -125,6 +125,24 @@ void PSPadBackend::setCurrentVblank(uint64_t vblank)
     m_currentVblank = vblank;
 }
 
+PSPadBackend::DiagState PSPadBackend::diagState() const
+{
+    DiagState state;
+    state.readCount = m_readCount;
+    state.lastBtns = m_lastBtns;
+    state.hidEnabled = m_hidEnabled;
+    state.hidBackendAlive = (m_hidBackend != nullptr);
+    return state;
+}
+
+void PSPadBackend::setAutoOpMask(uint16_t mask, bool active)
+{
+    // Release store pairs with the acquire load in readState so the guest
+    // thread never observes active=true with a stale mask.
+    m_autoOpMask.store(mask, std::memory_order_release);
+    m_autoOpActive.store(active, std::memory_order_release);
+}
+
 bool PSPadBackend::parseScenario()
 {
     m_scenarioParsed = true;
@@ -219,6 +237,11 @@ bool PSPadBackend::parseScenario()
 // runs capture every injection (a 200-entry pattern yields ~400 changes); the
 // mask application itself was never capped, only the log was.
 static constexpr uint32_t kScenarioLogMax = 4096u;
+
+// Same rationale for the auto-op mask-application log: verification runs need
+// every injection visible. Auto-op only ever emits START in v1, so the volume
+// is one line per press/release edge.
+static constexpr uint32_t kAutoOpLogMax = 4096u;
 
 void PSPadBackend::updateScenario()
 {
@@ -317,7 +340,30 @@ bool PSPadBackend::readState(int port, int slot, uint8_t *data, size_t size)
     uint8_t ly = kPadStickCenter;
     const char *source = "keyboard";
 
-    if (m_scenarioEnabled)
+    if (m_autoOpActive.load(std::memory_order_acquire))
+    {
+        // Auto-op closed loop (v1, 2026-12-08): a trusted scene action is
+        // present, so the auto-op mask takes priority over the scenario mask.
+        // While auto-op is inactive (attract/battle observation or untrusted
+        // detection) the existing path below runs unchanged, so scenario
+        // injection during attract is not killed. Single-mask limitation kept
+        // as in v1: the same mask is returned for every port.
+        btns = m_autoOpMask.load(std::memory_order_relaxed);
+        source = "auto-op";
+        if (btns != m_autoOpLastLoggedMask && m_autoOpLogCount < kAutoOpLogMax)
+        {
+            ++m_autoOpLogCount;
+            RUNTIME_LOG("[auto-op] status=apply vblank=" << m_currentVblank
+                                                         << " port=" << port
+                                                         << " old_mask=0x" << std::hex << static_cast<unsigned>(m_autoOpLastLoggedMask)
+                                                         << " new_mask=0x" << static_cast<unsigned>(btns)
+                                                         << std::dec
+                                                         << " buttons=" << (((btns & PAD_START) == 0u) ? "START" : "idle")
+                                                         << "\n");
+        }
+        m_autoOpLastLoggedMask = btns;
+    }
+    else if (m_scenarioEnabled)
     {
         updateScenario();
         btns = scenarioButtons();

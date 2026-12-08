@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-08
-**Next Action**: 調査5項目完了・D2 逐次＋競合（.114 パラレル）とも DETERMINISTIC 実測・実装計画案提示済み。commit/push 完了。ユーザーの実装開始指示待ち（実装ゲート・実装禁止）。
+**Next Action**: P2-a 完了（2026-12-09・task close）: D1 3×600 PASS drift=0・D4 100×100 PASS drift=0・D2 3run DETERMINISTIC。根本原因＝SifBindRpc の g_rpc_next_id（guest-visible RPC client ID）が determinismReset で未 reset → resetRpcState() 追加で解消。G3 残項目: D3/D5 は headless step(frame_input) 不在で実施不能 — 維持/クローズ判断はユーザー待ち。
 
 ## 意図 / 背景
 
@@ -137,6 +137,13 @@
 - .114 profiles.json に `gcd2-contention` profile を残留（削除リスク回避・backup あり）。
 - .114 ジョブ dir `gcd2_par` / `gcd2_a|b|c`（dump 含む・~105 MB）は証拠として残置。
 - SSH 直接起動は .114 で不可（ディスプレイ没有 → GLFW クラッシュ）。リレー（スケジュールタスク）のみが runner を動作可能。
+
+## 方針変更（2026-12-08・ユーザー決定）
+
+- **P1-a（scheduler host-clock 撤去）は延期（中止ではない）**。決定論経路はすでに存在し、`PS2X_SCHED_DETERMINISTIC=1` で scheduler は cycle 基準・frame-counter 駆動となる。D2 は逐次・競合（.114 パラレル）とも **DETERMINISTIC と実測済み**（上記「D2 新鲜実測」「競合 D2 実測」）。
+- VBlank 再スケジュールの `hostDeadline` chain（`EeScheduler.cpp:2697,2700`）は残っているが、**event の選択は cycle のみ**（`:2617` `{ return item.deadlineCycle <= m_eeCycle; }`）で行われている。`hostDeadline` の値が guest に見える状態へ実際に漏れているかは**未確認**。漏れが確認されれば P1-a を再開する。現時点では **P1-a の実装は行わない**。
+- **P2-a（SaveState/LoadState API＋reset 機構）を先に実施する**（ユーザー指示）。目的: D1（同一プロセス内 3 回）と D4（保存→復元 100 回）が実施可能になること。実装は別タスク `2026-12-08-g3-impl-p2a-savestate-reset.md` で進行。
+- 範囲外（今回）: P1-a（延期）・P1-b・P1-c・P2-b。GGPO 実装禁止・v1.1 per-vblank フックなし。メインセッション自身が実装（サブエージェント委任なし）。ランナーは .104 で同時 1 本・並列測定は .114（.104 は runner 非実行）。
 
 ## 実装計画案（提示・実装はユーザー指示待ち）
 

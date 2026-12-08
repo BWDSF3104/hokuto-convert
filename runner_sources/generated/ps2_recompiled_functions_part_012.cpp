@@ -18,6 +18,7 @@ void sub_0025A670_0x25a670(uint8_t* rdram, R5900Context* ctx, PS2Runtime *runtim
 #endif
 
     switch (ctx->pc) {
+        case 0x25aca0u: goto label_25aca0;
         case 0x25add0u: goto label_25add0;
         case 0x25ace0u: goto label_25ace0;
         case 0x25aac0u: goto label_25aac0;
@@ -2162,6 +2163,7 @@ label_25ac70:
     // 0x25ac9c: 0x0  nop
     ctx->pc = 0x25ac9cu;
     // NOP
+label_25aca0:
     // 0x25aca0: 0xc4810080  lwc1        $f1, 0x80($a0)
     ctx->pc = 0x25aca0u;
     { uint32_t bits = READ32(ADD32(GPR_U32(ctx, 4), 128)); float f; std::memcpy(&f, &bits, sizeof(f)); ctx->f[1] = f; }

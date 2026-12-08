@@ -2,6 +2,7 @@
 #define PS2_LOG_H
 
 #include <algorithm>
+#include <cstdint>
 #include <cstdlib>
 #include <deque>
 #include <filesystem>
@@ -126,12 +127,104 @@ inline bool callback_stack_diag_enabled()
     return enabled;
 }
 
+// 2026-12-07: [gs:*] and other PS2_IF_AGRESSIVE_LOGS output is runtime-gated, default off.
+// Opt in explicitly via PS2X_AGRESSIVE_LOGS during investigation. Code is kept (compiled with AGRESSIVE_LOGS=1).
+inline bool aggressive_logs_enabled()
+{
+    static const bool enabled = []()
+    {
+        const char *value = std::getenv("PS2X_AGRESSIVE_LOGS");
+        return value != nullptr && value[0] != '\0' && value[0] != '0';
+    }();
+    return enabled;
+}
+
 inline bool watch_call_diag_enabled()
 {
     static const bool enabled = []()
     {
         const char *value = std::getenv("PS2X_WATCH_CALL_DIAG");
         return value != nullptr && value[0] != '\0' && value[0] != '0';
+    }();
+    return enabled;
+}
+
+inline bool pad_read_diag_enabled()
+{
+    static const bool enabled = []()
+    {
+        const char *value = std::getenv("PS2X_PAD_READ_DIAG");
+        return value != nullptr && value[0] != '\0' && value[0] != '0';
+    }();
+    return enabled;
+}
+
+// 2026-12-07: sema/deadlock investigation diag (trigger capture + SignalSema ring).
+// Default off; opt in via PS2X_SEMA_DEADLOCK_DIAG. Observation only, no behavior change.
+inline bool sema_deadlock_diag_enabled()
+{
+    static const bool enabled = []()
+    {
+        const char *value = std::getenv("PS2X_SEMA_DEADLOCK_DIAG");
+        return value != nullptr && value[0] != '\0' && value[0] != '0';
+    }();
+    return enabled;
+}
+
+inline bool pad_force_keyboard_enabled()
+{
+    static const bool enabled = []()
+    {
+        const char *value = std::getenv("PS2X_PAD_FORCE_KEYBOARD");
+        return value != nullptr && value[0] != '\0' && value[0] != '0';
+    }();
+    return enabled;
+}
+
+inline bool jumpin_discover_enabled()
+{
+    static const bool enabled = []()
+    {
+        const char *value = std::getenv("PS2X_JUMPIN_DISCOVER");
+        return value != nullptr && value[0] != '\0' && value[0] != '0';
+    }();
+    return enabled;
+}
+
+inline uint64_t jumpin_discover_max_vblank()
+{
+    static const uint64_t value = []()
+    {
+        const char *raw = std::getenv("PS2X_JUMPIN_DISCOVER_MAX_VBLANK");
+        if (!raw || raw[0] == '\0')
+            return 100000ull;
+        return static_cast<uint64_t>(std::strtoull(raw, nullptr, 10));
+    }();
+    return value;
+}
+
+inline uint64_t jumpin_discover_max_skips()
+{
+    static const uint64_t value = []()
+    {
+        const char *raw = std::getenv("PS2X_JUMPIN_DISCOVER_MAX_SKIPS");
+        if (!raw || raw[0] == '\0')
+            return 10000ull;
+        return static_cast<uint64_t>(std::strtoull(raw, nullptr, 10));
+    }();
+    return value;
+}
+
+inline bool hid_pad_backend_enabled()
+{
+    static const bool enabled = []()
+    {
+        const char *value = std::getenv("PS2X_PAD_HID_BACKEND");
+        if (value && value[0] == '0')
+        {
+            return false;
+        }
+        return true;
     }();
     return enabled;
 }
@@ -226,7 +319,7 @@ inline void print_saved_location()
 #define PS2_IF_AGRESSIVE_LOGS(code) \
     do                              \
     {                               \
-        code;                       \
+        if (ps2_log::aggressive_logs_enabled()) { code; }                       \
     } while (0)
 
 #else

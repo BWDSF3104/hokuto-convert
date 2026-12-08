@@ -423,13 +423,10 @@ private:
         const uint64_t needed = work.type == WorkType::Gif ? static_cast<uint64_t>(work.data.size()) : 0ull;
         if (m_queueBytesLimit != 0ull && m_queueBytes.load(std::memory_order_relaxed) + needed > m_queueBytesLimit)
         {
-            lock.unlock();
-            std::unique_lock<std::mutex> waitLock(m_mutex);
-            m_cv.wait(waitLock, [this, needed]() {
+            m_cv.wait(lock, [this, needed]() {
                 return m_stop.load() || !m_active.load() || m_queueBytesLimit == 0ull ||
                        m_queueBytes.load(std::memory_order_relaxed) + needed <= m_queueBytesLimit;
             });
-            lock = std::unique_lock<std::mutex>(m_mutex);
         }
 
         if (m_stop.load() || !m_active.load())
@@ -486,6 +483,7 @@ private:
             Work work = std::move(m_queue.front());
             m_queue.pop_front();
             updateQueueBytes(work);
+            m_cv.notify_all();
             lock.unlock();
             process(work);
             lock.lock();
