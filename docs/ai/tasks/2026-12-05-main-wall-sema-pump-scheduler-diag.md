@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-05
-**Next Action**: buildonly r090_build_spin_diag 走行中（unified-buildonly・spin 診断計装反映・~37min LTCG）→ 完了実確認後 parallel 再現 run 投入（stall_par3・計装 exe）→ tick_ring executing/livePc で非yield spin 関数を特定 → root cause 確定 → 改修判断（symptom-avoidance 禁止・初期化順序変更禁止・heap 増量禁止・判断点は報告）。GGPO Phase 6 詳細設計は完了（ggpo-rollback-design.md §12: 保存範囲/build/reset/frame delay=1/state hash 拡張/入力枠組み/advance_frame 規約の 7 項目確定・未確定項目は理由記録済み）、実装はユーザー明示指示＋G3 合格待ち。
+**Next Action**: EDEADLK throw 機構確定（MSVC 14.44: std::mutex same-thread re-entry または self-join が _Throw_Cpp_error(_RESOURCE_DEADLK_WOULD_OCCUR)→二重メッセージ指紋。game path に join 無し→mutex re-entry 最有力。stall_par3_b は dump phase 後の throw＝解釈A）。診断計装をコード作成済み（未検証）: ps2_stall_diag.h/.cpp（VECH first-chance throw-site record・全スレッド StackWalk64 capture・GetThreadTimes CPU ms）+ ps2_runtime.cpp（VECH install・game thread system_error catch・R013TickRecord.gameCpuMs・dump 先頭 all_thread_stacks.txt）+ EeScheduler.cpp（dispatch system_error catch・rethrow）。ローカル構文ゲートビルド par4_diag_local_build 実行中→成功後 .114 unified-buildonly で共有ツリー rebuild（PDB/MAP 更新）→ unified-runner-only 1〜3 回（stall 率 60%・vblank~1200-1800）→ all_thread_stacks.txt + tick_ring gameCpuMs + [throw-site] で R1(block)/R2(spin) と throw 点を確定 → MAP でシンボライズ → root cause 確定 → 改修案をユーザー判断として報告（DMA/runtime 大規模改修禁止・symptom-avoidance 禁止）。
 
 ## 意図 / 背景
 
@@ -943,6 +943,71 @@ main pump loop（jal @0x123540 → sub_00297D80・return 0x123548・part_000.cpp
 **ビルド投入の前提（stall_par2_c 完了待ち）**: runner-only artifact は共有 exe `scratch\build\PS2Recomp_unified_dev_noltcg_ninja\ps2xRuntime\Release\ps2EntryRunner.exe`（.114 .status artifact 確認・a/b done）。stall_par2_c がこの exe で実行中のため **buildonly（共有 exe 再ビルド）と exe ファイルロック競合** → 完了後投入。stall_par2_c は旧 exe（diagnostic なし・vblank 478698＝68%・健全）で diagnostic 価値なし。
 
 **Next**: stall_par2_c 完了確認 → **buildonly `r090_build_spin_diag` 投入**（unified-buildonly・scratch/vendor_unified 同期込み・計装反映・~37min LTCG）→ 完了実確認（exe 更新日時/サイズ＋build.log 末尾）後 **parallel 再現 run 投入**（stall_par3_a/b/c・unified-runner-only・計装 exe）→ tick_ring `executing`/`livePc` で **非yield spin 関数を特定** → root cause 確定 → 改修判断（symptom-avoidance 禁止・初期化順序変更禁止・heap 増量禁止・判断点は報告）。GGPO 設計はドラフト完了・実装はユーザー明示指示＋G3 合格待ち。
+
+## stall_par3_b 再現＋spin 診断結果：非yield spin＝sceDmaSend stub（pc=0x293bd8）単点 stuck 確定（2026-12-08 10:1x）
+
+**再現（stall_par3_a/b/c・.114・計装 exe (executing/livePc)・unified-runner-only）**:
+- **stall_par3_a**: exit 1・run ディレクトリ空・exe 即時終了（出力なし・run.log 990 bytes＝コマンド行のみ）→ transient 起動失敗（b/c は同 exe で成功）→ 再投入候補（低優先・b で再現済み）。
+- **stall_par3_b**: exit 93・**vblank=1196**・meta elapsed 59.9s・reason=stall・**post_capture あり（frame=0・hardening 有効）**・dump 完全保存。
+- **stall_par3_c**: **clean 完了（exit 0・10:47:27・run.log 214,158,400 B）** — `Game thread returned. PC=0x1027a8 RA=0x297d98` で正常終了・**vblank 500000+ 到達**（line 1134746・completion-sema サイクル正常）・stall なし／EDEADLK なし／dump なし（target-vblank dump 非発生＝game thread が自然 return）→ **stall は確率的（ハードウォールでない）ことを確定**: par3_b は 1196 で stall、par3_c は 1196 を通過し 500000+ まで clean 実行。stall_hunt 集計（.114）: par2_a stall(1804)/par2_b stall(1238)/par2_c clean(478698)/par3_a 起動失敗(無効)/par3_b stall(1196)/par3_c clean(500000+) → 有効 5 run 中 stall 3（probabilistic・race 依存）。
+
+**tick_ring executing/livePc 結果（stall_par3_b・dump `\\192.168.2.114\Build\jobs\stall_par3_b\run\dump\`・rdram.bin/iop_ram.bin 回収済み 32MB/2MB）**:
+- **executing=1・livePc=0x293bd8 一定（全 60 サンプル loop=5100..23100・vblank=1196 凍結）**→ **非yield spin＝guest pc=0x293bd8 単点 stuck**（メインループ 0x123510..0x123570 巡回ではない＝stall_par2 の「tight-spin」仮説を**単点 stuck へ修正**・snapshot race は livePc 連続一定で解消）。
+- debug context（m_debugPc・dispatch 時のみ更新）: pc=0x297d98 ra=0x297d98（pump 0x297D80 帰還点・凍結＝最終 dispatch 以後 re-publish 無し）tick_ring running=0 → watchdog running_thread=1。dma=gif=785 凍結・gsw=0・vif=0。
+- watchdog.txt（dump +10s）: thread1 pc=0x293bd8 ra=0x293bd8 sp=0x1feffa0 status=0(Running) wait=0(id=0)・thread2/3/4 status=2(Waiting)。
+
+**stuck 点の同定（0x293bd8・静的解析）**:
+- **0x293bd8＝sub_00293BA0（0x293ba0-0x293bf0・part_014.cpp:62694-62809）の epilogue（`ld $ra,0x20($sp)` → `jr $ra`）＝`jal func_1014E8`（0x293BD0）の戻り点**。
+- **func_1014E8＝sceDmaSend stub（sub_001014E8・part_000.cpp:1640-1646）**: `ctx->pc = $ra(0x293bd8); ps2_stubs::sceDmaSend(...)`→**pc=0x293bd8 は stub が sceDmaSend 呼び出し前に事前設定**。submitDmaSend は DMA.cpp:202-205（`setReturnS32(ctx, submitDmaSend(...,false))`）。
+- **call chain**: メインループ 0x123540 → pump func_297D80（0x297d98 帰還・kernel call func_1027A0 @0x297D90）→ `jal func_293BA0` @0x297DE0（part_014.cpp:78287-78297）→ sub_00293BA0 → `jal func_1014E8`（sceDmaSend）@0x293BD0 → stub → sceDmaSend → submitDmaSend。
+- **epilogue 未実行の証拠**: saved $ra slot [sp+0x20]=[0x1feffc0]=**0x297de8（intact・caller 戻り先）**・live $ra=0x293bd8（上書き無し）→ game thread は **epilogue 前・sceDmaSend stub 呼び出し内 block**。rdram stack scan [0x1feef00..0x1fffffff]（u64）: **0x293bd8 ゼロ件**（epilogue self-loop 否定）。
+
+**thread2（DMA worker prio=8）餓死（stall_par2 裏付け・par3_b 同一シグネチャ）**: thread2 status=2(Waiting) wait=2(id=4)・sema4 count=0 waiters=1 lastSignaler=1(thread1)→ thread1 が sema4 signal 停止 → thread2 餓死 → DMA/GIF 停止。thread3/4 は sema9/sema10 待ち（通常 idle・無関係）。
+
+**否定された仮説**:
+- **jump-in 欠落 / 未登録 target**: func_1014E8（register_functions.cpp:71 table[1336]）・sub_00293BA0（:66758-66761 table[413414/413422/413425/413428]・**0x293bd8 も登録 entry**）登録済み・run.log に missing-target/jumpin/guest-branch ログゼロ（grep 確認）。
+- **epilogue self-loop（$ra=0x293bd8 で自己 jr）**: saved ra intact（0x297de8）→ epilogue 実行なら `jr $ra`→0x297de8（pump）でループせず・stack 内 0x293bd8 ゼロ件→ 否定。
+- **guest sema wait**: thread1 status=0(Running)・wait=0(id=0)→ sema block ではない。
+
+**submitDmaSend は bounded・exact block 点未確定**: chain walk `while (tagsProcessed < kMaxChainTags=4096)`（ps2_memory.cpp:1458）・REFS stall break（:1566-1571）・processPendingTransfers chunk loops 終端（:2042-2285）・gifCopyCount 増分（:2067）は submitGifPacket（:2068）の**前**→ **凍結＝stuck transfer は GIF submit 未到達**。未読 callee: resolveDmaChannelBase（:1352）/ dmaStallBlocks（:1566）/ translateAddress（:1403）/ 入れ子 processPendingTransfers（writeIORegister :1628 autoProcessTransfers）→ processVIF0Data/1Data（:2130/:2188）→ GS backend（pcsx2gs）。**exact block primitive は WinDbg live debug（windbg-ps2recomp-crash-analysis.md 正典）または targeted 計装で要確定**。
+
+**EDEADLK（KI-20261208-37・spin とは別または deadlock 検出終端）**: "Error during program execution: resource deadlock would occur" は dump 後（iop_done・run.log:3914）に出現・stall_par2 解析（本ファイル line 908）は「live GS read」に帰属・game thread（std::thread gameThread・scheduler->run()・:4001-4020）が std::system_error を throw して終了（gameThreadFinished=1・:4020）→ catch（:4014 `e.what()`）。**PS2Recomp source 内に明示的 EDEADLK throw 無し（grep: `#include <system_error>` :36 と main.cpp:108 terminate-handler catch のみ）→ C++ runtime/STL または deadlock 検出経路**。throw site 未確定。
+- **refinement（2026-12-08 10:5x・静的再検討・par3_b 再検査）**: ① meta.txt が 6 行で **post_capture 無し** → monitor スレッドの captureR013DumpFrame（:4648）が :4650 に到達せず共同死（live GS read ハング・hardening 経路・par2_a 注記と整合）。② EDEADLK メッセージ位置＝run.log 末尾（dump 時刻 10:11:35 以降）・watchdog 時点（10:11:45）gameThreadFinished=1 → **解釈競合 2 通り**: (A) game thread が sceDmaSend stub 内で ~50 秒 native block の後 EDEADLK を throw（executing=1/livePc 一定＝real block・timeout 付き待機候補）／(B) game thread は早期（elapsed ~15s）に throw して死亡し m_guestExecuting が stuck（:902-904 が exception-safe でない → 全サンプル executing=1 は stale 値）、EDEADLK は monitor の dump 段 GS read throw。**両解釈とも次の一手は同一: 全スレッド throw site 捕捉（WinDbg/cdb first-chance `sxd` または msvc!_CxxThrowException break・.114 headless で cdb 実行可）** → 再現 run 1〜3 回（各 ~2-3 分・.114 hit 率 3/5）で一意化。
+
+**.114 早期 stall（vblank ~1196-1804）**: stall_par2_a/b（1804/1238）と整合・local run（12445+）や旧 0x1e1a70 wall（98500）より早期。「.114 が早期 stall する理由」は未説明（line 907）。
+
+**Root cause（現行置信度・确定ではない）**: .114 stall＝**DMA send 経路のデッドロック**。game thread（thread1・main pump）が vblank ~1196 で sub_00293BA0（pump 0x297D80 ← メインループ 0x123540）から sceDmaSend（func_1014E8）へ入り**単点 stuck**（livePc=0x293bd8・executing=1・epilogue 未到達）。thread1 が sema4 signal を停止 → thread2（DMA worker prio=8）餓死 → DMA/GIF 凍結。game thread は最終的に EDEADLK で終了。**spin 診断は非yield spin を sceDmaSend DMA stub として特定＝stall_par2 の「メインループ tight-spin」仮説を DMA send 経路内の具体単点 stuck へ refine**。submitDmaSend 内の exact block primitive は live debug 待ち。
+
+**Next**: stall_par3_c 回収（健全→clean 700k or 後段 stall／stall→同一シグネチャ裏付け）→ **WinDbg live debug（または targeted 計装）で submitDmaSend 内 exact block 点を確定**（resolveDmaChannelBase / dmaStallBlocks / translateAddress / processVIF0Data/1Data→GS / EDEADLK throw site）→ root cause 確定 → 改修判断（symptom-avoidance 禁止・初期化順序変更禁止・heap 増量禁止・**DMA/runtime 大規模改修は禁止事項→判断点は報告しユーザー判断**）。stall_par3_a 再投入（transient 起動失敗）。GGPO 設計は完了済み（commit 3c44df7・push 済）→実装はユーザー明示指示＋G3 合格待ち。
+
+## EDEADLK throw 機構確定＋診断計装コード作成（2026-12-08 11:2x）
+
+**EDEADLK throw 機構の確定（実測・MSVC 14.44.35207＝BuildTools・本プロジェクトビルドと同一ツールセット）**:
+- 二重メッセージ `"resource deadlock would occur: resource deadlock would occur"` は MSVC `std::system_error(errc, msg)` で msg が code の標準メッセージと同一のときの特徴的指紋（`docs/ai/tmp/eadlk_origin_test.cpp` 実測）。
+- throw 源候補の実測結果: ① `std::thread::join()` self-join → 二重メッセージ一致（`<thread>:129-130` `_Throw_Cpp_error(_RESOURCE_DEADLK_WOULD_OCCUR)`）。② **`std::mutex::lock()` same-thread re-entry → 二重メッセージ一致**（`<mutex>:51-63` `_Mutex_base::lock()` → `_Mtx_lock` 失敗 → 同 throw・MSVC 14.44 は /O2 Release でも plain mutex re-entry を既定検出）。③ `std::recursive_mutex` re-entry → throw 無し（対照）。④ Win32 エラーコード 36 直呼び → 別メッセージ（不一致・否定）。
+- **game thread の DMA 経路に join は存在しない**（join は shutdown のみ: ps2_runtime.cpp:4927/:4933・main.cpp:46/:90・gs_pcsx2_backend.cpp:146/:174）→ **mutex same-thread re-entry が最有力**。ただし静的解析で二重ロック候補は見つかっていない（g_dmaStubMutex/m_completedDmacMutex/Adapter m_mutex/m_eventMutex はすべて short-scoped・単一階層）→ runtime 捕捉で throw 点を特定する。
+- **timeline 確定（stall_par3_b・run.log）**: job-runner は `cmd /c "(runCmd) >> run.log 2>&1"` 単一ハンドルで stdout/stderr をリダイレクト → ログ順序は信頼可能。par3_b は dump phase 完了（:3913 iop_done）後に EDEADLK（:3914）→ **解釈A（game thread は stall 中も生存・dump 開始後に throw）を支持**。std::cerr は非バッファ＋cout 明示 flush で順序保証。
+- watchdog 説明: monitor は `captureR013DumpFrame`（live GS readLocal cv.wait・worker stuck）でハング → host-loop-stale rounds=5（10:11:45・gameThreadFinished=1）→ rounds=10 exit 93（10:11:55）。`[pcsx2gs-error]` ログ無し → GS worker は throw していない。
+- **R1/R2 未解決**: R1=game thread が submitDmaSend チェーン内で native block（候補: `enqueueWork` の queue>64MB cv.wait・gs_pcsx2_backend.cpp:424-431・limit :27。last summary では queue_bytes=36.8MB）／R2=guest spin loop（dispatch 無し・ctx->pc 0x293bd8 凍結）。**判別器: game thread の CPU 時間（GetThreadTimes）— spin は CPU 消費（上昇）、block はしない（横ばい）**。
+
+**否定された仮説（静的・par3_b 再検査）**: dispatchIrq の block（EeScheduler.cpp:2030-2063 は queueInvocation のみ・非 block）／m_eventMutex の dispatch 跨ぎ保持（全箇所 short-scoped・waitForEvent は unlock して return）／EeDispatcherTransfer を EDEADLK の源とみなす（空構造体・内部 catch :649/:683/:907）／GS worker throw（[pcsx2gs-error] 欠如）／dmaStallBlocks の spin（:1713-1735 bounded check）／self-join（game path に join 到達経路なし）。
+
+**診断手法の検証（docs/ai/tmp・ローカル実測）**:
+- **SEH `__try/__except` throw 捕捉は破棄**: filter が EXCEPTION_CONTINUE_SEARCH＋C++ throw＋外側 C++ catch → crash 0xC0000409（`seh_variants.cpp`）。EXCEPTION_EXECUTE_HANDLER は例外を飲み込み ExceptionAddress は throw site ではない。C2713 で `__try`+try/catch 同一関数も不可。
+- **VECH（first-chance `AddVectoredExceptionHandler`）は有効**（`vech_throw_test.cpp` 実測）: e06d7363 を unwinding 前に捕捉・`CaptureStackBackTrace` は throw-site frame を含む（exe 範囲内）・C++ EH 挙動を破壊しない（empty-struct throw も正常 catch）。
+- **suspended-thread `StackWalk64` は有効**（`stackwalk_test.cpp` 実測）: `SuspendThread`+`GetThreadContext(CONTEXT_FULL)`+StackWalk64（`SymInitialize`+`SymFunctionTableAccess64`/`SymGetModuleBase64` コールバック）→ exe+DLL フレーム正しく取得（block 中 worker スレッドで検証）。
+- **ThreadNaming.h と windows.h は同一 TU 共存不可**（`tn_win_test.cpp` 実測: C2371 HMODULE 再定義 minwindef.h:251・C2556/C2373 GetProcAddress）→ 診断コードは別 TU 配置が必須。ps2_runtime.cpp は ThreadNaming.h を include（:11）のため windows.h 直接追加不可。
+
+**診断計装コード（scratch/vendor_unified・作成済み・未検証・commit 保留）**:
+- 新規 `include/runtime/ps2_stall_diag.h` + `src/lib/Kernel/ps2_stall_diag.cpp`（ps2_runtime 静的ライブラリ・Kernel glob 自動 pickup・CMakeLists 変更不要・ThreadNaming と別 TU で windows.h/dbghelp 競合回避）:
+  - `installThrowSiteVech()`: first-chance VECH（idempotent）— e06d7363 ごとに thread_local `ThrowSiteRecord{frames[16],frameCount,recAddr,hits}` へ `CaptureStackBackTrace`。
+  - `logLastThrowSite(where)`: 直近 throw の native stack を `[throw-site] where=... hits=... recAddr=0x... frame[i]=0x...` で cerr 出力。
+  - `threadCpuMs(handle)`: `GetThreadTimes` の kernel+user 累計 ms（R1/R2 判別器）。
+  - `captureAllThreadStacks(dumpDir)`: `CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD)`→各スレッド Suspend/GetThreadContext/StackWalk64（48 フレーム・モジュルベース+オフセット付き）→`all_thread_stacks.txt`→Resume。
+- `src/lib/ps2_runtime.cpp`: ① `runtime/ps2_stall_diag.h` include（:11 後）。② gameThread 生成前に `installThrowSiteVech()`。③ game thread catch に `std::system_error` 句追加（code/category/vblank/dbgPc + logLastThrowSite）＋既存 2 catch に logLastThrowSite。④ `r013GameThreadHandle`（`gameThread.native_handle()`・Windows のみ）。⑤ R013TickRecord に `gameCpuMs` 追加＋monitor サンプルで `threadCpuMs` 取得＋tick_ring 出力に `gameCpuMs=`。⑥ `r013DumpState` 先頭（create_directories 直後・hang し得る captureR013DumpFrame より前）で `captureAllThreadStacks(r013DumpDir)`。
+- `src/lib/Kernel/EeScheduler.cpp`: ① include 追加。② dispatch の `catch (const EeDispatcherTransfer &)` と `catch (...)` の間に `catch (const std::system_error &)` 追加（guestExecuting/m_running クリア・publishSnapshot・[ee-scheduler:system-error] code/category/what/thread/dbgPc + logLastThrowSite・**rethrow 維持**→game thread 側 catch へ伝播）。
+
+**ビルド投入経路（確定）**: ローカル構文ゲート = `background_build.ps1 start par4_diag_local_build`（`tools/analysis/r004/ninja_main_dev_noltcg.ps1 -Mode build`・実行中）→ 成功後 **.114 `unified-buildonly`**（共有ビルドディレクトリ `C:\Build\HokutoConvert\scratch\build\PS2Recomp_unified_dev_noltcg_ninja` を /Zi /DEBUG:FULL /MAP で再ビルド・PDB/MAP 更新・jobIsolation なし＝shared dir）→ **`unified-runner-only` 1〜3 回**（stall 率 60%・vblank~1200-1800・各 ~2-3 分）→ 回収: `all_thread_stacks.txt`＋tick_ring（gameCpuMs）＋`[throw-site]`＋run.log＋`.114` shared dir の `ps2EntryRunner.map`（38MB・オフラインシンボライズ用・cdb 不使用）→ R1/R2 と throw 点を一意化 → root cause 確定 → 改修案をユーザー判断として報告。
 
 ## Verification
 
