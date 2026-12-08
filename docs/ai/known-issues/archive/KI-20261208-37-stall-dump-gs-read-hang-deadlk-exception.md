@@ -1,6 +1,6 @@
 # KI-20261208-37: stall dump の live GS read ハング＋ゲームスレッド EDEADLK 例外 — 強化で緩和済み・root cause 未特定
 
-**Status**: 未解決・非 blocker（緩和済み: dump 順変更＋watchdog hard-exit。ハングと EDEADLK の root cause 未特定）
+**Status**: 解決済み（2026-12-08 クローズ・root cause 特定（lost wakeup＋double-lock）・修正適用・gsfix_run1..5 5/5 clean・EDEADLK ゼロ。dump ハングは緩和維持（順変更＋watchdog hard-exit）・bp_target_2 は別機構でクローズを妨げない）
 **Date**: 2026-12-08
 
 ## Symptom
@@ -46,7 +46,15 @@ ps2_runtime.cpp:
   全ファイル・capture が最後に実行（log 順 meta→rdram→iop→gpu-read-local→snapshot）・
   post_capture frame=1 640x478 gs-read-local:display1・watchdog 誤発火なし。
 
-## 未解明（root cause）
+## Resolution（2026-12-08 クローズ・ユーザー決定）
+
+- **root cause 特定**: `gs_pcsx2_backend.cpp` の enqueueWork backpressure 分岐に独立欠陥 2 つ — (B) m_mutex double-lock（waitLock 保持中に再ロック → 同一スレッド再入 → EDEADLK throw）・(A) lost wakeup（worker が GIF drain 後 m_cv を notify しない → 待ち手が ~55s block = stall 本体）。
+- **修正**: A = drain 後 `m_cv.notify_all()`・B = unlock/waitLock/再ロック除去 → `m_cv.wait(lock, pred)` のみ（単ファイル・net -2 行）。設計: `docs/ai/reference/gs-queue-backpressure-fix-design.md`。
+- **検証**: .114 並行 5 run（gsfix_run1..5・target 700000）全 clean — exit 0・crash マーカーゼロ・`reason=stall` ゼロ・vblank 700010〜701225（旧 stall 窓通過）。記録: commit `73dbc45`・`docs/ai/decisions/2026-12-08-gs-queue-backpressure-fix-verification.md`。
+- **残るギャップ（記録済み・非 blocker）**: backpressure 発火の直接確認が不完全（queue_bytes サンプル peak 67,038,288 B = limit の 99.9%・above-limit サンプルゼロ）。targeted 16KB 発火実験の guest 凍結は別機構（EDEADLK ゼロ）→ `KI-20261208-38` として記録・本クローズを妨げない。
+- **dump ハング部分**: 緩和（captureR013DumpFrame 順変更＋watchdog hard-exit・zombie 防止）として維持。live GS read ハング自体の root cause は未特定だが緩和で非 blocker 化済み。
+
+## 未解明（root cause）（歴史的記録・Resolution 上で解決済み）
 
 - live GS read がハングした理由（DLL 内部ロック? guest の GS アクティビティとの競合?）。
 - EDEADLK 例外の発生源（runtime/IOP ソース外・ライブラリ/STL/DLL 内部）。
