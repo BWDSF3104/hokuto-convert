@@ -209,6 +209,12 @@
 4. **決定論**: 再現 run 間の state hash 比較で同一 prefix（期待分岐点までに first diff なし）、または逸脱を文書化。
 5. **battle 観測のみ**: run が enum=2 に到達し、記録済みの START 連打以外の操作なしで完走。target vblank までに crash/stall しない。
 
+### 6.5 実測結果（2026-12-08・実装検証）
+
+- **run F/N/G 全 PASS**（task file `2026-12-08-auto-op-controller-v1.md` Verification 参照）: enum 遷移 0→1→2・frame ground truth 一致・crash/stall ゼロ・AUTO_OP 未設定時 byte-identical。
+- **決定論ペア**: scenario 経路（AUTO_OP 未設定）= DETERMINISTIC（common vblank 50 点・fields_first_diff={}）。**closed-loop 経路（AUTO_OP=1）= NON_DETERMINISTIC**（first diff vblank 5000・press anchor = charselect 検出 vblank が host タイミング依存で run 間変動）→ §5.2 の「決定論維持」claim は closed-loop 経路で実測により否定。§6.4 条件 4 は closed-loop 経路では未達 → 豁免（ground-truth 検証のみ）vs v1.1 per-vblank 検出フックはユーザー判断待ち。
+- **enum 発振観察**: run F で対戦中に enum 2→1（vblank 6988・reverse-no-input）→2（7867）→ §7 ポーズメニュー独立値 / overlay 映射の候補証拠。
+
 ---
 
 ## 7. v2 拡張枠

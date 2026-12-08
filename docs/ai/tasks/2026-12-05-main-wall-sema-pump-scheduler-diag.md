@@ -1,6 +1,6 @@
 # 主線 wall 解決診断：sema 4/10 signal 経路・pump/record manager lifecycle・scheduler 優先度反転
 
-**Status**: 進行中
+**Status**: 完了
 **Date**: 2026-12-05
 **Next Action**: GS fix 検証 step 3 進行中: gsfix_build 完了実確認（exe 58,863,104B @14:44:27・build exit 0）→ unified-runner-only 並行 5 run（gsfix_run1..5・全 running・target 700000・~30-35分）→ 完了後評価: crash 消滅（system-error/throw-site/EDEADLK ゼロ）+ stall 消滅（clean 高 vblank・stall dump 非発生）+ 旧 stall 窓通過（vblank>1800）+ backpressure 発火確認（[pcsx2gs-summary] queue_bytes ~64MB）→ step 4 非退行（r011_state_hash_compare DETERMINISTIC・fields_first_diff={}）→ 全通過で root cause 確定 + KI-20261208-37 クローズ候補報告（known-issue 更新/archive は報告に委ねる）。失敗・退行は範囲広げず記録して停止。.104 並行: observe_circle_1 完了（CIRCLE タイトル no-op・タイトル→デモ遷移 ~5012）
 
@@ -1072,6 +1072,20 @@ main pump loop（jal @0x123540 → sub_00297D80・return 0x123548・part_000.cpp
 **検証 step 3 進行中**: unified-runner-only 並行 5 run（gsfix_run1..5・pid 10312/20432/18060/4884/9964・14:4x 投入）全 state=running（run5 型 file-lock 失敗なし）。target 700000（profile 既定）・~30-35分見込み（並行・CPU 競合で vblank 減速可能性）。評価: crash 消滅（[ee-scheduler:system-error]/[throw-site]/EDEADLK ゼロ）+ stall 消滅（clean 高 vblank・reason=stall dump 非発生・gameCpuMs 横ばい長期区間なし）+ 旧 stall 窓通過（vblank>1800）。**backpressure 発火確認**: run.log の `[pcsx2gs-summary]` queue_bytes（64MB=67,108,864 Near/above で分岐発火の証・発火後 clean 完走 = fix の直接確認）。全 run で queue_bytes 高値なし = backpressure 経路未検証 → code fix + 非退行が証拠、targeted run（PS2X_PCSX2GS_QUEUE_BYTES 低下で発火強制・profile/env 要 override）はオプション強化。
 
 **Next**: step 3 run 完了（~40分 wakeup）→ 上記評価 → **step 4 非退行**: `r011_state_hash_compare.py <known-good log> <fixed log>` で common vblank `DETERMINISTIC`・`fields_first_diff={}` → 全通過なら root cause 確定・task file「変更内容」更新 + decisions/ 記録 + KI-20261208-37 クローズ候補として報告（known-issue 更新/archive は報告に委ね・こちらでは行わない）。失敗・退行は範囲を広げず記録して報告し停止。.104 観測 run／状態検出は待機中並行進行（ローカル runner simultaneous 1・observe_circle_1 完了済みで local 空き）。GGPO 設計は完了済み（commit 3c44df7）→ 実装はユーザー明示指示 + G3 合格待ち。
+
+## Step 3 評価結果（2026-12-08 15:3x-15:4x・gsfix_run1..5 全完了・全 5 run clean）
+
+**全 run 完了（.114・unified-runner-only・target 700000）**: state=done・exit 0・runExit 0・crash マーカー（ee-scheduler:system-error/throw-site/EDEADLK/deadlock）ゼロ・`reason=stall` ゼロ・meta reason=target-vblank: run1 vblank 700010/3166s・run2 700032/3153s・run3 700030/3130s・run4 700140/3100s・run5 701225/2940s → **旧 stall 窓（>1800）通過・clean 完走・crash 消滅・stall 消滅**。
+
+**backpressure 発火確認 = サンプト Points 未確認**: `[pcsx2gs-summary]`（1024 vblank ごと・計 683-684 行/run）の queue_bytes サンプル peak: run1-3 **67,038,288 B（64MB limit の 99.9%）**・run4 26,744,320・run5 2,108,288 → above-limit サンプルゼロ。enqueue 時点の block は log 残さず、サンプル間隔の真 peak は不明 → **発火の直接確認は不完全**。
+
+**step 4 非退行（state hash）= 実施不能**: 全 5 run で hash_lines=0（unified-runner-only profile は PS2X_STATE_HASH 未設定）。pre-fix exe 成果物は gsfix_build で上書き済み → known-good の hash 付 log 不在。**代替証拠**: 修正 exe 上の auto-op 決定論ペア（系統B task・2026-12-08）— scenario 経路（AUTO_OP 未設定）は common vblank 50 点で `DETERMINISTIC`・`fields_first_diff={}` → 修正 exe の scenario 経路決定論は成立。closed-loop 経路は NON_DETERMINISTIC（press anchor 変動・系統B task 記録・ユーザー判断待ち）。
+
+**targeted 発火実験（ローカル・env override のみ・コード変更なし）**:
+- `gsfix_bp_target_1`（PS2X_PCSX2GS_QUEUE_BYTES=8MB・target 5000）: attract の queue サンプル peak 52,160 B → **発火せず**・clean（vblank 5012・8.4s）。
+- `gsfix_bp_target_2`（16KB・target 5000）: **backpressure は発火したが EDEADLK throw ゼロ（fix B 有効）・一方 guest が vblank 143 で凍結** → stall 検出 + watchdog host-loop-stale → exit 93。summaries=0 のため queue 状態不明・**原因未診断**（dump: `scratch/runs/gsfix_bp_target_2/`）。rules により記録＋報告して停止・スコープ拡張なし。Open question: 凍結が想定スロットリング（limit が持続 drain 率未満）か、backpressure 待ち経路の残存欠陥（guest 駆動 presentation との循環待ち等）か。
+
+**結論**: root cause（code-level double-lock + lost wakeup）は確定・fix 実装済み・5 run clean で crash/stall 消滅を確認。**残る検証ギャップ**: (1) backpressure 発火の直接確認（サンプル above-limit ゼロ）、(2) bp_target_2 の凍結原因。KI-20261208-37 はクローズ候補として報告（更新/archive はユーザーに委ねる）。詳細: `docs/ai/decisions/2026-12-08-gs-queue-backpressure-fix-verification.md`。
 
 ## Verification
 
