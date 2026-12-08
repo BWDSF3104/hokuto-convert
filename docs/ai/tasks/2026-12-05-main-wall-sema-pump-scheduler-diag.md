@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-05
-**Next Action**: pc-history 計装（thread1 actual pc 連続サンプリング）を scratch/vendor_unified に実装 → .114 再ビルド＋parallel 再 run でメインループ（0x123510..0x123570・bnez $v0 ループバック）内の非yield spin 関数を確定 → root cause 確定 → 改修判断（symptom-avoidance 禁止・初期化順序変更禁止・heap 増量禁止）。stall_par2_c 回収＋rdram.bin の sub_00297D80 gp 変数解析も並行。GGPO 設計はドラフト完了・実装はユーザー明示指示＋G3 合格待ち。
+**Next Action**: stall_par2_c 完了確認 → buildonly r090_build_spin_diag 投入（unified-buildonly・scratch/vendor_unified の spin 診断計装反映・~37min LTCG）→ 完了実確認後 parallel 再現 run 投入（stall_par3・計装 exe）→ tick_ring executing/livePc で非yield spin 関数を特定 → root cause 確定 → 改修判断（symptom-avoidance 禁止・初期化順序変更禁止・heap 増量禁止・判断点は報告）。GGPO 設計はドラフト完了・実装はユーザー明示指示＋G3 合格待ち。
 
 ## 意図 / 背景
 
@@ -922,6 +922,27 @@ main pump loop（jal @0x123540 → sub_00297D80・return 0x123548・part_000.cpp
 **未確定**: spin 中の **actual pc**（tick_ring は dbgPc のみ＝yield 点は凍結するが非yield spin 範囲は不明）＝**メインループ内のどの関数が非yield spin しているか未確定**。確定には **pc-history 計装**（watchdog で thread1 actual pc を連続サンプリング・spin ループの pc 範囲または単点 stuck を記録）が必要。rdram.bin の sub_00297D80 gp 変数（gp-0x79AC=0x2FC6C4 / -0x7940 / -0x7920 / -0x793C / -0x791C / -0x7914 / -0x795C）も未回収。
 
 **Next**: pc-history 計装（thread1 actual pc 連続サンプリング）を scratch/vendor_unified に実装 → .114 再ビルド＋parallel 再 run で spin ループ（非yield 関数）確定 → root cause 確定 → 改修判断（symptom-avoidance 禁止・初期化順序変更禁止・heap 増量禁止・判断点は報告）。stall_par2_c 回収（健全なら clean 700k or 後段 stall）。rdram.bin 回収＋gp 変数解析も並行。GGPO 設計はドラフト完了・実装はユーザー明示指示＋G3 合格待ち。
+
+## spin 診断計装実装（tick_ring executing/livePc）＋ context model 確定・tight-spin 仮説 strong 化（2026-12-08 09:1x）
+
+**context model の確定（静的解析・`EeScheduler.cpp` / `ee_scheduler.h`）**:
+- **m_debugPc は dispatch 時のみ更新**: `publishDebugContext(context)`（`EeScheduler.cpp:3306-3312`・m_debugPc/Ra/Sp/Gp store）は dispatch 時（`:669`・thread 実行直前）にのみ呼ばれる＝命令ごとではない。よって tick_ring pc（=m_debugPc・`:4699`）の凍結は「最後の dispatch 以後 re-publish 無し」を示すにすぎない。
+- **live pc は currentContext()**: `R5900Context &context = running->activeContext()`（`:657`・**参照**）を `function(m_rdram, &context, &m_runtime)`（`:903`）へ渡す＝recompiled 関数が thread の activeContext を命令ごと更新。`currentContext()`（`:2221-2225`・public）は `&currentThread()->activeContext()`（live）を返す。**m_cpuContext は copy**（`copyMainContextToRuntime` `:3297-3304`・main context のコピー）で live でない。
+- **isExecutingGuest()**: `m_guestExecuting` は `function(...)` 実行中のみ true（`:902` true → `:903` function → `:904` false）。dispatch 間／idle では false。
+- **stall 検出は watchdog でなく host loop の no-progress ディテクタ**: dma/gif/gs/vif 無進歩 60 サンプルで `r013DumpState("stall")`（`:4717-4730`）。tick_ring は host loop 内記録（`:4690-4713`）で stall 中も loop counter 增加（**host loop は iteration 継続中**）。watchdog（`:4032`・別スレッド・heartbeat）は host loop 完全停止時のバックアップ。
+
+**tight-spin 仮説の strong 化**: m_debugPc=0x297d98（func_297D80 待機帰還点）凍結＝最終 dispatch が thread1 の 0x297d98 帰還。以後 thread1 が `function(...)`（`:903`）内で **yield せず tight spin** → 関数が返回せず m_guestExecuting 真のまま固化 → 再 dispatch 無し → m_debugPc 凍結・vblank/DMA/GIF 無進歩。ready-orphan 否定済み（in_ready_queue=1）＋ thread1 は sema block ではない（Ready/Running・wait=0）ため **guest 側非yield spin が最有力**。ただし単発 snapshot（scheduler pc=0x1027a8 / watchdog pc=0x293bd8 の矛盾）では stuck 点（メインループ 0x123510..0x123570 内のどの関数）未確定。
+
+**spin 診断計装を実装（scratch/vendor_unified・未ビルド・commit 保留）**: tick_ring（R013TickRecord）に 2 フィールド追加：
+- `executing`（bool）= `m_eeScheduler->isExecutingGuest()`（`:4701`）。
+- `livePc`（uint32_t）= `m_eeScheduler->currentContext()->pc`（`:4702-4703`・live activeContext pc）。
+- 記録（`:4708-4713`・aggregate order 一致検証済み）＋ output（`:4643`・`executing=`/`livePc=0x`）＋ struct（`:4144-4150`・コメント付き）。
+- **判別基準**: stall 中 `executing=1` かつ `livePc` が狭い範囲巡回 → guest tight-spin（livePc 範囲が非yield spin 関数を特定）。`executing=0`＋livePc 凍結 → blocked/idle。currentContext() の host loop 読取りは spin 中 m_currentThreadId/thread map 不変で安全（pc のみ race・32bit 読取りは diagnostic 許容）。
+- 前 section「watchdog pc-history」案は不採用＝tick_ring への isExecutingGuest/livePc 追加が簡潔（host loop が stall 中も iteration するためサンプリング継続・currentContext() が live pc）。
+
+**ビルド投入の前提（stall_par2_c 完了待ち）**: runner-only artifact は共有 exe `scratch\build\PS2Recomp_unified_dev_noltcg_ninja\ps2xRuntime\Release\ps2EntryRunner.exe`（.114 .status artifact 確認・a/b done）。stall_par2_c がこの exe で実行中のため **buildonly（共有 exe 再ビルド）と exe ファイルロック競合** → 完了後投入。stall_par2_c は旧 exe（diagnostic なし・vblank 478698＝68%・健全）で diagnostic 価値なし。
+
+**Next**: stall_par2_c 完了確認 → **buildonly `r090_build_spin_diag` 投入**（unified-buildonly・scratch/vendor_unified 同期込み・計装反映・~37min LTCG）→ 完了実確認（exe 更新日時/サイズ＋build.log 末尾）後 **parallel 再現 run 投入**（stall_par3_a/b/c・unified-runner-only・計装 exe）→ tick_ring `executing`/`livePc` で **非yield spin 関数を特定** → root cause 確定 → 改修判断（symptom-avoidance 禁止・初期化順序変更禁止・heap 増量禁止・判断点は報告）。GGPO 設計はドラフト完了・実装はユーザー明示指示＋G3 合格待ち。
 
 ## Verification
 
