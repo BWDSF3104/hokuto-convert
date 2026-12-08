@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-08
-**Next Action**: Phase 2 harvest 完了: stallwin800_verify_1（1M・default flow）の missing-target は exhausted（0x1e1a70 登録禁止/0x1f9190 棄却）+ graceful stub 12（jr ・non-fatal）のみ・fatal なし → jump-in 連鎖は 1M まで exhaustion。auto-op battle 表面は discovery run で sema 4/9/10 デッドロック（wait 系統・手順 step 5・ユーザー判断）に遮断。新規 jump-in 候補なし → 進行方向はユーザー判断待ち（wait 機構解析 / 探索 scene 指定 / 連鎖 exhaustion 受容）。GGPO 設計最終化完了済み。モジュール規模設計保留。
+**Next Action**: Phase 2 性格分け run 完了（autoop_charact_1・分岐 C）: discovery run の vblank 7883 sema 4/9/10 停止は旧窓（20×120）誤検知と確定。新窓 800×120 では target 20018 まで前進（reason=target-vblank・clean exit・missing-target 0 行）。battle 表面（auto-op・20018 まで）は clean・新規 jump-in 候補なし。default flow 1M も exhaustion 済み。探査済み両表面で jump-in 新規候補なし。GGPO 設計最終化完了済み。モジュール規模設計保留。
 
 ## 意図 / 背景
 
@@ -61,6 +61,15 @@
 - **結論**: default flow の jump-in 連鎖は **1M vblank まで exhaustion**（新規 fatal target なし）。0x28a1b4 は一時ストール（解決済み・窓拡大で前進確認）。
 - **auto-op battle 表面**: discovery run（jumpin_autoop_disc_1・旧窓 stall_samples=20・target 20000）は vblank 7883 で sema 4/9/10 デッドロック（thread1 dormant・`Game thread returned. PC=0x1cd0b0`・missing-target 0 行・self-jump なし）→ wait 系統（手順 step 5・ユーザー判断事項）。battle 表面の jump-in 探索ははこの stall で遮断。run F は 9007 まで stochastic 通過（非決定論的）。
 - **次**: jump-in 新規候補なし・battle は wait デッドロックで遮断 → 進行方向はユーザー判断（wait 機構解析 / 探索 scene 指定 / 連鎖 exhaustion 受容）。
+
+**Phase 2 性格分け run `autoop_charact_1`（2026-12-08・新窓 800×120・auto-op v1 + scenario START×3・target 20000）— 分岐 C**:
+- **構成**: discovery run `jumpin_autoop_disc_1` と同一（`-Line main -TargetVblank 20000 -Diag -SemaDiag`・`PS2X_AUTO_OP=1`・`PS2X_INPUT_SCENARIO=1500:START:75|2500:START:75|3500:START:75`・launcher `docs/ai/tmp/autoop_charact_1.ps1`）、**検知窓だけ新窓**（meta `stall_samples=800 sample_ticks=120` で確認・`-StallSamples` override なし）。exe r084 状態不変（58,791,936 B・0x21bd70 登録/0x1f9190 無し）。
+- **結果: vblank 7883 は旧窓誤検知（恒久デッドロックではない）**: 新窓では discovery run の停止点 7883 を通过し **target 20018 まで前進**（`reason=target-vblank`・vblank=20018・elapsed 120.084s・clean exit: main-loop-exit → game-join-done → exiting loop）。旧窓（20×120≈0.3-0.5s）が一時的ポーズを誤検知していた。job elapsed 2分7秒・exit:0。
+- **scheduler 裏付け（capture 時 vblank 20018）**: thread1 `status=1`（ready・`in_ready_queue=1`・dormant でない）・sema 4 `signalCount=15799`・`lastSignaler=1`（thread1 が actively signaling）・sema 4/9/10 `waiters=1` は battle 中の通常のスレッド同期（デッドロックではない）・sema_signal_ring active（vblank 19996 で signaler=1/2 継続）。
+- **missing-target = 0 行・guest-branch = 0 行**: battle 表面（auto-op・20018 まで）に jump-in 候補なし。
+- **auto-op 進行**: idle(vblank 0)→start-press(4958)→observe-battle(5318)→reverse-no-input(6988)→observe-battle(7870)→…→20018。
+- **分岐判定**: **分岐 C**（一時停止のち通過・恒久デッドロック除外）。分岐 A は不成立（新 missing-target なし）。分岐 B は除外（恒久停止ではない・target 到達）。
+- **結論**: vblank 7883 の sema 4/9/10 停止は旧窓（20×120）の誤検知。新窓（800×120）では battle が活性進行し target まで到達。battle 表面は clean。新規 jump-in 候補なし（default flow 1M は exhaustion 済み・battle 表面 20018 まで missing-target 0）。→ jump-in 調査は探査済み両表面で新規候補なし。
 
 ## Verification
 
