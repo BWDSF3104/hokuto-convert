@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-05
-**Next Action**: 詳細設計完了（docs/ai/reference/gs-queue-backpressure-fix-design.md）: stall = 2欠陥の合成 — A lost wakeup（worker が GIF drain 後 notify せず・run6 ~55s stall 主因）+ B double-lock（enqueueWork:432・EDEADLK crash）。修正 = A: worker ループ:488 後 m_cv.notify_all() + B: :425-433 を m_cv.wait(lock, pred) のみに置換。両方必要（A のみ→crash 頻繁化/B のみ→stall 残存）。**実装承認待ち**（ユーザーが『実装』指示なら scratch/vendor_unified に両変更適用 → 構文ゲート → .114 buildonly → 並行 runner run → crash/stall 消滅 + 非退行 state hash で確定 → KI-20261208-37 クローズ候補）
+**Next Action**: GS backpressure 修正 実装＋検証中: §5 両変更（A lost wakeup notify_all + B double-lock 除去）を scratch/vendor_unified gs_pcsx2_backend.cpp に適用済み → step1 ローカル構文ゲート PASS（exe 58,789,888B @14:07:41 実確認）→ step2 .114 unified-buildonly 起動中（gsfix_build・pid 9852・sync 実確認済・state=building @14:09・LTCG ~35分）→ 完了後 step3 unified-runner-only 並行 3-5 run（crash/stall 消滅検証）→ step4 state hash 非退行 → 全通過で root cause 確定 + KI-20261208-37 クローズ候補報告（known-issue 更新/archive は報告に委ねる）。失敗・退行は範囲広げず記録して停止。.114 待ち間は .104 観測 run/状態検出並行（ローカル runner 1 本）
 
 ## 意図 / 背景
 
@@ -1061,7 +1061,15 @@ main pump loop（jal @0x123540 → sub_00297D80・return 0x123548・part_000.cpp
 - **禁止事項との整合**: symptom-avoidance でなく genuine bug fix（lost wakeup + double-lock=UB）。~8 行 targeted 修正（単ファイル）で「DMA/runtime 大規模改修」非該当・generated guest code 非該当（hand-written runtime）だが **実装はユーザー判断ゲート**。
 - 検証計画（設計書 §8・承認後）: 両修正 → ローカル構文ゲート（ninja dev）→ .114 unified-buildonly → unified-runner-only 並行 3-5 run → crash 消滅（system-error/throw-site ゼロ）+ stall 消滅（clean 高 vblank・gameCpuMs 横ばい長期区間なし）+ 非退行（state hash）→ root cause 確定 → KI-20261208-37 クローズ候補。
 
-**Next**: 詳細設計をユーザーに報告済み（設計書 + 本セクション）→ **実装承認待ち**（ユーザーが「実装」指示なら §5 の両変更を scratch/vendor_unified に適用 → §8 検証 → 完了後「変更内容」更新 + decisions/ 記録 + KI-20261208-37 更新）。run7 停止済み（.114 解放）。GGPO 設計は完了済み（commit 3c44df7）→ 実装はユーザー明示指示 + G3 合格待ち。
+## 実装＋検証進捗（2026-12-08・ユーザー実装承認 received）
+
+**実装（§5 の両変更・scratch/vendor_unified のみ）**: `gs_pcsx2_backend.cpp` に修正 A（worker ループ :485 `updateQueueBytes(work);` 直後に `m_cv.notify_all();`）+ 修正 B（`enqueueWork` の unlock/waitLock/再ロック除去 → `m_cv.wait(lock, pred)` のみ）を適用。net -2 行（1263→1261）。queue limit/work 処理/初期化順序/heap 不変・コメント追加なし。読取り検証済み（:424-430 wait(lock)・:485-486 notify_all）。
+
+**検証 step 1 ローカル構文ゲート PASS**: `ninja_main_dev_noltcg.ps1 -Mode build`（増分・dev LTO OFF）→ gs_pcsx2_backend.cpp.obj コンパイル（302,245 B @14:07:34）→ ps2_runtime.lib → ps2EntryRunner.exe リンク（58,789,888 B @14:07:41・実確認）→ エラーなし。**注**: script の BuildDir は `scratch/build/PS2Recomp_unified_dev_noltcg_ninja`（2026-12-07 に main_dev→unified_dev 変更・script :12）＝AGENTS.md 正典コマンドの `PS2Recomp_main_dev_noltcg_ninja` 記載は古い（AGENTS.md は write-protected・known-issues 側で記録予定・本タスクは続行）。
+
+**検証 step 2 .114 unified-buildonly 起動中**: `gsfix_build`（pid 9852・detached・14:09 起動）。**Invoke-Sync 実確認**: .114 の gs ファイルが修正版に更新済み（35,166 B @14:05:50 = ローカル修正版と一致）。remote job state=building @14:09:12。LTCG ~35分見込み（par4b 実績）。完了は bg-build-notify + wakeup 保険（~42分）で受領 → exe/map/pdb 更新日時/サイズ + build.log 末尾で実確認。
+
+**Next**: .114 ビルド完了確認 → **step 3 unified-runner-only 並行 3-5 run**（crash 消滅: system-error/throw-site/EDEADLK ゼロ／stall 消滅: clean 高 vblank・reason=stall dump 非発生・gameCpuMs 横ばい長期区間なし／旧 stall 窓 vblank~1200-1800 通過）→ **step 4 非退行**: `r011_state_hash_compare.py <known-good> <fixed>` で common vblank `DETERMINISTIC`・`fields_first_diff={}` → 全通過なら root cause 確定・task file「変更内容」更新 + decisions/ 記録 + KI-20261208-37 クローズ候補として報告（known-issue 更新/archive は報告に委ね・こちらでは行わない）。失敗・退行は範囲を広げず記録して報告し停止。run5 型 file-lock artifact は transient として再投入。.114 待ち間は .104 観測 run／状態検出を並行進行（ローカル runner simultaneous 1 本）。GGPO 設計は完了済み（commit 3c44df7）→ 実装はユーザー明示指示 + G3 合格待ち。
 
 ## Verification
 
