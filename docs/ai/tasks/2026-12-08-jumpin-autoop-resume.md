@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-08
-**Next Action**: 0x28a1b4 ブロック理由の次調査: WinDbg 添付（診断 run 1 本許可・決定的）または長い停止窓 run で一時/恒久判別。cdImage 解決経路確認。モジュール規模設計は保留。GGPO 計測は run 空きに計画
+**Next Action**: 0x28a1b4 ブロック理由確定済み（一時 — 有界数秒 I/O ストール。根拠: r084 game-join-done=読み帰還・診断 run が 201600 超過し 318300 まで復旧前進・WinDbg 添付で GameThread 実行中）。r084 wall は stall ディテクタ（窓0.46s）の一時ストール誤検知。次はユーザー判断（CD 読み数秒ストール原因調査／stall 窓調整／他調査移行）。モジュール規模設計保留。GGPO 計測は run 空きに計画
 
 ## 意図 / 背景
 
@@ -36,6 +36,17 @@
 - **オフライン確認（2026-12-08・run 不要）**: ISO は D: に存在（4,610,785,280 B・2020-03-04・Archive）で **D: = DriveType 3（ローカルディスク）→ ネットワーク ドライブ遅延除外**。ISO 読みレイテンシ探针（`docs/ai/tmp/iso_read_latency.py`）: 8MB 読みが 4 オフセットとも **6.1-7.1ms → 低速メディア除外**。runner スクリプトに ISO パス直書きなし（unified_line_run.ps1 不在・run ログ "Using argv boot path"）→ ランタイムが実際に使う cdImage 解決経路は次調査項目。
 - **ブロック理由の候補（洗練済み）**: 実行時の一時的 I/O 競合／AV スキャン／ファイルロック（アイドリング時は読みが速いので実行時限定）、または長い有界 I/O のディテクタ誤検知（KI-20261208-36 同型）。恒久デッドロックは読みが速い事実と矛盾しないが未確定。
 - **次調査（分岐 c）**: (1) WinDbg 添付で停止中ゲームスレッドのネイティブスタック確認（診断 run 1 本許可・決定的手法・正典 windbg-ps2recomp-crash-analysis.md）、(2) より長い停止窓 run で一時/恒久判別、(3) ランタイムの cdImage 解決経路確認、(4) 上記で決まらなければ readHostRange 観測計装提案（実装ゲート・別途判断要）。モジュール規模設計はブロック理由確定まで保留。
+
+**0x28a1b4 ブロック理由診断（2026-12-08・WinDbg 添付 ＋ stall 窓拡張診断 run）— 判定: 一時（恒久デッドロックではない）**:
+- **診断 run `windbg_28a1b4_diag_1`**: `unified_line_run -Line main -TargetVblank 1000000 -Diag -SemaDiag -StallSamples 1000000`。stall ネットは正典スイッチ `-StallSamples` で実効無効化（env のみ・コード変更なし・`r013NoProgressSamples >= r013StallSamples`（ps2_runtime.cpp:4913）/`r013VblankFrozenSamples >= *3`（:4922）の両方不发火）。exe 58,791,936 B @17:25:31（r084 状態・0x21bd70 登録/0x1f9190 無し）。
+- **結果: r084 停止点 201600 を通過し vblank 318300 まで freeze なく前進** → 一時的 CD 読みストールが解消しゲームが復旧・継続。log: `scratch/runs/windbg_28a1b4_diag_1/windbg_28a1b4_diag_1.log`。
+- **WinDbg 添付（cdbX64・PID 13632・MS シンボルサーバー）**: **GameThread（thread 31・"GameThread" 説明）は guest コード実行中（`ucrtbase!fdrint` ← `ps2EntryRunner+…`）でファイル読みにはブロックされていない**。全 43 スレッド中 ReadFile/NtReadFile ゼロ → 復旧確認。log: `scratch/debug_logs/windbg_28a1b4_diag_attach1.txt`（55,055 B・gitignore・ローカルのみ）。
+- run は vblank 318300 で終了（exit code -1073740972・クリーンシャットダウンマーカー無し）。WinDbg 添付/デタッチとタイミング一致だが原因は確定せず。判定には影響しない（復旧は 318300 までに完了）。
+- **r084 裏付け**: r084 ログに `[run:game-join-start]`→`[run:game-join-done]`（14257-14258 行）。シャットダウンは `gameThread.join()` を伴う（ps2_runtime.cpp:5109）ため、join 完了＝ゲームスレッド終了＝**CD 読みが帰還**。r084 のブロックは一時。
+- **判定の根拠（3点）**: (1) r084 join 完了→読み帰還。(2) 診断 run（stall 窓無効）→ 201600 超過し 318300 まで復旧前進。(3) WinDbg 添付→ GameThread 実行中（復旧）・ファイル読みブロック無し。
+- **機構（オフライン確認）**: `sceCdRead`→`readCdSectors`→`readHostRange`（Support.h:402）は同期 `std::ifstream::read`（Support.h:430）→ネイティブブロック。guest CD パス（`\DATA\HK_B.BIN;1` 等）は cdRoot = elfDirectory = `scratch/extracted` の cd ファイル索引で解決。 Large file = `hk_b.bin`（611 MB）。cdImage フォールバック（`getCdImagePath`→`getIoPaths().cdImage`）は `configureIoPathsFromElf`（ps2_runtime.cpp:1415）が未設定→使用されず。全ドライブ（C/D/I/S）DriveType 3（ローカル）→ネットワーク遅延除外。
+- **r084 wall の再解釈**: stall ディテクタ（窓 0.46s = 20 samples × 120 ticks）が**一時的な数秒 CD 読み I/O ストール中に発火し、run を早期終了**させた。KI-20261208-36（長い有界 I/O の誤検知）と同型。ゲームは停止点を超えて前進可能（復旧）。
+- **未確認（後続・範囲外）**: CD 読みがローカルファイルで数秒を取る原因（AV スキャン／I/O 競合／Large read）。stall 窓（0.46s）が一時ストールに短すぎる問題。いずれもユーザー判断事項。
 
 ## Verification
 
