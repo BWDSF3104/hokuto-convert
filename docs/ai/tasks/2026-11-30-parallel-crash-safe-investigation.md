@@ -1,5 +1,5 @@
-**Status**: 進行中（Review非LTCG exclusion検証完了。remote review LTCG linkは2026-12-01 23:47:26 JST state=stopped。poller failedはジョブ失敗ではなくrun未到達。host-fps-1000 FPS gate前提は廃止）
-**Next Action**: .104側Review exclusionで0x11F570原因調査（実装指示待ち）。remote review jobはread-only確認のみ。FPS remoteはhost-fps-1000系整理を後続Kilo作業でまとめて行う。
+**Status**: 進行中（0x11F570解消・実装不要。Review非LTCG exclusion検証完了。remote review LTCG linkは2026-12-01 stopped。host-fps-1000 FPS gate前提は廃止）
+**Next Action**: 0x11F570原因調査完了・実装不要: mainline vendor_unifiedは登録済み（[32090]=sub_0011F540_0x11f540・register_functions.cpp:5301・generated case 0x11f570/label_11f570存在・harvest ALREADY_REGISTERED・mainline run vblank=30700到達によりboot heap init通過確認）。review tree（vendor_review）の0x11F570停止はgenerated table/host headerの[32090]欠落が原因・2026-12-02にFIX済み（FUN_0011f570登録・run2突破）。以前の「未登録（registered=False）」はreview tree基準のstale候補。remote review jobはread-only確認のみ。FPS remoteはhost-fps-1000系整理を後続Kilo作業でまとめて行う。
 **Date**: 2026-11-30
 **Origin**: remote received
 **Source**: 2026-11-30-parallel-crash-safe-investigation.md
