@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-08
-**Next Action**: r084 検証 run（background・target 1000000）完了通知 → 止点分類＋missing-target harvest → 単点適用サイクル。battle 表面の auto-op discovery リトライはキュー待ち（local runner 同時 1 本）
+**Next Action**: wait 系統止点 0x28a1b4 の機構解析（func_123790 周辺＋sema 4/10）を次調査。jump-in ループは wait 系統止点で飽和（0x1f9190 棄却・0x1e1a70 登録禁止）。GGPO 設計最終化は並行継続（計測は run 空きに計画）
 
 ## 意図 / 背景
 
@@ -21,7 +21,9 @@
 
 **r084 検証結果（2026-12-08・exit 0・11分48秒）**: `reason=stall vblank=201600 pc=0x28a1b4`・dma/gif 109691・**0x21bd70 missing-target ゼロ（登録有効・前進）**。止点 0x28a1b4 = wait/manager 系統（sema 4/10・ユーザー判断事項・jump-in ではない・手順により修正せず）。missing-target 残り: 0x1e1a70 ×15（登録禁止 KI-20261204-25・除外）+ 0x1f9190 ×1。
 
-**0x1f9190 単点サイクル**: r084 harvest（2  candidates・0x1f9190 のみ適用・0x1e1a70 は NOT_INSTRUCTION_BOUNDARY＋登録禁止で除外）→ 恒久 candidate `tools/analysis/r004/candidates/r004_candidates_jumpin_1f9190.txt` → pre-audit FAIL 期待 → apply（2 generated edits・1 register line）→ post-audit PASS → 増分ビルド exe 58,791,936 B @17:21:59 → 検証 run `apply_1f9190_verify_1` 起動（r084 と同一 env・~12 分・完了通知待ち）。
+**0x1f9190 単点サイクル**: r084 harvest（2 candidates・0x1f9190 のみ適用・0x1e1a70 は NOT_INSTRUCTION_BOUNDARY＋登録禁止で除外）→ 恒久 candidate `tools/analysis/r004/candidates/r004_candidates_jumpin_1f9190.txt` → pre-audit FAIL 期待 → apply（2 generated edits・1 register line）→ post-audit PASS → 増分ビルド exe 58,791,936 B @17:21:59 → 検証 run `apply_1f9190_verify_1` 起動。
+
+**0x1f9190 棄却（退行・2026-12-08）**: 検証 run `apply_1f9190_verify_1`（exit 0・9秒）は missing-target 0（登録有効）だが**到達点退行**: vblank 644 stall・dma 509・pc=0x2840a8・thread1 READY_ORPHAN（ready_queues=none・running_thread=0）＋sema 4/9/10 待ち vs r084（vblank 201600・dma 109691）。手順 step 3 の退行基準により単点取り消し（`r004_revert_dispatch_entries.py`・gen 2 行＋register 1 行・post-audit PASS）＋増分再ビルド（exe は r084 状態復帰）。**次**: 適用可能な候補なし（0x1e1a70 登録禁止 KI-20261204-25）→ wait 系統止点 0x28a1b4 の機構解析（func_123790 周辺＋sema 4/10）を次調査として開始。
 
 ## Verification
 
