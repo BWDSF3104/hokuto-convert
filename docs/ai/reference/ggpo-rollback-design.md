@@ -220,7 +220,7 @@ R009/DeveloperGuide「次の決定論的状態に影響しうる全値」に基�
 - `PSLLH/PSRLH/PSRAH` の shift 16-31 が SSE マスク挙動依存（#434）・`PADDUH/PSUBUH`・`PABSW/PABSH`・`PSLLVW/PSRLVW/PSRAVW` 誤値（#397）・`PROT3W` 誤翻訳（#435）→ 該当命令を**スカラー実装へ置換＋命令単位一致テスト**（`tests/determinism/`）。
 - VU0 macro-mode `VRNEXT/VRGET/VRINIT/VRXOR` の R レジスタ意味論未実装（#439）・VU1 interpreter 上位/下位命令の vf0 タイミング（#393）→ 意味論是正＋VU 出力ハッシュ比較。
 - `BC0T/BC0TL` 常に不成立・`BC0FL/BC0TL` delay slot 無条件実行 → 命令単位回帰テスト。
-- **浮動小数**: PS2 FPU/VU の丸めがホスト IEEE754 と一致する保証は**未検証**。不一致時は固定小数点化または FPU 再現が必要（Phase 02 で実測・不一致が広範囲なら方式 C 検討）。
+- **浮動小数**: PS2 FPU/VU の丸めがホスト IEEE754 と一致する保証は**未検証**。不一致時は固定小数点化または FPU 再現が必要（Phase 02 で実測・不一致が広範囲なら方式 C 検討）。**実測プロトコル最終化（2026-12-08）**: 単独テスト harness（runner 競合なし）で再コンパイル FP 命令結果を IEEE754 単精度参照命令セット（add/sub/mul/div/sqrt/変換・random seed）と比較＋コンパイラ FP フラグ（/fp precise・fast-math 無・FMA contraction 無）を確認。不一致検出時 → 固定小数点化または FPU 再現（方式 C 検討）。
 - **修正は upstream へ PR**（fork 管理ではなく上流追随）し、使うコミット SHA を `docs/RECOMPATIBILITY.md` へ固定。
 
 ### 6.4 thread model（確定・RECOMPATIBILITY §4）
@@ -341,8 +341,8 @@ matchmaking（相手特定・game version 一致確認）→ 対戦初期条件�
 
 **2026-12-08 更新**: 大半を §12 で詳細設計確定（**設計のみ・未実装・G3 未達のため実装禁止**）。各項目の状態:
 
-- **保存対象の完全範囲** → **§12.1 で確定**（IOP／DMA queue＋VIF／GS レジスタ／VU1／RNG／演出カウンタ＝保存対象・**guest RAM だけで完全でない**）。**要確定 3**: ① GS コマンド進行の simulation 帰属 ② guest dlmalloc host stub 状態の方針 ③ VU0 マイクロプログラムメモリ分離（desync 検出＋実測で確定・§10）。
-- **浮動小数丸め一致**（PS2 FPU/VU vs host IEEE754）— **依然未確定**（実測要・Phase 02・今回 7 項目に含まず）。
+- **保存対象の完全範囲** → **§12.1 で確定**（IOP／DMA queue＋VIF／GS レジスタ／VU1／RNG／演出カウンタ＝保存対象・**guest RAM だけで完全でない**）。**要確定 3 最終化済み（2026-12-08・§12.1 設計決定）**: ① GS コマンド進行の simulation 帰属 = guest 可視コマンドインターフェース状態（FIFO position/status）＋DMA queue/VIF = 保存対象・GS worker thread 内部進行 = presentation 非保存。② guest dlmalloc host stub = host 側状態は保存／復元しない・guest 可視 heap 状態（RAM 制御 block＋RAM 内容）を保存／復元。③ VU0 マイクロプログラムメモリ = boot 読込定数・save point 一回保存・VU0 マクロ／レジスタ状態 = per-frame cop2 コンテキスト。残存リスクと検証手段（desync 検出＋実測）は §12.1。
+- **浮動小数丸め一致**（PS2 FPU/VU vs host IEEE754）— **依然未確定**（実測要・Phase 02・今回 7 項目に含まず）。**実測プロトコル最終化済み（2026-12-08・§6.3 単独 harness）→ 計測待ち（単独 run queued・runner 競合なし）**。
 - **GGPO 現行コードの Windows/MSVC ビルド状態** → **§12.2 で確定**（**ビルド可能**・CMake 4.x は `-DCMAKE_POLICY_VERSION_MINIMUM=3.5` 回避要・実測 GGPO.lib/dll 生成・エラーなし）。
 - **入力遅延/予測上限/rollback 幅のパラメータ** → **§12.4 で初期値確定**（frame delay=1・根拠付）・**実測調整は依然未確定**（NETWORK.md）。
 - **原作入力仕様**（同時押し・優先順位・先行入力受付・方向保持・バッファ）→ **§12.6 で枠組み確定**（ControllerMap 論理入力）・**gameplay 挙動は依然未確定**（PCSX2 実測要・自律環境で manual playtest 不可）。
@@ -369,15 +369,15 @@ matchmaking（相手特定・game version 一致確認）→ 対戦初期条件�
 | **IOP 状態**（IOP RAM・IOP CPU context・IOP scheduler/timers・SIF・RPC server） | **要** | IOP が guest code（CDVD/メモリカード/SIF）を実行し simulation に影響。`IopSubsystem`（ps2_runtime.h:542 `m_iopSubsystem`・`:790` 生成）・`IopSubsystem::reset()` 存在（SIF.cpp:530）。 |
 | **DMA queue／VIF 状態** | **要** | DMA 転送（guest RAM↔IOP↔GS）＋VIF FIFO/packet 状態が guest 進行に影響。m_memory の dma/gif counter は observation のみ・queue/packet 状態本体が保存対象。 |
 | **GS レジスタ**（display mode 等・guest 可視） | **要** | guest が読む GS レジスタ＝simulation 状態。`m_memory.gs()`（GSRegisters）。 |
-| GS コマンド進行（コマンド FIFO/status） | **部分／要確定** | GS raster 描画出力＝presentation（ピクセルは保存しない・guest RAM 内 framebuffer は RAM として保存）。guest 可視のコマンドインターフェース状態（FIFO position/status）は保存対象。GS thread 処理の simulation 帰属は要確定（現行 GS thread は RDRAM 非参照・§6.4）。 |
+| GS コマンド進行（コマンド FIFO/status） | **確定（2026-12-08 設計決定）** | GS raster 描画出力＝presentation（ピクセルは保存しない・guest RAM 内 framebuffer は RAM として保存）。guest 可視のコマンドインターフェース状態（FIFO position/status）＋DMA queue/VIF = 保存対象。GS worker thread 内部進行 = presentation 非保存（GS thread は RDRAM 非参照・§6.4 → guest 影響なし・復元時は worker をインターフェース状態から再開）。残存: save instant の in-flight partial packet（frame 境界 save で窓が小さい）→ desync 検出で検証（§10）。 |
 | **VU1 パイプライン**（マイクロプログラムメモリ・レジスタ・上位/下位命令・vf0 タイミング） | **要** | VU1 が guest マイクロプログラムを実行し simulation に影響（出力→RAM/レジスタ）。`ps2_vu1_core/upper/lower.cpp`・`VU1Interpreter::resetScheduler()`（ps2_vu1_core.cpp:67）。 |
-| VU0 状態 | **要（CPU context 随伴）** | VU0 マクロ状態は CPU context（cop2）内。VU0 マイクロプログラムメモリ/レジスタの分離要否は要確認。 |
-| **guest dlmalloc 状態** | **要確定（方針未定）** | host stub 化（KI-20261127-15）。guest 側制御 block（0x2C7ED8 系）は RAM として保存。host stub 側 allocation metadata の保存／復元＋guest 要求終端整合の方針要確定（§10 改善案）。 |
+| VU0 状態 | **確定（2026-12-08 設計決定）** | VU0 マクロ／レジスタ状態 = per-frame CPU context（cop2）保存。VU0 マイクロプログラムメモリ = boot 読込定数・save point 一回保存（per-frame ではない）。分離確定: 実測／desync 検出で game が micro memory を書き換えることが判明した場合のみ per-frame 保存へ移す（§10）。 |
+| **guest dlmalloc 状態** | **確定（2026-12-08 設計決定）** | guest 側制御 block（0x2C7ED8 系・game allocator 0x3088D0 系）は RAM として保存。host stub 側 allocation metadata は保存／復元しない（host malloc 状態は guest 非可視かつ決定論的復元不可）。復元時 guest 可視 heap 状態（制御 block＋RAM 内容）を戻し、save 後の host 側割当はリークする（セッション／rollback 回数で bounded・許容）。guest 要求終端整合 = RAM 制御 block の復元でそのまま整合。 |
 | **RNG 状態（g_newlibRandNext）** | **要** | host static だが guest 可視（LibC.cpp:1117・LCG）。**game state へ明示移設**（§6.3 §3）・seed は frame 0 一致（guest 由来）。 |
 | 演出イベントカウンタ（「発生した」記録） | **要** | TEST_STRATEGY 状態ハッシュ対象・誤予測時 cancel（§7.5・presentation 層）。 |
 | ゲームが読むアニメーション状態・隠しカウンタ | **要** | DeveloperGuide「次の決定論的状態に影響しうる全値」（位置/タイマ/隠しカウンタ）。 |
 
-**確定**: guest RAM／CPU context／EE scheduler／IOP／DMA queue＋VIF／GS レジスタ／VU1／RNG／演出カウンタ／アニメーション状態＝保存対象。**要確定 3**: GS コマンド進行（simulation 帰属）／guest dlmalloc host stub 状態の方針／VU0 マイクロプログラムメモリ分離 → desync 検出＋実測で確定（§10）。**non-game state（保存しない・§5.3）**: レンダラ状態／テクスチャ LUT／音声データ／コードセグメント／GS raster 描画出力ピクセル／UI ウィンドウ状態。
+**確定**: guest RAM／CPU context／EE scheduler／IOP／DMA queue＋VIF／GS レジスタ／VU1／RNG／演出カウンタ／アニメーション状態＝保存対象。**要確定 3 最終化済み（2026-12-08・設計決定・各行参照）**: GS コマンド進行 = guest 可視インターフェース状態保存・GS thread 内部 = presentation 非保存／dlmalloc = host 側非保存・guest 可視 heap 状態保存／VU0 micro memory = 定数・一回保存。検証手段 = desync 検出＋実測（§10）。**non-game state（保存しない・§5.3）**: レンダラ状態／テクスチャ LUT／音声データ／コードセグメント／GS raster 描画出力ピクセル／UI ウィンドウ状態。
 
 ### 12.2 GGPO Windows/MSVC ビルド状態（項目2・§8.4 解消・実測確定）
 
@@ -424,6 +424,7 @@ D1＝同一プロセス内 3 回状態ハッシュ一致（同一初期状態＋
 - rollback 断裂（DeveloperGuide:180「2 フレームフラッシュが rollback に丸ごと消費され相手ユーザーが見えない」例・§3.3）は **frame delay 拡大ではなく presentation 層の defer/cancel（§7.5・演出を rollback 確定まで defer）で処理**するのが同ガイド推奨。
 - 予測上限 `GGPO_MAX_PREDICTION_FRAMES=8`（ggponet.h:34）→ frame delay=1 でも rollback 幅 ≈ transport−1 で上限内（60Hz・RTT 100ms≈6 frames なら rollback ~5 frames < 8）。
 - **実測調整残**（NETWORK.md 未確定・§8.4）: 反応性優先なら 0（rollback 最大・断裂は presentation で処理）、断裂不耐なら 2（ただし知覚される）。初期=1 が平衡点。
+- **調整実測プロトコル（2026-12-08 最終化・実装後フェーズ）**: rollback 実装後に frame delay 0/1/2 ごとに (1) rollback 幅 ≈ transport − frame delay、(2) 断裂可視性（presentation defer/cancel の効果・§7.5）、(3) 反応性（入力反応フレーム）を計測し、実測で選択する。実装前の計測は不可（GGPO 実装禁止・G3＋明示指示待ち）。
 
 ### 12.5 state hash カバレッジ拡張（項目5・§5.5 缺口の解消設計）
 
@@ -446,6 +447,7 @@ D1＝同一プロセス内 3 回状態ハッシュ一致（同一初期状態＋
 **未確定（PCSX2 実測要）**: 原作の **同時押し・入力優先順位・先行入力受付・方向保持・入力バッファ** の詳細。
 - **未確定理由**:  これらは **game 側入力処理の挙動**であり、確定には原作を PCSX2 で動作させコントローラ入力で実測する必要がある。現行自律環境では manual playtest（PCSX2 エミュレータ＋ISO＋コントローラ操作）が不可。
 - **実測計画**: PCSX2 で原作を動作→各項目を実測（同時押し組み合わせ＋優先順位、バッファフレーム数、方向保持フレーム、先行入力受付ウィンドウ）→§7.1 へ記録＋論理入力ビット列確定。
+- **実測プロトコル最終化（2026-12-08）**: 計測項目 = (1) 同時押し組み合わせと優先順位 (2) 入力バッファフレーム数 (3) 方向保持フレーム数 (4) 先行入力受付ウィンドウ。計測手段 = PCSX2 で原作を動作させコントローラ入力で実測。自律環境では manual playtest 不可のため、計測セッションはユーザー／manual または将来の自律 harness 要る。静的予備特定 = guest の pad/Sio2 読取りコード（Sio2Man syscall handler）でバッファ構造を予備特定（実測前準備）。gameplay 値は実測待ちのまま（枠組み §7.1/§7.2 は確定）。
 - **静的解析候補**: guest の pad/Sio2 読取りコード（Sio2Man syscall handler）でバッファ構造等を予備特定可能だが、**挙動確定は実測要**。
 
 ### 12.7 GGPO `advance_frame` 呼出規約（項目7・§3.1 解消・ggponet.h 実読確定）
