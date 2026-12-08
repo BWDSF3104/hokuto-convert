@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-05
-**Next Action**: run 9 クリーン 700k（vblank 700022・6 連続クリーン run4-9 → 恒久 stall 1/9 ~11%）。.114 ビルド r089_build_hardening 完了（exe 58,859,008 B @08:46:48・(a)(b)(c)＋hardening 反映・buildExit=0）。3 並行 stall 再現 run 投入済み（stall_par2_a/b/c・unified-runner-only 更新済み stall 計装 config・remote state=running・buildExit=0・jobIsolation per-job dump・GTX1660Ti moderate 3並行）→ 回収 bg-build-notify＋保険 wakeup +100m（wku_252e8d552001）。stall 再現時 .114 dump 回収→scheduler.txt thread1 三分岐＋gp_watch req_slot＋completion-sema log＋rdram.bin sub_00297D80 gp 変数で main loop（0x123540 領域）spin 特定＋root cause。GGPO 設計ドラフト完成済み（docs/ai/reference/ggpo-rollback-design.md・設計のみ・G3 未達・実装はユーザー明示指示待ち）。
+**Next Action**: pc-history 計装（thread1 actual pc 連続サンプリング）を scratch/vendor_unified に実装 → .114 再ビルド＋parallel 再 run でメインループ（0x123510..0x123570・bnez $v0 ループバック）内の非yield spin 関数を確定 → root cause 確定 → 改修判断（symptom-avoidance 禁止・初期化順序変更禁止・heap 増量禁止）。stall_par2_c 回収＋rdram.bin の sub_00297D80 gp 変数解析も並行。GGPO 設計はドラフト完了・実装はユーザー明示指示＋G3 合格待ち。
 
 ## 意図 / 背景
 
@@ -898,6 +898,30 @@ main pump loop（jal @0x123540 → sub_00297D80・return 0x123548・part_000.cpp
 **投入 run 数集計（2026-12-08 08:5x）**: ローカル run 9（クリーン・結果確定）＋ .114 3 並行（stall_par2_a/b/c・running・結果待ち）。stall ハント総数: run 1-9（local）＋ stall_par2_a/b/c（.114）。恒久 stall 1 捕獲（run 3・dump 喪失・強化 exe で再捕獲試行中）／ stochastic ~11-14%。
 
 **Next**: .114 3 run 回収（通知／wakeup）→ stall 再現 dump で main loop（0x123540 領域）spin ループ特定＋root cause 確定（GGPO 設計と並行）→ 根因確定後改修（判断点は報告・symptom-avoidance 修正禁止・初期化順序変更禁止・heap 容量の根拠なき増量禁止）。GGPO 設計はドラフト完了・実装はユーザー明示指示＋G3 合格待ち。
+
+## .114 stall 再現成功（stall_par2_a/b exit 93）＋dump 解析：main loop 特定・ready-orphan 否定（2026-12-08 09:0x）
+
+**再現成功（.114 3 並行・強化 exe (a)(b)(c)＋hardening）**:
+- **stall_par2_a**: exit 93・vblank=1804・meta elapsed 76.85s・`reason=stall`。**post_capture 無し**（live GS read が hang・hardening が dump 保存を優先して exception を飲み硬終了）。
+- **stall_par2_b**: exit 93・vblank=1238。a と同一シグネチャ。
+- **stall_par2_c**: 健全継続中（最終確認 vblank 114496・completion-sema サイクル正常・stall なし）。→ 再現率 **2/3**（stall は確率的・早期 vblank ~1200-1800 で発生・local の run 3（457924）と同機構の早期インスタンスとみなす）。
+- log 共通手順: `[r013:dump-phase] rdram_done/iop_begin/iop_done` → `Error during program execution: resource deadlock would occur`（EDEADLK・live GS read）→ `[r013:watchdog] host-loop-stale rounds=5 approx_stale_s=10 gameThreadFinished=1 dbgPc=0x297d98 dbgRa=0x297d98` → `watchdog-dump-done dir=C:\Build\jobs\<slug>\run\dump` → `rounds=10 sustained after watchdog dump - hard exit 93`。**hard-exit 93 動作確認＝zombie 化せず状態ファイル完全保存（dump hardening の検証成功）**。
+
+**dump 解析（`scratch/relay_artifacts/stall_par2_{a,b}/dump/`・text のみ回収済み・rdram.bin/iop_ram.bin は .114 残留）**:
+- **thread1（main pump）三分岐＝ready-orphan 否定**: scheduler.txt（dump-phase・a: seq=25739・ee_cycle=8867199436）thread1 **status=1(Ready)・wait=0・in_ready_queue=1・ready_prio=1**・pc=0x1027a8 ra=0x297d98 sp=0x1feffd0 gp=0x304070 waitEnterVblank=1802 waitCount=2439。**r087/r080 の「Ready なのに queue 不在」懸念は計装 (c)（inReadyQueue/readyQueuePriority）で否定＝scheduler 不変式違反ではなく guest spin**。watchdog.txt（~10s 後・a: eeCycle=8867199492）thread1 status=0(Running) pc=0x293bd8 ra=0x293bd8 sp=0x1feffa0 wait=0。
+- **thread2（DMA worker prio=8）餓死確認**: thread2 status=2(Waiting) wait=2(id=4)・**sema4 count=0 waiters=1 lastSignaler=1(thread1)@1802 signalCount=1088＝thread2 waitCount(1089)−1**（b: signalCount=805＝waitCount 806−1）。thread1 が sema4 を signal するのを停止 → thread2 餓死 → DMA/GIF 停止。
+- **tick_ring（a）**: vblank 1260→1294→1330→**1804 で凍結**（loop=11400 以降 vblank=1804 一定・**dma=gif=1089 固定**・**pc=0x297d98 一定**・running=0）。pc=0x297d98 は meta dbgPc/dbgRa と一致。
+- **thread3/4**: sema9/sema10 待ち（waitCount 5/4・waitAge 長居・通常 idle worker・stall 無関係）。sema3 count=1 未消費（lastSignaler=2）。
+- **gp_watch（a）**: record_pool 2fc4c0=0xac88e0・dlmalloc 2c7ed8=0x0 top=0x2c81d8 top_size=0x0（host stub 化 guest dlmalloc・stall と無関係）cb_vars gp-7DA0(signal_sema)=0x9 gp-7D94(pump_sema)=0xa gp-7AA8(flag)=0x1 produce=consume=2・req_ptr 398e78=0x2f9950（slot 中身は静的テーブル 0x5b81e682 等→**計装 (b) の request type 同定は不可決**）。
+
+**main loop 特定（静的解析・`ps2_recompiled_functions_part_000.cpp:147825-147945`）**:
+- メインループは **0x123510..0x123570**・`0x123570: bnez $v0, 0x123510`（`part_000.cpp:147934-147944`・`branch_taken_0x123570=(GPR_U64(ctx,2)!=0)→goto label_123510`・`eeCheckpointDue()` で return 可）でループバック。
+- ループ本体は 12 関数を直列 call: `func_298460`(0x123510)→`func_2920F0`(0x123518)→`func_2C0710`(0x123520)→`func_122F10`(0x123528)→`func_291F90`(0x123530)→`func_2984D0`(0x123538)→**`func_297D80`(pump・0x123540・jal→sub_00297D80・唯一の call site)**→`func_120150`(0x123548)→`func_123A30`(0x123550)→`func_142300`(0x123558)→`func_1235B0`(0x123560)→`func_1235E0`(0x123568)→`bnez $v0`。$v0 は直前 call（func_1235E0 等）の戻り値で loop 継続判定。
+- **tight-spin 仮説**: stall 中 tick_ring pc=0x297d98（dbgPc 一致・凍結・running=0）。dbgPc が yield 時更新ならば **thread1 が yield せずメインループを tight spin**（scheduler へ戻らず vblank 進行停止・thread2 も走らず sema4 signal 停止）。一方 scheduler/watchdog の pc（0x1027a8 syscall / 0x293bd8 func_293BA0 epilogue）は別 instants の snapshot で矛盾・**単発 pc では stuck 点確定不可**（snapshot race）。
+
+**未確定**: spin 中の **actual pc**（tick_ring は dbgPc のみ＝yield 点は凍結するが非yield spin 範囲は不明）＝**メインループ内のどの関数が非yield spin しているか未確定**。確定には **pc-history 計装**（watchdog で thread1 actual pc を連続サンプリング・spin ループの pc 範囲または単点 stuck を記録）が必要。rdram.bin の sub_00297D80 gp 変数（gp-0x79AC=0x2FC6C4 / -0x7940 / -0x7920 / -0x793C / -0x791C / -0x7914 / -0x795C）も未回収。
+
+**Next**: pc-history 計装（thread1 actual pc 連続サンプリング）を scratch/vendor_unified に実装 → .114 再ビルド＋parallel 再 run で spin ループ（非yield 関数）確定 → root cause 確定 → 改修判断（symptom-avoidance 禁止・初期化順序変更禁止・heap 増量禁止・判断点は報告）。stall_par2_c 回収（健全なら clean 700k or 後段 stall）。rdram.bin 回収＋gp 変数解析も並行。GGPO 設計はドラフト完了・実装はユーザー明示指示＋G3 合格待ち。
 
 ## Verification
 
