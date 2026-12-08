@@ -344,7 +344,7 @@ matchmaking（相手特定・game version 一致確認）→ 対戦初期条件�
 - **保存対象の完全範囲** → **§12.1 で確定**（IOP／DMA queue＋VIF／GS レジスタ／VU1／RNG／演出カウンタ＝保存対象・**guest RAM だけで完全でない**）。**要確定 3 最終化済み（2026-12-08・§12.1 設計決定）**: ① GS コマンド進行の simulation 帰属 = guest 可視コマンドインターフェース状態（FIFO position/status）＋DMA queue/VIF = 保存対象・GS worker thread 内部進行 = presentation 非保存。② guest dlmalloc host stub = host 側状態は保存／復元しない・guest 可視 heap 状態（RAM 制御 block＋RAM 内容）を保存／復元。③ VU0 マイクロプログラムメモリ = boot 読込定数・save point 一回保存・VU0 マクロ／レジスタ状態 = per-frame cop2 コンテキスト。残存リスクと検証手段（desync 検出＋実測）は §12.1。
 - **浮動小数丸め一致**（PS2 FPU/VU vs host IEEE754）— **計測済み（2026-12-08・§6.3 単独 harness）**: 実機 hardware vectors（ps2autotests）FAIL=0・IEEE754 は通常値一致 / 特殊値乖離（by design: Inf/NaN/denormal 無し・exponent 255 通常・饱和・div-zero → ±max）。runtime は PS2 正セマンティクス（`ps2_fadd` 等）を実機検証済み実装・recompiled code は这些 helper 使用 → **固定小数点化・方式 C 不要・FPU 再現は既存実装で充足**。詳細は §6.3。
 - **GGPO 現行コードの Windows/MSVC ビルド状態** → **§12.2 で確定**（**ビルド可能**・CMake 4.x は `-DCMAKE_POLICY_VERSION_MINIMUM=3.5` 回避要・実測 GGPO.lib/dll 生成・エラーなし）。
-- **入力遅延/予測上限/rollback 幅のパラメータ** → **§12.4 で初期値確定**（frame delay=1・根拠付）・**実測調整は依然未確定**（NETWORK.md）。
+- **入力遅延/予測上限/rollback 幅のパラメータ** → **§12.4 で初期値確定**（frame delay=2・ユーザー決定 2026-12-09・根拠付）・**実測調整は依然未確定**（NETWORK.md）。
 - **原作入力仕様**（同時押し・優先順位・先行入力受付・方向保持・バッファ）→ **§12.6 で確定**（枠組み ControllerMap 論理入力・**gameplay 挙動はユーザー決定 2026-12-08: PCSX2 実測不要**・忠実再コンパイルコードで決定・コントローラ実機テスト違和感なし）。
 - **guest dlmalloc stub 化と状態保存の整合** → **§12.1 要確定**（host stub 状態の方針未定・KI-20261127-15）。
 - **state hash の save/load 整合**（ハッシュ対象＝保存対象）→ **§12.5 で拡張設計確定**（IOP/GS/DMA/host static/VU ハッシュ追加・ハッシュ＝保存一致）。
@@ -417,13 +417,15 @@ D1＝同一プロセス内 3 回状態ハッシュ一致（同一初期状態＋
 
 ### 12.4 frame delay 初期値（項目4・§7.3 解消）
 
-**初期値: frame delay = 1**（local player 毎・`ggpo_set_frame_delay(session, player, 1)`・**初回 `ggpo_synchronize_input` の前に必須**・ggponet.h:420-427）。
+**初期値: frame delay = 2**（**ユーザー決定 2026-12-09**・local player 毎・`ggpo_set_frame_delay(session, player, 2)`・**初回 `ggpo_synchronize_input` の前に必須**・ggponet.h:420-427）。
 
-**根拠**:
-- DeveloperGuide:178: **格闘ゲームは frame delay >1 を中級者の大半が知覚し、上級者は 1 フレームでも知覚しうる**→平滑化を保ちつつ最小化。北斗の拳は格闘ゲーム（pixel perfect・tight joystick motion・§3.3）。
-- rollback 断裂（DeveloperGuide:180「2 フレームフラッシュが rollback に丸ごと消費され相手ユーザーが見えない」例・§3.3）は **frame delay 拡大ではなく presentation 層の defer/cancel（§7.5・演出を rollback 確定まで defer）で処理**するのが同ガイド推奨。
-- 予測上限 `GGPO_MAX_PREDICTION_FRAMES=8`（ggponet.h:34）→ frame delay=1 でも rollback 幅 ≈ transport−1 で上限内（60Hz・RTT 100ms≈6 frames なら rollback ~5 frames < 8）。
-- **実測調整残**（NETWORK.md 未確定・§8.4）: 反応性優先なら 0（rollback 最大・断裂は presentation で処理）、断裂不耐なら 2（ただし知覚される）。初期=1 が平衡点。
+**launcher 変数**: frame delay は **launcher から変更可能な変数**として公開する（セッション起動パラメータ／設定ファイル・launcher が `ggpo_set_frame_delay` へ渡す）。ハードコードしない。実行中の変更は新規セッション経由（同 API・初回 synchronize_input の前に呼ぶ必要あり）。
+
+**根拠と履歴**:
+- **2026-12-09 ユーザー決定: 初期=2（断裂優先）**。旧初期=1（平滑化優先）は本決定で supersede。DeveloperGuide:178「格闘ゲームは frame delay >1 を中級者の大半が知覚し、上級者は 1 フレームでも知覚しうる」→ 反応性コストを許容し、rollback 断裂（誤予測フレーム実行によるちらつき等）の解消を優先する。
+- rollback 断裂（DeveloperGuide:180「2 フレームフラッシュが rollback に丸ごと消費され相手ユーザーが見えない」例・§3.3）は同ガイド推奨の **presentation 層 defer/cancel（§7.5・演出を rollback 確定まで defer）** と併用する（断裂対策の第二層・§13.1）。
+- 予測上限 `GGPO_MAX_PREDICTION_FRAMES=8`（ggponet.h:34）→ frame delay=2 でも rollback 幅 ≈ transport−2 で上限内（60Hz・RTT 100ms≈6 frames なら rollback ~4 frames < 8）。
+- **実測調整（実装後フェーズ・NETWORK.md 未確定・§8.4）**: 反応性優先が実測示されれば 0/1 も候補（初期=2 固定ではない）。
 - **調整実測プロトコル（2026-12-08 最終化・実装後フェーズ）**: rollback 実装後に frame delay 0/1/2 ごとに (1) rollback 幅 ≈ transport − frame delay、(2) 断裂可視性（presentation defer/cancel の効果・§7.5）、(3) 反応性（入力反応フレーム）を計測し、実測で選択する。実装前の計測は不可（GGPO 実装禁止・G3＋明示指示待ち）。
 
 ### 12.5 state hash カバレッジ拡張（項目5・§5.5 缺口の解消設計）
@@ -466,6 +468,139 @@ D1＝同一プロセス内 3 回状態ハッシュ一致（同一初期状態＋
 7. 定数: `GGPO_MAX_PREDICTION_FRAMES=8`（`:34`・予測上限）／`GGPO_MAX_PLAYERS=4`（`:33`）／`GGPO_MAX_SPECTATORS=32`（`:35`）。
 8. エラーコード（`:92-106`）: `GGPO_OK=0`／`GGPO_ERRORCODE_SUCCESS=0`／`GENERAL_FAILURE=-1`／`PREDICTION_THRESHOLD=4`／`UNSUPPORTED=5`／`NOT_SYNCHRONIZED=6`／`IN_ROLLBACK=7`／`INPUT_DROPPED=8`／`PLAYER_DISCONNECTED=9` 等。
 9. `save_game_state` 規約確認（`:204-210`）: client がバッファ確保＋状態全内容コピー＋`*len` 設定＋optional `*checksum`＋`frame` 引数。`load_game_state`（`:212-219`）: rollback 冒頭に呼ばれ buffer/len から状態復元。`free_buffer`（`:228-232`）: save で確保したバッファ解放。`begin_game`（`:198-202`）: **deprecated**（実装必須だが `game` パラメータ無視）。
+
+---
+
+## 13. GGPO 前提の設計・検証・実測（2026-12-09・項目1〜5・設計／検証／実測のみ・実装しない）
+
+タスク: `docs/ai/tasks/2026-12-09-ggpo-predesign-verify.md`。ユーザー指示（2026-12-09）: 設計・検証・実測のみ。正式実装（step API・save 最適化・GGPO 統合・P1-a 等）は結果確認後にユーザーと另行で判断。範囲外: P1-a（延期）・P1-b/P1-c/P2-b・v1.1 per-vblank hook・PCSX2 原作入力実測。
+
+### 13.1 simulation/presentation 分離（項目1）
+
+**目標（§4.2）**: headless 固定ステップ simulation（`step(frame_input)`・カウンタ駆動・wall-clock 非依存・presentation/audio/network I/O なし）＋ presentation 層（60fps pacing・defer/drop）＋ GGPO 駆動ループ（§12.7: `ggpo_synchronize_input` → `step` → `ggpo_advance_frame`・毎フレーム `ggpo_idle`）。**待ち（pacing/network/rollback）は全て presentation 側に置き、simulation は待たない。**
+
+**現状（検証済み事実）**:
+- `PS2Runtime::run()`: GameThread が EeScheduler::run()（hostDeadline wall-clock pacing・`PS2X_SCHED_DETERMINISTIC=1` で選択は cycle-based）、GS スレッドは分離（nonimpeding・RDRAM 非参照）、vsync worker、pad はリアルタイムサンプリング。
+- **wait が state に影響しないことの検証（既存証拠）**:
+  1. **contention D2**（`.114`・runner 3 本並列・loop_tick ばらつき 1920〜6600 = pacing 3.4 倍変動）: 全ペア state hash DETERMINISTIC → host loop の pacing 変動は guest state を変えない。
+  2. **D1 vs D2 ram hash 一致**: simulation-only（`runDeterminismTest`・GS presentation/host loop なし）の vblank=100 `ram=0x3a1f300ee7ee1cc0` == フル `run()` の vblank=100 同値（D2 3 プロセス・D1・D4 で一致）→ presentation/pacing の有無は state を変えない。
+  3. **D4 100 サイクル**: save→load→再 run ×100 で drift=0 → 状態遷移の反復で drift を蓄積しない。
+
+**設計（実装は後続・今回実施しない）**:
+- simulation ループ: `while (!stop) { ggpo_synchronize_input → step(logical_inputs[frame]) → ggpo_advance_frame }`。`step` は 1 vblank frame だけ進行して frame 境界で戻る（§13.2 要件）。blocking なし。
+- presentation ループ: 別スレッド／タイマが確定済み最新 frame state を 60fps で消費。simulation が先行したら defer/drop（§7.5・演出を rollback 確定まで defer）。待ち・_buffer 枯渇・表示は全てここ。
+- **依存**: P1-a（host clock 除去・完全 cycle-based）— 現状は SCHED_DETERMINISTIC=1 で選択が cycle-based だが hostDeadline がイベント fired に影響しうる → machine 間 robust 分離には P1-a 要（延期・G3 記録）。
+- 入力注入: frame 番号紐付け論理入力（§7.1/§7.2・ControllerMap）を `step` 引数に。simulation mode では pad backend のリアルタイムサンプリングを論理入力注入へ置換（検証環境は btns 定数で既充足）。
+
+### 13.2 単一 frame step の可否と要件（項目2）
+
+**現状: step API は存在しない。** frame 粒度の制御は `run()` ＋ `setTargetVSyncTick(N)`（vblank N で停止・`runDeterminismTest` 使用）のみ。任意状態から 1 frame だけ進行する真の single-frame step は未実装。
+
+**現時点で検証可能なもの**:
+- boot からの frame 粒度再現: D1 target=1（bisect で使用）・target=100 で検証済み。
+- boot 時 save→load→再 run: D4（100 サイクル）検証済み。
+- **mid-run（任意 frame）save→restore→再 run（D3 相当）は未検証**: API 自体は公開済み（`saveState`/`loadState`）で技術的には可能（frame N で save → N+K まで run → loadState → N+K まで run → hash 比較）だが、callback／transient state の整合が未確認（D3 延期理由・下記要件 3/4）。**今回実装しない。**
+
+**要件リスト（step 実装時・ユーザーと另行判断）**:
+1. `step(frame_input)` 公開 API: 現状態から正確に 1 vblank frame 分だけ進行（callback 含む）・frame 境界で戻る。presentation/audio/network I/O なし。
+2. frame 入力注入: frame 番号紐付け論理入力（§7.1/§7.2）を step 引数で受ける。simulation mode は pad リアルタイムサンプリングを置換。
+3. **callback 直列化**: std::function callback（GIF packet/VU1 mscal/mscnt/GS vsync 等）が再入可能かつ保存整合（loadState 後の callback 内部状態が復元状態と不一致にならない）。D3 blocker・GGPO rollback 再実行の前提。
+4. **transient state 処理**: mid-run の pending transfer（GIF/VIF queue・DMA packet・path3 mask 等）は現行 loadState で clear のみ → frame 境界で空を保証するか capture/restore が必要。
+5. hostDeadline の cycle-based 化: P1-a（延期）— wall-clock 非依存 step の robust 化の前提。
+6. GS スレッド分離: frame 中も GS thread が RDRAM を参照しない（現状 nonimpeding で充足）・presentation 消費は frame 確定後。
+
+### 13.3 state hash 完全性監査（項目3・ハッシュ対象＝保存対象の照合）
+
+**ハッシュ機構 3 層（現行）**:
+
+| 機構 | 出力箇所 | カバー |
+|---|---|---|
+| 周期 `[r011:state-hash]` | EeScheduler.cpp:3467（`PS2X_STATE_HASH` 間隔・VBlankStart） | vblank/eeCycle/heapEnd/ram（32MB FNV-1a）/ctx/sched |
+| 周期 `[r011:state-parts]` | EeScheduler.cpp:3474 | heapEnd/cpu（full）/gpr128/cop0/cop1/cop2/vu0/delay/sched（alarm 詳細込）/ready（queue size+threadId）/pending（invocation 毎）/alarm（alarm 毎）/deadline（cycle/event/seq 毎）/ram＋ram_N（chunk 毎） |
+| `DeterminismFingerprint` | EeScheduler.cpp:945-1055（D1/D4・runDeterminismTest 出力） | ramHash（32MB）/ctxHash（running thread の pc+GPR のみ）/schedHash（scalar＋thread の tid/pc/status/priority/waitReason＋sema の id/count/waiters.size＋evflag の id/bits）/eeCycle/vsyncTick/**rng** |
+
+**保存対象（`GameState`・`saveState` ps2_runtime.cpp:5175）**: rdram/scratchpad/iopRam/gsVram/GS レジスタ（copyGsRegisters）/vif0+vif1 レジスタ/dma レジスタ ×10/EE タイマ ×4（count/mode/compare/hold/clockRemainder）/TLB/ioRegisters/VU0+VU1 code+data/codeRegions/rng/cpu/guest heap（base/end/limit/suggestedBase/configured・callbackStack floor+top・blocks）/scheduler（`EeScheduler::saveState`:522 — thread 全 context＋entry/stack/gp/attr/priority/status/waitReason/wait payload＋ID counters（semaphore/eventFlag/alarm/intc/dmac）＋intc/dmac handler queue＋eventSequence/invocationSequence＋vsyncFlag/TickAddress＋gsVSyncCallback(+gp/sp)）。`loadState`:5260 は更に transient を clear（pendingGif/Vif0/Vif1 transfer・completedDmacCauses・path3Masked(Fifo)・vif1PendingPath2*・stalledDrainChannel）し rng/cpu/heap/scheduler を復元。
+
+**ギャップ表（保存 vs ハッシュ vs §12.1 要件）**:
+
+| 状態 | 保存 | 周期 hash | fingerprint | §12.1 | 缺口 |
+|---|---|---|---|---|---|
+| rdram | ✓ | ✓（ram+chunk） | ✓ | 必須 | 一致 |
+| scratchpad | ✓ | ✗ | ✗ | 必須 | **hash 欠** |
+| iopRam | ✓ | ✗ | ✗ | 必須（IOP） | **hash 欠** |
+| IOP CPU/scheduler/timers | ✗（resetIop のみ） | ✗ | ✗ | 必須 | **保存＋hash 欠** |
+| gsVram | ✓ | ✗ | ✗ | GS 内部（presentation 寄り） | hash 欠（保存は無害） |
+| GS レジスタ | ✓ | ✗ | ✗ | 必須 | **hash 欠** |
+| VIF0/VIF1＋DMA レジスタ | ✓ | ✗ | ✗ | 必須（DMA/VIF） | **hash 欠** |
+| DMA queue/packet 内部 | ✗（transient・load 時 clear） | ✗ | ✗ | 必須 | **保存欠** |
+| EE タイマ | ✓ | ✗ | ✗ | guest-visible | **hash 欠** |
+| TLB | ✓ | ✗ | ✗ | guest-visible | **hash 欠** |
+| ioRegisters（MMIO） | ✓ | ✗ | ✗ | 必須 | **hash 欠** |
+| VU0/VU1 code+data | ✓ | vu0 part ✓ | ✗ | 必須 | fingerprint 欠 |
+| VU interpreter 内部 | ✗（reset のみ） | ✗ | ✗ | 必須（VU1 pipeline） | **保存欠** |
+| rng | ✓ | ✗ | ✓ | 必須（host static） | **周期 hash 欠**（D2 比較は未カバー） |
+| main CPU context | ✓ | parts: cpu/gpr128/cop0/1/2/delay ✓ | ctx（pc+GPR のみ） | 必須 | fingerprint は parts より狭い |
+| thread 全 context（HI/LO/COP/FPU・非実行 thread 含む） | ✓ | schedHash は tid/pc/status/priority/waitReason のみ | 同左 | 必須 | **hash 深度欠** |
+| scheduler scalar/ID/queue | ✓ | sched+ready+pending+alarm+deadline ✓ | schedHash ✓ | 必須 | 一致 |
+| heap blocks | ✓ | heapEnd のみ | ✗ | 必須 | **hash 深度欠**（blocks 本体は未ハッシュ） |
+| RPC host 状態 | ✗（resetRpcState） | ✗ | ✗ | guest-visible 構造体は rdram 内 ✓ | **保存欠**（P2-a 発見・reset で対応済） |
+| SIF host レジスタ | ✗（reset/reseed） | ✗ | ✗ | guest-visible は ioRegisters/RAM ✓ | 保存欠（低リスク） |
+| pad backend 状態 | ✗ | ✗ | ✗ | 入力は GGPO 供給 | 対象外（host 観測のみ） |
+| hostDeadline | ✗（load 時 cycle-based・設計どおり） | ✗ | ✗ | cycle-based 後必須 | **既知缺口・P1-a 依存** |
+| presentation／演出カウンタ | ✗（未実装） | ✗ | ✗ | 必須 | **未実装**（presentation 層なし） |
+
+**結論**:
+1. **保存 ⊃ ハッシュ**: scratchpad/iopRam/gsVram/GS レジスタ/VIF/DMA レジスタ/タイマ/TLB/ioRegisters/VU code/heap blocks は保存されるがハッシュ未対象 → これらの desync は D1/D2/D4 で直接検出されない（guest 挙動 → RAM 分岐として間接・遅延検出）。**silent desync リスク**。
+2. **§12.1 必須だが保存欠**: IOP CPU/scheduler・VU1 pipeline 内部・DMA queue/packet 内部・RPC host 状態・transient transfer（clear のみ）・hostDeadline（P1-a 依存）・presentation カウンタ（未実装）。
+3. **rng が周期 hash 不入** → D2 プロセス間比較は rng をカバーしない（D1/D4 fingerprint のみカバー）。
+4. §12.5 拡張設計（IOP/GS レジスタ/DMA queue/host static/VU ハッシュ）は未実装 — 本監査で現行缺口が §12.5 予測と一致＋P2-a 追加事項（rng の fingerprint 載せ・保存側）を確認。
+5. **§12.5 原則「ハッシュ＝保存一致」は現状不満足** → GGPO 実装の前提条件として §12.5 拡張実装が必要（保存漏れの早期検出・§12.5 用途）。
+
+### 13.4 save 速度実測（項目4）
+
+**手法**: `runDeterminismTest` に `PS2X_SAVE_TIMING=<n>` env-gate 計測を追加（ps2_runtime.cpp・boot/captureInitialState 後・loop 前）: n 回の `saveState(timingState)`/`loadState(timingState)` を `steady_clock` µs で計測・min/avg/max 出力・初回（cold-alloc）を単独出力。計測後 state = 復元済み boot 状態（D1 loop の iter 0 は reset なしでこの状態から実行・fingerprint 一致で無副作用を確認）。
+
+**結果（2026-12-09 実測・.104・boot 状態・50 サイクル・D1 target=100 iter=1・`PS2X_SAVE_TIMING=50`）**:
+- cold-alloc（初回・GameState ベクタ確保込み）: **save=7091µs / load=3548µs**
+- warm（capacity 再利用・min/avg/max µs）: **save=2637/3405/7091・load=2639/3747/4636**（avg は cold 含む。warm 平均 ≈ save 3.3ms / load 3.75ms）
+- **判定: budget 超過**。1 frame budget = 16.67ms の 10% ≈ **1.67ms** に対し、warm save ≈ 3.3ms（**約 2 倍**・frame 時間の約 20%）／cold ≈ 7.1ms（約 4.3 倍）／load ≈ 3.75ms（約 2.2 倍）。→ **最適化設計が必須**（実装は後続判断・下記）。
+- 副作用なし確認: 計測ループ後の D1 fingerprint は参照値と完全一致（ram=0x3a1f300ee7ee1cc0・ctx/sched/rng 一致・verdict=PASS drift=0）→ save→load ラウンドトリップは状態を保持（§13.3「保存＝復元一致」の追加証拠）。
+- 条件: boot 状態（heapBlocks=0・heapEnd=0x39c100）で計測。mid-run（heapEnd≈0x1fcb180・blocks=3）はやや増加見込みだが同オーダー。
+
+**最適化設計（超過確認済み・実装は後続判断）**:
+- **dirty page tracking**: rdram ページ別 dirty bitmap（32MB/4KB = 8192 ページ）→ dirty ページのみ保存。prediction 中の rollback 再実行は read-only → dirty rate は低い見込み。
+- **ページ単位増分ハッシュ**: ページ別ハッシュ（現行 ram_N chunk = 64KB × 512 が基礎）→ dirty ページのみ再ハッシュ。rollback 時にページ別 hash 比較で差分領域特定。
+- **buffer 戦略**: GGPO `save_game_state` は save 毎バッファ確保＋`free_buffer` 解放（§12.7:9）→ 事前確保の再利用可能バッファプールで 32MB 確保を回避（本計測は capacity 再利用の best case・cold-alloc 回数を別計上）。
+- **保存とハッシュの分離**: state コピー（memcpy）が critical path・checksum は optional（§12.7:9）→ ハッシュは遅延／別スレッド化。
+
+### 13.5 PS2Recomp 決定論バグ監査と修正方針（項目5）
+
+**監査方法**: 現行ツリー（scratch/vendor_unified・upstream pin `ccc1655`）＋ upstream issue（#434/#397/#435/#439/#393・github.com/ran-j/PS2Recomp）＋ 北斗生成コード（generated parts）での使用 grep。
+
+**項目別結果（全バグはコード上に存在・北斗生成コードはいずれも未使用）**:
+
+| 命令／機構 |  locations | バグ | 正解 semantics | 北斗での使用 |
+|---|---|---|---|---|
+| PSLLH/PSRLH/PSRAH（#434） | mmi_translator.cpp:110-115 | raw `sa` を `_mm_slli/srli/srai_epi16` へ渡す | `sa[3:0]`（sa=16→変化なし・sa=31→shift 15） | **未使用**（生成コードに `_mm_slli/srli/srai_epi16` 皆無） |
+| PADDUH/PSUBUH（#397） | mmi_translation_helpers.cpp:107-110 | `_mm_add/sub_epi16`（wrap） | 符号なし飽和 → `_mm_adds/subs_epu16`（PADDUB/PSUBUB は `_mm_adds_epu8` で正しい） | **未使用** |
+| PABSW/PABSH（#397） | 同:84/92 | `rs` を読む（EE は `rt`）＋ most-negative clamp 欠 | `rt` read＋clamp（0x80000000→0x7FFFFFFF・0x8000→0x7FFF） | **未使用** |
+| PSLLVW/PSRLVW/PSRAVW（#397） | 同:137-140/177-196 | rs 全 4 word を rt で shift | value=rt・count=rs・word 0/2 のみ・count&31・符号拡張 64-bit ×2 | **未使用** |
+| PROT3W（#435） | 同:521-526 | `_MM_SHUFFLE(0,3,2,1)` が全 4 word を rotate | 下位 3 word のみ rotate・上位 word 保持 | **未使用** |
+| VU0 macro VRNEXT/VRGET/VRINIT/VRXOR（#439） | vu_translation_helpers.cpp:180-196/832-886 | 全 4 つが fabricated placeholder（4-word xorshift/LCG・VRNEXT は ft に書かない） | R=`0x3F800000｜23bit LFSR`（repo 内 VU1 interpreter ps2_vu1_lower.cpp:613-648 が参照 semantics） | **未使用**（ただし cfc2/ctc2 `$vi20` は R を読書込み — 下記） |
+| VU1 vf0 timing（#393） | ps2_vu1_core.cpp:43-44/1686-1723/1770-1772 | `addVfWrite` が reg 0 を無視＋pair 実行が vf[0] を backup/restore しない → lower 命令が upper の vf0 上書きを読む | hardware は vf0 書き込みを無視 | **runtime バグ・VU1 microcode 経由でpotentially 影響（vf0 discard idiom common）・impact 未検証** |
+
+**cfc2/ctc2 `$vi20` nuance**: `cfc2.ni $v0, $vi20`（part_000.cpp:2633）が VU0 R レジスタ読取り・`ctc2.ni`（:2941）が書込み — ゲームが cop2 経由で R を触る（state dump 系列）。CTC2 は **raw GPR 値 store**（PCSX2 風 `0x3F800000｜23bit` マスク無し・#439 関連）→ potential semantic 差異・未検証。
+
+**修正方針（§6.3 policy・今回は実装しない）**:
+1. upstream PR（github.com/ran-j/PS2Recomp）へ: translation バグ（#434/#397/#435/#439）＋ runtime（#393）。マージ SHA を RECOMPATIBILITY.md に pin。
+2. translation 修正は guest code 再生成（recompile）必須 → 修正後に再生成＋D1/D2 再検証。
+3. runtime 修正（#393）は再生成不要・ビルドで反映。
+4. 検証: PS2Recomp 側 per-instruction テスト（ps2autotests/MMI）＋ VU 出力ハッシュ比較。
+5. **本ゲームでの優先度**: MMI/VU0 macro バグは全未使用 → critical path 外。**#393 VU1 vf0 が唯一の potentially 影響 runtime バグ** → 実装時に microcode impact 検証（北斗 VU1 microcode に vf0-discard idiom が存在すれば修正必須・無ければ記録して監視）。cfc2/ctc2-R マスク差異は実装時に検証（ゲームが R 値に依存するなら hardware/PCSX2 と照合）。
+
+### 13.6 frame delay 初期値更新（launcher 変数）
+
+§12.4 を更新済み: **初期値 frame delay = 2**（ユーザー決定 2026-12-09・断裂優先）＋ **launcher から変更可能な変数**として公開（セッション起動パラメータ／設定・ハードコードしない・実行中変更は新規セッション経由）。§11  cross-reference も同期更新。調整実測プロトコル（実装後・0/1/2 計測）は従来どおり有効。
 
 ---
 

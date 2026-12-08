@@ -5457,6 +5457,47 @@ void PS2Runtime::runDeterminismTest(const std::string &kind, uint32_t iterations
                   << std::dec << std::endl;
     };
     dumpHostState("boot", 0);
+    // Save-speed measurement (GGPO prereq, 2026-12-09): PS2X_SAVE_TIMING=<n> runs n
+    // saveState/loadState cycles at boot state and prints min/avg/max microseconds.
+    // The first (cold-alloc) cycle is reported separately. Observation-only; after the
+    // loop the runtime holds the restored boot state, so the determinism loop below
+    // still starts clean (iter 0 runs without a reset, from this restored state).
+    if (const char *saveTimingEnv = std::getenv("PS2X_SAVE_TIMING"))
+    {
+        const int timingCycles = std::max(1, std::atoi(saveTimingEnv));
+        GameState timingState;
+        double saveMin = 1e300;
+        double saveMax = 0.0;
+        double saveSum = 0.0;
+        double loadMin = 1e300;
+        double loadMax = 0.0;
+        double loadSum = 0.0;
+        for (int t = 0; t < timingCycles; ++t)
+        {
+            const auto t0 = std::chrono::steady_clock::now();
+            saveState(timingState);
+            const auto t1 = std::chrono::steady_clock::now();
+            loadState(timingState);
+            const auto t2 = std::chrono::steady_clock::now();
+            const double saveUs = std::chrono::duration<double, std::micro>(t1 - t0).count();
+            const double loadUs = std::chrono::duration<double, std::micro>(t2 - t1).count();
+            saveMin = std::min(saveMin, saveUs);
+            saveMax = std::max(saveMax, saveUs);
+            saveSum += saveUs;
+            loadMin = std::min(loadMin, loadUs);
+            loadMax = std::max(loadMax, loadUs);
+            loadSum += loadUs;
+            if (t == 0)
+            {
+                std::cerr << "[determinism:save-timing] cycle=1(cold-alloc) save_us=" << saveUs
+                          << " load_us=" << loadUs << std::endl;
+            }
+        }
+        std::cerr << "[determinism:save-timing] cycles=" << timingCycles
+                  << " save_us min/avg/max=" << saveMin << "/" << (saveSum / timingCycles) << "/" << saveMax
+                  << " load_us min/avg/max=" << loadMin << "/" << (loadSum / timingCycles) << "/" << loadMax
+                  << std::endl;
+    }
     std::vector<uint8_t> referenceRam;
     for (uint32_t i = 0; i < iterations; ++i)
     {
