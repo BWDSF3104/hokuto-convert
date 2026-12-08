@@ -30,7 +30,7 @@ param(
     [switch]$MainSemaDiag,
     [switch]$CompletionSemaDiag,
     [int]$CompletionSemaCap = 0,
-    [int]$StallSamples = 20,
+    [int]$StallSamples = 800,
     [int]$StallSampleTicks = 120,
     [switch]$DryRun
 )
@@ -84,8 +84,9 @@ param(
 #                      for the stall investigation task main-wall-sema-pump-scheduler-diag, instrumentation (a)).
 #     -CompletionSemaCap N  PS2X_COMPLETION_SEMA_CAP=N (runtime default 65536, exhausted at ~vblank 29761 in
 #                      r087 - raise for long stall-hunt runs; runtime prints a one-shot CAP_REACHED marker).
-#     -StallSamples / -StallSampleTicks  stall-net window (defaults 20/120 = previous hardcoded values;
-#                      main_run_lowlog_wall used 60/300)
+#     -StallSamples / -StallSampleTicks  stall-net window (default 800/120 = 96,000 ticks since 2026-12-08:
+#                      widened from 20/120 to cover transient CD reads up to ~10s across the observed host-loop
+#                      rate range 5214-9133 ticks/s; task 2026-12-08-jumpin-autoop-resume. Interim 60/300 per KI-20261208-36)
 #
 # 2026-12-07 run-identity arguments (section 3, user instruction; paths revised same day):
 #     -RunName   consolidates all run output under scratch/runs/<RunName>/: DumpDir =
@@ -226,7 +227,8 @@ if ($Line -eq "input") {
 }
 elseif (-not $Interactive) {
     # Stall-detection safety net (same termination mechanism as r039), terminal dump capture.
-    # Window parameterized 2026-12-07 (defaults 20/120 = previous hardcoded values; main_run_lowlog_wall used 60/300).
+    # Window parameterized 2026-12-07; default widened to 800/120 = 96,000 ticks 2026-12-08 (covers ~10s transient
+    # CD reads across observed host-loop rates 5214-9133 ticks/s; previous 20/120 false-fired on multi-second CD reads).
     $env:PS2X_R013_STALL_DUMP = "1"
     $env:PS2X_R013_STALL_SAMPLES = "$StallSamples"
     $env:PS2X_R013_STALL_SAMPLE_TICKS = "$StallSampleTicks"

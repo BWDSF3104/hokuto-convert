@@ -1,6 +1,6 @@
 # KI-20261208-36: r013 stall 検出が一時的ポーズ（~0.3–0.5s・自己回復）で誤発火
 
-**Status**: 未解決・非 blocker（ストール調査 r088_stall_instr_2 の回収分析中に発見）
+**Status**: 解決（2026-12-08・stall 窓 800×120 = 96,000 ticks 拡大で誤検知解消・検証 run stallwin800_verify_1 が 1M vblank まで無発火確認）
 **Date**: 2026-12-08
 
 ## Symptom
@@ -41,6 +41,12 @@
   r088_stall_instr_3 から採用。
 - **恒久/一時的の判別基準**: 恒久 = dump 後も完了フロー停止＋対象 sema の signalCount=0 永続
   ＋ tick_ring 凍結が検知後も継続。一時的 = dump 後（log 末尾）に完了フロー継続（vblank ジャンプ）。
+
+## 解決（2026-12-08）
+
+- **恒久対策**: r013 stall 検知窓を **800 samples × 120 ticks = 96,000 ticks** に拡大（`tools/analysis/r004/unified_line_run.ps1` StallSamples 既定 20→800・`ps2_runtime.cpp:4147` ランタイム既定 20u→800u・StallSampleTicks 120 据え置き）。観測 host loop レート全域（battle/join 5214 ticks/s・attract 9133 ticks/s）で ≈10.5–18.4s を覆盖 → 一時的ポーズ（~0.3–0.5s）＋数秒 CD 読みimax Stall を誤検知しなくなる。旧回避（60×300 = 18,000 ticks ≈ 2s）は superseded。窓値の根拠: ユーザー提供 CD 読み上限 10s ÷ 観測最速レート 9133 ticks/s = 91,330 ticks → 切り上げ 96,000。
+- **検証（stallwin800_verify_1・2026-12-08・exit:0・57分52秒）**: 窓 800×120・target 1,000,000 vblank・exe r084 状態不変（差分は窓既定のみ）。**reason=stall 発火ゼロ**（`reason=stall`/`r013:dump`/`vblank-stall`/`host-loop-stale` マーカーなし・唯一の dump は `reason=target-vblank`）・vblank 201600（0x28a1b4 CD 読み一時ストール・r084 停止点）を通過し **vblank 1000022 まで前進**・クリーン終了（main-loop-exit → game-join-done → exiting loop・elapsed 3464.71s）。log: `scratch/runs/stallwin800_verify_1/stallwin800_verify_1.log`（10,074,685 B）。一時的ポーズ（CD 読み含む）が誤検知されずゲームが目標まで前進ことを実測確認。
+- **残る任意項目（非 blocker・不実施）**: 検出器に「進捗なし かつ completion sema signal も停止」条件の追加（発火精度向上）・一時のポーズの原因切り分け（host-loop タイミングログ / ETW）。いずれも非 blocker・低優先。tick ベース窓のレート依存残存リスク（host loop が 9600 ticks/s を超えれば 10s 読みはなお誤発火しうる・観測最大 9133 を超出）は記録のみ。
 
 ## 候補修正（未実施・記録のみ）
 

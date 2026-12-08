@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-08
-**Next Action**: 0x28a1b4 ブロック理由確定済み（一時 — 有界数秒 I/O ストール。根拠: r084 game-join-done=読み帰還・診断 run が 201600 超過し 318300 まで復旧前進・WinDbg 添付で GameThread 実行中）。r084 wall は stall ディテクタ（窓0.46s）の一時ストール誤検知。次はユーザー判断（CD 読み数秒ストール原因調査／stall 窓調整／他調査移行）。モジュール規模設計保留。GGPO 計測は run 空きに計画
+**Next Action**: stall 窓検証 合格（stallwin800_verify_1・reason=stall ゼロ・vblank 1000022 到達・clean exit・KI-20261208-36 解決 archive 移動）。Phase 2 jump-in 再開: stallwin800_verify_1 ログ（1M vblank）を harvest し missing-target 候補・停止点を特定 → 正典 jump-in-gap-loop に従い次の欠落 target を単点サイクル（1 件追加→増分ビルド→検証 run）で登録（auto-op v1 使用・0x1e1a70 再投入禁止・0x1f9190 再適用禁止）。GGPO 設計最終化完了済み（実装ゲート項目除く）。モジュール規模設計保留。
 
 ## 意図 / 背景
 
@@ -48,9 +48,22 @@
 - **r084 wall の再解釈**: stall ディテクタ（窓 0.46s = 20 samples × 120 ticks）が**一時的な数秒 CD 読み I/O ストール中に発火し、run を早期終了**させた。KI-20261208-36（長い有界 I/O の誤検知）と同型。ゲームは停止点を超えて前進可能（復旧）。
 - **未確認（後続・範囲外）**: CD 読みがローカルファイルで数秒を取る原因（AV スキャン／I/O 競合／Large read）。stall 窓（0.46s）が一時ストールに短すぎる問題。いずれもユーザー判断事項。
 
+**stall 窓調整（2026-12-08・ユーザー指示多段プラン step 1-3・CD 読み上限 10s）**:
+- **ユーザー提供上限**: CD 読み worst case ≈ 10s（2026-12-08指示「10s」）。
+- **窓値決定（step 1）**: r013 stall ネットは連続 no-progress サンプルで発火（progressed = DMA/GIF/GS/VIF カウンタ変化・ps2_runtime.cpp:4906・sample 間隔 = r013SampleTicks host loop iteration・:4758）。窓 ticks = StallSamples × StallSampleTicks。host loop 実測レート: battle/join scene 5214 ticks/s（r084: loop_tick 3,664,920 / elapsed 702.915s）・attract scene 9133 ticks/s（KI-20261208-36）。ストール期間レートは直接未計測 → 観測最速レート 9133 ticks/s を設計点に adopt: 10s × 9133 = 91,330 ticks → **800 × 120 = 96,000 ticks**（9133 ticks/s で ≈10.5s・5214 ticks/s で ≈18.4s）→ 観測レート全域で 10s 上限をカバー。trade-off: 真 stall 検知遅延 ≤ 約18.4s（battle）/ 約10.5s（attract）— 診断 run には許容。vblank-stall ネット（3× samples = 2400 samples = 288,000 ticks）は vblank 凍結 + カウンタ進行時のみ発火で懸念なし。
+- **変更（step 2）**: `tools/analysis/r004/unified_line_run.ps1` StallSamples 既定 20 → 800（canonical runner 設定・即時効力・commit 対象）+ `ps2_runtime.cpp:4147` ランタイム既定 20u → 800u（恒久・次回ビルドで効力・scratch ツリーは gitignore のため未 commit）。StallSampleTicks 120 据え置き。
+- **残存リスク（記録）**: (1) ランタイム既定は次回ビルドまで非効力（直接 invocation は 20/120 のまま）。(2) `.114` remote profile は stall env 非明示 → remote run は次回ビルド前は 20/120。wide 窓が要る場合は profile 側 env 追加（別途判断）。(3) tick ベース窓はレート依存: ストール中 host loop レートが 9600 ticks/s を超えれば 10s 読みはなお誤発火しうる（観測最大 9133 を超出）。wall-clock ベース窓はレート依存を除去するがディテクタ再設計（スコープ外）。
+- **検証 run（step 3・投入済み）**: `stallwin800_verify_1`（`-Line main -Diag -SemaDiag -TargetVblank 1000000`・stall override 無し → 新既定 800/120）。exe 58,791,936 B @17:25:31（r084 状態不変）→ r084 との差分は窓既定のみ。期待: 停止点 201600 を reason=stall 無しで通過し前進。background job `stallwin800_verify_run`（pid 14472・wrapper log scratch\stallwin800_verify_run.log・run log scratch/runs/stallwin800_verify_1/stallwin800_verify_1.log）。完了通知で評価: reason=stall 再発没有・201600 超過・state-hash 前進。
+
 ## Verification
 
-（記入）
+**stall 窓検証 run `stallwin800_verify_1`（2026-12-08・exit:0・57分52秒・target 1,000,000 vblank・窓 800×120 = 96,000 ticks・exe r084 状態不変）**:
+- **stall 再発なし**: `reason=stall` / `r013:dump-start` / `r013:capture` / `vblank-stall` / `host-loop-stale` マーカーゼロ。唯一の dump は `reason=target-vblank`（目標到達時の正常 capture・log 64151-64168）。
+- **201600 大幅超過 → 目標到達**: vblank 1000022 まで前進（旧停止点 201600 = 0x28a1b4 CD 読み一時ストール scene を通過）。elapsed 3464.71s。
+- **クリーン終了**: `[run:main-loop-exit]` → `[run:game-join-done]` → `[run] exiting loop`・exit:0。
+- **成果物確認**: log 10,074,685 B @ 20:16:10・meta.txt `reason=target-vblank`・dump 成果物 20:16:07-10 更新。
+- **副次確認**: 旧 diag run（windbg_28a1b4_diag_1）の 318300 異常終了（exit -1073740972）は WinDbg 添付/デタッチ起因と確認（WinDbg なしこの run は 1M までクリーン到達）。
+- **結論**: stall 窓 800×120（96,000 ticks）は 0x28a1b4 CD 読み一時ストールの誤検知を解消し、ゲームが目標まで前進ことを実測で確認。KI-20261208-36 解決（archive 移動済み）。
 
 ## 完了時 Memory Bank 操作
 
