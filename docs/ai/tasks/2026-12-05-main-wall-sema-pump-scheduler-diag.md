@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-05
-**Next Action**: ローカル構文ゲート合格（exit 0・3 TU コンパイル+exe リンク）。.114 unified-buildonly（par4_diag_build・pid 3912）は LTCG コード生成中（build.log『コード生成しています』・~11:36 開始・~37分見込み・3 TU コンパイル済み・exe/map/pdb はリンク完了まで未更新・2MB exe は途中プレースホルダ）→ 完了通知受領後: exe/map/pdb 更新実確認 → unified-runner-only 1〜3 回投入（stall 率 60%）→ all_thread_stacks.txt + tick_ring(gameCpuMs) + [throw-site] + MAP シンボライズで R1(block)/R2(spin) と throw 点一意化 → root cause 確定 → 改修案をユーザー判断として報告。並行して .104（本端末）で入力詳細観測 run を実施中（無入力 baseline + 方向入力 + 確定ボタン・設計書 §5 決定方法）。
+**Next Action**: par4c 捕獲ループ継続: par4c_run4（投入済み・pid 19740）を ~100秒後に dump/run.log で判定 → stall 捕獲なら harvest（all_thread_stacks + tick_ring gameCpuMs + [throw-site] + run.log）→ MAP シンボライズ → R1(block)/R2(spin) 判定 → root cause 確定 → 改修案を判断点として報告／clean なら ssh relay stop → run5 再投入 → 反復（run1-3 は連続 non-stalling・168k/85k/85k まで進行済み）
 
 ## 意図 / 背景
 
@@ -1008,6 +1008,20 @@ main pump loop（jal @0x123540 → sub_00297D80・return 0x123548・part_000.cpp
 - `src/lib/Kernel/EeScheduler.cpp`: ① include 追加。② dispatch の `catch (const EeDispatcherTransfer &)` と `catch (...)` の間に `catch (const std::system_error &)` 追加（guestExecuting/m_running クリア・publishSnapshot・[ee-scheduler:system-error] code/category/what/thread/dbgPc + logLastThrowSite・**rethrow 維持**→game thread 側 catch へ伝播）。
 
 **ビルド投入経路（確定）**: ローカル構文ゲート = `background_build.ps1 start par4_diag_local_build`（`tools/analysis/r004/ninja_main_dev_noltcg.ps1 -Mode build`・実行中）→ 成功後 **.114 `unified-buildonly`**（共有ビルドディレクトリ `C:\Build\HokutoConvert\scratch\build\PS2Recomp_unified_dev_noltcg_ninja` を /Zi /DEBUG:FULL /MAP で再ビルド・PDB/MAP 更新・jobIsolation なし＝shared dir）→ **`unified-runner-only` 1〜3 回**（stall 率 60%・vblank~1200-1800・各 ~2-3 分）→ 回収: `all_thread_stacks.txt`＋tick_ring（gameCpuMs）＋`[throw-site]`＋run.log＋`.114` shared dir の `ps2EntryRunner.map`（38MB・オフラインシンボライズ用・cdb 不使用）→ R1/R2 と throw 点を一意化 → root cause 確定 → 改修案をユーザー判断として報告。
+
+## par4c stall 捕獲ループ（計装 exe・.114・2026-12-08 12:5x〜）
+
+**前提（par4b_diag_build 完了・2026-12-08 12:54）**: exit 0・35分25秒・.114 共有 exe 58,863,616 B / map 38,494,624 B / pdb 175,681,536 B（12:54:44 更新）。**dump ハング修正の実確認済み**: .114 同期元 `ps2_stall_diag.cpp` は context-only captureAllThreadStacks（StackWalk64/dbghelp 除去・GetCurrentThreadId で現スレッド skip）＝ observe_baseline_2 で dump 完全保存（all_thread_stacks.txt 3169 B・frame.png 239168 B）を確認済み。Trade-off: call chain 喪失・RIP + gameCpuMs で R1/R2 判別は維持。
+
+**par4c run series（unified-runner-only・各 run 投入 → ~100秒後に dump/run.log 判定 → stall なら harvest・clean なら relay stop + 再投入）**:
+- **par4c_run1**: non-stalling — vblank 168,493 まで進行・dump 空・run.log 45MB・completion-sema サイクル正常（deadlock なし）→ ssh relay `stop par4c_run1` で停止（state=stopped 確認）→ ack（already-recorded）。
+- **par4c_run2**: non-stalling — vblank 85,276・dump 0 ファイル・`[missing-target:graceful-return] target=0x1e1a70` 反復（KI-20261204-25 既知壁・graceful で継続・stall ではない）→ relay stop。
+- **par4c_run3**: non-stalling — vblank 84,872・dump 0・stall/R013/deadlock/throw-site マーカー ゼロ（grep 確認・R013 は環境変数設定行のみ）→ relay stop。新規観察: vblank 65479 で `target=0x1f9190` missing-target（graceful・単発）、vblank 81214 以降 `target=0x1e1a70` が毎 vblank 級で反復（log 占有・graceful-return）。
+- **par4c_run4**: 再投入済み（pid 19740・~100秒 wakeup 判定）。捕獲まで同サイクル反復。
+
+**確率評価**: par4b build で連続 3 clean（168k/85k/85k）。旧 stall_hunt 集計は有効 5 run 中 3 stall（par2_a/b・par3_b・vblank 1196-1804）→ 率 ~17-60%。連続 3 clean の生起確率は率 25% なら ~42%・17% なら ~57% で統計的に異常ではない。par4b の変更（dump ハング修正は stall 経路のみ・VECH install は起動時1回）が stall 率に影響している証拠はないが、未検証。clean run は target 700000 へ ~30 分运行するため、stall 窓（vblank ~1200-1800・投入後 ~5秒）通過直後 ~100秒で判定するサイクルを維持。
+
+**relay stop 経路（実運用確認・3回）**: `ssh -i C:\Users\fujim\.ssh\kilo_build_relay -o BatchMode=yes fujim@192.168.2.114 "stop <slug>"` → .114 ssh-dispatch.ps1（Kilo key forced command）が relay verb を receive-build.ps1 へ → job-runner Stop-ProcessTree（taskkill /PID /T /F）。`background_build.ps1 stop` はローカル追跡プロセスのみ殺すため remote job には届かない。
 
 ## Verification
 
