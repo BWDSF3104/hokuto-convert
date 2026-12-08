@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-05
-**Next Action**: par4c 捕獲ループ継続: par4c_run4（投入済み・pid 19740）を ~100秒後に dump/run.log で判定 → stall 捕獲なら harvest（all_thread_stacks + tick_ring gameCpuMs + [throw-site] + run.log）→ MAP シンボライズ → R1(block)/R2(spin) 判定 → root cause 確定 → 改修案を判断点として報告／clean なら ssh relay stop → run5 再投入 → 反復（run1-3 は連続 non-stalling・168k/85k/85k まで進行済み）
+**Next Action**: par4c 捕獲ループ（並行化）: par4c_run5/6/7（並行投入済み・pid 3488/7420/10652）を ~110秒後に dump/run.log で判定 → stall 捕獲なら harvest（all_thread_stacks + tick_ring gameCpuMs + [throw-site] + run.log）→ MAP シンボライズ → R1(block)/R2(spin) 判定 → root cause 確定 → 改修案を判断点として報告／clean なら ssh relay stop → 3本並行で再投入 → 反復（run1-4 は連続 non-stalling: 168k/85k/85k/48k・並行ゲートは isolated runner job を許可することを確認済み）
 
 ## 意図 / 背景
 
@@ -1017,9 +1017,10 @@ main pump loop（jal @0x123540 → sub_00297D80・return 0x123548・part_000.cpp
 - **par4c_run1**: non-stalling — vblank 168,493 まで進行・dump 空・run.log 45MB・completion-sema サイクル正常（deadlock なし）→ ssh relay `stop par4c_run1` で停止（state=stopped 確認）→ ack（already-recorded）。
 - **par4c_run2**: non-stalling — vblank 85,276・dump 0 ファイル・`[missing-target:graceful-return] target=0x1e1a70` 反復（KI-20261204-25 既知壁・graceful で継続・stall ではない）→ relay stop。
 - **par4c_run3**: non-stalling — vblank 84,872・dump 0・stall/R013/deadlock/throw-site マーカー ゼロ（grep 確認・R013 は環境変数設定行のみ）→ relay stop。新規観察: vblank 65479 で `target=0x1f9190` missing-target（graceful・単発）、vblank 81214 以降 `target=0x1e1a70` が毎 vblank 級で反復（log 占有・graceful-return）。
-- **par4c_run4**: 再投入済み（pid 19740・~100秒 wakeup 判定）。捕獲まで同サイクル反復。
+- **par4c_run4**: non-stalling — vblank 48,022・dump 0・マーカー ゼロ（連続4回 clean）→ relay stop。
+- **並行投入へ移行（run5-7）**: .114 の job-runner を inspected — **Parallel-relay gate（2026-12-07・job-runner.ps1:122-142）は「build-dir 競合時のみブロック」**（旧 global serialization は縮小済み）・`Test-HasActiveJob`（:81-105）は**未呼び出しのデッドコード**（grep: Test-EncoderActive のみ :66/:266 で呼ばれる）・`unified-runner-only` は `jobIsolation: true` + runCommand が `%CD%\dump`／`%CD%\gs_cache`（各 job dir 固有）+ exe 絶対パス参照 → **runner job の並行実行は gate 上許可・dump 競合なし**。投入時 .114 はアクティブ job ゼロを確認済み。**par4c_run5/6/7 を並行投入**（pid 3488/7420/10652）→ wall-clock あたり捕獲確率 3倍。並行による CPU 競合は timing 環境を変えるが、捕獲された dump は EDEADLK throw 点一意化に十分有用（stall_par3_b も並行下だった可能性）。clean run は vblank 速度低下で ~30分→ Longer になる見込み（90分 timeout 内）。
 
-**確率評価**: par4b build で連続 3 clean（168k/85k/85k）。旧 stall_hunt 集計は有効 5 run 中 3 stall（par2_a/b・par3_b・vblank 1196-1804）→ 率 ~17-60%。連続 3 clean の生起確率は率 25% なら ~42%・17% なら ~57% で統計的に異常ではない。par4b の変更（dump ハング修正は stall 経路のみ・VECH install は起動時1回）が stall 率に影響している証拠はないが、未検証。clean run は target 700000 へ ~30 分运行するため、stall 窓（vblank ~1200-1800・投入後 ~5秒）通過直後 ~100秒で判定するサイクルを維持。
+**確率評価**: par4b build で連続 4 clean（168k/85k/85k/48k・run4 は ~100秒時点で停止）。旧 stall_hunt 集計は有効 5 run 中 3 stall（par2_a/b・par3_b・vblank 1196-1804）→ 率 ~17-60%。連続 4 clean の生起確率は率 25% なら ~32%・17% なら ~48% で統計的に異常ではないが、par4b の変更（dump ハング修正は stall 経路のみ・VECH install は起動時1回・gameCpuMs サンプリングは monitor loop のみ）が stall 率に影響している証拠はないが未検証。clean run は target 700000 へ ~30 分运行するため、stall 窓（vblank ~1200-1800・投入後 ~5秒）通過直後 ~100秒で判定するサイクルを維持。並行 3 本投入で 1 サイクル 3 試行。
 
 **relay stop 経路（実運用確認・3回）**: `ssh -i C:\Users\fujim\.ssh\kilo_build_relay -o BatchMode=yes fujim@192.168.2.114 "stop <slug>"` → .114 ssh-dispatch.ps1（Kilo key forced command）が relay verb を receive-build.ps1 へ → job-runner Stop-ProcessTree（taskkill /PID /T /F）。`background_build.ps1 stop` はローカル追跡プロセスのみ殺すため remote job には届かない。
 
