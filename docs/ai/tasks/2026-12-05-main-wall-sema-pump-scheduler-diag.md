@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-05
-**Next Action**: par4c 捕獲ループ（並行化）: par4c_run5/6/7（並行投入済み・pid 3488/7420/10652）を ~110秒後に dump/run.log で判定 → stall 捕獲なら harvest（all_thread_stacks + tick_ring gameCpuMs + [throw-site] + run.log）→ MAP シンボライズ → R1(block)/R2(spin) 判定 → root cause 確定 → 改修案を判断点として報告／clean なら ssh relay stop → 3本並行で再投入 → 反復（run1-4 は連続 non-stalling: 168k/85k/85k/48k・並行ゲートは isolated runner job を許可することを確認済み）
+**Next Action**: Root cause 確定: gs_pcsx2_backend.cpp:432 の m_mutex double-lock（waitLock 保持中に再ロック → 同スレッド再入 → EDEADLK・queue>64MB 時のみ発火 = stochastic）→ 改修案（:426-432 を m_cv.wait(lock, pred) に置換）をユーザー判断として報告済み → 承認なら: 修正実装 → ローカル構文ゲート（ninja dev）→ .114 unified-buildonly → unified-runner-only 並行 3-5 run → stall 消滅（clean 700k）で確定 + 非退行 state hash 比較 → KI-20261208-37 クローズ候補。par4c_run6 捕獲・harvest 済み（scratch/runs/par4c_run6_stall/）・run5 は並行起動 file-lock artifact・run7 停止済み（.114 解放）
 
 ## 意図 / 背景
 
@@ -1023,6 +1023,49 @@ main pump loop（jal @0x123540 → sub_00297D80・return 0x123548・part_000.cpp
 **確率評価**: par4b build で連続 4 clean（168k/85k/85k/48k・run4 は ~100秒時点で停止）。旧 stall_hunt 集計は有効 5 run 中 3 stall（par2_a/b・par3_b・vblank 1196-1804）→ 率 ~17-60%。連続 4 clean の生起確率は率 25% なら ~32%・17% なら ~48% で統計的に異常ではないが、par4b の変更（dump ハング修正は stall 経路のみ・VECH install は起動時1回・gameCpuMs サンプリングは monitor loop のみ）が stall 率に影響している証拠はないが未検証。clean run は target 700000 へ ~30 分运行するため、stall 窓（vblank ~1200-1800・投入後 ~5秒）通過直後 ~100秒で判定するサイクルを維持。並行 3 本投入で 1 サイクル 3 試行。
 
 **relay stop 経路（実運用確認・3回）**: `ssh -i C:\Users\fujim\.ssh\kilo_build_relay -o BatchMode=yes fujim@192.168.2.114 "stop <slug>"` → .114 ssh-dispatch.ps1（Kilo key forced command）が relay verb を receive-build.ps1 へ → job-runner Stop-ProcessTree（taskkill /PID /T /F）。`background_build.ps1 stop` はローカル追跡プロセスのみ殺すため remote job には届かない。
+
+## Root cause 確定: enqueueWork の m_mutex double-lock（par4c_run6 捕獲・2026-12-08 13:3x）
+
+**捕獲**: par4c_run5/6/7 並行投入（run5 は並行起動時の file-lock artifact で failed — 「別のプロセスで使用されているため build.log にアクセスできません」・transient・stall ではない／run7 は clean 進行中 vblank 147,630・dump 0）→ **par4c_run6 が stall 捕獲**: `[r013:dump-start] reason=stall`・vblank=1238・meta elapsed 55.77s・dump 11 ファイル完全・`[ee-scheduler:system-error] code=36 thread=1 dbgPc=0x293bd8`・VECH `[throw-site]` hits=2692/2694 捕捉・watchdog host-loop-stale exit 93。harvest 済み: `scratch/runs/par4c_run6_stall/`（dump 一式 + run.log 505,684 B）。
+
+**R1/R2 解決（par3_b の未解決を解消）= R1（native block）**:
+- tick_ring: gameCpuMs **0x678（1656ms）で 60 サンプル全程横ばい**（loop 6300-24300・vblank 1238 凍結）→ spin でなく block（spin なら CPU 上昇）。
+- all_thread_stacks.txt: **全 40 スレッド rip が system wait 関数**（0x7ff9337cd6d4 等の ntdll/kernelbase wait）→ exe code での spin ゼロ・全スレッド native block。
+- executing=1 + livePc=0x293bd8 凍結 = m_guestExecuting stale（host block 中 dispatch 未帰還）+ guest pc は sceDmaSend stub 帰還点。par3_b と同一シグネチャ → **par3_b も本バグだった可能性高い**（当時は R1/R2 未解決・throw-site 計装なし）。
+
+**throw 点の一意化（VECH frames → MAP シンボライズ・exe_base=0x7ff62a020000・docs/ai/tmp/par4c_run6_frames_symbolized.txt）**:
+- dispatch capture（hits=2692・元 throw）の exe チェーン（外→内）: `sub_00293BA0`（guest・par3_b の stuck 関数と同一）→ `dispatchGuestBranch` → `sub_001014E8`（**sceDmaSend stub**・+0x1d 小デルタで確実）→ [DMA 処理: read32/processPendingTransfers/submitGifPacket] → `submitGif`（pcsx2gs）→ CRT（0x7ff91… モジュール）→ RaiseException（recAddr=0x7ff9310c5369）→ VECH。
+- game-thread capture（hits=2694・rethrow）: `EeScheduler::run`（catch 内 rethrow・inlined）→ `PS2Runtime::run` → スレッドルート → rethrow 伝播を確認。
+- large delta（_Xran/_Unchecked_erase/iDisableDmac/submitGif+0x12d 等）は nearest-public artifact（static/ラムダ未登録）だが、chain の形状は par3_b 予想（sceDmaSend → submitDmaSend → processPendingTransfers → submitGifPacket → GS backend）と一致。
+
+**root cause = `gs_pcsx2_backend.cpp:432` の m_mutex double-lock**:
+```
+:424  if (m_queueBytesLimit != 0 && m_queueBytes.load() + needed > m_queueBytesLimit)  // queue > 64MB のみ
+:426      lock.unlock();                                      // caller（submitGif :221 が lock 済み）の m_mutex 解放
+:427      std::unique_lock<std::mutex> waitLock(m_mutex);    // waitLock が m_mutex 取得
+:428      m_cv.wait(waitLock, pred);                         // 終了時 waitLock が m_mutex を再保有（cv.wait  semantics）
+:432      lock = std::unique_lock<std::mutex>(m_mutex);      // ← waitLock が保持したまま再ロック = 同スレッド再入 → EDEADLK throw
+```
+- `kDefaultQueueBytesLimit = 64MB`（:27・`PS2X_PCSX2GS_QUEUE_BYTES` で override 可・par4c profile は未設定＝default）。**この分岐は GS queue が 64MB を超えた時のみ実行** → GS worker の処理遅延／大型 GIF packet に依存 = **race/timing 依存 → stochastic stall**（par4b build で run1-4 clean・run6 のみ捕獲と一致）。
+- EDEADLK（code 36）は MSVC `std::mutex::lock()` same-thread re-entry の指紋（eadlk_origin_test.cpp 実測・line 987）。:432 の temporary unique_lock 構築が m_mutex を再ロック → _Mtx_lock 失敗 → `std::system_error(36, "resource deadlock would occur")` throw（二重メッセージ一致）。
+- **因果チェーン**: queue >64MB → enqueueWork backpressure 分岐 → cv.wait block（**R1**・game thread native block ~55s・queue が Limit 以下になるまで）→ host loop 無進歩 → stall 検出 + dump（R1 捕捉）→ cv.wait predicate 成立 → return → **:432 double-lock → EDEADLK throw** → EeScheduler::dispatch catch（log）→ rethrow → game-thread catch（log・gameThreadFinished=1）→ watchdog host-loop-stale → exit 93。
+- thread2（DMA worker）は sema4 待ち餓死（lastSignaler=1・signalCount=805・dma=gif=806 凍結）= game thread が sema4 signal 停止の帰結（par3_b line 965 と同一）。
+
+**証拠品質**: code-level double-lock は**確定**（source 読取り・:427 waitLock が :432 まで生存し m_mutex 保持）。throw 点帰属は**strong inference**（chain + EDEADLK 指紋 + 実測実験 + 分岐の probabilistic 性）— live debug（WinDbg）未だが、**改修 + 再 run で stall 消滅すれば確定**。
+
+**改修案（判断点・実装はユーザー承認待ち）**: `enqueueWork` の :426-432 を以下に置換（caller の `lock` は submitGif 等ですでに m_mutex 保持済み = cv.wait precondition 充足・waitLock + 再ロック不要）:
+```cpp
+            m_cv.wait(lock, [this, needed]() {
+                return m_stop.load() || !m_active.load() || m_queueBytesLimit == 0ull ||
+                       m_queueBytes.load(std::memory_order_relaxed) + needed <= m_queueBytesLimit;
+            });
+            // lock が m_mutex を再保有したまま後段（:435-441）へ。double-lock 無し。
+```
+- 影響: `lock.unlock()`（:426）・`waitLock`（:427）・再ロック（:432）を除去し `m_cv.wait(lock, pred)` のみに。cv.wait が m_mutex を解放→待機→再取得するため net 効果は同一（後段の push_back/notify_one は m_mutex 保持で実行）。全 enqueueWork caller（submitGif/vsync/reset/snapshot/save/read・required=0 の非 Gif は queue>64MB 時のみ分岐）で precondition 充足を確認済み。
+- **禁止事項との整合**: これは symptom-avoidance でなく genuine bug fix（double-lock = UB → EDEADLK）。GS backend の ~6 行の targeted 修正で「DMA/runtime 大規模改修」ではないが、**実装はユーザー判断ゲート**（Next Action 正域「改修案を判断点として報告」）。
+- 検証計画（承認後）: 修正 → ローカル構文ゲート（ninja dev）→ .114 unified-buildonly → unified-runner-only 並行 3-5 run → stall 消滅（clean 700k 到達）で root cause 確定 + 非退行（state hash 比較）。
+
+**Next**: 改修案をユーザー判断として報告（本セクション）→ 承認なら修正実装 + 検証 → stall 率 0 確認で KI-20261208-37 クローズ候補。run7 は root cause 確定済みため停止可（.114 解放）。GGPO 設計は完了済み（commit 3c44df7）→ 実装はユーザー明示指示 + G3 合格待ち。
 
 ## Verification
 
