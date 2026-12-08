@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-08
-**Next Action**: GGPO 実測（2026-12-08）: FPU/VU 丸め一致 完了 — 単独 harness（既存 ps2xTest 基盤・実機 hardware vectors ps2autotests・MSVC 単一 TU）で runtime PS2 float semantics を実測: hardware vectors FAIL=0（checked 173・exact 163・lastbit 10・実機一致）・IEEE754 は通常値一致/特殊値乖離（by design: Inf/NaN/denormal 無し・饱和・div-zero→±max）→ 固定小数点化・方式 C 不要・FPU 再現は既存実装で充足。design doc §6.3/§11 計測済み更新・commit/push。frame-delay = rollback 実装ゲート blocker（§12.4『実装前計測不可』・初期値1維持）。設計最終化は記録済み。
+**Next Action**: Phase 3 GGPO 設計最終化（2026-12-08）: §12.6 原作入力挙動決定記録済み（PCSX2 実測不要・忠実再コンパイルコードで決定・§11 更新）。save-scope 要確定3件 §12.1 最終化済み・コード grounding 確認（GS=gs_frontend GSTransferCommand+FIFO・VU0=rdram boot 読込・dlmalloc=RAM 制御 block）。残存検証（GS in-flight packet・VU0 マイクロ書き換え）は desync 検出＝rollback 実装依存（実装ゲート・未検証・推測せず）。FPU/VU 完了（0c807a2）・frame-delay 実装ゲート。GGPO 設計最終化は実装ゲート項目除き完了。
 
 ## 意図 / 背景
 
@@ -27,6 +27,15 @@
   - harness: `docs/ai/tmp/ps2_float_rounding_harness.cpp`（gitignore・disposable probe・light・MSVC 単一 TU）。権威的実測は既存 `ps2xTest`（`ps2_float_semantics_tests.cpp`・heavy build 要）。local run（light・別 exe・数秒・.104 runner 非競合）。決定論的（fixed seed + fixed vectors）→ local/.114 同結果。
 - **frame-delay**: 調整実測は rollback 実装必須（GGPO 実装禁止・G3 未達）。設計書 §12.4「実装前の計測は不可」。初期値 1 確定済み（維持）。→ **実装ゲート blocker**（ツール欠如ではなく実装依存・hard gate）。
 - **処理**: FPU/VU 完了・記録・commit/push。frame-delay は実装ゲート blocker として報告。.104 の stall 窓検証 run（stallwin800_verify_1）には干渉しない（local light run・別 exe）。
+
+**Phase 3 GGPO 設計最終化（2026-12-08・ユーザー継続指示・run 待ち時間進行）**:
+- **§12.6 原作入力挙動 決定記録**: ユーザー決定（2026-12-08）= **PCSX2 実測不要**。原作入力挙動は忠実に再コンパイルされたコードから決まり、コントローラ実機テストで違和感なし。→ 論理入力枠組み（§7.1/§7.2・ControllerMap・固定長決定論的ビット列）で充足。design doc §12.6 + §11 更新済み（旧「PCSX2 実測要」枠組み・計測項目 4 件は不採用）。静的予備特定（Sio2Man syscall handler バッファ構造）は参考のみ。
+- **save-scope 要確定3件 確認（§12.1 最終化済み・コード grounding 確認済み）**:
+  - ① GS コマンド進行の simulation 帰属 = guest 可視コマンドインターフェース状態（FIFO position/status）保存・GS worker thread 内部進行 = presentation 非保存。grounding: `gs_frontend.cpp` の `GSTransferCommand`（trxpos/trxreg/direction/bitbltbuf）+ `gs_pcsx2_backend.cpp` の `read_fifo` = guest 可視コマンド状態。§6.4 GS thread RDRAM 非参照。**残存: save instant の in-flight partial packet（frame 境界 save で窓小）→ desync 検出で検証要（§10・rollback 実装依存・実装禁止のため未検証）**。
+  - ② guest dlmalloc host stub 状態 = host 側状態保存／復元しない・guest 可視 heap 状態（RAM 制御 block 0x2C7ED8 等＋RAM 内容）保存／復元・save 後 host 割当はリーク（bounded・許容）。grounding: AGENTS.md guest allocator 制御 block（0x2C7ED8 等・RAM 内）+ malloc/sys_alloc スタブ化。**決定済み・残存ナシ**（リーク bounded 許容）。
+  - ③ VU0 マイクロプログラムメモリ分離 = boot 読込定数・save point 一回保存・VU0 マクロ／レジスタ = per-frame cop2 コンテキスト。grounding: `PS2Runtime::executeVU0Microprogram(rdram, ...)` = マイクロプログラムは rdram（guest RAM）内・boot 読込。ps2_runtime.h の `vu0_vf[32]`/`vu0_q`/`vu0_p`/`vu0_i`/`vu0_cf[4]` = per-frame cop2 コンテキスト。**残存: game がマイクロメモリを書き換えるか実測／desync 検出で確認要（§10・rollback 実装依存）→ 判明した場合のみ per-frame 保存へ移す。現行決定（定数・一回保存）維持**。
+- **実測で確定すべきもの（記録・報告・推測せず）**: ① GS in-flight partial packet（desync 検出要）＋ ③ VU0 マイクロメモリ書き換え（実測／desync 要）。いずれも **desync 検出＝rollback 実装依存（G3＋明示指示待ち・実装禁止のため未検証）**。実装後に §10 desync 検出で検証する。
+- **GGPO 設計最終化 状態**: FPU/VU 完了（0c807a2）・frame-delay 実装ゲート（初期値1維持）・§12.6 入力決定記録済み・save-scope 3件 最終化＋grounding 確認済み。**実装ゲート残項目（frame-delay 調整実測・save-scope 残存検証・desync 検出）を除き設計最終化完了**。これらは G3＋明示指示（rollback 実装）後。
 
 ## Verification
 

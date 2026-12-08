@@ -345,7 +345,7 @@ matchmaking（相手特定・game version 一致確認）→ 対戦初期条件�
 - **浮動小数丸め一致**（PS2 FPU/VU vs host IEEE754）— **計測済み（2026-12-08・§6.3 単独 harness）**: 実機 hardware vectors（ps2autotests）FAIL=0・IEEE754 は通常値一致 / 特殊値乖離（by design: Inf/NaN/denormal 無し・exponent 255 通常・饱和・div-zero → ±max）。runtime は PS2 正セマンティクス（`ps2_fadd` 等）を実機検証済み実装・recompiled code は这些 helper 使用 → **固定小数点化・方式 C 不要・FPU 再現は既存実装で充足**。詳細は §6.3。
 - **GGPO 現行コードの Windows/MSVC ビルド状態** → **§12.2 で確定**（**ビルド可能**・CMake 4.x は `-DCMAKE_POLICY_VERSION_MINIMUM=3.5` 回避要・実測 GGPO.lib/dll 生成・エラーなし）。
 - **入力遅延/予測上限/rollback 幅のパラメータ** → **§12.4 で初期値確定**（frame delay=1・根拠付）・**実測調整は依然未確定**（NETWORK.md）。
-- **原作入力仕様**（同時押し・優先順位・先行入力受付・方向保持・バッファ）→ **§12.6 で枠組み確定**（ControllerMap 論理入力）・**gameplay 挙動は依然未確定**（PCSX2 実測要・自律環境で manual playtest 不可）。
+- **原作入力仕様**（同時押し・優先順位・先行入力受付・方向保持・バッファ）→ **§12.6 で確定**（枠組み ControllerMap 論理入力・**gameplay 挙動はユーザー決定 2026-12-08: PCSX2 実測不要**・忠実再コンパイルコードで決定・コントローラ実機テスト違和感なし）。
 - **guest dlmalloc stub 化と状態保存の整合** → **§12.1 要確定**（host stub 状態の方針未定・KI-20261127-15）。
 - **state hash の save/load 整合**（ハッシュ対象＝保存対象）→ **§12.5 で拡張設計確定**（IOP/GS/DMA/host static/VU ハッシュ追加・ハッシュ＝保存一致）。
 - **GGPO `advance_frame` callback の正確な呼出規約** → **§12.7 で確定**（ggponet.h 実読・§3.1 の修正含む: コールバック 7 個／log_game_state／ggpo_idle／ggpo_add_player／synchronize_input 単数）。
@@ -440,15 +440,11 @@ D1＝同一プロセス内 3 回状態ハッシュ一致（同一初期状態＋
 **実装位置**: 現行 state hash は EeScheduler 内（EE scheduler 状態）。IOP/GS/VU 状態は PS2Runtime/m_memory にあるが、EeScheduler は `m_runtime` 参照を持つ（`m_runtime.guestHeapEnd()` 等を既使用・`:2900`）→ EeScheduler.cpp state hash 側で拡張可能、または PS2Runtime 側で独立ハッシュ追加。
 **用途**: 保存漏れの早期検出（§5.5）＋run 間比較（`r011_state_hash_compare.py`）で成分単位の漏れ特定。**§12.1 保存対象はすべてハッシュ対象とする**（ハッシュ＝保存一致）。
 
-### 12.6 原作入力仕様（項目6・§7.1 未確定・PCSX2 実測要）
+### 12.6 原作入力仕様（項目6・§7.1 枠組み確定・gameplay 挙動はユーザー決定 2026-12-08 で確定）
 
 **枠組み（既存・確定）**: 物理デバイス→`hokuto_input::ControllerMap`（`ps2_controller_map.cpp`・物理→論理ボタンマッピング・ユーザー変更可能・`DefaultControllerMap`/`ParseControllerMapFile`/`LoadControllerMap`/`SaveControllerMapFile`・launcher GUI `ReadMapControls`）→**論理入力（固定長決定論的ビット列・frame 番号紐付け・§7.1/§7.2）**→guest Sio2/pad。方向＝方向ビットの組み合わせ・ボタン＝弱P/強P/弱K/強K/ブースト等（§7.1）。
 
-**未確定（PCSX2 実測要）**: 原作の **同時押し・入力優先順位・先行入力受付・方向保持・入力バッファ** の詳細。
-- **未確定理由**:  これらは **game 側入力処理の挙動**であり、確定には原作を PCSX2 で動作させコントローラ入力で実測する必要がある。現行自律環境では manual playtest（PCSX2 エミュレータ＋ISO＋コントローラ操作）が不可。
-- **実測計画**: PCSX2 で原作を動作→各項目を実測（同時押し組み合わせ＋優先順位、バッファフレーム数、方向保持フレーム、先行入力受付ウィンドウ）→§7.1 へ記録＋論理入力ビット列確定。
-- **実測プロトコル最終化（2026-12-08）**: 計測項目 = (1) 同時押し組み合わせと優先順位 (2) 入力バッファフレーム数 (3) 方向保持フレーム数 (4) 先行入力受付ウィンドウ。計測手段 = PCSX2 で原作を動作させコントローラ入力で実測。自律環境では manual playtest 不可のため、計測セッションはユーザー／manual または将来の自律 harness 要る。静的予備特定 = guest の pad/Sio2 読取りコード（Sio2Man syscall handler）でバッファ構造を予備特定（実測前準備）。gameplay 値は実測待ちのまま（枠組み §7.1/§7.2 は確定）。
-- **静的解析候補**: guest の pad/Sio2 読取りコード（Sio2Man syscall handler）でバッファ構造等を予備特定可能だが、**挙動確定は実測要**。
+**gameplay 挙動（同時押し・入力優先順位・先行入力受付・方向保持・入力バッファ）**: **ユーザー決定（2026-12-08）: PCSX2 実測不要**。原作入力挙動は忠実に再コンパイルされたコードから決まり、コントローラ実機テストで違和感なし。→ 論理入力枠組み（§7.1/§7.2・ControllerMap・固定長決定論的ビット列・frame 番号紐付け）で充足。静的予備特定（guest の pad/Sio2 読取りコード・Sio2Man syscall handler のバッファ構造）は参考のみ・挙動確定の前提ではない。旧「PCSX2 実測要」枠組み（計測項目 4 件・manual セッション要・自律環境で manual playtest 不可）はユーザー決定により不採用。
 
 ### 12.7 GGPO `advance_frame` 呼出規約（項目7・§3.1 解消・ggponet.h 実読確定）
 
