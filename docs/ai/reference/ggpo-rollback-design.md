@@ -604,6 +604,123 @@ D1＝同一プロセス内 3 回状態ハッシュ一致（同一初期状態＋
 
 ---
 
+## 14. GGPO ギャップ解消設計（2026-12-09・3件・設計のみ／実装しない）
+
+タスク: `docs/ai/tasks/2026-12-09-ggpo-gap-design.md`。ユーザー指示（2026-12-09）: §13 で発見された 3 ギャップ（save 速度・step API・hash カバレッジ）の**解消設計のみ**。正式実装は結果確認後にユーザーと共同で判断。範囲外: 3件の正式実装・GGPO 実装・P1-a（延期）・P1-b/P1-c/P2-b・v1.1 hook・PCSX2 実測。code grounding はすべて `scratch/vendor_unified`（upstream pin `ccc1655` ＋ P2-a 追加）の実読に基づく。
+
+### 14.1 save 速度最適化設計（ギャップ: warm save ≈3.3ms ＞ budget 1.67ms・§13.4）
+
+**現行コスト構造（実測 §13.4＋コード grounding）**:
+- saveState コピー量: rdram 32MB＋iopRam 2MB＋gsVram 4MB＋scratchpad 16KB＋VU0/VU1 code+data 40KB＋codeRegions/ioRegisters/TLB/heapBlocks/scheduler スナップショット ≈ **38.1MB**（ps2_runtime.cpp:5179-5257）。
+- warm save ≈3.3ms ≈ **11.5GB/s**（single-thread memcpy bandwidth bound）／cold 7.1ms（GameState ベクタ確保込み）／load ≈3.75ms。
+- budget: 1 frame 16.67ms × 10% = **1.67ms**。save は毎フレーム呼ばれる（GGPO `save_game_state` は `ggpo_advance_frame` が戻る前に呼ばれうる・§12.7:9/§12.7 advance_frame 注記）。
+
+**書き込み chokepoint（dirty tracking 実現性の grounding）**:
+- 生成コードの全 RAM 書き込みは `WRITE8/16/32/64/128` マクロ → **`Ps2FastWrite8/16/32/64/128(rdram, addr, val)`**（ps2_runtime_macros.h:495/549-551/585-651）。special アドレス（IO 等）は `runtime->Store*` へ分岐（`isSpecialAddress`・ps2_runtime.h:787）。
+- `ps2TraceGuestWrite` は全書き込みで呼ばれ済み（inline・無効時 early-return・ps2_runtime.h:241-286）→ 診断 hook の先行例。
+- **→ dirty-page bitmap の挿入点は `Ps2FastWrite*`**（または trace hook 近傍）: 1 write ごと bitmap store 1回。32MB/4KB = 8192 ページ・1bit/ページ = 1KB（または 1B/ページ = 8KB）・L1/L2 レジデント。
+- 生成コード以外の変更元（DMA/GIF/VIF/IPU/SIF transfer = PS2Memory 関数群・IOP モジュール実行・GS raster → gsVram）は別 path → **stage 分割**: rdram のみ dirty tracking（chokepoint 確認済み）＋ iopRam/gsVram/scratchpad/VU/ioRegs は always-full save（≈6.1MB ≈ 0.53ms @11.5GB/s）。
+
+**最適化案（見込み効果 × 実装規模）**:
+
+| 案 | 機構 | 見込み効果 | 実装規模 | リスク／検証 |
+|---|---|---|---|---|
+| **A. rdram dirty-page tracking**（本命） | Ps2FastWrite* ＋ bitmap・save = bitmap scan ＋ dirty ページのみ | dirty X MB → コピー ≈ X/38.1×3.3ms。X≈2-4MB/frame なら **≈0.2-0.4ms**（＋scan ~10µs）。overhead: RAM write 毎 +1 store（EE 実行の ~1-3% 見込み・実測要） | **大**: bitmap 基盤＋save フォーマット（ページリスト）＋load 適用＋PS2Memory path 網羅監査＋スレッド安全性文書化＋検証テスト | 書き込み path 漏れ → dirty set 不完全 → **dirty-save vs full-save hash 一致テスト**（random frame）必須。dirty pages/frame の実測分布が前提（prototype 計測を先行） |
+| **B. マルチスレッド chunk コピー**（暫定／fallback） | 38MB を N chunk 並列 memcpy | bandwidth bound ~2-3× → **≈1.1-1.6ms**（budget 危うい） | **小中**: chunk 分割＋thread pool＋join | GS/レンダースレッドとの bandwidth 競合（実測）。コピー結果は決定論的 ✓ |
+| **C. バッファプール** | GameState バッファ事前確保＋ローテーション（GGPO save/free パターン） | **cold 7.1ms spike 解消**（warm 不変） | **極小**: save_game_state wrapper のバッファ cache | バッファ lifetime 管理（free_buffer 連携） |
+| **D. save/hash 分離** | per-save checksum を遅延／非同期（GGPO checksum は optional・§12.7:9） | save path = pure copy（hash を critical path 外へ） | **極小** | hash 遅延窓（desync 検出遅延・診断用途のみ） |
+| **E. base+diff 増分 save**（A 拡張） | rolling base（N フレーム毎）＋毎フレーム dirty ページリスト・load = base＋リスト適用 | 毎フレーム save = dirty のみ（**≈0.2-0.4ms**・A と同）＋base 管理 | **大**: フォーマット＋base ローテーション＋GGPO バッファ統合 | rollback 先フレームまでの base チェーン管理 |
+| **F. ページ単位増分ハッシュ**（検出用） | ページ別ハッシュ（4KB×8192）・dirty のみ増分再ハッシュ（A 依存）・full 再ハッシュは critical path 外（D） | 検出（速度ではない）: rollback 時 differ ページ特定 | **中**: hash helper＋chunk 管理 | full 再ハッシュ 32MB FNV ≈30ms → SIMD hash ~1-3ms（D 分離必須） |
+
+**stage 推奨**:
+- **Stage 0（即時・極小）**: C＋D — cold spike 解消＋hash を critical path 外へ。
+- **Stage 1（本命・大）**: A（rdram dirty tracking）＋ iopRam/gsVram/scratchpad/VU/ioRegs always-full。合計 ≈ **(X＋6.1MB)/11.5GB/s** — X≈2-4MB なら **≈0.7-1.0ms**（budget 内）。budget 内には X ≲ 13MB が必要（X=32MB 全 dirty なら現状 3.3ms へ退化）。実装前 prototype 計測: (i) dirty pages/frame 分布、(ii) Ps2FastWrite overhead、(iii) memcpy bandwidth（.104 single/multi-thread）。
+- **Stage 2（必要なら・大/中）**: E（ネットワーク効率）＋F（desync 検出）— A 基盤上。
+- **Fallback**: A が block（書き込み path 網羅不足）なら B（≈1.1-1.6ms 危うい）＋C＋D。
+- **budget 注記**: 1.67ms = 10% rule（ユーザー設定）。headless simulation（pacing なし）では余裕あるが、設計は 10% rule に従う。
+
+### 14.2 step API 設計（ギャップ: step 不在・§13.2 要件6件）
+
+**API 形状**:
+```cpp
+struct FrameInput { uint64_t frameNumber; uint32_t buttons; };  // §7.1/§7.2 論理入力（固定長決定論的ビット列）
+bool PS2Runtime::step(const FrameInput &frame);  // false = stop/error
+```
+- `step` は正確に 1 vblank period（frame 境界: VBlankStart → 次 VBlankStart）だけ進行して戻る。presentation/audio/network I/O なし。
+
+**実装基盤（既存 primitive・grounding）**:
+1. **cycle-only イベント処理**: `schedulerDeterministicEnabled()` 分岐（EeScheduler.cpp:3159-3169）— deterministic mode では deadline を cycle のみで処理（`deadlineCycle <= m_eeCycle`）・**wall-clock 待ちなし**（hostDeadline は非 deterministic pacing でのみ使用 :3172-3206）→ **step は P1-a 以前でも wall-clock 非依存**。
+2. **target vblank 停止**: `setTargetVSyncTick(tick)`（ee_scheduler.h:412）＋停止判定（:3282 `m_vsyncTick >= m_targetVSyncTick`）→ `setTargetVSyncTick(vsyncTick+1)` ＋ `run()` で正確に 1 frame。
+3. **run() ループ**（EeScheduler.cpp:1057）: `while (!m_stopRequested)` — **再入性要検証**: D1 ループは毎 iteration `reset()+run()`（ps2_runtime.cpp:5528-5530）。target 停止が m_stopRequested を立てるなら連続 step には `runToVblank(target)` 内部 API（ループ本体共有・stop flag 経由ではない）が必要 → **実装ゲート項目**。
+4. **入力注入**: PSPadBackend injection mode — 先行例: auto-op（PS2X_AUTO_OP・setAutoOpMask・readState auto-op 優先分岐）。`setInjectedButtons(frame, mask)` → readState 優先順位: **injection ＞ auto-op ＞ realtime**。step() は run 前に注入。
+
+**step() 本体設計**:
+```
+step(frame):
+  1. deterministic mode を assert（または scheduler flag を有効化）
+  2. padBackend.injectInput(frame.frameNumber, frame.buttons)
+  3. scheduler.setTargetVSyncTick(scheduler.vsyncTick() + 1)
+  4. scheduler を target まで実行（run() または runToVblank()）
+  5. frame 境界で戻る（vsyncTick+1 後・当該フレームの全 cycle deadline 処理済み）
+```
+
+**要件6件マッピング（§13.2）**:
+1. step API → 上記（実装ゲート: run() 再入性）。
+2. frame 入力注入 → pad injection mode（auto-op 先行例）＋FrameInput 構造＋入力記録（replay 用）。
+3. **callback 直列化** → 不変条件: simulation を影響する callback は全て (a) stateless `[this]` member binding か (b) guest アドレス（addr+gp+sp 保存済み）。現行 inventory: VU1 mscal/mscnt = `[this]` lambda（ps2_runtime.cpp:985/:1003・capture data なし → loadState 後整合 ✓）・GIF packet = **test-only 登録**（本番未登録 → 不変条件として文書化）・gsVSyncCallback = guest アドレス（scheduler snapshot 保存 ✓）・DebugUiCallback = host UI（presentation 側・simulation state 外）。**GifArbiter 内部 queue 状態は未保存**（host オブジェクト・ps2_gif_arbiter.h）→ transient capture 要件（下記4）。新しい stateful callback は capture 状態を GameState へ登録必須。callback は loadState 中に dispatch されない（同期 restore ✓）。
+4. **transient 整合** → GameState 拡張: pendingGif/Vif0/Vif1Transfers・completedDmacCauses（mutex 保護）・path3Masked/Fifo・vif1PendingPath2ImageQwc/DirectHl・stalledDrainChannel・**GifArbiter 内部状態**（snapshot/restore メソッド追加または PS2Memory serializable state へ移設）を capture/restore。loadState の clear-only（:5325-5339・"Capturing mid-run transient state for GGPO rollback is a follow-up"）は mid-run save では restore へ変更・clear は initial-state capture（transient が空）でのみ維持。**boundary quiescence は仮定しない**（GIF/VIF transfer は非同期・フレーム跨ぎ可 — capture が robust 設計）。
+5. hostDeadline cycle-based 化（P1-a）→ **step の前提ではない**（deterministic 分岐は既に cycle-only）。P1-a は非 deterministic／realtime path の除去として延期維持。
+6. GS スレッド分離 → 現状 nonimpeding（RDRAM 非参照）✓。gsVram は GS スレッド所有 → save/hash は frame 境界 quiescence または GS lock 要（§14.1/§14.3 関連）。
+
+**D3/D5 検証設計（実装後・今回は実施しない）**:
+- **D3**（mid-run save→restore→再実行）: frame N まで run → saveState → N+K まで run → loadState(saved) → N+K まで run → fingerprint（＋§14.3 full-coverage hash）一致。
+- **D5**（headless step 検証）: step() ループで K frame vs 同一 target への単発 run() → hash 一致（step ≡ run 同値性）。
+- 両者は GGPO SyncTest の前提（§12.7:6 — checksum 不一致で abort）。
+
+### 14.3 state-hash ギャップ解消設計（ギャップ: 保存 ⊃ ハッシュ・§13.3）
+
+**設計原則: ハッシュ対象 ≡ 保存対象の構造的一致** — §12.5 原則「ハッシュ＝保存一致」は現状不満足（§13.3 結論5）。手動フィールドリスト維持は乖離リスク → **X-macro 単一網羅源**:
+```cpp
+#define PS2_GAME_STATE_FIELDS(X) \
+  X(rdram) X(scratchpad) X(iopRam) X(gsVram) X(gs) X(vif0) X(vif1) X(dma) \
+  X(eeTimers) X(tlb) X(ioRegisters) X(vu0Code) X(vu0Data) X(vu1Code) X(vu1Data) \
+  X(codeRegions) X(rng) X(cpu) X(guestHeapScalars) X(guestHeapBlocks) X(scheduler)
+```
+GameState 定義・saveState・hash が同一リストから展開 → **一致の構造的保証**（フィールド追加が両側に自動反映）。
+
+**ハッシュ追加項目（§13.3 ギャップ表・保存対象すべて）**:
+
+| 項目 | サイズ | ハッシュ方式 | 備考 |
+|---|---|---|---|
+| scratchpad | 16KB | FNV-1a（或 4KB×4 chunk） | 小 |
+| iopRam | 2MB | 64KB chunk ×32 | chunk 粒度の差異特定 |
+| gsVram | 4MB | 64KB chunk ×64 | **GS スレッド所有** → frame 境界 quiescence 或 diagnostics 専用（race 文書化） |
+| GS レジスタ | GSRegisters | field-wise FNV | |
+| VIF0/VIF1 レジスタ | ×2 | field-wise | |
+| DMA レジスタ | ×10 | field-wise | |
+| EE タイマ | ×4 | field-wise（count/mode/compare/hold/clockRemainder） | |
+| TLB | entry 数 | vpn/pfn/mask/valid ×N | |
+| ioRegisters | map | **ソート済み key-value** ハッシュ（unordered_map 順序不定 → sort 必須） | |
+| VU0/VU1 code+data | 40KB | FNV | |
+| codeRegions | regions | start/end＋modified bitmap | |
+| heap scalars＋blocks | — | base/end/limit/suggested/configured・callbackStack floor/top＋addr/size/free ×N | |
+| thread 全 context | per-thread | **schedHash を HI/LO/COP0/COP1/FPU/VF まで拡張**（現行 tid/pc/status/priority/waitReason のみ） | parts cpu hash は main context のみ → per-thread 網羅へ |
+| rng | u64 | **周期 hash へ追加**（現行 fingerprint のみ・D2 比較が未カバー） | |
+| scheduler 残部 | — | intc/dmacHandlers＋eventSequence/invocationSequence＋vsyncFlag/TickAddress＋gsVSyncCallback の parts coverage 確認（欠如なら追加） | |
+
+**配置と出力**:
+- 新設 `PS2Runtime::computeSaveStatePartsHash()`（或 EeScheduler 側拡張・`m_runtime` 参照既存 :2900 先行）→ **`[r011:state-parts]` 出力拡張**（新 `save=0x...` aggregate＋subsystem 別 parts）→ D1/D2/D4 比較ツール（`r011_state_hash_compare.py`）フィールド更新。
+- **Fingerprint（D1/D4）は診断サブセット維持**（ram/ctx/sched/rng）＋full coverage は parts 側（save 毎の full hash はコスト過大 → §14.1-D 分離）。
+- **コスト**: +6MB（iopRam＋gsVram）chunked hash＋小項目 ≈ 現行 ram hash +~20% — STATE_HASH 間隔（診断）で実行 → 許容。
+- **per-save checksum（GGPO）**: optional・遅延（D）・軽量 aggregate（rdram chunk hash のみ等）は trade-off 項目 — 設計判断: full-coverage hash は diagnostic 専用・per-save checksum は optional aggregate。
+
+**検証設計（実装後）**:
+- ハッシュ網羅＝保存対象一致: X-macro 静的保証＋unit test（GameState フィールドリスト vs hash 展開の照合）。
+- desync 検出検証: 各項目へ 1-byte 変化を注入 → parts hash 変化を確認（項目別感度テスト）。
+- D2 プロセス間: full parts coverage 一致（rng・新項目含む）。
+
+---
+
 ## 関連正典
 
 - 方式 B decision: `docs/ai/decisions/2026-11-26-provisional-architecture-b-with-gates.md`
