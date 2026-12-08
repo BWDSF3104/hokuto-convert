@@ -249,6 +249,7 @@ Remove-Item Env:PS2X_INPUT_SCENARIO
 読み取り調査で参照した文書・コード・データ（2026-12-08）:
 
 - `docs/ai/reference/jump-in-auto-operation-design.md` — 設計書正典（§5 観測結果・RAM diff・§8 versus・§10 未確定事項）
+- `docs/ai/reference/auto-op-controller-design-v1.md` — 自動操作コントローラ設計 v1（実測 3 シーン限定・推奨 Option A runner 側 closed-loop・attract v1 挙動は A/B 未決・2026-12-08 作成）
 - `docs/ai/decisions/2026-12-03-crash-auto-input-scenario-stages.md` — Stage 0-3 入力設計（env 文法案の由来）
 - `docs/ai/tasks/2026-12-04-crash-auto-input-scenario.md` — 自動入力シナリオ task（Stage 0-3 設計済み・run 未実施）
 - `docs/ai/tasks/2026-12-04-input-line-controller-114.md` — 入力線決着（Phase 1 完了: reply 保護＋jump-in 3 件・60000 vblank 完走・対戦画面反応確認・CIRCLE 第一候補指示・poll 間隔実測）
