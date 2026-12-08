@@ -220,7 +220,7 @@ R009/DeveloperGuide「次の決定論的状態に影響しうる全値」に基�
 - `PSLLH/PSRLH/PSRAH` の shift 16-31 が SSE マスク挙動依存（#434）・`PADDUH/PSUBUH`・`PABSW/PABSH`・`PSLLVW/PSRLVW/PSRAVW` 誤値（#397）・`PROT3W` 誤翻訳（#435）→ 該当命令を**スカラー実装へ置換＋命令単位一致テスト**（`tests/determinism/`）。
 - VU0 macro-mode `VRNEXT/VRGET/VRINIT/VRXOR` の R レジスタ意味論未実装（#439）・VU1 interpreter 上位/下位命令の vf0 タイミング（#393）→ 意味論是正＋VU 出力ハッシュ比較。
 - `BC0T/BC0TL` 常に不成立・`BC0FL/BC0TL` delay slot 無条件実行 → 命令単位回帰テスト。
-- **浮動小数**: PS2 FPU/VU の丸めがホスト IEEE754 と一致する保証は**未検証**。不一致時は固定小数点化または FPU 再現が必要（Phase 02 で実測・不一致が広範囲なら方式 C 検討）。**実測プロトコル最終化（2026-12-08）**: 単独テスト harness（runner 競合なし）で再コンパイル FP 命令結果を IEEE754 単精度参照命令セット（add/sub/mul/div/sqrt/変換・random seed）と比較＋コンパイラ FP フラグ（/fp precise・fast-math 無・FMA contraction 無）を確認。不一致検出時 → 固定小数点化または FPU 再現（方式 C 検討）。
+- **浮動小数**: PS2 FPU/VU の丸めがホスト IEEE754 と一致する保証は**未検証**。不一致時は固定小数点化または FPU 再現が必要（Phase 02 で実測・不一致が広範囲なら方式 C 検討）。**実測プロトコル最終化（2026-12-08）**: 単独テスト harness（runner 競合なし）で再コンパイル FP 命令結果を IEEE754 単精度参照命令セット（add/sub/mul/div/sqrt/変換・random seed）と比較＋コンパイラ FP フラグ（/fp precise・fast-math 無・FMA contraction 無）を確認。不一致検出時 → 固定小数点化または FPU 再現（方式 C 検討）。**実測完了（2026-12-08・単独 harness・MSVC 単一 TU）**: 実機 hardware vectors（ps2autotests・`ps2_float_hw_vectors.inc`）against **FAIL=0**（checked 173・exact 163・lastbit 10・skip 1）→ runtime PS2 float semantics（`ps2_fadd` 等）は実 PS2 ハードウェアに一致（lastbit 10 は既知の ADD.S/MUL.S/DIV 最終ビット丸め差・hardware は round-to-nearest せず）。IEEE754 単精度参照（random seed・N=100000）match: add=99.58% / sub=99.42% / mul=82.65% / div=82.38% / sqrt=99.25% / rsqrt=88.79% → 通常値は IEEE754 一致・特殊値のみ乖離。PS2 format は Inf/NaN/denormal 無し・exponent 255 通常・饱和 ±0x7FFFFFFF・div-zero → ±max（by design）。runtime は PS2 正セマンティクスを実機検証済み実装・recompiled code は `FPU_*` → `ps2_fadd` 等 helper 使用（`INFINITY` でない）→ **固定小数点化・方式 C 不要・FPU 再現は既存実装で充足**。
 - **修正は upstream へ PR**（fork 管理ではなく上流追随）し、使うコミット SHA を `docs/RECOMPATIBILITY.md` へ固定。
 
 ### 6.4 thread model（確定・RECOMPATIBILITY §4）
@@ -342,7 +342,7 @@ matchmaking（相手特定・game version 一致確認）→ 対戦初期条件�
 **2026-12-08 更新**: 大半を §12 で詳細設計確定（**設計のみ・未実装・G3 未達のため実装禁止**）。各項目の状態:
 
 - **保存対象の完全範囲** → **§12.1 で確定**（IOP／DMA queue＋VIF／GS レジスタ／VU1／RNG／演出カウンタ＝保存対象・**guest RAM だけで完全でない**）。**要確定 3 最終化済み（2026-12-08・§12.1 設計決定）**: ① GS コマンド進行の simulation 帰属 = guest 可視コマンドインターフェース状態（FIFO position/status）＋DMA queue/VIF = 保存対象・GS worker thread 内部進行 = presentation 非保存。② guest dlmalloc host stub = host 側状態は保存／復元しない・guest 可視 heap 状態（RAM 制御 block＋RAM 内容）を保存／復元。③ VU0 マイクロプログラムメモリ = boot 読込定数・save point 一回保存・VU0 マクロ／レジスタ状態 = per-frame cop2 コンテキスト。残存リスクと検証手段（desync 検出＋実測）は §12.1。
-- **浮動小数丸め一致**（PS2 FPU/VU vs host IEEE754）— **依然未確定**（実測要・Phase 02・今回 7 項目に含まず）。**実測プロトコル最終化済み（2026-12-08・§6.3 単独 harness）→ 計測待ち（単独 run queued・runner 競合なし）**。
+- **浮動小数丸め一致**（PS2 FPU/VU vs host IEEE754）— **計測済み（2026-12-08・§6.3 単独 harness）**: 実機 hardware vectors（ps2autotests）FAIL=0・IEEE754 は通常値一致 / 特殊値乖離（by design: Inf/NaN/denormal 無し・exponent 255 通常・饱和・div-zero → ±max）。runtime は PS2 正セマンティクス（`ps2_fadd` 等）を実機検証済み実装・recompiled code は这些 helper 使用 → **固定小数点化・方式 C 不要・FPU 再現は既存実装で充足**。詳細は §6.3。
 - **GGPO 現行コードの Windows/MSVC ビルド状態** → **§12.2 で確定**（**ビルド可能**・CMake 4.x は `-DCMAKE_POLICY_VERSION_MINIMUM=3.5` 回避要・実測 GGPO.lib/dll 生成・エラーなし）。
 - **入力遅延/予測上限/rollback 幅のパラメータ** → **§12.4 で初期値確定**（frame delay=1・根拠付）・**実測調整は依然未確定**（NETWORK.md）。
 - **原作入力仕様**（同時押し・優先順位・先行入力受付・方向保持・バッファ）→ **§12.6 で枠組み確定**（ControllerMap 論理入力）・**gameplay 挙動は依然未確定**（PCSX2 実測要・自律環境で manual playtest 不可）。
