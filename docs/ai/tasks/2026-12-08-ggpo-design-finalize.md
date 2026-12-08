@@ -15,6 +15,7 @@
 - **§12.4 frame delay**: 初期値 1 確定（既存根拠維持）＋調整実測プロトコル追加（rollback 実装後に 0/1/2 ごとに rollback 幅・断裂可視性・反応性を計測して選択・実装前計測不可）。
 - **§12.6 原作入力 gameplay 挙動**: 実測プロトコル最終化（計測項目 4 件・PCSX2 manual セッション要る旨・静的予備特定 = Sio2Man syscall handler のバッファ構造）・gameplay 値は実測待ちのまま（枠組み §7.1/§7.2 確定）。
 - **§6.3 ＋ status 浮動小数丸め**: 実測プロトコル最終化（単独テスト harness・runner 競合なし・IEEE754 単精度参照命令セット比較＋コンパイラ FP フラグ確認・不一致時固定小数点化／FPU 再現）→ 計測待ち。
+- **浮動小数丸め 静的チェック（2026-12-08・run 不要）**: runner build の CMakeLists に /fp・fast-math・/fp:contract・FMA 関連フラグなし（PS2Recomp 全 CMakeLists grep の hit は third_party pcsx2gs_ref の /fp:contract のみ）→ MSVC 既定 /fp:precise（fast-math なし・contraction なし）→ **compiler 由来の IEEE754 乖離は静的に除外**。残る論点: PS2 FPU/VU の丸め semantics vs IEEE754 単精度（参照計測要: PCSX2/実機または仕様）＋動的管理 harness（単独・runner 競合なし）。
 
 ## Verification
 
