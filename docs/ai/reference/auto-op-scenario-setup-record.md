@@ -40,6 +40,7 @@
 | observe_charselect_1 | START×3（1500/2500/3500・duration 75） | 5000 | キャラ選択/VS 画面（KENSHIRO・技一覧・"STAGE 1/PLAYER 1/PUSH START"） | 5010 |
 | observe_start_1 | START 連打（script 自動生成 200 entry・300 間隔・target 8000 まで実効 ~27 回） | 8000 | 対戦シーン（KENSHIRO vs RAOH）＋ポーズメニュー（RETURN/KEY CONFIG/COMMAND LIST/EXIT） | 8008 |
 | observe_dir_1 | START×3 + RIGHT@4200（duration 150） | 5000 | charselect と同一画面・**RIGHT でキャラ変化なし**（背景アニメのみ差） | 5008 |
+| observe_circle_1 | CIRCLE@1500:150（注入窓 1518-1653・parse entries=1 invalid=0・mask 0xdfff 確認） | 5000 | **タイトル画面**（北斗の拳ロゴ＋著作権表示）。baseline_2（デモ）と frame 差があるが dump vblank（5011 vs 5014）がタイトル→デモ遷移 ~5012 をまたぐため交絡 → **CIRCLE@1518（タイトル画中）は視覚的 no-op**・0x30bfc1=0（両 run）。副次候補差（0x2fc11c=0vs1・0x2fc120=1vs2・0x30892e=14vs13）はサブフェーズ差と整合。**attract 序列 = タイトル ~0-5012 → キャラデモ ~5012-** の新観察 | 5011 |
 
 **確定した事実**:
 - scenario 入力はゲームに届く（START が認識され進行・ポーズメニュー open）。入力配送 chain は Phase 1 で確立（§2.7）。
@@ -228,7 +229,7 @@ Remove-Item Env:PS2X_INPUT_SCENARIO
 ## 6. 未計測項目リスト
 
 - **メニュー方向入力のタイミング・移動量**: charselect/VS 画面（KENSHIRO/PUSH START）で RIGHT@4200 duration 150 がキャラを変えない（observe_dir_1 実測）。誤画面（非インタラクティブ）か誤タイミングか不明。インタラクティブメニュー（ポーズメニュー・キャラグリッド）での方向移動は未実測。
-- **〇（Circle）確定**: 未実測（START のみ確認）。确定ボタン候補は 〇/START（設計書 §5）。
+- **〇（Circle）確定**: observe_circle_1（CIRCLE@1500:150・タイトル画中）で **no-op**（frame はタイトルそのまま・遷移 ~5012 は baseline と同一）→ タイトル系での CIRCLE 確定効果は未確認（no-op）。charselect／ポーズ menu 等其他画面での CIRCLE は未計測。確定ボタン候補は 〇/START（設計書 §5）。あわせて **attract 序列のタイトル→キャラデモ遷移 ~5012** を新観察（dump タイミング交絡の排除に有効: 遷移窓を避けた target での run）。
 - **対戦 P1/P2 個別入力**: blocked（scenario 単一マスク・§2.5）。per-port 拡張未実装。
 - **アーケード構造**: stage 数・遷移条件・到達 path とも未観測（設計書 §10 #4）。
 - **vblank 跨ぎ安定性**: rdram は diagnostic stop 時 1 回 dump のみ（§3.4）。同一 scene 2 点（charselect_1 vs dir_1）で安定は確認したが、vblank を跨ぐ安定性は未検証。
