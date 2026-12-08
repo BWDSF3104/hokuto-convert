@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-05
-**Next Action**: Root cause 確定: gs_pcsx2_backend.cpp:432 の m_mutex double-lock（waitLock 保持中に再ロック → 同スレッド再入 → EDEADLK・queue>64MB 時のみ発火 = stochastic）→ 改修案（:426-432 を m_cv.wait(lock, pred) に置換）をユーザー判断として報告済み → 承認なら: 修正実装 → ローカル構文ゲート（ninja dev）→ .114 unified-buildonly → unified-runner-only 並行 3-5 run → stall 消滅（clean 700k）で確定 + 非退行 state hash 比較 → KI-20261208-37 クローズ候補。par4c_run6 捕獲・harvest 済み（scratch/runs/par4c_run6_stall/）・run5 は並行起動 file-lock artifact・run7 停止済み（.114 解放）
+**Next Action**: 詳細設計完了（docs/ai/reference/gs-queue-backpressure-fix-design.md）: stall = 2欠陥の合成 — A lost wakeup（worker が GIF drain 後 notify せず・run6 ~55s stall 主因）+ B double-lock（enqueueWork:432・EDEADLK crash）。修正 = A: worker ループ:488 後 m_cv.notify_all() + B: :425-433 を m_cv.wait(lock, pred) のみに置換。両方必要（A のみ→crash 頻繁化/B のみ→stall 残存）。**実装承認待ち**（ユーザーが『実装』指示なら scratch/vendor_unified に両変更適用 → 構文ゲート → .114 buildonly → 並行 runner run → crash/stall 消滅 + 非退行 state hash で確定 → KI-20261208-37 クローズ候補）
 
 ## 意図 / 背景
 
@@ -1053,19 +1053,15 @@ main pump loop（jal @0x123540 → sub_00297D80・return 0x123548・part_000.cpp
 
 **証拠品質**: code-level double-lock は**確定**（source 読取り・:427 waitLock が :432 まで生存し m_mutex 保持）。throw 点帰属は**strong inference**（chain + EDEADLK 指紋 + 実測実験 + 分岐の probabilistic 性）— live debug（WinDbg）未だが、**改修 + 再 run で stall 消滅すれば確定**。
 
-**改修案（判断点・実装はユーザー承認待ち）**: `enqueueWork` の :426-432 を以下に置換（caller の `lock` は submitGif 等ですでに m_mutex 保持済み = cv.wait precondition 充足・waitLock + 再ロック不要）:
-```cpp
-            m_cv.wait(lock, [this, needed]() {
-                return m_stop.load() || !m_active.load() || m_queueBytesLimit == 0ull ||
-                       m_queueBytes.load(std::memory_order_relaxed) + needed <= m_queueBytesLimit;
-            });
-            // lock が m_mutex を再保有したまま後段（:435-441）へ。double-lock 無し。
-```
-- 影響: `lock.unlock()`（:426）・`waitLock`（:427）・再ロック（:432）を除去し `m_cv.wait(lock, pred)` のみに。cv.wait が m_mutex を解放→待機→再取得するため net 効果は同一（後段の push_back/notify_one は m_mutex 保持で実行）。全 enqueueWork caller（submitGif/vsync/reset/snapshot/save/read・required=0 の非 Gif は queue>64MB 時のみ分岐）で precondition 充足を確認済み。
-- **禁止事項との整合**: これは symptom-avoidance でなく genuine bug fix（double-lock = UB → EDEADLK）。GS backend の ~6 行の targeted 修正で「DMA/runtime 大規模改修」ではないが、**実装はユーザー判断ゲート**（Next Action 正域「改修案を判断点として報告」）。
-- 検証計画（承認後）: 修正 → ローカル構文ゲート（ninja dev）→ .114 unified-buildonly → unified-runner-only 並行 3-5 run → stall 消滅（clean 700k 到達）で root cause 確定 + 非退行（state hash 比較）。
+**詳細設計作成済み（2026-12-08・`docs/ai/reference/gs-queue-backpressure-fix-design.md`）**: 設計検証で **stall は2つの独立欠陥の合成**と判明 — 両方とも修正が必要（片方では不完全）。
+- **欠陥 B（double-lock・上記）**: `enqueueWork:432` が waitLock 保持中に m_mutex 再ロック → 同スレッド再入 → EDEADLK throw。**修正 B**: :425-433 を `m_cv.wait(lock, pred)` のみに置換（caller lock は submitGif:221 等で locked 済み = cv.wait precondition 充足・waitLock + 再ロック除去・本ファイル他 cv.wait :289/:319/:362/:404 と同パターン）。
+- **欠陥 A（lost wakeup・新規検出）**: worker が GIF drain（`updateQueueBytes:488` で m_queueBytes 減算）後 `m_cv` を **notify しない**（process() の notify は Snapshot/Save/Read/error のみ・GIF case :678-691 は notify 無し・maybeLogSummary :801 も notify 無し）→ backpressure 待機者が queue が limit 以下に下がっても wake されず spurious wakeup まで block = **run6 の ~55s stall 主因**。**修正 A**: worker ループ :488 の後に `m_cv.notify_all()` 追加（drain 時に待機者 wake → predicate 再評価 → 進行）。
+- **なぜ両方必要か**: B のみ → lost wakeup 残存で ~55s stall 残る（crash のみ消滅）。A のみ → promptly wake して :432 double-lock に即到達し crash が頻繁化（悪化）。A+B → promptly wake + 再入なし = 完全解決。
+- 影響 caller 全 6（submitGif/vsync/reset/snapshot/save/read）precondition 確認済み・guest 状態不変（host-side concurrency のみ）・queue limit/process logic 不変 → 非退行。残存リスク（正当 backpressure block・run5 型 file-lock artifact・0x1e1a70 jump-in 壁）は設計書 §11。
+- **禁止事項との整合**: symptom-avoidance でなく genuine bug fix（lost wakeup + double-lock=UB）。~8 行 targeted 修正（単ファイル）で「DMA/runtime 大規模改修」非該当・generated guest code 非該当（hand-written runtime）だが **実装はユーザー判断ゲート**。
+- 検証計画（設計書 §8・承認後）: 両修正 → ローカル構文ゲート（ninja dev）→ .114 unified-buildonly → unified-runner-only 並行 3-5 run → crash 消滅（system-error/throw-site ゼロ）+ stall 消滅（clean 高 vblank・gameCpuMs 横ばい長期区間なし）+ 非退行（state hash）→ root cause 確定 → KI-20261208-37 クローズ候補。
 
-**Next**: 改修案をユーザー判断として報告（本セクション）→ 承認なら修正実装 + 検証 → stall 率 0 確認で KI-20261208-37 クローズ候補。run7 は root cause 確定済みため停止可（.114 解放）。GGPO 設計は完了済み（commit 3c44df7）→ 実装はユーザー明示指示 + G3 合格待ち。
+**Next**: 詳細設計をユーザーに報告済み（設計書 + 本セクション）→ **実装承認待ち**（ユーザーが「実装」指示なら §5 の両変更を scratch/vendor_unified に適用 → §8 検証 → 完了後「変更内容」更新 + decisions/ 記録 + KI-20261208-37 更新）。run7 停止済み（.114 解放）。GGPO 設計は完了済み（commit 3c44df7）→ 実装はユーザー明示指示 + G3 合格待ち。
 
 ## Verification
 
