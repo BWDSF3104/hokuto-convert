@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-05
-**Next Action**: EDEADLK throw 機構確定（MSVC 14.44: std::mutex same-thread re-entry または self-join が _Throw_Cpp_error(_RESOURCE_DEADLK_WOULD_OCCUR)→二重メッセージ指紋。game path に join 無し→mutex re-entry 最有力。stall_par3_b は dump phase 後の throw＝解釈A）。診断計装をコード作成済み（未検証）: ps2_stall_diag.h/.cpp（VECH first-chance throw-site record・全スレッド StackWalk64 capture・GetThreadTimes CPU ms）+ ps2_runtime.cpp（VECH install・game thread system_error catch・R013TickRecord.gameCpuMs・dump 先頭 all_thread_stacks.txt）+ EeScheduler.cpp（dispatch system_error catch・rethrow）。ローカル構文ゲートビルド par4_diag_local_build 実行中→成功後 .114 unified-buildonly で共有ツリー rebuild（PDB/MAP 更新）→ unified-runner-only 1〜3 回（stall 率 60%・vblank~1200-1800）→ all_thread_stacks.txt + tick_ring gameCpuMs + [throw-site] で R1(block)/R2(spin) と throw 点を確定 → MAP でシンボライズ → root cause 確定 → 改修案をユーザー判断として報告（DMA/runtime 大規模改修禁止・symptom-avoidance 禁止）。
+**Next Action**: ローカル構文ゲート合格（exit 0・3 TU コンパイル+exe リンク）。.114 unified-buildonly（par4_diag_build・pid 3912）は LTCG コード生成中（build.log『コード生成しています』・~11:36 開始・~37分見込み・3 TU コンパイル済み・exe/map/pdb はリンク完了まで未更新・2MB exe は途中プレースホルダ）→ 完了通知受領後: exe/map/pdb 更新実確認 → unified-runner-only 1〜3 回投入（stall 率 60%）→ all_thread_stacks.txt + tick_ring(gameCpuMs) + [throw-site] + MAP シンボライズで R1(block)/R2(spin) と throw 点一意化 → root cause 確定 → 改修案をユーザー判断として報告。並行して .104（本端末）で入力詳細観測 run を実施中（無入力 baseline + 方向入力 + 確定ボタン・設計書 §5 決定方法）。
 
 ## 意図 / 背景
 
