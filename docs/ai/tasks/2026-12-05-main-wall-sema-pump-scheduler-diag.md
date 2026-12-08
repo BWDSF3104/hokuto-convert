@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-05
-**Next Action**: GS backpressure 修正 実装＋検証中: §5 両変更（A lost wakeup notify_all + B double-lock 除去）を scratch/vendor_unified gs_pcsx2_backend.cpp に適用済み → step1 ローカル構文ゲート PASS（exe 58,789,888B @14:07:41 実確認）→ step2 .114 unified-buildonly 起動中（gsfix_build・pid 9852・sync 実確認済・state=building @14:09・LTCG ~35分）→ 完了後 step3 unified-runner-only 並行 3-5 run（crash/stall 消滅検証）→ step4 state hash 非退行 → 全通過で root cause 確定 + KI-20261208-37 クローズ候補報告（known-issue 更新/archive は報告に委ねる）。失敗・退行は範囲広げず記録して停止。.114 待ち間は .104 観測 run/状態検出並行（ローカル runner 1 本）
+**Next Action**: GS fix 検証 step 3 進行中: gsfix_build 完了実確認（exe 58,863,104B @14:44:27・build exit 0）→ unified-runner-only 並行 5 run（gsfix_run1..5・全 running・target 700000・~30-35分）→ 完了後評価: crash 消滅（system-error/throw-site/EDEADLK ゼロ）+ stall 消滅（clean 高 vblank・stall dump 非発生）+ 旧 stall 窓通過（vblank>1800）+ backpressure 発火確認（[pcsx2gs-summary] queue_bytes ~64MB）→ step 4 非退行（r011_state_hash_compare DETERMINISTIC・fields_first_diff={}）→ 全通過で root cause 確定 + KI-20261208-37 クローズ候補報告（known-issue 更新/archive は報告に委ねる）。失敗・退行は範囲広げず記録して停止。.104 並行: observe_circle_1 完了（CIRCLE タイトル no-op・タイトル→デモ遷移 ~5012）
 
 ## 意図 / 背景
 
@@ -1067,9 +1067,11 @@ main pump loop（jal @0x123540 → sub_00297D80・return 0x123548・part_000.cpp
 
 **検証 step 1 ローカル構文ゲート PASS**: `ninja_main_dev_noltcg.ps1 -Mode build`（増分・dev LTO OFF）→ gs_pcsx2_backend.cpp.obj コンパイル（302,245 B @14:07:34）→ ps2_runtime.lib → ps2EntryRunner.exe リンク（58,789,888 B @14:07:41・実確認）→ エラーなし。**注**: script の BuildDir は `scratch/build/PS2Recomp_unified_dev_noltcg_ninja`（2026-12-07 に main_dev→unified_dev 変更・script :12）＝AGENTS.md 正典コマンドの `PS2Recomp_main_dev_noltcg_ninja` 記載は古い（AGENTS.md は write-protected・known-issues 側で記録予定・本タスクは続行）。
 
-**検証 step 2 .114 unified-buildonly 起動中**: `gsfix_build`（pid 9852・detached・14:09 起動）。**Invoke-Sync 実確認**: .114 の gs ファイルが修正版に更新済み（35,166 B @14:05:50 = ローカル修正版と一致）。remote job state=building @14:09:12。LTCG ~35分見込み（par4b 実績）。完了は bg-build-notify + wakeup 保険（~42分）で受領 → exe/map/pdb 更新日時/サイズ + build.log 末尾で実確認。
+**検証 step 2 .114 unified-buildonly 完了（実確認）**: `gsfix_build` exit 0・14:44:28。exe 58,863,104 B / map 38,493,454 B / pdb 175,681,536 B（全 @14:44:27・プレースホルダ 2MB から実 exe へ更新）+ build.log `build exit: 0`（LNK4006/4088 は par4b と同一の既存警告）。通知 ack・保険 wakeup 取消。
 
-**Next**: .114 ビルド完了確認 → **step 3 unified-runner-only 並行 3-5 run**（crash 消滅: system-error/throw-site/EDEADLK ゼロ／stall 消滅: clean 高 vblank・reason=stall dump 非発生・gameCpuMs 横ばい長期区間なし／旧 stall 窓 vblank~1200-1800 通過）→ **step 4 非退行**: `r011_state_hash_compare.py <known-good> <fixed>` で common vblank `DETERMINISTIC`・`fields_first_diff={}` → 全通過なら root cause 確定・task file「変更内容」更新 + decisions/ 記録 + KI-20261208-37 クローズ候補として報告（known-issue 更新/archive は報告に委ね・こちらでは行わない）。失敗・退行は範囲を広げず記録して報告し停止。run5 型 file-lock artifact は transient として再投入。.114 待ち間は .104 観測 run／状態検出を並行進行（ローカル runner simultaneous 1 本）。GGPO 設計は完了済み（commit 3c44df7）→ 実装はユーザー明示指示 + G3 合格待ち。
+**検証 step 3 進行中**: unified-runner-only 並行 5 run（gsfix_run1..5・pid 10312/20432/18060/4884/9964・14:4x 投入）全 state=running（run5 型 file-lock 失敗なし）。target 700000（profile 既定）・~30-35分見込み（並行・CPU 競合で vblank 減速可能性）。評価: crash 消滅（[ee-scheduler:system-error]/[throw-site]/EDEADLK ゼロ）+ stall 消滅（clean 高 vblank・reason=stall dump 非発生・gameCpuMs 横ばい長期区間なし）+ 旧 stall 窓通過（vblank>1800）。**backpressure 発火確認**: run.log の `[pcsx2gs-summary]` queue_bytes（64MB=67,108,864 Near/above で分岐発火の証・発火後 clean 完走 = fix の直接確認）。全 run で queue_bytes 高値なし = backpressure 経路未検証 → code fix + 非退行が証拠、targeted run（PS2X_PCSX2GS_QUEUE_BYTES 低下で発火強制・profile/env 要 override）はオプション強化。
+
+**Next**: step 3 run 完了（~40分 wakeup）→ 上記評価 → **step 4 非退行**: `r011_state_hash_compare.py <known-good log> <fixed log>` で common vblank `DETERMINISTIC`・`fields_first_diff={}` → 全通過なら root cause 確定・task file「変更内容」更新 + decisions/ 記録 + KI-20261208-37 クローズ候補として報告（known-issue 更新/archive は報告に委ね・こちらでは行わない）。失敗・退行は範囲を広げず記録して報告し停止。.104 観測 run／状態検出は待機中並行進行（ローカル runner simultaneous 1・observe_circle_1 完了済みで local 空き）。GGPO 設計は完了済み（commit 3c44df7）→ 実装はユーザー明示指示 + G3 合格待ち。
 
 ## Verification
 
