@@ -1,8 +1,16 @@
-# KI-20261209-42: delta dirty-marking coverage gap（boot window vblank ~50-100）— writer 未特定
+# KI-20261209-42: delta dirty-marking coverage gap（boot window vblank ~50-100）— 解決済み: リゾルブ済み CD リード（readHostRange）経路の dirty-marking 欠落を修正
 
-**Status**: 未解決・non-blocker（GGPO session 窓＝battle 開始以降には影響しないことを DELTA battle-window 検証で確認できれば限定）
+**Status**: 解決済み（2026-12-10・targeted 修正適用＋DELTA 検証 PASS: divergent 74→0・complete=1・live==recon・delta gate は OFF 維持・詳細は §Resolution）
 **発見**: 2026-12-09・§14.1-E base chain 統合（task `docs/ai/tasks/2026-12-09-ggpo-online-stage.md` 3.1.2）の synctest 検証中
 **重大度**: medium（delta save を boot window を跨いで使う経路で rollback 破損。GGPO session は対戦開始開始のため実運用影響なし（battle 窓クリーンなら）。synctest-from-boot のチェーン検証を block）
+
+## Resolution（2026-12-10・targeted 修正＋DELTA 検証 PASS・ユーザー決定 (a)）
+
+- **修正（(a) targeted・(b) 集約は不採用）**: CD.cpp のリゾルブ済み CD リード3経路 — `sceCdRead::tryRead`・`sceCdReadChain`・streaming read — で `readCdSectors` 成功後に `ps2MarkRdramDirty(offset, bytes)` を追加。readHostRange の `memset`＋`file.read` による guest RDRAM 直書き（recompiled-code fast-write chokepoint をバイパス）を delta tracking に計上。offset/bytesはいずれも clamp 済み（32MB 内・ps2_memory.h:80 契約充足）・tracking OFF 時 no-op（シングルモード/ローカルプレイは挙動不変）。
+- **検証（job `ki42_cd_fix_delta`・2026-12-10 07:44-07:45 JST・scratch 隔離・ninja 増分 build exit=0）**: DELTA 決定論 completeness テスト（`PS2X_DETERMINISM_TEST=DELTA TARGET_VBLANK=100 SCHED_DETERMINISTIC=1 GUEST_HEAP_GUARD=0`）— **verdict=PASS・divergent_pages=0（修正前 74）・complete=1・live==recon=0x3a1f300ee7ee1cc0**。dirty_pages=159・delta_save avg=1261µs ≤ budget 1667µs・full_save avg=4033µs。boot window（vblank 50-100）の DELTA gap 解消を確認。
+- **mainline 反映**: 修正済み CD.cpp を `vendor/unified/PS2Recomp` へ同期（git diff 17 insertions/1 deletion・3箇所のみ・他変化なし）。
+- **delta gate**: default OFF 維持（ユーザー決定: 検証通過後の切り替え判断まで ON にしない）。再有効化条件（battle 窓 marking 完全性 PASS／session peer 付き desync 不在確認）は不変。
+- **限界（不変・既存）**: 検証は boot/attract window（DELTA テストは battle 到達不能）。battle 窓 marking 完全性は仍未検証。synctest-from-boot の chain 検証は marking gap 解消で block 解消（synctest frame ~198 乖離は別・boot 実行 artifact）。
 
 ## 症状
 
@@ -17,7 +25,8 @@
 
 ## 未解明
 
-- **writer 未特定**: extent 0x8d2000-0x91c000（74 pages・~296KB 連続）と 0x39c000-0x3c1000+（synctest run・structured/pointer data）の both が「変化したのに unmarked」。既査の host 書き込み path（Ps2FastWrite*・writeN/storeScalar・libc stubs・rpcCopy/ZeroToRdram・writeGuest/zeroGuest・scratchpad DMA・serviceIpuDma・scheduler writeGuestU32/vsyncTick・guestCalloc/Realloc・fioRead・CD zero-fill・kernel-state mirror）は全て marking 済みまたは boot 前（baseline 内）。guest fast path も marking 済み。**guard-page VEH capture 未実施**（writer 同定の下一步）。
+- **writer 特定済み（VEH capture・2026-12-10・job `ki42_trace_run_3`）**: guard-page VEH capture 実施（`PS2X_RDRAM_WRITE_TRACE=1`・range 0x8d2000-0x91c000・1,599,884 traps・1012 distinct (page,rip)・74 pages・`db_pending=1599884 db_fallback=0`）。**top writer は全て CRT bulk memory op** — `rep stosb`（uniform fill・943K writes）+ `rep movsb`/AVX（copy）— scattered guest store ではない。exe caller（stack scan・ASLR 安定 RVA・MAP 符号化）: fill = `ps2_stubs::memset`（LibC.cpp:171）、copy = `PS2Memory::serviceIpuDma`（ps2_memory.cpp:2018）+ std iostream `basic_filebuf::xsgetn`/`_Reset_back`、初期 AVX（seq~9346）= DELTA test セットアップ `loadState`/`determinismReset`/`runGapTest`（reset 期 baseline か in-window かは vblank 相関で要確認）。
+- **marking パラドックス（解決・2026-12-10・windowed capture で加害経路確定）**: LibC bulk stub memcpy/memset/memclr/memmove（LibC.cpp:155/203/247/292・chunk ごと `ps2MarkRdramDirty`）と serviceIpuDma（ps2_memory.cpp:2042・quadword ごと）は marking 済み（`ps2MarkRdramDirty` は page ごと mark・ps2_memory.h:88-101）にも拘わらず verdict=FAIL・74 divergent pages。**delta save/reconstruction 監査（2026-12-10）・ロジック正常** — `saveStateDelta`（ps2_runtime.cpp:5565-5592）は marked page を collect + bitmap clear、reconstruction = `baseFull.rdram` + segment delta（6297-6324）、divergence scan（6348-6388）は page ごと memcmp。divergent = B(50)→N(100) に書かれたが delta に入らない page = unmarked write。→ 50-100 の window で 74 extent page に書く marking しない writer が存在。**解決（2026-12-10・windowed capture・job `ki42_trace_run_4`・exit:0・3m29s）**: capture に window 制御（`ps2RdramWriteTraceResetWindow`/`SetWindowActive`・base(50) save 後〜segment loop 終・page 保護/replay は window に無関係へ常時）を実装し 50→100 window のみ捕捉（total_traps=595,537・distinct=407・74 pages・`db_pending=595537 db_fallback=0`）。window 内 write の 99.95% が 2 本の CRT bulk op に集中: `rep stosb`（fill・299,008・callers=`readHostRange`+0x61（Support.h:415 `std::memset`）/ guest `sub_0029AED0`）+ `rep movsb`（copy・296,234・callers=`basic_filebuf::xsgetn`/`_Reset_back`（Support.h:430 `file.read`））。**加害経路確定**: リゾルブ済み CD リード `sceCdRead::tryRead`（CD.cpp:256）→ `readCdSectors`（Support.h:435）→ `readHostRange`（Support.h:402）が `dst`（=rdram+offset・guest RDRAM）へ `std::memset(dst,0,n)`＋`file.read(dst,n)` で CD データを書き込むが **`ps2MarkRdramDirty` 無し**。CD.cpp:316 の既存 mark は unresolved-read zero-fill（`if(!ok)` 分岐）専用で通常経路は未カバー（試行1の gap 未解消と整合）。**修正案（判断待ち・未適用）**: (a) targeted — `sceCdRead::tryRead`（CD.cpp:256）・`sceCdReadChain`（:514）・streaming read（:883）で `readCdSectors` 成功後 `ps2MarkRdramDirty(offset, bytes)`（offset/bytes 既知・§14.1-A パターン CD.cpp:316 踏襲・tracking OFF 時 no-op）、(b) 集約 — `readHostRange` 内 mark（RDRAM base access 要・signature 変更可能性）。guest `sub_0029AED0`（guest 0x29aed0）は CD リード起点 guest 関数（stack scan の ultimate caller）。副次: `sceCdReadClock`（CD.cpp:526・clockData 直接書き 8B）も unmark の可能性だが extent 外・minor。
 - **race 假説は限定的**: 非同期 thread の rdram 書き込みは全査した範囲で marking 済み path のみ（GS/audio thread は rdram 非参照）。
 
 ## 影響とスコープ判断

@@ -253,7 +253,15 @@ namespace ps2_stubs
                 return true;
             }
 
-            return readCdSectors(args.lbn, args.sectors, rdram + offset, bytes);
+            const bool readOk = readCdSectors(args.lbn, args.sectors, rdram + offset, bytes);
+            if (readOk)
+            {
+                // §14.1-A dirty-page marking: resolved CD read writes guest RAM via
+                // readHostRange (memset + file.read), bypassing the recompiled-code
+                // fast-write chokepoints (KI-42 boot-window DELTA completeness gap).
+                ps2MarkRdramDirty(offset, static_cast<uint32_t>(bytes));
+            }
+            return readOk;
         };
 
         CdReadArgs selected{a0, a1, a2, "a0/a1/a2"};
@@ -516,6 +524,10 @@ namespace ps2_stubs
                 ok = false;
                 break;
             }
+
+            // §14.1-A dirty-page marking: resolved CD read (chain) writes guest RAM
+            // via readHostRange; mark for delta-save tracking (KI-42).
+            ps2MarkRdramDirty(offset, static_cast<uint32_t>(bytes));
 
             g_cdStreamingLbn = lbn + sectors;
         }
@@ -885,6 +897,10 @@ namespace ps2_stubs
                     finishCdStRead(rdram, ctx, state, g_lastCdError);
                     return;
                 }
+
+                // §14.1-A dirty-page marking: resolved streaming CD read writes guest
+                // RAM via readHostRange; mark for delta-save tracking (KI-42).
+                ps2MarkRdramDirty(offset, static_cast<uint32_t>(readBytes));
 
                 g_cdStreamingLbn += sectors;
                 if (runtime == nullptr)
