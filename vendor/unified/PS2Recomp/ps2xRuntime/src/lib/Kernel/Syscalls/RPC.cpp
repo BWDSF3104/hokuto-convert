@@ -7,6 +7,18 @@ namespace ps2_syscalls
 {
     namespace
     {
+        // Mark a guest SIF RPC struct's rdram range dirty for delta-save
+        // tracking. Clamps to the rdram boundary (ps2MarkRdramDirty does not
+        // wrap). ptr is the guest rdram address; size is the struct size.
+        void markSifStructDirty(uint32_t ptr, uint32_t size)
+        {
+            if (ptr < PS2_RAM_SIZE && size > 0u)
+            {
+                const uint32_t room = PS2_RAM_SIZE - ptr;
+                ps2MarkRdramDirty(ptr, size < room ? size : room);
+            }
+        }
+
         SifRpcDebugEvent makeRpcDebugEvent(const char *op, R5900Context *ctx, PS2Runtime *runtime)
         {
             SifRpcDebugEvent event{};
@@ -385,6 +397,8 @@ namespace ps2_syscalls
             return;
         }
 
+        markSifStructDirty(clientPtr, static_cast<uint32_t>(sizeof(t_SifRpcClientData)));
+
         client->command = 0;
         client->buf = 0;
         client->cbuf = 0;
@@ -591,6 +605,8 @@ namespace ps2_syscalls
             return;
         }
 
+        markSifStructDirty(clientPtr, static_cast<uint32_t>(sizeof(t_SifRpcClientData)));
+
         client->command = rpcNum;
         client->end_function = endFunction;
         client->end_param = endParameter;
@@ -620,6 +636,8 @@ namespace ps2_syscalls
                            : nullptr;
         if (server)
         {
+            markSifStructDirty(serverPtr, static_cast<uint32_t>(sizeof(t_SifRpcServerData)));
+
             server->client = clientPtr;
             server->pkt_addr = client->hdr.pkt_addr;
             server->rpc_number = rpcNum;
@@ -886,6 +904,8 @@ namespace ps2_syscalls
             return;
         }
 
+        markSifStructDirty(sdPtr, static_cast<uint32_t>(sizeof(t_SifRpcServerData)));
+
         sd->sid = static_cast<int>(sid);
         sd->func = func;
         sd->buf = buf;
@@ -912,6 +932,8 @@ namespace ps2_syscalls
                 t_SifRpcDataQueue *queue = reinterpret_cast<t_SifRpcDataQueue *>(getMemPtr(rdram, qd));
                 if (queue)
                 {
+                    markSifStructDirty(qd, static_cast<uint32_t>(sizeof(t_SifRpcDataQueue)));
+
                     if (!queue->link)
                     {
                         queue->link = sdPtr;
@@ -924,6 +946,7 @@ namespace ps2_syscalls
                             t_SifRpcServerData *cur = reinterpret_cast<t_SifRpcServerData *>(getMemPtr(rdram, curPtr));
                             if (!cur)
                                 break;
+                            markSifStructDirty(curPtr, static_cast<uint32_t>(sizeof(t_SifRpcServerData)));
                             if (!cur->link)
                             {
                                 cur->link = sdPtr;
@@ -945,6 +968,8 @@ namespace ps2_syscalls
                     t_SifRpcClientData *cd = reinterpret_cast<t_SifRpcClientData *>(getMemPtr(rdram, entry.first));
                     if (cd)
                     {
+                        markSifStructDirty(entry.first, static_cast<uint32_t>(sizeof(t_SifRpcClientData)));
+
                         cd->server = sdPtr;
                         cd->buf = sd->buf;
                         cd->cbuf = sd->cbuf;
@@ -991,6 +1016,8 @@ namespace ps2_syscalls
             return;
         }
 
+        markSifStructDirty(qdPtr, static_cast<uint32_t>(sizeof(t_SifRpcDataQueue)));
+
         qd->thread_id = threadId;
         qd->active = 0;
         qd->link = 0;
@@ -1014,6 +1041,7 @@ namespace ps2_syscalls
                     t_SifRpcDataQueue *cur = reinterpret_cast<t_SifRpcDataQueue *>(getMemPtr(rdram, curPtr));
                     if (!cur)
                         break;
+                    markSifStructDirty(curPtr, static_cast<uint32_t>(sizeof(t_SifRpcDataQueue)));
                     if (!cur->next)
                     {
                         cur->next = qdPtr;
@@ -1057,6 +1085,7 @@ namespace ps2_syscalls
             t_SifRpcDataQueue *cur = reinterpret_cast<t_SifRpcDataQueue *>(getMemPtr(rdram, curPtr));
             if (!cur)
                 break;
+            markSifStructDirty(curPtr, static_cast<uint32_t>(sizeof(t_SifRpcDataQueue)));
             if (cur->next == qdPtr)
             {
                 t_SifRpcDataQueue *rem = reinterpret_cast<t_SifRpcDataQueue *>(getMemPtr(rdram, qdPtr));
@@ -1082,6 +1111,9 @@ namespace ps2_syscalls
             return;
         }
 
+        markSifStructDirty(qdPtr, static_cast<uint32_t>(sizeof(t_SifRpcDataQueue)));
+        markSifStructDirty(sdPtr, static_cast<uint32_t>(sizeof(t_SifRpcServerData)));
+
         std::lock_guard<std::mutex> lock(g_rpc_mutex);
 
         if (qd->link == sdPtr)
@@ -1100,6 +1132,7 @@ namespace ps2_syscalls
             t_SifRpcServerData *cur = reinterpret_cast<t_SifRpcServerData *>(getMemPtr(rdram, curPtr));
             if (!cur)
                 break;
+            markSifStructDirty(curPtr, static_cast<uint32_t>(sizeof(t_SifRpcServerData)));
             if (cur->link == sdPtr)
             {
                 t_SifRpcServerData *sd = reinterpret_cast<t_SifRpcServerData *>(getMemPtr(rdram, sdPtr));

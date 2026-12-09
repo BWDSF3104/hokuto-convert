@@ -29,6 +29,12 @@ static void rpcCopyToRdram(uint8_t *rdram, uint32_t dst, uint32_t src, size_t si
         }
     }
 
+    if (dst < PS2_RAM_SIZE)
+    {
+        const uint32_t room = PS2_RAM_SIZE - dst;
+        ps2MarkRdramDirty(dst, static_cast<uint32_t>(std::min<size_t>(clampedSize, room)));
+    }
+
     for (size_t i = 0; i < clampedSize; ++i)
     {
         const uint32_t dstAddr = dst + static_cast<uint32_t>(i);
@@ -62,6 +68,12 @@ static void rpcZeroRdram(uint8_t *rdram, uint32_t dst, size_t size)
                       << " bytes (dst=0x" << std::hex << dst << std::dec << ")" << std::endl;
             ++warnCount;
         }
+    }
+
+    if (dst < PS2_RAM_SIZE)
+    {
+        const uint32_t room = PS2_RAM_SIZE - dst;
+        ps2MarkRdramDirty(dst, static_cast<uint32_t>(std::min<size_t>(clampedSize, room)));
     }
 
     for (size_t i = 0; i < clampedSize; ++i)
