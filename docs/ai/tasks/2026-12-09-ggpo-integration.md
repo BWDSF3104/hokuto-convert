@@ -1,8 +1,8 @@
 # GGPO 統合（Phase 09）— ライブラリ組込＋frame delay 2＋rollback 検証
 
-**Status**: 進行中（Stage 2 完了）
+**Status**: 進行中（Stage 3 完了・Stage 4 検証中）
 **Date**: 2026-12-09
-**Next Action**: Stage 3: 駆動ループ接続（GGPO セッション駆動 synchronize_input→step→ggpo_advance_frame・run() env-gated ラップ）+ frame delay 2 + launcher 変数（§13.6）+ CMake src/runner include dir（main.cpp が ggpo_session.h を include）
+**Next Action**: Stage 4: D1/D2/D4 決定論維持確認（Stage 3 変更非回帰の検証スイート実行）+ 結果記録 → commit/push
 
 ## 意図 / 背景
 
@@ -93,6 +93,36 @@
 - build 通知: ggpo_stage2_build（exit:1・ack 済み already-recorded）/ ggpo_stage2b_build（exit:0・通知到着＋手動検証済み・AGENTS.md「通知到着＋処理済みなら ack 不要」により ack せず）。
 
 **.gitignore 例外（canonical snapshot 追跡用）**: `vendor/unified/PS2Recomp/.gitignore` の `ps2xRuntime/src/runner`（ディレクトリ丸ごと ignore・generated 配下）を `ps2xRuntime/src/runner/*`（content ignore）+ `!ps2xRuntime/src/runner/ggpo_session.h` / `!...ggpo_session.cpp`（hand-written 例外）へ変更。generated（register_functions.cpp・ps2_recompiled_functions.cpp・generated/）は `*` で引続き ignore（`git check-ignore` で register_functions.cpp → `src/runner/*` match 確認）、ggpo_session.{h,cpp} のみ追跡化（`git add --dry-run` で両 file の add 確認）。scratch→vendor バイト同一同期済み（SHA256 一致・cpp 16067B = 修正後版 = build exit 0 と整合）。CMakeLists.txt は Stage 1 状態のまま無変更（`src/runner` include dir 追加は Stage 3 の main.cpp 変更と同時に — Stage 2 は ggpo_session.cpp が同ディレクトリヘッダを include するのみで不要・全 TU 再コンパイル回避）。
+
+### Stage 3 駆動ループ接続 2026-12-09（完了・smoke test PASS）
+
+**設計（設計書 §4.2/§7.2/§12.4/§12.7/§13.1 + runGapTest STEP テンプレート）**:
+- **GGPO モード（env-gated）**: main.cpp `PS2X_GGPO_MODE=synctest|session` → `Ps2GgpoSession` による headless 固定ステップ駆動ループ。毎フレーム `pumpNetwork`（`ggpo_idle`・packet 転送 + rollback の大半・§12.7 毎フレーム必須）→ `advanceOneFrame`（`ggpo_add_local_input`→`ggpo_synchronize_input`→`step`→`ggpo_advance_frame`・§4.2/§7.2）。unset → 従来 `run()`（realtime blocking）。`PS2X_DETERMINISM_TEST` と同 env-gated パターンで `runtime.run()` の前に注入。
+- **headless simulation（§13.1）**: step 駆動（カウンタ基準・wall-clock/presentation 非依存）。GS/audio presentation は別層（後段・§13.1 line 491: presentation ループは別スレッド/タイマが確定 frame state を 60fps 消費・simulation は待たない）。§13.1 実測済み: simulation-only（step・GS presentation なし）≡ フル run() の state 一致 → presentation/pacing の有無は state を変えない。
+- **入力源**: Stage 3/4 は決定論的テスト入力（`0xFFFF` released・determinism test §14.2 整合・`runGapTest` STEP も同値使用）。pad/ControllerMap（§12.6 物理→論理ビット列）入力はオンライン実用化段階で combine（範囲外・ユーザー指示）。
+- **frame delay**: `PS2X_GGPO_FRAME_DELAY`（default 2・§12.4 ユーザー決定 2026-12-09・断裂優先）。session mode は `ggpo_set_frame_delay` へ渡す（初回 synchronize_input 前必須・ggponet.h:420-427）。synctest mode は 0（ローカル検証・ネットワーク delay 不問）。
+- **stop 条件**: `PS2X_GGPO_TARGET_FRAMES`（default 300）。`advanceOneFrame` 失敗時（§7.4 prediction barrier / peer disconnect → GGPO 停止報告）は state を進めずループ break（guessed input で進行しない・TEST_STRATEGY R4）。
+- **前提**: `PS2X_SCHED_DETERMINISTIC=1`（step 前提・§14.2・無効なら step error+false）。GGPO モード実行には本 env 必須（launcher/test harness が設定）。
+- **include 方針（Stage 2 計画 supersede）**: main.cpp は相対 include `runner/ggpo_session.h`（`#ifdef PS2X_GGPO_AVAILABLE` 内）採用。Stage 2 記録の「include dir は Stage 3 で追加」は **不採用**（相対 include で代替）— `target_include_directories` 変更は全 runner TU 再コンパイル（heavy）を引き起こすため。MSVC は quoted include をネストファイル（main.cpp=src/）基準で解決（unity build でも有效・`src/runner/` 相対で header 到達）。CMakeLists.txt は Stage 1 状態のまま無変更。
+- **launcher 変数（§13.6）**: `Settings.ggpoFrameDelay = 2`（launcher_win32.h）+ ApplyEnv が `PS2X_GGPO_FRAME_DELAY` 設定（launcher_win32.cpp・clamp >=0・fpsLimit/gsScale パターン準拠）。GUI コントロール / ini 永続化は後段（オンライン段階）。runner は env unset 時(default 2)でも同一 → 非 GGPO 起動は非影響。
+- **deferred（Stage 4+）**: synctest 実行検証（§3.4・prediction+verify 二重実行 + checksum 一致）/ D1/D2/D4 決定論維持確認 / 実 pad 入力 combine / presentation 層（§13.1）/ frame delay 実測調整（§12.4 プロトコル）。
+
+**files**:
+- `src/main.cpp`: GGPO include block（`#ifdef PS2X_GGPO_AVAILABLE` + 相対 include）+ env-gated 駆動ループ（`runtime.run()` 前・`PS2X_DETERMINISM_TEST` の後）。初回 build（ggpo_stage3_build）は exit 0 だが C4566 警告（main.cpp:402 文字列リテラル内 em dash `—` U+2014・コードページ 932 表示不能）→ 修正: 文字列リテラル + コメントの em dash/矢印 `→` を ASCII（`-`/`->`）化（§ 設計参照は維持・コメント内 §/— は非フラグだが警告文字と同種ののため置換）。
+- `src/launcher/launcher_win32.h`: `Settings.ggpoFrameDelay = 2` フィールド追加（gsScale 後・§12.4/§13.6 コメント）。
+- `src/launcher/launcher_win32.cpp`: ApplyEnv に `PS2X_GGPO_FRAME_DELAY` 渡し追加（PCSX2GS_SCALE 後・clamp >=0）。
+
+**build 検証（完了・exit 0・両ターゲット clean）**:
+- `ggpo_stage3b_build`（main.cpp C4566 警告修正検証）: exit 0 / 13秒 / ログ末尾 clean（警告 C4566 再発なし・error なし）→ exe `scratch/build/PS2Recomp_unified_dev_noltcg_ninja/ps2xRuntime/ps2EntryRunner.exe` 16:52:58 / 60128256B（Stage 2 基準 +8192B = GGPO 駆動ループコード増）/ GGPO.dll staging 71168B。
+- `ggpo_stage3_launcher_build`（-Target hokuto_launcher）: exit 0 / 8秒 / ログ `[1/6]`〜`[5/6] Linking CXX executable ps2xRuntime\hokuto_launcher.exe` clean → exe 16:54:36 / 1910272B。
+
+**smoke test ハング発見 + boot 修正（prepareSimulationBoot）**:
+- 現象: `PS2X_GGPO_MODE=synctest` + `PS2X_SCHED_DETERMINISTIC=1` + `PS2X_GGPO_TARGET_FRAMES=30`（ELF scratch/extracted/SLPM_666.60）実行 → `[ggpo] synctest started` / `[ggpo] driver loop` / `[ggpo:event] code=1003`（GGPO_EVENTCODE_RUNNING）後、30 frame 完走せずハング（120秒 timeout・孤児プロセス kill 済み）。
+- 根本原因: GGPO 駆動経路は `run()` を迂回するため、`run()` が行う boot 初期化が一切実行されない — `ps2_stubs::resetSifState` / `resetIop` / `resetAudioStubState` / `resetMpegStubState` + `initializeEeKernelState(rdram)` + cpuContext（r4/r5/r29・debugPc/Ra/Sp/Gp）+ **`m_eeScheduler->reset(rdram, cpuContext)`**（run() gameThread・ps2_runtime.cpp:4025）。`step()` の前提は「initialized scheduler」（ps2_runtime.h:754-756 コメント・`deterministicEnabled` は env static read のみで scheduler 状態は検査しない）→ 未 reset scheduler で `m_eeScheduler->run()` が未初期化状態（rdram/callbacks/PC 上下文なし）で実行されハング。既知パターンは `runDeterminismTest` の simulation-only boot（6425-6436）と `runGapTest` STEP（6200-6214: reset → scheduler->reset → step ループ）。
+- 修正: public `PS2Runtime::prepareSimulationBoot()` 新設（ps2_runtime.h 宣言 step() 直後 / ps2_runtime.cpp 実装 step() 直前）= runDeterminismTest の simulation-only boot（stub reset 群 + initializeEeKernelState + r4/r5/r29 + debugPc/Ra/Sp/Gp）+ `m_eeScheduler->reset(rdram, cpuContext)` を一体化。main.cpp GGPO モードはセッション start 成功後・駆動ループ前に呼び出し（comment: step-driven loop replaces run()'s host loop）。`run()` / `runDeterminismTest` は無変更（検証済み経路の回帰リスク回避・重複は boot 序列のみで許容）。
+- 検証（完了・PASS）: `ggpo_boot_fix_build`（pid 20924・elapsed 13分41秒・log `scratch/ggpo_boot_fix_build.log`）→ `[53/54] Linking CXX executable ps2xRuntime\ps2EntryRunner.exe`・error/FAILED/warning なし → exe 17:20:27 / 60128768B（修正前 16:52:58 / 60128256B・+512B = boot 修正コード）/ GGPO.dll staging あり（71168B）。
+- smoke test（PASS・`docs/ai/tmp/ggpo_smoke_test.ps1`）: synctest 30 frame（`PS2X_SCHED_DETERMINISTIC=1`・`PS2X_GUEST_HEAP_GUARD=0`・ELF SLPM_666.60）→ exit 0・駆動ループ完走・**全フレーム checksum 一致**（stdout "Checksum N for frame N matches." frames 1-30・`scratch/ggpo_smoke_*.log`）= §3.4 prediction+verify 二重実行検証通過（save/load/step rollback 経路＋決定論の end-to-end 確認）。IOP IRX 読込・guest heap 確保（0x1700040 @ 0x8cb140）でゲーム動作確認。RUNNING イベント（code=1003）後のハング消失（boot 修正有効）。
+- .gitignore 回帰と修正: milestone 同期（`sync_scratch_to_vendor.ps1`・乖離駆動）が scratch 側旧版 .gitignore（ggpo_session 例外なし・ディレクトリ丸ごと ignore）で vendor 側例外版（e831ccc）を上書き → vendor は `git checkout HEAD --` で復元・scratch へ vendor 版（CRLF・827B）を byte 同一コピー → divergence=0。**教訓**: 同期方向 scratch→vendor のため正典編集は必ず scratch 側へ行う（vendor 直接編集は次回同期で上書きされる・Stage 2 の例外編集は vendor のみだったため再発）。
 
 ## Verification
 

@@ -16,6 +16,14 @@
 #include <cstdlib>
 #include <cstring>
 
+#ifdef PS2X_GGPO_AVAILABLE
+// Phase 09 GGPO rollback bridge (src/runner/ggpo_session.h). Relative include so
+// the runner entry needs no extra target_include_directories (avoids a full-TU
+// recompile); MSVC resolves quoted includes from this file's dir (src/) even under
+// the runner unity build.
+#include "runner/ggpo_session.h"
+#endif
+
 #if defined(__ANDROID__)
 #include <android/log.h>
 #include <unistd.h>
@@ -331,6 +339,82 @@ int main(int argc, char *argv[])
             std::cerr.flush();
             std::_Exit(0);
         }
+
+        // GGPO rollback mode (Phase 09, design §4.2/§7.2/§12.7/§13.1). Env-gated;
+        // absent => normal realtime run(). PS2X_GGPO_MODE=synctest|session drives a
+        // headless fixed-step loop via Ps2GgpoSession: each frame pumpNetwork
+        // (ggpo_idle - packet transfer + rollback, §12.7) then advanceOneFrame
+        // (add_local_input -> synchronize_input -> step -> ggpo_advance_frame, §4.2).
+        // Simulation is headless (step-driven, no wall-clock/presentation, §13.1);
+        // GS/audio presentation is a separate layer (later stage). Requires
+        // PS2X_SCHED_DETERMINISTIC=1 (step precondition, §14.2). Local input is a
+        // deterministic test value for verification here; pad/ControllerMap (§12.6)
+        // input is wired in with the online stage. Frame delay defaults to 2 (§12.4,
+        // launcher variable §13.6 via PS2X_GGPO_FRAME_DELAY).
+#ifdef PS2X_GGPO_AVAILABLE
+        if (const char *ggpoModeEnv = std::getenv("PS2X_GGPO_MODE"))
+        {
+            const std::string ggpoMode = ggpoModeEnv;
+            if (!ggpoMode.empty())
+            {
+                int frameDelay = 2; // §12.4 default (initial = 2, fracture-priority)
+                if (const char *fdEnv = std::getenv("PS2X_GGPO_FRAME_DELAY"))
+                {
+                    frameDelay = std::atoi(fdEnv);
+                }
+                uint64_t targetFrames = 300u;
+                if (const char *tfEnv = std::getenv("PS2X_GGPO_TARGET_FRAMES"))
+                {
+                    targetFrames = std::strtoull(tfEnv, nullptr, 10);
+                }
+                const int numPlayers = 1;
+                Ps2GgpoSession ggpo(runtime);
+                bool started = false;
+                if (ggpoMode == "synctest")
+                {
+                    started = ggpo.startSynctest(numPlayers, 1);
+                }
+                else
+                {
+                    unsigned short port = 25500;
+                    if (const char *portEnv = std::getenv("PS2X_GGPO_PORT"))
+                    {
+                        port = static_cast<unsigned short>(std::atoi(portEnv));
+                    }
+                    started = ggpo.startSession(numPlayers, port, frameDelay);
+                }
+                if (!started)
+                {
+                    std::cerr << "[ggpo] session start failed (mode=" << ggpoMode << ")" << std::endl;
+                    std::_Exit(1);
+                }
+                // Step-driven loop replaces run()'s host loop: perform the same
+                // simulation-only boot run() does (stub resets + EE kernel init +
+                // scheduler reset) so step() starts from a clean boot state
+                // (prepareSimulationBoot, mirrors runDeterminismTest's boot).
+                runtime.prepareSimulationBoot();
+                std::cerr << "[ggpo] driver loop: mode=" << ggpoMode << " target_frames=" << targetFrames
+                          << " frame_delay=" << ggpo.frameDelay() << std::endl;
+                const uint32_t testInput = 0xFFFFu; // released (§14.2 realtime default)
+                for (uint64_t f = 0; f < targetFrames; ++f)
+                {
+                    ggpo.pumpNetwork(0); // ggpo_idle: packet transfer + rollback (§12.7)
+                    if (!ggpo.advanceOneFrame(testInput))
+                    {
+                        // §7.4: prediction barrier / peer disconnect - GGPO reports a
+                        // stop; do NOT advance state with a guessed input.
+                        std::cerr << "[ggpo] advanceOneFrame failed at frame " << f
+                                  << " (stopping - not advancing with guessed input)" << std::endl;
+                        break;
+                    }
+                }
+                ggpo.shutdown();
+                std::cout.flush();
+                std::cerr.flush();
+                std::_Exit(0);
+            }
+        }
+#endif
 
         runtime.run();
 

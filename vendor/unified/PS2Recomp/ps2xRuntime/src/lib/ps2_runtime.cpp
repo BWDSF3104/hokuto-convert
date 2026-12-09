@@ -5661,6 +5661,31 @@ GameState &PS2Runtime::acquireSaveBuffer()
     return buffer;
 }
 
+void PS2Runtime::prepareSimulationBoot()
+{
+    // Simulation-only boot for step-driven (headless) execution: the GGPO driver
+    // loop (ggpo-rollback-design §4.2) replaces run()'s host loop, so it must
+    // perform the same initialization run() does before stepping. Mirrors the
+    // boot sequence of runDeterminismTest (stub resets + EE kernel init + cpu
+    // context) plus the EeScheduler::reset() that run()'s gameThread performs —
+    // without the scheduler reset, step() runs an uninitialized scheduler and
+    // hangs (observed 2026-12-09: GGPO synctest stalled after the RUNNING event).
+    m_stopRequested.store(false, std::memory_order_relaxed);
+    ps2_stubs::resetSifState();
+    resetIop();
+    ps2_stubs::resetAudioStubState();
+    ps2_stubs::resetMpegStubState();
+    initializeEeKernelState(m_memory.getRDRAM());
+    m_cpuContext.r[4] = _mm_setzero_si128();
+    m_cpuContext.r[5] = _mm_setzero_si128();
+    m_cpuContext.r[29] = _mm_set_epi64x(0, static_cast<int64_t>(PS2_RAM_SIZE - 0x10u));
+    m_debugPc.store(m_cpuContext.pc, std::memory_order_relaxed);
+    m_debugRa.store(static_cast<uint32_t>(_mm_extract_epi32(m_cpuContext.r[31], 0)), std::memory_order_relaxed);
+    m_debugSp.store(static_cast<uint32_t>(_mm_extract_epi32(m_cpuContext.r[29], 0)), std::memory_order_relaxed);
+    m_debugGp.store(static_cast<uint32_t>(_mm_extract_epi32(m_cpuContext.r[28], 0)), std::memory_order_relaxed);
+    m_eeScheduler->reset(m_memory.getRDRAM(), m_cpuContext);
+}
+
 bool PS2Runtime::step(const FrameInput &frame)
 {
     if (!m_eeScheduler)

@@ -253,6 +253,11 @@ void ApplyEnv(const Settings &s, const std::vector<Resolution> &resolutions)
     // also floors at 1.0, but a sane env is better than a silent floor.
     const std::string scaleStr = std::to_string(s.gsScale < 1 ? 1 : s.gsScale);
     SetEnvironmentVariableA("PS2X_PCSX2GS_SCALE", scaleStr.c_str());
+    // GGPO rollback frame delay (design §12.4/§13.6): passed to the runner as
+    // PS2X_GGPO_FRAME_DELAY (applied via ggpo_set_frame_delay before the first
+    // synchronize_input). Clamp to >= 0 (a negative delay is invalid).
+    SetEnvironmentVariableA("PS2X_GGPO_FRAME_DELAY",
+                            std::to_string(s.ggpoFrameDelay < 0 ? 0 : s.ggpoFrameDelay).c_str());
     // Controller map (Outlook 3): hand the runner the config path the launcher
     // edits. Resolve relative paths against the current working directory so
     // the runner loads the same file regardless of its own working directory.

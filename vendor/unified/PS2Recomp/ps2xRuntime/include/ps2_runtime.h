@@ -760,6 +760,12 @@ public:
         uint32_t buttons = 0xFFFFu; // released (matches the realtime default)
     };
     bool step(const FrameInput &frame);
+    // Simulation-only boot for step-driven execution (GGPO driver loop, §4.2):
+    // performs the initialization run() does before its host loop (stub resets +
+    // EE kernel init + cpu context) and resets the EE scheduler, so step() can
+    // run headless without run(). Mirrors runDeterminismTest's boot sequence;
+    // call once after loadELF and before the first step().
+    void prepareSimulationBoot();
     // §14.3 full-coverage save-target hash (diagnostics; never invoked from
     // saveState — §14.1-D save/hash separation). Non-const: hashes the
     // mutex-protected completedDmacCauses under lock.
