@@ -129,6 +129,18 @@ namespace
         return env != nullptr && std::strcmp(env, "1") == 0;
     }
 
+    // Per-frame phase timing diagnostic (PS2X_GGPO_PHASE_TIMING=1): splits each
+    // frame's wall time into addInput / syncInput / seatLog / step / advanceFrame
+    // to localize the intermittent ~970ms/frame gap observed in R4. The GGPO call
+    // path is non-blocking in code, so the gap is expected to be OS-level wait
+    // (memory pressure / descheduling); this shows which phase it lands in.
+    // Diagnostic only; default off, no behavior change.
+    bool ggpoPhaseTimingEnabled()
+    {
+        const char *env = std::getenv("PS2X_GGPO_PHASE_TIMING");
+        return env != nullptr && std::strcmp(env, "1") == 0;
+    }
+
     bool __cdecl ggpoSession_beginGame(const char *game)
     {
         return ggpoSession_active != nullptr ? ggpoSession_active->onBeginGame(game) : true;
@@ -451,10 +463,13 @@ bool Ps2GgpoSession::advanceOneFrame(uint32_t localButtons)
     {
         return false;
     }
+    const bool phaseTiming = ggpoPhaseTimingEnabled();
+    const auto phT0 = std::chrono::steady_clock::now();
     // Submit this frame's local input, then synchronize to obtain the inputs to
     // use (this may trigger a rollback internally, re-simulating via onAdvanceFrame).
     GGPOErrorCode rc = ggpo_add_local_input(_session, static_cast<GGPOPlayerHandle>(_localPlayerHandle),
                                             &localButtons, static_cast<int>(sizeof(localButtons)));
+    const auto phT1 = std::chrono::steady_clock::now();
     if (!GGPO_SUCCEEDED(rc))
     {
         std::cerr << "[ggpo] add_local_input failed rc=" << static_cast<int>(rc) << std::endl;
@@ -464,6 +479,7 @@ bool Ps2GgpoSession::advanceOneFrame(uint32_t localButtons)
     uint32_t inputs[GGPO_MAX_PLAYERS] = {0};
     int disconnectFlags = 0;
     rc = ggpo_synchronize_input(_session, inputs, static_cast<int>(sizeof(inputs)), &disconnectFlags);
+    const auto phT2 = std::chrono::steady_clock::now();
     if (!GGPO_SUCCEEDED(rc))
     {
         std::cerr << "[ggpo] synchronize_input failed rc=" << static_cast<int>(rc) << std::endl;
@@ -483,15 +499,27 @@ bool Ps2GgpoSession::advanceOneFrame(uint32_t localButtons)
                   << " in1=0x" << inputs[1] << " stepped=0x" << fi.buttons << std::dec
                   << std::endl;
     }
-    const auto tStep0 = std::chrono::steady_clock::now();
+    const auto phT3 = std::chrono::steady_clock::now();
     const bool stepped = _runtime.step(fi);
-    _stepTiming.add(ggpoElapsedUs(tStep0, std::chrono::steady_clock::now()));
+    const auto phT4 = std::chrono::steady_clock::now();
+    _stepTiming.add(ggpoElapsedUs(phT3, phT4));
     if (!stepped)
     {
         std::cerr << "[ggpo] step did not advance (frame=" << fi.frameNumber << ")" << std::endl;
         return false;
     }
     ggpo_advance_frame(_session);
+    const auto phT5 = std::chrono::steady_clock::now();
+    if (phaseTiming)
+    {
+        std::cerr << "[ggpo:phase:adv] frame=" << fi.frameNumber
+                  << " addInput=" << ggpoElapsedUs(phT0, phT1)
+                  << " syncInput=" << ggpoElapsedUs(phT1, phT2)
+                  << " seatLog=" << ggpoElapsedUs(phT2, phT3)
+                  << " step=" << ggpoElapsedUs(phT3, phT4)
+                  << " advFrame=" << ggpoElapsedUs(phT4, phT5)
+                  << std::endl;
+    }
     return true;
 }
 

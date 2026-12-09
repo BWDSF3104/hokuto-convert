@@ -484,11 +484,15 @@ int main(int argc, char *argv[])
                 // printed by printTimingSummary() below.
                 std::vector<uint64_t> frameUs;
                 frameUs.reserve(static_cast<size_t>(std::min<uint64_t>(targetFrames, 65536u)));
+                const char *phaseEnv = std::getenv("PS2X_GGPO_PHASE_TIMING");
+                const bool phaseTiming = phaseEnv != nullptr && std::strcmp(phaseEnv, "1") == 0;
                 const auto loopT0 = std::chrono::steady_clock::now();
                 for (uint64_t f = 0; f < targetFrames; ++f)
                 {
                     const auto t0 = std::chrono::steady_clock::now();
+                    const auto tp0 = std::chrono::steady_clock::now();
                     ggpo.pumpNetwork(0); // ggpo_idle: packet transfer + rollback (§12.7)
+                    const auto tp1 = std::chrono::steady_clock::now();
                     // Per-frame test input: toggle the configured bit every period frames
                     // (R2 seat verification; constant when no bit/period configured).
                     uint32_t testInput = baseTestInput;
@@ -497,10 +501,19 @@ int main(int argc, char *argv[])
                     {
                         testInput ^= (1u << testInputBit);
                     }
+                    const auto ta0 = std::chrono::steady_clock::now();
                     const bool advanced = ggpo.advanceOneFrame(testInput);
-                    frameUs.push_back(static_cast<uint64_t>(
-                        std::chrono::duration_cast<std::chrono::microseconds>(
-                            std::chrono::steady_clock::now() - t0).count()));
+                    const auto ta1 = std::chrono::steady_clock::now();
+                    const uint64_t frameUsVal = static_cast<uint64_t>(
+                        std::chrono::duration_cast<std::chrono::microseconds>(ta1 - t0).count());
+                    frameUs.push_back(frameUsVal);
+                    if (phaseTiming)
+                    {
+                        std::cerr << "[ggpo:phase:loop] frame=" << f
+                                  << " pump=" << static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(tp1 - tp0).count())
+                                  << " adv=" << static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(ta1 - ta0).count())
+                                  << " total=" << frameUsVal << std::endl;
+                    }
                     if (!advanced)
                     {
                         // §7.4: prediction barrier / peer disconnect - GGPO reports a
