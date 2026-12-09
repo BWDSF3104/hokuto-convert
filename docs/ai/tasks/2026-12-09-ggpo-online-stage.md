@@ -26,6 +26,18 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 
 **残留（記録のみ）**: synctest frame 198 乖離は synctest の boot 実行 artifact（~197 frame 未満に限定する既存運用）／未観測コンテンツでの対戦中 MC アクセスは desync 検出（§7.6）で捕捉・確認時のみ coverage 拡張へ戻りユーザー判断。
 
+### 3.1.2 §14.1-E base chain 統合（実装済み・検証中・2026-12-09）
+
+`ggpo_session.cpp` / `ggpo_session.h`（scratch/vendor_unified・build `ggpo_delta_integ_build` exit:0・exe 60,132,864 B @19:21:33）:
+
+- **onSaveGameState**: `kGgpoBaseInterval = 10`。base frame（frame % 10 == 0）は full `saveState` ＋ `resetRdramDirtyTracking()`（次 delta を base 以降の書き込みのみに）。それ以外は `saveStateDelta`（dirty ページ rdram・bitmap 消費・state.rdram 空）。
+- **checksum**: **live rdram ハッシュ**（`_runtime.memory().getRDRAM()` + `PS2_RAM_SIZE`・`ggpoSessionRdramHash64` を pointer/size 化）。delta entry の state.rdram は空のため保存状態のハッシュは定数になり synctest 検証を壊れる → live ハッシュへ変更（§14.5 項目1）。synctest mode は parts hash を従来どおり XOR。
+- **eviction（base ローテーション）**: 新 base B 作成時、frame < B-N の entry を削除（base B-N と delta ≥ B-N+1 は保持＝[B-N, B-1] と [B, cur] のチェーン復元に必要）。**onFreeBuffer は side table を削除しない**（GGPO ring は ~10 フレーム後ろで free するが、ring 以下の frame は古い live rollback target の chain anchor/step になるため。eviction は base ローテーションが所有）。shutdown は従来どおり明示 clear。
+- **onLoadGameState**: delta entry は **base + delta チェーン復元** — 下へ辿って保持 full base を特定 → `loadState(base)` → base+1..frame を順に `loadStateDelta`（contract: current rdram == base がフレーム毎に成立）。chain gap / base 不在はエラー return false。
+- **プール統合（§14.5 項目3）**: side table は per-frame 永続のため depth-2 ローテーションプールを直接置換せず、entry がバッファを所有（2 base ≈38MB×2 + delta ≤10 × ~1-7.5MB ≈ bounded）。
+- **検証（ggpo_delta_integ_verify・background 投入済み）**: A DELTA 退行（B=300/N=600・iter 10）／B D3（3 trial）+ D4（100×100）／C synctest 150f A/B（旧 exe `scratch/ab_ggpo_fullsave_baseline.exe` = full save 版退避済み vs 新 exe・[ggpo:timing] save avg 削減比較・150f は MC 制限 ~197 未満・synctest は load 深さ 1 のみで深い rollback 未検証の限界を記録）。60fps 直接実測は session peer 付き（3.1.4）で別途。
+- **検証結果（2026-12-09）**: A DELTA **PASS**（divergent=0・delta_avg 1052µs ≤ 1667）／B D3 **PASS**（drift=0）+ D4 **PASS**（drift=0）／C synctest A/B は **新 exe が frame 2 で乖離**（DebugBreak）→ bisect: `PS2X_GGPO_DELTA=0`（full save）は 3/3 frame match・ON は frame 2 乖離 → save-time self-check（base⊕delta≠live）で **delta entry 自己在性欠落**を特定 → DELTA window 走査で **vblank ~50-100 の marking coverage gap** を確認（target=100: divergent 74 pages @0x8d2000-0x91c000・**KI-20261209-42**）。CD.cpp:313 zero-fill と initializeEeKernelState mirror の marking 欠落は修正したが 50-100 extent は解消せず（writer 未特定・guard-page capture が下一步）。**GGPO 側コードのバグではない**（DELTA driver 単体でも同 window FAIL）。旧 exe A/B baseline: synctest 150f save avg 16942µs（full+parts）完走。battle 窓（session 窓）の marking 完全性は DELTA TARGET=6000 で検証中（job `delta_battle_window`）。
+
 ## Verification
 
 - **3.1.1 検証 run `mc_battle_verify_1`**（2026-12-09・local・exe 60,132,352 B・`docs/ai/tmp/mc_battle_verify_1.ps1`・auto-op v1 + scenario START×5（1500/2500/3500/30000/45000）・target 60000・`-Diag -SemaDiag`）: background job `mc_battle_verify_1_run`（pid 9356・**exit:0・4分30秒**・bg-build-notify 通知受信・ack 不要）。

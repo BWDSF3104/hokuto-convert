@@ -4,9 +4,11 @@
 // GGPO rollback netcode session bridge (Phase 09, ggpo-rollback-design §3/§4.2/§12).
 //
 // Wraps a GGPO session (pond3r/ggpo, MIT) around PS2Runtime's deterministic
-// save/load/step primitives (P2-a/P2-b): save_game_state snapshots the full
-// GameState into a side table and hands GGPO an opaque handle; load_game_state
-// restores from it; advance_frame re-simulates one guest frame during rollback.
+// save/load/step primitives (P2-a/P2-b): save_game_state snapshots the frame's
+// state into a side table (§14.1-E: full base every kGgpoBaseInterval frames,
+// saveStateDelta dirty-page rdram in between) and hands GGPO an opaque handle;
+// load_game_state restores from it (delta entries reconstruct via base + delta
+// chain); advance_frame re-simulates one guest frame during rollback.
 //
 // Handle approach (design §5.4裁量): GGPO's sync.cpp treats the save buffer as
 // an opaque pointer (it only stores/passes/frees it, never inspects contents),
@@ -109,8 +111,12 @@ public:
 private:
     struct GGPOSession *_session = nullptr;
     PS2Runtime &_runtime;
-    // frame -> saved game state (handle approach). Bounded by GGPO's state ring
-    // (GGPO_MAX_PREDICTION_FRAMES + 2 = 10) via free_buffer eviction.
+    // frame -> saved game state (handle approach). Bounded by the rolling-base
+    // rotation (§14.1-E): a full base every kGgpoBaseInterval (10) frames plus
+    // deltas down to the older retained base (B-N); entries older than that are
+    // unreachable as rollback anchors/steps and are dropped on base rotation.
+    // free_buffer does not evict entries (chain integrity for older live
+    // targets); it only releases the GGPO-side handle.
     std::map<uint32_t, GameState> _sideTable;
     int _localPlayerHandle = -1; // GGPO_INVALID_HANDLE (ggponet.h not included here)
     int _frameDelay = 2;         // design §12.4 default
@@ -123,6 +129,9 @@ private:
     OpTiming _saveTiming;
     OpTiming _loadTiming;
     OpTiming _stepTiming;
+    // §14.1-E chain diagnostic (PS2X_GGPO_DEBUG=1): frame -> rdram-only hash at
+    // save time, compared against the reconstructed rdram hash after load.
+    std::map<uint32_t, uint64_t> _debugRdramHash;
 };
 
 #endif // PS2X_GGPO_SESSION_H

@@ -6,7 +6,10 @@
 
 #include "ggpo_session.h"
 
+#include <algorithm>
 #include <chrono>
+#include <cstdlib>
+#include <cstring>
 #include <iostream>
 #include <vector>
 
@@ -43,16 +46,15 @@ namespace
     // sensitive to any byte change (every byte lies in some word). rdram.data() is
     // 16-byte aligned for a 32MB vector under the MSVC allocator; x86-64 tolerates
     // unaligned uint64 loads regardless.
-    uint64_t ggpoSessionRdramHash64(const std::vector<uint8_t> &rdram)
+    uint64_t ggpoSessionRdramHash64(const uint8_t *data, size_t n)
     {
         constexpr uint64_t kPrime = 0x100000001b3ull;
         constexpr uint64_t kOffset = 0xcbf29ce484222325ull;
-        const size_t n = rdram.size();
         if (n == 0)
         {
             return kOffset;
         }
-        const uint64_t *const words = reinterpret_cast<const uint64_t *>(rdram.data());
+        const uint64_t *const words = reinterpret_cast<const uint64_t *>(data);
         const size_t wordCount = n / sizeof(uint64_t);
         uint64_t h0 = kOffset, h1 = kOffset, h2 = kOffset, h3 = kOffset;
         size_t i = 0;
@@ -68,7 +70,7 @@ namespace
             h0 = (h0 ^ words[i]) * kPrime;
         }
         // Tail bytes (rdram is 32MB == 0 mod 8, so normally none; handled for safety).
-        const uint8_t *const tail = rdram.data() + wordCount * sizeof(uint64_t);
+        const uint8_t *const tail = data + wordCount * sizeof(uint64_t);
         const size_t tailCount = n - wordCount * sizeof(uint64_t);
         for (size_t b = 0; b < tailCount; ++b)
         {
@@ -80,6 +82,30 @@ namespace
         h = (h ^ h2) * kPrime;
         h = (h ^ h3) * kPrime;
         return h;
+    }
+
+    // §14.1-E rolling-base interval: a full saveState every N frames, deltas in
+    // between. N matches the GGPO state-ring depth (free_buffer runs ~10 frames
+    // behind); two bases are retained (the newer one plus B-N) so rollback targets
+    // below the newest base still reconstruct from base B-N plus its delta chain.
+    constexpr uint32_t kGgpoBaseInterval = 10u;
+
+    // Bisect switch (§14.1-E verification): PS2X_GGPO_DELTA=0 forces the full
+    // saveState path for every frame (pre-integration behavior) while keeping the
+    // live-rdram checksum. Used to isolate delta-chain faults in synctest.
+    bool ggpoDeltaSaveEnabled()
+    {
+        const char *env = std::getenv("PS2X_GGPO_DELTA");
+        return env == nullptr || std::strcmp(env, "0") != 0;
+    }
+
+    // §14.1-E chain diagnostic (PS2X_GGPO_DEBUG=1): per-frame rdram-only hash at
+    // save time + dirty-page counts, compared against the reconstructed rdram hash
+    // after load, to localize delta-chain faults (frame-2 synctest bisect).
+    bool ggpoDebugEnabled()
+    {
+        const char *env = std::getenv("PS2X_GGPO_DEBUG");
+        return env != nullptr && std::strcmp(env, "1") == 0;
     }
 
     bool __cdecl ggpoSession_beginGame(const char *game)
@@ -274,7 +300,8 @@ void Ps2GgpoSession::shutdown()
     if (_session != nullptr)
     {
         // ggpo_close_session frees the state ring, invoking free_buffer for each
-        // held frame (which erases the side-table entry) while still active.
+        // held frame while still active (handles released; side-table entries are
+        // cleared explicitly below, since free_buffer no longer evicts them).
         ggpo_close_session(_session);
         _session = nullptr;
     }
@@ -283,6 +310,7 @@ void Ps2GgpoSession::shutdown()
         ggpoSession_active = nullptr;
     }
     _sideTable.clear();
+    _debugRdramHash.clear();
     _localPlayerHandle = -1;
     _framesSimulated = 0;
 }
@@ -347,25 +375,162 @@ bool Ps2GgpoSession::onSaveGameState(unsigned char **buffer, int *len, int *chec
     {
         return false;
     }
-    // Timing: saveState + checksum = the per-frame save cost (perf verification,
+    // Timing: save + checksum = the per-frame save cost (perf verification,
     // user request 2026-12-09: rollback-overhead measurement).
     const auto tSave0 = std::chrono::steady_clock::now();
-    // Snapshot the full deterministic state for this frame into the side table.
-    GameState &state = _sideTable[static_cast<uint32_t>(frame)];
-    _runtime.saveState(state);
+    const uint32_t f = static_cast<uint32_t>(frame);
+    GameState &state = _sideTable[f];
+    const bool useDelta = ggpoDeltaSaveEnabled();
+    const bool isBase = useDelta && (f % kGgpoBaseInterval) == 0u;
+    const bool dbg = ggpoDebugEnabled();
+    uint32_t dbgPages = 0;
+    if (useDelta && isBase)
+    {
+        // §14.1-E rolling base: full snapshot every N frames. Reset dirty tracking
+        // right after so the following delta captures exactly the writes since
+        // this base (saveState itself does not consume the bitmap).
+        _runtime.saveState(state);
+        _runtime.resetRdramDirtyTracking();
+    }
+    else if (useDelta)
+    {
+        // §14.1-E delta: dirty-page rdram list (bitmap consumed) + always-full
+        // remainder; state.rdram stays empty for delta entries.
+        if (dbg)
+        {
+            dbgPages = _runtime.rdramDirtyPageCount();
+        }
+        _runtime.saveStateDelta(state);
+    }
+    else
+    {
+        // Bisect mode (PS2X_GGPO_DELTA=0): full save for every frame (no delta,
+        // no base rotation, no eviction — short diagnostic runs only).
+        _runtime.saveState(state);
+    }
 
-    // Checksum: rdram always; full subsystem coverage in synctest mode (where GGPO
-    // compares predicted-vs-actual checksums to validate determinism/rollback).
-    uint64_t h = ggpoSessionRdramHash64(state.rdram);
+    // Checksum: hash the LIVE runtime rdram, not state.rdram — delta entries carry
+    // an empty rdram vector, so hashing the stored state would yield a constant
+    // and defeat synctest verification (design §14.5). Full subsystem coverage in
+    // synctest mode (where GGPO compares predicted-vs-actual checksums).
+    uint64_t hr = ggpoSessionRdramHash64(_runtime.memory().getRDRAM(), PS2_RAM_SIZE);
+    uint64_t h = hr;
     if (_synctestMode)
     {
         SaveStatePartsHash parts{};
         _runtime.computeSaveStatePartsHash(parts);
         h ^= parts.aggregate;
     }
+    if (dbg)
+    {
+        _debugRdramHash[f] = hr;
+        std::cerr << "[ggpo:dbg] save frame=" << f
+                  << " mode=" << (!useDelta ? "full" : (isBase ? "base" : "delta"))
+                  << " pages=" << dbgPages
+                  << " deltaStoredPages=" << state.rdramDirtyPages.size()
+                  << " rdramHash=0x" << std::hex << hr << std::dec << std::endl;
+        // Save-time self-check: reconstruct the delta on top of a copy of the
+        // retained base and hash it; equal to hr proves the stored entry is
+        // self-consistent at save time (isolates later corruption / load effects).
+        if (useDelta && !isBase)
+        {
+            const uint32_t b = f - (f % kGgpoBaseInterval);
+            const auto bit = _sideTable.find(b);
+            if (bit != _sideTable.end() && !bit->second.rdramDeltaEncoded &&
+                bit->second.rdram.size() == PS2_RAM_SIZE)
+            {
+                std::vector<uint8_t> recon(bit->second.rdram);
+                for (size_t i = 0; i < state.rdramDirtyPages.size(); ++i)
+                {
+                    const uint32_t page = state.rdramDirtyPages[i];
+                    if (page < PS2_RAM_DIRTY_PAGE_COUNT)
+                    {
+                        std::memcpy(recon.data() + static_cast<size_t>(page) * 4096u,
+                                    state.rdramDirtyData.data() + i * 4096u, 4096u);
+                    }
+                }
+                const uint64_t rh = ggpoSessionRdramHash64(recon.data(), recon.size());
+                std::cerr << "[ggpo:dbg] selfcheck frame=" << f << " reconHash=0x" << std::hex
+                          << rh << std::dec << " match=" << ((rh == hr) ? 1 : 0) << std::endl;
+            }
+        }
+        // Marking-coverage diff: pages where live rdram differs from the retained
+        // base but the delta did not capture them (missed chokepoints).
+        if (useDelta && !isBase)
+        {
+            const uint32_t b = f - (f % kGgpoBaseInterval);
+            const auto bit = _sideTable.find(b);
+            if (bit != _sideTable.end() && !bit->second.rdramDeltaEncoded &&
+                bit->second.rdram.size() == PS2_RAM_SIZE)
+            {
+                const uint8_t *const baseR = bit->second.rdram.data();
+                const uint8_t *const liveR = _runtime.memory().getRDRAM();
+                uint32_t diffCount = 0;
+                int logged = 0;
+                for (uint32_t page = 0; page < PS2_RAM_DIRTY_PAGE_COUNT; ++page)
+                {
+                    const bool differ =
+                        std::memcmp(baseR + static_cast<size_t>(page) * 4096u,
+                                    liveR + static_cast<size_t>(page) * 4096u, 4096u) != 0;
+                    if (!differ)
+                    {
+                        continue;
+                    }
+                    ++diffCount;
+                    const bool inDelta = std::binary_search(state.rdramDirtyPages.begin(),
+                                                            state.rdramDirtyPages.end(), page);
+                    if (!inDelta && logged < 64)
+                    {
+                        std::cerr << "[ggpo:dbg] missed page " << page << " (addr 0x"
+                                  << std::hex << (static_cast<uint64_t>(page) * 4096u)
+                                  << std::dec << ")";
+                        if (logged < 6)
+                        {
+                            const uint8_t *const ob = baseR + static_cast<size_t>(page) * 4096u;
+                            const uint8_t *const nb = liveR + static_cast<size_t>(page) * 4096u;
+                            std::cerr << " old=";
+                            for (int i = 0; i < 16; ++i)
+                            {
+                                std::cerr << std::hex << static_cast<int>(ob[i]);
+                            }
+                            std::cerr << " new=";
+                            for (int i = 0; i < 16; ++i)
+                            {
+                                std::cerr << std::hex << static_cast<int>(nb[i]);
+                            }
+                        }
+                        std::cerr << std::dec << std::endl;
+                        ++logged;
+                    }
+                }
+                std::cerr << "[ggpo:dbg] save frame=" << f << " diffPages=" << diffCount
+                          << " deltaPages=" << state.rdramDirtyPages.size() << std::endl;
+            }
+        }
+    }
     _saveTiming.add(ggpoElapsedUs(tSave0, std::chrono::steady_clock::now()));
 
-    auto *handle = new GgpoStateHandle{static_cast<uint32_t>(frame)};
+    // §14.1-E eviction on base rotation: after a new base at B, frames < B-N are
+    // unreachable as rollback anchors/steps (ring targets are >= B-N); drop them.
+    // The base at B-N and every delta >= B-N+1 stay (chain for [B-N, B-1] and
+    // [B, current]). free_buffer no longer evicts (see onFreeBuffer).
+    if (isBase && f >= 2u * kGgpoBaseInterval)
+    {
+        const uint32_t dropBelow = f - kGgpoBaseInterval;
+        for (auto it = _sideTable.begin(); it != _sideTable.end();)
+        {
+            if (it->first < dropBelow)
+            {
+                it = _sideTable.erase(it);
+            }
+            else
+            {
+                ++it;
+            }
+        }
+    }
+
+    auto *handle = new GgpoStateHandle{f};
     *buffer = reinterpret_cast<unsigned char *>(handle);
     *len = static_cast<int>(sizeof(GgpoStateHandle));
     *checksum = static_cast<int>(h ^ (h >> 32));
@@ -386,7 +551,66 @@ bool Ps2GgpoSession::onLoadGameState(unsigned char *buffer, int /*len*/)
         return false;
     }
     const auto tLoad0 = std::chrono::steady_clock::now();
-    _runtime.loadState(it->second);
+    if (it->second.rdramDeltaEncoded)
+    {
+        // §14.1-E chain restore: walk down to the retained full base, load it,
+        // then apply each delta on top in order. loadStateDelta's contract is
+        // "current rdram == the delta's base", which holds frame-by-frame along
+        // the chain (base load, then delta B+1, B+2, ...).
+        uint32_t base = frame;
+        while (base > 0u)
+        {
+            const auto bit = _sideTable.find(base);
+            if (bit == _sideTable.end() || !bit->second.rdramDeltaEncoded)
+            {
+                break;
+            }
+            --base;
+        }
+        const auto baseIt = _sideTable.find(base);
+        if (baseIt == _sideTable.end() || baseIt->second.rdramDeltaEncoded)
+        {
+            std::cerr << "[ggpo:load] no full base retained for frame " << frame
+                      << " (base=" << base << ")" << std::endl;
+            return false;
+        }
+        _runtime.loadState(baseIt->second);
+        if (ggpoDebugEnabled())
+        {
+            const uint64_t bh = ggpoSessionRdramHash64(_runtime.memory().getRDRAM(), PS2_RAM_SIZE);
+            const auto bhash = _debugRdramHash.find(base);
+            std::cerr << "[ggpo:dbg] post-base-load frame=" << base << " liveHash=0x" << std::hex
+                      << bh << std::dec << " savedBaseHash=0x"
+                      << std::hex << (bhash != _debugRdramHash.end() ? bhash->second : 0) << std::dec
+                      << " match=" << ((bhash != _debugRdramHash.end() && bhash->second == bh) ? 1 : 0)
+                      << std::endl;
+        }
+        for (uint32_t t = base + 1u; t <= frame; ++t)
+        {
+            const auto dit = _sideTable.find(t);
+            if (dit == _sideTable.end() || !dit->second.rdramDeltaEncoded)
+            {
+                std::cerr << "[ggpo:load] delta chain gap at frame " << t << std::endl;
+                return false;
+            }
+            _runtime.loadStateDelta(dit->second);
+        }
+    }
+    else
+    {
+        _runtime.loadState(it->second);
+    }
+    if (ggpoDebugEnabled())
+    {
+        const uint64_t hr = ggpoSessionRdramHash64(_runtime.memory().getRDRAM(), PS2_RAM_SIZE);
+        const auto dit = _debugRdramHash.find(frame);
+        const bool match = (dit != _debugRdramHash.end()) && (dit->second == hr);
+        std::cerr << "[ggpo:dbg] load frame=" << frame
+                  << " mode=" << (it->second.rdramDeltaEncoded ? "chain" : "full")
+                  << " recon=0x" << std::hex << hr << std::dec
+                  << " saved=0x" << std::hex << (dit != _debugRdramHash.end() ? dit->second : 0) << std::dec
+                  << " match=" << (match ? 1 : 0) << std::endl;
+    }
     _loadTiming.add(ggpoElapsedUs(tLoad0, std::chrono::steady_clock::now()));
     return true;
 }
@@ -412,7 +636,11 @@ void Ps2GgpoSession::onFreeBuffer(void *buffer)
         return;
     }
     auto *handle = static_cast<GgpoStateHandle *>(buffer);
-    _sideTable.erase(handle->frame);
+    // §14.1-E: do NOT erase the side-table entry here. GGPO frees ring buffers
+    // ~10 frames behind, but frames below the ring are still chain anchors or
+    // chain steps for older live rollback targets (base B-N covers [B-N, B-1]).
+    // Side-table eviction is owned by the rolling-base rotation in
+    // onSaveGameState, which keeps exactly the retained window.
     delete handle;
 }
 

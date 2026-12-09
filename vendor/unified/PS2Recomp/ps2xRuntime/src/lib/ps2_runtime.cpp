@@ -3920,12 +3920,16 @@ void PS2Runtime::initializeEeKernelState(uint8_t *rdram)
     {
         const uint32_t zero = 0u;
         std::memcpy(rdram + address, &zero, sizeof(zero));
+        // §14.1-A dirty-page marking: mirror zero-init bypasses the recompiled-code
+        // fast-write chokepoints (mid-run re-init reachable via syscalls).
+        ps2MarkRdramDirty(address, sizeof(zero));
     }
     m_eeSyscallMirrorAddresses.clear();
     const uint32_t high = kTableGuestBase >> 16;
     const uint32_t low = kTableGuestBase & 0xFFFFu;
     std::memcpy(rdram + kProbeBase, &high, sizeof(high));
     std::memcpy(rdram + kProbeBase + 8u, &low, sizeof(low));
+    ps2MarkRdramDirty(kProbeBase, 16u);
     m_eeSyscallMirrorAddresses.insert(kProbeBase);
     m_eeSyscallMirrorAddresses.insert(kProbeBase + 8u);
 
@@ -3939,6 +3943,8 @@ void PS2Runtime::initializeEeKernelState(uint8_t *rdram)
         }
         const uint32_t guestAddress = static_cast<uint32_t>(address);
         std::memcpy(rdram + guestAddress, &handler, sizeof(handler));
+        // §14.1-A dirty-page marking: syscall-table mirror write.
+        ps2MarkRdramDirty(guestAddress, sizeof(handler));
         m_eeSyscallMirrorAddresses.insert(guestAddress);
     }
 }

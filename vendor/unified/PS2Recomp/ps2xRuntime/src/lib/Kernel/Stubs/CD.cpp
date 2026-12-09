@@ -311,6 +311,9 @@ namespace ps2_stubs
                 if (bytes > 0)
                 {
                     std::memset(rdram + offset, 0, bytes);
+                    // §14.1-A dirty-page marking: CD unresolved-read zero-fill writes
+                    // guest RAM directly (boot-window DELTA completeness divergence).
+                    ps2MarkRdramDirty(offset, static_cast<uint32_t>(bytes));
                 }
 
                 static uint32_t unresolvedLogCount = 0;
