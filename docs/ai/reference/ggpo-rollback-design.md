@@ -771,6 +771,30 @@ GameState 定義・saveState・hash が同一リストから展開 → **一致�
 - **D3（mid-run save→resume→restore→re-run）: FAIL（残留・P2-b スコープ）** — 3 trial・drift=3。Branch B の resume run（600→660）がホストサブシステム（IOP CPU/scheduler・VU interpreter 内部・RPC/SIF ホスト・audio）を N+K 状態まで前進させるが、loadState は captured 状態（rdram/CPU/transient）のみ復元しサブシステムを巻き戻せない → 再実行が 60 フレーム先行状態から始まる → ram/ctx/sched 乖離（**eeCycle 同一＝タイミングではなく状態内容の乖離**）。§13.3 既知の save gap（サブシステム状態が GameState 外）。transient 整合自体は D4 PASS で lossless を実証。full rollback の巻き戻しには P2-b（サブシステム save/restore）が要る — 実装指示によりスコープ外。
   - **[2026-12-09 更新: P2-b 実装済み・D3 解消（PASS drift=0）]** サブシステム巻き戻し（Stage 1 RPC/SIF/audio + Stage 2 VU + Stage 3 IOP フル状態スナップショット）＋ invocation dispatcher thread 保存修正（`EeScheduler::saveState` が id<0 を skip していたため loadState で invocation thread プールが消失 → 再実行が thread=-2 を新規採番し余分な invocation stack を予約 → 14 bytes乖離していた、を修正）により、Branch B 再実行が thread=-1 + cached stack SP を reuse → Branch A と **bit 一致**（ramHash A=B=`0xd3f6462ddd7199f5`・diffBytes=0・3 trials）。D1/D2/D4/STEP/DELTA 退行なし（D2 DETERMINISTIC ×2・DELTA complete=1 delta_avg 1041.83µs ≤ budget）。**lossless rollback のサブシステム巻き戻し基盤完成 = GGPO frame-delay 2 統合（Phase 09・R1-R4 オンライン対戦）の前提充足**。詳細: `docs/ai/tasks/2026-12-09-p2b-ggpo-impl.md` + commit `d902331`。
 
+### 14.5 GGPO 統合判定と延期決定（2026-12-09・ユーザー決定 (B)）
+
+タスク: `docs/ai/tasks/2026-12-09-delta-save-ggpo-integration.md`（完了・commit `b0ea647` + 決定記録コミット）。
+
+**現状確定（delta save プリミティブ §14.1-A/C/D・完成 + 検証済み）**:
+
+- dirty-page tracking + `saveStateDelta`/`loadStateDelta` + バッファプール + save/hash 分離は Stage 0-1 実装済み（§14.4）。**GGPO パス（`Ps2GgpoSession::onSaveGameState`/`onLoadGameState`）への統合のみ未実施** — 現行は full `saveState` + 同期 checksum。
+- **決定論再検証（2026-12-09・新規 run）全 PASS**: DELTA 完全性（complete=1・divergent_pages=0・live==recon=`0xd2954ef982bfb723` = marking 漏れなし・delta_save avg 1036.52µs ≤ budget 1667µs）/ D1・D3・D4 drift=0 / D2 DETERMINISTIC ×2。DELTA 完全性 = 「delta save 復元 == full save 復元 → 決定論は壊れない」の直接証明。
+
+**60fps 判定（コンポーネント解析・最終判定）**:
+
+- **session モード 60fps は delta save + hash 遅延で達成可能**: session フレーム ≈ step 2.9ms（実測）+ delta save ~1.0ms（実測 1036.52µs）+ hash 遅延 0（同期 rdram hash なら ~3ms）≈ **4-7ms < 16.7ms**。10% rule（save ≤1.67ms）も delta save で充足（full save 3.0ms は超過）。
+- **synctest では 60fps 直接検証不可**（2 重実行 + 同期 full checksum が本質・delta save 化でも fps_equiv ~31 上限）。60fps 標的経路は session モード（1×・checksum optional §12.7:9）。
+- **session solo 実測不可**（KI-20261209-41・GGPO P2P は peer 必須・`CheckInitialSync` は peer UDP イベントのみでトリガー）。
+
+**ユーザー決定 (B)（2026-12-09）**: コンポーネント判定で本タスク完了。**§14.1-E base chain 統合（GGPO パスへの delta save 組み込み）はオンライン stage（session を peer 付きで実測できる時点）へ延期**。理由: (1) synctest で 60fps 直接検証不能、(2) §14.1-E は「大」・rollback 正しさの高リスク、(3) 60fps 実測はオンライン stage 後でしかできない。
+
+**延期分の作業内容（オンライン stage 実装時の参照・§14.1-E）**:
+
+1. `onSaveGameState` → `saveStateDelta` + rolling base（N フレーム毎 full save）+ **checksum を live rdram ハッシュへ変更**（delta 状態は rdram 空 clear → 現行 `ggpoSessionRdramHash64(state.rdram)` は空ハッシュで壊れる）。
+2. `onLoadGameState` → base + delta チェーン復元（`loadStateDelta` contract: current rdram == base・任意フレーム rollback には base チェーン管理 + リング eviction（free_buffer・10 フレーム）整合が要る）。
+3. サイドテーブルのプール統合（per-frame 永続 → depth-2 ローテーションプール直接置換不可・delta エントリ ~7.5MB × リング 10 ≈ 75MB）。
+4. 検証: synctest save 削減 + D3/D4（rollback 正しさ）+ DELTA 退行なし + **session 60fps 実測（peer 接続後・本判定の最終確認）**。
+
 ---
 
 ## 関連正典

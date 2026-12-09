@@ -1,9 +1,9 @@
 # delta save GGPO パス統合 + 60fps 検証（§14.1-A）
 
-**Status**: 進行中（判断点で一時停止・ユーザー決定待ち）
+**Status**: 完了
 **Date**: 2026-12-09
 **Backlog**: P2 delta save 実装
-**Next Action**: 決定論再検証完了（DELTA/D1/D3/D4/D2 全 PASS・新規 run）→ GGPO 統合（§14.1-E base chain）+ 60fps 検証は判断点・ユーザー決定待ち。（(A) base chain 統合を今実施 / (B) コンポーネント判定で完了・統合はオンライン stage へ / (C) 部分修正）。詳細は「調査結果」§判断点。
+**Next Action**: （完了・次アクションなし）ユーザー決定 (B): コンポーネント判定で完了（session 60fps は delta save + hash 遅延で達成可能・フレーム ≈ 4-7ms < 16.7ms）。§14.1-E base chain 統合（GGPO パスへの delta save 組み込み）はオンライン stage へ延期済み・作業記録は設計書 §14.5。後続 = オンライン stage（peer 接続・backlog P2）/ MC save coverage（KI-20261209-40・backlog P2）。
 
 ## 意図 / 背景
 
@@ -66,6 +66,24 @@
 
 **推奨**: ユーザーのゴール本質は「60fps 判定」。コンポーネント解析で判定は既得出（session 60fps は delta save で達成可能）。base chain 統合（A）は session mode の前提だが **オンライン stage まで 60fps を検証不能**（peer 必須）→ 今 (A) を実施しても「実装 + synctest save 削減検証」までで「60fps 判定」は結論出不Changes。よって **(B)（コンポーネント判定提示 + 統合はオンライン stage へ）を推奨**。ただしユーザーの実装意図が明確であれば (A) も可（ただし検証限界 = synctest で 60fps 不出を承諾前提）。
 
+### ユーザー決定: (B) 採用（2026-12-09・JST）
+
+**決定**: 本タスクは **(B) コンポーネント判定で完了**とする。§14.1-E base chain 統合（GGPO パスへの delta save 組み込み）は **オンライン stage（session を peer 付きで実測できる時点）へ延期**。今は実装しない。
+
+**理由（提示どおり受理）**:
+
+1. **synctest では 60fps を直接検証できない** — 検証モードの 2 重実行 + 同期 full checksum が本質で、delta save 化でも fps_equiv ~31 が上限（「検証前提の問題」節）。
+2. **§14.1-E base chain は「大」・高リスク** — 任意フレーム rollback の base チェーン復元（rolling base + リング eviction 整合）・checksum の live rdram ハッシュ化・プール統合。rollback 正しさのリスクが高く、60fps を直接検証できない環境では完了判定の裏付けにならない。
+3. **session 実測はオンライン stage 後** — session solo 不可（KI-20261209-41・GGPO P2P は peer 必須・CheckInitialSync は peer UDP イベントのみ）。60fps の実測は peer 接続 + signaling 実装後でしかできない。
+
+**60fps 判定（コンポーネント解析・本タスクの最終判定として提示）**:
+
+- **session モード 60fps は delta save + hash 遅延で達成可能**: session フレーム ≈ step 2.9ms + delta save ~1.0ms（実測 avg 1036.52µs ≤ budget 1.67ms）+（hash 遅延なら 0・同期 rdram hash なら ~3ms）≈ **4-7ms < 16.7ms**。10% rule（save ≤1.67ms）も delta save で充足（full save 3.0ms は超過）。
+- 直接実測はオンライン stage（peer 接続時）に実施 — 判定はコンポーネント解析ベース（step/delta save は実測値、合成は算術）。
+- **延期分の記録**: §14.1-E base chain 統合の作業内容（onSaveGameState → saveStateDelta + rolling base + live rdram checksum／onLoadGameState → base チェーン復元／プール統合）と検証条件（synctest save 削減 + D3/D4 + DELTA 退行）は本タスクファイル「調査結果」§統合の難所 + 設計書 §14.5 に恒久記録済み。オンライン stage での実装時に参照する。
+
+**完了処理**: 設計書 §14.5 に決定を記録／引き継ぎ文書更新／backlog の delta save 項目を「GGPO 統合（§14.1-E・オンライン stage 延期）」へ更新／task_manager end でクローズ。KI-20261209-40/41 は未解決のため archive しない。
+
 ## Verification
 
 ### 決定論再検証（2026-12-09・新規 run・`docs/ai/tmp/delta_determinism_reverify.ps1`・既存 runner exe・ps2_runtime.cpp は P2-b d902331 以降不変）
@@ -93,6 +111,6 @@
 
 ## 完了時 Memory Bank 操作
 
-- [ ] `current-task.tsv` の参照行を削除
-- [ ] 解決した `known-issues/` ファイルを `known-issues/archive/` へ `mv`（該当する場合）
-- [ ] `backlog.md` の完了項目を削除（該当する場合）
+- [x] `current-task.tsv` の参照行を削除（`task_manager end` で実施）
+- [x] 解決した `known-issues/` ファイルを `known-issues/archive/` へ `mv` — **該当なし**（KI-20261209-40/41 は未解決のまま現役・オンライン stage で対応）
+- [x] `backlog.md` の完了項目を削除 — delta save 項目は **完了ではない**（§14.1-E GGPO 統合が延期分として残る）ため削除せず「GGPO 統合（§14.1-E base chain・オンライン stage 延期・プリミティブ完成済み）」へ文言更新
