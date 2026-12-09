@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（3.1.1〜3.1.3 第一步完了・R1 PASS・R2 部分 PASS・R3 FAIL（delay が sync 攪乱）・R4 完走（完全切断なし・一過性 1006 のみ）だが frame ~1s 汚染維持〜live rollback 延期（設計書 §15.5・D3=現行検証水準・ユーザー決定 21:4x）〜~970ms/frame overhead 調査中）
+**Status**: 進行中（3.1.1〜3.1.3 第一步完了・R1 PASS・R2 部分 PASS・R3 FAIL・R4 完走・live rollback 延期（§15.5・D3）〜~970ms/frame overhead 原因特定: per-frame cerr ログ書き込み（seatLog ~1s/回・R5 フェーズ計測＋R6 ログオフで 90x 高速化確認）・GGPO/ゲームコードでないテスト環境 artifact・判断待ち: 計測コード戻す/残す・logging 修正・3.1.4）
 **Date**: 2026-12-09
-**Next Action**: ~970ms/frame overhead 調査中（3.1.4 前提ブロッカー＋R2 切断 stall 原因）: コード読解（loop/ggpo_idle/CD emulation）＋仮説検証で原因特定。step/save 高速（~37ms）なのに frame ~1s・CPU ~10-18%（90% 待ち）・二峰性（~59% ~1.7s／~41% ~30ms）・メモリ size でなく driver（R1 361ms vs R4 1.01s）・手掛かり CD HK_B.BIN 611MB 反復検索ただし per-frame でない。原因特定後報告・判断仰ぎ（修正案は判断後・擅自実装しない）。live rollback は延期済み（設計書 §15.5・D3 現行検証水準）
+**Next Action**: ~970ms/frame overhead 原因特定済み（per-frame cerr ログ書き込み・R5 フェーズ計測＋R6 ログオフ確認）・ユーザー判断待ち: (1) 計測コード（PS2X_GGPO_PHASE_TIMING env ゲート・scratch のみ・default OFF）戻す/残す、(2) logging 修正方針（timing run は per-frame logging 無効化/バッファ化）、(3) 3.1.4 進行。live rollback 延期済み（§15.5・D3）
 
 ## 意図 / 背景
 
@@ -148,6 +148,15 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
    - **結論**: R4 完走。R2 の完全切断は再現せず（一過性 1006 のみ・stall >750ms は残存）。だが frame 時間 ~1s は汚染維持（~970ms overhead 未説明・メモリ size では driver でない・R1 361ms 対照）。実測 ft >= 125ms → live rollback 延期が実用的。**~970ms overhead は新規発見（切断 stall 原因・3.1.4 timing 実測の両方に影響）・原因未特定・調査するかユーザー判断要**。
 
 **ユーザー決定（2026-12-09 21:4x JST・推奨どおり）**: (1) **live rollback 検証を延期** — D3（決定論レベル・drift=0）を現行検証水準と認める。設計書 §15.5 に記録（根拠: 実測 ft ~1s ≥ 125ms → 狭い delay 窓（2×ft < delay < 250）viable でない・R3 は delay 注入で sync 攪乱実証済み・実 LAN .104/.114 は低遅延で prediction error 非発生・rollback 機構は D3 検証済み・live トリガー（load n>0）は本物のオンライン環境で検証）。(2) **~970ms/frame overhead を調査対象として切り出し原因究明** — 3.1.4 timing 実測の前提ブロッカー＋R2 切断 stall（>750ms）の原因として位置づけ。調査は原因特定まで・修正案は報告してユーザー判断を仰ぐ（擅自実装しない）。headless session mode＋SEAT_LOG＋CD I/O というテスト環境固有 artifact の可能性も留意（実プレイ timing とは別問題の可能性）。
+
+- **3.1.3 R5/R6 検証（~970ms/frame overhead 原因特定・2026-12-09 23:0x-23:1x JST・ユーザー決定 22:53 JST 論点2 推奨どおり）— 原因特定: per-frame cerr ログ書き込み（テスト環境 artifact・GGPO/ゲームコードでない）**: ユーザー決定（22:53 JST）で per-frame フェーズ計測により原因究明を指示。孤児プロセス 17096（ユーザーのアーケードモード最後のクラッシュ修正確認用・確認時点で既に終了済み）は停止しない。計測はコード変更を計測目的に限定（env ゲート・default OFF）・戻す/残すは報告後判断。ログは scratch（ggpo_r5_phase_*・ggpo_r6_nolog_*・gitignore）。
+   - **R5（per-frame フェーズ計測・job `ggpo_r5_phase_run`・`docs/ai/tmp/ggpo_r5_phase.ps1`・R4 条件＋PS2X_GGPO_PHASE_TIMING=1）**: ggpo_session.cpp advanceOneFrame（addInput/syncInput/seatLog/step/advFrame）＋ main.cpp ループ（pump/adv/total）に per-frame フェーズ計測を追加（env ゲート PS2X_GGPO_PHASE_TIMING=1・default OFF・挙動不変）。build `ggpo_r5_phase_build` exit:0・47秒・exe 60,142,080 B @23:03:32。**結果: 両側 100f 完走（A/B fps_equiv 0.45/0.44・total_s 319s）・孤児なし**。script exit:2 は logging 重量フレーム（~2.2s/fr×100＋boot=319s）が WaitForExit 300s window を超過したのみ（runner 失敗ではない・A/B とも timing summary 出力済み）。**ギャップ特定**: `seatLog=1,326,560us`（1.33秒・frame 25）等 — **seat ログ cerr 書き込み（stderr→S: ファイル・`<<std::endl` フラッシュ）が ~0.3〜1.5秒/フレーム（平均 ~1.0秒）**。他段は全高速: addInput 30〜62us・syncInput 13〜61us・step 0.2〜0.7ms（boot frame 0 のみ 1.44s）・advFrame（save）9〜16ms。adv（2.37s）− 計測フェーズ合計（1.34s）＝ ~1.03秒 が未 accounted ＝ **phase:adv ログ書き込み（cerr 書き込みもう1回 ~1秒）**。35MB メモリ save（11ms）に対し 1行 stderr ディスク書き込みが ~1秒 → ディスク書き込み（cerr フラッシュ）が低速 I/O でブロック。R5（cerr 3回/フレーム ~2.2s）は R4（1回 ~1.0s）より遅い → 書き込み回数に比例し整合。
+   - **R6（logging オフ確認・`docs/ai/tmp/ggpo_r6_nolog.ps1`・R4 条件 − SEAT_LOG − PHASE_TIMING・直接実行・A/B exit=0）**: **フレームループ total_s=3.555（R5 319s → 90x 高速）・fps_equiv=28.13（A）/28.14（B）**。us min/avg/max=11339/35549/1343561・p95=18656・save avg=12.2ms・load n=0・step min/avg/max=180/20381/1328046。**logging がギャップ原因と確定**: logging オフで 90x 高速化。定常フレーム ~11〜19ms（p95 18.7ms ≈ 53fps・min 11.3ms ≈ 88fps）・avg 35.5ms は boot フレーム（1.34s）で押し上げ・定常支配コストは save（full saveState ~12ms）。
+   - **結論（原因特定）**: **~970ms/フレーム（R4）の正体は per-frame stderr ログ書き込み（seat ログ cerr → S: ディスクフラッシュ）~0.3〜1.5秒/回**。GGPO/ゲームコードでない（コード読解＋フェーズ計測で全段高速を確定・ggpo_idle/DoPoll/addInput/syncInput/GetInput/advanceFrame すべてノンブロッキング）。**テスト環境 artifact**（ユーザー懸念「実プレイ timing とは別問題の可能性」を確認）。
+   - **低速書き込みの根本原因（未完全特定・二次・推測）**: ディスク I/O 競合が最有力（**推測**: メモリ圧迫 → ページング書き戻しが cerr フラッシュと競合・または Defender real-time scan・または S: ドライブの同期書き込み遅延）。修正（logging 無効化/バッファ化）は根本原因の特定によらず有効。
+   - **R2 切断（frame ~68・1006/1004）も同根源の可能性（推測）**: 低速ログ書き込みの ~970ms stall が disconnect_notify_start（750ms・udp_proto.cpp:12）超過 → CONNECTION_INTERRUPTED → DISCONNECTED。R1（SEAT_LOG なし）は切断なし — 整合。
+   - **3.1.4 への影響**: timing run は per-frame logging の無効化/バッファ化が必須（さもないと fps 汚染 ~1fps）。logging オフの boot 状態 ~11〜19ms（p95 ~53fps）・save（~12ms）支配 → 60fps（16.6ms）は境界的（p95 がやや超過・save が下限・delta save で削減可能だが KI-42 で gate OFF・battle 状態では step がより重くなる）。
+   - **計測コード（保留・判断待ち）**: env ゲート（PS2X_GGPO_PHASE_TIMING=1・default OFF・挙動不変）・**scratch/vendor_unified のみ（gitignore・未追跡）・vendor/unified 未同期**。ggpo_session.cpp（ggpoPhaseTimingEnabled＋advanceOneFrame フェーズ計測）＋ main.cpp（pump/adv/total）。戻す/残すはユーザー判断待ち。
 
 ## 完了時 Memory Bank 操作
 
