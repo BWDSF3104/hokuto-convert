@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ps2x/iop/iop_state.h"
+
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -35,6 +37,9 @@ namespace ps2x::iop::detail
 
         [[nodiscard]] bool dispatchImport(uint16_t ordinal, IopCpuState &cpu);
         [[nodiscard]] std::optional<CompletionCallback> takeCompletionCallback() noexcept;
+
+        void captureState(IopCdvdSnapshot &out) const;
+        void restoreState(const IopCdvdSnapshot &in);
 
     private:
         class Impl;

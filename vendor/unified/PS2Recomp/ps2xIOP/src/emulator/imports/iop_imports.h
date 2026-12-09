@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ps2x/iop/iop_state.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -34,6 +36,9 @@ namespace ps2x::iop::detail
         [[nodiscard]] int32_t setRebootTimeLibraryHandlingMode(uint32_t address, uint32_t mode);
         void eraseRange(uint32_t base, uint32_t size);
         void forgetDecodedStubs() noexcept;
+
+        void captureState(IopImportsSnapshot &out) const;
+        void restoreState(const IopImportsSnapshot &in);
 
     private:
         struct ExportLibrary

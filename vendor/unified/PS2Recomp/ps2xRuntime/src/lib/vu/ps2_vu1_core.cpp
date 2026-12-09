@@ -101,6 +101,77 @@ void VU1Interpreter::reset()
     resetScheduler();
 }
 
+void VU1Interpreter::captureState(StateSnapshot &out) const
+{
+    // Zero first (including padding) so the raw-byte hash stays deterministic.
+    out = StateSnapshot{};
+    out.state = m_state;
+    out.flagPipeline = m_flagPipeline;
+    out.fdiv = m_fdiv;
+    out.efu = m_efu;
+    out.storePipeline = m_storePipeline;
+    out.vfWritePipeline = m_vfWritePipeline;
+    out.viWritePipeline = m_viWritePipeline;
+    out.accWritePipeline = m_accWritePipeline;
+    out.xgkick = m_xgkick;
+    out.vfReady = m_vfReady;
+    out.viReady = m_viReady;
+    out.accReady = m_accReady;
+    out.vfLatestWrite = m_vfLatestWrite;
+    out.viLatestWrite = m_viLatestWrite;
+    out.accLatestWrite = m_accLatestWrite;
+    out.cycle = m_cycle;
+    out.nextWriteSequence = m_nextWriteSequence;
+    out.efuResourceReady = m_efuResourceReady;
+    out.workingClip = m_workingClip;
+    out.currentUpperInstruction = m_currentUpperInstruction;
+    out.viBranchBackupValue = m_viBranchBackupValue;
+    out.viBranchBackupReg = m_viBranchBackupReg;
+    out.viBranchBackupValid = m_viBranchBackupValid;
+    out.pendingHaltD = m_pendingHaltD;
+    out.pendingHaltT = m_pendingHaltT;
+    out.stopRequested = m_stopRequested;
+}
+
+void VU1Interpreter::restoreState(const StateSnapshot &in)
+{
+    m_state = in.state;
+    m_flagPipeline = in.flagPipeline;
+    m_fdiv = in.fdiv;
+    m_efu = in.efu;
+    m_storePipeline = in.storePipeline;
+    m_vfWritePipeline = in.vfWritePipeline;
+    m_viWritePipeline = in.viWritePipeline;
+    m_accWritePipeline = in.accWritePipeline;
+    m_xgkick = in.xgkick;
+    m_vfReady = in.vfReady;
+    m_viReady = in.viReady;
+    m_accReady = in.accReady;
+    m_vfLatestWrite = in.vfLatestWrite;
+    m_viLatestWrite = in.viLatestWrite;
+    m_accLatestWrite = in.accLatestWrite;
+    m_cycle = in.cycle;
+    m_nextWriteSequence = in.nextWriteSequence;
+    m_efuResourceReady = in.efuResourceReady;
+    m_workingClip = in.workingClip;
+    m_currentUpperInstruction = in.currentUpperInstruction;
+    m_viBranchBackupValue = in.viBranchBackupValue;
+    m_viBranchBackupReg = in.viBranchBackupReg;
+    m_viBranchBackupValid = in.viBranchBackupValid;
+    m_pendingHaltD = in.pendingHaltD;
+    m_pendingHaltT = in.pendingHaltT;
+    m_stopRequested = in.stopRequested;
+    // Working pointers and the decode cache are not part of the snapshot:
+    // run() re-sets the active pointers; the cache is a pure function of the
+    // VU code memory (saved in GameState), so invalidate it to force
+    // rebuildDecodedCodeCache on the next run.
+    m_activeVuData = nullptr;
+    m_activeVuDataSize = 0;
+    m_activeGs = nullptr;
+    m_activeMemory = nullptr;
+    m_decodedCodeCacheValid = false;
+}
+
 float VU1Interpreter::broadcast(const float *vf, uint8_t bc)
 {
     return normalizeOperand(vf[bc & 3u]);

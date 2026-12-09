@@ -43,6 +43,74 @@ namespace ps2x::iop::detail
         }
     }
 
+    void IopTimrman::captureState(IopTimrmanSnapshot &out) const
+    {
+        for (size_t i = 0; i < m_timers.size(); ++i)
+        {
+            const Timer &src = m_timers[i];
+            IopTimerSnapshot &dst = out.timers[i];
+            dst.address = src.address;
+            dst.sources = src.sources;
+            dst.width = src.width;
+            dst.maxPrescale = src.maxPrescale;
+            dst.irq = src.irq;
+            dst.users = src.users;
+            dst.source = src.source;
+            dst.prescale = src.prescale;
+            dst.setupMode = src.setupMode;
+            dst.liveMode = src.liveMode;
+            dst.counterBase = src.counterBase;
+            dst.compare = src.compare;
+            dst.counterBaseCycle = src.counterBaseCycle;
+            dst.compareCycle = src.compareCycle;
+            dst.overflowCycle = src.overflowCycle;
+            dst.configured = src.configured;
+            dst.running = src.running;
+            dst.compareCallback.function = src.compareCallback.function;
+            dst.compareCallback.common = src.compareCallback.common;
+            dst.compareCallback.gp = src.compareCallback.gp;
+            dst.overflowCallback.function = src.overflowCallback.function;
+            dst.overflowCallback.common = src.overflowCallback.common;
+            dst.overflowCallback.gp = src.overflowCallback.gp;
+        }
+        out.holdMode = m_holdMode;
+        out.servicing = m_servicing;
+    }
+
+    void IopTimrman::restoreState(const IopTimrmanSnapshot &in)
+    {
+        for (size_t i = 0; i < m_timers.size(); ++i)
+        {
+            Timer &dst = m_timers[i];
+            const IopTimerSnapshot &src = in.timers[i];
+            dst.address = src.address;
+            dst.sources = src.sources;
+            dst.width = src.width;
+            dst.maxPrescale = src.maxPrescale;
+            dst.irq = src.irq;
+            dst.users = src.users;
+            dst.source = src.source;
+            dst.prescale = src.prescale;
+            dst.setupMode = src.setupMode;
+            dst.liveMode = src.liveMode;
+            dst.counterBase = src.counterBase;
+            dst.compare = src.compare;
+            dst.counterBaseCycle = src.counterBaseCycle;
+            dst.compareCycle = src.compareCycle;
+            dst.overflowCycle = src.overflowCycle;
+            dst.configured = src.configured;
+            dst.running = src.running;
+            dst.compareCallback.function = src.compareCallback.function;
+            dst.compareCallback.common = src.compareCallback.common;
+            dst.compareCallback.gp = src.compareCallback.gp;
+            dst.overflowCallback.function = src.overflowCallback.function;
+            dst.overflowCallback.common = src.overflowCallback.common;
+            dst.overflowCallback.gp = src.overflowCallback.gp;
+        }
+        m_holdMode = in.holdMode;
+        m_servicing = in.servicing;
+    }
+
     void IopTimrman::reset() noexcept
     {
         for (size_t i = 0u; i < m_timers.size(); ++i)

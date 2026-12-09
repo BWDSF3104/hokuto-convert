@@ -29,6 +29,32 @@ namespace ps2x::iop::detail
     {
     }
 
+    void IopRpcBridge::captureState(IopRpcSnapshot &out) const
+    {
+        out.servers.clear();
+        out.servers.reserve(m_servers.size());
+        for (const auto &[sid, server] : m_servers)
+            out.servers.push_back(IopRpcServerSnapshot{sid, server.serverData, server.function, server.gp,
+                                                       server.buffer, server.callback, server.callbackBuffer,
+                                                       server.queue, server.priority});
+        // m_servers is an unordered_map; sort by sid for deterministic ordering.
+        std::sort(out.servers.begin(), out.servers.end(),
+                  [](const IopRpcServerSnapshot &a, const IopRpcServerSnapshot &b) { return a.sid < b.sid; });
+        out.nextDmaId = m_nextDmaId;
+        out.sifInitialized = m_sifInitialized;
+    }
+
+    void IopRpcBridge::restoreState(const IopRpcSnapshot &in)
+    {
+        m_servers.clear();
+        for (const IopRpcServerSnapshot &server : in.servers)
+            m_servers.emplace(server.sid,
+                              RpcServer{server.sid, server.serverData, server.function, server.gp, server.buffer,
+                                        server.callback, server.callbackBuffer, server.queue, server.priority});
+        m_nextDmaId = in.nextDmaId;
+        m_sifInitialized = in.sifInitialized;
+    }
+
     void IopRpcBridge::reset()
     {
         m_servers.clear();

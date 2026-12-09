@@ -11,6 +11,28 @@ namespace ps2x::iop::detail
     {
     }
 
+    void IopIntrman::captureState(IopIntrmanSnapshot &out) const
+    {
+        out.handlers.clear();
+        out.handlers.reserve(m_handlers.size());
+        for (const auto &[irq, handler] : m_handlers)
+            out.handlers.emplace_back(irq, IopIntrHandlerSnapshot{handler.function, handler.argument, handler.gp});
+        out.enabled.clear();
+        out.enabled.reserve(m_enabled.size());
+        for (const auto &[irq, flag] : m_enabled)
+            out.enabled.emplace_back(irq, flag);
+    }
+
+    void IopIntrman::restoreState(const IopIntrmanSnapshot &in)
+    {
+        m_handlers.clear();
+        for (const auto &[irq, handler] : in.handlers)
+            m_handlers.emplace(irq, Handler{handler.function, handler.argument, handler.gp});
+        m_enabled.clear();
+        for (const auto &[irq, flag] : in.enabled)
+            m_enabled.emplace(irq, flag);
+    }
+
     void IopIntrman::reset()
     {
         m_handlers.clear();

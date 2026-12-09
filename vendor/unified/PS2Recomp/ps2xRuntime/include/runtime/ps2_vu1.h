@@ -294,6 +294,47 @@ private:
     void recordViWriteForBranch(uint8_t reg, int32_t oldValue);
     void reportReservedInstruction(bool upper, uint32_t instruction);
     float broadcast(const float *vf, uint8_t bc);
+
+public:
+    // P2-b stage 2 (§13.3 VU row, §14.4 D3): interpreter execution-state snapshot
+    // for mid-run save/restore (GGPO rollback). Excludes the decoded-instruction
+    // cache (a pure function of the VU code memory, which GameState saves —
+    // restoreState invalidates it to force a rebuild) and the working pointers
+    // m_activeVuData / m_activeGs / m_activeMemory (run() re-sets them per call).
+    // captureState zero-initializes the snapshot first, so padding bytes stay zero
+    // and the raw-byte hash in computeSaveStatePartsHash is deterministic.
+    struct StateSnapshot
+    {
+        VU1State state{};
+        std::array<FlagPipelineEntry, kMaxFlagEntries> flagPipeline{};
+        ScalarPipelineEntry fdiv{};
+        std::array<ScalarPipelineEntry, 2> efu{};
+        std::array<PendingStore, kMaxPendingStores> storePipeline{};
+        std::array<PendingVfWrite, kMaxPendingVfWrites> vfWritePipeline{};
+        std::array<PendingViWrite, kMaxPendingViWrites> viWritePipeline{};
+        std::array<PendingAccWrite, kMaxPendingAccWrites> accWritePipeline{};
+        XgkickPipeline xgkick{};
+        std::array<std::array<uint64_t, 4>, 32> vfReady{};
+        std::array<uint64_t, 16> viReady{};
+        std::array<uint64_t, 4> accReady{};
+        std::array<std::array<uint64_t, 4>, 32> vfLatestWrite{};
+        std::array<uint64_t, 16> viLatestWrite{};
+        std::array<uint64_t, 4> accLatestWrite{};
+        uint64_t cycle = 0;
+        uint64_t nextWriteSequence = 0;
+        uint64_t efuResourceReady = 0;
+        uint32_t workingClip = 0;
+        uint32_t currentUpperInstruction = 0;
+        int32_t viBranchBackupValue = 0;
+        uint8_t viBranchBackupReg = 0;
+        bool viBranchBackupValid = false;
+        bool pendingHaltD = false;
+        bool pendingHaltT = false;
+        bool stopRequested = false;
+    };
+
+    void captureState(StateSnapshot &out) const;
+    void restoreState(const StateSnapshot &in);
 };
 
 #endif

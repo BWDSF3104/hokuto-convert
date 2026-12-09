@@ -5348,6 +5348,14 @@ void PS2Runtime::saveStateRemainder(GameState &out)
     ps2_stubs::captureSifHostState(out.sif);
     ps2_stubs::captureAudioStubState(out.audio);
 
+    // P2-b stage 2: VU0/VU1 interpreter execution state (D3 subsystem rewind).
+    m_vu0.captureState(out.vu0Interpreter);
+    m_vu1.captureState(out.vu1Interpreter);
+
+    // P2-b stage 3: full IOP emulator state rewind (D3 subsystem rewind).
+    if (m_iopSubsystem)
+        m_iopSubsystem->captureState(out.iopState);
+
     if (m_eeScheduler)
     {
         m_eeScheduler->saveState(out.scheduler);
@@ -5437,6 +5445,15 @@ void PS2Runtime::restoreStateExceptRdram(const GameState &in)
     ps2_syscalls::restoreRpcHostState(in.rpc);
     ps2_stubs::restoreSifHostState(in.sif);
     ps2_stubs::restoreAudioStubState(in.audio);
+
+    // P2-b stage 2: VU0/VU1 interpreter execution state rewind (decode cache
+    // invalidated inside restoreState; rebuilds from the restored VU code).
+    m_vu0.restoreState(in.vu0Interpreter);
+    m_vu1.restoreState(in.vu1Interpreter);
+
+    // P2-b stage 3: full IOP emulator state rewind (D3 subsystem rewind).
+    if (m_iopSubsystem)
+        m_iopSubsystem->restoreState(in.iopState);
 
     ps2_stubs::setRandState(in.rng);
     m_cpuContext = in.cpu;
@@ -5767,6 +5784,18 @@ void PS2Runtime::computeSaveStatePartsHash(SaveStatePartsHash &out)
         }
     }
 
+    // P2-b stage 2: VU0/VU1 interpreter execution state (registers + pipelines +
+    // xgkick). captureState zero-initializes the snapshot, so padding stays zero
+    // and the raw-byte hash is deterministic.
+    {
+        VU1Interpreter::StateSnapshot vu0Snap{};
+        m_vu0.captureState(vu0Snap);
+        out.vuAndCode = ps2Fnv1aBytes(&vu0Snap, sizeof(vu0Snap), out.vuAndCode);
+        VU1Interpreter::StateSnapshot vu1Snap{};
+        m_vu1.captureState(vu1Snap);
+        out.vuAndCode = ps2Fnv1aBytes(&vu1Snap, sizeof(vu1Snap), out.vuAndCode);
+    }
+
     // heap: scalars + blocks.
     out.heap = kOffset;
     out.heap = ps2Fnv1aBytes(&m_guestHeapBase, sizeof(uint32_t), out.heap);
@@ -6051,6 +6080,11 @@ void PS2Runtime::runGapTest(const std::string &kind, uint32_t iterations, uint64
             m_eeScheduler->reset(m_memory.getRDRAM(), m_cpuContext);
             runToTarget(resumeVblank);
             const DeterminismFingerprint fpA = fingerprintNow();
+            // Temporary P2-b diagnostic: retain branch A's rdram at N+K for the
+            // byte-level divergence diff below (identifies which region / host
+            // writer diverges when ctx/sched match but ram does not).
+            std::vector<uint8_t> rdramA(m_memory.getRDRAM(),
+                                        m_memory.getRDRAM() + PS2_RAM_SIZE);
 
             // Branch B: checkpoint at N (mid-run save), run N→N+K, restore, re-run.
             determinismReset();
@@ -6060,9 +6094,71 @@ void PS2Runtime::runGapTest(const std::string &kind, uint32_t iterations, uint64
             saveState(midState);
             runToTarget(resumeVblank);
             loadState(midState);
-            m_eeScheduler->reset(m_memory.getRDRAM(), m_cpuContext);
+            // No scheduler reset here: loadState restores the full scheduler data
+            // state (threads/semas/evflags/alarms/IRQ handlers/ready queues/
+            // deadlines/pending invocations + invocation-stack-top cache; event
+            // selection is cycle-based and the std::function callback call sites
+            // are guarded, so empty restored callbacks are safe). reset() would
+            // wipe it back to boot (vsyncTick=0, main thread only, EE timers and
+            // GS vsync tick reset), turning the re-run into a fresh 0→N+K run on
+            // N-state memory — the driver bug behind D3's build-invariant
+            // drift=3 (B-side hash identical across every rewind build).
             runToTarget(resumeVblank);
             const DeterminismFingerprint fpB = fingerprintNow();
+
+            // Temporary P2-b diagnostic: byte-diff branch B's rdram against A's —
+            // first divergent offset + 64KB-chunk histogram (top 16 by diff bytes).
+            {
+                const uint8_t *const rdramB = m_memory.getRDRAM();
+                uint64_t firstDiff = UINT64_MAX;
+                uint64_t diffBytes = 0;
+                uint32_t sampleCount = 0;
+                std::vector<uint32_t> chunkDiff(PS2_RAM_SIZE / 0x10000u, 0u);
+                for (uint32_t off = 0; off < PS2_RAM_SIZE; ++off)
+                {
+                    if (rdramB[off] != rdramA[off])
+                    {
+                        if (firstDiff == UINT64_MAX)
+                        {
+                            firstDiff = off;
+                        }
+                        ++diffBytes;
+                        ++chunkDiff[off / 0x10000u];
+                        if (sampleCount < 32u)
+                        {
+                            ++sampleCount;
+                            std::cerr << "[determinism:D3-ramdiff] sample off=0x" << std::hex << off
+                                      << " A=0x" << static_cast<unsigned>(rdramA[off])
+                                      << " B=0x" << static_cast<unsigned>(rdramB[off]) << std::dec
+                                      << std::endl;
+                        }
+                    }
+                }
+                std::vector<uint32_t> diverging;
+                for (size_t c = 0; c < chunkDiff.size(); ++c)
+                {
+                    if (chunkDiff[c] != 0u)
+                    {
+                        diverging.push_back(static_cast<uint32_t>(c));
+                    }
+                }
+                std::sort(diverging.begin(), diverging.end(),
+                          [&](uint32_t a, uint32_t b) { return chunkDiff[a] > chunkDiff[b]; });
+                std::cerr << "[determinism:D3-ramdiff] trial=" << (trial + 1)
+                          << " firstDiff=0x" << std::hex
+                          << (firstDiff == UINT64_MAX ? 0u : firstDiff)
+                          << std::dec
+                          << " diffBytes=" << diffBytes
+                          << " divergingChunks=" << diverging.size();
+                const size_t shown = (std::min)(diverging.size(), static_cast<size_t>(16));
+                for (size_t i = 0; i < shown; ++i)
+                {
+                    std::cerr << " chunk" << std::dec << diverging[i]
+                              << "(0x" << std::hex << diverging[i] * 0x10000u << std::dec << ")=0x"
+                              << chunkDiff[diverging[i]];
+                }
+                std::cerr << std::endl;
+            }
 
             const bool match = fingerprintsMatch(fpA, fpB);
             std::cerr << "[determinism:D3] trial=" << (trial + 1)

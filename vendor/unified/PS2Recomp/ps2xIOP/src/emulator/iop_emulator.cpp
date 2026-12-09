@@ -926,6 +926,112 @@ namespace ps2x::iop::detail
         m_impl->reset();
     }
 
+    void IopEmulator::captureState(IopEmulatorSnapshot &out) const
+    {
+        const Impl &impl = *m_impl;
+        impl.memory.captureState(out.memory);
+        impl.kernel.captureState(out.kernel);
+        impl.cdvd.captureState(out.cdvd);
+        impl.rpc.captureState(out.rpc);
+        impl.intrman.captureState(out.intrman);
+        impl.timrman.captureState(out.timrman);
+        impl.ioman.captureState(out.ioman);
+        impl.imports.captureState(out.imports);
+        out.modules.clear();
+        out.modules.reserve(impl.modules.size());
+        for (const auto &[id, module] : impl.modules)
+        {
+            IopModuleSnapshot ms;
+            ms.id = module.id;
+            ms.path = module.path;
+            ms.name = module.name;
+            ms.base = module.base;
+            ms.size = module.size;
+            ms.entry = module.entry;
+            ms.gp = module.gp;
+            ms.resident = module.resident;
+            ms.reserved = module.reserved;
+            out.modules.emplace_back(id, std::move(ms));
+        }
+        out.pendingDmaInterrupts.clear();
+        out.pendingDmaInterrupts.reserve(impl.pendingDmaInterrupts.size());
+        for (const auto &[irq, cycle] : impl.pendingDmaInterrupts)
+            out.pendingDmaInterrupts.emplace_back(irq, cycle);
+        out.earliestDmaInterrupt = impl.earliestDmaInterrupt;
+        // multimap iteration order is preserved; equal-cycle entries keep their relative order.
+        out.pendingGuestCallbacks.clear();
+        out.pendingGuestCallbacks.reserve(impl.pendingGuestCallbacks.size());
+        for (const auto &[cycle, callback] : impl.pendingGuestCallbacks)
+            out.pendingGuestCallbacks.emplace_back(cycle,
+                                                   IopGuestCallbackSnapshot{callback.function, callback.gp,
+                                                                            callback.argument});
+        out.nextModuleId = impl.nextModuleId;
+        out.totalCycles = impl.totalCycles;
+        out.spu2Cycle = impl.spu2Cycle;
+        out.totalInstructions = impl.totalInstructions;
+        out.eeCycleCarry = impl.eeCycleCarry;
+        out.servicingDmaInterrupts = impl.servicingDmaInterrupts;
+        out.servicingGuestCallbacks = impl.servicingGuestCallbacks;
+        out.callDepth = impl.callDepth;
+        out.secrMcCommandHandler = IopGuestCallbackSnapshot{impl.secrMcCommandHandler.function,
+                                                            impl.secrMcCommandHandler.gp};
+        out.secrMcDevIdHandler = IopGuestCallbackSnapshot{impl.secrMcDevIdHandler.function, impl.secrMcDevIdHandler.gp};
+        out.checkKelfPathCallback = IopGuestCallbackSnapshot{impl.checkKelfPathCallback.function,
+                                                             impl.checkKelfPathCallback.gp};
+    }
+
+    void IopEmulator::restoreState(const IopEmulatorSnapshot &in)
+    {
+        Impl &impl = *m_impl;
+        impl.memory.restoreState(in.memory);
+        impl.kernel.restoreState(in.kernel);
+        impl.cdvd.restoreState(in.cdvd);
+        impl.rpc.restoreState(in.rpc);
+        impl.intrman.restoreState(in.intrman);
+        impl.timrman.restoreState(in.timrman);
+        impl.ioman.restoreState(in.ioman);
+        impl.imports.restoreState(in.imports);
+        impl.modules.clear();
+        for (const auto &[id, ms] : in.modules)
+        {
+            Impl::Module module;
+            module.id = ms.id;
+            module.path = ms.path;
+            module.name = ms.name;
+            module.base = ms.base;
+            module.size = ms.size;
+            module.entry = ms.entry;
+            module.gp = ms.gp;
+            module.resident = ms.resident;
+            module.reserved = ms.reserved;
+            impl.modules.emplace(id, std::move(module));
+        }
+        impl.pendingDmaInterrupts.clear();
+        for (const auto &[irq, cycle] : in.pendingDmaInterrupts)
+            impl.pendingDmaInterrupts.emplace(irq, cycle);
+        impl.earliestDmaInterrupt = in.earliestDmaInterrupt;
+        impl.pendingGuestCallbacks.clear();
+        for (const auto &[cycle, callback] : in.pendingGuestCallbacks)
+            impl.pendingGuestCallbacks.emplace(cycle,
+                                               Impl::ScheduledGuestCallback{callback.function, callback.gp,
+                                                                             callback.argument});
+        impl.nextModuleId = in.nextModuleId;
+        impl.totalCycles = in.totalCycles;
+        impl.spu2Cycle = in.spu2Cycle;
+        impl.totalInstructions = in.totalInstructions;
+        impl.eeCycleCarry = in.eeCycleCarry;
+        impl.servicingDmaInterrupts = in.servicingDmaInterrupts;
+        impl.servicingGuestCallbacks = in.servicingGuestCallbacks;
+        impl.callDepth = in.callDepth;
+        impl.secrMcCommandHandler = Impl::GuestCallback{in.secrMcCommandHandler.function, in.secrMcCommandHandler.gp};
+        impl.secrMcDevIdHandler = Impl::GuestCallback{in.secrMcDevIdHandler.function, in.secrMcDevIdHandler.gp};
+        impl.checkKelfPathCallback = Impl::GuestCallback{in.checkKelfPathCallback.function,
+                                                         in.checkKelfPathCallback.gp};
+        // activeCpu is a derived working pointer (re-set by the next runCpu); spu2Output and
+        // lastError are output/diagnostic and intentionally left untouched.
+        impl.activeCpu = nullptr;
+    }
+
     ModuleLoadResult IopEmulator::loadModule(std::string_view path, const void *arguments, uint32_t argumentSize)
     {
         return m_impl->loadModule(path, arguments, argumentSize);

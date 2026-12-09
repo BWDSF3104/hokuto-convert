@@ -376,6 +376,95 @@ namespace ps2x::iop::detail
             return result;
         }
 
+        void captureState(IopCdvdSnapshot &out) const
+        {
+            out.callback.address = callback.address;
+            out.callback.gp = callback.gp;
+            out.hasCompletion = completionCallback.has_value();
+            if (out.hasCompletion)
+            {
+                out.completion.address = completionCallback->address;
+                out.completion.gp = completionCallback->gp;
+                out.completion.reason = completionCallback->reason;
+            }
+            out.initialized = initialized;
+            out.mediaMode = mediaMode;
+            out.currentLsn = currentLsn;
+            out.lastError = lastError;
+            out.streamFlag = streamFlag;
+            out.lastReadTimeout = lastReadTimeout;
+            out.interruptEventFlagId = interruptEventFlagId;
+            out.imageHandle = imageHandle;
+            out.virtualIsoBuilt = virtualIsoBuilt;
+            out.virtualIsoValid = virtualIsoValid;
+            out.volumeSectors = volumeSectors;
+            out.nodes.clear();
+            out.nodes.reserve(nodes.size());
+            for (const IsoNode &node : nodes)
+            {
+                IopIsoNodeSnapshot sn;
+                sn.hostPath = node.hostPath.string();
+                sn.identifier = node.identifier;
+                sn.parent = node.parent;
+                sn.directory = node.directory;
+                sn.lsn = node.lsn;
+                sn.size = node.size;
+                sn.sectors = node.sectors;
+                sn.handle = node.handle;
+                sn.children = node.children;
+                out.nodes.push_back(std::move(sn));
+            }
+            out.metadataSectors.clear();
+            out.metadataSectors.reserve(metadataSectors.size());
+            for (const auto &[lsn, sector] : metadataSectors)
+                out.metadataSectors.emplace_back(lsn, sector);
+            std::sort(out.metadataSectors.begin(), out.metadataSectors.end(),
+                      [](const auto &a, const auto &b) { return a.first < b.first; });
+        }
+
+        void restoreState(const IopCdvdSnapshot &in)
+        {
+            callback.address = in.callback.address;
+            callback.gp = in.callback.gp;
+            if (in.hasCompletion)
+                completionCallback = CompletionCallback{in.completion.address, in.completion.gp, in.completion.reason};
+            else
+                completionCallback.reset();
+            initialized = in.initialized;
+            mediaMode = in.mediaMode;
+            currentLsn = in.currentLsn;
+            lastError = in.lastError;
+            streamFlag = in.streamFlag;
+            lastReadTimeout = in.lastReadTimeout;
+            interruptEventFlagId = in.interruptEventFlagId;
+            imageHandle = in.imageHandle;
+            virtualIsoBuilt = in.virtualIsoBuilt;
+            virtualIsoValid = in.virtualIsoValid;
+            volumeSectors = in.volumeSectors;
+            nodes.clear();
+            nodes.reserve(in.nodes.size());
+            for (const IopIsoNodeSnapshot &sn : in.nodes)
+            {
+                IsoNode node;
+                node.hostPath = std::filesystem::path(sn.hostPath);
+                node.identifier = sn.identifier;
+                node.parent = sn.parent;
+                node.directory = sn.directory;
+                node.lsn = sn.lsn;
+                node.size = sn.size;
+                node.sectors = sn.sectors;
+                node.handle = sn.handle;
+                node.children = sn.children;
+                nodes.push_back(std::move(node));
+            }
+            metadataSectors.clear();
+            for (const auto &[lsn, sector] : in.metadataSectors)
+                metadataSectors[lsn] = sector;
+            // Host file handles (imageHandle and node handles) live in the persistent host-adapter
+            // handle table and stay valid across save/restore within a run; they are not reopened.
+            // Old handles open past the restore point are intentionally left to the host table.
+        }
+
     private:
         // sceCdCLOCK: status, then BCD second, minute, hour, a pad byte, day, month and two-digit year. Memory
         // card drivers stamp saved files with it, so an unanswered call leaves garbage dates on the card.
@@ -794,5 +883,15 @@ namespace ps2x::iop::detail
     std::optional<IopCdvd::CompletionCallback> IopCdvd::takeCompletionCallback() noexcept
     {
         return m_impl->takeCompletionCallback();
+    }
+
+    void IopCdvd::captureState(IopCdvdSnapshot &out) const
+    {
+        m_impl->captureState(out);
+    }
+
+    void IopCdvd::restoreState(const IopCdvdSnapshot &in)
+    {
+        m_impl->restoreState(in);
     }
 }

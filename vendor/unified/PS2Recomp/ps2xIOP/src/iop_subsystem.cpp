@@ -114,6 +114,21 @@ namespace ps2x::iop
         m_impl->rebuildRoutes();
     }
 
+    void IopSubsystem::captureState(IopStateSnapshot &out) const
+    {
+        m_impl->emulator.captureState(out.emulator);
+        m_impl->moduleManager.captureState(out.moduleManager);
+    }
+
+    void IopSubsystem::restoreState(const IopStateSnapshot &in)
+    {
+        m_impl->emulator.restoreState(in.emulator);
+        m_impl->moduleManager.restoreState(in.moduleManager);
+        // routes maps sid -> service and is derived from moduleManager.isLoaded(aliases);
+        // rebuild it against the restored module set. Core services are stateless.
+        m_impl->rebuildRoutes();
+    }
+
     ModuleLoadResult IopSubsystem::loadModule(std::string_view path, const void *arguments, uint32_t argumentSize)
     {
         const ParsedPs2Path parsed = parsePs2Path(path);

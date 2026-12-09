@@ -2,6 +2,7 @@
 
 #include "iop_sio2.h"
 #include "iop_spu2.h"
+#include "ps2x/iop/iop_state.h"
 
 #include <deque>
 #include <string>
@@ -144,6 +145,10 @@ namespace ps2x::iop::detail
         // Wires the host-side pad input source to the SIO2 DualShock 2 (port 0).
         void setHost(IopHost *host) noexcept { m_sio2.setHost(host); }
         [[nodiscard]] std::span<const uint8_t> ram() const noexcept { return m_ram; }
+        // State snapshot for save/restore. m_ram/m_owned/m_scratch are restored in place (fixed
+        // size) so IopSpu2::m_iopRam's alias stays valid; m_hwWriterPc is diagnostic and skipped.
+        void captureState(IopMemorySnapshot &out) const;
+        void restoreState(const IopMemorySnapshot &in);
         // PC of the IOP instruction currently executing; stamped onto sio2 command diagnostics to attribute the poller module.
         void setHwWriterPc(uint32_t pc) noexcept { m_hwWriterPc = pc; }
         [[nodiscard]] uint32_t hwWriterPc() const noexcept { return m_hwWriterPc; }

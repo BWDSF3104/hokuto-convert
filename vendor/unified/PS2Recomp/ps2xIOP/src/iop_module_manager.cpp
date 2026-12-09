@@ -83,6 +83,44 @@ namespace ps2x::iop::detail
             m_builtinKeys.emplace(module);
     }
 
+    void IopModuleManager::captureState(IopModuleManagerSnapshot &out) const
+    {
+        out.records.clear();
+        out.records.reserve(m_records.size());
+        for (const auto &[id, record] : m_records)
+            out.records.emplace_back(id, IopModuleManagerRecordSnapshot{record.key, record.references, record.physical});
+        std::sort(out.records.begin(), out.records.end(),
+                  [](const auto &a, const auto &b) { return a.first < b.first; });
+        out.hleIdsByKey.clear();
+        out.hleIdsByKey.reserve(m_hleIdsByKey.size());
+        for (const auto &[key, id] : m_hleIdsByKey)
+            out.hleIdsByKey.emplace_back(key, id);
+        std::sort(out.hleIdsByKey.begin(), out.hleIdsByKey.end(),
+                  [](const auto &a, const auto &b) { return a.first < b.first; });
+        out.loadedKeyReferences.clear();
+        out.loadedKeyReferences.reserve(m_loadedKeyReferences.size());
+        for (const auto &[key, count] : m_loadedKeyReferences)
+            out.loadedKeyReferences.emplace_back(key, count);
+        std::sort(out.loadedKeyReferences.begin(), out.loadedKeyReferences.end(),
+                  [](const auto &a, const auto &b) { return a.first < b.first; });
+        out.nextHleId = m_nextHleId;
+    }
+
+    void IopModuleManager::restoreState(const IopModuleManagerSnapshot &in)
+    {
+        m_records.clear();
+        for (const auto &[id, record] : in.records)
+            m_records.emplace(id, Record{record.key, record.references, record.physical});
+        m_hleIdsByKey.clear();
+        for (const auto &[key, id] : in.hleIdsByKey)
+            m_hleIdsByKey.emplace(key, id);
+        m_loadedKeyReferences.clear();
+        for (const auto &[key, count] : in.loadedKeyReferences)
+            m_loadedKeyReferences.emplace(key, count);
+        m_nextHleId = in.nextHleId;
+        // m_builtinKeys / m_serviceKeys are set at construction (invariant) and not snapshotted.
+    }
+
     void IopModuleManager::reset()
     {
         m_records.clear();

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "iop_cpu.h"
+#include "ps2x/iop/iop_state.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -87,6 +88,9 @@ namespace ps2x::iop::detail
         // ready so the regular import reports the error).
         [[nodiscard]] bool eventFlagReady(int id, uint32_t bits, uint32_t mode) const;
         [[nodiscard]] bool semaphoreReady(int id) const;
+
+        void captureState(IopKernelSnapshot &out) const;
+        void restoreState(const IopKernelSnapshot &in);
 
     private:
         struct Semaphore

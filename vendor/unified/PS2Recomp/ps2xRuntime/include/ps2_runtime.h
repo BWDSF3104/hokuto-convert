@@ -23,6 +23,7 @@
 #include <memory>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
 #include "ps2_log.h"
 #include "runtime/ps2_address.h"
@@ -35,6 +36,7 @@
 #include "runtime/ps2_rom_device.h"
 #include "runtime/ps2_vfs.h"
 #include "runtime/ps2_subsystem_state.h"
+#include "ps2x/iop/iop_state.h"
 #include "ps2x/iop/iop_types.h"
 
 namespace ps2x::iop
@@ -509,6 +511,11 @@ struct EeSchedulerStateSnapshot
     std::vector<std::vector<int>> readyQueues; // size EeScheduler::kPriorityCount
     std::vector<EeDeadlineStateSnapshot> deadlines;
     std::vector<EeInvocationStateSnapshot> pendingInvocations;
+    // P2-b: invocation stack top cache ((threadId<<32|depth) key -> reserved SP).
+    // A mid-run re-run must reuse the same invocation stack SPs as the continuous
+    // run; stale or missing entries make callbacks run at different stack pointers
+    // and diverge guest RAM writes (see the EeScheduler::reset() note).
+    std::vector<std::pair<uint64_t, uint32_t>> invocationStackTops;
 };
 
 // POD copies of PS2Memory / PS2Runtime private bookkeeping types (kept serializable
@@ -561,7 +568,11 @@ struct GameState
     // Guest memory (byte copies).
     std::vector<uint8_t> rdram;      // PS2_RAM_SIZE
     std::vector<uint8_t> scratchpad; // PS2_SCRATCHPAD_SIZE
-    std::vector<uint8_t> iopRam;     // IOP RAM
+    std::vector<uint8_t> iopRam;     // IOP RAM (legacy PS2Memory::iop_ram mirror — a dead buffer, never written by emulation; see iopState)
+    // P2-b stage 3: full IOP emulator state. This is the real IOP rewind target
+    // (IopMemory::m_ram + kernel/CDVD/RPC/SPU2/SIO2/timers/imports/modules + cycle scalars);
+    // the iopRam mirror above is always zero, so iopState carries the actual IOP RAM.
+    ps2x::iop::IopStateSnapshot iopState{};
     std::vector<uint8_t> gsVram;     // PS2_GS_VRAM_SIZE
     // Hardware registers.
     GSRegisters gs{};
@@ -609,6 +620,11 @@ struct GameState
     ps2_subsystem_state::RpcHostSnapshot rpc{};
     ps2_subsystem_state::SifHostSnapshot sif{};
     ps2_subsystem_state::AudioStubSnapshot audio{};
+    // P2-b stage 2 (§13.3 VU row): VU0/VU1 interpreter execution state (registers
+    // + pipelines + xgkick buffer); the decoded-instruction cache is excluded and
+    // invalidated on restore (rebuilds from the saved VU code memory).
+    VU1Interpreter::StateSnapshot vu0Interpreter{};
+    VU1Interpreter::StateSnapshot vu1Interpreter{};
     // §14.1-A delta rdram encoding (saveStateDelta output; save OUTPUT, not
     // runtime state — deliberately excluded from PS2_GAME_STATE_FIELDS).
     bool rdramDeltaEncoded = false;
@@ -634,7 +650,7 @@ struct GameState
 // names above against this list. rdram is hashed through the ram=/ram_N fields;
 // the delta-encoding fields are save OUTPUT and deliberately excluded.
 #define PS2_GAME_STATE_FIELDS(X)                  \
-    X(rdram) X(scratchpad) X(iopRam) X(gsVram)   \
+    X(rdram) X(scratchpad) X(iopRam) X(iopState) X(gsVram) \
     X(gs) X(vif0) X(vif1) X(dma)                 \
     X(eeTimers) X(tlb) X(ioRegisters)            \
     X(vu0Code) X(vu0Data) X(vu1Code) X(vu1Data)  \
@@ -646,6 +662,7 @@ struct GameState
     X(asyncCallbackStackTop)                     \
     X(guestHeapBlocks) X(scheduler)              \
     X(rpc) X(sif) X(audio)                       \
+    X(vu0Interpreter) X(vu1Interpreter)          \
     X(pendingGifTransfers)                       \
     X(pendingVif0Transfers)                      \
     X(pendingVif1Transfers)                      \

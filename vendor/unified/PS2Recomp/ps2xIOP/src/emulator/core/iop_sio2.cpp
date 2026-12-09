@@ -140,6 +140,32 @@ namespace ps2x::iop::detail
         m_file.flush();
     }
 
+    void IopMemoryCard::captureState(IopMemoryCardSnapshot &out) const
+    {
+        out.path = m_path;
+        out.attachedPath = m_attachedPath;
+        out.openFailed = m_openFailed;
+        out.image = m_image;
+        out.transferAddress = m_transferAddress;
+        out.terminator = terminator;
+    }
+
+    void IopMemoryCard::restoreState(const IopMemoryCardSnapshot &in)
+    {
+        close();
+        m_attachedPath = in.attachedPath;
+        m_openFailed = in.openFailed;
+        m_path = in.path;
+        m_image = in.image;
+        m_transferAddress = in.transferAddress;
+        terminator = in.terminator;
+        // m_file is a host resource and is not snapshotted. Reopen the backing file for later
+        // flush() writes without re-reading the image (the snapshot is authoritative). If the file
+        // cannot be reopened, flush() stays a no-op and the restored RAM image remains correct.
+        if (!m_image.empty() && !m_path.empty())
+            m_file.open(m_path, std::ios::binary | std::ios::in | std::ios::out);
+    }
+
     void IopSio2::reset()
     {
         m_send3.fill(0u);
@@ -157,6 +183,59 @@ namespace ps2x::iop::detail
         m_port = 0;
         m_pad.reset();
         softReset();
+    }
+
+    void IopSio2::captureState(IopSio2Snapshot &out) const
+    {
+        out.send3 = m_send3;
+        out.send1 = m_send1;
+        out.send2 = m_send2;
+        out.ctrl = m_ctrl;
+        out.recv1 = m_recv1;
+        out.recv2 = m_recv2;
+        out.recv3 = m_recv3;
+        out.unknown278 = m_unknown278;
+        out.unknown27c = m_unknown27c;
+        out.istat = m_istat;
+        out.interruptPending = m_interruptPending;
+        out.fifoIn.assign(m_fifoIn.begin(), m_fifoIn.end());
+        out.fifoOut.assign(m_fifoOut.begin(), m_fifoOut.end());
+        out.queuePosition = m_queuePosition;
+        out.commandLength = m_commandLength;
+        out.dmaBlockSize = m_dmaBlockSize;
+        out.port = m_port;
+        out.queueRead = m_queueRead;
+        out.queueComplete = m_queueComplete;
+        for (size_t i = 0; i < m_cards.size(); ++i)
+            m_cards[i].captureState(out.cards[i]);
+        m_pad.captureState(out.pad);
+    }
+
+    void IopSio2::restoreState(const IopSio2Snapshot &in)
+    {
+        m_send3 = in.send3;
+        m_send1 = in.send1;
+        m_send2 = in.send2;
+        m_ctrl = in.ctrl;
+        m_recv1 = in.recv1;
+        m_recv2 = in.recv2;
+        m_recv3 = in.recv3;
+        m_unknown278 = in.unknown278;
+        m_unknown27c = in.unknown27c;
+        m_istat = in.istat;
+        m_interruptPending = in.interruptPending;
+        m_fifoIn.assign(in.fifoIn.begin(), in.fifoIn.end());
+        m_fifoOut.assign(in.fifoOut.begin(), in.fifoOut.end());
+        m_queuePosition = in.queuePosition;
+        m_commandLength = in.commandLength;
+        m_dmaBlockSize = in.dmaBlockSize;
+        m_port = in.port;
+        m_queueRead = in.queueRead;
+        m_queueComplete = in.queueComplete;
+        for (size_t i = 0; i < m_cards.size(); ++i)
+            m_cards[i].restoreState(in.cards[i]);
+        m_pad.restoreState(in.pad);
+        // m_callerPc is diagnostic and re-stamped per command; left untouched.
     }
 
     void IopSio2::softReset()
@@ -450,6 +529,23 @@ namespace ps2x::iop::detail
         m_config = false;
         m_pressure = false;
         m_vibrationMap = {0x00, 0x01, 0xFF, 0xFF, 0xFF, 0xFF};
+    }
+
+    void IopDualShock2::captureState(IopDualShock2Snapshot &out) const
+    {
+        out.analog = m_analog;
+        out.config = m_config;
+        out.pressure = m_pressure;
+        out.vibrationMap = m_vibrationMap;
+    }
+
+    void IopDualShock2::restoreState(const IopDualShock2Snapshot &in)
+    {
+        m_analog = in.analog;
+        m_config = in.config;
+        m_pressure = in.pressure;
+        m_vibrationMap = in.vibrationMap;
+        // m_host wiring is preserved (set once at init, not part of the snapshot).
     }
 
     uint8_t IopDualShock2::modeId() const noexcept

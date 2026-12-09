@@ -113,6 +113,122 @@ namespace ps2x::iop::detail
         m_events = 0u;
     }
 
+    void IopSpu2::captureState(IopSpu2Snapshot &out) const
+    {
+        for (size_t c = 0; c < m_cores.size(); ++c)
+        {
+            const Core &src = m_cores[c];
+            IopSpu2CoreSnapshot &dst = out.cores[c];
+            for (size_t v = 0; v < src.voices.size(); ++v)
+            {
+                const Voice &sv = src.voices[v];
+                IopSpu2VoiceSnapshot &dv = dst.voices[v];
+                dv.volumeLeftReg = sv.volumeLeftReg;
+                dv.volumeRightReg = sv.volumeRightReg;
+                dv.volumeLeft = sv.volumeLeft;
+                dv.volumeRight = sv.volumeRight;
+                dv.pitch = sv.pitch;
+                dv.adsr1 = sv.adsr1;
+                dv.adsr2 = sv.adsr2;
+                dv.envelope = sv.envelope;
+                dv.envelopeCounter = sv.envelopeCounter;
+                dv.phase = static_cast<uint8_t>(sv.phase);
+                dv.startAddress = sv.startAddress;
+                dv.loopAddress = sv.loopAddress;
+                dv.nextAddress = sv.nextAddress;
+                dv.blockAddress = sv.blockAddress;
+                dv.customLoop = sv.customLoop;
+                dv.fresh = sv.fresh;
+                dv.blockFlags = sv.blockFlags;
+                dv.pitchCounter = sv.pitchCounter;
+                dv.sampleIndex = sv.sampleIndex;
+                dv.samples = sv.samples;
+                dv.history.prev1 = sv.history.prev1;
+                dv.history.prev2 = sv.history.prev2;
+                dv.previous = sv.previous;
+                dv.current = sv.current;
+            }
+            dst.regs = src.regs;
+            dst.irqAddress = src.irqAddress;
+            dst.transferAddress = src.transferAddress;
+            dst.endFlags = src.endFlags;
+            dst.attr = src.attr;
+            dst.admas = src.admas;
+            dst.statx = src.statx;
+            dst.adma.active = src.adma.active;
+            dst.adma.address = src.adma.address;
+            dst.adma.remaining = src.adma.remaining;
+            dst.inputLeft = src.inputLeft;
+            dst.inputRight = src.inputRight;
+            dst.admaHalf = src.admaHalf;
+        }
+        out.globals = m_globals;
+        out.irqInfo = m_irqInfo;
+        out.admaFrame = m_admaFrame;
+        out.events = m_events;
+        out.ram = m_ram;
+    }
+
+    void IopSpu2::restoreState(const IopSpu2Snapshot &in)
+    {
+        for (size_t c = 0; c < m_cores.size(); ++c)
+        {
+            Core &dst = m_cores[c];
+            const IopSpu2CoreSnapshot &src = in.cores[c];
+            for (size_t v = 0; v < dst.voices.size(); ++v)
+            {
+                Voice &dv = dst.voices[v];
+                const IopSpu2VoiceSnapshot &sv = src.voices[v];
+                dv.volumeLeftReg = sv.volumeLeftReg;
+                dv.volumeRightReg = sv.volumeRightReg;
+                dv.volumeLeft = sv.volumeLeft;
+                dv.volumeRight = sv.volumeRight;
+                dv.pitch = sv.pitch;
+                dv.adsr1 = sv.adsr1;
+                dv.adsr2 = sv.adsr2;
+                dv.envelope = sv.envelope;
+                dv.envelopeCounter = sv.envelopeCounter;
+                dv.phase = static_cast<Phase>(sv.phase);
+                dv.startAddress = sv.startAddress;
+                dv.loopAddress = sv.loopAddress;
+                dv.nextAddress = sv.nextAddress;
+                dv.blockAddress = sv.blockAddress;
+                dv.customLoop = sv.customLoop;
+                dv.fresh = sv.fresh;
+                dv.blockFlags = sv.blockFlags;
+                dv.pitchCounter = sv.pitchCounter;
+                dv.sampleIndex = sv.sampleIndex;
+                dv.samples = sv.samples;
+                dv.history.prev1 = sv.history.prev1;
+                dv.history.prev2 = sv.history.prev2;
+                dv.previous = sv.previous;
+                dv.current = sv.current;
+            }
+            dst.regs = src.regs;
+            dst.irqAddress = src.irqAddress;
+            dst.transferAddress = src.transferAddress;
+            dst.endFlags = src.endFlags;
+            dst.attr = src.attr;
+            dst.admas = src.admas;
+            dst.statx = src.statx;
+            dst.adma.active = src.adma.active;
+            dst.adma.address = src.adma.address;
+            dst.adma.remaining = src.adma.remaining;
+            dst.inputLeft = src.inputLeft;
+            dst.inputRight = src.inputRight;
+            dst.admaHalf = src.admaHalf;
+        }
+        m_globals = in.globals;
+        m_irqInfo = in.irqInfo;
+        m_admaFrame = in.admaFrame;
+        m_events = in.events;
+        if (in.ram.size() == m_ram.size())
+            std::copy(in.ram.begin(), in.ram.end(), m_ram.begin());
+        else
+            m_ram = in.ram;
+        // m_iopRam (span aliasing IopMemory::m_ram) is unchanged; IopMemory restores m_ram in place.
+    }
+
     uint32_t IopSpu2::takeEvents() noexcept
     {
         const uint32_t events = m_events;

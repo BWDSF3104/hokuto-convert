@@ -13,6 +13,21 @@ namespace ps2x::iop::detail
     {
     }
 
+    void IopIoman::captureState(IopIomanSnapshot &out) const
+    {
+        out.devices.clear();
+        out.devices.reserve(m_devices.size());
+        for (const Device &device : m_devices)
+            out.devices.push_back(IopDeviceSnapshot{device.address, device.gp, device.name});
+    }
+
+    void IopIoman::restoreState(const IopIomanSnapshot &in)
+    {
+        m_devices.clear();
+        for (const IopDeviceSnapshot &device : in.devices)
+            m_devices.push_back(Device{device.address, device.gp, device.name});
+    }
+
     void IopIoman::reset()
     {
         m_devices.clear();

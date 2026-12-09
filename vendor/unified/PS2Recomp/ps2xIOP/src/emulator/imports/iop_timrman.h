@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ps2x/iop/iop_state.h"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -17,6 +19,9 @@ namespace ps2x::iop::detail
         [[nodiscard]] bool dispatchImport(uint16_t ordinal, IopCpuState &cpu, uint64_t currentCycle);
         void serviceDue(uint64_t currentCycle, IopGuestExecutor &executor);
         [[nodiscard]] uint64_t nextEventCycle(uint64_t fallback) const noexcept;
+
+        void captureState(IopTimrmanSnapshot &out) const;
+        void restoreState(const IopTimrmanSnapshot &in);
 
     private:
         struct Callback

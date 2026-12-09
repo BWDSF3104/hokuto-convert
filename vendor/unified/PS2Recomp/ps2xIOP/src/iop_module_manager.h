@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ps2x/iop/iop_types.h"
+#include "ps2x/iop/iop_state.h"
 
 #include <cstdint>
 #include <span>
@@ -27,6 +28,9 @@ namespace ps2x::iop::detail
 
         [[nodiscard]] bool isLoaded(std::span<const std::string_view> aliases) const;
         [[nodiscard]] bool recognizes(std::string_view path) const;
+
+        void captureState(IopModuleManagerSnapshot &out) const;
+        void restoreState(const IopModuleManagerSnapshot &in);
 
     private:
         struct Record

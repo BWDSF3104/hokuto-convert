@@ -551,10 +551,12 @@ void EeScheduler::saveState(EeSchedulerStateSnapshot &out) const
     out.threads.reserve(m_threads.size());
     for (const auto &[id, item] : m_threads)
     {
-        if (id < 0)
-        {
-            continue;
-        }
+        // P2-b: capture invocation dispatcher threads (id < 0) as well. A mid-run
+        // restore must reuse the same invocation-thread ids — and therefore the same
+        // cached invocation-stack SPs (keyed by threadId<<32|depth) — as the
+        // continuous run. Skipping them made loadState drop the pool, so the re-run
+        // minted a fresh id (e.g. -2) and reserved an extra stack, leaving the
+        // original thread's stack stale and diverging the callback-stack region (D3).
         EeThreadStateSnapshot ts{};
         ts.id = id;
         ts.context = item.context;
@@ -741,6 +743,17 @@ void EeScheduler::saveState(EeSchedulerStateSnapshot &out) const
             out.pendingInvocations.push_back(std::move(is));
         }
     }
+
+    // P2-b: invocation stack top cache — captured so a mid-run restore reuses the
+    // same invocation stack SPs as the continuous run (sorted by key: map order is
+    // nondeterministic).
+    out.invocationStackTops.clear();
+    out.invocationStackTops.reserve(m_invocationStackTops.size());
+    for (const auto &[key, top] : m_invocationStackTops)
+    {
+        out.invocationStackTops.emplace_back(key, top);
+    }
+    std::sort(out.invocationStackTops.begin(), out.invocationStackTops.end());
 }
 
 void EeScheduler::loadState(const EeSchedulerStateSnapshot &in)
@@ -936,6 +949,16 @@ void EeScheduler::loadState(const EeSchedulerStateSnapshot &in)
             invocation.context = is.context;
             m_pendingInvocations.push_back(std::move(invocation));
         }
+    }
+
+    // P2-b: invocation stack top cache restore — pairs the guest-heap callback
+    // stack state restored in GameState (asyncCallbackStackFloor/Top + blocks),
+    // so the re-run reserves/reuses the same invocation stack SPs.
+    m_invocationStackTops.clear();
+    m_invocationStackTops.reserve(in.invocationStackTops.size());
+    for (const auto &[key, top] : in.invocationStackTops)
+    {
+        m_invocationStackTops.emplace(key, top);
     }
 }
 

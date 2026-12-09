@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ps2x/iop/iop_state.h"
+
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -17,6 +19,9 @@ namespace ps2x::iop::detail
 
         void reset();
         [[nodiscard]] bool dispatchImport(uint16_t ordinal, IopCpuState &cpu, IopGuestExecutor &executor);
+
+        void captureState(IopIomanSnapshot &out) const;
+        void restoreState(const IopIomanSnapshot &in);
 
     private:
         struct Device

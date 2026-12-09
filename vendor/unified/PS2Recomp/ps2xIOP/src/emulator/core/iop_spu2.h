@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ps2x/iop/iop_state.h"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -61,6 +63,11 @@ namespace ps2x::iop::detail
         [[nodiscard]] uint32_t takeEvents() noexcept;
 
         [[nodiscard]] std::span<uint16_t> ram() noexcept { return m_ram; }
+
+        // State snapshot for save/restore. m_iopRam (span aliasing IopMemory::m_ram) is not
+        // captured; IopMemory restores m_ram in place so the alias stays valid.
+        void captureState(IopSpu2Snapshot &out) const;
+        void restoreState(const IopSpu2Snapshot &in);
 
     private:
         enum class Phase : uint8_t

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ps2x/iop/iop_host.h"
+#include "ps2x/iop/iop_state.h"
 
 #include <array>
 #include <cstddef>
@@ -37,6 +38,11 @@ namespace ps2x::iop::detail
         void write(const uint8_t *source, size_t size);
         void eraseBlock();
 
+        // State snapshot for save/restore. The host fstream (m_file) is not part of the
+        // snapshot; restoreState reopens it via ensureOpen() when an image is present.
+        void captureState(IopMemoryCardSnapshot &out) const;
+        void restoreState(const IopMemoryCardSnapshot &in);
+
         uint8_t terminator = 0x55;
 
     private:
@@ -63,6 +69,9 @@ namespace ps2x::iop::detail
         void transfer(const std::deque<uint8_t> &command, std::deque<uint8_t> &reply, uint32_t callerPc, uint32_t port);
         // Wires the host-side pad input source. Without it the pad reports "no input".
         void setHost(IopHost *host) noexcept { m_host = host; }
+
+        void captureState(IopDualShock2Snapshot &out) const;
+        void restoreState(const IopDualShock2Snapshot &in);
 
     private:
         [[nodiscard]] uint8_t modeId() const noexcept;
@@ -103,6 +112,9 @@ namespace ps2x::iop::detail
         void dmaOut(uint8_t *data, size_t size);
 
         [[nodiscard]] bool takeInterrupt() noexcept;
+
+        void captureState(IopSio2Snapshot &out) const;
+        void restoreState(const IopSio2Snapshot &in);
 
     private:
         void softReset();

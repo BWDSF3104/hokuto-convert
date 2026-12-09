@@ -40,6 +40,28 @@ namespace ps2x::iop::detail
     {
     }
 
+    void IopImportRegistry::captureState(IopImportsSnapshot &out) const
+    {
+        out.libraries.clear();
+        out.libraries.reserve(m_libraries.size());
+        for (const auto &[address, library] : m_libraries)
+            out.libraries.emplace_back(address,
+                                       IopExportLibrarySnapshot{library.tableAddress, library.version,
+                                                                library.name, library.functions});
+        // m_libraries is a std::map, so out.libraries is already sorted by tableAddress.
+    }
+
+    void IopImportRegistry::restoreState(const IopImportsSnapshot &in)
+    {
+        m_libraries.clear();
+        for (const auto &[address, library] : in.libraries)
+            m_libraries.emplace(address,
+                                ExportLibrary{library.tableAddress, library.version, library.name, library.functions});
+        // Decoded stubs are a pure cache of import-table scans; drop them so they rebuild
+        // against the restored libraries.
+        forgetDecodedStubs();
+    }
+
     void IopImportRegistry::reset()
     {
         m_libraries.clear();

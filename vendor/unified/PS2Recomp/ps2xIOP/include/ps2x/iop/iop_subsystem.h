@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ps2x/iop/iop_host.h"
+#include "ps2x/iop/iop_state.h"
 #include "ps2x/iop/iop_types.h"
 
 #include <memory>
@@ -44,6 +45,9 @@ namespace ps2x::iop
         [[nodiscard]] bool isMemoryRange(uint32_t address, size_t size) const;
 
         [[nodiscard]] DebugSnapshot debugSnapshot() const;
+
+        void captureState(IopStateSnapshot &out) const;
+        void restoreState(const IopStateSnapshot &in);
 
     private:
         class Impl;

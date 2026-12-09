@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ps2x/iop/iop_types.h"
+#include "ps2x/iop/iop_state.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -56,6 +57,9 @@ namespace ps2x::iop::detail
         // Priority of the thread that registered the server, or -1 if it was registered outside a thread.
         [[nodiscard]] int serverPriority(uint32_t sid) const noexcept;
         [[nodiscard]] size_t serverCount() const noexcept { return m_servers.size(); }
+
+        void captureState(IopRpcSnapshot &out) const;
+        void restoreState(const IopRpcSnapshot &in);
 
     private:
         struct RpcServer

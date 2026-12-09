@@ -23,6 +23,111 @@ namespace ps2x::iop::detail
     {
     }
 
+    void IopKernel::captureState(IopKernelSnapshot &out) const
+    {
+        out.threads.clear();
+        out.threads.reserve(m_threads.size());
+        for (const auto &[id, thread] : m_threads)
+        {
+            IopThreadSnapshot ts;
+            ts.id = thread.id;
+            ts.state = static_cast<uint8_t>(thread.state);
+            ts.cpu.gpr = thread.cpu.gpr;
+            ts.cpu.hi = thread.cpu.hi;
+            ts.cpu.lo = thread.cpu.lo;
+            ts.cpu.pc = thread.cpu.pc;
+            ts.cpu.cop0 = thread.cpu.cop0;
+            ts.cpu.pendingLoadReg = thread.cpu.pendingLoadReg;
+            ts.cpu.pendingLoadValue = thread.cpu.pendingLoadValue;
+            ts.cpu.pendingLoad = thread.cpu.pendingLoad;
+            ts.cpu.branchPending = thread.cpu.branchPending;
+            ts.cpu.branchTarget = thread.cpu.branchTarget;
+            ts.cpu.stopped = thread.cpu.stopped;
+            ts.cpu.yielded = thread.cpu.yielded;
+            ts.cpu.exception = thread.cpu.exception;
+            ts.entry = thread.entry;
+            ts.stackBase = thread.stackBase;
+            ts.stackSize = thread.stackSize;
+            ts.priority = thread.priority;
+            ts.initialPriority = thread.initialPriority;
+            ts.option = thread.option;
+            ts.attr = thread.attr;
+            ts.wakeCycle = thread.wakeCycle;
+            ts.waitId = thread.waitId;
+            ts.waitBits = thread.waitBits;
+            ts.waitMode = thread.waitMode;
+            ts.waitResultAddress = thread.waitResultAddress;
+            ts.wakeupCount = thread.wakeupCount;
+            ts.sliceEnded = thread.sliceEnded;
+            ts.sliceEndedWithInterruptsOff = thread.sliceEndedWithInterruptsOff;
+            out.threads.push_back(std::move(ts));
+        }
+        out.maybeDeadThreads = m_maybeDeadThreads;
+        out.semaphores.clear();
+        out.semaphores.reserve(m_semaphores.size());
+        for (const auto &[id, sema] : m_semaphores)
+            out.semaphores.push_back(IopSemaphoreSnapshot{id, sema.attr, sema.option, sema.current, sema.maximum});
+        out.eventFlags.clear();
+        out.eventFlags.reserve(m_eventFlags.size());
+        for (const auto &[id, evflag] : m_eventFlags)
+            out.eventFlags.push_back(IopEventFlagSnapshot{id, evflag.bits, evflag.attr, evflag.option});
+        out.nextThreadId = m_nextThreadId;
+        out.nextSemaphoreId = m_nextSemaphoreId;
+        out.nextEventFlagId = m_nextEventFlagId;
+    }
+
+    void IopKernel::restoreState(const IopKernelSnapshot &in)
+    {
+        m_threads.clear();
+        for (const IopThreadSnapshot &ts : in.threads)
+        {
+            IopThread thread;
+            thread.id = ts.id;
+            thread.state = static_cast<IopThreadState>(ts.state);
+            thread.cpu.gpr = ts.cpu.gpr;
+            thread.cpu.hi = ts.cpu.hi;
+            thread.cpu.lo = ts.cpu.lo;
+            thread.cpu.pc = ts.cpu.pc;
+            thread.cpu.cop0 = ts.cpu.cop0;
+            thread.cpu.pendingLoadReg = ts.cpu.pendingLoadReg;
+            thread.cpu.pendingLoadValue = ts.cpu.pendingLoadValue;
+            thread.cpu.pendingLoad = ts.cpu.pendingLoad;
+            thread.cpu.branchPending = ts.cpu.branchPending;
+            thread.cpu.branchTarget = ts.cpu.branchTarget;
+            thread.cpu.stopped = ts.cpu.stopped;
+            thread.cpu.yielded = ts.cpu.yielded;
+            thread.cpu.exception = ts.cpu.exception;
+            thread.entry = ts.entry;
+            thread.stackBase = ts.stackBase;
+            thread.stackSize = ts.stackSize;
+            thread.priority = ts.priority;
+            thread.initialPriority = ts.initialPriority;
+            thread.option = ts.option;
+            thread.attr = ts.attr;
+            thread.wakeCycle = ts.wakeCycle;
+            thread.waitId = ts.waitId;
+            thread.waitBits = ts.waitBits;
+            thread.waitMode = ts.waitMode;
+            thread.waitResultAddress = ts.waitResultAddress;
+            thread.wakeupCount = ts.wakeupCount;
+            thread.sliceEnded = ts.sliceEnded;
+            thread.sliceEndedWithInterruptsOff = ts.sliceEndedWithInterruptsOff;
+            m_threads.emplace(thread.id, std::move(thread));
+        }
+        m_maybeDeadThreads = in.maybeDeadThreads;
+        m_semaphores.clear();
+        for (const IopSemaphoreSnapshot &s : in.semaphores)
+            m_semaphores.emplace(s.id, Semaphore{s.id, s.attr, s.option, s.current, s.maximum});
+        m_eventFlags.clear();
+        for (const IopEventFlagSnapshot &e : in.eventFlags)
+            m_eventFlags.emplace(e.id, EventFlag{e.id, e.bits, e.attr, e.option});
+        m_nextThreadId = in.nextThreadId;
+        m_nextSemaphoreId = in.nextSemaphoreId;
+        m_nextEventFlagId = in.nextEventFlagId;
+        // Derived working pointer; re-set by the next dispatch/runCpu.
+        m_currentThread = nullptr;
+    }
+
     void IopKernel::reset()
     {
         m_threads.clear();

@@ -61,6 +61,64 @@ namespace ps2x::iop::detail
         m_spu2.reset();
     }
 
+    void IopMemory::captureState(IopMemorySnapshot &out) const
+    {
+        out.ram = m_ram;
+        out.owned = m_owned;
+        out.scratch = m_scratch;
+        out.hardware.clear();
+        out.hardware.reserve(m_hardware.size());
+        for (const auto &[address, value] : m_hardware)
+            out.hardware.emplace_back(address, value);
+        std::sort(out.hardware.begin(), out.hardware.end());
+        out.allocations.clear();
+        out.allocations.reserve(m_allocations.size());
+        for (const Allocation &allocation : m_allocations)
+            out.allocations.push_back(IopAllocationSnapshot{allocation.address, allocation.size});
+        out.interruptStatus = m_interruptStatus;
+        out.interruptMask = m_interruptMask;
+        out.interruptControl = m_interruptControl;
+        out.dmaStarts.clear();
+        out.dmaStarts.reserve(m_dmaStarts.size());
+        for (const DmaStart &dmaStart : m_dmaStarts)
+            out.dmaStarts.push_back(IopDmaStartSnapshot{dmaStart.irq, dmaStart.delayCycles});
+        m_sio2.captureState(out.sio2);
+        m_spu2.captureState(out.spu2);
+    }
+
+    void IopMemory::restoreState(const IopMemorySnapshot &in)
+    {
+        // Fixed-size buffers are restored in place so IopSpu2::m_iopRam's alias stays valid.
+        if (in.ram.size() == m_ram.size())
+            std::copy(in.ram.begin(), in.ram.end(), m_ram.begin());
+        else
+            m_ram = in.ram;
+        if (in.owned.size() == m_owned.size())
+            std::copy(in.owned.begin(), in.owned.end(), m_owned.begin());
+        else
+            m_owned = in.owned;
+        if (in.scratch.size() == m_scratch.size())
+            std::copy(in.scratch.begin(), in.scratch.end(), m_scratch.begin());
+        else
+            m_scratch = in.scratch;
+        m_hardware.clear();
+        for (const auto &[address, value] : in.hardware)
+            m_hardware[address] = value;
+        m_allocations.clear();
+        m_allocations.reserve(in.allocations.size());
+        for (const IopAllocationSnapshot &allocation : in.allocations)
+            m_allocations.push_back(Allocation{allocation.address, allocation.size});
+        m_interruptStatus = in.interruptStatus;
+        m_interruptMask = in.interruptMask;
+        m_interruptControl = in.interruptControl;
+        m_dmaStarts.clear();
+        for (const IopDmaStartSnapshot &dmaStart : in.dmaStarts)
+            m_dmaStarts.push_back(DmaStart{dmaStart.irq, dmaStart.delayCycles});
+        m_sio2.restoreState(in.sio2);
+        m_spu2.restoreState(in.spu2);
+        // m_hwWriterPc is diagnostic and re-stamped per instruction; left untouched.
+    }
+
     uint32_t IopMemory::physicalAddress(uint32_t address) noexcept
     {
         return address & 0x1FFFFFFFu;
