@@ -21,9 +21,12 @@ ps2xRuntime/output
 # src/runner holds generated runner artifacts (register_functions / ps2_recompiled_functions /
 # generated/); ignore the contents, but track the hand-written GGPO session bridge
 # (ggpo_session.{h,cpp}, Phase 09) via exception so the canonical snapshot keeps it.
+# ggpo_wsa.{h,cpp} (Winsock bootstrap, online stage 3.1.3) joins the same exception.
 ps2xRuntime/src/runner/*
 !ps2xRuntime/src/runner/ggpo_session.h
 !ps2xRuntime/src/runner/ggpo_session.cpp
+!ps2xRuntime/src/runner/ggpo_wsa.h
+!ps2xRuntime/src/runner/ggpo_wsa.cpp
 android/app/.cxx/
 android/local.properties
 android/.gradle/ 

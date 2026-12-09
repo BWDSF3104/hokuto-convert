@@ -92,6 +92,22 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **シート モデル**: 両側で player_num 割当を一致 — A 側 = local seat 1 + remote seat 2、B 側 = local seat 2 + remote seat 1（queue 割当一致: queue 0 = seat 1 = A・queue 1 = seat 2 = B）。env `PS2X_GGPO_SEAT`（1/2・既定 1）。advanceOneFrame は `inputs[localSeat-1]`（自シート入力）へ拡張（現行は inputs[0] 固定・`ggpo_session.cpp:349`）。2 プレイヤー入力統合（2 ポート・ControllerMap）は実プレイ段（後続）— 第一步は testInput（0xFFFF released）で入力交換機構の検証。
 - **検証 = ローカル 2 プロセス（R1 相当）**: 同一マシン 2 runner（port 25500/25501・seat 1/2・peer=127.0.0.1:相手 port・PS2X_SCHED_DETERMINISTIC=1 + PS2X_GUEST_HEAP_GUARD=0）→ 接続確立（RUNNING）→ frame ループ完走 → desync 0 確認。R2（入力遅延 + ロールバック発生）は後段。両側とも同一 ELF + deterministic → boot 状態一致（GGPO は状態非照合のため一致が前提・§3.1.3 設計調査制約 1）。
 
+### 3.1.3 実装記録（2026-12-09・WSAStartup ハング診断含む）
+
+**実装（ggpo_session.h/cpp + main.cpp・scratch/vendor_unified）**:
+
+- `startSession(numPlayers, localPort, frameDelay, localSeat, peerIp, peerPort)` 拡張: local player を `player_num=localSeat` で追加、peerIp 指定時にもう一方の seat に AddPlayer REMOTE（ip/port・queue 割当一致: seat s ↔ queue s-1）。
+- `waitForPeerSync(timeoutMs)`: ggpo_idle ポーリングで GGPO_EVENTCODE_RUNNING を待ち（on_event trampoline が `notePeerSynchronized()` でフラグ化）、timeout で false 返却。
+- `advanceOneFrame`/`onAdvanceFrame`: `inputs[localSeat-1]`（自シート入力・rollback 再実行も自シート）。
+- main.cpp: `PS2X_GGPO_PEER`（IP:Port）/`PS2X_GGPO_SEAT`/`PS2X_GGPO_CONNECT_TIMEOUT_MS`（既定 30000）解析 + peer mode（numPlayers=2）+ 接続ゲート（RUNNING 待ち・失敗時 exit 1）。
+
+**ハング診断と修正（peer mode 初回検証・重要）**:
+
+- **症状**: 2 プロセス検証（job ggpo_p2p_local2_run・20:34 投入）と peer probe 単一プロセス（ggpo_peer_probe.ps1・fg 180s timeout + background 再実行）とも log が game_overrides（cerr・70B/2619B）で停止・UDP port 25500/25501 が netstat に現れない・CPU 低（1.5-9%・background thread 分のみ）・"[ggpo] session started" 出力なし → 恒久 hang。対照: **solo probe**（ggpo_solo_probe.ps1・peer なし・直接起動）は正常完走（"[ggpo] session started: players=1 … seat=1" → driver loop → rc=6 frame 0 停止 → timing summary → exit 0・KI-41 期待挙動）。**boot probe**（ggpo_peer_probe_boot.ps1・PS2X_BOOT_PROBE=after-loadelf）は loadELF 完了確認（[r012:probe] phase=after-loadelf・exit 0）→ hang は GGPO ブロック内と切り分け。
+- **根本原因**: **GGPO.dll は Winsock を使うが WSAStartup を呼ばない**（DllMain は srand のみ・`platform_windows.h:23` `Platform::AssertFailed = MessageBoxA(NULL, msg, "GGPO Assertion Failed", MB_OK|MB_ICONEXCLAMATION)` モーダル）。runner 側にも WSAStartup なし（grep 確認・CMakeLists:351 は ws2_32 リンクのみ）→ `socket()` 失敗（WSANOTINITIALISED）→ CreateSocket が INVALID_SOCKET 返却（bind 無し = netstat 空と一致）→ AddPlayer REMOTE の最初の sendto（SyncRequest・`Udp::SendTo` udp.cpp:71-76）が `ASSERT(FALSE)` → **MessageBoxA モーダルが headless/非対話実行でメインスレッドを恒久 block**。solo は送信前に rc=6（KI-41・_synchronizing で AddLocalInput 拒否）で終了するため ASSERT 経路を踏まず、この欠陥を mask していた。GGPO 内部ログ（log.cpp）は env `ggpo.log` 未設定で無効のため症状log にも残らない。
+- **修正**: Winsock ブートストラップを **ggpo_wsa.cpp/h として独立 TU に分離**（`src/runner/ggpo_wsa.h` + `ggpo_wsa.cpp`・`ggpoWsaEnsure()` = WSAStartup 2.2・idempotent・WSACleanup 不做: GGPO mode は _Exit 終了で OS 回収）。ggpo_session.cpp の startSession 先頭で `ggpoWsaEnsure()` 呼び出し（失敗時 return false）。**unity build からの除外が必須**（CMakeLists `set_source_files_properties SKIP_UNITY_BUILD_INCLUSION`）: 初回修正試行（ggpo_session.cpp 先頭に `#include <winsock2.h>` 直置き・build `ggpo_wsa_fix_build`・exit:1）は unity_0_cxx.cxx 内で winsock2.h→windows.h が raylib.h と競合し失敗（`Rectangle` vs wingdi.h 関数・`DrawTextA`/`DrawTextExA`/`ShowCursor`/`CloseWindow`/`PlaySoundA` の extern "C" overload 競合・main.cpp `std::min` vs min マクロ C2589・rlImGui Rectangle 連鎖）。ggpo_wsa.cpp は winsock2.h + stdio のみの TU に隔離し競合を断ち切る（ggpo_session.cpp/main.cpp の unity TU には windows.h が漏れない）。build `ggpo_wsa_fix2_build`。
+- **教訓（再発防止候補・M ルールへの追加検討）**: ネイティブライブラリ同梱時は「ライブラリが要求する Win32 初期化（WSAStartup 等）をホスト側で行う」を確認する。GGPO はソース（ggpo_build_test clone）読解で正常経路の非ブロック性を検証済だったが、**失敗経路のデッドエンド（ASSERT→MessageBoxA モーダル）を読解で見落とし**た。失敗時挙動（assert/abort/dialog）の確認をコード読解チェックリストに加えたい。
+
 ## Verification
 
 - **3.1.1 検証 run `mc_battle_verify_1`**（2026-12-09・local・exe 60,132,352 B・`docs/ai/tmp/mc_battle_verify_1.ps1`・auto-op v1 + scenario START×5（1500/2500/3500/30000/45000）・target 60000・`-Diag -SemaDiag`）: background job `mc_battle_verify_1_run`（pid 9356・**exit:0・4分30秒**・bg-build-notify 通知受信・ack 不要）。
@@ -100,6 +116,12 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
   - auto-op enum 遷移: 0@0 → 1@4958 → 2@5319 → 1@6988 → 2@7870 → 1@33702 → 2@34584 → 1@48700 → 2@49582 →（終端 60000・enum=2）。
 - **既存 run 整合**: `autoop_charact_1`/`jumpin_autoop_disc_1`/`autoop_v1_*`（計 8 run）で MC burst は boot のみ・battle 窓クリーン。
 - **記録反映**: 設計書 §12.8/§13.7・KI-40 archive（Resolution 節）・backlog 項目削除・本 task file。
+- **3.1.3 R1 検証（ローカル 2 プロセス loopback 接続・2026-12-09 20:55 JST 完了・PASS）**: exe 60,140,544 B @20:49:36（ggpo_wsa_fix2_build・exit:0）・job `ggpo_p2p_local2_run2`（`docs/ai/tmp/ggpo_p2p_local2.ps1`・seat 1 port 25500 / seat 2 port 25501・peer=127.0.0.1 相互・PS2X_SCHED_DETERMINISTIC=1 + PS2X_GUEST_HEAP_GUARD=0 + TARGET_FRAMES=300 + FRAME_DELAY=2）。
+  - **接続**: A 側イベント系列 1000（CONNECTED）→ 1001 progress=1/5..4/5（SYNCHRONIZING_WITH_PEER・5 round-trip）→ 1002（SYNCHRONIZED）→ 1003（RUNNING・trampoline "(peer synchronized)"）→ waitForPeerSync 通過 → driver loop。**P2P 接続確立確認**（WSAStartup 修正後・ハング解消）。
+  - **完走**: A exit=0 / B exit=0・両側 frames=300 完走・**load n=0（rollback ゼロ・R1 期待: RTT 0・prediction error 0）**・desync エラー 0・clean shutdown。
+  - **seat モデル**: 未弁別（両側 testInput=0xFFFF 同一 → inputs[0]==inputs[1]・seat 割当の差が出ない）。**seat 映射の検証は R2（seat 別入力）が必要**（後続）。
+  - **timing（汚染済み・3.1.4 で再計測）**: fps_equiv=2.77（A）/2.80（B）・step avg 166.9ms/178.8ms・max 14.5s・save avg 169.5ms/165.6ms — **gate OFF（full save）× 301 フレーム × サイドテーブル eviction なし ≈ 301 × 32MB ≈ 9.6GB/プロセス × 2 プロセス ≈ 20GB** → OS paging による stall（onSaveGameState の bisect mode 注記「short diagnostic runs only」と整合）。CONNECTION_INTERRUPTED/RESUMED（1006/1007 ×2・ループ末尾）は B 側が disconnect_notify_start（750ms）超 stall した一過性事象（DISCONNECTED 1004 なし・復旧済み・clean 終端）。
+  - **対照**: solo probe（peer なし・ggpo_solo_probe.ps1）= session started → rc=6 frame 0 停止 → exit 0（KI-41 期待挙動・seat=1 ログ確認）・peer probe 不在時（ggpo_peer_probe.ps1・timeout 15s）= session started（players=2・peer 表示）→ connection gate → timeout → exit 1（ゲート＋timeout 正常動作）。
 
 ## 完了時 Memory Bank 操作
 

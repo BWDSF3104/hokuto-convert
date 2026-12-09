@@ -3,8 +3,14 @@
 // The real implementation is guarded by PS2X_GGPO_AVAILABLE (set by CMake when
 // third_party/ggpo/{lib,bin} artifacts are vendored); a stub fallback keeps the
 // runner target linkable when GGPO is absent (fresh clone without third_party).
+//
+// Winsock bootstrap (WSAStartup) lives in ggpo_wsa.cpp - a separate unity-excluded
+// TU - because winsock2.h/windows.h must not leak into this unity TU (raylib.h
+// and std::min conflicts; see ggpo_wsa.h).
 
 #include "ggpo_session.h"
+
+#include "ggpo_wsa.h"
 
 #include <algorithm>
 #include <chrono>
@@ -157,6 +163,15 @@ namespace
             case GGPO_EVENTCODE_SYNCHRONIZING_WITH_PEER:
                 std::cerr << " progress=" << info->u.synchronizing.count << "/" << info->u.synchronizing.total;
                 break;
+            case GGPO_EVENTCODE_RUNNING:
+                // All endpoints synchronized (CheckInitialSync done): release the
+                // waitForPeerSync connection gate (online stage 3.1.3).
+                std::cerr << " (peer synchronized)";
+                if (ggpoSession_active != nullptr)
+                {
+                    ggpoSession_active->notePeerSynchronized();
+                }
+                break;
             case GGPO_EVENTCODE_TIMESYNC:
                 std::cerr << " frames_ahead=" << info->u.timesync.frames_ahead;
                 break;
@@ -184,7 +199,8 @@ Ps2GgpoSession::Ps2GgpoSession(PS2Runtime &runtime) : _runtime(runtime) {}
 
 Ps2GgpoSession::~Ps2GgpoSession() { shutdown(); }
 
-bool Ps2GgpoSession::startSession(int numPlayers, unsigned short localPort, int frameDelay)
+bool Ps2GgpoSession::startSession(int numPlayers, unsigned short localPort, int frameDelay,
+                                  int localSeat, const char *peerIp, unsigned short peerPort)
 {
     if (_session != nullptr)
     {
@@ -196,10 +212,33 @@ bool Ps2GgpoSession::startSession(int numPlayers, unsigned short localPort, int 
         std::cerr << "[ggpo] startSession: num_players out of range (" << numPlayers << ")" << std::endl;
         return false;
     }
+    if (localSeat < 1 || localSeat > numPlayers)
+    {
+        std::cerr << "[ggpo] startSession: local_seat out of range (" << localSeat
+                  << " of " << numPlayers << ")" << std::endl;
+        return false;
+    }
     _numPlayers = numPlayers;
     _frameDelay = frameDelay;
+    _localSeat = localSeat;
+    _peerSynced = false;
     _synctestMode = false;
     _framesSimulated = 0;
+
+    // Winsock bootstrap (online stage 3.1.3 diagnosis 2026-12-09): GGPO.dll uses
+    // Winsock (socket/bind/sendto/recvfrom in udp.cpp) but never calls WSAStartup
+    // itself (its DllMain only seeds srand). Without it, socket() fails ->
+    // CreateSocket returns INVALID_SOCKET (no UDP bind) -> the first sendto (peer
+    // SyncRequest from AddRemotePlayer) hits ASSERT(FALSE) in Udp::SendTo ->
+    // Platform::AssertFailed -> MessageBoxA modal dialog blocks the main thread
+    // forever in headless runs (the peer-mode hang: no "[ggpo] session started"
+    // log, no bound UDP port, low CPU). Solo sessions never send (add_local_input
+    // returns rc=6 before any send - KI-20261209-41) and masked this.
+    // ggpoWsaEnsure() is idempotent (ggpo_wsa.cpp, unity-excluded TU).
+    if (!ggpoWsaEnsure())
+    {
+        return false;
+    }
 
     GGPOSessionCallbacks cb{};
     ggpoSession_fillCallbacks(cb);
@@ -216,7 +255,7 @@ bool Ps2GgpoSession::startSession(int numPlayers, unsigned short localPort, int 
     GGPOPlayer player{};
     player.size = sizeof(GGPOPlayer);
     player.type = GGPO_PLAYERTYPE_LOCAL;
-    player.player_num = 1;
+    player.player_num = localSeat;
     GGPOPlayerHandle handle = GGPO_INVALID_HANDLE;
     rc = ggpo_add_player(_session, &player, &handle);
     if (!GGPO_SUCCEEDED(rc))
@@ -227,6 +266,45 @@ bool Ps2GgpoSession::startSession(int numPlayers, unsigned short localPort, int 
         return false;
     }
     _localPlayerHandle = handle;
+
+    // Online stage 3.1.3 step 1: remote player at the other seat (manual peer
+    // exchange via PS2X_GGPO_PEER). Both sides add local+remote consistently so
+    // the queue mapping matches (seat s <-> queue s-1 on both sides). The peer
+    // handshake/sync then runs on ggpo_idle (waitForPeerSync gate).
+    if (peerIp != nullptr && peerIp[0] != '\0')
+    {
+        if (numPlayers < 2)
+        {
+            std::cerr << "[ggpo] startSession: peer requested but num_players < 2" << std::endl;
+            ggpo_close_session(_session);
+            _session = nullptr;
+            _localPlayerHandle = -1;
+            return false;
+        }
+        int remoteSeat = (localSeat == 1) ? 2 : 1;
+        if (remoteSeat > numPlayers)
+        {
+            remoteSeat = (localSeat == numPlayers) ? localSeat - 1 : localSeat + 1;
+        }
+        GGPOPlayer remote{};
+        remote.size = sizeof(GGPOPlayer);
+        remote.type = GGPO_PLAYERTYPE_REMOTE;
+        remote.player_num = remoteSeat;
+        std::strncpy(remote.u.remote.ip_address, peerIp, sizeof(remote.u.remote.ip_address) - 1);
+        remote.u.remote.ip_address[sizeof(remote.u.remote.ip_address) - 1] = '\0';
+        remote.u.remote.port = peerPort;
+        GGPOPlayerHandle remoteHandle = GGPO_INVALID_HANDLE;
+        rc = ggpo_add_player(_session, &remote, &remoteHandle);
+        if (!GGPO_SUCCEEDED(rc))
+        {
+            std::cerr << "[ggpo] add_player (remote seat " << remoteSeat << " " << peerIp << ":"
+                      << peerPort << ") failed rc=" << static_cast<int>(rc) << std::endl;
+            ggpo_close_session(_session);
+            _session = nullptr;
+            _localPlayerHandle = -1;
+            return false;
+        }
+    }
 
     // Frame delay must be set before the first ggpo_synchronize_input (design §12.4).
     rc = ggpo_set_frame_delay(_session, _localPlayerHandle, _frameDelay);
@@ -241,7 +319,42 @@ bool Ps2GgpoSession::startSession(int numPlayers, unsigned short localPort, int 
 
     ggpoSession_active = this;
     std::cerr << "[ggpo] session started: players=" << numPlayers << " input_size=" << sizeof(uint32_t)
-              << " port=" << localPort << " frame_delay=" << _frameDelay << std::endl;
+              << " port=" << localPort << " frame_delay=" << _frameDelay
+              << " seat=" << localSeat;
+    if (peerIp != nullptr && peerIp[0] != '\0')
+    {
+        std::cerr << " peer=" << peerIp << ":" << peerPort;
+    }
+    std::cerr << std::endl;
+    return true;
+}
+
+bool Ps2GgpoSession::waitForPeerSync(int timeoutMs)
+{
+    if (_session == nullptr)
+    {
+        return false;
+    }
+    if (_peerSynced)
+    {
+        return true;
+    }
+    const auto t0 = std::chrono::steady_clock::now();
+    // ggpo_idle drives the UDP handshake/sync (sync packets + CheckInitialSync);
+    // GGPO_EVENTCODE_RUNNING arrives via the on_event trampoline.
+    while (!_peerSynced)
+    {
+        pumpNetwork(10);
+        const auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                   std::chrono::steady_clock::now() - t0).count();
+        if (elapsedMs >= timeoutMs)
+        {
+            std::cerr << "[ggpo] waitForPeerSync: timeout after " << timeoutMs
+                      << "ms (peer never reached RUNNING state)" << std::endl;
+            return false;
+        }
+    }
+    std::cerr << "[ggpo] waitForPeerSync: peer synchronized (RUNNING)" << std::endl;
     return true;
 }
 
@@ -316,6 +429,8 @@ void Ps2GgpoSession::shutdown()
     _sideTable.clear();
     _debugRdramHash.clear();
     _localPlayerHandle = -1;
+    _localSeat = 1;
+    _peerSynced = false;
     _framesSimulated = 0;
 }
 
@@ -346,7 +461,10 @@ bool Ps2GgpoSession::advanceOneFrame(uint32_t localButtons)
 
     PS2Runtime::FrameInput fi;
     fi.frameNumber = _framesSimulated++;
-    fi.buttons = inputs[0];
+    // Local seat input (queue mapping: seat s <-> inputs[s-1]; online stage
+    // 3.1.3 seat model). Solo/seat-1 keeps the historical inputs[0] behavior.
+    const int seatIdx = (_localSeat >= 1 && _localSeat <= GGPO_MAX_PLAYERS) ? (_localSeat - 1) : 0;
+    fi.buttons = inputs[seatIdx];
     const auto tStep0 = std::chrono::steady_clock::now();
     const bool stepped = _runtime.step(fi);
     _stepTiming.add(ggpoElapsedUs(tStep0, std::chrono::steady_clock::now()));
@@ -666,7 +784,10 @@ bool Ps2GgpoSession::onAdvanceFrame(int /*flags*/)
     }
     PS2Runtime::FrameInput fi;
     fi.frameNumber = _framesSimulated++;
-    fi.buttons = inputs[0];
+    // Local seat input (same seat model as advanceOneFrame; rollback frames
+    // must re-simulate with this side's input for its seat).
+    const int seatIdx = (_localSeat >= 1 && _localSeat <= GGPO_MAX_PLAYERS) ? (_localSeat - 1) : 0;
+    fi.buttons = inputs[seatIdx];
     const auto tStep0 = std::chrono::steady_clock::now();
     const bool stepped = _runtime.step(fi);
     _stepTiming.add(ggpoElapsedUs(tStep0, std::chrono::steady_clock::now()));
@@ -704,13 +825,15 @@ Ps2GgpoSession::Ps2GgpoSession(PS2Runtime &runtime) : _runtime(runtime) {}
 
 Ps2GgpoSession::~Ps2GgpoSession() = default;
 
-bool Ps2GgpoSession::startSession(int, unsigned short, int)
+bool Ps2GgpoSession::startSession(int, unsigned short, int, int, const char *, unsigned short)
 {
     std::cerr << "[ggpo] GGPO unavailable (third_party/ggpo artifacts missing); session not started. "
                  "Vendor via docs/ai/tmp/ggpo_vendor_stage1.ps1"
               << std::endl;
     return false;
 }
+
+bool Ps2GgpoSession::waitForPeerSync(int) { return false; }
 
 bool Ps2GgpoSession::startSynctest(int, int)
 {

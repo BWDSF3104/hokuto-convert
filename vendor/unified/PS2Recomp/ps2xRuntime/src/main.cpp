@@ -370,7 +370,37 @@ int main(int argc, char *argv[])
                 {
                     targetFrames = std::strtoull(tfEnv, nullptr, 10);
                 }
-                const int numPlayers = 1;
+                // Online stage 3.1.3 step 1 (task 2026-12-09-ggpo-online-stage):
+                // manual peer exchange via PS2X_GGPO_PEER=IP:Port + PS2X_GGPO_SEAT=1|2.
+                // MQTT auto-exchange deferred (same-LAN external-IP collision blocks
+                // PingTester-style self-filtering; C++ MQTT dependency heavy) and STUN
+                // deferred (the GGPO UDP socket is library-internal: shared-socket STUN
+                // as in PingTester is impossible, a separate socket mismatches the NAT
+                // mapping). LAN / loopback verification needs neither.
+                std::string peerIp;
+                unsigned short peerPort = 0;
+                if (const char *peerEnv = std::getenv("PS2X_GGPO_PEER"))
+                {
+                    const std::string peerSpec(peerEnv);
+                    const size_t colon = peerSpec.rfind(':');
+                    if (colon != std::string::npos)
+                    {
+                        peerIp = peerSpec.substr(0, colon);
+                        peerPort = static_cast<unsigned short>(std::atoi(peerSpec.c_str() + colon + 1));
+                    }
+                    else if (!peerSpec.empty())
+                    {
+                        peerIp = peerSpec;
+                        peerPort = 25500;
+                    }
+                }
+                int localSeat = 1;
+                if (const char *seatEnv = std::getenv("PS2X_GGPO_SEAT"))
+                {
+                    localSeat = std::atoi(seatEnv);
+                }
+                const bool peerMode = !peerIp.empty() && ggpoMode != "synctest";
+                const int numPlayers = peerMode ? 2 : 1;
                 Ps2GgpoSession ggpo(runtime);
                 bool started = false;
                 if (ggpoMode == "synctest")
@@ -384,12 +414,33 @@ int main(int argc, char *argv[])
                     {
                         port = static_cast<unsigned short>(std::atoi(portEnv));
                     }
-                    started = ggpo.startSession(numPlayers, port, frameDelay);
+                    started = ggpo.startSession(numPlayers, port, frameDelay, localSeat,
+                                                peerMode ? peerIp.c_str() : nullptr, peerPort);
                 }
                 if (!started)
                 {
                     std::cerr << "[ggpo] session start failed (mode=" << ggpoMode << ")" << std::endl;
                     std::_Exit(1);
+                }
+                // Connection gate (3.1.3): hold the frame loop until the peer
+                // handshake + sync completes (GGPO_EVENTCODE_RUNNING). Solo
+                // sessions never leave the synchronizing state (KI-20261209-41),
+                // so the gate is peer-mode only.
+                if (peerMode)
+                {
+                    int connectTimeoutMs = 30000;
+                    if (const char *ctEnv = std::getenv("PS2X_GGPO_CONNECT_TIMEOUT_MS"))
+                    {
+                        connectTimeoutMs = std::atoi(ctEnv);
+                    }
+                    std::cerr << "[ggpo] connection gate: waiting for peer sync (timeout="
+                              << connectTimeoutMs << "ms)" << std::endl;
+                    if (!ggpo.waitForPeerSync(connectTimeoutMs))
+                    {
+                        std::cerr << "[ggpo] peer sync failed - frame loop not started" << std::endl;
+                        ggpo.shutdown();
+                        std::_Exit(1);
+                    }
                 }
                 // Step-driven loop replaces run()'s host loop: perform the same
                 // simulation-only boot run() does (stub resets + EE kernel init +

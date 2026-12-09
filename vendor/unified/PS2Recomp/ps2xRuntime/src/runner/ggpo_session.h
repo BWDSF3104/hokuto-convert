@@ -44,10 +44,22 @@ public:
     // Start a normal GGPO session. numPlayers: session capacity (1..4).
     // localPort: UDP bind port. frameDelay: local input delay applied via
     // ggpo_set_frame_delay before the first synchronize_input (design §12.4,
-    // default 2). Adds one local player (player_num 1); remote players are
-    // added separately (Stage 3 online). Requires the runtime to be initialized
+    // default 2). Adds one local player at player_num = localSeat (1-based);
+    // when peerIp is non-null a remote player is added at the other seat with
+    // the given address (online stage 3.1.3 step 1: manual peer exchange via
+    // PS2X_GGPO_PEER; both sides assign seats consistently so queue mapping
+    // matches - seat s <-> queue s-1). Requires the runtime to be initialized
     // with a deterministic scheduler (PS2X_SCHED_DETERMINISTIC=1).
-    bool startSession(int numPlayers, unsigned short localPort, int frameDelay);
+    bool startSession(int numPlayers, unsigned short localPort, int frameDelay,
+                      int localSeat = 1, const char *peerIp = nullptr,
+                      unsigned short peerPort = 0);
+
+    // Connection gate (online stage 3.1.3): pump the GGPO network until the
+    // peer handshake + sync completes (GGPO_EVENTCODE_RUNNING via
+    // notePeerSynchronized) or timeoutMs elapses. Returns true when the
+    // session reached the running state. Must be called with a peer player
+    // added (solo sessions never leave the synchronizing state - KI-20261209-41).
+    bool waitForPeerSync(int timeoutMs);
 
     // Start a sync-test session (design §3.4): every frame runs twice
     // (prediction + verify) and checksums are compared, validating rollback /
@@ -73,6 +85,13 @@ public:
     uint32_t localPlayerHandle() const { return static_cast<uint32_t>(_localPlayerHandle); }
     bool isRunning() const { return _session != nullptr; }
     int frameDelay() const { return _frameDelay; }
+    int localSeat() const { return _localSeat; }
+
+    // GGPO event bridge (online stage 3.1.3): the on_event trampoline calls
+    // notePeerSynchronized() on GGPO_EVENTCODE_RUNNING (all endpoints
+    // synchronized, CheckInitialSync done), releasing waitForPeerSync.
+    void notePeerSynchronized() { _peerSynced = true; }
+    bool peerSynchronized() const { return _peerSynced; }
 
     // Per-op timing aggregates (GGPO-mode perf verification, user request
     // 2026-12-09): count + min/avg/max microseconds for save/load/step.
@@ -121,6 +140,8 @@ private:
     int _localPlayerHandle = -1; // GGPO_INVALID_HANDLE (ggponet.h not included here)
     int _frameDelay = 2;         // design §12.4 default
     int _numPlayers = 1;
+    int _localSeat = 1;          // 1-based seat this side plays (online stage 3.1.3)
+    bool _peerSynced = false;    // GGPO_EVENTCODE_RUNNING observed (waitForPeerSync gate)
     bool _synctestMode = false;
     uint64_t _framesSimulated = 0; // diagnostic frameNumber for PS2Runtime::step
     // Timing aggregates (perf verification, 2026-12-09): save = save_game_state

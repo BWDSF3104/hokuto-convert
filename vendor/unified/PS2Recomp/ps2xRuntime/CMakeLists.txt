@@ -478,6 +478,14 @@ foreach(RUNNER_GENERATED_SRC_FILE IN ITEMS ${RUNNER_GENERATED_SRC_FILES})
         SKIP_UNITY_BUILD_INCLUSION TRUE
     )
 endforeach()
+
+# ggpo_wsa.cpp (Winsock bootstrap for the GGPO bridge) must stay out of the unity
+# build: winsock2.h pulls in windows.h, whose min/max macros and ShowCursor/
+# CloseWindow/DrawTextA/Rectangle/PlaySound declarations conflict with raylib.h
+# and std::min in the main unity TU (build failure 2026-12-09, ggpo_wsa_fix_build).
+set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/src/runner/ggpo_wsa.cpp" PROPERTIES
+    SKIP_UNITY_BUILD_INCLUSION TRUE
+)
 set(RUNNER_MAIN_CPP "${CMAKE_CURRENT_SOURCE_DIR}/src/runner/main.cpp")
 set(ROOT_MAIN_CPP "${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp")
 
