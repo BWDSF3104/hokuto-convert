@@ -6404,6 +6404,18 @@ void PS2Runtime::runGapTest(const std::string &kind, uint32_t iterations, uint64
                   << " complete=" << (complete ? 1 : 0)
                   << " live=0x" << std::hex << liveHash << " recon=0x" << reconHash << std::dec
                   << std::endl;
+        // Scene enum quad (0x30bfc1 stride 0x10) at check time: decisive evidence
+        // of scene progression (attract=0 / charselect=1 / battle=2) for window
+        // verification (autoop2/3 were attract-only despite input scenarios).
+        if (m_memory.getRDRAM() != nullptr)
+        {
+            const uint8_t *const enumBase = m_memory.getRDRAM() + 0x30bfc1u;
+            std::cerr << "[determinism:DELTA] scene enum="
+                      << static_cast<int>(enumBase[0]) << ","
+                      << static_cast<int>(enumBase[0x10]) << ","
+                      << static_cast<int>(enumBase[0x20]) << ","
+                      << static_cast<int>(enumBase[0x30]) << std::endl;
+        }
 
         // Speed: steady-state rhythm — one frame, one delta save (bitmap = one
         // frame of changes), measured. Full save through the pooled buffer for

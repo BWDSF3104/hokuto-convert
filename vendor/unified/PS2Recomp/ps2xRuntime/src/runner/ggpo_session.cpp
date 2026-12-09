@@ -90,13 +90,17 @@ namespace
     // below the newest base still reconstruct from base B-N plus its delta chain.
     constexpr uint32_t kGgpoBaseInterval = 10u;
 
-    // Bisect switch (§14.1-E verification): PS2X_GGPO_DELTA=0 forces the full
-    // saveState path for every frame (pre-integration behavior) while keeping the
-    // live-rdram checksum. Used to isolate delta-chain faults in synctest.
+    // Bisect switch (§14.1-E verification): PS2X_GGPO_DELTA=1 opts in to the
+    // delta save path. Default OFF per the M4 recurrence-prevention rule
+    // (docs/ai/rules/runner-job-mistake-prevention.md, user decision 2026-12-09):
+    // the delta path carries an unresolved gap (KI-20261209-42 boot-window
+    // marking gap; battle window unverified), so the session runs the full
+    // saveState path until battle-window verification passes (60fps remains
+    // achievable on full save per the §14.5 component analysis).
     bool ggpoDeltaSaveEnabled()
     {
         const char *env = std::getenv("PS2X_GGPO_DELTA");
-        return env == nullptr || std::strcmp(env, "0") != 0;
+        return env != nullptr && std::strcmp(env, "0") != 0;
     }
 
     // §14.1-E chain diagnostic (PS2X_GGPO_DEBUG=1): per-frame rdram-only hash at
