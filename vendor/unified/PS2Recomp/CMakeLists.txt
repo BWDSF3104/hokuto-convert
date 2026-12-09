@@ -13,6 +13,13 @@ project(PS2RetroX)
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+if(MSVC)
+    # Treat all sources as UTF-8 without requiring a BOM. This silences C4819
+    # for UTF-8 files that contain non-ASCII characters (e.g. in comments).
+    # Non-ASCII content here is comment-only, so code generation is unaffected.
+    add_compile_options(/source-charset:utf-8)
+endif()
+
 option(PS2X_BUILD_RECOMP "Build ps2xRecomp" ON)
 option(PS2X_BUILD_RUNTIME "Build ps2xRuntime" ON)
 option(PS2X_BUILD_ANALYZER "Build ps2xAnalyzer" ON)
