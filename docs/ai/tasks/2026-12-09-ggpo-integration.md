@@ -1,8 +1,8 @@
 # GGPO 統合（Phase 09）— ライブラリ組込＋frame delay 2＋rollback 検証
 
-**Status**: 進行中（Stage 1 完了）
+**Status**: 進行中（Stage 2 完了）
 **Date**: 2026-12-09
-**Next Action**: Stage 2: GGPOSessionCallbacks＋GameState 直列化＋駆動ループ接続＋frame delay 2
+**Next Action**: Stage 3: 駆動ループ接続（GGPO セッション駆動 synchronize_input→step→ggpo_advance_frame・run() env-gated ラップ）+ frame delay 2 + launcher 変数（§13.6）+ CMake src/runner include dir（main.cpp が ggpo_session.h を include）
 
 ## 意図 / 背景
 
@@ -67,6 +67,32 @@
 - コンパイル/リンクエラーなし。
 
 **結論**: Stage 1 完了 — GGPO が runner ビルドでリンク可能になった（import lib + include + DLL staging + PS2X_GGPO_AVAILABLE）。GGPO コードは未参照（Stage 2 callbacks で参照 → GGPO.dll runtime 依存化）。third_party/ggpo/ は gitignored（provenance は PROVENANCE.md + 本ファイルに記録・再取得/再ビルド可能）。CMakeLists.txt は scratch→vendor/unified（正典）同期 + コミット対象。
+
+### Stage 2 GGPOSessionCallbacks 実装 2026-12-09（完了・exit 0 検証済み）
+
+**設計決定（確定・GGPO sync.cpp/ggponet.h 実読に基づく）**:
+- **ハンドル方式（§5.4 裁量）**: sync.cpp 実測で save buffer は不透明保管（`buf` を store/pass/free のみ・content 非精査・`cbuf` は int len）。buffer = ヒープ確保 `{uint32 frame}` ハンドル（非NULL・len=sizeof=4 で sync.cpp:189 `ASSERT(state->buf && state->cbuf)` 充足）。実状態はサイドテーブル `std::map<uint32_t, GameState>`（frame→状態）に保持 → **flat 直列化層（~1000行・IopStateSnapshot が vector/string/map 含む）不要**。サイドテーブル ≤10 frame（GGPO リング `MAX_PREDICTION_FRAMES+2`・free_buffer で逐次 eviction）≈370MB（検証許容・delta/プール最適化は後段）。
+- **checksum（`_synctestMode` 分岐）**: normal=`ggpoSessionRdramHash64`（ワード単位 4レーン FNV-1a 64・~3ms/32MB。canonical r011Fnv1a はバイト単位移行 ~45ms で per-frame には過 heavyweight）のみ。synctest=`^ computeSaveStatePartsHash().aggregate`（rdram 以外の全サブシステム・ggpo-rollback-design §14.3・prediction-vs-actual 検証の感度重視）。`step()` の `frameNumber` は診断ログ専用と確認（実進行は vsyncTick・`setTargetVSyncTick(before+1)`→`run`）→ session 内 `_framesSimulated` カウンタを注入。
+- **callback マッピング**（ggponet.h 署名実読）: `begin_game`（deprecated・return true）/ `save_game_state(unsigned char**, int* len, int* checksum, int frame)`（`saveState`→サイドテーブル[frame] + checksum + ハンドル確保）/ `load_game_state(unsigned char*, int len)`（ハンドル→frame→サイドテーブル→`loadState`）/ `free_buffer(void*)`（サイドテーブル erase + ハンドル delete）/ `advance_frame(int flags)`（rollback 時: `ggpo_synchronize_input`→`step`→`ggpo_advance_frame`・ggponet.h 規約）/ `log_game_state`（frame 記録・full dump は後退・rollback 正しさ非依存）/ `on_event`（ログ）。
+- **ドライバ interface**: `advanceOneFrame(localButtons)` = `ggpo_add_local_input`→`ggpo_synchronize_input`→`step(inputs[0])`→`ggpo_advance_frame`（Stage 3 主ループが使用・rollback は synchronize_input 内部で onAdvanceFrame 経由）/ `pumpNetwork(timeoutMs)` = `ggpo_idle` / `startSession(numPlayers, port, frameDelay)`（local player 1 追加 + `ggpo_set_frame_delay` 初回 sync 前・§12.4）/ `startSynctest(numPlayers, frames)`（§3.4・synctest mode）。
+- **単一セッション**: GGPO C callback は user context 無し __cdecl 関数ポインタ → file-static instance pointer（`ggpoSession_active`・anonymous namespace trampoline）で dispatch。1 Ps2GgpoSession が 1セッション保持。
+- **配置/ガード**: `src/runner/ggpo_session.{h,cpp}`（glob CONFIGURE_DEPENDS 自動 pickup）。ヘッダは ggponet.h 不要（`struct GGPOSession` forward decl・`GGPOEvent` は anonymous-struct typedef のため header に出さず on_event は trampoline内処理）。`#ifdef PS2X_GGPO_AVAILABLE` で実装/stub 分岐（third_party 欠如でもリンク可・fresh clone graceful）。`src/runner` include dir は Stage 3 の main.cpp 変更と同時に追加（Stage 2 は ggpo_session.cpp が同ディレクトリヘッダを include するのみで不要・全 TU 再コンパイル回避）。
+- **input**: `input_size=sizeof(uint32_t)=4`（buttons マスク）・`inputs[GGPO_MAX_PLAYERS]` バッファ・`inputs[0]` を guest 入力をして `step` に注入（`padBackend().setInjectedMask`・§14.2）。multi-player マッピングは Stage 3+。
+- **deferred（Stage 3+）**: サイドテーブル cold alloc 最適化（~7ms/frame・§14.1-C `acquireSaveBuffer` / free-list 再Utilize）・remote player 追加（online 2P）・`log_game_state` full dump・checksum の per-frame コスト実測（partsHash は gsVram/iopRam バイト単位のため要計測）。
+
+**files**:
+- `src/runner/ggpo_session.h`（4694B）: Ps2GgpoSession クラス宣言（public ドライバ API + callback bridge on* + private サイドテーブル/状態）。copy 禁止（`_runtime` 参照メンバ + セッション所有）。
+- `src/runner/ggpo_session.cpp`（15815B）: `#ifdef PS2X_GGPO_AVAILABLE` 実装（anonymous namespace: ggpoSession_active + 7 trampoline + ggpoSessionRdramHash64 + ggpoSession_fillCallbacks / クラスメソッド本体）+ `#else` stub（startSession 等は false・ログ）。
+
+**build 検証（完了・exit 0）**:
+- 1回目 `ggpo_stage2_build`（pid 17000・18秒・16:33 検知）: **exit:1** — `ggpo_session.cpp:230` error C2664: `ggpo_start_synctest` 第3引数は `char *game`（**non-const**・ggponet.h:372・`ggpo_start_session` の `const char *game` と非対称）に対し文字列リテラル `"HokutoConvert"`（const char[14]）を渡した → MSVC `/Zc:strictStrings` 拒否。unity バッチは 230 行目まで到達＝他 callbacks（save/load/free/advance/begin/log/event・hash 関数）はコンパイル通過。
+- 修正: `char gameName[] = "HokutoConvert";`（mutable 配列）を start_synctest に渡すよう変更。
+- 2回目 `ggpo_stage2b_build`（pid 9028・26秒・16:34 完了）: **exit:0**。ログ `[1/3] Building unity_0_cxx.cxx.obj` → `[2/3] Linking ps2EntryRunner.exe`・FAILED/error 行なし。
+- **成果物実確認**（AGENTS.md「終了コードだけで済ませずログ末尾と成果物の更新日時・サイズを併せ」）: exe **16:34:16 更新**（ビルド前 16:06:03）・size **60120064B**（ビルド前 60118528B・**+1536B**）— ggpo_session.cpp が ggpo_* 関数を参照したため GGPO.dll import table が追加され exe 増大（Stage 1「GGPO 未参照＝size 同一」から依存化へ移行・GGPO コードが実際にリンクされた証跡）。GGPO.dll 71168B staging（POST_BUILD copy_if_different・content 同一のため mtime 16:06:04 据え置き＝正常）。
+- 再実行 `tools/analysis/r004/ninja_main_dev_noltcg.ps1 -Mode build -Parallel 4`: `ninja: no work to do.` + `$LASTEXITCODE=0`（idempotency・完了実確認）。
+- build 通知: ggpo_stage2_build（exit:1・ack 済み already-recorded）/ ggpo_stage2b_build（exit:0・通知到着＋手動検証済み・AGENTS.md「通知到着＋処理済みなら ack 不要」により ack せず）。
+
+**.gitignore 例外（canonical snapshot 追跡用）**: `vendor/unified/PS2Recomp/.gitignore` の `ps2xRuntime/src/runner`（ディレクトリ丸ごと ignore・generated 配下）を `ps2xRuntime/src/runner/*`（content ignore）+ `!ps2xRuntime/src/runner/ggpo_session.h` / `!...ggpo_session.cpp`（hand-written 例外）へ変更。generated（register_functions.cpp・ps2_recompiled_functions.cpp・generated/）は `*` で引続き ignore（`git check-ignore` で register_functions.cpp → `src/runner/*` match 確認）、ggpo_session.{h,cpp} のみ追跡化（`git add --dry-run` で両 file の add 確認）。scratch→vendor バイト同一同期済み（SHA256 一致・cpp 16067B = 修正後版 = build exit 0 と整合）。CMakeLists.txt は Stage 1 状態のまま無変更（`src/runner` include dir 追加は Stage 3 の main.cpp 変更と同時に — Stage 2 は ggpo_session.cpp が同ディレクトリヘッダを include するのみで不要・全 TU 再コンパイル回避）。
 
 ## Verification
 

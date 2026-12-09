@@ -18,7 +18,12 @@ ps2xRuntime/include/ps2_recompiled_stubs.h
 ps2xRuntime/src/runner/ps2_recompiled_functions.cpp
 ps2xRuntime/src/runner/register_functions.cpp
 ps2xRuntime/output
-ps2xRuntime/src/runner
+# src/runner holds generated runner artifacts (register_functions / ps2_recompiled_functions /
+# generated/); ignore the contents, but track the hand-written GGPO session bridge
+# (ggpo_session.{h,cpp}, Phase 09) via exception so the canonical snapshot keeps it.
+ps2xRuntime/src/runner/*
+!ps2xRuntime/src/runner/ggpo_session.h
+!ps2xRuntime/src/runner/ggpo_session.cpp
 android/app/.cxx/
 android/local.properties
 android/.gradle/ 

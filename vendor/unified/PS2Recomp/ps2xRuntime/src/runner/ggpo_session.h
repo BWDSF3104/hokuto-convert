@@ -1,0 +1,98 @@
+#ifndef PS2X_GGPO_SESSION_H
+#define PS2X_GGPO_SESSION_H
+
+// GGPO rollback netcode session bridge (Phase 09, ggpo-rollback-design §3/§4.2/§12).
+//
+// Wraps a GGPO session (pond3r/ggpo, MIT) around PS2Runtime's deterministic
+// save/load/step primitives (P2-a/P2-b): save_game_state snapshots the full
+// GameState into a side table and hands GGPO an opaque handle; load_game_state
+// restores from it; advance_frame re-simulates one guest frame during rollback.
+//
+// Handle approach (design §5.4裁量): GGPO's sync.cpp treats the save buffer as
+// an opaque pointer (it only stores/passes/frees it, never inspects contents),
+// so the buffer is a small heap handle {frame}; the real state lives in
+// _sideTable[frame]. This avoids a full flat serialization of GameState (whose
+// IOP/scheduler snapshots contain vectors/strings/maps).
+//
+// Single active session: the GGPO C callbacks are plain __cdecl function
+// pointers with no user context, so a file-static instance pointer dispatches
+// to this object. One Ps2GgpoSession may own a session at a time.
+//
+// Compiled unconditionally (the runner glob picks up ggpo_session.cpp); the
+// implementation in ggpo_session.cpp is guarded by PS2X_GGPO_AVAILABLE (defined
+// by CMake when third_party/ggpo artifacts are present) with a stub fallback
+// so the target always links.
+
+#include <cstdint>
+#include <map>
+
+#include "ps2_runtime.h"
+
+struct GGPOSession; // opaque session handle (ggponet.h); completed in the .cpp
+
+class Ps2GgpoSession
+{
+public:
+    explicit Ps2GgpoSession(PS2Runtime &runtime);
+    ~Ps2GgpoSession();
+
+    Ps2GgpoSession(const Ps2GgpoSession &) = delete;
+    Ps2GgpoSession &operator=(const Ps2GgpoSession &) = delete;
+
+    // Start a normal GGPO session. numPlayers: session capacity (1..4).
+    // localPort: UDP bind port. frameDelay: local input delay applied via
+    // ggpo_set_frame_delay before the first synchronize_input (design §12.4,
+    // default 2). Adds one local player (player_num 1); remote players are
+    // added separately (Stage 3 online). Requires the runtime to be initialized
+    // with a deterministic scheduler (PS2X_SCHED_DETERMINISTIC=1).
+    bool startSession(int numPlayers, unsigned short localPort, int frameDelay);
+
+    // Start a sync-test session (design §3.4): every frame runs twice
+    // (prediction + verify) and checksums are compared, validating rollback /
+    // determinism without a network peer. frames: prediction verify window
+    // (recommended 1). Synctest mode enables the full-coverage checksum.
+    bool startSynctest(int numPlayers, int frames);
+
+    // Close the GGPO session (frees its state ring, releasing side-table
+    // entries via free_buffer) and clear the side table. Safe to call when no
+    // session is active.
+    void shutdown();
+
+    // Drive one guest frame from the main loop: submit localButtons via
+    // ggpo_add_local_input, ggpo_synchronize_input (may roll back internally),
+    // PS2Runtime::step with the synced input, then ggpo_advance_frame. Returns
+    // false if synchronization failed or the frame did not advance.
+    bool advanceOneFrame(uint32_t localButtons);
+
+    // Process GGPO network / prediction work (rollbacks occur here). Call
+    // periodically from the driver loop. timeoutMs: max ms GGPO may spend.
+    void pumpNetwork(int timeoutMs);
+
+    uint32_t localPlayerHandle() const { return static_cast<uint32_t>(_localPlayerHandle); }
+    bool isRunning() const { return _session != nullptr; }
+    int frameDelay() const { return _frameDelay; }
+
+    // --- GGPO C callback bridges -------------------------------------------
+    // Invoked from the C trampolines in ggpo_session.cpp (which dispatch via a
+    // file-static instance pointer); not intended for direct game-side use.
+    bool onBeginGame(const char *game);
+    bool onSaveGameState(unsigned char **buffer, int *len, int *checksum, int frame);
+    bool onLoadGameState(unsigned char *buffer, int len);
+    bool onLogGameState(char *filename, unsigned char *buffer, int len);
+    void onFreeBuffer(void *buffer);
+    bool onAdvanceFrame(int flags);
+
+private:
+    struct GGPOSession *_session = nullptr;
+    PS2Runtime &_runtime;
+    // frame -> saved game state (handle approach). Bounded by GGPO's state ring
+    // (GGPO_MAX_PREDICTION_FRAMES + 2 = 10) via free_buffer eviction.
+    std::map<uint32_t, GameState> _sideTable;
+    int _localPlayerHandle = -1; // GGPO_INVALID_HANDLE (ggponet.h not included here)
+    int _frameDelay = 2;         // design §12.4 default
+    int _numPlayers = 1;
+    bool _synctestMode = false;
+    uint64_t _framesSimulated = 0; // diagnostic frameNumber for PS2Runtime::step
+};
+
+#endif // PS2X_GGPO_SESSION_H
