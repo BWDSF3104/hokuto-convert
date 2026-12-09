@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（KI-42 修正 (a) targeted 適用＋DELTA 検証 PASS: divergent 74→0・complete=1・live==recon・mainline(vendor/unified) 反映済み・delta gate OFF 維持。stagger 検定完了（glare 仮説反証・loopback server/client 化は判断待ち）。60fps は (b) single-seat timing run（synctest mode）で進行中。60fps 結論は完全 200f データまで保留）
+**Status**: 進行中（KI-42 修正 (a) targeted 適用＋DELTA 検証 PASS: divergent 74→0・complete=1・live==recon・mainline(vendor/unified) 反映済み・delta gate OFF 維持。stagger 検定完了（glare 仮説反証・loopback server/client 化は判断待ち）。60fps は (b) single-seat timing run（synctest）で進行中: synctest の state ring 初期化欠落 regression を発見・修正・コミット済み（6b69941・frame 0 access violation 解消・ローカル検証で frame 196 まで進行確認）。~197 frame 乖離は KI-20261209-40（MC ホスト状態未保存・オンライン非影響）の synctest boot 実行 artifact と特定 → 60fps 計測は synctest <197f（150f 採用）で .114 クリーン環境 timing job 投入済み（実行中）。60fps 結論は完全 frame 予算データまで保留）
 **Date**: 2026-12-09
-**Next Action**: 60fps single-seat timing run — synctest mode の挙動確認（~197 frame checksum artifact 制約 vs 200f 要件）のうえ .114 クリーン環境へ投入・完全 200f フレーム予算（決定論担保確認含む）回収。KI-42 はコミット済み・delta gate OFF 維持。server/client 化は自己判断で実装しない。
+**Next Action**: .114 synctest 150f timing 結果回収（[ggpo:timing] loop fps_equiv vs 16667us＋per-op save/load/step）→ warmup 64f 除外の定常窓で 60fps frame 予算解析（session per-frame ≈ synctest loop/2）。ring 修正の .114 確認（frame 0 通過）。KI-42 コミット済み・delta gate OFF 維持。server/client 化は自己判断で実装しない。
 
 ## 意図 / 背景
 
@@ -247,6 +247,16 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **切り替え条件**: DELTA 完全性（live==recon・divergent=0・complete=1）＋ D1/D2/D4 決定論 ＋ session 整合性（state 破損がないこと）。
 - **可逆性**: デルタ ON で問題が出たら gate を OFF に戻すだけで、プーリングしたフルセーブに即フォールバックできる。プーリングは土台として残る。
 - **現行状態**: 第一段は 60fps 未確定（.114 clean run の session sync race で完全データ未取得・前節・single-seat timing run 検証が次の一手）。第二段は KI-42 修正 (a) targeted 適用＋DELTA 検証 PASS（divergent 74→0・live==recon・mainline 反映済み・delta gate OFF 維持・known-issue §Resolution）。切り替え自体はまだ行わない。
+
+### 60fps synctest 検証: ring regression 修正＋~197 artifact 原因特定（KI-40）＋.114 150f 投入（2026-12-10 08:xx JST・ユーザー指示「計測は cpu 空いてる限り判断待ちにせず自律的に実施」）
+
+- **synctest frame 0 crash＋root cause（regression）**: ローカル synctest 検証（job `ggpo_60fps_synctest_verify`）が frame 0 で exit=-1073741819（0xC0000005 access violation）crash。root cause: `startSynctest`（ggpo_session.cpp）が `_stateRing` を初期化していない — state ring pooling 変更時に `startSession` へのみ初期化を追加し `startSynctest` を取り逃した（regression）。`onSaveGameState`（:589・empty check なし）が空 ring の `_stateRing[f % kStateRingSlots]` にアクセス → 範囲外（`findState` :562 は empty check あり）。
+- **修正**: startSynctest に startSession 準拠の初期化追加（`_stateRing.resize(kStateRingSlots)`＋slot 生成＋frame sentinel `0xFFFFFFFF` reset・ggpo_session.cpp:423-440・英語コメント）。ローカル再検証（job `ggpo_60fps_synctest_fixverify`・build exit=0・exe 60,149,760 B）: synctest が frame 0 を通過し loop frame 196 まで進行（PHASE_TIMING 197 行）→ frame 0 crash 解消確認。
+- **~197 frame 乖離の原因特定（KI-20261209-40・基本的非決定論ではない）**: fixverify run は frame 197 で DebugBreak（0x80000003）。既存 known issue KI-20261209-40（archive・解決済み）: MC ホスト状態（`g_mcCommandPending`/`g_mcLastCmd`/`g_mcLastResult`・`g_mcStateMutex` 保護）が `sceMcSync` で消費されるが `GameState`（ps2_runtime.h:566-673）が `g_mcFiles`/`g_mcPorts` を未カバー → synctest は boot から実行のため rollback 窓が boot MC 操作（~frame 197）を跨ぎ乖離 → checksum mismatch → GGPO 同期中断。**session モード（オンライン）は非影響**（session 窓は boot MC 完了後開始・設計決定 §12.8）。MC coverage 拡張（P2-b 級 major）は未実施。**前回報告の訂正**: ~197 を「基本的非決定論の可能性・停止報告」としたのは誤り — KI-40 の既知 artifact・synctest 固有・オンライン非影響であり、決定論の停止報告トリガーは解消。
+- **60fps 計測方針（synctest <197f）**: synctest は KI-40 で 200f 不可（~197 上限）。150f を採用（安全余裕 47f）。warmup（先頭 64f cold→warm）除外で定常 ~86 frame。session per-frame ≈ synctest loop/2（synctest は毎フレーム predict＋verify の 2 回実行・main.cpp:482-486・実測 frame=2N 対応確認済み）。
+- **harness＋.114 投入**: `tools/ggpo/ggpo_60fps_synctest.ps1`（single seat・`-TargetFrames`・env MODE=synctest/SCHED_DETERMINISTIC=1/GUEST_HEAP_GUARD=0/TARGET_FRAMES/TEST_INPUT=0xFFFF・DELTA/PEER/SEAT 除外・PS5.1 互換）作成。.114 profiles.json へ `ggpo-60fps-synctest` profile 追加（ggpo-session-clean 複製＋runCommand `-TargetFrames 150`・backup `.bak-synctest`・冪等）。.114 CPU 空き → background_build.ps1 start で background_build_remote.ps1 `-Detached` を包み投入（job `ggpo_60fps_synctest_114`・detached child pid 11192・同期＋build＋run 進行中）。
+- **mainline 反映＋コミット**: ring 修正を `vendor/unified/.../ggpo_session.cpp` へ反映（git diff --no-index で scratch と IDENTICAL 確認）→ **コミット `6b69941`**（fix: synctest の state ring 初期化欠落を修正・1 file 19 insertions）。tools/ggpo/ スクリプトは未追跡（.114 へ同期済み・.114 確認後にコミット検討）。
+- **残課題**: .114 synctest 150f timing 結果（60fps frame 予算判定・定常窓解析）。tools/ggpo/ コミット。
 
 ## 完了時 Memory Bank 操作
 
