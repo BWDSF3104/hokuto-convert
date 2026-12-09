@@ -420,6 +420,25 @@ bool Ps2GgpoSession::startSynctest(int numPlayers, int frames)
     _frameDelay = 0;      // synctest verifies immediately; no input delay
     _framesSimulated = 0;
 
+    // State ring init (mirrors startSession): synctest shares the save/load ring
+    // via onSaveGameState/onLoadGameState (the synctest checksum is computed in
+    // onSaveGameState). Without this the ring stays empty and the first save
+    // indexes _stateRing[f % kStateRingSlots] out of bounds -> access violation
+    // at frame 0. The state-ring pooling change added this init to startSession
+    // only; startSynctest was missed (regression).
+    _stateRing.resize(kStateRingSlots);
+    for (std::unique_ptr<StateSlot> &ringSlot : _stateRing)
+    {
+        if (ringSlot)
+        {
+            ringSlot->frame = 0xFFFFFFFFu;
+        }
+        else
+        {
+            ringSlot = std::make_unique<StateSlot>();
+        }
+    }
+
     GGPOSessionCallbacks cb{};
     ggpoSession_fillCallbacks(cb);
 
