@@ -719,6 +719,57 @@ GameState 定義・saveState・hash が同一リストから展開 → **一致�
 - desync 検出検証: 各項目へ 1-byte 変化を注入 → parts hash 変化を確認（項目別感度テスト）。
 - D2 プロセス間: full parts coverage 一致（rng・新項目含む）。
 
+### 14.4 実装記録（2026-12-09・実装指示 received・Stage 0→1）
+
+ユーザー実装指示（2026-12-09）を受け、§14 設計どおり実装。コード grounding は `scratch/vendor_unified/PS2Recomp`（vendor/unified 同期＋runner_sources snapshot は commit 時）。
+
+**Stage 0（C＋D・極小）**:
+- **C バッファプール**: `PS2Runtime::acquireSaveBuffer()`／`preallocateSaveBuffers()`（ps2_runtime.h/.cpp）— rotating depth 2・lazy pre-reserve（rdram 32MB/scratchpad/iopRam 2MB/gsVram 4MB/VU code+data）→ per-save コールド確保（~7ms）を除去。`PS2X_SAVE_TIMING` 計測ブロックはプール経由に切替（全サイクル warm コピー路径）。将来 GGPO `save_game_state` wrapper はここ acquiring（文書化済み・GGPO 本体は未実装）。
+- **D save-hash 分離**: `saveState` は pure copy（ハッシュ call なし・コード検査で確認）。`computeSaveStatePartsHash` は独立メソッド（診断間隔／on-demand・save 路径外）。per-save checksum は将来の optional deferred hook として設計どおり分離維持。
+
+**Stage 1（A rdram dirty tracking＋always-full）**:
+- **dirty bitmap**: `g_ps2RdramDirtyBitmap`（8KB static・1B/4KB ページ・8192 ページ）＋`g_ps2RdramDirtyTracking`（ps2_memory.cpp 定義・ps2_memory.h extern＋`ps2MarkRdramDirty(offset,size)` inline）。`PS2X_RDRAM_DIRTY=0` で marking 無効（A/B overhead 計測用・デフォルト ON）。
+- **marking 挿入点**（全 rdram 書き込み chokepoint）: (1) `Ps2FastWrite8/16/32/64/128`（ps2_runtime_macros.h:474-541・生成コード全 RAM 書き込み・wrap 書き込みは head/tail 2 range）, (2) `PS2Memory::serviceIpuDma`（ps2_memory.cpp:2011・IPU drain→rdram）, (3) `EeScheduler::writeGuestU32`（:3600・vsync flag/semaphore 結果）＋vsyncTick memcpy（:3300）, (4) `PS2IopHostAdapter::writeGuest/zeroGuest`（ps2_iop_host.cpp:165/181・IOP→guest RAM）。GIF copy path は rdram **読み取りのみ**（submitGifPacket→GS・marking 不要・grounding 確認済み）。boot/ELF load 書き込みは tracking reset（baseline）で除外（設計どおり）。
+- **delta save/load**: `saveStateDelta(out)`（rdram→dirty ページリスト＋データ・bitmap 消費（per-page clear）＋always-full remainder＝`saveStateRemainder` 共有）／`loadStateDelta(in)`（current rdram 上にページ適用＋`restoreStateExceptRdram` 共有・caller contract: current rdram == base）／`resetRdramDirtyTracking()`（baseline reset）／`rdramDirtyPageCount()`（診断）。GameState 拡張: `rdramDeltaEncoded`/`rdramDirtyPages`/`rdramDirtyData`（save OUTPUT・X-macro 除外）。
+- **saveState/loadState リファクタ**: `saveStateRemainder`/`restoreStateExceptRdram` 抽出（full save/load と delta save/load が remainder を共有・乖離防止）。
+
+**step API（§14.2）**:
+- `PS2Runtime::step(const FrameInput&)`（FrameInput = {frameNumber, buttons}・デフォルト 0xFFFF=released）— deterministic mode 必須（`schedulerDeterministicEnabled` 不然 return false）→ pad 注入 → `setTargetVSyncTick(vsyncTick+1)` → `run()` → **`clearStopRequest()`**（run() は target 到達で requestStop する＝再入不可だったため・simple flag clear で resume・determinism 単一スレッド使用限定）→ `setTargetVSyncTick(0)`。advance 判定（vsyncTick 進行）を return。
+- **scheduler API 追加**（ee_scheduler.h）: `vsyncTick()` getter／`clearStopRequest()`／`deterministicEnabled()`。
+- **pad 注入**（ps2_pad.h/.cpp）: `setInjectedMask(mask, active)`＋atomic メンバ＋readState 最優先分岐（**injected ＞ auto-op ＞ scenario ＞ hid ＞ keyboard**・auto-op v1 と同 priority-chain 拡張・single-mask 制限は auto-op 踏襲・release/acquire pairing 同一）。
+- **transient 整合**（§14.2 要件4）: GameState 拡張 — `pendingGif/Vif0/Vif1Transfers`（PendingTransferSnapshot）/`completedDmacCauses`（mutex 保護コピー）/`path3Masked`/`path3MaskedFifo`/`vif1PendingPath2ImageQwc`/`vif1PendingPath2DirectHl`/`stalledDrainChannel`/`gifArbiterQueue`（GifArbiterPacketSnapshot）。`captureTransientState`/`restoreTransientState` 新設・saveState が capture・loadState が **restore**（旧 clear-only を置換・initial capture は empty restore ＝旧動作を内包）。**GifArbiter**: `queue()`/`setQueue()` accessor 追加（m_processFn は snapshot 外＝callback 不変条件「stateless binding」を構造化）。
+- **callback 直列化（§14.2 要件3）**: 不変条件「simulation 影響 callback は stateless `[this]` binding か guest アドレス」をコードコメント化。VU1 mscal/mscnt=`[this]` lambda（無改変で整合）／GIF packet=test-only 登録（本番未登録）／gsVSyncCallback=guest アドレス（scheduler snapshot 保存済み）。stateful callback 増加時は GameState 登録必須（設計文書化済み）。
+
+**state-hash 拡張（§14.3）**:
+- **X-macro 単一網羅源**: `PS2_GAME_STATE_FIELDS(X)`（ps2_runtime.h・37 state fields・delta output 3 fields 除外）＋`tools/analysis/ggpo_hash_coverage_check.py`（GameState フィールド vs X-macro 照合・**PASS: 40−3=37 一致**）。hash 実装は subsystem 別 hand-written dispatch（X-macro↔hash 同期は review 維持・coverage script が struct↔list 乖離を検出）。
+- **`computeSaveStatePartsHash(SaveStatePartsHash&)`**（ps2_runtime.cpp・non-const: completedDmacMutex lock）: memBlocks（scratchpad+iopRam+gsVram・64KB chunk）/memRegs（GS・VIF0/1・DMA×10 raw（uniform layout static_assert 済み・padding 無）＋EE タイマ field-wise＋TLB field-wise（bool padding 回避）＋ioRegisters **ソート済み key-value**）/vuAndCode（VU0/1 code+data＋codeRegions start/end+modified bitmap）/heap（scalars+blocks）/transient（pending queues＋completed dmac＋path3/vif1＋stalled drain＋gif arbiter queue）/rng（g_newlibRandNext）/aggregate（全 parts fold・rdram は ram=/ram_N がカバー）。
+- **EeScheduler parts 拡張**（EeScheduler.cpp:3467+）: `tctx`（thread 別 full CPU context・r011HashContextFull per-thread）＋`sextra`（eventSequence/invocationSequence/intc/dmac head/tail order/enabled masks/vsyncFlag/TickAddress/gsVSyncCallback+gp/sp＋IRQ handler maps **ソート済み id 順**）＋state-parts 行に `save=`/`tctx=`/`sextra=`/`saveIopGs=`/`saveMemRegs=`/`saveVuCode=`/`saveHeap=`/`saveTr=`/`rng=` 追加＋**state-hash 行に rng= 追加**（D2 プロセス間比較が rng をカバー）。
+- **比較ツール更新**: `tools/analysis/r011_state_hash_compare.py` — LINE_RE rng optional capture（旧ログ互換）＋新フィールド解釈行（parts_save*/parts_tctx/parts_sextra/rng）。
+- **Fingerprint（D1/D4）は診断サブセット維持**（ram/ctx/sched/rng）— §14.3 設計どおり。
+
+**検証 driver（runDeterminismTest 拡張・kind dispatch）**:
+- **D3**（mid-run save→restore→再 run）: checkpoint=N（targetVblank）・resume=N+60。Branch A（direct N+K）vs Branch B（N で saveState → N→N+K → loadState → scheduler reset → N→N+K）fingerprint 一致＋trial 間 reference drift。verdict PASS/FAIL。
+- **STEP**（step ≡ run 同値性）: Mode S（step() ループ targetVblank 回・injected buttons=0xFFFF）vs Mode R（単発 run・injection 無効化後）fingerprint 一致＋trial 間 drift。step_ok 記録。
+- **DELTA**（completeness＋speed）: B=targetVblank/2 で full baseline save＋`resetRdramDirtyTracking` → N=targetVblank まで run → 累積 delta（B→N）を baseFull rdram 上に再構築 → **live rdram hash vs reconstructed hash 一致＝marking 完全性**（不一致＝未 marking 書き込み path 存在）→ speed rhythm（1 frame 毎 delta save・iterations 回・min/avg/max＋full save 比較・pool buffer 経由）→ budget 1667µs 判定。verdict = complete && deltaAvg ≤ budget。
+- main.cpp: kind defaults（D3/STEP=3 trials/600・DELTA=10/600・env override 従来どおり）。
+
+**既知の残留事項（実装時に確認・文書化）**:
+- RPC/SIF rdram marking coverage: **libc stub（memset/memcpy/memclr/memmove/strcpy/strncpy/strcat/strncat/fread）・writeGuestBytes バイトループ・guest heap（guestCalloc/guestRealloc）・syscall 層（Copy/fioRead/writeGuestKernelWord/OSD）・PS2Memory writeN×5・setVSyncFlag は marking 済み**（§14.4 検証 — DELTA divergent=0・場面遷移 memset(0xFF) 漏れを修正）。**ただし `rpcCopyRdram`/`rpcZeroRdram`（Runtime.h バイトループ・RPC プール 0x01F00000+）と RPC.cpp 構造体フィールド書き（SifRpcClientData/ServerData/DataQueue）は marking 外のまま** — 現行 B→N 窓（demo・divergent=0）では未発火だが・production 戦闘窓（SIF RPC アクティブ）では漏れうる → 同検出原則: delta 窓に現れれば DELTA が検出 → 該当 path へ marking 追加（follow-up）。
+- gsVram は GS スレッド所有 → hash は frame 境界（VBlank handler 内・診断間隔）でのみ実行（race 文書化・§14.3）。saveState の gsVram copy race は既存挙動（変更なし）。
+- hash↔X-macro 同期は hand-written dispatch＋review（coverage script は struct↔list を検証・hash 実装↔list は review）。
+- run() 再入性は `clearStopRequest()` で対応（`runToVBlank` 内部 API は不要と確認 — target stop は requestStop のみ・clear で resume 可能）。GGPO 実装時の formal step 検証（SyncTest）は別項目。
+
+**検証結果**（2026-12-09・build9・`.104` local runner・ninja dev LTO OFF ツリー・検証スクリプト `docs/ai/tmp/ggpo_gap_verify.ps1`・ログ `scratch/ggpo_gap_*.log`）:
+
+- **DELTA（§14.1 save 最適化 Stage 0→1）: PASS** — completeness: B=300→N=600 で dirty_pages=369（1,511,424 B）・**divergent_pages=0**・live==recon（`0xd2954ef982bfb723`）・first_incomplete_vblank=0。speed: delta_save avg=**551.66µs** ≤ budget 1667µs（full_save avg 約 2860µs 比較・last_dirty 約 370KB/frame）。
+  - **調査中に実 production バグを特定・修正**: libc stub が rdram へ raw ポインタで marking 外書き込みしていた — `memset`/`memcpy`/`memclr`/`memmove`/`strcpy`/`strncpy`/`strcat`/`strncat`/`fread`（LibC.cpp）＋ `writeGuestBytes` バイトループ（Support.h）＋ guest heap `guestCalloc`/`guestRealloc` ＋ syscall 層 `Copy`/`fioRead`/`writeGuestKernelWord`/OSD ＋ `PS2Memory::write8/16/32/64/128` ＋ `setVSyncFlag`。ゲームの場面遷移 `memset(heap, 0xFF, 約1.5MB)` が tracking を抜け（0x538000-0x76f000 に uniform 0xFF 填充・169 ページ diverge）。marking 20 箇所超（chunk/byte 単位・rdram レンジチェック付き）適用後 divergent=0。**production GGPO では delta save が libc stub 書き込みを脱落 → rollback 破損を生じていた — 修正済み。**
+- **TIMING（§14.1-C pool）: pre-touch 有効** — `preallocateSaveBuffers` を reserve→resize（reserve はページ未コミットで初回 save が約 6.5ms のページコミット成本を払っていた）: cycle1 save=**2730µs**（旧 6576µs）・warm save min/avg/max=2535.8/3014.72/4111.5µs・load=2545.5/2969.41/3559.1µs（50 cycle）。
+- **Overhead A/B: ratio 0.9871**（dirty OFF=0.7399s vs ON=0.7304s・marking コスト ≈0／ノイズ範囲）。
+- **STEP（§14.2 step API）: PASS** — 3 trial・drift=0・step≡run（step_ok=1 match=1）・hashes = D1 参照値（`ram=0x3a1f300ee7ee1cc0 ctx=0x53945e9e9c337bf sched=0x38bd68d38b7ab17a rng=0x1` @ vblank=100）。
+- **hash coverage（§14.3）: PASS** — coverage script（struct 40 field − delta output 3 = X-macro 37）。**D2 DETERMINISTIC ×2**（vblank 100-1100・新フィールド save=/tctx=/sextra=/saveIopGs=/saveMemRegs=/saveVuCode=/saveHeap=/saveTr=/rng= 全一致・fields_first_diff={}）。
+- **decisiveness 回帰: 回帰なし** — D1 PASS（3×600・drift=0）・D4 PASS（100×100・drift=0 → **captured 状態（transient 含む）の save→load が lossless ＝ transient 整合検証済み**）・STEP PASS・D2 DETERMINISTIC。
+- **D3（mid-run save→resume→restore→re-run）: FAIL（残留・P2-b スコープ）** — 3 trial・drift=3。Branch B の resume run（600→660）がホストサブシステム（IOP CPU/scheduler・VU interpreter 内部・RPC/SIF ホスト・audio）を N+K 状態まで前進させるが、loadState は captured 状態（rdram/CPU/transient）のみ復元しサブシステムを巻き戻せない → 再実行が 60 フレーム先行状態から始まる → ram/ctx/sched 乖離（**eeCycle 同一＝タイミングではなく状態内容の乖離**）。§13.3 既知の save gap（サブシステム状態が GameState 外）。transient 整合自体は D4 PASS で lossless を実証。full rollback の巻き戻しには P2-b（サブシステム save/restore）が要る — 実装指示によりスコープ外。
+
 ---
 
 ## 関連正典

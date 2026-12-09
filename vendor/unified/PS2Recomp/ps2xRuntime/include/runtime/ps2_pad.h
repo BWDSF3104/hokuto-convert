@@ -48,6 +48,9 @@ public:
     // the scenario mask; when inactive (attract/battle observation or untrusted
     // detection), the existing scenario/HID/keyboard path is used unchanged.
     void setAutoOpMask(uint16_t mask, bool active);
+    // Determinism step injection (ggpo-rollback-design §14.2): frame-locked
+    // logical input, top priority over auto-op/scenario/hid/keyboard in readState.
+    void setInjectedMask(uint16_t mask, bool active);
 
 private:
     bool parseScenario();
@@ -70,6 +73,8 @@ private:
     std::atomic<bool> m_autoOpActive{false};
     uint16_t m_autoOpLastLoggedMask = 0xFFFFu;
     uint32_t m_autoOpLogCount = 0;
+    std::atomic<uint16_t> m_injectedMask{0xFFFFu};
+    std::atomic<bool> m_injectedActive{false};
 
     bool m_hidEnabled = false;
     bool m_scenarioEnabled = false;

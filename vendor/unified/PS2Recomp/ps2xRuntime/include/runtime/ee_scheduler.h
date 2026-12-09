@@ -411,6 +411,13 @@ public:
     // 0 (default) disables it, so normal runs (host-loop target-vblank stop) are unaffected.
     void setTargetVSyncTick(uint64_t tick) noexcept { m_targetVSyncTick = tick; }
     uint64_t targetVSyncTick() const noexcept { return m_targetVSyncTick; }
+    // Step API support (ggpo-rollback-design §14.2): current vblank counter and
+    // resume-after-target-stop. clearStopRequest is determinism (single-threaded)
+    // use only: step() drives run() to target+1 repeatedly, and run() exits via
+    // requestStop() when the target vblank is reached.
+    uint64_t vsyncTick() const noexcept { return m_vsyncTick; }
+    void clearStopRequest() noexcept { m_stopRequested.store(false, std::memory_order_release); }
+    bool deterministicEnabled() const;
 
     // On-demand state hash (ram/ctx/sched) matching the [r011:state-hash] fields, for
     // D1/D4 in-process comparison without parsing logs.

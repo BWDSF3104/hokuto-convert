@@ -1509,6 +1509,11 @@ void EeScheduler::requestStop()
     m_eventCv.notify_all();
 }
 
+bool EeScheduler::deterministicEnabled() const
+{
+    return schedulerDeterministicEnabled();
+}
+
 void EeScheduler::postEvent(EeEvent event)
 {
     if (event.type == EeEventType::Stop)
@@ -2638,6 +2643,9 @@ void EeScheduler::setVSyncFlag(uint32_t flagAddress, uint32_t tickAddress)
         {
             const uint64_t zero = 0u;
             std::memcpy(m_rdram + physical, &zero, sizeof(zero));
+            // §14.1-A defensive marking (setVSyncFlag tick zero-init; boot-time in
+            // practice, but a mid-run re-init would otherwise leak past tracking).
+            ps2MarkRdramDirty(physical, sizeof(zero));
         }
     }
 }
@@ -3298,6 +3306,8 @@ void EeScheduler::processEvent(const EeEvent &event)
             if (m_rdram && physical <= PS2_RAM_SIZE - sizeof(uint64_t))
             {
                 std::memcpy(m_rdram + physical, &m_vsyncTick, sizeof(m_vsyncTick));
+                // §14.1-A dirty-page marking (vsyncTick counter write).
+                ps2MarkRdramDirty(physical, sizeof(m_vsyncTick));
             }
         }
         m_vsyncFlagAddress = 0u;
@@ -3464,12 +3474,87 @@ void EeScheduler::processEvent(const EeEvent &event)
                 deadlineHash = r011HashU64(deadlineHash, item.sequence);
             }
 
+            // §14.3 save-target coverage extension (ggpo-rollback-design): full
+            // per-thread CPU context, PS2Runtime save-subsystem parts (all saved
+            // state except rdram, which ram=/ram_N cover), and the scheduler
+            // remainder (sequences, IRQ handler maps, vsync addresses, GS callback,
+            // enabled masks). unordered_map iteration is nondeterministic, so the
+            // handler maps are hashed in sorted-id order.
+            uint64_t tctxHash = 0xcbf29ce484222325ull;
+            for (const auto &[tid, item] : m_threads)
+            {
+                if (tid < 0)
+                {
+                    continue;
+                }
+                tctxHash = r011HashContextFull(item.activeContext(), tctxHash);
+            }
+            SaveStatePartsHash saveParts{};
+            m_runtime.computeSaveStatePartsHash(saveParts);
+            uint64_t schedExtraHash = 0xcbf29ce484222325ull;
+            schedExtraHash = r011HashU64(schedExtraHash, m_eventSequence);
+            schedExtraHash = r011HashU64(schedExtraHash, m_invocationSequence);
+            schedExtraHash = r011HashU64(schedExtraHash, static_cast<uint64_t>(static_cast<int64_t>(m_intcHeadOrder)));
+            schedExtraHash = r011HashU64(schedExtraHash, static_cast<uint64_t>(static_cast<int64_t>(m_intcTailOrder)));
+            schedExtraHash = r011HashU64(schedExtraHash, static_cast<uint64_t>(static_cast<int64_t>(m_dmacHeadOrder)));
+            schedExtraHash = r011HashU64(schedExtraHash, static_cast<uint64_t>(static_cast<int64_t>(m_dmacTailOrder)));
+            schedExtraHash = r011HashU64(schedExtraHash, m_enabledIntcMask);
+            schedExtraHash = r011HashU64(schedExtraHash, m_enabledDmacMask);
+            schedExtraHash = r011HashU64(schedExtraHash, m_vsyncFlagAddress);
+            schedExtraHash = r011HashU64(schedExtraHash, m_vsyncTickAddress);
+            schedExtraHash = r011HashU64(schedExtraHash, m_gsVSyncCallback);
+            schedExtraHash = r011HashU64(schedExtraHash, m_gsVSyncCallbackGp);
+            schedExtraHash = r011HashU64(schedExtraHash, m_gsVSyncCallbackSp);
+            schedExtraHash = r011HashU64(schedExtraHash, m_intcHandlers.size());
+            schedExtraHash = r011HashU64(schedExtraHash, m_dmacHandlers.size());
+            {
+                std::vector<int> handlerIds;
+                handlerIds.reserve(m_intcHandlers.size());
+                for (const auto &[hid, handler] : m_intcHandlers)
+                {
+                    handlerIds.push_back(hid);
+                }
+                std::sort(handlerIds.begin(), handlerIds.end());
+                for (const int hid : handlerIds)
+                {
+                    const EeIrqHandler &handler = m_intcHandlers[static_cast<size_t>(hid)];
+                    schedExtraHash = r011HashI32(schedExtraHash, handler.id);
+                    schedExtraHash = r011HashU64(schedExtraHash, handler.cause);
+                    schedExtraHash = r011HashU64(schedExtraHash, handler.handler);
+                    schedExtraHash = r011HashU64(schedExtraHash, handler.argument);
+                    schedExtraHash = r011HashU64(schedExtraHash, handler.gp);
+                    schedExtraHash = r011HashU64(schedExtraHash, handler.sp);
+                    schedExtraHash = r011HashI32(schedExtraHash, handler.enabled ? 1 : 0);
+                }
+            }
+            {
+                std::vector<int> handlerIds;
+                handlerIds.reserve(m_dmacHandlers.size());
+                for (const auto &[hid, handler] : m_dmacHandlers)
+                {
+                    handlerIds.push_back(hid);
+                }
+                std::sort(handlerIds.begin(), handlerIds.end());
+                for (const int hid : handlerIds)
+                {
+                    const EeIrqHandler &handler = m_dmacHandlers[static_cast<size_t>(hid)];
+                    schedExtraHash = r011HashI32(schedExtraHash, handler.id);
+                    schedExtraHash = r011HashU64(schedExtraHash, handler.cause);
+                    schedExtraHash = r011HashU64(schedExtraHash, handler.handler);
+                    schedExtraHash = r011HashU64(schedExtraHash, handler.argument);
+                    schedExtraHash = r011HashU64(schedExtraHash, handler.gp);
+                    schedExtraHash = r011HashU64(schedExtraHash, handler.sp);
+                    schedExtraHash = r011HashI32(schedExtraHash, handler.enabled ? 1 : 0);
+                }
+            }
+
             std::cerr << "[r011:state-hash] vblank=" << m_vsyncTick
                       << " eeCycle=" << snap.eeCycle
                       << " heapEnd=0x" << std::hex << m_runtime.guestHeapEnd()
                       << " ram=0x" << ramHash
                       << " ctx=0x" << ctxHash
                       << " sched=0x" << schedHash
+                      << " rng=0x" << saveParts.rng
                       << std::dec << std::endl;
             std::cerr << "[r011:state-parts] vblank=" << m_vsyncTick
                       << " heapEnd=0x" << std::hex << m_runtime.guestHeapEnd()
@@ -3485,6 +3570,15 @@ void EeScheduler::processEvent(const EeEvent &event)
                       << " pending=0x" << pendingHash
                       << " alarm=0x" << alarmHash
                       << " deadline=0x" << deadlineHash
+                      << " save=0x" << saveParts.aggregate
+                      << " tctx=0x" << tctxHash
+                      << " sextra=0x" << schedExtraHash
+                      << " saveIopGs=0x" << saveParts.memBlocks
+                      << " saveMemRegs=0x" << saveParts.memRegs
+                      << " saveVuCode=0x" << saveParts.vuAndCode
+                      << " saveHeap=0x" << saveParts.heap
+                      << " saveTr=0x" << saveParts.transient
+                      << " rng=0x" << saveParts.rng
                       << " ram=0x" << ramHash;
             for (size_t chunkIndex = 0; chunkIndex < ramChunkHashes.size(); ++chunkIndex)
             {
@@ -3598,6 +3692,9 @@ void EeScheduler::writeGuestU32(uint32_t address, uint32_t value)
         return;
     }
     std::memcpy(m_rdram + physical, &value, sizeof(value));
+    // §14.1-A dirty-page marking: scheduler vsync/semaphore-result writes bypass
+    // the recompiled-code fast-write chokepoints.
+    ps2MarkRdramDirty(physical, sizeof(value));
 }
 
 void EeScheduler::waitForEvent()

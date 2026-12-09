@@ -124,6 +124,14 @@ namespace ps2_syscalls
         if (bytesRead > 0)
         {
             ps2TraceGuestRangeWrite(rdram, bufAddr, static_cast<uint32_t>(bytesRead), "fioRead", ctx);
+            // §14.1-A dirty-page marking (vfs().read writes file data straight into
+            // the guest RAM buffer; bypasses the recompiled fast-write chokepoints).
+            if (hostBuf >= rdram && hostBuf < rdram + PS2_RAM_SIZE)
+            {
+                const uint32_t offset = static_cast<uint32_t>(hostBuf - rdram);
+                const uint32_t room = PS2_RAM_SIZE - offset;
+                ps2MarkRdramDirty(offset, static_cast<uint32_t>(bytesRead < room ? bytesRead : room));
+            }
         }
 
         {

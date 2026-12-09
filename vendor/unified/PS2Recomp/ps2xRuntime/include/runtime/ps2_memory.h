@@ -71,6 +71,35 @@ inline constexpr uint32_t PS2_FIO_S_IFREG = 0x2000;
 static_assert((PS2_RAM_SIZE & (PS2_RAM_SIZE - 1u)) == 0u, "PS2_RAM_SIZE must be a power of two");
 static_assert(PS2_RAM_MASK == (PS2_RAM_SIZE - 1u), "PS2_RAM_MASK must match PS2_RAM_SIZE");
 
+// RDRAM dirty-page tracking (ggpo-rollback-design §14.1-A, 2026-12-09): one byte
+// per 4KB page (8192 entries). Marked by every guest RAM write through the fast
+// write chokepoints (recompiled code via Ps2FastWrite*), the IPU DMA drain, the
+// scheduler vsync writes, and the IOP host guest writes. saveStateDelta copies
+// only dirty pages and clears the bitmap afterwards. PS2X_RDRAM_DIRTY=0 disables
+// marking (A/B overhead measurement); tracking is otherwise always on. The
+// definition lives in ps2_memory.cpp. Contract: offset+size must stay inside
+// 32MB (callers split wrapped writes into two in-range calls).
+extern uint8_t *g_ps2RdramDirtyBitmap;
+extern bool g_ps2RdramDirtyTracking;
+
+constexpr uint32_t PS2_RAM_DIRTY_PAGE_SHIFT = 12u;
+constexpr uint32_t PS2_RAM_DIRTY_PAGE_COUNT = PS2_RAM_SIZE >> PS2_RAM_DIRTY_PAGE_SHIFT;
+
+static inline void ps2MarkRdramDirty(uint32_t offset, uint32_t size)
+{
+    if (!g_ps2RdramDirtyTracking || g_ps2RdramDirtyBitmap == nullptr || size == 0u)
+    {
+        return;
+    }
+    uint8_t *const bitmap = g_ps2RdramDirtyBitmap;
+    const uint32_t first = offset >> PS2_RAM_DIRTY_PAGE_SHIFT;
+    const uint32_t last = (offset + size - 1u) >> PS2_RAM_DIRTY_PAGE_SHIFT;
+    for (uint32_t page = first; page <= last; ++page)
+    {
+        bitmap[page] = 1u;
+    }
+}
+
 inline std::atomic<uint8_t *> &ps2ScratchpadHostPtrStorage()
 {
     static std::atomic<uint8_t *> ptr{nullptr};

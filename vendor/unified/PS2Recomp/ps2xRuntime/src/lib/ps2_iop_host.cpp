@@ -163,6 +163,14 @@ bool PS2IopHostAdapter::writeGuest(uint32_t address, const void *source, size_t 
         uint8_t *const rdram = m_activeRdram ? m_activeRdram : m_runtime.memory().getRDRAM();
         ps2TraceGuestRangeWrite(rdram, address, static_cast<uint32_t>(size), "IopHost::writeGuest", nullptr);
         std::memcpy(destination, source, size);
+        // §14.1-A dirty-page marking: IOP host writes to guest RAM bypass the
+        // recompiled-code fast-write chokepoints.
+        if (rdram != nullptr && destination >= rdram && destination < rdram + PS2_RAM_SIZE)
+        {
+            const uint32_t offset = static_cast<uint32_t>(destination - rdram);
+            const size_t room = PS2_RAM_SIZE - offset;
+            ps2MarkRdramDirty(offset, static_cast<uint32_t>(size < room ? size : room));
+        }
     }
     return true;
 }
@@ -179,6 +187,13 @@ bool PS2IopHostAdapter::zeroGuest(uint32_t address, size_t size)
         uint8_t *const rdram = m_activeRdram ? m_activeRdram : m_runtime.memory().getRDRAM();
         ps2TraceGuestRangeWrite(rdram, address, static_cast<uint32_t>(size), "IopHost::zeroGuest", nullptr);
         std::memset(destination, 0, size);
+        // §14.1-A dirty-page marking (zero fill to guest RAM).
+        if (rdram != nullptr && destination >= rdram && destination < rdram + PS2_RAM_SIZE)
+        {
+            const uint32_t offset = static_cast<uint32_t>(destination - rdram);
+            const size_t room = PS2_RAM_SIZE - offset;
+            ps2MarkRdramDirty(offset, static_cast<uint32_t>(size < room ? size : room));
+        }
     }
     return true;
 }

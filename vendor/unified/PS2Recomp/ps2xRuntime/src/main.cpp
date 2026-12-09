@@ -304,8 +304,20 @@ int main(int argc, char *argv[])
         if (const char *determinismTest = std::getenv("PS2X_DETERMINISM_TEST"))
         {
             const std::string kind = determinismTest;
-            uint32_t iterations = (kind == "D4") ? 100u : 3u;
-            uint64_t targetVblank = (kind == "D4") ? 100u : 600u;
+            // D4: 100 short cycles. D3/STEP/DELTA: gap-verification driver
+            // (ggpo-rollback-design §14) — DELTA wants several rhythm frames
+            // for steady-state speed statistics. Env vars override below.
+            uint32_t iterations = 3u;
+            uint64_t targetVblank = 600u;
+            if (kind == "D4")
+            {
+                iterations = 100u;
+                targetVblank = 100u;
+            }
+            else if (kind == "DELTA")
+            {
+                iterations = 10u;
+            }
             if (const char *iterEnv = std::getenv("PS2X_DETERMINISM_ITERATIONS"))
             {
                 iterations = static_cast<uint32_t>(std::strtoul(iterEnv, nullptr, 10));

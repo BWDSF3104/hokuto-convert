@@ -685,6 +685,12 @@ namespace
                 break;
             }
             *dst = src[i];
+            // §14.1-A dirty-page marking (byte-loop fast path bypasses PS2Memory;
+            // the write8 fallback below marks via writeN).
+            if (dst >= rdram && dst < rdram + PS2_RAM_SIZE)
+            {
+                ps2MarkRdramDirty(static_cast<uint32_t>(dst - rdram), 1u);
+            }
         }
         if (allViaPtrs)
         {

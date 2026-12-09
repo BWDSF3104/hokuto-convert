@@ -3229,7 +3229,11 @@ uint32_t PS2Runtime::guestCalloc(uint32_t count, uint32_t size, uint32_t alignme
         {
             uint32_t physAddr = guestAddr & PS2_RAM_MASK;
             if (physAddr + totalSize <= PS2_RAM_SIZE)
+            {
                 std::memset(rdram + physAddr, 0, totalSize);
+                // §14.1-A dirty-page marking (guestCalloc zero-fill).
+                ps2MarkRdramDirty(physAddr, totalSize);
+            }
         }
     }
 
@@ -3371,7 +3375,13 @@ uint32_t PS2Runtime::guestRealloc(uint32_t guestAddr, uint32_t newSize, uint32_t
         uint32_t dstPhys = newAddr & PS2_RAM_MASK;
         uint32_t srcPhys = oldAddr & PS2_RAM_MASK;
         if (dstPhys + copyBytes <= PS2_RAM_SIZE && srcPhys + copyBytes <= PS2_RAM_SIZE)
+        {
             std::memmove(rdram + dstPhys, rdram + srcPhys, copyBytes);
+            // §14.1-A dirty-page marking (guest heap realloc copy — the port-side
+            // guestRealloc moves block contents; unmarked writes leaked past delta
+            // tracking and were the DELTA completeness divergence source).
+            ps2MarkRdramDirty(dstPhys, copyBytes);
+        }
     }
 
     freeGuestBlockLocked(oldAddr);
@@ -3882,6 +3892,8 @@ void PS2Runtime::setEeSyscallOverride(uint8_t *rdram, uint32_t syscallNumber, ui
     }
     const uint32_t guestAddress = static_cast<uint32_t>(address);
     std::memcpy(rdram + guestAddress, &handler, sizeof(handler));
+    // §14.1-A defensive marking (syscall-table mirror write; boot-time in practice).
+    ps2MarkRdramDirty(guestAddress, sizeof(handler));
     if (handler == 0u)
     {
         m_eeSyscallMirrorAddresses.erase(guestAddress);
@@ -5172,11 +5184,88 @@ namespace
     constexpr size_t kIopRamSize = 2u * 1024u * 1024u;
 }
 
+namespace
+{
+    // §14.2 transient snapshot conversions (GameState POD copies <-> PS2Memory
+    // live state). GifArbiter's m_processFn stays out of snapshots (callback
+    // invariant: stateless [this] bindings or guest addresses, §14.2).
+    PS2Memory::PendingTransfer toPendingTransfer(const PendingTransferSnapshot &s)
+    {
+        PS2Memory::PendingTransfer t;
+        t.fromScratchpad = s.fromScratchpad;
+        t.srcAddr = s.srcAddr;
+        t.qwc = s.qwc;
+        t.chainData = s.chainData;
+        return t;
+    }
+
+    PendingTransferSnapshot fromPendingTransfer(const PS2Memory::PendingTransfer &t)
+    {
+        PendingTransferSnapshot s;
+        s.fromScratchpad = t.fromScratchpad;
+        s.srcAddr = t.srcAddr;
+        s.qwc = t.qwc;
+        s.chainData = t.chainData;
+        return s;
+    }
+
+    GifArbiterPacket toGifArbiterPacket(const GifArbiterPacketSnapshot &s)
+    {
+        GifArbiterPacket p;
+        p.pathId = static_cast<GifPathId>(s.pathId);
+        p.path2DirectHl = s.path2DirectHl;
+        p.path3Image = s.path3Image;
+        p.data = s.data;
+        return p;
+    }
+
+    GifArbiterPacketSnapshot fromGifArbiterPacket(const GifArbiterPacket &p)
+    {
+        GifArbiterPacketSnapshot s;
+        s.pathId = static_cast<uint8_t>(p.pathId);
+        s.path2DirectHl = p.path2DirectHl;
+        s.path3Image = p.path3Image;
+        s.data = p.data;
+        return s;
+    }
+
+    // FNV-1a (offset basis 0xcbf29ce484222325, matching the r011Hash* family).
+    uint64_t ps2Fnv1aBytes(const void *data, size_t bytes, uint64_t hash)
+    {
+        const uint8_t *p = static_cast<const uint8_t *>(data);
+        for (size_t i = 0; i < bytes; ++i)
+        {
+            hash ^= p[i];
+            hash *= 0x100000001b3ull;
+        }
+        return hash;
+    }
+
+    uint64_t ps2Fnv1aChunked(const uint8_t *base, size_t total, uint64_t hash)
+    {
+        constexpr size_t kChunk = 0x10000u;
+        for (size_t off = 0; off < total; off += kChunk)
+        {
+            hash = ps2Fnv1aBytes(base + off, (std::min)(kChunk, total - off), hash);
+        }
+        return hash;
+    }
+}
+
 void PS2Runtime::saveState(GameState &out)
+{
+    out.rdram.assign(m_memory.getRDRAM(), m_memory.getRDRAM() + PS2_RAM_SIZE);
+    // Delta-encoding output fields (§14.1-A): full save clears them.
+    out.rdramDeltaEncoded = false;
+    out.rdramDirtyPages.clear();
+    out.rdramDirtyData.clear();
+    saveStateRemainder(out);
+}
+
+void PS2Runtime::saveStateRemainder(GameState &out)
 {
     PS2Memory &mem = m_memory;
 
-    out.rdram.assign(mem.getRDRAM(), mem.getRDRAM() + PS2_RAM_SIZE);
     out.scratchpad.assign(mem.getScratchpad(), mem.getScratchpad() + PS2_SCRATCHPAD_SIZE);
     out.iopRam.assign(mem.getIOPRAM(), mem.getIOPRAM() + kIopRamSize);
     out.gsVram.assign(mem.getGSVRAM(), mem.getGSVRAM() + PS2_GS_VRAM_SIZE);
@@ -5251,6 +5340,9 @@ void PS2Runtime::saveState(GameState &out)
         out.guestHeapBlocks.push_back(s);
     }
 
+    // §14.2 transient-consistency capture (mid-run save/restore, D3).
+    captureTransientState(out);
+
     if (m_eeScheduler)
     {
         m_eeScheduler->saveState(out.scheduler);
@@ -5259,12 +5351,20 @@ void PS2Runtime::saveState(GameState &out)
 
 void PS2Runtime::loadState(const GameState &in)
 {
+    if (m_memory.getRDRAM() != nullptr && in.rdram.size() == PS2_RAM_SIZE)
+    {
+        std::memcpy(m_memory.getRDRAM(), in.rdram.data(), PS2_RAM_SIZE);
+        // §14.1-A: the restore bypasses the write chokepoints — re-baseline the
+        // dirty bitmap so the next delta save covers changes since this restore.
+        resetRdramDirtyTracking();
+    }
+    restoreStateExceptRdram(in);
+}
+
+void PS2Runtime::restoreStateExceptRdram(const GameState &in)
+{
     PS2Memory &mem = m_memory;
 
-    if (mem.getRDRAM() != nullptr && in.rdram.size() == PS2_RAM_SIZE)
-    {
-        std::memcpy(mem.getRDRAM(), in.rdram.data(), PS2_RAM_SIZE);
-    }
     if (mem.getScratchpad() != nullptr && in.scratchpad.size() == PS2_SCRATCHPAD_SIZE)
     {
         std::memcpy(mem.getScratchpad(), in.scratchpad.data(), PS2_SCRATCHPAD_SIZE);
@@ -5322,21 +5422,11 @@ void PS2Runtime::loadState(const GameState &in)
         region.modified = s.modified;
         mem.m_codeRegions.push_back(std::move(region));
     }
-    // Reset transient transfer/completion state. These are empty at the initial state,
-    // so restoring the initial snapshot means clearing leftovers from a prior run.
-    // (Capturing mid-run transient state for GGPO rollback is a follow-up.)
-    mem.m_pendingGifTransfers.clear();
-    mem.m_pendingVif0Transfers.clear();
-    mem.m_pendingVif1Transfers.clear();
-    {
-        std::lock_guard<std::mutex> lock(mem.m_completedDmacMutex);
-        mem.m_completedDmacCauses.clear();
-    }
-    mem.m_path3Masked = false;
-    mem.m_path3MaskedFifo.clear();
-    mem.m_vif1PendingPath2ImageQwc = 0;
-    mem.m_vif1PendingPath2DirectHl = false;
-    mem.m_stalledDrainChannel = 0;
+    // §14.2 transient-consistency restore: the snapshot carries the transient
+    // transfer state (empty for the initial boot capture, mid-run populated), so
+    // restoring it makes mid-run save→restore→re-run (D3) consistent and subsumes
+    // the old clear-only behavior (initial capture restores empty vectors).
+    restoreTransientState(mem, in);
 
     ps2_stubs::setRandState(in.rng);
     m_cpuContext = in.cpu;
@@ -5360,6 +5450,416 @@ void PS2Runtime::loadState(const GameState &in)
     {
         m_eeScheduler->loadState(in.scheduler);
     }
+}
+
+void PS2Runtime::captureTransientState(GameState &out)
+{
+    // Non-const: m_completedDmacMutex is locked below for the causes copy.
+    PS2Memory &mem = m_memory;
+    out.pendingGifTransfers.clear();
+    out.pendingGifTransfers.reserve(mem.m_pendingGifTransfers.size());
+    for (const auto &t : mem.m_pendingGifTransfers)
+    {
+        out.pendingGifTransfers.push_back(fromPendingTransfer(t));
+    }
+    out.pendingVif0Transfers.clear();
+    out.pendingVif0Transfers.reserve(mem.m_pendingVif0Transfers.size());
+    for (const auto &t : mem.m_pendingVif0Transfers)
+    {
+        out.pendingVif0Transfers.push_back(fromPendingTransfer(t));
+    }
+    out.pendingVif1Transfers.clear();
+    out.pendingVif1Transfers.reserve(mem.m_pendingVif1Transfers.size());
+    for (const auto &t : mem.m_pendingVif1Transfers)
+    {
+        out.pendingVif1Transfers.push_back(fromPendingTransfer(t));
+    }
+    {
+        std::lock_guard<std::mutex> lock(mem.m_completedDmacMutex);
+        out.completedDmacCauses = mem.m_completedDmacCauses;
+    }
+    out.path3Masked = mem.m_path3Masked;
+    out.path3MaskedFifo = mem.m_path3MaskedFifo;
+    out.vif1PendingPath2ImageQwc = mem.m_vif1PendingPath2ImageQwc;
+    out.vif1PendingPath2DirectHl = mem.m_vif1PendingPath2DirectHl;
+    out.stalledDrainChannel = mem.m_stalledDrainChannel;
+    out.gifArbiterQueue.clear();
+    out.gifArbiterQueue.reserve(m_gifArbiter.queue().size());
+    for (const auto &p : m_gifArbiter.queue())
+    {
+        out.gifArbiterQueue.push_back(fromGifArbiterPacket(p));
+    }
+}
+
+void PS2Runtime::restoreTransientState(PS2Memory &mem, const GameState &in)
+{
+    mem.m_pendingGifTransfers.clear();
+    mem.m_pendingGifTransfers.reserve(in.pendingGifTransfers.size());
+    for (const auto &s : in.pendingGifTransfers)
+    {
+        mem.m_pendingGifTransfers.push_back(toPendingTransfer(s));
+    }
+    mem.m_pendingVif0Transfers.clear();
+    mem.m_pendingVif0Transfers.reserve(in.pendingVif0Transfers.size());
+    for (const auto &s : in.pendingVif0Transfers)
+    {
+        mem.m_pendingVif0Transfers.push_back(toPendingTransfer(s));
+    }
+    mem.m_pendingVif1Transfers.clear();
+    mem.m_pendingVif1Transfers.reserve(in.pendingVif1Transfers.size());
+    for (const auto &s : in.pendingVif1Transfers)
+    {
+        mem.m_pendingVif1Transfers.push_back(toPendingTransfer(s));
+    }
+    {
+        std::lock_guard<std::mutex> lock(mem.m_completedDmacMutex);
+        mem.m_completedDmacCauses = in.completedDmacCauses;
+    }
+    mem.m_path3Masked = in.path3Masked;
+    mem.m_path3MaskedFifo = in.path3MaskedFifo;
+    mem.m_vif1PendingPath2ImageQwc = in.vif1PendingPath2ImageQwc;
+    mem.m_vif1PendingPath2DirectHl = in.vif1PendingPath2DirectHl;
+    mem.m_stalledDrainChannel = in.stalledDrainChannel;
+    std::vector<GifArbiterPacket> queue;
+    queue.reserve(in.gifArbiterQueue.size());
+    for (const auto &s : in.gifArbiterQueue)
+    {
+        queue.push_back(toGifArbiterPacket(s));
+    }
+    m_gifArbiter.setQueue(std::move(queue));
+}
+
+void PS2Runtime::saveStateDelta(GameState &out)
+{
+    // §14.1-A: rdram as dirty-page list (bitmap since the last delta save /
+    // tracking reset); the bitmap is consumed (cleared per page) by this call.
+    out.rdramDeltaEncoded = true;
+    out.rdramDirtyPages.clear();
+    out.rdramDirtyData.clear();
+    out.rdram.clear();
+    uint8_t *const bitmap = g_ps2RdramDirtyBitmap;
+    if (bitmap != nullptr && g_ps2RdramDirtyTracking && m_memory.getRDRAM() != nullptr)
+    {
+        constexpr uint32_t kPageSize = 4096u;
+        const uint32_t pageCount = PS2_RAM_DIRTY_PAGE_COUNT;
+        out.rdramDirtyPages.reserve(pageCount / 4u);
+        for (uint32_t page = 0; page < pageCount; ++page)
+        {
+            if (bitmap[page] != 0u)
+            {
+                bitmap[page] = 0u;
+                out.rdramDirtyPages.push_back(page);
+                const uint8_t *const src =
+                    m_memory.getRDRAM() + static_cast<size_t>(page) * kPageSize;
+                out.rdramDirtyData.insert(out.rdramDirtyData.end(), src, src + kPageSize);
+            }
+        }
+    }
+    saveStateRemainder(out);
+}
+
+void PS2Runtime::loadStateDelta(const GameState &in)
+{
+    // §14.1-A: apply delta rdram pages on top of the current rdram (caller
+    // contract: current rdram == the delta's base state), then restore the
+    // always-full remainder (same code path as loadState).
+    uint8_t *const rdram = m_memory.getRDRAM();
+    if (rdram != nullptr && in.rdramDeltaEncoded &&
+        in.rdramDirtyData.size() == in.rdramDirtyPages.size() * 4096u)
+    {
+        for (size_t i = 0; i < in.rdramDirtyPages.size(); ++i)
+        {
+            const uint32_t page = in.rdramDirtyPages[i];
+            if (page < PS2_RAM_DIRTY_PAGE_COUNT)
+            {
+                std::memcpy(rdram + static_cast<size_t>(page) * 4096u,
+                            in.rdramDirtyData.data() + i * 4096u, 4096u);
+            }
+        }
+        // §14.1-A: delta application bypasses the chokepoints — re-baseline.
+        resetRdramDirtyTracking();
+    }
+    restoreStateExceptRdram(in);
+}
+
+void PS2Runtime::resetRdramDirtyTracking()
+{
+    if (g_ps2RdramDirtyBitmap != nullptr)
+    {
+        std::memset(g_ps2RdramDirtyBitmap, 0, PS2_RAM_DIRTY_PAGE_COUNT);
+    }
+}
+
+uint32_t PS2Runtime::rdramDirtyPageCount() const
+{
+    uint32_t count = 0;
+    if (g_ps2RdramDirtyBitmap != nullptr)
+    {
+        for (uint32_t page = 0; page < PS2_RAM_DIRTY_PAGE_COUNT; ++page)
+        {
+            count += (g_ps2RdramDirtyBitmap[page] != 0u) ? 1u : 0u;
+        }
+    }
+    return count;
+}
+
+void PS2Runtime::preallocateSaveBuffers()
+{
+    for (GameState &buffer : m_saveBufferPool)
+    {
+        // resize (not reserve): reserve() leaves size 0 and pages uncommitted,
+        // so the first save into a pooled buffer would pay the page-commit cost
+        // (~6.5ms). resize commits and zero-fills up front; later assign() /
+        // clear()+refill copy in place into the committed pages (§14.1-C).
+        buffer.rdram.resize(PS2_RAM_SIZE);
+        buffer.scratchpad.resize(PS2_SCRATCHPAD_SIZE);
+        buffer.iopRam.resize(2u * 1024u * 1024u);
+        buffer.gsVram.resize(PS2_GS_VRAM_SIZE);
+        buffer.vu0Code.resize(PS2_VU0_CODE_SIZE);
+        buffer.vu0Data.resize(PS2_VU0_DATA_SIZE);
+        buffer.vu1Code.resize(PS2_VU1_CODE_SIZE);
+        buffer.vu1Data.resize(PS2_VU1_DATA_SIZE);
+    }
+    m_saveBuffersPreallocated = true;
+}
+
+GameState &PS2Runtime::acquireSaveBuffer()
+{
+    if (!m_saveBuffersPreallocated)
+    {
+        preallocateSaveBuffers();
+    }
+    GameState &buffer = m_saveBufferPool[m_saveBufferNext];
+    m_saveBufferNext = (m_saveBufferNext + 1u) % static_cast<uint32_t>(m_saveBufferPool.size());
+    return buffer;
+}
+
+bool PS2Runtime::step(const FrameInput &frame)
+{
+    if (!m_eeScheduler)
+    {
+        return false;
+    }
+    if (!m_eeScheduler->deterministicEnabled())
+    {
+        std::cerr << "[step] deterministic scheduler mode required (PS2X_SCHED_DETERMINISTIC=1)"
+                  << std::endl;
+        return false;
+    }
+    // Frame-locked logical input injection (top priority in readState, §14.2).
+    padBackend().setInjectedMask(static_cast<uint16_t>(frame.buttons), true);
+    const uint64_t before = m_eeScheduler->vsyncTick();
+    m_eeScheduler->setTargetVSyncTick(before + 1u);
+    m_eeScheduler->run();
+    m_eeScheduler->clearStopRequest();
+    m_eeScheduler->setTargetVSyncTick(0);
+    const bool advanced = m_eeScheduler->vsyncTick() > before;
+    if (!advanced)
+    {
+        std::cerr << "[step] frame=" << frame.frameNumber
+                  << " did not advance (scheduler stopped?)" << std::endl;
+    }
+    return advanced;
+}
+
+void PS2Runtime::computeSaveStatePartsHash(SaveStatePartsHash &out)
+{
+    PS2Memory &mem = m_memory;
+    constexpr uint64_t kOffset = 0xcbf29ce484222325ull;
+
+    // memBlocks: scratchpad + iopRam + gsVram (64KB chunks). gsVram is GS-thread
+    // owned: this runs at the diagnostic hash interval inside the VBlank handler
+    // (frame boundary), so GS raster writes are not concurrently active in the
+    // determinism context (§14.3 race note).
+    out.memBlocks = kOffset;
+    if (mem.getScratchpad() != nullptr)
+    {
+        out.memBlocks = ps2Fnv1aBytes(mem.getScratchpad(), PS2_SCRATCHPAD_SIZE, out.memBlocks);
+    }
+    if (mem.getIOPRAM() != nullptr)
+    {
+        out.memBlocks = ps2Fnv1aChunked(mem.getIOPRAM(), 2u * 1024u * 1024u, out.memBlocks);
+    }
+    if (mem.getGSVRAM() != nullptr)
+    {
+        out.memBlocks = ps2Fnv1aChunked(mem.getGSVRAM(), PS2_GS_VRAM_SIZE, out.memBlocks);
+    }
+
+    // memRegs: GS + VIF0/VIF1 + DMA regs (uniform layouts, static_assert'd — no
+    // padding; GSRegisters atomics are lock-free 8-byte, benign diagnostic read)
+    // + EE timers (field-wise) + TLB (field-wise: bool padding) + ioRegisters
+    // (sorted key-value; unordered_map order is nondeterministic).
+    out.memRegs = kOffset;
+    out.memRegs = ps2Fnv1aBytes(&mem.gs_regs, sizeof(GSRegisters), out.memRegs);
+    out.memRegs = ps2Fnv1aBytes(&mem.vif0_regs, sizeof(VIFRegisters), out.memRegs);
+    out.memRegs = ps2Fnv1aBytes(&mem.vif1_regs, sizeof(VIFRegisters), out.memRegs);
+    for (int i = 0; i < 10; ++i)
+    {
+        out.memRegs = ps2Fnv1aBytes(&mem.dma_regs[i], sizeof(DMARegisters), out.memRegs);
+    }
+    for (int i = 0; i < 4; ++i)
+    {
+        const auto &t = mem.m_eeTimers[static_cast<size_t>(i)];
+        out.memRegs = ps2Fnv1aBytes(&t.count, sizeof(uint32_t), out.memRegs);
+        out.memRegs = ps2Fnv1aBytes(&t.mode, sizeof(uint32_t), out.memRegs);
+        out.memRegs = ps2Fnv1aBytes(&t.compare, sizeof(uint32_t), out.memRegs);
+        out.memRegs = ps2Fnv1aBytes(&t.hold, sizeof(uint32_t), out.memRegs);
+        out.memRegs = ps2Fnv1aBytes(&t.clockRemainder, sizeof(uint64_t), out.memRegs);
+    }
+    const size_t tlbCount = mem.m_tlbEntries.size();
+    out.memRegs = ps2Fnv1aBytes(&tlbCount, sizeof(size_t), out.memRegs);
+    for (const auto &entry : mem.m_tlbEntries)
+    {
+        out.memRegs = ps2Fnv1aBytes(&entry.vpn, sizeof(uint32_t), out.memRegs);
+        out.memRegs = ps2Fnv1aBytes(&entry.pfn, sizeof(uint32_t), out.memRegs);
+        out.memRegs = ps2Fnv1aBytes(&entry.mask, sizeof(uint32_t), out.memRegs);
+        const uint8_t valid = entry.valid ? 1u : 0u;
+        out.memRegs = ps2Fnv1aBytes(&valid, sizeof(uint8_t), out.memRegs);
+    }
+    {
+        std::vector<std::pair<uint32_t, uint32_t>> sortedIo;
+        sortedIo.reserve(mem.m_ioRegisters.size());
+        for (const auto &[key, value] : mem.m_ioRegisters)
+        {
+            sortedIo.emplace_back(key, value);
+        }
+        std::sort(sortedIo.begin(), sortedIo.end());
+        const size_t ioCount = sortedIo.size();
+        out.memRegs = ps2Fnv1aBytes(&ioCount, sizeof(size_t), out.memRegs);
+        for (const auto &[key, value] : sortedIo)
+        {
+            out.memRegs = ps2Fnv1aBytes(&key, sizeof(uint32_t), out.memRegs);
+            out.memRegs = ps2Fnv1aBytes(&value, sizeof(uint32_t), out.memRegs);
+        }
+    }
+
+    // vuAndCode: VU0/VU1 code+data + codeRegions (start/end + modified bitmap).
+    out.vuAndCode = kOffset;
+    if (mem.m_vu0Code != nullptr)
+    {
+        out.vuAndCode = ps2Fnv1aBytes(mem.m_vu0Code, PS2_VU0_CODE_SIZE, out.vuAndCode);
+        out.vuAndCode = ps2Fnv1aBytes(mem.m_vu0Data, PS2_VU0_DATA_SIZE, out.vuAndCode);
+        out.vuAndCode = ps2Fnv1aBytes(mem.m_vu1Code, PS2_VU1_CODE_SIZE, out.vuAndCode);
+        out.vuAndCode = ps2Fnv1aBytes(mem.m_vu1Data, PS2_VU1_DATA_SIZE, out.vuAndCode);
+    }
+    const size_t codeRegionCount = mem.m_codeRegions.size();
+    out.vuAndCode = ps2Fnv1aBytes(&codeRegionCount, sizeof(size_t), out.vuAndCode);
+    for (const auto &region : mem.m_codeRegions)
+    {
+        out.vuAndCode = ps2Fnv1aBytes(&region.start, sizeof(uint32_t), out.vuAndCode);
+        out.vuAndCode = ps2Fnv1aBytes(&region.end, sizeof(uint32_t), out.vuAndCode);
+        const size_t modifiedBits = region.modified.size();
+        out.vuAndCode = ps2Fnv1aBytes(&modifiedBits, sizeof(size_t), out.vuAndCode);
+        for (size_t bit = 0; bit < region.modified.size(); ++bit)
+        {
+            const uint8_t modifiedBit = region.modified[bit] ? 1u : 0u;
+            out.vuAndCode = ps2Fnv1aBytes(&modifiedBit, sizeof(uint8_t), out.vuAndCode);
+        }
+    }
+
+    // heap: scalars + blocks.
+    out.heap = kOffset;
+    out.heap = ps2Fnv1aBytes(&m_guestHeapBase, sizeof(uint32_t), out.heap);
+    out.heap = ps2Fnv1aBytes(&m_guestHeapEnd, sizeof(uint32_t), out.heap);
+    out.heap = ps2Fnv1aBytes(&m_guestHeapLimit, sizeof(uint32_t), out.heap);
+    out.heap = ps2Fnv1aBytes(&m_guestHeapSuggestedBase, sizeof(uint32_t), out.heap);
+    const uint8_t heapConfigured = m_guestHeapConfigured ? 1u : 0u;
+    out.heap = ps2Fnv1aBytes(&heapConfigured, sizeof(uint8_t), out.heap);
+    out.heap = ps2Fnv1aBytes(&m_asyncCallbackStackFloor, sizeof(uint32_t), out.heap);
+    out.heap = ps2Fnv1aBytes(&m_asyncCallbackStackTop, sizeof(uint32_t), out.heap);
+    const size_t heapBlockCount = m_guestHeapBlocks.size();
+    out.heap = ps2Fnv1aBytes(&heapBlockCount, sizeof(size_t), out.heap);
+    for (const auto &block : m_guestHeapBlocks)
+    {
+        out.heap = ps2Fnv1aBytes(&block.addr, sizeof(uint32_t), out.heap);
+        out.heap = ps2Fnv1aBytes(&block.size, sizeof(uint32_t), out.heap);
+        const uint8_t blockFree = block.free ? 1u : 0u;
+        out.heap = ps2Fnv1aBytes(&blockFree, sizeof(uint8_t), out.heap);
+    }
+
+    // transient: pending transfer queues + completed dmac causes + path3/vif1
+    // pending state + stalled drain + gif arbiter queue (§14.2 capture set).
+    out.transient = kOffset;
+    const auto hashPendingQueue =
+        [](uint64_t hash, const std::vector<PS2Memory::PendingTransfer> &queue)
+    {
+        const size_t queueSize = queue.size();
+        hash = ps2Fnv1aBytes(&queueSize, sizeof(size_t), hash);
+        for (const auto &t : queue)
+        {
+            const uint8_t fromScratch = t.fromScratchpad ? 1u : 0u;
+            hash = ps2Fnv1aBytes(&fromScratch, sizeof(uint8_t), hash);
+            hash = ps2Fnv1aBytes(&t.srcAddr, sizeof(uint32_t), hash);
+            hash = ps2Fnv1aBytes(&t.qwc, sizeof(uint32_t), hash);
+            const size_t chainSize = t.chainData.size();
+            hash = ps2Fnv1aBytes(&chainSize, sizeof(size_t), hash);
+            if (!t.chainData.empty())
+            {
+                hash = ps2Fnv1aBytes(t.chainData.data(), t.chainData.size(), hash);
+            }
+        }
+        return hash;
+    };
+    out.transient = hashPendingQueue(out.transient, mem.m_pendingGifTransfers);
+    out.transient = hashPendingQueue(out.transient, mem.m_pendingVif0Transfers);
+    out.transient = hashPendingQueue(out.transient, mem.m_pendingVif1Transfers);
+    {
+        std::lock_guard<std::mutex> lock(mem.m_completedDmacMutex);
+        const size_t causeCount = mem.m_completedDmacCauses.size();
+        out.transient = ps2Fnv1aBytes(&causeCount, sizeof(size_t), out.transient);
+        for (const uint32_t cause : mem.m_completedDmacCauses)
+        {
+            out.transient = ps2Fnv1aBytes(&cause, sizeof(uint32_t), out.transient);
+        }
+    }
+    const uint8_t path3MaskedByte = mem.m_path3Masked ? 1u : 0u;
+    out.transient = ps2Fnv1aBytes(&path3MaskedByte, sizeof(uint8_t), out.transient);
+    const size_t fifoCount = mem.m_path3MaskedFifo.size();
+    out.transient = ps2Fnv1aBytes(&fifoCount, sizeof(size_t), out.transient);
+    for (const auto &fifo : mem.m_path3MaskedFifo)
+    {
+        const size_t fifoSize = fifo.size();
+        out.transient = ps2Fnv1aBytes(&fifoSize, sizeof(size_t), out.transient);
+        if (!fifo.empty())
+        {
+            out.transient = ps2Fnv1aBytes(fifo.data(), fifo.size(), out.transient);
+        }
+    }
+    out.transient = ps2Fnv1aBytes(&mem.m_vif1PendingPath2ImageQwc, sizeof(uint32_t), out.transient);
+    const uint8_t path2DirectHlByte = mem.m_vif1PendingPath2DirectHl ? 1u : 0u;
+    out.transient = ps2Fnv1aBytes(&path2DirectHlByte, sizeof(uint8_t), out.transient);
+    out.transient = ps2Fnv1aBytes(&mem.m_stalledDrainChannel, sizeof(uint32_t), out.transient);
+    const std::vector<GifArbiterPacket> &arbiterQueue = m_gifArbiter.queue();
+    const size_t arbiterCount = arbiterQueue.size();
+    out.transient = ps2Fnv1aBytes(&arbiterCount, sizeof(size_t), out.transient);
+    for (const auto &packet : arbiterQueue)
+    {
+        out.transient = ps2Fnv1aBytes(&packet.pathId, sizeof(uint8_t), out.transient);
+        const uint8_t p2hl = packet.path2DirectHl ? 1u : 0u;
+        const uint8_t p3img = packet.path3Image ? 1u : 0u;
+        out.transient = ps2Fnv1aBytes(&p2hl, sizeof(uint8_t), out.transient);
+        out.transient = ps2Fnv1aBytes(&p3img, sizeof(uint8_t), out.transient);
+        const size_t packetDataSize = packet.data.size();
+        out.transient = ps2Fnv1aBytes(&packetDataSize, sizeof(size_t), out.transient);
+        if (!packet.data.empty())
+        {
+            out.transient = ps2Fnv1aBytes(packet.data.data(), packet.data.size(), out.transient);
+        }
+    }
+
+    // rng: guest-visible RNG (host static g_newlibRandNext).
+    out.rng = kOffset;
+    const uint64_t rngValue = ps2_stubs::getRandState();
+    out.rng = ps2Fnv1aBytes(&rngValue, sizeof(uint64_t), out.rng);
+
+    // aggregate: fold all parts (rdram is covered by the ram=/ram_N fields).
+    out.aggregate = kOffset;
+    out.aggregate = ps2Fnv1aBytes(&out.memBlocks, sizeof(uint64_t), out.aggregate);
+    out.aggregate = ps2Fnv1aBytes(&out.memRegs, sizeof(uint64_t), out.aggregate);
+    out.aggregate = ps2Fnv1aBytes(&out.vuAndCode, sizeof(uint64_t), out.aggregate);
+    out.aggregate = ps2Fnv1aBytes(&out.heap, sizeof(uint64_t), out.aggregate);
+    out.aggregate = ps2Fnv1aBytes(&out.transient, sizeof(uint64_t), out.aggregate);
+    out.aggregate = ps2Fnv1aBytes(&out.rng, sizeof(uint64_t), out.aggregate);
 }
 
 void PS2Runtime::captureInitialState()
@@ -5390,6 +5890,318 @@ void PS2Runtime::determinismReset()
     ps2_stubs::resetAudioStubState();
     ps2_stubs::resetMpegStubState();
     m_stopRequested.store(false, std::memory_order_relaxed);
+}
+
+void PS2Runtime::runGapTest(const std::string &kind, uint32_t iterations, uint64_t targetVblank)
+{
+    // Gap-verification driver (ggpo-rollback-design §14): D3 (mid-run save →
+    // restore → re-run), STEP (step loop ≡ single run), DELTA (dirty-page
+    // completeness + delta save speed). Runs after the simulation-only boot in
+    // runDeterminismTest; scheduler pattern mirrors the D1 loop (reset → target
+    // → run → clearStop).
+    const auto runToTarget = [this](uint64_t target)
+    {
+        m_eeScheduler->setTargetVSyncTick(target);
+        m_eeScheduler->run();
+        m_eeScheduler->clearStopRequest();
+        m_eeScheduler->setTargetVSyncTick(0);
+    };
+    const auto fingerprintNow = [this]()
+    {
+        DeterminismFingerprint fp = m_eeScheduler->computeStateHashFingerprint();
+        fp.rng = ps2_stubs::getRandState();
+        return fp;
+    };
+    const auto fingerprintsMatch =
+        [](const DeterminismFingerprint &a, const DeterminismFingerprint &b)
+    {
+        return a.ramHash == b.ramHash && a.ctxHash == b.ctxHash && a.schedHash == b.schedHash &&
+               a.rng == b.rng && a.eeCycle == b.eeCycle && a.vsyncTick == b.vsyncTick;
+    };
+
+    if (kind == "D3")
+    {
+        const uint64_t checkpointVblank = targetVblank;
+        const uint64_t resumeVblank = targetVblank + 60u; // K=60 frames after checkpoint
+        DeterminismFingerprint reference{};
+        bool haveReference = false;
+        uint32_t driftCount = 0;
+        for (uint32_t trial = 0; trial < iterations; ++trial)
+        {
+            // Branch A: initial state → direct run to N+K.
+            determinismReset();
+            m_eeScheduler->reset(m_memory.getRDRAM(), m_cpuContext);
+            runToTarget(resumeVblank);
+            const DeterminismFingerprint fpA = fingerprintNow();
+
+            // Branch B: checkpoint at N (mid-run save), run N→N+K, restore, re-run.
+            determinismReset();
+            m_eeScheduler->reset(m_memory.getRDRAM(), m_cpuContext);
+            runToTarget(checkpointVblank);
+            GameState midState{};
+            saveState(midState);
+            runToTarget(resumeVblank);
+            loadState(midState);
+            m_eeScheduler->reset(m_memory.getRDRAM(), m_cpuContext);
+            runToTarget(resumeVblank);
+            const DeterminismFingerprint fpB = fingerprintNow();
+
+            const bool match = fingerprintsMatch(fpA, fpB);
+            std::cerr << "[determinism:D3] trial=" << (trial + 1)
+                      << " checkpoint_vblank=" << checkpointVblank
+                      << " resume_vblank=" << resumeVblank
+                      << " match=" << (match ? 1 : 0)
+                      << " A: ram=0x" << std::hex << fpA.ramHash << " ctx=0x" << fpA.ctxHash
+                      << " sched=0x" << fpA.schedHash << " eeCycle=0x" << fpA.eeCycle
+                      << " B: ram=0x" << fpB.ramHash << " ctx=0x" << fpB.ctxHash
+                      << " sched=0x" << fpB.schedHash << " eeCycle=0x" << fpB.eeCycle
+                      << " rng=0x" << fpB.rng << std::dec
+                      << std::endl;
+            if (!haveReference)
+            {
+                reference = fpA;
+                haveReference = true;
+            }
+            else if (!fingerprintsMatch(reference, fpA))
+            {
+                ++driftCount;
+            }
+            if (!match)
+            {
+                ++driftCount;
+            }
+        }
+        std::cerr << "[determinism:D3] verdict=" << (driftCount == 0u ? "PASS" : "FAIL")
+                  << " trials=" << iterations << " drift=" << driftCount << std::endl;
+        return;
+    }
+
+    if (kind == "STEP")
+    {
+        DeterminismFingerprint reference{};
+        bool haveReference = false;
+        uint32_t driftCount = 0;
+        for (uint32_t trial = 0; trial < iterations; ++trial)
+        {
+            // Mode S: step loop to targetVblank (injected input = released).
+            determinismReset();
+            m_eeScheduler->reset(m_memory.getRDRAM(), m_cpuContext);
+            bool stepOk = true;
+            for (uint64_t frame = 0; frame < targetVblank; ++frame)
+            {
+                FrameInput input;
+                input.frameNumber = frame;
+                input.buttons = 0xFFFFu; // released — matches the realtime default
+                if (!step(input))
+                {
+                    stepOk = false;
+                    break;
+                }
+            }
+            const DeterminismFingerprint fpS = fingerprintNow();
+
+            // Mode R: single run to targetVblank (injection disabled).
+            padBackend().setInjectedMask(0xFFFFu, false);
+            determinismReset();
+            m_eeScheduler->reset(m_memory.getRDRAM(), m_cpuContext);
+            runToTarget(targetVblank);
+            const DeterminismFingerprint fpR = fingerprintNow();
+
+            const bool match = stepOk && fingerprintsMatch(fpS, fpR);
+            std::cerr << "[determinism:STEP] trial=" << (trial + 1)
+                      << " target_vblank=" << targetVblank
+                      << " step_ok=" << (stepOk ? 1 : 0)
+                      << " match=" << (match ? 1 : 0)
+                      << " ram=0x" << std::hex << fpS.ramHash << " ctx=0x" << fpS.ctxHash
+                      << " sched=0x" << fpS.schedHash << " rng=0x" << fpS.rng << std::dec
+                      << std::endl;
+            if (!haveReference)
+            {
+                reference = fpS;
+                haveReference = true;
+            }
+            else if (!fingerprintsMatch(reference, fpS))
+            {
+                ++driftCount;
+            }
+            if (!match)
+            {
+                ++driftCount;
+            }
+        }
+        std::cerr << "[determinism:STEP] verdict=" << (driftCount == 0u ? "PASS" : "FAIL")
+                  << " trials=" << iterations << " drift=" << driftCount << std::endl;
+        return;
+    }
+
+    // DELTA: dirty-page completeness + delta save speed (§14.1-A).
+    {
+        const uint64_t baseVblank = targetVblank / 2u; // B: baseline frame
+        const uint64_t checkVblank = targetVblank;     // N: completeness frame
+        determinismReset();
+        m_eeScheduler->reset(m_memory.getRDRAM(), m_cpuContext);
+        runToTarget(baseVblank);
+        GameState baseFull{};
+        saveState(baseFull);
+        resetRdramDirtyTracking(); // bitmap clean from B
+
+        // §14.1-A diagnostic (2026-12-09): segment checkpoints (50 vblank each)
+        // localize the first incomplete window; a page-level scan localizes the
+        // divergent pages (writer-region hint). The union of segment deltas equals
+        // the single B→N delta; unique page count is tracked for continuity.
+        std::vector<uint8_t> reconstructed = baseFull.rdram;
+        std::vector<uint8_t> seenPages(PS2_RAM_DIRTY_PAGE_COUNT, 0u);
+        uint32_t dirtyPages = 0u;
+        uint64_t firstIncompleteVblank = 0u;
+        const uint64_t segSpan = 50u;
+        for (uint64_t segEnd = baseVblank + segSpan; segEnd <= checkVblank; segEnd += segSpan)
+        {
+            runToTarget(segEnd);
+            GameState segDelta{};
+            saveStateDelta(segDelta);
+            if (reconstructed.size() == PS2_RAM_SIZE &&
+                segDelta.rdramDirtyData.size() == segDelta.rdramDirtyPages.size() * 4096u)
+            {
+                for (size_t i = 0; i < segDelta.rdramDirtyPages.size(); ++i)
+                {
+                    const uint32_t page = segDelta.rdramDirtyPages[i];
+                    if (page < PS2_RAM_DIRTY_PAGE_COUNT)
+                    {
+                        if (seenPages[page] == 0u)
+                        {
+                            seenPages[page] = 1u;
+                            ++dirtyPages;
+                        }
+                        std::memcpy(reconstructed.data() + static_cast<size_t>(page) * 4096u,
+                                    segDelta.rdramDirtyData.data() + i * 4096u, 4096u);
+                    }
+                }
+            }
+            const uint64_t liveSegHash =
+                ps2Fnv1aChunked(m_memory.getRDRAM(), PS2_RAM_SIZE, 0xcbf29ce484222325ull);
+            const uint64_t reconSegHash =
+                ps2Fnv1aChunked(reconstructed.data(), reconstructed.size(), 0xcbf29ce484222325ull);
+            const bool segComplete = liveSegHash == reconSegHash;
+            if (!segComplete && firstIncompleteVblank == 0u)
+            {
+                firstIncompleteVblank = segEnd;
+            }
+            std::cerr << "[determinism:DELTA] segment vblank=" << segEnd
+                      << " seg_pages=" << segDelta.rdramDirtyPages.size()
+                      << " unique_pages=" << dirtyPages
+                      << " complete=" << (segComplete ? 1 : 0)
+                      << " live=0x" << std::hex << liveSegHash << " recon=0x" << reconSegHash << std::dec
+                      << std::endl;
+        }
+
+        // Page-level divergence scan: pages where the reconstruction differs from
+        // live rdram = written during B→N but not captured (unmarked write path).
+        uint32_t divergentPages = 0u;
+        uint32_t printedDivergent = 0u;
+        uint32_t firstDivergentPage = 0xFFFFFFFFu;
+        uint32_t lastDivergentPage = 0u;
+        if (reconstructed.size() == PS2_RAM_SIZE && m_memory.getRDRAM() != nullptr)
+        {
+            for (uint32_t page = 0; page < PS2_RAM_DIRTY_PAGE_COUNT; ++page)
+            {
+                const uint8_t *const reconPage =
+                    reconstructed.data() + static_cast<size_t>(page) * 4096u;
+                const uint8_t *const livePage =
+                    m_memory.getRDRAM() + static_cast<size_t>(page) * 4096u;
+                if (std::memcmp(reconPage, livePage, 4096u) != 0)
+                {
+                    ++divergentPages;
+                    if (firstDivergentPage == 0xFFFFFFFFu)
+                    {
+                        firstDivergentPage = page;
+                    }
+                    lastDivergentPage = page;
+                    if (printedDivergent < 3u)
+                    {
+                        // Content hint: first 16 bytes of live vs recon identify
+                        // the writer type (zeros / structured / payload).
+                        auto hexByte = [](uint8_t v) {
+                            static constexpr char kHex[] = "0123456789abcdef";
+                            std::cerr << kHex[v >> 4] << kHex[v & 15];
+                        };
+                        std::cerr << "[determinism:DELTA] divergent_page=" << page
+                                  << " addr=0x" << std::hex << (page * 4096u) << " live=";
+                        for (uint32_t b = 0; b < 16u; ++b)
+                        {
+                            hexByte(livePage[b]);
+                        }
+                        std::cerr << " recon=";
+                        for (uint32_t b = 0; b < 16u; ++b)
+                        {
+                            hexByte(reconPage[b]);
+                        }
+                        std::cerr << std::dec << std::endl;
+                        ++printedDivergent;
+                    }
+                }
+            }
+        }
+        std::cerr << "[determinism:DELTA] divergence divergent_pages=" << divergentPages
+                  << " first_incomplete_vblank=" << firstIncompleteVblank
+                  << " extent=0x" << std::hex
+                  << (firstDivergentPage == 0xFFFFFFFFu ? 0u : firstDivergentPage * 4096u)
+                  << "-0x" << ((lastDivergentPage + 1u) * 4096u) << std::dec << std::endl;
+
+        const uint64_t liveHash =
+            ps2Fnv1aChunked(m_memory.getRDRAM(), PS2_RAM_SIZE, 0xcbf29ce484222325ull);
+        const uint64_t reconHash =
+            ps2Fnv1aChunked(reconstructed.data(), reconstructed.size(), 0xcbf29ce484222325ull);
+        const bool complete = !reconstructed.empty() && liveHash == reconHash;
+        std::cerr << "[determinism:DELTA] completeness base_vblank=" << baseVblank
+                  << " check_vblank=" << checkVblank
+                  << " dirty_pages=" << dirtyPages
+                  << " dirty_bytes=" << (static_cast<size_t>(dirtyPages) * 4096u)
+                  << " complete=" << (complete ? 1 : 0)
+                  << " live=0x" << std::hex << liveHash << " recon=0x" << reconHash << std::dec
+                  << std::endl;
+
+        // Speed: steady-state rhythm — one frame, one delta save (bitmap = one
+        // frame of changes), measured. Full save through the pooled buffer for
+        // comparison (§14.1-C cold-alloc elimination).
+        double saveSum = 0.0;
+        double saveMin = 1e300;
+        double saveMax = 0.0;
+        double fullSum = 0.0;
+        double fullMin = 1e300;
+        double fullMax = 0.0;
+        size_t lastDirtyBytes = 0;
+        GameState &poolBuffer = acquireSaveBuffer();
+        for (uint32_t i = 0; i < iterations; ++i)
+        {
+            runToTarget(m_eeScheduler->vsyncTick() + 1u);
+            const auto t0 = std::chrono::steady_clock::now();
+            saveStateDelta(poolBuffer);
+            const auto t1 = std::chrono::steady_clock::now();
+            saveState(baseFull);
+            const auto t2 = std::chrono::steady_clock::now();
+            const double deltaUs = std::chrono::duration<double, std::micro>(t1 - t0).count();
+            const double fullUs = std::chrono::duration<double, std::micro>(t2 - t1).count();
+            lastDirtyBytes = poolBuffer.rdramDirtyData.size();
+            saveSum += deltaUs;
+            saveMin = std::min(saveMin, deltaUs);
+            saveMax = std::max(saveMax, deltaUs);
+            fullSum += fullUs;
+            fullMin = std::min(fullMin, fullUs);
+            fullMax = std::max(fullMax, fullUs);
+        }
+        const double deltaAvg = saveSum / static_cast<double>(iterations);
+        const double fullAvg = fullSum / static_cast<double>(iterations);
+        std::cerr << "[determinism:DELTA] speed cycles=" << iterations
+                  << " delta_save_us min/avg/max=" << saveMin << "/" << deltaAvg << "/" << saveMax
+                  << " full_save_us min/avg/max=" << fullMin << "/" << fullAvg << "/" << fullMax
+                  << " last_dirty_bytes=" << lastDirtyBytes
+                  << " budget_us=1667" << std::endl;
+        std::cerr << "[determinism:DELTA] verdict="
+                  << ((complete && deltaAvg <= 1667.0) ? "PASS" : "FAIL")
+                  << " complete=" << (complete ? 1 : 0)
+                  << " delta_avg_us=" << deltaAvg << std::endl;
+        return;
+    }
 }
 
 void PS2Runtime::runDeterminismTest(const std::string &kind, uint32_t iterations, uint64_t targetVblank)
@@ -5465,7 +6277,9 @@ void PS2Runtime::runDeterminismTest(const std::string &kind, uint32_t iterations
     if (const char *saveTimingEnv = std::getenv("PS2X_SAVE_TIMING"))
     {
         const int timingCycles = std::max(1, std::atoi(saveTimingEnv));
-        GameState timingState;
+        // §14.1-C: pooled buffer (pre-reserved) — the cold-alloc spike is
+        // eliminated, so all cycles measure the warm copy path.
+        GameState &timingState = acquireSaveBuffer();
         double saveMin = 1e300;
         double saveMax = 0.0;
         double saveSum = 0.0;
@@ -5497,6 +6311,13 @@ void PS2Runtime::runDeterminismTest(const std::string &kind, uint32_t iterations
                   << " save_us min/avg/max=" << saveMin << "/" << (saveSum / timingCycles) << "/" << saveMax
                   << " load_us min/avg/max=" << loadMin << "/" << (loadSum / timingCycles) << "/" << loadMax
                   << std::endl;
+    }
+    // Gap-verification kinds (ggpo-rollback-design §14): D3/STEP/DELTA run their
+    // own driver after the simulation-only boot and return; D1/D4 below untouched.
+    if (kind == "D3" || kind == "STEP" || kind == "DELTA")
+    {
+        runGapTest(kind, iterations, targetVblank);
+        return;
     }
     std::vector<uint8_t> referenceRam;
     for (uint32_t i = 0; i < iterations; ++i)

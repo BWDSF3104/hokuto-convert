@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <utility>
 #include <vector>
 
 enum class GifPathId : uint8_t
@@ -34,6 +35,11 @@ public:
 
     void drain();
     bool empty() const { return m_queue.empty(); }
+    // Queue snapshot for determinism save/restore (ggpo-rollback-design §14.2
+    // transient consistency): the packet queue is guest-visible transfer state.
+    // m_processFn stays out of the snapshot (callback invariant: stateless binding).
+    const std::vector<GifArbiterPacket> &queue() const { return m_queue; }
+    void setQueue(std::vector<GifArbiterPacket> queue) { m_queue = std::move(queue); }
 
 private:
     ProcessPacketFn m_processFn;

@@ -143,6 +143,13 @@ void PSPadBackend::setAutoOpMask(uint16_t mask, bool active)
     m_autoOpActive.store(active, std::memory_order_release);
 }
 
+void PSPadBackend::setInjectedMask(uint16_t mask, bool active)
+{
+    // Same release/acquire pairing as setAutoOpMask (ggpo-rollback-design §14.2).
+    m_injectedMask.store(mask, std::memory_order_release);
+    m_injectedActive.store(active, std::memory_order_release);
+}
+
 bool PSPadBackend::parseScenario()
 {
     m_scenarioParsed = true;
@@ -340,7 +347,15 @@ bool PSPadBackend::readState(int port, int slot, uint8_t *data, size_t size)
     uint8_t ly = kPadStickCenter;
     const char *source = "keyboard";
 
-    if (m_autoOpActive.load(std::memory_order_acquire))
+    if (m_injectedActive.load(std::memory_order_acquire))
+    {
+        // Determinism step injection (ggpo-rollback-design §14.2): frame-locked
+        // logical input takes top priority. step() drives this; single-mask
+        // limitation as auto-op v1 (same mask for every port).
+        btns = m_injectedMask.load(std::memory_order_relaxed);
+        source = "injected";
+    }
+    else if (m_autoOpActive.load(std::memory_order_acquire))
     {
         // Auto-op closed loop (v1, 2026-12-08): a trusted scene action is
         // present, so the auto-op mask takes priority over the scenario mask.

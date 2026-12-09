@@ -14,6 +14,16 @@
 #include <string>
 #include <vector>
 
+// RDRAM dirty-page bitmap definition (§14.1-A): 1 byte per 4KB page, static
+// storage (8KB). Cleared by saveStateDelta after collecting dirty pages.
+uint8_t g_ps2RdramDirtyBitmapStorage[PS2_RAM_SIZE / 4096u];
+uint8_t *g_ps2RdramDirtyBitmap = g_ps2RdramDirtyBitmapStorage;
+bool g_ps2RdramDirtyTracking = []()
+{
+    const char *value = std::getenv("PS2X_RDRAM_DIRTY");
+    return !(value != nullptr && value[0] == '0');
+}();
+
 namespace
 {
     inline void inRange(uint32_t offset, size_t bytes, size_t regionSize, const char *op, uint32_t address)
@@ -928,6 +938,8 @@ void PS2Memory::write8(uint32_t address, uint8_t value)
     else if (physAddr < PS2_RAM_SIZE)
     {
         m_rdram[physAddr] = value;
+        // §14.1-A dirty-page marking (PS2Memory direct-store path).
+        ps2MarkRdramDirty(physAddr, sizeof(uint8_t));
     }
     else
     {
@@ -972,6 +984,8 @@ void PS2Memory::write16(uint32_t address, uint16_t value)
     else if (physAddr < PS2_RAM_SIZE)
     {
         storeScalar<uint16_t>(m_rdram, physAddr, PS2_RAM_SIZE, value, "write16 rdram", address);
+        // §14.1-A dirty-page marking (after the store: inRange throws skip it).
+        ps2MarkRdramDirty(physAddr, sizeof(uint16_t));
     }
     else
     {
@@ -1036,6 +1050,8 @@ void PS2Memory::write32(uint32_t address, uint32_t value)
         markModified(address, 4);
 
         storeScalar<uint32_t>(m_rdram, physAddr, PS2_RAM_SIZE, value, "write32 rdram", address);
+        // §14.1-A dirty-page marking (after the store: inRange throws skip it).
+        ps2MarkRdramDirty(physAddr, sizeof(uint32_t));
     }
     else
     {
@@ -1091,6 +1107,8 @@ void PS2Memory::write64(uint32_t address, uint64_t value)
     {
         markModified(address, 8);
         storeScalar<uint64_t>(m_rdram, physAddr, PS2_RAM_SIZE, value, "write64 rdram", address);
+        // §14.1-A dirty-page marking (after the store: inRange throws skip it).
+        ps2MarkRdramDirty(physAddr, sizeof(uint64_t));
     }
     else
     {
@@ -1155,6 +1173,8 @@ void PS2Memory::write128(uint32_t address, __m128i value)
         markModified(address, 16);
         inRange(physAddr, sizeof(__m128i), PS2_RAM_SIZE, "write128 rdram", address);
         _mm_storeu_si128(reinterpret_cast<__m128i *>(&m_rdram[physAddr]), value);
+        // §14.1-A dirty-page marking (after the store: inRange throws skip it).
+        ps2MarkRdramDirty(physAddr, sizeof(__m128i));
     }
     else
     {
@@ -1690,6 +1710,8 @@ bool PS2Memory::tryProcessScratchpadDma(uint32_t channelBase, uint32_t chcr)
         {
             std::memcpy(m_rdram + mainOffset + copied, m_scratchpad + scratchOffset, chunk);
             markModified(mainOffset + copied, chunk);
+            // §14.1-A dirty-page marking (scratchpad->rdram DMA copy).
+            ps2MarkRdramDirty(mainOffset + copied, chunk);
         }
         else
         {
@@ -2010,7 +2032,10 @@ void PS2Memory::serviceIpuDma()
             break;
         std::memcpy(base + offset, quadword, sizeof(quadword));
         if (!scratch)
+        {
+            ps2MarkRdramDirty(offset, sizeof(quadword));
             markModified(offset, sizeof(quadword));
+        }
         madr += 16u;
         qwc = (qwc & 0xFFFF0000u) | ((qwc & 0xFFFFu) - 1u);
         if (!scratch)

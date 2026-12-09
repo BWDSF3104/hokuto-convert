@@ -146,6 +146,14 @@ namespace ps2_stubs
             }
 
             ::memcpy(hostDest, hostSrc, chunk);
+            // §14.1-A dirty-page marking (libc memcpy stub writes guest RAM via a
+            // raw pointer; previously leaked past delta tracking).
+            if (hostDest >= rdram && hostDest < rdram + PS2_RAM_SIZE)
+            {
+                const uint32_t off = static_cast<uint32_t>(hostDest - rdram);
+                const uint32_t room = PS2_RAM_SIZE - off;
+                ps2MarkRdramDirty(off, chunk < room ? chunk : room);
+            }
             copied += chunk;
             curDst += chunk;
             curSrc += chunk;
@@ -185,6 +193,15 @@ namespace ps2_stubs
             }
 
             ::memset(hostDest, value, chunk);
+            // §14.1-A dirty-page marking (libc memset stub — the game's scene-buffer
+            // 0xFF fill routes through here; was the DELTA completeness divergence
+            // source: a bulk uniform write past every marked chokepoint).
+            if (hostDest >= rdram && hostDest < rdram + PS2_RAM_SIZE)
+            {
+                const uint32_t off = static_cast<uint32_t>(hostDest - rdram);
+                const uint32_t room = PS2_RAM_SIZE - off;
+                ps2MarkRdramDirty(off, chunk < room ? chunk : room);
+            }
             written += chunk;
             curDst += chunk;
         }
@@ -222,6 +239,13 @@ namespace ps2_stubs
             }
 
             ::memset(hostDest, 0, chunk);
+            // §14.1-A dirty-page marking (libc memclr stub).
+            if (hostDest >= rdram && hostDest < rdram + PS2_RAM_SIZE)
+            {
+                const uint32_t off = static_cast<uint32_t>(hostDest - rdram);
+                const uint32_t room = PS2_RAM_SIZE - off;
+                ps2MarkRdramDirty(off, chunk < room ? chunk : room);
+            }
             written += chunk;
             curDst += chunk;
         }
@@ -262,6 +286,11 @@ namespace ps2_stubs
                 break;
             }
             *dst = tmp[i];
+            // §14.1-A dirty-page marking (libc memmove stub byte loop).
+            if (dst >= rdram && dst < rdram + PS2_RAM_SIZE)
+            {
+                ps2MarkRdramDirty(static_cast<uint32_t>(dst - rdram), 1u);
+            }
             ++copied;
         }
 
@@ -311,6 +340,17 @@ namespace ps2_stubs
         if (hostDest && hostSrc)
         {
             ::strcpy(hostDest, hostSrc);
+            // §14.1-A dirty-page marking (libc strcpy stub).
+            {
+                uint8_t *d = reinterpret_cast<uint8_t *>(hostDest);
+                if (d >= rdram && d < rdram + PS2_RAM_SIZE)
+                {
+                    const uint32_t off = static_cast<uint32_t>(d - rdram);
+                    const uint32_t len = static_cast<uint32_t>(::strlen(hostSrc) + 1u);
+                    const uint32_t room = PS2_RAM_SIZE - off;
+                    ps2MarkRdramDirty(off, len < room ? len : room);
+                }
+            }
             ps2TraceGuestRangeWrite(rdram, destAddr, static_cast<uint32_t>(::strlen(hostSrc) + 1u), "strcpy", ctx);
         }
         else
@@ -337,6 +377,16 @@ namespace ps2_stubs
         if (hostDest && hostSrc)
         {
             ::strncpy(hostDest, hostSrc, size);
+            // §14.1-A dirty-page marking (libc strncpy stub — zero-pads to size).
+            {
+                uint8_t *d = reinterpret_cast<uint8_t *>(hostDest);
+                if (d >= rdram && d < rdram + PS2_RAM_SIZE)
+                {
+                    const uint32_t off = static_cast<uint32_t>(d - rdram);
+                    const uint32_t room = PS2_RAM_SIZE - off;
+                    ps2MarkRdramDirty(off, size < room ? size : room);
+                }
+            }
             ps2TraceGuestRangeWrite(rdram, destAddr, size, "strncpy", ctx);
         }
         else
@@ -431,7 +481,19 @@ namespace ps2_stubs
 
         if (hostDest && hostSrc)
         {
+            // §14.1-A: capture resulting length before strcat rewrites dest.
+            const uint32_t markLen = static_cast<uint32_t>(::strlen(hostDest) + ::strlen(hostSrc) + 1u);
             ::strcat(hostDest, hostSrc);
+            // §14.1-A dirty-page marking (libc strcat stub).
+            {
+                uint8_t *d = reinterpret_cast<uint8_t *>(hostDest);
+                if (d >= rdram && d < rdram + PS2_RAM_SIZE)
+                {
+                    const uint32_t off = static_cast<uint32_t>(d - rdram);
+                    const uint32_t room = PS2_RAM_SIZE - off;
+                    ps2MarkRdramDirty(off, markLen < room ? markLen : room);
+                }
+            }
         }
         else
         {
@@ -456,7 +518,21 @@ namespace ps2_stubs
 
         if (hostDest && hostSrc)
         {
+            // §14.1-A: capture resulting length before strncat rewrites dest.
+            const uint32_t srcLen = static_cast<uint32_t>(::strlen(hostSrc));
+            const uint32_t markLen =
+                static_cast<uint32_t>(::strlen(hostDest) + std::min(srcLen, size) + 1u);
             ::strncat(hostDest, hostSrc, size);
+            // §14.1-A dirty-page marking (libc strncat stub).
+            {
+                uint8_t *d = reinterpret_cast<uint8_t *>(hostDest);
+                if (d >= rdram && d < rdram + PS2_RAM_SIZE)
+                {
+                    const uint32_t off = static_cast<uint32_t>(d - rdram);
+                    const uint32_t room = PS2_RAM_SIZE - off;
+                    ps2MarkRdramDirty(off, markLen < room ? markLen : room);
+                }
+            }
         }
         else
         {
@@ -801,6 +877,14 @@ namespace ps2_stubs
         if (hostPtr && fp && size > 0 && count > 0)
         {
             items_read = ::fread(hostPtr, size, count, fp);
+            // §14.1-A dirty-page marking (libc fread stub reads file into guest RAM).
+            if (items_read > 0 && hostPtr >= rdram && hostPtr < rdram + PS2_RAM_SIZE)
+            {
+                const uint32_t off = static_cast<uint32_t>(hostPtr - rdram);
+                const uint64_t bytes = static_cast<uint64_t>(items_read) * size;
+                const uint32_t room = PS2_RAM_SIZE - off;
+                ps2MarkRdramDirty(off, static_cast<uint32_t>(bytes < room ? bytes : room));
+            }
         }
         else
         {
@@ -994,10 +1078,25 @@ namespace ps2_stubs
         if (float *yOut0 = reinterpret_cast<float *>(getMemPtr(rdram, yOutAddr)); yOut0)
         {
             *yOut0 = y0;
+            // §14.1-A dirty-page marking (rem_pio2f output write).
+            {
+                uint8_t *d = reinterpret_cast<uint8_t *>(yOut0);
+                if (d >= rdram && d < rdram + PS2_RAM_SIZE)
+                {
+                    ps2MarkRdramDirty(static_cast<uint32_t>(d - rdram), sizeof(float));
+                }
+            }
         }
         if (float *yOut1 = reinterpret_cast<float *>(getMemPtr(rdram, yOutAddr + 4)); yOut1)
         {
             *yOut1 = y1;
+            {
+                uint8_t *d = reinterpret_cast<uint8_t *>(yOut1);
+                if (d >= rdram && d < rdram + PS2_RAM_SIZE)
+                {
+                    ps2MarkRdramDirty(static_cast<uint32_t>(d - rdram), sizeof(float));
+                }
+            }
         }
 
         setReturnS32(ctx, n);

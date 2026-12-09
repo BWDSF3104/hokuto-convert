@@ -473,7 +473,9 @@ static inline __m128i Ps2FastRead128(const uint8_t *rdram, uint32_t addr)
 
 static inline void Ps2FastWrite8(uint8_t *rdram, uint32_t addr, uint8_t value)
 {
-    rdram[addr & PS2_RAM_MASK] = value;
+    const uint32_t offset = addr & PS2_RAM_MASK;
+    ps2MarkRdramDirty(offset, sizeof(uint8_t));
+    rdram[offset] = value;
 }
 
 static inline void Ps2FastWrite16(uint8_t *rdram, uint32_t addr, uint16_t value)
@@ -487,8 +489,11 @@ static inline void Ps2FastWrite16(uint8_t *rdram, uint32_t addr, uint16_t value)
         {
             rdram[(offset + i) & PS2_RAM_MASK] = wrapped[i];
         }
+        ps2MarkRdramDirty(offset, PS2_RAM_SIZE - offset);
+        ps2MarkRdramDirty(0u, offset + sizeof(uint16_t) - PS2_RAM_SIZE);
         return;
     }
+    ps2MarkRdramDirty(offset, sizeof(uint16_t));
     std::memcpy(rdram + offset, &value, sizeof(value));
 }
 
@@ -503,8 +508,11 @@ static inline void Ps2FastWrite32(uint8_t *rdram, uint32_t addr, uint32_t value)
         {
             rdram[(offset + i) & PS2_RAM_MASK] = wrapped[i];
         }
+        ps2MarkRdramDirty(offset, PS2_RAM_SIZE - offset);
+        ps2MarkRdramDirty(0u, offset + sizeof(uint32_t) - PS2_RAM_SIZE);
         return;
     }
+    ps2MarkRdramDirty(offset, sizeof(uint32_t));
     std::memcpy(rdram + offset, &value, sizeof(value));
 }
 
@@ -519,8 +527,11 @@ static inline void Ps2FastWrite64(uint8_t *rdram, uint32_t addr, uint64_t value)
         {
             rdram[(offset + i) & PS2_RAM_MASK] = wrapped[i];
         }
+        ps2MarkRdramDirty(offset, PS2_RAM_SIZE - offset);
+        ps2MarkRdramDirty(0u, offset + sizeof(uint64_t) - PS2_RAM_SIZE);
         return;
     }
+    ps2MarkRdramDirty(offset, sizeof(uint64_t));
     std::memcpy(rdram + offset, &value, sizeof(value));
 }
 
@@ -535,8 +546,11 @@ static inline void Ps2FastWrite128(uint8_t *rdram, uint32_t addr, __m128i value)
         {
             rdram[(offset + i) & PS2_RAM_MASK] = wrapped[i];
         }
+        ps2MarkRdramDirty(offset, PS2_RAM_SIZE - offset);
+        ps2MarkRdramDirty(0u, offset + sizeof(__m128i) - PS2_RAM_SIZE);
         return;
     }
+    ps2MarkRdramDirty(offset, sizeof(__m128i));
     std::memcpy(rdram + offset, &value, sizeof(value));
 }
 

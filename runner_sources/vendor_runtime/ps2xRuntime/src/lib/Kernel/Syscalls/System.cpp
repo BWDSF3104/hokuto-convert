@@ -113,6 +113,14 @@ namespace ps2_syscalls
         }
 
         *param = raw;
+        // §14.1-A dirty-page marking (OSD config param write to guest RAM).
+        {
+            uint8_t *p = reinterpret_cast<uint8_t *>(param);
+            if (p >= rdram && p < rdram + PS2_RAM_SIZE)
+            {
+                ps2MarkRdramDirty(static_cast<uint32_t>(p - rdram), sizeof(raw));
+            }
+        }
 
         setReturnS32(ctx, 0);
     }
@@ -245,6 +253,11 @@ namespace ps2_syscalls
                 return;
             }
             *dst = rawBytes[i];
+            // §14.1-A dirty-page marking (OSD config param2 byte write to guest RAM).
+            if (dst >= rdram && dst < rdram + PS2_RAM_SIZE)
+            {
+                ps2MarkRdramDirty(static_cast<uint32_t>(dst - rdram), 1u);
+            }
         }
 
         setReturnS32(ctx, 0);
@@ -447,6 +460,11 @@ namespace ps2_syscalls
         if (uint8_t *ptr = getMemPtr(rdram, guestAddr))
         {
             std::memcpy(ptr, &value, sizeof(value));
+            // §14.1-A dirty-page marking (kernel word write to guest RAM).
+            if (ptr >= rdram && ptr < rdram + PS2_RAM_SIZE)
+            {
+                ps2MarkRdramDirty(static_cast<uint32_t>(ptr - rdram), sizeof(value));
+            }
         }
     }
 
@@ -1004,6 +1022,15 @@ namespace ps2_syscalls
             {
                 ps2TraceGuestRangeWrite(rdram, dest, size, "syscallCopy", ctx);
                 std::memcpy(destPtr, srcPtr, size);
+                // §14.1-A dirty-page marking (Copy syscall writes guest RAM via a raw
+                // pointer; guest-controlled size — a bulk-write path that previously
+                // leaked past delta tracking).
+                if (destPtr >= rdram && destPtr < rdram + PS2_RAM_SIZE)
+                {
+                    const uint32_t offset = static_cast<uint32_t>(destPtr - rdram);
+                    const uint32_t room = PS2_RAM_SIZE - offset;
+                    ps2MarkRdramDirty(offset, static_cast<uint32_t>(size < room ? size : room));
+                }
             }
         }
         setReturnS32(ctx, 0);

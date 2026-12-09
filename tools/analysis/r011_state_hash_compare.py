@@ -22,6 +22,7 @@ from pathlib import Path
 LINE_RE = re.compile(
     r"\[r011:state-hash\] vblank=(\d+) eeCycle=(\d+) heapEnd=0x([0-9a-fA-F]+) "
     r"ram=0x([0-9a-fA-F]+) ctx=0x([0-9a-fA-F]+) sched=0x([0-9a-fA-F]+)"
+    r"(?: rng=0x([0-9a-fA-F]+))?"  # §14.3: rng added to the periodic hash (optional for old logs)
 )
 PARTS_RE = re.compile(r"\[r011:state-parts\] vblank=(\d+) (.*)$")
 HEX_FIELD_RE = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)=0x([0-9a-fA-F]+)")
@@ -39,6 +40,8 @@ def load(path: Path):
             entry["ram"] = m.group(4).lower()
             entry["ctx"] = m.group(5).lower()
             entry["sched"] = m.group(6).lower()
+            if m.group(7):
+                entry["rng"] = m.group(7).lower()
             continue
 
         m = PARTS_RE.search(line)
@@ -113,6 +116,15 @@ def main():
             print("  解釈: alarm registry が分岐している")
         if f == "parts_deadline":
             print("  解釈: scheduler deadline/event queue が分岐している")
+        if f in ("rng", "parts_rng"):
+            print("  解釈: guest RNG（g_newlibRandNext・host static）が分岐している")
+        if f == "parts_tctx":
+            print("  解釈: thread 別 full CPU context（HI/LO/COP/FPU 含む）が分岐している")
+        if f == "parts_sextra":
+            print("  解釈: scheduler 残部（sequences/IRQ handler/vsync アドレス/GS callback）が分岐している")
+        if f in ("parts_save", "parts_saveiopgs", "parts_savememregs", "parts_savevucode",
+                 "parts_saveheap", "parts_savetr"):
+            print("  解釈: save 対象フルカバーハッシュ（memBlocks/memRegs/vuAndCode/heap/transient・§14.3）が分岐している")
 
     print(f"verdict={'DETERMINISTIC' if not first else 'NON_DETERMINISTIC'} fields_first_diff={first}")
 

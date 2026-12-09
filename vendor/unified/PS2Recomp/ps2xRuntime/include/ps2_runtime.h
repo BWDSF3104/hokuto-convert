@@ -536,6 +536,25 @@ struct GuestHeapBlockStateSnapshot
     bool free = true;
 };
 
+// Serializable snapshots of PS2Memory transient transfer state (ggpo-rollback-
+// design §14.2 transient consistency). Independent POD copies so GameState stays
+// serializable without exposing PS2Memory internals.
+struct PendingTransferSnapshot
+{
+    bool fromScratchpad = false;
+    uint32_t srcAddr = 0;
+    uint32_t qwc = 0;
+    std::vector<uint8_t> chainData;
+};
+
+struct GifArbiterPacketSnapshot
+{
+    uint8_t pathId = 0; // GifPathId (1/2/3)
+    bool path2DirectHl = false;
+    bool path3Image = false;
+    std::vector<uint8_t> data;
+};
+
 struct GameState
 {
     // Guest memory (byte copies).
@@ -583,7 +602,50 @@ struct GameState
     std::vector<GuestHeapBlockStateSnapshot> guestHeapBlocks;
     // EE scheduler data state.
     EeSchedulerStateSnapshot scheduler;
+    // §14.1-A delta rdram encoding (saveStateDelta output; save OUTPUT, not
+    // runtime state — deliberately excluded from PS2_GAME_STATE_FIELDS).
+    bool rdramDeltaEncoded = false;
+    std::vector<uint32_t> rdramDirtyPages;   // 4KB page indices
+    std::vector<uint8_t> rdramDirtyData;     // pages concatenated (4KB each)
+    // §14.2 transient-consistency capture (mid-run save/restore, D3): guest-visible
+    // transfer state; loadState restores it instead of clearing (the initial boot
+    // capture stores empty vectors, which subsumes the old clear-only behavior).
+    std::vector<PendingTransferSnapshot> pendingGifTransfers;
+    std::vector<PendingTransferSnapshot> pendingVif0Transfers;
+    std::vector<PendingTransferSnapshot> pendingVif1Transfers;
+    std::vector<uint32_t> completedDmacCauses;
+    bool path3Masked = false;
+    std::vector<std::vector<uint8_t>> path3MaskedFifo;
+    uint32_t vif1PendingPath2ImageQwc = 0;
+    bool vif1PendingPath2DirectHl = false;
+    uint32_t stalledDrainChannel = 0;
+    std::vector<GifArbiterPacketSnapshot> gifArbiterQueue;
 };
+
+// Single enumeration source for save-target hash coverage (ggpo-rollback-design
+// §14.3): tools/analysis/ggpo_hash_coverage_check.py compares the GameState field
+// names above against this list. rdram is hashed through the ram=/ram_N fields;
+// the delta-encoding fields are save OUTPUT and deliberately excluded.
+#define PS2_GAME_STATE_FIELDS(X)                  \
+    X(rdram) X(scratchpad) X(iopRam) X(gsVram)   \
+    X(gs) X(vif0) X(vif1) X(dma)                 \
+    X(eeTimers) X(tlb) X(ioRegisters)            \
+    X(vu0Code) X(vu0Data) X(vu1Code) X(vu1Data)  \
+    X(codeRegions) X(rng) X(cpu)                 \
+    X(guestHeapBase) X(guestHeapEnd)             \
+    X(guestHeapLimit) X(guestHeapSuggestedBase)  \
+    X(guestHeapConfigured)                       \
+    X(asyncCallbackStackFloor)                   \
+    X(asyncCallbackStackTop)                     \
+    X(guestHeapBlocks) X(scheduler)              \
+    X(pendingGifTransfers)                       \
+    X(pendingVif0Transfers)                      \
+    X(pendingVif1Transfers)                      \
+    X(completedDmacCauses)                       \
+    X(path3Masked) X(path3MaskedFifo)            \
+    X(vif1PendingPath2ImageQwc)                  \
+    X(vif1PendingPath2DirectHl)                  \
+    X(stalledDrainChannel) X(gifArbiterQueue)
 
 // On-demand determinism fingerprint (ram/ctx/sched hashes matching the
 // [r011:state-hash] fields) plus the guest-visible RNG, for D1/D4 in-process
@@ -596,6 +658,20 @@ struct DeterminismFingerprint
     uint64_t schedHash = 0;
     uint64_t eeCycle = 0;
     uint64_t vsyncTick = 0;
+    uint64_t rng = 0;
+};
+
+// Per-subsystem parts of the full save-target hash (ggpo-rollback-design §14.3).
+// rdram is covered by the existing ram=/ram_N fields and deliberately excluded;
+// every other GameState save target is covered. aggregate folds all parts.
+struct SaveStatePartsHash
+{
+    uint64_t aggregate = 0;
+    uint64_t memBlocks = 0; // scratchpad + iopRam + gsVram (64KB chunks)
+    uint64_t memRegs = 0;   // GS + VIF0/VIF1 + DMA regs + EE timers + TLB + ioRegisters
+    uint64_t vuAndCode = 0; // VU0/VU1 code+data + codeRegions
+    uint64_t heap = 0;      // heap scalars + blocks
+    uint64_t transient = 0; // pending transfers + completed dmac + path3 + vif1 pending + stalled drain + gif arbiter queue
     uint64_t rng = 0;
 };
 
@@ -635,6 +711,37 @@ public:
     // fingerprints. kind: "D1" (compare iterations pairwise) or "D4" (compare each to
     // a reference). Gated by PS2X_DETERMINISM_TEST in main.cpp; never invoked normally.
     void runDeterminismTest(const std::string &kind, uint32_t iterations, uint64_t targetVblank);
+
+    // §14.1-C save buffer pool: pre-allocated rotating buffers eliminate the
+    // per-save cold allocation (~7ms). A future GGPO save_game_state wrapper
+    // acquires through here.
+    void preallocateSaveBuffers();
+    GameState &acquireSaveBuffer();
+    // §14.1-A delta save/load: rdram as a dirty-page list (bitmap since the last
+    // delta save / tracking reset) + always-full remainder. loadStateDelta
+    // contract: the caller guarantees the current rdram equals the delta's base
+    // state (Stage-2 base chain handles arbitrary-frame rollback, §14.1-E).
+    void saveStateDelta(GameState &out);
+    void loadStateDelta(const GameState &in);
+    void resetRdramDirtyTracking(); // baseline reset (boot / base-save point)
+    uint32_t rdramDirtyPageCount() const;
+    // §14.2 step API: deterministic single-frame advance. Requires
+    // PS2X_SCHED_DETERMINISTIC=1 and an initialized scheduler (determinism
+    // context); runs to vsyncTick+1 and resumes via clearStopRequest.
+    struct FrameInput
+    {
+        uint64_t frameNumber = 0;
+        uint32_t buttons = 0xFFFFu; // released (matches the realtime default)
+    };
+    bool step(const FrameInput &frame);
+    // §14.3 full-coverage save-target hash (diagnostics; never invoked from
+    // saveState — §14.1-D save/hash separation). Non-const: hashes the
+    // mutex-protected completedDmacCauses under lock.
+    void computeSaveStatePartsHash(SaveStatePartsHash &out);
+    // Gap-verification driver (D3/STEP/DELTA kinds of PS2X_DETERMINISM_TEST;
+    // ggpo-rollback-design §14). Runs after the simulation-only boot in
+    // runDeterminismTest and returns; the D1/D4 loop is untouched.
+    void runGapTest(const std::string &kind, uint32_t iterations, uint64_t targetVblank);
 
     [[nodiscard]] ps2x::iop::ModuleLoadResult loadIopModule(std::string_view path, const void *arguments = nullptr, uint32_t argumentSize = 0);
     [[nodiscard]] ps2x::iop::ModuleLoadResult loadIopModuleBuffer(uint32_t guestAddress, const void *arguments = nullptr, uint32_t argumentSize = 0);
@@ -932,6 +1039,15 @@ private:
     // scheduler run); determinismReset() restores it for D1.
     GameState m_initialState;
     bool m_initialStateCaptured = false;
+    // §14.1-C save buffer pool (rotating, lazily pre-allocated).
+    std::array<GameState, 2> m_saveBufferPool{};
+    uint32_t m_saveBufferNext = 0;
+    bool m_saveBuffersPreallocated = false;
+    // §14.1/§14.2 shared save/load segments and transient capture/restore helpers.
+    void saveStateRemainder(GameState &out);
+    void restoreStateExceptRdram(const GameState &in);
+    void captureTransientState(GameState &out);
+    void restoreTransientState(PS2Memory &mem, const GameState &in);
 };
 
 // Generated by ps2xRecomp in ps2xRuntime/src/runner/register_functions.cpp.
