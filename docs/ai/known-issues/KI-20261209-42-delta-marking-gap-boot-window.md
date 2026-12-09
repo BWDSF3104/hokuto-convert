@@ -21,8 +21,8 @@
 
 ## 影響とスコープ判断
 
-- **GGPO session（対戦開始〜終了・§12.8）**: session base は対戦開始時 capture。boot window の gap は session 外。**battle 窓（vblank ~3000-6000+）の marking 完全性は DELTA TARGET=6000 で検証中**（`scratch/delta_battle_window.log`・job `delta_battle_window`）。PASS なら session chain は sound として delta ON を維持。FAIL なら delta を default OFF（full save 経路・60fps は component 解析で達成可能）へ切替。
-- **synctest-from-boot**: chain 検証は ~frame 2 以降 block（KI として記録）。chain の end-to-end 検証は battle 開始後の session/DELTA 系で代替。
+- **GGPO session（対戦開始〜終了・§12.8）**: session base は対戦開始時 capture。boot window の gap は session 外。**battle 窓の marking 完全性は未検証**（訂正 2026-12-09: autoop2 の 3000-6000 window は attract phase のみ — auto-op の enum サンプリングは r013StallDump/r013FastForwardQuiet 有効時のみ実行（ps2_runtime.cpp:4777）で autoop2 では auto-op 不活性だった）。auto-op 有効（`PS2X_R013_STALL_DUMP=1`）での再実行 job `delta_battle_autoop3` 待ち。autoop2 は attract window として PASS（divergent=0・delta_avg 1154.73µs ≤ 1667・`scratch/delta_battle_autoop2_run.log`）。delta ON/OFF の最終判断は autoop3 の PASS/FAIL。残留 caveat: 対戦後半（vblank 6000 以降）は未検証（desync 検出 §7.6 がバックストップ）。
+- **synctest-from-boot**: chain 検証は ~frame 2 以降 block（KI として記録）。chain の end-to-end 検証は battle 開始後の session/DELTA 系で代替（battle 窓 PASS で充足）。
 
 ## Notes
 
