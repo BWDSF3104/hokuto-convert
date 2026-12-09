@@ -1,8 +1,8 @@
 # GGPO 統合（Phase 09）— ライブラリ組込＋frame delay 2＋rollback 検証
 
-**Status**: 進行中（Stage 3 完了・Stage 4 検証中）
+**Status**: 完了
 **Date**: 2026-12-09
-**Next Action**: Stage 4: D1/D2/D4 決定論維持確認（Stage 3 変更非回帰の検証スイート実行）+ 結果記録 → commit/push
+**Next Action**: なし（オンライン実用化・パッケージ化は別段階）
 
 ## 意図 / 背景
 
@@ -124,12 +124,34 @@
 - smoke test（PASS・`docs/ai/tmp/ggpo_smoke_test.ps1`）: synctest 30 frame（`PS2X_SCHED_DETERMINISTIC=1`・`PS2X_GUEST_HEAP_GUARD=0`・ELF SLPM_666.60）→ exit 0・駆動ループ完走・**全フレーム checksum 一致**（stdout "Checksum N for frame N matches." frames 1-30・`scratch/ggpo_smoke_*.log`）= §3.4 prediction+verify 二重実行検証通過（save/load/step rollback 経路＋決定論の end-to-end 確認）。IOP IRX 読込・guest heap 確保（0x1700040 @ 0x8cb140）でゲーム動作確認。RUNNING イベント（code=1003）後のハング消失（boot 修正有効）。
 - .gitignore 回帰と修正: milestone 同期（`sync_scratch_to_vendor.ps1`・乖離駆動）が scratch 側旧版 .gitignore（ggpo_session 例外なし・ディレクトリ丸ごと ignore）で vendor 側例外版（e831ccc）を上書き → vendor は `git checkout HEAD --` で復元・scratch へ vendor 版（CRLF・827B）を byte 同一コピー → divergence=0。**教訓**: 同期方向 scratch→vendor のため正典編集は必ず scratch 側へ行う（vendor 直接編集は次回同期で上書きされる・Stage 2 の例外編集は vendor のみだったため再発）。
 
+### Stage 4 rollback 動作検証 + D1/D2/D4 決定論維持確認 2026-12-09（完了・全 PASS）
+
+**synctest（rollback 動作検証・§3.4）**:
+- Stage 3 smoke test が synctest 検証を充足: 30 frame 完走・exit 0・**全フレーム checksum 一致**（"Checksum N for frame N matches." frames 1-30）= prediction+verify 二重実行通過（save/load/step rollback 経路＋決定論の end-to-end 確認）。checksum = rdram hash + computeSaveStatePartsHash().aggregate（フルサブシステム網羅・Stage 2 実装・synctest モードでのみ partsHash 合成）。
+
+**D1/D2/D4 決定論維持確認（`docs/ai/tmp/ggpo_stage4_verify.ps1`・2026-12-09 17:24 JST 開始・bgp_259e80f49001vU4eclCrv81GFH・完了・前回 PASS スイートと同一パラメータ）**:
+- D1（3×600）: exit 0・`[determinism:D1] verdict=PASS iterations=3 target_vblank=600 drift=0`（`scratch/ggpo_stage4_d1.log`）
+- D4（100×100）: exit 0・`[determinism:D4] verdict=PASS iterations=100 target_vblank=100 drift=0`（`scratch/ggpo_stage4_d4.log`）
+- D2（3 プロセス×1000 vblank・unified_line_run -Diag・gg_stage4_d2_a/b/c）: compare a-vs-b / b-vs-c とも `verdict=DETERMINISTIC`・**30 field 全一致**（identical_fields 30・fields_first_diff={}・vblank_range=100..1100・common_vblanks=11）
+- 結論: Stage 3 変更（prepareSimulationBoot() 新設 + main.cpp GGPO env-gated ブロック + launcher 変数）は**非回帰** — 決定論経路（PS2X_DETERMINISM_TEST・GGPO モードは env 未設定でスキップ）は変更前と同一の drift=0 / DETERMINISTIC を維持。
+
 ## Verification
 
-（記入）
+（完了・全 PASS・詳細は各 Stage 記録参照）
+
+| 検証 | コマンド/スクリプト | 結果 | 証拠 |
+|---|---|---|---|
+| Stage 1 build | ninja_main_dev_noltcg.ps1（GGPO IMPORTED lib + POST_BUILD staging） | exit 0・exe 更新 + GGPO.dll staging | commit ec2ca88 記録 |
+| Stage 2 build | ggpo_stage2b_build | exit 0・exe 60120064B（+1536B = GGPO import） | commit e831ccc 記録 |
+| Stage 3 build | ggpo_stage3b_build / ggpo_stage3_launcher_build | 両 exit 0 clean・exe 60128256B / 1910272B | commit a9dc84f 記録 |
+| boot 修正 build | ggpo_boot_fix_build（13分41秒） | exit 0・exe 17:20:27 / 60128768B（+512B）・警告なし | 本 task Stage 3 節 |
+| synctest smoke | docs/ai/tmp/ggpo_smoke_test.ps1（30 frame） | PASS・exit 0・全フレーム checksum 一致 | scratch/ggpo_smoke_*.log |
+| D1 | PS2X_DETERMINISM_TEST=D1（3×600） | PASS・drift=0 | scratch/ggpo_stage4_d1.log |
+| D4 | PS2X_DETERMINISM_TEST=D4（100×100） | PASS・drift=0 | scratch/ggpo_stage4_d4.log |
+| D2 | unified_line_run -Diag 3 プロセス + r011 compare | DETERMINISTIC・30 field 一致 | scratch/runs/gg_stage4_d2_*/ |
 
 ## 完了時 Memory Bank 操作
 
-- [ ] `current-task.tsv` の参照行を削除
-- [ ] 解決した `known-issues/` ファイルを `known-issues/archive/` へ `mv`（該当する場合）
-- [ ] `backlog.md` の完了項目を削除（該当する場合）
+- [x] `current-task.tsv` の参照行を削除（task_manager end・本コミット）
+- [x] `known-issues/` 対応: N/A（本タスクで新規 known-issue ファイルなし・.gitignore 回帰教訓は本 task file に記録）
+- [x] `backlog.md` 対応: N/A（GGPO 項目なし・2026-12-09 確認）
