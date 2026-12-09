@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（3.1.1 ロールバック範囲決定・3.1.2 base chain 統合（gate OFF・KI-42）・3.1.3 第一步 P2P 接続 実装＋R1 検証 PASS：ローカル 2 プロセス loopback 接続確立・300 フレーム・desync 0・rollback 0・commit c2d8292）
+**Status**: 進行中（3.1.1〜3.1.3 第一步完了・R1 検証 PASS（接続+300f+desync 0・commit c2d8292）・R2 検証 部分 PASS（seat 映射 GGPO レベル確認・rollback 未達成 load n=0・frame ~68 切断問題発見・commit 後述））
 **Date**: 2026-12-09
-**Next Action**: 3.1.3 第一步完了後の次工程: R2 seat 映射検証（seat 別异入力 + rollback 発生確認・現行 testInput 同一では seat 割当未弁別）または 3.1.4 timing 実測（適正条件: delta gate ON または単一プロセス短実行・現 fps_equiv 2.77 は gate OFF full save × 301 × 2 プロセス ≈ 20GB メモリ圧迫で汚染）。STUN/MQTT signaling はインターネット対戦段延期（設計書 §15.2・GGPO ソケット library 内部制約）
+**Next Action**: R2 結果のユーザー判断待ち: (1) rollback 確認は loopback RTT~0 + frame_delay=2 で prediction error 非発生（load n=0）— 確認手法（ggpo.network.delay 人工遅延 env / 実ネットワーク .104/.114）は未確定・ユーザー決定要。(2) 切断問題（frame ~68・メモリ圧迫 stall → disconnect_notify_start 750ms 超過仮説・R1 は切断なし timing 依存）への対策もユーザー判断。(3) 3.1.4 timing 実測へ進むかどうか。seat 映射（GGPO レベル・headless 単一ポート範囲）は検証成功済み
 
 ## 意図 / 背景
 
@@ -122,6 +122,12 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
   - **seat モデル**: 未弁別（両側 testInput=0xFFFF 同一 → inputs[0]==inputs[1]・seat 割当の差が出ない）。**seat 映射の検証は R2（seat 別入力）が必要**（後続）。
   - **timing（汚染済み・3.1.4 で再計測）**: fps_equiv=2.77（A）/2.80（B）・step avg 166.9ms/178.8ms・max 14.5s・save avg 169.5ms/165.6ms — **gate OFF（full save）× 301 フレーム × サイドテーブル eviction なし ≈ 301 × 32MB ≈ 9.6GB/プロセス × 2 プロセス ≈ 20GB** → OS paging による stall（onSaveGameState の bisect mode 注記「short diagnostic runs only」と整合）。CONNECTION_INTERRUPTED/RESUMED（1006/1007 ×2・ループ末尾）は B 側が disconnect_notify_start（750ms）超 stall した一過性事象（DISCONNECTED 1004 なし・復旧済み・clean 終端）。
   - **対照**: solo probe（peer なし・ggpo_solo_probe.ps1）= session started → rc=6 frame 0 停止 → exit 0（KI-41 期待挙動・seat=1 ログ確認）・peer probe 不在時（ggpo_peer_probe.ps1・timeout 15s）= session started（players=2・peer 表示）→ connection gate → timeout → exit 1（ゲート＋timeout 正常動作）。
+- **3.1.3 R2 検証（seat 別異入力 + rollback 確認・2026-12-09 21:07 JST・job `ggpo_r2_seat_run`・`docs/ai/tmp/ggpo_r2_seat.ps1`）**: seat 1（A・port 25500）bit 0 を 10f 毎 toggle（0xFFFF↔0xFFFE）・seat 2（B・port 25501）bit 1 を 15f 毎 toggle（0xFFFF↔0xFFFD）・SEAT_LOG=1・TARGET_FRAMES=300・FRAME_DELAY=2・loopback・exe 60,141,056 B（ggpo_r2_build）。
+  - **seat 映射: PASS（GGPO レベル）**: A は自シート入力で step（stepped=in0=A の bit0 toggle パターン・frame_delay=2 _frames 遅延）、B は自シート入力で step（stepped=in1=B の bit1 toggle パターン）。接続維持中（frame 0-68）: A の in1=B 入力（bit1 パターン）・B の in0=A 入力（bit0 パターン）→ **seat 1→queue 0・seat 2→queue 1 の映射確認**（各側が自シート入力のみで step・相手入力は他 queue）。**スコープ制限**: headless `FrameInput.buttons` は単一ポート（1 入力）— ゲームレベルの player 映射（seat 1→player 1 キャラ・seat 2→player 2 キャラを 1 シミュレーションで両方受ける）は検証不能（2 ポート入力統合は実プレイ段・§13.1）。R2 は GGPO トランスポートレベルの seat→queue→step 映射を検証。
+  - **rollback: 未達成（load n=0）**: 全走で rollback 発生なし（step n=300 = forward のみ・re-simulation ゼロ）。原因仮説: **loopback RTT~0 + frame_delay=2 → 相手入力が使用時点より常に到着済み（confirmed）→ prediction error 発生せず → rollback トリガーなし**。rollback 確認には相手入力の遅延到着が必要（`ggpo.network.delay` 人工遅延 env（udp_proto.cpp:55 `_send_latency`）または実ネットワーク .104/.114）— **修正方針は未確定・ユーザー判断要**（ユーザー指示: FAIL 時は勝手に修正方針を決めない）。
+  - **接続: 切断（frame ~68）**: A/B 両側 code=1004（DISCONNECTED_FROM_PEER）・その preceding code=1006/1007（INTERRUPTED/RESUMED）サイクル。A の相手入力（in1）は **frame 68 以降 0x0**（B 入力の到着停止・A 側ログ line 105/342 で 1004）。原因仮説: **メモリ圧迫（gate OFF full save × 301 × 2 プロセス ≈ 20GB → paging）による stall が disconnect_notify_start（750ms・udp_proto.cpp:12）超→ INTERRUPTED → DISCONNECTED**。注: R1（同一メモリ・定数入力）は切断なし → timing 依存（stall の発生 vs 750ms window・random）。
+  - **実行**: 両側 300 フレーム完走（seat log 各 300）だが **A total_s=306.5s が script WaitForExit 300s を超過 → script exit:2（timeout）**・両 runner は完走済み（孤児なし・Get-Process 空確認）。fps_equiv=0.98（A）/0.976（B）・step avg 80.5/112.1ms・save avg 72.8/74.9ms — 切断後（frame 68-299 は相手入力 0x0）＋メモリ圧迫。loop total_s 306s に対し step+save ≈ 46s → 残 ~260s は切断後 network 待機/reconnect 相当（未深掘り）。
+  - **結論**: R2 は **部分 PASS** — seat 映射（GGPO レベル・headless 単一ポート範囲）は検証成功、rollback 確認は未達成（load n=0・loopback + frame_delay で prediction error 発生せず）、切断問題（frame ~68・メモリ圧迫 stall → 750ms window 超過仮説）を新規発見。原因は特定済み・修正方針（rollback 確認手法・切断対策）はユーザー判断待ち。
 
 ## 完了時 Memory Bank 操作
 

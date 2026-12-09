@@ -118,6 +118,17 @@ namespace
         return env != nullptr && std::strcmp(env, "1") == 0;
     }
 
+    // R2 seat-verification log (PS2X_GGPO_SEAT_LOG=1): per forward frame, dump the
+    // seat model - local seat, the input this side sent, both queue inputs from
+    // synchronize_input, and the input actually passed to step(). Confirms seat s
+    // steps with inputs[s-1] (its own seat) and that peer inputs land in the other
+    // queue (online stage 3.1.3).
+    bool ggpoSeatLogEnabled()
+    {
+        const char *env = std::getenv("PS2X_GGPO_SEAT_LOG");
+        return env != nullptr && std::strcmp(env, "1") == 0;
+    }
+
     bool __cdecl ggpoSession_beginGame(const char *game)
     {
         return ggpoSession_active != nullptr ? ggpoSession_active->onBeginGame(game) : true;
@@ -465,6 +476,13 @@ bool Ps2GgpoSession::advanceOneFrame(uint32_t localButtons)
     // 3.1.3 seat model). Solo/seat-1 keeps the historical inputs[0] behavior.
     const int seatIdx = (_localSeat >= 1 && _localSeat <= GGPO_MAX_PLAYERS) ? (_localSeat - 1) : 0;
     fi.buttons = inputs[seatIdx];
+    if (ggpoSeatLogEnabled())
+    {
+        std::cerr << "[ggpo:seat] frame=" << fi.frameNumber << " seat=" << _localSeat
+                  << " sent=0x" << std::hex << localButtons << " in0=0x" << inputs[0]
+                  << " in1=0x" << inputs[1] << " stepped=0x" << fi.buttons << std::dec
+                  << std::endl;
+    }
     const auto tStep0 = std::chrono::steady_clock::now();
     const bool stepped = _runtime.step(fi);
     _stepTiming.add(ggpoElapsedUs(tStep0, std::chrono::steady_clock::now()));

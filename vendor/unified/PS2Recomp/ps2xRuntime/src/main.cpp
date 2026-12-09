@@ -449,7 +449,30 @@ int main(int argc, char *argv[])
                 runtime.prepareSimulationBoot();
                 std::cerr << "[ggpo] driver loop: mode=" << ggpoMode << " target_frames=" << targetFrames
                           << " frame_delay=" << ggpo.frameDelay() << std::endl;
-                const uint32_t testInput = 0xFFFFu; // released (§14.2 realtime default)
+                // Per-process test input (online stage 3.1.3 R2 seat verification):
+                //   PS2X_GGPO_TEST_INPUT        base value, hex (default 0xFFFF = released)
+                //   PS2X_GGPO_TEST_INPUT_BIT   bit index to toggle (default -1 = constant)
+                //   PS2X_GGPO_TEST_INPUT_PERIOD toggle period in frames (default 0 = constant)
+                // Toggling a bit forces GGPO prediction errors -> rollback (load n > 0);
+                // distinct bits per seat make the seat->queue->step mapping observable.
+                uint32_t baseTestInput = 0xFFFFu;
+                if (const char *ti = std::getenv("PS2X_GGPO_TEST_INPUT"))
+                {
+                    baseTestInput = static_cast<uint32_t>(std::strtoul(ti, nullptr, 16));
+                }
+                int testInputBit = -1;
+                if (const char *tb = std::getenv("PS2X_GGPO_TEST_INPUT_BIT"))
+                {
+                    testInputBit = std::atoi(tb);
+                }
+                int testInputPeriod = 0;
+                if (const char *tp = std::getenv("PS2X_GGPO_TEST_INPUT_PERIOD"))
+                {
+                    testInputPeriod = std::atoi(tp);
+                }
+                std::cerr << "[ggpo] test input: base=0x" << std::hex << baseTestInput
+                          << " bit=" << std::dec << testInputBit << " period=" << testInputPeriod
+                          << std::endl;
                 // Per-frame wall-time collection (perf verification, user request
                 // 2026-12-09): each iteration = pumpNetwork + advanceOneFrame
                 // (including any rollback re-simulation GGPO triggers inside).
@@ -466,6 +489,14 @@ int main(int argc, char *argv[])
                 {
                     const auto t0 = std::chrono::steady_clock::now();
                     ggpo.pumpNetwork(0); // ggpo_idle: packet transfer + rollback (§12.7)
+                    // Per-frame test input: toggle the configured bit every period frames
+                    // (R2 seat verification; constant when no bit/period configured).
+                    uint32_t testInput = baseTestInput;
+                    if (testInputBit >= 0 && testInputPeriod > 0 &&
+                        ((f / static_cast<uint64_t>(testInputPeriod)) % 2) == 1u)
+                    {
+                        testInput ^= (1u << testInputBit);
+                    }
                     const bool advanced = ggpo.advanceOneFrame(testInput);
                     frameUs.push_back(static_cast<uint64_t>(
                         std::chrono::duration_cast<std::chrono::microseconds>(
