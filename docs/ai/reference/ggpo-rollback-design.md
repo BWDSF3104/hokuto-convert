@@ -469,6 +469,20 @@ D1＝同一プロセス内 3 回状態ハッシュ一致（同一初期状態＋
 8. エラーコード（`:92-106`）: `GGPO_OK=0`／`GGPO_ERRORCODE_SUCCESS=0`／`GENERAL_FAILURE=-1`／`PREDICTION_THRESHOLD=4`／`UNSUPPORTED=5`／`NOT_SYNCHRONIZED=6`／`IN_ROLLBACK=7`／`INPUT_DROPPED=8`／`PLAYER_DISCONNECTED=9` 等。
 9. `save_game_state` 規約確認（`:204-210`）: client がバッファ確保＋状態全内容コピー＋`*len` 設定＋optional `*checksum`＋`frame` 引数。`load_game_state`（`:212-219`）: rollback 冒頭に呼ばれ buffer/len から状態復元。`free_buffer`（`:228-232`）: save で確保したバッファ解放。`begin_game`（`:198-202`）: **deprecated**（実装必須だが `game` パラメータ無視）。
 
+### 12.8 ロールバック範囲と MC ホスト状態（KI-20261209-40 解消・設計決定 2026-12-09）
+
+**決定: ロールバック範囲を「対戦開始時〜終了時」に限る**（GGPO session 窓 = battle シーン `0x30bfc1` enum=2・対戦最初のフレームからシーン離脱まで・ rematch は新規 session）。MC ホスト状態（`g_mcCommandPending` / `g_mcLastCmd` / `g_mcLastResult` / `g_mcFiles` カーソル / `g_mcPorts`）は **GameState save/restore の対象外**（KI-20261209-40）だが、本決定により session 窓内の rollback に限定し、MC アクセスは session 外（boot / attract・キャラ選択）に限られるため、窓内 rollback は MC 操作を跨がない → オンライン（session）rollback に MC gap による乖離が生じない。**MC save coverage 拡張はオンラインの前提条件ではない**（backlog 項目は廃止）。
+
+**根拠（コード＋実測・2026-12-09・§13.7）**:
+- **コード**: `sceMc*` の guest 呼び出し箇所は全て boot／データ管理系統 — syscall wrapper `0x1105C0`〜`0x111xxx`（19 stub 置換）の caller は `sub_0029E770`（GetDir）/ `sub_0029E7E0`（GetInfo）/ `sub_0029E8D0`（Sync）/ `sub_0029E940`（Init）/ `sub_0029E8B0`（End）→ `sub_0029EBD0` → `sub_002A3090/3780/3870/3E30`。対戦ロジックからの caller は直接レベルでなし。
+- **観測網羅**: MC ファイル／情報コマンド 16 種は全て `setMcCommandResultLocked` 経由 → `sceMcSync` 消費時に `[MC] Sync` ログ、`GetInfo/GetDir/Chdir` は直接ログ。silent は `sceMcInit/End`（状態リセット・caller は boot 系統）と `ChangeThreadPriority/GetSlotMax`（状態変化なし）のみ → 「`[MC]` 行なし」＝「MC アクセスなし」（Init/End 除く・その caller も boot 系統限定）。
+- **実測**: 9 run で MC アクティブは boot single burst（vblank ~1000・attract / enum=0: `GetInfo` + `Sync cmd=1` + `GetDir '/BISLPM-66660'` + `Sync cmd=13`）のみ。対戦窓はクリーン: `autoop_charact_1`（battle 5318→20018・capture 時 enum=2・GAME OVER 結果画面）と `mc_battle_verify_1`（target 60000: battle 7870→33702 / charselect 33702→34584 / battle 34584→48700 / charselect 48700→49582 / battle 49582→60000・capture 時 enum=2 = battle intro）で **vblank 1100 以降 `[MC]` 行ゼロ**。capture 時 `iop_state.txt` は MCSERV active=0。
+
+**範囲と残留**:
+- session 窓の定義: 対戦最初のフレーム（`0x30bfc1`=2）からシーン離脱（enum≠2）まで。キャラ選択／メニュー／boot での MC アクセスは窓外。
+- synctest mode の frame 198 乖離（KI-20261209-40）は **synctest が boot から実行する artifact**（synctest の rollback 窓が boot MC 操作を跨ぐ）。synctest は ~197 frame 未満または MC 無窓に限定（既存記録: 300f 計測は 150f 代替）。本制限は session mode に影響しない（窓は boot MC 完了後に開始）。
+- 未観測コンテンツ（未踏キャラ／ステージ／イベント）は差異の可能性あり → desync 検出（§7.6）で捕捉。対戦中 MC アクセスが確認された場合のみ MC save coverage 拡張（P2-b 類 major 作業）へ戻りユーザー判断を仰ぐ。
+
 ---
 
 ## 13. GGPO 前提の設計・検証・実測（2026-12-09・項目1〜5・設計／検証／実測のみ・実装しない）
@@ -601,6 +615,14 @@ D1＝同一プロセス内 3 回状態ハッシュ一致（同一初期状態＋
 ### 13.6 frame delay 初期値更新（launcher 変数）
 
 §12.4 を更新済み: **初期値 frame delay = 2**（ユーザー決定 2026-12-09・断裂優先）＋ **launcher から変更可能な変数**として公開（セッション起動パラメータ／設定・ハードコードしない・実行中変更は新規セッション経由）。§11  cross-reference も同期更新。調整実測プロトコル（実装後・0/1/2 計測）は従来どおり有効。
+
+### 13.7 ロールバック範囲の確認（MC アクセス・2026-12-09・実測のみ）
+
+オンライン stage 計画（3.1.1）の手法どおり、対戦中 MC アクセスの有無をコード（`sceMc*` 呼び出し箇所）＋実測（対戦中 MC ホスト状態変化）で確認した。設計決定と根拠は **§12.8**（KI-20261209-40 クローズ）。
+
+- **検証 run**: `mc_battle_verify_1`（`docs/ai/tmp/mc_battle_verify_1.ps1`・auto-op v1 ＋ scenario START×3 @1500/2500/3500 ＋ post-match START×2 @30000/45000・target 60000・`-Diag -SemaDiag`・exe 60,132,352 B・exit:0・4分30秒・log `scratch/runs/mc_battle_verify_1/mc_battle_verify_1.log` 1,109,327 B @19:16:05・clean exit: `reason=target-vblank` → `main-loop-exit` → `game-join-done` → `exiting loop`）。
+- **結果**: `[MC]` = 1 行のみ（boot burst・vblank ~1000）。auto-op enum 遷移: battle 7870→33702 / charselect 33702→34584 / battle 34584→48700 / charselect 48700→49582 / battle 49582→60000（post-match 遷移は START 30000/45000 で発火・いずれも窓内 `[MC]` ゼロ）。capture（vblank 60000）時 scene enum = 2,2,2,2（battle intro・frame.png = KENSHIRO 紹介画面）。
+- **既存 run との整合**: `autoop_charact_1`（battle 5318→20018・GAME OVER 結果画面まで）他 7 run でも MC burst は boot のみ。9 run 一致。
 
 ---
 

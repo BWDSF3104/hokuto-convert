@@ -1,6 +1,6 @@
 # KI-20261209-40: GGPO synctest frame 198 乖離 — MC ホスト状態が GameState save/restore 未カバー
 
-**Status**: 未解決・非 blocker（ランチャー GGPO モードタスクの計測 run で発見・save coverage gap = P2-b 類）
+**Status**: 解決（2026-12-09・設計決定 §12.8 によりクローズ・archive 移設済み。synctest limitation のみ残留記録）
 **Date**: 2026-12-09
 
 ## Symptom
@@ -56,3 +56,11 @@ rollback 欠陥ではなく frame 198 固有の乖離。
 
 - タスクファイル: `docs/ai/tasks/2026-12-09-launcher-ggpo-mode.md`（Verification 節）。
 - 計測スクリプト: `docs/ai/tmp/ggpo_launcher_measure.ps1`（gitignore 対象）。
+
+## Resolution（2026-12-09・設計決定によりクローズ）
+
+設計書 **§12.8** のロールバック範囲決定によりクローズ: ロールバック範囲を「対戦開始時〜終了時」（session 窓 = battle enum=2）に限定。MC アクセスは boot / attract（キャラ選択・メニュー）に限られるため、session 窓内の rollback は MC 操作を跨がない → オンライン（session）rollback に MC gap による乖離が生じない。**MC save coverage 拡張はオンラインの前提条件ではない**（backlog 項目は廃止）。
+
+- **根拠**: コード（`sceMc*` wrapper `0x1105C0`〜`0x111xxx` の caller は boot／データ管理系統 `sub_0029E770/E7E0/E8D0/E940/E8B0` → `sub_0029EBD0` → `sub_002A30xx`・対戦ロジック caller なし）＋実測（9 run: MC アクティブは boot single burst vblank ~1000 のみ・`mc_battle_verify_1` target 60000 で battle/post-match 窓 `[MC]` ゼロ・capture 時 enum=2・MCSERV active=0・観測網羅: 16 コマンドは `[MC] Sync` 消費ログ・silent は Init/End のみで caller は boot 系統）。詳細: 設計書 §12.8/§13.7・task `docs/ai/tasks/2026-12-09-ggpo-online-stage.md`。
+- **synctest の frame 198 乖離は残る limitation として記録**: synctest は boot から実行するため rollback 窓が boot MC 操作（~frame 197）を跨ぐ artifact。synctest は ~197 frame 未満または MC 無窓に限定（300f 計測は 150f 代替・既存運用どおり）。session mode には影響しない（窓は boot MC 完了後に開始）。
+- **残留リスク**: 未観測コンテンツ（未踏キャラ／ステージ／イベント）での対戦中 MC アクセスは未排除 → desync 検出（設計書 §7.6）で捕捉。確認された場合のみ MC save coverage 拡張（P2-b 類 major 作業）へ戻りユーザー判断を仰ぐ。

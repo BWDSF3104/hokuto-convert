@@ -12,7 +12,6 @@
 
 ## P2 (Normal Priority)
 
-- [ ] **MC ホスト状態の save coverage（GGPO lossless rollback 前提）**: synctest が frame 198 で乖離 — `g_mcCommandPending`/`g_mcLastCmd`/`g_mcLastResult`/`g_mcFiles` カーソル/`g_mcPorts` が GameState 未カバー → MC 操作をまたぐ rollback が unsafe（KI-20261209-40）。save coverage 拡張 = P2-b 類の別 major 作業（ユーザー判断・オンライン対戦の前提）。
 - [ ] **delta save GGPO 統合（§14.1-E base chain・オンライン stage 延期）**: プリミティブ（§14.1-A dirty tracking + `saveStateDelta`/`loadStateDelta` + C プール + D hash 分離）は完成・検証済み（DELTA 完全性 PASS・delta_save avg 1036.52µs ≤ 予算 1.67ms・決定論再検証全 PASS・2026-12-09・commit `b0ea647`）。**60fps 判定（コンポーネント解析）: session モードは delta save + hash 遅延で達成可能**（フレーム ≈ 4-7ms < 16.7ms）。残り作業 = GGPO パス統合（rolling base + チェーン復元 + live rdram checksum + プール統合・「大」高リスク）— **ユーザー決定 (B) 2026-12-09: オンライン stage（session を peer 付き実測できる時点）へ延期**。作業内容と検証条件の正典: 設計書 §14.5。60fps 直接実測も peer 接続後（KI-20261209-41）。
 - [ ] **GGPO session モードの remote player 接続（オンライン stage）**: solo セッションは synchronizing 状態から抜けられない（rc=6 NOT_SYNCHRONIZED・KI-20261209-41・GGPO P2P は peer 必須・CheckInitialSync は peer UDP イベントのみでトリガー）。remote 接続 + signaling = オンライン実用化（スコープ外・ユーザー判断）。session 経路の 60fps 実測はこれにブロックされる。
 
