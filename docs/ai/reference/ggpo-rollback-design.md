@@ -819,6 +819,39 @@ GameState 定義・saveState・hash が同一リストから展開 → **一致�
 
 ---
 
+## 15. オンライン stage: P2P 接続の設計決定（2026-12-09・3.1.3・ユーザー決定反映）
+
+タスク: `docs/ai/tasks/2026-12-09-ggpo-online-stage.md`（3.1.3）。ユーザー決定 2026-12-09 20:28 JST（論点 1・論点 2・実装指示）。
+
+### 15.1 GGPO p2p 同期の制約（調査確定・ggpo_build_test clone 実読）
+
+- **GGPO の接続同期はゲーム状態を照合しない**: `udp_proto.cpp` NUM_SYNC_PACKETS=5 の固定 round-trip + magic number 照合のみ（`CheckInitialSync` は全 endpoint の UDP 同期完了を見るだけ・`p2p.cpp:603-627`）。→ **session 開始時の両側ゲーム状態は元から一致している必要があり、不一致は desync（§7.6）としてしか検出されない**。session 開始前の差異は rollback で修復不能（rollback は session 窓内の ring フレームのみ・§14.1-E）。
+- **headless session mode は scene に到達しない**: 現行 session mode は `prepareSimulationBoot` + step ループ（CD boot／attract／charselect なし）→ scene enum=2（battle）到達不能。「対戦開始時 session 開始」にはフルゲームモード統合が別途必要。
+- **boot 決定論は検証済み**（D1/D2/D4: host pacing 変動は guest state を変えない・§13.1）→ ローカル 2 プロセス（同一 ELF + deterministic）では boot 状態一致が成立し、R1 検証の前提を満たす。
+
+### 15.2 signaling 方式決定（論点 2・ユーザー決定: PingTester 参考・初手は手動交換可）
+
+- **第一步 = 手動交換**: runner env `PS2X_GGPO_PEER=IP:Port` + `PS2X_GGPO_SEAT=1|2` で AddPlayer REMOTE。ローカル 2 プロセス（loopback）／同一 LAN（.104/.114・private IP 直接接続）で検証。
+- **MQTT 自動交換は延期**: (1) PingTester と同一ブローカー/トピック構造（`broker.hivemq.com:8883` TLS・`{base}/room/{roomId}/+/info` 購読 + `{roomId}/{senderId}/info` retain 送信・JSON {sender,name,port_info}・QoS1・固定 senderId=MachineName_MAC・切断時 retain クリア）は参考実装として把握済みだが、(2) **.104/.114 同一 LAN では外部 IP 一致 → PingTester 型自己識別（`ip == GIPStr` で相手エントリ登録スキップ・`MainProcess.cs:658`）がブロック**する（ユーザー明示の制約）、(3) C++ 側 MQTT クライアント依存が重い（MQTTnet は C#）。インターネット対戦段で方式再検討（private IP variant・専用 signaling ツール等）。
+- **STUN は延期（設計制約）**: PingTester の STUN は **サーバソケット共有が必須**（[2026-04-18] 修正教訓: 別ソケット STUN は実通信と異なる NAT マッピング生成 → 通知外部ポートと実通信ポート不一致）。GGPO の UDP ソケットはライブラリ内部（`ggpo_start_session` の localPort バインド・ハンドル非公開）で共有 STUN 不能、別ソケット STUN はマッピング不一致で不可。→ **インターネット対戦には GGPO ライブラリ改変（ソケット公開）または代替（UPnP・リレー）が必要**（第三步以降で判断）。第一步（LAN/loopback）は NAT 越え不要。
+- **PingTester から引き継ぐ設計要素**（インターネット対戦段）: RoomId トピック + retain 交換（後着も既存情報即取得）/ 固定 senderId（再起動後も retain 上書き）/ STUN ソケット共有 + 複数サーバ照会による **Symmetric NAT 検出**（hole punching 不能判定）/ **ホールパンチング**（相手情報受信時ダミーパケット x3）/ UPnP ポートマッピング フォールバック（STUN 失敗時・`UPnPWanService`）/ サーバソケット共有 UDP ping（RTT min/max/avg）。
+
+### 15.3 セッション開始点の段階（論点 1・ユーザー決定）
+
+- **第一步 = boot 開始（scene 非関与）**: 既存 headless session mode 拡張（AddPlayer REMOTE + 接続ゲート）。P2P 接続・rollback・入力同期の機構検証。
+- **第二步 = キャラ選択開始（scene=1 検出）候補**: フルゲームモード統合（CD boot → attract → charselect）+ scene 検出。
+- **第三步 = バトル開始（scene=2 検出・最終目標）**: ロールバック窓が対戦のみ → セーブデータの違いが問題にならない（ユーザー判断・§12.8 と整合）。前提: フルゲームモード + GGPO は状態非照合（§15.1）→ キャラ選択結果の両側一致策略（入力同期による自然一致 or 選択結果の signaling 交換 + replay）が必要。
+- **セーブデータ懸念の解消**: boot 直後 MC バーストでのセーブデータ読込による両側状態不一致の懸念は、ロールバック窓 = 対戦（§12.8）で構造的に解消（対戦窓は MC アクセスなし・§12.8 実測）。
+
+### 15.4 接続ゲートとシートモデル（第一步実装）
+
+- **接続待ちゲート**: `startSession` 後 `waitForPeerSync(timeoutMs)` — `ggpo_idle` ポーリングで GGPO_EVENTCODE_RUNNING（CheckInitialSync 完了）を待ち、timeout（env `PS2X_GGPO_CONNECT_TIMEOUT_MS`・既定 30000ms）でエラー終了。solo は永遠に RUNNING にならない（KI-20261209-41）ため peer モードのみ。
+- **シートモデル**: 両側で player_num 割当を一致（A = local seat 1 + remote seat 2、B = local seat 2 + remote seat 1 → queue 割当一致: queue s-1 = seat s）。`advanceOneFrame`/`onAdvanceFrame` は自シート入力 `inputs[localSeat-1]` を使用（rollback 再実行も自シート入力）。
+- **入力**: 第一步は testInput（0xFFFF released・§13.1「検証環境は btns 定数で既充足」）。2 プレイヤー入力統合（2 ポート・ControllerMap・§12.6）は実プレイ段（第二步以降）。
+- **検証 = ローカル 2 プロセス（R1 相当）**: 同一マシン 2 runner（port 25500/25501・seat 1/2・peer=loopback・`PS2X_SCHED_DETERMINISTIC=1` + `PS2X_GUEST_HEAP_GUARD=0`）→ 接続確立（RUNNING）→ frame ループ完走 → desync 0。R2（入力遅延 + rollback 発生）は後段。スクリプト: `docs/ai/tmp/ggpo_p2p_local2.ps1`。
+
+---
+
 ## 関連正典
 
 - 方式 B decision: `docs/ai/decisions/2026-11-26-provisional-architecture-b-with-gates.md`

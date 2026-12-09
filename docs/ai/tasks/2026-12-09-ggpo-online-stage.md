@@ -70,6 +70,28 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 
 **実施済み（判断不要部分）**: なし（実装は上記判断後に着手・M4 ルール遵守: 未検証経路の commit は gate default OFF）。
 
+### 3.1.3 設計確定（ユーザー決定 2026-12-09 20:28 JST・実装指示 received）
+
+**ユーザー決定（論点 1・論点 2）**:
+
+- **論点 1（セッション開始点）**: 最終目標は **2（バトル開始・scene=2）**（ロールバック窓が対戦のみ → セーブデータの違いが問題にならない）。ただし現状は検証のため **0（boot 開始）または 1（キャラ選択開始）で十分** — 第一步は boot 開始（0）で P2P 接続・ロールバック・入力同期の検証を進める（推奨の段階採用と整合・第一步は headless session mode 拡張で変更最小）。バトル開始（2）は第三步の目標として記録。セーブデータ違いへの懸念（boot 直後 MC バーストでセーブデータ読込 → 両側の状態が不一致 → desync）は、ロールバック窓 = 対戦の設計で解消される（§12.8）。
+- **論点 2（signaling チャネル）**: **PingTester プロジェクトを参考にする**（`C:\Users\fujim\source\repos\PingTester`・C#・MQTT 経由外部 IP:Port 自動交換 + UDP ping）。同一 LAN（.104/.114）では PingTester の自己識別（`ip == GIPStr`・外部 IP 一致で相手エントリ登録スキップ・`MainProcess.cs:658`）により MQTT 自動交換がそのまま使えない可能性 → 制約を踏まえて参考に。**検証の初手として手動交換も可**。
+
+**PingTester 調査結論（参考実装の把握）**:
+
+- **MQTT signaling**（`SignalingService.cs`）: broker = HiveMQ パブリック（broker.hivemq.com:8883 TLS）/ トピック = 購読 `pingtester/room/{roomId}/+/info`・送信 `pingtester/room/{roomId}/{senderId}/info`（retain=true で後着も既存情報即取得）/ senderId = MachineName_MAC 固定（再起動後も retain 上書き可能）/ JSON {sender, name, port_info} / QoS1 / 切断時空ペイロードで retain クリア / 接続リトライ（retryCount・間隔 ms）。
+- **STUN**（`StunClient.cs` + `UdpPingServer.GetExternalEndPointAsync`）: RFC 5389 Binding Request/Response（Magic Cookie 0x2112A442・XOR-MAPPED-ADDRESS 優先）/サーバ = stun.l.google.com:19302・stun1・stun.cloudflare.com:3478 / **サーバソケット共有が必須**（[2026-04-18] 修正: 一時ソケット STUN は UdpPingServer と異なる NAT マッピング生成 → 通知外部ポートと実通信ポート不一致）/ 複数サーバ照会で外部ポート一致確認 → **Symmetric NAT 検出**（不一致 = hole punching 機能せず）。
+- **フロー**（`MainProcess.StartWaitPing`）: ① UDP エコーサーバ起動（port 0 → OS 自動割当・0.0.0.0 バインド）→ ② サーバソケット経由 STUN（失敗時 UPnP フォールバック・`UPnPWanService` ポートマッピング + グローバル IP 取得）→ ③ MQTT 接続・購読（サーバ起動後 = retain 受信時 Punch 確保）→ ④ 外部 endpoint 送信 → 受信時: 自己識別（外部 IP 一致無視）→ エントリ追加 → **ホールパンチ**（`Punch`: ダミーパケット x3 で NAT 経路開放）→ UDP ping 計測（サーバソケット共有・RTT min/max/avg）。
+
+**3.1.3 第一步設計確定**:
+
+- **signaling 方式 = 手動交換（第一步）**: runner env `PS2X_GGPO_PEER=IP:Port`（相手アドレス）で AddPlayer REMOTE。MQTT 自動交換は延期 — 理由: (1) .104/.114 同一 LAN で外部 IP 一致 → PingTester 型自己識別が相手登録をブロック（ユーザー明示制約）、(2) C++ 側 MQTT クライアントライブラリ依存が重い（MQTTnet は C#・runner は C++）、(3) 第一步検証（ローカル 2 プロセス / LAN 直接接続）には不要。PingTester パターン（RoomId トピック + retain 交換 + 固定 senderId + STUN ソケット共有 + hole punching + Symmetric NAT 検出 + UPnP フォールバック）はインターネット対戦段の設計に引き継ぐ。
+- **STUN 延期（設計制約）**: GGPO の UDP ソケットはライブラリ内部（`ggpo_start_session` の localPort バインド・ソケットハンドル非公開）→ runner 側で PingTester 型の「サーバソケット共有 STUN」が不能。別ソケット STUN は NAT マッピング不一致（PingTester [2026-04-18] 教訓）ため不可。**インターネット対戦には GGPO ライブラリ改変（ソケット公開）または代替（UPnP・リレー）要** → 設計書に記録・第三步以降で判断。第一步（LAN/ループバック）は NAT 越え不要。
+- **セッション開始点 = boot 開始（第一步）**: 既存 headless session mode（prepareSimulationBoot + step ループ）拡張。AddPlayer REMOTE 追加で peer 接続。フルゲームモード（CD boot → attract → charselect → battle）統合は第二步以降（キャラ選択開始）/第三步（バトル開始・最終目標）。
+- **接続待ちゲート**: startSession 後 `waitForPeerSync(timeoutMs)` — pumpNetwork（ggpo_idle）ポーリングで GGPO_EVENTCODE_RUNNING（CheckInitialSync 完了・全 endpoint 同期）を待ち、timeout（env `PS2X_GGPO_CONNECT_TIMEOUT_MS`・既定 30000ms）でエラー終了。RUNNING は on_event でフラグ化（現行 trampoline はログのみ・`ggpo_session.cpp:150-169`）。
+- **シート モデル**: 両側で player_num 割当を一致 — A 側 = local seat 1 + remote seat 2、B 側 = local seat 2 + remote seat 1（queue 割当一致: queue 0 = seat 1 = A・queue 1 = seat 2 = B）。env `PS2X_GGPO_SEAT`（1/2・既定 1）。advanceOneFrame は `inputs[localSeat-1]`（自シート入力）へ拡張（現行は inputs[0] 固定・`ggpo_session.cpp:349`）。2 プレイヤー入力統合（2 ポート・ControllerMap）は実プレイ段（後続）— 第一步は testInput（0xFFFF released）で入力交換機構の検証。
+- **検証 = ローカル 2 プロセス（R1 相当）**: 同一マシン 2 runner（port 25500/25501・seat 1/2・peer=127.0.0.1:相手 port・PS2X_SCHED_DETERMINISTIC=1 + PS2X_GUEST_HEAP_GUARD=0）→ 接続確立（RUNNING）→ frame ループ完走 → desync 0 確認。R2（入力遅延 + ロールバック発生）は後段。両側とも同一 ELF + deterministic → boot 状態一致（GGPO は状態非照合のため一致が前提・§3.1.3 設計調査制約 1）。
+
 ## Verification
 
 - **3.1.1 検証 run `mc_battle_verify_1`**（2026-12-09・local・exe 60,132,352 B・`docs/ai/tmp/mc_battle_verify_1.ps1`・auto-op v1 + scenario START×5（1500/2500/3500/30000/45000）・target 60000・`-Diag -SemaDiag`）: background job `mc_battle_verify_1_run`（pid 9356・**exit:0・4分30秒**・bg-build-notify 通知受信・ack 不要）。
