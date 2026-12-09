@@ -850,6 +850,16 @@ GameState 定義・saveState・hash が同一リストから展開 → **一致�
 - **入力**: 第一步は testInput（0xFFFF released・§13.1「検証環境は btns 定数で既充足」）。2 プレイヤー入力統合（2 ポート・ControllerMap・§12.6）は実プレイ段（第二步以降）。
 - **検証 = ローカル 2 プロセス（R1 相当）**: 同一マシン 2 runner（port 25500/25501・seat 1/2・peer=loopback・`PS2X_SCHED_DETERMINISTIC=1` + `PS2X_GUEST_HEAP_GUARD=0`）→ 接続確立（RUNNING）→ frame ループ完走 → desync 0。R2（入力遅延 + rollback 発生）は後段。スクリプト: `docs/ai/tmp/ggpo_p2p_local2.ps1`。
 
+### 15.5 live rollback 検証の延期（D3 を現行検証水準と認める・2026-12-09 ユーザー決定）
+
+- **決定**: live 2-peer session での rollback トリガー検証（prediction error による `load n>0`・§7.4）は**延期**する。**D3（決定論レベル・drift=0・サブシステム巻き戻し）を現行の rollback 検証水準として認める**（task `2026-12-09-p2b-ggpo-impl`）。
+- **根拠（locally 検証は不安定・非 viable）**:
+  - 実測フレーム時間 ~1s ≥ 125ms → rollback を起こす狭い delay 窓（`2×ft < delay < 250ms`）は viable でない（rollback には delay > 2×ft ≈ 2s 要し、clean sync 上限 250ms を遥か超過・R3 は delay=700 で sync 攪乱を実証済み）。
+  - 実ネットワーク（.104/.114 同一 LAN・RTT ~1-10ms・stable）は低遅延で prediction error 非発生（loopback 同様 load n=0）。
+  - rollback 機構自体（save/load/restore・チェーン復元）は D3 検証済み。GGPO rollback は実証みライブラリコード（pond3r/ggpo・多数のタイトルで使用）。
+- **live トリガー（load n>0）の検証環境**: 本物のオンライン対戦（実遅延／ジッタ／パケットロスを実質的に持つ環境）で検証する。locally の人工遅延注入は sync 攪乱のため検証手段として不適。
+- **status**: live session での rollback 発火は**未検証**（既知の制限として記録）。desync 検出（§7.6）はバックストップとして存続。
+
 ---
 
 ## 関連正典

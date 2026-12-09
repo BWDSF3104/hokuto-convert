@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（3.1.1〜3.1.3 第一步完了・R1 PASS・R2 部分 PASS・R3 FAIL（delay が sync 攪乱）〜R4 完走（完全切断なし・一過性 1006 のみ）だが frame 時間 ~1s 汚染維持（~970ms/frame overhead 未説明・メモリ size でなく driver）〜live rollback 延期（実測 ft >=125ms・狭い delay 窓 viable でない）〜overhead 調査するかユーザー判断待ち）
+**Status**: 進行中（3.1.1〜3.1.3 第一步完了・R1 PASS・R2 部分 PASS・R3 FAIL（delay が sync 攪乱）・R4 完走（完全切断なし・一過性 1006 のみ）だが frame ~1s 汚染維持〜live rollback 延期（設計書 §15.5・D3=現行検証水準・ユーザー決定 21:4x）〜~970ms/frame overhead 調査中）
 **Date**: 2026-12-09
-**Next Action**: R4 後のユーザー判断待ち: (1) live rollback 検証 — 実測 ft ~1s >=125ms → 狭い delay 窓 viable でない → live rollback 延期（D3 を現行検証水準と認める）が実用的候補。ただし ~970ms/frame overhead（step/save ~37ms 高速なのに frame ~1s・CPU ~10-18%→待ち・CD HK_B.BIN 611MB の反復検索の手掛かり・メモリ size でなく driver: R1 361ms vs R4 1.01s）未説明 → clean ft 不明瞭・artifact なら窓 viable に転換しうる。(2) R2 完全切断は再現せず（一過性 1006・stall >750ms 残存）。(3) 3.1.4 未着手（timing も overhead 汚染）。overhead を調査するか live rollback を延期にするか判断待ち
+**Next Action**: ~970ms/frame overhead 調査中（3.1.4 前提ブロッカー＋R2 切断 stall 原因）: コード読解（loop/ggpo_idle/CD emulation）＋仮説検証で原因特定。step/save 高速（~37ms）なのに frame ~1s・CPU ~10-18%（90% 待ち）・二峰性（~59% ~1.7s／~41% ~30ms）・メモリ size でなく driver（R1 361ms vs R4 1.01s）・手掛かり CD HK_B.BIN 611MB 反復検索ただし per-frame でない。原因特定後報告・判断仰ぎ（修正案は判断後・擅自実装しない）。live rollback は延期済み（設計書 §15.5・D3 現行検証水準）
 
 ## 意図 / 背景
 
@@ -146,6 +146,8 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
    - **手掛かり（未確定・原因未特定）**: stdout に `[sceCdSearchFile] path="\DATA\HK_B.BIN;1"` 繰り返し（HK_B.BIN size 0x24706800=611MB・out log ~36 行・**per-frameでない**）＋ CPU ~90% 待ち → **CD ディスク I/O 待ち仮説**（headless session mode で 611MB 大容量ファイルを反復検索／読み取り）。ただし sceCdSearchFile が ~36 回のみ（100f に対し per-frame でない）ため単一原因は疑わしい。bimodal frame 時間（~59% slow）も未説明。**原因未特定・調査要**（切断 stall の原因＝~970ms overhead と同根源の可能性）。
    - **判断框架適用**: 実測 ft ~1.01s >= 125ms → **狭い delay 窓は viable でない**（rollback には delay > 2×ft = ~2s 要し clean sync 上限 250ms を遥か超過）→ **live rollback 検証の延期（D3 を現行検証水準として認める）が実用的候補**。ただし ~970ms overhead は「clean ft」を不明瞭にする（overhead が artifact なら step+save ~37ms → 窓 viable 転換しうる）ため、最終判断前に overhead 特定が要る可能性。
    - **結論**: R4 完走。R2 の完全切断は再現せず（一過性 1006 のみ・stall >750ms は残存）。だが frame 時間 ~1s は汚染維持（~970ms overhead 未説明・メモリ size では driver でない・R1 361ms 対照）。実測 ft >= 125ms → live rollback 延期が実用的。**~970ms overhead は新規発見（切断 stall 原因・3.1.4 timing 実測の両方に影響）・原因未特定・調査するかユーザー判断要**。
+
+**ユーザー決定（2026-12-09 21:4x JST・推奨どおり）**: (1) **live rollback 検証を延期** — D3（決定論レベル・drift=0）を現行検証水準と認める。設計書 §15.5 に記録（根拠: 実測 ft ~1s ≥ 125ms → 狭い delay 窓（2×ft < delay < 250）viable でない・R3 は delay 注入で sync 攪乱実証済み・実 LAN .104/.114 は低遅延で prediction error 非発生・rollback 機構は D3 検証済み・live トリガー（load n>0）は本物のオンライン環境で検証）。(2) **~970ms/frame overhead を調査対象として切り出し原因究明** — 3.1.4 timing 実測の前提ブロッカー＋R2 切断 stall（>750ms）の原因として位置づけ。調査は原因特定まで・修正案は報告してユーザー判断を仰ぐ（擅自実装しない）。headless session mode＋SEAT_LOG＋CD I/O というテスト環境固有 artifact の可能性も留意（実プレイ timing とは別問題の可能性）。
 
 ## 完了時 Memory Bank 操作
 
