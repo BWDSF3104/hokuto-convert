@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（3.1.1〜3.1.3 第一步完了・R1 PASS・R2 部分 PASS・R3 FAIL・R4 完走・live rollback 延期（§15.5・D3）〜~970ms/frame overhead 原因特定: per-frame cerr ログ書き込み（seatLog ~1s/回・R5 フェーズ計測＋R6 ログオフで 90x 高速化確認）・GGPO/ゲームコードでないテスト環境 artifact・判断待ち: 計測コード戻す/残す・logging 修正・3.1.4）
+**Status**: 進行中（3.1.1〜3.1.3 第一步完了・overhead 原因特定＝per-frame cerr ログ書き込み（テスト環境 artifact・R5/R6・計測コード残す＋同期 b142494）〜3.1.4 第一段階 headless fps_equiv 完了（logging オフ・定常 p95 ~58fps・60fps 境界的・save ~13ms 支配・自然 rollback load n=1 発生）〜判断待ち: presentation 付き実プレイ／.104/.114 実 LAN）
 **Date**: 2026-12-09
-**Next Action**: ~970ms/frame overhead 原因特定済み（per-frame cerr ログ書き込み・R5 フェーズ計測＋R6 ログオフ確認）・ユーザー判断待ち: (1) 計測コード（PS2X_GGPO_PHASE_TIMING env ゲート・scratch のみ・default OFF）戻す/残す、(2) logging 修正方針（timing run は per-frame logging 無効化/バッファ化）、(3) 3.1.4 進行。live rollback 延期済み（§15.5・D3）
+**Next Action**: 3.1.4 headless fps_equiv 完了＋記録＋commit 済み・ユーザー判断待ち: presentation 付き実プレイ／.104/.114 実 LAN 要不要（擅自拡大しない）。60fps 境界的（p95 ~17.3ms・save ~13ms 支配・battle より困難・delta save は KI-42 で block）。live rollback: 自然トリガー（load n=1・toggle 入力・断続的）を headless で確認。
 
 ## 意図 / 背景
 
@@ -156,7 +156,14 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
    - **低速書き込みの根本原因（未完全特定・二次・推測）**: ディスク I/O 競合が最有力（**推測**: メモリ圧迫 → ページング書き戻しが cerr フラッシュと競合・または Defender real-time scan・または S: ドライブの同期書き込み遅延）。修正（logging 無効化/バッファ化）は根本原因の特定によらず有効。
    - **R2 切断（frame ~68・1006/1004）も同根源の可能性（推測）**: 低速ログ書き込みの ~970ms stall が disconnect_notify_start（750ms・udp_proto.cpp:12）超過 → CONNECTION_INTERRUPTED → DISCONNECTED。R1（SEAT_LOG なし）は切断なし — 整合。
    - **3.1.4 への影響**: timing run は per-frame logging の無効化/バッファ化が必須（さもないと fps 汚染 ~1fps）。logging オフの boot 状態 ~11〜19ms（p95 ~53fps）・save（~12ms）支配 → 60fps（16.6ms）は境界的（p95 がやや超過・save が下限・delta save で削減可能だが KI-42 で gate OFF・battle 状態では step がより重くなる）。
-   - **計測コード（保留・判断待ち）**: env ゲート（PS2X_GGPO_PHASE_TIMING=1・default OFF・挙動不変）・**scratch/vendor_unified のみ（gitignore・未追跡）・vendor/unified 未同期**。ggpo_session.cpp（ggpoPhaseTimingEnabled＋advanceOneFrame フェーズ計測）＋ main.cpp（pump/adv/total）。戻す/残すはユーザー判断待ち。
+   - **計測コード（残す — ユーザー決定 23:20 JST 論点1）**: env ゲート（PS2X_GGPO_PHASE_TIMING=1・default OFF・挙動不変）。ggpo_session.cpp（ggpoPhaseTimingEnabled＋advanceOneFrame フェーズ計測）＋ main.cpp（pump/adv/total）。**scratch → vendor/unified 同期＋commit 済み（b142494）** — 将来の perf 調査に有用・default OFF なので無害。
+
+- **3.1.4 検証第一段階（headless fps_equiv 実測・logging オフ・2026-12-09 23:2x JST・ユーザー決定 23:20 JST 論点3 推奨どおり）— 60fps 境界的・自然 rollback（load n=1）発生**: ユーザー決定（23:20 JST）で 3.1.4 timing 実測へ進行（logging オフ・headless fps_equiv 小スコープ開始・presentation 実プレイへ擅自拡大しない）。スクリプト `docs/ai/tmp/ggpo_314_headless.ps1`（R6 構成＝logging オフ・headless session・loopback 2 プロセス・seat1 bit0/period10＋seat2 bit1/period15・frame_delay=2・100f・人工遅延なし・delta gate OFF 維持）・直接実行・A/B exit=0・孤児なし・切断なし（events 1001→1002→1003 RUNNING→1005・1004/1006 不在）。
+   - **結果（logging オフ）**: A fps_equiv=24.13（total_s=4.144・us min/avg/max=11144/41439/2014196・p95=17331）／ B fps_equiv=24.43（total_s=4.093・p95=17556）。save avg A=13.0ms／B=12.7ms。**load: A=0／B=1**。step n A=100／B=105。
+   - **60fps 評価（boot 状態）**: 定常 p95 ~17.3-17.6ms（~58fps）・min ~11.1ms（~90fps）→ **60fps（16.6ms）は境界的**（p95 が budget をやや超過・~5%+ フレームが未達）。avg fps_equiv 24 は boot フレーム＋slow frame outlier（max 2.01s）で押し下げられ、定常は p95 ~58fps。**save（~13ms）が定常支配**（full saveState・gate OFF）→ 60fps には step＋overhead を ~3.6ms に圧縮必要で boot 状態でも困難・battle 状態では step がより重くなり更困難。
+   - **自然 rollback 発生（load n=1・B 側・~5 frame re-simulation・step n=105）**: toggle 入力（bit0/period10 vs bit1/period15）のタイミング依 prediction error → **headless 初の live rollback（load n>0）**。断続的（R6 同条件 load n=0・3.1.4 は B=1）— timing 依存。延期済み live rollback トリガー（load n>0）が headless loopback＋toggle 入力で自然発生することを確認（最小 1 回・load 深度 1）。§15.5 延期根拠の「低遅延では prediction error 非発生」は定常入力（R1）の側面であり、toggle 入力は低遅延でも prediction error を起こしうる — この点を refine する。徹底的な rollback 検証（複数・深い load）は引き続き本物オンライン環境要（§15.5 延期は包括検証として有効）。rollback コスト: load 1 回 22.5ms＋step 5 回 re-sim。
+   - **スコープ制限**: headless fps_equiv のみ（小スコープ）。rollback オーバーヘッド計測は限定的（自然 rollback 1 回・load 深度 1 のみ）。入力遅延は未計測（headless testInput・実入力/ネットワーク要）。presentation 付き実プレイ・.104/.114 実 LAN は後段判断（擅自拡大しない・ユーザー指示）。
+   - **メモリ制約**: full save（gate OFF・KI-42）は side table が 35MB/フレーム蓄積 → ~100-150f がメモリ安全域（R1 300f は ~10GB/proc でページング汚染）。3.1.4 は 100f。制約解放には delta save 要（KI-42 で block）。
 
 ## 完了時 Memory Bank 操作
 
