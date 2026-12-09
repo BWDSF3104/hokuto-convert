@@ -58,6 +58,12 @@
 - `rg -rn` を「recurse＋line number」のつもりで使ったが `-r` は置換文字列オプションであり出力が壊れた（即座に修正）。
 - edit の oldString を記憶で再現して不一致（initializeEeKernelState 付近）。再読して修正（実害なし）。
 
+### M9. job slug とスクリプトのリダイレクト先ログが同一ファイル（重大: 低・1 秒失敗）
+
+- **何がしたか**: job `delta_battle_autoop` のスクリプト内リダイレクト先を `scratch/delta_battle_autoop.log` とした。background_build の job log も同一 slug の同名ファイルであり、wrapper がハンドルを保持するため `Out-File` が「別プロセスが使用中」で 1 秒失敗した。
+- **結果**: 検証 run は実行されず（runner 起動なし・実害なし）。リダイレクト先を `delta_battle_autoop2_run.log` に変更し slug `delta_battle_autoop2` で再投入。
+- **再発防止**: job スクリプトのリダイレクト先ログは job slug（wrapper 所有）と別名にする。
+
 ## 既存問題（当セッションの作業で発見・露呈したもので、当セッションの誤りではないもの）
 
 - **KI-20261209-42**: boot window（vblank ~50-100）の delta dirty-marking coverage gap。DELTA driver 単体（GGPO 非関与）でも `TARGET_VBLANK=100` で **verdict=FAIL・divergent 74 pages @0x8d2000-0x91c000**。writer 未特定（guard-page capture が下一步）。GGPO 側コードのバグではない（DELTA driver の完全性 check が同一 window で fail するため）。本セッションの base chain 統合が delta パスを broad に exercise したことで露呈した。
