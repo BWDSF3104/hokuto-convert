@@ -4,6 +4,7 @@
 #include "../../ps2_iop_transport.h"
 #include "runtime/ps2_address.h"
 #include "runtime/ee_scheduler.h"
+#include "runtime/ps2_subsystem_state.h"
 
 #include <algorithm>
 #include <cstring>
@@ -234,6 +235,44 @@ namespace ps2_stubs
         }
         std::lock_guard<std::mutex> lock(g_sifCmdStateMutex);
         seedDefaultSifRegsLocked();
+    }
+
+    void captureSifHostState(ps2_subsystem_state::SifHostSnapshot &out)
+    {
+        {
+            std::lock_guard<std::mutex> lock(g_sifDmaTransferMutex);
+            out.nextDmaTransferId = g_nextSifDmaTransferId;
+        }
+        std::lock_guard<std::mutex> lock(g_sifCmdStateMutex);
+        out.regs = g_sifRegs;
+        out.sregs = g_sifSregs;
+        out.cmdHandlers.clear();
+        for (const auto &[cid, h] : g_sifCmdHandlers)
+        {
+            out.cmdHandlers[cid] = ps2_subsystem_state::SifCmdHandlerSnapshot{h.function, h.argument};
+        }
+        out.cmdBuffer = g_sifCmdBuffer;
+        out.sysCmdBuffer = g_sifSysCmdBuffer;
+        out.cmdInitialized = g_sifCmdInitialized;
+    }
+
+    void restoreSifHostState(const ps2_subsystem_state::SifHostSnapshot &in)
+    {
+        {
+            std::lock_guard<std::mutex> lock(g_sifDmaTransferMutex);
+            g_nextSifDmaTransferId = in.nextDmaTransferId;
+        }
+        std::lock_guard<std::mutex> lock(g_sifCmdStateMutex);
+        g_sifRegs = in.regs;
+        g_sifSregs = in.sregs;
+        g_sifCmdHandlers.clear();
+        for (const auto &[cid, h] : in.cmdHandlers)
+        {
+            g_sifCmdHandlers[cid] = SifCmdHandler{h.function, h.argument};
+        }
+        g_sifCmdBuffer = in.cmdBuffer;
+        g_sifSysCmdBuffer = in.sysCmdBuffer;
+        g_sifCmdInitialized = in.cmdInitialized;
     }
 
     bool dispatchSifCommand(uint8_t *rdram,

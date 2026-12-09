@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-08
-**Next Action**: ユーザー決定（2026-12-09）: D3/D5 は維持・クローズしない。「実施不能（P2-b 要）」の既知ギャップとして記録（D3=保存→復元一致・D5=headless step 検証・どちらも headless step(frame_input) が必要）。D1/D2/D4 は合格済み（P2-a 完了・drift=0・DETERMINISTIC）。G3 を D1/D2/D4 で十分とするか P2-b 実施かは GGPO 実装の判断と一緒に決定。P1-a 延期維持・P1-b/P1-c/P2-b 範囲外・GGPO 実装禁止。
+**Next Action**: 2026-12-09 11:55 ユーザー決定: GGPO 実装を進める（P2-b を含む）。以前の「P1-b/P1-c/P2-b 範囲外・GGPO 実装禁止」は superseded。P2-b Stage 1（RPC/SIF/audio サブシステム save/restore）実装進行中。P1-a 延期維持。D1/D2/D4 合格済み（drift=0・DETERMINISTIC）。D3 は §14.4 で driver 実装済み・FAIL 残留（drift=3・サブシステム巻き戻し欠落）で P2-b 解消対象。
 
 ## 意図 / 背景
 
@@ -185,5 +185,6 @@
 - **D3**（保存→復元の一致）: SaveState/LoadState は P2-a で導入済み（項目4 の旧記述「実施不能 — SaveState/LoadState 不在」は superseded）。ただし復元一致の検証には制御可能な再実行が必要で、headless `step(frame_input)` がないと実施できない → **実施不能（P2-b 要）**。
 - **D5**（headless・描画音声無効・1フレーム step 検証）: headless fixed-step `step(frame_input)` 機構不在 → **実施不能（P2-b 要）**。
 - **現状**: D1 PASS（3×600・drift=0）・D2 DETERMINISTIC（逐次＋競合・P2-a 後 3run 再確認済み）・D4 PASS（100×100・drift=0）。D3/D5 = 実施不能（P2-b 要）。
-- **G3 を D1/D2/D4 の合格で十分とするか・P2-b を実施するかは GGPO 実装の判断と一緒に決める**。現時点では D3/D5 を閉じない。
-- 範囲外（継続）: P1-a は延期のまま（実装しない）。P1-b・P1-c・P2-b は今回の範囲外。GGPO 実装禁止・v1.1 per-vblank フックなし。
+- **2026-12-09 11:55 ユーザー決定: GGPO 実装を進める（P2-b を含む）**。以前の「G3 を D1/D2/D4 で十分とするか P2-b 実施かは GGPO 判断と一緒に決める」は **P2-b 実施**に確定。旧「P2-b 範囲外・GGPO 実装禁止」は **superseded**。
+- D3 状態（2026-12-09 更新）: D3 driver は §14.4 で実装済み（runGapTest）＋FAIL 残留（drift=3・サブシステム巻き戻し欠落・eeCycle 同一＝状態内容乖離）。行185-187 の「実施不能」は §14.4 以前の記録（here superseded）。P2-b（サブシステム save/restore）が解消対象・Stage 1（RPC/SIF/audio）実装進行中。D3/D5 は閉じない（実装後re検証）。
+- 範囲（2026-12-09 11:55 更新）: **P2-b・GGPO 実装は範囲内**（旧「P1-b/P1-c/P2-b 範囲外・GGPO 実装禁止」は superseded）。P1-a は延期のまま（実装しない）。P1-b・P1-c は範囲外のまま。v1.1 per-vblank フックなし。

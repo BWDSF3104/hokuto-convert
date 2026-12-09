@@ -34,6 +34,7 @@
 #include "runtime/ps2_pad.h"
 #include "runtime/ps2_rom_device.h"
 #include "runtime/ps2_vfs.h"
+#include "runtime/ps2_subsystem_state.h"
 #include "ps2x/iop/iop_types.h"
 
 namespace ps2x::iop
@@ -602,6 +603,12 @@ struct GameState
     std::vector<GuestHeapBlockStateSnapshot> guestHeapBlocks;
     // EE scheduler data state.
     EeSchedulerStateSnapshot scheduler;
+    // P2-b stage 1 (§13.3 missing-save rows, §14.4 D3): RPC/SIF/audio host state
+    // that lives outside the EE/GS/VU-code snapshot; loadState rewinds it so a
+    // mid-run restore resumes the subsystems at the save point, not N+K frames.
+    ps2_subsystem_state::RpcHostSnapshot rpc{};
+    ps2_subsystem_state::SifHostSnapshot sif{};
+    ps2_subsystem_state::AudioStubSnapshot audio{};
     // §14.1-A delta rdram encoding (saveStateDelta output; save OUTPUT, not
     // runtime state — deliberately excluded from PS2_GAME_STATE_FIELDS).
     bool rdramDeltaEncoded = false;
@@ -638,6 +645,7 @@ struct GameState
     X(asyncCallbackStackFloor)                   \
     X(asyncCallbackStackTop)                     \
     X(guestHeapBlocks) X(scheduler)              \
+    X(rpc) X(sif) X(audio)                       \
     X(pendingGifTransfers)                       \
     X(pendingVif0Transfers)                      \
     X(pendingVif1Transfers)                      \
@@ -672,6 +680,7 @@ struct SaveStatePartsHash
     uint64_t vuAndCode = 0; // VU0/VU1 code+data + codeRegions
     uint64_t heap = 0;      // heap scalars + blocks
     uint64_t transient = 0; // pending transfers + completed dmac + path3 + vif1 pending + stalled drain + gif arbiter queue
+    uint64_t subsystem = 0; // RPC host + SIF host + audio stub (P2-b stage 1, §14.4)
     uint64_t rng = 0;
 };
 

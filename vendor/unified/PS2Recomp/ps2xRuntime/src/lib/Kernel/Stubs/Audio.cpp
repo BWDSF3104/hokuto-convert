@@ -1,5 +1,6 @@
 #include "Common.h"
 #include "Audio.h"
+#include "runtime/ps2_subsystem_state.h"
 
 namespace ps2_stubs
 {
@@ -67,6 +68,42 @@ namespace ps2_stubs
     {
         std::lock_guard<std::mutex> lock(g_audio_stub_mutex);
         resetAudioStubStateUnlocked();
+    }
+
+    void captureAudioStubState(ps2_subsystem_state::AudioStubSnapshot &out)
+    {
+        std::lock_guard<std::mutex> lock(g_audio_stub_mutex);
+        out.initialized = g_audio_stub_state.initialized;
+        for (size_t i = 0; i < g_audio_stub_state.voiceTransfers.size(); ++i)
+        {
+            const auto &v = g_audio_stub_state.voiceTransfers[i];
+            out.voiceTransfers[i] = ps2_subsystem_state::AudioVoiceSnapshot{
+                v.sourceAddress, v.destinationAddress, v.size, v.mode, v.completed};
+        }
+        for (size_t i = 0; i < g_audio_stub_state.blockTransfers.size(); ++i)
+        {
+            const auto &b = g_audio_stub_state.blockTransfers[i];
+            out.blockTransfers[i] = ps2_subsystem_state::AudioBlockSnapshot{
+                b.base, b.size, b.pauseBase, b.offset, b.statusTraceCount, b.mode, b.active, b.loop};
+        }
+    }
+
+    void restoreAudioStubState(const ps2_subsystem_state::AudioStubSnapshot &in)
+    {
+        std::lock_guard<std::mutex> lock(g_audio_stub_mutex);
+        g_audio_stub_state.initialized = in.initialized;
+        for (size_t i = 0; i < g_audio_stub_state.voiceTransfers.size(); ++i)
+        {
+            const auto &v = in.voiceTransfers[i];
+            g_audio_stub_state.voiceTransfers[i] = VoiceTransferState{
+                v.sourceAddress, v.destinationAddress, v.size, v.mode, v.completed};
+        }
+        for (size_t i = 0; i < g_audio_stub_state.blockTransfers.size(); ++i)
+        {
+            const auto &b = in.blockTransfers[i];
+            g_audio_stub_state.blockTransfers[i] = BlockTransferState{
+                b.base, b.size, b.pauseBase, b.offset, b.statusTraceCount, b.mode, b.active, b.loop};
+        }
     }
 
     void sceSdCallBack(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)

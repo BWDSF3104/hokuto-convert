@@ -1,6 +1,7 @@
 #include "Common.h"
 #include "RPC.h"
 #include "../../ps2_iop_transport.h"
+#include "runtime/ps2_subsystem_state.h"
 #include <cstdlib>
 
 namespace ps2_syscalls
@@ -374,6 +375,46 @@ namespace ps2_syscalls
             g_sif_rpc_debug_history[i] = SifRpcDebugEvent{};
         }
         g_rpc_initialized = false;
+    }
+
+    void captureRpcHostState(ps2_subsystem_state::RpcHostSnapshot &out)
+    {
+        std::lock_guard<std::mutex> lock(g_rpc_mutex);
+        out.servers.clear();
+        for (const auto &[sid, s] : g_rpc_servers)
+        {
+            out.servers[sid] = ps2_subsystem_state::RpcServerSnapshot{s.sid, s.sd_ptr};
+        }
+        out.clients.clear();
+        for (const auto &[clientPtr, c] : g_rpc_clients)
+        {
+            out.clients[clientPtr] = ps2_subsystem_state::RpcClientSnapshot{c.busy, c.last_rpc, c.sid};
+        }
+        out.nextId = g_rpc_next_id;
+        out.packetIndex = g_rpc_packet_index;
+        out.serverIndex = g_rpc_server_index;
+        out.activeQueue = g_rpc_active_queue;
+        out.initialized = g_rpc_initialized;
+    }
+
+    void restoreRpcHostState(const ps2_subsystem_state::RpcHostSnapshot &in)
+    {
+        std::lock_guard<std::mutex> lock(g_rpc_mutex);
+        g_rpc_servers.clear();
+        for (const auto &[sid, s] : in.servers)
+        {
+            g_rpc_servers[sid] = RpcServerState{s.sid, s.sdPtr};
+        }
+        g_rpc_clients.clear();
+        for (const auto &[clientPtr, c] : in.clients)
+        {
+            g_rpc_clients[clientPtr] = RpcClientState{c.busy, c.lastRpc, c.sid};
+        }
+        g_rpc_next_id = in.nextId;
+        g_rpc_packet_index = in.packetIndex;
+        g_rpc_server_index = in.serverIndex;
+        g_rpc_active_queue = in.activeQueue;
+        g_rpc_initialized = in.initialized;
     }
 
     void SifBindRpc(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)

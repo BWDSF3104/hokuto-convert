@@ -123,8 +123,8 @@ def main():
         if f == "parts_sextra":
             print("  解釈: scheduler 残部（sequences/IRQ handler/vsync アドレス/GS callback）が分岐している")
         if f in ("parts_save", "parts_saveiopgs", "parts_savememregs", "parts_savevucode",
-                 "parts_saveheap", "parts_savetr"):
-            print("  解釈: save 対象フルカバーハッシュ（memBlocks/memRegs/vuAndCode/heap/transient・§14.3）が分岐している")
+                 "parts_saveheap", "parts_savetr", "parts_savesub"):
+            print("  解釈: save 対象フルカバーハッシュ（memBlocks/memRegs/vuAndCode/heap/transient/subsystem・§14.3）が分岐している")
 
     print(f"verdict={'DETERMINISTIC' if not first else 'NON_DETERMINISTIC'} fields_first_diff={first}")
 

@@ -3577,8 +3577,9 @@ void EeScheduler::processEvent(const EeEvent &event)
                       << " saveMemRegs=0x" << saveParts.memRegs
                       << " saveVuCode=0x" << saveParts.vuAndCode
                       << " saveHeap=0x" << saveParts.heap
-                      << " saveTr=0x" << saveParts.transient
-                      << " rng=0x" << saveParts.rng
+                       << " saveTr=0x" << saveParts.transient
+                       << " saveSub=0x" << saveParts.subsystem
+                       << " rng=0x" << saveParts.rng
                       << " ram=0x" << ramHash;
             for (size_t chunkIndex = 0; chunkIndex < ramChunkHashes.size(); ++chunkIndex)
             {

@@ -5343,6 +5343,11 @@ void PS2Runtime::saveStateRemainder(GameState &out)
     // §14.2 transient-consistency capture (mid-run save/restore, D3).
     captureTransientState(out);
 
+    // P2-b stage 1: RPC/SIF/audio host state (D3 subsystem rewind, §14.4).
+    ps2_syscalls::captureRpcHostState(out.rpc);
+    ps2_stubs::captureSifHostState(out.sif);
+    ps2_stubs::captureAudioStubState(out.audio);
+
     if (m_eeScheduler)
     {
         m_eeScheduler->saveState(out.scheduler);
@@ -5427,6 +5432,11 @@ void PS2Runtime::restoreStateExceptRdram(const GameState &in)
     // restoring it makes mid-run save→restore→re-run (D3) consistent and subsumes
     // the old clear-only behavior (initial capture restores empty vectors).
     restoreTransientState(mem, in);
+
+    // P2-b stage 1: RPC/SIF/audio host state rewind (D3 subsystem rewind, §14.4).
+    ps2_syscalls::restoreRpcHostState(in.rpc);
+    ps2_stubs::restoreSifHostState(in.sif);
+    ps2_stubs::restoreAudioStubState(in.audio);
 
     ps2_stubs::setRandState(in.rng);
     m_cpuContext = in.cpu;
@@ -5847,6 +5857,113 @@ void PS2Runtime::computeSaveStatePartsHash(SaveStatePartsHash &out)
         }
     }
 
+    // subsystem: RPC host + SIF host + audio stub (P2-b stage 1, §14.4). Maps are
+    // hashed in sorted-key order (unordered_map iteration is nondeterministic).
+    out.subsystem = kOffset;
+    {
+        ps2_subsystem_state::RpcHostSnapshot rpc{};
+        ps2_syscalls::captureRpcHostState(rpc);
+        std::vector<std::pair<uint32_t, ps2_subsystem_state::RpcServerSnapshot>> sortedServers(
+            rpc.servers.begin(), rpc.servers.end());
+        std::sort(sortedServers.begin(), sortedServers.end(),
+                  [](const auto &a, const auto &b) { return a.first < b.first; });
+        const size_t serverCount = sortedServers.size();
+        out.subsystem = ps2Fnv1aBytes(&serverCount, sizeof(size_t), out.subsystem);
+        for (const auto &[key, s] : sortedServers)
+        {
+            out.subsystem = ps2Fnv1aBytes(&key, sizeof(uint32_t), out.subsystem);
+            out.subsystem = ps2Fnv1aBytes(&s.sid, sizeof(uint32_t), out.subsystem);
+            out.subsystem = ps2Fnv1aBytes(&s.sdPtr, sizeof(uint32_t), out.subsystem);
+        }
+        std::vector<std::pair<uint32_t, ps2_subsystem_state::RpcClientSnapshot>> sortedClients(
+            rpc.clients.begin(), rpc.clients.end());
+        std::sort(sortedClients.begin(), sortedClients.end(),
+                  [](const auto &a, const auto &b) { return a.first < b.first; });
+        const size_t clientCount = sortedClients.size();
+        out.subsystem = ps2Fnv1aBytes(&clientCount, sizeof(size_t), out.subsystem);
+        for (const auto &[key, c] : sortedClients)
+        {
+            out.subsystem = ps2Fnv1aBytes(&key, sizeof(uint32_t), out.subsystem);
+            const uint8_t busy = c.busy ? 1u : 0u;
+            out.subsystem = ps2Fnv1aBytes(&busy, sizeof(uint8_t), out.subsystem);
+            out.subsystem = ps2Fnv1aBytes(&c.lastRpc, sizeof(uint32_t), out.subsystem);
+            out.subsystem = ps2Fnv1aBytes(&c.sid, sizeof(uint32_t), out.subsystem);
+        }
+        out.subsystem = ps2Fnv1aBytes(&rpc.nextId, sizeof(uint32_t), out.subsystem);
+        out.subsystem = ps2Fnv1aBytes(&rpc.packetIndex, sizeof(uint32_t), out.subsystem);
+        out.subsystem = ps2Fnv1aBytes(&rpc.serverIndex, sizeof(uint32_t), out.subsystem);
+        out.subsystem = ps2Fnv1aBytes(&rpc.activeQueue, sizeof(uint32_t), out.subsystem);
+        const uint8_t rpcInit = rpc.initialized ? 1u : 0u;
+        out.subsystem = ps2Fnv1aBytes(&rpcInit, sizeof(uint8_t), out.subsystem);
+    }
+    {
+        ps2_subsystem_state::SifHostSnapshot sif{};
+        ps2_stubs::captureSifHostState(sif);
+        std::vector<std::pair<uint32_t, uint32_t>> sortedRegs(sif.regs.begin(), sif.regs.end());
+        std::sort(sortedRegs.begin(), sortedRegs.end());
+        const size_t regCount = sortedRegs.size();
+        out.subsystem = ps2Fnv1aBytes(&regCount, sizeof(size_t), out.subsystem);
+        for (const auto &[key, value] : sortedRegs)
+        {
+            out.subsystem = ps2Fnv1aBytes(&key, sizeof(uint32_t), out.subsystem);
+            out.subsystem = ps2Fnv1aBytes(&value, sizeof(uint32_t), out.subsystem);
+        }
+        std::vector<std::pair<uint32_t, uint32_t>> sortedSregs(sif.sregs.begin(), sif.sregs.end());
+        std::sort(sortedSregs.begin(), sortedSregs.end());
+        const size_t sregCount = sortedSregs.size();
+        out.subsystem = ps2Fnv1aBytes(&sregCount, sizeof(size_t), out.subsystem);
+        for (const auto &[key, value] : sortedSregs)
+        {
+            out.subsystem = ps2Fnv1aBytes(&key, sizeof(uint32_t), out.subsystem);
+            out.subsystem = ps2Fnv1aBytes(&value, sizeof(uint32_t), out.subsystem);
+        }
+        std::vector<std::pair<uint32_t, ps2_subsystem_state::SifCmdHandlerSnapshot>> sortedHandlers(
+            sif.cmdHandlers.begin(), sif.cmdHandlers.end());
+        std::sort(sortedHandlers.begin(), sortedHandlers.end(),
+                  [](const auto &a, const auto &b) { return a.first < b.first; });
+        const size_t handlerCount = sortedHandlers.size();
+        out.subsystem = ps2Fnv1aBytes(&handlerCount, sizeof(size_t), out.subsystem);
+        for (const auto &[key, h] : sortedHandlers)
+        {
+            out.subsystem = ps2Fnv1aBytes(&key, sizeof(uint32_t), out.subsystem);
+            out.subsystem = ps2Fnv1aBytes(&h.function, sizeof(uint32_t), out.subsystem);
+            out.subsystem = ps2Fnv1aBytes(&h.argument, sizeof(uint32_t), out.subsystem);
+        }
+        out.subsystem = ps2Fnv1aBytes(&sif.cmdBuffer, sizeof(uint32_t), out.subsystem);
+        out.subsystem = ps2Fnv1aBytes(&sif.sysCmdBuffer, sizeof(uint32_t), out.subsystem);
+        const uint8_t cmdInit = sif.cmdInitialized ? 1u : 0u;
+        out.subsystem = ps2Fnv1aBytes(&cmdInit, sizeof(uint8_t), out.subsystem);
+        out.subsystem = ps2Fnv1aBytes(&sif.nextDmaTransferId, sizeof(uint32_t), out.subsystem);
+    }
+    {
+        ps2_subsystem_state::AudioStubSnapshot audio{};
+        ps2_stubs::captureAudioStubState(audio);
+        const uint8_t audioInit = audio.initialized ? 1u : 0u;
+        out.subsystem = ps2Fnv1aBytes(&audioInit, sizeof(uint8_t), out.subsystem);
+        for (const auto &v : audio.voiceTransfers)
+        {
+            out.subsystem = ps2Fnv1aBytes(&v.sourceAddress, sizeof(uint32_t), out.subsystem);
+            out.subsystem = ps2Fnv1aBytes(&v.destinationAddress, sizeof(uint32_t), out.subsystem);
+            out.subsystem = ps2Fnv1aBytes(&v.size, sizeof(uint32_t), out.subsystem);
+            out.subsystem = ps2Fnv1aBytes(&v.mode, sizeof(uint16_t), out.subsystem);
+            const uint8_t done = v.completed ? 1u : 0u;
+            out.subsystem = ps2Fnv1aBytes(&done, sizeof(uint8_t), out.subsystem);
+        }
+        for (const auto &b : audio.blockTransfers)
+        {
+            out.subsystem = ps2Fnv1aBytes(&b.base, sizeof(uint32_t), out.subsystem);
+            out.subsystem = ps2Fnv1aBytes(&b.size, sizeof(uint32_t), out.subsystem);
+            out.subsystem = ps2Fnv1aBytes(&b.pauseBase, sizeof(uint32_t), out.subsystem);
+            out.subsystem = ps2Fnv1aBytes(&b.offset, sizeof(uint32_t), out.subsystem);
+            out.subsystem = ps2Fnv1aBytes(&b.statusTraceCount, sizeof(uint32_t), out.subsystem);
+            out.subsystem = ps2Fnv1aBytes(&b.mode, sizeof(uint16_t), out.subsystem);
+            const uint8_t active = b.active ? 1u : 0u;
+            out.subsystem = ps2Fnv1aBytes(&active, sizeof(uint8_t), out.subsystem);
+            const uint8_t looping = b.loop ? 1u : 0u;
+            out.subsystem = ps2Fnv1aBytes(&looping, sizeof(uint8_t), out.subsystem);
+        }
+    }
+
     // rng: guest-visible RNG (host static g_newlibRandNext).
     out.rng = kOffset;
     const uint64_t rngValue = ps2_stubs::getRandState();
@@ -5859,6 +5976,7 @@ void PS2Runtime::computeSaveStatePartsHash(SaveStatePartsHash &out)
     out.aggregate = ps2Fnv1aBytes(&out.vuAndCode, sizeof(uint64_t), out.aggregate);
     out.aggregate = ps2Fnv1aBytes(&out.heap, sizeof(uint64_t), out.aggregate);
     out.aggregate = ps2Fnv1aBytes(&out.transient, sizeof(uint64_t), out.aggregate);
+    out.aggregate = ps2Fnv1aBytes(&out.subsystem, sizeof(uint64_t), out.aggregate);
     out.aggregate = ps2Fnv1aBytes(&out.rng, sizeof(uint64_t), out.aggregate);
 }
 
