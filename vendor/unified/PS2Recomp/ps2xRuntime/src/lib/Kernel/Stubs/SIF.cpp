@@ -218,6 +218,17 @@ namespace ps2_stubs
                     return false;
                 *destination = bytes[i];
             }
+            // §14.1-A dirty-page marking: SIF IOP-to-EE DMA writes guest RAM directly
+            // but bypassed the fast-write chokepoints (KI-42 boot-window DELTA
+            // completeness divergence). Resolve to an rdram offset (address may be raw /
+            // kseg0 / kseg1 / uncached mirror); clamp to the boundary (no wrap).
+            uint8_t *const destBase = getMemPtr(rdram, address);
+            if (destBase != nullptr && destBase >= rdram && destBase < rdram + PS2_RAM_SIZE)
+            {
+                const uint32_t off = static_cast<uint32_t>(destBase - rdram);
+                const uint32_t room = PS2_RAM_SIZE - off;
+                ps2MarkRdramDirty(off, sizeBytes < room ? sizeBytes : room);
+            }
             return true;
         }
     }

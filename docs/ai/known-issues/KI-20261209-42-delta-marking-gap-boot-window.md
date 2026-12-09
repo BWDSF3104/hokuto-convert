@@ -13,6 +13,7 @@
 
 1. **CD.cpp:313**（CD unresolved-read zero-fill の rdram memset・unmarked だった）に `ps2MarkRdramDirty` 追加 → **50-100 の divergent extent は解消せず**（`scratch/bisect_delta_gap4.log`・同 74 pages）。修正自体は正当（host 直接書き込みの marking 欠落）として残置。
 2. **initializeEeKernelState**（ps2_runtime.cpp:3922/3927-3928/3941・syscall mirror / probe の rdram 直接書き・unmarked）に marking 追加 → mirror 領域（<0x80000・page 17/18 相当）はカバー。50-100 の extent には寄与せず。
+3. **SIF.cpp `writeEeRange`**（SIF IOP-to-EE DMA の rdram 直接バイト書き・`ps2TraceGuestRangeWrite` はあるが marking 欠落）に `ps2MarkRdramDirty` 追加（`getMemPtr` で rdram offset 解決＋room クランプ・2026-12-09・job `ki42_sif_fix_delta`・`docs/ai/tmp/ki42_sif_fix_delta_test.ps1`）→ **50-100 の divergent extent は解消せず**（divergent_pages=74 @ 0x8d2000-0x91c000・complete=0・修正前と同一・`scratch/ki42_sif_fix_delta.log`）。SIF DMA は boot window でこの extent に書き込まない（または未発火）→ boot window gap の加害者ではない。修正自体は正当（host 直接書き込みの marking 欠落・CD.cpp:313 と同じく残置）。writer は未特定のまま・下一步は guard-page VEH capture。
 
 ## 未解明
 
