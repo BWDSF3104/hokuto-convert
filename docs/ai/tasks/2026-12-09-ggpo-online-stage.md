@@ -2,7 +2,7 @@
 
 **Status**: 進行中（3.1.1 ロールバック範囲決定済み・3.1.2 base chain 統合実装済み（gate OFF・KI-20261209-42）・切り分け完了: DELTA mode scene 非進行は deterministic 経路固有の制限と確定（delta_realtime_scenario realtime enum=2・新規 exe 回帰なし））
 **Date**: 2026-12-09
-**Next Action**: 3.1.3: P2P 接続（signaling / STUN）— Google STUN（stun.l.google.com:19302）で公衆 IP/ポート発見＋signaling チャネルでアドレス交換。GGPO セッションは scene 変数 0x30bfc1=2（battle）検出時に開始（AddPlayer/CheckInitialSync トリガー）。接続待ちゲート＋タイムアウト／接続失敗の扱いを設計
+**Next Action**: 3.1.3: P2P 接続（signaling / STUN）の設計調査完了済み（GGPO p2p 同期はゲーム状態を照合しない→session 開始時状態一致が前提／headless session は enum=2 到達不能→フルゲーム統合要）— 未確定 3 項目はユーザー判断要（状態一致策略 案A vs 案B／signaling チャネル ホスト＋方式／フルゲームループ統合範囲）。判断後に実装着手（delta gate OFF 維持）
 
 ## 意図 / 背景
 
@@ -42,6 +42,33 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **scene 進行が DELTA driver 下でブロックされた（2026-12-09 20:08 JST・job `delta_battle_scenario`）**: scenario 入力のみ（auto-op 無効）の DELTA 6000 で **scene enum=0,0,0,0（attract のみ）・completeness hash は autoop2/3 と同一**（0x3ad03d77adec949d・complete=1・divergent=0・attract window としての完全性は再確認）。autoop_charact_1（2026-12-08・旧 exe・realtime run）は enum 0→1 @4958 に進行していたため、(a) DELTA driver／deterministic 固有の制限、(b) 新規 exe（delta 統合以降）の回帰、の切り分けとして realtime run（scenario 入力・r013 target 6000）を追加検証（job `delta_realtime_scenario`）。backlog/制限記録は切り分け結果に従って更新する。gate は OFF 維持のまま 3.1.3 へ進む。
 - **切り分け結果: DELTA／deterministic 経路固有の制限確定・新規 exe 回帰なし（2026-12-09 20:13 JST・job `delta_realtime_scenario`）**: realtime run（DELTA／deterministic 非関与・scenario 入力 START×3 @1500/2500/3500・`PS2X_R013_TARGET_VBLANK=6000`＋`PS2X_R013_STALL_DUMP=1`）完走（exit:0・4分34秒・`reason=target-vblank vblank=6006 elapsed_s=271.671`・dump 一式 @20:13:57-58・rdram.bin 32MB）。**scene enum=2,2,2,2（battle 到達）** — dump rdram.bin の 0x30bfc1 stride 0x10 quad 読取（DELTA driver と同一定義 ps2_runtime.cpp:6412・読取 script `docs/ai/tmp/read_scene_enum.py`）。旧 exe autoop_charact_1（enum 0→1 @4958）以上に進行（battle 到達）。CD 検索は boot asset（MODULE.PAK／HK_I.IDX／HK_B.BIN）のみ — boot 時に HK_B.BIN へ preload され scene load の CD 読み出しがない。M3 確認では実行中 stuck ではなく活発稼働（CPU 705s+ 増加・ウィンドウ生存・boot DMA パターン tadr=0x437500/0x4b7500 は DELTA run と一致）と判定して完了待ちとした。**結論: (a) DELTA mode（PS2X_DETERMINISM_TEST=DELTA＋PS2X_SCHED_DETERMINISTIC=1）での scene 非進行は deterministic 経路固有の制限、(b) 新規 exe の回帰ではない**。影響: **battle 窓 marking 完全性の DELTA 検証は block**（DELTA run は battle に到達しない）→ delta gate 再有効化条件（上記録）の「battle 窓 marking 完全性 PASS（DELTA run）」は使用不能に残存、「session peer 付き実測での desync 不在確認（3.1.4）」のみ。gate は OFF 維持で 3.1.3 へ進む。KI-20261209-42 の影響節・backlog P2 GGPO session 項目に反映済み。
 - **battle 窓 marking 完全性: autoop2 は attract phase のみ（訂正 2026-12-09 20:0x JST）**: job `delta_battle_autoop2`（DELTA B=3000→N=6000・exit:0・2分26秒）は verdict=PASS（divergent=0・first_incomplete_vblank=0・live==recon・delta_avg 1154.73µs ≤ 1667）だが、**CD 検索が boot asset のみ（8 件）・scene 遷移なし → window は attract phase**。auto-op の enum サンプリングは `r013StallDump || r013FastForwardQuiet` 有効時のみ実行される（ps2_runtime.cpp:4777）ため、r013 無効の autoop2 では auto-op 不活性だった。**battle 窓（charselect ~4958 / battle ~5318 以降）の検証は未完了** → `PS2X_R013_STALL_DUMP=1` 追加で再実行（job `delta_battle_autoop3`）。delta ON の最終判断は autoop3 の PASS 待ち（current gate 判断は保留・desync 検出 §7.6 がバックストップ）。stuck run（M3）は boot stage 停滞（"boot done" 0 件）だった点も訂正記録。
+
+### 3.1.3 設計調査（P2P 接続 — 調査完了・設計判断残 2026-12-09）
+
+**調査結論（コード grounding・ggpo_build_test clone 実読）**:
+
+1. **GGPO p2p 同期はゲーム状態を検証しない**（`network/udp_proto.cpp:13` NUM_SYNC_PACKETS=5・`:499-511` 固定 5 round-trip + magic number 照合のみ・`backends/p2p.cpp:603-627` CheckInitialSync は全 endpoint の UDP 同期完了を見るだけ）→ **session 開始時のゲーム状態は両側で自然に一致している必要がある**。session 開始前の差異は rollback で修復不能（rollback は session 開始以降の ring 内フレームのみ・§14.1-E base chain も session 窓内）。不一致は desync 検出（§7.6）で捕捉される。
+2. **現行 session mode は headless**（`src/main.cpp:357-459`: prepareSimulationBoot ＋ testInput=0xFFFF ＋ target frames 固定ループ・CD boot／attract／charselect／scene 遷移なし）→ **headless では enum=2（battle）に到達不能**。「対戦開始時 session 開始」にはフルゲームモード（run() ループ＋CD boot＋scene 遷移）との統合が要る。launcher 側も session = headless（`launcher_win32.h:63-77` "presentation layer is a later stage"）。
+3. **third_party/ggpo はバイナリのみ**（GGPO.dll／GGPO.lib／ggponet.h）。ソースは `scratch/ggpo_build_test` clone（参照用・bin/lib/include 正典は変更しない）。
+4. **runner 側 host ネットワーク基盤は不在**（STUN／signaling 未実装・GGPO の UDP layer はライブラリ内 winsock）。DECI2／Pad socket は guest syscall stub で host networking ではない。
+5. **boot 決定論は検証済み**（D1／D2／D4: host pacing 変動は guest state を変えない・§13.1）→ boot 状態の両側一致は期待可能。attract の RNG／タイミング依存は未確認（DELTA mode scene 非進行制限は deterministic 検証経路の制限であり、realtime では scene 進行を確認済み = realtime では timing 依存の遮断なし）。
+
+**設計案（候補・未確定）**:
+
+- **STUN client**: RFC 5389 Binding Request（stun.l.google.com:19302）→ server-reflexive address（公衆 IP:port）取得。runner 側独立モジュール（~200 行 C++・winsock UDP）。
+- **signaling チャネル候補**: (a) 最小 HTTP サーバ（到達可能な machine 例 .114 にホスト）＋両側 poll（POST 自アドレス／GET 相手アドレス）— 最も単純・2 player に充足／(b) WebSocket サーバ — 双方向 push（複雑）／(c) 手動exchange（コピー&amp;paste・検証用途には十分だが非自動化）。
+- **session 開始統合候補**:
+  - **案 A「対戦開始時 session」**（task 文面どおり・§12.8 session 窓 = battle 整合）: フルゲーム run → enum=2 検出 → simulation 一時停止 → signaling＋STUN＋AddPlayer(REMOTE) → GGPO_EVENTCODE_RUNNING 待ち → 再開。**前提: charselect 結果の両側一致**（GGPO は状態を照合しない）— 選択結果を signaling 交換 → 両側が charselect 入力列を replay し同一 battle 初期状態へ到達（複雑）またはゲーム側 VS 設定 mechanism の有無確認（未検証）。
+  - **案 B「boot（frame 0）から session」**（GGPO 標準用法）: boot／attract／charselect を session に含め入力同期 → 状態は自然一致（決定論＋同期入力）→ charselect 同期策略不要。**§12.8「session 窓 = battle」決定と矛盾**（窓外 boot／attract の MC アクセスが rollback 窓に入る → KI-20261209-40 の MC gap が窓内になる）→ ユーザー再確認要。
+- **接続待ちゲート**: enum=2（または session 起動時）→ simulation 停止 → signaling＋STUN＋AddPlayer → RUNNING 待ち → タイムアウト（初期 30s 候補）→ 失敗時の扱い（ローカルプレイ復帰／通知・未確定）。
+
+**未確定項目（ユーザー判断要・実装着手ブロッカー）**:
+
+1. **状態一致策略**: 案 A（対戦開始時 session＋charselect 同期 replay）vs 案 B（boot から session・§12.8 再確認要）。案 A は charselect replay の実現可能性（ゲーム側 charselect フローの解析）が前提調査として残る。
+2. **signaling チャネル**: ホスト場所（.114／外部サーバ等）＋方式（HTTP poll 推奨候補）。
+3. **フルゲームループ統合範囲**: run()＋GGPO step ループの combine 方式（§13.1 simulation/presentation 分離の実装は「later stage」）。3.1.4「session モード 60fps 実測」が headless fps_equiv 計測か presentation 付き実プレイ計測かでスコープが変わる（「入力遅延」計測は実入力要）。
+
+**実施済み（判断不要部分）**: なし（実装は上記判断後に着手・M4 ルール遵守: 未検証経路の commit は gate default OFF）。
 
 ## Verification
 
