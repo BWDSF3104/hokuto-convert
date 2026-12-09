@@ -580,6 +580,33 @@ set_source_files_properties(src/lib/game_overrides_hokuto.cpp PROPERTIES
     SKIP_UNITY_BUILD_INCLUSION TRUE
 )
 
+# --- GGPO rollback netcode (pond3r/ggpo, MIT) -----------------------------
+# Prebuilt import lib + DLL vendored under third_party/ggpo/ (gitignored like the
+# other third_party deps; provenance: pond3r/ggpo commit 7ddadef, SHA256 in
+# third_party/ggpo/PROVENANCE.md + the ggpo-integration task file, build per design §12.2).
+# GGPO.dll is staged beside ps2EntryRunner.exe (same POST_BUILD pattern as the ffmpeg DLLs).
+set(PS2X_GGPO_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/ggpo")
+if(EXISTS "${PS2X_GGPO_DIR}/lib/GGPO.lib" AND EXISTS "${PS2X_GGPO_DIR}/bin/GGPO.dll")
+    add_library(ggpo SHARED IMPORTED GLOBAL)
+    set_target_properties(ggpo PROPERTIES
+        IMPORTED_IMPLIB "${PS2X_GGPO_DIR}/lib/GGPO.lib"
+        IMPORTED_LOCATION "${PS2X_GGPO_DIR}/bin/GGPO.dll"
+        INTERFACE_INCLUDE_DIRECTORIES "${PS2X_GGPO_DIR}/include"
+        INTERFACE_COMPILE_DEFINITIONS "GGPO_SHARED_LIB"
+    )
+    target_link_libraries(ps2EntryRunner PRIVATE ggpo)
+    target_compile_definitions(ps2EntryRunner PRIVATE PS2X_GGPO_AVAILABLE=1)
+    add_custom_command(TARGET ps2EntryRunner POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+            "${PS2X_GGPO_DIR}/bin/GGPO.dll"
+            "$<TARGET_FILE_DIR:ps2EntryRunner>/GGPO.dll"
+        VERBATIM
+    )
+    message(STATUS "GGPO: import lib + include linked; GGPO.dll staged (third_party/ggpo)")
+else()
+    message(WARNING "GGPO artifacts missing under ${PS2X_GGPO_DIR}; GGPO integration disabled. Vendor via docs/ai/tmp/ggpo_vendor_stage1.ps1")
+endif()
+
 # Hokuto launcher (Outlook 1/2/3 common foundation): pre-game settings UI.
 # Windows-only NATIVE Win32 dialog app (replaces the earlier raylib+imgui version).
 # Assembles the runner env (display resolution/mode, frame-rate limit default 60,
