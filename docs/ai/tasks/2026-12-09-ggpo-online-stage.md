@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（3.1.1〜3.1.3 第一步完了・overhead 原因特定＝per-frame cerr ログ書き込み（テスト環境 artifact・R5/R6・計測コード残す＋同期 b142494）〜3.1.4 第一段階 headless fps_equiv 完了（logging オフ・定常 p95 ~58fps・60fps 境界的・save ~13ms 支配・自然 rollback load n=1 発生）〜判断待ち: presentation 付き実プレイ／.104/.114 実 LAN）
+**Status**: 進行中（3.1.1〜3.1.3 第一步完了・3.1.4 第一段階 headless fps_equiv 完了（60fps 境界的・save ~13ms 支配）〜delta save ON session 整合性検証完了（state 破損確定: selfcheck match=0・missed page 300+・KI-42 marking gap 顕在化・ON 条件未達・delta 安全有効化不能）〜判断待ち: KI-42 writer 調査／§14.5 full-save 60fps 突合）
 **Date**: 2026-12-09
-**Next Action**: 3.1.4 headless fps_equiv 完了＋記録＋commit 済み・ユーザー判断待ち: presentation 付き実プレイ／.104/.114 実 LAN 要不要（擅自拡大しない）。60fps 境界的（p95 ~17.3ms・save ~13ms 支配・battle より困難・delta save は KI-42 で block）。live rollback: 自然トリガー（load n=1・toggle 入力・断続的）を headless で確認。
+**Next Action**: delta save ON session 検証完了＋記録済み（state 破損確定・ON 条件未達・gate OFF 維持）〜ユーザー判断待ち: (a) KI-42 writer 調査（guard-page VEH capture）着手＝delta 修正の前提／(b) §14.5 full-save 60fps の主張vs実測 突合（§14.5 は full save で 60fps 到達可能と主張、実測は p95 17.3ms＞16.6ms で矛盾）／(c) その他。60fps は必須要件（ユーザー確認済み）。delta 経路の根本blockerは marking gap（KI-42）。
 
 ## 意図 / 背景
 
@@ -164,6 +164,13 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
    - **自然 rollback 発生（load n=1・B 側・~5 frame re-simulation・step n=105）**: toggle 入力（bit0/period10 vs bit1/period15）のタイミング依 prediction error → **headless 初の live rollback（load n>0）**。断続的（R6 同条件 load n=0・3.1.4 は B=1）— timing 依存。延期済み live rollback トリガー（load n>0）が headless loopback＋toggle 入力で自然発生することを確認（最小 1 回・load 深度 1）。§15.5 延期根拠の「低遅延では prediction error 非発生」は定常入力（R1）の側面であり、toggle 入力は低遅延でも prediction error を起こしうる — この点を refine する。徹底的な rollback 検証（複数・深い load）は引き続き本物オンライン環境要（§15.5 延期は包括検証として有効）。rollback コスト: load 1 回 22.5ms＋step 5 回 re-sim。
    - **スコープ制限**: headless fps_equiv のみ（小スコープ）。rollback オーバーヘッド計測は限定的（自然 rollback 1 回・load 深度 1 のみ）。入力遅延は未計測（headless testInput・実入力/ネットワーク要）。presentation 付き実プレイ・.104/.114 実 LAN は後段判断（擅自拡大しない・ユーザー指示）。
    - **メモリ制約**: full save（gate OFF・KI-42）は side table が 35MB/フレーム蓄積 → ~100-150f がメモリ安全域（R1 300f は ~10GB/proc でページング汚染）。3.1.4 は 100f。制約解放には delta save 要（KI-42 で block）。
+
+- **delta save ON session 整合性検証（2026-12-09 23:5x JST・ユーザー選択 選択肢(1)「デルタセーブをオンで対戦を回してズレないか確認」・job `ggpo_delta_verify_run`・`docs/ai/tmp/ggpo_delta_verify.ps1`）— state 破損確定・ON 条件（desync 不在）未達**: boot 状態 session（loopback 2 プロセス・3.1.4 構成踏襲・seat1 bit0/period10＋seat2 bit1/period15・frame_delay=2・TARGET_FRAMES=200）＋ `PS2X_GGPO_DELTA=1`（delta ON）＋ `PS2X_GGPO_DEBUG=1`（整合性自己診断）。**前提制約: headless session は battle に到達不能**（deterministic 経路固有の制限・KI-42 確定・本 file 43 行目）→ 検証は boot/attract 状態のみ（実対戦 battle 窓ではない）。
+   - **結果（決定的・delta state 破損）**: 保存時 self-check（base コピーに delta 再構築し live rdram hash と照合）は **match=0 両側各 6 件・match=1 0 件**。**missed page A=308／B=325 件**（住所 0x344000〜0x3db000 広範囲＝「変化したのに delta が capture し損ねたページ」＝KI-42 marking gap の直接証拠）。chain gap・crash（DebugBreak）なし（破損が致命的 desync には至っていないが・破損自体は確定）。
+   - **結論**: **delta gate ON 条件「3.1.4 session peer 付き実測での desync 不在確認」は未達**。delta save は session で state を破損 → **安全に有効化できない**。KI-42 marking gap（writer 未特定）が GGPO session の delta 経路で顕在化。
+   - **限界**: boot/attract 状態のみ。**battle 窓（実対戦中）の delta 安全ンは仍未検証**（headless は battle 到達不能）。ただし gap が boot/attract で広く顕在化したのは delta 信頼性全体への懸念。
+   - **実行状態**: 200f 完走せず（debug オーバーヘッド＋boot で進行遅延・スクリプト 5 分 WaitForExit timeout・log「timeout A-exited=False B-exited=True」・elapsed 5分46秒・exit:2）。停止＋孤児プロセスなし確認済み（clean）。所見は selfcheck/missed page ログ段階で決定的だった。
+   - **60fps への影響**: 60fps には save 削減（full ~13ms → delta ~1ms・delta_save avg 1036µs 検証済み・backlog）が要る。だが delta は KI-42 で block → **60fps への道（delta 経由）は KI-42（writer 未特定）で詰み**。delta 経由で 60fps を確保する前提＝marking gap 解消（guard-page VEH capture で writer 特定＋unmarked rdram 書き込み修正）。
 
 ## 完了時 Memory Bank 操作
 
