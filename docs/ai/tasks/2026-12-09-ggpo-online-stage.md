@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（3.1.1 ロールバック範囲決定済み・3.1.2 base chain 統合実装済み（gate OFF・KI-20261209-42）・切り分け完了: DELTA mode scene 非進行は deterministic 経路固有の制限と確定（delta_realtime_scenario realtime enum=2・新規 exe 回帰なし））
+**Status**: 進行中（3.1.1 ロールバック範囲決定・3.1.2 base chain 統合（gate OFF・KI-42）・3.1.3 第一步 P2P 接続 実装＋R1 検証 PASS：ローカル 2 プロセス loopback 接続確立・300 フレーム・desync 0・rollback 0・commit c2d8292）
 **Date**: 2026-12-09
-**Next Action**: 3.1.3: P2P 接続（signaling / STUN）の設計調査完了済み（GGPO p2p 同期はゲーム状態を照合しない→session 開始時状態一致が前提／headless session は enum=2 到達不能→フルゲーム統合要）— 未確定 3 項目はユーザー判断要（状態一致策略 案A vs 案B／signaling チャネル ホスト＋方式／フルゲームループ統合範囲）。判断後に実装着手（delta gate OFF 維持）
+**Next Action**: 3.1.3 第一步完了後の次工程: R2 seat 映射検証（seat 別异入力 + rollback 発生確認・現行 testInput 同一では seat 割当未弁別）または 3.1.4 timing 実測（適正条件: delta gate ON または単一プロセス短実行・現 fps_equiv 2.77 は gate OFF full save × 301 × 2 プロセス ≈ 20GB メモリ圧迫で汚染）。STUN/MQTT signaling はインターネット対戦段延期（設計書 §15.2・GGPO ソケット library 内部制約）
 
 ## 意図 / 背景
 
