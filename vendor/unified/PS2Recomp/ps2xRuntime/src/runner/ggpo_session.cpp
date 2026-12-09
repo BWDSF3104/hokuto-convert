@@ -6,6 +6,7 @@
 
 #include "ggpo_session.h"
 
+#include <chrono>
 #include <iostream>
 #include <vector>
 
@@ -15,6 +16,13 @@
 
 namespace
 {
+    // Microseconds between two steady_clock time points (timing aggregates).
+    uint64_t ggpoElapsedUs(const std::chrono::steady_clock::time_point &t0,
+                           const std::chrono::steady_clock::time_point &t1)
+    {
+        return static_cast<uint64_t>(
+            std::chrono::duration_cast<std::chrono::microseconds>(t1 - t0).count());
+    }
     // Single active session: the GGPO C callbacks carry no user context, so a
     // file-static pointer dispatches to the owning Ps2GgpoSession.
     Ps2GgpoSession *ggpoSession_active = nullptr;
@@ -307,7 +315,10 @@ bool Ps2GgpoSession::advanceOneFrame(uint32_t localButtons)
     PS2Runtime::FrameInput fi;
     fi.frameNumber = _framesSimulated++;
     fi.buttons = inputs[0];
-    if (!_runtime.step(fi))
+    const auto tStep0 = std::chrono::steady_clock::now();
+    const bool stepped = _runtime.step(fi);
+    _stepTiming.add(ggpoElapsedUs(tStep0, std::chrono::steady_clock::now()));
+    if (!stepped)
     {
         std::cerr << "[ggpo] step did not advance (frame=" << fi.frameNumber << ")" << std::endl;
         return false;
@@ -336,6 +347,9 @@ bool Ps2GgpoSession::onSaveGameState(unsigned char **buffer, int *len, int *chec
     {
         return false;
     }
+    // Timing: saveState + checksum = the per-frame save cost (perf verification,
+    // user request 2026-12-09: rollback-overhead measurement).
+    const auto tSave0 = std::chrono::steady_clock::now();
     // Snapshot the full deterministic state for this frame into the side table.
     GameState &state = _sideTable[static_cast<uint32_t>(frame)];
     _runtime.saveState(state);
@@ -349,6 +363,7 @@ bool Ps2GgpoSession::onSaveGameState(unsigned char **buffer, int *len, int *chec
         _runtime.computeSaveStatePartsHash(parts);
         h ^= parts.aggregate;
     }
+    _saveTiming.add(ggpoElapsedUs(tSave0, std::chrono::steady_clock::now()));
 
     auto *handle = new GgpoStateHandle{static_cast<uint32_t>(frame)};
     *buffer = reinterpret_cast<unsigned char *>(handle);
@@ -370,7 +385,9 @@ bool Ps2GgpoSession::onLoadGameState(unsigned char *buffer, int /*len*/)
         std::cerr << "[ggpo:load] frame " << frame << " not found in side table" << std::endl;
         return false;
     }
+    const auto tLoad0 = std::chrono::steady_clock::now();
     _runtime.loadState(it->second);
+    _loadTiming.add(ggpoElapsedUs(tLoad0, std::chrono::steady_clock::now()));
     return true;
 }
 
@@ -418,13 +435,35 @@ bool Ps2GgpoSession::onAdvanceFrame(int /*flags*/)
     PS2Runtime::FrameInput fi;
     fi.frameNumber = _framesSimulated++;
     fi.buttons = inputs[0];
-    if (!_runtime.step(fi))
+    const auto tStep0 = std::chrono::steady_clock::now();
+    const bool stepped = _runtime.step(fi);
+    _stepTiming.add(ggpoElapsedUs(tStep0, std::chrono::steady_clock::now()));
+    if (!stepped)
     {
         std::cerr << "[ggpo:advance_frame] step did not advance (frame=" << fi.frameNumber << ")" << std::endl;
         return false;
     }
     ggpo_advance_frame(_session);
     return true;
+}
+
+void Ps2GgpoSession::printTimingSummary() const
+{
+    // Perf-verification summary (user request 2026-12-09): count + min/avg/max
+    // microseconds per op. save = saveState+checksum per saved frame; load =
+    // loadState per rollback frame; step = guest-frame simulation (driver loop +
+    // rollback re-simulation). 60fps budget reference: 16,667 us/frame.
+    const auto line = [](const char *name, const OpTiming &t)
+    {
+        std::cerr << "[ggpo:timing] " << name
+                  << " n=" << t.count
+                  << " us min/avg/max=" << (t.count ? t.minUs : 0) << "/"
+                  << static_cast<uint64_t>(t.avgUs()) << "/" << t.maxUs
+                  << std::endl;
+    };
+    line("save", _saveTiming);
+    line("load", _loadTiming);
+    line("step", _stepTiming);
 }
 
 #else // !PS2X_GGPO_AVAILABLE — stub fallback (GGPO artifacts not vendored)
@@ -464,5 +503,7 @@ bool Ps2GgpoSession::onLogGameState(char *, unsigned char *, int) { return true;
 void Ps2GgpoSession::onFreeBuffer(void *) {}
 
 bool Ps2GgpoSession::onAdvanceFrame(int) { return false; }
+
+void Ps2GgpoSession::printTimingSummary() {}
 
 #endif // PS2X_GGPO_AVAILABLE

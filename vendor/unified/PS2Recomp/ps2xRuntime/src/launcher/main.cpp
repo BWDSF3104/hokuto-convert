@@ -94,6 +94,10 @@ static void LoadIni(Settings &s)
         else if (key == "cache") s.cache = val;
         else if (key == "controller_map") s.controllerMap = val;
         else if (key == "controller_vid_pid") s.controllerVidPid = val;
+        else if (key == "ggpo_mode") s.ggpoMode = val;
+        else if (key == "ggpo_frame_delay") s.ggpoFrameDelay = std::atoi(val.c_str());
+        else if (key == "ggpo_port") s.ggpoPort = std::atoi(val.c_str());
+        else if (key == "ggpo_target_frames") s.ggpoTargetFrames = std::atoi(val.c_str());
         else if (key == "diag_stall_dump") s.diagStallDump = (val == "1" || val == "true");
         else if (key == "diag_pad_read") s.diagPadRead = (val == "1" || val == "true");
         else if (key == "diag_state_hash") s.diagStateHash = (val == "1" || val == "true");
@@ -120,6 +124,10 @@ static void SaveIni(const Settings &s)
     out << "cache=" << s.cache << "\n";
     out << "controller_map=" << s.controllerMap << "\n";
     out << "controller_vid_pid=" << s.controllerVidPid << "\n";
+    out << "ggpo_mode=" << s.ggpoMode << "\n";
+    out << "ggpo_frame_delay=" << s.ggpoFrameDelay << "\n";
+    out << "ggpo_port=" << s.ggpoPort << "\n";
+    out << "ggpo_target_frames=" << s.ggpoTargetFrames << "\n";
     out << "diag_stall_dump=" << (s.diagStallDump ? 1 : 0) << "\n";
     out << "diag_pad_read=" << (s.diagPadRead ? 1 : 0) << "\n";
     out << "diag_state_hash=" << (s.diagStateHash ? 1 : 0) << "\n";
@@ -276,6 +284,14 @@ static const int kIdDiagPadRead = 1013;
 static const int kIdDiagStateHash = 1014;
 static const int kIdDiagSema = 1015;
 static const int kIdDiagCallbackStack = 1016;
+// GGPO mode + session settings (Phase 09, design §12/§13.6, 2026-12-09):
+// mode combo (local / synctest / session) + frame-delay / port / target-frames
+// edits. ApplyEnv maps them to PS2X_GGPO_MODE / _FRAME_DELAY / _PORT /
+// _TARGET_FRAMES (+ the deterministic-scheduler precondition vars).
+static const int kIdGgpoModeCombo = 1017;
+static const int kIdGgpoFrameDelayEdit = 1018;
+static const int kIdGgpoPortEdit = 1019;
+static const int kIdGgpoTargetFramesEdit = 1020;
 
 // Controller mapping dialog (Outlook 3): modal-style owned popup window with
 // one combo per PS2 button (2 columns x 8 rows). Combos carry the host-token
@@ -316,6 +332,11 @@ struct GuiState
     HWND diagSema = nullptr;
     HWND diagCallbackStack = nullptr;
     HWND scaleCombo = nullptr;
+    // GGPO mode + session settings (Phase 09, 2026-12-09).
+    HWND ggpoModeCombo = nullptr;
+    HWND ggpoFrameDelayEdit = nullptr;
+    HWND ggpoPortEdit = nullptr;
+    HWND ggpoTargetFramesEdit = nullptr;
     HWND statusBar = nullptr;
     HFONT font = nullptr;
     bool launched = false;
@@ -373,6 +394,21 @@ static void PopulateScaleCombo(GuiState *g)
     if (sel < 0) sel = 0;
     if (sel > kScaleChoices - 1) sel = kScaleChoices - 1;
     SendMessageW(g->scaleCombo, CB_SETCURSEL, (WPARAM)sel, 0);
+}
+
+// GGPO mode combo (Phase 09, design §12/§13.6). Item index maps to
+// settings.ggpoMode: 0 = "local" (normal realtime play, GGPO env unset),
+// 1 = "synctest" (headless determinism/rollback verification), 2 = "session"
+// (online rollback session, headless until the presentation layer lands).
+static void PopulateGgpoModeCombo(GuiState *g)
+{
+    SendMessageW(g->ggpoModeCombo, CB_ADDSTRING, 0, (LPARAM)L"Local play (normal)");
+    SendMessageW(g->ggpoModeCombo, CB_ADDSTRING, 0, (LPARAM)L"GGPO synctest (verify)");
+    SendMessageW(g->ggpoModeCombo, CB_ADDSTRING, 0, (LPARAM)L"GGPO session (online)");
+    int sel = 0;
+    if (g->settings.ggpoMode == "synctest") sel = 1;
+    else if (g->settings.ggpoMode == "session") sel = 2;
+    SendMessageW(g->ggpoModeCombo, CB_SETCURSEL, (WPARAM)sel, 0);
 }
 
 // Controller device selection (Backlog 3). Item 0 is "Auto" (no env var; the
@@ -459,6 +495,39 @@ static bool ReadControls(GuiState *g, std::wstring *err)
         g->settings.diagSema = (SendMessageW(g->diagSema, BM_GETCHECK, 0, 0) == BST_CHECKED);
     if (g->diagCallbackStack)
         g->settings.diagCallbackStack = (SendMessageW(g->diagCallbackStack, BM_GETCHECK, 0, 0) == BST_CHECKED);
+
+    // GGPO mode + session settings (Phase 09, 2026-12-09): mode combo maps to
+    // local/synctest/session; numeric edits validated (frame delay 0-16, port
+    // 1-65535, target frames 1-1000000). Reuses the buf above (overwritten).
+    if (g->ggpoModeCombo)
+    {
+        const int ggpoSel = (int)SendMessageW(g->ggpoModeCombo, CB_GETCURSEL, 0, 0);
+        g->settings.ggpoMode = (ggpoSel == 1) ? "synctest" : (ggpoSel == 2) ? "session" : "local";
+        GetWindowTextW(g->ggpoFrameDelayEdit, buf, 32);
+        const int delay = _wtoi(buf);
+        if (delay < 0 || delay > 16)
+        {
+            if (err) *err = L"GGPO frame delay must be between 0 and 16.";
+            return false;
+        }
+        g->settings.ggpoFrameDelay = delay;
+        GetWindowTextW(g->ggpoPortEdit, buf, 32);
+        const int port = _wtoi(buf);
+        if (port < 1 || port > 65535)
+        {
+            if (err) *err = L"GGPO port must be between 1 and 65535.";
+            return false;
+        }
+        g->settings.ggpoPort = port;
+        GetWindowTextW(g->ggpoTargetFramesEdit, buf, 32);
+        const int frames = _wtoi(buf);
+        if (frames < 1 || frames > 1000000)
+        {
+            if (err) *err = L"GGPO target frames must be between 1 and 1000000.";
+            return false;
+        }
+        g->settings.ggpoTargetFrames = frames;
+    }
     return true;
 }
 
@@ -897,12 +966,47 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         if (g->font) SendMessageW(g->controllerRefreshBtn, WM_SETFONT, (WPARAM)g->font, TRUE);
         mkStatic(L"Choose which controller the runner reads.", 20, 262, 308, 18);
 
+        // Group: GGPO / Online (Phase 09, design §12/§13.6, 2026-12-09). Mode
+        // switch (local play vs GGPO synctest/session) + session settings.
+        // GGPO modes launch the runner's headless fixed-step rollback loop; the
+        // presentation layer is a later stage (§13.1), so GGPO launches verify
+        // simulation/rollback only (logs land in scratch/runs/launcher_<stamp>/).
+        HWND grpGgpo = CreateWindowExW(0, L"BUTTON", L"GGPO / Online",
+                                       WS_CHILD | WS_VISIBLE | WS_GROUP | BS_GROUPBOX,
+                                       8, 292, 328, 104, hwnd, nullptr, hInst, nullptr);
+        if (g->font) SendMessageW(grpGgpo, WM_SETFONT, (WPARAM)g->font, TRUE);
+        mkStatic(L"Mode:", 20, 316, 60, 20);
+        g->ggpoModeCombo = CreateWindowExW(WS_EX_CLIENTEDGE, L"COMBOBOX", L"",
+                                           WS_CHILD | WS_VISIBLE | WS_TABSTOP | CBS_DROPDOWNLIST,
+                                           104, 312, 216, 300, hwnd,
+                                           (HMENU)(INT_PTR)kIdGgpoModeCombo, hInst, nullptr);
+        if (g->font) SendMessageW(g->ggpoModeCombo, WM_SETFONT, (WPARAM)g->font, TRUE);
+        mkStatic(L"Frame delay:", 20, 344, 76, 20);
+        g->ggpoFrameDelayEdit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
+                                                WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_NUMBER | ES_AUTOHSCROLL,
+                                                96, 340, 52, 24, hwnd,
+                                                (HMENU)(INT_PTR)kIdGgpoFrameDelayEdit, hInst, nullptr);
+        if (g->font) SendMessageW(g->ggpoFrameDelayEdit, WM_SETFONT, (WPARAM)g->font, TRUE);
+        mkStatic(L"(session; default 2)", 152, 344, 120, 20);
+        mkStatic(L"Port:", 20, 372, 40, 20);
+        g->ggpoPortEdit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
+                                          WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_NUMBER | ES_AUTOHSCROLL,
+                                          60, 368, 60, 24, hwnd,
+                                          (HMENU)(INT_PTR)kIdGgpoPortEdit, hInst, nullptr);
+        if (g->font) SendMessageW(g->ggpoPortEdit, WM_SETFONT, (WPARAM)g->font, TRUE);
+        mkStatic(L"Target frames:", 132, 372, 88, 20);
+        g->ggpoTargetFramesEdit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
+                                                  WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_NUMBER | ES_AUTOHSCROLL,
+                                                  220, 368, 60, 24, hwnd,
+                                                  (HMENU)(INT_PTR)kIdGgpoTargetFramesEdit, hInst, nullptr);
+        if (g->font) SendMessageW(g->ggpoTargetFramesEdit, WM_SETFONT, (WPARAM)g->font, TRUE);
+
         // Group: Diagnostics (2026-12-07). Observation-only toggles; each maps
         // to a runner env var via ApplyEnv, and LaunchGame captures stdout/stderr
         // + stall dumps to a per-launch timestamped directory (scratch/runs/).
         HWND grpDiag = CreateWindowExW(0, L"BUTTON", L"Diagnostics",
                                        WS_CHILD | WS_VISIBLE | BS_GROUPBOX,
-                                       8, 292, 328, 152, hwnd, nullptr, hInst, nullptr);
+                                       8, 400, 328, 152, hwnd, nullptr, hInst, nullptr);
         if (g->font) SendMessageW(grpDiag, WM_SETFONT, (WPARAM)g->font, TRUE);
         auto mkDiagCheck = [&](const wchar_t *text, int y, int id, HWND *out)
         {
@@ -912,23 +1016,23 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             if (g->font) SendMessageW(c, WM_SETFONT, (WPARAM)g->font, TRUE);
             *out = c;
         };
-        mkDiagCheck(L"Stall dump  (freeze -> capture dump)", 316, kIdDiagStallDump, &g->diagStallDump);
-        mkDiagCheck(L"Pad read diagnostic  (input evidence)", 340, kIdDiagPadRead, &g->diagPadRead);
-        mkDiagCheck(L"State hash  (determinism)", 364, kIdDiagStateHash, &g->diagStateHash);
-        mkDiagCheck(L"Sema deadlock diagnostic", 388, kIdDiagSema, &g->diagSema);
-        mkDiagCheck(L"Callback stack diagnostic", 412, kIdDiagCallbackStack, &g->diagCallbackStack);
+        mkDiagCheck(L"Stall dump  (freeze -> capture dump)", 424, kIdDiagStallDump, &g->diagStallDump);
+        mkDiagCheck(L"Pad read diagnostic  (input evidence)", 448, kIdDiagPadRead, &g->diagPadRead);
+        mkDiagCheck(L"State hash  (determinism)", 472, kIdDiagStateHash, &g->diagStateHash);
+        mkDiagCheck(L"Sema deadlock diagnostic", 496, kIdDiagSema, &g->diagSema);
+        mkDiagCheck(L"Callback stack diagnostic", 520, kIdDiagCallbackStack, &g->diagCallbackStack);
 
         // Buttons.
         CreateWindowExW(0, L"BUTTON", L"Launch Game",
                         WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON,
-                        104, 452, 120, 30, hwnd, (HMENU)(INT_PTR)kIdLaunchBtn, hInst, nullptr);
+                        104, 560, 120, 30, hwnd, (HMENU)(INT_PTR)kIdLaunchBtn, hInst, nullptr);
         CreateWindowExW(0, L"BUTTON", L"Save",
                         WS_CHILD | WS_VISIBLE | WS_TABSTOP,
-                        232, 452, 80, 30, hwnd, (HMENU)(INT_PTR)kIdSaveBtn, hInst, nullptr);
+                        232, 560, 80, 30, hwnd, (HMENU)(INT_PTR)kIdSaveBtn, hInst, nullptr);
         // Controller mapping (Outlook 3): opens the modal-style mapping dialog.
         HWND controllerBtn = CreateWindowExW(0, L"BUTTON", L"Controller Mapping...",
                                              WS_CHILD | WS_VISIBLE | WS_TABSTOP,
-                                             104, 488, 208, 26, hwnd,
+                                             104, 596, 208, 26, hwnd,
                                              (HMENU)(INT_PTR)kIdControllerBtn, hInst, nullptr);
         if (g->font) SendMessageW(controllerBtn, WM_SETFONT, (WPARAM)g->font, TRUE);
 
@@ -942,9 +1046,19 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         PopulateModeCombo(g);
         PopulateScaleCombo(g);
         PopulateControllerCombo(g);
+        PopulateGgpoModeCombo(g);
         wchar_t fps[16];
         swprintf(fps, 16, L"%d", g->settings.fpsLimit);
         SetWindowTextW(g->fpsEdit, fps);
+        // GGPO session settings from persisted values (defaults: delay 2,
+        // port 25500, target frames 300).
+        wchar_t num[16];
+        swprintf(num, 16, L"%d", g->settings.ggpoFrameDelay);
+        SetWindowTextW(g->ggpoFrameDelayEdit, num);
+        swprintf(num, 16, L"%d", g->settings.ggpoPort);
+        SetWindowTextW(g->ggpoPortEdit, num);
+        swprintf(num, 16, L"%d", g->settings.ggpoTargetFrames);
+        SetWindowTextW(g->ggpoTargetFramesEdit, num);
         SendMessageW(g->vsyncCheck, BM_SETCHECK, g->settings.vsync ? BST_CHECKED : BST_UNCHECKED, 0);
         // Initialize diagnostic toggles from persisted settings.
         SendMessageW(g->diagStallDump, BM_SETCHECK, g->settings.diagStallDump ? BST_CHECKED : BST_UNCHECKED, 0);
@@ -968,6 +1082,19 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                 swprintf(txt, 96, L"Presentation scale: %dx (guest frame buffer stays 640x448)", sel + 1);
                 SetStatus(g, txt);
             }
+            return 0;
+        }
+        if (id == kIdGgpoModeCombo && HIWORD(wParam) == CBN_SELCHANGE)
+        {
+            // GGPO mode feedback (Phase 09): make the headless-verification
+            // nature of the GGPO modes explicit (presentation is a later stage).
+            const int sel = (int)SendMessageW(g->ggpoModeCombo, CB_GETCURSEL, 0, 0);
+            if (sel == 1)
+                SetStatus(g, L"GGPO synctest: headless determinism/rollback verification (local, no peer).");
+            else if (sel == 2)
+                SetStatus(g, L"GGPO session: online rollback session (headless; presentation is a later stage).");
+            else
+                SetStatus(g, L"Local play: normal realtime mode (GGPO env unset).");
             return 0;
         }
         if (id == kIdControllerCombo && HIWORD(wParam) == CBN_SELCHANGE)
@@ -1105,10 +1232,10 @@ static int RunGui(Settings &s)
     if (!hwnd)
         return 1;
 
-    // Fit the client area so all controls are visible (the diagnostics group ends
-    // at y=444, the controller-mapping button at y=514; the status bar occupies
-    // the bottom ~22px).
-    RECT rc{ 0, 0, 352, 536 };
+    // Fit the client area so all controls are visible (the GGPO group ends at
+    // y=396, the diagnostics group at y=552, the controller-mapping button at
+    // y=622; the status bar occupies the bottom ~22px).
+    RECT rc{ 0, 0, 352, 644 };
     AdjustWindowRectEx(&rc, style, FALSE, 0);
     SetWindowPos(hwnd, nullptr, 0, 0, rc.right - rc.left, rc.bottom - rc.top, SWP_NOMOVE | SWP_NOZORDER);
 

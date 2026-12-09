@@ -10,7 +10,7 @@
 - KI の技術的根拠は `docs/ai/reference/` と `docs/ai/decisions/` に置く。KI ファイルは状態記録として扱う。
 - 新規採番時は当日分の既存番号と重複しないことを確認する。既存 KI を統合する場合は残すファイルに観測記録を統合し、削除側は git 履歴へ残す。
 
-## 現役 KI（30 件）
+## 現役 KI（32 件）
 
 - `KI-20261126-02-ps2recomp-determinism-gaps.md`
 - `KI-20261126-04-hokuto-asset-filenames-missing.md`
@@ -42,6 +42,8 @@
 - `KI-20261207-35-launcher-window-title-truncated-to-first-char.md`
 - `KI-20261208-36-r013-stall-detector-transient-pause-false-positive.md`
 - `KI-20261208-38-gs-backpressure-targeted-freeze-artificial-queue-limit.md`
+- `KI-20261209-40-ggpo-synctest-frame-198-desync-mc-host-state-unsaved.md`
+- `KI-20261209-41-ggpo-session-solo-rc6-not-synchronized.md`
 
 ## アーカイブ済み（11 件）
 

@@ -72,6 +72,30 @@ public:
     bool isRunning() const { return _session != nullptr; }
     int frameDelay() const { return _frameDelay; }
 
+    // Per-op timing aggregates (GGPO-mode perf verification, user request
+    // 2026-12-09): count + min/avg/max microseconds for save/load/step.
+    // Printed by printTimingSummary() at driver-loop end (GGPO modes are
+    // verification runs, so the summary is always emitted - no env gate).
+    struct OpTiming
+    {
+        uint64_t count = 0;
+        uint64_t totalUs = 0;
+        uint64_t minUs = UINT64_MAX;
+        uint64_t maxUs = 0;
+        void add(uint64_t us)
+        {
+            ++count;
+            totalUs += us;
+            if (us < minUs) minUs = us;
+            if (us > maxUs) maxUs = us;
+        }
+        double avgUs() const
+        {
+            return count ? static_cast<double>(totalUs) / static_cast<double>(count) : 0.0;
+        }
+    };
+    void printTimingSummary() const;
+
     // --- GGPO C callback bridges -------------------------------------------
     // Invoked from the C trampolines in ggpo_session.cpp (which dispatch via a
     // file-static instance pointer); not intended for direct game-side use.
@@ -93,6 +117,12 @@ private:
     int _numPlayers = 1;
     bool _synctestMode = false;
     uint64_t _framesSimulated = 0; // diagnostic frameNumber for PS2Runtime::step
+    // Timing aggregates (perf verification, 2026-12-09): save = save_game_state
+    // (saveState + checksum), load = load_game_state (loadState), step =
+    // PS2Runtime::step (driver loop + rollback re-simulation via onAdvanceFrame).
+    OpTiming _saveTiming;
+    OpTiming _loadTiming;
+    OpTiming _stepTiming;
 };
 
 #endif // PS2X_GGPO_SESSION_H

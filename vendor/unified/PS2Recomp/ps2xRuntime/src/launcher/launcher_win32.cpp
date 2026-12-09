@@ -255,9 +255,39 @@ void ApplyEnv(const Settings &s, const std::vector<Resolution> &resolutions)
     SetEnvironmentVariableA("PS2X_PCSX2GS_SCALE", scaleStr.c_str());
     // GGPO rollback frame delay (design §12.4/§13.6): passed to the runner as
     // PS2X_GGPO_FRAME_DELAY (applied via ggpo_set_frame_delay before the first
-    // synchronize_input). Clamp to >= 0 (a negative delay is invalid).
+    // synchronize_input; session mode only). Clamp to >= 0 (a negative delay is
+    // invalid).
     SetEnvironmentVariableA("PS2X_GGPO_FRAME_DELAY",
                             std::to_string(s.ggpoFrameDelay < 0 ? 0 : s.ggpoFrameDelay).c_str());
+    // GGPO launch mode (Phase 09, design §12/§13.6): PS2X_GGPO_MODE drives the
+    // runner's headless fixed-step GGPO loop (synctest|session); unset = normal
+    // realtime play (existing behavior, all GGPO vars cleared). GGPO modes
+    // require the deterministic scheduler precondition (§14.2: step() refuses
+    // without it), so the verified Stage 3 smoke-test combo is applied:
+    // PS2X_SCHED_DETERMINISTIC=1 + PS2X_GUEST_HEAP_GUARD=0. Local play clears
+    // all of them so it is bit-for-bit the pre-GGPO launcher behavior.
+    const bool ggpoActive = (s.ggpoMode == "synctest" || s.ggpoMode == "session");
+    SetEnvironmentVariableA("PS2X_GGPO_MODE", ggpoActive ? s.ggpoMode.c_str() : nullptr);
+    SetEnvironmentVariableA("PS2X_SCHED_DETERMINISTIC", ggpoActive ? "1" : nullptr);
+    SetEnvironmentVariableA("PS2X_GUEST_HEAP_GUARD", ggpoActive ? "0" : nullptr);
+    if (ggpoActive)
+    {
+        SetEnvironmentVariableA("PS2X_GGPO_TARGET_FRAMES",
+                                std::to_string(s.ggpoTargetFrames > 0 ? s.ggpoTargetFrames : 300).c_str());
+    }
+    else
+    {
+        SetEnvironmentVariableA("PS2X_GGPO_TARGET_FRAMES", nullptr);
+    }
+    // UDP port: session mode only (synctest has no network peer).
+    if (s.ggpoMode == "session")
+    {
+        SetEnvironmentVariableA("PS2X_GGPO_PORT", std::to_string(s.ggpoPort).c_str());
+    }
+    else
+    {
+        SetEnvironmentVariableA("PS2X_GGPO_PORT", nullptr);
+    }
     // Controller map (Outlook 3): hand the runner the config path the launcher
     // edits. Resolve relative paths against the current working directory so
     // the runner loads the same file regardless of its own working directory.
@@ -309,6 +339,9 @@ void PrintEnv()
                           "PS2X_HOST_TARGET_FPS", "PS2X_PCSX2GS_VSYNC", "PS2X_GS_BACKEND",
                           "PS2X_PCSX2GS_DLL", "PS2X_PCSX2GS_CACHE", "PS2X_PCSX2GS_SCALE",
                           "PS2X_CONTROLLER_MAP", "PS2X_PAD_CONTROLLER_VID_PID",
+                          "PS2X_GGPO_MODE", "PS2X_GGPO_FRAME_DELAY", "PS2X_GGPO_PORT",
+                          "PS2X_GGPO_TARGET_FRAMES", "PS2X_SCHED_DETERMINISTIC",
+                          "PS2X_GUEST_HEAP_GUARD",
                           "PS2X_R013_STALL_DUMP", "PS2X_PAD_READ_DIAG", "PS2X_STATE_HASH",
                           "PS2X_SEMA_DEADLOCK_DIAG", "PS2X_CALLBACK_STACK_DIAG"};
     for (const char *k : keys)

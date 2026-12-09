@@ -12,3 +12,7 @@
 
 ## P2 (Normal Priority)
 
+- [ ] **MC ホスト状態の save coverage（GGPO lossless rollback 前提）**: synctest が frame 198 で乖離 — `g_mcCommandPending`/`g_mcLastCmd`/`g_mcLastResult`/`g_mcFiles` カーソル/`g_mcPorts` が GameState 未カバー → MC 操作をまたぐ rollback が unsafe（KI-20261209-40）。save coverage 拡張 = P2-b 類の別 major 作業（ユーザー判断・オンライン対戦の前提）。
+- [ ] **delta save 実装（ggpo-rollback-design §14.1-A）**: full save 17.6ms（synctest 150f 実測・parts hash 込み）>> 1.67ms 予算 = 60fps オンラインのボトルネック確定。delta save 551-1,041µs（D4 実測・設計のみ未実装）は予算内 → 60fps の前提条件。
+- [ ] **GGPO session モードの remote player 接続（オンライン stage）**: solo セッションは synchronizing 状態から抜けられない（rc=6 NOT_SYNCHRONIZED・KI-20261209-41・GGPO P2P は peer 必須・CheckInitialSync は peer UDP イベントのみでトリガー）。remote 接続 + signaling = オンライン実用化（スコープ外・ユーザー判断）。session 経路の 60fps 実測はこれにブロックされる。
+

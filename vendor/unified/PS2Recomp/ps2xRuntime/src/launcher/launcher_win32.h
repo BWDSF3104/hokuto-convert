@@ -53,12 +53,28 @@ struct Settings
     int gsScale = 1;
     // GGPO rollback netcode (Phase 09, design §12.4/§13.6): local input frame
     // delay, handed to the runner as PS2X_GGPO_FRAME_DELAY (the runner applies it
-    // via ggpo_set_frame_delay before the first synchronize_input). Initial = 2
-    // (§12.4, user decision 2026-12-09, fracture-priority); a launcher variable,
-    // not hardcoded. GUI control / ini persistence are follow-ups (online stage);
-    // the runner also defaults to 2 when this env is unset, so non-GGPO launches
-    // are unaffected.
+    // via ggpo_set_frame_delay before the first synchronize_input; session mode
+    // only - synctest runs delay 0). Initial = 2 (§12.4, user decision
+    // 2026-12-09, fracture-priority); a launcher variable, not hardcoded. GUI
+    // control + launcher.ini persistence (ggpo_frame_delay) added with the GGPO
+    // mode switch (2026-12-09); the runner also defaults to 2 when this env is
+    // unset, so non-GGPO launches are unaffected.
     int ggpoFrameDelay = 2;
+    // GGPO launch mode (Phase 09, design §12/§13.6, user decision 2026-12-09):
+    // "local" = normal realtime play (all GGPO env vars unset - existing
+    // behavior); "synctest" = local determinism/rollback verification (headless
+    // fixed-step loop, prediction+verify double execution, §3.4); "session" =
+    // online rollback session (headless; presentation layer is a later stage).
+    // GGPO modes require the deterministic scheduler precondition (§14.2), so
+    // ApplyEnv additionally sets PS2X_SCHED_DETERMINISTIC=1 +
+    // PS2X_GUEST_HEAP_GUARD=0 for them (verified env combo, Stage 3 smoke test);
+    // local play leaves both unset. Handed to the runner as PS2X_GGPO_MODE.
+    std::string ggpoMode = "local"; // local | synctest | session
+    // GGPO session settings (GGPO modes only): UDP port for session mode
+    // (PS2X_GGPO_PORT, runner default 25500) and the driver-loop frame budget
+    // (PS2X_GGPO_TARGET_FRAMES, runner default 300; 0/negative clamps to 300).
+    int ggpoPort = 25500;
+    int ggpoTargetFrames = 300;
     // Launch paths (relative to the working directory / project root by default).
     std::string runnerExe = "scratch/build/PS2Recomp_unified_dev_noltcg_ninja/ps2xRuntime/ps2EntryRunner.exe";
     std::string elf = "scratch/extracted/SLPM_666.60";

@@ -20,8 +20,11 @@
 // Phase 09 GGPO rollback bridge (src/runner/ggpo_session.h). Relative include so
 // the runner entry needs no extra target_include_directories (avoids a full-TU
 // recompile); MSVC resolves quoted includes from this file's dir (src/) even under
-// the runner unity build.
+// the runner unity build. <chrono>/<vector>: per-frame timing aggregates for the
+// GGPO driver loop (perf verification, 2026-12-09).
 #include "runner/ggpo_session.h"
+#include <chrono>
+#include <vector>
 #endif
 
 #if defined(__ANDROID__)
@@ -396,10 +399,27 @@ int main(int argc, char *argv[])
                 std::cerr << "[ggpo] driver loop: mode=" << ggpoMode << " target_frames=" << targetFrames
                           << " frame_delay=" << ggpo.frameDelay() << std::endl;
                 const uint32_t testInput = 0xFFFFu; // released (§14.2 realtime default)
+                // Per-frame wall-time collection (perf verification, user request
+                // 2026-12-09): each iteration = pumpNetwork + advanceOneFrame
+                // (including any rollback re-simulation GGPO triggers inside).
+                // Summary at loop end: min/avg/max/p95/p99 + fps-equivalent vs
+                // the 60fps budget (16,667 us/frame). NOTE: synctest runs each
+                // frame twice (prediction + verify, §3.4) - the session-mode
+                // per-frame cost is roughly half the synctest figure for the
+                // step/save portion. Session timing (save/load/step per op) is
+                // printed by printTimingSummary() below.
+                std::vector<uint64_t> frameUs;
+                frameUs.reserve(static_cast<size_t>(std::min<uint64_t>(targetFrames, 65536u)));
+                const auto loopT0 = std::chrono::steady_clock::now();
                 for (uint64_t f = 0; f < targetFrames; ++f)
                 {
+                    const auto t0 = std::chrono::steady_clock::now();
                     ggpo.pumpNetwork(0); // ggpo_idle: packet transfer + rollback (§12.7)
-                    if (!ggpo.advanceOneFrame(testInput))
+                    const bool advanced = ggpo.advanceOneFrame(testInput);
+                    frameUs.push_back(static_cast<uint64_t>(
+                        std::chrono::duration_cast<std::chrono::microseconds>(
+                            std::chrono::steady_clock::now() - t0).count()));
+                    if (!advanced)
                     {
                         // §7.4: prediction barrier / peer disconnect - GGPO reports a
                         // stop; do NOT advance state with a guessed input.
@@ -408,6 +428,28 @@ int main(int argc, char *argv[])
                         break;
                     }
                 }
+                const auto loopT1 = std::chrono::steady_clock::now();
+                if (!frameUs.empty())
+                {
+                    std::sort(frameUs.begin(), frameUs.end());
+                    const size_t n = frameUs.size();
+                    uint64_t sumUs = 0;
+                    for (const uint64_t v : frameUs)
+                    {
+                        sumUs += v;
+                    }
+                    const double avgUs = static_cast<double>(sumUs) / static_cast<double>(n);
+                    const uint64_t p95Us = frameUs[std::min(n - 1, (n * 95) / 100)];
+                    const uint64_t p99Us = frameUs[std::min(n - 1, (n * 99) / 100)];
+                    std::cerr << "[ggpo:timing] loop mode=" << ggpoMode
+                              << " frames=" << n
+                              << " total_s=" << std::chrono::duration<double>(loopT1 - loopT0).count()
+                              << " us min/avg/max=" << frameUs.front() << "/" << avgUs << "/" << frameUs.back()
+                              << " p95/p99=" << p95Us << "/" << p99Us
+                              << " fps_equiv=" << (avgUs > 0.0 ? 1000000.0 / avgUs : 0.0)
+                              << " (60fps budget=16667us)" << std::endl;
+                }
+                ggpo.printTimingSummary();
                 ggpo.shutdown();
                 std::cout.flush();
                 std::cerr.flush();
