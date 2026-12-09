@@ -12,9 +12,9 @@
 //
 // Handle approach (design §5.4裁量): GGPO's sync.cpp treats the save buffer as
 // an opaque pointer (it only stores/passes/frees it, never inspects contents),
-// so the buffer is a small heap handle {frame}; the real state lives in
-// _sideTable[frame]. This avoids a full flat serialization of GameState (whose
-// IOP/scheduler snapshots contain vectors/strings/maps).
+// so the buffer is a small heap handle {frame}; the real state lives in the
+// ring slot _stateRing[frame % kStateRingSlots]. This avoids a full flat
+// serialization of GameState (whose IOP/scheduler snapshots contain vectors/maps).
 //
 // Single active session: the GGPO C callbacks are plain __cdecl function
 // pointers with no user context, so a file-static instance pointer dispatches
@@ -27,6 +27,8 @@
 
 #include <cstdint>
 #include <map>
+#include <memory>
+#include <vector>
 
 #include "ps2_runtime.h"
 
@@ -130,13 +132,29 @@ public:
 private:
     struct GGPOSession *_session = nullptr;
     PS2Runtime &_runtime;
-    // frame -> saved game state (handle approach). Bounded by the rolling-base
-    // rotation (§14.1-E): a full base every kGgpoBaseInterval (10) frames plus
-    // deltas down to the older retained base (B-N); entries older than that are
-    // unreachable as rollback anchors/steps and are dropped on base rotation.
-    // free_buffer does not evict entries (chain integrity for older live
-    // targets); it only releases the GGPO-side handle.
-    std::map<uint32_t, GameState> _sideTable;
+    // Fixed ring of state slots (slot = frame % kStateRingSlots, defined in the
+    // .cpp). Each slot's rdram buffer persists across reuses, so saveState
+    // re-copies into an already-32MB vector (warm ~3.5ms) instead of
+    // cold-allocating 32MB per frame. The old std::map side table inserted a
+    // fresh empty-GameState per frame key (~12ms cold saveState: alloc + page
+    // faults) and grew unbounded in full-save mode (no eviction). The ring
+    // bounds memory and reuses buffers. R (64) sits far above the retention
+    // window (rollback ~[cur-10,cur]; delta chain [B-N,cur] < 2N=20), so a live
+    // frame is never overwritten while reachable; findState validates the slot
+    // still holds the frame (stale -> nullptr, a safe error, never corruption).
+    // free_buffer does not evict (the ring wrap handles reuse); it only releases
+    // the GGPO-side handle.
+    struct StateSlot
+    {
+        uint32_t frame = 0xFFFFFFFFu; // sentinel: slot unused
+        GameState state;
+    };
+    // Slots are heap-allocated (unique_ptr): GameState is non-copyable and
+    // non-movable (a member blocks both), so std::vector<StateSlot> cannot be
+    // used (resize/reallocation require MoveConstructible even when empty).
+    // unique_ptr is movable; slots are default-constructed in place, never moved.
+    std::vector<std::unique_ptr<StateSlot>> _stateRing;
+    GameState *findState(uint32_t frame); // slot holding `frame`, else nullptr
     int _localPlayerHandle = -1; // GGPO_INVALID_HANDLE (ggponet.h not included here)
     int _frameDelay = 2;         // design §12.4 default
     int _numPlayers = 1;
@@ -148,6 +166,9 @@ private:
     // (saveState + checksum), load = load_game_state (loadState), step =
     // PS2Runtime::step (driver loop + rollback re-simulation via onAdvanceFrame).
     OpTiming _saveTiming;
+    // save-timing split (saveState copy vs checksum hash) for cold-alloc analysis.
+    OpTiming _saveStateTiming;
+    OpTiming _checksumTiming;
     OpTiming _loadTiming;
     OpTiming _stepTiming;
     // §14.1-E chain diagnostic (PS2X_GGPO_DEBUG=1): frame -> rdram-only hash at

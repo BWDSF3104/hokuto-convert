@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（3.1.1〜3.1.3 第一步完了・3.1.4 第一段階 headless fps_equiv 完了（60fps 境界的・save ~13ms 支配）〜delta save ON session 整合性検証完了（state 破損確定: selfcheck match=0・missed page 300+・KI-42 marking gap 顕在化・ON 条件未達・delta 安全有効化不能）〜判断待ち: KI-42 writer 調査／§14.5 full-save 60fps 突合）
+**Status**: 進行中（3.1.1〜3.1.4・delta 整合性検証・KI-42 writer 調査完了＋session save ring/pool 化 実装＋warm save 検証完了（saveState min 9.5→3.5ms・ring 作動確定・§7.4 早期停止は ring 非関連・session レベル）〜60fps 判定はクリーン環境 run 待ち）
 **Date**: 2026-12-09
-**Next Action**: delta save ON session 検証完了＋記録済み（state 破損確定・ON 条件未達・gate OFF 維持）〜ユーザー判断待ち: (a) KI-42 writer 調査（guard-page VEH capture）着手＝delta 修正の前提／(b) §14.5 full-save 60fps の主張vs実測 突合（§14.5 は full save で 60fps 到達可能と主張、実測は p95 17.3ms＞16.6ms で矛盾）／(c) その他。60fps は必須要件（ユーザー確認済み）。delta 経路の根本blockerは marking gap（KI-42）。
+**Next Action**: ring/pool 化 着地（warm save 確認・saveState min ~3.5ms・before ~9.5ms）。次: (1) クリーン環境での 60fps frame 検証（ring_pool_after2 は step max 838ms・loop p99 310ms outlier 汚染・step 定常値未確定）、(2) rollback hash 検証（PS2X_GGPO_DEBUG=1・load match=1 確認・optional・同 run は load 1 回エラーなし）。60fps は必須要件・delta 経路は KI-42 で block のまま・full-save ring/pool が 60fps 候補経路。
 
 ## 意図 / 背景
 
@@ -170,7 +170,28 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
    - **結論**: **delta gate ON 条件「3.1.4 session peer 付き実測での desync 不在確認」は未達**。delta save は session で state を破損 → **安全に有効化できない**。KI-42 marking gap（writer 未特定）が GGPO session の delta 経路で顕在化。
    - **限界**: boot/attract 状態のみ。**battle 窓（実対戦中）の delta 安全ンは仍未検証**（headless は battle 到達不能）。ただし gap が boot/attract で広く顕在化したのは delta 信頼性全体への懸念。
    - **実行状態**: 200f 完走せず（debug オーバーヘッド＋boot で進行遅延・スクリプト 5 分 WaitForExit timeout・log「timeout A-exited=False B-exited=True」・elapsed 5分46秒・exit:2）。停止＋孤児プロセスなし確認済み（clean）。所見は selfcheck/missed page ログ段階で決定的だった。
-   - **60fps への影響**: 60fps には save 削減（full ~13ms → delta ~1ms・delta_save avg 1036µs 検証済み・backlog）が要る。だが delta は KI-42 で block → **60fps への道（delta 経由）は KI-42（writer 未特定）で詰み**。delta 経由で 60fps を確保する前提＝marking gap 解消（guard-page VEH capture で writer 特定＋unmarked rdram 書き込み修正）。
+    - **60fps への影響**: 60fps には save 削減（full ~13ms → delta ~1ms・delta_save avg 1036µs 検証済み・backlog）が要る。だが delta は KI-42 で block → **60fps への道（delta 経由）は KI-42（writer 未特定）で詰み**。delta 経由で 60fps を確保する前提＝marking gap 解消（guard-page VEH capture で writer 特定＋unmarked rdram 書き込み修正）。
+
+### KI-42 writer 調査（SIF 候補棄却）＋ session save 経路内訳の発見（2026-12-10 00:2x-00:3x JST・ユーザー指示「推奨の検証とテストは判断待ちにせず自律的に実施」）
+
+**SIF writeEeRange（KI-42 3 件目・棄却）**: SIF IOP-to-EE DMA（`SIF.cpp` `writeEeRange`:208）が rdram へ直接バイト書きするのに `ps2MarkRdramDirty` 欠落（`ps2TraceGuestRangeWrite` はある・host bulk 経路で marking 欠落はこれのみだった疑い）と特定 → marking 追加（`getMemPtr` で rdram offset 解決＋room クランプ・scratch 編集ツリー・可逆）→ job `ki42_sif_fix_delta`（増分ビルド exit:0・SIF.cpp 再コンパイル・exe 60,142,592 B @00:36:46・DELTA completeness B=50→N=100・`docs/ai/tmp/ki42_sif_fix_delta_test.ps1`）→ **divergent_pages=74 @ 0x8d2000-0x91c000・complete=0・修正前と完全同一** → SIF DMA は boot window でこの extent に書き込まない（または未発火）→ **boot window gap の加害者でない**（KI-42 3 件目失敗・writer 未特定のまま・下一步は guard-page VEH capture）。修正自体は正当（host 直接書き込み marking 欠落・CD.cpp:313 と同じく残置）。KI-42 に記録済み。
+
+**session save ~13ms の内訳発見（コード grounding・60fps の新候補経路）**: 上記調査中、session save ~13ms（3.1.4 full-save 実測・logging オフ）の正体をコード構造から特定:
+- **checksum ~3ms**: `ggpoSessionRdramHash64`（ggpo_session.cpp:55・4-lane ILP FNV-1a・主コメント「computed every frame … (~3ms)」明示）。
+- **saveState 経路（before run 実測済み）**: split timing（`_saveStateTiming`/`_checksumTiming`・ggpo_session.cpp 常時集計・summary 別報告）追加 → job `save_breakdown_before`（build exit:0・exe 60,142,592 B @00:54:08・60f full-save・logging OFF）→ **saveState avg 12.2-12.4ms（cold）／checksum avg 3.1-3.2ms（コードコメント ~3ms 一致）／save 合成 avg 15.4ms（両側一致・min-max タイト）**。DELTA test の pooled/warm saveState は **3.5ms**（実測・`acquireSaveBuffer()` 再利用）→ **cold-alloc オーバーヘッド ~8.7ms（12.2−3.5・page-fault 込み）＝初期推計（~6.5ms）を上回る**。
+- **cold-alloc の根源（コード確認済み）**: `_sideTable` は `std::map<uint32_t, GameState>`（ggpo_session.h:139）→ `_sideTable[f]`（ggpo_session.cpp:550）が新フレーム key ごとに **空 rdram vector の default GameState を插入**（`GameState.rdram` 事前確保なし・ps2_runtime.h:569）→ `saveState` の `out.rdram.assign(...32MB)`（ps2_runtime.cpp:5263）が **毎フレーム 32MB を cold 確保**。加えて full-save モードは eviction 無し→ 35MB/フレーム無制限蓄積（メモリリーク）。DELTA test は pooled buffer 再利用で回避（warm 3.5ms）。
+- **含意（60fps・KI-42 バイパス）**: side table バッファを **pool 化**（毎フレーム cold-alloc 除去・ring 再利用）すれば saveState 12.2ms → ~3.5ms（warm）→ session save ~6.7ms → **full-save のまま 60fps 到達可能（delta 不要・KI-42 バイパス）**。無制限蓄積も固定 ring で bounded 解消。§14.5「full save で 60fps 到達可能」主張は **pool 化で裏付けられる**（13-15ms は cold-alloc 汚染値）。
+- **内訳実測確定＋pool 化設計（2026-12-10 00:5x JST・ユーザー「(a) を自律的に」）**: before run が cold-alloc 支配を確認。注: この run の step/frame は環境ノイズ汚染（step avg 75ms・loop p95 77.5ms・A/B fps_equiv 10.95/14.97 乖離・3.1.4 p95 17.3ms と比較不能）だが saveState/checksum 内訳は頑健（タイト＋両側一致）。60fps frame 検証はクリーン環境要。**pool 化＝固定 ring**: `_sideTable`（std::map）→ `std::vector<StateSlot>`（R=kStateRingSlots=64・slot=`frame % R` 再利用・rdram バッファ永続→warm）。`findState(frame)` ヘルパ（slot frame 検証・不在 null＝安全エラー）。eviction 削除（ring ラップ黙示・R=64 > 保持窓 ~20-30）。~10 箇所影響（save/debug/load chain/shutdown）。検証: R 超える run（~200f・ring メモリ bounded 2.24GB 安全）で saveState min ~3.5ms（warm）確認＋synctest/D3/D4 回帰（rollback 正確性）。lazy warmup（先頭 R frame cold→warm・実対戦では無視程度）。
+
+### ring/pool 化 実装＋warm save 検証（2026-12-10 01:0x-01:1x JST・ユーザー「(a) を自律的に」着地）
+
+- **実装（ggpo_session.h/.cpp）**: `_sideTable`（std::map・毎フレーム 32MB cold-alloc＋full モード無制限蓄積）→ StateSlot ring（`_stateRing`＋`findState`・R=kStateRingSlots=64・slot=frame%R 再利用→warm save）。save/debug self-check/marking-diff/load chain を `findState` へ・eviction 除去（ring ラップ黙示・R=64 > 保持窓 ~20）/startSession sizing/shutdown clear。
+- **ビルド衝突 1 回＋修正**: GameState は copy も move も構築不可（メンバが両方ブロック）→ `std::vector<StateSlot>::resize` は空でも MoveConstructible 要求（`_Uninitialized_move` インスタンス化）→ C2672（旧 std::map は operator[]/find/erase のみ used で move 不要だった）。修正: ring を `std::vector<std::unique_ptr<StateSlot>>` 化（unique_ptr は move 可能・StateSlot は `make_unique` でその場 default 構築・GameState non-movable のまま対応・`#include <memory>`）。
+- **検証（job `ring_pool_after2`・build exit:0・exe 60,142,592 B @01:17:29・`ggpo_save_breakdown.ps1 -Phase after`・200f target・logging/debug OFF）**: **saveState min 3575/3140µs（~3.5ms warm・before 9483/9491 ~9.5ms から ~2.7x 改善）→ ring 作動確定（frame 64+ slot reuse）**。avg 8038/8455µs（~8ms・before ~12ms）は cold frame 0-63（初回 slot 確保）で希釈（200f 完走なら ~6.5ms 見込み）。checksum avg ~2.8ms（不変・live rdram hash）。save 合成 avg ~11ms（before ~15.4ms）。
+- **§7.4 早期停止（frame 112/121・ring 非関連）**: `add_local_input failed rc=4` → `advanceOneFrame failed（§7.4 prediction barrier / peer disconnect）` → break（target 200 未達）。ring 非関連の証拠: `not found in state ring`／load 失敗ゼロ・フレーム非対称（A112/B121・決定論的 ring bug なら両側同一）・rc=4 は input レベル。loopback テスト入力 bit toggle（period10/15）誘発の prediction barrier（main.cpp:456）。ring は旧 map と同一 state を保存（checksum 不変）→ GGPO prediction/disconnect 挙動不変→旧コードでも 200f なら ~112f 停止（before は 60f target で未到達）。
+- **rollback 検証（限定的）**: load n=1（A）／n=0（B）・エラーなし。load 経路（findState→slot->frame 検証→restore）は論理的正＋この run で失敗なし。hash 検証（PS2X_GGPO_DEBUG=1・load match=1）は未実施（rollback 低頻度 ~1 load・follow-up 候補）。
+- **60fps 判定保留（環境ノイズ）**: fps_equiv 41.6/40.3 だが step max 838ms・loop p99 310ms の outlier 汚染（before run 同様・step min 175µs は定常が速いことを示唆）。save warm 化で save コストは解消向きだが、60fps（16.67ms）到達判定はクリーン環境 run 要。
+- **残課題**: (1) クリーン環境での 60fps frame 検証、(2) rollback hash 検証（debug ON・optional）、(3) §14.5「full save 60fps」主張は save warm 化で部分的裏付け（step 定常値は未確定）。
 
 ## 完了時 Memory Bank 操作
 
