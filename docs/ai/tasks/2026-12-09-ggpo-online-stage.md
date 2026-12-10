@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: ggpo_strata_iso_1 は無効（両 seat peer sync 未確立・60fps 保留）。heavy wrapper の Object[] 変換修正と .status 構造化・プラグイン文言統一・launch_runner パターン統一を反映後、peer sync 確立調査（gate 循環待ち仮説）と再 run
+**Next Action**: ツール修正3件完了（heavy wrapper Object[]/global exit・構造化 .status・プラグイン文言・launch_runner 統一・実証済み）＋ peer sync 調査: gate 循環待ち棄却（接続/パケット層・候補未検証・診断は実測要・ユーザー判断）。再 run 未開始（判断待ち）。プラグイン反映は次 Kilo 再起動時
 
 ## 意図 / 背景
 
@@ -465,7 +465,7 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **実装**: `scratch/vendor_unified/PS2Recomp/ps2xRuntime/src/main.cpp` — `if (!advanced)` ブロック（旧 :519-526）を peer-wait ループ＋recovery/timeout ログへ置換。GGPO include ブロックに `#include <thread>` 追加。synctest 経路も同一ループを共有するが、synctest では failure 時に 60s 待って停止するだけ（終端状態同一・遅延のみ・dry run 既知の failure mode に影響なし）。
 - **ビルド**: `ggpo_peerwait_build`（**通常増分**・Strata 稼働のまま・pid 5504・log `scratch/ggpo_peerwait_build.log`・status `scratch/ggpo_peerwait_build.status`）— `ninja_main_dev_noltcg.ps1 -Mode build -BuildDir scratch/build/PS2Recomp_ggpo_release -Parallel 8`。ビルド前成果物: exe **58,518,528B @2026-12-10 12:13:22**・free RAM 16.1GB/63.9GB。完了は bg-build-notify 通知＋ログ末尾＋exe size/mtime で実確認（終了コードだけで済ませない・ユーザー指示）。
 - **既知リスク（本次修正では covered 外）**: seat 2 のクラッシュは t=0.011（**frame loop 前**・sync 直後）に発生 → 再現した場合、本次の peer-wait 修正は効かない（intermittent・14:45 run は非クラッシュ）。クラッシュ根本原因は WinDbg ダンプ解析要（.104 に cdb/windbg 無し・ヘビー exe の .pdb 未同梱・`docs/ai/reference/windbg-ps2recomp-crash-analysis.md` 参照）。再現時は cdb/PDB 環境整備を別途判断。
-- **next**: ビルド完了後 (1) exe を .114 へデプロイ（`\\192.168.2.114\Build\HokutoConvert\scratch\build\PS2Recomp_ggpo_release\ps2xRuntime\`・size/mtime/GGPO.dll 一致検証）、(2) live 再実行（seat1 `docs/ai/tmp/ggpo_live_rerun_seat1.ps1`・relay profile `ggpo-live-seat2-heavy`・delta gate OFF・200f/delay=2/timeout 180s）、(3) 完全 200f データ（per-frame・fps・save/load・step・checksum）で sync 確立/200f 完走/rc=4 解消（peer-wait 経由の recovery 証跡「peer caught up」ログ）・60fps を確認。
+- **next**: ビルド完了後 (1) exe を .114 へデプロイ（`\\192.168.2.114\Build\HokutoConvert\scratch\build\PS2Recomp_ggpo_release\ps2xRuntime\`・size/mtime/GGPO.dll 一致検証）、(2) live 再実行（seat1 `tools/run/launch_runner.ps1`（三層構成・2026-12-10 ツール化・旧 tmp `ggpo_live_rerun_seat1.ps1` は廃止）・relay profile `ggpo-live-seat2-heavy`・delta gate OFF・200f/delay=2/timeout 180s）、(3) 完全 200f データ（per-frame・fps・save/load・step・checksum）で sync 確立/200f 完走/rc=4 解消（peer-wait 経由の recovery 証跡「peer caught up」ログ）・60fps を確認。
 
 ### live run 2（ggpo_peerwait_2・logging OFF）: sync クラッシュ回避＋seat 1 200f 完走（solo 尻）＋seat 2 peer-wait ハング再現実（2026-12-10 16:3x-16:5x JST・評価のみ・コード変更なし）
 
@@ -494,6 +494,14 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **証拠**: seat1 `scratch/ggpo_strata_1_seat1_err.log`（peer sync timeout）/ seat2 remote err `scratch/evidence/ggpo_strata_iso_1_seat2_err.log`（374B @17:47:42・同 timeout・SMB から保存）/ relay artifact `scratch/relay_artifacts/ggpo_strata_seat2/run.log` / mirror `scratch/ggpo_strata_seat2_run.log` / detached stdout `scratch/detached/ggpo_strata_seat2.20261210T174438.stdout.log`。
 - **heavy wrapper 欠陥（新規・run 終端済みで修正解禁）**: (a) detached child 経路の `[int]` 変換例外（「型 System.Object[] の値を型 System.Int32 に変換できません」17:51:25）→ **終端 `.status` が不正形式**（`exit:detached_child_pid=... 0`・`exit:<int>` ではない）→ プラグイン通知も同一不正 state を表示。(b) プラグイン文言が run ジョブにも「ビルド」と称える（文言統一契約 2026-12-10 で設計済み・反映待ち）。修正先: `background_build_heavy.ps1`（Object[] 変換 + .status 構造化）+ `bg-build-notify.js`（文言・構造化通知）。
 - **next**: (1) heavy wrapper の Object[] 変換修正 + `.status` 構造化（契約 §4）→ (2) プラグイン文言・構造化通知（契約 §5）→ (3) `launch_runner.ps1` のヘルプ/文言/結果パターン統一 → (4) peer sync 確立の調査（gate 循環待ち仮説の検証・ユーザー判断）→ (5) 接続修正 + 速度対称化後の再 run で有効 2-peer 200f + 60fps 実測。
+
+### ツール修正3件＋peer sync 調査（2026-12-10 18:0x-18:1x JST・run 終端済みで実施・再 run は未開始）
+
+- **Item 1 heavy wrapper 修正（Common_Operations）**: `Invoke-HeavyBuild` を scriptblock ラップ `& { <command> } *>> log` へ変更 — 従来は末尾 `*>>` が `&&` チェーンの**最終セグメントにのみ**バインドし、PreRun セグメントの stdout が関数戻り値に漏れ → `Object[]` が `$buildExit` に入る → 不正 `.status`（`exit:detached_child_pid=... 0`）＋ `[int]` 変換例外（17:51:25 abort_path）の原因を除去。関数内 `$LASTEXITCODE = 0` の **function-local shadow**（native が更新しないグローバルを locally shadow）を `$global:LASTEXITCODE` へ修正 — exit コード伝播が正しい値を返す。構造化 `.status`（`Write-HeavyTerminalStatus`: 1行目 `exit:<code>` 互換＋`operation=job`/`command=`/`artifact=`（ログの mtime/size・呼び出し側事前指定なし）/`fail_at=`/`tail=`）を terminal・abort・start-abort の3経路へ。`status` アクションは複数行 `.status` をパースし構造化行をそのまま報告（1回の報告で十分）。**実証**（`docs/ai/tmp/heavy_status_demo.ps1`・AST 抽出で関数単位検証・Strata 非関与）: 成功 `exit:0` Int32＋artifact/tail / 失敗 `exit:5` Int32＋fail_at。
+- **Item 2 プラグイン文言・構造化通知（`C:\Users\fujim\.config\kilo\plugin\bg-build-notify.js`）**: `parseStatusDetail` で構造化 `.status` をパース。文言は操作別（build=「ビルド」/run=「ラン」/job=「ジョブ」・既定 job）＋成否（「〜が終了しました: 成功（exit N）／失敗（exit N）」）＋`operation:`/`command:`/`artifact:`/`fail_at:`/`status tail:` 行を通知に含める（1回の通知で成否・失敗箇所・成果物が分かる）。中間通知も操作別文言。**テスト**: c1 アサーション更新＋c1b（構造化 run 失敗ケース）追加 → `node bg-build-notify.test.mjs` **ALL PASS**。**反映は次の Kilo 再起動時**（再起動は行わない・ユーザー判断）。
+- **Item 3 `tools/run/launch_runner.ps1`**: コメントベースヘルプ（`Get-Help` 可）・`-Help` スイッチ・冒頭チェック（必須 ExePath/LogPrefix・TimeoutMs 1〜86400000・EnvironmentJson 妥当性・exe/wd 存在）→ 誤用時 clear error＋ヘルプ＋exit 1・統一結果行 `launch-runner: operation=run result=<success|failure> exit=<N> artifact=<err|out log>|mtime|size [fail_at=runner|timeout]`。**実証**: help=0 / 引数なし=1 / timeout 0=1 / 成功 exit 0 / 失敗 exit 3（cmd /c exit）。
+- **Item 4 peer sync 調査: gate 循環待ち仮説は棄却**。根拠: (a) `waitForPeerSync` はループ内で `pumpNetwork(10)` を呼ぶ（`ggpo_session.cpp:390-392`・ggpo_idle が UDP handshake/sync を駆動）→ gate 待ち中もパケット処理は継続し、循環待ちでパケットが止まる設計ではない。(b) 本次 run のログは**両 seat とも SYNCHRONIZING progress イベントゼロ**（gate 行→timeout のみ・peerwait_1/2 は progress 行あり）→ sync パケットが**全く流れていない** = 接続/パケット層の失敗であり gate デッドロックではない。候補（未検証）: 新規プロセス文脈（seat1=scheduled-task worker・seat2=relay job）での UDP inbound firewall ブロック／ポート・bind 状態／その他。**次の診断手段（実測を伴う・ユーザー判断）**: 両機の firewall 状態（Get-NetFirewallProfile）・netstat・pcap 採取・staggered start 実験。
+- **再 run: 未開始**。接続層の失敗が未説明のままの盲再 run は Strata 窓の浪費になる見込みで、直前の指示（再 run はユーザー判断待ち）を尊重し停止。判断待ち。
 
 ## 完了時 Memory Bank 操作
 

@@ -16,7 +16,7 @@
 
 ## 反映状況（2026-12-10）
 
-- 統合ヘビー実行（Common_Operations・汎用オーケストレータ）: `scripts/heavy_build_run.ps1` — Strata 停止→（任意ビルド）→ラン→Strata 復旧。Strata ロジックは `background_build_heavy.ps1` の `start` 委任で再利用（書き直さない）。ビルド/ランナースクリプトのパスと引数ハッシュテーブルはパラメータ受け。
+- 統合ヘビー実行（Common_Operations・汎用オーケストレータ）: `scripts/heavy_build_run.ps1` — Strata 停止→（任意ビルド）→ラン→Strata 復旧。Strata ロジックは `background_build_heavy.ps1` の `start` 委任で再利用（書き直さない）。ビルド/ランナースクリプトのパスと引数 JSON（単一経路・hashtable は `pwsh -File` 越えで壊れるため使わない）はパラメータ受け。`-ConfigName` は明示必須（scheduled-task worker 文脈での auto-detect スキャン失敗への対策）。
 - プロジェクトビルドツール: `HokutoConvert/tools/build/ps2_build.ps1` — 汎用 cmake/ninja ラッパー（Mode build/configure・BuildDir/SourceDir/Target/Parallel/Defines パラメータ）。
 - プロジェクトランナースクリプト: `HokutoConvert/tools/run/launch_runner.ps1` — 汎用ランチャー（ExePath/Arguments/Environment/TimeoutMs/LogPrefix/WorkingDirectory/LogDirectory パラメータ・exit コード伝播）。
 - 旧 `HokutoConvert/tools/ggpo/ggpo_live_seat1_launcher.ps1` は削除（GGPO 特化のため上記三層構成へ置換）。

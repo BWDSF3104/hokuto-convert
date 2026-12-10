@@ -1,41 +1,91 @@
-# launch_runner.ps1 — Canonical generic runner launcher for the project.
-#
-# Launches a runner executable (e.g. ps2EntryRunner) with caller-supplied
-# arguments, environment, bounded wait, and log redirection, then propagates the
-# runner exit code. Use it as the run phase of the unified heavy-run script
-# (Common_Operations\scripts\heavy_build_run.ps1) or standalone.
-#
-# All run-specific content (exe path, arguments, environment — including any
-# session configuration — timeout, log names) is passed as parameters; nothing
-# run-specific is baked into this tool.
-#
-# Exit codes:
-#   0             runner completed with exit code 0
-#   <runner code> runner exited non-zero (propagated verbatim)
-#   2             bounded wait expired; the runner is still running (PID printed,
-#                 NOT killed — stop it manually if needed)
-#
-# Logs: <LogDirectory>\<LogPrefix>_out.log / <LogPrefix>_err.log
-#       (default LogDirectory = <project root>\scratch).
-# Environment: -EnvironmentJson is a JSON object of environment variables
-#       (e.g. '{"KEY":"value"}'); each entry is set in this process before launch
-#       so the child inherits it (values are cast to string). JSON is used because
-#       hashtable arguments cannot cross the native command-line boundary (they
-#       stringify and fail parameter binding in the child process).
-# English comments per the global rule; Windows PowerShell 5.1 compatible.
+<#
+.SYNOPSIS
+    Canonical generic runner launcher: start a runner exe, bounded wait, propagate exit code.
+.DESCRIPTION
+    Launches a runner executable (e.g. ps2EntryRunner) with caller-supplied
+    arguments, environment, bounded wait, and log redirection, then propagates
+    the runner exit code (0 = success; non-zero = failure; no pre-specified
+    success markers). Use it as the run phase of the unified heavy-run script
+    (Common_Operations\scripts\heavy_build_run.ps1) or standalone.
+
+    All run-specific content (exe path, arguments, environment, timeout, log
+    names) is passed as parameters; nothing run-specific is baked in.
+
+    Result reporting (unified contract: Common_Operations
+    docs/ai/decisions/2026-12-10-job-result-wording-contract.md): one
+    machine-readable summary line per run:
+      launch-runner: operation=run result=<success|failure> exit=<N>
+        artifact=<err.log>|<out.log> [mtime|size per log] [fail_at=...]
+    Artifacts are the runner logs this tool itself creates (generic, no caller
+    pre-specification). One report is enough: exit code, artifacts, and failure
+    location are all in the summary line.
+.PARAMETER ExePath
+    Runner executable (absolute, or project-root-relative). Required.
+.PARAMETER Arguments
+    Argument string passed to the runner (single string, as-is).
+.PARAMETER EnvironmentJson
+    JSON object of environment variables (e.g. '{"KEY":"value"}'); each entry
+    is set before launch so the child inherits it. The ONLY environment form
+    (hashtable literals cannot cross the native command-line boundary).
+.PARAMETER TimeoutMs
+    Bounded wait in milliseconds. Required; no implicit default (a hidden cap
+    would silently truncate long runs). Process is NOT killed on timeout.
+.PARAMETER LogPrefix
+    Log file name prefix: <LogPrefix>_out.log / <LogPrefix>_err.log. Required.
+.PARAMETER WorkingDirectory
+    Runner working directory (absolute or root-relative). Default: project root.
+.PARAMETER LogDirectory
+    Log directory (absolute or root-relative). Default: <project root>\scratch.
+.PARAMETER Help
+    Print this help and exit.
+.EXAMPLE
+    pwsh -NoProfile -File launch_runner.ps1 -ExePath scratch\build\x\runner.exe `
+      -Arguments "data.elf" -EnvironmentJson '{"MODE":"session"}' -TimeoutMs 780000 `
+      -LogPrefix myrun_seat1
+.LINK
+    docs/ai/decisions/2026-12-10-job-result-wording-contract.md
+#>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory = $true)]
-    [string]$ExePath,
+    [ValidateNotNullOrEmpty()]
+    [string]$ExePath = "",
     [string]$Arguments = "",
     [string]$EnvironmentJson = "",
-    [Parameter(Mandatory = $true)]
-    [int]$TimeoutMs,
-    [Parameter(Mandatory = $true)]
-    [string]$LogPrefix,
+    [int]$TimeoutMs = 0,
+    [ValidateNotNullOrEmpty()]
+    [string]$LogPrefix = "",
     [string]$WorkingDirectory = "",
-    [string]$LogDirectory = ""
+    [string]$LogDirectory = "",
+    [switch]$Help
 )
+
+if ($Help) { Get-Help $PSCommandPath; exit 0 }
+
+# Top-of-script misuse checks (things validation attributes cannot catch):
+# clear error + help + immediate exit; never proceed with wrong usage.
+# Required parameters are checked here instead of via [Parameter(Mandatory)]
+# so that -Help works without them and every miss reports usage + help.
+foreach ($required in @("ExePath", "LogPrefix")) {
+    if ([string]::IsNullOrWhiteSpace((Get-Variable -Name $required -ValueOnly))) {
+        Write-Output "launch-runner: misuse: -$required is required"
+        Get-Help $PSCommandPath
+        exit 1
+    }
+}
+if ($TimeoutMs -le 0 -or $TimeoutMs -gt 86400000) {
+    Write-Output "launch-runner: misuse: -TimeoutMs must be between 1 and 86400000 (got $TimeoutMs)"
+    Get-Help $PSCommandPath
+    exit 1
+}
+if ($EnvironmentJson) {
+    $envProbe = $null
+    try { $envProbe = $EnvironmentJson | ConvertFrom-Json } catch { $envProbe = $null }
+    if ($null -eq $envProbe) {
+        Write-Output "launch-runner: misuse: -EnvironmentJson is not valid JSON: $EnvironmentJson"
+        Get-Help $PSCommandPath
+        exit 1
+    }
+}
 
 $ErrorActionPreference = "Stop"
 $ProjectRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -46,13 +96,31 @@ function Resolve-ProjectPath {
     return (Join-Path $ProjectRoot $Path)
 }
 
+# Generic artifact report: the runner logs this tool creates (no caller
+# pre-specification), with mtime and size for the summary line.
+function Get-RunArtifacts {
+    param([string[]]$Paths)
+    @($Paths | ForEach-Object {
+        if (Test-Path -LiteralPath $_ -PathType Leaf) {
+            $item = Get-Item -LiteralPath $_
+            "$($item.FullName)|mtime=$($item.LastWriteTime.ToString('yyyy-MM-ddTHH:mm:ss'))|size=$($item.Length)"
+        } else {
+            "$_|missing"
+        }
+    })
+}
+
 $exe = Resolve-ProjectPath $ExePath
 if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
-    throw "runner exe not found: $exe (build it first or pass -ExePath)"
+    Write-Output "launch-runner: misuse: runner exe not found: $exe (build it first or pass -ExePath)"
+    Get-Help $PSCommandPath
+    exit 1
 }
 if ($WorkingDirectory) { $wd = Resolve-ProjectPath $WorkingDirectory } else { $wd = $ProjectRoot }
 if (-not (Test-Path -LiteralPath $wd -PathType Container)) {
-    throw "working directory not found: $wd"
+    Write-Output "launch-runner: misuse: working directory not found: $wd"
+    Get-Help $PSCommandPath
+    exit 1
 }
 if ($LogDirectory) { $logDir = Resolve-ProjectPath $LogDirectory } else { $logDir = Join-Path $ProjectRoot "scratch" }
 if (-not (Test-Path -LiteralPath $logDir)) {
@@ -75,10 +143,18 @@ if ($Arguments) {
 } else {
     $p = Start-Process -FilePath $exe -WorkingDirectory $wd -RedirectStandardOutput $outLog -RedirectStandardError $errLog -PassThru -NoNewWindow
 }
+$artifacts = (Get-RunArtifacts -Paths @($errLog, $outLog)) -join '; '
 $exited = $p.WaitForExit($TimeoutMs)
 if (-not $exited) {
+    "launch-runner: operation=run result=failure exit=2 fail_at=timeout pid=$($p.Id) artifact=$artifacts"
     "launch-runner timeout: pid=$($p.Id) still running after ${TimeoutMs}ms (not killed; stop manually)"
     exit 2
 }
-"launch-runner exit=$($p.ExitCode) out=$outLog err=$errLog"
-exit $p.ExitCode
+$code = $p.ExitCode
+if ($code -eq 0) {
+    "launch-runner: operation=run result=success exit=0 artifact=$artifacts"
+} else {
+    "launch-runner: operation=run result=failure exit=$code fail_at=runner artifact=$artifacts"
+}
+"launch-runner exit=$code out=$outLog err=$errLog"
+exit $code

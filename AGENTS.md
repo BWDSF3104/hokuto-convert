@@ -133,6 +133,10 @@ python tools/analysis/r011_state_hash_compare.py scratch/<prev>_run.log scratch/
 python tools/r004/audit_register_symbols.py --candidate scratch/r004_candidates_<slug>.txt
 python tools/r004/pipeline/r004_apply_dispatch_entries_v2.py scratch/r004_candidates_<slug>.txt --apply
 python tools/analysis/agents_pointer_check.py
+
+# Strata 隔離 run（build+run 統合入口・三層構成: heavy_build_run + ps2_build + launch_runner）
+# 詳細: docs/ai/rules/script-toolification-rule.md。-ConfigName は明示必須（worker 文脈の auto-detect 不可 reliance）。
+pwsh -NoProfile -File "S:\Documents\Kilo_Commons\Common_Operations\scripts\heavy_build_run.ps1" -Slug <slug> -Workdir "S:\Documents\Kilo_Commons\HokutoConvert" -ConfigName <strata config 名> -SkipBuild -RunnerScript tools/run/launch_runner.ps1 -RunnerArgumentsJson '<json>'
 ```
 
 ## フェーズと実装ゲート（本プロジェクト固有）
