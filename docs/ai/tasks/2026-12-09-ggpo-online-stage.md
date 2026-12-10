@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（live オンライン rc=4 原因切り分け完了: (ii) .104 ローカル処理遅延（Strata 競合・step avg 96ms/max ~1s 対 .114 ~4ms）→ .114 予測ウィンドウ(8f)枯渇 → barrier。#3/#5 同一（.114 frame8/.104 frame17・load n=0）。GPU/レンダリングでない（.104 が RTX3090 で逆に9倍遅い・両機とも描画）。修正方針はユーザー判断待ち（自己判断実装しない）。delta gate OFF 維持。第一段60fps は synctest＋component 解析で到達可能推定（~13.4ms/frame）。KI-42 DELTA 検証 PASS＋mainline 反映済み。）
+**Status**: 進行中（ヘビービルド Release+LTO ランナー版 作成開始: job ggpo_release_build pid 17784・新 build dir PS2Recomp_ggpo_release・Release で EnableFastReleaseMode(/GL /LTCG /arch:AVX2 /fp:fast)+LTO ON(IPO)・configure 検証済み exit0・heavy 経路 background_build_heavy.ps1(Strata停止→build→復帰)・DryRun ready・rc=4 修正方針=ユーザー決定「ヘビービルドランナーでエージェント負荷の影響をなくす」・host build 設定変更のみ/guest コード不変/delta gate OFF 維持）
 **Date**: 2026-12-09
-**Next Action**: live オンライン rc=4（.104 ローカル処理遅延→予測ウィンドウ枯渇）の修正方針はユーザー判断待ち。候補（提示のみ・推奨せず）: .104 側負荷の隔離／クリーン計測、両者速度を均衡させる test 設計、synctest＋決定論推定を十分とみなす、.104 低速源の追加調査。window 調整（iii）は棄却済み。自己判断で実装しない。delta gate OFF 維持。
+**Next Action**: ヘビービルド完了後（bg-build-notify・scratch/ggpo_release_build.status）: (1) ヘビーランナー決定論再検証（D1/D2/D3/D4・/fp:fast+AVX2 は light 検証構成と別）、(2) .114 展開（AVX2 対応確認＋同一バイナリ同期・cross-binary FP 差 desync 防止）、(3) live オンライン 60fps 再計測で rc=4 解消確認。.114 profile 変更等は build 完了＋確認後。
 
 ## 意図 / 背景
 
@@ -288,6 +288,19 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **missed pages 1712**: 本 rc=4 には無関係（KI-42 delta save marking gap・synctest run #1 由来・今回 live は delta OFF/full save）。
 - **診断 run は未実施**: 原因は既存ログで確定可能。同条件 run は同一非対称で rc=4 を再現するだけ。Strata 源の切り分けは条件変更を要し（本指示「同条件・コード変更なし」の範囲外）。
 - **修正方針: ユーザー判断待ち（自己判断で実装しない）**。候補（提示のみ・推奨はしない）: .104 側負荷の隔離／クリーン環境計測、両者速度を均衡させた test 設計、synctest＋決定論推定を十分とみなす（第一段60fps ~13.4ms/frame 到達可能と推定済み）、.104 低速源の追加調査。window 調整（iii）は棄却済み。
+
+### ヘビービルド（Release+LTO）ランナー版 作成開始（2026-12-10 10:5x JST・ユーザー指示「ヘビービルドのランナー版を作成することでエージェントの負荷の影響をなくす」）
+
+- **ユーザー指示（2026-12-10）**: rc=4 の修正方針として「ヘビービルドのランナー版を作成しエージェント負荷の影響をなくす」を採用。fully optimized（ヘビー）GGPO ランナーを構築し、.104 の Strata エージェント負荷下でも 60fps budget を割らない速さにする。**host build 設定変更のみ・guest コード/ELF/GGPO ライブラリ不変・delta gate OFF 維持**。
+- **ヘビー構成（新 build dir `scratch/build/PS2Recomp_ggpo_release`）**: ggpo-session-clean の configure（source `scratch/vendor_unified/PS2Recomp`・logging OFF（AGGRESSIVE/RUNTIME/DEBUG_UI/IOP_RPC_TRACE）・FFMPEG/PCH/unity ON・SCCACHE OFF）を踏襲し、`CMAKE_BUILD_TYPE=Release` + `PS2X_ENABLE_LTO=ON` に変更。Release で `EnableFastReleaseMode`（ps2xRuntime/CMakeLists.txt:700・ReleaseMode.cmake）発火: `/O2 /Ob2 /Oi /GL /Gy /Gw /GF /Zc:inline /fp:fast /DNDEBUG /arch:AVX2 /GS- /Qspectre-` + link `/LTCG /OPT:REF /OPT:ICF`、LTO=ON で IPO 追加。既存 GGPO ランナー（`PS2Recomp_ggpo_ninja`）は Custom+LTO OFF（light dev build）→ 本が初 の Release+LTO GGPO ランナー。先行例: `PS2Recomp_release_pdb`（Release+LTO ON・exe 実在）。
+- **configure 検証済み**: `docs/ai/tmp/ggpo_release_configure.ps1`（新規・使い捨て）exit 0・`Enabling optimization for ps2_runtime/ps2EntryRunner` 確認・GGPO.dll staged・CMakeCache `CMAKE_BUILD_TYPE=Release`/`PS2X_ENABLE_LTO=ON`。SDL2（FetchContent・configure 時 DL）完了、ffmpeg（ExternalProject）は build 時 DL。
+- **build 投入（ヘビー経路）**: `background_build_heavy.ps1 start ggpo_release_build` → state=started・pid 17784・worker `Kilo-Background-Build-Heavy-Worker`。順序: agent idle 待ち → Strata 停止（config `strata-qwen4-35b-a3b-ud-iq4_xs-ja-head.json`・task `Strata-Qwen4-JA-Head-Start`・port 8086・max_model_len 458752）→ ntfy「heavyビルド開始」→ build → Strata 復帰 → .status（`scratch/ggpo_release_build.status`）。DryRun `decision=ready` 済。
+- **build コマンド**: `ninja_main_dev_noltcg.ps1 -Mode build -BuildDir scratch/build/PS2Recomp_ggpo_release -Parallel 8`（vcvars64 + `cmake --build --target ps2EntryRunner`）。機械 i7-8700K 6C/12T・64GB（Strata 稼働時 free 8.7GB → 停止後 ~55GB 開放）。参考: light full build 39m35s（ggpo_clean_1）→ ヘビー版（Release+LTO・fresh）は同程度以上見込み。
+- **考慮事項（記録のみ・未実施）**:
+  - **決定論 再検証要**: ヘビー構成は `/fp:fast` + `/arch:AVX2` を含む（light 版に無く・D1/D2/D3/D4 検証済み構成とは別）。`/fp:fast` は固定バイナリでは再現可能（自己一貫の決定論）ため D test は通るはずだが、既存決定論検証は light 構成での実施 → ヘビーランナーを GGPO に用いる前に D test 再検証が prudent。
+  - **cross-binary 整合（live オンライン）**: live オンライン（.104↔.114）の GGPO rollback は両側同一 guest state を要する。ヘビー（.104）と light（.114）で host バイナリが異なると `/fp:fast`/AVX2 で FP 差 → desync 余地。**両機とも同一（ヘビー）バイナリが必要**。.114 の CPU AVX2 対応は投入前に確認要（非対応なら /arch:AVX2 バイナリは illegal instruction）。
+  - **rc=4 への効果は未保証**: rc=4 原因は .104 ローカル処理遅延（Strata 競合推定・step avg 96ms/max ~1s bimodal stall）。ヘビー版は baseline cost を下げ headroom を拡大するが、断続 ~1s stall は環境競合であり、より速いランナーで完全に消えるとは限らない。rc=4 解消は live オンライン実測で確認要。
+- **next（build 完了後・bg-build-notify）**: (1) ヘビーランナー決定論再検証（D1/D2/D3/D4）、(2) .114 展開（AVX2 確認＋同一バイナリ）、(3) live オンライン 60fps 再計測。.114 profile 変更等は build 完了＋確認後に行う。
 
 ## 完了時 Memory Bank 操作
 
