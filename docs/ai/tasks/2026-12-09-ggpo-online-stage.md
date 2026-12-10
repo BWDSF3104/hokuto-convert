@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（ユーザー決定 3 件反映済み: 60fps＝二層判定確定（フレーム平均達成/セッション単位未達・definitive はストール解消後再計測に延期）・再現性確認 run 指示・delta gate OFF 維持＋方向性記録（live delta 検証→整合性確認で gate ON・条件 3 のみ・boot-window 考慮）。iso8 再現性確認投入済み（22:08:34・pid 11124・idle 待ち）— 条件＝iso7 verbatim・捕捉: pktmon 両機＋netstat サンプラ両機 200x5s 稼働中）
+**Status**: 進行中（iso8 完走成功 — 再現性判定: gate 非対称パターンは系統的（2/2 再現）・遅れ幅は変動（13.7s→~3.0s）。両 seat 200f 完走。60fps 二層判定データも再現（フレーム平均達成: seat1 13526us/seat2 9613us < 16667us、セッション単位未達: seat2 wall 34.8fps）。seat2 job exit=1 = wrapper ExitCode null artifact（2/2 再現）。cleanup 完了: pktmon 両機/sampler 両機/task/wakeup/ack）
 **Date**: 2026-12-09
-**Next Action**: 通知で iso8 結果回収 → 再現性判定（seat1 gate 解放 ~13.7s 遅れの再発＝系統的/非再現＝intermittent）＋完走時 60fps 二層判定 → 記録＋commit＋push＋報告して停止。保険 wakeup 22:50 JST（結果処理後 cancel）。delta gate 方向性（live delta 検証）は iso8 後・実行条件判断待ち。
+**Next Action**: 報告して停止 — ユーザー判断待ち: gate 非対称の深掘り（基準上系統的再現→価値あり。要 GGPO 内部ログ/ソースビルドの制約解除。推奨: 実装ゲート開放まで深掘りは延期 — ライブラリパッチは由来禁止（KI-41 先例）、実行可能な修正は runner 側=実装ゲート項目、hold ループが完走 2/2 を担保）。60fps definitive は依然延期（ストール未解決）。delta gate は OFF 維持（方向: live delta 検証→session integrity 確認で gate ON。run 条件判断はユーザー待ち）
 
 ## 意図 / 背景
 
@@ -708,6 +708,28 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
   - **評価目標（再現性判定基準）**: (1) seat1 の gate 解放遅れが再発するか（~13.7s クラス）→ 再現＝系統的／非再現＝intermittent。観察点: seat1 session 開始→gate 解放間隔、seat2 の 1003 到着時刻、pktmon の seat1 Input バースト開始時刻、netstat 両機 socket 窓。(2) 完走時: timing → 60fps 二層判定データ。(3) rc=4／barrier の再発。(4) boot 時間（iso7: 2s vs iso4-6: 186-433s — 変動の再観測）。
   - **期待タイムライン**: idle 検知 ~30-60s → Strata 停止 → seat1 boot（2-433s 変動）→ bind 検知 → seat2 投入 → sync → 200f → Strata 復旧（~35s）→ 通知。通知優先・保険 wakeup 22:50 JST（結果処理後に cancel）。idle_wait は最大 3600s — セッションが quiet にならない場合の保険も兼ねる。
 - **記録**: 本節＋tsv。commit・push。結果は回収後次節へ追記。
+
+### iso8 結果: 再現性確認 — gate 非対称パターンは系統的（2/2 再現）、遅れ幅は変動（13.7s→~3.0s）。両 seat 200f 完走。60fps 二層判定データも再現（2026-12-10 22:11-22:13 JST run・22:14-22:25 解析）
+
+- **タイムライン（JST）**: 22:08:34 投入 → 22:11:03 idle 検知（quiet 60s）→ 22:11:14 Strata 停止 → 22:11:17 seat1 起動（pid 20368）→ 22:11:20.7 seat1 session 開始（初 SyncRequest・pktmon）→ 22:11:21 bind 検知（**boot ~4s — 高速レジーム。iso4-6 の 186-433s は再現せず**）→ 22:11:22 seat2 投入 → 22:11:24 seat2 job run → 22:11:25.3 seat2 session 開始・sync ~10ms 完走 → 1003 → **seat2 gate 解放（seat1 より先行）** → seat2 frames 0-7 → frame 8 barrier（rc=4）→ hold 3114ms（64 attempts）→ 22:11:28.4 seat1 gate 解放＋Input バースト（:28-30 = 13+129+64+4 パケット）→ seat2「peer caught up at frame 8 after 3114ms (64 attempts）」（~22:11:29）→ micro-hold（frames 10/12/76/152・150/342/99/107ms）→ 両 seat 200f 完走 22:11:31 → seat1 exit 0 → 22:12:26 build_exit=0 → 22:13:17 Strata 復旧（458752 検証済み）・cycle exit=0。
+- **再現性判定（決定 2 の目標）**: **パターン再現（2/2）＝系統的**: (1) seat2 の gate が先に解放（5 往復が到着後 ~10ms で完走 — seat1 は既待ち受信中で再送応答）、(2) seat1 の gate 解放が数秒遅れる、(3) seat2 が frame 8 で prediction barrier 到達（構造的 — 8 フレームは ~0.2s で到達）、(4) hold → 真の catch-up（seat1 の Input 到着で確認フレーム進行）→ 完走。**遅れ幅は変動**: seat1 lag 13.95s（iso7）vs ~3.0s（iso8）（~4.7 倍）、rc=4 303 vs 78、hold 13.9s vs 3.1s、1006/1007 各 5 vs 各 1。ユーザー基準「再現 → 系統的 → 深掘りの価値あり」に照らせば**系統的**（遅れメカニズムは再現・ durations は race 依存）— ただし深掘りは GGPO 内部（現行制約）→ 判断はユーザー（報告節参照）。
+- **pktmon（両機・unique 465 パケット各・両ビュー一致・喪失 0）**: seat1 Tx 230 [22:11:20.70, 22:11:31.06]（sparse 1-2/s が :27 まで → :28-30 バースト ≈ 200f）／seat2 Tx 235 [22:11:25.26, 22:11:31.03]（開始 20/s → hold 中再送 6-9/s → 並行 124+65）。gap>1s は **1 件のみ**（27.24→28.36・1.1s）＝seat2 の 1006×1／1007×1 と対応（iso7 は 5 件 — seat1 の sparse 送信と 750ms 窓の相互作用で個数は遅れ幅依存）。
+- **netstat**: 両機とも socket 生存サンプル 22:11:25／22:11:30（matches=1・実行窓カバー）✓。
+- **timing（60fps 二層判定データ）**:
+  - seat1: frames=200 total_s=2.70535 fps_equiv=73.9315 us min/avg/max=5091/**13526**/347587 p95/p99=**22235**/215314・save n=201 avg 6287／saveState avg 4410／checksum avg 1876／**load n=0**／step n=200 min/avg/max=157/7004/337956。**exit 0**。
+  - seat2: frames=200 total_s=5.74978 fps_equiv=104.023 us min/avg/max=375/**9613**/64881 p95/p99=**14984**/43316・save n=223 avg 5947／saveState avg 4135／checksum avg 1811／**load n=8** avg 3270／step n=222 min/avg/max=130/2903/13869。rc=4=**78**（64+3+7+2+2 — attempt 数と一致）。
+  - **フレーム平均＝達成（再現）**: seat1 13526us／seat2 9613us ＜ 16667us — iso7（13173/9426）と整合。**セッション単位＝未達（再現）**: seat2 wall 34.8fps（3.1s ストール＋0.7s micro-hold）、seat1 wall 73.9fps（ストールなし）。p95: seat1 22235 超過／seat2 14984 予算内。p99/max 両机超過（step max 337956＝初回フレーム boot）。
+  - seat2 load n=8（iso7: 6）vs seat1 load 0（両 run）— **seat 間最終状態一致は依然未検証**（logging OFF・seat 間ハッシュ比較なし）。
+- **再現した artifact／観察**:
+  - **seat2 job exit=1＝wrapper ExitCode null 経路（2/2 再現）**: 「LIVE-SEAT RESULT: seat=2 exit=」空 → `$null -ne 0` → exit 1。seat2 exe は両 run とも完走分の timing 全行を出力 → exe クラッシュより wrapper 側読取の問題色が強いが、確定は不可。修正候補＝終了コード取得の堅牢化（ツール変更 → 承認後実施）。
+  - guestMalloc:target-candidate 2 回目出現（同一 addr/size・frame-8 回復直前）— 2/2（rollback/load 痕跡・load n=8/6）。
+  - 1005 frames_ahead=3 — 2/2。micro-hold パターン（frames ~10/12＋中盤 2 件）— 2/2（フレーム番号は 152 vs 143 と変動）。
+  - run.log フィルタに「peer caught up」欠落 — 2/2（一次資料は毎回 .114 完全 stderr `ggpo_live_seat2_err.log`）。
+- **boot 変動**: seat1 boot ~4s（iso7 の 2s と同じ高速レジーム）— iso4-6 の 186-433s は不再現。変動原因は未解決のまま（gate 非対称とは別問題・bind 検知で orchestration は robust）。
+- **cleanup**: pktmon 両機 stop＋etl2txt＋filter 削除（`.104: scratch/evidence/pktmon_iso8_104.{etl,txt}`／`.114: C:\Build\pktmon_iso8.{etl,txt}` → `scratch/evidence/pktmon_iso8_seat2.txt` へコピー）／.114 task `KiloSocketSamplerDiag8` 削除（サンプラープロセスは 200 sample 後に自滅・~22:25）／.104 サンプラー停止（`scratch/evidence/socket_iso8_104.log`・`.114` 分は `socket_iso8_114.log` へコピー）／保険 wakeup cancel／メインサイクル ack 済み（`ggpo_strata_iso_8.ack`・直接確認済み・通知抑止）。
+- **mainline 修正示唆**: 無し（runner 挙動は正しい: hold ループが両 run でストールを吸収し完走 2/2。§7.4 原則維持）。
+- **エビデンス**: `scratch/ggpo_strata_iso_8.log`／`ggpo_strata_8_seat1_{out,err}.log`／`scratch/relay_artifacts/ggpo_iso8_seat2/run.log`（フィルタ版）／**.114 `C:\Build\HokutoConvert\scratch\ggpo_live_seat2_err.log`（完全 stderr・「peer caught up」5 行含む一次資料）**／`scratch/evidence/pktmon_iso8_{104.txt,seat2.txt}`（+.etl 両機）／`socket_iso8_{104,114}.log`／.114 `C:\Build\jobs\ggpo_iso8_seat2\{run.log,.status}`／解析脚本 `docs/ai/tmp/pktmon_iso7_{timeline,detail}.ps1`・`iso8_heavy_run.ps1`（throwaway・gitignore）。
+- **記録**: 本節＋tsv。commit・push 後報告して停止。深掘り判断（系統的再現 → 基準上価値あり・要 GGPO 内部制約解除）＝ユーザー判断。
 
 ## 完了時 Memory Bank 操作
 
