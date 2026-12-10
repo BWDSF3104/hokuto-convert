@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（ファイアウォール恒久対処完了: UDP 25500-25501 着信 Allow の port ルール追加（Profile Any・build 非依存）＋ bind test で通知抑制検証 PASS。併せて heavy live 失敗の診断を訂正 — .104 イベントゼロは sync race でなくファイアウォール inbound UDP ブロック（12:43:33 自動 Block ルールが試行全期間有効・13:46:55 まで）。loopback race は別途 valid 維持）
+**Status**: 進行中（ファイアウォール恒久対処 両機完了 — .104: UDP 25500-25501 port ルール追加＋bind test 通知抑制 PASS。.114: 同一 port ルール追加＋自動生成 Block ルール 4 件削除＋登録検証（.114 イーサネット=Public → Profile Any 必須・Block が Allow に優先するため削除が必須）。heavy live 失敗の診断訂正 — .104 イベントゼロは sync race でなくファイアウォール inbound UDP ブロック。loopback race は別途 valid 維持）
 **Date**: 2026-12-09
-**Next Action**: ファイアウォール port ルール追加＋bind 検証＋記録済み・コミット push する。提案（ユーザー指示待ち）: ヘビー cross-machine live 再実行（sync block 要因除去済み・light #3/#5 が sync 実績）で cross-machine sync 確立とヘビー下の .104 フレーム速度・60fps 直接実測可能性を確認。GGPO upgrade 方向性判断は訂正接受済で再検討可能（cross-machine が race で block だった根拠は撤回・loopback race は残存）。実装・mainline 統合・delta gate 変更・GGPO 依存の入れ替え・KI-42/battle 統合はいずれも不触。
+**Next Action**: ファイアウォール両機修正＋記録済み・コミット push する。提案（ユーザー指示待ち）: ヘビー cross-machine live 再実行（.104↔.114）— 両機ファイアウォール修正済みで sync block 要因除去、cross-machine sync 確立とヘビー下の .104 フレーム速度・60fps 直接実測可能性を確認。.114 は raw SSH 起動不可（GLFW グラフィック必須・relay 起動コンテキスト使用）→ .114 検証は登録チェック依拠・end-to-end は次 relay run。GGPO upgrade 方向性判断は訂正接受済で再検討可能。実装・mainline 統合・delta gate 変更・GGPO 依存の入れ替え・KI-42/battle 統合はいずれも不触。
 
 ## 意図 / 背景
 
@@ -366,7 +366,7 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **代替方向（提示のみ・推奨はしない・ユーザー判断）**: (1) **race を断続的・環境依存事象として受け入れ、session 検証を synctest＋決定論推定（~13.4ms/frame）に限定**（live 2-peer 直接計測をあきらめる）。(2) **flycast fork の vendor 化＋8 引数 API 適合**（race 解消は未実証・適合作業大的）。(3) **upstream handshake retry/random 機構の追加調査**（先行事例・issue 検索の深掘り・見込み中）。(4) **rc=4 を retry 化**（前節候補 (3)・sync 未確立の本案には不十分可能性・症状緩和のみ）。
 - **next（ユーザー判断待ち・自己判断で実装しない）**: upgrade は race 非解消と判明し停止・報告済み。次の方向性（race 受容＋synctest/決定論限定・flycast fork vendor 化・handshake 追加調査・他）はユーザー判断を仰ぐ。実装・mainline 統合・delta gate 変更・GGPO 依存の入れ替え・rc=4 根本見直し・KI-42/battle 統合はいずれも不触。
 
-### ファイアウォール ブロック通知の恒久対処（port ルール追加）＋ heavy live 失敗診断の訂正（2026-12-10 13:4x-14:0x JST・ユーザー報告対応・調査→修正→検証済み）
+### ファイアウォール ブロック通知の恒久対処（port ルール追加・.104＋.114 両機）＋ heavy live 失敗診断の訂正（2026-12-10 13:4x-14:0x JST・ユーザー報告＋「114 側も必須」指示・調査→修正→検証済み）
 
 - **ユーザー報告（2026-12-10 13:47）**: ファイアウォールのブロック通知と承認画面がまた出た。毎回手動承認が必要 → 自動対処を希望。推測: GGPO ランナー（ps2EntryRunner.exe）の UDP ポート listen で着信ブロック通知・exe パスがビルドごとに変わってプログラムパス紐づけルールが新 exe に適用されない。
 - **調査結果（ファイアウォールイベントログ・ルール・プロファイル）**:
@@ -387,9 +387,18 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
   - 既存のプログラムパス Allow ルール（3 パス・ユーザー承認済み）はそのまま維持（無害・冗長だが削除しない）。
   - 実装: `docs/ai/tmp/fw_ggpo_add_port_rules.ps1`（使い捨て・gitignore 対象・rules 冪等追加＋検証出力）。実行結果: ルール追加＋登録検証済み（Protocol UDP・LocalPort 25500-25501・Program Any・Enabled True）。
 - **検証（bind test・`docs/ai/tmp/fw_ggpo_bind_test.ps1`・13:54:47 実行）**: ヘビー exe を session mode で起動（port 25500・unreachable peer 192.168.2.254:25501・gate 15s）。結果: `[ggpo] session started: players=2 input_size=4 port=25500 frame_delay=2 seat=1`（**bind 発生確認**）→ gate timeout → exit 1・elapsed 19s。**bind 中のファイアウォールルールイベント ゼロ**（2097/2099 ps2EntryRunner なし）→ **通知抑制 PASS**。修正前は同形式の bind のたびに自動 Block ルール＋ダイアログが生成された（09:58:26・12:43:33 の実績）。
-- **.114 側（参考・未変更）**: .114 は headless（通知なし）。#3/#5 で .114 の inbound UDP 25501 が動作実証済み（sync 完走）→ .114 のファイアウォール変更不要と判断（指示スコープも .104 のみ）。
+- **.114 側（ユーザー指示 2026-12-10「114 側も必須」→ 同恒久対処を適用）**:
+  - **.114 SSH = 管理者権限**（elevated=True・admin 共有 c$/d$/g$ マップ OK = リモート管理設定済み）→ ルール直接追加可能（.104 と同じく停止報告不要）。
+  - **.114 ファイアウォール状態**: 全プロファイル（Domain/Private/Public）Enabled・DefaultInboundAction NotConfigured。**アクティブネットワーク: イーサネット = Public、Tailscale = Private**（.104 は両 Private・**.114 イーサネットは Public → Profile Any の port ルールが必須**）。
+  - **.114 既存ルール（修正前）**: light exe（`ps2recomp_ggpo_ninja`）= Allow（Private）＋ **Block（Public）**。heavy exe（`ps2recomp_ggpo_release`）= **Block（Private, Public）**。Windows ファイアウォールは **Block ルールが Allow ルールに優先** → heavy exe の Block ルールは port Allow ルールをOverride → **修正有効化には削除必須**。
+  - **heavy Block ルール生成時刻**: 12:37:35（heavy live 試行 #1 `ggpo_live_heavy_114` = .114 のみ起動の bind 時自動生成）。light exe イベントは 05:00:05 と 10:17:02。
+  - **実施**: (1) port ルール追加（`GGPO Runner UDP 25500-25501 Inbound`・Allow・UDP・25500-25501・**Profile Any**・Program Any）— 登録検証済み。(2) **Block ルール 4 件削除**（light Public ×2・heavy Private+Public ×2・削除前 program=ps2EntryRunner 一致を確認）。削除後状態: light exe Allow（Private）×2 ＋ port ルールのみ残存 → **Block 優位なし**。
+  - **先回り（headless .114 の根本対策）**: port ルール（Allow・Any profile）が bind にマッチ → 通知無し → **自動 Block ルールが再生成されない**（headless で誰も承認できない問題の根本解消）。
+  - **bind test（.114）= 決着せず（テストハーネス限界・ファイアウォール問題でない）**: raw SSH（session 0・headless）起動の heavy exe は **raylib/GLFW グラフィックコンテキスト必須**で失敗（`GLFW: Failed to determine Monitor to center Window` → 2s exit・session started せず・bind 未発生）→「PASS」（ファイアウォールイベントゼロ）は **false positive**（bind 自体が起きなかったため）。exe は **.114 では relay 起動コンテキストなら動作実証済み**（試行 #2 の boot+sync）→ raw SSH 起動方式の限界でありファイアウォール問題でない。**.114 の検証は登録チェックに依拠**（ユーザー基準「ルールが正しく登録されていることを確認」充足）。end-to-end 確認は次 relay run に委ねる。
+  - **恒久メモ（.114）**: .114 の bind/機能テストは **relay 起動コンテキスト（グラフィック利用可）を使用**こと。raw SSH 起動は不可（GLFW monitor 失敗）。
+  - .114 スクリプト/ログ: `C:\Build\fw_ggpo_add_port_rules_114.ps1` / `fw_ggpo_remove_block_rules_114.ps1` / `fw_ggpo_bind_test_114.ps1` ＋ `scratch\fw_ggpo_bind_test_114_out/err.log`（使い捨て・記録ため保持）。
 - **制約遵守**: 決定論は不変（ファイアウォールルールは guest/runtime コードに非干渉・bind test の runner は決定論 scheduler env で起動）。delta gate OFF 維持。mainline 統合・battle 統合・KI-42 不着手。GGPO 依存の入れ替えなし。
-- **next（提案・ユーザー判断）**: **ヘビー cross-machine live 再実行（.104↔.114）** — ファイアウォール修正により sync block 要因が除去済み。再実行で (1) cross-machine sync 確立（race でなくファイアウォールだった confirmation）、(2) ヘビービルド下の .104 フレーム速度計測（rc=4 速度非対称・Strata 負荷疑いの再評価）、(3) 60fps 直接実測（3.1.4）が可能性として開く。実行はユーザー指示を待つ（本節はファイアウォール対応の範囲で完結・live 再計測は別の作業）。GGPO upgrade の方向性判断も本訂正を踏まえ再検討可能（cross-machine が race で block だった根拠は撤回・loopback race は残存）。
+- **next（提案・ユーザー判断）**: **ヘビー cross-machine live 再実行（.104↔.114）** — **両機（.104＋.114）のファイアウォール修正済み**により sync block 要因が除去済み（.104: port ルール＋Block 相当なし・.114: port ルール＋Block 4 件削除）。再実行で (1) cross-machine sync 確立（race でなくファイアウォールだった confirmation）、(2) ヘビービルド下の .104 フレーム速度計測（rc=4 速度非対称・Strata 負荷疑いの再評価）、(3) 60fps 直接実測（3.1.4）が可能性として開く。実行はユーザー指示を待つ（本節はファイアウォール対応の範囲で完結・live 再計測は別の作業）。GGPO upgrade の方向性判断も本訂正を踏まえ再検討可能（cross-machine が race で block だった根拠は撤回・loopback race は残存）。
 
 ## 完了時 Memory Bank 操作
 
