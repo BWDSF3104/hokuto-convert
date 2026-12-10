@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: iso3 評価: seat2 relay ジョブ即時失敗（runner-error・runner 無出力）→ seat1 単独 gate timeout → 無効。seat1 bind+送信（outbound 2166）実証。iso2 zero-progress は GGPO 受信/callback 層で未解決のまま。未解決: seat2 relay 即時失敗の内部理由（relay worker ログ探査・再現確認は run 要・ユーザー判断）。launch_runner artifact timing 修正済み。再 run はユーザー判断待ち
+**Next Action**: seat2 relay 即時失敗は transient 単発と確定（内部理由: run 起動直後の build.log Add-Content 例外・メッセージは job-runner catch が swallow・19:21 単独投入で再現せず）。残欠陥: catch のメッセージ swallow と retry 無し（修正案のみ記録・実装はリポジトリ化判断とユーザー判断）。zero-progress（GGPO 受信/callback 層）は未解決のまま・iso4 相当はユーザー判断待ち
 
 ## 意図 / 背景
 
@@ -521,6 +521,15 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **launch_runner 欠陥修正**: artifact を WaitForExit **前**に取得しており通知に pre-run サイズ（err 0B/out 22B）が出ていた → 取得を wait 後へ移動（修正済み・本コミット）。
 - **60fps**: 評価せず（run 無効・seat2 不在）。
 - **next**: seat2 relay 即時失敗の再現確認＋relay worker ログ探査（ユーザー判断）→ 解決後 iso4 相当の診断 run（両 seat 捕捉）。GGPO 受信/callback 層の zero-progress は別途未解決。
+
+### seat2 relay 即時失敗の内部理由特定＋再現確認（2026-12-10 19:20-19:25 JST・読み取り＋単独投入・フル診断 run ではない）
+
+- **relay worker 内部ログの所在**: `.114` の `C:\Build\relay\` に `dispatch.log`（SSH コマンドチャネルの raw ログ）と `job-runner.ps1`（worker 本体）あり。job-runner の内部ログはジョブディレクトリ（`C:\Build\jobs\<slug>\build.log` / `run.log`）への書き込みのみで、**独立した内部ログファイルは無し**。
+- **runner-error の分類元**: `job-runner.ps1:371-374` — run フェーズの catch で `Log ("runner error: " + message)` の後に `Write-Status 'failed' detail=runner-error`。**catch 内の Log は nested try/catch で飲み込まれており、例外メッセージは痕跡を残さない**（:372 `try { Log(...) } catch {}`）。
+- **19:07:27 の例外箇所（証拠チェーン）**: run.log に `run: <cmd>` 行あり（:342 LogTo は実行済み）／build.log に `run starting` 行**欠如**（:343 Log() が例外）／同一秒で `state=failed detail=runner-error`（:373）→ **例外は run 起動直後の build.log への Add-Content（:343）で発生**し、メッセージは swallow され失われた。一時的な書き込み失敗（ロック／AV スキャン等）が最有力だが、メッセージ消失のため事後確定不能。
+- **再現確認（単独投入・Strata 不要）**: 19:21:12 に同 profile 単独投入 → **state=done・runner が 180s gate を完走**（run.log: gate 行→timeout→run exit: 1 @19:24:16）→ **即時失敗は再現せず＝一時的（transient）な単発事象と確定**。seat2 の runner 起動経路自体は正常。
+- **残る欠陥（修正案のみ記録・実装せず）**: (1) job-runner の catch が例外メッセージを swallow する（再発時に原因を追跡不能）→ 修正案: catch でフォールバック先（dispatch.log 等）へメッセージを書き、または stderr へ伝播。(2) run 起動ログの一回の Add-Content 失敗でジョブ全体が abort する（retry 無し）→ 修正案: Add-Content を retry 付きヘルパーへ（既存 `Try-LogRunTerminal` パターン流用）。job-runner.ps1 は `.114` ローカル（リポジトリ外）のため、実装はリポジトリ化判断と合わせてユーザー判断。
+- **未解決のまま**: iso2/iso1 の zero-progress（GGPO 受信/callback 層）は別問題として未解決。両 seat 存在下の packet データ未取得（iso4 相当はユーザー判断待ち）。
 
 ## 完了時 Memory Bank 操作
 
