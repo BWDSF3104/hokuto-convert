@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（.114 Ethernet を Public→Private 再分類（ユーザー決定・前節 option 実施）— Ethernet（Index 4・Intel I219-V）が Private 化、Tailscale は変更なし（Private 維持）。ファイアウォールルール「GGPO Runner UDP 25500-25501 Inbound」（Profile=Private・RemoteAddress=192.168.2.0/24）が .114 のアクティブネットワークに明示的にマッチ（ルールマッチ True 確認・曖昧さ解消）。SSH＋SMB（relay）接続維持確認済み。.114 LAN 着信の end-to-end 確認は次 relay run 待ち（.114 は exe bind test 不可・GLFW 必須））
+**Status**: 進行中（.114 SMB/RDP LAN 到達制限完了 — RDP（3389）着信ルール 2 件無効化（ブロック）。SMB（445）組込み LocalSubnet ルール無効化＋カスタムルール「SMB-In from .104 only」（TCP 445・RemoteAddress=192.168.2.104・Profile Any）追加 → SMB 着信は .104 のみ。relay チャネル（.104 からの SMB）動作確認済み（\\192.168.2.114\Build＋X:\ 両 True）・SSH（22）・GGPO（25500-25501）非干渉確認）
 **Date**: 2026-12-09
-**Next Action**: .114 Ethernet Private 再分類＋記録済み・コミット push する。提案（ユーザー指示待ち）: ヘビー cross-machine live 再実行（.104↔.114）— 両機のファイアウォール修正＋ルール絞り込み＋.114 再分類済みで sync block 要因除去・.114 ルール明示マッチ（曖昧さ解消）、cross-machine sync 確立とヘビー下の .104 フレーム速度・60fps 直接実測可能性を確認。.114 の LAN 着信 end-to-end は次 relay run で確認。GGPO upgrade 方向性判断は訂正接受済で再検討可能。実装・mainline 統合・delta gate 変更・GGPO 依存の入れ替え・KI-42/battle 統合はいずれも不触。
+**Next Action**: .114 SMB/RDP 制限＋記録済み・コミット push する。次いでヘビー live テスト再実行（.104↔.114・前指示）— ファイアウォール/SMB/RDP すべて対処済み・relay チャネル確認済み。ヘビー exe 両機最新（58,518,528 B @12:13:22）・delta gate OFF・200f/delay=2/timeout 180s で起動し、sync 確立/200f 完走/rc=4 解消/60fps を確認して完全 200f データ（per-frame・fps・save/load・step・checksum）を記録。実装・mainline 統合・delta gate 変更・GGPO 依存の入れ替え・KI-42/battle 統合はいずれも不触。
 
 ## 意図 / 背景
 
@@ -429,6 +429,29 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **.114 LAN 着信**: 登録＋設定確認済み（ルール存在＋アクティブネットワークに明示マッチ）。ゲーム exe 起動テストは .114 で不可（GLFW グラフィック必須・前節参照）→ **実動作の end-to-end 確認は次 relay run** に委ねる。
 - **制約遵守**: 決定論不変（ネットワーク分類変更は guest/runtime コードに非干渉）。delta gate OFF 維持。mainline/battle/KI-42 不着手。GGPO 依存の入れ替えなし。
 - **next**: .114 Ethernet Private 再分類完了＋ルール明示マッチ＋接続維持。ヘビー cross-machine live 再実行の提案は不変（**両機のファイアウォール修正＋絞り込み＋.114 再分類済み** → sync block 要因除去・.114 ルール明示マッチで曖昧さ解消）。.114 の end-to-end 確認は次 relay run で実施。
+
+### SMB/RDP LAN 到達の制限（.114）（2026-12-10 14:3x-14:5x JST・ユーザー決定・調査→制限→検証完了・relay/SSH/GGPO 非干渉）
+
+- **ユーザー決定（2026-12-10）**: .114 の SMB（445）・RDP（3389）が LAN から到達可能な状態を是正。.114 Ethernet を Private 再分類した際、SMB・RDP は再分類前から LAN 到達可能だった（ルールが Public を含むため）。ユーザーは RDP を使わない（MEMORY.md 記録）。
+- **調査結果（.114・read-only `docs/ai/tmp/fw_ggpo_investigate_smb_rdp_114.ps1`）**:
+  - **SMB（445）= 使用中（relay が必須）**: アクティブ SMB セッション — `192.168.2.104`（.104 LAN・NumOpens 2 = relay 同期）＋ `100.114.162.73`（.104 Tailscale・NumOpens 0 アイドル）。共有: `Build`（C:\Build・relay チャネル）＋ admin 共有（C$ 等・.104 の X:/W:/Y: マップ）。アクティブルール: 「ファイルとプリンターの共有 (SMB 受信)」Profile=Private,Public・**RemoteAddress=LocalSubnet**・Allow（LAN 全体から到達可能）。
+  - **RDP（3389）= 未使用**: ルール「リモート デスクトップ - ユーザー モード (TCP/UDP 受信)」Enabled・Domain/Private/Public・Allow・RemoteAddress=Any。TermService=Running・fDenyTSConnections=0 だが quser は **console セッションのみ（fujim・12/02 から）** = RDP セッションゼロ → 未使用確認。
+  - **.104 identity**: ComputerName=DESKTOP-2FQON5Q・LAN IP=192.168.2.104（Ethernet /24）・Tailscale IP=100.114.162.73。
+- **制限実施（.114 ファイアウォール・`docs/ai/tmp/fw_ggpo_restrict_smb_rdp_114.ps1` 純 ASCII・scp＋SSH elevated 実行）**:
+  - **RDP**: 「リモート デスクトップ - ユーザー モード (TCP/UDP 受信)」2 ルールを **無効化** → RDP 着信に Allow ルール無し → 既定 Block → **ブロック**。
+  - **SMB**: 組込み「ファイルとプリンターの共有 (SMB 受信)」（Private,Public・LocalSubnet）を **無効化** ＋ **カスタムルール追加**「SMB-In from .104 only (HokutoConvert relay)」（TCP 445・Inbound・Allow・**RemoteAddress=192.168.2.104**・Profile Any・Enabled）→ SMB 着信は **.104（192.168.2.104）のみ**。
+  - **Profile=Any の選択理由**: ソース制限（.104 のみ）がセキュリティ手段。.114 プロファイルは変化歴あり（Public→Private）のため Any でプロファイル変動時の relay 中断を防止。Private 絞りは 1 行変更で可。
+  - **SSH（22）・GGPO（25500-25501）は不変**（変更なし）。
+- **検証**:
+  - **SMB from .104（relay チャネル）継続動作**: `\\192.168.2.114\Build`=True・`X:\Build\HokutoConvert`=True（.104 からの SMB はカスタムルールで許可）→ **relay 非干渉**。
+  - **SSH（22）**: リスナー intact（2 listener）・スクリプトが SSH 経由で正常実行 → **SSH 非干渉**。
+  - **GGPO（25500-25501）**: ルール不変（Enabled・Profile=Private・UDP 25500-25501・RemoteAddress=192.168.2.0/24）→ **GGPO 非干渉**。
+  - **RDP ブロック**: ルール無効化（設定レベル確認・live RDP テストは不実施）。
+  - **SMB 非 .104 ブロック**: 組込み無効化＋カスタム .104 のみ（設定レベル確認）。Tailscale SMB セッション（100.114.162.73=.104 Tailscale IP・NumOpens 0 アイドル）は今後ブロック — relay は LAN 使用のため無影響。Tailscale 経由 .114 SMB が必要になれば Tailscale 範囲追加を判断。
+  - **注記（表示の食い違い・無影響）**: 組込み SMB ルールの RemoteAddress は調査時 LocalSubnet 表示 → 無効化後クエリで「192.168.2.104 100.114.162.73」表示。だがルールは **無効（Enabled=False）** のため表示は無関係。アクティブな SMB 着信 Allow はカスタム .104 ルールのみ。
+  - **注記（未確認・無影響）**: 両 SMB セッションの ClientComputerName は DESKTOP-4KSUC1J（\fujim）だが .104 は DESKTOP-2FQON5Q。クライアント IP は .104 のもの（192.168.2.104 LAN / 100.114.162.73 Tailscale）。制限は **IP ベース（192.168.2.104）** のため relay は無影響（computers name 表示は IP ルールに非関与）。DESKTOP-4KSUC1J 表示の由来は未特定（.104 の SMB クライアント ID/NetBIOS 登録の可能性・推測）→ **本制限には無影響**として未確認記録。
+- **制約遵守**: 決定論不変（ファイアウォールルールはコード非干渉）。delta gate OFF 維持。mainline/battle/KI-42/GGPO upgrade/server-client 不着手。
+- **next**: SMB/RDP 制限完了＋検証完了（relay/SSH/GGPO 非干渉）。**次いでヘビー live テスト再実行が可能**（前指示・ファイアウォール/SMB/RDP すべて対処済み・relay チャネル確認済み）。
 
 ## 完了時 Memory Bank 操作
 
