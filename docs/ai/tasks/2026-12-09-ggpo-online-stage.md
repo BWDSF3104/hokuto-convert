@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（live run 2 評価済み: logging OFF で sync クラッシュ回避（相関 2/2 vs 0/5）・seat 1 は 200f 完走したが solo 尻（1004 disconnect exclusion）・seat 2 は peer-wait ハング再現実（2 回目）→ 停止済み・相互 peer-wait デッドロックの設計ギャップ判明。60fps 判定は保留 — 有効な 2-peer 実測には速度対称化が前提）
+**Status**: 進行中（Strata 隔離 run 再投入: heavy ggpo_strata_iso_1・pid 15560・今回 -ConfigName 'strata-qwen4-35b-a3b-ud-iq4_xs-ja-head.json' 明示で worker のプロセススキャン迂回（初投入は 17:01:39 JST no_strata_config で自動中止・Strata 非停止・run 未実施だった）。seat 1 = 正規ツール tools/ggpo/ggpo_live_seat1_launcher.ps1（tmp から昇格・commit 7caf8e8・LogPrefix ggpo_strata_1・heavy exe・200f・delay 2・Bit 1/Period 15・connect 180000ms・logging OFF・delta OFF）・seat 2 = relay ggpo_strata_seat2（profile ggpo-live-seat2-heavy・Detached）。DryRun decision=ready・precheck（両機 runner/ポート空・exe 58,519,552B 両機同一）PASS）
 **Date**: 2026-12-09
-**Next Action**: run 2 結果＋次方向の選択肢（Strata 隔離 run [推奨候補]・peer-wait ハング修正は cdb インストール要・'peer caught up' メッセージ改善）をユーザー判断として提示する。自己判断で実装しない。mainline/battle/KI-42/GGPO 依存の入れ替え・vendor snapshot 反映は不触。
+**Next Action**: ggpo_strata_iso_1 の終端を確認（scratch/ggpo_strata_iso_1.status/.meta・log 末尾・ggpo_strata_1_seat1_err.log・ミラー ggpo_strata_seat2_run.status）＋ Strata 復帰（task Strata-Qwen4-JA-Head-Start・port 8086・max_model_len 458752）を検証。同期確立・2-peer 200f 完走・rc=4/peer caught up・timing を評価して 60fps 判定の妥当性を記録・commit。seat 2 ハング時は .114 側（jobs/ggpo_strata_seat2・ggpo_live_seat2_err.log）を確認。保険 wakeup 約 35 分後。worker 内 config スキャン失敗（対話スキャンは成功）の根本原因は未特定のまま — 再発時は -ConfigName 明示が恒久回避策。
 
 ## 意図 / 背景
 
