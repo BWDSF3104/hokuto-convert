@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（iso7 完走 — 初の valid 2-peer LAN 200f 達成。rc=4 根本原因＝prediction barrier（gate 解放非対称 ~13.7s: seat2 21:23:10.85 vs seat1 21:23:24.5-24.8・sync.cpp:60-64・MAX_PREDICTION_FRAMES=8）。「peer caught up」＝真の catch-up 確定（切断除外ではなく seat1 の実 Input パケット 21:23:24.804+ 到着・1006 は通知のみで disconnected フラグ非設定）。60fps＝フレーム平均は両 seat 達成（seat1 13173us/seat2 9426us＜16667us budget・fps_equiv 75.9/106.1）がセッション単位は未達（seat2 13.9s ストール・wall 12.1fps）。seat2 job exit=1＝wrapper ExitCode null 経路（ggpo_session_live_seat.ps1:85）・exe 終了状態は artifact から確定不能）
+**Status**: 進行中（ユーザー決定 3 件反映済み: 60fps＝二層判定確定（フレーム平均達成/セッション単位未達・definitive はストール解消後再計測に延期）・再現性確認 run 指示・delta gate OFF 維持＋方向性記録（live delta 検証→整合性確認で gate ON・条件 3 のみ・boot-window 考慮）。iso8 再現性確認投入済み（22:08:34・pid 11124・idle 待ち）— 条件＝iso7 verbatim・捕捉: pktmon 両機＋netstat サンプラ両機 200x5s 稼働中）
 **Date**: 2026-12-09
-**Next Action**: 報告して停止 — ユーザー判断待ち: (1) 60fps 判定基準（フレーム平均を definitive と接受するか・ストールを launch 非対称の measurement artifact とみなすか）(2) gate 解放非対称対策候補: (a) 両 seat ほぼ同時起動（peerwait_2/loopback は成功案例・early-binder でのみ 13.7s 遅延観測）(b) ストール承受 (c) GGPO sync 内部の深掘り（内部ログ/ソースビルド要・現行制約で範囲外）(3) delta gate は OFF 維持（切替はユーザー判断）。深層原因（なぜ seat1 の sync が 13.7s 遅れたか）は GGPO 内部・自律範囲外のため候補記録のみで停止済み
+**Next Action**: 通知で iso8 結果回収 → 再現性判定（seat1 gate 解放 ~13.7s 遅れの再発＝系統的/非再現＝intermittent）＋完走時 60fps 二層判定 → 記録＋commit＋push＋報告して停止。保険 wakeup 22:50 JST（結果処理後 cancel）。delta gate 方向性（live delta 検証）は iso8 後・実行条件判断待ち。
 
 ## 意図 / 背景
 
@@ -689,6 +689,25 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **mainline 修正示唆**: 無し（runner の挙動は正しい: §7.4＋peer-wait hold ループは設計どおり機能。rc=4 時に推測入力で状態を進めない原則も維持）。
 - **エビデンス**: `scratch/ggpo_strata_iso_7.log`（wrapper・peer-sync 行）／`scratch/ggpo_strata_7_seat1_{out,err}.log`／`scratch/relay_artifacts/ggpo_iso7_seat2/run.log`（フィルタ版 stderr）／**.114 `C:\Build\HokutoConvert\scratch\ggpo_live_seat2_err.log`（完全 stderr・"peer caught up" 5 行含む・一次資料）**／`scratch/evidence/pktmon_iso7_{104,seat2}.{etl,txt}`／`scratch/evidence/socket_iso7_{104,114}.log`／解析脚本 `docs/ai/tmp/pktmon_iso7_{timeline,detail}.ps1`（gitignore・throwaway）。
 - **記録**: 本節＋tsv。commit・push 後報告して停止。次の run／対策はユーザー判断待ち（sync gate 非対称は GGPO 内部・範囲外）。
+
+### ユーザー決定（2026-12-10 22:04 JST）＋ iso8 再現性確認 run 投入（22:08:34・idle 待ち）
+
+- **決定 1 — 60fps 判定＝二層判定（確定）**: フレーム平均＝達成（seat1 13.2ms/フレーム、seat2 9.4ms/フレーム、いずれも 60fps 予算 16.7ms 内）、セッション単位＝未達（13.9 秒ストール、wall 12.1fps）。definitive 確認はストール解消後の再計測に延期。
+- **決定 2 — gate 解放非対称の再現性確認**: 同条件（200f・frame delay 2・logging OFF・delta gate OFF・timeout 180s）で再 run し、seat1 の gate 解放 ~13.7s 遅れが系統的か intermittent かを切り分け。再現 → 系統的・深掘りの価値あり／非再現 → intermittent・後回し。Strata 停止・復旧は正規スクリプトのみ。三層ツール使用。両 seat の pktmon 捕捉＋netstat サンプラ併用。完走時は timing から 60fps を評価。記録・commit・push・報告して停止。
+- **決定 3 — delta gate は OFF 維持**（本 run は切替を強いるデータを生まなかった）。ただし最終的には delta save ON を目指す。方向性: live セッションでの delta 検証（フルセーブと並行して delta を計算し live==recon を確認する）を進め、セッション整合性が確認できたら gate ON に進む。
+- **delta gate ON の条件（ユーザー定義・次の3つのみ。60fps は条件ではない — 速度と gate を混同しない）**:
+  1. DELTA 完全性 — run #3 で検証済み（complete=1・live==recon・乖離ページ 0）。
+  2. D1/D2/D4 決定論 — run #3 で検証済み（drift 0・D2 DETERMINISTIC）。
+  3. セッション整合性（状態破壊なしの live セッション）— **残っているのはこれのみ**。live セッションで delta 追跡が完全であることの確認（例: フルセーブと並行して delta を計算し live==recon を確認）が要る。run #1 の boot-window 問題（frame 30 付近で 1712 ページ missed）を考慮すること。
+  - 方向性の順序注記: live delta 検証は動作中の live セッション（sync 確立・ストールなし）を前提 → iso8 結果（セッション挙動）の後に位置づける。実行条件（logging／delta 計算 ON）は run 条件変更 → 別途判断が必要。本タスクでは未開始。
+- **運用ルール（ユーザー指示）**: 作業中の割り込みはしない。例外は2つだけ — 直前のメッセージの修正、または今やってる作業に対する緊急の訂正。配信前のメッセージに問題があったら訂正メッセージではなく pending から削除する。
+- **iso8 投入（22:08:34・pid 11124・worker=Kilo-Background-Build-Heavy-Worker・idle 待ち）**:
+  - **条件＝iso7 verbatim**: 200f・delay 2・logging OFF・delta gate OFF・ConnectTimeoutMs 180000・同一 exe（scratch/build/PS2Recomp_ggpo_release）・seat1=.104（prefix `ggpo_strata_8_seat1`・同一 12 環境変数）＋seat2=.114 relay（slug `ggpo_iso8_seat2`・profile `ggpo-live-seat2-heavy`・遅延なし）・peer-sync wrapper（bind 検知→seat2 投入・BindPollIntervalSec 2・BindTimeoutSec 900・SeatScript=launch_runner）。
+  - **投入経路**: `docs/ai/tmp/iso8_heavy_run.ps1`（入れ子 JSON を ConvertTo-Json で構築し手動エスケープ誤りを回避・throwaway）→ `heavy_build_run.ps1 -SkipBuild -ConfigName strata-qwen4-35b-a3b-ud-iq4_xs-ja-head.json`。DryRun で composed が iso7 と同一形状を検証済み（decision=ready・parse_check=ok・Strata config・start task 検証済み）。
+  - **捕捉（投入前に開始済み・両機ともイベント喪失 0）**: pktmon（filter UDP 25500/25501・全コンポーネント・`scratch/evidence/pktmon_iso8_104.etl`／.114 `C:\Build\pktmon_iso8.etl`）＋ netstat サンプラ両機 200×5s（`scratch/evidence/socket_iso8_104.log`／.114 `C:\Build\diag\socket_iso8_114.log`・.114 task `KiloSocketSamplerDiag8` SYSTEM・SAMPLER-START 22:08:00 確認済み）。
+  - **評価目標（再現性判定基準）**: (1) seat1 の gate 解放遅れが再発するか（~13.7s クラス）→ 再現＝系統的／非再現＝intermittent。観察点: seat1 session 開始→gate 解放間隔、seat2 の 1003 到着時刻、pktmon の seat1 Input バースト開始時刻、netstat 両機 socket 窓。(2) 完走時: timing → 60fps 二層判定データ。(3) rc=4／barrier の再発。(4) boot 時間（iso7: 2s vs iso4-6: 186-433s — 変動の再観測）。
+  - **期待タイムライン**: idle 検知 ~30-60s → Strata 停止 → seat1 boot（2-433s 変動）→ bind 検知 → seat2 投入 → sync → 200f → Strata 復旧（~35s）→ 通知。通知優先・保険 wakeup 22:50 JST（結果処理後に cancel）。idle_wait は最大 3600s — セッションが quiet にならない場合の保険も兼ねる。
+- **記録**: 本節＋tsv。commit・push。結果は回収後次節へ追記。
 
 ## 完了時 Memory Bank 操作
 
