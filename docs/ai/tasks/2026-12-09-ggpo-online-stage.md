@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中
+**Status**: 進行中（iso7 完走 — 初の valid 2-peer LAN 200f 達成。rc=4 根本原因＝prediction barrier（gate 解放非対称 ~13.7s: seat2 21:23:10.85 vs seat1 21:23:24.5-24.8・sync.cpp:60-64・MAX_PREDICTION_FRAMES=8）。「peer caught up」＝真の catch-up 確定（切断除外ではなく seat1 の実 Input パケット 21:23:24.804+ 到着・1006 は通知のみで disconnected フラグ非設定）。60fps＝フレーム平均は両 seat 達成（seat1 13173us/seat2 9426us＜16667us budget・fps_equiv 75.9/106.1）がセッション単位は未達（seat2 13.9s ストール・wall 12.1fps）。seat2 job exit=1＝wrapper ExitCode null 経路（ggpo_session_live_seat.ps1:85）・exe 終了状態は artifact から確定不能）
 **Date**: 2026-12-09
-**Next Action**: iso7 投入済み（2026-12-10 21:20:58・pid 20992・idle 待ち）— 修正 (c) bind 検知オーケストレーション: 新正典ツール tools/run/launch_runner_peer_sync.ps1（seat1 :25500 bind 検知 → seat2 投入 → gate 窓整合・条件保持 180s 両側・セルフテスト 3 経路合格）。iso6: (b) 固定遅延は boot 変動（186/188/433s）で失敗・窓非重複再現（run 無効）。iso7 期待: bind ~T+186..440s → seat2 ~bind+5..10s → 重複 ~170s → sync 期待 → frame loop 200f → 完走なら 60fps 判定。捕捉: pktmon 両機＋netstat サンプラー両機 200×5s。完了後（通知優先・保険 wakeup 21:45 JST）: progress/frame loop/timing/窓重複評価 → 記録＋commit＋push＋報告。
+**Next Action**: 報告して停止 — ユーザー判断待ち: (1) 60fps 判定基準（フレーム平均を definitive と接受するか・ストールを launch 非対称の measurement artifact とみなすか）(2) gate 解放非対称対策候補: (a) 両 seat ほぼ同時起動（peerwait_2/loopback は成功案例・early-binder でのみ 13.7s 遅延観測）(b) ストール承受 (c) GGPO sync 内部の深掘り（内部ログ/ソースビルド要・現行制約で範囲外）(3) delta gate は OFF 維持（切替はユーザー判断）。深層原因（なぜ seat1 の sync が 13.7s 遅れたか）は GGPO 内部・自律範囲外のため候補記録のみで停止済み
 
 ## 意図 / 背景
 
@@ -639,6 +639,55 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **評価基準**: (1) progress イベント（sync 確立→RUNNING→frame loop）(2) frames=200・total_s（完走なら **60fps 判定**: fps_equiv=200/total_s・Strata 停止下の 2-peer 実測）(3) netstat 両機 socket 生存窓の重複 (4) pktmon 双方向 Tx 窓の重複＋handshake 後 traffic。
 - **aligned profile（ggpo-live-seat2-heavy-aligned）**: (b) 失敗のため **不採用** — 加算エントリは保管（非採用の記録）。iso7 は元の `ggpo-live-seat2-heavy` を使用。
 - **記録**: 本節＋iso6 結果節＋tsv＋ツール。commit・push。結果は回収後次節へ追記（通知優先・保険 wakeup 21:45 JST）。
+
+### iso7 結果: 完走 — 初の valid 2-peer LAN 200f。rc=4 根本原因＝prediction barrier（gate 解放非対称 ~13.7s）。「peer caught up」は真の catch-up（2026-12-10 21:23-21:27 JST run・21:32-22:05 解析）
+
+- **タイムライン（JST）**: 21:20:58 投入 → 21:22:51 idle 検知 → 21:23:02 Strata 停止 → 21:23:05 seat1 起動（pid 10552・prefix `ggpo_strata_7_seat1`）→ 21:23:07 :25500 bind 検知（peer-sync wrapper）→ 21:23:08 seat2 投入 exit 0 → 21:23:10 seat2 job run（`ggpo_iso7_seat2`・profile `ggpo-live-seat2-heavy`）→ 21:23:27-28 seat1 終了（exit 0）→ 21:23:27 seat2 job 終了（exit 1・後述）→ 21:24:12 build_exit=0 → 21:24:46 Strata 復旧（458752 検証済み）・cycle_end exit=0。
+- **結果: 完走** — 両 seat とも 200f。sync 確立（両 seat で 1000 CONNECTED_TO_PEER → 1001×4 progress → 1002 SYNCHRONIZED_WITH_PEER → 1003 RUNNING → gate 解放 → driver loop）。**初の valid 2-peer LAN 200f データ取得**。iso1-6 の zero-progress はすべて boot stagger／窓非重複で説明済み（iso5/6 節）であり、窓重複が成立すれば sync は成立することが実測で確認できた。
+- **パケットレベルタイムライン（pktmon 両機・unique 521 パケット各・両ビュー一致・喪失 0）**:
+  - 21:23:07.178 seat1 SyncRequest（12B）初送信 — **seat2 存在より 3.7 秒早い** → seat2 起動まで再送（SYNC_FIRST_RETRY 500ms／SYNC_RETRY 2000ms・udp_proto.cpp:14-15）。
+  - 21:23:10.83 seat2 起動・SyncRequest → 5 往復（NUM_SYNC_PACKETS=5・udp_proto.cpp:13）が ~10ms で完走（10.837-10.847・Rx12/Tx9 ペア 5 件）→ **seat2 gate 解放 ~21:23:10.85** → seat2 frame loop 開始（frame 0-7 を ~21:23:10.86-11.0 に送信）。
+  - 21:23:10.86-24.7: seat2 は Input 再送（53B・~240ms・RUNNING_RETRY_INTERVAL=200・udp_proto.cpp:16,203-207）＋ QualityReport（10B・1s・:18,209-215）を送り続ける一方、**seat1 は sparse な SyncRequest 再送のみ**（21:23:11.3/12.75/15.31/18.96）— seat1 自身の 5 往復が未完了で gate 維持中。
+  - 21:23:24.5-24.8: **seat1 gate 解放** → frame loop → Input バースト（21:23:24.804 以降・2.6s で 204 パケット ≈ 200f×13.2ms）→ 21:23:27.424 最終 Tx → seat1 完了（total_s=2.63473・24.8+2.63=27.43 ✓）。
+  - seat2 loop 窓 [~10.85, ~27.4] = 16.55s ＝ total_s=16.5656 と一致 ✓。
+- **rc=4 根本原因（確定・ソース grounding）**:
+  - rc=4 = `GGPO_ERRORCODE_PREDICTION_THRESHOLD`（ggponet.h:99）。`Peer2PeerBackend::AddLocalInput` → `Sync::AddLocalInput` 拒否時（p2p.cpp:287-288）。
+  - 拒否条件（sync.cpp:58-64）: `_framecount >= 8 && _framecount - _last_confirmed_frame >= 8`（MAX_PREDICTION_FRAMES=8・sync.h:18）＝「prediction barrier」— ローカルシミュレーションが peer 確認フレームより 8+ フレーム先行すると入力を拒否。`_last_confirmed_frame` は受信 Input パケットの peer_connect_status 由来（OnInput・udp_proto.cpp:534-539 → DoPoll→Poll2Players→SetLastConfirmedFrame・p2p.cpp:119-145）でのみ進行。
+  - **seat2 は frame 8 で barrier 到達**: seat2 のシミュレーションが 8 フレーム進行する間、peer 確認フレームは ≤0 のまま — **seat1 が frame loop に入っていなかった**（seat1 の Input パケットは 21:23:24.804 まで存在しない）ため。**gate 解放非対称: seat2 ~21:23:10.85 vs seat1 ~21:23:24.5-24.8（~13.7 秒）**が直接原因。
+  - seat2 の hold ループ（peer-wait 修正・main.cpp:540-575）は設計どおり機能: 290 attempt／13.945s 待機 → seat1 の Input 到着で barrier 解消 → 再開 → 完走。推測入力で状態を進めない §7.4 原則も維持。
+  - **rc=4 数値整合**: 303 = 290（frame 8 hold）＋5（frame 10）＋4（frame 12）＋2（frame 76）＋2（frame 143）— 5 回の recovery 行の attempt 数と完全一致。
+  - seat1: rc=4 ゼロ・rollback ゼロ（load n=0・step n=200）。seat2: load n=6・step n=220（200＋再計算 20 ≒ 6 rollback×3.3f）。
+- **「peer caught up」評価: 真の catch-up（切断除外ではない）**:
+  - 回復 ~21:23:25.0-25.1（`peer caught up at frame 8 after 13945ms (290 attempts)`）は seat1 の Input バースト（21:23:24.804+）と正確に整合。バリア解消経路は上記の真の confirmed frame 進行（seat1 の実パケット受信）。
+  - **切断除外は発生していない**: seat2 に 1004 DISCONNECTED_FROM_PEER ゼロ。NetworkInterrupted（1006）はイベント通知のみ（p2p.cpp:438-443）で disconnected フラグも DisconnectPlayerQueue も呼ばない。除外経路（Poll2Players/PollNPlayers の disconnected による min 除外）には 5000ms タイムアウト（udp_proto.cpp:236-242・DEFAULT_DISCONNECT_TIMEOUT=5000・p2p.cpp:11）または remote disconnect 要求が必要 — いずれも発火せず。
+  - hold 中の 1006×5／1007×5 フラップ = seat1 の sparse な SyncRequest 再送（2.5-3.6s 間隔）に対する 750ms 無受信通知（DEFAULT_DISCONNECT_NOTIFY_START=750・p2p.cpp:12・udp_proto.cpp:227-234）と到着時 RESUMED（:342-347）。pktmon の gap>1s 5 件（11.36→12.75→15.31→18.96→21.46→24.80）が 5×1006／5×1007 と完全対応。
+  - mikro-hold 4 件（frame 10/12/76/143・99-247ms・2-5 attempt）も並行実行中の一時的 barrier blip（seat2 のシミュレーションが seat1 の確認フレームより一時的に 8+ フレーム先行）で、seat1 パケット到着で数 attempt 内に解消 — 真の catch-up。
+- **timing（60fps 判定データ・budget 16667us/frame）**:
+  - seat1: frames=200 total_s=2.63473（wall 75.9fps）us min/avg/max=5067/**13173**/304740 p95/p99=**19226**/194727 fps_equiv=**75.913**。save n=201 avg 6272／saveState n=201 avg 4403／checksum n=201 avg 1868／load n=0／step n=200 min/avg/max=165/6657/284797。**exit 0**。
+  - seat2: frames=200 total_s=16.5656（wall 12.1fps — 13.945s frame 8 hold＋0.719s micro-hold 含む）us min/avg/max=347/**9426**/56220 p95/p99=**13791**/38874 fps_equiv=**106.086**。save n=221 avg 6038／saveState n=221 avg 4228／checksum n=221 avg 1810／load n=6 avg 3539／step n=220 min/avg/max=143/3050/21189。
+  - 60fps budget 対比: **フレーム平均は両 seat とも達成**（seat1 13173us／seat2 9426us ＜ 16667us）。テール: seat1 p95=19226us 超過・p99/max は boot スパイク artifact 可能性大（step max 284797us＝初回 frame の IRX load／guest boot）／seat2 p99=38874・max=56220 超過。
+  - 注意: headless step-driven 計測（§13.1 — GS/audio presentation 層を含まない）。seat2 の rollback 6 回 vs seat1 の 0 回 — **seat 間最終状態一致は本 run で未検証**（logging OFF／delta gate OFF・seat 間ハッシュ比較なし）。
+- **60fps 判定**:
+  - **フレーム単位（simulation cost）: 平均基準で達成** — 両 seat とも budget 内（fps_equiv 75.9／106.1）。
+  - **セッション単位: 達成ではない** — seat2 が frame 8 で 13.9s ストール（wall 12.1fps）＋テールスパイク。「live-online definitive 60fps confirmation」の目的は本 run では未達 — ストールが支配的。
+  - **判定基準（フレーム平均を definitive と接受するか・ストールを how 扱うか）＝ユーザー判断**。
+- **seat2 job exit=1（記録・rc=4 原因影響なし）**:
+  - wrapper（`ggpo_session_live_seat.ps1`:76,85）が `LIVE-SEAT RESULT: seat=2 exit=`（**ExitCode 空/null**）を出力 → `if ($p.ExitCode -ne 0)` が true 評価 → wrapper exit 1 → job exit=1／runExit=1（`.status` 確認）。
+  - seat2 exe は session path の timing summary 全行を出力済み（loop 終端＋printTimingSummary 到達と整合）。exe の実際の終了状態（0／異常／読取不能）は既存 artifact では確定不能。carry-over の sync-completion crash（0xC0000409）が post-loop shutdown 死の候補だが未検証（cdb/pdb 制約あり）。seat1 は同一 post-loop 経路で exit 0。
+  - 副次観察: wrapper の `Show-LogLines` フィルタ（:80）に "peer caught up" パターンが無く、run.log から欠落していた（完全 stderr は .114 `C:\Build\HokutoConvert\scratch\ggpo_live_seat2_err.log` に残存・本解析の一次資料）。ツール改善候補は記録のみ。
+- **未解決: なぜ seat1 の gate 解放が ~13.7s 遅れたか（GGPO 内部・自律範囲外）**:
+  - seat1 の endpoint は自身の最新 random と一致する SyncReply 5 往復を要る（udp_proto.cpp:481-514）。古い再送への reply は random 不一致で拒否（"Keep looking..."・:488-492）。seat2 は sync 完走（~21:23:10.85）後自身の SyncRequest を送らない → seat1 の往復は seat1 の再送への seat2 応答（OnSyncRequest・:467-478）に依存。
+  - 観察: seat1 は seat2 の SyncReply（len=9）を 21:23:11.36/11.41/12.75/15.34/18.97/21.51 に受信しているが、即時 count しない（直後の Tx 12 後続なし）。再送間隔は設定値（500/2000ms）に対し 2.5-3.6s。
+  - 異常観察: 21:23:21.462 に seat1 が QualityReport（len=10・Running 状態マーカー）＋2×len=9 を送信するが、backend gate の解放は ~3.3s 後（~24.5-24.8・loop バースト 24.804）。中間に keepalive/quality ストリームなし → endpoint が持続 Running ではなかった。GGPO 内部ログなしでは説明不能。
+  - 候補（記録のみ）: (a) SyncReply random 一致の churn（stale reply 拒否）。(b) イベント処理／CheckInitialSync のタイミング（Synchronzied→1002→CheckInitialSync→1003・p2p.cpp:430-436/602-627）。(c) seat1 の 3.7s 先行起動シナリオとの相互作用（peerwait_2／loopback＝ほぼ同時起動ではストール未観測・iso7 のみearly-binder で遅延）。
+  - 解明には GGPO 内部ログ／ソースビルドが必要 — タスク制約（GGPO ソース／debug ログ入手禁止）により範囲外。**候補を記録して停止・ユーザー判断待ち**。
+- **対策候補（記録のみ・実装せず・ユーザー判断待ち）**:
+  - (a) **両 seat ほぼ同時起動**: peer-sync orchestrator は bind 検知後に seat2 投入（構造的に ~3s の early-binder＋relay 遅延を生む）。代替: seat2 を先に投入または両者固定短遅延で同時気味に。根拠: sync 成功案例（peerwait_2・loopback・iso7 回復後並行窓）はすべて gate 重複／同時起動、13.7s 遅延は early-binder  scenario でのみ観測。run 条件／harness 変更 → ユーザー判断。
+  - (b) **ストールを measurement artifact として承受**: hold ループが吸収し 200f 完走。並行実行窓（24.8-27.4）の fps_equiv 75.9／106.1 を definitive 60fps データとみなすか。判定基準はユーザー判断。
+  - (c) GGPO sync 内部の深掘り（内部ログ／ソースビルド）— 制約上範囲外。ユーザー判断。
+- **mainline 修正示唆**: 無し（runner の挙動は正しい: §7.4＋peer-wait hold ループは設計どおり機能。rc=4 時に推測入力で状態を進めない原則も維持）。
+- **エビデンス**: `scratch/ggpo_strata_iso_7.log`（wrapper・peer-sync 行）／`scratch/ggpo_strata_7_seat1_{out,err}.log`／`scratch/relay_artifacts/ggpo_iso7_seat2/run.log`（フィルタ版 stderr）／**.114 `C:\Build\HokutoConvert\scratch\ggpo_live_seat2_err.log`（完全 stderr・"peer caught up" 5 行含む・一次資料）**／`scratch/evidence/pktmon_iso7_{104,seat2}.{etl,txt}`／`scratch/evidence/socket_iso7_{104,114}.log`／解析脚本 `docs/ai/tmp/pktmon_iso7_{timeline,detail}.ps1`（gitignore・throwaway）。
+- **記録**: 本節＋tsv。commit・push 後報告して停止。次の run／対策はユーザー判断待ち（sync gate 非対称は GGPO 内部・範囲外）。
 
 ## 完了時 Memory Bank 操作
 
