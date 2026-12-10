@@ -1,51 +1,92 @@
-# ps2_build.ps1 — Canonical generic build tool for the project's PS2Recomp runner.
-#
-# Wraps the CMake/Ninja MSVC toolchain so any build target and build
-# configuration can be passed as parameters. Use it as the build phase of the
-# unified heavy-run script (Common_Operations\scripts\heavy_build_run.ps1),
-# or standalone.
-#
-# Modes:
-#   build      cmake --build <BuildDir> --target <Target> --parallel <N>
-#              (MSVC environment via vcvars64.bat — the pattern proven by the
-#              r004 ninja wrapper used in the jump-in cycle).
-#   configure  cmake -S <SourceDir> -B <BuildDir> -G Ninja with caller-supplied
-#              -D definitions (MSVC environment via Launch-VsDevShell.ps1 — the
-#              pattern proven by the heavy GGPO release configure).
-#
-# Parameters:
-#   -BuildDir   Build tree (absolute, or project-root-relative). Required.
-#   -SourceDir  CMake source tree for configure (absolute or root-relative).
-#               Default: scratch/vendor_unified/PS2Recomp.
-#   -Target     Build target (default ps2EntryRunner).
-#   -Parallel   Parallel job count (default 8).
-#   -DefinesJson  JSON object of cmake -D<key>=<value> definitions (configure
-#               only). The ONLY definitions form: hashtable literals cannot
-#               cross the native command-line boundary (one obvious way).
-#
-# Result reporting (unified contract: Common_Operations
-# docs/ai/decisions/2026-12-10-job-result-wording-contract.md):
-#   - Success is the propagated cmake exit code (0 = success), never a
-#     pre-specified marker. One machine-readable summary line per run:
-#     ps2-build: operation=<build|configure> result=<success|failure> exit=<N>
-#     [artifact=... | fail_at=...]
-#   - Artifacts are checked generically (newest exe/dll/lib under BuildDir);
-#     callers never pre-specify artifact paths.
-# Exit code: propagates the cmake exit code. Fail-fast on missing toolchain or
-# trees. Use-case-specific flags (e.g. Release+LTO /fp:fast settings) belong in
-# -DefinesJson at the call site, not in this tool.
-# English comments per the global rule; Windows PowerShell 5.1 compatible.
+<#
+.SYNOPSIS
+    Canonical generic build tool for the project's PS2Recomp runner (CMake/Ninja MSVC).
+.DESCRIPTION
+    Wraps the CMake/Ninja MSVC toolchain so any build target and configuration
+    can be passed as parameters. Use it as the build phase of the unified
+    heavy-run script (Common_Operations\scripts\heavy_build_run.ps1), or
+    standalone.
+
+    Modes:
+      build      cmake --build <BuildDir> --target <Target> --parallel <N>
+                 (MSVC environment via vcvars64.bat).
+      configure  cmake -S <SourceDir> -B <BuildDir> -G Ninja with -D
+                 definitions from -DefinesJson (MSVC via Launch-VsDevShell).
+
+    Result reporting (unified contract: Common_Operations
+    docs/ai/decisions/2026-12-10-job-result-wording-contract.md):
+      - Success is the propagated cmake exit code (0 = success), never a
+        pre-specified marker. One machine-readable summary line per run:
+        ps2-build: operation=<build|configure> result=<success|failure> exit=<N>
+        [artifact=... | fail_at=...]
+      - Artifacts are checked generically (newest exe/dll/lib under BuildDir);
+        callers never pre-specify artifact paths.
+.PARAMETER Mode
+    build or configure (default build).
+.PARAMETER BuildDir
+    Build tree (absolute, or project-root-relative). Required.
+.PARAMETER SourceDir
+    CMake source tree for configure (absolute or root-relative).
+    Default: scratch/vendor_unified/PS2Recomp.
+.PARAMETER Target
+    Build target (default ps2EntryRunner).
+.PARAMETER Parallel
+    Parallel job count (default 8).
+.PARAMETER DefinesJson
+    JSON object of cmake -D<key>=<value> definitions (configure only). The
+    ONLY definitions form: hashtable literals cannot cross the native
+    command-line boundary (one obvious way).
+.PARAMETER Help
+    Print this help and exit.
+.EXAMPLE
+    pwsh -NoProfile -File ps2_build.ps1 -Mode configure -BuildDir scratch\build\x `
+      -DefinesJson '{"CMAKE_BUILD_TYPE":"Release"}'
+.EXAMPLE
+    pwsh -NoProfile -File ps2_build.ps1 -Mode build -BuildDir scratch\build\x -Target ps2EntryRunner
+.LINK
+    docs/ai/decisions/2026-12-10-job-result-wording-contract.md
+#>
 [CmdletBinding()]
 param(
     [ValidateSet("build", "configure")]
     [string]$Mode = "build",
-    [Parameter(Mandatory = $true)]
-    [string]$BuildDir,
+    [string]$BuildDir = "",
     [string]$SourceDir = "scratch/vendor_unified/PS2Recomp",
     [string]$Target = "ps2EntryRunner",
+    [ValidateRange(1, 64)]
     [int]$Parallel = 8,
-    [string]$DefinesJson = ""
+    [string]$DefinesJson = "",
+    [switch]$Help
 )
+
+if ($Help) { Get-Help $PSCommandPath; exit 0 }
+
+# Top-of-script misuse checks (things validation attributes cannot catch):
+# clear error + help + immediate exit; never proceed with wrong usage.
+# Required parameters are checked here instead of via [Parameter(Mandatory)]
+# so that -Help works without them and every miss reports usage + help.
+if ([string]::IsNullOrWhiteSpace($BuildDir)) {
+    Write-Output "ps2-build: misuse: -BuildDir is required"
+    Get-Help $PSCommandPath
+    exit 1
+}
+
+# Top-of-script misuse checks (things validation attributes cannot catch):
+# clear error + help + immediate exit; never proceed with wrong usage.
+if ($Mode -eq "build" -and -not [string]::IsNullOrWhiteSpace($DefinesJson)) {
+    Write-Output "ps2-build: misuse: -DefinesJson applies to -Mode configure only"
+    Get-Help $PSCommandPath
+    exit 1
+}
+if (-not [string]::IsNullOrWhiteSpace($DefinesJson)) {
+    $probe = $null
+    try { $probe = $DefinesJson | ConvertFrom-Json } catch { $probe = $null }
+    if ($null -eq $probe) {
+        Write-Output "ps2-build: misuse: -DefinesJson is not valid JSON: $DefinesJson"
+        Get-Help $PSCommandPath
+        exit 1
+    }
+}
 
 $ErrorActionPreference = "Stop"
 $ProjectRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -79,10 +120,14 @@ $SourceDirFull = Resolve-ProjectPath $SourceDir
 if ($Mode -eq "build") {
     if (-not (Test-Path -LiteralPath $Vcvars)) { throw "vcvars64.bat not found: $Vcvars" }
     if (-not (Test-Path -LiteralPath $BuildDirFull -PathType Container)) {
-        throw "build dir not found: $BuildDirFull (configure it first with -Mode configure)"
+        Write-Output "ps2-build: misuse: build dir not found: $BuildDirFull (configure it first with -Mode configure)"
+        Get-Help $PSCommandPath
+        exit 1
     }
     if (-not (Test-Path -LiteralPath (Join-Path $BuildDirFull "CMakeCache.txt") -PathType Leaf)) {
-        throw "build dir is not configured (no CMakeCache.txt): $BuildDirFull -- run -Mode configure first"
+        Write-Output "ps2-build: misuse: build dir is not configured (no CMakeCache.txt): $BuildDirFull (run -Mode configure first)"
+        Get-Help $PSCommandPath
+        exit 1
     }
     "ps2-build: mode=build build=$BuildDirFull target=$Target parallel=$Parallel"
     & cmd.exe /c "call `"$Vcvars`" >nul && cmake --build `"$BuildDirFull`" --target $Target --parallel $Parallel"
@@ -103,11 +148,7 @@ if (-not (Test-Path -LiteralPath $SourceDirFull -PathType Container)) { throw "s
 
 $defines = @{}
 if (-not [string]::IsNullOrWhiteSpace($DefinesJson)) {
-    try {
-        $parsed = $DefinesJson | ConvertFrom-Json
-    } catch {
-        throw "-DefinesJson is not valid JSON: $DefinesJson"
-    }
+    $parsed = $DefinesJson | ConvertFrom-Json
     foreach ($prop in $parsed.PSObject.Properties) { $defines[$prop.Name] = $prop.Value }
 }
 
