@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（ファイアウォール恒久対処 両機完了 — .104: UDP 25500-25501 port ルール追加＋bind test 通知抑制 PASS。.114: 同一 port ルール追加＋自動生成 Block ルール 4 件削除＋登録検証（.114 イーサネット=Public → Profile Any 必須・Block が Allow に優先するため削除が必須）。heavy live 失敗の診断訂正 — .104 イベントゼロは sync race でなくファイアウォール inbound UDP ブロック。loopback race は別途 valid 維持）
+**Status**: 進行中（ファイアウォールルール両機絞り込み完了 — 「GGPO Runner UDP 25500-25501 Inbound」を Profile Any/RemoteAddress Any → Profile Private/RemoteAddress 192.168.2.0/24 に変更・両機登録検証済み。.104 bind test 再実行 PASS（.104 Ethernet=Private のためルール適用・通知抑制）。.114 Ethernet=Public → ルールは明示マッチしないが .114 着信は lenient enforcement 依存（過去 #3/#5＋試行 #2 の Public 上 sync 実績）→ 機能状態は不変。.114 end-to-end 確認は次 relay run 待ち）
 **Date**: 2026-12-09
-**Next Action**: ファイアウォール両機修正＋記録済み・コミット push する。提案（ユーザー指示待ち）: ヘビー cross-machine live 再実行（.104↔.114）— 両機ファイアウォール修正済みで sync block 要因除去、cross-machine sync 確立とヘビー下の .104 フレーム速度・60fps 直接実測可能性を確認。.114 は raw SSH 起動不可（GLFW グラフィック必須・relay 起動コンテキスト使用）→ .114 検証は登録チェック依拠・end-to-end は次 relay run。GGPO upgrade 方向性判断は訂正接受済で再検討可能。実装・mainline 統合・delta gate 変更・GGPO 依存の入れ替え・KI-42/battle 統合はいずれも不触。
+**Next Action**: ファイアウォールルール両機絞り込み＋記録済み・コミット push する。提案（ユーザー指示待ち）: ヘビー cross-machine live 再実行（.104↔.114）— 両機ファイアウォール修正＋絞り込み済みで sync block 要因除去、cross-machine sync 確立とヘビー下の .104 フレーム速度・60fps 直接実測可能性を確認。option: .114 Ethernet を Private 再分類で明示的ルールマッチ化（.114 は信頼 LAN relay 機械・ユーザー判断待ち）。GGPO upgrade 方向性判断は訂正接受済で再検討可能。実装・mainline 統合・delta gate 変更・GGPO 依存の入れ替え・KI-42/battle 統合はいずれも不触。
 
 ## 意図 / 背景
 
@@ -399,6 +399,20 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
   - .114 スクリプト/ログ: `C:\Build\fw_ggpo_add_port_rules_114.ps1` / `fw_ggpo_remove_block_rules_114.ps1` / `fw_ggpo_bind_test_114.ps1` ＋ `scratch\fw_ggpo_bind_test_114_out/err.log`（使い捨て・記録ため保持）。
 - **制約遵守**: 決定論は不変（ファイアウォールルールは guest/runtime コードに非干渉・bind test の runner は決定論 scheduler env で起動）。delta gate OFF 維持。mainline 統合・battle 統合・KI-42 不着手。GGPO 依存の入れ替えなし。
 - **next（提案・ユーザー判断）**: **ヘビー cross-machine live 再実行（.104↔.114）** — **両機（.104＋.114）のファイアウォール修正済み**により sync block 要因が除去済み（.104: port ルール＋Block 相当なし・.114: port ルール＋Block 4 件削除）。再実行で (1) cross-machine sync 確立（race でなくファイアウォールだった confirmation）、(2) ヘビービルド下の .104 フレーム速度計測（rc=4 速度非対称・Strata 負荷疑いの再評価）、(3) 60fps 直接実測（3.1.4）が可能性として開く。実行はユーザー指示を待つ（本節はファイアウォール対応の範囲で完結・live 再計測は別の作業）。GGPO upgrade の方向性判断も本訂正を踏まえ再検討可能（cross-machine が race で block だった根拠は撤回・loopback race は残存）。
+
+### ファイアウォールルールの絞り込み（Private のみ・LAN のみ）（2026-12-10 14:0x-14:1x JST・ユーザー決定・両機適用・登録検証済み）
+
+- **ユーザー決定（2026-12-10）**: ルール「GGPO Runner UDP 25500-25501 Inbound」は現状 Profile: Any・RemoteAddress: Any で広すぎる（公衆 Wi-Fi でも適用される）→ 絞る。**Profile を Private のみ**（Domain・Public には適用しない）＋ **RemoteAddress を LAN（192.168.2.0/24）のみ**（.104↔.114 LAN 内対戦のみ受け付け）。LocalPort・Protocol・Direction・Action は変更しない（UDP 25500-25501・Inbound・Allow）。**両機（.104＋.114）に適用**。
+- **実装**: `docs/ai/tmp/fw_ggpo_narrow_rule.ps1`（機械非依存・delete＋recreate で決定的最終状態）。.104 はローカル実行・.114 は scp＋SSH（relay チャネル）実行。
+- **.104 結果**: 変更前 Profile=Any・RemoteAddress=Any → 変更後 **Profile=Private・RemoteAddress=192.168.2.0/255.255.255.0**（/24）・UDP・25500-25501・Inbound・Allow・Program Any・Enabled。登録検証済み。
+- **.104 検証（bind test 再実行・14:11:31）**: ヘビー exe session mode（port 25500・unreachable peer・gate 15s）→ `session started`（bind 発生）→ gate timeout → exit 1・17s。**bind 中ファイアウォールイベント ゼロ** → **PASS**（絞り込み後も通知抑制 — .104 Ethernet=Private のため Private ルールがマッチ）。
+- **.114 結果**: 変更前 Profile=Any・RemoteAddress=Any → 変更後 **Profile=Private・RemoteAddress=192.168.2.0/255.255.255.0**・UDP・25500-25501・Inbound・Allow・Program Any・Enabled。登録検証済み。
+- **.114 注記（Public プロファイル）**: **.114 Ethernet = Public**（Tailscale = Private）→ Private 絞り込み後、ルールは **.114 のアクティブネットワーク（Public）に明示的にマッチしない**。だが .114 の LAN 着信は**過去の run で Public ネットワーク上で動作実績あり**（#3/#5・試行 #2 — light exe は Allow(Private)＋Block(Public) のみ、heavy exe は Block(Private,Public) 存在下でそれぞれ sync 完走）→ .114 の着信は **relay 実行コンテキストでの lenient enforcement** 依存（Profile マッチルールに依存しない）→ **絞り込みは .114 の機能的状態を変えない**（.114 は引き続き LAN 着信を受け付ける）。
+- **.114 検証限界**: ゲーム exe の bind test は再実行不可（GLFW グラフィック必須で raw SSH 起動不可 — 前節参照）。LAN 着信受け入れは**登録チェック＋過去 sync 実績**に依拠。end-to-end 確認は次 relay run に委ねる。
+- **Tailscale 注記（ユーザー指示）**: Tailscale 経由（100.64.0.0/10）の GGPO 通信も使うことが判明したら RemoteAddress への Tailscale 範囲追加を判断必要。現状 live 試験は LAN IP（192.168.2.x）使用 → **LAN 限定で十分**（現時点で追加不要）。
+- **option（.114 で明示的ルールマッチが望ましい場合・ユーザー判断待ち）**: .114 Ethernet を Private に再分類（`Set-NetConnectionProfile -NetworkCategory Private` — .114 は信頼 LAN の relay 機械）→ Private ルールが明示マッチ。指示範囲外のネットワーク分類変更のため自己判断では実施しない。
+- **制約遵守**: 決定論不変（ファイアウォールルールはコード非干渉・bind test は決定論 scheduler env）。delta gate OFF 維持。mainline/battle/KI-42 不着手。GGPO 依存の入れ替えなし。
+- **next**: 両機の絞り込み完了＋登録検証済み。ヘビー cross-machine live 再実行の提案は不変（前節 next）。.114 の end-to-end 確認は次 relay run で実施。
 
 ## 完了時 Memory Bank 操作
 
