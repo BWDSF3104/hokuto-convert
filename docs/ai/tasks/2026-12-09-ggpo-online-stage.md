@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（バトル統合の設計完了 — docs/ai/reference/ggpo-battle-integration-design.md 新規作成: 単一フレーム駆動オンラインループ＋battle 窓 session／scene 検出（0x30bfc1 独立フック）／state 匹配分岐（第一段階 (a) 事前設定・目標 (b) 交換＋replay・(c) charselect session 不採用）／入力（HID→advanceOneFrame・frame delay 2）／full save ロールバック（delta gate OFF・窓内 MC 回避）／バトル終了（enum≠2→shutdown・rematch 新規 session）／シングルモード env ゲート最小影響／60fps 決定論（SCHED_DETERMINISTIC＋pacing＋desync 検出）／リスク・分岐点 9 件。設計のみ・未実装）
+**Status**: 進行中（iso10 delta 再検証完了: artifact 訂正确認 — seat1 177/180 selfcheck match=1 byte-perfect・delta は large-scale で LOSSY でない。ただし narrow real gap page 907（0x38b000 BSS・frames 197-199）＋ seat2 anomaly（rc=4 storm・dbg ゼロ出力・iso9 既知再発・回帰ではない）→ gate ON 基準（両側 live==recon＋missed 0）未達・ON 切替しない）
 **Date**: 2026-12-09
-**Next Action**: 報告＋commit＋push 済み・停止してユーザー判断待ち: バトル統合設計の精査＋実装ゲート。実装開始は明示指示必須。実装前の前提検証（設計書 §11・ブロッカー）: (1) 決定論モードでの scene 到達＝最重要（DELTA attract 止まりは pacing なし＋auto-op が attract→charselect メニュー遷移をしない交絡で「決定論 block」と未確定 → 決定論＋60fps pacing＋HID/scenario メニュー遷移で enum=2 到達＋battle 内部進行を検証）(2) 両側 state 一致＋session 開始 frame 一致 (3) battle 窓 desync 0 (4) state ring メモリ（full save 64 slot ≒2.2GB）(5) 終了の両側整合。段階化推奨: headless で netcode 統合検証 → presentation 層（§13.1・前提依存）→ 実プレイ 60fps。方向性: delta gate OFF 維持・marking gap 追及は実装ゲート開放まで延期・最終的に delta ON 目指す（60fps は条件ではない）
+**Next Action**: ユーザー判断待ち: iso11 再検証の前提 = (1) page 907（0x38b000）writer の特定＋benign/risk 判定（frames 197-199・BSS・1 ページ 3 フレームの narrow gap）(2) seat2 anomaly（rc=4 storm・iso9 既知）の解消で両側検証可能化。delta gate は OFF 維持。バトル統合設計は一時保留（item1: 決定論 scene 到達未確定）。
 
 ## 意図 / 背景
 
@@ -798,6 +798,31 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **段階化推奨**: 検証 1-5（scene 到達・state 一致・desync 0・ring メモリ・終了整合）は headless で可能（iso7/8/9 踏襲）→ 「headless で netcode 統合検証 → presentation 層構築 → 実プレイ 60fps」の段階化が安全。
 
 **範囲／停止条件（ユーザー指示）**: 設計のみ・実装しない（設計確定＋明示的な実装開始指示なしには実装開始しない）・delta gate 切替しない（OFF 維持）・mainline 統合しない・cdb attach／GGPO ソース・debug ログ入手／job-runner.ps1 修正しない・Strata 停止／復旧は正規スクリプトのみ・記録はタスクファイル＋current-task.tsv（task_manager 経由）のみ・commit＋push 許可待ちしない。
+
+### iso10 再検証結果（2026-12-11 02:18-02:24 JST run・解析）: artifact 訂正確認＋narrow real gap（page 907）＋seat2 anomaly → gate ON 基準未達（ON 切替しない）
+
+**背景**: ユーザーが iso9「delta LOSSY」結論に option A（save-time check 修正 → iso10 再検証 → gate ON 判断）を承認。旧 save-time check（ggpo_session.cpp 旧 665-742）は base(b)+delta(f) を比較していたが、delta(f) は per-frame（saveStateDelta が毎 save で bitmap を消費）のため、base 区内盤で書かれたページ（チェーン delta(b+1)..delta(f-1) で正しく捕捉済み）が「missed」と偽報告される → iso9 の「missed 859/1568・selfcheck match=0 ×33/45」の正体。delta 自体は正常（load-time チェーン復元 match=1 ×4・DELTA 決定論テスト divergent=0）。
+
+**修正**: save-time check を全チェーン再構成へ変更 — base(b) + delta(b+1)..delta(f)（onLoadGameState と同一の累積再構成）を recon に復元し live rdram と比較（hash match= ＋ ページ毎 diffPages= ＋ missed page ログ）。ggpo_session.cpp:665-757。ビルド: ggpo_release（LTO）増分リンク成功（exe 58519552 B @ 02:18:08）。PreRunCommand で .114 へ SMB copy（.114 exe 58519552 B @ 02:18:08 ＝ .104 と同一・copy 成功確認）。
+
+**run**: ggpo_strata_iso_10（heavy 単一サイクル: build → copy → peer-sync run・Strata 隔離・exit 0・49分53秒）。条件 iso9 同一（200f / frame delay 2 / ConnectTimeoutMs 180000 / DELTA+DEBUG+SEAT_LOG=1 / seat1=.104 / seat2=.114 profile ggpo-live-seat2-heavy-delta）。
+
+**結果 — seat1（.104・主検証）**:
+- **177/180 selfcheck match=1 diffPages=0**（byte-perfect チェーン復元）→ **artifact 訂正确認: delta は large-scale で LOSSY でない**。load-time match=1・DELTA divergent=0 と整合。
+- **3/180 match=0 diffPages=1**: frames 197/198/199（base 200 直前の最後 3 delta フレーム）。全 3 行とも同一の **page 907（addr 0x38b000・ELF BSS 領域 0x2FC380-0x39B100）**。missed page ログは先頭 16 バイトのみ出力（両方 0x0）だが memcmp は full 4096 バイト → **bytes 16-4095 に実バイト差分**（ログ artifactではない）。すなわち frames 197-199 で 0x38b000 への writer がページを dirty マークしていない（チェーン delta に乗っていない）= **narrow real marking gap（1 ページ・3 フレーム）**。writer 未特定 → 後続調査（Ghidra: 0x38b000 の symbol/writer）。
+- seat1 load n=0（rollback なし）・200f 完走（304s・fps_equiv 0.658）。
+
+**結果 — seat2（.114・anomaly・両側検証不能）**:
+- 修正済み exe で実行（run.log 219808 B / 200f / load n=13 / step n=290）が **[ggpo:dbg] 出力ゼロ**（selfcheck・save frame とも 0）→ selfcheck データなし。
+- **rc=4 storm 5812 回**（add_local_input failed）＋ event 1006/1007 計 382 ＋ exit 1 ＋ 異常高速実行（fps_equiv 428 vs seat1 0.658）。
+- iso9 既知の **seat2 anomaly 再発**（rc=4 storm＋1006/1007＋exit 1）であり、**本修正の回帰ではない**（seat1 は同一 exe で正常・修正は save-time 診断 check のみで add_local_input/session sync に非干渉）。
+- 影響: **「両側 live==recon」が検証不能**（seat2 selfcheck データなし）。
+
+**gate 判断: 基準未達 → delta gate を ON 切替しない**:
+- ユーザー基準「両側 live==recon ＋ missed pages 0」: seat1 missed 3（≠0）・seat2 selfcheck データなし（両側不能）。→ fail 分岐（残 gap 記録・ON 切替しない）。
+- **ただし主結論（artifact 訂正）は確定**: delta は large-scale で LOSSY でない（seat1 177/180 byte-perfect）。iso9 の「LOSSY」は覆る。
+- clean な gate ON 再検証（iso11）の前提: (1) page 907（0x38b000）writer の特定＋benign/risk 判定（frames 197-199・BSS）。(2) seat2 anomaly（rc=4 storm／dbg ゼロ出力）の解消による両側検証の可能化。
+- page 907 gap は iso9 の「859/1568」よりはるかに narrow だが real gap であり「missed 0」未達。
 
 ## 完了時 Memory Bank 操作
 
