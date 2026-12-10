@@ -11,7 +11,8 @@ param(
     [string]$ElfRel = "scratch\extracted\SLPM_666.60",
     [string]$LogPrefix = "ggpo_live",
     [switch]$DebugHash,
-    [switch]$SeatLog
+    [switch]$SeatLog,
+    [switch]$Delta
 )
 # ggpo_session_live_seat.ps1 — ONE GGPO session seat for LIVE online (2-machine)
 # 60fps measurement (.104 local <-> .114 remote, real peers over the LAN).
@@ -60,6 +61,7 @@ $env:PS2X_GGPO_TEST_INPUT_BIT = "$Bit"
 $env:PS2X_GGPO_TEST_INPUT_PERIOD = "$Period"
 if ($DebugHash) { $env:PS2X_GGPO_DEBUG = "1" }
 if ($SeatLog) { $env:PS2X_GGPO_SEAT_LOG = "1" }
+if ($Delta) { $env:PS2X_GGPO_DELTA = "1" }
 
 $outLog = Join-Path $scratchDir "${LogPrefix}_seat${Seat}_out.log"
 $errLog = Join-Path $scratchDir "${LogPrefix}_seat${Seat}_err.log"
