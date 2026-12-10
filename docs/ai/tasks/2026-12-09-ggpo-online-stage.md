@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（ヘビービルド Release+LTO ランナー版 作成開始: job ggpo_release_build pid 17784・新 build dir PS2Recomp_ggpo_release・Release で EnableFastReleaseMode(/GL /LTCG /arch:AVX2 /fp:fast)+LTO ON(IPO)・configure 検証済み exit0・heavy 経路 background_build_heavy.ps1(Strata停止→build→復帰)・DryRun ready・rc=4 修正方針=ユーザー決定「ヘビービルドランナーでエージェント負荷の影響をなくす」・host build 設定変更のみ/guest コード不変/delta gate OFF 維持）
+**Status**: 進行中（ヘビービルド決定論再検証 PASS・.114 展開済・live 再計測は GGPO P2P sync race（一方向 sync 認識・.104 event ゼロ timeout）でセッション未確立・rc=4 解消評価不能・peer sync 異常調査 conclusion 記録済み・修正はユーザー判断待ち）
 **Date**: 2026-12-09
-**Next Action**: ヘビービルド完了後（bg-build-notify・scratch/ggpo_release_build.status）: (1) ヘビーランナー決定論再検証（D1/D2/D3/D4・/fp:fast+AVX2 は light 検証構成と別）、(2) .114 展開（AVX2 対応確認＋同一バイナリ同期・cross-binary FP 差 desync 防止）、(3) live オンライン 60fps 再計測で rc=4 解消確認。.114 profile 変更等は build 完了＋確認後。
+**Next Action**: peer sync 異常は GGPO P2P sync race（既知・cross-machine live への出現確認・stagger 反証済み・GGPO library 内部非可視）と確定・task file 記録済み。次の方向性（server/client 化・upstream GGPO 改変・rc=4 retry・synctest+決定論のみで 60fps/gate 判断）はユーザー判断を仰ぐ。自己判断で実装しない。mainline/delta gate/server-client 構成/rc=4 根本見直し/部分データ 60fps 採用はいずれも不触。
 
 ## 意図 / 背景
 
@@ -301,6 +301,41 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
   - **cross-binary 整合（live オンライン）**: live オンライン（.104↔.114）の GGPO rollback は両側同一 guest state を要する。ヘビー（.104）と light（.114）で host バイナリが異なると `/fp:fast`/AVX2 で FP 差 → desync 余地。**両機とも同一（ヘビー）バイナリが必要**。.114 の CPU AVX2 対応は投入前に確認要（非対応なら /arch:AVX2 バイナリは illegal instruction）。
   - **rc=4 への効果は未保証**: rc=4 原因は .104 ローカル処理遅延（Strata 競合推定・step avg 96ms/max ~1s bimodal stall）。ヘビー版は baseline cost を下げ headroom を拡大するが、断続 ~1s stall は環境競合であり、より速いランナーで完全に消えるとは限らない。rc=4 解消は live オンライン実測で確認要。
 - **next（build 完了後・bg-build-notify）**: (1) ヘビーランナー決定論再検証（D1/D2/D3/D4）、(2) .114 展開（AVX2 確認＋同一バイナリ）、(3) live オンライン 60fps 再計測。.114 profile 変更等は build 完了＋確認後に行う。
+
+### ヘビービルド live 60fps 再計測 ＋ peer sync 異常調査（2026-12-10 12:2x-12:5x JST・診断のみ・実装なし・修正はユーザー判断待ち）
+
+- **ヘビービルド決定論再検証 PASS（job `delta_heavy_reverify_1`・exit:0・elapsed 3m1s・`scratch/delta_heavy_reverify_1.log` 2,382B @12:29:20）**: ヘビー構成（Release+LTO・`/fp:fast`+`/arch:AVX2`・light 検証構成と別）で D1〜D4 再検証。D2 `DETERMINISTIC fields_first_diff={}`（3 プロセス gg_d2h_a/b/c・ram/ctx/eeCycle/parts_* 全 field bit 一致 ×2 比較）／D1・D3・D4 PASS（`delta_heavy_reverify_d1/d3/d4.log`）／DELTA 完全性 PASS。**`/fp:fast`+AVX2 が決定性を壊さないことを確認**（懸念は否定）。ヘビーバイナリは単一プロセス決定論として健全。
+
+- **.114 展開 + AVX2 確認 + profile**: .114 CPU = Intel Core i5-9600K（Coffee Lake・Family 6 Model 158）→ **AVX2 対応確認**（.104 i7-8700K も Coffee Lake・AVX2 対応）。ヘビー `ps2xRuntime` 出力（exe 58,518,528B + GGPO.dll 同梱）を `\\192.168.128.98:9000\Build\HokutoConvert\scratch\build\PS2Recomp_ggpo_release\ps2xRuntime\` へデプロイ・exe サイズ/mtime/GGPO.dll 一致検証済み。.114 relay profile `ggpo-live-seat2-heavy` 追加（`ggpo-live-seat2` 複製 + `-ExeRel` ヘビー path・profiles.json 83 件・BOM-less・backup `.bak-heavyseat`）。**両機同一（ヘビー）バイナリ**で cross-binary FP 差 desync を防止。
+
+- **live 再計測 attempt 1（`ggpo_live_heavy_114`・12:37 投入）— 失敗（process error・sync 異常でない）**: .114 seat 2 のみ起動し .104 seat 1 を起動し忘れた。.114 は 180s peer 待ち → `waitForPeerSync: timeout (peer never reached RUNNING state)` → exit 1。
+
+- **live 再計測 attempt 2（`ggpo_live_heavy_104` + `ggpo_live_heavy_114_r2`・12:43 投入・両 seat 同時）— 失敗（非対称 peer sync）**: 両 seat とも起動（.104 seat1 exe 12:43:31・.114 seat2 12:43:34）。**一方向 sync 認識**:
+  - **.114 seat 2**: event 1000(CONNECTED)→1001(SYNCHRONIZING 1/5..4/5)→1002(SYNCHRONIZED)→1003(RUNNING・"peer synchronized")→`waitForPeerSync: peer synchronized (RUNNING)`→driver loop→**frame 8 `add_local_input failed rc=4`**→`advanceOneFrame failed`→exit 1。部分 timing（9f）fps_equiv=80.968・step avg 3938us・save avg 8709us・load n=0。
+  - **.104 seat 1**: **GGPO event ゼロ（1000 CONNECTED にすら未到達）**→`waitForPeerSync: timeout after 180000ms (peer never reached RUNNING state)`→`peer sync failed - frame loop not started`→exit 1（3分7秒・`scratch/ggpo_live_heavy_seat1_err.log` 374B）。exe は高CPU（114秒）を消費しながら進行せず。
+  - .114 は .104 の RUNNING(1003) を受信・frame loop 開始。一方 .104 は .114 の RUNNING を一切受信せず・frame loop 未開始。.104 が一切入力を送らないため .114 は .104 入力を 8f 予測 → frames_behind=8 → **frame 8 rc=4**（`GGPO_ERRORCODE_PREDICTION_THRESHOLD`・ggponet.h:99・MAX_PREDICTION_FRAMES=8・sync.cpp:61）。
+
+- **調査結論: GGPO P2P sync race（既知事象）の cross-machine live への出現**: 本異常は §「GGPO loopback sync race 調査」（2026-12-10 05:2x-06:0x）で確立済みの **GGPO P2P 接続確立 race（一方向 sync 認識）** と同一模式。loopback では「片 seat イベントゼロ（CONNECTED 1000 にすら未到達）」（ggpo_clean_1/2・stagger_1/2・task file 前節）→ 今回 cross-machine live（.104↔.114）でも .104 がイベントゼロで再現。**race は intermittent**（live 構成では run #5 light は両 seat sync 完走・ヘビーは .104 timeout）。
+
+- **決定的比較（run #5 light vs ヘビー）**: run #5（`ggpo_live_online_5`・light・`scratch/ggpo_live5_seat1_err.log`）は **.104 も sync 完走**（1000→1003→driver loop・frames=18・step avg 96ms/max 1.02s＝低速・code=1006・rc=4 frame 17）＋ **.114 も sync 完走**（rc=4 frame 8）→ **両 seat sync 成立**で rc=4 は **.104 速度非対称**（§「live オンライン prediction barrier」・Strata 競合推定）。一方ヘビーは **.104 event ゼロで timeout**（sync race）。→ **ヘビービルドが新 sync バグを持ち込んだわけではない**（決定論 D1-D4 PASS・GGPO.dll/セッションコード同一・run #5 light も race を潜んでいた可能性・intermittent）。ヘビーの different timing（Release+LTO・fast startup）が race を誘発した可能性は切り分け不能（library 内部非可視）。
+
+- **仮説の判定（証拠付き）**:
+  - **(a) .104 stuck／高CPU／Strata 負荷 — primary cause として棄却**: .104 の高CPU（114秒）は `waitForPeerSync` 内の busy-wait spin（`pumpNetwork(10)`→`ggpo_idle` 即時 return→loop spin・ggpo_session.cpp:390-401/567-573）＝**peer sync 待ちの症状**であり Strata ではない（114秒は exe pid 7088 自身の CPU・Strata 別プロセス）。run #5 は .104 が負荷下でも sync 完走（低速実行）→ .104 負荷が sync 阻止の直接原因でない。**Strata の run 中直接計測は未実施**（前節 line と同じ限界・本 run も未取得・exe CPU と Strata CPU は別計測）。
+  - **(b) ネットワーク非対称／UDP 片方向取りこぼし — 棄却**: .104→.114 は届いた（.114 が .104 の RUNNING 受信）が .114→.104 は届かず（.104 event ゼロ）＝一方向看似き。だが **loopback sync race（localhost・ネットワーク不在）が同一の一方向模式を再現**（ggpo_clean/stagger・前節）→ ファイアウォール／ルーティングではなく **GGPO 接続ハンドシェイク起因**。cross-machine は同じ GGPO 問題の再現にすぎない。
+  - **(c) GGPO セッション／ハンドシェイク論理 — 本命（支持）**: 一方向 sync 認識＝既知の GGPO P2P sync race。根本原因は GGPO ライブラリの接続ハンドシェイク（multi-step random-echo SyncRequest/Reply・glare／非対称開始への弱さ・udp_proto.cpp:384-513・前節）。**GGPO.dll は prebuilt（source なし・内部非可視）**→ 正確な機構はオフラインで確定不能（前節）。**stagger（起動分離 ~1-2s/~15s）では解消せず反証済み**（stagger_1/2・前節）。参照実装 flycast は server/client（ActAsServer）で対称 P2P ハンドシェイクを回避（前節）。
+
+- **rc=4 との関係（速度起因 vs sync 異常の帰結）**: 本ヘビー run の .114 frame 8 rc=4 は **sync race の帰結**（.104 frame loop 未開始＝入力を一切不自備→.114 が 8f 予測→barrier）。run #5 の rc=4 は **.104 速度非対称**（.104 は低速だが入力送信していた）。→ **同じ rc=4（frame 8）も原因は別**。ヘビー run は sync race でセッション未確立のため **.104 のフレーム速度を計測できず・ヘビービルドの rc=4 解消効果を評価不能**。
+
+- **test 妥当性の判定**: 本ヘビー live 再計測は **rc=4 解消評価に対して無効**。sync race がセッション確立を阻止（.104 未実行）ため、(1) .104 のフレーム速度（ヘビーの高速化効果）未計測、(2) rc=4 がヘビーで解消かの判定不能。ヘビービルドの決定論（D1-D4 PASS）は健全だが、**2-peer live session は sync race で block**（loopback・delta session 検証も同一事由で block・前節）。
+
+- **根本原因＋修正案（提案のみ・実装しない・ユーザー判断待ち）**:
+  - **根本原因**: GGPO P2P 接続ハンドシェイク race（一方向 sync 認識・intermittent・timing 依存）。ライブラリ内部（prebuilt GGPO.dll・udp_proto/sync 非可視）で確定不能。stagger 反証済み。
+  - **修正案候補（提示のみ・推奨はしない）**: (1) **server/client 化**（flycast 踏襲・ActAsServer で片側 listen・他側 connect・対称 simultaneous-open回避）— 範囲: runner/ggpo_session.cpp の接続モデル変更・見込み: 中（接続モデル再設計）。(2) **upstream GGPO ライブラリ改変**（ソケット公開／ハンドシェイク robust 化）— 範囲: 依存ライブラリ source 導入・見込み: 大。(3) **rc=4 を retry 化**（flycast は 5ms sleep+ggpo_idle 再試行）— 範囲: 小・だが本異常は sync 未確立（rc=4 より手前）のため不十分可能性。(4) **両 seat 起動の決定的 stagger — 反証済み**（stagger_1/2 で解消せず・再実施価値低い）。
+  - **60fps 決定確認は live または sync race 解消待ち**（synctest+決定論推定 ~13.4ms/frame は前節済みだが・session 直接計測は sync race で未達）。
+
+- **診断 run は不実施**: 原因は既存ログ＋既知 sync race 調査で確定可能。同条件 run は同一の非対称 sync 失敗を再現するだけ（前節「診断 run は未実施」と同論理）。GGPO ライブラリ内部（prebuilt・非可視）は診断 run でも確定不能。条件変更を要する検定（server/client 化等）は「同条件・コード変更なし」指示の範囲外＋実装禁止のため未実施。
+
+- **next（ユーザー判断待ち・自己判断で実装しない）**: peer sync 異常は GGPO P2P sync race（既知・cross-machine live への出現確認済み）と確定。次の方向性（server/client 化・upstream 改変・rc=4 retry・sync race 解消方針・または synctest+決定論のみで 60fps/gate 判断）はユーザー判断を仰ぐ。mainline 変更・delta gate 変更・server/client 構成変更・rc=4 根本見直し・部分データの 60fps 結論採用はいずれも不触。KI-42 修正 (a) targeted mainline 反映・battle 統合設計は現行作業後。
 
 ## 完了時 Memory Bank 操作
 
