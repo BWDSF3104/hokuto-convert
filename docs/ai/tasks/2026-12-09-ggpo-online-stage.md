@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: iso4: zero-progress の原因層を GGPO.dll 内部に切り分け（socket 0.0.0.0 bind・firewall program-less allow・NIC 双方向 flow・progress ゼロを実証）。次の診断候補: (1) loopback 両プロセス test（現行 exe・Strata 不要・~2分・最安の分岐点）(2) cdb attach（Debuggers インストール要）(3) GGPO dll ソース/debug 入手。いずれも run 要・ユーザー判断待ち。再 run は開始しない
+**Next Action**: loopback 両プロセス test 完走（両 seat 200f・sync 確立）→ 現行 exe 正常・regression ではない。firewall block 仮説も棄却（ポート指定 allow 存在・block なし）。残る層: NIC 捕捉と socket 配信の間（exe 外・WFP callout 等候補・未検証）。launch context 依存は未証明。次の診断手段（netsh trace/WFP ログ等）はユーザー判断待ち。再 run は開始しない
 
 ## 意図 / 背景
 
@@ -547,6 +547,16 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
   3. GGPO dll の debug ログ／ソース入手（flycast ggpo 実装の照合・外部入手要）。
 - **mainline 修正示唆**: 無し（原因が GGPO.dll 内部で未確定のため修正方案は確定できない）。修正案は記録せず、調査継続の判断のみ。
 - **記録**: 本節＋tsv。commit・push 後報告して停止。再 run は開始しない。
+
+### loopback 両プロセス test（現行 heavy exe・Strata 不要・2026-12-10 19:59-20:04 JST）: 完走 → exe は正常
+
+- **構成**: .104 同一マシン loopback 2 プロセス（seat A port 25500 peer 127.0.0.1:25501／seat B port 25501 peer 127.0.0.1:25500）・現行 heavy exe（58,519,552B）・logging OFF・delta OFF・200f・delay 2・gate 最大 180s・Strata 停止なし・relay 不使用。launcher: `docs/ai/tmp/loopback_test.ps1`（seat 引数・launch_runner 経由）。
+- **結果: 完走（sync 確立）**: 両 seat とも frame loop 完走 — A: frames=200 total_s=4.87336 fps_equiv=41.0409・B: frames=200 total_s=4.87358 fps_equiv=41.0391・save n=201／load n=0／step n=200・event 1005/1007 観測。残留プロセスなし。
+- **分岐結論**: **現行 exe の sync 経路は正常（regression ではない）**。LAN の zero-progress は exe 内の問題ではない。
+- **firewall 読み取り確認（loopback 完走の解釈を正確化のため・読み取りのみ）**: 両機ともポート指定ルール存在 — UDP 25500-25501・RemoteIP 192.168.2.0/24・In・Private・**Action: Allow**・Enabled Yes＋プログラム無しの inbound allow も存在。our exe に対する block ルールは無し（観測された Block ルールは vsac29_release_lm.exe／OpenJDK のプログラムスコープのみ）→ **firewall ブロック仮説も棄却**。
+- **残る層（NIC 捕捉と socket 配信の間・exe 外）**: socket は 0.0.0.0 bind・firewall allow 済み・NIC 層で双方向パケット確認済みの条件下で LAN では socket が受信できない。loopback は firewall をバイパスするため loopback 完走と矛盾しない。候補（未検証）: セキュリティソフトの WFP callout による drop・配信時インターフェース／ルーティングの異常・他 OS 層 drop。**launch context 依存は未証明**（user 分岐の「context 依存」結論は exe 正常までを支持するが、drop 層は LAN 配信経路 exe 外にある方が証拠に整合）。
+- **60fps**: loopback fps_equiv 41.04 は Strata 稼働下・同一マシン両プロセスの計測であり、60fps 判定の対象外（LAN 2-peer 実測は未得のまま）。
+- **next（ユーザー判断）**: NIC と socket の間の drop 層の特定手段（netsh trace／WFP イベントログ／セキュリティソフト確認）は本指示の範囲外。候補 (2) cdb・(3) GGPO ソースも範囲外。
 
 ## 完了時 Memory Bank 操作
 
