@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（ヘビービルド決定論再検証 PASS・.114 展開済・live 再計測は GGPO P2P sync race（一方向 sync 認識・.104 event ゼロ timeout）でセッション未確立・rc=4 解消評価不能・peer sync 異常調査 conclusion 記録済み・修正はユーザー判断待ち）
+**Status**: 進行中（server/client 化 設計調査完了: race 非解消判明 → 指示どおり停止報告済み・実装せず。flycast server/client は対称 AddRemotePlayer（listen/connect 非対称でなく）simultaneous-open 回避に非対応・当方 ggponet.h は listen/connect API 非対応・race は GGPO ハンドシェイク retry/random 問題で接続モデル非依存・flycast は newer GGPO version（verification 付き）使用）
 **Date**: 2026-12-09
-**Next Action**: peer sync 異常は GGPO P2P sync race（既知・cross-machine live への出現確認・stagger 反証済み・GGPO library 内部非可視）と確定・task file 記録済み。次の方向性（server/client 化・upstream GGPO 改変・rc=4 retry・synctest+決定論のみで 60fps/gate 判断）はユーザー判断を仰ぐ。自己判断で実装しない。mainline/delta gate/server-client 構成/rc=4 根本見直し/部分データ 60fps 採用はいずれも不触。
+**Next Action**: server/client 化は GGPO P2P sync race を解消しないと判明し停止・報告済み（task file 記録・前節の flycast 記述も訂正）。次の方向性（GGPO ライブラリ upgrade・upstream pond3r/ggpo handshake 調査・synctest+決定論のみで 60fps/gate 判断・他）はユーザー判断を仰ぐ。実装・mainline 統合・delta gate 変更・server/client 構成変更・rc=4 根本見直し・KI-42/battle 統合はいずれも不触。
 
 ## 意図 / 背景
 
@@ -336,6 +336,18 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **診断 run は不実施**: 原因は既存ログ＋既知 sync race 調査で確定可能。同条件 run は同一の非対称 sync 失敗を再現するだけ（前節「診断 run は未実施」と同論理）。GGPO ライブラリ内部（prebuilt・非可視）は診断 run でも確定不能。条件変更を要する検定（server/client 化等）は「同条件・コード変更なし」指示の範囲外＋実装禁止のため未実施。
 
 - **next（ユーザー判断待ち・自己判断で実装しない）**: peer sync 異常は GGPO P2P sync race（既知・cross-machine live への出現確認済み）と確定。次の方向性（server/client 化・upstream 改変・rc=4 retry・sync race 解消方針・または synctest+決定論のみで 60fps/gate 判断）はユーザー判断を仰ぐ。mainline 変更・delta gate 変更・server/client 構成変更・rc=4 根本見直し・部分データの 60fps 結論採用はいずれも不触。KI-42 修正 (a) targeted mainline 反映・battle 統合設計は現行作業後。
+
+### server/client 化 設計調査（2026-12-10 12:1x-12:2x JST・設計のみ・実装なし・race 非解消判明で指示どおり停止報告）
+
+- **ユーザー決定（2026-12-10）**: GGPO P2P sync race の修正方向として server/client 化を採用（片側 listen・他側 connect の対称でない接続で simultaneous-open回避・参照 flycast server/client）。設計→task file 記録→race 非解消なら停止報告・実装しない。
+- **設計調査結果: server/client 化は race を解消しないと判明 → 指示どおり停止・報告（実装せず）**:
+  - **flycast の server/client は対称（listen/connect 非対称ではない）**: flycast `core/network/ggpo.cpp`（flyinghead/flycast・web 確認）の `startNetwork`/`startSession` — server（`ActAsServer`）も client も同一 `startSession` を呼ぶ。`startSession` は `ggpo_add_player`（LOCAL + **REMOTE**）を実行 → **両側とも AddRemotePlayer（双方 initiate）= 対称 P2P**。`ActAsServer` の差分は seat（`localPlayerNum` 0/1）・UPnP ポートマッピング・local port のみ。**「片側 listen・他側 connect」の非対称接続は flycast に存在しない**。→ 前節修正案候補 (1) の「flycast 踏襲・ActAsServer で片側 listen・他側 connect」の記述は**不正確（訂正）**。
+  - **当方 GGPO API は listen/connect 非対応**: `third_party/ggpo/include/ggponet.h`（567 行・全読）API — `ggpo_start_session`（local port bind）+ `ggpo_add_player`（LOCAL/REMOTE/SPECTATOR）+ `ggpo_idle`/`add_local_input`/`synchronize_input`/`advance_frame`/`set_frame_delay`/`set_disconnect_timeout`/`set_disconnect_notify_start`/`get_network_stats`/`disconnect_player`/`log`。**listen/connect/server/accept/Bind API 無し**（ggpo ツリー grep ゼロ）。接続モデルは対称（両側 bind + AddRemotePlayer）。true な listen/connect 非対称は当方ライブラリで表現不能。
+  - **flycast は newer/extended GGPO version**: flycast の `ggpo_start_session` は **8 引数**（`VerificationData &verif, sizeof(verif)` 付き）+ `ggpo_send_message` + `cb.on_message`。当方 ggponet.h は **6 引数**（verification 無し）+ send_message/on_message 無し。→ flycast は newer/extended GGPO を使用。**flycast が race を回避する（もし存在すれば）理由は server/client 接続モデルではなく newer GGPO version（verification・handshake 修正の可能性）**。
+  - **race の機構は GGPO ハンドシェイク問題（接続の対称/非対称ではない）**: stagger 反証済み（先行側が一貫 timeout・前節）+ 一方向 sync 認識。先行側が peer-down 時に送った SyncRequest 喪失→retry が running peer に無視（random 不一致・udp_proto internal・前節 hypothesis）。これは **GGPO ライブラリのハンドシェイク retry/random 問題**で、接続を対称→非対称（listen/connect）にしても解消しない。
+- **結論**: server/client 化は race を解消しないと判明。(1) flycast の server/client は対称（listen/connect でない）ため simultaneous-open 回避にならない。(2) 当方 GGPO API は listen/connect 非対応で true な非対称接続を表現不能。(3) race は GGPO ハンドシェイク retry/random 問題で接続モデル非依存。**指示どおり実装に進まない・停止報告**。
+- **代替方向（提示のみ・推奨はしない・ユーザー判断）**: (1) **GGPO ライブラリ upgrade**（flycast の newer/extended version・verification 付き・handshake 修正の可能性）— 範囲: third_party/ggpo 入れ替え + API 適合（ggpo_start_session 8 引数化等）・見込み: 大。(2) **upstream GGPO（pond3r/ggpo）の handshake retry/random 機構調査**（既知 issue・修正版有無）— 範囲: 調査・見込み: 中。(3) **synctest+決定論推定（~13.4ms/frame）で 60fps/gate 判断を再検討**（live session をあきらめる）。(4) loopback/synctest での検証継続。
+- **next（ユーザー判断待ち）**: server/client 化は race 非解消と判明し停止・報告済み。次の方向性（GGPO upgrade・upstream 調査・synctest+決定論判断・他）はユーザー判断を仰ぐ。実装・mainline 統合・delta gate 変更・server/client 構成変更・rc=4 根本見直し・KI-42/battle 統合はいずれも不触。
 
 ## 完了時 Memory Bank 操作
 
