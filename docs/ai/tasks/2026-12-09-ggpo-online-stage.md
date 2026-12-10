@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: iso5 根本原因確定（2026-12-10 20:52・run 無効・60fps 保留）: boot stagger — seat1（.104・display/audio 初期化）process→session ~188s vs seat2（.114 headless）~1s のため両 seat の gate 窓が完全非重複（netstat: .114 socket [20:45:27,20:48:23] vs .104 socket [20:48:30,20:51:26]・7s 間隔／pktmon 両機: seat2 Tx 360 pkt [20:45:24,20:48:24]・seat1 Tx 361 pkt [20:48:29,20:51:30]・窓相互排除）。ネットワーク経路は健全・closed-port drop は正常動作。iso4「GGPO.dll 内部」結論は superseded（peerwait_2/loopback 完走と整合）。修正案候補記録済み: (a) 推奨 seat2 のみ gate 延長（新 profile -ConnectTimeoutMs 480000・profile のみ変更）／(b) seat2 起動遅延 ~190s（boot 変動に脆弱）／(c) bind 検知オーケストレーション／(d) seat1 boot 短縮調査 → ユーザー判断待ち・自己判断で再 run しない。
+**Next Action**: iso6 投入済み（2026-12-10 21:01・pid 308・idle 待ち）— stagger 修正 (b): seat2 起動 ~195s 遅延（profile ggpo-live-seat2-heavy-aligned 追加・profiles.json は .114 ローカル・正典記録は task file）・条件 180s 両側維持。期待: seat1 session ~T+188s／seat2 ~T+197s → gate 重複 ~170s → sync 期待 → frame loop 200f。恒常ルール記録済み（docs/ai/rules/diagnostic-run-autonomy-rule.md・診断 run は自律・真の判断点のみ停止）。捕捉: pktmon 両機＋netstat サンプラー両機（150×5s）。完了後（通知優先・保険 wakeup 21:20 JST）: 重複窓/progress/frame loop/timing 評価 → 完走なら 60fps 判定 → 記録＋commit＋push＋報告。
 
 ## 意図 / 背景
 
@@ -609,6 +609,18 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **mainline 修正示唆**: 無し（修正案は harness/profile 層）。
 - **エビデンス**: `scratch/evidence/pktmon_iso5_104.txt`（+`.etl`）・`pktmon_iso5_seat2.txt`・`socket_iso5_104.log`・`socket_iso5_114.log`・`ggpo_iso5_seat2_run.log`（929B ミラー）・`scratch/ggpo_strata_5_seat1_{out,err}.log`・`scratch/ggpo_strata_iso_5.{log,status}`・.114 `C:\Build\jobs\ggpo_iso5_seat2\run.log`。cleanup 済み: pktmon stop＋filter 削除両機・.114 サンプラータスク削除・Strata 復旧検証済み。
 - **記録**: 本節＋iso4 訂正ポインタ＋tsv。commit・push 後報告して停止。再 run は修正案判断待ち（自己判断で再 run しない）。
+  - **（2026-12-10 21:00 更新）**: 恒常ルール（診断 run 自律）により「判断待ち」表記は診断 run 範囲で不適用 → 次項の_iso6_ で再 run 実施。
+
+### 恒常ルール適用＋stagger 修正案 (b) 採用＋iso6 投入（2026-12-10 21:01 JST）
+
+- **恒常ルール（ユーザー指示 2026-12-10 20:58 JST）**: 診断 run はいちいち確認を求めず自律的に進める。止まるのは真の判断点（mainline 統合・設計確定・実装開始・delta gate 切替・ツール新規インストール等）のみ。「ユーザー判断待ち」表記は診断 run の範囲では適用しない。正典化: `docs/ai/rules/diagnostic-run-autonomy-rule.md`。
+- **採用した修正: (b) seat2 起動遅延（~195s）** — 理由: ユーザー条件「timeout 180000ms」を**両側とも正確に維持**できる（profile のみ変更・加算的＝可逆）・重複窓が広い（有効遅延範囲 7〜367s に対し seat1 boot 実測 186〜188s → 重複 ~170s）。(a)（seat2 480s）は条件逸脱のため不採用。(c)/(d) は複雑／調査要のため不採用。
+- **profile 追加（.114 `C:\Build\relay\profiles.json`・加算・既存エントリ无改変）**: `ggpo-live-seat2-heavy-aligned` — runCommand = `ping -n 196 127.0.0.1 >nul && powershell -NoProfile -ExecutionPolicy Bypass -File C:\Build\HokutoConvert\tools\ggpo\ggpo_session_live_seat.ps1 -Seat 2 -Port 25501 -Peer 192.168.2.104:25500 -TargetFrames 200 -Bit 1 -Period 15 -ConnectTimeoutMs 180000 -ExeRel scratch\build\PS2Recomp_ggpo_release\ps2xRuntime\ps2EntryRunner.exe`（他フィールドは `ggpo-live-seat2-heavy` と同一: runOnly/jobIsolation/runTimeoutMinutes 30/run.log）。JSON 検証済み（parse_ok・84 profile・ggpo-live-* 3 エントリ確認）。profiles.json は .114 ローカル（repo 外・git 管理外）→ 本節が正典記録。
+- **iso6 投入（21:01:20・pid 308・cycle_start 済み・idle 待ち）**: `heavy_build_run.ps1` -SkipBuild → PreRun: seat2 relay detached 投入（slug `ggpo_iso6_seat2`・profile `ggpo-live-seat2-heavy-aligned`）→ seat1 `launch_runner.ps1`（prefix `ggpo_strata_6_seat1`・iso5 と同一 12 環境変数 verbatim・200f/delay2/logging OFF/delta gate OFF/ConnectTimeoutMs 180000）→ Strata 復旧（config 明示・max_model_len=458752）。
+- **捕捉**: pktmon 両機実行中（`.104: scratch/evidence/pktmon_iso6_104.etl`／`.114: C:\Build\pktmon_iso6.etl`・filter UDP 25500/25501・全コンポーネント）＋ netstat サンプラー両機（`socket_iso6_104.log`／`C:\Build\diag\socket_iso6_114.log`・150×5s）。
+- **期待タイムライン（修正の検証目標）**: seat1 session ~T+188s（gate [T+188, T+368]）／seat2 job T+0 → sleep ~195s → session ~T+197（gate [T+197, T+377]）→ **重複窓 [T+197, T+368] ≈ 170s** → sync Established 期待（seat2 は T+197 以降 ~2 pkt/s 送信継続中・seat1 socket は T+188 から bind 済み）→ frame loop 200f。完走想定 ~T+240s＋restore ~35s。
+- **評価基準**: (1) 両 seat の progress イベント（SYNCHRONIZING → peer sync → RUNNING/frame loop）(2) frames=200・total_s（完走なら 60fps 判定: fps_equiv=200/total_s・Strata 停止下の 2-peer 実測）(3) netstat: 両機 socket 生存窓の重複 (4) pktmon: 双方向 Tx 窓の重複と handshake 後 traffic。stop 箇所・残存問題の記録。
+- **記録**: 本節＋tsv＋rule file。commit・push。結果は回収後次節へ追記（通知優先・保険 wakeup 21:20 JST）。
 
 ## 完了時 Memory Bank 操作
 
