@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（iso9 live delta 検証完了 — delta は LOSSY（heap/gp/runtime 領域の決定論的 marking gap: selfcheck match=0 x33/45＋missed 859/1568 両 seat 同一住所）→ 条件 3（session 整合性）未達 → gate ON は引き続き block。KI-42 修正 (a)（CD）不足 — heap/gp/runtime writer の marking 追加要。session 異常: seat1 大ストール 648s（save avg 2.76s・cause 未解決／.104 memory paging 推測）＋両 seat 1004 切断＋10 分非対称。両 seat 200f 完走。60fps 二層両方未達（logging＋ストール confounded）。seat2 exit=1＝wrapper artifact（3 回目）。cleanup 完了: pktmon 両機／sampler 両機／task／wakeup）
+**Status**: 進行中（バトル統合の設計完了 — docs/ai/reference/ggpo-battle-integration-design.md 新規作成: 単一フレーム駆動オンラインループ＋battle 窓 session／scene 検出（0x30bfc1 独立フック）／state 匹配分岐（第一段階 (a) 事前設定・目標 (b) 交換＋replay・(c) charselect session 不採用）／入力（HID→advanceOneFrame・frame delay 2）／full save ロールバック（delta gate OFF・窓内 MC 回避）／バトル終了（enum≠2→shutdown・rematch 新規 session）／シングルモード env ゲート最小影響／60fps 決定論（SCHED_DETERMINISTIC＋pacing＋desync 検出）／リスク・分岐点 9 件。設計のみ・未実装）
 **Date**: 2026-12-09
-**Next Action**: 報告して停止 — ユーザー判断待ち: (1) heap/gp/runtime marking gap 追及（KI-42 継続／guard-page VEH writer 特定）＝実装側項目 → 延期推奨（gate 非対称深掘り同様）。(2) seat1 ストール原因（.104 memory pressure 推測）は run 中 telemetry 要（if 調査）。(3) 60fps definitive 延期（ストール未解決＋本 run confounded）。delta gate は OFF 維持（条件 3 未達）。再 run はユーザー判断なしではしない
+**Next Action**: 報告＋commit＋push 済み・停止してユーザー判断待ち: バトル統合設計の精査＋実装ゲート。実装開始は明示指示必須。実装前の前提検証（設計書 §11・ブロッカー）: (1) 決定論モードでの scene 到達＝最重要（DELTA attract 止まりは pacing なし＋auto-op が attract→charselect メニュー遷移をしない交絡で「決定論 block」と未確定 → 決定論＋60fps pacing＋HID/scenario メニュー遷移で enum=2 到達＋battle 内部進行を検証）(2) 両側 state 一致＋session 開始 frame 一致 (3) battle 窓 desync 0 (4) state ring メモリ（full save 64 slot ≒2.2GB）(5) 終了の両側整合。段階化推奨: headless で netcode 統合検証 → presentation 層（§13.1・前提依存）→ 実プレイ 60fps。方向性: delta gate OFF 維持・marking gap 追及は実装ゲート開放まで延期・最終的に delta ON 目指す（60fps は条件ではない）
 
 ## 意図 / 背景
 
@@ -768,6 +768,36 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **cleanup**: pktmon 両機 stop＋etl2txt＋filter 削除（.104 1512 events／.114 1827 events・evidence 保存済み）。.114 task KiloSocketSamplerDiag9 削除。.104 sampler 終了（socket_iso9_104.log 保存）。保険 wakeup cancel。ack 不要（seat2＋メインサイクル両通知到達済み・処理済み）。
 - **エビデンス**: `scratch/ggpo_strata_iso_9.{log,status}`／`ggpo_strata_9_seat1_{out,err}.log`（err 102,660B）／`scratch/evidence/ggpo_iso9_seat2_err.log`（149,908B・.114 完全 stderr・selfcheck/missed の一次資料）／`ggpo_iso9_seat2_relay.log`／`pktmon_iso9_104.{etl,txt}`／.114 `C:\Build\pktmon_iso9.{etl,txt}`／`socket_iso9_{104,114}.log`／.114 `C:\Build\jobs\ggpo_iso9_seat2\`／解析脚本 `docs/ai/tmp/{iso9_heavy_run,validate_profiles_json}.ps1`（throwaway・gitignore）。
 - **記録**: 本節＋tsv。commit＋push。報告して停止。**heap/gp/runtime marking gap の追及（KI-42 継続・guard-page VEH capture による writer 特定）＝実装側／known-issue 項目 → ユーザー判断**（gate 非対称深掘りと同様延期推奨）。seat1 ストール原因の追及は run 中 memory telemetry 要（if 調査）。
+
+### ユーザー決定（2026-12-11 00:13 JST）: iso9 評価の方向性＋バトル統合の設計指示
+
+**方向性（恒久的・iso9 評価の決定）**:
+
+1. **heap/gp/runtime marking gap 追及は実装ゲート開放まで延期**。marking gap は delta ON へのクリティカルパス — delta ON を目指すならいずれ実装ゲートを開けてこの修正に進む。修正＝writer 特定＋`ps2MarkRdramDirty` 呼び出し追加の実装作業（実装ゲート項目）。判断が変わる条件: delta save 信頼性がハード要件化、または実装ゲート開放。
+2. **seat1 ストール原因の調査は延期**（clean 再 run が欲しくなるまで放置）。run 中 memory telemetry が必要。
+3. **60fps definitive は延期のまま**（ストール未解決＋iso9 は logging/DEBUG で confounded）。フレーム平均の実データ（iso7/iso8）は記録済み・再現済み。
+4. **delta gate は OFF 維持**（条件 3 セッション整合性未達）。pooled full save を継続。**最終的には delta save ON を目指す**。delta ON の条件は DELTA 完全性・D1/D2/D4 決定論・セッション整合性の 3 のみ。**60fps は条件ではない**。
+
+**作業指示: バトル統合の設計（設計のみ・実装なし）**:
+
+- live オンライン検証（iso9 まで）が終わったことを確認 → 次の段階として **GGPO ロールバックネットコード × バトルフロー（対戦開始〜終了）の統合設計**を実施。設計のみ。実装は設計の精査＋ユーザー承認＋明示的な実装開始指示の後。
+- **成果物**: `docs/ai/reference/ggpo-battle-integration-design.md`（新規・設計文書）。設計の根拠・トレードオフ・未解決の分岐点を明記。
+- **設計内容**（ユーザー指示どおり）: (1) セッション開始＝バトル開始時に session 開始・現行 headless session mode との違い・フルゲーム boot／シーン遷移との接続。(2) 入力処理＝バトル中の両プレイヤー入力収集と GGPO への受け渡し。(3) 状態管理とロールバック＝バトル中の state 保存／復元とロールバック範囲（対戦開始〜終了）・対戦外はロールバックなしの単純待機でメモリカード問題回避。(4) 対戦終了処理＝session 終了と状態整理。(5) シングルモードへの影響最小化（env ゲート・分離パス）。(6) 60fps での決定論担保。
+
+**設計の要点（詳細は成果物設計文書）**:
+
+- **推奨アーキテクチャ**: 単一フレーム駆動オンラインループ（step 基盤・boot〜結果画面まで）・battle 窓（scene `0x30bfc1` enum=2）中のみ GGPO session。対戦外は単純実行（ロールバックなし・MC 回避・§12.8 整合）。run()＋step() ハンドオフ代替はスケジューラ reset／スレッド引き継ぎリスクで不推奨。
+- **セッション開始**: scene 検出（`0x30bfc1` quad・毎フレーム・R013/auto-op 無関係の独立フック要）で enum=2 検出 → startSession＋waitForPeerSync（RUNNING ゲート）→ synced ループへ。**前提: 両側 state 一致**（GGPO 状態非照合 §15.1）。
+- **state 匹配（分岐・未解決）**: 第一段階推奨＝(a) 事前設定／同一スクリプト入力（signaling 不要・現行手動交換と整合・最小変更）。目標＝(b) 選択結果 signaling 交換＋replay。(c) charselect から session は**不採用**（ロールバック窓が charselect 化 → §12.8「窓=battle」＋ユーザー指示「対戦外単純待機」に反する）。games 側 VS 設定 mechanism は未検証（調査候補）。
+- **入力**: HID サンプリング（`PSPadBackend`・ControllerMap 論理入力・フレーム紐付け）→ `advanceOneFrame`（add_local_input → synchronize_input → used inputs で step → advance_frame・ggpo_session.cpp:501 再利用）。frame delay=2・seat→queue 映射 §15.4 踏襲。rc=4 は peer-wait ハードル（main.cpp:540-576）。
+- **状態／ロールバック**: full save（delta gate OFF・`onSaveGameState` ring slot・iso9 準拠）。rollback は session 窓内のみ（構造的に battle 限定）。対戦窓 MC アクセスなし（§13.7・9 run）→ MC ホスト状態乖離なし・MC coverage 拡張不要。state ring 64 slot（full save ≒2.2GB・メモリ確認要）。
+- **対戦終了**: enum≠2（trusted）検出 → frame 境界で shutdown → LOCAL へ（結果画面）。rematch は新規 session（§12.8）。ポーズは enum=2 のまま（session 維持・独立映射未確認）。
+- **シングルモード影響最小化**: 新 env ゲート（未設定なら従来動作不変）・GGPO ブロック内分離・auto-op scene 検出を一般化した別フック追加（auto-op 経路不変）・M4 ルール（gate default OFF）。
+- **60fps 決定論**: `PS2X_SCHED_DETERMINISTIC=1`（step 前提）＋ループ側 60fps pacing（simulation 先行させず prediction window 整合）＋フレームバジェット 〜4-7ms < 16.7ms（§14.5・full save 基準）＋desync 検出（per-frame state hash・§7.6/§14.3）。
+- **最重要リスク／前提検証（実装着手ブロッカー）**: **決定論モードでの scene 進行が未検証**。DELTA attract 止まりは pacing なし＋auto-op が attract→charselect メニュー遷移をしない（charselect でのみ START・:4863-4868）ため交絡しており「決定論 block」と確定せず。→ 実装前に検証 run 要: 決定論＋60fps pacing＋HID/scenario メニュー遷移で enum=2 到達＋battle 内部進行。他リスク: presentation 層が前提依存（§13.1・headless 検証は presentation なしで段階化可能）・state ring メモリ・session 開始 frame 両側一致・session 確立失敗時扱い。
+- **段階化推奨**: 検証 1-5（scene 到達・state 一致・desync 0・ring メモリ・終了整合）は headless で可能（iso7/8/9 踏襲）→ 「headless で netcode 統合検証 → presentation 層構築 → 実プレイ 60fps」の段階化が安全。
+
+**範囲／停止条件（ユーザー指示）**: 設計のみ・実装しない（設計確定＋明示的な実装開始指示なしには実装開始しない）・delta gate 切替しない（OFF 維持）・mainline 統合しない・cdb attach／GGPO ソース・debug ログ入手／job-runner.ps1 修正しない・Strata 停止／復旧は正規スクリプトのみ・記録はタスクファイル＋current-task.tsv（task_manager 経由）のみ・commit＋push 許可待ちしない。
 
 ## 完了時 Memory Bank 操作
 
