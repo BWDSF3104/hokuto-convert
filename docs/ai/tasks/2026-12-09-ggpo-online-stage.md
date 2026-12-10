@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（KI-42 修正 (a) targeted＋DELTA 検証 PASS＋mainline 反映＋delta gate OFF 維持。stagger 検定完了（glare 仮説反証）。60fps (b) single-seat timing run（synctest）: ring regression 修正コミット済み（6b69941）、.114 synctest 150f 完走（ring 修正有効・frame 0 通過・乖離なし・run exit:1 は script .ExitCode クォーク artifact・修正済み）。判定: session per-frame ≈ step＋save ≈ 13.4ms ＜ 16667us → プーリング済みフルセーブ（第一段）で 60fps 到達可能（KI-41 方法論 synctest 上限＋component 解析の推定・決定的確認は live オンライン/sync race 解消待ち）。~197 乖離は KI-40 artifact（オンライン非影響）。tools/ggpo/ コミット済み（c1a95c8）。）
+**Status**: 進行中（live オンライン rc=4 原因切り分け完了: (ii) .104 ローカル処理遅延（Strata 競合・step avg 96ms/max ~1s 対 .114 ~4ms）→ .114 予測ウィンドウ(8f)枯渇 → barrier。#3/#5 同一（.114 frame8/.104 frame17・load n=0）。GPU/レンダリングでない（.104 が RTX3090 で逆に9倍遅い・両機とも描画）。修正方針はユーザー判断待ち（自己判断実装しない）。delta gate OFF 維持。第一段60fps は synctest＋component 解析で到達可能推定（~13.4ms/frame）。KI-42 DELTA 検証 PASS＋mainline 反映済み。）
 **Date**: 2026-12-09
-**Next Action**: 60fps 決定的確認（live オンライン実 peer 計測または loopback sync race 解消）は後続タスク。delta gate OFF 維持。server/client 化は自己判断で実装しない。
+**Next Action**: live オンライン rc=4（.104 ローカル処理遅延→予測ウィンドウ枯渇）の修正方針はユーザー判断待ち。候補（提示のみ・推奨せず）: .104 側負荷の隔離／クリーン計測、両者速度を均衡させる test 設計、synctest＋決定論推定を十分とみなす、.104 低速源の追加調査。window 調整（iii）は棄却済み。自己判断で実装しない。delta gate OFF 維持。
 
 ## 意図 / 背景
 
@@ -269,6 +269,25 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **delta gate 判定**: **OFF 維持**。gate 3条件（DELTA 完全性＋D1/D2/D4 決定論＋session 整合性）中、最初の2つは run #3 で充足（DELTA live==recon・divergent=0・complete=1・D1/D2/D4 全 PASS）したが、**「session 整合性（state 破損なし）」が sync race で実行不能**（run #4 frame loop 未開始）のため 3条件すべてが充足せず ON にできない。
 - **synctest selfcheckとの緊張（gate ON 前に要確認）**: run #1 synctest は save 側 selfcheck が約30フレーム match=0＋missed page 1712件、run #3 DELTA 完全性テストは live==recon PASS — 両者とも「live==recon」を見るが別経路（synctest=GGPO save 時 per-frame・boot 窓含む／DELTA テスト=vblank 300→600 単一点・boot 後）で結果が食い違う。synctest の checksum（rollback 整合）は 150f 全 match のため実 rollback は成立しているが、selfcheck 不一致は boot 窓／per-frame marking の残課題として追跡が必要。
 - **残課題（ユーザー判断事項）**: 同期 race は delta gate 検証（session 系統）と live オンライン 60fps 計測の両方をブロック。以前「テスト環境問題として置いておく」とされたが、実際には検証経路を塞いでいる。race 解消（server/client 化等の判断を含む）か、synctest＋決定論結果のみで gate を判断かはユーザーが決定。
+
+### live オンライン prediction barrier（rc=4）原因切り分け: .104 ローカル処理遅延 → 予測ウィンドウ枯渇（2026-12-10 10:xx JST・ログ解析のみ・実装なし・修正はユーザー判断待ち）
+
+- **設定／結果**: .104（本端末・seat1・25500）↔ .114（remote・seat2・25501）live P2P（実 LAN）。試行 #3（`ggpo_live_online_3`）と #5（`ggpo_live_online_5`・firewall 承認後）。delta OFF（full save）・frame_delay=2・target 200f。両 seat とも sync 確立（1000→1001×4→1002→1003 RUNNING・waitForPeerSync 通過）後、直後に rc=4: **.114 frame 8 停止・.104 frame 17 停止**（`add_local_input failed rc=4`→`advanceOneFrame failed`）・load n=0（rollback ゼロ）・200f 未達。**#3 と #5 完全一致** — #5 は bit/period を 1/15 に揃えたが同一結果 → #3 の bit/period 不一致（.104=0/10 vs .114=1/15）は原因でない。
+- **原因（結論）: (ii) .104 ローカル処理遅延（速度非対称）が .114 の予測ウィンドウを枯渇**。rc=4 = `GGPO_ERRORCODE_PREDICTION_THRESHOLD`（ggponet.h:99）= `frames_behind(=_framecount - _last_confirmed_frame) >= MAX_PREDICTION_FRAMES(8)` barrier（sync.cpp:61・R3/§7.4 確立済み）。
+- **証拠1（速度非対称 ~24倍）**: .104 step avg 96-98ms・max 1.02-1.35s（stall 外れ値）・fps_equiv ~9。.114 step avg ~4ms・max ~17ms・fps_equiv ~81。.104 step は bimodal（min 227µs 高速／max ~1s）＝断続的 stall（競合型形状）・固定コストでない。
+- **証拠2（GPU/レンダリングでない）**: 両機ともレンダリング — .104 stdout `DISPLAY initialized・RTX 3090・3840x2160`、.114 stdout `DISPLAY initialized・GTX 1660 Ti・1920x1080`（ともに raylib ウィンドウ 640x448）。**.104 の方が高性能GPUなのに9倍遅い** → GPU/レンダリング解像度では説明不能。差は .104 の実行環境にある。
+- **証拠3（.104 環境＝Strata 競合・推定）**: .104（本端末）は Kilo/Strata エージェント（＋local model 推論）稼働、.114（remote）はクリーン。§7.4（local run の rc=4 解析）が既に「step max 838/851ms outlier（Strata メモリ圧迫）→ stall が peer 入力の8f超枯渇を引き barrier」同 pattern を特定済み（今回の ~1s stall＋1006 と一致）。断続 stall 形状も競合と整合。**ただし Strata 競合自体は run 中に直接計測していない**（不足証拠参照）。
+- **機構（連鎖）**: .114（高速・クリーン）は ~100ms で8フレーム進行するが .104（低速・loaded）は frame 1 未完了 → .114 は .104 の frame1-8 入力を受信できない（`_last_confirmed_frame`=0）→ 8フレーム予測 → frames_behind=8 → **.114 frame 8 で rc=4・exit**。.104 は継続 → .114 パケット >750ms 不在 → **.104 が 1006 CONNECTION_INTERRUPTED 発火**（.114 exit の下流帰結・原因でない）→ .104 は .114（停止済み）入力を予測 → frame 17 で frames_behind=8 → **.104 rc=4**。
+- **棄却した仮説（証拠付き）**:
+  - (i) 実ネットワーク遅延／ジッタ: 棄却。同一 LAN 低遅延（~1-10ms）。1006 は .114 exit（>750ms パケット不在）によるものでネットワーク遅延でない。#3/#5 の停止フレーム一致（8/17）→ systematic・random jitter を否む。
+  - (iii) frame_delay／prediction window 設定不整合: 棄却。8f window は GGPO 標準（MAX_PREDICTION_FRAMES=8）・frame_delay=2 は通常値。問題は .104 の病的な24倍低速であって、window が通常ジッタに対して狭いのではない。window 拡大は非対称を解消しない（rc=4 が遅延するだけ）。
+  - (iv) peer 入力がそもそも届かない片側単独実行: 原因としては棄却。.114 の last_confirmed=0 は .104 入力の遅到（.104 が低速）の症状。入力は「途絶」ではなく .104 は送っているが低速。原因は (ii)。
+- **§7.4 との対照**: §7.4（local）は barrier 直前に両側 `1005 TIMESYNC frames_ahead=3`（GGPO が高速側を減速させようとした）。今回の live は **1005 非発生** — .114 が TIMESYNC 作動前に 0→8 を駆け抜けて barrier。1006 は .114 のみ（.114 は 750ms timeout 前に exit）。
+- **不足証拠（refinement・(ii) 結論には影響しない）**: (a) per-frame の frames_behind 推移と peer 入力到達パターンは未ログ（per-frame debug なし）— rc=4 フレーム＋機構から推論。(b) Strata 競合は run 中直接計測未実施 — §7.4 先行＋.104-agent/.114-clean＋断続 stall 形状から推定。(c) .104 側の決定的律速源（Strata vs local LLM 推論 vs .104 他負荷 vs CD I/O）は未確定に切り分け。
+- **test 妥当性の示唆**: live test（.104 local-agent 込み ↔ .114 clean remote）は本質的に「loaded peer」と「clean peer」の対。 **.104 でエージェントが競合する限り速度非対称（→rc=4）は予期される**。これは「live オンラインによる60fps 決定的確認」の妥当性に影響する（§7.4「クリーンな .114 run（Strata 競合なし）では200f完走見込み」は .114 loopback の話で、今回の .104↔.114 とは構成が別）。
+- **missed pages 1712**: 本 rc=4 には無関係（KI-42 delta save marking gap・synctest run #1 由来・今回 live は delta OFF/full save）。
+- **診断 run は未実施**: 原因は既存ログで確定可能。同条件 run は同一非対称で rc=4 を再現するだけ。Strata 源の切り分けは条件変更を要し（本指示「同条件・コード変更なし」の範囲外）。
+- **修正方針: ユーザー判断待ち（自己判断で実装しない）**。候補（提示のみ・推奨はしない）: .104 側負荷の隔離／クリーン環境計測、両者速度を均衡させた test 設計、synctest＋決定論推定を十分とみなす（第一段60fps ~13.4ms/frame 到達可能と推定済み）、.104 低速源の追加調査。window 調整（iii）は棄却済み。
 
 ## 完了時 Memory Bank 操作
 
