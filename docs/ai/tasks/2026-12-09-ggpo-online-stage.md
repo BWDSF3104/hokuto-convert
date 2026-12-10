@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: Tailscale down/up 検証完了（2026-12-10 20:36）: Tailscale ドライバ仮説棄却（down/up 両状態で双方向 5/5 配信正常）。前回の「listener ゼロ受信・drop 層 OS 層確定」は bind 失敗 artifact として撤回（UdpClient(Any,port) が pwsh 7.6.11 で例外・未 bind）。正典ツール tools/analysis/udp_probe.ps1 新設（tmp listener/sender 廃止）。iso4 zero-progress の残る説明: iso 当時一時的状態（Tailscale 再起動で解消の可能性）か GGPO 内部（peerwait_2 対照と整合）。next（推奨）: 現行ネットワーク状態で full 2-seat 診断再 run — progress → 一時的状態と決着・valid 200f 取得へ、zero-progress 再発 → GGPO 内部確定（cdb/GGPO ソースが次判断点）。Strata 停止窓を伴うため再 run 開始はユーザー判断待ち
+**Next Action**: iso5 根本原因確定（2026-12-10 20:52・run 無効・60fps 保留）: boot stagger — seat1（.104・display/audio 初期化）process→session ~188s vs seat2（.114 headless）~1s のため両 seat の gate 窓が完全非重複（netstat: .114 socket [20:45:27,20:48:23] vs .104 socket [20:48:30,20:51:26]・7s 間隔／pktmon 両機: seat2 Tx 360 pkt [20:45:24,20:48:24]・seat1 Tx 361 pkt [20:48:29,20:51:30]・窓相互排除）。ネットワーク経路は健全・closed-port drop は正常動作。iso4「GGPO.dll 内部」結論は superseded（peerwait_2/loopback 完走と整合）。修正案候補記録済み: (a) 推奨 seat2 のみ gate 延長（新 profile -ConnectTimeoutMs 480000・profile のみ変更）／(b) seat2 起動遅延 ~190s（boot 変動に脆弱）／(c) bind 検知オーケストレーション／(d) seat1 boot 短縮調査 → ユーザー判断待ち・自己判断で再 run しない。
 
 ## 意図 / 背景
 
@@ -540,6 +540,7 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
   - パケット: NIC 層で双方向確認 — seat1→.114 **1444**（out 2166）／seat2→.104 **1440**（out 2160）→ ネットワーク経路は健全。
   - progress: 両 seat とも **SYNCHRONIZING progress イベントゼロ**（session started → gate → timeout のみ）→ GGPO が受信パケットを処理していない。
 - **結論**: socket・firewall・ネットワーク経路のすべてが健全で双方向パケットが NIC に到達する条件下で sync が完走しない → **原因は GGPO.dll 内部の受信／sync 処理**に切り分けられる。GGPO は prebuilt dll（ソース ツリー無し・black-box）。
+- **訂正（2026-12-10 21:00）**: 本節の「GGPO.dll 内部に切り分け」は **superseded** — iso5 で zero-progress の根本原因が **boot stagger**（seat1 の boot ~188s の間 seat2 の gate が既に閉じ、両 seat の socket 生存窓が非重複）と確定。本節の推論は「NIC 到達パケットは bind 済み socket に届くはず」を前提としていたが、相手側の窓では socket 未 bind（boot 中）で closed-port drop は正常動作。詳細は「iso5 診断 run」節参照。
 - **対照（未解決の対比事実）**: peerwait_2（16:33・同一 exe・LAN）は sync 完走観測（seat1 events 1000→1003）。iso1-4（17:44〜19:47）は zero-progress。exe・binary・context（seat1=scheduled-task worker・seat2=relay job）は同一でも結果が分かれる → intermittent。peerwait_2 と iso1-4 の Launch context の差（peerwait_2 seat1 の起動経路）は未確認。
 - **次の診断候補（run 要・ユーザー判断）**:
   1. **loopback 両プロセス test（現行 exe・Strata 不要・~2分）**: 現行 heavy exe で同一機 loopback 2 プロセス sync。完走なら exe 正常 → launch context 依存（worker/relay の起動文脈）を指す。完走しなければ現行 exe の regression（16:23 ビルド）を指す。最安の分岐点。
@@ -587,6 +588,27 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **エビデンス**: `scratch/evidence/ts_down_listener_{104,114}.log`・`ts_down_sender_{104,114}.log`・`ts_up_listener_{104,114}.log`・`ts_up_sender_{104,114}.log`（RECV/SENT/DONE 行・gitignore 対象）。
 - **next（推奨）**: **現行ネットワーク状態（配信健全確認済み）で full 2-seat 診断を再 run** — 最安の分岐点。progress 観測 → 前回失敗は一時的状態と決着・初の valid 2-peer 200f データ取得へ進める。zero-progress 再発（NIC inbound＋socket bind 条件充足のまま）→ GGPO 内部確定・cdb attach／GGPO ソース入手が次の判断点。本節は記録＋報告で停止する慣例どおり、再 run の開始判断はユーザーに一任（常時指示の診断自律運用とは別に、Strata 停止窓を伴うため）。
 - **記録**: 本節＋訂正ポインタ＋tsv。commit・push 後報告して停止。
+
+### iso5 診断 run（ggpo_strata_iso_5）: 根本原因確定 — boot stagger（seat1 ~188s vs seat2 ~1s）で gate 窓が非重複（2026-12-10 20:43-20:52 JST・run 無効）
+
+- **構成**: 三層ツール経路（`heavy_build_run.ps1` -SkipBuild → PreRun: seat2 relay detached 投入（slug `ggpo_iso5_seat2`・profile `ggpo-live-seat2-heavy`）→ seat1 `launch_runner.ps1`（prefix `ggpo_strata_5_seat1`）→ Strata 復旧）。DryRun で composed が iso4 と同一形状を検証済み。条件: 200f・delay 2・logging OFF・delta gate OFF・ConnectTimeoutMs 180000・Strata config 明示（`strata-qwen4-35b-a3b-ud-iq4_xs-ja-head.json`・max_model_len=458752）。捕捉: pktmon 両機（filter UDP 25500/25501・全コンポーネント・イベント喪失 0）＋ netstat サンプラー両機（`tools/analysis/socket_sampler.ps1`・150×5s）。
+- **タイムライン**: 20:43:50 投入 → 20:45:08 idle 検知 → 20:45:18 Strata 停止 → 20:45:21 PreRun 投入＋seat1 起動 → 20:45:23 seat2 job run → 20:48:24 seat2 exit（gate 180s timeout・runExit 1・run.log 929B）→ 20:48:29-30 seat1 session started（**boot ~188s**）→ 20:51:30 seat1 exit（gate 180s timeout・exit 1・err 374B）→ 20:52:06 Strata 復旧（458752 検証済み）・cycle_end exit=1。
+- **結果**: 両 seat とも `waitForPeerSync: timeout after 180000ms (peer never reached RUNNING state)`・SYNCHRONIZING progress イベント ゼロ → **run 無効・60fps 判定は保留**。
+- **根本原因（確定）: boot stagger — 両 seat の gate 窓が非重複**:
+  - netstat サンプル: .114 socket 生存 **[20:45:27, 20:48:23]**（36 サンプル）vs .104 socket 生存 **[20:48:30, 20:51:26]**（36 サンプル）→ **完全非重複（7s 間隔）**。
+  - pktmon 両機: seat2 Tx **360 パケット [20:45:24, 20:48:24]**／seat1 Tx **361 パケット [20:48:29, 20:51:30]**（各 ~2 pkt/s・gate 中ずっと送信）→ **ネットワーク経路は健全**。受信側 socket は相手の窓中に未 bind（seat1 は boot 中／seat2 は終了後）→ closed-port drop は正常 OS 動作であり障害ではない。
+  - boot 時間: seat1（.104・4K display＋audio 初期化）process→session **~188s**（out.log の raylib/GL/audio 初期化が 20:48:29 まで）／seat2（.114 headless）**~1s**（job run 20:45:23 → 初 Tx 20:45:24）。
+  - 設計前提のズレ: seat スクリプト header コメントは「180s gate が relay 起動 latency を吸収する」ことを想定（relay latency は秒級）— が、seat1 自身の boot（~188s）が seat2 の gate 窓全体（~181s）を超過 → 構造的な非重複。iso1〜5 の zero-progress はすべて本説明と整合（iso2 は seat1 不在・iso3 は seat2 relay 即時失敗＝別原因・残りは stagger）。
+- **supersede**: iso4 の「GGPO.dll 内部の受信／sync 処理に切り分け」は **superseded**（iso4 節の訂正ポインタ参照）。窓重複が成立すれば sync する説明は peerwait_2（sync 完走）と loopback test（完走・同一マシン両 seat 同時起動 → boot 整列 → gate 重複）とも整合。GGPO 内部は未確定のまま（proof 不要の説明で済む）。
+- **60fps**: 保留（valid 2-peer 200f データ無し）。
+- **修正案候補（記録のみ・実装せず・ユーザー判断待ち）**:
+  - **(a) 推奨: seat2 のみ gate 延長** — 新 relay profile で `-ConnectTimeoutMs 480000`（profile のみ変更・コード変更なし）。重複窓＝seat1 の gate 全体（180s）・seat1 boot 時間のばらつきに堅牢（seat2 は T+481s まで待機・runTimeoutMinutes 30 内）。Trade-off: ユーザー条件「timeout 180000ms」から逸脱（seat2 側のみ）・失敗時 seat2 job の duration 増。
+  - (b) seat2 起動遅延 — profile runCommand 前置 `ping -n 191 127.0.0.1 >nul &&`（~190s sleep）で両 gate 同時開始・両側 180s 維持。Trade-off: seat1 boot 変動に脆弱（遅延が seat1 の gate 窓内へ乗る必要）・余裕なし。
+  - (c) bind 検知オーケストレーション — .104:25500 の bind 検知後に seat2 投入。最堅牢だがオーケストレーション変更が複雑。
+  - (d) seat1 boot 短縮（~188s → 遅いコンポーネントspecific: audio 初期化／4K display／raylib）— 根本対策だが runtime 調査要・mainline 近接の可能性 → 別判断。
+- **mainline 修正示唆**: 無し（修正案は harness/profile 層）。
+- **エビデンス**: `scratch/evidence/pktmon_iso5_104.txt`（+`.etl`）・`pktmon_iso5_seat2.txt`・`socket_iso5_104.log`・`socket_iso5_114.log`・`ggpo_iso5_seat2_run.log`（929B ミラー）・`scratch/ggpo_strata_5_seat1_{out,err}.log`・`scratch/ggpo_strata_iso_5.{log,status}`・.114 `C:\Build\jobs\ggpo_iso5_seat2\run.log`。cleanup 済み: pktmon stop＋filter 削除両機・.114 サンプラータスク削除・Strata 復旧検証済み。
+- **記録**: 本節＋iso4 訂正ポインタ＋tsv。commit・push 後報告して停止。再 run は修正案判断待ち（自己判断で再 run しない）。
 
 ## 完了時 Memory Bank 操作
 
