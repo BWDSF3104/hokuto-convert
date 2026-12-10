@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: 診断再 run ggpo_strata_iso_2 は無効（seat1 未起動・ConvertTo-PhaseCommand の バックスラッシュエスケープ バグ・修正+検証済み）。捕捉: .114→.104:25500 IP 層到達確認・前 run zero-progress の原因は GGPO/socket 層未確定。再 run（両 seat 捕捉+netstat socket 確認）はユーザー判断待ち
+**Next Action**: iso3 評価: seat2 relay ジョブ即時失敗（runner-error・runner 無出力）→ seat1 単独 gate timeout → 無効。seat1 bind+送信（outbound 2166）実証。iso2 zero-progress は GGPO 受信/callback 層で未解決のまま。未解決: seat2 relay 即時失敗の内部理由（relay worker ログ探査・再現確認は run 要・ユーザー判断）。launch_runner artifact timing 修正済み。再 run はユーザー判断待ち
 
 ## 意図 / 背景
 
@@ -510,6 +510,17 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **pktmon 捕捉解析（.104/.114・UDP 25500/25501 フィルタ・18:19-18:26）**: .114 outbound **2160 パケット**（.114:25501 → .104:25500・seat2 sync request）・.104 inbound **1440 パケット**（NIC 到達）→ **ネットワーク経路 .114→.104:25500 は IP 層で到達可能**。逆方向（.104→.114）は両捕捉とも 0（seat1 不在のため予想通り）。inbound 1440 vs outbound 2160 の 720 パケット差は未説明（.104 pktmon ring / 窓差の可能性・ロスイベント報告なし）。
 - **結論**: ネットワーク経路は前 run（ggpo_strata_iso_1）の zero-progress の原因ではない（至少 .114→.104 方向はパケットが NIC に到達する経路を確認）。前 run は両 seat 存在下で経路到達ならパケットが届くはず → zero-progress の原因は **GGPO/socket 層に未確定残る**（候補: GGPO UDP socket の bind/listen 状態・pumpNetwork の受信経路・callback 配信・未検証）。次の診断手段（run 要・ユーザー判断）: 両 seat 存在下の捕捉＋run 中 netstat で socket 単位確認、または GGPO debug ログ。
 - **next**: ツールバグ修正後の再 run（ggpo_strata_iso_3 相当）＋両 seat 捕捉＋netstat socket 確認 → ユーザー判断待ち。自己判断で再 run しない。
+
+### 診断 run ggpo_strata_iso_3（pktmon＋netstat 両機）評価: seat2 relay ジョブ即時失敗 → seat1 単独 gate timeout → run 無効（2026-12-10 19:05-19:12 JST）
+
+- **タイムライン**: 19:05:55 cycle_start（pid 3128）→ 19:07:11 idle → 19:07:22 Strata 停止 → 19:07:25 seat1 起動＋seat2 relay 投入 → 19:07:27 seat2 job accepted → **同一秒 state=failed detail=runner-error**（run.log に run コマンド行はあるが LIVE-SEAT start 行なし・無出力）→ seat1 gate 180s → 19:11:41 seat1 exit 1 → 19:12:16 Strata 復旧（458752 検証済み）→ cycle_end。
+- **seat1（.104）**: socket bind 確認（netstat 1 エントリ・19:08:34〜）＋**outbound 2166 パケット**（.104→.114:25501 sync request 送信）＋**inbound 0** → gate timeout exit 1。bind/送信は正常動作を実証。
+- **seat2（.114）**: **relay ジョブ即時失敗で runner 未起動** — netstat 107 サンプル（19:05:44-19:14:36）全 matches=0（UDP socket 非 bind）、pktmon outbound 0、inbound 1444（seat1 のパケットが NIC まで到達するも listener 不在で OS が破棄）。
+- **結論**: iso3 の失敗原因は **seat2 relay ジョブの即時失敗（detail=runner-error・runner 無出力）**であり、GGPO socket 層ではない。seat1 の send 経路は正常を実証。iso2 の zero-progress（seat2 socket あり・送信 2160・.104 inbound 1440 なのに両側 progress ゼロ）は**未解決のまま**（GGPO 受信/callback 層の候補維持）。
+- **未解決**: seat2 relay 即時失敗の内部理由（.114 に relay worker ログ無し・C:\Build\relay* に log 無し）。候補: relay worker の run 起動失敗／harness 状態／競合。次探査: relay worker の内部ログ在場所の特定、または同 profile の単独再投入での再現確認（run 要・ユーザー判断）。
+- **launch_runner 欠陥修正**: artifact を WaitForExit **前**に取得しており通知に pre-run サイズ（err 0B/out 22B）が出ていた → 取得を wait 後へ移動（修正済み・本コミット）。
+- **60fps**: 評価せず（run 無効・seat2 不在）。
+- **next**: seat2 relay 即時失敗の再現確認＋relay worker ログ探査（ユーザー判断）→ 解決後 iso4 相当の診断 run（両 seat 捕捉）。GGPO 受信/callback 層の zero-progress は別途未解決。
 
 ## 完了時 Memory Bank 操作
 

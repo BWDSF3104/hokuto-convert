@@ -143,8 +143,11 @@ if ($Arguments) {
 } else {
     $p = Start-Process -FilePath $exe -WorkingDirectory $wd -RedirectStandardOutput $outLog -RedirectStandardError $errLog -PassThru -NoNewWindow
 }
-$artifacts = (Get-RunArtifacts -Paths @($errLog, $outLog)) -join '; '
 $exited = $p.WaitForExit($TimeoutMs)
+# Artifacts are read AFTER the wait: reading before WaitForExit reports the
+# pre-run (empty/stub) log sizes in the summary line (observed 2026-12-10
+# iso3: err size=0 / out size=22 while the runner was still booting).
+$artifacts = (Get-RunArtifacts -Paths @($errLog, $outLog)) -join '; '
 if (-not $exited) {
     "launch-runner: operation=run result=failure exit=2 fail_at=timeout pid=$($p.Id) artifact=$artifacts"
     "launch-runner timeout: pid=$($p.Id) still running after ${TimeoutMs}ms (not killed; stop manually)"
