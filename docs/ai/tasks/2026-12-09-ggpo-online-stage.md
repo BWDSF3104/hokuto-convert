@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: ツール修正3件完了（heavy wrapper Object[]/global exit・構造化 .status・プラグイン文言・launch_runner 統一・実証済み）＋ peer sync 調査: gate 循環待ち棄却（接続/パケット層・候補未検証・診断は実測要・ユーザー判断）。再 run 未開始（判断待ち）。プラグイン反映は次 Kilo 再起動時
+**Next Action**: 診断再 run ggpo_strata_iso_2 は無効（seat1 未起動・ConvertTo-PhaseCommand の バックスラッシュエスケープ バグ・修正+検証済み）。捕捉: .114→.104:25500 IP 層到達確認・前 run zero-progress の原因は GGPO/socket 層未確定。再 run（両 seat 捕捉+netstat socket 確認）はユーザー判断待ち
 
 ## 意図 / 背景
 
@@ -502,6 +502,14 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **Item 3 `tools/run/launch_runner.ps1`**: コメントベースヘルプ（`Get-Help` 可）・`-Help` スイッチ・冒頭チェック（必須 ExePath/LogPrefix・TimeoutMs 1〜86400000・EnvironmentJson 妥当性・exe/wd 存在）→ 誤用時 clear error＋ヘルプ＋exit 1・統一結果行 `launch-runner: operation=run result=<success|failure> exit=<N> artifact=<err|out log>|mtime|size [fail_at=runner|timeout]`。**実証**: help=0 / 引数なし=1 / timeout 0=1 / 成功 exit 0 / 失敗 exit 3（cmd /c exit）。
 - **Item 4 peer sync 調査: gate 循環待ち仮説は棄却**。根拠: (a) `waitForPeerSync` はループ内で `pumpNetwork(10)` を呼ぶ（`ggpo_session.cpp:390-392`・ggpo_idle が UDP handshake/sync を駆動）→ gate 待ち中もパケット処理は継続し、循環待ちでパケットが止まる設計ではない。(b) 本次 run のログは**両 seat とも SYNCHRONIZING progress イベントゼロ**（gate 行→timeout のみ・peerwait_1/2 は progress 行あり）→ sync パケットが**全く流れていない** = 接続/パケット層の失敗であり gate デッドロックではない。候補（未検証）: 新規プロセス文脈（seat1=scheduled-task worker・seat2=relay job）での UDP inbound firewall ブロック／ポート・bind 状態／その他。**次の診断手段（実測を伴う・ユーザー判断）**: 両機の firewall 状態（Get-NetFirewallProfile）・netstat・pcap 採取・staggered start 実験。
 - **再 run: 未開始**。接続層の失敗が未説明のままの盲再 run は Strata 窓の浪費になる見込みで、直前の指示（再 run はユーザー判断待ち）を尊重し停止。判断待ち。
+
+### 診断再 run（ggpo_strata_iso_2・pktmon 捕捉付き）＋ツールバグ修正（2026-12-10 18:19-18:27 JST）
+
+- **run 結果: 無効・seat1 未起動**: `launch_runner` が fail-fast（misuse: -EnvironmentJson is not valid JSON）。原因: `heavy_build_run` の `ConvertTo-PhaseCommand` が文字列引数を `\"` エスケープ（native 境界想定）でレンダリングするが、子プロセスは `pwsh -File` → pwsh の double-quote 文字列はバックスラッシュを literal のまま扱う → JSON 破損 → seat1 起動失敗。seat2 は不在の seat1 を 180s 待ち → runExit 1（mirror: state=done runExit=1）・build_exit=1・Strata 復旧 18:24:35（458752 検証済み）。
+- **ツールバグ修正（Common_Operations）**: `ConvertTo-PhaseCommand` の文字列引数を single-quote（`''` エスケープ）でレンダリング（pwsh -File 子プロセス安全・JSON literal 保証）。検証: DryRun の composed で `-EnvironmentJson '{"A":"B"}'`（single-quote literal）確認。
+- **pktmon 捕捉解析（.104/.114・UDP 25500/25501 フィルタ・18:19-18:26）**: .114 outbound **2160 パケット**（.114:25501 → .104:25500・seat2 sync request）・.104 inbound **1440 パケット**（NIC 到達）→ **ネットワーク経路 .114→.104:25500 は IP 層で到達可能**。逆方向（.104→.114）は両捕捉とも 0（seat1 不在のため予想通り）。inbound 1440 vs outbound 2160 の 720 パケット差は未説明（.104 pktmon ring / 窓差の可能性・ロスイベント報告なし）。
+- **結論**: ネットワーク経路は前 run（ggpo_strata_iso_1）の zero-progress の原因ではない（至少 .114→.104 方向はパケットが NIC に到達する経路を確認）。前 run は両 seat 存在下で経路到達ならパケットが届くはず → zero-progress の原因は **GGPO/socket 層に未確定残る**（候補: GGPO UDP socket の bind/listen 状態・pumpNetwork の受信経路・callback 配信・未検証）。次の診断手段（run 要・ユーザー判断）: 両 seat 存在下の捕捉＋run 中 netstat で socket 単位確認、または GGPO debug ログ。
+- **next**: ツールバグ修正後の再 run（ggpo_strata_iso_3 相当）＋両 seat 捕捉＋netstat socket 確認 → ユーザー判断待ち。自己判断で再 run しない。
 
 ## 完了時 Memory Bank 操作
 
