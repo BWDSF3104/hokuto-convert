@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（GGPO ライブラリ upgrade upstream 調査完了: pond3r/ggpo master は API・core handshake とも同一、flycast fork は core race ロジック不変 → upgrade は race を解消しない → 指示どおり実装せず停止報告）
+**Status**: 進行中（ファイアウォール恒久対処完了: UDP 25500-25501 着信 Allow の port ルール追加（Profile Any・build 非依存）＋ bind test で通知抑制検証 PASS。併せて heavy live 失敗の診断を訂正 — .104 イベントゼロは sync race でなくファイアウォール inbound UDP ブロック（12:43:33 自動 Block ルールが試行全期間有効・13:46:55 まで）。loopback race は別途 valid 維持）
 **Date**: 2026-12-09
-**Next Action**: GGPO upgrade は GGPO P2P sync race を解消しないと判明し指示どおり停止・報告済み（task file 記録）。次の方向性（race 受容＋synctest+決定論限定・flycast fork vendor 化・handshake 追加調査・他）はユーザー判断を仰ぐ。実装・mainline 統合・delta gate 変更・GGPO 依存入れ替え・rc=4 根本見直し・KI-42/battle 統合はいずれも不触。
+**Next Action**: ファイアウォール port ルール追加＋bind 検証＋記録済み・コミット push する。提案（ユーザー指示待ち）: ヘビー cross-machine live 再実行（sync block 要因除去済み・light #3/#5 が sync 実績）で cross-machine sync 確立とヘビー下の .104 フレーム速度・60fps 直接実測可能性を確認。GGPO upgrade 方向性判断は訂正接受済で再検討可能（cross-machine が race で block だった根拠は撤回・loopback race は残存）。実装・mainline 統合・delta gate 変更・GGPO 依存の入れ替え・KI-42/battle 統合はいずれも不触。
 
 ## 意図 / 背景
 
@@ -365,6 +365,31 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **結論: GGPO upgrade は race を解消しないと判明 → 指示どおり停止・報告（実装しない）**。(1) pond3r/ggpo master は API・core handshake とも同一で race 解消の変更なし。(2) flycast fork は core の race ロジックを不変のまま保持（差分は verification・dynamic peer learning・FIXME re-queue・guard で、race 対策として未実証）。(3) どの upsteam/fork にも一方向 sync 認識 race の修正は文書化されていない。(4) flycast fork を vendor する場合は 8 引数 API・VerificationData・send_message/on_message への適合＋flycast 独自依存の導入となり、race 解消は実証できないため適合作業の見込みは大的な割にリターン未実証。
 - **代替方向（提示のみ・推奨はしない・ユーザー判断）**: (1) **race を断続的・環境依存事象として受け入れ、session 検証を synctest＋決定論推定（~13.4ms/frame）に限定**（live 2-peer 直接計測をあきらめる）。(2) **flycast fork の vendor 化＋8 引数 API 適合**（race 解消は未実証・適合作業大的）。(3) **upstream handshake retry/random 機構の追加調査**（先行事例・issue 検索の深掘り・見込み中）。(4) **rc=4 を retry 化**（前節候補 (3)・sync 未確立の本案には不十分可能性・症状緩和のみ）。
 - **next（ユーザー判断待ち・自己判断で実装しない）**: upgrade は race 非解消と判明し停止・報告済み。次の方向性（race 受容＋synctest/決定論限定・flycast fork vendor 化・handshake 追加調査・他）はユーザー判断を仰ぐ。実装・mainline 統合・delta gate 変更・GGPO 依存の入れ替え・rc=4 根本見直し・KI-42/battle 統合はいずれも不触。
+
+### ファイアウォール ブロック通知の恒久対処（port ルール追加）＋ heavy live 失敗診断の訂正（2026-12-10 13:4x-14:0x JST・ユーザー報告対応・調査→修正→検証済み）
+
+- **ユーザー報告（2026-12-10 13:47）**: ファイアウォールのブロック通知と承認画面がまた出た。毎回手動承認が必要 → 自動対処を希望。推測: GGPO ランナー（ps2EntryRunner.exe）の UDP ポート listen で着信ブロック通知・exe パスがビルドごとに変わってプログラムパス紐づけルールが新 exe に適用されない。
+- **調査結果（ファイアウォールイベントログ・ルール・プロファイル）**:
+  - **13:47 の通知の正体**: 13:46:55-58 にイベント 2099 ×12 — ヘビー exe（`PS2Recomp_ggpo_release`）とライト exe（`PS2Recomp_ggpo_ninja`）の UDP+TCP 着信ルールが **Allow に変更**（変更ユーザー = ユーザー SID・変更アプリ dllhost.exe = 承認ダイアログ）。ユーザーが 13:46 に両 exe のダイアログを承認。
+  - **自動 Block ルールの生成時刻**: 12:43:33 にヘビー exe UDP+TCP **Block** ルール自動追加（イベント 2097・サービス SID・svchost.exe）= ヘビー live 試行（.104 seat 12:43:31 起動）のソケット bind 時。09:58:26 にライト exe も同模式（Block 自動追加→13:46:57 まで Block 維持）。12-09 20:49:56 に `unified_dev_noltcg_ninja` exe も Block 自動追加→21:10:11 ユーザー承認で Allow。
+  - **ポートルールは存在しなかった**（UDP 25500/25501 の port filter ゼロ）。プログラムパスルールのみ（3 exe パス・いずれも 13:46 承認後は Allow/Inbound/Private）。
+  - **ネットワークプロファイル**: 両アダプタとも Private（「ネットワーク 6 イーサネット」＋ Tailscale）。
+  - **ランナーは UDP のみ**: runner source に TCP ソケット無し（GGPO は udp_proto・SOCK_DGRAM のみ・grep 確認）。ファイアウォールの TCP Query User ルールは通知フローの artifacts → **UDP ポートルールで十分**。
+  - **シェルは管理者権限**（High mandatory level）確認 → `New-NetFirewallRule` を直接実行可能（Kilo 権限で追加可能・停止報告不要の条件）。
+- **訂正: ヘビー live 試行（12:43）の失敗原因は sync race でなくファイアウォール inbound block**: 12:43:33 の Block ルールは **13:46:55（ユーザー承認）まで有効** = ヘビー試行（12:43:31〜12:46:38・3分7秒）の**全期間中 .104 の着信 UDP がブロック**されていた。→ .104 は .114 のハンドシェイクパケットを一切受信せず → GGPO イベントゼロ（1000 CONNECTED にすら未到達）→ 180s timeout → exit 1。**前節「GGPO P2P sync race の cross-machine live への出現」（commit 5122f75）の帰属は本試行について撤回**（訂正）。一方向模式（.114 は sync 完走・.104 は受信ゼロ）は .104 inbound block のまさにその形状（Windows ファイアウォールの既定 outbound は許可）。
+  - **loopback sync race は別途 valid**: ggpo_clean_1/2・stagger_1/2（127.0.0.1・light exe）はファイアウォールの inbound filtering を通らない（loopback 除外）→ loopback で観測された一方向 sync 認識はファイアウォール無関係の別現象として残る。
+  - **cross-machine が race で block されることは実証済みではなかった**: #3/#5（light・firewall 承認後）は cross-machine で両 seat sync 完走 → cross-machine ハンドシェイクは race で本質的に block されない。ヘビー試行が cross-machine race の証拠ではなかった。
+  - **影響（判断待ち事項の前提が変化）**: 「2-peer live session は sync race で block」の cross-machine 側の根拠は崩れる。GGPO upgrade 調査の結論（upgrade は race を解消しない・loopback race に対し）は有効のままだが、「cross-machine が race で block している」 motivated は撤回。**ファイアウォール修正後、ヘビー cross-machine live を再実行すれば sync 到達見込み**（light #3/#5 が実績）→ 残る論点は rc=4 の速度非対称（.104 Strata 負荷疑い・前々節）のみ。
+- **修正（port ベースルール追加・ユーザー希望どおり）**:
+  - 追加ルール: `GGPO Runner UDP 25500-25501 Inbound` — Direction Inbound・Action Allow・Protocol UDP・LocalPort 25500-25501・**Profile Any**・Program Any・Enabled True・PolicyStoreSourceType Local（永続）。
+  - **port ベース → build 依存なし**: exe パス（light/heavy/今後の新 build dir）が変わっても UDP 25500/25501 はカバー → 再承認不要。GGPO が使うポートのみ（必要最小限・広範な許可なし）。
+  - Profile Any の選択: 現ネットワークは Private だが、プロファイル変化（Public 再分類）でも通知が再発しないよう Any。ポートスコープが最小性の担保。Private のみに絞りたい場合は 1 行変更で可。
+  - 既存のプログラムパス Allow ルール（3 パス・ユーザー承認済み）はそのまま維持（無害・冗長だが削除しない）。
+  - 実装: `docs/ai/tmp/fw_ggpo_add_port_rules.ps1`（使い捨て・gitignore 対象・rules 冪等追加＋検証出力）。実行結果: ルール追加＋登録検証済み（Protocol UDP・LocalPort 25500-25501・Program Any・Enabled True）。
+- **検証（bind test・`docs/ai/tmp/fw_ggpo_bind_test.ps1`・13:54:47 実行）**: ヘビー exe を session mode で起動（port 25500・unreachable peer 192.168.2.254:25501・gate 15s）。結果: `[ggpo] session started: players=2 input_size=4 port=25500 frame_delay=2 seat=1`（**bind 発生確認**）→ gate timeout → exit 1・elapsed 19s。**bind 中のファイアウォールルールイベント ゼロ**（2097/2099 ps2EntryRunner なし）→ **通知抑制 PASS**。修正前は同形式の bind のたびに自動 Block ルール＋ダイアログが生成された（09:58:26・12:43:33 の実績）。
+- **.114 側（参考・未変更）**: .114 は headless（通知なし）。#3/#5 で .114 の inbound UDP 25501 が動作実証済み（sync 完走）→ .114 のファイアウォール変更不要と判断（指示スコープも .104 のみ）。
+- **制約遵守**: 決定論は不変（ファイアウォールルールは guest/runtime コードに非干渉・bind test の runner は決定論 scheduler env で起動）。delta gate OFF 維持。mainline 統合・battle 統合・KI-42 不着手。GGPO 依存の入れ替えなし。
+- **next（提案・ユーザー判断）**: **ヘビー cross-machine live 再実行（.104↔.114）** — ファイアウォール修正により sync block 要因が除去済み。再実行で (1) cross-machine sync 確立（race でなくファイアウォールだった confirmation）、(2) ヘビービルド下の .104 フレーム速度計測（rc=4 速度非対称・Strata 負荷疑いの再評価）、(3) 60fps 直接実測（3.1.4）が可能性として開く。実行はユーザー指示を待つ（本節はファイアウォール対応の範囲で完結・live 再計測は別の作業）。GGPO upgrade の方向性判断も本訂正を踏まえ再検討可能（cross-machine が race で block だった根拠は撤回・loopback race は残存）。
 
 ## 完了時 Memory Bank 操作
 
