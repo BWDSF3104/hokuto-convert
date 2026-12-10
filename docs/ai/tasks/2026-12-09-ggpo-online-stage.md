@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（iso8 完走成功 — 再現性判定: gate 非対称パターンは系統的（2/2 再現）・遅れ幅は変動（13.7s→~3.0s）。両 seat 200f 完走。60fps 二層判定データも再現（フレーム平均達成: seat1 13526us/seat2 9613us < 16667us、セッション単位未達: seat2 wall 34.8fps）。seat2 job exit=1 = wrapper ExitCode null artifact（2/2 再現）。cleanup 完了: pktmon 両機/sampler 両機/task/wakeup/ack）
+**Status**: 進行中（iso9 live delta 検証完了 — delta は LOSSY（heap/gp/runtime 領域の決定論的 marking gap: selfcheck match=0 x33/45＋missed 859/1568 両 seat 同一住所）→ 条件 3（session 整合性）未達 → gate ON は引き続き block。KI-42 修正 (a)（CD）不足 — heap/gp/runtime writer の marking 追加要。session 異常: seat1 大ストール 648s（save avg 2.76s・cause 未解決／.104 memory paging 推測）＋両 seat 1004 切断＋10 分非対称。両 seat 200f 完走。60fps 二層両方未達（logging＋ストール confounded）。seat2 exit=1＝wrapper artifact（3 回目）。cleanup 完了: pktmon 両機／sampler 両機／task／wakeup）
 **Date**: 2026-12-09
-**Next Action**: 報告して停止 — ユーザー判断待ち: gate 非対称の深掘り（基準上系統的再現→価値あり。要 GGPO 内部ログ/ソースビルドの制約解除。推奨: 実装ゲート開放まで深掘りは延期 — ライブラリパッチは由来禁止（KI-41 先例）、実行可能な修正は runner 側=実装ゲート項目、hold ループが完走 2/2 を担保）。60fps definitive は依然延期（ストール未解決）。delta gate は OFF 維持（方向: live delta 検証→session integrity 確認で gate ON。run 条件判断はユーザー待ち）
+**Next Action**: 報告して停止 — ユーザー判断待ち: (1) heap/gp/runtime marking gap 追及（KI-42 継続／guard-page VEH writer 特定）＝実装側項目 → 延期推奨（gate 非対称深掘り同様）。(2) seat1 ストール原因（.104 memory pressure 推測）は run 中 telemetry 要（if 調査）。(3) 60fps definitive 延期（ストール未解決＋本 run confounded）。delta gate は OFF 維持（条件 3 未達）。再 run はユーザー判断なしではしない
 
 ## 意図 / 背景
 
@@ -730,6 +730,44 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **mainline 修正示唆**: 無し（runner 挙動は正しい: hold ループが両 run でストールを吸収し完走 2/2。§7.4 原則維持）。
 - **エビデンス**: `scratch/ggpo_strata_iso_8.log`／`ggpo_strata_8_seat1_{out,err}.log`／`scratch/relay_artifacts/ggpo_iso8_seat2/run.log`（フィルタ版）／**.114 `C:\Build\HokutoConvert\scratch\ggpo_live_seat2_err.log`（完全 stderr・「peer caught up」5 行含む一次資料）**／`scratch/evidence/pktmon_iso8_{104.txt,seat2.txt}`（+.etl 両機）／`socket_iso8_{104,114}.log`／.114 `C:\Build\jobs\ggpo_iso8_seat2\{run.log,.status}`／解析脚本 `docs/ai/tmp/pktmon_iso7_{timeline,detail}.ps1`・`iso8_heavy_run.ps1`（throwaway・gitignore）。
 - **記録**: 本節＋tsv。commit・push 後報告して停止。深掘り判断（系統的再現 → 基準上価値あり・要 GGPO 内部制約解除）＝ユーザー判断。
+
+### ユーザー決定（2026-12-10 22:29 JST）: iso9 live delta 検証承認＋深掘り／definitive 延期
+
+- **決定 1 gate 非対称の深掘り延期**: 実装ゲート開放まで深掘りしない。深掘りは GGPO 内部ログ／ソースビルドの制約解除が要る。hold ループが両 run で完走 2/2 を担保・放置時の実害はセッション単位 timing のみ。修正もライブラリパッチ（由来禁止）か runner 側 gate 調整（実装ゲート項目）のいずれか。判断が変わる条件: definitive セッション単位 60fps がハード要件化、または実装ゲート開放。
+- **決定 2 60fps definitive 延期のまま**: ストール未解決のため definitive 確認は延期。フレーム平均の実データは記録済み・再現済み。
+- **決定 3 live delta 検証承認**: 最終的に delta save ON を目指す。残る条件はセッション整合性（条件 3）のみ。live 2-peer セッションで delta 検証を行い live==recon を確認。あわせて seat 間最終状態一致を確認（iso8 では seat2 load n=8 vs seat1 load 0 で未検証）。run #1 の boot-window 問題（frame 30 付近で 1712 ページ missed）を考慮。
+- **run 条件**: 200f・frame delay 2・timeout 180s・logging ON・delta 計算 ON（run 条件変更＝承認済み）・delta gate OFF（pooled full save が正）＝gate 切替しない・Strata 停止/復旧は正規スクリプトのみ・三層ツール（heavy_build_run／ps2_build／launch_runner）＋peer-sync・pktmon 両機＋netstat サンプラ併用・完走時 timing から 60fps 二層判定・記録＋commit＋push＋報告して停止。
+- **範囲／停止条件**: 診断 run は run 条件範囲で自律進行・run 条件のさらなる変更しない・delta gate 切替しない（OFF 維持・gate ON は条件 3 確認時の判断事項）・mainline 統合／設計確定／実装開始しない・cdb attach／GGPO ソース・debug ログ入手／job-runner.ps1 修正しない・記録はタスクファイル＋current-task.tsv のみ・commit＋push 許可待ちしない。
+
+#### iso9 env mapping（コード現実＋実装解釈）
+
+- **コード現実（ggpo_session.cpp:611-741 確認）**: `PS2X_GGPO_DELTA` は save 経路と delta 検証を司る単一フラグ。self-check（live==recon・668-688）と marking-diff（missed pages・692-741）は `useDelta && !isBase`（＝DELTA=1 の delta フレーム）でのみ実行。**「full save 経路＋delta 並行計算」の shadow モードは存在しない** — DELTA=0（full save）では delta を計算しないため live==recon の delta 検証は不可（DEBUG の full-save ラウンドトリップチェックのみ）。
+- **マッピング**: 「delta 計算 ON」＝`PS2X_GGPO_DELTA=1`（delta 検証を可能にする唯一の経路）。「delta gate OFF／gate 切替しない」＝**本番判断は不変**（コード既定 OFF・gate ON は本 run で条件 3 が確認できた後の判断事項に残す）— 範囲の「gate ON は条件 3 が確認できたときの判断事項」と整合。「logging ON」＝`PS2X_GGPO_DEBUG=1`（self-check＋per-frame hash）＋`PS2X_GGPO_SEAT_LOG=1`（seat ログ）。「delta を full save と並行して計算」＝self-check の仕組み（delta を full save base 上に再構築し live と照合・base フレーム自体は full save）。
+- **fps 汚染注記**: DEBUG／SEAT_LOG は per-frame cerr 出力 → 本 run の fps_equiv は汚染（iso7/8 未満）。60fps 二層判定は best-effort（主目的は delta 検証・fps ではない）。
+- **seat2 の DELTA 有効化**: wrapper `ggpo_session_live_seat.ps1` は DELTA パラメータなし（delta OFF ハードコード）→ **`-Delta` スイッチ追加**（既存 `-DebugHash`／`-SeatLog` と同 pattern・既定 OFF＝gate-OFF 維持・既存 profile 無影響）。ローカル正本＋.114 同期。新 profile `ggpo-live-seat2-heavy-delta`（既存 ggpo-live-seat2-heavy の runCommand＋`-Delta -DebugHash -SeatLog`）。テストハーネス変更（mainline／job-runner.ps1 に非該当）。
+- **seat 間最終状態一致**: 両 seat の DEBUG per-frame rdram hash（`[ggpo:dbg] save frame=N rdramHash=0x...`）を最終 frame 200 で比較 → match＝一致確認。
+- **boot-window 考慮**: run #1 は frame 30 付近で 1712 ページ missed（KI-42 marking gap・boot window）。iso9 の self-check は boot window フレームで missed pages を示す可能性がある — 既知 KI-42 boot-window gap と新規 session 固有問題の帰属を切り分け（run #1 との住所／extent 比較＋boot 後フレームが match=1 かの確認）。
+
+### iso9 結果: live delta 検証 — delta は LOSSY（heap/gp/runtime 領域の決定論的 marking gap）。条件 3（session 整合性）未達 → gate ON は引き続き block。session 異常: seat1 大ストール 648s＋両 seat 1004 切断（2026-12-10 22:46-22:57 JST run・23:0x 解析）
+
+- **実行**: メインサイクル ggpo_strata_iso_9 exit 0（14 分 20 秒・22:43:45 投入→22:58:05 終端）。両 seat 200f 完走。session 確立（両 seat 1000→1001×4→1002→1003 peer synchronized）。save mode: base 21-22／delta 180-193／full 0（DELTA=1 確認・gate 経路は delta save）。
+- **delta 検証（本命発見）: delta は lossy → 条件 3 未達**:
+  - selfcheck（live==recon・save 時 base⊕delta 再構築 vs live hash）: seat1 match=1 ×147／**match=0 ×33**。seat2 match=1 ×148／**match=0 ×45**（load n=2 の rollback 再実行による重複フレーム含む）。delta フレームの ~18-23% が live==recon 不一致。
+  - missed pages: seat1 **859**／seat2 **1568**。**両 seat 同一住所**（0x12000・0x75000・0x2c4000-0x2c6000・0x2fc000・0x302000-0x304000・0x363000-0x364000・0x39b000-0x3a3000）＝**決定論的 marking gap**（game/runtime 書き込み marking の性質・session 健康状態に依らない）。
+  - **gap 領域＝heap/gp/runtime 必須領域**: 0x2c4000-0x2c6000（sbrk cursor 0x2C4B0C 近傍）・0x2fc000（record manager 0x2FC4C0 近傍）・0x302000-0x304000（gp 0x304070 近傍）・0x39b000-0x3a3000（ELF 終端 0x39B100／heap 開始）・ELF 0x12000/0x75000/0x363000。**KI-42 の CD extent（0x8d2000-0x91c000・修正 (a) で解消済）ではない** → **KI-42 CD 修正超出の marking gap: heap/gp/runtime writer が ps2MarkRdramDirty を呼んでいない**。
+  - match=0 分布: boot（2-9・29）＋散在（65-78・132-149・197-199・~67 フレーム周期のクラスタ）— **boot window だけでなく session 通算で恒常**（run #1 の boot-window 問題は subset にすぎない）。
+  - **結論: session 整合性（gate 条件 3）未達。delta save は heap/gp/runtime 変化を喪失 → rollback で stale heap/gp 復元 → state 破損。delta gate ON は引き続き block。KI-42 修正 (a)（CD 経路）は不十分 — heap/gp/runtime writer の特定（guard-page VEH capture）＋marking 追加が要る（KI-42 下一步・実装側項目）。**
+- **session 異常（cause 未解決・flag）**:
+  - **seat1 大ストール**: total_s=**648**（10.8 分）・save avg=**2.76 秒**（max 24.7 秒）・fps_equiv=**0.31**・us avg=3.24 秒・load n=0（rollback ゼロ・peer 喪失後 predicted にて 200f 到達）。save min 35.7ms（通常）だが avg が最大値により 2.76 秒へ — 断続的ストール。
+  - **seat2**: total_s=21.66・fps_equiv=25・save avg=37.9ms・load n=2・rc=4 storm＋1006/1007×3＋1004。
+  - **両 seat 1004（切断）**: seat1 のフレーム間隔が最大 25 秒 → seat2 の disconnect timeout（5000ms）超過 → seat2 1006/1007 flap → 1004。seat1 も peer 喪失後 1004。
+  - **非対称**: seat2 は 22:46:56 に 200f 完走 exit、seat1 は 22:57:29 まで継続（**10 分差**）。
+  - **原因仮説（未確認）**: seat1 の DEBUG（selfcheck 32MB copy＋marking-diff 8192 ページ memcmp ランダム access）が page-fault 敏感 → .104 memory pressure で paging → save 2.76 秒。seat2（.114・RAM 余裕）は高速。ただし iso7/8（.104・full save 2GB ring・sequential）は高速（13ms）だった — iso9 の random 32MB access が iso7/8 sequential より page-fault 敏感（**推測**）。run 中の .104 memory telemetry 未取得 → **未解決**。
+- **60fps 二層判定（best-effort・confounded）**: フレーム平均 seat1 0.31（ストール駆動）／seat2 25（logging 汚染＋rc=4）— **両方 60fps フレーム平均未達**。セッション単位 両方未達（非対称 wall: seat1 648s／seat2 21.66s）。DEBUG/SEAT_LOG の per-frame cerr が fps_equiv を汚染（seat2 25 は iso8 104 未満）。clean 計測でない（ストール＋logging）→ **60fps 判定は本 run から決着させない**。
+- **seat2 job exit=1＝wrapper ExitCode null 経路（3 回目再現・iso8/iso9）**: seat2 exe は完走分の timing 全行を出力。wrapper `$null -ne 0` → exit 1。修正候補＝終了コード取得の堅牢化（ツール変更 → 承認後実施）。
+- **cleanup**: pktmon 両機 stop＋etl2txt＋filter 削除（.104 1512 events／.114 1827 events・evidence 保存済み）。.114 task KiloSocketSamplerDiag9 削除。.104 sampler 終了（socket_iso9_104.log 保存）。保険 wakeup cancel。ack 不要（seat2＋メインサイクル両通知到達済み・処理済み）。
+- **エビデンス**: `scratch/ggpo_strata_iso_9.{log,status}`／`ggpo_strata_9_seat1_{out,err}.log`（err 102,660B）／`scratch/evidence/ggpo_iso9_seat2_err.log`（149,908B・.114 完全 stderr・selfcheck/missed の一次資料）／`ggpo_iso9_seat2_relay.log`／`pktmon_iso9_104.{etl,txt}`／.114 `C:\Build\pktmon_iso9.{etl,txt}`／`socket_iso9_{104,114}.log`／.114 `C:\Build\jobs\ggpo_iso9_seat2\`／解析脚本 `docs/ai/tmp/{iso9_heavy_run,validate_profiles_json}.ps1`（throwaway・gitignore）。
+- **記録**: 本節＋tsv。commit＋push。報告して停止。**heap/gp/runtime marking gap の追及（KI-42 継続・guard-page VEH capture による writer 特定）＝実装側／known-issue 項目 → ユーザー判断**（gate 非対称深掘りと同様延期推奨）。seat1 ストール原因の追及は run 中 memory telemetry 要（if 調査）。
 
 ## 完了時 Memory Bank 操作
 
