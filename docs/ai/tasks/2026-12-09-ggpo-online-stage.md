@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（ツール化三層構成完成後、統合ヘビー実行スクリプト経由で Strata 隔離 run 投入: heavy ggpo_strata_iso_1・pid 6176。構成: Common_Operations/scripts/heavy_build_run.ps1（統合・c371783）→ PreRun=seat2 relay ggpo_strata_seat2（Detached）&& Runner=tools/run/launch_runner.ps1（汎用ランチャー・2e3a0dc）seat1（GGPO session env・heavy exe・200f・delay 2・Bit1/Period15・connect 180000ms・timeout 780000ms・LogPrefix ggpo_strata_1_seat1・logging OFF・delta OFF）。Strata ロジックは background_build_heavy.ps1 start 委任で再利用・-ConfigName 明示・SkipBuild。旧 GGPO 特化 ggpo_live_seat1_launcher は削除済み・tools/build/ps2_build.ps1（汎用ビルド）追加・ツール化ルール docs/ai/rules/script-toolification-rule.md 記録）
+**Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: ggpo_strata_iso_1 の終端を確認（.status/.meta・log 末尾・ggpo_strata_1_seat1_err.log/_out.log・ミラー ggpo_strata_seat2_run.status）＋ Strata 復帰検証。同期確立・2-peer 200f 完走・rc=4/peer caught up・timing で 60fps 妥当性を評価し記録・commit。seat2 ハング時は .114 側を確認。保険 wakeup 約 35 分後。worker 内 config スキャン失敗の根本原因は未特定（-ConfigName 明示が恒久回避策）。
+**Next Action**: ggpo_strata_iso_1 は無効（両 seat peer sync 未確立・60fps 保留）。heavy wrapper の Object[] 変換修正と .status 構造化・プラグイン文言統一・launch_runner パターン統一を反映後、peer sync 確立調査（gate 循環待ち仮説）と再 run
 
 ## 意図 / 背景
 
@@ -484,6 +484,16 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
   3. **"peer caught up" メッセージ改善**: disconnect exclusion と真の catch-up を区別してログ（小修正・項 2 とバッチ）。
   4. **ggpo.log ↔ sync クラッシュ相関**: 計測 run は logging OFF 継続。logging OFF でクラッシュが再発すれば dll 内部の sync 完了 path 疑いへ（dump 解析・項 2 の cdb 整備と共用）。
 - **制約遵守**: 決定論不変・delta gate OFF 維持・mainline/battle/KI-42/GGPO 依存の入れ替え不触。修正は scratch 作業ツリー（main.cpp peer-wait）のみ・vendor snapshot 未反映。
+
+### Strata 隔離 run（ggpo_strata_iso_1・heavy・統合スクリプト経路）: 両 seat peer sync 未確立・run 無効・60fps 判定保留（2026-12-10 17:31-17:52 JST）
+
+- **構成**: 統合スクリプト `heavy_build_run.ps1` 経由（Strata 停止 → PreRun seat2 relay detached 投入 → seat1 `launch_runner.ps1` → Strata 復旧）。`-ConfigName` 明示（worker 文脈のスキャン失敗への恒久対策）。200f / delay=2 / Bit1 / Period15 / timeout 180s / logging OFF / delta gate OFF。seat1 env は harness の 12 変数をverbatim（session・deterministic・guard 0・200f・delay 2・timeout 180s・0xFFFF・seat1・25500・peer .114:25501・bit1・period15）。
+- **タイムライン**: 17:31:29 cycle_start（pid 6176・config_source=parameter）→ 17:44:25 idle 検知 → 17:44:36 Strata 停止成功 → 17:44:38 PreRun 投入（detached pid 11984）+ seat1 起動 → 両 seat `waitForPeerSync: timeout after 180000ms (peer never reached RUNNING state)` → seat1 exit 1・seat2 runExit 1（relay job state=done・run artifact 929B @17:47:42）→ 17:50:49 build_exit 記録 → 17:51:25 Strata 復旧検証（loaded・max_model_len=458752・port 8086）→ cycle_end・`.status exit:1`。
+- **結果**: **両 seat とも peer sync 未確立**（frame loop 未開始・timing データなし）。**run 無効・60fps 判定は引き続き保留**。速度対称化の前提（barrier 非発生）は検証段階に進めない。
+- **過去 run との対比（connection 確立は intermittent・機構未確定）**: peerwait_1（logging ON）は sync 確立→クラッシュ。peerwait_2 は seat2 sync 確立→rc=4 ハング。本次は両 side とも gate で 180s 待機して未確立。**仮説（未検証）**: connection gate の循環待ち — 両側が同時に gate 入りし、gate が要求する peer の RUNNING state は gate 通過後にしか立たない。他候補: socket bind/accept の状態・firewall（scheduled task 文脈の起動）。断定しない。
+- **証拠**: seat1 `scratch/ggpo_strata_1_seat1_err.log`（peer sync timeout）/ seat2 remote err `scratch/evidence/ggpo_strata_iso_1_seat2_err.log`（374B @17:47:42・同 timeout・SMB から保存）/ relay artifact `scratch/relay_artifacts/ggpo_strata_seat2/run.log` / mirror `scratch/ggpo_strata_seat2_run.log` / detached stdout `scratch/detached/ggpo_strata_seat2.20261210T174438.stdout.log`。
+- **heavy wrapper 欠陥（新規・run 終端済みで修正解禁）**: (a) detached child 経路の `[int]` 変換例外（「型 System.Object[] の値を型 System.Int32 に変換できません」17:51:25）→ **終端 `.status` が不正形式**（`exit:detached_child_pid=... 0`・`exit:<int>` ではない）→ プラグイン通知も同一不正 state を表示。(b) プラグイン文言が run ジョブにも「ビルド」と称える（文言統一契約 2026-12-10 で設計済み・反映待ち）。修正先: `background_build_heavy.ps1`（Object[] 変換 + .status 構造化）+ `bg-build-notify.js`（文言・構造化通知）。
+- **next**: (1) heavy wrapper の Object[] 変換修正 + `.status` 構造化（契約 §4）→ (2) プラグイン文言・構造化通知（契約 §5）→ (3) `launch_runner.ps1` のヘルプ/文言/結果パターン統一 → (4) peer sync 確立の調査（gate 循環待ち仮説の検証・ユーザー判断）→ (5) 接続修正 + 速度対称化後の再 run で有効 2-peer 200f + 60fps 実測。
 
 ## 完了時 Memory Bank 操作
 
