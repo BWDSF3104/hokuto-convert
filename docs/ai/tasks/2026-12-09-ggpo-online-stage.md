@@ -261,6 +261,14 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **限界（判定の性格）**: 完全 session の直接計測ではない（2-seat session は loopback sync race で block・session solo は計測不能 KI-41）— synctest 上限＋component 解析による推定。session network overhead（オンライン・async・synctest 未込み）は別。synctest loop p95/p99（44.0/55.9ms）は 2 回実行値のため session per-frame percentile は直接導出できない。warmup 先頭 64f cold 含む（定常やわらかい）。**決定的確認は live オンライン（実 peer）計測または loopback sync race 解消待ち**。
 - **残課題**: 60fps 決定的確認（live オンライン実 peer 計測または loopback sync race 解消）は後続タスク。delta gate OFF 維持・server/client 化は自己判断で実装しない。
 
+### デルタ ON（第二段）検証: synctest＋loopback session＋determinism（2026-12-10 09:xx JST）
+
+- **run #1 synctest 150f・delta ON（job `ggpo_synctest_delta_1`・通知 exit:2 は script 300s timeout artifact・runner は 150f 完走・elapsed 20m8s・err log 180,833B）**: 権威チェックの synctest checksum は frame 150 まで全 match・乖離ゼロ・load 側（post-base-load／load frame）チェック全 match → rollback 整合は成立。ただし save 側 selfcheck が約30フレーム match=0＋missed page 1712件（一部 old≠new の実差あり）→ delta は完全ロセレスではない兆候。synctest は単体検証のため session 整合の代替にならない。
+- **run #4 loopback session 200f・delta ON（job `ggpo_delta_sess_1`・通知 exit:0・elapsed 57s・seat A exit=0／seat B exit=1）**: seat B が `waitForPeerSync timeout（peer never reached RUNNING state）` で frame loop 未開始。seat A は frame 4 まで実行（delta debug 出力あり）後 code=1006。原因は delta ではなく**非対称同期 race**（stagger で反証済みの GGPO 接続確立問題・既知）。57s は seat B の 30s sync timeout 込みで 200f 未達 → **session 付き delta 検証は sync race でブロック**。
+- **run #3 DELTA/D1/D3/D4/D2 determinism 再検証（job `delta_reverify_1`・実行中）**: session 同期に依存しない単体決定論テスト（runner 同時1本）。gate 条件「DELTA 完全性（live==recon・divergent=0・complete=1）」の権威テスト＋D1/D3/D4 rollback baseline＋D2。
+- **delta gate 判定（中間・run #3 完了時に確定）**: **OFF 維持**。gate 条件「session peer 付き実測での desync 不在確認」が sync race で実行不能のため現時点で ON にできない。
+- **残課題（ユーザー判断事項）**: 同期 race は delta gate 検証（session 系統）と live オンライン 60fps 計測の両方をブロック。以前「テスト環境問題として置いておく」とされたが、実際には検証経路を塞いでいる。race 解消（server/client 化等の判断を含む）か、synctest＋決定論結果のみで gate を判断かはユーザーが決定。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除
