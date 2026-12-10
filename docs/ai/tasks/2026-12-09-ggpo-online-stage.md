@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（peer-wait ライフサイクル修正 実装済み・増分ビルド ggpo_peerwait_build 進行中 — live sync 非対称の根本原因をパケットレベルで確定済み）
+**Status**: 進行中（live run 2 評価済み: logging OFF で sync クラッシュ回避（相関 2/2 vs 0/5）・seat 1 は 200f 完走したが solo 尻（1004 disconnect exclusion）・seat 2 は peer-wait ハング再現実（2 回目）→ 停止済み・相互 peer-wait デッドロックの設計ギャップ判明。60fps 判定は保留 — 有効な 2-peer 実測には速度対称化が前提）
 **Date**: 2026-12-09
-**Next Action**: ビルド完了後、ヘビー exe を .114 へデプロイ → live 再実行（.104↔.114・200f・delta OFF・timeout 180s）→ 完全データで sync 確立/200f 完走/rc=4 解消（peer caught up 証跡）/60fps を確認して記録
+**Next Action**: run 2 結果＋次方向の選択肢（Strata 隔離 run [推奨候補]・peer-wait ハング修正は cdb インストール要・'peer caught up' メッセージ改善）をユーザー判断として提示する。自己判断で実装しない。mainline/battle/KI-42/GGPO 依存の入れ替え・vendor snapshot 反映は不触。
 
 ## 意図 / 背景
 
@@ -466,6 +466,24 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **ビルド**: `ggpo_peerwait_build`（**通常増分**・Strata 稼働のまま・pid 5504・log `scratch/ggpo_peerwait_build.log`・status `scratch/ggpo_peerwait_build.status`）— `ninja_main_dev_noltcg.ps1 -Mode build -BuildDir scratch/build/PS2Recomp_ggpo_release -Parallel 8`。ビルド前成果物: exe **58,518,528B @2026-12-10 12:13:22**・free RAM 16.1GB/63.9GB。完了は bg-build-notify 通知＋ログ末尾＋exe size/mtime で実確認（終了コードだけで済ませない・ユーザー指示）。
 - **既知リスク（本次修正では covered 外）**: seat 2 のクラッシュは t=0.011（**frame loop 前**・sync 直後）に発生 → 再現した場合、本次の peer-wait 修正は効かない（intermittent・14:45 run は非クラッシュ）。クラッシュ根本原因は WinDbg ダンプ解析要（.104 に cdb/windbg 無し・ヘビー exe の .pdb 未同梱・`docs/ai/reference/windbg-ps2recomp-crash-analysis.md` 参照）。再現時は cdb/PDB 環境整備を別途判断。
 - **next**: ビルド完了後 (1) exe を .114 へデプロイ（`\\192.168.2.114\Build\HokutoConvert\scratch\build\PS2Recomp_ggpo_release\ps2xRuntime\`・size/mtime/GGPO.dll 一致検証）、(2) live 再実行（seat1 `docs/ai/tmp/ggpo_live_rerun_seat1.ps1`・relay profile `ggpo-live-seat2-heavy`・delta gate OFF・200f/delay=2/timeout 180s）、(3) 完全 200f データ（per-frame・fps・save/load・step・checksum）で sync 確立/200f 完走/rc=4 解消（peer-wait 経由の recovery 証跡「peer caught up」ログ）・60fps を確認。
+
+### live run 2（ggpo_peerwait_2・logging OFF）: sync クラッシュ回避＋seat 1 200f 完走（solo 尻）＋seat 2 peer-wait ハング再現実（2026-12-10 16:3x-16:5x JST・評価のみ・コード変更なし）
+
+- **run 2 構成**: seat1 wrapper の ggpo.log 行をコメントアウト（**logging OFF** — クラッシュ相関の検証＋クリーン計測）・LogPrefix `ggpo_peerwait_2`・同一ヘビー exe（58,519,552B・SHA256 307E0879 両機一致）・200f/delay=2/Bit1/Period15/timeout 180s。seat 1 job `ggpo_peerwait2_seat1`・seat 2 relay `ggpo_peerwait_2_seat2`（16:33:06 開始・runOnly）。run 1 の hung runner（.114 pid 10828）は taskkill で停止済み・evidence `scratch/evidence/ggpo_peerwait_1_seat2_err.log` 保存済み。
+- **seat 1（.104）— exit 0・200 frame 完走・ただし solo 尻**:
+  - sync 完走（1000→1001×4→1002→1003・**クラッシュなし**）→ gate 通過 → frame loop。**logging OFF とクラッシュ回避が相関**: sync 完了時クラッシュは 2/2 が ggpo.log=1（log2 seat2・peerwait_1 seat1）、logging OFF の sync 完了は 0/5（12:43・14:45・16:25 seat2・16:33 seat1・16:33 seat2）。機構は未確定（prebuilt GGPO.dll 内部・dump 解析に cdb 要）。
+  - boot 中に 1006（1 件・過渡）→ frame loop → **frame 17 で rc=4**（seat 2 入力の確認欠乏 ≥8 — 速度非対称）→ **peer-wait 発動**（50 attempts・3661ms）→ 1004（DISCONNECTED_FROM_PEER）→ **"peer caught up at frame 17 after 3661ms (50 attempts) - resuming frame loop"** → 再開 → **frames=200 完走**（total_s=7.83s・fps_equiv=**51.55**・step n=208 min 205/avg 10477/max **720669µs**（.104 stall outlier）・save n=209 avg 7493・saveState n=209 avg 5292・checksum n=209 avg 2200・**load n=1**（live 初 rollback 観測・step 208-200=8 frame 再実行分））。
+  - **"peer caught up" は実質 disconnect exclusion による barrier 解除**: 1004 後、GGPO は切断 peer の入力を erase（Sync::SynchronizeInputs・sync.cpp:116-118）し frames_behind がリセット → advanceOneFrame 成功。frame 17-199 は **solo 実行** → **run 2 は有効な 2-peer 200f run ではない**。recovery メッセージは disconnect ケースで誤解を招く（改善候補・hang 修正とバッチ予定）。
+- **seat 2（.114）— peer-wait ハング再現実（2 回目）**: sync 完走（1000→1003・クラッシュなし）→ 1006/1007/1006（interrupted/resumed cycle — seat 1 低速）→ frame loop → **rc=4 ×179** → err.log 凍結（mtime 16:33:15・6 秒再確認で増加なし・timeout 行なし・"peer caught up" なし）→ runner 生存（pid 1748・WS 292-534MB）→ job state=running 13 分超 → **taskkill /im ps2EntryRunner.exe /f で停止**（evidence `scratch/evidence/ggpo_peerwait_2_seat2_err.log` 保存済み・seed スクリプトの 780s cap より先に停止し orphan ポート占用を回避）。
+- **ハング機構（未確定・候補のみ）**: 60s timeout チェックは peer-wait ループ先頭にあるため、ハングは単一呼び出し内のブロックを意味する。候補: (a) pumpNetwork(10) → DoPoll → **CheckSimulation は timeout 引数を無視**（sync.cpp:128-134）— 不整合検出時 AdjustSimulation → LoadFrame → コールバック再シミュレーションの同期ロールバックカスケード、(b) advanceOneFrame の barrier 後段 path、(c) 再試行中のリソース増加（run1 150MB・run2 292-534MB・attempt 毎 ~1-3MB 増加の概算）。両 run とも attempt ~145-180（peer-wait 開始後 ~8 秒規模）でハング。**スタックトレースには cdb が必要（.104/.114 とも未整備・インストールはユーザー判断）**。
+- **相互 peer-wait デッドロック（設計ギャップ・run 2 で新規判明）**: 速度非対称（.114 clean ~3.5-4ms/frame・.104 heavy+Strata ~10.5ms/frame avg + 720ms stall）で**両側が同時に rc=4** に入ると、両側とも peer-wait に入り、両側とも入力パイプラインが停止する（add_local_input は barrier で reject され enqueue 不可）→ どちらしも recovery 不能 → 60s timeout で両側 exit。**peer-wait 単独では相互 stall を解消できない**。recovery の可能性: (a) peer 切断 exclusion（solo 化 — 有効な 2-peer run にならない・run 2 seat 1 がこれ）、(b) **速度対称化**（barrier 非発生 — drift <8 frame）、(c) ライブラリ機構（flycast の rc=4 retry は同構造問題・実環境は両側同速前提）。
+- **60fps 判定: 保留**: seat 1 fps_equiv=51.55（<60）は 720ms stall + solo 尻 + wait 汚染且つ有効な 2-peer run でない。**有効な 2-peer 200f＋60fps 実測には速度対称化が前提**（.104 heavy+Strata vs .114 clean の ~2.6-3 倍非対称は fast 側を ~frame 13-17 で barrier まで漂流させる）。
+- **next（ユーザー判断待ち・自己判断で実装しない）**:
+  1. **Strata 隔離 run（推奨候補）**: .104 の Strata 停止 → 両機クリーン → 速度対称 → barrier 非発生見込み → 有効な 2-peer 200f＋60fps 実測。留意: agent（Strata モデル）は run 中能動監視不可 — 事前スクリプト化（Strata 停止 → 両 seat 起動 → collect → Strata 復帰 → summary ファイル出力）＋事後評価が必要。Strata-off 窓はユーザー可視。rc=4 が再起きすると hang 欠陥（次項）のリスク残存。
+  2. **peer-wait ハング修正**（次回 live run 前に望ましい）: cdb（Windows SDK Debuggers）インストール（ユーザー承認要）でスタックトレース取得、またはコードレベル縮減（watchdog ハード cap・attempt 毎作業量低減）。修正は増分ビルド ~43 分（LTCG リンク律速）を伴う。
+  3. **"peer caught up" メッセージ改善**: disconnect exclusion と真の catch-up を区別してログ（小修正・項 2 とバッチ）。
+  4. **ggpo.log ↔ sync クラッシュ相関**: 計測 run は logging OFF 継続。logging OFF でクラッシュが再発すれば dll 内部の sync 完了 path 疑いへ（dump 解析・項 2 の cdb 整備と共用）。
+- **制約遵守**: 決定論不変・delta gate OFF 維持・mainline/battle/KI-42/GGPO 依存の入れ替え不触。修正は scratch 作業ツリー（main.cpp peer-wait）のみ・vendor snapshot 未反映。
 
 ## 完了時 Memory Bank 操作
 
