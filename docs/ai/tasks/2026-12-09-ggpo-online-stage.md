@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（iso10 delta 再検証完了: artifact 訂正确認 — seat1 177/180 selfcheck match=1 byte-perfect・delta は large-scale で LOSSY でない。ただし narrow real gap page 907（0x38b000 BSS・frames 197-199）＋ seat2 anomaly（rc=4 storm・dbg ゼロ出力・iso9 既知再発・回帰ではない）→ gate ON 基準（両側 live==recon＋missed 0）未達・ON 切替しない）
+**Status**: 進行中（§1/§2 調査完了 — §1: page 907 risk 領域確定（Ghidra READ=16・ゲームが読む）＋ writer static 特定不能（host 側 unmarked write・KI-42 型 runtime tracing 要）、§2: seat2 rc=4=GGPO_ERRORCODE_PREDICTION_THRESHOLD（速度非対差 .104 slow/.114 fast）確認＋両側検証可能と訂正（seat2 selfcheck 264 件は errLog に存在・seat1 一致・決定論的）— 両方 stop 条件該当 → iso11 不実施・gate ON block・OFF 維持）
 **Date**: 2026-12-09
-**Next Action**: ユーザー判断待ち: iso11 再検証の前提 = (1) page 907（0x38b000）writer の特定＋benign/risk 判定（frames 197-199・BSS・1 ページ 3 フレームの narrow gap）(2) seat2 anomaly（rc=4 storm・iso9 既知）の解消で両側検証可能化。delta gate は OFF 維持。バトル統合設計は一時保留（item1: 決定論 scene 到達未確定）。
+**Next Action**: ユーザー判断待ち: (1) page 907（0x38b000）gap の host 側 unmarked writer を runtime write-tracing（KI-42 型 windowed capture）で特定 → targeted ps2MarkRdramDirty 修正（guest コード修正は不可・host 経路のみ） (2) seat2 rc=4/pacing（速度非対称＋prediction threshold・大規模 pacing/sync・debug OVERHEAD 起因か production でも発生か要評価）。gate は OFF 維持。ggpo_session.cpp save-time check 修正は scratch のみ（vendor/unified 未同期・指示どおり）。
 
 ## 意図 / 背景
 
@@ -823,6 +823,32 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **ただし主結論（artifact 訂正）は確定**: delta は large-scale で LOSSY でない（seat1 177/180 byte-perfect）。iso9 の「LOSSY」は覆る。
 - clean な gate ON 再検証（iso11）の前提: (1) page 907（0x38b000）writer の特定＋benign/risk 判定（frames 197-199・BSS）。(2) seat2 anomaly（rc=4 storm／dbg ゼロ出力）の解消による両側検証の可能化。
 - page 907 gap は iso9 の「859/1568」よりはるかに narrow だが real gap であり「missed 0」未達。
+
+### iso11 前提調査 §1/§2（2026-12-11 02:4x JST〜・ユーザー継続指示）: §1 page 907 writer＝static 特定不能（risk 確定）・§2 seat2 rc=4＝prediction threshold（速度非対称）確認＋**両側検証可能と訂正**・両方 stop 条件該当 → iso11 不実施・gate ON block（OFF 維持）
+
+**ユーザー継続指示**: iso10 結果（artifact 訂正确認・gate ON 基準未達）受け §1 page 907 writer 特定（Ghidra）→ §2 seat2 anomaly 診断 → §3 iso11 再検証（§1＋§2 両方解決＋小規模修正の時のみ）。調査・実測は判断待ちにしない。割込み禁止。
+
+**§1 page 907（0x38b000・ELF BSS）writer — 結果: risk 領域確定＋writer static 特定不能 → stop 条件**:
+- Ghidra headless（`hokuto_ee_input`・0x38b000 mapped=true；`hokuto_ee_bss` は BSS 未マップだった）＋ ScanPage（ページ内全バイト参照走査・`docs/ai/tmp/ScanPage.java`/`FindRefs.java`）: **55 unique refs（READ=16・WRITE=5・OTHER=34）**。**READ=16＝ゲームが当該領域を読む → benign でなく risk 領域**（ユーザー benign 基準「ゲームが読まない領域」を満たさない）。
+- 正確 0x38b000 への参照は **0**（writer はページ内オフセット／間接）。WRITE 5: 0x38b41c（FUN_0029e8a0・`_sw a0,-0x4be4(v1)`）＋ 0x38b7c0（FUN_0029f280 ×2・FUN_0029edf0 ×2・`sw v0,0x0(s1)`/`_sw v1,-0x4840(v0)`）。参照集中: 0x38b400-0x38b43f ＋ 0x38b7c0-0x38b7cf。READ は FUN_0029e2f0〜FUN_002a1510 の群。
+- **KI-42 fix (a) 適用済み確認**: CD.cpp tryRead(:262)・sceCdReadChain(:530)・streaming read(:903）にいずれも `ps2MarkRdramDirty` 存在 → iso10 gap は KI-42 の CD リード gap では**ない**（KI-42 修正で 74-325 pages → 1 page に縮小済み）。
+- guest write（0x38b41c/0x38b7c0）は **guest コード＝修正禁止対象**（AGENTS.md 禁止「生成済み guest コード変更」）＋ guest store は marking 済み（instrumentation・seat1 177/180 match=1 がその証拠）。
+- **残 1-page gap（0x38b000・frames 197-199）の加害は host 側 unmarked write 経路と推定されるが static Ghidra では特定不能**。KI-42 と同じ runtime write-tracing（windowed capture・KI-42 は job `ki42_trace_run_4`・total_traps 595,537 で加害経路確定）が必要。→ **「writer が特定できなければ」stop 条件該当**。
+
+**§2 seat2 anomaly — 結果: dbg ゼロ＝wrapper filter artifact・rc=4＝prediction threshold（速度非対称）確認・fix 大規模（pacing/sync）→ stop 条件＋両側検証可能と訂正**:
+- **dbg ゼロ出力（save frame 0）の理由＝ wrapper log filter artifact**: `ggpo_session_live_seat.ps1` line 62-64 は -DebugHash→`PS2X_GGPO_DEBUG=1`・-SeatLog→`PS2X_GGPO_SEAT_LOG=1`・-Delta→`PS2X_GGPO_DELTA=1` を正しく設定（exe に渡った）。だが **line 82 `Show-LogLines` filter（pattern `[ggpo:timing]|[ggpo:event]|rc=|advanceOneFrame failed|...|session started|Checksum`）に `[ggpo:dbg]`/`[ggpo:seat]` が無い** → run.log から filter 除外。exe の完全 stderr は **errLog（`ggpo_live_seat2_err.log`・.114 `C:\Build\HokutoConvert\scratch\`・303652 B・LogPrefix 既定 "ggpo_live"・M9: seat log 名は job slug と farklı）に無フィルター保存**（line 69 `-RedirectStandardError $errLog`）。→ iso10 節「seat2 selfcheck データなし（両側不能）」は **run.log（filter 済み）基準の主張であり訂正必要**: データは errLog に存在。
+- **両側検証は可能だった（important 訂正）**: seat2 errLog に **selfcheck 264 件**・[ggpo:seat] 200。結果は **seat1 と完全一致（決定論的）**: frames 197/198/199 match=0・**reconHash 同一**（0x40a1785af74d34c3 / 0x2629de27d6f9631a / 0x849d64ea4dcb1fe7）・missed page 907 同一・他 match=1。→ **page 907 gap は決定論的・実在（flake でない・両 seat 同一再現）**。
+- **rc=4 = `GGPO_ERRORCODE_PREDICTION_THRESHOLD`**（`third_party/ggpo/include/ggponet.h:99`）。storm 5812（errLog 行 57-7188・peer sync 後〜終了またぐ）は **速度非対称** による: seat2（.114・高速・fps_equiv 428）が seat1（.104・低速 0.658・per-frame DEBUG/SEAT_LOG cerr OVERHEAD）を prediction window 超で追越 → `ggpo_add_local_input` が PREDICTION_THRESHOLD 拒否を反復。**known 候補（.104/.114 速度非対称＋GGPO P2P sync race／prediction barrier）実測で該当確認**（iso7「rc=4 根本原因＝prediction barrier」と整合）。errLog tail「peer caught up at frame 199 after 1028ms (21 attempts) - resuming frame loop」＝seat2 が seat1 を 21 attempt 待機。
+- **exit 1** = seat2 exe 非ゼロ終了（wrapper line 87 `if ($p.ExitCode -ne 0) { exit 1 }`）。session 自体は完走（save frame=200 base・peer caught up・step n=290/load n=13/save n=291）→ **検証データ（selfcheck）は有効**。event 1006/1007（382 event 中）は sync/rollback 系イベント（rc=4 storm 伴随・single ではない）。
+- **fix 規模**: 速度非対称／prediction threshold handling = **pacing・同期設計変更（大規模実装）** → §2「大規模は実装せず診断結果を記録＋報告＋停止」該当。dbg ゼロ（wrapper filter）は小改善だが中核 anomalyではない。
+
+**gate 判断（§1/§2 反映・更新）**: 両側 live==recon ＝ **確認**（seat1 err.log＋seat2 errLog・決定論的・reconHash 一致）。missed 0 ＝ **未達**（page 907・両 seat・各 3 件・決定論的・risk 領域・writer static 特定不能）。→ **gate ON block（page 907 gap のみ・seat2 は検証上有効と訂正）・gate OFF 維持**。**iso11 不実施**（§1 writer 特定不能＋§2 pacing 大規模・両 stop 条件該当）。
+
+**残課題／次の一歩（ユーザー判断）**:
+- page 907 gap: runtime write-tracing（KI-42 型 windowed capture）で host 側 unmarked writer 特定 → targeted `ps2MarkRdramDirty` 修正（KI-42 並の調査労力・guest コード修正は不可・host 経路のみ）。
+- seat2 rc=4/pacing: 速度非対称（.104 slow 0.658fps / .114 fast 428fps）＋prediction threshold — pacing/sync 設計（大規模）。**debug OVERHEAD 起因（test harness）か production（no-debug）でも発生いか要評価**（iso10 は DEBUG+SEAT_LOG 込みのため）。
+- 小改善（任意・未適用）: wrapper filter（`ggpo_session_live_seat.ps1:82`）に `[ggpo:dbg]`/`[ggpo:seat]` 追加で将来 run.log の selfcheck 完全性向上（iso11 不実施のため今回は適用しない）。
+- **`ggpo_session.cpp` 修正（save-time check 訂正）は scratch のみ・vendor/unified 未同期**（ユーザー指示「この指示では sync しない」どおり・残課題として記録）。
 
 ## 完了時 Memory Bank 操作
 
