@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: iso6 投入済み（2026-12-10 21:01・pid 308・idle 待ち）— stagger 修正 (b): seat2 起動 ~195s 遅延（profile ggpo-live-seat2-heavy-aligned 追加・profiles.json は .114 ローカル・正典記録は task file）・条件 180s 両側維持。期待: seat1 session ~T+188s／seat2 ~T+197s → gate 重複 ~170s → sync 期待 → frame loop 200f。恒常ルール記録済み（docs/ai/rules/diagnostic-run-autonomy-rule.md・診断 run は自律・真の判断点のみ停止）。捕捉: pktmon 両機＋netstat サンプラー両機（150×5s）。完了後（通知優先・保険 wakeup 21:20 JST）: 重複窓/progress/frame loop/timing 評価 → 完走なら 60fps 判定 → 記録＋commit＋push＋報告。
+**Next Action**: iso7 投入済み（2026-12-10 21:20:58・pid 20992・idle 待ち）— 修正 (c) bind 検知オーケストレーション: 新正典ツール tools/run/launch_runner_peer_sync.ps1（seat1 :25500 bind 検知 → seat2 投入 → gate 窓整合・条件保持 180s 両側・セルフテスト 3 経路合格）。iso6: (b) 固定遅延は boot 変動（186/188/433s）で失敗・窓非重複再現（run 無効）。iso7 期待: bind ~T+186..440s → seat2 ~bind+5..10s → 重複 ~170s → sync 期待 → frame loop 200f → 完走なら 60fps 判定。捕捉: pktmon 両機＋netstat サンプラー両機 200×5s。完了後（通知優先・保険 wakeup 21:45 JST）: progress/frame loop/timing/窓重複評価 → 記録＋commit＋push＋報告。
 
 ## 意図 / 背景
 
@@ -621,6 +621,24 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **期待タイムライン（修正の検証目標）**: seat1 session ~T+188s（gate [T+188, T+368]）／seat2 job T+0 → sleep ~195s → session ~T+197（gate [T+197, T+377]）→ **重複窓 [T+197, T+368] ≈ 170s** → sync Established 期待（seat2 は T+197 以降 ~2 pkt/s 送信継続中・seat1 socket は T+188 から bind 済み）→ frame loop 200f。完走想定 ~T+240s＋restore ~35s。
 - **評価基準**: (1) 両 seat の progress イベント（SYNCHRONIZING → peer sync → RUNNING/frame loop）(2) frames=200・total_s（完走なら 60fps 判定: fps_equiv=200/total_s・Strata 停止下の 2-peer 実測）(3) netstat: 両機 socket 生存窓の重複 (4) pktmon: 双方向 Tx 窓の重複と handshake 後 traffic。stop 箇所・残存問題の記録。
 - **記録**: 本節＋tsv＋rule file。commit・push。結果は回収後次節へ追記（通知優先・保険 wakeup 21:20 JST）。
+
+### iso6 結果: 固定遅延 (b) は boot 時間変動で失敗（188s→433s）— 窓は依然非重複（2026-12-10 21:01-21:14 JST・run 無効）
+
+- **タイムライン**: 21:01:20 投入 → 21:03:13 idle → 21:03:24 Strata 停止 → 21:03:26 PreRun（seat2 job run 21:03:28・**ping sleep 195s は実行された**）＋ seat1 起動 ~21:03:27 → seat2 session ~21:06:44（gate [21:06:44, 21:09:44]・exit 21:09:46・runExit 1）→ **seat1 session ~21:10:40（boot ~433s）**・gate [21:10:40, 21:13:40]・timeout exit 21:13:47 → 21:14:21 Strata 復旧（458752 検証済み）・cycle_end exit=1。
+- **証拠**: netstat .114 socket [21:06:48, 21:09:43]／.104 socket [21:10:40, 21:13:21]（サンプラー上限のため実終端 ~21:13:46）— **非重複**（seat2 gate 終端が seat1 session より 54s 早い）。pktmon 両機: seat2 Tx 360 pkt [21:06:46, 21:09:46]／seat1 Tx 361 pkt [21:10:40, 21:13:46] — 相互排除（iso5 と同一パターン）。
+- **結論**: **(b) 固定遅延は採用不可** — seat1 boot は **変動が大きい**（iso4: 186s／iso5: 188s／iso6: ~433s）。固定遅延では窓を合わせられない。stagger 機構自体は再確認（窓非重複 → zero-progress 再現・両 seat gate 180s timeout・progress ゼロ）。
+- **boot 変動の原因は未調査**（out.log は raylib/GL/4K display/audio 初期化まで・どのコンポーネントが可変か不明）。修正方針には影響しない: (c) bind 検知は boot 時間の任意値に堅牢。
+
+### 修正 (c) 採用: bind 検知オーケストレーション＋iso7 投入（2026-12-10 21:21 JST）
+
+- **新正典ツール `tools/run/launch_runner_peer_sync.ps1`**: local seat（-SeatScript=launch_runner）を子プロセス起動（ProcessStartInfo.ArgumentList・クォート安全）→ netstat ポーリングで **:LocalPort bind 検知**（bind = GGPO session start）→ 検知時に peer job 投入（-PeerSubmitScript=background_build_remote -Detached・WaitUntilExit）→ seat 終了待ち・exit code 伝播。**条件保持**: 両側 ConnectTimeoutMs 180000 不変（gate を長くするのではなく、遅く始める）。boot 時間の任意の変動に堅牢（BindTimeoutSec 900・poll 2s）。exit: 0 success／1 usage／2 seat 起動失敗／3 seat が bind 前に終了／7 bind timeout／他は seat exit 伝播。
+- **セルフテスト（合成・loopback）**: 誤用 exit 1 ✓／成功経路（udp_probe Listen 25500 bind → wrapper 検知 → udp_probe Send 投入 → seat RECV → exit 0 伝播・ArgumentList クォート検証込み）✓／seat 早期終了 exit 3 ✓。
+- **iso7 投入（21:20:58・pid 20992・idle 待ち）**: `heavy_build_run.ps1` -SkipBuild・**runner=wrapper（PreRun なし・phases=1）**・seat1 prefix `ggpo_strata_7_seat1`（iso5/6 と同一 12 環境変数 verbatim・200f/delay2/logging OFF/delta OFF/180s）・seat2 投入 slug `ggpo_iso7_seat2`・profile `ggpo-live-seat2-heavy`（**元の遅延なし profile**）・BindPollIntervalSec 2・BindTimeoutSec 900。DryRun で composed 検証済み（SeatArgumentsJson raw+single-quote レンダリング確認）。
+- **捕捉**: pktmon 両機実行中（`scratch/evidence/pktmon_iso7_104.etl`／`C:\Build\pktmon_iso7.etl`・filter 25500/25501）＋ netstat サンプラー両機 200×5s（`socket_iso7_104.log`／`C:\Build\diag\socket_iso7_114.log`・.114 task `KiloSocketSamplerDiag7`）。
+- **期待タイムライン**: seat1 bind ~T+186..440s（T=seat1 起動）→ wrapper ≤2s で検知 → seat2 投入 → seat2 session ~bind+5..10s → **両 gate 重複 ~170s** → sync 確立期待 → frame loop 200f → 完走 ~bind+120s 以内。cycle_end 概算 21:29〜21:36 JST（sync 成立時）。
+- **評価基準**: (1) progress イベント（sync 確立→RUNNING→frame loop）(2) frames=200・total_s（完走なら **60fps 判定**: fps_equiv=200/total_s・Strata 停止下の 2-peer 実測）(3) netstat 両機 socket 生存窓の重複 (4) pktmon 双方向 Tx 窓の重複＋handshake 後 traffic。
+- **aligned profile（ggpo-live-seat2-heavy-aligned）**: (b) 失敗のため **不採用** — 加算エントリは保管（非採用の記録）。iso7 は元の `ggpo-live-seat2-heavy` を使用。
+- **記録**: 本節＋iso6 結果節＋tsv＋ツール。commit・push。結果は回収後次節へ追記（通知優先・保険 wakeup 21:45 JST）。
 
 ## 完了時 Memory Bank 操作
 
