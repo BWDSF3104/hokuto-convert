@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: drop 層確定: NIC 捕捉と socket 配信の間（OS 層・全プロセス・双方向・loopback 豁免・exe 外）。firewall ルール匹配/サードパーティ WFP/reboot/routing/exe は棄却済み。残候補: ドライバ層 WFP callout（Tailscale down/up トグル）・OS UDP 配信異常（netsh trace/firewall 停止トグル）— いずれも環境トグル要のためユーザー判断待ち
+**Next Action**: Tailscale down/up 検証完了（2026-12-10 20:36）: Tailscale ドライバ仮説棄却（down/up 両状態で双方向 5/5 配信正常）。前回の「listener ゼロ受信・drop 層 OS 層確定」は bind 失敗 artifact として撤回（UdpClient(Any,port) が pwsh 7.6.11 で例外・未 bind）。正典ツール tools/analysis/udp_probe.ps1 新設（tmp listener/sender 廃止）。iso4 zero-progress の残る説明: iso 当時一時的状態（Tailscale 再起動で解消の可能性）か GGPO 内部（peerwait_2 対照と整合）。next（推奨）: 現行ネットワーク状態で full 2-seat 診断再 run — progress → 一時的状態と決着・valid 200f 取得へ、zero-progress 再発 → GGPO 内部確定（cdb/GGPO ソースが次判断点）。Strata 停止窓を伴うため再 run 開始はユーザー判断待ち
 
 ## 意図 / 背景
 
@@ -572,6 +572,21 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **残る候補（未検証・環境トグルまたは重量ツール要）**: (1) ドライバ層の WFP callout（フィルタダンプに出ないもの: Tailscale トンネルドライバ・NIC ベンダフィルタ等）→ 検証: Tailscale down/up（両機・可逆トグル）。(2) OS の UDP 配信異常／更新状態 → 検証: netsh trace（WFP ログ・重量）または firewall サービス一時停止（セキュリティトグル）。(3) ルータの hairpin 挙動 → NIC 到達確認により部分的に豁免済み（追加検証はルータ管理要）。
 - **判断点（ユーザー判断）**: 上記検証はいずれも環境トグル（Tailscale停止・firewall停止・trace有効化）を伴うため、読み取り中心の調査範囲を超えて停止し判断を仰ぐ。
 - **記録**: 本節＋tsv。commit・push 後報告して停止。
+- **訂正（2026-12-10 20:36）**: 本節の「plain UDP listener 両機で受信ゼロ」は **bind 失敗の artifact**（リスナーは一度も bind しておらず、NO-DATA は誤解を招く出力だった）。据此の「drop 層を NIC と socket の間（OS 層）と確定」結論は **撤回**。詳細は次節「Tailscale down/up 検証」参照。
+
+### Tailscale down/up 検証＋drop 層結論の撤回（2026-12-10 20:28-20:36 JST）: Tailscale 仮説棄却・前回の listener ゼロ受信は bind 失敗 artifact
+
+- **trigger**: ユーザー指示でドライバ層 WFP callout 候補（Tailscale トンネルドライバ）を両機の Tailscale down/up で検証。自動復旧（schtasks SYSTEM・20:55 `net start Tailscale`・両機・テスト後削除）を停止前に設置。SSH／SMB はいずれも LAN（192.168.2.x）経路のため Tailscale 停止の影響を受けないことを確認しつつ指示どおり自動復旧を装備。
+- **重大な発見 — 前回の listener スクリプトは動作しなかった**: `docs/ai/tmp/udp_listener.ps1` の `[System.Net.Sockets.UdpClient]::new([IPAddress]::Any, $Port)` は pwsh 7.6.11（.NET）で "IPv4 address 0.0.0.0 ... unspecified addresses that cannot be used as a target address" を投げる → **リスナーは一度も bind していない**。null エラー ループが timeout まで回り NO-DATA を出力していた。よって前節の「plain listener 両機で受信ゼロ」（drop 層特定の根拠）は **bind 失敗の artifact** であり、「drop 層は NIC と socket の間（OS 層）」結論は **撤回**。pktmon の NIC 到達観測はそのまま有効（listener 非依存）。
+- **正典ツール新設**: `tools/analysis/udp_probe.ps1`（Listen/Send モード・CBH help＋`-Help`＋top fail-fast・bind 失敗は BIND-FAILED exit 4 で明示・LISTENING マーカー・Available+Receive ポーリング）。セルフテスト済み: 誤用 exit 1／bind＋loopback RECV 3/3・DONE exit 0。tmp の `udp_listener.ps1`／`udp_sender.ps1` は **廃止**（本ツールへ置換）。
+- **テスト結果（両機・ports 25500/25501・既存 allow ルール・同一構成の A/B）**:
+  - **Tailscale 停止時（20:33:48-20:34:08）**: .104 listener 25500 が .114 から **5/5 受信**／.114 listener 25501 が .104 から **5/5 受信** → **配信正常**。
+  - **Tailscale 稼働時（20:34:52-20:35:20）**: 双方向 **5/5 受信** → **配信正常**。
+- **結論**: **Tailscale ドライバ WFP callout 仮説は棄却**（down/up 両状態で配信正常）。「OS UDP 配信異常」候補も弱体化（現状態で配信正常）。iso4 の zero-progress（socket bind＋NIC inbound＋progress ゼロ）の残る説明: (a) **iso run 当時の一時的状態** — 本テスト中の Tailscale サービス再起動で解消された可能性（「元々 Tailscale でなかった」と「再起動が bad state を解消した」は切り分け不能）、(b) **GGPO 内部の受信／progress 処理** — peerwait_2 対照（同一 exe・intermittent）と整合。
+- **復旧確認**: 両機 Tailscale Running・.104↔.114 direct・復旧タスク両機削除・listener スケジュールタスク削除・残留プロセスなし。
+- **エビデンス**: `scratch/evidence/ts_down_listener_{104,114}.log`・`ts_down_sender_{104,114}.log`・`ts_up_listener_{104,114}.log`・`ts_up_sender_{104,114}.log`（RECV/SENT/DONE 行・gitignore 対象）。
+- **next（推奨）**: **現行ネットワーク状態（配信健全確認済み）で full 2-seat 診断を再 run** — 最安の分岐点。progress 観測 → 前回失敗は一時的状態と決着・初の valid 2-peer 200f データ取得へ進める。zero-progress 再発（NIC inbound＋socket bind 条件充足のまま）→ GGPO 内部確定・cdb attach／GGPO ソース入手が次の判断点。本節は記録＋報告で停止する慣例どおり、再 run の開始判断はユーザーに一任（常時指示の診断自律運用とは別に、Strata 停止窓を伴うため）。
+- **記録**: 本節＋訂正ポインタ＋tsv。commit・push 後報告して停止。
 
 ## 完了時 Memory Bank 操作
 
