@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（ファイアウォールルール両機絞り込み完了 — 「GGPO Runner UDP 25500-25501 Inbound」を Profile Any/RemoteAddress Any → Profile Private/RemoteAddress 192.168.2.0/24 に変更・両機登録検証済み。.104 bind test 再実行 PASS（.104 Ethernet=Private のためルール適用・通知抑制）。.114 Ethernet=Public → ルールは明示マッチしないが .114 着信は lenient enforcement 依存（過去 #3/#5＋試行 #2 の Public 上 sync 実績）→ 機能状態は不変。.114 end-to-end 確認は次 relay run 待ち）
+**Status**: 進行中（.114 Ethernet を Public→Private 再分類（ユーザー決定・前節 option 実施）— Ethernet（Index 4・Intel I219-V）が Private 化、Tailscale は変更なし（Private 維持）。ファイアウォールルール「GGPO Runner UDP 25500-25501 Inbound」（Profile=Private・RemoteAddress=192.168.2.0/24）が .114 のアクティブネットワークに明示的にマッチ（ルールマッチ True 確認・曖昧さ解消）。SSH＋SMB（relay）接続維持確認済み。.114 LAN 着信の end-to-end 確認は次 relay run 待ち（.114 は exe bind test 不可・GLFW 必須））
 **Date**: 2026-12-09
-**Next Action**: ファイアウォールルール両機絞り込み＋記録済み・コミット push する。提案（ユーザー指示待ち）: ヘビー cross-machine live 再実行（.104↔.114）— 両機ファイアウォール修正＋絞り込み済みで sync block 要因除去、cross-machine sync 確立とヘビー下の .104 フレーム速度・60fps 直接実測可能性を確認。option: .114 Ethernet を Private 再分類で明示的ルールマッチ化（.114 は信頼 LAN relay 機械・ユーザー判断待ち）。GGPO upgrade 方向性判断は訂正接受済で再検討可能。実装・mainline 統合・delta gate 変更・GGPO 依存の入れ替え・KI-42/battle 統合はいずれも不触。
+**Next Action**: .114 Ethernet Private 再分類＋記録済み・コミット push する。提案（ユーザー指示待ち）: ヘビー cross-machine live 再実行（.104↔.114）— 両機のファイアウォール修正＋ルール絞り込み＋.114 再分類済みで sync block 要因除去・.114 ルール明示マッチ（曖昧さ解消）、cross-machine sync 確立とヘビー下の .104 フレーム速度・60fps 直接実測可能性を確認。.114 の LAN 着信 end-to-end は次 relay run で確認。GGPO upgrade 方向性判断は訂正接受済で再検討可能。実装・mainline 統合・delta gate 変更・GGPO 依存の入れ替え・KI-42/battle 統合はいずれも不触。
 
 ## 意図 / 背景
 
@@ -413,6 +413,22 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **option（.114 で明示的ルールマッチが望ましい場合・ユーザー判断待ち）**: .114 Ethernet を Private に再分類（`Set-NetConnectionProfile -NetworkCategory Private` — .114 は信頼 LAN の relay 機械）→ Private ルールが明示マッチ。指示範囲外のネットワーク分類変更のため自己判断では実施しない。
 - **制約遵守**: 決定論不変（ファイアウォールルールはコード非干渉・bind test は決定論 scheduler env）。delta gate OFF 維持。mainline/battle/KI-42 不着手。GGPO 依存の入れ替えなし。
 - **next**: 両機の絞り込み完了＋登録検証済み。ヘビー cross-machine live 再実行の提案は不変（前節 next）。.114 の end-to-end 確認は次 relay run で実施。
+
+### .114 Ethernet を Private へ再分類（2026-12-10 14:2x-14:3x JST・ユーザー決定・前節 option の実施・完了・接続維持）
+
+- **ユーザー決定（2026-12-10）**: .114 Ethernet ネットワークプロファイルを Public → Private へ再分類（前節「option」の実施）。理由: .114 は信頼できる自宅 LAN の中継機械で Ethernet が Public は分類ミスに近い。再分類により絞り込み後の Private ルールが .114 のアクティブネットワークに**明示的にマッチ**し曖昧さがなくなる。**Ethernet のみ**（Tailscale は既に Private のため変更しない）。
+- **実装**: `docs/ai/tmp/fw_ggpo_reclass_114_private.ps1`（**純 ASCII ソース**）＋ read-only 確認 `docs/ai/tmp/fw_ggpo_check_114_state.ps1`。scp＋SSH（elevated=True）実行。
+- **教材（.114 スクリプトのエンコーディング）**: 初版スクリプトは.match パターンに日本語リテラル（`イーサネット`）を含めたが、**.114 の PS 5.1 は .ps1 を CP932 として読むため日本語リテラルが文字化け→パース失敗**（Unexpected token エラー）。→ **.114 で実行するスクリプトは純 ASCII とする**（日本語リテラル不使用・Ethernet 検出は `PhysicalMediaType -eq '802.3'`＋Tailscale 除外で ASCII -safe に）。UTF-8 BOM 付きでも可だが純 ASCII が最も安全。
+- **実行経過**: 初回実行は **180s timeout** — 出力が「current NetworkCategory: Public」まで表示されその後ハング（`Set-NetConnectionProfile` 実行後の SSH 出力バファリング／ネットワーク再評価遅延と推定）。**ただし再分類自体は適用済み**（read-only 再確認で Private を確認）。SSH/SMB 接続は**維持**（新規 SSH セッション＋SMB 共有とも正常）→ 接続切断は発生せず。
+- **再分類結果（read-only 確認 `fw_ggpo_check_114_state.ps1`・14:3x）**:
+  - .114 Ethernet（InterfaceIndex 4・Intel(R) Ethernet Connection (7) I219-V・PhysicalMediaType 802.3）: **Public → Private** ✓
+  - Tailscale（InterfaceIndex 24・Tunnel）: **Private（変更なし）** ✓
+  - ファイアウォールルール「GGPO Runner UDP 25500-25501 Inbound」: Enabled・Inbound・Allow・**Profile=Private**・UDP・LocalPort 25500-25501・**RemoteAddress=192.168.2.0/255.255.255.0** ✓
+  - アクティブ Private ネットワーク: InterfaceIndex 24（Tailscale）＋ 4（Ethernet）→ **ルールがアクティブネットワークに明示的にマッチ: True**（「.114 Public ネットワークで Private ルールが非マッチ」の曖昧さが解消）✓
+- **接続検証（ユーザー指示「リモート接続維持を確認」）**: SSH = `CONNECTIVITY-OK` ✓。SMB 共有 `\\192.168.2.114\Build` = アクセス可 ✓・`X:\Build\HokutoConvert` = アクセス可 ✓（relay チャネル維持）。
+- **.114 LAN 着信**: 登録＋設定確認済み（ルール存在＋アクティブネットワークに明示マッチ）。ゲーム exe 起動テストは .114 で不可（GLFW グラフィック必須・前節参照）→ **実動作の end-to-end 確認は次 relay run** に委ねる。
+- **制約遵守**: 決定論不変（ネットワーク分類変更は guest/runtime コードに非干渉）。delta gate OFF 維持。mainline/battle/KI-42 不着手。GGPO 依存の入れ替えなし。
+- **next**: .114 Ethernet Private 再分類完了＋ルール明示マッチ＋接続維持。ヘビー cross-machine live 再実行の提案は不変（**両機のファイアウォール修正＋絞り込み＋.114 再分類済み** → sync block 要因除去・.114 ルール明示マッチで曖昧さ解消）。.114 の end-to-end 確認は次 relay run で実施。
 
 ## 完了時 Memory Bank 操作
 
