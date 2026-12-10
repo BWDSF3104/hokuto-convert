@@ -23,6 +23,8 @@ vendor/**/.git/
 vendor/**/ps2xRuntime/src/runner/generated/
 vendor/**/ps2xRuntime/src/runner/register_functions.cpp
 vendor/**/ps2xRuntime/src/runner/ps2_recompiled_functions.cpp
+# tools/build はソース（ビルドツールの置き場）— build/ パターンからの除外を解除
+!tools/build/
 
 # IDE
 .vs/
