@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: seat2 relay 即時失敗は transient 単発と確定（内部理由: run 起動直後の build.log Add-Content 例外・メッセージは job-runner catch が swallow・19:21 単独投入で再現せず）。残欠陥: catch のメッセージ swallow と retry 無し（修正案のみ記録・実装はリポジトリ化判断とユーザー判断）。zero-progress（GGPO 受信/callback 層）は未解決のまま・iso4 相当はユーザー判断待ち
+**Next Action**: iso4: zero-progress の原因層を GGPO.dll 内部に切り分け（socket 0.0.0.0 bind・firewall program-less allow・NIC 双方向 flow・progress ゼロを実証）。次の診断候補: (1) loopback 両プロセス test（現行 exe・Strata 不要・~2分・最安の分岐点）(2) cdb attach（Debuggers インストール要）(3) GGPO dll ソース/debug 入手。いずれも run 要・ユーザー判断待ち。再 run は開始しない
 
 ## 意図 / 背景
 
@@ -530,6 +530,23 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **再現確認（単独投入・Strata 不要）**: 19:21:12 に同 profile 単独投入 → **state=done・runner が 180s gate を完走**（run.log: gate 行→timeout→run exit: 1 @19:24:16）→ **即時失敗は再現せず＝一時的（transient）な単発事象と確定**。seat2 の runner 起動経路自体は正常。
 - **残る欠陥（修正案のみ記録・実装せず）**: (1) job-runner の catch が例外メッセージを swallow する（再発時に原因を追跡不能）→ 修正案: catch でフォールバック先（dispatch.log 等）へメッセージを書き、または stderr へ伝播。(2) run 起動ログの一回の Add-Content 失敗でジョブ全体が abort する（retry 無し）→ 修正案: Add-Content を retry 付きヘルパーへ（既存 `Try-LogRunTerminal` パターン流用）。job-runner.ps1 は `.114` ローカル（リポジトリ外）のため、実装はリポジトリ化判断と合わせてユーザー判断。
 - **未解決のまま**: iso2/iso1 の zero-progress（GGPO 受信/callback 層）は別問題として未解決。両 seat 存在下の packet データ未取得（iso4 相当はユーザー判断待ち）。
+
+### iso4 診断 run（ggpo_strata_iso_4・両 seat 捕捉＋netstat）: zero-progress の原因層を GGPO.dll 内部に切り分け（2026-12-10 19:38-19:47 JST・run 無効）
+
+- **構成**: 両 seat とも起動・実行走行（seat1 gate 180s timeout exit 1／seat2 relay done・runExit 1・gate 180s timeout）。pktmon 両機捕捉＋netstat サンプラー両機。
+- **証拠（層の切り分け）**:
+  - socket bind: 両機とも `0.0.0.0:25500` / `0.0.0.0:25501`（netstat 36〜107 サンプル継続観測）→ loopback bind 仮説は棄却。
+  - firewall: 両機の `ps2entryrunner` ルールは**プログラム無しの inbound allow**（UDP・LocalPort Any・RemoteIP Any・Allow・Private・Enabled）→ firewall ブロック仮説は棄却。
+  - パケット: NIC 層で双方向確認 — seat1→.114 **1444**（out 2166）／seat2→.104 **1440**（out 2160）→ ネットワーク経路は健全。
+  - progress: 両 seat とも **SYNCHRONIZING progress イベントゼロ**（session started → gate → timeout のみ）→ GGPO が受信パケットを処理していない。
+- **結論**: socket・firewall・ネットワーク経路のすべてが健全で双方向パケットが NIC に到達する条件下で sync が完走しない → **原因は GGPO.dll 内部の受信／sync 処理**に切り分けられる。GGPO は prebuilt dll（ソース ツリー無し・black-box）。
+- **対照（未解決の対比事実）**: peerwait_2（16:33・同一 exe・LAN）は sync 完走観測（seat1 events 1000→1003）。iso1-4（17:44〜19:47）は zero-progress。exe・binary・context（seat1=scheduled-task worker・seat2=relay job）は同一でも結果が分かれる → intermittent。peerwait_2 と iso1-4 の Launch context の差（peerwait_2 seat1 の起動経路）は未確認。
+- **次の診断候補（run 要・ユーザー判断）**:
+  1. **loopback 両プロセス test（現行 exe・Strata 不要・~2分）**: 現行 heavy exe で同一機 loopback 2 プロセス sync。完走なら exe 正常 → launch context 依存（worker/relay の起動文脈）を指す。完走しなければ現行 exe の regression（16:23 ビルド）を指す。最安の分岐点。
+  2. cdb attach で hung runner のスレッド状態（GGPO 受信スレッド生存確認・Windows SDK Debuggers インストール要・ユーザー承認）。
+  3. GGPO dll の debug ログ／ソース入手（flycast ggpo 実装の照合・外部入手要）。
+- **mainline 修正示唆**: 無し（原因が GGPO.dll 内部で未確定のため修正方案は確定できない）。修正案は記録せず、調査継続の判断のみ。
+- **記録**: 本節＋tsv。commit・push 後報告して停止。再 run は開始しない。
 
 ## 完了時 Memory Bank 操作
 
