@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: loopback 両プロセス test 完走（両 seat 200f・sync 確立）→ 現行 exe 正常・regression ではない。firewall block 仮説も棄却（ポート指定 allow 存在・block なし）。残る層: NIC 捕捉と socket 配信の間（exe 外・WFP callout 等候補・未検証）。launch context 依存は未証明。次の診断手段（netsh trace/WFP ログ等）はユーザー判断待ち。再 run は開始しない
+**Next Action**: drop 層確定: NIC 捕捉と socket 配信の間（OS 層・全プロセス・双方向・loopback 豁免・exe 外）。firewall ルール匹配/サードパーティ WFP/reboot/routing/exe は棄却済み。残候補: ドライバ層 WFP callout（Tailscale down/up トグル）・OS UDP 配信異常（netsh trace/firewall 停止トグル）— いずれも環境トグル要のためユーザー判断待ち
 
 ## 意図 / 背景
 
@@ -557,6 +557,21 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **残る層（NIC 捕捉と socket 配信の間・exe 外）**: socket は 0.0.0.0 bind・firewall allow 済み・NIC 層で双方向パケット確認済みの条件下で LAN では socket が受信できない。loopback は firewall をバイパスするため loopback 完走と矛盾しない。候補（未検証）: セキュリティソフトの WFP callout による drop・配信時インターフェース／ルーティングの異常・他 OS 層 drop。**launch context 依存は未証明**（user 分岐の「context 依存」結論は exe 正常までを支持するが、drop 層は LAN 配信経路 exe 外にある方が証拠に整合）。
 - **60fps**: loopback fps_equiv 41.04 は Strata 稼働下・同一マシン両プロセスの計測であり、60fps 判定の対象外（LAN 2-peer 実測は未得のまま）。
 - **next（ユーザー判断）**: NIC と socket の間の drop 層の特定手段（netsh trace／WFP イベントログ／セキュリティソフト確認）は本指示の範囲外。候補 (2) cdb・(3) GGPO ソースも範囲外。
+
+### NIC と socket の間 drop 層の特定（読み取り中心・2026-12-10 20:05-20:20 JST）: drop は NIC 捕捉後・socket 配信前（OS 層・全プロセス・双方向）・exe 外と確定
+
+- **確立した事実（読み取り中心）**:
+  - plain UDP listener（powershell・game exe 非関与）両機で受信ゼロ: .114→.104:25500 と .104→.114:25501 とも送信ログ確認・listener NO-DATA（複数回）。
+  - pktmon（single-port フィルタで再計測）: probe は .104 NIC に到達 → drop は NIC 捕捉後。（初回 probe 捕捉が無かったのは `-p 25500 25501` の二ポート AND セマンティクスのため。game パケットは src/dst で両ポート含むため捕捉されていた。）
+  - firewall: 新規 scoped allow ルール（diag_udp_25600・Profile Any・LAN subnet・テスト後削除済み）でも受信ゼロ → ルール匹配の問題ではない。
+  - WFP: フィルタダンプ（wfp_filters_104.xml）の provider は Microsoft のみ → サードパーティ WFP callout の痕跡なし。pktmon のコンポーネント別 drop カウンターも全ゼロ（この drop は pktmon カウンターに計上されない層）。
+  - reboot: .104 LastBootUpTime 2026-11-27 → 最近の再起動なし。
+  - routing/RPF: .104 の 192.168.2.0/24 は on-link Ethernet・Tailscale ルートは 100.x/32 と fd7a::/48 のみ（LAN ハイジャックなし）。
+  - exe regression: loopback test 完走済み（`7699a60`）→ exe 正常。
+- **drop 層の確定**: NIC 捕捉（pktmon）とアプリ socket 配信の間の OS ネットワークスタック。全プロセス影響・双方向・両機・loopback は豁免。firewall ルールの匹配／サードパーティ WFP／reboot／routing／exe のいずれでもない。
+- **残る候補（未検証・環境トグルまたは重量ツール要）**: (1) ドライバ層の WFP callout（フィルタダンプに出ないもの: Tailscale トンネルドライバ・NIC ベンダフィルタ等）→ 検証: Tailscale down/up（両機・可逆トグル）。(2) OS の UDP 配信異常／更新状態 → 検証: netsh trace（WFP ログ・重量）または firewall サービス一時停止（セキュリティトグル）。(3) ルータの hairpin 挙動 → NIC 到達確認により部分的に豁免済み（追加検証はルータ管理要）。
+- **判断点（ユーザー判断）**: 上記検証はいずれも環境トグル（Tailscale停止・firewall停止・trace有効化）を伴うため、読み取り中心の調査範囲を超えて停止し判断を仰ぐ。
+- **記録**: 本節＋tsv。commit・push 後報告して停止。
 
 ## 完了時 Memory Bank 操作
 
