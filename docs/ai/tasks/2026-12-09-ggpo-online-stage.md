@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（server/client 化 設計調査完了: race 非解消判明 → 指示どおり停止報告済み・実装せず。flycast server/client は対称 AddRemotePlayer（listen/connect 非対称でなく）simultaneous-open 回避に非対応・当方 ggponet.h は listen/connect API 非対応・race は GGPO ハンドシェイク retry/random 問題で接続モデル非依存・flycast は newer GGPO version（verification 付き）使用）
+**Status**: 進行中（GGPO ライブラリ upgrade upstream 調査完了: pond3r/ggpo master は API・core handshake とも同一、flycast fork は core race ロジック不変 → upgrade は race を解消しない → 指示どおり実装せず停止報告）
 **Date**: 2026-12-09
-**Next Action**: server/client 化は GGPO P2P sync race を解消しないと判明し停止・報告済み（task file 記録・前節の flycast 記述も訂正）。次の方向性（GGPO ライブラリ upgrade・upstream pond3r/ggpo handshake 調査・synctest+決定論のみで 60fps/gate 判断・他）はユーザー判断を仰ぐ。実装・mainline 統合・delta gate 変更・server/client 構成変更・rc=4 根本見直し・KI-42/battle 統合はいずれも不触。
+**Next Action**: GGPO upgrade は GGPO P2P sync race を解消しないと判明し指示どおり停止・報告済み（task file 記録）。次の方向性（race 受容＋synctest+決定論限定・flycast fork vendor 化・handshake 追加調査・他）はユーザー判断を仰ぐ。実装・mainline 統合・delta gate 変更・GGPO 依存入れ替え・rc=4 根本見直し・KI-42/battle 統合はいずれも不触。
 
 ## 意図 / 背景
 
@@ -348,6 +348,23 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **結論**: server/client 化は race を解消しないと判明。(1) flycast の server/client は対称（listen/connect でない）ため simultaneous-open 回避にならない。(2) 当方 GGPO API は listen/connect 非対応で true な非対称接続を表現不能。(3) race は GGPO ハンドシェイク retry/random 問題で接続モデル非依存。**指示どおり実装に進まない・停止報告**。
 - **代替方向（提示のみ・推奨はしない・ユーザー判断）**: (1) **GGPO ライブラリ upgrade**（flycast の newer/extended version・verification 付き・handshake 修正の可能性）— 範囲: third_party/ggpo 入れ替え + API 適合（ggpo_start_session 8 引数化等）・見込み: 大。(2) **upstream GGPO（pond3r/ggpo）の handshake retry/random 機構調査**（既知 issue・修正版有無）— 範囲: 調査・見込み: 中。(3) **synctest+決定論推定（~13.4ms/frame）で 60fps/gate 判断を再検討**（live session をあきらめる）。(4) loopback/synctest での検証継続。
 - **next（ユーザー判断待ち）**: server/client 化は race 非解消と判明し停止・報告済み。次の方向性（GGPO upgrade・upstream 調査・synctest+決定論判断・他）はユーザー判断を仰ぐ。実装・mainline 統合・delta gate 変更・server/client 構成変更・rc=4 根本見直し・KI-42/battle 統合はいずれも不触。
+
+### GGPO ライブラリ upgrade upstream 調査（2026-12-10 12:3x-13:0x JST・調査のみ・実装なし・upgrade による race 解消は非期待と判明 → 指示どおり停止報告）
+
+- **ユーザー指示（2026-12-10）**: server/client 化停止報告の後、GGPO ライブラリ upgrade を採用。まず upstream（pond3r/ggpo）handshake 調査 → upgrade が race を解消するか否かの妥当性判断 → （解消する場合のみ）設計・実装・検証。upgrade が race を解消しないと判明、または API 適合が非現実的なら止まって報告。
+- **当方ライブラリの出所（PROVENANCE.md 確認）**: `third_party/ggpo` = **pond3r/ggpo @ `7ddadef8546a7d99ff0b3530c6056bc8ee4b9c0a`**（MIT・VS2022 BuildTools MSVC 14.44.35207 + CMake 4.4.4・`-DGGPO_BUILD_VECTORWAR=OFF`・shared build・SHA256 記録・2026-12-09 vendored）。ggponet.h は **6 引数 `ggpo_start_session`**。
+- **pond3r/ggpo master との比較（web 確認）**:
+  - **API は同一**: master も 6 引数 `ggpo_start_session`（verify/verification 引数なし・`ggpo_send_message`/`on_message` なし）→ upgrade しても API 変更・適合作業は不要（ただし handshake も master では同一）。
+  - **core handshake は同一**: master `udp_proto.cpp` の SyncRequest/Reply ロジック（`_state.sync.random = rand() & 0xFFFF` エコー・`OnSyncReply` random 一致で `--roundtrips_remaining` → 0 で `_current_state = Running`）は当方バージョンと同一。**dynamic peer learning（`HandlesMsg` の peer_addr==0 学習）・FIXME re-queue・verification は master に存在しない** → master への upgrade では handshake の変更に相当なし・**race 解消の見込みなし**。
+- **flycast fork（`flyinghead/flycast` `core/deps/ggpo/`）との差分（前節調査の補強）**:
+  - **API 差分**: 8 引数 `ggpo_start_session`（+`VerificationData`）・`ggpo_send_message`・`cb.on_message`。
+  - **handshake 差分**: `HandlesMsg` の dynamic peer learning（`peer_addr==0` → 着信から学習）・`Synchronize` guard（`peer_addr!=0` のときのみ SyncRequest）・`OnSyncRequest` FIXME re-queue（`roundtrips_remaining == NUM_SYNC_PACKETS && sequence_number == 0` で再送信）・VerificationData 不一致で throw。
+  - **core の race ロジックは不変**: random-echo・roundtrips 減算 → Running 遷移・random 追い越し脆弱性は当方と同一のまま。**一方向 sync 認識 race の修正として文書化されたものはどのバージョンにも存在しない**。
+  - **dynamic peer learning は race 対策として未実証**: flycast の通常 netplay は対称（両側が peer アドレス指定）で learning を経由しない。completion ロジックも unchanged → learning 導入で race が解消する根拠がない。
+- **第三の fork 参照（`adanducci/ggpo@c88b667`・SF4-Ember-Netplay）**: patch 群に spectator 同期制御（RUNNING を spectator 同期まで保留）を含むが **2-player・spectator 不在の本件と問題が別**。fork 版 `ggpo_idle` は pump 後 `Sleep(1)`（busy-wait spin 軽減・症状緩和のみ）で race 解消ではない。
+- **結論: GGPO upgrade は race を解消しないと判明 → 指示どおり停止・報告（実装しない）**。(1) pond3r/ggpo master は API・core handshake とも同一で race 解消の変更なし。(2) flycast fork は core の race ロジックを不変のまま保持（差分は verification・dynamic peer learning・FIXME re-queue・guard で、race 対策として未実証）。(3) どの upsteam/fork にも一方向 sync 認識 race の修正は文書化されていない。(4) flycast fork を vendor する場合は 8 引数 API・VerificationData・send_message/on_message への適合＋flycast 独自依存の導入となり、race 解消は実証できないため適合作業の見込みは大的な割にリターン未実証。
+- **代替方向（提示のみ・推奨はしない・ユーザー判断）**: (1) **race を断続的・環境依存事象として受け入れ、session 検証を synctest＋決定論推定（~13.4ms/frame）に限定**（live 2-peer 直接計測をあきらめる）。(2) **flycast fork の vendor 化＋8 引数 API 適合**（race 解消は未実証・適合作業大的）。(3) **upstream handshake retry/random 機構の追加調査**（先行事例・issue 検索の深掘り・見込み中）。(4) **rc=4 を retry 化**（前節候補 (3)・sync 未確立の本案には不十分可能性・症状緩和のみ）。
+- **next（ユーザー判断待ち・自己判断で実装しない）**: upgrade は race 非解消と判明し停止・報告済み。次の方向性（race 受容＋synctest/決定論限定・flycast fork vendor 化・handshake 追加調査・他）はユーザー判断を仰ぐ。実装・mainline 統合・delta gate 変更・GGPO 依存の入れ替え・rc=4 根本見直し・KI-42/battle 統合はいずれも不触。
 
 ## 完了時 Memory Bank 操作
 
