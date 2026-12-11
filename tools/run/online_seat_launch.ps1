@@ -29,7 +29,11 @@ param(
     [string]$ExePath = "scratch/build/PS2Recomp_unified_dev_noltcg_ninja/ps2xRuntime/ps2EntryRunner.exe",
     [string]$IsoPath = "scratch/extracted/SLPM_666.60",
     [string]$GSDll = "scratch/build/pcsx2gs/Release/pcsx2gs.dll",
-    [string]$GsResources = "scratch/vendor_unified/PS2Recomp/ps2xRuntime/third_party/pcsx2gs_ref/pcsx2-gs/resources"
+    [string]$GsResources = "scratch/vendor_unified/PS2Recomp/ps2xRuntime/third_party/pcsx2gs_ref/pcsx2-gs/resources",
+    [ValidateSet("", "off", "punch", "relay", "auto")]
+    [string]$NatMode = "",
+    [string]$NatServer = "",
+    [string]$NatRoom = ""
 )
 $ErrorActionPreference = "Stop"
 $root = "S:\Documents\Kilo_Commons\HokutoConvert"
@@ -55,6 +59,13 @@ $envMap = [ordered]@{
     PS2X_PCSX2GS_RESOURCES         = $GsResources
     PS2X_PCSX2GS_CACHE             = "scratch/runs/online_seat$Seat/gs_cache"
     PS2X_PCSX2GS_VSYNC             = "0"
+}
+if ($NatMode) {
+    # NAT traversal (docs/ai/reference/nat-traversal-design.md). NatServer is
+    # the rendezvous+relay mediator (tools/net/nat_server.py) host:port.
+    $envMap["PS2X_GGPO_NAT"] = $NatMode
+    if ($NatServer) { $envMap["PS2X_GGPO_NAT_SERVER"] = $NatServer }
+    if ($NatRoom)   { $envMap["PS2X_GGPO_ROOM"] = $NatRoom }
 }
 $envJson = $envMap | ConvertTo-Json -Compress
 

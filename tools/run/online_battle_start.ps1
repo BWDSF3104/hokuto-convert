@@ -32,7 +32,11 @@ param(
     [string]$ExePath = "scratch/build/PS2Recomp_unified_dev_noltcg_ninja/ps2xRuntime/ps2EntryRunner.exe",
     [string]$IsoPath = "scratch/extracted/SLPM_666.60",
     [string]$GSDll = "scratch/build/pcsx2gs/Release/pcsx2gs.dll",
-    [string]$GsResources = "scratch/vendor_unified/PS2Recomp/ps2xRuntime/third_party/pcsx2gs_ref/pcsx2-gs/resources"
+    [string]$GsResources = "scratch/vendor_unified/PS2Recomp/ps2xRuntime/third_party/pcsx2gs_ref/pcsx2-gs/resources",
+    [ValidateSet("", "off", "punch", "relay", "auto")]
+    [string]$NatMode = "",
+    [string]$NatServer = "",
+    [string]$NatRoom = ""
 )
 $ErrorActionPreference = "Stop"
 $root = "S:\Documents\Kilo_Commons\HokutoConvert"
@@ -62,6 +66,11 @@ foreach ($seat in 1, 2) {
     $argList = @("-NoProfile", "-File", "tools/run/online_seat_launch.ps1",
         "-Seat", "$seat", "-PortBase", "$PortBase", "-TargetFrames", "$TargetFrames",
         "-TimeoutMs", "$TimeoutMs", "-LogPrefix", $prefix)
+    if ($NatMode) {
+        $argList += @("-NatMode", $NatMode)
+        if ($NatServer) { $argList += @("-NatServer", $NatServer) }
+        if ($NatRoom)   { $argList += @("-NatRoom", $NatRoom) }
+    }
     $p = Start-Process -FilePath "pwsh" -ArgumentList $argList -WorkingDirectory $root `
         -WindowStyle Hidden -PassThru
     $procs += [pscustomobject]@{ Seat = $seat; Prefix = $prefix; Proc = $p }
