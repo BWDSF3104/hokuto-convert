@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: run9（clean env・watchdog除去exe・online）も stuck（spin 署名: out log 4分 frozen@sceDmaSend・CPU 上昇 25s/4.6min・6501 未達）→H1（diag env）棄却。GS cache/ODR も棄却済み。paradox 深化: exe≈badge期（step() skeleton 検証済み）だが badge期 online 健康・current stuck。single mode（build3）は健康だが current exe の single mode 未検証→clean rebuild/watchdog 除去が exe を壊した可能性排除のため single_boot_check を current exe で再実行中（job single_boot_check_current・pid 17672）。run9 は 08:42 手動停止（spin-stuck 確定）。
+**Status**: boot stuck 深度 blocker 確定。single_boot_check_current: current exe single mode HEALTHY（vblank 9088・exit 0・3分46秒）→exe 破壊棄却。online 固有 stuck（run3-9）。re-scan（12-11 19:32 以降）: 変更は ps2_runtime.h/.cpp（watchdog 除去）＋net_conn_badge.cpp のみ→current source == clean150k source 確定。toolchain 不変（cl.exe 11-16・MSVC 14.44.35207・build script 12-07）。paradox: 同一 source/script/compiler で clean150k=健康 online・current=stuck online・single=健康。6仮説棄却（watchdog/diag env/GS cache/ODR/exe破壊/toolchain）。badge期 unified exe 残存なし（A/B 不可）。signature 可変（run4/6 blocked eeCycle同一・run8 blocked・run9 spin）→build/runtime 非決定性或 latent UB 示唆。
 **Date**: 2026-12-09
-**Next Action**: single_boot_check_current 完了通知待ち。current exe single mode 健康→exe 無傷・stuck は online 固有（step()/GGPO driver path 機構解析へ）。current exe single mode stuck→clean rebuild/watchdog 除去で exe 破壊（build3 single 健康だった）→exe 退行確定・source/build bisect へ。保険 wakeup 検討（single_boot_check はhealthy なら ~2-9分・stuck なら 15分 timeout）。
+**Next Action**: 【deep blocker・ユーザー判断待ち】plan（wall採取→修正→clean150k→パッケージ）は online boot stuck で全面ブロック。推奨次手順: (1) online LOCAL boot（step() free-run・~vblank 500 frozen）と single（run()・9088健康）の分岐点を特定するため、online boot に guest state（state hash/thread status/scheduler counters）採取を仕込み frozen 点で single と比較（scratch 実験・gated だが scratch 検証例外範囲）。(2) 別案: PS2X_STATE_HASH A/B（online vs single・分岐 vblank 探索）。(3) 別案: 12-08 Release exe（unified 系・58,863,104B）を online でTestId（Release config だが unified 系）。いずれも深度調査＝ユーザー承認推奨。
 
 ## 意図 / 背景
 
@@ -1348,6 +1348,21 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **boot stuck は online mode（step()/GGPO driver path）固有に確定**。single mode は battle entry 6501 をはるかに超過（9088）するが、online mode は vblank ~500 で stuck（run3-9・7/7）。同一 exe・同一 guest・同一 scheduler。
 - **paradox は online driver path に絞込まれた**: step() skeleton は健全確認済み・EeScheduler.cpp は 12-09 以降未変更・file scan 上 driver 関連 source は badge期と同一。しかるに badge期 online は健康（online_long/clean150k・68.6k まで）で current online は stuck。**残る説明候補**: (a) GGPO driver loop / online session SetUp に file scan が見落とした変更、(b) online mode 固有机器/実行時状態（2プロセス＋GGPO UDP・real-time同期。single は fast-forward 1プロセス）、(c) badge期「健康 online」が別条件。
 - **run8 orphan cleanup（記録）**: run8 停止時（08:35）に kill したのは pwsh launcher（12244/12292）のみで、実 runner（ps2EntryRunner.exe 10828/6536・CreationDate 07:48:44）は orphan 化し ~57分間 stuck 実行 remained（CPU 16s・port 26300/26301 占有）→ 08:46 に kill 済み。**教訓: online run 停止は launch_runner（pwsh）だけでなく Start-Process した runner 自体（子プロセス）を kill すること**（Start-Process は親 kill で子が orphan 化）。run9 は runner pid（3132/7984）を直接 kill しており orphan なし。
+
+### 深度 blocker 確定: source 同一・behavior 相違の paradox（re-scan + toolchain 検証・2026-12-12 08:5x JST）
+
+**re-scan（clean150k 基準 12-11 19:32 以降・build ディレクトリ除く）**: 変更 source は **ps2_runtime.h（12-12 07:34・watchdog 除去）＋ ps2_runtime.cpp（12-12 07:34・watchdog 除去）＋ net_conn_badge.cpp（12-11 19:32・clean150k exe に包含）のみ**。他 source 変更ゼロ → **current source == clean150k source 確定**（watchdog 除去で ps2_runtime は badge期に revert・step() skeleton 検証済み）。前回の全ファイルスキャン（badge期→build3・12-11）は clean rebuild（12-12 07:10）と watchdog 除去（07:45）をカバーしていなかった盲点を本 re-scan で解消。
+
+**toolchain 不変検証**: build script `ninja_main_dev_noltcg.ps1` mtime **12-07 11:52**（badge期より前・不変）。compiler **MSVC 14.44.35207**（cl.exe mtime **11-16 14:11**・ツールセット 14.44.35207 のみ・11-16）→ **badge期より前・不変**。toolchain 変更 hypothesis 棄却。
+
+**known-good 参照不在**: unified ツリーの badge期 exe（clean150k・12-11 ~19:32 build）は clean rebuild / watchdog 除去で上書きされ残存なし。unified ツリー exe は main（12-12 07:45・current）＋ Release副次（12-08 14:44・58,863,104B・Release config）のみ。12-11 14:09 exe（58,525,696B）は `PS2Recomp_ggpo_release` **別ツリー**（unified ではない・clean150k 参照不可）。→ **badge期 unified exe との直接 A/B は不可**。
+
+**paradox（deep blocker・未解明）**: 同一 source（== clean150k）・同一 build script・同一 compiler で、clean150k exe は online 健康（68.6k まで到達）だが current exe は online stuck（run3-9・~vblank 500）かつ single 健康（9088・exit 0）。**6 hypothesis 棄却**（watchdog・diag env・GS cache・ODR/stale・exe 破壊・toolchain）。stuck signature は config 依存で可変（run4/6 blocked・eeCycle 同一／run8 blocked・MC GetDir frozen／run9 spin・sceDmaSend frozen）→ **build/runtime 非決定性または latent UB が online LOCAL boot（step() free-run）で顕在化**する可能性を示唆。source 読解では説明不能（step()/prepareSimulationBoot/GGPO driver/EeScheduler すべて badge期と同一または健全）。
+
+**結論・推奨（deep blocker・ユーザー判断待ち）**: plan（wall 採取→修正→clean150k 再実行→パッケージ＋NAT）は **online boot stuck で全面ブロック**（68.6k wall は online 現象のため single mode では採取不能）。quick hypothesis は枯渇。残る深度調査案（いずれも scratch 実験・gated だが scratch 検証例外範囲／またはユーザー承認推奨）:
+1. **（推奨）online LOCAL boot の分岐点特定**: online（step() free-run・~vblank 500 frozen）と single（run()・9088 健康）の guest state（state hash / thread status / scheduler counters / sema state）を frozen 点で採取し比較 → online が single からどこで分岐するか特定。機構に最も直接。
+2. PS2X_STATE_HASH A/B（online vs single・分岐 vblank の探索）— code 変更なしで試行可能だが frozen 点以降のstate 差は限定的。
+3. 12-08 Release exe（unified 系・58,863,104B）を online でTestId — Release config だが unified 系退行の参照点になる可能性（12-08 は badge期より前・net_conn_badge 含まず）。
 
 ## 完了時 Memory Bank 操作
 
