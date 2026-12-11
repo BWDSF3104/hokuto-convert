@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: 新4項目プラン: 項目2 完了（一手順 orchestrator＋runbook・smoke3 PASS）。項目1 長時間 run 実行中（150000 frames・~17:55 JST 完了見込み）→ 分析・記録。項目3 NAT超え 設計記録済み（nat-traversal-design.md）→ クライアント実装へ（build は項目1 完了後・exe ロック回避）。項目4 パッケージング（原作データ含む・repo 非同梱）
+**Next Action**: 項目1 部分データで安定性4点 PASS（45分 harness timeout kill・hang ではなくパラメータ誤推定・メモリ plateau 2.36GB リークなし・drift max 9・1004 ゼロ・rc4 回復継続）。clean loop-end 確認 run（最終 exe・-TimeoutMs 7200000）は NAT build/検証/パッケージング後に再投入。次: NAT build（background_build・exe ロック解放済み）→ ループバック relay/punch/auto 検証 → パッケージ組立＋検証 → clean loop-end run
 
 ## 意図 / 背景
 
@@ -1129,6 +1129,19 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **v3 単純化（ユーザー指示 2026-12-11「判定は複雑にしない」）**: 判定を **終了コード＋ログ証拠（gpu 証跡・session established・loop end frames >= TargetFrames）のみ**に限定。wait タイムアウト推計・rc4/1004/max_ahead 集計などの間接判定を撤去。smoke2/3 は v2 で両 seat PASS を確認済み。
 - **v4 確定（ユーザー指示「タイムアウト自体はあってよい・簡潔に」）**: wait は**単純な上限時間（TimeoutMs+2分）で打ち切るだけ**・判定に影響させない。**smoke5（2026-12-11 17:5x JST・1分32秒）で RESULT=PASS 確認**: 両 seat exit=0・gpu=1・session=1・loopend_frames=8000。項目2 は v4 でクローズ。
 - **注意**: TargetFrames < 6501（battle entry）では session established が出ず FAIL になる（最小実効値 ~7000・runbook に記載）。
+
+### 新4項目プラン 項目1: online 長時間安定性（2026-12-11 17:39〜18:24 JST・45分・harness timeout kill・**安定性4点 PASS（部分データ）**）
+
+- **run**: `online_long_seat1/2`（target 150000 frames・GPU GS・runner timeout 45分・開始 17:38:58・pid 16912/4200）＋ memory sampler（15s 間隔・`scratch/online_long_mem.csv`・両 seat 180サンプル）。
+- **結果: 45分で harness timeout kill**（fail_at=timeout・exit 2・18:23:58-59）— **ゲーム側 hang ではない**。kill 直前まで進行は連続（最終 vblank 69018/69020・最終 peer caught up frame 67490・graceful-return ログも kill 直前まで出力）。kill 原因は**投入時のパラメータ誤推定**（見込み16分 → 実測では完了に ~100分: rc=4 peer-wait pause ＋ LOCAL phase の realtime 律速）。
+- **安定性4点の検証（45分・~69k vblank・battle ~61k frame）**:
+  1. **同期ずれ**: frames_ahead max=**9/8**・avg≈4（n=97/98）— bounded（上限60未達）✓
+  2. **hang**: なし — frame/vblank 進行が kill まで連続 ✓（clean loop-end は kill により未確認 → 再 run 推奨下記）
+  3. **メモリ増加**: **リークなし** — priv は立ち上がり後 **~2.36GB で plateau・plateau 後 37分間変動 <5MB**（17:46→18:23: 2362.4/2361.9/2361.1/2362/2362.8 と 2365.3/2364.8/2363.9/2364.8/2365.5）。初期の ~2.2GB は state ring/heap の事前確保（smoke run も1分で同水準に到達＝ Leak ではなく確保）。handles 642-657・threads 36-40 安定 ✓
+  4. **rollback recovery 継続性**: rc=4 ×324/319 → `peer caught up` ×192/189 で回復・**code=1004 切断ゼロ**・回復後も進行継続 ✓
+- **other 観察**: graceful-return missing-target 1169/1170 件（jr $ra return stub・non-fatal・jumpin_ext400k と同系統）。
+- **項目1 判定**: 安定性4点是 PASS（45分部分データ）。**clean loop-end（150000）未確認 → 推奨（そのまま進行）**: NAT build/検証/パッケージング完了後（exe ロック順序回避）、**最終 exe** で `-TargetFrames 150000 -TimeoutMs 7200000`（120分・見込み ~100分）の clean loop-end 確認 run を background で再投入し、最終バイナリの安定性も同時に検証する。
+- **分析ツール備考**: `docs/ai/tmp/analyze_online_long.py` は job log path バグあり（scratch/ 欠落で exit/timeout 検出効かず・通知で timeout kill 確認済み）・メモリ check は簡素式のため `docs/ai/tmp/mem_trend.py` で時系列確認 performed。
 
 ## 完了時 Memory Bank 操作
 
