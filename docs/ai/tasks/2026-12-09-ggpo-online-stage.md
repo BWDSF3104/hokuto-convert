@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（新継続指示 Step 1 完了 — 分岐 A 成功: monitor vblank sampling 修正（setCurrentVblank を %120 ゲート外 hoist）で決定論バトル到達 enum=2,2,2,2・realtime 一致（item1_det_fix・exit 0）→ Step 2 バトル窓 marking 検証へ）
+**Status**: 進行中（Step 3 バトル統合 — online ループ実装＋compile 検証＋smoke 検証済み: LOCAL step-driven が frame 6501 で scene=2 到達・scene フック＋バトル入り session 開始動作。次のインクリメント＝2 プロセス online 検証）
 **Date**: 2026-12-09
-**Next Action**: Step 2: バトル窓 marking 検証 — enum=2 到達 run で delta save tracking 有効下 rdram write trace（dirty-bitmap 判別）し unmarked write（gap）の有無を確認。gap ありなら page-907 と同じ targeted 修正＋iso11 同条件（200f/delay 2/DELTA+DEBUG+SEAT_LOG）再検証、gap なしなら記録して Step 3（バトル統合実装）へ
+**Next Action**: 2 プロセス online 検証: seat1=.104＋seat2=.114（online mode・同一 PS2X_ONLINE_NAV・peer 交換）でバトル入り session 確立・BATTLE ループ・desync 0・enum≠2 同時終了を確認（§11-2/3/5）。seat2 は .114 へ exe copy＋online 投入要。確認後記録＋commit/push
 
 ## 意図 / 背景
 
@@ -956,6 +956,28 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 
 **判定**: **分岐 A 成功** — 決定論ブロックは monitor vblank sampling の粗さ（入力タイミング）であり、修正でバトル到達を確認 → **Step 2（バトル窓 marking 検証）へ進む**。
 - **注（vendor 同期は延期のまま）**: 修正は `ps2_runtime.cpp` に land するが、本ファイルは KI-42 trace 基盤 divergence 6 ファイルの 1 つ（scratch only・ユーザー延期・`.gitignore:9 scratch/` で未追跡）。runner ビルドは scratch ツリーを使うため修正は実効。**vendor/unified への同期は trace 基盤同期とまとめてユーザー判断**。本記録＋tsv のみ commit/push。
+
+### 新継続指示 Step 2: バトル窓 marking 検証（2026-12-11 11:0x〜11:2x JST・job `item1_battle_explore`）: **バトル窓検出確認＋(B) range trace non-feasible → Step 3 検証へ統合（ユーザー承認）**
+
+**バトル窓検出確認（視覚＋数値一致）**: `item1_battle_explore`（deterministic＋START×6・target 9000・exit 0・7分1秒）: frame.png = **実戦闘シーン**（Kenshiro vs Raoh・CHALLENGER ハードバー×2・タイマー 58・BOOST/AURA）＋ **scene enum=2,2,2,2**（kAutoOpSceneBattle=2）＋ scenario 6 回発火（change vblank=1500〜6575）。⇒ enum=2＝バトル窓を画像で裏取り、検出ロジック信頼可能。之前的 title-frame/enum=2 のズレはバトル VS intro〜戦闘の遷移窓。
+
+**(B) range trace non-feasible**: attract（item1_test_deterministic）vs バトル（item1_battle_explore）の rdram ページ diff = **5725 ページ／44 span**（min 0x2C6000・max 0x1FF0000・heap 全域）。バトルは heap ほぼ全体をタッチするため単一 span の `PS2X_RDRAM_WRITE_TRACE_RANGE` に収束せず（trap 量莫大）。バトル窓内-only diff（8000 vs 9000）も広範囲見込みで run 2 回＋trace コスト過大。**delta-selfcheck harness（delta_battle_autoop3 系統）のスクリプトは現存せず**（docs/ai/tmp クリーン済み・job slug のみ・再作成＝scope 拡張）。
+
+**ユーザー決定（2026-12-11 11:2x JST・「推奨を実施」）**: **Step 2 を Step 3 検証へ統合** — Step 3（バトル統合）はフルゲームモード＋バトル窓 session を実装し、その **delta selfcheck（live==recon）がバトル窓を毎 frame 検査**するため unmarked write は missed page / match=0 として即検出。別途の non-feasible な trace を回避し scope 拡張も不要。page-907 MC marking 修正済み＋§7.6 desync バックストップと整合。
+
+**注（VS 2P 経路・ユーザー訂正 2026-12-11 11:14 JST）**: actual のバトル窓入口は **メニュー→VS 2P 選択**。現行 scenario（START のみ）経路はこれと異なる。インタラクティブメニューの方向移動量は未実測（`reference/auto-op-scenario-setup-record.md`・`reference/jump-in-auto-operation-design.md`）。VS 2P 経路のエンコードは **Step 3/オンライン整合の前提**（メニュー遷移の観測 run またはユーザー提供シーケンス要）。
+
+### 新継続指示 Step 3: バトル統合実装（2026-12-11 11:2x〜11:3x JST・job `step3_online_build` → `online_smoke`）: **online ループ実装＋smoke 検証（LOCAL step-driven が scene=2 到達）**
+
+**実装（scratch/vendor_unified・main.cpp・env ゲート `PS2X_GGPO_MODE=online`・§3.1）**: 単一 step-driven online ループ — LOCAL フェーズ（boot/attract/charselect/結果）は単純 step（ロールバックなし）、BATTLE フェーズ（scene enum=2 trusted）は GGPO session（入り start・exit shutdown）。毎フレーム独立 scene フック（0x30bfc1 stride-0x10 quad・untrusted＝遷移過渡点は現 phase 維持・§4.1）。LOCAL メニュー遷移入力は `PS2X_ONLINE_NAV` START 押下（両側同一・§4.3(a)・HID 実入力は後段）。`prepareSimulationBoot`＋`step()` でフルゲームを step 駆動（run() ハンドオフ回避・§3.2）。既定パス（run()）は不変（§8・env ゲート）。
+
+**compile 検証（`step3_online_build`・exit 0・30秒）**: exe **60,155,904 B @ 11:23:50**（main.cpp 再コンパイル＋リンク成功）。
+
+**smoke 検証（`online_smoke`・exit 0・5分22秒・single-process・peer なし）**: `[online] loop start target_frames=8000` → LOCAL step-driven 進行 → **`[online] peer sync failed at battle entry frame=6501`** ＝ **LOCAL step-driven が frame 6501 で scene=2（バトル）到達**＋scene フック動作＋バトル入りで session 開始試行（`[ggpo] session started: players=2 port=25500`）。peer sync timeout（5000ms・`[ggpo] waitForPeerSync: timeout after 5000ms`）は single-process（peer 不在）の想定動作。⇒ **online ループ核（LOCAL scene 到達＋scene フック＋バトル入り session 開始）検証済み**。BATTLE ループは未実行（session 未確立・timing save n=0）。
+
+**未検証（次のインクリメント）**: 2 プロセス online 検証（seat1/seat2 peer-sync・バトル入り session 確立・BATTLE ループ・desync 0・enum≠2 同時終了・§11-2/3/5）は .114 seat2 が必要（online profile or コマンド投入）。
+
+**注**: source は scratch のみ（`.gitignore`・vendor/unified 同期はマイルストーン時）。本記録＋tsv のみ commit/push。
 
 ## 完了時 Memory Bank 操作
 
