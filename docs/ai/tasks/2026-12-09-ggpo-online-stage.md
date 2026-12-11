@@ -1082,6 +1082,17 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 
 **判定不可（基線に使わない）**: 旧ツリー era（r004-r078・unified 統合前）の速度 run — log にバックエンド証拠が無いもの; `old_gs_a/b`（stall）; 旧 Step 4 seat2（profile 未検証）。推測で有効・無効を決めない。
 
+### jump-in 新停止点 0x225210 の方向確認（2026-12-11）
+
+- **現在の停止点**: 0x225210 は**登録済み・検証済み**（単点・r063_225210_verify_1: target 200000 完走・vblank=200153・0x225210/0x224ba0 missing-target 0・sema-deadlock capture 0・`[run] exiting loop` 正常終端・退行なし）。**target 200000 範囲内に新 fatal 停止点なし**。200000 先の停止点は**未探索**（不明）。
+- **次に取るべき方向の選択肢**:
+  - **(a) target 延長で次の wall を探索（推奨）**: 正典 env（`unified_line_run.ps1 -Line main -TargetVblank 400000`・stall net 既定）で evidence 採取 → 次停止点を特定 → 「踏んだら登録」のサイクル規則どおり単点登録。理由: 登録には runtime で停止点に実際に到達した証拠が必要（1 件ずつ規則）; 現行 run は 200000 で完走するため次 wall は不可視で、延長 run が唯一の発見経路; run のみ・コード変更なし＝安全範囲。コスト: ~400000 vblank × ~3.3ms ≈ 22 分（GPU GS）。
+  - **(b) 0x224ed0 の先回り登録（非推奨）**: 同一関数 range 0x224BA0-0x225490 の runtime 確認済み未登録候補だが、停止点として踏んでいない → サイクル規則違反。 (a) の evidence を待つ。
+  - **(c) sema4/9/10 デッドロック機構自体（本体1/3・未承認・latent）**: アーキテクチャ級 → **提案のみ記録**（他 missing-target で再発する限り根本解消にはなるが範囲大・未承認）。
+  - **(d) ここで停止**:  premature — 指示は方向確認＋安全範囲の進行。
+- **安全範囲の進行**: (a) の延長 run は online_gpu seat（2 プロセス peer 同期）完了後に投入（CPU contention で peer sync timing を汚さないため）。
+- **判断待ち**: (c) デッドロック機構の承認（提案として記録・実施しない）。他は推奨どおり進行可能。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除
