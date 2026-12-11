@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（Step 1-4 ＋ single-mode 内訳計測完了: 戦闘 58.5ms/vblank single mode＝ゲーム側実負荷確定（session inflation ではない・GGPO 主因でないと否定）。ただし dev noltcg build 基準；release は boot 8.6ms vs dev 55.9ms（~6.5x）で release 戦闘は遥かに速い可能性→real fps は release 計測要。残: release 戦闘計測判断・計測コード残留判断）
+**Status**: 進行中（release 戦闘計測完了: 60.85 ms/vblank=16.4fps → 戦闘 60fps 未達確定・build 依存仮説棄却（release は dev 58.51 より速くない・~4% 遅い）。旧 Step 4 fps_equiv=116.646 は early boot 先頭 200f＋Strata 停止下の session 計測で戦闘窓と非比較。Step 4 締め確定。）
 **Date**: 2026-12-09
-**Next Action**: 判断待ち: (1) release mode 戦闘計測を実行するか（real 戦闘 fps 確定・60fps 可否）。(2) PS2X_FRAME_TIMING observer thread（default OFF・zero-when-off）を残留か revert か。内訳記録済み（task file）。最適化実装は別指示
+**Next Action**: 判断待ち: PS2X_FRAME_TIMING observer thread の残留か revert か（維持推奨: default OFF・OFF 時 zero impact・join 済み・将来 single-mode 計測に有用）。戦闘 60fps 最適化（戦闘窓 ~3.6x 削減・ゲーム側 EE/GS/DMA profiling 前提）は別途ユーザー指示。
 
 ## 意図 / 背景
 
@@ -1013,6 +1013,18 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **結論 2（build 注記・重要）**: 本計測は **dev noltcg build**（fast-iteration・無最適化寄り）。旧 Step 4 の release build は boot 8.6ms/frame（fps_equiv=116）に対し dev noltcg boot/menu は 55.9ms/vblank（~6.5x 差）→ **dev noltcg は release より遥かに低速**。よって release mode 戦闘は遥かに速い可能性（boot 比例なら ~9ms→60fps 可）。**Step 4 締め（「戦闘 60fps 未達」）は dev noltcg 基準で build 依存；real（release）戦闘 fps の確定には release mode 計測が別途必要。**
 - **最適化候補（概算削減見込み）**: 実論点は release 戦闘 fps。**まず release 戦闘を計測**: release 戦闘 ≤16.7ms なら既に 60fps（最適化不要）；>16.7ms ならゲーム側（EE/GS/DMA・いずれが主因は別 profiling）最適化要。dev noltcg 速度の最適化は無益（shipping build でないため）。GGPO 側（save 4ms＋advFrame 3.4ms）は secondary（release でも GGPO 削除で ~7ms 削れるが戦闘 60fps の根はゲーム側）。
 - **計測コード残留**: `PS2X_FRAME_TIMING` observer thread（ps2_runtime.cpp・default OFF・OFF 時 zero impact・join 済み）— 残留か revert かは報告してユーザー判断。
+- **訂正ポインタ（2026-12-11 release 計測で解消）**: 本節「結論 2」の build 依存仮説（release は遥かに速い可能性）は次節の release 計測で**棄却**。release 戦闘も ~16fps。
+
+### Release mode 戦闘計測: 60fps 未達確定・build 依存仮説棄却（2026-12-11 13:27〜14:18 JST・job `release_bt_build` → `release_bt_run`）
+
+- **動機**: 前節の build 依存注記（dev noltcg 戦闘 58.51 ms/vblank に対し旧 Step 4 release boot 8.6ms/frame = ~6.5x 差 → release 戦闘は 60fps の可能性）を確定させるため。ユーザー「計測実施に許可はいらない」（2026-12-11 13:2x JST）で実施。
+- **手順**: release ツリー（`scratch/build/PS2Recomp_ggpo_release`・Release + /O2 /Ob2 + PS2X_ENABLE_LTO=ON・unity build）増分ビルド（`release_bt_build`・exit 0・42分17秒・exe 58,525,696 B @ 14:09:09・ビルド前 58,520,576 B @ 10:17:02）→ `docs/ai/tmp/single_battle_timing_release_run.ps1`（dev 版と同一 recipe・release exe 宛・deterministic + fast-forward TARGET_VBLANK=9000 + scenario + FRAME_TIMING=1 + 診断 OFF）→ `release_bt_run`（exit 0・8分47秒・runner output `scratch/single_battle_timing_release_err.log`・2211 [frame-timing] points・vblank 0..9024・elapsed 522.74s）。frame.png で戦闘到達確認（Kenshiro vs Raoh・CHALLENGER bars・timer 51）。
+- **結果（release・single mode・clean）**: 戦闘 window（vblank 6600-9024）**60.85 ms/vblank（16.4 fps）**、boot/menu（1000-6000）66.84 ms/vblank（15.0 fps）、overall 57.93 ms/vblank。segvblank profile: 戦闘帯 50-64 ms/vblank。
+- **dev noltcg との比較（同条件・Strata 稼働下）**: 戦闘 60.85（release）vs 58.51（dev）ms/vblank、boot/menu 66.84 vs 55.89。**release は速くない（戦闘 ~4% 遅い・boot/menu ~20% 遅い・リソース状態の変動範囲）**。
+- **結論 1（build 依存仮説棄却）**: 「release 戦闘は遥かに速い可能性（~9ms→60fps 可）」は**不支持**。release 戦闘も ~16fps＝60fps 予算 16.67ms の ~3.6 倍。**Step 4 締め（戦闘 60fps 未達）は release mode でも確認され確定**。前節の build 依存注記は解消。
+- **結論 2（旧 Step 4 fps_equiv=116.646 の再解釈）**: 旧 Step 4 の 8.6ms/frame は **session mode の最初の 200 frames（early boot・軽い描画負荷・total_s=1.71474・step avg 4009us）**であり、戦闘 window ではなく single-mode boot/menu との比較は条件が異なる（window 差 + 旧 run は heavy cycle で **Strata 停止下**）。本次の release single-mode early window（vblank 0-1000: 14.7-20.2 ms/vblank）と旧 8.6ms/frame の差は Strata 稼働/停止 + window 差による可能性大（**未検証・confounder として記録**）。戦闘 60fps の可否は戦闘 window の計測（本次）が権威。
+- **最適化の論点**: 戦闘 60fps には戦闘 window を ~3.6x 削る必要があり、ゲーム側（EE/GS/DMA のいずれが主因は別 profiling）最適化が前提。GGPO 側（save ~4ms・advFrame 3.4ms）は secondary。最適化実施は別途ユーザー指示。
+- **observer スレッド（PS2X_FRAME_TIMING）**: **維持を推奨**（default OFF・OFF 時 zero impact・join 済み・将来の single-mode 計測に有用・gitignore 対象の scratch ツリー内）。revert は 1 箇所の変更で可能；ユーザーが不要と言えば revert する。
 
 ## 完了時 Memory Bank 操作
 
