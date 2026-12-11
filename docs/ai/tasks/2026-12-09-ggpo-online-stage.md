@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（run7: clean rebuild でも stuck 再現 5/5 → build artifact/ODR 棄却・source 原因確定。全ファイルスキャンで差分は watchdog のみ確認。paradox（read-only code↔deterministic stuck）記録。排除論に基づく最小修正として watchdog code 除去（step() block＋メンバ・参照残ゼロ確認）→ 増分ビルド起動 watchdog_removal_build 07:4x JST）
+**Status**: run8（watchdog除去exe）でもstuck再現6/6（CPU ~2s/13min・enqueue 0.275/s・out log 8分frozen）→watchdog仮説棄却。H1（diag env原因）最有力: 健康run（online_long/clean150k）はSEMA_DEADLOCK_DIAG/R013_STALL_DUMP/ONLINE_COLLAPSE_*未設定、stuck run（3-8）は設定・launch_runnerはenvをmerge伝播（runner到達）。run8は45分地点手動停止（stuck確定・runner slot確保）。run9起動済み（pid 3640・clean env・TargetFrames 8000・port 26400）。
 **Date**: 2026-12-09
-**Next Action**: watchdog_removal_build 完了通知待ち（増分・数分）。完了後 run8（online capture・除去済み exe・run7 同一設定）を起動し健康/stuck 判定: 健康（6501越え/battle entry/68.6k episode）なら watchdog 原因確定＝boot stuck 解消・plan step 1（wall 採取）再開。stuck なら機構解析（sema9/10 Ghidra）へ提案記録
+**Next Action**: collapse_capture_run9 完了通知待ち。健康（battle entry 6501 ~3分）→diag env原因確定→Which envかbinary search→wall採取再開（plan step1）。stuck→diag env非原因→exe/tree/launch path隔離（online_seat_run経由clean env）＋機構解析（sema9/10 Ghidra）へ。保険wakeup 23:00 UTCはrun8用・now run9用新設検討。
 
 ## 意図 / 背景
 
@@ -1307,6 +1307,32 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **検証計画（build 完了後）**: **run8** = online capture（run7 と同一設定・watchdog 除去済み exe）→ **健康 boot（6501 越え / battle entry / 68.6k episode）なら watchdog 原因確定＝boot stuck 解消・plan step 1（wall 採取）再開**。stuck 再現なら watchdog では原因 not 確定 → 機構解析（sema9/10・Ghidra）へ。
 - **wall 採取への影響（記録）**: watchdog 除去により collapse snapshot 採取機能は失われる。68.6k wall（episode onset・missing-target graceful-return flood＋guest 実時間跳ね上がり）の spin/blocked wait 判定は、(a) log＋CPU 使用率（spin=高 CPU＋missing-target flood 継続／blocked=低 CPU＋parked thread）、(b) 除去後に設計する non-breaking 採取、で対応可能。**boot stuck 解消が先**（68.6k に到達できなければ採取不能）。
 - **sema4/9/10 保留決定との関係（記録）**: boot stuck の sema9/10 blocked-wait は症状。機構（root cause）は排除論上 watchdog code だが.read-only のため機構不明。保留決定「再発時に証拠を持って再判断」の証拠（dumps・symbolication）は取得済み。watchdog 除去で stuck が解消すれば、sema9/10 blocked-wait は watchdog 依存の症状であり恒久機構ではない可能性が高い（確認は run8）。恒久 sema 機構の根本修正は依然保留のまま。
+
+### run8: watchdog 除去 exe でも stuck 再現 → watchdog 仮説棄却 → H1（diag env 原因）最有力（2026-12-12 07:48〜08:4x JST）
+
+**watchdog_removal_build 完了（exit 0・11分3秒・link 成功）**: 新 exe **60,176,896 B @ 2026-12-12 07:45:43**（watchdog 除去後・old 60,030,976 から増加＝header 変更による TU 再コンパイル）。
+
+**run8 起動（job `collapse_capture_run8`・pid 11684・start 07:48:40 JST）**: run7 と同一設定（watchdog env `PS2X_ONLINE_COLLAPSE_*` は残置だが **除去済み exe では無害**・SemaDiag／STALL_DUMP／cap 75000／GPU GS）のみ port 26300・dump dir `scratch/collapse_capture_dump8`・LogPrefixBase collapse_cap8・script `docs/ai/tmp/collapse_capture_run8.ps1`。初回起動は params 誤り（`-HostSeed` 等・online_battle_start の実 param は `-TargetFrames/-TimeoutMs/-PortBase/-LogPrefixBase`）で即 fail（exit 1・0秒）→ run7 同一構成に修正して再起動。
+
+**run8 結果: stuck 再現（6/6）→ watchdog 仮説棄却**。決定論的証拠（08:00〜08:01 JST 計測・保険 wakeup 内）:
+- seat プロセス CPU: 起動 ~13分で **seat1=2.16s / seat2=2.08s 合計**（健康 boot ~95 vblank/s なら数百秒）。
+- sched-counters（err log）: enqueue 867→933（~4分で66・**0.275/秒** — 健康は ~95/秒＝**350倍超低速**）・idle_no_ready 増加（scheduler が ready thread 見つからず idle）。
+- out log: **07:55:14 以降 8分間 frozen**（最終行 `[MC] GetDir port=0 '/BISLPM-66660'`・boot 中盤で停止）。
+- dump8 空（watchdog 除去済み・stall dump 未発火＝progress counter は動いており R013 threshold 未達）。
+- **run8 は 45分地点（08:35 JST・中間通知 timeout-running 後）に手動停止**: seats（pid 12244/12292）kill → 両 seat exit=-1・RESULT=FAIL・job exit:1。停止理由＝stuck 決定論的証拠（上記）＋60分 timeout 待ちの無価値＋run9 用 runner slot 確保（local runner 同時1本 rule）。
+
+**watchdog 仮説の棄却**: watchdog code 除去済み exe（badge期と機能的に等価＝net_conn_badge 含む・watchdog 不在）でも crawl 再現 → **stuck は watchdog 非依存**。paradox（read-only code↔deterministic stuck）は「watchdog が原因」では説明不能だったため、仮説ごと棄却が整合。
+
+**H1（diag env 原因）最有力へ昇格 — 健康 run と stuck run の env 差分**:
+- **健康 run（pre-watchdog）**: online_long（17:39・`online_seat_run.ps1` 経由）／clean150k（19:35・task file「本 run は **diag env 未装着**」）— **PS2X_SEMA_DEADLOCK_DIAG / PS2X_R013_STALL_DUMP / PS2X_ONLINE_COLLAPSE_* を一切設定していない**。
+- **stuck run（3〜8）**: collapse_capture スクリプトが `PS2X_SEMA_DEADLOCK_DIAG=1` / `PS2X_R013_STALL_DUMP=1` / `PS2X_ONLINE_COLLAPSE_*=1` を設定。
+- **env propagation の確認（重要）**: `launch_runner.ps1` は `-EnvironmentJson` を `Set-Item Env:` で current process に適用後 `Start-Process`（親環境を継承）→ **スクリプトレベルで設定した diag env は runner プロセスへ到達する**（replace ではなく merge）。stuck run の runner は diag env が active だった。
+- **run8 の隔離**: exe 差分（watchdog）を除去したが diag env は残置 → それでも stuck → 原因は **diag env または launch path** に絞込まれた。
+- **コード読解（機構は依然未解明・正直に記録）**: sema diag（`EeScheduler.cpp:1090-1219`＝idle path の orphan scan＋deadlock idle-streak 検出＋one-shot capture／`2099-2108`＝signal ごとの ring buffer 記録（O(1)・軽微）／`1522`＝stop 時 counter dump）は **passive・軽量**で crawl を説明する機構ではない。R013 stall dump（`ps2_runtime.cpp:4319-4404`）も **passive な progress counter monitor**（sample=120 ticks・threshold=800 samples・未発火＝dump8 空）。→ code 読解だけでは diag env が crawl を引き起こす機構を説明できない → **env 隔離実験（run9）が決定打**。
+- **EeScheduler.cpp mtime 12-09 15:00**: sema diag code は badge期より前から存在 → 健康 run（badge期 exe）は code 保持だが env 未設定で **inactive**、stuck run は env 設定で **active** — という差分が整合する。
+
+**run9 起動（job `collapse_capture_run9`・pid 3640・start 08:4x JST・script `docs/ai/tmp/collapse_capture_run9.ps1`）**: **current exe（watchdog 除去）＋ clean env（diag env 一切なし・online_seat_launch 標準の GGPO+GS+SCHED_DETERMINISTIC のみ）**・TargetFrames 8000（boot 決定 discriminator・battle entry 6501）／TimeoutMs 600000／port 26400。
+- **判定**: 健康（battle entry 6501 越え・~3分）→ **diag env が原因確定**＝boot stuck 解消・次は Which diag env か binary search（SEMA_DEADLOCK_DIAG と R013_STALL_DUMP と ONLINE_COLLAPSE_*）→ wall 採取再開（plan step 1）。stuck（crawl ~0.4/s・out log frozen）→ diag env ではなく **exe/tree/launch path** が原因 →機構解析（sema9/10・Ghidra）＋launch path 隔離（online_seat_run 経由の clean env 実行）へ。
 
 ## 完了時 Memory Bank 操作
 
