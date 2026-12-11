@@ -1,4 +1,6 @@
 #include "ps2_runtime.h"
+#include "ps2_frame_prof.h"
+#include "net_conn_badge.h"
 #include "ps2_log.h"
 #include "ps2_stubs.h"
 #include "ps2_syscalls.h"
@@ -18,6 +20,7 @@
 #include "ps2_iop_host.h"
 #include "ps2_audio_stream.h"
 #include "ps2x/iop/iop_subsystem.h"
+#include "runtime/ps2_rdram_write_trace.h"
 
 #include <iostream>
 #include <stdexcept>
@@ -307,15 +310,40 @@ namespace
         uint64_t m_lastLoggedConsumedBytes = 0u;
     };
 
-    bool tryInitializePcsx2GsBackend(void *hwnd)
+    // GS backend selection policy (user decision 2026-12-11): the GPU (pcsx2)
+    // backend is the DEFAULT. The CPU backend is used only when explicitly
+    // requested (PS2X_GS_BACKEND=cpu, or legacy PS2X_GS_AUTHORITATIVE=0). There
+    // is no silent CPU fallback: if the GPU backend is intended and its
+    // initialization fails, the result is Fatal so the caller aborts instead of
+    // quietly running on the CPU rasterizer (too slow to be usable).
+    enum class GsBackendInit
+    {
+        Cpu,
+        Gpu,
+        Fatal
+    };
+
+    GsBackendInit initPcsx2GsBackend(void *hwnd)
     {
         const char *backend = std::getenv("PS2X_GS_BACKEND");
-        if (!backend || (std::strcmp(backend, "pcsx2") != 0 && std::strcmp(backend, "gpu") != 0))
-            return false;
+        if (backend && std::strcmp(backend, "cpu") == 0)
+        {
+            std::printf("[gs-backend] mode=cpu (explicit PS2X_GS_BACKEND=cpu)\n");
+            return GsBackendInit::Cpu;
+        }
+        if (backend && backend[0] != '\0' &&
+            std::strcmp(backend, "pcsx2") != 0 && std::strcmp(backend, "gpu") != 0)
+        {
+            std::printf("[gs-backend] fatal: unknown PS2X_GS_BACKEND='%s' (expected cpu|pcsx2|gpu; default=gpu)\n", backend);
+            return GsBackendInit::Fatal;
+        }
 
         const char *authoritative = std::getenv("PS2X_GS_AUTHORITATIVE");
         if (authoritative && authoritative[0] == '0')
-            return false;
+        {
+            std::printf("[gs-backend] mode=cpu (explicit PS2X_GS_AUTHORITATIVE=0)\n");
+            return GsBackendInit::Cpu;
+        }
 
         pcsx2gs::InitParams params;
         params.hwnd = hwnd;
@@ -374,8 +402,17 @@ namespace
         }
 
         if (!pcsx2gs::configure(params))
-            return false;
-        return pcsx2gs::initializeConfigured();
+        {
+            std::printf("[gs-backend] fatal: pcsx2gs::configure failed\n");
+            return GsBackendInit::Fatal;
+        }
+        if (!pcsx2gs::initializeConfigured())
+        {
+            std::printf("[gs-backend] fatal: pcsx2gs::initializeConfigured failed (check PS2X_PCSX2GS_DLL / PS2X_PCSX2GS_RESOURCES)\n");
+            return GsBackendInit::Fatal;
+        }
+        std::printf("[gs-backend] mode=gpu (%s)\n", (backend && backend[0] != '\0') ? "explicit" : "default");
+        return GsBackendInit::Gpu;
     }
 
     constexpr uint32_t COP0_CAUSE_EXCCODE_MASK = 0x0000007Cu;
@@ -3954,36 +3991,27 @@ void PS2Runtime::HandleIntegerOverflow(R5900Context *ctx)
     raiseCop0Exception(ctx, EXCEPTION_INTEGER_OVERFLOW);
 }
 
-void PS2Runtime::run()
+// Raster backend initialization (GPU pcsx2gs by default; CPU only via explicit
+// PS2X_GS_BACKEND=cpu / legacy AUTHORITATIVE=0; fatal abort on GPU init
+// failure — see initPcsx2GsBackend). run() calls this on the default path;
+// main.cpp calls it for GGPO modes (online/synctest/session), which drive
+// step()/advanceOneFrame() directly and never enter run().
+void PS2Runtime::initializeRasterBackend()
 {
-    m_stopRequested.store(false, std::memory_order_relaxed);
-    ps2_stubs::resetSifState();
-    resetIop();
-    ps2_stubs::resetAudioStubState();
-    ps2_stubs::resetMpegStubState();
-    initializeEeKernelState(m_memory.getRDRAM());
-    m_cpuContext.r[4] = _mm_setzero_si128();
-    m_cpuContext.r[5] = _mm_setzero_si128();
-    m_cpuContext.r[29] = _mm_set_epi64x(0, static_cast<int64_t>(PS2_RAM_SIZE - 0x10u));
-    m_debugPc.store(m_cpuContext.pc, std::memory_order_relaxed);
-    m_debugRa.store(static_cast<uint32_t>(_mm_extract_epi32(m_cpuContext.r[31], 0)), std::memory_order_relaxed);
-    m_debugSp.store(static_cast<uint32_t>(_mm_extract_epi32(m_cpuContext.r[29], 0)), std::memory_order_relaxed);
-    m_debugGp.store(static_cast<uint32_t>(_mm_extract_epi32(m_cpuContext.r[28], 0)), std::memory_order_relaxed);
-
-    RUNTIME_LOG("Starting execution at address 0x" << std::hex << m_cpuContext.pc << std::dec);
-
-    // A blank image to use as a framebuffer
-    Image blank = GenImageColor(FB_WIDTH, FB_HEIGHT, BLANK);
-    Texture2D frameTex = LoadTextureFromImage(blank);
-    UnloadImage(blank);
-
-    std::atomic<bool> gameThreadFinished{false};
-
     {
 #if defined(_WIN32) && !defined(PLATFORM_VITA)
-        if (tryInitializePcsx2GsBackend(GetWindowHandle()))
+        const GsBackendInit gsBackendInit = initPcsx2GsBackend(GetWindowHandle());
+        if (gsBackendInit == GsBackendInit::Gpu)
         {
             m_gs.setRasterBackend(std::make_unique<pcsx2gs::Backend>());
+        }
+        else if (gsBackendInit == GsBackendInit::Fatal)
+        {
+            std::fprintf(stderr,
+                         "[gs-backend] fatal: GPU backend intended but initialization failed; aborting (no silent CPU fallback). "
+                         "Set PS2X_PCSX2GS_DLL/PS2X_PCSX2GS_RESOURCES, or opt in explicitly with PS2X_GS_BACKEND=cpu.\n");
+            std::fflush(stderr);
+            std::quick_exit(2);
         }
         else
         {
@@ -4017,6 +4045,50 @@ void PS2Runtime::run()
             }
         }
     }
+}
+
+void PS2Runtime::setConnectionBadge(const char *text)
+{
+#if defined(_WIN32) && !defined(PLATFORM_VITA)
+    if (text && text[0] != '\0')
+    {
+        netConnBadge::show(GetWindowHandle(), text);
+    }
+    else
+    {
+        netConnBadge::hide();
+    }
+#else
+    (void)text;
+#endif
+}
+
+void PS2Runtime::run()
+{
+    m_stopRequested.store(false, std::memory_order_relaxed);
+    ps2_stubs::resetSifState();
+    resetIop();
+    ps2_stubs::resetAudioStubState();
+    ps2_stubs::resetMpegStubState();
+    initializeEeKernelState(m_memory.getRDRAM());
+    m_cpuContext.r[4] = _mm_setzero_si128();
+    m_cpuContext.r[5] = _mm_setzero_si128();
+    m_cpuContext.r[29] = _mm_set_epi64x(0, static_cast<int64_t>(PS2_RAM_SIZE - 0x10u));
+    m_debugPc.store(m_cpuContext.pc, std::memory_order_relaxed);
+    m_debugRa.store(static_cast<uint32_t>(_mm_extract_epi32(m_cpuContext.r[31], 0)), std::memory_order_relaxed);
+    m_debugSp.store(static_cast<uint32_t>(_mm_extract_epi32(m_cpuContext.r[29], 0)), std::memory_order_relaxed);
+    m_debugGp.store(static_cast<uint32_t>(_mm_extract_epi32(m_cpuContext.r[28], 0)), std::memory_order_relaxed);
+
+    RUNTIME_LOG("Starting execution at address 0x" << std::hex << m_cpuContext.pc << std::dec);
+
+    // A blank image to use as a framebuffer
+    Image blank = GenImageColor(FB_WIDTH, FB_HEIGHT, BLANK);
+    Texture2D frameTex = LoadTextureFromImage(blank);
+    UnloadImage(blank);
+
+    std::atomic<bool> gameThreadFinished{false};
+
+    initializeRasterBackend();
 
     // Stall diagnosis (2026-12-08): first-chance VECH records the native stack of the
     // most recent C++ throw per thread, so the catch sites below can log where an
@@ -4055,6 +4127,94 @@ void PS2Runtime::run()
             ps2StallDiag::logLastThrowSite("game-thread-unknown");
         }
         gameThreadFinished.store(true, std::memory_order_release); });
+
+    // Single-mode frame-timing diagnostic (PS2X_FRAME_TIMING=1): a lightweight observer
+    // thread logs (vblank, elapsed_s) whenever the scheduler vblank advances, so the
+    // battle-window ms/vblank can be isolated from boot/menu. Additive and env-gated:
+    // when unset, no thread is spawned and nothing here runs (zero hot-path overhead —
+    // the no-impact-when-off requirement). The observer only atomically reads the
+    // scheduler vblank tick and never touches game state, so it does not perturb the
+    // measurement. Joined right after requestStop() at the end of run().
+#if defined(_WIN32) && !defined(PLATFORM_VITA)
+    void *const frameProfGameThread = static_cast<void *>(gameThread.native_handle());
+#endif
+
+    std::thread frameTimingThread;
+    const bool frameTimingEnabled = []() -> bool
+    {
+        const char *v = std::getenv("PS2X_FRAME_TIMING");
+        return v != nullptr && v[0] != '\0' && v[0] != '0';
+    }();
+    // PS2X_FRAME_PROF=1: per-subsystem battle-window profiling on the observer
+    // thread (wall / VIF+GIF handler / GS caller / process CPU / game-thread CPU
+    // per vblank interval). Additive and env-gated like the frame-timing observer.
+    const bool frameProfEnabled = []() -> bool
+    {
+        const char *v = std::getenv("PS2X_FRAME_PROF");
+        return v != nullptr && v[0] != '\0' && v[0] != '0';
+    }();
+    if (frameTimingEnabled || frameProfEnabled)
+    {
+        frameTimingThread = std::thread([&]()
+        {
+            ThreadNaming::SetCurrentThreadName("FrameTiming");
+            const auto ftStart = std::chrono::steady_clock::now();
+            uint64_t ftLastVblank = 0;
+            bool ftFirst = true;
+            bool pfFirst = true;
+            uint64_t pfLastWallNs = 0, pfLastProc = 0, pfLastGame = 0, pfLastVifGif = 0, pfLastGs = 0;
+            while (!isStopRequested() && !gameThreadFinished.load(std::memory_order_acquire))
+            {
+                const uint64_t vb = m_eeScheduler ? m_eeScheduler->currentVSyncTick() : 0ull;
+                if (ftFirst || vb != ftLastVblank)
+                {
+                    const double el = std::chrono::duration<double>(std::chrono::steady_clock::now() - ftStart).count();
+                    std::cerr << "[frame-timing] vblank=" << vb << " elapsed_s=" << el << std::endl;
+                    ftLastVblank = vb;
+                    ftFirst = false;
+                    if (frameProfEnabled)
+                    {
+                        const uint64_t nowWall = ps2FrameProf::nowNs();
+                        uint64_t proc100ns = 0, game100ns = 0;
+                        ps2FrameProf::sampleCpu(&proc100ns, &game100ns, frameProfGameThread);
+                        const uint64_t vifGif = ps2FrameProf::gVifGifNs.load(std::memory_order_relaxed);
+                        const uint64_t gs = ps2FrameProf::gGsCallerNs.load(std::memory_order_relaxed);
+                        if (pfFirst)
+                        {
+                            pfLastWallNs = nowWall;
+                            pfLastProc = proc100ns;
+                            pfLastGame = game100ns;
+                            pfLastVifGif = vifGif;
+                            pfLastGs = gs;
+                            pfFirst = false;
+                        }
+                        else
+                        {
+                            const double wallMs = static_cast<double>(nowWall - pfLastWallNs) / 1e6;
+                            const double procMs = static_cast<double>(proc100ns - pfLastProc) / 1e4;
+                            const double gameMs = static_cast<double>(game100ns - pfLastGame) / 1e4;
+                            const double otherMs = procMs - gameMs;
+                            const double vifMs = static_cast<double>(vifGif - pfLastVifGif) / 1e6;
+                            const double gsMs = static_cast<double>(gs - pfLastGs) / 1e6;
+                            std::cerr << "[frame-prof] vblank=" << vb
+                                      << " wall_ms=" << wallMs
+                                      << " vifgif_ms=" << vifMs
+                                      << " gs_caller_ms=" << gsMs
+                                      << " proc_cpu_ms=" << procMs
+                                      << " game_cpu_ms=" << gameMs
+                                      << " other_cpu_ms=" << otherMs << std::endl;
+                        }
+                        pfLastWallNs = nowWall;
+                        pfLastProc = proc100ns;
+                        pfLastGame = game100ns;
+                        pfLastVifGif = vifGif;
+                        pfLastGs = gs;
+                    }
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            }
+        });
+    }
 
 #if defined(_WIN32) && !defined(PLATFORM_VITA)
     void *const r013GameThreadHandle = static_cast<void *>(gameThread.native_handle());
@@ -4774,10 +4934,19 @@ void PS2Runtime::run()
     {
         ++r013LoopTick;
         r013Heartbeat.fetch_add(1u, std::memory_order_relaxed);
-        if ((r013StallDump || r013FastForwardQuiet) && (r013LoopTick % r013SampleTicks) == 0)
+        const bool r013PadVblankSource = (r013StallDump || r013FastForwardQuiet);
+        const uint64_t curVblank = (r013PadVblankSource && m_eeScheduler) ? m_eeScheduler->currentVSyncTick() : 0ull;
+        if (r013PadVblankSource)
         {
-            const uint64_t curVblank = m_eeScheduler ? m_eeScheduler->currentVSyncTick() : 0ull;
+            // Feed pad/scenario vblank every monitor iteration. At the %sampleTicks
+            // cadence the deterministic scheduler (~74 Hz monitor) updated
+            // m_currentVblank in ~74-vblank jumps, skipping the 75-vblank scenario
+            // windows entirely (item1_det_diag: pad reads present, zero scenario
+            // change lines). Every-iteration feeding keeps window checks fine-grained.
             m_padBackend.setCurrentVblank(curVblank);
+        }
+        if (r013PadVblankSource && (r013LoopTick % r013SampleTicks) == 0)
+        {
             if (r013AutoOpEnabled)
             {
                 uint8_t *const autoOpRdram = m_memory.getRDRAM();
@@ -5117,6 +5286,10 @@ void PS2Runtime::run()
     RUNTIME_LOG("[run:main-loop-exit]\n");
     std::cout.flush();
     requestStop();
+    if (frameTimingThread.joinable())
+    {
+        frameTimingThread.join();
+    }
     if (r013Watchdog.joinable())
     {
         r013Watchdog.join();
@@ -6289,6 +6462,9 @@ void PS2Runtime::runGapTest(const std::string &kind, uint32_t iterations, uint64
         GameState baseFull{};
         saveState(baseFull);
         resetRdramDirtyTracking(); // bitmap clean from B
+        // KI-42 phase correlation: bracket the segment window - clear boot-era
+        // aggregates so the capture isolates base(50)->check(100) writes.
+        ps2RdramWriteTraceResetWindow();
 
         // §14.1-A diagnostic (2026-12-09): segment checkpoints (50 vblank each)
         // localize the first incomplete window; a page-level scan localizes the
@@ -6338,6 +6514,10 @@ void PS2Runtime::runGapTest(const std::string &kind, uint32_t iterations, uint64
                       << " live=0x" << std::hex << liveSegHash << " recon=0x" << reconSegHash << std::dec
                       << std::endl;
         }
+
+        // KI-42 phase correlation: segment window (base->check) closed - stop aggregating
+        // so the speed-loop writes below do not pollute the windowed capture.
+        ps2RdramWriteTraceSetWindowActive(false);
 
         // Page-level divergence scan: pages where the reconstruction differs from
         // live rdram = written during B→N but not captured (unmarked write path).

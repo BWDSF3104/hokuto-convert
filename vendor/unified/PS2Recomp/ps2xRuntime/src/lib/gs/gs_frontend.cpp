@@ -805,8 +805,10 @@ bool GS::copyLatchedHostPresentationFrame(std::vector<uint8_t> &outPixels,
     return true;
 }
 
+#include "../ps2_frame_prof.h"
 void GS::processGIFPacket(const uint8_t *data, uint32_t sizeBytes)
-{
+    {
+    PS2X_PROF_GS;
     std::lock_guard<std::recursive_mutex> lock(m_stateMutex);
     if (!data || sizeBytes < 16 || !m_backend)
         return;

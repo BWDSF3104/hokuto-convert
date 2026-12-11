@@ -1,5 +1,6 @@
 #include "ps2_runtime.h"
 #include "games_database.h"
+#include "runtime/ps2_rdram_write_trace.h"
 #if defined(PS2X_ENABLE_DEBUG_UI) && !defined(PLATFORM_VITA)
 #include "ps2_debug_panel.h"
 #endif
@@ -23,7 +24,9 @@
 // the runner unity build. <chrono>/<vector>: per-frame timing aggregates for the
 // GGPO driver loop (perf verification, 2026-12-09).
 #include "runner/ggpo_session.h"
+#include "runner/ggpo_nat.h"
 #include <chrono>
+#include <thread>
 #include <vector>
 #endif
 
@@ -338,6 +341,7 @@ int main(int argc, char *argv[])
                 targetVblank = std::strtoull(targetEnv, nullptr, 10);
             }
             runtime.runDeterminismTest(kind, iterations, targetVblank);
+            ps2RdramWriteTraceDump(); // KI-42 diagnostic: flush the capture table before _Exit
             std::cout.flush();
             std::cerr.flush();
             std::_Exit(0);
@@ -360,6 +364,13 @@ int main(int argc, char *argv[])
             const std::string ggpoMode = ggpoModeEnv;
             if (!ggpoMode.empty())
             {
+                // GGPO modes drive step()/advanceOneFrame() directly and never
+                // enter PS2Runtime::run(), so the raster backend (GPU pcsx2gs by
+                // default, CPU only explicit, fatal on GPU init failure) must be
+                // initialized here too; otherwise GGPO runs silently used the CPU
+                // backend (2026-12-11 online verification gap: seat logs had no
+                // [pcsx2-gs]/[gs-backend] lines and CPU-class step times).
+                runtime.initializeRasterBackend();
                 int frameDelay = 2; // §12.4 default (initial = 2, fracture-priority)
                 if (const char *fdEnv = std::getenv("PS2X_GGPO_FRAME_DELAY"))
                 {
@@ -398,6 +409,275 @@ int main(int argc, char *argv[])
                 if (const char *seatEnv = std::getenv("PS2X_GGPO_SEAT"))
                 {
                     localSeat = std::atoi(seatEnv);
+                }
+                // Battle integration (§3.1, ggpo-battle-integration-design): single
+                // step-driven online loop. LOCAL phase (boot/attract/charselect/
+                // result) = plain step, no rollback; BATTLE phase (scene enum=2
+                // trusted) = GGPO session (start at entry, shutdown at exit). Scene
+                // read each frame via an independent hook (§4.1). Env-gated: only
+                // PS2X_GGPO_MODE=online; default path (run()) untouched (§8).
+                if (ggpoMode == "online")
+                {
+                    unsigned short port = 25500;
+                    if (const char *pe = std::getenv("PS2X_GGPO_PORT"))
+                    {
+                        port = static_cast<unsigned short>(std::atoi(pe));
+                    }
+                    unsigned short peerPort = 25501;
+                    std::string peerIpOnline;
+                    if (const char *pee = std::getenv("PS2X_GGPO_PEER"))
+                    {
+                        const std::string s(pee);
+                        const size_t c = s.rfind(':');
+                        if (c != std::string::npos)
+                        {
+                            peerIpOnline = s.substr(0, c);
+                            peerPort = static_cast<unsigned short>(std::atoi(s.c_str() + c + 1));
+                        }
+                        else
+                        {
+                            peerIpOnline = s;
+                        }
+                    }
+                    int connectTimeoutMs = 30000;
+                    if (const char *ct = std::getenv("PS2X_GGPO_CONNECT_TIMEOUT_MS"))
+                    {
+                        connectTimeoutMs = std::atoi(ct);
+                    }
+                    uint64_t onlineFrames = 20000;
+                    if (const char *tf = std::getenv("PS2X_GGPO_ONLINE_TARGET_FRAMES"))
+                    {
+                        onlineFrames = std::strtoull(tf, nullptr, 10);
+                    }
+                    // LOCAL menu-nav START presses (both sides identical, §4.3(a));
+                    // PS2X_ONLINE_NAV="startFrames:durationFrames|...". Real HID input
+                    // wiring is a later stage (presentation / §5.1).
+                    std::vector<std::pair<uint64_t, uint64_t>> nav;
+                    if (const char *ne = std::getenv("PS2X_ONLINE_NAV"))
+                    {
+                        std::string s(ne);
+                        size_t pos = 0;
+                        while (pos < s.size())
+                        {
+                            size_t bar = s.find('|', pos);
+                            if (bar == std::string::npos) bar = s.size();
+                            std::string item = s.substr(pos, bar - pos);
+                            const size_t colon = item.find(':');
+                            if (colon != std::string::npos)
+                            {
+                                nav.emplace_back(std::strtoull(item.substr(0, colon).c_str(), nullptr, 10),
+                                                 std::strtoull(item.substr(colon + 1).c_str(), nullptr, 10));
+                            }
+                            pos = bar + 1;
+                        }
+                    }
+                    const uint16_t kStartPressed = 0xFFF7u; // PAD_START (0x0008) cleared
+                    auto onlineLocalButtons = [&](uint64_t frame) -> uint16_t
+                    {
+                        for (const auto &nv : nav)
+                        {
+                            if (frame >= nv.first && frame < nv.first + nv.second)
+                            {
+                                return kStartPressed;
+                            }
+                        }
+                        return 0xFFFFu;
+                    };
+                    runtime.prepareSimulationBoot(); // full boot init (IOP + EE kernel + scheduler reset)
+                    Ps2GgpoSession ggpo(runtime);
+                    const uint8_t *rdram = runtime.memory().getRDRAM();
+                    const uint64_t kSceneAddr = 0x30bfc1ull;
+                    auto readScene = [&](uint8_t &outEnum) -> bool
+                    {
+                        if (rdram == nullptr)
+                        {
+                            return false;
+                        }
+                        const uint8_t e0 = rdram[kSceneAddr];
+                        const uint8_t e1 = rdram[kSceneAddr + 0x10];
+                        const uint8_t e2 = rdram[kSceneAddr + 0x20];
+                        const uint8_t e3 = rdram[kSceneAddr + 0x30];
+                        if (!(e0 == e1 && e1 == e2 && e2 == e3))
+                        {
+                            return false; // untrusted (scene-transition point)
+                        }
+                        outEnum = e0;
+                        return true;
+                    };
+                    bool inBattle = false;
+                    bool sessionStarted = false;
+                    uint64_t frameNo = 0;
+                    std::cerr << "[online] loop start target_frames=" << onlineFrames
+                              << " frame_delay=" << frameDelay << " seat=" << localSeat << std::endl;
+                    while (frameNo < onlineFrames)
+                    {
+                        uint8_t scene = 0;
+                        const bool trusted = readScene(scene);
+                        if (!inBattle)
+                        {
+                            if (trusted && scene == 2)
+                            {
+                                // NAT traversal (default off = unchanged direct peer
+                                // via PS2X_GGPO_PEER). Resolve once at battle entry:
+                                // rendezvous returns the peer's observed public endpoint
+                                // (hole-punch target) and the room's relay port
+                                // (fallback). Design: docs/ai/reference/nat-traversal-
+                                // design.md.
+                                const ggpoNat::Config natCfg = ggpoNat::configFromEnv();
+                                ggpoNat::Result natRes;
+                                std::string sessIp = peerIpOnline;
+                                unsigned short sessPort = peerPort;
+                                bool usedRelay = false;
+                                bool usedFallbackRelay = false;
+                                if (natCfg.mode != ggpoNat::Mode::Off)
+                                {
+                                    std::cerr << "[online] nat resolve mode="
+                                              << ggpoNat::modeName(natCfg.mode)
+                                              << " room=" << natCfg.room
+                                              << " frame=" << frameNo << std::endl;
+                                    if (!ggpoNat::resolve(natCfg, localSeat, port, natRes))
+                                    {
+                                        std::cerr << "[online] nat resolve failed at battle entry frame="
+                                                  << frameNo << std::endl;
+                                        break;
+                                    }
+                                    if (natCfg.mode == ggpoNat::Mode::Relay)
+                                    {
+                                        usedRelay = true;
+                                        sessIp = natRes.relayIp;
+                                        sessPort = static_cast<unsigned short>(natRes.relayPort);
+                                    }
+                                    else
+                                    {
+                                        // Punch target: peer public IP + peer GGPO bind
+                                        // port (reported via rendezvous JOIN). Works when
+                                        // NATs preserve port numbers; otherwise the sync
+                                        // times out and auto mode falls back to relay.
+                                        sessIp = natRes.peerIp;
+                                        sessPort = static_cast<unsigned short>(natRes.peerGgpoPort);
+                                    }
+                                }
+                                if (!ggpo.startSession(2, port, frameDelay, localSeat,
+                                                       sessIp.c_str(), sessPort))
+                                {
+                                    std::cerr << "[online] session start failed at battle entry frame="
+                                              << frameNo << std::endl;
+                                    break;
+                                }
+                                sessionStarted = true;
+                                const int syncTimeoutMs =
+                                    (!usedRelay && natCfg.mode == ggpoNat::Mode::Auto)
+                                        ? natCfg.punchTimeoutMs
+                                        : connectTimeoutMs;
+                                bool synced = ggpo.waitForPeerSync(syncTimeoutMs);
+                                if (!synced && !usedRelay && natCfg.mode == ggpoNat::Mode::Auto)
+                                {
+                                    // Hole punch did not connect (e.g. symmetric NAT):
+                                    // restart the session against the room's relay port.
+                                    usedFallbackRelay = true;
+                                    std::cerr << "[online] nat punch sync timeout; relay fallback "
+                                              << natRes.relayIp << ":" << natRes.relayPort << std::endl;
+                                    ggpo.shutdown();
+                                    sessionStarted = false;
+                                    if (!ggpo.startSession(2, port, frameDelay, localSeat,
+                                                           natRes.relayIp.c_str(),
+                                                           static_cast<unsigned short>(natRes.relayPort)))
+                                    {
+                                        std::cerr << "[online] relay session start failed frame="
+                                                  << frameNo << std::endl;
+                                        break;
+                                    }
+                                    sessionStarted = true;
+                                    synced = ggpo.waitForPeerSync(connectTimeoutMs);
+                                }
+                                if (!synced)
+                                {
+                                    std::cerr << "[online] peer sync failed at battle entry frame="
+                                              << frameNo << std::endl;
+                                    ggpo.shutdown();
+                                    sessionStarted = false;
+                                    break;
+                                }
+                                inBattle = true;
+                                // Connection-mode badge (user requirement 2026-12-11:
+                                // never fall back to relay silently; show the mode at
+                                // match start and keep a subtle corner mark during the
+                                // match). "RELAY!" marks a punch->relay fallback.
+                                runtime.setConnectionBadge(
+                                    usedFallbackRelay ? "RELAY!" : (usedRelay ? "RELAY" : "P2P"));
+                                std::cerr << "[online] battle entry frame=" << frameNo
+                                          << " session established" << std::endl;
+                                continue;
+                            }
+                            if (!runtime.step(PS2Runtime::FrameInput{frameNo, onlineLocalButtons(frameNo)}))
+                            {
+                                std::cerr << "[online] LOCAL step failed frame=" << frameNo << std::endl;
+                                break;
+                            }
+                            ++frameNo;
+                        }
+                        else
+                        {
+                            ggpo.pumpNetwork(0);
+                            bool advanced = ggpo.advanceOneFrame(onlineLocalButtons(frameNo));
+                            if (!advanced)
+                            {
+                                // §5.2 peer-wait barrier: rc=4 (PREDICTION_THRESHOLD)
+                                // means the peer lags; pumpNetwork keeps answering the
+                                // peer's sync requests and retry until recovery or
+                                // timeout. Never advance with a guessed input.
+                                const int kPeerWaitTimeoutMs = 60000;
+                                const auto peerWaitT0 = std::chrono::steady_clock::now();
+                                bool recovered = false;
+                                while (true)
+                                {
+                                    const long long waitedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                                                   std::chrono::steady_clock::now() - peerWaitT0).count();
+                                    if (waitedMs >= kPeerWaitTimeoutMs)
+                                    {
+                                        break;
+                                    }
+                                    ggpo.pumpNetwork(10);
+                                    std::this_thread::sleep_for(std::chrono::milliseconds(45));
+                                    if (ggpo.advanceOneFrame(onlineLocalButtons(frameNo)))
+                                    {
+                                        recovered = true;
+                                        break;
+                                    }
+                                }
+                                if (!recovered)
+                                {
+                                    std::cerr << "[online] advanceOneFrame failed frame=" << frameNo
+                                              << " (peer wait timeout - stopping)" << std::endl;
+                                    break;
+                                }
+                                std::cerr << "[online] peer caught up at frame " << frameNo << std::endl;
+                            }
+                            uint8_t sceneAfter = 0;
+                            if (readScene(sceneAfter) && sceneAfter != 2)
+                            {
+                                std::cerr << "[online] battle end frame=" << frameNo
+                                          << " session shutdown" << std::endl;
+                                ggpo.shutdown();
+                                runtime.setConnectionBadge("");
+                                inBattle = false;
+                                sessionStarted = false;
+                                continue;
+                            }
+                            ++frameNo;
+                        }
+                    }
+                    std::cerr << "[online] loop end frames=" << frameNo << " inBattle=" << inBattle << std::endl;
+                    runtime.setConnectionBadge("");
+                    if (sessionStarted)
+                    {
+                        ggpo.shutdown();
+                    }
+                    ggpo.printTimingSummary();
+                    ps2RdramWriteTraceDump();
+                    std::cout.flush();
+                    std::cerr.flush();
+                    std::_Exit(0);
                 }
                 const bool peerMode = !peerIp.empty() && ggpoMode != "synctest";
                 const int numPlayers = peerMode ? 2 : 1;
@@ -518,9 +798,58 @@ int main(int argc, char *argv[])
                     {
                         // §7.4: prediction barrier / peer disconnect - GGPO reports a
                         // stop; do NOT advance state with a guessed input.
-                        std::cerr << "[ggpo] advanceOneFrame failed at frame " << f
-                                  << " (stopping - not advancing with guessed input)" << std::endl;
-                        break;
+                        //
+                        // Peer-wait (2026-12-10, live sync asymmetry fix): the synced
+                        // seat used to exit here and strand the peer before its own
+                        // handshake completed (one-way sync -> peer waitForPeerSync
+                        // timeout -> session dead). advanceOneFrame returns false
+                        // BEFORE stepping when ggpo_add_local_input rejects the frame
+                        // (rc=4 PREDICTION_THRESHOLD: frames_behind >= 8 while the
+                        // peer lags), so retrying never advances state with a guessed
+                        // input. Hold the session instead: pumpNetwork keeps answering
+                        // the peer's sync requests (UdpProtocol::OnSyncRequest has no
+                        // state gate; the magic matches once the handshake completed),
+                        // and the barrier clears when the peer's confirmed inputs
+                        // arrive. Retry until recovery or timeout, then stop as before.
+                        // The sleep keeps the retry cycle ~45-55ms: ggpo_idle returns
+                        // immediately when idle, so a bare pump loop would busy-spin
+                        // and flood stderr with rc=4 lines.
+                        const int kPeerWaitTimeoutMs = 60000;
+                        const auto peerWaitT0 = std::chrono::steady_clock::now();
+                        bool recovered = false;
+                        long long waitAttempts = 0;
+                        while (true)
+                        {
+                            const long long waitedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                                           std::chrono::steady_clock::now() - peerWaitT0).count();
+                            if (waitedMs >= kPeerWaitTimeoutMs)
+                            {
+                                break;
+                            }
+                            ggpo.pumpNetwork(10);
+                            std::this_thread::sleep_for(std::chrono::milliseconds(45));
+                            ++waitAttempts;
+                            if (ggpo.advanceOneFrame(testInput))
+                            {
+                                recovered = true;
+                                break;
+                            }
+                        }
+                        const long long totalWaitedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                                            std::chrono::steady_clock::now() - peerWaitT0).count();
+                        if (recovered)
+                        {
+                            std::cerr << "[ggpo] peer caught up at frame " << f << " after "
+                                      << totalWaitedMs << "ms (" << waitAttempts
+                                      << " attempts) - resuming frame loop" << std::endl;
+                        }
+                        else
+                        {
+                            std::cerr << "[ggpo] advanceOneFrame failed at frame " << f
+                                      << " (stopping - not advancing with guessed input; peer wait "
+                                      << totalWaitedMs << "ms, attempts=" << waitAttempts << ")" << std::endl;
+                            break;
+                        }
                     }
                 }
                 const auto loopT1 = std::chrono::steady_clock::now();
@@ -546,6 +875,7 @@ int main(int argc, char *argv[])
                 }
                 ggpo.printTimingSummary();
                 ggpo.shutdown();
+                ps2RdramWriteTraceDump(); // KI-42 diagnostic: flush before _Exit
                 std::cout.flush();
                 std::cerr.flush();
                 std::_Exit(0);
@@ -566,6 +896,7 @@ int main(int argc, char *argv[])
 #ifdef _DEBUG
         ps2_log::print_saved_location();
 #endif
+        ps2RdramWriteTraceDump(); // KI-42 diagnostic: flush before _Exit
         std::cout.flush();
         std::cerr.flush();
         std::_Exit(0);

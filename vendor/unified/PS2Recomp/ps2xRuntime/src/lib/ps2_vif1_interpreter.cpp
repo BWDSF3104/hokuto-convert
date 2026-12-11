@@ -81,8 +81,10 @@ namespace
     }
 }
 
+#include "ps2_frame_prof.h"
 void PS2Memory::processVIF0Data(uint32_t srcPhys, uint32_t sizeBytes)
-{
+    {
+    PS2X_PROF_VIFGIF;
     if (sizeBytes == 0u || srcPhys >= PS2_RAM_SIZE)
         return;
 
@@ -94,7 +96,8 @@ void PS2Memory::processVIF0Data(uint32_t srcPhys, uint32_t sizeBytes)
 }
 
 void PS2Memory::processVIF0Data(const uint8_t *data, uint32_t sizeBytes)
-{
+    {
+    PS2X_PROF_VIFGIF;
     if (sizeBytes == 0u)
         return;
 
@@ -284,7 +287,8 @@ void PS2Memory::processVIF0Data(const uint8_t *data, uint32_t sizeBytes)
 }
 
 void PS2Memory::processVIF1Data(uint32_t srcPhys, uint32_t sizeBytes)
-{
+    {
+    PS2X_PROF_VIFGIF;
     if (sizeBytes == 0u || srcPhys >= PS2_RAM_SIZE)
         return;
 
@@ -296,7 +300,8 @@ void PS2Memory::processVIF1Data(uint32_t srcPhys, uint32_t sizeBytes)
 }
 
 void PS2Memory::processVIF1Data(const uint8_t *data, uint32_t sizeBytes)
-{
+    {
+    PS2X_PROF_VIFGIF;
     if (sizeBytes == 0u)
         return;
 

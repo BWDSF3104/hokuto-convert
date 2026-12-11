@@ -409,6 +409,7 @@ add_library(ps2_runtime STATIC
     src/lib/gs/gs_pcsx2_backend.cpp
     src/lib/ps2_iop_host.cpp
     src/lib/ps2_memory.cpp
+    src/lib/ps2_rdram_write_trace.cpp
     src/lib/ps2_ipu.cpp
     src/lib/ps2_pad.cpp
     src/lib/ps2_hid_pad_backend.cpp
@@ -416,11 +417,20 @@ add_library(ps2_runtime STATIC
     src/lib/ps2_rom_device.cpp
     src/lib/ps2_vfs.cpp
     src/lib/ps2_runtime.cpp
+    src/lib/ps2_frame_prof.cpp
+    src/lib/net_conn_badge.cpp
     src/lib/ps2_vif1_interpreter.cpp
     src/lib/vu/ps2_vu1_core.cpp
     src/lib/vu/ps2_vu1_upper.cpp
     src/lib/vu/ps2_vu1_lower.cpp
     src/lib/games_database.cpp
+)
+
+# ps2_rdram_write_trace.cpp (KI-42 write-capture diagnostic) includes windows.h
+# (VirtualProtect / VEH): keep it out of the unity build (macro conflicts, same
+# reason as src/runner/ggpo_wsa.cpp).
+set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/src/lib/ps2_rdram_write_trace.cpp" PROPERTIES
+    SKIP_UNITY_BUILD_INCLUSION TRUE
 )
 
 if(PS2X_ENABLE_RUNTIME_LOGS)
@@ -484,6 +494,22 @@ endforeach()
 # CloseWindow/DrawTextA/Rectangle/PlaySound declarations conflict with raylib.h
 # and std::min in the main unity TU (build failure 2026-12-09, ggpo_wsa_fix_build).
 set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/src/runner/ggpo_wsa.cpp" PROPERTIES
+    SKIP_UNITY_BUILD_INCLUSION TRUE
+)
+# ggpo_nat.cpp (NAT traversal rendezvous client) includes winsock2.h: keep it
+# out of the unity build for the same reason as ggpo_wsa.cpp.
+set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/src/runner/ggpo_nat.cpp" PROPERTIES
+    SKIP_UNITY_BUILD_INCLUSION TRUE
+)
+# ps2_frame_prof.cpp includes windows.h (GetProcessTimes/GetThreadTimes for
+# PS2X_FRAME_PROF); keep it out of the unity TU for the same reason as
+# ggpo_wsa.cpp (windows.h min/max/CloseWindow vs raylib.h).
+set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/src/lib/ps2_frame_prof.cpp" PROPERTIES
+    SKIP_UNITY_BUILD_INCLUSION TRUE
+)
+# net_conn_badge.cpp (connection-mode corner overlay) includes windows.h: keep
+# it out of the unity build for the same reason as ps2_frame_prof.cpp.
+set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/src/lib/net_conn_badge.cpp" PROPERTIES
     SKIP_UNITY_BUILD_INCLUSION TRUE
 )
 set(RUNNER_MAIN_CPP "${CMAKE_CURRENT_SOURCE_DIR}/src/runner/main.cpp")
