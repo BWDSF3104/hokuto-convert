@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（Step 3 バトル統合 — online ループ実装＋compile 検証＋smoke 検証済み: LOCAL step-driven が frame 6501 で scene=2 到達・scene フック＋バトル入り session 開始動作。次のインクリメント＝2 プロセス online 検証）
+**Status**: 進行中（Step 3 バトル統合 — online ループ 2 プロセス検証部分成功: session 確立（frame 6501 両側）＋BATTLE ループ 1499 frame（rc=4 を peer-wait 復旧）。残: enum≠2 同時終了・desync 明示計測・バトル 60fps）
 **Date**: 2026-12-09
-**Next Action**: 2 プロセス online 検証: seat1=.104＋seat2=.114（online mode・同一 PS2X_ONLINE_NAV・peer 交換）でバトル入り session 確立・BATTLE ループ・desync 0・enum≠2 同時終了を確認（§11-2/3/5）。seat2 は .114 へ exe copy＋online 投入要。確認後記録＋commit/push
+**Next Action**: Step 3 残インクリメント: (1) enum≠2 同時終了検証（longer target or battle 完走・§11-5）、(2) desync 明示計測（online ループに state hash 比較組込・§9.3）、(3) バトル 60fps（step avg 56ms・§9.2 最適化 or GS 制約確認）。確認後記録＋commit/push
 
 ## 意図 / 背景
 
@@ -975,7 +975,14 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 
 **smoke 検証（`online_smoke`・exit 0・5分22秒・single-process・peer なし）**: `[online] loop start target_frames=8000` → LOCAL step-driven 進行 → **`[online] peer sync failed at battle entry frame=6501`** ＝ **LOCAL step-driven が frame 6501 で scene=2（バトル）到達**＋scene フック動作＋バトル入りで session 開始試行（`[ggpo] session started: players=2 port=25500`）。peer sync timeout（5000ms・`[ggpo] waitForPeerSync: timeout after 5000ms`）は single-process（peer 不在）の想定動作。⇒ **online ループ核（LOCAL scene 到達＋scene フック＋バトル入り session 開始）検証済み**。BATTLE ループは未実行（session 未確立・timing save n=0）。
 
-**未検証（次のインクリメント）**: 2 プロセス online 検証（seat1/seat2 peer-sync・バトル入り session 確立・BATTLE ループ・desync 0・enum≠2 同時終了・§11-2/3/5）は .114 seat2 が必要（online profile or コマンド投入）。
+**未検証（次のインクリメント）**: ~~2 プロセス online 検証は .114 seat2 が必要~~ → **.104 ローカル loopback（seat1+seat2・127.0.0.1 peer）で検証済み**（下記）。残: enum≠2 同時終了・desync 明示計測・バトル 60fps。
+
+**2 プロセス online 検証（`online_seat1b`/`online_seat2b`・peer-wait exe・exit 0・7分27秒）**:
+- **session 確立**: 両 seat **frame 6501** でバトル到達＋`[online] battle entry session established`＋`waitForPeerSync: peer synchronized (RUNNING)`（§11-2 核: 両側同一 frame・session 確立）。
+- **BATTLE ループ**: rc=4（PREDICTION_THRESHOLD・seat1 15 回/seat2 2 回）発生するが **peer-wait バリアで復旧**（`[online] peer caught up at frame 6509`（seat1）/`6519`（seat2））→ BATTLE ループが進行し **loop end frames=8000 inBattle=1**（battle 6501→8000＝1499 frame・battle は target 内で未終了）。
+- **timing**: save n=1500/1506 avg=4.0ms・saveState avg=1.7ms・checksum avg=2.3ms・load n=0（seat2）/1（seat1・rollback 1 回）/step n=1499/1505 **avg=56ms**（バトル step は 60fps 未達・§9.2 budget 4-7ms と乖離・battle シーン heavyweight＋headless step 駆動）。
+- **未達（次のインクリメント）**: (1) enum≠2 同時終了（battle が target 8000 内で未終了・§11-5 未検証）—  longer target or battle 完走要。(2) desync 明示計測（online ループに state hash 比較未組込・§9.3）— load n=1（seat1）は rollback であり desync とは別。(3) バトル 60fps（step avg 56ms・§9.2 未達・最適化 or GS 制約確認）。
+- **single-mode 回帰なし**: online ループは env ゲート（PS2X_GGPO_MODE=online）内・run() パス不変（§8）。
 
 **注**: source は scratch のみ（`.gitignore`・vendor/unified 同期はマイルストーン時）。本記録＋tsv のみ commit/push。
 
