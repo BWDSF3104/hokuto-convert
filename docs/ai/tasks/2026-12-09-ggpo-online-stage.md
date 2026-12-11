@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: 項目4 パッケージング完了（データツリー修正・pkg_verify2 PASS）。次: 接続方式バッジ表示（ユーザー指示: relay フォールバック無言禁止・対戦開始時表示＋画面隅small印・非モーダル・P2P も）実装 → build → 検証 → 記録。最後に clean loop-end run（項目1 完走確認・-TimeoutMs 7200000）
+**Next Action**: online_clean150k（150000 フレーム clean loop-end・TimeoutMs 7200000）完了通知待ち → 項目1 最終確認記録・コミット → milestone source sync（scratch→vendor/unified）
 
 ## 意図 / 背景
 
