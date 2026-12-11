@@ -29,7 +29,9 @@
     (hashtable literals cannot cross the native command-line boundary).
 .PARAMETER TimeoutMs
     Bounded wait in milliseconds. Required; no implicit default (a hidden cap
-    would silently truncate long runs). Process is NOT killed on timeout.
+    would silently truncate long runs). On timeout the runner is KILLED (no
+    longer orphaned) and the run is reported as a timeout failure; set
+    TimeoutMs above the expected run time for long runs.
 .PARAMETER LogPrefix
     Log file name prefix: <LogPrefix>_out.log / <LogPrefix>_err.log. Required.
 .PARAMETER WorkingDirectory
@@ -144,13 +146,23 @@ if ($Arguments) {
     $p = Start-Process -FilePath $exe -WorkingDirectory $wd -RedirectStandardOutput $outLog -RedirectStandardError $errLog -PassThru -NoNewWindow
 }
 $exited = $p.WaitForExit($TimeoutMs)
-# Artifacts are read AFTER the wait: reading before WaitForExit reports the
-# pre-run (empty/stub) log sizes in the summary line (observed 2026-12-10
-# iso3: err size=0 / out size=22 while the runner was still booting).
+if (-not $exited) {
+    # Enforce the timeout: kill the runner instead of orphaning it. The old
+    # behavior left the process running ("stop manually"), so it outlived the
+    # cap, background_build tracked the orphan until it exited, and the run
+    # could even finish later while already reported as a timeout failure
+    # (false negative). Kill, then wait so the redirected log handles close and
+    # the artifacts below reflect the final on-disk state.
+    try { $p.Kill() } catch { }
+    try { $p.WaitForExit() } catch { }
+}
+# Artifacts are read AFTER the wait/kill: reading before reports the pre-run
+# (empty/stub) log sizes in the summary line (observed 2026-12-10 iso3: err
+# size=0 / out size=22 while the runner was still booting).
 $artifacts = (Get-RunArtifacts -Paths @($errLog, $outLog)) -join '; '
 if (-not $exited) {
     "launch-runner: operation=run result=failure exit=2 fail_at=timeout pid=$($p.Id) artifact=$artifacts"
-    "launch-runner timeout: pid=$($p.Id) still running after ${TimeoutMs}ms (not killed; stop manually)"
+    "launch-runner timeout: pid=$($p.Id) killed after ${TimeoutMs}ms"
     exit 2
 }
 $code = $p.ExitCode
