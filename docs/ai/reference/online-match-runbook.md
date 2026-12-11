@@ -45,7 +45,7 @@ pwsh -NoProfile -File tools/run/online_battle_start.ps1 -TargetFrames 8000
 1. **precheck**: exe/ISO/GS DLL/GS resources の存在＋ポート空き確認。欠如なら exit 2（FAIL）。
 2. **seat 並列起動**: `Start-Process pwsh -File tools/run/online_seat_launch.ps1 -Seat {1,2}`（hidden・非同期）。各 seat が環境変数を組み立て `tools/run/launch_runner.ps1` を呼ぶ。
 3. **bounded wait**: 両 wrapper の終了待ち（TimeoutMs+120s の安全側）。seat 内の launch_runner が runner を kill する二重安全。
-4. **evidence 集計**: 各 seat のログから GPU 証跡・session・loop end・rc=4・peer caught up・1004・frames_ahead max を抽出し seat 別 PASS/FAIL＋全体 RESULT を出力。
+4. **判定（単純形・ユーザー指示 2026-12-11）**: 各 seat の **終了コード＋ログ証拠**のみで PASS/FAIL: `[gs-backend] mode=gpu` あり ＋ `session established` あり ＋ `loop end frames=N` の N >= TargetFrames。wait タイムアウト推計などの間接判定は入れない（seat 側 launch_runner が runner を bounded kill するため wrapper は必ず自力終了）。
 
 ### seat 環境変数（`online_seat_launch.ps1` が設定・両 seat 共通）
 
@@ -75,9 +75,9 @@ pwsh -NoProfile -File tools/run/online_battle_start.ps1 -TargetFrames 8000
 | 完走 | `[online] loop end frames=N inBattle=1` | err log |
 | 正常終端 | launch-runner `result=success exit=0` | wrapper stdout（background_build log） |
 
-**PASS 基準（orchestrator）**: 両 seat exit 0 ＋ `[gs-backend] mode=gpu` あり ＋ session established ＋ loop end 到達 ＋ timeout kill 無し。
+**PASS 基準（orchestrator・終了コード＋ログ証拠のみ）**: 両 seat exit 0 ＋ `[gs-backend] mode=gpu` ＋ `session established` ＋ `loop end frames >= TargetFrames`。
 
-## 既知の挙動（FAIL ではない）
+## 既知の挙動（orchestrator の判定には関与しない・解析用の情報）
 
 - `rc=4`（prediction threshold）→ `peer caught up` で回復するのが正常経路。回数は wall time と drift に比例して増える。
 - `[ggpo:event] code=1005 frames_ahead=N`: prediction advance の指標。N が継続的に增大するなら drift（長時間安定性の監視対象）。

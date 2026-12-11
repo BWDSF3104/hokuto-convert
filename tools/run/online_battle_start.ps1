@@ -1,22 +1,22 @@
 <#
 .SYNOPSIS
     One-procedure online battle start: prechecks -> launch both GGPO seats
-    (GPU GS) -> bounded wait -> evidence summary (session established / loop
-    end / drift / recovery) -> PASS/FAIL exit code.
+    (GPU GS) -> wait -> PASS/FAIL from exit codes and log evidence only.
 .DESCRIPTION
     Reproducible entry point for "boot to online battle" (runbook:
-    docs/ai/reference/online-match-runbook.md). Launches two seats via
-    tools/run/online_seat_launch.ps1 (loopback pair, ports PortBase/PortBase+1)
-    and verifies the run from their logs. GPU GS only: CPU GS is forbidden
-    (user decision 2026-12-11) and this script has no CPU option; a missing GS
+    docs/ai/reference/online-match-runbook.md). Judgment is deliberately
+    simple (user instruction 2026-12-11): per seat = exit code + log evidence
+    ([gs-backend] mode=gpu, session established, loop end with frames >=
+    target). No wait-timeout inference or other indirect verdicts; the seats'
+    launch_runner already bounds the runner wait and kills on timeout.
+    GPU GS only: CPU GS is forbidden (user decision 2026-12-11); a missing GS
     DLL fails the precheck.
-    PASS criteria: both seats exit 0, [gs-backend] mode=gpu present, battle
-    entry + session established reached, loop end reached, no timeout kill.
 .PARAMETER TargetFrames
-    GGPO online target frames (default 8000; battle entry ~6501).
+    GGPO online target frames (default 8000; battle entry ~6501). Values below
+    ~7000 never reach battle entry, so session/loopend evidence cannot appear.
 .PARAMETER TimeoutMs
-    Per-seat launch_runner bounded wait in ms (default 600000 = 10 min).
-    Expected wall time is roughly (TargetFrames-6500) * ~6.1ms + ~60s boot.
+    Per-seat launch_runner bounded wait in ms (default 600000). Must exceed the
+    expected run time: roughly (TargetFrames-6500) * ~6.1ms + ~60s boot.
 .PARAMETER PortBase
     Loopback port pair base (default 25500 -> seats use 25500/25501).
 .LINK
@@ -68,51 +68,37 @@ foreach ($seat in 1, 2) {
     Write-Output "online-battle-start: seat$seat launched pid=$($p.Id) prefix=$prefix"
 }
 
-# ---- bounded wait (seats' launch_runner kills the runner on its own timeout)
-$waitWarn = @()
-foreach ($entry in $procs) {
-    # Process.WaitForExit(ms) returns false on timeout (Wait-Process is fragile
-    # here: it can throw for already-exited wrappers and mislabels the cause).
-    $exited = $false
-    try { $exited = $entry.Proc.WaitForExit($TimeoutMs + 120000) } catch { }
-    if (-not $exited) {
-        $waitWarn += "seat$($entry.Seat)"
-        Write-Output "online-battle-start: seat$($entry.Seat) wrapper wait timed out after $($TimeoutMs + 120000)ms"
-    }
-}
+# ---- wait for both wrappers ------------------------------------------------
+# Blocking wait, no extra verdict: each seat's launch_runner bounds the runner
+# (kills it on TimeoutMs) so the wrappers always exit on their own.
+foreach ($entry in $procs) { $entry.Proc.WaitForExit() }
 
-# ---- evidence summary ------------------------------------------------------
+# ---- judge: exit code + log evidence only ----------------------------------
 $allPass = $true
 foreach ($entry in $procs) {
-    $seat = $entry.Seat; $prefix = $entry.Prefix
-    $outLog = "scratch/${prefix}_out.log"; $errLog = "scratch/${prefix}_err.log"
+    $seat = $entry.Seat
+    $outLog = "scratch/$($entry.Prefix)_out.log"
+    $errLog = "scratch/$($entry.Prefix)_err.log"
     $exitCode = -1
-    try { $entry.Proc.WaitForExit(); $exitCode = $entry.Proc.ExitCode } catch { }
-    $gpu = 0; $entryLine = 0; $loopEnd = 0; $rc4 = 0; $caughtUp = 0; $disc = 0; $maxAhead = 0
+    try { $exitCode = $entry.Proc.ExitCode } catch { }
+    $gpu = 0; $session = 0; $loopFrames = 0
     if (Test-Path -LiteralPath $outLog) {
         $gpu = @(Select-String -Path $outLog -Pattern "\[gs-backend\] mode=gpu" -ErrorAction SilentlyContinue).Count
     }
     if (Test-Path -LiteralPath $errLog) {
-        $entryLine = @(Select-String -Path $errLog -Pattern "session established" -ErrorAction SilentlyContinue).Count
-        $loopEnd = @(Select-String -Path $errLog -Pattern "\[online\] loop end" -ErrorAction SilentlyContinue).Count
-        $rc4 = @(Select-String -Path $errLog -Pattern "rc=4" -ErrorAction SilentlyContinue).Count
-        $caughtUp = @(Select-String -Path $errLog -Pattern "peer caught up" -ErrorAction SilentlyContinue).Count
-        $disc = @(Select-String -Path $errLog -Pattern "code=1004" -ErrorAction SilentlyContinue).Count
-        $aheadMatches = Select-String -Path $errLog -Pattern "frames_ahead=(\d+)" -ErrorAction SilentlyContinue
-        foreach ($m in $aheadMatches) {
-            $v = [int]$m.Matches[0].Groups[1].Value
-            if ($v -gt $maxAhead) { $maxAhead = $v }
-        }
+        $session = @(Select-String -Path $errLog -Pattern "session established" -ErrorAction SilentlyContinue).Count
+        $loopMatch = Select-String -Path $errLog -Pattern "\[online\] loop end frames=(\d+)" -ErrorAction SilentlyContinue | Select-Object -Last 1
+        if ($loopMatch) { $loopFrames = [int]$loopMatch.Matches[0].Groups[1].Value }
     }
-    $seatPass = ($exitCode -eq 0) -and ($gpu -ge 1) -and ($entryLine -ge 1) -and ($loopEnd -ge 1)
-    if (-not $seatPass) { $allPass = $false }
-    Write-Output ("online-battle-start: seat{0} exit={1} gpu={2} session={3} loopend={4} rc4={5} caughtup={6} disc1004={7} max_ahead={8} => {9}" -f `
-        $seat, $exitCode, $gpu, $entryLine, $loopEnd, $rc4, $caughtUp, $disc, $maxAhead, $(if ($seatPass) { "PASS" } else { "FAIL" }))
+    $pass = ($exitCode -eq 0) -and ($gpu -ge 1) -and ($session -ge 1) -and ($loopFrames -ge $TargetFrames)
+    if (-not $pass) { $allPass = $false }
+    Write-Output ("online-battle-start: seat{0} exit={1} gpu={2} session={3} loopend_frames={4} => {5}" -f `
+        $seat, $exitCode, $gpu, $session, $loopFrames, $(if ($pass) { "PASS" } else { "FAIL" }))
 }
 if ($allPass) {
-    Write-Output "online-battle-start: RESULT=PASS (both seats: gpu gs, session established, loop end, exit 0)"
+    Write-Output "online-battle-start: RESULT=PASS"
     exit 0
 } else {
-    Write-Output "online-battle-start: RESULT=FAIL (see per-seat lines and logs scratch/${LogPrefixBase}_seat*_*.log)"
+    Write-Output "online-battle-start: RESULT=FAIL (logs: scratch/${LogPrefixBase}_seat*_out.log / _err.log)"
     exit 1
 }
