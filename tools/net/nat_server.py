@@ -99,6 +99,11 @@ class NatServer:
         while True:
             try:
                 data, addr = sock.recvfrom(4096)
+            except ConnectionResetError:
+                # Windows: sendto to a departed endpoint queues an ICMP
+                # port-unreachable; the next recvfrom raises WSAECONNRESET.
+                # Transient artifact - keep forwarding (fix 2026-12-11).
+                continue
             except OSError:
                 return
             if addr in endpoints:
@@ -162,6 +167,16 @@ class NatServer:
             try:
                 data, addr = self.control.recvfrom(2048)
             except KeyboardInterrupt:
+                return
+            except ConnectionResetError:
+                # Windows: after sendto NAT_OK/NAT_WAIT to a client that
+                # already left (e.g. gave up after NAT_WAIT), the queued ICMP
+                # port-unreachable raises WSAECONNRESET on the next recvfrom.
+                # Not fatal - keep serving (crash found 2026-12-11, bogus
+                # server test; fixed in mechanism per user directive).
+                continue
+            except OSError as exc:
+                log(f"control recvfrom failed: {exc}")
                 return
             self._handle_join(data, addr)
 

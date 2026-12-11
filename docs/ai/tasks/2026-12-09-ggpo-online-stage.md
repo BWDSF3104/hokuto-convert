@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: 項目1 部分データで安定性4点 PASS（45分 harness timeout kill・hang ではなくパラメータ誤推定・メモリ plateau 2.36GB リークなし・drift max 9・1004 ゼロ・rc4 回復継続）。clean loop-end 確認 run（最終 exe・-TimeoutMs 7200000）は NAT build/検証/パッケージング後に再投入。次: NAT build（background_build・exe ロック解放済み）→ ループバック relay/punch/auto 検証 → パッケージ組立＋検証 → clean loop-end run
+**Next Action**: 項目3 NAT超え 完了（relay/punch/auto+fallback 全 PASS・10054 クラッシュ機構修正・仲介設置は提案のみ・実ネットワーク要確認明記）。次: 項目4 パッケージ組立（package_online.ps1・最終 exe・原作データ含む）＋検証 run → clean loop-end run（-TargetFrames 150000 -TimeoutMs 7200000・最終 exe・background）へ継続
 
 ## 意図 / 背景
 
@@ -1142,6 +1142,24 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **other 観察**: graceful-return missing-target 1169/1170 件（jr $ra return stub・non-fatal・jumpin_ext400k と同系統）。
 - **項目1 判定**: 安定性4点是 PASS（45分部分データ）。**clean loop-end（150000）未確認 → 推奨（そのまま進行）**: NAT build/検証/パッケージング完了後（exe ロック順序回避）、**最終 exe** で `-TargetFrames 150000 -TimeoutMs 7200000`（120分・見込み ~100分）の clean loop-end 確認 run を background で再投入し、最終バイナリの安定性も同時に検証する。
 - **分析ツール備考**: `docs/ai/tmp/analyze_online_long.py` は job log path バグあり（scratch/ 欠落で exit/timeout 検出効かず・通知で timeout kill 確認済み）・メモリ check は簡素式のため `docs/ai/tmp/mem_trend.py` で時系列確認 performed。
+
+### 新4項目プラン 項目3: NAT超え（2026-12-11・**実装＋ローカル検証完了**・仲介サーバ設置は提案のみ）
+
+- **設計**: `docs/ai/reference/nat-traversal-design.md`（commit d242e06＋更新）。UDP ホールパンチンク本命＋リレーフォールバック（手動ポート開放に依存しない）。
+- **実装**:
+  - `src/runner/ggpo_nat.cpp/h`（runner・unity 除外 TU・CMakeLists SKIP_UNITY 追加）: ランデブー解決（JOIN は自 GGPO port 報告・NAT_OK 10 token・peer ggpo port / relay port 取得）。
+  - `src/main.cpp` online ループ battle entry 統合: `PS2X_GGPO_NAT=off|punch|relay|auto`（既定 off＝後方互換）。punch/relay は解決地址で startSession、auto は punch sync timeout（既定 20s・`PS2X_GGPO_PUNCH_TIMEOUT_MS`）→ shutdown → relay 地址で再起動 → 再 sync。
+  - `tools/net/nat_server.py`（機構コード・1 プロセス）: rendezvous（control port・room→両 seat 公開地址交換）＋ room ごと relay port 割り当て＆双転送。**設置・運用・費用・公開範囲は実施しない**（設計文档の選択肢表・推奨: 低額 VPS・ユーザー判断待ち）。
+- **設計上の重要発見**: GGPO は受信 source address を設定 peer と検証（`udp_proto.cpp:291-298` HandlesMsg・ip+port 両方）→ (a) リレー転送は両側 peer=relay 設定で**透過成立**（転送 source=リレー socket=設定 peer）、(b) パンチは **NAT port 保存前提**（非保存なら source 不一致で破棄→auto がリレーへ）。
+- **ビルド**: `nat_build`（background_build・2分10秒・exit 0・exe 60,169,728 B @ 18:27:31）。
+- **E2E 検証（loopback・nat_server 併用・orchestrator 経由）**:
+  - **relay mode: PASS** — 両 seat exit=0/gpu=1/session=1/loopend=8000（`nat_e2e` test1）。
+  - **punch mode: PASS** — 同上（test2・punch 標的＝peer 公開 IP×peer GGPO port の直接接続コードパス。loopback に NAT なし＝実 NAT 挙動は別項目）。
+  - **auto＋偽 dead port（25599）: 修正後 PASS** — **フォールバックパス実証**: `[ggpo-nat] resolved peer=127.0.0.1:25599 relay=127.0.0.1:47801` → `[online] nat punch sync timeout; relay fallback` → `session established` → `loop end 8000`・両 seat（`nat_auto3`・1分18秒）。relay endpoint 登録ログも確認（25620/25621 → relay 47801・2/2）。
+- **機構バグ修正（テストで発見・恒久修正）**: `nat_server.py` が **ConnectionResetError (WinError 10054) でクラッシュ** — Windows では送信用 UDP socket から閉じたポートへ sendto すると ICMP port-unreachable が Queue され、次 recvfrom が例外。旧コードは probe の NAT_WAIT 離脱シナリオで起動直後クラッシュ（auto test がこのため 2 回 rendezvous timeout）。修正: `serve_forever`＋`_relay_forward` の recvfrom で `ConnectionResetError` を continue 吸収（他 OSError は従来どおり）。修正後 probe で生存確認（旧コードは同シナリオでクラッシュ）。
+- **.114 マシン間リレー検証: 未実施** — SSH `fujim@192.168.2.114` が publickey denied（BatchMode・認証情報なし）。loopback でリレー機構は検証済み; マシン間非 loopback UDP は**実ネットワーク確認項目**として明記。
+- **実ネットワーク確認が必要（ローカル不可・明記）**: 実 NAT 種別ごとのパンチ有効性（full/restricted/port-restricted/symmetric）・実回線 latency・fallback タイミング・公開仲介到達性。
+- **検証後クリーンアップ**: nat_server（main 47600・bogus 47601）とも停止済み。
 
 ## 完了時 Memory Bank 操作
 
