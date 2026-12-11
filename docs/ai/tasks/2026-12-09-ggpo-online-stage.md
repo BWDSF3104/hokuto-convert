@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（計画 step 1: wall採取 run3 起動済み・2026-12-12 05:1x JST・job collapse_capture_run3・watchdog min-vblank 2000 + cap 75000 + SemaDiag・両 seat GPU GS 証跡確認済み）
+**Status**: 進行中（run3 回収: boot stuck vsyncs~1024 で 60分 timeout kill・watchdog 未トリガ（min-vblank 2000 > stuck 点）・missing-target 0 = wall 未到達・sema block/wake churn signature（run2 と同一）。run4 起動済み: min-vblank 500 で boot-stuck 採取・2026-12-12 06:1x JST）
 **Date**: 2026-12-09
-**Next Action**: run3 完了通知待ち（期待 ~25-50分・保険 wakeup +70分）。完了後: watchdog.txt の thread status/wait で spin か blocked wait か分類 → step 2（wall修正）。未トリガなら非発生 run として記録し再評価。通知が届かない場合は scratch/collapse_capture_run3.log.ntfy を確認
+**Next Action**: run4 完了通知待ち（stuck 再現なら ~21分 トリガ・健康なら 68.6k episode or 75000 cap・保険 wakeup 22:25 UTC）。完了後: watchdog.txt を analyze_watchdog_dump.py で分類（spin vs blocked wait vs sema livelock・parkedAtCycle 弁別）→ step 2（最小修正 or 提案記録）。sema4/9/10 機構の証拠が確定したら保留決定を再検討
 
 ## 意図 / 背景
 
@@ -1225,6 +1225,22 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **cap の有効性注記**: `PS2X_R013_TARGET_VBLANK` は run() 限定変数で **online mode では無効**（online は step() 駆動・run() 非経由）→ 実効 cap は `PS2X_GGPO_ONLINE_TARGET_FRAMES=75000`（vblank≈frame+~1.5k・onset ~68.6k の ~6.4k 後）。`PS2X_R013_STALL_DUMP=1` は frame snapshot path（ps2_runtime.cpp:813）のみ有効化（run() 内 stall monitor は online では無効）— harmless backup として設定。
 - **判定計画（簡潔）**: watchdog トリガ（watchdog.txt）→ thread status/wait で分類（**spin** = 主要 thread status=RUNNING で pc 進行 or sema wait なし／**blocked wait** = status=BLOCKED/WAIT＋semaphore waiters）→ step 2（wall修正）へ。未トリガ（75000 frames 完走 or timeout）→ 非発生 run として記録し再評価。TimeoutMs=3600000（60分）は observed rate（25.6〜56 frame/s・75000 frame ≈ 22〜49分）をカバー。
 - **期待 timeline**: onset ~68.6k は起動後 ~20.5分（clean150k rate）〜45分（online_long rate）→ トリガ＋dump＋peer-wait 60s＋終端で ~25〜50分。
+
+### run3 結果: boot stuck（vsyncs ~1024・2 連続目）・watchdog 未トリガ（gate 超過）→ run4（gate 500）で boot-stuck 採取（2026-12-12 06:09〜06:1x JST）
+
+**run3 回収（job collapse_capture_run3・exit 1・elapsed 1h0m2s = timeout kill）**:
+- **結果**: 両 seat exit=2・gpu=1・session=0・loopend_frames=0・RESULT=FAIL。**boot 進行中 stuck**: 両 seat OUT 末尾 `[pcsx2gs-summary] vsyncs=1024`（seat1/seat2 同一・lockstep）＋MC burst（[MC] GetInfo/Sync/GetDir '/BISLPM-66660'）＋boot DMA pattern（tadr=0x437500/0x4b7500）— **run2 と同一 stopping point**。
+- **stuck 状態（seat1 err 1510 行）**: sched-counters 1487 行＋boot event 23 行。**missing-target 0**（68.6k wall 署名未到達）・`[r013]` 0 行（**watchdog 未 armed: min-vblank 2000 > stuck 点 ~1024**）・step failed 0。sched-counters: idle_no_ready=3498／block=3063／sema_wake=2926／make_running=3063（≈0.85 dispatch/s・60分）— **sema block/wake churn（block≈sema_wake+~140）＋ idle_no_ready 高**＝run2 と同 signature。**sema livelock 風 stuck**（pure deadlock ではない: thread dispatch 継続のため sema deadlock diag の persist 条件（selectReady null 2400 連続 idle・「Any thread run breaks the idle streak」EeScheduler.cpp:1181-1185）不発火 → capture なし）。
+- **進行率**: 0→1024 vblank に ~37-40 分（~0.4/s）— run2 と同一。**健康 boot との対比**（pre-watchdog exe の online_long/online_clean150k: battle entry 6501 ~1-3分・68.6k ~20分 = 40-100/s）。
+- **相関（未確定・帰属しない）**: watchdog 期 exe（build2/build3）3/3 run が boot 低速（run1 misfire frame 12 の rate 0.55/s も同 stuck の可能性・run2/3 = 0.4/s stuck）vs pre-watchdog exe（badge 期）2/2 健康 boot。**causation 未証明**: watchdog code は step() 先頭で env/time read のみで guest 実行に影響する機構は思い浮かばない（build3 の run() 側ブロック削除も online は run() 非経由）。latent sema4/9/10 機構の偶然再発可能性も残るが 2/2 連続は不自然。**判別には dump 証拠 or exe A/B（旧 exe は上書き済み・A/B には rebuild 要）**。
+- **判定**: **step 1（68.6k wall 採取）は boot stuck に block** — wall に到達しない。**boot stuck 自体が現行の主要採取対象**（sema デッドロック機構は「再発時に証拠を持って再判断」保留決定済み — 再発は発生済み（run2/run3）が両方とも証拠（dump）未採取）。
+
+**run4 起動（boot-stuck 採取・job `collapse_capture_run4`・background_build・pid 17600・start 2026-12-12 06:1x JST）**:
+- **変更点 1 つだけ**: `PS2X_ONLINE_COLLAPSE_MIN_VBLANK` **2000→500**（stuck 点 ~1024 の前に armed。健康 boot は 500 で 40-100/s のため false trigger しない・20s streak 窓が余裕）。それ以外は run3 と同一（RATE=5／SECONDS=20／cap TargetFrames=75000／TimeoutMs=3600000／SemaDiag／STALL_DUMP／GPU GS）。
+- script: `docs/ai/tmp/collapse_capture_run4.ps1`・PortBase 25900・dump dir `scratch/collapse_capture_dump4`・LogPrefixBase `collapse_cap4`・log `scratch/collapse_capture_run4.log`・通知記録 `scratch/collapse_capture_run4.log.ntfy`。
+- **run 前 exe**: 60,182,016 B @ 2026-12-11 22:06:42（build3・run3 と同一・無変更）。起動確認: prechecks OK・両 seat 起動（seat1 pid 15684・seat2 pid 6732）・両 seat `[gs-backend] mode=gpu (explicit)` 証跡。残留 runner なし・port 空き確認済み。
+- **期待**: stuck run は ~21分で vblank ~510-520 トリガ → watchdog.txt snapshot（spin vs blocked wait vs sema livelock の弁別）→ 早期終了（LOCAL phase の step false → break → exit 0）。健康 run は 68.6k episode onset でトリガ（armed 済み）or 75000 cap 完走。
+- **判定計画**: watchdog.txt → `docs/ai/tmp/analyze_watchdog_dump.py`（enum デコード＋parkedAtCycle で boot-transient parked と stuck onset parked を弁別）で分類 → **step 2（wall/stuck 修正）へ**: 安全範囲の最小修正 or アーキテクチャ変更は提案記録。sema4/9/10 機構が証拠として確定したら「再発時に証拠を持って再判断」の保留決定を再検討。
 
 ## 完了時 Memory Bank 操作
 
