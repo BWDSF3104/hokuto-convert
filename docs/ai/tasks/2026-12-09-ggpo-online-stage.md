@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（Step 3 バトル統合 — online ループ 2 プロセス検証部分成功: session 確立（frame 6501 両側）＋BATTLE ループ 1499 frame（rc=4 を peer-wait 復旧）。残: enum≠2 同時終了・desync 明示計測・バトル 60fps）
+**Status**: 進行中（Step 1-3 完了＋Step 4 締め: 戦闘 60fps 未達（~17fps・step ~56ms・8000f 実測）でクローズ。(a) 正式計測は既知値のため省略・(c) desync/enum≠2 終了は将来作業延期・delta gate ON 維持。次: 戦闘 step 内訳計測（GGPO 関連優先））
 **Date**: 2026-12-09
-**Next Action**: Step 3 残インクリメント: (1) enum≠2 同時終了検証（longer target or battle 完走・§11-5）、(2) desync 明示計測（online ループに state hash 比較組込・§9.3）、(3) バトル 60fps（step avg 56ms・§9.2 最適化 or GS 制約確認）。確認後記録＋commit/push
+**Next Action**: 戦闘 step ~56ms の内訳計測（GGPO 関連ソース優先: セッション進行・入力・save/restore・同期・peer-wait）。既存 PS2X_GGPO_PHASE_TIMING＋[ggpo:timing] を使用、不足時のみ最小 env ゲート計測追加。内訳と最適化候補（削減見込み付き）を記録・報告して停止（最適化実装は別指示）
 
 ## 意図 / 背景
 
@@ -994,6 +994,15 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **戦闘 scene の step cost（重要発見）**: `[ggpo:timing] step n=1505 us avg=56249 max=279274`（seat1）/ `n=1499 avg=56313 max=280941`（seat2）= **戦闘 scene は ~56ms/frame**（boot/attract window の ~5.6ms の ~10 倍・60fps 予算 16.7ms の ~3.4 倍超過）。delta save は戦闘中も低コスト（save avg 4.0ms・saveState avg 1.7ms・checksum avg 2.3ms・load n=1/0）。**戦闘ウィンドウ 60fps は現ビルドでは未達**（~17fps 相当）。
 - **初回 run（online_seat1/2・peer-wait なし）の失敗と修正**: seat1 が rc=4 で session 離脱→seat2 が peer 60s timeout で不全終端の非対称失敗だった。peer-wait barrier 追加 exe（60,155,904 B @ 11:39:41）で両 seat 対称復旧を確認。
 - **Step 4（戦闘ウィンドウ 60fps 計測）への含意**: 戦闘 scene step ~56ms は 60fps 未達。正式計測（200f・delay 2・logging OFF・DEBUG OFF・delta ON・seat1=.104/seat2=.114 peer-sync）は ~17fps を確認する見込み。戦闘 60fps には scene 最適化（GS/EE 負荷低減）が別途必要か、戦闘 fps 目標の再検討が要る。
+
+### Step 4 締め: 戦闘 60fps 未達（~17fps・step ~56ms）でクローズ（2026-12-11・指示 20261211-120952）
+
+- **結論**: 戦闘ウィンドウ（enum=2）GGPO セッション mode の 60fps は**未達**で締める。戦闘 scene step 平均 ~56ms/frame（seat1b 56,249us / seat2b 56,313us・8000f 完走実測）は 60fps 予算 16.67ms の ~3.4 倍＝**~17fps 相当**。
+- **(a) 正式計測（200f・.114 peer-sync）を行わない理由**: 8000f の run で step 平均は既に実測済み（56ms）。200f の正式計測で新しい情報は出ない（既知値の再確認）。よって (a) は省略し「未達」で締める。
+- **delta save はボトルネックではない**: 戦闘中も save avg 4.0ms / saveState avg 1.7ms / checksum avg 2.3ms / load n=1（seat1）・0（seat2）と低コスト。ボトルネックは step 自体（ゲーム側フレームシミュレーション）。
+- **(c) Step 3 残インクリメントは延期（破棄せず・将来作業）**: (1) `enum≠2` 同時終了検証（戦闘が 8000f 内に未終了のため未観測・§11-5）、(2) desync/state hash の明示計測（online ループへの state hash 比較組込・§9.3）。これらは将来作業として延期。
+- **delta gate ON は維持**。
+- **step ~56ms の構造（ggpo_session.cpp:886-918）**: `[ggpo:timing]` step は `_runtime.step(fi)` のみラップ（:908-910）＝純粋なゲストフレームシミュレーション（再コンパイル EE + GS 描画 + DMA/VIF）。GGPO の `ggpo_synchronize_input`（:896）・`ggpo_advance_frame`（:916）は step timing に含まれない。save/restore/sync は別枠で低コスト。boot/attract window の step ~5.6ms（旧 Step 4・session mode）と同条件（session）でscene 差のみ → 50ms 差は戦闘 scene のゲーム側負荷。詳細内訳は別計測（GGPO 関連優先）で確定させる。
 
 ## 完了時 Memory Bank 操作
 
