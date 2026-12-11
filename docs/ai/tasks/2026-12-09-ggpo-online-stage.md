@@ -986,6 +986,15 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 
 **注**: source は scratch のみ（`.gitignore`・vendor/unified 同期はマイルストーン時）。本記録＋tsv のみ commit/push。
 
+### Step 3: online ループ 2-process 検証（loopback・PASS・2026-12-11）+ 戦闘 scene step cost 判明
+
+- **実装**: `main.cpp` に `PS2X_GGPO_MODE=online` ゲート付きの単一 step-driven ループを追加（design §3.1/§8）。LOCAL phase は素の `step()`（rollback なし）、BATTLE phase（enum=2 trusted）で GGPO session 確立・戦闘終了で shutdown、per-frame 独立 scene hook（`0x30bfc1` stride 0x10 quad・trusted のみ遷移）、`PS2X_ONLINE_NAV`（START pressed 0xFFF7 を指定 vblank に注入して char-select→戦闘へ遷移）、既定 `run()` パスは非干渉。
+- **peer-wait barrier 追加**（§5.2）: session 確立後・rollback 解決前に `pumpNetwork(10)` + 45ms sleep + `advanceOneFrame` retry（上限 60s）。両 seat の local frame が揃うまで対戦フレームを進行させない。
+- **検証（loopback・2 process・online_seat1b/seat2b・exit 0・7分31秒）**: 両 seat とも LOCAL step-driven で **frame 6501 に戦闘到達**（enum=2）→ session 確立 → `rc=4`（PREDICTION_THRESHOLD）→ **peer-wait barrier が機能し seat1 frame 6509 / seat2 6519 で peer 追いつき復旧** → `code=1005 frames_ahead=3` → **8000 フレーム完走**（`[online] loop end frames=8000 inBattle=1`・戦闘は target 内に終了せず）→ 両 seat clean exit。1 process smoke（online_smoke・peer なし）も戦闘到達 + session 確立を確認（peer sync timeout は想定内）。
+- **戦闘 scene の step cost（重要発見）**: `[ggpo:timing] step n=1505 us avg=56249 max=279274`（seat1）/ `n=1499 avg=56313 max=280941`（seat2）= **戦闘 scene は ~56ms/frame**（boot/attract window の ~5.6ms の ~10 倍・60fps 予算 16.7ms の ~3.4 倍超過）。delta save は戦闘中も低コスト（save avg 4.0ms・saveState avg 1.7ms・checksum avg 2.3ms・load n=1/0）。**戦闘ウィンドウ 60fps は現ビルドでは未達**（~17fps 相当）。
+- **初回 run（online_seat1/2・peer-wait なし）の失敗と修正**: seat1 が rc=4 で session 離脱→seat2 が peer 60s timeout で不全終端の非対称失敗だった。peer-wait barrier 追加 exe（60,155,904 B @ 11:39:41）で両 seat 対称復旧を確認。
+- **Step 4（戦闘ウィンドウ 60fps 計測）への含意**: 戦闘 scene step ~56ms は 60fps 未達。正式計測（200f・delay 2・logging OFF・DEBUG OFF・delta ON・seat1=.104/seat2=.114 peer-sync）は ~17fps を確認する見込み。戦闘 60fps には scene 最適化（GS/EE 負荷低減）が別途必要か、戦闘 fps 目標の再検討が要る。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除
