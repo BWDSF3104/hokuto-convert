@@ -1058,6 +1058,30 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **optional 提案（実施しない・記録のみ）**: (1) gs_1 類型 outlier 再発時の release PROF build 内訳計測。(2) single mode（GGPO session 外）での dirty marking default OFF（micro・目標到達済みのため実施しない）。(3) pause menu 開放時の lightweight 化（戦闘能動の worst case ではないため不要）。
 - **next**: 記録/commit/push/完了報告（停止条件: 石像 ≤16.7 複数回確認 → 完了）。
 
+### 過去計測の棚卸し（バックエンド監査・2026-12-11）
+
+方針: 速度計測は GS バックエンド（CPU/GPU）を条件として扱い、バックエンドが判明しない計測は「判定不可」として基線に使わない。速度以外の検証（delta の正しさ・同期成立・rollback・決定論）と**同一バックエンド内の相対比較**は有効として区別する。
+
+**CPU GS フォールバック下（env に PS2X_GS_BACKEND 無し・log に pcsx2gs 行皆無で実査確認）**:
+- Step 3 loopback 8000f（`online_seat1/2_err.log`）: 速度数値（step avg 56ms 等）は**無効**。有効: 同期成立（peer caught up 6509/6519）・rollback Recovered（rc=4）・loop end 8000f inBattle=1・hang なし（速度 non-依存の検証）。
+- Phase timing 内訳 1499f（`online_phase_seat1/2_err.log`）: 速度内訳（step 54-56ms・GGPO ~7.45ms）は**無効**（CPU GS 内の相対としてのみ参照可）。有効: rc=4/peer-wait ゼロ・save/load コスト（saveState 1.68/checksum 2.08ms は host 側コストで GS バックエンド non-依存）。
+- 旧 Step 4 200f session（`ggpo_strata_step4_seat1_err.log`）: fps_equiv=116.646（early boot）は GPU boot の証拠として**無効**。有効: session 挙動検証（200f 完走・timing 出力）。
+- `item1_battle_explore`: 速度**無効**。有効: scene enum / 観測（battle 到達・enum=2）。
+- `single_battle_timing_err.log`（dev）/ `single_battle_timing_release_err.log` / `battle_ab_cpu_2_err.log`: 速度**無効**（GPU 計測 prof_*/rel_* に置換済み）。
+- 旧 Step 4 seat2（.114 relay）: バックエンド未検証（profile 定義が .114 側）→ seat2 速度は**判定不可**。
+
+**GPU GS（速度有効）**: 歴史的 band（r079/r084/r085b/.114 probe・unified_line_run が GS_BACKEND=pcsx2 設定）; `battle_ab_gs_1/2`（release）; `battle_ab_prof_2..19`（dev・PROF 計装）; `battle_ab_rel_1..4`（release）; `curdev_gs_a/b`; `gs_verify_*`; 旧 exe `old_gs_a/b` は stall のため速度**判定不可**。
+
+**無効化した結論（明示）**:
+- 「戦闘 60fps 未達 16.4fps / step ~56ms」（CPU GS）→ GPU GS 石像 6.4-6.6 ms/vblank に置換。
+- 「stage/コンテンツ負荷 ~3x（石像 23.07 vs 都市 7.94）」→ 23.07 は outlier（rel_3 石像 6.55 で再現せず）; GPU dev では石像≈都市 → 当該記述**無効**。
+- 「boot/menu 66.84/56.09 ms/vblank 遅い」（CPU GS）→ GPU 3.4-3.9 に置換。
+- 「ゲーム側実負荷確定」→ 既に撤回済み（残差帰属）。
+
+**同一バックエンド内の相対比較（有効）**: CPU GS 内 run 間ばらつき（cpu_1 57.93 vs cpu_2 48.04 overall）; GPU GS 内 dev vs release（都市 6.6-7.1 vs 7.94・石像 6.4-6.5 vs 6.55）。
+
+**判定不可（基線に使わない）**: 旧ツリー era（r004-r078・unified 統合前）の速度 run — log にバックエンド証拠が無いもの; `old_gs_a/b`（stall）; 旧 Step 4 seat2（profile 未検証）。推測で有効・無効を決めない。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除
