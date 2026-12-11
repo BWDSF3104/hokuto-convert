@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中
+**Status**: 完了報告待ち
 **Date**: 2026-12-09
-**Next Action**: 項目2 記録済み（GPU GS PASS）。項目3 target 延長 run（jumpin_ext400k・pid 12428・background_build 経由・~22分見込み）完了通知を待ち、次停止点または clean pass を記録して commit/push
+**Next Action**: 3項目プラン完了（項目1 棚卸し 8679127・項目2 GPU GS PASS 3d38ccc・項目3 clean pass 新wallなし）。次の指示待ち
 
 ## 意図 / 背景
 
@@ -1104,6 +1104,19 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
   - **完走・hang なし**: 両 seat `loop end frames=8000 inBattle=1`・timeout kill 無し・launch-runner result=success。
   - **step timing（GPU）**: seat1 avg 6088us（min/avg/max 166/6088/225961）・seat2 avg 6118us（169/6118/47928）。CPU GS（52.8/53.0ms）比 **約 8.7 倍高速**。wall 48秒 vs 7分20秒。
 - **結論**: **項目2 PASS** — GPU GS 上の online 2-process 検証で同期成立・rollback recovery・hang なしを確認。戦闘 scene step avg ~6.1ms は単体戦闘計測（dev 6.4-6.6ms）と整合し 16.7ms 予算内。online 経路の CPU GS 混入は修正で解消（以降の online 計測は GPU GS 証跡付を必須とする）。
+
+### 項目3: target 延長 run 結果（jumpin_ext400k・2026-12-11 17:1x〜17:3x JST・**clean pass — 新 fatal 停止点なし**）
+
+- **run**: `unified_line_run -Line main -TargetVblank 400000 -RunName jumpin_ext400k`（background_build 経由・pid 12428・exit 0・20分41秒・elapsed_s=1238.31・vblank=400015 到達・`[run] exiting loop` 正常終端・fatal/abort/crash 無し）。
+- **結論**: **200000〜400015 範囲に新 fatal 停止点なし（clean pass）**。次 wall は発見されず。方向確認 (a) の質問（「200000 先に fatal wall があるか」）への回答は **ない**。
+- **観察（non-fatal・graceful に処理済み）**: missing-target 計 15,031 件、全て graceful-return / diagnostic 処理済み:
+  - word=0x3e00008（= `jr $ra`・MIPS 0x03E00008・return stub 形状）— 未登録 stub アドレスへの jump を runner が graceful-return で吸収。
+  - pc 分布: `0x1e1a70`（6000・vblank 81214..289223）/ `0x1e1f10`（4500・98404..306415）/ `0x1e1f20`（4500・同範囲・0x1e1f10 と交互）/ `0x214820`（5・151511..151515 集中）/ `0x1f9190`（4・65479..374512）/ `0x1f8e30`（3・116668..374541）/ `0x1e1f00`（3・100045..306416）。
+  - IndirectCall diagnostic 16 件（kind=IndirectCall・policy=1）: source=0x280f30→target=0x1f9190 ×1、source=0x1d5754→target=0x1e1a70 ×15（a2 0/1 交互・s0[4]=0xab89..0xab97 増加＝再試行ループ）。
+  - `[stall-diag] captured all-thread contexts threads=41` ×1 = r013:dump-phase の正常 terminal dump（reason=target-vblank・stall event ではない）。
+  - GS 正常: `[pcsx2gs-summary]` dropped=0・vsyncs ~399k・gif_calls 218k+（GPU GS 稼働確認）。
+- **含意**: 上記 return stub 未登録アドレスは graceful-return で吸収され fatal wall にならない。stub の登録（return stub batch 承認の形状条件検証）は R004 candidate loop 側の別作業であり本項目（方向確認）のスコープ外。
+- **後続の選択肢**（判断待ち・実施しない）: さらに先の wall 探索が必要なら target 延長 run の継続のみ（コスト ~22分/200k vblank・clean pass なので期待値は低）。sema4/9/10 デッドロック機構の承認は引き続き提案のみ。
 
 ## 完了時 Memory Bank 操作
 
