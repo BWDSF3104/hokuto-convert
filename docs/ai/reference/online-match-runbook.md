@@ -45,7 +45,7 @@ pwsh -NoProfile -File tools/run/online_battle_start.ps1 -TargetFrames 8000
 1. **precheck**: exe/ISO/GS DLL/GS resources の存在＋ポート空き確認。欠如なら exit 2（FAIL）。
 2. **seat 並列起動**: `Start-Process pwsh -File tools/run/online_seat_launch.ps1 -Seat {1,2}`（hidden・非同期）。各 seat が環境変数を組み立て `tools/run/launch_runner.ps1` を呼ぶ。
 3. **bounded wait**: 両 wrapper の終了待ち（TimeoutMs+120s の安全側）。seat 内の launch_runner が runner を kill する二重安全。
-4. **判定（単純形・ユーザー指示 2026-12-11）**: 各 seat の **終了コード＋ログ証拠**のみで PASS/FAIL: `[gs-backend] mode=gpu` あり ＋ `session established` あり ＋ `loop end frames=N` の N >= TargetFrames。wait タイムアウト推計などの間接判定は入れない（seat 側 launch_runner が runner を bounded kill するため wrapper は必ず自力終了）。
+4. **判定（単純形・ユーザー指示 2026-12-11）**: 各 seat の **終了コード＋ログ証拠**のみで PASS/FAIL: `[gs-backend] mode=gpu` あり ＋ `session established` あり ＋ `loop end frames=N` の N >= TargetFrames。wait は**単純な上限時間（TimeoutMs+2分）で打ち切るだけ**で、判定に影響させない（タイムアウト推計などの間接 FAIL 判定は入れない）。
 
 ### seat 環境変数（`online_seat_launch.ps1` が設定・両 seat 共通）
 

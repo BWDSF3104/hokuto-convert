@@ -7,8 +7,8 @@
     docs/ai/reference/online-match-runbook.md). Judgment is deliberately
     simple (user instruction 2026-12-11): per seat = exit code + log evidence
     ([gs-backend] mode=gpu, session established, loop end with frames >=
-    target). No wait-timeout inference or other indirect verdicts; the seats'
-    launch_runner already bounds the runner wait and kills on timeout.
+    target). The wrapper wait is a simple cap (TimeoutMs + margin) that never
+    decides the verdict; no indirect FAIL inference.
     GPU GS only: CPU GS is forbidden (user decision 2026-12-11); a missing GS
     DLL fails the precheck.
 .PARAMETER TargetFrames
@@ -68,10 +68,12 @@ foreach ($seat in 1, 2) {
     Write-Output "online-battle-start: seat$seat launched pid=$($p.Id) prefix=$prefix"
 }
 
-# ---- wait for both wrappers ------------------------------------------------
-# Blocking wait, no extra verdict: each seat's launch_runner bounds the runner
-# (kills it on TimeoutMs) so the wrappers always exit on their own.
-foreach ($entry in $procs) { $entry.Proc.WaitForExit() }
+# ---- bounded wait (simple cap only; verdict stays exit-code + log evidence)
+# Cap = seat launch_runner timeout + margin. The cap never decides PASS/FAIL;
+# if a wrapper is still alive at the cap we simply move on and judge from the
+# exit code and logs (user instruction 2026-12-11: keep waits simple).
+$waitCapMs = $TimeoutMs + 120000
+foreach ($entry in $procs) { $null = $entry.Proc.WaitForExit($waitCapMs) }
 
 # ---- judge: exit code + log evidence only ----------------------------------
 $allPass = $true
