@@ -1125,7 +1125,9 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
   - `tools/run/online_battle_start.ps1`（**一手順 orchestrator**: precheck（exe/ISO/GS DLL/resources・ポート空き）→ 両 seat 並列起動 → bounded wait → ログから証拠集計（gpu/session/loopend/rc4/caughtup/1004/max_ahead）→ seat 別＋全体 PASS/FAIL exit code）。
   - `docs/ai/reference/online-match-runbook.md`（再現手順: 前提・正典コマンド・引数表・環境変数表・証拠チェックポイント・PASS 基準・障害時第一応答）。
 - **検証（smoke3・2026-12-11 17:4x JST）**: `online_battle_start.ps1 -TargetFrames 8000 -PortBase 25600`（長時間 run と並行・ポート非競合）→ **RESULT=PASS・exit 0・1分19秒**: 両 seat exit=0・gpu=1・session=1・loopend=1・rc4=24/9（peer caught up 6/7 で回復）・disc1004=0・max_ahead=9/4。
-- **修正履歴（smoke2 で検出）**: orchestrator v1 は (a) `Wait-Process` が wrapper 終了を正しく捕捉できず誤って「wait timed out」表示、(b) `$entry.Seat` の補間バグ（文字列内プロパティアクセスは `$($entry.Seat)` 必須）、(c) wait 失敗を全体 RESULT に伝播させ seat PASS でも FAIL になる、の 3 点。`Process.WaitForExit(ms)`（bool 返り値）＋ `$allPass` は seat 証拠のみで判定する v2 に修正し smoke3 で PASS 確認。
+- **修正履歴（smoke2 で検出）**: orchestrator v1 は (a) `Wait-Process` が wrapper 終了を正しく捕捉できず誤って「wait timed out」表示、(b) `$entry.Seat` の補間バグ（文字列内プロパティアクセスは `$($entry.Seat)` 必須）、(c) wait 失敗を全体 RESULT に伝播させ seat PASS でも FAIL になる、の 3 点。
+- **v3 単純化（ユーザー指示 2026-12-11「判定は複雑にしない」）**: 判定を **終了コード＋ログ証拠（gpu 証跡・session established・loop end frames >= TargetFrames）のみ**に限定。wait タイムアウト推計・rc4/1004/max_ahead 集計などの間接判定を撤去。smoke2/3 は v2 で両 seat PASS を確認済み。
+- **v4 確定（ユーザー指示「タイムアウト自体はあってよい・簡潔に」）**: wait は**単純な上限時間（TimeoutMs+2分）で打ち切るだけ**・判定に影響させない。**smoke5（2026-12-11 17:5x JST・1分32秒）で RESULT=PASS 確認**: 両 seat exit=0・gpu=1・session=1・loopend_frames=8000。項目2 は v4 でクローズ。
 - **注意**: TargetFrames < 6501（battle entry）では session established が出ず FAIL になる（最小実効値 ~7000・runbook に記載）。
 
 ## 完了時 Memory Bank 操作
