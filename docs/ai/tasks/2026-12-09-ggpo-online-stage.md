@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（run4 dump 分類完了: boot stuck = blocked wait（sema9/10 signaler 停止 vblank~68-223・thread3/4 永久 parked・thread1/2 churn・spin でない）。single_boot_check: 同 build3 exe は単一モード健康（~95/s・exit 0）→ online 構成固有 or lottery。run6 再現性テスト起動済み 06:5x JST）
+**Status**: 進行中（run6: boot stuck 再現 4/4 確定・決定論的（eeCycle 2,501,887,191 完全一致）・blocked-wait sema9/10・symbolication 済み（sub_00297D80/002984A0/0029D7D0/0029DAF0・kernel wait sub_001027A0）。config 同一性検証済み（差分は ps2_runtime watchdog のみ）。paradox: read-only code が crawl を説明不能 → stale object/ODR 仮説。クリーンビルド検験起動済み 07:0x JST）
 **Date**: 2026-12-09
-**Next Action**: run6 完了通知待ち（stuck 再現なら ~20分 トリガ・健康なら 68.6k episode self-capture or 75000 cap・保険 wakeup 22:25 UTC 維持）。stuck 4/4 なら: sema9/10 機構解析（ra 0x297d98/0x2984b4/0x29db1c/0x29d7e8 symbolication・Ghidra）を提案として記録しユーザー判断（保留決定の再判断証拠は取得済み）。健康なら lottery として wall 採取 run を反復
+**Next Action**: unified_clean_rebuild 完了通知待ち（30-60分・保険 wakeup 23:15 UTC）。完了後: 新 exe で online capture run7（run6 同一設定）→ 健康なら build artifact 確定＋wall 採取再開・stuck なら機構解析（sema9/10 Ghidra）へ提案記録
 
 ## 意図 / 背景
 
@@ -1264,6 +1264,26 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - watchdog code 検査は無害（currentVSyncTick は pure getter・monitor は env/time read のみ・guest state 非接触）— **機構は未解明のまま相関のみ**。build3 の incremental build 成果物異常（stale object 等）も残る疑いだが低可能性。
 - **run6 起動（再現性テスト #4・job `collapse_capture_run6`・pid 18032・start 06:5x JST）**: run4 と同一構成（watchdog gate 500／RATE=5／SECONDS=20／SemaDiag／STALL_DUMP／cap 75000／GPU GS）のみ port 26100・dump dir `scratch/collapse_capture_dump6`・LogPrefixBase collapse_cap6。両 seat GPU GS 証跡確認済み。**判定**: stuck 再現（4/4 systematic）→ dump 取得＋機構解析（sema9/10 signaler 停止の guest 側原因・ra 0x297d98/0x2984b4/0x29db1c/0x29d7e8 の symbolication）へ＝アーキテクチャ級は提案記録。健康 → lottery 確定＋watchdog が ~68.6k episode onset を self-capture（計画 step 1 の本来目標）。
 - **step 2 状況（記録）**: boot stuck の**最小修正は現時点で特定不能**（sema9/10 を作成/signal する guest 操作の未特定・ra symbolication＋Ghidra 解析要＝アーキテクチャ級）。**提案**: sema4/9/10 機構の dedicated 調査（保留決定「再発時に証拠を持って再判断」の証拠は本次で取得済み: blocked wait・signaler 停止点 vblank ~68-223・churn 構造）。68.6k wall 採取は boot stuck 解消（or lottery run の健康 boot 待ち）まで block。
+
+### run6: 再現性 4/4 確定（deterministic・eeCycle 完全一致）＋symbolication＋paradox 記録 → クリーンビルド検験起動（2026-12-12 06:54〜07:0x JST）
+
+**run6 結果（job `collapse_capture_run6`・exit 1・18分43秒）**: 両 seat exit=0・gpu=1・session=0・**loopend_frames=509**（run4 と完全一致）。**boot stuck 再現 4/4**（run2/3/4/6・run1 は part 証拠）。
+
+**決定論的 stuck の確定（重要）**: run4 と run6 の watchdog.txt は **eeCycle=2,501,887,191 が完全一致**・vblank=509・全 thread waitAge/waitCount（1009/374/3/4）・全 sema signalCount/lastSignalVblank（752/373/372/373/156/153/2…）・parkedAtCycle すべて一致（rate のみ 0.378 vs 0.395 の壁時計差）。→ **stuck は guest 実行として完全決定論的**（lottery・機械状態 randomness は除外・eeCycle は命令/サイクル基準で wall-clock 非依存）。
+
+**symbolication（register_functions.cpp・4 ra とも登録済み recompiled 関数）**:
+- thread1 ra=0x297d98 → **sub_00297D80**（table[417636]・+0x18）／thread2 ra=0x2984b4 → **sub_002984A0**（table[418091]・+0x14）— sema4/5 churn 側。
+- thread3 ra=0x29db1c → **sub_0029DAF0**（table[423621]・+0x2c）／thread4 ra=0x29d7e8 → **sub_0029D7D0**（table[423416]・+0x18）— sema9/10 永久 parked 側。
+- 全 thread pc=0x1027a8 = **sub_001027A0**（table[2536]・kernel wait 領域・0x1026E0 SetupHeap/0x102740 EndOfHeap 近傍）。
+- → stuck は「4 guest thread が kernel wait（sub_001027A0）で sema 待ち・sema9/10 の signaler（boot 早期 vblank ~68-223）が停止」。guest 側操作の特定は sub_0029D7D0/sub_0029DAF0 の解析（Ghidra）が必要。
+
+**config 同一性の検証（健康 run との差を exe のみに限定）**: tools/run スクリプト（online_seat_launch/online_battle_start/launch_runner）は **17:56 以降変更なし**（git log・online_seat_launch mtime 17:56:19）→ 健康 run（online_long/clean150k）と stuck run（run2/3/4/6）で config・入力（vblank 509 では nav 未注入）同一。ソース差分も **ps2_runtime.cpp/.h のみ**（20:00 以降の変更は watchdog 編集 21:53-21:54 のみ・19:33-21:40 は変更ゼロ・badge 期編集は 19:32 まで）。
+
+**paradox（機構未解明・正直に記録）**: watchdog code は guest state に対して read-only（monitor は vblank 500 で arm — crawl は vblank 0 から開始のため monitor は crawl の原因になり得ない・lazy-init は env read のみ・currentVSyncTick は pure getter）。しかるに **exe 相関は完全**（pre-watchdog exe×online 健康 2/2・build3 exe×online stuck 4/4・build3 exe×single 健康 1/1）。read-only code が boot からの crawl を説明できない → 残る機構論的説明は **stale object / ODR 違反**: watchdog が ps2_runtime.h にメンバー追加（PS2Runtime layout 変更）し、build2/build3 の increment で **一部 ps2_runtime.h dependent が旧 layout のまま再コンパイルされ漏れた**場合（unity build のエッジ等）、新旧 layout の混在リンク → 決定論的な memory misbehavior。ninja は通常信頼できるが（badge build は健康だった）、paradox の唯一的な機構論的残存説明。
+
+**検証実験（recommended・起動済み）: クリーンビルド**（job `unified_clean_rebuild`・pid 5564・start 07:0x JST・log `scratch/unified_clean_rebuild.log`）: `cmake --target clean` ＋ `--target ps2EntryRunner --parallel 8`（full rebuild・全 TU を現行 header で再コンパイル）。**判定**: rebuild 後 online run が健康 → build artifact/ODR 確定＝解消・wall 採取再開。rebuild 後も stuck → binary ではなく source/tree の原因 → **機構解析（sema9/10 protocol・Ghidra）へ**（保留 sema 決定の再判断）。script: `docs/ai/tmp/unified_clean_rebuild.ps1`。
+- **run 前 exe**: 60,182,016 B @ 2026-12-11 22:06:42（build3・stuck 確認済み・rebuild で上書きされるが source から再現可能・リスク低）。
+- **next**: rebuild 完了通知後 — 新 exe で online capture run（run7・run6 と同一設定）を実施し健康/stuck を判定。
 
 ## 完了時 Memory Bank 操作
 
