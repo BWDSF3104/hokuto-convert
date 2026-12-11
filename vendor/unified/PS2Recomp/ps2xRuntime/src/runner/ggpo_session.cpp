@@ -102,17 +102,22 @@ namespace
     // while bounding memory to ~64 * 35MB.
     constexpr uint32_t kStateRingSlots = 64u;
 
-    // Bisect switch (§14.1-E verification): PS2X_GGPO_DELTA=1 opts in to the
-    // delta save path. Default OFF per the M4 recurrence-prevention rule
-    // (docs/ai/rules/runner-job-mistake-prevention.md, user decision 2026-12-09):
-    // the delta path carries an unresolved gap (KI-20261209-42 boot-window
-    // marking gap; battle window unverified), so the session runs the full
-    // saveState path until battle-window verification passes (60fps remains
-    // achievable on full save per the §14.5 component analysis).
+    // Delta save gate (§14.1-E / §12.8). PS2X_GGPO_DELTA=0 explicitly opts out
+    // (full saveState fallback); default ON since iso11 (2026-12-11). The session
+    // re-verification passed on BOTH seats (200f, live==recon, missed 0, identical
+    // reconHash at frames 197-199), the KI-42 boot-window marking gap is resolved,
+    // and the page-907 (0x38b000) MC write-back marking gap is fixed (MemoryCard.cpp
+    // markMcRdramWriteback). User-approved immediate flip on iso11 pass — supersedes
+    // the 2026-12-09 M4 default-OFF hold (runner-job-mistake-prevention.md); KI-40
+    // (MC host-state save coverage) is explicitly NOT a gate blocker per the
+    // 2026-12-11 user instruction. Residual caveat: battle-window marking completeness
+    // is unverified (KI-42) — desync detection (§7.6) is the backstop. Note: this
+    // file's save-time-check fix and this gate flip live in the scratch tree only;
+    // the vendor/unified sync is deferred (remaining issue, per the 2026-12-11 scope).
     bool ggpoDeltaSaveEnabled()
     {
         const char *env = std::getenv("PS2X_GGPO_DELTA");
-        return env != nullptr && std::strcmp(env, "0") != 0;
+        return env == nullptr || std::strcmp(env, "0") != 0;
     }
 
     // §14.1-E chain diagnostic (PS2X_GGPO_DEBUG=1): per-frame rdram-only hash at
@@ -662,9 +667,19 @@ bool Ps2GgpoSession::onSaveGameState(unsigned char **buffer, int *len, int *chec
                   << " pages=" << dbgPages
                   << " deltaStoredPages=" << state.rdramDirtyPages.size()
                   << " rdramHash=0x" << std::hex << hr << std::dec << std::endl;
-        // Save-time self-check: reconstruct the delta on top of a copy of the
-        // retained base and hash it; equal to hr proves the stored entry is
-        // self-consistent at save time (isolates later corruption / load effects).
+        // Save-time completeness self-check (corrected 2026-12-11). The previous
+        // version reconstructed base(b) + delta(f) ALONE, but delta(f) is per-frame
+        // (saveStateDelta consumes the bitmap at every save), so pages written
+        // earlier in the base interval — correctly captured by the chain deltas
+        // delta(b+1)..delta(f-1) — were falsely reported as "missed". That
+        // diagnostic artifact is what made iso9 conclude "delta LOSSY" / heap-gp-
+        // runtime marking gaps, even though the load-time chain restore in
+        // onLoadGameState matched (match=1) and the DELTA determinism test was
+        // divergent=0. Correct check: reconstruct base(b) + the FULL chain
+        // delta(b+1)..delta(f) — the same cumulative reconstruction onLoadGameState
+        // performs for rollback — and compare against live rdram. match=1 +
+        // diffPages=0 proves the chain fully reconstructs live state => marking
+        // complete; any diffPages>0 are real missed chokepoints (writer regions).
         if (useDelta && !isBase)
         {
             const uint32_t b = f - (f % kGgpoBaseInterval);
@@ -673,71 +688,76 @@ bool Ps2GgpoSession::onSaveGameState(unsigned char **buffer, int *len, int *chec
                 bitState->rdram.size() == PS2_RAM_SIZE)
             {
                 std::vector<uint8_t> recon(bitState->rdram);
-                for (size_t i = 0; i < state.rdramDirtyPages.size(); ++i)
+                bool chainOk = true;
+                for (uint32_t t = b + 1u; t <= f; ++t)
                 {
-                    const uint32_t page = state.rdramDirtyPages[i];
-                    if (page < PS2_RAM_DIRTY_PAGE_COUNT)
+                    const GameState *const ds = (t == f) ? &state : findState(t);
+                    if (ds == nullptr || !ds->rdramDeltaEncoded)
                     {
-                        std::memcpy(recon.data() + static_cast<size_t>(page) * 4096u,
-                                    state.rdramDirtyData.data() + i * 4096u, 4096u);
+                        chainOk = false;
+                        break;
+                    }
+                    for (size_t i = 0; i < ds->rdramDirtyPages.size(); ++i)
+                    {
+                        const uint32_t page = ds->rdramDirtyPages[i];
+                        if (page < PS2_RAM_DIRTY_PAGE_COUNT)
+                        {
+                            std::memcpy(recon.data() + static_cast<size_t>(page) * 4096u,
+                                        ds->rdramDirtyData.data() + i * 4096u, 4096u);
+                        }
                     }
                 }
-                const uint64_t rh = ggpoSessionRdramHash64(recon.data(), recon.size());
-                std::cerr << "[ggpo:dbg] selfcheck frame=" << f << " reconHash=0x" << std::hex
-                          << rh << std::dec << " match=" << ((rh == hr) ? 1 : 0) << std::endl;
-            }
-        }
-        // Marking-coverage diff: pages where live rdram differs from the retained
-        // base but the delta did not capture them (missed chokepoints).
-        if (useDelta && !isBase)
-        {
-            const uint32_t b = f - (f % kGgpoBaseInterval);
-            GameState *const bitState = findState(b);
-            if (bitState != nullptr && !bitState->rdramDeltaEncoded &&
-                bitState->rdram.size() == PS2_RAM_SIZE)
-            {
-                const uint8_t *const baseR = bitState->rdram.data();
-                const uint8_t *const liveR = _runtime.memory().getRDRAM();
-                uint32_t diffCount = 0;
-                int logged = 0;
-                for (uint32_t page = 0; page < PS2_RAM_DIRTY_PAGE_COUNT; ++page)
+                if (!chainOk)
                 {
-                    const bool differ =
-                        std::memcmp(baseR + static_cast<size_t>(page) * 4096u,
-                                    liveR + static_cast<size_t>(page) * 4096u, 4096u) != 0;
-                    if (!differ)
+                    std::cerr << "[ggpo:dbg] selfcheck frame=" << f
+                              << " chain-gap (a delta in base+1..frame is missing)"
+                              << std::endl;
+                }
+                else
+                {
+                    const uint64_t rh = ggpoSessionRdramHash64(recon.data(), recon.size());
+                    const uint8_t *const reconR = recon.data();
+                    const uint8_t *const liveR = _runtime.memory().getRDRAM();
+                    uint32_t diffCount = 0;
+                    int logged = 0;
+                    for (uint32_t page = 0; page < PS2_RAM_DIRTY_PAGE_COUNT; ++page)
                     {
-                        continue;
-                    }
-                    ++diffCount;
-                    const bool inDelta = std::binary_search(state.rdramDirtyPages.begin(),
-                                                            state.rdramDirtyPages.end(), page);
-                    if (!inDelta && logged < 64)
-                    {
-                        std::cerr << "[ggpo:dbg] missed page " << page << " (addr 0x"
-                                  << std::hex << (static_cast<uint64_t>(page) * 4096u)
-                                  << std::dec << ")";
-                        if (logged < 6)
+                        if (std::memcmp(reconR + static_cast<size_t>(page) * 4096u,
+                                        liveR + static_cast<size_t>(page) * 4096u,
+                                        4096u) != 0)
                         {
-                            const uint8_t *const ob = baseR + static_cast<size_t>(page) * 4096u;
-                            const uint8_t *const nb = liveR + static_cast<size_t>(page) * 4096u;
-                            std::cerr << " old=";
-                            for (int i = 0; i < 16; ++i)
+                            ++diffCount;
+                            if (logged < 64)
                             {
-                                std::cerr << std::hex << static_cast<int>(ob[i]);
-                            }
-                            std::cerr << " new=";
-                            for (int i = 0; i < 16; ++i)
-                            {
-                                std::cerr << std::hex << static_cast<int>(nb[i]);
+                                std::cerr << "[ggpo:dbg] missed page " << page << " (addr 0x"
+                                          << std::hex << (static_cast<uint64_t>(page) * 4096u)
+                                          << std::dec << ")";
+                                if (logged < 6)
+                                {
+                                    const uint8_t *const ob =
+                                        reconR + static_cast<size_t>(page) * 4096u;
+                                    const uint8_t *const nb =
+                                        liveR + static_cast<size_t>(page) * 4096u;
+                                    std::cerr << " recon=";
+                                    for (int i = 0; i < 16; ++i)
+                                    {
+                                        std::cerr << std::hex << static_cast<int>(ob[i]);
+                                    }
+                                    std::cerr << " live=";
+                                    for (int i = 0; i < 16; ++i)
+                                    {
+                                        std::cerr << std::hex << static_cast<int>(nb[i]);
+                                    }
+                                }
+                                std::cerr << std::dec << std::endl;
+                                ++logged;
                             }
                         }
-                        std::cerr << std::dec << std::endl;
-                        ++logged;
                     }
+                    std::cerr << "[ggpo:dbg] selfcheck frame=" << f << " reconHash=0x"
+                              << std::hex << rh << std::dec << " match=" << ((rh == hr) ? 1 : 0)
+                              << " diffPages=" << diffCount << std::endl;
                 }
-                std::cerr << "[ggpo:dbg] save frame=" << f << " diffPages=" << diffCount
-                          << " deltaPages=" << state.rdramDirtyPages.size() << std::endl;
             }
         }
     }

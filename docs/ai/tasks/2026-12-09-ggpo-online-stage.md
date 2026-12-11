@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（delta gate ON マイルストーン達成 — iso11 両側 PASS: seat1 180/180 match=1・missed 0、seat2 264 件全 match=1・missed 0、frames 197-199 reconHash 両側一致・frame 200 base rdramHash 両側同一 0xe660fc41c3b96ce5。page 907（0x38b000）gap は MC stub の unmarked rdram write-back（sceMcSync/sceMcGetInfo）と確定し markMcRdramWriteback で修正済み（KI-42 (a) 形・scratch・全 8 write op）。ggpoDeltaSaveEnabled default を ON 反転（scratch のみ・runner 実効・env =0 で opt-out）。決定記録 docs/ai/decisions/2026-12-11-ggpo-delta-gate-on.md（M4 default-OFF hold supersede）。seat2 exit 1 は既知 anomaly・データ有効）
+**Status**: 進行中（継続指示 Step 1-2 完了 — Step 1: Item 1 分析で Branch B 確定（決定論 run scene enum=0,0,0,0 attract 停滞・padread=0、realtime 対照 enum=2,2,2,2 battle 到達・原因＝決定論スケジュールの scene 進行ブロック・exe/scenario 回帰ではない）→ Step 3 バトル統合不実施。Step 2: vendor/unified 同期完了（ggpo_session.cpp gate ON＋save-time check、MemoryCard.cpp markMcRdramWriteback・SHA256 一致検証済み・divergence 8→6・残 6 は KI-42 trace 基盤でスコープ外 scratch only））
 **Date**: 2026-12-09
-**Next Action**: ユーザー判断待ち（残課題・gate ON のブロッカーにしない）: (1) ggpo_session.cpp（save-time check 訂正＋gate 反転）と MemoryCard.cpp（markMcRdramWriteback）の vendor/unified への同期（マイルストーン・本指示では非 sync のため scratch のみ）。(2) battle-window marking 完全性検証（KI-42・iso11 は session 窓 boot/attract のみ）— desync 検出（§7.6）時のみ再検証へ。(3) KI-40 MC host 状態 save coverage（別.major 作業）。(4) M4 rule 本文の default OFF 記載更新（follow-up）。本指示 §1〜§3＋gate ON は完了済み。
+**Next Action**: Step 4: delta gate ON（default・DELTA env 外）・DEBUG OFF・logging OFF・200f/delay 2・seat1=.104＋seat2=.114 peer-sync で 60fps 実測 — gate 反転込みの exe 再 build が必要（現 exe は gate 反転前）。フレーム平均＋セッション壁 fps を記録・報告。60fps 未達でも原因記録・報告・停止（無理に繰り返さない）。残課題（ユーザー判断）: KI-42 trace 基盤 6 ファイルの vendor 同期、決定論ブロック深掘り（バトル統合再検討時）、battle-window marking 検証（desync 検出時）、KI-40 MC save coverage。
 
 ## 意図 / 背景
 
@@ -897,6 +897,31 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 **残課題（gate ON のブロッカーにしない・報告のみ）**: (1) ggpo_session.cpp（save-time check 訂正＋gate 反転）と MemoryCard.cpp（markMcRdramWriteback）は **scratch のみ・vendor/unified 未同期** — 将来のマイルストーン同期対象。(2) battle-window marking 完全性未検証（KI-42・iso11 は session 窓 boot/attract のみ検証）— desync 検出がバックストップ。(3) KI-40（MC host 状態 save coverage）は別.major 作業・非ブロッカー。(4) M4 rule 本文は依然 default OFF 記載（本文更新は別 follow-up）。
 
 **次の一歩**: 本指示（§1 tracing → §2 修正 → §3 iso11 → gate ON）は完了。commit・push・報告して停止。後続（ユーザー判断）: vendor/unified への ggpo_session.cpp/MemoryCard.cpp 同期（マイルストーン）、battle-window marking 検証（desync 検出時）、KI-40 MC save coverage（別.major）。
+
+### Step 1: Item 1 分析（決定論モード scene 到達性・2026-12-11 09:2x JST 解析）: **Branch B — enum=2 未到達・原因＝決定論ブロック**（バトル統合 Step 3 は不実施）
+
+**対象**: job `ggpo_item1_scene_verify`（2026-12-11 00:34-00:39・exit 0・決定論モード＋scenario 入力の単一プロセス run()・session モードではない）。exe=`scratch/build/PS2Recomp_unified_dev_noltcg_ninja`（2026-12-10 08:13 リビルド版）・条件 `PS2X_SCHED_DETERMINISTIC=1`＋`PS2X_R013_TARGET_VBLANK=6000`＋`PS2X_INPUT_SCENARIO=1500:START:75|2500:START:75|3500:START:75`＋r013 stall dump。
+
+**結果 — Branch B（enum=2 未到達）**:
+- **決定論 run（`item1_test_det`・dump `scratch/runs/item1_test_deterministic`）**: scene enum（0x30bfc1 stride 0x10 quad）= **0,0,0,0（attract 停滞）**・0x30bfc0 周辺 64B は全ゼロ。meta: reason=target-vblank・vblank=6130（target 6000 超過）・elapsed 136.7s・pc=0x297d98。**padread イベント数 = 0**（scenario 入力が決定論モードで一度も pad 読み出し経路に到達せず → メニュー遷移せず attract 滞留）。out.log は scenario parse（entries=3 invalid=0）＋ boot MC バースト（GetInfo/Sync/GetDir）のみ。
+- **realtime 対照（`item1_ctrl`・job ggpo_item1_ctrl_realtime・dump `scratch/runs/item1_ctrl_realtime`・同一 exe・同一 scenario・`PS2X_SCHED_DETERMINISTIC` 外し＋`PS2X_PAD_READ_DIAG=1`）**: scene enum= **2,2,2,2（battle 到達）**・vblank=6004・elapsed 270.3s・**padread 発火確認**（source=scenario・btns=0xffff・vblank 150〜継続）。
+- **両 run の唯一の変数は `PS2X_SCHED_DETERMINISTIC`** → exe/scenario 回帰ではなく **決定論スケジュール固有の scene 進行ブロック**（realtime では同一 exe・同一 scenario で battle 到達）。これは KI-42/task 既存記録「DELTA/deterministic 経路での scene 非進行は決定論経路固有の制限」と整合。
+
+**判定**: item 1 は **go でない（no-go）** — 決定論モード（GGPO rollback の前提）で boot から battle（enum=2）へ進行できない。→ **Step 3（バトル統合実装）は不実施**（ユーザー指示 Branch B）。原因・.padread=0 の機構（決定論下で scenario pad 入力が発火しない）を記録し、Step 2（vendor/unified 同期）と Step 4（delta ON 60fps 実測）へ進む。
+
+**残留の未解決点（報告のみ・Step 3 は不実施）**: 「決定論ブロック」の深掘り（決定論スケジュールが pad 読み出し/scenario 注入をどう扱うか・battle 到達に別機構が必要か）は、バトル統合を再検討する際の前提調査として保留。current の session 検証（iso10/iso11）は boot/attract 窓でのみ delta 整合性を確認済みで、battle 窓未検証（gate ON 決定の residual caveat・decisions/2026-12-11-ggpo-delta-gate-on.md 参照）。
+
+### Step 2: vendor/unified 同期（2026-12-11 09:3x JST・commit/push 済み）: delta gate ON＋MC marking 修正を repo 正典へ反映
+
+**同期内容（Step 2 スコープ・ユーザー指示どおり 2 ファイル）**: `scratch/vendor_unified` → `vendor/unified` へ直接コピー:
+- `ps2xRuntime/src/runner/ggpo_session.cpp`（save-time check 訂正＋gate default 反転・diff 84+/64-・trace 依存なし＝自己完結）
+- `ps2xRuntime/src/lib/Kernel/Stubs/MemoryCard.cpp`（markMcRdramWriteback ヘルパ＋全 8 write op・diff 31+ のみ＝純追加・自己完結）
+
+**一致検証**: SHA256 一致確認 — ggpo_session.cpp `15FCD66C8094…`（scratch=vendor）、MemoryCard.cpp `D9FCFC7B6E1F…`（scratch=vendor）。
+
+**divergence 記録（`check_scratch_vendor_divergence.py`・sync 前必須・本記録）**: sync 前 **8 ファイル** divergent → sync 後 **6 ファイル** divergent（残る 6 は **KI-42 trace 基盤・Step 2 スコープ外**）: `CMakeLists.txt`（differs）・`ps2_rdram_write_trace.h`（only-in-scratch）・`ps2_memory.cpp`（differs・trace hook）・`ps2_rdram_write_trace.cpp`（only-in-scratch）・`ps2_runtime.cpp`（differs・window control hook）・`main.cpp`（differs・dump 呼び出し）。**trace 基盤は scratch only 維持**（KI-42 の先行例準拠 — KI-42 は CD.cpp 修正のみ vendor 同期・trace 診断コードは非同期。env gate 診断・default OFF）。→ 残 6 ファイルの vendor 同期は **ユーザー判断事項**（本 Step 2 スコープ外・報告に明記）。
+
+**commit/push**: vendor 2 ファイル＋docs（本記録・Step 1 記録・tsv・gate ON 決定記録は前 commit）を commit・push（承認待ちなし）。vendor/unified は main repo 追跡（単独 .git なし）。
 
 ## 完了時 Memory Bank 操作
 

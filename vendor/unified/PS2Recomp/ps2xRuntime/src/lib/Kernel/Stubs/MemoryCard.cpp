@@ -284,6 +284,29 @@ namespace ps2_stubs
             return std::chrono::system_clock::to_time_t(systemTime);
         }
 
+        // §14.1-A dirty-page marking for MC stub guest-RAM write-backs (KI-42 (a) pattern).
+        // The MC stubs write cmd/result/info/dir-table/file-data straight into guest rdram
+        // through getMemPtr, bypassing the recompiled-code fast-write chokepoints; without
+        // this the touched pages never reach the dirty bitmap and delta-save (GGPO rollback)
+        // misses them. This was the page-907 (0x38b000) delta gap: sceMcSync/sceMcGetInfo
+        // write-back landed unmarked at frames 197-199 (runtime write-trace confirmed).
+        // Bounds-checked like the LibC bulk stubs; no-op when tracking is OFF or the target
+        // is outside rdram (scratchpad), so single-player/local behavior is unchanged.
+        void markMcRdramWriteback(uint8_t *rdram, uint8_t *dst, uint32_t size)
+        {
+            if (dst == nullptr || size == 0u || rdram == nullptr)
+            {
+                return;
+            }
+            if (dst < rdram || dst >= rdram + PS2_RAM_SIZE)
+            {
+                return; // scratchpad or out of range — not rdram-tracked
+            }
+            const uint32_t off = static_cast<uint32_t>(dst - rdram);
+            const uint32_t room = PS2_RAM_SIZE - off;
+            ps2MarkRdramDirty(off, size < room ? size : room);
+        }
+
         void writeMcCString(uint8_t *rdram, uint32_t addr, const std::string &value)
         {
             if (addr == 0u)
@@ -298,6 +321,7 @@ namespace ps2_stubs
             }
 
             std::memcpy(dst, value.c_str(), value.size() + 1u);
+            markMcRdramWriteback(rdram, dst, static_cast<uint32_t>(value.size() + 1u));
         }
 
         void writeMcDateTime(SceMcStDateTime &out, std::time_t value)
@@ -846,6 +870,7 @@ namespace ps2_stubs
                         else if (uint8_t *dst = getMemPtr(rdram, tableAddr))
                         {
                             std::memcpy(dst, entries.data(), entryCount * sizeof(SceMcTblGetDir));
+                            markMcRdramWriteback(rdram, dst, static_cast<uint32_t>(entryCount * sizeof(SceMcTblGetDir)));
                             result = static_cast<int32_t>(entryCount);
                         }
                         else
@@ -904,6 +929,7 @@ namespace ps2_stubs
             if (uint8_t *out = getMemPtr(rdram, typePtr))
             {
                 std::memcpy(out, &cardType, sizeof(cardType));
+                markMcRdramWriteback(rdram, out, sizeof(cardType));
             }
         }
         if (freePtr != 0u)
@@ -911,6 +937,7 @@ namespace ps2_stubs
             if (uint8_t *out = getMemPtr(rdram, freePtr))
             {
                 std::memcpy(out, &freeBlocks, sizeof(freeBlocks));
+                markMcRdramWriteback(rdram, out, sizeof(freeBlocks));
             }
         }
         if (formatPtr != 0u)
@@ -918,6 +945,7 @@ namespace ps2_stubs
             if (uint8_t *out = getMemPtr(rdram, formatPtr))
             {
                 std::memcpy(out, &format, sizeof(format));
+                markMcRdramWriteback(rdram, out, sizeof(format));
             }
         }
 
@@ -1085,6 +1113,7 @@ namespace ps2_stubs
             else
             {
                 const size_t bytesRead = std::fread(dst, 1u, static_cast<size_t>(size), it->second.file);
+                markMcRdramWriteback(rdram, dst, static_cast<uint32_t>(bytesRead));
                 result = std::ferror(it->second.file) ? kMcResultDeniedPermit : static_cast<int32_t>(bytesRead);
                 if (std::ferror(it->second.file))
                 {
@@ -1236,6 +1265,7 @@ namespace ps2_stubs
             if (uint8_t *out = getMemPtr(rdram, cmdPtr))
             {
                 std::memcpy(out, &cmd, sizeof(cmd));
+                markMcRdramWriteback(rdram, out, sizeof(cmd));
             }
         }
         if (resultPtr != 0u)
@@ -1243,6 +1273,7 @@ namespace ps2_stubs
             if (uint8_t *out = getMemPtr(rdram, resultPtr))
             {
                 std::memcpy(out, &result, sizeof(result));
+                markMcRdramWriteback(rdram, out, sizeof(result));
             }
         }
 
