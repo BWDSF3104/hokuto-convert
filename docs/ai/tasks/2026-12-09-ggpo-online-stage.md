@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: ggpo_gsinit_build（pid 2120・background_build 経由）完了通知を待ち、exe 更新確認後 online_gpu_seat1/2 を -GsOn で再実行し GPU GS 証跡・同期・ロールバック・ハングなしを検証して項目2を記録
+**Next Action**: 項目2 記録済み（GPU GS PASS）。項目3 target 延長 run（jumpin_ext400k・pid 12428・background_build 経由・~22分見込み）完了通知を待ち、次停止点または clean pass を記録して commit/push
 
 ## 意図 / 背景
 
@@ -1092,6 +1092,18 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
   - **(d) ここで停止**:  premature — 指示は方向確認＋安全範囲の進行。
 - **安全範囲の進行**: (a) の延長 run は online_gpu seat（2 プロセス peer 同期）完了後に投入（CPU contention で peer sync timing を汚さないため）。
 - **判断待ち**: (c) デッドロック機構の承認（提案として記録・実施しない）。他は推奨どおり進行可能。
+
+### 項目2: online 2-process GPU GS 検証（2026-12-11・PASS）＋online mode の GS 初期化 gap 発見・修正
+
+- **gap 発見**: online/GGPO mode は `run()` を経由せず `step()` / `ggpo.advanceOneFrame()` を直接呼ぶため、raster backend（GS）が一度も初期化されない → **従来の全 online 計測は CPU GS フォールバックで実施されていた**（2026-12-11 ユーザー決定「CPU GS 禁止」違反）。
+- **修正**: `PS2Runtime::initializeRasterBackend()` を抽出（`ps2_runtime.cpp`・`run()` から呼ぶ形）し、`main.cpp` の `if (!ggpoMode.empty())` ブロック先頭で呼ぶ（online / synctest / session 経路を網羅）。宣言は `include/ps2_runtime.h`。ビルド `ggpo_gsinit_build`（background_build 経由・10分51秒・exit 0・exe 60,161,536 B @ 17:10:38 JST）。
+- **gap 発見前の第一Attempt（CPU GS・参考のみ）**: `online_gpu_seat1/2` 両 exit 0・7分20秒: battle entry 6501・session established・rc=4 recovery・loop end 8000 inBattle=1・step avg 52.8/53.0ms。同期検証としては有効だが CPU GS 実施のため無効扱い（棚卸し節の CPU GS 範囲に含む）。
+- **GPU GS 再実行（`online_gpu2_seat1/2`・17:11 JST・job 各 48秒・両 exit 0）**:
+  - **GPU GS 証跡**: 両 seat out log に `[gs-backend] mode=gpu (explicit)`・seat1 に `[pcsx2gs-open]` child 起動行（resources / cache 指定）。
+  - **同期成立**: 両 seat `[online] battle entry frame=6501 session established`。seat2 events 1001/1002/1003（peer synchronized・RUNNING）。seat1 `peer caught up` 6509/7010/7122（rc=4 prediction threshold からの recovery・CPU GS run と同じ既知挙動）。
+  - **完走・hang なし**: 両 seat `loop end frames=8000 inBattle=1`・timeout kill 無し・launch-runner result=success。
+  - **step timing（GPU）**: seat1 avg 6088us（min/avg/max 166/6088/225961）・seat2 avg 6118us（169/6118/47928）。CPU GS（52.8/53.0ms）比 **約 8.7 倍高速**。wall 48秒 vs 7分20秒。
+- **結論**: **項目2 PASS** — GPU GS 上の online 2-process 検証で同期成立・rollback recovery・hang なしを確認。戦闘 scene step avg ~6.1ms は単体戦闘計測（dev 6.4-6.6ms）と整合し 16.7ms 予算内。online 経路の CPU GS 混入は修正で解消（以降の online 計測は GPU GS 証跡付を必須とする）。
 
 ## 完了時 Memory Bank 操作
 
