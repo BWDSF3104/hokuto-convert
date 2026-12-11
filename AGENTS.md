@@ -70,6 +70,8 @@ PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉�
 
 症状回避だけの修正（`sub_001CDD40` の loop 回避、NULL manager を仮オブジェクトで埋める、callback 強制実行）／初期化順序の変更／heap 容量の根拠なき増量／allocator・runtime の大規模改修／生成済み guest コード・ELF・IRX の変更。修正実施は `docs/ai/decisions/2026-11-26-r010-heap-alloc-failure-cause.md` に対する判断後。
 
+**CPU GS フォールバック禁止・サイレントフォールバックなし（ユーザー決定 2026-12-11）**: GS バックエンドはデフォルト GPU（pcsx2gs）。CPU GS は `PS2X_GS_BACKEND=cpu`（レガシー `PS2X_GS_AUTHORITATIVE=0` も明示 CPU 指定）のときのみ。GPU 初期化失敗時はエラー終了（CPU へ黙って戻さない）。CPU GS は遅すぎて使い物にならないため、計測・run とも GPU GS 必須。詳細: `docs/ai/decisions/2026-12-11-gs-backend-gpu-default-no-cpu-fallback.md`。
+
 ### 候補リストと推奨の判断（記録規律）
 
 - **候補リストの並び順は推奨を意味しない**。最初に書かれている候補が推奨というわけではない。並び順は列挙にすぎず、優先度・推奨として読んではいけない。

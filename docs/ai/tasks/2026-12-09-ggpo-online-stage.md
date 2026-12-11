@@ -999,7 +999,7 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 
 - **結論**: 戦闘ウィンドウ（enum=2）GGPO セッション mode の 60fps は**未達**で締める。戦闘 scene step 平均 ~56ms/frame（seat1b 56,249us / seat2b 56,313us・8000f 完走実測）は 60fps 予算 16.67ms の ~3.4 倍＝**~17fps 相当**。
 - **(a) 正式計測（200f・.114 peer-sync）を行わない理由**: 8000f の run で step 平均は既に実測済み（56ms）。200f の正式計測で新しい情報は出ない（既知値の再確認）。よって (a) は省略し「未達」で締める。
-- **delta save はボトルネックではない**: 戦闘中も save avg 4.0ms / saveState avg 1.7ms / checksum avg 2.3ms / load n=1（seat1）・0（seat2）と低コスト。ボトルネックは step 自体（ゲーム側フレームシミュレーション）。
+- **delta save はボトルネックではない**: 戦闘中も save avg 4.0ms / saveState avg 1.7ms / checksum avg 2.3ms / load n=1（seat1）・0（seat2）と低コスト。ボトルネックは step 自体（ゲーム側フレームシミュレーション）。**（2026-12-11 撤回ポインタ: 「ゲーム側」帰属は未証明 — single-mode 節の撤回注記参照。GS バックエンド交絡あり）**
 - **(c) Step 3 残インクリメントは延期（破棄せず・将来作業）**: (1) `enum≠2` 同時終了検証（戦闘が 8000f 内に未終了のため未観測・§11-5）、(2) desync/state hash の明示計測（online ループへの state hash 比較組込・§9.3）。これらは将来作業として延期。
 - **delta gate ON は維持**。
 - **step ~56ms の構造（ggpo_session.cpp:886-918）**: `[ggpo:timing]` step は `_runtime.step(fi)` のみラップ（:908-910）＝純粋なゲストフレームシミュレーション（再コンパイル EE + GS 描画 + DMA/VIF）。GGPO の `ggpo_synchronize_input`（:896）・`ggpo_advance_frame`（:916）は step timing に含まれない。save/restore/sync は別枠で低コスト。boot/attract window の step ~5.6ms（旧 Step 4・session mode）と同条件（session）でscene 差のみ → 50ms 差は戦闘 scene のゲーム側負荷。詳細内訳は別計測（GGPO 関連優先）で確定させる。
@@ -1010,6 +1010,7 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **手法**: single mode（GGPO session なし・1 プロセス）＋ deterministic ＋ fast-forward（`PS2X_R013_TARGET_VBLANK=9000`）＋ scenario→戦闘＋`PS2X_FRAME_TIMING=1` observer thread（新設・default OFF・OFF 時 zero impact・vblank 進行ごとに `(vblank, elapsed_s)` log）＋診断 OFF（clean）。job `single_battle_timing_run`（exit 0・7分41秒）。frame.png で戦闘到達確認（Kenshiro vs Raoh・CHALLENGER bars）。
 - **結果（single mode・clean）**: 戦闘 window（vblank 6600-9028）**58.51 ms/vblank（17.1 fps）**、boot/menu（1000-6000）55.89 ms/vblank（17.9 fps）、overall 50.37 ms/vblank。
 - **結論 1（ゲーム側確定）**: single mode 戦闘 58.5ms ≈ session mode 54-56ms → **戦闘はゲーム側実負荷、session/2-process inflation ではない**。GGPO は主因でない（single mode に GGPO なくても同速度）。ユーザーの「session inflation」仮説は不支持。
+- **結論 1 撤回（2026-12-11 ユーザー指示）**: 上 conclusions「ゲーム側実負荷確定」の帰属は**撤回**。理由: (1) 残差帰属（総時間 − save − advFrame = ゲーム側）は帰属の証明にならない。(2) single mode でも step 駆動ループ・決定論モード・dirty marking（default ON）・scene フック・計測 observer 等 GGPO 期要素が入ったまま。(3) **本計測は CPU GS フォールバック下**（env に PS2X_GS_BACKEND 無し・log に pcsx2gs 行皆無）であり、歴史的 ~300fps band（r079/r084/r085b/.114 probe）は **GPU GS バックエンド + frame-limit 解除**下 — 条件が揃っていなかった。**シーン帰属の訂正（ユーザー 2026-12-11）**: 歴史的 300fps の r085b シーン（frame.png = キャラ intro / デモ画）は**デモシーン＝実質戦闘シーン**であり、「title/attract の軽いシーン」とする帰属は誤り。すなわち歴史的 3.3ms は戦闘等価負荷下の実測であり、current の戦闘窗（GPU GS 7.9-23ms / CPU GS 60.85ms）との差はシーン差ではなく**退行候補**。再調査は「戦闘速度低下の真の原因追求」指示（2026-12-11）に従い別節で実施。**CPU GS 禁止（ユーザー決定 2026-12-11）**: 以降の run / 計測は GPU GS バックエンド（PS2X_GS_BACKEND=pcsx2）必須；CPU GS フォールバック実行は禁止。**cpu_2 run は本指示 Effective 前に自然完了済み**（exit 0・15:08:03 JST・75,288 B）— 停止操作（15:07 JST 頃）は終了済み launcher stub に対する no-op であり実行中断にはなっていない。cpu_2 データは**指示前の計測**として記録に残し、以降の run に CPU GS を使用しない。方針の恒久化: `docs/ai/decisions/2026-12-11-gs-backend-gpu-default-no-cpu-fallback.md` ＋ AGENTS.md 禁止事項（デフォルト GPU・CPU は明示指定のみ・フォールバック時エラー終了）。実装: `ps2_runtime.cpp` `initPcsx2GsBackend`（GsBackendInit::Cpu/Gpu/Fatal・検証は decisions 節参照）。
 - **結論 2（build 注記・重要）**: 本計測は **dev noltcg build**（fast-iteration・無最適化寄り）。旧 Step 4 の release build は boot 8.6ms/frame（fps_equiv=116）に対し dev noltcg boot/menu は 55.9ms/vblank（~6.5x 差）→ **dev noltcg は release より遥かに低速**。よって release mode 戦闘は遥かに速い可能性（boot 比例なら ~9ms→60fps 可）。**Step 4 締め（「戦闘 60fps 未達」）は dev noltcg 基準で build 依存；real（release）戦闘 fps の確定には release mode 計測が別途必要。**
 - **最適化候補（概算削減見込み）**: 実論点は release 戦闘 fps。**まず release 戦闘を計測**: release 戦闘 ≤16.7ms なら既に 60fps（最適化不要）；>16.7ms ならゲーム側（EE/GS/DMA・いずれが主因は別 profiling）最適化要。dev noltcg 速度の最適化は無益（shipping build でないため）。GGPO 側（save 4ms＋advFrame 3.4ms）は secondary（release でも GGPO 削除で ~7ms 削れるが戦闘 60fps の根はゲーム側）。
 - **計測コード残留**: `PS2X_FRAME_TIMING` observer thread（ps2_runtime.cpp・default OFF・OFF 時 zero impact・join 済み）— **維持決定**（ユーザー判断 2026-12-11・revert 不要・詳細は release 計測節）。
@@ -1025,6 +1026,18 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **結論 2（旧 Step 4 fps_equiv=116.646 の再解釈）**: 旧 Step 4 の 8.6ms/frame は **session mode の最初の 200 frames（early boot・軽い描画負荷・total_s=1.71474・step avg 4009us）**であり、戦闘 window ではなく single-mode boot/menu との比較は条件が異なる（window 差 + 旧 run は heavy cycle で **Strata 停止下**）。本次の release single-mode early window（vblank 0-1000: 14.7-20.2 ms/vblank）と旧 8.6ms/frame の差は Strata 稼働/停止 + window 差による可能性大（**未検証・confounder として記録**）。戦闘 60fps の可否は戦闘 window の計測（本次）が権威。
 - **最適化の論点**: 戦闘 60fps には戦闘 window を ~3.6x 削る必要があり、ゲーム側（EE/GS/DMA のいずれが主因は別 profiling）最適化が前提。GGPO 側（save ~4ms・advFrame 3.4ms）は secondary。最適化実施は別途ユーザー指示。
 - **observer スレッド（PS2X_FRAME_TIMING）**: **維持**（ユーザー決定 2026-12-11・revert 不要）。default OFF・OFF 時 zero impact・join 済み・将来の single-mode 計測に有用・gitignore 対象の scratch ツリー内。
+
+### 戦闘速度低下の真の原因追求（継続指示 2026-12-11・進行中）
+
+- **指示**: 戦闘速度低下の真の原因を追求（一段ごとに止めず自律続行）。前提訂正: GGPO 前で frame-limit 解除により ~300fps（~3.3ms/frame）実績；「ゲーム側実負荷確定」帰属は撤回（single-mode 節の撤回注記参照）。規律: 同一戦闘窓・同一シナリオ・同一ビルド種別・同一 Strata 状態で比較／残差を帰属呼称しない／複数回 run とばらつき記録／複合要因は寄与順に数値化。
+- **確定事実 1（GS バックエンド）**: GGPO 期 .104 側計測はすべて **CPU GS フォールバック下**（Step 3 loopback・phase 内訳・旧 Step 4 seat1・single-mode 戦闘窓・item1 — logs に pcsx2gs 行皆無・run scripts に GS env 無し）。歴史的 ~300fps band（r079/r084/r085b/.114 probe）は GPU GS。
+- **確定事実 2（同一戦闘窓・release・Strata 稼働）**: CPU GS boot/menu 66.84/56.09・戦闘 60.85/49.14 ms/vblank（2 run・ばらつき ~17-19%）。GPU GS boot/menu **3.85/3.72（一致）**・戦闘 23.07/7.94（**ステージ差**: 石像 stage / 都市 stage・frame.png 確認・同一シナリオでもステージが run ごとに異なる＝交絡）。
+- **確定事実 3（歴史的シーン）**: 歴史的 300fps の r085b シーン = デモシーン（frame.png = キャラ intro / デモ画）。**ユーザー訂正: デモシーンは実質戦闘シーン** → 歴史的 3.3ms は戦闘等価負荷下の実測。current GPU GS 戦闘窓 7.9-23ms はその 2.4-7x → **戦闘等価窓での退行候補**（era 比較で確定）。
+- **確定事実 4（旧 exe 試行）**: 旧 exe（`PS2Recomp_main_dev_noltcg_ninja`・56,807,936 B @ 12-06 22:05・GGPO 前）同パス試行 `old_gs_a`（GPU GS・無入力・target 20000・15:09-15:15）: **guest stall**（log 15:15:03 で凍結・runner 低 CPU・meta/dump 無し・ era  stall lottery と整合）。stuck job ごと停止済み。era2 で再試行。
+- **ユーザー決定（2026-12-11）**: CPU GS 禁止／GS バックエンドデフォルト GPU／CPU は `PS2X_GS_BACKEND=cpu` 明示のみ（レガシー `PS2X_GS_AUTHORITATIVE=0` も明示 CPU）／GPU 初期化失敗時エラー終了・サイレントフォールバックなし。→ 実装済み（`ps2_runtime.cpp` `initPcsx2GsBackend`・`GsBackendInit::Cpu/Gpu/Fatal`・呼び出し側 quick_exit(2)）＋記録: `docs/ai/decisions/2026-12-11-gs-backend-gpu-default-no-cpu-fallback.md` ＋ AGENTS.md 禁止事項。検証: `gsdefault_build`（dev ninja 増分）→ `gs_verify_{vdef,vfatal,vcpu}`。
+- **era 比較（進行中）**: era2 job = 旧 exe 再試行（old_gs_b）＋ 現行 dev ninja ×2（curdev_gs_a/b）・GPU GS・無入力・target 20000（歴史的デモ窗パス）。旧 exe が ~300/s 級を再現し curdev が遅い → bisect 候補列出；curdev ≈ 歴史的 → 戦闘等価窓に era 退行なし（戦闘窓差 = ステージ／コンテンツ負荷）。
+- **寄与（現時点の数値）**: (1) CPU GS フォールバック: boot/menu ~17x・戦闘 ~2.6-7.7x（設定レベル・禁止＋実装済みで恒久対策）。(2) ステージ／コンテンツ負荷: 戦闘窓 ~3x（石像 vs 都市・GPU GS）。(3) era 退行: era2 待ち。
+- **next**: gsdefault_build 完了 → gs_verify_era2 投入 → 結果で bisect 要否判定 → 最終記録（現在値・主因・修正後値/提案）commit/push。
 
 ## 完了時 Memory Bank 操作
 
