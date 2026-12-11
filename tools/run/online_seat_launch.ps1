@@ -1,0 +1,64 @@
+<#
+.SYNOPSIS
+    One online-battle seat: build the GGPO online environment and launch the
+    runner via launch_runner.ps1. GPU GS only (CPU GS forbidden, user decision
+    2026-12-11). Used by online_battle_start.ps1; runnable standalone.
+.PARAMETER Seat
+    1 or 2. Seat 1 binds port $PortBase, peer $PortBase+1; seat 2 the reverse.
+.PARAMETER PortBase
+    First port of the loopback pair (default 25500).
+.PARAMETER TargetFrames
+    GGPO online target frames (default 8000). Battle entry is ~frame 6501 with
+    the standard nav; the loop steps until this target.
+.PARAMETER TimeoutMs
+    launch_runner bounded wait in ms (default 600000). Must exceed expected run
+    time; on timeout launch_runner KILLS the runner.
+.PARAMETER LogPrefix
+    Log prefix (default online_seat$Seat). Produces <prefix>_out.log/_err.log.
+.LINK
+    docs/ai/reference/online-match-runbook.md
+#>
+[CmdletBinding()]
+param(
+    [ValidateSet(1, 2)]
+    [int]$Seat = 1,
+    [int]$PortBase = 25500,
+    [int]$TargetFrames = 8000,
+    [int]$TimeoutMs = 600000,
+    [string]$LogPrefix = "",
+    [string]$ExePath = "scratch/build/PS2Recomp_unified_dev_noltcg_ninja/ps2xRuntime/ps2EntryRunner.exe",
+    [string]$IsoPath = "scratch/extracted/SLPM_666.60",
+    [string]$GSDll = "scratch/build/pcsx2gs/Release/pcsx2gs.dll",
+    [string]$GsResources = "scratch/vendor_unified/PS2Recomp/ps2xRuntime/third_party/pcsx2gs_ref/pcsx2-gs/resources"
+)
+$ErrorActionPreference = "Stop"
+$root = "S:\Documents\Kilo_Commons\HokutoConvert"
+if (-not $LogPrefix) { $LogPrefix = "online_seat$Seat" }
+
+# Ports: seat1 = (PortBase, peer PortBase+1); seat2 = reverse.
+$port = if ($Seat -eq 1) { $PortBase } else { $PortBase + 1 }
+$peerPort = if ($Seat -eq 1) { $PortBase + 1 } else { $PortBase }
+
+$envMap = [ordered]@{
+    PS2X_GGPO_MODE                 = "online"
+    PS2X_SCHED_DETERMINISTIC       = "1"
+    PS2X_ONLINE_NAV                = "1500:75|2500:75|3500:75|4500:75|5500:75"
+    PS2X_GGPO_ONLINE_TARGET_FRAMES = "$TargetFrames"
+    PS2X_GGPO_SEAT                 = "$Seat"
+    PS2X_GGPO_PORT                 = "$port"
+    PS2X_GGPO_PEER                 = "127.0.0.1:$peerPort"
+    PS2X_GGPO_CONNECT_TIMEOUT_MS   = "60000"
+    # GPU GS only (user decision 2026-12-11: CPU GS forbidden).
+    PS2X_GS_BACKEND                = "pcsx2"
+    PS2X_GS_AUTHORITATIVE          = "1"
+    PS2X_PCSX2GS_DLL               = $GSDll
+    PS2X_PCSX2GS_RESOURCES         = $GsResources
+    PS2X_PCSX2GS_CACHE             = "scratch/runs/online_seat$Seat/gs_cache"
+    PS2X_PCSX2GS_VSYNC             = "0"
+}
+$envJson = $envMap | ConvertTo-Json -Compress
+
+& "$root\tools\run\launch_runner.ps1" -ExePath $ExePath -Arguments $IsoPath `
+    -EnvironmentJson $envJson -LogPrefix $LogPrefix -TimeoutMs $TimeoutMs `
+    -WorkingDirectory $root
+exit $LASTEXITCODE

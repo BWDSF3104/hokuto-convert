@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 完了報告待ち
+**Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: 3項目プラン完了（項目1 棚卸し 8679127・項目2 GPU GS PASS 3d38ccc・項目3 clean pass 新wallなし）。次の指示待ち
+**Next Action**: 新4項目プラン: 項目2 完了（一手順 orchestrator＋runbook・smoke3 PASS）。項目1 長時間 run 実行中（150000 frames・~17:55 JST 完了見込み）→ 分析・記録。項目3 NAT超え 設計記録済み（nat-traversal-design.md）→ クライアント実装へ（build は項目1 完了後・exe ロック回避）。項目4 パッケージング（原作データ含む・repo 非同梱）
 
 ## 意図 / 背景
 
@@ -1117,6 +1117,16 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
   - GS 正常: `[pcsx2gs-summary]` dropped=0・vsyncs ~399k・gif_calls 218k+（GPU GS 稼働確認）。
 - **含意**: 上記 return stub 未登録アドレスは graceful-return で吸収され fatal wall にならない。stub の登録（return stub batch 承認の形状条件検証）は R004 candidate loop 側の別作業であり本項目（方向確認）のスコープ外。
 - **後続の選択肢**: さらに先の wall 探索が必要なら target 延長 run の継続のみ（コスト ~22分/200k vblank・clean pass なので期待値は低）。sema4/9/10 デッドロック機構は**保留決定済み（2026-12-11・再発時に証拠を元に再判断）**。
+
+### 新4項目プラン 項目2: 対戦開始導線整備（2026-12-11・**完了**）
+
+- **成果物**:
+  - `tools/run/online_seat_launch.ps1`（単一 seat 正典: GGPO online 環境変数を組み立て launch_runner を呼ぶ。GPU GS のみ・CPU 選択肢なし）。
+  - `tools/run/online_battle_start.ps1`（**一手順 orchestrator**: precheck（exe/ISO/GS DLL/resources・ポート空き）→ 両 seat 並列起動 → bounded wait → ログから証拠集計（gpu/session/loopend/rc4/caughtup/1004/max_ahead）→ seat 別＋全体 PASS/FAIL exit code）。
+  - `docs/ai/reference/online-match-runbook.md`（再現手順: 前提・正典コマンド・引数表・環境変数表・証拠チェックポイント・PASS 基準・障害時第一応答）。
+- **検証（smoke3・2026-12-11 17:4x JST）**: `online_battle_start.ps1 -TargetFrames 8000 -PortBase 25600`（長時間 run と並行・ポート非競合）→ **RESULT=PASS・exit 0・1分19秒**: 両 seat exit=0・gpu=1・session=1・loopend=1・rc4=24/9（peer caught up 6/7 で回復）・disc1004=0・max_ahead=9/4。
+- **修正履歴（smoke2 で検出）**: orchestrator v1 は (a) `Wait-Process` が wrapper 終了を正しく捕捉できず誤って「wait timed out」表示、(b) `$entry.Seat` の補間バグ（文字列内プロパティアクセスは `$($entry.Seat)` 必須）、(c) wait 失敗を全体 RESULT に伝播させ seat PASS でも FAIL になる、の 3 点。`Process.WaitForExit(ms)`（bool 返り値）＋ `$allPass` は seat 証拠のみで判定する v2 に修正し smoke3 で PASS 確認。
+- **注意**: TargetFrames < 6501（battle entry）では session established が出ず FAIL になる（最小実効値 ~7000・runbook に記載）。
 
 ## 完了時 Memory Bank 操作
 
