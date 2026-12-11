@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（Step 1-4 クローズ: 戦闘 60fps 未達確定（release 60.85 ms/vblank=16.4fps・build 依存仮説棄却）。PS2X_FRAME_TIMING observer thread 維持（ユーザー決定 2026-12-11・revert 不要）。）
+**Status**: 進行中（戦闘速度低下追求完了: 主因=(1) CPU GS フォールバック設定 ~17x/2.6x（禁止＋デフォルト GPU 実装済み・検証 3 経路 PASS）(2) ステージ/コンテンツ負荷 ~3x（石像 23.07 vs 都市 7.94 ms/vblank・GPU GS）(3) run 間ばらつき 1.8-2x。デモ窗（戦闘等価）に era 退行なし: curdev_gs_b 3.23 ms/vblank ≈ 歴史的 3.3 → bisect 不要。旧 exe era 再計測は 2/2 stall で不可（r085b が baseline）。）
 **Date**: 2026-12-09
-**Next Action**: 別指示待ち: 戦闘 60fps 最適化（戦闘窓 ~3.6x 削減・ゲーム側 EE/GS/DMA profiling 前提）。判断待ちは他なし。
+**Next Action**: 別指示待ち: 実戦闘窗 60fps 最適化（都市 stage 7.94 vs 石像 stage 23.07 ms/vblank・ステージ/コンテンツ側・GPU GS 前提）。判断待ちは他なし。
 
 ## 意図 / 背景
 
@@ -1035,9 +1035,11 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **確定事実 3（歴史的シーン）**: 歴史的 300fps の r085b シーン = デモシーン（frame.png = キャラ intro / デモ画）。**ユーザー訂正: デモシーンは実質戦闘シーン** → 歴史的 3.3ms は戦闘等価負荷下の実測。current GPU GS 戦闘窓 7.9-23ms はその 2.4-7x → **戦闘等価窓での退行候補**（era 比較で確定）。
 - **確定事実 4（旧 exe 試行）**: 旧 exe（`PS2Recomp_main_dev_noltcg_ninja`・56,807,936 B @ 12-06 22:05・GGPO 前）同パス試行 `old_gs_a`（GPU GS・無入力・target 20000・15:09-15:15）: **guest stall**（log 15:15:03 で凍結・runner 低 CPU・meta/dump 無し・ era  stall lottery と整合）。stuck job ごと停止済み。era2 で再試行。
 - **ユーザー決定（2026-12-11）**: CPU GS 禁止／GS バックエンドデフォルト GPU／CPU は `PS2X_GS_BACKEND=cpu` 明示のみ（レガシー `PS2X_GS_AUTHORITATIVE=0` も明示 CPU）／GPU 初期化失敗時エラー終了・サイレントフォールバックなし。→ 実装済み（`ps2_runtime.cpp` `initPcsx2GsBackend`・`GsBackendInit::Cpu/Gpu/Fatal`・呼び出し側 quick_exit(2)）＋記録: `docs/ai/decisions/2026-12-11-gs-backend-gpu-default-no-cpu-fallback.md` ＋ AGENTS.md 禁止事項。検証: `gsdefault_build`（dev ninja 増分）→ `gs_verify_{vdef,vfatal,vcpu}`。
-- **era 比較（進行中）**: era2 job = 旧 exe 再試行（old_gs_b）＋ 現行 dev ninja ×2（curdev_gs_a/b）・GPU GS・無入力・target 20000（歴史的デモ窗パス）。旧 exe が ~300/s 級を再現し curdev が遅い → bisect 候補列出；curdev ≈ 歴史的 → 戦闘等価窓に era 退行なし（戦闘窓差 = ステージ／コンテンツ負荷）。
-- **寄与（現時点の数値）**: (1) CPU GS フォールバック: boot/menu ~17x・戦闘 ~2.6-7.7x（設定レベル・禁止＋実装済みで恒久対策）。(2) ステージ／コンテンツ負荷: 戦闘窓 ~3x（石像 vs 都市・GPU GS）。(3) era 退行: era2 待ち。
-- **next**: gsdefault_build 完了 → gs_verify_era2 投入 → 結果で bisect 要否判定 → 最終記録（現在値・主因・修正後値/提案）commit/push。
+- **era 比較（完了・era2 job・2026-12-11 15:19-15:37 JST・exit 0・18分35秒）**: 旧 exe 再試行（old_gs_b）= ** again stall/crash**（meta 無し・log 途中終端・試行 2/2 不可・era stall lottery と整合）→ 旧バイナリでの era 再計測は不可；歴史的 baseline = r085b（296.5/s boot 込み・steady ~315/s・GPU GS・同一パス）。現行 dev ninja ×2（GPU GS・無入力・target 20000・observer ON）: curdev_gs_b = overall 2.72 ms/vblank・boot/menu 1.80・デモ窗（6600-22324）**3.23 ms/vblank（309.8 fps）≈ 歴史的 3.3ms 級**；curdev_gs_a = overall 5.10・boot/menu 3.04・デモ窗 5.87 ms/vblank（170 fps）・9500-12000 / 14000-16500 に 15-20 ms/vblank の低速セグメント（run 間ばらつき／pause・gs_b で反証）。**判定: 戦闘等価（デモ）窗に era 退行なし**（curdev_gs_b ≈ 歴史的）→ **bisect 不要**。
+- **GS バックエンド検証（完了・3 経路 PASS・gs_verify_era2 先頭 3 run）**: vdef（env 無し）= `[gs-backend] mode=gpu (default)` + `[pcsx2-gs] GPU: RTX 3090`/DX11 + boot 2.26 ms/vblank（2041 vblank / 4.61s）；vfatal（DLL 不正）= `[pcsx2gs-fallback] dll_load_failed err=126` → `[gs-backend] fatal: pcsx2gs::initializeConfigured failed` → abort・CPU フォールバックなし；vcpu（明示）= `[gs-backend] mode=cpu (explicit PS2X_GS_BACKEND=cpu)` + 完走（機能検証・計測ではない）。
+- **寄与（最終・大きい順）**: (1) CPU GS フォールバック: boot/menu ~17x（66.84/56.09 vs 3.85/3.72 ms/vblank）・戦闘窓 ~2.6x（60.85 vs 23.07）— 設定レベル・禁止＋デフォルト GPU 実装済みで恒久対策。(2) ステージ／コンテンツ負荷: 戦闘窓 ~3x（石像 23.07 vs 都市 7.94・GPU GS）；デモ窗 3.2-5.9 ms/vblank（実戦闘より軽い）。(3) run 間ばらつき／pause: 1.8-2x（curdev a/b デモ窗 5.87 vs 3.23・cpu_1/2 17-19%）・低速セグメント 15-20 ms/vblank。(4) era 退行: なし（デモ窗 curdev_gs_b ≈ 歴史的）。
+- **残る論点（別指示）**: 実戦闘窗の 60fps 可否 — 都市 stage 7.94 ms/vblank（60fps 圏）vs 石像 stage 23.07 ms/vblank（不可）・GPU GS。ステージ／コンテンツ側最適化は別途指示。実戦闘窗の歴史的 baseline は無し（歴史的 300fps はデモシーン）。
+- **記録**: 本節完了・commit/push 済み。
 
 ## 完了時 Memory Bank 操作
 

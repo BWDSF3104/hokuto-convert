@@ -35,6 +35,6 @@
 
 ## 検証
 
-- [ ] dev ninja 増分ビルド後: env 無し run → `[gs-backend] mode=gpu (default)` + pcsx2gs-open-diag 行 + GPU 速度。
-- [ ] `PS2X_GS_BACKEND=cpu` 短時間 smoke → `[gs-backend] mode=cpu (explicit ...)` + CPU 経路動作（機能検証・計測ではない）。
-- [ ] DLL path 不正 run → fatal メッセージ + exit 2（CPU フォールバックしない）。
+- [x] dev ninja 増分ビルド（`gsdefault_build`・exit 0・33秒・exe 60,158,464 B @ 15:18:35）後: env 無し run（vdef）→ `[gs-backend] mode=gpu (default)` + `[pcsx2-gs] GPU: RTX 3090`/DX11 + boot 2.26 ms/vblank（2041 vblank / 4.61s）（2026-12-11 15:19 JST）。
+- [x] `PS2X_GS_BACKEND=cpu` 短時間 smoke（vcpu・target 500）→ `[gs-backend] mode=cpu (explicit PS2X_GS_BACKEND=cpu)` + 完走（機能検証・計測ではない）。
+- [x] DLL path 不正 run（vfatal）→ `[pcsx2gs-fallback] dll_load_failed err=126` + `[gs-backend] fatal: pcsx2gs::initializeConfigured failed` → abort・CPU フォールバックなし。
