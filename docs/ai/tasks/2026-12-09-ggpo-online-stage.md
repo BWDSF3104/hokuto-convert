@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（run3 回収: boot stuck vsyncs~1024 で 60分 timeout kill・watchdog 未トリガ（min-vblank 2000 > stuck 点）・missing-target 0 = wall 未到達・sema block/wake churn signature（run2 と同一）。run4 起動済み: min-vblank 500 で boot-stuck 採取・2026-12-12 06:1x JST）
+**Status**: 進行中（run4 dump 分類完了: boot stuck = blocked wait（sema9/10 signaler 停止 vblank~68-223・thread3/4 永久 parked・thread1/2 churn・spin でない）。single_boot_check: 同 build3 exe は単一モード健康（~95/s・exit 0）→ online 構成固有 or lottery。run6 再現性テスト起動済み 06:5x JST）
 **Date**: 2026-12-09
-**Next Action**: run4 完了通知待ち（stuck 再現なら ~21分 トリガ・健康なら 68.6k episode or 75000 cap・保険 wakeup 22:25 UTC）。完了後: watchdog.txt を analyze_watchdog_dump.py で分類（spin vs blocked wait vs sema livelock・parkedAtCycle 弁別）→ step 2（最小修正 or 提案記録）。sema4/9/10 機構の証拠が確定したら保留決定を再検討
+**Next Action**: run6 完了通知待ち（stuck 再現なら ~20分 トリガ・健康なら 68.6k episode self-capture or 75000 cap・保険 wakeup 22:25 UTC 維持）。stuck 4/4 なら: sema9/10 機構解析（ra 0x297d98/0x2984b4/0x29db1c/0x29d7e8 symbolication・Ghidra）を提案として記録しユーザー判断（保留決定の再判断証拠は取得済み）。健康なら lottery として wall 採取 run を反復
 
 ## 意図 / 背景
 
@@ -1241,6 +1241,29 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **run 前 exe**: 60,182,016 B @ 2026-12-11 22:06:42（build3・run3 と同一・無変更）。起動確認: prechecks OK・両 seat 起動（seat1 pid 15684・seat2 pid 6732）・両 seat `[gs-backend] mode=gpu (explicit)` 証跡。残留 runner なし・port 空き確認済み。
 - **期待**: stuck run は ~21分で vblank ~510-520 トリガ → watchdog.txt snapshot（spin vs blocked wait vs sema livelock の弁別）→ 早期終了（LOCAL phase の step false → break → exit 0）。健康 run は 68.6k episode onset でトリガ（armed 済み）or 75000 cap 完走。
 - **判定計画**: watchdog.txt → `docs/ai/tmp/analyze_watchdog_dump.py`（enum デコード＋parkedAtCycle で boot-transient parked と stuck onset parked を弁別）で分類 → **step 2（wall/stuck 修正）へ**: 安全範囲の最小修正 or アーキテクチャ変更は提案記録。sema4/9/10 機構が証拠として確定したら「再発時に証拠を持って再判断」の保留決定を再検討。
+
+### run4 dump 分類: **blocked wait**（spin ではない）＋ single_boot_check: 同 exe 単一モードは健康 → run6 再現性テスト起動（2026-12-12 06:30〜06:5x JST）
+
+**run4 回収（exit 1・18分39秒・orchestrator FAIL 判定は capture run として想定内）**: 両 seat exit=0・gpu=1・session=0・**loopend_frames=509**（watchdog が vblank 509 でトリガ → LOCAL step false → break → 早期終了）。dump: `scratch/collapse_capture_dump4/watchdog.txt`（1798 B）＋ `all_thread_stacks.txt`（2853 B・host thread 40・wait 状態）。**boot stuck の再現を確認**（run2/3 と同一・~0.4/s crawl）。
+
+**分類（watchdog.txt・analyze_watchdog_dump.py）— 質問「spin か blocked wait か」への回答: blocked wait**:
+- **trigger**: rate=0.378 frame/s・streak_s=22.14・vblank=509・eeCycle=2,501,887,191・running_thread=0。
+- **全 guest thread 4/4 Waiting（status=2・wait=Semaphore）**: thread1 sema5（waitCount=1009・parkedAtCycle 2,497.6M≈vblank 508・ra=0x297d98）／thread2 sema4（waitCount=374・同上≈508・ra=0x2984b4）／thread3 sema9（waitCount=3・**parkedAtCycle 1,097M≈vblank 223**・ra=0x29db1c）／thread4 sema10（waitCount=4・**parkedAtCycle 339M≈vblank 68**・ra=0x29d7e8）。pc は全 thread 0x1027a8（wait stub）。
+- **sema 状態**: sema9 count=0・signalCount=153・**lastSignalVblank=223（以降 signal ゼロ）**／sema10 count=0・signalCount=2・**lastSignalVblank=68（以降ゼロ）** → **sema9/10 の signaler が boot 早期（vblank ~68-223）に停止し、thread3/4 が永久 parked** = blocked wait の核心。sema4/5 は churn 現役（signalCount 373/372・lastSignalVblank=508=トリガ直前）— thread1/2 は signal ping-pong（sema3 752・sema6 373 も含め活発に signal 送出）するが vblank を進めない = **static deadlock ではなく sema livelock 風 churn**（sema deadlock diag の persist 条件「selectReady null 2400 連続 idle」は thread dispatch 継続で不発火 → capture なし・既知のつじつま）。
+- **spin でない証拠**: running_thread=0・全 thread Waiting・host CPU は scheduler churn 消費（guest は block）。
+
+**single_boot_check（exe/機械健康の弁別・job `single_boot_check`・exit 0・~2分）**: **同一 build3 exe（60,182,016 B）を単一モード（run() 経路・1 プロセス・deterministic＋scenario＋target 9000・GPU GS 明示）で実行 → 健康 boot**: frame-timing observer で **vblank=9066 @ 95.4s（~95 vblank/s）**・exit 0・`[gs-backend] mode=gpu (explicit)` 証跡。**build3 exe は単一モードでは完全健康** → boot stuck は exe/機械の汎問題ではなく **online 構成（2プロセス step 駆動）固有 or lottery**。
+
+**弁別マトリクス（current）**:
+| exe | 構成 | 結果 |
+|---|---|---|
+| pre-watchdog（gsinit/badge 期） | online 2proc | 健康 2/2（online_long・clean150k・45-56/s・68.6k episode は別現象として発生） |
+| build3（watchdog 期） | online 2proc | stuck 3/3（run2/3/4・~0.4/s・sema9/10 signaler 停止） |
+| build3 | single mode | 健康 1/1（~95/s・exit 0） |
+
+- watchdog code 検査は無害（currentVSyncTick は pure getter・monitor は env/time read のみ・guest state 非接触）— **機構は未解明のまま相関のみ**。build3 の incremental build 成果物異常（stale object 等）も残る疑いだが低可能性。
+- **run6 起動（再現性テスト #4・job `collapse_capture_run6`・pid 18032・start 06:5x JST）**: run4 と同一構成（watchdog gate 500／RATE=5／SECONDS=20／SemaDiag／STALL_DUMP／cap 75000／GPU GS）のみ port 26100・dump dir `scratch/collapse_capture_dump6`・LogPrefixBase collapse_cap6。両 seat GPU GS 証跡確認済み。**判定**: stuck 再現（4/4 systematic）→ dump 取得＋機構解析（sema9/10 signaler 停止の guest 側原因・ra 0x297d98/0x2984b4/0x29db1c/0x29d7e8 の symbolication）へ＝アーキテクチャ級は提案記録。健康 → lottery 確定＋watchdog が ~68.6k episode onset を self-capture（計画 step 1 の本来目標）。
+- **step 2 状況（記録）**: boot stuck の**最小修正は現時点で特定不能**（sema9/10 を作成/signal する guest 操作の未特定・ra symbolication＋Ghidra 解析要＝アーキテクチャ級）。**提案**: sema4/9/10 機構の dedicated 調査（保留決定「再発時に証拠を持って再判断」の証拠は本次で取得済み: blocked wait・signaler 停止点 vblank ~68-223・churn 構造）。68.6k wall 採取は boot stuck 解消（or lottery run の健康 boot 待ち）まで block。
 
 ## 完了時 Memory Bank 操作
 
