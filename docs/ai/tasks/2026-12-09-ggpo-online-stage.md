@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（clean rebuild 完了 exit 0・12分6秒・full clean 427/427・新 exe 60,182,016 B @ 07:10:31。run7 起動済み 07:1x JST: clean-rebuild 後 health/stuck 判定・run6 同一設定・両 seat GPU GS 証跡確認）
+**Status**: 進行中（run7: clean rebuild でも stuck 再現 5/5 → build artifact/ODR 棄却・source 原因確定。全ファイルスキャンで差分は watchdog のみ確認。paradox（read-only code↔deterministic stuck）記録。排除論に基づく最小修正として watchdog code 除去（step() block＋メンバ・参照残ゼロ確認）→ 増分ビルド起動 watchdog_removal_build 07:4x JST）
 **Date**: 2026-12-09
-**Next Action**: run7 完了通知待ち（stuck なら ~20分 トリガ loopend~509・健康なら 6501 越え/68.6k episode/75000 cap・保険 wakeup 23:20 UTC）。loopend~509 なら clean-rebuild も stuck 再現＝source/tree 原因確定→機構解析（sema9/10・sub_0029D7D0/0029DAF0・Ghidra）提案記録＋ユーザー判断。健康なら build artifact 確定＝wall 採取再開（plan step 1）
+**Next Action**: watchdog_removal_build 完了通知待ち（増分・数分）。完了後 run8（online capture・除去済み exe・run7 同一設定）を起動し健康/stuck 判定: 健康（6501越え/battle entry/68.6k episode）なら watchdog 原因確定＝boot stuck 解消・plan step 1（wall 採取）再開。stuck なら機構解析（sema9/10 Ghidra）へ提案記録
 
 ## 意図 / 背景
 
@@ -1288,6 +1288,25 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 **rebuild 完了（job `unified_clean_rebuild`・exit 0・12分6秒・full clean 427/427 targets）**: 新 exe **60,182,016 B @ 2026-12-12 07:10:31**（build3 と size 同一・source 同一のため期待値・mtime のみ Fresh）。全 generated part＋lib＋link 再コンパイル確認（ログ末尾 [409-426] generated parts・[426] link）。
 
 **run7 起動（clean-rebuild 後 health/stuck 判定・job `collapse_capture_run7`・pid 6120・start 2026-12-12 07:1x JST）**: run6 と同一設定（watchdog gate 500／RATE=5／SECONDS=20／SemaDiag／STALL_DUMP／cap 75000／GPU GS）のみ port 26200・dump dir `scratch/collapse_capture_dump7`・LogPrefixBase collapse_cap7・script `docs/ai/tmp/collapse_capture_run7.ps1`。起動確認: prechecks OK・両 seat 起動（seat1 pid 10172・seat2 pid 5192）・両 seat `[gs-backend] mode=gpu (explicit)` 証跡。**判定**: 健康（battle entry 6501 越え or 68.6k episode self-capture）→ build artifact/ODR 確定＝boot stuck 解消・wall 採取再開（plan step 1 へ）。stuck 再現（loopend ~509）→ binary ではなく source/tree の原因確定 → **機構解析（sema9/10 protocol・sub_0029D7D0/0029DAF0・Ghidra）へ**＝保留 sema4/9/10 決定の再判断（提案記録）。保険 wakeup 23:20 UTC。
+
+### run7: clean rebuild でも stuck 再現 → build artifact/ODR 棄却 → watchdog 除去（排除論 revert）＋再ビルド起動（2026-12-12 07:29〜07:4x JST）
+
+**run7 結果（job `collapse_capture_run7`・exit 1・18分39秒）**: 両 seat exit=0・gpu=1・session=0・**loopend_frames=509**（run4/6 と完全一致）。**clean rebuild（full clean 427/427・新 exe）でも boot stuck 再現 5/5**（run2/3/4/6/7）。→ **build artifact / ODR（stale object）仮説は棄却**。原因は **source/tree** に確定。
+
+**全ファイルスキャン（badge期 19:32 〜 build3 22:06・build ディレクトリ除く）**: 変更は **net_conn_badge.cpp（19:32:31・badge期編集・clean150k exe に包含）＋ ps2_runtime.h（21:53:27）＋ ps2_runtime.cpp（21:54:04）のみ**。→ 健康な badge期 exe と build3 exe の差分は **watchdog code（ps2_runtime.h/.cpp）に単一走**。
+
+**paradox（機構未解明・正直に記録）**: watchdog code は guest state に対し read-only（lazy-init=env read・monitor=currentVSyncTick getter＋chrono＋算術・requestStop/snapshot/captureAllThreadStacks はトリガ（509・crawl 後）のみ）かつ **monitor は vblank 500 で arm するが crawl は vblank 0 から開始**（run3: min-vblank 2000・never armed でも stuck → monitor 非armed でも stuck）→ watchdog code が boot からの crawl を機構的に説明できない。しかるに排除論上 watchdog が唯一の差分。clean rebuild（layout 整合）でも解消せず → **機構は不明のまま「watchdog code 存在が決定論的 stuck と相関」**。
+
+**対応（排除論に基づく最小修正・recommended として進行）: watchdog code 除去**:
+- **根拠**: watchdog は診断コード（2026-12-11 追加・gated・default OFF）であり、online mode を決定論的 boot-stuck（5/5）にブロックしている。stuck は採取済み（run4/6/7 dump）で診断価値は保持済み。除去は **既知の健康状態（badge期 ps2_runtime）への revert** = 安全範囲の修正。機構未解明だが排除論（唯一差分）で裏付け。
+- **編集（scratch/vendor_unified のみ・gitignore・guest コード非変更）**:
+  - `ps2_runtime.cpp` step(): watchdog block（lazy-init + monitor・旧 5882-5974・93 行）を除去し step() skeleton（setInjectedMask → `const uint64_t before = vsyncTick()` → run()）に復元。除去理由のコメント挿入。
+  - `ps2_runtime.h`: watchdog メンバ 11 件（m_collapseInit/Gate/Tripped/Armed/Rate/WindowS/MinVblank/StreakS/PrevVblank/WindowStart/DumpDir・旧 904-914）を除去。`<chrono>` include は残置（他利用可能性・無害）。
+  - **参照残存確認**: `m_collapse` への参照は tree 全体でゼロ（除去 cleanliness 確認済み）。
+- **再ビルド**: job `watchdog_removal_build`（background_build・pid 12696・start 07:4x JST・増分ビルド `ninja_main_dev_noltcg.ps1 -Mode build`・log `scratch/watchdog_removal_build.log`）。stale object は clean rebuild で排除済みのため増分でよい（ps2_runtime.cpp/.h 変更 → 依存 TU 再コンパイル）。
+- **検証計画（build 完了後）**: **run8** = online capture（run7 と同一設定・watchdog 除去済み exe）→ **健康 boot（6501 越え / battle entry / 68.6k episode）なら watchdog 原因確定＝boot stuck 解消・plan step 1（wall 採取）再開**。stuck 再現なら watchdog では原因 not 確定 → 機構解析（sema9/10・Ghidra）へ。
+- **wall 採取への影響（記録）**: watchdog 除去により collapse snapshot 採取機能は失われる。68.6k wall（episode onset・missing-target graceful-return flood＋guest 実時間跳ね上がり）の spin/blocked wait 判定は、(a) log＋CPU 使用率（spin=高 CPU＋missing-target flood 継続／blocked=低 CPU＋parked thread）、(b) 除去後に設計する non-breaking 採取、で対応可能。**boot stuck 解消が先**（68.6k に到達できなければ採取不能）。
+- **sema4/9/10 保留決定との関係（記録）**: boot stuck の sema9/10 blocked-wait は症状。機構（root cause）は排除論上 watchdog code だが.read-only のため機構不明。保留決定「再発時に証拠を持って再判断」の証拠（dumps・symbolication）は取得済み。watchdog 除去で stuck が解消すれば、sema9/10 blocked-wait は watchdog 依存の症状であり恒久機構ではない可能性が高い（確認は run8）。恒久 sema 機構の根本修正は依然保留のまま。
 
 ## 完了時 Memory Bank 操作
 
