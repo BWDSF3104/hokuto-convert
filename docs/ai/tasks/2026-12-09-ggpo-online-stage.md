@@ -1088,10 +1088,10 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **次に取るべき方向の選択肢**:
   - **(a) target 延長で次の wall を探索（推奨）**: 正典 env（`unified_line_run.ps1 -Line main -TargetVblank 400000`・stall net 既定）で evidence 採取 → 次停止点を特定 → 「踏んだら登録」のサイクル規則どおり単点登録。理由: 登録には runtime で停止点に実際に到達した証拠が必要（1 件ずつ規則）; 現行 run は 200000 で完走するため次 wall は不可視で、延長 run が唯一の発見経路; run のみ・コード変更なし＝安全範囲。コスト: ~400000 vblank × ~3.3ms ≈ 22 分（GPU GS）。
   - **(b) 0x224ed0 の先回り登録（非推奨）**: 同一関数 range 0x224BA0-0x225490 の runtime 確認済み未登録候補だが、停止点として踏んでいない → サイクル規則違反。 (a) の evidence を待つ。
-  - **(c) sema4/9/10 デッドロック機構自体（本体1/3・未承認・latent）**: アーキテクチャ級 → **提案のみ記録**（他 missing-target で再発する限り根本解消にはなるが範囲大・未承認）。
+  - **(c) sema4/9/10 デッドロック機構自体（本体1/3・latent）**: アーキテクチャ級 → **保留決定済み（2026-12-11 ユーザー判断・再発時に再判断）**: 症状（12445 ストール）は修正・通過済み。機構側の根本修正は実施せず、再発した時点でその証拠を元に改めて判断する。
   - **(d) ここで停止**:  premature — 指示は方向確認＋安全範囲の進行。
 - **安全範囲の進行**: (a) の延長 run は online_gpu seat（2 プロセス peer 同期）完了後に投入（CPU contention で peer sync timing を汚さないため）。
-- **判断待ち**: (c) デッドロック機構の承認（提案として記録・実施しない）。他は推奨どおり進行可能。
+- **判断済み（2026-12-11 ユーザー）**: (c) sema4/9/10 デッドロック機構の根本修正は**保留**（症状 12445 ストールは修正・通過済み。再発時に証拠を元に再判断）。判断待ちのままにはしない。
 
 ### 項目2: online 2-process GPU GS 検証（2026-12-11・PASS）＋online mode の GS 初期化 gap 発見・修正
 
@@ -1116,7 +1116,7 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
   - `[stall-diag] captured all-thread contexts threads=41` ×1 = r013:dump-phase の正常 terminal dump（reason=target-vblank・stall event ではない）。
   - GS 正常: `[pcsx2gs-summary]` dropped=0・vsyncs ~399k・gif_calls 218k+（GPU GS 稼働確認）。
 - **含意**: 上記 return stub 未登録アドレスは graceful-return で吸収され fatal wall にならない。stub の登録（return stub batch 承認の形状条件検証）は R004 candidate loop 側の別作業であり本項目（方向確認）のスコープ外。
-- **後続の選択肢**（判断待ち・実施しない）: さらに先の wall 探索が必要なら target 延長 run の継続のみ（コスト ~22分/200k vblank・clean pass なので期待値は低）。sema4/9/10 デッドロック機構の承認は引き続き提案のみ。
+- **後続の選択肢**: さらに先の wall 探索が必要なら target 延長 run の継続のみ（コスト ~22分/200k vblank・clean pass なので期待値は低）。sema4/9/10 デッドロック機構は**保留決定済み（2026-12-11・再発時に証拠を元に再判断）**。
 
 ## 完了時 Memory Bank 操作
 
