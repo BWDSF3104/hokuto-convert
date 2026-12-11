@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中
+**Status**: 進行中（計画 step 1: wall採取 run3 起動済み・2026-12-12 05:1x JST・job collapse_capture_run3・watchdog min-vblank 2000 + cap 75000 + SemaDiag・両 seat GPU GS 証跡確認済み）
 **Date**: 2026-12-09
-**Next Action**: online_clean150k（150000 フレーム clean loop-end・TimeoutMs 7200000）完了通知待ち → 項目1 最終確認記録・コミット → milestone source sync（scratch→vendor/unified）
+**Next Action**: run3 完了通知待ち（期待 ~25-50分・保険 wakeup +70分）。完了後: watchdog.txt の thread status/wait で spin か blocked wait か分類 → step 2（wall修正）。未トリガなら非発生 run として記録し再評価。通知が届かない場合は scratch/collapse_capture_run3.log.ntfy を確認
 
 ## 意図 / 背景
 
@@ -1183,7 +1183,48 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
   - **像素視認確認（test16・badge_build11 exe・2026-12-11 19:33）**: dump PNG（79x41）に **dark 背景（RGB 20,20,20）+ 白太字 "RELAY"** の chip が写る — paintChip の描画を像素レベルで実確認。
   - **生成失敗 flapping と 1158 の切り分け（test7/8/11/13/16 失敗・test10/12/14/15 成功）**: 失敗 run は `[conn-badge] show failed: create error=1158 then fallback=1158; disabled userobjects=10000` — **per-process user object 上限ちょうど 10,000 到達**。成功 run は plateau 4.9〜5.9k（外付けサンプラー `docs/ai/tmp/win_sample.ps1` 証拠: boot 数秒で 3688→5220 以後 flat・battle 中 flat）。→ **runner boot が user object を最大 10k 生成する burst**（生成元未特定）の超過 run では CreateWindowExW が恒常失敗（リトライ無効・上限は per-process 恒久）。badge 生成は被害者であり原因ではない。known-issue KI-20261211-43 として記録。
   - **リトライ追加（恒久）**: layered 5×400ms → opaque fallback 5×400ms。恒常上限枯渇には無効だが transient pressure には有効・単発失敗で session 通 disabled 化するのを防ぐ。
+
+### online clean run 崩落点 wall（診断前記録・2026-12-11・read-only 解析）
+
+- **online_clean150k（19:35 起動・上限 21:35）**: ~57 frame/s から **vsyncs=68608 でスループット崩落 ~0.4 frame/s**（OUT summary 19:55:34 停止・+883 vblank/39分）。stall ではない: guest 実行中（err が vblank 69,489→69,497 と継続・CPU 消費あり・両 seat lockstep）。崩落域の署名: `[missing-target:graceful-return]` pc=0x1e0f90/0x1e0fa0（word=0x3e00008・ra=0x1d570c/0x1d575c）毎フレーム flood・rollback/peer イベントなし。
+- **再現性（重要）**: 前回 partial run **online_long（17:39〜18:24）も最終 summary vsyncs=68608 で一致**（OUT 18:03:53 停止・summary 67 行 both）→ 独立 2 run で同一崩落点 = **再現可能な online mode wall**（guest ~68.6k・第2 battle 領域・2nd session entry 51188 の後・3rd battle entry/battle end 行は現在まで無し）。
+- **共通署名**: IndirectCall missing-target `source=0x281124 → target=0x224ec0/0x224e40`（target 先頭 0x3e00008 = jr $ra・graceful）が両 run に存在。**solo ext400k は 68.6k を clean 通過（400k vblank）→ online mode 固有（GGPO 相互作用）・guest jump-in gap wall 単独ではない**。
+- **1006/1007（CONNECTION_INTERRUPTED/RESUMED）**: online_long tail のみ・current run ゼロ → **harness kill 時の shutdown artifact と判断**（wall 署名から除外）。
+- **運用（ユーザー指示 2026-12-11）**: run は停止せず上限（21:35）まで放置。上限終了後、jump-in gap loop 手順（`docs/ai/reference/r004-jump-in-gap-loop.md`）で wall 診断（停止点分類 → dump diff → candidate）。read-only 解析（本節）は完了済み。
+- **崩落ウォッチドッグ診断（ユーザー承認 2026-12-11・実装済み・build は runner 解放待ち）**: 既存 dump トリガは stall/vblank 基準で slow-progress 崩落は発火しない（missing-target は graceful 設計・本 run は diag env 未装着）→ 新設: `PS2X_ONLINE_COLLAPSE_DUMP=1` ゲート + `PS2X_ONLINE_COLLAPSE_RATE`（frame/s 閾値・既定 5）+ `PS2X_ONLINE_COLLAPSE_SECONDS`（継続窓・既定 20）。host loop で vblank rate を wall-clock 窓 monitor、閾値未満が窓継続 → `[r013:collapse-watchdog]` ログ + `r013DumpState("online-collapse")` + requestStop（ps2_runtime.cpp・stall device 近傍）。**Windows で実行中 exe の上書き不可のため build は online_clean150k 終了（cap 21:35 または手動停止）後にキュー**。検証計画: (1) plumbing test（RATE=1000 で起動時即トリガ → dump dir + 終了確認・短 run）, (2) 実採取 run（既定閾値 + `-SemaDiag` + `-DumpDir` で wall 到達 self-capture → 分類 → candidate）。
+- **online_clean150k 終端（2026-12-11 21:35・cap 到達 FAIL）と叙述修正**: elapsed 2h0m3s（TimeoutMs 7200000ms = cap）で両 seat exit=2・loopend_frames=0・session=7。**終端 vblank=137,595**（err 末尾 pc=0x1e1f10/0x1e1f20 graceful・ext400k と同系統）。時系列再構成: 68,608（19:55）で desync episode 開始（crawl 0.3/s + unpaced replay burst・1005 frames_ahead 3〜7 振動 + rc=4 バースト）→ **~75 分後（~21:1x）に収束し ~36 frame/s で回復** → 137,595 まで前進 → cap が 150k 完走を **~6 分前** に切断。**＝恒久 wall ではなく「online mode の長時間 desync episode（battle #2 領域・ onset ~68.6k・2 run で onset 再現）＋回復可能」**。online_long は episode 中に 45分 harness kill（回復観察できず）→ 両 run の「68,608 停止」は episode onset 点の一致であり終端の一致ではない。項目1 clean loop-end は**未確認のまま**（cap margin ~6 分不足）。次回 run は cap を episode 回復込みで見積もる（150k には ~125分+ episode 時間）か、watchdog 採取 run（episode onset で dump+終了）で分割する。
+- **watchdog step() 移設（plumbing 失敗の修正・2026-12-11）**: 初版 watchdog は run() host loop 内にいたが **online mode は run() を使わず step() でフレーム駆動** → plumbing test1（RATE=1000）はトリガせず完走（loopend 8000・dump 空）で失敗判明。step() 先頭へ移設（member 状態・lazy init・ps2_runtime.h に chrono include + 8 member）。トリガ時: `[r013:collapse-watchdog]` + scheduler snapshot（thread pc/ra/status/wait + semaphore）+ captureAllThreadStacks を PS2X_R013_DUMP_DIR へ + requestStop。run() 側は残置（run() 駆動モード用・online では無害）。**plumbing test2 PASS**（build2 exe 60,183,040 B: rate=622.944 streak_s=4.02 vblank=1249 でトリガ + watchdog.txt 1803 B + all_thread_stacks.txt 2923 B + 早期終了 exit 0）。boot ~622/s > 既定閾値 5 → 実 run では false-fire しない。
+- **実採取 run 起動（collapse_capture_run・21:52 JST〜）**: watchdog 既定（RATE=5・SECONDS=20）+ `PS2X_SEMA_DEADLOCK_DIAG=1` + `PS2X_R013_DUMP_DIR=scratch/collapse_capture_dump`・TargetFrames 150000・TimeoutMs 7200000・PortBase 25800。episode onset（~68.6k・~20分）でトリガ → dump → 終了を期待。トリガ後 watchdog.txt の thread status/wait で停止分類（spin vs blocked wait）→ candidate へ。
+- **watchdog misfire 修正（build3・2026-12-11 22:06）**: capture run1（21:52）は **boot 内部の低速区間を collapse と誤判定**して frame 12 でトリガ（rate 0.55・streak 23s = boot 時間の蓄積）→ 34秒で FAIL。修正: **min-vblank ゲート**（`PS2X_ONLINE_COLLAPSE_MIN_VBLANK`・既定 10000・boot 通過後にのみ armed・crossing window は baseline リセット）+ run() 側ブロック削除（online 未使用・misfire リスク除去）。**plumbing test3 PASS**（build3 exe 60,182,016 B・MIN_VBLANK=0 で vblank=1996 rate=191 streak 4.02s トリガ + snapshot 書込）。既定 min=10000 は boot 終端（battle entry ~6501）後・episode onset（~68.6k）前の安全帯。
+- **実採取 run2（collapse_capture_run2・22:07 JST 起動・pid 3776）**: min-vblank 既定 10000・RATE=5・SECONDS=20・SemaDiag・DumpDir=scratch/collapse_capture_dump・PortBase 25800。45分中間通知（22:52 JST）時点でトリガ未発生 = episode onset が前回と異なるか非発生か — 終端通知で判定（トリガ済みなら dump 分類へ・未トリガなら recovery/非発生 run として記録し cap 待ち）。
+- **run2 回収（ユーザー指示 2026-12-11 23:0x「ランをむやみに長くしすぎ…ここで回収し一度作業中断」）**: 23:02 JST に `background_build stop`（killed=9・runner 残留なし）。**回収事実**: run2 は **vsyncs=1024 @22:47:40（起動 ~40分で ~1k vblank = ~0.4/s）で最初から遅い** — run1（boot 正常・68.6k まで 20分・episode は後発）と**異なる故障モード**。err 末尾 `[sched-counters]` に idle_no_ready=3254 / block=2886 / sema_wake=2749（scheduler 大半 blocked/idle）= **保留中の sema デッドロック機構（sema4/9/10）の再発候補**（未確定・診断待ち）。min-vblank=10000 のため watchdog は armed されずトリガせず（設計通りだが早期 stuck を見逃した）。dump dir は run1 の 21:52:59 ファイルのみ（run2 は dump 無し）。
+- **回収後の改善提案（ユーザー判断待ち・実施しない）**:
+  1. **min-vblank を 2000 に下げる**（boot-slow と stuck-slow の弁別: run1 boot は ~622/s で streak 積まない・run2 型早期 stuck は 0.4/s で 20s streak → トリガ）。episode onset（~68.6k）も 2000 より十分後。
+  2. **capture run に `PS2X_R013_TARGET_VBLANK=75000` cap を併用** = 試行コストを ~25分以内に bounded 化（episode 発生前に cap 終端 → 非発生 run として記録・再試行判断）。
+  3. **`PS2X_R013_STALL_DUMP=1` を併用** = vblank frozen 系 stuck の既存 device で backup dump。
+  4. SECONDS は 20 のまま（crawl 0.3/s は 8s でも十分だが boot 境界との誤トリガ余裕を持たせる）。
+  5. 代替（非推奨・last resort）: onset 時の WinDbg attach（live state 即時だが侵襲的）。
 - **CMakeLists**: `src/lib/net_conn_badge.cpp` を明示 lib リスト＋SKIP_UNITY 追加（win32 GUI API を含む TU のため unity 除外・ggpo_wsa と同方針）。
+
+### 4工程プラン受領＋wall採取 run3 起動（2026-12-12 05:1x JST・計画 step 1）
+
+**ユーザー計画（2026-12-12 04:3x〜05:0x JST 指示・連続実施）**: (1) wall採取（min-vblank 2000＋target cap 75000＋stall dump 併用で snapshot・spin か blocked wait か確定）→ (2) wall修正（原因に応じた最小修正＋検証 run・安全範囲は実修正・アーキテクチャ変更は提案記録）→ (3) clean150k 再実行（長時間安定性最終確認）→ (4) パッケージ最終確認＋NAT実ネットワーク確認準備（実ネットワーク必要点を明記）。共通: GPU GS のみ／build・長時間 run は background_build 経由（例外なし）／同一条件繰り返し＋分散記録／残差帰属禁止／未計測は未計測と明記／項目完了ごとに記録更新＋commit・push（ステージは対象ファイル明示）／判断待ちは推奨＋理由を記録し推奨どおり進行／同一仮説3回で進展なければ放棄／コントローラ実機テスト対象外／wrapper 判定は簡潔（timeout は単純上限打ち切り・判定は終了コード＋ログ証拠）／snapshot 無効化済み（scratch ~40.5GB）。
+
+**補足3点の確認（read-only・コード検証済み・再修正不要）**:
+- **wrapper 判定 v4 は実装済み**: `tools/run/online_battle_start.ps1` — wait は単純上限（TimeoutMs+2min）で打ち切るだけ・PASS/FAIL 不影響。判定は seat 終了コード＋ログ証拠（gpu/session/loopend frames）のみ。smoke2 の「wait timed out→FAIL」伝播と `$entry.Seat` 補間崩れは v3/v4 で修正済み（上流記録・本 file の項目2 節）。
+- **collapse watchdog は step() 先頭に配線済み**: `ps2_runtime.cpp:5882-5974`（step() 冒頭・lazy init）。トリガ時 `[r013:collapse-watchdog]` ログ＋scheduler snapshot（watchdog.txt: thread pc/ra/sp/status/wait/waitAgeCycles＋semaphore count/waiters）＋`captureAllThreadStacks`＋`requestStop()`。min-vblank ゲート（既定 10000・env `PS2X_ONLINE_COLLAPSE_MIN_VBLANK`）＋crossing window baseline リセット済み。plumbing test3 PASS（build3・exe 60,182,016 B）。online mode は step() 駆動のため配線位置は設計どおり。
+- **.ntfy 記録規約（ユーザー提示）**: job 通知の送信結果は `<log>.ntfy` に記録（開始時上書き・終了時1行追記）。通知が届かない場合はまずこのファイルを確認する（実物確認: `scratch/collapse_capture_run2.log.ntfy` 等・job log と同一 dir）。
+
+**git 競合の解決（2026-12-12 05:1x JST）**: 本 task file と `current-task.tsv` に未解決の merge 競合（UU・`<<<<<<< ours`/`=======`/`>>>>>>> theirs`・MERGE_HEAD なし・stash 一覧空）を発見。ours 側は現行状態（sema4/9/10 保留決定済み・run2 回収記録込み）、theirs 側は旧スナップショット（60fps 最適化era の tsv 行・sema 機構「未承認」版）で **ours を保持・theirs ブロックを削除**して解決（theirs の内容は ours 側の newer 記録に包含され情報損失なし）。
+
+**wall採取 run3 起動（job `collapse_capture_run3`・background_build・pid 6792・start 2026-12-12 05:1x JST）**:
+- script: `docs/ai/tmp/collapse_capture_run3.ps1`（scratch・gitignore）。env: watchdog `DUMP=1`／`RATE=5`／`SECONDS=20`／`MIN_VBLANK=2000`＋`PS2X_R013_DUMP_DIR=scratch/collapse_capture_dump3`（新規 dir・run1 と混在回避）＋`PS2X_R013_STALL_DUMP=1`＋`PS2X_SEMA_DEADLOCK_DIAG=1`（EeScheduler 使用・online 経路で有効）。orchestrator: `-TargetFrames 75000 -TimeoutMs 3600000 -PortBase 25800 -LogPrefixBase collapse_cap3`。
+- log: `scratch/collapse_capture_run3.log`・通知記録: `scratch/collapse_capture_run3.log.ntfy`・seat log: `scratch/collapse_cap3_seat{1,2}_{out,err}.log`・dump: `scratch/collapse_capture_dump3/`。
+- **run 前 exe**: 60,182,016 B @ 2026-12-11 22:06:42（build3: watchdog＋min-vblank ゲート込み・以降の source 変更なし・commit 7d4a886 は vendor 同期のみで runner exe 影響なし）。
+- **起動確認**: prechecks OK（port 25800/25801 空き）・両 seat 起動（seat1 pid 5016・seat2 pid 6176）・**両 seat `[gs-backend] mode=gpu (explicit)` 証跡確認**・boot 進行中（sched-counters 増加）。
+- **cap の有効性注記**: `PS2X_R013_TARGET_VBLANK` は run() 限定変数で **online mode では無効**（online は step() 駆動・run() 非経由）→ 実効 cap は `PS2X_GGPO_ONLINE_TARGET_FRAMES=75000`（vblank≈frame+~1.5k・onset ~68.6k の ~6.4k 後）。`PS2X_R013_STALL_DUMP=1` は frame snapshot path（ps2_runtime.cpp:813）のみ有効化（run() 内 stall monitor は online では無効）— harmless backup として設定。
+- **判定計画（簡潔）**: watchdog トリガ（watchdog.txt）→ thread status/wait で分類（**spin** = 主要 thread status=RUNNING で pc 進行 or sema wait なし／**blocked wait** = status=BLOCKED/WAIT＋semaphore waiters）→ step 2（wall修正）へ。未トリガ（75000 frames 完走 or timeout）→ 非発生 run として記録し再評価。TimeoutMs=3600000（60分）は observed rate（25.6〜56 frame/s・75000 frame ≈ 22〜49分）をカバー。
+- **期待 timeline**: onset ~68.6k は起動後 ~20.5分（clean150k rate）〜45分（online_long rate）→ トリガ＋dump＋peer-wait 60s＋終端で ~25〜50分。
 
 ## 完了時 Memory Bank 操作
 
