@@ -90,6 +90,30 @@ pwsh -NoProfile -File tools/run/online_battle_start.ps1 -TargetFrames 8000
 3. **timeout kill**: `-TimeoutMs` を TargetFrames 見込み（wall 式参照）＋余裕で増加。runner 側 hard-stop（missing-target fatal 等）なら err log の停止点を確認。
 4. **片 seat のみ FAIL**: 他 seat のログと時刻を照合（同期ずれ・切断）。rc=4 過多なら drift 記録。
 
+## NAT 超えモード（rendezvous + relay・設計: `docs/ai/reference/nat-traversal-design.md`）
+
+`online_battle_start.ps1` / `online_seat_launch.ps1` にパススルー引数あり:
+
+```powershell
+# 仲介サーバ起動（別ターミナル/別マシン・設置判断は未決定＝ローカル検証用）
+python tools/net/nat_server.py --control-port 47600 --relay-base 47700
+
+# NAT 経由の対戦start（例: relay モード・ループバック検証）
+pwsh -NoProfile -File tools/run/online_battle_start.ps1 -NatMode relay -NatServer 127.0.0.1:47600 -NatRoom room1 -TargetFrames 8000 -PortBase 25600
+```
+
+| 引数/環境変数 | 意味 |
+|---|---|
+| `-NatMode` / `PS2X_GGPO_NAT` | `off`（既定・直接 peer）/ `punch`（ホールパンチンク）/ `relay`（リレー経由）/ `auto`（punch → timeout で relay） |
+| `-NatServer` / `PS2X_GGPO_NAT_SERVER` | 仲介サーバ `host:port`（rendezvous control port） |
+| `-NatRoom` / `PS2X_GGPO_ROOM` | room ID（両側同値） |
+| `PS2X_GGPO_PUNCH_TIMEOUT_MS` | auto の fallback 判定（既定 20000） |
+
+- punch 標的 = peer 公開 IP × peer GGPO port（JOIN で報告・NAT_OK で返る）。**NAT が port を保存する環境**で成立（非保存なら timeout → auto は relay へ）。
+- relay: 両側とも peer=room relay port。GGPO の source 検証（udp_proto.cpp HandlesMsg）は転送 source=リレー socket で設定 peer と一致し通過する（設計上確認済み）。
+- **実 NAT 越え（種別ごとのパンチ有効性・実回線 latency）はローカル検証不可** — 実ネットワーク確認が必要（設計文档に明記）。
+- 仲介サーバの**設置・運用・費用は未決定**（提案のみ・nat-traversal-design.md）。
+
 ## 関連
 
 - 長時間安定性の記録: `docs/ai/tasks/2026-12-09-ggpo-online-stage.md`（項目1/項目2 節）。
