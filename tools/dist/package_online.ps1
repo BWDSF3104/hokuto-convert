@@ -71,9 +71,18 @@ Copy-Item -LiteralPath (Join-Path $root $GsResources) -Destination (Join-Path $p
 Write-Output "package: copied pcsx2gs.dll + resources"
 
 # ---- game data (original, private use - included by user decision) ---------
-$dataFiles = Get-ChildItem -LiteralPath (Join-Path $root $ExtractedDir) -File
-foreach ($f in $dataFiles) { Copy-Item -LiteralPath $f.FullName -Destination $pkg }
-Write-Output "package: copied $($dataFiles.Count) game data files ($([math]::Round(($dataFiles | Measure-Object Length -Sum).Sum/1MB)) MB)"
+# Copy the FULL extracted tree, NOT just top-level files: the guest needs the
+# directory structure (data\hk_b.bin, modules\module.pak, icon\, mc0\, mc1\)
+# because the game searches \MODULES\MODULE.PAK;1 etc. through the CD stub
+# (case-insensitive component resolution in Support.h registerCdFile). Flat
+# files alone stall the IOP module load - found via pkg_verify 2026-12-11
+# (diagA/diagB: package dir stalled on MODULE.PAK search, extracted dir OK).
+$dataBytes = (Get-ChildItem -LiteralPath (Join-Path $root $ExtractedDir) -Recurse -File |
+    Measure-Object Length -Sum).Sum
+Copy-Item -Path (Join-Path $root "$ExtractedDir\*") -Destination $pkg -Recurse -Force
+$dataFiles = Get-ChildItem -LiteralPath $pkg -Recurse -File |
+    Where-Object { $_.FullName.Substring($pkg.Length + 1) -match '^(data|modules|icon|mc0|mc1)\\|^(SLPM_666\.60|SYSTEM\.CNF|hk_b\.bin|data_hk_i\.idx|modules_ioprp310\.img|modules_module\.pak|icon_ICON\.ICO)$' }
+Write-Output "package: copied game data tree ($($dataFiles.Count) files, $([math]::Round($dataBytes/1MB)) MB source)"
 
 # ---- README ------------------------------------------------------------------
 $manifest = @()
@@ -122,9 +131,11 @@ Total: $(($manifest | Measure-Object MB -Sum).Sum) MB in $($manifest.Count) file
 
 ## Notes
 
-- Game data (SLPM_666.60, hk_b.bin, modules_*, SYSTEM.CNF, data_hk_i.idx,
-  icon_ICON.ICO) sits next to the exe; the game reads \DATA\HK_B.BIN through
-  the CD syscall emulation, so keep the set intact.
+- Game data keeps the FULL extracted tree: guest path structure (data\,
+  modules\, icon\, mc0\, mc1\) plus the flat legacy files. The game searches
+  \MODULES\MODULE.PAK;1 / \DATA\HK_B.BIN through the CD stub, so the
+  directory structure is REQUIRED (flat-only layout stalls the IOP module
+  load - pkg_verify 2026-12-11). Keep the set intact.
 - Controller mapping: optional runner_config/controller_map.ini in the working
   directory; built-in defaults apply without it.
 - GGPO.dll is required for online modes (bundled beside the exe).

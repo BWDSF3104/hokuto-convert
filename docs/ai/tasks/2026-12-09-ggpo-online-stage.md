@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: 項目3 NAT超え 完了（relay/punch/auto+fallback 全 PASS・10054 クラッシュ機構修正・仲介設置は提案のみ・実ネットワーク要確認明記）。次: 項目4 パッケージ組立（package_online.ps1・最終 exe・原作データ含む）＋検証 run → clean loop-end run（-TargetFrames 150000 -TimeoutMs 7200000・最終 exe・background）へ継続
+**Next Action**: 項目4 パッケージング完了（データツリー修正・pkg_verify2 PASS）。次: 接続方式バッジ表示（ユーザー指示: relay フォールバック無言禁止・対戦開始時表示＋画面隅small印・非モーダル・P2P も）実装 → build → 検証 → 記録。最後に clean loop-end run（項目1 完走確認・-TimeoutMs 7200000）
 
 ## 意図 / 背景
 
@@ -1160,6 +1160,16 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **.114 マシン間リレー検証: 未実施** — SSH `fujim@192.168.2.114` が publickey denied（BatchMode・認証情報なし）。loopback でリレー機構は検証済み; マシン間非 loopback UDP は**実ネットワーク確認項目**として明記。
 - **実ネットワーク確認が必要（ローカル不可・明記）**: 実 NAT 種別ごとのパンチ有効性（full/restricted/port-restricted/symmetric）・実回線 latency・fallback タイミング・公開仲介到達性。
 - **検証後クリーンアップ**: nat_server（main 47600・bogus 47601）とも停止済み。
+
+### 新4項目プラン 項目4: 配布用パッケージング（2026-12-11・**完了**・private use・原作データ含む）
+
+- **条件（ユーザー訂正 2026-12-11）**: 原作データ**含む**。単一フォルダで起動。一覧は記録。repo 非同梱（ゲーム由来ファイルは git 不入り・スクリプトと記録のみ commit）。
+- **成果物**: `tools/dist/package_online.ps1`（組立スクリプト）→ `scratch/dist/hokuto_online_20261211/`（exe＋DLL 29＋pcsx2gs.dll＋GS resources＋**ゲームデータツリー全体 12 ファイル 1169MB**＋README（58 ファイル一覧）・start_demo.bat）。
+- **初回検証の失敗と根本原因（diagA/diagB/pkg_verify）**: pkg_verify 初回 exit 0 だが **target 未到達・`\MODULES\MODULE.PAK;1` 検索が repeat=1 から失敗**（guest が IOP module load で検索・flat ファイルのみでは解決不能）。diagA（cwd=root・ELF=pkg パス）も失敗 → cwd 起因ではない。diagB（ELF=extracted・GGPO なし・run() 経路）は失敗ゼロ → **差は ELF ディレクトリの contents**。全 7 ファイル MD5 一致確認後、**extracted にサブディレクトリ（data\ modules\ icon\ mc0\ mc1\）が存在し packaging が `-File` top-level のみコピーしていた**ことを発見 — guest は `\MODULES\MODULE.PAK;1` を `modules\module.pak` へ case-insensitive component resolution で解決する必要がある（Support.h registerCdFile）。
+- **修正**: package_online.ps1 のゲームデータコピーを **ツリー全体（-Recurse）**に修正＋README に構造必須の注意記載。旧 pkg は kilo-safe-rmdir でゴミ箱へ。
+- **再検証（pkg_verify2・2026-12-11 18:44）**: **PASS** — MODULE.PAK 失敗ゼロ・IOP module ロード成功・`[r013:capture] reason=target-vblank vblank=2001 elapsed_s=33.46`・`[run] exiting loop` 正常終端・exit 0・36秒。
+- **一覧**: package README.md に生成時 manifest（58 ファイル・サイズ付き）を同梱。repo 側記録: 本節＋スクリプト。
+- **含めないもの**: なし（private use 決定により原作データ含む。ISO 原本 4.6GB は起動不要＝extracted ツリーで充足するため同梱外・D:\ISO Files\ 原本はユーザー側）。
 
 ## 完了時 Memory Bank 操作
 
