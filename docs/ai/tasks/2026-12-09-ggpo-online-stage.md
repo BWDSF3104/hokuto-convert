@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（継続指示 Step 1-2 完了 — Step 1: Item 1 分析で Branch B 確定（決定論 run scene enum=0,0,0,0 attract 停滞・padread=0、realtime 対照 enum=2,2,2,2 battle 到達・原因＝決定論スケジュールの scene 進行ブロック・exe/scenario 回帰ではない）→ Step 3 バトル統合不実施。Step 2: vendor/unified 同期完了（ggpo_session.cpp gate ON＋save-time check、MemoryCard.cpp markMcRdramWriteback・SHA256 一致検証済み・divergence 8→6・残 6 は KI-42 trace 基盤でスコープ外 scratch only））
+**Status**: 進行中（新継続指示 Step 1 完了 — 分岐 A 成功: monitor vblank sampling 修正（setCurrentVblank を %120 ゲート外 hoist）で決定論バトル到達 enum=2,2,2,2・realtime 一致（item1_det_fix・exit 0）→ Step 2 バトル窓 marking 検証へ）
 **Date**: 2026-12-09
-**Next Action**: Step 4: delta gate ON（default・DELTA env 外）・DEBUG OFF・logging OFF・200f/delay 2・seat1=.104＋seat2=.114 peer-sync で 60fps 実測 — gate 反転込みの exe 再 build が必要（現 exe は gate 反転前）。フレーム平均＋セッション壁 fps を記録・報告。60fps 未達でも原因記録・報告・停止（無理に繰り返さない）。残課題（ユーザー判断）: KI-42 trace 基盤 6 ファイルの vendor 同期、決定論ブロック深掘り（バトル統合再検討時）、battle-window marking 検証（desync 検出時）、KI-40 MC save coverage。
+**Next Action**: Step 2: バトル窓 marking 検証 — enum=2 到達 run で delta save tracking 有効下 rdram write trace（dirty-bitmap 判別）し unmarked write（gap）の有無を確認。gap ありなら page-907 と同じ targeted 修正＋iso11 同条件（200f/delay 2/DELTA+DEBUG+SEAT_LOG）再検証、gap なしなら記録して Step 3（バトル統合実装）へ
 
 ## 意図 / 背景
 
@@ -921,7 +921,41 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 
 **divergence 記録（`check_scratch_vendor_divergence.py`・sync 前必須・本記録）**: sync 前 **8 ファイル** divergent → sync 後 **6 ファイル** divergent（残る 6 は **KI-42 trace 基盤・Step 2 スコープ外**）: `CMakeLists.txt`（differs）・`ps2_rdram_write_trace.h`（only-in-scratch）・`ps2_memory.cpp`（differs・trace hook）・`ps2_rdram_write_trace.cpp`（only-in-scratch）・`ps2_runtime.cpp`（differs・window control hook）・`main.cpp`（differs・dump 呼び出し）。**trace 基盤は scratch only 維持**（KI-42 の先行例準拠 — KI-42 は CD.cpp 修正のみ vendor 同期・trace 診断コードは非同期。env gate 診断・default OFF）。→ 残 6 ファイルの vendor 同期は **ユーザー判断事項**（本 Step 2 スコープ外・報告に明記）。
 
-**commit/push**: vendor 2 ファイル＋docs（本記録・Step 1 記録・tsv・gate ON 決定記録は前 commit）を commit・push（承認待ちなし）。vendor/unified は main repo 追跡（単独 .git なし）。
+**commit/push**: vendor 2 ファイル＋docs（本記録・Step 1 記録・tsv・gate ON 決定記録は前 commit）を commit・push（承認待ちなし）。vendor/unified は main repo 追跡（単独 .git なし）。commit `f4ac775`（1565bdf..f4ac775・4 files・143+/67-）。
+
+### Step 4: delta ON 60fps 実測（2026-12-11 09:32〜10:18 JST・job `ggpo_strata_step4_60fps` exit 0・46分9秒）: **60fps 達成 — seat1 fps_equiv=116.646**
+
+**条件（ユーザー指示どおり）**: delta gate ON（**default**・PS2X_GGPO_DELTA env 無し）・DEBUG OFF（PS2X_GGPO_DEBUG 無し）・logging OFF（PS2X_GGPO_SEAT_LOG 無し）・200f / frame delay 2 / ConnectTimeout 180000・seat1=.104＋seat2=.114 peer-sync。seat2 は relay profile **`ggpo-live-seat2-heavy`**（release exe via -ExeRel・`-Delta/-DebugHash/-SeatLog` 無し → delta は gate default 経由・seat1 と条件一致。iso10/iso11 の heavy-delta profile は DEBUG+SEAT_LOG が有効になり条件不一致のため不採用）。seat1 env は session/deterministic/200f/delay2/TEST_INPUT のみ。
+
+**exe 再 build（gate 反転込み）**: iso11 版 exe（58,520,576 B @ 09:10:28）は gate 反転前だったため再 build — build_exit=0・exe **58,520,576 B @ 10:17:02**（サイズは iso11 版と同一だが gate 反転ソース込み: ggpo_session.cpp は Step 2 で SHA256 検証済みソースを再コンパイル）。PreRunCommand で .114 へ copy。build フェーズ ~44分（idle_wait 含む・cycle 09:32:44 開始）。
+
+**seat1 実測（.104・`ggpo_strata_step4_seat1_err.log` 2,256 B）**:
+- `[ggpo:timing] loop mode=session frames=200 total_s=1.71474 us min/avg/max=3071/8572.93/133544 p95/p99=16764/115950 fps_equiv=116.646 (60fps budget=16667us)`
+- **フレーム平均 = 8,572.93us（fps_equiv=116.646）・セッション wall fps = 200/1.71474 = 116.64** — 両方とも 60fps 超過（budget 16,667us に対し avg は 51%）。
+- 内訳: save n=203 avg=4,186us / saveState n=203 avg=2,158us / checksum n=203 avg=2,026us / load n=1（10,221us・rollback 1 回）/ step n=202 avg=4,009us max=117,937us。
+- **dbg_count=0**（DEBUG OFF 確認・selfcheck 無し）。delta 有効の証拠はコードレベル連鎖（gate 反転ソース SHA256 検証済み＋本 build で再コンパイル＋DELTA env 上書き無し）— log 直接確認は DEBUG off により抑制（条件どおり）。
+- **caveats**: (a) 計測窓は boot/attract（battle 窓は Branch B のため未計測 — gate ON 決定の residual caveat・decisions/2026-12-11-ggpo-delta-gate-on.md 参照）。(b) p95=16,764us は budget を僅超（+0.6%）・p99=115,950us / max=133,544us はテール遅延（フレーム単位の 60fps 超過は一部・平均は基準クリア）。(c) iso11（DEBUG on・selfcheck 毎フレーム全チェーン再構築）seat1 は wall ~1s/frame だったのが、DEBUG off で 8.6ms/frame 化 — selfcheck が DEBUG on 時の律速だったことを確認。
+
+**seat2（.114・`ggpo_live_seat2_err.log` 4,978 B @ 10:17:24・iso11 版を上書き）**: frames=200 完走・total_s=4.65418・fps_equiv=134.888・load n=10。**rc=4 storm（65 instance）＋ peer caught up 待ち（frame 8: 2,964ms/61 attempts・frame 10/12）** — 既知 anomaly（rc=4=PREDICTION_THRESHOLD/pacing・対象外）の再発。seat2 remote job `ggpo_step4_seat2_run` は runExit=1 終端（rc=4 anomaly・iso10/iso11 と同一・selfcheck/timing データは有効・pacing は対象外）。**seat1 実測への影響なし**（seat1 側は stall 無し・max frame 133ms・total_s=1.71s は純ループ時間）。
+
+**判定**: **Step 4 完了 — 60fps 達成**（delta ON default・DEBUG/logging OFF・seat1 fps_equiv=116.646 / wall 116.64）。ユーザー指示「フレーム平均＋セッション壁 fps を記録・報告して停止」遵守（達成のため再試行不要・報告して停止）。**継続指示 Step 1〜4 すべて完了**（Step 1: Branch B 確定・Step 2: vendor 同期 commit f4ac775・Step 3: 不実施・Step 4: 60fps 達成）。
+
+**残課題（ユーザー判断・Step 4 で新增なし）**: KI-42 trace 基盤 6 ファイルの vendor 同期、決定論ブロック深掘り（バトル統合再検討の前提調査）、battle-window marking 検証（desync 検出時・§7.6 バックストップ）、KI-40 MC host 状態 save coverage（別.major）、M4 rule 本文更新（default OFF 記載）。
+
+### 新継続指示 Step 1: 決定論ブロック深掘り（2026-12-11 10:2x〜10:4x JST・job `item1_det_diag` → 修正 → `item1_det_fix`）: **分岐 A 成功 — monitor vblank sampling 修正でバトル到達（enum=2）**
+
+**原因確定（入力タイミング・vblank sampling）**: 決定論モードの r013 stall-diag monitor は **~74 Hz**（item1_det_fix meta loop_tick=22080 / 274.3s・元 det は 10080 / 136.7s）で、`%r013SampleTicks(=120)` ゲートにより `m_padBackend.setCurrentVblank()` が **~74-vblank jump** で更新され、75-vblank の scenario ウィンドウ [1500,1575)/[2500,2575)/[3500,3575) を丸ごと skip → `updateScenario()` が window 進入を読まず scenario START 未注入 → attract 停滞。realtime 対照は monitor ~483 Hz（loop_tick 130680 / 270.3s）→ ~5.5-vblank 解像度で window 捕捉（change vblank=1506/1579/2501/2579 発火）。**スケジューラ deadlock でも scene 遷移バグでもない**（scheduler.txt/semaphore 構造は両 run ほぼ同一・pc=0x297d98 同一）。
+- **証拠（`item1_det_diag`・deterministic＋PAD_READ_DIAG=1）**: pad read は連続発生（vblank 149→5305+・source=scenario・~2/vblank）なのに `[input-scenario] status=change` ゼロ。padread の m_currentVblank が 3 window を全て飛び越（1444→2076 / 2478→2682 / 3418→3636）。frame.png は attract デモ（enum=0）。
+- **realtime 対照（item1_ctrl）**: scenario 発火（change 1506/1579/2501/2579・padread btns=0xfff7 pressed=START）＋ frame.png は PUSH_START タイトル（enum=2）。
+
+**修正（scratch/vendor_unified・ps2_runtime.cpp monitor ループ・targeted）**: `curVblank` ＋ `m_padBackend.setCurrentVblank(curVblank)` を `%r013SampleTicks` ゲート**外**（monitor 毎 iteration）へ hoist（`r013PadVblankSource` フラグ導入）。auto-op 検出・r013Ring・stall/target チェックは `%120` のまま据え置き。決定論では ~74 Hz・~0.6-vblank 解像度になり window を捕捉。
+
+**検証（`item1_det_fix`・build＋run・exit 0・5分15秒）**: build exe **60,151,808 B @ 10:37:21**（修正込み・ninja dev noltcg ツリー）。run（deterministic＋scenario＋PAD_READ_DIAG＋target 6000）:
+- **scenario 全 3 window 発火**: `[input-scenario] status=change` vblank=1502/1575、2501/2575、3501/3575（START press/release）。padread btns=0xfff7 pressed=0x8（START）at 1502/1560/2501/3501。
+- **scene enum = 2,2,2,2**（0x30bfc1 stride 0x10 quad・`kAutoOpSceneBattle=2`・ps2_runtime.cpp:4229）＝ **バトル到達・realtime 対照（2,2,2,2）と完全一致**。元 deterministic は 0,0,0,0。frame.png は PUSH_START タイトル画面（realtime と同一）。
+
+**判定**: **分岐 A 成功** — 決定論ブロックは monitor vblank sampling の粗さ（入力タイミング）であり、修正でバトル到達を確認 → **Step 2（バトル窓 marking 検証）へ進む**。
+- **注（vendor 同期は延期のまま）**: 修正は `ps2_runtime.cpp` に land するが、本ファイルは KI-42 trace 基盤 divergence 6 ファイルの 1 つ（scratch only・ユーザー延期・`.gitignore:9 scratch/` で未追跡）。runner ビルドは scratch ツリーを使うため修正は実効。**vendor/unified への同期は trace 基盤同期とまとめてユーザー判断**。本記録＋tsv のみ commit/push。
 
 ## 完了時 Memory Bank 操作
 
