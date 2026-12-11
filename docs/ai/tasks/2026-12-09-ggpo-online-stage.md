@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: run8（watchdog除去exe）でもstuck再現6/6（CPU ~2s/13min・enqueue 0.275/s・out log 8分frozen）→watchdog仮説棄却。H1（diag env原因）最有力: 健康run（online_long/clean150k）はSEMA_DEADLOCK_DIAG/R013_STALL_DUMP/ONLINE_COLLAPSE_*未設定、stuck run（3-8）は設定・launch_runnerはenvをmerge伝播（runner到達）。run8は45分地点手動停止（stuck確定・runner slot確保）。run9起動済み（pid 3640・clean env・TargetFrames 8000・port 26400）。
+**Status**: run9（clean env・watchdog除去exe・online）も stuck（spin 署名: out log 4分 frozen@sceDmaSend・CPU 上昇 25s/4.6min・6501 未達）→H1（diag env）棄却。GS cache/ODR も棄却済み。paradox 深化: exe≈badge期（step() skeleton 検証済み）だが badge期 online 健康・current stuck。single mode（build3）は健康だが current exe の single mode 未検証→clean rebuild/watchdog 除去が exe を壊した可能性排除のため single_boot_check を current exe で再実行中（job single_boot_check_current・pid 17672）。run9 は 08:42 手動停止（spin-stuck 確定）。
 **Date**: 2026-12-09
-**Next Action**: collapse_capture_run9 完了通知待ち。健康（battle entry 6501 ~3分）→diag env原因確定→Which envかbinary search→wall採取再開（plan step1）。stuck→diag env非原因→exe/tree/launch path隔離（online_seat_run経由clean env）＋機構解析（sema9/10 Ghidra）へ。保険wakeup 23:00 UTCはrun8用・now run9用新設検討。
+**Next Action**: single_boot_check_current 完了通知待ち。current exe single mode 健康→exe 無傷・stuck は online 固有（step()/GGPO driver path 機構解析へ）。current exe single mode stuck→clean rebuild/watchdog 除去で exe 破壊（build3 single 健康だった）→exe 退行確定・source/build bisect へ。保険 wakeup 検討（single_boot_check はhealthy なら ~2-9分・stuck なら 15分 timeout）。
 
 ## 意図 / 背景
 
@@ -1333,6 +1333,15 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 
 **run9 起動（job `collapse_capture_run9`・pid 3640・start 08:4x JST・script `docs/ai/tmp/collapse_capture_run9.ps1`）**: **current exe（watchdog 除去）＋ clean env（diag env 一切なし・online_seat_launch 標準の GGPO+GS+SCHED_DETERMINISTIC のみ）**・TargetFrames 8000（boot 決定 discriminator・battle entry 6501）／TimeoutMs 600000／port 26400。
 - **判定**: 健康（battle entry 6501 越え・~3分）→ **diag env が原因確定**＝boot stuck 解消・次は Which diag env か binary search（SEMA_DEADLOCK_DIAG と R013_STALL_DUMP と ONLINE_COLLAPSE_*）→ wall 採取再開（plan step 1）。stuck（crawl ~0.4/s・out log frozen）→ diag env ではなく **exe/tree/launch path** が原因 →機構解析（sema9/10・Ghidra）＋launch path 隔離（online_seat_run 経由の clean env 実行）へ。
+
+**run9 結果: stuck 再現（clean env でも）→ H1（diag env）棄却**。spin 署名（run8 の blocked とは異なる）:
+- out log **14254 B @ 08:37:47 で 4分間 frozen**（最終行sceDmaSend ch=0x1000a000 tadr 0x437500/0x4b7500 交互・boot 初期の GS DMA）。err log 1433 B（IOP IRX load＋guestMalloc target-candidate heapEnd=0x1fcb180）— **boot 初期で停止、battle entry 6501 未達**（起動 4.6分で健康なら 6501 到達 1〜3分）。
+- runner CPU **上昇**: 4.5→10.9→18.3→25.8s（3132/7984・起動 ~4.6分）— **計算中だが前進なし＝guest spin**（run8 は flat ~2s＝blocked）。同一 exe（watchdog 除去）・env が diag→clean で署名変化（blocked→spin）だが **両方とも stuck**。
+- **H1 棄却**: clean env（diag env 一切なし）でも stuck → diag env は原因ではない。加え GS cache（online_seat1/2 ディレクトリ自体不在＝汚染不能）・ODR/stale object（clean rebuild run7 でも stuck）も棄却済み。
+- **run9 は 08:42 JST 手動停止**（seeds 3132/7984 kill・spin-stuck 確定＝out log 4分 frozen＋6501 未達＋CPU 上昇のみ）。理由: timeout（08:46）待ち無価値（1.8 vblank/s なら 8000 到達 ~74分）＋runner slot 確保。
+- **paradox 深化**: exe ≈ badge期（step() skeleton 検証済み＝watchdog 除去忠実・prepareSimulationBoot も完全）だが badge期 online は健康（online_long/clean150k）、current は online stuck。**single mode（run()）は build3 で健康だが current exe の single mode は未検証** → clean rebuild / watchdog 除去が exe を壊した可能性を排除するため **single_boot_check を current exe で再実行**（job `single_boot_check_current`・pid 17672・start 08:4x JST・single mode・TARGET_VBLANK 9000・FRAME_TIMING）。
+  - **current exe single mode 健康** → exe 無傷・stuck は online 固有（step()/GGPO driver path）→ 機構解析（GGPO driver・online boot timing）へ。
+  - **current exe single mode stuck** → clean rebuild / watchdog 除去が exe を破壊（build3 single は健康だったため）→ exe 退行確定・source/build bisect へ。
 
 ## 完了時 Memory Bank 操作
 
