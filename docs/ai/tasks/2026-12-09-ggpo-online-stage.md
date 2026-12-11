@@ -1171,6 +1171,20 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **一覧**: package README.md に生成時 manifest（58 ファイル・サイズ付き）を同梱。repo 側記録: 本節＋スクリプト。
 - **含めないもの**: なし（private use 決定により原作データ含む。ISO 原本 4.6GB は起動不要＝extracted ツリーで充足するため同梱外・D:\ISO Files\ 原本はユーザー側）。
 
+### 接続モードバッジ（P2P/RELAY 表示・2026-12-11・ユーザー要件「リレーフォールバックは silent にしない」）
+
+- **要件**: relay フォールバックを silent にしない。対戦開始時に小さな表示＋対戦中も隅に小さなマーク。モーダル/ポップアップ/入力ブロックは禁止。直接 P2P 時も控えめな開始表示。
+- **実装**: `src/lib/net_conn_badge.{h,cpp}`（runner ウィンドウの click-through 子ウィンドウ・`WS_EX_TRANSPARENT`・入力透過）。layered 子ウィンドウ生成が失敗する場合（実測 error 203・DWM 未実体化parent で `CreateWindowExW` 層生成不可・非文書化挙動）は**不透明非 layered 子の WM_PAINT GDI チップにフォールバック**（`[conn-badge] layered create failed (203); using opaque fallback` ログ）。`PS2Runtime::setConnectionBadge(text)`（ps2_runtime.h/.cpp・`GetWindowHandle()` 使用・`_WIN32 && !PLATFORM_VITA` ガード）。main.cpp hook: session established 時に `P2P` / `RELAY` / `RELAY!`（fallback 時・`usedFallbackRelay` フラグ）を表示、battle end / loop end で `""` 非表示。
+- **build**: `badge_build`（exit 1・`std::max` int/LONG 曖昧性 → `static_cast<int>` 修正）→ `badge_build2`（exit 0・exe 60,173,824 B）→ layer 生成 203 検知 → fallback 追加 → `badge_build3`（exit 0・10秒・exe 60,175,360 B @19:04:31・ack 済み）。
+- **検証（relay mode・nat_server 47600・room badgecheck*・orchestrator 経由・test2〜16）**:
+  - **ログ証拠（badge_relay_test2・PASS・56秒）**: 両 seat `[conn-badge] layered create failed (203); using opaque fallback` → `[conn-badge] show text=RELAY layered=0` → 終端 `[conn-badge] hide`。NAT 連鎖も完全: `[online] nat resolve mode=relay` → `[ggpo-nat] resolved ... relay=127.0.0.1:47700` → `session established` → `loop end frames=8000`。
+  - **画面キャプチャの限界（調査）**: PrintWindow は子ウィンドウ（別 HWND）を撮像しない（v1・15 枚にバッジなし）。フルスクリーン BitBlt（fs_001）は runner window が最小化/ Occluded で desktop のみ。**runner window は最小化気味に起動するため on-screen 実表示の外部キャプチャは成立しない** → in-process dump へ切替。
+  - **dump 工具（恒久・`PS2X_CONN_BADGE_DUMP=<dir>`）**: show() 時に chip を paintChip で DIB section へ直接描画し `<dir>/badge_seat<seat>.bmp`（32-bit top-down BMP）保存。window 非表示に依存しない（test16 で生成成功時/1158 失敗時の両方で dump 成立を確認）。落とし穴 2 件: (1) window DC からの BitBlt は非表示 window で黒（paintChip 直接描画へ修正）, (2) `CreateCompatibleBitmap(nullptr, ...)` は本コンテキストで NULL 返却（err=0・test15 証拠）→ `CreateDIBSection`（layered path と同方式）へ修正。BMP→PNG は `docs/ai/tmp/bmp_to_png.ps1`（scratch・gitignore）。
+  - **像素視認確認（test16・badge_build11 exe・2026-12-11 19:33）**: dump PNG（79x41）に **dark 背景（RGB 20,20,20）+ 白太字 "RELAY"** の chip が写る — paintChip の描画を像素レベルで実確認。
+  - **生成失敗 flapping と 1158 の切り分け（test7/8/11/13/16 失敗・test10/12/14/15 成功）**: 失敗 run は `[conn-badge] show failed: create error=1158 then fallback=1158; disabled userobjects=10000` — **per-process user object 上限ちょうど 10,000 到達**。成功 run は plateau 4.9〜5.9k（外付けサンプラー `docs/ai/tmp/win_sample.ps1` 証拠: boot 数秒で 3688→5220 以後 flat・battle 中 flat）。→ **runner boot が user object を最大 10k 生成する burst**（生成元未特定）の超過 run では CreateWindowExW が恒常失敗（リトライ無効・上限は per-process 恒久）。badge 生成は被害者であり原因ではない。known-issue KI-20261211-43 として記録。
+  - **リトライ追加（恒久）**: layered 5×400ms → opaque fallback 5×400ms。恒常上限枯渇には無効だが transient pressure には有効・単発失敗で session 通 disabled 化するのを防ぐ。
+- **CMakeLists**: `src/lib/net_conn_badge.cpp` を明示 lib リスト＋SKIP_UNITY 追加（win32 GUI API を含む TU のため unity 除外・ggpo_wsa と同方針）。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除

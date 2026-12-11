@@ -48,7 +48,7 @@
 | `PS2X_GGPO_RELAY` | なし | `host:port`（relay/auto fallback 用） |
 | `PS2X_GGPO_PUNCH_TIMEOUT_MS` | 20000 | auto の fallback 判定時間 |
 
-### 5. 実装コンポーネント（状態: コード記述済み・ビルド検証待ち）
+### 5. 実装コンポーネント（状態: 実装済み・loopback E2E 検証済み 2026-12-11）
 
 - **クライアント（C++・runner 側）**: `src/runner/ggpo_nat.cpp/h`（winsock2 を含むため ggpo_wsa.cpp と同じく unity 除外 TU・CMakeLists に SKIP_UNITY 追加済み）。`src/main.cpp` の online ループ battle entry に統合: nat モードでランデブー解決 → punch は (peer_ip, peer_ggpo_port)、relay は (relay_ip, relay_port) を startSession に供給。auto は punch sync timeout → shutdown → relay 地址で再起動 → 再 sync。既定 off で後方互換（既存動作不変）。
 - **サーバ（仕組みコード・Python・`tools/net/nat_server.py`）**: 1 プロセスで rendezvous（control port）＋ room ごと relay port 割り当て＆双転送。**設置・運用・費用の意思決定は行わない**（下記）。
@@ -68,15 +68,24 @@
 
 ## ローカル検証範囲と実ネットワーク要確認
 
-**ローカルで確認可能（実施・実施待ち）**:
-1. ~~loopback 2 seat ＋ ローカル mock/実 rendezvous: 交換・パンチ オーケストレーションのコードパス（実 NAT なし・メカニズム検証）~~ → Python レベル自己テスト 8/8 PASS（2026-12-11）。**GGPO 実体との end-to-end（loopback 2 seat × NAT=punch/relay/auto）はビルド後実施待ち**。
-2. リレーon .114（LAN 内の別マシン）＋ローカル 2 seat: マシン間リレー転送の end-to-end（NAT なしだが転送経路は完全）— 実施待ち。
-3. relay モード単体（loopback）: リレー経由の GGPO 接続・同期 — 実施待ち（source 検証は設計上通過する確認済み: 両側 peer=リレー address・転送 source=リレー socket）。
+**ローカル検証（完了 2026-12-11）**:
+1. **GGPO 実体との end-to-end（loopback 2 seat × nat_server.py 実物）**: 全モード PASS。
+   - `relay`: `[nat] mode=relay` → session established → loop end 8000（両 seat exit 0）。
+   - `punch`: `[nat] mode=punch peers=...`（sync 成功）→ session established → loop end 8000。
+   - `auto` + 死んだ中継ポート（`docs/ai/tmp/nat_server_bogus.py` 25599 書き換え）: `[nat] punch sync timeout; relay fallback` → relay 確立 → session established → loop end 8000。フォールバック経路の動作を実測。
+2. ~~リレーon .114 マシン間~~: **未実施（.114 SSH 鍵拒否）**。実ネットワーク確認側へ持ち越し。
+3. nat_server 自己テスト: 8/8 PASS。修正 1 件: UDP 中継の `ConnectionResetError [WinError 10054]`（送達不能 ICMP による）— recvfrom ループで continue するよう修正・再 selftest 合格。
 
 **実ネットワーク確認が必要（ローカルでは不可・明記）**:
 - 実 NAT 種別ごとのパンチ有効性（full/restricted/port-restricted/symmetric・実ルータの挙動）。
 - 実回線での fallback タイミング・latency・packet loss 下の再接続。
-- 公開仲介サーバでの実際の到達性（ firewall/ISP 挙動）。
+- 公開仲介サーバでの実際の到達性（firewall/ISP 挙動）。
+
+## デプロイ判断の記録（2026-12-11・ユーザー指示 16:21 を反映）
+
+1. **デプロイ形態（決定）**: **主 = 自前 NAT サーバ + GGPO relay**（ポート開放・ルータ設定不要で全 NAT 環境で成立・ローカル E2E 検証済み）。**P2P direct（hole punch）= 併用可**（両側がポート保持型 NAT のとき auto が自動選択・低遅延）。**ポート開放 = フォールバック専用**: NAT サーバ/relay が使えない環境、または lowest-latency 直結を好むユーザーがルータ操作できる場合のみ `-NatMode off`/`punch` で両 peer の GGPO UDP port（既定 25500 系）を双方向開放。ポート開放を主運用にしない理由: 環境ごとのルータ設定が必要で friction/サポート負荷が大きい一方、GGPO relay は無設定で成立するため。
+2. **中継器のホスティング（提案のみ・ユーザー判断待ち）**: 現行 `nat_server.py` は LAN 内 1 台で足りるが、インターネット対戦には常時起動の公開到達点が必要。候補は上表（推奨: (a) 低額 VPS）。実ネットワークでの到達性・遅延はローカル検証では確定できないため、VPS 投入後に実測で確認する。
+3. **配布物の同梱形態（ユーザー決定 2026-12-11 16:21 済み・実装済み）**: オリジナルゲームデータ（`scratch/extracted` ツリー）を同梱（私用範囲）。公開・外部配布する場合は著作権上の理由からゲームデータを同梱不可（受領者が自前データを用意する形式に戻す）。
 
 ## セキュリティ・プライバシー
 
