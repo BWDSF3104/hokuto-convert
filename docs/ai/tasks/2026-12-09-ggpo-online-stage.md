@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（run6: boot stuck 再現 4/4 確定・決定論的（eeCycle 2,501,887,191 完全一致）・blocked-wait sema9/10・symbolication 済み（sub_00297D80/002984A0/0029D7D0/0029DAF0・kernel wait sub_001027A0）。config 同一性検証済み（差分は ps2_runtime watchdog のみ）。paradox: read-only code が crawl を説明不能 → stale object/ODR 仮説。クリーンビルド検験起動済み 07:0x JST）
+**Status**: 進行中（clean rebuild 完了 exit 0・12分6秒・full clean 427/427・新 exe 60,182,016 B @ 07:10:31。run7 起動済み 07:1x JST: clean-rebuild 後 health/stuck 判定・run6 同一設定・両 seat GPU GS 証跡確認）
 **Date**: 2026-12-09
-**Next Action**: unified_clean_rebuild 完了通知待ち（30-60分・保険 wakeup 23:15 UTC）。完了後: 新 exe で online capture run7（run6 同一設定）→ 健康なら build artifact 確定＋wall 採取再開・stuck なら機構解析（sema9/10 Ghidra）へ提案記録
+**Next Action**: run7 完了通知待ち（stuck なら ~20分 トリガ loopend~509・健康なら 6501 越え/68.6k episode/75000 cap・保険 wakeup 23:20 UTC）。loopend~509 なら clean-rebuild も stuck 再現＝source/tree 原因確定→機構解析（sema9/10・sub_0029D7D0/0029DAF0・Ghidra）提案記録＋ユーザー判断。健康なら build artifact 確定＝wall 採取再開（plan step 1）
 
 ## 意図 / 背景
 
@@ -1284,6 +1284,10 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 **検証実験（recommended・起動済み）: クリーンビルド**（job `unified_clean_rebuild`・pid 5564・start 07:0x JST・log `scratch/unified_clean_rebuild.log`）: `cmake --target clean` ＋ `--target ps2EntryRunner --parallel 8`（full rebuild・全 TU を現行 header で再コンパイル）。**判定**: rebuild 後 online run が健康 → build artifact/ODR 確定＝解消・wall 採取再開。rebuild 後も stuck → binary ではなく source/tree の原因 → **機構解析（sema9/10 protocol・Ghidra）へ**（保留 sema 決定の再判断）。script: `docs/ai/tmp/unified_clean_rebuild.ps1`。
 - **run 前 exe**: 60,182,016 B @ 2026-12-11 22:06:42（build3・stuck 確認済み・rebuild で上書きされるが source から再現可能・リスク低）。
 - **next**: rebuild 完了通知後 — 新 exe で online capture run（run7・run6 と同一設定）を実施し健康/stuck を判定。
+
+**rebuild 完了（job `unified_clean_rebuild`・exit 0・12分6秒・full clean 427/427 targets）**: 新 exe **60,182,016 B @ 2026-12-12 07:10:31**（build3 と size 同一・source 同一のため期待値・mtime のみ Fresh）。全 generated part＋lib＋link 再コンパイル確認（ログ末尾 [409-426] generated parts・[426] link）。
+
+**run7 起動（clean-rebuild 後 health/stuck 判定・job `collapse_capture_run7`・pid 6120・start 2026-12-12 07:1x JST）**: run6 と同一設定（watchdog gate 500／RATE=5／SECONDS=20／SemaDiag／STALL_DUMP／cap 75000／GPU GS）のみ port 26200・dump dir `scratch/collapse_capture_dump7`・LogPrefixBase collapse_cap7・script `docs/ai/tmp/collapse_capture_run7.ps1`。起動確認: prechecks OK・両 seat 起動（seat1 pid 10172・seat2 pid 5192）・両 seat `[gs-backend] mode=gpu (explicit)` 証跡。**判定**: 健康（battle entry 6501 越え or 68.6k episode self-capture）→ build artifact/ODR 確定＝boot stuck 解消・wall 採取再開（plan step 1 へ）。stuck 再現（loopend ~509）→ binary ではなく source/tree の原因確定 → **機構解析（sema9/10 protocol・sub_0029D7D0/0029DAF0・Ghidra）へ**＝保留 sema4/9/10 決定の再判断（提案記録）。保険 wakeup 23:20 UTC。
 
 ## 完了時 Memory Bank 操作
 
