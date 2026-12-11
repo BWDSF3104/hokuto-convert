@@ -110,6 +110,7 @@ PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉�
 
 ### ビルド実行経路の使い分け（heavy / normal）
 
+- **ビルドはすべて `background_build.ps1 start` 経由で実行する（増分・短時間を問わず。ユーザー指示 2026-12-11）**: `ninja_main_dev_noltcg.ps1`・`cmake --build`・MsBuild 等のビルドコマンドを agent の bash フォアグラウンドで直呼びしない。「短時間だからフォアグラウンドでよい」という例外はない。根拠: 2026-12-11 に増分ビルドをフォアグラウンド直呼びし、シェルツールタイムアウト（420s）でビルドごと強制終了され半完成状態になった（long-running run への「turn を保持しない」条は run 用でも同様に build へ拡張）。
 - ヘビービルド（Strata を止めて回す）: フル／クリーンビルド、ビルド時間そのものを計測するビルド、巨大 TU を含む大量ステップ、見込み 10〜15 分超。Strata 稼働中に重い並列コンパイルを回して RAM を削らない。
 - 通常ビルド（Strata を生かしたまま）: 増分ビルド、ランナー実行、jump-in 単点サイクル（1 件追加 → 増分ビルド → 採取 run）を回す。
 - jump-in 単点サイクルの増分ビルドは ninja ツリーで行う: `tools/analysis/r004/ninja_main_dev_noltcg.ps1`、出力は `scratch/build/PS2Recomp_main_dev_noltcg_ninja/ps2xRuntime/ps2EntryRunner.exe`。`cmake --build scratch/build/PS2Recomp` は VS/MSBuild ツリーで unity ではなく、サイクルでは使わない。
