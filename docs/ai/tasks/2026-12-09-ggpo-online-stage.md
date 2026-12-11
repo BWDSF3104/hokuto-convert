@@ -1343,6 +1343,12 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
   - **current exe single mode 健康** → exe 無傷・stuck は online 固有（step()/GGPO driver path）→ 機構解析（GGPO driver・online boot timing）へ。
   - **current exe single mode stuck** → clean rebuild / watchdog 除去が exe を破壊（build3 single は健康だったため）→ exe 退行確定・source/build bisect へ。
 
+**single_boot_check_current 結果: exit:0・ HEALTHY（current exe single mode 健康確定）**: job `single_boot_check_current`（pid 17672・start 08:43 JST）— **vblank 9088 到達**（target 9000 越え・battle entry 6501 十分超過）・elapsed_s=218.6・runner CPU 高（161s+）・err log 30221 B / out log 21734 B・**exit:0 success**。FRAME_TIMING で vblank 進捗確認（5762@149.8s → 8147@197.3s → 9088@218.6s・fast-forward）。
+- **=> current exe（watchdog 除去・clean rebuild 後）は single mode（run() path）で健康**。exe 破壊（clean rebuild / watchdog 除去による）は **棄却**。
+- **boot stuck は online mode（step()/GGPO driver path）固有に確定**。single mode は battle entry 6501 をはるかに超過（9088）するが、online mode は vblank ~500 で stuck（run3-9・7/7）。同一 exe・同一 guest・同一 scheduler。
+- **paradox は online driver path に絞込まれた**: step() skeleton は健全確認済み・EeScheduler.cpp は 12-09 以降未変更・file scan 上 driver 関連 source は badge期と同一。しかるに badge期 online は健康（online_long/clean150k・68.6k まで）で current online は stuck。**残る説明候補**: (a) GGPO driver loop / online session SetUp に file scan が見落とした変更、(b) online mode 固有机器/実行時状態（2プロセス＋GGPO UDP・real-time同期。single は fast-forward 1プロセス）、(c) badge期「健康 online」が別条件。
+- **run8 orphan cleanup（記録）**: run8 停止時（08:35）に kill したのは pwsh launcher（12244/12292）のみで、実 runner（ps2EntryRunner.exe 10828/6536・CreationDate 07:48:44）は orphan 化し ~57分間 stuck 実行 remained（CPU 16s・port 26300/26301 占有）→ 08:46 に kill 済み。**教訓: online run 停止は launch_runner（pwsh）だけでなく Start-Process した runner 自体（子プロセス）を kill すること**（Start-Process は親 kill で子が orphan 化）。run9 は runner pid（3132/7984）を直接 kill しており orphan なし。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除
