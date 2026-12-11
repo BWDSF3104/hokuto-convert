@@ -19,22 +19,23 @@
 
 - 小型仲介サーバ（room ベース）に各 peer が JOIN（UDP）→ サーバは **観測した source ip:port**（＝公開外部地址）を Both に返す（self と peer 分）。
 - クライアントは JOIN 後に得た peer 外部地址で GGPO add_player する。
-- プロトコル（簡易テキスト UDP）: `JOIN <room> <seat>` → 応答 `RENDEZVOUS <room> <seat> <self_ip> <self_port> <peer_ip> <peer_port>`（peer 未参加なら `WAIT` を周期再送）。
+- プロトコル（簡易テキスト UDP）: `JOIN <room> <seat> <ggpo_port>` → 応答 `NAT_WAIT <room> <seat>`（peer 未参加）または `NAT_OK <room> <seat> <self_ip> <self_port> <peer_ip> <peer_port> <peer_ggpo_port> <relay_ip> <relay_port>`（peer 参加後・両 seat へ push/再送応答）。
 
 ### 2. ホールパンチンク（本命）
 
-1. 両 seat がランデブー参加・peer 外部地址を取得。
-2. 両 seat が GGPO session を localPort で開始し、add_player に **peer 外部地址** を指定。
+1. 両 seat がランデブー参加・peer 外部地址を取得。**JOIN は自分の GGPO bind port（PS2X_GGPO_PORT）も報告**し、サーバは peer の ggpo port を NAT_OK で返す（`JOIN <room> <seat> <ggpo_port>` → `NAT_OK ... <peer_ggpo_port> <relay_ip> <relay_port>`）。
+2. 両 seat が GGPO session を localPort で開始し、add_player に **(peer 公開 IP, peer ggpo port)** を指定。
 3. DLL の SyncRequest 再送（0.5s/2s）が両側から同時送られ、NAT の穴を開放。SyncReply 到達で `CONNECTED_TO_PEER`（1000）→ 同期へ。
-4. 有効範囲: full cone / restricted cone / port-restricted cone（両側が同時に送るため）。**symmetric NAT は外部 port が宛先ごとに変わるためパンチ不可 → リレーへ**。
+4. **前提（明記）**: GGPO は受信パケットの source address が設定 peer 地址と一致することを検証する（`udp_proto.cpp:291-298` HandlesMsg: ip と port の両方比較）。したがってパンチ成立には **NAT が port を保存すること**（内部 25500 → 外部 25500 的な,maping）が必要。port 非保存 NAT では source 不一致で破棄され同期 timeout → **auto モードはリレーへフォールバック**（取り分確保）。
+5. 有効範囲: port 保存型 full/restricted/port-restricted cone NAT。symmetric NAT は不可 → リレー。
 
 ### 3. リレーフォールバック（穴が開かない環境向け・手動ポート開放に依存しない）
 
 - auto/punch モードで接続 timeout（既定 20s・`PS2X_GGPO_PUNCH_TIMEOUT_MS`）内的に CONNECTED しない場合:
-  1. session を close し、**remote 地址をリレーサーバの地址に差し替えて再開**（add_player 時に固定されるため再起動が必要。接続フェーズ限定で実施するためゲーム進行への影響なし）。
-  2. リレーは room ごとに 2 endpoint を紐付け、UDP を双転送（GGPO パケットは透過。magic/seq はそのまま通る）。
+  1. session を close し、**remote 地址をリレーサーバの room port に差し替えて再開**（add_player 時に固定されるため再起動が必要。接続フェーズ限定で実施するためゲーム進行への影響なし）。
+  2. リレーは room ごとの UDP port に 2 endpoint を紐付け双転送。GGPO の source 検証（上述）とはRelation: **リレー経由では両側とも peer=リレー address を設定するため、転送パケットの source（リレー socket）が設定 peer と一致し検証を通過する** = 透過的に成立（udp_proto.cpp の magic/seq 検証も両端間 end-to-end で正常）。
   3. 再送ループによりリレー経由でも接続は自動Establish。
-- リレー運用要件: 公開 UDP port 1 つのみ（手動ポート開放不要・両側とも外向け送信のみ）。
+- リレー運用要件: 公開 UDP port 数個のみ（control 1 + room ごと 1・手動ポート開放は不要・両側とも外向け送信のみ）。
 - トレードオフ: リレー往復分 latency 増（地域による）。symmetric NAT でも接続可能にする最後の取り分。
 
 ### 4. 環境変数（クライアント）
@@ -47,10 +48,11 @@
 | `PS2X_GGPO_RELAY` | なし | `host:port`（relay/auto fallback 用） |
 | `PS2X_GGPO_PUNCH_TIMEOUT_MS` | 20000 | auto の fallback 判定時間 |
 
-### 5. 実装コンポーネント
+### 5. 実装コンポーネント（状態: コード記述済み・ビルド検証待ち）
 
-- **クライアント（C++・runner 側）**: `src/runner/ggpo_nat.cpp/h`（winsock2 を含むため ggpo_wsa.cpp と同じく unity 除外 TU）。`ggpo_session.cpp` の startSession に統合: nat モードでランデブー → peer 外部地址（またはリレー地址）を add_player に供給。auto は接続待ち timeout → session 再起動（relay 地址）。
-- **サーバ（仕組みコード・Python・tools/net/）**: `rendezvous_server.py`（room→observed addr 交換）、`relay_server.py`（room→2 endpoint UDP 双転送）。**設置・運用・費用の意思決定は行わない**（下記）。
+- **クライアント（C++・runner 側）**: `src/runner/ggpo_nat.cpp/h`（winsock2 を含むため ggpo_wsa.cpp と同じく unity 除外 TU・CMakeLists に SKIP_UNITY 追加済み）。`src/main.cpp` の online ループ battle entry に統合: nat モードでランデブー解決 → punch は (peer_ip, peer_ggpo_port)、relay は (relay_ip, relay_port) を startSession に供給。auto は punch sync timeout → shutdown → relay 地址で再起動 → 再 sync。既定 off で後方互換（既存動作不変）。
+- **サーバ（仕組みコード・Python・`tools/net/nat_server.py`）**: 1 プロセスで rendezvous（control port）＋ room ごと relay port 割り当て＆双転送。**設置・運用・費用の意思決定は行わない**（下記）。
+- **自己テスト（Python レベル・2026-12-11 実施）**: `docs/ai/tmp/nat_server_selftest.py` — NAT_WAIT/NAT_OK 交換（ggpo_port エコー込み）・relay endpoint 登録＋双方向転送 **8/8 PASS**。
 - 仲介サーバは 1 プロセスで両機能持たせてもよい（設置時に判断）。
 
 ## 仲介サーバの置き場所（提案のみ・実施しない・ユーザー判断待ち）
@@ -66,10 +68,10 @@
 
 ## ローカル検証範囲と実ネットワーク要確認
 
-**ローカルで確認可能（実施）**:
-1. loopback 2 seat ＋ ローカル mock/実 rendezvous: 交換・パンチ オーケストレーションのコードパス（実 NAT なし・メカニズム検証）。
-2. リレーon .114（LAN 内の別マシン）＋ローカル 2 seat: マシン間リレー転送の end-to-end（NAT なしだが転送経路は完全）。
-3. relay モード単体（loopback）: リレー経由の GGPO 接続・同期。
+**ローカルで確認可能（実施・実施待ち）**:
+1. ~~loopback 2 seat ＋ ローカル mock/実 rendezvous: 交換・パンチ オーケストレーションのコードパス（実 NAT なし・メカニズム検証）~~ → Python レベル自己テスト 8/8 PASS（2026-12-11）。**GGPO 実体との end-to-end（loopback 2 seat × NAT=punch/relay/auto）はビルド後実施待ち**。
+2. リレーon .114（LAN 内の別マシン）＋ローカル 2 seat: マシン間リレー転送の end-to-end（NAT なしだが転送経路は完全）— 実施待ち。
+3. relay モード単体（loopback）: リレー経由の GGPO 接続・同期 — 実施待ち（source 検証は設計上通過する確認済み: 両側 peer=リレー address・転送 source=リレー socket）。
 
 **実ネットワーク確認が必要（ローカルでは不可・明記）**:
 - 実 NAT 種別ごとのパンチ有効性（full/restricted/port-restricted/symmetric・実ルータの挙動）。
