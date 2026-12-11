@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（戦闘速度低下追求完了: 主因=(1) CPU GS フォールバック設定 ~17x/2.6x（禁止＋デフォルト GPU 実装済み・検証 3 経路 PASS）(2) ステージ/コンテンツ負荷 ~3x（石像 23.07 vs 都市 7.94 ms/vblank・GPU GS）(3) run 間ばらつき 1.8-2x。デモ窗（戦闘等価）に era 退行なし: curdev_gs_b 3.23 ms/vblank ≈ 歴史的 3.3 → bisect 不要。旧 exe era 再計測は 2/2 stall で不可（r085b が baseline）。）
+**Status**: 進行中→完了報告待ち（60fps 最適化: 目標到達済み — 石像 stage ≤16.7 ms/vblank を dev 6.41/6.52・release 6.55 で複数回確認。gs_1 23.07 は outlier（再現せず・LTO 仮説棄却）。内訳: game thread saturated・EE 実行支配・GS worker 並列 7.2-8.3 ms/vblank（DLL 内部未計測）。最適化対策不要。）
 **Date**: 2026-12-09
-**Next Action**: 別指示待ち: 実戦闘窗 60fps 最適化（都市 stage 7.94 vs 石像 stage 23.07 ms/vblank・ステージ/コンテンツ側・GPU GS 前提）。判断待ちは他なし。
+**Next Action**: 記録 commit/push 後、完了報告。別指示待ち: gs_1 outlier 再発時 release PROF build 内訳計測（optional）。
 
 ## 意図 / 背景
 
@@ -1040,6 +1040,23 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **寄与（最終・大きい順）**: (1) CPU GS フォールバック: boot/menu ~17x（66.84/56.09 vs 3.85/3.72 ms/vblank）・戦闘窓 ~2.6x（60.85 vs 23.07）— 設定レベル・禁止＋デフォルト GPU 実装済みで恒久対策。(2) ステージ／コンテンツ負荷: 戦闘窓 ~3x（石像 23.07 vs 都市 7.94・GPU GS）；デモ窗 3.2-5.9 ms/vblank（実戦闘より軽い）。(3) run 間ばらつき／pause: 1.8-2x（curdev a/b デモ窗 5.87 vs 3.23・cpu_1/2 17-19%）・低速セグメント 15-20 ms/vblank。(4) era 退行: なし（デモ窗 curdev_gs_b ≈ 歴史的）。
 - **残る論点（別指示）**: 実戦闘窗の 60fps 可否 — 都市 stage 7.94 ms/vblank（60fps 圏）vs 石像 stage 23.07 ms/vblank（不可）・GPU GS。ステージ／コンテンツ側最適化は別途指示。実戦闘窗の歴史的 baseline は無し（歴史的 300fps はデモシーン）。
 - **記録**: 本節完了・commit/push 済み。
+
+### 60fps 最適化（継続指示 2026-12-11・進行中）
+
+- **目標**: 石像 stage 戦闘窓 ≤16.7 ms/vblank（60fps）。GPU GS のみ（CPU GS 禁止・ユーザー決定 2026-12-11）。
+- **計装**: `PS2X_FRAME_PROF=1`（env ゲート・OFF 時ゼロ影響）。observer thread が batch 粒度（fast-forward の host loop yield 単位・per-vblank 検出不可能）で `[frame-prof]` wall / VIF+GIF ハンドラ / GS caller / process CPU / gameThread CPU を出力。accumulation: processVIF0/1Data・processGIFPacket×2・processPendingTransfers（VIFGIF・ネスト最外層のみ）＋GS::processGIFPacket（GS caller）＋sampleCpu（ps2_frame_prof.cpp・独立 TU・unity 除外・ggpo_wsa 先例）。other_cpu = proc−game（二つの直接計測の差・**内部分割は未計測**（DLL ブラックボックス））。EE は game_cpu から直接計測 VIF/GIF を除いた値として提示（残差帰属ではない）。
+- **dev ninja・GPU GS・戦闘窓（6600-9000）・Strata 稼働・fast-forward**:
+  - 石像 stage × 戦闘能動: prof_14 wall **6.52** / prof_18 wall **6.41** ms/vblank；vifgif 0.77/0.82・gs_caller 0.09/0.09・game 5.96/6.27・other 7.24/7.51・proc 13.2/13.8。
+  - 都市 stage × 戦闘能動: prof_19 wall 6.70・prof_2/5 6.64/7.08；vifgif ~0.8・gs_caller ~0.1・game 6.46-6.84・other 7.18-8.31。
+  - pause menu 開放（軽量・戦闘能動から除外）: prof_3/4/12/13/16/17 wall 4.57-5.00。
+  - **game thread CPU ≈ wall（saturated）** → critical path = game thread；game thread 内 VIF/GIF＋GS caller は小（~0.9）→ **EE ゲスト実行が支配**。non-game threads（GS ワーカー等）は並列で 7.2-8.3 ms/vblank CPU（内部分割未計測）。
+  - **dev ツリーでは石像 ≈ 都市**（6.4-6.5 vs 6.4-7.1・stage 差なし）。
+- **release の再現確認（rel_statue_1・release exe ×4・observer・16:28-16:31 JST・exit 0・2分56秒）**: 戦闘窓 rel_1 7.32 / rel_2 6.59 / rel_3 **6.55** / rel_4 6.49 ms/vblank。stage: rel_1/2/4 都市・**rel_3 石像（frame.png・timer 54・戦闘能動）** → **release 石像 6.55 ms/vblank ≤16.7**。→ **gs_1 の 23.07 は outlier**（再現せず：release 4 run＋dev 7 run・石像 3 回すべて 6.4-6.6）。**LTO 仮説棄却**（build 設定による石像固有遅延は存在しない）。設定差分（release = LTO ON/logs OFF・dev = LTO OFF/logs ON）は速度差の説明にならない。
+- **gs_1 outlier ノート**: 23.07 ms/vblank（石像・release・単一 run・14:59 JST）は再現せず・原因未解明（transient machine contention か未記録の一要因か）。**再発時は release exe への PROF build 投入で内訳計測**（現行 release exe は PROF 未計装）。恒久事実としては扱わない。
+- **stage lottery**: 石像検出率低（prof 1/7・rel 1/4・gs 1/2）。frame.png で stage＋pause menu 状態を run ごとに確認（menu 開放 run = 軽量・戦闘能動から除外）。
+- **目標到達（完了）**: 石像 stage ≤16.7 ms/vblank を**複数回確認**: dev ninja 6.41（prof_18）/ 6.52（prof_14）・release 6.55（rel_3）— 2 build × 3 run・ばらつき 6.41-6.55（±2%）。都市 stage も 6.49-7.94 で同上 ≤16.7。**60fps 最適化対策は不要**（目標は baseline で充足）。
+- **optional 提案（実施しない・記録のみ）**: (1) gs_1 類型 outlier 再発時の release PROF build 内訳計測。(2) single mode（GGPO session 外）での dirty marking default OFF（micro・目標到達済みのため実施しない）。(3) pause menu 開放時の lightweight 化（戦闘能動の worst case ではないため不要）。
+- **next**: 記録/commit/push/完了報告（停止条件: 石像 ≤16.7 複数回確認 → 完了）。
 
 ## 完了時 Memory Bank 操作
 
