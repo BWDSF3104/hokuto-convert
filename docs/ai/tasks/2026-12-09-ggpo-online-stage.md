@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中→完了報告待ち（60fps 最適化: 目標到達済み — 石像 stage ≤16.7 ms/vblank を dev 6.41/6.52・release 6.55 で複数回確認。gs_1 23.07 は outlier（再現せず・LTO 仮説棄却）。内訳: game thread saturated・EE 実行支配・GS worker 並列 7.2-8.3 ms/vblank（DLL 内部未計測）。最適化対策不要。）
+**Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: 記録 commit/push 後、完了報告。別指示待ち: gs_1 outlier 再発時 release PROF build 内訳計測（optional）。
+**Next Action**: ggpo_gsinit_build（pid 2120・background_build 経由）完了通知を待ち、exe 更新確認後 online_gpu_seat1/2 を -GsOn で再実行し GPU GS 証跡・同期・ロールバック・ハングなしを検証して項目2を記録
 
 ## 意図 / 背景
 
