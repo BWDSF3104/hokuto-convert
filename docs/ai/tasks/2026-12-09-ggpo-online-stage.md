@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（§1/§2 調査完了 — §1: page 907 risk 領域確定（Ghidra READ=16・ゲームが読む）＋ writer static 特定不能（host 側 unmarked write・KI-42 型 runtime tracing 要）、§2: seat2 rc=4=GGPO_ERRORCODE_PREDICTION_THRESHOLD（速度非対差 .104 slow/.114 fast）確認＋両側検証可能と訂正（seat2 selfcheck 264 件は errLog に存在・seat1 一致・決定論的）— 両方 stop 条件該当 → iso11 不実施・gate ON block・OFF 維持）
+**Status**: 進行中（delta gate ON マイルストーン達成 — iso11 両側 PASS: seat1 180/180 match=1・missed 0、seat2 264 件全 match=1・missed 0、frames 197-199 reconHash 両側一致・frame 200 base rdramHash 両側同一 0xe660fc41c3b96ce5。page 907（0x38b000）gap は MC stub の unmarked rdram write-back（sceMcSync/sceMcGetInfo）と確定し markMcRdramWriteback で修正済み（KI-42 (a) 形・scratch・全 8 write op）。ggpoDeltaSaveEnabled default を ON 反転（scratch のみ・runner 実効・env =0 で opt-out）。決定記録 docs/ai/decisions/2026-12-11-ggpo-delta-gate-on.md（M4 default-OFF hold supersede）。seat2 exit 1 は既知 anomaly・データ有効）
 **Date**: 2026-12-09
-**Next Action**: ユーザー判断待ち: (1) page 907（0x38b000）gap の host 側 unmarked writer を runtime write-tracing（KI-42 型 windowed capture）で特定 → targeted ps2MarkRdramDirty 修正（guest コード修正は不可・host 経路のみ） (2) seat2 rc=4/pacing（速度非対称＋prediction threshold・大規模 pacing/sync・debug OVERHEAD 起因か production でも発生か要評価）。gate は OFF 維持。ggpo_session.cpp save-time check 修正は scratch のみ（vendor/unified 未同期・指示どおり）。
+**Next Action**: ユーザー判断待ち（残課題・gate ON のブロッカーにしない）: (1) ggpo_session.cpp（save-time check 訂正＋gate 反転）と MemoryCard.cpp（markMcRdramWriteback）の vendor/unified への同期（マイルストーン・本指示では非 sync のため scratch のみ）。(2) battle-window marking 完全性検証（KI-42・iso11 は session 窓 boot/attract のみ）— desync 検出（§7.6）時のみ再検証へ。(3) KI-40 MC host 状態 save coverage（別.major 作業）。(4) M4 rule 本文の default OFF 記載更新（follow-up）。本指示 §1〜§3＋gate ON は完了済み。
 
 ## 意図 / 背景
 
@@ -848,7 +848,55 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - page 907 gap: runtime write-tracing（KI-42 型 windowed capture）で host 側 unmarked writer 特定 → targeted `ps2MarkRdramDirty` 修正（KI-42 並の調査労力・guest コード修正は不可・host 経路のみ）。
 - seat2 rc=4/pacing: 速度非対称（.104 slow 0.658fps / .114 fast 428fps）＋prediction threshold — pacing/sync 設計（大規模）。**debug OVERHEAD 起因（test harness）か production（no-debug）でも発生いか要評価**（iso10 は DEBUG+SEAT_LOG 込みのため）。
 - 小改善（任意・未適用）: wrapper filter（`ggpo_session_live_seat.ps1:82`）に `[ggpo:dbg]`/`[ggpo:seat]` 追加で将来 run.log の selfcheck 完全性向上（iso11 不実施のため今回は適用しない）。
-- **`ggpo_session.cpp` 修正（save-time check 訂正）は scratch のみ・vendor/unified 未同期**（ユーザー指示「この指示では sync しない」どおり・残課題として記録）。
+- **`ggpo_session.cpp` 修正（save-time check 訂正）は scratch のみ・vendor/unified 未同期**（ユーザー指示「この指示では syncしない」どおり・残課題として記録）。
+
+### page 907 runtime write-tracing（2026-12-11 03:2x JST〜・ユーザー指示: §1 tracing → §2 targeted 修正 → §3 iso11）: trace 拡張＋/MAP・heavy cycle 投入中
+
+**ユーザー指示（本ラウンド）**: §1 KI-42 型 runtime write-tracing で host 側 unmarked writer 特定 → writer 特定時のみ §2 KI-42 (a) 同形の targeted `ps2MarkRdramDirty` 修正（scratch のみ・guest コード修正不可・大規模は実装せず停止）→ §3 iso11 再検証（iso10 条件・両側 live==recon＋missed 0 通過で **gate ON 即切替**（KI-40 はブロッカーにしない・ユーザー承認済み））。seat2 pacing／ggpo_session.cpp の vendor/unified sync は対象外。割込み禁止。
+
+**trace 拡張（scratch・diagnostic・KI-42 先行例準拠）**: `ps2_rdram_write_trace.cpp` に dirty-bitmap mark 状態の discriminator を追加 — trap 時に `g_ps2RdramDirtyBitmap[page]` を read（local extern 宣言・ps2_memory.h は windows.h macro 衝突のため include せず）。entry に `firstTrapMarked`（初回 trap 時 state）＋ `unmarkedTraps`（trap 時 unmarked の数）を記録・dump 行に `markedFirst=/unmarked=` 出力。**判定ロジック**: guest fast-write は store 前に mark 済み（trap 時 marked=1）→ `unmarked>0` の entry が marking バイパス writer の候補。write 後に mark する host 経路も unmarked>0 になりうるため caller 監査で区別。ヘッダコメントも更新。
+
+**ビルド設定**: ggpo_release を `CMAKE_EXE_LINKER_FLAGS=/machine:x64 /INCREMENTAL:NO /MAP` で再 configure（成功・LINK_FLAGS に /MAP 反映確認・再コンパイル対象は trace TU＋その header include TU のみ・LTO 再リンク）。offline symbolization 用（KI-42 は MAP 符号化で `ps2_stubs::memset`/`basic_filebuf::xsgetn` 等を特定済み・capstone 5.0.7 利用可・pdbparse 不在）。
+
+**trace run（job `ggpo_strata_p907_trace`・background pid=17276・log `scratch/p907_trace_bg.log`・開始 2026-12-11 03:2x JST）**: iso10 ハーネス同一（200f / frame delay 2 / ConnectTimeoutMs 180000 / DELTA+DEBUG+SEAT_LOG=1 / seat1=.104 / seat2=.114 profile ggpo-live-seat2-heavy-delta）＋ **seat1 のみ** `PS2X_RDRAM_WRITE_TRACE=1`＋`PS2X_RDRAM_WRITE_TRACE_RANGE=0x38b000-0x38c000`（1 ページ・protect は rdram 確保時〜・window は default active・dump は session 終了時 main.cpp:601）。seat2 は無変更（gap は両 seat 決定論的・seat1 データで十分）。PreRunCommand で exe を .114 へ copy。build 前 exe: 58,519,552 B @ 2026-12-11 02:18:08。
+
+**インシデントと再投入（2026-12-11 03:25〜07:35 JST）**: 初回 cycle（slug `ggpo_strata_p907_trace`・03:22:11 開始）は build フェーズの exe LTCG link 開始直後（03:25:08・exe 2,097,152 B で truncate）に **worker プロセスツリーが黙って死亡**（status は stale "running"・log 末尾 03:25:08・link/ninja/worker 全消滅）。03:25 近辺の OOM/WER/Resource-Exhaustion イベントなし・minidump なし。別事象として **03:49:02 svchost 起点のシャットダウン（Event 1074・Windows Update 系・double reboot）→ 03:51:47 再起動**（クリーン・Kernel-Power 41 なし）。worker 死の直接原因は不確定（非決定論・iso10 は 49分完走済み・turn 終了では kill されない）。**復旧**: truncate exe を `kilo-safe-remove`（ゴミ箱）・lib（297,730,536 B @ 03:25:06・完成）と objects（trace TU 03:24:55 コンパイル成功＝trace 拡張はコンパイル通過）は保持 → exe のみ再リンク状態に整える。**再投入**（slug `ggpo_strata_p907_trace2`・07:36 JST・background pid=7908・log `scratch/p907_trace2_bg.log`）: 条件は初回と同一（seat1 trace env・seat2 無変更・seat2 slug `ggpo_p907_seat2` は run フェーズ未到達のため未投入・freed）。Strata は再起動後 auto-start 済み（port 8086・pid 16632）・cycle が build 中 stop／終端 restore。build 前 exe: なし（削除済み）・前exe 58,519,552 B @ 02:18:08 は iso10 版。.114 exe は iso10 版のまま（PreRunCommand が再 build 後に copy）。
+
+**次の一歩**: cycle 完了通知後 — (1) seat1 err.log の `[rdram-trace]` dump 解析（unmarked>0 entry の caller RVA を MAP 符号化・source 監査で culprit 経路確定）→ (2) culprit が host 経路で KI-42 (a) 同形（該当 read/write 経路への `ps2MarkRdramDirty` 追加・小規模）なら修正→再 build→iso11（logging 条件は §3 指示「logging OFF」＝SEAT_LOG/TIMING off・selfcheck 検証に必要 DEBUG=1 は維持と解釈・報告に明記）→ 両側 live==recon＋missed 0 なら gate ON 即切替。culprit 特定不能または大規模修正必要なら記録＋報告＋停止（iso11 不実施・gate OFF 維持）。
+
+### page 907 culprit 特定＋MC marking 修正＋iso11 投入（2026-12-11 08:15〜08:4x JST・ユーザー指示 03:15/07:35 続行）: culprit＝MC stub の unmarked rdram write-back → KI-42 (a) 形修正 → iso11 再検証投入
+
+**trace run 完走（ggpo_strata_p907_trace2・exit 0・08:21:54 JST・Strata restore 済み）**: gap 再現確認 — seat1 selfcheck frames 197/198/199 match=0・reconHash iso10 と完全一致（0x40a1785af74d34c3 / 0x2629de27d6f9631a / 0x849d64ea4dcb1fe7）・missed page 907・他 177 match=1。trace dump: total_traps=8839・distinct=26・db_pending=8839 db_fallback=0（clean capture）。seat2（ggpo_p907_seat2・exit 1＝既知 anomaly・errLog 305,595 B @ 08:20:45 に selfcheck 存在）。
+
+**符号化の要点（恒久）**: MSVC /MAP「Address Publics by Value」の `segment:offset`（例 0001:03416b10）は **RVA ではない**（VA−base と 0x1000 ずれる）。正しい RVA＝**VA 列（16 hex）− preferred base（0x140000000）**。trace rip（module offset）は RVA。解析スクリプト `docs/ai/tmp/analyze_p907_trace.py` を VA-base 方式に修正（183,726 symbols）。
+
+**culprit 確定（地址範囲＋source 両立証）**: page 0x38b000 へ frames 197-199（seq 8800-8838・両 seat 決定論的）に unmarked write をしたのは **MC stub**：
+- **`sceMcSync`**（MemoryCard.cpp:1209・rip 0x3417f66/0x3417f7c ∈ [0x3417eb0, 0x3418370)）: `getMemPtr(rdram, cmdPtr/resultPtr)` へ `std::memcpy` で cmd/result 4B 書込み・**mark 無し**（1238/1245）。KI-40 が frame 197-198 発火を記録済み（guest RAM への cmd/result 書き戻し）。
+- **`sceMcGetInfo`**（MemoryCard.cpp:875・rip 0x3416b9a/0x3416bb1）: typePtr/freePtr/formatPtr へ info 4B×3 `memcpy`・**mark 無し**（906/913/920）。
+- caller に guest MC 管理系統 `sub_0029E8D0`/`sub_0029E7E0`（KI-40 §Resolution の MC caller 系統と一致）＋ `dispatchGuestBranch`。
+- **CRT AVX fill（rip 0x94b7d8e0-d90b・uniform memset）は gap 非因**: caller `ps2_stubs::memset`（LibC.cpp:171）は `::memset`（195）の**後に** `ps2MarkRdramDirty`（199-203）→ trap 時 unmarked だが後に mark され delta に乗る（KI-42 CD 修正と同じ post-mark 形・ benign）。boot の rep stosb fill（seq 64-4159・4096）も base(190) full save で捕捉済み。
+
+**修正（KI-42 (a) 同形・targeted・scratch のみ・guest コード非変更）**: `MemoryCard.cpp` に局所ヘルパ `markMcRdramWriteback(rdram, dst, size)`（anonymous namespace・bounds-checked: rdram 外/scratchpad は no-op・tracking OFF 時 no-op・room クランプ・LibC memset パターン踏襲）を追加し、**全 8 MC guest-rdram write op に適用**: sceMcSync（cmd/result×2）・sceMcGetInfo（type/free/format×3）・writeMcCString（文字列）・GetDir/TblGetDir（bulk memcpy）・sceMcRead（fread・bytesRead で mark）。監査: MemoryCard.cpp の全 getMemPtr+write site を網羅（read 系は mark 不要・sceMcWrite は rdram read）。**単一 TU コンパイル検証済み**（MemoryCard.cpp.obj build 成功・エラーなし）。
+
+**KI-40 との関係（混同しない）**: KI-40＝MC **host 状態**（g_mcCommandPending/LastCmd/LastResult・open files）が GameState save/restore 未カバー → rollback 窓が MC 操作を跨ぐと乖離（synctest frame 198・§12.8 で rollback 範囲を session 窓に限定しクローズ済み・archive）。本 gap＝MC **rdram 書き込みの marking 欠落**（delta save がページを見落とす）。同 MC 系統・同 frames 197-199 だが修正は marking（targeted・小規模）であり save coverage 拡張ではない。ユーザー指示どおり KI-40 は gate ON のブロッカーにしない。
+
+**iso11 再検証投入（slug `ggpo_strata_iso_11`・background pid=15732・log `scratch/iso11_bg.log`・08:4x JST）**: 条件＝iso10 − logging（seat1 `PS2X_GGPO_SEAT_LOG=0`・rdram write-trace 外）＋ **DEBUG=1 維持**（pass 基準「両側 live==recon＋missed 0」は [ggpo:dbg] selfcheck から測るため）＋ DELTA=1 env（code default は OFF 維持・gate 切替は pass 後のみ）＋ 200f/delay 2/ConnectTimeout 180000。seat2 は固定 relay profile `ggpo-live-seat2-heavy-delta`（DELTA+DEBUG+SEAT_LOG・SEAT_LOG noise は selfcheck 基準に非影響・報告に明記）。PreRunCommand で修正済み exe を .114 へ copy。build 前 exe: trace2 版 58,519,552 B @ 08:15:35（MC 修正前）。
+
+**次の一歩（完了通知後）**: seat1 err.log＋seat2 errLog（.114 `ggpo_live_seat2_err.log`）の selfcheck を確認 — **全 frame match=1・diffPages=0・missed page 行ゼロ・両側 live==recon** なら **delta gate を code default へ ON 切替**（ggpoDeltaSaveEnabled の default・ユーザー承認済み即切替・KI-40 はブロッカーにしない）→ 記録・commit・push・報告。match=0/missed 残るなら残 gap を記録・報告・停止（gate ON しない・フルセーブ検証のループはしない）。
+
+### iso11 PASS＋delta gate ON 切替（2026-12-11 09:10〜09:2x JST・job `ggpo_strata_iso_11` exit 0・40分6秒）: 基準達成・gate ON（scratch）
+
+**iso11 結果 — 基準「両側 live==recon＋missed 0」達成（PASS）**:
+- **seat1（.104・`ggpo_strata_iso11_seat1_err.log` 35,630 B）**: selfcheck **180/180 match=1・diffPages=0・missed page 0**・match=0 ゼロ。gap だった frames 197/198/199 も **match=1**（reconHash 0xd9f958075d227120 / 0x85d808d2d5bd3dcd / 0x6755f696fd2d7990）。save frame=200 mode=base rdramHash=0xe660fc41c3b96ce5。
+- **seat2（.114・`ggpo_live_seat2_err.log` 225,198 B @ 09:13:48）**: selfcheck **264 件（frames 1-199・rollback 含む）全 match=1・missed 0**・frames 197/198/199 reconHash が **seat1 と完全一致**（決定論的両側一致）。save frame=200 mode=base rdramHash=0xe660fc41c3b96ce5（**seat1 と同一**）。timing frames=200 完走（fps_equiv 466）。
+- **seat2 exit 1 は既知 anomaly**（rc=4 storm/pacing・セッション完走後・selfcheck データは有効・iso10 と同一・pacing は対象外）。
+- build: exe 58,520,576 B @ 09:10:28（MC 修正込み・trace2 版 58,519,552 より増加）→ .114 へ copy。Strata restore 済み（09:15:17）。
+
+**delta gate ON 切替（ユーザー承認済み即切替・scratch tree）**: `ggpoDeltaSaveEnabled()`（ggpo_session.cpp:117-121）の default を反転 — `return env == nullptr || std::strcmp(env, "0") != 0;`（env 未設定または ≠"0" → delta save 有効・`="0"` のみ full saveState fallback）。**scratch/vendor_unified のみ**（runner ビルドツリー＝実効）。`vendor/unified`（repo 正典）への sync は save-time check 修正同上・延期（残課題・指示どおり非 sync）。決定記録: `docs/ai/decisions/2026-12-11-ggpo-delta-gate-on.md`（M4 default-OFF hold を supersede・battle-window 未検証 caveat＋desync 検出 §7.6 バックストップを明記）。
+
+**残課題（gate ON のブロッカーにしない・報告のみ）**: (1) ggpo_session.cpp（save-time check 訂正＋gate 反転）と MemoryCard.cpp（markMcRdramWriteback）は **scratch のみ・vendor/unified 未同期** — 将来のマイルストーン同期対象。(2) battle-window marking 完全性未検証（KI-42・iso11 は session 窓 boot/attract のみ検証）— desync 検出がバックストップ。(3) KI-40（MC host 状態 save coverage）は別.major 作業・非ブロッカー。(4) M4 rule 本文は依然 default OFF 記載（本文更新は別 follow-up）。
+
+**次の一歩**: 本指示（§1 tracing → §2 修正 → §3 iso11 → gate ON）は完了。commit・push・報告して停止。後続（ユーザー判断）: vendor/unified への ggpo_session.cpp/MemoryCard.cpp 同期（マイルストーン）、battle-window marking 検証（desync 検出時）、KI-40 MC save coverage（別.major）。
 
 ## 完了時 Memory Bank 操作
 
