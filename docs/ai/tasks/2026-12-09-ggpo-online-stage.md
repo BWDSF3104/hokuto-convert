@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（Step 1-3 完了＋Step 4 締め: 戦闘 60fps 未達（~17fps・step ~56ms・8000f 実測）でクローズ。(a) 正式計測は既知値のため省略・(c) desync/enum≠2 終了は将来作業延期・delta gate ON 維持。次: 戦闘 step 内訳計測（GGPO 関連優先））
+**Status**: 進行中（Step 1-4 ＋ single-mode 内訳計測完了: 戦闘 58.5ms/vblank single mode＝ゲーム側実負荷確定（session inflation ではない・GGPO 主因でないと否定）。ただし dev noltcg build 基準；release は boot 8.6ms vs dev 55.9ms（~6.5x）で release 戦闘は遥かに速い可能性→real fps は release 計測要。残: release 戦闘計測判断・計測コード残留判断）
 **Date**: 2026-12-09
-**Next Action**: 戦闘 step ~56ms の内訳計測（GGPO 関連ソース優先: セッション進行・入力・save/restore・同期・peer-wait）。既存 PS2X_GGPO_PHASE_TIMING＋[ggpo:timing] を使用、不足時のみ最小 env ゲート計測追加。内訳と最適化候補（削減見込み付き）を記録・報告して停止（最適化実装は別指示）
+**Next Action**: 判断待ち: (1) release mode 戦闘計測を実行するか（real 戦闘 fps 確定・60fps 可否）。(2) PS2X_FRAME_TIMING observer thread（default OFF・zero-when-off）を残留か revert か。内訳記録済み（task file）。最適化実装は別指示
 
 ## 意図 / 背景
 
@@ -1003,6 +1003,16 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **(c) Step 3 残インクリメントは延期（破棄せず・将来作業）**: (1) `enum≠2` 同時終了検証（戦闘が 8000f 内に未終了のため未観測・§11-5）、(2) desync/state hash の明示計測（online ループへの state hash 比較組込・§9.3）。これらは将来作業として延期。
 - **delta gate ON は維持**。
 - **step ~56ms の構造（ggpo_session.cpp:886-918）**: `[ggpo:timing]` step は `_runtime.step(fi)` のみラップ（:908-910）＝純粋なゲストフレームシミュレーション（再コンパイル EE + GS 描画 + DMA/VIF）。GGPO の `ggpo_synchronize_input`（:896）・`ggpo_advance_frame`（:916）は step timing に含まれない。save/restore/sync は別枠で低コスト。boot/attract window の step ~5.6ms（旧 Step 4・session mode）と同条件（session）でscene 差のみ → 50ms 差は戦闘 scene のゲーム側負荷。詳細内訳は別計測（GGPO 関連優先）で確定させる。
+
+### Single-mode 戦闘内訳計測: ゲーム側実負荷確定＋build（dev noltcg）注記（2026-12-11）
+
+- **目的**: 戦闘 ~50ms step がゲーム側実負荷か session/2-process/PHASE_TIMING の inflation かを確定（ユーザー疑問「画面確認時にこんなに重かった覚えはない」への回答）。
+- **手法**: single mode（GGPO session なし・1 プロセス）＋ deterministic ＋ fast-forward（`PS2X_R013_TARGET_VBLANK=9000`）＋ scenario→戦闘＋`PS2X_FRAME_TIMING=1` observer thread（新設・default OFF・OFF 時 zero impact・vblank 進行ごとに `(vblank, elapsed_s)` log）＋診断 OFF（clean）。job `single_battle_timing_run`（exit 0・7分41秒）。frame.png で戦闘到達確認（Kenshiro vs Raoh・CHALLENGER bars）。
+- **結果（single mode・clean）**: 戦闘 window（vblank 6600-9028）**58.51 ms/vblank（17.1 fps）**、boot/menu（1000-6000）55.89 ms/vblank（17.9 fps）、overall 50.37 ms/vblank。
+- **結論 1（ゲーム側確定）**: single mode 戦闘 58.5ms ≈ session mode 54-56ms → **戦闘はゲーム側実負荷、session/2-process inflation ではない**。GGPO は主因でない（single mode に GGPO なくても同速度）。ユーザーの「session inflation」仮説は不支持。
+- **結論 2（build 注記・重要）**: 本計測は **dev noltcg build**（fast-iteration・無最適化寄り）。旧 Step 4 の release build は boot 8.6ms/frame（fps_equiv=116）に対し dev noltcg boot/menu は 55.9ms/vblank（~6.5x 差）→ **dev noltcg は release より遥かに低速**。よって release mode 戦闘は遥かに速い可能性（boot 比例なら ~9ms→60fps 可）。**Step 4 締め（「戦闘 60fps 未達」）は dev noltcg 基準で build 依存；real（release）戦闘 fps の確定には release mode 計測が別途必要。**
+- **最適化候補（概算削減見込み）**: 実論点は release 戦闘 fps。**まず release 戦闘を計測**: release 戦闘 ≤16.7ms なら既に 60fps（最適化不要）；>16.7ms ならゲーム側（EE/GS/DMA・いずれが主因は別 profiling）最適化要。dev noltcg 速度の最適化は無益（shipping build でないため）。GGPO 側（save 4ms＋advFrame 3.4ms）は secondary（release でも GGPO 削除で ~7ms 削れるが戦闘 60fps の根はゲーム側）。
+- **計測コード残留**: `PS2X_FRAME_TIMING` observer thread（ps2_runtime.cpp・default OFF・OFF 時 zero impact・join 済み）— 残留か revert かは報告してユーザー判断。
 
 ## 完了時 Memory Bank 操作
 
