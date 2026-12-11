@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（release 戦闘計測完了: 60.85 ms/vblank=16.4fps → 戦闘 60fps 未達確定・build 依存仮説棄却（release は dev 58.51 より速くない・~4% 遅い）。旧 Step 4 fps_equiv=116.646 は early boot 先頭 200f＋Strata 停止下の session 計測で戦闘窓と非比較。Step 4 締め確定。）
+**Status**: 進行中（Step 1-4 クローズ: 戦闘 60fps 未達確定（release 60.85 ms/vblank=16.4fps・build 依存仮説棄却）。PS2X_FRAME_TIMING observer thread 維持（ユーザー決定 2026-12-11・revert 不要）。）
 **Date**: 2026-12-09
-**Next Action**: 判断待ち: PS2X_FRAME_TIMING observer thread の残留か revert か（維持推奨: default OFF・OFF 時 zero impact・join 済み・将来 single-mode 計測に有用）。戦闘 60fps 最適化（戦闘窓 ~3.6x 削減・ゲーム側 EE/GS/DMA profiling 前提）は別途ユーザー指示。
+**Next Action**: 別指示待ち: 戦闘 60fps 最適化（戦闘窓 ~3.6x 削減・ゲーム側 EE/GS/DMA profiling 前提）。判断待ちは他なし。
 
 ## 意図 / 背景
 
@@ -1012,7 +1012,7 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **結論 1（ゲーム側確定）**: single mode 戦闘 58.5ms ≈ session mode 54-56ms → **戦闘はゲーム側実負荷、session/2-process inflation ではない**。GGPO は主因でない（single mode に GGPO なくても同速度）。ユーザーの「session inflation」仮説は不支持。
 - **結論 2（build 注記・重要）**: 本計測は **dev noltcg build**（fast-iteration・無最適化寄り）。旧 Step 4 の release build は boot 8.6ms/frame（fps_equiv=116）に対し dev noltcg boot/menu は 55.9ms/vblank（~6.5x 差）→ **dev noltcg は release より遥かに低速**。よって release mode 戦闘は遥かに速い可能性（boot 比例なら ~9ms→60fps 可）。**Step 4 締め（「戦闘 60fps 未達」）は dev noltcg 基準で build 依存；real（release）戦闘 fps の確定には release mode 計測が別途必要。**
 - **最適化候補（概算削減見込み）**: 実論点は release 戦闘 fps。**まず release 戦闘を計測**: release 戦闘 ≤16.7ms なら既に 60fps（最適化不要）；>16.7ms ならゲーム側（EE/GS/DMA・いずれが主因は別 profiling）最適化要。dev noltcg 速度の最適化は無益（shipping build でないため）。GGPO 側（save 4ms＋advFrame 3.4ms）は secondary（release でも GGPO 削除で ~7ms 削れるが戦闘 60fps の根はゲーム側）。
-- **計測コード残留**: `PS2X_FRAME_TIMING` observer thread（ps2_runtime.cpp・default OFF・OFF 時 zero impact・join 済み）— 残留か revert かは報告してユーザー判断。
+- **計測コード残留**: `PS2X_FRAME_TIMING` observer thread（ps2_runtime.cpp・default OFF・OFF 時 zero impact・join 済み）— **維持決定**（ユーザー判断 2026-12-11・revert 不要・詳細は release 計測節）。
 - **訂正ポインタ（2026-12-11 release 計測で解消）**: 本節「結論 2」の build 依存仮説（release は遥かに速い可能性）は次節の release 計測で**棄却**。release 戦闘も ~16fps。
 
 ### Release mode 戦闘計測: 60fps 未達確定・build 依存仮説棄却（2026-12-11 13:27〜14:18 JST・job `release_bt_build` → `release_bt_run`）
@@ -1024,7 +1024,7 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **結論 1（build 依存仮説棄却）**: 「release 戦闘は遥かに速い可能性（~9ms→60fps 可）」は**不支持**。release 戦闘も ~16fps＝60fps 予算 16.67ms の ~3.6 倍。**Step 4 締め（戦闘 60fps 未達）は release mode でも確認され確定**。前節の build 依存注記は解消。
 - **結論 2（旧 Step 4 fps_equiv=116.646 の再解釈）**: 旧 Step 4 の 8.6ms/frame は **session mode の最初の 200 frames（early boot・軽い描画負荷・total_s=1.71474・step avg 4009us）**であり、戦闘 window ではなく single-mode boot/menu との比較は条件が異なる（window 差 + 旧 run は heavy cycle で **Strata 停止下**）。本次の release single-mode early window（vblank 0-1000: 14.7-20.2 ms/vblank）と旧 8.6ms/frame の差は Strata 稼働/停止 + window 差による可能性大（**未検証・confounder として記録**）。戦闘 60fps の可否は戦闘 window の計測（本次）が権威。
 - **最適化の論点**: 戦闘 60fps には戦闘 window を ~3.6x 削る必要があり、ゲーム側（EE/GS/DMA のいずれが主因は別 profiling）最適化が前提。GGPO 側（save ~4ms・advFrame 3.4ms）は secondary。最適化実施は別途ユーザー指示。
-- **observer スレッド（PS2X_FRAME_TIMING）**: **維持を推奨**（default OFF・OFF 時 zero impact・join 済み・将来の single-mode 計測に有用・gitignore 対象の scratch ツリー内）。revert は 1 箇所の変更で可能；ユーザーが不要と言えば revert する。
+- **observer スレッド（PS2X_FRAME_TIMING）**: **維持**（ユーザー決定 2026-12-11・revert 不要）。default OFF・OFF 時 zero impact・join 済み・将来の single-mode 計測に有用・gitignore 対象の scratch ツリー内。
 
 ## 完了時 Memory Bank 操作
 
