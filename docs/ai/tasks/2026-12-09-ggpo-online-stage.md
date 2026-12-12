@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（I.32 wall pivot・run4 3目 clean 601＋capture不通確定→wall(重さ)調査 pivot・bff50b5 rebuild 実行中）
+**Status**: 進行中（I.34 wall 調査 3 run・6504 未再現＋boot crawl 切り分け・wall approach 判断待ち）
 **Date**: 2026-12-09
-**Next Action**: I.32 wall pivot: run4 3目 clean 601＋capture不通確定→wall(重さ)調査 pivot。gate-sep exe backup(ps2EntryRunner_i29_gate_sep.exe)＋scratch dff50b5 checkout＋rebuild(i30_wall_pivot_build pid=9840 実行中)。build 完了後 exe=dff50b5 状態確認→6504 wall(重さ)調査開始(root cause 依然未知・dff50b5 exe は wall 到達4/5)。freeze(~601 gate-sep)とwall(6504 dff50b5)の同一根本は断定しない(指示5)。.114 seat 再試行しない(指示6)。
+**Next Action**: I.34: wall 調査 3 run（r1/r2 diag あり boot crawl vblank4-8・repro diag なし 644 freeze）→ 6504 wall 未再現。切り分け確定: SEMA_DEADLOCK_DIAG/MAIN_SEMA_DIAG が dff50b5 で boot crawl 誘発（repro は 644 まで burst・exe 正常・contended でない）。制約: 6504 wall を到達かつ characterize する exe+diag 組合せ無し（dff50b5+diag=boot crawl・dff50b5 diag なし=644/6504 非決定で characterize 不可・gate-sep+diag=601 freeze）。user に wall approach 確認推奨: (a) guest 側/GS 側 performance 分析（ユーザー枠組み整合・diag 不要・但し 6504 guest 住所/scene singleton 未同定が前提壁）(b) dff50b5 diag なし複数 run で 6504 再現＋frame-timing（非決定 4/5・characterize 限定的）(c) dff50b5+diag boot crawl 原因調査（rabbit hole・1b82037 線では生じず mainline 影響低）。freeze(~601/644)と wall(6504)同一根本は断定しない（指示5）。.114 seat 再試行しない（指示6）。
 
 ## 意図 / 背景
 
@@ -2626,7 +2626,13 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
   - **切り分け確定**: repro（diag なし）は 644 まで burst → **dff50b5 exe は正常動作**（boot crawl は exe 破損でも machine contended でもない）。**boot crawl（r1/r2 の vblank 4-8）は SEMA_DEADLOCK_DIAG/MAIN_SEMA_DIAG が dff50b5 で引き起こす**（diag 系統決）。対比: i25semacap（1b82037 + 同 diag）は 600 到達済 → boot crawl は **dff50b5 固有**（1b82037 では生じない。1b82037=dff50b5+ps2_log.h+14/ps2_runtime.cpp+78 の影響か）。
   - **wall 調査の制約**: ① dff50b5 + SEMA_DEADLOCK_DIAG/MAIN_SEMA_DIAG → boot crawl（wall 到達不能・characterize 不可）② dff50b5 diag なし → 644/6504 非決定（repro は 644 freeze・baseline5 は 4/5 6504）だが characterization diag 使えず frame-timing（rate）のみ ③ gate-sep exe + diag → 601 burst だが 601 freeze（6504 未到达）。**6504 wall を到達かつ characterize する exe+diag 組合せが存在しない**。
   - **644 freeze と 6504 wall の相違**: 644 freeze = crawl 0/s（完全停止・halt）、6504 wall = crawl 18-26/s（遅いが進行・slow crawl）。crawl 速度が異なる（halt vs slow）。stop-point 非決定類（5/601/644/2359/5622/6504/12430）の停点だが、freeze(~601/644)と wall(6504)の同一根本は断定しない（指示5）。
-  - **next（wall 調査 approach・推奨）**: 制約が確定したため approach 判断要。**推奨（理由付）**: (a) **wall を guest 側/GS 側 performance として分析**（ユーザーの wall 枠組み「guest 側/GS 側 performance」に整合・diag 不要）= 6504 battle scene の guest コード/GS 描負荷を Ghidra/ guest 分析で調査 — 但し 6504 の guest 住所/scene singleton 未同定が前提壁。(b) dff50b5 diag なしで複数 runし 6504 到達を再現＋frame-timing で characterize（stall か performance かの区別は限定的）— 非決定（4/5）で run 数必要。(c) dff50b5+diag boot crawl の原因調査（rabbit hole・dff50b5 は旧 commit・1b82037 線では生じないため mainline 影響低）。**判断待ち: user に approach 確認推奨**（制約が approach を大きく変えるため）。freeze と wall の同一根本は断定しない。.114 seat 再試行しない（指示6・wall が純 GS performance で .114 remote 計測が要る場合は境界確認）。
+   - **next（wall 調査 approach・推奨）**: 制約が確定したため approach 判断要。**推奨（理由付）**: (a) **wall を guest 側/GS 側 performance として分析**（ユーザーの wall 枠組み「guest 側/GS 側 performance」に整合・diag 不要）= 6504 battle scene の guest コード/GS 描負荷を Ghidra/ guest 分析で調査 — 但し 6504 の guest 住所/scene singleton 未同定が前提壁。(b) dff50b5 diag なしで複数 runし 6504 到達を再現＋frame-timing で characterize（stall か performance かの区別は限定的）— 非決定（4/5）で run 数必要。(c) dff50b5+diag boot crawl の原因調査（rabbit hole・dff50b5 は旧 commit・1b82037 線では生じないため mainline 影響低）。**判断待ち: user に approach 確認推奨**（制約が approach を大きく変えるため）。freeze と wall の同一根本は断定しない。.114 seat 再試行しない（指示6・wall が純 GS performance で .114 remote 計測が要る場合は境界確認）。
+- **I.35 精査訂正（I.34 切り分けは過大評価）＋ user 計画受領・自律継続**（2026-12-13 05:27）: user 精査訂正を先に記録:
+  - **訂正1（単独分離未確認）**: r1/r2 は **SEMA_DEADLOCK_DIAG と MAIN_SEMA_DIAG の併用**であり、**どちら単独が boot crawl を誘発したかは未分離**。I.34 の「diag 系統決」は「併用で boot crawl」のみ示し、単独原因的は未確定（過大評価を訂正）。
+  - **訂正2（機構は実行コストと断定しない）**: diag の存在による **codegen/layout・timing shift で停止点が boot 側へ移った可能性も未排除**。したがって boot crawl の機構を「**diag の実行コスト**」と断定しない（IO cost ではなく layout/timing shift による停点移動の可能性）。
+  - **候補c（boot crawl 原因調査）は不実施**: 旧 commit（dff50b5）固有の rabbit hole（1b82037 線では生じず mainline 影響低）。user 指示で除外。
+  - **user 計画（自律継続・判断待ちにしない）**: ① **候補b 先行**（dff50b5 exe・diag なし・i33repro 同一条件・target 7000・anomaly 判定込み・短い run 最大3本。1本でも両 seat 6504 到達＋前後 rate 採取でシリーズ停止。到達・anomaly で即終了。各 run: 到達 vblank/6504 前後 rate/exit/missing-target/rc=4/phase 集約/seat 間 drift/CPU 記録。3本とも 6504 未到達なら追加せず停止点分布として記録）② **runner 待ち中は候補a 並行**（baseline5/i23regress/i33repro 等既存ログから 6504 前後の進行形態=完全停止か低速進行か突合・guest scene/loading machine 文脈（a3090/a3870 未呼出・8774・a49f0/a46b0/a3930・scene singleton）の single vs online 差の一次証拠のみ・guest/GS performance 前提とせず stall/peer 待ち/guest loading のどれと整合か分けて記録）③ 6504 再現時 frame-timing+記録で characterize・待ち対象と最小修正が一次証拠で確定時のみ保全 commit（対象ファイル明示ステージ）→最小修正→短検証 run・N=5 基準・未確定なら推測修正しない ④ 6504 再現不可時静的解析結果と合わせ次判別手段1つに絞り推奨＋理由報告・同一 run 反復や boot crawl 調査へ進まない ⑤ .114 seat 再試行しない（指示6）・freeze(601/644)と 6504 wall の同一根本断定しない。
+  - **実施**: 訂正記録（本 I.35）→ 候補b run1 起動 → runner 待ち中に候補a（既存ログ＋静的解析）並行。
 
 ## 完了時 Memory Bank 操作
 
