@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: Run A (speedprof_a, single free-run 150s profile) 完了通知待ち。speedprof_a.log と scratch/single_speed_profile.log でウィンドウ別速度を確認し、60fps 未満区間の特定へ進む。wall 調査 (~68400) は保留中。
+**Next Action**: Run D（speedprof_d・frame_delay=8・#2 B側データ）完了通知待ち → 次: #1 既定 frame_delay で Run C 同条件短 run ×3（handshake 再現＋rc=4 定量・port 28500+）→ #2 A/B 比較 → 再現時 #3 静的解析。指示: 9492395。
 
 ## 意図 / 背景
 
