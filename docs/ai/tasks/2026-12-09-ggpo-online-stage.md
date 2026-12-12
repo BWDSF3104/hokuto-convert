@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: I.17: entry-trace 実装済（scratch 1b82037・PS2X_ENTRY_TRACE 既定 OFF・targets a3930/a46b0/a49f0/29fea0・遷移集約・cap 512）・-EntryTrace plumbing 済・PCSX2 netplay 先行事例は材料として記録（因果未検証・修正なし）。次（推奨）: i17_entrytrace_build 完了通知後 → online 短 run（baseline5 形態 + -EntryTrace・port 32300）と single 対比 run → entry/phase 遷移で stall 位置特定 → 確認時のみ最小修正。MC NOWAIT 実験は MC 経路裏付けられた場合のみ。
+**Next Action**: I.18: VS 2P ジャンプ／同期開始 3 方式評価完了 — 現行設計は既に session at battle entry（scene==2 trusted）開始 = Mawarunco 型同期前倒しは実装済み。6504 wall は session 開始後の guest 側 battle-load stall で、3 方式も根本原因確認なしには回避を断定不可。(2) scene jump 不可／非推奨。(1) snapshot（saveState/loadState 既存）・(3) 自動入力（ONLINE_NAV 既存）は部分的可能だが回避不確実。優先順位判断: 重さ（=wall）解決優先 → entry-trace 作業系統継続（i17_entrytrace_build 実行中）、VS ジャンプ検証は競合＋効果推測のため defer。次: build 完了通知後 → online 短 run + single 対比 → entry/phase 遷移で stall 位置（session 誘発か guest 側か）特定。
 
 ## 意図 / 背景
 
@@ -2423,6 +2423,35 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **検証計画**: (1) online 短 run（baseline5 形態 = FrameDelay なし・wall signature 忠実性優先・port 32300・REACH 7000 / RATE-COLLAPSE / stall の三元終端）→ a3930/a46b0/a49f0/29fea0 のどれが入るか・phase 遷移列・wall 時点で遷移が止まるか。(2) single 短 run 対比 → 8774 が変化するか・a3090 が呼ばれるか・6504 相当を越えるか。signature = 各 1 本の再現 run、効果判定は N=5 分布で差 ≥2/5 のみ（I.12 基準）。
 - **commit**: scratch = `1b82037`（entry-trace・+92 行: ps2_log.h +14 / ps2_runtime.cpp +78・追加のみ）。main = 本 commit（online_seat_launch.ps1 `-EntryTrace` + 記録）。ビルド前 exe = 2026-12-13 02:32:13 / 60190208 B。
 - **build**: `i17_entrytrace_build`（ninja_main_dev_noltcg 増分・2026-12-13 02:48 JST 起動・pid=2196・log=scratch/i17_entrytrace_build.log・status=scratch/i17_entrytrace_build.status・対象成果物=scratch/build/PS2Recomp_unified_dev_noltcg_ninja/ps2xRuntime/ps2EntryRunner.exe）。完了は bg-build-notify 通知 + log 末尾 + 成果物 mtime/size で実確認（同期待ちしない・通知受領後は ack 不要）。
+
+### I.18 VS 2P ジャンプ／同期開始方式 3 方式の実現性評価と優先順位判断（2026-12-13 02:54）
+
+user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（Mawarunco 型）の 3 方式評価。出来そうなら自律検証・判断待ち禁止。ただし **同期中の異様な重さの解決が優先**、VS ジャンプ検証が重さ解決を妨げるなら重さを先に。
+
+- **評価前提（確定・コード grounding）**: 現行設計は **すでに同期 starts at battle entry** — GGPO session は boot 時ではなく **scene enum==2（trusted）で startSession**（main.cpp:427-431 設計コメント「LOCAL phase (boot/attract/charselect/result) = plain step, no rollback; BATTLE phase (scene enum=2 trusted) = GGPO session (start at entry, shutdown at exit)」、:781-873 `if (trusted && scene == 2)` → NAT resolve → startSession → peer sync → `battle entry session established`、:959 sceneAfter != 2 → shutdown）。scene hook = kSceneAddr 0x30bfc1（+0x10/+0x20/+0x30  triple 一致で trusted）。→ **Mawarunco の中心アイデア（同期開始を対戦直前に置く）は実装済み**。6504 wall は session 確立（6501）の **3 フレーム後** = **session 中に発生する guest 側 battle-load stall**（I.16: state 14 terminal halt・a3090/a3870 未呼出・scene flow が a49f0 phase 4 未満で停止）。
+- **clue（未確定・caution 付き）**: observe run（2026-12-08・single・GGPO session なし・自動入力 START 連打）は「対戦シーン＋ポーズメニュー」「キャラ選択/VS 画面（KENSHIRO）」到達（crash-auto-input-scenario task・KI 記録）→ **session なしでも対戦進入は可能だった**示唆。ただし exe が異なる（2026-12-08）＋「対戦シーン」が VS 画面可能性＋実対戦 mechanical start（a3090）到達は未確認 → **clue のみ・断定しない**。entry-trace の single 対比 run（I.17 検証計画 (2)）で a3090/a3870/a49f0 の single での entry を確認し、wall が session 関連か guest 側かを切り分ける。
+- **方式 (1) snapshot 保存・両 seat 復元して同期開始**:
+  - 既存機構: **あり** — `PS2Runtime::saveState/loadState`（ps2_runtime.h:740-741・P2-a 全 guest 状態 serialization・D3 rollback drift=0 検証済み）+ `saveStateDelta/loadStateDelta`（delta rdram・§14.1-A）+ save buffer pool（§14.1-C・pre-allocated rotating buffers・「future GGPO save_game_state wrapper」用）+ `captureInitialState/determinismReset`。
+  - 不足: (a) **VS 画面の scene enum 未特定**（scene hook は ==2=BATTLE のみ既知・VS enum は未発見）; (b) 「VS 到達で snapshot 保存 → 両 seat 復元 → そこで session 開始」の配線（現行は scene==2 で session 開始・両 seat は同一 deterministic nav で同 frame に到達済みなので snapshot 不要な設計）; (c) snapshot は per-process・両 seat 間の一貫性担保。
+  - 6504 wall 回避: **不確実／たぶん否**。wall = session 開始後の battle-load stall。VS（より早期）で開始しても session は battle load 中に active。snapshot 復元で両 seat 状態同一化だが、元々同一のはず（deterministic nav + D3 drift=0）で、**状態 diverge が wall 原因という証拠なし**。
+  - 根本原因への影響: 根本原因（guest scene-flow stall）に未対処。session 誘発が原因なら snapshot は session 経路を修正しない。
+  - コスト: 中（saveState/loadState 既存・VS enum 発見 + trigger 配線要）。効果は推測。
+- **方式 (2) guest scene jump 直接遷移**:
+  - 実行可否: **現知識では不可**。scene 構造（singleton アドレス・遷移入口・前提状態）未特定 — I.16 pass12 で静的 xref 限界（computed-base dispatch・0x2E4C4C/0x2E4C58 table）。a3090/a3870（machine start）は a49f0 phase 4（未到達）から呼出。「VS/battle へ jump」には scene ID + 遷移関数 + 前提状態 + guest 呼出注入 = 深い guest flow 介入が必要。
+  - 境界: 禁止領域の「症状回避」／guest flow 変更に隣接。生成済み guest コード・ELF 変更は禁止（AGENTS.md）。
+  - 6504 wall 回避: **unlikely**。wall = battle machine（a3090）が start しない。「battle へ jump」しても machine start 経路が stop しているなら start しない。stall は machine start へ至る scene flow 側。
+  - コスト: 极高。 **非推奨**。
+- **方式 (3) boot から VS まで自動入力再生 → 到達後に同期開始**:
+  - 既存機構: **ほぼ既存** — `PS2X_ONLINE_NAV`（main.cpp:465-472・frames 1500/2500/3500/4500/5500・duration 75 の START 再生）が boot からの自動入力再生 = 動作済み（6501 到達）。session は battle entry 開始。方式 (3) の差分 = session 開始を VS 画面（scene==2 手前）に置く。
+  - 不足: VS 画面 scene enum + trigger 移動。ONLINE_NAV 自体は既存。
+  - 6504 wall 回避: **不確実／たぶん否**。(1) と同じく session は battle load 中に active。battle entry（scene==2）から VS への前倒しは、scene==2 が trusted（triple-check 済み・安定点）なので恩恵THR 不明確。
+  - 根本原因への影響: 未対処。
+  - コスト: 低〜中（ONLINE_NAV 既存・VS enum trigger 追加）。効果は推測。
+- **総合判定**: Mawarunco 型「同期 starts at 対戦直前」は **実装済み**（session at battle entry）。6504 wall は **boot 同期の問題ではない**。3 方式すべては session 開始タイミングを変えるが、wall は **session 開始後の guest 側 battle-load stall** → **根本原因確認なしにはどれでも wall 回避を断定できない**（指示: 推測で可能と断定しない）。(2) は不可・unlikely。(1)/(3) は部分的可能（機構/ONLINE_NAV 既存）だが回避不確実・根本未対処。
+- **clue の含意**: single + 自動入力（session なし）で対戦進入可能（observe run・caution 付き）→ stall は **session/online 関連**の可能性を示唆。それは **session 経路**を調査対象に向ける = entry-trace（build 実行中）がまさにそれを probing する。entry-trace が session 誘発を実証すれば修正方向は session 経路（VS ジャンプではなく）、guest 側なら stall 位置の最小修正。
+- **優先順位判断（user 指示: 重さ解決優先）**: 「同期中の異様な重さ」= **対戦エントリ後の wall/クロール**（現行 blocker・entry-trace 作業系統が的）と解釈し最優先。`i17_entrytrace_build` 実行中 → その作業系統を継続。VS ジャンプ検証は **競合**（build + ローカル runner 1 本制限）かつ効果推測 → **defer**（user ルール「VS ジャンプ検証が重さ解決を妨げるなら重さを先に」を適用）。**判断待ちではない** — 優先作業を自律的に継続中。
+- **準備済み次ステップ**: entry-trace が session 誘発 stall を確認 → 次候補は **(3)**（最安: VS enum 発見後に session trigger を scene==2 → VS へ移動・ONLINE_NAV 既存）。guest 側 stall → stall 位置の最小修正。(2) は非推奨のまま。
+- **commit**: main = 本 commit（記録のみ・コード変更なし — build 実行中のため source 不変）。
 
 ## 完了時 Memory Bank 操作
 
