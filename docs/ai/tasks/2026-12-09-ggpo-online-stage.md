@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: stepc_prod 完了通知待ち（本番形式・新 exe: FRAME_TIMING のみ・free-run・target 8000）→ battle 速率で分岐: 5-20/s 回復＝計装書き込み artifact 確定→D 長 wall run 設計（paced TickUs=16667・本番形式・target ~70000・rate-collapse 検知・timeout ~4.5h・wall-free 前提）/ ~0.7/s＝新 exe・環境退行→旧 exe A/B＋システム状態検査。phase A pacing 検証成功済（LOCAL ~60Hz・両 seat 揃え・pacingOn 確認）・phase B A/B 决着済（phase 書き込み＝adv_us 膨張原因実証・loop 書き込み ~1.3s/frame が残り・機構未同定・observer 書き込みは廉価）→ C 項: 新 exe LOCAL 23-35/s vs 旧 exe 本番 70-130/s の 2-4x 差も phase C で切り分け
+**Next Action**: stepd_wall 完了通知待ち（paced 60Hz・本番形式・target 70000・timeout 4h・rate-collapse 検知付き・36分〜2h 想定）→ 判定: 68400 超え＝wall-free 確立／~68400 RATE-COLLAPSE＝wall 再現→wall 調査／timeout <68400＝inconclusive → 記録＋報告 → spike 分解（2.85s step・303-604ms advFrame＝delta save?・書き込みコストなし計装で）→ controller/NAT/パッケージ。phase C 決着済: battle 8.8-29/s 回復＝減速は計装書き込み artifact（cerr 書き込み ≈0.8-1.0s/instance・observer 192行/160s の直接証拠）・本番健全確認・LOCAL ~155/s。scratch commit acce59d（pacing＋loop 計装）済
 
 ## 意図 / 背景
 
@@ -1876,6 +1876,34 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **決定的分岐**: battle **5〜20/s 回復 → 減速は純粋に計装書き込み artifact（本番は健全）→ D 長 wall run へ**。battle **~0.7/s のまま → 新 exe/環境の battle 退行（重大・旧 exe A/B・システム状態検査へ）**。LOCAL 速率も同時に切り分け（C 項）。
 
 **Next Action**: `stepc_prod` 完了通知待ち → battle 速率で分岐判定（上記 D）→ 回復なら **D 長 wall run 設計**（paced TickUs=16667・本番形式＝ FRAME_TIMING のみ・target ~70000・rate-collapse wall 検知・timeout ~4.5h・wall-free 主張の prerequisite）→ 退行なら旧 exe 対比＋環境調査。並行して: 書き込みコスト機構は未同定のまま（計装 artifact として確定・本番影響は rc=4 等の希少書き込みのみ）→ spike 分解（2.85s step・303〜604ms advFrame）は D 完了後または計装なしでは追跡不能なため保留判断。scratch ツリー commit（pacing＋loop 計装）は C/D 結果後に。
+
+### phase C（stepc_prod）分岐判定: battle 回復 8.8〜29/s → 減速は計装書き込み artifact 確定＋書き込みコスト模型確定（cerr 書き込み ≈0.8〜1.0s/instance）＋ D 長 wall run 起動（2026-12-12 19:47〜19:5x JST・PC: .104 local）
+
+**A. phase C 結果（本番形式・新 exe: FRAME_TIMING のみ・LOOP=0・PHASE=0・free-run・target 8000）**:
+- **両 seat exit=0 自然終了**（7994/7995・target 到達）・elapsed 160s・missing_target=0・battle_entry=6501・speed avg 50/s。
+- **battle 8.8〜29/s**（timeseries: 29.0→12.1→11.4→12.0→10.6→14.9→8.8→16.7→13.3/s）→ **旧 exe 本番（5〜20/s）と同等 → 本番 battle は健全**。
+- **LOCAL ~155/s**（6501 が ~42s・peak vbRate 268.5/s）→ **新 exe の LOCAL は遅くない**（steplbrk/stepab の 23〜38/s は計装期間の一時的現象・機構は open question・non-blocking）。
+- **battle に barrier 回復 46 回込み**（rc=4: 55/53・"peer caught up": 46/46）→ 書き込みコスト＋barrier を含めても健全。
+- 成果物実確認: stepc_seat1_err 15030B@19:49:21・seat2 15204B@19:49:21・timeseries 1275B@19:49:25（通知時刻と整合）。
+
+**B. 書き込みコスト模型確定（全減速観測の統合説明）**:
+- **cerr 書き込み ≈0.8〜1.0s/instance**（スレッド不問）の直接証拠: phase C observer は 160s で **192 行のみ**（~1.2 行/s・20ms polling なら ~50 行/s 期待）→ `vblank=2@5.70s → vblank=274@6.68s` で observer が ~0.98s ブロック（272 vblank が free-run 278/s）→ 1 書き込み ≈0.9s。192×0.83s≈160s ✓ observer は書き込みでほぼ連続ビジー。
+- **統一模型: 書き込みするスレッドは書き込みコストで throttle・書かないメインスレッドは全速**。
+  - LOCAL メイン（書き込みなし）→ 155/s ✓
+  - battle メインが per-frame 書き込み（PHASE/LOOP 計装）→ 0.5〜1.5s/frame → 0.6〜0.8/s ✓（step2brk/steplbrk/stepab）
+  - 本番 battle（rc=4/barrier の希少書き込みのみ ~46×2 行）→ 8.8〜29/s ✓
+  - observer（vblank 変化時書き込み）→ sparse logging ✓
+- **機構未同定**（リダイレクトログへの WriteFile ≈0.9s・候補: AV リアルタイムスキャン／S: ドライブ遅延／ファイルシステムフィルタ）→ **open question**。検証候補: 書き込みレイテンシ測定スクリプト（S: vs C:）。本番影響小（rc=4 等希少）・non-blocking。
+- **open question 2**: steplbrk/stepab LOCAL 23〜38/s vs phase C 155/s（同一 exe・差分は PHASE/LOOP env のみ・LOCAL はそれらを書かない）→ 機構不明・non-blocking（本番形式は健全）。
+
+**C. D 長 wall run 起動 `stepd_wall`**（~19:5x JST・pid 6164・log `scratch/stepd_wall.log`）:
+- **構成**: paced TickUs=16667（ユーザー実用条件）＋本番形式（FRAME_TIMING=1 のみ・PHASE=0・LOOP=0・hash なし）・**target 70000**（wall ~68400＋余裕 1600）・port 27900・prefix `stepd`・**timeout 4h**（14400000ms・最悪 battle 5/s で 3.5h＋余裕）。
+- **rate-collapse 検知を wrapper 追加**: battle entry 後（totVblank>6502）で vbRate<3.0/s が 3 連続サンプル（~30〜48s）→ RATE-COLLAPSE 宣言＋kill＋記録。wall2 の wall（0.2/s slow creep）は stall 検知単独では捕まらない → **wall-free 判定の prerequisite**。
+- **判定**: 68400 超え → wall-free（paced 本番形式下）確立／~68400 で RATE-COLLAPSE → wall 再現 → wall 調査へ／timeout で <68400 → inconclusive（battle が phase C より遅い）。
+- 想定 durations: LOCAL paced 108s＋battle 63499 frame @ 8.8〜29/s = 2190〜7216s → **36分〜2h**（wall 再現なら collapse 検知で早期終了）。
+- **scratch ツリー commit 済**: `acce59d`（main.cpp +110・pacing＋loop 計装・local のみ・push せず）。
+
+**Next Action**: `stepd_wall` 完了通知待ち（36分〜4h・ポーリングしない）→ 判定（wall-free 確立／wall 再現／inconclusive）→ 記録＋報告 → その後: spike 分解（2.85s step・303〜604ms advFrame の中身＝delta save/state ring/rollback?・書き込みコストなしの計装＝phase C 形式＋細かい timer か D 後）→ controller/NAT/パッケージ。open questions: 書き込みコスト機構（S: ドライブ遅延スクリプト検証候補）・steplbrk LOCAL 38/s 機構。
 
 ## 完了時 Memory Bank 操作
 
