@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: sema dedicated 調査進行中: stepsema_capture run 実行中（sema4/9/10 per-event + deadlock dump・wall ~68400 RATE-COLLAPSE 想定・~22:30-22:45 JST 完了・ポーリングしない）＋静的解析完了: callback dispatch subsystem 構造特定（4 thunk 一族＝0x2D8C10 BSS 配列 4 field・pump caller は M->cc index で field1/2 を 2 dispatch/pass＝wall 交互 flood 一致・func_1CEBF0=mgr destroy が run18 0x28a1d4 と同一領域・0x1e0f90/0x1e0fa0=sub_001E0DF0 gap の既知 graceful stub）→ capture 解析で signaler 停止特定（which sema・last signaler pc/ra・parked thread）→ 機構解析（静的＋必要なら PS2X_R010_DIAG 第 2 採取）→ 根本機構特定後 最小修正実施（承認済み・0x1e0f90/0x1e0fa0 登録は症状回避で禁止）・build・wall ~68400 越え検証（判定到達で即終了・clean150k 後回し）→ 記録＋commit＋push＋報告
+**Next Action**: sema dedicated 調査: run1 FAILED（SEMA_DEADLOCK_DIAG 毒性 — per-frame sched-counters dump ≈0.9s/書込 → 0.3/s crawl・90分 wall 未到達 vb1806・有効データゼロ）→ wrapper 修正済（deadlock diag 除去＋caps 128/32 引下）→ 再採取 stepsema2_capture 実行中（free-run TickUs=0・MAIN_SEMA_DIAG FROM_VBLANK=62000・port 28100・target 70000・ETA ~24:05-24:25 JST・ポーリングしない）→ 完了後 step2_sema_diag_analyze.py で sema event timeline 解析 → signaler 停止特定 → 機構解析（静的＋必要なら PS2X_R010_DIAG 第 2 採取）→ 根本機構特定後 最小修正実施（承認済み・0x1e0f90/0x1e0fa0 登録禁止）・build・wall ~68400 越え検証（free-run・判定到達で即終了）→ 記録/commit/push/報告
 
 ## 意図 / 背景
 
@@ -1960,7 +1960,18 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
    - **slot map（0x2FC4xx-0x2FC5xx 全局制御ブロック）**: 0x2FC4C0（gp-0x7BB0）=mgr slot / 0x2FC4CC（gp-0x7BA4）=M（dispatch context・+0xC4/+0xC8 guard・+0xCC index）/ 0x2FC57C（gp-0x7AF4）=resource（0x1234 B）/ 0x2FC64C（gp-0x7A24）=別構造（0x28a148-0x28a164 で +0/+0x10/+0xA 書込確認）。
    - **仮説 refine（D run mt 件数分析）**: missing-target は崩落前から **rare**（52748 初出→崩落まで 4 件・~300+ vblank に 1 件）、崩落域でのみ **flood（~2/vblank）** → stub dispatch flood は **stall 状態の随伴症状**（guest が待機中に stub dispatch でポーリングし続ける）、**原因ではない**。原因＝**~68400 での sema（4/9/10）signaling 死**。→ capture run の sema event timeline（last signal → 停止）＋deadlock dump の parked thread pc（**0x28a1xx＝teardown stall vs 0x288xxx＝pump stall**）が決定的証拠。
 
-**Next Action**: `stepsema_capture` 完了待ち（~22:30-22:45 JST・RATE-COLLAPSE auto-kill・ポーリングしない）→ sema event 解析で **signaler 停止特定**（which sema 4/9/10・いつ・last signaler・parked thread）→ 機構解析（静的: func_265590/sub_0028A190/pump caller 本体＋必要なら **PS2X_R010_DIAG 付き第 2 採取**で mgr lifecycle）→ **根本機構特定後 最小修正実施（承認済み・0x1e0f90/0x1e0fa0 登録は禁止）・build・wall ~68400 越え検証（判定到達で即終了）** → 記録＋commit＋push＋報告。
+**B2. run 1 `stepsema` 結果: FAILED — SEMA_DEADLOCK_DIAG 毒性（21:44〜23:14 JST・90分・wrapper exit 0・seat exit=2=launcher 内部 timeout・wall 未到達）**:
+- **最初から 0.3/s crawl**（timeseries: 10s@vb2 → 5411s@vb1806・崩落なし・battle 未到達（battle_entry 空）・mt=0・rate-collapse 検知は totVblank>6502 で arm されず作動せず）。
+- **根本**: `PS2X_SEMA_DEADLOCK_DIAG=1` → **`dumpSchedulerCounters()` per-frame**（EeScheduler.cpp:1548・`[sched-counters]` **1807 行 ≈ 1/vblank**・~0.9s/書込）＋ frame-timing observer 書込（1797 行）がグローバル stdio ロックで直列化 → **2 書込/vblank ≈ 3s/frame**。sched-counters（vb1806 時点）: enqueue=3538・block=3539・sema_wake=3402・select_miss=7326・idle_no_ready=4193 → ~2 dispatch/vblank・scheduler ほぼ idle（crawl＝spin ではなく待機律速）。
+- **有効データゼロ**: sema diag window（FROM_VBLANK=62000）未発動（`[main-sema-diag]` は boot 時 `op=create-params` **16 行のみ**・create 経路は FROM_VBLANK gate 外）・`[sema-deadlock:trigger]` **0 回**（2400 連続 idle で発火せず）。
+- **修正（wrapper・SYNTAX-OK）**: SEMA_DEADLOCK_DIAG 設定除去（毒性をコメント記録）＋ **caps 引き下げ**（SIGNAL_MAX=128・OTHER_MAX=32・default 256/64 → 書き込み汚染による rate-collapse 偽陽性・実行歪み抑制）。
+
+**B3. 再採取 `stepsema2_capture` 起動**（23:2x JST・pid 6576・log `scratch/stepsema2_capture.log`・seat pid 11804/6324）:
+- **free-run**（TickUs=0・新方針: pacing 非検証対象）＋本番形式（PHASE=0・LOOP=0・hash なし）＋FRAME_TIMING=1＋**PS2X_MAIN_SEMA_DIAG=1**（FROM_VBLANK=62000・caps 128/32・summaries every 256 ≤16）＋**deadlock diag なし**・port 28100・prefix `stepsema2`・target 70000・timeout 90分・rate-collapse 検知維持（free-run battle 8.8-29/s > 3/s で偽陽性なし）。
+- 想定: LOCAL ~42s＋B1 ~1664s＋B2 ~380s＋B3 ~430s ≈ **~45分**（diag 書込込みで worst ~60分）→ wall ~68400 → RATE-COLLAPSE kill → **sema event timeline（62000-68400 window）で signaler 停止特定**。
+- **free-run での wall 再現は既確認**（wall2 68397-68410・clean150k 68608）→ 検証力欠如なし。
+
+**Next Action**: `stepsema2_capture` 完了待ち（~24:05-24:25 JST・ポーリングしない）→ `python docs/ai/tmp/step2_sema_diag_analyze.py scratch/stepsema2_seat1_err.log scratch/stepsema2_seat2_err.log`（準備・smoke test 済）で sema event timeline 解析 → **signaler 停止特定**（which sema 4/9/10・last signal pc/ra/thread・longest gap・wait event）→ 機構解析（静的＋必要なら PS2X_R010_DIAG 第 2 採取）→ **根本機構特定後 最小修正実施（承認済み・0x1e0f90/0x1e0fa0 登録禁止）・build・wall ~68400 越え検証（free-run・判定到達で即終了）** → 記録＋commit＋push＋報告。
 
 ## 完了時 Memory Bank 操作
 
