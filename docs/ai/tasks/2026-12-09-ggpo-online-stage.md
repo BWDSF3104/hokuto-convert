@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: boot stuck 深度 blocker 確定。single_boot_check_current: current exe single mode HEALTHY（vblank 9088・exit 0・3分46秒）→exe 破壊棄却。online 固有 stuck（run3-9）。re-scan（12-11 19:32 以降）: 変更は ps2_runtime.h/.cpp（watchdog 除去）＋net_conn_badge.cpp のみ→current source == clean150k source 確定。toolchain 不変（cl.exe 11-16・MSVC 14.44.35207・build script 12-07）。paradox: 同一 source/script/compiler で clean150k=健康 online・current=stuck online・single=健康。6仮説棄却（watchdog/diag env/GS cache/ODR/exe破壊/toolchain）。badge期 unified exe 残存なし（A/B 不可）。signature 可変（run4/6 blocked eeCycle同一・run8 blocked・run9 spin）→build/runtime 非決定性或 latent UB 示唆。
+**Status**: 進行中（切り分けStep1完了=inconclusive: 1a 12-08 Release exe は online driver 不在で無効・1b ggpo_release exe（12-11・driverあり）も boot spin（out 2460B frozen・CPU 254s spin・swscale-8.dll 欠落棄却・PATH補強無効）→ 環境vs退行の参照exe不在・clean A/B不可。deep blocker 継続（paradox・6仮説棄却済み））
 **Date**: 2026-12-09
-**Next Action**: 【deep blocker・ユーザー判断待ち】plan（wall採取→修正→clean150k→パッケージ）は online boot stuck で全面ブロック。推奨次手順: (1) online LOCAL boot（step() free-run・~vblank 500 frozen）と single（run()・9088健康）の分岐点を特定するため、online boot に guest state（state hash/thread status/scheduler counters）採取を仕込み frozen 点で single と比較（scratch 実験・gated だが scratch 検証例外範囲）。(2) 別案: PS2X_STATE_HASH A/B（online vs single・分岐 vblank 探索）。(3) 別案: 12-08 Release exe（unified 系・58,863,104B）を online でTestId（Release config だが unified 系）。いずれも深度調査＝ユーザー承認推奨。
+**Next Action**: Step 2 実施: current exe を online（2seat・PS2X_STATE_HASH 細粒度）と single（同 hash 設定）で実行し hash 系列を比較→分岐 vblank 特定。その後 Step 3（分岐点の guest state 比較・計装範囲はStep2結果に限定）。切り分け完了後 元計画（wall採取→修正→clean150k→パッケージ/NAT）へ復帰。
 
 ## 意図 / 背景
 
