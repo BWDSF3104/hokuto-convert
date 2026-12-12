@@ -1544,6 +1544,38 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 
 **次（KI-44 profiling・決定木項目4-5）**: STATE_HASH 放出 stall（online ~46秒/single ~23秒）の内部機構。放出ブロックのフェーズ別 wall time を env ゲート計装（`PS2X_STATE_HASH_PROF=1`・既定 OFF・hash 値・放出内容不変）で測定（ram32mb/ram_chunks/ctx_scalars/sched_scalars/sched_structs/ctx_parts/sched_parts/alarms・ready・pending・deadlines/tctx/save_parts/sched_extra/emit/total）→ 短い single run（STATE_HASH=250 + RAM_CHUNKS=1 + PROF=1 + FRAME_TIMING=1・target 750）で支配部分を特定。高速化は項目5どおり出力 hash 一致確認時のみ採用・else 候補記録。保全状態: scratch repo `f3d6f8f` クリーン（third_party のみ untracked・policy 外）。
 
+### KI-44 profiling 結果: 支配部分は計算ではなく **emit（放出書き込み）**（2026-12-12 14:0x JST・single・`step2_prof_run` exit 0・1分39秒）
+
+**run**: single mode・target 750（放出3回: 250/500/750）・env `STATE_HASH=250 + RAM_CHUNKS=1 + STATE_HASH_PROF=1 + FRAME_TIMING=1 + SCHED_DETERMINISTIC=1 + PCSX2GS_VSYNC=0 + GS=pcsx2`・計装 commit scratch `427e8b7`・exe 60,180,480B。log `scratch/step2prof_h250_err.log`（94行・9.6KB）。
+
+**フェーズ別 wall time（ms・`[r011:hash-prof]`）**:
+
+| phase | vblank250 | vblank500 | vblank750 |
+|---|---|---|---|
+| ram32mb（guest RAM 32MB） | 31.8 | 34.0 | 34.5 |
+| ram_chunks（RAM chunk hash） | 98.4 | 258.2 | 36.3 |
+| ctx_scalars（実行 context scalar） | 25.4 | 640.2 | 214.5 |
+| sched_scalars | 4.1 | 361.2 | 177.7 |
+| sched_structs | 4.1 | 449.3 | 37.6 |
+| ctx_parts | 29.1 | 237.0 | 34.8 |
+| sched_parts | 35.2 | 424.4 | 5.1 |
+| alarms_ready_pending_deadlines | 984.6 | 614.0 | 4.2 |
+| tctx | 423.2 | 166.2 | 4.0 |
+| save_parts | 462.3 | 315.5 | 10.7 |
+| sched_extra | 399.6 | 477.4 | 28.1 |
+| **emit（cerr 放出書き込み）** | **41529.9** | **30044.3** | **8968.4** |
+| **total** | **44133.5** | **34390.5** | **9942.8** |
+
+- **支配部分 = emit: total の 94.1% / 87.4% / 90.2%**。User item 4 の質問（guest RAM / running context scalars / EE scheduler state の内訳）に対する答え: **いずれの計算部分も二次的**（計算合計 = emit 除外で 2604 / 4346 / 975 ms ≈ total の 6%/13%/10%）。guest RAM（ram32mb+ram_chunks）= 130ms@250、ctx_scalars = 25ms@250、sched 系計 = 443ms@250。**stall は hash「計算」ではなく放出「書き込み」にある**。
+- **frame-timing 突合（prof total ≒ handler gap → stall は hash ブロック内を確認）**: crawl（放出間）は高速 — vblank 2→245 が 4.29s（~58 vblank/s）、253→500 が 0.5s（~494/s）、503→750 が 1.2s（~206/s）。放出 250 の gap 4.35→48.5s = 44.2s ≒ prof total 44.1s。放出 500 の gap 49.0→83.6s = 34.6s ≒ 34.4s。**stall は放出ブロック内・かつ emit に集中**。
+- **emit の減少パターン**: 41.5s → 30.0s → 9.0s（per-flush 換算 0.43 → 0.31 → 0.09s）。一定 overhead ではなく減少 → write-back cache warming または競合低減の可能性（機構は追加 bisect 要・未確定）。
+- **stderr 経路（機構切り分け）**: launch_runner は `Start-Process -RedirectStandardError $errLog`（**stderr→ファイル直書き・パイプではない**・`-NoNewWindow`・console 非経由）。よって pipe backpressure / console rendering では**ない**。emit は放出ごとに **~97回の `std::cerr` 挿入**（state-hash 行 ~8 + state-parts 行 ~24 + ram chunk ループ 32×2 + endl）、`std::cerr` は **unitbuf（each `<<` が flush）** → ~97 flush/放出。ファイル書き込みで flush 1回あたり 0.43s は異常（OS キャッシュ越しなら μs 級）。**flush の多重度（~97回）が核心候補**。
+- **機構仮説（未確定・bisect 要）**: (H-a) per-flush overhead（unitbuf の多重 flush・~97回/放出）が主因 — 支持: flush 多重度が hugely、stderr はファイル Yet per-flush 遅延が異常。(H-b) 43スレッド競合（cerr mutex / CPU starve）— 計算 phase も减少するが emit の方が桁違いに大きい。(H-c) 初回放出の one-time cost — 减少パターン（30→9 で flat でない）に反し弱。
+- **speedup 候補（item 5・採用は hash 一致確認時のみ）**: 放出を **単一 `std::ostringstream` に組み立て `std::cerr` へ1回書き込み**（~97 flush → 1 flush・content 不変 = 計算済み hash 値・行テキストとも同一）。STATE_HASH 放出 path のみ影響（既定 OFF・default behavior 不変）。検証: 短期 run（同 env・target 750）で vblank 250/500/750 の hash 値が `step2prof_h250_err.log`（line 51-52/68-69/91-92）と完全一致することを確認 → 一致なら採用、不一致なら候補記録のみ。
+- **KI-44 再定義**: 「STATE_HASH 計測が boot crawl を誘発」→ 正確には「**放出時の cerr 書き込み（~97 unitbuf flush）が pathologically 遅く stall を支配**・hash 計算ではない」。crawl 自体（放出間 ~58-494 vblank/s）は高速で、stall は放出タイミングのみ。
+
+**次**: 上記 speedup 候補（放出バッファリング）を実装 → background_build → 短期 run で hash 一致検証 → 採用/候補記録（item 5）。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除
