@@ -1930,6 +1930,8 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 
 **A. ユーザー承認（2026-12-12）**: sema 機構 dedicated 調査承認 — (1) wall ~68400 崩落機構（blocked wait・sema4/9/10 系統・missing-target 4→51）の **signaler 停止／churn 特定までに範囲を切る** / (2) **0x1e0f90/0x1e0fa0 登録は症状回避として行わない**・根本機構特定後最小修正を判断待ちでなく実施＋検証 / (3) 検証は **wall ~68400 越え確認まで**・判定到達で即終了（clean150k 後回し）/ (4) 自律継続・記録＋commit＋push＋報告。
 
+**A2. 実行方針補足（ユーザー指示 2026-12-12 22:24 JST）**: 本次は現行採取 run（paced）のままでよい。**次回以降は free-run（レート制限なし・TickUs=0）で検証できるものを優先**。**paced long run は pacing 自体または対戦条件が検証対象のときのみ**。「wall 直前まで free-run → paced 切替」のハイブリッドも可とする — 注記: pacing env は起動時固定（同一 run 中の途中切替は不可）→ 実運用は「free-run で wall 直前まで進める（wall は free-run でも再現: wall2 68397-68410・clean150k 68608）」の形で成立。rate-collapse 検知は free-run でも有効（本番 battle 8.8-29/s > CollapseRate 3/s）。
+
 **B. 採取 run `stepsema_capture` 起動**（21:44 JST・pid 14404・log `scratch/stepsema_capture.log`・seat pid 17240/11288）:
 - **構成**: paced TickUs=16667（D-run 同一 context）＋本番形式（PHASE=0・LOOP=0・hash なし）＋FRAME_TIMING=1＋**PS2X_MAIN_SEMA_DIAG=1**（FROM_VBLANK=62000・SUMMARY_EVERY=256・MAX_SUMMARIES=16）＋**PS2X_SEMA_DEADLOCK_DIAG=1**・port 28000・prefix `stepsema`・target 70000・timeout 90分・rate-collapse 検知（battle entry 後 vbRate<3/s 3 連続 → kill）。
 - **wrapper 拡張**: `docs/ai/tmp/step2_paced_run.ps1` に `-MainSemaDiag` / `-SemaDiagFromVblank` スイッチ追加（SYNTAX-OK・tmp は gitignore 対象のため commit 外）。
