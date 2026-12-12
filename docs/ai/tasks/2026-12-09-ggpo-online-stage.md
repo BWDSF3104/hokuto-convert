@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: KI-44 online 再検証完了（follow-up 1・step2_rebuf_run）: 放出 pause median 46.089s→1.34s（~34x 低下）・rate ~5.0→~53 vblank/s（~10.7x 改善）・DETERMINISTIC 維持（250-4000・63 field）・reach 4000 両seat・切り詰めなし・missing-target 0。残 follow-up はユーザー判断待ち: (2) 68.6k 到達検証【wall 採取: ~21.6分 は外挿推測・real 確認要・out log ~3072 freeze 確認要】(3) compute 最適化（option・online 残存 ~1.34s/放出）(4) hash 無し ~500 stuck 機構（別 mystery）。compute 最適化・wall 採取への着手は本指示の範囲外（推奨のみ報告）。
+**Next Action**: wall 採取（元計画 step 1）: 矛盾発見 — collapse watchdog（min-vblank 2000 snapshot）は除去済み（run7→run8・ps2_runtime.cpp:5882・task file 1308）。current exe で PS2X_ONLINE_COLLAPSE_MIN_VBLANK は no-op。online hash 無し ~500 stuck（paradox・未解決・run3-9 7/7・single 健康・source 同一・6 hypothesis 棄却）。online hash@250 健康（4000+・~53 vblank/s・hash 放出 pause が stuck 防止）。採取経路: (a) log+CPU（task file 1308(a)・spin=高CPU+missing-target flood / blocked=低CPU+parked・コード変更なし・thread snapshot なし）or (b) non-breaking 採取機構再設計（task file 1308(b)・コード変更+build・thread snapshot 可能・run8 は watchdog が stuck 原因でないことを確認済み・env ゲート既定 OFF）。wall 68.6k 到達は hash@250 で推測 ~21.6分（外挿・実測未確認・4000 のみ検証済み）。方向性分岐として報告・推奨待ち。
 
 ## 意図 / 背景
 
