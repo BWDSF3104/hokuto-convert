@@ -2056,6 +2056,17 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
   - battle 到達（<10分）→ (1) 書込律速確定・pre-battle は throttle で回避可能・battle は (2) 同期層で別問題
   - timeout（>10分）→ (1) 同期層律速（throttle でも減速）→ pre-battle から同期層が律速
 
+**E.6 訂正＋機構発見（seat log 深掘り・2026-12-13 00:5x JST）— 書込律速仮説は撤回**:
+- **書込は律速でない（確定）**: stepsema2 の旧 observer は **per-vblank ではなく ~1.26 行/秒**（5363 行 / 4243 秒・非正規間隔・vblank 変化検知時書込）。5ms/flush × 1.26/s = 6.3ms/s → **無視できる**。E.5 の「per-vblank 書込 × online 相乗」仮説は **撤回**。Run B/C の throttle（1 行/秒）と書込頻度は本質同一 → 書込頻度が速度差を説明しない。
+- **減速転換の実態（vblank 1908-2236・elapsed 28.8-43.6s）**: frame-timing 行が **バースト＋ストール交互** を示す:
+  - バースト: 33-41 vblank / ~0.7-1.2s（36-57/s）
+  - ストール: 1-4 vblank / ~0.8-1.8s（0.9-4.5/s）
+  - 平均: ~20-30/s。**単一の急激な減速ではなく、バーストモード（初期 132/s）→ バースト＋ストール交互モード（vblank ~2000）への転換**。
+- **battle entry（frame=6501・elapsed ~212s）の機構**: seat log に `[ggpo:event] code=1001 progress=3/5→4/5` → `code=1002` → `code=1003 (peer synchronized)` → `[ggpo] waitForPeerSync: peer synchronized (RUNNING)` → `[online] battle entry frame=6501 session established`。**GGPO peer sync  handshake 経由**。entry 直後は 26/s（vblank 6502-6511・0.34s に 9 vblank）→ 8秒後に 6.6/s（vblank 6502→6555・8s）に減速 = **rollback 圧着力の立ち上がり**。
+- **3回の battle session**: frame 6501（entry）→ 33119（end）→ 33997（entry）→ 50310（end）→ 51188（entry・wrapper 報告値）。各 battle 域で 8.9-20/s、非 battle 域（vblank 2000-6500・33119-33997・50310-51188）でも 10-20/s → **battle 固有ではなく online モード全体が stall 律速**。
+- **律速候補（確定・書込ではない）**: online 同期層の **ストール**（1-2 秒の進行停止）。候補: (a) GGPO barrier 待ち（peer 入力を待ってフレーム進行ブロック）(b) rollback 再同期（prediction 失敗 → 再計算）(c) peer sync 遅延（同一マシン内だがネットワークスタック経由）。Run A（single・barrier なし）は stall なし 80-970/s → **stall は online 同期固有**。
+- **Run C の予期結果（訂正）**: 書込律速仮説は撤回 → Run C（throttle）でも **vblank ~2000 で stall モードに転換するはず**（書込頻度は同一）。Run C の価値は (1) **timeout 到達有無**（10分で 51188 に届くか = 平均速度 >85/s なら到達）(2) **battle 域の `[ggpo:phase:agg]`**（advFrame/syncInput/step のどちらが stall を駆動しているか）で、barrier vs rollback vs peer sync の **機構特定**が目的。
+
 **Next Action**: Run C（speedprof_c）完了通知待ち → `[ggpo:phase:agg]` で **battle 律速 phase 特定** → 律速機構の静的解析＋最小修正案提示（判断はユーザー）→ 記録/commit/push/報告。**自律継続・判断待ちにしない**。
 
 ## 完了時 Memory Bank 操作
