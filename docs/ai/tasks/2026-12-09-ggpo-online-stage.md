@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: loopdiag_seq 完了通知待ち → A/B run（PHASE_TIMING=0＋LOOP_TIMING=1・free-run）で phase 行書き込み gap（adv_us の phT5 後 ~0.5-1.7s・唯一コードは cerr 書き込みだが LOCAL ~30行/s と機構矛盾）决着 → steplbrk loop-agg 分析 → steppace pacing 検証（LOCAL 60Hz・budget vs 16.67ms）→ spike 分解（2.85s step・303-604ms advFrame＝delta save/state ring/rollback?・本番 battle 5-20/s ≈ spike 償却で pacing 単独では解消せず確認済）→ seat2 の 1006/1007 隣接確認 → scratch ツリー commit（pacing＋loop 計装）
+**Next Action**: steppace2_ab 完了通知待ち（settle 60s→phaseA steppace2 pacing 検証 TickUs=16667/PhaseTiming=0→phaseB stepab A/B TickUs=0/PhaseTiming=0）→ phaseA: LOCAL 60Hz 揃え・BATTLE 実 adv_us budget vs 16.67ms・stutter → phaseB: phase 行書き込み gap 决着（steplbrk adv_us 0.49-3.4s との比較）→ spike 分解（2.85s step・303-604ms advFrame＝delta save/state ring/rollback?）→ 1006/1007 flap（seat1=26/seat2=18 連続）と keepalive timeout 確認 → scratch commit（pacing＋loop 計装）→ D 長 wall run 設計（hash なし・>68400・paced・rate-collapse 検知）
 
 ## 意図 / 背景
 
@@ -1828,6 +1828,28 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 **D. 新規発見: CONNECTION_INTERRUPTED flap**: event code 同定（ggponet.h:147-154）: 1000=CONNECTED・1001=SYNCHRONIZING・1002=SYNCHRONIZED・1003=RUNNING・1004=DISCONNECTED・**1005=TIMESYNC・1006=CONNECTION_INTERRUPTED・1007=CONNECTION_RESUMED**。**battle 中に 1006×4+／1007×4 交互**（seat1 行番号 362/369・371/375・423/424・655/659）・**作業 spike と隣接**（362↔364 step=193ms・371↔373 advFrame=604ms・423/424↔426 advFrame=303ms）→ **stall による接続 flap**（受信側 stall が keepalive timeout 超 → packet loss → INTERRUPTED → 回復 → RESUMED）。seat1 自身の 2.85s step（行 411）は interrupt に挟まれていない → seat2 側との突き合わせ要（次ターン）。
 
 **Next Action**: `loopdiag_seq` 完了通知待ち（phase 1 は 15分 timeout で ~400〜1400 battle frame 想定 kill — 切り分けには十分・phase 2 steppace 25分）→ (1) **A/B run**（PHASE_TIMING=0＋LOOP_TIMING=1・free-run・target 8000）で phase 書き込み gap 决着 → (2) steplbrk  full loop-agg 分析 → (3) steppace pacing 検証（LOCAL 60Hz 揃え・budget vs 16.67ms）→ (4) **spike 分解**（2.85s step の中身・303〜604ms advFrame の中身＝delta save/state ring/rollback?・ユーザー「delta save」カテゴリ）→ (5) seat2 interrupt 隣接確認 → scratch ツリー commit。
+
+### loopdiag_seq 完了: phase 1（steplbrk）データ確保・phase 2（steppace）は GS 初期化クラッシュ（pacing 非関与）＋ retry job `steppace2_ab` 起動（2026-12-12 19:00〜19:0x JST・PC: .104 local）
+
+**A. phase 1 steplbrk（free-run breakdown）最終**:
+- 自 timeout 15分で vblank 6766/6763 に kill（exit=2・target 8000 未達）・battle_entry=6501・missing_target=0・speed avg 7.5/s（LOCAL ~35/s × ~183s ＋ battle ~700s @ ~0.7/s）。
+- loop_lines 264/262（1:1 維持）・**loop-agg 無し**（kill でループ正常終了せず）→ per-frame `[online:loop]` 分析。
+- 最終分布: **adv_us<100ms は 9/264（seat1）＋1/262（seat2）のみ** → 97% フレーム ≥100ms（一貫・spike だけでない）。pump_us≥100ms は 10/6 フレーム（ggpo_idle 内 rollback spike）。
+- **1006/1007（CONNECTION_INTERRUPTED/RESUMED）: seat1=26・seat2=18** — battle 中を通じて**連続 flap**（~10 フレーム毎）→ stall が keepalive timeout を超え → packet loss → INTERRUPTED → 回復 → RESUMED のフィードバック（当初の 4 ペアは Begins Only）。
+
+**B. phase 2 steppace クラッシュ（GS 初期化・pacing 非関与）**:
+- seat1: `[gs-backend] fatal: GPU backend intended but initialization failed; aborting (no silent CPU fallback)` ＋ `[pcsx2gs-fallback] child_window_create_failed` → **クリーンエラー終了**（2026-12-11 GS 決定の準拠検証: CPU フォールバック無し・GPU 初期化失敗時エラー終了 ✓）。exit=2・online ループ出力ゼロ。
+- seat2: err 空・out＝GLFW/raylib 起動＋`WGL: Failed to make dummy context current` → **AV 0xC0000005**（GS 初期化失敗パスでのクラッシュ・raylib/GLFW 失敗パスのバグの疑い）。
+- **両 seat とも online ループより前死了**（`[online] loop start` 無し）→ **pacing コードは未実行 → 非関与**。最有力: **phase 1 の force-kill 後の GPU/ドライバ状態の過渡汚染**（phase 1 はクリーン状態から 2 seat 並列で正常動作）。
+- wrapper 欠陥: per-seat exit code は記録するが wrapper 自身の exit=0（seat クラッシュが伝播しない）→ job exit 0 が phase 2 失敗を masked。記録のみ（枝打ちしない・将来の wrapper は伝播すべき）。
+- seat2 の failure-path AV＝known-issue 候補（再現時）。
+
+**C. retry job `steppace2_ab` 起動**（~19:03 JST・pid 15112・log `scratch/steppace2_ab.log`）:
+- settle 60s（GPU 状態待ち）→ プロセス検査 → **phase A `steppace2`**（TickUs=16667・**PhaseTiming=0**・port 27500・target 12000・25分）: 実 adv_us budget（phase 書き込み膨張なし）での pacing 検証 → LOCAL 60Hz 揃え・pacingOn・BATTLE budget vs 16.67ms。
+- **phase B `stepab`**（TickUs=0 free-run・PhaseTiming=0・port 27700・target 8000・15分）: **phase 書き込み gap の A/B 决着** — steplbrk（PHASE_TIMING=1・adv_us 0.49〜3.4s/frame・phase 合計 5〜20ms）との比較 → adv_us が 5〜20ms＋spike まで下がる → 書き込み原因・変わらない → gap は他所在（その場合 advanceOneFrame 内に細かい timer）。
+- wrapper `step2_paced_run.ps1`: `-PhaseTiming` 参数追加（SYNTAX-OK）。
+
+**Next Action**: `steppace2_ab` 完了通知待ち → phase A pacing 検証（LOCAL 60Hz・budget vs 16.67ms・stutter 無し・sim pacing と vsync 分け記録）→ phase B A/B 决着（phase 書き込み gap）→ **spike 分解**（2.85s step・303〜604ms advFrame の中身＝delta save/state ring/rollback?・ユーザー「delta save」カテゴリ）→ 1006/1007 flap と keepalive timeout 設定の確認 → scratch ツリー commit（pacing＋loop 計装）→ D 長 wall run 設計（hash なし・>68400・paced・rate-collapse 検知・wall-free 主張の prerequisite）。
 
 ## 完了時 Memory Bank 操作
 
