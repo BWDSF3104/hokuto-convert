@@ -2411,6 +2411,7 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **判定（指示 #4）**: 遷移元（state 14 への遷移 = table[13]/f280 case 8 = icon 完了遷移）は静的確定済みだが、**wall の直接原因（scene flow stall 位置・a3090 未呼出の理由）は未確定** → 推測修正なし。
 - **未確定事項**: (1) scene flow（a49f0/a46b0 の caller 連鎖）が online で phase 4 に達しない理由、(2) 874c gate（a3090 の `!= -1` 条件）の run 時値、(3) MC sync contract 破壊の因果（Play! 遅延応答モデル比）、(4) exit=2 出所、(5) scene 構造体 singleton アドレス（phase byte trace 用）。
 - **次候補（推奨）**: **(1) a49f0/a46b0 の caller 特定 → scene singleton アドレス → slot-trace 拡張で phase byte（param_1+8）遷移を捕捉** → wall の stall 位置を直接観測。理由: 8774 不変確定で次の観測可能な遷移は scene phase byte。 **(2) MC NOWAIT 遅延応答の実験（env-gated・Play! semantics）は (1) で MC 経路が stall 位置として裏付けられた場合のみ**（指示 #3: 因果裏付けなしに実装しない）。 **(3) wall 線復帰**。
+- **pass12 結果**: a49f0/a46b0 の caller は **0x2E4C4C/0x2E4C58 の function pointer table 経由のみ**（DATA ref のみ・mirror 3  segment）。dispatcher は computed base（lea/index）で xref 不可 → **scene flow stall 位置の静的 xref 特定は限界に到達**。runtime phase byte capture には scene singleton アドレスが必要で、静的では特定不能（table 経由の連鎖が深いため）。→ 推奨(1) は「singleton アドレスの runtime 特定（例: a3930 が読む e70-78 resource table からの逆引き or phase byte の rdram scan）」を要し、コスト高。代替: **wall 線復帰**（推奨(3)）を次ラウンドの既定候補とする。
 
 ## 完了時 Memory Bank 操作
 
