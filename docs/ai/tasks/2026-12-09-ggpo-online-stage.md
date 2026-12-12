@@ -2251,6 +2251,33 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **Run H の追加知見**: seat1 が battle entry（6501）で停止（exit=0）→ guest loading ブロック or peer sync 待ち疑い。seat2 は 6509 まで進行後 rc=4（seat1 が 8 frames behind → threshold 8 発火・DLL 内部）。**Run G と同一の threshold 8 動作を確認**（header 変更無効の傍証）。
 - **代替案（b）retry sleep 短縮の裏付け（Run G 定量）**: peer wait が ~8秒/frame window（step/advFrame 外）・step_avg=3.9-4.3ms（非律速）→ **45ms retry sleep が stall を駆動**。sleep 10ms 化で stall ~4.5x 短縮見込み。main.cpp:1020 のみ変更（our code・build 不要・ggpo_session 影響なし）。busy-spin リスク: pumpNetwork(10) が 10ms blocking → 100Hz ループ（真の busy-spinではない）・CPU 中程度。stderr flood: rc=4 log ~100/s × 50B = 5KB/s（無視可能）。
 
+**H.4 retry sleep A/B 定量（Run G sleep=45 vs Run I sleep=10・2026-12-13 01:2x JST）**:
+- **実装**: `PS2X_PEER_WAIT_SLEEP_MS` env-gate（main.cpp:384-389・default 45=legacy・両 retry loop 788/1024 共通）＋ wrapper `-PeerSleepMs` パラメータ。build `peersleep_build`（exit 0・12秒・exe 1:23:11）。
+- **Run I 構成**: sleep=10・delay=8・throttle 500・target 7000・timeout 90s・port 28900・prefix `speedprof_i`。
+- **A/B 比較表**:
+
+| 項目 | Run G（sleep=45ms・A） | Run I（sleep=10ms・B） |
+|---|---|---|
+| battle entry | 43s（6501・diff=0） | 53s（6501・diff=0） |
+| 最終 vblank | seat1=6621 / seat2=6606 | **seat1=6964** / seat2=6509 |
+| 最終 seat diff | 15 | **455**（seat1 overshoot） |
+| rc=4 | seat1=6 / seat2=6 | seat1=10 / seat2=3 |
+| step_avg | 3.9-4.3ms | 3.4ms → **14.1ms → 38.9ms**（window 進行で増大） |
+| step_max | 15.9ms | **1.5秒・1.4秒**（guest loading block） |
+| advFrame_avg | 4.2-5.7ms | 3.9-6.6ms（非律速） |
+| ggpo:event 1004-1007 | 未計 | **2**（rollback 激減） |
+| 終端 | START-ANOMALY kill（exit 3） | 正常終端（exit 0・session 終了） |
+| battle 進行量 | +120 frames（6501→6621） | **+463 frames（seat1 のみ・6501→6964）** |
+
+- **ユーザー仮説の定量確認**: 「sleep 短縮は overshoot 短縮が主・stall 総時間は peer 回復までの時間で決まる」:
+  - **overshoot 短縮**: seat1 が 6964 まで回復（Run G 6621 +343 frames）→ sleep=10 で seat1 の overshoot 除去が速い ✓
+  - **stall 総時間 = peer 回復時間**: seat2 が **6509 で 23秒停止**（Run G 6606 +5 frames に対し Run I は +0）→ seat2 の回復が起床せず、総 stall は seat2 依存で決定 ✓
+  - **sleep=10 は root cause を.fix せず**: seat2 停止は guest loading block（step_max=1.5秒）であり、retry sleep では改善しない。
+- **新規発見（重要）**: **seat2 非対称停止**（6509 で 23秒・seat1 は 6964 まで進行）= 「guest loading 非対称」の直接観測。seat1 は recovery 後 peer 入力を予測しながら進行（rc=4 barrier は seat2 のみブロック・seat1 は free-run）。seat2 は guest step が blocking（step_max=1.5秒・I/O/GS 活動ゼロ）→ **seat2 の guest loading が完了しない**（sema wait or scheduler 問題）。
+- **rollback 深度**: ggpo:event=2（Run G 比 激減・sleep=10 で retry 回数増 → frames_ahead 蓄積せず）。**rollback 深度悪化なし**確認。
+- **決定論**: 未測定（state hash なし・本 run では hash 無効）。rollback event 2 のみ → prediction 誤りは少数 → 決定論への影響軽微と推定（未確認）。
+- **結論**: **(b) sleep 短縮は overshoot 短縮に有効だが root cause ではない**。stall 総時間は **seat2 の guest loading 完了時間**で決定。根治には **guest loading blocking の原因特定**（sema wait / scheduler / guest code）が必要。
+
 **Next Action**: Run C（speedprof_c）完了通知待ち → `[ggpo:phase:agg]` で **battle 律速 phase 特定** → 律速機構の静的解析＋最小修正案提示（判断はユーザー）→ 記録/commit/push/報告。**自律継続・判断待ちにしない**。
 
 ## 完了時 Memory Bank 操作
