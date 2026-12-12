@@ -1637,6 +1637,31 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 
 **次（follow-up 残・ユーザー判断待ち）**: (2) 68.6k 到達検証（wall 採取 pursuit 時・~21.6分 外挿の real 確認）, (3) compute 最適化（option）, (4) hash 無し ~500 stuck 機構（別 mystery）。**compute 最適化・wall 採取への着手は本指示の範囲外（推奨として報告に留める）**。
 
+### .114 リモートホスト事前確認ツール化（2026-12-12 15:4x JST・ユーザー補足: .114 run 前に CPU/録画確認）
+
+**ユーザー要件**: .114 を並行使用してよいが、run 起動前に必ず (a) CPU 使用率、(b) 録画中でないこと（EDCB 等の録画プロセス/予約の実行状態）、(c) 空きメモリ を確認。録画中または CPU 高負荷なら起動遅延 or .104 側で回す。確認結果は run 記録に残す。採取・検証は判断待ちにせず自律進行。
+
+**既存仕組みの調査結果（思い込みで済ませず確認）**: リモート中継仕組みに CPU/録画/メモリ確認は**存在しない**:
+- `background_build_remote.ps1`（.104 側）: sync→ssh start→poll→通知のみ。確認ロジックなし。
+- `ssh-dispatch.ps1`（.114 側 SSH forced command・`C:\Build\relay\`）: relay 動詞 start/status/stop→`receive-build.ps1`、それ以外→cmd.exe /c。確認なし。
+- `receive-build.ps1`: プロファイル存在・job 重複（queued/building）のみ確認。CPU/録画/メモリ確認なし。
+- `job-runner.ps1`: gate は 2 種のみ — `Test-EncoderActive`（**AmatsukazeCLI / x264* / x265* プロセスのみ**・lines 66-71）と `Test-BuildDirConflict`（ビルドディレクトリ競合・parallel relay）。**EDCB 録画・CPU 使用率・空きメモリ・録画予約の確認はいずれもなし**。
+- `fw_ggpo_check_114_state.ps1`: ネットワーク/ファイアウォール/GGPO ポートのみ。CPU/録画/メモリなし。
+→ 結論: **録画確認は不在**（encoder gate は AmatsukazeCLI/x264/x265 のみカバー）。確認専用スクリプトのツール化が必要。
+
+**新規スクリプト（ツール化）**: 正典 `tools/run/check_remote_host_state.ps1`（workspace）+ .114 配置 `C:\Build\relay\check_remote_host_state.ps1`（`\\192.168.2.114\Build\relay\`・4777 bytes・純 ASCII・CP932 safe・正典とバイト同一）。
+- **判定項目（1 回で・ロケール非依存 property ベース）**: CPU 使用率（プロセス CPU 秒の 2 サンプル delta・全コア平均 %・`Get-Process .CPU` は property なので CP932 counter 名問題を回避）、録画/エンコード状態（`$RecordingProcesses` リスト: `EDCB*`/`EDCB2*`/`AmatsukazeCLI`/`Amatsukaze*`/`x264*`/`x265*`/`PVRCORD*`/`PVRCord*`・拡張可能）、空きメモリ（`Win32_OperatingSystem.FreePhysicalMemory` MB）。
+- **verdict**: 録画プロセス active OR CPU>閾値（既定 50%）OR メモリ<最小（既定 2048MB）→ `state=FAIL`。それ以外 `state=PASS`。出力は machine-readable（`state=`/`cpu_pct=`/`recording=`/`free_mem_mb=`/`verdict=`）。
+- **使い方（.104 側・スクリプトパス呼び出し＝インラインコードでない）**: `ssh -i C:\Users\fujim\.ssh\kilo_build_relay -o BatchMode=yes fujim@192.168.2.114 "powershell -NoProfile -ExecutionPolicy Bypass -File C:\Build\relay\check_remote_host_state.ps1"`
+- **テスト**: .104（DESKTOP-2FQON5Q）PARSE-OK・純 ASCII（non-ASCII 0）・機能確認（state=PASS・cpu 18%・recording False・free 9036MB）。**.114 SSH 呼び出しでも動作確認**（下記実測）。
+- **限界（誠実な記録）**: 録画**プロセス**はカバー。(**予約）未実行の EDCB 録画予約**は対象外（EDCB スケジュール形式がアプリ依存・別 probe 要）。プロセス名リストはユーザー実環境の録画プロセス名で確認/拡張必要（**EDCB の正確なプロセス名は未確認**・`EDCB*` パターンは推測）。
+
+**.114 現在状態実測（2026-12-12 15:42:50 JST・本確認）**: host=DESKTOP-4KSUC1J・cpu_pct=1%・**recording=True（AmatsukazeGUI pid 13716, 14108）**・free_mem_mb=27073・**state=FAIL**（recording-active）→ verdict `DELAY-OR-RUN-ON-104`。
+- nuance: AmatsukazeGUI はエンコード GUI（cpu 1% = idle・アクティブエンコードではない）。中継自身の encoder gate は **AmatsukazeCLI** のみ block（GUI は対象外）。AmatsukazeGUI が .114 でidle GUI として常駐するなら `$RecordingProcesses` を AmatsukazeCLI のみに絞る or CPU-active 条件追加を検討。**本確認は保守的に FAIL → .114 は現状使用不可**。
+- 含意: 分解 run（step2brk）は **.104 側で順次実行**（既存計画どおり・.114 はエンコード active）。.114 並行化は .114 が idle かつ録画でないときに有効。
+
+**ワークフロー規則（恒久・Point 3）**: **.114 run 起動前に必ず本確認（check_remote_host_state.ps1）を実行し、結果を run 記録に残す**。録画 active or CPU 高負荷なら .114 起動を遅延 or .104 側で実行。（AGENTS.md への昇格は write-protected のため承認要・現時点ではタスクファイル + スクリプト header に記録。）
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除
