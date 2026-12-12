@@ -1445,6 +1445,31 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 
 **含意・推奨（判断待ち）**: Step 2 の「online vs single 分岐 vblank 特定」は **250-4000 で分岐ゼロ（完全一致）** → online boot は single と同一で健康（4000 まで）。**「online stuck ~500」は online@250 で再現せず・paradox を再構成すべき**: stuck は (a) 非決定論的 or (b) STATE_HASH=250 が回避 or (c) run3-9 config 固有。推奨次手順: **online を STATE_HASH なし（run9 clean config）で長 timeout 再実行し ~500 stuck を再現確認**（再現 → stuck は実在・STATE_HASH=250 で回避される = timing 依存示唆 / 再現しない → stuck は非決定論的 or diag env 依存）。判断をユーザーに上げる。
 
+### Step 2 再現 run 結果（online@250 + frame-timing）: 4000 到達確認・seat 間決定論性再確認・online 側放出 pause 初実測 ~46秒（2026-12-12 13:2x JST）
+
+ユーザー決定木（自律進行・run ごとの承認なし）に従い実施。
+
+**変更とビルド**: 保全 commit `05dc8eb`（scratch repo・変更前作業ツリー状態・92 files・third_party 除外）→ 最小コード変更 `238e788`（main.cpp: online ループに frame-timing observer・`PS2X_FRAME_TIMING=1` のみ起動・single `run()` observer と同一形式 `[frame-timing] vblank=/elapsed_s=`・20ms poll。EeScheduler.cpp: dummy-pause knob・`PS2X_DUMMY_PAUSE_MS>0` で 250 vblank ごとに hash 放出と同一箇所で sleep・hash 計算/放出スキップ。両方 env ゲート・既定 OFF で挙動不変）→ build 失敗（C2027 `EeScheduler` incomplete type・main.cpp のみ forward declaration）→ 修正 `f3d6f8f`（`runtime/ee_scheduler.h` include・+4 行）→ `step2_ft_build2` exit 0・exe 60,178,944B @ 13:02:12 JST（ビルド前 60,176,896B @ 07:45:43 + 2,048B）。
+
+**再現 run（`step2_repro_run`・job exit 0・17分52秒・wrapper `docs/ai/tmp/step2_ab_online_repro.ps1`・cap 20分 + 停滞180秒検出）**: 初回 online@250 と同一条件（STATE_HASH=250 + RAM_CHUNKS=1・2 seat・port 26800・target 8000）+ `PS2X_FRAME_TIMING=1`。13:19 時点で両 seat hash vblank 4750（判定 4000 到達確認）→ **ユーザー指示で即時終了（runner kill）**。以降の run は判定到達時点で即終了・cap まで回さない（恒久運用）。
+- **判定: reach_4000_both_seats=True（2/2）**。last_vblank=5249（frame-timing）・state-hash 21 行（250..5250）・crawl ≈ 5.0 vblank/s（5249/1055s・初回 ~5.5 と同程度）→ **crawl 再現（一回性ではない）・~500 stuck は今回も非再現**。
+- **seat1**: exit=-1（kill）・ft_intervals n=219 median 0.740s max 49.247s・>1s pauses n=76 median 1.346s・missing-target 0・out log 最終 vsync 5120。
+- **seat2**: exit=-1（kill）・n=220 median 0.737s max 48.539s・pauses n=71 median 1.392s・missing-target 0・out log 最終 vsync 5120。
+- **hash 比較（切り詰め除外・`step2_clean_truncated.py` が両 seat の vblank 5250 不完全放出を除去して明記）**: seat1 vs seat2 = **DETERMINISTIC・共通 250..5000（20 点）・全 63 field 完全一致**（ram/ctx/sched/rng/eeCycle/heapEnd + 全 parts + ram_0..1f）。online seat 間決定論性を再確認。
+
+**frame-timing pause 構造解析（`docs/ai/tmp/step2_repro_ft_analysis.py`・online 側 pause の初実測）**:
+- seat1: 220 点・**emission-start 間隔（start vblank %250==0）n=14・median 46.089s・max 49.247s・min 44.560s** = hash 放出 stall 実測。seat2: emission-start n=20・median 46.167s・**放出間サイクル median 54.116s**。
+- burst 構造: interval ごとの vblank 前進 median 16（max 256）→ crawl は「放出 stall（~46秒）+ burst 前進」。non-pause 進行 ~21-31 vblank/s（single hash なし 178 vblank/s の ~6-8x 遅・online mode 固有の可能性）。
+- **wrapper 記録の >1s subset median（1.346s）は burst gap に支配され放出 stall を代表しない** → dummy-pause 長は emission-start 間隔 median **46.089s（seat1）= `PS2X_DUMMY_PAUSE_MS=46089`** を採用（seat2 46.167s・差 0.08s・意味的に同一）。
+
+**R013 target の online 配線確認（ユーザー指示・コード証拠）**:
+- `PS2X_R013_TARGET_VBLANK` は `run()` 内でのみ読込まれる（ps2_runtime.cpp:4329-4330・R013 device block）。**online 経路（main.cpp → `step()`）は読まない** → online では `m_targetVSyncTick` は常に 0（scheduler 側チェック EeScheduler.cpp:3326 は共有だが発火しない）。
+- `step()` 自体（ps2_runtime.cpp:5888-5892）は呼び出しごとに target=before+1 → `run()` → clearStopRequest → target=0 と **per-frame で上書き** → 外部設定も効かない。
+- online ループ（main.cpp:512-669）に vblank target チェックなし → **R013 target では online run は終了しない（確認済み・ユーザー確認と一致）**。
+- **対応: wrapper 監視で到達時点終了を採用**（両 seat が判定 vblank 到達を検出したら runner を kill・コード変更なし・build 不要）。**小さい目標値（500）で実際に終了することを確認してから本 run（判定 2000）に入る**（ユーザー指示・env 設定だけでは効いたとみなさない）。確認結果は下記に記録。
+
+**次手順（決定木・ダミーpause切り分け）**: `PS2X_DUMMY_PAUSE_MS=46089`（STATE_HASH 計算・放出なし・挿入位置は hash 放出位置と完全一致: 同一 VBlankStart ハンドラ・同一 `vsyncTick % 250` トリガ・位置の差なし）・判定 = 両 seat last_vblank >= **2000**（stuck 点 ~500 の 4 倍。**2000-4000 で別途 stuck する可能性は未確認**）・判定到達で即終了・cap 20分・停滞180秒。到達 → pause 半分で 1 run → 到達したらさらに半分で 1 run（狭窄最大 2 run・間隔 250 固定）→ 未到達で狭窄停止・効く長さの範囲を記録。未到達（再現 run 側の分岐）ではなくダミーpause側の手順に従う。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除
