@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: wall-free 主張 FAILED（D run で wall ~68400 再現・3 度目・blocked wait 分類＝sema4/9/10 系統・0x1e0f90/0x1e0fa0 登録は症状回避で禁止）→ ユーザー判断待ち: (a) sema 機構 dedicated 調査（wall-free prerequisite・推奨・証拠 3 回再現＋signaler 停止/churn 構造）または (b) online stage 実用上限宣言（対戦 ~68400 まで動作・B3 60Hz 持続 44分安定）→ controller/NAT/パッケージ。達成記録: pacing 44分 58-63/s stutter 無し・B3 14685 frame 60Hz 持続（budget 内）・3 battle 完了・rc=4 1012/1009（B1/B2 集中・書き込み汚染 partly）・parts_tctx 決定論は D run 未検証（hash なし）
+**Next Action**: sema dedicated 調査進行中: stepsema_capture run 実行中（sema4/9/10 per-event + deadlock dump・wall ~68400 RATE-COLLAPSE 想定・~22:30-22:45 JST 完了・ポーリングしない）＋静的解析完了: callback dispatch subsystem 構造特定（4 thunk 一族＝0x2D8C10 BSS 配列 4 field・pump caller は M->cc index で field1/2 を 2 dispatch/pass＝wall 交互 flood 一致・func_1CEBF0=mgr destroy が run18 0x28a1d4 と同一領域・0x1e0f90/0x1e0fa0=sub_001E0DF0 gap の既知 graceful stub）→ capture 解析で signaler 停止特定（which sema・last signaler pc/ra・parked thread）→ 機構解析（静的＋必要なら PS2X_R010_DIAG 第 2 採取）→ 根本機構特定後 最小修正実施（承認済み・0x1e0f90/0x1e0fa0 登録は症状回避で禁止）・build・wall ~68400 越え検証（判定到達で即終了・clean150k 後回し）→ 記録＋commit＋push＋報告
 
 ## 意図 / 背景
 
@@ -1925,6 +1925,34 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 **E. 未解決**: parts_tctx 決定論（wall2 で first diff 6750・step2brk は DETERMINISTIC 33/33・D run は hash なし → 未検証のまま）。rc=4 書き込みコストの帰属。B1/B2 速率構成（処理 vs barrier vs 書き込み）。
 
 **Next Action**: **wall-free FAILED＋sema wall 分類をユーザーへ報告 → 判断待ち**: (a) sema4/9/10 機構 dedicated 調査（wall-free の prerequisite・アーキテクチャ級・証拠: 3 回再現＋blocked wait 分類＋signaler 停止/churn 構造）または (b) online stage を実用上限（対戦は ~68400 まで動作・B3 60Hz 持続）として宣言 → controller/NAT/パッケージへ。**推奨: (a)** — 理由: wall-free は完全進行主張の prerequisite・wall は 3 run で一貫再現・保留決定（line 1266「再発時に証拠を持って再判断」）の証拠が本次で揃った。**0x1e0f90/0x1e0fa0 登録は選択肢ではない**（症状回避＝禁止・reference が jump-in 候補でないと明記）。
+
+### sema 機構 dedicated 調査: 起動＋静的解析（callback dispatch  subsystem の構造特定）（2026-12-12 21:44〜 JST・stepsema_capture run 進行中・PC: .104 local）
+
+**A. ユーザー承認（2026-12-12）**: sema 機構 dedicated 調査承認 — (1) wall ~68400 崩落機構（blocked wait・sema4/9/10 系統・missing-target 4→51）の **signaler 停止／churn 特定までに範囲を切る** / (2) **0x1e0f90/0x1e0fa0 登録は症状回避として行わない**・根本機構特定後最小修正を判断待ちでなく実施＋検証 / (3) 検証は **wall ~68400 越え確認まで**・判定到達で即終了（clean150k 後回し）/ (4) 自律継続・記録＋commit＋push＋報告。
+
+**B. 採取 run `stepsema_capture` 起動**（21:44 JST・pid 14404・log `scratch/stepsema_capture.log`・seat pid 17240/11288）:
+- **構成**: paced TickUs=16667（D-run 同一 context）＋本番形式（PHASE=0・LOOP=0・hash なし）＋FRAME_TIMING=1＋**PS2X_MAIN_SEMA_DIAG=1**（FROM_VBLANK=62000・SUMMARY_EVERY=256・MAX_SUMMARIES=16）＋**PS2X_SEMA_DEADLOCK_DIAG=1**・port 28000・prefix `stepsema`・target 70000・timeout 90分・rate-collapse 検知（battle entry 後 vbRate<3/s 3 連続 → kill）。
+- **wrapper 拡張**: `docs/ai/tmp/step2_paced_run.ps1` に `-MainSemaDiag` / `-SemaDiagFromVblank` スイッチ追加（SYNTAX-OK・tmp は gitignore 対象のため commit 外）。
+- **sema diag 仕様**（Sync.cpp:243-343 logSemaDiag）: **watch 対象 sema 4/9/10 のみ per-event**（mainSemaDiagWatchId = id==4||9||10・Sync.cpp:126-129）→ signal≤256/id・other≤64/id・FROM_VBLANK gate・op/id/vblank/thread/pc/ra/gp＋**count/max/init/waiters**＋result・**gp≥0x7DA0 の event は signal_sema(gp-7DA0)/pump_sema(gp-7D94)/pump_thread(gp-7D98) の guest 値も dump**・summary（id_total/signal_total・256 event ごと・id 別 ≤16）。SEMA_DEADLOCK_DIAG = selectReady 連続 null（guest 睡眠＝thread parked）で thread-state dump。
+- **r010 lifecycle hook（PS2X_R010_DIAG gate・default OFF・ps2_runtime.cpp:1861/2223）は本次 run で未有効**（env 未設定・D-run/wall2 log にも r010 行なしで欠如確認済み）。機構補足が必要なら第 2 採取で有効化 — 全 hook に cap あり（mgr 24/register 24/pump-body 24/detach 12/walk 60/dl-trace 40・worst ~200 行 ≈180s 書き込み）→ 安全。
+- **想定**: wall ~68400（D-run 同一 context・3 度目再現）→ RATE-COLLAPSE kill → sema event＋deadlock dump が log に残り、signaler 停止を特定。
+
+**C. 静的解析（generated code＋runtime hook・read-only）— wall  subsystem の構造特定**:
+1. **JALR サイト＝ guarded callback dispatch thunk**（part_007.cpp）:
+   - `sub_001D56D0`（0x1d56d0）: `lw $a0,[0x2D8C18+idx*16]` → guard `[gp-0x7BA4]→+0xC8` 非ゼロ → `jalr $a0`（**0x1d5704**・ra=0x1d570c）
+   - `sub_001D5720`（0x1d5720）: table **0x2D8C14**・guard **+0xC4** → `jalr $a0`（**0x1d5754**・ra=0x1d575c）
+   - `sub_001D5770`: table 0x2D8C10・guard なし（NULL check のみ）／`sub_001D5690`: table 0x2D8C1C（field 3）
+   - → **4 thunk 一族＝単一 record 配列の 4 pointer field（16B stride）・base 0x2D8C10**。0x2D8C10 > ELF filesz 終端（0x2FC380）＝**BSS（zero 初期化）→ guest ランタイム登録配列**。
+2. **dispatch context 構造体 M = [gp-0x7BA4] = [0x2FC4CC]**（record manager slot gp-0x7BB0=0x2FC4C0 とは別 slot・同一 0x2FC4xx 領域）:
+   - accessor 一族: `sub_001D5DC0`=getter +0xCC（`lw $v0,0xCC($v0)`）/ `sub_001D5DD0`=setter +0xCC / `sub_001D5DE0`・`sub_001D57B0`=setter +0xC8 / `sub_001D5DF0`=setter +0xC4
+   - **pump caller**（part_014・0x2889d0-0x2889f8）: `idx = M->cc`（func_1D5DC0）→ `dispatch field1(idx)`（func_1D5720）→ `idx = M->cc`（再取得）→ `dispatch field2(idx)`（func_1D56D0）→ `func_1B4D50` 結果チェック → beqz 分岐。**1 pass に field1+field2 の 2 dispatch＝wall 交互 flood（0x1e0f90/0x1e0fa0）と完全一致**。
+   - `sub_001D57B0`（guard +0xC8 setter）の caller: 0x23E5EC / 0x23EB20（part_010）。
+3. **0x1e0f90/0x1e0fa0 = `sub_001E0DF0` 本体内 gap**（part_007:74385）: switch に該当 case なし（登録 internal entry は 0x1e0f14/30/38・**0x1e0fb0**・0x1e0fdc 等）→ 関数本体＝オブジェクト構築/初期化（`jal func_11F210` で 0x34 bytes 確保・magic **0x32534947** 書込）→ gap 地址の word = jr $ra（0x3e00008・runtime log）＝**既知 graceful stub**（2026-12-08-jumpin-autoop-resume.md:60・12 種・登録不要＝ra 返回と同一結果）。
+4. **func_1CEBF0 = record manager destroy**（part_006:137856）: free([mgr+0] pool) → func_124290 teardown → free(mgr) → **`sw $zero,-0x7BB0($gp)`（mgr slot NULL 化）**。run18 判定の `[r010:mgr-destroy] source=0x28a1d4` = **0x28a1d4 = `jal func_1CEBF0`（sub_0028A190 内・0x28a190-0x28a590・run18 終点 0x28a1cc=`jal func_265590` を含む関数）** → **"destroy without create" 異常と終点 sema4/10 wait が同一関数領域**。
+5. **r010 lifecycle hook 一覧**（PS2X_R010_DIAG・ps2_runtime.cpp:2223）: reqinit(0x29B640)/register(0x29C340・cb=r[7]・id=r[4])/pump-entry(0x29D7B0)/pump-body(0x29D7D0)/mgr-create(0x1CEC50)/mgr-destroy(0x1CEBF0)/rec-init(0x1CFE30)＋detach(0x1CDD40)/walk(0x1CE6D0)＋dl-trace/heap。cursor 住所: produce/consume=gp-0x78D4/0x78D8・sema=gp-0x7D94・pumpThread=gp-0x7D98・flag=gp-0x7AA8・mgr=gp-0x7BB0・index_a/b=gp-0x78E4/0x78D0。**wall-diag-a（PS2X_WALL_DIAG）は targetPc==0x1e1a70 のみ発火**（旧 wall 調査用・本 wall 無関係）。
+6. **仮説（未検証・capture run で確定できる）**: wall 時 pump record（M->cc index の field 1/2）が jr $ra stub を指す → dispatch 即返回 → completion sema（4/9/10）が signal されず → pump thread park（run18 同一領域 sema4/10 wait と整合）→ blocked wait wall。stub 化の原因候補: (a) mgr-destroy without create（run18 異常・record/mgr 無効化）(b) record 解放/再利用（lifecycle・stale M->cc）(c) stub が正規の空 handler で signal 経路が別所で壊れている。→ **sema event（which sema・last signaler pc/ra/thread・parked thread）＋deadlock dump で runtime 証拠を取る**。
+
+**Next Action**: `stepsema_capture` 完了待ち（~22:30-22:45 JST・RATE-COLLAPSE auto-kill・ポーリングしない）→ sema event 解析で **signaler 停止特定**（which sema 4/9/10・いつ・last signaler・parked thread）→ 機構解析（静的: func_265590/sub_0028A190/pump caller 本体＋必要なら **PS2X_R010_DIAG 付き第 2 採取**で mgr lifecycle）→ **根本機構特定後 最小修正実施（承認済み・0x1e0f90/0x1e0fa0 登録は禁止）・build・wall ~68400 越え検証（判定到達で即終了）** → 記録＋commit＋push＋報告。
 
 ## 完了時 Memory Bank 操作
 
