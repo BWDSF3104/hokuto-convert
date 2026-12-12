@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: wall 採取（元計画 step 1）: 矛盾発見 — collapse watchdog（min-vblank 2000 snapshot）は除去済み（run7→run8・ps2_runtime.cpp:5882・task file 1308）。current exe で PS2X_ONLINE_COLLAPSE_MIN_VBLANK は no-op。online hash 無し ~500 stuck（paradox・未解決・run3-9 7/7・single 健康・source 同一・6 hypothesis 棄却）。online hash@250 健康（4000+・~53 vblank/s・hash 放出 pause が stuck 防止）。採取経路: (a) log+CPU（task file 1308(a)・spin=高CPU+missing-target flood / blocked=低CPU+parked・コード変更なし・thread snapshot なし）or (b) non-breaking 採取機構再設計（task file 1308(b)・コード変更+build・thread snapshot 可能・run8 は watchdog が stuck 原因でないことを確認済み・env ゲート既定 OFF）。wall 68.6k 到達は hash@250 で推測 ~21.6分（外挿・実測未確認・4000 のみ検証済み）。方向性分岐として報告・推奨待ち。
+**Next Action**: wall 採取再実行（wrapper 修正済・timeout 80分）で 68.6k 超え → wall 採取（spin/blocked 判定）or 否定 → 修正候補 → clean150k。初 run は 67.7k 到達（wall_confirmed=False・60分 timeout・68.6k wall 行直前終端・missing-target=4 flood せず・CPU 低）で wall 未採取。
 
 ## 意図 / 背景
 
@@ -1636,6 +1636,23 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 **KI-44 online 状態更新**: emit バッファリングは online 側でも有効（放出 pause 34x 低下・rate ~10.7x 改善・決定論維持・stuck 非再現・missing-target 0）。single 検証（78-673x emit 低下）と整合し online で実測確認。**残るは compute 残存**（online 放出 pause median ~1.34s = compute 主体・emit ~0.5s 以下）— hash@250 を hash-free crawl（~58-500/s）まで上げるには compute 最適化要（option・範囲外）。
 
 **次（follow-up 残・ユーザー判断待ち）**: (2) 68.6k 到達検証（wall 採取 pursuit 時・~21.6分 外挿の real 確認）, (3) compute 最適化（option）, (4) hash 無し ~500 stuck 機構（別 mystery）。**compute 最適化・wall 採取への着手は本指示の範囲外（推奨として報告に留める）**。
+
+### wall 採取 run（step2_wall_run）: 67.7k 到達・wall_confirmed=False・60分 timeout 終端（68.6k wall 行の直前）・wall 未採取（2026-12-12 15:43 JST 終了・job exit 0・elapsed 1:00:11・**PC: .104 local**）
+
+**run**: online 2 seats・post-buffering exe（60,181,504B @14:07:40・scratch `de5249c`）で STATE_HASH=250 + RAM_CHUNKS=1 + FRAME_TIMING=1・wrapper `docs/ai/tmp/step2_wall_capture.ps1`（port 27100・prefix `step2wall`・target 75000・timeout 60分・stall 180s・wall 検知 vbRate<5/s 3 interval）。collapse watchdog は除去済み（min-vblank snapshot 採取不可）のため (a) log＋CPU 時系列で採取。
+
+**結果**:
+- seat1 last_vblank=**67772** / seat2=**67786**・**exit=2（60分 timeout kill**・seat1 err log 末尾 `[frame-timing] vblank=` 書き込み途中切り詰め・elapsed ~59.9分）・verdict `reached_60k_both=True`（2/2 ≥60000）。
+- **wall_confirmed=False** — 崩落検出なし。deep 域（59k-67.7k）vbRate **7-31/s 変動**・5/s 閾値を割れず（3 consecutive interval ならず）・missing-target=**4/4**（早期発生で以後 stable・past wall の「毎フレーム flood」signature ではない）。
+- CPU 低: cpuUtil **0.13-0.90 cpu**・cpuTot ~1503→1718s・cpu1 ~840→954・cpu2 ~663→764（2 seat 合計 <1 core → wait/pacing 律速傾向だが崩落なし）。
+- **battle end 2回**（frame 33119 @elapsed 1282s・50310 @2320s）→ それ以降 LOCAL phase（67.7k は LOCAL phase・`runtime.step` path）。
+- hash_lines=271/seat（hash@250 放出）。
+
+**wall 未採取（inconclusive）**: 67.7k で終端（60分 timeout）＝ **past wall 行（vsyncs=68608）の ~800-900 vblank 手前**。past wall（崩落 ~0.4 frame/s + missing-target flood）は本 run で**未観測**。**post-buffering hash@250 で wall が再現するか未確定**（past wall run `online_clean150k`/`online_long` は pre-buffering 構成・solo ext400k は 68.6k clean 通過）。外挿（~21.6分/68.6k）は 4000 vblank からの線形推測に過ぎず、実測は 67.7k/60分（deep 域 average ~18.8/s）で**上推測だった**ことを記録（外挿と実測の混同禁止）。
+
+**wrapper バグ（誠実な記録・修正要）**: 最終 hash compare（seat1 vs seat2）が**失敗** — PowerShell 変数大文字小文字非区別によりループ内 `$prefix = "${Prefix}_seat$seat"` が param `$Prefix` を汚染（seat1 で "step2wall_seat1"・seat2 で "step2wall_seat1_seat2" 化）→ cleanup/compare のパスが `step2wall_seat1_seat2_seat1_err.log`（実在せず）となり FileNotFoundError。**per-seat stats/verdict は正しい**（`$e.Prefix` property 使用・object 作成時キャプチャ）。timeseries ファイル名も汚染（`step2wall_seat1_seat2_timeseries.log`）。**修正**: ループ変数を `$seatPrefix` に変更（`$Prefix` 保持）。
+
+**判定・次**: 68.6k を超えて wall を採取 or 否定する再実行必要（wrapper 修正＋timeout 80分に延長）。**.114 は使用不可**（AmatsukazeGUI active・state=FAIL・次-section 参照）→ **.104 側で順次実行**。再実行は wall 採取（spin/blocked 判定）が目的 → `step2_wall_capture.ps1`（修正版）で target 75000・timeout 80分。healthy なら 75000 自然終端（~66分）・wall 崩落なら検知で早期終端。
 
 ### .114 リモートホスト事前確認ツール化（2026-12-12 15:4x JST・ユーザー補足: .114 run 前に CPU/録画確認）
 
