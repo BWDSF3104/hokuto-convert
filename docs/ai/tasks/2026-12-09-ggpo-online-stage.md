@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（切り分けStep2 BLOCK: STATE_HASH=5+RAM_CHUNKS=1 計測が ~800x boot crawl を誘発（対照A/B確定: hash あり 0.22 vblank/s timeout exit:2 vs hash なし 178 vblank/s exit:0）→ 健康な single hash 基準取得不能・Step2 A/B 設計無効化。crawl 中も guest 実行前進（ctx hash 毎変化・compute-bound）・crawl regime は online stuck（~0.4-1.8 vblank/s）と類似＝共通 boot 脆弱性の可能性（未確認）。機構: computeSaveStatePartsHash（§14.3・GS非アクティブ前提・ps2_runtime.cpp:5907-5910）が GPU GS アクティブ context で違反疑い・profiling 未実施）
+**Status**: 進行中（Step2 extended: online@250==single@250・vblank 250-4000 全field完全一致（決定論的・parts_savesub@4000はkill truncation artifact）→ online@250は~500 stuck再現せず4000まで健康前進（timeout kill・crawl ~5.5 vblank/s）。『online stuck ~500（run3-9・7/7）』前提が揺らぐ——stuckは(a)非決定論的 or (b)STATE_HASH=250の~15秒pauseがreal-time依存timingを回避 or (c)run3-9 diag env固有。single_h4500 watchdog exit93@4500は別anomaly（STATE_HASH放出のstale誤検知疑い））
 **Date**: 2026-12-09
-**Next Action**: 【判断待ち・推奨＋理由】Step2 A/B は STATE_HASH crawl で block。options: (A【推奨】) STATE_HASH 攪乱を修正（scratch/vendor_unified 診断修正・scratch 検証例外範囲: GPU GS context で computeSaveStatePartsHash の lock/gsVram を gate or lightweight hash mode 追加）→ Step2 再実行。理由: Step2+3 とも有効 hash 必須・機構手掛かり既知・低リスク。(B) crawl を profiling（WinDbg sampling・host 時間特定）— crawl が online stuck 再現モデルの可能性・機構確定後に修正するのが安全。(C) 非攪乱 freeze-point 採取へ pivot（online@freeze vs single@同一vblank one-shot 比較）。(D) coarse interval(PS2X_STATE_HASH=250) quick check で per-放出 vs continuous 判定。ユーザー判断後に対応・切り分け完了後 元計画（wall採取→修正→clean150k→パッケージ/NAT）へ復帰。
+**Next Action**: 【判断待ち】Step2は250-4000で分岐ゼロ（online==single完全一致）。online@250（STATE_HASH=250）は健康でstuck非再現→paradox再構成要。推奨次手順: (1) online@250（STATE_HASH=250）を長timeout（6501+まで）再実行し battle到達/完全健康を検証（STATE_HASH=250 configでonline完走可能か・~20分run）【推奨: 健康online runの再現確認が最速で示唆的】, or (2) onlineをSTATE_HASHなし（run9 clean）長timeout再実行し~500 stuck再現確認（timing依存性確認・ただしrun3-9で7/7既知のため新規情報は限定的）。判断をユーザーに上げる。切り分け完了後 元計画（wall採取→修正→clean150k→パッケージ/NAT）へ復帰。
 
 ## 意図 / 背景
 
@@ -1426,6 +1426,24 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **対照（対照 A/B とは別に重要）**: run9（STATE_HASH なし・clean env）は out log **frozen**（sceDmaSend・spin・CPU 上昇）= stuck。online@250（STATE_HASH=250）は out log **前進**（crawling）= stuck ではない。**挙動が異なる**。
 - **解釈候補（未検証・extended 比較で判定）**: online@250 の out log frozen ~vblank 3100 は run9 の out log frozen と類似 → **online@250 も ~3100 で guest idle/stuck した可能性**（healthy に 4000 まで前進とは限らない・scheduler vblank は 4000 まで進むが guest stdout 停止）。(a) stuck は非決定論的（stuck 点が run 依存: run3-9 ~500 / online@250 ~3100?）。(b) STATE_HASH=250 の ~15秒 wall pause が real-time 依存 stuck timing をずらした（stuck 点 or 可否が変わった）。(c) run3-9 の「stuck ~500」は短 timeout artifact（online は slow crawl・短 timeout で早期 kill）。→ **extended 比較（online@250 の 1750..4000 state vs single）で「~3100 で guest が single から分岐（idle/stuck）」か「quiet phase で健康維持」を判定**。
 - **切り分け**: **extended single@250（target 4500・`step2_ab_single_h4500`・pid 18632）実行中** → online@250 の 1750..4000 を single と比較し 1500 以降の健康維持 or 分岐を確認。**caveat**: 1500 以降は入力機構が異なる（online ONLINE_NAV "1500:75" vs single INPUT_SCENARIO "1500:START:75"）→ 分岐が入力 frame（2500/3500）と一致なら入力駆動・それ以外なら stuck 分岐。
+
+### Step 2 extended 比較結果: online@250 == single@250・vblank 250-4000 完全一致（決定論的）→ online@250 は 500 stuck 再現せず健康（2026-12-12 11:2x JST）
+
+**extended single@250（`step2_ab_single_h4500`・pid 18632・target 4500・STATE_HASH=250 + RAM_CHUNKS=1・INPUT_SCENARIO START@1500/2500/3500/4500）**: vblank 4500 到達（hash 250..4500・18 個）→ **ただし target-vblank dump 後 R013 watchdog「host-loop-stale rounds=10 sustained」→ hard exit 93**（dbgPc=0x1027a8・gameThreadFinished=0・approx_stale_s=10）。hash 250-4250 は watchdog 前の健康進行で出力済み（有効）。
+
+**3 way 比較拡張（`r011_state_hash_compare.py` seat1 vs single_h4500・共通 vblank 250..4000・16点）**:
+- **verdict: 全 field 完全一致（DETERMINISTIC）ただし例外 1 つ**。ram/ctx/sched/rng/eeCycle/heapEnd + 全 parts（cpu/gpr128/cop0/1/2/vu0/delay/sched/ready/pending/alarm/deadline/save/tctx/sextra/saveIopGs/saveMemRegs/saveVuCode/saveHeap/saveTr）+ ram_0..1f chunk が **250-4000 で seat1(online) == single 完全一致**。
+- **唯一の FIRST_DIFF = parts_savesub@4000（seat1='1c' vs single='1ca81b20b4b9ad7d'）= truncation artifact**: seat1 の 4000 state-parts 行は **576 chars で `saveSub=0x1c` に中断**（ファイル最終行・timeout kill 中の書き込み中断・'1c' は single 値の前方一致・64bit hash は 16 chars 必須）。state-hash 行（ram/ctx/sched/rng）の 4000 は完全・一致。**実分岐ではない**。
+- → **online@250 の guest 軌道 == single の guest 軌道（vblank 250-4000 完全一致・決定論的）**。
+
+**paradox への決定的含意（要追及・方向転換判断必要）**:
+- **online@250（STATE_HASH=250）は vblank 500 で stuck せず 4000 まで健康前進**（single と完全一致・crawl ~5.5 vblank/s = STATE_HASH 放出 overhead + online mode host overhead・timeout kill された）。**「online stuck ~500（run3-9・7/7）」を再現しなかった**。
+- **対照（STATE_HASH なし・run3-9）は stuck**: run9（clean env・STATE_HASH なし）は out log frozen + spin（state 前進なし）。online@250（STATE_HASH=250）は state が single と完全一致し 4000 まで前進（健康）。**STATE_HASH=250 の有無で挙動が異なる**。
+- **候補解釈（未検証）**: (a) stuck は非決定論的（online@250 は運が良かっただけ・run3-9 は引いた）。(b) **STATE_HASH=250 の ~15秒 wall pause が real-time 依存 stuck timing を回避した**（LOCAL phase は cycle-決定論的だが real-time 要素—GGPO UDP peer・audio・GS vsync—有二論。state-neutral でも wall-time pause は timing を変える）。(c) run3-9 の stuck は diag env（run3-6）または clean env（run9）固有で、STATE_HASH=250 context では発火しない。
+- **out log frozen ~3100（online@250）は state hash（4000 まで single 一致）と矛盾**: state は健康的に 4000 まで前進したのに guest stdout は ~3100（GS 3072）で停止 → **stdout buffering / quiet phase**（state hash が権威測定・out log は二次）。single_h4500 の out log は GS 4096 まで進行（input-scenario 3500/3575 含む）→ online@250 の out log frozen は buffering lag の可能性。
+- **single_h4500 watchdog exit 93@4500 は別 anomaly**: single（健康参照）が target 4500 で watchdog exit 93。single_boot_check（target 9000・STATE_HASH なし）は exit 0 健康 → **STATE_HASH=250 + target 4500 + 入力（battle 遷移？）で host-loop-stale**。 watchdog 自体が STATE_HASH ~15秒放出を「stale」と誤検知の可能性（D target 1400 は exit 0 のため放出だけでは発火せず・target dump 連携で発火疑い）。
+
+**含意・推奨（判断待ち）**: Step 2 の「online vs single 分岐 vblank 特定」は **250-4000 で分岐ゼロ（完全一致）** → online boot は single と同一で健康（4000 まで）。**「online stuck ~500」は online@250 で再現せず・paradox を再構成すべき**: stuck は (a) 非決定論的 or (b) STATE_HASH=250 が回避 or (c) run3-9 config 固有。推奨次手順: **online を STATE_HASH なし（run9 clean config）で長 timeout 再実行し ~500 stuck を再現確認**（再現 → stuck は実在・STATE_HASH=250 で回避される = timing 依存示唆 / 再現しない → stuck は非決定論的 or diag env 依存）。判断をユーザーに上げる。
 
 ## 完了時 Memory Bank 操作
 
