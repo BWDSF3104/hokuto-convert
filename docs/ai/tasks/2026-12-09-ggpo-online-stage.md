@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: I.18: VS 2P ジャンプ／同期開始 3 方式評価完了 — 現行設計は既に session at battle entry（scene==2 trusted）開始 = Mawarunco 型同期前倒しは実装済み。6504 wall は session 開始後の guest 側 battle-load stall で、3 方式も根本原因確認なしには回避を断定不可。(2) scene jump 不可／非推奨。(1) snapshot（saveState/loadState 既存）・(3) 自動入力（ONLINE_NAV 既存）は部分的可能だが回避不確実。優先順位判断: 重さ（=wall）解決優先 → entry-trace 作業系統継続（i17_entrytrace_build 実行中）、VS ジャンプ検証は競合＋効果推測のため defer。次: build 完了通知後 → online 短 run + single 対比 → entry/phase 遷移で stall 位置（session 誘発か guest 側か）特定。
+**Next Action**: I.19: entrytrace1 run = 両 seat 644 freeze → exit 2 自終端（pre-entry self-stop・wall 未捕捉）。entry-trace 非毒性確定（currentVSyncTick const/noexcept・read-only・freeze 時点 idle・seat2 同一・baseline5 644 pass 5/5 = intermittent）。事前戦 scene flow 捕捉（a46b0 phase 0→5・req8774 0→255@142・a3930 entry@143・29fea0 entry@201 a0=NULL・a49f0 未 entry・a0=0x30893c scene 構造体候補）。次: entrytrace2_run（pid 15328・port 32400・同形態 + -EntryTrace）実行中 → 完了通知後 [entry-trace] 分析 → 644 越えれば wall stall 位置（session 誘発か guest 側か）特定、644 再 freeze なら blocker 調査へ転換。
 
 ## 意図 / 背景
 
@@ -2452,6 +2452,27 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
 - **優先順位判断（user 指示: 重さ解決優先）**: 「同期中の異様な重さ」= **対戦エントリ後の wall/クロール**（現行 blocker・entry-trace 作業系統が的）と解釈し最優先。`i17_entrytrace_build` 実行中 → その作業系統を継続。VS ジャンプ検証は **競合**（build + ローカル runner 1 本制限）かつ効果推測 → **defer**（user ルール「VS ジャンプ検証が重さ解決を妨げるなら重さを先に」を適用）。**判断待ちではない** — 優先作業を自律的に継続中。
 - **準備済み次ステップ**: entry-trace が session 誘発 stall を確認 → 次候補は **(3)**（最安: VS enum 発見後に session trigger を scene==2 → VS へ移動・ONLINE_NAV 既存）。guest 側 stall → stall 位置の最小修正。(2) は非推奨のまま。
 - **commit**: main = 本 commit（記録のみ・コード変更なし — build 実行中のため source 不変）。
+
+### I.19 entry-trace 検証 run（entrytrace1）: 644 freeze・entry-trace 非毒性確定・事前戦 scene flow 捕捉（2026-12-13 03:06）
+
+- **build 実確認**: `i17_entrytrace_build` exit 0・exe **03:00:09 / 60191232 B**（ビルド前 60190208 → +1024 B・entry-trace +92 行と整合）・log 末尾 [61/62] Linking。保険 wakeup 解除済。
+- **run（entrytrace1_run・port 32300・baseline5 正確形態 `-TickUs 0 -FrameDelay 8 -TimeoutMs 65000 -SampleSec 5 -TargetFrames 7000` + `-EntryTrace`）**: exit 1（SEAT-ABNORMAL）。**両 seat vblank 644 freeze → exit 2 自終端**（battle entry 6501 未到達・`battle_entry=` 空）。6504 wall ではなく **pre-entry self-stop**。
+- **entry-trace 動作確認**（9 line/seat・`[entry-trace] enabled` あり = env 到達）— 事前戦 scene flow 捕捉:
+  - **a46b0（phase switch）**: vblank 133-142 で phase 遷移 **0x0→0x1→0x3→0x4→0x2→0x5**（a0=0x30893c・source=0x281824・IndirectCall）。
+  - **req8774: vblank 142 で 0→255 遷移を捕捉**（a46b0 phase 0x5 時点・pump gate が 0（無効）→255（有効）へ）。※ slottrace_run2 の「8774 不変（0）」と不同的 — 別 run/別経路（本 run は 644 freeze・slottrace_run2 は 6501 wall）のため比較保留・再 run で再確認。
+  - **a3930（scene pump）**: vblank 143 entry（source=0x2a467c・DirectCall・a0=0x30893c）= req8774=255（有効）と整合（pump 有効化後に pump caller 入る）。
+  - **29fea0（state-14 handler）**: vblank 201 entry・**a0=0x0（NULL）**・source=0x29eb38・IndirectCall。
+  - **a49f0（phase-4 launcher）: 一度も entry せず**（I.16 整合: phase 4 未到達 → a3090 battle machine 未 start）。
+  - その後 vblank 201→644 fast-forward（win_rate 124/s・loading）→ **644 freeze**。
+- **644 freeze = entry-trace 毒性でない（確定）**:
+  - `currentVSyncTick()` = `const noexcept`・`return m_vsyncTick;` のみ（EeScheduler.cpp:2702-2705）— ロックなし・副作用なし・EE thread から安全（既存コード同パターン多用: ps2_runtime.cpp:1660/2703/4199/4266 等）。
+  - entry-trace は read-only（rdram 読取 + cerr）で **freeze 時点では idle**（最終 activity vblank 201・freeze 644 = 440 vblank 後）。
+  - seat2 entry-trace は seat1 と完全同一（9 line・同遷移）→ 決定論的・異常なし。
+  - exit クーは `[gs-backend] mode=gpu (explicit)`（正常初期化）のみ・fatal/exception 行なし → **exit 2 は依然未知事象**（pre-entry self-stop exit 2 と整合・出所は GS fatal 行なしのため未確定）。
+  - baseline5（同 nav・entry-trace なし exe 548b29e）は **644 pass 5/5** → 644 freeze は **intermittent な pre-entry self-stop**（本 run が偶然 hit・exe 差は entry-trace code のみで inert）。
+- **データの価値と限界**: 事前戦 scene flow（a46b0 phase cycle・req8774→255・a3930/29fea0 entry・a49f0 未 entry・a0=0x30893c = scene/session 構造体候補）は捕捉。だが **wall stall は battle entry（6504）であり本 run は entry 前（644）freeze → wall 捕捉未達**。
+- **next（投入済）**: `entrytrace2_run`（pid 15328・port 32400・同形態 + -EntryTrace・03:05 JST 起動・log=scratch/entrytrace2_run.log）で 644 越え → wall 捕捉を狙う。644 再 freeze → 644 stop 決定論的（2/2）として blocker 調査へ転換。越え → wall + entry-trace data（stall 位置特定）。
+- **commit**: main = 本 commit（記録のみ・コード変更なし）。
 
 ## 完了時 Memory Bank 操作
 
