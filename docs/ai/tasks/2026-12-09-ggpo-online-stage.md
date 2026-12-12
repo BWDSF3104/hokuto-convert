@@ -1667,11 +1667,11 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 → 結論: **録画確認は不在**（encoder gate は AmatsukazeCLI/x264/x265 のみカバー）。確認専用スクリプトのツール化が必要。
 
 **新規スクリプト（ツール化）**: 正典 `tools/run/check_remote_host_state.ps1`（workspace）+ .114 配置 `C:\Build\relay\check_remote_host_state.ps1`（`\\192.168.2.114\Build\relay\`・純 ASCII・CP932 safe・正典とバイト同一）。**v2（2026-12-12 15:57 訂正）: 5255 bytes** — `$RecordingProcesses` から `Amatsukaze*` wildcard（GUI 捕捉）および `PVRCORD*`/`PVRCord*` を除去（訂正は下記参照）。
-- **判定項目（1 回で・ロケール非依存 property ベース）**: CPU 使用率（プロセス CPU 秒の 2 サンプル delta・全コア平均 %・`Get-Process .CPU` は property なので CP932 counter 名問題を回避）、録画/エンコード状態（`$RecordingProcesses` リスト・**v2 訂正: `AmatsukazeCLI`/`x264*`/`x265*`/`EDCB*`** — job-runner `Test-EncoderActive`（AmatsukazeCLI exact/x264*/x265*）＋ユーザー要求 EDCB 録画に整合・**常駐 GUI（AmatsukazeGUI 等）は除外**・拡張可能）、空きメモリ（`Win32_OperatingSystem.FreePhysicalMemory` MB）。
+- **判定項目（1 回で・ロケール非依存 property ベース）**: CPU 使用率（プロセス CPU 秒の 2 サンプル delta・全コア平均 %・`Get-Process .CPU` は property なので CP932 counter 名問題を回避）、録画/エンコード状態（`$RecordingProcesses` リスト・**v3: `EpgDataCap_Bon`/`AmatsukazeCLI`/`x264*`/`x265*`** — `EpgDataCap_Bon` = EDCB 録画実体（EpgTimer が録画時に起動）・v2 の `EDCB*` 推測は実プロセス名と不一致のため置換、AmatsukazeCLI/x264*/x265* = job-runner `Test-EncoderActive` 整合・**常駐 GUI（AmatsukazeGUI）および常駐スケジューラ（EpgTimer/EpgTimerSrv）は除外**）、空きメモリ（`Win32_OperatingSystem.FreePhysicalMemory` MB）、**v3 で予約チェック追加**（Reserve.txt 次回録画開始・30分以内なら FAIL・下記 v3 サブsection 参照）。
 - **verdict**: 録画プロセス active OR CPU>閾値（既定 50%）OR メモリ<最小（既定 2048MB）→ `state=FAIL`。それ以外 `state=PASS`。出力は machine-readable（`state=`/`cpu_pct=`/`recording=`/`free_mem_mb=`/`verdict=`）。
 - **使い方（.104 側・スクリプトパス呼び出し＝インラインコードでない）**: `ssh -i C:\Users\fujim\.ssh\kilo_build_relay -o BatchMode=yes fujim@192.168.2.114 "powershell -NoProfile -ExecutionPolicy Bypass -File C:\Build\relay\check_remote_host_state.ps1"`
 - **テスト**: .104（DESKTOP-2FQON5Q）PARSE-OK・純 ASCII（non-ASCII 0）・機能確認（state=PASS・cpu 18%・recording False・free 9036MB）。**.114 SSH 呼び出しでも動作確認**（下記実測）。
-- **限界（誠実な記録）**: 録画**プロセス**はカバー。(**予約）未実行の EDCB 録画予約**は対象外（EDCB スケジュール形式がアプリ依存・別 probe 要）。プロセス名リストはユーザー実環境の録画プロセス名で確認/拡張必要（**EDCB の正確なプロセス名は未確認**・`EDCB*` パターンは推測）。
+- **限界（誠実な記録）**: 録画**プロセス**はカバー。~~未実行の EDCB 録画予約は対象外~~ → **v3 で予約チェック実装**（`Setting\Reserve.txt` を解析し次回録画開始を取得・30分以内なら FAIL・下記 v3 サブsection 参照）。EDCB 正確なプロセス名は確定 = `EpgDataCap_Bon`（v2 の `EDCB*` 推測は不一致・v3 で置換）。
 
 **.114 状態実測＋訂正（2026-12-12）**:
 - **15:42:50 JST（v1 スクリプト・誤検知）**: host=DESKTOP-4KSUC1J・cpu 1%・recording=True（**AmatsukazeGUI** pid 13716/14108）・free 27073MB・state=FAIL。**この FAIL は v1 スクリプトが `Amatsukaze*` wildcard を含めた誤りによる誤検知** — AmatsukazeGUI は常駐プロセス（設計書 `~/workspace/build-relay-114/design-hokuto-build-relay.md`: 「録画そのもの（AmatsukazeGUIの常駐）はゲート対象外」）であり、含めると恒久 FAIL になる。
@@ -1679,7 +1679,16 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **15:58:00 JST（v2 スクリプト・再テスト）**: host=DESKTOP-4KSUC1J・cpu_pct=1%・**recording=False**・free_mem_mb=27068・**state=PASS** → verdict `safe-to-launch-114-run`。AmatsukazeGUI 常駐はもはや FAIL を引き起こさない（エンコーダ/録画プロセスが対象）。
 - 含意: **.114 は現在使用可（PASS）**。ただし .114 の build ツリーは cold（旧 build・current exe には sync+rebuild 要）。wall 再実行 `step2_wall2_run` は **.104 local** で順次継続（起動済み・ユーザー指示）。.114 並行化は .114 が idle・録画でない・build が warm のときに有効。
 
-**ワークフロー規則（恒久・Point 3）**: **.114 run 起動前に必ず本確認（check_remote_host_state.ps1）を実行し、結果を run 記録に残す**。録画 active or CPU 高負荷なら .114 起動を遅延 or .104 側で実行。（AGENTS.md への昇格は write-protected のため承認要・現時点ではタスクファイル + スクリプト header に記録。）
+**v3 更新（2026-12-12 16:1x JST・ユーザー指示: 録画確認対象＋EpgTimer が呼び出す録画ソフト＋30分以内録画開始判定）**:
+- **録画ソフト実体特定（推測でない・実物から）**: ユーザーの「EDCB」＝ **EpgDataCap_Bon（人柱版１０．６６）**・install `C:\AppInstalls\EpgDataCap_Bon（人柱版１０．６６）\x64\`。Readme_EpgDataCap_Bon.txt: 「EpgDataCap_Bon.exe は**予約録画・EPG取得時、EpgTimer から自動的に起動される**」→ 録画キャプチャ実体＝ **`EpgDataCap_Bon.exe`**（ProcessName `EpgDataCap_Bon`）。`EpgTimer.exe`/`EpgTimerSrv.exe` は**常駐スケジューラ**（ユーザー指示: 対象外・呼び出された録画ソフトで判定）。録画後 bat（`bat\x265\*.bat`）x265 エンコード → `x265*` でカバー。**前の `EDCB*` 推測は実プロセス名 `EpgDataCap_Bon` と不一致**（match せず）→ v3 で置換。
+- **予約ファイル実体特定**: `Setting\Reserve.txt`（Tab 区切り・CP932）。フィールド: [0]=開始日 `yyyy/MM/dd`・[1]=開始時刻 `HH:mm:ss`・[2]=尺・[3]=番組名・[4]=チャンネル・[14]=後処理 bat。現在予約（全て未来）: 12/13 23:15（ドラゴンボール超）/ 12/14 18:30（トムとジェリー）/ 12/17 00:00（テニプリ）/ 12/18 18:55（ポケモン）。`RecInfo.txt`（788KB）は録画履歴（予約ではない）。
+- **v3 チェック**: `$RecordingProcesses` = **`EpgDataCap_Bon`**/`AmatsukazeCLI`/`x264*`/`x265*`（録画実体追加・EDCB* 誤推測除去）。**予約チェック追加**: 常駐 EpgTimer プロセスから install dir 導出（非 ASCII パス直書き回避）→ Reserve.txt 解析 → 最古の未来予約 → **30分以内に録画開始なら FAIL**（`ReserveWarnMinutes` 既定 30）→ `next_recording`/`next_recording_in_min` 表示。
+- **16:13:30 JST 再テスト（v3）**: host=DESKTOP-4KSUC1J・cpu 1%・**recording=False**（EpgDataCap_Bon 非起動）・free 26944MB・**next_recording=2026-12-13 23:15:00（1861 分後 = ~31 時間）**・within=False（30分以内でない）・**state=PASS** → `safe-to-launch-114-run`。
+- **FAIL 経路検証**: `-ReserveWarnMinutes 2000` → within=True（1861<=2000）→ **state=FAIL**（`recording-starts-within-2000min:1861min`）。直近録画判定ロジック動作確認。
+- バグ修正: PowerShell は 4 引数 `TryParseExact` overload を解決できない → `ParseExact` + try/catch に変更。
+- 調査スクリプト（scratch・gitignore）: `docs/ai/tmp/investigate_114_recorder.ps1`（プロセス/install/config 探索）・`investigate_114_recorder2.ps1`（install dir 導出＋EXE/予約ファイル一覧）・`dump_114_recorder_config.ps1`（Reserve.txt/Readme/ini を CP932 デコード）。
+
+**ワークフロー規則（恒久・Point 3）**: **.114 run 起動前に必ず本確認（check_remote_host_state.ps1）を実行し、結果を run 記録に残す**。録画 active・**30分以内に録画開始**・CPU 高負荷のいずれかなら .114 起動を遅延 or .104 側で実行。（AGENTS.md への昇格は write-protected のため承認要・現時点ではタスクファイル + スクリプト header に記録。）
 
 ## 完了時 Memory Bank 操作
 
