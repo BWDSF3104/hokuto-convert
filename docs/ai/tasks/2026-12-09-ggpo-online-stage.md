@@ -2645,6 +2645,10 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
   - **CPU（sampler・一次証拠）**: burst 中 CPU 増（runnerCPU_sum 3.5→8.11s @05:28:36-56・2 runner）→**644 stall 中 CPU ほぼゼロ**（8.28→8.88s/20s = ~3%・idle）→kill 後 count=0。**stall は CPU バウンドではなく idle stall**（待ち）→ **guest/GS performance（CPU バウンド）ではなく stall/peering 整合**（I.36 候補a と整合・performance 前提としない）。
   - **対比（停止点）**: 候補b run1=644・i33repro=644（diag なし・同条件）・baseline5=6504×4+5622（原 dff50b5 exe）。**rebuilt dff50b5 exe（hash 893CB4C5）は run1/i33repro とも 644 freeze**、baseline5（原 exe）は 6504×4 → 非決定（stop-point 類）か rebuilt exe が 644 に倒れる傾向か未確定（run2/run3 で確認）。
   - **series 継続**: run1 6504 未到達 → run2 起動（i35wallb2・pid=13876・CPU sampler bgp_26bf50ce8001Q0b3H7SrboX0Ew）。run2/run3 で 6504 到達なら停止＋characterize、3本とも未到達なら停止点分布として記録（追加 run 増やさず）。
+- **I.38 候補b run2（i35wallb2）: 644 freeze・run1 と同 pattern・6504 未到達**（2026-12-13 05:34・series 2/最大3）: dff50b5 exe・diag なし・baseline5 form。結果: 両 seat 起動→burst→**644**（110.9/s @28s）→**644 freeze**（rate 0 @28-57s）→START-ANOMALY kill（exit=3・seat exit=-1・last_vblank=644・**battle_entry 空**・missing_target=0）。logs 保管 `i35wallb2_r1_*`。
+  - **CPU（sampler）**: burst 中増（3.44→7.23s）→644 freeze 中も低〜中（~10%・variable 4-23%・CPU バウンドでない）→kill 後 count=0。**run1 と同「stall は CPU バウンドでない」**（performance でない・stall/peering 整合）。
+  - **対比（停止点・重要）**: 候補b run1=644・**run2=644**・i33repro=644（rebuilt dff50b5 exe・diag なし・同条件 **3 run 連続 644**）vs baseline5（原 dff50b5 exe）=6504×4+5622（644 ゼロ）。**rebuilt exe（hash 893CB4C5）は 644 に倒れる傾向（3/3）、原 exe は 6504** → 非決定（stop-point 類・host timing）か rebuilt exe 差（build 環境/generated _code 等）か machine 状態変化か未確定。run3（3本目）で確認。
+  - **series 継続**: run2 6504 未到達 → run3 起動（i35wallb3・pid=1376・CPU sampler bgp_26bf71622001KBurdR0sRxC3XK）。run3 も 644 なら 3/3 6504 未到達 → 停止点分布として記録（追加 run 増やさず）＋user 指示4（次の判別手段1つに絞り推奨報告）。
 
 ## 完了時 Memory Bank 操作
 
