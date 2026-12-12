@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: wall 採取再実行（wrapper 修正済・timeout 80分）で 68.6k 超え → wall 採取（spin/blocked 判定）or 否定 → 修正候補 → clean150k。初 run は 67.7k 到達（wall_confirmed=False・60分 timeout・68.6k wall 行直前終端・missing-target=4 flood せず・CPU 低）で wall 未採取。
+**Next Action**: wall 採取済み（step2_wall2_run・wall_confirmed=True・vblank~68400・PC .104・exit 0・56:36）: blocked wait 分類（cpuUtil 0.9→0.03・vbRate 31→0.2/s・各 vblank 2-7秒・spin でない）+ missing-target graceful-return 再試行ループ（JALR 0x1d5754/0x1d5704→未登録 0x1e0fa0/0x1e0f90・word=0x3e00008・s0[4] 逓増・missing_target 4→47/48 同時急増）+ hash NON_DETERMINISTIC（parts_tctx@6750・wall 前・他 field 一致）。修正候補はユーザー判断待ち（実装ゲート＋症状回避禁止）。調査候補方向はタスクファイル記録済（missing-target サイト静的解析 / 68400 到達原因 / guest semaphore 睡眠確認 / parts_tctx 分岐）。.114 事前確認は background_build_remote.ps1 へ統合済（Common_Operations d907c81・6/6 PASS・fail-safe 検証・push 済）。rate-limit breakdown（step2brk・PHASE_TIMING+HASH_PROF）はキュー残留。
 
 ## 意図 / 背景
 
@@ -1689,6 +1689,66 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - 調査スクリプト（scratch・gitignore）: `docs/ai/tmp/investigate_114_recorder.ps1`（プロセス/install/config 探索）・`investigate_114_recorder2.ps1`（install dir 導出＋EXE/予約ファイル一覧）・`dump_114_recorder_config.ps1`（Reserve.txt/Readme/ini を CP932 デコード）。
 
 **ワークフロー規則（恒久・Point 3）**: **.114 run 起動前に必ず本確認（check_remote_host_state.ps1）を実行し、結果を run 記録に残す**。録画 active・**30分以内に録画開始**・CPU 高負荷のいずれかなら .114 起動を遅延 or .104 側で実行。（AGENTS.md への昇格は write-protected のため承認要・現時点ではタスクファイル + スクリプト header に記録。）
+
+### wall 採取 run 2（step2_wall2_run）: 68.4k 到達・**wall_confirmed=True**・**blocked wait 分類**・missing-target 同時急増・hash parts_tctx NON_DETERMINISTIC（2026-12-12 16:45 JST 終了・job exit 0・elapsed 56:36・**PC: .104 local**）
+
+**run**: online 2 seats・post-buffering exe（60,181,504B @14:07:40・scratch `de5249c`）で STATE_HASH=250 + RAM_CHUNKS=1 + FRAME_TIMING=1・wrapper `docs/ai/tmp/step2_wall_capture.ps1`（修正版 `$seatPrefix`）で port 27300・prefix `step2wall2`・target 75000・timeout 90分（5400000ms backstop）・15:47 JST 起動。
+
+**結果**:
+- **wall 採取成功**: `wall_confirmed=True`・verdict-triggered 終端（`WALL-POST 2/2` → `VERDICT-CAPTURED`・90分 timeout ではない）。wall は **vblank ~68397-68410**（seat1 68408 / seat2 68409）— 既存 wall 行（vsyncs=68608）と整合（本 run は ~200 vblank 早い）。
+- **分類: blocked wait（spin ではない）**。CPU トレンド（timeseries 実測）: 16:44:18（vblank 68381）まで健康（**cpuUtil 0.43-0.90 cpu・vbRate 16-36/s**）→ **急崩落**（段階的でない）: 16:44:28（vblank 68397）cpuUtil **0.13**・vbRate **1.6/s** → 16:44:45 以降 cpuUtil **0.03-0.07**・vbRate **0.1-0.3/s**。各 vblank が **2-7 秒**（正常 16ms 比）・CPUほぼアイドル = **guest が compute でなく wait（睡眠）している**。
+- **missing_target 同時急増**: 4/4（stable）→ **16/18 → 28/29 → 36/36 → 40/41 → 47/48**（16:44:28-16:45:30）・崩落と時間相関。
+- **機構 signature（seat1 err log tail）**: **missing-target graceful-return 再試行ループ**。2 つの JALR サイト交互:
+  - `source=0x1d5754 → target=0x1e0fa0`（ra=0x1d575c）
+  - `source=0x1d5704 → target=0x1e0f90`（ra=0x1d570c）
+  - Both `kind=IndirectCall op=JALR`・`word=0x3e00008`（**未登録ターゲット値・ELF range 0x100000..0x39B100 の外**）・`vtableReadable=no`・**再試行カウンタ `s0[4]` 逓増**（0xa18f→0xa190→0xa191→0xa192）・`entry=0x100008`・`policy=1`。
+  - ターゲット 0x1e0fa0/0x1e0f90 は **ELF range 内だが未登録** = jump-in gap 領域（既知候補 0x1e1a70 と同一 0x1d5xxx-0x1e1xxx 領域・ただし 0x1e1a70 は current-task 上で再投入禁止・本ターゲットが同一/別かの確認要）。
+- **wall 区間中に peer-wait メッセージなし**: "peer caught up" / "add_local_input failed rc=4" は wall **前**（frame ~56410-56583・一時的・解消済み）のみ・wall 中（vblank 68397 以降）は皆無。
+- **hash**: `verdict=NON_DETERMINISTIC`・**初回分岐 `parts_tctx` vblank=6750**（wall 68397 より前）・他全フィールドは 273 common vblank（250..68250）で一致。`parts_tctx` = thread 別 full CPU context（HI/LO/COP/FPU 含む）。
+- 両 seat log **complete（no truncated emission）**・hash_lines=273/seat・成果物: seat1 err 754212B / seat2 err 761439B / timeseries 35946B / run log 38636B @16:45:31-33・runners=0（exe unlocked）。完了確認は exit code だけでなくログ末尾＋成果物 mtime/size＋runners=0 を併用。
+
+**解釈（推測と明記・未確認）**:
+- blocked wait（cpuUtil ~0.03）= runner almost idle・missing-target は ~2/vblank のみ（tight spin でない）・2-7 秒/frame は **wait/sleep**。
+- 機構候補（追加解析が必要・確定ではない）:
+  (a) **guest thread が missing-target code の実行を要する semaphore/event で睡眠** → graceful-return で code が実行されず → event が発火せず → guest 睡眠（low CPU + 遅い frame 前進を説明）。
+  (b) **peer-wait barrier デッドロック**（両 seat 互いに待ち）— ただし両 seat 同一 vblank かつ wall 区間中 peer-wait メッセージなし → 低そうです。
+  (c) missing-target graceful-return ループ自体が wait/delay 込み（ゲームロジックの再試行）。
+- hash 分岐（parts_tctx vblank 6750）は wall（68397）**より前** — 崩落前に seat が desync した可能性、または artifact 可能性。**wall との因果は未確定**。
+
+**次の-action（修正はユーザー判断要・実装ゲート＋症状回避のみ修正禁止）**:
+- wall は採取・分類済み（blocked wait）。修正候補はユーザー判断待ち。
+- 調査の候補方向（実装ではない・推奨は根拠揃えて提示）:
+  1. **missing-target サイトの静的解析**: 0x1d5754/0x1d5704（source）・0x1e0fa0/0x1e0f90（target）は既知 jump-in gap か？ target は登録可能候補か？（再投入禁止の 0x1e1a70 と同一/別か確認。）
+  2. **なぜゲームが vblank ~68400 でこの状態に到達するか**: scene 遷移？ battle 終端？ 特定ゲームイベント？（battle end 2回・LOCAL phase・68400 の状態は？）
+  3. **blocked 機構の確認**: guest が semaphore で睡眠か？（graceful-return 経路の計測/ブレークポイント・semaphore wait ログ確認。）
+  4. **parts_tctx 分岐（vblank 6750）**: rollback 決定論の調査。
+- rate-limit breakdown run（step2brk・PHASE_TIMING + HASH_PROF）は汎用診断としてキュー残留・ただし wall 採取により優先度は wall 機構解析側へ移る可能性あり。
+
+### .114 事前確認をリモートランナーへ統合（background_build_remote.ps1）（2026-12-12 16:4x-16:5x JST・ユーザー指示: 投入前に .104 側で即 FAIL・「投げたつもりで始まらない」状態の可視化）
+
+**ユーザー要件**: `background_build_remote.ps1` の job 投入経路（`Invoke-Ssh 'start'` の前）に .114 事前確認（`C:\Build\relay\check_remote_host_state.ps1` を SSH 呼び出し）を組み込む。待機ではなく **.104 側で即 FAIL**。detached 経路も含め start する全経路で漏れなく通す。status/ack 参照系は止めない。FAIL → 投入せず fail_reasons 表示＋即終了。PASS → 1行表示＋通常投入。確認スクリプト呼べない/出力解釈不能 → fail-safe FAIL（黙って投入しない）。両経路検証＋記録＋保全コミット＋対象ファイルのみ明示ステージ＋差分確認＋commit/push。
+
+**実装（`scripts/background_build_remote.ps1`・+96 行・純粋追加・commit `d907c81`・kilo-commons-operations master へ push 済 1a4db23..d907c81）**:
+- **新規関数**:
+  - `Invoke-Host114PreCheck`: SSH で `C:\Build\relay\check_remote_host_state.ps1` を呼び `state=PASS|FAIL` 行をパース。**fail-safe**: ssh key 不在 / ssh エラー / スクリプト不在 / 出力解釈不能 → `Passed=$false` + 理由（silent pass しない）。確認スクリプトは常に exit 0（FAIL は state=FAIL でのみ通知）→ 判定は **ssh exit code でなくパースした state= 行**基準。`-CheckScriptArgs` テストフック（既定空＝本番挙動 unchanged・閾値上書きはテストのみ）。
+  - `Assert-Host114Safe`: 事前確認を呼び・FAIL → fail_reasons + verdict + remedy 表示して **exit 1（未投入）**・PASS → 1行表示＋return。
+- **呼び出し 2 箇所（全投入経路をカバー）**:
+  1. **detached 親**（`Start-DetachedRun` の前・`-not $WatchExisting -and -not $SyncOnly` で guard）: 子プロセス起動前に事前確認 → **背景ジョブ自体が fail-fast**（呼び出し元に可視）・子が黙って未投入のまま exit 0 になることを防止。
+  2. **実投入直前**（`Invoke-Ssh 'start'` の前・`if (-not $WatchExisting)` 内）: direct 経路＋detached 子をカバー（defense in depth・sync 中に host 状態が変わり得る）。
+- **参照系は不変**: status polling（`Invoke-Ssh 'status'`）・sync・artifacts・milestone・ntfy は影響なし。SyncOnly/WatchExisting（投入しない）は事前確認をスキップ。
+
+**検証（実関数 AST 抽出・コピーでない・6/6 PASS・2026-12-12 16:5x JST・.114 live）**:
+- テストハーネス `docs/ai/tmp/test_precheck_114.ps1` + 子 `test_precheck_114_child.ps1`（本番スクリプトから実関数を AST 抽出して定義・実物をテスト）＋ syntax/structure check `parse_check_bgbr.ps1`（PARSE-OK・Assert-Host114Safe invocation 2・参照パス有）。
+- **T1 PASS**: 既定 → `Passed=True State=PASS Verdict=safe-to-launch-114-run`。
+- **T2 FAIL**: `-CheckScriptArgs @('-MinFreeMemMB','99999999')` → `Passed=False State=FAIL FailReasons=low-memory:27091MB<99999999MB`。
+- **T3a failsafe**: 偽 ssh key → `Passed=False FailReasons=ssh-key-missing:...`。
+- **T3b failsafe**: 解決不能ホスト → `Passed=False State=UNKNOWN FailReasons=precheck-error: ssh/check-script failed (ssh_exit=255)...`（state= 行なし → fail-safe FAIL）。
+- **T4 assert-FAIL**: 子 `Assert-Host114Safe`（forced FAIL）→ **childExit=1**・FAIL 行表示・未投入。
+- **T5 assert-PASS**: 子 `Assert-Host114Safe`（既定）→ **childExit=0**・PASS 行表示・completed。
+- **既定閾値は不変**（上書きはテスト用 `-CheckScriptArgs` 経由・本番は空）。
+- Common_Operations commit `d907c81`（feat(remote-build): job投入経路に.114ホスト事前確認を統合）push 済。
+
+**含意**: .114 投入が host 状態（録画/CPU/メモリ/予約recording）で **自動ゲート** される。.114 が busy なら投入が即 FAIL＋理由表示（「投げたつもりで始まらない」状態がなくなる）。.104 は代替として維持。1691 行的ワークフロー規則（.114 run 前確認）が投入経路自体に実装込まれた形。
 
 ## 完了時 Memory Bank 操作
 
