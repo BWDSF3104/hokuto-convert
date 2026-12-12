@@ -7,10 +7,13 @@
 #   1. CPU usage (%)  - two-sample delta of summed process CPU time over a short interval.
 #                       Get-Process .CPU is a property (not a localized counter path), so this
 #                       avoids the CP932 counter-name problem. Reported as avg % across cores.
-#   2. Recording/encoding state - running processes matching $RecordingProcesses (EDCB variants,
-#      Amatsukaze, x264/x265, ...). A reservation that is ACTIVELY recording shows up here as a
-#      running process. NOTE: scheduled-but-not-yet-running EDCB reservations are NOT inspected
-#      (EDCB schedule format is app-specific); extend $RecordingProcesses or add a schedule probe.
+#   2. Recording/encoding state - running processes matching $RecordingProcesses. Aligned with
+#      the existing job-runner encoder gate (Test-EncoderActive: AmatsukazeCLI exact, x264*, x265*)
+#      PLUS EDCB recording processes (EDCB*). Resident GUIs are deliberately EXCLUDED: AmatsukazeGUI
+#      is always-on, so an Amatsukaze* wildcard would match it and FAIL forever (user correction
+#      2026-12-12). A reservation that is ACTIVELY recording shows up here as a running process.
+#      NOTE: scheduled-but-not-yet-running EDCB reservations are NOT inspected (EDCB schedule
+#      format is app-specific); extend $RecordingProcesses or add a schedule probe if needed.
 #   3. Free physical memory (MB) - Win32_OperatingSystem.FreePhysicalMemory (property-based).
 #
 # Verdict: state=FAIL if a recording/encoding process is active, OR cpu_pct > CpuThresholdPct,
@@ -25,8 +28,11 @@ param(
     [int]$CpuThresholdPct = 50,
     [int]$MinFreeMemMB = 2048,
     [int]$CpuSampleSeconds = 2,
-    # Extend this list with the user's actual recording process names if different.
-    [string[]]$RecordingProcesses = @('EDCB*', 'EDCB2*', 'AmatsukazeCLI', 'Amatsukaze*', 'x264*', 'x265*', 'PVRCORD*', 'PVRCord*')
+    # Encoder processes (aligned with job-runner Test-EncoderActive: AmatsukazeCLI exact / x264* /
+    # x265*) + EDCB recording (EDCB*). Resident GUIs are EXCLUDED on purpose (AmatsukazeGUI is
+    # always-on; a wildcard would FAIL forever). Extend with actual recording process names if the
+    # user's setup differs.
+    [string[]]$RecordingProcesses = @('AmatsukazeCLI', 'x264*', 'x265*', 'EDCB*')
 )
 $ErrorActionPreference = "Continue"
 [Console]::OutputEncoding = [Text.Encoding]::UTF8

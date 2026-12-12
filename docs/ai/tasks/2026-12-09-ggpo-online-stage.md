@@ -1652,7 +1652,7 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 
 **wrapper バグ（誠実な記録・修正要）**: 最終 hash compare（seat1 vs seat2）が**失敗** — PowerShell 変数大文字小文字非区別によりループ内 `$prefix = "${Prefix}_seat$seat"` が param `$Prefix` を汚染（seat1 で "step2wall_seat1"・seat2 で "step2wall_seat1_seat2" 化）→ cleanup/compare のパスが `step2wall_seat1_seat2_seat1_err.log`（実在せず）となり FileNotFoundError。**per-seat stats/verdict は正しい**（`$e.Prefix` property 使用・object 作成時キャプチャ）。timeseries ファイル名も汚染（`step2wall_seat1_seat2_timeseries.log`）。**修正**: ループ変数を `$seatPrefix` に変更（`$Prefix` 保持）。
 
-**判定・次**: 68.6k を超えて wall を採取 or 否定する再実行必要（wrapper 修正＋timeout 80分に延長）。**.114 は使用不可**（AmatsukazeGUI active・state=FAIL・次-section 参照）→ **.104 側で順次実行**。再実行は wall 採取（spin/blocked 判定）が目的 → `step2_wall_capture.ps1`（修正版）で target 75000・timeout 80分。healthy なら 75000 自然終端（~66分）・wall 崩落なら検知で早期終端。
+**判定・次**: 68.6k を超えて wall を採取 or 否定する再実行必要（wrapper 修正＋timeout 80分に延長）。再実行は wall 採取（spin/blocked 判定）が目的 → `step2_wall_capture.ps1`（修正版）で target 75000・timeout 80分。healthy なら 75000 自然終端（~66分）・wall 崩落なら検知で早期終端。wall 再実行 `step2_wall2_run` は **.104 local** で起動済（15:47・ユーザー指示どおりそのまま継続）。**.114: 15:42 FAIL は AmatsukazeGUI wildcard 起因の誤検知（ユーザー訂正）→ 修正（GUI 除外）後 15:58 再測で PASS（.114 使用可・ただし build は cold・次-section 参照）**。
 
 ### .114 リモートホスト事前確認ツール化（2026-12-12 15:4x JST・ユーザー補足: .114 run 前に CPU/録画確認）
 
@@ -1666,16 +1666,18 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - `fw_ggpo_check_114_state.ps1`: ネットワーク/ファイアウォール/GGPO ポートのみ。CPU/録画/メモリなし。
 → 結論: **録画確認は不在**（encoder gate は AmatsukazeCLI/x264/x265 のみカバー）。確認専用スクリプトのツール化が必要。
 
-**新規スクリプト（ツール化）**: 正典 `tools/run/check_remote_host_state.ps1`（workspace）+ .114 配置 `C:\Build\relay\check_remote_host_state.ps1`（`\\192.168.2.114\Build\relay\`・4777 bytes・純 ASCII・CP932 safe・正典とバイト同一）。
-- **判定項目（1 回で・ロケール非依存 property ベース）**: CPU 使用率（プロセス CPU 秒の 2 サンプル delta・全コア平均 %・`Get-Process .CPU` は property なので CP932 counter 名問題を回避）、録画/エンコード状態（`$RecordingProcesses` リスト: `EDCB*`/`EDCB2*`/`AmatsukazeCLI`/`Amatsukaze*`/`x264*`/`x265*`/`PVRCORD*`/`PVRCord*`・拡張可能）、空きメモリ（`Win32_OperatingSystem.FreePhysicalMemory` MB）。
+**新規スクリプト（ツール化）**: 正典 `tools/run/check_remote_host_state.ps1`（workspace）+ .114 配置 `C:\Build\relay\check_remote_host_state.ps1`（`\\192.168.2.114\Build\relay\`・純 ASCII・CP932 safe・正典とバイト同一）。**v2（2026-12-12 15:57 訂正）: 5255 bytes** — `$RecordingProcesses` から `Amatsukaze*` wildcard（GUI 捕捉）および `PVRCORD*`/`PVRCord*` を除去（訂正は下記参照）。
+- **判定項目（1 回で・ロケール非依存 property ベース）**: CPU 使用率（プロセス CPU 秒の 2 サンプル delta・全コア平均 %・`Get-Process .CPU` は property なので CP932 counter 名問題を回避）、録画/エンコード状態（`$RecordingProcesses` リスト・**v2 訂正: `AmatsukazeCLI`/`x264*`/`x265*`/`EDCB*`** — job-runner `Test-EncoderActive`（AmatsukazeCLI exact/x264*/x265*）＋ユーザー要求 EDCB 録画に整合・**常駐 GUI（AmatsukazeGUI 等）は除外**・拡張可能）、空きメモリ（`Win32_OperatingSystem.FreePhysicalMemory` MB）。
 - **verdict**: 録画プロセス active OR CPU>閾値（既定 50%）OR メモリ<最小（既定 2048MB）→ `state=FAIL`。それ以外 `state=PASS`。出力は machine-readable（`state=`/`cpu_pct=`/`recording=`/`free_mem_mb=`/`verdict=`）。
 - **使い方（.104 側・スクリプトパス呼び出し＝インラインコードでない）**: `ssh -i C:\Users\fujim\.ssh\kilo_build_relay -o BatchMode=yes fujim@192.168.2.114 "powershell -NoProfile -ExecutionPolicy Bypass -File C:\Build\relay\check_remote_host_state.ps1"`
 - **テスト**: .104（DESKTOP-2FQON5Q）PARSE-OK・純 ASCII（non-ASCII 0）・機能確認（state=PASS・cpu 18%・recording False・free 9036MB）。**.114 SSH 呼び出しでも動作確認**（下記実測）。
 - **限界（誠実な記録）**: 録画**プロセス**はカバー。(**予約）未実行の EDCB 録画予約**は対象外（EDCB スケジュール形式がアプリ依存・別 probe 要）。プロセス名リストはユーザー実環境の録画プロセス名で確認/拡張必要（**EDCB の正確なプロセス名は未確認**・`EDCB*` パターンは推測）。
 
-**.114 現在状態実測（2026-12-12 15:42:50 JST・本確認）**: host=DESKTOP-4KSUC1J・cpu_pct=1%・**recording=True（AmatsukazeGUI pid 13716, 14108）**・free_mem_mb=27073・**state=FAIL**（recording-active）→ verdict `DELAY-OR-RUN-ON-104`。
-- nuance: AmatsukazeGUI はエンコード GUI（cpu 1% = idle・アクティブエンコードではない）。中継自身の encoder gate は **AmatsukazeCLI** のみ block（GUI は対象外）。AmatsukazeGUI が .114 でidle GUI として常駐するなら `$RecordingProcesses` を AmatsukazeCLI のみに絞る or CPU-active 条件追加を検討。**本確認は保守的に FAIL → .114 は現状使用不可**。
-- 含意: 分解 run（step2brk）は **.104 側で順次実行**（既存計画どおり・.114 はエンコード active）。.114 並行化は .114 が idle かつ録画でないときに有効。
+**.114 状態実測＋訂正（2026-12-12）**:
+- **15:42:50 JST（v1 スクリプト・誤検知）**: host=DESKTOP-4KSUC1J・cpu 1%・recording=True（**AmatsukazeGUI** pid 13716/14108）・free 27073MB・state=FAIL。**この FAIL は v1 スクリプトが `Amatsukaze*` wildcard を含めた誤りによる誤検知** — AmatsukazeGUI は常駐プロセス（設計書 `~/workspace/build-relay-114/design-hokuto-build-relay.md`: 「録画そのもの（AmatsukazeGUIの常駐）はゲート対象外」）であり、含めると恒久 FAIL になる。
+- **訂正（ユーザー指示 2026-12-12 15:56・正本確認）**: `$RecordingProcesses` を `C:\Build\relay\job-runner.ps1` `Test-EncoderActive` の元ゲート（AmatsukazeCLI exact / x264* / x265*）＋ユーザー要求の EDCB 録画（`EDCB*`）に整合。**`Amatsukaze*` wildcard（GUI 捕捉）および `PVRCORD*`/`PVRCord*` を除去**。AmatsukazeGUI は対象外。v2 スクリプト（5255 bytes）を .114 へ再配置。
+- **15:58:00 JST（v2 スクリプト・再テスト）**: host=DESKTOP-4KSUC1J・cpu_pct=1%・**recording=False**・free_mem_mb=27068・**state=PASS** → verdict `safe-to-launch-114-run`。AmatsukazeGUI 常駐はもはや FAIL を引き起こさない（エンコーダ/録画プロセスが対象）。
+- 含意: **.114 は現在使用可（PASS）**。ただし .114 の build ツリーは cold（旧 build・current exe には sync+rebuild 要）。wall 再実行 `step2_wall2_run` は **.104 local** で順次継続（起動済み・ユーザー指示）。.114 並行化は .114 が idle・録画でない・build が warm のときに有効。
 
 **ワークフロー規則（恒久・Point 3）**: **.114 run 起動前に必ず本確認（check_remote_host_state.ps1）を実行し、結果を run 記録に残す**。録画 active or CPU 高負荷なら .114 起動を遅延 or .104 側で実行。（AGENTS.md への昇格は write-protected のため承認要・現時点ではタスクファイル + スクリプト header に記録。）
 
