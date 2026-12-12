@@ -39,6 +39,20 @@ $ErrorActionPreference = "Stop"
 $root = "S:\Documents\Kilo_Commons\HokutoConvert"
 if (-not $LogPrefix) { $LogPrefix = "online_seat$Seat" }
 
+# Pre-launch required-file check (runner hardening (a), 2026-12-12 Step 2 tree):
+# missing exe / ISO / GS DLL / GS resources exits immediately with a one-line
+# reason (no dialog) before any process starts. Additive; behavior unchanged
+# when all files are present.
+$reqFiles = [ordered]@{ Exe = $ExePath; Iso = $IsoPath; GSDll = $GSDll; GsResources = $GsResources }
+foreach ($req in $reqFiles.GetEnumerator()) {
+    $reqPath = $req.Value
+    if ($reqPath -notmatch '^[A-Za-z]:[\\/]') { $reqPath = Join-Path $root $reqPath }
+    if (-not (Test-Path -LiteralPath $reqPath)) {
+        Write-Output "online-seat-launch: seat$Seat missing required file ($($req.Key)): $reqPath"
+        exit 1
+    }
+}
+
 # Ports: seat1 = (PortBase, peer PortBase+1); seat2 = reverse.
 $port = if ($Seat -eq 1) { $PortBase } else { $PortBase + 1 }
 $peerPort = if ($Seat -eq 1) { $PortBase + 1 } else { $PortBase }
