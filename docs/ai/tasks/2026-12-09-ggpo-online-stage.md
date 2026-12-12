@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: I.47/I.48 記録済（07:3x）: i47reach1（entry ON）+ i47noe1（entry OFF）とも TimeoutMs 300s で 644 stall → 644 は真の stall（timeout artifact でない）・entry-trace 無関係 → user 前提「TimeoutMs 不足」否定 → I.45 確認/I.46「timeout artifact」誤り → battle entry（6501）到達不能 → 6504 wall 検証不能。Task 2（single/online）= 比較不能（battle nav 無し; ONLINE_NAV は online のみ main.cpp:419-473; 既存 single log step2_ab_single_h4500 は 4500/watchdog exit93 で battle 未到達）。承認済み task（指示1 Task2 + 指示2 到達 run）完了。次: 644 stall の直接機構調査（decision (A) スコープ: 現行 exe が 644 で停止する直接機構・scene=0x0・a49f0/a3090 未entry）= wall の手的 blocker。推測修正しない（指示5）・freeze(601/644/640) と wall(6504) 同一根本断定しない・.114 再試行しない・exe 乖離追跡しない。scratch 8843741（local/push 禁止）・exe BE0F260C。
+**Next Action**: User 決定記録済（07:4x）: 644 stall 直接機構調査 自律継続（採取・検証範囲）。確定済み点再検証しない（644 真 stall/entry-trace 無関係/single 比較不能/6504 wall 検証不能）・644 freeze と 6504 wall 同一根本断定しない。次（指示1-2）: 既存証拠（I.43-I.45 署名 + 過去 orphan/sema inconclusive）突合 → 既存機構精査（WallWatchdogMs/R013/entry-trace が dump する内容・online 発火有無・重複）→ 最小観測設計（env-gated/既定 OFF/stall 検知時 one-shot 集約 snapshot: guest PC/thread 状態/scheduler ready・wait/sema waiter・per-frame 回避・既存機構で足りれば新規計装追加しない）。指示3=短い run（644 stall 捕捉で即終了/同条件最大5）。指示4=待ち対象+直接機構+最小修正確定時のみ最小修正へ;未確定は報告+推奨。推測修正しない。記録都度 commit+push。
 
 ## 意図 / 背景
 
@@ -2755,6 +2755,12 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
   - **重要な対照（reframing・方向転換）**: **single run()（step2_ab_single_h4500・run()・INPUT_SCENARIO START@1500/2500/3500/4500・STATE_HASH=250）は 644 を越えて 4500 まで進行**（hash 250..4500 18個・その後 4500+ で R013 host-loop-stale exit 93・dbgPc=0x1027a8）→ **644 stall は online step-driven 文脈固有**（644 の game code 自体は run() で実行可能・単独では停止しない）。仮説: step()（headless・step-driven・wall clock なし）が run()（realtime）と不同于満する箇所を block（time-based wait / step frame budget / 特定 guest 状態の扱い違いの可能性）。**caveat**: single vs online は harness 相違（run() vs step()・INPUT_SCENARIO vs ONLINE_NAV・STATE_HASH 有・target 相違）— clean 比較ではないが「644 game code 自体は実行可能」の方向証拠としてstrong。
   - **guest PC 未確定（next step）**: step() が 644 で block する specific 位置（guest PC）は log から特定不能 → **stall capture 要**（WallWatchdogMs=PS2X_WALL_WATCHDOG_MS vblank stall slot dump（main.cpp observer・online_seat_launch -WallWatchdogMs）/ R013 host-loop-stale dbgPc / step() 機構計装）。注: R013 host-loop-stale は online で発火しない可能性（host loop 生存・game thread のみ block）— **WallWatchdogMs（vblank stall 起点）が 644 stall に直接適用可**。
   - **推奨（decision (A) スコープ・指示5 推測修正なし）**: 次 = **stall capture run**（online 文脈で WallWatchdogMs 有効化・644 stall 時 guest PC/slot 捕捉）＋ **step()-driven 実行機構の調査**（step() が 644 で run() と不同于満 block する理由）。機構未確定のため推測修正しない。freeze(601/644/640) と wall(6504) 同一根本断定しない（指示維持）。
+
+- **User 決定（2026-12-13 07:4x・I.47/I.48 確認 + 644 stall 直接機構調査 自律継続）**: I.47/I.48 を確認。**推奨「644 stall の直接機構調査」は採取・検証の範囲のため判断待ちにせず自律継続**。**確定済み点は再検証しない**: 644 は真の stall・entry-trace 無関係・single 比較不能・battle entry（6501）未到達のため 6504 wall 検証不能。**644 freeze と 6504 wall の同一根本は断定しない**（指示維持）。タスク序列（指示1-4）:
+  - **指示1（決定記録→最小観測設計）**: 既存証拠（I.43-I.45 署名: scene=0x0・a46b0 完走・a49f0/a3090 未entry・poll146c70 flat・req8774=255・過去の orphan/sema 採取が inconclusive だった経緯）を突き合わせ、644 stall で「**何が何を待っているか**」を一次証拠で特定できる**最小の観測**を設計。**実現可能性・既存機構との重複・計装汚染（per-frame 放出・boot crawl・codegen/layout shift）を事前に精査**。**未確認の仕組みを前提にしない**。
+  - **指示2（観測形式）**: **env-gated・既定 OFF・stall 検知時の one-shot 集約 snapshot**（guest PC／thread 状態／scheduler ready・wait 状態／sema waiter 等・取得可能な範囲）を優先・**step 内 per-frame 書き込み回避**。**既存の watchdog／entry-trace 機構で足りる場合は新規計装を増やさない**。コード変更時: 保全 commit・明示ステージ・差分確認・build は background_build.ps1 経由のみ。
+  - **指示3（検証 run）**: 判定に必要な分だけの**短い run**（**644 stall 捕捉で即終了**・同条件最大5本・捕捉できたら打ち切り）。待ち時間に既存ログ解析・静的解析・次 run 準備並行。.114 は同時検証可能＋事前確認（CPU・録画中でない）通過時のみ・**.114 seat 検証の再試行しない**。
+  - **指示4（修正判断）**: 待ち対象・直接機構・最小修正が**確定した場合のみ**保全 commit→最小修正→短い検証 run（効果判定同条件 N=5 分布・差 2/5 以上のみ効果あり）まで自律継続。**未確定なら推測修正せず**完了件数／総数・すべて完了か・未確定事項への推奨と理由を報告。**記録は都度 commit・push**。
 
 ## 完了時 Memory Bank 操作
 
