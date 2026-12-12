@@ -1481,6 +1481,19 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 
 **次（本 run 起動済み）**: `step2_dummy_run`（pid 15600・`-PauseMs 46089 -ReachVblank 2000 -PortBase 26840 -Prefix step2dummy`・start ~04:32Z）。判定 = 両seat last_vblank >= 2000・**到達で即終了**・cap 20分・停滞180秒。**2000-4000 での別途 stuck 可能性は未確認**（ユーザー指示どおり記録）。予想 ~7-8分（8放出 × 46秒 + 高速 crawl）。分岐: 到達 → pause 半分の狭窄 run（23044ms → 到達なら 11522ms・間隔250固定・狭窄最大2run・未reachで停止し効く長さの範囲記録）/ 未到達 → STATE_HASH=1000 で online 1 run のみ → 放出頻度影響を記録 → 切り分け run を増やさず候補（hash 計算自体の副作用 / 頻度 / 挿入位置の差）を未確定として記録 → ランナー硬化 (a)-(e)。
 
+### Step 2 ダミーpause切り分け 本 run 結果: 46秒 pause パターン単独（hash 計算・放出なし）で 2000 到達 → 狭窄へ（2026-12-12 13:3x JST）
+
+**本 run（`step2_dummy_run`・job exit 0・5分47秒・`-PauseMs 46089 -ReachVblank 2000 -PortBase 26840 -Prefix step2dummy`・seat1 pid 6584 / seat2 pid 10524）**:
+- **判定: reach_2000_both_seats=True（2/2）** — wrapper が `REACH both seats >= 2000` を出力し**到達時点で即終了**（cap 20分・停滞180秒ではない）・exit 0・両seat last_vblank=2000。
+- **seat1**: ft_intervals n=55 median 0.025s max 46.086s・pauses_gt1s n=8 median 45.618s max 46.086s・missing-target 0・out log 最終 vsync 1024。
+- **seat2**: n=36 median 0.320s max 46.082s・pauses n=8 median 45.793s・missing-target 0・out 最終 vsync 1024。
+- **pause 構造**: 完全な 46秒 pause が 7 個（vblank 250..1750・interval median 45.6-45.8s = 注入値 46089ms と整合）+ 8 個目（vblank 2000）は到達 kill で中断。elapsed 347s ≈ 7×45.8s + boot(~7s) + crawl(~20s) で整合。**pause 間の crawl は高速**（median interval 0.025-0.320s = burst 進行・推算 ~95 vblank/s）。
+- **切り分け含意（重要・予備）**: **46秒 pause が 250 vblank ごとに入るパターン単独で（STATE_HASH 計算・放出なし）両seat 2000 到達・~500 stuck 非再現**。全体 rate ~5.9 vblank/s（2000/340s）は hash run（~5.0 vblank/s）と同程度 → **hash run の全体 crawl は pause パターン（timing 効果）でほぼ説明可能**。差: pause 間 crawl は dummy run ~95/s vs hash run 放出間 ~59/s（推算）→ hash 計算自体の追加減速（cache/lock 圧等）は二次効果の可能性（**未確定・差 ~1.6x**）。
+- **stuck 問題への含意（予備・狭窄で追加確定）**: run3-9（hash なし・pause なし）は ~500 stuck / hash run（放出あり）は stuck せず crawl / **dummy pause run（hash 計算なし・pause パターンあり）は stuck せず 2000 到達** → **stuck の可否を分けるのは hash 計算自体ではなく wall-pause/timing パターン**という方向（仮説 (b)「real-time 依存 stuck timing のずらし」整合・狭義では.pause 不在が stuck の側）。
+- hash compare: N/A（放出 OFF・設計どおり）。**2000-4000 での別途 stuck 可能性は未確認**（判定 2000 への短縮はユーザー指示・記録どおり）。
+
+**狭窄 run 1（起動済み）**: `step2_dummy_h1_run`（pid 18084・`-PauseMs 23044 -ReachVblank 2000 -PortBase 26860 -Prefix step2dummy_h1`・start ~04:36Z・予想 ~3.5-4分）。分岐: **h1 到達 → h2**（`-PauseMs 11522 -PortBase 26880 -Prefix step2dummy_h2`・狭窄 2 run 完了で「効く長さ」は 11.5s 以下まで確認）/ **h1 未到達 → 狭窄停止・境界 (23.0s, 46.1s] を記録**（h2 は実行しない・狭窄最大 2 run の規定どおり）。両ケースで hash 計算副作用/頻度/挿入位置の差は候補未確定として記録 → ランナー硬化 (a)-(e) へ。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除
