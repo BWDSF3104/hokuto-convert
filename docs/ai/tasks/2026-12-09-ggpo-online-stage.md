@@ -2243,6 +2243,14 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
   - **(a) frame_delay 増大**: Run G で delay=8 でも rc=4=6 → **delay 増大は rc=4 排除に不十分**（diff 14-15 が threshold を超過する限り発火）。Run D（rc=4=0）との矛盾は戦域差か未確定。
   - **guest loading 短縮**: 暗転 time 短縮 = seat 漂移時間短縮 = rc=4 回避。ただし guest 側実装変更必要（難易度高）。
 
+**H.3 threshold 8→16 A/B 検証試行（Run H・無効・2026-12-13 01:2x JST）**:
+- **試行**: ggponet.h `GGPO_MAX_PREDICTION_FRAMES` 8→16 変更 → build（31秒・exit 0）→ Run G 同条件 run（`speedprof_h`・delay=8・throttle 500・target 7000・timeout 90s）。
+- **結果（Run H・exit 0・1m1s）**: pre-battle 227-445/s（Run G と同程度）→ battle entry 46s（両 seat 6501・diff=0）→ **stall 残存**（55s: 0.8/s → 61s: 0.0/s）→ seat 正常終端（exit=0・target 7000 未達）。seat1 rc=4=**0**（6501 で停止・battle frame 未進行）/ seat2 rc=4=**6**（6509 まで進行後 rc=4）。
+- **無効理由（決定）**: **GGPO ライブラリは prebuilt DLL**（`third_party/ggpo/bin/GGPO.dll` + `lib/GGPO.lib`・source なし）。`GGPO_MAX_PREDICTION_FRAMES` は DLL 内部で 8 としてコンパイル済み。header 変更は our code（ggpo_session.cpp）にのみ反映され、**DLL 内部の rc=4 チェックには影響しない**。runtime API も存在しない（`ggpo_set_frame_delay` のみ・prediction threshold 設定不可）。
+- **revert 済み**: ggponet.h を 8 に復元（size 21596・BOM なし・byte-同一）。
+- **Run H の追加知見**: seat1 が battle entry（6501）で停止（exit=0）→ guest loading ブロック or peer sync 待ち疑い。seat2 は 6509 まで進行後 rc=4（seat1 が 8 frames behind → threshold 8 発火・DLL 内部）。**Run G と同一の threshold 8 動作を確認**（header 変更無効の傍証）。
+- **代替案（b）retry sleep 短縮の裏付け（Run G 定量）**: peer wait が ~8秒/frame window（step/advFrame 外）・step_avg=3.9-4.3ms（非律速）→ **45ms retry sleep が stall を駆動**。sleep 10ms 化で stall ~4.5x 短縮見込み。main.cpp:1020 のみ変更（our code・build 不要・ggpo_session 影響なし）。busy-spin リスク: pumpNetwork(10) が 10ms blocking → 100Hz ループ（真の busy-spinではない）・CPU 中程度。stderr flood: rc=4 log ~100/s × 50B = 5KB/s（無視可能）。
+
 **Next Action**: Run C（speedprof_c）完了通知待ち → `[ggpo:phase:agg]` で **battle 律速 phase 特定** → 律速機構の静的解析＋最小修正案提示（判断はユーザー）→ 記録/commit/push/報告。**自律継続・判断待ちにしない**。
 
 ## 完了時 Memory Bank 操作
