@@ -1413,6 +1413,20 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **判断: Step 2 は coarse interval 250（±250 vblank 解像度）で実施可**。**online@250 起動**（`step2_ab_online_h250`・pid 5304・port 26800・timeout 12分・2seat + PS2X_STATE_HASH=250 + RAM_CHUNKS=1・wrapper `docs/ai/tmp/step2_ab_online.ps1` interval 250 に改変）。seat1 vs D single@250（`scratch/step2ab_single_h250_err.log`）+ seat1 vs seat2（online 決定論性）を比較。
 - **caveats**: (a) online LOCAL phase = step() driver vs single = run() driver → vblank 250 で分岐なら mode 間 state 非互換の可能性（それ自体が finding）。(b) online が 250 未満で freeze なら hash 非放出（stuck が極早期であることを示す）。(c) ±250 は coarse（分岐領域特定後、必要なら finer interval or hash 修正で精査）。
 
+### Step 2 結果（online@250）: online boot は single と同一軌道・決定論的・500 で stuck せず 4000 まで前進（2026-12-12 11:1x JST）
+
+**online@250（`step2_ab_online_h250`・pid 5304・2seat・port 26800・STATE_HASH=250 + RAM_CHUNKS=1・timeout 12分）**:
+- **true online mode 確認**: seat1 err log `[online] loop start target_frames=8000 frame_delay=2 seat=1`（GGPO driver 経路・single フォールバックではない）。
+- **両 seat scheduler vblank 4000 到達**（16 hash: 250..4000・err log）・exit=2（timeout kill・720秒）。**ただし out log（guest stdout）は 11:09:00（start+563秒・GS vsyncs=3072・MC GetDir '/BISLPM-66660'）で frozen** — err log（scheduler vblank hash）は 11:11:37（kill・vblank 4000）まで継続 → **guest stdout/GS 進行は ~vblank 3100 で停止、scheduler は vblank を 4000 まで前進**（crawl ~5.5-5.7 vblank/s・battle 6501 未達）。guest が idle/stuck か quiet phase かは **extended 比較（single@250 to 4500 と 1750..4000 比較）で判定**。
+- **3 way hash 比較（`r011_state_hash_compare.py` seat1/seat2/single_h250）= verdict DETERMINISTIC・fields_first_diff={}**: 共通 vblank 250..1500（6点）で **seat1 == seat2 == single、全 field 完全一致**（ram/ctx/sched/rng/eeCycle/heapEnd + 全 parts cpu/gpr128/cop0/1/2/vu0/delay/sched/ready/pending/alarm/deadline/save/tctx/sextra/saveIopGs/saveMemRegs/saveVuCode/saveHeap/saveTr/saveSub + ram_0..1f chunk）。
+- → **online boot 軌道 == single boot 軌道（同一・決定論的・comparable）**: seat1==seat2（online 決定論性）・seat1==single（online boot は healthy single と一致・250-1500）。STATE_HASH=250 + RAM_CHUNKS=1 は guest-state-neutral を確認（online と single の state が完全一致）。
+
+**paradox への衝撃的含意（未検証・要追及）**: online@250 は **vblank 500 で stuck せず 4000 まで前進**（healthy・single 同一軌道）。これは「online stuck ~500（run3-9・7/7）」前提と矛盾する。
+- **crawl 速度**: online@250 guest ~8 vblank/s（720秒・16放出×~15秒 hash overhead 控除後 4000 vblank）vs single@250 guest ~35-52 vblank/s vs 健康 online（online_long/clean150k）45-56 vblank/s。→ online mode は host overhead 大きく（step() driver + 2プロセス）、healthy online より ~5-7x 遅いが **前進はしている**（stuck ではない）。
+- **対照（対照 A/B とは別に重要）**: run9（STATE_HASH なし・clean env）は out log **frozen**（sceDmaSend・spin・CPU 上昇）= stuck。online@250（STATE_HASH=250）は out log **前進**（crawling）= stuck ではない。**挙動が異なる**。
+- **解釈候補（未検証・extended 比較で判定）**: online@250 の out log frozen ~vblank 3100 は run9 の out log frozen と類似 → **online@250 も ~3100 で guest idle/stuck した可能性**（healthy に 4000 まで前進とは限らない・scheduler vblank は 4000 まで進むが guest stdout 停止）。(a) stuck は非決定論的（stuck 点が run 依存: run3-9 ~500 / online@250 ~3100?）。(b) STATE_HASH=250 の ~15秒 wall pause が real-time 依存 stuck timing をずらした（stuck 点 or 可否が変わった）。(c) run3-9 の「stuck ~500」は短 timeout artifact（online は slow crawl・短 timeout で早期 kill）。→ **extended 比較（online@250 の 1750..4000 state vs single）で「~3100 で guest が single から分岐（idle/stuck）」か「quiet phase で健康維持」を判定**。
+- **切り分け**: **extended single@250（target 4500・`step2_ab_single_h4500`・pid 18632）実行中** → online@250 の 1750..4000 を single と比較し 1500 以降の健康維持 or 分岐を確認。**caveat**: 1500 以降は入力機構が異なる（online ONLINE_NAV "1500:75" vs single INPUT_SCENARIO "1500:START:75"）→ 分岐が入力 frame（2500/3500）と一致なら入力駆動・それ以外なら stuck 分岐。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除
