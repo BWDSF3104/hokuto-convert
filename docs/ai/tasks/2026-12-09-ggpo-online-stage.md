@@ -2000,7 +2000,20 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **single_speed_run.ps1 新規（SYNTAX-OK）**: single-mode free-run 速度プロファイル — 直接起動（GGPO 環境なし・ISO 引数・GPU GS env・SCHED_DETERMINISTIC・FRAME_TIMING+THROTTLE・online/nav/hash/diag/sema/r010 env クリア）＋ window kill（-WindowSec default 150）＋ BOOT/START-ANOMALY 早期 abort ＋ exit 伝播 ＋ **profile summary**（window 別 rate → <60/s・<30/s window 数・min/avg rate → `scratch/<Prefix>_profile.log`）。
 - **実験計画**: **Run A = single free-run プロファイル**（window ~150s・全体 rate プロファイル → <60fps 区間特定（pre-battle 含む））→ **Run B = online 短判定**（free-run・集約 frame-timing＋phase 集約・LOCAL＋対戦 ~1-2分・律速分解（rollback vs GS vs guest）— battle 固有の場合のみ・ユーザー指示 item 6）。指示遵守: 速度優先・短い run・早期 abort・書き込みコスト事前確認済（B5: S: 5.12ms/C: 0.02ms/flush）＋集約＋上限・seat 伝播・single free-run 優先。
 
-**Next Action**: build `speedagg_build` 完了通知待ち → exe 実確認（mtime/size＋ログ末尾）→ **Run A 起動**（`docs/ai/tmp/single_speed_run.ps1 -WindowSec 150 -ThrottleMs 1000`・background_build 経由）→ profile 解析（<60fps 区間特定・pre-battle 含む全体）→ battle 固有限度なら Run B（online 短判定・集計計装）で律速分解 → 記録/commit/push/報告。**自律継続・判断待ちにしない**。
+### E. 速度調査 Run A/B（2026-12-13 00:34〜 JST・ユーザーピボット: 速度律速特定を wall より優先・「同期開始直後から60fpsに届いているか」・PC: .104 local）
+
+**E.1 Run A（`speedprof_a`・single free-run プロファイル）完了: エミュレーションは律速でない（avg 297/s）**:
+- **構成**: `single_speed_run.ps1 -WindowSec 150 -ThrottleMs 1000`・GPU GS・SCHED_DETERMINISTIC=1・FRAME_TIMING=1・hash/diag/nav なし・exit 0（elapsed 2m32s・runner pid 3100 kill・anomaly=False）。
+- **結果**: vblank rate **80-970/s・avg 297.0/s**（152s で vblank 43692）。below60=2 / below30=2 は **boot 窗口のみ**（elapsed 5s/10s・win_frames=0・counter 未開始の wrapper サンプリング artifact）。steady-state は全窗口 ≥80/s。
+- **結論（決定）**: 単機 free-run では実時間の **1.3x〜16x** で動作 → **guest 処理・GS・スケジューラは 60fps の律速ではない**。online で 8.8-29/s（battle）・stepsema2 崩落 0.2-0.3/s・run1 crawl 0.3/s が発生するなら、律速は **同期層（GGPO barrier / rollback 再同期 / peer sync / seat 間待ち）** にある。
+- **含意**: ユーザー質問「同期開始直後から60fpsに届いているか」は online 層の計測でのみ答え可能 → Run B（online 短 run・phase 集約）へ。
+
+**E.2 Run B（`speedprof_b`・online free-run 短判定）起動**（00:4x JST・pid 7636・log `scratch/speedprof_b.log`）:
+- **構成**: `step2_paced_run.ps1 -PortBase 28200 -TickUs 0 -PhaseTiming 1 -LoopTiming 0 -ThrottleMs 1000 -PhaseAggMs 5000 -TargetFrames 1500 -TimeoutMs 300000 -Prefix speedprof_b`・free-run（TickUs=0・律速は同期層の自然速度）＋ **phase 集約**（`[ggpo:phase:agg]` 5s window・addInput/syncInput/seatLog/step/advFrame avg/max）＋ throttle 1s frame-timing・prod 形式（LOOP=0・hash なし・sema/r010 diag なし）。
+- **判定**: 同期開始直後の rate < 60/s なら **律速 phase を集計行でその場で特定**（advFrame 大 = barrier/rollback・syncInput 大 = peer 待ち・step 大 = guest 再同期）。START-ANOMALY（<5/s ×4）で早期 abort・seat exit 伝播済み。
+- **記録**: speedagg_build 成功（exit 0・exe 0:34:47・60,186,112 B・コミット `9224b46` scratch ローカル）＋ メイン `b23d60c`（next_action 更新）push 対象。
+
+**Next Action**: Run B（speedprof_b）完了通知待ち → seat err log の `[ggpo:phase:agg]`＋throttle frame-timing で **同期開始直後 rate と律速 phase を特定** → 律速が判明すれば最小修正案を提示（判断はユーザー）→ 記録/commit/push/報告。**自律継続・判断待ちにしない**。
 
 ## 完了時 Memory Bank 操作
 
