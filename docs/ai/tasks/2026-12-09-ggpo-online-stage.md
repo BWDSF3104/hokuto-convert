@@ -1494,6 +1494,15 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 
 **狭窄 run 1（起動済み）**: `step2_dummy_h1_run`（pid 18084・`-PauseMs 23044 -ReachVblank 2000 -PortBase 26860 -Prefix step2dummy_h1`・start ~04:36Z・予想 ~3.5-4分）。分岐: **h1 到達 → h2**（`-PauseMs 11522 -PortBase 26880 -Prefix step2dummy_h2`・狭窄 2 run 完了で「効く長さ」は 11.5s 以下まで確認）/ **h1 未到達 → 狭窄停止・境界 (23.0s, 46.1s] を記録**（h2 は実行しない・狭窄最大 2 run の規定どおり）。両ケースで hash 計算副作用/頻度/挿入位置の差は候補未確定として記録 → ランナー硬化 (a)-(e) へ。
 
+### Step 2 ダミーpause 狭窄 run h1 結果: 23秒 pause でも 2000 到達 → h2（11.5秒）へ（2026-12-12 13:4x JST）
+
+**h1（`step2_dummy_h1_run`・job exit 0・2分57秒・`-PauseMs 23044 -ReachVblank 2000 -PortBase 26860 -Prefix step2dummy_h1`・seat1 pid 18608 / seat2 pid 17424）**:
+- **判定: reach_2000_both_seats=True（2/2）** — REACH トリガで到達時点即終了・exit 0・両seat last_vblank=2000。
+- **seat1**: ft_intervals n=57 median 0.025s max 23.054s・pauses_gt1s n=9 median 22.791s max 23.054s・missing-target 0・out log 最終 vsync 1024。
+- **seat2**: n=34 median 0.295s max 23.043s・pauses n=9 median 22.813s・missing-target 0・out 最終 vsync 1024。
+- **pause 構造**: 注入 23044ms と整合（interval median 22.8s・8 pause + boot/early gap）・elapsed 177s ≈ 7×23s + boot/crawl・pause 間 crawl は高速なまま（median 0.025-0.295s）。
+- → **pause を半分の 23.0s にしても 2000 到達・stuck 非再現**。**h2（11522ms・狭窄 2 run 目・`-PortBase 26880 -Prefix step2dummy_h2`・pid 17928・start ~04:39Z・予想 ~2分）を起動**。狭窄は最大 2 run 規定: h1 未到達ならここで停止し境界 (23.0s, 46.1s] を記録した。h2 結果で「効く長さの範囲」確定（h2 到達 → ≤11.5s まで効く / 未到達 → 境界 (11.5s, 23.0s]）。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除
