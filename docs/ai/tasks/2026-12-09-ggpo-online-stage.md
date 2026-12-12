@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: step2_prod_nohash_run 起動済（hashなし本番形式検証・port 27400・FRAME_TIMING のみ・target 8000・stall 180s・reach 早期終了）。bg 通知待ち。stuck 再現→機構特定（run() と step() の差分・pause 効果の理由）＋最小修正の設計、progress→本番速度計測＋breakdown（step2brk）へ。
+**Next Action**: step2_prod_nohash_run 完了（hashなし本番形式: stuck非再現・7991到達・missing_target=0・free-run LOCAL 70-130/BATTLE 5-20/avg 33.8-36.0 vblank/s＝上限参考として記録）。pacing調査: online は SCHED_DETERMINISTIC=1 で free-run（EeScheduler processDueDeadlines 決定論分岐）、実時間 60Hz sim tick pacing 欠落（実時間 pacing は非決定論分岐のみ・直接有効化は netcode 決定論リスク）→ ユーザー必須要件（60fps sim tick pacing・両seat固定rateで揃え）との gap 確定。approach 確認待ち: online ループレベル単調時計固定 tick（16.67ms）pacing 推奨（per-frame決定論維持＋catch-up burst・vsync別/optional・検証はsim pacingとvsync待ち分け記録）。
 
 ## 意図 / 背景
 
@@ -1749,6 +1749,41 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - Common_Operations commit `d907c81`（feat(remote-build): job投入経路に.114ホスト事前確認を統合）push 済。
 
 **含意**: .114 投入が host 状態（録画/CPU/メモリ/予約recording）で **自動ゲート** される。.114 が busy なら投入が即 FAIL＋理由表示（「投げたつもりで始まらない」状態がなくなる）。.104 は代替として維持。1691 行的ワークフロー規則（.114 run 前確認）が投入経路自体に実装込まれた形。
+
+### step2_prod_nohash_run: hash なし本番形式検証（**stuck 非再現・7991 到達**）＋ online pacing architecture 調査（**実時間 60Hz sim tick pacing の gap 確定**）（2026-12-12 17:1x〜17:2x JST・job `step2_prod_nohash_run` exit 0・elapsed 3分56秒・**PC: .104 local**）
+
+**ユーザー実用条件の補足（2026-12-12 17:1x〜17:2x JST・3 message）**：
+- 表示・メインループは **60fps pacing（16.67ms/frame）が前提**。制限なし free-run（両 seat の表示 fps が違う条件）は実用時と大きく違う → 速度・安定性判定は **60fps pacing 条件でも確認**。
+- 内部処理（コントローラ入力・ロールバック再シミュレーション・catch-up）は **60fps 以上**で回してよいが、表示は 60fps、**入力は frame 単位に量子化**。
+- 速度目標は「free-run で何 vblank/s か」だけでなく「**60fps pacing 下で frame budget 16.67ms 内に収まり、peer wait・ロールバック込みでカクつかないか**」で判定。**free-run 測定は上限性能の参考として分けて記録**。
+- **訂正**: vsync は **必須ではない**。必須は **60fps 制限＝シミュレーション tick pacing（固定 rate で両者の frame 進行を揃えること）**。vsync は表示側ティアリング防止オプション（ON/OFF＝入力遅延 vs ティアリングのトレードオフ・VRR 環境では OFF も通常）。検証は **sim tick pacing と表示 vsync 待ちを分け、vsync ON を前提にしない**。
+
+**A. run 結果（step2_prod_nohash_run・hash なし本番形式）**：
+- env: `PS2X_FRAME_TIMING=1` のみ（STATE_HASH/RAM_CHUNKS/HASH_PROF/PHASE_TIMING/DUMMY_PAUSE 全 unset）＋ online_seat_launch.ps1 の online 構成（SCHED_DETERMINISTIC=1・GGPO_MODE=online・PCSX2GS_VSYNC=0・HOST_TARGET_FPS 未設定）。
+- **stuck 非再現**: **7991/7992 vblank まで進行**（target 8000・両 seat 自然終了・exit 0）。**~500 stuck は再現せず**（run3-9 は旧/exercise 前 exe の可能性・現行 exe は健康）。
+- **missing_target=0**（両 seat）— wall2 の 47/48 と対照。**wall 無し**（wall2 は 68400 で blocked wait）、crash/timeout 無し。本 run は 68400 を超えて 7991 到達。
+- **速度（free-run・上限参考）**：LOCAL（vblank<6501）**70〜130/s**（17:16:30 ピーク 129.9/s）；BATTLE（vblank>=6501）**5〜20/s**；overall avg **33.8（seat1）/36.0（seat2）** vblank/s。17:17:52（6458・41.3/s）→17:18:03（6519・5.5/s）の急低下は **battle entry 6501（両 seat）と一致**。
+- seat1 BATTLE phase で `[ggpo] add_local_input failed rc=4`（PREDICTION_THRESHOLD・peer 遅延）**41 件**。
+- 成果物: seat1_err 26404B@17:20:01 / seat2_err 26472B@17:20:00 / seat1_out 18173B・seat2_out 18178B@17:18:55 / timeseries 2003B@17:20:06（完了は exit 0＋ログ末尾＋成果物 mtime/size で確認）。
+- **wall2 との食い違い（仮説・未確認）**: wall2（STATE_HASH=100+RAM_CHUNKS）は 68400 で wall（missing-target 47/48・blocked wait）；本 run（hash なし）は 68400 超え（missing_target=0）。**wall2 の wall は hash 計測のタイミング artifact（KI-44 類型）か非決定論の可能性** — 本番は wall-free の可能性（**単一 run・非決定論ありで未確認**）。
+
+**B. pacing architecture 調査（コード証拠）**：
+- EE scheduler は実時間 60Hz vblank pacingを **持つ**: `kVBlankPeriod=std::chrono::microseconds(16667)`（EeScheduler.cpp:358）・`kVBlankPeriodCycles=microsecondsToEeCycles(16667u)`（:377）・vblank event は **steady_clock（単調時計）host deadline** で scheduling（:536-538）・遅延時 catch-up（:3308-3319「fell behind real time」→ now へ re-anchor）。
+- **`processDueDeadlines()`（:3209-3325）の分岐**: `if (schedulerDeterministicEnabled())`（:3216・`PS2X_SCHED_DETERMINISTIC=1`）→ **free-run 分岐**（`deadlineCycle<=m_eeCycle` のみで発火・wall-clock gating 無し＝vblank turbo）; `else`（:3227-3269）→ **実時間 pacing 分岐**（`pacingDeadline`＝最古 hostDeadline まで `m_eventCv.wait_until`（:3249）・`hostDeadline<=pacedNow` で発火）。
+- **online_seat_launch.ps1**: `PS2X_SCHED_DETERMINISTIC=1`（:62・netcode 決定論必須）→ **online は free-run 分岐**。`PS2X_HOST_TARGET_FPS` 未設定（raylib host FPS cap 無し — かつこれは表示ループ cap であり sim tick pacing ではない・launcher 設定・ps2_runtime.cpp:1131-1139）。`PS2X_PCSX2GS_VSYNC=0`（:75・表示 vsync は既に OFF）。
+- ⇒ **online は free-run（vblank 70〜130/s・変動）で実時間 60Hz sim tick pacing を持たない**。free-run LOCAL 実測（70〜130/s）がBacking（実時間 pacing なら ~60/s）。
+
+**C. gap（ユーザー必須要件との明示的乖離）**：
+- **online に必須の実時間 60Hz シミュレーション tick pacing が無い** — free-run のため **両 seat が固定 rate で揃わない**（seat1 33.8 vs seat2 36.0 avg・LOCAL 70〜130/s 変動）。実用条件（60fps pacing・両者揃え）と乖離。
+- 実時間 pacing 機構は **非決定論分岐にのみ存在**。online に直接有効化すると **netcode 決定論にリスク**（競合 event ordering の wall-clock 依存・決定論分岐は wall-clock 依存を除外するために存在）。
+
+**D. 推奨（未実装・approach 確認待ち）**：
+- **online ループレベルの単調時計ベース固定 tick（16.67ms）pacing**: frame 進行（step()/advanceOneFrame）を 60Hz に揃え、**per-frame のシミュレーション決定論は維持**（EE scheduler は決定論/free-run のまま）、**遅延時は catch-up burst**（pacing 待ちをスキップ）。vsync は別機能/optional（表示側・ON/OFF は遅延 vs ティアリング）。
+- 検証は **sim tick pacing と表示 vsync 待ちを分けて記録**（vsync ON 前提にしない）。
+- 代替案（EE scheduler 非決定論実時間分岐を online で有効化）は **netcode 決定論リスク**あり → 非推奨。
+- **重要なコード変更（online ループ）＋設計判断を伴う → ユーザーの approach 確認待ち**（実装ゲート・「採取・検証の自律継続」は実装開始指示と別）。
+
+**Next Action**: 60Hz sim tick pacing（単調時計固定 tick・netcode 決定論維持のループレベル pacing）の実装 approach をユーザー確認待ち。free-run 結果（step2_prod_nohash_run）は上限性能の参考として記録済。~500 stuck は非再現（現行 exe 健康）、wall2 wall は hash 計測 artifact の疑い（未確認・単一 run）。
 
 ## 完了時 Memory Bank 操作
 
