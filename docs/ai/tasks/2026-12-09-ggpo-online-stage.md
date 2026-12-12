@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（切り分けStep1完了=inconclusive: 1a 12-08 Release exe は online driver 不在で無効・1b ggpo_release exe（12-11・driverあり）も boot spin（out 2460B frozen・CPU 254s spin・swscale-8.dll 欠落棄却・PATH補強無効）→ 環境vs退行の参照exe不在・clean A/B不可。deep blocker 継続（paradox・6仮説棄却済み））
+**Status**: 進行中（切り分けStep2 BLOCK: STATE_HASH=5+RAM_CHUNKS=1 計測が ~800x boot crawl を誘発（対照A/B確定: hash あり 0.22 vblank/s timeout exit:2 vs hash なし 178 vblank/s exit:0）→ 健康な single hash 基準取得不能・Step2 A/B 設計無効化。crawl 中も guest 実行前進（ctx hash 毎変化・compute-bound）・crawl regime は online stuck（~0.4-1.8 vblank/s）と類似＝共通 boot 脆弱性の可能性（未確認）。機構: computeSaveStatePartsHash（§14.3・GS非アクティブ前提・ps2_runtime.cpp:5907-5910）が GPU GS アクティブ context で違反疑い・profiling 未実施）
 **Date**: 2026-12-09
-**Next Action**: Step 2 実施: current exe を online（2seat・PS2X_STATE_HASH 細粒度）と single（同 hash 設定）で実行し hash 系列を比較→分岐 vblank 特定。その後 Step 3（分岐点の guest state 比較・計装範囲はStep2結果に限定）。切り分け完了後 元計画（wall採取→修正→clean150k→パッケージ/NAT）へ復帰。
+**Next Action**: 【判断待ち・推奨＋理由】Step2 A/B は STATE_HASH crawl で block。options: (A【推奨】) STATE_HASH 攪乱を修正（scratch/vendor_unified 診断修正・scratch 検証例外範囲: GPU GS context で computeSaveStatePartsHash の lock/gsVram を gate or lightweight hash mode 追加）→ Step2 再実行。理由: Step2+3 とも有効 hash 必須・機構手掛かり既知・低リスク。(B) crawl を profiling（WinDbg sampling・host 時間特定）— crawl が online stuck 再現モデルの可能性・機構確定後に修正するのが安全。(C) 非攪乱 freeze-point 採取へ pivot（online@freeze vs single@同一vblank one-shot 比較）。(D) coarse interval(PS2X_STATE_HASH=250) quick check で per-放出 vs continuous 判定。ユーザー判断後に対応・切り分け完了後 元計画（wall採取→修正→clean150k→パッケージ/NAT）へ復帰。
 
 ## 意図 / 背景
 
@@ -1376,6 +1376,32 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **Run2（10:2x JST・pid 6184・PATH 補強）**: wrapper で PATH に exe dir + current exe dir 前置して再実行 → **still frozen 2460B**。runner 9972/17580 **CPU 254.20/256.81s（マルチスレッド spin・CPU > wall）/ Responding:False** → 高 CPU は modal dialog ブロック（CPU≈0）と矛盾 = **実態は boot spin・ダイアログは随伴/二次的**。PATH 補強も無効。
 - **解釈（confounded・inconclusive）**: ggpo_release exe は current exe より早く stuck（err 2460B guestMalloc vs current 14254B sceDmaSend）→「独立旧 exe も stuck = 環境問題示唆」は**方向性として示唆的だが確定ではない**（別ツリー ggpo_release vs unified・Release config vs Dev ninja・12-11 14:09 driver（main.cpp は 18:49 に後変更）・stuck 点も異なるの confound）。**clean な旧 exe A/B は不可**（badge期 unified exe は上書きされ残存なし・12-08 Release exe は driver 不在）。
 - **結論**: Step 1 = **inconclusive**（環境 vs 退行を切り分ける参照 exe が存在しない）。**推奨: Step 2（PS2X_STATE_HASH A/B・online vs single）へ進行** — code 変更なし・分岐 vblank を直接特定でき paradox 解消に最も直接。Step 1 の「旧exeもstuck」方向性は Step 2 の結果と整合的に再評価する。
+
+### 切り分け Step 2: STATE_HASH 計測自体が ~800x boot crawl を誘発（対照 A/B 確定）→ Step 2 A/B 設計は block（2026-12-12 10:5x JST）
+
+**setup**: Step 2（PS2X_STATE_HASH A/B: online vs single）wrapper。`docs/ai/tmp/step2_ab_single.ps1`（single + `PS2X_STATE_HASH=5` + `PS2X_STATE_RAM_CHUNKS=1`・target 1400 = INPUT_SCENARIO 初回 START 1500 の**前**で打ち切り＝入力なし boot 範囲・fresh GS cache）と対照 `docs/ai/tmp/step2_ab_single_nohash.ps1`（**hash 変数なし**・他同一）。online 側 `docs/ai/tmp/step2_ab_online.ps1`（port 26700・2seat）は single 側 block により保留（未実行）。
+
+**対照 A/B 結果（同一 exe・同一環境・hash 変数のみ差分）**:
+- **hash あり（`step2_ab_single`・pid 17184）**: **crawl 0.22 vblank/s** — vblank 65 @ 291s・**timeout exit:2**（300s kill）・CPU ~0.92 core。crawl は初回 hash 放出（vblank 5）直後から（健康対照は vblank 2→602 を 2.8s）。out log 10:40:09 以降 frozen（7363B）。
+- **hash なし（`step2_ab_single_nohash`・対照）**: **健康 178 vblank/s** — vblank 1999 @ 11.25s・**exit:0**・elapsed 14s。
+- → **STATE_HASH=5 + RAM_CHUNKS=1 が ~800〜1000x boot crawl を誘発。対照 A/B で確定。**
+
+**機構（ partly 特定・未確認）**:
+- **crawl 中も guest は実行前進**（ctx hash が vblank 5/10/.../65 で毎回到着・eeCycle/vblank=4.92M 正しい）→ blocked ではなく **compute-bound**: guest cycle 1 あたり host 時間 ~800x（健康 ~1.1ns/cycle against crawl ~0.9µs/cycle）。
+- hash ブロック（EeScheduler.cpp:3341-3613・VBlank handler 内・毎 5 vblank）: ramHash（32MB FNV）+ RAM_CHUNKS（32MB）+ `computeSaveStatePartsHash`（ps2_runtime.cpp:5902）。
+- computeSaveStatePartsHash（§14.3 save カバレッジ）: iopRam 2MB + **gsVram 4MB** + VU0/1 code/data + VU `captureState` + heap blocks + **transient queue（`m_completedDmacMutex` lock:6056・pending GIF/VIF chainData・gif arbiter queue）** + **RPC/SIF/audio（`captureRpcHostState`:6104 lock）**。
+- **§14.3 race note（ps2_runtime.cpp:5907-5910）: "gsVram is GS-thread owned ... GS raster writes are not concurrently active in the determinism context"** — hash は GS 非アクティブの決定論コンテキスト前提。current run() mode は **GPU GS（pcsx2gs）スレッドアクティブ** → 前提違反。
+- ただし hash 計算自体（~74MB/放出 ≈ 0.1 core-s）では ~20 core-s/5vblank を説明不能 → **cache thrashing / guest slow path / lock convoy 等・profiling で確定要**。
+
+**含意: Step 2 A/B 設計は block** — 計測が系を攪乱するため健康な single hash 基準が得られない。Step 3（分岐点特定）も有効 hash 依存。
+
+**注記（未確認）**: crawl regime（~0.2 vblank/s）は online stuck regime（~0.4-1.8 vblank/s）と同オーダー → **共通 boot 脆弱性（guest は実行するが極端に遅い）の可能性**。ただし trigger 異なる（hash vs online 設定）ため断定不可。
+
+**推奨（判断待ち・options）**:
+- **A（推奨）: STATE_HASH 攪乱を修正**（scratch/vendor_unified・scratch 検証例外範囲の診断修正）: profiling で crawl 原因特定 → GPU GS context で computeSaveStatePartsHash の lock/gsVram hash を gate、または lightweight hash mode（ramHash+ctx+sched のみ・save-parts/lock なし）追加。その後 Step 2 再実行。理由: Step 2+3 とも有効 hash が必要・機構手掛かり既知（§14.3 context mismatch）・診断範囲で低リスク。
+- **B: crawl 自体を profiling** — crawl（~0.2 vblank/s・guest 実行・compute-bound）は online stuck regime に類似 → host 時間を特定（WinDbg sampling 等）。crawl が online stuck の再現モデルである可能性・直接 online stuck 説明しうる。理由: 機構を確定させてから修正する方が安全。
+- **C: 非攪乱の freeze-point 採取へ pivot** — online@freeze と single@同一 vblank の one-shot state 採取を比較（per-vblank hash なし）。理由: crawl 回避だが両 mode で攪乱なく動く採取機構が必要。
+- **D（quick check）: coarse interval test** — `PS2X_STATE_HASH=250`（放出 8 回）で crawl が per-放出 overhead かcontinuous かを判定。healthy なら coarse 解像度で Step 2 部分的可能（±250 vblank）。ただし state 攪乱は未解消のまま。
 
 ## 完了時 Memory Bank 操作
 
