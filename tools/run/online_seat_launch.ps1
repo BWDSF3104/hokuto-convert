@@ -74,6 +74,11 @@ $envMap = [ordered]@{
     PS2X_PCSX2GS_CACHE             = "scratch/runs/online_seat$Seat/gs_cache"
     PS2X_PCSX2GS_VSYNC             = "0"
 }
+# Multi-seat window offset: seats side by side for visual monitoring (user request 2026-12-13).
+# seat1=(0,0), seat2=(660,0): window width 640 + 20px gap. C++ reads PS2X_WINDOW_X/Y (default unset = no override).
+$winX = if ($Seat -eq 1) { 0 } else { 660 }
+$envMap["PS2X_WINDOW_X"] = "$winX"
+$envMap["PS2X_WINDOW_Y"] = "0"
 if ($NatMode) {
     # NAT traversal (docs/ai/reference/nat-traversal-design.md). NatServer is
     # the rendezvous+relay mediator (tools/net/nat_server.py) host:port.
