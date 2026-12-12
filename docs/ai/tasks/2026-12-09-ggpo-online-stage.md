@@ -2013,7 +2013,21 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **判定**: 同期開始直後の rate < 60/s なら **律速 phase を集計行でその場で特定**（advFrame 大 = barrier/rollback・syncInput 大 = peer 待ち・step 大 = guest 再同期）。START-ANOMALY（<5/s ×4）で早期 abort・seat exit 伝播済み。
 - **記録**: speedagg_build 成功（exit 0・exe 0:34:47・60,186,112 B・コミット `9224b46` scratch ローカル）＋ メイン `b23d60c`（next_action 更新）push 対象。
 
-**Next Action**: Run B（speedprof_b）完了通知待ち → seat err log の `[ggpo:phase:agg]`＋throttle frame-timing で **同期開始直後 rate と律速 phase を特定** → 律速が判明すれば最小修正案を提示（判断はユーザー）→ 記録/commit/push/報告。**自律継続・判断待ちにしない**。
+**E.3 Run B（`speedprof_b`・online free-run 短判定）結果（00:44 JST・exit 0・23秒）: 同期開始直後の速度不足なし — 240–435/s（>60fps）**:
+- **構成**: free-run TickUs=0・PHASE_TIMING=1・PHASE_AGG_MS=5000・THROTTLE_MS=1000・LOOP_TIMING=0・hashless・port 28200・target 1500 frames。
+- **結果**: boot ~9秒（vblank 0-2・接続待ち）→ **同期開始後 240.9-435.7/s**（1426 vblank・10.2-14.2s）→ target 1500 frames 到達で正常終端（`[online] loop end frames=1500 inBattle=0`・seat exit=0）。
+- **phase_lines=0**: phase timing（`[ggpo:phase:adv]`/`[ggpo:phase:agg]`）は **battle frame 限定**（inBattle=0 のため未発火）→ 律速 phase 分解は battle 到達 otherwise 不能。
+- **1秒 stall 窗口**（12.2s・win_frames=0・vblank 644 停止）: 一時的（rollback? I/O?）— 速度に与える影響は軽微。
+- **判定（ユーザー質問「同期開始直後から60fpsに届いているか」）**: **YES — 240–435/s（60fps の 4-7 倍）**。開始直後の速度不足は存在しない。律速は **battle 域（vblank ~51188+・8.8-29/s）に限定**。
+- **ggpo:timing step n=0**: 本 run で GGPO step/prediction オペレーション ゼロ（rollback 圧なし・early game では同期負荷軽微）。
+
+**E.4 Run C（`speedprof_c`・online battle 到達＋phase 集計）起動**（00:4x JST）:
+- **目的**: battle 到達（vblank 51188+）→ **battle 域の律速 phase を集計で特定**（addInput/syncInput/seatLog/step/advFrame のどれが支配か）。
+- **構成**: `step2_paced_run.ps1 -PortBase 28300 -TickUs 0 -PhaseTiming 1 -LoopTiming 0 -ThrottleMs 1000 -PhaseAggMs 5000 -TargetFrames 55000 -TimeoutMs 600000 -Prefix speedprof_c`・free-run・target 55000（battle entry 51188 を越えて ~3800 frames の battle 計測）・timeout 10分。
+- **想定**: 同期開始後 240-435/s なら battle 到達 ~2-3分＋battle 計測 ~2-3分（8.8-29/s で 3800 frames）= **合計 ~5-6分**。速度が mid-game で低下する場合は timeout で捕捉（= mid-game 減速の発見）。
+- **判定**: `[ggpo:phase:agg]` 行の advFrame_avg / syncInput_avg / step_avg で律速 phase を特定 → 最小修正案提示。
+
+**Next Action**: Run C（speedprof_c）完了通知待ち → `[ggpo:phase:agg]` で **battle 律速 phase 特定** → 律速機構の静的解析＋最小修正案提示（判断はユーザー）→ 記録/commit/push/報告。**自律継続・判断待ちにしない**。
 
 ## 完了時 Memory Bank 操作
 
