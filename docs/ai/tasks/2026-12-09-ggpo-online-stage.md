@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: loopdiag_seq 完了通知待ち（build exit=0・exe 18:45:13 更新確認済・phase1 steplbrk free-run breakdown 実行中）→ phase1 [online:loop-agg]/[online:loop] で ~1.55s/frame residual 所在特定（pump vs adv vs barrier vs iteration 間・GGPO.dll black box 計装）→ phase2 steppace pacing 検証（LOCAL 60Hz 揃え・budget vs 16.67ms・stutter 無し）→ scratch ツリー commit（pacing＋loop 計装）→ D 長 wall run 設計（hash なし・>68400・paced・rate-collapse 検知）→ wall-free 主張
+**Next Action**: loopdiag_seq 完了通知待ち → A/B run（PHASE_TIMING=0＋LOOP_TIMING=1・free-run）で phase 行書き込み gap（adv_us の phT5 後 ~0.5-1.7s・唯一コードは cerr 書き込みだが LOCAL ~30行/s と機構矛盾）决着 → steplbrk loop-agg 分析 → steppace pacing 検証（LOCAL 60Hz・budget vs 16.67ms）→ spike 分解（2.85s step・303-604ms advFrame＝delta save/state ring/rollback?・本番 battle 5-20/s ≈ spike 償却で pacing 単独では解消せず確認済）→ seat2 の 1006/1007 隣接確認 → scratch ツリー commit（pacing＋loop 計装）
 
 ## 意図 / 背景
 
@@ -1811,6 +1811,23 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - scratch ツリー: ` M ps2xRuntime/src/main.cpp`（pacing ＋ loop 計装・uncommitted・**run 検証後に commit**）。
 
 **Next Action**: `loopdiag_seq` 完了通知待ち（ポーリングしない）→ phase 1（`steplbrk`）の `[online:loop-agg]`/`[online:loop]` で **~1.55s/frame residual の所在を特定**（pump vs adv vs barrier vs iteration 間・free-run 本番形式 5〜20/s の基準で）→ phase 2（`steppace`）pacing 検証（LOCAL 60Hz 揃え・pacingOn=True・BATTLE per-frame budget vs 16.67ms・stutter 無し・sim pacing と vsync 待ち分け記録）→ scratch ツリー commit（pacing＋計装）→ D 長 wall run 設計（hash なし・>68400・paced exe・rate-collapse wall 検知）→ wall-free 主張。
+
+### ggpo_idle ベストプラクティス検証（ユーザー補足 4 点）＋ steplbrk 実時計測: residual は adv_us（phase 行書き込み gap）＋ TIMESYNC 非発火＋ CONNECTION_INTERRUPTED ×4（2026-12-12 18:45〜19:0x JST・job `loopdiag_seq` phase 1 実行中・PC: .104 local）
+
+**A. ユーザー 4 点の検証（コード証拠＋実時計測）**:
+1. **呼び出し側 timeout＝準拠（大きすぎず）**: `pumpNetwork` 呼出は全 0/10ms — main.cpp:724（online ループ `pumpNetwork(0)`）・750（online barrier `pumpNetwork(10)`）・931（driver loop `pumpNetwork(0)`）・986（driver barrier）・ggpo_session.cpp:397（waitForPeerSync `pumpNetwork(10)`）。ベストプラクティス準拠（0＝Flycast 流 polling・10＝推奨 1〜10ms 上限）。
+2. **TIMESYNC ハンドラに sleep 無し**: ggpo_session.cpp:190-218 は frames_ahead のログのみ。しかも **TIMESYNC（code 1005）は本 run で一度も発火せず** → time sync 調整は関与せず。
+3. **予測上限ループは今回の bottleneck ではない**: rc=4 barrier＝**0 event**（両 seat・全フレーム barrier_ms=0・失敗行 0）。no-hash run の 41 event は計 ~2-5s（dominant でない）。当方の barrier＝45ms sleep＋pumpNetwork(10)（Flycast 対照: 5ms＋ggpo_idle(0)）→ 回復が遅い点のみ将来改善候補として記録（blocker ではない）。
+4. **ループ計装突き合わせ → residual は adv_us で pump ではない**: `[online:loop]` 最初の 40+ フレーム（seat1）— **adv_us＝0.49〜3.41s/frame（dominant）**・pump_us は通常 ~200µs で **~4/40 フレームが 0.52〜1.06s spike**（＝ggpo_idle 内 rollback 再同期・header「most rollbacks occur in ggpo_idle」と整合）・barrier 全 0・iter_us ≈ pump＋adv（ループ overhead ~0）。
+
+**B. ペアリング訂正（方法論）**: `onAdvanceFrame`（rollback 再同期）も `_framesSimulated` を increment（ggpo_session.cpp:903）→ **phase frame 番号に欠番（5,6,7 等）→ frame 番号でのペアリングは無効** → **行順序でペアリング**（loop 行数＝phase 行数の 1:1・barrier 0・失敗 0 で確認）。行順序ペアリングで矛盾解消: 番号 21（step=2.85s）は行順序 #18 ↔ loop frame 6519（adv_us=3.41s）→ 2.85<3.41 ✓。
+
+**C. advanceOneFrame 内部の分解**: phase window（phT0→phT5）合計は通常 **5〜20ms** ＋ 実 spike（step 193ms/2.85s・advFrame 303ms/604ms）＋ **phT5 後 ~0.5〜1.7s の gap**。phT5 後の唯一コード＝`[ggpo:phase:adv]` cerr 書き込み（`ggpoPhaseTimingEnabled` は素の getenv・lines 149-153・確認済み）。**ただし機構は未確定**: LOCAL frame-timing observer は ~30 行/s を 23〜35/s で問題なく書込 → 「1 書き込み 0.5s」の素朴説は LOCAL と矛盾。**決定的 A/B: LOOP_TIMING=1＋PHASE_TIMING=0** → 書き込みなしの adv_us（5〜20ms＋spike まで下がる → 書き込み原因・変わらない → gap は他所在 → advanceOneFrame 内により細かい timer 追加）。
+- 本番対照: **no-hash 本番 battle 5〜20/s（50〜200ms/frame）≈ spike 償却**（最初の 50 フレームで spike ~4 件 ≈ 4s ≈ 80ms/frame ✓）→ **ユーザー前提「pacing だけで速度不足は解消しない」を定量的に確認**。PHASE_TIMING は battle を ~10〜60× 膨張（5〜20/s → 0.3〜2/s）。
+
+**D. 新規発見: CONNECTION_INTERRUPTED flap**: event code 同定（ggponet.h:147-154）: 1000=CONNECTED・1001=SYNCHRONIZING・1002=SYNCHRONIZED・1003=RUNNING・1004=DISCONNECTED・**1005=TIMESYNC・1006=CONNECTION_INTERRUPTED・1007=CONNECTION_RESUMED**。**battle 中に 1006×4+／1007×4 交互**（seat1 行番号 362/369・371/375・423/424・655/659）・**作業 spike と隣接**（362↔364 step=193ms・371↔373 advFrame=604ms・423/424↔426 advFrame=303ms）→ **stall による接続 flap**（受信側 stall が keepalive timeout 超 → packet loss → INTERRUPTED → 回復 → RESUMED）。seat1 自身の 2.85s step（行 411）は interrupt に挟まれていない → seat2 側との突き合わせ要（次ターン）。
+
+**Next Action**: `loopdiag_seq` 完了通知待ち（phase 1 は 15分 timeout で ~400〜1400 battle frame 想定 kill — 切り分けには十分・phase 2 steppace 25分）→ (1) **A/B run**（PHASE_TIMING=0＋LOOP_TIMING=1・free-run・target 8000）で phase 書き込み gap 决着 → (2) steplbrk  full loop-agg 分析 → (3) steppace pacing 検証（LOCAL 60Hz 揃え・budget vs 16.67ms）→ (4) **spike 分解**（2.85s step の中身・303〜604ms advFrame の中身＝delta save/state ring/rollback?・ユーザー「delta save」カテゴリ）→ (5) seat2 interrupt 隣接確認 → scratch ツリー commit。
 
 ## 完了時 Memory Bank 操作
 
