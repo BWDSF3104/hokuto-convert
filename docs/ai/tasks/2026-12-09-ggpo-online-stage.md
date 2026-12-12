@@ -2137,6 +2137,19 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
   - 「暗転待機」= battle entry（frame 6501）前後の遷移／ローディング区間（vblank 1600-6501 の 9-26/s 区間に含む可能性・または 6501 直前の演出）
   - 「対戦後カクカク」= vblank 6501+（8.9-20/s・burst+stall 交互＝rc=4 retry）
 - **定量要件**: **暗転待機**と**対戦カクつき**を分けて定量すること（#1 run の解析で phase 分離: vblank 1600-6501 vs 6501+）。
+
+**F.2b ユーザー目視観測＋定量要件（2026-12-13 01:03 JST）— seat 間 frame 進行差（表示タイミングのズレ）**:
+- **観測**: 「同期しているはずなのに両画面のタイミングはズレていて、カクカクなのに同期は出来ていません。」→ **sync 層が frame を揃えられていない可能性を前提**に定量。
+- **既存データでの確認**:
+  - **Run C timeseries**: seat 間 diff は oscillate（54s: +16 / 64s: -34 / 75s: +2 / 86s: 0 / 96s: +8 / 106s: 0 / 120-143s: +3）。battle entry 直後で収束→stall。表示ズレ確認。
+  - **stepsema2 timeseries**: max_diff=**56758**・avg_diff=**1049**（359 samples）。seat reset/再同期が複数回発生（例: 23:25:09 seat1=106/seat2=10729、23:38:35 seat1=21/seat2=21720、23:40:30 seat1=23028/seat2=2）→ **sync 層が frame を維持できていない決定的証拠**。tail（崩落近傍）は diff 0-42（small）。
+- **#1 run 解析への要件追加**:
+  - seat 間 frame 進行差（seatVb diff）を **時系列で定量**（timeseries から即算出可・追加計装不要）。
+  - **max diff・avg diff・diffoscillation パターン**（seat1 lead → seat2 lead → 収復）を記録。
+  - rc=4 episode と seat diff の相関（rc=4 発生時の diff 大小）。
+  - **frame-lock 到達有無**（diff=0 が持続した区間があるか）。
+  - 暗転区間（vblank 1600-6501 假定）と battle 区間（6501+）での diff 分離。
+- **仮説（ユーザー前提）**: sync 層が frame を揃えられていない → GGPO rollback/barrier が表示タイミングを同期していない → カクカク＋ズレ。rc=4 retry loop が diff を増幅させる可能性（一方が停止中にもう一方が進行 → diff 拡大）。
 - **未確定**: vblank 1600 の減速転換が「暗転」に対応するか、6501 直前の演出に対応するか。seat log の game event marker（IOP/GS/scene 遷移）と vblank 対応付けで判定。
 
 **F.3 ウィンドウ位置 seat 別 offset（ユーザー指示 2026-12-13 01:0x JST・実装済み・build 待ち）**:
