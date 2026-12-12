@@ -1470,6 +1470,17 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 
 **次手順（決定木・ダミーpause切り分け）**: `PS2X_DUMMY_PAUSE_MS=46089`（STATE_HASH 計算・放出なし・挿入位置は hash 放出位置と完全一致: 同一 VBlankStart ハンドラ・同一 `vsyncTick % 250` トリガ・位置の差なし）・判定 = 両 seat last_vblank >= **2000**（stuck 点 ~500 の 4 倍。**2000-4000 で別途 stuck する可能性は未確認**）・判定到達で即終了・cap 20分・停滞180秒。到達 → pause 半分で 1 run → 到達したらさらに半分で 1 run（狭窄最大 2 run・間隔 250 固定）→ 未到達で狭窄停止・効く長さの範囲を記録。未到達（再現 run 側の分岐）ではなくダミーpause側の手順に従う。
 
+### Step 2 ダミーpause切り分け: 到達終了検証（小さい目標値 500）確認 + dummy-pause ノブ挙動確認（2026-12-12 13:3x JST）
+
+**検証 run（`step2_dummyver_run`・job exit 0・1分2秒・`step2_ab_online_dummy.ps1 -PauseMs 46089 -ReachVblank 500 -PortBase 26820 -Prefix step2dummyver`・seat1 pid 18960 / seat2 pid 4504）**:
+- **到達終了機構を確認（ユーザー指示: env 設定だけでは効いたとみなさない・小さい目標値で実際に終了することを確認）**。wrapper が `REACH both seats >= 500 - ending run now (reach-triggered end)` を出力 → runner kill → **62秒で exit 0**（cap 20分・停滞180秒ではなく到達時点で終了）。verdict reach_500_both_seats=True（2/2）・両seat last_vblank=500・missing-target 0・out log 最終 vsync -1（初回 summary は vsync 1024・未到達のため正常）。
+- **dummy-pause ノブ挙動を確認**: 両seat の frame-timing に **vblank 250 で ~45.8秒の pause**（seat1: elapsed 8.575→54.381 = 45.805秒・seat2: 45.823秒）= 注入 pause（46089ms・EeScheduler.cpp の `PS2X_DUMMY_PAUSE_MS` ブロック・hash 放出と同一位置 `vsyncTick % 250 == 0`）。state-hash 放出なし（comparison N/A・設計どおり）。
+- **pause 間の crawl は高速（重要な予備観測・未確定）**: seat1 で 0→250 burst ~1.2秒（~209 vblank/s）・pause 後 250→500 ~0.6秒 → **dummy-pause run の pause 間 crawl ≈ single hash なし速度（178 vblank/s）**。hash run（再現）の放出間 crawl（~59 vblank/s 推算: 1055秒 − 21放出×46秒）より ~3x 高速。→ 予備示唆: hash run の全体 crawl（~5 vblank/s）は **46秒放出 pause が 250 vblank ごとに入るだけではほぼ説明可能**（(46+1.25)秒/250 ≈ 5.2 vblank/s）— ただし放出間 crawl が hash run の方が ~3x 遅い点は hash 計算自体の追加減速の可能性（**未確定・本 run + 狭窄で判明**）。
+- **wrapper 統計バグ発見・修正**: 奇数個 median が `[int](n/2)` の banker's rounding で隣接 index を参照（本 run の pause median n=3 が 45.805=max を報告・真の median は 7.105。実interval は [1.185, 7.105, 45.805] で 7.105秒=boot artifact（0→1）・1.185秒=2→250 burst・唯一の真 pause=vblank 250 の 45.805秒）。`[int][math]::Floor` に修正（repro + dummy 両 wrapper・parse 再確認済）。再現 run の記録値への影響: 偶数 n（seat1 pauses 76・seat2 all 220）は影響なし・奇数 n（seat1 all 219・seat2 pauses 71）は 1 rank ずれのみで密な分布のため数値的に無視可能 → 再実行しない。
+- **R013 target は online 未配線**（前節のコード証拠）→ wrapper 監視による到達終了が採用機構で正しいことを確認。
+
+**次（本 run 起動済み）**: `step2_dummy_run`（pid 15600・`-PauseMs 46089 -ReachVblank 2000 -PortBase 26840 -Prefix step2dummy`・start ~04:32Z）。判定 = 両seat last_vblank >= 2000・**到達で即終了**・cap 20分・停滞180秒。**2000-4000 での別途 stuck 可能性は未確認**（ユーザー指示どおり記録）。予想 ~7-8分（8放出 × 46秒 + 高速 crawl）。分岐: 到達 → pause 半分の狭窄 run（23044ms → 到達なら 11522ms・間隔250固定・狭窄最大2run・未reachで停止し効く長さの範囲記録）/ 未到達 → STATE_HASH=1000 で online 1 run のみ → 放出頻度影響を記録 → 切り分け run を増やさず候補（hash 計算自体の副作用 / 頻度 / 挿入位置の差）を未確定として記録 → ランナー硬化 (a)-(e)。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除
