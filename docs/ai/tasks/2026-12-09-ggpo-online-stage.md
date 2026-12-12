@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（Step2 再現run記録済み: online@250 両seat 5249で4000到達・crawl再現・seat間DETERMINISTIC 250-5000・online側放出pause実測median 46.089s・R013 target online未配線確認）
+**Status**: 進行中（Step2 切り分け結論: pauseパターン単独（hash計算・放出なし）では判定2000範囲でstuck非再現（46.1s/23.0s/11.5sすべて到達・狭窄最大2run規定遵守）・hash run全体crawlはtiming効果でほぼ説明可能・stuckトリガ候補未確定（hash計算副作用/頻度/挿入位置/pause無しpacing）・2000-4000別途stuck未確認・ランナー硬化(a)-(e)完了 6/6）
 **Date**: 2026-12-09
-**Next Action**: ダミーpause切り分け: 小さい目標値500で到達終了確認（step2dummyver_run）→本run（PS2X_DUMMY_PAUSE_MS=46089・判定両seat 2000・到達で即終了・cap20分・停滞180秒）。到達→pause半分で狭窄（最大2run）/未到達→STATE_HASH=1000のみ1run→候補未確定記録→ランナー硬化(a)-(e)
+**Next Action**: 判断待ち（ユーザー）: (1) KI-44 ~46秒放出stall内部機構のprofiling/bisect【推奨: wall採取実現性と追加切り分けの両方の支配的ボトルネック・stallを実計算コストに減せばhash@250が健康real-time pacing化】(2) 元計画復帰（wall採取経路の決定要: 現行onlineはhashなし~500 stuck/hash@250 crawl~5vblank秒で68.6kまで~3.8h規模）(3) ルール(d)計装ON/OFF対照必須化の恒久昇格。硬化(a)起動前チェック commit 4ebf205・(b)停滞検出(c)判定の一致(d)対照必須化(e)watchdog経路確認はtask file記録済み
 
 ## 意図 / 背景
 
@@ -1502,6 +1502,28 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **seat2**: n=34 median 0.295s max 23.043s・pauses n=9 median 22.813s・missing-target 0・out 最終 vsync 1024。
 - **pause 構造**: 注入 23044ms と整合（interval median 22.8s・8 pause + boot/early gap）・elapsed 177s ≈ 7×23s + boot/crawl・pause 間 crawl は高速なまま（median 0.025-0.295s）。
 - → **pause を半分の 23.0s にしても 2000 到達・stuck 非再現**。**h2（11522ms・狭窄 2 run 目・`-PortBase 26880 -Prefix step2dummy_h2`・pid 17928・start ~04:39Z・予想 ~2分）を起動**。狭窄は最大 2 run 規定: h1 未到達ならここで停止し境界 (23.0s, 46.1s] を記録した。h2 結果で「効く長さの範囲」確定（h2 到達 → ≤11.5s まで効く / 未到達 → 境界 (11.5s, 23.0s]）。
+
+### Step 2 狭窄 h2 結果 + 切り分け結論 + ランナー硬化 (a)-(e)（2026-12-12 13:4x JST）
+
+**h2（`step2_dummy_h2_run`・job exit 0・1分36秒・`-PauseMs 11522 -ReachVblank 2000 -PortBase 26880 -Prefix step2dummy_h2`・seat1 pid 11892 / seat2 pid 14692）**:
+- **判定: reach_2000_both_seats=True（2/2）** — REACH トリガで到達時点即終了・exit 0・両seat last_vblank=2000。
+- **seat1**: ft_intervals n=39 median 0.171s max 11.520s・pauses_gt1s n=8 median 11.202s・missing-target 0・out log 最終 vsync 1024。
+- **seat2**: n=51 median 0.025s max 11.539s・pauses n=8 median 11.086s・missing-target 0・out 最終 vsync 1024。
+- 11.5秒 pause（注入 11522ms・interval median 11.1-11.2s）整合・elapsed 96s ≈ 7×11.5s + boot/crawl。
+
+**狭窄結論（決定木「狭窄最大 2 run」遵守・h2 で狭窄終了）**:
+- **効く長さの範囲: ≤11.5s まで効く** — 46.089s / 23.044s / 11.522s ですべて 2000 到達・stuck 非再現・pause median が各 run の注入値と整合。11.5s 未満の境界は未探索（最大 2 run 規定で停止）。
+- **切り分け結論: pause パターン単独（hash 計算・放出なし）では判定 2000 範囲で stuck を再現しない** — 46秒 pause の 1/4 長まで効く。再現 run（hash@250: 4000+ 到達・crawl ~5 vblank/s）と合わせると **hash run の全体 crawl は pause パターン（timing 効果）でほぼ説明可能**。pause 間 crawl の差（dummy ~95/s vs hash run 推算 ~59/s）は hash 計算自体の追加減速を示唆（二次・**未確定**）。
+- **stuck トリガの方向（暫定結論）**: run3-9（hash なし・pause なし）は ~500 stuck / dummy pause（hash なし・pause 11.5-46s）は stuck 非再現 → **stuck の可否を分けるのは wall-pause/timing パターンの有無**（仮説 (b)「real-time 依存 stuck timing」の方向）。~46秒放出 stall の内部機構（KI-20261212-44）と pause 無 run の stuck 機構は **候補未確定**: (i) hash 計算自体の副作用 (ii) 放出頻度 (iii) 挿入位置の差 (iv) pause 無しの real-time pacing 機構。**2000-4000 での別途 stuck は未確認**（判定 2000 短縮はユーザー指示どおり・記録）。
+
+**ランナー硬化 (a)-(e)（実施・記録）**:
+- **(a) 起動前チェック — 実施＋テスト済**: `tools/run/online_seat_launch.ps1` に必須ファイル存在確認追加（Exe/Iso/GSDll/GsResources・欠けたら 1 行理由ログ + 即 exit 1・ダイアログなし・プロセス起動前・additive・全ファイル存在時は挙動不変・commit `4ebf205`）。負テスト: `-GSDll scratch/definitely_missing.dll` → `online-seat-launch: seat1 missing required file (GSDll): ...` + exit 1・プロセス非起動・ログ副作用なし。PARSE-OK。
+- **(b) 進捗ベース停滞検出の正典化**: wrapper 監視パターン = **vblank 進捗（frame-timing/state-hash）が 180 秒進まなければ runner を kill + 最終進捗値を記録**、cap 20 分（seat TimeoutMs・launch_runner が kill）、**判定到達で即終了**（両seat 到達検出で kill）。実装例: `docs/ai/tmp/step2_ab_online_repro.ps1` / `step2_ab_online_dummy.ps1`（5-10 秒 poll）。R013 target vblank は online 未配線（前節コード証拠）→ 到達終了は wrapper 監視が必須経路。
+- **(c) wrapper 判定の一致**: **合否は seat 実 exit code + 到達 vblank で決定**；wrapper 自身の待ち timeout（launch_runner exit=2 / MONITOR-DEADLINE）は**判定不能として区別**し即 fail 判定しない；**PASS した seat を FAIL にしない**。実績: 再現 run・本 run・h1・h2 で seat exit=-1（外部 kill）でも判定は到達（reach=True）で正しかった — kill は判定を汚さない。
+- **(d) stuck/crawl 主張前の計装 ON/OFF 対照 run 必須化**: KI-20261212-44（STATE_HASH 計装自体が ~800x crawl 誘発・単独 run では検出不能）+ 本切り分け（dummy pause 対照で hash 計算副作用と pause timing を分離）の教訓: **対照 run（計装 ON/OFF）なしに stuck/crawl を主張しない**。恒久ルール（docs/ai/rules/）への昇格は候補 — ユーザー判断待ち。
+- **(e) watchdog online/single 両経路確認**: コード確認 — **R013 watchdog は `run()` 内でのみ spawn**（ps2_runtime.cpp ~4235・heartbeat 5round×2s ≈10s stale で発火・hard exit 93）。**online step() 経路には watchdog 無し**（run() を呼ばない）→ online の停滞検出は wrapper 監視 (b) のみ。**single 経路での発火実績**: single_h4500 exit 93（host-loop-stale・STATE_HASH ~15-46s stall が ~10s 閾値を発火させた — 「小さい閾値での発火」は既存証拠で実証・再 run 不要）。**online への watchdog 配線は今回スコープ外（実施しない）**: 推奨＋理由 = online run は wrapper 停滞検出（180s）+ 到達終了で事実上カバー済み・runner 側配線はコード変更 + build 要（決定木外）・Phase 06+ 本実装ゲートの判断へ統合。
+
+**切り分けフェーズ完了状態**: 再現 run ✓・検証 run ✓・本 run ✓・狭窄 h1 ✓・h2 ✓・硬化 (a)-(e) ✓ = **6/6 完了**。判断待ち（ユーザー）: (1) 元計画復帰（wall 採取→修正→clean150k→パッケージ/NAT）— wall 採取は健康 online 6501+ が必要だが現行 online は hash なし ~500 stuck / hash@250 crawl ~5 vblank/s（68.6k まで ~3.8h 規模・非実用的）+ out log frozen ~3100 → 採取経路の決定が必要。(2) KI-44（~46秒放出 stall 内部機構）の profiling/bisect。**推奨: (2) を先** — 理由: ~46秒 stall は採取実現性と追加切り分けの両方の支配的ボトルネックで、stall を実計算コスト（~0.1 core-s）に減らせれば hash@250 run が健康な real-time pacing になり（採取可能化 + 計装なし pacing が stuck 因子かの検証も可能）。(3) ルール (d) の恒久昇格。
 
 ## 完了時 Memory Bank 操作
 
