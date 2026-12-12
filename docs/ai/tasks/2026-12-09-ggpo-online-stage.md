@@ -2209,6 +2209,40 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **#4 (b)/(d) 実施**: **不做**（指示遵守・#1/#2 定量で裏取れず）。
 - **#5 記録/commit/push/報告**: 本セクション＋以下 commit/push。
 
+### H. battle entry stall 調査（Run F/G・2026-12-13 01:1x JST・ユーザー指示「stall 調査優先」）
+
+**H.1 Run F（`speedprof_f`・R010_DIAG=1・delay=8・throttle 500・exit 3 BOOT-ANOMALY・1m23s）**:
+- **R010_DIAG=1 boot 毒性**: vblank 2 at 24s（Run E は 22s で 1236・600x 遅延）。r010 行 28（cap 内・boot heap-init イベント）→ write cost（5ms×28=140ms）では説明不能 → **hook 機構自体の overhead 疑い**（dispatch 割込 or lock contention）。
+- **R010_DIAG は boot 域使用不可**（stall 調査は R010 なしで実施）。
+
+**H.2 Run G（`speedprof_g`・delay=8・R010 なし・throttle 500・exit 3 START-ANOMALY・1m30s）— stall 機構決定**:
+- **速度プロファイル**: boot 0-19s → **pre-battle 276-369/s**（26-37s・高速）→ **battle entry 43s**（6501・両 seat diff=0）→ **gradual 減速**（54s: 2.1/s → 67s: 4.7/s → 78s: 2.8/s → 90s: 0.2/s）→ START-ANOMALY kill。
+- **phase:agg（seat1・5 windows）**:
+  - w1: frames=56 win_s=5.93 **step_avg=3860us** advFrame_avg=5653us addInput=287us syncInput=14.7us
+  - w2: frames=31 win_s=5.45 **step_avg=4335us** advFrame_avg=4207us
+  - **w3: frames=1 win_s=7.99 step_avg=4191us advFrame_avg=5512us → 残り ~8秒は step/advFrame 外（peer wait retry loop・45ms×~177試行）**
+  - w4: frames=31 win_s=10.25 step_avg=4273us **advFrame_avg=45438us advFrame_max=1293315us（1.3秒!）**
+  - w5: frames=1 win_s=7.11（kill 時未完了）
+- **rc=4: seat1=6・seat2=6**（delay=8 でも発生・Run D の 0 と矛盾 → **battle 減速域では delay=8 でも rc=4 発火**）。
+- **seat diff during 減速**: 14-15（54-90s・**threshold 8 超過** → rc=4 発火条件充足）。
+- **frame-timing（500ms 粒度）**: vblank 6619-6621 で win_frames=0 反復（stall 確認・burst 30 frames/3.4s → stall 4.2s → burst 1 frame）。
+- **stall 機構（決定）**:
+  1. guest loading（暗転・battle scene asset 読込）→ seat 漂移（diff 14-15）
+  2. diff > threshold 8 → **rc=4 PREDICTION_THRESHOLD** 発火
+  3. retry loop（pumpNetwork 10ms + sleep 45ms × N）→ **~8秒/frame window peer 待ち**
+  4. step は高速（3.9-4.3ms）→ **guest 処理は律速でない・peer 待ちが律速**
+  5. burst/stall 交互（30 frames 進行 → 4.2s stall → 1 frame）= ユーザー観測「カクカク」
+- **Run D との矛盾（rc=4=0 vs 6・step_avg=7-11ms vs 3.9-4.3ms）**: Run D は長 run（488s・battle 後期 5-16/s 含む）→ phase window が異なる戦域を計測。Run G は短 run（90s・battle 初期減速域のみ）。**律速は戦域により変化する可能性**: 初期 = peer wait（rc=4）支配・後期 = step 支配（guest 処理律速）。未確定・追加データ必要。
+- **ユーザー観測との対応**:
+  - 「暗転待機が長い」= battle entry 後の gradual 減速（2.1→0.2/s・~40秒）＋ peer wait stall
+  - 「両画面のタイミングがズレ」= seat diff 14-15（rc=4 発火条件・同期層が frame を揃えられていない）
+  - 「カクカク」= burst/stall 交互（30 frames → 4.2s stall → 1 frame）
+- **修正候補（更新・判断はユーザー）**:
+  - **(d) threshold 引上げ（8→16+）**: seat diff 14-15 が threshold 8 を超過して rc=4 発火 → threshold 16 なら diff 14-15 で rc=4 非発火。**Run G データで直接裏付け**（diff 14-15 < 16）。GGPO ライブラリ設定変更要。
+  - **(b) retry sleep 短縮（45→5-10ms）**: stall サイクル短縮 → 減速緩和。busy-spin リスク。
+  - **(a) frame_delay 増大**: Run G で delay=8 でも rc=4=6 → **delay 増大は rc=4 排除に不十分**（diff 14-15 が threshold を超過する限り発火）。Run D（rc=4=0）との矛盾は戦域差か未確定。
+  - **guest loading 短縮**: 暗転 time 短縮 = seat 漂移時間短縮 = rc=4 回避。ただし guest 側実装変更必要（難易度高）。
+
 **Next Action**: Run C（speedprof_c）完了通知待ち → `[ggpo:phase:agg]` で **battle 律速 phase 特定** → 律速機構の静的解析＋最小修正案提示（判断はユーザー）→ 記録/commit/push/報告。**自律継続・判断待ちにしない**。
 
 ## 完了時 Memory Bank 操作
