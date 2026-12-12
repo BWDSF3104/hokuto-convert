@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: sema dedicated 調査: run1 FAILED（SEMA_DEADLOCK_DIAG 毒性 — per-frame sched-counters dump ≈0.9s/書込 → 0.3/s crawl・90分 wall 未到達 vb1806・有効データゼロ）→ wrapper 修正済（deadlock diag 除去＋caps 128/32 引下）→ 再採取 stepsema2_capture 実行中（free-run TickUs=0・MAIN_SEMA_DIAG FROM_VBLANK=62000・port 28100・target 70000・ETA ~24:05-24:25 JST・ポーリングしない）→ 完了後 step2_sema_diag_analyze.py で sema event timeline 解析 → signaler 停止特定 → 機構解析（静的＋必要なら PS2X_R010_DIAG 第 2 採取）→ 根本機構特定後 最小修正実施（承認済み・0x1e0f90/0x1e0fa0 登録禁止）・build・wall ~68400 越え検証（free-run・判定到達で即終了）→ 記録/commit/push/報告
+**Next Action**: Run A (speedprof_a, single free-run 150s profile) 完了通知待ち。speedprof_a.log と scratch/single_speed_profile.log でウィンドウ別速度を確認し、60fps 未満区間の特定へ進む。wall 調査 (~68400) は保留中。
 
 ## 意図 / 背景
 
