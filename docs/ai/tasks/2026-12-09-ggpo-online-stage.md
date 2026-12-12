@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: Run D（speedprof_d・frame_delay=8・#2 B側データ）完了通知待ち → 次: #1 既定 frame_delay で Run C 同条件短 run ×3（handshake 再現＋rc=4 定量・port 28500+）→ #2 A/B 比較 → 再現時 #3 静的解析。指示: 9492395。
+**Next Action**: G.4 完了状況報告済み。残: #1 追加 run（handshake intermittent 定量・ユーザー判断）／#3 再現時 static 解析／ウィンドウ位置 visual 確認。速度律速: step_avg 7-11ms（Run D phase:agg）・battle entry stall は delay 関係なしに共通。
 
 ## 意図 / 背景
 
