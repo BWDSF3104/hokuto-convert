@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: I.19: entrytrace1 run = 両 seat 644 freeze → exit 2 自終端（pre-entry self-stop・wall 未捕捉）。entry-trace 非毒性確定（currentVSyncTick const/noexcept・read-only・freeze 時点 idle・seat2 同一・baseline5 644 pass 5/5 = intermittent）。事前戦 scene flow 捕捉（a46b0 phase 0→5・req8774 0→255@142・a3930 entry@143・29fea0 entry@201 a0=NULL・a49f0 未 entry・a0=0x30893c scene 構造体候補）。次: entrytrace2_run（pid 15328・port 32400・同形態 + -EntryTrace）実行中 → 完了通知後 [entry-trace] 分析 → 644 越えれば wall stall 位置（session 誘発か guest 側か）特定、644 再 freeze なら blocker 調査へ転換。
+**Next Action**: I.20: entrytrace2 = entrytrace1 完全一致（決定論的）・644 freeze 2/2・baseline5 との paradox（entry-trace 非毒性確定なのに決定論的 freeze）。noflag1_run（pid 14800・port 32500・現行 exe を -EntryTrace なし = entry-trace gated OFF・同 exe clean isolation）実行中 → 完了通知後: 644 越えれば entry-trace 起動が原因（inert 結論矛盾・再調査 or entry-trace 外して wall 捕捉）、再 freeze なら 644 は現行 exe 固有（既存 blocker 調査）。wall（6504）越えたら [entry-trace] で stall 位置（session 誘発か guest 側か）特定。
 
 ## 意図 / 背景
 
@@ -2472,6 +2472,17 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
   - baseline5（同 nav・entry-trace なし exe 548b29e）は **644 pass 5/5** → 644 freeze は **intermittent な pre-entry self-stop**（本 run が偶然 hit・exe 差は entry-trace code のみで inert）。
 - **データの価値と限界**: 事前戦 scene flow（a46b0 phase cycle・req8774→255・a3930/29fea0 entry・a49f0 未 entry・a0=0x30893c = scene/session 構造体候補）は捕捉。だが **wall stall は battle entry（6504）であり本 run は entry 前（644）freeze → wall 捕捉未達**。
 - **next（投入済）**: `entrytrace2_run`（pid 15328・port 32400・同形態 + -EntryTrace・03:05 JST 起動・log=scratch/entrytrace2_run.log）で 644 越え → wall 捕捉を狙う。644 再 freeze → 644 stop 決定論的（2/2）として blocker 調査へ転換。越え → wall + entry-trace data（stall 位置特定）。
+- **commit**: main = 本 commit（記録のみ・コード変更なし）。
+
+### I.20 entrytrace2 = entrytrace1 完全一致（決定論的）・644 freeze 2/2・gated-off 判別 test 投入（2026-12-13 03:10）
+
+- **entrytrace2_run（port 32400・同形態 + -EntryTrace・03:05 起動）**: exit 1・**両 seat vblank 644 freeze → exit 2 自終端**（battle entry 6501 未到達・`battle_entry=` 空・elapsed 66s）。
+- **entry-trace data = entrytrace1 と完全一致**（同 9 line・同 vblank 値）: a46b0 phase 0x0→0x1→0x3→0x4→0x2→0x5 @vblank 133-142・req8774 0→255@142・a3930 entry@143（source=0x2a467c）・29fea0 entry@201（a0=NULL・source=0x29eb38）・a49f0 未 entry。seat2 も seat1 と同一。
+- **決定論的確定**: entrytrace1/2 が完全一致（同 entry-trace 遷移列 + 同 644 freeze + 同 exit 2）→ ゲーム実行は決定論的・**644 freeze は 2/2 決定論的**（現行 exe 1b82037 + entry-trace）。variance でない。
+- **paradox**: entry-trace は非毒性確定（I.19: read-only・currentVSyncTick const/noexcept・freeze 時点 idle・seat 同一）なのに、entry-trace 付きで 2/2 決定論的 644 freeze、baseline5（I.12・entry-trace code 未満の可能性のある exe・全 diag OFF）は 644 pass 5/5。※ baseline5 の exe は watchdog/slot-trace/entry-trace commits 未満の可能性（I.12 は I.14-I.17 の前）→ baseline5 との exe 差は entry-trace 単一とは限らない。
+- **判別 test（clean isolation・同 exe・投入済）**: `noflag1_run`（pid 14800・port 32500・**現行 exe 1b82037 を -EntryTrace なし** = entry-trace gated OFF・baseline5 同形態・03:08 JST 起動・log=scratch/noflag1_run.log）。**同 exe で entry-trace ON/OFF のみ差分** → 判別が clean:
+  - noflag1 が 644 越え（6501/6504 到達）→ **entry-trace 起動**が 644 freeze の原因（inert 結論と矛盾 → 起動経路を再調査・または entry-trace を外して wall 捕捉）。
+  - noflag1 も 644 freeze → 644 freeze は**現行 exe 固有**（entry-trace 起動に依らず）→ baseline5「pass」は別 exe か記憶相違 → 644 freeze/exit 2 を既存 blocker として調査。
 - **commit**: main = 本 commit（記録のみ・コード変更なし）。
 
 ## 完了時 Memory Bank 操作
