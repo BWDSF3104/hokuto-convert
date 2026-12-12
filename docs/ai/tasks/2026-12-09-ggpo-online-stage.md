@@ -2067,6 +2067,25 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **律速候補（確定・書込ではない）**: online 同期層の **ストール**（1-2 秒の進行停止）。候補: (a) GGPO barrier 待ち（peer 入力を待ってフレーム進行ブロック）(b) rollback 再同期（prediction 失敗 → 再計算）(c) peer sync 遅延（同一マシン内だがネットワークスタック経由）。Run A（single・barrier なし）は stall なし 80-970/s → **stall は online 同期固有**。
 - **Run C の予期結果（訂正）**: 書込律速仮説は撤回 → Run C（throttle）でも **vblank ~2000 で stall モードに転換するはず**（書込頻度は同一）。Run C の価値は (1) **timeout 到達有無**（10分で 51188 に届くか = 平均速度 >85/s なら到達）(2) **battle 域の `[ggpo:phase:agg]`**（advFrame/syncInput/step のどちらが stall を駆動しているか）で、barrier vs rollback vs peer sync の **機構特定**が目的。
 
+**E.7 律速機構特定（source 決定論的証拠・2026-12-13 01:0x JST）— rc=4 PREDICTION_THRESHOLD + 45ms retry loop**:
+- **機構（main.cpp:992-1050 コメント＋コード）**:
+  - `advanceOneFrame` が `ggpo_add_local_input` を呼ぶ（ggpo_session.cpp:516）。**rc=4 = `PREDICTION_THRESHOLD`**: 「`frames_behind >= 8` while the peer lags」→ **peer が 8 フレーム以上遅延しているとき本地 seat の入力を reject**（main.cpp:1000-1005 コメント）。
+  - reject 時、**retry loop 入室**（main.cpp:1010-1030）: `ggpo.pumpNetwork(10)` → **`sleep(45ms)`** → `advanceOneFrame` retry → 成功（peer caught up）まで反復。timeout 60秒。
+  - retry サイクル = pumpNetwork 10ms + sleep 45ms + advanceOneFrame 試行 ≈ **~55ms/試行**。peer が N フレーム取り返すのに M 試行 → stall = M × 55ms。
+  - コメント: 「The sleep keeps the retry cycle ~45-55ms: ggpo_idle returns immediately when idle, so a bare pump loop would busy-spin and flood stderr with rc=4 lines.」
+- **観測との整合（stepsema2 seat1 log）**:
+  - `[ggpo:event] code=1005 frames_ahead=3` → `[ggpo] add_local_input failed rc=4` → ... → `[online] peer caught up at frame N` が反復。
+  - burst（14-41 vblank / ~1s = 14-49/s）＋ stall（1-3 vblank / 0.5-2s）＝ **正常進行＋rc=4 retry loop の交互**。
+  - frames_ahead=3-9（1005 event）は **prediction window 超過の前兆**（frame_delay=2 設定 → 3 frames で threshold 接近・8 で rc=4）。
+- **律速の本質**: online 同期層の **stall = 45ms retry loop**。seat 間漂移（processing variance / rollback 再計算 / 入力ポーリング間隔差）が frames_behind>=8 を発生させるたび、**~55ms × N の進行停止** が走る。平均速度 = burst 速度 ÷ (1 + stall 比)。観測 10-20/s は burst 36-49/s の stall 由減速。
+- **single mode 対照（Run A・80-970/s・stall なし）**: single mode は GGPO barrier 不在 → rc=4 発生せず → stall なし → **律速は online 同期層の PREDICTION_THRESHOLD retry に完全帰属**。
+- **修正候補（未実施・判断待ち）**:
+  - (a) **frame_delay 増大**（ prediction window 拡大）: 現行 2 → 8+ にすると rc=4 頻度低下（frames_behind>=8 が trigger なので delay>=8 なら trigger 自体を回避しうるが、rollback 遅延も増大）。
+  - (b) **retry sleep 短縮**（45ms → 5-10ms）: stall 1 サイクル短縮 → 平均速度向上。ただし busy-spin 化リスク（コメントが 45ms を選択した理由 = stderr flood 回避）。
+  - (c) **frames_behind threshold 引き上げ**（GGPO 設定・8 → 16+）: rc=4 発火自体を減らす。rollback 深度増大のトレードオフ。
+  - (d) **seat 間漂移の根治**（入力ポーリング同期 / rollback 最適化）: 最も根本的だが実装複雑。
+  - **Run C の `[ggpo:phase:agg]`** が advFrame（retry loop 含む）の支配を確認 → 上記 (a)-(d) のどれを採るかの判断材料になる。
+
 **Next Action**: Run C（speedprof_c）完了通知待ち → `[ggpo:phase:agg]` で **battle 律速 phase 特定** → 律速機構の静的解析＋最小修正案提示（判断はユーザー）→ 記録/commit/push/報告。**自律継続・判断待ちにしない**。
 
 ## 完了時 Memory Bank 操作
