@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（Step2 extended: online@250==single@250・vblank 250-4000 全field完全一致（決定論的・parts_savesub@4000はkill truncation artifact）→ online@250は~500 stuck再現せず4000まで健康前進（timeout kill・crawl ~5.5 vblank/s）。『online stuck ~500（run3-9・7/7）』前提が揺らぐ——stuckは(a)非決定論的 or (b)STATE_HASH=250の~15秒pauseがreal-time依存timingを回避 or (c)run3-9 diag env固有。single_h4500 watchdog exit93@4500は別anomaly（STATE_HASH放出のstale誤検知疑い））
+**Status**: 進行中（Step2 再現run記録済み: online@250 両seat 5249で4000到達・crawl再現・seat間DETERMINISTIC 250-5000・online側放出pause実測median 46.089s・R013 target online未配線確認）
 **Date**: 2026-12-09
-**Next Action**: 【判断待ち】Step2は250-4000で分岐ゼロ（online==single完全一致）。online@250（STATE_HASH=250）は健康でstuck非再現→paradox再構成要。推奨次手順: (1) online@250（STATE_HASH=250）を長timeout（6501+まで）再実行し battle到達/完全健康を検証（STATE_HASH=250 configでonline完走可能か・~20分run）【推奨: 健康online runの再現確認が最速で示唆的】, or (2) onlineをSTATE_HASHなし（run9 clean）長timeout再実行し~500 stuck再現確認（timing依存性確認・ただしrun3-9で7/7既知のため新規情報は限定的）。判断をユーザーに上げる。切り分け完了後 元計画（wall採取→修正→clean150k→パッケージ/NAT）へ復帰。
+**Next Action**: ダミーpause切り分け: 小さい目標値500で到達終了確認（step2dummyver_run）→本run（PS2X_DUMMY_PAUSE_MS=46089・判定両seat 2000・到達で即終了・cap20分・停滞180秒）。到達→pause半分で狭窄（最大2run）/未到達→STATE_HASH=1000のみ1run→候補未確定記録→ランナー硬化(a)-(e)
 
 ## 意図 / 背景
 
