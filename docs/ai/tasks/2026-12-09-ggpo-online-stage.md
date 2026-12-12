@@ -2021,11 +2021,40 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **判定（ユーザー質問「同期開始直後から60fpsに届いているか」）**: **YES — 240–435/s（60fps の 4-7 倍）**。開始直後の速度不足は存在しない。律速は **battle 域（vblank ~51188+・8.8-29/s）に限定**。
 - **ggpo:timing step n=0**: 本 run で GGPO step/prediction オペレーション ゼロ（rollback 圧なし・early game では同期負荷軽微）。
 
-**E.4 Run C（`speedprof_c`・online battle 到達＋phase 集計）起動**（00:4x JST）:
+**E.4 Run C（`speedprof_c`・online battle 到達＋phase 集計）起動**（00:4x JST・pid 12756）:
 - **目的**: battle 到達（vblank 51188+）→ **battle 域の律速 phase を集計で特定**（addInput/syncInput/seatLog/step/advFrame のどれが支配か）。
 - **構成**: `step2_paced_run.ps1 -PortBase 28300 -TickUs 0 -PhaseTiming 1 -LoopTiming 0 -ThrottleMs 1000 -PhaseAggMs 5000 -TargetFrames 55000 -TimeoutMs 600000 -Prefix speedprof_c`・free-run・target 55000（battle entry 51188 を越えて ~3800 frames の battle 計測）・timeout 10分。
 - **想定**: 同期開始後 240-435/s なら battle 到達 ~2-3分＋battle 計測 ~2-3分（8.8-29/s で 3800 frames）= **合計 ~5-6分**。速度が mid-game で低下する場合は timeout で捕捉（= mid-game 減速の発見）。
 - **判定**: `[ggpo:phase:agg]` 行の advFrame_avg / syncInput_avg / step_avg で律速 phase を特定 → 最小修正案提示。
+- **Run C の timeout 自体が診断**: 10分内に battle 到達（51188）なら **throttle 書込では高速維持＝stepsema2 の 10-20/s は per-vblank 書込律速**。未到達なら **同期層律速**（GGPO barrier/rollback）。
+
+**E.5 stepsema2 速度プロファイル解析（2026-12-13 00:5x JST・Run C 待ち中に実施）**:
+- **データ**: `scratch/stepsema2_timeseries.log`（全 250 サンプル・10-12秒間隔・4243秒）。
+- **速度セグメント**:
+  - boot（0-28s）: vblank 0→611・~34/s
+  - **初期高速（28-38s）: vblank 611→1997・132/s** — title/loading 相？
+  - **減速転換（38-49s）: vblank 1997→2236・132→22.7/s** — vblank ~2000 で **10x 減速**
+  - 本題 slow（200-1700s）: vblank 6458→27000・8.7-20/s（avgRate 31→15.6/s 漸減）
+  - 高速スパイク（1700-1950s）: vblank 27000→31500・**32-52/s**（場面遷移・loading?）
+  - 本題 slow（1950-3337s）: vblank 31500→51188・8.8-20/s
+  - battle entry（3337s）: vblank 51188・65.9/s spike（遷移）
+  - **battle（3348-4209s）: vblank 51188→62003・8.8-19.6/s**
+  - 崩落（4209-4243s）: vblank 62003→62011・0.2-1.6/s（sema diag 書込・B4 記録済み）
+- **対照Run**:
+  - Run A（single・throttle 1s）: 80-970/s **全体持続**（vblank 0-43692・減速転換なし）
+  - Run B（online・throttle 1s・1426 vblank）: 240-435/s（高速維持・boot 9秒）
+- **決定比較**:
+  - stepsema2（online・**per-vblank 書込**・no throttle）: vblank ~2000 で 132→22.7/s に 10x 減速後 10-20/s 持続
+  - Run B（online・**throttle 1s 書込**）: 240-435/s 維持（ただし 1426 vblank のみ＝減速転換前）
+  - Run A（single・throttle 1s）: 80-970/s 維持（vblank 43692 まで減速なし）
+  - phase C（online・本番形式・per-frame 書込なし）: battle 8.8-29/s（**書込なしでも battle は低速**）
+- **結論（仮説・Run C で検証）**:
+  - **(1) pre-battle 減速（vblank ~2000・132→10-20/s）**: per-vblank frame-timing 書込（5ms/flush × 1/vblank）＋ online 同期の積合可能性。Run A（single・同書込 throttle）は減速なし → 書込自体ではなく **online × per-vblank 書込の相乗**候補。Run C（online・throttle）が高速維持なら書込律速確定。
+  - **(2) battle 減速（8.8-29/s）**: phase C（本番形式・書込なし）でも同速度 → **書込ではなく同期層固有**（GGPO barrier/rollback/peer 待ち）。Run C の `[ggpo:phase:agg]` で律速 phase 特定へ。
+  - **(3) 高速スパイク（vblank 27000-31500・32-52/s）**: 場面相転い（loading 中？scene 遷移？）。game content に依存し online 同期負荷が低い領域。
+- **Run C の予期結果**:
+  - battle 到達（<10分）→ (1) 書込律速確定・pre-battle は throttle で回避可能・battle は (2) 同期層で別問題
+  - timeout（>10分）→ (1) 同期層律速（throttle でも減速）→ pre-battle から同期層が律速
 
 **Next Action**: Run C（speedprof_c）完了通知待ち → `[ggpo:phase:agg]` で **battle 律速 phase 特定** → 律速機構の静的解析＋最小修正案提示（判断はユーザー）→ 記録/commit/push/報告。**自律継続・判断待ちにしない**。
 
