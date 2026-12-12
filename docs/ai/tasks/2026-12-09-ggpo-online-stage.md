@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: I.10: MC idle 仮説否定（force-idle = freeze せず高速 skip・exit 0）。variance 発見（same-source で I=通過 vs preclt=自終端）→ 過去 A/B 交絡。現 exe は battle entry 前に自終端（exit 2 rsd_main）で計測不可。次（推奨）: (1) variance baseline run 3-5 本（現 exe・無 diag・60s・逐次）で freeze/自終端/通過分布 measue → A/B 交絡判定基準。 (2) rsd_main 自終端調査（IOP kprintf 出所）。 (3) wall 調査復帰。推測修正なし（指示 #4）
+**Next Action**: I.12: baseline5 分布 measue（644 通過 5/5・entry 4/5・6504 wall 4/5・entry 前停止 1/5・604-644 freeze 0/5）→ A/B 判定基準 = 同条件 N=5 分布・差 2/5 以上ののみ効果あり。主 blocker = 6504 wall（Run D 帯再現）。.114 再現 test 再 launch 中（pid 6800・絶対 ExePath 修正済）→ 結果は I.13。次: .114 結果記録 → 6504 wall の guest 側待対象静的解析延伸（I.9 machine の battle scene 側 instance・0xd/0x13 書込元）or watchdog 別形態計装（指示 #2 準拠）
 
 ## 意図 / 背景
 
@@ -2346,6 +2346,28 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **確定事項（コード証拠）**: 待対象 = sceMcSync poll の mapping（1→continue/0→wait/-1→abort）；driver = FUN_002a0700（retry counter・30 回毎 e7e0・error→a2c80 reset）；state machine = FUN_0029f280/edf0（table dispatch・state 0xd/0x13 末尾チェック）；state 書込元 = FUN_0029ebd0（=1）/FUN_002a2c80（error/次）。
 - **未確定事項**: (1) freeze（HEAD exe 604-644）の機構（MC idle 否定後残る候補: DMA/VIF 割込待ち・fiber blocked・scheduler idle・variance  coincidence）、(2) c243f5a 相関の機構、(3) exit=2 rsd_main 自終端の原因、(4) 0xd/0x13（done state）の書込元、(5) run 間 variance の分布。
 - **次候補（推奨順）**: **(1) variance baseline run 3-5 本**（現 exe・無 diag・60s window・逐次）: freeze/自終端/通過の分布 measue → 以降の A/B の交絡判定基準。理由: 全比較が variance に交絡しており、基準なしの A/B は解釈不能。 **(2) rsd_main 自終端調査**（IOP 側 kprintf 出所・GGPO/peer 関係か boot 完了か）: battle entry 計測の前提。 **(3) wall 調査復帰**（user 指示保留中・online 線が計測不能な間の代替）。推測修正は行わない（指示 #4）。
+
+### I.11 rsd_main 訂正と exit=2 出所の絞込・variance baseline 投入（2026-12-13 02:06）
+
+- **訂正（I.10 の誤帰属）**: `[IOP Kprintf] Exit rsd_main` は **G/I/preclt/mcsync/mcforce 全 run の err log line 22-23（boot 期）に存在 = 正常な IOP task 完了**。自終端原因ではない。I.10 の「exit=2 signature = rsd_main」は誤り。
+- **exit=2 の出所絞込**: codebase 内の唯一の exit-2 = `ps2_runtime.cpp:4021 std::quick_exit(2)`（GS backend fatal 経路・`[gs-backend] fatal` log 付）。**だが自終端 run の err log に gs-backend 行なし = 経路矛盾**。残候補: (a) 外部 DLL（pcsx2gs / ggpo）内部の exit(2)、(b) CRT/OS レベル（未処理例外等の exit code  variance）、(c) log 取りこぼし。未確定。err log は行途中で終了（mid-line cut）=  abrupt death 整合。
+- **variance baseline 投入**: `docs/ai/tmp/baseline5.ps1`（5 run 逐次・現 exe・無 diag・FrameDelay 8・timeout 65s・port 29900-30300・baseline5 job pid 13040）。分布 measue 結果は I.12 へ記録。
+
+### I.12 variance baseline 分布と A/B 判定基準（2026-12-13 02:11）
+
+- **baseline5 分布（5/5・現 exe=revert+mcdiag+forceOFF・無 diag・FrameDelay 8・timeout 65s）**:
+  | run | 644 通過 | battle entry 6501 | 6504 wall | 終端 |
+  |---|---|---|---|---|
+  | 1 | ✓ | ✗（5622 で停止） | ✗ | START-ANOMALY（exit 3・seat exit 2） |
+  | 2 | ✓ | ✓ | ✓（6504 停止） | START-ANOMALY（exit 3） |
+  | 3 | ✓ | ✓ | ✓（RATE-COLLAPSE） | wall kill（wrapper exit 0） |
+  | 4 | ✓ | ✓ | ✓（seat1=65 に逆行・seat2=6504） | START-ANOMALY（exit 3） |
+  | 5 | ✓ | ✓ | ✓（RATE-COLLAPSE） | wall kill（wrapper exit 0） |
+  - **集計**: 644 通過 5/5・battle entry 到達 4/5・**6504 wall 4/5**・entry 前 self-stop 1/5・604-644 freeze **0/5**。
+- **解釈**: 現 exe の主 blocker は **6504 wall（battle entry 直後の collapse = Run D の 20.7s block 帯・wall signature）**。604-644 freeze は現 exe で再現せず（HEAD 系 exe 限定 or variance・5 run では確定不能）。run 4 の seat1=65 逆行 = seat reset/crash の疑い（未確定）。
+- **A/B 判定基準（今後はこれに従う）**: 単 run の通過/停止は判定に用いない。**同条件 N=5 の分布**（644 通過数 / entry 到達数 / 6504 wall 数 / entry 前停止数）を基準とし、差が 2/5 以上でのみ効果ありとみなす。1/5 の乖離（I vs preclt）は variance として棄却する。
+- **.114 再現 test（別 hardware）**: 事前確認 PASS（cpu 0・録画なし・free 27GB・次回録画 1267 分後）→ 能力ギャップ（gs resources 欠落・session=0）を SMB 同期で補填（exe 現行 60188160・pcsx2gs.dll・resources 19+4 files・wrapper 両方・ISO 既存）→ repro114 detached 起動（pid 9072・port 31000・75s）。初回 launch は EXE-MISSING（wrapper が cwd 相対解決・detached の WorkingDirectory 未効）→ 絶対 -ExePath + Set-Location で再 launch 中。結果は I.13 へ記録。
+- **rsd_main 訂正（I.11  continued）**: exit=2 は全 run で seat 自終端 code として現れるが rsd_main とは別問題（rsd_main = boot 期正常）。exit=2 の出所は未確定（quick_exit(2) 経路矛盾・外部 DLL/CRT 候補）。baseline5 の全 seat exit=2 は wrapper kill 後の code 読みか self-exit か wrapper ログの "self-exited, not wrapper-killed" 表示と矛盾あり（run 2-5 は wrapper kill 表記なし）→ 未確定維持。
 
 ## 完了時 Memory Bank 操作
 
