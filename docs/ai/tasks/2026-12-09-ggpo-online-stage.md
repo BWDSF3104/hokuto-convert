@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中
+**Status**: 進行中（I.32 wall pivot・run4 3目 clean 601＋capture不通確定→wall(重さ)調査 pivot・bff50b5 rebuild 実行中）
 **Date**: 2026-12-09
-**Next Action**: I.31: run3 = 601 freeze 2回目 clean 再現（両 seat 601 exit=2・run2 一致・peer 不在なし・seat1 起動成功）＋ゲート分離維持再確認（両 seat sched-counters 0・run1/2/3 整合）＋捕捉ゼロ（orphan/deadlock/gs-backend 0・sema4 ハンドシェイク進行中=runnable thread 保持）→ **現 exe（gate 分離・1b82037 base）の freeze 点は ~601 で安定（644 等へ drift せず）**、かつ 601 は Ready orphan でも捕捉可能 sema deadlock でもない・待ち対象は scan で特定不能・exit=2 直接機構未確定。next: run4 再投入済（pid17844・04:57:20・run3 _r3 保全）— 3本目確認 run。再び 601＋捕捉ゼロなら（freeze 安定より高確率）**clean inconclusive 3本** となり判断待たず現 exe/source 保全（scratch a47f9ac＋exe hash 0F83BBE8）→dff50b5 clean rebuild→6504 wall（重さ=最優先）調査 pivot（復元手順: 現 scratch 状態 backup branch/patch 保全→dff50b5 checkout→build→wall 調査→復元・記録）。run4 が 644 等へ drift し捕捉→待ち対象特定・最小修正確定時のみ修正＋短検証 run、未確定なら推測修正しない。freeze と wall 同一根本は断定しない。.114 seat 再試行しない。各区切り 記録/commit/push。
+**Next Action**: I.32 wall pivot: run4 3目 clean 601＋capture不通確定→wall(重さ)調査 pivot。gate-sep exe backup(ps2EntryRunner_i29_gate_sep.exe)＋scratch dff50b5 checkout＋rebuild(i30_wall_pivot_build pid=9840 実行中)。build 完了後 exe=dff50b5 状態確認→6504 wall(重さ)調査開始(root cause 依然未知・dff50b5 exe は wall 到達4/5)。freeze(~601 gate-sep)とwall(6504 dff50b5)の同一根本は断定しない(指示5)。.114 seat 再試行しない(指示6)。
 
 ## 意図 / 背景
 
@@ -2619,6 +2619,7 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
   - **復元手順（gate-sep / a47f9ac へ戻す）**: scratch tree `git checkout main`（a47f9ac）+ rebuild、または バックアップ exe（`ps2EntryRunner_i29_gate_sep.exe`）を復元。source は scratch main（a47f9ac）に保全済み（push 禁止・local のみ）。
   - **wall 調査が新優先**: 6504 wall（重さ）の root cause は依然未知（a3090/a3870 が online で呼ばれない・scene singleton 未同定・静的 xref は table 0x2E4C4C/0x2E4C58 で到達限界）。**dff50b5 exe は wall に到達 4/5**（baseline5、644/601 を通過し 6504 到達）→ wall 調査は dff50b5 exe で可能。**freeze（~601、gate-sep exe）と wall（6504、dff50b5 exe）は同一 root と結論しない**（ユーザー指示 5）。
   - **.114 seat retry しない**（ユーザー指示 6）。
+- **I.33 dff50b5 clean rebuild 完了・exe 検証**（2026-12-13 05:15）: `i30_wall_pivot_build` exit 0（12分47秒・62 step・exe link）。exe = **dff50b5 状態検証済**（`scratch/build/PS2Recomp_unified_dev_noltcg_ninja/ps2xRuntime/ps2EntryRunner.exe`・05:14:55・60188160 B・hash `893CB4C5…`・gate-sep `0F83BBE8` / backup `74D55DA2` と別物）。scratch tree は dff50b5 detached HEAD・clean（third_party のみ untracked）。**wall pivot 完了** → 6504 wall（重さ）調査が新優先（次 section）。
 
 ## 完了時 Memory Bank 操作
 
