@@ -1525,6 +1525,25 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 
 **切り分けフェーズ完了状態**: 再現 run ✓・検証 run ✓・本 run ✓・狭窄 h1 ✓・h2 ✓・硬化 (a)-(e) ✓ = **6/6 完了**。判断待ち（ユーザー）: (1) 元計画復帰（wall 採取→修正→clean150k→パッケージ/NAT）— wall 採取は健康 online 6501+ が必要だが現行 online は hash なし ~500 stuck / hash@250 crawl ~5 vblank/s（68.6k まで ~3.8h 規模・非実用的）+ out log frozen ~3100 → 採取経路の決定が必要。(2) KI-44（~46秒放出 stall 内部機構）の profiling/bisect。**推奨: (2) を先** — 理由: ~46秒 stall は採取実現性と追加切り分けの両方の支配的ボトルネックで、stall を実計算コスト（~0.1 core-s）に減らせれば hash@250 run が健康な real-time pacing になり（採取可能化 + 計装なし pacing が stuck 因子かの検証も可能）。(3) ルール (d) の恒久昇格。
 
+### Step 2 追加狭窄結果: 360ms まで到達 →「360ms 以下でも効く」（2026-12-12 13:5x JST）
+
+**シークエンス（`step2_narrow_run`・job exit 0・3分9秒・driver `docs/ai/tmp/step2_narrow_driver.ps1`・5761ms から halving・判定両seat last_vblank>=2000・到達で即終了・cap 20分・停滞180秒・port 26900 起点・prefix `step2n3_p<value>`）**: **5 run すべて到達（2/2）→ 狭窄完了（5 run ≤ 最大6 run・中間値 run 不要）**。
+
+| pause | 判定 | 所要 | seat1 last_vblank | seat2 last_vblank | missing-target |
+|---|---|---|---|---|---|
+| 5761ms | reach 2/2 ✓ | 57.8s | 2000 | 2000 | 0 |
+| 2880ms | reach 2/2 ✓ | 37.9s | 2000 | 2001 | 0 |
+| 1440ms | reach 2/2 ✓ | 27.9s | ≥2483 * | 2481 | 0 |
+| 720ms | reach 2/2 ✓ | 23.2s | ≥2503 * | 2505 | 0 |
+| 360ms | reach 2/2 ✓ | 17.7s | 2343 | 2250 | 0 |
+
+\* 1440/720 run の seat1 最終行は **REACH kill 時の書き込み途中切り詰め**（`[frame-timing] vblank=25` / `vblank=2`・elapsed_s 欄なし）— 実値は 2483/2503 の続き（~2505 等）。完全行の max が ≥2000 で有効（判定は tracked 完全行ベース・再現 run の state-parts 切り詰めと同現象）。抽出時は完全行基準のこと。
+- **結論（決定木項目3）: 「360ms 以下でも効く」** — pause パターン（hash 計算・放出なし）は 360ms（46秒の 1/128）でも stuck を再現せず 2000 到達。効く最小 pause の範囲は ≤360ms まで拡大（境界は未探索・最大6 run 規定で停止）。
+- **記録ギャップ（誠実な記録）**: (a) seat exit code 未記録 — driver 不備: 関数内 `Write-Output` が return ストリームに入り run ごとの wrapper 出力が job log に残らず summary のみ（seat log には影響なし）。全 run は REACH トリガ kill 終了（前回 run の exit=-1 と整合）— 判定は到達ベースで無効化なし。将来 script は関数内進捗を Write-Host 化 or インライン化。(b) 上表 last_vblank は seat err log から再抽出（完全行基準）。
+- **切り分け結論強化**: stuck トリガは pause 長に insensitive（11.5s/5.76s/2.88s/1.44s/0.72s/0.36s すべて到達）→ run3-9（pause 無し）stuck vs pause あり全 run 非再現 → **wall-pause/timing 摂動の有無そのもの**が分岐点候補（機構は未同定・KI-44 profiling へ）。
+
+**次（KI-44 profiling・決定木項目4-5）**: STATE_HASH 放出 stall（online ~46秒/single ~23秒）の内部機構。放出ブロックのフェーズ別 wall time を env ゲート計装（`PS2X_STATE_HASH_PROF=1`・既定 OFF・hash 値・放出内容不変）で測定（ram32mb/ram_chunks/ctx_scalars/sched_scalars/sched_structs/ctx_parts/sched_parts/alarms・ready・pending・deadlines/tctx/save_parts/sched_extra/emit/total）→ 短い single run（STATE_HASH=250 + RAM_CHUNKS=1 + PROF=1 + FRAME_TIMING=1・target 750）で支配部分を特定。高速化は項目5どおり出力 hash 一致確認時のみ採用・else 候補記録。保全状態: scratch repo `f3d6f8f` クリーン（third_party のみ untracked・policy 外）。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除
