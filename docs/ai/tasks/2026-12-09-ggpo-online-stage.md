@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: step2_prod_nohash_run 完了（hashなし本番形式: stuck非再現・7991到達・missing_target=0・free-run LOCAL 70-130/BATTLE 5-20/avg 33.8-36.0 vblank/s＝上限参考として記録）。pacing調査: online は SCHED_DETERMINISTIC=1 で free-run（EeScheduler processDueDeadlines 決定論分岐）、実時間 60Hz sim tick pacing 欠落（実時間 pacing は非決定論分岐のみ・直接有効化は netcode 決定論リスク）→ ユーザー必須要件（60fps sim tick pacing・両seat固定rateで揃え）との gap 確定。approach 確認待ち: online ループレベル単調時計固定 tick（16.67ms）pacing 推奨（per-frame決定論維持＋catch-up burst・vsync別/optional・検証はsim pacingとvsync待ち分け記録）。
+**Next Action**: record 訂正済（68400 誤り: 本 run は 7991<68400・wall 越え未検証）。pacing approach 承認: online ループレベル単調時計固定 tick（16.67ms）pacing 実装中（per-frame 決定論維持＋catch-up burst・vsync 別/optional・検証は sim pacing と vsync 待ち分け記録）。BATTLE 速度内訳を優先進行中: job step2brk_battle（target 12000・PHASE_TIMING+HASH_PROF・step/delta save/checksum/peer-wait・同期バリア/pacing・sleep 実測分離・pacing だけで速度不足は解消しない前提）。wall-free 主張には hash なし 68400 超え長 run が必要（prerequisite）。
 
 ## 意図 / 背景
 
@@ -1761,11 +1761,11 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 **A. run 結果（step2_prod_nohash_run・hash なし本番形式）**：
 - env: `PS2X_FRAME_TIMING=1` のみ（STATE_HASH/RAM_CHUNKS/HASH_PROF/PHASE_TIMING/DUMMY_PAUSE 全 unset）＋ online_seat_launch.ps1 の online 構成（SCHED_DETERMINISTIC=1・GGPO_MODE=online・PCSX2GS_VSYNC=0・HOST_TARGET_FPS 未設定）。
 - **stuck 非再現**: **7991/7992 vblank まで進行**（target 8000・両 seat 自然終了・exit 0）。**~500 stuck は再現せず**（run3-9 は旧/exercise 前 exe の可能性・現行 exe は健康）。
-- **missing_target=0**（両 seat）— wall2 の 47/48 と対照。**wall 無し**（wall2 は 68400 で blocked wait）、crash/timeout 無し。本 run は 68400 を超えて 7991 到達。
+- **missing_target=0**（両 seat）— wall2 の 47/48 と対照。crash/timeout 無し。**ただし本 run は 7991（target 8000）到達で wall ~68400 より下 — wall 越えは未検証**（missing_target=0 は vblank 0-7991 区間の結果・wall 区間 68400 は未到達）。
 - **速度（free-run・上限参考）**：LOCAL（vblank<6501）**70〜130/s**（17:16:30 ピーク 129.9/s）；BATTLE（vblank>=6501）**5〜20/s**；overall avg **33.8（seat1）/36.0（seat2）** vblank/s。17:17:52（6458・41.3/s）→17:18:03（6519・5.5/s）の急低下は **battle entry 6501（両 seat）と一致**。
 - seat1 BATTLE phase で `[ggpo] add_local_input failed rc=4`（PREDICTION_THRESHOLD・peer 遅延）**41 件**。
 - 成果物: seat1_err 26404B@17:20:01 / seat2_err 26472B@17:20:00 / seat1_out 18173B・seat2_out 18178B@17:18:55 / timeseries 2003B@17:20:06（完了は exit 0＋ログ末尾＋成果物 mtime/size で確認）。
-- **wall2 との食い違い（仮説・未確認）**: wall2（STATE_HASH=100+RAM_CHUNKS）は 68400 で wall（missing-target 47/48・blocked wait）；本 run（hash なし）は 68400 超え（missing_target=0）。**wall2 の wall は hash 計測のタイミング artifact（KI-44 類型）か非決定論の可能性** — 本番は wall-free の可能性（**単一 run・非決定論ありで未確認**）。
+- **wall 越え未検証（訂正 2026-12-12 17:3x・ユーザー指示 #3）**: wall2（STATE_HASH=100+RAM_CHUNKS）は 68400 で wall（missing-target 47/48・blocked wait）。本 run（hash なし）は 7991 到達（**< 68400・wall 区間未検証**）。以前の記録の「68400 超え／wall 非再現／wall-free の可能性」は**誤り（7991<68400）として訂正**。**wall-free を主張する前に hash なしで 68400 を超える長 run が必須**（~8000 到達は wall 未満）。
 
 **B. pacing architecture 調査（コード証拠）**：
 - EE scheduler は実時間 60Hz vblank pacingを **持つ**: `kVBlankPeriod=std::chrono::microseconds(16667)`（EeScheduler.cpp:358）・`kVBlankPeriodCycles=microsecondsToEeCycles(16667u)`（:377）・vblank event は **steady_clock（単調時計）host deadline** で scheduling（:536-538）・遅延時 catch-up（:3308-3319「fell behind real time」→ now へ re-anchor）。
@@ -1783,7 +1783,7 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - 代替案（EE scheduler 非決定論実時間分岐を online で有効化）は **netcode 決定論リスク**あり → 非推奨。
 - **重要なコード変更（online ループ）＋設計判断を伴う → ユーザーの approach 確認待ち**（実装ゲート・「採取・検証の自律継続」は実装開始指示と別）。
 
-**Next Action**: 60Hz sim tick pacing（単調時計固定 tick・netcode 決定論維持のループレベル pacing）の実装 approach をユーザー確認待ち。free-run 結果（step2_prod_nohash_run）は上限性能の参考として記録済。~500 stuck は非再現（現行 exe 健康）、wall2 wall は hash 計測 artifact の疑い（未確認・単一 run）。
+**Next Action**: pacing approach 承認済（ユーザー 2026-12-12 17:3x）— online ループレベル単調時計固定 tick（16.67ms）pacing 実装中（per-frame 決定論維持・catch-up burst・vsync 別 optional・検証は sim pacing と vsync 待ち分け記録）。BATTLE 速度内訳を優先進行中（job `step2brk_battle`・target 12000・PHASE_TIMING+HASH_PROF・step/delta save/checksum/peer-wait・同期バリア/pacing・sleep を実測分離・**pacing だけで速度不足は解消しない前提**）。**wall 68400 超えの hash なし長 run が必要**（wall-free 主張の prerequisite・本 run は ~8000 のみ・wall 未検証）。
 
 ## 完了時 Memory Bank 操作
 
