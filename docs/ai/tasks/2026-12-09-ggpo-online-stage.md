@@ -2159,6 +2159,56 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **build 状態**: Run D 実行中（exe ロック）→ **Run D 完了後に background_build.ps1 経由で build** → 短 run で位置ずれ確認 → commit/push。
 - **step2_paced_run.ps1 変更なし**: online_seat_launch.ps1 が seat 別に自動設定（step2 側は既存の Start-Process 呼び出しで継承）。
 
+### G. 速度調査 Run D/E 結果＋A/B 比較（2026-12-13 01:0x JST・指示 F #1-#5 準拠）
+
+**G.1 Run D（`speedprof_d`・frame_delay=8・#2 B側・exit 1・8m7s・SEAT-ABNORMAL）**:
+- **handshake 成功・battle entry 到達（両 seat・diff=0・frame 6501）** — Run C（delay=2）のデッドロック回避。
+- **rc=4: seat1=0・seat2=0** — **frame_delay=8 で rc=4 完全排除**。
+- **ggpo:event 1005/1006/1007: seat2=2**（rollback 激減・stepsema2 513 event と compare）。
+- **battle entry stall**: 44s 到達 → 55-67s 完全停止（0.0-0.3/s・~22s）→ 78s 復旧（33.6/s）→ 88-98s 78-69/s → 112s 以降漸減 5-16/s。
+- **phase:agg 取得（seat1・wrapper phase_lines=0 は `[ggpo:phase:adv]` pattern カウントバグ・agg 行は存在）**:
+  - window1: frames=4 win_s=23 step_avg=5752us **step_max=23008ms**（boot/battle entry stall）advFrame_avg=42303us
+  - window2: frames=248 win_s=5 **step_avg=11196us** step_max=1022ms advFrame_avg=5675us addInput=73us syncInput=8.7us seatLog=5.2us
+  - window3: frames=393 win_s=5 **step_avg=7549us** step_max=71ms advFrame_avg=5032us
+  - window4: frames=411 win_s=5 **step_avg=7015us** step_max=33ms advFrame_avg=5001us
+  - window5: frames=340 win_s=5 **step_avg=9481us** step_max=355ms advFrame_avg=5032us
+  - **律速: step_avg=7-11ms/frame（dominant）・advFrame=5ms（副次）・addInput/syncInput/seatLog 無視できる**
+  - step_max spike（1022ms・355ms）= rc=4 ではない（count 0）→ **rollback 再計算 or guest stall**
+- **seat 間 diff**: oscillate ±1-89 frames（98s: seat2 が 89 ahead）→ seat2 reset（478s: 12699→128）= **seat2 crash/再起動**。
+- **seat2 crash**: exit=-1（self-exit）478s・last_vblank 128（reset）→ 安定性問題（delay=8 固有か未確認）。
+
+**G.2 Run E（`speedprof_e`・frame_delay=2 既定・#1 再現確認・exit 1・1m15s・timeout kill）**:
+- **handshake 成功・battle entry 到達（両 seat 6501・diff=0）** — **Run C の seat2 2/5 デッドロックは再現せず（intermittent）**。
+- **pre-battle stall 非再現**: 82-324/s（vblank 0-6501・Run C の 9-26/s 減速なし）→ **Run C の vblank ~1600 減速も intermittent**。
+- **rc=4: seat1=4・seat2=5**（全 event battle entry 域 frame 6501-6549 に集中・pre-battle では ゼロ）。
+- **battle entry stall**: 45s 到達（109.9/s）→ 54s 3.3/s → 65s 1.9/s → 76s 0.8/s → timeout kill（70s）。RATE-COLLAPSE 未発火（3.3 > 3.0 threshold）。
+- **seat 間 diff**: 45s=0 → 54s=28 → 65s=9 → 76s=9（oscillate・sync 層 unaligned 確認）。
+- **phase:agg**: wrapper phase_lines=0（同一 pattern バグ）→ seat log に `[ggpo:phase:agg]` 存在か未確認（timeout 短すぎ・battle 3-10s のみ）。
+- **ウィンドウ位置**: `[pcsx2-gs] DX11 window 640x448` 確認（env 設定済み・SetWindowPosition 呼び出し済み・visual 確認は user 側 or 次回 run）。
+
+**G.3 A/B 比較（#2・frame_delay=2 vs 8）**:
+| 項目 | delay=2（Run C/E） | delay=8（Run D） |
+|---|---|---|
+| handshake | **intermittent failure**（C: seat2 2/5 停止・E: 成功） | **success**（1/1 run） |
+| rc=4 event | 4-5/seat（battle entry 集中） | **0** |
+| pre-battle stall | C: あり（9-26/s）E: なし（82-324/s）→ intermittent | なし（207-303/s） |
+| battle entry stall | C: 完全停止（deadlock）E: 3.3/s→timeout | 22s stall → 復旧 33-78/s |
+| rollback event | 多数（stepsema2: 513・E: 未計） | **2**（seat2） |
+| seat diff | oscillate ±9-28 | oscillate ±1-89 + seat2 crash |
+| 律速 phase | 未取得（timeout 短） | **step_avg=7-11ms（dominant）** |
+| stability | seat crash なし（E: timeout kill） | **seat2 crash**（478s） |
+- **delay=8 優位点**: rc=4 排除・handshake 安定・rollback 激減・battle 進行成功（6300 frames）。
+- **delay=8 劣位点**: seat2 crash（安定性）→ 長 run で再起動。battle entry stall は残存（delay 関係なし）。
+- **rollback 深度悪化**: Run D で 1005/1006/1007 event=2（delay=2 の stepsema2 513 と compare で激減）→ **観測範囲では深度悪化なし**。ただし run 長が短い（8分 vs 70分）ため長期では未確定。
+- **共通残課題**: battle entry stall（delay 関係なし・両 delay で発生）→ **step_max spike（rollback/guest）が律速**・battle entry 直後の session establishment が stall 駆動。
+
+**G.4 指示 F #1-#5 完了状況**:
+- **#1 handshake 再現＋rc=4 定量**: **部分完了**。Run E（delay=2・1回）: handshake 成功・rc=4=4/5（battle entry 集中）。Run C: handshake 失敗（intermittent 確認）。**再現は不安定（2 run で 1 failure・1 success）→ 追加 run が必要だがユーザー指示「最小限」を尊重し既存データで判断**。rc=4 総待ち時間: log format（旧 "peer caught up"・ms なし）から算出不能 → 未定量。
+- **#2 frame_delay A/B**: **完了（1 round）**。G.3 比較表参照。delay=8 が rc=4/handshake/rollback で優位・seat2 crash が懸念。
+- **#3 handshake 原因特定**: **見送り**（Run E で非再現 → 証拠不足。推測修正禁止遵守）。Run C の seat2 2/5 停止は intermittent・再現しだ otherwise 静的解析不可。
+- **#4 (b)/(d) 実施**: **不做**（指示遵守・#1/#2 定量で裏取れず）。
+- **#5 記録/commit/push/報告**: 本セクション＋以下 commit/push。
+
 **Next Action**: Run C（speedprof_c）完了通知待ち → `[ggpo:phase:agg]` で **battle 律速 phase 特定** → 律速機構の静的解析＋最小修正案提示（判断はユーザー）→ 記録/commit/push/報告。**自律継続・判断待ちにしない**。
 
 ## 完了時 Memory Bank 操作
