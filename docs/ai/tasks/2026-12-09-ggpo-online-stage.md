@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: wall 採取済み（step2_wall2_run・wall_confirmed=True・vblank~68400・PC .104・exit 0・56:36）: blocked wait 分類（cpuUtil 0.9→0.03・vbRate 31→0.2/s・各 vblank 2-7秒・spin でない）+ missing-target graceful-return 再試行ループ（JALR 0x1d5754/0x1d5704→未登録 0x1e0fa0/0x1e0f90・word=0x3e00008・s0[4] 逓増・missing_target 4→47/48 同時急増）+ hash NON_DETERMINISTIC（parts_tctx@6750・wall 前・他 field 一致）。修正候補はユーザー判断待ち（実装ゲート＋症状回避禁止）。調査候補方向はタスクファイル記録済（missing-target サイト静的解析 / 68400 到達原因 / guest semaphore 睡眠確認 / parts_tctx 分岐）。.114 事前確認は background_build_remote.ps1 へ統合済（Common_Operations d907c81・6/6 PASS・fail-safe 検証・push 済）。rate-limit breakdown（step2brk・PHASE_TIMING+HASH_PROF）はキュー残留。
+**Next Action**: step2_prod_nohash_run 起動済（hashなし本番形式検証・port 27400・FRAME_TIMING のみ・target 8000・stall 180s・reach 早期終了）。bg 通知待ち。stuck 再現→機構特定（run() と step() の差分・pause 効果の理由）＋最小修正の設計、progress→本番速度計測＋breakdown（step2brk）へ。
 
 ## 意図 / 背景
 
