@@ -2130,6 +2130,22 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **#3**: #1 で再現時のみ static 解析（handshake protocol・code 1001 段階）。
 - **wrapper 変更**: `-FrameDelay` パラメータ追加済み（SYNTAX-OK・`docs/ai/tmp/step2_paced_run.ps1`・gitignore・恒久変更なし）。
 
+**F.2 ユーザー目視観測＋定量要件（2026-12-13 01:0x JST）**:
+- **観測**: 「対戦前はスムーズに動いていたが、開始前の暗転部分で待機時間が長く、対戦に入ってからまたカクカクに戻った。」
+- **速度データとの対応（仮説・Run D/#1 で確定）**:
+  - 「対戦前スムーズ」= vblank 0-1600（137-240/s・高速・title/menu）
+  - 「暗転待機」= battle entry（frame 6501）前後の遷移／ローディング区間（vblank 1600-6501 の 9-26/s 区間に含む可能性・または 6501 直前の演出）
+  - 「対戦後カクカク」= vblank 6501+（8.9-20/s・burst+stall 交互＝rc=4 retry）
+- **定量要件**: **暗転待機**と**対戦カクつき**を分けて定量すること（#1 run の解析で phase 分離: vblank 1600-6501 vs 6501+）。
+- **未確定**: vblank 1600 の減速転換が「暗転」に対応するか、6501 直前の演出に対応するか。seat log の game event marker（IOP/GS/scene 遷移）と vblank 対応付けで判定。
+
+**F.3 ウィンドウ位置 seat 別 offset（ユーザー指示 2026-12-13 01:0x JST・実装済み・build 待ち）**:
+- **目的**: 2 seat のランナーウィンドウが重ならないよう表示位置をずらし、画面確認しやすくする。
+- **C++ 側（ps2_runtime.cpp:1122 後・実装済み）**: `PS2X_WINDOW_X`/`PS2X_WINDOW_Y` env 読み取り → `SetWindowPosition(x, y)`。default（unset）= 既存動作不変（windowed: OS 配置・borderless: (0,0)）。InitWindow＋borderless 処理の後に配置（borderless の (0,0) を env で上書き可能）。
+- **wrapper 側（online_seat_launch.ps1・実装済み・SYNTAX-OK）**: envMap に `PS2X_WINDOW_X`/`PS2X_WINDOW_Y` 追加 — seat1=(0,0)・seat2=(660,0)（window 640px + 20px gap）。
+- **build 状態**: Run D 実行中（exe ロック）→ **Run D 完了後に background_build.ps1 経由で build** → 短 run で位置ずれ確認 → commit/push。
+- **step2_paced_run.ps1 変更なし**: online_seat_launch.ps1 が seat 別に自動設定（step2 側は既存の Start-Process 呼び出しで継承）。
+
 **Next Action**: Run C（speedprof_c）完了通知待ち → `[ggpo:phase:agg]` で **battle 律速 phase 特定** → 律速機構の静的解析＋最小修正案提示（判断はユーザー）→ 記録/commit/push/報告。**自律継続・判断待ちにしない**。
 
 ## 完了時 Memory Bank 操作
