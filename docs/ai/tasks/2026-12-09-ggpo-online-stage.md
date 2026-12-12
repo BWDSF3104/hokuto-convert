@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（Step2 切り分け結論: pauseパターン単独（hash計算・放出なし）では判定2000範囲でstuck非再現（46.1s/23.0s/11.5sすべて到達・狭窄最大2run規定遵守）・hash run全体crawlはtiming効果でほぼ説明可能・stuckトリガ候補未確定（hash計算副作用/頻度/挿入位置/pause無しpacing）・2000-4000別途stuck未確認・ランナー硬化(a)-(e)完了 6/6）
+**Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: 判断待ち（ユーザー）: (1) KI-44 ~46秒放出stall内部機構のprofiling/bisect【推奨: wall採取実現性と追加切り分けの両方の支配的ボトルネック・stallを実計算コストに減せばhash@250が健康real-time pacing化】(2) 元計画復帰（wall採取経路の決定要: 現行onlineはhashなし~500 stuck/hash@250 crawl~5vblank秒で68.6kまで~3.8h規模）(3) ルール(d)計装ON/OFF対照必須化の恒久昇格。硬化(a)起動前チェック commit 4ebf205・(b)停滞検出(c)判定の一致(d)対照必須化(e)watchdog経路確認はtask file記録済み
+**Next Action**: KI-44 speedup 候補（放出バッファリング: ~97 cerr unitbuf flush → 1回）を実装し background_build → 短期 run で vblank 250/500/750 hash 値一致検証 → 採用 or 候補記録（item 5）
 
 ## 意図 / 背景
 
@@ -1575,6 +1575,35 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **KI-44 再定義**: 「STATE_HASH 計測が boot crawl を誘発」→ 正確には「**放出時の cerr 書き込み（~97 unitbuf flush）が pathologically 遅く stall を支配**・hash 計算ではない」。crawl 自体（放出間 ~58-494 vblank/s）は高速で、stall は放出タイミングのみ。
 
 **次**: 上記 speedup 候補（放出バッファリング）を実装 → background_build → 短期 run で hash 一致検証 → 採用/候補記録（item 5）。
+
+### KI-44 speedup 検証＋採用: 放出バッファリング（2026-12-12 14:0x JST・`step2_buf_run` exit 0・27秒）
+
+**変更**: EeScheduler.cpp 放出ブロック — state-hash/state-parts を単一 `std::ostringstream` にバッファし `std::cerr` へ1回書き込み（~97 unitbuf flush → 1）。content バイト同一（計算済み hash・行テキスト・format manipulator 順序とも同一）。STATE_HASH 放出 path のみ影響（既定 OFF・default behavior 不変・PROF 計装は env ゲート維持）。commit scratch `de5249c`（明示ステージ・diff 検証済み）。
+
+**検証 run**（`step2_buf_run`・wrapper `docs/ai/tmp/step2_buf_single.ps1`・LogPrefix `step2buf_h250`・profiling run と同一 env: STATE_HASH=250 + RAM_CHUNKS=1 + PROF=1 + FRAME_TIMING=1 + SCHED_DETERMINISTIC=1 + VSYNC=0・target 750・exe 60,181,504B @14:07:40）:
+
+| vblank | emit（ref → buf） | total（ref → buf） |
+|---|---|---|
+| 250 | 41529.9 → **528.65 ms**（78x） | 44133.5 → **6146.4 ms**（7.2x） |
+| 500 | 30044.3 → **420.1 ms**（71x） | 34390.5 → **6315.9 ms**（5.4x） |
+| 750 | 8968.4 → **13.3 ms**（673x） | 9942.8 → **1357.6 ms**（7.3x） |
+
+- **(a) hash 一致**: `[r011:state-hash]`/`[r011:state-parts]` 6行（vblank 250/500/750）が `step2prof_h250_err.log`（ref）と `step2buf_h250_err.log`（検証）で**バイト同一**（順序付き・`-ceq` 比較）。
+- **(b) emit 低下**: 78x/71x/673x（上表）。
+- **wall**: vblank 750 到達 **20.5s**（frame-timing elapsed 20.49s）vs ref 84.8s = **4.1x 高速**・run 所要 27s vs 1分39秒。
+- **採用判断（item 5）**: (a)+(b) 両成立 → **採用**（commit `de5249c`）。default behavior 不変（STATE_HASH OFF のとき放出 path は実行されず）・PROF 計装 env ゲート既定 OFF 維持。
+
+**compute 残存（誠実な記録）**: emit バッファリング後、放出ごとの時間の大半は compute phase（検証 run で 250 ~5.1s）。ただし compute phase は **run 間 wall-time variance 大**（250 の tctx: ref 423ms vs 検証 1377ms・sched_structs: ref 4ms vs 検証 436ms・ctx_parts/sched_parts 同）— 43スレッド下 CPU 競合による wall-time 変動で**正確性問題ではない**（hash 値バイト同一）。compute 残存（~2.6-5.6s/放出・variance）が現在の二次コスト。
+
+**KI-44 状態**:
+- 支配 stall（emit）**除去**（78-673x 低下）。放出ごと stall ~44s → ~6s（7x）。
+- hash@250 crawl: single wall vblank750 到達 84.8s→20.5s（4.1x）≈ ~8.8→~36.6 vblank/s。
+- **fully 解決ではない**: compute 残存（~2.6-5.6s/放出・variance）が hash@250 crawl を hash-free boot crawl（~58-500 vblank/s）より遅いましめる。full 解決には compute 最適化（incremental hash / scope 削減等）要 — **決定木項目4-5 の範囲外**（項目4-5 = 支配部分特定＋speedup 採用・両方完了）。
+- **hash 無しの online ~500 stuck（run3-9 paradox）は別問題で未解決**（emit バッファリングは無 hash run に影響せず・no 関係）。
+
+**含意（元計画・要ユーザー判断）**: バッファリング後 hash 計装 run は ~4-7x 高速化。hash@250 online wall 採取（68.6k）は impractical（~3.8h）から feasible 圏（**推測** ~32min: 68600/~36.6 vblank/s）。ただし **68.6k 到達は未検証**（Step2 再現 run は 4000+ のみ・かつ pre-buffering）。follow-up: (1) online hash@250 post-buffering 再検証（crawl 実測）, (2) 68.6k 到達検証（wall 採取 pursuit 時）, (3) compute 最適化（option・hash@250 を further 高速化 Want 時）, (4) hash 無し ~500 stuck 機構（別 mystery・pause パターン分岐点は既記録）。
+
+**次**: 決定木項目4-5 完了。follow-up（online 再検証 / wall 採取経路 / compute 最適化 / hash 無し stuck）はユーザー判断待ち。
 
 ## 完了時 Memory Bank 操作
 

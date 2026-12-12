@@ -2,7 +2,7 @@
 
 ## Status
 
-open（原因未特定・profiling/bisect 未実施）。切り分け Step 2（2026-12-09-ggpo-online-stage task）発見。workaround = coarse interval（250）で Step 2 実施可能（±250 vblank 解像度）。**online LOCAL boot 経路は STATE_HASH を呼ばない**（ggpo_session.cpp:655 の computeSaveStatePartsHash 呼び出しは `_synctestMode` 限定・ggpo_session.cpp:652）→ online 本体の stuck には無関係（別現象・paradox は未解明のまま）。
+**部分解決（2026-12-12・emit 支配 stall をバッファリングで除去・compute 残存）**。切り分け Step 2（2026-12-09-ggpo-online-stage task）発見。profiling（`PS2X_STATE_HASH_PROF=1`・single target 750）で支配部分 = **emit（cerr 放出書き込み・~97 unitbuf flush/放出・total の 87-94%）**と特定 — 計算ではない（本 file の仮説 (a)(b)(c) はいずれも計算/GS 向けだが・profiling は計算が二次的 ~2.6s@250 を示した）。修正 = 放出を単一 `std::ostringstream` にバッファし1回書き込み（commit scratch `de5249c`・emit 78-673x 低下・hash 値バイト同一検証済・run wall vblank750 到達 84.8s→20.5s 4.1x）。**残存** = compute phase ~2.6-5.6s/放出（run 間 variance・二次コスト）→ fine-interval STATE_HASH は compute 残存あり（fully 健康には compute 最適化要・option）。workaround = coarse interval（250）で Step 2 実施可能（±250 vblank 解像度）。**online LOCAL boot 経路は STATE_HASH を呼ばない**（ggpo_session.cpp:655 の computeSaveStatePartsHash 呼び出しは `_synctestMode` 限定・ggpo_session.cpp:652）→ online 本体の stuck には無関係（別現象・paradox は未解明のまま）。
 
 ## Symptom
 
@@ -32,8 +32,10 @@ open（原因未特定・profiling/bisect 未実施）。切り分け Step 2（2
 
 ## Next actions
 
-- profiling/bisect で host 時間消費元を特定（computeSaveStatePartsHash か ramHash か・lock wait か cache miss か）。
-- 修正案候補: lightweight hash mode（ramHash+ctx+sched scalars のみ・computeSaveStatePartsHash/lock/gsVram skip）を env gate 追加、または GPU GS context で §14.3 依存 path を gate。
+- ~~profiling/bisect で host 時間消費元を特定~~ **完了（2026-12-12）**: 支配 = emit（cerr 放出書き込み ~97 unitbuf flush・total 87-94%）、計算は二次的（~2.6s@250）。仮説 (a)(b)(c)（計算/GS 向け）は支配 for ではないと判明。詳細: task file §「KI-44 profiling 結果」。
+- ~~emit 修正~~ **完了**: 放出を単一書き込みへバッファリング（commit scratch `de5249c`・emit 78-673x 低下・hash 値バイト同一検証済・item 5 採用条件成立）。
+- **残存（option・ユーザー判断）**: (1) compute 最適化（incremental hash / scope 削減等）— compute 残存 ~2.6-5.6s/放出・variance、fine-interval STATE_HASH を fully 健康化したい場合。(2) per-flush overhead（~0.43s@250・減少）の機構は fully 未同定だがバッファリング（flush 多重度 → 1）で解決済。(3) online hash@250 post-buffering 再検証（crawl 実測・wall 採取 feasible 圏 ~=32min 推測の確認）。
+- lightweight hash mode 候補（compute 最適化の一形態）: ramHash+ctx+sched scalars のみ・computeSaveStatePartsHash/lock/gsVram skip を env gate 追加 — compute 残存削減に有効か要検証。
 - workaround（採用済・進行中）: coarse interval 250（Step 2 は ±250 解像度で実施可）。
 
 ## Related
