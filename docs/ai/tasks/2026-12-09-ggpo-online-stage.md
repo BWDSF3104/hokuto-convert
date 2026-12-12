@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: KI-44 項目4-5 完了: emit バッファリング採用（scratch de5249c・emit 78-673x 低下・hash バイト同一・wall 4.1x・single 検証）。follow-up はユーザー判断待ち: (1) online hash@250 post-buffering 再検証【推奨: crawl 改善と wall 採取 feasible 圏 ~32min 推測の確認・emit path は single/online 同一】(2) compute 最適化（option・残存 ~2.6-5.6s/放出 variance）(3) hash 無し ~500 stuck 機構（別 mystery・pause パターン分岐点既記録）
+**Next Action**: KI-44 online 再検証完了（follow-up 1・step2_rebuf_run）: 放出 pause median 46.089s→1.34s（~34x 低下）・rate ~5.0→~53 vblank/s（~10.7x 改善）・DETERMINISTIC 維持（250-4000・63 field）・reach 4000 両seat・切り詰めなし・missing-target 0。残 follow-up はユーザー判断待ち: (2) 68.6k 到達検証【wall 採取: ~21.6分 は外挿推測・real 確認要・out log ~3072 freeze 確認要】(3) compute 最適化（option・online 残存 ~1.34s/放出）(4) hash 無し ~500 stuck 機構（別 mystery）。compute 最適化・wall 採取への着手は本指示の範囲外（推奨のみ報告）。
 
 ## 意図 / 背景
 
@@ -1604,6 +1604,38 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 **含意（元計画・要ユーザー判断）**: バッファリング後 hash 計装 run は ~4-7x 高速化。hash@250 online wall 採取（68.6k）は impractical（~3.8h）から feasible 圏（**推測** ~32min: 68600/~36.6 vblank/s）。ただし **68.6k 到達は未検証**（Step2 再現 run は 4000+ のみ・かつ pre-buffering）。follow-up: (1) online hash@250 post-buffering 再検証（crawl 実測）, (2) 68.6k 到達検証（wall 採取 pursuit 時）, (3) compute 最適化（option・hash@250 を further 高速化 Want 時）, (4) hash 無し ~500 stuck 機構（別 mystery・pause パターン分岐点は既記録）。
 
 **次**: 決定木項目4-5 完了。follow-up（online 再検証 / wall 採取経路 / compute 最適化 / hash 無し stuck）はユーザー判断待ち。
+
+### KI-44 online 再検証（post-buffering・follow-up 1）: 放出 pause 34x 低下・rate ~10.7x 改善・決定論維持（2026-12-12 14:2x JST・`step2_rebuf_run` exit 0・1分24秒）
+
+**run**: online 2 seats・emit バッファリング採用済み exe（60,181,504B @14:07:40・scratch `de5249c`）で STATE_HASH=250 + RAM_CHUNKS=1 + FRAME_TIMING=1・wrapper `docs/ai/tmp/step2_rebuf_online.ps1`（port 27000・prefix `step2rebuf`・target 5000 hard backstop <6501・reach 4000 で即終了・stall 180s・cap 20min）。**verdict reach_4000_both_seats=True（2/2）**。
+
+**per-seat 結果**:
+
+| seat | exit | last_vblank | hash_lines | 放出 pause median/max（>1s・n） | missing-target | out_last_vsync |
+|---|---|---|---|---|---|---|
+| 1 | -1（reach kill） | 4060 | 16 | **1.343s / 3.078s**（n=15） | 0 | 3072 |
+| 2 | -1（reach kill） | 4041 | 16 | **1.331s / 3.073s**（n=17） | 0 | 3072 |
+
+- crawl 実 elapsed（frame-timing）: seat1 vblank0@0.025s→4000@74.48s→4060@76.31s・seat2 4000@75.40s→4041@76.27s。**overall rate = 4000/74.48 = 53.7 vblank/s（seat1）・53.0（seat2）**。
+- **hash 決定論（seat1 vs seat2・cleaned）**: **DETERMINISTIC・fields_first_diff={}** — 63 field 全一致・common vblank 16（250..4000）・hashes 16/16。
+- **切り詰め行**: **なし**（両 log「complete (no truncated emission)」— reach kill が 4000 放出を切り詰めなかった・cleaned 除外 0 行・全 16 放出完全）。※ 再現 run（pre-buffering）は 5250 放出の切り詰めがあったが、本 run は 4000 放出完了後（kill at 4060/4041）に到達で非該当。
+- exit=-1/-1 は reach-triggered kill（想定どおり・natural exit ではない）。stall なし（seat=0・idle 0s）。
+
+**改善幅（pre-buffering online 実測 baseline: 放出 pause median 46.089s・~5.0 vblank/s・repro run `step2repro_seat*`）**:
+
+| 指標 | pre-buffering（repro） | post-buffering（本 run） | 改善 |
+|---|---|---|---|
+| 放出 pause median | 46.089s | **1.343s / 1.331s** | **~34x 低下**（46.089/1.343=34.3・/1.331=34.6） |
+| 放出 pause max | ~49s（repro ft max 49.247s） | **3.078s / 3.073s** | **~16x 低下** |
+| overall rate | ~5.0 vblank/s | **53.7 / 53.0 vblank/s** | **~10.7x 改善**（53.7/5.0） |
+| hash 決定論 | DETERMINISTIC（250-5000・63 field） | **DETERMINISTIC（250-4000・63 field）** | 維持 |
+| missing-target | 0 | 0 | 維持 |
+
+**wall 採取 68.6k 見積り（外挿推測・実測ではない・混同禁止）**: post-buffering overall rate ~53 vblank/s から線形外挿 → **68600 / 53 ≒ 1294s ≒ ~21.6 分**（pre-buffering ~5.0/s では 68600/5=13720s≒~3.8h）。**これは 4000 vblank 実測からの線形外挿推測**であり、68.6k 到達は**未検証**。caveat: (a) 68.6k 到達未検証（本 run は 4000/4060 まで）, (b) 68.6k での決定論維持未検証（250-4000 のみ検証）, (c) out log が ~3072 vblank で freeze（guest stdout・err log は 4060 まで継続 = game loop は前進）→ wall 採取に out log が必要なら別途確認要, (d) hash@250 path は ~500 stuck（hash 無し run3-9）を**回避**（本 run は hash@250 で 4000+ 到達・stuck 非再現）。
+
+**KI-44 online 状態更新**: emit バッファリングは online 側でも有効（放出 pause 34x 低下・rate ~10.7x 改善・決定論維持・stuck 非再現・missing-target 0）。single 検証（78-673x emit 低下）と整合し online で実測確認。**残るは compute 残存**（online 放出 pause median ~1.34s = compute 主体・emit ~0.5s 以下）— hash@250 を hash-free crawl（~58-500/s）まで上げるには compute 最適化要（option・範囲外）。
+
+**次（follow-up 残・ユーザー判断待ち）**: (2) 68.6k 到達検証（wall 採取 pursuit 時・~21.6分 外挿の real 確認）, (3) compute 最適化（option）, (4) hash 無し ~500 stuck 機構（別 mystery）。**compute 最適化・wall 採取への着手は本指示の範囲外（推奨として報告に留める）**。
 
 ## 完了時 Memory Bank 操作
 
