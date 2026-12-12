@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: record 訂正済（68400 誤り: 本 run は 7991<68400・wall 越え未検証）。pacing approach 承認: online ループレベル単調時計固定 tick（16.67ms）pacing 実装中（per-frame 決定論維持＋catch-up burst・vsync 別/optional・検証は sim pacing と vsync 待ち分け記録）。BATTLE 速度内訳を優先進行中: job step2brk_battle（target 12000・PHASE_TIMING+HASH_PROF・step/delta save/checksum/peer-wait・同期バリア/pacing・sleep 実測分離・pacing だけで速度不足は解消しない前提）。wall-free 主張には hash なし 68400 超え長 run が必要（prerequisite）。
+**Next Action**: pacing コード実装済（main.cpp online ループ先頭に単調時計固定 tick・env PS2X_ONLINE_TICK_US=16667 で 60Hz/既定 0=free-run・per-frame 決定論維持・catch-up: 1period 未満 chain burst/以上 re-anchor・vsync 独立）— build/検証待ち（step2brk_battle が exe ロック）。breakdown（step2brk_battle・target 12000・PHASE_TIMING+HASH_PROF）実行中。C 完了後: breakdown 分析 → pacing build → paced 検証（quick・60Hz+カクつかない確認）→ D 長 wall run（hash なし・68400 超え・paced exe・wall-free 主張の prerequisite）。
 
 ## 意図 / 背景
 
