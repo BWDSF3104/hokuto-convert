@@ -1994,7 +1994,13 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **含意**: per-frame 書込 60fps = 0.3s/s（30% overhead）— **集約・バッファ化は依然有益**（ユーザー指示）だが、書込は主律速では無い。**速度調査の律速候補**: guest 処理 / GS / rollback 再同期 / barrier 待ち / peer sync（run1 crawl 系）。
 - **open questions（保留・速度調査と並行で再考）**: run1 crawl 機構・stepsema2 62000 崩落機構・Phase C observer 飢餓検証。
 
-**Next Action**: **主線転換（ユーザー指示 2026-12-13 00:27/00:28 訂正）: 速度律速特定 — 区間限定せず全体プロファイル・必要な範囲を ~1 分の短い run で**:
+**D. 速度調査準備（2026-12-13 00:3x〜00:5x JST・build 並行実装）**:
+- **集約 knob（observation-only・env-gated・default=legacy 動作不変）**: `PS2X_FRAME_TIMING_THROTTLE_MS`（**両 observer**: online main.cpp + single ps2_runtime.cpp — >0 で per-vblank 書込の代わりに throttle 間隔ごとの 1 行 enriched `[frame-timing] vblank=N elapsed_s=T win_s=W win_frames=M win_rate_r=X/s`・wrapper 正規互換）＋ `PS2X_PHASE_TIMING_AGG_MS`（ggpo_session.cpp — >0 で per-frame `[ggpo:phase:adv]` の代わりに window ごと `[ggpo:phase:agg]`（phase 別 avg/max＋frames））。build `speedagg_build`（pid 18876・ninja 増分・通知待ち）。
+- **wrapper 修正（step2_paced_run.ps1・SYNTAX-OK）**: **BOOT-ANOMALY**（elapsed>75s && totVblank<200）＋ **START-ANOMALY**（totVblank>50 && rate<5/s ×4 サンプル）で早期 kill（run1 型 crawl を 90分ではなく ~75-160s で捕捉）＋ **seat 終了伝播**（wrapper-kill せず自滅 non-zero → SEAT-ABNORMAL → exit 1・start anomaly → exit 3・verdict kill → exit 0）＋ Stop-Runners 関数化＋新パラメータ（-ThrottleMs/-PhaseAggMs/-StartAnomalyRate/-StartAnomalyHits）。
+- **single_speed_run.ps1 新規（SYNTAX-OK）**: single-mode free-run 速度プロファイル — 直接起動（GGPO 環境なし・ISO 引数・GPU GS env・SCHED_DETERMINISTIC・FRAME_TIMING+THROTTLE・online/nav/hash/diag/sema/r010 env クリア）＋ window kill（-WindowSec default 150）＋ BOOT/START-ANOMALY 早期 abort ＋ exit 伝播 ＋ **profile summary**（window 別 rate → <60/s・<30/s window 数・min/avg rate → `scratch/<Prefix>_profile.log`）。
+- **実験計画**: **Run A = single free-run プロファイル**（window ~150s・全体 rate プロファイル → <60fps 区間特定（pre-battle 含む））→ **Run B = online 短判定**（free-run・集約 frame-timing＋phase 集約・LOCAL＋対戦 ~1-2分・律速分解（rollback vs GS vs guest）— battle 固有の場合のみ・ユーザー指示 item 6）。指示遵守: 速度優先・短い run・早期 abort・書き込みコスト事前確認済（B5: S: 5.12ms/C: 0.02ms/flush）＋集約＋上限・seat 伝播・single free-run 優先。
+
+**Next Action**: build `speedagg_build` 完了通知待ち → exe 実確認（mtime/size＋ログ末尾）→ **Run A 起動**（`docs/ai/tmp/single_speed_run.ps1 -WindowSec 150 -ThrottleMs 1000`・background_build 経由）→ profile 解析（<60fps 区間特定・pre-battle 含む全体）→ battle 固有限度なら Run B（online 短判定・集計計装）で律速分解 → 記録/commit/push/報告。**自律継続・判断待ちにしない**。
 
 ## 完了時 Memory Bank 操作
 
