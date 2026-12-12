@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: I.13: 6504 wall 静的連鎖完成（done= a2c80(0x13)@0x29F1C4 gated by in-progress flag 0x3924b4・raise/clear lifecycle 特定）。.114 = headless silent failure で不採用（理由記録済）。次（推奨）: (1) vblank watchdog + guest machine slot dump（env-gated・step 外・集約・run 1 本で signature 採取）→ wall 中 machine case/flag 状態読解。 (2) Ghidra 延伸（blocking case・8774 書込元）。 (3) wall 線復帰。A/B 基準 = I.12（N=5 分布・差 2/5 以上）
+**Next Action**: I.14: wall watchdog 実装・signature 採取済（wall = state 14 (0xE) terminal halt・retry/in-progress 皆無 = guest 側 terminal error・wait 型でなし）。state 14 = a2c80(0xE)（f280 case8/edf0 case10: f7c0 icon.sys==1）+ 他 2 site。table[14]=0x29FEA0 non-NULL だが進行無効。最小修正未確定 → 推測修正なし。次（推奨）: (1) watchdog 高頻度化（500ms）で state 14 遷移 call 特定。 (2) 静的延伸: f7c0 return-1 path + a2c80(0xE) 他 2 site。 (3) MC contract deferred completion の env-gated A/B（N=5 基準）。 (4) wall 線復帰
 
 ## 意図 / 背景
 
@@ -2378,6 +2378,20 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **未確定**: (1) online mode で machine case 進行が停止する理由（interleaving/timing 仮説・未検証）、(2) request slot 8774 の書込元、(3) sub_0011A700 の wrapper 名と worker handle の役割、(4) f280 の 0xd 書込経路、(5) exit=2 の出所。
 - **.114 再現 test: 不採用**（silent failure）。経緯: 事前確認 PASS → SMB 同期（exe/dll/resources/wrapper）→ root ハードコード修正（wrapper/online_seat_launch を $PSScriptRoot 導出化・main repo commit 済）→ relaunch したが **headless session-0 で seat process 不在 + log 0 bytes のまま silent exit**（wrapper 系 process のみ一時的生存・probe 後消滅）。理由記録: headless session-0 での runner/GS  Window 生成の silent failure が原因と推測（未確定）。**この検証には .114 を使わない**（キュー入れず・再試行しない）。wrapper/online_seat_launch の root 導出化は .104/.114 両用として維持（main repo 8122f2b 以降の uncommitted 分は次 commit へ）。
 - **次候補（推奨）**: **(1) vblank watchdog + guest machine slot dump**（env-gated・step 外・集約・既定 OFF）: vblank idle N 秒で DAT_003924a0/a4/a8/9c/b4 + 8774 slot を dump → wall 中の machine case/flag 状態を直接読解。理由: 静的連鎖は完成したが「online で case 進行が停止する理由」は runtime 状態が必要。検証 run は N=5 分布基準（I.12）で 1 本のみ（signature 採取）。 **(2) Ghidra 延伸**（edf0 case handler の blocking case 特定・8774 書込元）: runtime 確認なしの静的補強。 **(3) wall 調査保留中の wall 線復帰**。推測修正は行わない（指示 #4）。
+
+### I.14 wall watchdog 実装と signature 採取: wall = state 14 terminal halt（2026-12-13 02:25）
+
+- **実装（指示 #1 準拠）**: `PS2X_WALL_WATCHDOG_MS`（env-gated・既定 OFF・**step 外**=observer thread・集約=1 dump/episode + cap 8）を main.cpp observer thread に追加（scratch commit 対象・+61 行のみ・保全 point = HEAD 563942f clean で空 commit 勿れ）。dump slots: state9c/stage_a0/retry_a4/retry_a8/inflight_b4/req_8774(0x2FC7E4)/gate_874c/8744/handle_e70-78。plumbing: online_seat_launch -WallWatchdogMs + wrapper passthrough。build: wd_build exit 0（exe 02:19:20・60189184）。
+- **wd_run1（watchdog 3000ms・run 1 で wall 再現）signature**:
+  - boot stall（vblank=0）: 全 slot 0（machine 未開始・正常）。
+  - **wall（vblank 6501/6504）: `state9c=14 (0xE)`・stage_a0=0・retry_a4=0・retry_a8=0・inflight_b4=0・req_8774=0・gate_8744=874c=0・handle_e78=0x2F93B0** = **machine が state 14 で terminal halt（retry 無し・進行無し・in-progress flag clear）** → wait 型 stall ではなく **guest 側 terminal error halt**。
+  - seat2 も同 pattern（dump 6 件）。
+- **state 14 の出自**: `FUN_002a2c80(0xE)` = state 設定。call site: f280 case 8 / edf0 case 10（`FUN_0029f7c0(0x2f92d0="icon.sys", 0x3920d0, 0x3c4, 0x202) == 1` → a2c80(0xE)）+ 他 2 site（117347/120862・未特定）。
+- **dispatch table 0x2F9140（ELF bytes 読取）**: table[14] = **0x29FEA0（non-NULL）**) = state 14 の handler 存在するが dump 上 counter 無変化 = handler は進行無効（no-op/wait 相当）。0x29FEA0 は function 未作成（table 経由のみ・既知限界）で decompile 不可、DumpRange.java も script 失敗で逆アセンブル取得できず（未調査のまま記録）。
+- **f7c0（icon.sys asset machine）**: 自身も state machine（DAT_003924a4 stage）・case 1/3 で **e8d0（sceMcSync poll）再利用**・return 0=in progress / -1=error / 1=完了相当（caller は 1 を a2c80(0xE) へ）。**我々の同期 MC モデルが f7c0 の poll contract を破壊する経路は残る**（MC idle 仮説は freeze に対して否定済だが、icon machine の poll mapping への影響は未検証）。
+- **online-only の理由**: 未確定（single は wall 通過・online は halt）。候補: online の 2-seat/peer timing が icon load 開始と scene pump の相対 interleaving を変える（未検証）。
+- **判定（指示 #4）**: 待ち対象・最小修正**未確定** → 推測修正なし。未確定事項: (1) state 14 handler 0x29FEA0 の実体、(2) f7c0 return 1 の条件（online でのみ成立するか）、(3) a2c80(0xE) 他 2 site、(4) online-only  interleaving 条件、(5) exit=2 出所。
+- **次候補（推奨）**: **(1) watchdog を stall 遷移捉えに高頻度化**（idle 500ms 間隔 dump + sceMcSync/DMA log と timestamp 相関）で state 14 への遷移 call を特定 → 理由: terminal halt の直前遷移が未観測で、遷移 caller の特定が修正対象決定の最短経路。 **(2) 静的延伸**: f7c0 case 4+ の return 1 path + a2c80(0xE) 他 2 site の decompile。 **(3) MC contract 検証 run**: f7c0 poll への deferred completion（in-flight 再現）を env-gated flag で A/B（N=5 分布基準）。 **(4) wall 線復帰**。
 
 ## 完了時 Memory Bank 操作
 

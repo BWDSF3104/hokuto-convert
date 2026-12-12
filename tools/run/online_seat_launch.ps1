@@ -30,6 +30,7 @@ param(
     [string]$IsoPath = "scratch/extracted/SLPM_666.60",
     [switch]$McSyncDiag,            # PS2X_MC_SYNC_DIAG=1 (idle sceMcSync aggregate counter)
     [switch]$McSyncForceIdle,       # PS2X_MC_SYNC_FORCE_IDLE=1 (verification experiment: force idle -1)
+    [int]$WallWatchdogMs = 0,       # >0 = PS2X_WALL_WATCHDOG_MS (vblank stall slot dump; 0=unset/OFF)
     [string]$GSDll = "scratch/build/pcsx2gs/Release/pcsx2gs.dll",
     [string]$GsResources = "scratch/vendor_unified/PS2Recomp/ps2xRuntime/third_party/pcsx2gs_ref/pcsx2-gs/resources",
     [ValidateSet("", "off", "punch", "relay", "auto")]
@@ -91,6 +92,10 @@ if ($McSyncForceIdle) {
     # Verification experiment (default OFF): force idle (-1) on every sceMcSync poll.
     $envMap["PS2X_MC_SYNC_FORCE_IDLE"] = "1"
     $envMap["PS2X_MC_SYNC_DIAG"] = "1"
+}
+if ($WallWatchdogMs -gt 0) {
+    # Wall watchdog slot dump (main.cpp observer); 0/unset = OFF, default unchanged.
+    $envMap["PS2X_WALL_WATCHDOG_MS"] = "$WallWatchdogMs"
 }
 if ($NatMode) {
     # NAT traversal (docs/ai/reference/nat-traversal-design.md). NatServer is
