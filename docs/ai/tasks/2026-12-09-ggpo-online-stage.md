@@ -2614,6 +2614,11 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
 - **結論強化: 601 freeze は安定・orphan/deadlock でない**: run2＋run3 とも 601 到達 clean run（両 seat）＋捕捉ゼロ → **現 exe（gate 分離・1b82037 base）の freeze 点は ~601 で安定（644 等へ drift せず）**、かつ 601 は **Ready orphan でも捕捉可能 sema deadlock でもない**（sema4 活性・scan 無効）。**601 freeze の待ち対象は orphan/deadlock scan では特定不能**。exit=2 は 601 self-exit（GS fatal でない・捕捉でもない）・直接機構は未確定。
 - **next（run4 投入・3本目・指示3 最大5本）**: `i29orphan_run4`（pid=17844・04:57:20 JST・同 script・run3 log `_r3` 保全）。run4 は3本目確認 run — 再び 601＋捕捉ゼロなら（freeze 安定より高確率）**clean inconclusive 3本** となり、判断待たず現 exe/source 保全（scratch `a47f9ac`＋exe hash `0F83BBE8`）→ `dff50b5` clean rebuild → 6504 wall（重さ・最優先）調査へ pivot（復元手順も記録: 現 scratch 状態を backup branch/patch 保全→dff50b5 checkout→build→wall 調査→復元）。run4 が 644 等へ drift し捕捉→待ち対象特定・最小修正確定時のみ修正。freeze と wall の同一根本は断定しない（指示5）。.114 seat 再試行しない。
 - **commit**: main = 本 commit（記録・scratch ツリー `a47f9ac`・本 section は記録のみで HEAD 不変）。
+- **I.32 i29orphan_run4 3 目 clean 601・capture 不通確定 → wall（重さ）調査 pivot**（2026-12-13 05:01）: 両 seat 起動、両 seat **exit=2 @ 601**（run2/run3 と一致、**3 目 clean 再現**）、orphan/deadlock capture ゼロ、GS fatal なし、wrapper kill なし（self-exit）。logs 保管 `i29orphan_r4_*`。**capture 不通確定**（3 run、orphan/deadlock scan 有効下で wait target 同定不能、freeze は orphan/deadlock 単一説明では説明できない）→ ユーザー運用指示どおり **wall（重さ）調査 pivot**:
+  - **pivot 手順（実施）**: ① run4 logs 保管（`i29orphan_r4_*`）② gate-sep exe バックアップ（`scratch/backup/ps2EntryRunner_i29_gate_sep.exe`、hash 0F83BBE8）③ scratch tree を **dff50b5 へ checkout**（detached HEAD、source 保全: a47f9ac は scratch main ブランチに残る）④ clean rebuild 起動（`i30_wall_pivot_build` pid=9840、ninja_main_dev_noltcg.ps1 -Mode build、dff50b5 状態の exe を生成）。
+  - **復元手順（gate-sep / a47f9ac へ戻す）**: scratch tree `git checkout main`（a47f9ac）+ rebuild、または バックアップ exe（`ps2EntryRunner_i29_gate_sep.exe`）を復元。source は scratch main（a47f9ac）に保全済み（push 禁止・local のみ）。
+  - **wall 調査が新優先**: 6504 wall（重さ）の root cause は依然未知（a3090/a3870 が online で呼ばれない・scene singleton 未同定・静的 xref は table 0x2E4C4C/0x2E4C58 で到達限界）。**dff50b5 exe は wall に到達 4/5**（baseline5、644/601 を通過し 6504 到達）→ wall 調査は dff50b5 exe で可能。**freeze（~601、gate-sep exe）と wall（6504、dff50b5 exe）は同一 root と結論しない**（ユーザー指示 5）。
+  - **.114 seat retry しない**（ユーザー指示 6）。
 
 ## 完了時 Memory Bank 操作
 
