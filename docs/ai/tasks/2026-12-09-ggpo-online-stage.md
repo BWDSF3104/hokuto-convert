@@ -2085,6 +2085,7 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
   - (c) **frames_behind threshold 引き上げ**（GGPO 設定・8 → 16+）: rc=4 発火自体を減らす。rollback 深度増大のトレードオフ。
   - (d) **seat 間漂移の根治**（入力ポーリング同期 / rollback 最適化）: 最も根本的だが実装複雑。
   - **Run C の `[ggpo:phase:agg]`** が advFrame（retry loop 含む）の支配を確認 → 上記 (a)-(d) のどれを採るかの判断材料になる。
+  - **frame_delay 設定現状**: `PS2X_GGPO_FRAME_DELAY` 環境変数で設定可能（main.cpp:380・`ggpo_set_frame_delay` ggpo_session.cpp:360）だが **online_seat_launch.ps1 で未設定 → default=2**（§12.4 "fracture-priority" 初期値）。prediction window が 2 フレームと極めて小さく、seat 間漂移が即 frames_behind>=8 に達して rc=4 を誘発しやすい。修正 (a) は環境変数追加のみで test 可能（wrapper 変更 + build 不要）。
 
 **Next Action**: Run C（speedprof_c）完了通知待ち → `[ggpo:phase:agg]` で **battle 律速 phase 特定** → 律速機構の静的解析＋最小修正案提示（判断はユーザー）→ 記録/commit/push/報告。**自律継続・判断待ちにしない**。
 
