@@ -1987,7 +1987,14 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **wall（~68400）は未観測**（62000 で汚染崩落）→ **ユーザー指示: 対戦速度律速の特定を wall より優先**（wall 調査は保留・sema4 ping-pong＋pump 状態は参考記録として保持）。
 - missing_target=4（0x224ec0/0x224e40 ×1＋? ×2・wall flood の 0x1e0f90/0x1e0fa0 とは別署名・early-game で解決済）。
 
-**Next Action**: **主線転換（ユーザー指示 2026-12-13 00:27）: 対戦速度（8.8-29 vblank/s）律速特定** — wall 調査保留。手順: (1) stepsema2 記録（B4）✓ (2) single free-run の battle 到達性・navigation・observer 位置調査 (3) wrapper 修正（seat 異常終了伝播・開始直後速度異常検知・判定区間早期 abort・書き込み budget） (4) 計装集約化（frame-timing/phase timing → buffered 書込・write cost 模型検証＋上限設定） (5) 短い判定 run（対戦区間 ~1 分）で真の battle 速度＋律速分解測定（single free-run 優先・online は online 固有現象時のみ） (6) 記録/commit/push/報告。**自律継続・判断待ちにしない**。
+**B5. 書き込みコスト模型訂正（2026-12-13 00:3x JST・microbenchmark・ユーザー指示「計装コスト事前確認」）**:
+- `docs/ai/tmp/wtest_flush.ps1`（S: vs C:・20 行 × write+flush・StreamWriter近似）: **S: = 5.12 ms/flush・C: = 0.02 ms/flush**（256 倍差）。**S: はローカル NTFS**（SMB マッピングは W:/X:/Y:/Z: のみ・S: は非 network）→ drive 自体は遅くない。
+- **~0.9s/書込模型は覆る（B2/B4 の「write-bound」推論は撤回）**: S: 5ms/flush では run1 の 2 書込/vblank ≈ 10ms（3s/vblank crawl を説明不能）・stepsema2 の 34 書込 ≈ 0.17s（62000 崩落を説明不能）・Phase C observer 1.2 行/s ≠ 書込律速。
+- **新候補説明（未確認・open）**: (a) Phase C observer 1.2 行/s = **observer thread CPU 飢餓**（battle 8.8-29/s で game thread ~100% busy → 20ms polling observer が vblank 変化を見失う）(b) run1 crawl（0.3/s・vb2 から・両 seat 同期 1753/1754）= **peer sync stall** または SEMA_DEADLOCK_DIAG 関連（機構不明・5ms 書込では説明不能）(c) stepsema2 62000 崩落 = **真の guest stall**（sema4 ping-pong 健康＝sema ブロックではない・window 開始との巧合は未説明・~68400 wall と同一系統か別か未確定）。
+- **含意**: per-frame 書込 60fps = 0.3s/s（30% overhead）— **集約・バッファ化は依然有益**（ユーザー指示）だが、書込は主律速では無い。**速度調査の律速候補**: guest 処理 / GS / rollback 再同期 / barrier 待ち / peer sync（run1 crawl 系）。
+- **open questions（保留・速度調査と並行で再考）**: run1 crawl 機構・stepsema2 62000 崩落機構・Phase C observer 飢餓検証。
+
+**Next Action**: **主線転換（ユーザー指示 2026-12-13 00:27/00:28 訂正）: 速度律速特定 — 区間限定せず全体プロファイル・必要な範囲を ~1 分の短い run で**:
 
 ## 完了時 Memory Bank 操作
 
