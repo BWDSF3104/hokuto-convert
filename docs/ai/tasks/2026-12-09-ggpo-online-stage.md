@@ -1364,6 +1364,16 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 2. PS2X_STATE_HASH A/B（online vs single・分岐 vblank の探索）— code 変更なしで試行可能だが frozen 点以降のstate 差は限定的。
 3. 12-08 Release exe（unified 系・58,863,104B）を online でTestId — Release config だが unified 系退行の参照点になる可能性（12-08 は badge期より前・net_conn_badge 含まず）。
 
+### 切り分け Step 1: 12-08 Release exe は無効（online driver 不在）→ ggpo_release exe へ切替（2026-12-12 10:1x JST）
+
+**ユーザー指示（2026-12-12 10:12 JST）**: 切り分けを順序立てて実施 — (1) 12-08 Release exe を online でTestId（旧exeが現環境でstuckか・code変更なし）、(2) PS2X_STATE_HASH A/B で分岐 vblank を絞る、(3) 1+2 を踏まえ online/single 分岐点特定（計装範囲は 1+2 で狭めた範囲に限定）。共通ルール: build はすべて background_build・GPU GS のみ・判定は exit code＋ログ証拠・各段階記録＋commit/push・判断待ちは推奨＋理由・切り分け後元計画（wall採取→修正→clean150k→パッケージ/NAT）へ復帰。
+
+**Step 1a（12-08 Release exe）= 無効と判明**: `PS2Recomp_unified_dev_noltcg_ninja/Release/ps2EntryRunner.exe`（12-08 14:44・58,863,104B）を findstr 検索 → **`[online] loop start` / `[ggpo] driver loop` / `synctest` / `advanceOneFrame` / `GGPO_MODE` 全て不在**。→ 12-08 exe は **GGPO/online 作業（git log: 12-09〜12-11）より前**で online driver を一切含まない。`PS2X_GGPO_MODE=online` を設定しても無視され **single mode（run()）で実行**されるだけ → stuck（[online] driver LOCAL phase free-run step() ループ）を再現せず **切り分けとして無効**。テスト（job `online_release_exe_test`・pid 16752）は起動直後に停止（runner pid 2472/13132 を先 kill・orphan 防止は run8 教訓適用）。**私の過去推奨（「結論・推奨」option 3「12-08 Release exe を online でTestId」）は online driver 存在を検証せず誤りだった**（訂正）。
+
+**Step 1b（ggpo_release exe）= 代替参照としてTestId中**: **12-11 14:09 `PS2Recomp_ggpo_release/ps2xRuntime/ps2EntryRunner.exe`（58,525,696B）は `[online] loop start`/`[ggpo] driver loop`/`synctest` 全て HAS** → **online driver 付き旧 exe として唯一の参照候補**。job `online_ggpo_release_test`（pid 15032・start 10:1x JST・port 26600・target 8000・clean env・wrapper `docs/ai/tmp/online_ggpo_release_test.ps1`）でTestId中。
+- **caveat（解釈制限）**: 別ツリー（ggpo_release vs unified_dev_noltcg_ninja）・Release config（vs Dev ninja）・12-11 14:09 driver（main.cpp は 18:49 に後変更）→ **healthy 結果は曖昧**（config/tree/driver 差の可能性）・**stuck 結果は強い環境信号**（独立した旧 online-driver exe も現環境で stuck）。
+- **判定**: healthy（vblank 6501 越え/session established/loop end >= 8000）or stuck（crawl/spin ~vblank 500・timeout）。完了通知待ち。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除
