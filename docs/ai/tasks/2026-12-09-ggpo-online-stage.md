@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: I.16: slot-trace 2 本目 = 8774 byte 不変確定・a3090/a3870 未呼出・a49f0 phase4 無限ループ（save_task.c:182 exception stop）未到達 → wall = scene flow stall（phase 4 未満）。MC sync 補足（user 提供出典）は材料として記録・因果未検証のため修正なし。次（推奨）: (1) a49f0/a46b0 caller 特定 → scene singleton → slot-trace 拡張で phase byte 遷移捕捉。 (2) MC NOWAIT 遅延応答実験は (1) で MC 経路裏付けられた場合のみ。 (3) wall 線復帰
+**Next Action**: I.17: entry-trace 実装済（scratch 1b82037・PS2X_ENTRY_TRACE 既定 OFF・targets a3930/a46b0/a49f0/29fea0・遷移集約・cap 512）・-EntryTrace plumbing 済・PCSX2 netplay 先行事例は材料として記録（因果未検証・修正なし）。次（推奨）: i17_entrytrace_build 完了通知後 → online 短 run（baseline5 形態 + -EntryTrace・port 32300）と single 対比 run → entry/phase 遷移で stall 位置特定 → 確認時のみ最小修正。MC NOWAIT 実験は MC 経路裏付けられた場合のみ。
 
 ## 意図 / 背景
 
@@ -2412,6 +2412,17 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **未確定事項**: (1) scene flow（a49f0/a46b0 の caller 連鎖）が online で phase 4 に達しない理由、(2) 874c gate（a3090 の `!= -1` 条件）の run 時値、(3) MC sync contract 破壊の因果（Play! 遅延応答モデル比）、(4) exit=2 出所、(5) scene 構造体 singleton アドレス（phase byte trace 用）。
 - **次候補（推奨）**: **(1) a49f0/a46b0 の caller 特定 → scene singleton アドレス → slot-trace 拡張で phase byte（param_1+8）遷移を捕捉** → wall の stall 位置を直接観測。理由: 8774 不変確定で次の観測可能な遷移は scene phase byte。 **(2) MC NOWAIT 遅延応答の実験（env-gated・Play! semantics）は (1) で MC 経路が stall 位置として裏付けられた場合のみ**（指示 #3: 因果裏付けなしに実装しない）。 **(3) wall 線復帰**。
 - **pass12 結果**: a49f0/a46b0 の caller は **0x2E4C4C/0x2E4C58 の function pointer table 経由のみ**（DATA ref のみ・mirror 3  segment）。dispatcher は computed base（lea/index）で xref 不可 → **scene flow stall 位置の静的 xref 特定は限界に到達**。runtime phase byte capture には scene singleton アドレスが必要で、静的では特定不能（table 経由の連鎖が深いため）。→ 推奨(1) は「singleton アドレスの runtime 特定（例: a3930 が読む e70-78 resource table からの逆引き or phase byte の rdram scan）」を要し、コスト高。代替: **wall 線復帰**（推奨(3)）を次ラウンドの既定候補とする。
+
+### I.17 PCSX2 netplay 先行事例補足（材料）と entry-trace 実装（2026-12-13 02:46）
+
+- **PCSX2 netplay 先行事例補足（user 提供・出典付き）**: (1) Mawarunco（Fate/unlimited codes 専用・非公式 PCSX2 fork・rollback）: 両者ともキャラセレクトへ直接 bootして同期開始・送信はコントローラ入力＋checksum のみ・host が input delay と rollback depth 設定・hole punching・同一 version＋同一 BIOS 必須（https://rmikorow.github.io/mawarunco/）。(2) PCSX2-Online 系（旧・delay-based・格ゲー向け）: netplay 中は設定をデフォルトへリセット・client 側メモリーカードは read-only 化して host のものをコピー（https://github.com/cranebeaker/coop-anything/blob/main/playbook/console-emulators.md）。(3) PCSX2 本体に汎用 netplay なし（issue 772）・fork は単一ゲーム専用か旧版が中心。
+- **示唆（材料のみ・因果未検証）**: (a) 同期開始点を boot 直後でなく対戦直前（キャラセレクト等）に置く設計の実例あり。(b) MC 状態を両 seat で同一化（host コピー・read-only）して非決定要因を消す設計の実例あり。(c) 設定・BIOS・version の完全一致が前提。**推測修正はしない**（指示準拠）— 6504 stall 調査の材料として記録: 将来 stall 位置が MC 経路として裏付けられれば (b) が修正候補の方向性、同期開始点自体が問題になれば (a) が設計参照。
+- **entry-trace 実行可否（user 指示: a49f0/a46b0/a3930 の entry tracing）**: **可能**。I.16 pass12 の静的 xref 限界は runtime chokepoint では適用外 — `dispatchGuestBranch`（ps2_runtime.cpp:1874）は JALR/IndirectCall を無条件ルーティング（`#if` guard なし）、0x2E4C4C/0x2E4C58 の function pointer table（computed base）経由の呼出も IndirectCall としてここを通過するため、**scene singleton アドレスの特定は不要**。`PS2X_STRICT_RETURN_DIAGNOSTICS`（CMakeLists.txt:16・既定 OFF）は JR $ra return 用で本経路は無影響 → strict rebuild 不要。
+- **実装**: `PS2X_ENTRY_TRACE=1`（既定 OFF）— ps2_log.h `entry_trace_enabled()` + dispatchGuestBranch entry-trace block（checkpointDue yield の**前**に配置し、yield する entry も捕捉）。targets = 0x2a3930（scene pump caller）/ 0x2a46b0（phase switch）/ 0x2a49f0（phase-4 launcher）/ 0x29fea0（state-14 handler）。log = vblank / target / source / kind / a0（param_1）/ phase（[a0+8]）/ plusC / req8774（0x2FC7E4 byte）。**集約 = 各 target の初回 entry は必ず log + その後は (phase, plusC, req8774) 遷移時のみ**、cap 512 行（到達後は 1 行通知）。observation-only。
+- **plumbing**: `-EntryTrace` → `PS2X_ENTRY_TRACE=1` を online_seat_launch.ps1 / step2_paced_run.ps1 / single_speed_run.ps1 に追加。
+- **検証計画**: (1) online 短 run（baseline5 形態 = FrameDelay なし・wall signature 忠実性優先・port 32300・REACH 7000 / RATE-COLLAPSE / stall の三元終端）→ a3930/a46b0/a49f0/29fea0 のどれが入るか・phase 遷移列・wall 時点で遷移が止まるか。(2) single 短 run 対比 → 8774 が変化するか・a3090 が呼ばれるか・6504 相当を越えるか。signature = 各 1 本の再現 run、効果判定は N=5 分布で差 ≥2/5 のみ（I.12 基準）。
+- **commit**: scratch = `1b82037`（entry-trace・+92 行: ps2_log.h +14 / ps2_runtime.cpp +78・追加のみ）。main = 本 commit（online_seat_launch.ps1 `-EntryTrace` + 記録）。ビルド前 exe = 2026-12-13 02:32:13 / 60190208 B。
+- **build**: `i17_entrytrace_build`（ninja_main_dev_noltcg 増分・2026-12-13 02:48 JST 起動・pid=2196・log=scratch/i17_entrytrace_build.log・status=scratch/i17_entrytrace_build.status・対象成果物=scratch/build/PS2Recomp_unified_dev_noltcg_ninja/ps2xRuntime/ps2EntryRunner.exe）。完了は bg-build-notify 通知 + log 末尾 + 成果物 mtime/size で実確認（同期待ちしない・通知受領後は ack 不要）。
 
 ## 完了時 Memory Bank 操作
 
