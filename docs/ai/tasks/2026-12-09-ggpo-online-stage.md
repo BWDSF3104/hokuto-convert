@@ -2114,6 +2114,22 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
   - **(d) frames_behind threshold 引き上げ**（GGPO ライブラリ設定・8→16+）: rc=4 発火自体を減らす。ライブラリ変更要。
 - **Next Action 候補**: (a) frame_delay=8 test（最短・build 不要・wrapper 環境変数 1 行追加）→ 速度変化確認。(c) handshake race 調査（seat2 2/5 停止の再現性確認）。**ユーザー判断待ち**。
 
+### F. ユーザー指示（2026-12-13 01:0x JST）— 速度調査の自律継続計画（判断待ちにしない）
+
+**指示要旨**:
+1. **handshake デッドロック再現確認＋rc=4 定量を先**（Run C 同条件の短 run 最大3回）。取得: handshake 成否（seat2 2/5 再現）・vblank ~1600 以降＋battle 域速度・**rc=4 episode 回数・総待ち時間**・rollback 回数/深度・battle 進入成功時 30s+ で `[ggpo:phase:agg]`。完全停止検知で即終了。**「rc=4 retry が唯一律速」は未確定として扱う**（Run C に rc=4 定量なし）。
+2. **次に frame_delay A/B を1回**（`PS2X_GGPO_FRAME_DELAY=8` env 指定のみ・build 不要・既定値/wrapper 恒久変更なし）。比較: 速度・rc=4 回数/総待ち・rollback 回数/深度・handshake 成否。**rollback 深度悪化も明記**（delay 増大は遅い側処理速度を上げず rollback 深度を増やす恐れ）。
+3. **handshake 2/5 再現時**: log 証拠＋静的解析で原因特定。証拠確定＋最小修正明確時のみ修正・短検証実施（既定影響明記）。不明なら候補として記録・推測修正禁止。
+4. **(b) retry sleep 短縮・(d) threshold 引上げは #1/#2 定量で裏取れるまで実施しない**。
+5. 各 run: free-run 優先・GPU GS 既定・判定到達即終了・build は background_build 経由。結果記録・commit・push。**報告は完了数/総数＋全完了か明記**。
+
+**実行計画**:
+- Run D（`speedprof_d`・frame_delay=8・pid 6292・起動済み 00:55 JST）= **#2 の B 側データ**として完了待ち（停止理由なし・RULES: 実行中 runner を理由なく停止しない）。
+- Run D 完了後 → **#1**: 既定 frame_delay（default=2・env 未設定）で Run C 同条件短 run ×3（port 28500/28510/28520・TickUs=0・PhaseTiming=1・ThrottleMs=1000・PhaseAggMs=5000・TargetFrames=55000・TimeoutMs=600000）。RATE-COLLAPSE 即終了。
+- **#2 比較**: Run D（B・delay=8）vs #1 runs（A・delay=2）→ 速度/rc=4/rollback 深度/handshake 対比。
+- **#3**: #1 で再現時のみ static 解析（handshake protocol・code 1001 段階）。
+- **wrapper 変更**: `-FrameDelay` パラメータ追加済み（SYNTAX-OK・`docs/ai/tmp/step2_paced_run.ps1`・gitignore・恒久変更なし）。
+
 **Next Action**: Run C（speedprof_c）完了通知待ち → `[ggpo:phase:agg]` で **battle 律速 phase 特定** → 律速機構の静的解析＋最小修正案提示（判断はユーザー）→ 記録/commit/push/報告。**自律継続・判断待ちにしない**。
 
 ## 完了時 Memory Bank 操作
