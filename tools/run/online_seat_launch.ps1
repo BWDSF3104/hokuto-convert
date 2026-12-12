@@ -28,6 +28,8 @@ param(
     [string]$LogPrefix = "",
     [string]$ExePath = "scratch/build/PS2Recomp_unified_dev_noltcg_ninja/ps2xRuntime/ps2EntryRunner.exe",
     [string]$IsoPath = "scratch/extracted/SLPM_666.60",
+    [switch]$McSyncDiag,            # PS2X_MC_SYNC_DIAG=1 (idle sceMcSync aggregate counter)
+    [switch]$McSyncForceIdle,       # PS2X_MC_SYNC_FORCE_IDLE=1 (verification experiment: force idle -1)
     [string]$GSDll = "scratch/build/pcsx2gs/Release/pcsx2gs.dll",
     [string]$GsResources = "scratch/vendor_unified/PS2Recomp/ps2xRuntime/third_party/pcsx2gs_ref/pcsx2-gs/resources",
     [ValidateSet("", "off", "punch", "relay", "auto")]
@@ -79,6 +81,15 @@ $envMap = [ordered]@{
 $winX = if ($Seat -eq 1) { 0 } else { 660 }
 $envMap["PS2X_WINDOW_X"] = "$winX"
 $envMap["PS2X_WINDOW_Y"] = "0"
+if ($McSyncDiag) {
+    # Idle sceMcSync(-1) aggregate counter (MemoryCard.cpp); guest loading abort-path probe.
+    $envMap["PS2X_MC_SYNC_DIAG"] = "1"
+}
+if ($McSyncForceIdle) {
+    # Verification experiment (default OFF): force idle (-1) on every sceMcSync poll.
+    $envMap["PS2X_MC_SYNC_FORCE_IDLE"] = "1"
+    $envMap["PS2X_MC_SYNC_DIAG"] = "1"
+}
 if ($NatMode) {
     # NAT traversal (docs/ai/reference/nat-traversal-design.md). NatServer is
     # the rendezvous+relay mediator (tools/net/nat_server.py) host:port.

@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: H.4 完了（sleep A/B 定量・root cause は guest loading blocking・I/O/GS 非関与確認済）。次: guest loading 根治調査 = (1) fiber scheduler 状態 trace（stall 中 which fiber ready/blocked） or (2) guest PC sampling（step 中どこを実行か）or (3) Ghidra 静的解析（battle entry scene 遷移コード）。いずれも計装追加＋build 要。判断はユーザー or 自律で (1) から実施。
+**Next Action**: I.10: MC idle 仮説否定（force-idle = freeze せず高速 skip・exit 0）。variance 発見（same-source で I=通過 vs preclt=自終端）→ 過去 A/B 交絡。現 exe は battle entry 前に自終端（exit 2 rsd_main）で計測不可。次（推奨）: (1) variance baseline run 3-5 本（現 exe・無 diag・60s・逐次）で freeze/自終端/通過分布 measue → A/B 交絡判定基準。 (2) rsd_main 自終端調査（IOP kprintf 出所）。 (3) wall 調査復帰。推測修正なし（指示 #4）
 
 ## 意図 / 背景
 
@@ -2279,6 +2279,73 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **結論**: **(b) sleep 短縮は overshoot 短縮に有効だが root cause ではない**。stall 総時間は **seat2 の guest loading 完了時間**で決定。根治には **guest loading blocking の原因特定**（sema wait / scheduler / guest code）が必要。
 
 **Next Action**: Run C（speedprof_c）完了通知待ち → `[ggpo:phase:agg]` で **battle 律速 phase 特定** → 律速機構の静的解析＋最小修正案提示（判断はユーザー）→ 記録/commit/push/報告。**自律継続・判断待ちにしない**。
+
+### I.5 長期 step 検出器と freeze 再現 run（2026-12-13）
+
+- **計装**: `PS2X_LONG_STEP_DIAG` / `PS2X_LONG_STEP_MS`（既定 OFF・しきい値既定 100ms）を `PS2Runtime::step` に追加（scratch commit c243f5a）。超過時 `[long-step] frame/elapsed_ms/vblank` + `[sched-counters]` + `[long-step:trace]`（dispatch PC 履歴 64・cap 20 event）。wrapper に `-LongStepDiag/-LongStepMs`。
+- **speedprof_j（LongStepMs=100）**: BOOT-ANOMALY（86s で 139 vblank・battle entry 未到達）→ **無効**。F と同 pattern の boot crawl。
+- **longstep_run**: `-Command` 内相対パスが解決されず exit 64（即死）。**教訓: background_build -Command は絶対パス必須**。
+- **longstep_run2（LongStepMs=2000・port 29100）**: boot は低速だが進行（25s で 563）→ **vblank 644 で両 seat 完全凍結**（START-ANOMALY kill・62s）。特徴:
+  - observer（frame-timing）は凍結中も 1.5-2s 間隔で生存出力（win_frames=0）→ **step は返回し続けている = 単一 long step ではなく spin-freeze（guest sema 待ち・scheduler idle）**。Run D の 20.7s 単一 step block とは**別 signature**。
+  - `[long-step]` は boot frame=0 の 7.0s step のみ捕捉（>2s）。644 凍結は >2s step ではない。
+  - guest の最後の出力は **MC 操作完了後**（`[MC] GetInfo/Sync/GetDir '/BISLPM-66660'/Sync`・すべて result=0）→ MC 操作のブロッキングではなく完了後凍結。
+  - **Run D / Run G は 644 を通過済み**（6501 到達）→ 644 凍結は決定論でない（intermittent・timing/state 依存）。
+- **boot crawl 分布**: diag flag 付き run（F=R010・J=LongStep100・run2=LongStep2000）は boot crawl/低速、diag なし run（D・G）は正常 boot（43s で 6501）。LONG_STEP_DIAG の per-step chrono は無視できるコストだが相関あり → 未確定（Defender 初回スキャン説も併存・run2 は同 exe 2 回目起動でも crawl）。
+- **次 run（semadiag_run・port 29200）**: 既存 `MAIN_SEMA_DIAG=1` + `SEMA_DIAG_FROM_VBLANK=600`（644 凍結帯カバー・新計装不要）で凍結直前の **sema 待ち対象（sema ID・signaled 有無）**を直接捕捉。LongStepDiag OFF で交絡除外。FrameDelay 8・target 7000・timeout 100s。
+- **判定計画**: 凍結再現 + sema diag に未 signaled sema 待ち → guest が host signal を待っている（host callback 経路の欠落候補）/ sema 操作が正常だが vblank のみ停止 → guest 側 loading ロジック or counter 系。凍結不复現 → intermittent 再試行 or watchdog 計装へ。
+
+### I.6 凍結再現率と原因候補の切り分け（2026-12-13 01:35-01:45）
+
+- **再現率**: 01:30 以降の全 run（J=crawl・run2=644 凍結・semadiag=604 凍結・plain=644 凍結）**4/4** crawl/凍結。01:30 之前的 run（G=01:05 exe・I=01:23 exe）は 644 を通過し正常。
+- **exe 差分**: G→J のコード差分は 563942f（peer-sleep gate・default 45=legacy）と c243f5a（long-step・env-gated・OFF 時は chrono 2 回のみ）のみ。**両方とも表面上無実**（diff 確認済み・c243f5a は 30 行すべて gate 内）。
+- **wrapper 無実**: PeerSleepMs default 0 = unset → guest 既定 45ms（echo の PEER_SLEEP_MS=0 は wrapper 変数値で誤解を招く表示のみ）。
+- **機械状態**: freeze 帯に MsMpEng/strata 等の CPU hog なし（instantaneous ~1.3 cores busy・disk 0%）。strata private 58.3GB / WS 26.2GB（64GB 機・free 10.3GB・pagefile 使用 2.4GB）= 圧迫あるが致死的でなく因果未確定。
+- **凍結 signature（plain/run2 両 seat 一致・227 行）**: `sceDmaSend ch=0x1000a000` の **tadr=0x4b7500 / 0x437500 交替 retry loop** → `[MC] GetInfo/Sync/GetDir '/BISLPM-66660'/Sync`（全 result=0）→ 凍結。observer 生存（step 返回）・sema 操作ゼロ（semadiag で実測・create-params のみ）・vblank 停止 = **guest busy/poll spin で sema を経由しない待ち**。DMA stub は同期完了 + 強制 cause（Support.h:1392-1406）で単発 send はハングしない → retry 自体が guest 側の完了待ちループ。
+- **判定 run（plain_run2・port 29400）**: idle 機械で plain config 再実行中。凍結再現 → 決定論的 freeze（exe or 機械永続状態）→ 次は 563942f+c243f5a revert + 増分 build で A/B。不复現 → 01:30-01:40 の一時的窓（strata メモリ閾値 or Defender）→ D/G/I のデータを有効とみなし凍結線は一旦保留。
+- **未解決の問い**: guest が 644 で何の完了を待ち retry しているか（DMA tag done? MC? scene load?）= Ghidra 静的解析 or retry loop 内の guest PC 採取が必要。
+
+### I.7 凍結は online 2-seat 固有（single 通過・2026-12-13 01:44）
+
+- **G/I 訂正**: G（01:14）・I（01:23）は boot 正常（burst 2043/2465 を 26s で通過・644 無停止）。current run（J/run2/semadiag/plain/plain2）のみ 604-644 で停止。**「G/I も 644 で停止→回復」ではなかった**。
+- **window env は G/I にも存在**（online_seat_launch.ps1 は 01:05 commit で両 seat に設定済み）→ discriminator ではない。
+- **single_repro（exe 01:30:13・single-seat）: 通過**（644 を 11s で通過し 14672 vblank・avg 253/s・exit 0）→ exe 全体と机械状態の致死性は否定。
+- **再現率整理**: online 2-seat + exe(01:30:13) = 5/5 凍結（J crawl・run2 644・semadiag 604・plain 644・plain2 644）。online 2-seat + exe(≤01:23:11) = 通過（D/G/I）。single + exe(01:30:13) = 通過。→ **online 2-seat × 現 exe の interaction のみ凍結**。
+- **code 差分の再検証**: I→J は c243f5a（ps2_runtime.cpp の step() のみ・env-gated・OFF 時 inert）のみ。single も step() を通るため gated code 有罪説と矛盾 → **build 不整合 or 外部要因（01:30 以降永続・2 プロセス run のみ顕在）** のいずれか。
+- **旧 exe A/B は不可**: unified ツリーの exe は 01:30:13 に上書き済み。他 build ツリーの exe は 12/2-12/11 で online stage コードベースと異なる（交絡）。
+- **decisive test（preclt）**: ps2_runtime.cpp を 563942f（c243f5a 前）へ checkout → 増分 build → online plain run（port 29500）。通過 → c243f5a 有罪（gated でも微妙影響・subtle 調査へ）/ 凍結 → 外部・時間要因（Defender 00:31 quick scan・exclude 不在・検知 4 件は文脈未確認）を疑い継続。
+
+### I.8 discriminator 確定と detector revert（2026-12-13 01:48）
+
+- **preclt_run（exe = 563942f 状態・01:45:43 build）: 644 通過**（45s で 3519）。ただし (a) 3519 で ~6s stall → 回復、(b) 両 seat が 4674/4633 で **exit=2 自終端**（~106s・crash signature なし・GS summary は vsyncs 4096 まで正常・frame-timing は 4674 まで出力）。pre-c243f5a exe も完全 clean ではないが 604-644 freeze は再現せず。
+- **discriminator 確定**: pre-c243f5a 系 exe（speedagg/winpos/thresh16/peersleep + preclt）= **5/5 が 644 通過**（D/G/H/I/preclt）。HEAD 系 exe（c243f5a 込み）= **5/5 が 604-644 freeze**（J/run2/semadiag/plain/plain2）。single + HEAD = 通過。→ **c243f5a が binary  discriminator**。ただし diff は OFF 時 inert で機構未知（single 通過との矛盾も残る）= 因果確定は相関レベル。
+- **対応**:  Working tree の 563942f 状態 ps2_runtime.cpp を **revert commit e6c2a3b**（scratch local・push せず）として確定。exe は revert 状態のまま（再 build 不要）。detector は c243f5a から復元可能（別形態再追加の候補: chrono ではなく vsyncTick 差分、step 外配置）。
+- **rate-limiter 主線結論不変**: step 非律速（G: step_avg 3.9-4.3ms）・battle entry の peer-wait retry loop が律速（~8s/window）・frame_delay=8 で rc=4 ゼロ（D）・guest loading block（6504/3519 帯）が残存課題。
+- **次（推奨）**: **Ghidra 静的解析**で guest 側 stall 領域の待ち対象を特定（vblank 604-644 の sceDmaSend retry loop と 6504/3519 loading block）。理由: 計装なし・build/run コスト零・毒性計装（detector/R010）の freeze リリスク回避。代替: (1) detector 別形態再追加（run コスト発生・freeze 再燃リスク）、(2) preclt exit=2 自終端調査（blocker ではない）、(3) wall 調査復帰（user 指示で保留中）。
+
+### I.9 Ghidra 静的解析: 待ち対象 = sceMcSync idle（-1）の abort マッピング（2026-12-13 02:00）
+
+- **stall 領域の guest 構造**（Ghidra hokuto_ee_gp2・StallXref.java headless）:
+  - loading 状態機械 = `FUN_0029f280` / `FUN_0029edf0`（variant 2 種）。stage counter `DAT_003924a0`・state index `DAT_0039249c`（`FUN_0029ea60()` = read）。
+  - dispatch = `FUN_0029eaf0`: state で関数ポインタ table（`PTR_LAB_002f9140` / 0x2F91C4 群）を index。state machine 関数は table 経由でのみ呼ばれる（直接 call なし）。
+  - per-frame driver = `FUN_002a0700`: poll `FUN_0029e8d0()` → 1: `FUN_002a1040` + state==param で完了 return 0 / 2: retry counter `DAT_003924a8`++、30 回毎 `FUN_0029e7e0()`、error `FUN_0029ea40()`→1/2 で `FUN_002a2c80(code)` = **machine reset（stage=0・counter=0）= retry loop**。
+  - state machine 末尾: `FUN_0029ea60() != 0xd/0x13` なら stage=0 + return 1（keep alive = 再試行）。
+- **待ち対象 = sceMcSync**（sub_001110D8 wrapper）: `FUN_0029e8d0` = `FUN_0029e330(1)` → `sceMcSync(cond, 0x38b414, 0x38b418)`。guest mapping: **return 1→continue / 0→wait / -1→abort(2)**。
+- **signal 側（host）= 我々の MC stub**（MemoryCard.cpp sceMcSync）: pending 無ければ **return -1**（-1 path は log しない = freeze 帯で Sync log が止まる理由と整合）。pending 有れば log + return 1。
+- **retry/abort 連鎖**: -1 → e8d0=2 → a0700: retry++/error path → a2c80 reset → machine 再始動 = 604-644 のsceDmaSend/MC retry loop と整合（sceDmaSend retry は machine cycle 毎の再 upload と推測・未確認）。
+- **機構仮説（未確認・検証要）**: 我々の MC は同期完了モデルで async contract を破壊（real hw では operation in-flight 中に Sync=0、完了後 1、idle -1）。guest が loading 中に毎 frame Sync を poll する構造だと、同期完了モデルでは idle gap → -1 → abort → retry loop。**timing 依存** = intermittent・online/single 差・c243f5a の step timing shift で反転、という観測と整合するが**未確定**。
+- **state 書込元**: `FUN_0029ebd0`（request 時 state=1・counter reset）/ `FUN_002a2c80`（error/次 state 設定）。0xd/0x13（done 値）の書込元は未特定（table handler 経由の候補・未確認）。
+- **検証計装（指示 #2 準拠: step 外・集約・env-gated 既定 OFF）**: `PS2X_MC_SYNC_DIAG=1` で sceMcSync の idle(-1) path を集約 count（500 回毎 log `[mc-sync-diag] idle_syncs=N`）。build: mcsyncdiag_build。検証 run: 約 1 分（freeze は 25-35s で顕在）。**freeze 再現 + idle_syncs 増加 = 仮説確認**。確認後の最小修正候補: async MC operation の deferred completion（in-flight 期間の再現）or idle 時の return 値調整（libmc 他 caller への影響要確認・未確定）。
+
+### I.10 force-idle 検証で MC idle 仮説否定・variance 発見（2026-12-13 02:03）
+
+- **mcsync_run（diag のみ・freeze 再現 run）**: 644 **通過**（26s で 1665/1819）→ 5493/5616 で両 seat **exit=2 自終端**（battle entry 未到達）。`[mc-sync-diag] idle_syncs` = **0**（正常進行中に idle poll 皆無）。
+- **exit=2 終端 signature**: `[ps2xIOP] [IOP Kprintf] Exit rsd_main`（IOP 側 main 終了）。preclt（4674）・mcsync（5493/5616）とも同 pattern。battle entry 計測の blocker。
+- **mcforce_run（PS2X_MC_SYNC_FORCE_IDLE=1・全 Sync=-1）**: **freeze せず・高速**（25s で 5596/5527・398/s・loading machine abort = skip）→ **exit 0 CLEAN 終端**（missing_target=3）。→ **「idle -1 → abort → freeze」連鎖否定**（abort は freeze でなく skip/加速）。I.9 の待対象構造（sceMcSync poll・-1→abort mapping）はコード証拠として確定のまま、**freeze 機構との紐付けは否定**。
+- **variance 発見（重要）**: same-source（563942f = I exe と preclt exe 同一ソース）で **I（peerSleep=10）= 6964/6509 到達 vs preclt（peerSleep unset）= 4674 自終端**。source 同一で結果乖離 ⇒ **run 間 variance 強く、過去の exe A/B（c243f5a discriminator 含む）は交絡可能**。5/5 vs 0/5 は strong だが I vs preclt の乖離が variance の存在を実証。
+- **current exe の battle entry 到達不能**: revert 系 exe（preclt/mcsync/mcforce）は battle entry（6501）前に自終端（exit 2 rsd_main / exit 0 missing target）。G/I（旧 exe）は到達。**battle entry 計測は現 exe で不可**（variance 依存か rsd_main 終端かの切り分け未）。
+- **確定事項（コード証拠）**: 待対象 = sceMcSync poll の mapping（1→continue/0→wait/-1→abort）；driver = FUN_002a0700（retry counter・30 回毎 e7e0・error→a2c80 reset）；state machine = FUN_0029f280/edf0（table dispatch・state 0xd/0x13 末尾チェック）；state 書込元 = FUN_0029ebd0（=1）/FUN_002a2c80（error/次）。
+- **未確定事項**: (1) freeze（HEAD exe 604-644）の機構（MC idle 否定後残る候補: DMA/VIF 割込待ち・fiber blocked・scheduler idle・variance  coincidence）、(2) c243f5a 相関の機構、(3) exit=2 rsd_main 自終端の原因、(4) 0xd/0x13（done state）の書込元、(5) run 間 variance の分布。
+- **次候補（推奨順）**: **(1) variance baseline run 3-5 本**（現 exe・無 diag・60s window・逐次）: freeze/自終端/通過の分布 measue → 以降の A/B の交絡判定基準。理由: 全比較が variance に交絡しており、基準なしの A/B は解釈不能。 **(2) rsd_main 自終端調査**（IOP 側 kprintf 出所・GGPO/peer 関係か boot 完了か）: battle entry 計測の前提。 **(3) wall 調査復帰**（user 指示保留中・online 線が計測不能な間の代替）。推測修正は行わない（指示 #4）。
 
 ## 完了時 Memory Bank 操作
 
