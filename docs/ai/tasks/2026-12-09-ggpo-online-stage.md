@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: I.30: run2 = 601 freeze clean 再現（両 seat 起動成功・seat1 crash なし・peer 不在交絡なし・両 seat exit=2 self-exited at vblank 600/601・i25semacap と同一）＋ゲート分離成功再確認（両 seat [sched-counters] 0 行・run1 608/run2 600-601 整合）＋orphan/deadlock 捕捉ゼロ（trigger 0・gs-backend 0）＋sema4 ハンドシェイク進行中（thread1 signal pc=0x102788 ra=0x123540／thread2 wait pc=0x1027a8 ra=0x2984b4・count 0↔waiters）→ **601 freeze は Ready orphan でも捕捉可能 sema deadlock でもない**（orphan scan 活性なのに捕捉ゼロ＋sema4 進行=running_thread=0 でない・waiter count 0 持続でもない）、待ち対象未特定、exit=2 直接機構未確定（runner stall detector/guest wait/peer sync 候補）。freeze 点 drift 既知（601/644/2359/6504/12430・644=既知 0x2840a8 sema deadlock 停止点）→ run3 以降で捕捉可能点（644 等）当たりうる（scan は freeze 点発火=drift robust）。next: run3 再投入済（pid17368・04:54:05・同 script・run2 _r2 保全）— 指示3 同条件最大5本（N=5 分布基準・単run禁止・各 run 後記録 commit push）。捕捉可能点に当たり orphan/deadlock 捕捉発火→待ち対象特定・最小修正確定時のみ修正＋短検証 run、未確定なら推測修正しない。全 run inconclusive（捕捉ゼロ）なら判断待たず現 exe/source 保全（scratch a47f9ac＋exe hash 0F83BBE8）→dff50b5 clean rebuild→6504 wall（重さ・最優先）調査 pivot（復元手順記録）。freeze と wall 同一根本は断定しない。.114 seat 再試行しない。
+**Next Action**: I.31: run3 = 601 freeze 2回目 clean 再現（両 seat 601 exit=2・run2 一致・peer 不在なし・seat1 起動成功）＋ゲート分離維持再確認（両 seat sched-counters 0・run1/2/3 整合）＋捕捉ゼロ（orphan/deadlock/gs-backend 0・sema4 ハンドシェイク進行中=runnable thread 保持）→ **現 exe（gate 分離・1b82037 base）の freeze 点は ~601 で安定（644 等へ drift せず）**、かつ 601 は Ready orphan でも捕捉可能 sema deadlock でもない・待ち対象は scan で特定不能・exit=2 直接機構未確定。next: run4 再投入済（pid17844・04:57:20・run3 _r3 保全）— 3本目確認 run。再び 601＋捕捉ゼロなら（freeze 安定より高確率）**clean inconclusive 3本** となり判断待たず現 exe/source 保全（scratch a47f9ac＋exe hash 0F83BBE8）→dff50b5 clean rebuild→6504 wall（重さ=最優先）調査 pivot（復元手順: 現 scratch 状態 backup branch/patch 保全→dff50b5 checkout→build→wall 調査→復元・記録）。run4 が 644 等へ drift し捕捉→待ち対象特定・最小修正確定時のみ修正＋短検証 run、未確定なら推測修正しない。freeze と wall 同一根本は断定しない。.114 seat 再試行しない。各区切り 記録/commit/push。
 
 ## 意図 / 背景
 
@@ -2604,6 +2604,15 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
 - **結論: 601 freeze は Ready orphan でも捕捉可能 sema deadlock でもない**: orphan scan 活性（SEMA_DEADLOCK 伝播・I.29 確定）なのに捕捉ゼロ＋sema4 ハンドシェイク進行 → **Ready orphan 仮説は 601 で不支持**、かつ「waiter あり count 0 が 2400 pass 持続」デッドロックでもない（sema4 count は変動）。**待ち対象は未特定**。exit=2 は 600/601 での self-exit（GS fatal でない・orphan/deadlock 捕捉でもない）— その直接機構は未確定（候補: runner stall detector／guest 側 wait／peer sync）。
 - **freeze 点 drift・644 は既知 sema deadlock 停止点**: I.26 漂移確定（601/644/2359/6504/12430＝同一停止点クラス・host timing 敏感）。I.21/I.22: 644 = 既知 0x2840a8 sema deadlock 停止点。run2 は 601（非捕捉）に到達 — run3 以降で捕捉可能な点（644 等）に当たりうる（orphan/deadlock scan は freeze 点発火＝drift に robust）。
 - **next（run3 再投入・指示3 最大5本）**: `i29orphan_run3`（pid=17368・04:54:05 JST・同 script/prefix/port・run2 log `_r2` 保全）。run3/run4 で捕捉可能 freeze 点（644 等）に当たり orphan/deadlock 捕捉発火→待ち対象特定・最小修正確定時のみ修正＋短検証 run、未確定なら推測修正しない。全 run inconclusive（捕捉ゼロ）なら判断待たず現 exe/source 保全（scratch `a47f9ac`＋exe hash `0F83BBE8`）→ `dff50b5` clean rebuild → 6504 wall（重さ・最優先）調査へ pivot（復元手順記録）。freeze と wall の同一根本は断定しない（指示5）。.114 seat 再試行しない。
+- **commit**: main = 本 commit（記録・scratch ツリー `a47f9ac`・本 section は記録のみで HEAD 不変）。
+
+### I.31 i29orphan run3 = 601 freeze 2回目 clean 再現（run2 一致・両 seat 601 exit=2）＋ ゲート分離維持再確認（両 seat sched-counters 0）＋ 捕捉ゼロ → freeze は ~601 で安定（644 へ drift せず）・orphan/deadlock でない＋ run4（3本目）投入（2026-12-13 04:57）
+
+- **run3 結果（`i29orphan_run3`・wrapper exit=1・elapsed 1分8秒・**両 seat 起動成功**）**: seat1 pid=9896／seat2 pid=16060。両 seat **burst→600→601** → **両 seat exit=2 self-exited（vblank 601・frame_timing_lines=34）** = **run2 と一致（601 freeze・clean・peer 不在交絡なし）**。run3 log は `_r3` 保全。
+- **ゲート分離維持再確認**: 両 seat `[sched-counters]` **0 行**（run1 608／run2 600-601／run3 601 整合＝per-frame 抑制安定的有効）。`[main-sema-diag]` 各 22 行。
+- **捕捉ゼロ（両 seat）**: ready-orphan 0・sema-deadlock 0・gs-backend 0。sema4 ハンドシェイク進行（601: thread1 signal-after pc=0x102788 ra=0x123540 result=4／thread2 wait-before）＝ scheduler runnable thread 保持。
+- **結論強化: 601 freeze は安定・orphan/deadlock でない**: run2＋run3 とも 601 到達 clean run（両 seat）＋捕捉ゼロ → **現 exe（gate 分離・1b82037 base）の freeze 点は ~601 で安定（644 等へ drift せず）**、かつ 601 は **Ready orphan でも捕捉可能 sema deadlock でもない**（sema4 活性・scan 無効）。**601 freeze の待ち対象は orphan/deadlock scan では特定不能**。exit=2 は 601 self-exit（GS fatal でない・捕捉でもない）・直接機構は未確定。
+- **next（run4 投入・3本目・指示3 最大5本）**: `i29orphan_run4`（pid=17844・04:57:20 JST・同 script・run3 log `_r3` 保全）。run4 は3本目確認 run — 再び 601＋捕捉ゼロなら（freeze 安定より高確率）**clean inconclusive 3本** となり、判断待たず現 exe/source 保全（scratch `a47f9ac`＋exe hash `0F83BBE8`）→ `dff50b5` clean rebuild → 6504 wall（重さ・最優先）調査へ pivot（復元手順も記録: 現 scratch 状態を backup branch/patch 保全→dff50b5 checkout→build→wall 調査→復元）。run4 が 644 等へ drift し捕捉→待ち対象特定・最小修正確定時のみ修正。freeze と wall の同一根本は断定しない（指示5）。.114 seat 再試行しない。
 - **commit**: main = 本 commit（記録・scratch ツリー `a47f9ac`・本 section は記録のみで HEAD 不変）。
 
 ## 完了時 Memory Bank 操作
