@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: I.22: entrytrace3 = 現行 exe 4/4 決定論的 644 freeze（既知 0x2840a8 sema デッドロック停止点・hard blocker・wall 6504 到達不能）。entry-trace 清白（noflag1 OFF も 644）。baseline5（旧 exe）4/5 が 644 越え → 退行/drift 未解決（診断コミット gated 追加のみ = 矛盾）。next（推奨）: decisive = dff50b5（pre-診断・baseline5 状態）から rebuildして 644 確認 → pass=退行（bisect 隔離+修正で 644 通過回復）/ freeze=既知 sema デッドロック（sema/scheduler root 調査・KI-25 優先度反転候補・重さの根本）。コスト: rebuild ~30分（checkout+full build+run+restore）。
+**Next Action**: I.23: Path A 退行判定実験 進行中 — dff50b5（baseline5 exe 状態・系譜確定済み）増分ビルド投入済み（i23_regress_build・pid=15664・log scratch/i23_regress_build.log・status 同 .status・build前 exe 60191232B@03:00:09）。scratch 作業ツリー=dff50b5 状態（3ファイル -209行・HEAD 1b82037 不変・restore 必須: checkout HEAD + rebuild）。build 完了通知後 i23regress_run（-PortBase 32700・baseline5 正確形態 TickUs 0/PhaseTiming 1/LoopTiming 0/ThrottleMs 500/PhaseAggMs 5000/TargetFrames 7000/TimeoutMs 65000/SampleSec 5/FrameDelay 8・診断 flag なし）: 644 通過→退行確定→bisect（e0b62b7→d9e55d0+548b29e→1b82037）隔離+修正; 644 freeze→既知 sema デッドロック（0x2840a8/sema 4/9/10/KI-25 優先度反転候補）→root 調査（重さの根本）。
 
 ## 意図 / 背景
 
@@ -2504,6 +2504,17 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
 - **baseline5 退行が未解決（paradox）**: baseline5（旧 exe・02:06・watchdog/slot-trace/entry-trace code 未満）は **4/5 が 644 越え 6504 wall 到達**。現行 exe は 4/4 が 644。診断コミット（watchdog e0b62b7 / slot-trace d9e55d0 / entry-trace 1b82037）= **gated insertions のみ** → semantically inert かつ guest は決定論的（SCHED_DETERMINISTIC）→ **gated code が guest 実行を変えると normally 思えない**矛盾。候補: (a) baseline5 exe 状態の不確実性（記憶相違 or 別ビルド）、(b) codegen shift が timing-sensitive 停止を誘発、(c) 644 停止は既知非決定論 sema デッドロックで現条件が決定論的に着地。
 - **推奨（next step・重さ解決の最優先）**: 644 freeze 解消が先。decisive test = **pre-診断コミット（dff50b5 = baseline5 exe 状態）から rebuildして 644 を確認**: pass → 退行は watchdog/slot-trace/entry-trace 起因（bisect  Isolates）・freeze → baseline5「pass」は記憶相違/条件差で 644 = 既知 sema デッドロック（root 修正 = sema/scheduler 調査・KI-25 優先度反転候補）。または退行問題を飛ばし **sema デッドロック（0x2840a8 / sema 4/9/10）root 調査**に直接進む（重さの根本原因・644 freeze と wall 両方の可能性）。
 - **commit**: main = 本 commit（記録のみ・コード変更なし）。
+
+### I.23 Path A 退行判定実験 起動: dff50b5（baseline5 exe 状態）増分ビルド投入（2026-12-13 03:29）
+
+- **自律進行依据**: user 指示「判断を待たない」＋重さ解決が最優先（644 freeze は wall 6504 を遮断する hard blocker）＋ AGENTS.md scratch 隔離検証実験例外（可逆・基準状態と差分の記録可能）。Path A は I.22 で推奨済みだった decisive test。
+- **系譜確定（baseline5 exe = dff50b5 状態）**: コミット時刻（JST）= dff50b5 02:03:15 → baseline5 run 02:06-02:10 → e0b62b7（watchdog）02:23:40 → d9e55d0（slot-trace）02:31:47 → 548b29e（slot-trace log）02:35:45 → 1b82037（entry-trace）02:46:03。I.12 同時記録「現 exe=revert+mcdiag+forceOFF」= dff50b5 状態と整合。**訂正**: I.19 の「baseline5 exe 548b29e」記述は誤り（548b29e は baseline5 run の後）→ I.12 基準で dff50b5 状態に訂正。
+- **stale object 除外根拠**: 診断コミット範囲（dff50b5..HEAD = +209 行・3 ファイル）は ps2_runtime.h（layout header）に未変更 → 12-11 の stale object/ODR 機構は適用外 → **増分ビルドで忠実再現可能**（i17 と同一系統・ninja 増分）。
+- **操作**: `git checkout dff50b5 -- ps2xRuntime/include/ps2_log.h ps2xRuntime/src/lib/ps2_runtime.cpp ps2xRuntime/src/main.cpp` → `git diff --stat HEAD` = 3 files・**-209 行**（診断追加のexact逆）を実確認。作業ツリー = dff50b5 状態（staged）・HEAD=1b82037 は不変。
+- **build**: `i23_regress_build`（background_build.ps1 start・**pid=15664**・03:28 JST 起動・log=`scratch/i23_regress_build.log`・status=`scratch/i23_regress_build.status`・command=`ninja_main_dev_noltcg.ps1 -Mode build`（増分・既定 BuildDir=PS2Recomp_unified_dev_noltcg_ninja）・対象成果物=`scratch/build/PS2Recomp_unified_dev_noltcg_ninja/ps2xRuntime/ps2EntryRunner.exe`）。**ビルド前 exe = 60191232 B @ 2026-12-13 03:00:09**（i17 build）。完了は bg-build-notify 通知＋log 末尾＋成果物 mtime/size で実確認（同期待ちしない）。
+- **build 後 run 計画（次の一手）**: `i23regress_run` — `-PortBase 32700`・baseline5 正確形態（`-TickUs 0 -PhaseTiming 1 -LoopTiming 0 -ThrottleMs 500 -PhaseAggMs 5000 -TargetFrames 7000 -TimeoutMs 65000 -SampleSec 5 -FrameDelay 8`）・診断 flag なし・`docs/ai/tmp/step2_paced_run.ps1`。**判定**: (a) 644 通過（battle entry 6501/6504 到達または他の停止点）→ 退行 = watchdog/slot-trace/entry-trace 起因 → bisect（e0b62b7 → d9e55d0+548b29e → 1b82037 の順）で隔離＋修正し 644 通過を回復。(b) 644 freeze → baseline5「pass」は条件差/drift → 644 = 既知 sema デッドロック（0x2840a8・sema 4/9/10・KI-25 scheduler 優先度反転候補）として root 調査（重さの根本）へ。
+- **restore（実験後・必須）**: `git checkout HEAD -- <3 files>` で 1b82037 状態へ復元＋rebuild で exe を現行状態へ戻す。復元まで作業ツリーは dff50b5 状態（staged・本記録でrecoverable）。
+- **commit**: main = 本 commit（記録のみ・scratch tree は実験中のため commit しない・HEAD 1b82037 は不変）。
 
 ## 完了時 Memory Bank 操作
 
