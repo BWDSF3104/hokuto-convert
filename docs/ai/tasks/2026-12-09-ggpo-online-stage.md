@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: I.20: entrytrace2 = entrytrace1 完全一致（決定論的）・644 freeze 2/2・baseline5 との paradox（entry-trace 非毒性確定なのに決定論的 freeze）。noflag1_run（pid 14800・port 32500・現行 exe を -EntryTrace なし = entry-trace gated OFF・同 exe clean isolation）実行中 → 完了通知後: 644 越えれば entry-trace 起動が原因（inert 結論矛盾・再調査 or entry-trace 外して wall 捕捉）、再 freeze なら 644 は現行 exe 固有（既存 blocker 調査）。wall（6504）越えたら [entry-trace] で stall 位置（session 誘発か guest 側か）特定。
+**Next Action**: I.21: noflag1（entry-trace OFF）も 644 freeze → entry-trace 清白確定。644 freeze = 既知 0x2840a8 sema デッドロック停止点（main-wall task / KI-25 級 / 非決定論 drift 文書化済・pc==ra 自己ループ・dma=gif=509）。診断コミットは gated 追加のみ（回帰 vector 外）。baseline5（旧 exe）4/5 が 644 越え、現行 exe 3/3 が 644。drift vs 決定論 未決。entrytrace3_run（pid 10024・port 32600・現行 exe 4 本目）実行中 → 完了通知後: 644 再 freeze（4/4）なら 0x2840a8 sema デッドロックを hard blocker 調査、644 越えなら非決定論確定 + wall 捕捉。重さの根本原因 = sema デッドロック（main wall・KI-25 scheduler 優先度反転候補）。
 
 ## 意図 / 背景
 
@@ -2483,6 +2483,17 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
 - **判別 test（clean isolation・同 exe・投入済）**: `noflag1_run`（pid 14800・port 32500・**現行 exe 1b82037 を -EntryTrace なし** = entry-trace gated OFF・baseline5 同形態・03:08 JST 起動・log=scratch/noflag1_run.log）。**同 exe で entry-trace ON/OFF のみ差分** → 判別が clean:
   - noflag1 が 644 越え（6501/6504 到達）→ **entry-trace 起動**が 644 freeze の原因（inert 結論と矛盾 → 起動経路を再調査・または entry-trace を外して wall 捕捉）。
   - noflag1 も 644 freeze → 644 freeze は**現行 exe 固有**（entry-trace 起動に依らず）→ baseline5「pass」は別 exe か記憶相違 → 644 freeze/exit 2 を既存 blocker として調査。
+- **commit**: main = 本 commit（記録のみ・コード変更なし）。
+
+### I.21 noflag1: entry-trace 清白確定・644 freeze = 既知 0x2840a8 sema デッドロック停止点・drift/決定論 未決・entrytrace3 投入（2026-12-13 03:16）
+
+- **noflag1_run（現行 exe 1b82037・`-EntryTrace` なし = entry-trace gated OFF・port 32500・03:08 起動）**: exit 3（START-ANOMALY kill・4 samples <5/s）・**両 seat vblank 644 freeze**。seat1 entry-trace count=**0**（OFF 確認・plumbing リークなし）。→ **644 freeze は entry-trace ON/OFF に関わらず発生 = entry-trace 清白**（I.19/I.20 の paradox 解決: 644 freeze は entry-trace 毒性ではない）。
+- **git 確認（診断コミット範囲）**: watchdog `e0b62b7` = main.cpp **+61（insertions のみ）**・slot-trace `d9e55d0` = main.cpp **+52（insertions のみ）**・slot-trace-log `548b29e` = main.cpp +4・MC diag `dff50b5` = MemoryCard.cpp +30。**全て pure gated 追加（既存行変更なし）** → gated-OFF の noflag1 に回帰 vector 無し。
+- **baseline5 logs 実確認（scratch/baseline5_*_err.log・02:06-02:10・旧 exe・watchdog/slot-trace/entry-trace code 未満）**: **4/5 が 644 越え 6501/6504（wall）到達**（baseline5_2/3/5 両 seat battle_entry=6501 last_vblank=6504・baseline5_4 seat2 も 6504）・**1/5 早期停止**（baseline5_1: seat1 last_vblank=5・seat2=5622・非対称 = 非決定論的）。→ baseline5（旧 exe）は 644 を越えた。
+- **644 停止 = 既知停止点**: `2026-12-05-main-wall-sema-pump-scheduler-diag.md:179`「pc=0x2840a8 ra=0x2840a8（自己ループ）・dma=gif=509 凍結」`:189`「停止点は run 間漂移: 644/12430/wall@98450/191000・非決定論・host タイミング/競合が候補」`:216`「早期停止調査は本体1/3隣接（未承認）のため行わない」= **KI-25 回帰停止点（semaphore wait 系統）同一クラス**。KI-25（`KI-20261204-25-jumpin-1e1a70-regression`）= scheduler 優先度反転候補（main thread 常走・thread3/4 sema wait 放置）。`r004-jump-in-gap-loop.md:73`: 0x1f9190 登録 → 644 stall（取り消し済み・禁止）。
+- **判定（drift vs 決定論・未決）**: 現行 exe は **3/3 が 644**（entrytrace1/2 + noflag1）・entrytrace1/2 は entry-trace data 完全一致。一方 baseline5（旧 exe）は 4/5 が 644 越え。診断コミットは gated 追加のみ（回帰 vector 外）+ ドキュメントが停止点非決定論を確認 → **最有力は非決定論的 drift（host timing/競合依存）**: 現行 run（03:01-03:09）は 644 に着地・baseline5（02:06-02:10）は 6504 へ drift。ただし 3/3 全 644 は不自然で、決定論 vs drift の確定は未。
+- **entrytrace3 投入（判別・現行 exe 4 本目）**: pid 10024・port 32600・同形態 + -EntryTrace・03:16 JST 起動・log=scratch/entrytrace3_run.log。判定基準: **644 再 freeze（4/4）→ 決定論寄り → 0x2840a8 sema デッドロックを hard blocker として調査**; **644 越え（6501/6504 or 12430/29623）→ 非決定論確定 → entry-trace で wall/停止点捕捉**。
+- **根本原因方向（重さ）**: **semaphore デッドロック（0x2840a8 / sema 4/9/10 / KI-25 scheduler 優先度反転候補）= main wall**。644 freeze と 6504 wall は同一根本の別 drift 点の可能性。決定論的話、この sema デッドロックが重さ解決の修正対象。
 - **commit**: main = 本 commit（記録のみ・コード変更なし）。
 
 ## 完了時 Memory Bank 操作
