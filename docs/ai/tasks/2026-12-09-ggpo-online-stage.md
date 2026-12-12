@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: I.14: wall watchdog 実装・signature 採取済（wall = state 14 (0xE) terminal halt・retry/in-progress 皆無 = guest 側 terminal error・wait 型でなし）。state 14 = a2c80(0xE)（f280 case8/edf0 case10: f7c0 icon.sys==1）+ 他 2 site。table[14]=0x29FEA0 non-NULL だが進行無効。最小修正未確定 → 推測修正なし。次（推奨）: (1) watchdog 高頻度化（500ms）で state 14 遷移 call 特定。 (2) 静的延伸: f7c0 return-1 path + a2c80(0xE) 他 2 site。 (3) MC contract deferred completion の env-gated A/B（N=5 基準）。 (4) wall 線復帰
+**Next Action**: I.16: slot-trace 2 本目 = 8774 byte 不変確定・a3090/a3870 未呼出・a49f0 phase4 無限ループ（save_task.c:182 exception stop）未到達 → wall = scene flow stall（phase 4 未満）。MC sync 補足（user 提供出典）は材料として記録・因果未検証のため修正なし。次（推奨）: (1) a49f0/a46b0 caller 特定 → scene singleton → slot-trace 拡張で phase byte 遷移捕捉。 (2) MC NOWAIT 遅延応答実験は (1) で MC 経路裏付けられた場合のみ。 (3) wall 線復帰
 
 ## 意図 / 背景
 
@@ -2392,6 +2392,25 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **online-only の理由**: 未確定（single は wall 通過・online は halt）。候補: online の 2-seat/peer timing が icon load 開始と scene pump の相対 interleaving を変える（未検証）。
 - **判定（指示 #4）**: 待ち対象・最小修正**未確定** → 推測修正なし。未確定事項: (1) state 14 handler 0x29FEA0 の実体、(2) f7c0 return 1 の条件（online でのみ成立するか）、(3) a2c80(0xE) 他 2 site、(4) online-only  interleaving 条件、(5) exit=2 出所。
 - **次候補（推奨）**: **(1) watchdog を stall 遷移捉えに高頻度化**（idle 500ms 間隔 dump + sceMcSync/DMA log と timestamp 相関）で state 14 への遷移 call を特定 → 理由: terminal halt の直前遷移が未観測で、遷移 caller の特定が修正対象決定の最短経路。 **(2) 静的延伸**: f7c0 case 4+ の return 1 path + a2c80(0xE) 他 2 site の decompile。 **(3) MC contract 検証 run**: f7c0 poll への deferred completion（in-flight 再現）を env-gated flag で A/B（N=5 分布基準）。 **(4) wall 線復帰**。
+
+### I.15 静的確定 (a)(b)(c) と pump gate・slot-trace 1 本目 0 line（2026-12-13 02:31）
+
+- **(a) a2c80(0xE) site**: (1) f280 case 8 / edf0 case 10 = `f7c0("icon.sys")==1` 時（= icon load 完了遷移）。(2) **table[13] handler = FUN_0029fee0: 無条件 a2c80(0xE)** + gp slot 書込（-0x78a0=0x2FC7D0 に 0x28、-0x78a8=0x2FC7C8 に 0x7）+ return 1。(3) 0x29ff10（<none>・table 非経由）= a1d80(0xe, 2) への tail call（帰属未特定・minor）。
+- **(b) f7c0 return 1 = DONE**: case 8 = 無条件 `uVar3=1; a4=0` = case 0-7 全完了時。caller の `==1 → a2c80(0xE)` = **正常 phase 遷移（error でない）**。f7c0 は case 1/3/5/7 で e8d0（sceMcSync poll）再利用・0=in progress / 2=stage 減算（retry）/ -1=error。
+- **(c) state-14 handler 0x29FEA0 = countdown timer phase**: A=0x2FC7D0（table[13] が 0x28=40 セット）を per-call 減算 → <=0 で B=0x2FC2F8 phase（B>=0: 減算 + 0x14 リセット + return 3 / else: 書込 + return）。handler は進行 counter を伴う → wall で A が減算していないなら **handler 自体が呼ばれていない**（pump gate 側）。**DumpRange 失敗原因 = `Long.parseLong("0x…", 16)` の 0x prefix 例外**（無 prefixed 引数 29FEA0 で解決・スクリプト無変更で取得）。
+- **pump gate 確定**: dispatcher eaf0 の唯一 caller = **FUN_002a3930（scene pump）が `cGpffff8774 == 0 → return 0`**（pump 無効）。wall dump の req_8774=0 と整合 → **wall = pump 無効で machine 未 pump**。new question = **8774 を 0 にする setter**（a3090/a3870 は開始時 -1 セット + handle セット = dump の handle_e78=0x2F93B0 と整合 → a3090/a3870 は実行済み → 8774 は -1 → 0 への遷移が発生しているはず）。
+- **slot-trace 1 本目（slottrace_run1・port 32100・SlotTrace + watchdog 3000）**: wall 再現（entry 6501 → stall → 自終端 6510/6525 exit 2）だが **`[slot-trace]` 0 line** = 遷移未観測 or trace 未有効。watchdog は 5 dump（機能確認）。→ enabled log 行追加 + 再 build（slottrace_build2）で env 到達性 vs 遷移不在を切り分け中。保全 commit = d9e55d0（slot-trace 本体・enabled log は build2 で後続 commit）。
+- **.114**: seat 検証は再試行しない（headless silent failure 記録済み）。non-seat で明確に valuable な検証内容はなし（runner 起動を伴う検証は headless で silent failure のため・static 解析は .104 で完結）→ 理由記録の上不使用。
+
+### I.16 slot-trace 2 本目: 8774 byte 不変確定・a3090 未呼出・wall = scene flow stall（2026-12-13 02:36）
+
+- **slottrace_run2（enabled log 付き exe・port 32200）**: wall 再現（entry 6501 → RATE-COLLAPSE kill）だが **`[slot-trace] enabled` あり + 遷移 0 line** = env 到達 ✓・observer 生存 ✓・**req8774（gp-0x788C = 0x2FC7E4・byte access: READ8/WRITE8）は run 中変化なし（初頭 0 のまま）**。
+- **a3090/a3870（machine start・8774=-1 セット）は online run で未実行** = 未呼出。caller = **FUN_002a49f0 / FUN_002a46b0（scene/session 状態機械・param_1+8 = phase）**: a49f0 phase 4 → a3090；**a3090 return 0 時 `FUN_00105448("Error:Exception Stop.\nFile = %s, Line = %d\n", "save_task.c", 0xb6)` + 無限ループ**（decompiler warning 付）。
+- **当該無限ループは未到達**: error 文字列（save_task.c:182）は wall run の err/out log に**存在しない**（guest kprintf は err log へルーティング実証済み = rsd_main 行）→ kill/quick_exit による消失ではなく未到達 → **wall = a49f0 phase 4 無限ループではなく、scene flow が phase 4 に達する前に stall**（または pump gate 8774==0 による state 14 残留）。
+- **MC sync 補足（user 提供・出典付き）**: PS2SDK libmc mcSync(mode, cmd, result)・mode=MC_WAIT/MC_NOWAIT・result は直前コマンド依存（ps2dev.github.io）。Play! McServ は非 direct RPC を pendingCommand + 遅延（100,000 IOP ticks）後応答（deepwiki）。我々の同期即応答モデルは poll の約束（NOWAIT 未完了→後で完了）を壊しうるが**因果未検証** → 推測修正せず、遷移元確定・signature 採取の材料として記録（指示準拠）。
+- **判定（指示 #4）**: 遷移元（state 14 への遷移 = table[13]/f280 case 8 = icon 完了遷移）は静的確定済みだが、**wall の直接原因（scene flow stall 位置・a3090 未呼出の理由）は未確定** → 推測修正なし。
+- **未確定事項**: (1) scene flow（a49f0/a46b0 の caller 連鎖）が online で phase 4 に達しない理由、(2) 874c gate（a3090 の `!= -1` 条件）の run 時値、(3) MC sync contract 破壊の因果（Play! 遅延応答モデル比）、(4) exit=2 出所、(5) scene 構造体 singleton アドレス（phase byte trace 用）。
+- **次候補（推奨）**: **(1) a49f0/a46b0 の caller 特定 → scene singleton アドレス → slot-trace 拡張で phase byte（param_1+8）遷移を捕捉** → wall の stall 位置を直接観測。理由: 8774 不変確定で次の観測可能な遷移は scene phase byte。 **(2) MC NOWAIT 遅延応答の実験（env-gated・Play! semantics）は (1) で MC 経路が stall 位置として裏付けられた場合のみ**（指示 #3: 因果裏付けなしに実装しない）。 **(3) wall 線復帰**。
 
 ## 完了時 Memory Bank 操作
 
