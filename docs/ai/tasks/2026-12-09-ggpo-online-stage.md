@@ -2815,6 +2815,16 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
   - **指示4 判定**: wait target（sema4/5/9/10・全 thread Waiting）＋直接機構（run BLOCK・scheduler 正常 idle・guest 級 deadlock・再現性確定）は捕捉。だが **root cause（なぜ step 駆動で停滞するか）未解決・minimal fix 未確定** → **推測修正を入れず**。
   - **next（指示1-3 従う・順序は推奨でない）**: run2（i54cap2・port 33800・同条件 stagger せず）**起動済み** → WGL 再発定量＋clean 2-seat 試行。run2 で両 seat 生存 → clean 2-seat stall 採取（seq 二時点・644 or 停止点）。再発 → run3 で launch stagger 試行（競合仮説検証＋clean 2-seat Unblock）。root cause は 2-seat で機構確定後に調査（指示2・primary evidence・single/online 同一条件比較）。
 
+- **I.55 run2（i54cap2）— clean 2-seat（WGL crash 無し）で「6504 wall」初捕捉＋wall 機構が 6501 deadlock と別型（th1 Running・guest 級 hang）＋6501 all-Waiting は 2-seat では transient 回復**（2026-12-13 08:5x・i54cap2_run 採取・指示1）:
+  - **run2 結果（i54cap2・port 33800・step2 exit=3・elapsed ~194s）**: **clean 2-seat（WGL crash 無し・両 seat 同期進行）** → 両 seat **battle_entry=6501 到達 → 6504 まで進行 → 6504/6504 stall**（START-ANOMALY kill・seat1/seat2 とも last_vblank=6504・battle_entry=6501・frame_timing_lines=96/94）。**6504 wall 初捕捉**（previous runs は 644 before battle or 6501 solo で停止し wall 未到達）。
+  - **6501→6504 遷移（seat2 timeline 明瞭）**: vb=6501 dump=1（idle 5746）seq=87577・running=0・全 4 thread Waiting（sm4/5/9/10 c=0 w=1）= solo と同一の all-Waiting deadlock → vb=6501 dump=2（idle 16770）**seq=87644・running=1**（th1 Running・th3 Ready）= **all-Waiting transient 回復（seq 進行）** → vb=6504 dump=1（idle 5528）seq=87644・running=1。**2-seat では 6501 all-Waiting は transient（回復→6504 進行）・solo（i52snap/i54cap1）では stable（凍結）** → 2-seat vs solo で挙動相違（GGPO peer 同期が scheduler を起床させる可能性—**未検証・断定しない**）。
+  - **6504 wall 状態（dump=1・両 seat 同一・seq=87644・eeCycle=31969215016・running=1）**: th1 **Running**（st=0・pc=**0x102788**・wv=6503・wc=7137・pr=1）／th2 **Waiting** sema4（wv=6503・wc=3438・pr=8）／th3 **Ready**（st=1・ir=1・pc=0x1027a8・wv=6500・wc=19・pr=4）／th4 **Waiting** sema10（wv=69・wc=4・pr=4）／sm4 c=0 w=1・sm10 c=0 w=1・**sm5 c=0 w=0・sm9 c=0 w=0（waiter 不在）**・加え [wall-watchdog] state9c=14・handle_e78=3119440（guest 変数 watcher・意味未確認）。
+  - **決定的結論: wall（6504）は 6501 all-Waiting deadlock と別型**: wall では **th1 Running＋th3 Ready（runnable 存在）なのに vblank 凍結**（frame-timing win_frames=0・rate 0 が 174s→190s の 6s+ 継続）→ **th1 が guest code で停止（Running だが vblank 非進行）= guest 級 hang**（scheduler deadlock でない・th1 dispatch 済み）。過去 CD読込スタブ解析（thread1 guest loop 停止・task 2026-12-08 line29）と pattern 一致だが pc=0x102788（CD stub 0x29ac2c と別・**混同しない**）。
+  - **gap: 6504 dump=2（二時点）未発火**（START-ANOMALY kill が idle ~16s に先行）→ wall 状態の stable 確認欠如。ただし frame-timing（6s+ rate 0）＋th1 Running は stable hang を強く示唆。**二時点による確定必要**（eeCycle 進行=th1 spin／凍結=th1 真停止）。
+  - **WGL crash 断続的**: i50snap（なし）／i52snap（seat2）／i54cap1（seat1）／i54cap2（なし）→ clean 2-seat 可能（run2 実証）・crash 毎 run ではない。**指示3（再発時のみ調査）**: i54cap1 再発確認（I.54 記録）・run2 再発なし → 断続的・stagger 軽減は様子見（連続再発時試行）。
+  - **指示4 判定**: wall（6504）wait target＋直接機構—th1 Running＋vblank 凍結（guest 級 hang）は捕捉だが **二時点欠如（stable 未確認）・guest root cause（なぜ th1 停止か）未解決** → minimal fix 未確定 → **推測修正入れず**。
+  - **next（指示1-3 従う・順序は推奨でない）**: (a) **再 run（run3・同条件）で 6504 二時点捕捉**（stable hang 確定・eeCycle 進行か凍結か）要 clean 2-seat（WGL 断続）＋dump=2 発火（timing）。(b) th1 pc=0x102788 の正体（guest hang -location・静的解析は注意・未確認の仕組み前提にしない）。(c) root cause（なぜ th1 停止か・guest 級）は wall 機構確定後調査。(d) 644/6501/6504 同一根本は断定しない（指示1）。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除
