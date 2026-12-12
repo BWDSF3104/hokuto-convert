@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: pacing コード実装済（main.cpp online ループ先頭に単調時計固定 tick・env PS2X_ONLINE_TICK_US=16667 で 60Hz/既定 0=free-run・per-frame 決定論維持・catch-up: 1period 未満 chain burst/以上 re-anchor・vsync 独立）— build/検証待ち（step2brk_battle が exe ロック）。breakdown（step2brk_battle・target 12000・PHASE_TIMING+HASH_PROF）実行中。C 完了後: breakdown 分析 → pacing build → paced 検証（quick・60Hz+カクつかない確認）→ D 長 wall run（hash なし・68400 超え・paced exe・wall-free 主張の prerequisite）。
+**Next Action**: loopdiag_seq 完了通知待ち（build exit=0・exe 18:45:13 更新確認済・phase1 steplbrk free-run breakdown 実行中）→ phase1 [online:loop-agg]/[online:loop] で ~1.55s/frame residual 所在特定（pump vs adv vs barrier vs iteration 間・GGPO.dll black box 計装）→ phase2 steppace pacing 検証（LOCAL 60Hz 揃え・budget vs 16.67ms・stutter 無し）→ scratch ツリー commit（pacing＋loop 計装）→ D 長 wall run 設計（hash なし・>68400・paced・rate-collapse 検知）→ wall-free 主張
 
 ## 意図 / 背景
 
@@ -1784,6 +1784,33 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **重要なコード変更（online ループ）＋設計判断を伴う → ユーザーの approach 確認待ち**（実装ゲート・「採取・検証の自律継続」は実装開始指示と別）。
 
 **Next Action**: pacing approach 承認済（ユーザー 2026-12-12 17:3x）— online ループレベル単調時計固定 tick（16.67ms）pacing 実装中（per-frame 決定論維持・catch-up burst・vsync 別 optional・検証は sim pacing と vsync 待ち分け記録）。BATTLE 速度内訳を優先進行中（job `step2brk_battle`・target 12000・PHASE_TIMING+HASH_PROF・step/delta save/checksum/peer-wait・同期バリア/pacing・sleep を実測分離・**pacing だけで速度不足は解消しない前提**）。**wall 68400 超えの hash なし長 run が必要**（wall-free 主張の prerequisite・本 run は ~8000 のみ・wall 未検証）。
+
+### step2brk_battle 完了＋breakdown 分析: BATTLE 遅延は wait 支配・~1.55s/frame は phase:adv 計装外（2026-12-12・job `step2brk_battle` exit 0・elapsed 55分2秒・18:35:41 JST 終了・PC: .104 local）
+
+**A. 完了実確認（exit コード＋ログ末尾＋成果物 timestamp/size）**:
+- ログ末尾: `ALL-SEATS-EXITED`・両 seat exit=2・last_vblank=8393（target 12000 未達 → **55分 timeout による kill**・自然終了ではない）・missing_target=0・battle_entry=6501・timing_summary_lines=0（`[ggpo:timing]` summary は kill で喪失・phase_lines 1893/1892 ありオフライン分析可）。
+- 成果物: step2brk_battle.log 31449B@18:35:42・seat1_err 337708B@18:35:40・seat2_err 337906B@18:35:40・clean 版＋timeseries 18:35:42 — 通知時刻（18:35:44 JST）と整合。`.status` file は通知処理後にクリーンアップ済み（不在・ログ＋成果物で完了確認）。
+- **Seat2 最終行 truncation**: `vblank=8393 elapsed_s=328` は kill 時の partial write（Seat1 同 vblank=3290.13・Seat2 8392=3286.58 → 真値 ≈3288）。analyzer の span 328s・inf window はこの artifact。wrapper の "no truncated emission" check は partial numeric write を検出できない（非必須問題・記録のみ・枝打ちしない）。
+
+**B. breakdown 分析（`step2_breakdown_analyze.py`・window 500・slow 15.0）**:
+- throughput: LOCAL（計装込み）23〜34/s → **BATTLE 0.61〜0.65/s**（6500 以降・slow window 4件）。battle entry 17:45:20（elapsed ~281s）・battle 区間 ~3021s / 1892 vblank = **~1.6s/frame**。
+- timeseries cpuUtil **0.02〜0.15 cpu**（near idle）・cpu1=457s / cpu2=203s（wall 3290s）→ **wait 支配・compute-boundではない**。
+- phase:adv（BATTLE 1865/1863 frames・µs）: addInput mean 43・syncInput mean 14・seatLog mean 4・**step mean 51892（median 6035・max 10,464,365）**・advFrame mean 13091（median 3467・max 2,035,958）。per-frame total mean 65〜69ms。
+- hash-prof: 250 frame 間隔の ~9〜10s step spike（vblank 6750/7000/…/8000 = STATE_HASH=250 emission・battle 内 7回 ≈ 66〜70s）— **secondary**。ram32mb は 31ms のみ（cheap）・heavy は ram_chunks/ctx_scalars 等 ~600〜1000ms（計装のみコスト・本番には無い）。
+- **rc=4 および "peer caught up" = 0 回**（no-hash run では 41 回）→ **~1.55s/frame の residual は peer-wait barrier では無い**。
+- residual の在り処: battle wall ~3021s − phase total 128.7s ≈ **~1.55s/frame が phase:adv 外**。battle path の未計装呼び出しは実質 `pumpNetwork(0)` = `ggpo_idle(_session, 0)` のみ（header docs: timeout = "the amount of time GGPO.net is allowed to spend"・main.cpp:898 comment "ggpo_idle returns immediately when idle" — **理論と観測が矛盾**）。GGPO は **prebuilt GGPO.dll/.lib ＋ header のみ**（third_party/ggpo・ソース無し）→ black box・**直接計装が一意の切り分け手段**。
+- 注: 本番 no-hash の battle は 5〜20/s（50〜200ms/frame）・本 run の 1.6s/frame は計装 run 固有状態（hash emission ~10s ＋ residual 構造が異なる可能性）→ **free-run 本番形式の breakdown が必要**（→ phase 1 steplbrk）。
+
+**C. hash 決定論**: `verdict=DETERMINISTIC`・common vblank 33（250..8250）・**全フィールド一致**（parts_tctx も diff 無し・wall2 の 6750 first-diff は本 run で非再現）。
+
+**D. 対応: ループレベル計装の実装＋build/run job**:
+- **`PS2X_ONLINE_LOOP_TIMING=1`**（main.cpp・既定 OFF・計装のみ・+110 行 pure insertion・pacing 変更も同一ツリー）: BATTLE iteration ごとに `[online:loop] frame=N pump_us= adv_us= barrier_ms= barrier_retries= iter_us=` ＋ loop 終了時 `[online:loop-agg] iters/pump_total_ms/pump_max_us/iter_total_ms/iter_max_us/barrier_events/barrier_total_ms/barrier_retries`。pumpNetwork(0) / advanceOneFrame / peer-wait barrier（retry 数＋duration）/ iteration wall を分離計測。`onlineLocalButtons` は pure lambda（blocking 無し・adv 計測窓内）と確認。
+- **`step2_paced_run.ps1` 更新**: LOOP_TIMING=1 ＋ loop_lines/loop-agg 解析・`-TickUs 0` = free-run breakdown モード（SYNTAX-OK）。
+- **`step2_loopdiag_seq.ps1`（新規）**: phase 0 増分 build → phase 1 free-run breakdown（`steplbrk`・TickUs=0・port 27600・target 8000・timeout 15分）→ phase 2 paced 検証（`steppace`・TickUs=16667・port 27500・target 12000・timeout 25分）。逐次（single runner rule）。
+- **job `loopdiag_seq` 18:43 JST 起動・pid 18780**・log `scratch/loopdiag_seq.log`: **phase 0 build exit=0**（exe mtime 14:07:40/60181504 → **18:45:13/60183552** 更新実確認）・**phase 1 実行中**（18:45 開始・seat1 pid=3112 / seat2 pid=12932・seat1 log `[online] loop timing enabled` 確認済み）。
+- scratch ツリー: ` M ps2xRuntime/src/main.cpp`（pacing ＋ loop 計装・uncommitted・**run 検証後に commit**）。
+
+**Next Action**: `loopdiag_seq` 完了通知待ち（ポーリングしない）→ phase 1（`steplbrk`）の `[online:loop-agg]`/`[online:loop]` で **~1.55s/frame residual の所在を特定**（pump vs adv vs barrier vs iteration 間・free-run 本番形式 5〜20/s の基準で）→ phase 2（`steppace`）pacing 検証（LOCAL 60Hz 揃え・pacingOn=True・BATTLE per-frame budget vs 16.67ms・stutter 無し・sim pacing と vsync 待ち分け記録）→ scratch ツリー commit（pacing＋計装）→ D 長 wall run 設計（hash なし・>68400・paced exe・rate-collapse wall 検知）→ wall-free 主張。
 
 ## 完了時 Memory Bank 操作
 
