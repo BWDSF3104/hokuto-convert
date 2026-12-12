@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: G.4 完了状況報告済み。残: #1 追加 run（handshake intermittent 定量・ユーザー判断）／#3 再現時 static 解析／ウィンドウ位置 visual 確認。速度律速: step_avg 7-11ms（Run D phase:agg）・battle entry stall は delay 関係なしに共通。
+**Next Action**: H.4 完了（sleep A/B 定量・root cause は guest loading blocking・I/O/GS 非関与確認済）。次: guest loading 根治調査 = (1) fiber scheduler 状態 trace（stall 中 which fiber ready/blocked） or (2) guest PC sampling（step 中どこを実行か）or (3) Ghidra 静的解析（battle entry scene 遷移コード）。いずれも計装追加＋build 要。判断はユーザー or 自律で (1) から実施。
 
 ## 意図 / 背景
 
