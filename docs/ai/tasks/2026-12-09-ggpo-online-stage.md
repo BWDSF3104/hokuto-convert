@@ -1403,6 +1403,16 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **C: 非攪乱の freeze-point 採取へ pivot** — online@freeze と single@同一 vblank の one-shot state 採取を比較（per-vblank hash なし）。理由: crawl 回避だが両 mode で攪乱なく動く採取機構が必要。
 - **D（quick check）: coarse interval test** — `PS2X_STATE_HASH=250`（放出 8 回）で crawl が per-放出 overhead かcontinuous かを判定。healthy なら coarse 解像度で Step 2 部分的可能（±250 vblank）。ただし state 攪乱は未解消のまま。
 
+### Step 2 quick check D: crawl は per-放出 overhead（~15秒/放出）確定 → coarse interval で Step 2 実施可（2026-12-12 11:0x JST）
+
+**D（`step2_ab_single_h250`・pid 10524・interval 250 + RAM_CHUNKS=1・target 1400）**: **exit:0・133秒・healthy**（target 到達・~1999 vblank）。対照: interval 5 = crawl（timeout・vblank 65・0.22 vblank/s）／hash なし = 178 vblank/s（14秒・exit:0）。
+- → **crawl は per-放出 overhead（~15秒/放出）と確定**: interval 250（~8放出）= 133秒 vs interval 5（~400放出）= crawl。放出数減少 → 線形に高速化（amortize）。
+- **D hash 系列は健全**: vblank 250/500/750/1000/1250/1500・eeCycle@250=1,228,824,750（=250×4.92M 整合）・ram/ctx/sched/rng + parts（ram_0..1f chunk 含む）全出力。
+- **放出は guest-state-neutral**（読み取りのみ: ramHash は RDRAM read・computeSaveStatePartsHash は subsystem read・publishSnapshot は診断用 m_snapshot のみ write）→ hash 系列は分岐比較に有効。~15秒は host wall-time overhead で guest state 変化ではない（SCHED_DETERMINISTIC + PCSX2GS_VSYNC=0 = cycle-決定論的なので wall pause は state を変えない）。
+- **~15秒/放出 の原因は未説明**（hash 計算 ~74MB ≈ 0.1 core-s のはず）→ cache thrashing / lock contention（m_completedDmacMutex・RPC・VU）/ hash↔GS-DMA feedback loop 疑い — **未確定（profiling/bisect 要・診断 defect として known-issues 記録）**。
+- **判断: Step 2 は coarse interval 250（±250 vblank 解像度）で実施可**。**online@250 起動**（`step2_ab_online_h250`・pid 5304・port 26800・timeout 12分・2seat + PS2X_STATE_HASH=250 + RAM_CHUNKS=1・wrapper `docs/ai/tmp/step2_ab_online.ps1` interval 250 に改変）。seat1 vs D single@250（`scratch/step2ab_single_h250_err.log`）+ seat1 vs seat2（online 決定論性）を比較。
+- **caveats**: (a) online LOCAL phase = step() driver vs single = run() driver → vblank 250 で分岐なら mode 間 state 非互換の可能性（それ自体が finding）。(b) online が 250 未満で freeze なら hash 非放出（stuck が極早期であることを示す）。(c) ±250 は coarse（分岐領域特定後、必要なら finer interval or hash 修正で精査）。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除
