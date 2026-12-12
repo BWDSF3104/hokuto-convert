@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: steppace2_ab 完了通知待ち（settle 60s→phaseA steppace2 pacing 検証 TickUs=16667/PhaseTiming=0→phaseB stepab A/B TickUs=0/PhaseTiming=0）→ phaseA: LOCAL 60Hz 揃え・BATTLE 実 adv_us budget vs 16.67ms・stutter → phaseB: phase 行書き込み gap 决着（steplbrk adv_us 0.49-3.4s との比較）→ spike 分解（2.85s step・303-604ms advFrame＝delta save/state ring/rollback?）→ 1006/1007 flap（seat1=26/seat2=18 連続）と keepalive timeout 確認 → scratch commit（pacing＋loop 計装）→ D 長 wall run 設計（hash なし・>68400・paced・rate-collapse 検知）
+**Next Action**: stepc_prod 完了通知待ち（本番形式・新 exe: FRAME_TIMING のみ・free-run・target 8000）→ battle 速率で分岐: 5-20/s 回復＝計装書き込み artifact 確定→D 長 wall run 設計（paced TickUs=16667・本番形式・target ~70000・rate-collapse 検知・timeout ~4.5h・wall-free 前提）/ ~0.7/s＝新 exe・環境退行→旧 exe A/B＋システム状態検査。phase A pacing 検証成功済（LOCAL ~60Hz・両 seat 揃え・pacingOn 確認）・phase B A/B 决着済（phase 書き込み＝adv_us 膨張原因実証・loop 書き込み ~1.3s/frame が残り・機構未同定・observer 書き込みは廉価）→ C 項: 新 exe LOCAL 23-35/s vs 旧 exe 本番 70-130/s の 2-4x 差も phase C で切り分け
 
 ## 意図 / 背景
 
@@ -1850,6 +1850,32 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - wrapper `step2_paced_run.ps1`: `-PhaseTiming` 参数追加（SYNTAX-OK）。
 
 **Next Action**: `steppace2_ab` 完了通知待ち → phase A pacing 検証（LOCAL 60Hz・budget vs 16.67ms・stutter 無し・sim pacing と vsync 分け記録）→ phase B A/B 决着（phase 書き込み gap）→ **spike 分解**（2.85s step・303〜604ms advFrame の中身＝delta save/state ring/rollback?・ユーザー「delta save」カテゴリ）→ 1006/1007 flap と keepalive timeout 設定の確認 → scratch ツリー commit（pacing＋loop 計装）→ D 長 wall run 設計（hash なし・>68400・paced・rate-collapse 検知・wall-free 主張の prerequisite）。
+
+### steppace2_ab 完了: phase A pacing 検証成功（LOCAL ~60Hz 両 seat 揃え）＋ phase B A/B 决着（phase 書き込み＝adv_us 膨張原因・実証）＋ 新ギャップ（loop 書き込み ~1.3s/frame・機構未同定）＋ phase C 分岐判定起動（2026-12-12 19:04〜19:47 JST・PC: .104 local）
+
+**A. phase A `steppace2`（TickUs=16667・PhaseTiming=0・LOOP=1）— pacing 検証成功**:
+- **pacingOn=True 両 seat 確認**（`tick pacing enabled tick_us=16667`）→ **pacing コード動作確認**（ユーザー承認項目 #1・クラッシュなし＝GPU 過渡状態 hypothesis も確認：settle 60s で回復）。
+- **LOCAL ~60Hz 揃え**: vblank 0→6501 が 119.1s（avg 54.6/s・起動ランプ込み）・timeseries 定常 **vbRate 58〜63/s ≒ 60Hz**・両 seat 整合（seat 差 1〜4%・例 1105/1119・3045/3056）。
+- **battle は実速率で進行（pacing 追加待ちなし・re-anchor 設計どおり）**: 842 frame / ~1390s = 0.61/s — ただしこの速率は **loop 書き込みコスト支配**（sim コードではない・後述）。timeout 1511s で kill（target 12000 未達）。
+- 1006/1007 flap 継続: seat1=44・seat2=48（battle stall が keepalive timeout 超えの_feedback loop は pacing とは無関係に継続）。
+
+**B. phase B `stepab`（TickUs=0・PhaseTiming=0・LOOP=1）— A/B 决着**:
+- **adv_us<100ms = 517/533（seat1）＋514/531（seat2）**（steplbrk の 9/264＋1/262 対比）→ **adv_us は 0.49〜3.4s → 4.5〜30ms へ 30〜100x 低下**。**phase 行書き込みが adv_us 膨張の原因であることを実証**（同一 exe・同一環境・PHASE_TIMING のみ差分）。
+- pump_us ~130〜220µs（spike 15/16・ggpo_idle 内 rollback）。iter_us ≈ pump＋adv（5〜30ms）。
+- **だが battle 速率は改善せず 0.5〜0.8/s**（533 frame / 902s = 1.35s/frame・timeout kill 7034/8000）→ iter_us（5〜30ms）vs wall（1.35s）の **~1.3s/frame が計測窓外** ＝ iter_us のロギング後の **[online:loop] cerr 書き込みそのもの**（窓外の唯一の重量処理・readScene は LOCAL と同一で廉価）。
+- **作業モデル確定: battle 中メインスレッド cerr 書き込み ≈ 0.5〜1.5s/instance・observer スレッド書き込みは廉価（≤30ms・LOCAL 23〜35/s で無問題）**。機構は未同定（同一ストリーム/ファイル/flush・異なるはスレッド文脈と battle 状態）→ **未解決の問いとして記録**。A/B は書き込みコストを実証済み。
+- 1006/1007: seat1=30・seat2=32（継続）。wrapper に `-LoopTiming` 参数追加（SYNTAX-OK）。
+
+**C. 新ギャップ: 新 exe LOCAL が旧 exe 本番の 2〜4x 遅い**:
+- 本番 no-hash（旧 exe 14:07・17:16 run）LOCAL **70〜130/s** vs steplbrk/stepab（新 exe 18:45・no-hash）LOCAL **23〜35/s**。
+- step2brk LOCAL 23/s は hash emission（~26×~8s ≈ 208s ＋ base 50〜93s ≈ 281s ✓）で説明可能 → **base は旧 exe でも 70〜130/s のまま**。よって差は新 exe か環境（18:45 以降のシステム状態）。
+- **phase C で切り分け**: C LOCAL ~35/s → exe/環境の LOCAL 退行（別問題として調査）・C LOCAL ~70〜130/s → steplbrk/stepab の LOCAL は一時的に遅かっただけ。
+
+**D. phase C `stepc_prod` 起動**（~19:47 JST・pid 14784・log `scratch/stepc_prod.log`）:
+- **本番形式・新 exe**: FRAME_TIMING=1 のみ（LOOP=0・PHASE=0・hash なし・free-run・TickUs=0）・port 27800・prefix `stepc`・target 8000・timeout 15分。
+- **決定的分岐**: battle **5〜20/s 回復 → 減速は純粋に計装書き込み artifact（本番は健全）→ D 長 wall run へ**。battle **~0.7/s のまま → 新 exe/環境の battle 退行（重大・旧 exe A/B・システム状態検査へ）**。LOCAL 速率も同時に切り分け（C 項）。
+
+**Next Action**: `stepc_prod` 完了通知待ち → battle 速率で分岐判定（上記 D）→ 回復なら **D 長 wall run 設計**（paced TickUs=16667・本番形式＝ FRAME_TIMING のみ・target ~70000・rate-collapse wall 検知・timeout ~4.5h・wall-free 主張の prerequisite）→ 退行なら旧 exe 対比＋環境調査。並行して: 書き込みコスト機構は未同定のまま（計装 artifact として確定・本番影響は rc=4 等の希少書き込みのみ）→ spike 分解（2.85s step・303〜604ms advFrame）は D 完了後または計装なしでは追跡不能なため保留判断。scratch ツリー commit（pacing＋loop 計装）は C/D 結果後に。
 
 ## 完了時 Memory Bank 操作
 
