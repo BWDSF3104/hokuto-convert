@@ -1979,7 +1979,15 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - 想定: LOCAL ~42s＋B1 ~1664s＋B2 ~380s＋B3 ~430s ≈ **~45分**（diag 書込込みで worst ~60分）→ wall ~68400 → RATE-COLLAPSE kill → **sema event timeline（62000-68400 window）で signaler 停止特定**。
 - **free-run での wall 再現は既確認**（wall2 68397-68410・clean150k 68608）→ 検証力欠如なし。
 
-**Next Action**: `stepsema2_capture` 完了待ち（~24:05-24:25 JST・ポーリングしない）→ `python docs/ai/tmp/step2_sema_diag_analyze.py scratch/stepsema2_seat1_err.log scratch/stepsema2_seat2_err.log`（準備・smoke test 済）で sema event timeline 解析 → **signaler 停止特定**（which sema 4/9/10・last signal pc/ra/thread・longest gap・wait event）→ 機構解析（静的＋必要なら PS2X_R010_DIAG 第 2 採取）→ **根本機構特定後 最小修正実施（承認済み・0x1e0f90/0x1e0fa0 登録禁止）・build・wall ~68400 越え検証（free-run・判定到達で即終了）** → 記録＋commit＋push＋報告。
+**B4. stepsema2_capture 結果（2026-12-13 00:27 JST・exit 0・1h10m49s）: 崩落 vblank 62011 = sema diag 書き込み汚染・真の wall（~68400）未到達・sema4 ping-pong 健康観察**:
+- **崩落 62003-62011 = FROM_VBLANK=62000（diag window 開始）その場**: rate 11.0/s → 1.6 → 0.2 → 0.3/s → RATE-COLLAPSE kill（4243s・seat exit=-1）。**[main-sema-diag] 34 書込 ≈ 30s（書き込み模型 0.83-0.9s/行 × 34 ≈ 28-31s ≈ window 壁time 36s）→ window は write-bound＝診断汚染であり真の wall ではない**。caps 128/32 でも window 開始書込は致命的 → **per-frame/早期 window 書込は集約・バッファ化が必須**（ユーザー指示 2026-12-13）。
+- **free-run battle 速度 8.7-13/s < paced D-run B3 58-65/s** → **free-run seat drift → rollback/re-sync 過積載仮説**（online 固有律速候補）。battle_entry=51188（D-run B3 と同一）・avgRate 14.7/s（D-run 25.9/s）。
+- **sema4 ping-pong 健康（62001-62011 window）**: thread=1 signal（pc=0x102788・**ra=0x123540**）↔ thread=2 wait（pc=0x1027a8・**ra=0x2984b4** = run18 sema4 waiter 一致 ✓）・~2 vblank ごと・signal-before waiters=1 → signal-after waiters=0 result=4（wake 成功）→ thread2 再 wait。**sema4 はこの window で停止ではない**。
+- **pump 状態 captured**: gp-7D94(pump_sema)=**0xa(10)**・gp-7D98(pump_thread)=**4**・gp-7DA0(signal_sema)=**0x9(9)**・sema9/10 は **window 内 event ゼロ**（62001-62011 に pump 無音・ゲームは 8.7-13/s 進行 → pump はこの時点の blockerではない）。
+- **wall（~68400）は未観測**（62000 で汚染崩落）→ **ユーザー指示: 対戦速度律速の特定を wall より優先**（wall 調査は保留・sema4 ping-pong＋pump 状態は参考記録として保持）。
+- missing_target=4（0x224ec0/0x224e40 ×1＋? ×2・wall flood の 0x1e0f90/0x1e0fa0 とは別署名・early-game で解決済）。
+
+**Next Action**: **主線転換（ユーザー指示 2026-12-13 00:27）: 対戦速度（8.8-29 vblank/s）律速特定** — wall 調査保留。手順: (1) stepsema2 記録（B4）✓ (2) single free-run の battle 到達性・navigation・observer 位置調査 (3) wrapper 修正（seat 異常終了伝播・開始直後速度異常検知・判定区間早期 abort・書き込み budget） (4) 計装集約化（frame-timing/phase timing → buffered 書込・write cost 模型検証＋上限設定） (5) 短い判定 run（対戦区間 ~1 分）で真の battle 速度＋律速分解測定（single free-run 優先・online は online 固有現象時のみ） (6) 記録/commit/push/報告。**自律継続・判断待ちにしない**。
 
 ## 完了時 Memory Bank 操作
 
