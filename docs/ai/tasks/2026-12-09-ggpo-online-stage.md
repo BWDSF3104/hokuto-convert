@@ -2087,6 +2087,33 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
   - **Run C の `[ggpo:phase:agg]`** が advFrame（retry loop 含む）の支配を確認 → 上記 (a)-(d) のどれを採るかの判断材料になる。
   - **frame_delay 設定現状**: `PS2X_GGPO_FRAME_DELAY` 環境変数で設定可能（main.cpp:380・`ggpo_set_frame_delay` ggpo_session.cpp:360）だが **online_seat_launch.ps1 で未設定 → default=2**（§12.4 "fracture-priority" 初期値）。prediction window が 2 フレームと極めて小さく、seat 間漂移が即 frames_behind>=8 に達して rc=4 を誘発しやすい。修正 (a) は環境変数追加のみで test 可能（wrapper 変更 + build 不要）。
 
+**E.8 Run C（`speedprof_c`）結果（2026-12-13 00:48 JST・exit 0・2m23s・RATE-COLLAPSE kill）— 書込律速否定確定＋battle entry デッドロック発見**:
+- **速度プロファイル（throttle 1s 書込・stepsema2 と同一パターン）**:
+  - boot 0-10s: vblank 0
+  - **高速初期 10-21s: 137/s**（vblank 0→1561・stepsema2 の 132/s と同一）
+  - **減速転換 21s〜: 9.4/s**（vblank 1561→1663・stepsema2 の vblank ~2000 転換と同一）
+  - stall mode 32-86s: 19-26/s（vblank 1663→3241）
+  - バースト 86-96s: **224/s**（vblank 3241→5493・stepsema2 の 32-52/s スパイクより高速）
+  - 減速 96-106s: 100/s（vblank 5493→6501）
+  - **完全停止 106s〜: 0.0/s**（vblank 6504・battle entry 6501＋3 frames）→ RATE-COLLAPSE kill（3 samples <3/s）
+- **書込律速の決定的否定**: Run C は **throttle 1s 書込**（stepsema2 の旧 observer 1.26 行/s と本質同一頻度）だが **同一の burst+stall パターン**（137/s→9-26/s・vblank ~1600 転換）。→ **書込頻度は速度差の原因でない。online 同期層（rc=4 retry）が唯一の律速。E.6 仮説確定。**
+- **battle entry デッドロック（新規発見・重要）**:
+  - seat1: handshake 完了（1000→1001×4→1002→1003 peer synchronized）→ `[online] battle entry frame=6501 session established`（log line 95）→ vblank 6504 まで進行後停止。
+  - **seat2: handshake progress=2/5 で停止**（1000→1001 1/5→1001 2/5→以降なし）→ **battle entry 未達**（wrapper: battle_entry=空）→ vblank 6501 で完全停止。
+  - seat2 の frame-timing: vblank 6501 で win_frames=0 が ~30 行反復（elapsed 109-138s・完全無進行）。
+  - **機構**: seat2 の GGPO peer sync handshake が段階 2/5 で完了しない → battle entry の session established 条件を満たさない → seat1 は battle 進入後 peer（seat2）を待ち rc=4 barrier → **両 seat 完全停止（デッドロック）**。
+  - **stepsema2 との差分**: stepsema2 では battle entry 成功（frame 6501 で session established・進行継続 8.9/s）。Run C では handshake 失敗。→ **handshake はタイミング依存の race 条件**（新 build / PHASE_TIMING=1 / port 差分で発生）。再現は不安定（intermittent）。
+- **phase_lines=0**: battle 進入後 3 frames で kill → phase 集計 window（5s）未到達 → **phase 分解データ未取得**。battle 律速 phase の特定には battle entry 成功＋30s 以上の battle 進行が必要。
+- **user 質問への最終回答（Run A+B+C 総合）**:
+  - 「同期開始直後から60fpsに届いているか」: **最初の ~1600 vblank（~20秒）は 137-240/s で 60fps 超過。だが vblank ~1600 以降は 9-26/s に減速（60fps 未達）。battle entry（6501）では完全停止（デッドロック）の可能性。**
+  - 律速: **GGPO peer sync 層の rc=4 PREDICTION_THRESHOLD retry loop（45ms/試行）**。frame_delay=2（prediction window 極小）が漂移を誘発。書込・エミュレーション・GS は律速でない。
+- **修正候補（優先順・判断はユーザー）**:
+  - **(a) frame_delay 増大**（PS2X_GGPO_FRAME_DELAY=8-10・wrapper 環境変数追加のみ・build 不要）: prediction window 拡大 → rc=4 頻度低下 → stall 減少。**最有力・最短期検証**。tradeoff: rollback 深度増大（prediction 失敗時 N フレーム再計算）。
+  - **(b) retry sleep 短縮**（45ms→5-10ms・main.cpp:1020 変更・build 要）: stall サイクル短縮 → 平均速度向上。busy-spin/stderr flood リスク（45ms 選択の理由）。
+  - **(c) battle entry handshake 修正**: seat2 の 2/5 停止は GGPO ライブラリ内部または race 条件 → 再現 test＋handshake ロジック調査が必要。**デッドロック回避は speed 改善より優先度高い可能性**（完全停止は速度問題而非デックロック問題）。
+  - **(d) frames_behind threshold 引き上げ**（GGPO ライブラリ設定・8→16+）: rc=4 発火自体を減らす。ライブラリ変更要。
+- **Next Action 候補**: (a) frame_delay=8 test（最短・build 不要・wrapper 環境変数 1 行追加）→ 速度変化確認。(c) handshake race 調査（seat2 2/5 停止の再現性確認）。**ユーザー判断待ち**。
+
 **Next Action**: Run C（speedprof_c）完了通知待ち → `[ggpo:phase:agg]` で **battle 律速 phase 特定** → 律速機構の静的解析＋最小修正案提示（判断はユーザー）→ 記録/commit/push/報告。**自律継続・判断待ちにしない**。
 
 ## 完了時 Memory Bank 操作
