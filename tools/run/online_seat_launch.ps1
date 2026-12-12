@@ -38,7 +38,9 @@ param(
     [string]$NatRoom = ""
 )
 $ErrorActionPreference = "Stop"
-$root = "S:\Documents\Kilo_Commons\HokutoConvert"
+# Root derived from script location (tools/run -> project root) so the same script
+# works on .104 and .114 (C:\Build\HokutoConvert) without hardcoded paths.
+$root = (Get-Item -LiteralPath $PSScriptRoot).Parent.Parent.FullName
 if (-not $LogPrefix) { $LogPrefix = "online_seat$Seat" }
 
 # Pre-launch required-file check (runner hardening (a), 2026-12-12 Step 2 tree):

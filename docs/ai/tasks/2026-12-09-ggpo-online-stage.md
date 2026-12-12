@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: I.12: baseline5 分布 measue（644 通過 5/5・entry 4/5・6504 wall 4/5・entry 前停止 1/5・604-644 freeze 0/5）→ A/B 判定基準 = 同条件 N=5 分布・差 2/5 以上ののみ効果あり。主 blocker = 6504 wall（Run D 帯再現）。.114 再現 test 再 launch 中（pid 6800・絶対 ExePath 修正済）→ 結果は I.13。次: .114 結果記録 → 6504 wall の guest 側待対象静的解析延伸（I.9 machine の battle scene 側 instance・0xd/0x13 書込元）or watchdog 別形態計装（指示 #2 準拠）
+**Next Action**: I.13: 6504 wall 静的連鎖完成（done= a2c80(0x13)@0x29F1C4 gated by in-progress flag 0x3924b4・raise/clear lifecycle 特定）。.114 = headless silent failure で不採用（理由記録済）。次（推奨）: (1) vblank watchdog + guest machine slot dump（env-gated・step 外・集約・run 1 本で signature 採取）→ wall 中 machine case/flag 状態読解。 (2) Ghidra 延伸（blocking case・8774 書込元）。 (3) wall 線復帰。A/B 基準 = I.12（N=5 分布・差 2/5 以上）
 
 ## 意図 / 背景
 
@@ -2367,7 +2367,17 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **解釈**: 現 exe の主 blocker は **6504 wall（battle entry 直後の collapse = Run D の 20.7s block 帯・wall signature）**。604-644 freeze は現 exe で再現せず（HEAD 系 exe 限定 or variance・5 run では確定不能）。run 4 の seat1=65 逆行 = seat reset/crash の疑い（未確定）。
 - **A/B 判定基準（今後はこれに従う）**: 単 run の通過/停止は判定に用いない。**同条件 N=5 の分布**（644 通過数 / entry 到達数 / 6504 wall 数 / entry 前停止数）を基準とし、差が 2/5 以上でのみ効果ありとみなす。1/5 の乖離（I vs preclt）は variance として棄却する。
 - **.114 再現 test（別 hardware）**: 事前確認 PASS（cpu 0・録画なし・free 27GB・次回録画 1267 分後）→ 能力ギャップ（gs resources 欠落・session=0）を SMB 同期で補填（exe 現行 60188160・pcsx2gs.dll・resources 19+4 files・wrapper 両方・ISO 既存）→ repro114 detached 起動（pid 9072・port 31000・75s）。初回 launch は EXE-MISSING（wrapper が cwd 相対解決・detached の WorkingDirectory 未効）→ 絶対 -ExePath + Set-Location で再 launch 中。結果は I.13 へ記録。
-- **rsd_main 訂正（I.11  continued）**: exit=2 は全 run で seat 自終端 code として現れるが rsd_main とは別問題（rsd_main = boot 期正常）。exit=2 の出所は未確定（quick_exit(2) 経路矛盾・外部 DLL/CRT 候補）。baseline5 の全 seat exit=2 は wrapper kill 後の code 読みか self-exit か wrapper ログの "self-exited, not wrapper-killed" 表示と矛盾あり（run 2-5 は wrapper kill 表記なし）→ 未確定維持。
+- **rsd_main 訂正（I.11 continued）**: exit=2 は全 run で seat 自終端 code として現れるが rsd_main とは別問題（rsd_main = boot 期正常）。exit=2 の出所は未確定（quick_exit(2) 経路矛盾・外部 DLL/CRT 候補）。baseline5 の全 seat exit=2 は wrapper kill 後の code 読みか self-exit か wrapper ログの "self-exited, not wrapper-killed" 表示と矛盾あり（run 2-5 は wrapper kill 表記なし）→ 未確定維持。
+
+### I.13 6504 wall の静的連鎖完成と .114 不採用（2026-12-13 02:20）
+
+- **done state 書込元（I.9 未確定項目の解消）**: `FUN_002a2c80(0x13)` の call site = **0x29F1C4（FUN_0029edf0 内部）**: `jal func_29EA10` の後で a2c80(0x13)。f280 variant の 0xd は即値 call site が見つからず（register 経由候補・未確定）。
+- **func_29EA10 = DAT_003924b4 READ**（in-progress flag）。書込元: `FUN_0029ea30`（=1）/ `FUN_0029ea20`（=0）。
+- **flag lifecycle**: raise = `FUN_002a3090` / `FUN_002a3870`（gate `cGpffff8774 != -1` → syscall `sub_0011A700` → handle を DAT_00398e70-78 保存 → `FUN_0029ebd0`（state=1・machine 開始）+ `FUN_0029ea30`（flag=1）→ 8774=-1）。clear = `FUN_0029eb50` / `FUN_002a37f0`（flag=0・完了/abort cleanup）。
+- **6504 wall の連鎖（コード証拠）**: wall = battle-scene loading machine（edf0/f280 family）が done state（0x13/0xd）に到達しない。done 設定は in-progress flag（ea10）gate 下の a2c80(0x13) 経路。per-stage poll = sceMcSync（I.9）。machine 開始は request slot（8774）gate + worker handle 生成（sub_0011A700・wrapper 名未抽出）。
+- **未確定**: (1) online mode で machine case 進行が停止する理由（interleaving/timing 仮説・未検証）、(2) request slot 8774 の書込元、(3) sub_0011A700 の wrapper 名と worker handle の役割、(4) f280 の 0xd 書込経路、(5) exit=2 の出所。
+- **.114 再現 test: 不採用**（silent failure）。経緯: 事前確認 PASS → SMB 同期（exe/dll/resources/wrapper）→ root ハードコード修正（wrapper/online_seat_launch を $PSScriptRoot 導出化・main repo commit 済）→ relaunch したが **headless session-0 で seat process 不在 + log 0 bytes のまま silent exit**（wrapper 系 process のみ一時的生存・probe 後消滅）。理由記録: headless session-0 での runner/GS  Window 生成の silent failure が原因と推測（未確定）。**この検証には .114 を使わない**（キュー入れず・再試行しない）。wrapper/online_seat_launch の root 導出化は .104/.114 両用として維持（main repo 8122f2b 以降の uncommitted 分は次 commit へ）。
+- **次候補（推奨）**: **(1) vblank watchdog + guest machine slot dump**（env-gated・step 外・集約・既定 OFF）: vblank idle N 秒で DAT_003924a0/a4/a8/9c/b4 + 8774 slot を dump → wall 中の machine case/flag 状態を直接読解。理由: 静的連鎖は完成したが「online で case 進行が停止する理由」は runtime 状態が必要。検証 run は N=5 分布基準（I.12）で 1 本のみ（signature 採取）。 **(2) Ghidra 延伸**（edf0 case handler の blocking case 特定・8774 書込元）: runtime 確認なしの静的補強。 **(3) wall 調査保留中の wall 線復帰**。推測修正は行わない（指示 #4）。
 
 ## 完了時 Memory Bank 操作
 
