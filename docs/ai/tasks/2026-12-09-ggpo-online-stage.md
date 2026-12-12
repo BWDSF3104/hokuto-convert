@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: stepd_wall 完了通知待ち（paced 60Hz・本番形式・target 70000・timeout 4h・rate-collapse 検知付き・36分〜2h 想定）→ 判定: 68400 超え＝wall-free 確立／~68400 RATE-COLLAPSE＝wall 再現→wall 調査／timeout <68400＝inconclusive → 記録＋報告 → spike 分解（2.85s step・303-604ms advFrame＝delta save?・書き込みコストなし計装で）→ controller/NAT/パッケージ。phase C 決着済: battle 8.8-29/s 回復＝減速は計装書き込み artifact（cerr 書き込み ≈0.8-1.0s/instance・observer 192行/160s の直接証拠）・本番健全確認・LOCAL ~155/s。scratch commit acce59d（pacing＋loop 計装）済
+**Next Action**: wall-free 主張 FAILED（D run で wall ~68400 再現・3 度目・blocked wait 分類＝sema4/9/10 系統・0x1e0f90/0x1e0fa0 登録は症状回避で禁止）→ ユーザー判断待ち: (a) sema 機構 dedicated 調査（wall-free prerequisite・推奨・証拠 3 回再現＋signaler 停止/churn 構造）または (b) online stage 実用上限宣言（対戦 ~68400 まで動作・B3 60Hz 持続 44分安定）→ controller/NAT/パッケージ。達成記録: pacing 44分 58-63/s stutter 無し・B3 14685 frame 60Hz 持続（budget 内）・3 battle 完了・rc=4 1012/1009（B1/B2 集中・書き込み汚染 partly）・parts_tctx 決定論は D run 未検証（hash なし）
 
 ## 意図 / 背景
 
@@ -1904,6 +1904,27 @@ GGPO 統合 Stage 0-4（ビルド組込・コールバック・駆動ループ�
 - **scratch ツリー commit 済**: `acce59d`（main.cpp +110・pacing＋loop 計装・local のみ・push せず）。
 
 **Next Action**: `stepd_wall` 完了通知待ち（36分〜4h・ポーリングしない）→ 判定（wall-free 確立／wall 再現／inconclusive）→ 記録＋報告 → その後: spike 分解（2.85s step・303〜604ms advFrame の中身＝delta save/state ring/rollback?・書き込みコストなしの計装＝phase C 形式＋細かい timer か D 後）→ controller/NAT/パッケージ。open questions: 書き込みコスト機構（S: ドライブ遅延スクリプト検証候補）・steplbrk LOCAL 38/s 機構。
+
+### D 長 wall run（stepd_wall）: **wall ~68400 再現 — wall-free 主張 FAILED**＋battle 速率プロファイル（B3 持続 60Hz）＋pacing 44分安定検証（2026-12-12 19:52〜20:36 JST・job exit 0・elapsed 44分7秒・RATE-COLLAPSE 検知 kill・PC: .104 local）
+
+**A. 完了実確認**: RATE-COLLAPSE 検知（68409/68410 で vbRate 0.2-0.3/s < 3/s が 3 連続サンプル）→ wrapper kill（seat exit=-1＝force-kill 想定）・job exit 0・pacingOn=True 両 seat。成果物: stepd_seat1_err 245428B@20:36:03・seat2 244979B@20:36:03・timeseries 22580B@20:36:04・job log 23688B@20:36:04（通知時刻と整合）。
+
+**B. wall 再現＋分類（重要な negative 結果）**:
+- **wall ~68400**: 68398 まで 59-63/s → 14.5 → 0.3 → 0.2 → 0.3/s 崩落・**missing_target 4→51**（崩落域で ~2 件/vblank flood）・署名: `[missing-target:graceful-return] pc=0x1e0f90/0x1e0fa0 word=0x3e00008(jr $ra) ra=0x1d570c/0x1d575c entry=0x100008` 交互。
+- **同一 wall の 3 度目再現**: clean150k（vsyncs=68608 崩落 ~0.4/s・同一署名・本タスク line 1189）・wall2（68.4k・wall_confirmed=True・**blocked wait 分類**・line 1693）・D run（68400・同一）。
+- **分類: blocked wait（sema 系統）— jump-in 候補ではない**: single-mode main-run18 終点 0x28a1cc（vblank 64006）の正典分類＝**sema4/sema10 wait**（decision: 2026-12-04-main-run18-stoppoint-classification.md）・jump-in gap reference 候補状態表最終行（line 64）**「new wall は jump-in 候補ではない」と明記**。→ **0x1e0f90/0x1e0fa0 の登録は症状回避（禁止項目）**: graceful-return は既に発火しており、flood は blocked wait の随伴症状。登録では wall は解消しない。
+- **wall-free 主張: FAILED**。wall 修正＝sema 機構 dedicated 調査（line 1266 提案「sema4/9/10 機構の dedicated 調査」・アーキテクチャ級）→ **wait 機構＝ユーザー判断領域**（判断ゲート: 「wait 機構…は単点変更案として報告しユーザー判断を仰ぐ」）。
+
+**C. battle 速率プロファイル（timeseries 全 236 サンプル分析）**:
+- **3 battle**: B1（6501→33119・26618 frame・avg ~16/s・冒頭 ~60/s 後 7-22/s）→ LOCAL gap（878 frame @~60/s）→ B2（33997→50310・16313 frame・~43/s）→ LOCAL gap（878 @60/s）→ **B3（51188→68410 wall・17222 frame）**: slow start（~15/s・最初の ~1400 frame）→ **14685 frame にわたり 58-65/s ≒ pacing 60Hz 上限持続 = B3 の battle frame は 16.67ms budget 内＝実用条件（60fps）達成**（B1/B2 区間は budget 下）。
+- **rc=4/barrier 行 1012/1009**（add_local_input failed＋peer caught up 合計・B1/B2 集中・B3 クリーン）→ rc=4 ログ 1 件も高コスト書き込み（~0.9s・書き込みコスト模型）→ **B1/B2 の低速率は書き込みコスト汚染 partly 寄与**（純粋な battle 処理 vs barrier vs 書き込みの帰属は未解明・open）。
+- mt=4/4 は B3 中盤（vblank 52748・elapsed 2314s）に初出→graceful 処理で進行継続（wall とは別・早期の少件は解決済み）。
+
+**D. pacing 長時間安定検証**: **44分（2643s）にわたり 58-63/s・stutter 無し**（LOCAL＋gap＋B3 持続区間）→ 単調時計固定 tick の長時間安定実証（ユーザー実用条件: 両 seat 揃え・seat 差 1-4% 維持・vsync 独立）。
+
+**E. 未解決**: parts_tctx 決定論（wall2 で first diff 6750・step2brk は DETERMINISTIC 33/33・D run は hash なし → 未検証のまま）。rc=4 書き込みコストの帰属。B1/B2 速率構成（処理 vs barrier vs 書き込み）。
+
+**Next Action**: **wall-free FAILED＋sema wall 分類をユーザーへ報告 → 判断待ち**: (a) sema4/9/10 機構 dedicated 調査（wall-free の prerequisite・アーキテクチャ級・証拠: 3 回再現＋blocked wait 分類＋signaler 停止/churn 構造）または (b) online stage を実用上限（対戦は ~68400 まで動作・B3 60Hz 持続）として宣言 → controller/NAT/パッケージへ。**推奨: (a)** — 理由: wall-free は完全進行主張の prerequisite・wall は 3 run で一貫再現・保留決定（line 1266「再発時に証拠を持って再判断」）の証拠が本次で揃った。**0x1e0f90/0x1e0fa0 登録は選択肢ではない**（症状回避＝禁止・reference が jump-in 候補でないと明記）。
 
 ## 完了時 Memory Bank 操作
 
