@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: KI-44 speedup 候補（放出バッファリング: ~97 cerr unitbuf flush → 1回）を実装し background_build → 短期 run で vblank 250/500/750 hash 値一致検証 → 採用 or 候補記録（item 5）
+**Next Action**: KI-44 項目4-5 完了: emit バッファリング採用（scratch de5249c・emit 78-673x 低下・hash バイト同一・wall 4.1x・single 検証）。follow-up はユーザー判断待ち: (1) online hash@250 post-buffering 再検証【推奨: crawl 改善と wall 採取 feasible 圏 ~32min 推測の確認・emit path は single/online 同一】(2) compute 最適化（option・残存 ~2.6-5.6s/放出 variance）(3) hash 無し ~500 stuck 機構（別 mystery・pause パターン分岐点既記録）
 
 ## 意図 / 背景
 
