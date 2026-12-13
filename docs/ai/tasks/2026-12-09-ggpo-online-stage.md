@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: I.82: battle machine start 欠落の静的解析完了（commit 56d11af・push）。a49f0/a46b0 = テーブル登録 phase machine（DATA ref 0x2e4c58/0x2e4c4c + ミラー・間接 dispatch・callers(0)）・a49f0（battle 候補）never dispatched・a46b0（boot）は boot で発火。manager b9b60/b9df0（→a3780/a3e30 start・a3110/a38f0 stop）は FUN_002b9810（machine control dispatch: a0==v1→b9df0 / a0==0→2ba1e0）から呼ばれる。判別条件 = 入域でどの start 経路発火か（a49f0 phase vs b9810 manager）。entry-trace 拡張済（ps2_runtime.cpp・slot 6-10 = b9810/b9df0/b9b60/a3780/a3e30・DirectCall jal も dispatchGuestBranch 経由で観測可・env ゲート/遷移集約/cap512 維持・既定 OFF 無変更）。build i82_entrytrace_build 実行中（pid 5704・log scratch/i82_entrytrace_build.log・target ps2EntryRunner.exe・pre 60204032B@22:39:14）。次: build 完了確認→scratch commit→run i82entry1（docs/ai/tmp/i82_entry_run.ps1・entry mode + -EntryTrace -SlotTrace・PortBase 35600・target 7000）→入域（enum=2 @6500）でどの start 経路発火か解析: a49f0 never + manager/start も never ⇒ machine start 全欠落（gap 上流: scene 遷移→machine start trigger）; b9810/manager 発火だが start 未呼出 ⇒ manager 分岐欠落。投機修正なし。
+**Next Action**: I.82 判別: build 完了 + scratch commit + run 投入済み。build i82_entrytrace_build 完了（exit 0・28s・exe 60204032B@23:10:30 検証済・log ps2_runtime.cpp.obj compile + link）。scratch commit 3e7a1bf（entry-trace 拡張 slot 6-10）。run i82entry1 投入済（pid 3236・log scratch/i82entry1_run.log・entry mode + -EntryTrace（slot 6-10 manager/start 拡張: b9810/b9df0/b9b60/a3780/a3e30）+ -SlotTrace・PortBase 35600・target 7000）実行中 — RATE-COLLAPSE kill 想定 ~146-163s・bg-build-notify 待ち。次: 入域（enum=2 @6500）でどの start 経路発火か解析 — まず entry-trace announcement 行が 11 targets 表示か確認（拡張反映検証）・次に a49f0（never・既確認）+ manager/start も never ⇒ machine start 全欠落（gap 上流: scene 遷移→machine start trigger）; b9810/manager 発火だが start 未呼出 ⇒ manager 分岐欠落。投機修正なし。
 
 ## 意図 / 背景
 
