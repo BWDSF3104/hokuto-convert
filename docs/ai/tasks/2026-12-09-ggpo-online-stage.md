@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: i87single2 single×2 対照実験実行中（pid 13896・08:35 JST 開始・nav hook 同梱 exe）→ 戦闘入域 freeze=contention / 素通り=online 同期（GGPO session）を弁別 → harvest 後 追加23 結果追記 + commit/push + 根本対策検討
+**Next Action**: i87c 判定済み: GGPO なしで freeze 再現 → online 同期除外・slow read ゼロ（I/O 除外）→ contention or guest 決定論的（inst1 入域 6521 freeze ~440s→escape・inst2 入域素通り→11397/16656 freeze→escape・同一 slow sema signature・mode 非依存）→ user 判断待ち: single-instance 対照 run（推奨・contention vs guest 決定論的 最終弁別）/ stall 中 CPU 計測 / sema 実装 review → 根本対策
 
 ## 意図 / 背景
 
@@ -3353,6 +3353,14 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
     - **single-mode nav 注入 hook（bd23_navhook_build・scratch commit 予定）**: single mode（run() パス）は入力自動化なし（nav 解析は online block 内・main.cpp:477）→ 戦闘入域到達不能。`PS2Runtime::run()` に env ゲート hook 追加: `PS2X_ONLINE_NAV` windows → driver thread が vblank tick から START mask（0xFFF7）計算 → 既存 injected-mask 経路（`setInjectedMask`・readState 最優先・step() の FrameInput と同一）へ push。既定 OFF = 無変更・online 経路無変更・scratch 検証実験例外適用（baseline=59dc08c・diff=git 記録）。build 成功（exe 60216320 B @ 08:34:32 JST・30s）。
     - **i87single2_run 投入（pid 13896・08:35 JST・進行中）**: single-mode ×2 同時（stagger 10s・window offset 0/660・GS cache 分離・**GGPO なし**）・i86 parity diag（BLOCK_DIAG/MAIN_SEMA_DIAG FROM_VBLANK=6300/FRAME_TIMING THROTTLE=2000）+ 同一 nav スクリプト（1500:75|2500:75|3500:75|4500:75|5500:75）+ SCHED_DETERMINISTIC=1 + GPU GS + 起動直前 prewarm（warm_cache.py・option-B 統制変数）。**弁別: 戦闘入域で freeze → contention（GGPO 非依存）/ 素通り・高速 → online 同期（GGPO session）が原因**。logs: scratch/i87single2_inst{1,2}_*.log。結果は通知後 harvest → 追加23 継続に追記。
     - **注意（single-mode 制約）**: run() パスには wall-watchdog stall dump なし（online observer のみ）→ freeze 証拠 = [frame-timing] win_rate=0 行 + hook 駆動 [block-diag:slow] 行（run() mode で両方有効）。block-diag stall dump（marker/counter）は online observer のみのため single run では出ない — slow log と frame-timing で弁別は十分。
+    - **i87c 結果（harvest・2026-12-14 08:5x JST・job exit 0・両 instance exit=2 = timeout kill pm 720s・GS fatal ゼロ = retry 不要）**:
+      - **読み側: 両 instance とも slow readHostRange / slow sceCdRead ゼロ**（cache は run 全体維持・prewarm probe 1400-2970 MB/s）→ **freeze 機構は I/O でないことが決定的**。
+      - **inst1**: ~6300 から crawl（2.9/s）→ 6521 到達 @164s（6.9/s）→ **6521 で ~440s freeze**（win_rate=0・165s→600s+）→ **escape** → 7444 @716s（最終 window win_rate=0）。初回 slow syscall = line 6（boot CreateSema 0.49s）・crawl signature = 0x42/0x47 交互（7-9s/3-4.5s）・slow cap 64 到達。
+      - **inst2**: 戦闘入域を **log 可能速度では通過**（6500-6519 が 2s window に捕捉されず — turbo で jump）→ 11397 crawl（18.5/s @302s）→ **~11397 freeze（~470-490s）→ escape** → 14750（110/s @542s）→ 16656（71.8/s @560s）→ **16656 で ~146s freeze**（562→708s・kill まで）。同一 slow signature・cap 64。
+      - **弁別結果（user 基準「止まれば contention」）**: **GGPO/online 同期なしで freeze 再現 → online 同期（session 層）は原因ではない**。残る候補: contention（2 instance 並行）or guest 決定論的 stall。
+      - **重要な nuance**: inst1 は入域で hard freeze（6521・440s）、inst2 は入域を素通りして後段（11397/16656）で freeze — **stall は入域の決定論的ポイントに縛られない**。両 instance とも至少1回 escape → 恒久 deadlock ではなく load/timing 依存の crawl-freeze-escape 周期。online run（i85/i86）と同一 signature（sema9 の SignalSema/ReferSemaStatus 交互 2.5-9.8s）→ **wall 機構は mode 非依存**（online と single で共有）。
+      - **未解決（次フロンティア）**: native sema syscall がなぜ秒級か（host preemption/CPU 飽和? kernel contention? guest livelock  cascade?）。候補計測: (a) single-instance 対照 run（contention vs guest 決定論的の最終弁別・**user 判断待ち・推奨**）、(b) stall 中 CPU 使用率（per-thread perfmon）、(c) Sync.cpp sema 実装 review（locking?）、(d) run 中 S: 書き込みレイテンシ。
+    - **wrapper 教訓（i87a/b 失敗）**: (a) warm_cache.py の probe ゼロ除算（cache 命中 <1ms → time.time() 解像度で 0.0）→ guard 追加。(b) **EnvironmentJson を Start-Process のコマンドライン境界越しに渡すと JSON の引用金が破損** → launch_runner の ConvertFrom-Json 検証 fail → misuse exit 1（hidden window で message 喪失・runner log 未生成）。修正 = per-instance launcher スクリプト（docs/ai/tmp/i87_launch_inst.ps1・launch_runner を in-process 呼び出し・online_seat_launch と同 pattern）+ launcher 自体の stdout/stderr redirect（misuse が可視化）。** launcher 経由でない Start-Process で JSON env を渡す pattern は再発禁止**。
 
 ## 完了時 Memory Bank 操作
 
