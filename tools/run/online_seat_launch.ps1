@@ -13,6 +13,10 @@
 .PARAMETER TimeoutMs
     launch_runner bounded wait in ms (default 600000). Must exceed expected run
     time; on timeout launch_runner KILLS the runner.
+.PARAMETER ConnectTimeoutMs
+    PS2X_GGPO_CONNECT_TIMEOUT_MS in ms (default 60000). Seat 1's peer-arrival
+    window once the battle-entry session starts. Raise when seat 2 may start
+    late (e.g. wrapper retry after a transient GS window-creation failure).
 .PARAMETER LogPrefix
     Log prefix (default online_seat$Seat). Produces <prefix>_out.log/_err.log.
 .LINK
@@ -25,6 +29,7 @@ param(
     [int]$PortBase = 25500,
     [int]$TargetFrames = 8000,
     [int]$TimeoutMs = 600000,
+    [int]$ConnectTimeoutMs = 60000,
     [string]$LogPrefix = "",
     [string]$ExePath = "scratch/build/PS2Recomp_unified_dev_noltcg_ninja/ps2xRuntime/ps2EntryRunner.exe",
     [string]$IsoPath = "scratch/extracted/SLPM_666.60",
@@ -72,7 +77,7 @@ $envMap = [ordered]@{
     PS2X_GGPO_SEAT                 = "$Seat"
     PS2X_GGPO_PORT                 = "$port"
     PS2X_GGPO_PEER                 = "127.0.0.1:$peerPort"
-    PS2X_GGPO_CONNECT_TIMEOUT_MS   = "60000"
+    PS2X_GGPO_CONNECT_TIMEOUT_MS   = "$ConnectTimeoutMs"
     # GPU GS only (user decision 2026-12-11: CPU GS forbidden).
     PS2X_GS_BACKEND                = "pcsx2"
     PS2X_GS_AUTHORITATIVE          = "1"
