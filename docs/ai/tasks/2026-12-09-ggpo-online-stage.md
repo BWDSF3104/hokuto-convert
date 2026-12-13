@@ -3239,6 +3239,15 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
     - **runtime 突合**: interface 14 は frame 1518（序盤・戦闘无関係可能性）で 1 回処理済・当時 switch_a3020=0（B1 remap 条件未達）。戦闘入域（6500）は 1 のみ。
     - **残課題**: どの 14/15 request 箇所が戦闘 trigger か + なぜ戦闘入域で発火しないか（未到達か・条件 gating か）。→ **targeted trace 必要**（戦闘入域でどの func_281A40 caller + $a0 が発火するか）= user 承認済 1 run。**trigger 確定後に minimal fix + N=5。投機修正なし・判断保留**。
 
+  - **I.83 追加11（🔴 targeted trace 結果: 戦闘入域で 14/15 不発火を確定（game は interface 1 setup を 0x286e00/0x286e40 から要求）+ 戦闘領域 requester 0x2a7114/0x2a9b74 未到達 + 予期せず 本 run は wall 再現せず（7000 frame 完走・inBattle=1・RATE-COLLAPSE なし・両 seat 一致））**（2026-12-14 02:0x JST・i83a40trace run・投機修正なし・fix 未実施）:
+    - **probe（追加11）**: func_281A40 `[a40-req]` hook を ps2_runtime.cpp に追加（PS2X_ENTRY_TRACE gated・既定 OFF・read-only・$a0+caller(sourcePc)+$ra+vblank+scene+obj2 を記録・transition-aggregated cap128・milestone に a40_14/a40_15 counter）。build exit0（exe 60206592B @ 01:52・初回 build は `0Fu` typo で fail → `0xFu` 修正済み）。
+    - **run（i83a40trace・TargetFrames=7000・loopback 2 seat・elapsed 1m38s・両 seat exit0）**: `[a40-req]` 8 件・**両 seat 完全一致**。
+    - **戦闘入域フロー（trace で確定）**: scene 0x1 @5622 → **scene 0x2（戦闘入域）@6500**・`[online] battle entry frame=6501 session established`。**戦闘入域（frame 6498）の func_281A40 request = interface 1（setup・table[1]=0x288f00）caller 0x286e00 + 0x286e40（a0=0x1・2 件）のみ**。**14/15 は戦闘入域で不発火**（a40_14=1 は frame 1516 の 1 件のみ・a40_15=0）。
+    - **戦闘領域 requester 未到達（確定）**: caller 0x2a7114（14）/ 0x2a9b74（15）からの `[a40-req]` **皆無** = 戦闘入域でこれら 2 site とも未到達。唯一の interface 14 request（frame 1516）は **caller 0x283f30（part_013・戦闘前・menu/scene フロー）** であり、戦闘領域 requester（0x2a7114）ではない。
+    - **wall 再現せず（予期せず・重要）**: 本 run は **stall しない** — `battle entry frame=6501` → **`[online] loop end frames=7000 inBattle=1`**・RATE-COLLAPSE なし・win_frames 異常なし・max vblank 6912・両 seat 一致。previous run（i83iface1/i83switch1: battle_entry=6501 → **stall @6504・RATE-COLLAPSE・win_frames=0・5-9min**）と対照。
+    - **implication（確認と推測を区別）**: **確認**: game は戦闘入域で interface 1（setup）を使い・14/15/22 経由ではない・戦闘領域 requester に到達しない。かつ本 run は完走（wall なし）。**推測**: previous wall（stall @6504）は「14/15→22 trigger 欠落」では説明できない（game はそもそも 14/15/22 を戦闘入域で使わない・かつ本 run は interface 1 で完走）→ wall は **intermittent / conditions-specific** で・cause は 14/15/22 欠落ではなく別（GGPO sync / rendering 側・win_frames=0 は rendering 示唆）可能性。**14/15→22 hypothesis は戦闘入域 wall の cause として unsupported**。
+    - **次判別（推奨・投機修正なし・判断保留）**: **wall 再現性の確認**（同 config 再 run を反復し intermittent か gone か定量）+ previous stall @6504 の real cause 再検討（GGPO session sync / rendering・win_frames=0）。**trigger 未確定のまま fix は見送り。採取・検証は判断待ちにせず継続**。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除
