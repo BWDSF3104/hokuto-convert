@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: 追加17: sema5=GS vsync callback（GsCallback invocation・VBlankStart handler で queue）機構確定 + 追加16「6300 後 sema5 signal なし」を dedup artifact 訂正（sema5 は ~6470 まで per-vblank 171 signal 健全）+ 二段階 stall 確定（executor stall 6500/6501 eqInvocations=1 未dispatch → th1 stall 6502以降=恒久）+ sceCdRead/全 helper 同期で CD I/O block 除外・unresolved log zero で retry-spin 弱化 → 残判別点: executor stall 正確箇所（processPendingEvents 内 3294 前）& th1 stall 機構（CD I/O ではない）→ 次: dispatchIrq+scheduleEvent+VBlank handler+advanceEeTimers 静的解析（判別点#1）、未解決なら env-gated 計装 run（判別点#2）、cause 完全確定まで fix 見送り
+**Next Action**: 追加17-20: sema5=GS vsync callback（GsCallback invocation・VBlankStart handler で queue）機構確定 + 追加16 dedup artifact 訂正（sema5 は ~6470 まで per-vblank 171 signal 健全）+ 二段階 stall 確定（executor stall 6500/6501 recovery → th1 stall 6502以降=恒久 hang）+ th1 livePc=0x29ac2c 複数 instant 凍結 → native block 確定（busy-spin 除外）+ Seat2 横断: stall signature seat1/seat2 項目ごと一致（eqEeCycle 全段階同一値 31954358799@6501 / 31970191904@6504 / ~32043603xxx@6519）→ deterministic lockstep・seat1 固有 host 問題除外・stall は guest 状態の決定論的帰結; readHostRange file I/O 仮説弱化（D: local NTFS + 両 seat 決定論 + ~17s 一時的 block が 6519 脱出）; 機構（th1 が 0x29ac2c で block させているもの）未確定 → 次: broader 計装 run（env-gated 既定 OFF: 0x29acxx-0x29cxxx syscall stub entry/exit + executor stuck 時 native block point マーカー + crawl site 0x29bf24/0x29bf9c/0x29c1a0/0x29c048 decode）で th1 の実 block/crawl 点を限定せず確定 + sub_0029AB80/戦闘入域 flow 静的 decode; cause 完全確定まで fix 見送り（投機修正禁止）
 
 ## 意図 / 背景
 
