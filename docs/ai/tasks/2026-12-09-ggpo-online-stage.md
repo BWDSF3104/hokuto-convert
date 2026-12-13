@@ -2861,6 +2861,23 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
   - **指示5／user 指示**: causation 未検証 → **推測修正なし**。先行事例は調査 material のみ。
   - **next（順序は推奨でない）**: (a) **Ghidra decompile で scene 状態機械（sub_002A45D0）phase lifecycle**（phase setter: [param_1+8] を 4 へ進行させるもの）— 依然最短経路。(b) **scene machine の phase 進行が sema4/sema10 signaling に依存するか検証**（依存し online step 駆動が signaling 順序を壊すなら因果連鎖・ただし phase setter 特定が先）。(c) 先行2（host-time 順序）は 6501 non-determinism 説明として記録済（具体 connection）。(d) 推測修正なし（causation 未検証）。(e) 644/6501/6504 同一根本は断定しない。
 
+- **I.59 Ghidra decompile（hokuto_ee/SLPM_666.60・-noanalysis read-only・DecompileFn.java in docs/ai/tmp）— a49f0 phase lifecycle 完全把握 + sema 依存疑問へ回答（直接 sema 依存なし・status byte poll）+ root cause を「online で I/O 完了が起きず phase 3 stall」へ洗練**（2026-12-13 09:4x・指示2 継続）:
+  - **a49f0（FUN_002a49f0・0x2a49f0-0x2a4c1f・callers(0)=data-driven dispatch 確認）= phase 状態機械**: `[param_1+8]`=phase 読分岐:
+    - phase 0→初期化群（FUN_00264b80/001cb7a0/00264c60/00195190/00264ec0(0x40000)/001201c0(1)/001b4d70/0026da60/0026da80/00265ce0(8)/0025c660/0025c570）→ phase=1
+    - phase 1→初期化（FUN_00195180(0)/00195160(0)/0027edc0/00281a40(0)）→ phase=2
+    - phase 2→**FUN_001444d0(0x50434947, DAT_002e71b8[counter].short, 0,0,5)=handle**→[param_1+0x14]→phase=3
+    - phase 3→**FUN_00146c70(handle) status check**: ==0→return 0（phase 3 残留・再試行=polling）; handle==-1 else→FUN_00146ce0(close)・counter++・**DAT_002e71b8[counter+1].short==-1（配列末尾）→phase=4・counter=0 / else→phase=2（次 item）**
+    - phase 4→**FUN_002a3090()（a3090・pump 有効化 8774=-1）**: ==0→FUN_00105448(0x2f9d10,0x2f9d40,0xb6) error（save_task.c:182）+無限ループ; else→phase=5
+    - phase 5/else→FUN_001cd000/FUN_00120ae0(1)→return 1（完了）
+  - **phase lifecycle**: 0→1→2→3→(DAT_002e71b8 各 item に対し 2→3 loop)→4→5。**phase 4（a3090/pump 有効化）到達には DAT_002e71b8 配列の全 item 処理完了（末尾 short==-1）が必要**。
+  - **FUN_00146c70（phase 3 status check）= non-blocking status byte 読取**: `[handle*0x1c + gp+0x78DD(0x30b94d)]` status byte を読（handle∈[0,8)・flag `[handle*0x1c+gp+0x78E1(0x30b951)]==0` のときのみ・else 0）。**sema wait・blocking 無し**（byte 読取のみ）。incomplete(0)→phase 3 return 0（再試行）。callers(20)（a49f0/a46b0/a43f0/00283250 等）=汎用 status check。
+  - **FUN_001444d0（phase 2 open）**: FUN_001473d0(param_2&0xffff, param_3)→FUN_00146d90→FUN_00146ba0（entry 初期化）→FUN_00146a30（state）→state==1 なら FUN_001445a0（実 open）/else FUN_00146bf0（cleanup）。I/O 開始・handle 取得。
+  - **sema 依存検証（user 質問への回答）**: **a49f0 phase 進行に直接 sema wait 無し** — phase 3 は status byte（FUN_00146c70・non-blocking）を poll。→ **phase 進行は sema signaling に直接依存せず・非同期 I/O 完了が status byte を set する事に依存**。I/O 完了経路が sema/event を使うかは未検証（next）。→ **先行事例1（sema 順序・#441 time-slice）仮説は wall に対して部分 redirection**: gating は sema wait ではなく status byte polling である。
+  - **root cause 洗練（I.16「a3090 未呼出→req_8774=0→pump 無効」の完全機構）**: **a49f0 phase 3 が FUN_00146c70(handle) status byte を poll；online で status byte が set されず（I/O 完了が起きず）→ phase 3 stall（return 0 再試行）→ DAT_002e71b8 配列処理完了せず → phase 4 未到達 → a3090 未呼出 → pump 無効 → wall**。**残る未知 = status byte（gp+0x78DD 領域・8 handle×0x1c stride）の writer（I/O 完了 handler）・FUN_001444d0/FUN_001445a0 が open する I/O の種類（file? DMA? MC?・DAT_002e71b8=item list）・なぜ online step 駆動/deterministic で完了が起きないか**。
+  - **指示5**: root cause（なぜ online で I/O 完了が起きないか）未確定 → **投機修正なし**。
+  - **next（順序は推奨でない）**: (a) **status byte writer（I/O 完了 handler）特定** — gp+0x78DD（0x30b94d）領域・8 handle×0x1c stride への write 探索。(b) **FUN_001444d0/FUN_001445a0 の open 対象（I/O 種類）・DAT_002e71b8 配列（item list）実体**。(c) **なぜ online step 駆動で I/O 完了が起きないか**（先行事例2/3 と接続: event 配送/host-time/I-O 完了 thread scheduling・deterministic scheduler 影響）。(d) 投機修正なし。(e) 644/6501/6504 同一根本は断定しない。
+  - **解析物（scratch・gitignore）**: scratch/ghidra_a49f0.txt（a49f0 decompile）・scratch/ghidra_status_open.txt（FUN_00146c70/001444d0 decompile）・docs/ai/tmp/DecompileFn.java（batch decompile script・space-separated 引数・output last）。Ghidra project=hokuto_ee・program=SLPM_666.60・-noanalysis read-only。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除
