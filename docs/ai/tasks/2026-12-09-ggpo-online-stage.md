@@ -3248,6 +3248,8 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
     - **implication（確認と推測を区別）**: **確認**: game は戦闘入域で interface 1（setup）を使い・14/15/22 経由ではない・戦闘領域 requester に到達しない。かつ本 run は完走（wall なし）。**推測**: previous wall（stall @6504）は「14/15→22 trigger 欠落」では説明できない（game はそもそも 14/15/22 を戦闘入域で使わない・かつ本 run は interface 1 で完走）→ wall は **intermittent / conditions-specific** で・cause は 14/15/22 欠落ではなく別（GGPO sync / rendering 側・win_frames=0 は rendering 示唆）可能性。**14/15→22 hypothesis は戦闘入域 wall の cause として unsupported**。
     - **次判別（推奨・投機修正なし・判断保留）**: **wall 再現性の確認**（同 config 再 run を反復し intermittent か gone か定量）+ previous stall @6504 の real cause 再検討（GGPO session sync / rendering・win_frames=0）。**trigger 未確定のまま fix は見送り。採取・検証は判断待ちにせず継続**。
 
+  - **I.83 追加12（🟡 repro run（i83a40repro）は battle entry 未到達で inconclusive — cause 採取設定が失敗）**: 両 seat exit=2（launch_runner timeout 200s）max vblank **3896**（戦闘入域 6501 に未到達）。**wall-watchdog 12 発火**: うち **8 發は vb=644**（idle_ms 2019→30097 = **boot/loading（scene 0・state9c=14・req_8774=0）で ~30s stall**・のち recovery）+ vb=141/223/1536/3712（薄い loading pause）。run は i83a40trace（7000/98s）比 ~3x 低速（observer 追加: frame-timing + wall-watchdog + slot-trace）。**結論: 戦闘入域 wall は未検証（未到達）**。vb=644 stall は loading stall（recovery 済み・wall的不是）。**fix**: frame-timing throttle（PS2X_FRAME_TIMING_THROTTLE_MS）+ timeout 延長（420s）で再 run。投機修正なし。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除
