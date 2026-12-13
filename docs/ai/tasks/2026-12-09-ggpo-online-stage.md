@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: i61minimal1 実行中 (pid=12416 PortBase 34600・minimal-observer: MAIN_SEMA_DIAG FROM_VBLANK6300＋wall-watchdog 維持・PHASE_TIMING/slot/entry OFF・ThrottleMs1000・stagger 無し)。instrumentation toxicity vs boot variation 判別 run 1/2。bg-build-notify 待ち。6501 到達→sema 4/9/10 signal/wait caller pc/ra/gp＋pump 解析。未到達→run 2 or static。並行 static 解析（signaler 候補一覧: sema 4/5/9/10 attr 0x308920/0x298378/0x1b7334・creation caller・signaler 候補・battle entry で main 再開しない理由・machine-start 完全追跡しない）。I.68 記録済（訂正: その3 run は diag 無効だった）。根本未確定→投機修正なし。
+**Next Action**: I.70 i61minimal1 解析済: minimal-observer で 6300 到達（早期 boot 通過）だが MAIN_SEMA_DIAG が 6300 で毒性（crawl・6501 未到達）＋ pump sema 9/10 deadlock 捕捉（未 signal・pump_thread block）。run 2（FROM_VBLANK=6501）or static 解析の判断は recommendation 添えて user 提示。投機修正なし。
 
 ## 意図 / 背景
 
@@ -2955,6 +2955,31 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
   - **user 指示（2026-12-13）**: conclude せず → **scope 限定 static 解析**。ただし**先に minimal-observer dynamic 判別 max 2 run**。static 対象: sema 4/5/9/10 attr ポインタ（0x308920/0x298378/0x1b7334）・creation caller・signaler 候補・battle entry で main が再開しない理由。**machine-start（a3090/a3870）完全追跡はしない**。成果物 = **signaler 候補一覧（根拠と未確定点を分けて明記）**。.114: game seat 再試行のみ・static/既存ログ解析は事前確認通過後のみ。根本未確定の間投機修正なし。
   - **minimal-observer run 1 着手（i61minimal1・PortBase 34600・wrapper docs/ai/tmp/i61minimal_run.ps1 scratch・非commit）**: **MAIN_SEMA_DIAG（FROM_VBLANK=6300）＋ wall-watchdog 維持**; **PHASE_TIMING=0・slot/entry-trace OFF**; ThrottleMs 500→1000（緩）; PhaseAggMs 0; FRAME_TIMING 維持（step2 hardcoded・進捗判定が [frame-timing] 読む必要）; **stagger 追加せず（既存 param 無し・wrapper 変更回避）**; TickUs 0・FrameDelay 8・TargetFrames 7000・TimeoutMs 300000。6501 到達 → sema 4/9/10 signal/wait caller pc/ra/gp＋pump 捕捉。**2 run とも未到達 → dynamic 以上行わず static へ**。
   - 根本未確定 → 投機修正なし（指示5）。next: i61minimal1 解析（6501 到達→sema signal path / 未到達→run 2 or static）＋ static 解析（signaler 候補一覧）。
+
+- **I.69 static 解析（scope 限定・signaler 候補一覧）— sema 4 = SIF RPC completion sema 確定; attr opaque; mechanism 仮説（未確認）**（2026-12-13 19:2x JST・user 指示3: attr/creation caller/signaler 候補/battle entry で main 再開しない理由・machine-start 完全追跡しない）:
+  - **attr ポインタ = opaque（名前 recovery 不可）**: ee_sema_t.attr = uint32_t（State.h:126-136・24B struct・count/max_count/init_count/wait_threads/attr/option）、createSemaphore は **値として store のみ・dereference せず**（EeScheduler.cpp:2085 semaphore.attr=attr）→ runtime は attr を解釈しない。game が address-like 値（0x308920/0x298378/0x1b7334）を書込んだが opaque → **attr からの sema 名/目的 recovery は不可**。
+  - **sema 4 signaler（根拠あり）= SIF RPC completion**: `signalRpcCompletionSema`（RPC.cpp:195-250・`source=rpc-completion` 行203）が SIF RPC（IOP↔EE）完了時(sema 4)を signal。**caller**: RPC.cpp:738/742（iopResult.signalCompletion/NowaitCompletion・RPC 完了時）＋ 876（callbackFunction 欠如 → completeClient(false)）。→ sema 4 = SIF RPC 完了通知 sema・game は sema 4 を RPC 完了待ちに使用。
+  - **sema 9/10（部分根拠・signaler 未確認）**: MAIN_SEMA_DIAG（Sync.cpp:128）＋ RPC diag（RPC.cpp:180）が共に 4/9/10 watch → primary sema（RPC completion の可能性・他 RPC 用）。sema9/10 固有 evidence 未発見。
+  - **sema 5（gap）**: watch IDs 4/9/10 に sema 5 無し・が wall で sema 5 も deadlock（i61slot2 sm5 c=0 w=1）→ **sema 5 signaler 未追跡**。mainSemaDiagWatchId 拡張＋rebuild 要（I.64 既述）。
+  - **creation caller**: 未追跡（sema 4/5/9/10 を CreateSema する game 関数 — runtime ID 採番で静的困難・follow-up）。
+  - **tooling 確認（重要）**: `mainRpcSemaDiagEnabled/FromVblank/WatchId`（RPC.cpp:156-180）= **同一 PS2X_MAIN_SEMA_DIAG env＋同一 FROM_VBLANK＋watch 4/9/10** → MAIN_RPC_SEMA_DIAG は同一 diag の RPC path hook。RPC.cpp:229 は signalSemaphore 直接呼出（Sync.cpp SignalSema handler を bypass）だが本 hook で cover → **i61minimal1（MAIN_SEMA_DIAG=1・FROM_VBLANK=6300）は syscall path＋RPC path 両方の sema 4/9/10 signal（vb>=6300）を捕捉**。runtime は sema ごとに lastSignalerThreadId 記録（EeScheduler.cpp:2142）＋ sema_deadlock_diag が signaler threadId 記録（2125-2134）。
+  - **mechanism 仮説（未確認・I.55 を refinement）**: online battle entry wall = **battle entry で発行される SIF RPC（completionSemaphore=sema 4 等）が完了しない** → completion sema（4/9/10）が signal されず → 待機 thread block → main/pump stall（req_8774=0・"main not running"）。online 固有の理由: online battle entry が different RPC 発行 / IOP state が single と異なる可能性。I.55「sema waits are downstream symptoms」を refinement: sema 4 = RPC completion sema・sema wait 自体が mechanism（main が RPC 完了を待って block）の可能性。**確認には dynamic data（i61minimal1 at 6501）or deeper static（battle entry RPC 発行トレース）要**。
+  - **signaler 候補一覧（成果物・根拠/未確認分離）**: sema 4 = SIF RPC completion（signalRpcCompletionSema・根拠あり）/ sema 9,10 = RPC completion or syscall（部分根拠・未確認）/ sema 5 = 未追跡（gap）。**共通未確認**: どの specific RPC・なぜ battle entry で stall・creation caller。
+  - 根本未確定 → 投機修正なし（指示5）。next: i61minimal1 解析（6501 到達→sema 4/9/10 signal/wait 出現・RPC path が signaler か・なぜ止まるか）。
+
+- **I.70 i61minimal1 = minimal-observer で早期 boot 通過（6300 到達・i61slot4-6 の vb2-135 death 越える）＋ MAIN_SEMA_DIAG が 6300 で毒性（crawl・6501 未到達）＋ pump sema deadlock 実捕捉（sema 9/10 未 signal・pump_thread block）**（2026-12-13 19:3x JST・user 指示2: minimal-observer dynamic 判別 run 1）:
+  - **i61minimal1（PortBase 34600・seat1 pid=9484/seat2 pid=16944・exit=3・2分23秒）= START-ANOMALY kill（seatVb=6306/6308・rate 0.2/s・elapsed=138s）・6501 未到達**。**両 seat 生存**（clean 2seat・last_vblank=6306/6308・frame_timing_lines=64/65）。env: MAIN_SEMA_DIAG=1・SEMA_DIAG_FROM_VBLANK=6300・PHASE_TIMING=0・THROTTLE_MS=1000・FRAME_TIMING=1。
+  - **Timeline**: vb0@5s → vb2 stall@24-40s → vb68@48s → vb644@59s → vb644 stall@65s → vb1627@73s → vb6154@93s（200+/s）→ **vb6300@98s（28.9/s drop）→ vb6302@107s（0.2/s crawl）→ vb6308@138s → kill**。
+  - **minimal-observer で早期 boot 毒性低減（重要）**: PHASE_TIMING=0・slot/entry-trace OFF で **vb2/vb644 stall を通過して 6300 到達**（i61slot4-6 は vb2-135 で死んだ）→ **早期 boot stall は PHASE/slot/entry-trace 毒性であり MAIN_SEMA_DIAG では無かった**。ただし boot はまだ variable（vb2/vb644 stall 発生はする・通過はした）。
+  - **MAIN_SEMA_DIAG が 6300 で毒性（crawl）**: vb6300（=FROM_VBLANK gate・diag signal/wait logging 開始）で **vbRate 200+/s → 0.2/s 急落** → crawl（~10s/2vblank）→ kill。**6501 未到達**。**毒性根拠（排除）**: i61slot2（diag 無効）は 6300 通過して 6501 到達 → 6300 は本質 wall でなく crawl は diag 開始と一致 → **MAIN_SEMA_DIAG signal/wait logging が 6300 帯で毒性**（sema 4 ping-pong per-op logging が律速）。
+  - **diag は wall-state sema を捕捉（価値ある証拠・vb6300+）**:
+    - **sema 4 ping-pong**: thread 1 sema 4 signal（pc=0x102788・ra=0x123540・gp=0x304070）・thread 2 sema 4 wait（pc=0x1027a8・ra=0x2984b4）反復（vb6300-6310 で 5 cycle）。
+    - **sema 9/10 未 signal（deadlock 実捕捉）**: vb6300-6308 中 sema 9・10 は **c=0 w=1 のまま**（signal ゼロ）。
+    - **game pump ポインタ（gp）**: gp-7DA0(signal_sema)=0x9・gp-7D94(pump_sema)=0xa・gp-7D98(pump_thread)=0x4 → **sema 9=signal_sema・sema 10=pump_sema・thread 4=pump_thread**。
+    - **block 状態（stall-snapshot vb6306）**: th1 running（sema 4 signal）・th2 ready・**th3（pr=4）Waiting-Sema wid=9・th4（pump_thread・pr=4）Waiting-Sema wid=10**・sm9/10 c=0 w=1。
+  - **解釈**: crawl は diag 毒性だが **pump sema（9/10）deadlock 状態を捕捉**（未 signal・pump_thread 4 block）。6501 wall（i61slot2: sm4/5/9/10 c=0 w=1・4 thread WaitSema）と整合する **pump 機構 deadlock 実体証拠**。sema 4 ping-pong は健全 signal 経路だが pump（sema 9/10）は signal されず block。
+  - **dilemma 確定**: sema data 捕捉に MAIN_SEMA_DIAG 要るが **6300 帯で毒性で 6501 到達を妨げる** → run 2 changed condition 候補: **FROM_VBLANK 6300→6501**（wall 直前 diag 開始・6300 毒性回避）。ただし wall は stall のため捕捉量限定的か・diag 毒性再燃リスク。
+  - **根本未確定 → 投機修正なし**（指示5）。next（順序は推奨でない）: (a) run 2（FROM_VBLANK=6501・minimal-observer 維持）で 6501 到達＋wall sema caller 捕捉、(b) dynamic 諦め static（sema 9/10=pump sema 確定・signaler 候補 I.69・sema 5 gap）。**判断は recommendation 添えて user 提示**。
 
 ## 完了時 Memory Bank 操作
 
