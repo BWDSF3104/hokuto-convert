@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: User 決定記録済（07:4x）: 644 stall 直接機構調査 自律継続（採取・検証範囲）。確定済み点再検証しない（644 真 stall/entry-trace 無関係/single 比較不能/6504 wall 検証不能）・644 freeze と 6504 wall 同一根本断定しない。次（指示1-2）: 既存証拠（I.43-I.45 署名 + 過去 orphan/sema inconclusive）突合 → 既存機構精査（WallWatchdogMs/R013/entry-trace が dump する内容・online 発火有無・重複）→ 最小観測設計（env-gated/既定 OFF/stall 検知時 one-shot 集約 snapshot: guest PC/thread 状態/scheduler ready・wait/sema waiter・per-frame 回避・既存機構で足りれば新規計装追加しない）。指示3=短い run（644 stall 捕捉で即終了/同条件最大5）。指示4=待ち対象+直接機構+最小修正確定時のみ最小修正へ;未確定は報告+推奨。推測修正しない。記録都度 commit+push。
+**Next Action**: 中断済み（user 指示 2026-12-13 10:0x JST・再開指示まで新 run/調査を開始しない）。I.60 記録済み（commit 8f89e46・push）: status writer=FUN_00146c30（slot+1=1・caller FUN_001447f0 type-0xd のみ）／I/O=非同期 slot マネージャ→DMA/IOP アセットロード（DMA FUN_001cb050→FUN_001cac90→FUN_00149b40・processor FUN_00149770・完了 chain→status=1）／a3090←a49f0・a3870←a46b0 のみ／wall 再定義: battle entry（online session start・vblank=6501・両 seat）stall（state9c=14・8774=0・全 thread Waiting sema）— 汎用 I/O stall ではなく・初期 local 遷移（vblank133-142・8774→255）は完走・I.59 phase-3 I/O stall 仮説は修正要（battle entry で poller 未呼出・poll count 35 横ばい）／8774 0→255→0（reset setter 未特定）・run 間 variation。再開時: (a) 8774 reset setter＋state9c=14 遷移（a2c80(0xE) caller・I.14/I.15 既存）の静的追跡→(b) battle entry 近傍高頻度 entry-trace か single vs online 比較 run で確定。待ち対象＋最小修正確定時のみ最小修正へ（指示5・投機修正なし）。644/6501/6504 同一根本断定しない。
 
 ## 意図 / 背景
 
