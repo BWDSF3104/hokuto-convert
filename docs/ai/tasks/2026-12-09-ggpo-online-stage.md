@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: I.83 追加5: table 0x2E4B50 解析完了(28-entry machine handler table・entry 1=0x288f00 setup / entry 21=a46b0 boot / entry 22=a49f0 戦闘 machine)+ func_281A50 内 a49f0 への条件分岐 switch 経路発見(0x281b2c-0x281b64・条件 [obj+2]!=1 AND func_2A3020()!=0・同時 a4230(1) call)→ (a) 強く支持: 戦闘 machine への switch ロジック存在するが戦闘入域で発火せず(interface entry 1 setup のまま)→ a49f0 never dispatched → req8774 未 raise。残 gap: どの条件未充足か([obj+2]==1 vs a3020()==0 vs 経路未到達)+戦闘入域 $s1=1 由来。次: 戦闘入域の switch 条件 targeted trace(既存 machine-dispatch probe 拡張で [obj+2] log 追加・1 run・user $s0 trace 承認済)で blocking 条件確定 → 最小修正(戦闘開始時 a49f0/entry 22 switch 保証) + N=5 検証。投機修正なし(条件確定まで fix 着手しない)。
+**Next Action**: wall 捕捉成功（i83semadiag3・stagger 有効・2-seat battle entry 確立）+ 6501 完全 guest sema deadlock を runtime sema data で確定（I.52 検証）+ 機構チェーン特定（6501 全 thread Waiting・sema5 のみ ISR-context sub_00297FE0・sema4/9/10 は thread-context で fire 不能→解除は ISR sema5 依存・sema5/4 は 6300 後停止）。次: sub_00297FE0 の ISR trigger 条件解析（func_100FC0・battle entry で sema5 signaling 停止理由）+ sema4（ra=0x123540）/sema10（ra=0x29c4a8）path + guest logic vs recompilation ISR gap 判別。fix 見送り（signaling 停止原因未確定）。
 
 ## 意図 / 背景
 
