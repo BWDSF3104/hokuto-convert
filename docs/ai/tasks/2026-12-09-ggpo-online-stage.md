@@ -3231,6 +3231,14 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
     - **registration 線（user hint #1/#2・excluded）**: a49f0/0x288f00/a46b0/a3090 は g_ps2RecompiledFunctionTable に登録済（address→function table・507089 slot・slot=(addr-0x100008)/4・recompiled C++ 関数冒頭に switch(ctx->pc)・0x2a49f0→sub_002A45D0 に case 0x2a49f0 存在）。**user 確認: missing-target/vtable 登録漏れは現在の wall に直接効かない**。
     - **残 gap（trigger 未確定・fix 見送り）**: setup は完了するが戦闘は始まらない（stall 6504）。**setup 後に戦闘を開始すべきものは何か?** interface 22 への唯一経路 = B1/B2 switch（14/15 必須）・game は戦闘入域で 1 を set。→ 残る問い: (i) a49f0/22 が戦闘 machine で正しいか（hypothesis 要再検証・req8774 は別機構 raise かも）。(ii) game は setup 後/戦闘入域で 14/15（または 22）を request すべきか。(iii) stall 6504 は setup 以外の完了条件 poll か。**次: stall 6504 の poll/wait 箇所特定（targeted trace・user 承認済 1 run）+ intended 戦闘開始フロー確定 → minimal fix + N=5。投機修正なし・判断保留**。
 
+  - **I.83 追加10（🔴 func_281A40 caller 全マップ 64 箇所 — 定数 22 writer 不在を確定 + 14/15 request 箇所が B1/B2 trigger 候補 + 唯一の 15 requester と一部 14 requester が part_015 戦闘領域）**（2026-12-14 01:4x JST・静的解析（script `docs/ai/tmp/a40_caller_map.py`）・投機修正なし・fix 未実施）:
+    - **caller 全マップ**: `jal func_281A40` **64 箇所**。定数 $a0 分布: 2×6 / 7×2 / 8×2 / 10×1 / 11×1 / 13×1 / **14×14** / **15×1** / 23×1。**定数 22 = 0 箇所（確定: 誰も 22 を直接 request しない・22 は B1/B2 remap 経由のみ到达）**。
+    - **14 request 箇所（14）**: part_013 0x283024/0x283034/0x283044（3 連続・同一関数内）/ 0x283904 / 0x283ef0 / 0x283f30 / 0x284a54 / 0x284b44 / 0x2857ec / 0x285898 / 0x2858a8 / 0x28792c / 0x28793c + **part_015 0x2a7114**。
+    - **15 request 箇所（1・唯一）**: **part_015 0x2a9b74**。
+    - **重要観測**: 14 request（0x2a7114）と唯一の 15 request（0x2a9b74）はともに **part_015（0x2a4xxx-0x2a9xxx・戦闘 machine 領域・a49f0/0x2a49f0=sub_002A45D0 を含む）** に位置 → **戦闘フローは 14/15 request（→B1/B2→22 remap）を内包する**。しかし i83iface1 run の戦闘入域（6500）は interface=1 のみ・**戦闘入域で 14/15 request は発生しない**。
+    - **runtime 突合**: interface 14 は frame 1518（序盤・戦闘无関係可能性）で 1 回処理済・当時 switch_a3020=0（B1 remap 条件未達）。戦闘入域（6500）は 1 のみ。
+    - **残課題**: どの 14/15 request 箇所が戦闘 trigger か + なぜ戦闘入域で発火しないか（未到達か・条件 gating か）。→ **targeted trace 必要**（戦闘入域でどの func_281A40 caller + $a0 が発火するか）= user 承認済 1 run。**trigger 確定後に minimal fix + N=5。投機修正なし・判断保留**。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除
