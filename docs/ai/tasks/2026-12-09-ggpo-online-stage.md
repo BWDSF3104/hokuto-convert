@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: wall 捕捉成功（i83semadiag3・stagger 有効・2-seat battle entry 確立）+ 6501 完全 guest sema deadlock を runtime sema data で確定（I.52 検証）+ 機構チェーン特定（6501 全 thread Waiting・sema5 のみ ISR-context sub_00297FE0・sema4/9/10 は thread-context で fire 不能→解除は ISR sema5 依存・sema5/4 は 6300 後停止）。次: sub_00297FE0 の ISR trigger 条件解析（func_100FC0・battle entry で sema5 signaling 停止理由）+ sema4（ra=0x123540）/sema10（ra=0x29c4a8）path + guest logic vs recompilation ISR gap 判別。fix 見送り（signaling 停止原因未確定）。
+**Next Action**: 追加17: sema5=GS vsync callback（GsCallback invocation・VBlankStart handler で queue）機構確定 + 追加16「6300 後 sema5 signal なし」を dedup artifact 訂正（sema5 は ~6470 まで per-vblank 171 signal 健全）+ 二段階 stall 確定（executor stall 6500/6501 eqInvocations=1 未dispatch → th1 stall 6502以降=恒久）+ sceCdRead/全 helper 同期で CD I/O block 除外・unresolved log zero で retry-spin 弱化 → 残判別点: executor stall 正確箇所（processPendingEvents 内 3294 前）& th1 stall 機構（CD I/O ではない）→ 次: dispatchIrq+scheduleEvent+VBlank handler+advanceEeTimers 静的解析（判別点#1）、未解決なら env-gated 計装 run（判別点#2）、cause 完全確定まで fix 見送り
 
 ## 意図 / 背景
 
