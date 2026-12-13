@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: I.70 i61minimal1 解析済: minimal-observer で 6300 到達（早期 boot 通過）だが MAIN_SEMA_DIAG が 6300 で毒性（crawl・6501 未到達）＋ pump sema 9/10 deadlock 捕捉（未 signal・pump_thread block）。run 2（FROM_VBLANK=6501）or static 解析の判断は recommendation 添えて user 提示。投機修正なし。
+**Next Action**: I.71 recorded: dedup implemented (scratch 2211005/build exit 0) but run2/3 boot anomaly (<6300) -> dynamic exhausted. Static: pump sema structure confirmed (sema 9/10/thread 4, signal_sema slot 58 accesses); sema 5/creation caller/battle RPC unconfirmed. Root cause unconfirmed -> no fix. Next=focused Ghidra (recommendation), user judgment.
 
 ## 意図 / 背景
 
@@ -2980,6 +2980,17 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
   - **解釈**: crawl は diag 毒性だが **pump sema（9/10）deadlock 状態を捕捉**（未 signal・pump_thread 4 block）。6501 wall（i61slot2: sm4/5/9/10 c=0 w=1・4 thread WaitSema）と整合する **pump 機構 deadlock 実体証拠**。sema 4 ping-pong は健全 signal 経路だが pump（sema 9/10）は signal されず block。
   - **dilemma 確定**: sema data 捕捉に MAIN_SEMA_DIAG 要るが **6300 帯で毒性で 6501 到達を妨げる** → run 2 changed condition 候補: **FROM_VBLANK 6300→6501**（wall 直前 diag 開始・6300 毒性回避）。ただし wall は stall のため捕捉量限定的か・diag 毒性再燃リスク。
   - **根本未確定 → 投機修正なし**（指示5）。next（順序は推奨でない）: (a) run 2（FROM_VBLANK=6501・minimal-observer 維持）で 6501 到達＋wall sema caller 捕捉、(b) dynamic 諦め static（sema 9/10=pump sema 確定・signaler 候補 I.69・sema 5 gap）。**判断は recommendation 添えて user 提示**。
+
+- **I.71 MAIN_SEMA_DIAG pattern dedup 集約実装＋run 2/3 とも boot 異常（6300 未満）→ dynamic 枯渇 → static 解析集成（pump sema 構造確定・sema 5/creation caller/battle entry RPC は未確定）**（2026-12-13 19:5x-20:0x JST・user 指示1/2/3/5）:
+  - **指示1: MAIN_SEMA_DIAG 毒性潰し最小変更 = pattern dedup 集約（実装済）**: `logSemaDiag`（Sync.cpp）に sema id ごと **(op,pc,ra,count,waiters) パターンの seen-set（cap 12/sema）** を追加し、**同一パターンの反復行を抑制＋suppressed count**、**初回 occurrence と遷移（新パターン）は log 維持**、**回数は id_total/signal_total/summary で保持**。detail 行に `suppressed=` 字段追加。MAIN_SEMA_DIAG env ゲート内・diag 無効時 early-return で**挙動不変**・observation only。**保全 base b7737f7**（scratch tree clean）→ build `i71semadedup_build` exit 0（28s・Sync.cpp.obj＋link・exe 60195328・19:52:53）→ **scratch commit `2211005`**（local・push せず）。diff = Sync.cpp のみ 85 insertions/1 deletion。
+  - **指示2: run 2（minimal-observer・FROM_VBLANK=6300・dedup 入）= 失敗（boot 異常・6300 未満）**: `i71run2_run`（PortBase 34700・seat1 pid=17124/seat2 pid=16372・exit=3・1分17秒）。**seat1 は vblank 644 で凍結**（wall signature: `state9c=14・handle_e78=3119440`=0x2F93B0・req_8774=0・wall-watchdog dump=3/4）・**seat2 は boot 遅延**（33s 時点でも IRX load/sema create 段階・last_vblank=2）→ START-ANOMALY kill（58s・rate 0.0/s）。**GPU fatal なし**。diag FROM_VBLANK=6300 なので 644 では signal/wait 未効 → **644 stop は dedup/diag 非原因の boot variation**。
+  - **指示2: run 3（同条件でもう1回まで可の retry）= 失敗（boot 異常・6300 未満）**: `i71run3_run`（PortBase 34800・exit=3）。**両 seat slow boot crawl**（vb2@23s → vb2 stall 65s まで → vb68@74s → vb141@81s・~1.7-1.8 vblank/s）→ BOOT-ANOMALY kill（elapsed=81s・totVb=141<200）。seat1=137/seat2=141。
+  - **dynamic 枯渇**: run 2＋run 3 とも 6300 未満（boot 異常）→ 指示「それ以上は dynamic を増やさず静的解析へ」に より **これ以上 dynamic run 実行しない**。dedup 集約は 6501 到達に貢献せず（run 2/3 とも 6300 未満で死んだため dedup 未検証・ただし future run の logging 削減としては有効）。
+  - **指示3: static 解析集成（sema 4/5/9/10＋pump 機構・根拠/未確認分離）**:
+    - **確定（根拠あり）**: sema 4 = SIF RPC completion sema（signalRpcCompletionSema RPC.cpp:195-250・I.69）。sema 9=signal_sema・sema 10=pump_sema・thread 4=pump_thread（i61minimal1 gp dump: gp-7DA0=9/gp-7D94=10/gp-7D98=4 → abs 0x2FC2D0/0x2FC2DC/0x2FC2D8）。**signal_sema slot（gp-0x7DA0=0x2FC2D0）の gp 相対アクセス 58 回**（Ghidra r010_gp_slots.txt・function 一覧は未取得）。sema 9/10 は crawl 中未 signal・thread 3 が sema 9・thread 4(pump_thread) が sema 10 を wait。6501 wall で sema 4/5/9/10 全 block・thread 1→sema 5・thread 2→sema 4・thread 3→sema 9・thread 4→sema 10（i61slot2/i54cap3）。**sema 5 は 6300 では非 block（c=0 w=0）だが 6501 で block**。
+    - **新観測（run 2）**: seat1 が **vblank 644 で wall signature（state9c=14・terminal halt）到達** → machine terminal halt は 6501 だけでなく 644 でも occurrence 可能（intermittent・6501 wall との因果は未確認）。
+    - **未確定（focused Ghidra 解析要・machine-start 完全追跡はしない）**: sema 5 の目的＋signaler（wall で thread 1 が wait・誰が signal か）。sema 4/5/9/10 の creation caller（CreateSema する game 関数・runtime ID 採番で静的困難）。battle entry 近傍で発行される specific SIF RPC。signal_sema slot（58 回）への access 関数一覧（pump 機構）。なぜ battle entry（online）で sema 9/10 が signal されないか。
+  - **根本未確定 → 投機修正なし**（指示5）。**推奨（理由付き）**: 6501 到達は boot lottery（~29%）＋644 stall で blocked・dynamic capture は困難。**次は focused Ghidra 解析を推奨**（理由: boot lottery に依存せず、signal_sema slot access 関数一覧・sema 5 signaler・CreateSema caller・battle entry RPC 発行を特定就能率が高い）。代替: 別 dynamic 形態（single＋制御済み peer、or diag watch を sema 5 へ拡張＋rebuild）。**判断は user**。
 
 ## 完了時 Memory Bank 操作
 
