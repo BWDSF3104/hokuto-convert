@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: i61slot6 実行中 (pid=10348 PortBase 34500・MAIN_SEMA_DIAG 4/9/10 FROM_VBLANK6300＋slot/entry/wall-watchdog・COMPLETION 無し)。bg-build-notify 待ち。6501 到達→sema 4/9/10 signal/wait caller pc/ra/gp＋pump 状態解析（どの thread が signaling を止めるか特定）。boot speed は lottery（2seat contention 主因・i61slot1/5 slow・i54cap3/i61slot2 fast・MAIN_SEMA 非毒・COMPLETION 毒・i61slot2 は solo だったため fast）。再 fails→dynamic 諦め static 解析 or i61slot2 wall-state 基に報告。根本未確定→投機修正なし（指示3）。
+**Next Action**: i61slot6 = 4 consecutive sema-diag fails（vb2 stop totVb=2@83s kill・clean 2seat）→ 0/4・2seat MAIN_SEMA retry 路枯渇 → dynamic capture 停止。boot lottery は solo 化でも fix 勿れ（i54cap3 fast 2seat vs i61slot1 slow 2seat = 本質 variable・online 6501 到達 2/7）。wall-state 捕捉済（i61slot2: 4 threads Waiting-Sema sm4/5/9/10・req_8774=0・main not running）＋ I.55 core（sema waits downstream symptoms）。未解決: なぜ battle entry で main/machine 再開しないか mechanism → static 解析（Ghidra machine-start indirect path・complex）or 現 characterization で conclude。pivot 方向は recommendation 添え user 判断（総合報告済）。根本未確定→投機修正なし（指示3）。
 
 ## 意図 / 背景
 
@@ -2941,6 +2941,13 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
   - **wall 自体も intermittent**（wrapper comment: i54cap3+i61slot2 は 6501 で wall、online_clean/online_long は通過）→ 6501 到達しても wall する時と通過（健全対照）する時がある。
   - **i61slot6 retry（着手済・pid=10348・PortBase 34500）**: 同一構成（MAIN_SEMA_DIAG 4/9/10 FROM_VBLANK 6300＋slot/entry/wall-watchdog・COMPLETION 無し）。fast boot を賭ける（i54cap3 が 2seat fast 実証済）。6501 到達 → sema 4/9/10 の signal/wait（caller pc/ra/gp）＋pump 状態を捕捉（**どの thread/function が signaling を止めるか特定**）。**これぞ fails なら dynamic 諦め static 解析 or i61slot2 wall-state 基に報告**。
   - **根本未確定 → 投機修正なし**（指示3）。wall-state は i61slot2 で捕捉済（4 threads Waiting-Sema sm4/5/9/10 c=0 w=1・req_8774=0・main not running・machine-start not called at battle entry）。残るは「なぜ battle entry で main/machine が再開しないか」の mechanism。
+
+- **I.67 i61slot6 = 4 consecutive sema-diag failure (worst: vb2 stop) → 2-seat MAIN_SEMA retry route exhausted (0/4) → dynamic capture halted, pivot to judgment** (2026-12-13 19:1x JST):
+  - **i61slot6 (PortBase 34500・seat1 pid=14628/seat2 pid=2756・exit=3・1min 43sec) = BOOT-ANOMALY kill (elapsed=83s・totVb=2)**. Timeline: vb0 ~40s → vb2@47s → **vb2 stop until 83s (totVb=2・rate 0.0/s)** → kill。**Both seats survive** (clean 2seat・last_vblank=2)。vb2 を absolutely 離脱せず (i61slot5 の vb135 より悪化)。
+  - **0/4: all sema-diag runs failed** (i61slot3 COMPLETION vb16 / i61slot4 MAIN vb66 / i61slot5 MAIN vb135 / i61slot6 MAIN vb2)。**6501 に到達した 2 run（i54cap3・i61slot2）は共に sema diag 無し**。2seat MAIN_SEMA は 0/3。online 7 run 中 6501 到達 2/7 (~29%)。
+  - **boot lottery は solo 化では fix 不可**: i54cap3（2seat・sema 無し）fast（vb640@63s→6501）vs i61slot1（2seat・sema 無し）slow（vb141）→ 2seat boot speed は本質的に variable（contention のみでない・machine load / timing lottery）。i61slot2 の fast は solo＋luck の product。故に solo-run も reliable fix でない（別の lottery ticket）。
+  - **pivot 判断**: dynamic sema-signal capture は boot lottery に blocked（0/4・diminishing returns）→ **2-seat MAIN_SEMA retry を停止**（user の ≤5 same-condition 限界も接近）。wall-state は捕捉済（i61slot2: 4 threads Waiting-Sema sm4/5/9/10 c=0 w=1・req_8774=0・main not running・machine-start not called at battle entry）＋ I.55 core（「main not running (Dormant)・sema waits are downstream symptoms」）。**未解決: 「なぜ battle entry (online) で main/machine が再開しないか」の mechanism**。これは (a) static analysis（Ghidra: machine-start indirect call path a3090/a3870・complex・rabbit-hole 懸念）or (b) 現 characterization（wall-state＋I.55）で conclude し mechanism を known-unknown として list かのどちらか。
+  - **根本未確定 → 投機修正なし**（指示3）。pivot 方向は recommendation 添えて user 提示（判断待ち）。
 
 ## 完了時 Memory Bank 操作
 
