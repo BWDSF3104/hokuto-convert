@@ -3362,6 +3362,15 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
       - **未解決（次フロンティア）**: native sema syscall がなぜ秒級か（host preemption/CPU 飽和? kernel contention? guest livelock  cascade?）。候補計測: (a) single-instance 対照 run（contention vs guest 決定論的の最終弁別・**user 判断待ち・推奨**）、(b) stall 中 CPU 使用率（per-thread perfmon）、(c) Sync.cpp sema 実装 review（locking?）、(d) run 中 S: 書き込みレイテンシ。
     - **wrapper 教訓（i87a/b 失敗）**: (a) warm_cache.py の probe ゼロ除算（cache 命中 <1ms → time.time() 解像度で 0.0）→ guard 追加。(b) **EnvironmentJson を Start-Process のコマンドライン境界越しに渡すと JSON の引用金が破損** → launch_runner の ConvertFrom-Json 検証 fail → misuse exit 1（hidden window で message 喪失・runner log 未生成）。修正 = per-instance launcher スクリプト（docs/ai/tmp/i87_launch_inst.ps1・launch_runner を in-process 呼び出し・online_seat_launch と同 pattern）+ launcher 自体の stdout/stderr redirect（misuse が可視化）。** launcher 経由でない Start-Process で JSON env を渡す pattern は再発禁止**。
 
+  - **I.83 追加24（🔵 run 前記録: i88 single-instance 対照実験 投入 + 判定基準 run 前明記 + .114 事前確認 FAIL（投入せず・理由記録）+ 並行作業指示）**（2026-12-14 08:58 JST・user 指示 08:56「推奨の single-instance 対照 run を判断待ちにせず実施。採取・検証は自律継続が原則」）:
+    - **判定基準（run 前明記・user 指示どおり）**: (1) **contention 支持** = 戦闘入域（~6500）通過後、inst2 の freeze 点（11397・16656）を超えて進行継続（~720s cap 内）。(2) **guest 機構** = 持続 freeze（win_rate=0 が ~180s 継続）を観測 → その時点で判定可能。(3) **軸転換**: 1 台で通過・進行継続 = contention 確定 → host 側競合／CPU 飽和の軸へ; 1 台でも freeze = guest 機構 → sema9 protocol 解析の軸へ。
+    - **early termination は不実施（理由記録）**: user 指示は「持続 freeze 観測で早期終了してよい」（許可）だが、full 720s window を実行する。理由: 進行継続データは contention 側を強化し、freeze はログから任意時点で判定可能（早期終了しても情報量は増えない）。基準変更なし（user 基準どおり・cap 720s）。
+    - **setup**: `docs/ai/tmp/i88single1_run.ps1` — single instance・i87c parity（nav 1500:75|2500:75|3500:75|4500:75|5500:75・BLOCK_DIAG/MAIN_SEMA_DIAG(FROM_VBLANK=6300・SIGNAL_MAX=512)/FRAME_TIMING(THROTTLE=2000)・SCHED_DETERMINISTIC=1・GPU GS・起動直前 prewarm・GS fatal monitor+1 retry・launcher は in-process pattern（i87b 教訓遵守））。**外部 CPU sampler** `docs/ai/tmp/i88_cpu_sampler.ps1`: ~5s interval・process 全体 TotalProcessorTime + top-8 threads cumulative → `scratch/i88single1_cpu_samples.csv`・runner 側 cerr 書き込み増加なし（外部プロセス・observation-only）→ offline で [frame-timing] elapsed_s と join し stall 区間（win_rate=0）vs 通常区間の CPU 比較。sampler epoch は runner elapsed より ~2-5s 先行（launch overhead・window ≥60s には十分）。
+    - **投入**: job `i88single1_run`（pid 12548・08:58 JST・runner log `scratch/i88single1_inst1_*.log`）。既定挙動無変更・diag は env ゲート既定 OFF 維持（wrapper プロセスツリー内のみ設定）。
+    - **.114 事前確認 FAIL → 投入せず（理由記録）**: SSH `fujim@192.168.2.114`（BatchMode・ConnectTimeout=10）が **Permission denied (publickey,keyboard-interactive)** → 本セッションから .114 到達不可 → CPU 使用率・録画中でないこと・配置（exe/data）を確認不能 → user 指示どおり投入せず。secondary 理由（参考）: .114 は headless（ディスプレイ非接続）→ GPU GS（pcsx2gs・GPU 必須・初期化失敗=fatal）の初期化は表示なしで失敗する可能性が高い。
+    - **並行作業（runner 待ち・user 指示）**: (a) Sync.cpp sema 実装 review — SignalSema/ReferSemaStatus 経路の locking・秒級になり得る箇所。(b) 既存 i87 ログ解析（freeze/escape 遷移・crawl onset・sema9 ring 状態）。**弁別結果 before の投機修正は入れない（user 指示）**。
+    - **結果**: 完了通知後 harvest → 基準判定 → 軸転換 → 本エントリへの追記 + commit/push（自律継続）。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除
