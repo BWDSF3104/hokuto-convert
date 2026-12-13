@@ -3250,6 +3250,14 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
 
   - **I.83 追加12（🟡 repro run（i83a40repro）は battle entry 未到達で inconclusive — cause 採取設定が失敗）**: 両 seat exit=2（launch_runner timeout 200s）max vblank **3896**（戦闘入域 6501 に未到達）。**wall-watchdog 12 発火**: うち **8 發は vb=644**（idle_ms 2019→30097 = **boot/loading（scene 0・state9c=14・req_8774=0）で ~30s stall**・のち recovery）+ vb=141/223/1536/3712（薄い loading pause）。run は i83a40trace（7000/98s）比 ~3x 低速（observer 追加: frame-timing + wall-watchdog + slot-trace）。**結論: 戦闘入域 wall は未検証（未到達）**。vb=644 stall は loading stall（recovery 済み・wall的不是）。**fix**: frame-timing throttle（PS2X_FRAME_TIMING_THROTTLE_MS）+ timeout 延長（420s）で再 run。投機修正なし。
 
+  - **I.83 追加13（🔴 wall-watchdog 初捕捉: 6504 stall 時 state = state9c=14 / req_8774=0（32s 静的・無変化）+ wall は intermittent（本 run は recovery 完走 vs previous 恒久 freeze）+ 戦闘入域 interface 1 再確認）**（2026-12-14 02:2x JST・i83a40repro2 run・投機修正なし・fix 未実施）:
+    - **run（i83a40repro2・修正設定: frame-timing throttle 2000ms + timeout 420s + wall-watchdog 2000ms + slot-trace + entry-trace）**: 両 seat exit0・elapsed 6m42s・**戦闘入域（6501）到達し完走**（`battle entry frame=6501 session established` → `loop end frames=7000 inBattle=1`・max vblank 6912・scene 0x2 @6500）。
+    - **[a40-req] 再確認（i83a40trace と完全一致・8 件）**: 戦闘入域（6498）= interface 1（setup・0x288f00）caller 0x286e00 + 0x286e40・**14/15 不発火**・戦闘領域 requester（0x2a7114/0x2a9b74）未到達・唯一 interface 14（1516）は 0x283f30（戦闘前）。
+    - **wall-watchdog 初・stall 状態捕捉（key data）**: **vb=5622（~36s）/ vb=6501（~21s）/ vb=6504（~32s・7 dump）** で発火。全 dump の状態は **静的・同一**: **state9c=14・stage_a0=0・retry_a4=0・retry_a8=0・inflight_b4=0・req_8774=0（pump gate 0x2FC7E4=0）・gate_8744=0・gate_874c=0・handle_e70=0・handle_e74=0・handle_e78=0x2F9950**・32 間無変化。
+    - **wall = intermittent（確定）**: 本 run は **6504 で ~32s stall → recovery**（7000 完走）。previous（i83iface1/i83switch1）は **6504 で恒久 freeze**（win_frames=0・RATE-COLLAPSE vbRate=0・watchdog kill）。**同一 stall 点（6504）・同一状態（state9c=14/req_8774=0）・異なる結末（recovery vs 恒久 freeze）**。
+    - **implication（確認/推測を区別）**: **確認**: wall は 14/15/22 trigger 欠落ではない（戦闘入域は interface 1・再確認）→ 6504 での loading-machine 状態 state9c=14 / pump gate req_8774=0 における stall・intermittent（recovery vs freeze）。**推測**: 疑価 = state-14 handler（FUN_0029FEA0）/ pump gate（0x2FC7E4）/ loading machine（prior「countdown state9c=14 frozen」仮説と整合）。previous の win_frames=0 + RATE-COLLAPSE は GGPO session / rendering 関与示唆（pure guest logic ではない可能性）。
+    - **次判別（推奨・投機修正なし・判断保留）**: (a) state-14 handler（FUN_0029FEA0）+ pump gate（0x2FC7E4）+ loading machine の静的解析 — state9c=14/req_8774=0 の semantics と 6504 で freeze する条件。(b) freeze が guest logic か GGPO session/rendering か（previous win_frames=0）の切り分け。**cause 未確定のまま fix 見送り。採取・検証は判断待ちにせず継続**。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除
