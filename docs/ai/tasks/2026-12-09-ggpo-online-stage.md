@@ -2847,6 +2847,20 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
   - **指示5 verdict**: root cause（なぜ online で phase が 4 に到達しないか）未確定 → **投機修正なし**。
   - **next（指示2 継続・順序は推奨でない）**: (a) **Ghidra decompile で scene machine（sub_002A45D0）phase lifecycle**（[param_1+8]=4 を set するもの・phase setter・a49f0 呼出元）— recompiled MIPS より明確・Ghidra（S:\AppS\Ghidra_PS2）要。(b) **online vs single interleaving 一次証拠切り分け**（phase setter 特定後）。(c) **既存ログ解析並行**（single vs online run log の scene 進行差分・ただし既存 run log は vblank 進行のみで phase 非記録の可能性）。(d) runtime 観測必要なら a49f0 entry phase trace（env-gated・既定 OFF・generated code 制約考慮）。(e) 644/6501/6504 同一根本は断定しない。
 
+- **I.58 先行事例 material（user 提供・causation 未検証）＋ th1/th3 停止 pc 特定: wall = SignalSema(0x42)/WaitSema(0x44) sema 操作。先行事例のmechanism 類（online step 駆動→signaling/event 順序変化）は wall の sema wait と整合だが phase stall（[param_1+8] 4 未到達）への因果は未検証。phase setter（核心未知）は依然 Ghidra 要**（2026-12-13 09:3x・user 提供先行事例＋runtime syscall 特定）:
+  - **user 提供先行事例（私が独立検証せず・調査 material として使用・推測修正なし）**:
+    1. **PS2Recomp issue #441**: EeScheduler は同優先度 thread を time-slice するが EE kernel はしない（ICO room transition hang）。＋全 thread sleep 時 host time が timer vs VBlank 順序を決め同一 build でも run ごとに event 順序変動。→ 示唆: **同優先度 time-slice＋host-time event 順序は online step 駆動で signaling 順序が変わる候補**。出典（user 提供）: github.itempmail.workers.dev/ran-j/PS2Recomp/issues（proxy URL・real repo は ran-j/PS2Recomp 想定・未検証）。
+    2. **SOCOM2 recomp online freeze**: shape1=main thread が sceGsSyncV VSync 待ちで VBlankStart 未配送／shape2=host-blocking stub 内。出典（user 提供）: raw.githubusercontent.com/Scotho/socom-unzipped/main/docs/research/29-online-freeze.md。
+    3. **Frame Perfect PS2 rollback**: PCSX2 2.8.2＋GGPO・frame advance=vertical retrace 開始点・state ring 16 slot。出典（user 提供）: frameperfect.cc/blog/rollback-ps2/en/。
+  - **th1/th3 停止 pc 特定（I.56/I.57 wall snapshot th1 pc=0x102788・th3 pc=0x1027a8・run2/run3 一致）**: register_functions＋recompiled C++（part_000:7202 sub_00102780／7280 sub_001027A0）→ th1=0x102788 は **sub_00102780**（`addiu $v1,0x42; syscall; jr $ra`）内部・th3=0x1027a8 は **sub_001027A0**（`addiu $v1,0x44; syscall; jr $ra`）内部。handleSyscall は $v1(reg3) を EE kernel syscall number と読取（ps2_runtime.cpp:2905）。Dispatcher.cpp: **0x42=SignalSema・0x44=WaitSema**（0x40=CreateSema・0x41=DeleteSema・0x45=PollSema・0x47=ReferSemaStatus）。→ **th1=SignalSema 戻り点・th3=WaitSema 戻り点** = wall は sema signal/wait 関与（th2 Waiting sema4・th4 Waiting sema10 と整合）。th1 がどの sema を signalするか・th2/th4 の wait が何を条件に解決されるべきかは未確定。
+  - **先行事例との照合（仮説・未検証）**:
+    - 先行1（time-slice #441＋host-time event 順序）→ online step 駆動で signaling/event 順序変化: wall の sema wait（th2/th4 Waiting sema4/sema10・th1 SignalSema・th3 WaitSema 戻り）は「signaling 順序変化」mechanism 類と**整合。**ただし sema 順序変化が phase stall（[param_1+8]→4）を引き起こす因果は**未検証**。
+    - 先行2（全 thread sleep 時 host-time 順序・run ごとに変動）→ **6501 all-Waiting の回復 non-determinism（run2 ~16s／run3 >17s・同一 build で順序変動）を説明する具体 connection**。ただし 6501 は transient（回復→6504）で wall（6504）は terminal。
+    - 先行3（SOCOM2 shape1 VSync/VBlank 未配送）→ th1/th3 は SignalSema/WaitSema（VBlank/GS sync 直ではない）→ **shape1 connection は th1/th3 には弱い**。shape2（host-blocking stub）も未確認。
+  - **評価**: 先行事例は plausible mechanism 類（online step 駆動→signaling/event 順序変化）を提供し、wall の sema 操作はこれと整合。先行2は 6501 non-determinism を具体的に説明。**だが sema 順序→phase stall（なぜ [param_1+8] が 4 に到達しないか）の因果連鎖は未検証**。核心未知（phase setter）は依然 Ghidra 要。
+  - **指示5／user 指示**: causation 未検証 → **推測修正なし**。先行事例は調査 material のみ。
+  - **next（順序は推奨でない）**: (a) **Ghidra decompile で scene 状態機械（sub_002A45D0）phase lifecycle**（phase setter: [param_1+8] を 4 へ進行させるもの）— 依然最短経路。(b) **scene machine の phase 進行が sema4/sema10 signaling に依存するか検証**（依存し online step 駆動が signaling 順序を壊すなら因果連鎖・ただし phase setter 特定が先）。(c) 先行2（host-time 順序）は 6501 non-determinism 説明として記録済（具体 connection）。(d) 推測修正なし（causation 未検証）。(e) 644/6501/6504 同一根本は断定しない。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除
