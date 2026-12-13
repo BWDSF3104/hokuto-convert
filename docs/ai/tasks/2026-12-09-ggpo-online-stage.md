@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: i61slot6 = 4 consecutive sema-diag fails（vb2 stop totVb=2@83s kill・clean 2seat）→ 0/4・2seat MAIN_SEMA retry 路枯渇 → dynamic capture 停止。boot lottery は solo 化でも fix 勿れ（i54cap3 fast 2seat vs i61slot1 slow 2seat = 本質 variable・online 6501 到達 2/7）。wall-state 捕捉済（i61slot2: 4 threads Waiting-Sema sm4/5/9/10・req_8774=0・main not running）＋ I.55 core（sema waits downstream symptoms）。未解決: なぜ battle entry で main/machine 再開しないか mechanism → static 解析（Ghidra machine-start indirect path・complex）or 現 characterization で conclude。pivot 方向は recommendation 添え user 判断（総合報告済）。根本未確定→投機修正なし（指示3）。
+**Next Action**: i61minimal1 実行中 (pid=12416 PortBase 34600・minimal-observer: MAIN_SEMA_DIAG FROM_VBLANK6300＋wall-watchdog 維持・PHASE_TIMING/slot/entry OFF・ThrottleMs1000・stagger 無し)。instrumentation toxicity vs boot variation 判別 run 1/2。bg-build-notify 待ち。6501 到達→sema 4/9/10 signal/wait caller pc/ra/gp＋pump 解析。未到達→run 2 or static。並行 static 解析（signaler 候補一覧: sema 4/5/9/10 attr 0x308920/0x298378/0x1b7334・creation caller・signaler 候補・battle entry で main 再開しない理由・machine-start 完全追跡しない）。I.68 記録済（訂正: その3 run は diag 無効だった）。根本未確定→投機修正なし。
 
 ## 意図 / 背景
 
@@ -2948,6 +2948,13 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
   - **boot lottery は solo 化では fix 不可**: i54cap3（2seat・sema 無し）fast（vb640@63s→6501）vs i61slot1（2seat・sema 無し）slow（vb141）→ 2seat boot speed は本質的に variable（contention のみでない・machine load / timing lottery）。i61slot2 の fast は solo＋luck の product。故に solo-run も reliable fix でない（別の lottery ticket）。
   - **pivot 判断**: dynamic sema-signal capture は boot lottery に blocked（0/4・diminishing returns）→ **2-seat MAIN_SEMA retry を停止**（user の ≤5 same-condition 限界も接近）。wall-state は捕捉済（i61slot2: 4 threads Waiting-Sema sm4/5/9/10 c=0 w=1・req_8774=0・main not running・machine-start not called at battle entry）＋ I.55 core（「main not running (Dormant)・sema waits are downstream symptoms」）。**未解決: 「なぜ battle entry (online) で main/machine が再開しないか」の mechanism**。これは (a) static analysis（Ghidra: machine-start indirect call path a3090/a3870・complex・rabbit-hole 懸念）or (b) 現 characterization（wall-state＋I.55）で conclude し mechanism を known-unknown として list かのどちらか。
   - **根本未確定 → 投機修正なし**（指示3）。pivot 方向は recommendation 添えて user 提示（判断待ち）。
+
+- **I.68 記録訂正（MAIN_SEMA_DIAG env semantics・検証済）＋ user 指示: scope 限定 static 解析（conclude せず）・先に minimal-observer dynamic 判別 max 2 run**（2026-12-13 19:2x JST）:
+  - **記録訂正（実測＋code 検証）**: `mainSemaDiagEnabled`（Sync.cpp:27-31）= `getenv("PS2X_MAIN_SEMA_DIAG") != nullptr`（env 存在で有効・値0でも有効）。**だが step2_paced_run.ps1:87-90 は MainSemaDiag=0 のとき env を Remove**、run log 行123 の「MAIN_SEMA_DIAG=0」は**parameter 値**（実 env でない）。実測（Select-String count）: **i54cap3/i61slot1/i61slot2 seat log の main-sema-diag 行数 = 0（diag 無効・env remove）** vs **i61slot5/i61slot6 = 16（有効）**。→ **指示2 の premise「その3 run も diag 有効」は事実と異なる（実際は無効）**。
+  - **だが指示の結論は成立 → contrast 訂正**: I.66/I.67 の「sema-diag 0/4 vs diag 無し到達」は誤解を招く。正確な枠組み: **boot speed variation が 6501 到達を決定し、diag 状態（有効/無効）は決定因子でない**。根拠: (a) i61slot1（diag 無効）も失敗（vb141）→ no-diag は到達を保証しない; (b) diag 有効 run（i61slot4-6）は boot 中 create-params ~16 行のみ（signal/wait は FROM_VBLANK=6300 gate・未到達）→ negligible・boot variation を説明不能; (c) i61slot3（COMPLETION）失敗 = COMPLETION 毒性（loading 中 per-op logging）・MAIN diag とは別因。→ I.66 の結論「instrumentation 無関係・boot lottery」は維持。
+  - **user 指示（2026-12-13）**: conclude せず → **scope 限定 static 解析**。ただし**先に minimal-observer dynamic 判別 max 2 run**。static 対象: sema 4/5/9/10 attr ポインタ（0x308920/0x298378/0x1b7334）・creation caller・signaler 候補・battle entry で main が再開しない理由。**machine-start（a3090/a3870）完全追跡はしない**。成果物 = **signaler 候補一覧（根拠と未確定点を分けて明記）**。.114: game seat 再試行のみ・static/既存ログ解析は事前確認通過後のみ。根本未確定の間投機修正なし。
+  - **minimal-observer run 1 着手（i61minimal1・PortBase 34600・wrapper docs/ai/tmp/i61minimal_run.ps1 scratch・非commit）**: **MAIN_SEMA_DIAG（FROM_VBLANK=6300）＋ wall-watchdog 維持**; **PHASE_TIMING=0・slot/entry-trace OFF**; ThrottleMs 500→1000（緩）; PhaseAggMs 0; FRAME_TIMING 維持（step2 hardcoded・進捗判定が [frame-timing] 読む必要）; **stagger 追加せず（既存 param 無し・wrapper 変更回避）**; TickUs 0・FrameDelay 8・TargetFrames 7000・TimeoutMs 300000。6501 到達 → sema 4/9/10 signal/wait caller pc/ra/gp＋pump 捕捉。**2 run とも未到達 → dynamic 以上行わず static へ**。
+  - 根本未確定 → 投機修正なし（指示5）。next: i61minimal1 解析（6501 到達→sema signal path / 未到達→run 2 or static）＋ static 解析（signaler 候補一覧）。
 
 ## 完了時 Memory Bank 操作
 
