@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: I.64 記録: i61slot3 失敗（seat2 crawl vb16@79s→BOOT-ANOMALY kill・6501 未到達; seat1 GPU fatal 再発2回目・両instance同時GPU race疑い）。diag tooling 誤り発見: wall deadlock sema は main 4/5/9/10（completion 16+ではない）→ COMPLETION_SEMA_DIAG cover せず（誤tool＋crawl overhead）。MAIN_SEMA_DIAG watch hardcoded 4/9/10（Sync.cpp:128）・sema5未cover。i61slot4 修正run着手済（pid=18292・MAIN_SEMA_DIAG 4/9/10 FROM_VBLANK 6300・COMPLETION_SEMA_DIAG除去）。根本未確定→投機修正なし。next: i61slot4 解析（wallで4/9/10を誰がsignal・なぜbattle entryで止まるか）; sema5必要ならwatch拡張＋rebuild。
+**Next Action**: i61slot6 実行中 (pid=10348 PortBase 34500・MAIN_SEMA_DIAG 4/9/10 FROM_VBLANK6300＋slot/entry/wall-watchdog・COMPLETION 無し)。bg-build-notify 待ち。6501 到達→sema 4/9/10 signal/wait caller pc/ra/gp＋pump 状態解析（どの thread が signaling を止めるか特定）。boot speed は lottery（2seat contention 主因・i61slot1/5 slow・i54cap3/i61slot2 fast・MAIN_SEMA 非毒・COMPLETION 毒・i61slot2 は solo だったため fast）。再 fails→dynamic 諦め static 解析 or i61slot2 wall-state 基に報告。根本未確定→投機修正なし（指示3）。
 
 ## 意図 / 背景
 
@@ -2928,6 +2928,19 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
   - **deadlock sema 属性（MAIN_SEMA_DIAG create-params・vb0 から記録・FROM_VBLANK gate は create-params に非适用）**: id=4 `init=0 max=255 attr=0x308920`; id=5 `init=0 max=1 attr=0x298378`; id=9 `init=0 max=64 attr=0x1b7334`; id=10 `init=0 max=16 attr=0x1b7334`（id=9/10 は attr 共有）。**loading 中 completion sema lifecycle = 健全**（create ra=0x103828・wait ra=0x103880・signal ra=0x103a28 callback thread=-1 interruptSafe=1・delete ra=0x103888・r087 一致）→「signal 経路健全」再確認。wall-watchdog 早期発火（vb2/3/12・idle>5s）は loading crawl によるもの（completion sema は flow していた・game 進行中）で wall deadlock ではない。
   - **修正適用 → i61slot4 再 run（着手済・pid=18292・PortBase 34300・i61slot_sema_run.ps1 修正）**: MAIN_SEMA_DIAG（4/9/10・FROM_VBLANK 6300）＋ slot-trace ＋ entry-trace ＋ wall-watchdog・**COMPLETION_SEMA_DIAG 除去**（誤 tool＋crawl overhead）。6501 到達見込み（overhead 除去・i61slot2 同構成で到達済）＋ wall で 4/9/10 の signal/wait（caller pc/ra/gp）＋ pump_sema/pump_thread 捕捉。
   - **根本未確定 → 投機修正なし**（指示3）。**next（順序は推奨でない）**: (a) i61slot4 解析（wall で 4/9/10 の signal/wait caller＋pump 状態・誰が signal・なぜ battle entry で止まるか）。(b) sema 5 データ必要なら mainSemaDiagWatchId（Sync.cpp:128）拡張＋増分 rebuild。(c) crawl 再発なら（loading variation）新 PortBase で retry。(d) seat1 GPU fatal: 再発中だが seat2 単独で十分 → clean 2-seat run 必要なら GPU race 調査/修正。(e) 投機修正なし。(f) 644/6501/6504 同一根本断定しない。
+
+- **I.65 i61slot4 sema-diag = 再失敗（battle entry 未到達）＋ 両 seat 生存（clean 2seat・GPU race 非再発）＋ i61slot5 retry**（2026-12-13 18:5x JST）:
+  - **i61slot4（PortBase 34300・pid=18292・exit=3・1分26秒）= BOOT-ANOMALY kill（vb66@84s・totVb<200）・6501 未到達**。**両 seat 生存**（seat1/seat2 exit=-1・last_vblank=66・frame_timing_lines=37/36・**GPU fatal 非し clean 2seat** → GPU race 非再発・「同時 launch race（variable）」裏付け）。loading stall: seat1 vb0 ~30s（IOP IRX load）→ **vb2 ~46s stall**（elapsed 31→77s・win_frames=0・wall-watchdog idle_ms 37861 まで）→ 突如 vb66@77s → kill。
+  - **MAIN_SEMA_DIAG create-params 記録正常**（id 3–16・属性 i61slot3 と一致: id4 max=255 attr=0x308920 / id5 max=1 attr=0x298378 / id9 max=64 attr=0x1b7334 / id10 max=16 attr=0x1b7334）。**MAIN_SEMA_DIAG の loading 中 overhead は最小**（create-params ~16 行＋logSemaDiag early-return gating・signal/wait は FROM_VBLANK=6300 gate で未到達）→ **crawl/stall は loading variation であり diag overhead では無さそう**（i61slot1 も sema diag 無しで vb141 slow・i61slot2 は 6501 到達）。wall-watchdog 早期発火（vb0/vb2 idle>5s）は loading stall によるもの・wall deadlock ではない。
+  - **i61slot5 retry（着手済・pid=5028・PortBase 34400）**: 同一構成（MAIN_SEMA_DIAG 4/9/10 FROM_VBLANK 6300＋slot/entry/wall-watchdog・COMPLETION_SEMA_DIAG 無し）。i61slot2 が 6501 到達実証済 → 3 attempt 目で wall の 4/9/10 signal/wait（caller pc/ra/gp）＋pump 捕捉を狙う。**再失敗（3 回目）なら diag overhead 再検討 or 静的解析へ転換**。
+  - **根本未確定 → 投機修正なし**（指示3）。next: i61slot5 解析（6501 到達→wall で 4/9/10 を誰が signal・なぜ止まるか / 通過→健全 sema 対照 / 再失敗→再検討）。
+
+- **I.66 i61slot5 sema-diag = 3  consecutive 失敗（battle entry 未到達）＋ boot speed variation 確定（MAIN_SEMA_DIAG 非毒）＋ i61slot6 retry**（2026-12-13 19:0x JST）:
+  - **i61slot5（PortBase 34400・pid=5028・exit=3・1分24秒）= BOOT-ANOMALY kill（elapsed=82s totVb=135<200）・6501 未到達**。**両 seat 生存**（seat1/seat2 exit=-1・last_vblank=135・frame_timing_lines=43/44・clean 2seat）。timeline: vb0 ~23s（IOP IRX id 1-11 load）→ **vb2 ~32s 停滞**（elapsed 29→61s・sema id 3-16 が ~1.5-2s 間隔で create・guestMalloc 0x1700040=24MB・win_frames=0 无渲染）→ vb66@67s → vb135@82s → kill。
+  - **boot speed variation 確定 — MAIN_SEMA_DIAG 非毒**（I.65 の推論を timeseries 比較で精緻化）: **i61slot1（sema 無し・2seat）も同様に slow**（vb0~31s→vb2~11-22s→vb128@57s→vb141@77s kill）≈ i61slot5（MAIN_SEMA・2seat）vb135@82s → slowness は sema diag 無関係。**i54cap3（sema 無し・2seat live-peer）は fast**（vb640@63s→6501@161s）→ 2seat boot は fast/slow [variation]。**i61slot2（6501@79s）が fast だったのは seat1 が vb0 前に GPU-fatal → 実質 solo（2 instance boot contention 無し）**。**i61slot3（solo）が slow だったのは COMPLETION_SEMA_DIAG（loading 中 per-op logging）が毒**（除去が正しかった）。結論: **6501 到達は boot speed の lottery**（2seat contention 主因・成功率 ~25-33%）・instrumentation 無関係。
+  - **wall 自体も intermittent**（wrapper comment: i54cap3+i61slot2 は 6501 で wall、online_clean/online_long は通過）→ 6501 到達しても wall する時と通過（健全対照）する時がある。
+  - **i61slot6 retry（着手済・pid=10348・PortBase 34500）**: 同一構成（MAIN_SEMA_DIAG 4/9/10 FROM_VBLANK 6300＋slot/entry/wall-watchdog・COMPLETION 無し）。fast boot を賭ける（i54cap3 が 2seat fast 実証済）。6501 到達 → sema 4/9/10 の signal/wait（caller pc/ra/gp）＋pump 状態を捕捉（**どの thread/function が signaling を止めるか特定**）。**これぞ fails なら dynamic 諦め static 解析 or i61slot2 wall-state 基に報告**。
+  - **根本未確定 → 投機修正なし**（指示3）。wall-state は i61slot2 で捕捉済（4 threads Waiting-Sema sm4/5/9/10 c=0 w=1・req_8774=0・main not running・machine-start not called at battle entry）。残るは「なぜ battle entry で main/machine が再開しないか」の mechanism。
 
 ## 完了時 Memory Bank 操作
 
