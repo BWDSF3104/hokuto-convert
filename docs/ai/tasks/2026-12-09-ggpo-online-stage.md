@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: I.83 root cause: machine dispatch gate 特定 + probe 構築。gate = [0x30BBEC]（dispatcher 0x281720 @0x281800 bnez $v0=func_197470()=[0x30BBEC] → non-zero なら dispatch skip; getter func_197470/setter func_197480）。setter caller = func_194E90（per-frame・dispatcher 直後 0x122fc0・3 箇所 set・0x194e90-0x195100）。boot gate==0（a46b0 dispatch）/ 戦闘 dispatch 不実行 → gate!=0 または dispatcher 未呼出。probe 追加（entry-trace: invk(target==0x281720)/exec(source==0x281824) count + target-on-change + milestone mdisp_invk/exec・env ゲート PS2X_ENTRY_TRACE/遷移集約・observation-only）。build i83_mdisp_build 実行中（pid 17444・incremental・log scratch/i83_mdisp_build.log）。次: build 完了確認→run i83mdisp1（i82_entry_run.ps1 流用・-PortBase 35700 -Prefix i83mdisp1・target 7000・戦闘入域 ~6500 到達 ~10 分）→判別: invk↑exec flat→gate closed（func_194E90 non-zero）; invk flat→dispatcher 未呼出; both↑→dispatch 実行（target logged）。gate 起因確認後 func_194E90 gate set 条件（func_1B74F0/1B6650・[v0+0x214]）解析。投機修正なし。
+**Next Action**: I.83 gate 判別: probe build 完了（exe 60204544B@23:41:37・scratch commit 8763f20）+ run i83mdisp1 投入済（pid 17472・log scratch/i83mdisp1_run.log・entry mode + -EntryTrace（probe invk/exec + slot 6-10 manager/start）+ -SlotTrace・PortBase 35700・target 7000）実行中 — 戦闘入域 ~6500 到達想定 ~10 分・bg-build-notify 待ち。次: 戦闘入域の mdisp_invk（target==0x281720・dispatcher 呼出）vs mdisp_exec（source==0x281824・dispatch 実行）を解析 — invk↑exec flat→gate closed（[0x30BBEC] non-zero・func_194E90 set）→func_194E90 gate set 条件（func_1B74F0/1B6650・[v0+0x214]）解析; invk flat→dispatcher 未呼出（machine loop dead・per-frame 関数 0x122f10-0x123020 戦闘で不走）; both↑→dispatch 実行（target logged・a49f0 か stale machine か）。投機修正なし・root cause 確定後に最小修正 + N=5 検証。
 
 ## 意図 / 背景
 
