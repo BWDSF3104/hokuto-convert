@@ -3994,6 +3994,25 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
 - 根拠: ユーザー指示 18:31（本命方式）＋feasibility PASS（追加46）＋ggpo-rollback-design §12.8/§15.1＋KI-20261209-40 archive（charselect の MC は rollback 窓外）。
 - 次工程: vendor 実装 → dev compile check → 2-seat loopback 検証（追加46 の検証計画どおり）。
 
+### 追加48（2026-12-14）: charselect 同期チャネルtransport検証＋**seat 間 phase skew 観測**（19:51 JST・run item2_cs_seat1/2）
+
+**run 条件**: dev exe（`-DevExe`・機能観測）／`PS2X_ONLINE_CHARSELECT_SYNC=1`（両 seat）／`SESSION_AT=ready`／target 6600／seat1 script `DOWN@4800`・seat2 `RIGHT@4900`／既定 nav（START@1500-5500）／capture 4700-5750。両 seat exit 0。
+
+**transport 検証 = PASS**: seat1 `listening`+`accepted`・seat2 `connected peer=127.0.0.1:25502`。seat1 `received=12` = seat2 の change edge 全件（nav START×4 press/release＋script RIGHT×2＋…）が順序どおり到達 → TCP 順序保証チャネルの配送は成立。
+
+**dead 処理検証 = PASS（設計どおり）**: seat2 が target 到達で exit → socket close → seat1 の blocking recv が WSAECONNRESET(10054) → `[charselect-sync] dead at frame=5256` + break（seat1 の pace が遅く frame 5256 で検知）。peer 退出時の abort は設計どおり（charselect 窓は recovery しない）。
+
+**phase skew 観測（item 2 の核心論点・重要）**: 対称な nav＋peer-START 入力でも phase onset が seat 間で ~600-1000 frame 乖離:
+- seat1: f4700 = VS staging（stage＋両キャラ）→ f5100 = **BATTLE 1**。
+- seat2: f4700 = "HERE COMES NEW RIVAL" staging → f4900 = 黒 → f5300 = **PLAYER SELECT（TIME '14"48）** → f5750 = PLAYER 1 intro。
+→ イベント順序交換（lockstep なし）では phase 進行が seat 間で乖離したまま。両者確定／battle 開始点の整合（stage/RNG ズレ）が未検証のまま残る。座屈原因は未確定（入力対称なのに onset が違う）。
+
+**cursor 追従 = 未判定**: seat1 は 4700 までに charselect を通過済み（race ahead）で、追従観測窓を逃した。seat2 の port 1 注入適用は未観測（apply ログ无・注入経路は crash なしで動作）。
+
+**session start record / state-checksum = 未到達**: 両 seat とも 6600 まで ready edge 不発火（inBattle=0）。ズレ検査は未実施。
+
+**次工程**: charselect_sync.cpp に apply 側ログ追加（seat 保持・drainApply 時 mask 変化で `[charselect-sync] apply`・non-unity＝増分速）→ dev check → 再 run（target 6000・capture 4400-5800/100）で (a) port 1 適用タイミング、(b) phase onset マップ、(c) 各 seat 自身の窓内での cursor 追従を観測。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除
