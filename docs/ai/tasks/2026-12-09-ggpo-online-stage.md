@@ -4149,6 +4149,54 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
 
 **次（手順4）**: 承認済みの snapshot 転送実装（GameState file serialization hook）＋2 seat 受け入れ確認へ進む。
 
+### 追加57（2026-12-14）: ユーザー承認済 8 段階順次計画の記録（実施中・22:2x JST）
+
+**ユーザー指示（2026-12-14 22:16 JST）**: ソース反映・文書整合・commit/push 完了後、次を順番に実施。各段階の完了ごとに経緯・条件・数値・判定を task file へ記録し、**commit と push を同時**に行う。判断待ちで止まる場合は推奨と理由を添えて報告。
+
+1. **ソースと記録の整合** — 完了（追加56: snapshot 反映＋commit `99b7c9a`/`bf888ec`＋push＋ahead 0）。
+2. **キャラ選択 snapshot 開始** — snapshot を別プロセスへ転送し、両 seat が同じ内部状態・frame 番号・カーソル位置から開始できるか確認。
+3. **キャラ選択から対戦開始まで** — 入力イベント同期で両者確定、読み込み暗転中は同期解除、暗転解除で ready barrier を挟んで GGPO 開始。合格条件 = 対戦入口 frame と開始 checksum の一致。
+4. **入力反映の完全確認** — 両 seat へ異なる入力、入力 frame・確定 frame・両画面への反映 frame・rollback 深度を記録。capture＋checksum で片側だけ行動・入力入れ替わり・二重反映がないか確認。
+5. **実コントローラ local 2 人対戦** — 人間操作段階で実施手順＋確認項目を整え判断待ち報告。**自動入力で代替して完了扱いにしない**。
+6. **別端末 LAN 対戦** — .104/.114 で入力反映＋rollback 確認。遅延・ジッタ投入後に画面＋state hash が一致へ戻るか確認。.114 使用時は CPU 使用率と録画中でないことを事前確認。
+7. **速度余裕と長時間安定性** — Strata 稼働下 60fps を frame time 分布で確認。**Strata は停止しない**。観測 OFF の baseline 低速（4.5〜5 frame/s）の帰属を分けて詰める。
+8. **NAT 越えと配布形式** — local＋LAN で人間同士の対戦が成立した後に着手。成立前に前倒ししない。
+
+**保留（実施しない）**: incremental LTCG 既定化／profiles 分離の live 移行／**確定 barrier 実装**（snapshot 開始で入口ズレが解消するか先に確認）。
+
+**制約**: **キャラ選択で rollback を使わない**。**LAN 成立をインターネット越し・NAT 越え確認と扱わない**。
+
+### 追加58（2026-12-14）: 手順2c snapshot 転送 2seat 受け入れ run — Phase A serialization **PASS**／Phase B 全フロー **FAIL**（ordering＋sync＋VS 2P の設計問題・分岐点記録＋推奨）（23:0x JST）
+
+**前提（手順2b 継続）**: state_dump file codec（step 2b・commit 未・vendor ツリー）＋**activeQueue serialization 漏れ修正**。state_dump.cpp 全面レビュー（1142 行）で write/read 対称・GameState 全 46 field・IOP/EE blob 型すべて固定サイズ POD（`std::function` なし・callback は {function,gp} ペア）を確認。唯一の漏れ = `RpcHostSnapshot.activeQueue` が `wRpcHost`/`rRpcHost` 両方から欠落（write/read 対称なのでファイル破損はないが復元時 lost → seat1 インメモリ状態と seat2 ファイル復元状態の分岐要因）。両関数に `activeQueue` 追加（serverIndex と initialized の間・対称維持）。再ビルド `statedump_build3` exit 0・exe 22:52:38・ledger 記録済（結果処理済・後続通知なし）。
+
+**ハーネス（新規・tmp・gitignore 対象）**: `docs/ai/tmp/ggpo_step2c_snapshot2seat.ps1`。seat1 DUMP → seat1 err log の `[state-dump]` 検知待ち → seat2 LOAD の順序制御。per-seat env は `$env:` snapshot 方式（item1 スクリプト同型・launch_runner が親 env を子へ透過）。`-DevExe`（dev exe・機能観測 run に限定的使用・speed/GGPO/production 判断 run ではない）。`-ConnectTimeoutMs` 追加（seat2 遅延起動に seat1 の peer-sync 待ちを合わせる）。`docs/ai/tmp/check_ps_syntax.ps1`（新規・AST parser 構文検査）で構文検証済。
+
+**Phase A（serialization sanity）= PASS**:
+- 条件: dev exe・VS CPU nav（既定 START・`PS2X_ONLINE_INPUT` なし）・charselect sync OFF・seat1 `DUMP_AT=4400`・seat2 `LOAD_AT=4400`・target 4600（battle entry ~6501 より前＝GGPO session なし・純粋に LOCAL 窓の dump/load のみ）。
+- 結果: seat1 `[state-dump] frame=4400 ok=1 rdram=0x1a473523c67f49f5 vblank=4400`／seat2 `[state-load] frame=4400 ok=1 rdram=0x1a473523c67f49f5 vblank=4400`。snapshot 46,911,950 bytes。両 seat exit 0。
+- 判定: **rdram hash 完全一致**（seat1 dump == seat2 load == 追加55 roundtrip probe `0x1a473523c67f49f5`）。cross-process `state_dump::writeToFile`/`readFromFile` round-trip 無損・vblank（vsyncTick）保持・crash なし。**state_dump serialization は検証済み**（LOCAL 窓は ~110fps で free-run・4400 frame ~40s/seat）。
+- 限界（正直記録）: Phase A は両 seat 同一 nav のため seat2 の load 前 state == seat1（trivial match）。「異なる state の上書き」は未検証 → Phase B（自然分岐）に委ねる。save/load の**所要秒数は hook に timing なしで未計測**（46.9MB・S: ドライブ pace から sub-second 級と推定のみ・正確測るには hook に chrono 追加が必要）。
+
+**Phase B（全受入: VS 2P＋sync＋snapshot＋battle）= FAIL**:
+- 条件: dev exe・VS 2P nav（両 seat `3000:3075@DOWN`＋既定 START）・charselect sync ON・seat1 `DUMP_AT=4400`・seat2 `LOAD_AT=4400`・target 7000・`ConnectTimeoutMs=120000`・capture 4400-7000・順序（seat2 を seat1 dump 後に起動）。
+- 結果:
+  - seat1: `[state-dump] frame=4400 ok=1 rdram=0x960c2c20064637a1`（VS 2P 状態・Phase A の VS CPU hash と別）。`accepted` seat2。7000 まで走破したが **`inBattle=0`（battle entry 未到達）**。capture f4400 = キャラ選択画面（「SELECT YOUR CHARACTER」・1P KENSHIRO・1P 赤グリッド stage1・2P グリッド未出現）。
+  - seat2: `connected` → **`recv-closed err=10054 (WSAECONNRESET) received=0`** → **`dead at frame=1544`** → `loop end frames=1544`。capture なし（4400 より前の death）。
+- **分岐点（受入条件の分類どおり separable に記録）**:
+  1. **snapshot 転送 = 機能**（Phase A 実証＋Phase B seat1 dump ok=1・rdram 0x960c…）。分岐点ではない。
+  2. **ordering 設計欠陥 = 分岐原因**: seat1 は 4400 dump 後も走破（7000 へ）、seat2 は後に起動して 0→4400 を走破して load。sync チャネル接続時に両 seat が**完全に異なる game phase**（seat1=4400+ charselect／seat2=0 boot）。charselect sync は**両 seat が charselect 窓に同時存在**を前提とする設計であり、この ordering と非両立。
+  3. **入力イベント適用（charselect sync）= 分岐**: seat2 の接続が frame 1544 で reset（10054・received=0）し死亡。P2（seat2）は確定イベントを一度も送信せず。（reset の正確な原因は未確定・phase 不整合下の channel 不安定または送信側 edge なしの可能性。）
+  4. **VS 2P は両者確定必須**: seat1 は VS 2P charselect（stage1・P1 赤グリッド）に到達済だが、VS 2P は P2 の選択＋確定を要する。seat2 死亡 → P2 未確定 → seat1 charselect  stagnation → battle 未到達（`inBattle=0`）。
+  5. **読み込み遷移／ready barrier／battle = 未到達**（seat1 が charselect で stagnation・session starts 0・`[ggpo:state-checksum]` なし）。
+- **port swap 問題（設計・仮説・未検証）**: charselect sync は**両 seat** で local→P1（port0）・peer→P2（port1）をマッピング（main.cpp:1596-1603＋design doc §1/§3）。よって seat1 machine は P1=seat1/P2=seat2 だが、seat2 machine は P1=seat2/P2=seat1（**反転**）。両 machine が反転した対戦をシミュレート → 分岐。**cs4 の entry ズレ（5501 vs 4567）はこれで説明可能（仮説・検証要）**。VS 2P を両 machine で一致させるには seat-based mapping（両 machine で seat1→P1・seat2→P2 固定）が必要。
+- **推奨（次手順・理由付き）**:
+  - **推奨 = Phase B 再設計**: (a) **共通 snapshot**（別途 dump して得た 1 ファイルを**両 seat が LOAD**・seat1-dumps/seat2-loads の順序方式をやめる）で両 seat を同一 charselect phase に置く。(b) **charselect sync を seat-based 入力マッピングへ修正**（port swap 解消・両 machine で seat1→P1/seat2→P2 固定）。(c) 両者確定→読み込み暗転（sync 解除）→ready barrier→GGPO を確認し、entry frame＋checksum＋capture を判定。理由: ordering 欠陥と port swap は構造的問題で、2seat VS 2P run なら再実行するたびに再発するため、先に fixing しないとかつての run は意味がない。
+  - 代替1 = **VS CPU nav**（P2 なし・port swap なし）で snapshot→battle flow を先に検証。理由: 「snapshot→battle」と「VS 2P 両者確定/port swap」の変数を分離できるが、VS CPU は 1P のため 2seat 受入を完全には検証しない。
+  - 代替2 = hook に **save/load 所要秒計測（chrono）** 追加。理由: 受入条件の「所要秒数を測る」を満たすため（現状は timing なし・推定のみ）。
+- **保留（変更なし）**: 確定 barrier（判断事項2）は仍々判断待ち（Phase B は barrier 未導入）。incremental LTCG 既定化／profiles 分離 live 移行も保留のまま。
+- **vendor ツリー状態（別系統・push わない）**: activeQueue 修正＋state_dump＋main.cpp hook＋CMakeLists は `scratch/vendor_unified/PS2Recomp`（独立 repo・52 ahead）に**未 commit**。root repo push とは別系統。次手順: vendor repo へ local commit（push は別判断）。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除
