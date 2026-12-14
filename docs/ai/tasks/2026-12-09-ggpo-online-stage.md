@@ -4120,6 +4120,35 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
 
 **残る不足（次手順・実装は判断待ちではないがserialization 実装は小規模 tooling）**: cross-process snapshot 転送 = GameState の file serialization hook（field 毎 binary dump・~150-250 行）＋2 seat 受け入れ run（両 seat 同一 snapshot から開始→entry frame＋checksum 一致・capture cursor 一致を確認）。barrier（判断事項2）はcharselect 入口ズレ対策として別途判断待ちのまま。
 
+### 追加56（2026-12-14）: runner_sources 最新ソース反映＋push 範囲文書整合＋ルート repo push（ユーザー承認済 実施・22:1x JST）
+
+**背景**: ユーザー補足で push 範囲を確定（decision `2026-12-14-push-scope-source-retain`・commit `9e97d52`）— push 前確認はゲームデータ／ビルド生成物の混入確認のみ、ソースは除外しない。続けてユーザーが「反映→文書整合→commit/push→ahead=0 確認」を承認指示。
+
+**手順1 — snapshot 反映（`python tools/r004/snapshot_runner_sources.py`）**:
+- ツール拡張: `snapshot_runner_sources.py` に `RUNNER_SRCS` mirror 節を追加。旧 `INSTRUMENT` は `src/lib/`＋`main.cpp` のみ映しで `src/runner/` 手編集ソース（GGPO/charselect）を取り込まなかったため。
+- **反映したソース範囲**（work commit `99b7c9a`・20 ファイル +5126/-85）:
+  - `runner_sources/runner/` **新規 6**: `ggpo_session.cpp/.h`・`ggpo_wsa.cpp/.h`・`charselect_sync.cpp/.h`
+  - `runner_sources/vendor_runtime/` **更新 11**: `main.cpp`・`ps2_runtime.cpp`・`ps2_runtime.h`・`EeScheduler.cpp`・`ps2_memory.cpp`・`CMakeLists.txt`・`ps2_log.h`・`iop_cdvd.cpp`・`CD.cpp`・`MemoryCard.cpp`・`Runtime.h`
+  - `runner_sources/generated/`（再コンパイル済み C++17 17 parts）＋`register_functions.cpp`: **不変**（本セッションは dispatch 未編集）
+- **反映検証（grep 実測）**: charselect ✓（`charselect_sync` namespace＋main.cpp `PS2X_ONLINE_CHARSELECT_SYNC/_PORT/_PEER`＋CMakeLists unity 除外）／GGPO ✓（`ggpo_session.cpp` `m_peerStatsBuf`・`flushPeerStats` バッファ化）／roundtrip ✓（main.cpp `PS2X_STATE_REWIND_AT/TO/PROBE_K`＋`fnv1a64`）。
+- 付随物（`runner_config/watch`・`harvest` の untracked、`tools/r004/pipeline` 副産物）は本タスク対象外 → **ステージせず**。
+
+**手順2 — 文書整合（確定ルールへの旧記載修正）**:
+- AGENTS.md「入力データと著作権境界」（旧157行）: 「PS2Recomp 生成 C++ をコミットしない」→「**ソースは除外しない**。`runner_sources/generated/` 再コンパイル済み C++17＋`runner_sources/` 手編集ソースは必須ソースで commit/push 対象に絶対含む。除外はゲームデータ（ISO/BIOS/抽出素材）＋ビルド生成物（binary/obj/build）だけ」。`vendor/unified/PS2Recomp` 内 generated/ は従来どおり `.gitignore` 除外（repo 非同梱）は維持。
+- workflows.md Commit Checklist 手順4: ステージ禁止リストから「PS2Recomp 生成 guest 派生コード」を除去 →「secrets／ゲームデータ／ビルド生成物のみステージしない。ソース（`runner_sources/`）は除外しない」。
+
+**手順3 — commit/push**:
+- work commit `99b7c9a`（runner_sources 反映＋snapshot ツール＋AGENTS.md/workflows.md 整合）。本記録コミット（追加56）。
+- **push 先 branch**: `origin/experiment/r010-callback-stack-isolation`（ルート repo）。
+- **push 内容**: 既存未 push 全件 = 記録 16（追加39〜55）＋decision `9e97d52`＋work `99b7c9a`＋本記録コミット = **計 19 コミット**。
+- **ahead 件数**: push 完了後 **0**（実確認）。
+
+**手順5 — vendor repo（別系統・記録のみ・push わない）**:
+- `scratch/vendor_unified/PS2Recomp` は独立 git repo で自身 origin/main を **52 コミット ahead**。**ルート repo push と混同しない**（ユーザー指示）。
+- 次手順: vendor repo の push は別判断（今回は状態と次手順のみ記録・実施しない）。
+
+**次（手順4）**: 承認済みの snapshot 転送実装（GameState file serialization hook）＋2 seat 受け入れ確認へ進む。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除
