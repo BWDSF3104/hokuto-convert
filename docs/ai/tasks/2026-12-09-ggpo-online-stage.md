@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（別端末GGPO条件1-8: 短run 8000f PASS（追加33）＋7000f DEBUG hash 証明 PASS（追加35・両seat共通500f rdramHash 500/500一致・selfcheck 450/450 match=1）＋長run 300000f 投入・進行中（15:13・clean+PS2X_FRAME_TIMING=1+THROTTLE1000・条件①firewall②同一exe③precheck-114確認・profile 3b6535b・seat1=bgp_2732f4d9e0010Vq0DTsy6GIDq9/seat2=.114 job ggpo_long_seat2））
+**Status**: 進行中（別端末GGPO条件1-8: 短run 8000f PASS（追加33）＋7000f DEBUG hash 500/500 PASS（追加35）＋長run 終端・追加36記録済: seat2 85564 peer sync failed・seat1 Strata crawl（win_rate<1 80.5%）manual stop・条件⑤充足（55分40秒・判定確定早期終了）・⑥⑦ Strata交絡で分離報告・rc=4 barrier機構確定・clean跨マシン測定はStrata制約下で不可＝ユーザー判断要）
 **Date**: 2026-12-09
-**Next Action**: 16:05 JST wakeup（wku_27330ae8b001aqEVBoZGga0bd1）で長run回収: 両seat完走確認→条件⑥performance（[frame-timing]vblank/s・60/s未満区間・p95/p99 gapはwin_rate_r窓＋[ggpo:timing]step代替・Strata競合注記）＋条件⑦接続安定性（切断/rollback/rc=4 storm/frames_ahead・入力遅延未計測明記）分析→追加36記録+commit→GGPO成立可否/performance/接続安定性を分離報告（条件9/10/11 tooling gap分離・LAN≠NAT越し明記）。その後(b)同等性TrackB（.114同一host: 805015a5 incremental vs 0CDFD063通常LTCGの挙動/state hash/速度/GGPO 8000→判定＋既定化判断・PASS前正典=full /LTCG）(c).104 B13 exe速度最小確認（TrackC）＋incremental時間区分2/3（measure_build_incr.ps1・相乗り優先）
+**Next Action**: Track B（incremental同等性・.114は16:09以降空き: 805015a5 incremental vs 0CDFD063通常LTCGを同一host/env/nav/領域で挙動state hash/速度/GGPO 8000比較→判定＋既定化判断・PASS前正典=full /LTCG・incrementalを速度判定/GGPO判定の既定にしない）→Track C（.104 B13 exe速度最小確認・Strata競合注記付）＋incremental時間区分2/3（measure_build_incr.ps1・相乗り優先）。別論点: cross-machine GGPO clean性能測定の（a）Strata停止窓（別承認要）/(b)高競合結果受容/(c)別構成 はユーザー判断待ち
 
 ## 意図 / 背景
 
@@ -3680,6 +3680,36 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
 **注記**: 本証明は DEBUG 形式（selfcheck 負荷 ~1.1s/frame・session frame のみ律速）。本番形式（DEBUG off）では `[ggpo:dbg]` 非出力（gap・追加33）。rdramHash = RDRAM 状態の全ハッシュ（決定論的シミュレーション＋入力同期＋rollback 収束を前提）。
 
 **次手順**: 条件④ hash PASS 確定 → 長 run（条件⑤⑥⑦）投入: clean + `PS2X_FRAME_TIMING=1` + TargetFrames ~300000（profile `ggpo-live-seat2-cross-b114-long` 新設）+ .114 事前確認（条件③）→ GGPO 成立可否／performance／接続安定性を分離報告。
+
+### 追加36（2026-12-14）: 別端末GGPO 長 run（条件⑤）— seat2 battle entry 85564 で `peer sync failed`・seat1 は .104 Strata 競合で crawl（win_rate<1 が 80.5% 時間）manual stop；⑥⑦ Strata 交絡で分離報告＋rc=4 barrier 機構確定
+
+**投入と条件確認**:
+- profile `ggpo-live-seat2-cross-b114-long`（clean＋`PS2X_FRAME_TIMING=1`＋`PS2X_FRAME_TIMING_THROTTLE_MS=1000`・TargetFrames 300000・ConnectTimeoutMs 600000・TimeoutMs 3900000・runTimeoutMinutes 75・91 profiles・drift MATCH `34fe44b2…`・commit `3b6535b`）＋ seat1 wrapper `docs/ai/tmp/ggpo_long_seat1.ps1`。
+- 15:13:34 投入: seat2 = relay job `ggpo_long_seat2`（detached・pid 2456）＋ seat1 = .104 local background_process。**条件③ = precheck-114 PASS**・**条件① = firewall preflight OK（25500/25501）**・**条件② = 両 seat run-exe-gate RELEASE_OK（b114 exe `0CDFD063` 同一 hash）**。
+- bg-build-notify: exit 0・elapsed **55分40秒**（15:13→16:09・ack 済 already-recorded）。**終端は remote seat2 ログで独立実確認**（通知のみを完了根拠にしない）。
+
+**結果（終端確定）**:
+- **seat2（.114）**: battle entry **6501/33997/51188 成功** ＋ 4回目 **85564 で `peer sync failed` → `loop end frames=85564 inBattle=0`**（16:08:52・runExit=0）。機構 = main.cpp:1166-1174 — `waitForPeerSync(connectTimeoutMs=600000)` が 10 分で seat1 と同期不能 → `ggpo.shutdown()` → break。**300,000 frame 未到达（28.5%）・timeout ではなく peer sync 失敗による終端**。
+- **seat1（.104）**: vblank **69,660**（elapsed 3559s）で crawl（win_rate <1fps）→ battle entry 3 回（6501/33997/51188）後、85564 に TimeoutMs 内到達不能 → orphan 化・**16:12:58 agent manual stop**。
+- **win_rate 窓分布（最終・`docs/ai/tmp/ggpo_long_winrate_dist.py`）**: **seat1 80.5%（2850.7s/3539.5s）・seat2 77.1%（2544.6s/3300.5s）が stall（<1/s）**。progress（60-120/s）各 ~5%・fast（>=120/s）seat1 ~9%/seat2 ~12%。battle 窓実測レート **seat1 ~91-101fps/seat2 ~90-135fps（両者ほぼ同等）**・pre-battle ~185-250fps。
+- 安定性メトリクス: seat2 rc=4 **44,827**/peer caught up **1,535**/peer-wait timeout **0**/peer sync failed **1**・seat1 rc=4 **212**/peer caught up **120**。**切断・再接続 0**。rollback（load）回数は本次分析で集計外（timing 行はあり・再集計可）・入力遅延は未計測（per-input ログ無し・条件⑨⑩⑪ tooling gap と同根源）。
+
+**rc=4 barrier 機構確定（source）**:
+- rc=4 = `GGPO_ERRORCODE_PREDICTION_THRESHOLD`（ggponet.h:99）= **frames_behind >= 8 かつ peer 遅延**で `ggpo_add_local_input` 拒否 → advanceOneFrame は step 前に false 返す（main.cpp:1453 semantics・ggpo_session.cpp:516-523 で rc ログ）。
+- battle 窓 barrier（main.cpp:1210-1256）: 失敗 → `pumpNetwork(10)` ＋ `sleep(peerWaitSleepMs=45ms・main.cpp:388・env PS2X_PEER_WAIT_SLEEP_MS で上書可)` ＋ リトライ、最大 60000ms・回復で「peer caught up」（main.cpp:1230）。**rc=4 行数 ≈ barrier 発火 × リトライ回数**（seat2 44,827 ≈ 1,535 回復 × ~29・seat1 212 ≈ 120 × ~1.8）。
+- 「.114 が速い＝ログが多い」仮説は**不成立** — battle 窓レートは両者ほぼ同等・rc=4 数は barrier リトライ回数に比例。**peer-wait 合計時間 seat2 ~69s（1,535×45ms）/seat1 ~5s — crawl の原因ではない**。
+
+**root cause 帰属（仮説・強い傍証）**: **.104 Strata による seat1 CPU 飢餓**（ユーザー制約: Strata 停止不可）。seat1 stall ~47 分 >> peer-wait ~5s → bottleneck は host CPU。crawl → ~16k frame 後方累積 → 4 回 battle entry（85564）を 10 分 sync 待ちで到達不能 → session 終了。
+
+**条件評価（条件⑧ 分離）**:
+- **成立可否**: ①②③④ PASS 継承（追加33/35）＋長 run で **3 battle 同期維持・85564 frame（~56 分）動作** = **高競合下の部分 robustness 実証**。LAN 成立性は本 run で否定されない。
+- **条件⑤（接続安定性長 run）**: **充足**（55分40秒 ≥ 30 分・判定確定での早期終了は条件文言「判定確定で早期終了可」の範囲内）。判定 = **stability limit: host CPU 飢餓（Strata）による同期失敗**。
+- **条件⑥ performance**: **Strata 交絡・clean な跨マシン数値は取得不能**。取得 metrik: win_rate 窓分布（上）・battle ~90-135fps・pre-battle ~185-250fps・[ggpo:timing] step min/avg/max・wall fps_equiv。**p95/p99 per-frame summary 無し（gap・追加33 と同）**。
+- **条件⑦ 接続安定性**: 切断/再接続 0・sync ずれ = rc=4 storm（44,827/212）＋ peer caught up（1,535/120）＋ **peer sync failed 1（85564・session 終了）**・入力遅延・rollback 最大幅は未計測（gap 明記）。
+
+**戦略的発見（ユーザー判断要・自己判断で実施しない）**: **cross-machine GGPO の clean 性能測定は .104 Strata 稼働制約下では不可能**（本 run = crawl ＋ lag による session 終了が実証）。選択肢: (a) Strata 停止の短い窓（~1 時間・別承認要）で長 run 再投入 → definitive な ⑥⑦ 数値、(b) 本結果を「高競合下 robustness ＋ Strata 帰属」として受け入れて Track B/C へ前進、(c) 別マシン構成（現在 2 machines のため不可）。
+
+**次アクション**: .114 は 16:09 以降空き → **Track B（incremental 同等性・.114）**着手可能。Track C（.104 B13 exe 速度最小確認・Strata 競合注記付）＋ incremental 区分2/3 build 時間（`docs/ai/tmp/measure_build_incr.ps1`・相乗り優先）が次順。
 
 ## 完了時 Memory Bank 操作
 
