@@ -3840,6 +3840,33 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
 **検証計画**: .104 ローカル 2-seat loopback（3.1.3 R1/R2 確立パターン・online_seat_launch.ps1 既定 loopback + release-exe gate + firewall preflight 自動）。exe = release LTCG 再ビルド（item 1 コード込み・vendor commit 後）。デモスクリプト: seat1 = `7000:7020@SQUARE|7060:7080@TRIANGLE+CIRCLE|7120:7160@RIGHT`（弱パンチ・強パンチ+強キック同時・前進保持）・seat2 = `7030:7050@CROSS|7090:7110@R1|7150:7170@LEFT`（弱キック・ブースト・後退保持）。target 7600f・capture 6960-7300 窓・判定 = 追加39 基準（checksum 一致＋capture 意味的差分なし／片側だけ行動・入れ替わり・遅延二重反映 = 失敗記録）。
 - **ビルド順**: ninja dev compile check（GGPO 有効確認済・build.ninja に GGPO 存在）→ vendor commit（release LTCG の vendor-clean gate 対応）→ release LTCG build（heavy・background_build start + 通知・turn 保持しない）。
 
+**item 1 build 記録（追加40 実施分）**: dev compile check `item1_devcheck_build`（pid 7712・17:36 JST  start・exit 0・14m8s・56/57 link・exe 60,235,776B @17:57:28・boot probe PASS）→ vendor commit `cb719af`（7 files・+414/-18・main）→ release LTCG `item1_ltcg_build`（pid 13812・18:00 JST 起動・log `scratch/item1_ltcg_build.log`・ビルド前 exe 59,958,272B @13:06:16・完了通知 or 保険 wakeup 18:58 JST）。
+
+### 追加41（2026-12-14）: item 2（キャラ選択→暗転→対戦開始同期）静的調査結果＋設計（18:0x JST・item 1 build 進行中の並行調査）
+
+**既存inventory（コード実測・file:line）**:
+1. **scene 検出**: `kSceneAddr=0x30bfc1` stride-0x10 quad trusted read（main.cpp:510-527 readScene）。enum: **0=attract / 1=charselect / 2=battle**（auto-op コメント ps2_runtime.cpp:4926-4931）。
+2. **session 開始ポリシー**: 既定 = battle entry（trusted && scene==2）。**ready mode = 暗転解除**（`PS2X_ONLINE_SESSION_AT=ready`・loading machine done state 0x39249C ∈ {0x13, 0xd} の done-edge && scene==2 trusted・main.cpp:1068-1088・ready-trace change-based cap 128・main.cpp:711-715 gate）→ **「読み込み暗転中は非同期」は既存で充足**（loading 窓は各 seat 独立）。
+3. **ready barrier**: `waitForPeerSync`（GGPO_EVENTCODE_RUNNING gate・ggpo_session.cpp:406-423・connectTimeoutMs 既定 30s/60s）→ session 開始時に既存。
+4. **開始状態一致確認**: session start one-shot 集約記録（state9c/inflight_b4/req_8774/gate_874c/handle_e78・main.cpp:1184-1191・両 seat 同一 field ログ）→ **オフライン比較**が確立機構（GGPO は状態非照合 §15.1: ggpo-rollback-design.md:828「session 開始時の両側ゲーム状態は元から一致している必要があり・不一致は desync としてしか検出されない」）。
+5. **frame 番号振り直し**: GGPO session frame space = session 開始から 0 起点（`_framesSimulated`）↔ frameNo（online loop counter）→ session frame = frameNo − battle entry frame。**振り直しは暗黙に確立済み**。
+6. **timeout・切断処理（現状）**: waitForPeerSync timeout（session 開始・exit 1）✓・rc=4 peer-wait barrier（60s→停止・§7.4）✓・battle end（scene≠2 → shutdown・main.cpp:1465-1470）✓・**on_event: DISCONNECTED(1004)/INTERRUPTED(1006)/RESUMED(1007) は log のみ（default case） disconnectFlags 未使用（ggpo_session.cpp:549-550）→ gap（G2）**。
+7. **charselect 現状**: LOCAL 窓は peer 交換なし（両 seat が同一 nav で独立 step → **決定論的同一 = 自然一致**。D2 DETERMINISTIC 3 プロセス検証済・ggpo-rollback-design.md:830「boot 決定論は検証済み→ローカル 2 プロセスでは boot 状態一致が成立」）。Nav = START window 1500-5500×75f（online_seat_launch 標準）。CIRCLE は charselect で no-op（実測・追加39 補足）。
+8. **設計書既存方針**（ggpo-rollback-design.md:841-843）: Step 2 = キャラ選択開始（scene=1 検出）候補・**「キャラ選択結果の両側一致策略（入力同期による自然一致 or 選択結果の signaling 交換 + replay）が必要」**。§12.8（同:474）: rollback 窓 = 対戦のみ・MC アクセスは窓外（boot/attract/charselect）→ **charselect lockstep（rollback なし）は §12.8 と整合**。
+
+**Gap 分析（item 2 = ユーザー計画 17:26 spec「キャラ選択 lockstep/delay 同期（rollback 不使用）・双方選択完了後同期解除・読み込み暗転中非同期・暗転解除時 ready barrier＋開始状態一致確認＋frame 振り直し・対戦開始点から GGPO・timeout/切断処理」）**:
+- **G1 charselect lockstep 同期チャネル（新規・item 3 の人間入力前提）**: scripted nav（両 seat 同一）では自然一致で成立するため channel 無しでも検証可。**人間入力が異なる（item 3）と charselect 状態が両座で分岐 → battle entry 状態不一致 → §15.1（session 前の差異は rollback で修復不能）→ 構造的 desync**。設計: scene enum==1（charselect・trusted）窓で frame-lock 入力交換（自 seat の {frameNo, mask} 送信 → peer 同 frame 受信待ち → 両 seat が per-port 結合入力で step（P1=seat1・P2=seat2・**item 1 D1 の per-port 注入が前提**））→ scene≠1 で同期解除（双方選択完了 = scene 1→2 遷移）→ timeout = abort+報告。**「rollback 不使用」= GGPO session を使わない独立軽量 UDP 交換**（設計書「入力同期による自然一致」-option と整合・session 開始点は battle entry/ready のまま・既存 ready mode 無変更）。
+- **G2 切断早期停止（小修正）**: 1004/1006 event → flag → main loop 早期 clean stop（現状は rc=4 barrier の 60s timeout 経由のみ・disconnectFlags 未使用）。
+- **G3 開始状態一致確認**: オフライン比較（start record 場合同j）が確立機構・GGPO に状態チャネル無し → **オンライン追加は不可・オフライン比較維持で文書化のみ**。
+- **G4 frame 番号振り直し**: 暗黙確立済み（session frame space）→ 文書化のみ。
+
+**G1 設計詳細（最小構成）**: 独立 UDP socket（seat1 bind P・peer P+1 / seat2 逆・loopback=127.0.0.1）。env: `PS2X_ONLINE_LOCKSTEP=1`（gate・既定 OFF で既存挙動不変）・`PS2X_ONLINE_LOCKSTEP_PORT`（既定 25502/25503・**firewall 現行ルールは UDP 25500-25501 のみ → LAN 使用時はルール追加が別途承認要・loopback は firewall 非経由で不要**）。frame-lock: 毎 frame {frameNo, buttons16} 送受・timeout 既定 2000ms（env）→ abort+報告。窓: scene enum==1 trusted 開始 → scene≠1 解除。窓前（title/attract・enum 0）= nav（決定論的同一・channel 不要・item 3 でもタイトル遷移は scripted のまま可）。遅延: loopback ~1ms・LAN ~1-10ms → 60fps frame-lock 実用（menu 窓・loading 外）。交換 mask = 現行 `onlineLocalButtons(frameNo)`（nav/script/人間 — item 1 の script 経路と同一関数・per-port 結合は D1 で既処理）。
+- **推奨**: G1 = 独立チャネル（GGPO session 前倒しではない）— 理由: (a) ユーザー spec「lockstep/delay 同期（rollback 不使用）」直接充足、(b) §12.8 rollback 窓=対戦の維持、(c) 既存 ready mode / session 開始点 無変更で item 1 検証と直交。G2 = item 2 内に含む（小修正）。G3/G4 = 文書化のみ。
+
+**検証計画（item 2）**: scripted 段 = lockstep ON + 同一 nav → charselect 自然一致＋channel 交換 evidence（`[lockstep]` frame/mask ログ両 seat 整合）→ ready barrier → battle entry → session → checksum 一致（item 1 tooling 流用）。人間段（item 3）= 両 seat 異なる charselect 入力 → lockstep 交換 → 両 seat charselect 状態一致（カーソル/選択）→ battle entry 状態一致（start record オフライン比較）→ GGPO。
+
+**実装順序（item 1 検証後・step C）**: G2（小・早期停止）→ G1（lockstep チャネル）→ 検証。G3/G4 のみ文書。判断待ち項目なし（spec = ユーザー計画 17:26 + 設計書 841-843 で確定済み・設計選択の推奨は上記）。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除
