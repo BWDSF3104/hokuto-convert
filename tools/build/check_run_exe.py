@@ -53,6 +53,17 @@ def main() -> None:
         except Exception as exc:  # noqa: BLE001
             print(f"run-exe-gate: BLOCKED sidecar unreadable: {exc}")
             sys.exit(4)
+        # Stale check (manifest-stale recurrence prevention, 2026-12-15): the
+        # sidecar records the exe sha256 as of manifest generation. If the exe
+        # was rebuilt afterwards (hash mismatch) the manifest no longer describes
+        # this binary -> block instead of passing on stale provenance. Empty
+        # recorded hash (legacy manifest) = check skipped.
+        man_exe_sha = str(man.get("exe", {}).get("sha256", "")).lower()
+        if man_exe_sha and man_exe_sha != digest:
+            print(f"run-exe-gate: BLOCKED STALE sidecar manifest {man.get('manifest_id', '?')} "
+                  f"(exe sha256 {digest[:16]}... != manifest record {man_exe_sha[:16]}...) - "
+                  f"re-run tools/build/source_manifest.py for the current build, or rebuild")
+            sys.exit(4)
         if man.get("class") == "dev":
             print(f"run-exe-gate: DEV (sidecar manifest {man.get('manifest_id', '?')} class=dev) - "
                   "blocked for judgment runs; -DevExe only for explicit development")

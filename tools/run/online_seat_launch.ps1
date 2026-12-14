@@ -53,6 +53,25 @@ param(
     [string]$LocalInput = "",
     [string]$PadVidPid = "",        # PS2X_PAD_CONTROLLER_VID_PID (e.g. 054C:0DF2 = DualSense Edge); empty = unset
     [switch]$InputLog,              # PS2X_ONLINE_INPUT_LOG=1 (script edges + state-checksum + rollback + peer-stats; peer-stats buffered since vendor f322610)
+    # Per-observation-element gates (vendor addendum 50 split; KI-46 isolation runs
+    # 2026-12-15): standalone toggles for the per-frame cerr writes so controlled
+    # ON/OFF runs isolate a single observer variable. Off by default = unchanged.
+    [switch]$ObsChecksum,           # PS2X_ONLINE_OBS_CHECKSUM=1 (only [ggpo:state-checksum] per-frame line)
+    [switch]$ObsPeerstats,          # PS2X_ONLINE_OBS_PEERSTATS=1 (only buffered peer-stats)
+    [switch]$SeatLog,               # PS2X_GGPO_SEAT_LOG=1 ([ggpo:seat] per-frame confirmed input)
+    [switch]$PhaseTiming,           # PS2X_GGPO_PHASE_TIMING=1 (phase split diagnostic)
+    [int]$PhaseAggMs = 0,           # PS2X_PHASE_TIMING_AGG_MS (>0 = window-aggregated lines; 0 = unset/per-frame)
+    [string]$InputScript = "",      # PS2X_ONLINE_INPUT (inline per-seat frame-locked script; start:end@NAME|...)
+    [string]$InputScriptFile = "",  # PS2X_ONLINE_INPUT_FILE (script file path; takes precedence over inline)
+    [string]$InputP2 = "",          # PS2X_ONLINE_INPUT_P2 (LOCAL-phase P2 script events, inline only)
+    # Charselect snapshot dump/load + session-at policy (Phase B verification,
+    # decisions/2026-12-15). 0/empty = unset = unchanged behavior.
+    [uint64]$StateDumpAt = 0,       # PS2X_STATE_DUMP_AT (dump GameState at this frame)
+    [string]$StateDumpPath = "",    # PS2X_STATE_DUMP_PATH (snapshot asset path)
+    [uint64]$StateLoadAt = 0,       # PS2X_STATE_LOAD_AT (load snapshot at this frame)
+    [string]$StateLoadPath = "",    # PS2X_STATE_LOAD_PATH (snapshot asset path)
+    [ValidateSet("", "ready")]
+    [string]$SessionAt = "",        # PS2X_ONLINE_SESSION_AT (ready = GGPO starts at blackout release)
     [switch]$PadReadDiag,           # PS2X_PAD_READ_DIAG=1 ([padread] change lines, cap 128/run)
     [string]$CaptureFrames = "",    # PS2X_ONLINE_CAPTURE_FRAMES (comma-separated vblank list)
     [string]$CaptureDir = "",       # PS2X_ONLINE_CAPTURE_DIR (default when empty: scratch/runs/online_capture)
@@ -167,6 +186,45 @@ if ($PadVidPid) {
 }
 if ($InputLog) {
     $envMap["PS2X_ONLINE_INPUT_LOG"] = "1"
+}
+if ($ObsChecksum) {
+    $envMap["PS2X_ONLINE_OBS_CHECKSUM"] = "1"
+}
+if ($ObsPeerstats) {
+    $envMap["PS2X_ONLINE_OBS_PEERSTATS"] = "1"
+}
+if ($SeatLog) {
+    $envMap["PS2X_GGPO_SEAT_LOG"] = "1"
+}
+if ($PhaseTiming) {
+    $envMap["PS2X_GGPO_PHASE_TIMING"] = "1"
+}
+if ($PhaseAggMs -gt 0) {
+    $envMap["PS2X_PHASE_TIMING_AGG_MS"] = "$PhaseAggMs"
+}
+if ($InputScript) {
+    $envMap["PS2X_ONLINE_INPUT"] = $InputScript
+}
+if ($InputScriptFile) {
+    $envMap["PS2X_ONLINE_INPUT_FILE"] = $InputScriptFile
+}
+if ($InputP2) {
+    $envMap["PS2X_ONLINE_INPUT_P2"] = $InputP2
+}
+if ($StateDumpAt -gt 0) {
+    $envMap["PS2X_STATE_DUMP_AT"] = "$StateDumpAt"
+}
+if ($StateDumpPath) {
+    $envMap["PS2X_STATE_DUMP_PATH"] = $StateDumpPath
+}
+if ($StateLoadAt -gt 0) {
+    $envMap["PS2X_STATE_LOAD_AT"] = "$StateLoadAt"
+}
+if ($StateLoadPath) {
+    $envMap["PS2X_STATE_LOAD_PATH"] = $StateLoadPath
+}
+if ($SessionAt) {
+    $envMap["PS2X_ONLINE_SESSION_AT"] = $SessionAt
 }
 if ($PadReadDiag) {
     $envMap["PS2X_PAD_READ_DIAG"] = "1"

@@ -4,7 +4,9 @@ param(
     [string]$SourceDir = "scratch/vendor_unified/PS2Recomp",
     [string]$BuildDir = "scratch/build/PS2Recomp_unified_release_ltcg",
     [int]$Parallel = 4,
-    [switch]$SkipVendorCleanCheck
+    [switch]$SkipVendorCleanCheck,
+    # Manifest slug for the post-build provenance step (repo copy build-manifests/<slug>.json).
+    [string]$Slug = "main_release_ltcg_build"
 )
 
 # Main-side Release LTCG (VS 2022) wrapper (2026-12-14).
@@ -72,4 +74,13 @@ if ($Mode -eq "build") {
     if (-not (Test-Path -LiteralPath $exe)) { throw "exe not found after build: $exe" }
     $item = Get-Item -LiteralPath $exe
     Write-Output ("exe: {0} bytes, LastWriteTime {1}" -f $item.Length, $item.LastWriteTime)
+    # Provenance step (manifest-stale recurrence prevention, 2026-12-15): regenerate
+    # the source manifest (sidecar + repo copy) immediately after every successful
+    # build so the sidecar exe hash can never go stale, then verify the run gate
+    # passes on the fresh exe. Fails the wrapper if either step fails.
+    & python (Join-Path $ProjectRoot "tools\build\source_manifest.py") -BuildDir $BuildDir -Slug $Slug
+    if ($LASTEXITCODE -ne 0) { throw "source_manifest.py failed with exit $LASTEXITCODE" }
+    & python (Join-Path $ProjectRoot "tools\build\check_run_exe.py") -ExePath $exe
+    if ($LASTEXITCODE -ne 0) { throw "run-exe gate failed on freshly built exe (exit $LASTEXITCODE)" }
+    Write-Output "post-build manifest + run-exe gate: PASS"
 }
