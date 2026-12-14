@@ -1,7 +1,7 @@
 # GGPO save callback 断続的 ~900ms gap（save span 内未説明時間）
 
 **Date**: 2026-12-15
-**Status**: Open（断続的・非 block・run 完走 + checksum 一致するため検証は可）。根本切り分けは phase timing + OBS split 短 run 待ち。
+**Status**: **原因確定・修正実装済（検証待ち）** — save span 内 per-frame `[ggpo:state-checksum]` cerr 書き込みが slow mode の原因と ON/OFF 制御 run で確定。修正 = 行のメモリバッファ化（vendor 0fd7b9a・peer-stats バッファ化 f322610 と同パターン）。post-build ON 条件 run で「save avg が OFF 水準 (~5ms) に戻り・checksum 一致維持」の検証待ち。
 
 ## 経緯
 
@@ -97,6 +97,39 @@ save span = tSave0(ggpo_session.cpp:784)→span end(:948)。min 10.6/11.4ms、ma
 - **原因除外の確定**: release 再現により **dev exe 固有 / LTCG 欠如 / HID 配線 / build 種別** を除外（seat2 script も同 slow・HID 配線前 slow 群存在・fast 群は同一 config）。intermittent slow mode は run 構成の安定特性。
 - **切り分けは制御 run 推奨**: intermittent（環境依存・fast 群が同晩併存）ゆえ、単発 run では決定的結論出不確。**log on/off 同一環境の制御 run**（INPUT_LOG=1 vs OFF・他同一）で cerr 書込 vs descheduling を切り分けるのが最も明快。phase timing（AGG）は哪个 phase への落地を加える。harness 前提: `online_seat_launch.ps1` へ PhaseTiming/ObsChecksum/ObsPeerstats スイッチ追加（ツール変更・再build 不要）。
 - **task 記録**: 追加63（`docs/ai/tasks/2026-12-09-ggpo-online-stage.md`）。
+
+## 確定（2026-12-15・OBS ON/OFF 制御 run ki46_obs1-4）＋修正実装
+
+**原因確定: save span 内の per-frame `[ggpo:state-checksum]` cerr 書き込み（1 行・endl flush）が slow mode の発生源。**
+
+### 制御 run 設計
+- 同一 release exe（d632b96・manifest e4b00dbb41c8b38a）＋ hidwire_rel 同条件を維持し、checksum cerr の ON/OFF のみ切替。
+- **ON** = `PS2X_ONLINE_OBS_CHECKSUM=1`（save span 内 per-frame checksum cerr・save span 内の唯一の per-frame cerr）。**OFF** = 観測 env なし（checksum ハッシュ計算は同一・cerr 書き込みのみ off）。
+- 一定（切替変数でない）: seat1 hid 054C:0DF2 / seat2 script / -PadReadDiag / target 6700 / loopback 25500-25501 / GPU GS / release exe。
+- 順列 ON/OFF/ON/OFF（intermittent 特性対策）。harness 新 switches（online_seat_launch.ps1: ObsChecksum/ObsPeerstats/SeatLog/PhaseTiming/PhaseAggMs・commit 80123bc）。
+- launcher: `docs/ai/tmp/ki46_obs_control.ps1`（throwaway・4 run 逐次・両seat並列）。解析: `docs/ai/tmp/ki46_control_analyze.py`。
+
+### 結果（ON=slow 2/2・OFF=fast 完走 2/2・4/4 整合）
+| run | 条件 | seat1 save avg | seat2 save avg | checksum 一致 | entry | missing | loopend |
+|---|---|---|---|---|---|---|---|
+| ki46_obs1_on | ON | **880,754us** | **915,146us** | 200/200 rate=1.000 | 6501 | 0 | 6700 inBattle=1 |
+| ki46_obs2_off | OFF | **5,248us** | **5,278us** | n/a（行なし・設計どおり） | 6501 | 0 | 6700 inBattle=1 |
+| ki46_obs3_on | ON | **958,794us** | **971,289us** | 200/200 rate=1.000 | 6501 | 0 | 6700 inBattle=1 |
+| ki46_obs4_off | OFF | （hang・下記） | **4,458us** | n/a | 6501 | 0 | seat2 6700 inBattle=1 / seat1 異常終了 |
+
+- **ON = 880-971ms/save（slow 群・hidwire_rel 952,978/942,522us と同値）。OFF = 4.5-5.3ms/save（fast 群）。**
+- saveState（2.3-2.8ms）＋ checksum ハッシュ計算（2.2-2.6ms・ggpo_session.cpp:826 は無条件計算）は**両条件で同一** → 差分は per-frame cerr 書き込みのみ。
+- ON 両 run で checksum 一致 200/200 rate=1.000 → 書き込み遅延は同期に影響しない（観測の遅延のみ）。
+- **run 4 seat1 hang** = peer 終了 orphan: seat2 が 6700 到達後に先に exit → seat1 は rc=4（GGPO_ERRORCODE_PREDICTION_THRESHOLD）storm → `code=1006`（CONNECTION_INTERRUPTED）→ epilogue 到達せず stall（CPU ~8%・ログ 1:58:53 以降なし・launch_runner 10 分 bound で auto-kill）。**KI-46 とは別問題** → KI-20261215-47 として記録。OFF（fast）run で seat がわずかに前后して発生（run 2 OFF は mild rc=4 で完走・run 4 は severe で orphan）。slow（ON）run（obs1/obs3）は両seat同期で完走。
+
+### 修正（実装済・vendor 0fd7b9a・検証待ち）
+- `[ggpo:state-checksum]` 行をメモリバッファ化（peer-stats バッファ化 f322610 と同パターン）: `m_checksumBuf` に蓄積 → run 終端一斉 flush（デストラクタ `~Ps2GgpoSession` ＋ online-loop end `ggpo.flushChecksumLog()`・main.cpp）＋ kill-safety valve（256 append ごと）。
+- 行形式不変 → item1_input_check.py 互換。観測のみ・デフォルト off（OBS_CHECKSUM/INPUT_LOG 未設定時 checksum 行なし・behavior 不変）。
+- stub fallback（!PS2X_GGPO_AVAILABLE）に `flushChecksumLog() {}` 追加。
+- **検証（post-build・未実施）**: 新 exe で ON 条件 run → save avg が OFF 水準（~5ms）に戻り＋checksum 行が終端 flush で出力され両seat一致することを確認。
+
+### 機構の補足（ causally 確定・OS-level 機構は未特定）
+- 制御 run は「この 1 行書き込み = slow mode」を因果確定する。ただし**なぜ 1 行（~60 bytes）の write が ~900ms block するのかの OS-level 機構は未特定**（候補: 競合 HDD 上での write syscall blocking / AV リアルタイムスキャン / ファイルシステム mini-filter）。S: ドライブ（机械式 HDD 候補・KI-46 仮説 2）は ON/OFF で同一のため「単純な HDD 競合」では説明不能 → 書き込み経路固有。バッファ化は underlying 機構によらず save span から per-frame 書き込み除去因此 effective。機構の深掘りは任意（fix で実害は解消）。
 
 ## 備考
 

@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（追加63: Release LTCG 同条件確認 run hidwire_rel PASS — HID配線 release 作動（seat1 054C:0DF2 選択/seat2 controllers=0 非open）・checksum rate=1.0・entry 6501・missing-target 0・save gap release 再現（seat1 952,978us/seat2 942,522us・dev/LTCG/HID 固有でないと確定）。manifest stale 発見→source_manifest.py 再生成（e4b00dbb41c8b38a・vendor d632b96・gate RELEASE_OK）provenance 復元。並行task6件記録済（追加62））
+**Status**: 進行中（追加64: KI-46 save gap 原因確定＝save span 内 per-frame checksum cerr 書き込み（ON 880-971ms vs OFF 4.5-5.3ms・制御 run ki46_obs1-4）＋修正実装済 vendor 0fd7b9a 行バッファ化・検証待ち / manifest stale 再発防止 wrapper自動再生成＋gate STALE block dry-run PASS 80123bc / Phase B (b)(c) 実装 vendor d041ff9 seat固定mapping＋chrono compile OK / release build 進行中 ki46_phaseb_release_build）
 **Date**: 2026-12-09
-**Next Action**: 次工程: (1) save gap 切り分け = KI-46 phase timing + OBS split 制御run（online_seat_launch へ PhaseTiming/Obs スイッチ追加要・KI-46 修復 follow-up・intermittent のため log on/off 同一環境制御run 推奨）(2) Phase B 実装（decisions/2026-12-15-phase-b・共通snapshot両seatLOAD＋seat固定マッピング＋chrono＋上書き検証・実装手順+受入条件記録済・次タスク・user 実機テスト窓後）(3) user 実機コントローラテスト（明日延期・session established 後操作・harness -InputScript/-SeatLog 追加要 追加62 Task1）。保留: incremental LTCG 既定化／profiles 分離 live 移行／確定 barrier（backlog P2 統合済 追加62 Task6）
+**Next Action**: build（ki46_phaseb_release_build・ETA ~03:25 JST）完了後 検証キュー逐次: (1) KI-46 ON条件検証 run save avg ~5ms 復元＋checksum 一致 (2) Phase B asset run seat1 DUMP_AT=4400 (3) Phase B snapshot 入口一致 run 両seat LOAD_AT=4400＋ObsChecksum (4) 入力反映 run script InputLog＋SeatLog。user 実機コントローラテストは明日。KI-47 peer-exit orphan hang 非block・将来機構設計 user 判断待ち
 
 ## 意図 / 背景
 
@@ -4409,6 +4409,55 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
 **判断事項（記録）**:
 - **save gap 切り分け run**（phase timing + OBS split）= 次工程。harness スイッチ追加要。gap は非 block（run 完走・checksum 一致）→ 修復は KI-46 将来作業。今夜は実施しない（主線完了・切り分けは KI-46 修復の follow-up・intermittent で単発 run では決定的結論出不確）。
 - **manifest 再生成フロー**: `source_manifest.py` は全 release build 後の post-build step であるべき（今回漏れた → stale manifest で gate PASS）。推奨: wrapper 統合 or post-build 手順明文化。AGENTS.md/workflows write-protected → 記録のみ（user 承認次第で手順化）。
+
+## 追加64（2026-12-15 深夜監視モード）: KI-46 原因確定＋修正実装 / manifest stale 再発防止 / Phase B (b)(c) 実装 / harness スイッチ追加
+
+**ユーザー指示（2026-12-15 01:45 JST・文字化け再送・明確版）**: 深夜監視継続 — (1) KI-46 save gap 切り分け（最優先・OBS ON/OFF 制御 run）, (2) manifest stale 再発防止, (3) Phase B 実装（decisions 手順＋受入条件）, (4) 入力反映確認（実機不要分）。実機コントローラテストは明日延期。判断は自己決定・判断事項は記録して次工程へ。
+
+### 1. KI-46 save gap 原因確定＋修正実装（最優先）
+
+**OBS ON/OFF 制御 run（ki46_obs1-4・release exe d632b96・hidwire_rel 同条件・checksum cerr のみ切替）**:
+- **ON（OBS_CHECKSUM=1）= slow: save avg 880,754/915,146us（obs1）・958,794/971,289us（obs3）** — hidwire_rel 952/942ms と同値。
+- **OFF（観測 env なし）= fast: save avg 5,248/5,278us（obs2）・4,458us（obs4 seat2）** — fast 群と一致。
+- saveState（2.3-2.8ms）＋ checksum ハッシュ計算（2.2-2.6ms・ggpo_session.cpp:826 無条件）は**両条件同一** → 差分は save span 内 per-frame `[ggpo:state-checksum]` cerr 書き込み（1 行・endl flush）のみ。
+- ON 両 run: checksum 一致 200/200 rate=1.000・entry 6501・missing 0・loopend 6700 inBattle=1（書き込み遅延は同期に影響なし）。
+- **原因確定: save span 内 per-frame checksum cerr 書き込みが slow mode（~880-970ms/frame）の発生源**。OS-level 機構（1 行書き込みが ~900ms block する理由）は未特定だが因果は制御 run で確定（ON/OFF 同一ドライブ・同一 ISO 読込 → 単純 HDD 競合は除外）。
+- run 4 seat1 = **peer-exit orphan hang**（seat2 が 6700 到達後に先に exit → seat1 rc=4 PREDICTION_THRESHOLD storm → CONNECTION_INTERRUPTED code=1006 → epilogue 未到達 stall・launch_runner 10 分 bound で auto-kill・2:08:44 確認 processes=0）→ **KI-46 と別問題 → KI-20261215-47 記録**。
+
+**修正実装（vendor 0fd7b9a・commit「fix(runner): KI-46 …バッファ化」）**: `[ggpo:state-checksum]` 行をメモリバッファ化（peer-stats f322610 と同パターン）— `m_checksumBuf` 蓄積 → run 終端一斉 flush（デストラクタ＋online-loop end `flushChecksumLog()`）＋ kill-safety valve 256 append ごと。行形式不変（item1_input_check 互換）・観測のみ・デフォルト off・stub fallback 追加。
+**検証（post-build・未実施）**: 新 exe で ON 条件 run → save avg が OFF 水準（~5ms）に戻り＋checksum 行が終端 flush で出力され両seat一致することを確認。
+
+### 2. manifest stale 再発防止（実装＋dry-run 検証済・commit 80123bc）
+
+- **vs_main_release_ltcg.ps1**: build 成功後 `source_manifest.py` 自動再生成（sidecar＋repo copy・-Slug 追加）＋ `check_run_exe.py` gate 検証を必須化（fails-stop）。sidecar が build 後に stale 化不可能。
+- **check_run_exe.py**: sidecar manifest の `exe.sha256` と現行 exe hash 不一致 → `BLOCKED STALE`（exit 4）（legacy manifest の empty hash は check skip）。
+- **dry-run 検証（docs/ai/tmp/manifest_gate_dryrun.ps1）**: 両スクリプト AST syntax PASS / 現行 exe＋fresh sidecar → RELEASE_OK exit 0 / 改ざん sidecar シミュレーション → BLOCKED STALE exit 4。**ALL PASS**。
+
+### 3. Phase B (b)(c) 実装（vendor d041ff9・build/検証待ち）
+
+- ユーザー指示「Proceed to Phase B implementation following … procedure and acceptance criteria」→ 実装着手（実施開始指示あり・decisions 実装手順 1-2）。
+- **(c) chrono**: dump hook に `save_ms=`/`write_ms=`・load hook に `read_ms=`/`load_ms=`（std::chrono::steady_clock でそれぞれ計測・ok=0 分岐にも read_ms）。
+- **(b) seat 固定マッピング（LOCAL phase）**: `seatFixedSwap = csSyncActive && localSeat >= 2` のとき swap — `p1Mask = csP2State`（peer=seat1→P1）・`p2Mask = onlineLocalButtons`（own=seat2→P2）。seat1 現状維持・useP2=csP2Applied 据え置き・sendMask(own) 変更なし・non-csSync P2a 単機パス現状維持。ねらい: 両machine seat1→P1/seat2→P2 → charselect state 両者一致 → 入口 frame 一致。
+- compile 検証: ninja dev 増分 build exit:0（ki46_phaseb_ninja_check・unity TU compile＋link・dev exe 56,807,936 B 更新）。
+- **(a)(d)(e) 検証 run 用意（build 後・release exe）**: `docs/ai/tmp/phaseb_asset_run.ps1`（seat1 DUMP_AT=4400 target 4500 → asset_4400.bin）/ `phaseb_verify_run.ps1`（両seat LOAD_AT=4400＋ObsChecksum target 6700 → 入口 frame 一致＋開始 checksum 一致＋chrono ms）。harness switches 追加済（StateDumpAt/StateDumpPath/StateLoadAt/StateLoadPath/SessionAt）。
+
+### 4. 入力反映確認（run 用意・未実施）
+
+- 追加62 Task1 計画の harness 前提充足: online_seat_launch.ps1 に InputScript/InputScriptFile/InputP2/SeatLog/ObsChecksum/ObsPeerstats 追加。
+- `docs/ai/tmp/input_refl_run.ps1` 用意（throwaway）: seat1/seat2 別 script 入力列（6550:6560@DOWN|6600:6610@START / 6555:6565@UP|6605:6615@SQUARE）＋ InputLog＋SeatLog・target 6700・両seat script。
+- **未実施**（build 後新 exe で実施 or 明日実機窓）。実機依存残: actual HID（DualSense Edge）入力反映＋Phase B 実機操作検証。
+
+### 5. Release build（進行中）
+
+- `ki46_phaseb_release_build`（background_build.ps1・pid 17876・start 02:10 JST・vendor d041ff9 = KI-46 fix 0fd7b9a＋Phase B d041ff9）。見込み ~75分 → ~03:25 JST。post-build 自動 manifest 再生成（新 wrapper 動作・stale 防止）＋ gate 検証。
+- build 後検証キュー: (1) KI-46 ON 条件検証 run（save avg ~5ms 復元＋checksum 一致）(2) Phase B asset run (3) Phase B snapshot 入口一致 run (4) 入力反映 run。順次（port 競合・逐次）。
+
+### 判断事項（記録）
+
+- **KI-46 修正検証基準**: 新 exe ON 条件 run で save avg が OFF 水準（~5ms）に戻り＋checksum 一致 200/200。仍 slow なら バッファ化fix 不十分 → 再開口（OS-level 機構深掘り・追加62 最小案 step 3/4）。
+- **Phase B ready barrier（e）**: SESSION_AT=ready run で trigger 発火不能（I.81 wall 存続）なら 代替 trigger（snapshot 入口一致＋既定 battle entry 6501）へ・方向分岐としてユーザー報告。
+- **KI-47（peer-exit orphan hang）**: 非 block（launch_runner auto-kill で self-healing）。将来 片seat 完了時の他seat 正常終了機構（GGPO disconnect 検出→epilogue 誘導）の設計要否はユーザー判断待ち（未実装）。
+- **.114 並行検証**: KI-46 は local の ON/OFF 制御 run で決着（.114 比較は環境文脈追加のみ・fix 判断に不要）→ 今夜は .114 不使用。inconclusive だったら .114（pre-check 後・source 同一性検証）を再検討。
 
 ## 完了時 Memory Bank 操作
 

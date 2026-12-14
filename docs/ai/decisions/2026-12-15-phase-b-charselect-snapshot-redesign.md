@@ -1,7 +1,7 @@
 # Phase B 再設計: 共通 snapshot 両 seat LOAD ＋ seat 固定マッピング ＋ chrono 計測
 
 **Date**: 2026-12-15
-**Status**: 設計確定・実装保留（次タスク・今夜は静的設計記録のみ）
+**Status**: **(b)(c) 実装済（vendor d041ff9）・build/検証待ち** — 深夜監視モードのユーザー指示（2026-12-15 01:45 JST「Proceed to Phase B implementation following … procedure and acceptance criteria」）により実装着手。(a)(d)(e) は既存機構（env＋asset・コード不要）→ asset 生成 run ＋ snapshot LOAD run で検証。参照文書（charselect-event-order-design.md）の更新は実装着地時に整合させる。
 **Supersedes/Updates**: `docs/ai/reference/charselect-event-order-design.md` の ordering 方式（seat1-dump/seat2-load → 共通 snapshot 両 seat LOAD）および port mapping（両machine own→P1/peer→P2 → seat 固定 seat1→P1/seat2→P2）。参照文書の更新は実装着地時（今夜は記録のみ）。
 
 ## 背景
@@ -65,14 +65,22 @@
 - **対戦入口 frame 一致**（両 seat 同一 frame で session 開始）。
 - **開始 checksum 一致**（GGPO 開始時 rdram hash 同一・`[ggpo:state-checksum]` 両 seat 比較）。
 
-## 実装 status（保留・次タスク）
+## 実装 status（(b)(c) 実装済・build/検証待ち）
 
-**今夜は実装しない**。理由:
-1. ユーザー今夜スコープ = 「Phase B **静的設計**」（実施開始指示は追加60 _given だが今夜は設計記録に限定）。
-2. Release LTCG build 進行中（`hidwire_release_ltcg_build`・vendor tree 編集は build tree を dirty にする）。
-3. 実機コントローラテストは明日延期 → Phase B 検証（入力反映・実機操作）は実機操作依存。
+**2026-12-15 深夜監視モードで実装着手**（ユーザー指示「Proceed to Phase B implementation following … procedure and acceptance criteria」・実施開始指示あり）。
 
-**実装内容（次タスク・user 実機テスト窓後 or release run 後）**: (b) seat2 LOCAL mapping 反転 + (c) chrono 計測 + (d) 任意 LOAD_AT2。(a) 共通 snapshot asset 生成（参照 run）+ 検証（入口 frame 一致 + checksum 一致）。
+**実装済（vendor d041ff9・commit「feat(runner): Phase B (b) seat 固定 LOCAL マッピング + (c) snapshot chrono 計測」）**:
+- **(c) chrono 計測**: `main.cpp` dump/load hook に `std::chrono::steady_clock` 追加 — dump: `saveState()`/`writeToFile()` をそれぞれ計測 → `[state-dump]` に `save_ms=`/`write_ms=`。load: `readFromFile()`/`loadState()` をそれぞれ計測 → `[state-load]` に `read_ms=`/`load_ms=`（ok=0 分岐にも read_ms）。
+- **(b) seat 固定マッピング（LOCAL phase）**: `main.cpp` LOCAL step で `seatFixedSwap = csSyncActive && localSeat >= 2` のとき swap — `p1Mask = csP2State`（peer=seat1→P1）・`p2Mask = onlineLocalButtons`（own=seat2→P2）。seat1 は現状維持（own→P1・peer→P2）。`useP2 = csP2Applied` 据え置き。`sendMask(own)` 変更なし。non-csSync P2a 単機パス現状維持。
+- 加えて online-loop end に `ggpo.flushChecksumLog()`（KI-46 修正の run 終端 flush・別 commit 0fd7b9a の補助・main.cpp 内）。
+- compile 検証: ninja dev ツリー増分 build exit:0（unity TU compile + link・ki46_phaseb_ninja_check・2026-12-15 02:04 JST）。
+
+**未検証（build 後・release LTCG exe が必要）**:
+- (a) 共通 snapshot asset 生成（参照 run・`PS2X_STATE_DUMP_AT=4400`）＋ 両seat LOAD（`PS2X_STATE_LOAD_AT=4400`）→ 入口 frame 一致 ＋ 開始 checksum 一致。harness switches 追加済（online_seat_launch.ps1: StateDumpAt/StateDumpPath/StateLoadAt/StateLoadPath/SessionAt・commit 80123bc）。検証 run スクリプト: `docs/ai/tmp/phaseb_asset_run.ps1` / `phaseb_verify_run.ps1`（throwaway・用意済）。
+- (d) 上書き検証（assetB・任意 LOAD_AT2 は未実装・単一 LOAD のみ）。
+- (e) ready barrier trigger 検証（`SESSION_AT=ready`・I.81 wall 存続なら代替 trigger へ・方向分岐報告）。
+
+**検証 run 方針（build 完了後・release exe）**: (1) asset 生成 run（seat1 のみ・DUMP_AT=4400・target 4500・dump 後 clean exit）→ asset_4400.bin。(2) snapshot 入口一致 run（両seat・LOAD_AT=4400＋ObsChecksum・target 6700）→ 入口 frame 一致 ＋ 開始 checksum 一致 ＋ `[state-load]` chrono ms。(3)（任意）SESSION_AT=ready run で ready barrier trigger 確認。
 
 ## 検証記録（2026-12-15・静的）
 
