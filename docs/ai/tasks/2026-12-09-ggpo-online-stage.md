@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: item 2 (C) 設計: イベント順序交換チャネル（charselect 同期・rollback 不使用・選択完了後同期解除・読み込み暗転中非同期・暗転解除 ready barrier・stage/RNG ズレは 2-seat 検証で確認）
+**Next Action**: 0.3/s 対照: 観測機構支持済（追加50）。次: 観測 env 分割（checksum/peer-stats 独立）→ 分解 run C/D → 修正（バッファ化）は判断待ちで推奨提示。item 2 は charselect 同期検証残（skew/lag・stage/RNG ズレ）
 
 ## 意図 / 背景
 
@@ -4045,6 +4045,26 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
 
 **次の分解（ユーザー指示「差が出たら要素を分ける」どおり）**: 現行ゲートは `PS2X_ONLINE_INPUT_LOG` が checksum＋peer-stats＋input log を一括（ggpo_session.cpp:148-150,675,789,920）→ 分割には独立 env 追加のコード変更（ggpo_session.cpp・unity 再ビルド ~10-14 分）＋分解 run（C=checksum のみ／D=peer-stats のみ・target 6600・ON pace で ~3-6 分）が必要。
 **推奨（判断待ち・理由付き）**: 分解確認後の修正は「観測行のメモリバッファ化＋run 終端 flush（または checksum の N frame 間スロットル）」を推奨。理由: 識別因子は advance 内の per-frame S: 書き込みであり、バッファ化で per-frame ディスクコストを消しつつデータは保持できる。run 中継ぎ確認が要る場合はフラッシュ間隔を env 化すればよい。
+
+### 追加51（2026-12-14）: 0.3/s element 分解確定 — **peer-stats の per-frame 計測＋書き込みがコスト源**（20:31-21:00 JST・harness1/2）
+
+**無効化経緯（記録）**:
+1. harness1（item2_ctrlC/D/E・release LTCG exe 投入）: OBS ゲート（commit `63948d8`）は dev exe のみに存在 → release exe ではゲート未効（checksum=0/peerstats=0）= 実質観測 OFF → C/D/E の「高速」は element 判定に使えず無効。
+2. harness2 初回（dev exe・D2/E3）: main.cpp:1570 が `logPeerStats` の **call** をマスタ env（`PS2X_ONLINE_INPUT_LOG`）でゲートしていたため `OBS_PEERSTATS` 単独でも未logg（D2 peerstats=0・E3 peerstats=0/checksum=106）→ 無効。修正 = caller ゲート除去・内部ゲート一本化（commit `98ca876`・dev check exit 0）。
+3. 誤投入事故: item2_ctrlE_seat2 を `-Seat 1` で投入（無効ペア）→ taskkill 停止後 `-Seat 2` で再投入（item2_ctrlE2_seat2）。結果は harness2 再設計に統合し本判定に不使用。
+
+**element 分解表（dev exe 内・同一 exe/時間帯・2-seat loopback・target 6600）**:
+| phase | 観測 | session frame | 所要（session 窓） | pace | 判定 |
+|---|---|---|---|---|---|
+| A2 | OFF | ~99 | ~1-1.5 分 | ~4.5-5/s | baseline 高速 |
+| C2 | OBS_CHECKSUM（105 件logg） | ~105 | ~1-1.5 分 | 高速 | checksum **反証** |
+| D2b | OBS_PEERSTATS（99 件logg） | ~99 | ~3-3.5 分 | ~0.5/s | peer-stats **支持** |
+| E3b | 両併用（99+103 件logg） | ~103 | ~6-7 分 | ~0.25-0.28/s | 併用=最遅 **支持** |
+- cross-exe 整合: release A（OFF）4.5-5/s・release B（master ON）0.2/s は dev A2/C2 高速・E3b 低速と整合。run #2（master ON・過去）0.28/s も E3b/B と同オーダー。
+- **結論**: 差因 = peer-stats の per-frame 経路（advanceOneFrame 内の GGPONetworkStats 計測＋cerr 行書き込み）。checksum 書き込みは廉価。併用で最遅（2 経路/ frame）。stats 計測とcerr 書き込みの内部分解は未実施（任意の次工程）。
+- Strata/timesync/CD の分別は追加50 のまま（Strata 増幅仮説は未検証・timesync 反証・CD 未計測）。
+
+**修正推奨（判断待ち）**: **観測行のメモリバッファ化＋run 終端 flush** を推奨（理由: 検証 run は per-frame 記録（state hash 一致判定）に依存するため throttle はデータを失う；バッファ化は per-frame ディスクコストを消しつつ全データを保持）。代替 = peer-stats の N frame スロットル（env 化・最小変更だが per-frame trace を失う）。実装着手は判断待ち。
 
 ## 完了時 Memory Bank 操作
 
