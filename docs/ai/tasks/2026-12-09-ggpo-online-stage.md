@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（追加65: Release build 完了 manifest 7f07303e4f4ffc8a vendor d041ff9＋検証キュー: KI-46 修正検証 PASS save avg 5.3ms 復元＋checksum 200/200 / Phase B (a)(b)(c)(d) 受入 PASS 入口 6501/6501＋checksum 200/200＋chrono / (e) ready-barrier trigger 不発 方向分岐・代替 trigger 既定 battle entry 動作 / 入力反映 PASS script 部分 wrong_queue=0 / manifest 再発防止実証 / SeatLog 同機構遅延 follow-up）
+**Status**: 進行中（追加66: SeatLog [ggpo:seat] バッファ化修正 — ユーザー指示→実装 vendor 994df2d→build manifest 0c34171344813f85→検証 PASS wall 317s→58s＋反映維持 wrong_queue=0/verdict=OK×4/checksum 1.0＋[ggpo:seat] 199行形式不変。KI-46 SeatLog Sibling 解消・per-frame cerr 書き込み系全てバッファ化済 peer-stats/checksum/SeatLog）
 **Date**: 2026-12-09
-**Next Action**: user 実機コントローラテスト（明日・HID 反映＋Phase B charselect 操作・(b) swap divergent-input 検証・harness InputScript/SeatLog/LocalInput/PadVidPid/StateLoad/SessionAt switches 準備済）。follow-up（user 判断）: SeatLog [ggpo:seat] per-frame 書き込みバッファ化（KI-46 同機構・input_refl 317s 減速解消）/ ready-barrier done 値集合 {0x13,0xd} 再評価（必要時・state9c 14 固定）/ Phase B LOAD_AT2 二重 load（任意）。KI-47 peer-exit orphan hang 非block。
+**Next Action**: user 実機コントローラテスト（明日: HID 反映＋Phase B charselect 操作＋(b) swap divergent-input 検証・harness InputScript/SeatLog/LocalInput/PadVidPid/StateLoad/SessionAt switches 準備済）。runner_sources/ スナップショット stale のまま（KI-46 0fd7b9a＋Phase B d041ff9＋SeatLog 994df2d 未取得・HID d632b96 は取得済）— sync snapshot_runner_sources.py はユーザー判断待ち。KI-47 peer-exit orphan hang 非block。
 
 ## 意図 / 背景
 
@@ -4508,6 +4508,49 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
 - **SeatLog（[ggpo:seat]）per-frame 書き込み遅延**: KI-46 と同機構（per-frame cerr ~1.3s/frame）・input_refl run を 317s に減速。バッファ化提案 = follow-up（user 判断・今夜未実施・非 block）。
 - **manifest stale 再発防止 実証**: 新 wrapper（build 後自動 manifest 再生成＋gate）が実 build で有効（7f07303e4f4ffc8a・stale 不可能）・gate STALE block は dry-run 検証済（item 2 完了）。
 - **user 実機コントローラテスト（明日）**: HID 反映＋Phase B charselect 操作（divergent input (b) swap 検証）＋実機操作下的な入口 frame/checksum。harness switches（InputScript/SeatLog/LocalInput/PadVidPid/StateLoad/SessionAt）準備済。
+
+## 追加66（2026-12-15 深夜監視）: SeatLog（[ggpo:seat]）バッファ化修正 — ユーザー指示 → 実装 → build → 検証 PASS
+
+**ユーザー指示（2026-12-15 03:14 JST）**: 「[ggpo:seat] SeatLog の per-frame cerr 書き込みも KI-46 と同一 pattern でメモリバッファ化。行形式は変えず、run 終端 flush＋安全バルブを付け、本番挙動へ影響させない。実装後は同一条件で wall と入力反映結果を検証し、経緯・条件・数値・判定を記録して commit と push を同時に行う。判断待ちで止まらず、出来ることを進めてください。」
+
+→ 追加65 の SeatLog follow-up（input_refl run 317s 減速 = [ggpo:seat] per-frame unbuffered 書き込み）を「ユーザー判断」から「実装指示」へ解消。
+
+### 実装（vendor 994df2d）
+
+- **バッファ化**: advanceOneFrame の `[ggpo:seat]` per-frame cerr 書き込み → `m_seatLogBuf` 蓄積 → run 終端一斉 flush（デストラクタ `~Ps2GgpoSession`＋online-loop end `ggpo.flushSeatLog()`・main.cpp）＋ kill-safety valve 256 append ごと。peer-stats f322610 / checksum 0fd7b9a と同一 pattern。
+- **行形式不変**: `[ggpo:seat] frame=N seat=S sent=0xH in0=0xH in1=0xH stepped=0xH[ p2=0xH]`（ostringstream local format → m_seatLogBuf 蓄積・hex/dec  manipulator 同一）。item1_input_check.py 互換。
+- **観測のみ・デフォルト off**: PS2X_GGPO_SEAT_LOG 未設定 = SeatLog 行なし = behavior 不変（**本番影響なし**）。stub fallback（`flushSeatLog() {}`・!PS2X_GGPO_AVAILABLE）追加。
+- files: ggpo_session.cpp（advanceOneFrame バッファ化＋flushSeatLog()＋デストラクタ＋stub）/ ggpo_session.h（flushSeatLog 宣言＋m_seatLogBuf/m_seatLogAppends）/ main.cpp（online-loop end flushSeatLog() 呼び出し）。
+- compile 検証: ninja dev 増分 **exit:0**（seatlog_ninja_check・unity TU compile+link・1分22秒）。
+
+### Build
+
+- `seatlog_release_build` exit 0・**39分7秒**・exe **60,060,160 B @ 03:59:00 JST**・vendor **994df2d**（dirty=False）・**manifest 0c34171344813f85**（release_ltcg・flagcheck PASS・ltcg full）・gate RELEASE_OK・post-build 自動 manifest 再生成＋gate 検証（新 wrapper 動作、再実証）。LNK4088/FORCE＋LNK4006＝常連（regression not）。
+
+### 検証（同一条件・input_refl_verify_run.ps1・LogPrefix input_refl_buf・baseline logs 温存）
+
+**baseline input_refl run（317s）と同一条件**: 両seat 別 script（seat1 `6550:6560@DOWN|6600:6610@START` / seat2 `6555:6565@UP|6605:6615@SQUARE`）＋ InputLog＋SeatLog＋target 6700＋loopback 25500/25501＋GPU GS＋release exe（994df2d・manifest 0c34171344813f85）。
+
+| 項目 | baseline（unbuffered・d041ff9） | 修正後（buffered・994df2d） | 判定 |
+|---|---|---|---|
+| **wall** | **317s** | **58s** | **PASS（fast 復元・~5.5x）** |
+| checksum 一致 | rate=1.0（200/200） | **rate=1.0（200/200・first_divergence None）** | 維持 |
+| 反映チェーン（4 events） | wrong_queue=0・verdict=OK | **wrong_queue=0・verdict=OK ×4**（seat1 DOWN/START・seat2 UP/SQUARE 各正 queue in0/in1 に found） | 維持 |
+| [ggpo:seat] 行 | 199 行（per-frame 書込） | **199 行（終端 flush）・形式不変**（`[ggpo:seat] frame=0 seat=1 sent=0xffff in0=0x0 in1=0x0 stepped=0x0 p2=0x0`）・item1 解釈可 | 維持 |
+| entry / loopend | 6501 / 6700 inBattle=1 | 6501 / 6700 inBattle=1 | 一致 |
+| exit | 0 / 0 | 0 / 0 | 一致 |
+| rollback | seat2 5・depth[3,4,6] | total=1・depth[6]（run 毎変動・正常 GGPO prediction） | — |
+
+- peer_frame@event（6533/6583/6487/6593）= peer 直近 confirmed frame（prediction lag・正常・checksum 1.0 が desync なしを確認）。
+- found 数（baseline 10-12 vs 修正後 16）= rollback タイミング毎の [ggpo:seat] 行変動（verdict=OK・wrong_queue=0 は両 run 安定・regression not）。
+- **判定: PASS** — SeatLog バッファ化修正検証済: wall 317s→58s（fast 復元）＋入力反映結果完全維持（wrong_queue=0・verdict=OK・checksum 1.0）＋[ggpo:seat] 行形式不変（item1 互換）＋本番影響なし（デフォルト off）。**KI-46 SeatLog Sibling 解消**。
+
+### 判断事項（記録）
+
+- **SeatLog バッファ化 = 完了・検証済**（KI-46 SeatLog Sibling 解消・vendor 994df2d・manifest 0c34171344813f85・gate RELEASE_OK）。
+- **per-frame cerr 書き込み系は全てバッファ化済**（peer-stats f322610 / checksum 0fd7b9a / SeatLog 994df2d）— 将来の同種 per-frame diagnostic 書き込みは同一 pattern バッファ化推奨（KI-46 含意節）。
+- **runner_sources/ スナップショットは stale のまま**（KI-46 修正 0fd7b9a＋Phase B d041ff9＋SeatLog 994df2d 未取得・HID 配線 d632b96 は取得済み）。sync（`snapshot_runner_sources.py`）は**仍然としてユーザー判断**（2026-12-14 push-scope decision・独断実行なし・push-scope 決定文書に stale 具体追記済）。vendor ツリー（scratch）commit（0fd7b9a・d041ff9・994df2d）は origin=upstream のため local（push 対象外・spec）。
+- **user 実機コントローラテスト（明日）**: HID 反映＋Phase B charselect 操作（divergent-input (b) swap 検証）— 追加65 どおり不変。harness switches（InputScript/SeatLog/LocalInput/PadVidPid/StateLoad/SessionAt）準備済。
 
 ## 完了時 Memory Bank 操作
 

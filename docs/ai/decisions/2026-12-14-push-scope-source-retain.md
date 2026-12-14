@@ -30,3 +30,8 @@
 
 - **AGENTS.md / workflows.md の著作権記述と `runner_sources/generated/` 追跡の矛盾**: 推奨は上記どおり両文書を改訂（例外明記）。write-protected のためユーザー承認待ち。
 - **runner_sources スナップショットの stale 状態**: 現状ソース（charselect/ggpo/roundtrip 編集）を反映するには snapshot 再実行が必要。push に先立って行うか、 Milestone 同期（scratch → vendor/unified）に合わせて行うかはユーザー判断。
+- **2026-12-15 深夜更新（stale 拡大・specific）**: runner_sources/ スナップショットは **KI-46 修正＋Phase B を未取得**（git status clean = 旧コミット版と一致・tonight の vendor 編集は未反映）。実機 HID 配線（d632b96）は**取得済み**（runner_sources/vendor_runtime main.cpp に `localHidEnabled`/`readHidDirect`/`PS2X_ONLINE_LOCAL_INPUT` 分岐あり・23:36 版）。stale 具体:
+  - **KI-46 checksum バッファ化修正（vendor 0fd7b9a）未取得**: ggpo_session.cpp/h の `flushChecksumLog`/`m_checksumBuf`/`kChecksumFlushEvery`＋main.cpp online-loop end の `flushChecksumLog()` 呼び出し。runner_sources/runner/ggpo_session.cpp（49,305 B）は修正前（scratch 現行 50,374 B・差 1,069 B）・ggpo_session.h 同未反映。
+  - **Phase B seat 固定 LOCAL マッピング＋chrono（vendor d041ff9）未取得**: main.cpp の `seatFixedSwap`＋`[state-dump] save_ms`/`[state-load] read_ms` chrono。runner_sources/main.cpp に `seatFixedSwap` なし。
+  - **KI-46 SeatLog sibling 修正（vendor 994df2d・ユーザー指示 2026-12-15）未取得**: ggpo_session.cpp/h の `flushSeatLog`/`m_seatLogBuf`/`kSeatLogFlushEvery`（[ggpo:seat] per-frame 書き込みバッファ化）＋main.cpp online-loop end の `flushSeatLog()` 呼び出し。runner_sources/runner/ggpo_session.cpp は SeatLog 修正前。
+  - 同期ツール: `python tools/r004/snapshot_runner_sources.py`（scratch vendor ツリー → runner_sources/ ミラー）。**仍然としてユーザー判断**（push 前 vs Milestone 同期-aligned・上記どおり・独断実行なし）。tonight の main repo commit（80123bc tools / 84ed95d・f15bdc0 docs / SeatLog 記録 commit）は tools/・docs/ のみで runner_sources/ は unchanged（stale 状態維持・独断同期なし）。vendor ツリー（scratch）の commit（0fd7b9a・d041ff9・994df2d）は origin=upstream のため local のまま（push 対象外・spec）。

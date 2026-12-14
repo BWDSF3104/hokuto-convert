@@ -1,7 +1,7 @@
 # GGPO save callback 断続的 ~900ms gap（save span 内未説明時間）
 
 **Date**: 2026-12-15
-**Status**: **解消（原因確定・修正検証済・2026-12-15 03:00 JST）** — save span 内 per-frame `[ggpo:state-checksum]` cerr 書き込みが slow mode（~880-970ms/frame）の原因と ON/OFF 制御 run で確定。修正 = 行のメモリバッファ化（vendor 0fd7b9a・peer-stats バッファ化 f322610 と同パターン）。**検証 PASS（ki46_verify・新 exe d041ff9・ON 条件）: save avg 5,313/5,351us に復元（修正前 ON 880,754/915,146us）・checksum 一致 200/200 rate=1.000・wall 49s（修正前 ~4分）**。OS-level 機構（1 行書き込みが ~900ms block）は未特定だが因果＋解消確定。関連: SeatLog（[ggpo:seat]）per-frame 書き込みも同機構で遅延（input_refl run 317s）→ バッファ化は follow-up（下記「 SeatLog Sibling」）。
+**Status**: **解消（原因確定・checksum 修正検証済・SeatLog sibling 修正検証済・2026-12-15 04:00 JST）** — save span 内 per-frame `[ggpo:state-checksum]` cerr 書き込みが slow mode（~880-970ms/frame）の原因と ON/OFF 制御 run で確定。修正 = 行のメモリバッファ化（vendor 0fd7b9a・peer-stats バッファ化 f322610 と同パターン）。**checksum 修正検証 PASS（ki46_verify・exe d041ff9・ON 条件）: save avg 5,313/5,351us に復元（修正前 ON 880,754/915,146us）・checksum 一致 200/200 rate=1.000・wall 49s（修正前 ~4分）**。OS-level 機構（1 行書き込みが ~900ms block）は未特定だが因果＋解消確定。SeatLog sibling: `[ggpo:seat]` per-frame 書き込みも同機構で遅延（input_refl run 317s）→ **バッファ化修正＋検証済（vendor 994df2d・manifest 0c34171344813f85・wall 317s→58s・下記「 SeatLog Sibling」・task file 追加66）**。per-frame cerr 書き込み系 diagnostic は全てバッファ化済（peer-stats / checksum / SeatLog）。
 
 ## 経緯
 
@@ -136,8 +136,8 @@ save span = tSave0(ggpo_session.cpp:784)→span end(:948)。min 10.6/11.4ms、ma
 - **観測（input_refl run・2026-12-15 02:59-03:05 JST・新 exe d041ff9）**: `-SeatLog`（PS2X_GGPO_SEAT_LOG=1）有効の 2seat online run で wall **317s**（save/step は fast・save avg 4.4ms）。遅延原因 = `[ggpo:seat]` 行の **per-frame unbuffered cerr 書き込み（~1.3s/frame・seat2 199 行）**。
 - **機構 = KI-46 と同一**: per-frame cerr 書き込み（redirected log file・endl flush）が ~900ms-1.3s block。KI-46 修正（0fd7b9a）は `[ggpo:state-checksum]` のみバッファ化・`[ggpo:seat]`（ggpo_session.cpp:608-618・advanceOneFrame 内・save span 外）は未対応。
 - **含意**: per-frame cerr 書き込み遅延は save span 固有ではなく**一般的な per-frame 書き込み問題**（[ggpo:seat] は advanceOneFrame 内＝save span 外でも ~1.3s/frame）。→ per-frame cerr 書き込み系 diagnostic はすべてバッファ化すべき（peer-stats f322610 / checksum 0fd7b9a と同 pattern）。
-- **follow-up 提案（user 判断・今夜未実施・非 block）**: `[ggpo:seat]` 行も `m_seatLogBuf` 蓄積＋run 終端 flush＋valve（checksum 修正と同一 pattern・ggpo_session.h:608-618 対応）。SeatLog 診断を常用化するなら実施推奨。run は完走するため非 block（遅いだけ）。
-- **検証（修正時）**: SeatLog バッファ化後、SeatLog 有効 run の wall が fast（~60-90s）に戻り・[ggpo:seat] 行が終端 flush で出力され item1_input_check が解釈可能であること。
+- **修正（実装＋検証済・vendor 994df2d・manifest 0c34171344813f85・ユーザー指示 2026-12-15 03:14 JST）**: `[ggpo:seat]` 行を `m_seatLogBuf` 蓄積＋run 終端一斉 flush（デストラクタ＋online-loop end `flushSeatLog()`・main.cpp）＋ kill-safety valve 256 append ごと（checksum 修正 0fd7b9a と同一 pattern・ggpo_session.cpp advanceOneFrame＋ggpo_session.h＋stub）。行形式不変（item1_input_check 互換）・観測のみ・デフォルト off（SeatLog 未設定時 behavior 不変・本番影響なし）。
+- **検証 PASS（input_refl_verify・2026-12-15 04:00 JST・release exe 994df2d・baseline 317s と同一条件: 両seat script＋InputLog＋SeatLog・target 6700）**: **wall 317s → 58s（fast 復元・~5.5x）**＋入力反映結果完全維持（**wrong_queue=0・verdict=OK ×4**・checksum **rate=1.0 200/200**・[ggpo:seat] **199 行 形式不変** item1 解釈可）・entry 6501/loopend 6700/exit 0・rollback total=1（run 毎変動・正常）。→ **KI-46 SeatLog Sibling 解消**。詳細 task file 追加66。
 
 ## 備考
 
