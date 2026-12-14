@@ -30,6 +30,10 @@ param(
     [int]$TargetFrames = 8000,
     [int]$TimeoutMs = 600000,
     [int]$ConnectTimeoutMs = 60000,
+    # Peer host for the GGPO endpoint (default 127.0.0.1 = local 2-seat loopback,
+    # unchanged behavior). Cross-machine live seats pass the remote host IP, e.g.
+    # -PeerHost 192.168.2.114 (seat on .104) so the two machines connect over LAN.
+    [string]$PeerHost = "127.0.0.1",
     [string]$LogPrefix = "",
     # Default exe = Release LTCG line (gate 1, user instruction 2026-12-14).
     # Dev/Custom/no-LTCG exes are blocked by the release-exe gate below unless -DevExe.
@@ -104,7 +108,7 @@ $envMap = [ordered]@{
     PS2X_GGPO_ONLINE_TARGET_FRAMES = "$TargetFrames"
     PS2X_GGPO_SEAT                 = "$Seat"
     PS2X_GGPO_PORT                 = "$port"
-    PS2X_GGPO_PEER                 = "127.0.0.1:$peerPort"
+    PS2X_GGPO_PEER                 = "${PeerHost}:$peerPort"
     PS2X_GGPO_CONNECT_TIMEOUT_MS   = "$ConnectTimeoutMs"
     # GPU GS only (user decision 2026-12-11: CPU GS forbidden).
     PS2X_GS_BACKEND                = "pcsx2"

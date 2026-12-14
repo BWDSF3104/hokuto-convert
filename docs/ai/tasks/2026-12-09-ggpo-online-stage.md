@@ -3620,6 +3620,33 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
 - **別端末GGPO（条件1-8・ユーザー最新指示）**: .104 seat1 + .114 seat2・両 seat 同一 Release LTCG exe（b114 `0CDFD063` 既定）・PortBase 25500・**両 host firewall preflight**（.104 側確認済 OK・.114 rule 存在確認済）→ **.114 事前確認（check_remote_host_state）を start 前に再実施** → 短 run 8000f（session 成立・6501 通過・両 seat exit・missing-target・state hash 一致）→ PASS 後長 run 30-45分。**GGPO 成立可否 / performance / 接続安定性を分けて報告・LAN 成立≠NAT 越し確認済みと扱わない**。条件9/10/11（対戦中入力反映）は現行ハーネスで完全充足不可（入力時系列スクリプト・入力別確定/反映 frame 記録・画面キャプチャ欠落）→ 部分検証（seat 別 TEST_INPUT Bit/Period + Checksum + delta chain gap）と tooling gap を分離報告。
 - **.104 B13 exe 速度最小確認（Track C）**: .114 job と並行可（Strata 稼働競合注記付）。
 
+### 追加33（2026-12-14）: 別端末GGPO 短 run（8000f・.104×.114 実LAN）— 成立確認（session/6501/missing-target 0/0/desync 0）＋ state hash は本番形式で非出力（gap）＋ 既知 anomaly 2件
+
+**投入構成（条件①〜③）**:
+- **tool 変更（開示・additive）**: `online_seat_launch.ps1` に **`-PeerHost` 追加パラメータ**（既定 `127.0.0.1` = 既存 loopback 挙動不変・マシン間は IP 指定）＋ .114 同期（hash 両者 `26115E5E…` 一致）＋ relay profile **`ggpo-live-seat2-cross-b114`** 1件追加（canonical+live **89 profiles**・drift MATCH・runOnly/jobIsolation/runTimeoutMinutes 30）。
+- gate: **.114 事前確認 PASS**（14:34・cpu 0%・recording False・free 26847MB・次回録画 236分先）＋ **firewall preflight 両 host OK**（25500/25501・rule「GGPO Runner UDP 25500-25501 Inbound」・.104 note: Radmin VPN=Public のみ）＋ **b114 exe（0CDFD063）両 host**（.114 original = i91 build dir `PS2Recomp_unified_dev_noltcg_ninja\ps2xRuntime\Release\`・hash 再検証済・GGPO.dll 隣接）＋ GS dll（pcsx2gs.dll）/resources 両 host ＋ .114 runner_config/ELF 在。
+- seat1 = .104 local（background_process・`-Seat 1 -PortBase 25500 -PeerHost 192.168.2.114 -ExePath scratch/b114_exe/ps2EntryRunner.exe`）・seat2 = .114 relay job（`-Seat 2 -PeerHost 192.168.2.104`・profile 経由）。ConnectTimeoutMs 600000・TimeoutMs 1200000・TargetFrames 8000・frame_delay=2 既定・**重い diag なし**（本番形式）。
+- **seat2 初回投入（ggpo_cross_seat2・14:39）= 即時失敗（runner-error）** = **既知 transient**（iso3/i92 と同一シグネチャ: run.log にコマンド行のみ／build.log「run starting」欠如／run 起動時 Add-Content 一回 failure・retry 無し — KI-20261203-24・iso3 記録「一時的な書き込み失敗（ロック／AV スキャン等）が最有力」）→ **再投入（ggpo_cross_seat2b・14:45:49）成功**（文書化済み回避策の3例目確認・runner 側 retry 修正案は未実装＝ユーザー判断残留）。
+
+**短 run 結果（14:45:49 seat2 起動 → 14:47:02-03 両 seat 終端・wall ~73s）**:
+- **session 成立 ✓**: 両 seat `[ggpo] session started: players=2 input_size=4 port=25500/25501 frame_delay=2 peer=192.168.2.114:25501/192.168.2.104:25500` ＋ `[ggpo:event] code=1003 (peer synchronized)` ＋ `waitForPeerSync: peer synchronized (RUNNING)` — **実LAN 別端末接続確認**。
+- **battle entry 6501 通過＋完走 ✓**: 両 seat `[online] loop end frames=8000 inBattle=1`。
+- **missing-target = 0/0 ✓**・**desync 指標 = 0/0 ✓**（delta chain gap / no full base / mismatch / desync / corrupt ゼロ）。
+- **exit**: seat1 = **0 ✓**（launch-runner result=success・artifact mtime 14:47:03）。seat2 = **ExitCode null（既知 anomaly・iso8/10/11 同一シグネチャ）**: launch-runner「result=failure exit=」（空）だがセッション完走（loop end ＋ timing 全行出力）・job は runExit=0 記録・post-loop shutdown 死（0xC0000409 候補）未検証。
+- **state hash = 本番形式で非出力（gap）**: `[ggpo:dbg] rdramHash` は **PS2X_GGPO_DEBUG=1** ゲート（ggpo_session.cpp:126-128・online mode も同一 code path = line 371「session started」を両 log で確認）＝本番 run では hash 行 0。**PS2X_STATE_HASH/r011 state-hash = online mode 非出力（0行・single-mode 専用）**。cross-seat hash 比較には DEBUG 変容 run が必要。
+- timing: seat1 step n=1505 min/avg/max=174/**6842**/234888µs・load n=**1**（rollback 1）・save/checksum n=1506。seat2 step n=1499 min/avg/max=147/**5581**/149185µs・load n=**0**・save/checksum n=1500。
+- **pacing anomaly（既知・rc=4=PREDICTION_THRESHOLD・速度非対称）**: rc=4 seat1=**37**/seat2=**64**・peer caught up seat1=**2**/seat2=**36**・code=1005 frames_ahead=3-6（seat1 1x/seat2 6x）・code=1006/1007 seat1 のみ 1x — .114（高速）が .104（Strata 競合＋host 差）を反復 catch-up。iso10/11 と同種＝完走判定の対象外（既知）。
+- wall: ~68-73s/8000f ≈ **110-117 fps_equiv**（boot fast regime ~5s・iso7/8 と同じ）。
+
+**条件⑥ performance（取得/share）**: 本番 online log に **per-frame vblank/s・frame time p95/p99・60/s 未満区間は無し**（out log perf 行=0・frame-timing は single-mode 診断のみ）。取得Metrik: step avg/max（frame time 代理）・wall fps_equiv（算出）・rc=4/peer-caught-up（stall 代理）・save/load/checksum timing。**取得不能項目は代替指標＋明記で報告**（条件⑦の方針を⑥にも適用）。
+**条件⑦ 接続安定性（短 run 基準）**: 切断/再接続 **0**・sync ずれ frames_ahead 3-6・rollback seat1=1/seat2=0・peer 待ち（caught up）2/36・**入力遅延は未計測**（per-input ログ無し・条件⑩の tooling gap と同根源）。
+
+**判定と次アクション**:
+- 成立可否 = **確認**（④の session/6501/exit(seat1)/missing-target/desync 全通過。seat2 exit code=既知 anomaly・state hash=gap）。
+- **(1) DEBUG 証明短 run（条件④ hash の補完・~15分）**: 両 seat `PS2X_GGPO_DEBUG=1`・TargetFrames 500（boot/attract 窓・iso11 前例 200f match 実績）→ `[ggpo:dbg] save frame=N rdramHash` cross-seat 比較。**battle 窓（6501+）込みの DEBUG 8000f ≈ 2時間超（~1s/frame selfcheck）は非実用的 → battle 窓 hash は代替証拠（desync 0/missing-target 0/inBattle=1 両/event 対称）でカバー・完全証明はユーザー判断**。
+- **(2) 条件⑤ 長 run（本番形式・30-45分）**: 上記の後に投入（TargetFrames ~300000 級・runTimeoutMinutes/TimeoutMs 拡大 profile 要・判定確定で早期終了可）。
+- 報告は **GGPO 成立可否／performance／接続安定性を分離**（LAN 成立≠NAT 越し確認済みと扱わない・条件⑧）。条件⑨⑩⑪（対戦中入力反映）は **tooling gap として分離報告**（入力時系列スクリプト／入力別確定・反映 frame 記録／画面キャプチャ欠落・部分検証=seat 別 TEST_INPUT Bit/Period＋Checksum＋delta gap のみ可）。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除
