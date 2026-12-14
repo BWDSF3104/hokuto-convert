@@ -1,127 +1,95 @@
-# 入力コントローラ .104 実機テスト手順
+# 入力コントローラ .104 実機テスト手順（統合ツリー・Release LTCG exe 版）
 
-**Date**: 2026-12-04（2026-12-05 更新: Mode A/B 分離・Mode B 長尺 run（壁到達後まで）・開始合図と操作区間・build 鏡像現状・失敗判定拡充）  
-**対象**: DS4 / DualSense / DualSense Edge を `.104` に接続して host HID backend を確認する。  
-**境界**: 実機が接続されている `.104` で実施する。`.114` remote 線の実装を `.104` main 線へ反映しない。
+**Date**: 2026-12-14 更新（実機コントローラ検証準備・ユーザー優先指示）。2026-12-04/05 版（vendor_fps ツリー・Mode A/B 採取 run 形式）は **superseded** — 対象ツリーは削除済みで、壁（0x1e1a70 系統）も解消済みのため。旧版本文は git 履歴と task 記録（2026-12-07-backlog3-controller-device-selection・ggpo-online-stage 追加記録）に残る。  
+**対象**: DualSense Edge（DS4 / DualSense も可）を `.104`（本端末）に接続し、(1) HID backend 認識、(2) PS2 ボタン割当、(3) 入力遅延・取りこぼし・二重反映を確認する。  
+**境界**: 実機操作段階は**ユーザーが人間操作で実施**する。エージェントは準備・起動・ログ分析のみで、自動入力で代替して完了扱いにしない（ユーザー指示 2026-12-14）。
 
 ## 前提
 
-- `scratch/vendor_fps/PS2Recomp` 側に SDL GameController backend が実装済みであること。
-- 実コントローラは `.104` に接続済みであること。
-- `PS2X_INPUT_SCENARIO` は使わない。実機 HID read を確認するため合成入力は off にする。
-- `[pad-hid]` / `source=hid` は `PS2X_PAD_HID_BACKEND=1` 時のみ出力する（Mode A/B ともに run command に含む）。
-- コントローラ事前確認（2026-12-05 時点）: DualSense Edge は `.104` で認識済み（MEDIA/AudioEndpoint OK・HIDGamepad クラスは空）→ テスト前に SDL 観点 `controllers=1` を再確認（run 開始後の `[pad-hid] status=init ... controllers=1` で確認）。
+- `.104` = 本端末（workspace `S:\Documents\Kilo_Commons\HokutoConvert`）。runner は**同時 1 本だけ**（起動前に ps2EntryRunner プロセス不在を確認）。
+- コントローラ接続: USB または Bluetooth。DualSense Edge の VID:PID = **054C:0DF2**（2026-12-07 実機+selftest 実測・`[0] DualSense Edge Wireless Controller [054C:0DF2]`）。SDL が GameController として認識すること（run 内の `[pad-hid] status=init ... controllers=1` で確認）。
+- elf: `scratch/extracted/SLPM_666.60`（2,082,224 B）。
+- Strata は**停止しない**（ユーザー制約）。実時間的ペーシングの参照値: Track C 実測（2026-12-14・同一 exe・Strata 稼働下）avg 58.7 vblank/s（max 61.0・crawl なし）。
+- 合成入力は使わない: scenario / auto-op / online nav / script 注入はすべて off（正典スクリプトの -Interactive が defensively remove 済み・下記「起動」参照）。
 
-## build
+## exe（正典）
 
-`scratch/build/PS2Recomp_fps_dev_noltcg_ninja` が無い場合:
+- **Release LTCG 正典 exe**: `scratch/build/PS2Recomp_unified_release_ltcg/ps2xRuntime/Release/ps2EntryRunner.exe`
+  （59,974,144 B @ 2026-12-14 18:41:28・manifest `c6fefed970c70101`・vendor head `cb719af`・flagcheck PASS・sha256 `770f86f8...97e9e3`）
+  - HID backend（SDL GameController・port 0=P1 / port 1=P2 個別ハンドル）＋ controller map（Outlook 3・`runner_config/controller_map.ini` 読込）＋ monitor vblank sampling 修正（`r013PadVblankSource`・2026-12-11 item1_det_fix）を**すべて含む**（05dc8eb は cb719af の祖先であることを git merge-base で確認・2026-12-14）。
+  - 隣接 DLL 一式存在確認済み（GGPO.dll・SDL2.dll・FFmpeg 系 avcodec/avdevice/avfilter/avformat/avutil/swresample/swscale・freetype・brotli 等 29 ファイル @ 2026-12-14 準備時）。
+- dev exe は**使わない**（速度判定/GGPO 判定/本番形式 run の既定 exe = Release LTCG 系統・ユーザー条件 2026-12-14。interactive 検証も本 exe で実施する）。
 
-```text
-call "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat" >nul && cmake -S scratch\vendor_fps\PS2Recomp -B scratch\build\PS2Recomp_fps_dev_noltcg_ninja -G Ninja -DCMAKE_MAKE_PROGRAM="C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja\ninja.exe" -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DCMAKE_BUILD_TYPE=Custom -DCMAKE_C_FLAGS="/DWIN32 /D_WINDOWS /MD /O2 /Ob2 /DNDEBUG" -DCMAKE_CXX_FLAGS="/DWIN32 /D_WINDOWS /MD /EHsc /O2 /Ob2 /DNDEBUG" -DCMAKE_EXE_LINKER_FLAGS="/machine:x64 /INCREMENTAL:NO" -DPS2X_BUILD_ANALYZER=OFF -DPS2X_BUILD_RECOMP=OFF -DPS2X_BUILD_RUNTIME=ON -DPS2X_BUILD_STUDIO=OFF -DPS2X_BUILD_TEST=OFF -DPS2X_ENABLE_AGRESSIVE_LOGS=ON -DPS2X_ENABLE_DEBUG_UI=ON -DPS2X_ENABLE_FFMPEG=ON -DPS2X_ENABLE_IOP_RPC_TRACE=ON -DPS2X_ENABLE_LTO=OFF -DPS2X_ENABLE_RUNNER_PCH=ON -DPS2X_ENABLE_RUNNER_UNITY_BUILD=ON -DPS2X_ENABLE_RUNTIME_LOGS=ON -DPS2X_ENABLE_SCCACHE=ON -DPS2X_IOP_BUILD_TESTS=OFF -DPS2X_RUNNER_UNITY_BUILD_BATCH_SIZE=16 -DPS2X_SHOW_WINDOWS_CONSOLE=ON -DPS2X_STRICT_RETURN_DIAGNOSTICS=OFF
-```
+## 起動（正典入口）
 
-既存 buildDir の場合:
-
-```text
-call "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat" >nul && cmake --build scratch\build\PS2Recomp_fps_dev_noltcg_ninja --target ps2EntryRunner --parallel 4
-```
-
-**現状（2026-12-05 確認）**: `scratch/build/PS2Recomp_fps_dev_noltcg_ninja` は**成果物ミラー**（.114 relay の exe ミラー＋隣接 DLL 配置）であり `CMakeCache.txt`/`build.ninja` を持たない → 上の「既存 buildDir」コマンドは `Error: not a CMake build directory` になる。**再ビルドには先に configureCommand**（ツリー再作成・フルビルド）が必要。起動用 exe は relay ミラー経由で現状ソースと揃っている（2026-12-05 起動テスト確認・`scratch/r034_launch_test.log`）。
-
-## run
-
-### Mode A: 起動・採取確認（短尺）
-
-run が正常に起動し採取が回ることまでを確認する。`[pad-hid]` 初期化表示の確認は目的としない — guest が pad read に到達するまで出力されない（壁解消前には出ない）。`.104` 実行用 logs:
+正典ランナー方針（`docs/ai/rules/unified-line-runner-canonical.md` 方針1/4: 全 run は `unified_line_run.ps1`・対話 run は `-Interactive`）:
 
 ```text
-set PS2X_CALLBACK_STACK_DIAG=1&& set PS2X_INPUT_DIAG=1&& set PS2X_PAD_READ_DIAG=1&& set PS2X_PAD_HID_BACKEND=1&& set PS2X_PERF_LOG=1&& set PS2X_GS_STATS=1&& set PS2X_R004_DIAG_STOP=1&& set PS2X_STATE_HASH=100&& set PS2X_GUEST_HEAP_GUARD=0&& set PS2X_SCHED_DETERMINISTIC=1&& set PS2X_R013_TARGET_VBLANK=8000&& set PS2X_R013_STALL_SAMPLE_TICKS=1&& set PS2X_R013_DUMP_DIR=scratch\r029_input_104_hid_baseline_8000&& scratch\build\PS2Recomp_fps_dev_noltcg_ninja\ps2xRuntime\ps2EntryRunner.exe scratch\extracted\SLPM_666.60
+pwsh -NoProfile -File tools\analysis\r004\unified_line_run.ps1 -Line main -Interactive -ExePath scratch\build\PS2Recomp_unified_release_ltcg\ps2xRuntime\Release\ps2EntryRunner.exe -PadVidPid 054C:0DF2 -RunName ctrl_real_1
 ```
 
-GPU mode での短尺確認（2026-12-05 実施済み）: 下記 Mode B command の `PS2X_R013_TARGET_VBLANK=2000` → exit=0・state-hash 20 sample（vblank 100..2000）・pad 観測点全 0（Stage 0 整合）・正常終了。
+- `-RunName ctrl_real_1` → 出力集約 `scratch/runs/ctrl_real_1/`（`ctrl_real_1.log`・終端 dump・`gs_cache/`）。run 名は毎回変える（ログ上書き防止）。
+- スクリプトは run 終了まで**ブロック**する（ウィンドウを閉じるかプロセス停止まで）。エージェントから起動する場合は background（`background_process` 等）で切り出し、turn を保持しない。ランナー開始時は ntfy `kilo-ntfy-send` Priority 3（恒久 rule）。
+- 2026-12-14 改定後の `-Interactive` env（DryRun＋canary 検証済み・`docs/ai/tmp/controller_prep_dryrun_check.ps1`）:
+  - **設定**: `PS2X_PAD_READ_DIAG=1`（[padread] 証拠・cap 128 行）・`PS2X_CONTROLLER_MAP_DUMP=1`（起動時バインディング表ワンショット・16 行）・`PS2X_PAD_CONTROLLER_VID_PID`（-PadVidPid 指定時のみ）・GPU GS（`PS2X_GS_BACKEND=pcsx2`・`GS_AUTHORITATIVE=1`・DLL/resources/cache）・`PS2X_GUEST_HEAP_GUARD=0`（=未設定と同等・guard off）。
+  - **除去**: `PS2X_SCHED_DETERMINISTIC`（launcher local-play 前例準拠 — launcher_win32.cpp ApplyEnv は local play で GGPO env combo をクリアし「pre-GGPO 動作と bit 一致」にする。決定論スケジュールは GGPO step() の前提条件でありプレイ設定ではない。Track C 本番形式 run は det なしで 58.7 vblank/s）＋ 合成入力/GGPO online env 12 変数（`PS2X_INPUT_SCENARIO`・`PS2X_PAD_FORCE_KEYBOARD`・`PS2X_ONLINE_NAV`・`PS2X_ONLINE_INPUT`・`PS2X_ONLINE_INPUT_FILE`・`PS2X_ONLINE_INPUT_P2`・`PS2X_ONLINE_CHARSELECT_SYNC/_PORT/_PEER`・`PS2X_ONLINE_SESSION_AT`・`PS2X_ONLINE_INPUT_LOG`・`PS2X_GGPO_MODE` — readState の優先順位が injected > auto-op > scenario > hid のため、漏れた合成入力が実機 HID を覆い、GGPO_MODE 漏れが online ループ切替を起こす）。
+  - **なし**: target vblank・stall net・`PS2X_STATE_HASH`（2026-12-12 対照で STATE_HASH 放出 ~15 秒/回の crawl が確定済み — interval 5 で ~800x crawl。interactive では hash 不要）。
+- **controller map**: `runner_config/controller_map.ini`（runner cwd = プロジェクトルート起点で解決・env `PS2X_CONTROLLER_MAP` で上書き可）。2026-12-14 改定: **方向キー = D-pad ∪ 左スティック（OR・`UP = DPAD_UP, LSTICK_UP` 形式）**。面ボタン/ショルダー/START は DualSense 物理配置と 1:1（SQUARE=左・CROSS=下・CIRCLE=右・TRIANGLE=上・R1=R1）。改定前のスティック単独バインディングは OR に包含して維持。
 
-### Mode B: 長尺実機テスト run（GPU authoritative・壁到達後まで）
+## 観測点（証拠行）
 
-主線 wall ≈ vblank 98500（main thread が 0x1e1a70 で Dormant・EE 凍結）。長尺 run は GPU authoritative で wall 領域を覆う（CPU 120000 ≈ 73 分 → GPU ≈ 5 分）:
+1. **マップ読込**（起動時ワンショット）: `[pad-map] status=loaded source=file:runner_config/controller_map.ini bound=16/16` ＋ `[pad-map] button=<名称> bindings=<トークン>` ×16（MAP_DUMP=1）。source が `defaults (... cannot open ...)` ならファイル未読込（cwd/パス確認）。
+2. **HID 初期化**: `[pad-hid] status=init initialized=1 controllers=1`。
+3. **デバイス選択**: `[pad-hid] status=select port=0 instance=<n> vidpid=054C:0DF2 name="DualSense Edge Wireless Controller" source=env-vidpid`（-PadVidPid 指定時。source=fallback は第一発見device）。
+4. **ポーリング**: `[pad-hid] status=poll port=0 controllers=1 identity=Sony-candidate vendor=1356 product=3570 name=... btns=0x...`（初回 8 回までログ）。
+5. **入力変化**: `[padread] vblank=<n> port=0 slot=<n> source=hid btns=0x<mask> pressed=0x<押下bit> read=<n> controllers=1`。
+   - 変化時＋256 read ごと定期・**cap 128 行/run**（超過後は出力停止 → 割当確認を先に行い、長尺プレイは run を分けるか cap 拡張を別途判断）。
+   - `pressed` = active-low 反転済みの押下 bit（`~btns & 0xFFFF`）。
 
-```text
-set PS2X_CALLBACK_STACK_DIAG=1&& set PS2X_INPUT_DIAG=1&& set PS2X_PAD_READ_DIAG=1&& set PS2X_PAD_HID_BACKEND=1&& set PS2X_PERF_LOG=1&& set PS2X_GS_STATS=1&& set PS2X_R004_DIAG_STOP=1&& set PS2X_STATE_HASH=100&& set PS2X_GUEST_HEAP_GUARD=0&& set PS2X_SCHED_DETERMINISTIC=1&& set PS2X_GPU_READBACK_DIAG=1&& set PS2X_GS_BACKEND=pcsx2&& set PS2X_GS_AUTHORITATIVE=1&& set PS2X_PCSX2GS_DLL=scratch\build\pcsx2gs\Release\pcsx2gs.dll&& set PS2X_PCSX2GS_RESOURCES=scratch\vendor_fps\PS2Recomp\ps2xRuntime\third_party\pcsx2gs_ref\pcsx2-gs\resources&& set PS2X_PCSX2GS_CACHE=scratch\pcsx2gs_cache&& set PS2X_PCSX2GS_SCALE=1&& set PS2X_PCSX2GS_VSYNC=0&& set PS2X_R013_TARGET_VBLANK=120000&& set PS2X_R013_STALL_SAMPLE_TICKS=1&& set PS2X_R013_DUMP_DIR=scratch\r035_input_104_hid_long_120000&& scratch\build\PS2Recomp_fps_dev_noltcg_ninja\ps2xRuntime\ps2EntryRunner.exe scratch\extracted\SLPM_666.60
-```
+## PS2 ボタン mask 正典表（ユーザー提供 2026-12-14・ggpo-online-stage 追加40）
 
-- 壁未解消（guest が pad read に未到達）なら操作しても `[padread]` は出ない → テスト無効。**実機テストの残る前提は壁の解消のみ**。
-- 壁（≈98500）後にも余裕を持つため target 120000。run は target 到達（または stall）で終了。
+押下 = `0xFFFF & ~buttonBits`（active-low）。[padread] の `pressed=` と照合する値:
 
-## 操作タイミング（開始の合図と操作区間）
+- SQUARE 弱パンチ = 0x8000 ・ CROSS 弱キック = 0x4000 ・ TRIANGLE 強パンチ = 0x1000 ・ CIRCLE 強キック = 0x2000
+- R1 ブースト = 0x0800 ・ L1 = 0x0400 ・ L2 = 0x0100 ・ R2 = 0x0200
+- UP = 0x0010 ・ RIGHT = 0x0020 ・ DOWN = 0x0040 ・ LEFT = 0x0080
+- START キャラ選択確定/進行 = 0x0008 ・ SELECT = 0x0001 ・ L3 = 0x0002 ・ R3 = 0x0004
 
-- **開始の合図**: run 起動者（agent）が状態報告（または ntfy「ランナー開始」）で「実機 run 開始」を報告するのを合図とする。ログ側合図: run log に `[pcsx2gs-open-diag] load_library_done` または最初の `[r011:state-hash]` 出現（guest が回り始めた）。
-- **操作区間**: 合図から run 終了（`[run] exiting loop` / dump 書き込み完了）まで ≈ 5 分（Mode B・GPU）。区間内で**連続して操作**: Start → 面ボタン → D-pad → L1/R1/L2/R2 → Select/L3/R3 → スティック倒し（「実機で確認する操作」参照）を 1 サイクル ≈ 60-90 秒、区間内で 2-3 サイクル反復。
-- 理由: `[padread]` はボタン状態変化時に記録される（`PS2X_PAD_READ_DIAG` 有効・cap 128 行）→ 連続変化操作で観測可能イベントを最大化。
-- **無効条件**: guest が pad read に未到達（壁未解消）なら、操作の有無にかかわらず `[padread]`/`[input-diag:pad2_read]` は出ない。
+同時押しは mask の OR（例: SQUARE+TRIANGLE = 0x9000 → pressed=0x9000）。
 
-## 実機で確認する操作
+## 実機操作手順（ユーザー実施段階）
 
-1. Start だけ短押し。
-2. Cross / Circle / Square / Triangle を個別に短押し。
-3. D-pad 方向を個別に短押し。
-4. L1 / R1 / L2 / R2 を個別に短押し。
-5. Select / L3 / R3 を個別に短押し。
-6. 可能なら左スティック・右スティックを倒す。
+**開始の合図**: エージェントが「実機 run 開始」を報告（ntfy 含む）。ログ側合図: 最初の `[pad-hid] status=poll`（guest が pad read に到達した証拠）。ウィンドウが現れゲームが boot する（attract → タイトル）。
 
-## 受領を証明するログ行
-
-### HID backend 初期化
-
-```text
-[pad-hid] status=init initialized=1 controllers=1
-```
-
-### 入力 bit 変化
-
-Start 短押し中は次が見えるはず:
-
-```text
-[padread] vblank=... source=hid ... btns=0xfffb pressed=0x0008 read=... controllers=1
-```
-
-Cross:
-
-```text
-[padread] vblank=... source=hid ... btns=0xbfff pressed=0x4000 read=... controllers=1
-```
-
-Circle:
-
-```text
-[padread] vblank=... source=hid ... btns=0xdfff pressed=0x2000 read=... controllers=1
-```
-
-Square:
-
-```text
-[padread] vblank=... source=hid ... btns=0x7fff pressed=0x8000 read=... controllers=1
-```
-
-Triangle:
-
-```text
-[padread] vblank=... source=hid ... btns=0xefff pressed=0x1000 read=... controllers=1
-```
-
-### libpad2 側 consumer 確認
-
-```text
-[input-diag:pad2_read] index=... dataAddr=... size=18
-```
-
-`[padread] source=hid` と `[input-diag:pad2_read]` が同一 run 内で観測されれば、host HID 読みが pad API 消費経路へ入っている証拠になる。ただし本来の IOP padman / SIO2 経路の完全再現ではない。
+1. **認識確認**: `[pad-hid]` init/select/poll 行（agent がログ分析で立会可）。`controllers=1`・`vidpid=054C:0DF2`・`source=env-vidpid`・`identity=Sony-candidate` を確認。
+2. **割当確認**（各ボタンを個別に短押し→離す・[padread] pressed= を表と照合）:
+   - 面ボタン: SQUARE / CROSS / TRIANGLE / CIRCLE 個別。
+   - 方向: UP / DOWN / LEFT / RIGHT 個別（D-pad とスティック倒しの**両方**を test — map は OR）。
+   - ショルダー/トリガ/クリック: R1 / L1 / L2 / R2 / SELECT / L3 / R3 個別。
+   - START 単独。
+   - 目安: 1 button ≈ 2 行（press+release）。cap 128 行なので割当確認は先・全ボタン 1 サイクルで大半を消費する場合は run を分ける。
+3. **ゲーム内確認（VS CPU 経路・1 パッド）**:
+   - タイトル（PUSH START 表示）で START → メインメニュー（既定ハイライト = VS CPU・2026-12-14 Run A 実測）。
+   - メニュー: 方向で項目移動（ARCADE / VS CPU / VS 2P / TRAINING ...）→ VS CPU で START 確定 → 1P キャラ選択（赤グリッド）。
+   - キャラ選択: 方向でカーソル移動 → START 確定 → 2P パネル（VS CPU 経路では CPU 側・START で進行 → VS intro）。旧 nav 実測の進行鎖 = START×4（title→menu 確定→1P 確定→2P 確定→intro）。
+   - バトル: 方向 = 移動・しゃがみ（DOWN）・ジャンプ（UP）・ガード（相手から離れる方向）・SQUARE/CROSS = 弱パンチ/弱キック・TRIANGLE/CIRCLE = 強パンチ/強キック・R1 = ブースト。
+4. **取りこぼし・二重反映**: 保持系入力（方向押し Continue）で [padread] は press 1 行＋release 1 行のはず。**二重反映** = 物理 1 押しに対して press edge が 2 回。**取りこぼし** = 物理の押下回数と press edge 数が不一致（edge が現れない）。ユーザーの押下回数を横に数えて照合する。
+5. **入力遅延**: 画面応答の体感（ subjective）＋ guest 側検出粒度 = 1 frame（≤16.7ms・SDL ポーリングは readController 毎イベント pump）。**正確な ms 計測は新計装が必要**（host 側押下 timestamp 対 vblank — 本段階では行わない・必要なら別途 ON/OFF 対照付きで判断）。
+6. **停止**: ゲームウィンドウを閉じる（または taskkill）。終端 dump は `scratch/runs/<RunName>/` に出力される（従来どおり）。
 
 ## 失敗判定
 
-- `[pad-hid] status=init initialized=0` → SDL GameController subsystem 失敗。SDL build/link 問題。
-- `controllers=0` → 実機が HID GameController として開けない。接続 / mapping / SDL backend 問題。
-- `[padread] source=keyboard` ばかりで `source=hid` が見えない → keyboard fallback に落ちている。`PS2X_PAD_FORCE_KEYBOARD=0` と controller 接続を確認する。
-- `source=hid` は出るが `[input-diag:pad2_read]` がない → host backend は読めているが libpad2 consumer 経路が止まっている。
-- `0xC0000135`（起動時 DLL 不足）→ 隣接 DLL 欠落。main build（`scratch/build/PS2Recomp_main_dev_noltcg_ninja/ps2xRuntime`）の DLL 28 個セット（FFmpeg 系 avcodec/avdevice/avfilter/avformat/avutil/swresample/swscale＋SDL2 等）と対比して不足を配置する。2026-12-05 は FFmpeg 系不足の経緯あり（13:19 配置で解消済み・確認済み）。
-- `[pcsx2gs-open-diag]` が完了しない（GPU 初期化失敗）→ `PS2X_PCSX2GS_DLL` / `PS2X_PCSX2GS_RESOURCES` のパス確認。
-- `[r011:state-hash]` が一切出ない → 採取が回っていない。exe / ELF パスと env を確認。
-- build で `not a CMake build directory` → local ディレクトリが成果物ミラー。先に configureCommand を実行（build 節の現状注記参照）。
+- `[pad-hid] status=init initialized=0` → SDL GameController subsystem 失敗（SDL build/link 問題）。
+- `controllers=0` → 実機が HID GameController として開けない（接続/Bluetooth/バッテリー確認・再接続。HIDGamepad クラスが空だった 2026-12-05 時点の既知事象は再接続で解消実績）。
+- `[padread]` に `source=hid` が見えず `source=keyboard` ばかり → HID 経路をバイパス（正典スクリプトは `PS2X_PAD_FORCE_KEYBOARD` を除去済み・他 env 漏れと `PS2X_PAD_HID_BACKEND=0` を確認）。
+- `source=hid` は出るが `[padread]` がない → guest が pad read に未到達（boot ログと elf パスを確認。現行 main は boot 早期から pad read する実績あり — item1_det_diag で vblank 149 から連続 read）。
+- `pressed=` が表と不一致 → `[pad-map]` ダンプで effective binding を確認（map ファイル未読込 = source=defaults・トークン誤り = parse error ログ）。
+- `0xC0000135`（起動時 DLL 不足）→ 隣接 DLL 欠落（29 ファイル一式は 2026-12-14 準備時存在確認済み）。
+- ウィンドウが出ない / GPU 初期化失敗 → `[gs-backend] mode=gpu` ログを確認。**CPU GS へ黙って戻さない**（GPU 初期化失敗時はエラー終了・恒久決定 2026-12-11）。
+- 操作しても画面が進まない → [padread] は出ているか確認（出ている = HID 経路正常・ゲーム側進行の問題。出ない = 上記 failures 該当）。
+
+## 履歴
+
+- **2026-12-04/05 版**（superseded）: vendor_fps ツリー・Mode A（起動・採取確認 短尺）/ Mode B（長尺 120000 vblank・GPU authoritative）の採取 run 形式。wall（≈98500・0x1e1a70）前提・`PS2X_SCHED_DETERMINISTIC=1` + `PS2X_STATE_HASH=100` + scenario 併用。現行は main 線 wall 解消済み・STATE_HASH crawl 確定（2026-12-12）・決定論は GGPO 前提条件のため、interactive 実機検証は本手順の形式（det なし・hash なし・合成入力なし・HID のみ）に更新。
+- **2026-12-07**（task 2026-12-07-backlog3-controller-device-selection）: デバイス選択（VID:PID/INDEX env）＋ `-Interactive` 正典統合の準備。実機テストは未実施のまま（ユーザー帰宅待ち）。DualSense Edge 実機 VID:PID = 054C:0DF2 を実機+selftest で確認。
+- **2026-12-14**（本版）: 統合ツリー Release LTCG exe・正典 `-Interactive`（det/GGPO/合成入力除去・MAP_DUMP 追加・-ExePath/-PadVidPid スイッチ）で実機検証準備。controller_map.ini 方向キー = D-pad ∪ LSTICK。

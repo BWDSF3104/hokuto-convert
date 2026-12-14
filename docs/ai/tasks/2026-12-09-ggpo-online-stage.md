@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: 0.3/s 対照完了（追加50/51）: 差因=peer-stats per-frame 経路。修正（観測行バッファ化＋終端 flush）は判断待ちで推奨提示済。item 2 残: charselect skew/lag・stage/RNG ズレ・cursor 追従観測
+**Next Action**: 実機コントローラ検証準備完了（追加59）: 正典 -Interactive 改定（-ExePath/-PadVidPid・det/GGPO/合成入力除去・MAP_DUMP・exe存在チェック・canary DryRun 検証済）＋手順書現行tree更新＋controller_map.ini 方向キー D-pad∪スティック — 手順提示済み・ユーザー人間操作待ち。次に Phase B 再設計（共通snapshot両seat LOAD＋seat固定マッピング＋chrono計測→入力イベント同期→ready barrier→GGPO開始・合格=入口frame＋checksum一致）の静的調査/設計/実装（追加60）。並行: vendor保存範囲監査（runner/build待ち時）
 
 ## 意図 / 背景
 
@@ -4196,6 +4196,29 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
   - 代替2 = hook に **save/load 所要秒計測（chrono）** 追加。理由: 受入条件の「所要秒数を測る」を満たすため（現状は timing なし・推定のみ）。
 - **保留（変更なし）**: 確定 barrier（判断事項2）は仍々判断待ち（Phase B は barrier 未導入）。incremental LTCG 既定化／profiles 分離 live 移行も保留のまま。
 - **vendor ツリー状態（別系統・push わない）＋ gitignore 漏れ発見・修正**: state_dump.h/.cpp が `.gitignore:27 ps2xRuntime/src/runner/*` に**忽略されていること発見**（src/runner/ は生成物 ignore 既定・手書きソースは明示 `!` 例外必要 — ggpo_session/ggpo_wsa/charselect_sync は例外あり・state_dump のみ欠落）→ state_dump は **untracked＋未 commit**（ディスクのみ・紛失リスク）。**修正**: `.gitignore` に state_dump.{h,cpp} 例外追加（charselect_sync と同 pattern・hand-written runner source）。**vendor local commit `3001122`**（5 files +1233: state_dump.h/.cpp 新規 tracked＋activeQueue 修正＋main.cpp hook＋CMakeLists SKIP_UNITY＋.gitignore 例外）。vendor repo は **53 ahead**（未 push・push は別判断・root repo push と混同しない）。third_party/ は untracked のまま（依存・commit しない・由来 SHA256 検証済み 378/378 は別記録）。**次手順**: vendor repo push は別判断（53 ahead のまま・root とは独立）。
+
+### 追加59（2026-12-14）: ユーザー優先順位変更（実機コントローラ優先）＋ controller 検証準備完了＋手順提示（人間操作段階は判断待ち）＋Phase B 再設計指示（23:0x JST）
+
+**ユーザー指示（2026-12-14 23:0x JST・帰宅・実機コントローラ確認可能）**: 優先順位変更。(1) まず実機コントローラ関係優先 — 現在の exe と既存手順で、実機コントローラの認識・PS2 ボタン割当（SQUARE弱パンチ/CROSS弱キック/TRIANGLE強パンチ/CIRCLE強キック/R1ブースト/方向キー移動・しゃがみ・ジャンプ・ガード/START キャラ選択確定・進行）・入力遅延・取りこぼし・二重反映を確認できる形に整え、人間操作が必要な段階では自動入力で代替せず実施手順と確認項目を提示して判断待ち。(2) 次に Phase B 再設計 — 共通 snapshot を両 seat LOAD・入力マッピング seat 固定（seat1→P1・seat2→P2）・snapshot 保存/復元 chrono 計測追加 → 入力イベント同期で両者確定・読み込み暗転中同期解除・暗転解除時 ready barrier で GGPO 開始（合格条件 = 対戦入口 frame 一致＋開始 checksum 一致）→ 入力反映の完全確認 → 実コントローラ local 2 人対戦 → 別端末 LAN 対戦 → 速度余裕と長時間安定性の順。(3) 並行作業（runner/build 待ちのみ・主線を止めない）= vendor 保存範囲監査（vendor 差分 99 ファイル vs root repo runner_sources 33 ファイル snapshot 突き合わせ・未保存ソースの反映方法決定。vendor local commit 3001122 は別系統・vendor origin は上流 ran-j/PS2Recomp のため push しない・root repo 側必須ソースへの反映が正解）。
+
+**条件（ユーザー）**: commit と push 同時・未push を溜めない。ソースは必須で絶対に含める（runner_sources/generated 再コンパイル C++17 含む）。除外はゲームデータ（ISO/BIOS/抽出素材）とビルド生成物のみ。速度判定/GGPO 確認/本番形式 run の既定 exe = Release LTCG（dev exe は判定に使わない・開始前ゲート）。Strata 停止禁止・遅さ/freeze の原因として扱わない・使用中へのテスト生成禁止。新 diag/観測は長 run 投入前に短い ON/OFF 対照（peer-stats per-frame 書き込み 0.3 frame/s 落差の実績・バッファ化で解消済み）。数値比較は source/host/build/env/到達領域/計装条件を揃える。調査・検証・missing-target 最小修正は自律継続（症状回避修正は禁止）。保留: incremental LTCG 既定化／profiles 分離 live 移行／確定 barrier 実装。
+
+**現在地確認（記録どおり・推測なし）**: 手順2c 結果記録と push 完了済み。experiment HEAD 69446d6・main 603e309 不変。Phase A PASS（rdram hash 0x1a473523c67f49f5 完全一致・46,911,950 bytes・両 seat exit 0・cross-process 転送無損実証・ただし同一 nav のため「異なる state の上書き」未検証）。Phase B FAIL（ordering 設計欠陥: seat1 dump 後走破 vs seat2 後発起動 0→4400・charselect sync は両 seat 同時存在前提と非両立。seat2 frame 1544 で 10054 reset。VS 2P は両者確定必須で seat1 stagnation → inBattle=0）。snapshot 秒数未計測（hook に timing なし）。port swap 仮説未検証（seat2 側 P1/P2 反転の可能性・cs4 entry ズレ 5501/4567 の説明候補だが断定しない）。
+
+**controller 検証準備（実施・すべて既存機構使用・新計装なし）**:
+- **調査（コード実測）**: 入力パス = readState 優先順位 injected > auto-op > scenario > **hid** > keyboard（ps2_pad.cpp:357-401）。HID backend = SDL GameController・compile-time PS2X_HID_PAD_BACKEND（CMake 非 Vita 既定 ON）＋ runtime PS2X_PAD_HID_BACKEND（既定 ON・"0" のみ OFF）。per-port 個別ハンドル（port 0=P1/1=P2・単一コントローラ時 port1 = disconnected・P1 ミラーなし）。デバイス選択 = PS2X_PAD_CONTROLLER_VID_PID > INDEX > fallback（first found）。DualSense Edge 実 VID:PID = **054C:0DF2**（backlog3 task 実機+selftest 実測・コード内 0x09DF は DualSenseEdge-candidate 表記で実機とは別値・identity は Sony-candidate 出力）。map = runner_config/controller_map.ini（cwd 相対・env PS2X_CONTROLLER_MAP 上書き・comma OR トークン・parse 検証済）。観測 = [pad-hid] init/select/poll＋[padread]（変化時＋256 read 定期・**cap 128 行/run**）＋ PS2X_CONTROLLER_MAP_DUMP=1（起動時 binding 表ワンショット 16 行・既存ノブ）。
+- **exe 確認**: Release LTCG 正典 exe（59,974,144 B @18:41:28・manifest c6fefed970c70101・vendor cb719af・flagcheck PASS）が HID backend＋controller map（Outlook 3）＋monitor vblank sampling 修正（r013PadVblankSource・item1_det_fix）を**含む**ことを git merge-base で確認（05dc8eb は cb719af の祖先）。隣接 DLL 29 ファイル存在（GGPO/SDL2/FFmpeg 系等）。elf 2,082,224 B。ps2EntryRunner プロセス不在確認（単一実行ルール）。
+- **正典スクリプト改定（tools/analysis/r004/unified_line_run.ps1・rule 方針2「新条件は正典へスイッチ追加」準拠）**: (a) `-ExePath` 追加（Release LTCG exe の非標準レイアウト ps2xRuntime/Release/ に対応・BuildDir 派生では届かない）。(b) `-PadVidPid` 追加（PS2X_PAD_CONTROLLER_VID_PID pin・未指定時 remove）。(c) `-Interactive` で **PS2X_SCHED_DETERMINISTIC を除去**（launcher local-play 前例: launcher_win32.cpp ApplyEnv は local play で GGPO env combo をクリア「pre-GGPO 動作と bit 一致」。決定論は GGPO step() 前提条件でプレイ設定ではない。Track C 本番形式 = det なし 58.7 vblank/s）。(d) `-Interactive` で合成入力/GGPO online env 12 変数を defensively remove（INPUT_SCENARIO/PAD_FORCE_KEYBOARD/ONLINE_NAV/ONLINE_INPUT/_FILE/_P2/CHARSELECT_SYNC/_PORT/_PEER/SESSION_AT/INPUT_LOG/GGPO_MODE — readState 優先順位で合成入力が HID を覆うため・GGPO_MODE 漏れは online ループ切替）。(e) `-Interactive` で PS2X_CONTROLLER_MAP_DUMP=1（起動時 binding 表確認・ワンショット・per-frame コストなし）。(f) exe 存在チェック（DryRun 後・解決パス付き fail loud）。
+- **検証（DryRun＋canary・実行なし）**: 構文検査 OK（AST parser）。canary（caller env に SCHED_DETERMINISTIC=1/GGPO_MODE=online/INPUT_SCENARIO/PAD_FORCE_KEYBOARD を仕込み -DryRun）→ header: line=main target=(none) optins=[Interactive] exe=Release LTCG パス・env: 4 canary すべて (unset)・PAD_READ_DIAG=1・PAD_CONTROLLER_VID_PID=054C:0DF2・CONTROLLER_MAP_DUMP=1・GS_BACKEND=pcsx2・STATE_HASH=(unset)（crawl 回避）。exit 伝播テスト（& 呼び出しで exit が親を止めない・env 維持）で検証手法確認。
+- **controller_map.ini 改定**: 方向キー UP/DOWN/LEFT/RIGHT = LSTICK のみ → **DPAD ∪ LSTICK（OR）**（ユーザー検証項目「方向キー移動」対応＋既存スティック設定維持）。面ボタン/ショルダー/START は DualSense 物理配置と 1:1 で変更不要（SQUARE=左X・CROSS=下A・CIRCLE=右B・TRIANGLE=上Y）。host-local config（untracked のまま・恒久記録は手順書）。
+- **手順書更新**: `docs/ai/reference/input-controller-104-test-procedure.md` を現行 tree/exe/正典入口へ全面更新（2026-12-04/05 版 vendor_fps・Mode A/B は superseded として履歴節へ）。起動コマンド・観測点 5 種・mask 正典表（追加40）・実機操作手順 6 段階（認識→割当→ゲーム内 VS CPU 経路→取りこぼし/二重→遅延→停止）・失敗判定 8 項目。
+- **遅延計測の限界（正直記録）**: [padread] は vblank/read counter のみで host 側押下 timestamp なし → 正確な ms 遅延は新計装が必要（本段階は画面応答の体感＋guest 側検出粒度 ≤1 frame（16.7ms）＋SDL イベント pump 経路の確認まで。新計装は user 条件どおり短 ON/OFF 対照を要るため別判断）。
+
+**提示・判断待ち**: 実機操作手順＋確認項目をユーザーへ提示（本記録-commit/push 後）。**人間操作段階は自動入力で代替しない**。ユーザー実施待ち。実施結果（認識/割当/遅延・取りこぼし・二重の各判定）は追加60 以降へ記録。
+
+**Phase B 再設計（ユーザー指示・次工程・実施開始指示あり）**: 共通 snapshot 両 seat LOAD（seat1-dumps/seat2-loads 順序方式の廃止）＋seat 固定マッピング（両 machine で seat1→P1/seat2→P2）＋chrono 計測（保存/復元それぞれの秒数）→ 入力イベント同期で両者確定・読み込み暗転中同期解除・暗転解除 ready barrier・GGPO 開始。合格条件 = 対戦入口 frame 一致＋開始 checksum 一致。静的調査・設計・実装は追加60 で記録（次節）。
+
+**保留（変更なし）**: incremental LTCG 既定化／profiles 分離 live 移行／確定 barrier 実装（snapshot 開始で入口ズレが解消すれば不要の可能性が高い — ユーザー指示どおり Phase B で先に確認）。
 
 ## 完了時 Memory Bank 操作
 

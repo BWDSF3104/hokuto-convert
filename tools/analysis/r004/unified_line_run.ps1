@@ -4,6 +4,8 @@ param(
     [string]$DumpDir = "",
     [string]$TargetVblank = "",
     [string]$BuildDir = "scratch/build/PS2Recomp_unified_dev_noltcg_ninja",
+    [string]$ExePath = "",
+    [string]$PadVidPid = "",
     [string]$RunName = "",
     [string]$LogFile = "",
     [string]$CacheDir = "",
@@ -99,10 +101,24 @@ param(
 #                (overwrite: fresh log per run), so parallel runs never mix. Console gets a "log ->" pointer.
 #     -CacheDir  GS cache directory (default scratch\pcsx2gs_cache, shared across runs when not derived).
 #     -Interactive  main-line manual play test: no target vblank, no stall net, runs until stopped
-#                   (window close / [run] exiting loop; terminal dump still captured). Sets
+#                   (window close / `[run] exiting loop`; terminal dump still captured). Sets
 #                   PS2X_PAD_READ_DIAG=1 because pad-input evidence is the purpose of interactive runs
 #                   (capped at 128 lines). Requires -Line main. Replaces the former
 #                   docs/ai/tmp/launch_local_hid_interactive.ps1 launcher.
+#                   2026-12-14 (controller-verification prep): interactive play now follows the
+#                   launcher local-play precedent (launcher_win32.cpp ApplyEnv clears the GGPO env
+#                   combo for local play): PS2X_SCHED_DETERMINISTIC is removed (deterministic
+#                   scheduling is a GGPO step() precondition, not a play setting; Track C
+#                   production-form run paced 58.7 vblank/s without it), and synthetic-input / GGPO
+#                   online env from the caller shell is defensively removed (scenario/auto-op/
+#                   injected input take priority over HID in PSPadBackend::readState; a leaked
+#                   PS2X_GGPO_MODE would switch the runner to the online loop).
+#     -ExePath      explicit runner exe path (overrides the -BuildDir-derived path). Needed for the
+#                   Release LTCG canonical exe (scratch/build/PS2Recomp_unified_release_ltcg/
+#                   ps2xRuntime/Release/ps2EntryRunner.exe), whose layout does not match the
+#                   <BuildDir>/ps2xRuntime/ps2EntryRunner.exe derivation.
+#     -PadVidPid    PS2X_PAD_CONTROLLER_VID_PID ("VID:PID" hex, e.g. 054C:0DF2 = DualSense Edge)
+#                   to pin the HID device selection; unset removes the env (no caller leakage).
 #
 # -Lean: light gate run (main-line gate verification). Continuous sampling OFF (default), TARGET_VBLANK default 200000,
 #   stall-detection safety net ON, terminal dump capture. GS-authority evidence env (GS_BACKEND=pcsx2 / GS_AUTHORITATIVE=1) kept.
@@ -176,6 +192,9 @@ if ($DisplayWidth -gt 0) { $env:PS2X_DISPLAY_WIDTH = "$DisplayWidth" } else { Re
 if ($DisplayHeight -gt 0) { $env:PS2X_DISPLAY_HEIGHT = "$DisplayHeight" } else { Remove-Item Env:PS2X_DISPLAY_HEIGHT -ErrorAction SilentlyContinue }
 # Frame-rate limit (Outlook 1 launcher: default original 60). 0 = unset -> runner default 60.
 if ($FpsLimit -gt 0) { $env:PS2X_HOST_TARGET_FPS = "$FpsLimit" } else { Remove-Item Env:PS2X_HOST_TARGET_FPS -ErrorAction SilentlyContinue }
+# HID device pinning (controller-verification prep 2026-12-14): set only when specified; unset
+# otherwise so an external env cannot leak. Unset = runner fallback (first game controller found).
+if ($PadVidPid) { $env:PS2X_PAD_CONTROLLER_VID_PID = $PadVidPid } else { Remove-Item Env:PS2X_PAD_CONTROLLER_VID_PID -ErrorAction SilentlyContinue }
 
 # Continuous-sampling diagnostics: default off (near-only = terminal dump capture). ON only with explicit -Diag.
 if ($Diag) {
@@ -237,9 +256,34 @@ else {
     # Interactive main-line run: no target vblank, no stall net, runs until stopped.
     # Pad-read diag on: pad-input evidence is the purpose of interactive runs (capped at 128 lines).
     $env:PS2X_PAD_READ_DIAG = "1"
+    # One-shot startup dump of the effective controller binding table (existing runtime knob,
+    # ps2_pad.cpp: PS2X_CONTROLLER_MAP_DUMP=1). Startup-only log, no per-frame cost; verifies
+    # which map file/env was loaded and the effective bindings before any button is pressed.
+    $env:PS2X_CONTROLLER_MAP_DUMP = "1"
+    # 2026-12-14 (controller-verification prep): interactive play follows the launcher local-play
+    # precedent (launcher_win32.cpp ApplyEnv: local play clears the GGPO env combo so it is
+    # bit-for-bit the pre-GGPO behavior). The common env above sets SCHED_DETERMINISTIC=1 for
+    # capture/wall runs; deterministic scheduling is a GGPO step() precondition, not a play
+    # setting (Track C production-form run paced 58.7 vblank/s without it; see header note).
+    Remove-Item Env:PS2X_SCHED_DETERMINISTIC -ErrorAction SilentlyContinue
+    # Defensive removals: synthetic-input / GGPO-online env from the caller shell must not leak
+    # into an interactive HID play run. PSPadBackend::readState priority is injected > auto-op >
+    # scenario > hid, so any leaked synthetic source would shadow real controller input; a leaked
+    # PS2X_GGPO_MODE would switch the runner to the online loop entirely.
+    foreach ($guardVar in @("PS2X_INPUT_SCENARIO", "PS2X_PAD_FORCE_KEYBOARD", "PS2X_ONLINE_NAV",
+                            "PS2X_ONLINE_INPUT", "PS2X_ONLINE_INPUT_FILE", "PS2X_ONLINE_INPUT_P2",
+                            "PS2X_ONLINE_CHARSELECT_SYNC", "PS2X_ONLINE_CHARSELECT_PORT", "PS2X_ONLINE_CHARSELECT_PEER",
+                            "PS2X_ONLINE_SESSION_AT", "PS2X_ONLINE_INPUT_LOG", "PS2X_GGPO_MODE")) {
+        Remove-Item Env:$guardVar -ErrorAction SilentlyContinue
+    }
 }
 
-$exePath = Join-Path $BuildDir "ps2xRuntime/ps2EntryRunner.exe"
+if ($ExePath) {
+    $exePath = $ExePath
+}
+else {
+    $exePath = Join-Path $BuildDir "ps2xRuntime/ps2EntryRunner.exe"
+}
 $elfPath = "scratch/extracted/SLPM_666.60"
 $optIns = @()
 if ($Diag) { $optIns += "Diag" }
@@ -263,6 +307,14 @@ if ($DryRun) {
     Write-Output $header
     Write-Output "dry-run: run not executed"
     exit 0
+}
+
+# Exe existence check (actual runs only; DryRun stays exe-free). -ExePath points at non-standard
+# layouts (e.g. the Release LTCG tree's ps2xRuntime/Release/), so fail loudly with the resolved
+# path instead of a bare "& exe" CommandNotFoundException.
+if (-not (Test-Path -LiteralPath $exePath)) {
+    Write-Output "error: runner exe not found: $exePath"
+    exit 1
 }
 
 # Create run output dirs here (not on DryRun): run dir (dump / log parent) and the
