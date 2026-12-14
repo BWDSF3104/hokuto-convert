@@ -35,3 +35,9 @@
   - **Phase B seat 固定 LOCAL マッピング＋chrono（vendor d041ff9）未取得**: main.cpp の `seatFixedSwap`＋`[state-dump] save_ms`/`[state-load] read_ms` chrono。runner_sources/main.cpp に `seatFixedSwap` なし。
   - **KI-46 SeatLog sibling 修正（vendor 994df2d・ユーザー指示 2026-12-15）未取得**: ggpo_session.cpp/h の `flushSeatLog`/`m_seatLogBuf`/`kSeatLogFlushEvery`（[ggpo:seat] per-frame 書き込みバッファ化）＋main.cpp online-loop end の `flushSeatLog()` 呼び出し。runner_sources/runner/ggpo_session.cpp は SeatLog 修正前。
   - 同期ツール: `python tools/r004/snapshot_runner_sources.py`（scratch vendor ツリー → runner_sources/ ミラー）。**仍然としてユーザー判断**（push 前 vs Milestone 同期-aligned・上記どおり・独断実行なし）。tonight の main repo commit（80123bc tools / 84ed95d・f15bdc0 docs / SeatLog 記録 commit）は tools/・docs/ のみで runner_sources/ は unchanged（stale 状態維持・独断同期なし）。vendor ツリー（scratch）の commit（0fd7b9a・d041ff9・994df2d）は origin=upstream のため local のまま（push 対象外・spec）。
+
+## 解決（2026-12-15 04:0x JST・ユーザー明示判断）
+
+- **ユーザー指示（2026-12-15 04:06 JST）**: 「runner_sources の stale 同期を実施…KI-46、Phase B、SeatLog バッファ化分を含む最新ソースを正規手順で反映…変更対象だけを明示ステージして commit し、同じ作業で push まで」→ 上記 stale 項目は**解消**。
+- **実施**: 正規手順 `snapshot_runner_sources.py` で同期（commit **9828dbe**・push 済）。反映 = ggpo_session.{cpp,h}（checksum 0fd7b9a＋SeatLog 994df2d バッファ化）＋main.cpp（Phase B seatFixedSwap＋chrono＋flush 呼び出し・d041ff9）。検証 = scratch 現行と Get-FileHash バイト同一 3/3・マーカー実測・generated 17/17（無変更）・除外対象混入なし。詳細は task file 追加67。
+- **副次発見と修復（恒久）**: snapshot スクリプトのリストが stale で、初回実行は rmtree が audit 確立済 51 ファイルツリーから 12 ファイルを誤削除した（state_dump.{cpp,h}・vendor .gitignore・diag/GS/pad ヘッダ 5・Support.h・Sync.cpp・gs_pcsx2_backend.cpp・ps2_pad.cpp）。**スクリプトを修復**（RUNNER_SRCS 6→8・INSTRUMENT 15→25・由来コメント付）して再実行 → 差分は intended 3 M のみ。以後、vendor 側手編集ファイルの増加は同リストへの追加が必要（棚卸し: 上流ベース `git diff --name-status ccc1655..HEAD`）。

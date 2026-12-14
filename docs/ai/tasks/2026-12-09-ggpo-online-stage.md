@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（追加66: SeatLog [ggpo:seat] バッファ化修正 — ユーザー指示→実装 vendor 994df2d→build manifest 0c34171344813f85→検証 PASS wall 317s→58s＋反映維持 wrong_queue=0/verdict=OK×4/checksum 1.0＋[ggpo:seat] 199行形式不変。KI-46 SeatLog Sibling 解消・per-frame cerr 書き込み系全てバッファ化済 peer-stats/checksum/SeatLog）
+**Status**: 進行中（追加67: runner_sources/ stale 同期完了 — KI-46 0fd7b9a＋Phase B d041ff9＋SeatLog 994df2d を正規手順で反映・snapshot スクリプト stale リスト修復（12 ファイル誤削除欠陥・RUNNER_SRCS 8/INSTRUMENT 25）scratch バイト同一 3/3・generated 17/17・commit 9828dbe push 済。per-frame cerr 書き込み系全てバッファ化済。判定 exe/manifest は 994df2d 系 0c34171344813f85 のまま）
 **Date**: 2026-12-09
-**Next Action**: user 実機コントローラテスト（明日: HID 反映＋Phase B charselect 操作＋(b) swap divergent-input 検証・harness InputScript/SeatLog/LocalInput/PadVidPid/StateLoad/SessionAt switches 準備済）。runner_sources/ スナップショット stale のまま（KI-46 0fd7b9a＋Phase B d041ff9＋SeatLog 994df2d 未取得・HID d632b96 は取得済）— sync snapshot_runner_sources.py はユーザー判断待ち。KI-47 peer-exit orphan hang 非block。
+**Next Action**: user 実機コントローラテスト（明日: HID 反映＋Phase B charselect 操作＋(b) swap divergent-input 検証・harness InputScript/SeatLog/LocalInput/PadVidPid/StateLoad/SessionAt switches 準備済）。以後の vendor 編集後は修復済み snapshot_runner_sources.py で runner_sources 同期を push に間に合わせる。KI-47 peer-exit orphan hang 非block（auto-kill self-healing）。
 
 ## 意図 / 背景
 
@@ -4551,6 +4551,34 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
 - **per-frame cerr 書き込み系は全てバッファ化済**（peer-stats f322610 / checksum 0fd7b9a / SeatLog 994df2d）— 将来の同種 per-frame diagnostic 書き込みは同一 pattern バッファ化推奨（KI-46 含意節）。
 - **runner_sources/ スナップショットは stale のまま**（KI-46 修正 0fd7b9a＋Phase B d041ff9＋SeatLog 994df2d 未取得・HID 配線 d632b96 は取得済み）。sync（`snapshot_runner_sources.py`）は**仍然としてユーザー判断**（2026-12-14 push-scope decision・独断実行なし・push-scope 決定文書に stale 具体追記済）。vendor ツリー（scratch）commit（0fd7b9a・d041ff9・994df2d）は origin=upstream のため local（push 対象外・spec）。
 - **user 実機コントローラテスト（明日）**: HID 反映＋Phase B charselect 操作（divergent-input (b) swap 検証）— 追加65 どおり不変。harness switches（InputScript/SeatLog/LocalInput/PadVidPid/StateLoad/SessionAt）準備済。
+
+## 追加67（2026-12-15 深夜監視）: runner_sources/ stale 同期 — ユーザー明示判断 → 正規手順実行＋snapshot スクリプトリスト修復 → commit 9828dbe
+
+**ユーザー指示（2026-12-15 04:06 JST）**: 「深夜監視の自律進行として、runner_sources の stale 同期を実施してください。KI-46、Phase B、SeatLog バッファ化分を含む最新ソースを正規手順で runner_sources へ反映し、generated 再コンパイル C++17 ファイルを含む必須ソースを保持してください。除外するのは ISO・抽出アセット等のゲームデータとビルド生成物だけです。変更対象だけを明示ステージして commit し、同じ作業で push まで行ってください。判断待ちで止まらず、出来ることを進めてください。」
+
+→ 追加66 判断事項・push-scope 決定文書（2026-12-14）・current-task.tsv の「runner_sources stale・ユーザー判断待ち」を明示判断として解消。
+
+### 実施と発見（snapshot スクリプト stale リスト）
+
+- **正規手順第1回実行で事故検出**: `snapshot_runner_sources.py` は REGEN_DIRS を rmtree して再生成するが、そのリストが stale で、**audit 確立済 51 ファイルツリー（HEAD・HID 配線ミラー commit 確立）から 12 ファイルが誤削除**された（実測 git status: 12 D）。欠落: RUNNER_SRCS に `state_dump.{cpp,h}`（vendor 3001122・GameState file codec）未記載、INSTRUMENT（15）に HID 監査ミラー確立済の 10 ファイル未記載（vendor `.gitignore`・`block_diag.h`・`ee_scheduler.h`・`gs/gs_pcsx2_gs.h`・`ps2_pad.h`・`ps2_rdram_write_trace.h`・`Stubs/Helpers/Support.h`・`Syscalls/Sync.cpp`・`gs/gs_pcsx2_backend.cpp`・`ps2_pad.cpp`）。
+- **スクリプト修復（commit 9828dbe 一部）**: RUNNER_SRCS 6→8（state_dump 追加）、INSTRUMENT 15→25（上記 10 追加・由来コメント付）。**再実行 → 差分は intended 3 M のみ**（12 D 復元・snapshotted 738→750 ファイル）。
+- vendor 側横断確認: 上流ベース（origin/main ccc1655）からの手編集ファイルは ~100 だが、runner_sources の確立スコープ（push-scope 決定文書＋HID 監査 UNSAVED=0）は 51 ファイルセット。本次は確立スコープ維持で反映（スコープ拡大は独断せず）。
+
+### 同期内容と検証
+
+- **反映（scratch 994df2d 現行 → runner_sources/）**:
+  - `runner/ggpo_session.cpp`（+73 行）: checksum バッファ化（`flushChecksumLog`/`m_checksumBuf`/`kChecksumFlushEvery`・KI-46 修正 0fd7b9a）＋ SeatLog バッファ化（`flushSeatLog`/`m_seatLogBuf`/`kSeatLogFlushEvery`・994df2d）。
+  - `runner/ggpo_session.h`（+24 行）: 両 flush 宣言＋両バッファメンバ。
+  - `vendor_runtime/ps2xRuntime/src/main.cpp`（+50 行）: Phase B `seatFixedSwap` LOCAL 反転＋snapshot chrono＋online-loop end `flushChecksumLog()`/`flushSeatLog()` 呼び出し（d041ff9）。
+- **検証**: scratch 現行との **Get-FileHash バイト同一 IDENTICAL 3/3**。マーカー実測: ggpo_session.cpp flushChecksumLog×4/flushSeatLog×4/m_checksumBuf×4/m_seatLogBuf×4・main.cpp seatFixedSwap×3/flush 呼び出し各×1・ggpo_session.h 宣言＋メンバ確認。**generated 17/17**（無変更・HEAD 一致）・register_functions.cpp 不変。除外対象（ゲームデータ・ビルド生成物）の混入なし。
+- **stage/commit/push**: 変更対象のみ明示ステージ（runner_sources 3＋snapshot スクリプト 1・pipeline 無内容差分ファイルと runner_config 新規 untracked harvest/watch は対象外）→ **commit 9828dbe** → 記録 commit と一括 push。
+
+### 判断事項（記録）
+
+- **runner_sources/ stale = 解消**（KI-46・Phase B・SeatLog 反映済・push 済）。以後の vendor 編集後は正規手順（修復済みスクリプト）で同期し push に間に合わせる。
+- **snapshot スクリプトリスト修復は恒久**: 旧リストでは rmtree が audit 確立ファイルを誤削除する欠陥だった（2026-12-15 に初回実行で実測検出・修復済み）。vendor 側で手編集ファイルが増えた場合は RUNNER_SRCS/INSTRUMENT への追加を忘れない（上流ベース diff `git diff --name-status ccc1655..HEAD` で棚卸し可能）。
+- vendor ツリー（scratch）commit（0fd7b9a・d041ff9・994df2d）は origin=upstream のため local のまま（push 対象外・spec 不変）。
+- **user 実機コントローラテスト（明日）は不変**: HID 反映＋Phase B charselect 操作＋(b) swap divergent-input 検証。判定 exe/manifest は 994df2d 系（0c34171344813f85）のまま。
 
 ## 完了時 Memory Bank 操作
 
