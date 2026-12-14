@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（別端末GGPO条件1-8: 短run PASS（追加33）＋dbg hash 500/500 PASS（追加35）＋長run 終端・追加36記録済（seat2 85564 peer sync failed・seat1 Strata crawl manual stop・rc=4 barrier 機構確定）。**ユーザー決定 (b) 採用**: 高競合下 robustness＋Strata 帰属として結果受容・clean 測定当面実施せず・測定時条件も追加36に恒久記録済。条件⑥は clean 数値なしで確定）
+**Status**: 進行中（別端末GGPO条件1-8: 短run PASS（追加33）＋dbg hash 500/500 PASS（追加35）＋長run 終端・追加36記録済＋ユーザー決定 (b) 採用。**Track B 挙動（state hash）実測済・追加37記録**: コア28フィールド一致（cross exe＋incremental 自比較）・incremental exe は parts_savevucode/parts_save が run 毎揺れ（137/137 サンプル・初サンプルから）・通常 exe は 3 run 決定論（R4/R6/R7 3ペア 30/30 一致）→ savevucode は判定field使用不可・incremental 既定化しない・正典は full /LTCG のまま）
 **Date**: 2026-12-09
-**Next Action**: Track B（incremental 同等性・.114 は 16:09〜18:30 録画窓で空き: 805015a5 incremental vs 0CDFD063 通常LTCGを同一host/env/nav/領域で挙動state hash/速度/GGPO 8000比較→判定＋既定化判断・PASS前正典=full /LTCG・incrementalを速度判定/GGPO判定の既定にしない）→Track C（.104 B13 exe速度最小確認・Strata競合注記付）＋incremental時間区分2/3（measure_build_incr.ps1・相乗り優先）。clean 跨マシン性能数は将来必要時に Strata 停止窓（~1時間・別承認要）で再実施（追加36 決定 (b)）
+**Next Action**: 追加37記録済 → Track B 残（savevucode 揺れ機構＝sub-hash 計装必要・速度 run・GGPO 8000）は **hold/defer 推奨**（判定影響は「savevucode 判定field除外＋incremental 既定化しない」で contained・詳細追加37・ユーザー判断待ち）→ Track C（.104 B13 exe速度最小確認・Strata競合注記付）＋incremental時間区分2/3（measure_build_incr.ps1・相乗り優先）。clean 跨マシン性能数は将来必要時に Strata 停止窓（~1時間・別承認要）で再実施（追加36 決定 (b)）
 
 ## 意図 / 背景
 
@@ -3721,6 +3721,43 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
 - **host CPU 非対称（log 確認・初期窓）**: pre-battle 最初 2 秒の win_rate = seat1 ~242-395/s・seat2 ~603-1039/s → **.114 の pre-battle が高速**（.104 は Strata 競合）。**battle 窓は両者ほぼ同等**（seat1 ~91-101fps／seat2 ~90-135fps）→ 非対称は host CPU 競合であり GGPO/netcode の問題ではない（rc=4 barrier 機構確定と整合）。
 
 **次アクション**: ユーザー決定 (b) 採用 → .114 は 16:09 以降空き（18:30 録画まで）→ **Track B（incremental 同等性・.114）**着手。Track C（.104 B13 exe 速度最小確認・Strata 競合注記付）＋ incremental 区分2/3 build 時間（`docs/ai/tmp/measure_build_incr.ps1`・相乗り優先）が次順。
+
+### 追加37（2026-12-14）: Track B 挙動同等性（state hash）実測 — incremental exe は parts_savevucode/parts_save が run 毎揺れ・通常 exe は 3 run 決定論・コア28フィールド一致・savevucode は判定field使用不可
+
+**目的と条件**:
+- /LTCG:INCREMENTAL vs 通常 Release LTCG の挙動同等性（`docs/ai/decisions/2026-12-14-ltcg-incremental-equivalence.md` item 4 プロトコル・item 5 判定ゲート: 挙動=state hash 一致/exit/missing-target/stall）。source 同一 `f7eba674`（差分は link LTCG mode のみ）。
+- exe（.114 で certutil 実確認）: incremental `805015a5…`（59,237,888 B・`scratch\build\PS2Recomp_unified_ltcg_incr\ps2xRuntime\Release\ps2EntryRunner.exe`）/ 通常 `0CDFD063…`（59,958,272 B・`scratch\build\PS2Recomp_unified_dev_noltcg_ninja\ps2xRuntime\Release\`・dir 名は歴史的残跡・中身は Release LTCG）。
+- .114 relay run-only profile `trackb-statehash-incr` / `trackb-statehash-normal`（relay-profiles.json 93 profiles・canonical=live drift MATCH `7b490124…`・precheck-114 PASS 各回）。
+- 共通 env（各 log 冒頭の run: 命令行で確認）: `cd /d C:\Build\HokutoConvert`・`PS2X_STATE_HASH=100`・`PS2X_SCHED_DETERMINISTIC=1`・`PS2X_GUEST_HEAP_GUARD=0`・`PS2X_R013_TARGET_VBLANK=13700`・GPU GS（`PS2X_GS_BACKEND=pcsx2`・`PS2X_GS_AUTHORITATIVE=1`・`PS2X_PCSX2GS_DLL=scratch\build\pcsx2gs\Release\pcsx2gs.dll`・`PS2X_PCSX2GS_RESOURCES=…\pcsx2gs_ref\pcsx2-gs\resources`・`PS2X_PCSX2GS_CACHE=scratch\runs\trackb_sh_{incr,normal}\gs_cache`・`PS2X_PCSX2GS_VSYNC=0`）・対象 `scratch\extracted\SLPM_666.60`。
+- **逐次実行**（.114 に並行ジョブなし）。profile 修正履歴: r1 = jobIsolation cwd（`C:\Build\jobs\<slug>\run`）で相対パス失敗（exit 1）→ `cd /d` 前置き追加；r2 = GPU env 未設定（`dll_load_failed path=pcsx2gs.dll err=126`・exit 2）→ GPU env 6 種追加（正典 `tools/run/online_seat_launch.ps1:47-48,114-119`）＋ cache dir 作成；r3 NORM = runner-error transient 1 例 → 再投入（r4）で解消。
+
+**Runs（全 exit 0・run exit 0・JST）**:
+- R3 incremental 16:41:21→16:42:08（`scratch/trackb_statehash_incr.log`）/ R4 通常 16:43:48→16:44:35（`trackb_statehash_normal.log`）/ R5 incremental 16:47:53→16:48:40（`trackb_statehash_incr_r5.log`）/ R6 通常 →16:53:16（`trackb_statehash_normal_r6.log`）/ R7 通常 16:57:59→16:58:48（`trackb_statehash_normal_r7.log`・.114 `.status`: state=done・exit=0・runExit=0・runDetail=completed）。
+- R7 = 判定精査ユーザー指示 item 1（通常 exe の同一exe反復 run・逐次・条件は上記共通）。
+- 全 5 log: 579 行・`[r011:state-hash]`/`[r011:state-parts]` 各 137（vblank 100..13700）・末尾 `run exit: 0`・stall なし。
+- **missing-target = 0・guest-branch = 0**: 対象 log を直接 per-file スキャン（`docs/ai/tmp/trackb_log_scan.ps1`・ReadLines 行カウント・**glob の "No files found" ではない** — ユーザー指示 item 2）。
+
+**比較結果（`tools/analysis/r011_state_hash_compare.py`・30 field・137 サンプル）**:
+- **cross exe（R3 incremental vs R4 通常）**: 28 field 完全一致（ram・ctx・sched・rng・eeCycle・heapEnd・parts_cpu/gpr128/vu0/cop0/cop1/cop2/ram/saveheap/saveiopgs/savememregs/savesub/savetr/sched/sextra/tctx/alarm/deadline/delay/heapend/pending/ready）・FIRST_DIFF `parts_save` ＋ `parts_savevucode` @vblank=100。
+- **incremental 自比較（R3 vs R5・同一exe）**: `parts_save`（8e8c1848…/d3d1797f…）・`parts_savevucode`（8c42f904…/efdced9d…）**137/137 サンプル全揺れ**（初サンプル vblank=100 から分岐・13700 まで再収束なし）・他 28 field 一致。
+- **通常自比較（R4vsR6・R4vsR7・R6vsR7）**: **3 ペア全て DETERMINISTIC・30/30 field 一致（parts_save/parts_savevucode 含む・saveVuCode 137/137 サンプル一致）**。
+- → **parts_savevucode/parts_save の run 毎揺れは incremental link 固有**。P2-b D2「parts_savevucode 決定論」は full /LTCG 系統と整合（incremental 系統は今回まで未測）。source comment ps2_runtime.cpp:6557-6559「deterministic」は incremental link 下で成立しない（観測と矛盾 — 分解下記）。
+
+**savevucode 分解（ユーザー指示 item 3・重い計装なし）**:
+- **log レベル full diff**（`git diff --no-index`・R3vsR5 = `docs/ai/tmp/trackb_r3_r5_diff.txt`・R4vsR7 control = `trackb_r4_r7_diff.txt`）: state-hash 以外の行の差分は**host jitter のみ**（benign）— 命令行タイムスタンプ・`[pcsx2gs-open-diag]` スレッドハンドル ID・`[pcsx2gs-summary] queue_bytes`・`[r013:capture] elapsed_s`・shutdown `Game thread returned. PC=/RA=` の位置と値（終了時スレッドインターリーヴ）・最終フレーム `nonblack`（R4=291159 vs R7=291021・host 側 GS レンダリングタイミング・state hash field 外）。**Registered code region は単一 `100000 - 2fc380` で全 5 log 同一（line 51）・boot/VU load/DMA ログ差なし** → guest 側可観測活動に差なし。
+- **静的な絞り込み（vuAndCode = ps2_runtime.cpp:6533-6567）**: ① VU0/1 code+data バッファ — 確保時 memset 0（`ps2_memory.cpp:413-421`）・guest write 駆動（VU メモリ 0x11000000+ は rdram 外・parts_ram は非カバーだが guest 実行一致 → write も一致のはず）② codeRegions（start/end + modified bitmap・単一 region 同一・bitmap は guest write 駆動 → 一致のはず）③ VU0/1 interpreter StateSnapshot 生バイトハッシュ — captureState が `out = StateSnapshot{}` ゼロ初始化後に field コピー（`ps2_vu1_core.cpp:104-118`）・reset() が m_state を memset（`:96`）＋ resetScheduler() が全 pipeline/ready メンバを `= {}` 値初始化（`:67-92`・コンストラクタが reset 呼び出し `:61-65`）→ padding もゼロ初始化済み。parts_vu0（r011HashVU0 = EE context の vu0_vf/vi/vu0_q/p/i/r・`EeScheduler.cpp:196-210`）一致 → VU0 レジスタファイルは同一。
+- → **vuAndCode の全入力は静的には決定論的 guest 実行下で決定的なはずだが、観測揺れと矛盾**。揺れ源は静的/log 分析で見えないパスにあると推定。**本命仮説（推測・未検証）**: 未初期化 host メモリの読み取り（latent UB）で garbage が run 毎に変化し、かつ両バイナリのレイアウトで可視性が異なる（通常 exe はゼロ/安定メモリに偶然乗る・incremental exe は再使用ヒープに乗る）。通常 exe の 3 run 安定はこれと整合するが証明ではない。
+- **決定的な sub-component 同定には vuAndCode の sub-hash 計装（rebuild ＋ 各 exe ≥2 run）が必要** → 今回は実施しない（同一 source exe 要件の破壊＋ユーザー制約「重い計装追加しない」）。未解決問題として記録。
+
+**判定（ユーザー指示 item 4・結論上限）**:
+1. **コア 28 field: 一致**（cross exe ＋ incremental 自比較・137 サンプル）。
+2. **parts_savevucode（およびそれを含む parts_save）: 判定fieldとして使用不可** — incremental exe では run 毎揺れ。GGPO rollback の save state hash（computeSaveStatePartsHash・`docs/ai/reference/ggpo-rollback-design.md:767-768`）は vuAndCode を含む → incremental exe を rollback/save 検証に使う場合の実用上の影響あり。
+3. **「exe 差分なし」「完全同等」とは断定しない** — 通常版反復は完了（R7・3 ペア DETERMINISTIC）だが分解は部分完了（静的絞り込み＋log レベル除外まで・決定的な sub-component 同定未実施・揺れ機構未確定）。
+4. **incremental を既定化しない**（正典は full /LTCG のまま・decision item 5）。実務上の帰着（decision item 6・FAIL 分離）は「incremental=反復確認用・通常=判定用」だが、incremental exe は savevucode 揺れのため state hash/GGPO 判定に使用不可。
+
+**未解決問題と推奨**:
+- savevucode 揺れ機構（sub-component 同定）: **defer 推奨** — 判定影響は「savevucode 判定field除外＋incremental 既定化しない」で containment 済み。調査価値は incremental 採用を将来再検討する場合のみ生じる。調査する場合の最安経路: vuAndCode 計算に sub-hash 計装（VU バッファ/codeRegions/snapshot を別ハッシュ出力）を挿入し incremental exe を 2 run → 揺れる sub-component を特定。「未初期化読み取り」仮説は計装 1 回で検証可能。
+- Track B 残（速度 run・GGPO 8000 incremental 両 seat）: **当面 hold 推奨・ユーザー判断待ち** — 挙動ゲートに否定的発見（savevucode 揺れ）があり、速度/GGPO run は「既定化しない」判定を変えない。decision item 6（FAIL 記録）の速度差実測値を記録する価値は限定的。実施する場合: 速度 run は ~1分/run（hash なし本番形式）・.114 窓（18:30 まで）内で可。
 
 ## 完了時 Memory Bank 操作
 
