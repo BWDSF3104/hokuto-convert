@@ -16,7 +16,7 @@ Before every commit:
    - C++ 実装（Phase 06〜）: `cmake --build build` ＋ `ctest`
 2. **Check diff**: `git diff --cached` to review staged changes
 3. **Check status**: `git status` to ensure only intended files are staged
-4. **Never commit secrets / 原作データ**: ISO・BIOS・抽出素材・PS2Recomp が生成した guest 派生コードをステージしない（`.gitignore` 確認）
+4. **Never commit secrets / ゲームデータ**: ISO・BIOS・抽出素材・ビルド生成物（binary/obj/build）をステージしない。**ソースは除外しない** — `runner_sources/generated/` の再コンパイル済み C++17 と `runner_sources/` 手編集ソースは必須ソースで commit・push 対象（ユーザー確定 2026-12-14・`docs/ai/decisions/2026-12-14-push-scope-source-retain.md`）
 5. **Write commit message**:
    - Prefix: `feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`
    - Description in Japanese

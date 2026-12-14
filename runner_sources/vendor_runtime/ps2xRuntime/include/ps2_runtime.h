@@ -19,10 +19,12 @@
 #include <atomic>
 #include <array>
 #include <mutex>
+#include <chrono>
 #include <filesystem>
 #include <memory>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
 #include "ps2_log.h"
 #include "runtime/ps2_address.h"
@@ -34,6 +36,8 @@
 #include "runtime/ps2_pad.h"
 #include "runtime/ps2_rom_device.h"
 #include "runtime/ps2_vfs.h"
+#include "runtime/ps2_subsystem_state.h"
+#include "ps2x/iop/iop_state.h"
 #include "ps2x/iop/iop_types.h"
 
 namespace ps2x::iop
@@ -508,6 +512,11 @@ struct EeSchedulerStateSnapshot
     std::vector<std::vector<int>> readyQueues; // size EeScheduler::kPriorityCount
     std::vector<EeDeadlineStateSnapshot> deadlines;
     std::vector<EeInvocationStateSnapshot> pendingInvocations;
+    // P2-b: invocation stack top cache ((threadId<<32|depth) key -> reserved SP).
+    // A mid-run re-run must reuse the same invocation stack SPs as the continuous
+    // run; stale or missing entries make callbacks run at different stack pointers
+    // and diverge guest RAM writes (see the EeScheduler::reset() note).
+    std::vector<std::pair<uint64_t, uint32_t>> invocationStackTops;
 };
 
 // POD copies of PS2Memory / PS2Runtime private bookkeeping types (kept serializable
@@ -560,7 +569,11 @@ struct GameState
     // Guest memory (byte copies).
     std::vector<uint8_t> rdram;      // PS2_RAM_SIZE
     std::vector<uint8_t> scratchpad; // PS2_SCRATCHPAD_SIZE
-    std::vector<uint8_t> iopRam;     // IOP RAM
+    std::vector<uint8_t> iopRam;     // IOP RAM (legacy PS2Memory::iop_ram mirror — a dead buffer, never written by emulation; see iopState)
+    // P2-b stage 3: full IOP emulator state. This is the real IOP rewind target
+    // (IopMemory::m_ram + kernel/CDVD/RPC/SPU2/SIO2/timers/imports/modules + cycle scalars);
+    // the iopRam mirror above is always zero, so iopState carries the actual IOP RAM.
+    ps2x::iop::IopStateSnapshot iopState{};
     std::vector<uint8_t> gsVram;     // PS2_GS_VRAM_SIZE
     // Hardware registers.
     GSRegisters gs{};
@@ -602,6 +615,17 @@ struct GameState
     std::vector<GuestHeapBlockStateSnapshot> guestHeapBlocks;
     // EE scheduler data state.
     EeSchedulerStateSnapshot scheduler;
+    // P2-b stage 1 (§13.3 missing-save rows, §14.4 D3): RPC/SIF/audio host state
+    // that lives outside the EE/GS/VU-code snapshot; loadState rewinds it so a
+    // mid-run restore resumes the subsystems at the save point, not N+K frames.
+    ps2_subsystem_state::RpcHostSnapshot rpc{};
+    ps2_subsystem_state::SifHostSnapshot sif{};
+    ps2_subsystem_state::AudioStubSnapshot audio{};
+    // P2-b stage 2 (§13.3 VU row): VU0/VU1 interpreter execution state (registers
+    // + pipelines + xgkick buffer); the decoded-instruction cache is excluded and
+    // invalidated on restore (rebuilds from the saved VU code memory).
+    VU1Interpreter::StateSnapshot vu0Interpreter{};
+    VU1Interpreter::StateSnapshot vu1Interpreter{};
     // §14.1-A delta rdram encoding (saveStateDelta output; save OUTPUT, not
     // runtime state — deliberately excluded from PS2_GAME_STATE_FIELDS).
     bool rdramDeltaEncoded = false;
@@ -627,7 +651,7 @@ struct GameState
 // names above against this list. rdram is hashed through the ram=/ram_N fields;
 // the delta-encoding fields are save OUTPUT and deliberately excluded.
 #define PS2_GAME_STATE_FIELDS(X)                  \
-    X(rdram) X(scratchpad) X(iopRam) X(gsVram)   \
+    X(rdram) X(scratchpad) X(iopRam) X(iopState) X(gsVram) \
     X(gs) X(vif0) X(vif1) X(dma)                 \
     X(eeTimers) X(tlb) X(ioRegisters)            \
     X(vu0Code) X(vu0Data) X(vu1Code) X(vu1Data)  \
@@ -638,6 +662,8 @@ struct GameState
     X(asyncCallbackStackFloor)                   \
     X(asyncCallbackStackTop)                     \
     X(guestHeapBlocks) X(scheduler)              \
+    X(rpc) X(sif) X(audio)                       \
+    X(vu0Interpreter) X(vu1Interpreter)          \
     X(pendingGifTransfers)                       \
     X(pendingVif0Transfers)                      \
     X(pendingVif1Transfers)                      \
@@ -672,6 +698,7 @@ struct SaveStatePartsHash
     uint64_t vuAndCode = 0; // VU0/VU1 code+data + codeRegions
     uint64_t heap = 0;      // heap scalars + blocks
     uint64_t transient = 0; // pending transfers + completed dmac + path3 + vif1 pending + stalled drain + gif arbiter queue
+    uint64_t subsystem = 0; // RPC host + SIF host + audio stub (P2-b stage 1, §14.4)
     uint64_t rng = 0;
 };
 
@@ -695,6 +722,16 @@ public:
     bool syncCoreSubsystems();
     bool loadELF(const std::string &elfPath);
     void run();
+
+    // Raster backend init (GPU pcsx2gs default; CPU only explicit; fatal on GPU
+    // init failure). run() calls it on the default path; main.cpp calls it for
+    // GGPO modes, which drive step() directly and never enter run().
+    void initializeRasterBackend();
+
+    // Connection-mode badge for online matches (user requirement 2026-12-11:
+    // never fall back to relay silently). Empty text hides the badge; shown as
+    // a small click-through corner overlay while a match is active.
+    void setConnectionBadge(const char *text);
 
     // P2-a determinism save/restore (ggpo-rollback-design §5 / §12.1, §12.3).
     // saveState/loadState serialize the deterministic guest state measured by the
@@ -731,9 +768,22 @@ public:
     struct FrameInput
     {
         uint64_t frameNumber = 0;
-        uint32_t buttons = 0xFFFFu; // released (matches the realtime default)
+        uint32_t buttons = 0xFFFFu; // released (matches the realtime default); P1 (pad port 0)
+        // Per-port input (item 1, 2026-12-14): 2-player GGPO sessions drive P2
+        // (pad port 1) with `buttons2` when useButtons2 is set, so both seats
+        // simulate the full confirmed input set (seat s <-> queue s-1). Unset
+        // (default) keeps the historical single-mask behavior: `buttons`
+        // applies to every port (synctest / determinism / auto-op unchanged).
+        uint16_t buttons2 = 0xFFFFu;
+        bool useButtons2 = false;
     };
     bool step(const FrameInput &frame);
+    // Simulation-only boot for step-driven execution (GGPO driver loop, §4.2):
+    // performs the initialization run() does before its host loop (stub resets +
+    // EE kernel init + cpu context) and resets the EE scheduler, so step() can
+    // run headless without run(). Mirrors runDeterminismTest's boot sequence;
+    // call once after loadELF and before the first step().
+    void prepareSimulationBoot();
     // §14.3 full-coverage save-target hash (diagnostics; never invoked from
     // saveState — §14.1-D save/hash separation). Non-const: hashes the
     // mutex-protected completedDmacCauses under lock.
@@ -854,6 +904,10 @@ public:
 
     void requestStop();
     bool isStopRequested() const;
+
+    // Collapse watchdog state REMOVED 2026-12-12 (see ps2_runtime.cpp step()):
+    // its presence correlated with a deterministic online boot-stuck that a clean
+    // rebuild did not fix; elimination-based revert to the pre-watchdog state.
 
     EeScheduler &eeScheduler();
     const EeScheduler &eeScheduler() const;

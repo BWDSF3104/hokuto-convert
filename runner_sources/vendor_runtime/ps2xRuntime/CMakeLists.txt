@@ -409,6 +409,7 @@ add_library(ps2_runtime STATIC
     src/lib/gs/gs_pcsx2_backend.cpp
     src/lib/ps2_iop_host.cpp
     src/lib/ps2_memory.cpp
+    src/lib/ps2_rdram_write_trace.cpp
     src/lib/ps2_ipu.cpp
     src/lib/ps2_pad.cpp
     src/lib/ps2_hid_pad_backend.cpp
@@ -416,11 +417,20 @@ add_library(ps2_runtime STATIC
     src/lib/ps2_rom_device.cpp
     src/lib/ps2_vfs.cpp
     src/lib/ps2_runtime.cpp
+    src/lib/ps2_frame_prof.cpp
+    src/lib/net_conn_badge.cpp
     src/lib/ps2_vif1_interpreter.cpp
     src/lib/vu/ps2_vu1_core.cpp
     src/lib/vu/ps2_vu1_upper.cpp
     src/lib/vu/ps2_vu1_lower.cpp
     src/lib/games_database.cpp
+)
+
+# ps2_rdram_write_trace.cpp (KI-42 write-capture diagnostic) includes windows.h
+# (VirtualProtect / VEH): keep it out of the unity build (macro conflicts, same
+# reason as src/runner/ggpo_wsa.cpp).
+set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/src/lib/ps2_rdram_write_trace.cpp" PROPERTIES
+    SKIP_UNITY_BUILD_INCLUSION TRUE
 )
 
 if(PS2X_ENABLE_RUNTIME_LOGS)
@@ -478,6 +488,35 @@ foreach(RUNNER_GENERATED_SRC_FILE IN ITEMS ${RUNNER_GENERATED_SRC_FILES})
         SKIP_UNITY_BUILD_INCLUSION TRUE
     )
 endforeach()
+
+# ggpo_wsa.cpp (Winsock bootstrap for the GGPO bridge) must stay out of the unity
+# build: winsock2.h pulls in windows.h, whose min/max macros and ShowCursor/
+# CloseWindow/DrawTextA/Rectangle/PlaySound declarations conflict with raylib.h
+# and std::min in the main unity TU (build failure 2026-12-09, ggpo_wsa_fix_build).
+set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/src/runner/ggpo_wsa.cpp" PROPERTIES
+    SKIP_UNITY_BUILD_INCLUSION TRUE
+)
+# ggpo_nat.cpp (NAT traversal rendezvous client) includes winsock2.h: keep it
+# out of the unity build for the same reason as ggpo_wsa.cpp.
+set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/src/runner/ggpo_nat.cpp" PROPERTIES
+    SKIP_UNITY_BUILD_INCLUSION TRUE
+)
+# charselect_sync.cpp (item 2 charselect TCP event-order channel) includes
+# winsock2.h: keep it out of the unity build for the same reason as ggpo_nat.cpp.
+set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/src/runner/charselect_sync.cpp" PROPERTIES
+    SKIP_UNITY_BUILD_INCLUSION TRUE
+)
+# ps2_frame_prof.cpp includes windows.h (GetProcessTimes/GetThreadTimes for
+# PS2X_FRAME_PROF); keep it out of the unity TU for the same reason as
+# ggpo_wsa.cpp (windows.h min/max/CloseWindow vs raylib.h).
+set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/src/lib/ps2_frame_prof.cpp" PROPERTIES
+    SKIP_UNITY_BUILD_INCLUSION TRUE
+)
+# net_conn_badge.cpp (connection-mode corner overlay) includes windows.h: keep
+# it out of the unity build for the same reason as ps2_frame_prof.cpp.
+set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/src/lib/net_conn_badge.cpp" PROPERTIES
+    SKIP_UNITY_BUILD_INCLUSION TRUE
+)
 set(RUNNER_MAIN_CPP "${CMAKE_CURRENT_SOURCE_DIR}/src/runner/main.cpp")
 set(ROOT_MAIN_CPP "${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp")
 
@@ -579,6 +618,33 @@ target_sources(ps2EntryRunner PRIVATE
 set_source_files_properties(src/lib/game_overrides_hokuto.cpp PROPERTIES
     SKIP_UNITY_BUILD_INCLUSION TRUE
 )
+
+# --- GGPO rollback netcode (pond3r/ggpo, MIT) -----------------------------
+# Prebuilt import lib + DLL vendored under third_party/ggpo/ (gitignored like the
+# other third_party deps; provenance: pond3r/ggpo commit 7ddadef, SHA256 in
+# third_party/ggpo/PROVENANCE.md + the ggpo-integration task file, build per design §12.2).
+# GGPO.dll is staged beside ps2EntryRunner.exe (same POST_BUILD pattern as the ffmpeg DLLs).
+set(PS2X_GGPO_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/ggpo")
+if(EXISTS "${PS2X_GGPO_DIR}/lib/GGPO.lib" AND EXISTS "${PS2X_GGPO_DIR}/bin/GGPO.dll")
+    add_library(ggpo SHARED IMPORTED GLOBAL)
+    set_target_properties(ggpo PROPERTIES
+        IMPORTED_IMPLIB "${PS2X_GGPO_DIR}/lib/GGPO.lib"
+        IMPORTED_LOCATION "${PS2X_GGPO_DIR}/bin/GGPO.dll"
+        INTERFACE_INCLUDE_DIRECTORIES "${PS2X_GGPO_DIR}/include"
+        INTERFACE_COMPILE_DEFINITIONS "GGPO_SHARED_LIB"
+    )
+    target_link_libraries(ps2EntryRunner PRIVATE ggpo)
+    target_compile_definitions(ps2EntryRunner PRIVATE PS2X_GGPO_AVAILABLE=1)
+    add_custom_command(TARGET ps2EntryRunner POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+            "${PS2X_GGPO_DIR}/bin/GGPO.dll"
+            "$<TARGET_FILE_DIR:ps2EntryRunner>/GGPO.dll"
+        VERBATIM
+    )
+    message(STATUS "GGPO: import lib + include linked; GGPO.dll staged (third_party/ggpo)")
+else()
+    message(WARNING "GGPO artifacts missing under ${PS2X_GGPO_DIR}; GGPO integration disabled. Vendor via docs/ai/tmp/ggpo_vendor_stage1.ps1")
+endif()
 
 # Hokuto launcher (Outlook 1/2/3 common foundation): pre-game settings UI.
 # Windows-only NATIVE Win32 dialog app (replaces the earlier raylib+imgui version).

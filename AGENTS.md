@@ -154,7 +154,7 @@ pwsh -NoProfile -File "S:\Documents\Kilo_Commons\Common_Operations\scripts\heavy
 ## 入力データと著作権境界
 
 - 原作 ISO・PS2 BIOS・抽出素材はリポジトリに含めない。ユーザー指定のローカルパスから読み込む。待受パスは external-input-paths 正典参照。
-- PS2Recomp が生成する C++（原作実行コードの派生物）もリポジトリへコミットしない。コミットするのは解析設定・報告・独自実装コードのみ。
+- **ソースは push/commit の除外対象にしない**。`runner_sources/generated/` の再コンパイル済み C++17（`ps2_recompiled_functions_part_*.cpp`）および `runner_sources/` の手編集ソース（GGPO セッション・charselect 同期等）は**必須ソース**であり commit・push 対象に絶対に含む（ユーザー確定 2026-12-14・詳細 `docs/ai/decisions/2026-12-14-push-scope-source-retain.md`）。除外するのは**ゲームデータ（原作 ISO・PS2 BIOS・抽出素材）とビルド生成物（binary/obj/build）だけ**。`vendor/unified/PS2Recomp` 内の `generated/` は従来どおり `.gitignore` 除外で repo 非同梱（「現行ソースツリー（宣言）」参照）。
 - 公開・配布前に著作権・商標・素材の利用許諾を確認する（技術的実現性とは別に扱う）。注意事項は `docs/PROJECT_SPEC.md` §17。
 
 ## 静的解析環境（補足）

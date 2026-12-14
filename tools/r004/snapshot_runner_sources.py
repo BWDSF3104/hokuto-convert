@@ -40,6 +40,23 @@ for p in sorted(gen_src.glob("ps2_recompiled_functions_part_*.cpp")):
 # 2) register_functions.cpp (dispatch table)
 shutil.copy2(VENDOR / r"ps2xRuntime\src\runner\register_functions.cpp", dest_runner / "register_functions.cpp")
 
+# 2b) hand-edited runner feature sources (GGPO session/WSA + charselect sync) — vendor-tracked,
+# mirrored flat alongside register_functions.cpp. These live in src/runner/ (not src/lib/), so the
+# INSTRUMENT list below does not capture them; without this they would be missing from the snapshot
+# (user requirement 2026-12-14: charselect/GGPO/roundtrip edits must be reflected in runner_sources/).
+RUNNER_SRCS = [
+    r"ps2xRuntime\src\runner\ggpo_session.cpp",
+    r"ps2xRuntime\src\runner\ggpo_session.h",
+    r"ps2xRuntime\src\runner\ggpo_wsa.cpp",
+    r"ps2xRuntime\src\runner\ggpo_wsa.h",
+    r"ps2xRuntime\src\runner\charselect_sync.cpp",
+    r"ps2xRuntime\src\runner\charselect_sync.h",
+]
+for rel in RUNNER_SRCS:
+    src = VENDOR / rel
+    if src.exists():
+        shutil.copy2(src, dest_runner / Path(rel).name)
+
 # 3) hand-edited vendor runtime instrumentation (15 tracked-modified files, mirror relative path)
 INSTRUMENT = [
     r"ps2xIOP\src\emulator\imports\iop_cdvd.cpp",

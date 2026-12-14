@@ -1,6 +1,7 @@
 #include "Common.h"
 #include "CD.h"
 #include "MPEG.h"
+#include "runtime/block_diag.h"
 #include "runtime/ee_scheduler.h"
 
 #include <cstdlib>
@@ -32,6 +33,45 @@ namespace ps2_stubs
 
         uint32_t g_cdStReadTraceCount = 0u;
         CdStreamTimingState g_cdStreamTiming;
+
+        // Addendum-21 block-diag (observation only): sceCdRead duration aggregate.
+        struct CdReadDiagTimer
+        {
+            uint64_t t0 = 0u;
+            bool active = false;
+            uint32_t lbn = 0u;
+            uint32_t sectors = 0u;
+            uint32_t callerPc = 0u;
+
+            void start(uint32_t lbnIn, uint32_t sectorsIn, uint32_t pcIn)
+            {
+                lbn = lbnIn;
+                sectors = sectorsIn;
+                callerPc = pcIn;
+                t0 = ps2BlockDiag::nowUs();
+                active = true;
+            }
+
+            ~CdReadDiagTimer()
+            {
+                if (!active)
+                {
+                    return;
+                }
+                const uint64_t dur = ps2BlockDiag::nowUs() - t0;
+                auto &agg = ps2BlockDiag::cdReadAgg();
+                agg.count.fetch_add(1u, std::memory_order_relaxed);
+                agg.totalUs.fetch_add(dur, std::memory_order_relaxed);
+                uint64_t prev = agg.maxUs.load(std::memory_order_relaxed);
+                while (dur > prev && !agg.maxUs.compare_exchange_weak(prev, dur, std::memory_order_relaxed))
+                {
+                }
+                if (dur > ps2BlockDiag::slowThresholdUs())
+                {
+                    ps2BlockDiag::logSlow("sceCdRead", dur, lbn, sectors, callerPc);
+                }
+            }
+        };
 
         bool cdGuestVirtualClockEnabled()
         {
@@ -223,6 +263,21 @@ namespace ps2_stubs
         const uint32_t a1 = getRegU32(ctx, 5); // usually sector count
         const uint32_t a2 = getRegU32(ctx, 6); // usually destination buffer
 
+        // Addendum-21 block-diag (observation only): in-flight marker + duration
+        // aggregate. The wall-watchdog stall dump reads the marker to identify
+        // a native block inside sceCdRead (livePc freezes at the caller return
+        // address while this call is active).
+        const ps2BlockDiag::Guard bdGuard(ps2BlockDiag::kOpSceCdRead, a0, a1, a2, ctx->pc);
+        CdReadDiagTimer bdTimer;
+        if (ps2BlockDiag::enabled())
+        {
+            bdTimer.start(a0, a1, ctx->pc);
+            auto &bdAgg = ps2BlockDiag::cdReadAgg();
+            bdAgg.lastLbn.store(a0, std::memory_order_relaxed);
+            bdAgg.lastSectors.store(a1, std::memory_order_relaxed);
+            bdAgg.lastPc.store(ctx->pc, std::memory_order_relaxed);
+        }
+
         struct CdReadArgs
         {
             uint32_t lbn = 0;
@@ -253,7 +308,15 @@ namespace ps2_stubs
                 return true;
             }
 
-            return readCdSectors(args.lbn, args.sectors, rdram + offset, bytes);
+            const bool readOk = readCdSectors(args.lbn, args.sectors, rdram + offset, bytes);
+            if (readOk)
+            {
+                // §14.1-A dirty-page marking: resolved CD read writes guest RAM via
+                // readHostRange (memset + file.read), bypassing the recompiled-code
+                // fast-write chokepoints (KI-42 boot-window DELTA completeness gap).
+                ps2MarkRdramDirty(offset, static_cast<uint32_t>(bytes));
+            }
+            return readOk;
         };
 
         CdReadArgs selected{a0, a1, a2, "a0/a1/a2"};
@@ -311,6 +374,9 @@ namespace ps2_stubs
                 if (bytes > 0)
                 {
                     std::memset(rdram + offset, 0, bytes);
+                    // §14.1-A dirty-page marking: CD unresolved-read zero-fill writes
+                    // guest RAM directly (boot-window DELTA completeness divergence).
+                    ps2MarkRdramDirty(offset, static_cast<uint32_t>(bytes));
                 }
 
                 static uint32_t unresolvedLogCount = 0;
@@ -333,6 +399,10 @@ namespace ps2_stubs
             return;
         }
 
+        if (ps2BlockDiag::enabled())
+        {
+            ps2BlockDiag::cdReadAgg().failCount.fetch_add(1u, std::memory_order_relaxed);
+        }
         setReturnS32(ctx, 0);
     }
 
@@ -513,6 +583,10 @@ namespace ps2_stubs
                 ok = false;
                 break;
             }
+
+            // §14.1-A dirty-page marking: resolved CD read (chain) writes guest RAM
+            // via readHostRange; mark for delta-save tracking (KI-42).
+            ps2MarkRdramDirty(offset, static_cast<uint32_t>(bytes));
 
             g_cdStreamingLbn = lbn + sectors;
         }
@@ -882,6 +956,10 @@ namespace ps2_stubs
                     finishCdStRead(rdram, ctx, state, g_lastCdError);
                     return;
                 }
+
+                // §14.1-A dirty-page marking: resolved streaming CD read writes guest
+                // RAM via readHostRange; mark for delta-save tracking (KI-42).
+                ps2MarkRdramDirty(offset, static_cast<uint32_t>(readBytes));
 
                 g_cdStreamingLbn += sectors;
                 if (runtime == nullptr)

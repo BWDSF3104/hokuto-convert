@@ -1,4 +1,5 @@
 #include "runtime/ps2_memory.h"
+#include "runtime/ps2_rdram_write_trace.h"
 #include "runtime/ps2_address.h"
 #include "runtime/gs/gs_frontend.h"
 #include "runtime/gs/gs_pcsx2_gs.h"
@@ -14,6 +15,7 @@
 #include <string>
 #include <vector>
 
+#include "ps2_frame_prof.h"
 // RDRAM dirty-page bitmap definition (§14.1-A): 1 byte per 4KB page, static
 // storage (8KB). Cleared by saveStateDelta after collecting dirty pages.
 uint8_t g_ps2RdramDirtyBitmapStorage[PS2_RAM_SIZE / 4096u];
@@ -281,6 +283,7 @@ PS2Memory::~PS2Memory()
 {
     if (m_rdram)
     {
+        ps2RdramWriteTraceStop();
         delete[] m_rdram;
         m_rdram = nullptr;
     }
@@ -330,6 +333,7 @@ bool PS2Memory::initialize(size_t ramSize)
 {
     auto cleanup = [this]()
     {
+        ps2RdramWriteTraceStop();
         delete[] m_rdram;
         delete[] m_scratchpad;
         delete[] iop_ram;
@@ -371,6 +375,9 @@ bool PS2Memory::initialize(size_t ramSize)
         // Allocate main RAM
         m_rdram = new uint8_t[ramSize];
         std::memset(m_rdram, 0, ramSize);
+        // KI-42 diagnostic (env-gated PS2X_RDRAM_WRITE_TRACE=1, default OFF):
+        // page-protected write capture over the boot-window gap extent.
+        ps2RdramWriteTraceStart(m_rdram, ramSize);
 
         // Allocate scratchpad
         m_scratchpad = new uint8_t[PS2_SCRATCHPAD_SIZE];
@@ -2065,7 +2072,8 @@ void PS2Memory::completeDmacChannel(uint32_t channelBase, uint32_t cause)
 }
 
 void PS2Memory::processPendingTransfers()
-{
+    {
+    PS2X_PROF_VIFGIF;
     const bool hadGif = !m_pendingGifTransfers.empty();
     uint32_t observedGifQwc = 0u;
     for (const auto &transfer : m_pendingGifTransfers)
@@ -2377,7 +2385,8 @@ void PS2Memory::submitGifPacket(GifPathId pathId, const uint8_t *data, uint32_t 
 }
 
 void PS2Memory::processGIFPacket(uint32_t srcPhysAddr, uint32_t qwCount)
-{
+    {
+    PS2X_PROF_VIFGIF;
     if (!m_rdram || qwCount == 0)
         return;
     const uint64_t bytes64 = static_cast<uint64_t>(qwCount) * 16ull;
@@ -2403,7 +2412,8 @@ void PS2Memory::processGIFPacket(uint32_t srcPhysAddr, uint32_t qwCount)
 }
 
 void PS2Memory::processGIFPacket(const uint8_t *data, uint32_t sizeBytes)
-{
+    {
+    PS2X_PROF_VIFGIF;
     if (m_gifArbiter)
         submitGifPacket(GifPathId::Path3, data, sizeBytes);
     else if (m_gifPacketCallback && data && sizeBytes >= 16)

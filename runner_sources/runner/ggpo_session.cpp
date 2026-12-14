@@ -1,0 +1,1198 @@
+// GGPO rollback session bridge implementation (Phase 09). See ggpo_session.h.
+//
+// The real implementation is guarded by PS2X_GGPO_AVAILABLE (set by CMake when
+// third_party/ggpo/{lib,bin} artifacts are vendored); a stub fallback keeps the
+// runner target linkable when GGPO is absent (fresh clone without third_party).
+//
+// Winsock bootstrap (WSAStartup) lives in ggpo_wsa.cpp - a separate unity-excluded
+// TU - because winsock2.h/windows.h must not leak into this unity TU (raylib.h
+// and std::min conflicts; see ggpo_wsa.h).
+
+#include "ggpo_session.h"
+
+#include "ggpo_wsa.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cstdlib>
+#include <cstring>
+#include <iostream>
+#include <sstream>
+#include <vector>
+
+#ifdef PS2X_GGPO_AVAILABLE
+
+#include "ggponet.h"
+
+namespace
+{
+    // Microseconds between two steady_clock time points (timing aggregates).
+    uint64_t ggpoElapsedUs(const std::chrono::steady_clock::time_point &t0,
+                           const std::chrono::steady_clock::time_point &t1)
+    {
+        return static_cast<uint64_t>(
+            std::chrono::duration_cast<std::chrono::microseconds>(t1 - t0).count());
+    }
+    // Single active session: the GGPO C callbacks carry no user context, so a
+    // file-static pointer dispatches to the owning Ps2GgpoSession.
+    Ps2GgpoSession *ggpoSession_active = nullptr;
+
+    // Opaque save-state handle handed to GGPO. sync.cpp only stores/passes/frees
+    // the buffer pointer (never inspects contents), so the handle carries the
+    // side-table key; ASSERT(state->buf && state->cbuf) needs a non-null pointer
+    // and a non-zero len (sizeof(handle) == 4).
+    struct GgpoStateHandle
+    {
+        uint32_t frame;
+    };
+
+    // Fast full-coverage rdram hash (word-based 4-lane FNV-1a 64). The canonical
+    // r011Fnv1a (EeScheduler.cpp) is byte-wise (~45ms over 32MB) and runs once per
+    // D1-D4 iteration; the GGPO checksum is computed every frame, so this hashes
+    // uint64 words with independent lanes for ILP (~3ms). Deterministic and
+    // sensitive to any byte change (every byte lies in some word). rdram.data() is
+    // 16-byte aligned for a 32MB vector under the MSVC allocator; x86-64 tolerates
+    // unaligned uint64 loads regardless.
+    uint64_t ggpoSessionRdramHash64(const uint8_t *data, size_t n)
+    {
+        constexpr uint64_t kPrime = 0x100000001b3ull;
+        constexpr uint64_t kOffset = 0xcbf29ce484222325ull;
+        if (n == 0)
+        {
+            return kOffset;
+        }
+        const uint64_t *const words = reinterpret_cast<const uint64_t *>(data);
+        const size_t wordCount = n / sizeof(uint64_t);
+        uint64_t h0 = kOffset, h1 = kOffset, h2 = kOffset, h3 = kOffset;
+        size_t i = 0;
+        for (; i + 4 <= wordCount; i += 4)
+        {
+            h0 = (h0 ^ words[i]) * kPrime;
+            h1 = (h1 ^ words[i + 1]) * kPrime;
+            h2 = (h2 ^ words[i + 2]) * kPrime;
+            h3 = (h3 ^ words[i + 3]) * kPrime;
+        }
+        for (; i < wordCount; ++i)
+        {
+            h0 = (h0 ^ words[i]) * kPrime;
+        }
+        // Tail bytes (rdram is 32MB == 0 mod 8, so normally none; handled for safety).
+        const uint8_t *const tail = data + wordCount * sizeof(uint64_t);
+        const size_t tailCount = n - wordCount * sizeof(uint64_t);
+        for (size_t b = 0; b < tailCount; ++b)
+        {
+            h0 ^= tail[b];
+            h0 *= kPrime;
+        }
+        uint64_t h = h0;
+        h = (h ^ h1) * kPrime;
+        h = (h ^ h2) * kPrime;
+        h = (h ^ h3) * kPrime;
+        return h;
+    }
+
+    // §14.1-E rolling-base interval: a full saveState every N frames, deltas in
+    // between. N matches the GGPO state-ring depth (free_buffer runs ~10 frames
+    // behind); two bases are retained (the newer one plus B-N) so rollback targets
+    // below the newest base still reconstruct from base B-N plus its delta chain.
+    constexpr uint32_t kGgpoBaseInterval = 10u;
+
+    // State-ring slot count (ggpo_session.h _stateRing). Must exceed the
+    // retention window (rollback ~[cur-10,cur]; delta chain [B-N,cur] < 2N=20)
+    // so a live frame is never overwritten while reachable; 64 gives wide margin
+    // while bounding memory to ~64 * 35MB.
+    constexpr uint32_t kStateRingSlots = 64u;
+
+    // Delta save gate (§14.1-E / §12.8). PS2X_GGPO_DELTA=0 explicitly opts out
+    // (full saveState fallback); default ON since iso11 (2026-12-11). The session
+    // re-verification passed on BOTH seats (200f, live==recon, missed 0, identical
+    // reconHash at frames 197-199), the KI-42 boot-window marking gap is resolved,
+    // and the page-907 (0x38b000) MC write-back marking gap is fixed (MemoryCard.cpp
+    // markMcRdramWriteback). User-approved immediate flip on iso11 pass — supersedes
+    // the 2026-12-09 M4 default-OFF hold (runner-job-mistake-prevention.md); KI-40
+    // (MC host-state save coverage) is explicitly NOT a gate blocker per the
+    // 2026-12-11 user instruction. Residual caveat: battle-window marking completeness
+    // is unverified (KI-42) — desync detection (§7.6) is the backstop. Note: this
+    // file's save-time-check fix and this gate flip live in the scratch tree only;
+    // the vendor/unified sync is deferred (remaining issue, per the 2026-12-11 scope).
+    bool ggpoDeltaSaveEnabled()
+    {
+        const char *env = std::getenv("PS2X_GGPO_DELTA");
+        return env == nullptr || std::strcmp(env, "0") != 0;
+    }
+
+    // §14.1-E chain diagnostic (PS2X_GGPO_DEBUG=1): per-frame rdram-only hash at
+    // save time + dirty-page counts, compared against the reconstructed rdram hash
+    // after load, to localize delta-chain faults (frame-2 synctest bisect).
+    bool ggpoDebugEnabled()
+    {
+        const char *env = std::getenv("PS2X_GGPO_DEBUG");
+        return env != nullptr && std::strcmp(env, "1") == 0;
+    }
+
+    // R2 seat-verification log (PS2X_GGPO_SEAT_LOG=1): per forward frame, dump the
+    // seat model - local seat, the input this side sent, both queue inputs from
+    // synchronize_input, and the input actually passed to step(). Confirms seat s
+    // steps with inputs[s-1] (its own seat) and that peer inputs land in the other
+    // queue (online stage 3.1.3).
+    bool ggpoSeatLogEnabled()
+    {
+        const char *env = std::getenv("PS2X_GGPO_SEAT_LOG");
+        return env != nullptr && std::strcmp(env, "1") == 0;
+    }
+
+    // Item 1 input-reflection log (PS2X_ONLINE_INPUT_LOG=1, 2026-12-14):
+    // per-frame rdram state checksum ([ggpo:state-checksum], the cross-seat
+    // fingerprint for the "confirmed-frame state hash match" judgment),
+    // rollback events with depth ([ggpo:rollback]), and peer sync stats
+    // (logPeerStats). Off by default = no behavior change.
+    bool ggpoInputLogEnabled()
+    {
+        const char *env = std::getenv("PS2X_ONLINE_INPUT_LOG");
+        return env != nullptr && std::strcmp(env, "1") == 0;
+    }
+
+    // Per-observation-element gates (addendum 50 element split, 2026-12-14):
+    // PS2X_ONLINE_INPUT_LOG=1 stays the master (all legacy logs on). The
+    // standalone gates let split runs isolate per-frame write cost:
+    // PS2X_ONLINE_OBS_CHECKSUM=1 enables only [ggpo:state-checksum],
+    // PS2X_ONLINE_OBS_PEERSTATS=1 enables only peer-stats. Off by default.
+    bool ggpoChecksumLogEnabled()
+    {
+        if (ggpoInputLogEnabled())
+        {
+            return true;
+        }
+        const char *env = std::getenv("PS2X_ONLINE_OBS_CHECKSUM");
+        return env != nullptr && std::strcmp(env, "1") == 0;
+    }
+
+    bool ggpoPeerStatsLogEnabled()
+    {
+        if (ggpoInputLogEnabled())
+        {
+            return true;
+        }
+        const char *env = std::getenv("PS2X_ONLINE_OBS_PEERSTATS");
+        return env != nullptr && std::strcmp(env, "1") == 0;
+    }
+
+    // Per-frame phase timing diagnostic (PS2X_GGPO_PHASE_TIMING=1): splits each
+    // frame's wall time into addInput / syncInput / seatLog / step / advanceFrame
+    // to localize the intermittent ~970ms/frame gap observed in R4. The GGPO call
+    // path is non-blocking in code, so the gap is expected to be OS-level wait
+    // (memory pressure / descheduling); this shows which phase it lands in.
+    // Diagnostic only; default off, no behavior change.
+    bool ggpoPhaseTimingEnabled()
+    {
+        const char *env = std::getenv("PS2X_GGPO_PHASE_TIMING");
+        return env != nullptr && std::strcmp(env, "1") == 0;
+    }
+
+    bool __cdecl ggpoSession_beginGame(const char *game)
+    {
+        return ggpoSession_active != nullptr ? ggpoSession_active->onBeginGame(game) : true;
+    }
+
+    bool __cdecl ggpoSession_saveState(unsigned char **buffer, int *len, int *checksum, int frame)
+    {
+        return ggpoSession_active != nullptr
+                   ? ggpoSession_active->onSaveGameState(buffer, len, checksum, frame)
+                   : false;
+    }
+
+    bool __cdecl ggpoSession_loadState(unsigned char *buffer, int len)
+    {
+        return ggpoSession_active != nullptr ? ggpoSession_active->onLoadGameState(buffer, len) : false;
+    }
+
+    bool __cdecl ggpoSession_logState(char *filename, unsigned char *buffer, int len)
+    {
+        return ggpoSession_active != nullptr ? ggpoSession_active->onLogGameState(filename, buffer, len) : true;
+    }
+
+    void __cdecl ggpoSession_freeBuffer(void *buffer)
+    {
+        if (ggpoSession_active != nullptr)
+        {
+            ggpoSession_active->onFreeBuffer(buffer);
+        }
+    }
+
+    bool __cdecl ggpoSession_advanceFrame(int flags)
+    {
+        return ggpoSession_active != nullptr ? ggpoSession_active->onAdvanceFrame(flags) : false;
+    }
+
+    bool __cdecl ggpoSession_onEvent(GGPOEvent *info)
+    {
+        if (info != nullptr)
+        {
+            std::cerr << "[ggpo:event] code=" << static_cast<int>(info->code);
+            switch (info->code)
+            {
+            case GGPO_EVENTCODE_SYNCHRONIZING_WITH_PEER:
+                std::cerr << " progress=" << info->u.synchronizing.count << "/" << info->u.synchronizing.total;
+                break;
+            case GGPO_EVENTCODE_RUNNING:
+                // All endpoints synchronized (CheckInitialSync done): release the
+                // waitForPeerSync connection gate (online stage 3.1.3).
+                std::cerr << " (peer synchronized)";
+                if (ggpoSession_active != nullptr)
+                {
+                    ggpoSession_active->notePeerSynchronized();
+                }
+                break;
+            case GGPO_EVENTCODE_TIMESYNC:
+                std::cerr << " frames_ahead=" << info->u.timesync.frames_ahead;
+                break;
+            default:
+                break;
+            }
+            std::cerr << std::endl;
+        }
+        return true;
+    }
+
+    void ggpoSession_fillCallbacks(GGPOSessionCallbacks &cb)
+    {
+        cb.begin_game = &ggpoSession_beginGame;
+        cb.save_game_state = &ggpoSession_saveState;
+        cb.load_game_state = &ggpoSession_loadState;
+        cb.log_game_state = &ggpoSession_logState;
+        cb.free_buffer = &ggpoSession_freeBuffer;
+        cb.advance_frame = &ggpoSession_advanceFrame;
+        cb.on_event = &ggpoSession_onEvent;
+    }
+} // namespace
+
+Ps2GgpoSession::Ps2GgpoSession(PS2Runtime &runtime) : _runtime(runtime) {}
+
+Ps2GgpoSession::~Ps2GgpoSession()
+{
+    flushPeerStats();
+    shutdown();
+}
+
+bool Ps2GgpoSession::startSession(int numPlayers, unsigned short localPort, int frameDelay,
+                                  int localSeat, const char *peerIp, unsigned short peerPort)
+{
+    if (_session != nullptr)
+    {
+        std::cerr << "[ggpo] startSession: session already active" << std::endl;
+        return false;
+    }
+    if (numPlayers < 1 || numPlayers > GGPO_MAX_PLAYERS)
+    {
+        std::cerr << "[ggpo] startSession: num_players out of range (" << numPlayers << ")" << std::endl;
+        return false;
+    }
+    if (localSeat < 1 || localSeat > numPlayers)
+    {
+        std::cerr << "[ggpo] startSession: local_seat out of range (" << localSeat
+                  << " of " << numPlayers << ")" << std::endl;
+        return false;
+    }
+    _numPlayers = numPlayers;
+    _frameDelay = frameDelay;
+    _localSeat = localSeat;
+    _peerSynced = false;
+    _synctestMode = false;
+    _framesSimulated = 0;
+    _remotePlayerHandle = -1;
+    _lastSavedFrame = 0xFFFFFFFFu;
+
+    // State ring: fixed-size slots with persistent rdram buffers (warm saves).
+    // Sized once per session; a restart reuses the existing buffers (frame tags
+    // reset to the sentinel so stale slots are never mistaken for live frames).
+    _stateRing.resize(kStateRingSlots);
+    for (std::unique_ptr<StateSlot> &ringSlot : _stateRing)
+    {
+        if (ringSlot)
+        {
+            ringSlot->frame = 0xFFFFFFFFu;
+        }
+        else
+        {
+            ringSlot = std::make_unique<StateSlot>();
+        }
+    }
+
+    // Winsock bootstrap (online stage 3.1.3 diagnosis 2026-12-09): GGPO.dll uses
+    // Winsock (socket/bind/sendto/recvfrom in udp.cpp) but never calls WSAStartup
+    // itself (its DllMain only seeds srand). Without it, socket() fails ->
+    // CreateSocket returns INVALID_SOCKET (no UDP bind) -> the first sendto (peer
+    // SyncRequest from AddRemotePlayer) hits ASSERT(FALSE) in Udp::SendTo ->
+    // Platform::AssertFailed -> MessageBoxA modal dialog blocks the main thread
+    // forever in headless runs (the peer-mode hang: no "[ggpo] session started"
+    // log, no bound UDP port, low CPU). Solo sessions never send (add_local_input
+    // returns rc=6 before any send - KI-20261209-41) and masked this.
+    // ggpoWsaEnsure() is idempotent (ggpo_wsa.cpp, unity-excluded TU).
+    if (!ggpoWsaEnsure())
+    {
+        return false;
+    }
+
+    GGPOSessionCallbacks cb{};
+    ggpoSession_fillCallbacks(cb);
+
+    GGPOErrorCode rc = ggpo_start_session(&_session, &cb, "HokutoConvert", numPlayers,
+                                          static_cast<int>(sizeof(uint32_t)), localPort);
+    if (!GGPO_SUCCEEDED(rc))
+    {
+        std::cerr << "[ggpo] start_session failed rc=" << static_cast<int>(rc) << std::endl;
+        _session = nullptr;
+        return false;
+    }
+
+    GGPOPlayer player{};
+    player.size = sizeof(GGPOPlayer);
+    player.type = GGPO_PLAYERTYPE_LOCAL;
+    player.player_num = localSeat;
+    GGPOPlayerHandle handle = GGPO_INVALID_HANDLE;
+    rc = ggpo_add_player(_session, &player, &handle);
+    if (!GGPO_SUCCEEDED(rc))
+    {
+        std::cerr << "[ggpo] add_player failed rc=" << static_cast<int>(rc) << std::endl;
+        ggpo_close_session(_session);
+        _session = nullptr;
+        return false;
+    }
+    _localPlayerHandle = handle;
+
+    // Online stage 3.1.3 step 1: remote player at the other seat (manual peer
+    // exchange via PS2X_GGPO_PEER). Both sides add local+remote consistently so
+    // the queue mapping matches (seat s <-> queue s-1 on both sides). The peer
+    // handshake/sync then runs on ggpo_idle (waitForPeerSync gate).
+    if (peerIp != nullptr && peerIp[0] != '\0')
+    {
+        if (numPlayers < 2)
+        {
+            std::cerr << "[ggpo] startSession: peer requested but num_players < 2" << std::endl;
+            ggpo_close_session(_session);
+            _session = nullptr;
+            _localPlayerHandle = -1;
+            return false;
+        }
+        int remoteSeat = (localSeat == 1) ? 2 : 1;
+        if (remoteSeat > numPlayers)
+        {
+            remoteSeat = (localSeat == numPlayers) ? localSeat - 1 : localSeat + 1;
+        }
+        GGPOPlayer remote{};
+        remote.size = sizeof(GGPOPlayer);
+        remote.type = GGPO_PLAYERTYPE_REMOTE;
+        remote.player_num = remoteSeat;
+        std::strncpy(remote.u.remote.ip_address, peerIp, sizeof(remote.u.remote.ip_address) - 1);
+        remote.u.remote.ip_address[sizeof(remote.u.remote.ip_address) - 1] = '\0';
+        remote.u.remote.port = peerPort;
+        GGPOPlayerHandle remoteHandle = GGPO_INVALID_HANDLE;
+        rc = ggpo_add_player(_session, &remote, &remoteHandle);
+        if (!GGPO_SUCCEEDED(rc))
+        {
+            std::cerr << "[ggpo] add_player (remote seat " << remoteSeat << " " << peerIp << ":"
+                      << peerPort << ") failed rc=" << static_cast<int>(rc) << std::endl;
+            ggpo_close_session(_session);
+            _session = nullptr;
+            _localPlayerHandle = -1;
+            return false;
+        }
+        // Item 1: keep the peer handle for logPeerStats (ggpo_get_network_stats).
+        _remotePlayerHandle = remoteHandle;
+    }
+
+    // Frame delay must be set before the first ggpo_synchronize_input (design §12.4).
+    rc = ggpo_set_frame_delay(_session, _localPlayerHandle, _frameDelay);
+    if (!GGPO_SUCCEEDED(rc))
+    {
+        std::cerr << "[ggpo] set_frame_delay failed rc=" << static_cast<int>(rc) << std::endl;
+        ggpo_close_session(_session);
+        _session = nullptr;
+        _localPlayerHandle = -1;
+        return false;
+    }
+
+    ggpoSession_active = this;
+    std::cerr << "[ggpo] session started: players=" << numPlayers << " input_size=" << sizeof(uint32_t)
+              << " port=" << localPort << " frame_delay=" << _frameDelay
+              << " seat=" << localSeat;
+    if (peerIp != nullptr && peerIp[0] != '\0')
+    {
+        std::cerr << " peer=" << peerIp << ":" << peerPort;
+    }
+    std::cerr << std::endl;
+    return true;
+}
+
+bool Ps2GgpoSession::waitForPeerSync(int timeoutMs)
+{
+    if (_session == nullptr)
+    {
+        return false;
+    }
+    if (_peerSynced)
+    {
+        return true;
+    }
+    const auto t0 = std::chrono::steady_clock::now();
+    // ggpo_idle drives the UDP handshake/sync (sync packets + CheckInitialSync);
+    // GGPO_EVENTCODE_RUNNING arrives via the on_event trampoline.
+    while (!_peerSynced)
+    {
+        pumpNetwork(10);
+        const auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                   std::chrono::steady_clock::now() - t0).count();
+        if (elapsedMs >= timeoutMs)
+        {
+            std::cerr << "[ggpo] waitForPeerSync: timeout after " << timeoutMs
+                      << "ms (peer never reached RUNNING state)" << std::endl;
+            return false;
+        }
+    }
+    std::cerr << "[ggpo] waitForPeerSync: peer synchronized (RUNNING)" << std::endl;
+    return true;
+}
+
+bool Ps2GgpoSession::startSynctest(int numPlayers, int frames)
+{
+    if (_session != nullptr)
+    {
+        std::cerr << "[ggpo] startSynctest: session already active" << std::endl;
+        return false;
+    }
+    if (numPlayers < 1 || numPlayers > GGPO_MAX_PLAYERS)
+    {
+        std::cerr << "[ggpo] startSynctest: num_players out of range (" << numPlayers << ")" << std::endl;
+        return false;
+    }
+    _numPlayers = numPlayers;
+    _synctestMode = true; // full-coverage checksum (partsHash + rdram)
+    _frameDelay = 0;      // synctest verifies immediately; no input delay
+    _framesSimulated = 0;
+
+    // State ring init (mirrors startSession): synctest shares the save/load ring
+    // via onSaveGameState/onLoadGameState (the synctest checksum is computed in
+    // onSaveGameState). Without this the ring stays empty and the first save
+    // indexes _stateRing[f % kStateRingSlots] out of bounds -> access violation
+    // at frame 0. The state-ring pooling change added this init to startSession
+    // only; startSynctest was missed (regression).
+    _stateRing.resize(kStateRingSlots);
+    for (std::unique_ptr<StateSlot> &ringSlot : _stateRing)
+    {
+        if (ringSlot)
+        {
+            ringSlot->frame = 0xFFFFFFFFu;
+        }
+        else
+        {
+            ringSlot = std::make_unique<StateSlot>();
+        }
+    }
+
+    GGPOSessionCallbacks cb{};
+    ggpoSession_fillCallbacks(cb);
+
+    // ggpo_start_synctest takes `char *game` (non-const, ggponet.h:372 — asymmetric
+    // with ggpo_start_session's `const char *game`); a string literal would fail
+    // /Zc:strictStrings, so pass a mutable array.
+    char gameName[] = "HokutoConvert";
+    GGPOErrorCode rc = ggpo_start_synctest(&_session, &cb, gameName, numPlayers,
+                                           static_cast<int>(sizeof(uint32_t)), frames);
+    if (!GGPO_SUCCEEDED(rc))
+    {
+        std::cerr << "[ggpo] start_synctest failed rc=" << static_cast<int>(rc) << std::endl;
+        _session = nullptr;
+        return false;
+    }
+
+    GGPOPlayer player{};
+    player.size = sizeof(GGPOPlayer);
+    player.type = GGPO_PLAYERTYPE_LOCAL;
+    player.player_num = 1;
+    GGPOPlayerHandle handle = GGPO_INVALID_HANDLE;
+    rc = ggpo_add_player(_session, &player, &handle);
+    if (!GGPO_SUCCEEDED(rc))
+    {
+        std::cerr << "[ggpo] add_player failed rc=" << static_cast<int>(rc) << std::endl;
+        ggpo_close_session(_session);
+        _session = nullptr;
+        return false;
+    }
+    _localPlayerHandle = handle;
+
+    ggpoSession_active = this;
+    std::cerr << "[ggpo] synctest started: players=" << numPlayers << " frames=" << frames
+              << " (full-coverage checksum)" << std::endl;
+    return true;
+}
+
+void Ps2GgpoSession::shutdown()
+{
+    if (_session != nullptr)
+    {
+        // ggpo_close_session frees the state ring, invoking free_buffer for each
+        // held frame while still active (handles released; side-table entries are
+        // cleared explicitly below, since free_buffer no longer evicts them).
+        ggpo_close_session(_session);
+        _session = nullptr;
+    }
+    if (ggpoSession_active == this)
+    {
+        ggpoSession_active = nullptr;
+    }
+    _stateRing.clear();
+    _debugRdramHash.clear();
+    _localPlayerHandle = -1;
+    _remotePlayerHandle = -1;
+    _localSeat = 1;
+    _peerSynced = false;
+    _framesSimulated = 0;
+    _lastSavedFrame = 0xFFFFFFFFu;
+}
+
+bool Ps2GgpoSession::advanceOneFrame(uint32_t localButtons)
+{
+    if (_session == nullptr)
+    {
+        return false;
+    }
+    const bool phaseTiming = ggpoPhaseTimingEnabled();
+    const auto phT0 = std::chrono::steady_clock::now();
+    // Submit this frame's local input, then synchronize to obtain the inputs to
+    // use (this may trigger a rollback internally, re-simulating via onAdvanceFrame).
+    GGPOErrorCode rc = ggpo_add_local_input(_session, static_cast<GGPOPlayerHandle>(_localPlayerHandle),
+                                            &localButtons, static_cast<int>(sizeof(localButtons)));
+    const auto phT1 = std::chrono::steady_clock::now();
+    if (!GGPO_SUCCEEDED(rc))
+    {
+        std::cerr << "[ggpo] add_local_input failed rc=" << static_cast<int>(rc) << std::endl;
+        return false;
+    }
+
+    // Released default for slots synchronize_input does not fill (active-low
+    // masks: 0 would mean "every button pressed").
+    uint32_t inputs[GGPO_MAX_PLAYERS];
+    for (uint32_t i = 0; i < GGPO_MAX_PLAYERS; ++i)
+    {
+        inputs[i] = 0xFFFFu;
+    }
+    int disconnectFlags = 0;
+    rc = ggpo_synchronize_input(_session, inputs, static_cast<int>(sizeof(inputs)), &disconnectFlags);
+    const auto phT2 = std::chrono::steady_clock::now();
+    if (!GGPO_SUCCEEDED(rc))
+    {
+        std::cerr << "[ggpo] synchronize_input failed rc=" << static_cast<int>(rc) << std::endl;
+        return false;
+    }
+
+    PS2Runtime::FrameInput fi;
+    fi.frameNumber = _framesSimulated++;
+    if (_numPlayers >= 2)
+    {
+        // Per-port input model (item 1, 2026-12-14): a 2-player session drives
+        // P1 (pad port 0) with inputs[0] and P2 (pad port 1) with inputs[1] on
+        // BOTH seats, so every simulation consumes the full confirmed input set
+        // (seat s <-> queue s-1; online stage 3.1.3). The historical
+        // local-seat-only single mask made the two seats' simulations diverge
+        // whenever their inputs differed (GGPO never cross-checks state, §15.1).
+        fi.buttons = inputs[0];
+        fi.buttons2 = static_cast<uint16_t>(inputs[1]);
+        fi.useButtons2 = true;
+    }
+    else
+    {
+        // Solo/synctest: historical local-seat behavior (inputs[seatIdx]).
+        const int seatIdx = (_localSeat >= 1 && _localSeat <= GGPO_MAX_PLAYERS) ? (_localSeat - 1) : 0;
+        fi.buttons = inputs[seatIdx];
+    }
+    if (ggpoSeatLogEnabled())
+    {
+        std::cerr << "[ggpo:seat] frame=" << fi.frameNumber << " seat=" << _localSeat
+                  << " sent=0x" << std::hex << localButtons << " in0=0x" << inputs[0]
+                  << " in1=0x" << inputs[1] << " stepped=0x" << fi.buttons;
+        if (fi.useButtons2)
+        {
+            std::cerr << " p2=0x" << fi.buttons2;
+        }
+        std::cerr << std::dec << std::endl;
+    }
+    const auto phT3 = std::chrono::steady_clock::now();
+    const bool stepped = _runtime.step(fi);
+    const auto phT4 = std::chrono::steady_clock::now();
+    _stepTiming.add(ggpoElapsedUs(phT3, phT4));
+    if (!stepped)
+    {
+        std::cerr << "[ggpo] step did not advance (frame=" << fi.frameNumber << ")" << std::endl;
+        return false;
+    }
+    ggpo_advance_frame(_session);
+    const auto phT5 = std::chrono::steady_clock::now();
+    if (phaseTiming)
+    {
+        // Aggregated window writes (PS2X_PHASE_TIMING_AGG_MS>0; user directive 2026-12-13):
+        // buffer per-phase samples and write one [ggpo:phase:agg] line per window instead
+        // of per-frame [ggpo:phase:adv] writes. Legacy (unset/0) keeps per-frame writes.
+        static const uint64_t kPhaseAggMs = []() -> uint64_t
+        {
+            const char *v = std::getenv("PS2X_PHASE_TIMING_AGG_MS");
+            if (v == nullptr || *v == '\0') { return 0ull; }
+            const unsigned long parsed = std::strtoul(v, nullptr, 10);
+            return parsed > 0ul ? static_cast<uint64_t>(parsed) : 0ull;
+        }();
+        if (kPhaseAggMs == 0ull)
+        {
+            std::cerr << "[ggpo:phase:adv] frame=" << fi.frameNumber
+                      << " addInput=" << ggpoElapsedUs(phT0, phT1)
+                      << " syncInput=" << ggpoElapsedUs(phT1, phT2)
+                      << " seatLog=" << ggpoElapsedUs(phT2, phT3)
+                      << " step=" << ggpoElapsedUs(phT3, phT4)
+                      << " advFrame=" << ggpoElapsedUs(phT4, phT5)
+                      << std::endl;
+        }
+        else
+        {
+            static uint64_t aggAdd = 0, aggSync = 0, aggSeat = 0, aggStep = 0, aggAdv = 0;
+            static uint64_t aggStepMax = 0, aggAdvMax = 0;
+            static uint64_t aggFrames = 0;
+            static auto aggStart = std::chrono::steady_clock::now();
+            aggAdd += ggpoElapsedUs(phT0, phT1);
+            aggSync += ggpoElapsedUs(phT1, phT2);
+            aggSeat += ggpoElapsedUs(phT2, phT3);
+            const uint64_t stepUs = ggpoElapsedUs(phT3, phT4);
+            const uint64_t advUs = ggpoElapsedUs(phT4, phT5);
+            aggStep += stepUs;
+            aggAdv += advUs;
+            if (stepUs > aggStepMax) { aggStepMax = stepUs; }
+            if (advUs > aggAdvMax) { aggAdvMax = advUs; }
+            ++aggFrames;
+            const auto nowAgg = std::chrono::steady_clock::now();
+            const double winS = std::chrono::duration<double>(nowAgg - aggStart).count();
+            if (winS * 1000.0 >= static_cast<double>(kPhaseAggMs))
+            {
+                const double f = aggFrames > 0 ? static_cast<double>(aggFrames) : 1.0;
+                std::cerr << "[ggpo:phase:agg] frames=" << aggFrames
+                          << " win_s=" << winS
+                          << " addInput_avg_us=" << (aggAdd / f)
+                          << " syncInput_avg_us=" << (aggSync / f)
+                          << " seatLog_avg_us=" << (aggSeat / f)
+                          << " step_avg_us=" << (aggStep / f)
+                          << " step_max_us=" << aggStepMax
+                          << " advFrame_avg_us=" << (aggAdv / f)
+                          << " advFrame_max_us=" << aggAdvMax << std::endl;
+                aggAdd = aggSync = aggSeat = aggStep = aggAdv = 0;
+                aggStepMax = aggAdvMax = 0;
+                aggFrames = 0;
+                aggStart = nowAgg;
+            }
+        }
+    }
+    return true;
+}
+
+void Ps2GgpoSession::pumpNetwork(int timeoutMs)
+{
+    if (_session != nullptr)
+    {
+        ggpo_idle(_session, timeoutMs);
+    }
+}
+
+void Ps2GgpoSession::logPeerStats(uint64_t driverFrame)
+{
+    // Item 1 (2026-12-14): peer running-frame observable for the input-
+    // reflection record ("opponent seat confirmed frame"). Env-gated; silent
+    // when there is no session or no remote player (solo/synctest).
+    if (!ggpoPeerStatsLogEnabled() || _session == nullptr)
+    {
+        return;
+    }
+    if (_remotePlayerHandle == GGPO_INVALID_HANDLE)
+    {
+        return;
+    }
+    GGPONetworkStats stats{};
+    const GGPOErrorCode rc = ggpo_get_network_stats(
+        _session, static_cast<GGPOPlayerHandle>(_remotePlayerHandle), &stats);
+    if (!GGPO_SUCCEEDED(rc))
+    {
+        return;
+    }
+    // remote_frames_behind = our running frame - remote running frame
+    // (ggponet.h timesync docs), so the peer's frame in the caller's space is
+    // driverFrame - remote_behind. local_frames_behind = remote - ours.
+    const long long peerFrame =
+        static_cast<long long>(driverFrame) - stats.timesync.remote_frames_behind;
+    // Addendum 51/54 (2026-12-14): buffer the line instead of a per-frame cerr
+    // write (the measured 0.3 frame/s cost source). One-shot flush at run end
+    // plus a kill-safety valve every kPeerStatsFlushEvery appends; line format
+    // unchanged so item1_input_check still parses it.
+    constexpr uint64_t kPeerStatsFlushEvery = 300;
+    std::ostringstream line;
+    line << "[ggpo:peer-stats] frame=" << driverFrame
+         << " local_behind=" << stats.timesync.local_frames_behind
+         << " remote_behind=" << stats.timesync.remote_frames_behind
+         << " peer_frame=" << peerFrame
+         << " ping_ms=" << stats.network.ping
+         << " send_q=" << stats.network.send_queue_len
+         << " recv_q=" << stats.network.recv_queue_len << '\n';
+    m_peerStatsBuf += line.str();
+    ++m_peerStatsAppends;
+    if (m_peerStatsAppends % kPeerStatsFlushEvery == 0)
+    {
+        flushPeerStats();
+    }
+}
+
+void Ps2GgpoSession::flushPeerStats()
+{
+    if (m_peerStatsBuf.empty())
+    {
+        return;
+    }
+    std::cerr << m_peerStatsBuf;
+    m_peerStatsBuf.clear();
+}
+
+bool Ps2GgpoSession::onBeginGame(const char * /*game*/)
+{
+    // Deprecated by GGPO; must be implemented but carries no state.
+    return true;
+}
+
+GameState *Ps2GgpoSession::findState(uint32_t frame)
+{
+    if (_stateRing.empty())
+    {
+        return nullptr;
+    }
+    const std::unique_ptr<StateSlot> &slot = _stateRing[frame % kStateRingSlots];
+    if (!slot)
+    {
+        return nullptr;
+    }
+    return (slot->frame == frame) ? &slot->state : nullptr;
+}
+
+bool Ps2GgpoSession::onSaveGameState(unsigned char **buffer, int *len, int *checksum, int frame)
+{
+    if (buffer == nullptr || len == nullptr || checksum == nullptr)
+    {
+        return false;
+    }
+    // Timing: save + checksum = the per-frame save cost (perf verification,
+    // user request 2026-12-09: rollback-overhead measurement).
+    const auto tSave0 = std::chrono::steady_clock::now();
+    const uint32_t f = static_cast<uint32_t>(frame);
+    // Ring slot reuse: the slot's rdram buffer persists, so saveState re-copies
+    // into an already-32MB vector (warm ~3.5ms) instead of cold-allocating 32MB
+    // per frame (the old std::map inserted a fresh empty GameState per key).
+    const std::unique_ptr<StateSlot> &slot = _stateRing[f % kStateRingSlots];
+    slot->frame = f;
+    GameState &state = slot->state;
+    const bool useDelta = ggpoDeltaSaveEnabled();
+    const bool isBase = useDelta && (f % kGgpoBaseInterval) == 0u;
+    const bool dbg = ggpoDebugEnabled();
+    uint32_t dbgPages = 0;
+    if (useDelta && isBase)
+    {
+        // §14.1-E rolling base: full snapshot every N frames. Reset dirty tracking
+        // right after so the following delta captures exactly the writes since
+        // this base (saveState itself does not consume the bitmap).
+        _runtime.saveState(state);
+        _runtime.resetRdramDirtyTracking();
+    }
+    else if (useDelta)
+    {
+        // §14.1-E delta: dirty-page rdram list (bitmap consumed) + always-full
+        // remainder; state.rdram stays empty for delta entries.
+        if (dbg)
+        {
+            dbgPages = _runtime.rdramDirtyPageCount();
+        }
+        _runtime.saveStateDelta(state);
+    }
+    else
+    {
+        // Bisect mode (PS2X_GGPO_DELTA=0): full save for every frame (no delta,
+        // no base rotation, no eviction — short diagnostic runs only).
+        _runtime.saveState(state);
+    }
+    const auto tSave1 = std::chrono::steady_clock::now();
+
+    // Checksum: hash the LIVE runtime rdram, not state.rdram — delta entries carry
+    // an empty rdram vector, so hashing the stored state would yield a constant
+    // and defeat synctest verification (design §14.5). Full subsystem coverage in
+    // synctest mode (where GGPO compares predicted-vs-actual checksums).
+    uint64_t hr = ggpoSessionRdramHash64(_runtime.memory().getRDRAM(), PS2_RAM_SIZE);
+    uint64_t h = hr;
+    if (_synctestMode)
+    {
+        SaveStatePartsHash parts{};
+        _runtime.computeSaveStatePartsHash(parts);
+        h ^= parts.aggregate;
+    }
+    const auto tSave2 = std::chrono::steady_clock::now();
+    // save-timing split: saveState copy vs checksum hash (cold-alloc analysis).
+    _saveStateTiming.add(ggpoElapsedUs(tSave0, tSave1));
+    _checksumTiming.add(ggpoElapsedUs(tSave1, tSave2));
+    // Item 1 (2026-12-14): rollback-depth baseline + per-frame cross-seat state
+    // fingerprint (the live rdram hash GGPO already computes; PS2X_ONLINE_INPUT_LOG).
+    _lastSavedFrame = f;
+    if (ggpoChecksumLogEnabled())
+    {
+        std::cerr << "[ggpo:state-checksum] frame=" << f << " seat=" << _localSeat
+                  << " rdram=0x" << std::hex << hr << std::dec << std::endl;
+    }
+    if (dbg)
+    {
+        _debugRdramHash[f] = hr;
+        std::cerr << "[ggpo:dbg] save frame=" << f
+                  << " mode=" << (!useDelta ? "full" : (isBase ? "base" : "delta"))
+                  << " pages=" << dbgPages
+                  << " deltaStoredPages=" << state.rdramDirtyPages.size()
+                  << " rdramHash=0x" << std::hex << hr << std::dec << std::endl;
+        // Save-time completeness self-check (corrected 2026-12-11). The previous
+        // version reconstructed base(b) + delta(f) ALONE, but delta(f) is per-frame
+        // (saveStateDelta consumes the bitmap at every save), so pages written
+        // earlier in the base interval — correctly captured by the chain deltas
+        // delta(b+1)..delta(f-1) — were falsely reported as "missed". That
+        // diagnostic artifact is what made iso9 conclude "delta LOSSY" / heap-gp-
+        // runtime marking gaps, even though the load-time chain restore in
+        // onLoadGameState matched (match=1) and the DELTA determinism test was
+        // divergent=0. Correct check: reconstruct base(b) + the FULL chain
+        // delta(b+1)..delta(f) — the same cumulative reconstruction onLoadGameState
+        // performs for rollback — and compare against live rdram. match=1 +
+        // diffPages=0 proves the chain fully reconstructs live state => marking
+        // complete; any diffPages>0 are real missed chokepoints (writer regions).
+        if (useDelta && !isBase)
+        {
+            const uint32_t b = f - (f % kGgpoBaseInterval);
+            GameState *const bitState = findState(b);
+            if (bitState != nullptr && !bitState->rdramDeltaEncoded &&
+                bitState->rdram.size() == PS2_RAM_SIZE)
+            {
+                std::vector<uint8_t> recon(bitState->rdram);
+                bool chainOk = true;
+                for (uint32_t t = b + 1u; t <= f; ++t)
+                {
+                    const GameState *const ds = (t == f) ? &state : findState(t);
+                    if (ds == nullptr || !ds->rdramDeltaEncoded)
+                    {
+                        chainOk = false;
+                        break;
+                    }
+                    for (size_t i = 0; i < ds->rdramDirtyPages.size(); ++i)
+                    {
+                        const uint32_t page = ds->rdramDirtyPages[i];
+                        if (page < PS2_RAM_DIRTY_PAGE_COUNT)
+                        {
+                            std::memcpy(recon.data() + static_cast<size_t>(page) * 4096u,
+                                        ds->rdramDirtyData.data() + i * 4096u, 4096u);
+                        }
+                    }
+                }
+                if (!chainOk)
+                {
+                    std::cerr << "[ggpo:dbg] selfcheck frame=" << f
+                              << " chain-gap (a delta in base+1..frame is missing)"
+                              << std::endl;
+                }
+                else
+                {
+                    const uint64_t rh = ggpoSessionRdramHash64(recon.data(), recon.size());
+                    const uint8_t *const reconR = recon.data();
+                    const uint8_t *const liveR = _runtime.memory().getRDRAM();
+                    uint32_t diffCount = 0;
+                    int logged = 0;
+                    for (uint32_t page = 0; page < PS2_RAM_DIRTY_PAGE_COUNT; ++page)
+                    {
+                        if (std::memcmp(reconR + static_cast<size_t>(page) * 4096u,
+                                        liveR + static_cast<size_t>(page) * 4096u,
+                                        4096u) != 0)
+                        {
+                            ++diffCount;
+                            if (logged < 64)
+                            {
+                                std::cerr << "[ggpo:dbg] missed page " << page << " (addr 0x"
+                                          << std::hex << (static_cast<uint64_t>(page) * 4096u)
+                                          << std::dec << ")";
+                                if (logged < 6)
+                                {
+                                    const uint8_t *const ob =
+                                        reconR + static_cast<size_t>(page) * 4096u;
+                                    const uint8_t *const nb =
+                                        liveR + static_cast<size_t>(page) * 4096u;
+                                    std::cerr << " recon=";
+                                    for (int i = 0; i < 16; ++i)
+                                    {
+                                        std::cerr << std::hex << static_cast<int>(ob[i]);
+                                    }
+                                    std::cerr << " live=";
+                                    for (int i = 0; i < 16; ++i)
+                                    {
+                                        std::cerr << std::hex << static_cast<int>(nb[i]);
+                                    }
+                                }
+                                std::cerr << std::dec << std::endl;
+                                ++logged;
+                            }
+                        }
+                    }
+                    std::cerr << "[ggpo:dbg] selfcheck frame=" << f << " reconHash=0x"
+                              << std::hex << rh << std::dec << " match=" << ((rh == hr) ? 1 : 0)
+                              << " diffPages=" << diffCount << std::endl;
+                }
+            }
+        }
+    }
+    _saveTiming.add(ggpoElapsedUs(tSave0, std::chrono::steady_clock::now()));
+
+    // §14.1-E: the state ring (slot = frame % kStateRingSlots) reuses slots by
+    // frame parity, so frames older than kStateRingSlots are implicitly dropped
+    // (their slots overwritten) as the simulation advances. R (64) far exceeds
+    // the retention window (rollback ~[cur-10,cur]; delta chain [B-N,cur] < 20),
+    // so no live frame is evicted while reachable. No explicit eviction needed.
+
+    auto *handle = new GgpoStateHandle{f};
+    *buffer = reinterpret_cast<unsigned char *>(handle);
+    *len = static_cast<int>(sizeof(GgpoStateHandle));
+    *checksum = static_cast<int>(h ^ (h >> 32));
+    return true;
+}
+
+bool Ps2GgpoSession::onLoadGameState(unsigned char *buffer, int /*len*/)
+{
+    if (buffer == nullptr)
+    {
+        return false;
+    }
+    const uint32_t frame = reinterpret_cast<const GgpoStateHandle *>(buffer)->frame;
+    // Item 1 (2026-12-14): rollback event + depth (PS2X_ONLINE_INPUT_LOG).
+    // depth = frames re-simulated to reach this load target (lastSaved - loaded).
+    if (ggpoInputLogEnabled())
+    {
+        const uint32_t lastSaved = _lastSavedFrame;
+        const long depth = (lastSaved != 0xFFFFFFFFu)
+                               ? static_cast<long>(lastSaved) - static_cast<long>(frame)
+                               : -1L;
+        std::cerr << "[ggpo:rollback] seat=" << _localSeat << " loaded=" << frame
+                  << " lastSaved=" << lastSaved << " depth=" << depth << std::endl;
+    }
+    GameState *const cur = findState(frame);
+    if (cur == nullptr)
+    {
+        std::cerr << "[ggpo:load] frame " << frame << " not found in state ring" << std::endl;
+        return false;
+    }
+    const auto tLoad0 = std::chrono::steady_clock::now();
+    if (cur->rdramDeltaEncoded)
+    {
+        // §14.1-E chain restore: walk down to the retained full base, load it,
+        // then apply each delta on top in order. loadStateDelta's contract is
+        // "current rdram == the delta's base", which holds frame-by-frame along
+        // the chain (base load, then delta B+1, B+2, ...).
+        uint32_t base = frame;
+        while (base > 0u)
+        {
+            GameState *const bitState = findState(base);
+            if (bitState == nullptr || !bitState->rdramDeltaEncoded)
+            {
+                break;
+            }
+            --base;
+        }
+        GameState *const baseState = findState(base);
+        if (baseState == nullptr || baseState->rdramDeltaEncoded)
+        {
+            std::cerr << "[ggpo:load] no full base retained for frame " << frame
+                      << " (base=" << base << ")" << std::endl;
+            return false;
+        }
+        _runtime.loadState(*baseState);
+        if (ggpoDebugEnabled())
+        {
+            const uint64_t bh = ggpoSessionRdramHash64(_runtime.memory().getRDRAM(), PS2_RAM_SIZE);
+            const auto bhash = _debugRdramHash.find(base);
+            std::cerr << "[ggpo:dbg] post-base-load frame=" << base << " liveHash=0x" << std::hex
+                      << bh << std::dec << " savedBaseHash=0x"
+                      << std::hex << (bhash != _debugRdramHash.end() ? bhash->second : 0) << std::dec
+                      << " match=" << ((bhash != _debugRdramHash.end() && bhash->second == bh) ? 1 : 0)
+                      << std::endl;
+        }
+        for (uint32_t t = base + 1u; t <= frame; ++t)
+        {
+            GameState *const ditState = findState(t);
+            if (ditState == nullptr || !ditState->rdramDeltaEncoded)
+            {
+                std::cerr << "[ggpo:load] delta chain gap at frame " << t << std::endl;
+                return false;
+            }
+            _runtime.loadStateDelta(*ditState);
+        }
+    }
+    else
+    {
+        _runtime.loadState(*cur);
+    }
+    if (ggpoDebugEnabled())
+    {
+        const uint64_t hr = ggpoSessionRdramHash64(_runtime.memory().getRDRAM(), PS2_RAM_SIZE);
+        const auto dit = _debugRdramHash.find(frame);
+        const bool match = (dit != _debugRdramHash.end()) && (dit->second == hr);
+        std::cerr << "[ggpo:dbg] load frame=" << frame
+                  << " mode=" << (cur->rdramDeltaEncoded ? "chain" : "full")
+                  << " recon=0x" << std::hex << hr << std::dec
+                  << " saved=0x" << std::hex << (dit != _debugRdramHash.end() ? dit->second : 0) << std::dec
+                  << " match=" << (match ? 1 : 0) << std::endl;
+    }
+    _loadTiming.add(ggpoElapsedUs(tLoad0, std::chrono::steady_clock::now()));
+    return true;
+}
+
+bool Ps2GgpoSession::onLogGameState(char *filename, unsigned char *buffer, int /*len*/)
+{
+    // Handle approach: the buffer is opaque, so log the frame it references. A full
+    // human-readable state dump (design §3.4 log_game_state) is a diagnostic nicety
+    // deferred; rollback correctness does not depend on it.
+    uint32_t frame = 0;
+    if (buffer != nullptr)
+    {
+        frame = reinterpret_cast<const GgpoStateHandle *>(buffer)->frame;
+    }
+    std::cerr << "[ggpo:log] frame=" << frame << (filename != nullptr ? " (file dump requested)" : "") << std::endl;
+    return true;
+}
+
+void Ps2GgpoSession::onFreeBuffer(void *buffer)
+{
+    if (buffer == nullptr)
+    {
+        return;
+    }
+    auto *handle = static_cast<GgpoStateHandle *>(buffer);
+    // §14.1-E: do NOT erase the side-table entry here. GGPO frees ring buffers
+    // ~10 frames behind, but frames below the ring are still chain anchors or
+    // chain steps for older live rollback targets (base B-N covers [B-N, B-1]).
+    // Side-table eviction is owned by the rolling-base rotation in
+    // onSaveGameState, which keeps exactly the retained window.
+    delete handle;
+}
+
+bool Ps2GgpoSession::onAdvanceFrame(int /*flags*/)
+{
+    // Called by GGPO during a rollback to re-simulate exactly one frame. Per
+    // ggponet.h: synchronize_input before the frame, ggpo_advance_frame after.
+    if (_session == nullptr)
+    {
+        return false;
+    }
+    // Released default for slots synchronize_input does not fill (see advanceOneFrame).
+    uint32_t inputs[GGPO_MAX_PLAYERS];
+    for (uint32_t i = 0; i < GGPO_MAX_PLAYERS; ++i)
+    {
+        inputs[i] = 0xFFFFu;
+    }
+    int disconnectFlags = 0;
+    GGPOErrorCode rc = ggpo_synchronize_input(_session, inputs, static_cast<int>(sizeof(inputs)), &disconnectFlags);
+    if (!GGPO_SUCCEEDED(rc))
+    {
+        std::cerr << "[ggpo:advance_frame] synchronize_input failed rc=" << static_cast<int>(rc) << std::endl;
+        return false;
+    }
+    PS2Runtime::FrameInput fi;
+    fi.frameNumber = _framesSimulated++;
+    if (_numPlayers >= 2)
+    {
+        // Per-port model (item 1, 2026-12-14): rollback re-simulation must use
+        // the same full input set as the forward frame (P1=inputs[0],
+        // P2=inputs[1]) or the re-simulated state would not match the saved one.
+        fi.buttons = inputs[0];
+        fi.buttons2 = static_cast<uint16_t>(inputs[1]);
+        fi.useButtons2 = true;
+    }
+    else
+    {
+        // Solo/synctest: historical local-seat behavior (inputs[seatIdx]).
+        const int seatIdx = (_localSeat >= 1 && _localSeat <= GGPO_MAX_PLAYERS) ? (_localSeat - 1) : 0;
+        fi.buttons = inputs[seatIdx];
+    }
+    const auto tStep0 = std::chrono::steady_clock::now();
+    const bool stepped = _runtime.step(fi);
+    _stepTiming.add(ggpoElapsedUs(tStep0, std::chrono::steady_clock::now()));
+    if (!stepped)
+    {
+        std::cerr << "[ggpo:advance_frame] step did not advance (frame=" << fi.frameNumber << ")" << std::endl;
+        return false;
+    }
+    ggpo_advance_frame(_session);
+    return true;
+}
+
+void Ps2GgpoSession::printTimingSummary() const
+{
+    // Perf-verification summary (user request 2026-12-09): count + min/avg/max
+    // microseconds per op. save = saveState+checksum per saved frame; load =
+    // loadState per rollback frame; step = guest-frame simulation (driver loop +
+    // rollback re-simulation). 60fps budget reference: 16,667 us/frame.
+    const auto line = [](const char *name, const OpTiming &t)
+    {
+        std::cerr << "[ggpo:timing] " << name
+                  << " n=" << t.count
+                  << " us min/avg/max=" << (t.count ? t.minUs : 0) << "/"
+                  << static_cast<uint64_t>(t.avgUs()) << "/" << t.maxUs
+                  << std::endl;
+    };
+    line("save", _saveTiming);
+    line("saveState", _saveStateTiming);
+    line("checksum", _checksumTiming);
+    line("load", _loadTiming);
+    line("step", _stepTiming);
+}
+
+#else // !PS2X_GGPO_AVAILABLE — stub fallback (GGPO artifacts not vendored)
+
+Ps2GgpoSession::Ps2GgpoSession(PS2Runtime &runtime) : _runtime(runtime) {}
+
+Ps2GgpoSession::~Ps2GgpoSession() = default;
+
+bool Ps2GgpoSession::startSession(int, unsigned short, int, int, const char *, unsigned short)
+{
+    std::cerr << "[ggpo] GGPO unavailable (third_party/ggpo artifacts missing); session not started. "
+                 "Vendor via docs/ai/tmp/ggpo_vendor_stage1.ps1"
+              << std::endl;
+    return false;
+}
+
+bool Ps2GgpoSession::waitForPeerSync(int) { return false; }
+
+bool Ps2GgpoSession::startSynctest(int, int)
+{
+    std::cerr << "[ggpo] GGPO unavailable (third_party/ggpo artifacts missing); synctest not started." << std::endl;
+    return false;
+}
+
+void Ps2GgpoSession::shutdown() {}
+
+bool Ps2GgpoSession::advanceOneFrame(uint32_t) { return false; }
+
+void Ps2GgpoSession::pumpNetwork(int) {}
+
+void Ps2GgpoSession::logPeerStats(uint64_t) {}
+
+void Ps2GgpoSession::flushPeerStats() {}
+
+bool Ps2GgpoSession::onBeginGame(const char *) { return true; }
+
+bool Ps2GgpoSession::onSaveGameState(unsigned char **, int *, int *, int) { return false; }
+
+bool Ps2GgpoSession::onLoadGameState(unsigned char *, int) { return false; }
+
+bool Ps2GgpoSession::onLogGameState(char *, unsigned char *, int) { return true; }
+
+void Ps2GgpoSession::onFreeBuffer(void *) {}
+
+bool Ps2GgpoSession::onAdvanceFrame(int) { return false; }
+
+void Ps2GgpoSession::printTimingSummary() {}
+
+#endif // PS2X_GGPO_AVAILABLE

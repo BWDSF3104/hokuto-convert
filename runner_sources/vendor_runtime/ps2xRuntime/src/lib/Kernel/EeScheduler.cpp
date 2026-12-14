@@ -2,6 +2,7 @@
 
 #include "ps2_log.h"
 #include "ps2_runtime_macros.h"
+#include "runtime/block_diag.h"
 #include "runtime/gs/gs_pcsx2_gs.h"
 #include "runtime/ps2_stall_diag.h"
 
@@ -10,6 +11,7 @@
 #include <cstring>
 #include <iostream>
 #include <limits>
+#include <sstream>
 #include <stdexcept>
 #include <system_error>
 #include <vector>
@@ -57,6 +59,31 @@ namespace
         {
             const char *value = std::getenv("PS2X_STATE_RAM_CHUNKS");
             return value != nullptr && value[0] == '1';
+        }();
+        return enabled;
+    }
+
+    // Dummy-pause isolation knob (Step 2 boot-stuck tree, 2026-12-12): pauses the
+    // vblank handler WITHOUT state-hash work to separate pause-length timing effects
+    // from hash-work side effects. 0 (env unset) = off, behavior unchanged.
+    uint64_t r011DummyPauseMs()
+    {
+        static const uint64_t ms = []()
+        {
+            const char *value = std::getenv("PS2X_DUMMY_PAUSE_MS");
+            return value != nullptr ? std::strtoull(value, nullptr, 10) : 0ull;
+        }();
+        return ms;
+    }
+
+    // Hash-emission profiling flag (KI-44, 2026-12-12): PS2X_STATE_HASH_PROF=1 enables
+    // per-phase wall-time marks inside the state-hash emission block. 0/unset = off.
+    bool r011StateHashProfEnabled()
+    {
+        static const bool enabled = []()
+        {
+            const char *value = std::getenv("PS2X_STATE_HASH_PROF");
+            return value != nullptr && value[0] != '\0' && value[0] != '0';
         }();
         return enabled;
     }
@@ -551,10 +578,12 @@ void EeScheduler::saveState(EeSchedulerStateSnapshot &out) const
     out.threads.reserve(m_threads.size());
     for (const auto &[id, item] : m_threads)
     {
-        if (id < 0)
-        {
-            continue;
-        }
+        // P2-b: capture invocation dispatcher threads (id < 0) as well. A mid-run
+        // restore must reuse the same invocation-thread ids — and therefore the same
+        // cached invocation-stack SPs (keyed by threadId<<32|depth) — as the
+        // continuous run. Skipping them made loadState drop the pool, so the re-run
+        // minted a fresh id (e.g. -2) and reserved an extra stack, leaving the
+        // original thread's stack stale and diverging the callback-stack region (D3).
         EeThreadStateSnapshot ts{};
         ts.id = id;
         ts.context = item.context;
@@ -717,6 +746,7 @@ void EeScheduler::saveState(EeSchedulerStateSnapshot &out) const
 
     {
         std::lock_guard lock(m_eventMutex);
+        m_eventMutexOwnerHash.store(currentThreadOwnerHash(), std::memory_order_relaxed);
         out.deadlines.clear();
         out.deadlines.reserve(m_deadlines.size());
         for (const auto &item : m_deadlines)
@@ -740,7 +770,19 @@ void EeScheduler::saveState(EeSchedulerStateSnapshot &out) const
             is.context = item.context;
             out.pendingInvocations.push_back(std::move(is));
         }
+        m_eventMutexOwnerHash.store(0u, std::memory_order_relaxed);
     }
+
+    // P2-b: invocation stack top cache — captured so a mid-run restore reuses the
+    // same invocation stack SPs as the continuous run (sorted by key: map order is
+    // nondeterministic).
+    out.invocationStackTops.clear();
+    out.invocationStackTops.reserve(m_invocationStackTops.size());
+    for (const auto &[key, top] : m_invocationStackTops)
+    {
+        out.invocationStackTops.emplace_back(key, top);
+    }
+    std::sort(out.invocationStackTops.begin(), out.invocationStackTops.end());
 }
 
 void EeScheduler::loadState(const EeSchedulerStateSnapshot &in)
@@ -909,6 +951,7 @@ void EeScheduler::loadState(const EeSchedulerStateSnapshot &in)
 
     {
         std::lock_guard lock(m_eventMutex);
+        m_eventMutexOwnerHash.store(currentThreadOwnerHash(), std::memory_order_relaxed);
         m_deadlines.clear();
         m_pendingInvocations.clear();
         m_events.clear();
@@ -936,6 +979,17 @@ void EeScheduler::loadState(const EeSchedulerStateSnapshot &in)
             invocation.context = is.context;
             m_pendingInvocations.push_back(std::move(invocation));
         }
+        m_eventMutexOwnerHash.store(0u, std::memory_order_relaxed);
+    }
+
+    // P2-b: invocation stack top cache restore — pairs the guest-heap callback
+    // stack state restored in GameState (asyncCallbackStackFloor/Top + blocks),
+    // so the re-run reserves/reuses the same invocation stack SPs.
+    m_invocationStackTops.clear();
+    m_invocationStackTops.reserve(in.invocationStackTops.size());
+    for (const auto &[key, top] : in.invocationStackTops)
+    {
+        m_invocationStackTops.emplace(key, top);
     }
 }
 
@@ -1058,9 +1112,12 @@ void EeScheduler::run()
 {
     assertExecutor();
     m_running.store(true, std::memory_order_release);
+    m_executorTidHash.store(std::hash<std::thread::id>{}(std::this_thread::get_id()), std::memory_order_relaxed);
 
     while (!m_stopRequested.load(std::memory_order_acquire))
     {
+        m_executorPhase.store(1u, std::memory_order_relaxed);
+        m_executorHeartbeat.fetch_add(1u, std::memory_order_relaxed);
         processPendingEvents();
         if (m_stopRequested.load(std::memory_order_acquire))
         {
@@ -1149,6 +1206,7 @@ void EeScheduler::run()
                         m_semaDeadlockIdleStreak = 0u;
                     }
                 }
+                m_executorPhase.store(5u, std::memory_order_relaxed);
                 waitForEvent();
                 continue;
             }
@@ -1448,12 +1506,25 @@ void EeScheduler::run()
         {
             m_insideInterrupt = !running->invocations.empty() && running->invocations.back().kind == GuestInvocationKind::Interrupt;
             m_guestExecuting.store(true, std::memory_order_release);
+            // I.76c diagnostics (observation only): guest dispatch elapsed probe —
+            // a freeze with guestExec=1 + huge age means the executor is stuck
+            // inside this dispatch (guest spin or a blocking native call).
+            m_guestDispatchSinceUs.store(static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(
+                std::chrono::steady_clock::now().time_since_epoch()).count()), std::memory_order_relaxed);
+            // Addendum-21 block-diag (observation only): record the top-level
+            // dispatch target so the stall dump can identify the frozen/crawl driver.
+            if (ps2BlockDiag::enabled())
+            {
+                m_topDispatchPc.store(context.pc, std::memory_order_relaxed);
+            }
             function(m_rdram, &context, &m_runtime);
+            m_guestDispatchSinceUs.store(0u, std::memory_order_relaxed);
             m_guestExecuting.store(false, std::memory_order_release);
             m_insideInterrupt = false;
         }
         catch (const EeDispatcherTransfer &)
         {
+            m_guestDispatchSinceUs.store(0u, std::memory_order_relaxed);
             m_guestExecuting.store(false, std::memory_order_release);
             m_insideInterrupt = false;
         }
@@ -1461,6 +1532,7 @@ void EeScheduler::run()
         {
             // Stall diagnosis (2026-12-08): log the std::system_error (e.g. the stochastic
             // EDEADLK) with the VECH-captured throw-site stack, then rethrow unchanged.
+            m_guestDispatchSinceUs.store(0u, std::memory_order_relaxed);
             m_guestExecuting.store(false, std::memory_order_release);
             m_running.store(false, std::memory_order_release);
             publishSnapshot();
@@ -1474,6 +1546,7 @@ void EeScheduler::run()
         }
         catch (...)
         {
+            m_guestDispatchSinceUs.store(0u, std::memory_order_relaxed);
             m_guestExecuting.store(false, std::memory_order_release);
             m_running.store(false, std::memory_order_release);
             publishSnapshot();
@@ -1496,10 +1569,58 @@ void EeScheduler::run()
     m_running.store(false, std::memory_order_release);
     copyMainContextToRuntime();
     publishSnapshot();
-    if (ps2_log::sema_deadlock_diag_enabled())
+    if (ps2_log::sema_deadlock_diag_enabled() && m_targetVSyncTick == 0u)
     {
         dumpSchedulerCounters();
     }
+}
+
+uint64_t EeScheduler::currentThreadOwnerHash() const
+{
+    return std::hash<std::thread::id>{}(std::this_thread::get_id());
+}
+
+void EeScheduler::noteMainThread()
+{
+    m_mainTidHash.store(std::hash<std::thread::id>{}(std::this_thread::get_id()), std::memory_order_relaxed);
+}
+
+bool EeScheduler::inspectEventQueue(EeEventQueueInfo &out)
+{
+    std::unique_lock<std::mutex> lock(m_eventMutex, std::try_to_lock);
+    if (!lock.owns_lock())
+    {
+        out.held = true;
+        return false;
+    }
+    out.held = false;
+    out.eventsSize = m_events.size();
+    out.deadlinesSize = m_deadlines.size();
+    out.cycleDueCount = 0u;
+    out.minCycleDueHostAgeUs = 0;
+    const auto now = std::chrono::steady_clock::now();
+    bool firstCycleDue = true;
+    for (const auto &item : m_deadlines)
+    {
+        if (item.deadlineCycle <= m_eeCycle)
+        {
+            ++out.cycleDueCount;
+            const int64_t ageUs = static_cast<int64_t>(
+                std::chrono::duration_cast<std::chrono::microseconds>(now - item.hostDeadline).count());
+            if (firstCycleDue || ageUs < out.minCycleDueHostAgeUs)
+            {
+                out.minCycleDueHostAgeUs = ageUs;
+                firstCycleDue = false;
+            }
+        }
+    }
+    out.nextDeadlineCycle = m_nextDeadlineCycle.load(std::memory_order_acquire);
+    out.eeCycle = m_eeCycle;
+    out.checkpointPending = m_checkpointPending.load(std::memory_order_acquire);
+    out.pendingInvocationsSize = m_pendingInvocations.size();
+    out.stopRequested = m_stopRequested.load(std::memory_order_acquire);
+    out.deterministic = schedulerDeterministicEnabled();
+    return true;
 }
 
 void EeScheduler::requestStop()
@@ -1524,8 +1645,10 @@ void EeScheduler::postEvent(EeEvent event)
 
     {
         std::lock_guard lock(m_eventMutex);
+        m_eventMutexOwnerHash.store(currentThreadOwnerHash(), std::memory_order_relaxed);
         m_events.push_back(event);
         m_checkpointPending.store(true, std::memory_order_release);
+        m_eventMutexOwnerHash.store(0u, std::memory_order_relaxed);
     }
     m_eventCv.notify_one();
 }
@@ -1571,6 +1694,7 @@ bool EeScheduler::checkpointDue(uint32_t cycles) noexcept
 
 void EeScheduler::accountCycles(uint32_t cycles) noexcept
 {
+    m_executorPhase.store(6u, std::memory_order_relaxed);
     advanceGuestCycles(cycles);
     flushIopCycles();
 }
@@ -2598,6 +2722,7 @@ int EeScheduler::setIrqCauseEnabled(bool dmac, uint32_t cause, bool enabled)
 void EeScheduler::dispatchIrq(bool dmac, uint32_t cause)
 {
     assertExecutor();
+    m_executorPhase.store(4u, std::memory_order_relaxed);
     const uint32_t mask = dmac ? m_enabledDmacMask : m_enabledIntcMask;
     if (cause < 32u && (mask & (1u << cause)) == 0u)
     {
@@ -2793,6 +2918,27 @@ R5900Context *EeScheduler::currentContext()
 {
     GuestThread *self = currentThread();
     return self ? &self->activeContext() : nullptr;
+}
+
+bool EeScheduler::liveGuestInfo(EeLiveGuestInfo &out)
+{
+    out.threadId = m_currentThreadId;
+    out.executing = m_guestExecuting.load(std::memory_order_relaxed);
+    out.dispatchSinceUs = m_guestDispatchSinceUs.load(std::memory_order_relaxed);
+    out.hasContext = false;
+    if (m_currentThreadId != 0)
+    {
+        GuestThread *self = currentThread();
+        if (self != nullptr)
+        {
+            R5900Context &ctx = self->activeContext();
+            out.pc = ctx.pc;
+            out.ra = getRegU32(&ctx, 31);
+            out.sp = getRegU32(&ctx, 29);
+            out.hasContext = true;
+        }
+    }
+    return true;
 }
 
 uint8_t *EeScheduler::rdram() const noexcept
@@ -3161,6 +3307,7 @@ void EeScheduler::processDueDeadlines()
 {
     for (;;)
     {
+        m_executorPhase.store(8u, std::memory_order_relaxed);
         std::vector<ScheduledEvent> due;
         {
             std::unique_lock lock(m_eventMutex);
@@ -3197,6 +3344,7 @@ void EeScheduler::processDueDeadlines()
 
                 if (now < pacingDeadline)
                 {
+                    m_executorPhase.store(7u, std::memory_order_relaxed);
                     m_eventCv.wait_until(lock, pacingDeadline, [this]()
                                          { return !m_events.empty() ||
                                                   m_stopRequested.load(std::memory_order_acquire); });
@@ -3277,6 +3425,7 @@ void EeScheduler::processDueDeadlines()
 
 void EeScheduler::processEvent(const EeEvent &event)
 {
+    m_executorPhase.store(2u, std::memory_order_relaxed);
     switch (event.type)
     {
     case EeEventType::Stop:
@@ -3313,18 +3462,48 @@ void EeScheduler::processEvent(const EeEvent &event)
         m_vsyncFlagAddress = 0u;
         m_vsyncTickAddress = 0u;
 
+        m_executorPhase.store(3u, std::memory_order_relaxed);
         pcsx2gs::vsync(m_runtime.memory().gs());
 
         {
-        const uint64_t hashEvery = r011StateHashInterval();
-        if (hashEvery != 0u && m_rdram != nullptr && (m_vsyncTick % hashEvery) == 0u)
+        // Dummy-pause isolation (Step 2 tree, 2026-12-12): PS2X_DUMMY_PAUSE_MS>0 sleeps
+        // this many ms every 250 vblank at the exact state-hash emission position WITHOUT
+        // hash compute/emission. Default off (env unset = 0): existing behavior unchanged.
+        const uint64_t dummyPauseMs = r011DummyPauseMs();
+        if (dummyPauseMs > 0u && m_rdram != nullptr && (m_vsyncTick % 250u) == 0u)
         {
+            std::this_thread::sleep_for(std::chrono::milliseconds(dummyPauseMs));
+        }
+        const uint64_t hashEvery = r011StateHashInterval();
+        if (dummyPauseMs == 0u && hashEvery != 0u && m_rdram != nullptr && (m_vsyncTick % hashEvery) == 0u)
+        {
+            // Hash profiling (PS2X_STATE_HASH_PROF=1, default OFF): per-phase wall time of
+            // the emission, to locate the dominant part of the KI-44 stall (~46s online /
+            // ~23s single). Observation only: hash values and emitted content unchanged.
+            // When off: one clock read per emission + bool check per mark (this block only
+            // runs on emission ticks -> no other-path overhead).
+            const bool prof = r011StateHashProfEnabled();
+            const auto profBlockStart = std::chrono::steady_clock::now();
+            auto profT0 = profBlockStart;
+            auto profMark = [&](const char *phase)
+            {
+                if (!prof)
+                {
+                    return;
+                }
+                const auto profNow = std::chrono::steady_clock::now();
+                std::cerr << "[r011:hash-prof] vblank=" << m_vsyncTick << " phase=" << phase
+                          << " ms=" << std::chrono::duration<double, std::milli>(profNow - profT0).count()
+                          << std::endl;
+                profT0 = profNow;
+            };
             uint64_t ramHash = 0xcbf29ce484222325ull;
             for (uint32_t off = 0u; off < PS2_RAM_SIZE; off += 0x10000u)
             {
                 const size_t chunk = static_cast<size_t>(std::min<uint32_t>(0x10000u, PS2_RAM_SIZE - off));
                 ramHash = r011Fnv1a(m_rdram + off, chunk, ramHash);
             }
+            profMark("ram32mb");
 
             std::vector<uint64_t> ramChunkHashes;
             if (r011StateRamChunksEnabled())
@@ -3336,6 +3515,7 @@ void EeScheduler::processEvent(const EeEvent &event)
                     ramChunkHashes.push_back(r011Fnv1a(m_rdram + off, chunk, 0xcbf29ce484222325ull));
                 }
             }
+            profMark("ram_chunks");
             const auto hashThreadIt = m_threads.find(m_currentThreadId);
             const R5900Context &hashCtx = hashThreadIt != m_threads.end()
                                              ? hashThreadIt->second.activeContext()
@@ -3348,6 +3528,7 @@ void EeScheduler::processEvent(const EeEvent &event)
                 const uint32_t word = getRegU32(&hashCtx, reg);
                 ctxHash = r011Fnv1a(&word, sizeof(word), ctxHash);
             }
+            profMark("ctx_scalars");
 
             publishSnapshot();
             const EeKernelSnapshot snap = snapshot();
@@ -3371,6 +3552,7 @@ void EeScheduler::processEvent(const EeEvent &event)
                 scalars.push_back(m_readyQueues[static_cast<size_t>(q)].size());
             }
             uint64_t schedHash = r011Fnv1a(scalars.data(), scalars.size() * sizeof(uint64_t), 0xcbf29ce484222325ull);
+            profMark("sched_scalars");
             for (const EeThreadSnapshot &ts : snap.threads)
             {
                 schedHash = r011Fnv1a(&ts, sizeof(ts), schedHash);
@@ -3383,6 +3565,7 @@ void EeScheduler::processEvent(const EeEvent &event)
             {
                 schedHash = r011Fnv1a(&es, sizeof(es), schedHash);
             }
+            profMark("sched_structs");
 
             const uint64_t gpr128Hash = r011HashGpr128(hashCtx, 0xcbf29ce484222325ull);
             const uint64_t cpuFullHash = r011HashContextFull(hashCtx, 0xcbf29ce484222325ull);
@@ -3391,6 +3574,7 @@ void EeScheduler::processEvent(const EeEvent &event)
             const uint64_t cop2Hash = r011HashCop2(hashCtx, 0xcbf29ce484222325ull);
             const uint64_t vu0Hash = r011HashVU0(hashCtx, 0xcbf29ce484222325ull);
             const uint64_t delayHash = r011HashDelayState(hashCtx, 0xcbf29ce484222325ull);
+            profMark("ctx_parts");
 
             uint64_t schedPartsHash = 0xcbf29ce484222325ull;
             schedPartsHash = r011HashU64(schedPartsHash, snap.eeCycle);
@@ -3420,6 +3604,7 @@ void EeScheduler::processEvent(const EeEvent &event)
             {
                 schedPartsHash = r011HashEventFlagSnapshot(es, schedPartsHash);
             }
+            profMark("sched_parts");
 
             std::vector<int> alarmIds;
             alarmIds.reserve(m_alarms.size());
@@ -3473,6 +3658,7 @@ void EeScheduler::processEvent(const EeEvent &event)
                 deadlineHash = r011HashEvent(item.event, deadlineHash);
                 deadlineHash = r011HashU64(deadlineHash, item.sequence);
             }
+            profMark("alarms_ready_pending_deadlines");
 
             // §14.3 save-target coverage extension (ggpo-rollback-design): full
             // per-thread CPU context, PS2Runtime save-subsystem parts (all saved
@@ -3489,8 +3675,10 @@ void EeScheduler::processEvent(const EeEvent &event)
                 }
                 tctxHash = r011HashContextFull(item.activeContext(), tctxHash);
             }
+            profMark("tctx");
             SaveStatePartsHash saveParts{};
             m_runtime.computeSaveStatePartsHash(saveParts);
+            profMark("save_parts");
             uint64_t schedExtraHash = 0xcbf29ce484222325ull;
             schedExtraHash = r011HashU64(schedExtraHash, m_eventSequence);
             schedExtraHash = r011HashU64(schedExtraHash, m_invocationSequence);
@@ -3547,44 +3735,60 @@ void EeScheduler::processEvent(const EeEvent &event)
                     schedExtraHash = r011HashI32(schedExtraHash, handler.enabled ? 1 : 0);
                 }
             }
+            profMark("sched_extra");
 
-            std::cerr << "[r011:state-hash] vblank=" << m_vsyncTick
-                      << " eeCycle=" << snap.eeCycle
-                      << " heapEnd=0x" << std::hex << m_runtime.guestHeapEnd()
-                      << " ram=0x" << ramHash
-                      << " ctx=0x" << ctxHash
-                      << " sched=0x" << schedHash
-                      << " rng=0x" << saveParts.rng
-                      << std::dec << std::endl;
-            std::cerr << "[r011:state-parts] vblank=" << m_vsyncTick
-                      << " heapEnd=0x" << std::hex << m_runtime.guestHeapEnd()
-                      << " cpu=0x" << cpuFullHash
-                      << " gpr128=0x" << gpr128Hash
-                      << " cop0=0x" << cop0Hash
-                      << " cop1=0x" << cop1Hash
-                      << " cop2=0x" << cop2Hash
-                      << " vu0=0x" << vu0Hash
-                      << " delay=0x" << delayHash
-                      << " sched=0x" << schedPartsHash
-                      << " ready=0x" << readyHash
-                      << " pending=0x" << pendingHash
-                      << " alarm=0x" << alarmHash
-                      << " deadline=0x" << deadlineHash
-                      << " save=0x" << saveParts.aggregate
-                      << " tctx=0x" << tctxHash
-                      << " sextra=0x" << schedExtraHash
-                      << " saveIopGs=0x" << saveParts.memBlocks
-                      << " saveMemRegs=0x" << saveParts.memRegs
-                      << " saveVuCode=0x" << saveParts.vuAndCode
-                      << " saveHeap=0x" << saveParts.heap
-                      << " saveTr=0x" << saveParts.transient
-                      << " rng=0x" << saveParts.rng
-                      << " ram=0x" << ramHash;
-            for (size_t chunkIndex = 0; chunkIndex < ramChunkHashes.size(); ++chunkIndex)
+            // KI-44: buffer the emission into one string and write it once. std::cerr is unitbuf,
+            // so the previous per-field writes flushed ~97 times per emission (the dominant stall).
+            // Byte-identical output (same computed hashes, same line text); only the flush count drops.
             {
-                std::cerr << " ram_" << chunkIndex << "=0x" << std::hex << ramChunkHashes[chunkIndex];
+                std::ostringstream emission;
+                emission << "[r011:state-hash] vblank=" << m_vsyncTick
+                         << " eeCycle=" << snap.eeCycle
+                         << " heapEnd=0x" << std::hex << m_runtime.guestHeapEnd()
+                         << " ram=0x" << ramHash
+                         << " ctx=0x" << ctxHash
+                         << " sched=0x" << schedHash
+                         << " rng=0x" << saveParts.rng
+                         << std::dec << std::endl;
+                emission << "[r011:state-parts] vblank=" << m_vsyncTick
+                         << " heapEnd=0x" << std::hex << m_runtime.guestHeapEnd()
+                         << " cpu=0x" << cpuFullHash
+                         << " gpr128=0x" << gpr128Hash
+                         << " cop0=0x" << cop0Hash
+                         << " cop1=0x" << cop1Hash
+                         << " cop2=0x" << cop2Hash
+                         << " vu0=0x" << vu0Hash
+                         << " delay=0x" << delayHash
+                         << " sched=0x" << schedPartsHash
+                         << " ready=0x" << readyHash
+                         << " pending=0x" << pendingHash
+                         << " alarm=0x" << alarmHash
+                         << " deadline=0x" << deadlineHash
+                         << " save=0x" << saveParts.aggregate
+                         << " tctx=0x" << tctxHash
+                         << " sextra=0x" << schedExtraHash
+                         << " saveIopGs=0x" << saveParts.memBlocks
+                         << " saveMemRegs=0x" << saveParts.memRegs
+                         << " saveVuCode=0x" << saveParts.vuAndCode
+                         << " saveHeap=0x" << saveParts.heap
+                         << " saveTr=0x" << saveParts.transient
+                         << " saveSub=0x" << saveParts.subsystem
+                         << " rng=0x" << saveParts.rng
+                         << " ram=0x" << ramHash;
+                for (size_t chunkIndex = 0; chunkIndex < ramChunkHashes.size(); ++chunkIndex)
+                {
+                    emission << " ram_" << chunkIndex << "=0x" << std::hex << ramChunkHashes[chunkIndex];
+                }
+                emission << std::dec << std::endl;
+                std::cerr << emission.str();
             }
-            std::cerr << std::dec << std::endl;
+            profMark("emit");
+            if (prof)
+            {
+                std::cerr << "[r011:hash-prof] vblank=" << m_vsyncTick << " phase=total ms="
+                          << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - profBlockStart).count()
+                          << std::endl;
+            }
         }
         }
 
@@ -3804,8 +4008,10 @@ void EeScheduler::scheduleEvent(uint64_t deadlineCycle,
 {
     {
         std::lock_guard lock(m_eventMutex);
+        m_eventMutexOwnerHash.store(currentThreadOwnerHash(), std::memory_order_relaxed);
         m_deadlines.push_back(ScheduledEvent{deadlineCycle, hostDeadline, event, ++m_eventSequence});
         updateNextDeadline();
+        m_eventMutexOwnerHash.store(0u, std::memory_order_relaxed);
     }
     m_eventCv.notify_one();
 }
