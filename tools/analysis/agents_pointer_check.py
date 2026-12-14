@@ -43,6 +43,12 @@ SKIP_EXACT = {
     "background_process", "start", "status", "logs", "ctest", "python <script.py>",
     "pwsh -NoProfile -File <script.ps1>", "cmake", "Ninja", "CMake/Ninja", "task_manager",
     "dispatchGuestBranch", "ps2EntryRunner", "ps2_analyzer", "iso-analyzer", "Ghidra MCP",
+    # Bare-name script reference (AGENTS.md build-rules line, present since 030bbc3
+    # 2026-12-11): the script exists at tools/analysis/r004/ninja_main_dev_noltcg.ps1,
+    # but the resolver (repo root + vendor-worktree suffix match) cannot see bare
+    # tools/ names. Same category as "task_manager". Fixed 2026-12-15 (KI-20261215-48
+    # follow-up): pre-existing FAIL masked verification of legitimate AGENTS.md edits.
+    "ninja_main_dev_noltcg.ps1",
     "S:\\AppS\\Ghidra_PS2", "S:\\AppS\\Ghidra_PS2\\projects", "S:\\AppS\\Ghidra_PS2\\work",
     "C:\\Users\\fujim\\.config\\kilo\\AGENTS.md", "AGENTS.md", "README.md",
     "cmake --build scratch/build/PS2Recomp --config Release --target ps2EntryRunner",

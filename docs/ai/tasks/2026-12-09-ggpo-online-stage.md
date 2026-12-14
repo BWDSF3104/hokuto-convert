@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（追加68: 夜間 follow-up 3 件 — ready barrier done値再評価＝結論 machine done 未到達＋done edge は battle entry 前提で無く廃止推奨（コード温存・無変更・default battle entry = 有効経路）/ LOAD_AT2＝採用見送り deferred（単一 LOAD 上書き検証済・再開条件明記）/ KI-47 静的解析→修正 88de615→検証（clean exit 実証 wall 50s）→control（修正前 release exe は 1006/1004 生存完走 6700/6600）→regression 判明→revert 2274040（source=994df2d 状態・判定 exe 整合・release 再 build 不要）→revert 確認 run（dev exe pre-fix 生存完走 6700/6600・wall 57s・KI-47 hang 非再現）。KI-47 Open 維持（non-block・self-healing）＋Option 4 何もしない推奨・semantics 判断 user 待ち。KI-48（AGENTS.md ninja パス stale→旧 exe 無効 run・修正済再実行）/KI-49（相互早期 1006・根因未確定・影響限定）起票。runner_sources=994df2d 状態（HEAD 整合）。判定 exe 無変更 release 994df2d）
+**Status**: 進行中（追加69: KI-48 解消 — AGENTS.md ninja 出力パス記載を unified_dev ツリーへ修正（user 承認・該当 line 116 のみ・旧 main_dev exe stale 注記付）＋pointer-check 事前 FAIL 修復（line 113 bare 名 030bbc3 から pre-existing・SKIP_EXACT 追加→result=OK checked=41）。M4 rule stale 修正 — delta gate ON default（2026-12-11 supersede）を適用例に反映・backlog サブ項目 (5) 削除。backlog 棚卸し — KI-42 vendor 同期は milestone 型で据え置き・R004 P0 は tsv 権威で書き換え見送り・profiles/保留項目は条件未達で据え置き。KI-47 は追加修正なし（revert 2274040 維持・Option 4 推奨維持・semantics 判断記録のみ残置）。判定 exe 無変更 release 994df2d）
 **Date**: 2026-12-09
-**Next Action**: user 実機コントローラテスト（明日: HID 反映＋Phase B charselect 操作＋(b) swap divergent-input 検証・判定 exe = release 994df2d 無変更・default battle entry trigger）。KI-47 修正 semantics 判断 user 待ち（Option 4 何もしない推奨・decisions/2026-12-15-ki47-peer-disconnect-clean-exit）。KI-48 AGENTS.md ninja パス記載修正 user 承認待ち（write-protected）。KI-49 相互早期 1006 は明日実機テスト再観測時の調査材料。
+**Next Action**: user 実機コントローラテスト（明日: HID 反映＋Phase B charselect 操作＋(b) swap divergent-input 検証・判定 exe = release 994df2d 無変更・default battle entry trigger）。user 判断待ち: KI-47 semantics（Option 4 何もしない推奨・decisions/2026-12-15-ki47）/ 旧 main_dev_noltcg_ninja ツリー削除（kilo-safe-rmdir・別途）。
 
 ## 意図 / 背景
 
@@ -4628,6 +4628,39 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
 - **KI-47 = Option 4（何もしない）推奨**（self-healing 既存・terminal semantics は regression 実測）— **semantics 判断は user 待ち**（option 比較＋revisit 条件記録済）。
 - **KI-48 AGENTS.md 修正 = user 承認待ち**（write-protected）。
 - **user 実機コントローラテスト（明日）不変**: HID 反映＋Phase B charselect 操作＋(b) swap divergent-input 検証・判定 exe = release 994df2d（無変更）・default battle entry trigger。
+
+## 追加69（2026-12-15 深夜監視・第2バッチ）: KI-48 解消（AGENTS.md ninja パス修正・user 承認）＋ pointer-check 事前 FAIL 修復＋M4 rule stale 修正＋backlog 棚卸し
+
+**ユーザー指示（2026-12-15 04:43 JST）**: 「深夜監視の自律進行として、KI-48 の AGENTS.md ninja 出力パス stale を実態へ整合してください。変更は該当箇所だけに限定し、記録して commit と push を同時に行ってください。KI-47 は revert 済み・self-healing 推奨のまま追加修正せず、semantics 判断は記録だけ残してください。実機依存項目は明日へ残し、他に今夜できる静的整理・backlog 棚卸しがあれば判断待ちで止まらず進めてください。」
+
+### KI-48 解消（AGENTS.md 修正＋pointer-check 修復）
+
+- **AGENTS.md line 116 修正（user 明示承認・該当箇所のみ）**: jump-in 単点サイクル増分ビルドの出力パス記載を `scratch/build/PS2Recomp_main_dev_noltcg_ninja/...` → **`scratch/build/PS2Recomp_unified_dev_noltcg_ninja/ps2xRuntime/ps2EntryRunner.exe`**（`ninja_main_dev_noltcg.ps1` default BuildDir・2026-12-07 変更）に修正＋旧 main_dev ツリー exe stale（cache が削除済 vendor ツリーを指す時代のもの）run 不使用注記＋「迷ったらスクリプト param default を正とする」追加。残存確認: stale 参照なし（line 87 は元々 unified 正しい・line 123 正典コマンドは出力パス直書きなし）。
+- **副次発見＋修復（pointer-check 事前 FAIL）**: 修正後 `tools/analysis/agents_pointer_check.py` 実行 → **line 113 bare 名 `ninja_main_dev_noltcg.ps1` MISSING（FAIL）** — `git show HEAD:AGENTS.md` 照合で **pre-existing**（030bbc3 2026-12-11 追加・本修正は line 116 のみで非原因）と確認。Resolver（repo root＋vendor worktree サフィックス）が tools/ 配 bare script 名を解決できないため。修復 = SKIP_EXACT への追加（script は tools/analysis/r004/ に実在・`task_manager` と同カテゴリの正当参照・英文コメント付）→ **再実行 result=OK（checked=41・archive_bound_refs=0）**。
+- KI-48 Status → **解消**。旧 main_dev_noltcg_ninja ツリー: 据え置き（exe 不使用は AGENTS.md 注記で恒久化・削除は user 判断）。
+
+### M4 rule stale 修正（backlog 旧サブ項目 (5) の処理）
+
+- **発見**: backlog「GGPO オンライン stage 残課題」サブ項目 (5)「M4 rule 本文更新（依然 default OFF 記載）」— M4 rule 本文（`docs/ai/rules/runner-job-mistake-prevention.md`）の適用例が「delta gate は `PS2X_GGPO_DELTA=1` のときのみ ON（2026-12-09 切替）」記載のまま。一方 delta gate は **2026-12-11 に ON default へ切替**（`decisions/2026-12-11-ggpo-delta-gate-on.md` が M4 default-OFF hold を明示 supersede・iso11 PASS・KI-42 boot window 解決済み・ユーザー事前承認済み）。
+- **修正**: M4 適用例を**歴史的/supersede 注記**へ更新（現行 default ON・`PS2X_GGPO_DELTA` 未設定または ≠"0" で有効・`="0"` の明示 opt-out でのみ無効化・M4 **一般原則は有効維持**・残 caveat〔battle 窓 marking 完全性未検証・desync 検出 §7.6 バックストップ〕は決定文書参照）。**backlog サブ項目 (5) 削除**（既処理注記付き）。
+- M4 参照横断: `ggpo-battle-integration-design.md` line 288/363 は M4 **一般原則**（未検証経路→gate default OFF）を引用 — 現行方針として有効・修正不要と確認。
+
+### backlog 棚卸し結果（残サブ項目の処遇記録）
+
+- サブ項目 (3)「KI-42 trace 基盤 6 ファイルの vendor 同期（現行 scratch only）」: KI-42 本体は解消済（CD.cpp 修正は mainline 反映済）だが「trace 基盤 6 ファイル」の vendor/unified 同期は **milestone 型同期操作**（AGENTS.md: scratch→vendor/unified はマイルストーン時）— 今夜の ad-hoc 同期は実施せず（タイミングは別判断・据え置き）。
+- サブ項目 (1) battle 窓 session＋marking 検証／(2) 決定論ブロック深掘り／(4) KI-40 MC host 状態 save coverage: 能動調査／前提調査／明示的非ブロッカー（ユーザー決定 2026-12-11「その件は置いといて」）— 据え置き。
+- **P0 R004/jump-in 項目（backlog line 5-9）**: 能動調査スレッド（state の正典 = current-task.tsv/task file）— 今夜は backlog 書き換え実施せず（記録破壊リスク）。一部 line の run 状態は tsv と日付差あり（例: line 5「2026-12-03 run11 時点 wall 0x1e15a0」vs tsv diag128 系）— **tsv が権威**、backlog の run 状態更新は R004 スレッドのマイルストーンに委ねる。
+- profiles/relay 基盤 4 項目／保留・延期項目（incremental LTCG・profiles 分離 live 移行）: 再提示条件未達 — 据え置き。
+
+### KI-47（ユーザー指示確認・追加修正なし）
+
+- **revert 維持**（vendor 2274040・source = 994df2d 状態・判定 exe release 994df2d 整合・release 再 build 不要）。**self-healing 推奨（Option 4 何もしない）維持**。**semantics 判断は記録のみ残置**: `decisions/2026-12-15-ki47-peer-disconnect-clean-exit.md`（option 比較＋推奨＋revisit 条件）= user 判断待ちのまま。今夜のコード変更なし。
+
+### 判断事項（記録）
+
+- **KI-47 semantics 判断は user 待ち**（Option 4 何もしない推奨・code 無変更）。
+- **旧 main_dev_noltcg_ninja ツリー削除は user 判断**（exe 不使用は AGENTS.md 注記で恒久化済・削除は `kilo-safe-rmdir` 対象として別途）。
+- **明日の実機テストは不変**: 判定 exe = release 994df2d（無変更・manifest 0c34171344813f85）＋ default battle entry trigger。
 
 ## 完了時 Memory Bank 操作
 
