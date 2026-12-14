@@ -3561,6 +3561,15 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
 - **.114 事前確認 PASS**（cpu 0%・recording False・free 26930MB・次回録画 322 分先・state=PASS）＋**tree 調査完了**: .114 main は **git repo ではない**・vendor HEAD `9d28ab1`（.104 `f7eba674` と不一致）・**`ps2xRuntime/src/lib/ps2_runtime.cpp` dirty**・generated 17 ファイル存在・python 3.10.8・tools/run 6 スクリプト（check_ggpo_firewall コピー済・online_battle_start/online_seat_launch の版 Freshness 未確認）。→ **次の関門 = ps2_runtime.cpp dirty 内容の調査（意図的変更か stale か）＋ source 指紋比較 → 差分がある入力だけ増分同期の可否判断**（一致なら同期省略・vendor は upstream push 禁止のため tracked 変更の取り消しは慎重に）。
 - .104 B13 exe は速度判定既定・allowlist 未登録（check_run_exe/allowlist は .114 exe 向け; B13 exe = .104 製 Release LTCG・速度確認 ~195/s 級は同等性 task の .104 最小確認項で扱う）。
 
+**sync gate 解決（2026-12-14・.114 source 指紋突合・増分同期不要と確定）**:
+- .114 vendor HEAD `9d28ab1` は .104 `f7eba674` の**1コミット手前**＋`ps2xRuntime/src/lib/ps2_runtime.cpp` 未コミット **+103行**。
+- **dirty 内容の判定**: .114 の dirty diff は .104 f7eba674（watchdog コミット「追加25 wall-watchdog + EE kernel snapshot」）と**バイト同一** — 両 host の diff header `index 48d3b06..2bc0e14` 一致（= blob `2bc0e14` 同一）。f7eba674 が触ったのは **ps2_runtime.cpp のみ**（1 file・+103）。→ dirty は**正典 watchdog 内容の未コミット版**（stale/実験変更ではない）。watchdog は **env ゲート既定 OFF（PS2X_WALL_WATCHDOG_MS）・observation-only** → 0CDFD063 に有無があっても既定 env での挙動/速度は同一 → **同等性比較は成立**。
+- **generated aggregate 突合**: .104 = .114 = `2ec1896faa7e0339a0cc97d289fefd91c6f8f24ef14934ee78dcf31f0836312e`（17ファイル・`docs/ai/tmp/agg_hash.py` で manifest 値を再現検証済后 .114 へ SMB 転送し算出）。
+- **third_party aggregate 突合**: .104 = .114 = `8152fcb5ad440b95ccf7a1cf3425274e241afb221a786bcc832b9e97cb2aa2c9`（383ファイル）。
+- → **.114 の tracked source 内容は .104 正典 f7eba674 状態と同一。増分同期は不要**（ユーザー指示2「一致なら同期省略」該当・extracted ELF は recompiler 入力且つ generated 同一で-build 非入力）。
+- **注（git state vs content）**: .114 vendor の git state（HEAD 9d28ab1 + dirty watchdog diff）は .104（f7eba674 + clean）と異なるが **内容は同一** → 同期判断は content ベース（blob/aggregate）、git-state ベースではない。manifest の vendor axis（head/diff_sha256）は host 間で differ するがこれは git-state の見かけ上の差であり content 差ではない（compare_manifests.py の source axis  Flag は content 突合で上書き）。
+- **.114 build 設置状態**: wrapper `vs_main_release_ltcg_incremental.ps1` は `$PSScriptRoot/../..` 起点で ProjectRoot 導出（SourceDir/BuildDir 相対→ProjectRoot 結合）→ **.114 の tools/build に置けば ProjectRoot=C:\Build\HokutoConvert としてそのまま機能**（cmakeArgs は .114 recipe 固定・BuildDir 既定 `scratch/build/PS2Recomp_unified_ltcg_incr` = .114 では C:\Build\...\<27字> = .104 より短い prefix で MAX_PATH 余裕あり）。**clean gate（line 59-62・全 mode 先頭実行）は .114 dirty で FAIL** → `-SkipVendorCleanCheck`（宣言済み switch・検証済正典 content を根拠に使用）または .114 vendor で watchdog を commit（clean 化・ローカルのみ・push 禁止遵守）。**mode 連携**: configure mode = cmake configure＋Apply-Patch 自動／build mode = 未 patch 時自動再 patch＋elapsed/iobj 記録／verify mode = patched/exe/iobj 状態確認。**残課題**: .114 の tools/build は**不在**（wrapper＋source_manifest.py＋check_run_exe.py 配置要）・.114 build 投入機構（relay profile 追加 vs detached・~1時間 initial build は background 必須）・online_battle_start/seat_launch の .114 版 Freshness（GGPO run 用）。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除
