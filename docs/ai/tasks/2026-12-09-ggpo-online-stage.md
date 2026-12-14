@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（別端末GGPO条件1-8: 短run PASS（追加33）＋dbg hash 500/500 PASS（追加35）＋長run 終端・追加36記録済＋ユーザー決定 (b) 採用。**Track B 挙動（state hash）実測済・追加37記録**: コア28フィールド一致（cross exe＋incremental 自比較）・incremental exe は parts_savevucode/parts_save が run 毎揺れ（137/137 サンプル・初サンプルから）・通常 exe は 3 run 決定論（R4/R6/R7 3ペア 30/30 一致）→ savevucode は判定field使用不可・incremental 既定化しない・正典は full /LTCG のまま）
+**Status**: 進行中（別端末GGPO条件1-8 決着（追加33/35/36＋決定 (b)）。Track B 挙動ゲート実測済（追加37）: 不 PASS・savevucode 判定field使用不可・incremental 既定化しない（正典=full /LTCG）・Track B 残は保留（ユーザー決定 17:13・理由/再開条件は追加37参照）。**Track C 完了（追加38）: B13 exe .104 速度最小確認 PASS（exit 0・target 到達・missing-target 0・avg 58.7 vblank/s 実時間的ペーシング・Strata 競合数値は clean ならず）**・incremental 区分2/3 defer（相乗り優先））
 **Date**: 2026-12-09
-**Next Action**: 追加37記録済 → Track B 残（savevucode 揺れ機構＝sub-hash 計装必要・速度 run・GGPO 8000）は **hold/defer 推奨**（判定影響は「savevucode 判定field除外＋incremental 既定化しない」で contained・詳細追加37・ユーザー判断待ち）→ Track C（.104 B13 exe速度最小確認・Strata競合注記付）＋incremental時間区分2/3（measure_build_incr.ps1・相乗り優先）。clean 跨マシン性能数は将来必要時に Strata 停止窓（~1時間・別承認要）で再実施（追加36 決定 (b)）
+**Next Action**: task 自然チェックポイント: 完了処理（Memory Bank 操作＋tsv 行削除）vs open 維持（保留/延期項目あり）= ユーザー判断。保留中: Track B 残（savevucode 機構調査・速度 run・GGPO 8000・再開条件は追加37参照）／incremental 区分2/3（相乗り優先）／clean 跨マシン性能数（Strata 停止窓 ~1h・別承認要・決定 (b)）／条件9/10/11 tooling gap（入力時系列・画面キャプチャ）。B13 exe = 速度判定/GGPO判定/本番形式 run の正典（full /LTCG・b94550ed…）
 
 ## 意図 / 背景
 
@@ -3758,6 +3758,31 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
 **未解決問題と推奨**:
 - savevucode 揺れ機構（sub-component 同定）: **defer 推奨** — 判定影響は「savevucode 判定field除外＋incremental 既定化しない」で containment 済み。調査価値は incremental 採用を将来再検討する場合のみ生じる。調査する場合の最安経路: vuAndCode 計算に sub-hash 計装（VU バッファ/codeRegions/snapshot を別ハッシュ出力）を挿入し incremental exe を 2 run → 揺れる sub-component を特定。「未初期化読み取り」仮説は計装 1 回で検証可能。
 - Track B 残（速度 run・GGPO 8000 incremental 両 seat）: **当面 hold 推奨・ユーザー判断待ち** — 挙動ゲートに否定的発見（savevucode 揺れ）があり、速度/GGPO run は「既定化しない」判定を変えない。decision item 6（FAIL 記録）の速度差実測値を記録する価値は限定的。実施する場合: 速度 run は ~1分/run（hash なし本番形式）・.114 窓（18:30 まで）内で可。
+
+**ユーザー決定（2026-12-14 17:13 JST）**: **Track B 残を保留**（savevucode 揺れ機構調査・速度 run・GGPO 8000）。**incremental 版は既定化せず・正典は full /LTCG のまま**を確認。Track C（.104 B13 exe 速度最小確認）へ自律進行。
+- **保留理由**: (1) savevucode 揺れ（incremental 固有非決定性）により挙動ゲートは不 PASS 済み →「既定化しない」判定は確定しており、速度 run / GGPO 8000 はその判定を変えない（decision item 6 の FAIL 記録用実測値としての価値も限定的）。(2) 機構調査は sub-hash 計装（rebuild）を要し同一 source exe 要件を破壊する割に、判定影響は「savevucode 判定field除外＋既定化しない」で containment 済み。(3) 通常 exe は 3 run 決定論（R4/R6/R7）で揺れの再発なし → 緊急性なし。
+- **再開条件**: (a) **機構調査**の再開 = incremental 採用を将来再検討する場合（反復確認用 build の高速化需要生起時）→ vuAndCode sub-hash 計装を挿入し incremental exe 2 run で揺れる sub-component を同定（未初期化読み取り仮説は計装 1 回で検証可）。(b) **速度 run / GGPO 8000**の再開 = decision item 6（FAIL 分離: incremental=反復確認用・通常=判定用）の記録用実測値が必要になった場合、または incremental exe を反復確認に使う新たな判定需要が生じた場合。(c) **エスカレーション** = full /LTCG 系統（通常 exe・B13/b114）で parts_savevucode/parts_save の run 毎揺れが再発した場合、直ちに調査へ昇格（current evidence: 通常 exe 3 run・30/30 field・137/137 サンプル一致・再発なし）。
+
+### 追加38（2026-12-14）: Track C — .104 B13 exe 速度最小確認 — 完了 **PASS**（exit 0・target 到達・missing-target 0・avg 58.7 vblank/s 実時間的ペーシング・Strata 競合数値は clean ならず）
+
+**対象と前提**:
+- B13 exe `scratch\build\PS2Recomp_unified_release_ltcg\ps2xRuntime\Release\ps2EntryRunner.exe`: B13 完了済（13:06:16 exit 0・1時間4分28秒・.104 Strata 稼働・build-time-records.md B13 欄）＋ manifest flagcheck PASS（class=release_ltcg・ltcg_mode=full・`8210a7f4ae81ed50`）＋ **sha256 再検証済 = `B94550EDC68C40A4A4B77AD8B7F20DCBA6FDEF6FD1D6C440E73CE84B306F3AB1`（59,958,272 B・記録と一致）**＋ manifest sidecar 存在（Release dir `ps2EntryRunner.manifest.json` ＋ `build-manifests/main_release_ltcg_build.json`）。
+- .104 local run（正典ランチャー `tools/run/launch_runner.ps1`・bounded wait・exit 伝播・GGPO.dll 隣接確認済）。実行前 ps2EntryRunner プロセスなし（単一実行ルール OK）。**Strata 稼働 = 主要交絡**（ユーザー制約で停止不可・clean 測定は追加36 決定 (b) で延期）。
+- env: `PS2X_R013_TARGET_VBLANK=13700`・`PS2X_FRAME_TIMING=1`＋`THROTTLE_MS=1000`（read-only observer）＋ GPU GS（`GS_BACKEND=pcsx2`・`GS_AUTHORITATIVE=1`・dll/resources local・`CACHE=scratch\runs\trackc_b13_speed\gs_cache`・`VSYNC=0`）・**STATE_HASH なし・SCHED_DETERMINISTIC なし（本番形式）**・対象 `scratch\extracted\SLPM_666.60`（2,082,224 B）。
+- log: `scratch/trackc_b13_speed_out.log`（290 行・stdout: gs-open/gs-backend/r013/loop exit）/ `trackc_b13_speed_err.log`（253 行・stderr: frame-timing 230 window）@17:21:05 JST。
+
+**結果**:
+- **launch-runner 正典契約: `operation=run result=success exit=0`**・`[r013:capture] reason=target-vblank vblank=13702 elapsed_s=233.468`・`[run] exiting loop`・**missing-target=0・guest-branch=0**（両 log 直接検索）。
+- `[gs-backend] mode=gpu (explicit)`・`[pcsx2-gs] GPU: NVIDIA GeForce RTX 3090`（GPU バックエンド遵守・CPU GS 非使用）。
+- **速度（230 window・233.3s・vblank 1..13690）**: win_rate **min=1.00・avg=58.68・max=61.04**・分布: stall(<1) 1 window（0.4%）/ slow(1-30) 1（0.4%）/ med(30-60) 93（40.4%）/ progress(60-120) 135（58.7%）・**60/s 未満時間率 41.3%**。**crawl なし**（対照: 追加36 seat1 online = 80.5% <1/s — online mode の battle+network+rollback 追加負荷が Strata 下で消費量を増やす。本 run は offline 最小確認）。
+- **host 対比**: elapsed 233.5s vs .114 Track B 44.5-46.4s（13700 到達・STATE_HASH 付き）= **~5.1x 低速**。帰属: Strata 競合（CPU＋GPU 推論負荷・RTX 3090 共有・**本命候補だが推測・未検証**）＋ host 差（.104 i7-8700K vs .114）。**clean 比較ではない — 跨 host 性能結論に使用しない**（追加36 ⑥ と同構造）。avg 58.7/s ≈ 実時間 60fps 的ペーシング（max 61.0 で実時間超えなし・.114 ~300/s 高速エミュレーションと対照）→ Strata 下でもゲームは概ね実速度で動作。
+
+**判定（最小確認）**: **PASS** — B13 exe は .104 で起動・target vblank 到達・clean exit・missing-target 0・GPU backend 有効・GS cache 動作・Strata 下で実時間的ペーシング（crawl なし）。速度数値は競合数値としてそのまま記録。
+- 最小確認の目的（正典 exe が実行可能であること＋速度的な大まかの確認）は充足。**clean 性能数値 = 延期**（決定 (b): Strata 停止窓 ~1h・別承認要）。
+
+**incremental 区分2/3**: **defer** — 相乗り優先（実修正 build への相乗り・測定専用変更を作らない・build-time-records.md 新規測定節）。相乗り対象 build なし。区分2（変更なし再 build）は機会発生時に .114 incremental ツリーで計測（`docs/ai/tmp/measure_build_incr.ps1`）。
+
+**次（チェックポイント）**: 本 task は自然なチェックポイント — 条件1-8 決着（追加33/35/36＋決定 (b)）・Track B 保留（追加37 ユーザー決定）・Track C 完了（本追加38）・条件9/10/11 tooling gap 残（入力時系列・画面キャプチャ）。**task 完了処理（Memory Bank 操作＋tsv 行削除）vs 保留/延期項目のある open 維持 = ユーザー判断**。B13 exe は速度判定/GGPO 判定/本番形式 run の正典（full /LTCG・`b94550ed…`）。
 
 ## 完了時 Memory Bank 操作
 

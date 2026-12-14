@@ -48,9 +48,10 @@
 - **PASS 後**: 日常の Release 確認・GGPO 確認の既定を incremental 版へ切り替えてよい（**ユーザー事前承認済み**・item 6）。通常 /LTCG は**節目の最終確認（完成品 build）用**に残す。
 - **PASS できない場合**: 速度差・挙動差・build 時間の実測値を記録し、incremental 版は**反復確認用**・通常 /LTCG は**判定用**として分離（item 7）。
 
-## 状態（2026-12-14）
+## 状態（2026-12-14 更新）
 
-- configure＋patch 完了（`PS2Recomp_unified_ltcg_incr`・vendor clean gate PASS HEAD f7eba674・patched=True・exe/iobj 未生成）。
-- **初回 build は B13（通常 /LTCG 基準・最終 LTCG link 進行中）完了後**にsequential 投入（clean 計測・resource 競合回避）。投入は `background_build.ps1 start` 経由。
-- B13 完了 → 通常ライン manifest/flagcheck 記録（item 1・基準）→ incremental 初回 build → 記録 → 同等性 runs → 判定 → 追加30。
-- 詳細な設計判断: `docs/ai/decisions/2026-12-14-ltcg-incremental-equivalence.md`。build 時間実績: `docs/ai/reference/build-time-records.md`（B13 保留欄）。
+- **初回 build 完了**: .114・2398.7s（exe 59,237,888 B・`805015a5…`・manifest `3d99e47a…`・iobj 366,405,261 B build dir 内保持・build-time-records.md）。B13（通常ライン基準）も完了: 1時間4分28秒・flagcheck PASS・exe `b94550ed…`（追加38 で sha256 再検証済）。
+- **同等性判定（tasks 追加37/38）**: 挙動ゲート **不 PASS** — incremental exe は parts_savevucode/parts_save が run 毎揺れ（通常 exe は 3 run 決定論）・コア28フィールド一致 → savevucode は判定field使用不可。**ユーザー保留（2026-12-14 17:13 JST）: incremental 既定化せず・正典 = full /LTCG**（機構調査・速度 run・GGPO 8000 は保留・再開条件は tasks 追加37 ユーザー決定節参照）。
+- 区分2/3 build 時間: **defer**（相乗り優先・相乗り対象 build なし）。
+- Track C（.104 B13 exe 速度最小確認）: 完了 PASS（追加38・avg 58.7 vblank/s・Strata 競合数値）。
+- 運用ルール（build dir/.iobj 削除禁止・wrapper 経由 re-configure 等）は有効。詳細な設計判断: `docs/ai/decisions/2026-12-14-ltcg-incremental-equivalence.md`。build 時間実績: `docs/ai/reference/build-time-records.md`。

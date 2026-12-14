@@ -50,7 +50,7 @@
 
 - **.114 時間は .104 の代替にしない**（ユーザー rule）。同等性確定後に .104 側で incremental build時間と速度の最小確認のみ。
 - source 同一性: generated `2ec1896f…`（17）/ third_party `8152fcb5…`（383）/ ELF `322544c8…` は .104 正典と一致 → B13/b114 exe との相違は **linker LTCG mode と host のみ**（exe_linker_flags: `/LTCG:INCREMENTAL` vs `/LTCG`）。
-- 同等性判定は **保留**（Track B: `805015a5` vs `0CDFD063`・.114 同一 host・tasks 追加32）。PASS 前正典 = full /LTCG。
+- 同等性判定（**2026-12-14 実測済・tasks 追加37/38**）: 挙動ゲート **不 PASS** — incremental exe は parts_savevucode/parts_save が run 毎揺れ（137/137 サンプル・incremental 固有）・通常 exe は 3 run 決定論・コア28フィールド一致 → savevucode は判定field使用不可。**ユーザー保留（2026-12-14 17:13 JST）: incremental 既定化せず・正典 = full /LTCG**（機構調査・速度 run・GGPO 8000 は保留・再開条件は追加37 ユーザー決定節参照）。速度 run は未実施。
 
 ## /LTCG:INCREMENTAL（調査完了 → 同等性 task で判定保留）
 
