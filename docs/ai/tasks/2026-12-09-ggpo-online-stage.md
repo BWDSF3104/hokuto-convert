@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: incremental 系統準備完了: configure+patch 済（PS2Recomp_unified_ltcg_incr・/LTCG:INCREMENTAL 単一 switch・.iobj 固定・manifest class/gate 区別・運用手順+decisions 文書）。B13 は最終 LTCG link 進行中（中間通知 45m21s@12:47・ポーリング禁止指示遵循）。次: B13 完了 → 通常ライン manifest/flagcheck（基準記録）→ incremental 初回 build（background_build 経由・sequential）→ build 時間記録（初回/変更なし/1ファイル相乗り）→ 同等性 runs（挙動 state hash・速度 hash なし・GGPO 両 seat）→ 判定＋既定化 → 追加30
+**Next Action**: B13 完了（exit 0・1h04m28s・exe 59,958,272B@13:06:16・manifest flagcheck PASS class=release_ltcg ltcg_mode=full・基準記録・追加30 d1267af）。アクティブ = /LTCG:INCREMENTAL 同等性検証（.114 並行・ユーザー指示）: .114 事前確認 PASS・tree 調査済（vendor HEAD 9d28ab1 ≠ .104 f7eba674 + ps2_runtime.cpp dirty・main 非git・generated 17ファイル）。次 = ps2_runtime.cpp dirty 内容調査（意図的か stale か）＋ source 指紋比較 → 差分入力だけ増分同期の可否 → .114 incremental build（3区分時間: 初回/変更なし/1ファイル相乗り）→ 同等性 runs（挙動 state hash・速度 hash なし・GGPO 両 seat PortBase 25500・8000完走）→ 判定＋既定化判断。.104 側 = 同等性確定後に incremental build時間と速度の最小確認だけ（.114 時間は代替にしない）。PASS 前正典 = full /LTCG。
 
 ## 意図 / 背景
 
