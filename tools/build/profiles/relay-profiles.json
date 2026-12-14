@@ -1346,6 +1346,21 @@
       "scratch\\build\\PS2Recomp_unified_dev_noltcg_ninja\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
     ]
   },
+  "ggpo-live-seat2-cross-b114-long": {
+    "workRoot": "C:\\Build\\HokutoConvert",
+    "runOnly": true,
+    "jobIsolation": true,
+    "runCommand": "set PS2X_FRAME_TIMING=1&& set PS2X_FRAME_TIMING_THROTTLE_MS=1000&& powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Build\\HokutoConvert\\tools\\run\\online_seat_launch.ps1 -Seat 2 -PortBase 25500 -TargetFrames 300000 -ConnectTimeoutMs 600000 -TimeoutMs 3900000 -PeerHost 192.168.2.104 -ExePath scratch\\build\\PS2Recomp_unified_dev_noltcg_ninja\\ps2xRuntime\\Release\\ps2EntryRunner.exe -LogPrefix ggpo_long_seat2",
+    "runTimeoutMinutes": 75,
+    "runLog": "run.log",
+    "runArtifacts": [
+      "run.log"
+    ],
+    "artifact": "scratch\\build\\PS2Recomp_unified_dev_noltcg_ninja\\ps2xRuntime\\Release\\ps2EntryRunner.exe",
+    "artifacts": [
+      "scratch\\build\\PS2Recomp_unified_dev_noltcg_ninja\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
+    ]
+  },
   "ggpo-live-seat2-heavy-delta": {
     "workRoot": "C:\\Build\\HokutoConvert",
     "runOnly": true,
