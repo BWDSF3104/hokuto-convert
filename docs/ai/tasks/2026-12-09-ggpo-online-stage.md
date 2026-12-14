@@ -3945,6 +3945,49 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
 
 **current-task 反映**: item 1 = tooling 核心 PASS・full reflection は環境判断待ち（Option A/B/C・推奨 B）or item 4 繰越。item 2 = 追加42 候補（イベント順序交換方式）検証へ進行可能（LOCAL 窓）。
 
+### 追加45（2026-12-14）: item 2 P1 実測 — メニュー／選択画面構造＋VS 2P 経路仮説＋P2a（pre-session per-port 注入）実装（19:5x JST）
+
+**観測 run 1（item2_charselect_obs・single seat・target 5950・capture 5500-5950/50・exit 0）**:
+- f5500/f5550: PLAYER SELECT 画面＝**1P 赤グリッド＋2P 青グリッドの両選択**（KENSHIRO 1P パネル／RA OH 2P パネル・CHALLENGER ヘッダ×2・TIME カウントダウン）。各グリッドにカーソルハイライト 1 つ（静的・方向入力なし）。
+- f5650: CHALLENGER/DATA 遷移。f5750: **VS intro＝PLAYER 1 vs CHALLENGER** → 現行経路（既定 nav）＝**VS CPU** であり VS 2P ではない（task:968 ユーザー訂正と整合）。
+- pre-battle frame pace は ~2-4 分/run（battle 窓のみ低速）→ メニュー探索コストは低い。
+
+**観測 run 2（item2_menu_obs・capture 2000-5500/100・exit 0）**:
+- f2800/f3200: **メインメニュー**＝ARCADE / VS CPU / VS 2P / TRAINING / SURVIVAL / HISTORY / OPTION / QUIT・**既定ハイライト＝VS CPU**・窓 ~2600-3500。
+- f3600: flash 遷移。f4000/f4400: 1P 選択（赤グリッド単独・PUSH START・TIME カウントダウン）。f4700/f5000: 2P パネル出現（青グリッド・RA OH 2P）。
+- 既定 nav（`PS2X_ONLINE_NAV=1500:75|2500:75|3500:75|4500:75|5500:75`・online_seat_launch.ps1:107）の進行連鎖: START@1500 title→menu・START@3500 メニュー確定（VS CPU）・START@4500 1P 確定・START@5500 2P 確定 → intro 5750。
+- **VS 2P 経路仮説**: P0 DOWN@~3000（メニューハイライト VS CPU→VS 2P）＋既存 nav START@3500 確定 → VS 2P。Run B で検証。
+
+**P2a 実装（vendor・dev check item2_p2a_devcheck 進行中）**:
+- `PS2X_ONLINE_INPUT_P2`（inline のみ・PS2X_ONLINE_INPUT と同形式）→ scriptEventsP2。**LOCAL（pre-session）step のみ適用**: `FrameInput{frameNo, buttons, buttons2=P2 mask, useButtons2}`（main.cpp pre-session 分岐）。step() は毎 step で setInjectedMaskP2 を適用済（ps2_runtime.cpp:6496）→ charselect 窓での dual-port 注入が可能になる。
+- parse を共有 lambda `parseScriptEntries` へリファクタ（main script の挙動は不変・file-missing exit 維持）。P2 press edge ログ `[input:script] seat=P2`。
+- session 窓の P2 は従来どおり GGPO peer 駆動（不変）。
+
+**Run B 計画（VS 2P 到達＋P2 カーソルfeasibility・dev exe -DevExe＝機能観測で判定 run ではない）**:
+- P0: `3000:3075@DOWN`（メニュー→VS 2P）。nav 既定は維持。
+- P2: `4800:4875@RIGHT|4950:5025@DOWN|5100:5175@RIGHT|5250:5325@DOWN`（2P 選択窓）。
+- capture: 3000,3600,4000,4700,4900,5100,5300,5750,5950。target 5950。
+- 判定: f3000 ハイライト＝VS 2P かつ f5750 intro＝PLAYER 1 vs PLAYER 2 → VS 2P 経路成立。f4900/5100/5300 で青グリッドカーソル移動 → **port 1 読取＋P2 注入が選択画面で成立＝P3 feasibility PASS**。動かない場合＝port 1 未読取 or 窓違い → 記録＋代替案。
+
+**未解決**: メニュー／選択画面の進行が入力駆動か timeout 駆動か（run A は nav START のみで進行・選択画面は TIME カウントダウンあり＝timeout auto-confirm 仮説は未検証）。Run B の capture で併せて確認する。
+
+### 追加46（2026-12-14）: item 2 feasibility 判定 = **PASS** — Run B 実測（VS 2P 経路＋P2 カーソル操作成立・19:44 JST）
+
+**Run B（item2_runB・dev exe -DevExe＝機能観測・target 5950・exit 0・30 秒）**:
+- 入力: P0 `3000:3075@DOWN`（menu）／P2 `4800:4875@RIGHT|4950:5025@DOWN|5100:5175@RIGHT|5250:5325@DOWN`／既定 nav 維持。P2a ランタイム検証: `seat=P2 parse entries=4 invalid=0`＋press edge ログ 4 件すべて発火（4800/4950/5100/5250・mask 0xffdf/0xffbf）。
+- **VS 2P 経路成立**: f3200/f3400 メニューハイライト＝**VS 2P**（run A では VS CPU）。DOWN@3000 の P0 注入がメニュー方向移動として機能。
+- **P2（port 1）カーソル操作成立**: 2P パネルが RAOH（f4700・P2 入力前）→ **SHIN**（f5300）→ **REI**（f5750/f5950）と P2 方向入力に同期して変化、青グリッドカーソルも移動。**port 1 読取＋P2 注入が選択画面で成立**。
+- **per-port 独立性**: 1P は KENSHIRO のまま不変（P0 は menu DOWN のみ）。P2 入力は青グリッドのみ動かす。
+- f5750/f5950 も選択画面のまま（VS intro 未到達・画面 variant に "SELECT STAGE SELECT" 表示・run A の VS CPU 経路と画面が異なる）。P2 script に START がなかったため 2P 確定が入らず停留 → **VS 2P は両者確定を要する**という整合な傍証（VS CPU なら CPU 側が自動確定するはず）。
+- **判定**: item 2 本命候補（イベント順序交換方式）の feasibility 前提 = **成立**。キャラ選択窓で per-port 独立入力が実測でき、VS 2P 経路も到達可能。
+
+**未検証（item 2 (C) 実装検証へ繰越）**:
+- **ステージ／RNG の両 seat 間ズレ**: 単一 seat run では測定不能。2-seat session での確定／遷移時比較として (C) 実装検証で確認（ズレる場合は最小限の揃え方を記録 — ユーザー指示 18:31）。
+- **同時両 script 操作**: per-port 独立性は実測済。両ポート同時注入の単一 run は未実施（独立性より弱的な追加証拠として任意）。
+- P2 START 確定後の流れ（intro／stage select）: 次回検証 run で P2 script に START を追加して確認。
+
+**記録整合**: 追加45 の Run B 計画どおり実行・判定。P2a は vendor commit `5dc22a7`（dev check exit 0）。Run B は dev exe（機能観測・判定 run ではない・release-exe gate の -DevExe 経由）。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除
