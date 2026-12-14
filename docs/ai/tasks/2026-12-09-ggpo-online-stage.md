@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: i87c 判定済み: GGPO なしで freeze 再現 → online 同期除外・slow read ゼロ（I/O 除外）→ contention or guest 決定論的（inst1 入域 6521 freeze ~440s→escape・inst2 入域素通り→11397/16656 freeze→escape・同一 slow sema signature・mode 非依存）→ user 判断待ち: single-instance 対照 run（推奨・contention vs guest 決定論的 最終弁別）/ stall 中 CPU 計測 / sema 実装 review → 根本対策
+**Next Action**: i88 判定済み: guest 機構（single instance・GGPO 無し・6521 で 234s>=180s 持続 freeze・基準2該当）→ contention/online sync/I/O 除外。stall は入域限らず系統反復（zero-rate 450s+/650s・6521/12871/18130/29704/34530 他）。slow sema syscall（0x42 med 3.29s/0x47 med 1.73s・2:1=diag 書き込み数比）は cerr 書き込み latency artifact（freeze は diag 非依存・i84 以前から再現）。freeze 中 executor ~47.5% duty。→ 軸転換: sema9 protocol 解析（crawl 族 sub_0029BE20/0x29BF40/0x29C060/0x29C1C0 + sema10 consumer sub_0029C340 の静的デコード・thread1-push/thread4-wait 対応付け・stall 反復+escape 機構説明）。次測定候補: 無diag 対照 run（CPU sampler のみ・spin vs blocked 弁別）。計測衛生: err log を S: 外へ（~1.7s/書き込み artifact 回避）。
 
 ## 意図 / 背景
 
@@ -3369,7 +3369,20 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
     - **投入**: job `i88single1_run`（pid 12548・08:58 JST・runner log `scratch/i88single1_inst1_*.log`）。既定挙動無変更・diag は env ゲート既定 OFF 維持（wrapper プロセスツリー内のみ設定）。
     - **.114 事前確認 FAIL → 投入せず（理由記録）**: SSH `fujim@192.168.2.114`（BatchMode・ConnectTimeout=10）が **Permission denied (publickey,keyboard-interactive)** → 本セッションから .114 到達不可 → CPU 使用率・録画中でないこと・配置（exe/data）を確認不能 → user 指示どおり投入せず。secondary 理由（参考）: .114 は headless（ディスプレイ非接続）→ GPU GS（pcsx2gs・GPU 必須・初期化失敗=fatal）の初期化は表示なしで失敗する可能性が高い。
     - **並行作業（runner 待ち・user 指示）**: (a) Sync.cpp sema 実装 review — SignalSema/ReferSemaStatus 経路の locking・秒級になり得る箇所。(b) 既存 i87 ログ解析（freeze/escape 遷移・crawl onset・sema9 ring 状態）。**弁別結果 before の投機修正は入れない（user 指示）**。
-    - **結果**: 完了通知後 harvest → 基準判定 → 軸転換 → 本エントリへの追記 + commit/push（自律継続）。
+    - **結果 harvest（run 完了・exit 0・elapsed 752s・09:10 JST 頃）**:
+      - **6521 stall**: zero-rate（win_rate_r=0）窓 = elapsed 63.7s→297.8s = **234.1s ≥ 180s → 基準2（guest 機構）該当**。escape ~301.8s（6800 @137.7/s）→ 315.9s に 7444（102.8/s）。**11397/16656 は本 run では freeze 点にならず**（各 0 行・通過）。user 前提「1 台なら正常」は実測で否定。
+      - **stall は入域限らず系統反復**: win_rate_r=0 計 225 行 ≈ **450s+/650s が zero-rate 状態**。stall vblank: 6521（113 行）/18130（31）/12871（20）/18131（12）/34530（11）/29718（7）/29704（5）/29781（4）ほか。最終 vblank 34530（650s・213/s）まで進行するが stall と進行が交互。**単発の入域 wall ではなく反復 stall 機構**。
+      - **slow syscall（block-diag:slow 64 件 = cap・elapsed ~217s で到達）**: freeze 窓 51 件 = 0x42 SignalSema ×26（med 3.29s・max 3.86s）+ 0x47 ReferSemaStatus ×25（med 1.73s・max 2.41s）・elapsed 66-217s・vblank 6521 集中（50/51）。early 11 件（0x40 ×3 med 0.28s・0x42 ×5 med 2.80s・0x47 ×3 med 1.58s）。boot 前 2 件（0x40 0.55s）。
+      - **2:1 dur 比 = 2:1 diag 書き込み数比**: SignalSema（cerr 2 行: signal-before+after）med 3.29s ≈ 2×1.65s、ReferSemaStatus（cerr 1 行）med 1.73s ≈ 1×1.7s → **計測 dur は cerr 書き込みレイテンシ（~1.7s/書き込み・err log は S: SMR HDD）が支配 = 計測アーティファクト層**。i87c の 2:1 比仮説は i88 で定量的に確認。
+      - **CPU（sampler 5s・frame-timing 窓と join）**: freeze 窓（63.7-297.8s）process avg 50.8%・max 98.8%、tid5768（executor）111s/234s = **47.5% duty（完全ブロック ~0% ではなく pure spin 100% でもない）**。early 103.9%・escape 132.3%（tid5768 89.9%）・normal 92.2%（tid5768 186s + tid14748 131s の 2 スレッド活発）。freeze 窓の 30s バケット: 240s まで 39-50%、270s で 92%（escape 直前の ramp）。tid14748 は freeze 中ほぼ停止（1s/234s）→ consumer/pump 系スレッドが stall 中ブロックと整合。
+    - **判定（run 前明記基準どおり）**: **guest 機構**。single instance・GGPO 無し・234s 持続 freeze ≥180s（6521）→ 基準2 該当で判定確定。**2 台競合は除外**（1 台で再現）・**online sync 除外**（i87c）・**I/O 除外**（i86 cache 保持・slow read ゼロ）。
+    - **refinement（harvest で明確化）**:
+      - freeze は diag 非依存: block-diag 以前的 run（i84 以前・元 wall）でも freeze 再現 → **slow sema syscall（ cerr 書き込みartifact）は freeze の原因ではなく計測層**。freeze 自体は guest 側機構が根因候補のまま。
+      - diag ON 下での executor ~50% duty は「spin/retry と cerr 書き込みブロックの交替」と整合。diag OFF 時の CPU（pure spin ~100% か blocked wait か）は未計測 → **無diag 対照 run（CPU sampler のみ）で弁別可能（未実施・次の測定候補）**。
+      - escape（~298s）と再 stall の遷移機構は未解明 → protocol 解析で説明が必要。
+    - **軸転換（基準どおり）**: **sema9 protocol 解析の軸へ**。crawl 族静的デコード（sub_0029BE20/0x29BF40/0x29C060/0x29C1C0 + sema10 consumer sub_0029C340）・thread1-push（sema9 ring count 13→32・waiters=0・ra=0x29c9dc/0x29c930）/ thread4-wait（sema10・gp-7D98）状態の対応付け・stall 反復 + escape の機構説明。
+    - **計測衛生メモ（恒久）**: err log を S:（SMR）に出すと load 下で ~1.7s/書き込みのレイテンシ → 将来の diag run は err log を S: 外（C:/G:）へ redirect するか diag 書き込みを絞ること。さもないと計測 dur が artifact 支配になる（本追加24 の 2:1 比がその実例）。**これは root-cause 対策ではなく計測 hygiene**。
+    - **commit/push**: 本エントリ結果 + current-task 更新（自律継続・user 指示 08:56）。
 
 ## 完了時 Memory Bank 操作
 
