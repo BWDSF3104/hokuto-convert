@@ -1360,5 +1360,20 @@
     "runArtifacts": [
       "run.log"
     ]
+  },
+  "unified-release-ltcg-incremental": {
+    "artifact": "scratch\\build\\PS2Recomp_unified_ltcg_incr\\ps2xRuntime\\Release\\ps2EntryRunner.exe",
+    "artifacts": [
+      "scratch\\build\\PS2Recomp_unified_ltcg_incr\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
+    ],
+    "buildCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File tools\\build\\vs_main_release_ltcg_incremental.ps1 -Mode build -SkipVendorCleanCheck",
+    "buildDir": "scratch\\build\\PS2Recomp_unified_ltcg_incr",
+    "configureCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File tools\\build\\vs_main_release_ltcg_incremental.ps1 -Mode configure -SkipVendorCleanCheck",
+    "workRoot": "C:\\Build\\HokutoConvert",
+    "runTimeoutMinutes": 30,
+    "runLog": "run.log",
+    "runArtifacts": [
+      "run.log"
+    ]
   }
 }
