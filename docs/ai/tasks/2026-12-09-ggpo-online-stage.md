@@ -3545,6 +3545,22 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
 
 **判断更新（2026-12-14 12:57・ユーザー決定）**: **GGPO PortBase 既定 = 25500 確定**（コード/runbook 現行状態の維持）。26600 等は**明示 override 時のみ** — ファイアウォール preflight は現行実装ですでに「実効 PortBase をチェックし、対応 rule が無ければ**起動前に停止**（battle_start exit 2 / seat_launch exit 1＋`New-NetFirewallRule` コマンド表示・seat 非起動）」として動作確認済み（本追加29 検証: live 26600 exit 3／wrapper 統合 exit 2・runner 0→0）→ **コード変更不要**。26600-26601 rule は**先作りしない**（将来の明示 override 時に preflight ブロックでコマンド提示→その時の承認後に作成）。上記「PortBase 既定の食い違い（判断待ち）」は本決定で解消（既定 25500 確定・25500-25501 rule は既定に対して必要かつ有効・削除しない）。
 
+### 追加30（2026-12-14）: B13（main_release_ltcg_build）完了実確認＋通常 LTCG ライン基準記録（manifest flagcheck PASS）＋.114 incremental 同等性アクティブトラックへの移行
+
+**B13 完了（bg-build-notify 13:06 受領・終了コードだけで済ませず実確認）**:
+- exit **0**・elapsed **1時間4分28秒**・ログ末尾で `ps2EntryRunner.vcxproj -> ...\ps2EntryRunner.exe` 確認（ログ file 80,774 B @13:06:21）。
+- 成果物実確認: `scratch\build\PS2Recomp_unified_release_ltcg\ps2xRuntime\Release\ps2EntryRunner.exe` = **59,958,272 B・LastWriteTime 2026-12-14 13:06:16**（通知と一致・self 検証）。
+- **LNK4088（/FORCE イメージ生成 warning）= baseline 素性**: 全 past build log（.104 旧ツリー build_r010_chain/baseline_diag・diag*_fast_*_build・.114 detached log 含む）に存在 → CMake Release recipe（/FORCE）の既知出力・新規事象ではない・完了判定をブロックしない（exe 生成・size 一致）。
+- **exe size = b114_exe（.114 製 Release LTCG）と完全一致（59,958,272 B）** → recipe parity の信号。
+
+**manifest/flagcheck（`source_manifest.py -BuildDir scratch/build/PS2Recomp_unified_release_ltcg -Slug main_release_ltcg_build`）**: **flagcheck=PASS・class=release_ltcg・ltcg_mode=full**・manifest_id=`8210a7f4ae81ed50`・repo copy `build-manifests/main_release_ltcg_build.json`（**gitignore = ローカル素性・commit 対象外**・build-manifests/ ディレクトリ全体 untracked）＋sidecar `ps2EntryRunner.manifest.json` を exe 隣配置。**通常 LTCG ラインの基準記録完了**（追加28 §4 の「manifest/flagcheck」段に対応）。
+
+**状態／次アクション**:
+- line 3502 の旧計画「incremental 測定 → 速度確認」は **/LTCG:INCREMENTAL 同等性 task（ユーザー指示・アクティブ トラック）に包含**: 3 区分時間測定（初回／変更なし／1ファイル変更）は **.114** で実施・.104 側は同等性確定後に **incremental build時間と速度の最小確認だけ**（.114 時間は .104 の代替にしない）。
+- line 3500「/LTCG:INCREMENTAL 既定化しない」（当時の調査結論）は **同等性 task の判断に supersede** — decision `docs/ai/decisions/2026-12-14-ltcg-incremental-equivalence.md`: **PASS 後は日常 Release/GGPO 確認の既定を incremental へ切り替えてよい・通常 /LTCG は節目の最終確認用**。PASS 前は正典 = full /LTCG（既定化しない・速度判定/GGPO 判定の既定にしない）。
+- **.114 事前確認 PASS**（cpu 0%・recording False・free 26930MB・次回録画 322 分先・state=PASS）＋**tree 調査完了**: .114 main は **git repo ではない**・vendor HEAD `9d28ab1`（.104 `f7eba674` と不一致）・**`ps2xRuntime/src/lib/ps2_runtime.cpp` dirty**・generated 17 ファイル存在・python 3.10.8・tools/run 6 スクリプト（check_ggpo_firewall コピー済・online_battle_start/online_seat_launch の版 Freshness 未確認）。→ **次の関門 = ps2_runtime.cpp dirty 内容の調査（意図的変更か stale か）＋ source 指紋比較 → 差分がある入力だけ増分同期の可否判断**（一致なら同期省略・vendor は upstream push 禁止のため tracked 変更の取り消しは慎重に）。
+- .104 B13 exe は速度判定既定・allowlist 未登録（check_run_exe/allowlist は .114 exe 向け; B13 exe = .104 製 Release LTCG・速度確認 ~195/s 級は同等性 task の .104 最小確認項で扱う）。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除
