@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中
+**Status**: 進行中（別端末GGPO条件1-8: 短run 8000f PASS（追加33）＋7000f DEBUG hash 証明 PASS（追加35・両seat共通500f rdramHash 500/500一致・selfcheck 450/450 match=1）＋長run 300000f 投入・進行中（15:13・clean+PS2X_FRAME_TIMING=1+THROTTLE1000・条件①firewall②同一exe③precheck-114確認・profile 3b6535b・seat1=bgp_2732f4d9e0010Vq0DTsy6GIDq9/seat2=.114 job ggpo_long_seat2））
 **Date**: 2026-12-09
-**Next Action**: B13完了（1h04m28s・manifest 8210a7f4ae81ed50 PASS・追加30）＋.114 incremental初回build完了（build_elapsed_sec=2398.7=約39分59秒・manifest 3d99e47a9a45137e class=release_ltcg_incremental flagcheck PASS・exe 805015a5 59,237,888B・iobj 366MB保持・.114 vendor f7eba674 clean一致・追加32）。次=(a)別端末GGPO条件1-8（ユーザー最新指示・優先）: .114事前確認再実施→両host firewall preflight（PortBase 25500）→.104 seat1＋.114 seat2（同一Release LTCG exe=b114 0CDFD063既定）→短run 8000f（session成立/6501通過/両seat exit/missing-target/state hash一致）→PASS後長run 30-45分→GGPO成立可否/performance/接続安定性を分けて報告（LAN成立≠NAT越し確認済み・取得不能指標＋代替明記）。条件9/10/11は部分検証（seat別TEST_INPUT＋Checksum＋delta gap）とtooling gap（入力時系列/入力別frame記録/画面キャプチャ）を分離報告。(b)同等性TrackB（.114同一host）: 805015a5 vs 0CDFD063の挙動/state hash/速度/GGPO 8000→判定＋既定化判断（PASS前正典=full /LTCG）。(c).104 B13 exe速度最小確認（TrackC・.114と並行可・Strata競合注記）。incremental時間区分2/3（変更なし/1ファイル）はmeasure_build_incr.ps1で計測（相乗り優先）。
+**Next Action**: 16:05 JST wakeup（wku_27330ae8b001aqEVBoZGga0bd1）で長run回収: 両seat完走確認→条件⑥performance（[frame-timing]vblank/s・60/s未満区間・p95/p99 gapはwin_rate_r窓＋[ggpo:timing]step代替・Strata競合注記）＋条件⑦接続安定性（切断/rollback/rc=4 storm/frames_ahead・入力遅延未計測明記）分析→追加36記録+commit→GGPO成立可否/performance/接続安定性を分離報告（条件9/10/11 tooling gap分離・LAN≠NAT越し明記）。その後(b)同等性TrackB（.114同一host: 805015a5 incremental vs 0CDFD063通常LTCGの挙動/state hash/速度/GGPO 8000→判定＋既定化判断・PASS前正典=full /LTCG）(c).104 B13 exe速度最小確認（TrackC）＋incremental時間区分2/3（measure_build_incr.ps1・相乗り優先）
 
 ## 意図 / 背景
 
