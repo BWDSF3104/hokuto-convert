@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（チェックポイント保持 — ユーザー決定 2026-12-14 17:26: 完了処理せず・保留項目ありのまま open 維持。条件1-8 決着（追加33/35/36＋決定 (b)）。Track B 挙動ゲート実測済（追加37）: 不 PASS・savevucode 判定field使用不可・incremental 既定化しない（正典=full /LTCG）・Track B 残保留（再開条件は追加37参照）。Track C 完了（追加38）: B13 exe .104 速度最小確認 PASS（avg 58.7 vblank/s・Strata 競合数値は clean ならず））
+**Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: 自然チェックポイント保持（ユーザー決定 17:26・完了処理しない）。保留項目のトリガー待ち: Track B 残（savevucode 機構調査＝incremental 採用再検討時・速度 run/GGPO 8000＝decision item 6 実測値必要時・再開条件追加37参照）／incremental 区分2/3（実修正 build への相乗り優先）／clean 跨マシン性能数（Strata 停止窓 ~1h・別承認要・決定 (b)）／条件9/10/11 tooling gap（入力時系列・画面キャプチャ）。Memory Bank 完了操作（tsv 行削除等）は新的ユーザー判断まで実施しない。B13 exe = 速度判定/GGPO判定/本番形式 run の正典（full /LTCG・b94550ed…）
+**Next Action**: item 2 (C) 設計: イベント順序交換チャネル（charselect 同期・rollback 不使用・選択完了後同期解除・読み込み暗転中非同期・暗転解除 ready barrier・stage/RNG ズレは 2-seat 検証で確認）
 
 ## 意図 / 背景
 
@@ -3987,6 +3987,12 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
 - P2 START 確定後の流れ（intro／stage select）: 次回検証 run で P2 script に START を追加して確認。
 
 **記録整合**: 追加45 の Run B 計画どおり実行・判定。P2a は vendor commit `5dc22a7`（dev check exit 0）。Run B は dev exe（機能観測・判定 run ではない・release-exe gate の -DevExe 経由）。
+
+### 追加47（2026-12-14）: item 2 (C) 設計記録 — イベント順序交換チャネル（TCP 順序保証）（19:5x JST）
+
+- 設計書: `docs/ai/reference/charselect-event-order-design.md`。要点: チャネル＝TCP（GGPO UDP と別ポート・既定 25502・seat 1 server / seat 2 client）／イベント `{seq, mask}` の change edge のみ送信／受信は到着順に port 1 button state へ適用し既存 `setInjectedMaskP2` 経路で注入／port 0 不変／loading 暗転中非同期／battle 開始は既存 ready barrier（SESSION_AT=ready＋waitForPeerSync）／切断は log＋中止（recovery しない）／stage・RNG ズレは 2-seat 検証で確認（ズレ時のみ揃え方実装）／検証計画 4 項目（双方向追従・per-port 独立性・state-checksum 一致・切断試験）／env ゲート `PS2X_ONLINE_CHARSELECT_SYNC=1`（既定 OFF）。
+- 根拠: ユーザー指示 18:31（本命方式）＋feasibility PASS（追加46）＋ggpo-rollback-design §12.8/§15.1＋KI-20261209-40 archive（charselect の MC は rollback 窓外）。
+- 次工程: vendor 実装 → dev compile check → 2-seat loopback 検証（追加46 の検証計画どおり）。
 
 ## 完了時 Memory Bank 操作
 

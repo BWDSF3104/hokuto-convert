@@ -1,0 +1,54 @@
+# Charselect イベント順序交換同期設計（item 2）
+
+状態: 設計record（2026-12-14・user 指示 18:31 の本命方式＝feasibility PASS 追加46 後）。実装は ggpo-online-stage task (C)。
+
+## 方針（user 指示 2026-12-14 18:31・変更禁止ではないが再検討は判断待ち）
+
+1. 自分の入力はローカルポート（port 0）へ即時反映。
+2. 入力イベント（方向・確定・キャンセル等）は相手へ**順序保証付き**で送信。
+3. 受信側は相手ポート（port 1）へ**届いた順**に入力を適用。
+4. **frame 単位 lockstep にしない**（rollback も charselect 窓では不使用）。
+5. 両者確定 → 自然に読み込みへ。読み込み暗転中は**非同期**。
+6. 暗転解除時 ready barrier → 対戦開始点から GGPO（既存 SESSION_AT=ready ＋ waitForPeerSync をそのまま使用）。
+
+根拠: ggpo-rollback-design.md §12.8（rollback 窓＝対戦のみ）・§15.1（GGPO は状態非照合）。charselect 窓は MC 操作が窓外のため rollback 不要（KI-20261209-40 archive と整合）。
+
+## チャネル: TCP 順序保証（GGPO UDP とは別ポート）
+
+- seat 1 = server（bind `PS2X_ONLINE_CHARSELECT_PORT`・既定 25502）、seat 2 = client（connect 失敗時 retry）。
+- 理由: 「順序保証」が要件。TCP が無料で提供する。GGPO の unreliable UDP に app-level ordering を載せる案は信頼性再実装になるため不採用。
+- GGPO セッションポート（25500-25501）とは別。charselect 窓（pre-session）でのみ活性、battle entry で close 可（close せず対戦中も維持してもよい＝implementation 判断）。
+
+## イベント形式と適用
+
+- イベント: `{seq uint64, mask uint16}`（active-low・press/release は mask のビット変化で表現）。seq は送信側単調増加。
+- 送信: LOCAL loop で毎 frame 送 local input（script/HID）の **change edge**（mask != 前回送信値）のみ送信。heartbeat 不要。
+- 受信: 到着順に queue へ積み、LOCAL step ごとに port 1 の button state へ順適用（bit set/clear）。current state を `FrameInput.buttons2/useButtons2` で注入（既存 setInjectedMaskP2 経路・ps2_runtime.cpp:6496）。
+- port 0（ローカル）は既存経路のまま不変。per-port 独立性は追加46 で実測済。
+- 確定（START）も通常イベントとして届く → game 側が両ポート確定で遷移するため、追加の同期メッセージ不要。
+
+## 同期解除と barrier
+
+- 両者確定後の loading 暗転: 非同期（同期しない）。
+- 暗転解除: 既存 ready barrier（`PS2X_ONLINE_SESSION_AT=ready`・loading done state 0x39249C edge + `waitForPeerSync`）をそのまま battle 開始点として使用。frame 番号振り直しは既存 session frame space。
+
+## timeout / 切断
+
+- connect timeout（charselect 窓内）または TCP read error: log（`[charselect-sync]`）＋ run 中止（charselect 窓は recovery しない）。ggpo session 切断処理（1004/1006/1007 log-only・disconnectFlags 未使用＝gap G2）は別課題としてそのまま。
+
+## stage / RNG ズレ（未検証・2-seat 検証で決定）
+
+- 確定／遷移時の両 seat 間 state 比較は battle entry の state-checksum ログ（既存）で確認。ズレる場合の最小限の揃え方候補: (a) stage 選択をイベントで送って両 seat 同一 stage に固定、(b) 固定 stage へ forced。実測結果により判断（ズレなければ何もしない）。
+
+## 検証計画
+
+1. 2-seat loopback run（charselect sync env ON・script なし・HID/script で両 seat 方向入力）→ 両 capture で 1P/2P カーソルが互いの入力に追従することを確認。
+2. 片側だけ入力 → 相手カーソルのみ動くこと（per-port 独立性再確認）。
+3. battle entry state-checksum 一致（ズレ検査）。ズレ時のみ揃え方を実装。
+4. 切断試験: charselect 中に peer kill → log + 中止確認。
+
+## env（実装時）
+
+- `PS2X_ONLINE_CHARSELECT_SYNC=1`（既定 OFF）
+- `PS2X_ONLINE_CHARSELECT_PORT`（既定 25502・seat 1 bind / seat 2 connect）
+- peer address: 既存 seat 起動経路（online_seat_launch.ps1）から渡す（loopback=127.0.0.1・LAN=peer IP）。
