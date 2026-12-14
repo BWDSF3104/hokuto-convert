@@ -3667,6 +3667,20 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
 
 **長 run 計画（条件⑤・dbg 判定後・.114 録画 18:30 窓内）**: clean 形式（DEBUG off）+ `PS2X_FRAME_TIMING=1`（+THROTTLE 1000ms）+ TargetFrames ~300000（~110fps で 30-45分）+ TimeoutMs/runTimeoutMinutes 拡大（profile 更新）→ ⑥ performance + ⑦ 接続安定性（切断/ずれ/rollback/peer 待ち）を同一 run から。⑦ の入力遅延は未計測のまま（per-input ログ無し・条件⑨⑩⑪ tooling gap と同根源）。
 
+### 追加35（2026-12-14）: 7000f DEBUG 証明 run — 条件④ state hash クロス端末検証 **PASS**（共通 500 frame rdramHash 500/500 一致）
+
+**run**: seat1 = .104 local（`bgp_2731f9d53001QPpHuZQJb3XKVH`・`docs/ai/tmp/ggpo_dbg_seat1.ps1`・launch-runner exit=0）／ seat2 = .114 relay job `ggpo_dbg_seat2b`（runExit=0・15:05:48 完了・`scratch/ggpo_dbg_seat2_err.log` 514782 B）。両 seat `PS2X_GGPO_DEBUG=1`・TargetFrames 7000・profile `ggpo-live-seat2-cross-b114-dbg`。
+
+**両 seat 完走**: 両 seat `battle entry frame=6501` → `loop end frames=7000 inBattle=1`・session save **500 frame（0-499）**・selfcheck **両 seat 450/450 match=1 diffPages=0**（base は 10 frame 毎に selfcheck 無し・delta 450f 全 match）。
+
+**条件④ 判定（基準 = 両 seat の save frame=N rdramHash 完全一致 + selfcheck match=1）**:
+- **共通 500 frame の rdramHash 完全一致 → 500/500・MISMATCH 0**（比較ツール `docs/ai/tmp/ggpo_dbg_hash_compare.py`・seat1 err log × seat2 err log を frame 照合）。
+- → **跨マシン（.104 × .114・LAN・PortBase 25500）GGPO session の決定論＋同期を確認**。条件④の state hash（battle 窓）を補完 PASS。session 窓 500f で drift 無し。
+
+**注記**: 本証明は DEBUG 形式（selfcheck 負荷 ~1.1s/frame・session frame のみ律速）。本番形式（DEBUG off）では `[ggpo:dbg]` 非出力（gap・追加33）。rdramHash = RDRAM 状態の全ハッシュ（決定論的シミュレーション＋入力同期＋rollback 収束を前提）。
+
+**次手順**: 条件④ hash PASS 確定 → 長 run（条件⑤⑥⑦）投入: clean + `PS2X_FRAME_TIMING=1` + TargetFrames ~300000（profile `ggpo-live-seat2-cross-b114-long` 新設）+ .114 事前確認（条件③）→ GGPO 成立可否／performance／接続安定性を分離報告。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除
