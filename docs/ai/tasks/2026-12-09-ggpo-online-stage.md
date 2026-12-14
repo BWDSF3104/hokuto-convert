@@ -4093,6 +4093,18 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
 - 代替 2 = sync OFF 経路（nav 確定）に戻す（run #2 は一致実証済だが人間 2 人対戦（item 3）で nav 確定に依存できない）。
 - 備考: entry 不一致自体（~934 frame）は skew/lag（追加48/49/52）の観測値と整合。barrier 導入後は entry frame と checksum 一致を再実測して揃え方の有効性を確認する。
 
+### 追加54（2026-12-14）: peer-stats バッファ化実装＋採用検証 **PASS**（判断事項1 承認・21:40 JST）
+
+**実装（判断事項1 承認・commit `f322610`・dev check exit 0）**: logPeerStats の per-frame cerr 書き込みをメモリバッファ（m_peerStatsBuf）append 化（行フォーマット不変・item1_input_check 互換）。flush = run 終端（main.cpp loop end 直後＋デストラクタ）＋**300 append ごとの kill セーフティバルブ**（TerminateProcess kill 時の tail 損失 ≤300 frame を文書化）。観測 OFF 時は空バッファ no-op（**本番挙動不変**）。stub 分岐に空実装追加。
+
+**採用検証（item2_ctrlD2c・dev exe・OBS_PEERSTATS=1・PHASE_TIMING・target 6600）**:
+- seat1 exit 0・~3 分（D2b 非バッファ ~5 分・A2/C2 ~3 分と同オーダー）→ **pace は観測 OFF 水準（4.5-5 frame/s 級）に回復**。
+- phase agg: **advFrame_avg 5.6ms**（D2b 0.5-1.3s → A2/C2 3-13ms と同水準）→ per-frame 書き込みコストが hot path から除去されたことを直接確認。
+- peer-stats 99 行がバッファ経由で終端 flush（≤300 のため終端 flush 経路検証）→ **per-frame 記録全保持**。
+- **判定 = 採用 PASS**（stats 取得の支配性は示されず、分離検証は不要）。
+
+**残る判断事項（次回報告で推奨提示）**: (2) 確定 barrier 実装（cs4 の入口ズレ対策・判断待ち）、(3) item 1 full reflection の繰越 — バッファ化で observation ON のpace 制約が解消したため **item 4 繰越は不要化**（.104 loopback で full reflection 実施可能）。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除
