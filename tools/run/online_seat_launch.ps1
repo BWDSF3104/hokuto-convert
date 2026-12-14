@@ -44,6 +44,18 @@ param(
     [int]$WallWatchdogMs = 0,       # >0 = PS2X_WALL_WATCHDOG_MS (vblank stall slot dump; 0=unset/OFF)
     [switch]$SlotTrace,             # PS2X_SLOT_TRACE=1 (pump-gate 8774 change trace)
     [switch]$EntryTrace,            # PS2X_ENTRY_TRACE=1 (scene-entry phase trace; 6504-wall investigation)
+    # Real-controller local input (2026-12-14, user instruction): per-seat env
+    # split. "hid" = PS2X_ONLINE_LOCAL_INPUT=hid (live HID branch in
+    # onlineLocalButtons; seat-based port seat1->0/seat2->1). "script" (or any
+    # other value) = synthetic side (script > nav > released) and the seat
+    # never opens a pad device. Empty = env unset (runner default = synthetic).
+    [ValidateSet("", "hid", "script")]
+    [string]$LocalInput = "",
+    [string]$PadVidPid = "",        # PS2X_PAD_CONTROLLER_VID_PID (e.g. 054C:0DF2 = DualSense Edge); empty = unset
+    [switch]$InputLog,              # PS2X_ONLINE_INPUT_LOG=1 (script edges + state-checksum + rollback + peer-stats; peer-stats buffered since vendor f322610)
+    [switch]$PadReadDiag,           # PS2X_PAD_READ_DIAG=1 ([padread] change lines, cap 128/run)
+    [string]$CaptureFrames = "",    # PS2X_ONLINE_CAPTURE_FRAMES (comma-separated vblank list)
+    [string]$CaptureDir = "",       # PS2X_ONLINE_CAPTURE_DIR (default when empty: scratch/runs/online_capture)
     [string]$GSDll = "scratch/build/pcsx2gs/Release/pcsx2gs.dll",
     [string]$GsResources = "scratch/vendor_unified/PS2Recomp/ps2xRuntime/third_party/pcsx2gs_ref/pcsx2-gs/resources",
     [ValidateSet("", "off", "punch", "relay", "auto")]
@@ -143,6 +155,26 @@ if ($SlotTrace) {
 if ($EntryTrace) {
     # Function-entry phase trace (ps2_runtime.cpp dispatchGuestBranch); unset = OFF, default unchanged.
     $envMap["PS2X_ENTRY_TRACE"] = "1"
+}
+# Real-controller local input (2026-12-14): per-seat env split. seat1 = "hid"
+# (+ optional VID:PID pin), seat2 = "script" (synthetic side; never opens a
+# pad device). Empty = env unset (runner default = synthetic).
+if ($LocalInput) {
+    $envMap["PS2X_ONLINE_LOCAL_INPUT"] = $LocalInput
+}
+if ($PadVidPid) {
+    $envMap["PS2X_PAD_CONTROLLER_VID_PID"] = $PadVidPid
+}
+if ($InputLog) {
+    $envMap["PS2X_ONLINE_INPUT_LOG"] = "1"
+}
+if ($PadReadDiag) {
+    $envMap["PS2X_PAD_READ_DIAG"] = "1"
+}
+if ($CaptureFrames) {
+    $envMap["PS2X_ONLINE_CAPTURE_FRAMES"] = $CaptureFrames
+    if (-not $CaptureDir) { $CaptureDir = "scratch/runs/online_capture" }
+    $envMap["PS2X_ONLINE_CAPTURE_DIR"] = $CaptureDir
 }
 if ($NatMode) {
     # NAT traversal (docs/ai/reference/nat-traversal-design.md). NatServer is

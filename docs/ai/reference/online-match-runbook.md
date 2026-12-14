@@ -90,6 +90,27 @@ pwsh -NoProfile -File tools/run/online_battle_start.ps1 -TargetFrames 8000
 | `PS2X_GS_AUTHORITATIVE` | 1 | GPU 権威 |
 | `PS2X_PCSX2GS_DLL` / `PS2X_PCSX2GS_RESOURCES` / `PS2X_PCSX2GS_CACHE` / `PS2X_PCSX2GS_VSYNC` | 前提表 / `scratch/runs/online_seat$Seat/gs_cache` / 0 | GS DLL・リソース・seat 別 cache・vsync オフ |
 
+### 実機コントローラ入力（HID 配線・2026-12-14）
+
+`online_seat_launch.ps1` の per-seat スイッチ（seat 別 env 差が必要なら orchestrator ではなく **seat wrapper 直接起動**）:
+
+| スイッチ | 設定 env | 意味 |
+|---|---|---|
+| `-LocalInput hid` | `PS2X_ONLINE_LOCAL_INPUT=hid` | local input の実機 HID 分岐を有効化（`onlineLocalButtons` 内・nav 窓後）・seat 固定 port: seat1→port0/P1・seat2→port1/P2 |
+| `-LocalInput script` | `PS2X_ONLINE_LOCAL_INPUT=script` | synthetic 側（script > nav > released）。**pad デバイスを open しない**（readHidDirect 非呼び）→ 両 seat が同一コントローラを開くことを構造的に排除 |
+| `-PadVidPid 054C:0DF2` | `PS2X_PAD_CONTROLLER_VID_PID` | HID デバイス pin（DualSense Edge・VID:PID 実測値）。未指定 = first-found fallback |
+| `-InputLog` | `PS2X_ONLINE_INPUT_LOG=1` | script edge・`[ggpo:state-checksum]`・`[ggpo:rollback]`・`[ggpo:peer-stats]`（**peer-stats バッファ化 = vendor f322610 以降の exe 必須**。未バッファ exe は per-frame 書き込みで 0.2-0.3 frame/s crawl・追加50/51 実測） |
+| `-PadReadDiag` | `PS2X_PAD_READ_DIAG=1` | `[padread]` 変化行（**cap 128 行/run**・game 側が消費する mask = injected 値を記録） |
+| `-CaptureFrames <list>` / `-CaptureDir <dir>` | `PS2X_ONLINE_CAPTURE_FRAMES/_DIR` | 指定 vblank の PNG キャプチャ（step 境界・既定 dir `scratch/runs/online_capture`） |
+
+**優先順位（正典）**: local input = **script > nav > HID > released**。LOCAL phase（入口まで）は両 seat 同一 nav が駆動（決定論的一致 → session 入口 state 一致）。session 窓（nav 窓終端後）は gate ON seat のみ HID。ゲーム側 `readState` の優先順位（injected > auto-op > scenario > hid > keyboard）は不変 — online では injected が常時 armed のため HID は local input provider → session queue → 同期 → 両 machine の injected mask への経路のみ。
+
+**最小構成（2026-12-14 ユーザー指示）**: 対戦入口まで両 seat nav・session 開始後 seat1 のみ実機入力・seat2 script/no-input。キャラ選択からの人間操作は Phase B 再設計後の次段階。
+
+**caveat**: nav 窓の隙間（入口前）で HID seat が押すと charselect が両 machine で分岐 → 入口 state 不一致 → desync（cs4 教訓）。**操作タイミング = `session established`（VS intro/battle 画面）後**。
+
+**起動時証拠行**: `[online] local-input=hid|script seat=N port=P`（one-shot・err log）＋ HID 分岐有効 seat のみ `[pad-hid] status=select ... vidpid=... source=env-vidpid`（readController 発火証拠）。
+
 ## 証拠チェックポイント（成功の判定）
 
 各 seat のログ（`scratch/<prefix>_seat{1,2}_err.log` / `_out.log`）:

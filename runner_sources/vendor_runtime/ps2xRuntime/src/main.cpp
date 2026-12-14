@@ -28,6 +28,7 @@
 #include "runner/ggpo_session.h"
 #include "runner/ggpo_nat.h"
 #include "runner/charselect_sync.h"
+#include "runner/state_dump.h"
 // Complete EeScheduler type for the online frame-timing observer (ps2_runtime.h
 // only forward-declares it). Safe include order: ee_scheduler.h includes
 // ps2_runtime.h (include-guarded).
@@ -666,6 +667,21 @@ int main(int argc, char *argv[])
                         const char *v = std::getenv("PS2X_ONLINE_INPUT_LOG");
                         return v != nullptr && std::strcmp(v, "1") == 0;
                     }();
+                    // Real-controller local input (2026-12-14, user instruction):
+                    // PS2X_ONLINE_LOCAL_INPUT=hid enables the live HID branch inside
+                    // onlineLocalButtons; any other value (or unset) keeps the
+                    // synthetic side (script > nav > released), so a seat that must
+                    // not open a pad (seat2 in a single-controller run) stays
+                    // explicit. Seat-based port mapping: seat1 -> port 0 (P1),
+                    // seat2 -> port 1 (P2), matching the session queue s-1 model.
+                    const bool localHidEnabled = []() -> bool
+                    {
+                        const char *v = std::getenv("PS2X_ONLINE_LOCAL_INPUT");
+                        return v != nullptr && std::strcmp(v, "hid") == 0;
+                    }();
+                    const int localHidPort = (localSeat >= 2) ? 1 : 0;
+                    std::cerr << "[online] local-input=" << (localHidEnabled ? "hid" : "script")
+                              << " seat=" << localSeat << " port=" << localHidPort << std::endl;
                     uint64_t scriptEdgeLogFrame = UINT64_MAX; // dedup guard (barrier retries reuse frameNo)
                     uint64_t scriptEdgeLogFrameP2 = UINT64_MAX;
                     auto onlineP2Buttons = [&](uint64_t frame) -> uint16_t
@@ -727,6 +743,30 @@ int main(int argc, char *argv[])
                             {
                                 return kStartPressed;
                             }
+                        }
+                        // Real-controller branch (2026-12-14, user instruction):
+                        // PS2X_ONLINE_LOCAL_INPUT=hid reads the live HID pad mask
+                        // for this seat's port (seat1 -> port 0/P1, seat2 ->
+                        // port 1/P2; seat-based mapping matches the session queue
+                        // s-1 model). Priority: script > nav > HID > released.
+                        // script/nav keep driving the LOCAL phase to battle entry
+                        // on both seats (minimal-config run: the human operates
+                        // only after session start); once the nav windows have
+                        // passed, the HID branch takes over for the human player.
+                        // A read failure (device absent/disconnected) returns
+                        // released - fail-safe, and synthetic input never shadows
+                        // a live HID read. This function feeds both the LOCAL
+                        // step and the session advanceOneFrame local input; the
+                        // gate is per-seat env, so the synthetic seat never reads
+                        // (and never opens) a pad device.
+                        if (localHidEnabled)
+                        {
+                            uint16_t hidBtns = 0xFFFFu;
+                            if (runtime.padBackend().readHidDirect(localHidPort, hidBtns))
+                            {
+                                return hidBtns;
+                            }
+                            return 0xFFFFu;
                         }
                         return 0xFFFFu;
                     };
@@ -854,6 +894,28 @@ int main(int argc, char *argv[])
                     GameState rtSavedState;
                     uint64_t rtHashFirst = 0;
                     uint64_t rtHashAfter = 0;
+                    // Charselect snapshot transfer (addendum 55/57, user step 2):
+                    // PS2X_STATE_DUMP_AT=R + PS2X_STATE_DUMP_PATH=P save the full
+                    // GameState to P at frame R (seat1); PS2X_STATE_LOAD_AT=W +
+                    // PS2X_STATE_LOAD_PATH=P read P and loadState() at frame W (seat2)
+                    // so both seats continue from identical state/frame. Observation
+                    // tooling; unset = no behavior change.
+                    const uint64_t dumpAt = []() -> uint64_t
+                    {
+                        const char *v = std::getenv("PS2X_STATE_DUMP_AT");
+                        return v != nullptr ? std::strtoull(v, nullptr, 10) : 0ull;
+                    }();
+                    const uint64_t loadAt = []() -> uint64_t
+                    {
+                        const char *v = std::getenv("PS2X_STATE_LOAD_AT");
+                        return v != nullptr ? std::strtoull(v, nullptr, 10) : 0ull;
+                    }();
+                    const char *const dumpPathC = std::getenv("PS2X_STATE_DUMP_PATH");
+                    const char *const loadPathC = std::getenv("PS2X_STATE_LOAD_PATH");
+                    const std::string dumpPath = dumpPathC != nullptr ? dumpPathC : std::string();
+                    const std::string loadPath = loadPathC != nullptr ? loadPathC : std::string();
+                    bool dumped = false;
+                    bool loadedFromFile = false;
                     std::cerr << "[online] loop start target_frames=" << onlineFrames
                               << " frame_delay=" << frameDelay << " seat=" << localSeat << std::endl;
                     // Online frame-timing observer (PS2X_FRAME_TIMING=1): same
@@ -1524,6 +1586,36 @@ int main(int argc, char *argv[])
                                           << " tick=" << (rtAt + rtK)
                                           << " hash=0x" << std::hex << rtHashAfter << std::dec
                                           << " match=" << (rtHashFirst == rtHashAfter ? 1 : 0) << std::endl;
+                            }
+                            // Charselect snapshot dump/load hooks (addendum 55/57 step 2).
+                            if (dumpAt != 0 && !dumpPath.empty() && frameNo == dumpAt && !dumped)
+                            {
+                                dumped = true;
+                                GameState dumpState{};
+                                runtime.saveState(dumpState);
+                                const bool ok = state_dump::writeToFile(dumpState, dumpPath);
+                                std::cerr << "[state-dump] frame=" << frameNo << " ok=" << (ok ? 1 : 0)
+                                          << " rdram=0x" << std::hex << fnv1a64(rdram, PS2_RAM_SIZE) << std::dec
+                                          << " vblank=" << runtime.eeScheduler().currentVSyncTick()
+                                          << " path=" << dumpPath << std::endl;
+                            }
+                            if (loadAt != 0 && !loadPath.empty() && frameNo == loadAt && !loadedFromFile)
+                            {
+                                loadedFromFile = true;
+                                GameState loadState{};
+                                if (state_dump::readFromFile(loadState, loadPath))
+                                {
+                                    runtime.loadState(loadState);
+                                    std::cerr << "[state-load] frame=" << frameNo << " ok=1"
+                                              << " rdram=0x" << std::hex << fnv1a64(rdram, PS2_RAM_SIZE) << std::dec
+                                              << " vblank=" << runtime.eeScheduler().currentVSyncTick()
+                                              << " path=" << loadPath << std::endl;
+                                }
+                                else
+                                {
+                                    std::cerr << "[state-load] frame=" << frameNo << " ok=0 (read/parse failed)"
+                                              << " path=" << loadPath << std::endl;
+                                }
                             }
                             if (csSyncActive)
                             {

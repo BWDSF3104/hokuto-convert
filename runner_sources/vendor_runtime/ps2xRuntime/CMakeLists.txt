@@ -506,6 +506,12 @@ set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/src/runner/ggpo_nat.cpp
 set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/src/runner/charselect_sync.cpp" PROPERTIES
     SKIP_UNITY_BUILD_INCLUSION TRUE
 )
+# state_dump.cpp (GameState binary dump/load codec, charselect snapshot transfer):
+# anonymous-namespace helper names (wU8/rBlob/...) would collide when unity merges
+# runner TUs; keep it a separate translation unit.
+set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/src/runner/state_dump.cpp" PROPERTIES
+    SKIP_UNITY_BUILD_INCLUSION TRUE
+)
 # ps2_frame_prof.cpp includes windows.h (GetProcessTimes/GetThreadTimes for
 # PS2X_FRAME_PROF); keep it out of the unity TU for the same reason as
 # ggpo_wsa.cpp (windows.h min/max/CloseWindow vs raylib.h).
