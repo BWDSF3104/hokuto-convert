@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（別端末GGPO条件1-8: 短run 8000f PASS（追加33）＋7000f DEBUG hash 500/500 PASS（追加35）＋長run 終端・追加36記録済: seat2 85564 peer sync failed・seat1 Strata crawl（win_rate<1 80.5%）manual stop・条件⑤充足（55分40秒・判定確定早期終了）・⑥⑦ Strata交絡で分離報告・rc=4 barrier機構確定・clean跨マシン測定はStrata制約下で不可＝ユーザー判断要）
+**Status**: 進行中（別端末GGPO条件1-8: 短run PASS（追加33）＋dbg hash 500/500 PASS（追加35）＋長run 終端・追加36記録済（seat2 85564 peer sync failed・seat1 Strata crawl manual stop・rc=4 barrier 機構確定）。**ユーザー決定 (b) 採用**: 高競合下 robustness＋Strata 帰属として結果受容・clean 測定当面実施せず・測定時条件も追加36に恒久記録済。条件⑥は clean 数値なしで確定）
 **Date**: 2026-12-09
-**Next Action**: Track B（incremental同等性・.114は16:09以降空き: 805015a5 incremental vs 0CDFD063通常LTCGを同一host/env/nav/領域で挙動state hash/速度/GGPO 8000比較→判定＋既定化判断・PASS前正典=full /LTCG・incrementalを速度判定/GGPO判定の既定にしない）→Track C（.104 B13 exe速度最小確認・Strata競合注記付）＋incremental時間区分2/3（measure_build_incr.ps1・相乗り優先）。別論点: cross-machine GGPO clean性能測定の（a）Strata停止窓（別承認要）/(b)高競合結果受容/(c)別構成 はユーザー判断待ち
+**Next Action**: Track B（incremental 同等性・.114 は 16:09〜18:30 録画窓で空き: 805015a5 incremental vs 0CDFD063 通常LTCGを同一host/env/nav/領域で挙動state hash/速度/GGPO 8000比較→判定＋既定化判断・PASS前正典=full /LTCG・incrementalを速度判定/GGPO判定の既定にしない）→Track C（.104 B13 exe速度最小確認・Strata競合注記付）＋incremental時間区分2/3（measure_build_incr.ps1・相乗り優先）。clean 跨マシン性能数は将来必要時に Strata 停止窓（~1時間・別承認要）で再実施（追加36 決定 (b)）
 
 ## 意図 / 背景
 
@@ -3709,7 +3709,18 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
 
 **戦略的発見（ユーザー判断要・自己判断で実施しない）**: **cross-machine GGPO の clean 性能測定は .104 Strata 稼働制約下では不可能**（本 run = crawl ＋ lag による session 終了が実証）。選択肢: (a) Strata 停止の短い窓（~1 時間・別承認要）で長 run 再投入 → definitive な ⑥⑦ 数値、(b) 本結果を「高競合下 robustness ＋ Strata 帰属」として受け入れて Track B/C へ前進、(c) 別マシン構成（現在 2 machines のため不可）。
 
-**次アクション**: .114 は 16:09 以降空き → **Track B（incremental 同等性・.114）**着手可能。Track C（.104 B13 exe 速度最小確認・Strata 競合注記付）＋ incremental 区分2/3 build 時間（`docs/ai/tmp/measure_build_incr.ps1`・相乗り優先）が次順。
+**ユーザー決定（2026-12-14 16:2x JST）**: **(b) 採用** — 本 run の結果を「高競合下 robustness ＋ Strata 帰属」として受け入れ、clean 測定は当面実施しない。条件⑥は clean 数値なしで確定（gap 明記済みのまま）。(a) Strata 停止窓（~1 時間・別承認要）は将来 clean 性能数値が必要になった場合の選択肢として残置。(c) 別構成は不可（2 machines）。→ 次アクション = Track B（incremental 同等性・.114）。
+
+**測定時条件（高競合下測定の文脈・恒久記録）**:
+- **時間窓**: 2026-12-14 15:13:34〜16:08:52 JST（seat2・55分40秒・exit 0）／seat1 は 16:12:58 manual stop（orphan 化後）。
+- **.104（seat1・DESKTOP-2FQON5Q・local）**: **Strata 稼働（CPU 競合・ユーザー制約で停止不可）＝本測定の主要交絡**。GPU = **RTX 3090**（log 確認・pcsx2gs GPU バックエンド・CPU GS 禁止遵守）。DX11・scale 1・window 640x448。
+- **.114（seat2・DESKTOP-4KSUC1J・headless relay）**: GPU = **GTX 1660 Ti**（log 確認）。DX11・scale 1・window 640x448。投入前 **precheck-114 PASS**（cpu 0%・recording False）。run 期間中 .114 に他重いジョブなし。次回録画 18:30 JST（run 終了後）。
+- **exe/build**: 両 seat = **b114 exe `0CDFD063`**（hash 一致・run-exe-gate **RELEASE_OK** 両 host 通過＝条件②）。source = .104 正典 `f7eba674`（generated aggregate `2ec1896f…` 17 ファイル／third_party `8152fcb5…` 383 ファイル 一致）。
+- **ネットワーク**: **実 LAN直結**（.104 ↔ .114・192.168.2.x）・PortBase 25500（UDP 25500/25501）・**両 host firewall preflight OK**（条件①）。**NAT 越しではない**（LAN 成立≠NAT 越し確認済み・条件⑧）。
+- **run 形式**: **clean**（PS2X_GGPO_DEBUG off・heavy diag なし）＋ `PS2X_FRAME_TIMING=1`（read-only observer・`THROTTLE_MS=1000`）＋ TargetFrames 300000（実績 85564）＋ ConnectTimeoutMs 600000＋ TimeoutMs 3900000 ＋ **frame_delay=2（既定）**・seat=1/2・PeerHost 相互指定（.104→.114／.114→.104）。
+- **host CPU 非対称（log 確認・初期窓）**: pre-battle 最初 2 秒の win_rate = seat1 ~242-395/s・seat2 ~603-1039/s → **.114 の pre-battle が高速**（.104 は Strata 競合）。**battle 窓は両者ほぼ同等**（seat1 ~91-101fps／seat2 ~90-135fps）→ 非対称は host CPU 競合であり GGPO/netcode の問題ではない（rc=4 barrier 機構確定と整合）。
+
+**次アクション**: ユーザー決定 (b) 採用 → .114 は 16:09 以降空き（18:30 録画まで）→ **Track B（incremental 同等性・.114）**着手。Track C（.104 B13 exe 速度最小確認・Strata 競合注記付）＋ incremental 区分2/3 build 時間（`docs/ai/tmp/measure_build_incr.ps1`・相乗り優先）が次順。
 
 ## 完了時 Memory Bank 操作
 
