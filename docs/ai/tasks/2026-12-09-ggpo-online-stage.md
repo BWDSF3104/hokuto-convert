@@ -3923,6 +3923,28 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
 
 **判定基準（不変・追加39/40）**: 確定 frame state hash（=rdram checksum）一致（run #1: バトル窓 163/163 PASS・script event 窓は再 run 待ち）＋画面キャプチャ意味的差分なし（再 run capture 待ち）。失敗条件（片側だけ行動・入力入れ替わり・遅延二重反映）は script イベント実行後に判定。
 
+### 追加44（2026-12-14）: item 1 検証 run #2 — **tooling 核心 PASS（同期 509/509＋capture 一致 0.0%＋script イベント発火）**・ただしバトル窓 .104 Strata 競合 ~0.3/s → 1800s timeout（frameNo ~7013）で full reflection（両 seat＋イベント後 capture）未到達
+
+**run #2 構成**: run #1（追加43）同一＋**TimeoutMs 1800000（30分）**＋LogPrefix `item1_scripted_r2`。pid 12792・elapsed **30m5s**・両 seat exit=2（launch_runner timeout kill）→ **target 7600 未到達**・log 138,061/138,848 B @19:27:26。
+
+**結果（`tools/analysis/item1_input_check.py` 分析）**:
+- **同期 PASS（継続実証）**: **rdram checksum 509/509 一致（rate=1.0・mismatch=0・first_divergence=None）**（session frame 0-508）— per-port 注入（D1）は同期非破壊（再確認）。
+- **capture PASS**: **f=6960/f=7000 各 2 PNG・result=1・pixel diff 0.0% / mean_abs_diff=0.0（両 seat 同一）** — キャプチャ機構動作＋両画面一致（「画面キャプチャ意味的差分なし」を 2 frame で実証）。
+- **script イベント発火**: seat1 **SQUARE press @frameNo 7000-7009**（window 7000:7020・mask 0x7fff）— 入力 tooling 動作。**ただし seat2（CROSS @7030）未到達**（run ~7013 停止）。
+- **バトル窓低速（blocker）**: 1805s で frameNo 0→~7013。バトル session **~0.3-0.4/s**（ping_ms 2563-3638・local_behind 149-224・code=1006×14-18＋1007×14-18・**1004=0**）— **.104 Strata 競合＋2 windowed process → session resync thrash**（追加36 seat1 crawl 80.5% と整合＝**item 5 領域**）。
+- rollback: seat1=0・seat2=2（depth 2,3）— 最小。
+- **press log bug（修正済・working tree）**: press edge が window 内全 frame で logging（7000-7009=10 行）— dedup guard が edge-only でなかった。main.cpp `onlineLocalButtons` 修正: press を `frame == ev.start` のみ＋start/end を decimal 出力（std::dec）。**compile 検証中（item1_pressfix_devcheck・pid 15452）→ 検証後 vendor commit**。
+
+**判定**: **item 1 tooling 核心 = PASS**（同期＋capture＋script 発火＋per-port 注入を実証）。**full reflection（両 seat イベント＋イベント後 capture＋失敗条件判定）= 未到達** — .104 バトル窓速度（item 5 領域）が blocker。
+
+**full reflection 検証の選択肢（判断待ち・推奨付き）**:
+- **Option A = .114（Strata なし）で full reflection**: 両 seat .114 → バトル session が thrash せず到達可。リスク: .114 headless の window/capture 未検証（追加36 seat2 GS window 作成失敗の前例）＋.114 は relay/FPS 機。** cleaner 環境で root cause（Strata 競合）除去**。
+- **Option B = item 4（LAN .104×.114）/ item 5（速度）に繰り越し**: item 1 tooling 核心は PASS 済み。full reflection はより実環境（item 4）で検証。addendum 33/35（.104×.114 cross・500 session frame 到達 7000）は cross 構成の Battle 到達を実証済。
+- **Option C = .104 load 軽減（headless/logging throttle）**: thrash は競合駆動のため不確実。
+- **推奨 = Option B（item 4 で full reflection）**（理由: item 1 tooling 核心は PASS 済みで、full reflection の blocker は .104 Strata 速度＝item 5 領域。item 4 は元々別端末 LAN＋rollback 検証で、ここで full reflection を実施するのが環境として適切。Option A は .114 headless 未検証リスク）。**ただし item 2（キャラ選択＝LOCAL 窓 ~11/s・.104 到達可能）は item 1 full reflection を待たず独立進行可能**。
+
+**current-task 反映**: item 1 = tooling 核心 PASS・full reflection は環境判断待ち（Option A/B/C・推奨 B）or item 4 繰越。item 2 = 追加42 候補（イベント順序交換方式）検証へ進行可能（LOCAL 窓）。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除
