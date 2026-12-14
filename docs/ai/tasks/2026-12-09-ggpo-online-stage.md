@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: 追加25 静的トポロジー解析完了: sema9=RPC queue(max64・crawl族18関数producer→th3 FUN_0029DAF0 consumer・entry毎sceSifCallRpc(FUN_00106830)to client 0x3873C0) / sema10=pump(max16・FUN_0029C340 producer→th4 FUN_0029D7D0 consumer) / th1=hub(sema5 GsCallback wait) / active flag gp-0x78DC(0x2FC794)はgenerated codeにwriter無し(read+clearのみ) / pump producer trigger=service loop FUN_0027F8E0(初回のみ)+message経路FUN_0027EB40 / input-line jump-in fix(0x1e0ea0/e90/e80)は本treeに在る→stallは別機構。→ i89決定的stall-snapshot run投入済み(job i89stall_run・pid18900・WALL_WATCHDOG_MS=5000+SLOT_TRACE=1+MAIN_SEMA_DIAG :slots/:executor・CPU sampler除去・再build不要)→ harvest時H-A(th1 sema5 block)/H-B(th3 sceSifCallRpc内部block→sema9 full)/H-C(pump producer再発火せず→th4 block)/H-D(active flag未set→completion signal欠落)のprimary blockをthread state(st/wr/wid/pc)+sema count(c/w)+livePc/liveRaで弁別→根本対策は実装ゲート遵守で弁別後(user指示・投機修正なし)。
+**Next Action**: b114_ctrl_run（.114 製 exe を local で実行・pid 6648・投入 ~11:11 JST・最大 ~11:27 JST）完了待ち → build/host 判別（速い ~130-220 vblank/s → build 設定が原因／遅い ~48 vblank/s → host 因子が原因）を報告し追加27 として記録
 
 ## 意図 / 背景
 
@@ -3404,6 +3404,19 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
     - **根本対策へ（実装ゲート遵守）**: 弁別結果 before の投機修正は入れない（user 指示・追加24 同様）。primary block 確定後、(a) host runtime 側 gap（SIF RPC 完了 / device event 配送 / GsCallback signal / sema 挙動）なら runtime 修正案として提示、(b) guest 協議なら忠実再現の範囲を特定して user 判断。**実装開始は明示指示待ち**（gate）。
     - **計測衛生（追加24 引き継ぎ）**: err log は S:（SMR）のままとしたが、stall-snapshot は watchdog observer thread が state を capture してから書き込むため write latency の影響を受けない（block-diag dur の 2:1 artifact は既知・secondary）。将来の clean 計測 run は err log を S: 外（C:/G:）へ redirect する。
     - **commit/push**: 本エントリ + current-task 更新（自律継続）。
+
+  - **I.83 追加26（🔴 i90 stall-snapshot 弁別結果 + .114 対照・無diag対照 → freeze は pure guest 機構ではなくなった（build/host 交絡）+ user 決定: #441 別件除外・strata 除外・B 承認）**（2026-12-14 11:1x JST・user 指示「#441 は同優先度 Ready peer 前提で現行 stall と前提不一致 → 取り消し、EE 正確性の別件」「Strata 停止は禁止。原因ではありません。A は実施せず、B（.114 の exe を local でそのまま実行・build/host 切り分け）を実施。並行作業も継続」）:
+    - **i90 stall-snapshot run（job i90retry_run・harvest 済・ack 済）**: [stall-snapshot] 36 件・**6521 freeze 再現**（elapsed 68.6→296.9s = 228s）・後続 crawl して 34530@716s（freeze 反復: 12871/18130/29704/34530）。err log 最終 167,996 B @09:56:48（`scratch/i90stall_inst1_err.log`）。
+      - **6521 freeze 窓（snapshot 8 件）弁別**: thread1（pr=1・単一最高優先）: st=0（Running）・WAIT に入らず・wv=6521/wc=7306 凍結；livePc 0x102788（SignalSema）/0x1027d8（ReferSemaStatus）交替；ra=0x29bf24/0x29c048/0x29c0f4/0x29c844/0x29c930/0x29c9dc（crawl/RPC 一族・part_014.cpp 実確認: JAL 0x102780 @0x29bf1c/0x29c040/0x29c83c/0x29c9d4・JAL 0x1027D0 @0x29c0ec/0x29c928）。sema9 count 1→13 上昇（producer 生成・consumer 非消費）。thread3（pr=4）: Ready(ir=1) starve。thread2（pr=8）: sema4 餓死（signalCount=3438=waitCount−1）。thread4（pr=4）: sema10 餓死。pump_prod=cons=4・pumpstop=1・act_78dc=0。sema5 c=0 w=0。
+      - **H-A〜H-D 判定**: **H-A 否定**（th1 は st=0 Running で sema5 Waiting ではない・sema5 c=0 w=0）。**H-B 否定**（th3 は Ready で sceSifCallRpc 内部 block ではない）。**H-C/H-D は下流症状**（pump ring は drained・act_78dc=0 は観測どおり・th3/th4 餓死は th1 spin の下流）。**主因 = thread1 の絶対優先 non-yielding polling spin（優先度反転）**: pr=1 Running が yield しない → pr=4 Ready consumer（th3）starve → sema9 滞留 → crawl loop spin。KI-20261204-25 が記録した候補（pr=1 main thread は pr=4 Ready thread に preempt されない）と同一 pattern。
+    - **time-slice（#441/PR #473）検証 → 除外（user 決定）**: 検証結果は**無関係** — thread1 は単一 pr=1・同優先度 Ready peer 不在；`hasReadyAtOrAbovePriority`（EeScheduler.cpp:4038-4049）は queue 0,1 空で false → `checkpointDue`（:1677-1692）の time-slice 再スケジュール非発火；`requestPreemptionIfHigher`（:3239-3251）は `readyThread.currentPriority < running`（数値小＝高優先）の時のみ preempt。**user 決定（2026-12-14）: #441 の前提（同優先度 Ready peer）が現行 stall と不一致 → 指示取り消し・EE 正確性の別件** → `KI-20261214-45-ee-scheduler-equal-priority-timeslice-441.md` に記録。
+    - **.114 対照（profile unified-single-diag・jobIsolation 並行 2 job）**: `i91_114_build`（VS/LTCG Release・exe 59,958,272 B @10:39:06）+ `i91_114_single_a/b`: **freeze ゼロ**（win_rate_r=0 count=0・stall-snapshot=0・frame-timing 活性 112/67 行）・target-vblank クリーン exit（a: 30003@226.4s / b: 30007@136.3s・reason=target-vblank・exit 0）・free-run ~133-220 vblank/s。
+    - **local 無diag対照（job i91_ctrl_run・`docs/ai/tmp/i91_ctrl_run.ps1`）**: ~34809 vblank@720s（平均 ~48/s）— **i90（diag 付き）と同一の遅さ → freeze・低速度は計装の誘発ではない**。err.log に `[missing-target:graceful-return] thread=1 pc=0x1e1a70` flood。
+    - **missing-target 比較（rg count）**: 対照 757 件（終盤集中・初発 vblank ~33929/全長 ~34809・target 0x1e1a70 = KI-25 の登録禁止 address）/ i90 0 件 / .114 a・b 各 0 件 → **jump-in 欠落は遅延・freeze の trigger ではなく終盤崩落状態の随伴症状**。
+    - **reframe**: .114 は freeze ゼロ・速 vs local は freeze・遅 → ただし .114 は VS/LTCG Release build、local は ninja dev（LTO OFF）build → **host と build の 2 変数が同時に異なる → build/host 切り分け未確定**。i88 の「guest 機構」判定は refine 要（guest code 自体は .114 で通過；trigger は .104 local 環境または local build 設定）。
+    - **user 決定（2026-12-14）**: (1) **Strata 停止禁止・strata は原因ではない** → 案A（strata 隔離 run）は不実施。(2) **案B 承認**: .114 製 exe を local でそのまま実行。(3) #441 は EE 正確性の別件として除外。(4) 並行作業も継続。
+    - **案B 投入（job `b114_ctrl_run`・pid 6648・~11:11 JST）**: .114 exe（`scratch/b114_exe/ps2EntryRunner.exe` + DLL 29 本・SMB copy・size/mtime 一致検証済）を env **i91_ctrl と完全同一**（nav / GS backend=local pcsx2gs.dll+resources+cache / schedDet / window / prewarm / 720s）で local host 実行 — **唯一の差分は runner exe の build**。wrapper: `docs/ai/tmp/b114_ctrl_run.ps1` + `b114_launch_inst.ps1`。log: `scratch/b114ctrl_inst1_*.log`・`scratch/b114_ctrl_run.log/.status`。**判定基準**: ~130-220 vblank/s（.114 同様に戦闘入域通過）→ **build 設定が原因**（local ninja dev LTO OFF・host は無罪）；~48 vblank/s（対照と同じ freeze pattern）→ **host 因子が原因**（.104 固有・非 strata・runner build は無罪）。
+    - **commit/push**: 本エントリ + KI-20261214-45 + known-issues index 修復 + current-task 更新。
 
 ## 完了時 Memory Bank 操作
 
