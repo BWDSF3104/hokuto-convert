@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: 0.3/s 対照: 観測機構支持済（追加50）。次: 観測 env 分割（checksum/peer-stats 独立）→ 分解 run C/D → 修正（バッファ化）は判断待ちで推奨提示。item 2 は charselect 同期検証残（skew/lag・stage/RNG ズレ）
+**Next Action**: 0.3/s 対照完了（追加50/51）: 差因=peer-stats per-frame 経路。修正（観測行バッファ化＋終端 flush）は判断待ちで推奨提示済。item 2 残: charselect skew/lag・stage/RNG ズレ・cursor 追従観測
 
 ## 意図 / 背景
 
@@ -4065,6 +4065,18 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
 - Strata/timesync/CD の分別は追加50 のまま（Strata 増幅仮説は未検証・timesync 反証・CD 未計測）。
 
 **修正推奨（判断待ち）**: **観測行のメモリバッファ化＋run 終端 flush** を推奨（理由: 検証 run は per-frame 記録（state hash 一致判定）に依存するため throttle はデータを失う；バッファ化は per-frame ディスクコストを消しつつ全データを保持）。代替 = peer-stats の N frame スロットル（env 化・最小変更だが per-frame trace を失う）。実装着手は判断待ち。
+
+### 追加52（2026-12-14）: cs3 run — sync ON 時の charselect 早期完了＋skew 残留・ready edge 不発火でズレ記録未取・cs4（checksum のみ）投入（21:0x JST）
+
+**run 条件**: dev exe・`CHARSELECT_SYNC=1`・`SESSION_AT=ready`・観測 OFF・target 6800・capture 4400-5800/100＋6000/6400/6600・両 seat 方向入力 ×7（4400-5800 横断）。
+
+**観測**:
+- **sync ON により charselect が早期完了**: peer の nav START イベントが 2P 側確定を満たし、seat1 f4800 = VERSUS intro・seat2 f5200 = HUD battle（DECIDE THE DESTINY）→ 両 seat とも ~4800-5200 で battle 到達。方向 press（4400-5700）は charselect 窓（~4000-4700）を largely 外れ、**cursor 追従は本 run で観測不能**（追従機構自体は Run B＋apply ログで証明済みのため再検証は不要と判断）。
+- **phase onset skew は残留**: seat1 VERSUS@4800 に対し seat2 HUD-battle@5200 → ~400-800 frame 差（追加48/49 の skew と同オーダー）。
+- **ready edge 不発火**: 両 seat とも `session start at ready` 未logg（battle scene には到達済：seat1 f6600 HUD battle・ただし loop end の inBattle=0 は scene 読取信頼失敗/遷移点）→ **SESSION_AT=ready のズレ検査 record 未取得**。
+- seat2 は 6501 で peer exit による charselect-sync dead（設計どおり abort）→ seat2 の battle 入口観察は欠落。
+
+**cs4 投入（ズレ検査）**: `CHARSELECT_SYNC=1`＋`OBS_CHECKSUM=1`（checksum のみ＝高速 pace・追加51）／SESSION_AT 既定（auto＝battle entry で session）／target 6800。battle entry 近傍の per-seat `[ggpo:state-checksum]` 一致で stage/RNG ズレを判定（ズレあり＝入口 state 不一致→最小限の揃え方を記録；ズレなし＝charselect 同期＋入口一致成立）。
 
 ## 完了時 Memory Bank 操作
 
