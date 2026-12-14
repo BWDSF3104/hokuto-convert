@@ -3570,6 +3570,29 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
 - **注（git state vs content）**: .114 vendor の git state（HEAD 9d28ab1 + dirty watchdog diff）は .104（f7eba674 + clean）と異なるが **内容は同一** → 同期判断は content ベース（blob/aggregate）、git-state ベースではない。manifest の vendor axis（head/diff_sha256）は host 間で differ するがこれは git-state の見かけ上の差であり content 差ではない（compare_manifests.py の source axis  Flag は content 突合で上書き）。
 - **.114 build 設置状態**: wrapper `vs_main_release_ltcg_incremental.ps1` は `$PSScriptRoot/../..` 起点で ProjectRoot 導出（SourceDir/BuildDir 相対→ProjectRoot 結合）→ **.114 の tools/build に置けば ProjectRoot=C:\Build\HokutoConvert としてそのまま機能**（cmakeArgs は .114 recipe 固定・BuildDir 既定 `scratch/build/PS2Recomp_unified_ltcg_incr` = .114 では C:\Build\...\<27字> = .104 より短い prefix で MAX_PATH 余裕あり）。**clean gate（line 59-62・全 mode 先頭実行）は .114 dirty で FAIL** → `-SkipVendorCleanCheck`（宣言済み switch・検証済正典 content を根拠に使用）または .114 vendor で watchdog を commit（clean 化・ローカルのみ・push 禁止遵守）。**mode 連携**: configure mode = cmake configure＋Apply-Patch 自動／build mode = 未 patch 時自動再 patch＋elapsed/iobj 記録／verify mode = patched/exe/iobj 状態確認。**残課題**: .114 の tools/build は**不在**（wrapper＋source_manifest.py＋check_run_exe.py 配置要）・.114 build 投入機構（relay profile 追加 vs detached・~1時間 initial build は background 必須）・online_battle_start/seat_launch の .114 版 Freshness（GGPO run 用）。
 
+### 追加31（2026-12-14）: profiles host 固有項目分離 検証（Track A）— 変換損失なし＋relay 構造互換確認・live 移行は relay 側 placeholder 解決でブロック
+
+**ユーザー指示**: profiles 分離検証と `/LTCG:INCREMENTAL` 同等性検証はどちらも実施確定。profiles 分離を先に行う（live 非上書き・baseline hash 記録・コピー/別出力で 87 profiles 変換前後比較）。
+
+**検証結果（`docs/ai/tmp/profiles_catalog.py` / `profiles_hostsplit.py` / `test_relay_read.ps1`）**:
+- **baseline**: live == canonical == `FD81869E5B38225B77FA050D240803533603E27EA403FCB68E4F7CAF9A2BECD2`（87 profiles・drift MATCH）。検証後再確認でも live/canonical **無変更**（変換は `docs/ai/tmp/profiles_hostsplit_v2.json`＝別出力のみへ書き込み・live 反映なし）。
+- **host 固有項目カタログ**: 87 profiles に絶対パス **245個・4 root** — vsBuildTools `C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools`(141)／projectRoot `C:\Build\HokutoConvert`(99)／relayTestRoot `C:\Build\relay-test`(4)／gcd2LaunchScript `C:\Build\gcd2_launch.ps1`(1)。field 別: configureCommand 94／workRoot 87／buildCommand 47／runCommand 17（runCommand 埋め込みは 8 profiles: gcd2-contention・ggpo-live-seat2系4・unified-runner-only・unified-single-diag系2）。
+- **v2 schema**: 最上位 `schemaVersion` + `hosts`（host id → 4 root）+ **profiles は最上位維持**（relay `$profiles.$name` 検索互換）／共通 profile 内絶対パス → `{{host.X}}` テンプレート化。
+- **機械比較（87/87）**: (1) .114 値で解決 → 元と**完全一致**（logical 設定 env/target/timeout/build+run command 意味すべて不変）**87/87**／(2a) runTimeoutMinutes 不変 **87/87**／(2b) runCommand env 代入名 不変 **87/87**。
+- **分離**: 共通 profile の host 絶対パス**残留 0**（完全分離・placeholder 使用 245 = カタログ一致）。
+- **relay 読み取り互換**（Get-ProfileConfig 機構模倣・重い build/run なし）: parse OK・代表 profile **5/5** 読み取り（ggpo-session-clean/unified-runner-only/unified-buildonly/selftest/gcd2-contention = 4 placeholder 型カバー）・非存在 profile **正しく拒否**（null → exit 4）・hosts.114 可読。
+
+**移行可否**: **技術的に可能**（変換損失なし＋relay 構造互換）。ただし **live 移行は relay 側変更でブロック**: 現行 relay は `{{host.X}}` placeholder を**解決しない**（runCommand を remote shell へ素通し）→ host 分離 schema は「読み取れる」が「実行」は素のまま不可。live 使用には relay 側 resolver（command 実行前 placeholder→host 値置換）+ host 選択（114/104）機構要。
+
+**残るリスク**: (1) relay placeholder 解決未実装（主 blocker）(2) host 選択誤 → path 誤 (3) toolchain path 仮定（VS 別 install 場所の host は dedicated host 項目要）(4) 87 profiles + relay resolver の一括移行 = 高リスク・段階 rollout 要（ユーザー「既存 profile を壊す一括移行しない」遵守）(5) placeholder 構文衝突（低）。
+
+**延期3項目の前提/未解決点（記録のみ・実施なし）**:
+- **profiles 正本→live 生成**: 前提 = relay 側 placeholder resolver + host 選択機構（現行 relay は未解決）。v2 変換は損失なし＋構造互換 → 生成自体は可能、live 反映は resolver  ブロック。未解決 = resolver 設計 + host 選択（deployment 関心）+ 正本→live 生成スクリプト（現行は live→canonical 単方向）。
+- **relay 側 run log header 自動化**: 本次検証は header に直接触れない。変換は runLog/runArtifacts field を**不変保持**（87/87）→ header 自動化と**矛盾なし（直交）**。未解決 = relay 側 header 書き込み機構は依然未定（relay 変更要）。
+- **増分同期自動化**: 本次 .114 sync gate 検証で **content ベース（aggregate hash）比較が機能**ことを実証（git state 異でも content 同一 — .114 dirty watchdog 事例）。前提 = 同期判断は content ベース（aggregate hash）、git-state ベースではない。未解決 = 自動化ツール（compare_manifests.py 差軸出力 → 同期候補リスト）は未構築。
+
+**推奨**: host 分離 schema は可能＋損失なしだが、live 移行は relay 側 resolver + host 選択でブロック。ユーザーの profiles 基盤後回し判断＋relay resolver が非自明変更であるため、**現行 flat schema を正本維持・v2 変換は検証済 proposal として保管・live 移行は relay resolver + host 選択の設計・承認後に延期**（後回し判断と整合）。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除
