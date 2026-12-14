@@ -3541,6 +3541,8 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
 
 **commit/push**: 本エントリ＋runbook＋tools/run/*（check_ggpo_firewall.ps1 新規＋battle_start/seat_launch 統合）＋current-task。
 
+**判断更新（2026-12-14 12:56・ユーザー決定）**: profiles host 項目分離は**後回し**（現実施なし）。対象4項目（profiles host 項目分離／profiles 正本→live 生成／relay 側 run log header 自動化／増分同期自動化）は `docs/ai/backlog.md` P2 に未実装として記録済。**現在の build 経路（B13）・incremental LTCG 同等性・ファイアウォール preflight が安定した後に再提示する**。PortBase 既定（本追加29 節）と 26600-26601 rule は本次判断の対象外＝判断待ち維持（推奨: 既定 25500 維持）。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除
