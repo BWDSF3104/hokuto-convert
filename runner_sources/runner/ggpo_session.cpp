@@ -270,6 +270,8 @@ Ps2GgpoSession::Ps2GgpoSession(PS2Runtime &runtime) : _runtime(runtime) {}
 
 Ps2GgpoSession::~Ps2GgpoSession()
 {
+    flushSeatLog();
+    flushChecksumLog();
     flushPeerStats();
     shutdown();
 }
@@ -607,14 +609,31 @@ bool Ps2GgpoSession::advanceOneFrame(uint32_t localButtons)
     }
     if (ggpoSeatLogEnabled())
     {
-        std::cerr << "[ggpo:seat] frame=" << fi.frameNumber << " seat=" << _localSeat
-                  << " sent=0x" << std::hex << localButtons << " in0=0x" << inputs[0]
-                  << " in1=0x" << inputs[1] << " stepped=0x" << fi.buttons;
+        // KI-46 SeatLog sibling fix (2026-12-15, user directive): buffer the
+        // [ggpo:seat] line instead of a per-frame cerr write. Same per-frame
+        // cerr-write slow mechanism as the checksum fix (input_refl run wall
+        // 317s was dominated by ~1.3s/frame unbuffered [ggpo:seat] writes).
+        // Same pattern as peer-stats (f322610) and checksum (0fd7b9a):
+        // accumulate in memory, one-shot flush at run end (destructor +
+        // online-loop end) plus a kill-safety valve every kSeatLogFlushEvery
+        // appends. Line format unchanged so item1_input_check still parses it.
+        // Observation-only; default off (no behavior change when SeatLog unset).
+        constexpr uint64_t kSeatLogFlushEvery = 256;
+        std::ostringstream line;
+        line << "[ggpo:seat] frame=" << fi.frameNumber << " seat=" << _localSeat
+             << " sent=0x" << std::hex << localButtons << " in0=0x" << inputs[0]
+             << " in1=0x" << inputs[1] << " stepped=0x" << fi.buttons;
         if (fi.useButtons2)
         {
-            std::cerr << " p2=0x" << fi.buttons2;
+            line << " p2=0x" << fi.buttons2;
         }
-        std::cerr << std::dec << std::endl;
+        line << std::dec << '\n';
+        m_seatLogBuf += line.str();
+        ++m_seatLogAppends;
+        if (m_seatLogAppends % kSeatLogFlushEvery == 0)
+        {
+            flushSeatLog();
+        }
     }
     const auto phT3 = std::chrono::steady_clock::now();
     const bool stepped = _runtime.step(fi);
@@ -753,6 +772,26 @@ void Ps2GgpoSession::flushPeerStats()
     m_peerStatsBuf.clear();
 }
 
+void Ps2GgpoSession::flushChecksumLog()
+{
+    if (m_checksumBuf.empty())
+    {
+        return;
+    }
+    std::cerr << m_checksumBuf;
+    m_checksumBuf.clear();
+}
+
+void Ps2GgpoSession::flushSeatLog()
+{
+    if (m_seatLogBuf.empty())
+    {
+        return;
+    }
+    std::cerr << m_seatLogBuf;
+    m_seatLogBuf.clear();
+}
+
 bool Ps2GgpoSession::onBeginGame(const char * /*game*/)
 {
     // Deprecated by GGPO; must be implemented but carries no state.
@@ -840,8 +879,24 @@ bool Ps2GgpoSession::onSaveGameState(unsigned char **buffer, int *len, int *chec
     _lastSavedFrame = f;
     if (ggpoChecksumLogEnabled())
     {
-        std::cerr << "[ggpo:state-checksum] frame=" << f << " seat=" << _localSeat
-                  << " rdram=0x" << std::hex << hr << std::dec << std::endl;
+        // KI-46 fix (2026-12-15): buffer the line instead of a per-frame cerr
+        // write inside the save span. Controlled ON/OFF runs (ki46_obs1-4)
+        // measured this single line write as the ~880-950ms/frame slow-mode
+        // source (ON save avg 880/915ms vs OFF 5.2ms, identical hash work).
+        // Same pattern as peer-stats (f322610): accumulate in memory, one-shot
+        // flush at run end (destructor + online-loop end) plus a kill-safety
+        // valve every kChecksumFlushEvery appends. Line format unchanged so
+        // item1_input_check still parses it.
+        constexpr uint64_t kChecksumFlushEvery = 256;
+        std::ostringstream line;
+        line << "[ggpo:state-checksum] frame=" << f << " seat=" << _localSeat
+             << " rdram=0x" << std::hex << hr << std::dec << '\n';
+        m_checksumBuf += line.str();
+        ++m_checksumAppends;
+        if (m_checksumAppends % kChecksumFlushEvery == 0)
+        {
+            flushChecksumLog();
+        }
     }
     if (dbg)
     {
@@ -1180,6 +1235,10 @@ void Ps2GgpoSession::pumpNetwork(int) {}
 void Ps2GgpoSession::logPeerStats(uint64_t) {}
 
 void Ps2GgpoSession::flushPeerStats() {}
+
+void Ps2GgpoSession::flushChecksumLog() {}
+
+void Ps2GgpoSession::flushSeatLog() {}
 
 bool Ps2GgpoSession::onBeginGame(const char *) { return true; }
 

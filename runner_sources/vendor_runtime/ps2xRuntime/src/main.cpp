@@ -1588,13 +1588,24 @@ int main(int argc, char *argv[])
                                           << " match=" << (rtHashFirst == rtHashAfter ? 1 : 0) << std::endl;
                             }
                             // Charselect snapshot dump/load hooks (addendum 55/57 step 2).
+                            // Phase B (c) chrono (decisions/2026-12-15): measure saveState
+                            // and writeToFile separately (dump), readFromFile and loadState
+                            // separately (load) -> snapshot save/restore cost in ms.
                             if (dumpAt != 0 && !dumpPath.empty() && frameNo == dumpAt && !dumped)
                             {
                                 dumped = true;
                                 GameState dumpState{};
+                                const auto dumpT0 = std::chrono::steady_clock::now();
                                 runtime.saveState(dumpState);
+                                const auto dumpT1 = std::chrono::steady_clock::now();
                                 const bool ok = state_dump::writeToFile(dumpState, dumpPath);
+                                const auto dumpT2 = std::chrono::steady_clock::now();
+                                const long long saveMs =
+                                    std::chrono::duration_cast<std::chrono::milliseconds>(dumpT1 - dumpT0).count();
+                                const long long writeMs =
+                                    std::chrono::duration_cast<std::chrono::milliseconds>(dumpT2 - dumpT1).count();
                                 std::cerr << "[state-dump] frame=" << frameNo << " ok=" << (ok ? 1 : 0)
+                                          << " save_ms=" << saveMs << " write_ms=" << writeMs
                                           << " rdram=0x" << std::hex << fnv1a64(rdram, PS2_RAM_SIZE) << std::dec
                                           << " vblank=" << runtime.eeScheduler().currentVSyncTick()
                                           << " path=" << dumpPath << std::endl;
@@ -1603,17 +1614,29 @@ int main(int argc, char *argv[])
                             {
                                 loadedFromFile = true;
                                 GameState loadState{};
-                                if (state_dump::readFromFile(loadState, loadPath))
+                                const auto loadT0 = std::chrono::steady_clock::now();
+                                const bool readOk = state_dump::readFromFile(loadState, loadPath);
+                                const auto loadT1 = std::chrono::steady_clock::now();
+                                if (readOk)
                                 {
                                     runtime.loadState(loadState);
+                                    const auto loadT2 = std::chrono::steady_clock::now();
+                                    const long long readMs =
+                                        std::chrono::duration_cast<std::chrono::milliseconds>(loadT1 - loadT0).count();
+                                    const long long loadMs =
+                                        std::chrono::duration_cast<std::chrono::milliseconds>(loadT2 - loadT1).count();
                                     std::cerr << "[state-load] frame=" << frameNo << " ok=1"
+                                              << " read_ms=" << readMs << " load_ms=" << loadMs
                                               << " rdram=0x" << std::hex << fnv1a64(rdram, PS2_RAM_SIZE) << std::dec
                                               << " vblank=" << runtime.eeScheduler().currentVSyncTick()
                                               << " path=" << loadPath << std::endl;
                                 }
                                 else
                                 {
+                                    const long long readMs =
+                                        std::chrono::duration_cast<std::chrono::milliseconds>(loadT1 - loadT0).count();
                                     std::cerr << "[state-load] frame=" << frameNo << " ok=0 (read/parse failed)"
+                                              << " read_ms=" << readMs
                                               << " path=" << loadPath << std::endl;
                                 }
                             }
@@ -1632,14 +1655,27 @@ int main(int argc, char *argv[])
                                     csP2Applied = true;
                                 }
                             }
+                            // Phase B (b) seat-fixed mapping (LOCAL phase only,
+                            // decisions/2026-12-15): goal = seat1->P1 / seat2->P2 on
+                            // BOTH machines (matches the session-phase inputs[0]/
+                            // inputs[1] convention). seat1 machine keeps own->P1 /
+                            // peer->P2; the seat2 machine swaps: peer(seat1)->P1 /
+                            // own(seat2)->P2. useP2 stays csP2Applied (arms the P2
+                            // override from the first peer event); the non-csSync P2a
+                            // single-machine path is unchanged (out of seat-fix scope).
+                            // sendMask above keeps sending own (the peer routes the
+                            // received mask to the fixed port on receipt).
+                            const bool seatFixedSwap = csSyncActive && localSeat >= 2;
                             const bool useP2 = csSyncActive
                                                    ? csP2Applied
                                                    : !scriptEventsP2.empty();
-                            const uint16_t p2Mask = csSyncActive
-                                                        ? csP2State
-                                                        : (useP2 ? onlineP2Buttons(frameNo) : 0xFFFFu);
-                            if (!runtime.step(PS2Runtime::FrameInput{frameNo, onlineLocalButtons(frameNo),
-                                                                     p2Mask, useP2}))
+                            const uint16_t ownMask = onlineLocalButtons(frameNo);
+                            const uint16_t p1Mask = seatFixedSwap ? csP2State : ownMask;
+                            const uint16_t p2Mask = seatFixedSwap
+                                                        ? ownMask
+                                                        : (csSyncActive ? csP2State
+                                                                        : (useP2 ? onlineP2Buttons(frameNo) : 0xFFFFu));
+                            if (!runtime.step(PS2Runtime::FrameInput{frameNo, p1Mask, p2Mask, useP2}))
                             {
                                 std::cerr << "[online] LOCAL step failed frame=" << frameNo << std::endl;
                                 break;
@@ -1758,6 +1794,8 @@ int main(int argc, char *argv[])
                     }
                     std::cerr << "[online] loop end frames=" << frameNo << " inBattle=" << inBattle << std::endl;
                     ggpo.flushPeerStats(); // run-end flush of buffered peer-stats lines (addendum 51/54)
+                    ggpo.flushChecksumLog(); // run-end flush of buffered checksum lines (KI-46 fix, 2026-12-15)
+                    ggpo.flushSeatLog(); // run-end flush of buffered [ggpo:seat] lines (KI-46 SeatLog sibling fix, 2026-12-15)
                     runtime.setConnectionBadge("");
                     if (sessionStarted)
                     {

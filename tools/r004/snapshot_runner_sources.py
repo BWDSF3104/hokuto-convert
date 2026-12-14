@@ -40,10 +40,13 @@ for p in sorted(gen_src.glob("ps2_recompiled_functions_part_*.cpp")):
 # 2) register_functions.cpp (dispatch table)
 shutil.copy2(VENDOR / r"ps2xRuntime\src\runner\register_functions.cpp", dest_runner / "register_functions.cpp")
 
-# 2b) hand-edited runner feature sources (GGPO session/WSA + charselect sync) — vendor-tracked,
-# mirrored flat alongside register_functions.cpp. These live in src/runner/ (not src/lib/), so the
-# INSTRUMENT list below does not capture them; without this they would be missing from the snapshot
-# (user requirement 2026-12-14: charselect/GGPO/roundtrip edits must be reflected in runner_sources/).
+# 2b) hand-edited runner feature sources (GGPO session/WSA + charselect sync + state_dump codec)
+# — vendor-tracked, mirrored flat alongside register_functions.cpp. These live in src/runner/
+# (not src/lib/), so the INSTRUMENT list below does not capture them; without this they would be
+# missing from the snapshot (user requirement 2026-12-14: charselect/GGPO/roundtrip edits must be
+# reflected in runner_sources/). state_dump.{h,cpp} (GameState file codec, vendor 3001122) joined
+# in the HID-wiring audit mirror (2026-12-14, UNSAVED=0) but were missing from this list — the
+# stale-list rmtree would have deleted them from the snapshot (fixed 2026-12-15).
 RUNNER_SRCS = [
     r"ps2xRuntime\src\runner\ggpo_session.cpp",
     r"ps2xRuntime\src\runner\ggpo_session.h",
@@ -51,28 +54,44 @@ RUNNER_SRCS = [
     r"ps2xRuntime\src\runner\ggpo_wsa.h",
     r"ps2xRuntime\src\runner\charselect_sync.cpp",
     r"ps2xRuntime\src\runner\charselect_sync.h",
+    r"ps2xRuntime\src\runner\state_dump.cpp",
+    r"ps2xRuntime\src\runner\state_dump.h",
 ]
 for rel in RUNNER_SRCS:
     src = VENDOR / rel
     if src.exists():
         shutil.copy2(src, dest_runner / Path(rel).name)
 
-# 3) hand-edited vendor runtime instrumentation (15 tracked-modified files, mirror relative path)
+# 3) hand-edited vendor runtime instrumentation (25 files, mirror relative path).
+# The last 10 entries (block-diag headers, Sync.cpp, pcsx2 GS backend, HID pad backend + header,
+# rdram write-trace header, Support.h, vendor .gitignore with the src/runner exceptions) were
+# mirrored by the HID-wiring audit commit (2026-12-14, UNSAVED=0) but were missing from this list
+# — the stale-list rmtree would have deleted them from the snapshot (fixed 2026-12-15).
 INSTRUMENT = [
+    r".gitignore",
     r"ps2xIOP\src\emulator\imports\iop_cdvd.cpp",
     r"ps2xRuntime\CMakeLists.txt",
     r"ps2xRuntime\include\ps2_log.h",
     r"ps2xRuntime\include\ps2_runtime.h",
+    r"ps2xRuntime\include\runtime\block_diag.h",
+    r"ps2xRuntime\include\runtime\ee_scheduler.h",
+    r"ps2xRuntime\include\runtime\gs\gs_pcsx2_gs.h",
+    r"ps2xRuntime\include\runtime\ps2_pad.h",
+    r"ps2xRuntime\include\runtime\ps2_rdram_write_trace.h",
     r"ps2xRuntime\src\lib\Kernel\EeScheduler.cpp",
     r"ps2xRuntime\src\lib\Kernel\Stubs\CD.cpp",
+    r"ps2xRuntime\src\lib\Kernel\Stubs\Helpers\Support.h",
     r"ps2xRuntime\src\lib\Kernel\Stubs\MemoryCard.cpp",
     r"ps2xRuntime\src\lib\Kernel\Syscalls\Helpers\Runtime.h",
+    r"ps2xRuntime\src\lib\Kernel\Syscalls\Sync.cpp",
     r"ps2xRuntime\src\lib\Kernel\Syscalls\System.cpp",
-    r"ps2xRuntime\src\lib\ps2_vfs.cpp",
     r"ps2xRuntime\src\lib\gs\gs_cpu_backend.cpp",
+    r"ps2xRuntime\src\lib\gs\gs_pcsx2_backend.cpp",
     r"ps2xRuntime\src\lib\gs\ps2_gs_memory.cpp",
     r"ps2xRuntime\src\lib\ps2_memory.cpp",
+    r"ps2xRuntime\src\lib\ps2_pad.cpp",
     r"ps2xRuntime\src\lib\ps2_runtime.cpp",
+    r"ps2xRuntime\src\lib\ps2_vfs.cpp",
     r"ps2xRuntime\src\main.cpp",
 ]
 for rel in INSTRUMENT:

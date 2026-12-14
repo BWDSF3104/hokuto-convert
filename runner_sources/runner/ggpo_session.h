@@ -98,6 +98,26 @@ public:
     // the hot path. Observation-only; production behavior untouched.
     void flushPeerStats();
 
+    // Checksum observation buffer flush (KI-46 fix, 2026-12-15): the per-frame
+    // [ggpo:state-checksum] cerr write inside the save span was the measured
+    // ~880-950ms/frame slow-mode source (ON/OFF controlled runs ki46_obs1-4:
+    // ON save avg 880/915ms vs OFF 5.2ms, identical hash work both sides).
+    // Same buffering pattern as peer-stats: lines accumulate in memory, one
+    // shot flush at run end (destructor + online-loop end) plus a kill-safety
+    // valve every kChecksumFlushEvery appends. Line format unchanged so
+    // item1_input_check still parses it. Observation-only; default off.
+    void flushChecksumLog();
+
+    // SeatLog observation buffer flush (KI-46 SeatLog sibling fix, 2026-12-15,
+    // user directive): the per-frame [ggpo:seat] cerr write in advanceOneFrame
+    // shares the same per-frame-cerr-write slow mechanism (input_refl run wall
+    // 317s dominated by ~1.3s/frame unbuffered writes). Same buffering pattern:
+    // accumulate in memory, one-shot flush at run end (destructor + online-loop
+    // end) plus a kill-safety valve every kSeatLogFlushEvery appends. Line
+    // format unchanged so item1_input_check still parses it. Observation-only;
+    // default off (PS2X_GGPO_SEAT_LOG unset = no behavior change).
+    void flushSeatLog();
+
     uint32_t localPlayerHandle() const { return static_cast<uint32_t>(_localPlayerHandle); }
     bool isRunning() const { return _session != nullptr; }
     int frameDelay() const { return _frameDelay; }
@@ -180,6 +200,10 @@ private:
     uint32_t _lastSavedFrame = 0xFFFFFFFFu; // last save_game_state frame (rollback depth baseline; item 1)
     std::string m_peerStatsBuf;             // buffered peer-stats lines (flushPeerStats)
     uint64_t m_peerStatsAppends = 0;        // appends since process start (flush cadence)
+    std::string m_checksumBuf;              // buffered [ggpo:state-checksum] lines (flushChecksumLog; KI-46 fix)
+    uint64_t m_checksumAppends = 0;         // appends since process start (flush cadence)
+    std::string m_seatLogBuf;               // buffered [ggpo:seat] lines (flushSeatLog; KI-46 SeatLog sibling fix)
+    uint64_t m_seatLogAppends = 0;          // appends since process start (flush cadence)
     // Timing aggregates (perf verification, 2026-12-09): save = save_game_state
     // (saveState + checksum), load = load_game_state (loadState), step =
     // PS2Runtime::step (driver loop + rollback re-simulation via onAdvanceFrame).
