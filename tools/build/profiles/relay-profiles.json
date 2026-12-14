@@ -1361,6 +1361,36 @@
       "scratch\\build\\PS2Recomp_unified_dev_noltcg_ninja\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
     ]
   },
+  "trackb-statehash-incr": {
+    "workRoot": "C:\\Build\\HokutoConvert",
+    "runOnly": true,
+    "jobIsolation": true,
+    "runCommand": "cd /d C:\\Build\\HokutoConvert && set PS2X_STATE_HASH=100&& set PS2X_SCHED_DETERMINISTIC=1&& set PS2X_GUEST_HEAP_GUARD=0&& set PS2X_R013_TARGET_VBLANK=13700&& set PS2X_GS_BACKEND=pcsx2&& set PS2X_GS_AUTHORITATIVE=1&& set PS2X_PCSX2GS_DLL=scratch\\build\\pcsx2gs\\Release\\pcsx2gs.dll&& set PS2X_PCSX2GS_RESOURCES=scratch\\vendor_unified\\PS2Recomp\\ps2xRuntime\\third_party\\pcsx2gs_ref\\pcsx2-gs\\resources&& set PS2X_PCSX2GS_CACHE=scratch\\runs\\trackb_sh_incr\\gs_cache&& set PS2X_PCSX2GS_VSYNC=0&& \"scratch\\build\\PS2Recomp_unified_ltcg_incr\\ps2xRuntime\\Release\\ps2EntryRunner.exe\" \"scratch\\extracted\\SLPM_666.60\"",
+    "runTimeoutMinutes": 20,
+    "runLog": "run.log",
+    "runArtifacts": [
+      "run.log"
+    ],
+    "artifact": "scratch\\build\\PS2Recomp_unified_ltcg_incr\\ps2xRuntime\\Release\\ps2EntryRunner.exe",
+    "artifacts": [
+      "scratch\\build\\PS2Recomp_unified_ltcg_incr\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
+    ]
+  },
+  "trackb-statehash-normal": {
+    "workRoot": "C:\\Build\\HokutoConvert",
+    "runOnly": true,
+    "jobIsolation": true,
+    "runCommand": "cd /d C:\\Build\\HokutoConvert && set PS2X_STATE_HASH=100&& set PS2X_SCHED_DETERMINISTIC=1&& set PS2X_GUEST_HEAP_GUARD=0&& set PS2X_R013_TARGET_VBLANK=13700&& set PS2X_GS_BACKEND=pcsx2&& set PS2X_GS_AUTHORITATIVE=1&& set PS2X_PCSX2GS_DLL=scratch\\build\\pcsx2gs\\Release\\pcsx2gs.dll&& set PS2X_PCSX2GS_RESOURCES=scratch\\vendor_unified\\PS2Recomp\\ps2xRuntime\\third_party\\pcsx2gs_ref\\pcsx2-gs\\resources&& set PS2X_PCSX2GS_CACHE=scratch\\runs\\trackb_sh_normal\\gs_cache&& set PS2X_PCSX2GS_VSYNC=0&& \"scratch\\build\\PS2Recomp_unified_dev_noltcg_ninja\\ps2xRuntime\\Release\\ps2EntryRunner.exe\" \"scratch\\extracted\\SLPM_666.60\"",
+    "runTimeoutMinutes": 20,
+    "runLog": "run.log",
+    "runArtifacts": [
+      "run.log"
+    ],
+    "artifact": "scratch\\build\\PS2Recomp_unified_dev_noltcg_ninja\\ps2xRuntime\\Release\\ps2EntryRunner.exe",
+    "artifacts": [
+      "scratch\\build\\PS2Recomp_unified_dev_noltcg_ninja\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
+    ]
+  },
   "ggpo-live-seat2-heavy-delta": {
     "workRoot": "C:\\Build\\HokutoConvert",
     "runOnly": true,
