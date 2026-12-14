@@ -4078,6 +4078,21 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
 
 **cs4 投入（ズレ検査）**: `CHARSELECT_SYNC=1`＋`OBS_CHECKSUM=1`（checksum のみ＝高速 pace・追加51）／SESSION_AT 既定（auto＝battle entry で session）／target 6800。battle entry 近傍の per-seat `[ggpo:state-checksum]` 一致で stage/RNG ズレを判定（ズレあり＝入口 state 不一致→最小限の揃え方を記録；ズレなし＝charselect 同期＋入口一致成立）。
 
+### 追加53（2026-12-14）: cs4 ズレ判定 = **ズレあり（入口 state 不一致・frame 0 から mismatch）**＋最小限の揃え方（21:1x JST）
+
+**run 条件**: dev exe・`CHARSELECT_SYNC=1`＋`OBS_CHECKSUM=1`（checksum のみ・高速 pace）・SESSION_AT 既定（auto・battle entry で session）・target 6800・timeout 600s（切除見込みだが重畳 509 frame で判定十分）。
+
+**結果**:
+- battle entry: seat1 frameNo=5501／seat2 frameNo=4567 → **entry ~934 frame 不一致**。
+- `[ggpo:state-checksum]` 比較（item1_input_check）: overlap=509・**match=0・mismatch=509・rate=0.0・first_divergence=0** → session frame 0（入口時点）から両 seat state 不一致。
+- 対照: run #2（sync OFF・nav のみ）は entry 両者 6501 一致で checksum 509/509 一致（追加44）。**sync ON チャネルは確定 timing を peer イベント駆動にし、seat ごとに確定がずれて entry 不一致 → battle 入口 state 不一致を誘発した**（GGPO は状態非照合 §15.1 のため入口ズレを修復しない）。
+
+**最小限の揃え方（記録・実装は判断待ち）**:
+- **推奨 = 確定 barrier（confirm barrier）**: charselect 同期モードで、ローカルの確定 START をそのまま押せず、**peer の確定イベント受信まで press をホールド**（ordered チャネルの確定イベントを待ち、両 seat がほぼ同時（~1 RTT）に確定 → loading 入口を game-time 同期）。実装は charselect_sync チャネルに確定イベント種（mask 内の START edge を barrier 化）を追加する小変更。理由: イベント順序交換設計を維持したまま入口ズレの根源（確定 timing 差）だけを消せる。
+- 代替 1 = entry 一致検査＋ズレ検出時のみ load 前再同期（検出は既知の state-checksum だが修復手段が重い）。
+- 代替 2 = sync OFF 経路（nav 確定）に戻す（run #2 は一致実証済だが人間 2 人対戦（item 3）で nav 確定に依存できない）。
+- 備考: entry 不一致自体（~934 frame）は skew/lag（追加48/49/52）の観測値と整合。barrier 導入後は entry frame と checksum 一致を再実測して揃え方の有効性を確認する。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除

@@ -47,6 +47,13 @@
 3. battle entry state-checksum 一致（ズレ検査）。ズレ時のみ揃え方を実装。
 4. 切断試験: charselect 中に peer kill → log + 中止確認。
 
+## 検証結果とズレ発見（2026-12-14・ggpo-online-stage 追加46/48/49/52/53 参照）
+
+- transport＋apply: PASS（TCP 順序保証・change edge・到着順 port 1 注入は双方向成立）。
+- **ズレ発見（cs4）**: sync ON 時、確定 timing が peer イベント駆動になり seat ごとに確定がずれる → battle entry が ~934 frame 不一致（5501 vs 4567）→ session frame 0 から state-checksum 全滅（509/509 mismatch）。対照: sync OFF（nav 確定）は entry 一致で checksum 509/509 一致（run #2）。GGPO は状態非照合（§15.1）のため入口ズレを修復しない。
+- **最小限の揃え方（推奨・判断待ち）= 確定 barrier**: charselect 同期モードでローカルの確定 START を peer の確定イベント受信までホールドし、両 seat が ~1 RTT 内に確定するよう loading 入口を game-time 同期する（チャネルに確定イベント種を追加する小変更）。代替: entry 一致検査＋再同期（修復が重い）／sync OFF への回帰（item 3 人間対戦と非両立）。
+- barrier 導入後は entry frame と state-checksum 一致の再実測で有効性を確認する。
+
 ## env（実装時）
 
 - `PS2X_ONLINE_CHARSELECT_SYNC=1`（既定 OFF）
