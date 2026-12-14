@@ -3905,6 +3905,24 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
 
 **判断待ち項目**: P1 VS 2P 経路（推奨 = 自律観測 run 先・理由上記）。Test A 判定（本命 vs fallback）は P3 実測後に報告し自己判断実装しない。
 
+### 追加43（2026-12-14）: item 1 検証 run #1 — **同期 PASS（rdram checksum 163/163 一致）**・ただし timeout（600s・frameNo ~6665）で script イベント（7000+）未到達 → 再 run（timeout 1800s）
+
+**run 構成**: .104 local 2-seat loopback（`docs/ai/tmp/ggpo_item1_scripted.ps1`・online_seat_launch 既定・PortBase 25500・peer 127.0.0.1）exe = B13+item1（`770F86F885458E3B1AD0466C13282407CC08B29F221CEF645769C55CBA97E9E3`・59,974,144 B @18:41:28・manifest `c6fefed970c70101`・flagcheck PASS・vendor `cb719af`）。script: seat1=`7000:7020@SQUARE|7060:7080@TRIANGLE+CIRCLE|7120:7160@RIGHT`・seat2=`7030:7050@CROSS|7090:7110@R1|7150:7170@LEFT`。env: `PS2X_ONLINE_INPUT_LOG=1`＋`PS2X_GGPO_SEAT_LOG=1`＋capture 6960-7300。target 7600・**TimeoutMs 600000（既定）**。log: `scratch/item1_scripted_seat{1,2}_err.log`（44,842/45,817 B @18:55:00）。
+
+**結果（harness exit 0・両 seat exit=2 = launch_runner timeout kill・elapsed 10m4s）**:
+- **同期 PASS（item 1 判定の核心）**: **rdram checksum 163/163 一致（rate=1.0・mismatch=0・first_divergence=None）**（`tools/analysis/item1_input_check.py` 分析）— 両 seat のバトル窓状態が完全一致。**per-port 注入（D1）は同期を壊さない**（2P session で inputs[0]+inputs[1] を両 seat が消費 → 同一状態）。
+- battle entry **6501**（両 seat）✓・session established ✓・script parse（各 3 entries・invalid 0）✓。
+- rollback: seat1=0・seat2=1（depth 3）— 最小（sync 健全・prediction error 1 のみ）。
+- **ただし frameNo ~6665（session frame ~164）で timeout** — script イベント（7000-7170）・capture（6960-7300）**未到達** → `[input:script] seat` event=0・capture file=0・loop_end=None・checksum frames=163/166。
+- **接続不安定（load 由来）**: code=1006（INTERRUPTED）×4-6＋code=1007（RESUMED）×4-6／seat・**1004（DISCONNECTED）=0（生存）**・ping_ms 818-2631（loopback として異常高）・local/remote_behind 大きく揺動（±100・seat1 は peer を +122 ahead に・seat2 は -53 behind に → 双方の view が矛盾 = resync 過渡）。
+- 速度: 604s で frameNo 0→~6665 = **avg ~11/s**（boot+session）— **.104 Strata 競合下で低速**（追加36 seat1 crawl 80.5% と整合・2 windowed process + session + Strata の/heaviest load 構成）。
+
+**診断**: **機能的には正しい**（同期 PASS・script parse・battle entry 到達・per-port 注入は同期非破壊）— **600s timeout が .104 load 下で script イベント到達に不足**。1006/1007 は load 誘発の interrupt/resume（生存・1004 なし）。**item 1 code の問題ではない**（checksum 163/163 が同期を実証）。
+
+**対応（再 run）**: **TimeoutMs 1800000（30分・3x margin）で再 run** — ~11/s で 7600 frame ≈ 690s < 1800s。LogPrefix `item1_scripted_r2`（run #1 log 保持）。他構成は同一（確立 loopback pattern）。**再 run も timeout/不安定なら**: .114（Strata なし）検討 or load 軽減（headless・logging throttle）。
+
+**判定基準（不変・追加39/40）**: 確定 frame state hash（=rdram checksum）一致（run #1: バトル窓 163/163 PASS・script event 窓は再 run 待ち）＋画面キャプチャ意味的差分なし（再 run capture 待ち）。失敗条件（片側だけ行動・入力入れ替わり・遅延二重反映）は script イベント実行後に判定。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除
