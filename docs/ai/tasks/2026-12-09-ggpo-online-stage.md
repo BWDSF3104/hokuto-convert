@@ -4028,6 +4028,24 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
 
 **未検証残**: seat2 完了後の capture 最終確認／session start record・state-checksum 一致（stage/RNG ズレ検査）／lag の定量。→ 対照 run（観測 ON/OFF・PHASE_TIMING）と合わせて追加50 で整理。
 
+### 追加50（2026-12-14）: バトル窓 0.3/s の対照切り分け — **観測機構が主因を支持**（20:05-20:22 JST・run item2_ctrlA/ctrlB）
+
+**対照条件**: 同じ .104・同じ release LTCG exe（manifest c6fefed970c70101）・同じ 2-seat loopback・同じ nav/target 6700・Strata 稼働（proxy: `strata` pid 17532・CPU 48685s・top consumer・停止せず）・両 run で `PS2X_GGPO_PHASE_TIMING=1`＋AGG 2000ms。変数は item 1 観測機構の ON/OFF のみ。
+- **run A（観測一括 OFF）**: INPUT_LOG/capture 未設定。seat1 exit 0・1分46秒／seat2 exit 0・1分43秒・loop end 6700 inBattle=1。battle 窓 ~199 session frame を ~40-45 秒 → **~4.5-5 frame/s**。phase agg: advFrame_avg 3.1-13.3ms・step 3.9-4.8ms。
+- **run B（観測 ON＋LOOP_TIMING）**: INPUT_LOG=1＋capture 6600,6700。両 seat exit 2（timeout 900s・15分4秒/15分3秒 = ON pace のため target 未到達・比較には影響なし）。seat1 session frame 163／battle entry ~11:08:4x→kill ~11:22:0x ≈ 800 秒 → **~0.20 frame/s**。phase agg: **advFrame_avg 0.53-1.32 s/frame**・step 4.4-6.7ms。peer-stats 初期（frame 6501-6503）: local_behind -2..-4・ping_ms=0（session 開始時点は clean）。
+- **参考 run #2（観測 ON・過去 16:1x-16:5x）**: 0.28/s・ping 1-3.6s・local_behind 37-175。
+
+**支持／反証の分別**:
+- **観測機構 = 支持**: 同一時間帯・同一 exe・同一 Strata 状態で OFF 4.5-5/s vs ON 0.20-0.28/s（~20 倍）。時間は **advanceOneFrame 内**（advFrame 0.5-1.3s vs OFF 3-13ms・step は両 run とも 4-7ms）。機構推定: per-frame cerr 行書き込み（state-checksum＋peer-stats＋input edge・S: ディスク）が SMR/Strata 競合下で数百 ms-秒級になる — **未検証（要素分解待ち）**。
+- **Strata 競合 = 主因として反証**: 両 run で Strata 稼働状態が同一なのに pace が 20 倍違う。観測書き込みコストの**増幅器**としての関与は未検証（部分的支持にとどまる）。
+- **GGPO timesync/pacing = 反証**: loopback ペアで OFF run の advFrame 3-13ms は GGPO sync+advance が軽いことを示す。ON run の session 開始 ping_ms=0。run #2 の ping 1-3.6s は ON pace で 30 分ドリフトした結果（帰結・原因ではなく推測）。
+- **CD 読み = 未計測**: readHostRange にカウンタなし（コード変更＋release 再ビルド 43 分を対照に持ち込むと非対称になるため実施せず）。ON/OFF 差は CD 活動と無関係に出現 → 識別因子ではない。既存ログに CD slow 直接証拠なし（ユーザー指摘と整合）。
+
+**seat 間 asymmetry**: run A は両 seat ~103/106 秒で対称。cs run（dev exe・charselect 同期）での lag/skew（追加48/49）は別問題（item 2 側）として残置。
+
+**次の分解（ユーザー指示「差が出たら要素を分ける」どおり）**: 現行ゲートは `PS2X_ONLINE_INPUT_LOG` が checksum＋peer-stats＋input log を一括（ggpo_session.cpp:148-150,675,789,920）→ 分割には独立 env 追加のコード変更（ggpo_session.cpp・unity 再ビルド ~10-14 分）＋分解 run（C=checksum のみ／D=peer-stats のみ・target 6600・ON pace で ~3-6 分）が必要。
+**推奨（判断待ち・理由付き）**: 分解確認後の修正は「観測行のメモリバッファ化＋run 終端 flush（または checksum の N frame 間スロットル）」を推奨。理由: 識別因子は advance 内の per-frame S: 書き込みであり、バッファ化で per-frame ディスクコストを消しつつデータは保持できる。run 中継ぎ確認が要る場合はフラッシュ間隔を env 化すればよい。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除
