@@ -84,7 +84,7 @@ PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉�
 
 - 状況によって変わる blocker / run status / candidate 数 / 直近 audit 値は本ファイルへ転記しない。現在作業は current-task、未解決は backlog、candidate loop 詳細は §「続行手順」の正典参照。
 - local PC はクラッシュ / dispatch 調査と candidate loop だけ。FPS 調査は local runner 禁止で、必ず `.114` remote job で処理する。クラッシュ側と FPS 側は並行で進め、`.114` を待機させない。local `ps2EntryRunner.exe` は同時に 1 本だけ。
-- fast control build は `scratch/build/PS2Recomp` を既定、`scratch/build/PS2Recomp_release_pdb` は native 検証・クラッシュ解析が必要なときだけ構築する。jump-in 単点サイクルは ninja dev LTO OFF ツリーを使う。
+- 速度判定 / GGPO 確認 / 本番形式 run の既定 exe = `scratch/build/PS2Recomp_unified_release_ltcg/ps2xRuntime/Release/ps2EntryRunner.exe`（VS 2022 Release + LTCG/AVX2/fp:fast・正典 wrapper `tools/build/vs_main_release_ltcg.ps1`・= .114 unified-buildonly recipe・2026-12-14 ユーザー指示）。jump-in 単点サイクルは従来どおり ninja dev LTO OFF ツリー（`scratch/build/PS2Recomp_unified_dev_noltcg_ninja`）— **dev exe は性能比較禁止**（2026-12-01 rule・online wrapper の release-exe gate が dev/Custom/no-LTCG exe を `-DevExe` 明示なしで開始前ブロック）。`scratch/build/PS2Recomp`（旧 VS ツリー）と `PS2Recomp_release_pdb` は legacy。build 素性 = `build-manifests/` + `tools/build/source_manifest.py`（exe 隣 sidecar manifest・run header は `tools/run/run_log_header.ps1`）。
 - dispatch / GS の作業場所: `scratch/vendor_unified` に統一（統合前の「FPS source / クラッシュ側分離」方針はツリー統合により廃止）。dispatch 改善は R004 candidate evidence overlay 限定で、静的 / Ghidra 候補の一括 apply は禁止。当面は hybrid static + runtime register。
 - candidate runner fast env は local dispatch candidate loop 既定として heap / sched / state diag のみ。PERF_LOG / GS_STATS / full diagnostic は FPS・GS・heap 原因解析の個別 run だけ。
 - hybrid batch 評価は registration correctness / execution confirmation / runtime stability を分離する。DETERMINISTIC は candidate が実際に呼ばれた保証ではない。当面は A 候補 1 件を基本にし、B/C 候補は同一 dispatch 系統の根拠があるときだけ 1〜3 件添える。

@@ -7,7 +7,7 @@
 
 | 項目 | パス（既定） | 備考 |
 |---|---|---|
-| runner exe | `scratch/build/PS2Recomp_unified_dev_noltcg_ninja/ps2xRuntime/ps2EntryRunner.exe` | dev ninja ツリー（増分ビルドは `tools/analysis/r004/ninja_main_dev_noltcg.ps1`・background_build 経由） |
+| runner exe | `scratch/build/PS2Recomp_unified_release_ltcg/ps2xRuntime/Release/ps2EntryRunner.exe` | **Release LTCG ライン＝既定（2026-12-14 gate 1・ユーザー指示）**: 正典 wrapper `tools/build/vs_main_release_ltcg.ps1`（= .114 unified-buildonly recipe）。dev ninja ツリー（`PS2Recomp_unified_dev_noltcg_ninja`・増分 `tools/analysis/r004/ninja_main_dev_noltcg.ps1`）は反復開発用 — 性能比較禁止＋release-exe gate が dev/Custom/no-LTCG exe を `-DevExe` 明示なしで開始前ブロック |
 | ゲーム ELF | `scratch/extracted/SLPM_666.60` | 原作 ISO からの抽出物。**リポジトリ/配布物に同梱しない**（原作データ・`docs/ai/reference/external-input-paths.md`） |
 | GS DLL | `scratch/build/pcsx2gs/Release/pcsx2gs.dll` | pcsx2gs（GPU GS バックエンド） |
 | GS resources | `scratch/vendor_unified/PS2Recomp/ps2xRuntime/third_party/pcsx2gs_ref/pcsx2-gs/resources` | GS 設定リソース |

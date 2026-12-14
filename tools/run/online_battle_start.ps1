@@ -29,7 +29,13 @@ param(
     [int]$TimeoutMs = 600000,
     [int]$PortBase = 25500,
     [string]$LogPrefixBase = "online_battle",
-    [string]$ExePath = "scratch/build/PS2Recomp_unified_dev_noltcg_ninja/ps2xRuntime/ps2EntryRunner.exe",
+    # -DevExe: explicit development escape for the seat-level release-exe gate
+    # (tools/build/check_run_exe.py). Judgment runs (speed/GGPO/production) must
+    # NOT pass it; it exists only for deliberate dev-exe debugging (2026-12-14 gate).
+    [switch]$DevExe,
+    # Default exe = Release LTCG line (gate 1, user instruction 2026-12-14).
+    # Dev/Custom/no-LTCG exes are blocked by the seat gate unless -DevExe is explicit.
+    [string]$ExePath = "scratch/build/PS2Recomp_unified_release_ltcg/ps2xRuntime/Release/ps2EntryRunner.exe",
     [string]$IsoPath = "scratch/extracted/SLPM_666.60",
     [string]$GSDll = "scratch/build/pcsx2gs/Release/pcsx2gs.dll",
     [string]$GsResources = "scratch/vendor_unified/PS2Recomp/ps2xRuntime/third_party/pcsx2gs_ref/pcsx2-gs/resources",
@@ -63,9 +69,16 @@ Write-Output "online-battle-start: prechecks OK (target=$TargetFrames timeout=${
 $procs = @()
 foreach ($seat in 1, 2) {
     $prefix = "${LogPrefixBase}_seat$seat"
+    # Forward exe/iso/gs paths to the seat wrapper (2026-12-14 fix: previously
+    # -ExePath/-IsoPath/-GSDll/-GsResources only affected the orchestrator precheck
+    # and seats silently launched their own defaults; runbook documents them as
+    # overridable). Defaults are identical strings, so behavior is unchanged when
+    # the parameters are not given.
     $argList = @("-NoProfile", "-File", "tools/run/online_seat_launch.ps1",
         "-Seat", "$seat", "-PortBase", "$PortBase", "-TargetFrames", "$TargetFrames",
-        "-TimeoutMs", "$TimeoutMs", "-LogPrefix", $prefix)
+        "-TimeoutMs", "$TimeoutMs", "-LogPrefix", $prefix,
+        "-ExePath", $ExePath, "-IsoPath", $IsoPath, "-GSDll", $GSDll, "-GsResources", $GsResources)
+    if ($DevExe) { $argList += "-DevExe" }
     if ($NatMode) {
         $argList += @("-NatMode", $NatMode)
         if ($NatServer) { $argList += @("-NatServer", $NatServer) }

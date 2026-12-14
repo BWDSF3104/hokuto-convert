@@ -1,0 +1,10 @@
+[
+  {
+    "sha256": "0CDFD0633D8A1B743532540FA1480CE25FA09023320F61402A51D2D160354C19",
+    "size": 59958272,
+    "built_by": "i91_114_build (.114 relay, profile unified-buildonly)",
+    "configuration": "VS 2022 Release; CXX_FLAGS_RELEASE=/Zi /O2 /Ob2 /Oi /GL /Gy /Gw /GF /Zc:inline /fp:fast /DNDEBUG /arch:AVX2 /GS- /Qspectre-; EXE_LINKER_FLAGS_RELEASE=/DEBUG:FULL /MAP /LTCG /OPT:REF /OPT:ICF; PS2X_ENABLE_LTO=ON",
+    "verified": "2026-12-14 addendum 27 provenance audit: remote CMakeCache read-back + i91_114_build build.log + source identity (generated 17/17 hash match, robocopy 745 files/155 dirs identical)",
+    "note": ".114-made Release LTCG exe; local copy scratch/b114_exe/ps2EntryRunner.exe (hash identical to remote original). Pre-manifest exe: allowlist entry until sidecar manifests exist."
+  }
+]

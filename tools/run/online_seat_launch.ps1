@@ -31,7 +31,9 @@ param(
     [int]$TimeoutMs = 600000,
     [int]$ConnectTimeoutMs = 60000,
     [string]$LogPrefix = "",
-    [string]$ExePath = "scratch/build/PS2Recomp_unified_dev_noltcg_ninja/ps2xRuntime/ps2EntryRunner.exe",
+    # Default exe = Release LTCG line (gate 1, user instruction 2026-12-14).
+    # Dev/Custom/no-LTCG exes are blocked by the release-exe gate below unless -DevExe.
+    [string]$ExePath = "scratch/build/PS2Recomp_unified_release_ltcg/ps2xRuntime/Release/ps2EntryRunner.exe",
     [string]$IsoPath = "scratch/extracted/SLPM_666.60",
     [switch]$McSyncDiag,            # PS2X_MC_SYNC_DIAG=1 (idle sceMcSync aggregate counter)
     [switch]$McSyncForceIdle,       # PS2X_MC_SYNC_FORCE_IDLE=1 (verification experiment: force idle -1)
@@ -43,7 +45,11 @@ param(
     [ValidateSet("", "off", "punch", "relay", "auto")]
     [string]$NatMode = "",
     [string]$NatServer = "",
-    [string]$NatRoom = ""
+    [string]$NatRoom = "",
+    # -DevExe: explicit development escape for the release-exe gate (2026-12-14).
+    # Judgment runs (speed/GGPO/production) must not use dev/Custom/no-LTCG exes;
+    # the gate below blocks them unless this switch is given.
+    [switch]$DevExe
 )
 $ErrorActionPreference = "Stop"
 # Root derived from script location (tools/run -> project root) so the same script
@@ -61,6 +67,19 @@ foreach ($req in $reqFiles.GetEnumerator()) {
     if ($reqPath -notmatch '^[A-Za-z]:[\\/]') { $reqPath = Join-Path $root $reqPath }
     if (-not (Test-Path -LiteralPath $reqPath)) {
         Write-Output "online-seat-launch: seat$Seat missing required file ($($req.Key)): $reqPath"
+        exit 1
+    }
+}
+
+# Release-exe gate (preventive gate, user instruction 2026-12-14): dev/Custom/
+# no-LTCG exes must not feed speed/GGPO/production judgment runs. Classification:
+# sidecar manifest (ps2EntryRunner.manifest.json, written by tools/build/source_manifest.py)
+# -> verified allowlist (tools/build/verified_release_exes.json) -> path class.
+# Exit 0 = allowed; non-zero = blocked (re-run with -DevExe only for explicit dev work).
+if (-not $DevExe) {
+    & python "$root\tools\build\check_run_exe.py" -ExePath $ExePath
+    if ($LASTEXITCODE -ne 0) {
+        Write-Output "online-seat-launch: seat$Seat release-exe gate BLOCKED (check_run_exe exit $LASTEXITCODE). Judgment runs require a Release LTCG exe (sidecar manifest with flagcheck PASS, or verified allowlist). -DevExe is for explicit development runs only."
         exit 1
     }
 }
