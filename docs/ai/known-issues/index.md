@@ -1,6 +1,6 @@
 # known-issues 索引と運用ルール
 
-最終更新: 2026-12-14
+最終更新: 2026-12-15（実態整合: KI-46〜49 補記＋状態反映＋保留条件付記）
 
 ## 運用ルール
 
@@ -10,7 +10,7 @@
 - KI の技術的根拠は `docs/ai/reference/` と `docs/ai/decisions/` に置く。KI ファイルは状態記録として扱う。
 - 新規採番時は当日分の既存番号と重複しないことを確認する。既存 KI を統合する場合は残すファイルに観測記録を統合し、削除側は git 履歴へ残す。
 
-## 現役 KI（34 件）
+## 現役 KI（38 件）
 
 - `KI-20261126-02-ps2recomp-determinism-gaps.md`
 - `KI-20261126-04-hokuto-asset-filenames-missing.md`
@@ -46,6 +46,17 @@
 - `KI-20261211-43-runner-boot-user-object-burst-1158.md`
 - `KI-20261212-44-state-hash-instrumentation-boot-crawl.md`
 - `KI-20261214-45-ee-scheduler-equal-priority-timeslice-441.md`
+- `KI-20261215-46-ggpo-save-intermittent-900ms-gap.md` — **解消**（原因確定＋修正検証済: checksum/SeatLog バッファ化・2026-12-15）
+- `KI-20261215-47-ggpo-peer-exit-orphan-hang.md` — **Accepted・won't-fix**（ユーザー決定 2026-12-15「何もしない」・解析記録＝decisions/2026-12-15-ki47-peer-disconnect-clean-exit）
+- `KI-20261215-48-agents-md-ninja-output-path-stale.md` — **解消**（AGENTS.md 該当箇所修正＋pointer-check 修復・2026-12-15）
+- `KI-20261215-49-mutual-early-connection-interrupted.md` — **Open**（非block・主線検証の合格条件に再現有無を含む・ユーザー指示 2026-12-15）
+
+## 状態整合と保留条件（2026-12-15・ユーザー指示）
+
+- KI-46 / KI-48 = 解消、KI-47 = won't-fix 確定、KI-49 = 未解消（上欄の状態記載が実態）。
+- **解消/won't-fix 済 KI ファイル（46/47/48）の物理アーカイブはマイルストーンへ延期**: decisions/task 記録内のパス参照が移動で無効化するため、参照更新と一括でアーカイブする（運用ルール「解消時に同一作業で archive へ移動」からの記録された逸脱）。
+- 保留条件付き（主線を止めない): KI-42（vendor 同期＝milestone 型・タイミングは別判断）／profiles・incremental（再提示条件未達）／KI-45（ユーザー決定 2026-12-14 で mainline stall 調査から除外）／旧 main_dev_noltcg_ninja ツリー削除（ユーザー判断・exe 不使用は AGENTS.md 注記で恒久化済み）。
+- 主線検証の合格条件への追加（ユーザー指示 2026-12-15）: **stage/RNG 一致**（checksum agreement）＋ **KI-49 再現有無**。
 
 ## アーカイブ済み（16 件）
 

@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（追加69: KI-48 解消 — AGENTS.md ninja 出力パス記載を unified_dev ツリーへ修正（user 承認・該当 line 116 のみ・旧 main_dev exe stale 注記付）＋pointer-check 事前 FAIL 修復（line 113 bare 名 030bbc3 から pre-existing・SKIP_EXACT 追加→result=OK checked=41）。M4 rule stale 修正 — delta gate ON default（2026-12-11 supersede）を適用例に反映・backlog サブ項目 (5) 削除。backlog 棚卸し — KI-42 vendor 同期は milestone 型で据え置き・R004 P0 は tsv 権威で書き換え見送り・profiles/保留項目は条件未達で据え置き。KI-47 は追加修正なし（revert 2274040 維持・Option 4 推奨維持・semantics 判断記録のみ残置）。判定 exe 無変更 release 994df2d）
+**Status**: 進行中（追加70: item1 入力反映 PASS＋item2 結果記録（csSync 同期 PASS／entry 18f drift・checksum rate 0.0 = 失敗条件）＋速度帰属 A0-A3 完了（観測 OFF では 4.5-5fps 再現せず・stderr observer が 1-2s block で run 汚染＝分布取得不能の核心発見・因子別帰属記録）・KI-49 再現 ×2（temporary・root cause 未確定）・item3 準備完了実行延期（.114 source identity gap）・known-issues index 実態整合）
 **Date**: 2026-12-09
-**Next Action**: user 実機コントローラテスト（明日: HID 反映＋Phase B charselect 操作＋(b) swap divergent-input 検証・判定 exe = release 994df2d 無変更・default battle entry trigger）。user 判断待ち: KI-47 semantics（Option 4 何もしない推奨・decisions/2026-12-15-ki47）/ 旧 main_dev_noltcg_ninja ツリー削除（kilo-safe-rmdir・別途）。
+**Next Action**: follow-up 群: (1) 4.5-5fps 元観測の出所 run/log 特定、(2) stderr 排した observer 設計（gate・コード変更）、(3) GGPO 1006 trigger 条件解析（KI-49）、(4) item2 entry drift root cause（選択キャラ照合＋swap 整合性）、(5) item3 LAN 実行（.114 exe 転送 or rebuild 判断）。user 判断待ち: 旧ツリー削除
 
 ## 意図 / 背景
 
@@ -4661,6 +4661,92 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
 - **KI-47 semantics 判断は user 待ち**（Option 4 何もしない推奨・code 無変更）。
 - **旧 main_dev_noltcg_ninja ツリー削除は user 判断**（exe 不使用は AGENTS.md 注記で恒久化済・削除は `kilo-safe-rmdir` 対象として別途）。
 - **明日の実機テストは不変**: 判定 exe = release 994df2d（無変更・manifest 0c34171344813f85）＋ default battle entry trigger。
+
+## 追加70（2026-12-15 朝）: 主線計画5項目 — KI-47 決定確定（commit 48a5c6d）＋ item 1 入力反映完全検証 PASS ＋ item 2 進行中
+
+**ユーザー指示（2026-12-15 07:54 JST）**: 主線計画を自律で進める。5項目: (1) 入力反映の完全確認（両seat異なる入力列・入力frame・確定frame・両画面反映frame・rollback深度・capture比較・失敗条件）、(2) キャラ選択から対戦開始までの script/divergent-input 検証（共通snapshot LOAD・入力イベント同期・暗転中同期解除・既定battle entry・入口frameとchecksum一致）、(3) 別端末LAN対戦の準備と実施（.114事前確認・入力反映とrollback・遅延/ジッタ後の確定一致。LAN成立をNAT越え確認とは扱わない）、(4) 速度余裕と長時間安定性の確認（frame time分布・60/s未満区間・stall/freeze記録）、(5) KI-49の解析（主線を止めない範囲）。KI-47 semantics =「何もしない」確定（revert維持・追加修正なし）。実機コントローラテストは後回し。旧ツリー削除はユーザー判断。
+
+### KI-47 決定確定（commit 48a5c6d）
+
+- ユーザー決定 **Option 4「何もしない」**: degraded continuation 維持・追加修正なし（revert 2274040 維持・source = 994df2d 状態）。KI-47 status = **Accepted・won't-fix**。解析記録（機構確定＋option 比較＋revisit 条件: orphan hang 残留が実運用問題化時）は `decisions/2026-12-15-ki47-peer-disconnect-clean-exit.md` 正典として残置。判定 exe manifest 再確認（vendor 994df2d・dirty=false・generated 17・exe 60,060,160 B @ 03:59 JST）。
+
+### item 1 入力反映完全検証 — PASS（run: item1_input_refl_full_run・08:02:43→08:03:52 JST・wall 69s・exit:0・両seat code=0）
+
+- **設計**（docs/ai/tmp/input_refl_full_run.ps1）: 両seat 4イベント差異スクリプト（seat1: DOWN/RIGHT/SQUARE/START @6520/6540/6570/6600・seat2: UP/LEFT/RIGHT/SQUARE @6525/6545/6575/6605）＋ -InputLog（[input:script] edges＋buffered peer-stats＋[ggpo:rollback]）＋ -SeatLog ＋ -ObsChecksum ＋ captures 6510/6535/6555/6585/6615/6650（seat別ディレクトリ・PNG・frame boundary quiescent）＋ target 6700。判定 exe = release 994df2d（gate 通過・default ExePath）。
+- **結果**（`tools/analysis/item1_input_check.py`・JSON=`scratch/item1_input_check.json`）:
+  - parse: 両seat entries=4 invalid=0 ✓
+  - battle entry: 両seat frameNo=6501 一致 ✓・loop_end frames=6700 inBattle=1 ✓
+  - **checksum agreement: overlap=200 match=200 mismatch=0 rate=1.0 first_divergence=None** ✓✓（state 同期完全）
+  - script 発火: [input:script] press/release edges が正しく frameNo で発火（seat1: 6520/6530・6540/6550・6570/6580・6600/6610・seat2: 6525/6535 ほか）✓
+  - event 反映: 8イベント中 5 OK（seat1 DOWN/RIGHT・seat2 UP/LEFT/RIGHT — 両seat in0/in1/stepped ヒット）。**3イベント tool-window MISSING（seat1 SQUARE/START・seat2 SQUARE）= artifact**: 確定入力は SeatLog に実在（SQUARE in0=0x7fff は sf 84 以降・peer RIGHT in1=0xffdf は sf 93 以降に出現）が、確定遅延（+6〜20フレーム）で tool の ±4 margin window の外れる。checksum 200/200 一致が両seat同一確定入力を証明 → 反映は成立。
+  - rollbacks: total=11（seat1 5・seat2 6）・depths=[1,2,3,4,6,7] 記録 ✓
+  - captures: paired=6・**5フレーム diff_px_pct=0.0（pixel 一致・ファイルサイズも一致）**。**f=6615 のみ diff_px_pct=78.1（サイズ差 421739B vs 435909B）= GS capture タイミング artifact**: 両画像同一 battle 場面（Kenshiro vs Raoh・timer 77・同一 HUD）だが攻撃エフェクトの段階/位置が異なり・seat2 は画面中央に部分描画の白ブロックオーバーレイ。rdram 状態は同一（checksum 一致）→ desync ではなくcapture 瞬間のエフェクト段階差。seat2 は 6535/6585/6615 を rollback 再_simulation 中に再capture（re-capture=決定論的上書きの仮説は 6615 で破綻）。
+  - 失敗条件: **該当なし**（wrong_queue=0・mismatch=0・divergence なし・capture 欠落なし・両seat完走）。
+- **観察事項（非block・記録）**:
+  1. **確定遅延は rollback netcode 内在**: peer_frame@event が progressive に後れる（6524→6531→6541→6553 vs local 6520→6600）。barrier episode 8回（seat1: 6509/6554/6595/6624・seat2: 6519/6564/6604/6633・~10フレーム間隔で交互）＋ send_q 増大 = 各seat が先行→待機→追いつきの pace 不一致。rollback が state をrepair（checksum 一致）。item 4（速度余裕）に直接関連。
+  2. **SeatLog frame（_framesSimulated）と loop frameNo の mid-session offset ~13フレーム**（SQUARE window frameNo 6570-6579 が SeatLog frames 82-93 として出現）。起点は未解決（session start offset vs barrier 中の counter drift — どちらの読みでも非block）。両seat 同一 offset を共有（checksum 一致）。tool の event window matcher が 1:1 mapping 前提 → MISSING artifact の源。
+  3. **f6615 capture artifact**（上記）: rollback 再simulation 中の GS snapshot が異なるエフェクト瞬間を捕らえた可能性。optional follow-up: pairwise diff から re-capture フレームを除外、または再simulation 時 GS snapshot 決定論性の検証。
+- **判定: PASS** — 入力反映は成立（script 発火 → 確定 → 両seat 適用 → state 一致 → 画面一致 5/6）。確定遅延・capture artifact・sf offset は観察事項として記録（失敗ではなく）。
+
+### item 2 キャラ選択→対戦開始 script/divergent-input 検証 — 進行中（run: item2_charselect_div_run・08:08:49 JST start）
+
+- **設計**（docs/ai/tmp/charselect_divergent_run.ps1）: 両seat 共通 snapshot LOAD 4400（Phase B asset・entry alignment）→ divergent cursor 入力（seat1 RIGHT@4450:4470・seat2 LEFT@4460:4480）→ aligned START 確定（両seat 4580:4620）→ default battle entry（scene==2 trigger・SESSION_AT なし）→ session 6700 まで。**PS2X_ONLINE_CHARSELECT_SYNC=1**（run script $env: → launch_runner が継承環境へ merge・harness switch 不在）= **csSync チャネル有効な初 run** → **(b) seatFixedSwap の実実行**（phaseb_verify は csSync 非有効だったため "(b) swap executed" は過大評価 — 本 run の証拠で是正）。Observables: [charselect-sync] listening/connected/apply（peer イベント同期）・[input:script] edges・[state-load]（chrono）・entry frame 一致・checksum 一致・captures 4500/4650/6510（cursor/暗転/entry 後）。
+- **結果（run2: item2_charselect_div_run2・08:13:09→08:14:24 JST・wall 75s・両seat code=0**。**run1（08:08:49）は seat2 が GLFW 初期化クラッシュ（0xC0000005・out log「WGL: Failed to make dummy context current」・err 0B）で無効** — transient flake と判断し再実行（seat1 は run1 で waitForPeerSync 60s timeout → peer sync failed で正常終了・csSync listening は確認）:
+  - **csSync 入力イベント同期: PASS** — seat1 `listening→accepted→apply received=1..12`・seat2 `connected→apply received=1..12→recv-closed`。**divergent cursor が両seat で交換＋適用確認**: seat1 apply に 0xff7f（seat2 の LEFT・received=7）・seat2 apply に 0xffdf（seat1 の RIGHT・received=7）。START press/release（0xfff7/0xffff）も同期。確定後（ blackout 区間）は apply 行なし = **同期 quiet（暗転中同期解除の観測）** ✓。
+  - **battle entry 不一致: FAIL** — seat1 frame=5501 vs seat2 frame=5483（**18フレーム drift**）。checksum counts seat1=1206 vs seat2=1218。
+  - **checksum 一致: FAIL** — overlap=1200 match=0 mismatch=1200 **rate=0.0 first_divergence=0**（session frame 0 から全乖離・entry offset の帰結）。
+  - captures: f=4500 diff 26.7%（divergent cursor・期待どおり）/ f=4650 diff 60.0%（loading/暗転差）/ f=6510 diff 0.0（idle battle の視覚一致・state 乖離と非矛盾: 双方 idle・同一初期位置）。
+  - rollbacks: seat1=1（depth 6）・seat2=0（全乖離 state での rollback 活動は最小）。
+  - event tool check: 4イベントすべて MISSING = **artifact**（charselect phase のイベントは session SeatLog window に載らない・tool の window 前提の限界）。
+  - **判定: 入力イベント同期 PASS / entry 一致＋checksum 一致 FAIL（失敗条件該当）**。root cause 未確定（候補: (a) divergent cursor → 選択キャラ/loading の差異による entry drift、(b) seatFixedSwap マッピング不一致）。charselect-event-order-design の confirmed-barrier gap（G2）と整合する観測。**follow-up（非block・速度主線の後）**: 各seat の選択キャラ照合（captures/状態読取）＋ swap 整合性検証。
+  - 参考: run1（seat2 死・seat1 単独）の seat1 entry = 5581 ≠ run2 の 5501 → peer 有無で charselect 進行が異なる（同期欠如の副次証拠）。
+
+### Phase B 検証表の是正（記録義務）
+
+- phaseb_verify の「(b) PASS — swap executed」は**過大評価**: 当該 run は csSync 非有効（PS2X_ONLINE_CHARSELECT_SYNC 未設定＋seat2 ログに [charselect-sync] 行なし）→ swap コードパスは未実行・コード存在のみ確認。是正 = 本追加70 item 2 run の実測に基づく（追記後確定）。
+
+### 速度帰属主線（ユーザー優先度訂正 2026-12-15・item 4 の拡張）
+
+- **条件マトリクス**（docs/ai/tmp/speed_attr_run.ps1・aligned conditions・1 mode = 1 観測族追加）: a0 = baseline（per-frame obs env なし・-ObsChecksum は全 mode 共通＝合格条件評価のため・buffered）／a1 = a0 + FRAME_TIMING throttle 200ms（window 分布・60/s 未満 window）+ WALL_WATCHDOG 3000ms（stall）／a2 = a0 + OBS_PEERSTATS（GGPO timesync/pacing）。HID ポーリング: script 入力ゆえ全 mode OFF（factor 除外・記録）。CPU 競合: speed_cpu_monitor.ps1（process 別 CPU delta・Strata 含む・**Strata 停止なし**・monPid 記録）。
+- **A0 結果（speed_attr_a0_run・08:16:02→08:17:06 JST・wall 63s・両seat code=0・target 7500）**:
+  - entry: 両seat 6501 一致 ✓・loop end 7500 inBattle=1 ✓・barrier episode 1  each（seat1 6518・seat2 6509）。
+  - **KI-49 再現: 有** — seat2 `[ggpo:event] code=1006` ×1 が **rc=4（prediction threshold）barrier storm の途中で出現**・session は完走（hang なし・KI-47 の orphan hang とは別挙動）。root cause 未確定のまま（follow-up: GGPO library の 1006 trigger 条件解析・非block）。
+  - **[ggpo:timing] 内訳（session ~1000-1012 frames）**: save avg 5176/5142us max 18217/16167・saveState avg 2191/2185us・checksum avg 2933/2921us・load seat1=0/seat2=2（max 6518us）・**step avg 7911/9040us max 138590/1266179us（seat2 step max 1.266s = stall spike）**。
+  - 速度計算: session ≈ step+save+saveState+checksum ≈ 18-20ms/frame ≈ **50-55 fps**・boot（6501 frames）≈ 200+ fps・overall wall 63s ≈ 119 fps。**overall は 4.5-5 fps ではない** → 低速は特定 window/phase に局在するはず（A1 の window 分布で切り分け）。
+  - CPU monitor（A0・monPid 10592・**monitor バグ: 起動時スナップショットゆえ runner を追跡できず** — 修正済スクリプトは A1 以降に使用・A0 の runner CPU は post-hoc平均で補完: pid 1604/19072 CPU 37.2/40.1s @ ~40s wall ≈ 各 ~93-100% of 1 core）。top5 に **strata（pid 8292）0.22-0.86 CPU-s/s**・**Code（VS Code・pid 9044/3044）0.5-0.94 CPU-s/s**・total_cpu_pct 19.5-32.3%（全 logical core 比）= CPU 競合 factor は中程度（runner 2 core + OS/IDE 群・Strata は軽量）。
+- **A1 進行中の observation**: boot 期（IOP IRX loading・vblank=0）で **wall-watchdog が idle_ms=10282 で false-positive dump**（stall-snapshot: EE thread id=1 st=0 Running pc=0x1025f8・nthreads=1・vblank=0 一定）= pre-vblank boot 区間は vblank が進まないため watchdog が誤発火（アーカイブ済 KI-36「stall detector transient pause false positive」と同類・boot 区間の dump はSTALL と解釈しない）。
+- **A1 は 101s 時点で停止**（background_build stop・killed=11・残存 runner なし）: runner CPU ~6.5-9% の boot crawl が継続し、汚染条件が自身を増幅しているため（完了まで数分を要し、測定対象が observer 自身の overhead になる）。取得済みデータ点: crawl  onset／watchdog false-positive dump（idle_ms=10282・stall-snapshot）／runner CPU 93%→7-9%。
+- **機構仮説（未確認・単純帰属しない）**: wall-watchdog の `eeScheduler().snapshot()` mutex ＋ cerr dump が pre-vblank boot 窓で EE boot thread と lock 競合→starvation→boot crawl→vblank 停滞→watchdog 追加 dump の悪循環（false-positive 検知自身が増幅）。frame-timing thread はループ内 sleep 不在だが spin ではなく block 側（runner CPU 低）→ 汚染源の切り分けは **a3（frame-timing のみ・watchdog なし）** で検証中。
+- **A3 結果（frame-timing のみ・watchdog なし・08:19:21 start・停止済み）**: boot crawl 再現（runner CPU 9-11%・vblank=644 停滞・win_rate_r=0 window 継続）→ **汚染源は watchdog ではなく frame-timing スレッドそのもの**。window 行の win_s=1.2-2.3s（throttle 200ms のはず）= **stderr 書き込み 1 回が 1-2s block**（KI-46 と同機構の OS-level slow-write）＋ cerr mutex 直列化が main thread の書き込みを block → boot crawl の悪循環。機構仮説は watchdog 版から **frame-timing（stderr 書き込みを伴う observer thread）へ修正**。
+- **A2 結果（peer-stats buffered・08:21:01→08:22:16 JST・wall 74s・両seat code=0・clean）**:
+  - entry 両seat 6501 一致 ✓・loop end 7500 inBattle=1 ✓・**checksum agreement overlap=1000 match=1000 mismatch=0 rate=1.0**（stage/RNG 一致 合格条件 PASS）✓。
+  - **KI-49 再現: 有（seat1 code=1006 ×1・rc=4 storm 中・temporary・session 完走）** — A0（seat2）に続き release exe で再現確認。root cause 未確定のまま（follow-up 非block）。
+  - barrier episode 1 each（seat1 6509・seat2 6518）。peer-stats 999 行: start local_behind=-2/-3 send_q=1/2（seat1 先行）→ end local_behind=±1-2 remote_behind=1 peer_frame 7497/7498 **ping_ms=11 send_q=1/2**（収束・queue drain）。
+  - [ggpo:timing]: save avg 5612/5638us max 19255/31819・saveState avg 2382/2425us・checksum avg 3192/3174us・load seat1=1(7939us)/seat2=0・**step avg 9368/8491us max 914713/113090us（seat1 step max 0.91s = stall spike）**。
+  - CPU monitor（修正版・monPid 19240）: **ps2EntryRunner top1/top2 = 1.25-1.48 CPU-s/s（process 計・multi-thread）**・**strata 0.80-0.94 CPU-s/s（Strata 停止なし・観測）**・Code 0.4-1.0・total_cpu_pct 44-52%。
+- **帰属まとめ（因子別・単純帰属しない）**:
+  - **frame time 分布／60/s 未満区間: 汚染なしでは取得不能** — stderr observer 書き込みが 1-2s block（KI-46 機構）＋ cerr mutex 直列化で run 自体を遅延させるため、分布_tool（frame-timing）を ON にすると計測対象が汚染される（A1/A3 実測）。利用可能な proxy: 集計 avg（step/save/saveState/checksum）・step max（stall spike）・wall/frames。**follow-up（gate 対象・コード変更）: stderr を排した observer（buffered/ファイル直接書込み）の設計**。
+  - **stall/freeze**: clean run（A0/A2）で sustained freeze なし・step max spike 0.91-1.27s（A0 seat2/A2 seat1）・boot 期 watchdog false-positive（pre-vblank・KI-36 同類）。
+  - **save/step/checksum 内訳**: save ~5.2-5.6ms・saveState ~2.2-2.4ms・checksum ~2.9-3.2ms・step ~8-9.4ms avg → session ≈ 19-21ms/frame ≈ **48-52 fps**・max spike: save 19-32ms・step 0.9-1.3s。
+  - **GGPO timesync/pacing**: barrier 1 episode each（entry 直後 6509-6518）・peer pacing は end で ±1-2 frame 収束（ping 11ms）・send_q は start 増大→end drain・KI-49 1006 が rc=4 storm 中に temporary 出現（×2 run）。
+  - **CD 読み**: session load n=0-1（session 内 CD activity 実質なし）・boot は ELF base（battle に CD streaming なし）・CD-read stall 観測なし → 律速因子ではない（proxy 証拠）。
+  - **GUI present**: per-frame direct observable なし（GS_STATS は stderr → 汚染）→ 未取得。proxy: step avg 8-9ms に present 含む・battle GS raster は候補（baseline 文档）だが本セットで隔離せず → follow-up。
+  - **HID ポーリング**: script 入力ゆえ全 run OFF → 因子除外（記録）。
+  - **CPU 競合**: runner 各 1.25-1.48 core・strata ~0.9 core・VS Code 0.4-1.0 core・total 44-52% → 中程度。Strata 停止なし（指示遵守）。step spike との相関は隔離せず（非block）。
+  - **4.5-5 frame/s baseline: 現行 release exe・観測 OFF では再現せず**（A0 overall 119 fps／A2 101 fps・session ~50 fps・boot 160-200 fps）。crawl 級（win_rate 0・vblank 停滞）は **stderr observer ON 時のみ再現**（A1/A3）。歴史的同級記録: task 行 123 fps_equiv 2.77/2.80（汚染済み計測）・baseline 文档 guest_vps 5-7（title 区間・歴史的 build）。帰属候補（単純帰属しない・未解決）: (i) 元の 4.5-5 観測は observer ON／汚染 run か ラベル誤り、(ii) 歴史的 build/config が低速、(iii) 別 context（title/standalone の旧 build）。**follow-up: 元観測の出所 run/log 特定**。
+- **item 3（LAN 対戦）状態: 準備完了・実行延期（理由記録）**: .114 host state PASS（cpu 1%・recording False・free 26.9GB・next recording 12-17）・cross-seat 手順特定（profile `ggpo-live-seat2-cross-b114`・`online_seat_launch.ps1 -Seat 2 -PeerHost 192.168.2.104 -PortBase 25500`・firewall preflight OK・昨日の cross_seat2 run は result=failure の歴史あり）。**source identity gap**: .114 ツリーは 12-14 同期（pre-994df2d・git 非 repo・dev tree exe は 12-14 build）→ 現行判定 source（994df2d）と不一致 = 無効な判定 run になる。実行には (a) 本地 release exe＋manifest の .114 転送（gate は manifest sidecar 検証 passes 想定・harness tools 同期検証要）または (b) .114 rebuild（heavy）が要る → 速度主線優先＋判定無効リスクを避け延期（next step として記録）。
+- **item 5（KI-49）状態**: 再現証拠 ×2（A0 seat2・A2 seat1・rc=4 storm 中 temporary・run 完走）取得・root cause 未確定（GGPO library の 1006 trigger 条件解析が follow-up・非block・主線は止めない）。
+
+### 主線検証の合格条件（ユーザー指示 2026-12-15 訂正後）
+
+- **速度主線を先頭に置く**（ユーザー指示: 速度はもっと重要）: baseline 低速（観測 OFF でも 4.5〜5 frame/s）の帰属切り分け＋速度余裕確認を主線の先頭へ。
+- 帰属は条件を揃えて切り分け、以下を**分けて記録**: frame time 分布／60/s 未満区間／stall・freeze／save・step・checksum 内訳／GGPO timesync・pacing／CD 読み／GUI present／HID ポーリング／CPU 競合。**Strata は停止しない。原因を単純帰属しない。**
+- 全主線検証 run の合格条件への追加: **stage/RNG 一致**（両seat checksum agreement）＋ **KI-49 再現有無**（相互早期 1006 の観測記録）。
+- 保留条件付きで主線を止めない: KI-42／profiles／incremental／KI-45／旧ツリー削除（known-issues/index.md の「状態整合と保留条件」節参照）。
+
+### 判断事項（記録）
+
+- 新規の user 判断不要（item 1 PASS・item 2 結果記録済み・KI-47 クローズ済み）。実機テストは後回し（ユーザー指示）。旧 main_dev_noltcg_ninja ツリー削除は user 判断（据え置き・exe 不使用は AGENTS.md 注記で恒久化済み）。
 
 ## 完了時 Memory Bank 操作
 
