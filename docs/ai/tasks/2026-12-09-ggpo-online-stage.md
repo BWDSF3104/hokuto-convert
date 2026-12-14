@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: b114_ctrl_run（.114 製 exe を local で実行・pid 6648・投入 ~11:11 JST・最大 ~11:27 JST）完了待ち → build/host 判別（速い ~130-220 vblank/s → build 設定が原因／遅い ~48 vblank/s → host 因子が原因）を報告し追加27 として記録
+**Next Action**: 追加27 記録済 — 素性監査: source 同一性 hash 確定（generated 17/17 + key files + robocopy 745/745・env 同一）→ 速度差=build 設定差（戦闘領域 ~4x）・6521 freeze は build 依存・終端 ~103.5k freeze は host vs exe 未確定 → user 判断待ち: A=.114 exe×.114 host target 120000 run（推奨・freeze 帰属確定）/ B=.104 diag ON（103.5k 機構捕捉）
 
 ## 意図 / 背景
 
@@ -3417,6 +3417,37 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
     - **user 決定（2026-12-14）**: (1) **Strata 停止禁止・strata は原因ではない** → 案A（strata 隔離 run）は不実施。(2) **案B 承認**: .114 製 exe を local でそのまま実行。(3) #441 は EE 正確性の別件として除外。(4) 並行作業も継続。
     - **案B 投入（job `b114_ctrl_run`・pid 6648・~11:11 JST）**: .114 exe（`scratch/b114_exe/ps2EntryRunner.exe` + DLL 29 本・SMB copy・size/mtime 一致検証済）を env **i91_ctrl と完全同一**（nav / GS backend=local pcsx2gs.dll+resources+cache / schedDet / window / prewarm / 720s）で local host 実行 — **唯一の差分は runner exe の build**。wrapper: `docs/ai/tmp/b114_ctrl_run.ps1` + `b114_launch_inst.ps1`。log: `scratch/b114ctrl_inst1_*.log`・`scratch/b114_ctrl_run.log/.status`。**判定基準**: ~130-220 vblank/s（.114 同様に戦闘入域通過）→ **build 設定が原因**（local ninja dev LTO OFF・host は無罪）；~48 vblank/s（対照と同じ freeze pattern）→ **host 因子が原因**（.104 固有・非 strata・runner build は無罪）。
     - **commit/push**: 本エントリ + KI-20261214-45 + known-issues index 修復 + current-task 更新。
+
+  - **I.83 追加27（🔴 b114_ctrl_run 結果 + exe 素性監査（source 同一性 hash 確定）→ 速度差は build 設定差と判定 + 297/s 記録の条件対照 + freeze matrix と未決）**（2026-12-14 11:3x JST・user 指示「build 設定が原因と確定する前に両 exe の素性（commit/branch/ツリー diff/build 設定/size・mtime・hash）を照合。size/mtime 一致だけでは source 同一性の証明と扱わない。source または build 入力の差異がある場合は比較有効性を未確定として記録し結論を出さない。source 同一性と env 同一性が確認できた場合に限り速度差を build 設定差と判定。併せて 297 vblank/s 記録と無diag対照の条件差を明記」）:
+    - **b114_ctrl_run 結果（.114 製 exe × .104 local・env は i91_ctrl と同一）**: job exit 0・elapsed 12m09s・inst exit=2（720s timeout kill）・GS fatal ゼロ・prewarm 1.23GB@165.5MB/s。投入 11:08:26 → kill ~11:20:27。成果物: out.log 27,979 B @11:17:16 / err.log 69,931 B @11:20:27 / launcher_out 576 B / launcher_err 0 B。
+      - **GS vsyncs 終端 103,424**（out.log 最終 summary @11:17:16 ≈530s → fast phase **~195-198/s**）・**guest vblank 終端 103,545**（err.log 最終行 @11:20:27）・全 run 平均 ~143.6/s。GS vsyncs と guest vblank は tracking（offset ~121・対照の ~137 と整合）。
+      - **終端 freeze/crawl**: out.log は 11:17:16 以後 191s 沈黙（summary 非増加）、err.log の flood 行は kill まで継続し vblank 103,541→103,545（~0.6/s）→ **最終 ~191s は guest 進行停止**。
+      - **6521 領域は長 freeze なく通過**: 換算 — 228s 級 freeze（i90/local exe）があれば 530s 点は ~53k vsync 上限で 103,424 と矛盾 → fast phase に長 freeze なし。
+      - **missing-target 427 行**: 初発 vblank 70046（pc=0x214820・ra=0x280e00・fast phase 中・疎）→ 終端 vblank 103,541-103,545（pc=0x1e1f10/0x1e1f20 交替・ra=0x1d570c/0x1d575c・~2 行/vblank・freeze phase）/ word=0x3e00008（対照と同一）。対照（local exe）の flood は 0x1e1a70（757 行）→ address 不同（**登録テーブルは hash 同一** → 同一テーブル上で異なる call path が異なる gap に到達）。
+    - **exe 素性監査（user 指示: size/mtime 一致だけでは source 同一性の証明にしない）**:
+      - **exe 実体**: local ninja exe 60,219,904 B @12-14 09:40:39・SHA256 `E8D098B5…491205` / .114 exe 59,958,272 B @12-14 10:39:06・SHA256 `0CDFD063…2D160354C19` / **b114_exe コピーは remote 原本と hash 一致（SMB copy 整合検証済）**。
+      - **local ツリー**: branch main・HEAD `f7eba67`（=9d28ab1+watchdog・status -uno clean）。local exe = i90_buildrun の ninja build（ps2_runtime.cpp mtime 09:37:58 < build 09:40:39・i90 run の stall-snapshot 生成 = watchdog 含む behaviour 証明）。
+      - **remote ツリー**: branch main・HEAD `9d28ab1`・status -uno = ` M ps2_runtime.cpp`（watchdog 未コミット・**SHA256 が local f7eba67 版と一致** `0B7EA37B…C1FD9DD26`）→ **remote 作業ツリー == local f7eba67 ツリー（tracked  file）**。
+      - **source 同一性（hash 層）**: ps2_runtime.cpp ✓ / register_functions.cpp ✓ / EeScheduler.cpp ✓ / Sync.cpp ✓ / CMakeLists.txt ✓ / **generated/*.cpp 17 件 SHA256 全一致（parity_mismatches=0・`docs/ai/tmp/b114_source_parity.ps1`）**。
+      - **source 同一性（full-tree breadth）**: robocopy /L dry-run **745 files / 155 dirs / 134.14 MB 全 Skipped（size+mtime 同一）・Copied 0・Mismatch 0・FAILED 0・Extras 0**（generated/ と third_party/ を含む）。
+      - **build 設定（独立変数・差異確認）**: local = **Ninja・CMAKE_BUILD_TYPE=Custom・CXX_FLAGS=/DWIN32 /D_WINDOWS /MD /EHsc /O2 /Ob2 /DNDEBUG・CXX_FLAGS_CUSTOM 空 → LTCG なし・/arch:AVX2 なし・/fp:fast なし** / remote = **Visual Studio 17 2022・Release・CXX_FLAGS_RELEASE=/Zi /O2 /Ob2 /Oi /GL /Gy /Gw /GF /Zc:inline /fp:fast /DNDEBUG /arch:AVX2 /GS- /Qspectre-・linker=/DEBUG:FULL /MAP /LTCG /OPT:REF /OPT:ICF**。CMAKE_HOME_DIRECTORY は各ツリーを指す（local `S:/…/scratch/vendor_unified/PS2Recomp`・remote `C:/Build/HokutoConvert/scratch/vendor_unified/PS2Recomp`）。
+      - **env 同一性（B vs 対照）**: b114_launch_inst.ps1 = i87_launch_inst.ps1 の copy で **$Exe のみ変更** → env は construction 上同一（nav / GS dll+resources+cache / schedDet / window / prewarm / 720s）。
+      - **未検証残**: third_party/ は size+mtime 同一のみ（hash 層未検証・canonical 378/378 SHA256 検証は 12-07 snapshot 時・runtime GS DLL+resources は両 run とも同一 local path）/ remote build job log 取得不可（CMakeCache+exe mtime+ツリー状態が補強）/ local vendor/unified canonical snapshot（12-07 時代）≠ scratch（12-14 時代）— milestone 同期待ち・**いずれも両 exe の build 入力ではない**。
+    - **判定（user ルール: source 同一性＋env 同一性が確認できたため速度差を build 設定差と判定）**:
+      - **速度差 = build 設定差**: 同一 host（.104）・同一 env・source 同一・exe build のみ相違 → 対照 ~47-48/s vs B fast phase ~195-198/s（**~4x**）。Release LTCG+AVX2+fp:fast（+VS generator）が高速構成。どれが主寄与か（LTCG vs AVX2 vs fp:fast）は未確定。
+      - **6521 freeze = build 設定依存の成分あり**: local exe は 228s freeze（i90）・.114 exe は .104/.114 両 host で 6521 通過。
+      - **freeze は build 差し替えでは解消しない**: B run も終端 ~103.5k で freeze（最終 ~191s）→ freeze に build 非依存の成分あり。**~103.5k freeze: .104 host は確定・.114 host は 30k 超未検証（target 終端）→ host vs exe/region 未確定**。
+      - **freeze matrix**: local exe×.104 = 遅い＋6521 freeze（終端 ~34.5-34.8k）/ .114 exe×.104 = 速い＋6521 通過＋~103.5k freeze / .114 exe×.114 = 133-220/s＋30k まで clean（超未検証）/ local exe×.114 = 未検証。
+    - **297 vblank/s 記録の条件対照（E.1 Run A・job `speedprof_a`・wrapper prefix `single_speed`・2026-12-13 00:40-00:42・.104 local・`scratch/speedprof_a.log`）**:
+      - **条件**: exe = local ninja build（12-13 00:34 時代・speedagg_build・60,186,112 B・~`9224b46` ツリー状態・Custom 設定系/LTCG なし）pid 3100 / env = GS_BACKEND=pcsx2・GS_AUTHORITATIVE=1・SCHED_DETERMINISTIC=1・**FRAME_TIMING=1＋THROTTLE_MS=1000（集約）**・nav/hash/diag/sema/r010 を明示クリア / **nav なし**（戦闘入域駆動なし・入力注入もなし → title/attract 進行 = 解釈）/ **prewarm なし**（single_speed_run.ps1 に warm_cache なし）/ **target なし**（150s window kill・実測 152s・vblank 43692）/ GS cache 専用 cold（scratch/runs/single_speed/gs_cache）。
+      - **結果**: avg 297.0/s・windows=145・rate 151-724/s・min 0.0 と below60=2/below30=2 は boot 窗口 artifact のみ・freeze なし・exit 0。
+      - **無diag対照（~47-48/s）との条件差**: (1) **nav なし vs ON** → ゲームフェーズが異なる（title/attract vs 戦闘入域駆動）→ **regression としての直接比較不能**（297/s は title 領域の実エミュレーション上限であり戦闘領域速度ではない）。(2) exe 時代: `9224b46`（12-13）vs `f7eba67`（12-14・nav hook+watchdog 等追加・いずれも env ゲート OFF）。(3) prewarm なし vs ON。(4) FRAME_TIMING 集約 ON vs 全 OFF。(5) 150s window kill vs 720s timeout。(6) GS cache cold 専用 vs warm 共有（i87single_inst1）。
+      - **含意**: 同一の LTCG なし local build が title 領域で 297/s を出す → local build は全域に遅いわけではない。対照の戦闘入域領域 ~47/s と B fast phase ~195/s の差が戦闘領域における build 差（~4x）。
+    - **未解決と推奨（run 投入は user 判断待ち）**:
+      - **~103.5k freeze の host vs exe 未確定**: 推奨は **A: .114 exe × .114 host・target 120000 run**（freeze 帰属を切る唯一の未検証 matrix cell・remote 基盤既存 — unified-single-diag profile の target 値変更のみ）。得るもの: ~103.5k freeze が .104 host 固有か exe/領域固有かの確定。コスト: remote job ~15-30 分（exe 再 build 不要・build 済み）。
+      - 次点 **B: .104 で B 形式 run を diag ON（stall-snapshot）**: 得るもの: 103.5k freeze の thread state 機構。コスト: diag 書き込みを S: に出す（計測衛生: 追加24 どおり err log を C:/G: へ redirect）・host 固有 freeze なら .104 現象しか取れない。**推奨変更条件**: A で .114 も 103.5k で freeze すれば exe/領域固有確定 → B で機構捕捉へ直行。
+      - **実務含意（判断材料）**: .104 の戦闘領域速度は Release LTCG build で ~4x → 今後の .104 experiment/本番形式 run は local build の Release LTCG 構成を検討（build 経路変更は user 判断）。
+    - **commit/push**: 本エントリ + current-task 更新。
 
 ## 完了時 Memory Bank 操作
 
