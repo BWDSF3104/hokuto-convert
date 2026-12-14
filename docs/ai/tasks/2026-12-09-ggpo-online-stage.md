@@ -4105,6 +4105,21 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
 
 **残る判断事項（次回報告で推奨提示）**: (2) 確定 barrier 実装（cs4 の入口ズレ対策・判断待ち）、(3) item 1 full reflection の繰越 — バッファ化で observation ON のpace 制約が解消したため **item 4 繰越は不要化**（.104 loopback で full reflection 実施可能）。
 
+### 追加55（2026-12-14）: VS 2P charselect 同一状態開始の実現可否 = **可能（候補1 snapshot 復元）**（22:0x JST）
+
+**質問（ユーザー承認済み実現可否確認）**: 起動時直接 VS 2P charselect から両 seat を同一内部状態・同一 frame 番号で同期開始できるか。
+
+**候補別の既存記録／実測**:
+- **候補1（charselect snapshot 保存→両 seat 復元）= 実現可能**:
+  - Coverage: GameState（ps2_runtime.h:567-641）は rdram/scratchpad/**IOP 全状態**/GS VRAM+GS regs/VIF/DMA/EE timers/TLB/ioRegs/VU code+interpreter/SMC/**guest RNG（:604）**/heap/**EE scheduler snapshot（vsyncTick 含む・:485）**/RPC/SIF/audio/pending transfers を cover → 同一 snapshot 復元で「同一 guest 状態＋同一 frame 番号」が construction 上成立。
+  - メカニズム実証: GGPO rollback が同一 saveState/loadState を battle で使用（run #2 depth 3＋checksum 一致）。
+  - **roundtrip 復元忠実性 probe（新規 hook・commit `c077489`・PS2X_STATE_REWIND_AT/TO/PROBE_K）**: single seat・AT=4400/TO=4900/K=60 → `saved frame=4400 hash=0x1a473523c67f49f5`／`probe-first frame=4460 hash=0x3d9a475f136bdabd`／`loaded frame=4900 tick-rewound-to=4400`／`probe-after frame=4960 tick=4460 hash=0x3d9a475f136bdabd **match=1**` → charselect 窓での save/load round-trip は rdram hash 完全一致（復元忠実性確認）。
+  - 判定条件映射: 両 seat charselect 開始＝snapshot 復元で成立／開始時状態・frame・カーソル・stage/RNG 一致＝同一 snapshot bytes → rdram（カーソル・stage）＋rng field＋vsyncTick で construction 上成立／確定後 sync 解除＋ready barrier＋GGPO＝既存設計（charselect channel＋SESSION_AT=ready＋waitForPeerSync）で不要変更／charselect rollback 不使用＝snapshot 開始で成立（charselect 自体 rollback なし）。
+- **候補2（guest scene jump 直接遷移）= 不可（既存記録・再測定せず）**: task:2439-2440「現知識では不可。scene 構造（singleton アドレス・遷移入口・前提状態）未特定・深い guest flow 介入が必要」。
+- **候補3（boot から自動入力再生）= 部分的のみ・本番不成立**: run #2（sync OFF 決定論 nav）entry 6501 一致＋509/509 一致は実証済だが charselect 中間状態の一致は未計測、かつ人間 2 人対戦（item 3）で決定論再生は使用不可、cs4 の entry ズレ（sync ON 確定 timing peer 駆動）は再発する。
+
+**残る不足（次手順・実装は判断待ちではないがserialization 実装は小規模 tooling）**: cross-process snapshot 転送 = GameState の file serialization hook（field 毎 binary dump・~150-250 行）＋2 seat 受け入れ run（両 seat 同一 snapshot から開始→entry frame＋checksum 一致・capture cursor 一致を確認）。barrier（判断事項2）はcharselect 入口ズレ対策として別途判断待ちのまま。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除
