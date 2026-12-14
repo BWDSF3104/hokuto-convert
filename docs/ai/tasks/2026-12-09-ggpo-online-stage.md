@@ -4195,7 +4195,7 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
   - 代替1 = **VS CPU nav**（P2 なし・port swap なし）で snapshot→battle flow を先に検証。理由: 「snapshot→battle」と「VS 2P 両者確定/port swap」の変数を分離できるが、VS CPU は 1P のため 2seat 受入を完全には検証しない。
   - 代替2 = hook に **save/load 所要秒計測（chrono）** 追加。理由: 受入条件の「所要秒数を測る」を満たすため（現状は timing なし・推定のみ）。
 - **保留（変更なし）**: 確定 barrier（判断事項2）は仍々判断待ち（Phase B は barrier 未導入）。incremental LTCG 既定化／profiles 分離 live 移行も保留のまま。
-- **vendor ツリー状態（別系統・push わない）**: activeQueue 修正＋state_dump＋main.cpp hook＋CMakeLists は `scratch/vendor_unified/PS2Recomp`（独立 repo・52 ahead）に**未 commit**。root repo push とは別系統。次手順: vendor repo へ local commit（push は別判断）。
+- **vendor ツリー状態（別系統・push わない）＋ gitignore 漏れ発見・修正**: state_dump.h/.cpp が `.gitignore:27 ps2xRuntime/src/runner/*` に**忽略されていること発見**（src/runner/ は生成物 ignore 既定・手書きソースは明示 `!` 例外必要 — ggpo_session/ggpo_wsa/charselect_sync は例外あり・state_dump のみ欠落）→ state_dump は **untracked＋未 commit**（ディスクのみ・紛失リスク）。**修正**: `.gitignore` に state_dump.{h,cpp} 例外追加（charselect_sync と同 pattern・hand-written runner source）。**vendor local commit `3001122`**（5 files +1233: state_dump.h/.cpp 新規 tracked＋activeQueue 修正＋main.cpp hook＋CMakeLists SKIP_UNITY＋.gitignore 例外）。vendor repo は **53 ahead**（未 push・push は別判断・root repo push と混同しない）。third_party/ は untracked のまま（依存・commit しない・由来 SHA256 検証済み 378/378 は別記録）。**次手順**: vendor repo push は別判断（53 ahead のまま・root とは独立）。
 
 ## 完了時 Memory Bank 操作
 
