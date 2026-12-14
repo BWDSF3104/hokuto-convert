@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（別端末GGPO条件1-8 決着（追加33/35/36＋決定 (b)）。Track B 挙動ゲート実測済（追加37）: 不 PASS・savevucode 判定field使用不可・incremental 既定化しない（正典=full /LTCG）・Track B 残は保留（ユーザー決定 17:13・理由/再開条件は追加37参照）。**Track C 完了（追加38）: B13 exe .104 速度最小確認 PASS（exit 0・target 到達・missing-target 0・avg 58.7 vblank/s 実時間的ペーシング・Strata 競合数値は clean ならず）**・incremental 区分2/3 defer（相乗り優先））
+**Status**: 進行中（チェックポイント保持 — ユーザー決定 2026-12-14 17:26: 完了処理せず・保留項目ありのまま open 維持。条件1-8 決着（追加33/35/36＋決定 (b)）。Track B 挙動ゲート実測済（追加37）: 不 PASS・savevucode 判定field使用不可・incremental 既定化しない（正典=full /LTCG）・Track B 残保留（再開条件は追加37参照）。Track C 完了（追加38）: B13 exe .104 速度最小確認 PASS（avg 58.7 vblank/s・Strata 競合数値は clean ならず））
 **Date**: 2026-12-09
-**Next Action**: task 自然チェックポイント: 完了処理（Memory Bank 操作＋tsv 行削除）vs open 維持（保留/延期項目あり）= ユーザー判断。保留中: Track B 残（savevucode 機構調査・速度 run・GGPO 8000・再開条件は追加37参照）／incremental 区分2/3（相乗り優先）／clean 跨マシン性能数（Strata 停止窓 ~1h・別承認要・決定 (b)）／条件9/10/11 tooling gap（入力時系列・画面キャプチャ）。B13 exe = 速度判定/GGPO判定/本番形式 run の正典（full /LTCG・b94550ed…）
+**Next Action**: 自然チェックポイント保持（ユーザー決定 17:26・完了処理しない）。保留項目のトリガー待ち: Track B 残（savevucode 機構調査＝incremental 採用再検討時・速度 run/GGPO 8000＝decision item 6 実測値必要時・再開条件追加37参照）／incremental 区分2/3（実修正 build への相乗り優先）／clean 跨マシン性能数（Strata 停止窓 ~1h・別承認要・決定 (b)）／条件9/10/11 tooling gap（入力時系列・画面キャプチャ）。Memory Bank 完了操作（tsv 行削除等）は新的ユーザー判断まで実施しない。B13 exe = 速度判定/GGPO判定/本番形式 run の正典（full /LTCG・b94550ed…）
 
 ## 意図 / 背景
 
@@ -3783,6 +3783,8 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
 **incremental 区分2/3**: **defer** — 相乗り優先（実修正 build への相乗り・測定専用変更を作らない・build-time-records.md 新規測定節）。相乗り対象 build なし。区分2（変更なし再 build）は機会発生時に .114 incremental ツリーで計測（`docs/ai/tmp/measure_build_incr.ps1`）。
 
 **次（チェックポイント）**: 本 task は自然なチェックポイント — 条件1-8 決着（追加33/35/36＋決定 (b)）・Track B 保留（追加37 ユーザー決定）・Track C 完了（本追加38）・条件9/10/11 tooling gap 残（入力時系列・画面キャプチャ）。**task 完了処理（Memory Bank 操作＋tsv 行削除）vs 保留/延期項目のある open 維持 = ユーザー判断**。B13 exe は速度判定/GGPO 判定/本番形式 run の正典（full /LTCG・`b94550ed…`）。
+
+**ユーザー決定（2026-12-14 17:26 JST）**: **完了処理せず・task は保留項目ありのまま open 維持**（自然なチェックポイントとして保持）。保留/延期項目: (1) Track B 残（savevucode 機構調査・速度 run・GGPO 8000 — 再開条件は追加37 ユーザー決定節参照）、(2) incremental 区分2/3 build 時間（相乗り優先）、(3) clean 跨マシン性能数（Strata 停止窓 ~1h・別承認要 — 追加36 決定 (b)）、(4) 条件9/10/11 tooling gap（入力時系列・画面キャプチャ）。**Memory Bank 完了操作（tsv 行削除・known-issues archive・backlog 整理）は新的ユーザー判断まで実施しない**。
 
 ## 完了時 Memory Bank 操作
 
