@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（追加64: KI-46 save gap 原因確定＝save span 内 per-frame checksum cerr 書き込み（ON 880-971ms vs OFF 4.5-5.3ms・制御 run ki46_obs1-4）＋修正実装済 vendor 0fd7b9a 行バッファ化・検証待ち / manifest stale 再発防止 wrapper自動再生成＋gate STALE block dry-run PASS 80123bc / Phase B (b)(c) 実装 vendor d041ff9 seat固定mapping＋chrono compile OK / release build 進行中 ki46_phaseb_release_build）
+**Status**: 進行中（追加65: Release build 完了 manifest 7f07303e4f4ffc8a vendor d041ff9＋検証キュー: KI-46 修正検証 PASS save avg 5.3ms 復元＋checksum 200/200 / Phase B (a)(b)(c)(d) 受入 PASS 入口 6501/6501＋checksum 200/200＋chrono / (e) ready-barrier trigger 不発 方向分岐・代替 trigger 既定 battle entry 動作 / 入力反映 PASS script 部分 wrong_queue=0 / manifest 再発防止実証 / SeatLog 同機構遅延 follow-up）
 **Date**: 2026-12-09
-**Next Action**: build（ki46_phaseb_release_build・ETA ~03:25 JST）完了後 検証キュー逐次: (1) KI-46 ON条件検証 run save avg ~5ms 復元＋checksum 一致 (2) Phase B asset run seat1 DUMP_AT=4400 (3) Phase B snapshot 入口一致 run 両seat LOAD_AT=4400＋ObsChecksum (4) 入力反映 run script InputLog＋SeatLog。user 実機コントローラテストは明日。KI-47 peer-exit orphan hang 非block・将来機構設計 user 判断待ち
+**Next Action**: user 実機コントローラテスト（明日・HID 反映＋Phase B charselect 操作・(b) swap divergent-input 検証・harness InputScript/SeatLog/LocalInput/PadVidPid/StateLoad/SessionAt switches 準備済）。follow-up（user 判断）: SeatLog [ggpo:seat] per-frame 書き込みバッファ化（KI-46 同機構・input_refl 317s 減速解消）/ ready-barrier done 値集合 {0x13,0xd} 再評価（必要時・state9c 14 固定）/ Phase B LOAD_AT2 二重 load（任意）。KI-47 peer-exit orphan hang 非block。
 
 ## 意図 / 背景
 
@@ -4458,6 +4458,56 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
 - **Phase B ready barrier（e）**: SESSION_AT=ready run で trigger 発火不能（I.81 wall 存続）なら 代替 trigger（snapshot 入口一致＋既定 battle entry 6501）へ・方向分岐としてユーザー報告。
 - **KI-47（peer-exit orphan hang）**: 非 block（launch_runner auto-kill で self-healing）。将来 片seat 完了時の他seat 正常終了機構（GGPO disconnect 検出→epilogue 誘導）の設計要否はユーザー判断待ち（未実装）。
 - **.114 並行検証**: KI-46 は local の ON/OFF 制御 run で決着（.114 比較は環境文脈追加のみ・fix 判断に不要）→ 今夜は .114 不使用。inconclusive だったら .114（pre-check 後・source 同一性検証）を再検討。
+
+## 追加65（2026-12-15 深夜監視）: Release build 完了＋検証キュー（KI-46 修正検証 PASS / Phase B 受入 PASS / (e) 方向分岐 / 入力反映 PASS）
+
+**Build**: `ki46_phaseb_release_build` exit 0・45m39s（sccache 増分・見込み 75分超えで高速）・exe **60,059,648 B @ 02:55:01 JST**・vendor **d041ff9**（KI-46 fix 0fd7b9a＋Phase B d041ff9）・**manifest 7f07303e4f4ffc8a**（release_ltcg・flagcheck PASS・ltcg full・exe.sha256 7a492b91…）・gate RELEASE_OK・**post-build 自動 manifest 再生成＋gate 検証＝新 wrapper 動作が実 build で有効（item 2 実証・stale 不可能）**。LNK4088/FORCE＝全 build 常連（regression not）。compile 検証: ninja dev 増分 exit:0（ki46_phaseb_ninja_check・unity TU）。
+
+### 検証キュー（逐次・全て新 exe d041ff9・GPU GS・loopback 25500/25501・Strata 非停止）
+
+**1. KI-46 修正検証（ki46_verify・ON 条件 OBS_CHECKSUM=1）— PASS・KI-46 解消**
+- save avg seat1 **5,313us** / seat2 **5,351us**（修正前 ON 条件 880,754/915,146us → **OFF 水準 ~5ms に復元**）。
+- saveState 2.6ms＋checksum ハッシュ 2.6ms（修正前と同一・作業量不変・cerr 書き込みのみ除去）。
+- **checksum 一致 200/200 rate=1.000**（バッファ化行が終端 flush・item1_input_check 互換）。
+- entry 6501・loopend 6700 inBattle=1・missing 0・rollbacks 0・wall **49s**（修正前 ON ~4分 → 復元）。
+- → **KI-46 原因確定（save span 内 per-frame checksum cerr 書き込み）＋修正（行バッファ化）検証済**。OS-level 機構（1 行書き込みが ~900ms block）は未特定だが因果＋解消確定。
+
+**2. Phase B asset run（phaseb_asset・seat1 DUMP_AT=4400 target 4500）— PASS**
+- exit 0・wall 23s・**asset_4400.bin 46,911,950 B 書込**（scratch/runs/phaseb/）。
+- **(c) chrono**: `[state-dump] frame=4400 ok=1 save_ms=9 write_ms=185`（dump 成本 ~194ms・saveState 9ms＋writeToFile 185ms）。
+- loop end 4500 inBattle=0（期待どおり: target 4500 < entry 6501・session 不要）。
+
+**3. Phase B snapshot 入口一致 run（phaseb_verify・両seat LOAD_AT=4400＋ObsChecksum target 6700）— PASS（受入条件充足）**
+- **(a) 共通 snapshot**: 両seat が frame 4400 で同一 asset LOAD → 同一 rdram `0x1a473523c67f49f5`（dump 値と一致）→ **入口 frame 6501/6501 一致**。
+- **開始 checksum 一致 200/200 rate=1.000**（first_divergence None）。
+- **(c) chrono**: `[state-load] read_ms=57/55 load_ms=5/4`（46.9MB 読込 ~56ms・loadState ~5ms・両seat）。
+- **(b) seat 固定 swap**: code path 実行（seat2 csSyncActive・crash なし・入口一致）。nav-only run（両seat 同一 nav）ゆえ swap の divergent-input 効果は明日実機で要検証。
+- **(d) 上書き検証**: load が preload state を上書き（両seat LOCAL 0→4400 state を asset で上書き → 同一 → checksum 一致）＝単一 LOAD 上書き実証。A→B 二重 load（LOAD_AT2）は任意・未実装（今夜不要・decisions 記載どおり）。
+- save avg 5,118/5,188us（KI-46 修正有効）・loopend 6700 inBattle=1・missing 0・wall 57s。
+
+**4. (e) ready barrier run（phaseb_ready・SESSION_AT=ready＋LOAD_AT=4400＋ObsChecksum target 6700）— trigger 不発（方向分岐・報告）**
+- exit 0・wall 47s・**freeze なし**（I.81 wall とは別: run は 6700 完走）。
+- **ready-barrier trigger 不発**: state9c（0x39249C）が done 値 {0x13=19, 0xd=13} に**到達せず**（ready-trace: 0→1→2→15→14・frame 201 以降 14 固定・done=0 全程）→ doneEdge 不発生 → `sessionTrigger = trusted && scene==2 && doneEdge`（main.cpp:1445）が true ならず → **GGPO session 開始せず**（save n=0・inBattle=0・battle entry なし・loop end 6700 exit 0）。
+- **方向分岐**: SESSION_AT=ready ready-barrier は本 conditions で有効 trigger でない。**代替 trigger（既定 battle entry・sessionTrigger = trusted && scene==2・main.cpp:1449）は動作**（phaseb_verify PASS・entry 6501）。⇒ **有効な Phase B 経路 = 共通 snapshot LOAD＋既定 battle entry**（(a)(b)(c)(d) 検証済）。
+- done 値集合 {0x13,0xd} の再評価要（decisions「0xd = f280-variant done 値・uncertain」caveat 現実化）。done 値不一致か game が those 値を設定する loading phase に到達しなかったかの区別は要調査（ready-barrier 再検討時・今夜はスコープ外）。**Phase B regression ではない**（既定 mode は動作）。
+
+**5. 入力反映 run（input_refl・両seat 別 script 入力・InputLog＋SeatLog target 6700）— PASS（script 部分）**
+- 両seat exit 0・wall 317s。
+- **反映チェーン検証（item1_input_check.py）**: 4 script events（seat1 DOWN@6550 mask 0xFFBF / START@6600 0xFFF7・seat2 UP@6555 0xFFEF / SQUARE@6605 0x7FFF）各々 **正しい queue（in0=seat1/in1=seat2）に found・wrong_queue=0・verdict=OK**（seat1 DOWN ggpo_range [51,60]・seat2 UP log_seat1 [56,65]＋log_seat2 [66,67] 両 seat ログに出現）。
+- **checksum 一致 rate=1.0**（200/200・first_divergence None）。
+- rollback 動作（seat2 5 回・depth [3,4,6]・seat1 0）。
+- entry 6501・loopend 6700 inBattle=1。
+- **wall 317s = [ggpo:seat]（SeatLog）per-frame unbuffered 書き込み（~1.3s/frame）で減速** — KI-46（checksum）と同じ per-frame cerr 書き込み機構。KI-46 修正は checksum のみバッファ化・SeatLog 未対応。→ **follow-up 提案**: SeatLog 診断を常用化的なら [ggpo:seat] 行も同 pattern バッファ化（今夜は未実施・非 block・run 完走）。
+- peer_frame@event（6499/6476/6539/6538）= peer の直近 confirmed frame（prediction による lag・正常 GGPO 挙動・checksum 1.0 が desync なしを確認）。
+- **実機依存残（明日）**: actual HID（DualSense Edge）入力反映＋Phase B 実機 charselect 操作（divergent input での (b) swap 効果検証）。
+
+### 判断事項（記録）
+
+- **KI-46 解消**（原因確定＋修正検証済・save avg ~5ms 復元・checksum 一致維持・KI-46 status 更新）。OS-level 機構（per-frame cerr 書き込み ~900ms）は未特定だが実害解消。SeatLog 同機構は follow-up（下）。
+- **Phase B (a)(b)(c)(d) 検証済・(e) 方向分岐**: 有効経路 = 共通 snapshot LOAD＋既定 battle entry（PASS・入口 6501/6501・checksum 200/200・chrono 計測済）。SESSION_AT=ready ready-barrier trigger 不発（state9c done 値未達）→ ユーザー報告・ready-barrier 要否なら done 値集合再評価（別調査・方向分岐）。(b) swap divergent-input 効果は明日実機。
+- **SeatLog（[ggpo:seat]）per-frame 書き込み遅延**: KI-46 と同機構（per-frame cerr ~1.3s/frame）・input_refl run を 317s に減速。バッファ化提案 = follow-up（user 判断・今夜未実施・非 block）。
+- **manifest stale 再発防止 実証**: 新 wrapper（build 後自動 manifest 再生成＋gate）が実 build で有効（7f07303e4f4ffc8a・stale 不可能）・gate STALE block は dry-run 検証済（item 2 完了）。
+- **user 実機コントローラテスト（明日）**: HID 反映＋Phase B charselect 操作（divergent input (b) swap 検証）＋実機操作下的な入口 frame/checksum。harness switches（InputScript/SeatLog/LocalInput/PadVidPid/StateLoad/SessionAt）準備済。
 
 ## 完了時 Memory Bank 操作
 

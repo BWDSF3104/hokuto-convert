@@ -1,8 +1,8 @@
 # Phase B 再設計: 共通 snapshot 両 seat LOAD ＋ seat 固定マッピング ＋ chrono 計測
 
 **Date**: 2026-12-15
-**Status**: **(b)(c) 実装済（vendor d041ff9）・build/検証待ち** — 深夜監視モードのユーザー指示（2026-12-15 01:45 JST「Proceed to Phase B implementation following … procedure and acceptance criteria」）により実装着手。(a)(d)(e) は既存機構（env＋asset・コード不要）→ asset 生成 run ＋ snapshot LOAD run で検証。参照文書（charselect-event-order-design.md）の更新は実装着地時に整合させる。
-**Supersedes/Updates**: `docs/ai/reference/charselect-event-order-design.md` の ordering 方式（seat1-dump/seat2-load → 共通 snapshot 両 seat LOAD）および port mapping（両machine own→P1/peer→P2 → seat 固定 seat1→P1/seat2→P2）。参照文書の更新は実装着地時（今夜は記録のみ）。
+**Status**: **(a)(b)(c)(d) 検証 PASS・(e) 方向分岐（trigger 不発・代替 trigger 動作）— 2026-12-15 深夜検証済** — 実装（vendor d041ff9・KI-46 fix 0fd7b9a 同上）→ release build（manifest 7f07303e4f4ffc8a）→ 検証 run: phaseb_verify **PASS**（共通 snapshot 両seat LOAD → 入口 6501/6501 一致＋checksum 200/200＋chrono 計測）。(e) SESSION_AT=ready ready-barrier trigger 不発（state9c done 値 {0x13,0xd} 未達）→ 代替 trigger（既定 battle entry）が有効経路。参照文書（charselect-event-order-design.md）の更新は実装着地時に整合させる。詳細 task file 追加65。
+**Supersedes/Updates**: `docs/ai/reference/charselect-event-order-design.md` の ordering 方式（seat1-dump/seat2-load → 共通 snapshot 両 seat LOAD）および port mapping（両machine own→P1/peer→P2 → seat 固定 seat1→P1/seat2→P2）。参照文書の更新は実装着地時。
 
 ## 背景
 
@@ -126,5 +126,18 @@
 
 ## 未解決・推奨
 
-- **ready barrier trigger の発火**: I.81 wall（done 未達）が存続するか、Phase B conditions で確認要。推奨: 実装時に `SESSION_AT=ready` で snapshot 入口一致 run を実施し、trigger 発火（done-edge 到達 + waitForPeerSync 通過）を確認。発火不能なら代替 trigger（snapshot 入口一致 + 既定 battle entry 6501）へ切替（方向分岐・ユーザー報告）。
-- **charselect-event-order-design.md 更新**: 本設計が ordering 方式 + port mapping を更新 → 実装着地時に参照文書も整合させる（write 対象は docs・build tree 外だが今夜は記録のみ）。
+- **ready barrier trigger の発火（2026-12-15 検証済・方向分岐確定）**: `SESSION_AT=ready`＋snapshot 入口一致 run（phaseb_ready・新 exe d041ff9・2026-12-15 03:07 JST）で **trigger 不発を確認**。state9c（0x39249C）が done 値 {0x13=19, 0xd=13} に到達せず（ready-trace 0→1→2→15→14・frame 201 以降 14 固定・done=0）→ doneEdge 不発生 → `sessionTrigger = trusted && scene==2 && doneEdge`（main.cpp:1445）true ならず → GGPO session 開始せず（save n=0・inBattle=0・loop end 6700 exit 0・freeze なし＝I.81 wall とは別形態）。**代替 trigger（既定 battle entry・`sessionTrigger = trusted && scene==2`・main.cpp:1449）は動作確認済**（phaseb_verify PASS・入口 6501/6501・checksum 200/200）。⇒ **有効な Phase B 経路 = 共通 snapshot LOAD＋既定 battle entry**。done 値集合 {0x13,0xd} の再評価（「0xd f280-variant uncertain」caveat 現実化）は ready-barrier を再検討する場合の別調査（done 値不一致か loading phase 未到達かの区別要・今夜スコープ外）。**Phase B regression ではない**（既定 mode 動作）。
+- **charselect-event-order-design.md 更新**: 本設計が ordering 方式 + port mapping を更新 → 実装着地時に参照文書も整合させる（write 対象は docs・build tree 外）。
+
+## 検証記録（2026-12-15 深夜・新 exe d041ff9・release LTCG・manifest 7f07303e4f4ffc8a）
+
+| 項目 | 結果 | 証拠 |
+|---|---|---|
+| (a) 共通 snapshot | **PASS** — 両seat frame 4400 で同一 asset LOAD → 同一 rdram 0x1a473523c67f49f5 → 入口 6501/6501 一致 | phaseb_verify `[state-load]` 両seat rdram 一致＋`battle entry frame=6501` 両seat |
+| (b) seat 固定 | **PASS（code path・nav-only）** — swap 実行・crash なし・入口一致。divergent-input 効果は明日実機要 | phaseb_verify entry 6501/6501（seat2 csSyncActive・swap code path 実行） |
+| (c) chrono | **PASS** — dump save_ms=9/write_ms=185・load read_ms=57/55 load_ms=5/4 | phaseb_asset `[state-dump]`＋phaseb_verify `[state-load]` |
+| (d) 上書き検証 | **PASS（単一 LOAD）** — load が preload state を上書き → 両seat 同一 → checksum 一致。A→B 二重 load（LOAD_AT2）任意・未実装 | phaseb_verify checksum 200/200 rate=1.000 |
+| (e) ready barrier | **方向分岐（trigger 不発）** — state9c done 値未達 → session 開始せず。代替 trigger（既定 battle entry）は動作 | phaseb_ready ready-trace done=0・save n=0・inBattle=0 / phaseb_verify 入口一致 |
+| **総合（合格）** | **PASS** — 対戦入口 frame 一致（6501/6501）＋開始 checksum 一致（200/200 rate=1.000） | phaseb_verify |
+
+**検証 run**: phaseb_asset（asset 生成）→ phaseb_verify（入口一致＋checksum＋chrono・PASS）→ phaseb_ready（(e)・方向分岐）。全て release LTCG exe（判定 exe）。詳細 task file 追加65。
