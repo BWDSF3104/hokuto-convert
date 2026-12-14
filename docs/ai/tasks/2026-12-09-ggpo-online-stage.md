@@ -3786,6 +3786,60 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
 
 **ユーザー決定（2026-12-14 17:26 JST）**: **完了処理せず・task は保留項目ありのまま open 維持**（自然なチェックポイントとして保持）。保留/延期項目: (1) Track B 残（savevucode 機構調査・速度 run・GGPO 8000 — 再開条件は追加37 ユーザー決定節参照）、(2) incremental 区分2/3 build 時間（相乗り優先）、(3) clean 跨マシン性能数（Strata 停止窓 ~1h・別承認要 — 追加36 決定 (b)）、(4) 条件9/10/11 tooling gap（入力時系列・画面キャプチャ）。**Memory Bank 完了操作（tsv 行削除・known-issues archive・backlog 整理）は新的ユーザー判断まで実施しない**。
 
+### 追加39（2026-12-14）: ユーザー承認済み以降計画（6項目・17:26 JST）— task open 維持・順序自律進行・実装は item 1 から
+
+**ユーザー計画（承認済・2026-12-14 17:26 JST）**:
+1. **入力反映 tooling**（＝条件9/10/11 tooling gap の解消）: 両 seat へ異なる入力列（移動・しゃがみ・ジャンプ・攻撃を別タイミング）。記録: 入力seat・入力frame・相手seat確定frame・両画面反映frame・rollback有無と深度。指定frameの画面キャプチャ＋比較。判定 = 確定frame state hash 一致＋画面キャプチャ意味的差分なし。**失敗条件 = 片側だけ行動・入力入れ替わり・遅れて二重反映**。
+2. **キャラ選択→暗転→対戦開始**: 起動時キャラ選択画面から開始。キャラ選択は lockstep/delay 同期（rollback 不使用）。双方選択完了後同期解除・読み込み暗転中は非同期。暗転解除時 ready barrier＋開始状態一致確認＋frame 番号振り直し・対戦開始点から GGPO 開始。timeout・切断処理含む。
+3. **実コントローラ ローカル2人対戦**: 自動ナビではなく人間入力でキャラ選択から対戦まで。入力遅延・取りこぼし・二重反映確認。（**人間参加が必要**）
+4. **別端末入力反映＋rollback 確認**: LAN で両 seat 入力が相手画面へ反映。遅延/ジッタで rollback 誘発→確定後画面＋state hash 一致復元確認。**LAN 成立≠インターネット/NAT 越し確認**。
+5. **.104 host 因子と速度余裕**: Strata 競合下 60fps 維持を frame time 分布で確認。**Strata 停止しない**・clean 測定は必要時のみ別承認前提で保留。
+6. **NAT越えと配布形式**: local/LAN 対戦が人間操作で成立してから。
+
+**実施順**: 1と2の静的調査を並行 → **実装は item 1 から** → 検証 → 2 以降順。各段階で経緯・条件・数値を記録、判断待ち時は推奨＋理由付記。**Track B 残りと incremental 既定化は保留のまま・正典 exe = full /LTCG（`b94550ed…`）**。静的調査結果は追加40以降に記録。
+
+**ユーザー補足（2026-12-14 17:28 JST・item 1 仕様精査）**:
+- キャラ操作は抽象的な「攻撃」ではなく**具体ボタン**で指定・記録する。ゲーム側操作体系 = **8方向＋5ボタン**: **A=弱パンチ・B=弱キック・C=強パンチ・D=強キック・E=ブースト（特殊）**。
+- **PS2ボタン（SQUARE/CROSS/CIRCLE/TRIANGLE/L1/R1等）への既定割当は推測で決めない** — ゲーム内設定・画面表示・既存記録・実測のいずれかで確認してから記録。**確認できない割当は「未確定」として分離**。入力列では A/B/C/D/E の意味と PS2 ボタン名を**併記**する。
+- 入力列例: **seat1** = RIGHT保持で前進・DOWNでしゃがみ・UPでジャンプ・A弱パンチ・C強パンチ・Eブースト／**seat2** = LEFT保持で後退・ガード方向・DOWN+B弱キック・D強キック・A+Cグレイヴシュート・C+Dバニシングストライク。
+- **同時押しは同一 frame 開始として記録**し、片側だけ行動・入力入れ替わり・遅延二重反映を判定できるようにする。
+- キャラ選択の確定/進行: **既存実測で START が有効・CIRCLE はタイトルと charselect で no-op**。方向キーによる**カーソル移動と START 確定**を具体的に記録する。
+
+### 追加40（2026-12-14）: ユーザー提供ボタン割当（正典）＋ item 1 静的調査・設計決定（17:30 JST）
+
+**ユーザー提供マッピング（権威ソース = ユーザー指示 2026-12-14 17:30 JST「これを使ってください。割当調査は不要です」・調査結果ではない）**:
+
+| PS2 ボタン | ゲーム側意味 | PAD mask（active-low・ps2_pad.cpp:18-33） |
+|---|---|---|
+| SQUARE | 弱パンチ（A） | 0x8000 |
+| CROSS | 弱キック（B） | 0x4000 |
+| TRIANGLE | 強パンチ（C） | 0x1000 |
+| CIRCLE | 強キック（D） | 0x2000 |
+| R1 | ブースト（E） | 0x0800 |
+| 方向キー | 移動・しゃがみ・ジャンプ・ガード方向 | UP=0x0010/RIGHT=0x0020/DOWN=0x0040/LEFT=0x0080 |
+| START | キャラ選択の確定/進行 | 0x0008 |
+
+- **入力列は PS2 ボタン名で記録する**（ユーザー指示）。同時押し例 = SQUARE+TRIANGLE・TRIANGLE+CIRCLE（同一 frame 開始）。
+- 前 blocker「PS2 ボタン割当未確定」はユーザー提供で解消（未確定ボタンは存在しない・全ボタン確定）。
+- mask は active-low: 押下 = `0xFFFF & ~buttonBits`（例: SQUARE+TRIANGLE = 0x6FFF）。
+
+**静的調査結果（item 1 設計根拠・コード実測）**:
+1. **入力パス（現状）**: `onlineLocalButtons`（main.cpp:496-506・nav START のみ）→ `FrameInput{frameNumber, buttons}`（ps2_runtime.h:768-772・単一 mask）→ `step()` `setInjectedMask`（ps2_runtime.cpp:6441）→ `readState` が**全 port に同一 mask**（ps2_pad.cpp:350-357・single-mask limitation「same mask for every port」）。
+2. **GGPO seat 入力（現状）**: `advanceOneFrame`/`onAdvanceFrame` は **inputs[seatIdx] のみ**で step（ggpo_session.cpp:539-540・955-956）→ **両 seat が異なるスクリプト入力を持つと両シミュレーションが構造的に分岐**（seat1 sim: P1=P2=inputs[0]・seat2 sim: P1=P2=inputs[1]）。GGPO は state を cross-check しない（ggpo-rollback-design §15.1）ため、判定基準「確定 frame state hash 一致」は構造的に成立しない。R2 は transport-level seat→queue 映射まで検証済み（3.1.3 R2 PASS・「headless FrameInput.buttons は単一ポート・2 ポート入力統合は実プレイ段 §13.1」）。
+3. **port 規約**: **port 0=P1・port 1=P2**（ps2_hid_pad_backend.cpp:78 コメント「port 0 = P1, port 1 = P2」・kPadPortCount=2（Pad.cpp:18））。vs モードは両 port を読む。
+4. **観測性inventory**: `[ggpo:seat]`（PS2X_GGPO_SEAT_LOG=1・per-frame sent/in0/in1/stepped・ggpo_session.cpp:541-547）・session checksum = **per-frame full rdram hash**（onSaveGameState:699 `ggpoSessionRdramHash64`）・rollback = onLoadGameState（handle frame・:834）・`ggpo_get_network_stats`（local/remote_frames_behind・ggponet.h:286-297・remote handle は startSession で未保存→追加要）・PNG = `pcsx2gs::snapshot`（r013 frame.png 路・ps2_runtime.cpp:5215-5217）・`[r011:state-hash]`（EeScheduler.cpp:3745・vblank basis・**KI-44: online で ~46s stall → online run では不使用**）。
+5. battle entry ~frame 6501（online_seat_launch.ps1 注記・standard nav）。vsyncTick と frameNo は 1:1 想定（step 毎 +1・prepareSimulationBoot で scheduler reset）→ 検証 run のログ_cross check で確認。
+
+**設計決定（item 1 実装・すべて env ゲートまたは additive・default 無効）**:
+- **D1 per-port 入力注入（item 1 の前提・additive）**: `FrameInput` に `buttons2`（P2/port1）+ `useButtons2`（default false = legacy 単一 mask・synctest/determinism/auto-op/run は挙動不変）追加。`step()` が P2 override を arm/disarm。ps2_pad に `setInjectedMaskP2` + readState の port1 override（port 0 は global mask・legacy 維持）。ggpo_session: `_numPlayers>=2` のとき**両 seat** が `fi.buttons=inputs[0]`（P1）+`fi.buttons2=inputs[1]`（P2）で step（seat s ↔ queue s-1 は不変・送信側のみ）。inputs[] は 0xFFFF 初期化（未使用 slot = released・active-low の all-pressed 事故防止）。**根拠**: D1 なしでは「両 seat への異なる入力列」と失敗条件（片側だけ行動/入れ替わり）の判定が構造的に不可能。battle 窓は従来未検証（iso10/iso11・battle 窓未検証）のため検証済み挙動への回帰リスクなし。
+- **D2 スクリプト入力**: `PS2X_ONLINE_INPUT`（inline）/ `PS2X_ONLINE_INPUT_FILE`（パス・file 優先）。エントリ `start:end@NAME[+NAME]|...`（end 除外・frame = online loop frameNo・**同時押し = 1 エントリ同一 start frame**）。名前集合 = scenarioButtonMask の 16 種。file 欠如 → 即 exit 1（fail loud）。不正エントリは count + skip（scenario 前例）。script は nav より優先。
+- **D3 記録（`PS2X_ONLINE_INPUT_LOG=1`）**: `[input:script]` press/release edge（seat/frame/names/mask/window・barrier retry 重複排除 guard）/ `[ggpo:state-checksum]` frame・seat・rdram hash（per-frame・**判定基準「確定 frame state hash 一致」の具象 = 両 seat rdram checksum 一致**・KI-44 回避で PS2X_STATE_HASH 代替）/ `[ggpo:rollback]` loaded・lastSaved・depth / `[ggpo:peer-stats]` battle 毎 frame（local_behind/remote_behind/**peer_frame**/ping/queues = 相手seat確定frame）。
+- **D4 画面キャプチャ**: `PS2X_ONLINE_CAPTURE_FRAMES`（vblank リスト）+ `PS2X_ONLINE_CAPTURE_DIR`（既定 scratch/runs/online_capture）。step() の frame boundary（guest 停止・§14.3 parts hash と同一の quiescence 前提）で `pcsx2gs::snapshot` → PNG + `[r013:capture]` ログ。
+- **D5 オフラインツール**: `tools/analysis/item1_input_check.py` — checksum 一致率＋初分岐 frame／seat 別イベント timeline／rollback 表／peer stats／capture ペア pixel diff／失敗条件の部分自動判定（イベント別 state 反応＋capture 差分・意味的判定は capture 目視）。
+
+**検証計画**: .104 ローカル 2-seat loopback（3.1.3 R1/R2 確立パターン・online_seat_launch.ps1 既定 loopback + release-exe gate + firewall preflight 自動）。exe = release LTCG 再ビルド（item 1 コード込み・vendor commit 後）。デモスクリプト: seat1 = `7000:7020@SQUARE|7060:7080@TRIANGLE+CIRCLE|7120:7160@RIGHT`（弱パンチ・強パンチ+強キック同時・前進保持）・seat2 = `7030:7050@CROSS|7090:7110@R1|7150:7170@LEFT`（弱キック・ブースト・後退保持）。target 7600f・capture 6960-7300 窓・判定 = 追加39 基準（checksum 一致＋capture 意味的差分なし／片側だけ行動・入れ替わり・遅延二重反映 = 失敗記録）。
+- **ビルド順**: ninja dev compile check（GGPO 有効確認済・build.ninja に GGPO 存在）→ vendor commit（release LTCG の vendor-clean gate 対応）→ release LTCG build（heavy・background_build start + 通知・turn 保持しない）。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除
