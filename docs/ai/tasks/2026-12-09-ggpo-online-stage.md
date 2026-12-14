@@ -4013,6 +4013,21 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
 
 **次工程**: charselect_sync.cpp に apply 側ログ追加（seat 保持・drainApply 時 mask 変化で `[charselect-sync] apply`・non-unity＝増分速）→ dev check → 再 run（target 6000・capture 4400-5800/100）で (a) port 1 適用タイミング、(b) phase onset マップ、(c) 各 seat 自身の窓内での cursor 追従を観測。
 
+### 追加49（2026-12-14）: charselect 同期 apply 検証（port 1 双方向適用成立）＋cursor 追従は skew/lag のため未判定（20:0x JST・run item2_cs2_seat1/2）
+
+**run 条件**: dev exe（apply ログ込・commit `9fd6d76`）／`CHARSELECT_SYNC=1`／target 6000／seat1 `DOWN/RIGHT` ×6（4500-5500）／seat2 `RIGHT/DOWN` ×6（4600-5600）／capture 4400-5800/100。seat1 exit 0（6分29秒・battle 窓Entered のため延伸）、seat2 は完了待ち。
+
+**apply 検証 = PASS（port 1 双方向適用）**:
+- seat2 側: `[charselect-sync] apply seat=2` が seat1 の方向 mask（0xffbf/0xffdf）＋release を含め 16 件記録 → seat1 の方向入力が seat2 の port 1 に到着順適用。
+- seat1 側: apply 4 件（0xfff7/0xffff ×2 ペア = seat2 の nav START）→ seat2 の START 入力が seat1 の port 1 に適用。
+- ⇒ TCP チャネル＋drainApply＋setInjectedMaskP2 の end-to-end 経路は双方向で成立。
+
+**cursor 追従観測 = 未判定（skew/lag が阻害）**: seat 間の frame 進行 lag が ~500-2000 frame（apply 件数と press frame の交絡から推定・正確な lag 値は phase timing 計装付き対照 run で再計測）。charselect 窓が seat 間で ~600-2000 frame ずれるため、片 seat の方向入力が相手の charselect 窓内に着地せず、追従 capture を確定的に読めない。
+
+**phase skew（追加48 観測）の再現**: seat1 f4700 VS staging→f5100 BATTLE／seat2 f4700 staging→f5300 SELECT→f5750 intro（cs1 run）。cs2 run でも seat1 が 6分29秒で target 到達（battle 窓Entered）→ skew は再現性あり。
+
+**未検証残**: seat2 完了後の capture 最終確認／session start record・state-checksum 一致（stage/RNG ズレ検査）／lag の定量。→ 対照 run（観測 ON/OFF・PHASE_TIMING）と合わせて追加50 で整理。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除
