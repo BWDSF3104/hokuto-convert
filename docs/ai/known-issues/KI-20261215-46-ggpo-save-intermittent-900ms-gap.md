@@ -91,6 +91,13 @@ save span = tSave0(ggpo_session.cpp:784)→span end(:948)。min 10.6/11.4ms、ma
 - コード: `scratch/vendor_unified/PS2Recomp/ps2xRuntime/src/runner/ggpo_session.cpp:776-961`（onSaveGameState）・`:155-190`（OBS gates）・`:180-184`（R4 hypothesis comment）・`:630-688`（phase timing agg）・`:260`（callback 登録）。`tools/run/online_seat_launch.ps1:188` + `tools/run/launch_runner.ps1`（stderr ファイルリダイレクト）。
 - ドライブ: `Get-PSDrive S`（DriveType 3・NTFS・SUBHDD）+ `Get-CimInstance Win32_DiskDrive`（ST8000DM004-2U9188 SATA HDD 候補）。
 
+## 更新（2026-12-15・hidwire_rel release exe 再現）
+
+- **release LTCG exe で再現**: 暗転明け同条件確認 run `hidwire_rel`（release exe・vendor d632b96・manifest e4b00dbb41c8b38a・check run 同条件・target 6700・01:24-01:28 JST）で save avg **seat1 952,978us / seat2 942,522us**（n=200・min 108/103ms・max 2.73/2.62s）= slow 群再現。saveState 2.6ms + checksum 2.2ms → **~945ms 未説明**（check run と同型）。checksum rate=1.0・entry 6501・missing-target 0・exit 0。
+- **原因除外の確定**: release 再現により **dev exe 固有 / LTCG 欠如 / HID 配線 / build 種別** を除外（seat2 script も同 slow・HID 配線前 slow 群存在・fast 群は同一 config）。intermittent slow mode は run 構成の安定特性。
+- **切り分けは制御 run 推奨**: intermittent（環境依存・fast 群が同晩併存）ゆえ、単発 run では決定的結論出不確。**log on/off 同一環境の制御 run**（INPUT_LOG=1 vs OFF・他同一）で cerr 書込 vs descheduling を切り分けるのが最も明快。phase timing（AGG）は哪个 phase への落地を加える。harness 前提: `online_seat_launch.ps1` へ PhaseTiming/ObsChecksum/ObsPeerstats スイッチ追加（ツール変更・再build 不要）。
+- **task 記録**: 追加63（`docs/ai/tasks/2026-12-09-ggpo-online-stage.md`）。
+
 ## 備考
 
 - task 記録: `docs/ai/tasks/2026-12-09-ggpo-online-stage.md` 追加61（save 内訳分析節）。

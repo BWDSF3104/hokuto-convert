@@ -4373,6 +4373,43 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
 - **判断事項（記録）**: Task 1 harness 前提（-InputScript/-SeatLog スイッチ）= 実施時に実装（ツール変更・再build 不要・build 非競合）。Task 2 実装 = 次タスク（user 実機テスト窓後 or release run 後）。Task 3 終端 flush + save 内 cerr timing = コード変更（vendor tree）→ build 後実装。Task 5 live 移行 = 延期（resolver+host 選択設計/承認待ち・再提示条件 backlog P2）。
 - **次工程**: Release LTCG build 完了通知待ち（ポーリングしない）→ 暗転明け同条件確認 run（主線・追加61 次工程どおり）→ 追加63 記録 + commit/push。並行 task 1-6 は記録完了（本追加62）。
 
+### 追加63（2026-12-15）: Release LTCG 暗転明け同条件確認 run（`hidwire_rel`）— PASS＋save gap release exe で再現
+
+**build 完了＋検証（終了コードのみならず）**: `hidwire_release_ltcg_build` exit 0・1時間15分57秒・exe 60,058,624 B @ 01:17:49・vendor d632b96。ログ末尾 = codegen 終了 + link 終了（exe 生成）+ LNK4006（raylib/SDL2 重複定義・無害）+ **LNK4088 /FORCE 警告**。LNK4088/FORCE は **全 release/LTCG build に存在**（hidwire_release + main_release_ltcg_build 13:06 + item1_ltcg_build 18:41＝前回既知良好 cb719af + review_noltcg）→ build 構成由来の constant・regression/破損兆候でない。
+
+**manifest stale 発見＋再生成（provenance 修復）**: build 後 sidecar manifest が **stale**（LastWriteTime 18:45・vendor.head=cb719af・exe.size=59,974,144＝前回 exe・manifest_id=c6fefed970c70101）。wrapper は manifest 非生成（`source_manifest.py` が別 post-build step・今回未実行）→ flagcheck が stale manifest で PASS していた。→ **`source_manifest.py -BuildDir ... -Slug main_release_ltcg_build` で再生成** → 新 manifest_id=**e4b00dbb41c8b38a**・vendor.head=**d632b96**（HID配線）・dirty=False・exe.size=60,058,624@01:17:49・class=release_ltcg・flagcheck=PASS・sidecar + repo copy（build-manifests/main_release_ltcg_build.json）書込。**gate 再検証 RELEASE_OK（e4b00dbb41c8b38a・flagcheck PASS）exit 0** → provenance 鎖復元（exe↔source d632b96 一致）。
+
+**launch**: `docs/ai/tmp/hidwire_rel_launch.ps1`（throwaway・両seat並列 Start-Process + WaitForExit・インラインコード実行禁止ルール準拠）→ background_process monitor。01:24:41→01:28:38 JST ≈ **3分57秒**・両seat exit 0。
+
+**結果（check run `hidwire_chk` と同条件: seat1 `-LocalInput hid -PadVidPid 054C:0DF2`・seat2 `-LocalInput script`・両seat `-InputLog -PadReadDiag`・target 6700・release exe）**:
+
+| 項目 | seat1 (hid) | seat2 (script) | 判定 |
+|---|---|---|---|
+| local-input | `hid seat=1 port=0` | `script seat=2 port=1` | ✓ seat別 env 分割 |
+| HID 配線 | `[pad-hid] select port=0 vidpid=054C:0DF2 "DualSense Edge" source=env-vidpid` + `init controllers=1` + pad-map 16/16（**out.log**） | `init controllers=0`・**select 行なし**（デバイス非open） | ✓ seat1 HID 選択・seat2 構造的排除 |
+| padread | source=injected 64 行・source=hid 0（HID idle=released・game は injected 読取・正しい） | — | ✓ |
+| entry | battle entry 6501 session established | 6501 | ✓ 一致 |
+| loop end | 6700 inBattle=1 | 6700 inBattle=1 | ✓ |
+| missing-target | 0 | 0 | ✓ |
+| rollback | 0 | 0 | ✓（barrier retry なし） |
+| **checksum** | 200 行 | 200 行 | **rate=1.0・200/200 match・mismatch 0・first_divergence None** |
+| **save avg** | **952,978us（n=200・min 108ms・max 2.73s）** | **942,522us（n=200）** | **slow 群再現** |
+| saveState/checksum | 2572/2160us | 2551/2118us | 計測 ~4.7ms → **~945ms 未説明** |
+| step | avg 7765us max 245ms | avg 21300us max 850ms | — |
+| exit | 0 | 0 | ✓ |
+
+**判定: PASS（plumbing/再現 run）**:
+1. **HID 配線が release exe で作動**（seat1 DualSense Edge 054C:0DF2 選択・seat2 デバイス非open）— check run（dev exe）知見が release exe で再現。
+2. **状態同期完全**（checksum rate=1.0・200/200・peer rows 199 buffered）。
+3. **entry 6501 一致・loop end 6700 inBattle=1・missing-target 0・両exit 0**。暗転（loading）通過して戦入Success（wall なし・check run と一致）。
+4. **save gap（~950ms）が release exe で再現** → **dev 固有でない・HID 無関係・build 種別（LTCG）固有でない**（seat2 script も同slow・HID配線前 slow 群存在・fast 群は同一 config）。intermittent slow mode（KI-46）はこの run 構成の安定特性と確認。
+
+**save gap 再現の含意（KI-46 更新）**: 本 run + check run とも slow 群（~885-952ms）。fast 群（~5ms・ctrlA 等）が同晩に併存（intermittent）。release 再現で「dev exe / LTCG 欠如」原因を除外。切り分け次工程（KI-46 計画）= phase timing（AGG・哪个 phase に落ちるか）+ OBS split（cerr 書込 vs descheduling）— には `online_seat_launch.ps1` へ PhaseTiming/ObsChecksum/ObsPeerstats スイッチ追加要（ツール変更・再build 不要・build 完了済 hence 競合なし）。**intermittent（環境依存）ゆえ制御 run（log on/off 同一環境）で切り分け推奨**。
+
+**判断事項（記録）**:
+- **save gap 切り分け run**（phase timing + OBS split）= 次工程。harness スイッチ追加要。gap は非 block（run 完走・checksum 一致）→ 修復は KI-46 将来作業。今夜は実施しない（主線完了・切り分けは KI-46 修復の follow-up・intermittent で単発 run では決定的結論出不確）。
+- **manifest 再生成フロー**: `source_manifest.py` は全 release build 後の post-build step であるべき（今回漏れた → stale manifest で gate PASS）。推奨: wrapper 統合 or post-build 手順明文化。AGENTS.md/workflows write-protected → 記録のみ（user 承認次第で手順化）。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除
