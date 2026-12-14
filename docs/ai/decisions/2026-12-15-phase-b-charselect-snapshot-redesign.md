@@ -126,7 +126,7 @@
 
 ## 未解決・推奨
 
-- **ready barrier trigger の発火（2026-12-15 検証済・方向分岐確定）**: `SESSION_AT=ready`＋snapshot 入口一致 run（phaseb_ready・新 exe d041ff9・2026-12-15 03:07 JST）で **trigger 不発を確認**。state9c（0x39249C）が done 値 {0x13=19, 0xd=13} に到達せず（ready-trace 0→1→2→15→14・frame 201 以降 14 固定・done=0）→ doneEdge 不発生 → `sessionTrigger = trusted && scene==2 && doneEdge`（main.cpp:1445）true ならず → GGPO session 開始せず（save n=0・inBattle=0・loop end 6700 exit 0・freeze なし＝I.81 wall とは別形態）。**代替 trigger（既定 battle entry・`sessionTrigger = trusted && scene==2`・main.cpp:1449）は動作確認済**（phaseb_verify PASS・入口 6501/6501・checksum 200/200）。⇒ **有効な Phase B 経路 = 共通 snapshot LOAD＋既定 battle entry**。done 値集合 {0x13,0xd} の再評価（「0xd f280-variant uncertain」caveat 現実化）は ready-barrier を再検討する場合の別調査（done 値不一致か loading phase 未到達かの区別要・今夜スコープ外）。**Phase B regression ではない**（既定 mode 動作）。
+- **ready barrier trigger の発火（2026-12-15 検証済・方向分岐確定）**: `SESSION_AT=ready`＋snapshot 入口一致 run（phaseb_ready・新 exe d041ff9・2026-12-15 03:07 JST）で **trigger 不発を確認**。state9c（0x39249C）が done 値 {0x13=19, 0xd=13} に到達せず（ready-trace 0→1→2→15→14・frame 201 以降 14 固定・done=0）→ doneEdge 不発生 → `sessionTrigger = trusted && scene==2 && doneEdge`（main.cpp:1445）true ならず → GGPO session 開始せず（save n=0・inBattle=0・loop end 6700 exit 0・freeze なし＝I.81 wall とは別形態）。**代替 trigger（既定 battle entry・`sessionTrigger = trusted && scene==2`・main.cpp:1449）は動作確認済**（phaseb_verify PASS・入口 6501/6501・checksum 200/200）。⇒ **有効な Phase B 経路 = 共通 snapshot LOAD＋既定 battle entry**。done 値集合 {0x13,0xd} の再評価（「0xd f280-variant uncertain」caveat 現実化）は ready-barrier を再検討する場合の別調査（done 値不一致か loading phase 未到達かの区別要・今夜スコープ外）。→ **再評価完了（2026-12-15 深夜 follow-up・末尾「未解決項目の再評価」節参照）: 結論 = loading phase（machine done）未到達＋done edge は battle entry の前提で無い → ready barrier は session 開始ゲートとして廃止推奨（コードは温存・default は既存有効経路）**。**Phase B regression ではない**（既定 mode 動作）。
 - **charselect-event-order-design.md 更新**: 本設計が ordering 方式 + port mapping を更新 → 実装着地時に参照文書も整合させる（write 対象は docs・build tree 外）。
 
 ## 検証記録（2026-12-15 深夜・新 exe d041ff9・release LTCG・manifest 7f07303e4f4ffc8a）
@@ -141,3 +141,31 @@
 | **総合（合格）** | **PASS** — 対戦入口 frame 一致（6501/6501）＋開始 checksum 一致（200/200 rate=1.000） | phaseb_verify |
 
 **検証 run**: phaseb_asset（asset 生成）→ phaseb_verify（入口一致＋checksum＋chrono・PASS）→ phaseb_ready（(e)・方向分岐）。全て release LTCG exe（判定 exe）。詳細 task file 追加65。
+
+## 未解決項目の再評価（2026-12-15 深夜 follow-up・ユーザー指示「出来ることを進めて」）
+
+### (e) ready-barrier done 値集合 {0x13,0xd} の再評価 — 結論: loading phase 未到達＋done edge は battle entry の前提で無い → barrier 廃止推奨
+
+**再評価の問い**（追加65 残留）: done 値不一致か loading phase 未到達かの区別。
+
+**証拠鎖**:
+
+1. **ready-trace（phaseb_ready・両seat 同一）**: state9c 0→1→2→15→14（frame 142/144/200/201）→ frame 201 以降 14 固定・done=0 恒常。trace 行の scene は 0（frames 0-201 = LOAD 4400 前の自然進行）。LOAD 4400 以降の trace 行なし = asset 内 state9c も 14（load 後に変化があれば change-based trace が記録する）。
+2. **state 14 の出自（静的・task file I.9/I.13 分析）**: 0x39249C = loading 状態機械の state index（DAT_0039249c・機械 = FUN_0029f280/FUN_0029edf0 variant 2 種）。**14（0xE）= icon.sys load 完了遷移状態**（FUN_002a2c80(0xE) call site: f280 case 8 / edf0 case 10 = `FUN_0029f7c0("icon.sys",...)==1` 時＋table[13] handler FUN_0029fee0 無条件 a2c80(0xE)）。done 値 **0x13（19）の書込元は確定**（a2c80(0x13) call site 0x29F1C4・FUN_0029edf0 内部・in-progress flag ea10 gate 下・I.13）。**0xd（13）の書込元は未特定**（f280 variant・即値 call site 無し = 「uncertain」caveat の現実化）。
+3. **決定的区別証拠（ equivalence 引数）**: phaseb_verify と phaseb_ready の唯一の差は SESSION_AT=ready。main.cpp の sessionAtReady 使用箇所（822 起動 log／1426 trigger 分岐＝doneEdge 要件追加／1535 session 開始後 observation log のみ）は **session 開始前の挙動を変更しない** → 両 run の raw 進行（frames 0-6700・session 非開始区間）は同一。verify は **entry 6501（scene==2 trusted）到達を実証**（rdram hash 0x1a473523c67f49f5 両 run 一致・同 asset 同 LOAD_AT）→ ready run の game も ~6501 で scene==2 に到達した。doneEdge のみ欠如で session 不開始（inBattle=0・save n=0・loop end 6700 exit 0）。
+4. ⇒ **battle entry（scene==2）は loading machine done state を前提としない**: state9c=14（icon load 完了）のまま entry 6501 到達。done edge（0x13/0xd）は本 flow で書込まれず、かつ battle 準備完了の proxy でもない。ready barrier の前提（done edge = 暗黒解除 = GGPO 開始点）は **charselect snapshot → battle 経路で成立しない**。
+
+**結論・推奨**:
+- **判定 = loading phase（machine done）未到達**（done 値「不一致」ではなく、機械が 14 で停止し 0x13/0xd を一切書込まない。0xd は書込元未特定という別欠陥も残る）。
+- **推奨: (e) ready barrier を session 開始ゲートとして廃止**。default battle entry trigger（verified 有効経路）を正面に使う。**コード変更なし**: default は既存有効経路・ready mode は opt-in（env ゲート）で observation のみ（doneEdge＋ready-trace・無効時 behavior 不変）として温存据え置き。明日の実機テスト = default battle entry。
+- **将来（暗黒解除同期が必要になったら・別調査）**: 本 flow の実完了信号を特定する。候補: (i) scene enum 遷移自体（0x30BFC1・4-copy trusted read）、(ii) state9c=14 を post-icon-load marker と看待、(iii) machine の error/retry 経路（driver FUN_002a0700: retry counter DAT_003924a8・30 回毎 FUN_0029e7e0・error → a2c80 reset）。機械が 14 停止で game が進行する事実から、done が暗黒解除の gate でないか、retry/error 経路が強制進行しているかの区別が必要。
+- I.81 wall（6504 freeze・done 未達）との関係: wall は「online session 環境下で機械が done に到達しない」形態。本再評価は snapshot LOAD flow での「done 未達でも battle entry 到達」を示し、wall の「done=edge 待機」設計の根拠をさらに弱める（wall 自体の解消は別問題・I.81 記録参照）。
+
+### LOAD_AT2（A→B 二重 load）の整理 — 処遇: 採用見送り（deferred・再開条件明記）
+
+**現状**: 未実装（本設計書 line 56: 「A→B 二重 load は `PS2X_STATE_LOAD_AT2`/`_PATH2` 追加が必要（実装段階・本設計では単一 LOAD のみ）」）。(d) 上書き検証は**単一 LOAD で PASS**（phaseb_verify: load が preload state を上書き → 両seat 同一 rdram → checksum 200/200 rate=1.000）。
+
+**処遇と理由**:
+- **採用見送り（deferred）**。(1) (d) の核心論点（load が preload を正しく上書きするか）は単一 LOAD で検証済。(2) production の使用例が未確定: 実際の flow は battle entry での単一 load。二重 load（session 中に別 asset を再 load）は current 要件に無い。(3) 実装コスト = main.cpp 第二 load hook（code）＋build（release ~40min）＋検証 run で、optional 機能に割く割に benefit 未確定（YAGNI）。
+- **コード変更なし・run なし**（整理＝処遇の記録）。harness の StateLoadAt/StateLoadPath（単一 load）は現行 flow で使用済（phaseb 検証系）。
+- **再開条件**（いずれかが出た時点で実装）: (i) rematch 時に別キャラ snapshot を中間で切替える要件、(ii) match 中の state 修復（mid-match restore）要件、(iii) (e) 系で「二重 load 同期」が必要になる設計変更。実装時は LOAD_AT hook と同一 pattern の single-shot 第二 load point（`PS2X_STATE_LOAD_AT2`/`_PATH2`・env ゲート・default off）とする。

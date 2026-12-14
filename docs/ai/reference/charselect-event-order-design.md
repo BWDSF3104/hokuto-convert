@@ -1,6 +1,7 @@
 # Charselect イベント順序交換同期設計（item 2）
 
 状態: 設計record（2026-12-14・user 指示 18:31 の本命方式＝feasibility PASS 追加46 後）。実装は ggpo-online-stage task (C)。
+**更新（2026-12-15）**: Phase B（共通 snapshot 両seat LOAD・decisions/2026-12-15-phase-b）が入口ズレ対策を ordering 方式から snapshot 方式へ置換 → 確定 barrier は不要処遇（backlog 再開条件充足・末尾処遇節参照）。ready barrier（暗転解除 done edge）は再評価で **snapshot flow で不発確定 → session 開始ゲートとして廃止推奨**（default battle entry = 検証済有効経路・phase-b 決定文書「未解決項目の再評価」節）。disconnect gap G2 は **KI-47 修正で解消**（1004/1006→clean exit・disconnectFlags 検査済・vendor 88de615）。チャネル自体（TCP 順序保証・change edge・port 1 注入）は実装済で Phase B (b) seat 固定マッピングが使用継続。
 
 ## 方針（user 指示 2026-12-14 18:31・変更禁止ではないが再検討は判断待ち）
 
@@ -9,7 +10,7 @@
 3. 受信側は相手ポート（port 1）へ**届いた順**に入力を適用。
 4. **frame 単位 lockstep にしない**（rollback も charselect 窓では不使用）。
 5. 両者確定 → 自然に読み込みへ。読み込み暗転中は**非同期**。
-6. 暗転解除時 ready barrier → 対戦開始点から GGPO（既存 SESSION_AT=ready ＋ waitForPeerSync をそのまま使用）。
+6. ~~暗転解除時 ready barrier → 対戦開始点から GGPO（既存 SESSION_AT=ready ＋ waitForPeerSync をそのまま使用）~~ → **更新（2026-12-15）**: ready barrier は snapshot flow で不発確定（state9c done edge 未到達・battle entry は machine done を前提としない）→ 廃止推奨。**default battle entry trigger（trusted && scene==2）が有効経路**（phaseb_verify PASS・入口 6501/6501・checksum 200/200）。詳細: decisions/2026-12-15-phase-b「未解決項目の再評価」節。
 
 根拠: ggpo-rollback-design.md §12.8（rollback 窓＝対戦のみ）・§15.1（GGPO は状態非照合）。charselect 窓は MC 操作が窓外のため rollback 不要（KI-20261209-40 archive と整合）。
 
@@ -30,11 +31,11 @@
 ## 同期解除と barrier
 
 - 両者確定後の loading 暗転: 非同期（同期しない）。
-- 暗転解除: 既存 ready barrier（`PS2X_ONLINE_SESSION_AT=ready`・loading done state 0x39249C edge + `waitForPeerSync`）をそのまま battle 開始点として使用。frame 番号振り直しは既存 session frame space。
+- ~~暗転解除: 既存 ready barrier（`PS2X_ONLINE_SESSION_AT=ready`・loading done state 0x39249C edge + `waitForPeerSync`）をそのまま battle 開始点として使用~~ → **更新（2026-12-15）**: ready barrier 不発確定（done 値 {0x13,0xd} は snapshot flow で書込ゼロ・state9c=14 停止・battle entry は done 不要）→ **default battle entry（scene==2）を対戦開始点として使用**。SESSION_AT=ready コードは温存（opt-in・observation のみ）。frame 番号振り直しは既存 session frame space。
 
 ## timeout / 切断
 
-- connect timeout（charselect 窓内）または TCP read error: log（`[charselect-sync]`）＋ run 中止（charselect 窓は recovery しない）。ggpo session 切断処理（1004/1006/1007 log-only・disconnectFlags 未使用＝gap G2）は別課題としてそのまま。
+- connect timeout（charselect 窓内）または TCP read error: log（`[charselect-sync]`）＋ run 中止（charselect 窓は recovery しない）。~~ggpo session 切断処理（1004/1006/1007 log-only・disconnectFlags 未使用＝gap G2）は別課題としてそのまま~~ → **更新（2026-12-15）: gap G2 解消** — KI-47 修正（vendor 88de615・decisions/2026-12-15-ki47-peer-disconnect-clean-exit）で 1004/1006 event → disconnect フラグ → advanceOneFrame エントリ検査（library 再入なし）→ peer-wait barrier clean exit（「peer disconnected ... (no reconnect path) - stopping」）＋ disconnectFlags 非ゼロ検査。1007（RESUMED）は log-only のまま（再接続経路なし・disconnect = session end が決定事項）。
 
 ## stage / RNG ズレ（未検証・2-seat 検証で決定）
 
@@ -53,6 +54,7 @@
 - **ズレ発見（cs4）**: sync ON 時、確定 timing が peer イベント駆動になり seat ごとに確定がずれる → battle entry が ~934 frame 不一致（5501 vs 4567）→ session frame 0 から state-checksum 全滅（509/509 mismatch）。対照: sync OFF（nav 確定）は entry 一致で checksum 509/509 一致（run #2）。GGPO は状態非照合（§15.1）のため入口ズレを修復しない。
 - **最小限の揃え方（推奨・判断待ち）= 確定 barrier**: charselect 同期モードでローカルの確定 START を peer の確定イベント受信までホールドし、両 seat が ~1 RTT 内に確定するよう loading 入口を game-time 同期する（チャネルに確定イベント種を追加する小変更）。代替: entry 一致検査＋再同期（修復が重い）／sync OFF への回帰（item 3 人間対戦と非両立）。
 - barrier 導入後は entry frame と state-checksum 一致の再実測で有効性を確認する。
+- **処遇（2026-12-15・不採用＝不要）**: Phase B 共通 snapshot 両seat LOAD（LOAD_AT=4400・同一 asset）が入口ズレ対策を置換 → backlog 保留項目「確定 barrier」の再開条件（「Phase B snapshot 開始で入口ズレが解消するかを先に確認」）充足: **入口ズレは解消実証済**（phaseb_verify 入口 6501/6501 一致・checksum 200/200）→ backlog 項目の「解消すれば不要の可能性が高い」どおり**確定 barrier は不要処遇**（backlog から削除・task file 追加68 に記録）。ordering 方式の入口ズレ（cs4: 5501 vs 4567）は snapshot 方式で再発しない（両seat 同一 state から決定論進行）。
 
 ## env（実装時）
 

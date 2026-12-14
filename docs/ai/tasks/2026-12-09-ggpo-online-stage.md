@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（追加67: runner_sources/ stale 同期完了 — KI-46 0fd7b9a＋Phase B d041ff9＋SeatLog 994df2d を正規手順で反映・snapshot スクリプト stale リスト修復（12 ファイル誤削除欠陥・RUNNER_SRCS 8/INSTRUMENT 25）scratch バイト同一 3/3・generated 17/17・commit 9828dbe push 済。per-frame cerr 書き込み系全てバッファ化済。判定 exe/manifest は 994df2d 系 0c34171344813f85 のまま）
+**Status**: 進行中（追加68: 夜間 follow-up 3 件 — ready barrier done値再評価＝結論 machine done 未到達＋done edge は battle entry 前提で無く廃止推奨（コード温存・無変更・default battle entry = 有効経路）/ LOAD_AT2＝採用見送り deferred（単一 LOAD 上書き検証済・再開条件明記）/ KI-47 静的解析→修正 88de615→検証（clean exit 実証 wall 50s）→control（修正前 release exe は 1006/1004 生存完走 6700/6600）→regression 判明→revert 2274040（source=994df2d 状態・判定 exe 整合・release 再 build 不要）→revert 確認 run（dev exe pre-fix 生存完走 6700/6600・wall 57s・KI-47 hang 非再現）。KI-47 Open 維持（non-block・self-healing）＋Option 4 何もしない推奨・semantics 判断 user 待ち。KI-48（AGENTS.md ninja パス stale→旧 exe 無効 run・修正済再実行）/KI-49（相互早期 1006・根因未確定・影響限定）起票。runner_sources=994df2d 状態（HEAD 整合）。判定 exe 無変更 release 994df2d）
 **Date**: 2026-12-09
-**Next Action**: user 実機コントローラテスト（明日: HID 反映＋Phase B charselect 操作＋(b) swap divergent-input 検証・harness InputScript/SeatLog/LocalInput/PadVidPid/StateLoad/SessionAt switches 準備済）。以後の vendor 編集後は修復済み snapshot_runner_sources.py で runner_sources 同期を push に間に合わせる。KI-47 peer-exit orphan hang 非block（auto-kill self-healing）。
+**Next Action**: user 実機コントローラテスト（明日: HID 反映＋Phase B charselect 操作＋(b) swap divergent-input 検証・判定 exe = release 994df2d 無変更・default battle entry trigger）。KI-47 修正 semantics 判断 user 待ち（Option 4 何もしない推奨・decisions/2026-12-15-ki47-peer-disconnect-clean-exit）。KI-48 AGENTS.md ninja パス記載修正 user 承認待ち（write-protected）。KI-49 相互早期 1006 は明日実機テスト再観測時の調査材料。
 
 ## 意図 / 背景
 
@@ -4579,6 +4579,55 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
 - **snapshot スクリプトリスト修復は恒久**: 旧リストでは rmtree が audit 確立ファイルを誤削除する欠陥だった（2026-12-15 に初回実行で実測検出・修復済み）。vendor 側で手編集ファイルが増えた場合は RUNNER_SRCS/INSTRUMENT への追加を忘れない（上流ベース diff `git diff --name-status ccc1655..HEAD` で棚卸し可能）。
 - vendor ツリー（scratch）commit（0fd7b9a・d041ff9・994df2d）は origin=upstream のため local のまま（push 対象外・spec 不変）。
 - **user 実機コントローラテスト（明日）は不変**: HID 反映＋Phase B charselect 操作＋(b) swap divergent-input 検証。判定 exe/manifest は 994df2d 系（0c34171344813f85）のまま。
+
+## 追加68（2026-12-15 深夜監視）: 夜間 follow-up 3 件 — ready barrier 再評価（廃止推奨）/ LOAD_AT2 処遇（deferred）/ KI-47 静的解析→修正→control regression 判明→revert（semantics 判断 user 待ち）＋ KI-48/49 起票
+
+**ユーザー指示（2026-12-15 04:13 JST）**: 「実機依存項目は明日へ残し、今夜できる任意 follow-up を進めてください。ready-barrier done 値集合の再評価、LOAD_AT2 二重 load の整理、KI-47 peer-exit orphan hang の静的解析と最小修正案を、主線を止めずに進めてください。コード変更が必要なものは低リスクで検証可能な範囲に限定し、検証 run まで実施してください。判断待ちで止まらず、出来ることをどんどん進め、結果は経緯・条件・数値・判定を記録して commit と push を同時に行ってください。」
+
+### (e) ready barrier done 値集合 {0x13,0xd} 再評価 — 結論: loading phase（machine done）未到達＋done edge は battle entry の前提で無い → barrier 廃止推奨（コード温存・無変更）
+
+- **証拠鎖**（詳細 = decisions/2026-12-15-phase-b「未解決項目の再評価」節）:
+  1. ready-trace（phaseb_ready・両seat）: state9c 0→1→2→15→14（frame 201）→ 14 固定・done=0 恒常。LOAD 4400 以降 trace 行なし = asset 内 state9c も 14。
+  2. 静的（I.9/I.13）: 0x39249C = loading 機械 state index。**14 = icon.sys load 完了遷移状態**（a2c80(0xE): f280 case 8 / edf0 case 10 + table[13] handler FUN_0029fee0）。done 0x13 書込元確定（0x29F1C4・edf0 variant・ea10 gate）。**0xd 書込元未特定**（f280 variant・uncertain caveat 現実化）。
+  3. **equivalence 引数**: SESSION_AT=ready は session 開始前の挙動を変更しない（main.cpp 822 log / 1426 trigger 分岐 / 1535 開始後 observation log のみ）→ phaseb_verify（entry 6501 実証・rdram hash 一致）と ready run の raw 進行は同一 → ready run も ~6501 で scene==2 到達・doneEdge のみ欠如で不開始。
+  4. ⇒ **battle entry（scene==2）は loading machine done を前提としない**（state9c=14 のまま entry 到達）。ready barrier 前提（done edge = 暗黒解除）は本 flow で不成立。
+- **判定 = done 値「不一致」ではなく loading phase（machine done）未到達**（機械が 14 停止・0x13/0xd 書込ゼロ）。**推奨: barrier を session 開始ゲートとして廃止**（default battle entry = 検証済有効経路）。コード変更なし（default 既有効経路・ready mode = opt-in observation 温存）。明日実機テスト = default battle entry。将来暗黒解除同期要時は別調査（候補: scene enum 遷移自体 / state9c=14 marker 視 / machine error-retry 経路）。
+
+### LOAD_AT2（A→B 二重 load）整理 — 処遇: 採用見送り（deferred・無変更・無 run）
+
+- 現状: 未実装（phase-b 設計「本設計では単一 LOAD のみ」）。(d) 上書き検証は単一 LOAD で PASS（phaseb_verify: load が preload 上書き → 両seat 同一 → checksum 200/200）。
+- 理由: (1) (d) 核心論点は検証済。(2) production 使用例未確定（actual flow = battle entry 単一 load）。(3) 実装コスト（code＋build＋run）比 benefit 未確定（YAGNI）。
+- **再開条件**: rematch 時別キャラ snapshot 切替 / mid-match state 修復 / 二重 load 同期要件の出た時点。実装時は LOAD_AT と同一 pattern の single-shot 第二 load point（`PS2X_STATE_LOAD_AT2`/`_PATH2`・env ゲート・default off）。
+
+### KI-47 peer-exit orphan hang — 静的解析 → 修正実装 → 検証 → **control で regression 判明 → revert**（semantics 判断 user 待ち）
+
+- **静的解析（確定）**: hang 位置 = online loop peer-wait barrier retry loop **内**の GGPO library call。obs4 観測: rc=4 **実数 11 行**（storm と記録されたが少数・~0.6s）→ 1006 → 沈黙・「peer wait timeout - stopping」なし・epilogue なし → **60s timeout 未到達 = library call で trapped**。欠陥: 1006 は callback log-only（終了分岐なし）・disconnectFlags 受け取り未検査。
+- **修正実装（vendor 88de615）**: 1004/1006/disconnectFlags → `_peerDisconnected` atomic → advanceOneFrame エントリ library 再入なし → barrier clean exit。ninja compile exit:0（ki47_ninja_build・55s）。
+- **検証 run（ki47_verify・dev exe・seat2 6600/seat1 6700・-DevExe）**: 両seat clean exit（wall 50s・exit 0・epilogue 到達）— hang 解消を実証。ただし**両seat target 未到達**（相互早期 1006 at 6509/6518 → 早期終了）→ KI-49 起票。
+- **control run（ki47_ctrl・release exe 994df2d 修正前・同一 scenario）— 決定的対照**: 1006×両seat＋1004（seat1）発生も **修正前コードは生存完走**（seat1 loop end **6700**・rc=4 ×67・checksum 208 / seat2 **6600**・rc=4 ×31・checksum 106・両exit 0・wall 57s）→ **1006/1004 は生存可能イベント**（GGPO degraded continuation）。修正の terminal semantics はこの common case を早期終了に置換する **regression** → rare intermittent hang（KI-47・self-healing）を common 早期終了に交換する trade-off は不成立。
+- **revert（vendor 2274040）**: source = 994df2d 状態に復元（`git diff 994df2d..HEAD` 3ファイル empty 検証済）。判定 exe（release 994df2d・manifest 0c34171344813f85）と整合 → **release 再 build 不要**。ninja dev ツリーも再整合 build（ki47_revert_build・exit:0・exe 04:38:52・修正文字列不在確認）。
+- **revert 確認 run（ki47_revert_run・reverted dev exe・同一 scenario）**: **seat1 1006×2＋1004 → 生存完走 6700**（rc=4 ×144 intermittent recovery・checksum 214・exit 0）/ **seat2 完走 6600**（rc=4 ×1・checksum 100・exit 0）・wall 57s → revert で pre-fix 挙動復元確認（dev exe でも control と整合の生存完走）。KI-47 hang 本 run 再現せず（intermittent・obs4 one-off）。
+- **current 処遇・推奨**: KI-47 は Open のまま（non-block・10 分 wall auto-kill self-healing）。修正 semantics option 比較（1 terminal〔revert 済・regression〕/ 2 env-gate / 3 watchdog / **4 何もしない＝推奨**）＋revisit 条件（orphan hang 残留が実運用問題化時 → Option 3 検討 or「disconnect = match end」product semantics 確定なら Option 1/2 再評価）= `decisions/2026-12-15-ki47-peer-disconnect-clean-exit.md`（**user 判断待ち**）。解析 signature 更新: 「1006 後 epilogue/timing サマリー不在」で hang 判定（1006 単独は生存可能）。
+- **副次発見（KI-48）**: 初回検証 run が **旧 exe（12-06・main_dev_noltcg_ninja ツリー）を指して無効** — AGENTS.md の ninja 出力パス記載（main_dev）が script default（unified_dev・2026-12-07 変更）と stale。スクリプト修正（unified ツリー参照）＋再実行で解消。exe 選択時は更新時刻＋サイズ＋修正文字列確認を run 前チェックとして実施。AGENTS.md 記載修正は write-protected → user 承認待ち（KI-20261215-48）。
+- **KI-49（別異常・Open）**: 相互早期 1006（verify run・dev exe・修正版観測）— 修正は 1006 を生成しない（code path 解析・library network 層発火・disconnectFlags 未発火）ため修正非 regression。control/revert run いずれも 1006 は生存（早期タイミングは verify run 固有・one-off 可能性）。根因未確定・影響限定（terminal 修正下でのみ顕在化・revert 済）。明日実機テストでの再観測時調査材料。
+
+### 記録更新（本追加68 伴）
+
+- **backlog**: 保留項目「確定 barrier 実装」削除 — 再開条件（Phase B snapshot で入口ズレ解消確認）充足・解消実証済（6501/6501・checksum 200/200）→「解消すれば不要の可能性が高い」どおり不要処遇。残項目 (1) incremental LTCG・(2) profiles 分離（繰り上げ）。
+- **reference/charselect-event-order-design.md 整合**: 状態行更新（Phase B snapshot 置換・ready barrier 廃止推奨・gap G2 解消〔KI-47 解析・修正 revert 済〕・確定 barrier 不要処遇）／方針 item 6／同期解除と barrier 節／timeout 切断節（1004/1006 handling）／確定 barrier 処遇節。
+- **decisions**: 2026-12-15-ki47-peer-disconnect-clean-exit.md（新規 → 実装 revert・option 比較＋推奨・user 判断待ちに改訂）／2026-12-15-phase-b（「未解決項目の再評価」節追加: ready barrier 再評価結論＋LOAD_AT2 処遇・stale bullet 解決 pointer）。
+- **known-issues**: KI-47（修正案節 revert 反映＋signature 更新）／KI-48（新規: AGENTS.md ninja パス stale）／KI-49（新規: 相互早期 1006・control/revert 結果反映）。
+- **runner_sources**: 88de615（修正）反映同期 → revert 後再同期 = **994df2d 状態（HEAD 9828dbe と content 一致・diff 0 行）**。
+- **vendor ツリー**: 88de615（fix attempt）＋2274040（revert）— local のまま（origin=upstream・push 対象外 spec）。source 実体 = 994df2d 状態。
+- **判定 exe**: release 994df2d（manifest 0c34171344813f85・gate RELEASE_OK）**無変更** — 明日実機テストにそのまま使用可。
+
+### 判断事項（記録）
+
+- **ready barrier 廃止推奨**（default battle entry = 有効経路・コード温存）— 採用は user 判断だが、current default が既存有効経路のため実質判断待ちなし（明日テスト = default）。
+- **LOAD_AT2 = deferred**（再開条件明記）— 採用見送り。異議なしならこのまま。
+- **KI-47 = Option 4（何もしない）推奨**（self-healing 既存・terminal semantics は regression 実測）— **semantics 判断は user 待ち**（option 比較＋revisit 条件記録済）。
+- **KI-48 AGENTS.md 修正 = user 承認待ち**（write-protected）。
+- **user 実機コントローラテスト（明日）不変**: HID 反映＋Phase B charselect 操作＋(b) swap divergent-input 検証・判定 exe = release 994df2d（無変更）・default battle entry trigger。
 
 ## 完了時 Memory Bank 操作
 
