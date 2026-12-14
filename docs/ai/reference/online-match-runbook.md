@@ -11,7 +11,35 @@
 | ゲーム ELF | `scratch/extracted/SLPM_666.60` | 原作 ISO からの抽出物。**リポジトリ/配布物に同梱しない**（原作データ・`docs/ai/reference/external-input-paths.md`） |
 | GS DLL | `scratch/build/pcsx2gs/Release/pcsx2gs.dll` | pcsx2gs（GPU GS バックエンド） |
 | GS resources | `scratch/vendor_unified/PS2Recomp/ps2xRuntime/third_party/pcsx2gs_ref/pcsx2-gs/resources` | GS 設定リソース |
-| ポート | 既定 25500/25501（loopback peer） | orchestrator が占用を precheck |
+| ポート | 既定 25500/25501（loopback peer） | orchestrator が占用を precheck ＋ **firewall preflight**（check_ggpo_firewall.ps1・「ファイアウォール起動前確認」参照・2026-12-14） |
+
+## ファイアウォール起動前確認（両 host で必須・2026-12-14 ユーザー指示）
+
+**必要条件**（チェック対象 = 両 seat が使うポート対 = PortBase と PortBase+1）:
+
+| 条件 | 値 |
+|---|---|
+| Direction / Action / Enabled | Inbound / Allow / Enabled |
+| Profile | Private（Private ネットワークに適用される） |
+| Protocol | UDP（GGPO 通信。**TCP は必須条件にしない** — GGPO は UDP のみ） |
+| LocalPort | PortBase と PortBase+1 を**明示的に**カバー（レンジ `PortBase-PortBase+1` または単独 rule。`Any` は正規 port rule と認めない = 明示port rule が正規手順） |
+| RemoteAddress | LocalSubnet または peer IP に限定（**`Any` は不可**） |
+
+**正規手順 = port ベース rule**: exe path ベースの許可（Windows セキュリティ警告ダイアログ）でも動作するが、build path が変わるたび再発する（実測 2026-12-14 .104: build path 4 系統＋b114_exe にそれぞれ dialog rule）。**PortBase を変更した場合はその値で確認すること**（preflight は実効 PortBase をチェック）。
+
+```powershell
+# 単独チェック（読み取りのみ・wrapper はファイアウォールを自動変更しない）:
+pwsh -NoProfile -File tools/run/check_ggpo_firewall.ps1 -PortBase 25500   # exit 0=OK / 3=不足
+pwsh -NoProfile -File tools/run/check_ggpo_firewall.ps1 -SelfTest          # 正常系/不足系を合成 rule で検証（firewall 無変更）
+# 不足時: online_battle_start.ps1 は seat 起動前に exit 2 / online_seat_launch.ps1 は exit 1（不足内容＋New-NetFirewallRule コマンドを表示）
+# 作成（管理者 PowerShell・**ユーザーの明示承認後**。wrapper からの自動変更なし）:
+New-NetFirewallRule -DisplayName "GGPO Runner UDP 25500-25501 Inbound" -Direction Inbound -Action Allow -Protocol UDP -LocalPort 25500-25501 -Profile Private -RemoteAddress LocalSubnet
+```
+
+- **両 host**: 両 seat を実行する host（.104 と .114）で同じ確認が必要。.114 で seat を回す場合は .114 側で同じチェックを実行（2026-12-14 実測結果は task file 追加29）。
+- **ネットワークプロファイル**: Private でない場合は起動前に preflight が warning 表示（非ブロック: loopback 127.0.0.1 トラフィックは firewall のフィルタ対象外のため local 2-seat は影響なし。リモート/Tailscale 通信には Private が必要）。**Public 許可への拡大手順にしない**（user 判断が必要）。
+- **Tailscale**: LocalSubnet は Ethernet サブネットのみカバー（.104 = 192.168.2.0/24）。100.64.0.0/10 は非カバー → Tailscale peer には `-RemoteAddress LocalSubnet,<peer-ip>` を使う。
+- **.104 現状**（2026-12-14 実測）: Ethernet＋Tailscale = Private／Radmin VPN = Public（GGPO 非使用）。`GGPO Runner UDP 25500-25501 Inbound`（Private/UDP/RemoteAddress=192.168.2.0/255.255.255.0）= **要件充足・wrapper 既定 PortBase 25500 と一致**（既定での起動前確認に使用可）。26600-26601 は rule なし（ggpo_b114_run は 26600 を明示使用）→ preflight FAIL → 承認後に上記コマンドで作成。b114_exe の dialog 許可（Private TCP/UDP・RemoteAddress=Any・Public=Block ユーザー作成 2026-12-14）は機能的には通るが正規ではない（path 変更で再発・Any は non-scoped）。**25500-25501 rule の削除はユーザー明示承認なしに行わない**。
 
 ## 一手順（正典コマンド）
 
@@ -36,13 +64,13 @@ pwsh -NoProfile -File tools/run/online_battle_start.ps1 -TargetFrames 8000
 |---|---|---|
 | `-TargetFrames` | 8000 | GGPO online 目標フレーム。battle entry ~6501（標準 nav）以后 step 継続。wall ≈ (TargetFrames−6500)×~6.1ms ＋ boot ~60s |
 | `-TimeoutMs` | 600000 | seat 側の launch_runner bounded wait（超過で runner を kill）。TargetFrames に合わせ必ず増加 |
-| `-PortBase` | 25500 | loopback ポート対の基点。seat1=(PortBase, peer PortBase+1)・seat2=反向。他の run と並行するときは変更（例 25600） |
+| `-PortBase` | 25500 | loopback ポート対の基点。seat1=(PortBase, peer PortBase+1)・seat2=反向。他の run と並行するときは変更（例 25600）。**firewall preflight は実効 PortBase でチェック**（変更時はその値の rule が必要 — 「ファイアウォール起動前確認」） |
 | `-LogPrefixBase` | online_battle | ログ接頭辞（`<base>_seat{1,2}_out/err.log`・scratch/ 配下） |
 | `-ExePath` / `-IsoPath` / `-GSDll` / `-GsResources` | 前提表どおり | 上書き可 |
 
 ## 内部順序（orchestrator → seat）
 
-1. **precheck**: exe/ISO/GS DLL/GS resources の存在＋ポート空き確認。欠如なら exit 2（FAIL）。
+1. **precheck**: exe/ISO/GS DLL/GS resources の存在＋ポート空き確認＋**firewall preflight**（`check_ggpo_firewall.ps1` — PortBase と PortBase+1 をカバーする Inbound/Allow/Private/UDP・明示 LocalPort・scoped RemoteAddress rule。bulk join で ~3s）。欠如なら exit 2（FAIL・**seat 非起動**）＋不足 content と `New-NetFirewallRule` コマンドを表示。
 2. **seat 並列起動**: `Start-Process pwsh -File tools/run/online_seat_launch.ps1 -Seat {1,2}`（hidden・非同期）。各 seat が環境変数を組み立て `tools/run/launch_runner.ps1` を呼ぶ。
 3. **bounded wait**: 両 wrapper の終了待ち（TimeoutMs+120s の安全側）。seat 内の launch_runner が runner を kill する二重安全。
 4. **判定（単純形・ユーザー指示 2026-12-11）**: 各 seat の **終了コード＋ログ証拠**のみで PASS/FAIL: `[gs-backend] mode=gpu` あり ＋ `session established` あり ＋ `loop end frames=N` の N >= TargetFrames。wait は**単純な上限時間（TimeoutMs+2分）で打ち切るだけ**で、判定に影響させない（タイムアウト推計などの間接 FAIL 判定は入れない）。
@@ -85,7 +113,7 @@ pwsh -NoProfile -File tools/run/online_battle_start.ps1 -TargetFrames 8000
 
 ## 障害時の第一応答
 
-1. **precheck FAIL (exit 2)**: 不足パス/ポート占用を表示どおり解消（ports: 他 run の LogPrefix/PortBase を確認）。
+1. **precheck FAIL (exit 2)**: 不足パス/ポート占用を表示どおり解消（ports: 他 run の LogPrefix/PortBase を確認）。**firewall preflight FAIL**: 表示される不足ポート＋`New-NetFirewallRule` コマンドをユーザー承認後に管理者 PowerShell で作成→再実行（wrapper はファイアウォールを自動変更しない・Public へ拡大しない）。
 2. **session established まで到達しない**: 両 seat の err log で connect timeout / bind error を確認。ポート対・peer 指定・firewall（loopback は通常不要）を順に確認。
 3. **timeout kill**: `-TimeoutMs` を TargetFrames 見込み（wall 式参照）＋余裕で増加。runner 側 hard-stop（missing-target fatal 等）なら err log の停止点を確認。
 4. **片 seat のみ FAIL**: 他 seat のログと時刻を照合（同期ずれ・切断）。rc=4 過多なら drift 記録。

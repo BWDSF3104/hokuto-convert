@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: 追加28記録済（GGPO 2seat .114 exe PASS＋A run i93 .104 host 固有判定＋Release LTCG 正典ライン＋予防ゲート1-5＋source 監査＋build 時間整理）。次: B13（main_release_ltcg_build・pid 11864）完了通知 → source_manifest.py flagcheck → incremental 測定（相乗り優先）→ 速度確認 ~195/s 級 → .104 host 因子最小判別 run（output redirect 非 S: 案）→ 追加29
+**Next Action**: 追加29記録済: firewall preflight 実装＋検証完了（SelfTest 7/7・live .104/.114 両 host 25500=OK/26600=不足・wrapper 両統合 exit 2/1・firewall 無変更・runbook 節）＋B13 は失敗せず最終 LTCG link 進行中（heavy 再実行条件未トリガー・失敗時は記録→heavy・同一 manifest/profile）＋PortBase 既定の食い違いは判断待ち（推奨 25500 維持・26600 rule は承認後作成）。次: B13 完了通知 → manifest/flagcheck → 速度確認 ~195/s 級 → incremental 測定 → .104 host 因子最小判別 run → 追加30
 
 ## 意図 / 背景
 
@@ -3502,6 +3502,44 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
 **7. 状態/次アクション**: B13（main_release_ltcg_build・running）完了通知 → manifest/flagcheck（source_manifest.py）→ incremental 測定（相乗り優先・なければ単発）→ 速度確認（.104 製 Release exe × .104・~195/s 級・B-run 参照）→ .104 host 因子最小判別 run（§2 案: output redirect 非 S:）→ 追加29。GGPO PASS（§1）＋ A run 判定（§2）は本ターン報告済（GGPO 先・ユーザー指示）。
 
 **commit/push**: 本エントリ＋AGENTS.md＋build-time-records.md＋runbook＋tools/build/*（7ファイル）＋tools/run/*（3ファイル）＋current-task 更新。
+
+### 追加29（2026-12-14）: GGPO ファイアウォール起動前確認（preflight）実装＋.104/.114 両 host ライブ検証＋B13 build 状態（最終 LTCG link 進行中・heavy 再実行条件は未トリガー）＋PortBase 既定の食い違い（判断待ち）
+
+**ユーザー指示（2通）**: (1) ファイアウォール preflight 8項目 — runbook 手順明記（対象=両 seat を実行する host・**.104 と .114 両方で同じ確認**）、必要条件（Inbound/Allow/Private/UDP/LocalPort=PortBase と PortBase+1/RemoteAddress=LocalSubnet または peer IP 限定・**TCP は GGPO 通信に不要なら必須条件にしない**）、port ベース rule を正規手順化（exe path 単位許可は動作するが build path 変更ごとに再発→非正規・PortBase 変更時はその値で確認）、wrapper preflight（不足なら **runner 起動せず**不足内容＋管理者 PowerShell 用 `New-NetFirewallRule` コマンドを表示して終了・**wrapper からのファイアウォール自動変更禁止**＝変更はユーザー明示承認後）、ネットワークプロファイル非 Private は起動前表示（**Public 許可へ広げない**）、既存 25500-25501 rule は現行既定 PortBase で不要と記録（**削除はユーザー明示承認なしにしない**）、正常系/不足系を**ファイアウォール無変更で検証**。(2) **B13 full build 失敗時 → 通常 build 再試行せず heavy build で再実行**（理由: full build はメモリ不足で完了しない可能性。失敗時は終了コード/失敗段階/メモリ不足ログの有無を記録してから切替・**同じ source manifest と build profile・条件を変えない**）。GGPO 結果記録（追加28）完了後の実施指示。
+
+**実装（additive・既存非破壊）**:
+- `tools/run/check_ggpo_firewall.ps1`（新規・**読み取り専用**）: bulk 列挙＋InstanceID join（rule/port-filter/address-filter が同一 InstanceID GUID を共有実測）→ **~3s**（per-rule association cmdlet は 160.8s 実測 = 不採用）。必要条件 = Inbound/Allow/Enabled＋Private profile（or Any）＋UDP（Any-proto は UDP カバーとして受理・**TCP は数えない**）＋**明示的** LocalPort がポートをカバー（**LocalPort=Any は正規 port rule と認めない** — WFD/AllJoyn/Device Casting 等のシステム rule が全 PortBase を eligible にしてチェックを無効化するいるため。Any-port rule は「機能的カバーだが非正規」として note 表示）＋scoped RemoteAddress（Any=不可・address filter 欠如は Any 扱い=保守的）。exit 0=OK（warning あり得る）/ 3=不足。不足時: 不足内容（段階別 diagnostic）＋`New-NetFirewallRule` コマンド（管理者 PowerShell 用）＋Tailscale note（LocalSubnet は 100.64.0.0/10 非カバー → peer IP 併記）。ネットワークプロファイル: 非 Private interface は warning 表示（**非ブロック** — loopback 127.0.0.1 は firewall フィルタ対象外＝local 2-seat 影響なし・リモート/Tailscale は Private 要）。`-SelfTest`: 合成 rule 7ケース（正常2＋不足5: ポート不戦/RAddr=Any/Public/TCP/LocalPort=Any）＝firewall アクセス・変更なしで両パス検証（要件8）。
+- `online_battle_start.ps1`: precheck（ファイル＋ポート占用）後・**seat 起動前**に firewall preflight 呼び出し（不足 → exit 2・seat 非起動）。`online_seat_launch.ps1`: release-exe gate 後に同一チェック（不足 → exit 1）＝standalone seat 起動もカバー。**両 wrapper ともファイアウォールを自動変更しない**（要件5）。
+- `online-match-runbook.md`: 新節「**ファイアウォール起動前確認（両 host で必須）**」（必要条件表/正規手順=port ベース/コマンド/.104 現状/両 host 要件/Tailscale note/プロファイル warning/25500-25501 削除禁止）＋前提表ポート行＋内部順序 step1＋`-PortBase` 引数行（実効値チェック）＋障害時第一応答 item1 更新。
+
+**検証中の bug 修正（開示）**: (1) `@($PortBase, $PortBase + 1)` は演算子優先順で `(a,b)+1`＝配列 append 解釈され **(N, N, N+1)** になる（出力「port 25500×2＋port 1」が証拠・25501 が未チェックだった）→ 明示括弧 `($PortBase + 1)` で修正。SelfTest も同一バグを `-eq 2` カウントで隠していた → 断言を Count-eq-2 AND qualified-eq-2 に変更。(2) `Get-NetFirewallRule -Enabled $true`/`-Enabled Enabled` とも失敗（Enabled[] 変換エラー・member は True/False のみ）→ client-side `$_.Enabled -eq "True"` フィルタに変更。(3) per-rule 160.8s → bulk join ~3s。(4) SelfTest case5 typo（Profile="Private"→"Public"＋余分 `; )`）。(5) qualified 判定を `Test-SpecQualifies` 単一ソースに統合。
+
+**.104 ライブ調査＋検証（2026-12-14・ファイアウォール無変更）**:
+- プロファイル: イーサネット（ネットワーク 6 イーサネット）=Private／Tailscale=Private／**Radmin VPN=Public**（GGPO 非使用・warning 表示を実測で確認）。
+- rule: `GGPO Runner UDP 25500-25501 Inbound`（Enabled/Inbound/Allow/Private/UDP/25500-25501/RemoteAddress=192.168.2.0/255.255.255.0）= **全必要条件充足**。exe path dialog rule: build path 3系統（dev_noltcg_ninja/ggpo_ninja/ggpo_release）＋b114_exe（Private TCP/UDP allow・RemoteAddress=Any・LPort=Any＋**Public TCP/UDP Block**＝ユーザー「Public は Block のまま」一致・2026-12-14 ユーザー作成）= 非正規（Any non-scoped＋path 変更で再発）。
+- 検証: SelfTest **7/7 OK**（1.1s）／live 25500 **exit 0**（3.1s・eligible=明示 GGPO rule のみ）／live 26600 **exit 3**（2.9s・コマンド表示）／wrapper 統合（battle_start -PortBase 26600 -ExePath b114）**exit 2・seat 非起動（runner_procs 0→0）**／seat_launch standalone（同 26600）**exit 1・runner 非起動（0→0）・ログ artefact ゼロ**（release-exe gate → firewall block の順序も確認）。
+- **26600-26601: rule なし** → 明示 26600 run（ggpo_b114_run 等）は preflight FAIL → **承認後に作成**（コマンドは表示済み・本次では実行しない）。
+
+**.114 ライブ検証（relay 鍵 `C:\Users\fujim\.ssh\kilo_build_relay`＋SSH `powershell -File` = WinPS 5.1 互換確認済み）**:
+- スクリプトを SMB 転送 `\\192.168.2.114\Build\HokutoConvert\tools\run\`（= C:\Build\HokutoConvert 側・**untracked ファイルとして記録**・次同期時に取り込まれる）。
+- live 25500 → **exit 0**: .114 にも `GGPO Runner UDP 25500-25501 Inbound`（eligible）・udp/any specs=148（.104=349）・**非 Private warning なし = .114 全 interface Private**。
+- live 26600 → **exit 3** MISSING＋コマンド（.104 と同構造）。
+- → **両 host 検証完了**（要件1「.104 と .114 両方で同じ確認」= 手順記載＋ライブ確認）。
+
+**B13（main_release_ltcg_build）状態 — 失敗せず・heavy 再実行条件はトリガーされていない**（ユーザー指示(2)は条件付き）:
+- 12:32 実測: status=**running**・compile 段階完了（12:01:51→12:10:57・recompiled part 17＋game_overrides_hokuto.cpp）・**最終 LTCG link 進行中**: link.exe pid 17940 CPU 5996.9→6005.0/8s＝**~5コア全速**（stall ではない）・cl.exe ゼロ・MSBuild node idle 待ち。
+- link rsp 確認: **/OUT = ps2EntryRunner.exe（メイン成果物）**＋ps2_runtime.lib/GGPO.lib/ffmpeg/SDL2/raylib 等入力＋**/LTCG /DEBUG:FULL /MAP /OPT:REF /OPT:ICF = .114 recipe 一致**＋/LTCGOUT ps2EntryRunner.iobj。
+- メモリ: free 13.29GB（OOM 兆候なし・link WS ~70MB 安定）。
+- **heavy 再実行は未トリガー（失敗ではない）**。将来失敗/OOM した場合 → ユーザー指示どおり: 終了コード/失敗段階/OOM ログ証拠を記録→**heavy build で再実行（同一 source manifest/build profile・条件変更なし）**。完了は bg-build-notify 通知受領 → manifest/flagcheck → 速度確認（~195/s 級）→ incremental 測定（追加28 §4 順序）。
+
+**PortBase 既定の食い違い（判断待ち・要件7の記録）**:
+- **コード既定 PortBase = 25500**（online_battle_start/online_seat_launch param＋runbook）→ 既存 `GGPO Runner UDP 25500-25501 Inbound` は**既定に対して必要かつ有効**（ライブ検証 exit 0・既定での起動前確認に使用可）。
+- ユーザー指示の「現在の既定 PortBase」（実測 ggpo_b114_run が使用した 26600）はコード既定と**不一致** — 26600 は明示 override であり既定ではない。26600-26601 は rule 無し → preflight FAIL → コマンド表示（承認後に作成）。
+- **推奨: 既定 25500 を維持** — ファイアウォール変更ゼロ（既存 rule が全条件充足）で要件3の「PortBase 既定値に対する port 単位 rule」が既に満たされており、override（26600 等）は preflight がブロック＋コマンド表示で担保。理由: 最小変更・新規 rule 不要・既存の検証済み構成を温存。
+- 26600 を標準化する場合: wrapper param/runbook の既定変更＋26600-26601 rule の承認後作成が必要 → **user 判断待ち**。
+- **25500-25501 rule の削除: 実施しない**（承認要・推奨下では必要）。要件7「現行既定 PortBase で不要」は上記コード事実どおり記録（既定 25500 → 必要・有効／override 26600 → 非カバー）。
+
+**commit/push**: 本エントリ＋runbook＋tools/run/*（check_ggpo_firewall.ps1 新規＋battle_start/seat_launch 統合）＋current-task。
 
 ## 完了時 Memory Bank 操作
 

@@ -84,6 +84,15 @@ if (-not $DevExe) {
     }
 }
 
+# Firewall preflight (user instruction 2026-12-14): same read-only check as the
+# orchestrator, so standalone seat launches are covered too. Never modifies the
+# firewall; missing rules block the launch (commands printed by the check script).
+& "$root\tools\run\check_ggpo_firewall.ps1" -PortBase $PortBase
+if ($LASTEXITCODE -ne 0) {
+    Write-Output "online-seat-launch: seat$Seat firewall preflight BLOCKED (check_ggpo_firewall exit $LASTEXITCODE). Do not launch until the missing rule(s) exist (elevated PowerShell, explicit user approval; docs/ai/reference/online-match-runbook.md)."
+    exit 1
+}
+
 # Ports: seat1 = (PortBase, peer PortBase+1); seat2 = reverse.
 $port = if ($Seat -eq 1) { $PortBase } else { $PortBase + 1 }
 $peerPort = if ($Seat -eq 1) { $PortBase + 1 } else { $PortBase }

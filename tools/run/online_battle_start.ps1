@@ -63,6 +63,17 @@ if ($fail.Count -gt 0) {
     $fail | ForEach-Object { Write-Output "  - $_" }
     exit 2
 }
+# ---- firewall preflight (user instruction 2026-12-14) -----------------------
+# Read-only: inbound Allow Private UDP rules must cover PortBase and
+# PortBase+1 with scoped RemoteAddress (LocalSubnet or peer IP) BEFORE any
+# seat launches. The wrapper never modifies the firewall (changes only after
+# explicit user approval); missing rules abort here with the exact
+# New-NetFirewallRule commands printed by tools/run/check_ggpo_firewall.ps1.
+& (Join-Path $root "tools/run/check_ggpo_firewall.ps1") -PortBase $PortBase
+if ($LASTEXITCODE -ne 0) {
+    Write-Output "online-battle-start: FIREWALL PREFLIGHT FAILED (exit $LASTEXITCODE) - seats NOT launched"
+    exit 2
+}
 Write-Output "online-battle-start: prechecks OK (target=$TargetFrames timeout=${TimeoutMs}ms portBase=$PortBase)"
 
 # ---- launch both seats -----------------------------------------------------
