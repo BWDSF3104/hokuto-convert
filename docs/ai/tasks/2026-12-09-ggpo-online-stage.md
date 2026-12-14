@@ -3543,6 +3543,8 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
 
 **判断更新（2026-12-14 12:56・ユーザー決定）**: profiles host 項目分離は**後回し**（現実施なし）。対象4項目（profiles host 項目分離／profiles 正本→live 生成／relay 側 run log header 自動化／増分同期自動化）は `docs/ai/backlog.md` P2 に未実装として記録済。**現在の build 経路（B13）・incremental LTCG 同等性・ファイアウォール preflight が安定した後に再提示する**。PortBase 既定（本追加29 節）と 26600-26601 rule は本次判断の対象外＝判断待ち維持（推奨: 既定 25500 維持）。
 
+**判断更新（2026-12-14 12:57・ユーザー決定）**: **GGPO PortBase 既定 = 25500 確定**（コード/runbook 現行状態の維持）。26600 等は**明示 override 時のみ** — ファイアウォール preflight は現行実装ですでに「実効 PortBase をチェックし、対応 rule が無ければ**起動前に停止**（battle_start exit 2 / seat_launch exit 1＋`New-NetFirewallRule` コマンド表示・seat 非起動）」として動作確認済み（本追加29 検証: live 26600 exit 3／wrapper 統合 exit 2・runner 0→0）→ **コード変更不要**。26600-26601 rule は**先作りしない**（将来の明示 override 時に preflight ブロックでコマンド提示→その時の承認後に作成）。上記「PortBase 既定の食い違い（判断待ち）」は本決定で解消（既定 25500 確定・25500-25501 rule は既定に対して必要かつ有効・削除しない）。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除

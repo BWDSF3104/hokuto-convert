@@ -40,6 +40,7 @@ New-NetFirewallRule -DisplayName "GGPO Runner UDP 25500-25501 Inbound" -Directio
 - **ネットワークプロファイル**: Private でない場合は起動前に preflight が warning 表示（非ブロック: loopback 127.0.0.1 トラフィックは firewall のフィルタ対象外のため local 2-seat は影響なし。リモート/Tailscale 通信には Private が必要）。**Public 許可への拡大手順にしない**（user 判断が必要）。
 - **Tailscale**: LocalSubnet は Ethernet サブネットのみカバー（.104 = 192.168.2.0/24）。100.64.0.0/10 は非カバー → Tailscale peer には `-RemoteAddress LocalSubnet,<peer-ip>` を使う。
 - **.104 現状**（2026-12-14 実測）: Ethernet＋Tailscale = Private／Radmin VPN = Public（GGPO 非使用）。`GGPO Runner UDP 25500-25501 Inbound`（Private/UDP/RemoteAddress=192.168.2.0/255.255.255.0）= **要件充足・wrapper 既定 PortBase 25500 と一致**（既定での起動前確認に使用可）。26600-26601 は rule なし（ggpo_b114_run は 26600 を明示使用）→ preflight FAIL → 承認後に上記コマンドで作成。b114_exe の dialog 許可（Private TCP/UDP・RemoteAddress=Any・Public=Block ユーザー作成 2026-12-14）は機能的には通るが正規ではない（path 変更で再発・Any は non-scoped）。**25500-25501 rule の削除はユーザー明示承認なしに行わない**。
+- **PortBase 既定 = 25500 確定（ユーザー決定 2026-12-14）**: 26600 等は**明示 override 時のみ** — 対応 rule が無ければ preflight が**起動前に停止**（battle_start exit 2 / seat exit 1・seat 非起動）。**26600-26601 rule は先作りしない**（将来の明示 override 時にブロック表示されるコマンドで、その時の承認後に作成）。
 
 ## 一手順（正典コマンド）
 
