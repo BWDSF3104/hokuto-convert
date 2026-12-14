@@ -3647,6 +3647,26 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
 - **(2) 条件⑤ 長 run（本番形式・30-45分）**: 上記の後に投入（TargetFrames ~300000 級・runTimeoutMinutes/TimeoutMs 拡大 profile 要・判定確定で早期終了可）。
 - 報告は **GGPO 成立可否／performance／接続安定性を分離**（LAN 成立≠NAT 越し確認済みと扱わない・条件⑧）。条件⑨⑩⑪（対戦中入力反映）は **tooling gap として分離報告**（入力時系列スクリプト／入力別確定・反映 frame 記録／画面キャプチャ欠落・部分検証=seat 別 TEST_INPUT Bit/Period＋Checksum＋delta gap のみ可）。
 
+### 追加34（2026-12-14）: online mode session = battle entry（~6501）機構確定＋500f dbg attempt の訂正（local phase のみ・session 非開始は設計どおり）＋7000f DEBUG 証明 run 進行中＋条件⑥ FRAME_TIMING 経路発見
+
+**機構確定（main.cpp online loop + 実測 log 順序）**:
+- **online mode の GGPO session は battle entry（~frame 6501）でのみ開始**: pre-battle（boot/attract）は **local step（runtime.step・netcode/session なし）**（main.cpp:1203-1208）。battle entry 検出 → startSession + waitForPeerSync(connectTimeoutMs) → `[online] battle entry frame=N session established`（main.cpp:1135-1201）→以降 session-driven（pumpNetwork + advanceOneFrame・rollback）。
+- **session frame counter は battle entry で 0 リセット**。本番 8000f run と整合: step n=1505 ≈ 8000−6501=1499・peer caught up frames 6509-7971（session 窓内）✓。
+- **session mode（ggpo_session_live_seat・iso11）は frame 0 から session** — 別機構。追加33 の「500f boot/attract 窓 DEBUG 証明」計画は همین違いの取り違え（訂正）。
+
+**500f dbg attempt（14:52・ggpo_dbg_seat2/seat1）= 設計どおり session 非開始（失敗ではない）**: 両 seat `loop end frames=500 inBattle=0` + timing 全 n=0（500 < 6501 で battle 未到達・session 開始なし）。GPU 初期化は両 host 成功（**.104=RTX 3090 / .114=GTX 1660 Ti**）・boot 正常・exit 0。**DEBUG 汚染でも起動ギャップ（33s）でもなかった**。
+
+**訂正後: 7000f DEBUG 証明 run（進行中・14:56 投入）**:
+- 両 seat `PS2X_GGPO_DEBUG=1`・TargetFrames **7000**（battle entry 6501 + session ~499f）— profile `ggpo-live-seat2-cross-b114-dbg` 更新（7000f/TimeoutMs 3000000/runTimeoutMinutes 60・90 profiles・drift MATCH `77c669ea…`）+ seat1 wrapper `docs/ai/tmp/ggpo_dbg_seat1.ps1`。
+- seat2 = relay job `ggpo_dbg_seat2b`（14:56:31 run starting・transient 再発なし）+ seat1 = local `bgp_2731f9d53001QPpHuZQJb3XKVH`。
+- **seat1 実測確認**: `[ggpo] session started` + sync（code=1003 peer synchronized）+ `[online] battle entry frame=6501 session established` + **`[ggpo:dbg] save frame=N rdramHash=…` / `selfcheck frame=N reconHash=… match=1 diffPages=0`（frames 0-28 全 match）**・~1.1s/frame（DEBUG selfcheck 律速・予測どおり）。完了見込み ~15:06。
+- DEBUG 負荷は **session frame のみ**（selfcheck は session path）→ local 6501f は通常速度（~60s）+ session 499f ≈ 9-15分（rc=4 storm 込み）。
+- **判定基準**: 両 seat の save frame=N rdramHash 完全一致 + selfcheck match=1 → 条件④ hash（battle 窓）補完 PASS。
+
+**条件⑥ performance 経路発見（長 run 用）**: **PS2X_FRAME_TIMING=1 observer が online mode に存在**（main.cpp:563-577・2026-12-12 追加）— `[frame-timing] vblank=/elapsed_s=/win_s=/win_frames=/win_rate_r=`（PS2X_FRAME_TIMING_THROTTLE_MS 集計）→ **vblank/s・60/s 未満区間が取得可能**（本番形式の gap を埋める経路）。**p95/p99 per-frame パーセンタイル: online loop に summary 無し**（session mode は main.cpp:1405 にあり）→ 部分 gap（代替: win_rate_r 窓分布 + [ggpo:timing] step min/avg/max）。FRAME_TIMING は read-only observer（20ms poll・game state 非接触・heavy diag リスト外）— 長 run で有効化＋開示。
+
+**長 run 計画（条件⑤・dbg 判定後・.114 録画 18:30 窓内）**: clean 形式（DEBUG off）+ `PS2X_FRAME_TIMING=1`（+THROTTLE 1000ms）+ TargetFrames ~300000（~110fps で 30-45分）+ TimeoutMs/runTimeoutMinutes 拡大（profile 更新）→ ⑥ performance + ⑦ 接続安定性（切断/ずれ/rollback/peer 待ち）を同一 run から。⑦ の入力遅延は未計測のまま（per-input ログ無し・条件⑨⑩⑪ tooling gap と同根源）。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除

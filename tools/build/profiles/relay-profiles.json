@@ -1335,8 +1335,8 @@
     "workRoot": "C:\\Build\\HokutoConvert",
     "runOnly": true,
     "jobIsolation": true,
-    "runCommand": "set PS2X_GGPO_DEBUG=1&& powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Build\\HokutoConvert\\tools\\run\\online_seat_launch.ps1 -Seat 2 -PortBase 25500 -TargetFrames 500 -ConnectTimeoutMs 600000 -TimeoutMs 1800000 -PeerHost 192.168.2.104 -ExePath scratch\\build\\PS2Recomp_unified_dev_noltcg_ninja\\ps2xRuntime\\Release\\ps2EntryRunner.exe -LogPrefix ggpo_dbg_seat2",
-    "runTimeoutMinutes": 45,
+    "runCommand": "set PS2X_GGPO_DEBUG=1&& powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Build\\HokutoConvert\\tools\\run\\online_seat_launch.ps1 -Seat 2 -PortBase 25500 -TargetFrames 7000 -ConnectTimeoutMs 600000 -TimeoutMs 3000000 -PeerHost 192.168.2.104 -ExePath scratch\\build\\PS2Recomp_unified_dev_noltcg_ninja\\ps2xRuntime\\Release\\ps2EntryRunner.exe -LogPrefix ggpo_dbg_seat2",
+    "runTimeoutMinutes": 60,
     "runLog": "run.log",
     "runArtifacts": [
       "run.log"
