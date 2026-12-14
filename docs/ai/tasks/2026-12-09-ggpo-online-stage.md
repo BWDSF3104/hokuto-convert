@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: B13 完了（exit 0・1h04m28s・exe 59,958,272B@13:06:16・manifest flagcheck PASS class=release_ltcg ltcg_mode=full・基準記録・追加30 d1267af）。アクティブ = /LTCG:INCREMENTAL 同等性検証（.114 並行・ユーザー指示）: .114 事前確認 PASS・tree 調査済（vendor HEAD 9d28ab1 ≠ .104 f7eba674 + ps2_runtime.cpp dirty・main 非git・generated 17ファイル）。次 = ps2_runtime.cpp dirty 内容調査（意図的か stale か）＋ source 指紋比較 → 差分入力だけ増分同期の可否 → .114 incremental build（3区分時間: 初回/変更なし/1ファイル相乗り）→ 同等性 runs（挙動 state hash・速度 hash なし・GGPO 両 seat PortBase 25500・8000完走）→ 判定＋既定化判断。.104 側 = 同等性確定後に incremental build時間と速度の最小確認だけ（.114 時間は代替にしない）。PASS 前正典 = full /LTCG。
+**Next Action**: B13完了（1h04m28s・manifest 8210a7f4ae81ed50 PASS・追加30）＋.114 incremental初回build完了（build_elapsed_sec=2398.7=約39分59秒・manifest 3d99e47a9a45137e class=release_ltcg_incremental flagcheck PASS・exe 805015a5 59,237,888B・iobj 366MB保持・.114 vendor f7eba674 clean一致・追加32）。次=(a)別端末GGPO条件1-8（ユーザー最新指示・優先）: .114事前確認再実施→両host firewall preflight（PortBase 25500）→.104 seat1＋.114 seat2（同一Release LTCG exe=b114 0CDFD063既定）→短run 8000f（session成立/6501通過/両seat exit/missing-target/state hash一致）→PASS後長run 30-45分→GGPO成立可否/performance/接続安定性を分けて報告（LAN成立≠NAT越し確認済み・取得不能指標＋代替明記）。条件9/10/11は部分検証（seat別TEST_INPUT＋Checksum＋delta gap）とtooling gap（入力時系列/入力別frame記録/画面キャプチャ）を分離報告。(b)同等性TrackB（.114同一host）: 805015a5 vs 0CDFD063の挙動/state hash/速度/GGPO 8000→判定＋既定化判断（PASS前正典=full /LTCG）。(c).104 B13 exe速度最小確認（TrackC・.114と並行可・Strata競合注記）。incremental時間区分2/3（変更なし/1ファイル）はmeasure_build_incr.ps1で計測（相乗り優先）。
 
 ## 意図 / 背景
 
@@ -3592,6 +3592,33 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
 - **増分同期自動化**: 本次 .114 sync gate 検証で **content ベース（aggregate hash）比較が機能**ことを実証（git state 異でも content 同一 — .114 dirty watchdog 事例）。前提 = 同期判断は content ベース（aggregate hash）、git-state ベースではない。未解決 = 自動化ツール（compare_manifests.py 差軸出力 → 同期候補リスト）は未構築。
 
 **推奨**: host 分離 schema は可能＋損失なしだが、live 移行は relay 側 resolver + host 選択でブロック。ユーザーの profiles 基盤後回し判断＋relay resolver が非自明変更であるため、**現行 flat schema を正本維持・v2 変換は検証済 proposal として保管・live 移行は relay resolver + host 選択の設計・承認後に延期**（後回し判断と整合）。
+
+### 追加32（2026-12-14）: .114 incremental LTCG 初回 build 完了（manifest class=release_ltcg_incremental・flagcheck PASS）＋.114 vendor は投入時 sync で f7eba674 clean 一致
+
+**build 完了（bg-build-notify 2件受領・終了コードだけで済ませず実確認・両 slug ack 済 ledger already-recorded）**:
+- `unified_incr_ltcg_build`（.114 relay job・profile `unified-release-ltcg-incremental`・13:40:49 投入・isolation=False）: state=done・buildExit=0・exit 0・job tot 42分31秒（13:40:58→14:23:29）。**build_elapsed_sec=2398.7（約39分59秒・wrapper 記録・configure+patch ~2.5分 別途）**。
+- 成果物実確認: `.114 C:\Build\HokutoConvert\scratch\build\PS2Recomp_unified_ltcg_incr\ps2xRuntime\Release\ps2EntryRunner.exe` = **59,237,888 B・LastWriteTime 14:23:25** ＋ **iobj 366,405,261 B @14:23:22（build dir 内保持・`.iobj` 固定要件充足）**。
+- ログ末尾: `ps2EntryRunner.vcxproj -> ...ps2EntryRunner.exe` ＋ **LNK4088（= baseline 素性・B13 と同じ）** ＋ LNK4006（raylib 重複定義・初回 build log）＋「All 177676 functions were compiled」（前回 IPDB/IOBJ なし・**初回は正常な挙動**）。patch 注入確認: `removedStructuredLTCGProperty=True`・`/LTCGOUT` → iobj。
+
+**manifest/flagcheck（source_manifest.py を .114 側で実行・host=DESKTOP-4KSUC1J 正確記録・python 3.10.8）**:
+- **manifest_id=`3d99e47a9a45137e`・class=`release_ltcg_incremental`・ltcg_mode=`incremental`・flagcheck=PASS**（/GL structured・/LTCG raw-token・arch:AVX2 structured・fp:fast structured・vcxproj 17ファイル corpus）。
+- **exe_linker_flags_release = `/DEBUG:FULL /MAP /LTCG:INCREMENTAL /OPT:REF /OPT:ICF`** — B13（`/LTCG`）との唯一の違いを structured で確認。cxx_flags_release / arch:AVX2 / fp:fast / LTO=ON / unity=ON は B13 と同一。
+- exe sha256=`805015a5c668166fb6a013f0f9aa5cc7a420dfabfc2a692edf329271ec14a564`。**sidecar `ps2EntryRunner.manifest.json` を .114 exe 隣に配置（run gate が読める・b114 exe の「pre-manifest」状態と异なり manifest 完備）**＋repo copy を .104 `build-manifests/unified_incr_ltcg_build.json` へ取戻し（gitignore・commit 対象外）。
+- **source 同一性**: generated `2ec1896f…`（17）/ third_party `8152fcb5…`（383）/ ELF `322544c8…`（2,082,224B）すべて .104 正典と一致 → **incremental exe は B13/b114 exe と source content 同一・相違は linker LTCG mode と host のみ**。
+
+**.114 vendor 同期の発見（追加30 の「9d28ab1 + dirty watchdog」状態は superseded）**:
+- manifest 記録では **.114 vendor = `f7eba674`・branch main・dirty=false** — **.104 正典と git state まで完全一致**（content 一致より強い）。投入時 sync（13:40:53・4s・robocopy exit 3）が .git を含め更新したと説明可能（作業ツリーは元々 content 同一のため 4s で .git 差分のみ）。build（13:40:59 configure）は同期後の tree を使用。
+- → **build source = .104 正典（f7eba674 clean）そのもの**。clean gate の `-SkipVendorCleanCheck` 依存は解消（build 時点では tree clean・flag は profile に宣言済みのまま）。
+
+**build 時間 3 区分（区分1 実測・reference 付）**:
+- **初回（fresh buildDir・full compile + iLTCG link）= 2398.7s（約39分59秒）・.114**。reference: B10（.114・Release LTCG・大型 incremental 158cpp + LTCG link）= 40分16秒・B8 経験則（.114 full）= ~35-36分 → **初回は .114 full build と同レンジ（iLTCG のbenefit は初回ではなく以降の build に出る）**。
+- 変更なし再 build / 1ファイル相乗り: **未測**（`docs/ai/tmp/measure_build_incr.ps1`・同等性トラックまたは相乗り機会に計測）。
+- **.114 時間は .104 の代替にしない**（ユーザー rule 継続・.104 側は同等性確定後に incremental build時間と速度の最小確認だけ）。
+
+**次アクション**:
+- **同等性 runs（Track B・.114）**: incremental exe（`805015a5`）vs 通常 LTCG exe（`0CDFD063`・i91 製・source 同一）を同一 host/env/nav/領域で — 挙動（state hash 一致・exit・missing-target）/ 速度（hash なし本番形式）/ GGPO 8000 完走。**PASS 前は正典 = full /LTCG（incremental を速度判定/GGPO 判定の既定にしない）**。
+- **別端末GGPO（条件1-8・ユーザー最新指示）**: .104 seat1 + .114 seat2・両 seat 同一 Release LTCG exe（b114 `0CDFD063` 既定）・PortBase 25500・**両 host firewall preflight**（.104 側確認済 OK・.114 rule 存在確認済）→ **.114 事前確認（check_remote_host_state）を start 前に再実施** → 短 run 8000f（session 成立・6501 通過・両 seat exit・missing-target・state hash 一致）→ PASS 後長 run 30-45分。**GGPO 成立可否 / performance / 接続安定性を分けて報告・LAN 成立≠NAT 越し確認済みと扱わない**。条件9/10/11（対戦中入力反映）は現行ハーネスで完全充足不可（入力時系列スクリプト・入力別確定/反映 frame 記録・画面キャプチャ欠落）→ 部分検証（seat 別 TEST_INPUT Bit/Period + Checksum + delta chain gap）と tooling gap を分離報告。
+- **.104 B13 exe 速度最小確認（Track C）**: .114 job と並行可（Strata 稼働競合注記付）。
 
 ## 完了時 Memory Bank 操作
 

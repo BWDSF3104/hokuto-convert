@@ -18,7 +18,7 @@
 | B10 | i91_114_build | 2026-12-14 | .114 | VS 2022 Release LTCG（unified-buildonly） | 4 | unified（watchdog 等同步） | 大型 incremental（**158 cpp compile 行**: imgui 群・part_012-016・game_overrides_hokuto 等）+ LTCG link | **40分16秒**（09:58:58 → 10:39:14） | **.114 製 Release LTCG exe（0CDFD063…）の build 時間**。clean full ではない（\\192.168.2.114\Build\jobs\i91_114_build\） |
 | B11 | review LTCG link（旧） | 2026-12-01 | .114 | VS full LTCG | — | review ツリー（巨大関数） | link | **数時間級** | 巨大関数の LTCG link。非 LTCG 分離（dev 系統）の動機（tasks/archive/2026-12-01-review-noltcg-exclusion.md:21） |
 | B12 | stall_par build | 2026-12-05 | .114 | per-job full LTCG | — | unified | per-job full | **30〜60分（見込）** | 推測値・実測ではない（tasks/2026-12-05-main-wall-sema-pump-scheduler-diag.md:473） |
-| B13 | main_release_ltcg_build | 2026-12-14 | .104 | VS 2022 Release LTCG（= B8 recipe・tools/build/vs_main_release_ltcg.ps1・新 build dir PS2Recomp_unified_release_ltcg） | 4 | unified f7eba67 | full（fresh） | **保留**（12:0x 投入・running・Strata 稼働 free 7.6GB） | **成果物 build（測定目的ではない）** — ユーザー訂正（2026-12-14）: 測定目的の full build 反復禁止。完了時の elapsed は随時記録。flagcheck/manifest は完了後に source_manifest.py |
+| B13 | main_release_ltcg_build | 2026-12-14 | .104 | VS 2022 Release LTCG（= B8 recipe・tools/build/vs_main_release_ltcg.ps1・新 build dir PS2Recomp_unified_release_ltcg） | 4 | unified f7eba67 | full（fresh） | **1時間4分28秒**（12:0x 投入 → 13:06:16 exit 0・Strata 稼働） | **成果物 build（測定目的ではない）** — ユーザー訂正（2026-12-14）: 測定目的の full build 反復禁止。**完了済**: manifest flagcheck PASS（class=release_ltcg・ltcg_mode=full・8210a7f4ae81ed50・exe 59,958,272 B sha256 b94550ed…） |
 
 ## dev_noltcg incremental 実績（Release LTCG incremental の参照下地）
 
@@ -30,7 +30,7 @@
 
 1. **source ツリー差**: review（巨大関数/grouped）vs main vs unified — 生成規模・TU 構成が異なる → B1-B3/B11 は B4-B6/B13 と直接比較不能。
 2. **generator/並列構造差**: VS 直列 MSBuild（B1: cl プロセス1個・5時間）vs Ninja ファイル単位並列（B2-B6）vs .114 VS 並列（B7-B10）。直列化の構造差は ninja-build-line.md:32 に記録済み。
-3. **LTCG 有無**: 条件がほぼ同一な full build 比較が可能な組は **B5（ninja dev full 39分35秒）vs B6（ninja Release+LTO full ~62分02秒）のみ**（同 host .104・同 generator・parallel 8・both fresh・unified ツリー・logging OFF・Strata 停止/稼働の差は contention 条件として記録）→ Ninja 系統での Release+LTO 費用は **~1.57x（+22分27秒）**。VS 系統は B8 経験則 ~35-36分（full）vs B13（保留・.114 同一 recipe・Strata 稼働）— B13 完了で判明。
+3. **LTCG 有無**: 条件がほぼ同一な full build 比較が可能な組は **B5（ninja dev full 39分35秒）vs B6（ninja Release+LTO full ~62分02秒）のみ**（同 host .104・同 generator・parallel 8・both fresh・unified ツリー・logging OFF・Strata 停止/稼働の差は contention 条件として記録）→ Ninja 系統での Release+LTO 費用は **~1.57x（+22分27秒）**。VS 系統は B8 経験則 ~35-36分（.114 full）vs **B13 実測 1時間4分28秒（.104・Strata 稼働・= B8 recipe）** — ~1.8x の差は host/contended 条件（制約5）と整合。
 4. **cache 状態差**: full（fresh）vs incremental（単点 1 TU / ヘッダー→大型 TU / generated 再生成の範囲差）— B2/B3/B9/B10 は incremental で full と比較不能。
 5. **host 差**: .104（i7-8700K 6C/12T・64GB・Strata 稼働/停止が job で異なる）vs .114 — B6（Strata 停止）と B13（Strata 稼働）は contention 条件が異なる。
 6. **帰属矛盾**: B2/B3（56分23秒/58分11秒）= review-closeout は「VS full build」、一次記録は「Ninja」（B3 ⚠ 参照）。未解決として両記載を並記。
@@ -40,9 +40,21 @@
 - **current unified source の Release LTCG incremental（runtime 側1ファイル変更）** のみ新規測定。通常の修正 build に相乗りできる場合は相乗り（測定専用 build しない）。相乗り機会がない場合のみ B13 完了後に単発: `docs/ai/tmp/measure_build_incr.ps1`（runtime 1ファイル touch → phaseA = ps2_runtime ターゲット（compile+lib link）/ phaseB = ps2EntryRunner ターゲット（LTCG link）分離計時・host/generator/build_type/parallel 記録・touch は mtime のみで content 不変=git clean 維持）。
 - **full build の測定目的反復はしない**（訂正 2026-12-14）。B13 は成果物 build（測定目的ではない）・elapsed は随時記録。dev full の再測定は実施しない（B4/B5 実績を参照値として使用）。
 
-## /LTCG:INCREMENTAL（調査完了 → 既定化しない）
+## Release LTCG incremental 実績（unified_incr_ltcg_build・.114・2026-12-14）
+
+| 区分 | host | 条件 | elapsed | 備考 |
+|---|---|---|---|---|
+| **初回**（fresh buildDir・full compile 177,676 functions + /LTCG:INCREMENTAL link） | .114 | profile `unified-release-ltcg-incremental`・parallel 4・vendor f7eba674 clean（投入時 sync で .104 正典と git state 一致） | **2398.7s（約39分59秒）**（configure+patch ~2.5分 別途・job 合計 42分31秒） | exe 59,237,888 B・manifest `3d99e47a9a45137e`（flagcheck PASS・class=release_ltcg_incremental）・iobj 366,405,261 B build dir 内保持。reference: B10（.114 大型 incremental + LTCG link）40分16秒・B8 経験則 ~35-36分 → **初回は .114 full と同レンジ（iLTCG の便益は以降の build に出る）** |
+| 変更なし再 build | .114 | 未測 | — | `docs/ai/tmp/measure_build_incr.ps1`（相乗り優先） |
+| 1ファイル相乗り（runtime 1ファイル変更） | .114 | 未測 | — | 同上 |
+
+- **.114 時間は .104 の代替にしない**（ユーザー rule）。同等性確定後に .104 側で incremental build時間と速度の最小確認のみ。
+- source 同一性: generated `2ec1896f…`（17）/ third_party `8152fcb5…`（383）/ ELF `322544c8…` は .104 正典と一致 → B13/b114 exe との相違は **linker LTCG mode と host のみ**（exe_linker_flags: `/LTCG:INCREMENTAL` vs `/LTCG`）。
+- 同等性判定は **保留**（Track B: `805015a5` vs `0CDFD063`・.114 同一 host・tasks 追加32）。PASS 前正典 = full /LTCG。
+
+## /LTCG:INCREMENTAL（調査完了 → 同等性 task で判定保留）
 
 - **可用性**: VS2022 対応。`/LTCG:INCREMENTAL` = 編集影響ファイルのみ再最適化（MS Learn: link 時間大幅低減）。`.iobj` 中間ファイル使用（`/LTCGOUT` で路径指定）。`/INCREMENTAL`（incremental link）とは別物。`/LTCG` は `/INCREMENTAL` と非互換。
 - **同等性**: MS C++ Team Blog（2014・iLTCG 導入）: 非影響関数は前回コンパイル成果からコードを直接コピー → **binary は full /LTCG と byte 同一でない**・"minimal impact on quality of generated code (<0.5% CQ loss)"。throughput: trivial edit で ~4x・c2.dll 実 checkin 平均 ~3.6x。
-- **判定（ユーザールール: 同等性が確認できない場合は既定にしない）**: 厳密同等性（速度/挙動が full /LTCG と一致）はドキュメントでは確認できない（MS 自身の <0.5% CQ loss 記載 + 非同一 codegen）。実測検証は dedicated build（variant build + 速度 run）を要し、訂正指示の許容新規測定（Release LTCG incremental のみ）から除外 → **既定化しない**（正典 = full /LTCG）。実測値が必要になった場合は別判断（ユーザー指示）で実施。
+- **判定（ユーザールール: 同等性が確認できない場合は既定にしない）**: 厳密同等性（速度/挙動が full /LTCG と一致）はドキュメントでは確認できない（MS 自身の <0.5% CQ loss 記載 + 非同一 codegen）。**supersede（2026-12-14 ユーザー指示）**: 同等性検証 task アクティブ（decisions/2026-12-14-ltcg-incremental-equivalence.md・tasks 追加30/32）— 初回 build 実測済（前節）・判定は同等性 runs（.114 同一 host・`805015a5` vs `0CDFD063`・挙動 state hash/速度/GGPO 8000）後。**PASS 前正典 = full /LTCG（incremental を速度判定/GGPO 判定の既定にしない）・PASS 後は日常 Release/GGPO 確認の既定を incremental へ切り替えてよい・通常 /LTCG は節目の最終確認用**。
 - 出典（2026-12-14 確認）: learn.microsoft.com/cpp/build/reference/ltcg-link-time-code-generation・devblogs.microsoft.com/cppblog/speeding-up-the-incremental-developer-build-scenario・devblogs.microsoft.com/cppblog/visual-studio-2017-throughput-improvements-and-advice・learn.microsoft.com/cpp/build/reference/ltcgout
