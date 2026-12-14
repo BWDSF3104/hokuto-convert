@@ -1,7 +1,7 @@
 # KI-47 peer-disconnect handling: 静的解析＋最小修正案（実装→検証→control で regression 判明→revert・semantics 判断は user 待ち）
 
 **Date**: 2026-12-15
-**Status**: **修正実装は revert 済**（vendor 2274040・source = 994df2d 状態に復元）。解析＋機構確定は有効。修正 semantics（disconnect = 終了 vs degraded continuation 維持）は **user 判断待ち**（option 比較＋推奨は末尾節）。KI-47 自体は Open のまま（non-block・launch_runner 10 分 wall で self-healing）。
+**Status**: **決定確定（2026-12-15 07:54 JST ユーザー指示）= Option 4「何もしない」** — revert 維持（vendor 2274040・source = 994df2d 状態）・**追加修正なし**。semantics 判断はクローズ（degraded continuation 維持・KI-47 hang は launch_runner 10 分 wall self-healing を容認）。解析記録（機構確定・option 比較・revisit 条件）は本文件的として残置。
 **対象**: KI-20261215-47（GGPO 片seat 早期完了後の他seat orphan hang）
 
 ## 機構（静的解析で確定・有効）

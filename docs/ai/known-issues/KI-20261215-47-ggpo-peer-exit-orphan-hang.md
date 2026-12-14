@@ -1,7 +1,7 @@
 # GGPO 片seat 早期完了後の他seat orphan hang（CONNECTION_INTERRUPTED → epilogue 未到達）
 
 **Date**: 2026-12-15
-**Status**: Open（非 block・launch_runner 10 分 bound で auto-kill される・KI-46 とは別問題）
+**Status**: **Accepted・won't-fix（2026-12-15 07:54 JST ユーザー決定「何もしない」）** — revert 維持（vendor 2274040）・追加修正なし。hang は launch_runner 10 分 wall auto-kill self-healing を容認（rare intermittent・control/revert run で大多数の disconnect は生存完走実証）。解析記録＝`docs/ai/decisions/2026-12-15-ki47-peer-disconnect-clean-exit.md`（機構確定＋option 比較＋revisit 条件: orphan hang 残留が実運用問題化時）。
 
 ## 症状
 
