@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-09
-**Next Action**: 追加29記録済: firewall preflight 実装＋検証完了（SelfTest 7/7・live .104/.114 両 host 25500=OK/26600=不足・wrapper 両統合 exit 2/1・firewall 無変更・runbook 節）＋B13 は失敗せず最終 LTCG link 進行中（heavy 再実行条件未トリガー・失敗時は記録→heavy・同一 manifest/profile）＋PortBase 既定の食い違いは判断待ち（推奨 25500 維持・26600 rule は承認後作成）。次: B13 完了通知 → manifest/flagcheck → 速度確認 ~195/s 級 → incremental 測定 → .104 host 因子最小判別 run → 追加30
+**Next Action**: incremental 系統準備完了: configure+patch 済（PS2Recomp_unified_ltcg_incr・/LTCG:INCREMENTAL 単一 switch・.iobj 固定・manifest class/gate 区別・運用手順+decisions 文書）。B13 は最終 LTCG link 進行中（中間通知 45m21s@12:47・ポーリング禁止指示遵循）。次: B13 完了 → 通常ライン manifest/flagcheck（基準記録）→ incremental 初回 build（background_build 経由・sequential）→ build 時間記録（初回/変更なし/1ファイル相乗り）→ 同等性 runs（挙動 state hash・速度 hash なし・GGPO 両 seat）→ 判定＋既定化 → 追加30
 
 ## 意図 / 背景
 

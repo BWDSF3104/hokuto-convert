@@ -2,8 +2,8 @@
 """Classify a runner exe for judgment-run eligibility (preventive gate, 2026-12-14).
 
 Exit codes:
-  0 = RELEASE_OK  (sidecar manifest class=release_ltcg with flagcheck pass,
-                   or sha256 found in tools/build/verified_release_exes.json)
+  0 = RELEASE_OK  (sidecar manifest class=release_ltcg or release_ltcg_incremental
+                   with flagcheck pass, or sha256 found in the verified allowlist)
   3 = DEV         (dev_noltcg / Custom / no-LTCG class by path; blocked for
                    judgment runs unless the caller passes an explicit dev flag)
   4 = UNKNOWN     (no sidecar manifest, not in verified allowlist; blocked)
@@ -57,9 +57,17 @@ def main() -> None:
             print(f"run-exe-gate: DEV (sidecar manifest {man.get('manifest_id', '?')} class=dev) - "
                   "blocked for judgment runs; -DevExe only for explicit development")
             sys.exit(3)
-        ok = man.get("class") == "release_ltcg" and man.get("flagcheck", {}).get("pass") is True
+        cls = man.get("class")
+        ok = cls in ("release_ltcg", "release_ltcg_incremental") and man.get("flagcheck", {}).get("pass") is True
         if ok:
-            print(f"run-exe-gate: RELEASE_OK (sidecar manifest {man.get('manifest_id', '?')}, flagcheck PASS)")
+            # release_ltcg_incremental = /LTCG:INCREMENTAL equivalence line
+            # (user instruction 2026-12-14): allowed for EXPLICIT runs (the
+            # equivalence tests need it); NOT the default for judgment runs
+            # until equivalence PASS (wrapper defaults stay on the full line).
+            note = ""
+            if cls == "release_ltcg_incremental":
+                note = "; incremental LTCG (equivalence phase - not default for judgment until PASS)"
+            print(f"run-exe-gate: RELEASE_OK (sidecar manifest {man.get('manifest_id', '?')}, flagcheck PASS{note})")
             sys.exit(0)
         print("run-exe-gate: BLOCKED sidecar manifest present but class/flagcheck not PASS "
               f"(class={man.get('class')}, flagcheck={man.get('flagcheck', {}).get('pass')})")

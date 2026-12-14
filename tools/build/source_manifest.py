@@ -120,9 +120,19 @@ def flagcheck(build_dir: Path) -> dict:
                 evidence.append("structured")
                 break
         results[flag] = {"pass": bool(evidence), "evidence": evidence}
+    # LTCG mode detection (2026-12-14 incremental line): raw /LTCG:INCREMENTAL
+    # in the generated project files = incremental variant; plain /LTCG (raw or
+    # structured) = full variant. Used for class + manifest distinction (user
+    # instruction item 5: manifest/run log must tell full vs incremental apart).
+    ltcg_mode = "none"
+    if "/LTCG:INCREMENTAL" in text:
+        ltcg_mode = "incremental"
+    elif results["/LTCG"]["pass"]:
+        ltcg_mode = "full"
     return {
         "pass": all(r["pass"] for r in results.values()),
         "flags": results,
+        "ltcg_mode": ltcg_mode,
         "sources": {"vcxproj_or_ninja_files": len(corpus_files)},
     }
 
@@ -160,7 +170,12 @@ def main() -> None:
 
     build_type = cache.get("CMAKE_BUILD_TYPE", "")
     fc = flagcheck(build_dir)
-    cls = "release_ltcg" if (build_type == "Release" and fc["pass"]) else "dev"
+    ltcg_mode = fc.get("ltcg_mode", "none")
+    iobj = build_dir / "ps2xRuntime" / "ps2EntryRunner.dir" / "Release" / "ps2EntryRunner.iobj"
+    if build_type == "Release" and fc["pass"]:
+        cls = "release_ltcg_incremental" if ltcg_mode == "incremental" else "release_ltcg"
+    else:
+        cls = "dev"
 
     manifest = {
         "slug": args.Slug,
@@ -188,6 +203,12 @@ def main() -> None:
             "compiler_version": cache.get("CMAKE_CXX_COMPILER_VERSION", ""),
         },
         "flagcheck": fc,
+        "ltcg": {
+            "mode": ltcg_mode,
+            "iobj_path": str(iobj),
+            "iobj_exists": iobj.exists(),
+            "iobj_size": iobj.stat().st_size if iobj.exists() else 0,
+        },
         "class": cls,
         "exe": {
             "path": str(exe),
@@ -208,7 +229,7 @@ def main() -> None:
         sidecar = exe.parent / "ps2EntryRunner.manifest.json"
         sidecar.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
-    print(f"manifest_id={manifest['manifest_id']} class={cls} flagcheck={'PASS' if fc['pass'] else 'FAIL'}")
+    print(f"manifest_id={manifest['manifest_id']} class={cls} ltcg_mode={ltcg_mode} flagcheck={'PASS' if fc['pass'] else 'FAIL'}")
     print(f"repo_copy={repo_copy}")
     if sidecar:
         print(f"sidecar={sidecar}")
