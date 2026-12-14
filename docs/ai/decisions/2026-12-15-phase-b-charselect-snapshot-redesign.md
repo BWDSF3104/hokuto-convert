@@ -1,0 +1,86 @@
+# Phase B 再設計: 共通 snapshot 両 seat LOAD ＋ seat 固定マッピング ＋ chrono 計測
+
+**Date**: 2026-12-15
+**Status**: 設計確定・実装保留（次タスク・今夜は静的設計記録のみ）
+**Supersedes/Updates**: `docs/ai/reference/charselect-event-order-design.md` の ordering 方式（seat1-dump/seat2-load → 共通 snapshot 両 seat LOAD）および port mapping（両machine own→P1/peer→P2 → seat 固定 seat1→P1/seat2→P2）。参照文書の更新は実装着地時（今夜は記録のみ）。
+
+## 背景
+
+- **追加59 Phase B FAIL（ordering 設計欠陥）**: seat1 が dump 後走破 vs seat2 後発起動 0→4400。charselect sync（TCP 25502）は両 seat 同時存在前提と非両立 → seat2 frame 1544 で 10054 reset、seat1 stagnation → inBattle=0。VS 2P は両者確定必須。
+- **port swap 欠陥（追加60 以降で確定）**: charselect sync は両 machine で peer mask を P2 へ適用 → seat2 machine が P1/P2 反転（下記コード grounding）。
+- **ユーザー指示（追加60・2026-12-14 23:0x/23:3x JST・実施開始指示あり）**: 共通 snapshot 両 seat LOAD（ordering 方式廃止）＋ seat 固定マッピング（両 machine で seat1→P1/seat2→P2）＋ chrono 計測（保存/復元それぞれの秒数）→ 入力イベント同期で両者確定・読み込み暗転中同期解除・暗転解除 ready barrier・GGPO 開始。
+- **今夜（2026-12-15 深夜監視モード）**: 主線 = Phase B **静的設計**（記録）・save 内訳分析・build 完了後の同条件確認。実装は次タスク（下記「実装.status」理由）。
+
+## コード grounding（実測・行番号は HID 配線後現行 tree・vendor HEAD d632b96）
+
+1. **port swap 欠陥**:
+   - `charselect_sync.h:6-7`: "receivers apply received masks to the **P2 (pad port 1)** button state in arrival order"。
+   - `main.cpp:1622` `csSync.sendMask(onlineLocalButtons(frameNo))`（own → 送信）。
+   - `main.cpp:1630` `csSync.drainApply(csP2State)`（peer 受信 → csP2State）。
+   - `main.cpp:1638-1640` `p2Mask = csSyncActive ? csP2State : ...`（peer → P2）。
+   - `main.cpp:1641` `runtime.step(FrameInput{frameNo, onlineLocalButtons(frameNo), p2Mask, useP2})`（own → P1）。
+   - ⇒ **両 machine own→P1 / peer→P2**。seat1 machine = P1(seat1)/P2(seat2) ✓、seat2 machine = P1(seat2)/P2(seat1) = **反転**。charselect 画面は P1/P2 で選択・確定を読む → 両 machine の charselect state が分岐 → lockstep 破綻。
+2. **session phase は既に seat 固定（変更不要）**: `ggpo_session.cpp:598-600` `fi.buttons = inputs[0]; fi.buttons2 = inputs[1]; fi.useButtons2 = true`（両 machine P1=inputs[0]/P2=inputs[1]・seat s ↔ queue s-1・D1 実証 drift=0）。⇒ port swap は **LOCAL（charselect）phase のみ**。
+3. **dump/load hook（LOCAL phase・env gated・timing なし）**:
+   - dump: `main.cpp:1591-1600`（`PS2X_STATE_DUMP_AT`/`_PATH`・`runtime.saveState(dumpState)` + `state_dump::writeToFile(dumpState, dumpPath)` + `[state-dump]` ログ）。
+   - load: `main.cpp:1602-1619`（`PS2X_STATE_LOAD_AT`/`_PATH`・`state_dump::readFromFile(loadState, loadPath)` + `runtime.loadState(loadState)` + `[state-load]` ログ）。
+   - `state_dump.h`: magic "PS2XGSD1"・`writeToFile(const GameState&, path)` / `readFromFile(GameState&, path)`・本番 online path では呼ばれない。
+   - **chrono 計測なし**（snapshot 秒数未計測・追加59 現在地確認）。
+
+## 決定事項（設計）
+
+### (a) 共通 snapshot 両 seat LOAD（ordering 方式廃止）
+
+- 参照 run（同一 nav）が charselect frame X（例 4400）を `PS2X_STATE_DUMP_AT=X` + `PS2X_STATE_DUMP_PATH=<asset>` で **共通 asset** として dump。
+- 実対戦 run の両 seat が同一 nav で X まで進行 → **両 seat が** `PS2X_STATE_LOAD_AT=X` + `PS2X_STATE_LOAD_PATH=<asset>` で **LOAD** → 同一 phase/state に固定。
+- **wall-clock 非依存**（frameNo ドライブ・リアルタイム到着順に依存しない）→ 追加59 ordering 欠陥（seat2 後発起動）を解消。
+- loopback = 共通パス（両 seat 同一 asset ファイル）。LAN = asset を out-of-band 配布（両 seat 同一 path/asset・GGPO UDP とは別経路）。
+
+### (b) seat 固定マッピング（LOCAL phase のみ修正）
+
+- LOCAL step を seat 対応へ変更 — **goal = 両 machine で seat1→P1 / seat2→P2**（session phase inputs[0]/inputs[1] 規約と一致）。
+  - seat1 machine: P1=own(seat1)/P2=peer(seat2)（現行・正しい・変更なし）。
+  - **seat2 machine: P1=peer(seat1)/P2=own(seat2)（反転修正）** — `FrameInput.buttons = csP2State`（peer 受信 mask → P1）・`p2Mask = onlineLocalButtons`（own → P2）・`useP2 = csP2Applied`。
+  - `sendMask` は own のまま（各 seat が own を送信・peer が受信して固定 port へ路由）。
+- P2a 単機パス（`scriptEventsP2`・csSync 非アクティブ・`main.cpp:1635-1640` の non-csSync 分岐）は **現状維持**（座席固定の対象外）。
+
+### (c) chrono 計測（snapshot 保存/復元それぞれの秒数）
+
+- dump hook: `runtime.saveState()` と `state_dump::writeToFile()` を **それぞれ** 計測 → `[state-dump]` に elapsed ms 追加。
+- load hook: `state_dump::readFromFile()` と `runtime.loadState()` を **それぞれ** 計測 → `[state-load]` に elapsed ms 追加。
+- 目的: snapshot 保存/復元コストの定量化（追加60 ユーザー指示「保存/復元それぞれの秒数」）。
+
+### (d) 違う state の上書き検証
+
+- assetB（別キャラ/別 frame の参照状態）を **既存単一 LOAD hook** で LOAD → X 以降の checksum が assetB 参照進行と一致すれば **上書き成功**（loadState が loaded state を上書きすることの証明）。
+- A→B 二重 load（loaded state の上書き）は **`PS2X_STATE_LOAD_AT2`/`_PATH2` 追加**が必要（実装段階・本設計では単一 LOAD のみ）。
+
+### (e) 同期窓（charselect-event-order-design.md 維持）＋ ready barrier caveat
+
+- 入力イベント同期（change edge のみ送信・TCP 25502・seat1 server/seat2 client・到着順適用）で両者確定 → 同期解除 → 読み込み暗転中 async（各 seat 独立読み込み）→ 暗転解除 ready barrier（`PS2X_ONLINE_SESSION_AT=ready`・loading done state 0x39249C edge + `waitForPeerSync`）→ GGPO 開始。
+- **caveat（方向分岐・報告のみ・今夜は判断しない）**: I.81（2026-12-13・追加記録）で wall（loading machine 14 凍結・done 未達・暗転解除せず 6504 freeze）を specific run（i79ready2）で観測 → ready barrier trigger（暗転解除/done-edge）**発火不能の可能性**。一方 check run（2026-12-14・既定 battle entry）は 6501 到達 + 6700 完走（inBattle=1）→ 暗転明け/戦入は既定条件下で発生。**Phase B 検証で ready barrier trigger が snapshot 入口一致 conditions で発火するか確認要**。wall 存続なら代替 trigger（snapshot 入口一致 + 既定 battle entry）が必要。
+
+## 合格条件
+
+- **対戦入口 frame 一致**（両 seat 同一 frame で session 開始）。
+- **開始 checksum 一致**（GGPO 開始時 rdram hash 同一・`[ggpo:state-checksum]` 両 seat 比較）。
+
+## 実装 status（保留・次タスク）
+
+**今夜は実装しない**。理由:
+1. ユーザー今夜スコープ = 「Phase B **静的設計**」（実施開始指示は追加60 _given だが今夜は設計記録に限定）。
+2. Release LTCG build 進行中（`hidwire_release_ltcg_build`・vendor tree 編集は build tree を dirty にする）。
+3. 実機コントローラテストは明日延期 → Phase B 検証（入力反映・実機操作）は実機操作依存。
+
+**実装内容（次タスク・user 実機テスト窓後 or release run 後）**: (b) seat2 LOCAL mapping 反転 + (c) chrono 計測 + (d) 任意 LOAD_AT2。(a) 共通 snapshot asset 生成（参照 run）+ 検証（入口 frame 一致 + checksum 一致）。
+
+## 検証記録（2026-12-15・静的）
+
+- コード grounding 行番号は現行 tree（vendor HEAD d632b96・HID 配線後）で実測確認（charselect_sync.h:6-7・main.cpp:1591-1619/1622/1630/1638-1641・ggpo_session.cpp:598-600）。
+- session phase seat 固定は D1 実証済み（drift=0・追加記録）→ LOCAL phase のみ修正でよい。
+- 本設計は未実装・未検証（実装時に入口 frame + checksum で検証）。
+
+## 未解決・推奨
+
+- **ready barrier trigger の発火**: I.81 wall（done 未達）が存続するか、Phase B conditions で確認要。推奨: 実装時に `SESSION_AT=ready` で snapshot 入口一致 run を実施し、trigger 発火（done-edge 到達 + waitForPeerSync 通過）を確認。発火不能なら代替 trigger（snapshot 入口一致 + 既定 battle entry 6501）へ切替（方向分岐・ユーザー報告）。
+- **charselect-event-order-design.md 更新**: 本設計が ordering 方式 + port mapping を更新 → 実装着地時に参照文書も整合させる（write 対象は docs・build tree 外だが今夜は記録のみ）。

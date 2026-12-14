@@ -4260,6 +4260,48 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
 - **ミラー反映（監査の未保存 14 ファイル）**: runner_sources へ反映完了 — `runner/state_dump.{cpp,h}`（新）＋ vendor_runtime 12（`.gitignore`・`ps2xRuntime/CMakeLists.txt`・include/runtime 5 header（block_diag/ee_scheduler/gs_pcsx2_gs/ps2_pad/ps2_rdram_write_trace）・`Support.h`・`Sync.cpp`・`gs_pcsx2_backend.cpp`・`ps2_pad.cpp`・`src/main.cpp`）。**監査再検証: UNSAVED=0**（B+C 10／Bのみ 67／Cのみ 24・generated 17/17 現行・orphan 0）。
 - **次工程**: release LTCG 再build（vendor HEAD `d632b96` 基準・vs_main_release_ltcg.ps1・vendor clean gate 通過）→ 完了確認（manifest/flagcheck/exe 更新）→ **user run**（release exe・seat1 `-LocalInput hid -PadVidPid 054C:0DF2`・seat2 `-LocalInput script`・`-InputLog -PadReadDiag -CaptureFrames`（battle 窓）〜・target/timeout 余裕・両 window 可視・ntfy 開始通知・**session established 後**にユーザー実機操作）→ 記録＋commit/push。
 
+### 追加61（2026-12-15）: 深夜並行作業 — Phase B 静的設計確定＋save 内訳分析（既存ログ調査）＋次 run 切り分け計画（コード変更なし・build 待ち）
+
+**文脈（深夜監視モード・ユーザー指示 2026-12-15 00:5x JST）**: 判断待ちで止まらず自律継続、推奨は自律決定・判断事項は記録して次作業へ。実機コントローラテストは明日延期。今夜主線 = (1) Release LTCG build 完了後の暗転明け同条件確認（build 進行中・完了通知待ち）、(2) Phase B 静的設計、(3) save 内訳分析。build 待ち作業 = コード変更/再build を伴わない範囲（静的設計・既存ログ解析・記録・次run準備）。
+
+**build 状態（one-time sanity check・ポーリングせず）**: `hidwire_release_ltcg_build` — wrapper pwsh 17812（`vs_main_release_ltcg.ps1`・started 00:02:02）・MSBuild node 4・**link.exe pid 5752 LTCG codegen 稼働（CPU 7866s @00:57・started 00:07:36）**。log 最終書込 00:07:41（50分 silence = codegen 沈黙は正常）。exe は 00:07:37 に 2MB で途中書込（link 進行中）。**完了通知待ち・介入しない**。
+
+#### Phase B 静的設計（確定・実装は次タスク・今夜は記録のみ）
+
+**正典記録 = `docs/ai/decisions/2026-12-15-phase-b-charselect-snapshot-redesign.md`**（コード grounding 行番号・設計 (a)〜(e)・合格条件・実装保留理由）。要点:
+
+- **goal**（追加60 指示）: 共通 snapshot 両 seat LOAD＋seat 固定マッピング＋chrono 計測 → 入力イベント同期両者確定→読み込み暗転中同期解除→暗転解除 ready barrier→GGPO 開始。合格 = **入口 frame 一致＋開始 checksum 一致**。
+- **(a) 共通 snapshot 両 seat LOAD**（ordering 方式廃止）: 参照 run が charselect frame X（例 4400）を `PS2X_STATE_DUMP_AT/_PATH` で共通 asset dump → 実 run 両 seat が X まで同一 nav 進行 → **両 seat が** `PS2X_STATE_LOAD_AT=X/_PATH=<asset>` で LOAD → 同一 phase/state 固定。wall-clock 非依存（frameNo ドライブ）→ 追加59 ordering 欠陥（seat2 後発起動 1544 reset）解消。loopback=共通パス・LAN=out-of-band 配布。
+- **(b) seat 固定マッピング（LOCAL phase のみ）**: **port swap 欠陥確定**（charselect_sync.h:6-7「receivers apply received masks to P2」＋main.cpp:1622 sendMask(own)/1630 drainApply(peer)→csP2State/1638-1640 p2Mask=csP2State/1641 FrameInput{own→P1}）→ 両 machine own→P1/peer→P2、seat2 machine が反転。修正 = seat2 machine で `FrameInput.buttons=csP2State`（peer→P1）・`p2Mask=onlineLocalButtons`（own→P2）。**session phase は既 seat 固定**（ggpo_session.cpp:598-600 inputs[0]/inputs[1]・D1 実証）→ LOCAL のみ修正。P2a 単機パス現状維持。
+- **(c) chrono 計測**: dump hook（main.cpp:1591-1600）で `saveState()` と `writeToFile()` それぞれ、load hook（1602-1619）で `readFromFile()` と `loadState()` それぞれ → `[state-dump]`/`[state-load]` に ms 追加（現状 timing なし・追加59 確認済み）。
+- **(d) 上書き検証**: assetB（別キャラ/frame）を既存単一 LOAD hook で LOAD → X 以降 checksum が assetB 参照進行と一致 = 上書き成功。A→B 二重 load は `PS2X_STATE_LOAD_AT2/_PATH2` 追加要（実装段階）。
+- **(e) caveat（方向分岐・報告のみ・今夜判断しない）**: ready barrier trigger（暗転解除/done-edge・`SESSION_AT=ready`）は I.81 wall（loading machine 14 凍結・done 未達）で発火不能の可能性。一方 check run（既定 battle entry）は 6501 到達＋6700 完走 → 暗転明け/戦入は既定条件下で発生。**Phase B 検証で trigger 発火確認要・wall 存続なら代替 trigger（snapshot 入口一致＋既定 battle entry）**。
+- **実装保留理由**: (1) 今夜スコープ=静的設計、(2) build 進行中（vendor tree 編集は build tree を dirty に）、(3) 実機テスト明日延期（Phase B 検証は実機操作依存）。**実装=次タスク**（user 実機テスト窓後 or release run 後）。
+
+#### save 内訳分析（既存ログ調査・静的解析・新規 run なし）
+
+**正典記録 = `docs/ai/known-issues/KI-20261215-46-ggpo-save-intermittent-900ms-gap.md`**（数値表・静的解析・既存ログ調査・仮説・否定仮説・切り分け計画・証拠）。要点:
+
+- **数値（check run・dev exe・INPUT_LOG=1・dbg OFF）**: seat1 save avg **885,837us**（n=206）/ seat2 **926,331us**（n=200）。saveState 2.4ms + checksum 2.2ms = 計測 ~4.6ms → **~880ms 未説明**。step avg 32.9ms(seat1,max 3.36s)/5.5ms(seat2,max 89ms)。load 5733us×1/0。
+- **静的絞込（ggpo_session.cpp:776-961）**: span 内 tSave2(834)→end(948) の**唯一実文 = `[ggpo:state-checksum]` cerr 行**（841-845・INPUT_LOG 有効・dbg block 846-947 は skip・dbg OFF 確認済み）。stderr=ファイルリダイレクト（launch_runner `Start-Process -RedirectStandardError`・パイプでない）。peer-stats は buffered＋save span の外。⇒ **~880ms は cerr 書き込み自体 or span 内 OS descheduling/page fault**。
+- **既存ログ調査（scratch/*.log 全パターン）**: save avg は **fast ~4-17ms**（ctrlA/A2/C/D/D2/D2b/D2c/E・badge_relay・online_*・nat_*・step2prod 等 多数）と **slow ~890ms-3.2s**（hidwire_chk・item2_cs2/C2/E3/E3b 同晩・ggpo_dbg・synctest_delta・strata_9/10・rbv・p2p_local2・r2）に二分。
+- **config 非依存（決定的）**: ctrlA（fast 3966us）と hidwire_chk（slow 885837us）は**同一 header**（target 6700・frame_delay=2・loopback・dbg OFF・n=206/200）。C2(slow)とD2c(fast)も同一 target 6600。→ frame 数/target/config でない。
+- **intermittent**: 同晩に slow/fast 時間交番（cs2 slow→ctrlA fast→…→C2 slow→D2 fast→E3 slow→D2b fast→E3b slow→D2c fast→hidwire_chk slow）。単調蓄積せず。
+- **HID 差分でない**: slow 群 cs2/C2/E3/E3b（20:00-20:59）は HID 配線前・seat2 script も slow。
+- **仮説（未確定）**: (1) R4 code hypothesis「intermittent ~970ms gap・OS-level wait (memory pressure/descheduling)」（ggpo_session.cpp:180-184・phase-timing diagnostic 構築済み・check run save avg ≈ R4 gap）。(2) **S: が機械式 HDD**（`Get-PSDrive S`=DriveType3/NTFS/SUBHDD・物理 ST8000DM004-2U9188 8TB SATA HDD 候補・**推測未確定**）→ stderr+ISO+background I/O 競合で断続書込遅延の可能性（**単純帰属しない**・環境競合源未特定）。
+- **否定仮説**: パイプブロッキング（=ファイル）/dbg selfcheck（OFF）/peer-stats per-frame（buffered・span外）/frame数/target（ctrlA同一）/HID配線（slow群は配線前）/config差（header同一）。
+- **残る不明（次 run のみ確定）**: cerr か descheduling か / 哪个 phase に落ちるか（check run PHASE_TIMING 未設定・`[ggpo:phase]` 0行）/ 断続 trigger / seat1 step max 3.36s 非対称。
+- **切り分け計画（既存 env・コード変更なし）**: (1) `PS2X_GGPO_PHASE_TIMING=1`+`PS2X_PHASE_TIMING_AGG_MS=2000` → `[ggpo:phase:agg]` window 集約（addInput/syncInput/seatLog/step/advFrame・per-frame 書き込みなし廉価）で save_avg vs advFrame_avg 比較。(2) OBS split（`PS2X_ONLINE_OBS_CHECKSUM=1` のみ vs `OBS_PEERSTATS=1` のみ vs INPUT_LOG master・ggpo_session.cpp:155-178 既存 gate）で checksum cerr 書き込みか descheduling か判別。(3) release 同条件 run = 再現試行（~880ms 再現→恒常 / ~6ms→transient）。
+
+**判断事項（記録）**: save gap = **KI-20261215-46**（断続的・非 block・run 完走+checksum rate=1.0+entry 6501/6501 一致のため tonight の plumbing/ON 対照 PASS は維持）。根本切り分け = phase timing + OBS split **短 run**（ユーザー条件「新 diag は長 run 前に短い ON/OFF 対照」遵守・AGG mode + OBS split は既存廉価観測）。**今夜は修復に枝打たない**（AGENTS.md「非必須問題は known-issues に記録して枝打たず」）。Phase B 実装も今夜しない（スコープ遵守・上記理由）。
+
+#### 次工程（順序）
+
+1. **Release LTCG build 完了通知待ち**（ポーリングしない）→ exe/manifest/flagcheck 確認（exe 更新日時/サイズ・`build-manifests/` sidecar・flagcheck PASS）。
+2. **暗転明け同条件確認 run**（release exe・check run 同条件: seat1 `-LocalInput hid -PadVidPid 054C:0DF2`・seat2 `-LocalInput script`・`-InputLog -PadReadDiag`・target 6700・両 window 可視・自動入力代替なし・seat1 HID idle=released）→ 判定: `[ggpo:timing]` save（~880ms 再現? ~6ms?）+ pace + checksum 一致 + entry frame 一致 + missing-target 0。**「暗転明け」解釈**: battle entry（6501）到達＋-entry 後（暗転明け）区間の同条件確認（check run = 6501→6700）。save ~880ms 再現 → 後続 phase-timing 切り分け run へ; ~6ms → transient 記録し次工程へ。
+3. **記録**（追加62: release run 結果）＋ **commit/push**（同時・未push 溜めない・ソース必須）。
+4. **Phase B 実装** = user 実機テスト窓（明日）後 or release run 後のタスク（判断事項・今夜しない）。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除

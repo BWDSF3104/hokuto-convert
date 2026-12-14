@@ -1,0 +1,75 @@
+# GGPO save callback 断続的 ~900ms gap（save span 内未説明時間）
+
+**Date**: 2026-12-15
+**Status**: Open（断続的・非 block・run 完走 + checksum 一致するため検証は可）。根本切り分けは phase timing + OBS split 短 run 待ち。
+
+## 経緯
+
+- check run `hidwire_chk`（2026-12-14 23:52-23:56 JST・dev exe・INPUT_LOG=1・dbg OFF・2seat online loopback・target 6700）で `[ggpo:timing] save` avg = **seat1 885,837us / seat2 926,331us**（n=206/200）。一方 saveState avg 2.4ms + checksum avg 2.2ms = 計測済み作業 ~4.6ms → **~880ms が save span 内で未説明**。
+- 既存ログ全調査（scratch/*.log）で save avg は **fast cluster ~4-17ms**（多数）と **slow cluster ~890ms-3.2s** に二分。check run は slow cluster。
+- R4 code comment（ggpo_session.cpp:180-184）が既に「intermittent ~970ms/frame gap … OS-level wait (memory pressure / descheduling)」を記録し、phase-timing diagnostic（`PS2X_GGPO_PHASE_TIMING` + `PS2X_PHASE_TIMING_AGG_MS`）を構築済み。check run の save avg 885/926ms ≈ R4 gap ~970ms → 同一現象の候補。
+
+## 数値（check run・条件: dev exe・INPUT_LOG=1・dbg OFF・frame_delay=2・loopback・target 6700）
+
+| seat | save avg | saveState avg | checksum avg | step avg | step max | load |
+|---|---|---|---|---|---|---|
+| seat1 (n=206) | 885,837us | 2,394us | 2,157us | 32,860us | 3,360,340us | 5,733us ×1 |
+| seat2 (n=200) | 926,331us | 2,425us | 2,173us | 5,466us | 89,189us | 0 |
+
+save span = tSave0(ggpo_session.cpp:784)→span end(:948)。min 10.6/11.4ms、max 1.36s/2.23s。両 seat 対称的 → run 内では系統的。
+
+## 静的解析（ggpo_session.cpp:776-961 実測）
+
+- save callback 内: tSave0→tSave1(:820) = saveState 分岐（base: full saveState + resetRdramDirtyTracking / delta: saveStateDelta）= 計測 2.4ms。tSave1→tSave2(:834) = `ggpoSessionRdramHash64`（live rdram 32MB）= 計測 2.2ms。
+- **tSave2(:834)→span end(:948) の唯一の実文** = `[ggpo:state-checksum]` cerr 行（:841-845・INPUT_LOG=1 で有効・endl flush）。dbg ブロック（:846-947）= **skip**（dbg OFF 確認: `[ggpo:dbg]` 0 行・`PS2X_GGPO_DEBUG` 未設定）。
+- ⇒ **~880ms は (i) cerr 書き込み自体、または (ii) span 内の OS descheduling/page fault** のいずれか。
+- 呼び出し経路: `cb.save_game_state = &ggpoSession_saveState`（:260）= GGPO C core callback（main thread・GGPO 呼び出し内・span は callback 本体のみ）。
+- stderr 収集: `online_seat_launch.ps1:188` → `launch_runner.ps1` `Start-Process -RedirectStandardError $errLog` = **OS ファイルリダイレクト**（パイプドレインではない）。
+- peer-stats: `logPeerStats`（:700-744）= 毎フレーム `ggpo_get_network_stats` 計測 + ostringstream 構築・cerr は **buffered**（300 ごと/exit flush・f322610）→ main.cpp:1689 ループから呼ばれ **save span の外**。
+
+## 既存ログ調査（save avg 全パターン・config 非依存が決定的）
+
+- **fast cluster ~4-17ms**: badge_relay 4.2 / ggpo_b114 5.5 / cross 3.9 / nat_* 4.5 / online_* 3.8-8.3 / step2prod・stepc 3.9-4.0 / speedprof_i 4.0 / i83a40* 4.7-5.8 / **item2_ctrlA 3.97・A2 4.65・C 4.74・D 4.45・D2 5.39・D2b 4.56・D2c 6.24・E 4.85** / strata_7・8 6.3（ms）。
+- **slow cluster ~890ms-3.2s**: **hidwire_chk 885/926** / **item2_cs2 969・C2 959/1013・E3 948/993・E3b 894/916**（同晩 20:00-20:59）/ ggpo_dbg 1.07s（dbg ON・selfcheck）/ synctest_delta 3.2s / strata_9 2.76s・strata_10 1.0s / rbv_a/b 1.05s / p2p_local2 165-169ms / r2 72-74ms。
+- **config 非依存**: ctrlA（fast 3966us）と hidwire_chk（slow 885837us）は **同一 header**（target_frames=6700・frame_delay=2・players=2・loopback 25500/25501・dbg OFF）。C2（slow・target 6600）と D2c（fast・target 6600）も同一。ctrlA n=206/200 = hidwire_chk n=206/200 → **frame 数/target も差分でない**。
+- **時間交番（intermittent）**: 同晩に slow/fast 交替 — cs2(20:00 slow)→ctrlA(20:06 fast)→C/D/E/A2(20:26-20:30 fast)→C2(20:36 slow)→D2(20:37 fast)→E3(20:43 slow)→D2b(20:52 fast)→E3b(20:59 slow)→D2c(21:40 fast)→hidwire_chk(23:56 slow)。⇒ **単調蓄積せず断続発生**。
+- **HID 配線は差分でない**: slow 群 cs2/C2/E3/E3b（20:00-20:59）は HID 配線**前**（23:51 build 前・`PS2X_ONLINE_LOCAL_INPUT` 未設定）で slow。hidwire_chk seat2（script・readHidDirect 非呼び）も slow → HID 経路は原因でない。
+
+## 仮説（記録・未確定）
+
+1. **OS-level wait / descheduling（R4 code hypothesis）**: 断続的 ~970ms gap = memory pressure / descheduling。phase-timing diagnostic で哪个 phase に落ちるか特定可能（未実行）。
+2. **S: ドライブ I/O 競合（候補・未確定）**: `Get-PSDrive S` = DriveType 3（ローカル）・NTFS・ボリューム SUBHDD・free 5.3TB/used 2.6TB。物理ドライブに ST8000DM004-2U9188（Seagate 8TB・SATA/IDE = **機械式 HDD**）→ S: は機械式 HDD と**推測**（未確定）。stderr 書き込み + ゲーム ISO 読込 + background I/O が同一 HDD で競合すると断続的な書き込み遅延が可能。**単純帰属しない**（user 条件「Strata 競合へ単純帰属しない」遵守・環境競合源は未特定）。
+
+## 否定された仮説
+
+- パイプブロッキング（stderr = ファイルリダイレクト）。
+- dbg selfcheck（dbg OFF・`[ggpo:dbg]` 0 行）。
+- peer-stats per-frame 書き込み（buffered・save span の外）。
+- frame 数/target（ctrlA が hidwire_chk と同一 n・同一 target で fast）。
+- HID 配線（slow 群は配線前・seat2 script も slow）。
+- config 差（header 同一）。
+
+## 残る不明（次 run でのみ確定可能）
+
+1. ~880ms は cerr 書き込み自体か、span 内 OS descheduling/page fault か — phase timing + OBS split で判別可能（未実行）。
+2. gap が哪个 phase（addInput/syncInput/seatLog/step/advFrame）に落ちるか — check run は PHASE_TIMING 未設定（`[ggpo:phase]` 0 行）→ phase 内訳未知。
+3. 断続発生の trigger（環境競合源）— 既存ログで特定不能。
+4. seat1 step max 3.36s / seat2 89ms の非対称 — 未説明（readHidDirect は step span の外）。
+
+## 切り分け計画（既存 env のみ・コード変更なし）
+
+- **Phase timing**: `PS2X_GGPO_PHASE_TIMING=1` + `PS2X_PHASE_TIMING_AGG_MS=2000` → `[ggpo:phase:agg]` が 2 秒 window ごとに addInput_avg/syncInput_avg/seatLog_avg/step_avg/step_max/advFrame_avg/advFrame_max を出力（ggpo_session.cpp:630-688・window 集約 = per-frame 書き込みなし・廉価）。save_avg と advFrame_avg を比較: advFrame≈900ms かつ save≈880ms → save ⊂ advFrame・gap は GGPO core/descheduling。他 phase 優位 → 別原因。
+- **OBS split A/B**（ggpo_session.cpp:155-178・既存 gate）: `PS2X_ONLINE_OBS_CHECKSUM=1` のみ（checksum cerr per-frame・peerstats/event log なし）vs `PS2X_ONLINE_OBS_PEERSTATS=1` のみ vs INPUT_LOG master。**OBS_CHECKSUM のみで fast（~6ms）→ checksum 書き込み（cerr）が原因。仍 slow → descheduling**。
+- **同条件再現**: release LTCG 同条件 run（target 6700・check run 同 env）= 再現試行。save ~880ms 再現 → release exe で恒常。~6ms → check-run 固有 transient。
+
+## 証拠
+
+- check run logs: `scratch/hidwire_chk_seat1_err.log` / `scratch/hidwire_chk_seat2_err.log`（`[ggpo:timing]` サマリー・checksum 行・rollback・peer-stats）。
+- 比較 logs: `scratch/item2_ctrlA_seat1_err.log`（fast・同一 target/n）/ `scratch/item2_ctrlD2c_seat1_err.log`（fast 6.2ms）/ `scratch/item2_ctrlC2_seat1_err.log`・`item2_ctrlE3_seat1_err.log`・`item2_ctrlE3b_seat1_err.log`・`item2_cs2_seat1_err.log`（slow・同晩）。
+- コード: `scratch/vendor_unified/PS2Recomp/ps2xRuntime/src/runner/ggpo_session.cpp:776-961`（onSaveGameState）・`:155-190`（OBS gates）・`:180-184`（R4 hypothesis comment）・`:630-688`（phase timing agg）・`:260`（callback 登録）。`tools/run/online_seat_launch.ps1:188` + `tools/run/launch_runner.ps1`（stderr ファイルリダイレクト）。
+- ドライブ: `Get-PSDrive S`（DriveType 3・NTFS・SUBHDD）+ `Get-CimInstance Win32_DiskDrive`（ST8000DM004-2U9188 SATA HDD 候補）。
+
+## 備考
+
+- task 記録: `docs/ai/tasks/2026-12-09-ggpo-online-stage.md` 追加61（save 内訳分析節）。
+- 非 block: run は完走し checksum 一致（rate=1.0）・entry frame 一致（6501/6501）→  tonight の plumbing/ON 対照検証は PASS のまま。slow cluster は性能問題として別追跡。
