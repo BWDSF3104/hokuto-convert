@@ -4302,6 +4302,77 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
 3. **記録**（追加62: release run 結果）＋ **commit/push**（同時・未push 溜めない・ソース必須）。
 4. **Phase B 実装** = user 実機テスト窓（明日）後 or release run 後のタスク（判断事項・今夜しない）。
 
+### 追加62（2026-12-15）: build 待ち並行 task 結果 — 入力反映実施計画／Phase B 実装準備／phase timing 最小案／暗転明け性能低下ログ解析／profiles 移行前提／backlog 棚卸し
+
+**文脈（ユーザー指示 2026-12-15 01:1x JST）**: build 待ちに順序 1-6 で並行作業、主線（release run）を止めない。コード変更/再build は current build と競合しない範囲に限定、競合するものは設計・記録まで。結果は記録 + commit/push 同時。**6 項目すべて設計・記録・分析として完了**（vendor tree＝build 対象は非編集・競合なし・ツール/ドキュメントのみ）。
+
+#### Task 1: 入力反映完全確認の実施計画（確定）
+
+**目的**: 各 seat の入力が GGPO 経由で確定し **両画面**へ正しい frame で反映されること（取りこぼし/二重/desync なし）を確認。決定論的 script 入力版（人間不要・release run 後実施可）と HID 版（実機・明日）で同一判定框架。
+
+**入力経路（grounding・main.cpp/ggpo_session.cpp 実測）**: own input = `onlineLocalButtons(frameNo)`（main.cpp:706-772: scriptEvents [`PS2X_ONLINE_INPUT`/`_FILE`] > nav [`kStartPressed`=0xFFF7 窓] > HID [`readHidDirect`] > released）。SESSION phase: own → `ggpo.advanceOneFrame(own)`（main.cpp:1654）→ `ggpo_add_local_input` → `ggpo_synchronize_input` → inputs[] → `runtime.step(FrameInput{frameNo, inputs[0], inputs[1], true})`（ggpo_session.cpp:598-620）→ injected mask → game readState → 画面。frame_delay=2。peer-wait barrier（rc=4 → pumpNetwork retry・main.cpp:1659-1695・60s timeout）。
+
+**両seat異なる入力列**: 各 seat own script = 独立 env — seat1 `PS2X_ONLINE_INPUT=<seq1>`（例 SQUARE@S1・CROSS@S3・TRIANGLE@S5…）、seat2 `PS2X_ONLINE_INPUT=<seq2>`（別列: TRIANGLE@S2・CIRCLE@S4・SQUARE@S6…）。`PS2X_ONLINE_INPUT_P2`（main.cpp:651-663）は LOCAL（pre-session）P2 専用 → session phase では不使用。
+
+**frame timing（判定框架）**:
+- **入力 frame** = script ev.start（`[input:script]` press 行・seat 別・main.cpp:714-722）。
+- **確定 frame** = peer 入力が sync 確定した frame。期待 ≈ 入力 frame + frame_delay(2) + network lag。`[ggpo:seat]`（sent/in0/in1/stepped・`PS2X_GGPO_SEAT_LOG=1` 要・ggpo_session.cpp:608-618）+ peer-stats（local_behind/remote_behind）で決定。
+- **両画面反映 frame** = 入力が画面に見え始める frame = 確定 frame（両 machine が同一確定 input で step）。**prediction caveat**: GGPO は peer 入力を prediction（前回値）→ prediction≠確定なら rollback し反映 frame がずれる（深度は `[ggpo:rollback]`）。
+- **rollback 深度** = `[ggpo:rollback]` depth（lastSaved - loaded・ggpo_session.cpp:971-979）。正常 ≤ frame_delay + 余裕。過大 = 失敗。
+
+**観測可能性**: `[input:script]` press/release（入力 edge）/ `[ggpo:seat]`（sent vs in0/in1 vs stepped・SEAT_LOG=1）/ `[ggpo:state-checksum]`（cross-seat 状態一致・INPUT_LOG）/ `[ggpo:rollback]`（深度）/ peer-stats（behind）/ `[r013:capture]`（vblank/path/result）/ `[padread]`（HID 版 edge・cap 128/run）。
+
+**capture 比較**: `PS2X_ONLINE_CAPTURE_FRAMES=<vblank tick list>` + `PS2X_ONLINE_CAPTURE_DIR` → step() frame boundary（guest paused・quiescent・ps2_runtime.cpp:6514-6532）で `capture_f<tick>.png`（`pcsx2gs::snapshot`）。**capture は vblank tick key・frameNo でない** → tick↔frameNo mapping を事前に確立（`[r013:capture]` 行 or run log から）。比較: (1) **cross-seat 同一性** = seat1 vs seat2 同 tick PNG（両 machine 同一状態 sim → 一致すべき・desync 検証）(2) **反映前後** = 入力前 baseline vs 確定 frame vs 反映 frame+N（入力で可視変化すべき）。rollback 再 sim は同 tick 再 capture（決定論的 overwrite・no-op）。
+
+**失敗条件**: (1) 入力未反映（反映 frame で画面無変化/capture 前後同一）(2) 反映 frame ≠ 確定 frame（desync）(3) 両seat反映差（seat1 vs seat2 capture/checksum 不一致 → divergence）(4) checksum 不一致（cross-seat）→ desync (5) rollback 深度過大（> frame_delay+閾値）→ 不安定 (6) 入力取りこぼし（`[input:script]` edge 欠落）or 二重反映（edge 二重計上）(7) peer-wait barrier timeout（rc=4 非回復 → 60s timeout stop）。
+
+**harness 前提（ツール変更・再build 不要・build 非競合・実施時に実装）**: `online_seat_launch.ps1` は `-InputScript`（seat 別 `PS2X_ONLINE_INPUT`）と `-SeatLog`（`PS2X_GGPO_SEAT_LOG=1`）スイッチ **未対応** → 追加要（または env 直接渡しか）。既存対応: LocalInput/PadVidPid/InputLog/PadReadDiag/CaptureFrames/CaptureDir/TargetFrames。
+
+**判定**: script 版 = release run 後実施可（決定論・人間不要）。HID 版（seat1 実機＋seat2 script）= 明日実機テスト（判定框架同一）。
+
+#### Task 2: Phase B 実装前の静的準備（→ decisions 展開・要点）
+
+`decisions/2026-12-15-phase-b-charselect-snapshot-redesign.md`「実装手順＋受入条件」節に具体化（同ファイル参照）。要点: 実装手順 = (b) seat2 LOCAL mapping 反転（main.cpp:1635-1642・`localSeat>=2` で buttons↔p2Mask swap）/ (c) chrono 計測（main.cpp:1591-1619 dump/load hook・saveState/writeToFile と readFromFile/loadState それぞれ）/ (a) 共通 snapshot（env+asset・コード不要）/ (d) 上書き検証（既存 hook・二重load は LOAD_AT2 追加）/ (e) ready barrier trigger 検証（SESSION_AT=ready・コード不要）。受入条件 = 入口 frame 一致＋開始 checksum 一致＋chrono ms 出力＋assetB 上書き一致。**実装は次タスク**（今夜しない: スコープ/build 競合/実機依存）。
+
+#### Task 3: save~880ms 切り分け phase timing 最小案（→ KI 展開・要点）
+
+`KI-20261215-46`「切り分け最小案」節に具体化。要点: (1) frame レベル = 既存 AGG mode（`PS2X_GGPO_PHASE_TIMING=1` + `PS2X_PHASE_TIMING_AGG_MS=2000`・window 集約・per-frame 書き込みなし）→ **終端 flush 要**（agg buffer は advanceOneFrame:654-657 static local・printTimingSummary:1131-1150 は flush しない → member 化 + shutdown flush・コード変更）。(2) save 内部切り分け = **OBS split**（既存・コード不要: `PS2X_ONLINE_OBS_CHECKSUM=1` のみ vs `OBS_PEERSTATS=1` のみ vs INPUT_LOG master）→ CHECKSUM のみ fast = cerr 書込コスト / 仍 slow = descheduling。(3) 任意 = save 内 cerr timing（tSave2→cerr→end 計測・集約+終端 flush・コード変更・OBS 不十分時）。切り分け論理: save_avg vs advFrame_avg 比較 → gap が save 内と確認 → OBS split で cerr/descheduling 切り分け。
+
+#### Task 4: 暗転明け性能低下 vs HID 配線前 slow 群（同型検証）
+
+**結論: 同型。暗転明け（session/battle phase）性能低下は HID 配線前から存在。**
+- save avg（session phase = 暗転明け指標）slow 群 ~890ms-1s に **HID 配線前** run 含む: item2_cs2（969ms・20:00）/ C2（959/1013ms・20:36）/ E3（948/993ms・20:43）/ E3b（894/916ms・20:59）— いずれも HID 配線 commit d632b96（build 23:51）**前**。HID 配線後: hidwire_chk（885/926ms・23:56）。
+- 同条件: dbg OFF・loopback・target 6600/6700・frame_delay=2・2seat・config 非依存（fast 群 ctrlA 等も同一 header）。
+- fast 群 ~4-17ms（ctrlA/A2/C/D/D2/D2b/D2c/E・badge_relay・online_*・nat_* 等）が slow 群と同晩時間交番 → intermittent・単調でない。
+- **LOCAL phase（暗転前）pace**: save 指標は網羅せず（session なし）。「対戦前スムーズ」（追加44/45）は LOCAL phase 観察。slow 群でも LOCAL phase 低下があったか = **未確認**（save avg は session phase のみ・正直記録）。
+- 判定: 暗転明け性能低下（save ~900ms）は HID 配線前/後で同型（intermittent・config 非依存）→ **HID 配線は無関係（既存事象）**。根本切り分け = Task 3（phase timing + OBS split）。
+
+#### Task 5: profiles 分離 live 移行の前提（静的整理・live profiles 非上書き）
+
+**現状（grounding・relay-profiles.json 実測）**: canonical = `tools/build/profiles/relay-profiles.json`（87 profiles）= **flat schema**: 各 profile が host 固有値をハードコード — `workRoot`（`C:\Build\HokutoConvert`＝.114 / `C:\Build\relay-test`）・runCommand/buildCommand/configureCommand 内絶対パス（toolchain `C:\Program Files (x86)\...\VS\2022\BuildTools`・GS DLL `C:\Build\HokutoConvert\scratch\build\pcsx2gs\...`・ISO/exe `C:\Build\HokutoConvert\scratch\...` or 相対 `scratch\...`）。**`{{host.X}}` placeholder は現行 live に不在**（v2 提案は検証済・保管・live :not）。relay（.114）は runCommand を remote shell へ素通し → placeholder 未解決。`check_relay_profiles.py`（CANON=relay-profiles.json）= live→canonical 単方向 drift check のみ。
+**前提（live 移行 blocker）**:
+1. **relay 側 placeholder resolver**（主 blocker・非自明）: command 実行前に `{{host.X}}` → host 値置換。host registry（host→{root, toolchain, GS path, ...} map）。実装箇所 = relay launcher（.114 側・runCommand dispatch 前）。現行未実装。
+2. **host 選択機構**: host（114/104）選択 + その host 値適用。profile が target host 指定 or launcher が context 選択。リスク: 選択誤 → path 誤。toolchain path 仮定（VS install 場所が host 差 → dedicated host 項目要）。
+3. **schema 改訂**（host 分離項目）: workRoot/toolchain/GS path を `{{host.X}}` へ抽出 → 87 profiles 一括変更 = user 承認 gate（後回し済）。
+4. **canonical↔live 双方向生成**: 現行単方向（live→canonical）→ 双方向は schema 改訂要。
+5. **段階 rollout**: 87 profiles + resolver 一括 = 高リスク → 段階（ユーザー「既存 profile を壊す一括移行しない」遵守）。
+**推奨（既存・維持）**: 現行 flat schema を正本維持・v2 変換は検証済 proposal 保管・live 移行は resolver + host 選択の設計/承認後に延期。再提示条件（backlog P2）: build 経路（B13 Release LTCG 基準）/incremental LTCG 同等性/ファイアウォール preflight 安定後。**live profiles 非上書き**（本 task は整理のみ・変更不要）。
+
+#### Task 6: backlog/task 記録の棚卸し（再開条件の散在確認）
+
+**棚卸し結果**:
+- **profiles 分離 live 移行**: backlog P2（16）に再提示条件あり ✓ + task file 追加28/29。→ 記録済（散在でない）。
+- **incremental LTCG 既定化**: task file のみ（追加60/61・再開条件 = Track B 検証〔savevucode/parts 揺れ・rdram core field 一致〕+ Manifest class/flagcheck）。**backlog 未載** → 散在。
+- **確定 barrier 実装**: task file のみ（追加59/60/61・再開条件 = Phase B snapshot 入口一致確認で不要か先確認）。**backlog 未載** → 散在。
+- **GGPO オンライン stage 残課題**: backlog P2（15）✓。
+- **P0 jump-in/R004/R006**: backlog + 各 task file + reference 正典（r004-jump-in-gap-loop.md 等）に再開条件 record 済 → 散在でない。
+**統合（修正）**: incremental LTCG 既定化 + 確定 barrier 実装を backlog P2 に再開条件付きで追加（保留項目の再開条件の単一窓口 = backlog + task file 正典を明確化）。→ backlog 編集参照。
+
+#### 判断事項＋次工程
+
+- **判断事項（記録）**: Task 1 harness 前提（-InputScript/-SeatLog スイッチ）= 実施時に実装（ツール変更・再build 不要・build 非競合）。Task 2 実装 = 次タスク（user 実機テスト窓後 or release run 後）。Task 3 終端 flush + save 内 cerr timing = コード変更（vendor tree）→ build 後実装。Task 5 live 移行 = 延期（resolver+host 選択設計/承認待ち・再提示条件 backlog P2）。
+- **次工程**: Release LTCG build 完了通知待ち（ポーリングしない）→ 暗転明け同条件確認 run（主線・追加61 次工程どおり）→ 追加63 記録 + commit/push。並行 task 1-6 は記録完了（本追加62）。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除

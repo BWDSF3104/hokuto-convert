@@ -80,6 +80,42 @@
 - session phase seat 固定は D1 実証済み（drift=0・追加記録）→ LOCAL phase のみ修正でよい。
 - 本設計は未実装・未検証（実装時に入口 frame + checksum で検証）。
 
+## 実装手順＋受入条件（2026-12-15 具体化・Task 2）
+
+**実装は次タスク**（user 実機テスト窓後 or release run 後・今夜は設計記録のみ）。手順は依存順に並べる。コード変更は (b)(c) のみ（+ 任意 (d) 二重load）。(a)(e) は既存機構（env + asset・コード不要）。
+
+### 実装手順（依存順）
+
+1. **(c) chrono 計測**（最前・他検証の前提）— `main.cpp:1591-1619` dump/load hook に `std::chrono::steady_clock` 追加:
+   - dump: `saveState()` と `writeToFile()` を **それぞれ** 計測 → `[state-dump]` に `save_ms=` / `write_ms=` 追加。
+   - load: `readFromFile()` と `loadState()` を **それぞれ** 計測 → `[state-load]` に `read_ms=` / `load_ms=` 追加。
+   - 目的: snapshot 保存/復元コストの定量化（追加60「保存/復元それぞれの秒数」）。
+2. **(b) seat 固定マッピング（LOCAL phase）**— `main.cpp:1635-1642` LOCAL step:
+   - 現状: 両machine `FrameInput.buttons = onlineLocalButtons`（own→P1）・`p2Mask = csP2State`（peer→P2）。
+   - 修正: `localSeat >= 2` のとき **swap** — `buttons = csP2State`（peer=seat1→P1）・`p2Mask = onlineLocalButtons`（own=seat2→P2）。seat1 は現状維持（own→P1・peer→P2）。
+   - `sendMask(onlineLocalButtons)`（own 送信）は **変更なし**（peer が受信して固定 port へ路由）。`useP2 = csP2Applied` 据え置き。
+   - P2a 単機パス（`scriptEventsP2`・csSync 非アクティブ・non-csSync 分岐）は **現状維持**。
+   - ねらい: 両machine で seat1→P1/seat2→P2（session phase inputs[0]/inputs[1] 規約と一致）→ charselect state 両者一致。
+3. **(a) 共通 snapshot asset 生成＋両seat LOAD**（コード不要・env + asset）:
+   - 参照 run（単機 or seat1）: `PS2X_STATE_DUMP_AT=4400` + `PS2X_STATE_DUMP_PATH=<asset>` → frame 4400 で dump（charselect 確定前 point・X は要確認）。
+   - 実 run: 両seat `PS2X_STATE_LOAD_AT=4400` + `PS2X_STATE_LOAD_PATH=<asset>` → 両者が frame 4400 で LOAD → 同一 phase/state。
+   - loopback = 共通パス。LAN = asset out-of-band 配布（両seat 同一 path/asset）。
+4. **(d) 上書き検証**（既存 hook・コード不要）: assetB（別キャラ/frame）を単一 LOAD hook で LOAD → 4400 以降 checksum が assetB 参照進行と一致 = 上書き成功。**A→B 二重 load**（loaded state 上書き）は `PS2X_STATE_LOAD_AT2`/`_PATH2` 追加（コード変更・任意・二重 load 検証が要るときのみ）。
+5. **(e) ready barrier trigger 検証**（コード不要・env）: `PS2X_ONLINE_SESSION_AT=ready` + snapshot 入口一致 run → trigger 発火（done-edge 0x39249C ∈ {0x13,0xd} 到達 + waitForPeerSync 通過 + GGPO 開始）を確認。**wall（I.81・loading machine 14 凍結・done 未達）存続なら trigger 発火不能 → 報告（方向分岐・代替 trigger〔snapshot 入口一致 + 既定 battle entry 6501〕へ）**。
+
+### 受入条件
+
+| 項目 | 受入条件 | 証拠 |
+|---|---|---|
+| (a) 共通 snapshot | 両seat が frame 4400 で同一 asset LOAD → 4400 時 checksum 一致 | `[state-load]` 両seat + `[ggpo:state-checksum]` 4400 一致 |
+| (b) seat 固定 | 両machine LOCAL charselect state 一致 → 入口 frame 一致（両 6501） | `[online] battle entry frame` 両seat 一致 |
+| (c) chrono | `[state-dump]`/`[state-load]` に ms（save/write/read/load それぞれ） | ログ行 |
+| (d) 上書き検証 | assetB LOAD → 4400 以降 checksum が assetB 参照進行と一致 | `[ggpo:state-checksum]` 比較 |
+| (e) ready barrier | SESSION_AT=ready run で trigger 発火 + GGPO 開始（wall 存続なら報告） | done-edge ログ + session established |
+| **総合（合格）** | **対戦入口 frame 一致 + 開始 checksum 一致**（既存基準） | entry frame + 開始時 `[ggpo:state-checksum]` 両seat 一致 |
+
+**検証 run**: snapshot 入口一致 run（(a)+(b) 後）→ 入口 frame + 開始 checksum。chrono（(c)）→ dump/load ms。上書き（(d)）→ assetB。ready barrier（(e)）→ SESSION_AT=ready。**全て release LTCG exe**（判定 exe・dev exe 不使用・ユーザー条件）。
+
 ## 未解決・推奨
 
 - **ready barrier trigger の発火**: I.81 wall（done 未達）が存続するか、Phase B conditions で確認要。推奨: 実装時に `SESSION_AT=ready` で snapshot 入口一致 run を実施し、trigger 発火（done-edge 到達 + waitForPeerSync 通過）を確認。発火不能なら代替 trigger（snapshot 入口一致 + 既定 battle entry 6501）へ切替（方向分岐・ユーザー報告）。

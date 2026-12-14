@@ -62,6 +62,28 @@ save span = tSave0(ggpo_session.cpp:784)→span end(:948)。min 10.6/11.4ms、ma
 - **OBS split A/B**（ggpo_session.cpp:155-178・既存 gate）: `PS2X_ONLINE_OBS_CHECKSUM=1` のみ（checksum cerr per-frame・peerstats/event log なし）vs `PS2X_ONLINE_OBS_PEERSTATS=1` のみ vs INPUT_LOG master。**OBS_CHECKSUM のみで fast（~6ms）→ checksum 書き込み（cerr）が原因。仍 slow → descheduling**。
 - **同条件再現**: release LTCG 同条件 run（target 6700・check run 同 env）= 再現試行。save ~880ms 再現 → release exe で恒常。~6ms → check-run 固有 transient。
 
+## phase timing 最小案（Task 3 具体化・2026-12-15）
+
+**要件（ユーザー）**: per-frame 書き込みで対象を変えず（非侵入）、集約して終端 flush。
+
+**既存機構の評価**:
+- **AGG mode（既存・`PS2X_GGPO_PHASE_TIMING=1` + `PS2X_PHASE_TIMING_AGG_MS=<window>`）**: `[ggpo:phase:agg]` を window ごと 1 行（addInput_avg/syncInput_avg/seatLog_avg/step_avg/step_max/advFrame_avg/advFrame_max・ggpo_session.cpp:630-688）。**per-frame 書き込みなし＝要件充足（集約・非侵入）**。
+- **ギャップ（終端 flush 欠落）**: agg buffer は `advanceOneFrame` 内 **static local**（:654-657 aggAdd/aggSync/…/aggStart）。`printTimingSummary()`（:1131-1150）は save/saveState/checksum/load/step のみ出力し **agg buffer を flush しない** → run 終端時の未完了 window（< kPhaseAggMs）のデータは **loss**。static local は printTimingSummary から scope 外 → 終端 flush は **member 化 + shutdown/printTimingSummary での flush** が必要（コード変更）。
+
+**最小案（段階・競合を避けて build 後実装）**:
+1. **frame レベル（既存・コード不要・即実施可）**: `PS2X_GGPO_PHASE_TIMING=1` + `PS2X_PHASE_TIMING_AGG_MS=2000` で run → window ごとに phase 内訳。終端 flush 未実装でも window ≪ run 時間なら loss は末尾 1 window のみ（許容）。**save_avg（既存 `_saveTiming`）と advFrame_avg（AGG）を比較**: advFrame≈900ms かつ save≈880ms → gap は advFrame 内＝save callback 内と確定。
+2. **save 内部切り分け（既存 OBS split・コード不要・即実施可）**: `PS2X_ONLINE_OBS_CHECKSUM=1` のみ（checksum cerr per-frame・peerstats/event log なし）vs `PS2X_ONLINE_OBS_PEERSTATS=1` のみ vs INPUT_LOG master。**OBS_CHECKSUM のみで fast（~6ms）→ checksum cerr 書き込み（S: HDD 競合候補）が原因。仍 slow → OS descheduling**（cerr でない）。
+3. **終端 flush（コード変更・build 後・任意）**: agg buffer を member 化（`m_aggAdd` 等）+ `shutdown()`/`printTimingSummary()` で未完了 window を flush → 末尾データ loss 解消。per-frame 書き込みは追加しない（AGG 形式維持）。
+4. **save 内 cerr timing（コード変更・build 後・OBS 不十分時のみ）**: `onSaveGameState` で tSave2(834)→cerr 書き込み(841-845)→span end(948) を **別 OpTiming（`_cerrTiming`）で計測**・集約（AGG と同じ window 形式 or printTimingSummary 集計）→ cerr 書き込みコストを直接定量化。**per-frame cerr 書き込みは追加しない**（集約のみ・対象を変えない）。
+
+**切り分け論理（意思決定）**:
+- step 1（AGG）で gap が advFrame/save 内と確認 → step 2（OBS split）で cerr か descheduling か切り分け。
+- OBS split が決定的なら step 3/4（コード変更）は **不要**（既存 env で十分）。
+- OBS split が決定的でない（両方 slow or 両方 fast）なら step 4（save 内 cerr timing）で cerr コストを直接計測。
+- **ユーザー条件遵守**: 新 diag/観測は長 run 前に短い ON/OFF 対照 → step 1/2 は既存廉価観測（AGG=window 集約・OBS=gate 分割）で短 run（~3-5 分・target 6700） sufficient。step 3/4 はコード変更（build 後・短 run で検証）。
+
+**対象を変えない原則**: per-frame cerr 書き込みは peer-stats の 0.3 frame/s 落差の実績（f322610 バッファ化で解消）→ **phase timing / cerr timing は集約（window or summary）のみ・per-frame 書き込み禁止**。これにより計測自体が gap を誘発しない（対象を汚さない）。
+
 ## 証拠
 
 - check run logs: `scratch/hidwire_chk_seat1_err.log` / `scratch/hidwire_chk_seat2_err.log`（`[ggpo:timing]` サマリー・checksum 行・rollback・peer-stats）。
