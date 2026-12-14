@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中
+**Status**: 進行中（追加63: Release LTCG 同条件確認 run hidwire_rel PASS — HID配線 release 作動（seat1 054C:0DF2 選択/seat2 controllers=0 非open）・checksum rate=1.0・entry 6501・missing-target 0・save gap release 再現（seat1 952,978us/seat2 942,522us・dev/LTCG/HID 固有でないと確定）。manifest stale 発見→source_manifest.py 再生成（e4b00dbb41c8b38a・vendor d632b96・gate RELEASE_OK）provenance 復元。並行task6件記録済（追加62））
 **Date**: 2026-12-09
-**Next Action**: 実機コントローラ検証準備完了（追加59）: 正典 -Interactive 改定（-ExePath/-PadVidPid・det/GGPO/合成入力除去・MAP_DUMP・exe存在チェック・canary DryRun 検証済）＋手順書現行tree更新＋controller_map.ini 方向キー D-pad∪スティック — 手順提示済み・ユーザー人間操作待ち。次に Phase B 再設計（共通snapshot両seat LOAD＋seat固定マッピング＋chrono計測→入力イベント同期→ready barrier→GGPO開始・合格=入口frame＋checksum一致）の静的調査/設計/実装（追加60）。並行: vendor保存範囲監査（runner/build待ち時）
+**Next Action**: 次工程: (1) save gap 切り分け = KI-46 phase timing + OBS split 制御run（online_seat_launch へ PhaseTiming/Obs スイッチ追加要・KI-46 修復 follow-up・intermittent のため log on/off 同一環境制御run 推奨）(2) Phase B 実装（decisions/2026-12-15-phase-b・共通snapshot両seatLOAD＋seat固定マッピング＋chrono＋上書き検証・実装手順+受入条件記録済・次タスク・user 実機テスト窓後）(3) user 実機コントローラテスト（明日延期・session established 後操作・harness -InputScript/-SeatLog 追加要 追加62 Task1）。保留: incremental LTCG 既定化／profiles 分離 live 移行／確定 barrier（backlog P2 統合済 追加62 Task6）
 
 ## 意図 / 背景
 
