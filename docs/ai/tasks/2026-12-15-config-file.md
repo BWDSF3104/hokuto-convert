@@ -41,6 +41,13 @@
 
 **controller_map.ini 現況**: INI（[gamepad]・KEY = VALUE・# コメント・「起動時読込・env PS2X_CONTROLLER_MAP 上書き」）＝設定ファイル＋優先順位（env>file）の前例。
 
+**parse モデル確定（controller_map.cpp:166 ParseControllerMapFile・準備で読取）**: `getline`＋Trim＋コメント除外（`#`/`;`）＋section `[...]` 検証＋`KEY = VALUE`＋値カンマトークン検証；任一エラー→`DefaultsParseError`（既定値へ倒し＋source=`defaults (parse error in …: 理由)`）。file open 失敗→`defaults (cannot open file: …)`。成功時 source=`file:<path>`。**settings.ini 設計判断（推奨・実装時確定・user 異議なければ推奨で進行）**:
+- (a) **フォールバック粒度**: controller_map は all-or-nothing（任一エラー→ファイル全体が既定値）。settings.ini は **key 単位フォールバック推奨**（誤/未知 key→その key のみ既定値＋理由ログ、他 key は保持）。理由:  usability（1 誤値で全設定消失を回避）＋要件5「誤った値は理由をログへ出して既定値へ倒す」の key 単位解釈に整合。
+- (b) **優先順位は key 単位 env 上書き**（key ごとに env > file > 既定）。controller_map は env をファイルパス上書きに使う方式で異なるため、settings.ini は key 単位 env 上書き機構を新設必要性。
+- (c) **複数 section**（[session]/[charselect]/[nat]/[input]/[display]/[graphics]）: parser が section+key を設定フィールドへマッピング（controller_map は [gamepad] 単一の拡張）。
+- (d) **起動時ログ**: key 単位（または summary）で有効値＋出所（env/file/default）をログ（要件3・確認可能に）。
+- (e) 静的シングルトン `EffectiveSettings()`（controller_map `EffectiveControllerMap()` と同pattern・起動時1回読込）＋`DefaultConfigPath()`＋`LoadSettings(envPath, status)`。
+
 ### 次工程（実装・item2 区切り後・性能調査の前）
 item2（速度改善検証）区切り → 設定ファイル実装（ユーザー向け ~30 env → settings.ini＋INI parser＋優先順位 env>config>default＋起動時有効設定ログ＋破損/誤値フォールバック＋dev-only 除外）→ **既定挙動不変検証（checksum 一致・drift 0・Release LTCG 判定）** → commit/push → その後 性能調査（perf-investigation）。
 
