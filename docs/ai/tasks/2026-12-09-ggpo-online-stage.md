@@ -5051,7 +5051,7 @@ grounding: 追加71 item 2（速度帰属）＋ item 5（4.5-5fps 出所）＋ i
 - item 4（KI-49 root cause）: 進行中（別記録・合間に実施）。
 - 新規の user 判断不要は item 2/3 とも（NAT 仲介サーバ VPS のみ判断待ち・推奨記録済）。item 4 は調査継続中。
 
-## 追加76（2026-12-15 深夜）: ユーザー承認5項目計画 — item1 ミラー同期完了 / item2 checksum 遅延化実装（build 検証中）/ item3 vendor 保存範囲監査完了
+## 追加76（2026-12-15 深夜）: ユーザー承認5項目計画 — item1 ミラー同期完了 / item2 checksum 遅延化 検証 PASS・B/C 同期完了（bbcc266）/ item3 vendor 保存範囲監査完了
 
 背景: ユーザー承認5項目計画（2026-12-15）＝ ① runner_sources ミラー同期（barrier 分など延期同期を実施・差分が必要分のみで正しいことを確認） ② 速度改善の実施（GGPO 毎frame checksum 依存確認→遅延化可なら実施 ~2.2ms＋save remainder 削減評価 ~1ms＋steady 前後比較＋checksum 一致/drift 0 確認） ③ KI-42 vendor 保存範囲監査 ④ incremental LTCG 既定化の再評価 ⑤ boot スパイク軽減。条件: 変更前現状態保全（clean 確認 or 保全コミット）＋対象ファイルのみ明示ステージ＋差分が必要分のみで正しいこと／commit+push 同時・ソース絶対含める（除外はゲームデータとビルド生成物のみ）／Strata 停止しない／使用中ツリーへテスト生成しない（docs/ai tmp・scratch のみ）／判定 Release LTCG（dev exe 性能比較禁止）・run は判定に必要な長さだけ／firewall 変更・旧ルール削除は明示承認必須（行わない）／既定挙動変更は検証 PASS 確認後＋変更内容と根拠記録。対象外: 実機コントローラ GGPO 対戦確認（user タイミング待ち）／配布パッケージ（後）／`HokutoConvert - コピー`（~35GB）削除（未決定・触れない）／NAT 外部接続テスト（相手＋仲介サーバ待ち・仲介サーバ設置/費用作業は行わない）。
 
@@ -5060,17 +5060,17 @@ grounding: 追加71 item 2（速度帰属）＋ item 5（4.5-5fps 出所）＋ i
 - **76b6ffc**: `charselect_sync.h` start barrier `connected()`（+9・nested e6232c6 barrier 分が runner_sources 未反映だった）/ `ggpo_session.{cpp,h}` 蓄積（+297/-22・+42・peer-stats バッファ化/KI-46 checksum+SeatLog バッファ化/KI-47 revert/delta log・735764b 延期分）。scratch（編集元・nested clean）→ dest byte-identical 検証。
 - **03757e7（本セッション・push）**: item1 初期同期が `src/main.cpp`（runner/ 外）を取りこぼしていたのを item3 監査が発見→是正。B（vendor/unified）main.cpp は **7d4a886/2026-12-11 以降 stale**（877行・2026-12-14/15 の全部開発＝frame-tagged charselect 同期/start barrier/histogram/HID 配線/state_dump codec/seat mapping/peer-stats buffering 等を欠落・**+1429 で捕捉**・nested log で 2026-12-14 19:43〜2026-12-15 12:33 の feature 集中を確認）/ C（runner_sources）は barrier/histogram 分のみ欠落（+46・かなり recent 同期済み）。Both synced to scratch 現行（2299行/e6232c6 committed/h-run 検証済/現 build コンパイル中）・byte-identical 検証（git diff --no-index 空）・build 非影響（B/C は保全ミラー・build=scratch）。diff 1475+/7-。
 
-### item 2: 速度改善 — checksum 遅延化実装（nested 6e575c4）/ build 検証中 / remainder 削減後回し
+### item 2: 速度改善 — checksum 遅延化 検証 PASS（nested 6e575c4・B/C 同期 bbcc266）/ remainder 削減後回し
 
 - **GGPO 毎frame checksum 依存確認（実施条件 1a・一次情報）**: GGPO コアは通常（非 synctest）モードで `*checksum` を毎frame 読まない — `sync.cpp:211` は FrameInfo 保存のみ・`synctest.cpp:117-150` が唯一の消費側（predicted-vs-actual 検証・不一致で SyncError）。wire 送信もされない。→ **遅延化 safe**。
 - **実装（scratch ggpo_session.cpp・nested 6e575c4・+16/-1）**: `needChecksum = _synctestMode || ggpoDebugEnabled() || ggpoChecksumLogEnabled()` gate・`hr = needChecksum ? hash : 0u`。消費全網羅（synctest/debug/checksum log）— 本番モード（env OFF）は rdram 32MB hash 計算を skip（**~2.2ms/frame・単発最大項**・steady 12.6-13.8ms の ~16-17%）。
 - **save remainder 削減 = 後回し（推奨: dirty rate 測定要・実施条件2）**: gsVram/iopRam の dirty tracking（chokepoint marking・rdram 同規模インフラ）＋ rollback restore 正確性リスク（rdram 既存分でも KI-42 未検証残）＋効き幅不確か（gsVram rendering 書込多→削減小・iopRam IOP 活動低→削減大の可能性もだが測定要）。~1ms オーダー効き幅に対し複雑度/リスク高。
-- **検証進行中**: Release LTCG build `chkdefer_release_build`（vendor clean gate PASS・HEAD 6e575c4・building）。完了後: (a) 本番モード steady session 前後 ms/frame 比較（基準 12.6-13.8ms・~2.2ms 改善期待） (b) checksum log モード（PS2X_ONLINE_INPUT_LOG / GGPO_DEBUG）で checksum 一致・drift 0 確認（needChecksum=true 時＝基準と同一 code path）。判定 Release LTCG・run は判定に必要な長さだけ。PASS→ggpo_session.cpp を B/C 同期＋commit/push＋記録 / FAIL→nested 6e575c4 revert。
+- **検証 PASS（2026-12-15・自律判断による B/C 同期実施）**: Release LTCG build `chkdefer_release_build` 完了（exit 0・~56min・exe 60067328B/16:22・manifest_id 3b060199d62590d3・flagcheck PASS・run-exe-gate RELEASE_OK）。**(b) 正确性 PASS**: csync_verify mode d（loopback 2-seat・ObsChecksum ON＝needChecksum=true path・判定 exe Release LTCG）→ `csync_verify_compare.py` **drift 0・checksum rate 1.0**（common 196 matched 196 diff 0・entry frame 6505 両 seat 一致・entry-gate checksum MATCH・missing_wait 0）。**(a) 遅延機構確認（op レベル）**: `[ggpo:timing]` checksum op **2760us（checksum log mode）→ 15-16us（本番・run 2 回一致）**＝本番で 32MB rdram hash を skip・**~2.74ms/save frame 削減**（save op 5895→2809us）→ 期待 ~2.2ms 整合。**per-frame end-to-end は clean 隔離できず（正直記録）**: loopback run は session 冒頭接続 spike（3.86s/1.23s）＋ disk variance（state-load read_ms 1533/2417/6850）＋ mode-d（no-input）は基準（追加74 h-run＝**LAN・delta ON**・checksum 2212/1864・saveState 1797/1523）と workload/条件非同一 → per-frame ms/frame 単独値の前後比較は confounded（loopback checksum 2760≠LAN 基準 2212）。clean な確定数は **op レベル削減 ~2.74ms**（GGPO が本番で *checksum を読まないため機能的無影響・drift 0 で決定論不変を確認）。**B/C 同期＋push**: ggpo_session.cpp（nested 6e575c4）を byte-identical 同期（SHA256 `9D0D2FD8…335B94`・A=B=C・git diff --no-index 空）→ commit `bbcc266`（2 files +32/-2・対象 2 ファイルのみステージ・ソース含む）→ push 済（f03e9a4..bbcc266）。
 
 ### item 3: KI-42 vendor 保存範囲監査 — 完了（read-only・101ファイル）/ main.cpp 同期是正
 
 - **監査結果**（`docs/ai/tmp/vendor_save_scope_audit.ps1`・3層 SHA256 照合 A/B/C＋generated＋orphan・read-only 並行作業）: saved B+C **11** / Bのみ **67** / Cのみ **21** / **UNSAVED 2**（`ps2xRuntime/src/main.cpp`・`ps2xRuntime/src/runner/ggpo_session.cpp`）/ generated **17/17 現行（mismatch 0）** / orphan **0**。
-- **main.cpp 同期是正**（03757e7・item1 参照）。**ggpo_session.cpp** 未保存（B/C 旧版のまま）＝ item2 検証待ち（PASS 後同期）。
+- **main.cpp 同期是正**（03757e7・item1 参照）。**ggpo_session.cpp** は item2 検証 PASS 後に B/C 同期完了（bbcc266・checksum 遅延化・A=B=C byte-identical SHA256 9D0D2FD8…）。
 - **KI-42 trace 基盤の分割保全**: `ps2_rdram_write_trace.h`（A✓ B✗ C✓）/ `ps2_rdram_write_trace.cpp`（A✓ B✓ C✗）— 分割保全・いずれかの push 先には存在。**B refresh = Phase B 着地 milestone 条件未達**（追加60 line 4240-4244）→ 延期。
 - vendor origin は上流 `ran-j/PS2Recomp` → **vendor へ push しない**（line 4202）。監査は read-only（Strata 停止しない・並行作業）。
 
@@ -5078,8 +5078,8 @@ grounding: 追加71 item 2（速度帰属）＋ item 5（4.5-5fps 出所）＋ i
 
 - **NAT 仲介サーバ VPS = user 判断待ち**（追加75 継承）。推奨 (a) 低額 VPS（~$5/月級・理由: 常時運用の安定性/コスト/管理単純性のバランス）。設置・費用・公開範囲未決定 → 対象外（行わない）。
 - **item2 save remainder 削減 = 後回し**（推奨: gsVram/iopRam dirty rate 測定要・理由: ~1ms オーダー効き幅に対し dirty tracking インフラ＋rollback 正確性リスク高・効き幅不確か）。
-- **item2 checksum 遅延化 = build 検証中**（PASS 後自律判断: steady 改善＋checksum 一致/drift 0 → ggpo_session.cpp を B/C 同期＋commit/push＋記録 / FAIL → nested 6e575c4 revert）。
-- item4（incremental LTCG 既定化再評価）/ item5（boot スパイク軽減）= 未着手（item2 検証完了後・順序どおり）。
+- **item2 checksum 遅延化 = 検証 PASS・B/C 同期完了**（bbcc266・正確性 drift 0/rate 1.0＋遅延機構 checksum op 2760→15us skip 確認 ~2.74ms/frame・per-frame end-to-end は loopback session 冒頭 spike＋LAN 基準非同条件で clean 隔離できず op レベル削減が clean 数・GGPO 本番では *checksum を読まないため機能的無影響）。
+- item4（incremental LTCG 既定化再評価）/ item5（boot スパイク軽減）= 未着手。次の順序（ユーザー指示 2026-12-15 07:10）: item2 区切り後 → **config-file タスク**（`docs/ai/tasks/2026-12-15-config-file.md`・設計判断 a-e 推奨記録済）→ **perf-investigation**（`docs/ai/tasks/2026-12-15-perf-investigation.md`）→ その後に item4/item5。build 検証・後回し系作業は順序に含めず並行可。
 - 新規の user 判断不要は現時点（item2 検証は build 完了後自律判断・remainder 削減/VPS は判断待ちとして推奨記録済）。
 
 ## 完了時 Memory Bank 操作
