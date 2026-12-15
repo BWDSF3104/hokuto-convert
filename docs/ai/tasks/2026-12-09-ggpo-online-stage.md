@@ -4899,7 +4899,19 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
    - **barrier 発火確認**: 両 seat「start barrier: peer connected after 507ms」・csSync 接続（seat1 listening+accepted / seat2 connected peer=127.0.0.1:25502）。
    - captures f4500/f4650 = 318325/242983 B（addendum 72 と同一サイズ＝描画一致）。
    - 結論: barrier は loopback regression を壊さず pre-LOAD stall も解消（logic sanity 確認・判定は Release LTCG）。
-2. **Release LTCG rebuild 進行中**（vendor commit e6232c6 → `vs_main_release_ltcg.ps1 -Slug csbarrier_release`・`csbarrier_release_build`・pid 19132・vendor clean gate PASS・unity_0_cxx + charselect_sync.cpp compile 中）→ run-exe-gate（RELEASE_OK）→ **Release loopback 3条件再検証**（a/d/e・barrier が Release LTCG で regression を壊さない確認・addendum 72 踏襲）→ .114 へ exe+manifest 転送 → **正式 LAN run**（.104↔.114・`lan2_seat1_run.ps1` + profile `ggpo-lan2-seat2-h`・launch 順序: seat2 client を先・seat1 server は seat2 の 30s retry 窓内に着信）: 合格条件 = entry drift 0 + checksum rate 1.0 + gate MATCH + **crawler 不在**（5s/frame missing ログ不在・run が 40min 内に完走）+ KI-49 再現有無（[ggpo:event] 1006 grep）。
+2. **Release LTCG rebuild 完了＋3条件再検証 PASS**（vendor e6232c6 → `csbarrier_release_build`・exit 0・elapsed 50分20秒・exe 60,066,816 B @ 13:23:59 JST・sha256 ff456fa4…・manifest 1253f0a4b53d8590・flagcheck PASS（/GL /LTCG AVX2 fp:fast）・ltcg full（iobj 394MB）・RELEASE_OK gate・`ack` already-recorded。LNK4088 /FORCE:MULTIPLE = raylib+SDL2 重複定義の既知パターン・無害（exe 動作確認））。**Release loopback 3条件再検証 PASS**（`csync_verify_run.ps1 -Mode a/d/e`・-Dev 無し＝launcher 既定 exe＝本 build・release-exe gate PASS・13:26-13:29 JST・両 seat 全 exit 0・wall a=56s/d=49s/e=50s・`csync_verify_compare.py`）:
+
+   | mode | entry drift | checksum rate | entry-gate | missing_wait | barrier（seat1/seat2）|
+   |---|---|---|---|---|---|
+   | a（aligned）| **0**（5585/5585）| **1.0000**（1116/1116）| MATCH（0x7fe187a642447216）| 0 | 21ms/10ms |
+   | d（無入力）| **0**（6505/6505）| **1.0000**（196/196）| MATCH（0xb7e8a4aed5564e3a）| 0 | 361ms/514ms |
+   | e（非対称）| **0**（6505/6505）| **1.0000**（196/196）| MATCH（0xa2564ee65ace249a）| 0 | 10ms/513ms |
+
+   - **gate hash 追加72 と完全同一**（0x7fe187a642447216 / 0xb7e8a4aed5564e3a / 0xa2564ee65ace249a）＝決定論的・barrier は simulation 結果を変えない（regression なし）。
+   - **missing_wait=0（全 mode）**＝barrier が追加72 の pre-LOAD 5s stall を解消（dev smoke とも整合・追加73 item 1）。
+   - **barrier 全 6 log 発火**（「start barrier: peer connected」）＝boot 前 peer socket 確立 → lost-tag 窓消滅（LAN crawler 根本対策の機構確認）。
+   - 結論: barrier は Release LTCG regression を壊さず startup stall 解消＋exe 動作確認（LNK4088 無害）。判定 exe = Release LTCG（dev 性能比較せず）。
+3. **.114 転送＋正式 LAN run（次段）**（進行中）: exe+manifest を .114 へ転送（hash 照合・旧 exe .bak 保全）→ seat2 job `ggpo-lan2-seat2-h`（.114・client・30s retry 窓）を先、seat1 `lan2_seat1_run.ps1`（.104・server・listen）を retry 窓内に着信 → 合格条件 = entry drift 0 + checksum rate 1.0 + gate MATCH + **crawler 不在**（5s/frame missing ログ不在・40min 内完走）+ KI-49 再現有無（[ggpo:event] 1006 grep）。結果は本節へ追記。
 
 ### 判断事項（記録）
 
