@@ -40,17 +40,19 @@
 
 ### 4. 環境変数（クライアント）
 
+実装元: `ggpo_nat.cpp configFromEnv()`（:35-53）。**2026-12-15 実装同期訂正**: 旧設計の `PS2X_GGPO_RENDEZVOUS` / `PS2X_GGPO_RELAY`（分割）は実装で **`PS2X_GGPO_NAT_SERVER` に統合**（ランデブー＋リレー同一ホスト・サーバが room ごと relay port を採番するため個別 RELAY 不要）＋ `PS2X_GGPO_NAT_RESOLVE_TIMEOUT_MS`（JOIN deadline）追加。一次情報（実装）に合わせます。
+
 | 変数 | 既定 | 意味 |
 |---|---|---|
 | `PS2X_GGPO_NAT` | `off` | `off`（現行直結・後方互換）/ `punch`（ランデブー＋パンチ・fallback なし）/ `relay`（リレー経由）/ `auto`（punch → timeout で relay） |
-| `PS2X_GGPO_RENDEZVOUS` | なし | `host:port`（punch/auto 用） |
+| `PS2X_GGPO_NAT_SERVER` | なし | `host:port` — ランデブー＋リレー統合サーバ（punch/relay/auto 用・room ごと relay port をサーバ採番） |
 | `PS2X_GGPO_ROOM` | なし | room ID（両側同値） |
-| `PS2X_GGPO_RELAY` | なし | `host:port`（relay/auto fallback 用） |
-| `PS2X_GGPO_PUNCH_TIMEOUT_MS` | 20000 | auto の fallback 判定時間 |
+| `PS2X_GGPO_PUNCH_TIMEOUT_MS` | 20000 | auto の punch→relay fallback 判定時間 |
+| `PS2X_GGPO_NAT_RESOLVE_TIMEOUT_MS` | 15000 | ランデブー JOIN deadline（`resolve()` ブロック上限） |
 
 ### 5. 実装コンポーネント（状態: 実装済み・loopback E2E 検証済み 2026-12-11）
 
-- **クライアント（C++・runner 側）**: `src/runner/ggpo_nat.cpp/h`（winsock2 を含むため ggpo_wsa.cpp と同じく unity 除外 TU・CMakeLists に SKIP_UNITY 追加済み）。`src/main.cpp` の online ループ battle entry に統合: nat モードでランデブー解決 → punch は (peer_ip, peer_ggpo_port)、relay は (relay_ip, relay_port) を startSession に供給。auto は punch sync timeout → shutdown → relay 地址で再起動 → 再 sync。既定 off で後方互換（既存動作不変）。
+- **クライアント（C++・runner 側）**: `src/runner/ggpo_nat.cpp/h`（winsock2 を含むため ggpo_wsa.cpp と同じく unity 除外 TU・CMakeLists に SKIP_UNITY 追加済み）。`src/main.cpp` の online ループ battle entry に統合: nat モードでランデブー解決 → punch は (peer_ip, peer_ggpo_port)、relay は (relay_ip, relay_port) を startSession に供給。auto は punch sync timeout → shutdown → relay 地址で再起動 → 再 sync。既定 off で後方互換（既存動作不変）。**保全（2026-12-15 修正・commit d437549）**: `ggpo_nat.{h,cpp}` は disk 上に存在するが vendor/unified `.gitignore` の `ps2xRuntime/src/runner/*`（例外は ggpo_session/ggpo_wsa のみ）で未追跡だった → バイト同一（sizes 7846/2180B 検証）を必須保全先 `runner_sources/runner/` へ追加 commit/push（charselect_sync/state_dump と同じパターン・vendor/nested の gitignore 例外は runner_sources 保全でカバー済＝スコープ外）。
 - **サーバ（仕組みコード・Python・`tools/net/nat_server.py`）**: 1 プロセスで rendezvous（control port）＋ room ごと relay port 割り当て＆双転送。**設置・運用・費用の意思決定は行わない**（下記）。
 - **自己テスト（Python レベル・2026-12-11 実施）**: `docs/ai/tmp/nat_server_selftest.py` — NAT_WAIT/NAT_OK 交換（ggpo_port エコー込み）・relay endpoint 登録＋双方向転送 **8/8 PASS**。
 - 仲介サーバは 1 プロセスで両機能持たせてもよい（設置時に判断）。

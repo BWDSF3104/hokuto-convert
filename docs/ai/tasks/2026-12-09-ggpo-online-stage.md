@@ -4992,6 +4992,65 @@ grounding: 追加71 item 2（速度帰属）＋ item 5（4.5-5fps 出所）＋ i
 - item 2/3 は今後の LAN run＋速度作業の確認/対策計画（実装は gate: LAN 検証で実測 → 対策実施）。
 - 新規の user 判断不要（分析記録。対策の実装は LAN 検証後＋判断事項記録）。
 
+## 追加75（2026-12-15 晩）: ユーザー承認4項目計画 — item 2 NAT超え準備 / item 3 速度改善効き幅見積り
+
+背景: ユーザー承認4項目計画（2026-12-15）＝ ① launch_runner 修正（**完了**・追加73 line 4925 / commit e72ca49・70c6810・検証: 成功→success exit=0 / 真 failure→failure exit=7） ② NAT 越し接続の調査と準備 ③ 速度改善評価（**実施後回し**・効き幅見積り＋実施条件を記録） ④ KI-49 root cause（**進行中**・別記録）。条件: commit+push 同時／ソース絶対含める／Strata 停止しない／テストは docs/ai/tmp・scratch／判定 Release LTCG（dev exe 性能比較禁止）／firewall 変更・旧ルール削除は明示承認必須。
+
+### item 2: NAT 越し接続 — 調査＋保全修正完了 / 外部接続テストは待ち（相手＋公開サーバ要）
+
+**調査結果（一次情報: 設計書＋実装＋loopback 検証）**:
+- NAT 超えは **設計済み＋クライアント実装済み＋loopback E2E 検証済み**（2026-12-11）。正典: `docs/ai/reference/nat-traversal-design.md`。
+- 方式: UDP ホールパンチンク本命＋リレーフォールバック（Auto=punch→sync timeout→relay）。GGPO 内部（`scratch/ggpo_build_test/src/lib/ggpo/`）: `ggpo_start_session` が UDP bind・`ggpo_add_player` でリモート地址固定・Syncing 時 SyncRequest 再送 500ms→2s（`udp_proto.cpp:14-16,193-197`）→ **DLL 改修なしでホールパンチンク可**（両側同時送で穴open・再送ループがパンチ肩代わり）。
+- 実装: クライアント `runner_sources/runner/ggpo_nat.{h,cpp}`（`ggpoNat` namespace: Mode Off/Punch/Relay/Auto・Config{server,room,punchTimeoutMs=20000,resolveTimeoutMs=15000}・Result{peerIp,peerGgpoPort,relayIp,relayPort}・`resolve()` ランデブー解決 blocking・header winsock-free／socket は ggpo_nat.cpp unity除外 TU）。`main.cpp` 統合（battle entry: ランデブー解決→punch/relay を startSession 供給・既定 off＝既存直結不変）。サーバ `tools/net/nat_server.py`（rendezvous control port＋room ごと relay port 双転送・1 プロセス）。
+- loopback E2E 検証（2026-12-11）: 全モード PASS（relay / punch / auto＋死んだ中継ポートの fallback）。自己テスト `docs/ai/tmp/nat_server_selftest.py` 8/8 PASS。
+- 反証/延期: STUN は deferred（main.cpp:406-409 — ランデブーサーバが観測外部地址を供給するため STUN クライアント不要）。symmetric NAT はパンチ不可→リレー（設計書§2.5・port 非保存 NAT は source 不一致で同期 timeout→auto は relay fallback）。
+
+**保全ギャップ修正（本セッション・commit d437549 push）**:
+- 発見: `ggpo_nat.{h,cpp}`（2026-12-11 17:52）が disk 上に存在するが **全リポジトリ未追跡** — vendor/unified `.gitignore` の `ps2xRuntime/src/runner/*`（例外 ggpo_session/ggpo_wsa のみ・ggpo_nat 欠落）で ignore・nested scratch repo も ignore・runner_sources 完全欠落。手書きソース未保全＝「ソースを絶対に含める」（AGENTS.md）違反。
+- 修正: ビルドツリーとバイト同一コピー（sizes 7846/2180B 検証済）を `runner_sources/runner/` へ追加 → commit `d437549` push（263 insertions・2 files・branch experiment/r010-callback-stack-isolation）。runner_sources＝必須保全先（charselect_sync/state_dump と同じパターン）。vendor/unified・nested の gitignore 例外はスコープ外（runner_sources 保全でカバー・一貫性）。
+
+**設計書§4 env 訂正（本セッション）**:
+- 食い違い発見: 設計書§4 は `PS2X_GGPO_RENDEZVOUS` / `PS2X_GGPO_RELAY`（分割）記載だが、実装 `configFromEnv()`（ggpo_nat.cpp:35-53）は **`PS2X_GGPO_NAT_SERVER`（統合: ランデブー＋リレー同一ホスト・サーバが room ごと relay port 採番）＋ `PS2X_GGPO_NAT_RESOLVE_TIMEOUT_MS`（JOIN deadline 15000）**。一次情報（実装）正 → 設計書§4 実装同期訂正済（本 edit・ RENDEZVOUS/RELAY→NAT_SERVER 統合＋RESOLVE_TIMEOUT 追加を明記）。
+
+**テスト待ち状態（外部接続テスト — 相手＋公開サーバ要・ローカル不可）**:
+- ローカルで不可なため待ち: (a) 実 NAT 種別ごとのパンチ有効性（full/restricted/port-restricted/symmetric・実ルータ挙動）、(b) 実回線での fallback タイミング・latency・packet loss 下再接続、(c) 公開仲介サーバ到達性（firewall/ISP 挙動）。設計書§「実ネットワーク確認が必要」（line 79-82）に既記。
+- **テスト時確認項目**（相手＋サーバ可用時のチェックリスト）:
+  1. NAT 種別ごと: auto モードのパンチ成功率（full/restricted cone=成功期待・symmetric=relay fallback 期待）。
+  2. fallback タイミング: auto の punch→relay 遷移が punchTimeoutMs（20s）内・relay 後 session 確立。
+  3. latency: リレー往復増（地域依存）と GGPO frame pacing への影響。
+  4. 再接続: packet loss / peer 離脱後の再確立。
+  5. 公開サーバ到達性: firewall/ISP 挙動（UDP control port＋relay port）・JOIN→NAT_OK 往復。
+  6. 両側 env 一致（PS2X_GGPO_NAT / PS2X_GGPO_NAT_SERVER / PS2X_GGPO_ROOM 同値）。
+- **仲介サーバ host 判断（user 判断待ち）**: 推奨は **(a) 低額 VPS** のまま（設計書§58-67: ~$5/月級・常駐 rendezvous＋relay 1 プロセス・第三者依存なし・bandwidth 最小）。理由: 常時運用の安定性・コスト・管理単純性のバランス。ローカル/.114 検証はコードのみ完了済、**設置・費用・公開範囲は未決定** → ユーザー判断待ち。(b) フリー層クラウド=uptime/egress リスク、(c) .114 自前=LAN 内のみ、(d) サードパーティ matching=統合コスト＋規約判断。
+
+### item 3: 速度改善評価 — steady は予算内（実施後回し）/ 効き幅見積り＋実施条件を記録
+
+**後回し理由**: steady session ~12.6-13.8ms/frame = **72-79fps**（追加74 h-run 実測）→ 60fps 予算（16.67ms・headroom ~3-4ms）以内に既収。60fps 达成に不要 → **実施後回し**。改善可能なら後で実施する意向（headroom 拡大 / spike 緩和目的）。
+
+**per-frame save 側構成（コード確認・ggpo_session.cpp:816 onSaveGameState）**:
+- tSave0→saveState/saveStateDelta→tSave1（saveStateTiming）→checksum→tSave2（checksumTiming）。save ≈ saveState＋checksum（＋~20-35us overhead）。
+- **saveState**（avg 1797us seat1 / 1523us seat2h）: base frame（1/10・`kGgpoBaseInterval=10`）= full rdram 32MB assign＋remainder、delta frame（9/10）= dirty rdram pages＋remainder。**saveStateRemainder（ps2_runtime.cpp:6054-6152）は毎 frame 無条件コピー**: gsVram 4MB＋iopRam 2MB（主力・**未 dirty 追跡**）＋ VU0/VU1 code/data ＋ CPU context ＋ IOP subsystem 全状態 ＋ scheduler ＋ TLB ＋ GS/VIF/DMA regs ＋ scratchpad ＋ rng ＋ guestHeap blocks ＋ RPC/SIF/audio。**rdram のみ dirty 追跡**（g_ps2RdramDirtyBitmap・4KB page・saveStateDelta で消費）。
+- **checksum**（avg 2212us seat1 / 1864us seat2h）: live rdram 32MB hash（`ggpoSessionRdramHash64`・ggpo_session.cpp:866）。`*checksum = h^(h>>32)` を GGPO へ毎frame 渡す（:1015）。synctest mode 時のみ partsHash 加算（:868-873）。
+- 基準数値（lan_seat1/2h・steady・delta ON・load n≈0・追加74 item 3 整合）: saveState 1797/1523・checksum 2212/1864・save 4044/3408・step 6778/5859。
+
+**効き幅見積り（概算・実装は gate）**:
+- **checksum 遅延化**: ~2.2ms/frame 削減（steady 12.6-13.8ms の ~16-17%）。単発で最大項。ただし実現可能性は GGPO の毎frame checksum 依存次第（実施条件 1a）。
+- **save remainder 削減**: saveState avg ~1.8ms/frame のうち remainder（gsVram 4MB＋iopRam 2MB＋VU/IOP/CPU 等・毎frame 無条件）が相当シェア。効き幅は **サブシステム別 dirty rate 依存**（gsVram は rendering 書込多→削減小見込み・iopRam は IOP 活動低→削減大の可能性）。概算上限 ~1ms/frame オーダー・**正確見積りは dirty rate 測定要**。
+- 合計理論上限 ~3ms/frame オーダー → steady 12.6-13.8ms → ~9-10ms（~100fps オーダー）。ただし実現可能性＋dirty rate 依存。現行 headroom ~3-4ms は 60fps に十分 → 緊急度低。
+
+**実施条件（実装前の gate）**:
+1. **checksum 遅延化**: (a) GGPO コア（scratch/ggpo_build_test/src/lib/ggpo/）が毎frame checksum を rollback/predicted 検証に使うか synctest/検証専用かを確認 — GGPO が要求するなら遅延化 unsafe（維持 or 廉价化: rdram subset/sample hash は desync 検知弱化）。(b) desync 検知（KI-46 fingerprint / synctest）維持。(c) 通常モード checksum OFF の A/B 計測（正確性＋速度）。
+2. **save remainder 削減**: (a) gsVram / iopRam / VU / IOP / 他 remainder サブシステムの per-frame dirty rate 測定（rdram 風 dirty tracking 計装拡張）。(b) 高価値サブシステム（iopRam が sparse dirty なら有望）に dirty tracking（chokepoint marking）実装。(c) rollback restore 正確性検証（chain 復元 match=1・diffPages=0）。(d) A/B 計測。
+3. **共通（両方）**: (e) 決定論/state hash 非退行 — 小変更単位で state hash＋demo host_avg A/B 比較（AGENTS.md FPS 統合前提）。(f) gate: pure speed control run＋state/audit nonimpedance。(g) 判定 Release LTCG・dev exe 性能比較禁止。
+4. **実施トリガー（いつ実施するか）**: rollback spike / LOAD / effect で headroom が縮小、または steady が 16.67ms 逼近、または user が fps headroom 拡大を要求した場合。現行 60fps 达成には不要。
+
+### 判断事項（記録）
+
+- item 2: 調査＋保全修正完了。外部接続テストは待ち（相手＋公開サーバ要）→ テスト時確認項目を記録。仲介サーバ VPS 判断は **user 判断待ち**（推奨 (a) 低額 VPS・理由: 安定性/コスト/管理単純性）。
+- item 3: steady は予算内（72-79fps vs 60fps）→ 実施後回し。効き幅見積り（checksum ~2.2ms / remainder ~1ms オーダー・dirty rate 測定要）＋実施条件を記録。改善可能なら後で実施する意向。
+- item 4（KI-49 root cause）: 進行中（別記録・合間に実施）。
+- 新規の user 判断不要は item 2/3 とも（NAT 仲介サーバ VPS のみ判断待ち・推奨記録済）。item 4 は調査継続中。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除
