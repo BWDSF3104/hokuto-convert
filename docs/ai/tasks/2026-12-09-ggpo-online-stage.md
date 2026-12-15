@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（追加72 完了: キャラ選択同期 frame-tagged 再設計 — Release LTCG 検証 PASS・3条件 drift 0/rate 1.0/gate MATCH・item2 drift root cause 解決）
+**Status**: 進行中（追加73: LAN 検証 .104↔.114 — start barrier 実装済（vendor e6232c6）・dev loopback smoke PASS（drift 0・rate 1.0・gate MATCH・missing_wait 0・barrier 507ms）・Release LTCG rebuild 進行中。並行調査 item1/2/3 記録済（KI-49 root cause＋追加74）・commit a3289e2 push 済）
 **Date**: 2026-12-09
-**Next Action**: follow-up 群: (1) LAN 検証（.104↔.114・frame-tagged＋csDelay=4 slack の RTT 10-50ms カバー実測・必要応じ csDelay 増量）、(2) 実機 HID キャラ選択 field 検証（human 入力・csDelay 体感）、(3) LAN divergence episode（756-766/804-810・ggpo session 側・追加71）確認順序検証、(4) 4.5-5fps 元観測の出所 user 確認、(5) KI-49 root cause（GGPO 1006 trigger）。user 判断待ち: 旧ツリー削除
+**Next Action**: Release build（csbarrier_release_build・LTCG link 進行中・保険 wakeup 13:32 JST）完了待ち → Release loopback 3条件再検証（drift 0/rate 1.0/gate MATCH＋barrier ログ）→ .114 exe+manifest 転送（hash 照合）→ 正式 LAN run（seat2 先・seat1 retry 窓内・合格条件 drift 0＋rate 1.0＋gate MATCH＋crawler 不在＋KI-49 1006 再現有無）→ 追加73 記録。旧ツリー削除は完了済（b93c38d）。KI-49 root cause／LAN divergence 確認順序／速度原因候補は記録済（KI-49 file＋追加74）・対策実装は LAN 検証後＋gate。
 
 ## 意図 / 背景
 
