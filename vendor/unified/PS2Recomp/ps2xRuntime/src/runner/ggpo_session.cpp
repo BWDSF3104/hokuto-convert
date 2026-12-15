@@ -863,7 +863,22 @@ bool Ps2GgpoSession::onSaveGameState(unsigned char **buffer, int *len, int *chec
     // an empty rdram vector, so hashing the stored state would yield a constant
     // and defeat synctest verification (design §14.5). Full subsystem coverage in
     // synctest mode (where GGPO compares predicted-vs-actual checksums).
-    uint64_t hr = ggpoSessionRdramHash64(_runtime.memory().getRDRAM(), PS2_RAM_SIZE);
+    // DEFERRED when no consumer needs it (perf: ~2.2ms/frame for the 32MB hash).
+    // The GGPO core does NOT read the per-frame checksum in normal (non-synctest)
+    // mode: sync.cpp:211 only stores it into FrameInfo, and synctest.cpp:117-150
+    // is the sole consumer (predicted-vs-actual verify). The runner's own consumers
+    // are all env-gated — ggpoChecksumLogEnabled (item1 cross-seat fingerprint),
+    // ggpoDebugEnabled (_debugRdramHash chain diag, also read on the load side),
+    // _synctestMode. needChecksum uses those same gates, so in pure production
+    // (none set) the hash is skipped and *checksum=0 — unread by GGPO in normal
+    // mode and not sent on the wire. Hashing is read-only w.r.t. state (does not
+    // mutate rdram), so state evolution / determinism (drift 0) is unaffected, and
+    // every gated consumer still gets hr whenever it is enabled.
+    const bool needChecksum =
+        _synctestMode || ggpoDebugEnabled() || ggpoChecksumLogEnabled();
+    uint64_t hr = needChecksum
+                      ? ggpoSessionRdramHash64(_runtime.memory().getRDRAM(), PS2_RAM_SIZE)
+                      : 0u;
     uint64_t h = hr;
     if (_synctestMode)
     {
