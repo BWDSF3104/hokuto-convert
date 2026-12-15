@@ -11,8 +11,9 @@ param(
 # for the .114 relay (2026-12-10, user decision: clean-environment 60fps run).
 #
 # Follows the local docs/ai/tmp/ggpo_save_breakdown.ps1 (3.1.4 lineage):
-#   loopback 2 seats (seat1 bit0/period10 + seat2 bit1/period15), full save
-#   (delta OFF — PS2X_GGPO_DELTA unset, KI-42 unresolved, M4 rule), frame_delay=2,
+#   loopback 2 seats (seat1 bit0/period10 + seat2 bit1/period15), delta save ON
+#   by default (PS2X_GGPO_DELTA unset = ON since iso11 2026-12-11; =0 opts out to
+#   full save), frame_delay=2,
 #   prints the [ggpo:timing] breakdown + barrier/event lines to stdout (relay run.log).
 #
 # The build is done by the relay profile (configureCommand/buildCommand); this
@@ -34,9 +35,10 @@ if (-not (Test-Path -LiteralPath $scratchDir)) {
     New-Item -ItemType Directory -Path $scratchDir -Force | Out-Null
 }
 
-# Session environment: delta OFF (PS2X_GGPO_DELTA unset), debug/logging OFF by
-# default (clean measurement); deterministic scheduler + no heap guard (harness
-# canon, same as the local ggpo_save_breakdown.ps1).
+# Session environment: delta save ON by default (PS2X_GGPO_DELTA unset = ON since
+# iso11 2026-12-11; =0 opts out to full save), debug/logging OFF by default (clean
+# measurement); deterministic scheduler + no heap guard (harness canon, same as the
+# local ggpo_save_breakdown.ps1).
 $env:PS2X_GGPO_MODE = "session"
 $env:PS2X_SCHED_DETERMINISTIC = "1"
 $env:PS2X_GUEST_HEAP_GUARD = "0"

@@ -1,7 +1,7 @@
 # loopback 2seat run での相互早期 CONNECTION_INTERRUPTED（1006）— 両seat とも target 未到達で早期終了
 
 **Date**: 2026-12-15
-**Status**: Open（非 block・記録のみ・枝打ちなし・KI-47 修正の検証中に発見）
+**Status**: Open（絞込済・2026-12-15 LAN attempt 6 観測: 1006 seat2 ×2 生存＋7500 完走・早期終了なし・control/revert 準拠の健全判定。早期終了＝terminal semantics 固有（revert 済 2274040）。verify run 相互早期 1006＝one-off・根因未確定だが影響限定）
 
 ## 症状
 
@@ -71,6 +71,17 @@ LAN run（release exe・7500/7500 一致・frame-tagged＋barrier・実ネット
 - 1006 あり＋生存完走＋rate 1.0 → control/revert 準拠（1006 生存可能・健全）・KI-49 早期終了 = terminal semantics 固有（revert 済）確認。
 - 1006 あり＋早期終了 → **想定外**（current code は terminal semantics 無し）→ 新機構（library 内部/disconnectFlags 経路）調査。
 - 1006 あり＋divergence（rate <1.0）→ zero-clear 非対称 or session divergence・divergence cluster と連動調査。
+
+## LAN run 観測結果（attempt 6・2026-12-15・追加73 valid LAN run）
+
+LAN run（.104↔.114・release LTCG exe FF456FA4・7500/7500・frame-tagged＋start barrier・実ネットワーク・attempt 6 成立）を §LAN 観測計画 item 1-6 どおり観測:
+
+1. **code= 列挙**: seat2 `code=1006` ×2（line 56/91・battle entry frame 6505 後・rc=4 rollback phase 中・間に `code=1007`＋`peer caught up at frame 6513`）／seat1 1006 なし（1005 frames_ahead=3 ×1 のみ）。**相互早期 1006（verify run の 6509/6518）は再現せず** — LAN の 1006 は seat2 片側・rollback phase 中（早期でない）。
+2. **1006 の生存性**: **生存完走** — 両 seat `loop end frames=7500 inBattle=1`・1006 後 recovery（peer caught up）→ degraded continuation（terminal semantics 無し・control/revert 準拠）。
+3. **rc=4 頻度**: seat2 で rc=4（PREDICTION_THRESHOLD・`add_local_input failed rc=4`）多数・load n=7（rollback）・1006 は rc=4 phase の後段 → **仮説1（rc=4 → library disconnect 宣言）支持**。
+4. **disconnect_timeout**: LAN の 1006 行は **disconnect_timeout フィールドなし**（verify run は `disconnect_timeout=4250`）→ timeout 駆動判定は未確定・LAN 1006 が別サブタイプの可能性。
+5. **1006 発生時 checksum rate**: rate ~1.0（seat1 n=996 / seat2 n=1020・missing/crawler 0 件）・entry drift 0（両 seat frame 6505・同一 hash 0xb7e8a4aed5564e3a）→ divergence なし（zero-clear 対称か divergence 非発生）。
+6. **判定**: 判定マトリクス「1006 あり＋生存完走＋rate 1.0 → **control/revert 準拠（1006 生存可能・健全）・KI-49 早期終了＝terminal semantics 固有（revert 済 2274040）確認**」。早期終了側面は解消・1006 は current code で生存可能かつ健全。verify run の相互早期 1006 は one-off のまま（根因未確定・影響限定: terminal semantics 修正下でのみ顕在化・current code は 1006 で早期終了しない）。
 
 ## 関連
 

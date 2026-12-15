@@ -4922,7 +4922,7 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
      - **checksum**: seat1 n=996（avg 2235us）・seat2 n=1020（avg 1865us・load n=7 = rollback 再計算）※ seat2 は battle entry 後 `add_local_input failed rc=4`（prediction threshold）多数→rollback。save/saveState/step 正常。
      - **KI-49 1006 再現（seat2 側）**: seat2 `[ggpo:event] code=1006` ×2（frame 6505 以降の rc=4 rollback phase 中・line 56/91・間に 1007＋`peer caught up at frame 6513`）／seat1 なし（1005 frames_ahead=3 のみ ×1）。**run は 1006 後回復して完走** → 1006 は barrier 接続下で non-fatal（KI-49 LAN 観測のデータ点・KI-49 file 更新は後続）。
      - **exit**: seat1 job `exit:0`（wall 53s）・seat2 job `runExit=0`/`state=done`/`runDetail=completed`。
-     - **launch_runner 偽 failure 報告（finding・未修正）**: seat2 run.log `result=failure exit= fail_at=runner` — `$p.ExitCode` が null（`WaitForExit($TimeoutMs)`＋`-RedirectStandardOutput/Error` 後、`WaitForExit()` 無引数 flush を欠くため .NET が ExitCode 未設定を返すクァirk・`exit $null`→0 なので job は exit 0）。seat2 runner は actually 完走（loop end 7500＋timing summary 記録＝正常終端）。`tools/run/launch_runner.ps1:168` で ExitCode 読み前に `$p.WaitForExit()`（無引数）が欠如 → **偽 failure 報告＋真の failure を exit 0 で隠すリスク**。修正 1 行だが tool 変更＝gate のため **不採用・finding 記録**（検証は runner ログを正とするため実害なし）。attempt 4 も同一クァirk（`result=failure exit=` 空）。
+     - **launch_runner 偽 failure 報告（finding・未修正）**: seat2 run.log `result=failure exit= fail_at=runner` — `$p.ExitCode` が null（`WaitForExit($TimeoutMs)`＋`-RedirectStandardOutput/Error` 後、`WaitForExit()` 無引数 flush を欠くため .NET が ExitCode 未設定を返すクァirk・`exit $null`→0 なので job は exit 0）。seat2 runner は actually 完走（loop end 7500＋timing summary 記録＝正常終端）。`tools/run/launch_runner.ps1:168` で ExitCode 読み前に `$p.WaitForExit()`（無引数）が欠如 → **偽 failure 報告＋真の failure を exit 0 で隠すリスク**。修正 1 行だが tool 変更＝gate のため **不採用・finding 記録**（検証は runner ログを正とするため実害なし）・**2026-12-15 user 指示: 今回不適用・user 判断待ちとして保持**。attempt 4 も同一クァirk（`result=failure exit=` 空）。
 
 ### 判断事項（記録）
 
@@ -4968,7 +4968,7 @@ grounding: 追加71 item 2（速度帰属）＋ item 5（4.5-5fps 出所）＋ i
 - **対策候補（未確定・証拠を記録して判断後に実装）**:
   - boot spike: 起動バースト競合の低減（harness stagger / OS サービス優先度調整）— 起動クラスは一時的で steady への影響小。
   - session spike（peer-wait）: GGPO pacing は同期機構（待ちは期待動作）→ idle-wait 低減 = 同期 semantics 変更（risk / gate）。frame_delay / prediction threshold 検討。
-  - steady save: save 頻度 / delta-save（incremental）候補（既存 delta-save 記録「フレーム ≈ 4-7ms」）→ steady 改善に delta-save 採用を評価。
+  - steady save: delta-save は**既定 ON 済み**（iso11 2026-12-11 PASS 以降・`PS2X_GGPO_DELTA=0` のみ opt-out・10 frame 毎 full base（`kGgpoBaseInterval=10`）＋間は rdram delta＋残りサブシステムは毎 frame full 保存）— 旧「delta-save 採用を評価」記載は不正確（既採択）ため訂正（2026-12-15 user）。steady save ~3.4-4ms は delta 有効下の値（base full＋残り部分）で、checksum は別枠。→ steady 改善候補＝**残り部分（非 delta サブシステムの full 保存分）の削減＋checksum の遅延化**。
   - CD 読み候補（boot 中盤）: sceCdRead 高速化 / asset preload—外部依存（S: SMR CD）、候補記録残る。
 - **Strata は停止しない**（ユーザー指示）。速度主線を先頭に置く（追加71 §「主線検証の合格条件」: 速度主線を先頭へ）。
 
