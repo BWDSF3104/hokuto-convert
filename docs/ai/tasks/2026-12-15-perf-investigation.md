@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-15
-**Next Action**: item1 完了: single uncapped avg 293fps / heavy 121-200fps(=5-8.3ms・online step 5-8ms 整合)。online 減速は GGPO save/checksum/sync overhead 側(checksum は item2 遅延化で~0)。次: item2 内訳分解 / item3 code 検査 / item4 分析。run 直列・deep 内訳は調査用 build 要(dedicated+manifest)
+**Next Action**: item1+item3 完了。item3: per-transfer checkpointDue(8)（advanceEeTimers=IPU/serviceIpuDma/GIF/EE timer ループ）+ per-write ps2MarkRdramDirty 常にON（single mode では pure overhead・PS2X_RDRAM_DIRTY=0 候補）+ read dirty なし。改善候補は item2/profiling 定量化待ち（checkpointDue granularity=決定論リスク）。次: item2 内訳（deep は調査用 build 要）/ item4 分析。run 直列。
 
 ## 意図 / 背景
 
@@ -54,8 +54,29 @@
 - 測定 exe = 判定 exe（checksum 遅延化 build・config-file 変更なし）。config-file は no-op 既定で性能無関係。
 - build 混入なし（判定 exe＋既存 FRAME_TIMING gate・新 observer 勿・調査用 build 不要）。
 
+### item3 検査結果（再コンパイルコード質 — 読み取り・2026-12-15・build/run 勿）
+
+**対象**: dispatch 機構＋generated code（17 ファ ~99MB・A tree `src/runner/generated` ＝ C tree `runner_sources/generated` 同期・gitignore のため glob/grep スキップ→bash 確認）＋memory macro＋dirty tracking。
+
+**per-transfer/per-instruction overhead**:
+- **per function 間転送**（`dispatchGuestBranch`・2104 回/part_000）: env gate 4 検査（ps2BlockDiag/callback_stack_diag/entry_trace/watch_call — いずれも magic static cached bool・getenv 初回のみ・低コスト）＋`checkpointDue(kGuestDispatchCycles=8)`。
+- **checkpointDue**（per dispatch=8／per backwards edge `eeCheckpointDue`=32・682 回/part_000）: `advanceGuestCycles`→**`advanceEeTimers`（IPU advance＋serviceIpuDma＋GIF status レジスタ map lookup＋EE timer ループ（per-timer clock scaling div/mod・small elapsed で ticks==0→skip 多））**＋IOP batch（`m_iopPendingEeCycles`・>=2048 で flushIopCycles→advanceIopEeCycles）＋atomic load 4-6（checkpointPending/stopRequested/nextDeadlineCycle/eeCycle vs sliceEnd）＋reschedule 検査（hasReadyAtOrAbovePriority）＋renewTimeSlice。
+- **per guest 命令**: `ctx->pc = <addr>` store（PC tracking）。**per function entry**: `switch (ctx->pc)` dispatch（再進入）。
+
+**メモリアクセクス（READ32/WRITE32 macro）**: 条件 `isSpecialAddress(addr)`（HW レジスタ等→slow path `runtime->Load/Store`・通常 RAM→fast path）。
+- **read**（FAST_READ32）: `addr & PS2_RAM_MASK`＋`Ps2FastRangeIsContiguous`（単一比較）＋memcpy・**dirty tracking なし**。
+- **write**（FAST_WRITE32）: mask＋contiguity＋**`ps2MarkRdramDirty`（per-write dirty tracking）**＋memcpy。＋`ps2TraceGuestWrite` hook（cached bool 2・default no-op）。
+- **ps2MarkRdramDirty は既定常に ON**（ps2_memory.h:88・comment「PS2X_RDRAM_DIRTY=0 disables marking (A/B overhead measurement); tracking is otherwise always on」）。4KB page/1 byte（8192 entry）・saveStateDelta（GGPO rollback）が dirty page のみ copy＋clear。
+
+**改善候補（item2/profiling 定量化待ち・実装しない）**:
+- **single mode dirty tracking**: single（GGPO save/rollback 無し）では dirty bitmap 消費なし＝pure overhead。item1 single 測定（293fps）は dirty tracking ON で実施済。`PS2X_RDRAM_DIRTY=0` で single の per-write marking 除去可（rollback 消費なし→安全・ただし single 既定を OFF にするかの設計判断）。
+- **checkpointDue granularity（8 cycle）/ advanceEeTimers cost**: per-transfer で IPU/GIF/EE timer 処理。`kGuestDispatchCycles=8` は決定論 safe point 設計（ps2_runtime.cpp:2266「Every inter-function transfer is also a deterministic EE safe point」）→ 変更は決定論リスクあり。advanceEeTimers の skip 最適化（pending IPU/GIF/timer 無し時）は候補。
+- `Ps2IsSpecialAddress` 実装未検証（低コスト range 検査と想定）。
+
+**item1/item4 との関係**: item1 heavy 面 5-8.3ms は上記 per-transfer/per-write overhead 込み。online 72-79fps の加算分は GGPO save/checksum/sync（item1 解釈）。ノートPC級（item4）の CPU bound 改善には上記 per-operation overhead の比率定量化（item2 内訳/profiling）が要る。
+
 ### 次工程（測定 run）
-item1 完了（single uncapped avg 293fps・heavy 121-200fps・上記）。次: item2（内訳分解: 判定 exe＋既存 env gate FRAME_HISTO/GS_STATS/save-checksum timing で basic 内訳可；deep guest/IOP/scheduler 分解は新 observer → 調査用 build（dedicated 出力＋manifest）要）／item3（再コンパイルコード質: generated code＋dispatch 機構の読み取り検査）／item4（ノートPC級目標: item1/2 結果使用の分析）。run は直列（local runner 同時 1 本）。
+item1 完了（single uncapped avg 293fps／heavy 121-200fps）＋item3 完了（上記 — dispatch/memory/dirty tracking overhead 候補）。次: item2（内訳分解: 判定 exe＋既存 gate FRAME_HISTO/GS_STATS/save-checksum timing で basic 内訳可；**deep guest/IOP/scheduler 分解は新 observer → 調査用 build（dedicated 出力＋manifest・判定 build 非混入）要** — item3 候補を見てから必要性判断）／item4（ノートPC級目標: item1/2/3 結果使用の分析）。run は直列（local runner 同時 1 本）。改善候補（single dirty tracking OFF 等）は定量化＋決定論検証後に実装判断。
 
 ## Verification
 
