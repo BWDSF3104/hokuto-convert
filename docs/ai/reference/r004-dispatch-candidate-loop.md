@@ -3,6 +3,8 @@
 **Status**: 有効（恒久参照・新規セッション用入口）
 **Branch**: `experiment/r010-callback-stack-isolation`
 
+**2026-12-15 棚卸し**: candidate loop は**飽和**（crash 側 diag128 終端 0x1fb510・vblank30700 横ばい。main_capture チェーンは wait 系統 0x28a1b4/0x28a1cc まで進行・適用可能 jump-in 候補なし。2026-12-08 auto-op 探査で新規候補なし）。後続調査＝wait/stall 系統の機構解析（KI-20261204-25 優先度反転 pattern・ggpo-online-stage 追加26 / KI-45）。以下の「現在の状態（2026-11-30 diag90 更新）」と「次アクション」は 2026-11-30 diag90 期の歴史スナップショット—現行状態は current-task.tsv（権威）と r004-jump-in-gap-loop.md §候補状態表を参照。
+
 ## 目的
 
 R004 で scheduler / dynamic dispatch が呼ぶ未登録 handler を、実行観測と生成コード照合で分類し、安全な候補だけを dispatch table へ batch 登録して blocker を進める。

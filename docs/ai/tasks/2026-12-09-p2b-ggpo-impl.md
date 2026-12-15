@@ -1,6 +1,6 @@
 # P2b subsystem save/restore + GGPO integration (D3 resolution + rollback)
 
-**Status**: 完了（P2-b・D3 解消）
+**Status**: 完了
 **Date**: 2026-12-09
 **Next Action**: P2-b 完了・検証済み・記録済み: D3 PASS drift=0（3 trials bit 一致 ramHash A=B=0xd3f6462ddd7199f5）+ D1/D2/D4/STEP/DELTA 退行なし（D2 DETERMINISTIC ×2・DELTA complete=1 delta_avg 1041.83µs）+ commit d902331 push 済み + 設計書 §14.4/decisions/task file 記録済み。完了条件（D3 PASS + D1/D2/D4 + rollback 動作検証 + 記録 + commit/push）充足。後続フェーズ（本タスク完了条件外・別 major作業）: GGPO 統合 Phase 09 — frame-delay 2（§12.4・ggpo_set_frame_delay）rollback オンライン対戦・R1-R4 desync 試験・GGPO ライブラリ（pond3r/ggpo・MIT）導入。P2-b 依存（lossless rollback のサブシステム巻き戻し基盤）は解消済み → Phase 09 は user のスコープ確認 + GGPO 導入設計後に別途開始。
 
