@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（追加71: item1 observer 実装＋ON/OFF 汚染検証 PASS（checksum cross-run diff=0）／item2 帰属補完（histogram・4.5-5fps window なし・spike cluster 記録）／item3 drift root cause 隔離完了（systemic・csSync charselect 路径・swap routing 整合・no input でも drift）／item4 LAN 実行成立（両seat 完走・entry 一致・rate=0.985・divergence cluster 3・KI-49 再現 ×3）／item5 出所特定（4.5-5 明示記録なし・現行 build 再現せず））
+**Status**: 進行中（追加71 完了: 5項目すべて記録 — item1 observer 実装＋ON/OFF 汚染検証 PASS／item2 帰属補完（top8 相関: boot=起動バースト・boot 中盤=load/読み候補・session=peer-wait barrier idle-wait・Strata 相関なし）／item3 drift 隔離（systemic・csSync charselect 路径）／item4 LAN 成立（rate=0.985・divergence cluster 3・KI-49 ×3）／item5 出所特定）
 **Date**: 2026-12-09
-**Next Action**: rebuild4（top8 sort fix 3c44131）完了後に h 再 run で correct top8 取得→spike 相関補完→最終記録＋commit/push。follow-up: item2 drift confirm latch/drainApply 検証・LAN divergence episode の確認順序検証・非 stderr observer 拡張は gate 対象
+**Next Action**: follow-up 群: (1) item2 drift root cause（confirm latch state 読取＋drainApply semantics review・コード変更 gate）、(2) LAN divergence episode（756-766/804-810）の確認順序検証、(3) 4.5-5fps 元観測の出所 user 確認、(4) 非 stderr observer 拡張（gate）、(5) KI-49 root cause（GGPO 1006 trigger）。user 判断待ち: 旧ツリー削除
 
 ## 意図 / 背景
 
@@ -4753,7 +4753,14 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
 ### item 2: 速度帰属（追加70 速度節への補完）
 
 - histogram 補完: session avg 13.87ms（~72fps・iteration wall）vs [ggpo:timing] 派生 ~19ms（step+save+saveState+checksum）→ 一部操作の重なり/amortization・**両値を記録**。
-- stall spike: session b12（0.5-1s）×1 max 0.82s／local b13（1-2s）×2 max 1.4s。**top8 ts 相関（rebuild 後補完）**: 候補 = 歴史 CD 読み級（18357c3: freeze site 0x29ac2c slow sceCdRead 1.0-3.6s ×5・S: SMR read-bound）または OS 競合（monitor）— 相関補完待ち。
+- stall spike: session b12（0.5-1s）×1 max 0.82s／local b13（1-2s）×2 max 1.4s（h1 run・top8 sort バグ v1）。
+- **top8 相関補完（rebuild4 後 h2 run・manifest cfb836561888cf46・docs/ai/tmp/histo_top8_correlate.py・anchor = frame0 ts・offset 5s）**:
+  - **boot spike（frame 0=1.13s・frame 2=1.04s）**: monitor top5 = **pwsh ×2（0.95-1.08s）＋ Memory Compression＋backgroundTaskHost** ＋ runner 1.0s・total 50-60% = **起動バースト競合**（harness pwsh 起動＋OS サービス）— OS/起動クラス。
+  - **boot frame 644（2.45s）・5622（0.53s）・5640（0.06s）**: monitor top5 = runner ×2 主体・total 40-44% = **runner 内部**・CPU 総量中程度 → **load/読みクラス候補**（18357c3: S: SMR CD/asset read・slow sceCdRead 級）— 外部競合ではなく runner 内部の読み待ち候補（isolated せず候補記録）。
+  - **session spike 6.68s@6509・263ms@6519・82ms@6520・71ms@6516**: monitor top5 に **runner 不在**・total 9-21% = **runner idle-wait** = **session Start の peer-wait barrier（GGPO pacing・peer pace 待ち）** — CPU 競合ではなく同期待ち。1.45s@6504・108ms@6501 は RuntimeBroker 1.4-1.6s 同時 + runner 活性 = **OS noise 候補（secondary）**。
+  - **Strata: 全 spike sample の top5 不在** = spike 相関因子ではない（観測は継続・停止せず）。
+  - **CPU 競合**: total 20-60%・runner active frame で 1.2-1.6 core・spike 時は idle-wait → 競合は spike の原因ではない（moderate な環境負荷として記録）。
+  - **帰属結論（単純帰属しない・因子別）**: boot spike = 起動バースト競合／boot 中盤 spike = runner 内部 load/読み候補／session spike = peer-wait barrier idle-wait（GGPO pacing）／RuntimeBroker = OS noise 候補（secondary）／Strata・HID・CD 外部 = spike 相関なし（CD は boot 中盤候補として残る）。
 - 4.5-5fps bucket window: **現行 build になし**（local b10 128-256ms ×1・session b10 ×2 + b12 ×1・sustained なし）→ item 5 節参照。
 
 ### item 3: item2 drift root cause 隔離 — 完了（systemic・入力差異ではない）
