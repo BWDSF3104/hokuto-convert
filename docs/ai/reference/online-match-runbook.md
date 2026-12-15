@@ -145,7 +145,7 @@ pwsh -NoProfile -File tools/run/online_battle_start.ps1 -TargetFrames 8000
 `online_battle_start.ps1` / `online_seat_launch.ps1` にパススルー引数あり:
 
 ```powershell
-# 仲介サーバ起動（別ターミナル/別マシン・設置判断は未決定＝ローカル検証用）
+# 仲介サーバ起動（別ターミナル/別マシン・ローカル検証用；設置は不採用＝ユーザー決定 2026-12-15）
 python tools/net/nat_server.py --control-port 47600 --relay-base 47700
 
 # NAT 経由の対戦start（例: relay モード・ループバック検証）
@@ -162,7 +162,7 @@ pwsh -NoProfile -File tools/run/online_battle_start.ps1 -NatMode relay -NatServe
 - punch 標的 = peer 公開 IP × peer GGPO port（JOIN で報告・NAT_OK で返る）。**NAT が port を保存する環境**で成立（非保存なら timeout → auto は relay へ）。
 - relay: 両側とも peer=room relay port。GGPO の source 検証（udp_proto.cpp HandlesMsg）は転送 source=リレー socket で設定 peer と一致し通過する（設計上確認済み）。
 - **実 NAT 越え（種別ごとのパンチ有効性・実回線 latency）はローカル検証不可** — 実ネットワーク確認が必要（設計文档に明記）。
-- 仲介サーバの**設置・運用・費用は未決定**（提案のみ・nat-traversal-design.md）。
+- 仲介サーバの**設置・運用・費用は不採用**（ユーザー決定 2026-12-15: エージェントの仕事ではなく、採用もしない。NAT 外部接続テストは相手と接続手段が別途決まるまで保留。詳細 nat-traversal-design.md）。
 
 ## 関連
 
