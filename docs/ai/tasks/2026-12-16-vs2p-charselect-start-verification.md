@@ -99,7 +99,9 @@
 - long run `vs2pv_long`（nav mode・target 30000・P2 存在 asset v2）**完走**: `loop end frames=30000 inBattle=1`・**battle end 0 回**。battle 窓 5505→30000（session 24496 frame）で**idle 入力（nav 窓経過後は攻撃なし）では試合が終了しない**（KO に至らない）。
 - session 安定性: **checksum rate 1.0**（common=24496・matched=24496・diff=0）・drift 0・gate MATCH → 2seat VS 2P online session は長時間 battle でも決定論的・安定（desync なし）。
 - **原因切り分け**: 試合終了（scene≠2・`[online] battle end`）は試合が実際に終了すること（KO／判定）を要する。idle 入力は試合を終結させない（本 control run で実測＝idle は終結せず）。runner の battle end 検知コードは存在する（main.cpp:2031 `readScene != 2` → shutdown）が、試合が終了しないため未発火。game 側 post-match charselect 復帰は single-seat auto-op（格闘あり）で実測済み（mc_battle_verify_1: KO により battle→charselect 遷移）。
-- **未検証**: online 2seat での (2) 試合終了検知・(3) キャラ選択復帰・(4) 連続対戦（2試合目）。**次回手順（推奨）**: 格闘入力 run（`-InputScriptFile` で mash スクリプト＝両 seat 攻撃で KO）により試合終了 triggering → charselect 復帰＋rematch（2戦目 `battle entry` 再出現）を観測。rematch には nav 窓経過後のキャラ選択再確定入力（script）が必要。
+- **格闘入力 run（`vs2pv_fight`・target 25000・両 seat mash（approach＋SQUARE mash・`-InputScriptFile`）・P2 存在 asset v2）**: 戦闘は triggered した。f16000 で KENSHIRO vs RAOH ＋ Counter Hit（攻撃が当たっている）、f20000 で「1WIN / PLAYER SELECT / STAGE SELECT」の post-combat 画面（ ラウンド勝利＋rematch select）。**しかし runner の scene ベース battle end 検知（scene≠2・main.cpp:2031）は未発火**: 両 seat `loop end 25000 inBattle=1`・battle end 0 回・checksum が 25000 まで流れる（session 維持）→ post-combat rematch-select 画面は **scene=2 のまま**（または scene 読取 untrusted）であり、scene 遷移による試合終了検知がこの画面をカバーしない。決定論: **checksum rate 1.0**（common=19496・matched=19496・diff=0）・drift 0 → mash 対戦でも session は決定論的。
+- **未検証（更新）**: online 2seat での (2) 試合終了検知（scene≠2 battle end）・(3) キャラ選択復帰（scene=1）・(4) 連続対戦（2戦目 battle entry）は仍未検証。切り分け結果: scene enum（0x30bfc1）信号は post-combat rematch-select 状態に不十分（同画面は scene=2 のまま）。ラウンド勝利/rematch-select は scene≠2 遷移ではない。
+- **次回手順（推奨）**: (a) env-gated scene-enum trace 計装で post-combat 画面の enum を読み（scene=2 か untrusted かを弁別）、(b) 試合終了の正しい信号（scene enum か他アドレスの match-state flag か）を確定してから charselect 復帰＋連続対戦の run を再実行。推測で実装しない。
 
 ## Verification
 
