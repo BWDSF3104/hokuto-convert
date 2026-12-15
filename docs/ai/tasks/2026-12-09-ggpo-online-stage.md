@@ -4637,7 +4637,7 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
 
 - **AGENTS.md line 116 修正（user 明示承認・該当箇所のみ）**: jump-in 単点サイクル増分ビルドの出力パス記載を `scratch/build/PS2Recomp_main_dev_noltcg_ninja/...` → **`scratch/build/PS2Recomp_unified_dev_noltcg_ninja/ps2xRuntime/ps2EntryRunner.exe`**（`ninja_main_dev_noltcg.ps1` default BuildDir・2026-12-07 変更）に修正＋旧 main_dev ツリー exe stale（cache が削除済 vendor ツリーを指す時代のもの）run 不使用注記＋「迷ったらスクリプト param default を正とする」追加。残存確認: stale 参照なし（line 87 は元々 unified 正しい・line 123 正典コマンドは出力パス直書きなし）。
 - **副次発見＋修復（pointer-check 事前 FAIL）**: 修正後 `tools/analysis/agents_pointer_check.py` 実行 → **line 113 bare 名 `ninja_main_dev_noltcg.ps1` MISSING（FAIL）** — `git show HEAD:AGENTS.md` 照合で **pre-existing**（030bbc3 2026-12-11 追加・本修正は line 116 のみで非原因）と確認。Resolver（repo root＋vendor worktree サフィックス）が tools/ 配 bare script 名を解決できないため。修復 = SKIP_EXACT への追加（script は tools/analysis/r004/ に実在・`task_manager` と同カテゴリの正当参照・英文コメント付）→ **再実行 result=OK（checked=41・archive_bound_refs=0）**。
-- KI-48 Status → **解消**。旧 main_dev_noltcg_ninja ツリー: 据え置き（exe 不使用は AGENTS.md 注記で恒久化・削除は user 判断）。
+- KI-48 Status → **解消**。旧 main_dev_noltcg_ninja ツリー: **削除済み**（2026-12-15・ユーザー承認・`kilo-safe-rmdir` → ゴミ箱。旧「据え置き・削除は user 判断」は superseded）。
 
 ### M4 rule stale 修正（backlog 旧サブ項目 (5) の処理）
 
@@ -4659,7 +4659,7 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
 ### 判断事項（記録）
 
 - **KI-47 semantics 判断は user 待ち**（Option 4 何もしない推奨・code 無変更）。
-- **旧 main_dev_noltcg_ninja ツリー削除は user 判断**（exe 不使用は AGENTS.md 注記で恒久化済・削除は `kilo-safe-rmdir` 対象として別途）。
+- **旧 main_dev_noltcg_ninja ツリー削除: 実施済み**（2026-12-15・ユーザー承認・`kilo-safe-rmdir` → ゴミ箱。旧「user 判断・据え置き」は superseded）。
 - **明日の実機テストは不変**: 判定 exe = release 994df2d（無変更・manifest 0c34171344813f85）＋ default battle entry trigger。
 
 ## 追加70（2026-12-15 朝）: 主線計画5項目 — KI-47 決定確定（commit 48a5c6d）＋ item 1 入力反映完全検証 PASS ＋ item 2 進行中
@@ -4814,7 +4814,7 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
 
 ### 判断事項（記録）
 
-- 新規の user 判断不要（item 1 PASS・item 2 結果記録済み・KI-47 クローズ済み）。実機テストは後回し（ユーザー指示）。旧 main_dev_noltcg_ninja ツリー削除は user 判断（据え置き・exe 不使用は AGENTS.md 注記で恒久化済み）。
+- 新規の user 判断不要（item 1 PASS・item 2 結果記録済み・KI-47 クローズ済み）。実機テストは後回し（ユーザー指示）。旧 main_dev_noltcg_ninja ツリー削除: 削除済み（2026-12-15・ユーザー承認・`kilo-safe-rmdir`。旧「据え置き/user 判断」は superseded）。
 
 ## 追加72（2026-12-15 昼）: キャラ選択同期 frame-tagged 再設計 — 実装＋Release LTCG 検証 PASS（3条件 drift 0・checksum rate 1.0・entry-gate MATCH）
 
