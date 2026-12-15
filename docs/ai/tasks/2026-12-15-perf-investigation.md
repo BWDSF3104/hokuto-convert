@@ -1,0 +1,54 @@
+# 素のパフォーマンス調査（シングル uncapped 実測／内訳分解／再コンパイルコード質／ノートPC級目標）
+
+**Status**: 進行中
+**Date**: 2026-12-15
+**Next Action**: 読み取り中心の準備中: 4項目の測定方式（pacing/uncapped 制御・GS backend 現況・perf 計装・generated code 構造）を確認中。測定 run は item2 build 検証完了後・競合しないタイミングで実施。判定 .104 local Release LTCG（steady 基準 12.6-13.8ms と比較可能）。
+
+## 意図 / 背景
+
+ユーザーが5項目計画の後に「そもそものパフォーマンス調査」を依頼（2026-12-15）。背景・理想: 現在の対戦中 steady は ~12.6-13.8ms/frame（72-79fps 級）で60fps予算内。内訳 step ~5-8ms／save ~2.1ms／checksum ~2.7ms（checksum は遅延化で ~2.2ms 削減見込み・item2 検証進行中）。ユーザー意向: 元のシングル速度を考えると本来もう少しパフォーマンスが出てもいいはず、ノートPCでも実行可能なレベルが理想。
+
+原則: **まず調査と測定まで。大きな最適化の実装は結果を見てから判断。** 小さく安全な改善は実施してよいが、決定論（checksum 一致・drift 0）を壊さないことを確認。
+
+**条件（ユーザー 2026-12-15）**:
+- 変更前に現状態をコミット保全、対象ファイルだけ明示ステージ、変更対象の差分が必要分のみで正しいことを確認。
+- commit と push 同時、**ソースを絶対に含める**。除外はゲームデータ（ISO・抽出アセット等）とビルド生成物のみ。
+- Strata 停止しない。使用中ツリーへのテスト生成しない（docs/ai tmp・scratch のみ）。
+- 判定は Release LTCG、dev exe 性能比較禁止。run は判定に必要な長さだけ。
+- 対象外: 実機コントローラ対戦確認、配布パッケージ、`HokutoConvert - コピー`（~35GB）削除、NAT 外部接続テスト。
+- **ビルド分離（補足 07:01）**: 調査・計測用ビルドは** dedicated 出力先（別フォルダ・別 slug）**。Release LTCG 判定用 exe・既存の正常ビルド成果物を上書き・置換しない。計測用変更（observer・env gate・実験的最適化）は**判定用ビルドへ混入させない**。採用決定した変更のみ検証 PASS のうえで通常経路へ入れる。判定用と調査用のどれかを記録し **manifest に対応付けて区別**。
+- 測定 run は**競合しないタイミング**（local ps2EntryRunner.exe 同時1本・item2 検証 run と直列化）。待ち時間は読み取り中心の準備のみ。
+
+## 調査結果 / 変更内容
+
+### 準備（読み取り中心・2026-12-15）: 測定方式確認（grep/code 読み・変更なし）
+
+**GS backend 現況（重要・旧 baseline 部分的 stale）**: 現行既定は **GPU pcsx2gs**（`initializeRasterBackend`: GPU pcsx2gs default / CPU only explicit / GPU 失敗時 fatal・launcher_win32.cpp:245-246 が PS2X_GS_BACKEND=pcsx2＋PS2X_GS_AUTHORITATIVE=1 設定）。pcsx2gs は別 DLL 成果物（`scratch/build/pcsx2gs/Release/pcsx2gs.dll`）。`docs/ai/reference/ps2-performance-baseline.md`（2026-11-28〜）は旧 FPS 線（CPU GS raster 時代・diag82-101・旧 scratch/vendor ツリー）→ CPU raster 記述は stale だが、手法（env variant・窓別 `ps2_perf_window_report`・perf/gsstats 解析）は生存。
+
+**item1 シングル uncapped**: host frame limit の lever = `PS2X_HOST_TARGET_FPS`（ps2_runtime.cpp:1189-1195・**未設定なら無制限**＝uncapped host 可达・launcher は fpsLimit から設定 launcher_win32.cpp:242）。guest 側 VBlank pacing = `kVBlankPeriod=16667us`（EeScheduler.cpp:359・scheduler・uncapped で guest pacing も外すかの設計は測定時に確定）。**シングル = GGPO なし** → save/checksum 無し（GGPO rollback 専用・ggpo_session.cpp）。測定 = シングル uncapped を走らせ、対戦・同期込みの数値と**分けて**記録。条件（build・区間・env・観測有無）明記、観測は対象を汚染しない（env-gated or 終端一括 flush・KI-46 checksum/SeatLog バッファ化と同.pattern）。
+
+**item2 内訳分解**: step の分解（guest 実行／GS 描画／IOP／スケジューラ overhead／save/checksum）。既存計装（env-gated・**判定 exe で使用可・新 build 不要**）: `PS2X_FRAME_HISTO`（frame histogram・main.cpp:1487）、`PS2X_GS_STATS`（gs_cpu_backend.cpp:37・**CPU backend 経路**・GPU pcsx2gs 側の計測は別確認）、save/checksum timing（ggpo_session.cpp:891-892・GGPO オンライン専用・シングルでは無効）。step の guest/IOP/scheduler 分解は新 observer が必要になる可能性 → **調査用 build（分離出力＋manifest）** 要・判定 build 混入禁止。
+
+**item3 再コンパイルコード質**: generated code（`ps2_recompiled_functions_part_*.cpp`）＋ dispatch 機構の**読み取り検査**（build 不要）。baseline §3.4 手掛かり: `kGuestDispatchCycles=8`（8 guest cycle ごとに scheduler checkpoint 要求）、`dispatchGuestBranch`（未登録 target→dormant）、IOP は EE thread で batch 駆動（`kIopBatchEeCycles=2048`）→ IOP RPC 混入で EE thread 延伸。関数単位呼び出し overhead／メモリアクセスチェック／不要同期・待ちが検査対象。
+
+**item4 ノートPC級目標**: 分析（item1/2 結果使用）。予備見積り: .104 steady 12.6-13.8ms vs 60fps 予算 16.67ms（headroom ~3-4ms・すでに予算近傍）。シングルコア半分（2x 遅）→ CPU 側作業 25.2-27.6ms（~36-40fps）→ **60fps 維持不可**。~35-40%+ 削減が必要。注意: GPU GS（pcsx2gs）は GPU bound → CPU シングルコア半減は主に guest 実行/IOP/scheduler/save/checksum（CPU 側）に影響、GS 描画影響は小（分解要）。正確な数値と優先順位付き候補は item1/2 測定後。
+
+**判定用 vs 調査用 build の分離（補足遵守）**:
+- 判定用 build: Release LTCG（`tools/build/vs_main_release_ltcg.ps1` → `scratch/build/PS2Recomp_unified_release_ltcg/ps2xRuntime/Release/ps2EntryRunner.exe`）。現行 `chkdefer_release_build` がこれを生成中（item2 検証・上書き禁止）。
+- 調査用 build: dedicated 出力先（別 slug/build dir）＋ manifest で区別。**現時点では不要**（計測は判定 exe＋既存 env gate・読み取り中心で可）；新 observer/計装/実験最適化が必要になったら調査用 build（分離）＋ manifest 記録。
+- manifest 機構は未確認: `build-manifests/**` glob が「No files found」（repo root）→ 測定 run 前に在り処と形式を特定（AGENTS.md: build-manifests/＋`tools/build/source_manifest.py`・exe 隣 sidecar・run header `tools/run/run_log_header.ps1`）。
+
+**測定場所**: **.104 local Release LTCG**（steady 基準 12.6-13.8ms と比較可能・csync_verify/h-run は .104 local）。AGENTS.md「FPS 調査→.114 remote（local runner 禁止）」ルールとの緊張: 本調査はユーザー指示が .104 中心（.104 headroom 参照／Release LTCG 判定／Strata 停止しない）＋ .104 local steady 基準と比較可能なため **.104 local と解釈**（flag・user が .114 望めば移設）。local runner 同時1本・item2 検証 run と直列化。
+
+### 次工程（測定 run・競合しないタイミング）
+item2 build 検証（chkdefer・進行中）完了 → item2 検証 run（steady 前後＋checksum 一致/drift 0）→ その後本調査の測定 run（item1 シングル uncapped／item2 内訳／item3 code 検査／item4 分析）。run は直列（競合なし）。調査用 build は新 observer 必要時のみ（分離＋manifest）。
+
+## Verification
+
+（記入）
+
+## 完了時 Memory Bank 操作
+
+- [ ] `current-task.tsv` の参照行を削除
+- [ ] 解決した `known-issues/` ファイルを `known-issues/archive/` へ `mv`（該当する場合）
+- [ ] `backlog.md` の完了項目を削除（該当する場合）
