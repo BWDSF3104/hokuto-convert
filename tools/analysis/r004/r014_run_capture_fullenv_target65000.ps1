@@ -17,5 +17,5 @@ $env:PS2X_PCSX2GS_CACHE = 'scratch\pcsx2gs_cache'
 $env:PS2X_PCSX2GS_SCALE = '1'
 $env:PS2X_PCSX2GS_VSYNC = '0'
 # r014: sema 4/10 wait/signal の owner 特定。vblank 65000 で target dump して正常終了する。
-& "scratch/build/PS2Recomp_main_dev_noltcg_ninja/ps2xRuntime/ps2EntryRunner.exe" "scratch/extracted/SLPM_666.60"
+& "scratch/build/PS2Recomp_unified_dev_noltcg_ninja/ps2xRuntime/ps2EntryRunner.exe" "scratch/extracted/SLPM_666.60"
 exit $LASTEXITCODE

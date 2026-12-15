@@ -22,5 +22,5 @@ $env:PS2X_PCSX2GS_CACHE = 'scratch\pcsx2gs_cache'
 $env:PS2X_PCSX2GS_SCALE = '1'
 $env:PS2X_PCSX2GS_VSYNC = '0'
 # 0x28a1b4 semaphore wait 診断用: fullenv 採取系。DIAG_STOP なし、jump-in apply なし。
-& "scratch/build/PS2Recomp_main_dev_noltcg_ninja/ps2xRuntime/ps2EntryRunner.exe" "scratch/extracted/SLPM_666.60"
+& "scratch/build/PS2Recomp_unified_dev_noltcg_ninja/ps2xRuntime/ps2EntryRunner.exe" "scratch/extracted/SLPM_666.60"
 exit $LASTEXITCODE

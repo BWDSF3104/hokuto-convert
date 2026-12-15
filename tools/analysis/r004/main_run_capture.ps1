@@ -13,5 +13,5 @@ $env:PS2X_PCSX2GS_CACHE = 'scratch\pcsx2gs_cache'
 $env:PS2X_PCSX2GS_SCALE = '1'
 $env:PS2X_PCSX2GS_VSYNC = '0'
 # 0x1fb510 止点は missing-target spin として停まるため DIAG_STOP なしで走らせ、停滞検出でダンプする。
-& "scratch/build/PS2Recomp_main_dev_noltcg_ninja/ps2xRuntime/ps2EntryRunner.exe" "scratch/extracted/SLPM_666.60"
+& "scratch/build/PS2Recomp_unified_dev_noltcg_ninja/ps2xRuntime/ps2EntryRunner.exe" "scratch/extracted/SLPM_666.60"
 exit $LASTEXITCODE

@@ -23,5 +23,5 @@ $env:PS2X_PCSX2GS_CACHE = 'scratch\pcsx2gs_cache'
 $env:PS2X_PCSX2GS_SCALE = '1'
 $env:PS2X_PCSX2GS_VSYNC = '0'
 # jump-in 発見専用 fullenv 採取 form。測定・state 到達点比較には使わない。
-& "scratch/build/PS2Recomp_main_dev_noltcg_ninja/ps2xRuntime/ps2EntryRunner.exe" "scratch/extracted/SLPM_666.60"
+& "scratch/build/PS2Recomp_unified_dev_noltcg_ninja/ps2xRuntime/ps2EntryRunner.exe" "scratch/extracted/SLPM_666.60"
 exit $LASTEXITCODE
