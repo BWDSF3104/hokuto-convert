@@ -94,7 +94,7 @@
 - **P4 IOP batch（kIopBatchEeCycles=2048・RPC 混入で EE thread 延伸・online step）**: batch 調整。item2 ゲート。影響: step CPU 側。リスク: 中（timing/決定論）。
 - **P5 ctx->pc per-instruction store**: 除去困難（dispatch/interrupt/rollback 要）。影響: per-instruction 小。低優先。
 
-**後回し（優先度低下・記録のみ・ユーザー決定 2026-12-15）**: **single mode dirty tracking OFF（PS2X_RDRAM_DIRTY=0）** — single 限定効果。online は delta-save が dirty tracking を使うため対戦速度に直接効かない。主候補扱わず後回しとして記録。
+**後回し（優先度低下・記録のみ・ユーザー決定 2026-12-15）**: **single mode dirty tracking OFF（PS2X_RDRAM_DIRTY=0）** — single 限定効果。online は delta-save が dirty tracking を使うため対戦速度に直接効かない。主候補扱わず後回しとして記録。→ backlog 保留項目 (4) へ記録済（2026-12-15 補足・再開条件: シングル向け最適化に着手する時期＝ユーザー判断）。checkpoint 最適化レビュー（同補足）: advanceEeTimers skip＝online 有効（P2 online 候補）・粒度変更（kGuestDispatchCycles=8）＝online 速度有効だが決定論 safe point に触れる（item2＋checksum/drift 検証ゲート）— online で効かない checkpoint 部分は無し。オンライン性能改善が最優先である点は不変。
 
 **主要不確実性（item2 で解消・online 基準）**: ① CPU/GPU split（online 作業のうち CPU 側比率＝ノートPC で 2x になる部分）② 現行 online baseline の end-to-end 検証（遅延化後・online step ms/frame）③ step 分解（guest/IOP/scheduler/GS 比率）④ 候補影響の確認（どの overhead が online step を支配するか）。**item2/item4 は online 基準の数値で報告（single 数値は対照のみ・ユーザー決定）**。**deep 分解は調査用 build（新 observer・dedicated 出力＋manifest・判定 build 非混入）要**。
 
