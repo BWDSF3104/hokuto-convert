@@ -165,6 +165,14 @@ if (-not $exited) {
     "launch-runner timeout: pid=$($p.Id) killed after ${TimeoutMs}ms"
     exit 2
 }
+# ExitCode can be null after WaitForExit($TimeoutMs) when output is redirected:
+# -RedirectStandardOutput/Error drain asynchronously, and the no-arg
+# WaitForExit() is what caches the exit code (observed 2026-12-15 lan5_seat2: a
+# success run reported "exit=" empty -> exit $null -> 0, mislabeling success as
+# failure and masking real failures). On the success path the process has exited,
+# so the no-arg call returns immediately; the timeout path already waited after
+# the Kill above, so this flush is a no-op there.
+try { $p.WaitForExit() } catch { }
 $code = $p.ExitCode
 if ($code -eq 0) {
     "launch-runner: operation=run result=success exit=0 artifact=$artifacts"
