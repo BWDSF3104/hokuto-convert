@@ -1,8 +1,8 @@
 # .114 中継基盤での Release LTCG 判定ビルド投入準備（並行検証可能な状態化）
 
-**Status**: 進行中
+**Status**: 完了
 **Date**: 2026-12-16
-**Next Action**: selftest 疎通確認＋同期同一性ハッシュ検証＋正典記録
+**Next Action**: なし（残るはユーザー判断のみ: 自動同期の `build` 名除外変更（tools\build 自動同期化）を実施するか、tools\build 手動コピー＋verify_sync_identity.ps1 監視ルールを固定するか。提案は reference/dot114-relay-build-usage.md §2・本ファイル「発見」節）
 
 ## 意図 / 背景
 
