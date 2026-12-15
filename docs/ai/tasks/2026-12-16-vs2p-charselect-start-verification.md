@@ -103,6 +103,16 @@
 - **未検証（更新）**: online 2seat での (2) 試合終了検知（scene≠2 battle end）・(3) キャラ選択復帰（scene=1）・(4) 連続対戦（2戦目 battle entry）は仍未検証。切り分け結果: scene enum（0x30bfc1）信号は post-combat rematch-select 状態に不十分（同画面は scene=2 のまま）。ラウンド勝利/rematch-select は scene≠2 遷移ではない。
 - **次回手順（推奨）**: (a) env-gated scene-enum trace 計装で post-combat 画面の enum を読み（scene=2 か untrusted かを弁別）、(b) 試合終了の正しい信号（scene enum か他アドレスの match-state flag か）を確定してから charselect 復帰＋連続対戦の run を再実行。推測で実装しない。
 
+### 検証項目 2-4 信号弁別実測（scene-enum trace・2026-12-16・判定 exe manifest 6f2cf1be489e5450・run-exe-gate RELEASE_OK）
+
+env-gated scene-enum trace（`PS2X_ONLINE_SCENE_TRACE=1`・既定OFF・既定挙動不変）を main.cpp online loop に追加し、2seat 格闘入力 run（`vs2pv_scenetrace`・target 21000・csSync ON・v2 asset・mash 入力）で post-combat 画面の enum を弁別：
+
+- **scene-trace 結果**: frame 0 enum=0（attract）→ frame 4627 enum=1（charselect）→ frame 5505 enum=2（battle・trusted・raw=2,2,2,2）→ **以降 frame 21000 まで変化なし**。post-combat／rematch-select 画面（capture f20000 で「1WIN / PLAYER SELECT / STAGE SELECT」実視確認）も **enum=2（trusted）**。seat2 も同様。
+- **結論**: post-combat 画面は scene=2（trusted）であり **scene enum は試合終了信号ではない**（scene≠2 検知が不発の理由を確認）。readScene untrusted でもない（quad 一致・trusted）。
+- **決定論**: entry drift 0（5505/5505）・checksum rate 1.0（common=15496・matched=15496・diff=0）・gate MATCH `0x15adf9999b186a51` → 格闘対戦も決定論的・安定。
+- **試合終了信号は未確定**: scene enum を除く match-state flag（候補: gate_8744 `0x2FC7B4` / gate_874c `0x2FC7BC`・意味未確認）のアドレス特定は静的解析（逆アセンブル）を要する。推測で実装しない。
+- **連続対戦（項目3-4）の追加阻害**: ゲームは post-combat 画面で停留し charselect へ自動復帰しない（rematch 入力なし）。項目3-4 は rematch 入力スクリプト＋試合終了信号の両方が必要。
+
 ## Verification
 
 - **判定 run**: `vs2pv_nav_p2`（Release LTCG・csSync ON・v2 asset・target 7000）。比較 `csync_verify_compare.py` → PASS（drift 0・rate 1.0・gate MATCH・common=1496）。

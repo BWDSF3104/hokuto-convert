@@ -1523,11 +1523,46 @@ int main(int argc, char *argv[])
                     {
                         std::cerr << "[online] frame-histo enabled" << std::endl;
                     }
+                    // === Scene-enum trace state (env-gated PS2X_ONLINE_SCENE_TRACE, default OFF) ===
+                    // Diagnostic for the VS 2P post-combat / rematch-select screen where the
+                    // scene-based battle-end detection (scene!=2, below) does not fire. Logs the
+                    // raw scene enum quad (0x30bfc1 stride 0x10) on change to discriminate
+                    // scene=2 (trusted) vs untrusted read. Observation-only; no behavior change.
+                    const bool s_sceneTraceEnabled = []() {
+                        const char *v = std::getenv("PS2X_ONLINE_SCENE_TRACE");
+                        return v != nullptr && v[0] != '\0' && v[0] != '0';
+                    }();
+                    uint64_t sceneTraceLastKey = 0xFFFFFFFFFFFFFFFFull;
+                    int sceneTraceCount = 0;
                     while (frameNo < onlineFrames)
                     {
                         paceToNextTick();
                         uint8_t scene = 0;
                         const bool trusted = readScene(scene);
+                        if (s_sceneTraceEnabled && rdram != nullptr)
+                        {
+                            const uint8_t se0 = rdram[0x30bfc1ull];
+                            const uint8_t se1 = rdram[0x30bfc1ull + 0x10];
+                            const uint8_t se2 = rdram[0x30bfc1ull + 0x20];
+                            const uint8_t se3 = rdram[0x30bfc1ull + 0x30];
+                            const bool st = (se0 == se1 && se1 == se2 && se2 == se3);
+                            const uint8_t sv = st ? se0 : 0xFFu;
+                            const uint64_t skey = ((uint64_t)(st ? 1u : 0u) << 8) | sv;
+                            if (skey != sceneTraceLastKey && sceneTraceCount < 512)
+                            {
+                                ++sceneTraceCount;
+                                sceneTraceLastKey = skey;
+                                std::cerr << "[scene-trace] frame=" << frameNo
+                                          << " trusted=" << (st ? 1 : 0)
+                                          << " enum=" << (st ? static_cast<int>(sv) : -1)
+                                          << " raw=" << static_cast<int>(se0) << ","
+                                          << static_cast<int>(se1) << ","
+                                          << static_cast<int>(se2) << ","
+                                          << static_cast<int>(se3)
+                                          << " inBattle=" << inBattle
+                                          << std::endl;
+                            }
+                        }
                         if (!inBattle)
                         {
                             // Session start policy: entry (default) = first
