@@ -19,7 +19,7 @@
 - **自動同期は `build`／`output` 名ディレクトリを任意階層で除外（/XD）するため `tools\build`（ビルドラッパースクリプト）は自動同期対象外**。2026-12-16 に `vs_main_release_ltcg.ps1` の欠落を発見し追記コピーで修正（既存4ファイルは 12-14/12-15 の手動配置が正）。**tools\build を変更したら手動コピー＋`verify_sync_identity.ps1` のハッシュ検証を必ず行う**（同期除外の変更は共有同期セマンティクスの変更ためユーザー承認要・未実施）。
 - 同一性確認の手段（重畳）:
   1. `tools/build/source_manifest.py` — build 成功時に vendor git HEAD/dirty・generated 集約 sha256・third_party 集約 sha256・ELF sha256・flag check（/GL /LTCG arch:AVX2 fp:fast）を manifest 化（sidecar＋`build-manifests/<slug>.json`）。
-  2. `docs/ai/tmp/verify_sync_identity.ps1` — 主要ソース（EeScheduler.cpp/ee_scheduler.h/main.cpp×2/ps2_memory.cpp/ps2_runtime.cpp）と build ツール3点の SHA256 一致＋C1 probe マーカー（PS2X_EE_TIMER_LAZY）存在を両側で照合（読み取り専用）。
+  2. `tools/build/verify_sync_identity.ps1` — 主要ソース（EeScheduler.cpp/ee_scheduler.h/main.cpp×2/ps2_memory.cpp/ps2_runtime.cpp）と build ツール3点の SHA256 一致＋C1 probe マーカー（PS2X_EE_TIMER_LAZY）存在を両側で照合（読み取り専用）。
   3. `docs/ai/tmp/b114_source_parity.ps1` — generated 再コンパイルソースの per-file SHA256 parity（2026-12-14 設計: size/mtime 一致を同一性の証拠にしない）。
   4. profiles: `check_relay_profiles.py`（live vs 正本）。
 

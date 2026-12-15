@@ -48,7 +48,7 @@
 
 ### 投入済み検証ジョブ
 
-- `relay114_selftest_1`（profile `selftest`・2026-12-16 08:44 JST 投入・pid 8140・ログ `scratch\relay114_selftest_1.log`・成果物 `scratch\relay_artifacts\relay114_selftest_1\selftest.exe` 投入前不在を記録）。本投入で同期経路（現行ソース＝C1 probe 含む）も同時に検証する。同期同一性のハッシュ検証スクリプト: `docs/ai/tmp/verify_sync_identity.ps1`（selftest 完了後に実行）。
+- `relay114_selftest_1`（profile `selftest`・2026-12-16 08:44 JST 投入・pid 8140・ログ `scratch\relay114_selftest_1.log`・成果物 `scratch\relay_artifacts\relay114_selftest_1\selftest.exe` 投入前不在を記録）。本投入で同期経路（現行ソース＝C1 probe 含む）も同時に検証する。同期同一性のハッシュ検証スクリプト: `tools/build/verify_sync_identity.ps1`（selftest 完了後に実行）。
 
 ### 発見: `tools\build` は自動同期対象外（欠落発見・追記コピーで修正）
 
@@ -60,7 +60,7 @@
 ## Verification
 
 - **selftest 疎通**（`relay114_selftest_1`・profile `selftest`・2026-12-16 08:44:24→08:44:56 JST・32秒・pid 8140）: 全同期ターゲット exit<8（失敗0）→ `precheck-114: PASS - safe-to-launch-114-run` → job accepted → gate 通過 → `build exit: 0` → `remote_state=done`（buildExit=0/runExit=0/exit=0）→ 成果物帰送 `scratch\relay_artifacts\relay114_selftest_1\selftest.exe`（10,240 B）。**中継経路（同期→SSH forced command→スケジュールタスク→cmake/VS ビルド→帰送）疎通確認済み**。重い本番ビルドは未投入（指示どおり）。
-- **同期同一性ハッシュ検証**（`docs/ai/tmp/verify_sync_identity.ps1`・selftest 同期後）: 主要ソース6点（EeScheduler.cpp/ee_scheduler.h/main.cpp×2/ps2_memory.cpp/ps2_runtime.cpp）＋tools\build 5点 **MATCH 11/11**・C1 probe マーカー（PS2X_EE_TIMER_LAZY）EeScheduler.cpp＋ee_scheduler.h 両側存在 → `sync_identity=ALL_MATCH`。**現行ソース（C1 probe 含む）が同期対象に漏れなく入ることをハッシュで確認**。
+- **同期同一性ハッシュ検証**（`tools/build/verify_sync_identity.ps1`・selftest 同期後）: 主要ソース6点（EeScheduler.cpp/ee_scheduler.h/main.cpp×2/ps2_memory.cpp/ps2_runtime.cpp）＋tools\build 5点 **MATCH 11/11**・C1 probe マーカー（PS2X_EE_TIMER_LAZY）EeScheduler.cpp＋ee_scheduler.h 両側存在 → `sync_identity=ALL_MATCH`。**現行ソース（C1 probe 含む）が同期対象に漏れなく入ることをハッシュで確認**。
 - **generated parity**（`docs/ai/tmp/b114_source_parity.ps1`）: `parity_mismatches=0`（全 part ファイル OK）。
 - **profiles drift**（`python tools\build\check_relay_profiles.py`）: canonical=live `sha256=1a813842...` profiles=96 **MATCH**（judge プロファイル追加＋12-15 lan2 分 drift 解消を込み）。
 - **ツールチェーン一致**: cmake 4.4.4=4.4.4・git 2.56.1=2.56.1・Python 3.10.8=3.10.8・VS 2022 BuildTools（x86 パス両機）・MSVC 14.44.35207 両機・SDK 10.0.26100.0 両機（.104 のみ 19041 追加）・sccache/msbuild 両機とも PATH なし（通常）。
