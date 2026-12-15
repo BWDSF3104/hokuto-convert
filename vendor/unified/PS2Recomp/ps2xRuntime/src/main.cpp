@@ -1534,6 +1534,31 @@ int main(int argc, char *argv[])
                     }();
                     uint64_t sceneTraceLastKey = 0xFFFFFFFFFFFFFFFFull;
                     int sceneTraceCount = 0;
+                    // === Raw RDRAM multi-frame dump (env-gated PS2X_ONLINE_RDRAM_DUMP_FRAMES, default OFF) ===
+                    // Runtime-differential observation for match-end signal determination (task
+                    // 2026-12-16): write the raw rdram at each frame in the list for offline
+                    // battle-vs-post-combat diffing. Snapshot-only; no per-frame cerr. No behavior change.
+                    const char *const rdramDumpFramesC = std::getenv("PS2X_ONLINE_RDRAM_DUMP_FRAMES");
+                    const char *const rdramDumpDirC = std::getenv("PS2X_ONLINE_RDRAM_DUMP_DIR");
+                    std::vector<uint64_t> rdramDumpFrames;
+                    if (rdramDumpFramesC != nullptr && rdramDumpDirC != nullptr)
+                    {
+                        std::string s(rdramDumpFramesC);
+                        size_t pos = 0;
+                        while (pos < s.size())
+                        {
+                            size_t comma = s.find(',', pos);
+                            if (comma == std::string::npos) { comma = s.size(); }
+                            const std::string tok = s.substr(pos, comma - pos);
+                            if (!tok.empty()) { rdramDumpFrames.push_back(std::strtoull(tok.c_str(), nullptr, 10)); }
+                            pos = comma + 1;
+                        }
+                        if (!rdramDumpFrames.empty())
+                        {
+                            std::cerr << "[rdram-dump] enabled frames=" << rdramDumpFrames.size()
+                                      << " dir=" << rdramDumpDirC << std::endl;
+                        }
+                    }
                     while (frameNo < onlineFrames)
                     {
                         paceToNextTick();
@@ -1561,6 +1586,19 @@ int main(int argc, char *argv[])
                                           << static_cast<int>(se3)
                                           << " inBattle=" << inBattle
                                           << std::endl;
+                            }
+                        }
+                        if (!rdramDumpFrames.empty() && rdram != nullptr)
+                        {
+                            for (uint64_t df : rdramDumpFrames)
+                            {
+                                if (frameNo == df)
+                                {
+                                    const std::string dpath = std::string(rdramDumpDirC) + "/rdram_" + std::to_string(df) + ".bin";
+                                    std::ofstream dout(dpath, std::ios::binary);
+                                    if (dout) { dout.write(reinterpret_cast<const char *>(rdram), PS2_RAM_SIZE); }
+                                    std::cerr << "[rdram-dump] frame=" << frameNo << " wrote " << dpath << std::endl;
+                                }
                             }
                         }
                         if (!inBattle)

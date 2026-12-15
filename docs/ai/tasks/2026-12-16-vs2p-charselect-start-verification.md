@@ -1,9 +1,9 @@
 # VS 2P キャラ選択からスタートの検証（展望項目）
 
-**Status**: 進行中
+**Status**: 検証完了（項目1〜5・rematch 入力ありで項目2〜4 連続対戦まで実測・2026-12-16）
 **Date**: 2026-12-16
 **Backlog**: GGPO オンライン stage 残課題関連
-**Next Action**: VS 2P キャラ選択からの開始検証→試合終了検知→キャラ選択復帰→連続対戦の検証
+**Next Action**: 残る論点（post-combat 画面の独立検出要不要・current-task.tsv 登録・vendor probe 計装の保存/除去）はユーザー判断待ち。本体検証（キャラ選択→開始→試合終了→復帰→連続対戦）は完了。
 
 ## 意図 / 背景
 
@@ -113,9 +113,30 @@ env-gated scene-enum trace（`PS2X_ONLINE_SCENE_TRACE=1`・既定OFF・既定挙
 - **試合終了信号は未確定**: scene enum を除く match-state flag（候補: gate_8744 `0x2FC7B4` / gate_874c `0x2FC7BC`・意味未確認）のアドレス特定は静的解析（逆アセンブル）を要する。推測で実装しない。
 - **連続対戦（項目3-4）の追加阻害**: ゲームは post-combat 画面で停留し charselect へ自動復帰しない（rematch 入力なし）。項目3-4 は rematch 入力スクリプト＋試合終了信号の両方が必要。
 
+### 試合終了信号 runtime 差分観測（rdram snapshot diff・2026-12-16・manifest 5aa7bfb2c4a7523f）
+
+主軸を runtime 差分観測とし、raw rdram multi-frame dump（`PS2X_ONLINE_RDRAM_DUMP_FRAMES` 既定OFF・snapshot のみ・per-frame cerr なし）で battle〜post-combat を frame 16000/17000/18000/19000/19500/20000/20500 で snapshot（run `vs2pv_rddump`・21000 loop end）、offline word 差分（`docs/ai/tmp/rdram_diff.py`・`rdram_narrow2.py`）で絞り込み：
+
+- **隣接 frame 差分（word 数）**: 16000→17000=1,039,865 / 17000→18000=320,085 / 18000→19000=293,989 / 19000→19500=16,083 / 19500→20000=325,535 / 20000→20500=310,544。post-combat（20000→20500）でも 31 万 word が変動＝post-combat 画面に継続 animation があり「post-combat で安定」の素の diff 判定が不可能。
+- **的を絞った絞り込み**（stable_post=20000==20500 ∧ changed=16000!=20000）: 757,011 word。window（19500!=20000）でさらに絞ると 36,630 word。候補は 0x2fcxxx／0x308xxx（allocator・game state 構造体・float 行列）に集中し、単一の match flag に収束しない。
+- **結論**: raw rdram 差分では試合終了 flag を cleanly 単 isolation できない（heap/allocator 変動と post-combat animation が候補集合を支配）。gate_8744/874c は gp-relative アクセスで absolute xref が頭打ちの既往あり（ユーザー指示 2026-12-16: match-state 候補と断定しない・同じ absolute xref 探索を主軸にしない）。
+- **次の判別手段（未実施・記録）**: (a) 遷移 frame 近傍の密 dump（10 frame 間隔）で正確な KO/結果遷移 frame を特定し、その frame のみで変化する word を抽出。(b) 已知の状態変数群（scene enum 近傍・match-state machine 候補）の遷移 trace 拡張。(c) 静的解析は gp-relative の限界を踏まえた新的判別法（reader/writer を runtime 計装で特定）でのみ実施。推測で実装しない。
+
+### 検証項目 2-4 連続対戦実測（rematch 入力あり・run `vs2pv_rematch`・2026-12-16・manifest 5aa7bfb2c4a7523f）— **完了**
+
+rematch 入力（post-combat 画面で START@20300＋START@20600・`vs2p_rematch_p1/p2.txt`・frame-tagged）を与えた 2seat run で項目 2〜4 を実測：
+
+- **フロー成立**: battle entry f5505 → 試合終了・post-combat（scene=2）→ rematch 入力で scene 2→1（charselect 復帰）f20425＝**scene≠2 検知が発火し session shutdown** → rematch 確定で scene 1→2（2戦目 battle entry）f21303＝**新規 session・entry-gate MATCH**。
+- **決定論**: entry drift 0（5505/5505）・checksum rate 1.0（common=14922）・両 battle entry gate MATCH（1戦目 `0x15adf9999b186a51`・2戦目 `0x661f2ad873583b9a`）・seat1/seat2 同 frame（20425/21303）。
+- **訂正（前節の「scene enum は試合終了信号ではない」の精査）**: 実測では **scene enum（0x30bfc1・scene≠2）は session 終了信号として機能する**。post-combat 画面（1WIN/PLAYER SELECT）は scene=2 のまま＝battle session の sub-state であり、session 終了は charselect 復帰（scene=1）で発火する。従って既存の scene≠2 検知（main.cpp:2031）は正しく**新たな match-state 信号は不要**。前 run（vs2pv_scenetrace）で不発だったのは rematch 入力が無く scene が 2 のまま停留したため（検知ロジックの欠陥ではない）。rdram 差分観測は「別 signal の探索」だったが、結果は既存 scene≠2 で十分と判明。
+- **項目2〜4 完了**: 試合終了検知（scene≠2 が charselect 復帰で発火・session shutdown）、キャラ選択復帰（scene=1）、連続対戦（2戦目 battle entry・新規 session・gate MATCH）を実測確認。
+- **残る論点**: post-combat 画面そのもの（scene=2）を独立検出する要不要は未定義（session 管理は charselect 復帰で成立するため必須ではない）。rematch 入力は START 2 発で成立・決定論維持。
+
 ## Verification
 
 - **判定 run**: `vs2pv_nav_p2`（Release LTCG・csSync ON・v2 asset・target 7000）。比較 `csync_verify_compare.py` → PASS（drift 0・rate 1.0・gate MATCH・common=1496）。
+- **連続対戦 run（項目2〜4）**: `vs2pv_rematch`（rematch 入力 START@20300/20600・target 22000・manifest 5aa7bfb2c4a7523f）。charselect 復帰 f20425（scene≠2 発火・session shutdown）＋2戦目 battle entry f21303（新規 session・gate MATCH）。drift 0・rate 1.0（common=14922）。
+- **rdram 差分 run**: `vs2pv_rddump`（frame 16000〜20500 dump・manifest 5aa7bfb2c4a7523f）。raw 差分は候補集合過大で単一 flag に収束せず（次節参照）→ 結論は既存 scene≠2 で十分。
 - **control**: 単機 `vs2p_ctl_seat1`（battle entry 5581・peer 不在で終端）。
 - **失敗対照**: `vs2pv_nav` / `vs2pv_script`（v1 asset・P2 不在）→ FAIL（inBattle=0）。asset P2 存在が決定変数であることを実測で分離。
 - **ログ**: `scratch/vs2pv_nav_p2_seat{1,2}_{out,err}.log`・`scratch/vs2p_ctl_seat1_err.log`・`scratch/vs2pv_nav_seat{1,2}_err.log`・`scratch/vs2pv_script_seat{1,2}_err.log`。
