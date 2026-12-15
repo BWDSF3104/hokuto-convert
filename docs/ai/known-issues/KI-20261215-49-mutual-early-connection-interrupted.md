@@ -1,7 +1,7 @@
 # loopback 2seat run での相互早期 CONNECTION_INTERRUPTED（1006）— 両seat とも target 未到達で早期終了
 
 **Date**: 2026-12-15
-**Status**: Open（絞込済・2026-12-15 LAN attempt 6 観測: 1006 seat2 ×2 生存＋7500 完走・早期終了なし・control/revert 準拠の健全判定。早期終了＝terminal semantics 固有（revert 済 2274040）。verify run 相互早期 1006＝one-off・根因未確定だが影響限定）
+**Status**: 解消（root cause 確定・current code 健全側・2026-12-15 item 4 調査・archive 候補）。1006 発火＝NetworkInterrupted 通知（750ms パケット非受信・library 既定 timeout=5000/notify_start=750・runner 上書きなし・rc=4 入力 stall 起点・生存可能・受信回復で 1007）。disconnect_timeout=4250＝5000−750 残時間フィールド（timeout 駆動確定・「不確か」解消）。早期終了＝terminal semantics 固有（revert 済 2274040・current code は 1006 で早期終了しない）。相互早期 1006（verify run）＝one-off scenario 固有（target 不一致→orphan＋dev exe＋loopback・LAN/control/revert 非再現・影響限定）。詳細「Root cause 確定」節。
 
 ## 症状
 
@@ -82,6 +82,26 @@ LAN run（.104↔.114・release LTCG exe FF456FA4・7500/7500・frame-tagged＋s
 4. **disconnect_timeout**: LAN の 1006 行は **disconnect_timeout フィールドなし**（verify run は `disconnect_timeout=4250`）→ timeout 駆動判定は未確定・LAN 1006 が別サブタイプの可能性。
 5. **1006 発生時 checksum rate**: rate ~1.0（seat1 n=996 / seat2 n=1020・missing/crawler 0 件）・entry drift 0（両 seat frame 6505・同一 hash 0xb7e8a4aed5564e3a）→ divergence なし（zero-clear 対称か divergence 非発生）。
 6. **判定**: 判定マトリクス「1006 あり＋生存完走＋rate 1.0 → **control/revert 準拠（1006 生存可能・健全）・KI-49 早期終了＝terminal semantics 固有（revert 済 2274040）確認**」。早期終了側面は解消・1006 は current code で生存可能かつ健全。verify run の相互早期 1006 は one-off のまま（根因未確定・影響限定: terminal semantics 修正下でのみ顕在化・current code は 1006 で早期終了しない）。
+
+## Root cause 確定（2026-12-15・item 4 調査・GGPO library ソース grounding）
+
+一次情報: `scratch/ggpo_build_test/src/lib/ggpo/`（参照ソース・GGPO.dll は flycast 系・`third_party/ggpo` バイナリ）。
+
+**1006（CONNECTION_INTERRUPTED）発火機構 = NetworkInterrupted 通知（timeout 駆動・生存可能）**:
+- **発火条件**（`network/udp_proto.cpp:227-233`）: UDP endpoint が `_last_recv_time + _disconnect_notify_start < now`（peer パケット非受信 ≥ notify_start ms）で `NetworkInterrupted` 発火 → `backends/p2p.cpp:438-443` が `GGPO_EVENTCODE_CONNECTION_INTERRUPTED`（1006・`include/ggponet.h:153`）に変換。**通知であり切断ではない** — 実際の切断は別段の `Disconnected`（→1004 PEER_DISCONNECTED・`udp_proto.cpp:236-242` → `p2p.cpp:385-386`）が `_last_recv_time + _disconnect_timeout < now`（非受信 ≥ timeout ms）で発火。
+- **library 既定・runner 上書きなし**（`backends/p2p.cpp:11-12`）: `DEFAULT_DISCONNECT_TIMEOUT=5000` / `DEFAULT_DISCONNECT_NOTIFY_START=750`。runner は SetDisconnectTimeout/SetDisconnectNotifyStart 非呼び出し（runner_sources grep: 一致なし）→ **既定使用**。→ 1006 トリガー = **750ms パケット非受信**。
+- **`disconnect_timeout=4250` 解消**（`udp_proto.cpp:231`）: フィールド = `_disconnect_timeout − _disconnect_notify_start` = **5000 − 750 = 4250**（1004 切断までの残時間・**elapsed ではない**）。仮説1「4250 が実測 wall（~0.5-1s）と不一致→timeout 駆動而非定か」は **解決: timeout 駆動確定**（notify_start=750ms 非受信・4250 は残時間フィールド）。
+- **トリガー = 入力交換 stall（仮説1 機構確定）**: rc=4（PREDICTION_THRESHOLD・peer confirmed input 待ち）で両seat が同時に rollback 待ち → 入力送受信停止 → `_last_recv_time` stall（`udp_proto.cpp:343` は受信時更新）→ 750ms → 1006 通知。LAN attempt 6 観測（1006 が rc=4 rollback phase の後段・`code=1007`＋「peer caught up at frame 6513」回復）と整合。
+- **生存性/回復**（`udp_proto.cpp:342-347`）: パケット受信再開 → `_disconnect_notify_sent && _current_state==Running` で `NetworkResumed`（→1007 CONNECTION_RESUMED・`p2p.cpp:445-448`）発火・`_disconnect_notify_sent=false`。current code（terminal semantics 無し・1006=default log only・`ggpo_session.cpp:227-255`）→ **degraded continuation（生存）** → 1007 → 完走（LAN 7500 / control 6700 / revert 6700 準拠）。
+- **LAN 1006 に disconnect_timeout フィールドなしの理由**: current runner handler（`ggpo_session.cpp:227-255`）は `[ggpo:event] code=<N>` のみ出力（1006 は default:break・**disconnect_timeout フィールドを読まない**）。verify run の `disconnect_timeout=4250` は KI-47 修正 build（88de615・フィールド読み＋出力追加）由来 — **revert（2274040）後不存在** → LAN run（current code）は `code=1006` のみ。ログ形式差 = KI-47 修正の有無で、1006 の別サブタイプではない。
+
+**仮説序列 update**:
+- 仮説1 [強] rc=4 → library disconnect 宣言: **機構確定**（rc=4 stall → パケット非受信 → 750ms → NetworkInterrupted/1006 通知・4250=5000−750 残時間）。注: 1006 は通知（final disconnect 宣言ではなく・1004 が 5000ms）—「disconnect 宣言」は正確には「interrupt 通知」。
+- 仮説2 [中] scenario/dev exe 固有: 維持（dev exe 単独では早期終了ではない・terminal semantics 無しでは生存・target 不一致は scenario 特徴）。
+- 仮説3 [弱] loopback socket: **部分反証** — 実ネットワークでも 1006 発火（LAN seat2 片側・rc=4 phase）→ loopback 固有ではない。ただし相互早期 1006 は LAN 非再現。
+- 仮説4 [除外] KI-47 regression: 維持（1006 は library network 層発火・修正は revert 済）。
+
+**KI-49 結論**: 1006 発火の root cause 確定（750ms パケット非受信の NetworkInterrupted 通知・rc=4 入力 stall 起点・生存可能・受信回復で 1007・健全）。**早期終了 = terminal semantics 固有**（KI-47 修正・revert 済 2274040・current code は 1006 で早期終了しない）。**相互早期 1006（verify run 6509/6518）= one-off scenario 固有**（target 不一致 6600/6700 → peer-exit orphan〔KI-47 関連〕＋ frame_delay=2 ＋ dev exe ＋ loopback・session 早期の 750ms stall）— LAN（7500/7500 一致）/control（release・不一致）/revert（dev・不一致）いずれも非再現 → 影響限定（terminal semantics 修正下でのみ顕在化・修正は revert 済）。**current code は健全側**（LAN attempt 6: 1006 生存＋7500 完走＋rate 1.0＋entry drift 0）。specific one-off の早期 stall 駆動（orphan 連鎖）は再現未検証だが current code defect ではない（生存＋早期終了 revert 済）。
 
 ## 関連
 
