@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（追加73: LAN 検証 .104↔.114 — **attempt 6 成立＝初回 valid LAN run**（barrier 接続 seat1 5354ms/seat2 21526ms・entry drift 0・gate MATCH hash 0xb7e8a4aed5564e3a・完走 7500 inBattle=1・crawler 不在・checksum seat1 n=996/seat2 n=1020）・KI-49 1006 再現（seat2 battle entry rollback phase ×2・non-fatal・回復）・attempt 4/5 不成立→6 成立。Release LTCG＋loopback 3条件＋.114 転送完了。finding: launch_runner.ps1 null ExitCode 偽 failure 報告（1行修正可・gate・不採用）。並行調査記録済・push 済）
+**Status**: 進行中（追加73: LAN 検証 — attempt 6 成立＝初回 valid LAN run（barrier 接続・entry drift 0・gate MATCH 0xb7e8a4aed5564e3a・完走 7500 inBattle=1・crawler 不在）・KI-49 1006 再現 non-fatal（seat2）・attempt 4/5 不成立→6 成立。Release LTCG＋loopback 3条件＋.114 転送完了。finding: launch_runner null ExitCode 偽 failure 報告）
 **Date**: 2026-12-09
-**Next Action**: LAN 検証（追加73）核心合格条件充足（attempt 6＝初回 valid LAN run・記録済）→ 次候補: (a) 速度の残り（起動時スパイク／LOAD 前 stall／追加74 item 3 原因候補） (b) KI-49 root cause 深掘り（1006 LAN 再現データ・KI-49 file 更新） (c) launch_runner.ps1 null ExitCode 偽 failure 報告修正（1 行・tool 変更＝gate・user 判断待ち）。current-task／backlog 同期。
+**Next Action**: LAN 検証核心合格条件充足→次候補: (a) 速度の残り（起動時スパイク/LOAD 前 stall/追加74 item 3） (b) KI-49 root cause 深掘り（1006 LAN 再現データ/KI-49 file 更新） (c) launch_runner null ExitCode 修正（1 行/tool 変更=gate/user 判断待ち）。backlog 同期。
 
 ## 意図 / 背景
 
