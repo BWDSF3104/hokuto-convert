@@ -1,9 +1,9 @@
 # ロールバック要件検証＋ゲームデータ配置整理の調査・設計（保留2件・実行検証はbuild3完了後）
 
-**Status**: 進行中
+**Status**: 進行中（B データ実経路確定: ゲームは data/hk_b.bin を読取（guest \DATA\HK_B.BIN→cdRoot/data/）・4副本 SHA256 content 同一（dup 整理 content 安全・削除/移動未実施）；A1/A2/A3 測定＋settings.ini [data] 実装待ち）
 **Date**: 2026-12-15
 **Backlog**: P2 GGPO残課題(1)(4)／保留項目関連
-**Next Action**: build3完了後の実行検証（A1 周期checksum A/B測定／A2 mid-run save-load検証／A3 rollback深度測定／B データ実経路特定→統合＋settings.ini [data]実装は設計確認後・削除/移動は安全スクリプト経由）
+**Next Action**: A1 周期checksum A/B／A2 mid-run save-load／A3 rollback 深度測定（build3 後・判定 Release LTCG）；B 統合＋settings.ini [data] 実装（設計確認後・削除/移動は安全スクリプト経由）。B 実経路確定済（2026-12-16）
 
 ## 意図 / 背景
 
@@ -123,7 +123,8 @@
 - `scratch/dist/hokuto_online_20261211/data/hk_b.bin`（611,346,432 B・2026-11-26 02:50）
 - **合計 4×583MB ≈ 2.33GB**（ユーザーの「2箇所 ~1.17GB」は scratch/extracted のみ参照か。dist/は2026-12-11配布パッケージ試みのコピー）。
 - hk_i.idx: `extracted/data_hk_i.idx`（root・6688 B）＋`extracted/data/hk_i.idx`（6688 B）。mc0/mc1空。
-- **未解決**: ゲームが実際に読むguest pathは root hk_b.bin か data/hk_b.bin か？ VFSはhostRoot相対で解決 — "host:/hk_b.bin" や "cdrom:HK_B.BIN" → root副本。"host:/data/HK_B.BIN" → data/副本。**実経路の確定は runtime tracing（VFSアクセスlog）か guest code解析要**（本コード読解ターンでは未確定）。
+- **実経路確定（2026-12-16・item 6 read-only 検証・旧「未解決」を解消）**: **ゲームが読むのは `scratch/extracted/data/hk_b.bin`（data/ 副本）で、root 副本ではない**。証拠: ① **guest CD 検索ログ `\DATA\HK_B.BIN;1`**（run7 seat2 out.log:92-101 `[sceCdSearchFile] path="\DATA\HK_B.BIN;1" lsn=0x10008a size=0x24706800`）→ CDVD は cdRoot 相対解決（hostRoot＝cdRoot＝`scratch/extracted/`・line 114/117）→ `\DATA\HK_B.BIN` → `scratch/extracted/data/hk_b.bin`。② **run6 実測 atime**: `scratch/extracted/data/hk_b.bin` atime 2026-12-16 03:11:59（読取中）vs root `scratch/extracted/hk_b.bin` atime 12/14（非読取）。→ **root 副本はゲーム非読取**（旧版/backup・実経路ではない）。
+- **content 同一性（SHA256・2026-12-16・item 6 read-only）**: 4 副本すべて **完全同一** `6167862D716226934B72DFA8DB8D59EC31864DFFAB8E45192861D41A5B9183CD`（各 611,346,432 B）。mtime 相異（root 11/27 02:34 vs data/ 11/26 02:50）はコピー時刻の差のみで **content 差ではない**。→ **dup 整理は content 安全**（data/hk_b.bin を残し他副本を削除しても内容不変・実経路は data/ のためroot 副本は削除候補）。ただし user 指示（item 6 read-only）により **削除・移動は行わない**（削除は設計確認後＋安全スクリプト kilo-safe-remove・ゴミ箱行き・line 130 推奨通り）。
 
 **設計案（実装は設計確認後・削除/移動は安全スクリプト経由・ゴミ箱行き）**:
 
