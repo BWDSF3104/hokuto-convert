@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（追加71 完了: 5項目すべて記録 — item1 observer 実装＋ON/OFF 汚染検証 PASS／item2 帰属補完（top8 相関: boot=起動バースト・boot 中盤=load/読み候補・session=peer-wait barrier idle-wait・Strata 相関なし）／item3 drift 隔離（systemic・csSync charselect 路径）／item4 LAN 成立（rate=0.985・divergence cluster 3・KI-49 ×3）／item5 出所特定）
+**Status**: 進行中（追加72 完了: キャラ選択同期 frame-tagged 再設計 — Release LTCG 検証 PASS・3条件 drift 0/rate 1.0/gate MATCH・item2 drift root cause 解決）
 **Date**: 2026-12-09
-**Next Action**: follow-up 群: (1) item2 drift root cause（confirm latch state 読取＋drainApply semantics review・コード変更 gate）、(2) LAN divergence episode（756-766/804-810）の確認順序検証、(3) 4.5-5fps 元観測の出所 user 確認、(4) 非 stderr observer 拡張（gate）、(5) KI-49 root cause（GGPO 1006 trigger）。user 判断待ち: 旧ツリー削除
+**Next Action**: follow-up 群: (1) LAN 検証（.104↔.114・frame-tagged＋csDelay=4 slack の RTT 10-50ms カバー実測・必要応じ csDelay 増量）、(2) 実機 HID キャラ選択 field 検証（human 入力・csDelay 体感）、(3) LAN divergence episode（756-766/804-810・ggpo session 側・追加71）確認順序検証、(4) 4.5-5fps 元観測の出所 user 確認、(5) KI-49 root cause（GGPO 1006 trigger）。user 判断待ち: 旧ツリー削除
 
 ## 意図 / 背景
 
@@ -4815,6 +4815,59 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
 ### 判断事項（記録）
 
 - 新規の user 判断不要（item 1 PASS・item 2 結果記録済み・KI-47 クローズ済み）。実機テストは後回し（ユーザー指示）。旧 main_dev_noltcg_ninja ツリー削除は user 判断（据え置き・exe 不使用は AGENTS.md 注記で恒久化済み）。
+
+## 追加72（2026-12-15 昼）: キャラ選択同期 frame-tagged 再設計 — 実装＋Release LTCG 検証 PASS（3条件 drift 0・checksum rate 1.0・entry-gate MATCH）
+
+**ユーザー承認済みの次主線**（指示 2026-12-15・「判断待ちで止まらず、推奨が明確な範囲は自律で決定して実施し、判断事項は記録して次へ進む」）。正典設計: `docs/ai/decisions/2026-12-15-csync-frame-tagged-redesign.md`。
+
+### 動機（追加71 task3 隔離の承受）
+
+- 旧 csSync ordering 方式（own 即時反映 / peer 到着順適用）は entry drift の systemic 原因と隔離済み（追加71: aligned 724f / 無入力 86f / 非対称 1474f・sync OFF は entry 一致）。2 seat の wall speed 差により peer 入力の**適用 frame が sender/receiver でずれる** → guest state 分岐。
+- edge 喪失候補（user 指示で確認）: `drainApply` inbox.clear（last-wins）／`useP2=csP2Applied` gating／peer START 注入／nav 相互作用。
+
+### 設計（3 point・user 承認・判断は decisions 正典）
+
+1. **charselect 開始 state 共通 snapshot** = 既存 Phase B 機構（`PS2X_STATE_LOAD_AT=4400` + asset 46,911,950 B・out-of-band 配布）。新規転送機構は作らない（最小・YAGNI・asset 47MB を 17B channel 転送は不適合）。runtime 動的取得・配布は将来候補（rematch 要件出時のみ）。
+2. **frame 番号入力**（核心）= 全入力（own/peer）を `applyFrame = sampleFrame + csDelay` タグ付けし両 seat が同一 guest frame に注入するバッファモデル（csBufP1/csBufP2・`std::map`）。**両ポート常時注入（useP2=true）**。seat 固定マッピングはバッファ格納先で本質統合（seatFixedSwap 変数廃止）。**csDelay=4**（env `PS2X_ONLINE_CHARSELECT_DELAY`・根拠: loopback RTT ≪ 4 frame・均一遅延で対称性維持必需・副作用 entry 6501→6505 一貫シフト）。wait-if-missing（bounded 5s・pre-connect は wait せず LOAD が reset）。送信は毎 frame（change edge 廃止・gap frame 欠如防止）。edge 喪失候補 4 件すべて処理（drainEvents 全配信 / 常時注入 / frame-tagged START / nav 対称）。
+3. **確定後フロー** = 入力は script 終端で自然停止・loading 中 channel 非活性（既存）。**blackout 解除（battle entry）checksum gate 新設**: csSync 制御メッセージ（wire type 1）で両 seat rdram hash 交換 → 一致時のみ GGPO 開始 / 不一致 abort（_Exit(2)・desync 対戦を開始しない）/ timeout(20s)・dead は fail-open。**snapshot 再同期保険は不採用**（battle-entry asset 不在・abort が再同期より安全・frame-tagged＋snapshot で不一致は決定論的に発生しない・再開条件は decisions 記録）。
+
+### 実装（vendor ツリー scratch/vendor_unified/PS2Recomp・独立 git repo・commit d83a1a7・local のみ）
+
+- `runner/charselect_sync.h`: Event に applyFrame・wire `[u8 type][u64 a][u64 b]`（17B）・sendInput/drainEvents/sendChecksum/takeChecksum 追加・sendMask/drainApply 削除。
+- `runner/charselect_sync.cpp`: recvLoop 17B parse・sendRaw・毎 frame 送信・drainEvents（type0 抽出/type1 温存）・takeChecksum。
+- `main.cpp`: `<map>`・csBufP1/P2＋csDelay＋csWaitTimeoutMs＋csMissingLogged（csP2State/csP2Applied 削除）・LOCAL loop バッファモデル置換・sessionTrigger に checksum gate（startSession 前）。
+- compile: ninja dev 増分 exit:0（csync_frametag_compile・10:26 JST）。Release LTCG: csync_frametag_release（45m8s・Parallel=4・Strata 非停止・exe 60,065,280 B @ 11:18:05・manifest 6812bf4cc8350c9e・flagcheck /GL /LTCG AVX2 fp:fast 全 PASS・gate RELEASE_OK）。
+
+### 検証（判定 = Release LTCG・dev exe 性能比較せず・smoke は logic sanity のみ）
+
+**Release LTCG 3条件（csync_verify_run.ps1・csync_verify_compare.py・11:18-11:22 JST・両 seat exit 0）**:
+
+| mode | 条件 | entry drift | checksum rate | entry-gate |
+|---|---|---|---|---|
+| a | aligned（両 seat 同一 script） | **0**（5585/5585） | **1.0000**（1116/1116） | MATCH（0x7fe187a642447216） |
+| d | 無入力（nav のみ） | **0**（6505/6505） | **1.0000**（196/196） | MATCH（0xb7e8a4aed5564e3a） |
+| e | 非対称（seat1 RIGHT・seat2 idle） | **0**（6505/6505） | **1.0000**（196/196） | MATCH（0xa2564ee65ace249a） |
+
+- **合格条件（drift 0・checksum rate 1.0）3条件すべて充足**。旧 drift（724f/86f/1474f）が 0 に解消。checksum rate 1.0 = session 全 frame で両 seat rdram 一致 → **stage/RNG 完全一致**（charselect-event-order-design.md §「stage/RNG ズレ」懸念は snapshot＋frame-tagged で解消・追加71 item2 の失敗条件「checksum rate 0.0」も反転）。
+- entry frame: mode a 5585（script START 4580 が charselect 確定前倒し）／mode d・e 6505（nav START 5500・csDelay=4 により phaseb 6501 +4 一貫シフト・両 seat 一致）。
+- **dev smoke（mode d・ninja dev exe・-DevExe・10:28-10:29 JST・wall 52s）**: drift 0（6505/6505）・rate 1.0（196/196）・gate MATCH — Release 検証前に logic bug（deadlock/drift）を早期排除（release build 40min の手戻り防止）。
+- startup stall: mode d/e で pre-LOAD「peer input missing after 5000ms」各1回（pre-connect skew・LOAD が reset・post-LOAD missing 0・drift 不変・有界 cap 8）。LOAD barrier による解消は将来最適化候補（現方式で drift 0 達成・機構追加 risk 不採用）。
+- captures（mode e f4460/4465/4500・`scratch/runs/csyncv_e_seat{1,2}/`）: per-port routing 視覚確認用（checksum rate 1.0 が state 一致の決定的証拠）。
+
+### 判断事項（記録）
+
+- **snapshot 経路** = 既存 Phase B（LOAD_AT=4400・out-of-band asset）採用・新規転送機構は不採用（理由: asset 47MB・最小・YAGNI）。
+- **csDelay=4** = 均一遅延（own/peer とも）採用。own のみ即時＋peer のみ遅延は port 非対称を生むため不可（decisions §2 grounding）。
+- **snapshot 再同期保険** = 不採用（理由: battle-entry asset 不在・abort が desync より安全・不一致は決定論的に発生しない前提）。再開条件（frame-tagged でも不一致観測 / rematch state 修復要件 / battle-entry asset 整備）は decisions §3 記録。
+- **startup stall（pre-LOAD 5s×2）** = 許容（有界・LOAD reset・drift 不変）。LOAD barrier 最適化は将来候補。
+- **LAN 検証** = 本設計は loopback smoke＋Release 検証済。LAN（.104↔.114）は wait-if-missing＋csDelay slack が RTT（10-50ms）をカバーするか実測要（csDelay 増量候補・asset out-of-band 配布・follow-up 非block）。
+- 新規の user 判断不要（設計は user 承認済・実装＋検証は自律進行・判断事項は本節＋decisions 記録）。
+
+### 後続（follow-up・非block）
+
+- LAN 検証（.104↔.114・csDelay slack が RTT をカバーするか実測・必要に応じ csDelay 増量）。
+- 実機 HID キャラ選択操作での field 検証（script/nav 以外の human 入力・csDelay 体感）。
+- startup stall 解消（LOAD barrier）は verification を阻む場合のみ再検討。
 
 ## 完了時 Memory Bank 操作
 

@@ -37,6 +37,7 @@
 #include "runtime/gs/gs_pcsx2_gs.h"
 #include <atomic>
 #include <chrono>
+#include <map>
 #include <thread>
 #include <vector>
 #endif
@@ -856,8 +857,24 @@ int main(int argc, char *argv[])
                             csSyncActive = true;
                         }
                     }
-                    uint16_t csP2State = 0xFFFFu;
-                    bool csP2Applied = false;
+                    // Frame-tagged charselect input buffers (2026-12-15 redesign,
+                    // design point 2): own+peer inputs are stored by applyFrame
+                    // (= sampleFrame + csDelay) and applied at that guest frame on
+                    // BOTH seats, replacing the arrival-order path (own immediate /
+                    // peer on-arrival) that caused the charselect entry drift.
+                    // P1 buffer = seat1 input, P2 buffer = seat2 input (seat-fixed
+                    // mapping is inherent: each seat stores own into its own buffer).
+                    // csDelay gives the peer's tagged event arrival slack; the
+                    // bounded wait below covers a briefly-behind peer, and the
+                    // common-snapshot LOAD at charselect start resets pre-connect skew.
+                    std::map<uint64_t, uint16_t> csBufP1, csBufP2;
+                    const uint64_t csDelay = []() -> uint64_t
+                    {
+                        const char *v = std::getenv("PS2X_ONLINE_CHARSELECT_DELAY");
+                        return v != nullptr ? std::strtoull(v, nullptr, 10) : 4ull;
+                    }();
+                    const int csWaitTimeoutMs = 5000;
+                    uint64_t csMissingLogged = 0; // cap missing-input warnings
                     // State round-trip restore-fidelity probe (addendum 55, 2026-12-14):
                     // PS2X_STATE_REWIND_AT=R saves the GameState at frame R;
                     // PS2X_STATE_REWIND_TO=W loadState()s it at frame W (the guest
@@ -1411,6 +1428,49 @@ int main(int argc, char *argv[])
                     {
                         std::cerr << "[online] loop timing enabled" << std::endl;
                     }
+                    // Stderr-free frame-time histogram (user directive 2026-12-15):
+                    // aggregate per-frame wall time in memory (main-thread-only
+                    // accumulation: no observer thread, no locks, no per-frame
+                    // writes), single end-of-run flush. Env-gated PS2X_FRAME_HISTO
+                    // (default off = one bool check per iteration, no production
+                    // impact). Motivation: stderr-writing observers (frame-timing)
+                    // block ~1-2s per write (KI-46 slow-write mechanism) and
+                    // serialize on the cerr mutex, crawling the run they measure.
+                    const bool frameHistoEnabled = []() -> bool
+                    {
+                        const char *v = std::getenv("PS2X_FRAME_HISTO");
+                        return v != nullptr && v[0] != '\0' && v[0] != '0';
+                    }();
+                    uint64_t histoLocalN = 0, histoSessionN = 0;
+                    uint64_t histoLocal[16] = {0};
+                    uint64_t histoSession[16] = {0};
+                    uint64_t histoLocalSum = 0, histoSessionSum = 0;
+                    uint64_t histoLocalMax = 0, histoSessionMax = 0;
+                    struct HistoTop { long long us = -1; uint64_t frame = 0; long long tsMs = 0; };
+                    HistoTop histoTopLocal[8], histoTopSession[8];
+                    const long long kHistoBoundsUs[15] = {250, 500, 1000, 2000, 4000,
+                                                          8000, 16000, 32000, 64000, 128000,
+                                                          256000, 512000, 1048576, 2097152,
+                                                          4194304};
+                    auto histoBucket = [&kHistoBoundsUs](long long us) -> int {
+                        for (int i = 0; i < 15; ++i) { if (us < kHistoBoundsUs[i]) { return i; } }
+                        return 15;
+                    };
+                    auto histoNote = [](HistoTop (&top)[8], long long us, uint64_t frame, long long tsMs) {
+                        if (us <= top[7].us) { return; }
+                        // Insertion into descending top-8: shift elements
+                        // smaller than us right, insert at p where the element
+                        // above is >= us (fix 2026-12-15: previous unconditional
+                        // top[0] overwrite on early break lost top[0] and let
+                        // fast frames into the top-8 list).
+                        int p = 7;
+                        while (p > 0 && top[p - 1].us < us) { top[p] = top[p - 1]; p--; }
+                        top[p] = HistoTop{us, frame, tsMs};
+                    };
+                    if (frameHistoEnabled)
+                    {
+                        std::cerr << "[online] frame-histo enabled" << std::endl;
+                    }
                     while (frameNo < onlineFrames)
                     {
                         paceToNextTick();
@@ -1450,6 +1510,60 @@ int main(int argc, char *argv[])
                             }
                             if (sessionTrigger)
                             {
+                                // Entry checksum gate (design point 3, 2026-12-15):
+                                // at blackout release (battle entry) exchange each
+                                // seat's entry-state hash over the charselect-sync
+                                // control channel. Proceed to GGPO on match; on
+                                // mismatch abort (do not play a desynced match);
+                                // fail-open on timeout/channel-dead so channel
+                                // health never blocks the match. With frame-tagged
+                                // input + common snapshot a mismatch is not expected;
+                                // snapshot re-sync insurance is NOT implemented (no
+                                // battle-entry asset; abort is safer than desync —
+                                // recorded as a future option in the task log).
+                                if (csSyncActive)
+                                {
+                                    const uint64_t entryHash = fnv1a64(rdram, PS2_RAM_SIZE);
+                                    csSync.sendChecksum(entryHash);
+                                    uint64_t peerHash = 0;
+                                    bool gotPeer = false;
+                                    const auto gateT0 = std::chrono::steady_clock::now();
+                                    const long long kGateTimeoutMs = 20000;
+                                    while (std::chrono::duration_cast<std::chrono::milliseconds>(
+                                               std::chrono::steady_clock::now() - gateT0).count() < kGateTimeoutMs)
+                                    {
+                                        if (csSync.takeChecksum(peerHash))
+                                        {
+                                            gotPeer = true;
+                                            break;
+                                        }
+                                        if (csSync.dead())
+                                        {
+                                            break;
+                                        }
+                                        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                                    }
+                                    if (gotPeer && peerHash != entryHash)
+                                    {
+                                        std::cerr << "[entry-gate] checksum MISMATCH frame=" << frameNo
+                                                  << " local=0x" << std::hex << entryHash
+                                                  << " peer=0x" << peerHash << std::dec
+                                                  << " -> aborting (no desynced match)" << std::endl;
+                                        std::_Exit(2);
+                                    }
+                                    else if (gotPeer)
+                                    {
+                                        std::cerr << "[entry-gate] checksum MATCH frame=" << frameNo
+                                                  << " hash=0x" << std::hex << entryHash << std::dec
+                                                  << " -> starting GGPO" << std::endl;
+                                    }
+                                    else
+                                    {
+                                        std::cerr << "[entry-gate] checksum exchange incomplete (timeout/dead)"
+                                                  << " frame=" << frameNo
+                                                  << " -> proceeding without gate (fail-open)" << std::endl;
+                                    }
+                                }
                                 // NAT traversal (default off = unchanged direct peer
                                 // via PS2X_GGPO_PEER). Resolve once at battle entry:
                                 // rendezvous returns the peer's observed public endpoint
@@ -1640,9 +1754,30 @@ int main(int argc, char *argv[])
                                               << " path=" << loadPath << std::endl;
                                 }
                             }
+                            uint16_t p1Mask = 0xFFFFu;
+                            uint16_t p2Mask = 0xFFFFu;
+                            bool useP2 = false;
                             if (csSyncActive)
                             {
-                                csSync.sendMask(onlineLocalButtons(frameNo));
+                                // Frame-tagged charselect input (design point 2,
+                                // 2026-12-15): sample own input, tag it applyFrame =
+                                // frameNo + csDelay, store into the own-seat buffer and
+                                // send to the peer. Drain peer events into the peer-seat
+                                // buffer. Apply both ports from the buffers at frameNo
+                                // (always injected -- the csP2Applied "confirm gating"
+                                // asymmetry is gone). Seat-fixed mapping is inherent:
+                                // own -> own-seat buffer, peer -> peer-seat buffer.
+                                const uint64_t applyFrame = frameNo + csDelay;
+                                const uint16_t own = onlineLocalButtons(frameNo);
+                                if (localSeat >= 2)
+                                {
+                                    csBufP2[applyFrame] = own;
+                                }
+                                else
+                                {
+                                    csBufP1[applyFrame] = own;
+                                }
+                                csSync.sendInput(applyFrame, own);
                                 if (csSync.dead())
                                 {
                                     std::cerr << "[charselect-sync] dead at frame=" << frameNo
@@ -1650,35 +1785,109 @@ int main(int argc, char *argv[])
                                               << std::endl;
                                     break;
                                 }
-                                if (csSync.drainApply(csP2State))
+                                std::vector<charselect_sync::Event> csEvts;
+                                csEvts.clear();
+                                if (csSync.drainEvents(csEvts) > 0)
                                 {
-                                    csP2Applied = true;
+                                    for (const auto &ev : csEvts)
+                                    {
+                                        if (localSeat >= 2)
+                                        {
+                                            csBufP1[ev.applyFrame] = ev.mask; // peer = seat1
+                                        }
+                                        else
+                                        {
+                                            csBufP2[ev.applyFrame] = ev.mask; // peer = seat2
+                                        }
+                                    }
                                 }
+                                // Bounded wait for the peer input at the current frame.
+                                // Own buffer was filled at frameNo - csDelay (always
+                                // present). The peer's event tagged frameNo is sent by
+                                // the peer at the peer's frameNo - csDelay; if the peer
+                                // is briefly behind we wait (re-aligns the two machines).
+                                // Before the first peer event (not yet connected) there
+                                // is nothing to wait for: skip and apply the released
+                                // default (the common-snapshot LOAD resets pre-connect
+                                // skew).
+                                if (frameNo >= csDelay && csSync.receivedCount() > 0)
+                                {
+                                    const bool peerIsP1 = (localSeat >= 2);
+                                    const auto csWaitT0 = std::chrono::steady_clock::now();
+                                    while (true)
+                                    {
+                                        const bool have = peerIsP1
+                                                              ? csBufP1.count(frameNo) != 0
+                                                              : csBufP2.count(frameNo) != 0;
+                                        if (have || csSync.dead())
+                                        {
+                                            break;
+                                        }
+                                        const long long waitedMs =
+                                            std::chrono::duration_cast<std::chrono::milliseconds>(
+                                                std::chrono::steady_clock::now() - csWaitT0).count();
+                                        if (waitedMs >= csWaitTimeoutMs)
+                                        {
+                                            if (csMissingLogged < 8)
+                                            {
+                                                ++csMissingLogged;
+                                                std::cerr << "[charselect-sync] peer input missing at frame="
+                                                          << frameNo << " after " << waitedMs
+                                                          << "ms (applying released default)" << std::endl;
+                                            }
+                                            break;
+                                        }
+                                        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                                        csEvts.clear();
+                                        if (csSync.drainEvents(csEvts) > 0)
+                                        {
+                                            for (const auto &ev : csEvts)
+                                            {
+                                                if (localSeat >= 2)
+                                                {
+                                                    csBufP1[ev.applyFrame] = ev.mask;
+                                                }
+                                                else
+                                                {
+                                                    csBufP2[ev.applyFrame] = ev.mask;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                const auto it1 = csBufP1.find(frameNo);
+                                const auto it2 = csBufP2.find(frameNo);
+                                p1Mask = it1 != csBufP1.end() ? it1->second : 0xFFFFu;
+                                p2Mask = it2 != csBufP2.end() ? it2->second : 0xFFFFu;
+                                useP2 = true; // always inject both ports
                             }
-                            // Phase B (b) seat-fixed mapping (LOCAL phase only,
-                            // decisions/2026-12-15): goal = seat1->P1 / seat2->P2 on
-                            // BOTH machines (matches the session-phase inputs[0]/
-                            // inputs[1] convention). seat1 machine keeps own->P1 /
-                            // peer->P2; the seat2 machine swaps: peer(seat1)->P1 /
-                            // own(seat2)->P2. useP2 stays csP2Applied (arms the P2
-                            // override from the first peer event); the non-csSync P2a
-                            // single-machine path is unchanged (out of seat-fix scope).
-                            // sendMask above keeps sending own (the peer routes the
-                            // received mask to the fixed port on receipt).
-                            const bool seatFixedSwap = csSyncActive && localSeat >= 2;
-                            const bool useP2 = csSyncActive
-                                                   ? csP2Applied
-                                                   : !scriptEventsP2.empty();
-                            const uint16_t ownMask = onlineLocalButtons(frameNo);
-                            const uint16_t p1Mask = seatFixedSwap ? csP2State : ownMask;
-                            const uint16_t p2Mask = seatFixedSwap
-                                                        ? ownMask
-                                                        : (csSyncActive ? csP2State
-                                                                        : (useP2 ? onlineP2Buttons(frameNo) : 0xFFFFu));
+                            else
+                            {
+                                // Non-csSync single-machine path (unchanged): P2a script
+                                // or released default; seat-fixed swap does not apply.
+                                useP2 = !scriptEventsP2.empty();
+                                p1Mask = onlineLocalButtons(frameNo);
+                                p2Mask = useP2 ? onlineP2Buttons(frameNo) : 0xFFFFu;
+                            }
+                            const auto hlT0 = std::chrono::steady_clock::now();
                             if (!runtime.step(PS2Runtime::FrameInput{frameNo, p1Mask, p2Mask, useP2}))
                             {
                                 std::cerr << "[online] LOCAL step failed frame=" << frameNo << std::endl;
                                 break;
+                            }
+                            if (frameHistoEnabled)
+                            {
+                                const auto hlT1 = std::chrono::steady_clock::now();
+                                const long long us = static_cast<long long>(
+                                    std::chrono::duration_cast<std::chrono::microseconds>(hlT1 - hlT0).count());
+                                const long long tsMs = static_cast<long long>(
+                                    std::chrono::duration_cast<std::chrono::milliseconds>(
+                                        hlT1.time_since_epoch()).count());
+                                ++histoLocalN;
+                                histoLocal[histoBucket(us)]++;
+                                if (static_cast<uint64_t>(us) > histoLocalMax) { histoLocalMax = static_cast<uint64_t>(us); }
+                                histoLocalSum += static_cast<uint64_t>(us);
+                                histoNote(histoTopLocal, us, frameNo, tsMs);
                             }
                             ++frameNo;
                         }
@@ -1773,6 +1982,23 @@ int main(int argc, char *argv[])
                                 sessionStarted = false;
                                 continue;
                             }
+                            if (frameHistoEnabled)
+                            {
+                                // Session iteration wall time = pumpNetwork +
+                                // advanceOneFrame (incl. internal rollback
+                                // re-simulation) + peer-stats + scene read.
+                                const auto hsT1 = std::chrono::steady_clock::now();
+                                const long long us = static_cast<long long>(
+                                    std::chrono::duration_cast<std::chrono::microseconds>(hsT1 - lbT0).count());
+                                const long long tsMs = static_cast<long long>(
+                                    std::chrono::duration_cast<std::chrono::milliseconds>(
+                                        hsT1.time_since_epoch()).count());
+                                ++histoSessionN;
+                                histoSession[histoBucket(us)]++;
+                                if (static_cast<uint64_t>(us) > histoSessionMax) { histoSessionMax = static_cast<uint64_t>(us); }
+                                histoSessionSum += static_cast<uint64_t>(us);
+                                histoNote(histoTopSession, us, frameNo, tsMs);
+                            }
                             ++frameNo;
                         }
                     }
@@ -1796,6 +2022,28 @@ int main(int argc, char *argv[])
                     ggpo.flushPeerStats(); // run-end flush of buffered peer-stats lines (addendum 51/54)
                     ggpo.flushChecksumLog(); // run-end flush of buffered checksum lines (KI-46 fix, 2026-12-15)
                     ggpo.flushSeatLog(); // run-end flush of buffered [ggpo:seat] lines (KI-46 SeatLog sibling fix, 2026-12-15)
+                    if (frameHistoEnabled)
+                    {
+                        // Single end-of-run flush (one line per phase): bucket
+                        // counts + sum + max + top-8 slowest (us@frame:tsMs).
+                        auto dumpHisto = [&](const char *phase, uint64_t n, const uint64_t (&h)[16],
+                                             uint64_t sum, uint64_t maxUs, HistoTop (&top)[8]) {
+                            std::cerr << "[frame-histo] phase=" << phase << " n=" << n
+                                      << " sum_us=" << sum << " max_us=" << maxUs << " buckets=";
+                            for (int i = 0; i < 16; ++i) {
+                                std::cerr << (i ? "," : "") << h[i];
+                            }
+                            std::cerr << " top8=";
+                            for (int i = 0; i < 8; ++i) {
+                                if (top[i].us < 0) { break; }
+                                std::cerr << (i ? "|" : "") << top[i].us << "@" << top[i].frame
+                                          << ":" << top[i].tsMs;
+                            }
+                            std::cerr << std::endl;
+                        };
+                        dumpHisto("local", histoLocalN, histoLocal, histoLocalSum, histoLocalMax, histoTopLocal);
+                        dumpHisto("session", histoSessionN, histoSession, histoSessionSum, histoSessionMax, histoTopSession);
+                    }
                     runtime.setConnectionBadge("");
                     if (sessionStarted)
                     {

@@ -1,7 +1,8 @@
-// Charselect event-order exchange channel implementation (item 2, 2026-12-14).
-// Winsock TCP transport; see charselect_sync.h and
-// docs/ai/reference/charselect-event-order-design.md. Wire format per event:
-// [u64 seq][u16 mask] (10 bytes, active-low full-mask on change edges).
+// Charselect event-order exchange channel implementation (item 2, 2026-12-14;
+// frame-tagged redesign 2026-12-15). Winsock TCP transport; see charselect_sync.h
+// and docs/ai/reference/charselect-event-order-design.md. Wire format (17 bytes,
+// little-endian): [u8 type][u64 a][u64 b]; type 0 = input (a=applyFrame,
+// b=mask), type 1 = entry checksum (b=hash).
 #include "charselect_sync.h"
 
 #include <winsock2.h>
@@ -15,7 +16,9 @@ namespace charselect_sync
 {
 namespace
 {
-    constexpr size_t kEventBytes = 10;
+    constexpr size_t kMsgBytes = 17; // [u8 type][u64 a][u64 b]
+    constexpr uint8_t kTypeInput = 0;
+    constexpr uint8_t kTypeChecksum = 1;
 
     bool wsaReady()
     {
@@ -26,7 +29,7 @@ namespace
         }();
         return ready;
     }
-}
+} // namespace
 
 Channel::~Channel()
 {
@@ -104,7 +107,7 @@ void Channel::runServer(uint16_t port)
     m_conn.store(0, std::memory_order_release);
 }
 
-void Channel::runClient(uint16_t port, std::string peerHost)
+void Channel::runClient(uint16_t port, const std::string &peerHost)
 {
     sockaddr_in addr;
     std::memset(&addr, 0, sizeof(addr));
@@ -157,12 +160,12 @@ void Channel::runClient(uint16_t port, std::string peerHost)
 void Channel::recvLoop(uintptr_t sock)
 {
     SOCKET c = static_cast<SOCKET>(sock);
-    uint8_t buf[kEventBytes];
+    uint8_t buf[kMsgBytes];
     size_t got = 0;
     while (!m_dead.load(std::memory_order_acquire))
     {
         const int n = recv(c, reinterpret_cast<char *>(buf + got),
-                           static_cast<int>(kEventBytes - got), 0);
+                           static_cast<int>(kMsgBytes - got), 0);
         if (n <= 0)
         {
             if (!m_dead.load(std::memory_order_acquire))
@@ -174,86 +177,110 @@ void Channel::recvLoop(uintptr_t sock)
             return;
         }
         got += static_cast<size_t>(n);
-        if (got < kEventBytes)
+        if (got < kMsgBytes)
         {
             continue;
         }
         got = 0;
-        Event ev;
-        std::memcpy(&ev.seq, buf, sizeof(ev.seq));
-        std::memcpy(&ev.mask, buf + sizeof(ev.seq), sizeof(ev.mask));
+        RxMsg msg;
+        msg.type = buf[0];
+        std::memcpy(&msg.a, buf + 1, sizeof(msg.a));
+        std::memcpy(&msg.b, buf + 9, sizeof(msg.b));
         {
             std::lock_guard<std::mutex> lock(m_mtx);
-            m_inbox.push_back(ev);
+            m_inbox.push_back(msg);
         }
         m_received.fetch_add(1, std::memory_order_relaxed);
     }
 }
 
-bool Channel::sendAll(uintptr_t sock, const uint8_t *data, size_t n)
-{
-    SOCKET c = static_cast<SOCKET>(sock);
-    size_t off = 0;
-    while (off < n)
-    {
-        const int s = send(c, reinterpret_cast<const char *>(data + off),
-                           static_cast<int>(n - off), 0);
-        if (s <= 0)
-        {
-            return false;
-        }
-        off += static_cast<size_t>(s);
-    }
-    return true;
-}
-
-void Channel::sendMask(uint16_t mask)
+bool Channel::sendRaw(uint8_t type, uint64_t a, uint64_t b)
 {
     if (!m_started.load(std::memory_order_acquire) || m_dead.load(std::memory_order_acquire))
     {
-        return;
+        return false;
     }
     const uintptr_t c = m_conn.load(std::memory_order_acquire);
     if (c == 0)
     {
-        return; // peer not connected yet; edge is re-sent on the next change
+        return false; // peer not connected yet; message is simply not sent
     }
-    if (mask == m_lastSent)
+    uint8_t buf[kMsgBytes];
+    buf[0] = type;
+    std::memcpy(buf + 1, &a, sizeof(a));
+    std::memcpy(buf + 9, &b, sizeof(b));
+    SOCKET s = static_cast<SOCKET>(c);
+    size_t off = 0;
+    while (off < kMsgBytes)
     {
-        return;
-    }
-    m_lastSent = mask;
-    uint8_t buf[kEventBytes];
-    const uint64_t seq = m_nextSeq++;
-    std::memcpy(buf, &seq, sizeof(seq));
-    std::memcpy(buf + sizeof(seq), &mask, sizeof(mask));
-    if (!sendAll(c, buf, kEventBytes))
-    {
-        std::cerr << "[charselect-sync] send-failed sent=" << m_sent.load(std::memory_order_relaxed)
-                  << std::endl;
-        m_dead.store(true, std::memory_order_release);
-        return;
+        const int sent = send(s, reinterpret_cast<const char *>(buf + off),
+                              static_cast<int>(kMsgBytes - off), 0);
+        if (sent <= 0)
+        {
+            std::cerr << "[charselect-sync] send-failed sent=" << m_sent.load(std::memory_order_relaxed)
+                      << std::endl;
+            m_dead.store(true, std::memory_order_release);
+            return false;
+        }
+        off += static_cast<size_t>(sent);
     }
     m_sent.fetch_add(1, std::memory_order_relaxed);
+    return true;
 }
 
-bool Channel::drainApply(uint16_t &state)
+void Channel::sendInput(uint64_t applyFrame, uint16_t mask)
+{
+    sendRaw(kTypeInput, applyFrame, static_cast<uint64_t>(mask));
+}
+
+void Channel::sendChecksum(uint64_t hash)
+{
+    sendRaw(kTypeChecksum, 0, hash);
+}
+
+size_t Channel::drainEvents(std::vector<Event> &out)
 {
     std::lock_guard<std::mutex> lock(m_mtx);
     if (m_inbox.empty())
     {
-        return false;
+        return 0;
     }
-    state = m_inbox.back().mask;
-    m_inbox.clear();
-    if (state != m_lastApplied)
+    size_t drained = 0;
+    std::vector<RxMsg> keep;
+    keep.reserve(m_inbox.size());
+    for (const RxMsg &msg : m_inbox)
     {
-        m_lastApplied = state;
-        std::cerr << "[charselect-sync] apply seat=" << m_seat
-                  << " mask=0x" << std::hex << state << std::dec
-                  << " received=" << m_received.load(std::memory_order_relaxed) << std::endl;
+        if (msg.type == kTypeInput)
+        {
+            Event ev;
+            ev.applyFrame = msg.a;
+            ev.mask = static_cast<uint16_t>(msg.b & 0xFFFFu);
+            out.push_back(ev);
+            ++drained;
+        }
+        else
+        {
+            // Checksum control message: keep for takeChecksum().
+            keep.push_back(msg);
+        }
     }
-    return true;
+    m_inbox.swap(keep);
+    return drained;
+}
+
+bool Channel::takeChecksum(uint64_t &hash)
+{
+    std::lock_guard<std::mutex> lock(m_mtx);
+    for (size_t i = 0; i < m_inbox.size(); ++i)
+    {
+        if (m_inbox[i].type == kTypeChecksum)
+        {
+            hash = m_inbox[i].b;
+            m_inbox.erase(m_inbox.begin() + static_cast<long>(i));
+            return true;
+        }
+    }
+    return false;
 }
 
 void Channel::shutdown()
