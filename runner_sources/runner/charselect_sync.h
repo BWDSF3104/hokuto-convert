@@ -68,6 +68,15 @@ namespace charselect_sync
         bool takeChecksum(uint64_t &hash);
         // True after connect/accept/send/recv failure (the run should stop).
         bool dead() const { return m_dead.load(std::memory_order_acquire); }
+        // True once the peer socket is established (server: accepted; client:
+        // connected). The start barrier (main.cpp) holds the frame loop until
+        // both seats are connected, so no tagged input is sent pre-connect:
+        // pre-connect tags are dropped (sendRaw no-op when m_conn == 0), and a
+        // seat that loops while the peer is still connecting loses that window's
+        // tags -> the peer waits csWaitTimeoutMs (5s) per lost-tag frame and
+        // skew x 5s = hours (LAN addendum 73, attempt 3). Bounded fail-open
+        // barrier on connected() eliminates the lost-tag window.
+        bool connected() const { return m_conn.load(std::memory_order_acquire) != 0; }
         uint64_t sentCount() const { return m_sent.load(std::memory_order_relaxed); }
         uint64_t receivedCount() const { return m_received.load(std::memory_order_relaxed); }
         void shutdown();

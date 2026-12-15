@@ -17,6 +17,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
+#include <sstream>
 #include <vector>
 
 #ifdef PS2X_GGPO_AVAILABLE
@@ -140,6 +141,42 @@ namespace
         return env != nullptr && std::strcmp(env, "1") == 0;
     }
 
+    // Item 1 input-reflection log (PS2X_ONLINE_INPUT_LOG=1, 2026-12-14):
+    // per-frame rdram state checksum ([ggpo:state-checksum], the cross-seat
+    // fingerprint for the "confirmed-frame state hash match" judgment),
+    // rollback events with depth ([ggpo:rollback]), and peer sync stats
+    // (logPeerStats). Off by default = no behavior change.
+    bool ggpoInputLogEnabled()
+    {
+        const char *env = std::getenv("PS2X_ONLINE_INPUT_LOG");
+        return env != nullptr && std::strcmp(env, "1") == 0;
+    }
+
+    // Per-observation-element gates (addendum 50 element split, 2026-12-14):
+    // PS2X_ONLINE_INPUT_LOG=1 stays the master (all legacy logs on). The
+    // standalone gates let split runs isolate per-frame write cost:
+    // PS2X_ONLINE_OBS_CHECKSUM=1 enables only [ggpo:state-checksum],
+    // PS2X_ONLINE_OBS_PEERSTATS=1 enables only peer-stats. Off by default.
+    bool ggpoChecksumLogEnabled()
+    {
+        if (ggpoInputLogEnabled())
+        {
+            return true;
+        }
+        const char *env = std::getenv("PS2X_ONLINE_OBS_CHECKSUM");
+        return env != nullptr && std::strcmp(env, "1") == 0;
+    }
+
+    bool ggpoPeerStatsLogEnabled()
+    {
+        if (ggpoInputLogEnabled())
+        {
+            return true;
+        }
+        const char *env = std::getenv("PS2X_ONLINE_OBS_PEERSTATS");
+        return env != nullptr && std::strcmp(env, "1") == 0;
+    }
+
     // Per-frame phase timing diagnostic (PS2X_GGPO_PHASE_TIMING=1): splits each
     // frame's wall time into addInput / syncInput / seatLog / step / advanceFrame
     // to localize the intermittent ~970ms/frame gap observed in R4. The GGPO call
@@ -231,7 +268,13 @@ namespace
 
 Ps2GgpoSession::Ps2GgpoSession(PS2Runtime &runtime) : _runtime(runtime) {}
 
-Ps2GgpoSession::~Ps2GgpoSession() { shutdown(); }
+Ps2GgpoSession::~Ps2GgpoSession()
+{
+    flushSeatLog();
+    flushChecksumLog();
+    flushPeerStats();
+    shutdown();
+}
 
 bool Ps2GgpoSession::startSession(int numPlayers, unsigned short localPort, int frameDelay,
                                   int localSeat, const char *peerIp, unsigned short peerPort)
@@ -258,6 +301,8 @@ bool Ps2GgpoSession::startSession(int numPlayers, unsigned short localPort, int 
     _peerSynced = false;
     _synctestMode = false;
     _framesSimulated = 0;
+    _remotePlayerHandle = -1;
+    _lastSavedFrame = 0xFFFFFFFFu;
 
     // State ring: fixed-size slots with persistent rdram buffers (warm saves).
     // Sized once per session; a restart reuses the existing buffers (frame tags
@@ -354,6 +399,8 @@ bool Ps2GgpoSession::startSession(int numPlayers, unsigned short localPort, int 
             _localPlayerHandle = -1;
             return false;
         }
+        // Item 1: keep the peer handle for logPeerStats (ggpo_get_network_stats).
+        _remotePlayerHandle = remoteHandle;
     }
 
     // Frame delay must be set before the first ggpo_synchronize_input (design §12.4).
@@ -376,6 +423,7 @@ bool Ps2GgpoSession::startSession(int numPlayers, unsigned short localPort, int 
         std::cerr << " peer=" << peerIp << ":" << peerPort;
     }
     std::cerr << std::endl;
+    std::cerr << "[ggpo] delta-save gate: " << (ggpoDeltaSaveEnabled() ? "ON" : "OFF") << std::endl;
     return true;
 }
 
@@ -498,9 +546,11 @@ void Ps2GgpoSession::shutdown()
     _stateRing.clear();
     _debugRdramHash.clear();
     _localPlayerHandle = -1;
+    _remotePlayerHandle = -1;
     _localSeat = 1;
     _peerSynced = false;
     _framesSimulated = 0;
+    _lastSavedFrame = 0xFFFFFFFFu;
 }
 
 bool Ps2GgpoSession::advanceOneFrame(uint32_t localButtons)
@@ -522,7 +572,13 @@ bool Ps2GgpoSession::advanceOneFrame(uint32_t localButtons)
         return false;
     }
 
-    uint32_t inputs[GGPO_MAX_PLAYERS] = {0};
+    // Released default for slots synchronize_input does not fill (active-low
+    // masks: 0 would mean "every button pressed").
+    uint32_t inputs[GGPO_MAX_PLAYERS];
+    for (uint32_t i = 0; i < GGPO_MAX_PLAYERS; ++i)
+    {
+        inputs[i] = 0xFFFFu;
+    }
     int disconnectFlags = 0;
     rc = ggpo_synchronize_input(_session, inputs, static_cast<int>(sizeof(inputs)), &disconnectFlags);
     const auto phT2 = std::chrono::steady_clock::now();
@@ -534,16 +590,51 @@ bool Ps2GgpoSession::advanceOneFrame(uint32_t localButtons)
 
     PS2Runtime::FrameInput fi;
     fi.frameNumber = _framesSimulated++;
-    // Local seat input (queue mapping: seat s <-> inputs[s-1]; online stage
-    // 3.1.3 seat model). Solo/seat-1 keeps the historical inputs[0] behavior.
-    const int seatIdx = (_localSeat >= 1 && _localSeat <= GGPO_MAX_PLAYERS) ? (_localSeat - 1) : 0;
-    fi.buttons = inputs[seatIdx];
+    if (_numPlayers >= 2)
+    {
+        // Per-port input model (item 1, 2026-12-14): a 2-player session drives
+        // P1 (pad port 0) with inputs[0] and P2 (pad port 1) with inputs[1] on
+        // BOTH seats, so every simulation consumes the full confirmed input set
+        // (seat s <-> queue s-1; online stage 3.1.3). The historical
+        // local-seat-only single mask made the two seats' simulations diverge
+        // whenever their inputs differed (GGPO never cross-checks state, §15.1).
+        fi.buttons = inputs[0];
+        fi.buttons2 = static_cast<uint16_t>(inputs[1]);
+        fi.useButtons2 = true;
+    }
+    else
+    {
+        // Solo/synctest: historical local-seat behavior (inputs[seatIdx]).
+        const int seatIdx = (_localSeat >= 1 && _localSeat <= GGPO_MAX_PLAYERS) ? (_localSeat - 1) : 0;
+        fi.buttons = inputs[seatIdx];
+    }
     if (ggpoSeatLogEnabled())
     {
-        std::cerr << "[ggpo:seat] frame=" << fi.frameNumber << " seat=" << _localSeat
-                  << " sent=0x" << std::hex << localButtons << " in0=0x" << inputs[0]
-                  << " in1=0x" << inputs[1] << " stepped=0x" << fi.buttons << std::dec
-                  << std::endl;
+        // KI-46 SeatLog sibling fix (2026-12-15, user directive): buffer the
+        // [ggpo:seat] line instead of a per-frame cerr write. Same per-frame
+        // cerr-write slow mechanism as the checksum fix (input_refl run wall
+        // 317s was dominated by ~1.3s/frame unbuffered [ggpo:seat] writes).
+        // Same pattern as peer-stats (f322610) and checksum (0fd7b9a):
+        // accumulate in memory, one-shot flush at run end (destructor +
+        // online-loop end) plus a kill-safety valve every kSeatLogFlushEvery
+        // appends. Line format unchanged so item1_input_check still parses it.
+        // Observation-only; default off (no behavior change when SeatLog unset).
+        constexpr uint64_t kSeatLogFlushEvery = 256;
+        std::ostringstream line;
+        line << "[ggpo:seat] frame=" << fi.frameNumber << " seat=" << _localSeat
+             << " sent=0x" << std::hex << localButtons << " in0=0x" << inputs[0]
+             << " in1=0x" << inputs[1] << " stepped=0x" << fi.buttons;
+        if (fi.useButtons2)
+        {
+            line << " p2=0x" << fi.buttons2;
+        }
+        line << std::dec << '\n';
+        m_seatLogBuf += line.str();
+        ++m_seatLogAppends;
+        if (m_seatLogAppends % kSeatLogFlushEvery == 0)
+        {
+            flushSeatLog();
+        }
     }
     const auto phT3 = std::chrono::steady_clock::now();
     const bool stepped = _runtime.step(fi);
@@ -558,13 +649,62 @@ bool Ps2GgpoSession::advanceOneFrame(uint32_t localButtons)
     const auto phT5 = std::chrono::steady_clock::now();
     if (phaseTiming)
     {
-        std::cerr << "[ggpo:phase:adv] frame=" << fi.frameNumber
-                  << " addInput=" << ggpoElapsedUs(phT0, phT1)
-                  << " syncInput=" << ggpoElapsedUs(phT1, phT2)
-                  << " seatLog=" << ggpoElapsedUs(phT2, phT3)
-                  << " step=" << ggpoElapsedUs(phT3, phT4)
-                  << " advFrame=" << ggpoElapsedUs(phT4, phT5)
-                  << std::endl;
+        // Aggregated window writes (PS2X_PHASE_TIMING_AGG_MS>0; user directive 2026-12-13):
+        // buffer per-phase samples and write one [ggpo:phase:agg] line per window instead
+        // of per-frame [ggpo:phase:adv] writes. Legacy (unset/0) keeps per-frame writes.
+        static const uint64_t kPhaseAggMs = []() -> uint64_t
+        {
+            const char *v = std::getenv("PS2X_PHASE_TIMING_AGG_MS");
+            if (v == nullptr || *v == '\0') { return 0ull; }
+            const unsigned long parsed = std::strtoul(v, nullptr, 10);
+            return parsed > 0ul ? static_cast<uint64_t>(parsed) : 0ull;
+        }();
+        if (kPhaseAggMs == 0ull)
+        {
+            std::cerr << "[ggpo:phase:adv] frame=" << fi.frameNumber
+                      << " addInput=" << ggpoElapsedUs(phT0, phT1)
+                      << " syncInput=" << ggpoElapsedUs(phT1, phT2)
+                      << " seatLog=" << ggpoElapsedUs(phT2, phT3)
+                      << " step=" << ggpoElapsedUs(phT3, phT4)
+                      << " advFrame=" << ggpoElapsedUs(phT4, phT5)
+                      << std::endl;
+        }
+        else
+        {
+            static uint64_t aggAdd = 0, aggSync = 0, aggSeat = 0, aggStep = 0, aggAdv = 0;
+            static uint64_t aggStepMax = 0, aggAdvMax = 0;
+            static uint64_t aggFrames = 0;
+            static auto aggStart = std::chrono::steady_clock::now();
+            aggAdd += ggpoElapsedUs(phT0, phT1);
+            aggSync += ggpoElapsedUs(phT1, phT2);
+            aggSeat += ggpoElapsedUs(phT2, phT3);
+            const uint64_t stepUs = ggpoElapsedUs(phT3, phT4);
+            const uint64_t advUs = ggpoElapsedUs(phT4, phT5);
+            aggStep += stepUs;
+            aggAdv += advUs;
+            if (stepUs > aggStepMax) { aggStepMax = stepUs; }
+            if (advUs > aggAdvMax) { aggAdvMax = advUs; }
+            ++aggFrames;
+            const auto nowAgg = std::chrono::steady_clock::now();
+            const double winS = std::chrono::duration<double>(nowAgg - aggStart).count();
+            if (winS * 1000.0 >= static_cast<double>(kPhaseAggMs))
+            {
+                const double f = aggFrames > 0 ? static_cast<double>(aggFrames) : 1.0;
+                std::cerr << "[ggpo:phase:agg] frames=" << aggFrames
+                          << " win_s=" << winS
+                          << " addInput_avg_us=" << (aggAdd / f)
+                          << " syncInput_avg_us=" << (aggSync / f)
+                          << " seatLog_avg_us=" << (aggSeat / f)
+                          << " step_avg_us=" << (aggStep / f)
+                          << " step_max_us=" << aggStepMax
+                          << " advFrame_avg_us=" << (aggAdv / f)
+                          << " advFrame_max_us=" << aggAdvMax << std::endl;
+                aggAdd = aggSync = aggSeat = aggStep = aggAdv = 0;
+                aggStepMax = aggAdvMax = 0;
+                aggFrames = 0;
+                aggStart = nowAgg;
+            }
+        }
     }
     return true;
 }
@@ -575,6 +715,82 @@ void Ps2GgpoSession::pumpNetwork(int timeoutMs)
     {
         ggpo_idle(_session, timeoutMs);
     }
+}
+
+void Ps2GgpoSession::logPeerStats(uint64_t driverFrame)
+{
+    // Item 1 (2026-12-14): peer running-frame observable for the input-
+    // reflection record ("opponent seat confirmed frame"). Env-gated; silent
+    // when there is no session or no remote player (solo/synctest).
+    if (!ggpoPeerStatsLogEnabled() || _session == nullptr)
+    {
+        return;
+    }
+    if (_remotePlayerHandle == GGPO_INVALID_HANDLE)
+    {
+        return;
+    }
+    GGPONetworkStats stats{};
+    const GGPOErrorCode rc = ggpo_get_network_stats(
+        _session, static_cast<GGPOPlayerHandle>(_remotePlayerHandle), &stats);
+    if (!GGPO_SUCCEEDED(rc))
+    {
+        return;
+    }
+    // remote_frames_behind = our running frame - remote running frame
+    // (ggponet.h timesync docs), so the peer's frame in the caller's space is
+    // driverFrame - remote_behind. local_frames_behind = remote - ours.
+    const long long peerFrame =
+        static_cast<long long>(driverFrame) - stats.timesync.remote_frames_behind;
+    // Addendum 51/54 (2026-12-14): buffer the line instead of a per-frame cerr
+    // write (the measured 0.3 frame/s cost source). One-shot flush at run end
+    // plus a kill-safety valve every kPeerStatsFlushEvery appends; line format
+    // unchanged so item1_input_check still parses it.
+    constexpr uint64_t kPeerStatsFlushEvery = 300;
+    std::ostringstream line;
+    line << "[ggpo:peer-stats] frame=" << driverFrame
+         << " local_behind=" << stats.timesync.local_frames_behind
+         << " remote_behind=" << stats.timesync.remote_frames_behind
+         << " peer_frame=" << peerFrame
+         << " ping_ms=" << stats.network.ping
+         << " send_q=" << stats.network.send_queue_len
+         << " recv_q=" << stats.network.recv_queue_len << '\n';
+    m_peerStatsBuf += line.str();
+    ++m_peerStatsAppends;
+    if (m_peerStatsAppends % kPeerStatsFlushEvery == 0)
+    {
+        flushPeerStats();
+    }
+}
+
+void Ps2GgpoSession::flushPeerStats()
+{
+    if (m_peerStatsBuf.empty())
+    {
+        return;
+    }
+    std::cerr << m_peerStatsBuf;
+    m_peerStatsBuf.clear();
+}
+
+void Ps2GgpoSession::flushChecksumLog()
+{
+    if (m_checksumBuf.empty())
+    {
+        return;
+    }
+    std::cerr << m_checksumBuf;
+    m_checksumBuf.clear();
+}
+
+void Ps2GgpoSession::flushSeatLog()
+{
+    if (m_seatLogBuf.empty())
+    {
+        return;
+    }
+    std::cerr << m_seatLogBuf;
+    m_seatLogBuf.clear();
 }
 
 bool Ps2GgpoSession::onBeginGame(const char * /*game*/)
@@ -659,6 +875,30 @@ bool Ps2GgpoSession::onSaveGameState(unsigned char **buffer, int *len, int *chec
     // save-timing split: saveState copy vs checksum hash (cold-alloc analysis).
     _saveStateTiming.add(ggpoElapsedUs(tSave0, tSave1));
     _checksumTiming.add(ggpoElapsedUs(tSave1, tSave2));
+    // Item 1 (2026-12-14): rollback-depth baseline + per-frame cross-seat state
+    // fingerprint (the live rdram hash GGPO already computes; PS2X_ONLINE_INPUT_LOG).
+    _lastSavedFrame = f;
+    if (ggpoChecksumLogEnabled())
+    {
+        // KI-46 fix (2026-12-15): buffer the line instead of a per-frame cerr
+        // write inside the save span. Controlled ON/OFF runs (ki46_obs1-4)
+        // measured this single line write as the ~880-950ms/frame slow-mode
+        // source (ON save avg 880/915ms vs OFF 5.2ms, identical hash work).
+        // Same pattern as peer-stats (f322610): accumulate in memory, one-shot
+        // flush at run end (destructor + online-loop end) plus a kill-safety
+        // valve every kChecksumFlushEvery appends. Line format unchanged so
+        // item1_input_check still parses it.
+        constexpr uint64_t kChecksumFlushEvery = 256;
+        std::ostringstream line;
+        line << "[ggpo:state-checksum] frame=" << f << " seat=" << _localSeat
+             << " rdram=0x" << std::hex << hr << std::dec << '\n';
+        m_checksumBuf += line.str();
+        ++m_checksumAppends;
+        if (m_checksumAppends % kChecksumFlushEvery == 0)
+        {
+            flushChecksumLog();
+        }
+    }
     if (dbg)
     {
         _debugRdramHash[f] = hr;
@@ -783,6 +1023,17 @@ bool Ps2GgpoSession::onLoadGameState(unsigned char *buffer, int /*len*/)
         return false;
     }
     const uint32_t frame = reinterpret_cast<const GgpoStateHandle *>(buffer)->frame;
+    // Item 1 (2026-12-14): rollback event + depth (PS2X_ONLINE_INPUT_LOG).
+    // depth = frames re-simulated to reach this load target (lastSaved - loaded).
+    if (ggpoInputLogEnabled())
+    {
+        const uint32_t lastSaved = _lastSavedFrame;
+        const long depth = (lastSaved != 0xFFFFFFFFu)
+                               ? static_cast<long>(lastSaved) - static_cast<long>(frame)
+                               : -1L;
+        std::cerr << "[ggpo:rollback] seat=" << _localSeat << " loaded=" << frame
+                  << " lastSaved=" << lastSaved << " depth=" << depth << std::endl;
+    }
     GameState *const cur = findState(frame);
     if (cur == nullptr)
     {
@@ -891,7 +1142,12 @@ bool Ps2GgpoSession::onAdvanceFrame(int /*flags*/)
     {
         return false;
     }
-    uint32_t inputs[GGPO_MAX_PLAYERS] = {0};
+    // Released default for slots synchronize_input does not fill (see advanceOneFrame).
+    uint32_t inputs[GGPO_MAX_PLAYERS];
+    for (uint32_t i = 0; i < GGPO_MAX_PLAYERS; ++i)
+    {
+        inputs[i] = 0xFFFFu;
+    }
     int disconnectFlags = 0;
     GGPOErrorCode rc = ggpo_synchronize_input(_session, inputs, static_cast<int>(sizeof(inputs)), &disconnectFlags);
     if (!GGPO_SUCCEEDED(rc))
@@ -901,10 +1157,21 @@ bool Ps2GgpoSession::onAdvanceFrame(int /*flags*/)
     }
     PS2Runtime::FrameInput fi;
     fi.frameNumber = _framesSimulated++;
-    // Local seat input (same seat model as advanceOneFrame; rollback frames
-    // must re-simulate with this side's input for its seat).
-    const int seatIdx = (_localSeat >= 1 && _localSeat <= GGPO_MAX_PLAYERS) ? (_localSeat - 1) : 0;
-    fi.buttons = inputs[seatIdx];
+    if (_numPlayers >= 2)
+    {
+        // Per-port model (item 1, 2026-12-14): rollback re-simulation must use
+        // the same full input set as the forward frame (P1=inputs[0],
+        // P2=inputs[1]) or the re-simulated state would not match the saved one.
+        fi.buttons = inputs[0];
+        fi.buttons2 = static_cast<uint16_t>(inputs[1]);
+        fi.useButtons2 = true;
+    }
+    else
+    {
+        // Solo/synctest: historical local-seat behavior (inputs[seatIdx]).
+        const int seatIdx = (_localSeat >= 1 && _localSeat <= GGPO_MAX_PLAYERS) ? (_localSeat - 1) : 0;
+        fi.buttons = inputs[seatIdx];
+    }
     const auto tStep0 = std::chrono::steady_clock::now();
     const bool stepped = _runtime.step(fi);
     _stepTiming.add(ggpoElapsedUs(tStep0, std::chrono::steady_clock::now()));
@@ -965,6 +1232,14 @@ void Ps2GgpoSession::shutdown() {}
 bool Ps2GgpoSession::advanceOneFrame(uint32_t) { return false; }
 
 void Ps2GgpoSession::pumpNetwork(int) {}
+
+void Ps2GgpoSession::logPeerStats(uint64_t) {}
+
+void Ps2GgpoSession::flushPeerStats() {}
+
+void Ps2GgpoSession::flushChecksumLog() {}
+
+void Ps2GgpoSession::flushSeatLog() {}
 
 bool Ps2GgpoSession::onBeginGame(const char *) { return true; }
 

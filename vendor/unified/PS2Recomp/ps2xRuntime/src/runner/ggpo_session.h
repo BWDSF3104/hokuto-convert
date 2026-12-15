@@ -28,6 +28,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "ps2_runtime.h"
@@ -83,6 +84,39 @@ public:
     // Process GGPO network / prediction work (rollbacks occur here). Call
     // periodically from the driver loop. timeoutMs: max ms GGPO may spend.
     void pumpNetwork(int timeoutMs);
+
+    // Item 1 peer-sync stats (PS2X_ONLINE_INPUT_LOG=1): log local/remote
+    // frames_behind + derived peer running frame (driverFrame - remote behind)
+    // via ggpo_get_network_stats. No-op when the env is off, no session, or no
+    // remote player (solo/synctest). driverFrame is the caller's frame counter
+    // (online-loop frameNo), so peer_frame is expressed in that space.
+    void logPeerStats(uint64_t driverFrame);
+    // Peer-stats observation buffer flush (addendum 51/54, 2026-12-14):
+    // peer-stats lines are buffered in memory and written in one shot at run
+    // end (and every kPeerStatsFlushEvery appends as a kill-safety valve), so
+    // the per-frame cerr write — the measured 0.3 frame/s cost source — leaves
+    // the hot path. Observation-only; production behavior untouched.
+    void flushPeerStats();
+
+    // Checksum observation buffer flush (KI-46 fix, 2026-12-15): the per-frame
+    // [ggpo:state-checksum] cerr write inside the save span was the measured
+    // ~880-950ms/frame slow-mode source (ON/OFF controlled runs ki46_obs1-4:
+    // ON save avg 880/915ms vs OFF 5.2ms, identical hash work both sides).
+    // Same buffering pattern as peer-stats: lines accumulate in memory, one
+    // shot flush at run end (destructor + online-loop end) plus a kill-safety
+    // valve every kChecksumFlushEvery appends. Line format unchanged so
+    // item1_input_check still parses it. Observation-only; default off.
+    void flushChecksumLog();
+
+    // SeatLog observation buffer flush (KI-46 SeatLog sibling fix, 2026-12-15,
+    // user directive): the per-frame [ggpo:seat] cerr write in advanceOneFrame
+    // shares the same per-frame-cerr-write slow mechanism (input_refl run wall
+    // 317s dominated by ~1.3s/frame unbuffered writes). Same buffering pattern:
+    // accumulate in memory, one-shot flush at run end (destructor + online-loop
+    // end) plus a kill-safety valve every kSeatLogFlushEvery appends. Line
+    // format unchanged so item1_input_check still parses it. Observation-only;
+    // default off (PS2X_GGPO_SEAT_LOG unset = no behavior change).
+    void flushSeatLog();
 
     uint32_t localPlayerHandle() const { return static_cast<uint32_t>(_localPlayerHandle); }
     bool isRunning() const { return _session != nullptr; }
@@ -156,12 +190,20 @@ private:
     std::vector<std::unique_ptr<StateSlot>> _stateRing;
     GameState *findState(uint32_t frame); // slot holding `frame`, else nullptr
     int _localPlayerHandle = -1; // GGPO_INVALID_HANDLE (ggponet.h not included here)
+    int _remotePlayerHandle = -1; // peer handle (logPeerStats; -1 = GGPO_INVALID_HANDLE / none)
     int _frameDelay = 2;         // design §12.4 default
     int _numPlayers = 1;
     int _localSeat = 1;          // 1-based seat this side plays (online stage 3.1.3)
     bool _peerSynced = false;    // GGPO_EVENTCODE_RUNNING observed (waitForPeerSync gate)
     bool _synctestMode = false;
     uint64_t _framesSimulated = 0; // diagnostic frameNumber for PS2Runtime::step
+    uint32_t _lastSavedFrame = 0xFFFFFFFFu; // last save_game_state frame (rollback depth baseline; item 1)
+    std::string m_peerStatsBuf;             // buffered peer-stats lines (flushPeerStats)
+    uint64_t m_peerStatsAppends = 0;        // appends since process start (flush cadence)
+    std::string m_checksumBuf;              // buffered [ggpo:state-checksum] lines (flushChecksumLog; KI-46 fix)
+    uint64_t m_checksumAppends = 0;         // appends since process start (flush cadence)
+    std::string m_seatLogBuf;               // buffered [ggpo:seat] lines (flushSeatLog; KI-46 SeatLog sibling fix)
+    uint64_t m_seatLogAppends = 0;          // appends since process start (flush cadence)
     // Timing aggregates (perf verification, 2026-12-09): save = save_game_state
     // (saveState + checksum), load = load_game_state (loadState), step =
     // PS2Runtime::step (driver loop + rollback re-simulation via onAdvanceFrame).
