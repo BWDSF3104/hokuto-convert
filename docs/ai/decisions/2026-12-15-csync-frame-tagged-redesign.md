@@ -74,6 +74,32 @@
 - startup stall: mode d/e で pre-LOAD「peer input missing after 5000ms」各1回（pre-connect skew・LOAD が reset・post-LOAD missing 0・drift 不変）。mode a は missing 0。
 - captures: mode e f4460/4465/4500 取得（per-port routing 視覚確認用・checksum rate 1.0 が state 一致の決定的証拠）。
 
+## Start barrier（LAN 追加73・2026-12-15）
+
+**Status**: 実装済（dev build 進行・`csbarrier_dev_build`）— loopback smoke＋Release LTCG＋LAN 検証待ち。
+
+### 動機（LAN attempt 3 の crawler）
+
+LAN（.104↔.114）attempt 3: csSync 接続は成功（firewall program-scope Block rule 無効化で確認）したが、**接続時点の frame skew**（seat2 が ~2000 frame 先行）で crawler。根本原因: **接続前に送信した tag は drop される**（`sendRaw` は `m_conn==0` で no-op）。seat2 は接続前に race（`receivedCount==0` → wait せず）し、その tag は seat1 に届かない。seat1 は lost-tag frame ごとに 5s（`csWaitTimeoutMs`）待機 → **skew × 5s ≈ 数時間** > 40min timeout → run 中止（seat2 は seat1 kill 後 recv-closed → dead at frame=2124）。
+
+### 設計（start barrier）
+
+- **位置**: `main.cpp`・csSync.start の直後・boot/frame loop の前（csSync setup block クロード後）。
+- **挙動**: `csSyncActive` のとき `csSync.connected()`（peer socket 確立）または `csSync.dead()` または 120s timeout まで待機（bounded・10ms poll）。
+- **効果**: 両 seat は接続確立後にのみ boot→loop 入る。recvLoop は lagging seat の boot 中に先行 seat の初期 tag を buffer する → lagging seat は buffered tag を race で消化（lost-tag 窓なし）→ crawler 不在。
+- **Fail-open**: timeout/dead 時は未接続で続行（従来挙動）— peer 不在で run がハングしない。
+- **Opt-in**: `PS2X_ONLINE_CHARSELECT_SYNC=1` のみ。default（csSync なし）は不変。
+- **connected() accessor**: `charselect_sync.h` 追加（`m_conn != 0`・acquire）。
+
+### LOAD barrier との関係
+
+§未解決・将来候補の「LOAD barrier（loadAt で両 seat 待機）」は別の barrier（LOAD point 整列）。本 START barrier は **pre-connect tag 喪失窓**（LAN crawler の根本・pre-LOAD に発生）を消滅させる。LOAD barrier（pre-LOAD 5s×2 stall 解消）は将来候補のまま（loopback は drift 0 済・不影響）。addendum 72 follow-up「startup stall 解消は verification を阻む場合のみ再検討」が LAN crawler で該当 → 再検討し START barrier を実装。
+
+### 検証計画
+
+1. dev ninja 増分 build（`csbarrier_dev_build`）→ loopback smoke（`csync_verify_run.ps1` mode d: drift 0 / rate 1.0 / gate MATCH 維持＋「start barrier: peer connected after Nms」ログ確認・pre-LOAD missing 減少確認）。
+2. Release LTCG rebuild → run-exe-gate → .114 転送 → 正式 LAN run（.104↔.114・`lan2_seat1_run.ps1` + profile `ggpo-lan2-seat2-h`）: entry drift 0 + checksum rate 1.0 + gate MATCH + **crawler 不在**（5s/frame missing ログ不在・run が 40min 内に完走）。
+
 ## 未解決・将来候補
 
 - **startup stall（pre-LOAD 5s×2）**: LOAD barrier（loadAt で両 seat 待機）で解消可能だが現方式で drift 0 達成のため不採用（risk 対 benefit）。stall が verification を阻む場合に再検討。

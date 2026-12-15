@@ -4869,6 +4869,45 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
 - 実機 HID キャラ選択操作での field 検証（script/nav 以外の human 入力・csDelay 体感）。
 - startup stall 解消（LOAD barrier）は verification を阻む場合のみ再検討。
 
+## 追加73（2026-12-15 午後）: LAN 検証（.104↔.114）— start barrier 実装（検証進行中）
+
+**ユーザー承認済みの主線継続**（指示 2026-12-15:「判断待ちで止まらず、推奨が明確な範囲は自律で決定して実施し、判断事項は記録して次へ進む」）。LAN 検証 = 追加72 follow-up（csDelay slack が RTT をカバーするか実測・asset out-of-band 配布）。正典設計: `docs/ai/decisions/2026-12-15-csync-frame-tagged-redesign.md` §Start barrier。
+
+### LAN attempt 経緯（3 attempt・いずれも不成立 → start barrier 実装）
+
+- **attempt 1**（lan2_seat2）: seat1 GS child window `err=1158`（transient・"used all of its system allowance of handles for Window Manager objects"）で fatal abort（CPU GS への silent fallback なし・エラー終了が設計どおり）。seat2 は csSync 無効化 — cmd `set X=1 && ` が値を `"1 "`（末尾空白）化し runner の `strcmp(csEnv,"1")` 不一致 → `waitForPeerSync` 600s timeout → `peer sync failed at battle entry frame=6501`。ログ保全 `lan2_seat{1,2}h_att1_*`。
+- **attempt 2**（lan2b_seat2）: cmd set 空白なし形式へ修正（`docs/ai/tmp/test_set_{trailing,nospace}.bat` で実測 `AA=[1] BB=[2]`）。両 seat `loop end frames=7500 inBattle=1`・GGPO peer synchronized まで到達。しかし csSync **未接続**（seat1 listening のみ accepted なし / seat2 `entry-gate fail-open frame=6627` / seat1 `frame=5505`）→ **entry drift 1122**。`[entry-gate]` 行は csSyncActive 時のみ出力＝seat2 の csSync は有効化済みと確定（env 修正は機能）。未接続原因 = firewall program-scope **Block** rules（`TCP/UDP Query User{C241DBCC/9AFBEAE1}...release_ltcg\ps2entryrunner.exe`・Private+Public・Block は Allow より優先・着信を silent drop）。pwsh listener 実測（`lan2_listen_test.ps1` .104:25502 + `lan2_connect_test.ps1` .114）で経路疎通確認（CONNECT-OK / ACCEPTED from 192.168.2.114）。Block 2件を `Disable-NetFirewallRule`（誤って無効化した Allow Query User 8件を `Set-NetFirewallRule -Enabled True` で復元・最終検証 Allow,True=8 / 元 Block,False=2）。ポート rules（GGPO Runner UDP 25500-25501 RemoteAddress 192.168.2.0/24・GGPO Charselect Sync TCP 25502・Profile Any）は維持。ログ保全 `lan2_seat{1,2}h_att2_*`。
+- **attempt 3**（lan2c_seat2）: csSync **接続成功**（seat2 `connected peer=192.168.2.104 port=25502` / seat1 `accepted` → firewall 修復有効を確認）。しかし **接続時点の frame skew**（seat2 が ~2000 frame 先行・seat1 frame 4-11 vs seat2 frame 2020-2027 で 5s/frame 蠕動ログ）→ crawler。根本原因: **接続前に送信した tag は drop**（`sendRaw` は `m_conn==0` で no-op・header コメントも「the edge is simply not sent」と明記）。seat2 は接続前に race（`receivedCount==0` → wait せず）し tag が seat1 に届かない。seat1 は lost-tag frame ごとに 5s（`csWaitTimeoutMs`）待機 → **skew × 5s ≈ 数時間** > 40min timeout → run 中止判断（seat1 pid を taskkill → seat2 `recv-closed err=10054 received=107` → `dead at frame=2124` → 完走せず終了・タイムライン整合: taskkill ~12:17:43 → seat2 cascade death 12:17:45）。ログ保全 `lan2c_seat2h_att*` / `lan2_seat1_att*`。
+
+### Start barrier（根本対策・実装済・検証進行中）
+
+- **決定**: `main.cpp`・csSync.start の直後（boot/frame loop の前）に start barrier を実装。追加72 follow-up「startup stall 解消は verification を阻む場合のみ再検討」が LAN crawler で該当 → 再検討し実装（addendum 72 の LOAD barrier は別の候補・後述）。
+- **機構**: `csSyncActive` のとき `csSync.connected()`（peer socket 確立）/ `dead()` / 120s timeout まで bounded 待機（10ms poll）。両 seat は接続確立後にのみ boot→loop 入る。recvLoop は lagging seat の boot 中に先行 seat の初期 tag を buffer → lagging seat は buffered tag を race で消化（lost-tag 窓なし）→ crawler 不在。timeout/dead は **fail-open**（未接続で続行・従来挙動・peer 不在でハングしない）。**opt-in**（`PS2X_ONLINE_CHARSELECT_SYNC=1` のみ・default 非変更）。
+- **実装**: `charselect_sync.h` に `connected()` accessor 追加（`m_conn != 0`・acquire）。`main.cpp` に barrier 節追加（lines 860-905・steady_clock・120s cap・connected/dead/timeout の3分岐ログ）。
+- **build**: dev ninja 増分（`csbarrier_dev_build`・pid 14748・log `scratch/csbarrier_dev_build.log`・進行中）。判定は Release LTCG（dev exe 性能比較せず・smoke は logic sanity のみ）。
+
+### Firewall 現状態（観測・LAN 再実行に不要アクション）
+
+- attempt 2 以降、新規 GUID Block rule 2件（`{210A21DA-AB76-460B-B266-7840989B9534}` / `{68428190-399F-4140-91B1-5E22EBF75F17}`・Enabled=True・**Public**・Inbound）が出現（runner 実行中に Windows が作成か）。しかし program path = `scratch\b114_exe\ps2entryrunner.exe`（**LAN 実行 exe の release_ltcg path と別**）かつ **Public profile のみ**（LAN Ethernet=**Private**）→ **LAN 再実行を阻まない**（二重の保護: 誤パス + 非該当プロファイル）。Query User Block 2件（Private,Public・release_ltcg exe）は Disabled 維持。Allow Query User 8件 True。ポート rules（Profile Any）active。→ 現行 firewall 状態は LAN 再実行に準備完了（追加アクション不要・b114_exe Block は据え置き＝LAN 非関与）。
+- .104 network profile 実測: **Ethernet（LAN 192.168.2.x）= Private** / Tailscale=Private / Radmin VPN=Public。ポート Allow rules（Profile Any）は Private に適用。
+
+### 検証進捗
+
+1. **dev smoke PASS**（`csbarrier_dev_build` exit:0・33s・exe 60341248 B @ 12:27:16 → `csync_verify_run.ps1 -Mode d -Dev`・loopback 両 seat exit 0・wall 50s・12:30:46-12:31:36 JST）:
+   - **drift=0**（6505/6505）・**checksum rate=1.0000**（196/196）・**gate MATCH**（hash 0x254f4c5e9d4430d9 両 seat・addendum 72 mode d と同一＝決定論的）。
+   - **missing_wait=0/seat**（addendum 72 mode d は 1/seat の pre-LOAD stall → **barrier で解消**）。
+   - **barrier 発火確認**: 両 seat「start barrier: peer connected after 507ms」・csSync 接続（seat1 listening+accepted / seat2 connected peer=127.0.0.1:25502）。
+   - captures f4500/f4650 = 318325/242983 B（addendum 72 と同一サイズ＝描画一致）。
+   - 結論: barrier は loopback regression を壊さず pre-LOAD stall も解消（logic sanity 確認・判定は Release LTCG）。
+2. **Release LTCG rebuild 進行中**（vendor commit e6232c6 → `vs_main_release_ltcg.ps1 -Slug csbarrier_release`・`csbarrier_release_build`・pid 19132・vendor clean gate PASS・unity_0_cxx + charselect_sync.cpp compile 中）→ run-exe-gate（RELEASE_OK）→ **Release loopback 3条件再検証**（a/d/e・barrier が Release LTCG で regression を壊さない確認・addendum 72 踏襲）→ .114 へ exe+manifest 転送 → **正式 LAN run**（.104↔.114・`lan2_seat1_run.ps1` + profile `ggpo-lan2-seat2-h`・launch 順序: seat2 client を先・seat1 server は seat2 の 30s retry 窓内に着信）: 合格条件 = entry drift 0 + checksum rate 1.0 + gate MATCH + **crawler 不在**（5s/frame missing ログ不在・run が 40min 内に完走）+ KI-49 再現有無（[ggpo:event] 1006 grep）。
+
+### 判断事項（記録）
+
+- **Start barrier** = 採用（root-cause 対策・fail-open・opt-in・loopback/Release/LAN 検証進行中）。LOAD barrier（addendum 72 将来候補・LOAD point 整列）とは別の barrier（START barrier は pre-connect tag 喪失窓＝LAN crawler 根本を消滅・pre-LOAD に発生。LOAD barrier は loopback pre-LOAD 5s×2 stall 用・drift 0 済で不影響・将来候補のまま）。
+- **Firewall GUID Block rules（b114_exe・Public・Enabled）** = 据え置き（LAN 再実行に非関与: 誤 exe path + Public only・LAN=Private）。無効化は不要（state 変更を最小化）。
+- **launch 順序** = seat2（client・30s retry）を先・seat1（server）を retry 窓内に着信（barrier 下で両 seat 接続確立後に loop 入り）。
+- 新規の user 判断不要（barrier は addendum 72 follow-up＋委譲範囲内の自律判断・decisions 正典＋本節に記録・firewall 据え置きも記録）。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除
