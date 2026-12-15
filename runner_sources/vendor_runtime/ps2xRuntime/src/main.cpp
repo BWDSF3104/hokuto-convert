@@ -35,6 +35,7 @@
 #include "runtime/block_diag.h"
 #include "runtime/ee_scheduler.h"
 #include "runtime/gs/gs_pcsx2_gs.h"
+#include "runtime/ps2_settings.h"
 #include <atomic>
 #include <chrono>
 #include <map>
@@ -226,6 +227,11 @@ int main(int argc, char *argv[])
     redirectStdioToLogcat();
 #endif
     setupTerminateLogger();
+
+    // Apply runner_config/settings.ini to unset environment variables
+    // (env > file > runner default). Must run before runtime.initialize(),
+    // which reads the display / graphics environment variables.
+    hokuto_config::LoadSettings();
 
     try
     {

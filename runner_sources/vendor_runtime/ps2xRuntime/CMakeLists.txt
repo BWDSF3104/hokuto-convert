@@ -414,6 +414,7 @@ add_library(ps2_runtime STATIC
     src/lib/ps2_pad.cpp
     src/lib/ps2_hid_pad_backend.cpp
     src/lib/ps2_controller_map.cpp
+    src/lib/ps2_settings.cpp
     src/lib/ps2_rom_device.cpp
     src/lib/ps2_vfs.cpp
     src/lib/ps2_runtime.cpp
@@ -430,6 +431,13 @@ add_library(ps2_runtime STATIC
 # (VirtualProtect / VEH): keep it out of the unity build (macro conflicts, same
 # reason as src/runner/ggpo_wsa.cpp).
 set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/src/lib/ps2_rdram_write_trace.cpp" PROPERTIES
+    SKIP_UNITY_BUILD_INCLUSION TRUE
+)
+
+# ps2_settings.cpp defines file/env helpers (Trim, FileExists, ...) in an
+# anonymous namespace; keep it out of the unity build so those helpers cannot
+# collide with same-named helpers in other merged sources.
+set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/src/lib/ps2_settings.cpp" PROPERTIES
     SKIP_UNITY_BUILD_INCLUSION TRUE
 )
 
