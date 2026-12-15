@@ -1,12 +1,12 @@
 # 素のパフォーマンス調査（シングル uncapped 実測／内訳分解／再コンパイルコード質／ノートPC級目標）
 
-**Status**: 進行中
+**Status**: 進行中（item1/2/3 完了 3/4・item4 第一オーダー定量化完了・deep は条件付き推奨）
 **Date**: 2026-12-15
-**Next Action**: item1+item3 完了(2/4)。online 優先固定(ユーザー 2026-12-15): 評価=online step ms/frame+ノートPC級 60fps。item2(online 内訳)=critical path(CPU/GPU split+step 分解+現行 online baseline 検証・deep は調査用 build 要)。候補 P1 save(delta-save)/P2 checkpoint・advanceEeTimers(online 範囲のみ・粒度変更は item2+checksum/drift 検証ゲート)/P3 dirty overhead;後回し: single dirty OFF。item2/item4 は online 基準報告(single 対照)。報告: 完了数/総数+すべて完了か+推奨。
+**Next Action**: item1+item2+item3 完了(3/4)。item2 測定済(v3・本番 baseline・判定 exe・build 不要): online 対戦 end-to-end **steady ~9.6ms/frame**(両 seat 一致・top8 spike 除外・raw avg 12-14ms は battle-entry 過渡 spike 歪み)・内訳 step 7.07ms(74%)+save 2.05ms(22%)+**checksum 15us(bbcc266 遅延化確認・v2 ObsChecksum 強制 3108us→本番 15us)**・決定論 v2 1500/1500 一致 drift 0+v3 clean 完走。item4 第一オーダー定量化(v3 baseline 9.6ms): ノートPC 2x≈19.2ms(~52fps)・60fps 不足 ~2.5ms・**.104 CPU 側 ~1.3ms 削減→~14% 必要**(第一オーダー 17-24%→v3 実測 14%)。**deep 推奨(条件付き)**: P1(save delta)+P2(advanceEeTimers skip)を先に(96% CPU 側を直撃・決定論ゲート checksum/drift)・deep(調査用 build・CPU/GPU split+step 内部)は split 精密化要るか P1+P2 不足時。候補 P1 save/P2 checkpoint・advanceEeTimers/P3 dirty/P4 IOP batch;後回し single dirty OFF。報告: 完了数/総数+すべて完了か+推奨。
 
 ## 意図 / 背景
 
-ユーザーが5項目計画の後に「そもそものパフォーマンス調査」を依頼（2026-12-15）。背景・理想: 現在の対戦中 steady は ~12.6-13.8ms/frame（72-79fps 級）で60fps予算内。内訳 step ~5-8ms／save ~2.1ms／checksum ~2.7ms（checksum は遅延化で ~0 に削減済・item2 検証 bbcc266 → 現行推定 ~10-11ms/frame・end-to-end 未計測検証要）。**ユーザー意向（2026-12-15 補足で確定）: 実質目標 = ノートPC級のシングルコア性能でも 60fps 維持**。NAT 外部接続テストの相手 = ノートPC（速度改善が必須）。.104 計測の余裕率から不足分を定量化＋必要削減量と候補を優先順位付きで提示。外部テスト実施時期はユーザーのタイミング待ち。
+ユーザーが5項目計画の後に「そもそものパフォーマンス調査」を依頼（2026-12-15）。背景・理想: 現在の対戦中 steady は ~12.6-13.8ms/frame（72-79fps 級）で60fps予算内。内訳 step ~5-8ms／save ~2.1ms／checksum ~2.7ms（checksum は遅延化で ~0 に削減済・item2 検証 bbcc266 → 現行推定 ~10-11ms/frame・**item2 v3 実測で解消: end-to-end steady ~9.6ms/frame・以下「item2 測定結果」参照**）。**ユーザー意向（2026-12-15 補足で確定）: 実質目標 = ノートPC級のシングルコア性能でも 60fps 維持**。NAT 外部接続テストの相手 = ノートPC（速度改善が必須）。.104 計測の余裕率から不足分を定量化＋必要削減量と候補を優先順位付きで提示。外部テスト実施時期はユーザーのタイミング待ち。
 
 原則: **まず調査と測定まで。大きな最適化の実装は結果を見てから判断。** 小さく安全な改善は実施してよいが、決定論（checksum 一致・drift 0）を壊さないことを確認。
 
@@ -75,17 +75,41 @@
 
 **item1/item4 との関係**: item1 heavy 面 5-8.3ms は上記 per-transfer/per-write overhead 込み。online 72-79fps の加算分は GGPO save/checksum/sync（item1 解釈）。ノートPC級（item4）の CPU bound 改善には上記 per-operation overhead の比率定量化（item2 内訳/profiling）が要る。
 
-### item4 定量化: ノートPC級 60fps 不足分と削減候補（第一オーダー推定・2026-12-15）
+### item2 測定結果（online 内訳分解・本番 baseline・2026-12-15・判定 exe・build 不要）
+
+**run**: 判定 exe（Release LTCG bbcc266 checksum 遅延化 build・60067328B・dev exe 性能比較回避）＋ 2seat ループバック（正典 online_seat_launch・GPU pcsx2gs AUTHORITATIVE=1・SCHED_DETERMINISTIC=1・firewall/release-exe gate 通過）＋ StateLoadAt 4400（asset_4400.bin・cold boot skip・csync 実証 71s）＋ target 8000（battle 6501-8000 ~1500 frame）＋ TimeoutMs 300000。**v3（本番 baseline・FRAME_HISTO=1・ObsChecksum OFF・PhaseTiming なし）wall_s=86・seat1/seat2 exit 0・`[online] loop end frames=8000 inBattle=1` 完走**。host=.104 local。計装=FRAME_HISTO（stderr-free end-of-run・main.cpp:1483-1495・per-frame 汚染なし）＋ printTimingSummary（ungated OpTiming・ggpo_session.cpp:642/891/892/1019/1119/1192）。
+
+**baseline（end-to-end・`[frame-histo] phase=session`・battle n=1499・seat1/seat2）**:
+- **steady ~9.6ms/frame**（top8 spike 除外: seat1 9.56ms / seat2 9.68ms・**両 seat 一致**）。mode bucket 8-16ms（seat1 1027 / seat2 1084 frame・68-72%）。
+- raw avg seat1 14.35ms / seat2 12.08ms — **過渡 spike で歪む**: battle entry（seat1 3.75s@6509 / seat2 0.98s@7151・session 確立 one-time 非対称）＋ 初期遷移 frame（>64ms ~10 frame・6501-7161 集中・後半 7161-8000 clean）。
+- **~10-11ms 推定を確認（やや下・sync 構成が推定より小さい）**。op-level 整合: step 7.066 + save 2.052 + sync ~0.5 = ~9.6ms ✓ end-to-end steady と一致。
+
+**内訳（printTimingSummary・本番・ObsChecksum OFF）**:
+- **step avg 7066us（7.07ms・CPU 側 74%）**・n=1505・min 170/max 19559。
+- **save avg 2052us（2.05ms・22%）** = saveState 2027us ＋ **checksum 15us**。
+- **checksum avg 15us（min 11/max 577）— bbcc266 遅延化確認**（v2 ObsChecksum 強制同期 hash 3108us ≈ 遅延化前 2760us；本番は遅延化で 15us・~2.75ms 削減済）。
+- load n=1（6559us・rollback 僅少・neutral input）。
+
+**決定論（壊さない）**: v2（ObsChecksum ON）seat1/seat2 `[ggpo:state-checksum]` **全 1500 frame 一致・rate 1.0000・drift 0**（docs/ai/tmp/item2_checksum_compare.py）。v3（本番・checksum skipped・hash は read-only で state evolution 不変 ggpo_session.cpp:874-875）clean 完走（両 seat 8000 frame・inBattle=1・exit 0・desync 無し）。csync（drift 0・checksum 一致）と整合。
+
+**v2→v3 訂正記録**: v2（ObsChecksum ON・FRAME_HISTO なし）は checksum 3108us（ObsChecksum 強制同期 hash≈遅延化前）＋ end-to-end 欠落（FRAME_HISTO 未設定）→ **baseline 汚染**。v3（ObsChecksum OFF=本番＋FRAME_HISTO）で訂正: checksum 15us（遅延化）＋ end-to-end steady 9.6ms。v2 は cross-check 保持（step 7577/saveState 2239・決定論 1500/1500）。run1（PhaseTiming ON）は KI-46 slow-write per-frame crawl（[ggpo:phase:loop] main.cpp:2220 集約なし+[ggpo:phase:adv]・10min timeout・破棄）。
+
+**測定条件（条件遵守・line 19）**: source=判定 exe（PS2Recomp_unified_release_ltcg・bbcc266）/ host=.104 local / build=Release LTCG・dev exe 性能比較不使用 / env=FRAME_HISTO=1＋ObsChecksum OFF（本番）＋StateLoadAt 4400＋SCHED_DETERMINISTIC=1＋GPU pcsx2gs（VSYNC=0）/ 到達区間=battle 6501-8000（~1500 frame）/ 計装=FRAME_HISTO（stderr-free end-of-run）＋printTimingSummary（ungated）。**build 混入なし・既定挙動変更なし・計測 run のみ・ソースコード変更なし**。
+
+**限界／不確実性**: ① **CPU/GPU split 未計測**（本計測は CPU-bound 前提: GS 描画は GPU pcsx2gs 非同期・VSYNC=0・step=CPU guest 実行＋GS 提出；正確な split は deep/GS_STATS 要 — ノートPC 2x 影響がここに依存）。② **step 内部（guest/IOP/scheduler/GS 比率）未分解**（deep は調査用 build 要）。③ ノートPC「2x」は仮定。④ spike（battle entry＋遷移）は過渡的（steady は除外・raw avg は歪む）。
+
+### item4 定量化: ノートPC級 60fps 不足分と削減候補（第一オーダー推定・2026-12-15・v3 実測で更新）
 
 **実質目標（ユーザー確定 2026-12-15）**: ノートPC級のシングルコア性能でも 60fps 維持。NAT 外部接続テストの相手 = ノートPC（速度改善必須）。外部テスト実施時期はユーザー待ち。
 
 **枠組み**: 60fps 予算 = 16667us/frame（main.cpp:2302 確認）。ノートPC シングルコア = .104 の 2x 遅（仮定・「ノートPC級」）→ CPU 側作業 2x；GPU GS（pcsx2gs）は GPU bound（CPU 半減影響 ~なし・task file 前提）。**ノートPC 60fps 維持 ⟺ .104 per-frame CPU 側作業 <= ~8.3ms**（2x <= 16.67ms）。
 
-**.104 baseline**: online 対戦 steady は遅延化前 12.6-13.8ms（step 5-8 + save 2.1 + checksum 2.7 + sync）。item2 遅延化（checksum op 2760us→15us・検証済 bbcc266）で checksum ~2.7→~0 → **現行推定 ~10-11ms/frame**（op-level 推定・end-to-end 未計測・item2/online run で検証要）。item1 single heavy 面 5-8.3ms は内訳 step 5-8ms と整合。
+**.104 baseline（v3 実測で更新）**: online 対戦 steady は遅延化前 12.6-13.8ms（step 5-8 + save 2.1 + checksum 2.7 + sync）。item2 遅延化（checksum op 2760us→15us・検証済 bbcc266）で checksum ~2.7→~0。**item2 v3 実測: end-to-end steady ~9.6ms/frame**（両 seat 一致・op-level 推定 ~10-11ms を確認・やや下・sync 構成が推定より小さい；raw avg 12-14ms は battle-entry 過渡 spike で歪む）。内訳 step 7.07ms(74%)＋save 2.05ms(22%)＋checksum 15us(遅延化)。item1 single heavy 面 5-8.3ms は内訳 step 7.07ms と整合。
 
-**不足分＋必要削減量**:
-- **遅延化後（現行推定 ~10-11ms）**: ノートPC 2x ≈ 20-22ms → **~45-50fps**・60fps に対し **不足 ~3-5ms**・.104 CPU 側を <= ~8.3ms に = **~17-24% 削減が必要**。
-- 遅延化前（12.6-13.8）: ノートPC 25.2-27.6ms（36-40fps）・不足 ~9-11ms・~35-40% 必要。**item2 遅延化が ~2.7ms 貢献済 → 必要削減量 ~35-40% → ~17-24% へ低下**。
+**不足分＋必要削減量（v3 実測 9.6ms で更新）**:
+- **遅延化後（v3 実測 steady ~9.6ms）**: ノートPC 2x ≈ 19.2ms → **~52fps**・60fps に対し **不足 ~2.5ms**・.104 CPU 側を <= ~8.3ms に = **~1.3ms 削減 → ~14% 必要**（第一オーダー推定 17-24%[~10-11ms 起点] → v3 実測 9.6ms 起点で ~14% へ低下）。
+- 遅延化前（12.6-13.8）: ノートPC 25.2-27.6ms（36-40fps）・不足 ~9-11ms・~35-40% 必要。item2 遅延化（checksum ~2.75ms 削減）が貢献 → 必要削減量 ~35-40% → ~14%（v3 実測）へ低下。
+- **不確実性**: ① CPU/GPU split（basic は CPU-bound 前提・GS 描画 GPU 非同期・未検証 — deep で解消；GS 描画が一部 CPU 同期なら CPU 側 <9.6ms・ノートPC 影響 SMALLER）。② ノートPC「2x」仮定（実シングルコア性能は幅）。③ steady vs raw avg（raw avg 12-14ms は spike 歪み・steady 9.6ms を使用）。
 
 **削減候補（online 優先順位・ユーザー決定 2026-12-15 固定・第一オーダー仮説は item2 online 基準定量化で確定）**:
 - **P1 save 最適化（2.1ms・online step 最大の単一 CPU 構成要素・delta-save 経路）**: dirty page footprint 削減／lazy・incremental／冗長 save 回避。影響 最大 ~2.1ms（~20%・online 不足分の大部分を単独で覆し得る）。リスク: 中（rollback 正しさ・GGPO delta-save の基盤・部分削減が現実的）。**最優先（online 評価基準に直結）**。
@@ -96,7 +120,7 @@
 
 **後回し（優先度低下・記録のみ・ユーザー決定 2026-12-15）**: **single mode dirty tracking OFF（PS2X_RDRAM_DIRTY=0）** — single 限定効果。online は delta-save が dirty tracking を使うため対戦速度に直接効かない。主候補扱わず後回しとして記録。→ backlog 保留項目 (4) へ記録済（2026-12-15 補足・再開条件: シングル向け最適化に着手する時期＝ユーザー判断）。checkpoint 最適化レビュー（同補足）: advanceEeTimers skip＝online 有効（P2 online 候補）・粒度変更（kGuestDispatchCycles=8）＝online 速度有効だが決定論 safe point に触れる（item2＋checksum/drift 検証ゲート）— online で効かない checkpoint 部分は無し。オンライン性能改善が最優先である点は不変。
 
-**主要不確実性（item2 で解消・online 基準）**: ① CPU/GPU split（online 作業のうち CPU 側比率＝ノートPC で 2x になる部分）② 現行 online baseline の end-to-end 検証（遅延化後・online step ms/frame）③ step 分解（guest/IOP/scheduler/GS 比率）④ 候補影響の確認（どの overhead が online step を支配するか）。**item2/item4 は online 基準の数値で報告（single 数値は対照のみ・ユーザー決定）**。**deep 分解は調査用 build（新 observer・dedicated 出力＋manifest・判定 build 非混入）要**。
+**主要不確実性（item2 basic での解消状況・online 基準）**: ① CPU/GPU split（online 作業のうち CPU 側比率＝ノートPC で 2x になる部分）— **basic 未解消**（本計測は CPU-bound 前提: GS 描画 GPU pcsx2gs 非同期・未検証；deep/GS_STATS 要）。② 現行 online baseline の end-to-end 検証（遅延化後・online step ms/frame）— **v3 basic で解消: steady ~9.6ms/frame（両 seat 一致・checksum 15us 遅延化確認）**。③ step 分解（guest/IOP/scheduler/GS 比率）— **basic 未解消**（step 7.07ms=74% だが内部未分解；deep は調査用 build 要）。④ 候補影響の確認（どの overhead が online step を支配するか）— **一部解消**（step 74%＋save 22%=CPU 側 96% を特定；step 内部比率は未解消→deep 要）。**item2/item4 は online 基準の数値で報告（single 数値は対照のみ・ユーザー決定）**。**deep 分解は調査用 build（新 observer・dedicated 出力＋manifest・判定 build 非混入）要**。
 
 ### 次工程（測定 run）
 item1＋item3 完了。**item2（内訳分解）が実質目標（ノートPC級 60fps 定量化）の critical path**: ① CPU/GPU split＋step 分解（guest/IOP/scheduler/GS）の確定 ② 現行 online baseline の end-to-end 検証（遅延化後）③ 候補影響の定量化・優先順位確定。item2 basic（判定 exe＋既存 gate FRAME_HISTO/GS_STATS/save-checksum timing・online run・build 不要）で high-level 内訳；deep 分解（CPU/GPU split・step 内部）は調査用 build（新 observer・dedicated 出力＋manifest・判定 build 非混入）要。run は直列（local runner 同時 1 本）。改善実装は定量化＋決定論検証後（小さく安全なものから・**online 優先** — 評価基準 = online step ms/frame〔GGPO save/sync 含む実対戦経路〕＋ノートPC級 60fps 維持）。外部テスト（NAT・ノートPC）実施時期はユーザー待ち。
@@ -105,7 +129,14 @@ item1＋item3 完了。**item2（内訳分解）が実質目標（ノートPC級
 
 ## Verification
 
-（記入）
+**item2（online 内訳分解・本番 baseline・v3・2026-12-15・判定 exe・build 不要・host .104 local）**:
+- **run**: `background_build.ps1 start item2_breakdown_v3 -Command 'pwsh -NoProfile -File docs/ai/tmp/item2_online_breakdown_run.ps1'`（判定 exe Release LTCG bbcc266・2seat ループバック・FRAME_HISTO=1（env 継承・launch_runner additive 適用）＋ObsChecksum OFF（本番）＋StateLoadAt 4400＋target 8000・PhaseTiming なし）。**wall_s=86・seat1/seat2 exit 0・`[online] loop end frames=8000 inBattle=1` 完走**（scratch/item2_breakdown_v3.log＋item2_histo_seat{1,2}_{out,err}.log・seat1_err 4984B/seat2 別）。
+- **baseline（end-to-end）**: `[frame-histo] phase=session` steady **~9.6ms/frame**（top8 spike 除外 seat1 9.56/seat2 9.68・両 seat 一致・mode bucket 8-16ms 1027/1084 frame）。raw avg 14.35/12.08ms（battle-entry 過渡 spike 3.75s/0.98ms＋初期遷移 ~10 frame >64ms で歪む・後半 7161-8000 clean）。op-level 整合 step 7.066+save 2.052+sync ~0.5=~9.6ms ✓。
+- **内訳（printTimingSummary・本番）**: step 7066us（74%）＋save 2052us（saveState 2027＋**checksum 15us**）＋load n=1（6559us）。**checksum 15us=bbcc266 遅延化確認**（v2 ObsChecksum 強制同期 hash 3108us≈遅延化前 2760us → 本番 15us・~2.75ms 削減済）。
+- **決定論**: v2（ObsChecksum ON）seat1/seat2 `[ggpo:state-checksum]` **1500/1500 一致・rate 1.0000・drift 0**（docs/ai/tmp/item2_checksum_compare.py）。v3（本番・checksum skipped・hash read-only で state 不変）clean 完走（desync 無し）。csync（drift 0・checksum 一致）と整合。
+- **item4 再計算（v3 baseline 9.6ms）**: ノートPC 2x≈19.2ms（~52fps）・60fps 不足 ~2.5ms・.104 CPU 側 <=8.3ms = **~1.3ms 削減→~14% 必要**（第一オーダー 17-24%→v3 実測 14%）。不確実性: CPU/GPU split（basic CPU-bound 前提・未検証）＋ノートPC 2x 仮定＋steady vs raw avg。
+- **deep 推奨（条件付き）**: P1（save delta・2.05ms）＋P2（advanceEeTimers skip・step 7.07ms 内）を先に（CPU 側 96% を直撃・決定論ゲート checksum/drift）。deep（調査用 build・CPU/GPU split＋step 内部分解）は split 精密化要るか P1+P2 が ~14% 不足時。
+- **ソースコード変更なし**（計測 run のみ・docs/ai/tmp スクリプトは gitignore・build 混入なし・既定挙動変更なし）。run1（PhaseTiming）は KI-46 slow-write crawl（10min timeout）で破棄、v2（ObsChecksum ON・FRAME_HISTO なし）は baseline 汚染（checksum 3108us 強制＋end-to-end 欠落）より cross-check 保持。
 
 ## 完了時 Memory Bank 操作
 
