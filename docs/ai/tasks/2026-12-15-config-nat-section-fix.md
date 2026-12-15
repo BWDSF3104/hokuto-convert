@@ -1,8 +1,8 @@
 # settings.ini [nat] セクション追加（NAT未実装除外の誤り訂正）
 
-**Status**: 進行中
+**Status**: 完了
 **Date**: 2026-12-15
-**Next Action**: LTCG build natfix_ltcg_build3（pid 16356・toml11 override configure＋build）完了通知待ち → natfix exe で csync mode d run（baseline hash 0xb7e8a4aed5564e3a 比較・drift 0/rate 1.0 期待）→ 証拠記録 → outer commit/push → task end → 最終報告
+**Next Action**: なし — 完了。ユーザー指示 4 点すべて充足: (1) settings.ini [nat] 5key マッピング追加（全コメント no-op）(2) 「NAT 未実装」記述を訂正（decisions 新規＋旧 decisions/task 訂正）(3) 既定挙動不変を検証 — dev PASS＋Release LTCG natfix exe PASS（entry-gate hash 0xb7e8a4aed5564e3a が判定 baseline と一致・drift 0・rate 1.0）(4) ミラー同期（vendor/unified＋runner_sources）commit 67f3492＋本 commit/push。証拠は Verification 節。
 
 ## 意図 / 背景
 
@@ -38,12 +38,12 @@ Release LTCG での既定挙動不変（drift 0・checksum 一致）確認が未
 3. docs: 新規 `decisions/2026-12-15-config-nat-section-added.md`（旧 decisions の [nat] 除外節を supersede）作成・旧 decisions 訂正（Status 行/key 範囲 28→33/[nat] 除外節→訂正）・旧タスクファイル（2026-12-15-config-file.md）Next Action 訂正。
 4. A ネスト commit `740cfe8`（ps2_settings.cpp のみ・push せず・origin=上流）。B/C はコピー前 git clean 確認 → コピー後 SHA256 一致検証。
 
-### 検証（進行中・build 記録）
+### 検証（完了・build 記録）
 
 - dev compile: `natfix_dev_build`（background・pid 2492・開始 2026-12-15 18:3x JST・log `scratch/natfix_dev_build.log`・対象 `scratch/build/PS2Recomp_unified_dev_noltcg_ninja/ps2xRuntime/ps2EntryRunner.exe`・build 前: 17:25:31 版 60354560B 存在）。
 - Release LTCG: `natfix_release_ltcg_build`（background・pid 12632・log `scratch/natfix_release_ltcg_build.log`・dedicated BuildDir `scratch/build/PS2Recomp_unified_release_ltcg_natfix`・判定 exe 非上書き・build 前: 対象ディレクトリ不在＝新規 configure）。
-- dev loopback（待機中）: nat probe run（file 反映＋型検証 rejected ログ）→ settings.ini 全コメント revert → 既定挙動不変 run（drift 0・checksum MATCH）。
-- LTCG loopback（build 完了通知後）: 判定 exe baseline run＋natfix exe run（drift 0・entry-gate checksum ハッシュ一致）。
+- dev loopback（完了）: nat probe run（file 反映＋型検証 rejected ログ）→ settings.ini 全コメント revert → 既定挙動不変 run（drift 0・checksum MATCH）。詳細は Verification/dev。
+- LTCG loopback（完了）: 判定 exe baseline run＋natfix exe run（drift 0・entry-gate checksum ハッシュ一致）。詳細は Verification/Release LTCG。
 
 ## Verification
 
@@ -58,7 +58,7 @@ Release LTCG での既定挙動不変（drift 0・checksum 一致）確認が未
 - **既定挙動不変**（settings.ini all-comments no-op・同 run 18:36）: `0 applied from file, 11 already in env, 22 default, 0 rejected`・
   RESULT: PASS (drift=0 rate=1.0000 common=196)・entry-gate checksum MATCH hash=0x254f4c5e9d4430d9（probe run・config task run と同一ハッシュ）。
 
-### Release LTCG（進行中）
+### Release LTCG（完了）
 
 - **baseline**（判定 exe・config 変更前・60067328 B・16:22:45・manifest `3b060199d62590d3`・csync mode d・18:37）:
   RESULT: PASS (drift=0 rate=1.0000 common=196)・entry-gate checksum MATCH frame=6505 hash=**0xb7e8a4aed5564e3a**
@@ -67,11 +67,11 @@ Release LTCG での既定挙動不変（drift 0・checksum 一致）確認が未
 - **初回 attempt 失敗**（`natfix_release_ltcg_build`・pid 12632・18:32 開始・exit 1・48秒・log `scratch/natfix_release_ltcg_build.log`）: cmake configure が FetchContent toml11 v4.4.0 で失敗 -- clone 成功も submodule update が `fatal: Unable to checkout 'ae7a13539fb71f270b87eb2e874fbac80bc8dda2' in submodule path 'tests/extlib/doctest'`（上流 pin 到達不能・恒久問題・再実行でも再現）。
 - **retry**（`natfix_ltcg_build2`・pid 19248・18:41 開始・log `scratch/natfix_ltcg_build2.log`）: `docs/ai/tmp/natfix_ltcg_configure_build.ps1` -- configure に `-DFETCHCONTENT_SOURCE_DIR_TOML11=<判定 _deps/toml11-src>`（tag v4.4.0・commit be08ba2・判定 configure 2026-12-14 12:05 は CMakeLists 最終変更 `ccc1655` 2026-11-24 より後 → pin 乖離なし・判定と同一依存ソース＝apples-to-apples）＋之后は正典 wrapper 実行（cache 存在 → configure skip・post-build manifest＋run-exe gate 含む）。dedicated BuildDir は不変（判定 exe 非上書き）。
 - **retry2 失敗**（`natfix_ltcg_build2`・pid 19248・18:40 開始・exit 1・elapsed ~0s・log `scratch/natfix_ltcg_build2.log`）: 初回 configure 失敗時に残った stale `CMakeCache.txt` を script が検出 → configure skip → vcxproj 未生成 → `MSB1009`（ps2EntryRunner.vcxproj 不在）。`CMakeCache.txt`＋`CMakeFiles` を kilo-safe-remove/rmdir（ゴミ箱行き）で除去して再起動。
-- **retry3**（`natfix_ltcg_build3`・pid 16356・18:44 開始・log `scratch/natfix_ltcg_build3.log`）: 同 script（cache 無し → toml11 override 付き configure 実行 → 正典 wrapper build＋manifest＋gate）。完了通知待ち。
-- **natfix exe run**（build 完了通知待ち）: 期待: hash=0xb7e8a4aed5564e3a（baseline と一致）＋ drift 0＋rate 1.0 ＝ Release LTCG での既定挙動不変。
+- **retry3 成功**（`natfix_ltcg_build3`・pid 16356・18:44 開始・log `scratch/natfix_ltcg_build3.log`）: exit 0・elapsed 1h2m18s。成果物 exe **60,079,104B @ 19:43:13**（`scratch/build/PS2Recomp_unified_release_ltcg_natfix/ps2xRuntime/Release/ps2EntryRunner.exe`）・manifest_id `004eebac22214f33`（release_ltcg・ltcg_mode=full・flagcheck PASS）・run-exe-gate **RELEASE_OK**。判定 exe 不変（60,067,328B @ 16:22:45）。settings.ini [nat] 5key 全コメント（no-op）確認。
+- **natfix exe run（csync mode d・tag csyncv_natfix_d・19:52:24 JST 起動・wall_s=71・seat1/seat2 とも exit code=0）**: **RESULT: PASS** — entry_drift=0（seat1=seat2=6505）・checksum common=196 matched=196 diff=0 **rate=1.0000**・entry-gate checksum MATCH frame=6505 **hash=0xb7e8a4aed5564e3a（判定 baseline と完全一致）**・missing_wait=0。captures f4500/f4650 両seat 同サイズ（318325B/242983B）。→ **[nat] 設定 no-op 確定: natfix exe の挙動が判定 baseline と同一（LTCG↔LTCG 不変性）・Release LTCG での既定挙動不変を検証**。
 
 ## 完了時 Memory Bank 操作
 
-- [ ] `current-task.tsv` の参照行を削除
-- [ ] 解決した `known-issues/` ファイルを `known-issues/archive/` へ `mv`（該当する場合）
-- [ ] `backlog.md` の完了項目を削除（該当する場合）
+- [x] `current-task.tsv` の参照行を削除（task_manager end config-nat-section-fix）
+- [x] 解決した `known-issues/` ファイルを `known-issues/archive/` へ `mv`（該当する場合）— 該当なし（本タスクは known-issues を解決せず）
+- [x] `backlog.md` の完了項目を削除（該当する場合）— 該当なし（本タスクの backlog 項目なし）
