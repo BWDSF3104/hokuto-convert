@@ -30,8 +30,9 @@ namespace
     // User-facing settings surface. Diagnostic / development environment
     // variables (R004 dispatch, determinism, phase timing, online capture,
     // PCSX2GS DLL paths, seed logging, etc.) are intentionally excluded; they
-    // remain environment-only. A [nat] section is absent because NAT traversal
-    // is not implemented in the current build (no NAT environment variables).
+    // remain environment-only. The [nat] section maps the five NAT-traversal
+    // variables read by ggpo_nat.cpp configFromEnv(); the default mode off
+    // keeps the direct-peer behavior unchanged.
     const KeyDef kKeys[] = {
         // [session] -- GGPO online session
         { "session",    "mode",                 "PS2X_GGPO_MODE",                 ValueType::String },
@@ -50,6 +51,12 @@ namespace
         { "charselect", "port",                 "PS2X_ONLINE_CHARSELECT_PORT",    ValueType::Int    },
         { "charselect", "peer",                 "PS2X_ONLINE_CHARSELECT_PEER",    ValueType::String },
         { "charselect", "delay",                "PS2X_ONLINE_CHARSELECT_DELAY",   ValueType::Int    },
+        // [nat] -- NAT traversal (rendezvous/relay resolution; ggpo_nat.cpp)
+        { "nat",        "mode",               "PS2X_GGPO_NAT",                    ValueType::String },
+        { "nat",        "server",             "PS2X_GGPO_NAT_SERVER",             ValueType::String },
+        { "nat",        "room",               "PS2X_GGPO_ROOM",                   ValueType::String },
+        { "nat",        "punch_timeout_ms",   "PS2X_GGPO_PUNCH_TIMEOUT_MS",       ValueType::Int    },
+        { "nat",        "resolve_timeout_ms", "PS2X_GGPO_NAT_RESOLVE_TIMEOUT_MS", ValueType::Int    },
         // [input] -- controller / input
         { "input",      "local_input",    "PS2X_ONLINE_LOCAL_INPUT",     ValueType::Bool   },
         { "input",      "pad_vid_pid",    "PS2X_PAD_CONTROLLER_VID_PID", ValueType::String },

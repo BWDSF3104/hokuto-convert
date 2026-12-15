@@ -2,7 +2,7 @@
 
 **Status**: 完了
 **Date**: 2026-12-15
-**Next Action**: 完了（2026-12-15・実装＋検証＋commit）。outer `7c0bd80`／A ネスト `2605a82`・B/C byte 同期（CMakeLists B stale＝charselect/state_dump SKIP 欠落も解消）。検証: compile PASS＋loopback smoke drift0/rate1.0＋feature 端到端（width=1280 from file→runner Screen 1280x448）＋env>file 優先確認。[nat] は NAT 未実装で除外（`decisions/2026-12-15-config-file-settings-ini.md`）。次タスク: perf-investigation（.104 local・4項目・run 直列・dedicated build）。
+**Next Action**: 完了（2026-12-15・実装＋検証＋commit）。outer `7c0bd80`／A ネスト `2605a82`・B/C byte 同期（CMakeLists B stale＝charselect/state_dump SKIP 欠落も解消）。検証: compile PASS＋loopback smoke drift0/rate1.0＋feature 端到端（width=1280 from file→runner Screen 1280x448）＋env>file 優先確認。[nat] は当初「NAT 未実装」で除外したが理由は事実誤りで訂正・5key 追加済（`tasks/2026-12-15-config-nat-section-fix.md`・`decisions/2026-12-15-config-nat-section-added.md`）。次タスク: perf-investigation（.104 local・4項目・run 直列・dedicated build）。
 
 ## 意図 / 背景
 
