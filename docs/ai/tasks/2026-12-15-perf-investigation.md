@@ -2,11 +2,11 @@
 
 **Status**: 進行中
 **Date**: 2026-12-15
-**Next Action**: item1+item3 完了。item3: per-transfer checkpointDue(8)（advanceEeTimers=IPU/serviceIpuDma/GIF/EE timer ループ）+ per-write ps2MarkRdramDirty 常にON（single mode では pure overhead・PS2X_RDRAM_DIRTY=0 候補）+ read dirty なし。改善候補は item2/profiling 定量化待ち（checkpointDue granularity=決定論リスク）。次: item2 内訳（deep は調査用 build 要）/ item4 分析。run 直列。
+**Next Action**: item1+item3 完了(2/4)。online 優先固定(ユーザー 2026-12-15): 評価=online step ms/frame+ノートPC級 60fps。item2(online 内訳)=critical path(CPU/GPU split+step 分解+現行 online baseline 検証・deep は調査用 build 要)。候補 P1 save(delta-save)/P2 checkpoint・advanceEeTimers(online 範囲のみ・粒度変更は item2+checksum/drift 検証ゲート)/P3 dirty overhead;後回し: single dirty OFF。item2/item4 は online 基準報告(single 対照)。報告: 完了数/総数+すべて完了か+推奨。
 
 ## 意図 / 背景
 
-ユーザーが5項目計画の後に「そもそものパフォーマンス調査」を依頼（2026-12-15）。背景・理想: 現在の対戦中 steady は ~12.6-13.8ms/frame（72-79fps 級）で60fps予算内。内訳 step ~5-8ms／save ~2.1ms／checksum ~2.7ms（checksum は遅延化で ~2.2ms 削減見込み・item2 検証進行中）。ユーザー意向: 元のシングル速度を考えると本来もう少しパフォーマンスが出てもいいはず、ノートPCでも実行可能なレベルが理想。
+ユーザーが5項目計画の後に「そもそものパフォーマンス調査」を依頼（2026-12-15）。背景・理想: 現在の対戦中 steady は ~12.6-13.8ms/frame（72-79fps 級）で60fps予算内。内訳 step ~5-8ms／save ~2.1ms／checksum ~2.7ms（checksum は遅延化で ~0 に削減済・item2 検証 bbcc266 → 現行推定 ~10-11ms/frame・end-to-end 未計測検証要）。**ユーザー意向（2026-12-15 補足で確定）: 実質目標 = ノートPC級のシングルコア性能でも 60fps 維持**。NAT 外部接続テストの相手 = ノートPC（速度改善が必須）。.104 計測の余裕率から不足分を定量化＋必要削減量と候補を優先順位付きで提示。外部テスト実施時期はユーザーのタイミング待ち。
 
 原則: **まず調査と測定まで。大きな最適化の実装は結果を見てから判断。** 小さく安全な改善は実施してよいが、決定論（checksum 一致・drift 0）を壊さないことを確認。
 
@@ -75,8 +75,33 @@
 
 **item1/item4 との関係**: item1 heavy 面 5-8.3ms は上記 per-transfer/per-write overhead 込み。online 72-79fps の加算分は GGPO save/checksum/sync（item1 解釈）。ノートPC級（item4）の CPU bound 改善には上記 per-operation overhead の比率定量化（item2 内訳/profiling）が要る。
 
+### item4 定量化: ノートPC級 60fps 不足分と削減候補（第一オーダー推定・2026-12-15）
+
+**実質目標（ユーザー確定 2026-12-15）**: ノートPC級のシングルコア性能でも 60fps 維持。NAT 外部接続テストの相手 = ノートPC（速度改善必須）。外部テスト実施時期はユーザー待ち。
+
+**枠組み**: 60fps 予算 = 16667us/frame（main.cpp:2302 確認）。ノートPC シングルコア = .104 の 2x 遅（仮定・「ノートPC級」）→ CPU 側作業 2x；GPU GS（pcsx2gs）は GPU bound（CPU 半減影響 ~なし・task file 前提）。**ノートPC 60fps 維持 ⟺ .104 per-frame CPU 側作業 <= ~8.3ms**（2x <= 16.67ms）。
+
+**.104 baseline**: online 対戦 steady は遅延化前 12.6-13.8ms（step 5-8 + save 2.1 + checksum 2.7 + sync）。item2 遅延化（checksum op 2760us→15us・検証済 bbcc266）で checksum ~2.7→~0 → **現行推定 ~10-11ms/frame**（op-level 推定・end-to-end 未計測・item2/online run で検証要）。item1 single heavy 面 5-8.3ms は内訳 step 5-8ms と整合。
+
+**不足分＋必要削減量**:
+- **遅延化後（現行推定 ~10-11ms）**: ノートPC 2x ≈ 20-22ms → **~45-50fps**・60fps に対し **不足 ~3-5ms**・.104 CPU 側を <= ~8.3ms に = **~17-24% 削減が必要**。
+- 遅延化前（12.6-13.8）: ノートPC 25.2-27.6ms（36-40fps）・不足 ~9-11ms・~35-40% 必要。**item2 遅延化が ~2.7ms 貢献済 → 必要削減量 ~35-40% → ~17-24% へ低下**。
+
+**削減候補（online 優先順位・ユーザー決定 2026-12-15 固定・第一オーダー仮説は item2 online 基準定量化で確定）**:
+- **P1 save 最適化（2.1ms・online step 最大の単一 CPU 構成要素・delta-save 経路）**: dirty page footprint 削減／lazy・incremental／冗長 save 回避。影響 最大 ~2.1ms（~20%・online 不足分の大部分を単独で覆し得る）。リスク: 中（rollback 正しさ・GGPO delta-save の基盤・部分削減が現実的）。**最優先（online 評価基準に直結）**。
+- **P2 checkpointDue/advanceEeTimers（online step scheduler overhead）**: **online で効く範囲のみ** — pending IPU/GIF/timer 無し時の advanceEeTimers（IPU advance＋serviceIpuDma＋GIF lookup＋EE timer ループ）skip は online step に効き safe point 粒度に触れない。**粒度変更（kGuestDispatchCycles=8）は決定論 safe point に触れる → item2 内訳分解で online step 占める比率を測ってから checksum 一致・drift 0 検証条件とセットで判断**（ユーザー決定 2026-12-15）。影響: step CPU 側。リスク: 高（粒度変更）。
+- **P3 dirty tracking overhead（online 関連）**: ps2MarkRdramDirty（per-write・既定常に ON）は online delta-save に必須 → marking overhead 自体の最適化（bitmap 更新を安く・delta-save 機能は保持）。影響: per-write 累計。リスク: 中（save/rollback 正しさ）。
+- **P4 IOP batch（kIopBatchEeCycles=2048・RPC 混入で EE thread 延伸・online step）**: batch 調整。item2 ゲート。影響: step CPU 側。リスク: 中（timing/決定論）。
+- **P5 ctx->pc per-instruction store**: 除去困難（dispatch/interrupt/rollback 要）。影響: per-instruction 小。低優先。
+
+**後回し（優先度低下・記録のみ・ユーザー決定 2026-12-15）**: **single mode dirty tracking OFF（PS2X_RDRAM_DIRTY=0）** — single 限定効果。online は delta-save が dirty tracking を使うため対戦速度に直接効かない。主候補扱わず後回しとして記録。
+
+**主要不確実性（item2 で解消・online 基準）**: ① CPU/GPU split（online 作業のうち CPU 側比率＝ノートPC で 2x になる部分）② 現行 online baseline の end-to-end 検証（遅延化後・online step ms/frame）③ step 分解（guest/IOP/scheduler/GS 比率）④ 候補影響の確認（どの overhead が online step を支配するか）。**item2/item4 は online 基準の数値で報告（single 数値は対照のみ・ユーザー決定）**。**deep 分解は調査用 build（新 observer・dedicated 出力＋manifest・判定 build 非混入）要**。
+
 ### 次工程（測定 run）
-item1 完了（single uncapped avg 293fps／heavy 121-200fps）＋item3 完了（上記 — dispatch/memory/dirty tracking overhead 候補）。次: item2（内訳分解: 判定 exe＋既存 gate FRAME_HISTO/GS_STATS/save-checksum timing で basic 内訳可；**deep guest/IOP/scheduler 分解は新 observer → 調査用 build（dedicated 出力＋manifest・判定 build 非混入）要** — item3 候補を見てから必要性判断）／item4（ノートPC級目標: item1/2/3 結果使用の分析）。run は直列（local runner 同時 1 本）。改善候補（single dirty tracking OFF 等）は定量化＋決定論検証後に実装判断。
+item1＋item3 完了。**item2（内訳分解）が実質目標（ノートPC級 60fps 定量化）の critical path**: ① CPU/GPU split＋step 分解（guest/IOP/scheduler/GS）の確定 ② 現行 online baseline の end-to-end 検証（遅延化後）③ 候補影響の定量化・優先順位確定。item2 basic（判定 exe＋既存 gate FRAME_HISTO/GS_STATS/save-checksum timing・online run・build 不要）で high-level 内訳；deep 分解（CPU/GPU split・step 内部）は調査用 build（新 observer・dedicated 出力＋manifest・判定 build 非混入）要。run は直列（local runner 同時 1 本）。改善実装は定量化＋決定論検証後（小さく安全なものから・**online 優先** — 評価基準 = online step ms/frame〔GGPO save/sync 含む実対戦経路〕＋ノートPC級 60fps 維持）。外部テスト（NAT・ノートPC）実施時期はユーザー待ち。
+
+**報告形式（ユーザー決定 2026-12-15 固定）**: 報告では必ず「完了した件数／総数」＋「すべて完了したか」を表示。判断待ち・未解決事項には推奨と理由を添える。item2/item4 は online 基準の数値で報告（single 数値は対照のみ）。
 
 ## Verification
 
