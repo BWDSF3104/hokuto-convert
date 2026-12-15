@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（追加73: LAN 検証 .104↔.114 — start barrier 実装済（vendor e6232c6）・dev loopback smoke PASS（drift 0・rate 1.0・gate MATCH・missing_wait 0・barrier 507ms）・Release LTCG rebuild 進行中。並行調査 item1/2/3 記録済（KI-49 root cause＋追加74）・commit a3289e2 push 済）
+**Status**: 進行中（追加73: LAN 検証 .104↔.114 — start barrier 実装済（vendor e6232c6）・Release LTCG rebuild＋loopback 3条件再検証 PASS（drift 0・rate 1.0・gate MATCH・missing_wait 0）・.114 転送完了。LAN attempt 4（launch gap→drift 1122）・attempt 5（seat2 runner-error transient＋seat1 単独 fail-open）不成立 → **attempt 6（seat2-first・seat2 run ステップ回復）進行中**。並行調査記録済（KI-49 root cause＋追加74）・push 済）
 **Date**: 2026-12-09
-**Next Action**: Release build（csbarrier_release_build・LTCG link 進行中・保険 wakeup 13:32 JST）完了待ち → Release loopback 3条件再検証（drift 0/rate 1.0/gate MATCH＋barrier ログ）→ .114 exe+manifest 転送（hash 照合）→ 正式 LAN run（seat2 先・seat1 retry 窓内・合格条件 drift 0＋rate 1.0＋gate MATCH＋crawler 不在＋KI-49 1006 再現有無）→ 追加73 記録。旧ツリー削除は完了済（b93c38d）。KI-49 root cause／LAN divergence 確認順序／速度原因候補は記録済（KI-49 file＋追加74）・対策実装は LAN 検証後＋gate。
+**Next Action**: attempt 6（`lan5_seat2`＋`lan5_seat1_run`・seat2-first）結果待ち → 合格条件検証（entry drift 0／checksum rate 1.0／gate MATCH／crawler 不在／KI-49 1006 grep）→ 成功なら追加73 記録＋速度の残り（起動時スパイク／LOAD 前 stall）へ、失敗なら診断（barrier 120s 窓 vs .114 job-runner 起動 latency／オペレーション）して再試行または user エスカレーション。Release build＋loopback 3条件＋.114 転送＋旧ツリー削除（b93c38d）は完了済。KI-49 root cause／LAN divergence 確認順序／速度原因候補は記録済（KI-49 file＋追加74）・対策実装は LAN 検証後＋gate。
 
 ## 意図 / 背景
 
@@ -4911,7 +4911,10 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
    - **missing_wait=0（全 mode）**＝barrier が追加72 の pre-LOAD 5s stall を解消（dev smoke とも整合・追加73 item 1）。
    - **barrier 全 6 log 発火**（「start barrier: peer connected」）＝boot 前 peer socket 確立 → lost-tag 窓消滅（LAN crawler 根本対策の機構確認）。
    - 結論: barrier は Release LTCG regression を壊さず startup stall 解消＋exe 動作確認（LNK4088 無害）。判定 exe = Release LTCG（dev 性能比較せず）。
-3. **.114 転送＋正式 LAN run（次段）**（進行中）: exe+manifest を .114 へ転送（hash 照合・旧 exe .bak 保全）→ seat2 job `ggpo-lan2-seat2-h`（.114・client・30s retry 窓）を先、seat1 `lan2_seat1_run.ps1`（.104・server・listen）を retry 窓内に着信 → 合格条件 = entry drift 0 + checksum rate 1.0 + gate MATCH + **crawler 不在**（5s/frame missing ログ不在・40min 内完走）+ KI-49 再現有無（[ggpo:event] 1006 grep）。結果は本節へ追記。
+3. **.114 転送完了＋正式 LAN run（進行中）**: exe+manifest → .114 転送済（hash FF456FA4… 一致・旧 exe+manifest `.bak-csbarrier-pre-20261215` 保全・.114 側 gate RELEASE_OK 確認）。seat2 job `ggpo-lan2-seat2-h`（.114・client・接続 retry 窓）を先、seat1 `lan2_seat1_run.ps1`（.104・server・listen 25502）。合格条件 = entry drift 0 + checksum rate 1.0 + gate MATCH + **crawler 不在**（5s/frame missing ログ不在・40min 内完走）+ KI-49 再現有無（[ggpo:event] 1006 grep）。**barrier 後 LAN run 試行**:
+   - **attempt 4**（`lan3_seat2`・13:38-13:42・**不成立**）: seat2 runner 起動（gate RELEASE_OK / firewall OK / launch-runner start）したが **launch gap**（seat1 が ~3分先行）→ seat2 barrier timeout 120006ms → fail-open → **entry drift 1122**（seat1 5505 / seat2 6627）→ 両 entry-gate fail-open → session skew → 早期終端。job は runExit 0 / state=done（runner 内部は fail・`fail_at=runner`）。ログ保全 `lan2_seat2h_att4_*` / `lan2_seat1_att4_*`。
+   - **attempt 5**（`lan4_seat2`＋seat1・13:48・**不成立**）: seat2 の **run ステップが例外 → runner-error**（exit 1・runner 一切起動せず・`run/` 空・run.log はコマンド行のみ・job-runner の catch が空のため例外メッセージ未記録・build.log にも "runner error:" 行なし）。同一コマンドの attempt 4 は成功＋全ゲート現在も通過（exe/ISO/GSDll 存在・RELEASE_OK・firewall OK）→ **transient な job runner グリッチ**と判断。seat1（.104）は **単独実行**: `start barrier: timeout after 120001ms (proceeding unconnected)` → state-load 4400 → `entry-gate checksum exchange incomplete frame=5505 fail-open` → `waitForPeerSync: timeout after 60000ms` → `peer sync failed at battle entry frame=5505` → `loop end frames=5505 inBattle=0`・全 checksum n=0・exit 0（wall 225s）。ログ保全 `lan2_seat1_att5_*`（err 2465 B / out 17841 B）。
+   - **attempt 6**（`lan5_seat2`＋`lan5_seat1_run`・14:01-・**進行中**）: seat2-first オペレーション（seat2 ジョブ先投入→seat1）。seat2 の run ステップは **今回成功**（`lan5_seat2` state=running・buildExit=0・pid 13400・`run-exe-gate: RELEASE_OK`→`GGPO firewall preflight: OK`（25500/25501）→`launch-runner start prefix=lan2_seat2h`）＝ attempt 5 の runner-error が transientだったことを確認。seat1（`lan5_seat1_run` pid 11304）起動済・進行中。完了後結果を本項へ追記。
 
 ### 判断事項（記録）
 
