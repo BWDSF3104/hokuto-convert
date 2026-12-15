@@ -1,8 +1,8 @@
 # 設定ファイル化（ユーザー向け設定のファイル化: 環境変数棚卸し/分類、設定ファイル、優先順位、起動時ログ、フォールバック）
 
-**Status**: 進行中
+**Status**: 完了
 **Date**: 2026-12-15
-**Next Action**: item2（速度改善検証）完了（bbcc266）。ユーザー順序どおり config-file 実装が次: 設計判断 a-e（推奨・異議なければ推奨で進行）→ settings.ini＋INI parser（key 単位フォールバック）＋優先順位 env>config>default＋起動時有効設定ログ＋破損/誤値フォールバック＋dev-only 除外 → 既定挙動不変検証（checksum 一致/drift 0・Release LTCG 判定）→ commit/push → その後 perf-investigation。build 検証は止めない。
+**Next Action**: 完了（2026-12-15・実装＋検証＋commit）。outer `7c0bd80`／A ネスト `2605a82`・B/C byte 同期（CMakeLists B stale＝charselect/state_dump SKIP 欠落も解消）。検証: compile PASS＋loopback smoke drift0/rate1.0＋feature 端到端（width=1280 from file→runner Screen 1280x448）＋env>file 優先確認。[nat] は NAT 未実装で除外（`decisions/2026-12-15-config-file-settings-ini.md`）。次タスク: perf-investigation（.104 local・4項目・run 直列・dedicated build）。
 
 ## 意図 / 背景
 
@@ -53,10 +53,14 @@ item2（速度改善検証）区切り → 設定ファイル実装（ユーザ�
 
 ## Verification
 
-（記入）
+- **compile**: dev ninja 増分 PASS（exit 0・elapsed 51s・`ps2_settings.cpp`＋`main.cpp`(unity) コンパイル＋`ps2EntryRunner.exe` リンク・成果物 2026-12-15 17:25:31・60354560 B）。unity 衝突回避のため `ps2_settings.cpp` に SKIP_UNITY_BUILD_INCLUSION（匿名 namespace helper）。
+- **既定挙動不変**: loopback smoke mode d（dev exe・config 変更入り）`RESULT: PASS (drift=0 rate=1.0000 common=196)`・両 seat entry=6505・entry-gate checksum MATCH（同一ハッシュ）・missing_wait=0。settings.ini 全 key コメント＝no-op → 既定 run は構造的に挙動不変。
+- **feature 端到端**: active key `width=1280`（launcher 不設定）→ `[settings] display.width = 1280 (from file)` → runner `Screen size: 1280 x 448`（file→`_putenv_s`→getenv→消費 を実確認）。env>file 優先も確認（`window_x` は launcher が env 設定のため skip＝already in env）。
+- 検証後 settings.ini は全コメント（no-op 既定）へ revert 済。
+- 詳細: `docs/ai/decisions/2026-12-15-config-file-settings-ini.md`。
 
 ## 完了時 Memory Bank 操作
 
-- [ ] `current-task.tsv` の参照行を削除
-- [ ] 解決した `known-issues/` ファイルを `known-issues/archive/` へ `mv`（該当する場合）
-- [ ] `backlog.md` の完了項目を削除（該当する場合）
+- [x] `current-task.tsv` の参照行を削除（`task_manager end` が削除・stage 済）
+- [x] 解決した `known-issues/` ファイルを `known-issues/archive/` へ `mv` — 該当なし（本タスクで解決した known-issue なし）
+- [x] `backlog.md` の完了項目を削除 — 該当なし（本タスクで完了した backlog 項目なし）
