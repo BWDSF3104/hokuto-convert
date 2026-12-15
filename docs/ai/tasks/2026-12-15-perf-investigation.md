@@ -1,8 +1,8 @@
 # 素のパフォーマンス調査（シングル uncapped 実測／内訳分解／再コンパイルコード質／ノートPC級目標）
 
-**Status**: 進行中（item1/2/3 完了 3/4・item4 第一オーダー定量化完了・deep は条件付き推奨）
+**Status**: 進行中（item1/2/3 完了 3/4・item4 第一オーダー定量化完了・deep 条件付き推奨）
 **Date**: 2026-12-15
-**Next Action**: item1+item2+item3 完了(3/4)。item2 測定済(v3・本番 baseline・判定 exe・build 不要): online 対戦 end-to-end **steady ~9.6ms/frame**(両 seat 一致・top8 spike 除外・raw avg 12-14ms は battle-entry 過渡 spike 歪み)・内訳 step 7.07ms(74%)+save 2.05ms(22%)+**checksum 15us(bbcc266 遅延化確認・v2 ObsChecksum 強制 3108us→本番 15us)**・決定論 v2 1500/1500 一致 drift 0+v3 clean 完走。item4 第一オーダー定量化(v3 baseline 9.6ms): ノートPC 2x≈19.2ms(~52fps)・60fps 不足 ~2.5ms・**.104 CPU 側 ~1.3ms 削減→~14% 必要**(第一オーダー 17-24%→v3 実測 14%)。**deep 推奨(条件付き)**: P1(save delta)+P2(advanceEeTimers skip)を先に(96% CPU 側を直撃・決定論ゲート checksum/drift)・deep(調査用 build・CPU/GPU split+step 内部)は split 精密化要るか P1+P2 不足時。候補 P1 save/P2 checkpoint・advanceEeTimers/P3 dirty/P4 IOP batch;後回し single dirty OFF。報告: 完了数/総数+すべて完了か+推奨。
+**Next Action**: item2 測定済（v3 本番 baseline・判定 exe・build 不要）: online end-to-end steady ~9.6ms/frame（両 seat 一致・top8 spike 除外）＋step 7.07ms(74%)+save 2.05ms(22%)+checksum 15us（bbcc266 遅延化確認・v2 ObsChecksum 強制 3108us→本番 15us）＋決定論 v2 1500/1500 一致 drift 0。item4 第一オーダー: ノートPC 2x≈19.2ms(~52fps) 不足~2.5ms→.104 CPU 側 ~14% 削減必要（第一オーダー 17-24%→v3 実測 14%）。deep 推奨（条件付き）: P1(save)+P2(advanceEeTimers) 先;deep(調査用 build・CPU/GPU split+step 内部)は split 精密化要るか P1+P2 不足時。判断待ち: deep build／P1-P5 最適化実装／NAT 外部接続テスト時期。commit 9fa2d6c.
 
 ## 意図 / 背景
 
