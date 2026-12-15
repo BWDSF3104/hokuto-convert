@@ -5022,6 +5022,7 @@ grounding: 追加71 item 2（速度帰属）＋ item 5（4.5-5fps 出所）＋ i
   5. 公開サーバ到達性: firewall/ISP 挙動（UDP control port＋relay port）・JOIN→NAT_OK 往復。
   6. 両側 env 一致（PS2X_GGPO_NAT / PS2X_GGPO_NAT_SERVER / PS2X_GGPO_ROOM 同値）。
 - **仲介サーバ host 判断（user 判断待ち）**: 推奨は **(a) 低額 VPS** のまま（設計書§58-67: ~$5/月級・常駐 rendezvous＋relay 1 プロセス・第三者依存なし・bandwidth 最小）。理由: 常時運用の安定性・コスト・管理単純性のバランス。ローカル/.114 検証はコードのみ完了済、**設置・費用・公開範囲は未決定** → ユーザー判断待ち。(b) フリー層クラウド=uptime/egress リスク、(c) .114 自前=LAN 内のみ、(d) サードパーティ matching=統合コスト＋規約判断。
+  - **[supersede 2026-12-15・ユーザー決定]** 上の「判断待ち／推奨 (a) 低額 VPS」および本ファイル内の同種歴史記録（判断事項 5049/5052/5079/5083）は **不採用で確定**（設置・運用・費用はエージェントの仕事ではなく、採用もしない）。正典: `reference/nat-traversal-design.md`＋`backlog.md` 保留項目 (3)。歴史記録自体は書き換えない（本注記の追加のみ）。
 
 ### item 3: 速度改善評価 — steady は予算内（実施後回し）/ 効き幅見積り＋実施条件を記録
 

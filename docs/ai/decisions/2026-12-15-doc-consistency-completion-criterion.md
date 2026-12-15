@@ -12,7 +12,8 @@
 
 decisions / task file へ記録しても正典入口が古いまま残り、後で事故として再発見される事例:
 - AGENTS.md の tmp スクリプト参照（`docs/ai/tmp/main_run_capture_fullenv.ps1` を参照。2026-12-05 に
-  既知不整合として記録されたまま放置。正典は `tools/analysis/r004/main_run_capture_fullenv.ps1`（git 管理））。
+  既知不整合として記録されたまま放置。正典は `tools/analysis/r004/main_run_capture_fullenv.ps1`（git 管理）
+  → 2026-12-15 ユーザー承認で修正済・正典 tools/ 版へ付け替え）。
 - NAT 仲介サーバ低額 VPS 推奨の残存（2026-12-15不採用決定済みだが一部記述に残る可能性）。
 - [nat]「NAT 未実装」という誤前提（`ggpo_nat.cpp` は実在し main.cpp:1625 が消費済み。2026-12-15 訂正）。
 - todo の stale（完了済みが in_progress/pending のまま）。
@@ -37,6 +38,7 @@ decisions / task file へ記録しても正典入口が古いまま残り、後�
 
 ## 既知不整合（是正にユーザー承認を要するもの）
 
-- **AGENTS.md 126 行**: 正典コマンドが `docs/ai/tmp/main_run_capture_fullenv.ps1`（tmp・7 日削除対象）を参照。
-  正典は `tools/analysis/r004/main_run_capture_fullenv.ps1`（git 管理・decisions 2026-12-05 で確定）。
-  AGENTS.md は write-protected → 付け替えはユーザー承認事項。エージェントは修正不可・報告で明示する。
+- **AGENTS.md 126 行 → 解消済み（2026-12-15・ユーザー承認＋付け替え済）**: 正典コマンドが
+  `docs/ai/tmp/main_run_capture_fullenv.ps1`（tmp・7 日削除対象）を参照していたが、正典
+  `tools/analysis/r004/main_run_capture_fullenv.ps1`（git 管理・decisions 2026-12-05 で確定）へ
+  付け替え完了。ユーザー承認取得・write-protected 解除不要（IsReadOnly=False）・変更は 126 行のみ。

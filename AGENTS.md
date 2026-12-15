@@ -123,7 +123,7 @@ PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉�
 pwsh -NoProfile -File "S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build.ps1" start <slug>_build -Command "pwsh -NoProfile -File tools/analysis/r004/ninja_main_dev_noltcg.ps1 -Mode build" -Workdir "S:\Documents\Kilo_Commons\HokutoConvert" -OutputDir scratch
 
 # full env capture runner for main jump-in cycle
-pwsh -NoProfile -File "S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build.ps1" start <slug>_run -Command 'pwsh -NoProfile -File docs/ai/tmp/main_run_capture_fullenv.ps1 -DumpDir scratch/<dump_dir>' -Workdir "S:\Documents\Kilo_Commons\HokutoConvert" -OutputDir scratch
+pwsh -NoProfile -File "S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build.ps1" start <slug>_run -Command 'pwsh -NoProfile -File tools/analysis/r004/main_run_capture_fullenv.ps1 -DumpDir scratch/<dump_dir>' -Workdir "S:\Documents\Kilo_Commons\HokutoConvert" -OutputDir scratch
 
 # FPS remote submit (launch only; do not hold turn)
 # launcher の呼び出し自体を agent の bash フォアグラウンドで直接実行しない（turn がブロックされる — 2026-12-05 事例参照）。
