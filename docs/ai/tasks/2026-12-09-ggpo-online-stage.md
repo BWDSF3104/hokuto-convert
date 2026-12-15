@@ -4972,6 +4972,20 @@ grounding: 追加71 item 2（速度帰属）＋ item 5（4.5-5fps 出所）＋ i
   - CD 読み候補（boot 中盤）: sceCdRead 高速化 / asset preload—外部依存（S: SMR CD）、候補記録残る。
 - **Strata は停止しない**（ユーザー指示）。速度主線を先頭に置く（追加71 §「主線検証の合格条件」: 速度主線を先頭へ）。
 
+#### h-run 実測結果（2026-12-15・item 3 測定ステップ完了・追加71 item 5「追記予定」判定を反映）
+
+**条件**: Release LTCG 判定 exe（`csbarrier_release`・vendor e6232c6・flagcheck pass /GL /LTCG AVX2 fp:fast・exe 60,066,816B @13:23:59）+ `PS2X_FRAME_HISTO=1` + mode d（無入力）+ 2seat loopback + target 6700（csync_verify_run harness・-Dev 外し＝判定 exe）。wall 75s・両 seat exit 0（14:38:17→14:39:32）。ログ `scratch/csyncv_d_seat{1,2}_err.log`。observer 非汚染（追加71 item 1 ON/OFF checksum 同一性 PASS・in-memory ~100ns/iteration・env 伝播 launch_runner 親環境継承経路で確認）。
+
+**4.5-5fps 判定: 非再現 — 160-220ms bucket window 不在**。bucket10=[128-256ms)（`kHistoBoundsUs` 16 段）: seat1 LOCAL=1（135ms@4649・7.4fps）/ seat1 SESSION=1（158ms@6523・6.3fps）/ seat2 LOCAL=0 / seat2 SESSION=2（218ms@6522・161ms@6523・session start transient）。全て <160ms もしくは session start 直後の単発 transient・sustained crawl なし → 「4.5-5fps」は未帰属のまま（候補: baseline guest_vps 5-7 歴史的 build / 汚染済み fps_equiv 言い換え / 記憶・candidate 4）。histogram で追加71 item 5「現行 build 再現せず」を確定。
+
+**boot spike（LOCAL frame 0/2/644）確認・LOCAL 支配的**: seat1 644=1.47s / 2=1.44s / 0=0.71s・seat2 644=1.46s / 2=1.19s / 0=0.89s（起動バースト競合・candidate 1・一時的・steady への影響小）。mid-boot: 5626=0.58s（両 seat）/ 4499=102ms・4649=135ms（seat1・LOAD 4400 近傍 load/read 級）/ 1585=78ms / 5644=70ms。
+
+**session start spike = peer-wait barrier（GGPO pacing・期待動作）**: seat1 SESSION 3.63s@6513 + 1.2s@6508（peer-wait idle-wait）vs seat2 SESSION max 218ms@6522（長待ちなし）。非対称 = start barrier で片seatが peer 整列待ち（seat2 は boot spike 後発Reached）。期待動作（candidate 2: 待ちは期待動作・idle-wait 低減 = 同期 semantics 変更 risk/gate・frame_delay / prediction threshold は follow-up）。
+
+**steady**: seat1 session ~12.6ms（spike 除外 (7.28-4.83)s/193）/ seat2 13.8ms（sum 2.69s/n195）→ ~72-79fps・追加71（13.87ms・~72fps）整合。LOCAL avg 4.27ms（~234fps・frame 大半 <16ms・seat1 bucket0-6=6470/6505）。bucket 形状: LOCAL は bucket0（<250us）2041/2091 + bucket5-6（4-16ms）2443/2438 が主体、high bucket は boot spike のみ。
+
+**対策含意（実装 gate・証拠記録）**: (a) 4.5-5fps 非再現 → 対策不要（元観測出所は user 確認 or histogram 確定済＝現行に存在せず）。(b) boot spike = 起動クラス一時的・steady 影響小 → harness stagger / OS サービス優先度は低優先。(c) session start spike = peer-wait 期待動作 → idle-wait 低減は semantics 変更（gate）。(d) steady save 改善 = 残り部分（非 delta サブシステム full 保存分）削減 + checksum 遅延化（delta-save 既定ON 確認・gate ログ両 seat ON・実装は gate）。
+
 ### 判断事項（記録）
 
 - 並行調査 item 1/2/3 = 読み取り分析（コード変更なし）。item 1 → KI-49 file / item 2/3 → 本節。
