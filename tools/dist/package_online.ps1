@@ -25,7 +25,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$ExeBuildDir = "scratch/build/PS2Recomp_unified_dev_noltcg_ninja/ps2xRuntime",
+    [string]$ExeBuildDir = "scratch/build/PS2Recomp_unified_release_ltcg/ps2xRuntime/Release",
     [string]$Pcsx2GsDir = "scratch/build/pcsx2gs/Release",
     [string]$GsResources = "scratch/vendor_unified/PS2Recomp/ps2xRuntime/third_party/pcsx2gs_ref/pcsx2-gs/resources",
     [string]$ExtractedDir = "scratch/extracted",
@@ -84,6 +84,31 @@ $dataFiles = Get-ChildItem -LiteralPath $pkg -Recurse -File |
     Where-Object { $_.FullName.Substring($pkg.Length + 1) -match '^(data|modules|icon|mc0|mc1)\\|^(SLPM_666\.60|SYSTEM\.CNF|hk_b\.bin|data_hk_i\.idx|modules_ioprp310\.img|modules_module\.pak|icon_ICON\.ICO)$' }
 Write-Output "package: copied game data tree ($($dataFiles.Count) files, $([math]::Round($dataBytes/1MB)) MB source)"
 
+# ---- settings.ini ([data] design 2026-12-16: data path + required-data flag) ----
+# The runner reads runner_config/settings.ini (env>file>default, ps2_settings).
+# [data] records the required-data layout; the real dev path is
+# scratch/extracted/data/hk_b.bin. In the package the game reads \DATA\HK_B.BIN
+# through the CD syscall, so keep the full extracted tree next to the exe.
+$settings = @"
+[data]
+hk_b = data\hk_b.bin
+require_hk_b = 1
+[nat]
+mode = off
+"@
+Set-Content -LiteralPath (Join-Path $pkg "settings.ini") -Value $settings -Encoding UTF8
+Write-Output "package: settings.ini written ([data]+[nat])"
+Copy-Item -LiteralPath (Join-Path $root "tools\dist\collect_failure_logs.ps1") -Destination $pkg
+Write-Output "package: collect_failure_logs.ps1 bundled (failure-evidence collection)"
+
+# ---- required-data existence check (startup guard, design 2026-12-16) ----
+$hb = Join-Path $pkg "data\hk_b.bin"
+if (-not (Test-Path -LiteralPath $hb)) {
+    Write-Output "package: REQUIRED DATA MISSING: data\hk_b.bin (game stalls at IOP module load without it)"
+    exit 4
+}
+Write-Output "package: required-data check OK (data\hk_b.bin present)"
+
 # ---- README ------------------------------------------------------------------
 $manifest = @()
 Get-ChildItem -LiteralPath $pkg -Recurse -File | ForEach-Object {
@@ -116,12 +141,57 @@ or manually from this folder:
 
 CPU GS is forbidden (user decision 2026-12-11): GPU init failure aborts.
 
-## Online 2P (from the project repo, not bundled here)
+## Online 2P / external connection (hole-punch / relay ONLY)
 
-Use tools/run/online_battle_start.ps1 from the project working tree
-(docs/ai/reference/online-match-runbook.md). NAT traversal (rendezvous/relay)
-requires tools/net/nat_server.py running somewhere reachable (deployment is a
-pending user decision; see docs/ai/reference/nat-traversal-design.md).
+Connection means are automatic hole-punch / relay only (user decision
+2026-12-16): NO Tailscale, NO mediator VPS. The rendezvous/relay mediator
+(tools/net/nat_server.py) runs on a user-chosen reachable host (not a VPS);
+the agent does not deploy or contract it.
+
+Laptop-side prep:
+  1. This folder (exe + runtime DLLs incl. GGPO.dll + pcsx2gs.dll + resources/
+     + settings.ini + data/). GPU GS required (pcsx2gs); CPU GS forbidden.
+  2. Firewall (admin PowerShell, after user approval), peer-IP scoped, Private:
+     New-NetFirewallRule -DisplayName "GGPO UDP 25500-25501" -Direction Inbound
+       -Action Allow -Protocol UDP -LocalPort 25500-25501 -Profile Private
+       -RemoteAddress <peer-ip>
+     Verify: tools/run/check_ggpo_firewall.ps1 -PortBase 25500 (exit 0 = OK).
+  3. Connect (auto = hole-punch, relay fallback after 20s timeout):
+     seat wrapper / bat env: PS2X_GGPO_MODE=online, PS2X_GGPO_SEAT=<1|2>,
+     PS2X_GGPO_PORT=<25500|25501>, PS2X_GGPO_NAT=auto,
+     PS2X_GGPO_NAT_SERVER=<server-ip>:47600, PS2X_GGPO_ROOM=<room>,
+     plus the 4 GS env vars (PS2X_GS_BACKEND=pcsx2 etc.).
+
+PASS criteria (log evidence): [gs-backend] mode=gpu; [nat] mode=...;
+[ggpo:event] 1000->1001->1002->1003 + [online] battle entry session established;
+[online] loop end frames=N inBattle=1 (both seats); launch-runner result=success exit=0.
+FAIL triage: firewall -> port/peer mismatch -> server reachability (UDP: check
+server JOIN line) -> NAT type (punch fail -> auto relay fallback) -> line quality.
+
+## Operations (laptop-side)
+
+Pad button map (PlayStation layout; script/synthetic input uses the same names):
+  face: SQUARE / TRIANGLE / CROSS / CIRCLE (attack / heavy / kick / special in this
+  title); D-pad: DOWN / UP / LEFT / RIGHT; START / SELECT; L1 / L2 / R1 / R2.
+  Real DualSense HID: -LocalInput hid -PadVidPid 054C:0DF2 (or your VID:PID).
+
+VS 2P consecutive-match flow (verified 2026-12-16, run vs2pv_rematch):
+  charselect (scene=1) -> pick char + START -> battle (scene=2) -> match ends ->
+  post-combat screen "1WIN / PLAYER SELECT / STAGE SELECT" (still scene=2) ->
+  rematch input (START) -> charselect return (scene=1, session shutdown) ->
+  rematch confirm (START) -> 2nd battle (scene=2, new session, entry-gate MATCH).
+  The scene!=2 session-end signal fires at the charselect return; a rematch input is
+  required to leave the post-combat screen.
+
+Input-delay / launch guidance:
+  Staggered 2-seat launch: -SeatLaunchDelaySec=8 (seat2 joins after seat1). Charselect
+  sync: PS2X_ONLINE_CHARSELECT_SYNC=1. Live latency: watch [ggpo:peer-stats] and
+  code=1005 frames_ahead trend; increasing trend = drift.
+
+C1 probe (lazy advanceEeTimers, default OFF):
+  Enable with PS2X_EE_TIMER_LAZY=1 (env-switchable; the zip carries both modes).
+  Default (unset) = original behavior. Do not treat probe-ON numbers as the judged
+  Release LTCG baseline unless the determinism gate passed.
 
 ## Contents
 
@@ -157,5 +227,17 @@ set PS2X_PCSX2GS_VSYNC=0
 endlocal
 "@
 Set-Content -LiteralPath (Join-Path $pkg "start_demo.bat") -Value $bat -Encoding ASCII
-Write-Output "package: DONE -> $pkg"
+
+# ---- zip (final distributable artifact; dated filename) ----------------------
+# Assembled once per run; the actual zip is produced AFTER the build + determinism
+# gate + perf A/B are reflected in the final exe (re-assemble then zip). Probe stays
+# env-switchable (PS2X_EE_TIMER_LAZY), so the zip carries both modes via env.
+$zipPath = Join-Path $root ("scratch/dist/" + $OutName + ".zip")
+if (Test-Path -LiteralPath $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[System.IO.Compression.ZipFile]::CreateFromDirectory($pkg, $zipPath, [System.IO.Compression.CompressionLevel]::Optimal, $false)
+$zipItem = Get-Item -LiteralPath $zipPath
+$zipSha = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash
+Write-Output ("package: zip -> {0} ({1} MB) SHA256={2}" -f $zipPath, [math]::Round($zipItem.Length/1MB,1), $zipSha)
+Write-Output "package: DONE -> $pkg (+ zip)"
 exit 0

@@ -5,6 +5,8 @@
 **Backlog**: GGPO オンライン stage 残課題関連
 **Next Action**: 残る論点（post-combat 画面の独立検出要不要・current-task.tsv 登録・vendor probe 計装の保存/除去）はユーザー判断待ち。本体検証（キャラ選択→開始→試合終了→復帰→連続対戦）は完了。
 
+**current-task.tsv 例外の範囲（2026-12-16 ユーザー訂正）**: 本タスクファイル（手動作成・task_manager add 未経由）の「行だけ追加」のみ今回限りの例外として手追加を承認したものであり、一般的な直接編集の許可ではない。今后は新規タスク＝task_manager add、status/next_action 更新＝task_manager update、完了＝task_manager end を必ず使う。current-task.tsv 直接編集禁止は不変。なお perf-investigation 行の direct 編集は承認範囲外（内容が正しければ戻さず、以降の更新は task_manager update で行う）。タスクファイルを先に手動作成してから行追加に困る形も避け、開始時に task_manager add で作成する。
+
 ## 意図 / 背景
 
 ユーザー指示（2026-12-16 深夜監視モード）: 展望項目として「vs2Pキャラ選択からスタート」を進める。
@@ -121,6 +123,7 @@ env-gated scene-enum trace（`PS2X_ONLINE_SCENE_TRACE=1`・既定OFF・既定挙
 - **的を絞った絞り込み**（stable_post=20000==20500 ∧ changed=16000!=20000）: 757,011 word。window（19500!=20000）でさらに絞ると 36,630 word。候補は 0x2fcxxx／0x308xxx（allocator・game state 構造体・float 行列）に集中し、単一の match flag に収束しない。
 - **結論**: raw rdram 差分では試合終了 flag を cleanly 単 isolation できない（heap/allocator 変動と post-combat animation が候補集合を支配）。gate_8744/874c は gp-relative アクセスで absolute xref が頭打ちの既往あり（ユーザー指示 2026-12-16: match-state 候補と断定しない・同じ absolute xref 探索を主軸にしない）。
 - **次の判別手段（未実施・記録）**: (a) 遷移 frame 近傍の密 dump（10 frame 間隔）で正確な KO/結果遷移 frame を特定し、その frame のみで変化する word を抽出。(b) 已知の状態変数群（scene enum 近傍・match-state machine 候補）の遷移 trace 拡張。(c) 静的解析は gp-relative の限界を踏まえた新的判別法（reader/writer を runtime 計装で特定）でのみ実施。推測で実装しない。
+- **裁定（2026-12-16 ユーザー）**: probe 計装は **scene-trace 保持・rdram-dump 除去**。rdram-dump 除去のコード変更は進行中ビルドと競合しない-build 完了後に実施し、除去時はドキュメント整合チェック＋検証runを完了条件とする（再ビルド要否は §rdram-dump 除去箇所特定参照・今夜スケジュール影響は明示済み）。scene-trace は恒久保持。
 
 ### 検証項目 2-4 連続対戦実測（rematch 入力あり・run `vs2pv_rematch`・2026-12-16・manifest 5aa7bfb2c4a7523f）— **完了**
 
