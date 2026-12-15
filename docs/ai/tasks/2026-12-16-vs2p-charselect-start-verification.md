@@ -1,6 +1,6 @@
 # VS 2P キャラ選択からスタートの検証（展望項目）
 
-**Status**: 進行中（深夜監視モード・自律継続）
+**Status**: 進行中
 **Date**: 2026-12-16
 **Backlog**: GGPO オンライン stage 残課題関連
 **Next Action**: VS 2P キャラ選択からの開始検証→試合終了検知→キャラ選択復帰→連続対戦の検証
@@ -71,11 +71,48 @@
 
 ## 調査結果
 
-（後述）
+### 検証項目 1: VS 2P キャラ選択 → battle entry — **PASS**（2026-12-16・判定 exe = Release LTCG bbcc266・manifest 3b060199d62590d3・run-exe-gate RELEASE_OK）
+
+2seat online（csSync frame-tagged ON・`PS2X_ONLINE_CHARSELECT_SYNC=1`）＋ VS 2P asset LOAD 4400＋ObsChecksum：
+
+- **entry drift 0**（seat1=5505 / seat2=5505）
+- **checksum rate 1.0**（common=1496・matched=1496・diff=0）
+- **entry-gate MATCH**（hash `0x15adf9999b186a51` → starting GGPO・両 seat）
+- **inBattle=1** at loop end（battle が target まで維持・session 確立）
+- run: `vs2pv_nav_p2`（nav mode・target 7000・P2 存在 asset v2・`docs/ai/tmp/vs2p_verify_run.ps1`）
+- 比較: `python docs/ai/tmp/csync_verify_compare.py scratch/vs2pv_nav_p2_seat{1,2}_err.log` → RESULT: PASS
+
+### 重要 finding: VS 2P asset は **P2 存在状態**で dump しなければならない
+
+- **v1 asset**（`scratch/runs/vs2p/asset_4400_vs2p.bin`・rdram `0x960c2c20064637a1`・single-seat 参照 run で **P2 script 無**＝dump 時点 P2 port 不在・useP2=false）: 2seat csSync の nav / script 両モードとも **FAIL**（inBattle=0・battle entry 無し）。charselect 画面が「KENSHIRO 1P / SELECT YOUR CHARACTER」で停留（capture f4500/f4650 不変）。
+- **v2 asset**（`scratch/runs/vs2p/asset_4400_vs2p_p2.bin`・rdram `0xd76f72c411ce136a`・single-seat 参照 run で `-InputP2 4580:4620@START`＝dump 時点 P2 存在）: 2seat csSync nav **PASS**（上記 drift 0・rate 1.0・gate MATCH）。
+- **帰属**: csSync のルーティング（own→own-buffer・peer→peer-buffer・両ポート常時注入）は正常（v2 asset で動作実証）。blocker は **asset 状態側**: P2 port 不在状態の charselect はゲームが進行させない（VS 2P は両者確定前提のため P2 不在では確定フローに入らない）。v1 は無効な VS 2P 起点 asset だった。
+- **恒久手順**: VS 2P asset は P2 を存在させて dump する（single-seat 参照 run に `-InputP2`、または 2seat 参照 run）。`vs2p_asset_run.ps1` は **v2 方式（`-InputP2 4580:4620@START` 追加・asset `asset_4400_vs2p_p2.bin`）へ更新済（2026-12-16）**。v1 asset（`asset_4400_vs2p.bin`・P2 不在）は無効として残置（対照証拠）。
+
+### 単機 control（ゲーム側 VS 2P フローの独立検証）
+
+- 単機（csSync OFF・asset LOAD 無し・自然 boot）: P0 nav（DOWN@3000→VS 2P メニュー→START@3500→charselect）＋ P0 nav START 確定 ＋ P2 script START@4580 確定 → **battle entry 5581**（のち peer sync failed＝peer 不在・loop end）。
+- 結論: VS 2P charselect→battle はゲーム側で START 確定により成立する（csSync 非依存）。2seat 側は v2 asset で成立（上記）。
+
+### 検証項目 2-4（試合終了検知 / キャラ選択復帰 / 連続対戦）: **未検証・原因切り分け済**
+
+- long run `vs2pv_long`（nav mode・target 30000・P2 存在 asset v2）**完走**: `loop end frames=30000 inBattle=1`・**battle end 0 回**。battle 窓 5505→30000（session 24496 frame）で**idle 入力（nav 窓経過後は攻撃なし）では試合が終了しない**（KO に至らない）。
+- session 安定性: **checksum rate 1.0**（common=24496・matched=24496・diff=0）・drift 0・gate MATCH → 2seat VS 2P online session は長時間 battle でも決定論的・安定（desync なし）。
+- **原因切り分け**: 試合終了（scene≠2・`[online] battle end`）は試合が実際に終了すること（KO／判定）を要する。idle 入力は試合を終結させない（本 control run で実測＝idle は終結せず）。runner の battle end 検知コードは存在する（main.cpp:2031 `readScene != 2` → shutdown）が、試合が終了しないため未発火。game 側 post-match charselect 復帰は single-seat auto-op（格闘あり）で実測済み（mc_battle_verify_1: KO により battle→charselect 遷移）。
+- **未検証**: online 2seat での (2) 試合終了検知・(3) キャラ選択復帰・(4) 連続対戦（2試合目）。**次回手順（推奨）**: 格闘入力 run（`-InputScriptFile` で mash スクリプト＝両 seat 攻撃で KO）により試合終了 triggering → charselect 復帰＋rematch（2戦目 `battle entry` 再出現）を観測。rematch には nav 窓経過後のキャラ選択再確定入力（script）が必要。
 
 ## Verification
 
-（後述）
+- **判定 run**: `vs2pv_nav_p2`（Release LTCG・csSync ON・v2 asset・target 7000）。比較 `csync_verify_compare.py` → PASS（drift 0・rate 1.0・gate MATCH・common=1496）。
+- **control**: 単機 `vs2p_ctl_seat1`（battle entry 5581・peer 不在で終端）。
+- **失敗対照**: `vs2pv_nav` / `vs2pv_script`（v1 asset・P2 不在）→ FAIL（inBattle=0）。asset P2 存在が決定変数であることを実測で分離。
+- **ログ**: `scratch/vs2pv_nav_p2_seat{1,2}_{out,err}.log`・`scratch/vs2p_ctl_seat1_err.log`・`scratch/vs2pv_nav_seat{1,2}_err.log`・`scratch/vs2pv_script_seat{1,2}_err.log`。
+- **asset**: `scratch/runs/vs2p/asset_4400_vs2p.bin`（v1・P2 不在・無効）/ `asset_4400_vs2p_p2.bin`（v2・P2 存在・有効・46,911,950 B）。
+
+## 既知の不整合（報告要・承認付き）
+
+- **current-task.tsv へのタスク行登録ができない**: 本タスクファイルは手動作成（commit 91eced9）されており `task_manager add` が「task file already exists」で拒否、`task_manager update` は「no row for this task in current-task.tsv (task file only)」で行なしを報告するだけ。task_manager.py（正典 `S:\Documents\Kilo_Commons\Common_Operations\bin\task_manager.py`）を全読し確認した結果、**既存タスクファイルに対して TSV 行を追加する正規手段は存在しない**（`add` はファイル新規作成＋行追加、`update` は既存行のみ更新、`receive` はリモートタスク用・既存ターゲット拒否、`end` は行削除）。AGENTS.md 規律（current-task.tsv を edit ツールで直接編集しない）のため手編集による強行登録は行わない。**必要な承認**: (a) ユーザー承認下的 current-task.tsv への行 1 件手追加、または (b) ファイルのみ追跡（TSV 行なし）の容認。いずれかの方針判断を仰ぐ。本検証の停止理由にはしない（指示どおり）。
+- **vs2p_asset_run.ps1 v1 asset の残置**: v1（P2 不在・無効）asset `asset_4400_vs2p.bin` は対照証拠として残置（削除しない）。v2（P2 存在・有効）が `asset_4400_vs2p_p2.bin`。
 
 ## 完了時 Memory Bank 操作
 
