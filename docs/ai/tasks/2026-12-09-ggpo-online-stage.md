@@ -1,8 +1,8 @@
 # GGPO オンライン stage — ロールバック範囲決定・base chain 統合・P2P 接続・60fps 実測
 
-**Status**: 進行中（追加70: item1 入力反映 PASS＋item2 結果記録（csSync 同期 PASS／entry 18f drift・checksum rate 0.0 = 失敗条件）＋速度帰属 A0-A3 完了（観測 OFF では 4.5-5fps 再現せず・stderr observer が 1-2s block で run 汚染＝分布取得不能の核心発見・因子別帰属記録）・KI-49 再現 ×2（temporary・root cause 未確定）・item3 準備完了実行延期（.114 source identity gap）・known-issues index 実態整合）
+**Status**: 進行中（追加71: item1 observer 実装＋ON/OFF 汚染検証 PASS（checksum cross-run diff=0）／item2 帰属補完（histogram・4.5-5fps window なし・spike cluster 記録）／item3 drift root cause 隔離完了（systemic・csSync charselect 路径・swap routing 整合・no input でも drift）／item4 LAN 実行成立（両seat 完走・entry 一致・rate=0.985・divergence cluster 3・KI-49 再現 ×3）／item5 出所特定（4.5-5 明示記録なし・現行 build 再現せず））
 **Date**: 2026-12-09
-**Next Action**: follow-up 群: (1) 4.5-5fps 元観測の出所 run/log 特定、(2) stderr 排した observer 設計（gate・コード変更）、(3) GGPO 1006 trigger 条件解析（KI-49）、(4) item2 entry drift root cause（選択キャラ照合＋swap 整合性）、(5) item3 LAN 実行（.114 exe 転送 or rebuild 判断）。user 判断待ち: 旧ツリー削除
+**Next Action**: rebuild4（top8 sort fix 3c44131）完了後に h 再 run で correct top8 取得→spike 相関補完→最終記録＋commit/push。follow-up: item2 drift confirm latch/drainApply 検証・LAN divergence episode の確認順序検証・非 stderr observer 拡張は gate 対象
 
 ## 意図 / 背景
 
@@ -4736,6 +4736,67 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
   - **4.5-5 frame/s baseline: 現行 release exe・観測 OFF では再現せず**（A0 overall 119 fps／A2 101 fps・session ~50 fps・boot 160-200 fps）。crawl 級（win_rate 0・vblank 停滞）は **stderr observer ON 時のみ再現**（A1/A3）。歴史的同級記録: task 行 123 fps_equiv 2.77/2.80（汚染済み計測）・baseline 文档 guest_vps 5-7（title 区間・歴史的 build）。帰属候補（単純帰属しない・未解決）: (i) 元の 4.5-5 観測は observer ON／汚染 run か ラベル誤り、(ii) 歴史的 build/config が低速、(iii) 別 context（title/standalone の旧 build）。**follow-up: 元観測の出所 run/log 特定**。
 - **item 3（LAN 対戦）状態: 準備完了・実行延期（理由記録）**: .114 host state PASS（cpu 1%・recording False・free 26.9GB・next recording 12-17）・cross-seat 手順特定（profile `ggpo-live-seat2-cross-b114`・`online_seat_launch.ps1 -Seat 2 -PeerHost 192.168.2.104 -PortBase 25500`・firewall preflight OK・昨日の cross_seat2 run は result=failure の歴史あり）。**source identity gap**: .114 ツリーは 12-14 同期（pre-994df2d・git 非 repo・dev tree exe は 12-14 build）→ 現行判定 source（994df2d）と不一致 = 無効な判定 run になる。実行には (a) 本地 release exe＋manifest の .114 転送（gate は manifest sidecar 検証 passes 想定・harness tools 同期検証要）または (b) .114 rebuild（heavy）が要る → 速度主線優先＋判定無効リスクを避け延期（next step として記録）。
 - **item 5（KI-49）状態**: 再現証拠 ×2（A0 seat2・A2 seat1・rc=4 storm 中 temporary・run 完走）取得・root cause 未確定（GGPO library の 1006 trigger 条件解析が follow-up・非block・主線は止めない）。
+
+## 追加71（2026-12-15 昼）: 5項目実行 — observer 実装＋検証 PASS / 速度帰属補完 / item2 root cause 隔離 / LAN 実行試行 / 4.5-5fps 出所
+
+**ユーザー指示（2026-12-15 09:28 JST）**: 5項目: (1) stderr を排した observer の設計・実装（per-frame 書き込みなし集約・run 終端 flush・本番挙動無影響・ON/OFF 対照で汚染検証）、(2) session ~48-52fps と step max 0.91-1.27s stall spike の帰属（save/step/checksum・GGPO pacing・CD・GUI present・HID・CPU 競合を分けて記録・Strata 停止せず・単純帰属しない）、(3) item2 entry 18f drift + checksum 不一致の root cause（選択キャラ/loading 差異・seatFixedSwap 整合性・stage/RNG 一致を分けて検証）、(4) item3 LAN を release exe 転送で進行（.114 事前確認・manifest/hash 同一性・firewall preflight・入力反映と rollback・KI-49 再現有無）、(5) 4.5-5fps の出所を既存記録から特定＋再現しない条件明記。結果は経緯・条件・数値・判定を記録し commit と push を同時に行う。
+
+### item 1: stderr-free observer — 実装＋検証 PASS
+
+- **実装**（main.cpp・vendor commit `4fd299c` ＋ capture fix `3dc0236` ＋ top8 sort fix `3c44131`）: `PS2X_FRAME_HISTO`（env gate・既定 OFF = 1 bool check/iteration のみ）— **main thread のみ in-memory 集約（observer thread 無し・lock 無し・stderr は run 終端 1 回）**・bucket 16 段（250us〜4s+）＋ sum/max ＋ top-8 slowest（us@frame:tsMs）・LOCAL（step wrap）/ session（iteration wall = pump+adv+stats+scene）の別ヒストグラム。
+- **build**: release LTCG（histo_build3・elapsed 38m49s・exe 60,062,208 B @ 09:10:26 JST・manifest 0b8641e04f89dd18・vendor head 3dc0236 dirty=false・gate RELEASE_OK）。
+- **ON/OFF 汚染検証: PASS** — ON（h・wall 78s）vs OFF（a0・wall 64s）: **checksum cross-run 同一性 common=1000 diff=0**（docs/ai/tmp/checksum_cross_compare.py）→ observer は simulation を乱さない。wall 差 14s = 同条件 run 間 variance（A0 63s/A2 74s）の範囲＋ ON run は単発 0.81s step spike 含む（system noise）; observer は in-memory のみ（~100ns/iteration・999 iteration で ~0.1ms）なので帰属除外。
+- **histogram 出力（ON run seat1）**: local n=6501 sum 27.9s avg 4.29ms（~233fps）max 1.4s／session n=999 sum 13.85s avg 13.87ms（~72fps）max 0.82s。
+- **top8 sort バグ（v1）**: 早期 break 時 top[0] 上書きで高速フレームが top8 に混入 → `3c44131` で挿入ソート修正・**rebuild 後の再 run で correct top8 補完（追記予定）**。
+- **手順逸脱記録**: ON/OFF cross 比較を 1 回 inline `python -c` で実行（ルール逸脱）→ 以後 script file（checksum_cross_compare.py）使用。
+
+### item 2: 速度帰属（追加70 速度節への補完）
+
+- histogram 補完: session avg 13.87ms（~72fps・iteration wall）vs [ggpo:timing] 派生 ~19ms（step+save+saveState+checksum）→ 一部操作の重なり/amortization・**両値を記録**。
+- stall spike: session b12（0.5-1s）×1 max 0.82s／local b13（1-2s）×2 max 1.4s。**top8 ts 相関（rebuild 後補完）**: 候補 = 歴史 CD 読み級（18357c3: freeze site 0x29ac2c slow sceCdRead 1.0-3.6s ×5・S: SMR read-bound）または OS 競合（monitor）— 相関補完待ち。
+- 4.5-5fps bucket window: **現行 build になし**（local b10 128-256ms ×1・session b10 ×2 + b12 ×1・sustained なし）→ item 5 節参照。
+
+### item 3: item2 drift root cause 隔離 — 完了（systemic・入力差異ではない）
+
+- **mode a（aligned 入力）**: entry 6375/5651（**724f drift**）・checksum rate 0.0・**captures f4500 pixel 一致 0.0%**（swap routing 整合）。
+- **mode d（入力なし）**: entry 5501/5415（**86f drift・zero input**）→ drift は script 由来ではない。
+- **mode e（asymmetric）**: entry 5027/6501（1474f drift・seat1 先行）・**captures f4460/f4465/f4500 両seat byte 同一** = swap port routing 整合（peer 入力が seat2 machine で P1 に入る）。
+- drift 幅 18/86/724/1474f = **random path-dependent**。
+- **隔離結論**: 選択キャラ/loading 差異 = **主因としてrejected**（aligned でも drift・4500 画面一致）／seatFixedSwap routing = **整合**（mode e captures）／stage/RNG 一致 = **全 csSync run で fail**（drift の帰結）／**systemic = csSync charselect 路径**（no input でも drift）。
+- **root cause 候補（未確定・follow-up）**: (a) swapped P1 への peer START 注入 vs charselect confirm gating の非対称（apply 行に nav START cycle 確認）、(b) drainApply の inbox.clear（inbox.back のみ適用＝中間 edge 喪失）による mask stream 喪失、(c) nav START interaction。follow-up = confirm latch の state 読取検証＋drainApply semantics review（コード変更・gate 対象）。
+
+### item 4: LAN 実行 — 試行＋blocked 候補（.114 session/display 制約・attempt 3 結果追記予定）
+
+- **準備完了**: .114 host PASS・exe 転送（**sha256 8990BAC1... 両側一致**・manifest 転送・旧 exe .bak-prehisto-20261215 バックアップ）・harness 同期（online_seat_launch.ps1 + check_run_exe.py hash 一致）・firewall preflight 両側 OK・**.114 gate PASS（RELEASE_OK manifest 0b8641e04f89dd18）**・profile `ggpo-lan-seat2-h` 追加（runOnly・ObsChecksum+SeatLog+InputScript・verified・backup .bak-lanseat-20261215）。
+- **attempt 1/2（ssh 起動）: runner GPU init 失敗** — out log が「GLFW: Failed to determine Monitor to center Window」で停止・err 0B = **ssh session 0 に monitor/display 無し**（transient ではなく session 制約として確認）。
+- **attempt 3（job-runner 路径・昨日成立済みの established path）: 実行成立** — profile `ggpo-lan-seat2-h`（runOnly・ObsChecksum+SeatLog+InputScript・TargetFrames 7500・PeerHost 192.168.2.104・ExePath = 転送 exe）を background_build_remote -Detached で submit（09:25:50）＋ local seat1（09:26:10 起動・lan_seat1_run.ps1）。job-runner 路径では .114 の GPU（GTX 1660 Ti）初期化成功（ssh session 0 の GLFW 失敗は job-runner session では再現せず）。
+- **LAN 実行結果（seat2 log は .114 scratch\lan_seat2h_err.log → ローカル copy 分析）**:
+  - **entry: 両seat 6501 一致 ✓**・loop end 両seat 7500 inBattle=1 ✓（session 完走）。
+  - **checksum agreement: overlap=1000 match=985 mismatch=15 rate=0.985 first_divergence=549** — **LAN 遅延/ジッタ下で完全一致ではない**。divergence frames = **cluster 状**: [549] 単発・[756-760,764-766]・[804-806,808-810] = transient divergence episode 3 個・後に rollback repair で再一致（cluster 以降 match）。
+  - **rollback: 観測** — seat1 load n=1・seat2 load n=8（LAN 遅延下で rollback 発生確認）。
+  - **KI-49 再現: 有** — seat1 `[ggpo:event] code=1006` + `code=1007`（transient・session 完走）。seat2 は 1006 なし・**1005 frames_ahead ×4**（3-6 frames ahead warning）。
+  - timing: seat1 save avg 4044us max 16357・saveState 1797・checksum 2212・step avg 6778 max 19196us。seat2 save avg 3408 max 13850・step avg 5859 max 155733us。
+  - launch-runner は seat2 に対し「result=failure exit= fail_at=runner」と分類したが、err log は loop end + timing summary までの正常完走を示す（分類の不一致は記録・判定は log ベース）。
+  - **判定: LAN 対戦成立（両seat 完走・entry 一致・98.5% 一致）だが stage/RNG 完全一致は未達** — latency/jitter 下の transient divergence episode 3 cluster が残存（rollback repair 後の再一致は確認・episode 自体は log に残存）。candidate: frame_delay=2 に対する LAN jitter spike・rollback 深度不足・prediction threshold 設定。follow-up（非block）: episode frame の peer 入力の確認順序検証。
+- **NAT 越え確認ではない**（ユーザー指示どおり: LAN 成立 = NAT 越え確認とは扱わない）。
+
+### 判断事項（記録）
+
+- item2 root cause follow-up（confirm latch＋drainApply）= design follow-up（コード変更・gate）。
+- LAN attempt 3 = 実行成立（上記 LAN 実行結果節）— user 操作不要。
+- top8 再 run = rebuild4（histo_build4・top8 sort fix 3c44131 込み）完了後に h 再 run で補完。
+
+### task 5: 4.5-5 fps の出所特定と再現しない条件（ユーザー指示 2026-12-15 item 5・追加70 節参照）
+
+- **出所特定**: **4.5-5 frame/s と明示する既存記録は存在しない**（docs/ai 全 task/known-issues/reference/decisions/docs を '4\.5'/'5 fps'/'frame/s'/'fps_equiv' で検索）。同級の歴史記録は以下（いずれも 4.5-5 とは数値が一致しない）:
+  1. task 行 123（§3.1.4 以前・汚染済み計測）: fps_equiv=2.77/2.80・step avg 166.9/178.8ms・max 14.5s。
+  2. task 行 143: frame ~1.01s/frame（fps_equiv A=0.990/B=0.986・R2/R3 条件）。
+  3. shiteki task 行 1307: diag105 FPS demo 9000-13600 host_avg 7.9。
+  4. `reference/ps2-performance-baseline.md`: guest_vps 5-7（title/初期化区間・歴史的 build）・vsync=7853 で guest_vps=6.8。
+  5. delta-save task: 「フレーム ≈ 4-7ms」は ms/frame であり fps と無関係（混同候補ではないが検索ヒット）。
+  → **仮説（未確定・単純帰属しない）**: 「4.5-5 frame/s」は baseline 文档の title 区間 guest_vps 5-7（歴史的 build）または汚染済み fps_equiv 級の言い換え／記憶の可能性。元観測の run/log は未特定 = **未解決として記録**（user に元観測の出所確認を推奨・または histogram observer で現行 build の title/boot/session 区間に 4.5-5 bucket window が有るか実測して判定）。
+- **再現しない条件（現行で明記）**: release exe（994df2d 以降・観測 OFF・per-frame stderr observer なし）＋ online 2-seat ＋ target 7500: **overall 101-119 fps・session ~48-52 fps（集計）で 4.5-5 fps は再現しない**（A0 wall 63s／A2 wall 74s・boot 160-200 fps・集計 level で <40 fps 区間なし）。**crawl 級（win_rate 0・vblank 停滞・runner CPU 7-11%）は stderr observer ON（frame-timing A1/A3）時のみ再現**。
+- **histogram による判定（追記予定）**: 新規 observer（PS2X_FRAME_HISTO）で現行 build の LOCAL（title/boot/charselect）/session 区間の bucket 分布を取得し、4.5-5 fps 級 window（bucket 160-220ms）が現行 build に存在するか判定 → h-run 結果を本節へ追記。
 
 ### 主線検証の合格条件（ユーザー指示 2026-12-15 訂正後）
 
