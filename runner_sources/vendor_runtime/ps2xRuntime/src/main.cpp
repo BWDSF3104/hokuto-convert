@@ -857,6 +857,52 @@ int main(int argc, char *argv[])
                             csSyncActive = true;
                         }
                     }
+                    // Start barrier (LAN addendum 73, 2026-12-15): hold until the
+                    // peer channel is connected so no tagged input is sent
+                    // pre-connect. Pre-connect tags are dropped (sendRaw no-op when
+                    // m_conn == 0); a seat that loops while the peer is still
+                    // connecting loses that window's tags, and the peer then waits
+                    // csWaitTimeoutMs (5s) per lost-tag frame -- skew x 5s = hours
+                    // (attempt 3: seat2 raced ~2000 frames ahead pre-connect, its
+                    // tags never reached seat1, both seats crawled at 5s/frame and
+                    // the run exceeded the 40min timeout). Both seats wait here for
+                    // the connection, then boot and enter the frame loop together;
+                    // the recvLoop buffers the peer's early tags during boot, so the
+                    // lagging seat drains them and races back without a lost-tag
+                    // crawl. Bounded; on timeout or channel death, proceed
+                    // unconnected (fail-open, prior behavior) so a missing peer
+                    // never hangs the run.
+                    if (csSyncActive)
+                    {
+                        const auto csBarrierT0 = std::chrono::steady_clock::now();
+                        const long long kCsBarrierTimeoutMs = 120000;
+                        while (!csSync.connected() && !csSync.dead())
+                        {
+                            const long long csBarrierWaited =
+                                std::chrono::duration_cast<std::chrono::milliseconds>(
+                                    std::chrono::steady_clock::now() - csBarrierT0).count();
+                            if (csBarrierWaited >= kCsBarrierTimeoutMs) break;
+                            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                        }
+                        const long long csBarrierMs =
+                            std::chrono::duration_cast<std::chrono::milliseconds>(
+                                std::chrono::steady_clock::now() - csBarrierT0).count();
+                        if (csSync.connected())
+                        {
+                            std::cerr << "[charselect-sync] start barrier: peer connected after "
+                                      << csBarrierMs << "ms" << std::endl;
+                        }
+                        else if (csSync.dead())
+                        {
+                            std::cerr << "[charselect-sync] start barrier: channel dead after "
+                                      << csBarrierMs << "ms (proceeding unconnected)" << std::endl;
+                        }
+                        else
+                        {
+                            std::cerr << "[charselect-sync] start barrier: timeout after "
+                                      << csBarrierMs << "ms (proceeding unconnected)" << std::endl;
+                        }
+                    }
                     // Frame-tagged charselect input buffers (2026-12-15 redesign,
                     // design point 2): own+peer inputs are stored by applyFrame
                     // (= sampleFrame + csDelay) and applied at that guest frame on

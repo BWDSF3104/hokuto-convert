@@ -11,6 +11,8 @@
 
 #include <iostream>
 #include <string>
+#include <sstream>
+#include <fstream>
 #include <filesystem>
 #include <exception>
 #include <algorithm>
@@ -25,7 +27,17 @@
 // GGPO driver loop (perf verification, 2026-12-09).
 #include "runner/ggpo_session.h"
 #include "runner/ggpo_nat.h"
+#include "runner/charselect_sync.h"
+#include "runner/state_dump.h"
+// Complete EeScheduler type for the online frame-timing observer (ps2_runtime.h
+// only forward-declares it). Safe include order: ee_scheduler.h includes
+// ps2_runtime.h (include-guarded).
+#include "runtime/block_diag.h"
+#include "runtime/ee_scheduler.h"
+#include "runtime/gs/gs_pcsx2_gs.h"
+#include <atomic>
 #include <chrono>
+#include <map>
 #include <thread>
 #include <vector>
 #endif
@@ -376,6 +388,13 @@ int main(int argc, char *argv[])
                 {
                     frameDelay = std::atoi(fdEnv);
                 }
+                // §5.2 peer-wait retry sleep: default 45ms (legacy). Env override for A/B stall mitigation.
+                int peerWaitSleepMs = 45;
+                if (const char *pwsEnv = std::getenv("PS2X_PEER_WAIT_SLEEP_MS"))
+                {
+                    int v = std::atoi(pwsEnv);
+                    if (v >= 0) peerWaitSleepMs = v;
+                }
                 uint64_t targetFrames = 300u;
                 if (const char *tfEnv = std::getenv("PS2X_GGPO_TARGET_FRAMES"))
                 {
@@ -413,9 +432,15 @@ int main(int argc, char *argv[])
                 // Battle integration (§3.1, ggpo-battle-integration-design): single
                 // step-driven online loop. LOCAL phase (boot/attract/charselect/
                 // result) = plain step, no rollback; BATTLE phase (scene enum=2
-                // trusted) = GGPO session (start at entry, shutdown at exit). Scene
-                // read each frame via an independent hook (§4.1). Env-gated: only
-                // PS2X_GGPO_MODE=online; default path (run()) untouched (§8).
+                // trusted) = GGPO session (shutdown at exit). Session start point
+                // is env-selectable (user design 2026-12-13): default = battle
+                // entry (current behavior); PS2X_ONLINE_SESSION_AT=ready defers
+                // session start to the blackout-release point (battle loading
+                // machine done state 0x13/0xd @0x39249C), so the loading window
+                // runs unsynced (each seat loads independently) and GGPO starts
+                // when the fight becomes visible. Scene read each frame via an
+                // independent hook (§4.1). Env-gated: only PS2X_GGPO_MODE=online;
+                // default path (run()) untouched (§8).
                 if (ggpoMode == "online")
                 {
                     unsigned short port = 25500;
@@ -472,14 +497,277 @@ int main(int argc, char *argv[])
                         }
                     }
                     const uint16_t kStartPressed = 0xFFF7u; // PAD_START (0x0008) cleared
+                    // Item 1 scripted input (2026-12-14): per-seat frame-locked
+                    // button script for input-reflection verification. Source:
+                    // PS2X_ONLINE_INPUT (inline) or PS2X_ONLINE_INPUT_FILE (path;
+                    // takes precedence; missing file = hard exit). Entry format:
+                    //   start:end@NAME[+NAME]|...
+                    // (end exclusive; frame = online-loop frameNo; a simultaneous
+                    // press is ONE entry sharing the start frame). Names = the
+                    // scenarioButtonMask set (UP/DOWN/LEFT/RIGHT/START/SELECT/
+                    // L1/R1/L2/R2/SQUARE/CROSS/CIRCLE/TRIANGLE/L3/R3). Confirmed
+                    // game-side mapping (user instruction 2026-12-14): SQUARE=
+                    // weak punch A, CROSS=weak kick B, TRIANGLE=strong punch C,
+                    // CIRCLE=strong kick D, R1=boost E, d-pad=move/crouch/jump/
+                    // guard direction, START=charselect confirm/advance.
+                    struct ScriptEvent
+                    {
+                        uint64_t start = 0;
+                        uint64_t end = 0;
+                        uint16_t mask = 0xFFFFu; // active-low: pressed bits cleared
+                        std::string names;
+                    };
+                    auto scriptButtonMask = [](const std::string &name) -> uint16_t
+                    {
+                        if (name == "UP") return 0x0010u;
+                        if (name == "RIGHT") return 0x0020u;
+                        if (name == "DOWN") return 0x0040u;
+                        if (name == "LEFT") return 0x0080u;
+                        if (name == "START") return 0x0008u;
+                        if (name == "SELECT") return 0x0001u;
+                        if (name == "L3") return 0x0002u;
+                        if (name == "R3") return 0x0004u;
+                        if (name == "SQUARE") return 0x8000u;
+                        if (name == "CROSS") return 0x4000u;
+                        if (name == "CIRCLE") return 0x2000u;
+                        if (name == "TRIANGLE") return 0x1000u;
+                        if (name == "R1") return 0x0800u;
+                        if (name == "L1") return 0x0400u;
+                        if (name == "R2") return 0x0200u;
+                        if (name == "L2") return 0x0100u;
+                        return 0u;
+                    };
+                    // Shared entry parser (item 2 P2 script, 2026-12-14): newline
+                    // normalization + `start:end@NAMES` entries, sorted by start.
+                    auto parseScriptEntries = [&scriptButtonMask](const std::string &rawText)
+                        -> std::pair<std::vector<ScriptEvent>, int>
+                    {
+                        std::vector<ScriptEvent> out;
+                        int invalid = 0;
+                        std::string scriptText = rawText;
+                        for (char &ch : scriptText)
+                        {
+                            if (ch == '\n' || ch == '\r')
+                            {
+                                ch = '|'; // one entry per line in files
+                            }
+                        }
+                        size_t pos = 0;
+                        while (pos < scriptText.size())
+                        {
+                            size_t bar = scriptText.find('|', pos);
+                            if (bar == std::string::npos) bar = scriptText.size();
+                            std::string item = scriptText.substr(pos, bar - pos);
+                            pos = bar + 1;
+                            const size_t b0 = item.find_first_not_of(" \t");
+                            if (b0 == std::string::npos) continue; // empty entry
+                            const size_t b1 = item.find_last_not_of(" \t");
+                            item = item.substr(b0, b1 - b0 + 1);
+                            const size_t colon = item.find(':');
+                            const size_t at = item.find('@');
+                            if (colon == std::string::npos || at == std::string::npos || at < colon)
+                            {
+                                ++invalid;
+                                continue;
+                            }
+                            const uint64_t st = std::strtoull(item.substr(0, colon).c_str(), nullptr, 10);
+                            const uint64_t en = std::strtoull(item.substr(colon + 1, at - colon - 1).c_str(), nullptr, 10);
+                            if (en <= st)
+                            {
+                                ++invalid;
+                                continue;
+                            }
+                            ScriptEvent ev;
+                            ev.start = st;
+                            ev.end = en;
+                            bool ok = true;
+                            const std::string namesRaw = item.substr(at + 1);
+                            size_t npos = 0;
+                            while (npos < namesRaw.size())
+                            {
+                                size_t plus = namesRaw.find('+', npos);
+                                if (plus == std::string::npos) plus = namesRaw.size();
+                                const std::string nm = namesRaw.substr(npos, plus - npos);
+                                const uint16_t bm = scriptButtonMask(nm);
+                                if (bm == 0u)
+                                {
+                                    ok = false;
+                                    break;
+                                }
+                                ev.mask = static_cast<uint16_t>(ev.mask & ~static_cast<uint32_t>(bm));
+                                if (!ev.names.empty()) ev.names += "+";
+                                ev.names += nm;
+                                npos = plus + 1;
+                            }
+                            if (!ok || ev.mask == 0xFFFFu)
+                            {
+                                ++invalid;
+                                continue;
+                            }
+                            out.push_back(ev);
+                        }
+                        std::sort(out.begin(), out.end(),
+                                  [](const ScriptEvent &a, const ScriptEvent &b) { return a.start < b.start; });
+                        return {out, invalid};
+                    };
+                    std::vector<ScriptEvent> scriptEvents;
+                    int scriptInvalid = 0;
+                    std::string scriptSource = "none";
+                    {
+                        std::string scriptText;
+                        const char *scriptFile = std::getenv("PS2X_ONLINE_INPUT_FILE");
+                        const char *scriptInline = std::getenv("PS2X_ONLINE_INPUT");
+                        if (scriptFile != nullptr && scriptFile[0] != '\0')
+                        {
+                            std::ifstream in(scriptFile);
+                            if (!in)
+                            {
+                                std::cerr << "[input:script] status=file-missing path=" << scriptFile << std::endl;
+                                std::_Exit(1);
+                            }
+                            std::ostringstream ss;
+                            ss << in.rdbuf();
+                            scriptText = ss.str();
+                            scriptSource = "file";
+                        }
+                        else if (scriptInline != nullptr && scriptInline[0] != '\0')
+                        {
+                            scriptText = scriptInline;
+                            scriptSource = "env";
+                        }
+                        {
+                            auto pr = parseScriptEntries(scriptText);
+                            scriptEvents = std::move(pr.first);
+                            scriptInvalid = pr.second;
+                        }
+                        if (scriptSource != "none")
+                        {
+                            std::cerr << "[input:script] status=parse seat=" << localSeat
+                                      << " source=" << scriptSource << " entries=" << scriptEvents.size()
+                                      << " invalid=" << scriptInvalid << std::endl;
+                        }
+                    }
+                    // P2 (pad port 1) pre-session script (item 2 feasibility test,
+                    // 2026-12-14): inline-only env, same entry format as
+                    // PS2X_ONLINE_INPUT. Applied on the LOCAL (pre-session) step so
+                    // charselect-phase dual-port input is observable without a
+                    // GGPO session (session-phase P2 stays peer-driven via GGPO).
+                    std::vector<ScriptEvent> scriptEventsP2;
+                    {
+                        const char *p2Inline = std::getenv("PS2X_ONLINE_INPUT_P2");
+                        if (p2Inline != nullptr && p2Inline[0] != '\0')
+                        {
+                            auto pr = parseScriptEntries(p2Inline);
+                            scriptEventsP2 = std::move(pr.first);
+                            std::cerr << "[input:script] status=parse seat=P2 source=env entries="
+                                      << scriptEventsP2.size() << " invalid=" << pr.second << std::endl;
+                        }
+                    }
+                    const bool inputLogEnabled = []() -> bool
+                    {
+                        const char *v = std::getenv("PS2X_ONLINE_INPUT_LOG");
+                        return v != nullptr && std::strcmp(v, "1") == 0;
+                    }();
+                    // Real-controller local input (2026-12-14, user instruction):
+                    // PS2X_ONLINE_LOCAL_INPUT=hid enables the live HID branch inside
+                    // onlineLocalButtons; any other value (or unset) keeps the
+                    // synthetic side (script > nav > released), so a seat that must
+                    // not open a pad (seat2 in a single-controller run) stays
+                    // explicit. Seat-based port mapping: seat1 -> port 0 (P1),
+                    // seat2 -> port 1 (P2), matching the session queue s-1 model.
+                    const bool localHidEnabled = []() -> bool
+                    {
+                        const char *v = std::getenv("PS2X_ONLINE_LOCAL_INPUT");
+                        return v != nullptr && std::strcmp(v, "hid") == 0;
+                    }();
+                    const int localHidPort = (localSeat >= 2) ? 1 : 0;
+                    std::cerr << "[online] local-input=" << (localHidEnabled ? "hid" : "script")
+                              << " seat=" << localSeat << " port=" << localHidPort << std::endl;
+                    uint64_t scriptEdgeLogFrame = UINT64_MAX; // dedup guard (barrier retries reuse frameNo)
+                    uint64_t scriptEdgeLogFrameP2 = UINT64_MAX;
+                    auto onlineP2Buttons = [&](uint64_t frame) -> uint16_t
+                    {
+                        for (const auto &ev : scriptEventsP2)
+                        {
+                            if (frame >= ev.start && frame < ev.end)
+                            {
+                                if (inputLogEnabled && frame == ev.start && frame != scriptEdgeLogFrameP2)
+                                {
+                                    scriptEdgeLogFrameP2 = frame;
+                                    std::cerr << "[input:script] seat=P2 frame=" << frame
+                                              << " press names=" << ev.names << " mask=0x" << std::hex
+                                              << ev.mask << std::dec << " start=" << ev.start
+                                              << " end=" << ev.end << std::endl;
+                                }
+                                return ev.mask;
+                            }
+                        }
+                        return 0xFFFFu;
+                    };
                     auto onlineLocalButtons = [&](uint64_t frame) -> uint16_t
                     {
+                        for (const auto &ev : scriptEvents)
+                        {
+                            if (frame >= ev.start && frame < ev.end)
+                            {
+                                // Press edge: log once at the window's first frame
+                                // (frame == ev.start), not every frame inside it.
+                                if (inputLogEnabled && frame == ev.start && frame != scriptEdgeLogFrame)
+                                {
+                                    scriptEdgeLogFrame = frame;
+                                    std::cerr << "[input:script] seat=" << localSeat
+                                              << " frame=" << frame << " press names=" << ev.names
+                                              << " mask=0x" << std::hex << ev.mask << std::dec
+                                              << " start=" << ev.start << " end=" << ev.end
+                                              << std::endl;
+                                }
+                                return ev.mask;
+                            }
+                        }
+                        if (inputLogEnabled && frame != scriptEdgeLogFrame)
+                        {
+                            for (const auto &ev : scriptEvents)
+                            {
+                                if (frame == ev.end)
+                                {
+                                    scriptEdgeLogFrame = frame;
+                                    std::cerr << "[input:script] seat=" << localSeat
+                                              << " frame=" << frame << " release names=" << ev.names
+                                              << " mask=0x" << std::hex << 0xFFFFu << std::dec << std::endl;
+                                    break;
+                                }
+                            }
+                        }
                         for (const auto &nv : nav)
                         {
                             if (frame >= nv.first && frame < nv.first + nv.second)
                             {
                                 return kStartPressed;
                             }
+                        }
+                        // Real-controller branch (2026-12-14, user instruction):
+                        // PS2X_ONLINE_LOCAL_INPUT=hid reads the live HID pad mask
+                        // for this seat's port (seat1 -> port 0/P1, seat2 ->
+                        // port 1/P2; seat-based mapping matches the session queue
+                        // s-1 model). Priority: script > nav > HID > released.
+                        // script/nav keep driving the LOCAL phase to battle entry
+                        // on both seats (minimal-config run: the human operates
+                        // only after session start); once the nav windows have
+                        // passed, the HID branch takes over for the human player.
+                        // A read failure (device absent/disconnected) returns
+                        // released - fail-safe, and synthetic input never shadows
+                        // a live HID read. This function feeds both the LOCAL
+                        // step and the session advanceOneFrame local input; the
+                        // gate is per-seat env, so the synthetic seat never reads
+                        // (and never opens) a pad device.
+                        if (localHidEnabled)
+                        {
+                            uint16_t hidBtns = 0xFFFFu;
+                            if (runtime.padBackend().readHidDirect(localHidPort, hidBtns))
+                            {
+                                return hidBtns;
+                            }
+                            return 0xFFFFu;
                         }
                         return 0xFFFFu;
                     };
@@ -507,16 +795,821 @@ int main(int argc, char *argv[])
                     bool inBattle = false;
                     bool sessionStarted = false;
                     uint64_t frameNo = 0;
+                    // Session-at-ready policy (user design 2026-12-13): ready =
+                    // battle loading machine done state (0x13/0xd @0x39249C;
+                    // I.13: FUN_002a2c80(0x13) call site 0x29F1C4 confirmed,
+                    // 0xd = f280-variant done value, uncertain). Edge-triggered
+                    // on done so a persistent done state re-fires per battle
+                    // episode. Trace is change-based and capped at 128 lines
+                    // (aggregate-only diagnostic, user directive 2026-12-13);
+                    // active only in ready mode.
+                    const bool sessionAtReady = []() -> bool
+                    {
+                        const char *v = std::getenv("PS2X_ONLINE_SESSION_AT");
+                        return v != nullptr && std::strcmp(v, "ready") == 0;
+                    }();
+                    uint32_t readyLastState = 0xFFFFFFFFu;
+                    bool readyWasDone = false;
+                    int readyTraceCount = 0;
+                    auto readState32 = [&](uint32_t addr) -> uint32_t
+                    {
+                        uint32_t val = 0;
+                        if (rdram != nullptr && static_cast<size_t>(addr) + 4u <= 0x2000000u)
+                        {
+                            std::memcpy(&val, rdram + addr, sizeof(val));
+                        }
+                        return val;
+                    };
+                    if (sessionAtReady)
+                    {
+                        std::cerr << "[online] session-at=ready (loading window unsynced; "
+                                  << "GGPO starts at blackout release)" << std::endl;
+                    }
+                    // Item 2 charselect event-order sync (design:
+                    // docs/ai/reference/charselect-event-order-design.md):
+                    // ordered TCP channel, separate from the GGPO UDP ports.
+                    // seat 1 = server, seat 2 = client. Local (pre-session)
+                    // input masks are sent on change edges; received masks are
+                    // applied to port 1 (P2) in arrival order. Battle-entry
+                    // session stays the GGPO path (channel is charselect-only).
+                    charselect_sync::Channel csSync;
+                    bool csSyncActive = false;
+                    {
+                        const char *csEnv = std::getenv("PS2X_ONLINE_CHARSELECT_SYNC");
+                        if (csEnv != nullptr && std::strcmp(csEnv, "1") == 0)
+                        {
+                            uint16_t csPort = 25502;
+                            if (const char *cpe = std::getenv("PS2X_ONLINE_CHARSELECT_PORT"))
+                            {
+                                csPort = static_cast<uint16_t>(std::atoi(cpe));
+                            }
+                            std::string csPeer = "127.0.0.1";
+                            if (const char *ppe = std::getenv("PS2X_ONLINE_CHARSELECT_PEER"))
+                            {
+                                csPeer = ppe;
+                            }
+                            if (!csSync.start(localSeat, csPort, csPeer))
+                            {
+                                std::cerr << "[charselect-sync] setup failed seat=" << localSeat
+                                          << " (stopping)" << std::endl;
+                                std::_Exit(1);
+                            }
+                            csSyncActive = true;
+                        }
+                    }
+                    // Start barrier (LAN addendum 73, 2026-12-15): hold until the
+                    // peer channel is connected so no tagged input is sent
+                    // pre-connect. Pre-connect tags are dropped (sendRaw no-op when
+                    // m_conn == 0); a seat that loops while the peer is still
+                    // connecting loses that window's tags, and the peer then waits
+                    // csWaitTimeoutMs (5s) per lost-tag frame -- skew x 5s = hours
+                    // (attempt 3: seat2 raced ~2000 frames ahead pre-connect, its
+                    // tags never reached seat1, both seats crawled at 5s/frame and
+                    // the run exceeded the 40min timeout). Both seats wait here for
+                    // the connection, then boot and enter the frame loop together;
+                    // the recvLoop buffers the peer's early tags during boot, so the
+                    // lagging seat drains them and races back without a lost-tag
+                    // crawl. Bounded; on timeout or channel death, proceed
+                    // unconnected (fail-open, prior behavior) so a missing peer
+                    // never hangs the run.
+                    if (csSyncActive)
+                    {
+                        const auto csBarrierT0 = std::chrono::steady_clock::now();
+                        const long long kCsBarrierTimeoutMs = 120000;
+                        while (!csSync.connected() && !csSync.dead())
+                        {
+                            const long long csBarrierWaited =
+                                std::chrono::duration_cast<std::chrono::milliseconds>(
+                                    std::chrono::steady_clock::now() - csBarrierT0).count();
+                            if (csBarrierWaited >= kCsBarrierTimeoutMs) break;
+                            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                        }
+                        const long long csBarrierMs =
+                            std::chrono::duration_cast<std::chrono::milliseconds>(
+                                std::chrono::steady_clock::now() - csBarrierT0).count();
+                        if (csSync.connected())
+                        {
+                            std::cerr << "[charselect-sync] start barrier: peer connected after "
+                                      << csBarrierMs << "ms" << std::endl;
+                        }
+                        else if (csSync.dead())
+                        {
+                            std::cerr << "[charselect-sync] start barrier: channel dead after "
+                                      << csBarrierMs << "ms (proceeding unconnected)" << std::endl;
+                        }
+                        else
+                        {
+                            std::cerr << "[charselect-sync] start barrier: timeout after "
+                                      << csBarrierMs << "ms (proceeding unconnected)" << std::endl;
+                        }
+                    }
+                    // Frame-tagged charselect input buffers (2026-12-15 redesign,
+                    // design point 2): own+peer inputs are stored by applyFrame
+                    // (= sampleFrame + csDelay) and applied at that guest frame on
+                    // BOTH seats, replacing the arrival-order path (own immediate /
+                    // peer on-arrival) that caused the charselect entry drift.
+                    // P1 buffer = seat1 input, P2 buffer = seat2 input (seat-fixed
+                    // mapping is inherent: each seat stores own into its own buffer).
+                    // csDelay gives the peer's tagged event arrival slack; the
+                    // bounded wait below covers a briefly-behind peer, and the
+                    // common-snapshot LOAD at charselect start resets pre-connect skew.
+                    std::map<uint64_t, uint16_t> csBufP1, csBufP2;
+                    const uint64_t csDelay = []() -> uint64_t
+                    {
+                        const char *v = std::getenv("PS2X_ONLINE_CHARSELECT_DELAY");
+                        return v != nullptr ? std::strtoull(v, nullptr, 10) : 4ull;
+                    }();
+                    const int csWaitTimeoutMs = 5000;
+                    uint64_t csMissingLogged = 0; // cap missing-input warnings
+                    // State round-trip restore-fidelity probe (addendum 55, 2026-12-14):
+                    // PS2X_STATE_REWIND_AT=R saves the GameState at frame R;
+                    // PS2X_STATE_REWIND_TO=W loadState()s it at frame W (the guest
+                    // vsync tick rewinds to R); PS2X_STATE_REWIND_PROBE_K=K compares
+                    // the rdram hash at game-time R+K (first pass) against the
+                    // post-rewind R+K. Observation-only; unset = no behavior change.
+                    auto fnv1a64 = [](const uint8_t *d, size_t n) -> uint64_t
+                    {
+                        uint64_t h = 1469598103934665603ull;
+                        for (size_t i = 0; i < n; ++i)
+                        {
+                            h ^= d[i];
+                            h *= 1099511628211ull;
+                        }
+                        return h;
+                    };
+                    const uint64_t rtAt = []() -> uint64_t
+                    {
+                        const char *v = std::getenv("PS2X_STATE_REWIND_AT");
+                        return v != nullptr ? std::strtoull(v, nullptr, 10) : 0ull;
+                    }();
+                    const uint64_t rtTo = []() -> uint64_t
+                    {
+                        const char *v = std::getenv("PS2X_STATE_REWIND_TO");
+                        return v != nullptr ? std::strtoull(v, nullptr, 10) : 0ull;
+                    }();
+                    const uint64_t rtK = []() -> uint64_t
+                    {
+                        const char *v = std::getenv("PS2X_STATE_REWIND_PROBE_K");
+                        return v != nullptr ? std::strtoull(v, nullptr, 10) : 0ull;
+                    }();
+                    bool rtSaved = false;
+                    bool rtLoaded = false;
+                    GameState rtSavedState;
+                    uint64_t rtHashFirst = 0;
+                    uint64_t rtHashAfter = 0;
+                    // Charselect snapshot transfer (addendum 55/57, user step 2):
+                    // PS2X_STATE_DUMP_AT=R + PS2X_STATE_DUMP_PATH=P save the full
+                    // GameState to P at frame R (seat1); PS2X_STATE_LOAD_AT=W +
+                    // PS2X_STATE_LOAD_PATH=P read P and loadState() at frame W (seat2)
+                    // so both seats continue from identical state/frame. Observation
+                    // tooling; unset = no behavior change.
+                    const uint64_t dumpAt = []() -> uint64_t
+                    {
+                        const char *v = std::getenv("PS2X_STATE_DUMP_AT");
+                        return v != nullptr ? std::strtoull(v, nullptr, 10) : 0ull;
+                    }();
+                    const uint64_t loadAt = []() -> uint64_t
+                    {
+                        const char *v = std::getenv("PS2X_STATE_LOAD_AT");
+                        return v != nullptr ? std::strtoull(v, nullptr, 10) : 0ull;
+                    }();
+                    const char *const dumpPathC = std::getenv("PS2X_STATE_DUMP_PATH");
+                    const char *const loadPathC = std::getenv("PS2X_STATE_LOAD_PATH");
+                    const std::string dumpPath = dumpPathC != nullptr ? dumpPathC : std::string();
+                    const std::string loadPath = loadPathC != nullptr ? loadPathC : std::string();
+                    bool dumped = false;
+                    bool loadedFromFile = false;
                     std::cerr << "[online] loop start target_frames=" << onlineFrames
                               << " frame_delay=" << frameDelay << " seat=" << localSeat << std::endl;
+                    // Online frame-timing observer (PS2X_FRAME_TIMING=1): same
+                    // [frame-timing] vblank=/elapsed_s= format and granularity as the
+                    // single-mode observer in PS2Runtime::run() (20ms poll, log on
+                    // vblank change). Env-gated: unset = no thread, default behavior
+                    // unchanged. Read-only poll of the scheduler tick; never touches
+                    // game state. The online step() driver path had no frame timing,
+                    // so online-side inter-vblank pauses were unmeasurable (Step 2
+                    // boot-stuck isolation, 2026-12-12).
+                    std::atomic<bool> frameTimingStop{false};
+                    std::thread frameTimingThread;
+                    const bool frameTimingEnabled = []() -> bool
+                    {
+                        const char *v = std::getenv("PS2X_FRAME_TIMING");
+                        return v != nullptr && v[0] != '\0' && v[0] != '0';
+                    }();
+                    if (frameTimingEnabled)
+                    {
+                        frameTimingThread = std::thread([&]()
+                        {
+                            const auto ftStart = std::chrono::steady_clock::now();
+                            // Aggregated window writes (PS2X_FRAME_TIMING_THROTTLE_MS>0; user directive
+                            // 2026-12-13): buffer window stats and write one enriched [frame-timing]
+                            // line per throttle interval instead of per-vblank-change cerr writes
+                            // (~5ms flush on S: each; per-vblank writes cost ~0.3s/s at 60fps).
+                            // Legacy (unset/0) keeps per-change writes unchanged.
+                            const uint64_t ftThrottleMs = []() -> uint64_t
+                            {
+                                const char *v = std::getenv("PS2X_FRAME_TIMING_THROTTLE_MS");
+                                if (v == nullptr || *v == '\0') { return 0ull; }
+                                const unsigned long parsed = std::strtoul(v, nullptr, 10);
+                                return parsed > 0ul ? static_cast<uint64_t>(parsed) : 0ull;
+                            }();
+                            uint64_t ftLastVblank = 0;
+                            bool ftFirst = true;
+                            uint64_t ftWinFrames = 0;
+                            auto ftLastWrite = ftStart;
+                            // Wall watchdog (PS2X_WALL_WATCHDOG_MS>0; default OFF = unchanged
+                            // behavior): when vblank stops advancing for the threshold, dump the
+                            // guest loading-machine slots (I.13 range) so the battle-entry wall
+                            // case/flag state is readable. Read-only, outside step(), one
+                            // aggregated line per dump, capped at 8 per stall episode.
+                            const uint64_t wdWatchdogMs = []() -> uint64_t
+                            {
+                                const char *v = std::getenv("PS2X_WALL_WATCHDOG_MS");
+                                if (v == nullptr || *v == '\0') { return 0ull; }
+                                const unsigned long parsed = std::strtoul(v, nullptr, 10);
+                                return parsed > 0ul ? static_cast<uint64_t>(parsed) : 0ull;
+                            }();
+                            auto wdStallStart = ftStart;
+                            auto wdLastDump = ftStart;
+                            int wdDumpCount = 0;
+                            uint64_t wdLastVblank = 0;
+                            // Slot-change trace (PS2X_SLOT_TRACE=1; default OFF = unchanged):
+                            // logs every change of the pump-gate slot 0x2FC7E4 (gp-0x788C,
+                            // "req_8774") with a timestamped snapshot of the loading-machine
+                            // slots, so the wall's pump-off transition and its context are
+                            // observable. Read-only, observer thread (outside step), one
+                            // aggregated line per change, capped at 20.
+                            const bool s_slotTrace = []() -> bool
+                            {
+                                const char *v = std::getenv("PS2X_SLOT_TRACE");
+                                return v != nullptr && v[0] == '1';
+                            }();
+                            uint32_t stLast8774 = 0xFFFFFFFFu;
+                            bool stFirst = true;
+                            int stTraceCount = 0;
+                            auto stRead32 = [&](uint32_t addr) -> uint32_t
+                            {
+                                uint32_t val = 0;
+                                const uint8_t *rd = runtime.memory().getRDRAM();
+                                if (rd != nullptr && static_cast<size_t>(addr) + 4u <= 0x2000000u)
+                                {
+                                    std::memcpy(&val, rd + addr, sizeof(val));
+                                }
+                                return val;
+                            };
+                            if (s_slotTrace)
+                            {
+                                std::cerr << "[slot-trace] enabled" << std::endl;
+                            }
+                            while (!frameTimingStop.load(std::memory_order_acquire))
+                            {
+                                const uint64_t vb = runtime.eeScheduler().currentVSyncTick();
+                                const auto ftNow = std::chrono::steady_clock::now();
+                                if (ftFirst)
+                                {
+                                    ftLastVblank = vb;
+                                    ftFirst = false;
+                                }
+                                else if (vb != ftLastVblank)
+                                {
+                                    if (ftThrottleMs == 0ull)
+                                    {
+                                        const double el = std::chrono::duration<double>(ftNow - ftStart).count();
+                                        std::cerr << "[frame-timing] vblank=" << vb << " elapsed_s=" << el << std::endl;
+                                    }
+                                    ftWinFrames += vb - ftLastVblank;
+                                    ftLastVblank = vb;
+                                }
+                                if (ftThrottleMs > 0ull)
+                                {
+                                    const double sinceWrite = std::chrono::duration<double>(ftNow - ftLastWrite).count();
+                                    if (sinceWrite * 1000.0 >= static_cast<double>(ftThrottleMs))
+                                    {
+                                        const double el = std::chrono::duration<double>(ftNow - ftStart).count();
+                                        const double rate = sinceWrite > 0.0
+                                                                ? static_cast<double>(ftWinFrames) / sinceWrite : 0.0;
+                                        std::cerr << "[frame-timing] vblank=" << ftLastVblank << " elapsed_s=" << el
+                                                  << " win_s=" << sinceWrite << " win_frames=" << ftWinFrames
+                                                  << " win_rate_r=" << rate << std::endl;
+                                        ftWinFrames = 0;
+                                        ftLastWrite = ftNow;
+                                    }
+                                }
+                                if (wdWatchdogMs > 0ull)
+                                {
+                                    if (vb != wdLastVblank)
+                                    {
+                                        wdLastVblank = vb;
+                                        wdStallStart = ftNow;
+                                        wdDumpCount = 0;
+                                    }
+                                    else if (wdDumpCount < 8)
+                                    {
+                                        const double wdIdleMs = std::chrono::duration<double, std::milli>(ftNow - wdStallStart).count();
+                                        const double wdSinceDump = std::chrono::duration<double, std::milli>(ftNow - wdLastDump).count();
+                                        if (wdIdleMs >= static_cast<double>(wdWatchdogMs) &&
+                                            (wdDumpCount == 0 || wdSinceDump >= 2.0 * static_cast<double>(wdWatchdogMs)))
+                                        {
+                                            ++wdDumpCount;
+                                            wdLastDump = ftNow;
+                                            const uint8_t *wdRdram = runtime.memory().getRDRAM();
+                                            auto wdRead32 = [&](uint32_t addr) -> uint32_t
+                                            {
+                                                uint32_t val = 0;
+                                                if (wdRdram != nullptr && static_cast<size_t>(addr) + 4u <= 0x2000000u)
+                                                {
+                                                    std::memcpy(&val, wdRdram + addr, sizeof(val));
+                                                }
+                                                return val;
+                                            };
+                                            std::cerr << "[wall-watchdog] vblank=" << vb
+                                                      << " idle_ms=" << static_cast<long long>(wdIdleMs)
+                                                      << " dump=" << wdDumpCount
+                                                      << " state9c=" << wdRead32(0x39249Cu)
+                                                      << " stage_a0=" << wdRead32(0x3924A0u)
+                                                      << " retry_a4=" << wdRead32(0x3924A4u)
+                                                      << " retry_a8=" << wdRead32(0x3924A8u)
+                                                      << " inflight_b4=" << wdRead32(0x3924B4u)
+                                                      << " req_8774=" << wdRead32(0x2FC7E4u)
+                                                      << " gate_874c=" << wdRead32(0x2FC7BCu)
+                                                      << " gate_8744=" << wdRead32(0x2FC7B4u)
+                                                      << " handle_e70=" << wdRead32(0x398E70u)
+                                                      << " handle_e74=" << wdRead32(0x398E74u)
+                                                      << " handle_e78=" << wdRead32(0x398E78u)
+                                                      << std::endl;
+                                            // I.50/I.52 one-shot stall snapshot (first TWO dumps per episode):
+                                            // read the published EE kernel snapshot from this observer
+                                            // thread (outside step(), mutex-protected) so "what waits
+                                            // for what" (or a spin) is identifiable at the stall.
+                                            // I.52: dump 1 AND 2 give a seq/eeCycle two-point comparison --
+                                            // frozen => scheduler blocked at the stall; advancing => scheduler
+                                            // iterating (queue/selectReady inconsistency). Decides the I.52
+                                            // paradox (thread1 Ready+inQueue+running=0 not reconcilable with a
+                                            // looping run(), since selectReady() would pop a queued ready thread).
+                                            // status/waitReason printed as enum int -- EeThreadStatus:
+                                            // 0 Running 1 Ready 2 Waiting 3 WaitingSuspended 4 Suspended
+                                            // 5 Dormant; EeWaitReason: 0 None 1 Sleep 2 Semaphore
+                                            // 3 EventFlag 4 VSync 5 External 6 Mpeg. ir=inReadyQueue
+                                            // (st=1 + ir=0 => ready-orphan).
+                                            if (wdDumpCount <= 2)
+                                            {
+                                                const EeKernelSnapshot ss = runtime.eeScheduler().snapshot();
+                                                std::ostringstream ssSnap;
+                                                ssSnap << "[stall-snapshot] vblank=" << vb
+                                                       << " idle_ms=" << static_cast<long long>(wdIdleMs)
+                                                       << " dump=" << wdDumpCount
+                                                       << " seq=" << ss.sequence
+                                                       << " eeCycle=" << ss.eeCycle
+                                                       << " running=" << ss.runningThreadId
+                                                       << " nthreads=" << ss.threads.size();
+                                                for (const auto &t : ss.threads)
+                                                {
+                                                    ssSnap << " th(id=" << t.id
+                                                           << " st=" << static_cast<int>(t.status)
+                                                           << " wr=" << static_cast<int>(t.waitReason)
+                                                           << " wid=" << t.waitId
+                                                           << " pc=0x" << std::hex << t.pc << std::dec
+                                                           << " wv=" << t.waitEnterVblank
+                                                           << " wc=" << t.waitCount
+                                                           << " ir=" << (t.inReadyQueue ? 1 : 0)
+                                                           << " pr=" << t.readyQueuePriority << ")";
+                                                }
+                                                for (const auto &s : ss.semaphores)
+                                                {
+                                                    ssSnap << " sm(id=" << s.id
+                                                           << " c=" << s.count
+                                                           << " w=" << s.waiters << ")";
+                                                }
+                                                for (const auto &f : ss.eventFlags)
+                                                {
+                                                    ssSnap << " fl(id=" << f.id
+                                                           << " b=0x" << std::hex << f.bits << std::dec
+                                                           << " w=" << f.waiters << ")";
+                                                }
+                                                std::cerr << ssSnap.str() << std::endl;
+                                                // I.73 discrimination slot dump (gated by
+                                                // PS2X_MAIN_SEMA_DIAG, observation only): scene
+                                                // flags + worker/pump sema slots + pump stop flag
+                                                // + worker block, to map the C4/C8 slots to sema
+                                                // ids at the stall and read the frozen scene state.
+                                                if (std::getenv("PS2X_MAIN_SEMA_DIAG") != nullptr)
+                                                {
+                                                    std::ostringstream slotSnap;
+                                                    slotSnap << "[stall-snapshot:slots] vblank=" << vb
+                                                             << " scene_842c=" << wdRead32(0x2fc29cu)
+                                                             << " scene_8430=" << wdRead32(0x2fc2a0u)
+                                                             << " scene_8434=" << wdRead32(0x2fc2a4u)
+                                                             << " semaSlot_c0=" << wdRead32(0x2fc2c0u)
+                                                             << " semaSlot_c4=" << wdRead32(0x2fc2c4u)
+                                                             << " semaSlot_c8=" << wdRead32(0x2fc2c8u)
+                                                             << " th3_tid_cc=" << wdRead32(0x2fc2ccu)
+                                                             << " signal_sema_d0=" << wdRead32(0x2fc2d0u)
+                                                             << " semaSlot_d4=" << wdRead32(0x2fc2d4u)
+                                                             << " pump_thread_d8=" << wdRead32(0x2fc2d8u)
+                                                             << " pump_sema_dc=" << wdRead32(0x2fc2dcu)
+                                                             << " semaSlot_e0=" << wdRead32(0x2fc2e0u)
+                                                             << " semaSlot_e4=" << wdRead32(0x2fc2e4u)
+                                                             << " semaSlot_e8=" << wdRead32(0x2fc2e8u)
+                                                             << " semaSlot_ec=" << wdRead32(0x2fc2ecu)
+                                                             << " semaSlot_f0=" << wdRead32(0x2fc2f0u)
+                                                             << " semaSlot_f4=" << wdRead32(0x2fc2f4u)
+                                                             << " semaSlot_f8=" << wdRead32(0x2fc2f8u)
+                                                             << " pump_stop_5c8=" << wdRead32(0x2fc5c8u)
+                                                             << " worker_tid_35d700=" << wdRead32(0x35d700u)
+                                                             << " worker_sema_35d704=" << wdRead32(0x35d704u);
+                                                    std::cerr << slotSnap.str() << std::endl;
+                                                }
+                                                // I.76 diagnostics (observation only): executor phase
+                                                // marker + GS queue/worker state at the stall. Frozen
+                                                // seq/eeCycle/vblank => executor not cycling run(); the
+                                                // phase shows the last block point (1=loop top,
+                                                // 2=processEvent, 3=pcsx2gs::vsync enqueue, 4=dispatchIrq,
+                                                // 5=waitForEvent, 6=accountCycles/IOP flush). GS worker
+                                                // phase=2 + large procAgeUs + queueBytes>=limit =>
+                                                // adapter stall with queue backpressure.
+                                                if (std::getenv("PS2X_MAIN_SEMA_DIAG") != nullptr)
+                                                {
+                                                    std::ostringstream exSnap;
+                                                    exSnap << "[stall-snapshot:executor] vblank=" << vb
+                                                           << " phase=" << runtime.eeScheduler().executorPhase()
+                                                           << " hb=" << runtime.eeScheduler().executorHeartbeat()
+                                                           << " running=" << (runtime.eeScheduler().executorRunning() ? 1 : 0)
+                                                           << " execTid=" << runtime.eeScheduler().executorTidHash()
+                                                           << " mainTid=" << runtime.eeScheduler().mainTidHash()
+                                                           << " ownerTid=" << runtime.eeScheduler().eventMutexOwnerHash();
+                                                    EeEventQueueInfo eqi{};
+                                                    runtime.eeScheduler().inspectEventQueue(eqi);
+                                                    exSnap << " eqHeld=" << (eqi.held ? 1 : 0)
+                                                           << " eqEvents=" << eqi.eventsSize
+                                                           << " eqDeadlines=" << eqi.deadlinesSize
+                                                           << " eqCycleDue=" << eqi.cycleDueCount
+                                                           << " eqMinHostAgeUs=" << eqi.minCycleDueHostAgeUs
+                                                           << " eqNextDeadline=" << eqi.nextDeadlineCycle
+                                                           << " eqEeCycle=" << eqi.eeCycle
+                                                           << " eqCkpt=" << (eqi.checkpointPending ? 1 : 0)
+                                                           << " eqInvocations=" << eqi.pendingInvocationsSize
+                                                           << " eqStop=" << (eqi.stopRequested ? 1 : 0)
+                                                           << " eqDeterministic=" << (eqi.deterministic ? 1 : 0);
+                                                    EeLiveGuestInfo lgi{};
+                                                    runtime.eeScheduler().liveGuestInfo(lgi);
+                                                    const uint64_t guestNowUs = static_cast<uint64_t>(
+                                                        std::chrono::duration_cast<std::chrono::microseconds>(
+                                                            std::chrono::steady_clock::now().time_since_epoch())
+                                                            .count());
+                                                    exSnap << " liveTid=" << lgi.threadId
+                                                           << " guestExec=" << (lgi.executing ? 1 : 0)
+                                                           << " guestAgeUs=" << (lgi.dispatchSinceUs != 0u ? guestNowUs - lgi.dispatchSinceUs : 0u);
+                                                    if (lgi.hasContext)
+                                                    {
+                                                        exSnap << " livePc=0x" << std::hex << lgi.pc
+                                                               << " liveRa=0x" << lgi.ra
+                                                               << " liveSp=0x" << lgi.sp
+                                                               << std::dec;
+                                                    }
+                                                    pcsx2gs::QueueState qs{};
+                                                    if (pcsx2gs::queueState(qs))
+                                                    {
+                                                        const uint64_t nowUs = static_cast<uint64_t>(
+                                                            std::chrono::duration_cast<std::chrono::microseconds>(
+                                                                std::chrono::steady_clock::now().time_since_epoch())
+                                                                .count());
+                                                        exSnap << " gsQueueBytes=" << qs.queueBytes
+                                                               << "/" << qs.queueBytesLimit
+                                                               << " gsQueueSize=" << qs.queueSize
+                                                               << " gsWorkerPhase=" << qs.workerPhase
+                                                               << " gsWorkType=" << qs.workType
+                                                               << " gsProcAgeUs=" << (qs.procSinceUs != 0u ? nowUs - qs.procSinceUs : 0u)
+                                                               << " gsGifCalls=" << qs.gifCalls
+                                                               << " gsGifBytes=" << qs.gifBytes
+                                                               << " gsVsyncs=" << qs.vsyncs
+                                                               << " gsResets=" << qs.resets
+                                                               << " gsDropped=" << qs.dropped
+                                                               << " gsActive=" << (qs.active ? 1 : 0)
+                                                               << " gsReady=" << (qs.ready ? 1 : 0)
+                                                               << " gsStop=" << (qs.stop ? 1 : 0);
+                                                    }
+                                                     std::cerr << exSnap.str() << std::endl;
+                                                 }
+                                                 // Addendum-21 block-diag (observation only): native
+                                                 // block-point marker + aggregated counters at the
+                                                 // stall. op/opAgeUs identifies the native op the
+                                                 // executor is inside (kOpSceCdRead=1, kOpReadHostRange=2,
+                                                 // kOpSyscall=3, kOpGuestBranch=4); topDispatchPc
+                                                 // identifies the top-level dispatch driver. All
+                                                 // counters aggregated - no per-frame writes.
+                                                 if (ps2BlockDiag::enabled())
+                                                 {
+                                                     auto &bdMarker = ps2BlockDiag::marker();
+                                                     const uint8_t bdOp = bdMarker.op.load(std::memory_order_relaxed);
+                                                     const uint64_t bdEntryUs = bdMarker.entryUs.load(std::memory_order_relaxed);
+                                                     const uint64_t bdNowUs = static_cast<uint64_t>(
+                                                         std::chrono::duration_cast<std::chrono::microseconds>(
+                                                             std::chrono::steady_clock::now().time_since_epoch())
+                                                             .count());
+                                                     std::ostringstream bd;
+                                                     bd << "[block-diag] vblank=" << vb
+                                                        << " idle_ms=" << static_cast<long long>(wdIdleMs)
+                                                        << " dump=" << wdDumpCount
+                                                        << " topDispatchPc=0x" << std::hex
+                                                        << runtime.eeScheduler().topDispatchPc()
+                                                        << std::dec
+                                                        << " op=" << static_cast<int>(bdOp);
+                                                     if (bdOp != ps2BlockDiag::kOpNone && bdEntryUs != 0u)
+                                                     {
+                                                         bd << " opAgeUs=" << (bdNowUs - bdEntryUs)
+                                                            << " aux0=0x" << std::hex
+                                                            << bdMarker.aux0.load(std::memory_order_relaxed)
+                                                            << " aux1=0x" << std::hex
+                                                            << bdMarker.aux1.load(std::memory_order_relaxed)
+                                                            << " aux2=0x" << std::hex
+                                                            << bdMarker.aux2.load(std::memory_order_relaxed)
+                                                            << " markerPc=0x" << std::hex
+                                                            << bdMarker.pc.load(std::memory_order_relaxed)
+                                                            << std::dec;
+                                                     }
+                                                     static constexpr const char *kSysNames[12] = {
+                                                         "0x40", "0x41", "0x42", "0x43", "0x44", "0x45",
+                                                         "0x46", "0x47", "iRefer", "iPoll", "iSignal", "other"};
+                                                     const auto &bdSys = ps2BlockDiag::syscallAgg();
+                                                     for (int i = 0; i < 12; ++i)
+                                                     {
+                                                         const uint64_t c = bdSys[i].count.load(std::memory_order_relaxed);
+                                                         if (c != 0u)
+                                                         {
+                                                             bd << " sys[" << kSysNames[i] << "]=" << c
+                                                                << "/maxUs=" << bdSys[i].maxUs.load(std::memory_order_relaxed);
+                                                         }
+                                                     }
+                                                     const auto &bdCd = ps2BlockDiag::cdReadAgg();
+                                                     bd << " cdRead=" << bdCd.count.load(std::memory_order_relaxed)
+                                                        << "/fail=" << bdCd.failCount.load(std::memory_order_relaxed)
+                                                        << "/maxUs=" << bdCd.maxUs.load(std::memory_order_relaxed)
+                                                        << "/lastLbn=0x" << std::hex
+                                                        << bdCd.lastLbn.load(std::memory_order_relaxed)
+                                                        << std::dec
+                                                        << "/lastSectors=" << bdCd.lastSectors.load(std::memory_order_relaxed)
+                                                        << "/lastPc=0x" << std::hex
+                                                        << bdCd.lastPc.load(std::memory_order_relaxed)
+                                                        << std::dec;
+                                                     const auto &bdRh = ps2BlockDiag::readHostAgg();
+                                                     bd << " readHost=" << bdRh.count.load(std::memory_order_relaxed)
+                                                        << "/maxUs=" << bdRh.maxUs.load(std::memory_order_relaxed)
+                                                        << "/lastOff=" << bdRh.lastOffset.load(std::memory_order_relaxed)
+                                                        << "/lastBytes=" << bdRh.lastBytes.load(std::memory_order_relaxed);
+                                                     const uint32_t bdPathLen = ps2BlockDiag::lastPathLen().load(std::memory_order_relaxed);
+                                                     if (bdPathLen > 0u)
+                                                     {
+                                                         bd << " lastPath=" << std::string(ps2BlockDiag::lastPathBuf(), bdPathLen);
+                                                     }
+                                                     const auto &bdPages = ps2BlockDiag::branchPages();
+                                                     for (int i = 0; i < 64; ++i)
+                                                     {
+                                                         const uint64_t c = bdPages[i].load(std::memory_order_relaxed);
+                                                         if (c != 0u)
+                                                         {
+                                                             bd << " br[0x" << std::hex
+                                                                << (0x29A000u + static_cast<uint32_t>(i) * 0x100u)
+                                                                << "]=0x" << c << std::dec;
+                                                         }
+                                                     }
+                                                     bd << " brTotal=0x" << std::hex
+                                                        << ps2BlockDiag::branchTotal().load(std::memory_order_relaxed)
+                                                        << " brYield=0x" << ps2BlockDiag::branchYield().load(std::memory_order_relaxed)
+                                                        << " slowLogs=" << std::dec
+                                                        << ps2BlockDiag::slowLogCount().load(std::memory_order_relaxed);
+                                                     std::cerr << bd.str() << std::endl;
+                                                 }
+                                             }
+                                         }
+                                     }
+                                 }
+                                 if (s_slotTrace && stTraceCount < 20)
+                                {
+                                    const uint32_t stCur = stRead32(0x2FC7E4u);
+                                    if (stFirst)
+                                    {
+                                        stLast8774 = stCur;
+                                        stFirst = false;
+                                    }
+                                    else if (stCur != stLast8774)
+                                    {
+                                        ++stTraceCount;
+                                        const double stEl = std::chrono::duration<double>(ftNow - ftStart).count();
+                                        std::cerr << "[slot-trace] vblank=" << vb << " elapsed_s=" << stEl
+                                                  << " req8774=" << stLast8774 << "->" << stCur
+                                                  << " state9c=" << stRead32(0x39249Cu)
+                                                  << " stage_a0=" << stRead32(0x3924A0u)
+                                                  << " retry_a4=" << stRead32(0x3924A4u)
+                                                  << " retry_a8=" << stRead32(0x3924A8u)
+                                                  << " inflight_b4=" << stRead32(0x3924B4u)
+                                                  << " cdA_78a0=" << stRead32(0x2FC7D0u)
+                                                  << " cdB_7d78=" << stRead32(0x2FC2F8u)
+                                                  << " handle_e70=" << stRead32(0x398E70u)
+                                                  << " handle_e74=" << stRead32(0x398E74u)
+                                                  << " handle_e78=" << stRead32(0x398E78u)
+                                                  << std::endl;
+                                        stLast8774 = stCur;
+                                    }
+                                }
+                                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+                            }
+                        });
+                    }
+                    // Online 60fps sim-tick pacing (user requirement 2026-12-12): monotonic-clock
+                    // fixed tick aligning both seats' frame progression to a fixed rate.
+                    // PS2X_ONLINE_TICK_US>0 enables (16667 = 60fps); unset/0 = free-run (default,
+                    // behavior unchanged). Paces frame-progression timing ONLY - per-frame simulation
+                    // state/determinism is untouched (scheduler stays deterministic). Catch-up: behind
+                    // by <1 period the tick chains (next frame may run immediately = burst); behind by
+                    // >=1 period it re-anchors to now (no unbounded backlog; mirrors EeScheduler's
+                    // non-deterministic vblank re-anchor). Display vsync (PS2X_PCSX2GS_VSYNC) is a
+                    // separate optional; this pacing does not depend on it or on any peer refresh rate.
+                    const uint64_t onlineTickUs = []() -> uint64_t
+                    {
+                        const char *tickEnv = std::getenv("PS2X_ONLINE_TICK_US");
+                        return tickEnv != nullptr ? std::strtoull(tickEnv, nullptr, 10) : 0ull;
+                    }();
+                    const bool tickPacingEnabled = (onlineTickUs > 0);
+                    const std::chrono::microseconds tickPeriod{static_cast<int64_t>(onlineTickUs)};
+                    auto tickNext = std::chrono::steady_clock::now();
+                    auto paceToNextTick = [&]()
+                    {
+                        if (!tickPacingEnabled)
+                        {
+                            return;
+                        }
+                        const auto paceNow = std::chrono::steady_clock::now();
+                        if (paceNow < tickNext)
+                        {
+                            std::this_thread::sleep_until(tickNext);
+                        }
+                        const auto paceAfter = std::chrono::steady_clock::now();
+                        const auto tickBase = (paceAfter - tickNext > tickPeriod) ? paceAfter : tickNext;
+                        tickNext = tickBase + tickPeriod;
+                    };
+                    if (tickPacingEnabled)
+                    {
+                        std::cerr << "[online] tick pacing enabled tick_us=" << onlineTickUs << std::endl;
+                    }
+                    // Online loop-level timing (PS2X_ONLINE_LOOP_TIMING=1): decomposes BATTLE
+                    // iteration wall time into pumpNetwork / advanceOneFrame / peer-wait barrier.
+                    // Env-gated, measurement-only, default OFF = unchanged behavior. Added
+                    // 2026-12-12 after step2brk_battle showed a ~1.5s/frame unmeasured residual
+                    // (phase:adv totals ~65ms mean vs ~1.6s/frame battle wall) with zero rc=4
+                    // barrier events and near-idle CPU - the residual is outside phase:adv.
+                    const bool loopTimingEnabled = []() -> bool
+                    {
+                        const char *loopEnv = std::getenv("PS2X_ONLINE_LOOP_TIMING");
+                        return loopEnv != nullptr && loopEnv[0] != '\0' && loopEnv[0] != '0';
+                    }();
+                    uint64_t ltIters = 0;
+                    uint64_t ltPumpTotalUs = 0;
+                    uint64_t ltPumpMaxUs = 0;
+                    uint64_t ltIterTotalUs = 0;
+                    uint64_t ltIterMaxUs = 0;
+                    uint64_t ltBarrierEvents = 0;
+                    uint64_t ltBarrierRetries = 0;
+                    int64_t ltBarrierTotalMs = 0;
+                    if (loopTimingEnabled)
+                    {
+                        std::cerr << "[online] loop timing enabled" << std::endl;
+                    }
+                    // Stderr-free frame-time histogram (user directive 2026-12-15):
+                    // aggregate per-frame wall time in memory (main-thread-only
+                    // accumulation: no observer thread, no locks, no per-frame
+                    // writes), single end-of-run flush. Env-gated PS2X_FRAME_HISTO
+                    // (default off = one bool check per iteration, no production
+                    // impact). Motivation: stderr-writing observers (frame-timing)
+                    // block ~1-2s per write (KI-46 slow-write mechanism) and
+                    // serialize on the cerr mutex, crawling the run they measure.
+                    const bool frameHistoEnabled = []() -> bool
+                    {
+                        const char *v = std::getenv("PS2X_FRAME_HISTO");
+                        return v != nullptr && v[0] != '\0' && v[0] != '0';
+                    }();
+                    uint64_t histoLocalN = 0, histoSessionN = 0;
+                    uint64_t histoLocal[16] = {0};
+                    uint64_t histoSession[16] = {0};
+                    uint64_t histoLocalSum = 0, histoSessionSum = 0;
+                    uint64_t histoLocalMax = 0, histoSessionMax = 0;
+                    struct HistoTop { long long us = -1; uint64_t frame = 0; long long tsMs = 0; };
+                    HistoTop histoTopLocal[8], histoTopSession[8];
+                    const long long kHistoBoundsUs[15] = {250, 500, 1000, 2000, 4000,
+                                                          8000, 16000, 32000, 64000, 128000,
+                                                          256000, 512000, 1048576, 2097152,
+                                                          4194304};
+                    auto histoBucket = [&kHistoBoundsUs](long long us) -> int {
+                        for (int i = 0; i < 15; ++i) { if (us < kHistoBoundsUs[i]) { return i; } }
+                        return 15;
+                    };
+                    auto histoNote = [](HistoTop (&top)[8], long long us, uint64_t frame, long long tsMs) {
+                        if (us <= top[7].us) { return; }
+                        // Insertion into descending top-8: shift elements
+                        // smaller than us right, insert at p where the element
+                        // above is >= us (fix 2026-12-15: previous unconditional
+                        // top[0] overwrite on early break lost top[0] and let
+                        // fast frames into the top-8 list).
+                        int p = 7;
+                        while (p > 0 && top[p - 1].us < us) { top[p] = top[p - 1]; p--; }
+                        top[p] = HistoTop{us, frame, tsMs};
+                    };
+                    if (frameHistoEnabled)
+                    {
+                        std::cerr << "[online] frame-histo enabled" << std::endl;
+                    }
                     while (frameNo < onlineFrames)
                     {
+                        paceToNextTick();
                         uint8_t scene = 0;
                         const bool trusted = readScene(scene);
                         if (!inBattle)
                         {
-                            if (trusted && scene == 2)
+                            // Session start policy: entry (default) = first
+                            // trusted scene-enum-2 frame; ready = blackout
+                            // release (done-state edge while scene enum=2).
+                            // See sessionAtReady setup above the loop.
+                            bool sessionTrigger = false;
+                            if (sessionAtReady)
                             {
+                                const uint32_t st9c = readState32(0x39249Cu);
+                                if (st9c != readyLastState)
+                                {
+                                    readyLastState = st9c;
+                                    if (readyTraceCount < 128)
+                                    {
+                                        ++readyTraceCount;
+                                        std::cerr << "[ready-trace] frame=" << frameNo
+                                                  << " state9c=" << st9c
+                                                  << " scene=" << (trusted ? static_cast<int>(scene) : -1)
+                                                  << " done=" << ((st9c == 0x13u || st9c == 0xdU) ? 1 : 0)
+                                                  << std::endl;
+                                    }
+                                }
+                                const bool doneNow = (st9c == 0x13u || st9c == 0xdU);
+                                const bool doneEdge = doneNow && !readyWasDone;
+                                readyWasDone = doneNow;
+                                sessionTrigger = trusted && scene == 2 && doneEdge;
+                            }
+                            else
+                            {
+                                sessionTrigger = trusted && scene == 2;
+                            }
+                            if (sessionTrigger)
+                            {
+                                // Entry checksum gate (design point 3, 2026-12-15):
+                                // at blackout release (battle entry) exchange each
+                                // seat's entry-state hash over the charselect-sync
+                                // control channel. Proceed to GGPO on match; on
+                                // mismatch abort (do not play a desynced match);
+                                // fail-open on timeout/channel-dead so channel
+                                // health never blocks the match. With frame-tagged
+                                // input + common snapshot a mismatch is not expected;
+                                // snapshot re-sync insurance is NOT implemented (no
+                                // battle-entry asset; abort is safer than desync —
+                                // recorded as a future option in the task log).
+                                if (csSyncActive)
+                                {
+                                    const uint64_t entryHash = fnv1a64(rdram, PS2_RAM_SIZE);
+                                    csSync.sendChecksum(entryHash);
+                                    uint64_t peerHash = 0;
+                                    bool gotPeer = false;
+                                    const auto gateT0 = std::chrono::steady_clock::now();
+                                    const long long kGateTimeoutMs = 20000;
+                                    while (std::chrono::duration_cast<std::chrono::milliseconds>(
+                                               std::chrono::steady_clock::now() - gateT0).count() < kGateTimeoutMs)
+                                    {
+                                        if (csSync.takeChecksum(peerHash))
+                                        {
+                                            gotPeer = true;
+                                            break;
+                                        }
+                                        if (csSync.dead())
+                                        {
+                                            break;
+                                        }
+                                        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                                    }
+                                    if (gotPeer && peerHash != entryHash)
+                                    {
+                                        std::cerr << "[entry-gate] checksum MISMATCH frame=" << frameNo
+                                                  << " local=0x" << std::hex << entryHash
+                                                  << " peer=0x" << peerHash << std::dec
+                                                  << " -> aborting (no desynced match)" << std::endl;
+                                        std::_Exit(2);
+                                    }
+                                    else if (gotPeer)
+                                    {
+                                        std::cerr << "[entry-gate] checksum MATCH frame=" << frameNo
+                                                  << " hash=0x" << std::hex << entryHash << std::dec
+                                                  << " -> starting GGPO" << std::endl;
+                                    }
+                                    else
+                                    {
+                                        std::cerr << "[entry-gate] checksum exchange incomplete (timeout/dead)"
+                                                  << " frame=" << frameNo
+                                                  << " -> proceeding without gate (fail-open)" << std::endl;
+                                    }
+                                }
                                 // NAT traversal (default off = unchanged direct peer
                                 // via PS2X_GGPO_PEER). Resolve once at battle entry:
                                 // rendezvous returns the peer's observed public endpoint
@@ -599,6 +1692,22 @@ int main(int argc, char *argv[])
                                     break;
                                 }
                                 inBattle = true;
+                                if (sessionAtReady)
+                                {
+                                    // One-shot start-state record (aggregate):
+                                    // both seats log the same fields at session
+                                    // start so post-run comparison verifies
+                                    // alignment (GGPO does not cross-check
+                                    // state, §15.1).
+                                    std::cerr << "[online] session start at ready frame=" << frameNo
+                                              << " vblank=" << runtime.eeScheduler().currentVSyncTick()
+                                              << " state9c=" << readState32(0x39249Cu)
+                                              << " inflight_b4=" << readState32(0x3924B4u)
+                                              << " req_8774=" << readState32(0x2FC7E4u)
+                                              << " gate_874c=" << readState32(0x2FC7BCu)
+                                              << " handle_e78=" << readState32(0x398E78u)
+                                              << std::endl;
+                                }
                                 // Connection-mode badge (user requirement 2026-12-11:
                                 // never fall back to relay silently; show the mode at
                                 // match start and keep a subtle corner mark during the
@@ -609,19 +1718,238 @@ int main(int argc, char *argv[])
                                           << " session established" << std::endl;
                                 continue;
                             }
-                            if (!runtime.step(PS2Runtime::FrameInput{frameNo, onlineLocalButtons(frameNo)}))
+                            if (rtAt != 0 && frameNo == rtAt && !rtSaved)
+                            {
+                                runtime.saveState(rtSavedState);
+                                rtSaved = true;
+                                std::cerr << "[state-rt] saved frame=" << frameNo
+                                          << " hash=0x" << std::hex << fnv1a64(rdram, PS2_RAM_SIZE)
+                                          << std::dec << std::endl;
+                            }
+                            if (rtSaved && rtK != 0 && frameNo == rtAt + rtK && rtHashFirst == 0)
+                            {
+                                rtHashFirst = fnv1a64(rdram, PS2_RAM_SIZE);
+                                std::cerr << "[state-rt] probe-first frame=" << frameNo
+                                          << " hash=0x" << std::hex << rtHashFirst << std::dec << std::endl;
+                            }
+                            if (rtSaved && rtTo != 0 && frameNo == rtTo && !rtLoaded)
+                            {
+                                runtime.loadState(rtSavedState);
+                                rtLoaded = true;
+                                std::cerr << "[state-rt] loaded frame=" << frameNo
+                                          << " tick-rewound-to=" << rtAt << std::endl;
+                            }
+                            if (rtLoaded && rtK != 0 && frameNo == rtTo + rtK && rtHashAfter == 0)
+                            {
+                                rtHashAfter = fnv1a64(rdram, PS2_RAM_SIZE);
+                                std::cerr << "[state-rt] probe-after frame=" << frameNo
+                                          << " tick=" << (rtAt + rtK)
+                                          << " hash=0x" << std::hex << rtHashAfter << std::dec
+                                          << " match=" << (rtHashFirst == rtHashAfter ? 1 : 0) << std::endl;
+                            }
+                            // Charselect snapshot dump/load hooks (addendum 55/57 step 2).
+                            // Phase B (c) chrono (decisions/2026-12-15): measure saveState
+                            // and writeToFile separately (dump), readFromFile and loadState
+                            // separately (load) -> snapshot save/restore cost in ms.
+                            if (dumpAt != 0 && !dumpPath.empty() && frameNo == dumpAt && !dumped)
+                            {
+                                dumped = true;
+                                GameState dumpState{};
+                                const auto dumpT0 = std::chrono::steady_clock::now();
+                                runtime.saveState(dumpState);
+                                const auto dumpT1 = std::chrono::steady_clock::now();
+                                const bool ok = state_dump::writeToFile(dumpState, dumpPath);
+                                const auto dumpT2 = std::chrono::steady_clock::now();
+                                const long long saveMs =
+                                    std::chrono::duration_cast<std::chrono::milliseconds>(dumpT1 - dumpT0).count();
+                                const long long writeMs =
+                                    std::chrono::duration_cast<std::chrono::milliseconds>(dumpT2 - dumpT1).count();
+                                std::cerr << "[state-dump] frame=" << frameNo << " ok=" << (ok ? 1 : 0)
+                                          << " save_ms=" << saveMs << " write_ms=" << writeMs
+                                          << " rdram=0x" << std::hex << fnv1a64(rdram, PS2_RAM_SIZE) << std::dec
+                                          << " vblank=" << runtime.eeScheduler().currentVSyncTick()
+                                          << " path=" << dumpPath << std::endl;
+                            }
+                            if (loadAt != 0 && !loadPath.empty() && frameNo == loadAt && !loadedFromFile)
+                            {
+                                loadedFromFile = true;
+                                GameState loadState{};
+                                const auto loadT0 = std::chrono::steady_clock::now();
+                                const bool readOk = state_dump::readFromFile(loadState, loadPath);
+                                const auto loadT1 = std::chrono::steady_clock::now();
+                                if (readOk)
+                                {
+                                    runtime.loadState(loadState);
+                                    const auto loadT2 = std::chrono::steady_clock::now();
+                                    const long long readMs =
+                                        std::chrono::duration_cast<std::chrono::milliseconds>(loadT1 - loadT0).count();
+                                    const long long loadMs =
+                                        std::chrono::duration_cast<std::chrono::milliseconds>(loadT2 - loadT1).count();
+                                    std::cerr << "[state-load] frame=" << frameNo << " ok=1"
+                                              << " read_ms=" << readMs << " load_ms=" << loadMs
+                                              << " rdram=0x" << std::hex << fnv1a64(rdram, PS2_RAM_SIZE) << std::dec
+                                              << " vblank=" << runtime.eeScheduler().currentVSyncTick()
+                                              << " path=" << loadPath << std::endl;
+                                }
+                                else
+                                {
+                                    const long long readMs =
+                                        std::chrono::duration_cast<std::chrono::milliseconds>(loadT1 - loadT0).count();
+                                    std::cerr << "[state-load] frame=" << frameNo << " ok=0 (read/parse failed)"
+                                              << " read_ms=" << readMs
+                                              << " path=" << loadPath << std::endl;
+                                }
+                            }
+                            uint16_t p1Mask = 0xFFFFu;
+                            uint16_t p2Mask = 0xFFFFu;
+                            bool useP2 = false;
+                            if (csSyncActive)
+                            {
+                                // Frame-tagged charselect input (design point 2,
+                                // 2026-12-15): sample own input, tag it applyFrame =
+                                // frameNo + csDelay, store into the own-seat buffer and
+                                // send to the peer. Drain peer events into the peer-seat
+                                // buffer. Apply both ports from the buffers at frameNo
+                                // (always injected -- the csP2Applied "confirm gating"
+                                // asymmetry is gone). Seat-fixed mapping is inherent:
+                                // own -> own-seat buffer, peer -> peer-seat buffer.
+                                const uint64_t applyFrame = frameNo + csDelay;
+                                const uint16_t own = onlineLocalButtons(frameNo);
+                                if (localSeat >= 2)
+                                {
+                                    csBufP2[applyFrame] = own;
+                                }
+                                else
+                                {
+                                    csBufP1[applyFrame] = own;
+                                }
+                                csSync.sendInput(applyFrame, own);
+                                if (csSync.dead())
+                                {
+                                    std::cerr << "[charselect-sync] dead at frame=" << frameNo
+                                              << " (stopping; charselect window has no recovery)"
+                                              << std::endl;
+                                    break;
+                                }
+                                std::vector<charselect_sync::Event> csEvts;
+                                csEvts.clear();
+                                if (csSync.drainEvents(csEvts) > 0)
+                                {
+                                    for (const auto &ev : csEvts)
+                                    {
+                                        if (localSeat >= 2)
+                                        {
+                                            csBufP1[ev.applyFrame] = ev.mask; // peer = seat1
+                                        }
+                                        else
+                                        {
+                                            csBufP2[ev.applyFrame] = ev.mask; // peer = seat2
+                                        }
+                                    }
+                                }
+                                // Bounded wait for the peer input at the current frame.
+                                // Own buffer was filled at frameNo - csDelay (always
+                                // present). The peer's event tagged frameNo is sent by
+                                // the peer at the peer's frameNo - csDelay; if the peer
+                                // is briefly behind we wait (re-aligns the two machines).
+                                // Before the first peer event (not yet connected) there
+                                // is nothing to wait for: skip and apply the released
+                                // default (the common-snapshot LOAD resets pre-connect
+                                // skew).
+                                if (frameNo >= csDelay && csSync.receivedCount() > 0)
+                                {
+                                    const bool peerIsP1 = (localSeat >= 2);
+                                    const auto csWaitT0 = std::chrono::steady_clock::now();
+                                    while (true)
+                                    {
+                                        const bool have = peerIsP1
+                                                              ? csBufP1.count(frameNo) != 0
+                                                              : csBufP2.count(frameNo) != 0;
+                                        if (have || csSync.dead())
+                                        {
+                                            break;
+                                        }
+                                        const long long waitedMs =
+                                            std::chrono::duration_cast<std::chrono::milliseconds>(
+                                                std::chrono::steady_clock::now() - csWaitT0).count();
+                                        if (waitedMs >= csWaitTimeoutMs)
+                                        {
+                                            if (csMissingLogged < 8)
+                                            {
+                                                ++csMissingLogged;
+                                                std::cerr << "[charselect-sync] peer input missing at frame="
+                                                          << frameNo << " after " << waitedMs
+                                                          << "ms (applying released default)" << std::endl;
+                                            }
+                                            break;
+                                        }
+                                        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                                        csEvts.clear();
+                                        if (csSync.drainEvents(csEvts) > 0)
+                                        {
+                                            for (const auto &ev : csEvts)
+                                            {
+                                                if (localSeat >= 2)
+                                                {
+                                                    csBufP1[ev.applyFrame] = ev.mask;
+                                                }
+                                                else
+                                                {
+                                                    csBufP2[ev.applyFrame] = ev.mask;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                const auto it1 = csBufP1.find(frameNo);
+                                const auto it2 = csBufP2.find(frameNo);
+                                p1Mask = it1 != csBufP1.end() ? it1->second : 0xFFFFu;
+                                p2Mask = it2 != csBufP2.end() ? it2->second : 0xFFFFu;
+                                useP2 = true; // always inject both ports
+                            }
+                            else
+                            {
+                                // Non-csSync single-machine path (unchanged): P2a script
+                                // or released default; seat-fixed swap does not apply.
+                                useP2 = !scriptEventsP2.empty();
+                                p1Mask = onlineLocalButtons(frameNo);
+                                p2Mask = useP2 ? onlineP2Buttons(frameNo) : 0xFFFFu;
+                            }
+                            const auto hlT0 = std::chrono::steady_clock::now();
+                            if (!runtime.step(PS2Runtime::FrameInput{frameNo, p1Mask, p2Mask, useP2}))
                             {
                                 std::cerr << "[online] LOCAL step failed frame=" << frameNo << std::endl;
                                 break;
+                            }
+                            if (frameHistoEnabled)
+                            {
+                                const auto hlT1 = std::chrono::steady_clock::now();
+                                const long long us = static_cast<long long>(
+                                    std::chrono::duration_cast<std::chrono::microseconds>(hlT1 - hlT0).count());
+                                const long long tsMs = static_cast<long long>(
+                                    std::chrono::duration_cast<std::chrono::milliseconds>(
+                                        hlT1.time_since_epoch()).count());
+                                ++histoLocalN;
+                                histoLocal[histoBucket(us)]++;
+                                if (static_cast<uint64_t>(us) > histoLocalMax) { histoLocalMax = static_cast<uint64_t>(us); }
+                                histoLocalSum += static_cast<uint64_t>(us);
+                                histoNote(histoTopLocal, us, frameNo, tsMs);
                             }
                             ++frameNo;
                         }
                         else
                         {
+                            const auto lbT0 = std::chrono::steady_clock::now();
                             ggpo.pumpNetwork(0);
+                            const auto lbT1 = std::chrono::steady_clock::now();
                             bool advanced = ggpo.advanceOneFrame(onlineLocalButtons(frameNo));
+                            const auto lbT2 = std::chrono::steady_clock::now();
+                            bool hadBarrier = false;
+                            long long barrierMs = 0;
+                            long long barrierRetries = 0;
                             if (!advanced)
                             {
+                                hadBarrier = true;
                                 // §5.2 peer-wait barrier: rc=4 (PREDICTION_THRESHOLD)
                                 // means the peer lags; pumpNetwork keeps answering the
                                 // peer's sync requests and retry until recovery or
@@ -637,14 +1965,17 @@ int main(int argc, char *argv[])
                                     {
                                         break;
                                     }
+                                    ++barrierRetries;
                                     ggpo.pumpNetwork(10);
-                                    std::this_thread::sleep_for(std::chrono::milliseconds(45));
+                                    std::this_thread::sleep_for(std::chrono::milliseconds(peerWaitSleepMs));
                                     if (ggpo.advanceOneFrame(onlineLocalButtons(frameNo)))
                                     {
                                         recovered = true;
                                         break;
                                     }
                                 }
+                                barrierMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                                std::chrono::steady_clock::now() - peerWaitT0).count();
                                 if (!recovered)
                                 {
                                     std::cerr << "[online] advanceOneFrame failed frame=" << frameNo
@@ -653,6 +1984,39 @@ int main(int argc, char *argv[])
                                 }
                                 std::cerr << "[online] peer caught up at frame " << frameNo << std::endl;
                             }
+                            if (loopTimingEnabled)
+                            {
+                                const auto lbNow = std::chrono::steady_clock::now();
+                                const long long pumpUs = std::chrono::duration_cast<std::chrono::microseconds>(lbT1 - lbT0).count();
+                                const long long advUs = std::chrono::duration_cast<std::chrono::microseconds>(lbT2 - lbT1).count();
+                                const long long iterUs = std::chrono::duration_cast<std::chrono::microseconds>(lbNow - lbT0).count();
+                                ++ltIters;
+                                ltPumpTotalUs += static_cast<uint64_t>(pumpUs);
+                                if (static_cast<uint64_t>(pumpUs) > ltPumpMaxUs)
+                                {
+                                    ltPumpMaxUs = static_cast<uint64_t>(pumpUs);
+                                }
+                                ltIterTotalUs += static_cast<uint64_t>(iterUs);
+                                if (static_cast<uint64_t>(iterUs) > ltIterMaxUs)
+                                {
+                                    ltIterMaxUs = static_cast<uint64_t>(iterUs);
+                                }
+                                if (hadBarrier)
+                                {
+                                    ++ltBarrierEvents;
+                                    ltBarrierTotalMs += barrierMs;
+                                    ltBarrierRetries += static_cast<uint64_t>(barrierRetries);
+                                }
+                                std::cerr << "[online:loop] frame=" << frameNo
+                                          << " pump_us=" << pumpUs << " adv_us=" << advUs
+                                          << " barrier_ms=" << barrierMs
+                                           << " barrier_retries=" << barrierRetries
+                                           << " iter_us=" << iterUs << std::endl;
+                            }
+                            // Item 1 (2026-12-14): per-frame peer confirmed-frame
+                            // observable (env-gated inside logPeerStats: master
+                            // PS2X_ONLINE_INPUT_LOG or PS2X_ONLINE_OBS_PEERSTATS).
+                            ggpo.logPeerStats(frameNo);
                             uint8_t sceneAfter = 0;
                             if (readScene(sceneAfter) && sceneAfter != 2)
                             {
@@ -664,10 +2028,68 @@ int main(int argc, char *argv[])
                                 sessionStarted = false;
                                 continue;
                             }
+                            if (frameHistoEnabled)
+                            {
+                                // Session iteration wall time = pumpNetwork +
+                                // advanceOneFrame (incl. internal rollback
+                                // re-simulation) + peer-stats + scene read.
+                                const auto hsT1 = std::chrono::steady_clock::now();
+                                const long long us = static_cast<long long>(
+                                    std::chrono::duration_cast<std::chrono::microseconds>(hsT1 - lbT0).count());
+                                const long long tsMs = static_cast<long long>(
+                                    std::chrono::duration_cast<std::chrono::milliseconds>(
+                                        hsT1.time_since_epoch()).count());
+                                ++histoSessionN;
+                                histoSession[histoBucket(us)]++;
+                                if (static_cast<uint64_t>(us) > histoSessionMax) { histoSessionMax = static_cast<uint64_t>(us); }
+                                histoSessionSum += static_cast<uint64_t>(us);
+                                histoNote(histoTopSession, us, frameNo, tsMs);
+                            }
                             ++frameNo;
                         }
                     }
+                    frameTimingStop.store(true, std::memory_order_release);
+                    if (frameTimingThread.joinable())
+                    {
+                        frameTimingThread.join();
+                    }
+                    if (loopTimingEnabled)
+                    {
+                        std::cerr << "[online:loop-agg] iters=" << ltIters
+                                  << " pump_total_ms=" << (ltPumpTotalUs / 1000)
+                                  << " pump_max_us=" << ltPumpMaxUs
+                                  << " iter_total_ms=" << (ltIterTotalUs / 1000)
+                                  << " iter_max_us=" << ltIterMaxUs
+                                  << " barrier_events=" << ltBarrierEvents
+                                  << " barrier_total_ms=" << ltBarrierTotalMs
+                                  << " barrier_retries=" << ltBarrierRetries << std::endl;
+                    }
                     std::cerr << "[online] loop end frames=" << frameNo << " inBattle=" << inBattle << std::endl;
+                    ggpo.flushPeerStats(); // run-end flush of buffered peer-stats lines (addendum 51/54)
+                    ggpo.flushChecksumLog(); // run-end flush of buffered checksum lines (KI-46 fix, 2026-12-15)
+                    ggpo.flushSeatLog(); // run-end flush of buffered [ggpo:seat] lines (KI-46 SeatLog sibling fix, 2026-12-15)
+                    if (frameHistoEnabled)
+                    {
+                        // Single end-of-run flush (one line per phase): bucket
+                        // counts + sum + max + top-8 slowest (us@frame:tsMs).
+                        auto dumpHisto = [&](const char *phase, uint64_t n, const uint64_t (&h)[16],
+                                             uint64_t sum, uint64_t maxUs, HistoTop (&top)[8]) {
+                            std::cerr << "[frame-histo] phase=" << phase << " n=" << n
+                                      << " sum_us=" << sum << " max_us=" << maxUs << " buckets=";
+                            for (int i = 0; i < 16; ++i) {
+                                std::cerr << (i ? "," : "") << h[i];
+                            }
+                            std::cerr << " top8=";
+                            for (int i = 0; i < 8; ++i) {
+                                if (top[i].us < 0) { break; }
+                                std::cerr << (i ? "|" : "") << top[i].us << "@" << top[i].frame
+                                          << ":" << top[i].tsMs;
+                            }
+                            std::cerr << std::endl;
+                        };
+                        dumpHisto("local", histoLocalN, histoLocal, histoLocalSum, histoLocalMax, histoTopLocal);
+                        dumpHisto("session", histoSessionN, histoSession, histoSessionSum, histoSessionMax, histoTopSession);
+                    }
                     runtime.setConnectionBadge("");
                     if (sessionStarted)
                     {
@@ -827,7 +2249,7 @@ int main(int argc, char *argv[])
                                 break;
                             }
                             ggpo.pumpNetwork(10);
-                            std::this_thread::sleep_for(std::chrono::milliseconds(45));
+                            std::this_thread::sleep_for(std::chrono::milliseconds(peerWaitSleepMs));
                             ++waitAttempts;
                             if (ggpo.advanceOneFrame(testInput))
                             {
