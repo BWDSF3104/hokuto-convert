@@ -55,7 +55,7 @@
 
 - KI-46 / KI-48 = 解消、KI-47 = won't-fix 確定、KI-49 = 未解消（上欄の状態記載が実態）。
 - **解消/won't-fix 済 KI ファイル（46/47/48）の物理アーカイブはマイルストーンへ延期**: decisions/task 記録内のパス参照が移動で無効化するため、参照更新と一括でアーカイブする（運用ルール「解消時に同一作業で archive へ移動」からの記録された逸脱）。
-- 保留条件付き（主線を止めない): KI-42（vendor 同期＝milestone 型・タイミングは別判断）／profiles・incremental（再提示条件未達）／KI-45（ユーザー決定 2026-12-14 で mainline stall 調査から除外）／旧 main_dev_noltcg_ninja ツリー削除（ユーザー判断・exe 不使用は AGENTS.md 注記で恒久化済み）。
+- 保留条件付き（主線を止めない): KI-42（vendor 同期＝milestone 型・タイミングは別判断）／profiles・incremental（再提示条件未達）／KI-45（ユーザー決定 2026-12-14 で mainline stall 調査から除外）／旧 main_dev_noltcg_ninja ツリー削除（2026-12-15 削除済み・ユーザー承認・`kilo-safe-rmdir` ゴミ箱行き）。
 - 主線検証の合格条件への追加（ユーザー指示 2026-12-15）: **stage/RNG 一致**（checksum agreement）＋ **KI-49 再現有無**。
 
 ## アーカイブ済み（16 件）

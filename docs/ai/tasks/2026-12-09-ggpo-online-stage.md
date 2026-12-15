@@ -4907,6 +4907,7 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
 - **Firewall GUID Block rules（b114_exe・Public・Enabled）** = 据え置き（LAN 再実行に非関与: 誤 exe path + Public only・LAN=Private）。無効化は不要（state 変更を最小化）。
 - **launch 順序** = seat2（client・30s retry）を先・seat1（server）を retry 窓内に着信（barrier 下で両 seat 接続確立後に loop 入り）。
 - 新規の user 判断不要（barrier は addendum 72 follow-up＋委譲範囲内の自律判断・decisions 正典＋本節に記録・firewall 据え置きも記録）。
+- **旧ビルドツリー削除（side task・ユーザー承認 2026-12-15）**: `scratch/build/PS2Recomp_main_dev_noltcg_ninja` を削除（`kilo-safe-rmdir` → ゴミ箱・復元可能）。削除前に stale 旧ツリー確認（最終更新 2026-12-07・cache `CMAKE_HOME_DIRECTORY` = 削除済 `scratch/vendor/PS2Recomp`・findstr 実測）、削除後に現行ツリー（`PS2Recomp_unified_dev_noltcg_ninja`）＋コピーフォルダ無傷確認。「据え置き/user 判断」記録（AGENTS.md line 116・known-issues/index.md line 58・KI-20261215-48 line 30）を「削除済み」へ更新。保全コミット 42fc698（変更前現状態）＋本記録コミットを push。
 
 ## 完了時 Memory Bank 操作
 
