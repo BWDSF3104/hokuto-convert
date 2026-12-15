@@ -38,10 +38,10 @@
 - 調査用 build: dedicated 出力先（別 slug/build dir）＋ manifest で区別。**現時点では不要**（計測は判定 exe＋既存 env gate・読み取り中心で可）；新 observer/計装/実験最適化が必要になったら調査用 build（分離）＋ manifest 記録。
 - manifest 機構は特定済（準備・2026-12-15）: `tools/build/source_manifest.py`（build 後実行・exe が必要）が (a) exe 隣 sidecar `<exeDir>/ps2EntryRunner.manifest.json`（run gate が読取）＋ (b) repo copy `build-manifests/<slug>.json`（hash のみ・commit 安全）を出力。記録内容: git branch/HEAD/dirty+diff hash、generated aggregate sha256、third_party aggregate sha256、ELF sha256、build config（flags/PS2X options・CMakeCache）、機械的 flag チェック（/GL /LTCG arch:AVX2 fp:fast）、exe sha256/size/mtime。`tools/build/verified_release_exes.json`＝検証済み release exe allowlist（pre-manifest exe エントリ・現行は .114 製 Release LTCG 1 件のみ・sha256 0CDFD063…／size 59958272・local copy scratch/b114_exe/）。`tools/build/compare_manifests.py`＝manifest 比較。**判定用 vs 調査用の区別**: 判定＝Release LTCG（`vs_main_release_ltcg.ps1` → `PS2Recomp_unified_release_ltcg` ツリー）＋その slug manifest／調査＝dedicated slug＋dedicated 出力ツリー＋自 manifest。slug・出力ディレクトリ・manifest（flags＋exe hash）で判別可能にする。`build-manifests/` ディレクトリは未生成（source_manifest.py 初回実行で作成・exe 隣 sidecar も build 時生成）。run header は `tools/run/run_log_header.ps1`。
 
-**測定場所**: **.104 local Release LTCG**（steady 基準 12.6-13.8ms と比較可能・csync_verify/h-run は .104 local）。AGENTS.md「FPS 調査→.114 remote（local runner 禁止）」ルールとの緊張: 本調査はユーザー指示が .104 中心（.104 headroom 参照／Release LTCG 判定／Strata 停止しない）＋ .104 local steady 基準と比較可能なため **.104 local と解釈**（flag・user が .114 望めば移設）。local runner 同時1本・item2 検証 run と直列化。
+**測定場所**: **.104 local Release LTCG 確定（ユーザー決定 2026-12-15・受領 07:59 UTC）**。理由: 既存 steady 基準（12.6-13.8ms/frame・.104 local 実測）と同じ機・同じ条件で直接比較し改善幅を判定するため。旧規則「FPS 調査→.114 remote（local runner 禁止）」は旧 FPS 線（決着済み）・R004 文脈の規則で、今回の新規調査はユーザー決定により `.104` local が例外（AGENTS.md 規則文言は実態に合わせて整理済・`docs/ai/decisions/2026-12-15-perf-investigation-location-dot104.md`・本調査限定）。local runner 同時 1 本・他の run と直列化。
 
 ### 次工程（測定 run・競合しないタイミング）
-item2 build 検証（chkdefer・進行中）完了 → item2 検証 run（steady 前後＋checksum 一致/drift 0）→ その後本調査の測定 run（item1 シングル uncapped／item2 内訳／item3 code 検査／item4 分析）。run は直列（競合なし）。調査用 build は新 observer 必要時のみ（分離＋manifest）。
+item2 検証 PASS（完了・bbcc266・drift 0/rate 1.0＋checksum op 2760→15us skip）。ユーザー指示（07:10）どおり config-file 実装の後に本調査の測定 run（item1 シングル uncapped／item2 内訳／item3 code 検査／item4 分析）。測定場所 .104 local（ユーザー確定）。run は直列（競合なし・local runner 同時 1 本）。調査用 build は新 observer 必要時のみ（dedicated 出力＋manifest・判定 exe 上書き禁止・計測用変更を判定 build へ混入させない）。
 
 ## Verification
 
