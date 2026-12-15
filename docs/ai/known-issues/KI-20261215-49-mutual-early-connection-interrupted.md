@@ -39,6 +39,39 @@ ki47_verify run（unified dev ninja exe・vendor 88de615（KI-47 修正含）・
 - 症状自体は今夜のタスクに非 block（修正は revert 済・current 挙動は pre-fix と同一）。GGPO online 品質（library の disconnect 宣言積極性・dev exe timing 相互作用）の別調査対象。
 - 明日の実機テスト（HID・実 session・release exe 994df2d）で本症状が現れる場合の初期調査材料として記録。
 
+## 発生条件絞込＋仮説序列＋LAN 観測計画（2026-12-15 並行調査・読み取りのみ）
+
+### 発生条件の絞込（コード＋control/revert 実測 grounding）
+
+- **1006 発火層 = GGPO library network 層**（runner コードは発火しない）。`ggpoSession_onEvent`（ggpo_session.cpp:227-255）は 1006 を **default case（log のみ）** — current code（revert 後・994df2d 状態＋frame-tagged＋barrier・vendor e6232c6）は **1006 を終了信号として消費しない** → degraded continuation（生存可能）。`advanceOneFrame`（ggpo_session.cpp:581-588）は disconnectFlags を capture するが **未検査**（握りつぶし・pre-fix 挙動維持）。
+- **早期終了には terminal semantics（revert 済）が必要**: KI-49 の「相互早期 1006＋早期終了（6509/6518・target 未到達）」は verify run（dev exe＋KI-47 修正 terminal semantics 88de615）でのみ観測。修正は revert 済（2274040）。control（release exe・pre-fix）＋revert run（reverted dev exe）実測: **1006 発生するが生存完走**（seat1 6700・rc=4 ×144/×67/×31 intermittent recovery）。⇒ 早期終了は **terminal semantics 修正固有**；相互早期 1006 自体は terminal semantics 無しでは生存可能。
+- **one-off 可能性**: revert run で早期終了は再演されず → verify run の 6509/6518 は one-off 可能性（根因未確定だが影響限定: terminal semantics 修正下でのみ顕在化・修正は revert 済）。
+- **current code の挙動予測**: terminal semantics 無し → LAN run で 1006 が発生しても log only → degraded continuation → 完走（control/revert 準拠）。
+
+### 仮説序列（証拠強弱）
+
+1. **[強] rc=4（PREDICTION_THRESHOLD）→ library disconnect 宣言**: control/revert で rc=4 storm の後段に 1006。rc=4 = peer の confirmed input 待ち（frames_behind）。LAN（実ネットワーク・loopback より高 latency）は rc=4 増の可能性。ただし disconnect_timeout=4250 が実測 wall（~0.5-1s）と不一致 → timeout 駆動而非定か（library 内部・未確認）。
+2. **[中] scenario/dev exe 固有**: verify run = dev exe（LTO OFF・unity）＋target 不一致（6600/6700）＋frame_delay=2＋loopback。control（release・不一致）・revert（dev・不一致）とも生存 → dev exe 単独では早期終了ではない（terminal semantics 無しでは生存）。target 不一致は scenario 特徴（LAN は 7500/7500 一致 → 本仮説は LAN で未検証）。
+3. **[弱] loopback socket 状態**: verify = loopback。LAN = 実ネットワーク（別 socket）。LAN で 1006 が発火するか未検証。
+4. **[除外] KI-47 修正 regression**: 修正 code path は 1006 を生成しない（library network 層発火）・修正は revert 済 → 修正 regression では NOT。
+
+### LAN run 観測計画（仮説判定）
+
+LAN run（release exe・7500/7500 一致・frame-tagged＋barrier・実ネットワーク）の seat1/seat2 err log 観測項目:
+
+1. **`[ggpo:event] code=` 列挙**: 1003（RUNNING）/1004（PEER_DISCONNECTED）/1006（CONNECTION_INTERRUPTED）/1007（RESUMED）— 相互早期 1006 は発生するか・どの session frame か。
+2. **1006 の生存性**: 1006 後 session は 7500 完走するか（degraded continuation）・早期終了か（terminal semantics 無し → 完走期待・早期終了 → 新機構調査）。
+3. **rc=4 頻度**: LAN latency/jitter → rc=4 増？1006 は rc=4 storm の後段か（仮説1 判定）。
+4. **disconnect_timeout 値**: 4250 か・異なるか・wall/session frame との関係（仮説1 timeout 駆動判定）。
+5. **1006 発生時 checksum rate**: degraded continuation（peer 入力 zero-clear・両 seat 対称）→ rate 1.0 か（対称 zero-clear → 一致期待・divergence → zero-clear 非対称）。
+6. **first_divergence**: 前回 LAN（549・divergence 確認準備）との比較。
+
+**判定マトリクス**:
+- 1006 不在＋rate 1.0 → KI-49 = verify run 固有 one-off・クローズ（current code 健全）。
+- 1006 あり＋生存完走＋rate 1.0 → control/revert 準拠（1006 生存可能・健全）・KI-49 早期終了 = terminal semantics 固有（revert 済）確認。
+- 1006 あり＋早期終了 → **想定外**（current code は terminal semantics 無し）→ 新機構（library 内部/disconnectFlags 経路）調査。
+- 1006 あり＋divergence（rate <1.0）→ zero-clear 非対称 or session divergence・divergence cluster と連動調査。
+
 ## 関連
 
 - KI-20261215-47（peer-exit orphan hang・修正検証中に本症状を発見）/ `docs/ai/decisions/2026-12-15-ki47-peer-disconnect-clean-exit.md`

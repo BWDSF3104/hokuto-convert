@@ -4909,6 +4909,52 @@ user 指示: 「起動時に直接 VS 2P 画面へ飛ばして同期開始」（
 - 新規の user 判断不要（barrier は addendum 72 follow-up＋委譲範囲内の自律判断・decisions 正典＋本節に記録・firewall 据え置きも記録）。
 - **旧ビルドツリー削除（side task・ユーザー承認 2026-12-15）**: `scratch/build/PS2Recomp_main_dev_noltcg_ninja` を削除（`kilo-safe-rmdir` → ゴミ箱・復元可能）。削除前に stale 旧ツリー確認（最終更新 2026-12-07・cache `CMAKE_HOME_DIRECTORY` = 削除済 `scratch/vendor/PS2Recomp`・findstr 実測）、削除後に現行ツリー（`PS2Recomp_unified_dev_noltcg_ninja`）＋コピーフォルダ無傷確認。「据え置き/user 判断」記録（AGENTS.md line 116・known-issues/index.md line 58・KI-20261215-48 line 30）を「削除済み」へ更新。保全コミット 42fc698（変更前現状態）＋本記録コミットを push。
 
+## 追加74（2026-12-15 午後）: 並行調査記録（Release build 待ち・読み取りのみ）— LAN divergence 確認項目 / 速度原因候補
+
+**文脈**: LAN 検証（追加73）の Release LTCG rebuild（`csbarrier_release_build`）待ち中の分析。ユーザー委譲の並行調査 3 項目（読み取りのみ・コード変更なし）。item 1（KI-49 root cause）は `docs/ai/known-issues/KI-20261215-49-mutual-early-connection-interrupted.md` §「発生条件絞込＋仮説序列＋LAN 観測計画」に記録。item 2/3 は本節。
+
+### item 2: LAN divergence 確認項目（順序＋判定基準）
+
+grounding: 追加71 item 4 LAN attempt 3（rate 0.985 / first_divergence 549 / cluster 3 / rollback repair / KI-49 再現）。frame-tagged＋barrier 後 loopback は checksum rate 1.0（追加72/73）→ LAN divergence は RTT/jitter 影響の新たな観測対象。
+
+**確認順序（LAN run で divergence を見る順序）**:
+1. **charselect entry drift**: 両 seat entry 一致か。（frame-tagged 目標 = drift 0。drift ≠ 0 なら csSync 路径帰属で session に進まない。）
+2. **checksum rate**: session 全体の rdram 一致率。（loopback = 1.0。LAN < 1.0 → first_divergence frame 記録。）
+3. **divergence cluster 形状**: 単発 / cluster / sustained。（追加71 = transient 3 cluster＋rollback repair 再一致。cluster＋repair → transient。sustained → systemic。）
+4. **rc=4（PREDICTION_THRESHOLD）相関**: divergence frame と rc=4 storm の時間相関。（LAN latency → rc=4 増 → divergence。相関なら network jitter＋prediction 帰属。）
+5. **rollback 深度 / load 回数**: divergence が rollback repair されるか。（追加71: seat1 load n=1 / seat2 load n=8。repair → transient。未 repair → sustained。）
+
+**判定基準**:
+- entry drift 0 + rate 1.0 + gate MATCH → LAN 完全一致達成（frame-tagged＋barrier の RTT/jitter 耐性実証）。
+- entry drift 0 + rate < 1.0 + cluster + rc=4 相関 + rollback repair → LAN jitter 由来 transient divergence（非block。csDelay 増量 / prediction threshold / rollback 深度を follow-up 検討）。
+- entry drift ≠ 0 → csSync 路径の LAN regression（frame-tagged loopback 達成済 → asset 配布 / RTT 等 LAN 固有因子を疑う）。
+- rate < 1.0 + sustained（未 repair）→ systemic divergence（zero-clear 非対称 / session divergence 調査。KI-49 観測と連動）。
+
+### item 3: 速度原因候補＋LAN 後測定/対策候補
+
+grounding: 追加71 item 2（速度帰属）＋ item 5（4.5-5fps 出所）＋ item 4 LAN timing＋`reference/ps2-performance-baseline.md`。
+
+**速度原因候補（帰属済み/未確定・単純帰属しない）**:
+1. **boot spike**（frame 0=1.13s / 2=1.04s / 644=2.45s）: frame 0-2 = 起動バースト競合（harness pwsh 起動＋OS サービス / Memory Compression / backgroundTaskHost / total 50-60%）。frame 644 = runner 内部 load/読みクラス候補（slow sceCdRead 級 / S: SMR CD/asset read / CPU 総量中程度 / isolated せず候補記録）。
+2. **session spike**（frame 6509 6.68s / max 0.82s）: peer-wait barrier idle-wait = GGPO pacing（peer pace 待ち / top5 に runner 不在 / total 9-21% = CPU 競合ではない）。RuntimeBroker 1.4-1.6s = OS noise 候補（secondary）。Strata は全 spike top5 不在 = 相関因子ではない（観測継続・停止せず）。
+3. **steady**: session avg 13.87ms（~72fps / iteration wall）vs [ggpo:timing] 派生 ~19ms = 一部操作の重なり/amortization（両値記録）。LAN timing（追加71 item 4）: save avg 4044us（seat1）/ 3408us（seat2）・step avg 6778us（seat1）/ 5859us（seat2）・saveState 1797us・checksum 2212us。
+4. **4.5-5fps**: 現行 build 再現せず（release・観測 OFF: overall 101-119fps / session ~48-52fps / 集計 level <40fps 区間なし）。crawl 級（win_rate 0・vblank 停滞・runner CPU 7-11%）は stderr observer ON 時のみ再現（汚染）。出所未確定（候補: baseline guest_vps 5-7 歴史的 build / 汚染済み fps_equiv 言い換え / 記憶）→ 未解決として記録（user の元観測出所確認 or 現行 build histogram で 4.5-5 bucket window 実測を推奨）。
+
+**LAN 後測定/対策候補（LAN 検証後に実施・実装は gate）**:
+- **測定**: histogram observer（PS2X_FRAME_HISTO）で現行 build（frame-tagged＋barrier）の速度区間実測 → 4.5-5fps 級 bucket window（160-220ms）存在判定＋LOCAL（title/boot/charselect）/session 区間分布。
+- **対策候補（未確定・証拠を記録して判断後に実装）**:
+  - boot spike: 起動バースト競合の低減（harness stagger / OS サービス優先度調整）— 起動クラスは一時的で steady への影響小。
+  - session spike（peer-wait）: GGPO pacing は同期機構（待ちは期待動作）→ idle-wait 低減 = 同期 semantics 変更（risk / gate）。frame_delay / prediction threshold 検討。
+  - steady save: save 頻度 / delta-save（incremental）候補（既存 delta-save 記録「フレーム ≈ 4-7ms」）→ steady 改善に delta-save 採用を評価。
+  - CD 読み候補（boot 中盤）: sceCdRead 高速化 / asset preload—外部依存（S: SMR CD）、候補記録残る。
+- **Strata は停止しない**（ユーザー指示）。速度主線を先頭に置く（追加71 §「主線検証の合格条件」: 速度主線を先頭へ）。
+
+### 判断事項（記録）
+
+- 並行調査 item 1/2/3 = 読み取り分析（コード変更なし）。item 1 → KI-49 file / item 2/3 → 本節。
+- item 2/3 は今後の LAN run＋速度作業の確認/対策計画（実装は gate: LAN 検証で実測 → 対策実施）。
+- 新規の user 判断不要（分析記録。対策の実装は LAN 検証後＋判断事項記録）。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除
