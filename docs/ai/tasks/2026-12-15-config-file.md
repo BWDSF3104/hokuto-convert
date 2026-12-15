@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-15
-**Next Action**: 読み取り中心の準備中: 環境変数棚卸し/分類＋controller_map.ini 形式確認＋設定ファイル方式（形式/優先順位/起動時ログ/フォールバック）計画。実装は item2（速度改善検証）区切り後・性能調査の前。build 検証は止めない。
+**Next Action**: item2（速度改善検証）完了（bbcc266）。ユーザー順序どおり config-file 実装が次: 設計判断 a-e（推奨・異議なければ推奨で進行）→ settings.ini＋INI parser（key 単位フォールバック）＋優先順位 env>config>default＋起動時有効設定ログ＋破損/誤値フォールバック＋dev-only 除外 → 既定挙動不変検証（checksum 一致/drift 0・Release LTCG 判定）→ commit/push → その後 perf-investigation。build 検証は止めない。
 
 ## 意図 / 背景
 

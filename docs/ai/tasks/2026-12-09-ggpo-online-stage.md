@@ -2,7 +2,7 @@
 
 **Status**: 進行中（追加73: LAN 検証 — attempt 6 成立＝初回 valid LAN run（barrier 接続・entry drift 0・gate MATCH 0xb7e8a4aed5564e3a・完走 7500 inBattle=1・crawler 不在）・KI-49 1006 再現 non-fatal（seat2）・attempt 4/5 不成立→6 成立。Release LTCG＋loopback 3条件＋.114 転送完了。finding: launch_runner null ExitCode 偽 failure 報告）
 **Date**: 2026-12-09
-**Next Action**: LAN 検証核心合格条件充足→次候補: (a) 速度の残り（起動時スパイク/LOAD 前 stall/追加74 item 3） (b) KI-49 root cause 深掘り（1006 LAN 再現データ/KI-49 file 更新） (c) launch_runner null ExitCode 修正（1 行/tool 変更=gate/user 判断待ち）。backlog 同期。
+**Next Action**: 追加76: item1 ミラー同期（76b6ffc/03757e7）＋item2 checksum 遅延化 検証 PASS（B/C 同期 bbcc266・csync drift 0/rate 1.0・checksum op 2760→15us skip ~2.74ms・per-frame end-to-end は loopback noise/LAN 基準非同条件で op レベルが clean 数）＋item3 vendor 監査完了。残 item4（incremental LTCG）/item5（boot spike）は config-file/perf 後（ユーザー順序 07:10）。
 
 ## 意図 / 背景
 
