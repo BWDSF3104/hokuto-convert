@@ -423,6 +423,7 @@ bool Ps2GgpoSession::startSession(int numPlayers, unsigned short localPort, int 
         std::cerr << " peer=" << peerIp << ":" << peerPort;
     }
     std::cerr << std::endl;
+    std::cerr << "[ggpo] delta-save gate: " << (ggpoDeltaSaveEnabled() ? "ON" : "OFF") << std::endl;
     return true;
 }
 
