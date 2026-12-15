@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-15
-**Next Action**: 読み取り中心の準備中: 4項目の測定方式（pacing/uncapped 制御・GS backend 現況・perf 計装・generated code 構造）を確認中。測定 run は item2 build 検証完了後・競合しないタイミングで実施。判定 .104 local Release LTCG（steady 基準 12.6-13.8ms と比較可能）。
+**Next Action**: item1 完了: single uncapped avg 293fps / heavy 121-200fps(=5-8.3ms・online step 5-8ms 整合)。online 減速は GGPO save/checksum/sync overhead 側(checksum は item2 遅延化で~0)。次: item2 内訳分解 / item3 code 検査 / item4 分析。run 直列・deep 内訳は調査用 build 要(dedicated+manifest)
 
 ## 意図 / 背景
 
@@ -40,8 +40,22 @@
 
 **測定場所**: **.104 local Release LTCG 確定（ユーザー決定 2026-12-15・受領 07:59 UTC）**。理由: 既存 steady 基準（12.6-13.8ms/frame・.104 local 実測）と同じ機・同じ条件で直接比較し改善幅を判定するため。旧規則「FPS 調査→.114 remote（local runner 禁止）」は旧 FPS 線（決着済み）・R004 文脈の規則で、今回の新規調査はユーザー決定により `.104` local が例外（AGENTS.md 規則文言は実態に合わせて整理済・`docs/ai/decisions/2026-12-15-perf-investigation-location-dot104.md`・本調査限定）。local runner 同時 1 本・他の run と直列化。
 
-### 次工程（測定 run・競合しないタイミング）
-item2 検証 PASS（完了・bbcc266・drift 0/rate 1.0＋checksum op 2760→15us skip）。ユーザー指示（07:10）どおり config-file 実装の後に本調査の測定 run（item1 シングル uncapped／item2 内訳／item3 code 検査／item4 分析）。測定場所 .104 local（ユーザー確定）。run は直列（競合なし・local runner 同時 1 本）。調査用 build は新 observer 必要時のみ（dedicated 出力＋manifest・判定 exe 上書き禁止・計測用変更を判定 build へ混入させない）。
+### item1 測定結果（シングル uncapped・2026-12-15・判定 exe）
+
+**run**: `single_speed_run.ps1`（user directive 2026-12-13 template）＋判定 exe（`PS2Recomp_unified_release_ltcg` Release LTCG checksum 遅延化 build・60067328B・default dev exe を `-ExePath` 上書きし dev 性能比較回避）。single mode（GGPO/online env 全 clear）／uncapped（PS2X_HOST_TARGET_FPS 未設定）／`PS2X_FRAME_TIMING=1` THROTTLE_MS=1000（集計 ~0.5% cost）／GPU GS（pcsx2 AUTHORITATIVE=1・2026-12-11 GPU 既定決定遵守）／SCHED_DETERMINISTIC=1／ISO 引数（`scratch/extracted/SLPM_666.60`）／window 150s／exit=0／profile `scratch/perf_item1_single_uncapped_profile.log`。
+
+**結果**: windows=145／below60=1／below30=1／min_rate=2.0/s（boot 初 window）／**avg_rate=293.1/s**／last_vblank=43072。rate 系列: fast 面 500+/s（boot/遷移面）、heavy 面 121-200/s。
+
+**解釈**: シングル uncapped は 60fps を大きく超過（avg 293fps=3.4ms/frame 級）。heavy 面 121-200fps=5-8.3ms/frame は online step 内訳（5-8ms）と整合。online 72-79fps（12.6-13.8ms）= step（5-8ms）＋save（2.1ms）＋checksum（2.7ms）＋sync。→ **素のシングル速度は bottleneck でなく、online の減速は GGPO overhead（save/checksum/sync）側**。item2（checksum 遅延化・検証済 bbcc266）で checksum 2.7ms→~0 済。
+
+**caveat／限界**:
+- single mode 無入力 → attract/menu/demo 面（実バトル未到達。heavy 面に demo battle 含む可能性はあるが battle 固有シングル性能は未測定・battle 固有比較には input automation 要）。
+- guest pacing（kVBlankPeriod=16667us）は 60fps hard cap でなく uncapped で 293fps 到達 — 「uncapped で guest pacing も外すか」問い: 実測 uncapped は既に全速（pacing は 60 制限ではない）。
+- 測定 exe = 判定 exe（checksum 遅延化 build・config-file 変更なし）。config-file は no-op 既定で性能無関係。
+- build 混入なし（判定 exe＋既存 FRAME_TIMING gate・新 observer 勿・調査用 build 不要）。
+
+### 次工程（測定 run）
+item1 完了（single uncapped avg 293fps・heavy 121-200fps・上記）。次: item2（内訳分解: 判定 exe＋既存 env gate FRAME_HISTO/GS_STATS/save-checksum timing で basic 内訳可；deep guest/IOP/scheduler 分解は新 observer → 調査用 build（dedicated 出力＋manifest）要）／item3（再コンパイルコード質: generated code＋dispatch 機構の読み取り検査）／item4（ノートPC級目標: item1/2 結果使用の分析）。run は直列（local runner 同時 1 本）。
 
 ## Verification
 
