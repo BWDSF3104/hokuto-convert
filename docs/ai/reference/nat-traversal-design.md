@@ -99,3 +99,4 @@
 - sema4/9/10 デッドロック機構: **保留決定済み（2026-12-11・再発時に証拠を元に再判断）**。本設計とは無関係。
 - GGPO 転送の実装証拠: `scratch/ggpo_build_test/src/lib/ggpo/network/udp_proto.cpp:14-18,182-224,266-270,385-389`。
 - runbook: `docs/ai/reference/online-match-runbook.md`（NAT 対応後の一手順はここに追記）。
+- 外部接続テスト準備（2026-12-16）: `docs/ai/reference/nat-external-test-prep.md`（接続手段選択肢・ノートPC側準備物・手順・判定基準。実施はユーザーのタイミング待ち）。

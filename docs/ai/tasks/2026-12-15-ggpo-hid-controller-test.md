@@ -87,6 +87,52 @@
 1. **決定論 19 フレーム過渡乖離の帰属**: rollback/barrier recovery artifact（期待どおり・再収束）か real gap（深計測要）。**推奨: rollback recovery の過渡窓として許容**（理由: 8248 再収束・252 フレーム clean・run 完走・恒久 desync なし・実機入力→rollback と整合）。clean drift-0 を実機入力でハード要件とするなら、終端 step stall（1.7-1.85s）を root trigger として調査（深計測要・ObsChecksum のみログでは限界）。
 2. **「試合終了後自動停止 CPU 戦」のフォロー**: 「自動停止」は正常終端（15000 到達）。「CPU 戦」は logs から確認不能（online runner は scene/match/CPU 非ログ）。**推奨: 機能的問題がなければフォロー不要**（理由: run は clean 完走・自動停止は target 到達）。試合後挙動の明確化が必要なら scene/match ログ追加の別調査（ユーザー判断）。
 
+## フォロー調査（2026-12-16・ユーザー item2: 原因と外部接続時の影響・周期 checksum 要否）
+
+### 原因分析（ログ証拠・コード読解）
+
+**(a) 決定論 19 フレーム過渡乖離（frames 8229-8247・8248 再収束）= 終端 rollback/barrier recovery 窓（artifact 帰属・推奨）**
+
+証拠チェーン（scratch/ggpo_hid_seat{1,2}_{out,err}.log・コード照合）:
+- seat2 `load n=17`（rollback 17 回・load avg 12.3ms）・frame 8229 に checksum エントリ 2 件（0x28db0730→0x9800f76b＝再実行痕）。seat1 `load n=0`。
+- 乖離窓と同時期の同期イベント: seat1 `code=1005 frames_ahead=3`(TIMESYNC・ggponet.h:152) → `add_local_input failed rc=4`(=GGPO_ERRORCODE_PREDICTION_THRESHOLD・ggponet.h:99・peer lag 超過で入力拒否) → `[online] peer caught up at frame 14762`（barrier 回復・main.cpp:1959-1991 peer-wait ループ）。seat2 は `code=1006`(CONNECTION_INTERRUPTED)→rc=4×2→`code=1007`(RESUMED)→`peer caught up at frame 14752`。
+- 機構: seat1=実機 HID（予測不能入力）→ seat2(script) が prediction error → rollback 再実行 → 再実行窓の predicted state が ObsChecksum に捕捉 → 実入力が確定し 8248 で再収束（252 フレーム clean・inBattle=1 完走）。**恒久 desync ではない**（GGPO の設計どおりの予測誤り→rollback 経路）。
+- 乖離窓と重複する別観察: 両 seat で vblank 14738-14742 に `missing-target` graceful-return（target=0x214820・IndirectCall JALR source=0x280df8・ra=0x280e00・各 5 vblank・両 seat 同一 vblank）。**0x214820 の先頭語 = 0x03e00008（`jr $ra` return stub）**＝graceful-return（EeScheduler.cpp:732-750・ra!=pc で ra 返回）は `jr $ra` と実行結果同一（non-fatal・登録不要系統＝jumpin-autoop-resume の graceful stub 12 種と同形状・**新規住所**・候補状態表未登録）。両 seat で同一 vblank・同一動作＝決定論的・乖離の cause ではないが、**試合終了/結果演出系のコードパス到達**を示唆（(c) の観察と整合）。
+- 限界: frame レベルの厳密な順序（rollback 再実行ログ vs barrier 窓の frame counter 整合）は ObsChecksum のみでは完全確定不能（従来どおり）。**real gap を完全に排除するには深計測（per-frame rollback 詳細ログ・調査用 build）が必要** — 現証拠は artifact 帰属を支持（再収束・完走・座組が prediction error と整合）。
+
+**(b) step stall（seat1 max 1.69s / seat2 1.85s・単一 step 呼び出し）= 未確定（候補特定済み・切り分け未実施）**
+
+- 候補: (i) barrier 窓時の再実行バースト（load avg 12.3ms×17＝合計 209ms のみ＝単独では 1.7s 説明不能）(ii) guest 側スピン/待機（missing-target graceful 窓 14738-14742 と重複か）(iii) host 側スケジューリング（2 runner 並行・ObsChecksum バッファ flush・GS DLL）(iv) rc=4 barrier の peer-wait は step 外（advanceOneFrame が add_local_input で false を返すため step 計測に入らない・main.cpp:572/ggpo_session.cpp）＝barrier 待ちは step max の cause ではない。
+- **判定不能**（per-frame step タイムスタンプ日志なし・ObsChecksum run では timing 判定不适用）。深計測（調査用 build・per-frame step window ログ）が必要。実害は終端 1 回の stall（run 完走・inBattle 維持）＝外部接続時の頻度増リスクの記録のみ（(d) 参照）。
+
+**(c) 試合終了後の自動停止 = 正常終端（target 15000 到達）、「CPU 戦」は logs から確認不能**
+
+- `[online] loop end frames=15000 inBattle=1`（両 seat）＝予期しない crash/hang ではない。
+- scene 追跡: `readScene` で battle(end scene!=2) 検出がある（main.cpp:2026-2029 `[online] battle end` 行）が**未出力** → run 全体で scene=2(battle) 維持。試合終了（KO/結果画面）が scene=2 内で起きたか、match/KO 状態自体を runner が日志していないため区別不能。
+- (a) の missing-target 窓（14738-14742）は試合終了系コードパスの到達を示唆するが、scene/match 遷移の証拠はログ不在。**「CPU 戦」観察の原因は特定不能**（試合後遷移が scene 内に収まるか、passive P2(script) が見た存在か、結果画面内での自動 battle 再開か）。明確化には scene/match/KO 遷移ログ追加の別調査要（ユーザー判断・item2 スコープ外）。
+
+**(d) 外部接続時の影響**
+
+- **(a) 過渡乖離窓**: RTT 増（LAN ~1-5ms → 外部 ~30-100ms）で prediction error/rollback/barrier イベント増加 → 同種窓の**頻度増**は想定内（GGPO 設計動作）。リスクは「恒久 desync（save/restore 欠陥・非決定論）が過渡窓に紛れて検出されない」点 — **本番モードは desync 検出ゼロ**（A1・rollback-req task: checksum consumer=synctest のみ・production は hash skip）。→ 周期 checksum（後述）が唯一の backstop 候補。
+- **(b) step stall**: 外部回線では barrier（rc=4 peer-wait・45ms sleep・60s timeout）の頻度/長さが増える（runbook 既知挙動「rc=4 は wall time と drift に比例して増える」）。step stall 単独の root cause 未確定のため、A3（rollback depth×step バースト測定）＋ノートPC 2x 割り引きでの平滑性評価が必須（perf-investigation item4 と接続）。
+- **(c) 自動停止**: 影響なし（正常終端）。
+
+### 周期 checksum 照合 N=10 の要否（推奨あり・実装はユーザー判断）
+
+**結論: 要（外部接続テストの backstop として）— ただし実装時期は性能改善（P1/P2）の検証後・コストは高速 hash または間隔調整でHeadroom 保護を推奨。実装と既定挙動変更は測定結果を見てから（A1 既存条件・ユーザー判断）。**
+
+理由:
+1. **検出能力の欠如が実害化しうる**: 本番 production は desync 検出ゼロ（A1 証拠: ggpo_session.cpp:877-881 needChecksum=synctest/debug/OBS・GGPO コアは normal mode で checksum 読取らない・sync.cpp:211 保存のみ）。過渡乖離が恒久 desync に転じた/run 中に変化したことを検出する手段が一切ない（画面ズレ/stall としてのみ顕在化・observation 頼み）。外部接続（RTT 増・rollback 増・NAT 越え）では窓の頻度が増し、検出手段の欠如リスクが最大になる。
+2. **N=10 のコストは性能目標と競合する**: FNV-1a 32MB hash ~2.7ms ÷10 = 平均 0.27ms/frame ≈ steady 9.6ms の 2.8%。ノートPC 60fps には .104 CPU 側 ~1.3ms（14%）削減が必要で、0.27ms は削減予算の ~20% を食う。**代替**: (i) hash を SIMD/CRC ベースに高速化（~5-10x → N=10 で平均 0.03-0.05ms/frame・推奨）または (ii) N=20-30（0.09-0.14ms・検出遅延 333-500ms・GGPO_MAX_PREDICTION_FRAMES=8 を大きく超過するが伝播限定には有効）または (iii) Layer 1 のみ（in-process rollback 収束検証・wire 不要・クロスシート検出は log 比較）。
+3. **Layer 設計は A1 既存**: Layer 1（rollback 収束・in-process）+ Layer 2（cross-seat・wire 拡張 or buffered log 比較）。wire 送信はプロトコル拡張（§8.2 未実装）→ 当面は **buffered fingerprint log の周期版（OBS_CHECKSUM-style・KI-46 バッファ化パターン）でオフライン比較**が最小実装。
+4. **順序**: 性能改善（P1/P2）の検証 PASS が先（ユーザー順序・online 性能最優先）。周期 checksum は P1/P2 検証後に実装判断（コスト測定結果＝A/B: checksum OFF vs N=5/10/20/30/60・A1 測定計画参照を踏まえて）。**外部接続テスト自体は周期 checksum なしでも実施可能**（runbook 証拠行＋ObsChecksum 診断 run で事后面白可能）— 要否の判断は「テスト時」ではなく「本番運用時の恒久 backstop」として行う。
+
+### item2 完了条件への反映
+
+- 原因分析: (a) artifact 帰属（証拠 chaining・完了）(b) 未確定（候補特定・深計測条件付き）(c) 正常終端確認＋「CPU 戦」/logs 不在（判定不能・別調査条件付き）— **確認できた範囲は記録済み・未確定点は明確化済み**。
+- 外部接続時の影響: 記録済み（上 (d)）。
+- 周期 checksum N=10 要否: **推奨「要（性能検証後・高速 hash 併用）」** を記録（上）。実装はユーザー判断待ち。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除 — **未実施**（判断待ち2件残・タスクは完全クローズではない。フォローのユーザー判断後に削除）

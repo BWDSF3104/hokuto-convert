@@ -163,6 +163,7 @@ pwsh -NoProfile -File tools/run/online_battle_start.ps1 -NatMode relay -NatServe
 - relay: 両側とも peer=room relay port。GGPO の source 検証（udp_proto.cpp HandlesMsg）は転送 source=リレー socket で設定 peer と一致し通過する（設計上確認済み）。
 - **実 NAT 越え（種別ごとのパンチ有効性・実回線 latency）はローカル検証不可** — 実ネットワーク確認が必要（設計文档に明記）。
 - 仲介サーバの**設置・運用・費用は不採用**（ユーザー決定 2026-12-15: エージェントの仕事ではなく、採用もしない。NAT 外部接続テストは相手と接続手段が別途決まるまで保留。詳細 nat-traversal-design.md）。
+- **外部接続テストの準備（手順・ノートPC側準備物・接続確認判定基準）**: `docs/ai/reference/nat-external-test-prep.md`（2026-12-16・実施はユーザーのタイミング待ち）。
 
 ## 関連
 
