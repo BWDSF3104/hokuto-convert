@@ -18,8 +18,8 @@
       - start_demo.bat (GPU GS env + single-seat demo launch; cd's to its folder)
       - runner_config/settings.ini ([data] required-data record + [nat] mode=off)
       - collect_failure_logs.ps1 (failure-evidence collection, bundled)
-    Verification run is separate (see docs/ai/reference/dist-packaging.md
-    once written); this script only assembles.
+    Verification run is separate (see docs/ai/reference/dist-packaging.md);
+    this script only assembles.
 .PARAMETER OutName
     Package folder name under scratch/dist (default hokuto_online_<yyyyMMdd>).
 .LINK
