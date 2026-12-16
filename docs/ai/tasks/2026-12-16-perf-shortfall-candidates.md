@@ -1,8 +1,8 @@
 # 性能不足分候補の実装: pre計測→full base間隔延長先頭→remainder差分化（効果/リスク順に1つずつ＋A/B・flip後 steady 0.95ms/F に対し目標 ~1.3ms 不足 ~0.35ms）
 
-**Status**: 進行中（判断3項目すべて承認（18:31・推奨どおり）→実装フェーズ: #2a 既定化 merge 済（vendor 8d2feaa・decisions 記録）・INPUT_TRACE 計装実装済（vendor 23884a6・既定 OFF）・ビルド c2a_itr_release_build 実行中（18:44 投入・unity 段階）・ランチャー実装＋コンパイル＋セルフテスト PASS＋pkg 組立統合（ebd3c15 push）・.114 転送スクリプト準備済・gate harness .114 deploy/profile 追加済）
+**Status**: 進行中（判断3項目承認→実装: #2a merge 済（8d2feaa）・INPUT_TRACE 実装済（23884a6）・ビルド完了（exe aef660a63834418f・vendor 23884a6・gate RELEASE_OK）・.114 staging 検証済（SHA256 一致）・itrace run＋gate job 並行実行中（19:27 投入）・ランチャー実装済（ebd3c15））
 **Date**: 2026-12-16
-**Next Action**: ビルド完了通知後に: exe＋sidecar 検証 → .114 転送（docs/ai/tmp/c2a_stage114_transfer.ps1・新 dir ..._114_c2apkg・DLL29＋exe＋manifest・SHA256 両側検証） → gate job（.114・profile c2a-pkg-gate114・detached）＋ itrace run（.104・N=60・INPUT_TRACE=1）並行投入 → pkg 組立（hokuto_online_20261216_flip_c2a・ランチャー込・今夜の flip pkg 非破壊） → ランチャー検証（pkg 内 2seat loopback・charselect→戦闘） → r3（.104・clean 3+3） → 記録/整合チェック/commit/push/報告（今夜使う pkg 明示・判断待ち推奨付き）
+**Next Action**: run 完了通知待ち（保険 wakeup 20:28 JST）→ itrace 解析（docs/ai/tmp/itrace_analysis.py・(i)/(ii)/(iii) 弁別）＋ gate 解析（c2a_pkg_gate_analysis.py・ALL PASS＋entry hash 0x15adf9999b186a51 照合）→ pkg 組立（hokuto_online_20261216_flip_c2a・ランチャー込・flip pkg 非破壊）→ ランチャー検証（pkg 内 2seat loopback・charselect→戦闘）→ r3（.104・clean 3+3）→ 記録/整合チェック/commit/push/報告（今夜使う pkg 明示）
 
 ## 意図 / 背景
 
@@ -467,6 +467,9 @@
 7. **.114 事前確認 PASS**: cpu 1%・録画なし・free 26.9GB・次回録画315分後（`check_remote_host_state.ps1`）。judge dir 確認: DLL 29＋exe＋manifest（lib/pdb/map は開発物・staging 対象外）。
 8. **ランチャー（追加指示）**: `tools/launcher/Launcher.cs`（GUI: offline/online・seat host/join・direct/NAT auto・peer/port・frame delay・charselect sync・local input・settings.ini 保存（managed keys のみ・[data] 保全・BOM-less・空値で中立化）／CLI: --print-env/--launch/--no-wait/--no-save/--log-prefix＋harness 専用 flag（--input-script/--nav/--state-load-*・--online-target-frames/--connect-timeout-ms）は CLI のみ・GUI は注入しない）＋ `tools/launcher/build_launcher.ps1`（.NET Framework csc・C# 5・System.Core/Drawing/WinForms 参照・絶対パス解決）＋ `package_online.ps1` 組立統合（fresh build＋copy・README ランチャー第一手順＋CLI flag 注記・launcher 失敗 exit 5）→ **`ebd3c15` push**。
 9. **転送スクリプト準備**: `docs/ai/tmp/c2a_stage114_transfer.ps1`—.114 新 dir `scratch\build\PS2Recomp_unified_release_ltcg_114_c2apkg\ps2xRuntime\Release`（DLL 29 を judge tree から＋新 exe＋新 manifest・SHA256 両側検証・judge tree 非変更・pcsx2gs.dll は launcher -GSDll 既定で .114 pcsx2gs tree から＝c114 準拠）。
+10. **ビルド完了（19:25 JST）**: `c2a_itr_release_build` exit 0（18:44-19:25・41m8s・完了通知受領）— exe 60,091,392 B @ 19:24:51・sha256 `a22b727a…be0e49a`・manifest_id `aef660a63834418f`・vendor head `23884a6`（INPUT_TRACE 計装）確認・flagcheck PASS（/GL・/LTCG full・AVX2・fp:fast・structured evidence）・run-exe-gate RELEASE_OK・sidecar＋repo_copy `build-manifests/c2a_itr_release_build.json`。
+11. **.114 staging 完了（19:27 JST）**: 転送スクリプト実行→新 dir へ DLL 29＋新 exe＋新 manifest・**SHA256 両側一致**（exe `A22B727A…`・manifest `5DBD9F06…`・dll mismatch 0）・judge tree 非変更。（スクリプト bug 1件修正: Hashtable に TryGetValue なし→index 参照・docs/ai/tmp は gitignore のため非 commit。）
+12. **並行 run 投入（19:27 JST・通知駆動）**: (a) `itrace_104_run`（.104・background_build pid 15308）— INPUT_TRACE 弁別 run（N=60・target 14000・ObsChecksum・GPU transient retry×1）。(b) `c2a_pkg_gate114`（.114・run-only・isolation・detached stdout `scratch/detached/c2a_pkg_gate114.20261216T192733.*.log`・precheck-114 PASS・queued→accepted）— #2a ゲート再検証（g1/g2・N=10 既定・22000F・entry hash 基準照合）。前提: mash スクリプト .114→.104 コピー済（vs2p_mash_p1/p2.txt・6261/6245 B）＋asset .104 存在確認（46,911,950 B）。保険 wakeup 1本（20:28 JST・wku_27e6530a0001HnqykwEF3oNQ4g）＋ ntfy Priority 3 通知済。
 
 ### 残工程（ビルド完了後・通知駆動）
 
