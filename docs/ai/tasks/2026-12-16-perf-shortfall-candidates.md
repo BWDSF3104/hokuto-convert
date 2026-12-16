@@ -1,8 +1,8 @@
 # 性能不足分候補の実装: pre計測→full base間隔延長先頭→remainder差分化（効果/リスク順に1つずつ＋A/B・flip後 steady 0.95ms/F に対し目標 ~1.3ms 不足 ~0.35ms）
 
-**Status**: 進行中（実装フェーズ: itrace 弁別完了＝機構 (i) rollback resim unfilled slot を支持・(ii) 収束なし / relay job-runner build.log ロック修正（retry＋error.log 診断・submit4 で gate running）/ gate 結果待ち / ランチャー実装済 ebd3c15）
+**Status**: 進行中（実装フェーズ完了間近: itrace 弁別＝(i) SUPPORTED・#2a ゲート再検証 ALL PASS（cross-run 1.0000・drift 0・iopRam 0us・entry hash 基準一致）・pkg 組立 DONE（hokuto_online_20261216_flip_c2a・zip 1071.3MB・ランチャー込・flip pkg 非破壊）・relay job-runner 修正済・ランチャー実装済 ebd3c15）
 **Date**: 2026-12-16
-**Next Action**: gate 完了通知（.114・c114_pkg_g1 19:36:15 開始・g2 続く）後に: c2a_pkg_gate_analysis.py（ALL PASS＋entry hash 0x15adf9999b186a51 照合）→ pkg 組立（hokuto_online_20261216_flip_c2a・ランチャー込・flip pkg 非破壊）→ ランチャー検証（pkg 内 2seat loopback・charselect→戦闘）→ r3（.104・clean 3+3）→ 記録/整合チェック/commit/push/報告（今夜使う pkg 明示）
+**Next Action**: ランチャー検証 run（docs/ai/tmp/launcher_verify_104.ps1・pkg 内 2seat loopback・state-load 4400＋mash・entry-gate MATCH＋battle entry＋ini 保存検証）→ r3（docs/ai/tmp/r3_ab_104.ps1・N=10 vs N=60・clean 3+3・retry×1）→ 記録/整合チェック/commit/push/報告（今夜使う pkg＝hokuto_online_20261216_flip_c2a を明示・判断待ち: #1 既定化は r3 結果後ユーザー再判断）
 
 ## 意図 / 背景
 
@@ -491,9 +491,21 @@
 **修正**: .114 `C:\Build\relay\job-runner.ps1` の `Log`/`LogTo` に transient sharing-violation retry（10 attempt × 300ms・最終 attempt は従来どおり throw）＋ catch の error.log side channel 追加。ローカル作業コピー `docs/ai/tmp/job_runner_114_current.ps1`（gitignore）・書き戻し SHA256 検証済。job-runner.ps1 の Kilo_Commons 正典コピーは不在（.114 ローカルのみ）→ 修正は .114 実体＋ローカル tmp 作業コピーのみ。
 **検証**: 再投入（submit4・19:36:15）で「run starting」通過・state=running・gate harness 実行確認（c114_pkg_g1 開始）。
 
+### #2a ゲート再検証結果（2026-12-16 19:43 JST・c2a_pkg_gate114・**ALL PASS**）
+
+**Job**: .114・run-only・新 exe（`aef660a63834418f`・vendor `23884a6`）staged dir `..._114_c2apkg`・g1/g2（N=10 既定・22000F・ObsChecksum・SAVE_PROFILE・CHARSELECT_SYNC・SCENE_TRACE）— g1 DONE code=0・219s（19:36:15-19:39:55）／g2 DONE code=0・210s（19:39:55-19:43:25）／**SUMMARY clean=2/2 failures=[]**／milestone state=done runExit=0（submit4・retry 版 job-runner 経由）。
+**解析**（`docs/ai/tmp/c2a_pkg_gate_analysis.py`・**exit 0**・seat ログ 8 ファイル `scratch/c114_pkg_gate_logs/` へコピーバック済）:
+- entry-gate: 全 4 ログ **MATCH @5505 hash=15adf9999b186a51**（基準一致）
+- checksum: ck=16496・range (0,16495) 全ログ一致
+- **cross-run same-seat（g1 vs g2）: rate=1.0000・diff 0・drift 0**（両 seat）
+- **intra-run seat1 vs seat2: rate=1.0000**（両 run・.114 単一軌道収束）
+- **save-prof iopRam = 0 us/save**（全ログ・#2a 効果実証・旧 234-298 us）
+- rollback: rolls 1/7/10/20（低・良好軌道）
+**結論**: 新 exe の #2a 決定論ゲート **PASS** — pkg 更新前提充足（ユーザー決定 2026-12-16 項目1: ゲート再確認→pkg 更新）。flip pkg（`hokuto_online_20261216_flip`）非破壊維持・新 pkg = `hokuto_online_20261216_flip_c2a`（組立中・19:4x 投入）。
+
 ### 残工程（通知駆動・19:45 JST 更新）
 
-itrace 弁別 ✓（結果上）→ gate job（.114・submit4・c114_pkg_g1 19:36:15 開始・g2 続く）→ gate 結果解析（`docs/ai/tmp/c2a_pkg_gate_analysis.py`・ALL PASS＋entry hash 0x15adf9999b186a51 照合）→ pkg 組立（`hokuto_online_20261216_flip_c2a`・ランチャー込・**今夜の flip pkg 非破壊**）→ ランチャー検証（pkg 内 2seat loopback・charselect→戦闘成立）→ r3（.104・clean 3+3）→ 記録/整合チェック/commit/push/報告（今夜使う pkg を明示・判断待ち推奨付き）。
+gate ✓（ALL PASS・上）→ itrace 弁別 ✓（機構 (i) SUPPORTED）→ **pkg 組立実行中**（`c2a_pkg_assemble`・hokuto_online_20261216_flip_c2a・ランチャー込・今夜の flip pkg 非破壊）→ ランチャー検証（pkg 内 2seat loopback・charselect→戦闘成立・launcher CLI・Start-Process -Wait）→ r3（.104・clean 3+3・docs/ai/tmp/r3_ab_104.ps1）→ 記録/整合チェック/commit/push/報告（今夜使う pkg を明示・判断待ち推奨付き）。
 
 **既知不整合（報告のみ・承認要）**: current-task.tsv 行17（g3-determinism）stale／AGENTS.md blocker 文言が古い。
 
