@@ -179,6 +179,41 @@ c1_scope_1 exe（manifest fd4d8f3ca1b17316・vendor e695462）で scope=timers �
 - **複数イベント跨ぎの観測可能性**: 一括進行で COMP 2回到達でも EQUF は1度set・IRQ edge は1つ（EQUF set 中の2(match)は新 edge 不作 529-538）→ guest の W1C（write-flush 捕捉）を挟まない限り観測差なし → READ/WRITE flush で判断順序4（複数跨ぎ）をカバー。
 - EQUF/OVFF の Write-1-to-Clear 処理は write 分岐（1258-1264）に実装済みの想定 → Build 2 で write-flush と併せて原典仕様（第4弾・裏取り待ち）と照合。
 
+### 対照 run 結果（c1_scope_controls・2026-12-16 10:23 JST 完了）— 4条件同一exe設計完備・regression なし・wall 分散が噪声 range を実証
+
+対照3本（OFF×2＋all・同一 exe fd4d8f3ca1b17316・全 seat exited=True code=0・wall 268s/253s/238s）を6比較:
+
+| 比較 | 結果 | gate hash |
+|---|---|---|
+| OFF-a run内 | PASS（drift 0・rate 1.0・common 16496） | 0x15adf9999b186a51 |
+| OFF-b run内 | PASS | 0x15adf9999b186a51 |
+| all run内 | PASS | 0xd6d1716f2f2e07e7 |
+| **旧exe OFF vs 新exe OFF-a（regression）** | **PASS 16496/16496・gate 一致** | 両方 0x15ad… |
+| **OFF-a vs OFF-b（再現性）** | **PASS 16496/16496・gate 一致** | 両方 0x15ad… |
+| OFF-a vs all（リファクタ対照） | FAIL 0/16496・frame 0 乖離（乖離値も timers run と同一: off=9cd0f3401e7e5322 / on=8dd231895f4c7024） | 0x15ad… vs 0xd6d1… |
+
+**確定事項**:
+1. **ベースライン鎖**: 0x15adf9999b186a51 は**独立4 run で再現**（scenetrace 旧exe・c1gate_off 旧exe・c1ctl_off_a/b 新exe）＋ ipugif（新exe）も同一。乖離軌道 0xd6d1716f2f2e07e7 は**3 run で再現**（旧 all・新 timers・新 all）且つ frame 0 チェックサムが完全一致 → 乖離は決定論的・機構的管理（race でない）最終確認。
+2. **regression なし**: scope 分割リファクタ＋probe build の OFF 経路は旧 exe OFF と完全一致（新 exe の OFF は基準として無傷）。
+3. **wall 分散是正（前section point 5 の訂正）**: OFF-a 268s vs OFF-b 253s（**同一 exe・同一 env で Δ15s ≈ 0.68ms/frame**）→ single-run wall A/B は噪声 range 内。前sectionの「ipugif -13s ≈ 0.59ms／timers -15s ≈ 0.68ms／all -22s ≈ 1.0ms 削減」観察は **「OFF wall 分散（σ≈7s）と同オーダー＝噪声 range 内」に格下げ**（第5弾の指摘が実測で実証された）。性能判定は **exclusive CPU time＋反復 run＋p50/p95/p99＋flush 実時間**が必須（Build 2 の A/B 計測計画に反映・counter 推算 2.06ms は依然有効な材料）。
+4. **IPU/GIF 遅延の性能分**: 決定論中立は確定（checksum 完全一致）→ 採用可否は wall ではなく **exclusive CPU time 計測**で判定（噪声 range を超える削減を実証できれば即採用候補のまま）。
+
+### Build 2 設計（パラメータ化 flush 機構・判断順序1-6 対応・実装に着手）
+
+**env パラメータ**（probe 系列・lazy OFF では全無効＝既定挙動不変）:
+- `PS2X_EE_LAZY_FLUSH`（bitmask・**既定 0＝旧 probe 再現＝0xd6d1… 対照維持**）: **READ=1**（COUNT/MODE read 前 flush）／**WRITE=2**（timer 全レジスタ write 前 flush＋deadline 再計算 dirty）／**QUERY=4**（`cyclesUntilNextEeTimerInterrupt` 前 flush＝pending+remainder 込み・判断#3）／**VBLANK=8**（processPendingEvents 冒頭＝processDueDeadlines 前 flush・tie-break 保持・判断#4）／**SAVE=16**（saveState 前 flush＋pending mask save/restore・判断#5）／**DEADLINE=32**（次タイマー期限を checkpointDue 条件に統合・判断#1 最重視）。
+- `PS2X_EE_LAZY_FLUSH_EVERY_N`（既定 0＝無効・N 回ごとの強制 flush＝二分探索用）。
+- `PS2X_EE_LAZY_START_CYCLES`（既定 0＝最初から・m_eeCycle ≥ C で遅延開始＝**frame 0 仮説B（初期化時 write の持ち越し）の切り分け代理**・frame 番号は scheduler 非保持のため cycle threshold で代理）。
+- `PS2X_EE_LAZY_TRACE`（既定 OFF・第5弾記録項目: m_eeCycle／pending cycles／timer全4本 COUNT/MODE/COMP/HOLD／clockRemainder／EQUF/OVFF／pending IRQ mask／最初の timer MMIO read/write の cycle・アドレス・値／次期限と実 checkpoint cycle／processPendingEvents 入口理由・rate-limit 付き）。
+
+**ownership 設計**: timer 遅延分（deferred cycles）と flush 済み未配送 mask は **PS2Memory が owning**（MMIO read/write から直接 flush 可能にするため・`m_eeTimerDeferredCycles`／`m_eeTimerFlushedMaskUndispatched`）。scheduler の `m_pendingEeTimerInterrupts` は配送キューとして維持（**OFF 経路は不変**）。IPU/GIF 遅延分は scheduler 側まま（scope=2・現行維持）。flush＝`advanceTimerCounters(deferred)` 実行→mask を flushed mask へ追加→deferred=0（clockRemainder は分割可結合確認済で厳密）。
+
+**DEADLINE 統合の仕組み（判断#1）**: deadline＝m_eeCycle＋cyclesUntilNextEeTimerInterrupt()（flush 後の fresh state から）。再計算タイミング＝flush 後・timer MMIO write 後（write は memory 側なので **dirty flag** 経由: checkpointDue が dirty を見て再計算＝MMIO write の rare のみ・per-step は比較1回）。checkpointDue（1699-1723）に `m_eeCycle >= m_nextEeTimerDeadlineCycle → checkpointPending` を追加 → **真の期限 cycle で yield → processPendingEvents 冒頭 flush → IRQ 配送**（OFF の checkpoint 粒度と同一: advanceGuestCycles と checkpointDue は 1:1［753M≈753M］確認済）。MMIO flush 由来の match も flushed mask != 0 → checkpointPending（**checkpoint 連携の回復**）。
+
+**Rカウンタ＋flush 実時間**: trigger 別 flush カウント（READ/WRITE/QUERY/VBLANK/SAVE/DEADLINE/EVERY_N/PROCESS＋total・atomic・run 末尾 summary 行）＋flush 実時間（pending 0/有り別・処理 cycle 数分布・trace/prof 時）→ 第5弾の「R だけでなく flush 実時間」要求と 64ns/120ns 閾値再計算に使用。
+
+**検証順序＝判断順序1-6**（trace で #1 期限↔checkpoint cycle 一致を最重視・#2 read/write・#3 QUERY・#4 冒頭 flush・#5 save/restore 二重加算・#6 は切分済中立でクローズ）。flush マトリクスは bitmask 組合せを env で回す（再ビルドなし・Dev build）。**有望構成確定後のみ Release LTCG 最終1回**。既定 flip（mask 0→有望値）は adoption 時ユーザー判断。
+
 ## Verification
 
 （記入）
