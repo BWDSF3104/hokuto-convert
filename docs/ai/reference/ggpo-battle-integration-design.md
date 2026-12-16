@@ -65,8 +65,8 @@
 ### 2.2 再利用済みの primitives（実装済み・検証済み）
 
 - **step API**（`PS2Runtime::step(FrameInput)`・ps2_runtime.cpp:5696）: 決定論モード必須（`deterministicEnabled` 不然 return false・:5702）→ `setInjectedMask`（:5709）→ `setTargetVSyncTick(vsyncTick+1)` → `run()` → `clearStopRequest()` → 1 frame 進行。STEP 検証 PASS（step≡run・§14.4）。
-- **save/load**（full・`saveState`/`loadState`・§14.1/§14.4）: pooled full save ≈3.0ms（warm）。delta save は実装済みだが gate OFF（§14.5・iso9）。
-- **GGPO session bridge**（`ggpo_session.h/.cpp`）: `startSession`（seat/peer 割当・:231）／`waitForPeerSync`（RUNNING ゲート・:377）／`advanceOneFrame`（add_local_input → synchronize_input → step → advance_frame・:501）／`pumpNetwork`（ggpo_idle・:567）／`onSaveGameState`（ring slot・:595）／`onLoadGameState`（:759）／`shutdown`（:479）。**state ring 64 slot**（`kStateRingSlots`・:103）／rolling base 間隔 10（`kGgpoBaseInterval`・:97・delta 用・gate OFF 時は full）。
+- **save/load**（full・`saveState`/`loadState`・§14.1/§14.4）: pooled full save ≈3.0ms（warm）。delta save は **iso11（2026-12-11）以降既定 ON**（`PS2X_GGPO_DELTA=0` のみ opt-out・旧「gate OFF（iso9）」記載は stale）。
+- **GGPO session bridge**（`ggpo_session.h/.cpp`）: `startSession`（seat/peer 割当）／`waitForPeerSync`（RUNNING ゲート）／`advanceOneFrame`（add_local_input → synchronize_input → step → advance_frame）／`pumpNetwork`（ggpo_idle）／`onSaveGameState`（ring slot）／`onLoadGameState`／`shutdown`。**state ring slot 数は base 間隔から導出**（`ggpoStateRingSlotsFor`: N≤30→64・N>30→2N+8・candidate #1・2026-12-16）／rolling base 間隔 **env `PS2X_GGPO_BASE_INTERVAL`**（既定 10・clamp [1,240]・delta 用・gate OFF 時は full・旧 `kGgpoBaseInterval` 定数は 2026-12-16 に env 引数化）。
 - **決定論的スケジューラ**（`PS2X_SCHED_DETERMINISTIC=1`・EeScheduler.cpp:3190）: deadline を cycle のみで処理（host wall-clock 待ちなし）→ step は wall-clock 非依存（§14.2 要件1）。
 - **scene 検出**（auto-op・ps2_runtime.cpp:4795-4888）: `0x30bfc1` stride-0x10 quad（0=attract/1=charselect/2=battle・4 entry 同値で trusted）を R013 vblank サンプル点で読取り。**ただし gated**: `(r013StallDump || r013FastForwardQuiet)`（:4778）かつ auto-op は `PS2X_AUTO_OP`（:4220）。
 - **入力注入**（`PSPadBackend`・ps2_pad.cpp:314 `readState`）: 優先順位 **injected ＞ auto-op ＞ scenario ＞ hid ＞ keyboard**。`setInjectedMask`（:146・step が使用）／`setAutoOpMask`（:138）。HID は `readController(port, ...)`（per-port・:391）。
@@ -243,9 +243,9 @@ advanceOneFrame(localButtons):
 
 ### 6.3 state ring とメモリ
 
-- **ring 64 slot**（`kStateRingSlots`・ggpo_session.cpp:103）: slot = frame % 64。retention window（rollback 〜[cur-10,cur]・delta chain <20）を大きく上回り、live フレームが上書きされない。各 slot の rdram バッファは永続（warm re-copy・cold 32MB 確保回避）。
-- **メモリ**: full save 時 64 × 〜35MB ≒ 2.2GB（rdram 32MB＋remainder）。**delta gate OFF のため full save エントリが ring 全域**（delta なら 〜7.5MB/エントリ）。64 slot × full はメモリ負荷大 → **検証・実プレイで ring サイズとメモリのトレードオフ確認要**（§10 リスク 6・必要なら ring 縮小 or delta gate 見直し）。
-- **eviction**: `free_buffer`（:851）は ring wrap でreuse・GGPO 側ハンドルのみ解放（eviction しない・ggpo_session.h:144-146）。
+- **ring slot 数**（`_ringSlots`・`ggpoStateRingSlotsFor` が `PS2X_GGPO_BASE_INTERVAL` から導出・2026-12-16 candidate #1）: slot = frame % _ringSlots。**N≤30→64・N>30→2N+8**（N=60→128）。retention 安全＝rollback depth budget **slots-N+2**（worst case T-B=N-1・target T の full base B の slot が frame B+slots で上書きされるため）: 64 slot は N≤30 で budget ≥36（GGPO 窓 ~[cur-10,cur] → margin ≥23）。**N=60 を ring 64 のままだと budget ≥6 → 窓 13 が超過し load 失敗（~13% の target で unsafe）→ 2N+8 導出の根拠**。各 slot の rdram バッファは永続（warm re-copy・cold 32MB 確保回避）。findState は slot->frame を検証（stale→nullptr・安全エラー）。
+- **メモリ**（delta 既定 ON・iso11 以降）: full base エントリ 〜35MB（rdram 32MB＋remainder）・delta エントリ 〜7.5MB（dirty ページ平均 0.75MB＋remainder 支配）。N=10・ring 64: full 〜6＋delta 〜58 ≒ **〜0.6GB/instance**。N=60・ring 128: full 〜2＋delta 〜126 ≒ **〜1.0GB/instance（+〜0.4GB）** → candidate #1 既定化時は pkg 配布側（ユーザー機メモリ）への影響として記録要（task 2026-12-16-perf-shortfall-candidates）。旧「delta gate OFF・full エントリ ring 全域 2.2GB」記載は stale（delta ON 前提に更新・2026-12-16）。
+- **eviction**: `free_buffer` は ring wrap でreuse・GGPO 側ハンドルのみ解放（eviction しない・ggpo_session.h）。
 
 ---
 

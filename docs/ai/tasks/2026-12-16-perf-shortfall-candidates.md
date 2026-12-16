@@ -41,7 +41,21 @@
 - **build**: `baseint_release_build`（pid 14360・start ~13:55 JST・log `scratch/baseint_release_build.log`・成果物 `scratch/build/PS2Recomp_unified_release_ltcg/ps2xRuntime/Release/ps2EntryRunner.exe`・vendor head ec82f18・manifest slug baseint_release_build・vendor clean gate PASS 前提で投入）。
 - **ゲート計画**: N=30＋N=60 各1 run（vs2p・deterministic env・flip ゲート same form）→ gate hash **0x15adf9999b186a51 一致**＋cross-run 完全一致＋drift 0＋P1a drift0（gsVram=0）維持。N=10 既定は flip ゲート（c1flip_def_a/b）で再現性確認済を参照。
 - **A/B 計画**: 同一 exe・**N=10×3 vs N=60×3 交互反復**（seat1+seat2・SAVE_PROFILE=1・[ggpo:cfg] で env 効き検証・saveFull 数 1651→~275 期待・load min/avg/max）→ wall＋step/save 分解比較。N=30 は N=60 がゲート不合格の場合のみ A/B。
-- **memory 増（N=60・ring 128）**: delta slot 中心で +~200MB/instance 試算（full base は ring の 1/N）→ 既定化判断時に pkg 配布側への影響として記録（既定は N=10 のまま・flip はユーザー判断）。
+- **memory 増（N=60・ring 128）**: ggpo-battle-integration-design §6.3 の delta エントリ 〜7.5MB basis で full 〜2＋delta 〜126 ≒ 〜1.0GB/instance（N=10・ring 64 の 〜0.6GB 比 **+〜0.4GB/instance**・2seat で +〜0.8GB）→ pkg 配布側（ユーザー機メモリ）への影響は大きく、既定化判断時に明記要（既定は N=10 のまま・flip はユーザー判断）。reference 文档 §6.3 は stale 記載（delta gate OFF 前提・ring 64 固定）を 2026-12-16 に更新済。
+
+### 候補#2 pre 分析（2026-12-16・baseint_release_build 実行中に静的解析）
+
+- **即 win 発見: iopRam mirror は dead buffer（#2a・-0.234ms/F）**:
+  - `GameState.iopRam`（ps2_runtime.h:579）=「legacy PS2Memory::iop_ram mirror — **a dead buffer, never written by emulation**」＋:582「the iopRam mirror above is **always zero**, so iopState carries the actual IOP RAM」。
+  - コード照合: ps2_memory.cpp:391-394 は初期化時 `new uint8_t[2MB]`＋`memset(0)` のみ・**書き込み経路ゼロ**（grep getIOPRAM/iop_ram/m_iopRam = 読取のみ: save 6086／restore 6228-6230／hash 6624-6626／diag dump 5467）。
+  - restore 側は size check 済み（`in.iopRam.size() == kIopRamSize` → empty skip・ps2_runtime.cpp:6228）＝**P1a gsVram clear と同パターン**。dump も length-prefixed blob（state_dump.cpp:1007/1062 wBytes/rBytes・gsVram 同経路で gate 通過済）。hash は mem を直接読む（snapshot 非依存）。
+  - → **`out.iopRam.assign(...)` → `out.iopRam.clear()`（2 行変更）で -234us/save × ~1.0 save/step ＝ -0.234ms/F**。決定論的に中立（mirror は常にゼロ・restore skip は no-op）。
+- **iopState（625us section）構造（ps2xIOP/include/ps2x/iop/iop_state.h）**:
+  - 大ブロック: `IopMemorySnapshot.ram`（2MB 実 IOP RAM）＋`.owned`（2MB ownership bitmap）＋`.spu2.ram`（2MB サウンド RAM）＋`.cdvd.metadataSectors`（2052B/sector・ISO metadata cache）＋sio2 fifo/cards 等 → 合計 ~6-8MB copy で 625us 整合。
+  - 変化頻度: ram/spu2.ram/kernel/timers/sio2 は毎フレーム変化（IOP 実行＋オーディオストリーム）→ 差分化困難。**owned（IOP ヒープ ownership map）は alloc/free 時のみ変化 → battle 中 static の可能性大** → source-side dirty flag（IopMemory 側変更）で ~2MB copy 削減余地。**cdvd.metadataSectors/modules/imports/ioman は boot 後 static** → base-only capture＋delta 参照可能だが GameState レイアウト再設計要（工数大・リスク高）。
+  - → **候補#2 スコープ: #2a = iopRam dead buffer clear（easy・-0.234ms/F・P1a 前例・検証済）を先に。#2b = iopState 内部差分化（owned dirty tracking 等・remainder プール 693us/save の iopState 625us が対象）は #1+#2a で不足が残る場合のみ評価**（工数 M・リスク中）。
+- **改訂合計見込み**: #1（~-0.2・load 増込み正味）＋ #2a（-0.234）＝ **-0.43ms/F ≥ 不足 0.35 ✓**（margin +0.08・#1 A/B 実測が見積り未満なら #2b 評価を開始）。
+- **検証 script 準備済（docs/ai/tmp・gitignored）**: `baseint_gate.ps1`（n10/n30/n60・22000F・flip gate same env）／`baseint_ab.ps1`（N=10×3 vs N=60×3 交互・SAVE_PROFILE=1）／`baseint_analyze.ps1`（gate hash 0x15ad… 一致＋cross-run＋[ggpo:cfg] ring_slots＋saveFull 数 1651→~275 期待＋[ggpo:timing] load min/avg/max）。
 
 ## Verification
 
