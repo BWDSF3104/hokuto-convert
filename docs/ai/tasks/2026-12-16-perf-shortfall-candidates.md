@@ -1,8 +1,8 @@
 # 性能不足分候補の実装: pre計測→full base間隔延長先頭→remainder差分化（効果/リスク順に1つずつ＋A/B・flip後 steady 0.95ms/F に対し目標 ~1.3ms 不足 ~0.35ms）
 
-**Status**: 進行中（A/B 無効原因調査完了: candidate #1 非関与を証拠で確定（gate run N=60 code=0 完走・失敗は N=10/N=60 両方・exit code=2 源泉は GPU fatal quick_exit(2)/desync abort _Exit(2) の既存機構・slow run は launcher 600s timeout 一致）＋harness exit code 検査対策済（vs2p_fight_run.ps1 non-zero throw・全 caller covered）＋flip pkg 無影響（hokuto_online_20261216_flip・既定 N=10・PS2X_GGPO_BASE_INTERVAL 設定なし）確認 → adoption HOLD 維持）
+**Status**: 進行中（A/B 再投入 c1b1_ab_r2 16:28 JST 開始: fault-tolerant harness＋launcher timeout 900s/腕＋新タグ c1b1_abr2_*・r1 失敗ログは証拠として保存・6腕直列想定 45-70分・runner 2seat 起動確認済）
 **Date**: 2026-12-16
-**Next Action**: A/B 再投入（clean run 3+3 確保・harness exit code 検査済・slow run/timeout monitor・runner 空き次第）→ clean run 揃うまで perf 判定出さない → .104/.114 軌道分離差の追加調査（CaptureFrames A/B・flip 再現性は 2 軌道が出る .104 側構成で再検証）→ 反転機構診断（静的）→ Adoption 判断（ユーザー判断待ち・自己判断で flip/既定化しない）
+**Next Action**: bg-build-notify 完了後: clean 3+3 判定→perf A/B は clean 腕のみ（基準 gate n60 429s/clean n10 445s）→storm/終端種別/N 依存切り分け→task 記録＋docs 整合→commit/push→adoption 推奨報告（既定化/flip はユーザー判断待ち）。A/B 中は静的診断並行: entry-gate desync abort 機構＋seat ペアリング反転/軌道分離候補（CaptureFrames/charselect-sync）＋最小切り分け run 設計
 
 ## 意図 / 背景
 
@@ -166,6 +166,47 @@
 **flip pkg 無影響確認（今夜の外部接続）**: 現行持ち出し pkg＝`hokuto_online_20261216_flip`（C1 lazy+flush mask=31 adopted・manifest `81c6e23af9f9501b`・tonight-external-connection-procedure.md §A.1）。起動コマンド（§C・online_battle_start.ps1 / seat wrapper）に **PS2X_GGPO_BASE_INTERVAL 設定なし＝既定 N=10**。candidate #1（N=60）は HOLD・不採用のため **flip pkg は影響受けない**。pkg manifest（81c6e23a）は candidate #1 build（6a4cb92b）と別物。
 
 **判定**: A/B 無効は **candidate #1 非関与確定**。harness は exit code 検査済（再投入時 code≠0 を成功扱いしない）。A/B 再投入は clean run 3+3 が揃うまで perf 判定を出さない。slow run（timeout 到達）の根本は再投入時 monitor 対象。
+
+### 静的診断（A/B 並行・2026-12-16・機構候補＋切り分け run 設計）
+
+**A. 確定事実（コード実物＋ログ実測）**
+
+1. **entry-gate＝毎 battle entry 発火**（main.cpp:1639-1691・scene==2 & !inBattle）: charselect-sync 制御チャネルで entry hash（full rdram fnv1a64）交換 → 一致で GGPO 開始／**不一致 _Exit(2)（desynced match 拒否）**／timeout fail-open。**n60_1 実測**: MATCH@abs 5505（entry#1）→ 戦闘終了@abs 16929（scene enum=1）→ **再戦 entry@abs 17807 → MISMATCH → abort**。abort は gate が desync 再戦を正しく拒否した下流結果であり、**根源は match 1 中の乖離**。gate n60 完走＝target 内で再戦 entry 無し（2 回目 gate 非発火）。
+2. **checksum frame space 訂正（重要）**: `[ggpo:state-checksum] frame` は **session 基準**（frame=0 開始＝battle entry ~abs 5505・unique 16496 frame ≈ 22000 abs − 5505）。**first_diffs [7109,7142,7146] ＝ abs ~12614/12647/12651**。既存記録の「intro 5505-7108 一致→round 開始 7109 分岐」は **frame space 混在**（5505=abs・7109=session 基準）—「round 開始 7109」のラベルは疑惑（abs ~12614＝戦闘開始から約2分）。peer-stats（abs frame）の「7054 stall」相関窓は真の onset 窓ではない（=session ~1549）。
+3. **ハッシュ構造と blip 形態**（ggpo_session.cpp:50-93）: word-based 4-lane FNV-1a 64＋逐次 fold（h=((h0^h1)*P ^h2)*P ^h3)*P）。P 奇数→乗算は trailing-zero 数を保つ→**ワード差が上位32bit 限定なら最終ハッシュは下位32bit 同一・上位32bit のみ差**（数学的性質・偶然ではない）。**7109/7146 blip**（s1=0x8fa30173`bc8826a7` / s2=0xe98a40c8`bc8826a7`・下位半一致）＝rdram ワード差が上位32bit 限定＝**構造化された特定フィールド差**（host 依存 64bit フィールド候補）。7142/10000+/17807 の full avalanche＝実コンテンツ乖離。
+4. **乖離は断続的・単調ではない**（gate n60 実測）: 7142 差→7143-7145 同一→7146 差（上位半）→7147-7150 同一→16000-16004 全差。rate 0.4625＝intro 一致＋断続乖離＋約5% 偶然。
+5. **rollback 再計算は再 save する（309 frame ×2）**: gate n60 seat1＝16805 行／unique 16496 frame → **309 frame が修正状態で再 save**。ログは forward-pass と修正状態の両方を含む。**paircheck ツール所在不明**（workspace glob `*paircheck*` No files found）→ r2 解析は重複行（first/last）処理が未確定のため**比較スクリプト再作成要**（docs/ai/tmp・scratch）。
+6. **乖離にもかかわらず描画同一**: gate n60 capture PNG が**座位バイト同一**（f6000=30DC3430…／f16000=CB7D8053… SHA256 一致）だが 16000-16004 checksum は full 乖離 → **乖離は非描画 rdram 領域**（または当該時点の presentation に影響しないフィールド）。
+7. **真の onset 窓の同期 turbulent**（abs 12550-12560＝session ~7045-7055・onset の ~55 frame 前）: seat1 remote_behind=31/ping=0/send_q 12→16・seat2 remote_behind=44/**ping=307ms**/send_q 6→10・両者 timesync 推定が矛盾 → 12555-12558 に reset。**.104 loopback ping 異常高（39-307ms）**。
+8. **rollback 数と乖離の相関（決定打・SMB 実測）**: **.114＝4-7 event/run**（n60_a 7/7・n60_b 4/0・n10_c 5/1・peer caught up 0-1）→ **収束**（rate 1.0000）。**.104＝59-82 event/run**（gate n10/n30/n60）→ **乖離**（0.4625）。**storm run＝138-207+**（n60_1 138/n60_2 172・peer caught up 78/207）→ **最悪**（abort/timeout）。乖離の強さは rollback 頻度と単調相関。
+9. **入力パスはコード両 PATH 整合**: per-port model は forward（ggpo_session.cpp:621-632）と **rollback 再計算（1204-1211）**で整合（inputs[0]+inputs[1]・useButtons2・"re-simulated state would not match the saved one" コメントあり）。入力スクリプトは host 間 SHA256 同一（51621E46…／B0B65896…）。fi.frameNumber は diagnostic のみ。step() は buttons/buttons2 のみ注入（ps2_runtime.cpp:6564-6570）。
+10. **P2-b 完了済みだが D3 は静的検証のみ**: D3 PASS drift=0（commit d902331・サブシステム save/restore: RPC/SIF/audio＋VU＋IOP フル状態）＝mid-run save→restore→再実行の**静的**シナリオ。**動的オンライン rollback**（入力補正＋peer-wait barrier＋network thread 並行＋31-44 frame offset）は D3 未カバー。**既知不整合**: current-task.tsv 行17（g3-determinism）が「P2-b Stage 1 実装進行中／D3 FAIL 残留」のまま — p2b タスク（2026-12-09-p2b-ggpo-impl.md「P2-b 完了・D3 PASS」）に対し stale。g3 タスクの Status 行のため**単独では rewrite せず報告のみ**。
+
+**B. 機構候補（ランキング・証拠付き・未確認は未確認と明記）**
+
+- **M1（最有力): rollback 動力学／prediction-confirmation サイクルが乖離源** — 証拠 #8（相関）#7（onset turbulent）#5（再 save）#4（断続形態）。副仮説（いずれも未確定）:
+  - **M1a（測定 artifact）**: checksum ログは leading seat の **prediction 時点 state**（confirmation horizon を超える forward frame）を含む → 54% 差のほどは prediction noise で、真の resolved state はより近い可能性。**paircheck の重複行処理＋SeatLog 実測でないと判定不能**。
+  - **M1b（実乖離）**: rollback 再計算後の実 state 乖離（入力補正／再計算パスの動的 gap・D3 静的カバー外・例: pad 注入状態／barrier retry パス／再計算の二重適用）。
+  - **M1c（host フィールド）**: 再計算時に書かれる host 依存 64bit フィールド（#3 の上位32bit のみ blip＝特定フィールド差候補）。
+- **M2（強い・環境要因): host timing/stall 感応が M1 の rollback 頻度を駆動** — 証拠: .104 ping 39-307ms／send_q 蓄積／conn-badge 作成失敗（error 1158）／CaptureFrames I/O stall（abs 4500,6000,16000,20000,24000）／GPU window 競合 vs .114 headless クリーン → 低 RB → 収束。**flip（座位が A/B どちらの軌道か）＝pacing 依存の seat offset/rollback timing**。CaptureFrames は .104 限定の構成差（**因果未確定** — M2 の構成要素か独立か）。
+- **M3（弱）: charselect-sync race** — entry hash MATCH@5505＋session 0-7108（abs 5505-12613）一致 → charselect 段階は同期済。onset はるかに後続。
+- **M4（除外）**: 入力供給差（スクリプト SHA 同一・press 行 diff=0）・per-port model コード欠陥（両パス整合）・candidate #1 の N 自体（軌道集合 {A,B} は N 不変）・capture の状態破壊（quiescent boundary での read-only PNG・rollback 再 capture は同一 overwrite）。
+
+**C. desync リスク評価（adoption 関連）**
+
+- 乖離は **baseline**（N=10 でも発生・.104 gate n10 も分離）— **candidate #1 由来ではない**。N=60 は flip（pacing）に影響しうるが軌道集合 {A,B} は不変。
+- entry-gate は **desync 再戦を安全に拒否**（abort・desynced match をoplay しない）— 安全属性はpositive。
+- match 内: 16000 で描画同一（#6）→ プレイヤーは同一ゲームを見ている可能性が高い。ただし実 rdram 乖離は存在（17807 mismatch）→ **state 依存機能（再戦／リプレイ／永続化）の latent リスク**。
+- **オンライン展開リスク**: 実 LAN（2 peer・timing 差）で .104 型 turbulent（#7）が再現すれば乖離＋再戦 abort リスク。**機構確定には切り分け run＋SeatLog 実測要**（M1a artifact vs M1b 実乖離の判定が adoption 判断の鍵）。
+
+**D. 切り分け run 設計（A/B 完了後実施・.104 のみ・GPU 競合なし・各 ~8-15分）**
+
+- **IR1（決定打: confirmed input 収束＋乖離フィールド特定）**: .104・N=60・target 14000 abs（session 7109 onset＋余裕カバー）＋ **SeatLog ON**（-SeatLog）＋ **rdram dump**（-RdramDumpFrames abs 7100,7146,7160,12600,12614,12647,12651,12660 ＋ -RdramDumpDir）＋既存 checksum/rollback/peer-stats。**DEBUG=1 は付けない**（per-frame cerr slow-mode・KI-46）。解析: (1) onset 近傍で SeatLog in0/in1 の座位一致 → **M1a/M1b 判定**（confirmed input 一致で state 乖離＝M1b/host 依存・input 乖離＝入力パス）(2) onset frame の rdram dump byte diff → **差 address/フィールド特定**（#3 上位32bit blip フィールド・M1c 確定）(3) 重複 frame の修正 vs forward 比較 → artifact 判定。
+- **IR2（CaptureFrames 因果）**: .104・N=10・target 14000・**CaptureFrames なし**（vs2p_fight_run の -NoCapture 変数要・または online_seat_launch 直呼び）＋ SeatLog ＋ checksum。収束（rate~1.0）→ **CaptureFrames 因果（M2 確定）**。なお乖離 → host/timing baseline（capture 構成要素は除外）。
+- **IR3（任意・cross-host）**: .114＋CaptureFrames → 乖離するか。IR2 が曖昧な場合のみ。ユーザーの .114 使用制限（事前確認＋ソース同一性）が適用。
+- **IR0（flip 再現性）**: r2 A/B の N=60 腕 3 回の checksum でカバー（腕間 s1 軌道一致性）— 追加 run 不要（r2 腕完走時）。
+
+**E. r2 A/B 解析準備**: paircheck 所在不明 → 比較スクリプト再作成（docs/ai/tmp・scratch）。項目: (1) clean 腕判定（3+3）(2) 腕内 seat rate（乖離安定性）(3) 腕間 s1 軌道一致性（flip 再現性）(4) [ggpo:timing] load chain min/avg/max（clean 腕のみ・timing は code=0 のみ flush）(5) saveFull 数（~1651 vs ~275 期待）(6) storm 分類（rollback/peer caught up 数）(7) 終端種別/N 依存。
 
 ## Verification
 
