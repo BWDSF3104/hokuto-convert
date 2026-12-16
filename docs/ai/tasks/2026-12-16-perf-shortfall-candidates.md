@@ -1,8 +1,8 @@
 # 性能不足分候補の実装: pre計測→full base間隔延長先頭→remainder差分化（効果/リスク順に1つずつ＋A/B・flip後 steady 0.95ms/F に対し目標 ~1.3ms 不足 ~0.35ms）
 
-**Status**: 進行中（remainder delta検証: round2 build 進行中・並行作業1-4完了・docs 209b6c9 push済）
+**Status**: 進行中（remainder delta検証: round2 build進行中・並行作業すべて完了・docs 67cfa1e push済）
 **Date**: 2026-12-16
-**Next Action**: round2 build（.104 Release LTCG・pid 10820・vendor dc20313）完了確認（exit 0/exe更新/manifest/flagcheck）→ .104 カウンタ実測（rmd_ab_104.ps1 N=10/60×OFF/ON）＋メモリポーリング（rmd_mem_poll.ps1）並行 → 候補#1影響報告（推奨＋理由＋数値・自己判断で既定化しない）。.114ゲートはpending（監視側が利用可能確認・staging/ゲート投入/precheck繰り返ししない・録画プロセスに触れない）。判定exe保全済 build_archive（a22b727a）。並行作業1-4完了: 乖離機構(i)修正設計/接続系準備設計/使い勝手実装計画（docs commit 209b6c9）＋周期checksum N=10既存記録具体化済を確認
+**Next Action**: round2 build（.104 Release LTCG・pid 10820・vendor dc20313）完了確認（exit 0/exe更新/manifest/flagcheck）→ .104 カウンタ実測（rmd_ab_104.ps1 N=10/60×OFF/ON）＋メモリポーリング（rmd_mem_poll.ps1）並行 → 候補#1影響報告（推奨＋理由＋数値・自己判断で既定化しない）。.114ゲートはpending（監視側が利用可能確認・staging/ゲート投入/precheck繰り返ししない・録画プロセスに触れない）。判定exe保全済 build_archive（a22b727a）。並行作業すべて完了: 先行1-4（乖離機構(i)修正設計/接続系準備設計/使い勝手実装計画・209b6c9）＋今バッチ3件（SPU2 IRQ影響解消=checkIrqはcore状態依存spu2.ram非依存・probe設計PS2X_SPU2_IRQ_TRACE／接続系前提訂正=候補B撤回・候補A本命・GGPOパッチ~10-25行特定／乖離機構(i)実装準備§5具体化=lframeキー確認済＋resimタイミング微細問題明記）＋整合チェックPASS・全て67cfa1e push済
 
 ## 意図 / 背景
 
