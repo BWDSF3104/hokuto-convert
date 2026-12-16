@@ -1,8 +1,8 @@
 # 性能不足分候補の実装: pre計測→full base間隔延長先頭→remainder差分化（効果/リスク順に1つずつ＋A/B・flip後 steady 0.95ms/F に対し目標 ~1.3ms 不足 ~0.35ms）
 
-**Status**: 進行中（最終段階: itrace 弁別＝(i) SUPPORTED・#2a ゲート再検証 ALL PASS・pkg 確定（hokuto_online_20261216_flip_c2a・zip 再作成 SHA256 9660BD4D…4A033B・ランチャー AutoFlush 修正込・flip pkg 非破壊）・ランチャー検証 ALL PASS（lv_104_run2・両 seat loop end 9000 inBattle=1・entry MATCH @5505・ini 保存 BOM-less [data] 保全）・r3 投入準備）
+**Status**: 進行中（候補#1 カウンタ実測判定完了: 正味 0.16-0.21ms/F ≥ 不足 0.12・既定化推奨提示→ユーザー再判断待ち・r3 残り arm 実行中）
 **Date**: 2026-12-16
-**Next Action**: r3 投入（docs/ai/tmp/r3_ab_104.ps1・N=10 vs N=60・同一 exe・clean 3+3・retry×1・通知駆動）→ r3 結果解析（#1 perf 判定資料）→ 整合チェック → 最終報告（今夜使う pkg＝hokuto_online_20261216_flip_c2a zip SHA256 9660BD4D… を明示・判断待ち: #1 既定化は r3 結果後のユーザー再判断・乖離機構 (i) は別トラック未解決維持）
+**Next Action**: r3 残り arm（n10_3/n60_3）完了通知→完走分記録（n60_3 clean なら同一 exe N=60 直接計測を候補#1 節へ追記）→最終報告（今夜使う pkg＝hokuto_online_20261216_flip_c2a zip SHA256 9660BD4D…4A033B 明示・#1 既定化推奨＋前提（メモリ +~0.4GB/instance・wall A/B 未確認・pacing 脆弱性は既存露出）・判断はユーザー再判断・乖離機構 (i) 別トラック未解決・完了した件数／総数とすべて完了したかどうかを表示）
 
 ## 意図 / 背景
 
@@ -516,6 +516,47 @@ gate ✓・itrace ✓（機構 (i) SUPPORTED）・pkg 組立 ✓・ランチャ�
 
 **既知不整合（報告のみ・承認要）**: current-task.tsv 行17（g3-determinism）stale／AGENTS.md blocker 文言が古い。
 
+### 候補#1 カウンタ実測判定（2026-12-16 20:56 ユーザー決定: 判定方法＝カウンタ実測・wall A/B 実施なし）
+
+**ユーザー決定（20:56）**: 候補#1（full base 間隔延長 N=10→60）の判定方法を **full base 保存回数 × 1回あたりコストのカウンタ実測** に変更。理由: r3 失敗 arm（n60_1/n10_2/n60_2）が **frame ~15904 付近の peer-wait 嵐（rc=4 連発）→ 900s timeout kill・code=2**（desync abort ではない）で、同一条件でもペーシング崩壊 run が混ざるため長 run wall A/B では性能判定が不安定。**長 run wall A/B の追加実施はしない**。r3 残り arm（n10_3/n60_3）は実行中の変更なし（完走分を記録として使用）。**既定化はユーザー再判断**（自己判断しない）。
+
+**peer-wait 崩壊は候補#1 と無関係（ユーザー決定＋実測検証）**: storm は N=10 でも発生 — rc=4 count（seat1 err）: **n10_2=1157** vs n60_1=1039／n60_2=1070（両 N arm で同オーダー）。根本修正（乖離機構 (i)＝rollback resim が unfilled slot を消費・SUPPORTED 済）は**別トラック未解決維持・本指示では着手しない**。
+
+**データソース（すべて .104・性能判定は .104 のみ）**:
+- N=10 現行 exe（manifest `aef660a63834418f`・vendor `23884a6` = C1+#1 code+#2a・INPUT_TRACE off）: r3 clean arm `c1b1_abr3_n10_1`（SAVE_PROFILE=1・22000F・両 seat code=0・[ggpo:cfg] base_interval=10 ring_slots=64）。
+- N=10/N=60 旧 exe（manifest `6a4cb92b9ad8723b`・vendor `ec82f18` = #1 code・pre-#2a）: gate `c1b1_gate_n10`/`c1b1_gate_n60`（clean code=0・22000F・SAVE_PROFILE=1・[ggpo:cfg] 10/64・60/128 検証）。
+- **計装出典**: `ggpo_session.cpp` `printTimingSummary()`（`[ggpo:timing]`・clean exit 時のみ flush・ggpo_session.cpp:1304-1325）＋ `ps2FrameProf::dumpSaveProfile()`（`[save-prof]`・PS2X_SAVE_PROFILE=1 ゲート・ggpo_session.cpp:1323-1324）。
+- load 裏付け: `ir1_104_a1`/`ir1b_104_b1`（N=60・clean・14000F・load avg 22,758/23,556us — gate n60 の 22,009us と同オーダー）。
+- **カウントの exe 非依存 cross-check**: gate n10（旧）saveFull 1677/1669・saveDelta 15105/15110 vs r3 n10_1（新）1687/1671・15158/15176 — run-to-run 振幅内（INPUT_TRACE 既定 OFF＝save パスに計装なし・#2a は per-save コストのみでカウント不変）。よって gate n60 のカウント（275/16530）は現行 exe にも適用可能。
+- 解析: `docs/ai/tmp/c1_counter_eval.py`（read-only・gitignored・throwaway・実行 <1分）。正規化＝session **16,496 frames**（22000 abs − 5505 entry・checksum unique frame 数と整合）。
+
+**実測カウンタ（seat1/seat2・[save-prof] + [ggpo:timing]）**:
+
+| run | exe | N/ring | saveFull n×avg_us | saveDelta n×avg_us | save 合計 us | us/F | load n×avg_us | us/F | checksum avg |
+|---|---|---|---|---|---|---|---|---|---|
+| r3_n10_s1 | 新(#2a) | 10/64 | 1687×3997 | 15158×879 | 20,066,821 | 1216.5 | 94×6656 | 37.9 | 2413 |
+| r3_n10_s2 | 新(#2a) | 10/64 | 1671×4001 | 15176×873 | 19,934,319 | 1208.4 | 87×6114 | 32.2 | 2415 |
+| gate_n10_s1 | 旧(pre#2a) | 10/64 | 1677×4012 | 15105×1028 | 22,256,064 | 1349.2 | 64×6966 | 27.0 | 2342 |
+| gate_n10_s2 | 旧(pre#2a) | 10/64 | 1669×4046 | 15110×1035 | 22,391,624 | 1357.4 | 75×6662 | 30.3 | 2331 |
+| gate_n60_s1 | 旧(pre#2a) | 60/128 | **275**×4432 | 16530×1031 | 18,261,230 | 1107.0 | 81×22009 | 108.1 | 2306 |
+| gate_n60_s2 | 旧(pre#2a) | 60/128 | **275**×4411 | 16523×1022 | 18,099,531 | 1097.2 | 82×21791 | 108.3 | 2314 |
+
+- **#2a 現行 exe 反映確認**: remainder sections **iopRam=0**（r3 n10_1・旧 gate は 230-233us）。checksum avg 2306-2415us＝**N 非依存**（A/B で相殺・判定外）。
+- **full base 保存回数（実測カウント・理論値ではない）: N=10 ≈ 1669-1687 → N=60 = 275**（seat 両方 275・理論値 1651→275 と整合）。
+
+**計算（カウント × 1回あたりコスト → ms/frame・session 16,496F 正規化）**:
+- **save 側削減**: [A] 同一 exe（gate・pre-#2a・自己一貫）: **0.242（s1）/ 0.260（s2）ms/F**（22,256,064→18,261,230 / 22,391,624→18,099,531 us）。[B] 現行スタック（N=60 カウント × r3 現行 per-save コスト 3997/879us）: **0.269（s1）/ 0.267（s2）ms/F**。
+- **load 側増加**（gate 同一 exe・chain ≤9→≤59・per-load N 起因増 +15,043us）: 実測 RB 数 basis **0.081（s1）/ 0.078（s2）ms/F**・equal-RB-count basis **0.058/0.069 ms/F**（load n 64/75 vs 81/82 は RB 動力学＝run 依存）。
+- **正味 = 0.161〜0.211 ms/frame**（A/B basis × seat1/2 の 4 組合せ全域）vs **目標不足分 0.12 ms/F**（ユーザー計算: 採用済み C1 ~0.95 + #2a ~0.23 = ~1.18・目標 ~1.3）→ **COVERS（margin +0.041〜+0.091・+34%〜+76%）**。
+- **保守性注記**: load 側数値は pre-#2a basis（delta apply が iopRam restore ~230us を含む→現行 exe は empty skip）→ N=60 の load ペナルティは**過大計上可能性**が高く・正味は **#1 に対して保守的**（過小評価）。
+
+**判定と推奨（既定化＝ユーザー再判断・自己判断しない）**:
+- **候補#1 の既定化を推奨** — 根拠: (1) カウンタ実測正味効果 **0.16-0.21 ms/F が不足分 0.12 を margin 付きでカバー**（上記・出典明記済）(2) 決定論ゲート通過済（gate Round 1: 軌道集合 {A,B} 不変・load 失敗ゼロ・entry gate MATCH・RB depth budget 余裕・.114 flip 再現性 PASS 単一軌道安定）(3) **env 不在時 N=10 bit-identical** の安全網（[ggpo:cfg] 起動ログで効き検証可・flip ゲート基準の再現性が構造的に保証）。
+- **前提・リスク（ユーザー判断時に併記）**: (a) **メモリ増 +~0.4GB/instance**（N=60 ring 128: full ~2 + delta ~126 ≒ ~1.0GB/instance・2 seat で +~0.8GB・N=10 ring 64 の ~0.6GB 比）— 配布先機のメモリ判断要 (b) **wall A/B 未確認**（clean 3+3 未達・N=60 clean は現行 exe で 0 — 判定は方法変更によりカウンタ実測を basis とする）(c) pacing 感応の seat 割当脆弱性は N=60 が**露出**する既存問題（軌道集合不変・N=10 でも run-to-run 双安定存在・desync リスクは別トラック）。
+- 既定化の実装（`kGgpoBaseInterval` 既定変更または pkg/launcher 側 env 設定）は**ユーザーの明示的実装開始指示後に**着手（実装ゲート）。
+
+**r3 状態（本記録時点 21:05 JST）**: n10_1 CLEAN（440s・記録済）／n60_1・n10_2・n60_2 FAILED（peer-wait 嵐→900s timeout kill・code=2・上記）／**n10_3 実行中（900s timeout 圏・err log 増加確認）→ n60_3 未開始**。残り arm は変更なし（指示遵守・完了分は記録として使用）。**n60_3 が clean 完走した場合は同一 exe（現行）N=60 の直接 save-prof カウントを本節へ追記**（hybrid の直接確認）。wall A/B 追加はしない（指示遵守）。
+
 ## Verification
 
 - **c114_gate_flipir 結合ジョブ完了確認（2026-12-16 18:17-18:19 JST）**: `remote_run_terminal slug=c114_gate_flipir profile=c2a-gate-flipir114 state=done buildExit=0 runExit=0 exit=0`（worker log 末尾）＋ `SUMMARY clean=7/7 failures=[]`（detached stdout・elapsed 25m25s・17:51:55-18:17:20）＋ 成果物確認: seat log 28（各 ~2.9MB・17:55-18:17）・capture PNG 8・copy-back `scratch/c114_flipir_logs/`（36 ファイル・44,415,790B）。
@@ -524,6 +565,7 @@ gate ✓・itrace ✓（機構 (i) SUPPORTED）・pkg 組立 ✓・ランチャ�
 - **ランチャーコンパイル（2026-12-16 19:2x-19:4x JST）**: `background_build start c2a_launcher_build3/4 -Command "pwsh -NoProfile -File tools/launcher/build_launcher.ps1"` → **exit:0**・`scratch/launcher/HokutoLauncher.exe`（22 KB・.NET Framework csc v4.0.30319・C# 5）。初回失敗2件を修正: (a) csc への相対スラッシュパス CS1504（ディレクトリ部脱落→絶対パス解決に修正）(b) Form サブクラス内 `Size`/`Point` の CS0118/CS0246（`Form.Size` プロパティバインド＋Drawing 未 using→`DSize`/`DPoint` エイリアスに修正）。修正後再コンパイル検証済。
 - **ランチャーセルフテスト（build4 exe・19:4x JST）**: `--print-env` offline = GS 6行のみ／online seat1 = +GGPO_MODE=online・SCHED_DETERMINISTIC=1・SEAT=1・PORT=25500・FRAME_DELAY=2・CHARSELECT_SYNC=1・PEER=127.0.0.1:25501、seat2（--port 25501）→ PEER=127.0.0.1:25500（port ペアリング正）／usage（--print-env・--launch なし）= exit 2／`--launch --no-save`（ファイル欠落 dir）= "launcher error: missing required file" exit 2。env 変数名は `tools/run/online_seat_launch.ps1`＋`ps2_settings.cpp` の PS2X_* 一覧と全数突合（欠落・誤名なし）。exit code は `Start-Process -Wait -PassThru` 方式で検証（**GUI サブシステム exe は `&` 呼びで待たれない・$LASTEXITCODE 未設定**—ソースコメント＋pkg README に注記済）。
 - **package_online.ps1 構文（19:3x JST）**: `[System.Management.Automation.Language.Parser]::ParseFile` → **syntax OK**（ランチャー統合編集後・5箇所編集: DESCRIPTION/組立ステップ exit 5/README Run 節/README CLI 注記/zip 注記）。
+- **候補#1 カウンタ実測判定（2026-12-16 20:56 ユーザー決定・方法変更）**: `python docs/ai/tmp/c1_counter_eval.py`（read-only・~21:05 JST・<1分・gitignored throwaway）— 既存 .104 ログのみ使用（r3 n10_1 clean 現行 exe＋gate n10/n60 clean 旧 exe＋IR1/IR1b load 裏付け・**新規 run なし・wall A/B 追加なし**）: full base 保存回数 **1687→275（実測カウント）**・save 側削減 **0.242〜0.269 ms/F**・load 側増加 **0.058〜0.081 ms/F**・**正味 0.161〜0.211 ms/F ≥ 不足分 0.12 → COVERS（margin +0.041〜+0.091）**。保守性: load 側 pre-#2a basis（過大計上→正味は保守的）。**判定: 既定化を推奨**（前提: メモリ +~0.4GB/instance・wall A/B 未確認・pacing 脆弱性は既存露出）→ **既定化はユーザー再判断**。peer-wait 嵐は #1 無関係（N=10 でも発生: rc=4 seat1 n10_2=1157／n60_1=1039／n60_2=1070）。保全コミット: 作業前 HEAD `b5f2159`（push 済・tracked clean 確認済）。
 
 ## 完了時 Memory Bank 操作
 
