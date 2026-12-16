@@ -1,8 +1,8 @@
 # 性能不足分候補の実装: pre計測→full base間隔延長先頭→remainder差分化（効果/リスク順に1つずつ＋A/B・flip後 steady 0.95ms/F に対し目標 ~1.3ms 不足 ~0.35ms）
 
-**Status**: 進行中（remainder delta検証: rmd_addl_104完了 clean1/4——n30_off CLEAN（N=30単独+0.064 BELOW・peakWS1.778GB≈N=10・+0.47GB回避）／ON3arm全timeout（delta-alone依然不完全・N=30+delta評価不能）／combined+0.200 COVERSだがclean1サンプルのみ／通算ON arm 1/7 clean対OFF 4/4 clean・ユーザー判断待ち）
+**Status**: 進行中（stall原因切り分け完了: rmd_ctl_104 順序入替対照run both CLEAN（A=n10_on先430s/B=n10_off後573s）→事前固定判定「intermittent, not a deterministic ON bug」→stallはremainder delta起因でないと三重反証＋delta-alone benefit無し（same-session net≈0・N=10）＋0.12 shortfall reliably cover構成なし＋pre-existing stall脆弱性は全online構成に影響→ユーザー判断待ち）
 **Date**: 2026-12-16
-**Next Action**: ユーザー判断待ち: 候補#1／remainder delta／N=30の既定化。推奨: ONは現時点で既定化しない。理由: ON arm系統的不安定（通算1/7 clean・stall ~13304-13305集簇4instance・N依存せず・add_local_input failed rc=4 がtimeout runでclean比~10x spike 1017-1125回・clean armは同一frame 13300-13302をnormal通過 send_q=1）で、唯一COVERSするcombined（N=60 ON +0.200）のcleanサンプルが1のみ（今次n60_on timeout）。N=30単独はメモリ安全（peakWS1.778GB≈N=10・N=60の+0.47GB回避）だが性能不足（+0.064 BELOW shortfall margin-0.056）で単独では目標未達。delta-alone不完全（3attempt: timeout/crash/timeout）・N=30+delta評価不能（timeout）。ON検討する場合: ~13304 stall原因（remainder delta相互作用/peer-wait感受性/その他）を先に切り分け・不安定解消前提で再評価（提案・自己決定ではない）。既定化（ON/N=30/N=60/いずれも）はユーザー判断・自己判断で既定化しない。.114ゲートはpending。判定exe保全済（a22b727a・vendor dc20313）。乖離機構(i)§5本命=自前resimカウンタ（38bd771・別主線）
+**Next Action**: ユーザー判断待ち: 候補#1／remainder delta／N=30の既定化。stall切り分け結論: stallはremainder delta ON起因でない（三重反証: 夕方r3 A/B delta無しexe 23884a6で5/6arm同一signature（rc=4 1039-1177・stall 13004-15704）＋対照runでON先頭CLEAN（430s）＋静的解析でdeltaにstall機構なし（flagカバー完備・resim-safe・pacing非関与）；rc=4=GGPO_ERRORCODE_PREDICTION_THRESHOLD既存pacing症状）。stallはpre-existing intermittentなGGPO peer-wait/pacing脆弱性（rollback storm＋相互deadlock・frame~13000-15700・N非依存・delta非依存・環境/順序依存で間欠発現・rmd batch内ON/OFF相関は順序環境交絡）。remainder delta ONは測定可能benefit提供しない（delta-alone same-session net≈0（-0.001・range-0.005..+0.003）・N=10・Task2静的所見整合: flagがRAM書き込み毎に設定→skip発火希少→削減実現せず）。0.12 shortfall reliably cover構成なし（#1-alone+0.080 BELOW 2sample／N=30+0.064 BELOW／combined+0.200は1sample且つnoise可能性大）。推奨: ON現時点で既定化しない（理由「不安定」から「無益」へ迁移・benefit測定不可）。性能必要なら設計済みspu2.ram省略probe（~0.2ms/save・IRQ計装前提・未実装）を朝の判断材料として検討。pre-existing stall脆弱性は個別調査要（全online構成影響・online同期頑健性）。既定化はユーザー判断・自己判断しない。.114ゲートpending。判定exe保全（a22b727a・vendor dc20313）。乖離機構(i)§5自前resimカウンタ本命（38bd771・別主線）
 
 ## 意図 / 背景
 
@@ -715,8 +715,102 @@ gate ✓・itrace ✓（機構 (i) SUPPORTED）・pkg 組立 ✓・ランチャ�
 - **combined（N=60 ON）: +0.200 COVERS・ただし clean サンプル 1（r1）のみ・今次 n60_on は timeout**。ON arm 1/7 clean。
 - **delta-alone: 不完全（3 attempt: timeout/crash/timeout）**。N=30+delta: 評価不能（timeout）。
 - **推奨: ON（remainder delta / combined）は現時点で既定化しない**。理由: ON arm が系統的に不安定（1/7 clean・stall ~13304 集簇・add_local_input rc=4 spike）で、唯一 COVERS する構成（combined）の clean サンプルが 1 のみ。不安定な構成の既定化はリスク高い。**N=30 単独はメモリ安全だが BELOW shortfall で単独では目標未達**。
+  - （**後続 Task 1-3 切り分けで精査**・下方「stall 原因切り分け」節参照: stall は **delta 起因でない**（夕方 r3 A/B delta 無し exe でも同一 stall＋対照 run で ON 先頭 CLEAN＋静的解析で機構なし）。ON/OFF pattern は順序・環境の交絡。「ON 既定化しない」推奨は維持だが理由は「不安定（delta 起因）」から「**無益（delta-alone ≈ 0）**」へ迁移。pre-existing stall 脆弱性は全 online 構成に影響し個別調査要。）
 - 既定化（ON / N=30 / N=60 / いずれも）は**ユーザー判断**。自己判断で既定化しない。
 - ON を検討する場合: ~13304 stall の原因（remainder delta 相互作用 / peer-wait 感受性 / その他）を先に切り分け・不安定解消を前提に再評価（提案であって自己決定ではない）。
+
+## stall 原因切り分け: 横断整理＋remainder delta 静的確認（2026-12-17 深夜監視モード続行 Task 1-2）
+
+**背景**: rmd_addl_104 の「ON 既定化しない」推奨は「ON arm 不安定＝remainder delta 起因」を前提としていた。ユーザーが交絡を指摘: (a) 2026-12-16 夕方 r3 A/B（remainder delta 導入前・exe 23884a6）で初回 n10_1 のみ CLEAN・残 5 arm が peer-wait 嵐 timeout（rc=4 1039-1157・stall ~frame 13290）＝**delta OFF でも同型 signature**。(b) rmd_addl_104 は OFF 先頭（CLEAN）→後続 ON 3 arm 全 timeout の配置で、ON 起因と「arm 順序・連続 run による環境ドリフト」が分離できない。r2 も OFF→ON 順。本節は Task 1（既存ログ横断）＋ Task 2（delta 静的確認）の切り分け結果。
+
+### Task 1: 既存ログ横断整理（`docs/ai/tmp/rmd_stall_analysis.py`・17 arm・4 バッチ・READ-ONLY）
+
+**横断表**（順序はバッチ内実行順・rc4=seat1/seat2「add_local_input failed」回数・stallF=最後 peer-stats frame）:
+
+| batch | ord | arm | N | delta | exe | 結果 | stallF | rc4 s1/s2 |
+|---|---|---|---|---|---|---|---|---|
+| r3AB-evening | 1 | abr3_n10_1 | 10 | OFF(無) | 23884a6 | CLEAN | 21999 | 76/87 |
+| r3AB-evening | 2 | abr3_n60_1 | 60 | OFF(無) | 23884a6 | TIMEOUT | 15704 | 1039/920 |
+| r3AB-evening | 3 | abr3_n10_2 | 10 | OFF(無) | 23884a6 | TIMEOUT | 13304 | 1157/1041 |
+| r3AB-evening | 4 | abr3_n60_2 | 60 | OFF(無) | 23884a6 | TIMEOUT | 13304 | 1070/1177 |
+| r3AB-evening | 5 | abr3_n10_3 | 10 | OFF(無) | 23884a6 | TIMEOUT | 13004 | 1114/1025 |
+| r3AB-evening | 6 | abr3_n60_3 | 60 | OFF(無) | 23884a6 | TIMEOUT | 13004 | 1069/1102 |
+| rmd-r1 | 1 | rmd_n10_off | 10 | OFF | dc20313 | CLEAN | 21999 | 33/63 |
+| rmd-r1 | 2 | rmd_n10_on | 10 | ON | dc20313 | TIMEOUT | 15104 | 1018/1012 |
+| rmd-r1 | 3 | rmd_n60_off | 60 | OFF | dc20313 | CLEAN | 21999 | 655/602 |
+| rmd-r1 | 4 | rmd_n60_on | 60 | ON | dc20313 | CLEAN | 21999 | 140/139 |
+| rmd-r2 | 1 | rmd_n10_on_r2 | 10 | ON | dc20313 | CRASH | - | 0/0 |
+| rmd-r2 | 2 | rmd_n60_off_r2 | 60 | OFF | dc20313 | CLEAN | 21999 | 81/53 |
+| rmd-r2 | 3 | rmd_n60_on_r2 | 60 | ON | dc20313 | TIMEOUT | 13304 | 1095/1152 |
+| rmd-r3addl | 1 | rmd3_n30_off | 30 | OFF | dc20313 | CLEAN | 21999 | 110/114 |
+| rmd-r3addl | 2 | rmd3_n60_on | 60 | ON | dc20313 | TIMEOUT | 13304 | 1017/1170 |
+| rmd-r3addl | 3 | rmd3_n30_on | 30 | ON | dc20313 | TIMEOUT | 13304 | 1084/1137 |
+| rmd-r3addl | 4 | rmd3_n10_on | 10 | ON | dc20313 | TIMEOUT | 13304 | 1125/1029 |
+
+**excluded 環境的 crash**: rmd-r2 n10_on_r2（GLFW window-handle 枯渇 0xC0000005・0 frame・rc4=0）は環境的クラッシュ＝peer-wait stall と別系統（clean 率分母から分離・stall 分析対象外）。
+
+**key findings**:
+- **stall は delta 非依存**: 夕方 r3 A/B（exe 23884a6・**delta コード存在前**）で 5/6 arm が同一 signature（rc=4 1039-1177・stall frame 13004-15704・send_q max16・recv_q=0・depth-7 rollback storm ~250 回）。初回 n10_1 のみ CLEAN。→「delta ON が stall を起こす」への**強い反証**。
+- **stall frame 集簇 13000-15700**（全バッチ・delta 有無関係）: 13004/13304（最多）/15104/15704→共通脆弱性領域。単一決定論 frame ではなく帯。
+- **rc=4 ∝ rollback storm**: timeout 1017-1177／clean 33-655（n60_off clean=655＝中間・rc=4 は N/rollback 活動に比例し単独決定因子でない）。**rc=4 = GGPO_ERRORCODE_PREDICTION_THRESHOLD**（ggponet.h:99）＝GGPO pacing/rollback 状態の症状（ggpo_session.cpp:609-614 add_local_input・delta 非関与）。
+- **send_q onset=5506（battle entry+1）は全 arm 共通＝識別子にならない**（clean も timeout も 5506 で開始）。識別は stall 時 send_q=16 継続＋recv_q=0＋rc=4 storm＋21999 未達。
+- **遅延 seat は変動**（arm により seat1 or seat2・例: r3addl n60_on seat2 local_behind=61／n30_on seat1 local_behind=50）→一貫した片側遅延ではなく**相互 peer-wait デッドロック**。
+- **clean N=60 は load spike 38-53ms ありながら完走**（rmd_n60_off load max 38146us・n60_on 41253us・n60_off_r2 53829us）→restore chain spike 単体では stall せず。
+- **「初回 arm CLEAN」pattern**: 夕方 r3 A/B（arm1 clean・arm2-6 TO）＋ r3addl（arm1 clean・arm2-4 TO）の 2 バッチで確認。ただし r1（pos1,3,4 clean・pos2 TO）＋ r2（crash,clean,TO）は mixed→**純粋な順序決定論ではなく間欠的**。
+
+**theory 評価（反証含む）**:
+- **ON 起因説: 反証**。夕方 r3 A/B（delta 無し exe 23884a6）が同一 stall（5/6 TO）。かつ r1 n60_on（ON・pos4）は CLEAN。→delta は stall の原因でない。
+- **順序・環境ドリフト説: 部分的支持だが完全でない**。「初回 arm CLEAN」pattern（2 バッチ）＋stall frame 集簇（13000-15700）は順序／環境寄与を示唆。ただし r1/r2 mixed 結果（バッチ中位 clean）は純粋な順序決定論を反証→**間欠的**。
+- **最良説明: stall は pre-existing かつ intermittent な GGPO peer-wait/pacing 脆弱性**（rollback storm＋peer デッドロック・frame ~13000-15700）である。**delta 非依存・N 非依存**（rc=4 が N=10/N=60 とも同オーダー）、環境要因（連続 run・負荷）で悪化の可能性。rmd バッチ内の ON/OFF 相関は**順序・環境による交絡**。
+
+### Task 2: remainder delta 静的確認（コード証拠・vendor dc20313）
+
+- **m_owned mutation site カバー完備**: write8/write16/write32（iop_memory.h:83-119: RAM 書き込みで m_owned[phys]=1＋m_ownedDirty=true）＋ alloc/fill（iop_memory.cpp:377-378/609-612）＋ reset（:52-53）。**全 write site が flag 設定**（直接 grep 範囲・KI-42 風の見落しなし）。restore 時 flag 追従（:121 m_ownedDirty=in.ownedDirty）。→ stale owned による desync なし。
+- **skipOwned inherit＋resim-safe**（iop_memory.cpp:65-121）: capture は clean 時（skipOwned && !m_ownedDirty）copy skip（out.owned clear）／restore は skipOwned 時 live bitmap 継承（copy しない・empty 検査で fixed-size bitmap への empty 割当回避）。**flag は snapshot 一部**（:68 save・:121 restore）→re-sim が同一 skip 決定を再現＝決定論的。
+- **remDeltaMask inherit chain 健全**（ps2_runtime.cpp:6842-6851）: base/full entry は owned 保持（rollback chain anchor）／delta entry のみ skip（rdramDeltaEncoded gate・saveState clears・saveStateDelta sets）／**mask は常に代入（full/base=0）→ring slot 再利用で stale mask 持ち越しなし**（:6849-6850）／OFF は mask 0 維持（bit-identical）。load は mask bit0 で skipOwned（:6957）。→ base anchor→delta inherit の chain が正しく、masked block が stale slotを読まない。
+- **ON 時遅延/desync/peer-wait を起こす機構なし**: delta は owned bitmap の save/restore（IopMemory/ps2_runtime）のみ触り、input/GGPO pacing 非関与。delta ON は clean 時 owned copy skip→neutral or faster（遅延機構なし）。peer-wait（rc=4 storm・send_q/recv_q）は GGPO input/pacing 症状（pre-existing・delta 有無関係）。
+- **結論: remainder delta に ON 時遅延/desync/peer-wait を起こす機構は無い**（flag カバー完備・resim-safe・pacing 非関与）。夕方 r3 A/B（delta 無し exe で同一 stall）と合わせ **stall は delta 起因でないと確定**。
+- **効率的観察（stall 機構ではない・修正案のみ・今回はコード修正しない）**: dirty flag は **RAM 書き込み毎に設定**（write8/16/32 が m_owned[phys]=1＋flag true・bitmap 実変化 0→1 のみではない）→skip は save 間隔内に RAM 書き込みゼロの時のみ発火。IOP が RAM active なら skip 発火希少→delta ON の owned copy 削減効果は限定（実測「delta ON 常駐メモリ変化なし」n30_on 1.786≈n30_off 1.778・ring128/64 と整合）。**修正案（実装しない）**: flag を実 bitmap 遷移（0→1 への変化）時のみ設定、または content-version tracking（resim-safe 維持・flag は snapshot 一部）。これで skip 発火が増え削減効果の実現見込み。
+
+### 既定化判断への含意
+
+- 「ON 既定化しない」推奨の前提（ON 不安定＝delta 起因）は**崩れた**——stall は delta 起因でない（pre-existing 脆弱性・夕方 r3 A/B が反証）。
+- ただし **pre-existing な peer-wait stall 脆弱性**が全 online 構成に影響（intermittent・frame ~13000-15700）→これは**別問題（online 同期頑健性）**として個別調査/修正要。delta 既定化と無関係。
+- remainder delta の性能.case（combined +0.200 COVERS）は依然 1 サンプルのみ。delta-alone は未計測（Task 3 順序入替対照 run で補完試行中）。
+- 既定化（ON/N=30/N=60/いずれも）は**ユーザー判断のまま**。本分析は「不安定＝delta 起因」を反ON論拠から除外するが、pre-existing stall 脆弱性＋性能サンプル薄さは判断材料として残る。
+
+## stall 原因切り分け: 順序入替対照 run 結果＋総合結論（2026-12-17 深夜監視モード続行 Task 3）
+
+**対照 run**: `rmd_ctl_104`（順序入替: Arm A=n10_on delta ON 先頭→Arm B=n10_off delta OFF 後続・N=10 両 arm・cap 600s（<900s・clean 実績 440-453s に対して ≥147s（≥32%）margin・stall は deadlock で any cap 内完走不能）・各 arm 1 回再リトライなし・exit 0・elapsed 16分45秒・exe=canonical release tree=vendor dc20313・harness 同条件）。事前確認 PASS（残留プロセス 0・GLFW 枯渇兆候なし・cpu_avg 16%・free 9016MB・Strata 非停止）。目的: ON 起因と順序・環境ドリフトの分離。**判定基準は事前固定（後付け変更なし）**。完了検証: ログ末尾＋seat ログ日時/サイズ＋counter flush（終了コードのみではない）。
+
+**arm 結果**:
+- Arm A `c1b1_rmd4_n10_on`（N=10・delta ON・先頭）: **CLEAN**（430s・seat1/2 code=0・end 04:20:39・counter flush ✓・cfg interval=10 ring=64・saveTot 1234.8/1233.5 us/F・loadN 54/53・loadTot 23.5/20.6 us/F）。
+- Arm B `c1b1_rmd4_n10_off`（N=10・delta OFF・後続）: **CLEAN**（573s・seat1/2 code=0・end 04:30:14・counter flush ✓・cfg interval=10 ring=64・saveTot 1197.0/1199.6 us/F・loadN 158/140・loadTot 56.6/57.5 us/F）。
+- clean_total=2/2。wall A/B（430 vs 573s）は判定 basis 外（ユーザー決定: counter のみ・wall は peer-wait 不安定で unreliable）。
+
+**事前固定判定基準の適用**: **both clean → 「intermittent, not a deterministic ON bug」（間欠的・決定論的 ON バグでない）**。**delta ON（Arm A・先頭）が CLEAN 完走 → ON 起因説は決定的に反証**（ON が stall 原因なら Arm A が stall するはず・しなかった）。
+
+**delta-alone counter（A clean → 取得・`docs/ai/tmp/rmd_ctl_eval.py`・FRAMES=16496・shortfall 0.12）**:
+- **same-session（primary・cross-session drift 回避）: B(OFF baseline) vs A(ON treatment) net ≈ 0**（seat-avg **-0.001 ms/F**・range -0.005..+0.003・per-seat save_red -0.038/-0.034・load_chg -0.033/-0.037）。
+- cross-session ref: baseline n10_off(r1) vs A(ON) net -0.027 ms/F（range -0.032..-0.022）。
+- → **remainder delta ON は N=10 で測定可能な性能 benefit を提供しない（net ≈ 0・variance 内）**。Task 2 静的所見と整合（dirty flag が RAM 書き込み毎に設定→skip 発火希少→owned 2MB copy 削減が実現しない）。
+- load variance 支配的: A(ON) loadN=54 vs B(OFF) loadN=158（rollback 数差・delta 効果でない・loadN が run 間で激変既知）。saveTot A(ON) 1234 > B(OFF) 1197（ON の save がやや高い＝skip 非発火＋variance・delta 削減の逆）。
+- **Sample 1・load variance caveat。単 run 値は確定値ではない。**
+
+### 総合結論（Task 1-3 集成）
+
+1. **stall は remainder delta ON 起因でない（三重反証）**: (a) 夕方 r3 A/B（exe 23884a6・delta コード前）5/6 arm 同一 signature（rc=4 1039-1177・stall 13004-15704）／(b) 対照 run で ON 先頭 CLEAN（430s）／(c) 静的解析で delta に stall 機構なし（flag カバー完備・resim-safe・pacing 非関与）＋ rc=4=GGPO_ERRORCODE_PREDICTION_THRESHOLD（既存 pacing 症状）。
+2. **stall は pre-existing かつ intermittent な GGPO peer-wait/pacing 脆弱性**（rollback storm＋相互 peer デッドロック・frame ~13000-15700・N 非依存・delta 非依存・環境/順序依存で間欠発現）。rmd バッチ内 ON/OFF 相関は順序・環境の交絡（「初回 arm CLEAN」pattern・r1/r2 mixed）。判定: both clean→intermittent, not deterministic ON bug。
+3. **remainder delta ON は測定可能な benefit 提供しない**（delta-alone same-session ≈ 0・N=10）。combined（N=60 ON）+0.200 vs #1-alone（N=60 OFF）+0.080 の差 +0.120 は load variance/noise の可能性大（単 sample・delta-alone ≈ 0）。
+4. **0.12 shortfall を reliable に cover する構成は無い**: #1-alone +0.080 BELOW（2 sample）／N=30 +0.064 BELOW（1）／delta-alone ≈ 0／combined +0.200（1 sample・noise 可能性）。
+5. **pre-existing stall 脆弱性は全 online 構成に影響**（ON/OFF  both）→ 別問題（online 同期頑健性）として個別調査/修正要。delta 既定化と無関係。
+
+### 既定化判断への含意＋推奨
+
+- 「ON 既定化しない」推奨の元の前提（ON 不安定＝delta 起因）は**反証された**。ただし **ON は benefit も提供しない（delta-alone ≈ 0）→ ON を既定化しても性能利得なし**。推奨の理由は「不安定」から「無益」へ迁移。
+- shortfall は別の性能アプローチ要。**設計済み spu2.ram 省略 probe（~0.2ms/save 見込み・IRQ 計装前提・未実装）**は代替方向として位置づける（remainder delta は無益・spu2.ram 省略は別削減源・volatile だが save 丸ごと省略で ~0.2ms/save 見込み・IRQ 計装でオーディオ整合維持前提）。**朝の判断材料・実装しない**（ユーザー指示）。
+- 既定化（ON/N=30/N=60/いずれも）は**ユーザー判断のまま**。自己判断で既定化しない。
+- 推奨: **remainder delta ON を現時点で既定化しない**（理由: benefit 測定不可 delta-alone ≈ 0＋shortfall を cover しない。不安定は delta 起因でないが pre-existing stall 脆弱性が全構成に存在し個別調査要）。性能必要なら spu2.ram 省略 probe（設計済み・未実装）を朝の判断材料として検討。
 
 ## 完了時 Memory Bank 操作
 
