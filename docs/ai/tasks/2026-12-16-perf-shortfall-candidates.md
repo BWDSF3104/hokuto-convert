@@ -576,6 +576,37 @@ gate ✓・itrace ✓（機構 (i) SUPPORTED）・pkg 組立 ✓・ランチャ�
 - **完了確認**（終了コード単体ではない）: exit 1（harness 設計どおり failures present）＋ log 末尾 SUMMARY/RESULT（clean_total=1/6）＋ seat ログ成果物 timestamp/size（n10_3 @21:01:16・n60_3 @21:16:21・err 各 ~1.54-1.56MB）の三者一致。通知 21:16:41 検知・遅延配信 → **ack 不要**（通知で結果受領）。
 - .104 runner は空き（r3 完了）→ 後続の .104 カウンタ run / ビルドの直列制約は解消（build は Strata/RAM 確認のうえ起動）。
 
+### remainder delta化: 機構設計案（2026-12-16 21:35 JST・scope は計測待ち・実装は compile check 後）
+
+**ユーザー決定（21:10）**: remainder delta化検証（item 1-6・背景: 現行 ~2.24GB/instance 実測・ring ~0.6GB の主因 = delta エントリ ~7.5MB の remainder 部分 ~6.75MB が毎 frame 丸ごとコピー・候補#1 既定化より先に検証）。**計装 probe 実装済**: `PS2X_REMAINDER_PROF=<N>`（先頭 N save を計測: セクション別 byte size + 前 save shadow 比較の変化 byte 数・env 既定 OFF = 割当/比較なし = 既定挙動 bit-identical・valve 256 save 毎 + FINAL dump・vendor 3 ファイル +631・**差分最小限確認済**・compile check `remprof_compile_1` 実行中・pid 7572）。**.114 計測準備済**（docs/ai/tmp・gitignored）: `remprof_meas114.ps1`（harness・m1/m2・target 14000・REMAINDER_PROF=3000・SAVE_PROFILE/INPUT_LOG なし・c2a_pkg_gate114 パターン）／`remprof_add_profile_114.ps1`（profile `remprof-meas114`・runOnly・30分）／`remprof_analysis.py`（block 別 MB/変化量 table + static/volatile 分類 + delta 化余地 + ring メモリ推算）／`check114_state.ps1`（.114 事前確認: 稼働ジョブ・ディスク/内存・エンコーダ・exe tree — 並行使用方針の「使用前確認」用）。
+
+**構造確認済事実（コード読取・出典）**:
+- delta エントリ = rdram dirty pages（~0.75MB・183p×4KB・save-prof dirtyPages_avg）+ **always-full remainder**（~6.75MB）: `saveStateDelta`（ps2_runtime.cpp:6409-6456）= dirty page 収集（bitmap consume）+ `saveStateRemainder`（:6067-6213・15 section・kRem* 計装）／`loadStateDelta`（:6458-6480）= page 適用 + `restoreStateExceptRdram`（full）。
+- remainder コスト主因 = **iopSubsystem 680us/save**（現行 exe・r3 n10_1 [save-prof]・90%）= `IopStateSnapshot` capture（`IopEmulator::captureState` iop_emulator.cpp:929-981 + moduleManager・memory/kernel/cdvd/rpc/intrman/timrman/ioman/imports/modules/pending）。**large 連続ブロック**: memory.ram 2MB（IOP 実行毎変動予測）+ **memory.owned 2MB**（ownership bitmap・alloc/free 時のみ変化予測）+ **spu2.ram 2MB**（vector<uint16_t>・オーディオストリーム）+ **cdvd.metadataSectors**（pair<uint32_t,array<uint8_t,2048>>・boot 後 static 予測）+ sio2 fifoIn/Out・cards image + scratch 1KB／vu code+data 4KB×4（boot 後 static 予測）／scratchpad 16KB。structured section（gsRegs/eeTimers/tlb/ioRegisters/codeRegions/rngCpuHeap/transient/rpcSifAudio/vuInterpreter/scheduler/iop.kernel/cdvdNodes/modules/importsIoman/rpcIntrMisc）は合計小（~0.5MB 級・estimate）。
+- ring = slot->state **GameState オブジェクト**（GGPO buffer/len は 8-byte handle のみ・ggpo_session.cpp:1115-1117）→ メモリ = slot 数 × エントリ size（N=10 ring64 / N=60 ring128・ggpoStateRingSlotsFor）。
+- `restoreStateExceptRdram` は section 毎 size-check skip パターン済（iopRam #2a／gsVram P1a 前例・:6231-6239）→ load 側「非保存」表現は既存パターン上乗せ。
+- capture は live→snapshot コピー（ram/owned/spu2 各 2MB 等）→ **save 時間削減には capture 側 skip が必須**（capture 後 discard は時間削減Effectなし・メモリのみ削減）。
+
+**機構設計（プロトタイプ・env `PS2X_REMAINDER_DELTA=1` 既定 OFF・probe 形式）**:
+1. **GameState delta 出力フィールド** `uint64_t remDeltaMask`（bit=block inherit: 本エントリ非保存・load は該当 restore skip）。0=全 copy（既定 bit-identical）。PS2_GAME_STATE_FIELDS 除外（save OUTPUT・rdramDeltaEncoded 前例・ggpo_hash_coverage_check 整合）。state_dump codec は変更しない（新フィールドは既定値・charselect 転送非影響）。
+2. **save 側（capture filter）**: scope block は captureState がコピーを skip（ps2xIOP API: `captureState(out, skipMask)` 連鎖 — IopMemory/IopEmulator/IopSubsystem）+ slot 側 block を clear/swap（stale 内容解放 = メモリ削減）+ mask bit 設定。slot 再利用時の stale は masked のため読まれない（chain/guard/base 照合は実値と base slot 保存値のみ参照）。
+3. **load 側**: `loadStateDelta`/`restoreStateExceptRdram` が mask bit の block の restore を skip（chain 帰納: base full → delta 順適用・inherit = 現値保持 = 前 frame 値 ✓・base へ chain 再起は onLoadGameState の既存経路）。
+4. **scope 判定と resim 安全性（設計分析・不採用案の記録含む）**:
+   - **採用予定: source-side dirty flag（owned 等・mutation site 少数の block）**: IopMemory 側で mutation（alloc/free）時に flag 設定 → save: clean=skip・dirty=copy+flag clear（消費）。**flag は snapshot 一部（restore 追従）→ re-sim は flag(t) を復元し save 判定が決定論的 ✓ resim-safe**。リスク = mutation site 見落し（KI-42 同類・rdram bitmap は battle-window marking 完全性未検証が既知）→ **gate（OFF vs ON cross-run 全点一致）で実証 + コード監査（m_owned 全 write site grep）を完了条件に含める**。
+   - **不採用: 無条件 inherit**（scope=計測窓 changed_frames=0 block のみ・比較なし）— 窓後半変化で silent corruption（gate は窓内 catch・窓外は制御外）→ source flag 優先。
+   - **不採用: global shadow 比較 skip**（前 save の値と比較）— re-sim(t) の shadow が forward S(t+1) となり oscillating block で誤 skip する経路（S(t)_resim==S(t+1)_fwd かつ S(t-1)≠）→ 採用しない。slot(t-1) 基準比較は resim-safe だが skip 後 slot が空で baseline 欠如（alternating copy 悪化）→ 不採用。
+   - **guard（live vs base slot 保存値 memcmp・phase 2 検討）**: 2MB memcmp ≈ 0.05-0.15ms/block/save = 削減対象コピーとほぼ同コスト → **目的を達成しないため v1 では採用しない**（source flag で代替）。
+5. **scope（計測待ち確定）**: 計測 run（REMAINDER_PROF=3000・.114・m1/m2）で changed_frames=0 かつ MB 大きい block を確定（予測: owned 2MB・metadataSectors・vu code/data 16KB・cards・scratch）→ 各 block の mutation site 監査 → scope 確定。volatile 予測 block（ram/spu2.ram・毎 frame 変化）は scope 外（copy 維持）。structured section は v1 scope 外（合計 MB 小・mutation 監査困難・always capture）。
+6. **load 側効果**: mask skip は restore コストも削減（chain 適用每 remainder 復元が skip 対象分だけ縮む）→ 候補#1 の load 側増加（+0.058-0.081ms/F）を**相殺する方向**（N=60 chain が長いほど効く・併用時の正味改善に寄与見込み）。
+
+**検証計画（ユーザー決定 21:10 item 3-6）**:
+- **gate（.114・決定論）**: probe OFF vs ON cross-run 全点一致（rate 1.0・drift 0・entry hash 0x15adf9999b186a51 基準一致）—.104 は双安定で cross-run 無意味 → **.114（収束・単一軌道）必須**。判定 exe = .104 Release LTCG build → .114 staging（c2a_pkg_gate114 前例・judge tree 非変更）。
+- **counter（.104・perf 判定 .104 のみ）**: N=10/N=60 × OFF/ON の [save-prof]/[ggpo:timing]（SAVE_PROFILE=1・clean run のみ flush）→ save 側削減・load 側増加/削減・正味 ms/frame を不足分 0.12ms/F（C1 ~0.95+#2a ~0.23=~1.18・目標 ~1.3）と比較。**長 run wall-clock time（実時間）A/B は判定 basis にしない**（ユーザー決定）。
+- **メモリ実測（item 5）**: delta エントリ size（remainder 計測値 + dirty・probe 値 basis）・ring 合計（slots × entry・N=10/60 両方）・プロセス実測（harness 側 Get-Process polling・WorkingSet/Private・現行 ~2.24GB/instance との比較）。
+- **候補#1 への影響（item 6）**: remainder delta化単独の正味 vs 0.12 不足・#1 併用時のメモリ増（N=60 ring128 × delta化後 entry）を報告。**既定化はユーザー再判断（自己判断しない）**。
+
+**build/実験順序（直列待ちなし・.114 並行方針 2026-12-16）**: compile check（remprof_compile_1・通知駆動）→ pass: vendor commit（保全=23884a6・差分3ファイル）→ .114 事前確認（check114_state.ps1 稼働ジョブ・空き容量 + 自動 host gate・同一性=sync manifest vendor HEAD）→ **.114 judge build（unified-release-ltcg-judge-114・full /LTCG ~40分・dedicated buildDir・通知駆動）**→ 並行で計測 harness/profile deploy（SMB）→ .114 計測 run（remprof-meas114・m1/m2・~10分）→ 解析（remprof_analysis.py）→ **scope 確定 + プロトタイプ実装**（flag/監査含む・vendor commit round2）→ **.104 Release LTCG build（round2・probe+prototype・~40分・通知駆動）**→ .104 exe を .114 staging → **.114 gate（OFF vs ON）∥ .104 counter run（N=10/60 × OFF/ON）**→ メモリ実測 → 記録・整合チェック・commit/push・**最終報告**（完了数／総数・wall-clock time（実時間）表記・判断待ち推奨＋理由）。
+
 ## Verification
 
 - **c114_gate_flipir 結合ジョブ完了確認（2026-12-16 18:17-18:19 JST）**: `remote_run_terminal slug=c114_gate_flipir profile=c2a-gate-flipir114 state=done buildExit=0 runExit=0 exit=0`（worker log 末尾）＋ `SUMMARY clean=7/7 failures=[]`（detached stdout・elapsed 25m25s・17:51:55-18:17:20）＋ 成果物確認: seat log 28（各 ~2.9MB・17:55-18:17）・capture PNG 8・copy-back `scratch/c114_flipir_logs/`（36 ファイル・44,415,790B）。
