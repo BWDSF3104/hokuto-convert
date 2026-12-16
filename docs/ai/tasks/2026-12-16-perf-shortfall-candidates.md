@@ -1,8 +1,8 @@
 # 性能不足分候補の実装: pre計測→full base間隔延長先頭→remainder差分化（効果/リスク順に1つずつ＋A/B・flip後 steady 0.95ms/F に対し目標 ~1.3ms 不足 ~0.35ms）
 
-**Status**: 進行中（remainder delta化検証開始: 計装 probe 実装済 PS2X_REMAINDER_PROF・env既定OFF・vendor 3ファイル+631・差分最小限確認済・compile check remprof_compile_1 実行中・r3 完了記録: clean 1/6・N=60 clean 0/3・peer-wait 嵐は N 非依存確定）
+**Status**: 進行中（remainder delta化検証: 計装 probe compile check 通過（exit0・exe 21:34 更新）→ vendor commit 5e81cc4（保全 23884a6・3ファイル+631）→ .114 事前確認完了（稼働ジョブなし・disk 1490GB free・SLPM_666.60/hk_b.bin SHA256 一致・verify_sync_identity ALL_MATCH・probe 版 ps2_runtime.cpp 同期済）→ .114 judge build 投入済 running（pid 6436・21:40 JST・remote_state=building・〜43分見込み）
 **Date**: 2026-12-16
-**Next Action**: remprof_compile_1 通知待ち→pass: vendor commit（保全=23884a6）→.114 事前確認（稼働ジョブ・空き容量・同一性）→.114 judge build＋.104 Release LTCG build 並行→.114 計測 run（REMAINDER_PROF=3000・非perf 検証）→breakdown/変化量解析→プロトタイプ scopes 確定＋実装（PS2X_REMAINDER_DELTA・env既定OFF）→.104 build round2→.114 gate（OFF vs ON cross-run 全点一致・drift 0・rate 1.0・gate hash）＋.104 カウンタ実測（N=10/60・perf 判定 .104 のみ）→メモリ実測（delta エントリ size・ring 合計・プロセス実測）→候補#1 への影響＋報告（既定化=ユーザー再判断・長run wall-clock time（実時間）A/B は判定 basis にしない）
+**Next Action**: judge build 完了待ち（保険 wakeup 22:45 JST・detached child log scratch/detached/remprof_judge_build.20261216T214037.stdout.log）→ 完了時: 成果物実確認（exe LastWriteTime・manifest vendor HEAD=5e81cc4）→ .114 harness/profile deploy（remprof_meas114.ps1・remprof_add_profile_114.ps1→SMB copy→ssh 実行→check_relay_profiles.py MATCH）→ 計測 run 投入（profile remprof-meas114・REMAINDER_PROF=3000・非perf 検証）→ breakdown/変化量解析（remprof_analysis.py）→ プロトタイプ scopes 確定＋実装（PS2X_REMAINDER_DELTA・env既定OFF・capture filter）→ .104 Release LTCG build round2 → .114 gate（OFF vs ON cross-run 全点一致・drift 0・rate 1.0）＋.104 カウンタ実測（N=10/60・perf 判定 .104 のみ）→ メモリ実測 → 候補#1 への影響＋報告（既定化=ユーザー再判断・完了数／総数表示）
 
 ## 意図 / 背景
 
