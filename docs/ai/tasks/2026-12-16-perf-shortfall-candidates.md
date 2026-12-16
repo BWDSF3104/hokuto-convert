@@ -1,8 +1,8 @@
 # 性能不足分候補の実装: pre計測→full base間隔延長先頭→remainder差分化（効果/リスク順に1つずつ＋A/B・flip後 steady 0.95ms/F に対し目標 ~1.3ms 不足 ~0.35ms）
 
-**Status**: judge build 完了＋検証済（#2a・8d2feaa）；IR1b 収束 run；bisect DELTA=0 は乖離残留で KI-42 marking gap 単一原因を反証；bracket2 は signature 安定（0x3099F8・~360B・6 ページ・IR1 完全一致）＋save-mode 独立確定（onset session 4644=abs 10149・100% persistent・onset は run 毎可変 3989/4644/7109）；再計算/入力パスレビュー：mapping 対称・欠陥なし・機構候補は GGPO 層（入力 timing race／再計算 unfilled slot）；SeatLog 比較は inconclusive（整合 risk＋tail truncation）；c114_gate_flipir 結合ジョブ実行中（~19:15-19:45 JST 完了見込み）
+**Status**: c114_gate_flipir 結合ジョブ 7/7 clean（17:51-18:17 JST・exit 0）・三部門 ALL PASS: #2a ゲート PASS（g1/g2 cross-run 1.0000・entry hash 基準一致・drift 0・iopRam 0us 効果実証 vs c1b1 282-298us）・flip .114 単一軌道安定（a1/a2/a3 cross-run 全ペア 1.0000・双安定なし→.104 の割当反転は host 依存）・CaptureFrames 非攪乱（capture≡non-capture 1.0000・PNG バイト同一→乖離源除外）・乖離は .104 限定（.114 全7 run 収束）; 並行作業4件完了済（6e913b3）; 判断待ち3項目
 **Date**: 2026-12-16
-**Next Action**: c114_gate_flipir 結合ジョブ完了通知（~19:00-19:45 JST）→ gate 解析（entry hash 0x15adf9999b186a51・cross-run rate・drift 0・save-prof iopRam≈0）＋flip 解析（3 run 収束安定性）＋IR2 解析（capture 対比）→ 記録 → 正典整合チェック＋commit/push＋最終報告（完了数/総数＋判断待ち3項目に推奨と理由: #1/#2a 既定化・r3・IR1 次期診断〔計装設計案作成済・実装はユーザー承認待ち〕）。並行作業4件（peer stats 解析・2a 戦闘終了確定・2b truncation 仮説撤回訂正・計装設計案）完了・記録済
+**Next Action**: 判断待ち3項目（ユーザー判断）: (1) #2a 既定化—採用を推奨（ゲート全 PASS＋効果直接証拠 iopRam→0us/save＋構造的決定論中立）(2) r3（.104・N=60 clean 3+3 A/B＋GPU transient retry 内蔵）—不足分フルカバー（0.35ms/F）を狙うなら実施を推奨（#2a 単体で ~0.12ms/F 不足残）(3) INPUT_TRACE 計装実装—.104 のみ (i)/(ii) 直接弁別経路・1 run ~8分・既定 OFF＝今夜 pkg 無影響のため実装を推奨（承認要）。承認後は該当実装/run へ進行。乖離機構診断（ミラー入替 ~360B・.104 限定・再戦/リプレイ latent リスク）は別トラックで未解決維持。
 
 ## 意図 / 背景
 
@@ -418,9 +418,42 @@
 - **実装範囲（承認後）**: ggpo_session.cpp advanceOneFrame＋onAdvanceFrame 計装（~30-50 行）＋env ゲート＋buffered flush（KI-46 sibling 再利用）＋header 注記。**既定変更なし**（OFF＝挙動ゼロ変更）。編集ツリー＝scratch/vendor_unified。
 - **推奨（最終報告「IR1 次期診断」判断項目用）**: **実装を推奨**（理由: 既存ログは (i)/(ii) とも確定不可 — 直接弁別の唯一の経路。低成本（1 run ~8 分＋~50 行）。env 既定 OFF＝今夜の pkg／既定への影響ゼロ）。Ghidra symbol 化は代替だが headless 工数が cheap でなく (i)/(ii) を直接弁別しない → 計装優先。**実装はユーザー承認要（実装ゲート）**。
 
+### c114_gate_flipir 結合ジョブ結果（2026-12-16 17:51-18:17 JST・7/7 clean・**三部門 ALL PASS**）
+
+**run と完了確認**: wrapper `c114_flipir_submit`（17:51:50 投入・precheck-114 PASS・detached pid 14764）→ remote `c114_gate_flipir`（profile `c2a-gate-flipir114`・timeout 150分・host=.114 DESKTOP-4KSUC1J・結果は .104 perf と混ぜない）。worker log `scratch/detached/c114_gate_flipir.20261216T175150.stdout.log`: **SUMMARY clean=7/7 failures=[]**・run exit 0・per-run wall 201-224s・全 seat code=0。完了は exit code 単体でなく log 末尾＋成果物の timestamp/size で確認: seat log 28 ファイル（各 ~2.9MB・17:55-18:17）＋ capture 8 ファイルを .114 SMB から `scratch/c114_flipir_logs/` へ copy-back（36 ファイル・44MB）。解析: `docs/ai/tmp/c114_flipir_analysis.py`。全 run `loopend frames=22000 inBattle=1`（target 到達・終端も戦闘継続中 — 早期終了なし。.104 の「戦闘終了で exit」は戦闘終端依存で矛盾なし）。
+
+**Part G — #2a 決定論ゲート（judge exe = perf/c2a-iopram-clear @8d2feaa・N=10 既定・c114_c2a_g1/g2）**: **PASS**
+- entry gate: 全 log（g1/g2 × seat1/2）`[entry-gate] checksum MATCH frame=5505 hash=0x15adf9999b186a51`（基準同一）✓
+- cross-run checksum rate: g1 vs g2（同 seat）= **1.0000**（16496/16496・diff 0・両 seat）✓
+- drift 0: checksum frame range (0,16495) 完全一致 ✓
+- **save-prof iopRam = 0 us**（両 run × 両 seat）— #2a 効果の直接証拠（c1b1 exe 同条件同項目 282-298 us/save）✓
+- intra-run seat1 vs seat2 = 1.0000（.114 単一軌道収束・per-port model 設計動作と整合）
+- RB 2-8 event/seat・maxdepth ≤6（ring 64 budget 余裕大・load 失敗なし）
+
+**Part F — flip 再現性 .114 検証（c1b1 exe = candidate #1 baseint build・ec82f18・N=60・c114_flip_a1/a2/a3）**: **PASS — 単一軌道収束安定・双安定なし**
+- intra-run seat1 vs seat2: 3/3 run **1.0000**（baseline c1b1v114_n60_a/b と整合）
+- **cross-run 同 seat 全ペア（a1/a2・a1/a3・a2/a3 × 両 seat）: 1.0000・diff 0** → .114 は単一軌道（B）を安定生成・**.104 で観測された run-to-run 双安定割当は出現しない**
+- RB 5-10 event/seat・maxdepth ≤7（baseline 4-7/run と同オーダー・a1_seat1=10 は僅超・storm なし・load 失敗なし）
+- → .104 の run 毎割当反転は **host 依存**（.114 は clean）— M2（host timing 感応）の説明力がさらに強まる
+
+**Part C — IR2 CaptureFrames 隔離（c1b1 exe・N=60・capture 4500,6000,16000,20000・c114_cap_b1/b2）**: **PASS — capture 非攪乱**
+- b1 vs b2（同 seat）: 1.0000 両 seat
+- **capture run vs flip run（non-capture）全 6 ペア（b1/b2 × a1/a2/a3 × 両 seat）: 1.0000・diff 0** → CaptureFrames は軌道を変更しない
+- PNG: 全 4 frame（f4500/f6000/f16000/f20000）**b1/b2 バイト同一**（sha256 一致）
+- → **CaptureFrames は乖離源から除外**: .104 の乖離は capture 有無で発生する・しない（bisect/bracket2 は no-capture で乖離・gate は with-capture で乖離）し、.114 では capture ≡ non-capture。IR1b の「dump I/O が軌道割当を shift」は .104 双安定抽選への摂動として再解釈（capture は state 乖離源でない）
+
+**総合判定**:
+1. **#2a adoption 証拠完結**（ゲート全 PASS＋効果直接証拠 iopRam 234-298→0 us/save＋構造的決定論的中立: dead buffer・mirror 常にゼロ・restore skip は no-op・P1a gsVram 前例）→ **既定化を推奨**（ユーザー判断）。
+2. **候補#1（#1・N=60）HOLD 維持** — Part F で再現性懸念は解消（.114 単一軌道安定・双安定なし）だが perf A/B は依然無効（clean 3+3 未達・N=60 clean 0/3）→ **r3 提案**（.104・N=60 clean 3+3＋GPU transient retry 内蔵）をユーザー判断へ。#2a 単体（見積り -0.234 ms/F）では目標 0.35 ms/F に対し **~0.12 ms/F 不足残**。
+3. **乖離機構診断（.104 限定現象）**: .114 は全 7 run 単一軌道収束（intra 1.0000）→ ミラー入替乖離（~360B・first 0x3099F8・6 BSS ページ）は .114 で再現せず・**診断は .104 継続**。INPUT_TRACE 計装（設計案済・並行作業3）が (i)/(ii) の直接弁別経路として残る唯一の手段 → **実装を推奨**（ユーザー承認要）。Ghidra は従来どおり優先度低（工数が cheap でなく直接弁別しない）。
+4. **今夜の flip pkg 無影響**: ゲートは judge exe を使用・pkg（`hokuto_online_20261216_flip`・manifest 81c6e23a）は別 build・N=10 既定は不変。
+5. 乖離そのもの（再戦/リプレイ/永続化の latent リスク・entry-gate が desync 再戦を安全 abort）は **#2a/#1 の採用では解消されない** — 別トラック（判断項目3）。
+
 ## Verification
 
-（記入）
+- **c114_gate_flipir 結合ジョブ完了確認（2026-12-16 18:17-18:19 JST）**: `remote_run_terminal slug=c114_gate_flipir profile=c2a-gate-flipir114 state=done buildExit=0 runExit=0 exit=0`（worker log 末尾）＋ `SUMMARY clean=7/7 failures=[]`（detached stdout・elapsed 25m25s・17:51:55-18:17:20）＋ 成果物確認: seat log 28（各 ~2.9MB・17:55-18:17）・capture PNG 8・copy-back `scratch/c114_flipir_logs/`（36 ファイル・44,415,790B）。
+- **結果解析**: `python docs/ai/tmp/c114_flipir_analysis.py`（~18:25 JST・<1分）— 三部門 PASS: entry hash 基準一致 14/14 log（0x15adf9999b186a51 @5505）／全 cross-run・intra・capture 比較 rate=1.0000（diff 0/16496）／drift 0（frame range (0,16495) 一致）／save-prof iopRam 0us（judge g1/g2）vs 282-298us（c1b1 flip/cap）／PNG b1・b2 全 4 frame バイト同一（sha256）。
+- **正典整合チェック**: `python tools/analysis/agents_pointer_check.py` → `checked=42・archive_bound_refs=0・result=OK`（2026-12-16 ~18:25 JST）。
 
 ## 完了時 Memory Bank 操作
 
