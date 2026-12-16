@@ -1,8 +1,8 @@
 # 性能不足分候補の実装: pre計測→full base間隔延長先頭→remainder差分化（効果/リスク順に1つずつ＋A/B・flip後 steady 0.95ms/F に対し目標 ~1.3ms 不足 ~0.35ms）
 
-**Status**: A/B r2 完走（clean 2/6・N=60 clean 0/3・perf A/B 判定保留）＋run 間 seat ペアリング反転再現確認（arm1↔arm5 三系統統計完全一致・双安定確定・軌道決定論も確認）＋clean run 二次 entry 未達（scene enum2 滞留・M1a/M1b 判定不能）＋IR1 投入済（.104・N=60・target 14000・SeatLog＋rdram dump・pid 17556・GPU retry×1）＋#2a judge build 実行中（.114・~45min 経過・sccache なしフルコンパイル）
+**Status**: IR1 完了＋解析済 — **M1b（実乖離）確定**: rdram バイト diff＝~360B ミラー入替構造化乖離（BSS 6ページ・first 0x3099F8 全frame同一・ペア構造体/マーカー/フラグ配列/入力レコードバッファスロット入替・onset abs 9494 は run 毎可変・非描画・ラッチ安定要素あり）＋M1a 除外＋SWAP-SUSPECT×512＝item1 artifact 確定（両seat同一SQUAREマスク0x7FFF・入力パス正常）＋vendorソースに該当offset参照なし（特定はGhidra要）。perf A/B 判定保留（r2 clean 2/6）。#2a judge build 実行中（.114・~55min 経過）
 **Date**: 2026-12-16
-**Next Action**: IR1 通知→dump バイト diff（rdram 実体＝M1a/M1b 判定）＋SeatLog onset 座位一致解析→乖離フィールド特定；build 通知→judge exe 検証（manifest/flagcheck）→c114_gate_flipir 結合ジョブ投入（7 run）；r3（N=60 clean 確保＋GPU retry）は提案のみ—ユーザー判断。#1/#2a 既定化ともユーザー判断待ち・自己判断しない
+**Next Action**: judge build 通知→judge exe 検証（manifest/flagcheck）→c114_gate_flipir 結合ジョブ投入（7 run）；IR1 次期診断（onset 直前 dump run 推奨／Ghidra symbol 化／save-restore 盲点レビュー）＝ユーザー判断；r3 提案＝ユーザー判断。#1/#2a 既定化ともユーザー判断待ち・自己判断しない
 
 ## 意図 / 背景
 
@@ -264,6 +264,37 @@
 **IR2-.104（CaptureFrames 因果）は IR1 依存で保留**: dump バイト同一（M1a）→ capture は乖離無関係・IR2 不要。バイト乖離（M1b）→ 再評価（capture × GPU transient の交絡残り）。**IR2-114（.114＋capture）は .114 結合ジョブに組込み済**（c2a-gate-flipir114・7 run・build 完了後投入）。
 
 **#2a judge build 状況**: .114 c2a_judge_build 実行中（16:54:48 投入・vendor clean gate PASS HEAD 8d2feaa=#2a ブランチ確認済・fresh configure＋_deps 再取得（raylib/imgui/sdl2 ~600MB clone）・**sccache なし**（フルコンパイル・30-60 分見込み）・完了通知待ち）。
+
+### IR1 結果（2026-12-16 17:22-17:28 run・解析 ~17:45・判定: **M1b（実乖離）確定 — 乖離は小さく構造化されたミラー入替（~360B・BSS 6ページ）・非描画・SWAP-SUSPECT は item1 artifact**）
+
+**run**: ir1_104_a1（**CLEAN**・wall 342s・code 0/0・N=60・target 14000・SeatLog ON・rdram dump 7 frame×2 seat×32MB 完全ダンプ（main.cpp:1600 PS2_RAM_SIZE）・retry 不要）。戦闘 5505-13180（scene-trace: enum2→enum1 @13180・戦闘終了）— 14000 までに二次 entry 非達 → entry-gate MATCH @5505 のみ → abort 無し。RB 50/48・checksum frames 7677。
+
+**決定判定 — rdram バイト diff（docs/ai/tmp/rdram_diff.py・rdram_diff2.py hexdump）**:
+- 全 7 frame（12600-12665）**DIFF・~360B/frame（rdram_diff2: 20 クラスタ/1038B・overlap 込）・first offset 0x3099F8 全 frame 同一・4KB ページ 6**: 0x309000-0x30AFFF / 0x316000 / 0x35D000 / 0x35F000-0x360FFF（**全て ELF BSS 域 0x2FC380-0x39B100 内**）。
+- **M1a（測定 artifact）除外**: rdram バイトが実際に異なる → **M1b（実 state 乖離）確定**。ただし 32MB 全損ではなく **很小・構造化乖離**。
+
+**乖離形態（hexdump 実物）— ミラー入替構造（座位間でペアが入れ替わる）**:
+- **ペア構造体入替**: 0x309A1C↔0x30A5B4（170B×2）＋0x309B58↔0x30A6F0（170B×2）: seat1 構造体A（4×0x28＋カウンタ 0x1505→0x1525）＝seat2 構造体B、seat1 構造体B（4×0x03＋0x1421→0x1441）＝seat2 構造体A。カウンタは ~0.5/frame 逓増（12600→12665・両構造体）。
+- **マーカー入替**: 0x3099F8↔0x30A590（0xADFF パターン・s1=0/0x10・s2=0xADFF 一定）＋0x309B34↔0x30A6CC（0x81FF）＋0x316F80↔0x316F98（2B 版・ミラー）。
+- **フラグ配列入替**: 0x35D714↔0x35D9A4（54B・0x00×16 vs 0x01×16＋共有 0x80808080 中枢）＋0x309E28↔0x30A9C0（41/73B・0/1/2 小整数配列・**ラッチ安定**＝時間不変）。
+- **入力風レコードバッファ スロット入替**: 0x35FC9C/0x35FD1C/0x35FD90（18B×3: 先頭2B=`ff 7f`(0x7FFF SQUARE) or `ff ff`/`00 00`＋0x80808080＋12×00/01）vs 0x35FF1C/0x35FF9C/0x360010（ミラー）— **seat1 アクティブ レコードはグループ1・seat2 はグループ2（互いのグループはゼロ）＝ダブルバッファ現スロット入替（ping-pong 位相不一致の signature）**。
+
+**onset**: checksum は session 3988（abs 9493）まで完全一致・**3989（abs 9494）以降 3688/3688 frame 全不一致（100% 永続）** — gate n60/arm1 の断続 46% とは別の形態。**onset は run 毎に変動**（今回 abs 9494 vs 既存 abs 12614）→ 固定ゲームイベントではなく timing/rollback 依存。dump 窓（12600+）は onset から 3000+ frame 後で安定 ~360B → 乖離は速やかに 6 ページへ飽和。
+
+**SWAP-SUSPECT ×512 = item1 検査の偽陽性（確定・ artifact）**:
+- item1 ロジック（item1_input_check.py:169-204）: seat1 イベントの正キュー=in0・誤キュー=in1・**両座位ログ**で他キュー出現を wrong_queue 加算 → verdict=SWAP-SUSPECT。
+- **両 mash スクリプトが同一 SQUARE マスク 0x7FFF を使用**（p1: RIGHT+SQUARE／p2: LEFT+SQUARE）→ seat2 自身の SQUARE が in1 に正当出現（per-port model: 両座位が同一入力集合を消費）→ 「誤キュー」と誤検出。512 ≈ 両座位 SQUARE イベント総数・OK×3（RIGHT/LEFT 固有マスク）・MISSING×40（戦闘前イベントの negative ggpo 範囲＋戦闘終了後）。
+- → **入力パスは正常（M4 除外と整合）**。実乖離は rdram ~360B 構造化フィールドのみ。
+
+**機構候補（更新・推測は推測と明記）**:
+- **最有力（推測・未確定）: 動的 rollback 時の save/restore 隙間** — 本 task 記録行「動的オンライン rollback（入力補正＋peer-wait barrier＋network thread 並行＋offset）は D3 未カバー」が該当領域。RB 50/48（座位差）＋ダブルバッファ スロット入替＋onset 可変（timing 依存）が整合。rdram 全 save/restore なら BSS もカバーされるはず → **入替 originates が host 側 index か save/restore 盲点か未確定**。
+- 代替（推測）: **プレイヤー相対レイアウト**（self/opponent データがミラー slot に格納され設計上差になる）— ただし entry hash MATCH（5505）＋onset が戦闘中盤（9494・setup 時ではない）に整合せず（設計差なら session ~0 から乖離するはず）。
+- 除外: M1a（バイト diff で実乖離証明）・入力パス（SWAP=artifact）・capture 状態破壊（read-only・pixel 同一既証）。
+
+**含意と判定**:
+- **乖離は実在（M1b）だが非描画・小（~360B）・構造化** → 単一 match のゲームプレイ影響は従来どおり低（描画同一＋match 正常完走）。**再戦/リプレイ/永続化の latent リスクは実在**（entry-gate が desync 再戦を abort = 安全網機能は有効）。
+- **adoption HOLD 維持**（機構未確定＋ユーザー判断待ち）。candidate #1（N=60）は乖離源ではない（baseline N=10 も同乖離・onset 形態は異なり得るが両方実乖離）。
+- **次期診断提案（ユーザー判断）**: (1) **onset 直前 dump run** — 最初乖離 frame 特定（dense dump 例: abs 9400-9600・onset run 毎に変動するため checksum 窓＋dump 併用）→ 最初乖離フィールドの直接証拠（**推奨**: 証拠が直接・run コスト低 ~6分）(2) Ghidra で 4 領域（0x309000/0x316000/0x35D000/0x35F000）の symbol 化試行（BSS グローバルは通常無名・ゲームコード参照経由の可能性）(3) rollback パスの save/restore 盲点の的を絞ったコードレビュー（D3 未カバー領域）。
 
 ## Verification
 
