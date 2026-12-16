@@ -1,8 +1,8 @@
 # 性能不足分候補の実装: pre計測→full base間隔延長先頭→remainder差分化（効果/リスク順に1つずつ＋A/B・flip後 steady 0.95ms/F に対し目標 ~1.3ms 不足 ~0.35ms）
 
-**Status**: 進行中（判断3項目承認→実装: #2a merge 済（8d2feaa）・INPUT_TRACE 実装済（23884a6）・ビルド完了（exe aef660a63834418f・vendor 23884a6・gate RELEASE_OK）・.114 staging 検証済（SHA256 一致）・itrace run＋gate job 並行実行中（19:27 投入）・ランチャー実装済（ebd3c15））
+**Status**: 進行中（実装フェーズ: itrace 弁別完了＝機構 (i) rollback resim unfilled slot を支持・(ii) 収束なし / relay job-runner build.log ロック修正（retry＋error.log 診断・submit4 で gate running）/ gate 結果待ち / ランチャー実装済 ebd3c15）
 **Date**: 2026-12-16
-**Next Action**: run 完了通知待ち（保険 wakeup 20:28 JST）→ itrace 解析（docs/ai/tmp/itrace_analysis.py・(i)/(ii)/(iii) 弁別）＋ gate 解析（c2a_pkg_gate_analysis.py・ALL PASS＋entry hash 0x15adf9999b186a51 照合）→ pkg 組立（hokuto_online_20261216_flip_c2a・ランチャー込・flip pkg 非破壊）→ ランチャー検証（pkg 内 2seat loopback・charselect→戦闘）→ r3（.104・clean 3+3）→ 記録/整合チェック/commit/push/報告（今夜使う pkg 明示）
+**Next Action**: gate 完了通知（.114・c114_pkg_g1 19:36:15 開始・g2 続く）後に: c2a_pkg_gate_analysis.py（ALL PASS＋entry hash 0x15adf9999b186a51 照合）→ pkg 組立（hokuto_online_20261216_flip_c2a・ランチャー込・flip pkg 非破壊）→ ランチャー検証（pkg 内 2seat loopback・charselect→戦闘）→ r3（.104・clean 3+3）→ 記録/整合チェック/commit/push/報告（今夜使う pkg 明示）
 
 ## 意図 / 背景
 
@@ -471,9 +471,29 @@
 11. **.114 staging 完了（19:27 JST）**: 転送スクリプト実行→新 dir へ DLL 29＋新 exe＋新 manifest・**SHA256 両側一致**（exe `A22B727A…`・manifest `5DBD9F06…`・dll mismatch 0）・judge tree 非変更。（スクリプト bug 1件修正: Hashtable に TryGetValue なし→index 参照・docs/ai/tmp は gitignore のため非 commit。）
 12. **並行 run 投入（19:27 JST・通知駆動）**: (a) `itrace_104_run`（.104・background_build pid 15308）— INPUT_TRACE 弁別 run（N=60・target 14000・ObsChecksum・GPU transient retry×1）。(b) `c2a_pkg_gate114`（.114・run-only・isolation・detached stdout `scratch/detached/c2a_pkg_gate114.20261216T192733.*.log`・precheck-114 PASS・queued→accepted）— #2a ゲート再検証（g1/g2・N=10 既定・22000F・entry hash 基準照合）。前提: mash スクリプト .114→.104 コピー済（vs2p_mash_p1/p2.txt・6261/6245 B）＋asset .104 存在確認（46,911,950 B）。保険 wakeup 1本（20:28 JST・wku_27e6530a0001HnqykwEF3oNQ4g）＋ ntfy Priority 3 通知済。
 
-### 残工程（ビルド完了後・通知駆動）
+### INPUT_TRACE 弁別結果（2026-12-16 19:30 JST・itrace_104_a1・完了）
 
-exe＋sidecar 検証 → .114 転送（transfer script） → gate job（.114・profile c2a-pkg-gate114・detached 投入）＋ itrace run（.104）並行 → pkg 組立（`hokuto_online_20261216_flip_c2a`・ランチャー込・**今夜の flip pkg 非破壊**） → ランチャー検証（pkg 内 2seat loopback・charselect→戦闘成立） → r3（.104・clean 3+3） → 記録/整合チェック/commit/push/報告（今夜使う pkg を明示・判断待ち推奨付き）。
+**Run**: .104・N=60・target 14000・INPUT_TRACE=1・ObsChecksum・CHARSELECT_SYNC・SCENE_TRACE（`docs/ai/tmp/itrace_104.ps1`・4m11s）。フロー: 初回 entry-gate **MATCH frame=5505 hash=0x15adf9999b186a51**（基準一致）→ 戦闘 → 試合終了 → charselect 復帰 → **2 度目 entry-gate frame=11522 checksum MISMATCH → abort**（両 seat code=2・wall 252s・transient=False・GPU retry 非発火）。乖離顕在化点は再エントリゲート（既知 .104 乖離現象クラスと整合）。
+
+**トレース範囲**: seat1/2 各 fwd=10,164 行＋resim=76 行・state-checksum は lframe 1-5082（session 空間 ≈ 絶対 5505-10586・session 終了で計装も終端）。Onset: **lframe=1454**（≈絶対 6958）で初回 MISMATCH・diffs 3628/3628（onset 以降 100% 永続）。
+
+**弁別判定（`docs/ai/tmp/itrace_analysis.py`・NEAR=±100）**:
+- **(i) SUPPORTED** — resim が onset 近傍で unfilled slot を消費: seat1 resim unfilled=60/76（near onset 6）＋resim-vs-fwd btn mismatch=38（near onset 4）／seat2 resim unfilled=2/76（near onset 2）＋mismatch=38（near onset 3）。sample: lframe 1383-1385 slot=1 fwd=0x7fff(filled) vs resim=0xffff(unfilled)（seat1）・lframe 1368-1369 slot=0 fwd=0xffff vs resim=0x7fff（seat2）— 同一 (lframe,slot) で fwd/resim 不一致。
+- **(ii) 収束信号なし** — cross-seat fwd same-(lframe,slot) mismatch: pre=69/2706（2.5%）・onset window=209/402（52.0%）・post=7056/7056（100%・onset 後 seat 完全乖離は期待挙動）。window rate が overall（72.2%）より高くない → 収束なし。
+- **(iii)** — (i) に信号ありのため residual 判定不要。
+- **結論**: 乖離機構候補 **(i) rollback re-sim が unfilled 入力 slot（0xFFFF）を消費し fwd と異なる mask になる経路を支持**。caveat: near-onset mismatch 行は少量（7 行）・seat1/seat2 の resim unfilled 比率非対称（60/76 vs 2/76）・overall resim-vs-fwd mismatch 38/76（50%）は host 側信号として強い。st=filled/unfilled は近似（0xFFFF は genuine released と兼用・同一 lframe fwd 行で cross-check 済み）。確認 run（再発散時）は任意。
+- **成果物**: `scratch/itrace_104_a1_seat{1,2}_{out,err}.log`（err 各 ~1.65MB・out 各 18.7KB・19:30:44）。
+
+### relay job-runner 障害と修正（2026-12-16 19:27-19:36 JST・gate ジョブ投入時）
+
+**事象**: `c2a_pkg_gate114` の relay ジョブが 3 回連続（19:27/19:32/19:34）即失敗（state=failed detail=runner-error・run.log に launch 行のみ）。診断用 side channel（catch で JobDir\error.log へ例外追記・job-runner.ps1 バックアップ `job-runner.ps1.bak-20261216-pre-errlog` 後 patch）で例外特定: **`IOException: 別のプロセスで使用されているため build.log にアクセスできません`**（Log 行42 ← run starting 行343）。
+**原因**: job 開始直後の job-runner 書き込みバースト（job accepted → run-only accepted → run starting）と **.104 側モニタ（background_build_remote）の初回 build.log delta 読み（SMB）** の衝突。3/3 決定論的（モニタ初回 poll が毎回ジョブ開始とアライン）。c114（17:51）はたまたま回避。
+**修正**: .114 `C:\Build\relay\job-runner.ps1` の `Log`/`LogTo` に transient sharing-violation retry（10 attempt × 300ms・最終 attempt は従来どおり throw）＋ catch の error.log side channel 追加。ローカル作業コピー `docs/ai/tmp/job_runner_114_current.ps1`（gitignore）・書き戻し SHA256 検証済。job-runner.ps1 の Kilo_Commons 正典コピーは不在（.114 ローカルのみ）→ 修正は .114 実体＋ローカル tmp 作業コピーのみ。
+**検証**: 再投入（submit4・19:36:15）で「run starting」通過・state=running・gate harness 実行確認（c114_pkg_g1 開始）。
+
+### 残工程（通知駆動・19:45 JST 更新）
+
+itrace 弁別 ✓（結果上）→ gate job（.114・submit4・c114_pkg_g1 19:36:15 開始・g2 続く）→ gate 結果解析（`docs/ai/tmp/c2a_pkg_gate_analysis.py`・ALL PASS＋entry hash 0x15adf9999b186a51 照合）→ pkg 組立（`hokuto_online_20261216_flip_c2a`・ランチャー込・**今夜の flip pkg 非破壊**）→ ランチャー検証（pkg 内 2seat loopback・charselect→戦闘成立）→ r3（.104・clean 3+3）→ 記録/整合チェック/commit/push/報告（今夜使う pkg を明示・判断待ち推奨付き）。
 
 **既知不整合（報告のみ・承認要）**: current-task.tsv 行17（g3-determinism）stale／AGENTS.md blocker 文言が古い。
 
