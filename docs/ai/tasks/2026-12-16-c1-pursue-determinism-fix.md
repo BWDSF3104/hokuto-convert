@@ -267,6 +267,11 @@ c1_scope_1 exe（manifest fd4d8f3ca1b17316・vendor e695462）で scope=timers �
 
 **次工程（投入済）**: **Release LTCG 最終ビルド** `c1_build2_release_build`（vendor 95a27e9・vs_main_release_ltcg.ps1 -Slug c1_build2_release・11:21 JST 投入・~40分想定・保険 wakeup 設定）→ 完了後: **(a) Release OFF sanity**（build 2 code の OFF 経路が基準 0x15ad… 再現＝regression gate）→ **(b) Release ON mask=31**（lazy=1・scope=all・FLUSH=31・期待: gate 0x15ad…＋cross-run 16496/16496＋drift0＋rate1.0＝**絶対判定ゲート**）→ **(c) 性能A/B**（反復 run＋exclusive CPU time・wall 噪声 σ≈7s 考慮・steady ≥1.5ms 判定・R/flush 実時間は counter で確認済）。絶対判定通過時のみ「C1 採用可否」をユーザー判断へ報告（既定 flip・VPU/IPU 名称・次候補は adoption 後）。
 
+### Release LTCG 最終ビルド完了＋絶対判定ゲート run 投入
+
+- **c1_build2_release_build 完了（2026-12-16 12:02 JST）**: exit 0・41分6秒・exe 60,088,832B @ 12:02:32・manifest `47d086b459d2ffab`（class release_ltcg・ltcg full・flagcheck PASS・**vendor head 95a27e9＝Build 2・dirty false**・main head ccbc81d・exe sha256 1f767523…・run-exe-gate RELEASE_OK・実確認済）。LNK4088/LNK4006 は既存警告。保険 wakeup キャンセル済。
+- **絶対判定ゲート run 投入**: `c1_build2_rel_gate`（12:04 JST 投入・新 Release exe 既定・逐次2本: **(a) c1b2_rel_off**（lazy OFF・regression gate・期待 0x15adf9999b186a51 再現）→ **(b) c1b2_rel_m31**（lazy=1・FLUSH=31・scope=all・期待 gate 一致＋(a) との cross-run 16496/16496）・SAVE_PROFILE=1・TRACE=1 はオフ（判定 run は変数最小化）・他 env は baseline と同一・保険 wakeup 設定）。判定: (a) が基準ハッシュ再現＝build 2 の OFF 経路は無傷、(b) が gate 一致＋cross-run 完全一致＝**C1 mask=31 の絶対判定ゲート通過**。
+
 ## Verification
 
 （記入）
