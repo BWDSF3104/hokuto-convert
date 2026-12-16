@@ -1,8 +1,8 @@
 # 性能不足分候補の実装: pre計測→full base間隔延長先頭→remainder差分化（効果/リスク順に1つずつ＋A/B・flip後 steady 0.95ms/F に対し目標 ~1.3ms 不足 ~0.35ms）
 
-**Status**: c114_gate_flipir 結合ジョブ 7/7 clean（17:51-18:17 JST・exit 0）・三部門 ALL PASS: #2a ゲート PASS（g1/g2 cross-run 1.0000・entry hash 基準一致・drift 0・iopRam 0us 効果実証 vs c1b1 282-298us）・flip .114 単一軌道安定（a1/a2/a3 cross-run 全ペア 1.0000・双安定なし→.104 の割当反転は host 依存）・CaptureFrames 非攪乱（capture≡non-capture 1.0000・PNG バイト同一→乖離源除外）・乖離は .104 限定（.114 全7 run 収束）; 並行作業4件完了済（6e913b3）; 判断待ち3項目
+**Status**: 進行中（判断3項目すべて承認（18:31・推奨どおり）→実装フェーズ: #2a 既定化 merge 済（vendor 8d2feaa・decisions 記録）・INPUT_TRACE 計装実装済（vendor 23884a6・既定 OFF）・ビルド c2a_itr_release_build 実行中（18:44 投入・unity 段階）・ランチャー実装＋コンパイル＋セルフテスト PASS＋pkg 組立統合（ebd3c15 push）・.114 転送スクリプト準備済・gate harness .114 deploy/profile 追加済）
 **Date**: 2026-12-16
-**Next Action**: 判断待ち3項目（ユーザー判断）: (1) #2a 既定化—採用を推奨（ゲート全 PASS＋効果直接証拠 iopRam→0us/save＋構造的決定論中立）(2) r3（.104・N=60 clean 3+3 A/B＋GPU transient retry 内蔵）—不足分フルカバー（0.35ms/F）を狙うなら実施を推奨（#2a 単体で ~0.12ms/F 不足残）(3) INPUT_TRACE 計装実装—.104 のみ (i)/(ii) 直接弁別経路・1 run ~8分・既定 OFF＝今夜 pkg 無影響のため実装を推奨（承認要）。承認後は該当実装/run へ進行。乖離機構診断（ミラー入替 ~360B・.104 限定・再戦/リプレイ latent リスク）は別トラックで未解決維持。
+**Next Action**: ビルド完了通知後に: exe＋sidecar 検証 → .114 転送（docs/ai/tmp/c2a_stage114_transfer.ps1・新 dir ..._114_c2apkg・DLL29＋exe＋manifest・SHA256 両側検証） → gate job（.114・profile c2a-pkg-gate114・detached）＋ itrace run（.104・N=60・INPUT_TRACE=1）並行投入 → pkg 組立（hokuto_online_20261216_flip_c2a・ランチャー込・今夜の flip pkg 非破壊） → ランチャー検証（pkg 内 2seat loopback・charselect→戦闘） → r3（.104・clean 3+3） → 記録/整合チェック/commit/push/報告（今夜使う pkg 明示・判断待ち推奨付き）
 
 ## 意図 / 背景
 
@@ -449,11 +449,39 @@
 4. **今夜の flip pkg 無影響**: ゲートは judge exe を使用・pkg（`hokuto_online_20261216_flip`・manifest 81c6e23a）は別 build・N=10 既定は不変。
 5. 乖離そのもの（再戦/リプレイ/永続化の latent リスク・entry-gate が desync 再戦を安全 abort）は **#2a/#1 の採用では解消されない** — 別トラック（判断項目3）。
 
+---
+
+## 2026-12-16 18:31 ユーザー決定: 判断待ち3項目すべて承認（推奨どおり）→ 実装フェーズ
+
+**ユーザー決定（18:31）**: 3項目すべて推奨どおり承認—(1) #2a 既定化 (2) r3 実施 (3) INPUT_TRACE 計装実装。
+**追加指示（19:12）**: リリース pkg にランチャーを含める（ダブルクリック .exe・追加ランタイム依存なし）。ランチャーからオンライン対戦を選択（host/join・接続先・ポート・入力遅延等）・settings.ini 保存・キャラ選択スタートのオンライン対戦をローカル2seat/.114 で検証。判断待ちにしない。
+
+### 完了作業（実装フェーズ・18:31-19:40 JST）
+
+1. **#2a 既定化**: vendor main ff-merge（`8d2feaa` = #2a iopRam clear）＋ decisions エントリ `docs/ai/decisions/2026-12-16-c2a-iopram-clear-default-on.md` ＋ package_online.ps1 README/zip C2a 注記（本体 repo `b941d5d` push）。
+2. **INPUT_TRACE 計装**: vendor `23884a6`（93行・既定 OFF・`PS2X_GGPO_INPUT_TRACE=1`・fwd/resim × lframe × seat × slot × btn × st=filled/unfilled 近似・KI-46 sibling buffered（256/批 valve＋destructor＋main.cpp online-loop end flush）＋stub）。
+3. **ソース同期**: vendor/unified 10 ファイル（4差分＋**gap 6ファイル修復**: charselect_sync.cpp/h・state_dump.cpp/h・block_diag.h・ps2_rdram_write_trace.h—d83a1a7/3001122 以降未同期 gap の解消）→ divergence check 0（`b941d5d`）。
+4. **ビルド**: `c2a_itr_release_build` 投入（18:44 JST・wrapper vs_main_release_ltcg.ps1・vendor clean gate PASS HEAD 23884a6）—通知駆動待ち（保険 wakeup 20:13 JST）。unity_0_cxx.cxx 進行確認済（19:3x JST）。
+5. **ビルド前保全**: canonical exe → `scratch/build_archive/ps2EntryRunner_baseint_ec82f18_6a4cb92b.exe`（SHA256 8582644B…110A9F 検証済）＋ baseint_release_build.json。
+6. **harness 6点**（docs/ai/tmp/・構文検査 OK）: `itrace_104.ps1`（.104・N=60・INPUT_TRACE=1・GPU retry×1）／`itrace_analysis.py`（(i)/(ii)/(iii) 弁別）／`r3_ab_104.ps1`（tags c1b1_abr3_*・retry 内蔵・clean 判定・code≠0 非成功）／`c2a_pkg_gate114.ps1`（**.114 deploy 済**・exe 新 dir staged 前提・fault-tolerant・SUMMARY exit）／`c2a_pkg_add_profile_114.ps1`（**.114 実行済**・profile `c2a-pkg-gate114` 追加検証済）／`c2a_pkg_gate_analysis.py`（ALL PASS 判定・post-run .104）。
+7. **.114 事前確認 PASS**: cpu 1%・録画なし・free 26.9GB・次回録画315分後（`check_remote_host_state.ps1`）。judge dir 確認: DLL 29＋exe＋manifest（lib/pdb/map は開発物・staging 対象外）。
+8. **ランチャー（追加指示）**: `tools/launcher/Launcher.cs`（GUI: offline/online・seat host/join・direct/NAT auto・peer/port・frame delay・charselect sync・local input・settings.ini 保存（managed keys のみ・[data] 保全・BOM-less・空値で中立化）／CLI: --print-env/--launch/--no-wait/--no-save/--log-prefix＋harness 専用 flag（--input-script/--nav/--state-load-*・--online-target-frames/--connect-timeout-ms）は CLI のみ・GUI は注入しない）＋ `tools/launcher/build_launcher.ps1`（.NET Framework csc・C# 5・System.Core/Drawing/WinForms 参照・絶対パス解決）＋ `package_online.ps1` 組立統合（fresh build＋copy・README ランチャー第一手順＋CLI flag 注記・launcher 失敗 exit 5）→ **`ebd3c15` push**。
+9. **転送スクリプト準備**: `docs/ai/tmp/c2a_stage114_transfer.ps1`—.114 新 dir `scratch\build\PS2Recomp_unified_release_ltcg_114_c2apkg\ps2xRuntime\Release`（DLL 29 を judge tree から＋新 exe＋新 manifest・SHA256 両側検証・judge tree 非変更・pcsx2gs.dll は launcher -GSDll 既定で .114 pcsx2gs tree から＝c114 準拠）。
+
+### 残工程（ビルド完了後・通知駆動）
+
+exe＋sidecar 検証 → .114 転送（transfer script） → gate job（.114・profile c2a-pkg-gate114・detached 投入）＋ itrace run（.104）並行 → pkg 組立（`hokuto_online_20261216_flip_c2a`・ランチャー込・**今夜の flip pkg 非破壊**） → ランチャー検証（pkg 内 2seat loopback・charselect→戦闘成立） → r3（.104・clean 3+3） → 記録/整合チェック/commit/push/報告（今夜使う pkg を明示・判断待ち推奨付き）。
+
+**既知不整合（報告のみ・承認要）**: current-task.tsv 行17（g3-determinism）stale／AGENTS.md blocker 文言が古い。
+
 ## Verification
 
 - **c114_gate_flipir 結合ジョブ完了確認（2026-12-16 18:17-18:19 JST）**: `remote_run_terminal slug=c114_gate_flipir profile=c2a-gate-flipir114 state=done buildExit=0 runExit=0 exit=0`（worker log 末尾）＋ `SUMMARY clean=7/7 failures=[]`（detached stdout・elapsed 25m25s・17:51:55-18:17:20）＋ 成果物確認: seat log 28（各 ~2.9MB・17:55-18:17）・capture PNG 8・copy-back `scratch/c114_flipir_logs/`（36 ファイル・44,415,790B）。
 - **結果解析**: `python docs/ai/tmp/c114_flipir_analysis.py`（~18:25 JST・<1分）— 三部門 PASS: entry hash 基準一致 14/14 log（0x15adf9999b186a51 @5505）／全 cross-run・intra・capture 比較 rate=1.0000（diff 0/16496）／drift 0（frame range (0,16495) 一致）／save-prof iopRam 0us（judge g1/g2）vs 282-298us（c1b1 flip/cap）／PNG b1・b2 全 4 frame バイト同一（sha256）。
 - **正典整合チェック**: `python tools/analysis/agents_pointer_check.py` → `checked=42・archive_bound_refs=0・result=OK`（2026-12-16 ~18:25 JST）。
+- **ランチャーコンパイル（2026-12-16 19:2x-19:4x JST）**: `background_build start c2a_launcher_build3/4 -Command "pwsh -NoProfile -File tools/launcher/build_launcher.ps1"` → **exit:0**・`scratch/launcher/HokutoLauncher.exe`（22 KB・.NET Framework csc v4.0.30319・C# 5）。初回失敗2件を修正: (a) csc への相対スラッシュパス CS1504（ディレクトリ部脱落→絶対パス解決に修正）(b) Form サブクラス内 `Size`/`Point` の CS0118/CS0246（`Form.Size` プロパティバインド＋Drawing 未 using→`DSize`/`DPoint` エイリアスに修正）。修正後再コンパイル検証済。
+- **ランチャーセルフテスト（build4 exe・19:4x JST）**: `--print-env` offline = GS 6行のみ／online seat1 = +GGPO_MODE=online・SCHED_DETERMINISTIC=1・SEAT=1・PORT=25500・FRAME_DELAY=2・CHARSELECT_SYNC=1・PEER=127.0.0.1:25501、seat2（--port 25501）→ PEER=127.0.0.1:25500（port ペアリング正）／usage（--print-env・--launch なし）= exit 2／`--launch --no-save`（ファイル欠落 dir）= "launcher error: missing required file" exit 2。env 変数名は `tools/run/online_seat_launch.ps1`＋`ps2_settings.cpp` の PS2X_* 一覧と全数突合（欠落・誤名なし）。exit code は `Start-Process -Wait -PassThru` 方式で検証（**GUI サブシステム exe は `&` 呼びで待たれない・$LASTEXITCODE 未設定**—ソースコメント＋pkg README に注記済）。
+- **package_online.ps1 構文（19:3x JST）**: `[System.Management.Automation.Language.Parser]::ParseFile` → **syntax OK**（ランチャー統合編集後・5箇所編集: DESCRIPTION/組立ステップ exit 5/README Run 節/README CLI 注記/zip 注記）。
 
 ## 完了時 Memory Bank 操作
 
