@@ -41,7 +41,7 @@
 - **build**: `baseint_release_build`（pid 14360・start ~13:55 JST・log `scratch/baseint_release_build.log`・成果物 `scratch/build/PS2Recomp_unified_release_ltcg/ps2xRuntime/Release/ps2EntryRunner.exe`・vendor head ec82f18・manifest slug baseint_release_build・vendor clean gate PASS 前提で投入）。
 - **ゲート計画**: N=30＋N=60 各1 run（vs2p・deterministic env・flip ゲート same form）→ gate hash **0x15adf9999b186a51 一致**＋cross-run 完全一致＋drift 0＋P1a drift0（gsVram=0）維持。N=10 既定は flip ゲート（c1flip_def_a/b）で再現性確認済を参照。
 - **A/B 計画**: 同一 exe・**N=10×3 vs N=60×3 交互反復**（seat1+seat2・SAVE_PROFILE=1・[ggpo:cfg] で env 効き検証・saveFull 数 1651→~275 期待・load min/avg/max）→ wall＋step/save 分解比較。N=30 は N=60 がゲート不合格の場合のみ A/B。
-- **memory 増（N=60・ring 128）**: ggpo-battle-integration-design §6.3 の delta エントリ 〜7.5MB basis で full 〜2＋delta 〜126 ≒ 〜1.0GB/instance（N=10・ring 64 の 〜0.6GB 比 **+〜0.4GB/instance**・2seat で +〜0.8GB）→ pkg 配布側（ユーザー機メモリ）への影響は大きく、既定化判断時に明記要（既定は N=10 のまま・flip はユーザー判断）。reference 文档 §6.3 は stale 記載（delta gate OFF 前提・ring 64 固定）を 2026-12-16 に更新済。
+- **memory 増（N=60・ring 128）**: ggpo-battle-integration-design §6.3 の delta エントリ 〜7.5MB basis で full 〜2＋delta 〜126 ≒ 〜1.0GB/instance（N=10・ring 64 の 〜0.6GB 比 **+〜0.4GB/instance**・2seat で +〜0.8GB）→ pkg 配布側（ユーザー機メモリ）への影響は大きく、既定化判断時に明記要（既定は N=10 のまま・flip はユーザー判断）。reference 文書 §6.3 は stale 記載（delta gate OFF 前提・ring 64 固定）を 2026-12-16 に更新済。
 
 ### 候補#2 pre 分析（2026-12-16・baseint_release_build 実行中に静的解析）
 

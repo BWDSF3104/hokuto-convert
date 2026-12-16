@@ -227,12 +227,12 @@ advanceOneFrame(localButtons):
 
 ## 6. 状態管理とロールバック設計
 
-### 6.1 save/restore 経路（full save・delta gate OFF）
+### 6.1 save/restore 経路（delta 既定 ON・rolling base・2026-12-16 更新）
 
-- **save**（`onSaveGameState`・ggpo_session.cpp:595）: `useDelta = ggpoDeltaSaveEnabled()`（:611・`PS2X_GGPO_DELTA`・**既定 OFF**）→ gate OFF のため `isBase=false`・**全フレーム full `saveState`**（ring slot へ・warm ≈3.0ms）。delta 経路（rolling base 10・:615-）は gate ON 時のみ（iso9 で LOSSY 判明・延期）。
-- **load**（`onLoadGameState`・:759）: ring slot から `loadState`（current rdram == base contract・full save なら素直）。
-- **checksum**: per-save rdram hash（`ggpoSessionRdramHash64`・:55・〜3ms）。full save なら空ハッシュ問題なし（delta 時のみ §14.5 注記）。
-- **根拠**: delta gate OFF は確定事項（§0.1・iso9）。full save は lossless（marking gap 影响なし）→ save 起因 desync なし。60fps バジェットは §9.2（full save ≈3ms < 16.7ms）。
+- **save**（`onSaveGameState`・ggpo_session.cpp）: `useDelta = ggpoDeltaSaveEnabled()`（`PS2X_GGPO_DELTA`・**既定 ON**・iso11 2026-12-11 以降・decisions/2026-12-11-ggpo-delta-gate-on.md・`="0"` のみ opt-out＝全フレーム full `saveState`（bisect 診断用））→ base frame（`frame % PS2X_GGPO_BASE_INTERVAL == 0`・既定 10・2026-12-16 に定数 `kGgpoBaseInterval` を env 引数化・候補#1）は full `saveState` ＋ `resetRdramDirtyTracking()`、それ以外は `saveStateDelta`（dirty ページ rdram・bitmap 消費・state.rdram 空＋remainder 常に full）。
+- **load**（`onLoadGameState`）: delta エントリは base＋delta chain で復元（target から下向きに最初の非 delta base まで walk → `loadState(base)` → `loadStateDelta` を base+1..target で順適用・chain 上限 N-1・loadStateDelta 契約「current rdram == the delta's base」は chain 上で frame-by-frame 成立）。full save なら素直な `loadState`。chain gap / base 不在 → 安全エラー（return false・corruption なし）。
+- **checksum**: per-save rdram hash（`ggpoSessionRdramHash64`・〜3ms・**LIVE rdram を hash**（snapshot ではない）→ delta 時の空ハッシュ問題なし・base 間隔にも非依存）。
+- **根拠**: delta gate ON は確定事項（iso11 PASS・KI-42 boot window marking gap 解決済み）。battle 窓 marking 完全性は 2026-12 の決定論 gate run（vs2p battle 窓・cross-run 完全一致＋drift 0・C1 adoption ゲート群）で実測検証済。full save は lossless。60fps バジェットは §9.2。旧「delta gate OFF（iso9・LOSSY 判明・延期）」記載は stale（2026-12-16 に更新）。
 
 ### 6.2 ロールバック範囲（battle 窓）と MC 回避
 
@@ -334,7 +334,7 @@ BATTLE 中 enum!=2（trusted）検出:
 | 3 | **決定論モードでの scene 進行** | 未検証（交絡エビデンス） | DELTA attract 止まりは pacing なし＋auto-op メニュー遷移なしの交絡で「決定論 block」と確定せず。**検証 run 要**（§11）: 決定論＋60fps pacing＋HID/scenario メニュー遷移で enum=2 到達＋battle 内部進行。block なら方式再検討（realtime 到達→決定論切替 or 決定論 block 修正） |
 | 4 | **run()/step() ハンドオフ**（§3.2 採用時のみ） | 回避済み | 単一ループ（§3.1）でハンドオフなし。run() 再起動 reset（:4032）・gameThread→step スレッド引き継ぎリスクを回避 |
 | 5 | **session 確立失敗／切断時の扱い** | 分岐 | timeout（既定 30s・`PS2X_GGPO_CONNECT_TIMEOUT_MS`）失敗時: ローカル復帰 or 終了（未確定・§4.4）。peer 切断（1004）: peer-wait ハードル（§5.2）→ timeout 終了。**推奨**: 失敗時はエラー終了（検証時）or ローカル復帰通知（実プレイ時・ユーザー判断） |
-| 6 | **state ring メモリ**（full save 64 slot ≒2.2GB） | 要確認 | gate OFF＝full save エントリが ring 全域 → メモリ負荷大。**ring サイズ縮小 or delta gate 見直し**を verification で確認（§11・§6.3） |
+| 6 | **state ring メモリ**（旧: full save 64 slot ≒2.2GB） | 解消（2026-12-16 更新） | delta 既定 ON（iso11）で full base は ring の 1/N → ring 64 ≒ 〜0.6GB/instance（§6.3）。候補#1（N=60）は ring を 2N+8=128 に拡張 → 〜1.0GB/instance（+〜0.4GB）・既定化時に記録要 |
 | 7 | **ポーズメニューの enum** | 未確認 | ポーズは enum=2 のまま（session 維持・§7.1）。独立 enum 映射未確認 → 検証候補（ポーズ中 desync なしなら問題なし） |
 | 8 | **キャラ選択匹配**（§4.3） | 分岐 | 第一段階=(a) 事前設定／同一スクリプト、目標=(b) 交換＋replay、(c) charselect session は不採用（ユーザー指示＋§12.8）。games 側 VS 設定 mechanism は未検証（調査候補） |
 | 9 | **session 開始 frame の両側一致** | 未検証 | scene=2 検出 frame の両側一致は決定論＋同一入力列で期待されるが未検証 → §11 検証項目 |
@@ -348,7 +348,7 @@ BATTLE 中 enum!=2（trusted）検出:
 1. **決定論モードでの scene 到達**（リスク 3・最重要）: `PS2X_SCHED_DETERMINISTIC=1`＋60fps pacing＋HID/scenario メニュー遷移で、attract→charselect→battle（enum=2）到達＋**battle 内部の進行**（frame が進む・タイマー/fight ロジック動作）を確認。→ block 判明時: realtime 到達→決定論切替のハイブリッド or 決定論 block の原因修正を再設計。
 2. **both 側 state 一致＋session 開始 frame 一致**（§4.3/§10-9）: 同一 charselect 結果（案 a）で両側が同一 battle 初期 state に収束し、enum=2 検出 frame が一致し session が確立することを確認（ローカル 2 プロセス）。
 3. **battle 窓の desync 0**（§9.3）: 両側 session run で per-frame state hash 一致（desync 0）を確認。
-4. **state ring メモリ**（§6.3/リスク 6）: full save 64 slot の実メモリ使用と 60fps 維持を確認（必要なら ring 縮小）。
+4. **state ring メモリ**（§6.3/リスク 6）: delta 既定 ON（iso11）で解消済（ring 64 ≒ 〜0.6GB/instance・§6.3）。base 間隔延長（候補#1）で ring 拡張する場合のみメモリと 60fps 維持を再確認。
 5. **session 終了の両側整合**（§7.2）: enum≠2 検出で両側が同時に shutdown し、結果画面へ遷移することを確認。
 
 **段階化推奨**: 検証 1-3 は **headless（presentation なし）**で可能（fps_equiv・desync・state hash は headless で計測済み経路・iso7/8/9 踏襲）。presentation（リスク 2・§13.1）は別 major 作業として後段。よって実装順序は「headless で netcode 統合検証（1-5）→ presentation 層構築 → 実プレイ 60fps」の段階化が安全。
