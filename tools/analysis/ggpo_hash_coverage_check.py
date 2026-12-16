@@ -20,7 +20,9 @@ from pathlib import Path
 DEFAULT_HEADER = "scratch/vendor_unified/PS2Recomp/ps2xRuntime/include/ps2_runtime.h"
 
 # Save OUTPUT fields (delta encoding), deliberately not runtime state (§14.3).
-EXCLUDED_FIELDS = {"rdramDeltaEncoded", "rdramDirtyPages", "rdramDirtyData"}
+# remDeltaMask: per-save output flag recording which remainder fields were
+# skipped at capture (PS2X_REMAINDER_DELTA); not runtime state, not hashed.
+EXCLUDED_FIELDS = {"rdramDeltaEncoded", "rdramDirtyPages", "rdramDirtyData", "remDeltaMask"}
 
 
 def extract_game_state_fields(text: str) -> set:
