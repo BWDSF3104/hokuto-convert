@@ -1,8 +1,8 @@
 # 性能不足分候補の実装: pre計測→full base間隔延長先頭→remainder差分化（効果/リスク順に1つずつ＋A/B・flip後 steady 0.95ms/F に対し目標 ~1.3ms 不足 ~0.35ms）
 
-**Status**: 進行中（remainder delta化検証: 計測 run 完走 — .114 judge build 完了（exe 60,109,312B @22:19・vendor HEAD=5e81cc4・dirty=false）→ 計測 run remprof_meas_run clean 2/2（m1 wall_s=127/m2 wall_s=151・run exit 0）→ m1＝m2 完全一致（再現性）・entry-gate MATCH frame=5505 → breakdown: remainder 6.307MB・volatile 4.000MB（iop.ram+iop.spu2.ram・毎frame変動・copy維持）・static 2.071MB（iop.owned 2MB 中心・changed_frames=0）→ scope 本命=iop.owned source dirty flag・delta entry ~7.06→~4.99MB（~2.07MB/entry削減）・ring N10 ~0.44→0.31GB/N60 ~0.88→0.62GB）
+**Status**: 進行中（remainder delta検証: round2 build 進行中・並行作業1-4完了・docs 209b6c9 push済）
 **Date**: 2026-12-16
-**Next Action**: 【ユーザー帰宅 22:23 JST・監視中断・外部接続テスト準備へ移行済み】再開時: iop.owned mutation site 監査（m_owned 全 write site grep・KI-42 同類見落しチェック）→ scope 確定 → プロトタイプ実装（PS2X_REMAINDER_DELTA=1・capture filter+remDeltaMask+source dirty flag・env既定OFF・vendor commit round2）→ .104 Release LTCG build round2 → .104 exe .114 staging → .114 gate（OFF vs ON cross-run 全点一致・drift 0・rate 1.0）∥ .104 counter run（N=10/60・perf判定 .104 のみ）→ メモリ実測（delta entry size・ring 合計・プロセス実測）→ 記録・整合チェック・commit/push・最終報告（完了数／総数・wall-clock time（実時間）表記・判断待ち推奨＋理由）。既定化はユーザー再判断（自己判断しない）。計測データ: scratch/remprof_114_logs/（m1/m2 seat err ログ・gitignored）
+**Next Action**: round2 build（.104 Release LTCG・pid 10820・vendor dc20313）完了確認（exit 0/exe更新/manifest/flagcheck）→ .104 カウンタ実測（rmd_ab_104.ps1 N=10/60×OFF/ON）＋メモリポーリング（rmd_mem_poll.ps1）並行 → 候補#1影響報告（推奨＋理由＋数値・自己判断で既定化しない）。.114ゲートはpending（監視側が利用可能確認・staging/ゲート投入/precheck繰り返ししない・録画プロセスに触れない）。判定exe保全済 build_archive（a22b727a）。並行作業1-4完了: 乖離機構(i)修正設計/接続系準備設計/使い勝手実装計画（docs commit 209b6c9）＋周期checksum N=10既存記録具体化済を確認
 
 ## 意図 / 背景
 
