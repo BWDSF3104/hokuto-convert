@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-16
-**Next Action**: c1_scope_controls（OFF×2＋all）完了通知待ち → 対照解析（OFF 再現性＝regression なし・all＝リファクタ対照）→ **Build 2 実装**（乖離原因確定＝timer 遅延単独・修正範囲 timer 限定・**進め方＝deadline 統合＋flush 規則拡張（MMIO/deadline/save-restore/H-BLNK/SBUS）で再ゲート**・検証は判断順序1-6［期限↔checkpoint cycle 一致最重視／READ-WRITE flush／QUERY pending+remainder 込み／冒頭 flush／save-restore 二重加算検証／IPU-GIF は切分済中立］）→ Dev build → Dev/Release OFF 一致確認 → flush マトリクス＋R 計測＋H-BLNK/SBUS 使用有無の実測 → 有望構成の Release LTCG 最終 → ゲート再実施（修正案: state digest＋rollback 含む）→ 性能A/B（exclusive CPU time・p50/p95/p99・flush 実時間）
+**Next Action**: c1_build2_dev_build 完了通知待ち → 成功時 vendor ツリー commit → **Dev OFF vs Release OFF checksum 一致確認**（c1ctl_off_a 基準 0x15adf9999b186a51・gate: 不一致なら Dev 結果を Release 判定に使うな）→ flush マトリクス（env bitmask 組合せ・同一 Dev exe・判断順序1-6 検証＋R/trace＋H-BLNK/SBUS 使用有無）→ 有望構成のみ Release LTCG 最終1回 → ゲート再実施（修正案: state digest＋rollback 含む）→ 性能A/B（exclusive CPU time・p50/p95/p99・flush 実時間・反復 run）
 
 ## 意図 / 背景
 
@@ -213,6 +213,24 @@ c1_scope_1 exe（manifest fd4d8f3ca1b17316・vendor e695462）で scope=timers �
 **Rカウンタ＋flush 実時間**: trigger 別 flush カウント（READ/WRITE/QUERY/VBLANK/SAVE/DEADLINE/EVERY_N/PROCESS＋total・atomic・run 末尾 summary 行）＋flush 実時間（pending 0/有り別・処理 cycle 数分布・trace/prof 時）→ 第5弾の「R だけでなく flush 実時間」要求と 64ns/120ns 閾値再計算に使用。
 
 **検証順序＝判断順序1-6**（trace で #1 期限↔checkpoint cycle 一致を最重視・#2 read/write・#3 QUERY・#4 冒頭 flush・#5 save/restore 二重加算・#6 は切分済中立でクローズ）。flush マトリクスは bitmask 組合せを env で回す（再ビルドなし・Dev build）。**有望構成確定後のみ Release LTCG 最終1回**。既定 flip（mask 0→有望値）は adoption 時ユーザー判断。
+
+### Build 2 実装記録（パラメータ化 flush 機構・2026-12-16 実装完了・Dev build 投入）
+
+**実装範囲**（7 files・+385/-26・vendor ツリー未コミット→build 成功後コミット）:
+- `ps2_memory.h`: flush bitmask 定数（READ=1/WRITE=2/QUERY=4/VBLANK=8/DEADLINE=16）＋ EeTimerFlushTrigger enum（read/write/query/vblank/everyN/process）＋ defer/peek/set/flush/take/has/version メソッド＋メンバ（m_eeTimerFlushMask/m_eeTimerDeferredCycles/m_eeTimerFlushedMaskUndispatched/m_eeTimerStateVersion）。
+- `ps2_memory.cpp`: `flushEeTimerCycles`（deferred 適用→mask 蓄積→version bump→Rカウンタ・prof 時 flush ns 計時）＋`takeEeTimerFlushedMask`＋**READ flush**（COUNT/MODE read 前・COMP/HOLD 除外＝第5弾仕様）＋**WRITE flush**（全 timer write 前→write 後 version bump＝deadline 再計算 trigger）＋trace（最初の128 MMIO access・256 flush・stderr rate-limit）＋resetEeTimers version bump。
+- `ps2_runtime.h`: EeSchedulerStateSnapshot に eeTimerDeferredCycles/eeTimerFlushedMaskUndispatched/eeTimerPendingInterrupts 追加（判断#5・as-is save/restore）。
+- `ee_scheduler.h`: 新メンバ（flush mask/every-N/start-cycles/trace/defer count/next deadline/version seen/trace lines・mutable）＋recomputeEeTimerDeadline/eeTimerTracef 宣言。
+- `EeScheduler.cpp`: env parser×4（PS2X_EE_LAZY_FLUSH/FLUSH_EVERY_N/START_CYCLES/TRACE・cached static 既存パターン）＋reset() 初期化（memory へ mask push＋deferred/mask clear）＋advanceGuestCycles lazy 分岐再構築（scope=1: IPU/GIF 毎call＋memory timer defer／scope=2: timer 毎call＋scheduler IPU/GIF defer／scope=0: 両方 defer・START_CYCLES gate＝仮説B切り分け・EVERY_N 強制flush）＋**checkpointDue**（flushed mask→checkpoint 連携回復＋DEADLINE bit: version 変化→recompute→真の期限で yield）＋**processPendingEvents 再構築**（VBLANK bit=processDueDeadlines 前 flush／否則 legacy 位置＋IPU/GIF flush＋mask drain）＋**waitForEvent QUERY flush**（判断#3・pending+remainder 込み）＋saveState/loadState（deferred 状態 as-is・restore 後 deadline 再計算強制）＋recomputeEeTimerDeadline（stateCycle = m_eeCycle − deferred・deadline = stateCycle + dist）＋eeTimerTracef（256行 cap）。
+- `ps2_frame_prof.h/cpp`: gEeLazy* Rカウンタ（ps2FrameProf namespace・定義は frame_prof.cpp・既存 gEeTimer* と同パターン）＋ `[save-prof] eeLazyFlush` summary 行（total/empty/applied_cycles/flush_ns/trigger別 read-write-query-vblank-everyN-process）。
+
+**実装前レビュー是正（design 照合で発見・修正済）**:
+1. scope=0 が初期案で IPU/GIF 遅延を取りこぼしていた → 修正（m_pendingEeTimerCycles 併積・flush 順 IPU→GIF→timer 維持＝元 advanceEeTimers 順序と同一）。
+2. gEeLazy* 定義場所の namespace 不一致 → ps2_frame_prof.cpp（ps2FrameProf namespace）へ移動。
+3. reset() 後 stale deferred（m_eeCycle=0 restart 不整合）→ reset() で memory deferred/mask clear。
+4. **mask=0 旧 probe 再現確認**: flush bit 無し→PROCESS 位置 legacy flush＋dr＝旧 probe と等価（0xd6d1… 対照再現維持）・hasEeTimerFlushedMask は drain 後常に false→余分な checkpoint なし。
+
+**Build 投入**: `c1_build2_dev_build`（ninja dev LTO OFF ツリー・pid 16636・2026-12-16 10:31 JST 投入・header 変更あり→大規模 TU 再ビルド想定・bg-build-notify 受領・保険 wakeup 設定）。**build 成功後**: vendor ツリー commit → **Dev OFF vs Release OFF checksum 一致確認**（c1ctl_off_a 基準 0x15adf9999b186a51・不一致なら Dev 結果を Release 判定に使うな＝第5弾 gate）→ flush マトリクス（bitmask 組合せ env のみ・同一 Dev exe・tags c1b2_m<mask>）＋R/trace 計測（判断順序1-6・H-BLNK/SBUS 使用有無も trace で確定）→ 有望構成のみ Release LTCG 最終。
 
 ## Verification
 
