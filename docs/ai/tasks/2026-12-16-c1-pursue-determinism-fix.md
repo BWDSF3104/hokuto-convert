@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-16
-**Next Action**: c1_build2_matrix（mask 0/1/2/4/8/16/3/31・dev exe・~40分）完了通知待ち → 解析（各 mask vs Dev-OFF 基準 c1b2_off の同一 exe 内比較＋R/trace/flush 実時間＋H-BLNK/SBUS 使用有無）→ 有望構成特定 → **Release LTCG 最終1回** → 絶対判定ゲート（0x15ad… 再現＋16496F cross-run 一致＋drift0＋rate1.0＋修正案 state digest/rollback）→ 性能A/B（exclusive CPU time・p50/p95/p99・反復 run・wall 噪声 σ≈7s 考慮）→ 続行条件評価（steady ≥1.5ms 等・未達なら転換判断をユーザーへ）
+**Next Action**: c1_build2_release_build（Release LTCG 最終・vendor 95a27e9・~40分）完了通知待ち → (a) Release OFF sanity（基準 0x15ad… 再現＝regression gate）→ (b) Release ON mask=31（期待: gate 0x15ad…＋cross-run 16496/16496＋drift0＋rate1.0＝絶対判定ゲート）→ (c) 性能A/B（反復 run＋exclusive CPU time・steady ≥1.5ms 判定）→ 通過なら「C1 採用可否（既定 flip・VPU/IPU・次候補）」をユーザー判断へ報告。未達なら転換判断（event-driven/他候補）をユーザーへ。
 
 ## 意図 / 背景
 
@@ -240,6 +240,32 @@ c1_scope_1 exe（manifest fd4d8f3ca1b17316・vendor e695462）で scope=timers �
 - **Dev OFF gate run 投入**: `c1_build2_dev_off`（dev exe・lazy OFF・SAVE_PROFILE=1・他は c1ctl_off と同一 env・tag c1b2_off・10:43 JST 投入・期待: gate hash 0x15adf9999b186a51 再現。不一致なら Dev exe の OFF 基準が別ハッシュになるため、マトリクスは **Dev-ON vs Dev-OFF 同一 exe 内比較**に切替・第5弾 gate 遵守）。
 - **Dev OFF gate 結果（10:45 JST 完了・4分20秒・両 seat exited=0）**: run内 **PASS**（drift 0・rate 1.0・common 16496・**gate hash 0x15adf9999b186a51＝Release 基準と同一**・entry 5505 一致）。一方 **cross-run（Dev-OFF vs Release-OFF-a）は FAIL**: 7982/16496（rate 0.484）・**frame 597 から乖離**（series は frame 0..16495・frame 0 は両 exe 同一 0x9cd0f3401e7e5322・final frame 16495 は異なる）。**解釈**: Dev exe と Release exe は codegen/fp 差で対戦中軌道が乖離（dev exe は性能比較禁止ルールと同源の制約）。entry gate hash（5505）は一致 → gate チェックサムは rdram series より狭い範囲と推測（確定は未・Gate 実装確認は Build 2 後続）。**第5弾 gate の厳密条件（Dev OFF == Release OFF series）は不成立** → **Dev 絶対値を Release 判定に使うな**を遵守: マトリクスは **Dev exe 内（Dev-ON vs Dev-OFF）の隔離比較**のみ行い、絶対判定（0x15ad… 再現＋16496F 一致）は**有望構成の Release LTCG 最終ビルド**で実施。乖離は timer 系でない（lazy OFF 同士での乖離＝codegen 由来）ため、同一 exe 内の isolation 論理には影響しない。
 - **flush マトリクス投入**: `c1_build2_matrix`（dev exe・lazy ON・scope=all 既定・`PS2X_EE_LAZY_FLUSH` = **0/1/2/4/8/16/3/31** の8条件逐次・TRACE=1・SAVE_PROFILE=1・tags c1b2_m\<mask\>・10:47 JST 投入・想定 ~40分・保険 wakeup 設定）。期待: m0＝旧 probe 再現（Dev-OFF から乖離）／単独 bit＋組合せで Dev-OFF 一致が回復する bit を特定（判断順序1-6・R/trace/flush 実時間は save-prof eeLazyFlush 行＋trace から計測）／**H-BLNK/SBUS 使用有無は trace の timer MMIO 記録で確定**。
+
+### flush マトリクス結果（c1_build2_matrix・11:19 JST 完了・32分58秒・全 seat exited=0）— **mask=31（全 bit）で Dev-OFF 完全一致＝修正機構検証 PASS**
+
+同一 dev exe 内隔離判定（Dev-OFF 基準 c1b2_off・gate 0x15adf9999b186a51）:
+
+| mask | run内 | gate hash | cross-run vs Dev-OFF | 初回乖離 | R: read/write/query |
+|---|---|---|---|---|---|
+| 0（旧 probe） | PASS | 0xd6d1…（乖離） | **FAIL 0/16496** | frame 0 | 0/0/0（process 5.14M） |
+| 1（READ） | PASS | **0x15ad…＝基準** | FAIL 2330/16496（0.141） | frame 299 | 254,555/0/0 |
+| 2（WRITE） | PASS | **0x15ad…** | FAIL 2182/16496（0.132） | frame 8 | 0/109,147/0 |
+| 4（QUERY） | PASS | 0xd6d1…（乖離） | FAIL 0/16496 | frame 0 | 0/0/47,191 |
+| 8（VBLANK） | PASS | 0xd6d1…（乖離） | FAIL 0/16496 | frame 0 | 0/0/0/vblank 5.13M |
+| 16（DEADLINE） | PASS | **0xef5a…（新規軌道）** | FAIL 1/16496 | frame 0 | 0/0/0 |
+| 3（READ+WRITE） | PASS | **0x15ad…** | FAIL 2330/16496（0.141） | frame 299 | 254K/109K/0 |
+| **31（全5bit）** | PASS | **0x15ad…＝基準** | **PASS 16496/16496 完全一致** | — | 255K/109K/47K/vblank 5.16M |
+
+**結論（第5弾「deadline 統合＋flush 規則拡張で再ゲート」アプローチ検証 PASS）**:
+1. **mask=31（READ+WRITE+QUERY+VBLANK+DEADLINE）＝ Dev-OFF と 16496/16496 完全一致・gate 基準ハッシュ 0x15ad… 再現** → 修正機構は決定論を完全回復（dev exe 内隔離判定）。**有望構成＝mask 31**。
+2. **単独 bit はすべて不可**: READ/WRITE 単独は entry gate まで基準回復だが mid-run 乖離（frame 299/8・READ と READ+WRITE は軌跡同一＝write flush は read が先に flush 済みのため単独乗せで変更不要を示唆）／QUERY・VBLANK 単独は frame 0乖離のまま／DEADLINE 単独は新規軌道 0xef5a…（deadline 統合は挙動を変えるが単体では OFF 同一にならない）。**全 bit 必要**（部分集合の最小構成は未検証・性能上不要と判断し追跡しない＝R が小さいため）。
+3. **mask=0 は旧 probe を完全再現**（gate 0xd6d1…・frame 0 乖離値も同一 9cd0…/8dd2…）→ 対照維持確認。
+4. **R は閾値を大幅に下回る**: MMIO+QUERY flush ≈ **18.7回/frame**（read 11.6/write 5.0/query 2.1・22000F 正規化）→ R≤2,000-3,000 閾値（第3弾）の **1/100 未満**・flush 実時間 **3.8µs/frame**（flush_ns 84.2M/22000）→ **flush  overhead による効果消滅の懸念は解消**（第5弾「R 少なくても wall 削減 <1.5ms なら不採用」の wall 側は Release A/B で判定）。empty flush（pending=0・2.86M）は早期 return で無視できるコスト。
+5. **判断順序1（最重視）確認**: deadline trace（mask 16/31）＝「deadline checkpoint: eeCycle=… deadline=… overshot=4-21」→ **次タイマー期限が checkpoint 条件に統合され真の期限 cycle（overshoot 数〜21 cycle）で発火**（OFF の mask→checkpoint 連携と同等の粒度）。
+6. **H-BLNK/SBUS HOLD 使用有無（実測）**: trace 窓（最初の128 access・全て TIM2: base 0x10001000・COUNT/MODE/COMP）で MODE write 値 0xf82/0x382 → **CLKS=2 のみ・CLKS=3（H-BLNK）使用観測なし**・HOLD read なし（TIM2 は HOLD decode 対象外）。**かつ mask=31 は gate/SBUS 実装なしで 100% 一致** → 既存 CLKS=3 固定周波数 model の精度制約は**本ワークロードでは乖離原因でない**（empirically exonerate・恒久の record only 記録は維持）。
+7. **trace は cap（MMIO 128・flush 256・deadline 256）内・ observation only** で挙動に影響なしを確認（mask=31 の乖離値が frame 0 から基準と一致＝trace 有無で軌道不変）。
+
+**次工程（投入済）**: **Release LTCG 最終ビルド** `c1_build2_release_build`（vendor 95a27e9・vs_main_release_ltcg.ps1 -Slug c1_build2_release・11:21 JST 投入・~40分想定・保険 wakeup 設定）→ 完了後: **(a) Release OFF sanity**（build 2 code の OFF 経路が基準 0x15ad… 再現＝regression gate）→ **(b) Release ON mask=31**（lazy=1・scope=all・FLUSH=31・期待: gate 0x15ad…＋cross-run 16496/16496＋drift0＋rate1.0＝**絶対判定ゲート**）→ **(c) 性能A/B**（反復 run＋exclusive CPU time・wall 噪声 σ≈7s 考慮・steady ≥1.5ms 判定・R/flush 実時間は counter で確認済）。絶対判定通過時のみ「C1 採用可否」をユーザー判断へ報告（既定 flip・VPU/IPU 名称・次候補は adoption 後）。
 
 ## Verification
 
