@@ -5,7 +5,7 @@
 
 ## A. ノートPC側 準備物
 
-1. 持ち出し一式 `scratch/dist/<OutName>/`: ps2EntryRunner.exe（判定 Release LTCG）＋ runtime DLL 一式（GGPO.dll 含む）＋ pcsx2gs.dll ＋ resources/ ＋ settings.ini ＋ data/（ゲームデータ一式・git 同梱なし・ローカル提供）。
+1. 持ち出し一式 `scratch/dist/<OutName>/`: ps2EntryRunner.exe（判定 Release LTCG）＋ runtime DLL 一式（GGPO.dll 含む）＋ pcsx2gs.dll ＋ resources/ ＋ runner_config\settings.ini ＋ data/（ゲームデータ一式・git 同梱なし・ローカル提供）＋ README.md ＋ start_demo.bat ＋ collect_failure_logs.ps1。zip 成果物: `scratch/dist/<OutName>.zip`（実測値は `docs/ai/reference/dist-packaging.md` §zip 参照）。
 2. GPU GS 必須（pcsx2gs）・CPU GS 禁止（GPU 初期化失敗時はエラー終了）。GPU ドライバ更新を推奨。
 3. コントローラ任意（DualSense 系は `-LocalInput hid -PadVidPid <VID:PID>`・無ければ script/no-input）。
 4. ファイアウォール rule（管理者 PowerShell・ユーザー承認後・peer IP scoped・Private）:

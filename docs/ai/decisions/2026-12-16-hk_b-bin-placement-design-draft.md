@@ -2,6 +2,8 @@
 
 **Date**: 2026-12-16 **Status**: ドラフト（承認待ち）。副本の統合・削除は配置設計承認後にまとめて実施（ユーザー承認済み方針）。今夜は副本を削除・移動しない（パッケージへコピーは可）。
 
+**2026-12-16 更新（パッケージ化済）**: package_online.ps1 が `runner_config/settings.ini`（[data] hk_b/require_hk_b ＋ [nat] mode=off・BOM-less・runner の検索パス runner_config/settings.ini 基準に配置）とパッケージ側必須データチェック（`data\hk_b.bin` 不在なら exit 4）を実装。runner 側 C++ 必須チェックは**未実装のまま（設計のみ・下表の推奨維持: 今夜は設計のみ）**。副本の統合・削除は未実施（承認待ち）。
+
 ## 現状
 
 - ゲームは `data/hk_b.bin` を読取（guest `\DATA\HK_B.BIN`→cdRoot/data/・CD  syscall 経由）。
@@ -27,14 +29,14 @@ require_hk_b = 1
 ## 起動時必須データチェック（設計）
 
 - runner 起動時（runtime.initialize前）に `require_hk_b=1` かつ `hk_b` パスが存在しなければ**エラー終了**（stall ではなく明示エラー・ログに不足パス）。
-- 現行は未実装（stall で顕在化）。実装は C++ 変更を要するため再ビルドを伴う→スケジュール影响は §副本統合と合わせて判断。
+- 現行は未実装（stall で顕在化）。実装は C++ 変更を要するため再ビルドを伴う→スケジュール影響は §副本統合と合わせて判断。
 
 ## 副本統合・削除手順（承認後・未実施）
 
 1. 正を `scratch/extracted/data/hk_b.bin` に確定（既確認）。
-2. 其余副本は `kilo-safe-remove`（ゴミ箱・可逆）で削除。`Remove-Item` 不可。
+2. 他の副本は `kilo-safe-remove`（ゴミ箱・可逆）で削除。`Remove-Item` 不可。
 3. 削除後、pkg_verify（パッケージ run）で stall しないことを再確認。
-4. 削除は配置設計承認＋必須データチェック実装（または stall 既知の受け入れ）の後に まとめて実施。
+4. 削除は配置設計承認＋必須データチェック実装（または stall 既知の受け入れ）の後にまとめて実施。
 
 ## 判断待ち
 

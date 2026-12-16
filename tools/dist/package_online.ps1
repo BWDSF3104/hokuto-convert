@@ -15,7 +15,9 @@
         \DATA\HK_B.BIN through the CD syscall (CD.cpp), so the whole set
         belongs next to the ELF
       - README.md (manifest + run instructions + legal notice)
-      - start_demo.bat (GPU GS env + single-seat demo launch)
+      - start_demo.bat (GPU GS env + single-seat demo launch; cd's to its folder)
+      - runner_config/settings.ini ([data] required-data record + [nat] mode=off)
+      - collect_failure_logs.ps1 (failure-evidence collection, bundled)
     Verification run is separate (see docs/ai/reference/dist-packaging.md
     once written); this script only assembles.
 .PARAMETER OutName
@@ -84,11 +86,16 @@ $dataFiles = Get-ChildItem -LiteralPath $pkg -Recurse -File |
     Where-Object { $_.FullName.Substring($pkg.Length + 1) -match '^(data|modules|icon|mc0|mc1)\\|^(SLPM_666\.60|SYSTEM\.CNF|hk_b\.bin|data_hk_i\.idx|modules_ioprp310\.img|modules_module\.pak|icon_ICON\.ICO)$' }
 Write-Output "package: copied game data tree ($($dataFiles.Count) files, $([math]::Round($dataBytes/1MB)) MB source)"
 
-# ---- settings.ini ([data] design 2026-12-16: data path + required-data flag) ----
-# The runner reads runner_config/settings.ini (env>file>default, ps2_settings).
-# [data] records the required-data layout; the real dev path is
-# scratch/extracted/data/hk_b.bin. In the package the game reads \DATA\HK_B.BIN
-# through the CD syscall, so keep the full extracted tree next to the exe.
+# ---- settings.ini (runner reads runner_config/settings.ini RELATIVE TO CWD;
+# ps2_settings.cpp DefaultConfigPath). Placed under runner_config\ so the
+# runner actually loads it (a package-root settings.ini is never read).
+# [data] keys are an informational record of the required-data layout (the
+# runner-side [data] check is design-only per hk_b design draft 2026-12-16;
+# kKeys has no [data] section, so they are ignored harmlessly). [nat] mode is
+# functional (kKeys -> PS2X_GGPO_NAT). Written BOM-LESS: a BOM would blind
+# ParseIniFile to the first section header (global rule: no Set-Content BOM).
+$settingsDir = Join-Path $pkg "runner_config"
+New-Item -ItemType Directory -Path $settingsDir -Force | Out-Null
 $settings = @"
 [data]
 hk_b = data\hk_b.bin
@@ -96,8 +103,8 @@ require_hk_b = 1
 [nat]
 mode = off
 "@
-Set-Content -LiteralPath (Join-Path $pkg "settings.ini") -Value $settings -Encoding UTF8
-Write-Output "package: settings.ini written ([data]+[nat])"
+[System.IO.File]::WriteAllText((Join-Path $settingsDir "settings.ini"), $settings, (New-Object System.Text.UTF8Encoding($false)))
+Write-Output "package: runner_config/settings.ini written ([data]+[nat], BOM-less)"
 Copy-Item -LiteralPath (Join-Path $root "tools\dist\collect_failure_logs.ps1") -Destination $pkg
 Write-Output "package: collect_failure_logs.ps1 bundled (failure-evidence collection)"
 
@@ -150,7 +157,8 @@ the agent does not deploy or contract it.
 
 Laptop-side prep:
   1. This folder (exe + runtime DLLs incl. GGPO.dll + pcsx2gs.dll + resources/
-     + settings.ini + data/). GPU GS required (pcsx2gs); CPU GS forbidden.
+      + runner_config\settings.ini + data/). GPU GS required (pcsx2gs); CPU GS
+      forbidden. start_demo.bat cd's to its own folder, so launch from anywhere.
   2. Firewall (admin PowerShell, after user approval), peer-IP scoped, Private:
      New-NetFirewallRule -DisplayName "GGPO UDP 25500-25501" -Direction Inbound
        -Action Allow -Protocol UDP -LocalPort 25500-25501 -Profile Private
@@ -209,14 +217,19 @@ Total: $(($manifest | Measure-Object MB -Sum).Sum) MB in $($manifest.Count) file
 - Controller mapping: optional runner_config/controller_map.ini in the working
   directory; built-in defaults apply without it.
 - GGPO.dll is required for online modes (bundled beside the exe).
+- settings.ini lives at runner_config\settings.ini (the runner's fixed lookup
+  path, relative to the working directory - ps2_settings DefaultConfigPath).
+  [nat] mode=off is the explicit default; [data] records the required-data
+  layout (informational; the package-side existence check guards data\hk_b.bin).
 "@
-Set-Content -LiteralPath (Join-Path $pkg "README.md") -Value $readme -Encoding UTF8
-Write-Output "package: README.md written ($($manifest.Count) files listed)"
+[System.IO.File]::WriteAllText((Join-Path $pkg "README.md"), $readme, (New-Object System.Text.UTF8Encoding($false)))
+Write-Output "package: README.md written ($($manifest.Count) files listed, BOM-less)"
 
 # ---- start_demo.bat ----------------------------------------------------------
 $bat = @"
 @echo off
 setlocal
+cd /d "%~dp0"
 set PS2X_GS_BACKEND=pcsx2
 set PS2X_GS_AUTHORITATIVE=1
 set PS2X_PCSX2GS_DLL=%~dp0pcsx2gs.dll
@@ -229,9 +242,12 @@ endlocal
 Set-Content -LiteralPath (Join-Path $pkg "start_demo.bat") -Value $bat -Encoding ASCII
 
 # ---- zip (final distributable artifact; dated filename) ----------------------
-# Assembled once per run; the actual zip is produced AFTER the build + determinism
-# gate + perf A/B are reflected in the final exe (re-assemble then zip). Probe stays
-# env-switchable (PS2X_EE_TIMER_LAZY), so the zip carries both modes via env.
+# 2026-12-16: the final judge exe exists (c1_lazy_1_build artifact, manifest
+# 9ae05839dcd3cd99, RELEASE_OK); the determinism gate + perf A/B were run and
+# recorded (gate FAIL -> probe stays default-OFF, NOT a defaulting candidate;
+# decisions/2026-12-16-c1-ee-timer-lazy-evaluation-probe.md). Per user
+# directive the gate FAIL does not stop packaging. Probe stays env-switchable
+# (PS2X_EE_TIMER_LAZY), so the zip carries both modes via env (default OFF).
 $zipPath = Join-Path $root ("scratch/dist/" + $OutName + ".zip")
 if (Test-Path -LiteralPath $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
 Add-Type -AssemblyName System.IO.Compression.FileSystem
