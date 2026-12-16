@@ -1,8 +1,8 @@
 # 性能不足分候補の実装: pre計測→full base間隔延長先頭→remainder差分化（効果/リスク順に1つずつ＋A/B・flip後 steady 0.95ms/F に対し目標 ~1.3ms 不足 ~0.35ms）
 
-**Status**: 進行中（A/B 再投入 c1b1_ab_r2 16:28 JST 開始: fault-tolerant harness＋launcher timeout 900s/腕＋新タグ c1b1_abr2_*・r1 失敗ログは証拠として保存・6腕直列想定 45-70分・runner 2seat 起動確認済）
+**Status**: A/B r2 完走（clean 2/6・N=60 clean 0/3・perf A/B 判定保留）＋run 間 seat ペアリング反転再現確認（arm1↔arm5 三系統統計完全一致・双安定確定・軌道決定論も確認）＋clean run 二次 entry 未達（scene enum2 滞留・M1a/M1b 判定不能）＋IR1 投入済（.104・N=60・target 14000・SeatLog＋rdram dump・pid 17556・GPU retry×1）＋#2a judge build 実行中（.114・~45min 経過・sccache なしフルコンパイル）
 **Date**: 2026-12-16
-**Next Action**: bg-build-notify 完了後: clean 3+3 判定→perf A/B は clean 腕のみ（基準 gate n60 429s/clean n10 445s）→storm/終端種別/N 依存切り分け→task 記録＋docs 整合→commit/push→adoption 推奨報告（既定化/flip はユーザー判断待ち）。A/B 中は静的診断並行: entry-gate desync abort 機構＋seat ペアリング反転/軌道分離候補（CaptureFrames/charselect-sync）＋最小切り分け run 設計
+**Next Action**: IR1 通知→dump バイト diff（rdram 実体＝M1a/M1b 判定）＋SeatLog onset 座位一致解析→乖離フィールド特定；build 通知→judge exe 検証（manifest/flagcheck）→c114_gate_flipir 結合ジョブ投入（7 run）；r3（N=60 clean 確保＋GPU retry）は提案のみ—ユーザー判断。#1/#2a 既定化ともユーザー判断待ち・自己判断しない
 
 ## 意図 / 背景
 
@@ -226,6 +226,44 @@
 - → **軌道割当は run-to-run 双安定（config 安定ではない）**。同一 N=10 構成で gate と r1/r2 の間で割当反転。既存記録の「config 相関反転（n10 vs n30/n60）」は gate 3 run のみ基準＝小サンプル artifact の可能性大。**B が多数派軌道**（.114 両seat＋gate n30/n60 s1＋r1/r2 n10 s1）、**A が少数派**（leaky seat 候補）。.114 両seat B＝leak 無し。
 - **含意**: ver2 の「flip は config 安定か run-to-run jitter か」は既存データで **run-to-run jitter 存在**が回答済（gate vs r1/r2 反転）。IR0（flip 再現性）は r2 の N=60 腕 3 回の s1 割当一致性で追加検証可能（arm1 と同一なら r2 窓内安定、反転なら run-to-run 反転再確認）。割当（どちらの seat が A に leak するか）は run 毎の timing（handshake/connection/pacing 詳細）で決定 → **M2（host timing 感応）の説明力強化**。M1（rollback 動力学）は乖離源候補として維持（arm1 RB 225・乖離あり vs .114 RB 4-7・乖離なし）。
 - **desync リスク評価更新**: 乖離は非描画（capture 全frame pixel 同一）→ 単一 match ではプレイヤー体感への影響なし可能性が高い。ただし実 rdram 乖離は再戦 entry（abs 17807）で entry-gate が検出 → **再戦／リプレイ／state 永続化の latent リスクは維持**。entry-gate の安全 abort は有効に機能（desynced match をoplay しない）。
+
+### A/B r2 結果＋run 間 seat ペアリング反転再現＋clean run 二次 entry 未達＋IR1 投入（2026-12-16 17:17-17:4x・c1b1_ab_r2 完走・判定: **perf A/B 判定保留**）
+
+**run**: c1b1_ab_r2（16:28:54-17:17:07・48m12s・exit 1・fault-tolerant harness＋腕別 launcher TimeoutMs 900s＋SEAT_NONZERO_EXIT ゲート）。**clean 2/6**（clean_n10=2/3・clean_n60=0/3）。
+
+**腕結果＋終端分類**:
+
+| arm | N | wall | status | 終端分類 |
+|---|---|---|---|---|
+| n10_1 | 既定 | 491s | CLEAN | code 0/0・rate 0.4625・first_div 7109・RB 225（113/112）・timing flush ✓ |
+| n60_1 | 60 | 635s | FAILED | **desync abort**: entry-gate MISMATCH @abs 13336(s1)/13343(s2)・0x1eac8a9597022a4 vs 0xcc4b90e5378ac15e 相互入替 → _Exit(2)・乖離は第1戦闘中に発生（r1 の 17807 とは別 entry） |
+| n10_2 | 既定 | 173s | FAILED | **seat1 GPU window transient 失敗**: child_window_failed err=1158＋overlapped_window_failed err=1158 → gs-backend fatal（no CPU fallback・ps2_runtime.cpp:4419 quick_exit(2)）・seat2 は peer 離脱で 172s exit 0 |
+| n60_2 | 60 | 176s | FAILED | **seat1 WGL transient 失敗 → AV クラッシュ**: GLFW 65544（WGL dummy context current 失敗）→ exit -1073741819（0xC0000005）・err log 0B・seat2 は 176s exit 0 |
+| n10_3 | 既定 | 513s | CLEAN | code 0/0・rate 0.4625・first_div 7109・RB 236（120/116）・timing flush ✓ |
+| n60_3 | 60 | 905s | FAILED | **rollback ストーム → 900s timeout kill**: abs ~15660-15690 で add_local_input failed rc=4 反復（rc=4=GGPO_ERRORCODE_PREDICTION_THRESHOLD・peer-wait barrier）＋RB depth 7＋peer caught up サイクル・err log 1.98MB（~15690F 到達） |
+
+- **GPU transient 2/6 腕（n10_2/n60_2）＝.104 環境の交絡要因**（r2 harness は retry なし）: いずれも seat1・起動後 20-30s・前腕終了後 0-1s の連続起動窓・err=1158 は conn-badge 失敗と同一 signature・GLFW 65544 は WGL context 失敗。**candidate #1 非関与**（N=10 と N=60 両方に発生・GPU 初期化経路）。launcher ドキュメントは既に "transient GS window-creation failure"（ConnectTimeoutMs 引き上げ推奨）を明記済み。
+- **n60_3 ストーム**: abs ~15660（r1/r2 の N=60 ストーム圏 15660-15690 一致）→ RB ストームで減速 → 900s 内に 22000F 未達。
+
+**seat ペアリング反転の再現（run 間・3 系統統計の完全一致で確認）**:
+- arm1 腕内（n10_1 s1vs s2）・arm5 腕内（n10_3 s1vs s2）・cross-run（n10_1_s1 vs n10_3_s1）の 3 比較が**完全一致**: `overlap=16496 match=7629 mismatch=8867 rate=0.4624757516973812 first_divergence=7109`（16 桁一致）。
+- 解釈: **n10_3 の seat 軌道割当が n10_1 の完全入替（s1↔s2）**＋A-vs-B 乖離パターンは順序対称 → 統計同一。arm1 s1=B → arm5 s1=A・**既存割当マップ（双安定）と整合**。
+- **軌道決定論も確認**: T1/T2 が run ペア内で完全再現（統計一致がビット再現の証拠）→ run 間割当反転は軌道ドリフトではなく**双安定の選択**。M2（host timing 感応）の説明力がさらに強まる。
+
+**clean run は二次戦闘 entry に未達（entry-gate では M1a/M1b 判定不能）**:
+- n10_1/n10_3 の scene-trace は 3 変化のみ（frame 0 enum0 → 4627 enum1 → 5505 enum2=battle・SCENE_TRACE=1）・**scene は 22000F まで enum2 滞留**・entry-gate は MATCH @5505 hash=0x15adf9999b186a51 の 1 件のみ。
+- → **"clean exit 0" ≠ "乖離なし"**: rate 0.4625 の乖離は存在するが再戦 entry に未達（戦闘終了せず）→ abort 非発火。n60_1 は対照（13336 に再戦 entry 到達 → MISMATCH → abort）。
+- **M1a（rollback 再計算の測定 artifact）vs M1b（実 state 乖離）は既存データで判定不能** — clean run の乖離は戦闘間検証を受けていない。**IR1 の rdram バイトダンプが決定的**。
+
+**perf A/B 判定: 保留（clean 3+3 未達）**: N=60 clean 0/3 → r2 データでは N=60 perf 比較を出せない。N=10 clean wall 491s/513s・RB 225/236。旧 gate n60 429s（clean・RB=81）は旧 harness（baseint_gate・条件差あり）のため**参考のみ・比較不可**。**r3（N=60 clean 確保＋GPU transient retry 内蔵）を提案** — IR1/.114 結果と合わせて報告し、実施はユーザー判断。
+
+**IR1 投入済（決定打・.104・A/B 完了後 runner 空き）**: `ir1_104_run`（pid 17556・log `scratch/ir1_104_run.log`・harness `docs/ai/tmp/ir1_104.ps1`）。構成: N=60・**target 14000 abs**（onset 12614-12651＋再戦 ~13336 をカバー・ストーム圏 ~15660 を回避）＋**SeatLog ON**（PS2X_GGPO_SEAT_LOG=1）＋INPUT_LOG＋SCENE_TRACE・**rdram dump abs 12600,12605,12614,12647,12651,12660,12665**・**per-seat dump dir**（scratch/ir1_104_dumps/<tag>-seat1/2・dump ファイル名 rdram_<frame>.bin に seat id なしの衝突回避）・captures なし・SAVE_PROFILE なし・DEBUG なし・**GPU transient retry ×1**（gs-backend fatal/pcsx2gs-fallback signature のみ再試行・desync abort/timeout は有効結果として非再試行）。
+- **dump frame space 確定**: main.cpp:1592-1599 `frameNo == df` 比較＝**絶対 frameNo** → session 相対 onset（7109/7142/7146）は +5505 換算（12614/12647/12651）＋pre-onset 12600/12605＋post 12660/12665。
+- 解析計画: (1) **dump 座位バイト diff** = rdram の実体: 同一 → M1a（checksum 測定 artifact）・乖離 → M1b＋**乖離 address/フィールド特定**（M1c 確定・#3 上位32bit のみ blip のフィールド候補）(2) SeatLog confirmed input の onset 近傍座位一致 → 入力パス vs state パス判定 (3) 重複 frame（再計算 re-save）の修正 vs forward 比較。
+
+**IR2-.104（CaptureFrames 因果）は IR1 依存で保留**: dump バイト同一（M1a）→ capture は乖離無関係・IR2 不要。バイト乖離（M1b）→ 再評価（capture × GPU transient の交絡残り）。**IR2-114（.114＋capture）は .114 結合ジョブに組込み済**（c2a-gate-flipir114・7 run・build 完了後投入）。
+
+**#2a judge build 状況**: .114 c2a_judge_build 実行中（16:54:48 投入・vendor clean gate PASS HEAD 8d2feaa=#2a ブランチ確認済・fresh configure＋_deps 再取得（raylib/imgui/sdl2 ~600MB clone）・**sccache なし**（フルコンパイル・30-60 分見込み）・完了通知待ち）。
 
 ## Verification
 
