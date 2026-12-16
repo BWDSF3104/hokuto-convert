@@ -42,6 +42,7 @@ PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉�
 
 - **.104（192.168.2.104・DESKTOP-2FQON5Q）＝本端末（ローカルマシン）**。workspace `S:\Documents\Kilo_Commons\HokutoConvert` と実コントローラ（DualSense Edge）は本端末上にあり、「local runner」「local PC」といえば .104＝本端末を指す。すでに本端末上で動作中のため、.104 への SSH／リモートアクセスは発生しない（「.104 へのアクセス待ち」は blocker にならない）。
 - **.114（192.168.2.114）＝別マシンのヘッドレス relay／build 検証用**（SSH `fujim@192.168.2.114`・SMB `\\192.168.2.114\Build`）。FPS 調査・並列・headless 検証は .114 remote job。
+- **並行使用方針（ユーザー決定 2026-12-16）**: .114 でよいもの（非性能の検証・決定論ゲート・再現性 run・判定ビルド等）は .114 へ回し .104 と並行実施する。直列待ちを作らない。性能 A/B・perf 判定は .104 のみ（host を混ぜた perf 比較はしない）。.114 使用前は稼働ジョブ・空き容量確認と exe・データ同一性確認を省略しない。報告は「完了した件数／総数」と「すべて完了したかどうか」を表示する。詳細: `docs/ai/decisions/2026-12-16-dot114-parallel-usage-policy.md`。
 - live オンライン .104↔.114 は .104＝ローカル側（本端末・GUI・実コントローラ）／.114＝リモート側（headless・relay 経由）の P2P 構成。
 
 ### G1 恒久定数（heap / callback stack）

@@ -11,6 +11,7 @@
   - `C:\Build\relay\check_remote_host_state.ps1` — **投入前ホストゲート**（fail-safe）。CPU>50%／録画プロセス（EpgDataCap_Bon・AmatsukazeCLI・x264*・x265*）／空き内存<2048MB／録画予約30分以内のいずれかで `state=FAIL` → 投入中止。録画・変換サーバの稼働を最優先で尊重する。
   - `C:\Build\relay\profiles.json` — **live** プロファイル定義（96・2026-12-16 時点）。正本は repo `tools/build/profiles/relay-profiles.json`。drift チェック: `python tools/build/check_relay_profiles.py`（MATCH/DRIFT・exit 0/2）。**live 編集は `add_*_profile*.ps1` スクリプト配置→ssh 実行→live→正本再正規化→commit** の手順（add_lan2_profile.ps1 パターン・Pure ASCII・WinPS 5.1 CP932 制約）。
 - **SMB 共有**: `\\192.168.2.114\Build`（`HokutoConvert`＝同期先作業場・`relay`・`jobs`・`relay-test`）。**`C:\Build\HokutoConvert` が非 git コピーなのは設計どおり**（中継の作業場。git HEAD での同一性確認はしない）。
+- **並行使用方針（ユーザー決定 2026-12-16）**: .114 でよいもの（非性能の検証・決定論ゲート・再現性 run・判定ビルド等）は .114 へ回し .104 と並行実施する。直列待ちを作らない。性能 A/B・perf 判定は .104 のみ（host を混ぜた perf 比較はしない）。.114 使用前は稼働ジョブ・空き容量確認と exe・データ同一性確認（§2 の手段）を省略しない。詳細: `docs/ai/decisions/2026-12-16-dot114-parallel-usage-policy.md`。
 
 ## 2. 同期（.104 → .114）と同一性確認
 
