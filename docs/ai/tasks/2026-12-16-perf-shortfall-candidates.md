@@ -1,8 +1,8 @@
 # 性能不足分候補の実装: pre計測→full base間隔延長先頭→remainder差分化（効果/リスク順に1つずつ＋A/B・flip後 steady 0.95ms/F に対し目標 ~1.3ms 不足 ~0.35ms）
 
-**Status**: 進行中（候補#1 実装完了: vendor ec82f18・PS2X_GGPO_BASE_INTERVAL env 引数化（既定10・bit-identical）＋ring slot 導出（N<=30→64・N>30→2N+8・N=60→128・retention depth budget slots-N+2 解析済）
+**Status**: 進行中（ゲート R1: 軌道集合 {A,B} は N 不変（pairwise 16496/16496）＋entry gate 一致＋load 失敗ゼロ・一方 seat ペアリング反転異常（n30/n60 が n10 に対しミラー・入力供給同一・機構未診断）→ adoption HOLD・ver2 run 投入済）
 **Date**: 2026-12-16
-**Next Action**: baseint_release_build 完了通知待ち→決定論ゲート（N=30/N=60: cross-run 完全一致＋drift 0＋gate 基準 0x15adf9999b186a51 一致）→性能A/B（交互反復 N=10 vs N=60＋load min/avg/max＋chain 長実測）→通過時のみ既定化判断・不合格は記録して候補#2（remainder 差分化・iopSubsystem remainder 内容分析は build 中に並行実施可）へ
+**Next Action**: baseint_ver2_run（pid 17528・~70分）完了通知待ち→ V1/V2 n60×2＋V3 n10×1 で反転の per-config 再現性判定・V4 dbg n60 8000F で chain self-check（match=1/diffPages=0）確認→ Part A の A/B 3+3 解析（wall＋load min/avg/max＋saveFull 数）→ ペアリング反転の機構診断（session role/handle 割当・pacing 感応）＋実通信 desync リスク評価をユーザー報告→  Adoption 判断（反転解決＋ユーザー判断待ち・自己判断で flip しない）
 
 ## 意図 / 背景
 
@@ -56,6 +56,32 @@
   - → **候補#2 スコープ: #2a = iopRam dead buffer clear（easy・-0.234ms/F・P1a 前例・検証済）を先に。#2b = iopState 内部差分化（owned dirty tracking 等・remainder プール 693us/save の iopState 625us が対象）は #1+#2a で不足が残る場合のみ評価**（工数 M・リスク中）。
 - **改訂合計見込み**: #1（~-0.2・load 増込み正味）＋ #2a（-0.234）＝ **-0.43ms/F ≥ 不足 0.35 ✓**（margin +0.08・#1 A/B 実測が見積り未満なら #2b 評価を開始）。
 - **検証 script 準備済（docs/ai/tmp・gitignored）**: `baseint_gate.ps1`（n10/n30/n60・22000F・flip gate same env）／`baseint_ab.ps1`（N=10×3 vs N=60×3 交互・SAVE_PROFILE=1）／`baseint_analyze.ps1`（gate hash 0x15ad… 一致＋cross-run＋[ggpo:cfg] ring_slots＋saveFull 数 1651→~275 期待＋[ggpo:timing] load min/avg/max）。
+
+### ゲート Round 1 結果（2026-12-16・baseint_gate_run 完了・判定: **軌道不変＋シートペアリング反転異常 → adoption HOLD**）
+
+**run**: n10/n30/n60 各 22000F（wall 439/388/431s・全 seat exited=True code=0）＋ dbg n60 2000F（**無効**: target 2000 < battle entry 5505 → session 未確立・self-check 0 行）。
+
+**PASS 項目**:
+- **entry gate 一致**: 全 3 config で `[entry-gate] checksum MATCH frame=5505 hash=0x15adf9999b186a51`（基準同一）✓・entry drift 0 ✓。
+- **[ggpo:cfg] 検証**: n10→ring64・n30→ring64・n60→ring128（env 効き確認）✓・P1a gsVram=0 維持 ✓。
+- **load 失敗ゼロ**: 全 log で "not found in state ring"/"chain gap"/"no full base retained" 0 行 → ring 128（N=60）で eviction 欠如なし ✓。
+- **RB depth**: 全 config max_depth=7（n10: 64/75 event・n30: 59/73・n60: 81/82）→ depth budget（slots-N+2: n60=70）に対し大きな余裕 ✓。
+
+**異常発見: seat ペアリング反転（config 相関・機構未診断）**:
+- config 間 cross-run checksum 比較（n10 vs n30/n60・seat タグ付き）= **rate 0.4625・first diff 7109**（flip gate の def_a/def_b 100% 一致と非対照）。
+- **pairwise 解析（baseint_paircheck.py）で本質判明**: `n10_s1 == n30_s2 == n60_s2`（16496/16496・rate 1.0000）かつ `n10_s2 == n30_s1 == n60_s1`（1.0000）→ **権威軌道集合 {A,B} は N 不変**（10/30/60 で完全同一）。n30/n60 は **process↔軌道の割当がペア対称に反転**（seat1 process が n10 の seat2 軌道を持つ）。
+- **入力供給は同一**: press 行 diff=0（n10_s1 vs n30_s1・345 行一致・mash_p1 固定）→ 反転は入力ではなく **session レベルの role/handle 割当**に起因。
+- **RB 履歴は config 毎に異なる**（event 数 64/75・59/73・81/82）→ timing 依存の prediction 補正（benign・権威軌道は不変）。
+- intra-run seat 一致率 0.4625 は baseline 構造（intro 5505-7108 一致→round 開始 7109 以降分岐・first_diffs [7109,7142,7146] が全 config/全ペアで同一）— vs2p run の既存挙動（flip 判定も intra rate を基準にしていない）。
+- **機構未診断**: pacing（save 頻度）→ frame timing → charselect/handle 割当感度の仮説有力だが未確定。**entry gate は MATCH 維持**（entry 時整合は保たれる・反転は entry 後＝intro 中なので entry gate では検出不可能）。
+
+**含意と判定**:
+- **N はゲーム sim/復元を壊さない**: 軌道集合 {A,B} 不変＋load 失敗ゼロ＋drift 0 → 復元は集合レベルで無損。
+- **しかし seat ペアリング反転は baseline netcode 脆弱性（pacing 感応の session 割当）の露出**: 実通信（2 peer・machine timing 不同）で割当が peer 間不一致に解決される場合 **desync リスク**。entry gate では検出不能。**候補#1 単独の欠陥ではなく、N が露出した既存脆弱性**として別途調査対象。
+- **判定: adoption HOLD**（機構診断＋ver2 再現性確認＋ユーザー判断待ち）。**性能 A/B は有効**（wall/op timing はペアリング非依存・軌道内容同一）→ ver2 で並行採取。
+- **ゲート手法訂正**: config 間比較は seat タグ付き無効 → **軌道集合比較（paircheck）が正**（trajectory-set invariance を ゲート基準に採用）。
+
+**ver2 run 投入済（baseint_ver2_run・pid 17528・start ~15:1x JST・~70 分）**: V1/V2 = n60×2（per-config 再現性: 反転が config 安定か run-to-run jitter か）／V3 = n10×1（5 本目・flip 安定性再確認）／V4 = dbg n60 target 8000（battle 窓 chain self-check・match=1/diffPages=0 期待）→ 続いて Part A = A/B 3+3（wall＋[ggpo:timing] load min/avg/max＋saveFull 数）。
 
 ## Verification
 
