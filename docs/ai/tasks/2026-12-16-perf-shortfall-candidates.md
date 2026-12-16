@@ -1,8 +1,8 @@
 # 性能不足分候補の実装: pre計測→full base間隔延長先頭→remainder差分化（効果/リスク順に1つずつ＋A/B・flip後 steady 0.95ms/F に対し目標 ~1.3ms 不足 ~0.35ms）
 
-**Status**: judge build 完了＋manifest 検証済（#2a・8d2feaa・flag 正典一致・exe 60089856B・manifest_id 72bd448c11299ad7）＋IR1b 収束 run（onset 未捕獲・dump 摂動の発見・12500 過渡 20B は rollback signature）＋コードレビュー完了（KI-42 battle-window marking gap＝本命仮説・GameState struct 完全・EE レジスタ/RNG 盲点除外）＋DELTA=0 bisect 実行中（pid 456・~18:04 JST 完了見込み）＋c114_gate_flipir 結合ジョブ投入済（wrapper pid 2260・relay 7 run×22000F・timeout 150 分・完了見込み ~19:15-19:45 JST）
+**Status**: judge build 完了＋検証済（#2a・8d2feaa）；IR1b 収束 run；bisect DELTA=0 は乖離残留で KI-42 marking gap 単一原因を反証；bracket2 は signature 安定（0x3099F8・~360B・6 ページ・IR1 完全一致）＋save-mode 独立確定（onset session 4644=abs 10149・100% persistent・onset は run 毎可変 3989/4644/7109）；再計算/入力パスレビュー：mapping 対称・欠陥なし・機構候補は GGPO 層（入力 timing race／再計算 unfilled slot）；SeatLog 比較は inconclusive（整合 risk＋tail truncation）；c114_gate_flipir 結合ジョブ実行中（~19:15-19:45 JST 完了見込み）
 **Date**: 2026-12-16
-**Next Action**: bisect DELTA=0 run 完了通知（~18:04 JST・pid 456）→ checksum rate 解析（乖離消失=KI-42 marking gap 確定／残留=単一原因でないと判定・log の delta-save gate OFF 確認も）→ 記録；c114_gate_flipir 結合ジョブ（wrapper pid 2260・relay 7 run×22000F・完了見込み ~19:15-19:45 JST）→ gate（entry hash・cross-run rate・save-prof iopRam≈0）/flip（3 run 収束安定性）/IR2（capture 対比）解析→ 記録；全結果後に正典 entrance 整合チェック＋commit/push＋最終報告（判断待ち3項目に推奨と理由）
+**Next Action**: c114_gate_flipir 結合ジョブ完了通知 → gate 解析（entry hash 0x15adf9999b186a51・cross-run rate・drift 0・save-prof iopRam≈0）＋flip 解析（3 run 収束安定性）＋IR2 解析（capture 対比）→ 記録；全結果後に正典 entrance 整合チェック（agents_pointer_check＋手動スキャン）＋修正可能なものは修正＋commit/push＋最終報告（完了数/総数・判断待ち3項目に推奨と理由: #1/#2a 既定化・r3・IR1 次期診断）
 
 ## 意図 / 背景
 
@@ -327,6 +327,70 @@
 **DELTA=0 bisect 起動（17:52・pid 456・~8分・log scratch/bisect_d0_104_run.log）**: `bisect_delta0_104.ps1`（PARSE OK）— PS2X_GGPO_DELTA=0（full save 毎 frame・marking 非依存・ggpo_session.cpp:884 bisect mode）・N=60・target 14000・**dumps なし**（最小摂動・IR1 同 pacing 設計）・ObsChecksum+INPUT_LOG+SCENE_TRACE+CHARSELECT_SYNC。**判定**: 乖離消失（rate~1.0）= KI-42 marking gap 確定／乖離残留 = delta marking 単一原因でない。**交絡注記**: DELTA=0 は save コスト +~12%/frame（pacing shift）→ 収束は「marking 修正」と「pacing が race window を外した」の区別が不可；乖離なら marking 単一原因でないことは明確。no-dumps 設計により IR1b（early dumps→収束）対 bisect（no dumps→?）で dump 摂動仮説も間接確認可能。
 
 **運用修正（2026-12-16 ~18:00）**: relay live profiles.json（`\\192.168.2.114\Build\relay\profiles.json`）末尾に trailing comma（strict JSON 無効 — c2a-gate-flipir114 が最後のエントリとして挿入された際に混入）→ `docs/ai/tmp/fix_relay_profiles.py` で修正（comma 除去＋runTimeoutMinutes 75→150＋書き込み前 json 検証＋BOM 保存）。repo 正典側も timeout 同步引き上げ（commit `2852eab`）。relay は再起動不要（ホットリロード — add_judge_profile_114.ps1 の実績：挿入→直後の投入成功）。
+
+### DELTA=0 bisect run 結果（2026-12-16 17:48-17:56・**乖離残留 → KI-42 marking gap は単一原因として否定**）
+
+**Run**: bisect_d0_a1・exit 0・wall 471s（IR1 343s 対 +37% = full save コスト）・N=60・target 14000・**delta-save gate OFF 確認（両 seat）**・entry-gate MATCH 5505 hash 0x15adf9999b186a51 ✓。
+
+**判定（bisect_onset.py）**: **867/8496 frame mismatch（rate 0.8980）— 乖離は消失しない**。first diff session 7109 = **abs 12614（gate n10 run の first_div 7109 と完全一致）**。構造: transient 単一 frame 7 件（12614/12647/12651/12677/12780 等 = rollback 再計算過渡・再収束）＋ **persistent tail session 7642-8495 = abs 13147-14000（854 frame 100% mismatch）**。
+
+**KI-42 仮説ステータス**: **単一原因として反証** — full save 毎 frame（marking 非依存）でも乖離残留 → 乖離源は delta ページ marking だけでは無い。**新本命仮説: saveStateRemainder / restoreStateExceptRdram の coverage gap**（サブシステム状態が未保存／未復元 → rollback 後 stale → 両 save mode で乖離 — bisect DELTA=0 ＋ gate DELTA=ON 両乖離と整合）＝レビュー継続対象。
+
+**natural onset の発見**: session 7109（abs 12614）first diff が N=10（gate/r2 arm）と N=60 DELTA=0（bisect）の両方で再現 → **決定論的トリガ**（random race ではなくゲームイベント／入力ストリームの特定 frame — 戦闘 5505-13180 中段・ラウンド遷移候補）。IR1（SeatLog＋late dump）onset 9494 は摂動値・IR1b（early dump）収束は摂動抑制。**無摂動 natural onset ≈ 12614（transient）／13147（persistent・bisect）**。
+
+**2 bracket run（bracket2）起動**: user プロトコル max-2 run 枠（IR1b=1 枠目）の 2 枠目 — bisect が特定した **natural onset を bracket**: dump {12600, 12614, 13000, 13100, 13150, 13200, 13300}（7×2=448MB=IR1 級 I/O）・**DELTA=0**（clean field 同定: marking 交絡なし・rdram 乖離＝logic/remainder gap）・**SeatLog なし**（無摂動・bisect 条件）・early dump なし（IR1b 教訓）・N=60・target 14000・ObsChecksum＋INPUT_LOG＋SCENE_TRACE。IR1 dump（12600/12614・DELTA=ON 摂動・ミラー入替 signature）との直接比較可能。
+
+### saveStateRemainder / restoreStateExceptRdram coverage レビュー（2026-12-16 ~18:05・**remainder gap 仮説は格下げ**）
+
+**確認済コード事実（ps2_runtime.cpp:6067-6403 読取）**:
+1. **save↔restore 対称・完全**: remainder 15 セクション全性に corresponding restore 存在 — scratchpad／iopRam（#2a clear＋size-check skip＝dead mirror no-op）／gsVram（GPU clear・CPU assign・P1 設計）／GS regs／VIF0/1／DMA×10／eeTimers×4（count/mode/compare/hold/clockRemainder）／TLB／ioRegisters／VU0/1 code+data／codeRegions（SMC）／RNG＋CPU（R5900Context）／guest heap（async callback stack floor/top＋blocks 含む）／transient（GIF・VIF0/1 pending・completedDmacCauses・path3Masked/Fifo・vif1PendingPath2・stalledDrainChannel・gifArbiterQueue）／RPC+SIF+audio host state／VU0/1 interpreter（decode cache 無効化＋再構築）／IOP subsystem（フル）／EE scheduler。**coverage 欠落は発見されず → 「remainder gap」仮説は downgraded**。
+2. **GPU バックエンド VRAM は rollback 対象外**（pcsx2gs authoritative・mirror clear）— display-only・state 乖離源でない（既知 limitation: rollback 後 visual artifact 残り得る）。
+3. loadState（6215-6225）: rdram memcpy＋resetRdramDirtyTracking＋restoreStateExceptRdram ✓。saveStateDelta（6451）／loadStateDelta（6479）も同一 remainder ペアを呼ぶ ✓（delta/full 両 mode で remainder 同一）。
+
+**bisect 反証後の乖離源候補**（DELTA=0 でも乖離残留・remainder 完全）:
+- **(a) GGPO 再計算／prediction ロジック層**（guest save/restore 外): 再計算が original sim と不同 state を生成、または seat 間の confirmed input 集合の差異。
+- **(b) struct 外 state**（深層監査要・推測レベル）: async callback キュー本体（floor/top address のみ保存）、VU/EE recompiler cache metadata 等。
+- **(c) 決定論的ゲームイベント × rollback 相互作用**: onset session 7109（abs 12614）の robust 再現（N=10/N=60・DELTA on/off 横断）→ 決定論的トリガ候補。**scene-trace は 5505 以降 enum 変化なし**（bisect log 0/4627/5505 の3行・enum=2 継続）→ ラウンド遷移は戦闘内部イベント（scene 遷移ではない）。bisect persistent tail 13147（戦闘終端 13180 の33 frame 前）は match 終盤候補。
+- **bracket2 run（DELTA=0・natural onset bracket・late dump・SeatLog なし）が field-level data の経験的決定打**（実行中・~18:08 JST 完了見込み）。
+
+### bracket2 run 結果（2026-12-16 17:58-18:05・**signature 安定＋save-mode 独立確定・onset は仍 varies**）
+
+**Run**: bracket2_104_b1・exit 0・wall 408s・N=60・DELTA=0・target 14000・dumps {12600,12614,13000,13100,13150,13200,13300}・SeatLog なし・entry-gate MATCH 5505 hash 0x15adf9999b186a51 ✓・delta_gate OFF ✓。注: checksum は session 8330（abs 13835）まで — target 比 165 frame 短（早期終了 — 乖離関連の可能性・未追及）。
+
+**onset（bracket2_onset.py）**: first diff **session 4644 = abs 10149・100% persistent（3687/3687・単一 run）** — transient 段階なし（bisect と対照: transient 7109＋persistent 7642）。**onset は仍 run 毎可変**: IR1 3989（9494）／bracket2 4644（10149）／bisect＋gate-n10 7109（12614）→ **「決定論的トリガ」仮説は撤回 — 確率的 onset（multi-attractor）＋乖離後 100% 永続が正しいモデル**。
+
+**dump diff（bracket2_diff.py）— 決定的**: **全 7 frame が同一 signature で DIFF**: bytes=354-372・first=**0x3099F8（全 frame 同一）**・pages4k=6（0x309000-0x30AFFF/0x316000-0x316FFF/0x35D000-0x35DFFF/0x35F000-0x360FFF・13300 のみ +0x364000-0x364FFF）— **IR1 signature と完全一致**（first 0x3099F8・~354-372B・6 ページ）。
+
+**判定**:
+1. **乖離 signature は安定／ラッチ**: 354-372B 変動＝カウンタ逓増・first offset/ページ一定（500+ frame 跨ぎ）→ 乖離は早期に安定 state へラッチ（IR1「ラッチ安定要素」と整合）。
+2. **save-mode 独立確定**: bracket2（DELTA=0）signature＝IR1（DELTA=ON）signature → **乖離は delta marking artifact でない**（KI-42 再反証）→ ゲームロジック／rollback 層の real state divergence。
+3. **ミラー入替機構候補が強化**: signature＝IR1 ミラー入替（ペア構造体 0x309A1C↔0x30A5B4 等）＋seat-pair flip（n10_1/n10_3 完全入替）＋入力レコードバッファスロット入替（0x35FC9C 群）整合 → **再計算時の入力適用／ポート mapping race 候補**（seat が逆順の player data を保持）→ 次レビュー対象（ggpo_session.cpp 再計算／入力パス）。
+4. **bracket protocol 閉鎖**: 2 run 使用（IR1b＋bracket2）・両方とも onset が dump window 外（IR1b 収束／bracket2 onset 10149 は初回 dump 12600 より前）→ **onset 直前の snap vs grow = unknown 記録**・bracket run 追加なし（プロトコル準拠）。field-level data は IR1 詳細解析（12600+・ラッチ state）が最良。
+
+**Known**: signature（0x3099F8・~360B・6 BSS ページ・ミラー入替構造）・100% 永続・save-mode 独立・onset 可変（session 3989/4644/7109）・ラッチ安定。**Unknown**: onset 直前 field-level dynamics（snap vs grow）・exact trigger（どの再計算／入力 race）・早期終了（abs 13835）の原因。
+
+**次（autonomous・run 不要）**: ggpo_session.cpp 再計算／入力適用パス レビュー（候補 (a) 機構同定）— c114_gate_flipir 結合ジョブ完了待ち（~19:15-19:45 JST）と並行。
+
+### 再計算／入力パス レビュー（2026-12-16 ~18:10・ggpo_session.cpp・確認済事実と推測を分離）
+
+**確認済コード事実**:
+1. **forward（advanceOneFrame:584-669）と再計算（onAdvanceFrame:1181-1229）の入力 mapping は完全対称**: 2P path は `fi.buttons=inputs[0]`(P1/port0)・`fi.buttons2=inputs[1]`(P2/port1)・useButtons2=true を両側使用（629-631／1209-1211）— per-port model は item 1（2026-12-14）の意図的修正（626-628: "The historical local-seat-only single mask made the two seats' simulations diverge whenever their inputs differed"）。
+2. **失敗パスは state-neutral**: add_local_input 失敗（597-601）・synchronize_input 失敗（613-617／1197-1201）・step 失敗（1222-1226）すべて step 前に return false ✓。
+3. **unfilled slot default 0xFFFF（released）**: 両パス inputs[i]=0xFFFF 初期化（605-609／1190-1194）— "Released default for slots synchronize_input does not fill"。**再計算 frame で slot が unfilled なら 0xFFFF 使用 → 元 frame が非 released だった slot は再計算≠元 → 永続乖離の候補機構（推測 (i)）**。
+4. **forward synchronize_input は internally rollback を誘発し得る**（592-593: "this may trigger a rollback internally, re-simulating via onAdvanceFrame"）— 標準 GGPO 挙動。再計算時 onAdvanceFrame は自前の synchronize_input（1196）＋ggpo_advance_frame（1227）。
+5. add_local_input は forward のみ（594）— 再計算は local input 再提出なし（正: 過去 frame は済/確認済み）。fi.frameNumber=_framesSimulated++ は host 診断のみ（step() は buttons/buttons2 のみ）。
+
+**推測（機構候補・未確定）**:
+- **(i) 再計算 unfilled slot → 0xFFFF**: GGPO が再計算中 peer slot を unfilled のまま残すなら（network gap）、released で再計算 → 保存 state 誤 → compound → 永続。妥当性: 中（0xFFFF default の存在は unfilled 発生を示唆・再計算時の fill 挙動は未検証）。
+- **(ii) 入力 prediction/confirmation timing race**: peer 確認前の prediction で seat 間 state が一時的に相違 → 臨界 frame で補正失敗 → ラッチ。妥当性: 中〜高（onset 可変＋100% 永続＋ミラー入替ラッチと整合）。**検証データ源: IR1 SeatLog（[ggpo:seat] sent/in0/in1/stepped/p2）の onset（session 3989）近傍 cross-seat 比較 — run 不要**。
+- **(iii) player/slot 割当反転**: ミラー入替（seat1 P1 data@0x309A1C・seat2 反転）＝slot 割当反転。起点不明（charselect timing 不一致・onset は戦闘中段／入力 mapping 対称）。妥当性: 低〜中。
+
+**結論**: 入力 mapping／失敗パスに欠陥なし（対称＋state-neutral）。**機構候補は GGPO 層に集中: (ii) 入力 timing race と (i) 再計算 unfilled slot** — guest save/restore ではない（remainder 完全・KI-42 反証・signature save-mode 独立と整合）。**次（run 不要）**: IR1 SeatLog onset 比較＋peer sync stats（logPeerStats・INPUT_LOG=1 log 済）解析。
+
+**SeatLog cross-seat 比較（ir1_seatlog_cmp.py・run 不要検証・**inconclusive**）**:
+- IR1 SeatLog（[ggpo:seat]・forward frames のみ・re-sim は log 外）: seat1 7676 frames [0,7935]／seat2 7676 [0,7921] — **tail truncation ~820/8496 frames（~10%）**（KI-46 バッチ flush 256/批 ≈30 批のみ書込・exit flush の tail 未書込 — 原因未追及）＋ **frame=_framesSimulated は re-sim 消費含む → seat 間整合 risk**（gaps: seat1 260／seat2 246）＋ frame_delay=2 で own-slot sanity 87%（sent==in0 6484/7434・sent==in1 6478/7434 — delay-2 では期待挙動・異常ではない）。
+- **入力セット（in0,in1）mismatch: 6244/7434（84%）** — pre-onset 2392／post-onset 3852（98.7%）／onset window [3889,4089] 157。sample（3985-3995・onset 直近）: seat1 全 0x7fff（sent/in0/in1 同一）・seat2 全 0xffff（in0/in1 同一）— **peer slot＝own 値の見え**（seat1 in1=0x7fff=own sent・seat2 in0=0xffff=own sent・peer 入力未到達の可能性）だが **整合 risk により確定不能**（mash prediction 過渡＋整合 artifact の叠加説明も可）。
+- **判定: inconclusive** — candidate (ii)（入力 timing race）は確認も反証もされず。**clean test には logical-frame 整列の入力ログ計装が必要（コード変更＝実装行為・ユーザー承認要）** → 最終報告「IR1 次期診断」推奨に記載。
 
 ## Verification
 
