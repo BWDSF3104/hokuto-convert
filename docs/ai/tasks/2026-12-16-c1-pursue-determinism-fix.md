@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-16
-**Next Action**: c1_scope_1_run（scope=timers→ipugif）完了通知待ち → 解析（vs OFF 基準の cross-run 比較＋**frame 0 仮説A/B検証**＋**第5弾最重要指摘: タイマー期限↔checkpoint 連携喪失**［コード照合済・Build 2 最優先修正要素］）→ 原因特定 → Build 2（期限-deadline 統合＋flush 位置前倒し＋read/write-flush＋read counter＋save/restore透明性＋trace 記録項目）→ 判定ビルド → ゲート再実施（修正案: state digest＋rollback 含む）→ 性能A/B（exclusive CPU time・p50/p95/p99・flush 実時間）
+**Next Action**: c1_scope_controls（OFF×2＋all）完了通知待ち → 対照解析（OFF 再現性＝regression なし・all＝リファクタ対照）→ **Build 2 実装**（乖離原因確定＝timer 遅延単独・修正範囲 timer 限定: 期限-deadline 統合＋flush 位置前倒し＋READ/WRITE/QUERY/VBLANK bitmask＋every-N＋lazy開始frame＋trace（第5弾記録項目）＋Rカウンタ＋save/restore透明性）→ Dev build → Dev/Release OFF 一致確認 → flush マトリクス＋R 計測 → 有望構成の Release LTCG 最終 → ゲート再実施（修正案: state digest＋rollback 含む）→ 性能A/B（exclusive CPU time・p50/p95/p99・flush 実時間）
 
 ## 意図 / 背景
 
@@ -135,6 +135,26 @@
 - **R≤2,000〜3,000 は補助指標に格下げ**。実測 flush コストで閾値再計算。**R 少なくても wall 削減 <1.5ms なら不採用・R 多くても実測時間が小さければ即不採用にしない**。
 
 **nextEventCycle 転換時の落とし穴（記録・将来の scheduler 改修向け）**: 生成コード実行途中で期限を跨ぐ（safe point 精度との整合）／同一 cycle event 順序／IOP 協調（gate 依存）／event queue・次期限・sequence・pending IRQ・端数位相の snapshot 包含。**C1 の延長でなく独立した scheduler 改修として扱う**（第1弾の「工数高・移行リスク高」評価と整合・今夜は実装しない）。
+
+### 切り分け結果（c1_scope_1_run・2026-12-16 10:09 JST 完了）— **乖離原因＝timer 遅延単独（IPU/GIF は exonerate）**
+
+c1_scope_1 exe（manifest fd4d8f3ca1b17316・vendor e695462）で scope=timers → ipugif を逐次実行（各 seat exited=True・wall 243s/245s）。OFF 基準＝c1gate_off（旧 exe・gate hash 0x15adf9999b186a51・scenetrace run と再現性確認済）。
+
+| 条件 | run内（seat1 vs seat2） | cross-run vs OFF | entry gate hash |
+|---|---|---|---|
+| **scope=timers**（timer loop のみ遅延・IPU/GIF 毎call） | PASS（drift 0・rate 1.0000・common 16496） | **FAIL 0/16496・frame 0 から乖離**（off=9cd0f3401e7e5322 vs on=8dd231895f4c7024・両 seat 同一値） | 0xd6d1716f2f2e07e7（OFF と不一致） |
+| **scope=ipugif**（IPU/GIF のみ遅延・timer loop 毎call・mask 即時OR） | PASS（drift 0・rate 1.0000・common 16496） | **PASS 16496/16496 完全一致・gate 一致・entry 一致** | 0x15adf9999b186a51（**OFF と同一**） |
+
+**結論（証拠ベース）**:
+1. **乖離原因＝EE timer 遅延単独**。IPU/GIF 遅延は決定論的に**完全中立**（checksum 系列が OFF と完全一致＝frame 0 仮説の「IPU/GIF stale を持ち出す必要なし」と整合・第4弾の読みを裏取り）。
+2. **frame 0 仮説A/B を支持**: timers run は frame 0 のチェックサムから乖離（entry 5505 の gate hash も不同）→ 乖離は初期化フレームから存在。仮説A（取得時点 lazy 残留）/B（初期化時 write でサイクル持ち越し）の切り分けは Build 2 trace（第5弾記録項目）で確定させる。乖離 run 内は両 seat 同一軌道（内部整合的）→ race ではなく**機構的なsystematic乖離**。
+3. **scope 分割リファクタの対照確認**: timers run の gate hash（0xd6d1716f2f2e07e7）＝旧 probe（scope=all・c1_gate_1 ON）の gate hash と**同一** → 分割リファクタは乖離挙動を変更していない・IPU/GIF 遅延は timer 遅延之上乗で乖離に寄与しない。
+4. **cross-run 再現チェーン**: scenetrace OFF（旧exe）＝ c1gate_off（旧exe）＝ c1scope_ipugif（新exe・lazy ON ipugif）全て 0x15adf9999b186a51。
+5. **性能面的観察（参考・exclusive 計測待ち）**: wall＝OFF 258s（旧exe基準）／timers 243s（-15s ≈ -0.68ms/F）／ipugif 245s（-13s ≈ -0.59ms/F）／all 236s（-22s ≈ -1.0ms/F）。**ipugif のみ遅延でも ~0.6ms 圏の wall 削減且つ決定論中立** → 新 exe の OFF 再実行（対照 run 投入済）で exe 間 wall 比較の妥当性を確認後、**IPU/GIF 遅延は性能分の即採用候補**（timer 遅延の Build 2 修正と独立に積める）。SAVE_PROFILE phase（旧 probe all）: flush 1 call 156ns の内訳 ipu=66/gif=35/loop=54 → timer loop は flush コストの ~35%。scope run の logs は eeTimers calls=0（counter が advanceEeTimers 内蔵のため timers/ipugif では未計装）→ phase 内訳は Build 2 で計装修正。
+
+**対照 run 投入**: `c1_scope_controls`（第5弾の同一exe4条件設計・OFF×2 再現性＋all×1 リファクタ対照・pid 6392・2026-12-16 10:12 JST 投入・SAVE_PROFILE=1・他は baseline と同一 env・tags c1ctl_off_a/c1ctl_off_b/c1ctl_all）。期待: OFF×2 が互いに一致且つ旧 exe 基準 0x15adf9999b186a51 再現（regression なし）・all が 0xd6d1716f2f2e07e7 再現。
+
+**Build 2 への反映（修正対象の確定）**: 乖離は timer 遅延の state 透明性欠落のみ → Build 2 の修正範囲は **timer 成分に限定**: (1) 次タイマー期限の deadline 統合（第5弾最重要・checkpoint 連携回復）＋flush 位置前倒し、(2) READ/WRITE/QUERY/VBLANK flush bitmask＋every-N＋lazy開始frame＋trace＋Rカウンタ（第5弾記録項目）・save/restore 透明性（pending 保存＋save 前 flush）。**IPU/GIF 成分は決定論中立確認済 → flush 機構の対象外**（性能用に遅延維持可能・Build 2 の scope 引数は残す）。
 
 ## Verification
 
