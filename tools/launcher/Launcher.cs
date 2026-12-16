@@ -320,10 +320,17 @@ namespace HokutoLauncher
                     outLog = Path.Combine(dir, cfg.LogPrefix + "_out.log");
                     errLog = Path.Combine(dir, cfg.LogPrefix + "_err.log");
                 }
-                psi.RedirectStandardOutput = true;
-                psi.RedirectStandardError = true;
-                StreamWriter outW = new StreamWriter(outLog, false);
-                StreamWriter errW = new StreamWriter(errLog, false);
+            psi.RedirectStandardOutput = true;
+            psi.RedirectStandardError = true;
+            // AutoFlush per line: the default buffered StreamWriter loses the
+            // trailing partial buffer when the launcher exits (observed
+            // 2026-12-16: seat err/out logs truncated at 1024-byte multiples,
+            // loop-end/battle-entry lines lost). Log capture is not perf
+            // critical, so flush every line.
+            StreamWriter outW = new StreamWriter(outLog, false);
+            StreamWriter errW = new StreamWriter(errLog, false);
+            outW.AutoFlush = true;
+            errW.AutoFlush = true;
                 Process p = Process.Start(psi);
                 p.OutputDataReceived += delegate(object s, DataReceivedEventArgs e) { if (e.Data != null) outW.WriteLine(e.Data); };
                 p.ErrorDataReceived += delegate(object s, DataReceivedEventArgs e) { if (e.Data != null) errW.WriteLine(e.Data); };

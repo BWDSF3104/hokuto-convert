@@ -1,8 +1,8 @@
 # 性能不足分候補の実装: pre計測→full base間隔延長先頭→remainder差分化（効果/リスク順に1つずつ＋A/B・flip後 steady 0.95ms/F に対し目標 ~1.3ms 不足 ~0.35ms）
 
-**Status**: 進行中（実装フェーズ完了間近: itrace 弁別＝(i) SUPPORTED・#2a ゲート再検証 ALL PASS（cross-run 1.0000・drift 0・iopRam 0us・entry hash 基準一致）・pkg 組立 DONE（hokuto_online_20261216_flip_c2a・zip 1071.3MB・ランチャー込・flip pkg 非破壊）・relay job-runner 修正済・ランチャー実装済 ebd3c15）
+**Status**: 進行中（最終段階: itrace 弁別＝(i) SUPPORTED・#2a ゲート再検証 ALL PASS・pkg 確定（hokuto_online_20261216_flip_c2a・zip 再作成 SHA256 9660BD4D…4A033B・ランチャー AutoFlush 修正込・flip pkg 非破壊）・ランチャー検証 ALL PASS（lv_104_run2・両 seat loop end 9000 inBattle=1・entry MATCH @5505・ini 保存 BOM-less [data] 保全）・r3 投入準備）
 **Date**: 2026-12-16
-**Next Action**: ランチャー検証 run（docs/ai/tmp/launcher_verify_104.ps1・pkg 内 2seat loopback・state-load 4400＋mash・entry-gate MATCH＋battle entry＋ini 保存検証）→ r3（docs/ai/tmp/r3_ab_104.ps1・N=10 vs N=60・clean 3+3・retry×1）→ 記録/整合チェック/commit/push/報告（今夜使う pkg＝hokuto_online_20261216_flip_c2a を明示・判断待ち: #1 既定化は r3 結果後ユーザー再判断）
+**Next Action**: r3 投入（docs/ai/tmp/r3_ab_104.ps1・N=10 vs N=60・同一 exe・clean 3+3・retry×1・通知駆動）→ r3 結果解析（#1 perf 判定資料）→ 整合チェック → 最終報告（今夜使う pkg＝hokuto_online_20261216_flip_c2a zip SHA256 9660BD4D… を明示・判断待ち: #1 既定化は r3 結果後のユーザー再判断・乖離機構 (i) は別トラック未解決維持）
 
 ## 意図 / 背景
 
@@ -503,9 +503,16 @@
 - rollback: rolls 1/7/10/20（低・良好軌道）
 **結論**: 新 exe の #2a 決定論ゲート **PASS** — pkg 更新前提充足（ユーザー決定 2026-12-16 項目1: ゲート再確認→pkg 更新）。flip pkg（`hokuto_online_20261216_flip`）非破壊維持・新 pkg = `hokuto_online_20261216_flip_c2a`（組立中・19:4x 投入）。
 
-### 残工程（通知駆動・19:45 JST 更新）
+### ランチャー検証＋pkg 確定（2026-12-16 19:47-19:53 JST）
 
-gate ✓（ALL PASS・上）→ itrace 弁別 ✓（機構 (i) SUPPORTED）→ **pkg 組立実行中**（`c2a_pkg_assemble`・hokuto_online_20261216_flip_c2a・ランチャー込・今夜の flip pkg 非破壊）→ ランチャー検証（pkg 内 2seat loopback・charselect→戦闘成立・launcher CLI・Start-Process -Wait）→ r3（.104・clean 3+3・docs/ai/tmp/r3_ab_104.ps1）→ 記録/整合チェック/commit/push/報告（今夜使う pkg を明示・判断待ち推奨付き）。
+**初回（lv_104_run・FAILED 見かけ→診断）**: 両 seat exit=0・62s・entry-gate MATCH @5505 だが seat1 チェック3項目 fail。診断: (a) `[gs-backend] mode=gpu` は **stdout 側**（OUT log 71行）なのにチェックは stderr のみ参照—検証スクリプト側の問題；(b) **Launcher CLI リダイレクト bug**: StreamWriter（AutoFlush=false）が末尾バッファをフラッシュせず終了しログ切り捨て（全サイズ 1024 の倍数: 2048/5120/18432B・seat1 err は "session started" で切断→battle entry/loop end 消失）；(c) `add_local_input failed rc=4` は gate ログにも大量存在の既存 benign 挙動。entry hash=0x7f38bb94d0e6ff61 ≠ 基準 0x15adf9999b186a51 は **.104 run 毎当選 phenomenon と整合**（両 seat MATCH＝session 整合 ✓・.114 単一軌道＝基準・既知）。
+**修正**: `tools/launcher/Launcher.cs` リダイレクト StreamWriter **AutoFlush=true**（行単位フラッシュ・観察事実をコメント明記）→ build5（exit 0）→ pkg 上書き（22,528 B @19:49:41）。検証スクリプトはチェックを**両ストリーム検索**（out+err・seat2 の battle entry/loop end 追加）に改修。
+**再実行（lv_104_run2・ALL PASS・exit 0・58s）**: 両 seat **entry-gate MATCH @5505**・**battle entry frame=5505 session established**・**loop end frames=9000 inBattle=1**・[gs-backend] mode=gpu (explicit)・launcher exit=0×2・settings.ini seat1 保存（session.mode=online/seat=1/port=25500/peer=127.0.0.1:25501/frame_delay=2/nat.mode=off/charselect.sync=1・[data] hk_b/require_hk_b 保全・BOM-less・run 前 ini=pkg デフォルト確認）。証拠: `scratch/lv_104_logs/`（4 ファイル・seat1 err 完全 5,340B）。** limitation**: GUI クリック経路は headless 検証不可（CLI が同一 BuildEnv/Ini.Write コードを通る）。
+**pkg 確定**: lv ログ pkg から退避（kilo-safe-remove→ゴミ箱）・ini デフォルト復元・**zip 再作成**（`docs/ai/tmp/rezip_flip_c2a.ps1`）→ `hokuto_online_20261216_flip_c2a.zip` 1071.3 MB **SHA256=9660BD4DB674B9F225EC3CAC4778C6EDF40467FCF4FE3670969D667D2D4A033B**（修正前ランチャー込の D8FDBA37…C44F を supersede）。ランチャー検証＝ユーザー決定 2026-12-16 19:12 追加指示 **完了**。
+
+### 残工程（通知駆動・19:55 JST 更新）
+
+gate ✓・itrace ✓（機構 (i) SUPPORTED）・pkg 組立 ✓・ランチャー検証 ✓（ALL PASS・上）→ **r3 投入**（`docs/ai/tmp/r3_ab_104.ps1`・N=10 vs N=60・同一 exe（23884a6 系）・clean 3+3・GPU transient retry×1・.104）→ r3 結果解析（#1 perf 判定資料）→ 記録/整合チェック/commit/push/**最終報告**（今夜使う pkg＝`hokuto_online_20261216_flip_c2a` zip SHA256 9660BD4D… を明示・判断待ち推奨: #1 既定化は r3 結果後のユーザー再判断・乖離機構 (i) は別トラック未解決維持）。
 
 **既知不整合（報告のみ・承認要）**: current-task.tsv 行17（g3-determinism）stale／AGENTS.md blocker 文言が古い。
 
