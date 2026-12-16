@@ -296,6 +296,36 @@
 - **adoption HOLD 維持**（機構未確定＋ユーザー判断待ち）。candidate #1（N=60）は乖離源ではない（baseline N=10 も同乖離・onset 形態は異なり得るが両方実乖離）。
 - **次期診断提案（ユーザー判断）**: (1) **onset 直前 dump run** — 最初乖離 frame 特定（dense dump 例: abs 9400-9600・onset run 毎に変動するため checksum 窓＋dump 併用）→ 最初乖離フィールドの直接証拠（**推奨**: 証拠が直接・run コスト低 ~6分）(2) Ghidra で 4 領域（0x309000/0x316000/0x35D000/0x35F000）の symbol 化試行（BSS グローバルは通常無名・ゲームコード参照経由の可能性）(3) rollback パスの save/restore 盲点の的を絞ったコードレビュー（D3 未カバー領域）。
 
+### rollback save/restore 盲点コードレビュー（2026-12-16 ~17:45・IR1b 実行中並行・**確認済事実と推測を分離**）
+
+**確認済コード事実**:
+1. **delta save 既定 ON**（ggpo_session.cpp:139-143: `env==nullptr||strcmp(env,"0")!=0`・iso11 2026-12-11 以降）→ IR1/A-B/gate 全 run が delta mode。
+2. **KI-42「battle-window marking completeness is unverified」が文書化済みの残存盲点**（ggpo_session.cpp:135-136・"desync detection (§7.6) is the backstop"）— boot-window gap は解消済・page-907 (0x38b000) MC write-back は修正済（MemoryCard.cpp markMcRdramWriteback）だが **battle-window は未検証**。
+3. **unmarked write は delta save に絶対に入らない**（ps2_rdram_write_trace.cpp:40-41 "a page written-but-unmarked never reaches saveStateDelta"＝KI-42 discriminator・saveStateDelta ps2_runtime.cpp:6409-6456 は bitmap mark ページのみ収集＋per-page consume＋always-full remainder）→ **mark 漏れページ＝delta chain での data loss（base 価値に stale 化）**。
+4. loadStateDelta は delta 適用後 `resetRdramDirtyTracking()`（6477 "bypasses chokepoints — re-baseline"）→ load 側 stale bitmap なし ✓。chain 復元 contract（base→delta 順適用・gap 時安全失敗）確認。
+5. **GameState struct coverage は完全**（ps2_runtime.h:574-644）: rdram＋scratchpad＋iopState（フル IOP）＋gsVram＋GS/VIF/DMA regs＋eeTimers(4)＋TLB＋ioRegisters（DMAC/GIF 等）＋VU0/1 code/data＋codeRegions（SMC）＋**rng（host static g_newlibRandNext）**＋**R5900Context cpu（EE CPU レジスタ）**＋guest heap＋scheduler＋RPC/SIF/audio＋VU0/1 interpreter＋pending GIF transfers → **EE レジスタ/RNG/サブシステム盲点は除外**（struct level は完全）。
+6. **.114 selfcheck PASS だが .104 は untested**: dbg60（.114・DEBUG=1）selfcheck match=1 diffPages=0 全 frame（＝chain が live rdram を完全再構築→その窓の marking 完全）一方 **.104 全 run は DEBUG off（selfcheck 無効）→ .104 の marking 完全性は未計測**。
+7. **入力/タイミングは乖離源でない再確認**: 再計算 per-port model は forward と同一集合（onAdvanceFrame:1204-1211）＋peer-wait barrier retry は state-neutral（main.cpp:2033-2068・synchronize_input 失敗は step 前 return・"Never advance with a guessed input"）＋fi.frameNumber=_framesSimulated++ は host 診断のみ（step() は buttons/buttons2 のみ注入・ps2_runtime.cpp:6564-6570）。
+8. **re-sim 再 save で乖離が compound する経路**: 309 duplicate checksum 行＝re-sim 中に onSaveGameState 再呼出・ring slot を re-sim state で上書き → re-sim state 自体に gap（unmarked write）があれば ring に乖離 state が保持され後続 rollback も乖離 base を参照。
+
+**本命仮説（推測と明記）**: **KI-42 battle-window dirty marking gap** — battle 中の unmarked write が delta save を抜け、restore が base  era stale 値を保持 → 該当ページのみ乖離。**ミラー入替形態＝ping-pong/ダブルバッファの phase index ページが stale 化**のシグネチャ（seat ごとに異なる rollback base／staleness 窓（base 以来 N-1 frame 以下・N=60 で最大 59 frame）→ phase 不一致 → バッファ内容入替）。onset の run 毎可変（9494 vs 12614）＋onset 後 100% 永続＋非描画（BSS 内部）と整合。.114 収束＋selfcheck PASS 対 .104 乖離＋untested は「marking gap が host/timing 依存」の可能性と整合（**未確定**）。
+
+**決定打テスト（autonomous sampling として実行可・提案）**: **DELTA=0 bisect run**（ggpo_session.cpp:884-887 bisect mode: full save 毎 frame・delta/mark 非依存）— env `PS2X_GGPO_DELTA=0` のみ変更・他は IR1 同一条件（N=60・target 14000・ObsChecksum＋INPUT_LOG＋SCENE_TRACE・dump/DEBUG/SeatLog/capture なし）→ **乖離消失（rate~1.0）＝KI-42 marking gap 確定／乖離残留＝delta marking 単一原因でない**。harness `docs/ai/tmp/bisect_delta0_104.ps1`（GPU transient retry×1 同形式）。**IR1b 完了後起動**（runner 直列・1 本同時禁止）。次段: .104 DEBUG=1 selfcheck（diffPages 直接証拠・per-frame cerr heavy 摂動）→ KI-42 write-trace（VEH・writer 同定・最重）。
+
+**Ghidra symbol 化: 見送り（判断記録）** — BSS グローバルは通常無名・headless 解析の工数が cheap でない・IR1b/.114 ゲート作業を圧迫しない条件（ユーザー指示）を満たさない → 保留。
+
+### IR1b onset bracket run（2026-12-16 17:37-17:43・**収束 run・onset 未捕獲**）＋DELTA=0 bisect 起動
+
+**IR1b 結果（ir1b_104_b1・exit 0・343s≈IR1・bracket dumps 7×2・entry-gate MATCH 5505 hash 0x15adf9999b186a51 ✓）**:
+- **checksum: 8493/8496 一致（99.96%）** — mismatch は最終3フレーム（abs 13998-14000・終了直後）のみ・**persistent 乖離なし**（IR1 の onset 9494 が再現しない）。
+- **dumps: 9400/9500/9600 IDENTICAL・12500 DIFF 20B first=0x30A590（IR1 marker swap offset・signature ページ群 0x30A/0x316/0x35D/0x35F-0x360）・12600/12650/12700 IDENTICAL** → 12500 の 20B は **rollback 再計算過渡 state**（12600 で再収束・persistent ではない）。
+- **dump 摂動の発見（方法論的に重要）**: IR1b（early dumps 9400-9600 = IR1 onset の 94-106 frame 前・32MB×2 I/O burst）は収束、IR1（early dumps なし）は 9494 で乖離 → **dump I/O が軌道割当を shift し得る**（または双安定抽選の運）。計測行為そのものが被計測系を摂動する。
+- offset drift: dump_abs − session_frame = 5543-5745（一定 5505でない）→ dump counter と checksum counter は単純並進でない（rollback 再計算影響の推測・onset 換算は entry-gate 5505 anchor・IR1 整合）。
+
+**bracket protocol 判定**: onset は両 window 外（persistent onset 自体なし）→ **known/unknown 記録**・**follow-up bracket run はスキップ（理由記録）**: (1) dump 摂動で再収束の高確率、(2) checksum-only は field data なく snap-vs-grow 未解決のまま、(3) **DELTA=0 bisect が決定打**（優先）。**Known**: onset ∈ {9494 (IR1), 12614 (gate×4)}・field data は IR1 のみ（12600+・~360B ミラー入替・6 BSS ページ）・12500 過渡 20B（収束 run 内の rollback signature）。**Unknown**: field-level onset dynamics（snap vs grow）・dump 摂動→軌道 shift の機構・最終3フレーム差の存続性（終了直後で増幅観測前に run 終了）。
+
+**DELTA=0 bisect 起動（17:52・pid 456・~8分・log scratch/bisect_d0_104_run.log）**: `bisect_delta0_104.ps1`（PARSE OK）— PS2X_GGPO_DELTA=0（full save 毎 frame・marking 非依存・ggpo_session.cpp:884 bisect mode）・N=60・target 14000・**dumps なし**（最小摂動・IR1 同 pacing 設計）・ObsChecksum+INPUT_LOG+SCENE_TRACE+CHARSELECT_SYNC。**判定**: 乖離消失（rate~1.0）= KI-42 marking gap 確定／乖離残留 = delta marking 単一原因でない。**交絡注記**: DELTA=0 は save コスト +~12%/frame（pacing shift）→ 収束は「marking 修正」と「pacing が race window を外した」の区別が不可；乖離なら marking 単一原因でないことは明確。no-dumps 設計により IR1b（early dumps→収束）対 bisect（no dumps→?）で dump 摂動仮説も間接確認可能。
+
 ## Verification
 
 （記入）
