@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-16
-**Next Action**: c1_build2_dev_build 完了通知待ち → 成功時 vendor ツリー commit → **Dev OFF vs Release OFF checksum 一致確認**（c1ctl_off_a 基準 0x15adf9999b186a51・gate: 不一致なら Dev 結果を Release 判定に使うな）→ flush マトリクス（env bitmask 組合せ・同一 Dev exe・判断順序1-6 検証＋R/trace＋H-BLNK/SBUS 使用有無）→ 有望構成のみ Release LTCG 最終1回 → ゲート再実施（修正案: state digest＋rollback 含む）→ 性能A/B（exclusive CPU time・p50/p95/p99・flush 実時間・反復 run）
+**Next Action**: c1_build2_matrix（mask 0/1/2/4/8/16/3/31・dev exe・~40分）完了通知待ち → 解析（各 mask vs Dev-OFF 基準 c1b2_off の同一 exe 内比較＋R/trace/flush 実時間＋H-BLNK/SBUS 使用有無）→ 有望構成特定 → **Release LTCG 最終1回** → 絶対判定ゲート（0x15ad… 再現＋16496F cross-run 一致＋drift0＋rate1.0＋修正案 state digest/rollback）→ 性能A/B（exclusive CPU time・p50/p95/p99・反復 run・wall 噪声 σ≈7s 考慮）→ 続行条件評価（steady ≥1.5ms 等・未達なら転換判断をユーザーへ）
 
 ## 意図 / 背景
 
@@ -238,6 +238,8 @@ c1_scope_1 exe（manifest fd4d8f3ca1b17316・vendor e695462）で scope=timers �
 - **vendor ツリー commit**: `95a27e9`（7 files・+385/-26・実装記録どおり）。
 - **harness 拡張**: vs2p_fight_run.ps1 に -ExePath 引数追加（指定時 launcher へ -ExePath＋-DevExe 転送＝release-exe gate の文書化済 dev エスケープ）。
 - **Dev OFF gate run 投入**: `c1_build2_dev_off`（dev exe・lazy OFF・SAVE_PROFILE=1・他は c1ctl_off と同一 env・tag c1b2_off・10:43 JST 投入・期待: gate hash 0x15adf9999b186a51 再現。不一致なら Dev exe の OFF 基準が別ハッシュになるため、マトリクスは **Dev-ON vs Dev-OFF 同一 exe 内比較**に切替・第5弾 gate 遵守）。
+- **Dev OFF gate 結果（10:45 JST 完了・4分20秒・両 seat exited=0）**: run内 **PASS**（drift 0・rate 1.0・common 16496・**gate hash 0x15adf9999b186a51＝Release 基準と同一**・entry 5505 一致）。一方 **cross-run（Dev-OFF vs Release-OFF-a）は FAIL**: 7982/16496（rate 0.484）・**frame 597 から乖離**（series は frame 0..16495・frame 0 は両 exe 同一 0x9cd0f3401e7e5322・final frame 16495 は異なる）。**解釈**: Dev exe と Release exe は codegen/fp 差で対戦中軌道が乖離（dev exe は性能比較禁止ルールと同源の制約）。entry gate hash（5505）は一致 → gate チェックサムは rdram series より狭い範囲と推測（確定は未・Gate 実装確認は Build 2 後続）。**第5弾 gate の厳密条件（Dev OFF == Release OFF series）は不成立** → **Dev 絶対値を Release 判定に使うな**を遵守: マトリクスは **Dev exe 内（Dev-ON vs Dev-OFF）の隔離比較**のみ行い、絶対判定（0x15ad… 再現＋16496F 一致）は**有望構成の Release LTCG 最終ビルド**で実施。乖離は timer 系でない（lazy OFF 同士での乖離＝codegen 由来）ため、同一 exe 内の isolation 論理には影響しない。
+- **flush マトリクス投入**: `c1_build2_matrix`（dev exe・lazy ON・scope=all 既定・`PS2X_EE_LAZY_FLUSH` = **0/1/2/4/8/16/3/31** の8条件逐次・TRACE=1・SAVE_PROFILE=1・tags c1b2_m\<mask\>・10:47 JST 投入・想定 ~40分・保険 wakeup 設定）。期待: m0＝旧 probe 再現（Dev-OFF から乖離）／単独 bit＋組合せで Dev-OFF 一致が回復する bit を特定（判断順序1-6・R/trace/flush 実時間は save-prof eeLazyFlush 行＋trace から計測）／**H-BLNK/SBUS 使用有無は trace の timer MMIO 記録で確定**。
 
 ## Verification
 
