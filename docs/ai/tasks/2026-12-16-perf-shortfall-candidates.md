@@ -2,7 +2,7 @@
 
 **Status**: judge build 完了＋検証済（#2a・8d2feaa）；IR1b 収束 run；bisect DELTA=0 は乖離残留で KI-42 marking gap 単一原因を反証；bracket2 は signature 安定（0x3099F8・~360B・6 ページ・IR1 完全一致）＋save-mode 独立確定（onset session 4644=abs 10149・100% persistent・onset は run 毎可変 3989/4644/7109）；再計算/入力パスレビュー：mapping 対称・欠陥なし・機構候補は GGPO 層（入力 timing race／再計算 unfilled slot）；SeatLog 比較は inconclusive（整合 risk＋tail truncation）；c114_gate_flipir 結合ジョブ実行中（~19:15-19:45 JST 完了見込み）
 **Date**: 2026-12-16
-**Next Action**: c114_gate_flipir 結合ジョブ完了通知 → gate 解析（entry hash 0x15adf9999b186a51・cross-run rate・drift 0・save-prof iopRam≈0）＋flip 解析（3 run 収束安定性）＋IR2 解析（capture 対比）→ 記録；全結果後に正典 entrance 整合チェック（agents_pointer_check＋手動スキャン）＋修正可能なものは修正＋commit/push＋最終報告（完了数/総数・判断待ち3項目に推奨と理由: #1/#2a 既定化・r3・IR1 次期診断）
+**Next Action**: c114_gate_flipir 結合ジョブ完了通知（~19:00-19:45 JST）→ gate 解析（entry hash 0x15adf9999b186a51・cross-run rate・drift 0・save-prof iopRam≈0）＋flip 解析（3 run 収束安定性）＋IR2 解析（capture 対比）→ 記録 → 正典整合チェック＋commit/push＋最終報告（完了数/総数＋判断待ち3項目に推奨と理由: #1/#2a 既定化・r3・IR1 次期診断〔計装設計案作成済・実装はユーザー承認待ち〕）。並行作業4件（peer stats 解析・2a 戦闘終了確定・2b truncation 仮説撤回訂正・計装設計案）完了・記録済
 
 ## 意図 / 背景
 
@@ -355,7 +355,7 @@
 
 ### bracket2 run 結果（2026-12-16 17:58-18:05・**signature 安定＋save-mode 独立確定・onset は仍 varies**）
 
-**Run**: bracket2_104_b1・exit 0・wall 408s・N=60・DELTA=0・target 14000・dumps {12600,12614,13000,13100,13150,13200,13300}・SeatLog なし・entry-gate MATCH 5505 hash 0x15adf9999b186a51 ✓・delta_gate OFF ✓。注: checksum は session 8330（abs 13835）まで — target 比 165 frame 短（早期終了 — 乖離関連の可能性・未追及）。
+**Run**: bracket2_104_b1・exit 0・wall 408s・N=60・DELTA=0・target 14000・dumps {12600,12614,13000,13100,13150,13200,13300}・SeatLog なし・entry-gate MATCH 5505 hash 0x15adf9999b186a51 ✓・delta_gate OFF ✓。注: checksum は session 8330（abs 13835）まで — target 比 165 frame 短（＝**戦闘終了**: scene enum2→enum1 @13834・runner は戦闘終了で exit — 並行作業2a 詳細参照・早期終了バグではない）。
 
 **onset（bracket2_onset.py）**: first diff **session 4644 = abs 10149・100% persistent（3687/3687・単一 run）** — transient 段階なし（bisect と対照: transient 7109＋persistent 7642）。**onset は仍 run 毎可変**: IR1 3989（9494）／bracket2 4644（10149）／bisect＋gate-n10 7109（12614）→ **「決定論的トリガ」仮説は撤回 — 確率的 onset（multi-attractor）＋乖離後 100% 永続が正しいモデル**。
 
@@ -388,9 +388,35 @@
 **結論**: 入力 mapping／失敗パスに欠陥なし（対称＋state-neutral）。**機構候補は GGPO 層に集中: (ii) 入力 timing race と (i) 再計算 unfilled slot** — guest save/restore ではない（remainder 完全・KI-42 反証・signature save-mode 独立と整合）。**次（run 不要）**: IR1 SeatLog onset 比較＋peer sync stats（logPeerStats・INPUT_LOG=1 log 済）解析。
 
 **SeatLog cross-seat 比較（ir1_seatlog_cmp.py・run 不要検証・**inconclusive**）**:
-- IR1 SeatLog（[ggpo:seat]・forward frames のみ・re-sim は log 外）: seat1 7676 frames [0,7935]／seat2 7676 [0,7921] — **tail truncation ~820/8496 frames（~10%）**（KI-46 バッチ flush 256/批 ≈30 批のみ書込・exit flush の tail 未書込 — 原因未追及）＋ **frame=_framesSimulated は re-sim 消費含む → seat 間整合 risk**（gaps: seat1 260／seat2 246）＋ frame_delay=2 で own-slot sanity 87%（sent==in0 6484/7434・sent==in1 6478/7434 — delay-2 では期待挙動・異常ではない）。
+- IR1 SeatLog（[ggpo:seat]・forward frames のみ・re-sim は log 外）: seat1 7676 frames [0,7935]／seat2 7676 [0,7921] — **run は戦闘終了（abs 13180・scene enum1）で終端し SeatLog は終端まで全 7676 forward frame を書込済（~820F 不足＝戦闘が target の 820F 前に終了・flush 喪失ではない — prior「tail truncation／exit flush 未書込」仮説は撤回・並行作業2b 詳細参照）**＋ **frame=_framesSimulated は re-sim 消費含む → seat 間整合 risk**（gaps: seat1 260／seat2 246）＋ frame_delay=2 で own-slot sanity 87%（sent==in0 6484/7434・sent==in1 6478/7434 — delay-2 では期待挙動・異常ではない）。
 - **入力セット（in0,in1）mismatch: 6244/7434（84%）** — pre-onset 2392／post-onset 3852（98.7%）／onset window [3889,4089] 157。sample（3985-3995・onset 直近）: seat1 全 0x7fff（sent/in0/in1 同一）・seat2 全 0xffff（in0/in1 同一）— **peer slot＝own 値の見え**（seat1 in1=0x7fff=own sent・seat2 in0=0xffff=own sent・peer 入力未到達の可能性）だが **整合 risk により確定不能**（mash prediction 過渡＋整合 artifact の叠加説明も可）。
 - **判定: inconclusive** — candidate (ii)（入力 timing race）は確認も反証もされず。**clean test には logical-frame 整列の入力ログ計装が必要（コード変更＝実装行為・ユーザー承認要）** → 最終報告「IR1 次期診断」推奨に記載。
+
+### 並行作業結果（2026-12-16 18:15-18:35 JST・ユーザー指示 4 件・c114_gate_flipir 待ち・新規 run なし）
+
+**作業1 — peer sync stats／INPUT_LOG 解析: (i)/(ii) とも既存ログで確定不可**:
+- **(i) 再計算 unfilled slot→0xFFFF**: 既存ログに再計算 frame の入力レベル記録なし（SeatLog=forward のみ／peer-stats=ネットワーク frame sync／checksum=state のみ）→ 直接検証不能。indirect: rollback 正常 depth（bracket2 load n=61・bisect depth 1-7・storm なし）→ 大規模 (i) への弱的反証（決定的ではない）。
+- **(ii) 入力 prediction/confirmation race**: SeatLog cross-seat は unreliable（整合 risk 確認: 再計算消費 seat1 260／seat2 246 → 同 frame 番号＝別.logical 時点・84% mismatch は整合で膨張）。peer-stats onset 近傍（bisect 13147／bracket2 10149／IR1 9494）**3 run とも stable**: peer_frame は driverFrame を小幅一定 offset（-8/-1/+5）で追従・ping 14-185ms・send_q 1-2・recv_q 0・lag spike/queue 蓄積なし → (ii) の network level 支持証拠なし（peer-stats は frame-sync proxy で入力単位 confirmation を直接測らない → 反証も確定もでない）。
+- **結論: (i)/(ii) とも既存ログで確定・反証不能 → 機構同定には新計装が必要（作業3）**。onset 近傍の clean network sync＋save-mode 独立乖離 → 乖離は network 由来（frame-sync level）でなく GGPO 内部層（再計算/save-restore）または guest ロジックを示唆。
+
+**作業2a — bracket2 早期終了（abs 13835）＝戦闘終了【 prior「早期終了・乖離関連か・未追及」を確定・解決】**:
+- scene-trace: bracket2 `enum2→enum1 @13834`（run は 13835 終端）／IR1 `enum2→enum1 @13180`／bisect enum1 なし（target 14000 到達・checksum 8496 全量）。**runner は戦闘終了（scene enum2→enum1）で exit** — 2 run が enum1 直後終端・1 run は enum1 なしで target 到達（パターン決定的。online loop 終端条件の静的同定は延期: ループ本体が main.cpp 診断コード内に深い・ログ証拠で十分）。
+- 乖離は戦闘進行を変容 → **戦闘終端は run 毎可変**（IR1 13180／bracket2 13834／bisect は 14000 内で終端せず）。「165F 短」＝戦闘が 13834 で終了しただけ・早期終了バグではない。
+- bracket2 timing: step max 5.27s（異常単一 step — 終端処理または stall の可能性・exit 0 clean なので不追及）。
+
+**作業2b — SeatLog「~820F 欠落」【 prior「tail truncation／exit flush 未書込」仮説を撤回・訂正】**:
+- **flush 喪失ではない**: IR1 の run は戦闘終了（13180・scene enum1）で終端し、SeatLog は終端までの全 7676 forward frame を書込済（destructor flush 正常・ggpo_session.cpp:294）。「~820F 不足」＝戦闘が target の 820 frame 前に終了した（8496-7676）だけ。
+- seatlog_cmp の 84% mismatch は SeatLog 整合 risk（作業1）により依然 unreliable — (ii) 確定不能は変わらない。
+
+**作業3 — 計装設計案 `PS2X_GGPO_INPUT_TRACE`（logical-frame 整列入力ログ・設計のみ・実装はユーザー承認後）**:
+- **目的**: (i)/(ii)/(iii) の直接弁別。既存 SeatLog の 2 制約（整合 risk・forward のみ）を解消。
+- **env ゲート**: `PS2X_GGPO_INPUT_TRACE=1` 独立ゲート・**既定 OFF＝ゼロオーバーヘッド**（INPUT_LOG マスターに依存しない・分割 run 用）。
+- **記録項目（最小・buffered 書込 KI-46 パターン: 内存蓄積＋256/批 periodic＋destructor flush）**: `[ggpo:itrace] kind=fwd|resim lframe=N seat=S slot=0|1 btn=0xXXXX st=confirmed|predicted|unfilled` — **lframe＝logical frame（両 seat 同一空間: driverFrame/abs または ggpo_current_frame・_framesSimulated は不可）＝整合キー**。st＝confirmed/predicted/unfilled（0xFFFF default）— **注: GGPO API（ggponet.h）が slot 別 confirmed/predicted 区別を持たないなら「slot filled か 0xFFFF default か」で近似（限界として記録）**。kind=resim＝onAdvanceFrame 計装（**(i) の直接観察点**）。
+- **摂動／コスト**: forward 2 行/frame/seat＋resim 行（depth×frame）— buffered cerr → <1ms/frame 見積（KI-46 buffered 無視・unbuffered 1.3s/frame が slow 機構）→ wall +~5-10%。**専用短 run（N=60・target 14000・~8 分）で十分**。
+- **(i)/(ii)/(iii) 弁別**: (i) kind=resim に st=unfilled（または btn=0xFFFF かつ期待 non-released）が onset と相関 → (i) 確定。(ii) kind=fwd を**同 lframe** cross-seat 比較（整合済）: st/btn 不一致が onset と相関 → (ii) 確定。(iii) host mapping 正常（両 seat P1=inputs[0]・confirmed）なのに guest rdram dump（既存 signature ミラー入替 0x3099F8 等）が slot 入替 → 入替は guest 側（ゲームロジック）で host mapping ではない → (iii) は帰結（独立原因でない）。
+- **合格条件**: seat pair 1 run `INPUT_TRACE=1`＋N=60＋target 14000＋ObsChecksum（~8 分）→ (a) resim unfilled 有無／(b) 同 lframe cross-seat 不一致（confirmation 後）／(c) onset frame の入力 st — (a)Yes→(i)・(b)Yes→(ii)・両 No＋guest 入替→(iii)/guest ロジック。
+- **実装範囲（承認後）**: ggpo_session.cpp advanceOneFrame＋onAdvanceFrame 計装（~30-50 行）＋env ゲート＋buffered flush（KI-46 sibling 再利用）＋header 注記。**既定変更なし**（OFF＝挙動ゼロ変更）。編集ツリー＝scratch/vendor_unified。
+- **推奨（最終報告「IR1 次期診断」判断項目用）**: **実装を推奨**（理由: 既存ログは (i)/(ii) とも確定不可 — 直接弁別の唯一の経路。低成本（1 run ~8 分＋~50 行）。env 既定 OFF＝今夜の pkg／既定への影響ゼロ）。Ghidra symbol 化は代替だが headless 工数が cheap でなく (i)/(ii) を直接弁別しない → 計装優先。**実装はユーザー承認要（実装ゲート）**。
 
 ## Verification
 
