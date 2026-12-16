@@ -6,25 +6,25 @@
 
 ## 結論（1 行）
 
-判断待ち 8 項目すべて材料収集完了。推奨順序は「stall 対策の実装承認（計装先行・単一 build 同梱・全 env 既定 OFF）→ 周期 checksum A1（方針採用済・実装は性能検証 C1/P1a 後＋ユーザー判断）→ 候補#1 既定化は保留（現行 exe 再評価で判定材料不均一・stall 修正後に再計測）→ 乖離機構(i)（主線区切り後）→ remainder delta／N=30／spu2.ram probe（非既定化または待ち）→ ホールパンチ（stall 検証後）」。stall 修正が他の多く（候補#1 再計測・online 計測信頼性・ホールパンチ実現性）の前提になる。
+判断待ち 8 項目すべて材料収集完了。推奨順序は「stall 対策の実装承認（計装先行・単一 build 同梱・全 env 既定 OFF）→ 周期 checksum A1（方針採用済・実装ゲート C1/P1a 充足済・タイミングはユーザー判断）→ 候補#1 既定化は保留（現行 exe 再評価で判定材料不均一・stall 修正後に再計測）→ 乖離機構(i)（主線区切り後）→ remainder delta／N=30／spu2.ram probe（非既定化または待ち）→ ホールパンチ（stall 検証後）」。stall 修正が他の多く（候補#1 再計測・online 計測信頼性・ホールパンチ実現性）の前提になる。
 
 ## 判断待ち項目（優先度順・推奨付き）
 
 ### 1. stall 脆弱性対策（計装 E／fail-fast D2／イベント行 buffering F／lag throttle A3）— 実装承認待ち
 
-推奨は E（計装）先行・単一 build に E+D2+F+A3 同梱（全 env 既定 OFF）です。理由は、stall が全 online 構成の blocker で、他の多く（候補#1 再計測・online 計測の信頼性・ホールパンチ実現性）の前提になるためです。イベント行書き込みが wall を支配する仮説（H4）は今回セッションで機構仮説として支持した（条件一致＋書き込み単価が両群で収束）が、因果判定は未確定で、計装 E の「イベント行書き込み時間 と 未説明残時間」の比較でのみ決着します。
+推奨は E（計装）先行・単一 build に E+D2+F+A3 同梱（全 env 既定 OFF）です。理由は、stall が全 online 構成の blocker で、他の多く（候補#1 再計測・online 計測の信頼性・ホールパンチ実現性）の前提になるためです。イベント行書き込みが wall を支配する仮説（H4）は今回セッションで機構仮説として支持した（条件一致＋書き込み単価が両群で収束）が、因果判定は未確定で、計装 E の「イベント行書き込み時間合計 W と stall 持続時間 R（H4 予測帯）の比較」でのみ決着します（セッション5 訂正: 旧 residual 定義は二重控除で廃止・判定は W vs R 単軸）。
 
 - A（推奨・E 先行＋単一 build 同梱）：得るもの＝H4 の確認/反証＋安全網（明示失敗信号）＋wall 支配項除去の可能性＋個別承認/却下が実行時 env トグルで済む。失うもの・コスト＝build 1 回（増分 ~10-20 分）＋検証 run **~6.5-7 時間**（セッション5 正直再計算: Phase 3/4 は D2 OFF で 900s run ＋ doomed 確保 overhead・旧「4-5h」は過小だった）。
 - B（次点・D2 のみ・early kill なし）：得るもの＝明示失敗信号のみ。失うもの・コスト＝壁時間節約不成立（片 seat 発火時、生存 seat が orphan hang で 900s 待たされる新発見のため）。
-- B でない理由：early kill 付随変更なしと D2 の節約（480-610s/run 見積り）が実現しない。推奨が変わる条件：E の計測で H4 が反証（残時間が書き込みで説明付かない）なら F は外し、E+D2+A3 に絞る。
+- B でない理由：early kill 付随変更なしと D2 の節約（480-610s/run 見積り）が実現しない。推奨が変わる条件：E の計測で H4 が反証（W が R を説明しない・W≤129s 反証帯）なら F は外し、E+D2+A3 に絞る。
 - 実装はユーザー承認後（自己判断しない）。**実装準備完了（承認後即着手可能）**: stall task に E 判定基準事前固定（H4 確認／反証の数値閾値・結果を見てから動かさない）＋単一 build 実装チェックリスト（file:line・env 既定 OFF・検証マトリクス・切り戻し）＋harness early-kill 設計（orchestrator 棚卸し＋ツリー終了＋race ガード＋検証手順・セルフレビュー訂正3 反映）を記録済。harness 側 early kill（script 毎 ~5-10 行）は D2 と同時実装が前提。**セッション5 訂正（実装前静的レビュー・ムラゴン精査）**: (1) residual_sum の二重控除を解消（rc4/rollback は advance 経路＝adv 区内側で旧定義は evwrite を二重控除→負になり得→「W≥2S」自明成立の穴。訂正: slack=iter−pump−adv−barrier を別掲・判定は W vs R 単軸へ・「W≥2S」除去）。(2) Phase 3（H4 判定）は **D2 OFF 必須**（D2 は ~8005 発火だが cu/rollback イベントの 82% が 8006 以降に集中→D2 ON だと W が全区間分の ~18% しか測れず反証側へバイアス・確認判定を覆す）。(3) 検証所要時間を正直再計算 **~6.5-7h**（旧 4-5h は Phase 3/4 の D2 OFF 900s run＋doomed 確保 overhead を過小評価）。
 
-### 2. 周期 checksum（desync 検出・A1）— 方針採用済・実装は性能検証後（実装タイミングはユーザー判断）
+### 2. 周期 checksum（desync 検出・A1）— 方針採用済・実装ゲート（C1・P1a）充足済（実装タイミングはユーザー判断）
 
-**方針は採択済（新規推奨ではない）**: ユーザー 2026-12-16 に周期 checksum 照合 N=10＋高速 hash 併用が採決済（decision `2026-12-16-periodic-checksum-n10-design.md`・裁定「方針採用済み」）。**実装ゲート＝性能改善検証（C1・P1a）後＋ユーザー判断**（decision 原文: 今夜のスケジュールが圧迫する場合は実装せず本設計を判断待ちとして報告）。よって本項目の判断待ちは「採用するか」ではなく「実装タイミング」（性能検証後にゲート）。
+**方針は採択済（新規推奨ではない）**: ユーザー 2026-12-16 に周期 checksum 照合 N=10＋高速 hash 併用が採決済（decision `2026-12-16-periodic-checksum-n10-design.md`・裁定「方針採用済み」）。**実装ゲート（性能改善検証 C1・P1a）は充足済**: C1 完了（既定ON adoption・flip ゲート全3本 PASS＋cross-run 16496/16496 完全一致・task `2026-12-16-c1-pursue-determinism-fix` Status 完了）／P1a drift 0 検証 PASS（adoption 条件3・2026-12-16）。よって残る判断は「実装タイミング」のみ（ユーザー判断・perf task 解釈: 「N=10 設計は再検討対象・ユーザー判断」）。tech blocker は無い。
 
 - **T2 成立性（本セッション精査）**: A1 自身の測定（検出遅延・決定論非退行）には**まず実装が要る**（周期 gating＋desync 注入 observer 未実装）— 現行 exe＋短 run だけでは測れない。コストは per-frame 実測の償却計算でしか得られない: decision は高速 hash（xxHash64・32MB ~1-3ms → N=10 償却 ~0.1-0.3ms/frame）を採用；現行 FNV-1a（実測 2.7ms）償却＝0.27ms/frame（いずれも headroom 内）。**判定 exe 照合済**: 現行 canonical Release LTCG（vendor dc20313・manifest 9ff51d83c231084f・gate RELEASE_OK）が判定 exe；natfix build3（12-15）は旧 dedicated build で非該当。「build3 後」前提（CPU 競合回避）は充足済。
-- **推奨（実装タイミング）**: 性能改善検証（C1・P1a）PASS 後に実装（採択済方針＋decision ゲートどおり）。理由: 本番 desync 検出は現状ゼロ（乖離が画面ズレ/stall としてのみ顕在化・エラー/ログなし）で、N=10 高速 hash コストは headroom 内（0.1-0.3ms/F）なので実装の見込みは立つ；ただし decision が性能検証後にゲートを明示（ユーザー順序: online 性能最優先）。推奨が変わる条件: 性能検証が長期化し desync 検出ゼロのリスクが許容でなければ、ユーザーが前倒し実装を判断可能（判断はユーザー）。
+- **推奨（実装タイミング）**: ゲート（C1・P1a）充足済 → 実装可能・タイミングはユーザー判断（tech blocker 無し・判断待ちはタイミングのみ）。理由: decision の実装ゲート（性能改善検証 C1・P1a の後）は充足した — C1 完了（既定ON adoption・flip ゲート全3本 PASS＋cross-run 完全一致）・P1a drift 0 検証 PASS（2026-12-16）；本番 desync 検出は現状ゼロ（乖離が画面ズレ/stall としてのみ顕在化・エラー/ログなし）で、N=10 高速 hash コストは headroom 内（0.1-0.3ms/F）なので実装の見込みは立つ。推奨が変わる条件：特になし（ゲート充足済・残はユーザーの着手判断）。
 - 短 run（<13000・stall 非到達）の価値: A1 実装後の信頼できる counter 取得（stall 帯より前に完走 → timing flush）と **A2（mid-run save-load）／A3（depth 分布）** の測定（周期 checksum 実装不要）。
 - 実装と既定挙動変更は測定結果を見てから（ユーザー条件）。詳細: rollback task A1 節「短 run 測定成立性精査」＋decision `2026-12-16-periodic-checksum-n10-design.md`。
 
@@ -35,7 +35,7 @@
 - A（推奨・保留＋stall 修正後に再計測）：得るもの＝証拠に基づく判断（clean N=60 run を増やして正味を確定）。失うもの・コスト＝その間 shortfall 0.12ms/F 未解消。
 - B（次点・combined +0.200 の 1 サンプルでただち既定化）：得るもの＝full save amortization の潜在利益。失うもの・コスト＝ノイズ可能性大（load 側が rollback 数で 190 vs 57 と変動・単 run net は unreliable）。真値が +0.080 なら不足。メモリ +0.47GB/instance。
 - B でない理由：不均一な材料での既定化は支持されない（current-task.tsv 記録「0.12 shortfall reliably cover 構成なし」）。推奨が変わる条件：現行 exe で clean N=60 run が 2 サンプル以上一貫して正味 ≥0.12。なお決定論ゲートは通過済（軌道集合不変）なので既定化自体は安全側。
-- 再計測は stall 修正に block（現行 exe で N=60 clean 0/3・timeout 率 ~75%）。却下時影響：shortfall 0.12ms/F 残留（60fps 目標未達・現状 ~1.18 vs 目標 ~1.3）。
+- 再計測は stall 修正に block — 注: stall は **N 非依存・delta 非依存**（三重反証: N=10 も timeout）ため、block は N=60 固有ではなく **stall 脆弱性自身**。（「N=60 clean 0/3・timeout 率 ~75%」は **r3 旧 exe（23884a6）集計**；現行 exe（dc20313）では N=60 OFF（delta OFF）は clean あり（n60_off_r2 等・#1-alone 2 サンプルの basis）、N=60 ON（delta ON）は timeout（n60_on_r2／n60_on）・combined は clean 1 サンプルのみ）。却下時影響：shortfall 0.12ms/F 残留（60fps 目標未達・現状 ~1.18 vs 目標 ~1.3）。
 
 ### 4. 乖離機構(i) 自前 resim カウンタ — 実装待ち（主線区切り後）
 
@@ -47,9 +47,9 @@
 
 ### 5. remainder delta 化 — 非既定化（保留）
 
-推奨は非既定化です。理由は、delta 単独の正味効果 ≈0（-0.001ms/F・range -0.005..+0.003・N=10）で測定可能な削減をもたらさず（static block の flag が RAM 書き込み毎に設定され skip が発火希少）、ON arm が不安定と相関するがサンプル小で非決定のためです。
+推奨は非既定化です。理由は、delta 単独の正味効果 ≈0（-0.001ms/F・range -0.005..+0.003・N=10）で測定可能な削減をもたらさず（static block の flag が RAM 書き込み毎に設定され skip が発火希少）＝「無益」だからです。以前の「ON arm が不安定と相関」は**順序・環境の交絡**（stall 三重反証: stall は delta 非起因・pre-existing・intermittent・N=10 も timeout）であり、delta の理由ではない（perf task: 推奨の理由は「不安定」から「無益」へ迁移）。
 
-- A（推奨・非既定化）：得るもの＝無益な既定化と不安定相関の回避。失うもの・コスト＝ring メモリ ~0.13-0.26GB 削減機会（理論値・実測では常駐メモリ削減せず）。
+- A（推奨・非既定化）：得るもの＝無益な既定化（benefit ≈0）の回避。失うもの・コスト＝ring メモリ ~0.13-0.26GB 削減機会（理論値・実測では常駐メモリ削減せず）。
 - B（次点・設計 pursued）：得るもの＝iop.owned 2MB skip の実現可能性。失うもの・コスト＝mutation site 監査＋プロトタイプ＋.114 gate（blocked・使用不可条件継続）の工数。
 - B でない理由：benefit ≈0 が same-session 実測。推奨が変わる条件：skip が発火する区間（changed_frames=0 かつ mutable）で実測削減が出れば。
 
@@ -63,7 +63,7 @@
 
 ### 7. spu2.ram 省略 probe — 候補#1 判断とセット
 
-推奨は候補#1（項目 3）判断とセットです。理由は、設計済（~0.2ms/save 削減見込み・IRQ 計装前提・未実装）だが、#1 が保留なら性能改善の代替候補として、#1 が確定なら併用/排他の判断が要るためです。
+推奨は候補#1（項目 3）判断とセットです。理由は、設計済（**~0.2ms/save 削減見込み** — これは **save 1 回あたり**（spu2.ram 2MB copy・memcpy ~10GB/s 試算）であり per-frame でない。per-frame 換算は save 頻度依存: iopRam #2a 前例 ~1 save/step → **~0.2ms/F 規模**で数値上は shortfall 0.12 を超えるが、reference は「正味 ms/frame は save 頻度依存 → **probe 実測要（見積り・確定しない）**」と明記＝**未確定**。audio 整合（fade-out/in）＋IRQ 計装前提・未実装）だが、#1 が保留なら性能改善の代替候補として、#1 が確定なら併用/排他の判断が要るためです。**0.2（save）と 0.12（frame）を単位換算せず直接比較しないこと。**
 
 - A（推奨・#1 判断とセット）：得るもの＝性能改善の代替手段を温存。失うもの・コスト＝IRQ 計装前提の実装工数。
 - B（次点・単独で朝に判断）：得るもの＝早期着手の可能性。失うもの・コスト＝#1 との併用/排他関係が未整理で着手すると手戻りになる。
@@ -84,7 +84,7 @@
 
 ## 未確認（判断に影響するもの）
 
-- H4 の OS-level 機構（書き込み blocking vs AV scan vs descheduling 相関）— E の書き込み時間/残時間比較でのみ決着。項目 1 の推奨は変わらない（H4 が真でも偽でも E 先行は同じ）。
+- H4 の OS-level 機構（書き込み blocking vs AV scan vs descheduling 相関）— E の W vs R 比較（H4 予測帯）でのみ決着。項目 1 の推奨は変わらない（H4 が真でも偽でも E 先行は同じ）。
 - 候補#1 の現行 exe 正味（clean N=60 run 増による）— stall 修正後。項目 3 の保留判断を確定させる。
 - （解消）周期 checksum 判定 exe は照合済: 現行 canonical Release LTCG（vendor dc20313・manifest 9ff51d83c231084f・gate RELEASE_OK）が判定 exe、natfix build3（12-15）は非該当。A1 測定は実装が前提（項目 2・未確認ではない）。
 
