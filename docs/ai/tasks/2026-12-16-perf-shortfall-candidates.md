@@ -208,6 +208,25 @@
 
 **E. r2 A/B 解析準備**: paircheck 所在不明 → 比較スクリプト再作成（docs/ai/tmp・scratch）。項目: (1) clean 腕判定（3+3）(2) 腕内 seat rate（乖離安定性）(3) 腕間 s1 軌道一致性（flip 再現性）(4) [ggpo:timing] load chain min/avg/max（clean 腕のみ・timing は code=0 のみ flush）(5) saveFull 数（~1651 vs ~275 期待）(6) storm 分類（rollback/peer caught up 数）(7) 終端種別/N 依存。
 
+### 静的診断 追記（arm1 解析＋run 間軌道割当検証・2026-12-16 16:44・A/B r2 実行中）
+
+**解析ツール確定**: `tools/analysis/item1_input_check.py` が旧 paircheck の後継（座位 checksum 一致率＋first_divergence＋rollbacks＋peer-stats＋[ggpo:seat] 入力 swap/double-apply 検査＋capture pixel diff・frame space 文書化: ggpo_frame = frameNo − B0・B0=battle entry）。docs/ai/tmp の paircheck は所在不明（glob 不在・削除済みか）→ r2 解析は本ツール使用。
+
+**arm1（r2 n10_1・clean・wall 491s）実測**:
+- checksum agreement: overlap=16496 match=7629 mismatch=8867 **rate=0.4625・first_divergence=7109**（gate n60 と同一構造 → .104 乖離は N 依存しない baseline の再確認）。乖離フレームは 7109/7142/7146/7172/7275 の単点 blip → **7491 以降多発**（7491-7494・7549-7552・7642-7649…）。
+- rollbacks=225（s1 113／s2 112 対称）・depths=[1..7]（ring 64 budget 内に余裕）・peer rows=16495。
+- **captures 全 4 枚（4500/6000/16000/20000）座位 pixel 同一（diff_px_pct=0.0・mean_abs_diff=0.0）** — 乖離 onset（session 7109＝abs ~12614）後続の 16000/20000 でも描画同一 → **乖離は非描画 state**（プレイヤーは同一ゲームを見ている）。gate n60 の PNG ハッシュ一致（f6000/f16000）も同構造。
+- timing（clean のみ flush）: save avg 3931us・checksum avg 2389us・**load n=113 avg 7306us**・step avg 8591us／max 1.81s（outlier 1 frame）・saveFull n=1689（期待 ~1651 整合）・eeLazyFlush total=5.7M 活性（**C1 adopted 既定 ON の状態での N 比較＝設計通り**）。
+- event checks 全 MISSING（seat-log frames=0・SeatLog OFF のため検査空振り）→ **IR1 で -SeatLog 必須が確定**（無いと入力パス検査が vacuous）。
+
+**run 間軌道割当検証（重要な訂正 — 既存「config 相関反転」は小サンプル artifact の可能性）**:
+- **r1 n10_1_s1 vs gate n10_s2: rate=1.0000（16496/16496）** → r1 n10_1 の seat1 は gate n10 の seat2 軌道（=B）上。
+- **r2 arm1_s1 vs gate n10_s1: rate=0.4625** → arm1 seat1 ≠ gate n10 seat1 軌道 → arm1 s1=B（排除による特定。直接確認は arm1_s1 vs gate_n10_s2 で可）。
+- **割当マップ**: gate n10（14:41）s1=A/s2=B・gate n30/n60（14:4x-5x）s1=B/s2=A・**r1 n10_1（15:14）s1=B/s2=A・r2 arm1 n10_1（16:28）s1=B/s2=A**・.114 両seat=B（収束）。
+- → **軌道割当は run-to-run 双安定（config 安定ではない）**。同一 N=10 構成で gate と r1/r2 の間で割当反転。既存記録の「config 相関反転（n10 vs n30/n60）」は gate 3 run のみ基準＝小サンプル artifact の可能性大。**B が多数派軌道**（.114 両seat＋gate n30/n60 s1＋r1/r2 n10 s1）、**A が少数派**（leaky seat 候補）。.114 両seat B＝leak 無し。
+- **含意**: ver2 の「flip は config 安定か run-to-run jitter か」は既存データで **run-to-run jitter 存在**が回答済（gate vs r1/r2 反転）。IR0（flip 再現性）は r2 の N=60 腕 3 回の s1 割当一致性で追加検証可能（arm1 と同一なら r2 窓内安定、反転なら run-to-run 反転再確認）。割当（どちらの seat が A に leak するか）は run 毎の timing（handshake/connection/pacing 詳細）で決定 → **M2（host timing 感応）の説明力強化**。M1（rollback 動力学）は乖離源候補として維持（arm1 RB 225・乖離あり vs .114 RB 4-7・乖離なし）。
+- **desync リスク評価更新**: 乖離は非描画（capture 全frame pixel 同一）→ 単一 match ではプレイヤー体感への影響なし可能性が高い。ただし実 rdram 乖離は再戦 entry（abs 17807）で entry-gate が検出 → **再戦／リプレイ／state 永続化の latent リスクは維持**。entry-gate の安全 abort は有効に機能（desynced match をoplay しない）。
+
 ## Verification
 
 （記入）
