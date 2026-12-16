@@ -1,6 +1,7 @@
 # NAT 外部接続テスト準備（ノートPC 持ち出し一式・手順・接続確認判定基準）
 
-状態: **準備記録（2026-12-16）。実施はユーザーのタイミング待ち — エージェントは勝手に外部へ接続しない（ユーザー条件）。**
+状態: **今夜中止（2026-12-16 22:39 JST ユーザー決定）・中継サーバ用意しない**。準備記録（2026-12-16）。実施はユーザーのタイミング（今夜は中止）。エージェントは勝手に外部へ接続しない（ユーザー条件）。
+**訂正（2026-12-16 22:39 JST ユーザー決定）**: **今夜の外部接続テスト中止・中継サーバ（仲介サーバ）用意しない**。接続方式の前提を訂正: **Google STUN（stun.l.google.com:19302）で外部アドレス取得・交換は MQTT RoomId トピック＋retain・受信時ホールパンチ・UPnP フォールバック（PingTester 方式）**。**中継サーバ前提にしない**。firewall 承認・relay host 決定の判断待ちは今夜分としては解消。詳細: `docs/ai/decisions/2026-12-16-external-connection-tonight-cancelled-stun-mqtt-premise.md`。本文の仲介サーバ（nat_server.py・relay/rendezvous）前提手順（§2(b)・§4）は本訂正により superseded（参考記録・今夜は不使用）。
 **訂正（2026-12-16 ユーザー決定）**: 外部接続の手段は**自動ホールパンチ／relay のみ**。Tailscale は使わない（下表 (a) は superseded）。仲介 VPS不採用も不変。仲介サーバ（nat_server.py）の置き場所はユーザーが決定（VPS 以外の到達可能な host）。
 **.114 SSH 訂正（2026-12-16）**: .114 は接続可能。`ssh server114 hostname`（192.168.2.114・User fujim・IdentityFile kilo_build_relay）で成功。以前の「publickey denied」記録は誤り（identity 指定なしのテストによる）。並行ビルド・検証に .114 を使う場合は事前確認（録画/encoder 稼働・CPU 使用率）とソース同一性確認（commit/branch/未 commit diff）を行う。
 作成: 2026-12-16（ユーザー依頼 item4: NAT ホールパンチ＋リレーフォールバックの手順・ノートPC側準備・接続確認判定基準の記録）。

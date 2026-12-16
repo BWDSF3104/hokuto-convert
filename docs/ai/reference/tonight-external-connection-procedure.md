@@ -1,7 +1,7 @@
 # 今夜の外部接続 1枚手順（自動ホールパンチ／relay のみ・Tailscale 不使用）
 
-状態: 手順記録（2026-12-16）。実施はユーザーのタイミング。エージェントは外部接続を勝手に行わない。
-接続手段: **自動ホールパンチ／relay（`-NatMode auto`）のみ**。Tailscale 不使用・仲介 VPS 不採用（ユーザー決定 2026-12-16）。仲介サーバ（nat_server.py）の置き場はユーザー決定（VPS 以外の到達可能な host）。
+状態: **今夜中止（2026-12-16 22:39 JST ユーザー決定）・中継サーバ用意しない**。手順記録（2026-12-16）。実施はユーザーのタイミング（今夜は中止）。エージェントは外部接続を勝手に行わない。
+接続手段（前提訂正・2026-12-16 22:39 JST ユーザー決定）: **Google STUN（stun.l.google.com:19302）で外部アドレス取得・交換は MQTT RoomId トピック＋retain・受信時ホールパンチ・UPnP フォールバック（PingTester 方式）**。**中継サーバ（nat_server.py）前提にしない**（今夜中継サーバ用意しない）。Tailscale 不使用・仲介 VPS 不採用維持。本文 §C の中継サーバ（relay/rendezvous・`-NatMode auto`）手順は本訂正により superseded（参考記録・今夜は不使用）。firewall 承認・relay host 決定の判断待ちは今夜分としては解消。詳細: `docs/ai/decisions/2026-12-16-external-connection-tonight-cancelled-stun-mqtt-premise.md`。
 
 ## A. ノートPC側 準備物
 
