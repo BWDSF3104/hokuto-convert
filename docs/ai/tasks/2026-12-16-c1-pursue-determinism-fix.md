@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-16
-**Next Action**: c1_scope_1_build 完了通知待ち → 切り分け run（scope=timers/ipugif vs OFF 基準・**frame 0 仮説A/B検証**: チェックサム取得タイミングのlazy残留＋frame 0 内 timer MMIO 読み書きの有無）→ 原因特定 → Build 2（read/write-flush＋read counter＋save/restore透明性）→ 判定ビルド → ゲート再実施 → 性能A/B
+**Next Action**: c1_scope_1_run（scope=timers→ipugif）完了通知待ち → 解析（vs OFF 基準の cross-run 比較＋**frame 0 仮説A/B検証**: チェックサム取得タイミングのlazy残留＋frame 0 内 timer MMIO 読み書き・初回分岐トレース）→ 原因特定 → Build 2（read/write-flush＋read counter＋save/restore透明性）→ 判定ビルド → ゲート再実施 → 性能A/B
 
 ## 意図 / 背景
 
@@ -16,6 +16,8 @@
 - 新 env `PS2X_EE_LAZY_SCOPE`（EeScheduler.cpp・**既定 all＝従来 probe・probe 既定OFF 不変**）: `timers`(1)＝IPU/GIF 毎 call 実行＋timer ループのみ遅延／`ipugif`(2)＝timer ループ毎 call 実行（mask 即時 OR＝checkpoint trigger も OFF 同一）＋IPU/GIF のみ遅延／`all`(0)＝全部遅延。scheduler の lazy 分岐（advanceGuestCycles）と flush（processPendingEvents）を scope 別に対応。
 - 目的: 「timer 遅延単独」と「IPU/GIF 遅延単独」で OFF 基準との乖離を別々に計測し、原因成分を証拠で特定する。
 - **ビルド投入**: `c1_scope_1_build`（正典 Release LTCG 判定・`vs_main_release_ltcg.ps1 -Mode build -Slug c1_scope_1`・.104・2026-12-16 09:17 JST・pid 9196・vendor clean gate PASS・bg-build-notify 受領・保険 wakeup JST 10:13）。投入前 exe＝c1_lazy_1（60,085,760B@8:43:46・manifest c1_lazy_1.json）。
+- **ビルド完了（2026-12-16 10:00 JST）**: exit 0・43分16秒・exe 60,085,760B @ 10:00:56・manifest `fd4d8f3ca1b17316`（class release_ltcg・ltcg full・flagcheck PASS・iobj 396MB・vendor head e695462＝scope isolation・main head ed72e1a・dirty false・run-exe-gate RELEASE_OK）・ログ scratch/c1_scope_1_build.log。LNK4088/LNK4006 は既存警告（c1_lazy_1 と同一）。保険 wakeup キャンセル済。
+- **切り分け run 投入**: `c1_scope_1_run`（scope=timers → ipugif 逐次・probe ON・SAVE_PROFILE=1・target 22000・他は c1gate_off ベースラインと同一 env・tags c1scope_timers/c1scope_ipugif・bg-build-notify 受領・保険 wakeup 設定）。
 
 ### サポート情報（外部調査）の原本確認＋採用判断（証拠ベース）
 
