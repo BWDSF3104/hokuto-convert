@@ -1,8 +1,8 @@
 # 性能不足分候補の実装: pre計測→full base間隔延長先頭→remainder差分化（効果/リスク順に1つずつ＋A/B・flip後 steady 0.95ms/F に対し目標 ~1.3ms 不足 ~0.35ms）
 
-**Status**: 進行中（ゲート R1: 軌道集合 {A,B} は N 不変（pairwise 16496/16496）＋entry gate 一致＋load 失敗ゼロ・一方 seat ペアリング反転異常（n30/n60 が n10 に対しミラー・入力供給同一・機構未診断）→ adoption HOLD・ver2 run 投入済）
+**Status**: 進行中（ゲート R1: 軌道集合 {A,B} は N 不変＋entry gate 一致＋load 失敗ゼロ・seat ペアリング反転異常（機構未診断）→ adoption HOLD。.114 並行検証完走: chain self-check PASS（input 効き軌道 B で match=1/diffPages=0）＋flip 再現性は .114 が 1 軌みのため判定不能（input は効いている・input-less でない）＋.104 の 2 軌道分離 vs .114 収束の host 差は未解明（launcher CaptureFrames 差が候補・未確認）→ adoption HOLD 維持・.104 A/B 実行中）
 **Date**: 2026-12-16
-**Next Action**: baseint_ver2_run（pid 17528・~70分）完了通知待ち→ V1/V2 n60×2＋V3 n10×1 で反転の per-config 再現性判定・V4 dbg n60 8000F で chain self-check（match=1/diffPages=0）確認→ Part A の A/B 3+3 解析（wall＋load min/avg/max＋saveFull 数）→ ペアリング反転の機構診断（session role/handle 割当・pacing 感応）＋実通信 desync リスク評価をユーザー報告→  Adoption 判断（反転解決＋ユーザー判断待ち・自己判断で flip しない）
+**Next Action**: baseint_ab_run（pid 12824・.104・A/B 3+3）完了通知待ち→ A/B perf 解析（wall＋[ggpo:timing] load min/avg/max＋saveFull 数 1651→~275 期待）→ **.104/.114 軌道分離差の追加調査**（CaptureFrames 有無 A/B・per-frame input 適用トレース・peer 同期観測＝flip 再現性は 2 軌道が出る .104 側構成で再検証）→ ペアリング反転の機構診断＋実通信 desync リスク評価をユーザー報告→ Adoption 判断（反転解決＋ユーザー判断待ち・自己判断で flip/既定化しない）
 
 ## 意図 / 背景
 
@@ -82,6 +82,39 @@
 - **ゲート手法訂正**: config 間比較は seat タグ付き無効 → **軌道集合比較（paircheck）が正**（trajectory-set invariance を ゲート基準に採用）。
 
 **ver2 run 投入済（baseint_ver2_run・pid 17528・start ~15:1x JST・~70 分）**: V1/V2 = n60×2（per-config 再現性: 反転が config 安定か run-to-run jitter か）／V3 = n10×1（5 本目・flip 安定性再確認）／V4 = dbg n60 target 8000（battle 窓 chain self-check・match=1/diffPages=0 期待）→ 続いて Part A = A/B 3+3（wall＋[ggpo:timing] load min/avg/max＋saveFull 数）。
+※ ver2 は .104/.114 分離指示（ユーザー 2026-12-16）により停止（killed=10）・.104 は A/B のみ再開（baseint_ab_run・pid 12824）、非性能検証は .114 へ移管（下記）。
+
+### .114 並行検証結果（2026-12-16・c1b1_ver_114 完走・flip 再現性判定不能＋cross-host 軌道一致で input 効きを確認）
+
+**run**: host=.114（DESKTOP-4KSUC1J）・exe = .104 baseint build を SMB 転送＋SHA256 一致検証済（`8582644b…110a9f`・60,090,368B・manifest `6a4cb92b9ad8723b`）・5 run 全完走（smoke/n60_a/n60_b/n10_c/dbg60・全 seat code=0・**クラッシュなし**＝.104 ver2 の seat2 access violation と対照）。投入は submit1（profile 未反映）・submit2（harness `$root` 導出バグで missing exe）を経て **submit3 で成功**（15:17 投入・15:36 完走・run exit 0）。
+
+**重要発見: .114 軌道 = .104 軌道 B（input は実際に効いている）**:
+- .114 全 6 log（n60_a/n60_b/n10_c × seat1/2）pairwise **rate=1.0000**（16496/16496 完全一致）→ .114 は **1 軌道のみ**を生成。
+- **cross-host 照合（決定打・baseint_paircheck.py）**: `.114 n60_a_s1 == .104 n10_s2 == .104 n60_s1`（rate 1.0000）= **軌道 B**（.104 の {A,B} のうち n60_s1/n10_s2 側）。→ **.114 は input-less でない・入力が sim に実際に効いている**。
+- .104 との構造差: .104 n60 = s1=B・s2=A（**2 軌道に分離**＋config 間 flip）、.114 n60 = s1=B・s2=B（**両 seat 軌道 B に収束**）。相違は seat2 側（.104=A・.114=B）。
+
+**判定**:
+- **flip 再現性は .114 で判定不能**。ただし理由は「input 非適用」ではなく **.114 が 1 軌道（B）のみ生成**のため（flip 判定には 2 軌道 A/B の両方が要る）。input は効いているので「入力が効いていない run の一致」でもない → **反転の再現性証拠としては使えないが、input-less 故也无効というでもない**。
+- **chain self-check（dbg60・N=60・8000F・DEBUG=1）: `[ggpo:dbg] selfcheck … match=1 diffPages=0` 全フレーム＋load-side hash match**。これは **input が効いた軌道（B）での証拠**であり、「入力が効いていない軌道」ではない（cross-host 一致で確認）→ **chain 整合性（save 時 base+chain 再構築 ≟ live rdram）は有効に確認**。ただし検証軌道は B 1 本（A 未検証）・Round 1 .104 dbg run（target 2000 < entry 5505 で無効）の置き換えとして成立。
+
+**rc=4（`add_local_input failed`）の正体（log＋コード実物）**:
+- rc=4 = **`GGPO_ERRORCODE_PREDICTION_THRESHOLD`**（ggponet.h:99）。main.cpp:2036「§5.2 peer-wait barrier: rc=4 means the peer lags」＋:2312「frames_behind >= 8」→ **peer が 8 フレーム以上遅延した時の wait-and-retry barrier**（pumpNetwork＋retry・60s timeout・「Never advance with a guessed input」・recovery 時 `[online] peer caught up`）。恒久失敗ではなく同期待ち。
+- 発生数: .114 seat1 ×34（seat2 は add_local_input 呼出 0 件）、.104 gate seat1 ×85・seat2 ×137。**両 host に発生**するため、「.114 seat1 の反復 vs .104 分岐正常」の差そのものにはならない（.104 も rc=4 多数で分岐している）。
+
+**per-port input model（ggpo_session.cpp:621-632・item1 2026-12-14）**:
+- `_numPlayers >= 2` 時、**両 seat が同一の完全入力集合（inputs[0]=P1 port0・inputs[1]=P2 port1）を消費** → 両 seat の sim は同一軌道になる設計（「historical local-seat-only single mask は seat 分岐を生んだ」是正・GGPO は state を cross-check しない §15.1）。
+- .104/.114 とも `[ggpo] session started: players=2`（numPlayers=2・per-port model 対象）＋`[ggpo:cfg] base_interval=60 ring_slots=128`（candidate #1 exe 同一）＋charselect-sync peer connected。
+- **per-port model が効いていれば両 seat 同一軌道のはず → .114（両 seat B）は設計動作と整合・.104（s1=B・s2=A 分離）が異常側**というreadingが自然。
+
+**未確定（host 差の機構・推測で closed にしない）**:
+- 同一 exe・同一 N=60・両 host numPlayers=2 に対し、**.104 のみ 2 軌道に分離する機構は静的解析では確定できず**。
+- 候補（**いずれも未確認・実測裏付けなし**）: ① launcher 差＝.104 gate は `vs2p_fight_run.ps1` 経由で `-CaptureFrames 4500,6000,16000,20000,24000`＋`-CaptureDir` 付与／.114 は `online_seat_launch.ps1` 直呼びで CaptureFrames・CaptureDir なし → CaptureFrames の rdram dump I/O が frame timing を攪乱し peer desync を誘発した可能性。② launch 経路差＝.104 local background_build／.114 relay（profile `c1b1-ver-loopback-114`）経由。
+- → **.104/.114 の軌道分離差は追加調査対象**（CaptureFrames 有無の A/B・per-frame input 適用トレース・peer 同期状態の観測）。**flip 再現性の結論には 2 軌道が出る条件（.104 側構成）での再検証が要る**。
+
+**含意と判定**:
+- **adoption HOLD 維持**（flip 機構未診断＋再現性未検証＋ユーザー判断待ち・自己判断で flip/既定化しない）。
+- chain 整合性は .114 で**有効確認**（input 効き軌道 B・self-check match=1/diffPages=0）。
+- .114 の「全 seat 一致」は per-port model の設計動作と整合するが、**.104 の 2 軌道分離との差が未解明**のため flip 再現性は保留。.104 A/B（perf 信号・pairing 非依存）は継続中で perf 判定は .104 で進める。
 
 ## Verification
 
