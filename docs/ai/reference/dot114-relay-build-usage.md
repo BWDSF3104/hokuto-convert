@@ -14,9 +14,9 @@
 
 ## 2. 同期（.104 → .114）と同一性確認
 
-- 同期対象（`Invoke-Sync`・投入ごとに自動実行）: ルート（非再帰）／`scratch\vendor_unified`（再帰・**.git・third_party・generated 含む**）／`vendor\unified`／`scratch\extracted`／`scratch\ps2recomp_out_skip`／`runner_sources`／`runner_config`／`tools`。除外: `scratch\build`・`output`（任意階層の build/output ディレクトリ）。robocopy `/MT:16 /BYTES`（サイズ＋更新時刻比較・差分のみ）。
+- 同期対象（`Invoke-Sync`・投入ごとに自動実行）: ルート（非再帰）／`scratch\vendor_unified`（再帰・**.git・third_party・generated 含む**）／`vendor\unified`／`scratch\extracted`／`scratch\ps2recomp_out_skip`／`runner_sources`／`runner_config`／`tools`。除外: `scratch\build`・`output`（**フルパス指定のみ**・名前指定は禁止＝次項の原則）。robocopy `/MT:16 /BYTES`（サイズ＋更新時刻比較・差分のみ）。
 - **本体 repo の `.git` は同期されない**（ルート非再帰）→ .114 側 manifest の `main` 節は空。**provenance は `vendor` 節（同期 .git で実値）＋ generated/third_party 集約ハッシュ＋ELF ハッシュ**で担保する。
-- **自動同期は `build`／`output` 名ディレクトリを任意階層で除外（/XD）するため `tools\build`（ビルドラッパースクリプト）は自動同期対象外**。2026-12-16 に `vs_main_release_ltcg.ps1` の欠落を発見し追記コピーで修正（既存4ファイルは 12-14/12-15 の手動配置が正）。**tools\build を変更したら手動コピー＋`verify_sync_identity.ps1` のハッシュ検証を必ず行う**（同期除外の変更は共有同期セマンティクスの変更ためユーザー承認要・未実施）。
+- **除外書き方の原則（2026-12-16 ユーザー決定・恒久対策実施済）: `/XD` はフルパス指定のみ。名前指定使禁止** — 名前指定は任意階層の同名ディレクトリを除外する（旧 `build`／`output` 名前指定が `tools\build`（ソース/ラッパースクリプト）を誤除外し、2026-12-16 に `vs_main_release_ltcg.ps1` 欠落として発見）。恒久対策: `Invoke-Sync` の名前指定トークンを除去しフルパス除外（`scratch\build`・`output`）のみに修正（背景・影響調査・検証: `docs/ai/decisions/2026-12-16-relay-sync-exclusion-fullpath.md`）。修正後 `tools\build` は自動同期対象（初回 ~0.34MB・以降差分・実測済）。**tools\build を変更したら手動コピーは不要**（自動同期される）が、同期後ハッシュ検証 `tools\build\verify_sync_identity.ps1`（ALL_MATCH）を必ず実行する。将来の同名ディレクトリ混入は同スクリプト＋sync ログ（Exc Dirs 行）で検出する。
 - 同一性確認の手段（重畳）:
   1. `tools/build/source_manifest.py` — build 成功時に vendor git HEAD/dirty・generated 集約 sha256・third_party 集約 sha256・ELF sha256・flag check（/GL /LTCG arch:AVX2 fp:fast）を manifest 化（sidecar＋`build-manifests/<slug>.json`）。
   2. `tools/build/verify_sync_identity.ps1` — 主要ソース（EeScheduler.cpp/ee_scheduler.h/main.cpp×2/ps2_memory.cpp/ps2_runtime.cpp）と build ツール3点の SHA256 一致＋C1 probe マーカー（PS2X_EE_TIMER_LAZY）存在を両側で照合（読み取り専用）。

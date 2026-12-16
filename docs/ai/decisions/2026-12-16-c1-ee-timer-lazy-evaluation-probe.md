@@ -62,3 +62,36 @@
 - **候補2: saveState/rollback（GGPO save）スコープ縮小**。per-frame save は rollback 必須・dirty marking 917us/frame は online delta-save 必須で縮小不可。見込み削減: 限定的。決定論リスク: **高**（rollback 整合に直結）。非推奨。
 - **候補3: dirty tracking（marking）917us/frame**。online では必須（delta-save）・シングル限定 OFF は online に効かない。削減不可。
 - **結論**: 唯一の現実的な残削減は候補1（IPU/GIF batching・決定論リスク中・ゲート必須）。候補2/3 は online では削減不可または高リスクのため非推奨。
+
+## ゲート結果（2026-12-16 09:00 JST・c1_gate_1・**FAIL**）
+
+**実行**: Release LTCG 判定 exe（c1_lazy_1_build 成果物・manifest `9ae05839dcd3cd99`・flagcheck PASS）で probe OFF 基準→ON を逐次 run（VS2P 2seat・csSync ON・asset_4400_vs2p_p2.bin LOAD 4400・mash・target 22000・両 run `PS2X_SAVE_PROFILE=1`・`docs/ai/tmp/c1_gate_run_both.ps1`）。wall: OFF 258s／ON 236s。ログ: `scratch\c1gate_{off,on}_seat{1,2}_err.log`。
+
+**run 内決定論（各自 seat1 vs seat2）**: 両 run **PASS** — OFF: drift=0・rate=1.0000（common=16496・diff=0）・gate MATCH `0x15adf9999b186a51`。ON: drift=0・rate=1.0000（common=16496）・gate MATCH `0xd6d1716f2f2e07e7`。
+
+**cross-run（OFF vs ON・`c1_crossrun_checksum_compare.py`）**: **FAIL** — seat1/seat2 とも common=16496・matched=0・**rate=0.000000**（frame=0 から全点乖離: off=`9cd0f3401e7e5322` on=`8dd231895f4c7024`）。entry frame は両 run とも 5505（同一）。gate hash は OFF=`0x15adf9999b186a51`／ON=`0xd6d1716f2f2e07e7`（相違）。
+
+**対照（probe 起因の確定根拠）**: OFF run の gate hash `0x15adf9999b186a51` はSAVE_PROFILE 有無の異なる過去 run（vs2pv_scenetrace）と**同一** → 本構成は cross-run 再現可能（SAVE_PROFILE は state に影響なし）。乖離は **probe ON でのみ発生** → probe が guest state を非透明に変更している。
+
+**実装確認（破壊経路の同定）**: probe 実装の flush 点は `processPendingEvents` 冒頭（EeScheduler.cpp:3325-3330）＋蓄積（1734-1738）＋reset 2箇所（496/836）のみ。**EE timer MMIO read での read-flush は未実装**（grep で確認）。これは本設計文書 §「決定論が壊れる経路」が事前に列挙した既知経路（「guest が flush 間に MMIO read で stale timer count を読む（read-flush 省略時）。→ read-flush が必要」）と一致。設計が許容と明記した IPU/GIF stale（§同・「probe では許容し、決定論ゲートで検出する」）も候補。乖離が timer count read 由来か IPU/GIF 由来かの切り分けは未実施（推測と明記・要追跡検証）。
+
+**性能A/B（参考・gate FAIL のため採用不可）**:
+
+| 指標 | probe OFF | probe ON | 差 |
+|---|---|---|---|
+| advanceEeTimers calls（run 全体） | 751,817,642 | 2,537,131 | **-99.66%** |
+| advanceEeTimers calls/save（battle・calls_per_save） | 38,343 | 137 | **-99.6%** |
+| advanceEeTimers avg_ns/call（total・ipu/gif/loop） | 61（25/17/19） | 156（66/35/54） | ×2.56（call 減で単価増） |
+| advanceEeTimers 時間推算（calls×avg_ns） | ~45.9s | ~0.40s | **-99.1%（~2.06ms/frame→~0.02ms/frame・22000 frame 正規化）** |
+| advanceGuestCycles calls（対照・不変のはず） | 751,817,642 | 753,040,947 | +0.16%（実質不変・batching は timer 側のみ） |
+| wall（22000 frame・2seat） | 258s（~11.7ms/frame） | 236s（~10.7ms/frame） | **-8.5%（~1.0ms/frame）** |
+| saveDelta avg_us / saveFull avg_us | 1068 / 4132 | 1108 / 4321 | +40 / +189（probe 多少の save コスト増） |
+
+- 解釈: **batching 効果自体は実在し・カウンタレベルでは目標（~1.3ms/frame）を大きく超過**（推算 ~2.06ms/frame 削減）。ただし wall 実測削減は ~1.0ms/frame で目標未達 — 原因候補: (a) 2seat 同期ペーシング（wall は peer 律速で host 計算削減が 1:1 反映されない）、(b) SAVE_PROFILE=1 による save overhead 両run共通（絶対値 inflate・比較は内部整合）、(c) avg_ns 推算のoverstate。counter 推算と wall のギャップは精密分解未実施（推測）。
+- **決定論 FAIL のため数値はいずれも採用不可（参考記録）**。
+
+**処遇（設計文档 §検証計画・ユーザー指示準拠）**:
+- probe は**既定化候補にしない**。`PS2X_EE_TIMER_LAZY` は既定OFFのまま（env opt-in のみ・package は env OFF）。
+- **P1a drift 0 検証は moot**（ゲート不通過→採用候補になし）。
+- 再現条件: 上記「実行」項どおり（exe manifest・run 構成・ツール・ログパス）。
+- 次候補の扱い: 候補1（IPU/GIF batching）は**同じ決定論リスク類**（flush 点依存の stale 状態を guest が読む経路）。本次の FAIL は「timer batching でさえ read-flush なしでは state 非透明」を実証したため、候補1 も read-flush＋IPU/GIF 状態同期を flush 対象に included しないと同型 FAIL が予測される（that inclusion は削減効果を食うため、**C1 系統の真相念はユーザー判断**・自己判断で進めない）。候補2/3 は従来どおり非推奨。
