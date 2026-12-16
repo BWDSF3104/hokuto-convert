@@ -1,5 +1,8 @@
+#include "runtime/block_diag.h"
+
 #include <algorithm>
 #include <cctype>
+#include <cstring>
 
 namespace
 {
@@ -399,6 +402,37 @@ namespace
         return true;
     }
 
+    // Addendum-21 block-diag (observation only): readHostRange duration aggregate.
+    // This is the only host-blocking primitive in the sceCdRead chain; the timer
+    // records duration and the entry hook records path/offset/bytes for the
+    // stall dump, so a multi-second file-I/O block is directly attributable.
+    struct ReadHostDiagTimer
+    {
+        uint64_t t0 = 0u;
+        bool active = false;
+        uint64_t offsetBytes = 0u;
+        uint64_t byteCount = 0u;
+
+        ~ReadHostDiagTimer()
+        {
+            if (!active)
+            {
+                return;
+            }
+            const uint64_t dur = ps2BlockDiag::nowUs() - t0;
+            auto &agg = ps2BlockDiag::readHostAgg();
+            agg.count.fetch_add(1u, std::memory_order_relaxed);
+            agg.totalUs.fetch_add(dur, std::memory_order_relaxed);
+            agg.totalBytes.fetch_add(byteCount, std::memory_order_relaxed);
+            uint64_t prev = agg.maxUs.load(std::memory_order_relaxed);
+            while (dur > prev && !agg.maxUs.compare_exchange_weak(prev, dur, std::memory_order_relaxed))
+            {
+            }
+            // Addendum-21: slow-call logging moved into readHostRange (open/read
+            // split via logSlowParts) so a slow call logs exactly one line.
+        }
+    };
+
     bool readHostRange(const std::filesystem::path &path, uint64_t offsetBytes, uint8_t *dst, size_t byteCount)
     {
         if (!dst)
@@ -412,8 +446,34 @@ namespace
             return true;
         }
 
+        const ps2BlockDiag::Guard bdGuard(ps2BlockDiag::kOpReadHostRange,
+                                          static_cast<uint32_t>(offsetBytes & 0xFFFFFFFFu),
+                                          static_cast<uint32_t>(byteCount & 0xFFFFFFFFu), 0u, 0u);
+        ReadHostDiagTimer bdTimer;
+        if (ps2BlockDiag::enabled())
+        {
+            bdTimer.t0 = ps2BlockDiag::nowUs();
+            bdTimer.active = true;
+            bdTimer.offsetBytes = offsetBytes;
+            bdTimer.byteCount = byteCount;
+            auto &agg = ps2BlockDiag::readHostAgg();
+            agg.lastOffset.store(offsetBytes, std::memory_order_relaxed);
+            agg.lastBytes.store(static_cast<uint32_t>(byteCount & 0xFFFFFFFFu), std::memory_order_relaxed);
+            const std::string pathStr = path.string();
+            const size_t pathLen = std::min(pathStr.size(), static_cast<size_t>(259));
+            std::memcpy(ps2BlockDiag::lastPathBuf(), pathStr.data(), pathLen);
+            ps2BlockDiag::lastPathLen().store(static_cast<uint32_t>(pathLen), std::memory_order_relaxed);
+        }
+
         std::memset(dst, 0, byteCount);
+        // Addendum-21: split open vs read timing (observation only). The i84 slow
+        // logs showed 1-3.4s readHostRange calls without saying whether the cost
+        // is the ifstream open (Defender/SMR pressure) or the read itself (head
+        // contention). The slow log now reports open_us/read_us separately.
+        const bool bdTiming = ps2BlockDiag::enabled();
+        const uint64_t bdOpenT0 = bdTiming ? ps2BlockDiag::nowUs() : 0u;
         std::ifstream file(path, std::ios::binary);
+        const uint64_t bdOpenUs = bdTiming ? ps2BlockDiag::nowUs() - bdOpenT0 : 0u;
         if (!file.is_open())
         {
             g_lastCdError = -1;
@@ -427,7 +487,15 @@ namespace
             return false;
         }
 
+        const uint64_t bdReadT0 = bdTiming ? ps2BlockDiag::nowUs() : 0u;
         file.read(reinterpret_cast<char *>(dst), static_cast<std::streamsize>(byteCount));
+        const uint64_t bdReadUs = bdTiming ? ps2BlockDiag::nowUs() - bdReadT0 : 0u;
+        if (bdTiming && (bdOpenUs + bdReadUs) > ps2BlockDiag::slowThresholdUs())
+        {
+            ps2BlockDiag::logSlowParts("readHostRange", bdOpenUs, bdReadUs,
+                                       static_cast<uint32_t>(offsetBytes & 0xFFFFFFFFu),
+                                       static_cast<uint32_t>(byteCount & 0xFFFFFFFFu));
+        }
         g_lastCdError = 0;
         return true;
     }

@@ -1,6 +1,6 @@
 # C1 系統追求: 乖離原因の証拠ベース切り分け→state透明性回復修正→判定ビルド→決定論ゲート再実施→性能A/B
 
-**Status**: 進行中
+**Status**: 完了
 **Date**: 2026-12-16
 **Next Action**: c1_flip_release_build 完了通知待ち → c1_flip_gate.ps1 投入（default×2＋env-disable×1・期待 全3本 gate 0x15ad…＋相互 cross-run 完全一致・P1a drift 0 再確認）→ 解析記録 → パッケージ再作成（hokuto_online_20261216_flip・SHA256＋内容報告・手順書更新・外部接続準備を妨げない・actual connection しない）→ vendor/unified 同期＋commit＋push（ソース含む）＋task_manager 経由 current-task 更新 → 完了報告（完了件数/総数・判断待ち推奨付き）→ 不足分候補は別タスクで pre 計測から（full base 間隔延長先頭・効果/リスク順・rolling base/non-temporal は実測根拠なしで計画値不入り）
 
@@ -322,6 +322,19 @@ c1_scope_1 exe（manifest fd4d8f3ca1b17316・vendor e695462）で scope=timers �
 - **IPU/GIF batching 再評価（名称修正・記録）**: advanceEeTimers の IPU/GIF 成分（ipu 25-26ns＋gif 16-17ns / 計 62ns ≈ **66%**）は adopted scope=all 構成で**既に遅延済み** → 別候補としての独立価値は「C1 を採用しない場合のみ」に縮小。不足分候補からは**除外**（C1 に内含済）として perf-candidates-beyond-c1.md に反映。
 
 **不足分候補の着手前.pre計測（次タスク・gate＋packaging＋push 後）**: save 3分解（copy/checksum/alloc・save-prof の remainder sections に partly 既在: iopSubsystem 640-656us/save 支配・saveFull ~4.1-4.3ms・saveDelta ~1.0-1.1ms）／残余 step プロファイル（~3.87ms 見積り・deep decomposition 既往 run7/8b 参照）／LLC/DTLB（non-temporal 判断材料・ただし同候補は実測根拠なしで計画値不入り）→ **full base 間隔延長**（rollback 復元 chain 長＋load p95/p99 計測含め）を最初に（効果/リスク順・工数S）→ remainder 差分化。per-frame 計装（p50/p95/p99・seat別 CPU・peer 待ち）は候補判定に必要なら着手（A/B wall 噪声 σ≈7s＋counter乖離 ~1.18ms/F 解明にも効く）。
+
+### flip ゲート結果＋パッケージ再作成＋vendor/unified 同期（adoption 条件1〜3 完了・2026-12-16 13:35 JST）
+
+- **flip ゲート結果（c1_flip_gate・13:31 JST 完了・12分29秒・全3本 exited=0）— 全 PASS**:
+  - default×2（c1flip_def_a/b・flip 既定ON・env 未設定）: run内 PASS（drift0・rate1.0・common16496・**gate 0x15adf9999b186a51 基準同一**）×2。
+  - env-disable（c1flip_off・`PS2X_EE_TIMER_LAZY=0`）: run内 PASS・gate 同一・**無効化経路確認**（eeLazyFlush total=0・遅延なし）。
+  - cross-run: **def_a vs def_b 16496/16496 完全一致**・**def_a vs flip_off 16496/16496 完全一致** → 既定ON の再現性＋無効化経路の軌道同一性を実証。
+  - default run counter: eeLazyFlush total=5.56M・read=254.5K/write=109.1K/query=47.2K/vblank=5.14M・flush_ns=84M（3.8µs/F）→ **flip が既定で活性**（A/B ON run と一致）。
+- **adoption 条件充足**: 条件1（flip 後 Release LTCG ゲート再確認）＝**PASS**／条件2（pkg 再作成・SHA256＋内容報告・外部接続準備を妨げない・actual connection しない）＝**完了（下記）**／条件3（P1a drift 0 検証）＝**PASS**（P1a gsVram=0 活性・全 flip ゲート run で drift0/rate1.0/cross-run 完全一致＝証拠ベース検証＋flip 後再確認）。
+- **パッケージ再作成（hokuto_online_20261216_flip・13:33 JST）**: flip exe（sha 524E7E86…＝build exe 一致実測・manifest 81c6e23af9f9501b）＋ 62 ファイル（29 DLL＋pcsx2gs.dll＋resources＋data 12 files 1169MB＋settings.ini＋README＋bat＋collect）＋ **zip 1071.3MB・SHA256 `A5345026AF7B95A2DE8CA1884C3353E1F41A06EDC7168A902C6511EB167925D2`**・**展開同一性 62/62 ALL_MATCH**。README は adopted 状態（既定ON・無効化経路・ゲート証拠）に更新。午前 pkg（BCF8…・flip 前 exe）は superseded（保持・整理はユーザー判断）。verify_zip_identity.ps1 に **Resolve-Path 修正**（相対パス指定時 false-FAIL: 全ファイル MISSING/EXTRA 報告→絶対解決で解消・tools/dist commit 対象）。dist-packaging.md §3＋tonight-external-connection-procedure.md A.1 更新（現行持ち出し pkg 指定）。temp 抽出物は kilo-safe-rmdir がプロジェクト外削除を拒否 → %TEMP% 残留（OS cleanup 任せ・docs 反映）。
+- **vendor/unified 同期（milestone）**: scratch→vendor/unified（tracked 339 files 範囲・generated/third_party 除外）＝**copied 21・unchanged 318・src-missing 0**（12-07 snapshot 以降の scratch 変更: C1 probe/build2/flip＋rdram-dump＋VS2P/pad/GS/ggpo_session 等）。同期スクリプト: docs/ai/tmp/vendor_unified_sync.ps1（throwaway・git ls-files 駆動）。
+- **commit＋push（ソース含む）**: 本コミット＋push に runner_sources（tracked 55 files）＋vendor/unified 同期 21 files＋tools/dist 修正＋docs を含む（push scope 決定 2026-12-14: ソースは除外しない・ゲームデータ/build 生成物のみ除外）。
+- **残項目（別タスクへ）**: 不足分候補（~0.35ms・item 3）＝pre 計測（save 3分解・残余 step プロファイル・LLC/DTLB 要否）→ 効果/リスク順に1つずつ（full base 間隔延長先頭・rollback 復元 chain 長＋load p95/p99 計測含め）→ rolling base/non-temporal は実測根拠なしで計画値不入り・per-frame 計装は判定に必要なら着手。新規タスクとして登録（task_manager add）。
 
 ## Verification
 

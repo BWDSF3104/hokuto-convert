@@ -442,14 +442,74 @@ bool PS2Memory::initialize(size_t ramSize)
 void PS2Memory::resetEeTimers() noexcept
 {
     m_eeTimers = {};
+    ++m_eeTimerStateVersion;
 }
 
-uint32_t PS2Memory::advanceEeTimers(uint64_t eeCycles) noexcept
+// C1 build 2: flush R counters are defined in ps2_frame_prof.cpp (namespace
+// ps2FrameProf, same pattern as the gEeTimer* prof counters) and printed by the
+// save-prof summary.
+
+namespace
 {
-    if (eeCycles == 0u)
+    // PS2X_EE_LAZY_TRACE (default OFF): memory-side trace of the first timer MMIO
+    // accesses and flushes (rate-capped). Scheduler-side deadline trace lives in
+    // EeScheduler.cpp.
+    bool eeTimerLazyTraceEnabled()
     {
+        static const bool v = []()
+        {
+            const char *e = std::getenv("PS2X_EE_LAZY_TRACE");
+            return e != nullptr && e[0] != '\0' && e[0] != '0';
+        }();
+        return v;
+    }
+    uint64_t gEeTimerMmioTraceCount = 0;
+    uint64_t gEeLazyFlushTraceCount = 0;
+}
+
+uint32_t PS2Memory::flushEeTimerCycles(int trigger) noexcept
+{
+    ps2FrameProf::gEeLazyFlushByTrigger[trigger].fetch_add(1u, std::memory_order_relaxed);
+    const uint64_t cycles = m_eeTimerDeferredCycles;
+    if (cycles == 0u)
+    {
+        ps2FrameProf::gEeLazyFlushEmpty.fetch_add(1u, std::memory_order_relaxed);
         return 0u;
     }
+    m_eeTimerDeferredCycles = 0u;
+    const bool prof = ps2FrameProf::saveProfileEnabled();
+    const uint64_t t0 = prof ? ps2FrameProf::nowNs() : 0u;
+    const uint32_t mask = advanceTimerCounters(cycles);
+    if (prof)
+    {
+        ps2FrameProf::gEeLazyFlushNs.fetch_add(ps2FrameProf::nowNs() - t0, std::memory_order_relaxed);
+    }
+    ps2FrameProf::gEeLazyFlushAppliedCycles.fetch_add(cycles, std::memory_order_relaxed);
+    m_eeTimerFlushedMaskUndispatched |= mask;
+    ++m_eeTimerStateVersion;
+    if (eeTimerLazyTraceEnabled() && gEeLazyFlushTraceCount < 256u)
+    {
+        ++gEeLazyFlushTraceCount;
+        std::fprintf(stderr,
+                     "[ee-lazy-trace] flush trigger=%d applied=%llu mask=0x%x\n",
+                     trigger, static_cast<unsigned long long>(cycles), mask);
+    }
+    return mask;
+}
+
+uint32_t PS2Memory::takeEeTimerFlushedMask() noexcept
+{
+    const uint32_t mask = m_eeTimerFlushedMaskUndispatched;
+    m_eeTimerFlushedMaskUndispatched = 0u;
+    return mask;
+}
+
+void PS2Memory::advanceIpuCycles(uint64_t eeCycles) noexcept
+{
+    // C1 probe isolation part: IPU advance + DMA service (was inline in
+    // advanceEeTimers). behavior-identical; extracted so the scheduler can run
+    // IPU/GIF per call while deferring the timer loop (scope=timers) or defer this
+    // while running the timer loop per call (scope=ipugif).
     try
     {
         m_ipu.advance(eeCycles);
@@ -458,13 +518,25 @@ uint32_t PS2Memory::advanceEeTimers(uint64_t eeCycles) noexcept
     catch (...)
     {
     }
+}
 
+void PS2Memory::clearGifFqc() noexcept
+{
+    // C1 probe isolation part: GIF STAT FQC mask clear (was inline in
+    // advanceEeTimers). behavior-identical extraction.
     constexpr uint32_t kGifStat = 0x10003020u;
     constexpr uint32_t kGifFqcMask = 0x1F000000u;
     auto gifStatIt = m_ioRegisters.find(kGifStat);
     if (gifStatIt != m_ioRegisters.end())
+    {
         gifStatIt->second &= ~kGifFqcMask;
+    }
+}
 
+uint32_t PS2Memory::advanceTimerCounters(uint64_t eeCycles) noexcept
+{
+    // C1 probe isolation part: the 4 EE-timer counter advance + compare/overflow
+    // IRQ mask (was inline in advanceEeTimers). behavior-identical extraction.
     uint32_t interruptMask = 0u;
     for (size_t index = 0; index < m_eeTimers.size(); ++index)
     {
@@ -524,6 +596,37 @@ uint32_t PS2Memory::advanceEeTimers(uint64_t eeCycles) noexcept
             timer.mode |= kEeTimerModeOvff;
             interruptMask |= 1u << index;
         }
+    }
+    return interruptMask;
+}
+
+uint32_t PS2Memory::advanceEeTimers(uint64_t eeCycles) noexcept
+{
+    // PS2X_SAVE_PROFILE probe (perf item1): count every call, sample phase timing
+    // on 1-of-61 calls. Inert (one cached-bool branch) when the env is unset.
+    const bool sp = ps2FrameProf::saveProfileEnabled();
+    const uint64_t spCallIdx = sp ? ps2FrameProf::gEeTimerCalls.fetch_add(1u, std::memory_order_relaxed) + 1u : 0u;
+    const bool spSample = sp && (spCallIdx % 61u) == 0u;
+    const uint64_t spT0 = spSample ? ps2FrameProf::nowNs() : 0u;
+    if (eeCycles == 0u)
+    {
+        return 0u;
+    }
+    advanceIpuCycles(eeCycles);
+    const uint64_t spT1 = spSample ? ps2FrameProf::nowNs() : 0u;
+
+    clearGifFqc();
+    const uint64_t spT2 = spSample ? ps2FrameProf::nowNs() : 0u;
+
+    const uint32_t interruptMask = advanceTimerCounters(eeCycles);
+    if (spSample)
+    {
+        const uint64_t spT3 = ps2FrameProf::nowNs();
+        ps2FrameProf::gEeTimerSamples.fetch_add(1u, std::memory_order_relaxed);
+        ps2FrameProf::gEeTimerTotalNs.fetch_add(spT3 - spT0, std::memory_order_relaxed);
+        ps2FrameProf::gEeTimerIpuNs.fetch_add(spT1 - spT0, std::memory_order_relaxed);
+        ps2FrameProf::gEeTimerGifNs.fetch_add(spT2 - spT1, std::memory_order_relaxed);
+        ps2FrameProf::gEeTimerLoopNs.fetch_add(spT3 - spT2, std::memory_order_relaxed);
     }
     return interruptMask;
 }
@@ -1215,6 +1318,22 @@ bool PS2Memory::writeIORegister(uint32_t address, uint32_t value)
     uint32_t timerOffset = 0u;
     if (decodeEeTimerRegister(address, timerIndex, timerOffset))
     {
+        // C1 build 2 WRITE flush: any timer register write applies the deferred
+        // cycles first (multiple-event crossings: COMP reached -> W1C -> re-arrival
+        // cannot be reproduced by batched advance), so the write lands on fresh
+        // state. The version bump afterwards marks the scheduler deadline stale.
+        if ((m_eeTimerFlushMask & kEeTimerFlushWriteBit) != 0u)
+        {
+            flushEeTimerCycles(kEeTimerFlushWrite);
+        }
+        if (eeTimerLazyTraceEnabled() && gEeTimerMmioTraceCount < 128u)
+        {
+            ++gEeTimerMmioTraceCount;
+            std::fprintf(stderr,
+                         "[ee-lazy-trace] mmio-write addr=0x%08x idx=%zu off=%u value=0x%08x deferred=%llu flushMask=0x%x\n",
+                         address, timerIndex, timerOffset, value,
+                         static_cast<unsigned long long>(m_eeTimerDeferredCycles), m_eeTimerFlushMask);
+        }
         EeTimer &timer = m_eeTimers[timerIndex];
         switch (timerOffset)
         {
@@ -1242,6 +1361,7 @@ bool PS2Memory::writeIORegister(uint32_t address, uint32_t value)
         default:
             return false;
         }
+        ++m_eeTimerStateVersion;
         return true;
     }
 
@@ -2713,6 +2833,21 @@ uint32_t PS2Memory::readIORegister(uint32_t address)
     uint32_t timerOffset = 0u;
     if (decodeEeTimerRegister(address, timerIndex, timerOffset))
     {
+        // C1 build 2 READ flush: COUNT/MODE reads must observe timer state advanced
+        // through the deferred cycles (COMP/HOLD reads do not flush — batch-5 spec).
+        const bool flushing = (timerOffset == kEeTimerCountOffset || timerOffset == kEeTimerModeOffset);
+        if (flushing && (m_eeTimerFlushMask & kEeTimerFlushReadBit) != 0u)
+        {
+            flushEeTimerCycles(kEeTimerFlushRead);
+        }
+        if (eeTimerLazyTraceEnabled() && gEeTimerMmioTraceCount < 128u)
+        {
+            ++gEeTimerMmioTraceCount;
+            std::fprintf(stderr,
+                         "[ee-lazy-trace] mmio-read addr=0x%08x idx=%zu off=%u deferred=%llu flushMask=0x%x\n",
+                         address, timerIndex, timerOffset,
+                         static_cast<unsigned long long>(m_eeTimerDeferredCycles), m_eeTimerFlushMask);
+        }
         const EeTimer &timer = m_eeTimers[timerIndex];
         switch (timerOffset)
         {

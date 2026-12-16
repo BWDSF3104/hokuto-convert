@@ -51,6 +51,21 @@ public:
     // Determinism step injection (ggpo-rollback-design §14.2): frame-locked
     // logical input, top priority over auto-op/scenario/hid/keyboard in readState.
     void setInjectedMask(uint16_t mask, bool active);
+    // Per-port injection (item 1, 2026-12-14): P2 (pad port 1) override for
+    // 2-player GGPO sessions. Active -> port 1 reads this mask; inactive ->
+    // port 1 falls back to the global injected mask (legacy single-mask).
+    void setInjectedMaskP2(uint16_t mask, bool active);
+
+    // Direct HID read bypassing the readState injection/scenario priority
+    // (real-controller online local input, 2026-12-14). Returns the active-low
+    // button mask of `port` from the SDL GameController backend (same mask
+    // representation as the injected masks and as readState's `btns`). Used by
+    // the online local-input provider, where readState itself is injection-
+    // driven and would never reach the HID branch. Returns false when the HID
+    // backend is disabled/uninitialized or no device is mapped to `port`
+    // (caller then fails safe to released). Thread note: call from the thread
+    // that owns the backend (online loop thread); it pumps SDL events.
+    bool readHidDirect(int port, uint16_t &btns);
 
 private:
     bool parseScenario();
@@ -75,6 +90,8 @@ private:
     uint32_t m_autoOpLogCount = 0;
     std::atomic<uint16_t> m_injectedMask{0xFFFFu};
     std::atomic<bool> m_injectedActive{false};
+    std::atomic<uint16_t> m_injectedMaskP2{0xFFFFu};
+    std::atomic<bool> m_injectedP2Active{false};
 
     bool m_hidEnabled = false;
     bool m_scenarioEnabled = false;

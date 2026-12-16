@@ -19,6 +19,7 @@
 #include <atomic>
 #include <array>
 #include <mutex>
+#include <chrono>
 #include <filesystem>
 #include <memory>
 #include <unordered_map>
@@ -516,6 +517,13 @@ struct EeSchedulerStateSnapshot
     // run; stale or missing entries make callbacks run at different stack pointers
     // and diverge guest RAM writes (see the EeScheduler::reset() note).
     std::vector<std::pair<uint64_t, uint32_t>> invocationStackTops;
+    // C1 build 2: deferred EE-timer state (judgment #5 — no loss / no double-add on
+    // rollback). Saved as-is and restored as-is; the derived next-deadline cycle is
+    // recomputed after restore (version mismatch forces it). Only nonzero under the
+    // lazy probe; the non-lazy path always carries zeros.
+    uint64_t eeTimerDeferredCycles = 0;
+    uint32_t eeTimerFlushedMaskUndispatched = 0;
+    uint32_t eeTimerPendingInterrupts = 0;
 };
 
 // POD copies of PS2Memory / PS2Runtime private bookkeeping types (kept serializable
@@ -722,6 +730,16 @@ public:
     bool loadELF(const std::string &elfPath);
     void run();
 
+    // Raster backend init (GPU pcsx2gs default; CPU only explicit; fatal on GPU
+    // init failure). run() calls it on the default path; main.cpp calls it for
+    // GGPO modes, which drive step() directly and never enter run().
+    void initializeRasterBackend();
+
+    // Connection-mode badge for online matches (user requirement 2026-12-11:
+    // never fall back to relay silently). Empty text hides the badge; shown as
+    // a small click-through corner overlay while a match is active.
+    void setConnectionBadge(const char *text);
+
     // P2-a determinism save/restore (ggpo-rollback-design §5 / §12.1, §12.3).
     // saveState/loadState serialize the deterministic guest state measured by the
     // [r011:state-hash] instrumentation plus the guest-visible RNG. captureInitialState
@@ -757,7 +775,14 @@ public:
     struct FrameInput
     {
         uint64_t frameNumber = 0;
-        uint32_t buttons = 0xFFFFu; // released (matches the realtime default)
+        uint32_t buttons = 0xFFFFu; // released (matches the realtime default); P1 (pad port 0)
+        // Per-port input (item 1, 2026-12-14): 2-player GGPO sessions drive P2
+        // (pad port 1) with `buttons2` when useButtons2 is set, so both seats
+        // simulate the full confirmed input set (seat s <-> queue s-1). Unset
+        // (default) keeps the historical single-mask behavior: `buttons`
+        // applies to every port (synctest / determinism / auto-op unchanged).
+        uint16_t buttons2 = 0xFFFFu;
+        bool useButtons2 = false;
     };
     bool step(const FrameInput &frame);
     // Simulation-only boot for step-driven execution (GGPO driver loop, §4.2):
@@ -886,6 +911,10 @@ public:
 
     void requestStop();
     bool isStopRequested() const;
+
+    // Collapse watchdog state REMOVED 2026-12-12 (see ps2_runtime.cpp step()):
+    // its presence correlated with a deterministic online boot-stuck that a clean
+    // rebuild did not fix; elimination-based revert to the pre-watchdog state.
 
     EeScheduler &eeScheduler();
     const EeScheduler &eeScheduler() const;

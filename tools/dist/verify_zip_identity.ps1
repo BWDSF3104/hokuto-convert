@@ -9,6 +9,11 @@ param(
 )
 $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
+# Resolve to absolute paths: Get-FileMap derives relative keys via Substring
+# against the root length, which corrupts keys when a relative -PkgDir is passed
+# (2026-12-16 flip verification false-FAIL: every file reported MISSING/EXTRA).
+$PkgDir = (Resolve-Path -LiteralPath $PkgDir).Path
+$ZipPath = (Resolve-Path -LiteralPath $ZipPath).Path
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 if (-not $ExtractDir) {

@@ -123,9 +123,62 @@ namespace ps2_syscalls
             return summary;
         }
 
+        // Aggregation for MAIN_SEMA_DIAG detail lines (observation only, no behavior
+        // change): remember the recently-logged (op,pc,ra,count,waiters) patterns per
+        // sema id so that repeated identical patterns (frequent ping-pong signal/wait)
+        // are suppressed and counted, while first occurrences and transitions (new
+        // patterns) are still logged. Keeps per-sema signal/wait totals and last caller.
+        struct MainSemaDiagSeen
+        {
+            uint32_t pc;
+            uint32_t ra;
+            uint32_t count;
+            uint32_t waiters;
+            uint32_t opCat;
+        };
+
+        constexpr int kMainSemaDiagSeenSlots = 12;
+
+        std::array<std::array<MainSemaDiagSeen, kMainSemaDiagSeenSlots>, kMainSemaDiagIdSlots> &mainSemaDiagSeen()
+        {
+            static std::array<std::array<MainSemaDiagSeen, kMainSemaDiagSeenSlots>, kMainSemaDiagIdSlots> seen{};
+            return seen;
+        }
+
+        std::array<uint32_t, kMainSemaDiagIdSlots> &mainSemaDiagSeenCount()
+        {
+            static std::array<uint32_t, kMainSemaDiagIdSlots> count{};
+            return count;
+        }
+
+        std::array<uint32_t, kMainSemaDiagIdSlots> &mainSemaDiagSuppressed()
+        {
+            static std::array<uint32_t, kMainSemaDiagIdSlots> suppressed{};
+            return suppressed;
+        }
+
+        uint32_t mainSemaDiagOpCat(const char *op)
+        {
+            if (std::strncmp(op, "signal", 6u) == 0)
+            {
+                return std::strncmp(op, "signal-before", 13u) == 0 ? 0u : 1u;
+            }
+            if (std::strncmp(op, "wait", 4u) == 0)
+            {
+                return std::strncmp(op, "wait-before", 11u) == 0 ? 2u : 3u;
+            }
+            if (std::strncmp(op, "delete", 6u) == 0)
+            {
+                return std::strncmp(op, "delete-before", 13u) == 0 ? 4u : 5u;
+            }
+            return 6u;
+        }
+
         bool mainSemaDiagWatchId(int id)
         {
-            return id == 4 || id == 9 || id == 10;
+            // I.73: id 5 added to the watch set (th1 wall-wait sema at the battle-entry
+            // stall; discrimination for H1 signaler-stall vs H2 event-path-dead).
+            return id == 4 || id == 5 || id == 9 || id == 10;
         }
 
         uint32_t readSemaDiagU32(uint8_t *rdram, uint32_t addr)
@@ -271,10 +324,42 @@ namespace ps2_syscalls
                 ++*signalTotal;
             }
 
+            // Pattern dedup: suppress repeated identical (op,pc,ra,count,waiters)
+            // patterns per sema id so frequent ping-pong logging is aggregated. The
+            // first occurrence and transitions (new patterns) are still logged.
+            const uint32_t dedupPc = ctx->pc;
+            const uint32_t dedupRa = getRegU32(ctx, 31);
+            const EeSemaphore *dedupSema = ee.semaphore(id);
+            const uint32_t dedupCount = dedupSema != nullptr ? dedupSema->count : 0u;
+            const uint32_t dedupWaiters = dedupSema != nullptr ? static_cast<uint32_t>(dedupSema->waiters.size()) : 0u;
+            const uint32_t dedupOpCat = mainSemaDiagOpCat(op);
+            uint32_t &seenCount = mainSemaDiagSeenCount()[static_cast<size_t>(id)];
+            bool isRepeatPattern = false;
+            for (uint32_t p = 0; p < seenCount; ++p)
+            {
+                const MainSemaDiagSeen &seen = mainSemaDiagSeen()[static_cast<size_t>(id)][p];
+                if (seen.pc == dedupPc && seen.ra == dedupRa && seen.count == dedupCount &&
+                    seen.waiters == dedupWaiters && seen.opCat == dedupOpCat)
+                {
+                    isRepeatPattern = true;
+                    break;
+                }
+            }
+            if (isRepeatPattern)
+            {
+                ++mainSemaDiagSuppressed()[static_cast<size_t>(id)];
+            }
+            else if (seenCount < kMainSemaDiagSeenSlots)
+            {
+                mainSemaDiagSeen()[static_cast<size_t>(id)][seenCount] =
+                    MainSemaDiagSeen{dedupPc, dedupRa, dedupCount, dedupWaiters, dedupOpCat};
+                ++seenCount;
+            }
+
             uint32_t &logged = signal ? mainSemaDiagSignalLogged()[static_cast<size_t>(id)]
                                       : mainSemaDiagOtherLogged()[static_cast<size_t>(id)];
             const uint32_t cap = signal ? mainSemaDiagSignalCap() : mainSemaDiagOtherCap();
-            if (logged < cap)
+            if (!isRepeatPattern && logged < cap)
             {
                 ++logged;
 
@@ -291,6 +376,7 @@ namespace ps2_syscalls
                           << " interruptSafe=" << (interruptSafe ? 1 : 0)
                           << " id_total=" << idTotal
                           << " signal_total=" << (signalTotal ? *signalTotal : 0u)
+                          << " suppressed=" << mainSemaDiagSuppressed()[static_cast<size_t>(id)]
                           << " pc=0x" << std::hex << pc
                           << " ra=0x" << ra
                           << " gp=0x" << gp

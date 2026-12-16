@@ -1237,6 +1237,31 @@ namespace ps2_stubs
 
     void sceMcSync(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
+        // PS2X_MC_SYNC_DIAG=1: aggregate-count idle (-1) Sync polls. The guest
+        // loading machine maps -1 to its abort/retry path (FUN_0029e8d0 -> 2),
+        // so a rising count during a stall evidences the idle-poll retry loop.
+        static std::atomic<int> s_idleSyncCount{0};
+        static const bool s_mcSyncDiag = [] {
+            const char *e = std::getenv("PS2X_MC_SYNC_DIAG");
+            return e && e[0] == '1';
+        }();
+        // PS2X_MC_SYNC_FORCE_IDLE=1: verification experiment only (default OFF).
+        // Forces the idle (-1) return on every poll to test whether the guest
+        // loading abort path reproduces the 604-644 freeze signature.
+        static const bool s_mcSyncForceIdle = [] {
+            const char *e = std::getenv("PS2X_MC_SYNC_FORCE_IDLE");
+            return e && e[0] == '1';
+        }();
+        if (s_mcSyncForceIdle)
+        {
+            const int idleNow = s_idleSyncCount.fetch_add(1) + 1;
+            if (s_mcSyncDiag && (idleNow % 500 == 0))
+            {
+                RUNTIME_LOG("[mc-sync-diag] forced_idle_syncs=" << idleNow);
+            }
+            setReturnS32(ctx, -1);
+            return;
+        }
         const uint32_t cmdPtr = getRegU32(ctx, 5);
         const uint32_t resultPtr = getRegU32(ctx, 6);
         int32_t cmd = 0;
@@ -1254,6 +1279,11 @@ namespace ps2_stubs
         // on it to tell idle polling apart from command completion.
         if (!hadPending)
         {
+            const int idleNow = s_idleSyncCount.fetch_add(1) + 1;
+            if (s_mcSyncDiag && (idleNow % 500 == 0))
+            {
+                RUNTIME_LOG("[mc-sync-diag] idle_syncs=" << idleNow << " lastCmd=" << cmd << " lastResult=" << result);
+            }
             setReturnS32(ctx, -1);
             return;
         }

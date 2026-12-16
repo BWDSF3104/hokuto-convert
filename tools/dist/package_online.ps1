@@ -196,10 +196,14 @@ Input-delay / launch guidance:
   sync: PS2X_ONLINE_CHARSELECT_SYNC=1. Live latency: watch [ggpo:peer-stats] and
   code=1005 frames_ahead trend; increasing trend = drift.
 
-C1 probe (lazy advanceEeTimers, default OFF):
-  Enable with PS2X_EE_TIMER_LAZY=1 (env-switchable; the zip carries both modes).
-  Default (unset) = original behavior. Do not treat probe-ON numbers as the judged
-  Release LTCG baseline unless the determinism gate passed.
+C1 EE-timer lazy evaluation (ADOPTED - default ON since 2026-12-16):
+  The runner uses deferred advanceEeTimers with the full flush rule set
+  (PS2X_EE_LAZY_FLUSH=31: READ/WRITE/QUERY/VBLANK/DEADLINE) by default.
+  Determinism verified on the judged Release LTCG build (gate hash
+  0x15adf9999b186a51, cross-run 16496/16496 exact match, post-flip gate
+  re-verification passed). Disable path preserved for debugging:
+  PS2X_EE_TIMER_LAZY=0 (trajectory identical; escape hatch only).
+  Reference: docs/ai/decisions/2026-12-16-c1-adoption-default-on.md
 
 ## Contents
 
@@ -242,12 +246,12 @@ endlocal
 Set-Content -LiteralPath (Join-Path $pkg "start_demo.bat") -Value $bat -Encoding ASCII
 
 # ---- zip (final distributable artifact; dated filename) ----------------------
-# 2026-12-16: the final judge exe exists (c1_lazy_1_build artifact, manifest
-# 9ae05839dcd3cd99, RELEASE_OK); the determinism gate + perf A/B were run and
-# recorded (gate FAIL -> probe stays default-OFF, NOT a defaulting candidate;
-# decisions/2026-12-16-c1-ee-timer-lazy-evaluation-probe.md). Per user
-# directive the gate FAIL does not stop packaging. Probe stays env-switchable
-# (PS2X_EE_TIMER_LAZY), so the zip carries both modes via env (default OFF).
+# 2026-12-16 (flip): judge exe = c1_flip_release artifact (manifest
+# 81c6e23af9f9501b, RELEASE_OK, vendor 0ab0a64). C1 lazy + flush mask 31 is
+# DEFAULT ON (user decision 2026-12-16, decisions/2026-12-16-c1-adoption-default-on.md);
+# post-flip gate re-verification PASSED (default x2 + env-disable x1: gate
+# 0x15adf9999b186a51, cross-run exact matches). Disable path preserved:
+# PS2X_EE_TIMER_LAZY=0 (escape hatch; trajectory identical).
 $zipPath = Join-Path $root ("scratch/dist/" + $OutName + ".zip")
 if (Test-Path -LiteralPath $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
 Add-Type -AssemblyName System.IO.Compression.FileSystem

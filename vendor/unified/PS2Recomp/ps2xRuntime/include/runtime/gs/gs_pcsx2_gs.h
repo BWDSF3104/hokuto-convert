@@ -95,6 +95,31 @@ bool saveVram(std::vector<uint8_t> &out);
 uint32_t readFifo(uint8_t *dst, uint32_t maxBytes);
 uint32_t readLocal(uint8_t *dst, uint32_t size, uint64_t bitbltbuf, uint64_t trxpos, uint64_t trxreg);
 
+// I.76 diagnostics (observation only): one-shot GS queue/worker state for the
+// wall-watchdog stall dump. queueSize == UINT64_MAX means the adapter mutex was
+// unavailable (try-lock failed) at snapshot time; the atomics are still valid.
+struct QueueState
+{
+    uint64_t queueBytes = 0;
+    uint64_t queueBytesLimit = 0;
+    uint64_t queueSize = 0;
+    // Worker phase: 0=none/not started, 1=cv.wait (queue empty), 2=inside process()
+    // (adapter call in flight), 3=loop exited.
+    uint32_t workerPhase = 0;
+    uint32_t workType = 0; // WorkType of the item being processed (0=none)
+    uint64_t procSinceUs = 0; // steady_clock us when process() started (0=none)
+    uint64_t gifCalls = 0;
+    uint64_t gifBytes = 0;
+    uint64_t vsyncs = 0;
+    uint64_t resets = 0;
+    uint64_t dropped = 0;
+    bool active = false;
+    bool ready = false;
+    bool stop = false;
+};
+
+bool queueState(QueueState &out);
+
 class Backend final : public GSRasterBackend
 {
 public:

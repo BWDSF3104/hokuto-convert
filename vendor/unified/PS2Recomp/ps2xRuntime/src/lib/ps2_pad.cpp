@@ -150,6 +150,35 @@ void PSPadBackend::setInjectedMask(uint16_t mask, bool active)
     m_injectedActive.store(active, std::memory_order_release);
 }
 
+void PSPadBackend::setInjectedMaskP2(uint16_t mask, bool active)
+{
+    // Same release/acquire pairing as setInjectedMask (item 1, 2026-12-14).
+    m_injectedMaskP2.store(mask, std::memory_order_release);
+    m_injectedP2Active.store(active, std::memory_order_release);
+}
+
+bool PSPadBackend::readHidDirect(int port, uint16_t &btns)
+{
+    // Real-controller online local input (2026-12-14): bypasses the readState
+    // priority chain (injected > auto-op > scenario > hid > keyboard) and reads
+    // the SDL GameController backend directly, because in online/step mode
+    // readState is injection-driven and never reaches its HID branch. The
+    // returned mask uses the same active-low representation as readState's
+    // btns and the injected masks, so it is a drop-in local-input value.
+    btns = 0xFFFFu;
+    if (!m_hidEnabled || !m_hidBackend)
+    {
+        return false;
+    }
+    std::string identity;
+    int controllerCount = 0;
+    uint8_t rx = 0x80;
+    uint8_t ry = 0x80;
+    uint8_t lx = 0x80;
+    uint8_t ly = 0x80;
+    return m_hidBackend->readController(port, btns, rx, ry, lx, ly, identity, controllerCount);
+}
+
 bool PSPadBackend::parseScenario()
 {
     m_scenarioParsed = true;
@@ -350,9 +379,12 @@ bool PSPadBackend::readState(int port, int slot, uint8_t *data, size_t size)
     if (m_injectedActive.load(std::memory_order_acquire))
     {
         // Determinism step injection (ggpo-rollback-design §14.2): frame-locked
-        // logical input takes top priority. step() drives this; single-mask
-        // limitation as auto-op v1 (same mask for every port).
-        btns = m_injectedMask.load(std::memory_order_relaxed);
+        // logical input takes top priority. step() drives this. Per-port (item 1,
+        // 2026-12-14): port 1 (P2) uses the P2 override when armed; port 0 (P1)
+        // and disarmed port 1 use the global mask (legacy single-mask behavior).
+        btns = (port == 1 && m_injectedP2Active.load(std::memory_order_acquire))
+                   ? m_injectedMaskP2.load(std::memory_order_relaxed)
+                   : m_injectedMask.load(std::memory_order_relaxed);
         source = "injected";
     }
     else if (m_autoOpActive.load(std::memory_order_acquire))

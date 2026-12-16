@@ -36,6 +36,7 @@
 #include "runtime/ee_scheduler.h"
 #include "runtime/gs/gs_pcsx2_gs.h"
 #include "runtime/ps2_settings.h"
+#include "lib/ps2_frame_prof.h"
 #include <atomic>
 #include <chrono>
 #include <map>
@@ -1795,6 +1796,9 @@ int main(int argc, char *argv[])
                                     usedFallbackRelay ? "RELAY!" : (usedRelay ? "RELAY" : "P2P"));
                                 std::cerr << "[online] battle entry frame=" << frameNo
                                           << " session established" << std::endl;
+                                // PS2X_SAVE_PROFILE probe: battle-window snapshot for
+                                // the end-of-run [save-prof] dump (inert when unset).
+                                ps2FrameProf::markSaveProfileBattleEntry();
                                 continue;
                             }
                             if (rtAt != 0 && frameNo == rtAt && !rtSaved)

@@ -11,6 +11,7 @@
 #include "ggpo_session.h"
 
 #include "ggpo_wsa.h"
+#include "../lib/ps2_frame_prof.h"
 
 #include <algorithm>
 #include <chrono>
@@ -1218,6 +1219,8 @@ void Ps2GgpoSession::printTimingSummary() const
     line("checksum", _checksumTiming);
     line("load", _loadTiming);
     line("step", _stepTiming);
+    // PS2X_SAVE_PROFILE probe (perf item1): one-shot [save-prof] breakdown dump.
+    ps2FrameProf::dumpSaveProfile();
 }
 
 #else // !PS2X_GGPO_AVAILABLE — stub fallback (GGPO artifacts not vendored)

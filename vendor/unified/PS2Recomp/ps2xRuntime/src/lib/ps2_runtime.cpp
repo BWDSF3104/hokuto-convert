@@ -9,6 +9,7 @@
 #include "runtime/gs/gs_frontend.h"
 #include "runtime/gs/gs_cpu_backend.h"
 #include "runtime/gs/gs_pcsx2_gs.h"
+#include "runtime/block_diag.h"
 #include "runtime/ee_scheduler.h"
 #include "runtime/ps2_stall_diag.h"
 #include "ThreadNaming.h"
@@ -702,6 +703,56 @@ static uint32_t s_r013LastFrameW = 0u;
 static uint32_t s_r013LastFrameH = 0u;
 static bool s_r013HasFrame = false;
 
+// Item 1 scheduled capture device (2026-12-14): PNG captures at selected
+// vblank ticks for step-driven runs (GGPO online). PS2X_ONLINE_CAPTURE_FRAMES
+// = comma-separated vblank list + PS2X_ONLINE_CAPTURE_DIR = output directory
+// (default scratch/runs/online_capture). Captured at the step() frame boundary
+// (guest paused; same quiescence assumption as computeSaveStatePartsHash §14.3
+// - GS raster writes are not concurrently active at the frame boundary).
+// Fully off when the env list is unset (no per-frame overhead beyond the check).
+struct OnlineCaptureCfg
+{
+    bool enabled = false;
+    std::string dir = "scratch/runs/online_capture";
+    std::vector<uint64_t> ticks; // sorted
+};
+const OnlineCaptureCfg &onlineCaptureCfg()
+{
+    static const OnlineCaptureCfg cfg = []()
+    {
+        OnlineCaptureCfg c;
+        const char *dirEnv = std::getenv("PS2X_ONLINE_CAPTURE_DIR");
+        if (dirEnv != nullptr && dirEnv[0] != '\0')
+        {
+            c.dir = dirEnv;
+        }
+        const char *framesEnv = std::getenv("PS2X_ONLINE_CAPTURE_FRAMES");
+        if (framesEnv != nullptr && framesEnv[0] != '\0')
+        {
+            const char *p = framesEnv;
+            while (*p != '\0')
+            {
+                char *end = nullptr;
+                const uint64_t v = std::strtoull(p, &end, 10);
+                if (end == nullptr || end == p)
+                {
+                    break;
+                }
+                c.ticks.push_back(v);
+                p = end;
+                if (*p == ',')
+                {
+                    ++p;
+                }
+            }
+            std::sort(c.ticks.begin(), c.ticks.end());
+        }
+        c.enabled = !c.ticks.empty();
+        return c;
+    }();
+    return cfg;
+}
+
 static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint32_t &outHeight)
 {
     static uint64_t s_lastPresentationTick = std::numeric_limits<uint64_t>::max();
@@ -1119,6 +1170,13 @@ bool PS2Runtime::initialize(const char *title)
                     SetWindowSize(hostW, hostH);
                 }
                 SetWindowPosition(0, 0);
+            }
+            // Multi-seat window offset: PS2X_WINDOW_X/Y overrides position after InitWindow
+            // (windowed and borderless). Default (unset): no override - behavior unchanged.
+            if (const char *wxEnv = std::getenv("PS2X_WINDOW_X"))
+            {
+                const char *wyEnv = std::getenv("PS2X_WINDOW_Y");
+                SetWindowPosition(std::atoi(wxEnv), (wyEnv && wyEnv[0]) ? std::atoi(wyEnv) : 0);
             }
             g_displayHostWidth = hostW;
             g_displayHostHeight = hostH;
@@ -1872,8 +1930,22 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
                                      GuestBranchKind kind,
                                      const char *debugName)
 {
+    // PS2X_SAVE_PROFILE probe (step-decomposition): dispatch frequency counter.
+    if (ps2FrameProf::saveProfileEnabled())
+    {
+        ps2FrameProf::gDispatchCalls.fetch_add(1u, std::memory_order_relaxed);
+    }
     ctx->pc = targetPc;
     const bool isCall = (kind == GuestBranchKind::DirectCall || kind == GuestBranchKind::IndirectCall);
+
+    // Addendum-21 block-diag (observation only): per-page entry counts for the
+    // 0x29A000-0x29E000 region (0x29ab80 CD-read family + 0x29be20-0x29c4xx
+    // crawl family). Aggregated counters only; no per-entry logging.
+    if (ps2BlockDiag::enabled() && ps2BlockDiag::inBranchDiagRange(targetPc))
+    {
+        ps2BlockDiag::branchPages()[(targetPc - 0x29A000u) >> 8].fetch_add(1u, std::memory_order_relaxed);
+        ps2BlockDiag::branchTotal().fetch_add(1u, std::memory_order_relaxed);
+    }
 
     if (ps2_log::callback_stack_diag_enabled() && (targetPc == 0x2a46b0u || targetPc == 0x145750u || targetPc == 0x145550u || targetPc == 0x144f50u || targetPc == 0x1451b0u || targetPc == 0x2a4670u || targetPc == 0x29fe20u || targetPc == 0x29fea0u || targetPc == 0x2a45f0u || targetPc == 0x283950u || targetPc == 0x143c60u || targetPc == 0x143a00u || targetPc == 0x2835f0u || targetPc == 0x15db30u || targetPc == 0x286420u || targetPc == 0x2862a0u || targetPc == 0x287010u || targetPc == 0x286a90u || targetPc == 0x29a5b0u || targetPc == 0x286d00u || targetPc == 0x288f00u || targetPc == 0x1443b0u || targetPc == 0x1435c0u || targetPc == 0x1434d0u || targetPc == 0x1433e0u || targetPc == 0x23cbb0u || targetPc == 0x247330u || targetPc == 0x24f830u || targetPc == 0x23a2d0u || targetPc == 0x23a150u)) {
         static uint32_t r004DispatchEntryReports = 0u;
@@ -1901,11 +1973,310 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
         }
     }
 
+    // Function-entry phase trace (PS2X_ENTRY_TRACE=1; default OFF = unchanged).
+    // Online 6504-wall scene-flow investigation (task 2026-12-09-ggpo-online-stage
+    // I.17): the scene/pump entry points FUN_002A3930 (scene pump caller),
+    // FUN_002A46B0 (phase switch), FUN_002A49F0 (phase-4 machine launcher) and
+    // FUN_0029FEA0 (state-14 handler) are reached only via computed-base function
+    // pointer table dispatch (static xref limit, I.16 pass12), but every such call
+    // is an IndirectCall routed through this chokepoint, so entries are observable
+    // here without resolving the static caller chain. I.82 extension adds machine-control
+    // dispatch FUN_002B9810, managers FUN_002B9DF0/FUN_002B9B60 and start functions
+    // FUN_002A3780/FUN_002A3E30 (DirectCall jal also routes through this chokepoint) to
+    // discriminate which machine-start path fires at battle entry. Logs param_1 (a0), phase
+    // ([a0+8]), +C, pump-gate slot 0x2FC7E4 ("req8774") and vblank. Aggregated:
+    // first entry per target always logged, then only on (phase, +C, req8774)
+    // change; hard cap 512 lines. Placed before the checkpointDue yield so yielded
+    // entries are still captured. Observation-only (no behaviour change).
+    if (ps2_log::entry_trace_enabled())
+    {
+        static uint32_t s_entryTraceReports = 0u;
+        static bool s_entryTraceAnnounced = false;
+        static bool s_entryTraceCapAnnounced = false;
+        static uint64_t s_poll146c70Count = 0u;
+        static uint64_t s_pollDumpVblank = 0ull;
+        static uint64_t s_sceneStateReports = 0u;
+        static uint32_t s_lastSceneEnum = 0xFFFFFFFFu;
+        static uint32_t s_lastGate8744 = 0xFFFFFFFFu;
+        static uint32_t s_lastGate874c = 0xFFFFFFFFu;
+        static uint32_t s_entryTracePhase[11] = {0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu};
+        static uint32_t s_entryTracePlusC[11] = {0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu};
+        static uint32_t s_entryTraceReq8774[11] = {0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu};
+        // I.83 root-cause probe statics: machine dispatcher invocation + dispatch-site execution counts.
+        static uint64_t s_mdispInvkCount = 0u;           // target==0x281720 (dispatcher FUN_00281720 invoked)
+        static uint64_t s_mdispExecCount = 0u;          // source==0x281824 (dispatch jalr [[obj+0x30]+0] executed)
+        static uint32_t s_mdispLastTarget = 0xFFFFFFFFu;
+        static uint32_t s_mdispReports = 0u;
+        if (!s_entryTraceAnnounced)
+        {
+            s_entryTraceAnnounced = true;
+            std::cerr << "[entry-trace] enabled targets=0x2a3930,0x2a46b0,0x2a49f0,0x29fea0,0x2a3090,0x2a3870,0x2b9810,0x2b9df0,0x2b9b60,0x2a3780,0x2a3e30 pollTarget=0x146c70 sceneState=0x30bfc1/0x2FC7B4/0x2FC7BC cap=512 aggregation=transition" << std::endl;
+        }
+        // FUN_00146c70 file-ready poll counter (I.43): aggregate only, no per-entry log.
+        if (targetPc == 0x146c70u)
+        {
+            ++s_poll146c70Count;
+        }
+        // Scene-state observation (I.45): scene enum (byte 0x30bfc1) + gate_8744/874c (word32
+        // 0x2FC7B4/0x2FC7BC). Transition-only logging (capped 256) + minimal aggregation: a milestone
+        // snapshot every 128 vblank. NOT per-frame/per-vblank. Observation-only; instrumentation may
+        // shift stop points (codegen/layout) — do not treat stop-point movement as mechanism evidence.
+        uint32_t sceneEnum = 0xFFFFFFFFu;
+        uint32_t gate8744 = 0xFFFFFFFFu;
+        uint32_t gate874c = 0xFFFFFFFFu;
+        if (rdram)
+        {
+            if (0x30bfc1u < PS2_RAM_SIZE) { sceneEnum = rdram[0x30bfc1u]; }
+            if (0x2FC7B4u + 4u <= PS2_RAM_SIZE) { std::memcpy(&gate8744, rdram + 0x2FC7B4u, sizeof(gate8744)); }
+            if (0x2FC7BCu + 4u <= PS2_RAM_SIZE) { std::memcpy(&gate874c, rdram + 0x2FC7BCu, sizeof(gate874c)); }
+        }
+        const uint64_t vblankNow = m_eeScheduler ? m_eeScheduler->currentVSyncTick() : 0ull;
+        // I.83 addendum-5 switch-probe: read [obj+2] (obj=[0x2FC5F8] machine controller) — the
+        // cond1 value the a49f0-switch inside func_281A50 tests (0x281b34 beq [obj+2],1 -> skip).
+        uint32_t obj2Val = 0xFFFFFFFFu;
+        if (rdram)
+        {
+            uint32_t objPtr = 0xFFFFFFFFu;
+            if (0x2FC5F8u + 4u <= PS2_RAM_SIZE) { std::memcpy(&objPtr, rdram + 0x2FC5F8u, sizeof(objPtr)); }
+            if (objPtr != 0xFFFFFFFFu && objPtr + 4u <= PS2_RAM_SIZE)
+            {
+                uint16_t obj2Tmp = 0u;
+                std::memcpy(&obj2Tmp, rdram + objPtr + 0x02u, sizeof(obj2Tmp));
+                obj2Val = obj2Tmp;
+            }
+        }
+        // I.83 root-cause probe: machine-dispatch gate discrimination. Dispatcher FUN_00281720
+        // (called from 0x122fb8) gates the machine dispatch at 0x281800 (bnez $v0 = func_197470()
+        // result -> skip dispatch if non-zero) before the interface jalr at 0x281824
+        // ([[obj+0x30]+0], obj=[0x2FC5F8]). Count invocations (target==0x281720) vs dispatch-site
+        // executions (source==0x281824) + log the dispatch target on change. Discriminates:
+        // invk rises but exec flat at battle => gate closed (func_197470 non-zero); invk flat =>
+        // dispatcher not invoked (machine loop dead); both rise => dispatch runs (target logged).
+        // Env-gated (PS2X_ENTRY_TRACE), transition-aggregated (target cap 64), observation-only.
+        if (targetPc == 0x281720u) { ++s_mdispInvkCount; }
+        if (sourcePc == 0x281824u)
+        {
+            ++s_mdispExecCount;
+            if (targetPc != s_mdispLastTarget && s_mdispReports < 64u)
+            {
+                s_mdispLastTarget = targetPc;
+                ++s_mdispReports;
+                std::cerr << "[machine-dispatch] vblank=" << vblankNow
+                          << " target=0x" << std::hex << targetPc
+                          << " obj2=0x" << obj2Val
+                          << " exec=" << std::dec << s_mdispExecCount
+                          << " invk=" << s_mdispInvkCount << std::endl;
+            }
+        }
+        // I.83 addendum-5 switch-probe: discriminate which condition blocks the a49f0 (entry 22)
+        // interface switch inside func_281A50 (switch path 0x281b2c-0x281b64). The path tests
+        // [obj+2]!=1 (cond1) then func_2A3020()!=0 (cond2); it calls a3020 at 0x281b40 only if
+        // cond1 passed, and a4230 at 0x281b54 only if cond2 passed (then $s1=22 -> entry 22 a49f0).
+        // Both calls are DirectCall jal -> observable here. a3020-without-a4230 => cond2 blocked;
+        // no a3020 while func_281A50 still ran (proven by dispatch target=entry1 writing [obj+0x30])
+        // => cond1 blocked ([obj+2]==1). Source-filtered (specific to the switch path), capped,
+        // observation-only, env-gated (PS2X_ENTRY_TRACE), default OFF.
+        static uint64_t s_switchA3020Calls = 0u;
+        static uint64_t s_switchA3020B1 = 0u;           // a3020 call from 0x281AF8 (Path B1, $s1==14 branch)
+        static uint64_t s_switchA4230Calls = 0u;
+        static uint32_t s_switchReports = 0u;
+        if (targetPc == 0x2A3020u && sourcePc == 0x281B40u)
+        {
+            ++s_switchA3020Calls;
+            if (s_switchReports < 32u)
+            {
+                ++s_switchReports;
+                std::cerr << "[switch-probe] vblank=" << vblankNow
+                          << " a3020-called cond1-passed([obj+2]!=1) obj2=0x" << std::hex << obj2Val << std::dec << std::endl;
+            }
+        }
+        if (targetPc == 0x2A4230u && sourcePc == 0x281B54u)
+        {
+            ++s_switchA4230Calls;
+            if (s_switchReports < 32u)
+            {
+                ++s_switchReports;
+                std::cerr << "[switch-probe] vblank=" << vblankNow
+                          << " a4230-called SWITCH-TAKEN(cond2-passed $s1=22 -> entry22 a49f0)" << std::endl;
+            }
+        }
+        // I.83 addendum-8 probe (b): Path B1 a3020 call (source 0x281AF8, $s1==14 branch). The B1
+        // switch (func_281A50 0x281aa8-0x281b0c) calls a3020 at 0x281AF8 (distinct from B2's 0x281B40)
+        // and sets $s1=22 WITHOUT a4230. Previously invisible (addendum-5 probe covered B2 only).
+        if (targetPc == 0x2A3020u && sourcePc == 0x281AF8u)
+        {
+            ++s_switchA3020B1;
+            if (s_switchReports < 32u)
+            {
+                ++s_switchReports;
+                std::cerr << "[switch-probe] vblank=" << vblankNow
+                          << " a3020-B1-called path-B1($s1==14) obj2=0x" << std::hex << obj2Val << std::dec << std::endl;
+            }
+        }
+        // I.83 addendum-8 probe (a): func_281A50 (interface setter) call logging — $a0 + source PC.
+        // Discriminates who sets the interface at battle entry ($s1=1 origin) and whether any call
+        // passes $a0=22/14/15 (which would reach the B1/B2 switch to a49f0/entry22). The battle caller
+        // 0x288EBC passes $a0=0 (->table[0]=0x28c180, NOT battle setup), so battle dispatch=table[1]
+        // came from another caller. Transition-aggregated (log on ($a0,source) change), capped 64,
+        // observation-only, env-gated (PS2X_ENTRY_TRACE), default OFF.
+        static uint64_t s_ifaceSetCalls = 0u;
+        static uint32_t s_ifaceSetLastA0 = 0xFFFFFFFFu;
+        static uint32_t s_ifaceSetLastSource = 0xFFFFFFFFu;
+        static uint32_t s_ifaceSetReports = 0u;
+        if (targetPc == 0x281A50u)
+        {
+            ++s_ifaceSetCalls;
+            const uint32_t a0 = static_cast<uint32_t>(_mm_extract_epi32(ctx->r[4], 0));
+            if ((a0 != s_ifaceSetLastA0 || sourcePc != s_ifaceSetLastSource) && s_ifaceSetReports < 64u)
+            {
+                s_ifaceSetLastA0 = a0;
+                s_ifaceSetLastSource = sourcePc;
+                ++s_ifaceSetReports;
+                std::cerr << "[iface-set] vblank=" << vblankNow
+                          << " a0=0x" << std::hex << a0
+                          << " source=0x" << sourcePc
+                          << " obj2=0x" << obj2Val
+                          << " calls=" << std::dec << s_ifaceSetCalls << std::endl;
+            }
+        }
+        // I.83 addendum-11 probe: func_281A40 (sole [obj+4] interface-request writer) call
+        // logging — $a0 (requested interface) + caller (sourcePc = the `jal func_281A40` site)
+        // + $ra + vblank + scene + obj2. Discriminates which interface requests fire around
+        // battle entry and specifically whether the 14-requester (0x2a7114) / 15-requester
+        // (0x2a9b74) in the part_015 battle region are reached: those would appear as
+        // caller=0x2a7114/0x2a9b74 with a0=0xe/0xf (the B1/B2 remap triggers to entry 22).
+        // Transition-aggregated on (a0,caller) change, capped 128; a0==14/15 also counted for
+        // the milestone dump so repeats are never fully hidden. Observation-only (read-only, no
+        // guest-state write), env-gated (PS2X_ENTRY_TRACE via enclosing block), default OFF.
+        static uint64_t s_a40Calls = 0u;
+        static uint64_t s_a40Req14 = 0u;
+        static uint64_t s_a40Req15 = 0u;
+        static uint32_t s_a40LastA0 = 0xFFFFFFFFu;
+        static uint32_t s_a40LastSource = 0xFFFFFFFFu;
+        static uint32_t s_a40Reports = 0u;
+        if (targetPc == 0x281A40u)
+        {
+            ++s_a40Calls;
+            const uint32_t a40a0 = static_cast<uint32_t>(_mm_extract_epi32(ctx->r[4], 0));
+            const uint32_t a40ra = static_cast<uint32_t>(_mm_extract_epi32(ctx->r[31], 0));
+            if (a40a0 == 0xEu) { ++s_a40Req14; }
+            if (a40a0 == 0xFu) { ++s_a40Req15; }
+            if ((a40a0 != s_a40LastA0 || sourcePc != s_a40LastSource) && s_a40Reports < 128u)
+            {
+                s_a40LastA0 = a40a0;
+                s_a40LastSource = sourcePc;
+                ++s_a40Reports;
+                std::cerr << "[a40-req] vblank=" << vblankNow
+                          << " a0=0x" << std::hex << a40a0
+                          << " caller=0x" << sourcePc
+                          << " ra=0x" << a40ra
+                          << " obj2=0x" << obj2Val
+                          << " scene=0x" << sceneEnum
+                          << " calls=" << std::dec << s_a40Calls << std::endl;
+            }
+        }
+        if ((sceneEnum != s_lastSceneEnum || gate8744 != s_lastGate8744 || gate874c != s_lastGate874c)
+            && s_sceneStateReports < 256u)
+        {
+            s_lastSceneEnum = sceneEnum;
+            s_lastGate8744 = gate8744;
+            s_lastGate874c = gate874c;
+            ++s_sceneStateReports;
+            std::cerr << "[scene-state] vblank=" << vblankNow
+                      << " scene=0x" << std::hex << sceneEnum
+                      << " gate8744=0x" << gate8744
+                      << " gate874c=0x" << gate874c << std::dec << std::endl;
+        }
+        // Periodic milestone dump every 128 vblank (fixed interval, not per-frame): poll count + scene/gate snapshot.
+        if (m_eeScheduler && vblankNow >= s_pollDumpVblank + 128ull)
+        {
+            s_pollDumpVblank = vblankNow;
+            std::cerr << "[entry-trace] vblank=" << vblankNow
+                      << " poll146c70=" << s_poll146c70Count
+                      << " mdisp_invk=" << s_mdispInvkCount
+                      << " mdisp_exec=" << s_mdispExecCount
+                      << " switch_a3020=" << s_switchA3020Calls
+                      << " switch_a3020b1=" << s_switchA3020B1
+                      << " switch_a4230=" << s_switchA4230Calls
+                      << " iface_set=" << s_ifaceSetCalls
+                      << " a40_calls=" << s_a40Calls
+                      << " a40_14=" << s_a40Req14
+                      << " a40_15=" << s_a40Req15
+                      << " obj2=0x" << std::hex << obj2Val
+                      << " scene=0x" << sceneEnum
+                      << " gate8744=0x" << gate8744
+                      << " gate874c=0x" << gate874c << std::dec << std::endl;
+        }
+        const uint32_t entrySlot =
+            (targetPc == 0x2a3930u) ? 0u :
+            (targetPc == 0x2a46b0u) ? 1u :
+            (targetPc == 0x2a49f0u) ? 2u :
+            (targetPc == 0x29fea0u) ? 3u :
+            (targetPc == 0x2a3090u) ? 4u :
+            (targetPc == 0x2a3870u) ? 5u :
+            (targetPc == 0x2b9810u) ? 6u :
+            (targetPc == 0x2b9df0u) ? 7u :
+            (targetPc == 0x2b9b60u) ? 8u :
+            (targetPc == 0x2a3780u) ? 9u :
+            (targetPc == 0x2a3e30u) ? 10u : 11u;
+        if (entrySlot < 11u)
+        {
+            if (s_entryTraceReports >= 512u)
+            {
+                if (!s_entryTraceCapAnnounced)
+                {
+                    s_entryTraceCapAnnounced = true;
+                    std::cerr << "[entry-trace] cap=512 reached - suppressing further lines" << std::endl;
+                }
+            }
+            else
+            {
+                const uint32_t a0 = static_cast<uint32_t>(_mm_extract_epi32(ctx->r[4], 0));
+                uint32_t phase = 0xFFFFFFFFu;
+                uint32_t plusC = 0xFFFFFFFFu;
+                if (rdram && a0 <= PS2_RAM_SIZE - 0x10u)
+                {
+                    std::memcpy(&phase, rdram + a0 + 0x08u, sizeof(phase));
+                    std::memcpy(&plusC, rdram + a0 + 0x0Cu, sizeof(plusC));
+                }
+                uint32_t req8774 = 0xFFFFFFFFu;
+                if (rdram)
+                {
+                    req8774 = rdram[0x2FC7E4u];
+                }
+                if (s_entryTracePhase[entrySlot] != phase ||
+                    s_entryTracePlusC[entrySlot] != plusC ||
+                    s_entryTraceReq8774[entrySlot] != req8774)
+                {
+                    s_entryTracePhase[entrySlot] = phase;
+                    s_entryTracePlusC[entrySlot] = plusC;
+                    s_entryTraceReq8774[entrySlot] = req8774;
+                    ++s_entryTraceReports;
+                    const uint64_t vblank = m_eeScheduler ? m_eeScheduler->currentVSyncTick() : 0ull;
+                    std::cerr << "[entry-trace] vblank=" << vblank
+                              << " target=0x" << std::hex << targetPc
+                              << " source=0x" << sourcePc
+                              << " kind=" << describeGuestBranchKind(kind)
+                              << " a0=0x" << a0
+                              << " phase=0x" << phase
+                              << " plusC=0x" << plusC
+                              << std::dec
+                              << " req8774=" << req8774
+                              << " poll146c70=" << s_poll146c70Count << std::endl;
+                }
+            }
+        }
+    }
+
     // Every inter-function transfer is also a deterministic EE safe point.
     // Backward edges inside generated functions use eeCheckpointDue(), while
     // this charge bounds straight-line call chains that have no local loop.
     if (m_eeScheduler && m_eeScheduler->checkpointDue(EeScheduler::kGuestDispatchCycles))
     {
+        if (ps2BlockDiag::enabled())
+        {
+            ps2BlockDiag::branchYield().fetch_add(1u, std::memory_order_relaxed);
+        }
         return false;
     }
 
@@ -2696,6 +3067,11 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
         ~DispatchDepthGuard() { --depth; }
     } dispatchDepthGuard(r004DispatchDepth);
 
+    // Addendum-21 block-diag (observation only): in-flight marker for nested
+    // guest-branch target execution (nesting-safe: inner sceCdRead/syscall/
+    // readHostRange guards take over and restore this op on exit).
+    const ps2BlockDiag::Guard bdBranchGuard(ps2BlockDiag::kOpGuestBranch, targetPc, sourcePc, static_cast<uint32_t>(kind), targetPc);
+
     targetFn(rdram, ctx, this);
 
     if (isStopRequested() || ctx->pc == 0u)
@@ -2768,6 +3144,35 @@ void PS2Runtime::handleSyscall(uint8_t *rdram, R5900Context *ctx, uint32_t encod
     const uint32_t syscallId = (encodedSyscallId != 0u)
                                    ? encodedSyscallId
                                    : getRegU32(ctx, 3); // $v1 / $3 is the EE kernel syscall number
+
+    // Addendum-21 block-diag (observation only): in-flight marker + per-id
+    // duration aggregates for every syscall. A stall with op=kOpSyscall and a
+    // large opAgeUs is a native block inside the syscall handler; the per-id
+    // counters expose syscall storms without the MAIN_SEMA_DIAG dedup.
+    if (ps2BlockDiag::enabled())
+    {
+        const ps2BlockDiag::Guard bdGuard(ps2BlockDiag::kOpSyscall, syscallId, getRegU32(ctx, 4), getRegU32(ctx, 5), ctx->pc);
+        const uint64_t bdT0 = ps2BlockDiag::nowUs();
+        const bool bdHandled = ps2_syscalls::dispatchNumericSyscall(syscallId, rdram, ctx, this);
+        const uint64_t bdDur = ps2BlockDiag::nowUs() - bdT0;
+        auto &bdAgg = ps2BlockDiag::syscallAgg()[ps2BlockDiag::syscallSlot(syscallId)];
+        bdAgg.count.fetch_add(1u, std::memory_order_relaxed);
+        uint64_t bdPrev = bdAgg.maxUs.load(std::memory_order_relaxed);
+        while (bdDur > bdPrev && !bdAgg.maxUs.compare_exchange_weak(bdPrev, bdDur, std::memory_order_relaxed))
+        {
+        }
+        if (bdDur > ps2BlockDiag::slowThresholdUs())
+        {
+            ps2BlockDiag::logSlow("syscall", bdDur, syscallId, getRegU32(ctx, 4), ctx->pc);
+        }
+        if (bdHandled)
+        {
+            return;
+        }
+        // God help you
+        ps2_syscalls::TODO(rdram, ctx, this, encodedSyscallId);
+        return;
+    }
 
     if (ps2_syscalls::dispatchNumericSyscall(syscallId, rdram, ctx, this))
     {
@@ -4065,6 +4470,12 @@ void PS2Runtime::setConnectionBadge(const char *text)
 
 void PS2Runtime::run()
 {
+    // I.76b diagnostics (observation only): record the main thread id hash for
+    // scheduler event-mutex owner attribution.
+    if (m_eeScheduler)
+    {
+        m_eeScheduler->noteMainThread();
+    }
     m_stopRequested.store(false, std::memory_order_relaxed);
     ps2_stubs::resetSifState();
     resetIop();
@@ -4128,6 +4539,65 @@ void PS2Runtime::run()
         }
         gameThreadFinished.store(true, std::memory_order_release); });
 
+    // Addendum-23 single-mode nav injection (PS2X_ONLINE_NAV; default OFF = unchanged):
+    // reuse the online-mode START-press nav script so two single-mode instances can
+    // reach battle entry without a GGPO session — contention vs online-sync
+    // discrimination (user directive 2026-12-14). Env-gated: unset = no thread,
+    // behavior unchanged. The driver computes the button mask from the scheduler
+    // vblank tick (frame-accurate; same window semantics as the online loop) and
+    // pushes it through the existing injected-mask path (readState top priority,
+    // ps2_pad.cpp). Read-only w.r.t. scheduler/game state; joined before gameThread.
+    std::thread navDriverThread;
+    std::atomic<bool> navDriverStop{false};
+    if (const char *navEnv = std::getenv("PS2X_ONLINE_NAV"))
+    {
+        if (navEnv[0] != '\0')
+        {
+            std::vector<std::pair<uint64_t, uint64_t>> navWindows;
+            {
+                std::string navSpec(navEnv);
+                size_t navPos = 0;
+                while (navPos < navSpec.size())
+                {
+                    size_t navBar = navSpec.find('|', navPos);
+                    if (navBar == std::string::npos) navBar = navSpec.size();
+                    const std::string navItem = navSpec.substr(navPos, navBar - navPos);
+                    const size_t navColon = navItem.find(':');
+                    if (navColon != std::string::npos)
+                    {
+                        navWindows.emplace_back(std::strtoull(navItem.substr(0, navColon).c_str(), nullptr, 10),
+                                                std::strtoull(navItem.substr(navColon + 1).c_str(), nullptr, 10));
+                    }
+                    navPos = navBar + 1;
+                }
+            }
+            if (!navWindows.empty() && m_eeScheduler)
+            {
+                navDriverThread = std::thread([this, &navDriverStop, navWindows]()
+                {
+                    ThreadNaming::SetCurrentThreadName("NavDriver");
+                    const uint16_t kNavStartPressed = 0xFFF7u; // PAD_START (0x0008) cleared, active-low
+                    while (!navDriverStop.load(std::memory_order_relaxed))
+                    {
+                        const uint64_t frame = m_eeScheduler->currentVSyncTick();
+                        uint16_t buttons = 0xFFFFu;
+                        for (const auto &nv : navWindows)
+                        {
+                            if (frame >= nv.first && frame < nv.first + nv.second)
+                            {
+                                buttons = kNavStartPressed;
+                                break;
+                            }
+                        }
+                        padBackend().setInjectedMask(buttons, true);
+                        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                    }
+                });
+                RUNTIME_LOG("[run:nav-driver] PS2X_ONLINE_NAV windows active; injected mask follows vblank tick\n");
+            }
+        }
+    }
+
     // Single-mode frame-timing diagnostic (PS2X_FRAME_TIMING=1): a lightweight observer
     // thread logs (vblank, elapsed_s) whenever the scheduler vblank advances, so the
     // battle-window ms/vblank can be isolated from boot/menu. Additive and env-gated:
@@ -4159,17 +4629,67 @@ void PS2Runtime::run()
         {
             ThreadNaming::SetCurrentThreadName("FrameTiming");
             const auto ftStart = std::chrono::steady_clock::now();
+            // Aggregated window writes (PS2X_FRAME_TIMING_THROTTLE_MS>0; user directive
+            // 2026-12-13): one enriched [frame-timing] line per throttle interval instead
+            // of per-vblank-change writes (~5ms flush on S: each). Legacy (unset/0)
+            // unchanged. frame-prof writes remain per-vblank (not used by speed runs).
+            const uint64_t ftThrottleMs = []() -> uint64_t
+            {
+                const char *v = std::getenv("PS2X_FRAME_TIMING_THROTTLE_MS");
+                if (v == nullptr || *v == '\0') { return 0ull; }
+                const unsigned long parsed = std::strtoul(v, nullptr, 10);
+                return parsed > 0ul ? static_cast<uint64_t>(parsed) : 0ull;
+            }();
             uint64_t ftLastVblank = 0;
             bool ftFirst = true;
             bool pfFirst = true;
+            uint64_t ftWinFrames = 0;
+            auto ftLastWrite = ftStart;
             uint64_t pfLastWallNs = 0, pfLastProc = 0, pfLastGame = 0, pfLastVifGif = 0, pfLastGs = 0;
+            // Wall watchdog (single mode; PS2X_WALL_WATCHDOG_MS>0; default OFF = no
+            // change): when vblank stops advancing for the threshold, dump the EE
+            // kernel snapshot (thread states + semaphore counts + key guest slots +
+            // live dispatch pc/ra) so the battle-entry wall's primary block is
+            // identifiable at the stall (th1/sema5 GsCallback vs th3/sema9 RPC vs
+            // th4/sema10 pump vs active-flag gp-0x78DC). Mirrors the online observer
+            // in main.cpp; added for addendum-25 root-cause discrimination (i89/i90).
+            // Observation-only, read-only, outside step(), capped at 8 dumps/episode.
+            const uint64_t wdWatchdogMs = []() -> uint64_t
+            {
+                const char *v = std::getenv("PS2X_WALL_WATCHDOG_MS");
+                if (v == nullptr || *v == '\0') { return 0ull; }
+                const unsigned long parsed = std::strtoul(v, nullptr, 10);
+                return parsed > 0ul ? static_cast<uint64_t>(parsed) : 0ull;
+            }();
+            auto wdStallStart = ftStart;
+            auto wdLastDump = ftStart;
+            int wdDumpCount = 0;
+            uint64_t wdLastVblank = 0;
+            auto wdRead32 = [&](uint32_t addr) -> uint32_t
+            {
+                uint32_t val = 0;
+                const uint8_t *rd = m_memory.getRDRAM();
+                if (rd != nullptr && static_cast<size_t>(addr) + 4u <= 0x2000000u)
+                {
+                    std::memcpy(&val, rd + addr, sizeof(val));
+                }
+                return val;
+            };
             while (!isStopRequested() && !gameThreadFinished.load(std::memory_order_acquire))
             {
                 const uint64_t vb = m_eeScheduler ? m_eeScheduler->currentVSyncTick() : 0ull;
+                const auto ftNow = std::chrono::steady_clock::now();
                 if (ftFirst || vb != ftLastVblank)
                 {
-                    const double el = std::chrono::duration<double>(std::chrono::steady_clock::now() - ftStart).count();
-                    std::cerr << "[frame-timing] vblank=" << vb << " elapsed_s=" << el << std::endl;
+                    if (ftThrottleMs == 0ull)
+                    {
+                        const double el = std::chrono::duration<double>(ftNow - ftStart).count();
+                        std::cerr << "[frame-timing] vblank=" << vb << " elapsed_s=" << el << std::endl;
+                    }
+                    if (!ftFirst)
+                    {
+                        ftWinFrames += vb - ftLastVblank;
+                    }
                     ftLastVblank = vb;
                     ftFirst = false;
                     if (frameProfEnabled)
@@ -4209,6 +4729,95 @@ void PS2Runtime::run()
                         pfLastGame = game100ns;
                         pfLastVifGif = vifGif;
                         pfLastGs = gs;
+                    }
+                }
+                if (ftThrottleMs > 0ull)
+                {
+                    const double sinceWrite = std::chrono::duration<double>(ftNow - ftLastWrite).count();
+                    if (sinceWrite * 1000.0 >= static_cast<double>(ftThrottleMs))
+                    {
+                        const double el = std::chrono::duration<double>(ftNow - ftStart).count();
+                        const double rate = sinceWrite > 0.0
+                                                ? static_cast<double>(ftWinFrames) / sinceWrite : 0.0;
+                        std::cerr << "[frame-timing] vblank=" << ftLastVblank << " elapsed_s=" << el
+                                  << " win_s=" << sinceWrite << " win_frames=" << ftWinFrames
+                                  << " win_rate_r=" << rate << std::endl;
+                        ftWinFrames = 0;
+                        ftLastWrite = ftNow;
+                    }
+                }
+                if (wdWatchdogMs > 0ull && m_eeScheduler)
+                {
+                    if (vb != wdLastVblank)
+                    {
+                        wdLastVblank = vb;
+                        wdStallStart = ftNow;
+                        wdDumpCount = 0;
+                    }
+                    else if (wdDumpCount < 8)
+                    {
+                        const double wdIdleMs = std::chrono::duration<double, std::milli>(ftNow - wdStallStart).count();
+                        const double wdSinceDump = std::chrono::duration<double, std::milli>(ftNow - wdLastDump).count();
+                        if (wdIdleMs >= static_cast<double>(wdWatchdogMs) &&
+                            (wdDumpCount == 0 || wdSinceDump >= 2.0 * static_cast<double>(wdWatchdogMs)))
+                        {
+                            ++wdDumpCount;
+                            wdLastDump = ftNow;
+                            const EeKernelSnapshot ss = m_eeScheduler->snapshot();
+                            std::ostringstream snap;
+                            snap << "[stall-snapshot] vblank=" << vb
+                                 << " elapsed_s=" << std::chrono::duration<double>(ftNow - ftStart).count()
+                                 << " idle_ms=" << static_cast<long long>(wdIdleMs)
+                                 << " dump=" << wdDumpCount
+                                 << " seq=" << ss.sequence
+                                 << " eeCycle=" << ss.eeCycle
+                                 << " running=" << ss.runningThreadId
+                                 << " nthreads=" << ss.threads.size();
+                            for (const auto &t : ss.threads)
+                            {
+                                snap << " th(id=" << t.id
+                                     << " st=" << static_cast<int>(t.status)
+                                     << " wr=" << static_cast<int>(t.waitReason)
+                                     << " wid=" << t.waitId
+                                     << " pc=0x" << std::hex << t.pc
+                                     << " ra=0x" << t.ra << std::dec
+                                     << " wv=" << t.waitEnterVblank
+                                     << " wc=" << t.waitCount
+                                     << " ir=" << (t.inReadyQueue ? 1 : 0)
+                                     << " pr=" << t.readyQueuePriority << ")";
+                            }
+                            for (const auto &s : ss.semaphores)
+                            {
+                                snap << " sm(id=" << s.id << " c=" << s.count
+                                     << " max=" << s.maxCount << " w=" << s.waiters
+                                     << " sig=" << s.signalCount
+                                     << " lastSigTh=" << s.lastSignalerThreadId << ")";
+                            }
+                            for (const auto &f : ss.eventFlags)
+                            {
+                                snap << " fl(id=" << f.id << " b=0x" << std::hex << f.bits
+                                     << std::dec << " w=" << f.waiters << ")";
+                            }
+                            snap << " act_78dc=" << wdRead32(0x2FC794u)
+                                 << " pumpgate_788c=" << wdRead32(0x2FC7E4u)
+                                 << " pump_prod_78d4=" << wdRead32(0x2FC79Cu)
+                                 << " pump_cons_78d8=" << wdRead32(0x2FC798u)
+                                 << " rpc_prod_78e0=" << wdRead32(0x2FC790u)
+                                 << " rpc_cons_78e8=" << wdRead32(0x2FC788u)
+                                 << " pumpstop_7aa8=" << wdRead32(0x2FC5C8u)
+                                 << " state9c=" << wdRead32(0x39249Cu)
+                                 << " stage_a0=" << wdRead32(0x3924A0u)
+                                 << " inflight_b4=" << wdRead32(0x3924B4u);
+                            EeLiveGuestInfo lgi{};
+                            if (m_eeScheduler->liveGuestInfo(lgi))
+                            {
+                                snap << " liveTid=" << lgi.threadId
+                                     << " guestExec=" << (lgi.executing ? 1 : 0)
+                                     << " livePc=0x" << std::hex << lgi.pc
+                                     << " liveRa=0x" << lgi.ra << " liveSp=0x" << lgi.sp << std::dec;
+                            }
+                            std::cerr << snap.str() << std::endl;
+                        }
                     }
                 }
                 std::this_thread::sleep_for(std::chrono::milliseconds(20));
@@ -5286,6 +5895,12 @@ void PS2Runtime::run()
     RUNTIME_LOG("[run:main-loop-exit]\n");
     std::cout.flush();
     requestStop();
+    navDriverStop.store(true, std::memory_order_relaxed);
+    if (navDriverThread.joinable())
+    {
+        navDriverThread.join();
+    }
+    padBackend().setInjectedMask(0xFFFFu, false);
     if (frameTimingThread.joinable())
     {
         frameTimingThread.join();
@@ -5433,21 +6048,58 @@ namespace
 
 void PS2Runtime::saveState(GameState &out)
 {
+    // PS2X_SAVE_PROFILE probe (perf item1): full-save (base frame / dump) timing.
+    const bool sp = ps2FrameProf::saveProfileEnabled();
+    const uint64_t spT0 = sp ? ps2FrameProf::nowNs() : 0u;
     out.rdram.assign(m_memory.getRDRAM(), m_memory.getRDRAM() + PS2_RAM_SIZE);
     // Delta-encoding output fields (§14.1-A): full save clears them.
     out.rdramDeltaEncoded = false;
     out.rdramDirtyPages.clear();
     out.rdramDirtyData.clear();
     saveStateRemainder(out);
+    if (sp)
+    {
+        ps2FrameProf::gSaveFullCalls.fetch_add(1u, std::memory_order_relaxed);
+        ps2FrameProf::gSaveFullNs.fetch_add(ps2FrameProf::nowNs() - spT0, std::memory_order_relaxed);
+    }
 }
 
 void PS2Runtime::saveStateRemainder(GameState &out)
 {
     PS2Memory &mem = m_memory;
+    // PS2X_SAVE_PROFILE probe (perf item1): per-section timing accumulators
+    // (inert when the env is unset; one-shot dump at run end).
+    const bool sp = ps2FrameProf::saveProfileEnabled();
+    uint64_t spT = sp ? ps2FrameProf::nowNs() : 0u;
+    auto mark = [&](int idx)
+    {
+        if (sp)
+        {
+            const uint64_t n = ps2FrameProf::nowNs();
+            ps2FrameProf::gRemSectNs[idx].fetch_add(n - spT, std::memory_order_relaxed);
+            spT = n;
+        }
+    };
 
     out.scratchpad.assign(mem.getScratchpad(), mem.getScratchpad() + PS2_SCRATCHPAD_SIZE);
+    mark(ps2FrameProf::kRemScratchpad);
     out.iopRam.assign(mem.getIOPRAM(), mem.getIOPRAM() + kIopRamSize);
-    out.gsVram.assign(mem.getGSVRAM(), mem.getGSVRAM() + PS2_GS_VRAM_SIZE);
+    mark(ps2FrameProf::kRemIopRam);
+    // P1 (perf item1, 2026-12-16): GPU GS (pcsx2gs) keeps the authoritative
+    // VRAM inside the backend; the runtime mirror is only written at backend
+    // hand-off (GS::setRasterBackend) and is static during play, so the 4MB
+    // per-save copy is pure overhead in GPU mode. CPU GS mode rasterizes into
+    // the mirror and keeps the full copy. Restore side needs no change: the
+    // size check (in.gsVram.size() == PS2_GS_VRAM_SIZE) skips empty vectors.
+    if (pcsx2gs::active())
+    {
+        out.gsVram.clear();
+    }
+    else
+    {
+        out.gsVram.assign(mem.getGSVRAM(), mem.getGSVRAM() + PS2_GS_VRAM_SIZE);
+    }
+    mark(ps2FrameProf::kRemGsVram);
 
     copyGsRegisters(out.gs, mem.gs());
     out.vif0 = mem.vif0_regs;
@@ -5456,6 +6108,7 @@ void PS2Runtime::saveStateRemainder(GameState &out)
     {
         out.dma[i] = mem.dma_regs[i];
     }
+    mark(ps2FrameProf::kRemGsRegs);
 
     for (int i = 0; i < 4; ++i)
     {
@@ -5466,6 +6119,7 @@ void PS2Runtime::saveStateRemainder(GameState &out)
         out.eeTimers[static_cast<size_t>(i)].hold = t.hold;
         out.eeTimers[static_cast<size_t>(i)].clockRemainder = t.clockRemainder;
     }
+    mark(ps2FrameProf::kRemEeTimers);
 
     out.tlb.clear();
     out.tlb.reserve(mem.m_tlbEntries.size());
@@ -5478,8 +6132,10 @@ void PS2Runtime::saveStateRemainder(GameState &out)
         s.valid = entry.valid;
         out.tlb.push_back(s);
     }
+    mark(ps2FrameProf::kRemTlb);
 
     out.ioRegisters = mem.m_ioRegisters;
+    mark(ps2FrameProf::kRemIoRegisters);
     if (mem.m_vu0Code != nullptr)
     {
         out.vu0Code.assign(mem.m_vu0Code, mem.m_vu0Code + PS2_VU0_CODE_SIZE);
@@ -5487,6 +6143,7 @@ void PS2Runtime::saveStateRemainder(GameState &out)
         out.vu1Code.assign(mem.m_vu1Code, mem.m_vu1Code + PS2_VU1_CODE_SIZE);
         out.vu1Data.assign(mem.m_vu1Data, mem.m_vu1Data + PS2_VU1_DATA_SIZE);
     }
+    mark(ps2FrameProf::kRemVuCodeData);
     out.codeRegions.clear();
     out.codeRegions.reserve(mem.m_codeRegions.size());
     for (const auto &region : mem.m_codeRegions)
@@ -5497,6 +6154,7 @@ void PS2Runtime::saveStateRemainder(GameState &out)
         s.modified = region.modified;
         out.codeRegions.push_back(std::move(s));
     }
+    mark(ps2FrameProf::kRemCodeRegions);
 
     out.rng = ps2_stubs::getRandState();
     out.cpu = m_cpuContext;
@@ -5518,27 +6176,33 @@ void PS2Runtime::saveStateRemainder(GameState &out)
         s.free = block.free;
         out.guestHeapBlocks.push_back(s);
     }
+    mark(ps2FrameProf::kRemRngCpuHeap);
 
     // §14.2 transient-consistency capture (mid-run save/restore, D3).
     captureTransientState(out);
+    mark(ps2FrameProf::kRemTransient);
 
     // P2-b stage 1: RPC/SIF/audio host state (D3 subsystem rewind, §14.4).
     ps2_syscalls::captureRpcHostState(out.rpc);
     ps2_stubs::captureSifHostState(out.sif);
     ps2_stubs::captureAudioStubState(out.audio);
+    mark(ps2FrameProf::kRemRpcSifAudio);
 
     // P2-b stage 2: VU0/VU1 interpreter execution state (D3 subsystem rewind).
     m_vu0.captureState(out.vu0Interpreter);
     m_vu1.captureState(out.vu1Interpreter);
+    mark(ps2FrameProf::kRemVuInterpreter);
 
     // P2-b stage 3: full IOP emulator state rewind (D3 subsystem rewind).
     if (m_iopSubsystem)
         m_iopSubsystem->captureState(out.iopState);
+    mark(ps2FrameProf::kRemIopSubsystem);
 
     if (m_eeScheduler)
     {
         m_eeScheduler->saveState(out.scheduler);
     }
+    mark(ps2FrameProf::kRemScheduler);
 }
 
 void PS2Runtime::loadState(const GameState &in)
@@ -5737,6 +6401,9 @@ void PS2Runtime::restoreTransientState(PS2Memory &mem, const GameState &in)
 
 void PS2Runtime::saveStateDelta(GameState &out)
 {
+    // PS2X_SAVE_PROFILE probe (perf item1): split dirty-page collection vs remainder.
+    const bool sp = ps2FrameProf::saveProfileEnabled();
+    const uint64_t spT0 = sp ? ps2FrameProf::nowNs() : 0u;
     // §14.1-A: rdram as dirty-page list (bitmap since the last delta save /
     // tracking reset); the bitmap is consumed (cleared per page) by this call.
     out.rdramDeltaEncoded = true;
@@ -5761,7 +6428,24 @@ void PS2Runtime::saveStateDelta(GameState &out)
             }
         }
     }
+    const uint64_t spT1 = sp ? ps2FrameProf::nowNs() : 0u;
+    if (sp)
+    {
+        ps2FrameProf::gSaveDeltaCalls.fetch_add(1u, std::memory_order_relaxed);
+        ps2FrameProf::gSaveDeltaDirtyNs.fetch_add(spT1 - spT0, std::memory_order_relaxed);
+        const uint64_t pages = out.rdramDirtyPages.size();
+        ps2FrameProf::gSaveDirtyPagesTotal.fetch_add(pages, std::memory_order_relaxed);
+        uint64_t prevMax = ps2FrameProf::gSaveDirtyPagesMax.load(std::memory_order_relaxed);
+        while (pages > prevMax &&
+               !ps2FrameProf::gSaveDirtyPagesMax.compare_exchange_weak(prevMax, pages, std::memory_order_relaxed))
+        {
+        }
+    }
     saveStateRemainder(out);
+    if (sp)
+    {
+        ps2FrameProf::gSaveDeltaRemainderNs.fetch_add(ps2FrameProf::nowNs() - spT1, std::memory_order_relaxed);
+    }
 }
 
 void PS2Runtime::loadStateDelta(const GameState &in)
@@ -5879,6 +6563,17 @@ bool PS2Runtime::step(const FrameInput &frame)
     }
     // Frame-locked logical input injection (top priority in readState, §14.2).
     padBackend().setInjectedMask(static_cast<uint16_t>(frame.buttons), true);
+    // Per-port P2 injection (item 1, 2026-12-14): 2-player GGPO sessions arm
+    // the P2 (port 1) override; single-input callers disarm it (legacy
+    // all-port mask). Both stores precede the guest run below, so readState
+    // never observes a torn pair within a frame.
+    padBackend().setInjectedMaskP2(frame.buttons2, frame.useButtons2);
+    // Collapse watchdog (PS2X_ONLINE_COLLAPSE_*) REMOVED 2026-12-12: its presence
+    // (the only source delta vs the healthy pre-watchdog exe) correlated with a
+    // deterministic online boot-stuck (4/4 runs, eeCycle-identical, blocked-wait on
+    // sema4/5/9/10 @ vblank ~509) that a full clean rebuild did NOT fix. The block
+    // was read-only w.r.t. guest state (mechanism unresolved - see task record), so
+    // this is an elimination-based revert to the known-healthy step() skeleton.
     const uint64_t before = m_eeScheduler->vsyncTick();
     m_eeScheduler->setTargetVSyncTick(before + 1u);
     m_eeScheduler->run();
@@ -5889,6 +6584,25 @@ bool PS2Runtime::step(const FrameInput &frame)
     {
         std::cerr << "[step] frame=" << frame.frameNumber
                   << " did not advance (scheduler stopped?)" << std::endl;
+    }
+    // Item 1 scheduled capture (env-gated; unset = off). Frame boundary: the
+    // guest is paused, so the live GS read in snapshot() is quiescent.
+    // Rollback re-simulation may re-capture the same tick; the content is
+    // deterministic, so the overwrite is identical (no-op in practice).
+    const OnlineCaptureCfg &capCfg = onlineCaptureCfg();
+    if (capCfg.enabled && advanced)
+    {
+        const uint64_t capTick = m_eeScheduler->vsyncTick();
+        if (std::binary_search(capCfg.ticks.begin(), capCfg.ticks.end(), capTick))
+        {
+            std::error_code ec;
+            std::filesystem::create_directories(capCfg.dir, ec);
+            const std::string pngPath =
+                capCfg.dir + "/capture_f" + std::to_string(capTick) + ".png";
+            const int snapResult = pcsx2gs::snapshot(pngPath);
+            std::cerr << "[r013:capture] vblank=" << capTick << " path=" << pngPath
+                      << " result=" << snapResult << std::endl;
+        }
     }
     return advanced;
 }

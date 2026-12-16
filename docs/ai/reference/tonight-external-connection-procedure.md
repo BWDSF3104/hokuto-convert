@@ -5,7 +5,7 @@
 
 ## A. ノートPC側 準備物
 
-1. 持ち出し一式 `scratch/dist/<OutName>/`: ps2EntryRunner.exe（判定 Release LTCG）＋ runtime DLL 一式（GGPO.dll 含む）＋ pcsx2gs.dll ＋ resources/ ＋ runner_config\settings.ini ＋ data/（ゲームデータ一式・git 同梱なし・ローカル提供）＋ README.md ＋ start_demo.bat ＋ collect_failure_logs.ps1。zip 成果物: `scratch/dist/<OutName>.zip`（実測値は `docs/ai/reference/dist-packaging.md` §zip 参照）。
+1. 持ち出し一式 `scratch/dist/<OutName>/`: ps2EntryRunner.exe（判定 Release LTCG）＋ runtime DLL 一式（GGPO.dll 含む）＋ pcsx2gs.dll ＋ resources/ ＋ runner_config\settings.ini ＋ data/（ゲームデータ一式・git 同梱なし・ローカル提供）＋ README.md ＋ start_demo.bat ＋ collect_failure_logs.ps1。zip 成果物: `scratch/dist/<OutName>.zip`（実測値は `docs/ai/reference/dist-packaging.md` §zip 参照）。**現行持ち出し pkg: `hokuto_online_20261216_flip`**（flip exe・manifest `81c6e23af9f9501b`・zip 1071.3MB・SHA256 `A5345026AF7B95A2DE8CA1884C3353E1F41A06EDC7168A902C6511EB167925D2`・展開同一性 62/62 ALL_MATCH・**C1 lazy＋flush mask=31 既定ON adopted**＝env 操作不要・無効化経路 `PS2X_EE_TIMER_LAZY=0` は README 記載・午前 pkg `hokuto_online_20261216`（BCF8…・flip 前 exe）は superseded）。
 2. GPU GS 必須（pcsx2gs）・CPU GS 禁止（GPU 初期化失敗時はエラー終了）。GPU ドライバ更新を推奨。
 3. コントローラ任意（DualSense 系は `-LocalInput hid -PadVidPid <VID:PID>`・無ければ script/no-input）。
 4. ファイアウォール rule（管理者 PowerShell・ユーザー承認後・peer IP scoped・Private）:

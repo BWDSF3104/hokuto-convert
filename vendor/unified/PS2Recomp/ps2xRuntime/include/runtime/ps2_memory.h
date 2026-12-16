@@ -351,8 +351,53 @@ public:
     // EE timers advance from the scheduler's emulated EE-cycle clock. The
     // returned mask uses bits 0..3 for newly raised TIM0..TIM3 interrupts.
     uint32_t advanceEeTimers(uint64_t eeCycles) noexcept;
+    // C1 lazy-eval probe isolation (PS2X_EE_TIMER_LAZY / PS2X_EE_LAZY_SCOPE):
+    // advanceEeTimers splits into these parts so the scheduler can defer only one
+    // component. scope=timers (1) runs IPU/GIF per call and defers the timer loop;
+    // scope=ipugif (2) runs the timer loop per call and defers IPU/GIF; scope=all (0,
+    // default) defers everything (original probe). advanceEeTimers == the three in
+    // order, so the non-lazy path is behavior-identical. Default behavior unchanged.
+    void advanceIpuCycles(uint64_t eeCycles) noexcept;
+    void clearGifFqc() noexcept;
+    uint32_t advanceTimerCounters(uint64_t eeCycles) noexcept;
     [[nodiscard]] uint64_t cyclesUntilNextEeTimerInterrupt() const noexcept;
     void resetEeTimers() noexcept;
+
+    // C1 build 2 (parameterized flush mechanism, PS2X_EE_LAZY_FLUSH bitmask, pushed
+    // by the scheduler at init; inert when the mask is 0 = original probe): deferred
+    // EE-timer cycles and the flushed-but-undispatched IRQ mask are owned here so the
+    // MMIO read/write paths and the scheduler's query can flush before observing or
+    // mutating timer state. The scheduler drains the mask into its dispatch queue in
+    // processPendingEvents. Flush bits:
+    static constexpr uint32_t kEeTimerFlushReadBit = 1u;      // flush before COUNT/MODE reads
+    static constexpr uint32_t kEeTimerFlushWriteBit = 2u;     // flush before any timer write
+    static constexpr uint32_t kEeTimerFlushQueryBit = 4u;     // flush before next-deadline query
+    static constexpr uint32_t kEeTimerFlushVblankBit = 8u;    // flush at processPendingEvents top
+    static constexpr uint32_t kEeTimerFlushDeadlineBit = 16u; // timer deadline in checkpointDue
+    enum EeTimerFlushTrigger : int
+    {
+        kEeTimerFlushRead = 0,
+        kEeTimerFlushWrite = 1,
+        kEeTimerFlushQuery = 2,
+        kEeTimerFlushVblank = 3,
+        kEeTimerFlushEveryN = 4,
+        kEeTimerFlushProcess = 5,
+        kEeTimerFlushTriggerCount = 6,
+    };
+    void setEeTimerFlushMask(uint32_t mask) noexcept { m_eeTimerFlushMask = mask; }
+    [[nodiscard]] uint32_t eeTimerFlushMask() const noexcept { return m_eeTimerFlushMask; }
+    void deferEeTimerCycles(uint64_t cycles) noexcept { m_eeTimerDeferredCycles += cycles; }
+    [[nodiscard]] uint64_t peekEeTimerDeferredCycles() const noexcept { return m_eeTimerDeferredCycles; }
+    void setEeTimerDeferredCycles(uint64_t cycles) noexcept { m_eeTimerDeferredCycles = cycles; }
+    // Applies the deferred cycles (advanceTimerCounters), ORs the resulting mask into
+    // the undispatched mask, bumps the state version (deadline recompute trigger), and
+    // accounts the flush in the R counters. Returns the mask produced by this flush.
+    uint32_t flushEeTimerCycles(int trigger) noexcept;
+    [[nodiscard]] uint32_t takeEeTimerFlushedMask() noexcept;
+    [[nodiscard]] uint32_t peekEeTimerFlushedMask() const noexcept { return m_eeTimerFlushedMaskUndispatched; }
+    void setEeTimerFlushedMask(uint32_t mask) noexcept { m_eeTimerFlushedMaskUndispatched = mask; }
+    [[nodiscard]] bool hasEeTimerFlushedMask() const noexcept { return m_eeTimerFlushedMaskUndispatched != 0u; }
+    [[nodiscard]] uint64_t eeTimerStateVersion() const noexcept { return m_eeTimerStateVersion; }
 
     using GifPacketCallback = std::function<void(const uint8_t *, uint32_t)>;
     void setGifPacketCallback(GifPacketCallback cb) { m_gifPacketCallback = std::move(cb); }
@@ -490,6 +535,11 @@ public:
     };
 
     std::array<EeTimer, 4> m_eeTimers{};
+    // C1 build 2: deferred EE-timer state (see declarations above).
+    uint32_t m_eeTimerFlushMask = 0;
+    uint64_t m_eeTimerDeferredCycles = 0;
+    uint32_t m_eeTimerFlushedMaskUndispatched = 0;
+    uint64_t m_eeTimerStateVersion = 0;
     bool tryProcessScratchpadDma(uint32_t channelBase, uint32_t chcr);
     bool tryStartIpuDma(uint32_t channelBase, uint32_t chcr);
     void serviceIpuDma();

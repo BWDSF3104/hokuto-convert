@@ -22,11 +22,19 @@ ps2xRuntime/output
 # generated/); ignore the contents, but track the hand-written GGPO session bridge
 # (ggpo_session.{h,cpp}, Phase 09) via exception so the canonical snapshot keeps it.
 # ggpo_wsa.{h,cpp} (Winsock bootstrap, online stage 3.1.3) joins the same exception.
+# charselect_sync.{h,cpp} (item 2 charselect TCP event-order channel, 2026-12-14)
+# joins the same exception.
+# state_dump.{h,cpp} (charselect snapshot-transfer GameState file codec, step 2b/2c
+# 2026-12-14) joins the same exception: hand-written runner source, not a generated artifact.
 ps2xRuntime/src/runner/*
 !ps2xRuntime/src/runner/ggpo_session.h
 !ps2xRuntime/src/runner/ggpo_session.cpp
 !ps2xRuntime/src/runner/ggpo_wsa.h
 !ps2xRuntime/src/runner/ggpo_wsa.cpp
+!ps2xRuntime/src/runner/charselect_sync.h
+!ps2xRuntime/src/runner/charselect_sync.cpp
+!ps2xRuntime/src/runner/state_dump.h
+!ps2xRuntime/src/runner/state_dump.cpp
 android/app/.cxx/
 android/local.properties
 android/.gradle/ 

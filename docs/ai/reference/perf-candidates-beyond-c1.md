@@ -1,4 +1,6 @@
-# C1 以外の性能改善候補 — 外部調査の評価記録（2026-12-16・着手判断待ち）
+# C1 以外の性能改善候補 — 外部調査の評価記録（2026-12-16・task 登録済）
+
+> **状態更新（2026-12-16・adoption 後）**: 着手判断済み（ユーザー決定）→ 不足分候補として **task `2026-12-16-perf-shortfall-candidates` 登録**（pre 計測3点 → 効果/リスク順に1つずつ: **full base 間隔延長先頭**・rollback 復元 chain 長＋load p95/p99 計測含め → remainder 差分化）。**IPU/GIF batching は C1 scope=all に内含済**（per-call 62ns 中 ipu 25-26ns＋gif 16-17ns ≈ 66% が adopted flip で既に遅延済み）→ **候補外**。**rolling base／non-temporal store は実測根拠なしで計画値不入り**（pre 計測の LLC/DTLB＋cache 汚染実測が前提・外部精査どおり楽観的見積り）。C1 採用状態: **既定ON**（decisions/2026-12-16-c1-adoption-default-on.md・wall 0.95±0.16ms/F・目標 ~1.3ms に対し不足 ~0.35ms・counter乖離 ~1.18ms/F は per-frame 計装で解明候補）。
 
 ユーザー提供の外部調査（C1 以外の性能改善手段）を記録＋評価したもの。**着手判断は C1 修正後の不足分を見てからユーザー判断**（自己判断で同時実装しない・2026-12-16 ユーザー指示）。数値はすべて**見積り**であり、実測裏取り before 採用判断。C1 切り分け（c1_scope_1_build・進行中）とは独立に積めるのが利点。
 

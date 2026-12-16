@@ -293,6 +293,38 @@ struct EeThreadCreateParams
     uint32_t option = 0;
 };
 
+// I.76b diagnostics (observation only): one-shot event queue state for the stall
+// dump. inspectEventQueue() try-locks m_eventMutex; held=true means the mutex was
+// unavailable at snapshot time (possible deadlock with an external holder).
+struct EeEventQueueInfo
+{
+    bool held = false;
+    size_t eventsSize = 0;
+    size_t deadlinesSize = 0;
+    uint32_t cycleDueCount = 0;        // deadlines with deadlineCycle <= eeCycle
+    int64_t minCycleDueHostAgeUs = 0;  // min hostDeadline of cycle-due minus now (us; negative=past)
+    uint64_t nextDeadlineCycle = 0;
+    uint64_t eeCycle = 0;
+    bool checkpointPending = false;
+    size_t pendingInvocationsSize = 0;
+    bool stopRequested = false;
+    bool deterministic = false;
+};
+
+// I.76c diagnostics (observation only): live guest dispatch state for the stall
+// dump. pc/ra/sp are read cross-thread while the executor may be updating them;
+// treat as point samples (benign for observation).
+struct EeLiveGuestInfo
+{
+    int threadId = 0;
+    bool executing = false;
+    uint64_t dispatchSinceUs = 0;
+    bool hasContext = false;
+    uint32_t pc = 0;
+    uint32_t ra = 0;
+    uint32_t sp = 0;
+};
+
 class EeScheduler
 {
 public:
@@ -376,6 +408,34 @@ public:
     void dispatchIrq(bool dmac, uint32_t cause);
     void setVSyncFlag(uint32_t flagAddress, uint32_t tickAddress);
     [[nodiscard]] uint64_t currentVSyncTick() const noexcept;
+    // I.76 diagnostics (observation only): last phase entered by the executor thread.
+    // 0=not running, 1=run-loop top (before processPendingEvents), 2=processEvent entry,
+    // 3=before pcsx2gs::vsync (VBlankStart), 4=dispatchIrq entry, 5=before waitForEvent
+    // (idle path), 6=accountCycles (IOP flush), 7=before processDueDeadlines wait_until
+    // (host pacing), 8=processDueDeadlines iteration top (before m_eventMutex lock).
+    // Read by the wall-watchdog stall dump to locate executor blocks (frozen
+    // seq/eeCycle/vblank => executor not cycling run()).
+    [[nodiscard]] uint32_t executorPhase() const noexcept
+    {
+        return m_executorPhase.load(std::memory_order_relaxed);
+    }
+    // I.76b diagnostics (observation only): executor liveness + event queue inspection.
+    [[nodiscard]] bool executorRunning() const noexcept { return m_running.load(std::memory_order_relaxed); }
+    [[nodiscard]] uint64_t executorHeartbeat() const noexcept { return m_executorHeartbeat.load(std::memory_order_relaxed); }
+    [[nodiscard]] uint64_t executorTidHash() const noexcept { return m_executorTidHash.load(std::memory_order_relaxed); }
+    [[nodiscard]] uint64_t mainTidHash() const noexcept { return m_mainTidHash.load(std::memory_order_relaxed); }
+    [[nodiscard]] uint64_t eventMutexOwnerHash() const noexcept { return m_eventMutexOwnerHash.load(std::memory_order_relaxed); }
+    // Addendum-21 block-diag (observation only): guest pc of the current/last
+    // top-level dispatch. Written by the run loop before each function() call
+    // (PS2X_BLOCK_DIAG-gated); read by the wall-watchdog stall dump to identify
+    // the crawl driver / frozen dispatch target.
+    [[nodiscard]] uint32_t topDispatchPc() const noexcept
+    {
+        return m_topDispatchPc.load(std::memory_order_relaxed);
+    }
+    void noteMainThread();
+    bool inspectEventQueue(EeEventQueueInfo &out);
+    bool liveGuestInfo(EeLiveGuestInfo &out);
     uint32_t setGsVSyncCallback(uint32_t callback, uint32_t gp, uint32_t sp);
 
     [[noreturn]] void waitVSync(uint64_t afterTick, int fixedResult = -1, std::function<void(R5900Context &)> completion = {});
@@ -406,6 +466,12 @@ public:
     // callbacks). Used by PS2Runtime::saveState/loadState and determinismReset.
     void saveState(EeSchedulerStateSnapshot &out) const;
     void loadState(const EeSchedulerStateSnapshot &in);
+
+    // C1 build 2: recompute m_nextEeTimerDeadlineCycle from the current (possibly
+    // stale) timer state plus deferred cycles (deadline = state cycle + distance).
+    void recomputeEeTimerDeadline() noexcept;
+    // C1 build 2 trace helper (stderr, capped, only when PS2X_EE_LAZY_TRACE).
+    void eeTimerTracef(const char *format, ...) const noexcept;
 
     // P2-a determinism test support: stop the scheduler once vsyncTick reaches the target.
     // 0 (default) disables it, so normal runs (host-loop target-vblank stop) are unaffected.
@@ -504,6 +570,21 @@ private:
     uint64_t m_cntSelectReadyHit = 0;
     uint64_t m_cntSelectReadyMiss = 0;
     uint64_t m_cntIdleNoReady = 0;
+    // I.76 diagnostics (observation only): executor phase marker (see executorPhase()).
+    std::atomic<uint32_t> m_executorPhase{0};
+    // I.76b diagnostics (observation only).
+    std::atomic<uint64_t> m_executorHeartbeat{0};
+    std::atomic<uint64_t> m_executorTidHash{0};
+    std::atomic<uint64_t> m_mainTidHash{0};
+    // mutable: owner tag is recorded from const saveState() (same treatment as the
+    // mutex it guards); observation only.
+    mutable std::atomic<uint64_t> m_eventMutexOwnerHash{0};
+    // I.76c diagnostics (observation only).
+    std::atomic<uint64_t> m_guestDispatchSinceUs{0};
+    // Addendum-21 block-diag (observation only): guest pc of the current/last
+    // top-level dispatch (see topDispatchPc()).
+    std::atomic<uint32_t> m_topDispatchPc{0};
+    [[nodiscard]] uint64_t currentThreadOwnerHash() const;
     uint64_t m_cntMakeRunning = 0;
     uint64_t m_cntInvocationDispatch = 0;
     uint64_t m_cntMakeDormant = 0;
@@ -541,6 +622,25 @@ private:
     uint32_t m_pendingEeTimerInterrupts = 0;
     uint64_t m_eeCycle = 0;
     uint64_t m_iopPendingEeCycles = 0;
+    // C1 lazy-evaluation probe (PS2X_EE_TIMER_LAZY, default OFF): accumulated EE
+    // timer cycles not yet fed to advanceEeTimers; flushed at processPendingEvents.
+    uint64_t m_pendingEeTimerCycles = 0;
+    bool m_eeTimerLazy = false;
+    // C1 probe isolation scope (PS2X_EE_LAZY_SCOPE, only consulted when lazy):
+    // 0=all (defer IPU/GIF+timers, default = original probe), 1=timers (defer only
+    // the timer loop; IPU/GIF run per call), 2=ipugif (defer only IPU/GIF; the timer
+    // loop runs per call). Used to attribute a determinism divergence to a component.
+    int m_eeTimerLazyScope = 0;
+    // C1 build 2 (parameterized flush mechanism, PS2X_EE_LAZY_FLUSH bitmask pushed
+    // into PS2Memory at init; default 0 = original probe behaviour):
+    uint32_t m_eeTimerLazyFlushMask = 0;
+    uint64_t m_eeTimerLazyFlushEveryN = 0;   // forced flush every N deferrals (0=off)
+    uint64_t m_eeTimerLazyStartCycles = 0;   // defer only from this m_eeCycle on (0=from start)
+    bool m_eeTimerLazyTrace = false;         // PS2X_EE_LAZY_TRACE (rate-capped stderr trace)
+    uint64_t m_eeTimerDeferCount = 0;        // deferral counter for every-N
+    uint64_t m_nextEeTimerDeadlineCycle = 0; // DEADLINE bit: next timer IRQ cycle (0=none)
+    uint64_t m_eeTimerVersionSeen = 0;       // last observed PS2Memory timer state version
+    mutable uint64_t m_eeTimerTraceLines = 0; // trace line cap counter (const trace helper)
     uint64_t m_sliceEndCycle = kDefaultTimeSliceCycles;
     std::thread::id m_executorThread{};
     std::atomic<bool> m_running{false};

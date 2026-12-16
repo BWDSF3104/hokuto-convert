@@ -24,10 +24,12 @@
 - env 既定OFF: settings.ini に probe キーなし（probe は env のみ・kKeys 非対応）／`[nat] mode=off` 明示／start_demo.bat は GS env のみ設定／README は probe を opt-in（`PS2X_EE_TIMER_LAZY=1`・既定OFF）と明記。
 - 起動構成: runner_config/settings.ini（検索パス一致）・start_demo.bat の cd（CWD 基準解決）・README 手動手順（フォルダ内から実行）。
 
-## 3. probe（C1）状態とパッケージ
+## 3. probe（C1）状態とパッケージ — **adoption 済（2026-12-16・既定ON）**
 
-- `PS2X_EE_TIMER_LAZY` probe は **既定OFF・env スイッチで両モード同梱**（zip は env で切替）。決定論ゲートは **FAIL**（cross-run 全点乖離・read-flush 未実装の既知経路）→ **既定化候補ではない**（decisions/2026-12-16-c1-ee-timer-lazy-evaluation-probe.md §ゲート結果）。C1 系統の追求/断念はユーザー判断待ち。
-- ゲート FAIL でもパッケージ化は続行（ユーザー指示 2026-12-16: 「gate FAIL でも packaging 続行・既定 OFF を保つ」）。
+- **C1（lazy＋flush mask=31）は adopted・既定ON**（ユーザー決定 2026-12-16・`decisions/2026-12-16-c1-adoption-default-on.md`）。決定論ゲートは Build 2 flush 機構で**通過**（絶対判定: rel_off/rel_m31 cross-run 16496/16496・gate 0x15adf9999b186a51 基準同一・flip 後再確認: default×2＋env-disable×1 全 PASS）。旧「probe 既定OFF・既定化候補ではない」処遇は superseded。
+- **flip pkg（hokuto_online_20261216_flip・13:33 JST）**: flip exe（manifest `81c6e23af9f9501b`・vendor `0ab0a64`・exe sha 524E7E86…＝build exe 一致実測）＋ 62 ファイル・**zip 1071.3MB・SHA256 `A5345026AF7B95A2DE8CA1884C3353E1F41A06EDC7168A902C6511EB167925D2`**・展開同一性 **62/62 ALL_MATCH**（verify_zip_identity.ps1・相対パス指定時の false-FAIL を Resolve-Path 修正で解消）。README は adopted 状態（既定ON・無効化経路 `PS2X_EE_TIMER_LAZY=0`・ゲート証拠）を記載。
+- 午前 pkg（hokuto_online_20261216・zip BCF8…・c1_lazy_1 exe）は **superseded**（flip 前の probe 時代 exe・歴史的残置物として保持・整理はユーザー判断）。
+- env 既定ON の伝播: settings.ini/bat は C1 env を設定しない（binary 既定が effective）→ pkg は構成変更不要で adopted 挙動。
 
 ## 4. 法的・著作権境界
 
@@ -46,7 +48,7 @@
 - ファイアウォール rule は管理者権限＋**ユーザー承認後**（peer IP scoped・Private・Any 不可）。
 - 仲介サーバ（nat_server.py）の host はユーザー決定（VPS 不採用・エージェントは設置/契約しない）。
 - 旧パッケージ `scratch/dist/hokuto_online_20261211` は歴史的残置物（上書き・削除しない・整理は対象一覧提示＋承認）。
-- zip 展開検証の temp 抽出物は `C:\Users\fujim\AppData\Local\Temp\kilo\pkg_extract_*`（検証後 kilo-safe-rmdir で整理可）。
+- zip 展開検証の temp 抽出物は `C:\Users\fujim\AppData\Local\Temp\kilo\pkg_extract_*`（**kilo-safe-rmdir はプロジェクト外削除を拒否するため %TEMP% に残る**（2026-12-16 実測・OS の一時領域クリーンアップに任せる）・正典ツール外的強制削除は行わない）。
 
 ## 7. 関連
 

@@ -1,6 +1,7 @@
 #include "runtime/gs/gs_pcsx2_gs.h"
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
@@ -256,6 +257,31 @@ public:
         return enqueueWork(std::move(work), lock);
     }
 
+    // I.76 diagnostics (observation only): snapshot queue/worker state for the
+    // wall-watchdog stall dump. try-lock: if the adapter mutex is held, report
+    // queueSize=UINT64_MAX and still dump the atomics (the watchdog must never
+    // block on the adapter path).
+    void queueState(QueueState &out)
+    {
+        out.queueBytes = m_queueBytes.load(std::memory_order_relaxed);
+        out.queueBytesLimit = m_queueBytesLimit;
+        {
+            std::unique_lock<std::mutex> lock(m_mutex, std::try_to_lock);
+            out.queueSize = lock.owns_lock() ? static_cast<uint64_t>(m_queue.size()) : UINT64_MAX;
+        }
+        out.workerPhase = m_workerPhase.load(std::memory_order_relaxed);
+        out.workType = m_workerWorkType.load(std::memory_order_relaxed);
+        out.procSinceUs = m_workerProcSinceUs.load(std::memory_order_relaxed);
+        out.gifCalls = m_gifCalls.load(std::memory_order_relaxed);
+        out.gifBytes = m_gifBytes.load(std::memory_order_relaxed);
+        out.vsyncs = m_vsyncs.load(std::memory_order_relaxed);
+        out.resets = m_resets.load(std::memory_order_relaxed);
+        out.dropped = m_dropped.load(std::memory_order_relaxed);
+        out.active = m_active.load(std::memory_order_relaxed);
+        out.ready = m_ready.load(std::memory_order_relaxed);
+        out.stop = m_stop.load(std::memory_order_relaxed);
+    }
+
     bool reset()
     {
         if (!m_active.load())
@@ -472,6 +498,7 @@ private:
         std::unique_lock<std::mutex> lock(m_mutex);
         while (true)
         {
+            m_workerPhase.store(1u, std::memory_order_relaxed);
             m_cv.wait(lock, [this]() { return m_stop || !m_queue.empty(); });
             if (m_queue.empty())
             {
@@ -484,9 +511,15 @@ private:
             m_queue.pop_front();
             updateQueueBytes(work);
             m_cv.notify_all();
+            m_workerWorkType.store(static_cast<uint32_t>(work.type), std::memory_order_relaxed);
+            m_workerProcSinceUs.store(static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(
+                std::chrono::steady_clock::now().time_since_epoch()).count()), std::memory_order_relaxed);
+            m_workerPhase.store(2u, std::memory_order_relaxed);
             lock.unlock();
             process(work);
             lock.lock();
+            m_workerProcSinceUs.store(0u, std::memory_order_relaxed);
+            m_workerWorkType.store(0u, std::memory_order_relaxed);
             if (m_stop)
                 break;
         }
@@ -494,6 +527,7 @@ private:
         if (lock.owns_lock())
             lock.unlock();
         logOpenDiag("worker_loop_exit", m_child, static_cast<HWND>(m_config.hwnd));
+        m_workerPhase.store(3u, std::memory_order_relaxed);
         m_active = false;
         m_initialized = false;
         {
@@ -658,12 +692,22 @@ private:
             ShowWindow(child, SW_SHOW);
             return child;
         }
+        // Addendum-21: window-creation failure diagnosis (i84blockdiag seat2 died
+        // with child_window_create_failed; GetLastError was not recorded). The
+        // interleaved retry must not overwrite the code before the fallback log.
+        const unsigned long childErr = GetLastError();
+        std::printf("[pcsx2gs-fallback] child_window_failed err=%lu parent=%p\n",
+                    childErr, static_cast<void *>(parent));
 
         child = CreateWindowExW(0, className, L"PCSX2 GS", WS_OVERLAPPEDWINDOW | WS_VISIBLE,
                                 100, 100, static_cast<int>(m_config.width), static_cast<int>(m_config.height),
                                 nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
         if (child)
+        {
             ShowWindow(child, SW_SHOW);
+            return child;
+        }
+        std::printf("[pcsx2gs-fallback] overlapped_window_failed err=%lu\n", GetLastError());
         return child;
     }
 
@@ -856,6 +900,11 @@ private:
     std::atomic<uint64_t> m_vsyncs{0};
     std::atomic<uint64_t> m_resets{0};
     std::atomic<uint64_t> m_dropped{0};
+    // I.76 diagnostics (observation only): worker phase/workType/procSinceUs for
+    // queueState() stall dumps. Phase: 0=none 1=cv.wait 2=inside process() 3=exited.
+    std::atomic<uint32_t> m_workerPhase{0};
+    std::atomic<uint32_t> m_workerWorkType{0};
+    std::atomic<uint64_t> m_workerProcSinceUs{0};
     HMODULE m_module = nullptr;
     const Pcsx2GsApi *m_api = nullptr;
     Pcsx2GsGifPathFn m_gifPath = nullptr;
@@ -957,6 +1006,12 @@ bool submitGif(GifPathId pathId, const uint8_t *data, uint32_t sizeBytes)
 bool vsync(const GSRegisters &gsRegs)
 {
     return adapter().vsync(gsRegs);
+}
+
+bool queueState(QueueState &out)
+{
+    adapter().queueState(out);
+    return true;
 }
 
 bool reset()

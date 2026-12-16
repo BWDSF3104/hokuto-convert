@@ -127,6 +127,20 @@ inline bool callback_stack_diag_enabled()
     return enabled;
 }
 
+// Function-entry phase trace for the online 6504-wall scene-flow investigation
+// (task 2026-12-09-ggpo-online-stage.md I.17, 2026-12-13). Opt in via
+// PS2X_ENTRY_TRACE=1 (default off). Observation-only; consumed in
+// PS2Runtime::dispatchGuestBranch.
+inline bool entry_trace_enabled()
+{
+    static const bool enabled = []()
+    {
+        const char *value = std::getenv("PS2X_ENTRY_TRACE");
+        return value != nullptr && value[0] != '\0' && value[0] != '0';
+    }();
+    return enabled;
+}
+
 // 2026-12-07: [gs:*] and other PS2_IF_AGRESSIVE_LOGS output is runtime-gated, default off.
 // Opt in explicitly via PS2X_AGRESSIVE_LOGS during investigation. Code is kept (compiled with AGRESSIVE_LOGS=1).
 inline bool aggressive_logs_enabled()
