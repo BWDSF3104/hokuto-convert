@@ -26,14 +26,16 @@
 
 ## 3. ノートPC側 準備物
 
-1. **持ち出し一式（item3 の portable パッケージ・`scratch/dist/<OutName>/`）**: ps2EntryRunner.exe（判定 Release LTCG）＋ runtime DLL 一式（GGPO.dll 含む）＋ pcsx2gs.dll＋ resources/＋ settings.ini＋ controller_map.ini（任意）＋ data/（ゲームデータ一式・**git 同梱なし・ローカル提供**）。
-2. **ファイアウォール rule（ノートPC・管理者 PowerShell・ユーザー承認後）**:
+1. **持ち出し一式（確定パッケージ・ユーザー指示 2026-12-16 22:23）**: **`scratch/dist/hokuto_online_20261216_flip_c2a.zip`**（1071.30 MB・SHA256 **`9660BD4DB674B9F225EC3CAC4778C6EDF40467FCF4FE3670969D667D2D4A033B`**・ランチャー HokutoLauncher.exe 同梱・**既定 N=10**・AutoFlush 修正込ランチャー版）。中身: ps2EntryRunner.exe（判定 Release LTCG・57MB）＋ runtime DLL 一式（GGPO.dll 含む）＋ pcsx2gs.dll＋ resources/＋ runner_config/settings.ini＋ data/（hk_b.bin 等・**git 同梱なし・ローカル提供**）＋ start_demo.bat＋ README.md＋ **collect_failure_logs.ps1**（失敗時ログ回収・§7）。**旧 zip は不使用**: `hokuto_online_20261216_flip.zip`（13:33）／`hokuto_online_20261216.zip`（9:08）は修正前ランチャー版（SHA256 D8FDBA37… 系）＝**使わないこと**。展開先例: `scratch/dist/hokuto_online_20261216_flip_c2a/`（pkg gate 検証済・c2a_pkg_gate114）。
+2. **ファイアウォール rule（ノートPC・管理者 PowerShell・**ユーザー承認が必要**・エージェントは実行しない）**:
    ```powershell
-   New-NetFirewallRule -DisplayName "GGPO Runner UDP 25500-25501 Inbound" -Direction Inbound -Action Allow -Protocol UDP -LocalPort 25500-25501 -Profile Private -RemoteAddress <peer-ip>
+   New-NetFirewallRule -DisplayName "GGPO Runner UDP 25500-25501 Inbound" -Direction Inbound -Action Allow -Protocol UDP -LocalPort 25500-25501 -Profile Private -RemoteAddress <peer-or-relay-ip>
    ```
-   - RemoteAddress は **Any 不可**（runbook 正規手順）。Tailscale 使用中は peer の Tailscale IP（100.x.x.x）を列入。LAN 側は LocalSubnet。
+   - **RemoteAddress は Any 不可**（runbook 正規手順）。hole punch/relay 構成では **peer（相手側端末）または relay サーバ IP** を列入。LAN 側は LocalSubnet。
+   - **承認依頼（ユーザー）**: 上記 rule の追加は管理者操作＝ユーザー承認事項。エージェントは手順と記録のみ（§6）。
    - 確認: `pwsh -NoProfile -File tools/run/check_ggpo_firewall.ps1 -PortBase 25500`（exit 0=OK）。
    - ネットワークプロファイルは **Private**（Public 許可への拡大手順にしない・runbook）。
+   - **relay サーバ側 firewall（仲介サーバをユーザーが_host する場合・§4(b)/(c)）**: control port **47600** ＋ relay base **47700〜**（room ごと +1・最大 relay-count）の UDP inbound が仲介サーバ側で必要（scope は両 peer IP・エージェントはサーバ側 firewall も実行しない・ユーザー操作）。
 3. **GPU 要件**: pcsx2gs（GPU GS）必須・CPU GS 禁止（ユーザー決定 2026-12-11・GPU 初期化失敗時はエラー終了）。ノートPC の GPU ドライバ更新を推奨。
 4. **コントローラ（任意）**: DualSense 系 HID は `-LocalInput hid -PadVidPid <VID:PID>`（実機確認済み 2026-12-15・DualSense Edge 054C:0DF2）。コントローラ無しの場合は script/no-input で可。
 5. **性能前提**: 60fps 維持には .104 CPU 側 ~14% 削減（P1/P2・item1）がパッケージ exe に反映済みであること。ノートPC 実測 fps は接続テスト記録に併記。
@@ -94,6 +96,16 @@
 - **外部への実際の接続実施はユーザーのタイミング**（エージェントは外部接続を勝手に行わない・ユーザー条件 2026-12-16）。
 - 仲介サーバの設置・VPS 契約・ルータ設定・firewall 変更（管理者操作）はいずれもユーザー承認事項。エージェントは手順と記録のみ。
 - ゲームデータ（ hk_b.bin 等）は git・公開配布物に同梱しない（著作権境界・PROJECT_SPEC §17）。ノートPC への持ち出しは私用範囲（ユーザー決定 2026-12-11・package_online.ps1 README）。
+
+## 7. 失敗時ログ回収（ユーザー指示 2026-12-16 22:23）
+
+接続 FAIL / 予期しない挙動時の回収手順（エージェントへ返すと解析可能）:
+
+1. **ノートPC側（パッケージ同梱）**: 展開ディレクトリで **`collect_failure_logs.ps1`** を実行（管理者不要・読み取りのみ）。seat err/out log・runner log・settings.ini を回収して archive する。手動代替: `*-seat*_err.log` / `*-seat*_out.log` / `runner_config/settings.ini`。
+2. **回収対象（証拠行・§5 対応）**: `[gs-backend] mode=gpu`／`[nat] mode=...`（punch peers= / relay 地址）／`[ggpo:event] code=1000→1001→1002→1003`（1004 DISCONNECTED は FAIL 側）／`[online] battle entry`・`loop end`／launch-runner `result=success exit=0`。 firewall preflight（`check_ggpo_firewall.ps1` exit code）。
+3. **.104 側**: `scratch/online_seat1_*`（seat1 err/out log・runbook）。仲介サーバ利用時（§4(b)/(c)）はサーバ側 log の `JOIN`/`NAT_OK`/`NAT_WAIT` 行（relay 到達性判別・§5 FAIL 切り分け (3)）。
+4. **返却**: 回収 archive を `I:\マイドライブ\kilo`（ユーザーやり取りフォルダ）へ置き、またはパスを提示 → エージェントが解析（PASS/FAIL 判定・cause 切り分け）。
+5. **禁止**: 失敗時の自己判断での再試行ループ・firewall 変更・サーバ設置はしない（§6・ユーザーのタイミングで再実施）。
 
 ## 関連
 

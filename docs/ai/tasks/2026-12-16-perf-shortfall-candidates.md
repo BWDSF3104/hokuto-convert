@@ -1,8 +1,8 @@
 # 性能不足分候補の実装: pre計測→full base間隔延長先頭→remainder差分化（効果/リスク順に1つずつ＋A/B・flip後 steady 0.95ms/F に対し目標 ~1.3ms 不足 ~0.35ms）
 
-**Status**: 進行中（remainder delta化検証: 計装 probe compile check 通過（exit0・exe 21:34 更新）→ vendor commit 5e81cc4（保全 23884a6・3ファイル+631）→ .114 事前確認完了（稼働ジョブなし・disk 1490GB free・SLPM_666.60/hk_b.bin SHA256 一致・verify_sync_identity ALL_MATCH・probe 版 ps2_runtime.cpp 同期済）→ .114 judge build 投入済 running（pid 6436・21:40 JST・remote_state=building・〜43分見込み）
+**Status**: 進行中（remainder delta化検証: 計測 run 完走 — .114 judge build 完了（exe 60,109,312B @22:19・vendor HEAD=5e81cc4・dirty=false）→ 計測 run remprof_meas_run clean 2/2（m1 wall_s=127/m2 wall_s=151・run exit 0）→ m1＝m2 完全一致（再現性）・entry-gate MATCH frame=5505 → breakdown: remainder 6.307MB・volatile 4.000MB（iop.ram+iop.spu2.ram・毎frame変動・copy維持）・static 2.071MB（iop.owned 2MB 中心・changed_frames=0）→ scope 本命=iop.owned source dirty flag・delta entry ~7.06→~4.99MB（~2.07MB/entry削減）・ring N10 ~0.44→0.31GB/N60 ~0.88→0.62GB）
 **Date**: 2026-12-16
-**Next Action**: judge build 完了待ち（保険 wakeup 22:45 JST・detached child log scratch/detached/remprof_judge_build.20261216T214037.stdout.log）→ 完了時: 成果物実確認（exe LastWriteTime・manifest vendor HEAD=5e81cc4）→ .114 harness/profile deploy（remprof_meas114.ps1・remprof_add_profile_114.ps1→SMB copy→ssh 実行→check_relay_profiles.py MATCH）→ 計測 run 投入（profile remprof-meas114・REMAINDER_PROF=3000・非perf 検証）→ breakdown/変化量解析（remprof_analysis.py）→ プロトタイプ scopes 確定＋実装（PS2X_REMAINDER_DELTA・env既定OFF・capture filter）→ .104 Release LTCG build round2 → .114 gate（OFF vs ON cross-run 全点一致・drift 0・rate 1.0）＋.104 カウンタ実測（N=10/60・perf 判定 .104 のみ）→ メモリ実測 → 候補#1 への影響＋報告（既定化=ユーザー再判断・完了数／総数表示）
+**Next Action**: 【ユーザー帰宅 22:23 JST・監視中断・外部接続テスト準備へ移行済み】再開時: iop.owned mutation site 監査（m_owned 全 write site grep・KI-42 同類見落しチェック）→ scope 確定 → プロトタイプ実装（PS2X_REMAINDER_DELTA=1・capture filter+remDeltaMask+source dirty flag・env既定OFF・vendor commit round2）→ .104 Release LTCG build round2 → .104 exe .114 staging → .114 gate（OFF vs ON cross-run 全点一致・drift 0・rate 1.0）∥ .104 counter run（N=10/60・perf判定 .104 のみ）→ メモリ実測（delta entry size・ring 合計・プロセス実測）→ 記録・整合チェック・commit/push・最終報告（完了数／総数・wall-clock time（実時間）表記・判断待ち推奨＋理由）。既定化はユーザー再判断（自己判断しない）。計測データ: scratch/remprof_114_logs/（m1/m2 seat err ログ・gitignored）
 
 ## 意図 / 背景
 
@@ -606,6 +606,26 @@ gate ✓・itrace ✓（機構 (i) SUPPORTED）・pkg 組立 ✓・ランチャ�
 - **候補#1 への影響（item 6）**: remainder delta化単独の正味 vs 0.12 不足・#1 併用時のメモリ増（N=60 ring128 × delta化後 entry）を報告。**既定化はユーザー再判断（自己判断しない）**。
 
 **build/実験順序（直列待ちなし・.114 並行方針 2026-12-16）**: compile check（remprof_compile_1・通知駆動）→ pass: vendor commit（保全=23884a6・差分3ファイル）→ .114 事前確認（check114_state.ps1 稼働ジョブ・空き容量 + 自動 host gate・同一性=sync manifest vendor HEAD）→ **.114 judge build（unified-release-ltcg-judge-114・full /LTCG ~40分・dedicated buildDir・通知駆動）**→ 並行で計測 harness/profile deploy（SMB）→ .114 計測 run（remprof-meas114・m1/m2・~10分）→ 解析（remprof_analysis.py）→ **scope 確定 + プロトタイプ実装**（flag/監査含む・vendor commit round2）→ **.104 Release LTCG build（round2・probe+prototype・~40分・通知駆動）**→ .104 exe を .114 staging → **.114 gate（OFF vs ON）∥ .104 counter run（N=10/60 × OFF/ON）**→ メモリ実測 → 記録・整合チェック・commit/push・**最終報告**（完了数／総数・wall-clock time（実時間）表記・判断待ち推奨＋理由）。
+
+### remainder delta化: 計測結果（2026-12-16 22:26 JST・計測 run 完走・scope 確定入力）
+
+**build 完了（.114 judge・remprof_judge_build）**: exit 0・wall-clock time（実時間）39m36s・exe **60,109,312B @ 22:19:25 JST**（probe 分 +19,456B）→ .104 copy-back・manifest vendor HEAD **5e81cc4** dirty=false。
+
+**計測 run 完走（remprof_meas_run・profile remprof-meas114・host=.114・非perf 検証）**: `SUMMARY clean=2/2 failures=[]`・m1 wall_s=127／m2 wall_s=151・run exit 0・22:21:26-22:26:04 JST。seat err ログ copy-back `scratch/remprof_114_logs/`（m1/m2 seat1/2・各 ~600KB）。
+
+**breakdown 結果（`python docs/ai/tmp/remprof_analysis.py`・m1＝m2 完全一致＝再現性確認・entry-gate MATCH frame=5505 hash 基準一致）**:
+- **remainder 合計 6.307 MB**（FINAL・probe window 3000 save 完走）。
+- **volatile（毎 frame 変化・copy 維持・scope 外）= 4.000 MB**: iop.ram 2.000 MB（chg_avg 3,300・chg_max 256,723・changed_frames 2999/3000）＋ iop.spu2.ram 2.000 MB（chg_avg 2,087・chg_max 114,019・2975/3000）。→ 予測どおり毎 frame 変動・差分化不可。
+- **static（changed_frames=0/3000・delta skip 可）= 2.071 MB**: **iop.owned 2.000 MB**（ownership bitmap・alloc/free 時のみ変化予測＝予測的中）＋ scratchpad/vu0Code/vu0Data/vu1Code/vu1Data（各 0.016 MB）＋ iop.cdvd.metadataSectors 0.016／iop.scratch 0.001＋ iop.sio2.card0/1.image・gsVram・iopRam（0）。
+- **structured section（coarse signature・v1 scope 外）**: vuInterpreter 0.134 MB（chg 17/3000）／codeRegions 0.062（0/3000）／iop.cdvdNodes 0.017（0/3000）／scheduler 0.011（2991/3000・volatile だが小）／gsRegs・eeTimers・rngCpuHeap・ioRegisters・iop.rpcIntrMisc・rpcSifAudio 等 小計 ~0.5 MB 級。
+- **delta entry 推定**: 現行 ~7.057 MB（remainder 6.307 + dirty ~0.75）→ **static skip 後 ~4.986 MB（~2.07 MB/entry 削減）**。
+- **ring メモリ推定**: N10（64 slots）~0.44 GB → static-skipped ~0.31 GB（**~0.13 GB 削減**）／N60（128 slots）~0.88 GB → ~0.62 GB（**~0.26 GB 削減**）※bases＋overhead 非込みの推算のみ。
+
+**scope 確定（item 5・計測 basis）**: **主対象 = iop.owned（2MB・static・changed_frames=0/3000）**。その他 static block（metadataSectors/vu code/data/cards/scratch）は小計 <0.1 MB（効果薄・mutation 監査コスト see）。volatile（iop.ram/iop.spu2.ram）は copy 維持（scope 外）。structured section は v1 scope 外（合計小・mutation 監査困難）。→ **source-side dirty flag（IopMemory m_owned 全 write site 監査必須・KI-42 同類の見落しチェック）で owned 2MB を skip** がスコープ本命。無条件 inherit は窓外変化で silent corruption リスク（design §4 不採用・維持）。
+
+**候補#3（メモリ削減）への示唆**: ring は **~0.44-0.88 GB**（N=10/60・delta entry ~7MB basis）＝プロセス ~2.24GB の大半ではない（候補#3 の key open question「ring slot あたり実効メモリ コード32MB vs 実測~8MB」は delta entry basis で解消方向）。remainder delta化で ring ~0.13-0.26 GB 削減見込み。詳細 `docs/ai/reference/memory-reduction-investigation.md`。
+
+**次手順（再開時・本中断明け）**: iop.owned の **mutation site 監査**（m_owned 全 write site grep）→ scope 確定 → プロトタイプ実装（`PS2X_REMAINDER_DELTA=1`・capture filter + remDeltaMask + source dirty flag・env 既定 OFF・vendor commit round2）→ .104 Release LTCG build round2 → .104 exe を .114 staging → **.114 gate（OFF vs ON cross-run 全点一致）∥ .104 counter run（N=10/60・perf 判定 .104 のみ）** → メモリ実測 → 記録・整合チェック・commit/push・最終報告。**既定化はユーザー再判断（自己判断しない）**。
 
 ## Verification
 
