@@ -1,8 +1,8 @@
 # 性能不足分候補の実装: pre計測→full base間隔延長先頭→remainder差分化（効果/リスク順に1つずつ＋A/B・flip後 steady 0.95ms/F に対し目標 ~1.3ms 不足 ~0.35ms）
 
-**Status**: 進行中（remainder delta検証: repeat run完了 clean1/3——delta-alone不完全（n10_on crash/timeout）・#1-alone 2-sample avg +0.080 BELOW・combined 1-sample +0.200 COVERS（r2 timeout）・静的解析3a/3b記録済・判断待ち）
+**Status**: 進行中（remainder delta検証: rmd_addl_104完了 clean1/4——n30_off CLEAN（N=30単独+0.064 BELOW・peakWS1.778GB≈N=10・+0.47GB回避）／ON3arm全timeout（delta-alone依然不完全・N=30+delta評価不能）／combined+0.200 COVERSだがclean1サンプルのみ／通算ON arm 1/7 clean対OFF 4/4 clean・ユーザー判断待ち）
 **Date**: 2026-12-16
-**Next Action**: ユーザー判断待ち: 候補#1/remainder delta既定化。データ不均一: #1-alone（N=60 OFF）2-sample avg +0.080 ms/F BELOW shortfall 0.12（margin -0.040・previous旧exe推定0.161-0.211より低）／combined（N=60 ON）1-sample +0.200 COVERS（margin +0.080・r2 timeout故2-sample不可）／delta-alone（N=10）不完全（n10_on元timeout ~15180/22000 peer-wait + r2起動crash 0xC0000005 GLFW window-handle枯渇 Win32 65544・環境的一時的＝コードバグではない・再実行指示遵守で追加しない）／load variance劇的（同一N=60 OFF loadN 190 vs 57・loadTot 215 vs 85 us/F・save 927 vs 1092）→単run net unreliable。静的解析記録済: 3a N=60 gameplay（入力遅延/prediction影響なし frameDelay別knob・rollback budget70安全・restore chain最悪~38-41ms spike ~2.3-2.5frame N-1=59deltas load max実測）3b メモリ+0.47GB（ring128必須 formula 2N+8 retention safety・ring最小+N延長不可 ring純導出・remainder delta resident影響negligible ポーリング2.28≈2.25・抑制案N=30 ring64 budget36安全だがsave amortization減弱）。観察: ON arm 1/4 clean vs OFF arm 3/3 clean（サンプル小非決定・timeout既知peer-wait嵐・crash環境的）。推奨: 即既定化しない（データ不均一・variance大・delta-alone欠・combined 1sample・ON arm不安定観察）—判断必要ならON arm追加runでsample増＋load variance平均化を推奨（ユーザー指示待ち・自己判断再実行しない）。自己判断で既定化しない。.114ゲートはpending。判定exe保全済（a22b727a）。乖離機構(i)§5本命=自前resimカウンタ（38bd771）
+**Next Action**: ユーザー判断待ち: 候補#1／remainder delta／N=30の既定化。推奨: ONは現時点で既定化しない。理由: ON arm系統的不安定（通算1/7 clean・stall ~13304-13305集簇4instance・N依存せず・add_local_input failed rc=4 がtimeout runでclean比~10x spike 1017-1125回・clean armは同一frame 13300-13302をnormal通過 send_q=1）で、唯一COVERSするcombined（N=60 ON +0.200）のcleanサンプルが1のみ（今次n60_on timeout）。N=30単独はメモリ安全（peakWS1.778GB≈N=10・N=60の+0.47GB回避）だが性能不足（+0.064 BELOW shortfall margin-0.056）で単独では目標未達。delta-alone不完全（3attempt: timeout/crash/timeout）・N=30+delta評価不能（timeout）。ON検討する場合: ~13304 stall原因（remainder delta相互作用/peer-wait感受性/その他）を先に切り分け・不安定解消前提で再評価（提案・自己決定ではない）。既定化（ON/N=30/N=60/いずれも）はユーザー判断・自己判断で既定化しない。.114ゲートはpending。判定exe保全済（a22b727a・vendor dc20313）。乖離機構(i)§5本命=自前resimカウンタ（38bd771・別主線）
 
 ## 意図 / 背景
 
@@ -672,6 +672,51 @@ gate ✓・itrace ✓（機構 (i) SUPPORTED）・pkg 組立 ✓・ランチャ�
 **ON arm 不安定 pattern（観察・非決定）**: OFF arm 3/3 clean（n10_off・n60_off・n60_off_r2）／ON arm 1/4 clean（n60_on clean・n10_on timeout・n60_on_r2 timeout・n10_on_r2 crash）。remainder delta ON が peer-wait/desync 不安定と相関するかは **サンプル小で非決定**（timeout は既知の peer-wait 嵐・crash は環境的 GLFW）。default 判断材料として記録（断定しない）。
 
 **結論（項目1-2）**: delta-alone 不完全（crash/timeout・再実行指示遵守で追加しない）／#1-alone（N=60 OFF）2-sample avg +0.080＝**BELOW shortfall**／combined（N=60 ON）1 sample +0.200＝COVERS だが r2 timeout・load variance 大きい。**既定化判断材料は不均一（delta-alone 欠・combined 1 sample・variance 大）・自己判断で既定化しない**。
+
+## 追加検証結果（2026-12-17 深夜監視モード続行・`rmd_addl_104`・4-arm）
+
+**run**: `rmd_addl_104`（4 arms・exit 1・clean_total=1/4・elapsed 52分48秒・新 exe=canonical release tree=vendor dc20313・harness 同条件・各 arm 1回・再リトライなし）。順序 n30_off→n60_on→n30_on→n10_on（ユーザー指示；OFF1＋ON3 で厳密交互配置は不可能なため OFF anchor 先頭）。事前確認 PASS（残留プロセスなし・ハンドル正常・GLFW 枯渇兆候なし・arm 1 は battle entry frame 5505 到達で健全確認）。完了検証: ログ末尾＋seat ログ日時／サイズ＋ポーラー CSV（終了コードのみではない）。
+
+**arm 結果**:
+- `c1b1_rmd3_n30_off`（N=30・delta OFF）: **CLEAN**（453s・seat1/2 code=0・end 03:11:18）。
+- `c1b1_rmd3_n60_on`（N=60・delta ON）: **FAILED timeout**（906s・SEAT_NONZERO_EXIT seat1=2 seat2=2・900s cap）。
+- `c1b1_rmd3_n30_on`（N=30・delta ON）: **FAILED timeout**（905s・seat1=2 seat2=2）。
+- `c1b1_rmd3_n10_on`（N=10・delta ON）: **FAILED timeout**（905s・seat1=2 seat2=2）。
+- timeout は valid failure（ユーザー指示）。環境的 crash（GLFW）は clean 率分母から分離—今次は環境的 crash なし（ON 3 arm いずれも timeout）。
+
+**counter（FRAMES=16496・shortfall 0.12・`rmd_addl_eval.py`）**:
+- baseline n10_off（既存・cross-session caveat 付）: save 1205.0/1212.7 us/F・loadN 53/48。
+- **N=30 単独（N=30 OFF）: +0.064 ms/F（1 サンプル・per-seat +0.061/+0.067）→BELOW shortfall（margin -0.056）**。新規取得。
+- #1-alone（N=60 OFF）: 2 サンプル avg +0.080・range +0.058..+0.102→BELOW（margin -0.062..-0.018）（変更不要）。
+- combined（N=60 ON）: 1 サンプル +0.200→COVERS（margin +0.080）。rmd3_n60_on は timeout・NO COUNTER DATA（2 サンプル目不可）。
+- delta-alone（N=10）: rmd3_n10_on timeout・NO COUNTER DATA→**依然不完全**。
+- N=30+delta（N=30 ON）: rmd3_n30_on timeout・NO COUNTER DATA→**評価不能**。
+- → 今次の新規 counter は N=30 単独のみ。ON 3 arm は全 timeout・counter 欠（timing 未 flush）。
+
+**メモリ peakWS（`rmd_addl_mem_eval.py`・ポーラー CSV・timeout arm も kill までサンプリング故 valid）**:
+- **n30_off（CLEAN）: peakWS=1.778 GB（ring64）→N=30 は peakWS を N=10 近傍（~1.78GB）に保持・N=60 の +0.47GB（2.235GB）を回避**。ユーザー質問（N=30 がメモリ近傍に収まるか）への回答: **はい**。
+- n60_on（TO）: 2.235 GB（ring128・N=60 ~2.25 一貫）。n30_on（TO）: 1.786 GB。n10_on（TO）: 1.786 GB（N=10 baseline）。
+- remainder delta ON は常駐メモリに変化なし（n30_on 1.786≈n30_off 1.778・n60_on 2.235≈past N=60 2.25）。
+
+**ON arm timeout 分析（peer-wait signature・記録のみ・因果断定しない）**:
+- **stall frame ~13302-13304（ON 3 arm とも一貫）**。previous r2 n60_on_r2 も ~13305→**同型・再発（r2/r3 で 4 instance）**。stall frame は N 依存でない（N=60/30/10 とも ~13304）。
+- signature: **send_q 蓄積（14→16 / 5→7）・recv_q=0・peer_frame が local 先行**＝前回（send_q 8→16・recv_q=0・ping_ms 233）と同型。ping_ms は arm 間で作動（n60_on=21/n10_on=320/n30_on=918）→ping 高低は一貫しない。
+- **[ggpo] add_local_input failed rc=4: ON arm（TO）1017-1125 回 vs n30_off（CLEAN）110 回（~10x spike）**。previous n60_on_r2（TO）1095→一貫。ただし clean run でも発生（110）→timeout 固有マーカーではない。
+- **~13305 に game event なし**（scene-trace は 5505 battle entry のみ・round/KO 迁移なし＝戦闘中）。**clean arm（n30_off）は同一 frame 13300-13302 を normal 通過（send_q=1・ping_ms=15）**→13305 が本質的に問題ではなく **ON arm 固有の停止**。
+- restore chain spike: [ggpo:rollback] 活動は可視（n60_on loaded=8012 depth=7）だが **[ggpo:timing] 未 flush（timeout）→load spike 計測不能**。stall と restore 活動の時間関係はログから判定不能（明記）。desync/abort 明示行なし。
+
+**通算 ON/OFF pattern（r1/r2/r3・7 ON + 4 OFF）**:
+- **OFF arm 4/4 clean**（n10_off・n60_off・n60_off_r2・n30_off）。
+- **ON arm 1/7 clean**（r1 n60_on clean のみ・5 timeout（r1 n10_on ~15180・r2 n60_on_r2 ~13305・r3 n60_on/n30_on/n10_on ~13304）＋1 crash（r2 n10_on_r2 GLFW 環境的））。
+- ON timeout は ~13304-13305 に集簇（4 instance）。この ON/OFF 乖離は前回観察（OFF 3/3・ON 1/4）より大きい→**remainder delta ON と不安定との関連への懸念增大（サンプル小・因果は断定しない）**。
+
+**結論（既定化判断材料）**:
+- **N=30 単独（メモリ抑制代替）: +0.064 BELOW shortfall・peakWS 1.778GB≈N=10（+0.47GB 回避）**。メモリ安全だが性能不足。
+- **combined（N=60 ON）: +0.200 COVERS・ただし clean サンプル 1（r1）のみ・今次 n60_on は timeout**。ON arm 1/7 clean。
+- **delta-alone: 不完全（3 attempt: timeout/crash/timeout）**。N=30+delta: 評価不能（timeout）。
+- **推奨: ON（remainder delta / combined）は現時点で既定化しない**。理由: ON arm が系統的に不安定（1/7 clean・stall ~13304 集簇・add_local_input rc=4 spike）で、唯一 COVERS する構成（combined）の clean サンプルが 1 のみ。不安定な構成の既定化はリスク高い。**N=30 単独はメモリ安全だが BELOW shortfall で単独では目標未達**。
+- 既定化（ON / N=30 / N=60 / いずれも）は**ユーザー判断**。自己判断で既定化しない。
+- ON を検討する場合: ~13304 stall の原因（remainder delta 相互作用 / peer-wait 感受性 / その他）を先に切り分け・不安定解消を前提に再評価（提案であって自己決定ではない）。
 
 ## 完了時 Memory Bank 操作
 
