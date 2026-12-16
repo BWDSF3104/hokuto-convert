@@ -232,6 +232,13 @@ c1_scope_1 exe（manifest fd4d8f3ca1b17316・vendor e695462）で scope=timers �
 
 **Build 投入**: `c1_build2_dev_build`（ninja dev LTO OFF ツリー・pid 16636・2026-12-16 10:31 JST 投入・header 変更あり→大規模 TU 再ビルド想定・bg-build-notify 受領・保険 wakeup 設定）。**build 成功後**: vendor ツリー commit → **Dev OFF vs Release OFF checksum 一致確認**（c1ctl_off_a 基準 0x15adf9999b186a51・不一致なら Dev 結果を Release 判定に使うな＝第5弾 gate）→ flush マトリクス（bitmask 組合せ env のみ・同一 Dev exe・tags c1b2_m<mask>）＋R/trace 計測（判断順序1-6・H-BLNK/SBUS 使用有無も trace で確定）→ 有望構成のみ Release LTCG 最終。
 
+### Build 2 Dev build 完了＋vendor commit＋Dev OFF gate run 投入
+
+- **c1_build2_dev_build 完了（2026-12-16 10:40 JST）**: exit 0・10分57秒・[69/70] Linking 成功・dev exe 60,367,872B @ 10:40:50（scratch/build/PS2Recomp_unified_dev_noltcg_ninja/ps2xRuntime/ps2EntryRunner.exe・実確認済）→ **Build 2 は初回コンパイルで成功**。
+- **vendor ツリー commit**: `95a27e9`（7 files・+385/-26・実装記録どおり）。
+- **harness 拡張**: vs2p_fight_run.ps1 に -ExePath 引数追加（指定時 launcher へ -ExePath＋-DevExe 転送＝release-exe gate の文書化済 dev エスケープ）。
+- **Dev OFF gate run 投入**: `c1_build2_dev_off`（dev exe・lazy OFF・SAVE_PROFILE=1・他は c1ctl_off と同一 env・tag c1b2_off・10:43 JST 投入・期待: gate hash 0x15adf9999b186a51 再現。不一致なら Dev exe の OFF 基準が別ハッシュになるため、マトリクスは **Dev-ON vs Dev-OFF 同一 exe 内比較**に切替・第5弾 gate 遵守）。
+
 ## Verification
 
 （記入）
