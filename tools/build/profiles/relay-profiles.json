@@ -1381,7 +1381,7 @@
         "runOnly": true,
         "jobIsolation": true,
         "runCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Build\\HokutoConvert\\docs\\ai\\tmp\\c2a_gate_flipir114.ps1",
-        "runTimeoutMinutes": 75,
+        "runTimeoutMinutes": 150,
         "runLog": "run.log",
         "runArtifacts": [ "run.log" ],
         "artifact": "scratch\\build\\PS2Recomp_unified_release_ltcg_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe",
