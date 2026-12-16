@@ -1,8 +1,8 @@
 # 性能不足分候補の実装: pre計測→full base間隔延長先頭→remainder差分化（効果/リスク順に1つずつ＋A/B・flip後 steady 0.95ms/F に対し目標 ~1.3ms 不足 ~0.35ms）
 
-**Status**: IR1 完了＋解析済 — **M1b（実乖離）確定**: rdram バイト diff＝~360B ミラー入替構造化乖離（BSS 6ページ・first 0x3099F8 全frame同一・ペア構造体/マーカー/フラグ配列/入力レコードバッファスロット入替・onset abs 9494 は run 毎可変・非描画・ラッチ安定要素あり）＋M1a 除外＋SWAP-SUSPECT×512＝item1 artifact 確定（両seat同一SQUAREマスク0x7FFF・入力パス正常）＋vendorソースに該当offset参照なし（特定はGhidra要）。perf A/B 判定保留（r2 clean 2/6）。#2a judge build 実行中（.114・~55min 経過）
+**Status**: judge build 完了＋manifest 検証済（#2a・8d2feaa・flag 正典一致・exe 60089856B・manifest_id 72bd448c11299ad7）＋IR1b 収束 run（onset 未捕獲・dump 摂動の発見・12500 過渡 20B は rollback signature）＋コードレビュー完了（KI-42 battle-window marking gap＝本命仮説・GameState struct 完全・EE レジスタ/RNG 盲点除外）＋DELTA=0 bisect 実行中（pid 456・~18:04 JST 完了見込み）＋c114_gate_flipir 結合ジョブ投入済（wrapper pid 2260・relay 7 run×22000F・timeout 150 分・完了見込み ~19:15-19:45 JST）
 **Date**: 2026-12-16
-**Next Action**: judge build 通知→judge exe 検証（manifest/flagcheck）→c114_gate_flipir 結合ジョブ投入（7 run）；IR1 次期診断（onset 直前 dump run 推奨／Ghidra symbol 化／save-restore 盲点レビュー）＝ユーザー判断；r3 提案＝ユーザー判断。#1/#2a 既定化ともユーザー判断待ち・自己判断しない
+**Next Action**: bisect DELTA=0 run 完了通知（~18:04 JST・pid 456）→ checksum rate 解析（乖離消失=KI-42 marking gap 確定／残留=単一原因でないと判定・log の delta-save gate OFF 確認も）→ 記録；c114_gate_flipir 結合ジョブ（wrapper pid 2260・relay 7 run×22000F・完了見込み ~19:15-19:45 JST）→ gate（entry hash・cross-run rate・save-prof iopRam≈0）/flip（3 run 収束安定性）/IR2（capture 対比）解析→ 記録；全結果後に正典 entrance 整合チェック＋commit/push＋最終報告（判断待ち3項目に推奨と理由）
 
 ## 意図 / 背景
 
@@ -325,6 +325,8 @@
 **bracket protocol 判定**: onset は両 window 外（persistent onset 自体なし）→ **known/unknown 記録**・**follow-up bracket run はスキップ（理由記録）**: (1) dump 摂動で再収束の高確率、(2) checksum-only は field data なく snap-vs-grow 未解決のまま、(3) **DELTA=0 bisect が決定打**（優先）。**Known**: onset ∈ {9494 (IR1), 12614 (gate×4)}・field data は IR1 のみ（12600+・~360B ミラー入替・6 BSS ページ）・12500 過渡 20B（収束 run 内の rollback signature）。**Unknown**: field-level onset dynamics（snap vs grow）・dump 摂動→軌道 shift の機構・最終3フレーム差の存続性（終了直後で増幅観測前に run 終了）。
 
 **DELTA=0 bisect 起動（17:52・pid 456・~8分・log scratch/bisect_d0_104_run.log）**: `bisect_delta0_104.ps1`（PARSE OK）— PS2X_GGPO_DELTA=0（full save 毎 frame・marking 非依存・ggpo_session.cpp:884 bisect mode）・N=60・target 14000・**dumps なし**（最小摂動・IR1 同 pacing 設計）・ObsChecksum+INPUT_LOG+SCENE_TRACE+CHARSELECT_SYNC。**判定**: 乖離消失（rate~1.0）= KI-42 marking gap 確定／乖離残留 = delta marking 単一原因でない。**交絡注記**: DELTA=0 は save コスト +~12%/frame（pacing shift）→ 収束は「marking 修正」と「pacing が race window を外した」の区別が不可；乖離なら marking 単一原因でないことは明確。no-dumps 設計により IR1b（early dumps→収束）対 bisect（no dumps→?）で dump 摂動仮説も間接確認可能。
+
+**運用修正（2026-12-16 ~18:00）**: relay live profiles.json（`\\192.168.2.114\Build\relay\profiles.json`）末尾に trailing comma（strict JSON 無効 — c2a-gate-flipir114 が最後のエントリとして挿入された際に混入）→ `docs/ai/tmp/fix_relay_profiles.py` で修正（comma 除去＋runTimeoutMinutes 75→150＋書き込み前 json 検証＋BOM 保存）。repo 正典側も timeout 同步引き上げ（commit `2852eab`）。relay は再起動不要（ホットリロード — add_judge_profile_114.ps1 の実績：挿入→直後の投入成功）。
 
 ## Verification
 
