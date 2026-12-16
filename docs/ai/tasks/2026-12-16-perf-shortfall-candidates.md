@@ -1,8 +1,8 @@
 # 性能不足分候補の実装: pre計測→full base間隔延長先頭→remainder差分化（効果/リスク順に1つずつ＋A/B・flip後 steady 0.95ms/F に対し目標 ~1.3ms 不足 ~0.35ms）
 
-**Status**: 進行中（ゲート R1: 軌道集合 {A,B} は N 不変＋entry gate 一致＋load 失敗ゼロ・seat ペアリング反転異常（機構未診断）→ adoption HOLD。.114 並行検証完走: chain self-check PASS（input 効き軌道 B で match=1/diffPages=0）＋flip 再現性は .114 が 1 軌みのため判定不能（input は効いている・input-less でない）＋.104 の 2 軌道分離 vs .114 収束の host 差は未解明（launcher CaptureFrames 差が候補・未確認）→ adoption HOLD 維持・.104 A/B 実行中）
+**Status**: 進行中（.114 並行検証完走: chain self-check PASS（input 効き軌道 B・match=1/diffPages=0）＋cross-host 照合で .114 軌道=.104 軌道 B（input 実効・input-less でない）＋flip 再現性は .114 が 1 軌みのため判定不能＋.104 2 軌道分離 vs .114 収束の host 差は未解明（launcher CaptureFrames 差が候補・未確認）→ adoption HOLD 維持・.104 A/B 実行中）
 **Date**: 2026-12-16
-**Next Action**: baseint_ab_run（pid 12824・.104・A/B 3+3）完了通知待ち→ A/B perf 解析（wall＋[ggpo:timing] load min/avg/max＋saveFull 数 1651→~275 期待）→ **.104/.114 軌道分離差の追加調査**（CaptureFrames 有無 A/B・per-frame input 適用トレース・peer 同期観測＝flip 再現性は 2 軌道が出る .104 側構成で再検証）→ ペアリング反転の機構診断＋実通信 desync リスク評価をユーザー報告→ Adoption 判断（反転解決＋ユーザー判断待ち・自己判断で flip/既定化しない）
+**Next Action**: baseint_ab_run（pid 12824・.104・A/B 3+3）完了通知待ち→ A/B perf 解析（wall＋load min/avg/max＋saveFull 数 1651→~275 期待）→ .104/.114 軌道分離差の追加調査（CaptureFrames 有無 A/B・flip 再現性は 2 軌道が出る .104 側構成で再検証）→ ペアリング反転機構診断＋実通信 desync リスク評価をユーザー報告→ Adoption 判断（ユーザー判断待ち・自己判断で flip/既定化しない）
 
 ## 意図 / 背景
 
