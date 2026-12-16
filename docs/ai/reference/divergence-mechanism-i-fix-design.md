@@ -68,12 +68,15 @@ resim の `synchronize_input` が 0xFFFF を返すことには二解釈ある:
 
 **重要（ユーザー制約 2026-12-17 00:43）**: 主線（remainder delta 検証）の build／カウンタ／ゲート対象 exe とソース同一性を壊さないため、**runner／vendor のコード変更は主線の区切り後**に実施する。以下は実施項目の記録であり、今後は変更しない。
 
-A の最小変更案（実装は主線完了後・ユーザー承認後）:
-- `ggpo_session.h`: メンバ追加 `std::unordered_map<uint32_t, std::array<uint32_t,2>> m_inputHistory`（lframe → forward 使用入力）＋ eviction（ring retention window と共有・window 外は破棄）。
-- `advanceOneFrame`（forward・626 の synchronize_input 後）: `inputs[0]`／`inputs[1]` を `m_inputHistory[lframe]` に記録。lframe の整合キーは forward 側 `writeInputTrace("fwd", ...)` と同一 space（`_lastSavedFrame` または driverFrame・**要確認**: INPUT_TRACE の fwd 側 lframe 算出と揃える）。
-- `onAdvanceFrame`（resim・1255 の synchronize_input 後）: 各 slot で `inputs[slot]==0xFFFFu` かつ `m_inputHistory` に当該 lframe がある場合、キャッシュ値で置き換え。置き換え時は INPUT_TRACE に `st=cached-fill`（または別 kind）を追加し、observation で gap 埋め回数を数える。
-- env ゲート: `PS2X_GGPO_INPUT_CACHE=1`（**既定 OFF＝挙動ゼロ変更**・INPUT_TRACE と同パターン・static 一度だけ parse）。
-- 既定 OFF の bit-identical 検証＋ON の (a)/(b) 弁別（§6）。
+A の最小変更案（実装は主線完了後・ユーザー承認後）・**変更箇所具体化（2026-12-17 実装準備）**:
+
+- **`ggpo_session.h`（メンバ追加）**: `std::unordered_map<uint32_t, std::array<uint32_t,2>> m_inputHistory`（lframe → forward 使用 inputs[0]/inputs[1]）＋ eviction（ring retention window と共有・window 外破棄・state ring と同一 window）。`m_inputTraceBuf`（:218）近傍に配置。
+- **`advanceOneFrame`（forward 記録）**: `ggpo_advance_frame`（:691）の後・INPUT_TRACE fwd 箇所（:699-703）で `m_inputHistory[_lastSavedFrame] = {inputs[0], inputs[1]}` を記録。**lframe 整合キー確認済**: fwd（:699）も resim（:1294）も `lframe = (_lastSavedFrame == 0xFFFFFFFFu) ? 0u : _lastSavedFrame`（＝save callback が運ぶ GGPO frame・`onSaveGameState:982` `_lastSavedFrame = f`・advance_frame 後設定）。inputs[0]/inputs[1] は synchronize_input（:626）戻り値（fi.buttons/buttons2 = inputs[0]/inputs[1]・per-port mapping :644-646）。
+- **`onAdvanceFrame`（resim 参照・置換）**: `ggpo_synchronize_input`（:1255）の後・**`_runtime.step(fi)`（:1279）の前**に、各 slot について `inputs[slot]==0xFFFFu` かつ `m_inputHistory` に当該 lframe のエントリがある場合、キャッシュ値で置き換え。置き換え時 INPUT_TRACE に `st=cached-fill`（または別 kind）追加し observation で gap 埋め回数を数える。
+- **env ゲート**: `PS2X_GGPO_INPUT_CACHE=1`（**既定 OFF＝挙動ゼロ変更**・INPUT_TRACE と同パターン・static 一度だけ parse）。既定 OFF は dc20313 と bit-identical（検証: counter run OFF arm＝修正前 baseline 一致）。
+- **変更前後の挙動**: 変更前（既定 OFF）＝resim は synchronize_input の 0xFFFF（unfilled）をそのまま消費→fwd と乖離しうる（機構(i)）。変更後（ON）＝resim は 0xFFFF gap を forward 記録入力へ置換→forward と同一入力集合を再現（既存コメント :1265-1267「rollback re-simulation must use the same full input set as the forward frame」の意図と整合）。
+
+- **重要な実装課題（lframe キーのタイミング・実装時に確定・未確定を確定と書かない）**: resim の synchronize_input（:1255）時点では `_lastSavedFrame` は**前フレーム（F-1）**である — 再シミュ対象フレーム F は `ggpo_advance_frame`（:1286）で初めて確定する（re-save → onSaveGameState:982）。しかし置換は **step（:1279）の前**に行う必要があり、その時点では参照キー F が未確定。ggponet.h に current-frame API は存在しない（callback は save_game_state(frame)/advance_frame(flags) のみ・grep 確認済・`scratch/ggpo_build_test/src/include/ggponet.h`）。解決options（実装時に選択）: (a) GGPO session 内部の current frame を synchronize_input 時点で取得できるか調査（ggpo_get_network_stats・内部 frame counter・ソース `scratch/ggpo_build_test` 読取）。 (b) rollback base 追跡＋resim frame counter（GGPO は B+1..F を順次再シミュ・onLoadGameState の base で counter リセット）。 (c) forward 記録キーを resim synchronize_input 時点で取得可能な値へ変更。**この課題は A の正確な実装の鍵・実装前に確定させること**。
 
 **コード変更が必要と判断した理由と影響範囲（記録）**: 機構(i)の修正は統合レイヤー（`ggpo_session.cpp/h`）の入力処理に限定される。guest コード／ELF／IRX／allocator／runtime の大規模改修ではない。影響範囲は GGPO セッションの入力経路（forward/resim）のみ。ただし主線 build 進行中のソース変更は exe↔ソース同一性を壊すため、主線区切り後に実施する。
 

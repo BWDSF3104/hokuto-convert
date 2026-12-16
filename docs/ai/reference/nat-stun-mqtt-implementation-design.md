@@ -13,6 +13,7 @@
 - **フォールバック**: UPnP ポートマッピング（PingTester 方式 `UPnPWanService`・STUN 失敗時）。
 - **中継サーバ前提にしない**（nat_server.py 等の仲介サーバ用意しない）。Tailscale 不使用・仲介 VPS 不採用維持。
 - **位置づけ（decision 明記）**: 本前提は「接続方式の前提訂正」であり、STUN＋MQTT＋ホールパンチ＋UPnP 方式の**実装着手ではない**。実装は実装ゲート待ち（明示指示まで着手しない）。**GGPO ソケット内部の制約をどう解消するか（ライブラリ改変・UPnP 主体・他）は実装時に判断**（§4）。
+- **ユーザー決定 2026-12-17（主軸確定・推奨訂正）**: 接続方式の主軸は**ホールパンチング**（STUN＋MQTT RoomId 交換＋受信時ホールパンチ）。**UPnP 主体案（旧候補 B）は採用しない** — 理由は UPnP が非推奨の流れ（認証なしでポートを開けられるセキュリティ問題・一部機種で既定無効・CGNAT／二重 NAT で無効）にあり、ホールパンチングの方がルータ設定不要でユーザーフレンドリーなため。UPnP は当初決定どおり**フォールバックのみ**。§4 推奨はこれにより訂正済み（候補 B 撤回・本命＝候補 A ソケット公開＋共有 STUN・GGPO パッチ範囲 ~10-25 行を特定／ソース入手済 `scratch/ggpo_build_test`）。
 
 ## 2. 技術的制約（確認済・設計の核心論点）
 
@@ -38,7 +39,7 @@ decision §25 は「GGPO ソケット内部の制約をどう解消するかは�
 - **A. GGPO ライブラリ改変（ソケット公開）＋サーバソケット共有 STUN**: GGPO の UDP ソケットハンドルを公開し、runner が共有 STUN（PingTester 忠実）＋複数サーバ照会 Symmetric NAT 検出を実現。
   - 得るもの: PingTester 方式に忠実（STUN 主体・handoff 前提どおり）。Symmetric NAT 検出も共有ソケットで正確。MIT license で改変可。
   - 失うもの・コスト: サードパーティライブラリ改変（保守コスト・upstream 追従）。GGPO 内部（udp_proto/p2p）への影響範囲の解析要。重く、リグレッションリスク。
-- **B. UPnP 主体（グローバル IP＋GGPO ポートマッピング）＋MQTT＋ホールパンチ（推奨・ただし前提変更を要う）**: UPnP IGD で GGPO バインドポート（例 25500）をマッピング＋グローバル IP 取得 → 「接続可能外部アドレス」を確保 → MQTT RoomId retain 交換 → 受信時ホールパンチ。STUN（別ソケット）と手動交換はフォールバック。
+- **B. UPnP 主体（グローバル IP＋GGPO ポートマッピング）＋MQTT＋ホールパンチ（**2026-12-17 撤回・不採用** — UPnP はフォールバックのみ・§4 訂正参照）**: UPnP IGD で GGPO バインドポート（例 25500）をマッピング＋グローバル IP 取得 → 「接続可能外部アドレス」を確保 → MQTT RoomId retain 交換 → 受信時ホールパンチ。STUN（別ソケット）と手動交換はフォールバック。
   - 得るもの: GGPO ライブラリ改変**不要**（最軽・サードパーティ非接触）。UPnP がポートマッピングを確保 → 外部ポート＝内部ポート（PingTester 別ソケット**ポート**不一致教訓を回避）。MQTT＋ホールパンチ前提と整合。
   - 失うもの・リスク: ルータの UPnP サポート依存（**未確認・実測要**）。handoff の「STUN 主体」文言から changes（STUN がフォールバック格下げ）→ **ユーザー判断要**。Symmetric NAT 検出が不可（UPnP は NAT 種別を問わずマッピング要求 → Symmetric NAT でもポート保存型なら成立・非保存型なら不可）。
   - 前提: ルータ UPnP 対応（未確認 §10）。
@@ -49,9 +50,10 @@ decision §25 は「GGPO ソケット内部の制約をどう解消するかは�
   - 得るもの: 「STUN 主体」文言忠実。ライブラリ改変不要。
   - 失うもの・リスク: **ポート不一致でホールパンチ targets 誤**（既知の落とし穴）。非推奨。
 
-**推奨は B（UPnP 主体）です。理由は、GGPO ライブラリ改変（最重・リグレッションリスク）を避けつつ、UPnP がポートマッピングを確保して PingTester の別ソケット STUN ポート不一致教訓（実証明済み）を回避でき、MQTT＋ホールパンチという handoff 核心と整合するためです。ただし B は handoff の「STUN 主体」文言から STUN をフォールバック格下げするため、この前提変更はユーザー判断です。**
-- 推奨が変わる条件: (1) ユーザーが「STUN 主体（PingTester 忠実）」を厳密に要求しライブラリ改変を許容 → A が本命。 (2) ユーザーのルータで UPnP 非対応が確認 → B/C は不成立、A（共有 STUN）または D（リスク許容・非推奨）。 (3) 別ソケット STUN の外部 IP 一意性＋ポート保存型 NAT が実測で確認 → C が成立可能（B とほぼ同等・STUN 主体文言に忠実）。
-- **未確定のまま確定と書かない**: ルータ NAT 種別・UPnP サポート・外部 IP ソケット横断一意性・GGPO ソケット実外部ポートは**すべて未確認**（§10）。実装前に実測／確認が必要。
+**【訂正 2026-12-17・ユーザー決定】推奨は A（GGPO ライブラリ改変＝ソケット公開＋サーバソケット共有 STUN＋MQTT RoomId 交換＋受信時ホールパンチ）を本命とし、UPnP・手動交換はフォールバックのみとします。以前の推奨 B（UPnP 主体）は撤回します。** 理由は、ユーザーが接続方式の主軸をホールパンチング（STUN＋MQTT＋受信時ホールパンチ）と確定し、UPnP 主体案は採用しないためです。UPnP は非推奨の流れ（認証なしでポートを開けられるセキュリティ問題・一部機種で既定無効・CGNAT／二重 NAT で無効）にあり、ホールパンチングの方がルータ設定不要でユーザーフレンドリーなためです。UPnP は当初決定どおりフォールバックのみ（§7 失敗時フォールバック）。
+- **GGPO ライブラリパッチ範囲（特定済・ソース入手済 `scratch/ggpo_build_test`＝pond3r/ggpo clone・MIT・読み取りのみ）**: UDP ソケットは `Udp::_socket`（`udp.h:52`・protected member）・`CreateSocket(bind_port, retries)`（`udp.cpp:11-37`・SO_REUSEADDR/SO_DONTLINGER・bind リトライ）で生成・`Udp::Init`（`udp.cpp:60-72`）で bind。backend `Peer2PeerBackend` が `Udp _udp` メンバ保持（`p2p.h:60`・`Udp::Callbacks` 実装）。public API は `ggponet.h`（`ggpo_start_session`:322・opaque `GGPOSession`:39）。**ソケット公開の最小パッチ**＝layer 別 accessor 追加: `udp.h` `Udp::GetSocket()`（~1-2 行）→ `p2p.h/cpp` backend accessor（`_udp.GetSocket()`・~2-5 行）→ `ggpo.cpp` session→backend 経路（~5-10 行）→ `ggponet.h` public API 宣言 `ggpo_get_socket`（~2-5 行）＝**合計 ~10-25 行（additive・既存挙動不変）**。upstream 追従コスト低（小 additive パッチ・再適用容易）。リグレッションリスク低（accessor 追加のみ・既存 sync/network 経路非接触）。runner は公開ソケットで PingTester 忠実の共有 STUN＋複数サーバ照会 Symmetric NAT 検出を実施（STUN クライアントは runner 側で元々必要）。
+- **STUN 補助 API 代替案**: GGPO 内部に STUN クライアント実装（`ggpo_stun(session, server, result)`・`_udp._socket` 共有・新 stun.cpp/h ~100-150 行＋ggpo.cpp 配線）。ソケット公開より作業大だがソケット内部を保持できる。runner は STUN クライアントが必要となるため、**ソケット公開（~10-25 行）＋runner 側 STUN の方が軽い**。
+- 推奨が変わる条件: GGPO ライブラリ改変が却下される場合（upstream／保守懸念）→ UPnP 主体（撤回した旧候補 B）または別ソケット STUN（候補 D・ポート不一致リスク）へ退避。ルータ NAT 種別・外部 IP 一意性・GGPO ソケット実外部ポートは**いまだ未確認**（§10）・実装前に実測／確認が必要。
 
 ## 5. 既存 NAT コードとの関係（接続点）
 
@@ -66,12 +68,12 @@ decision §25 は「GGPO ソケット内部の制約をどう解消するかは�
 ## 6. 設定 key（提案・env 命名は既存 PS2X_GGPO_* 準拠）
 
 **新規（提案）**:
-- `PS2X_GGPO_NAT_MODE`: `off`（既定・手動交換）／`upnp`（UPnP 主体・候補 B）／`stun`（別ソケット STUN・リスク許容・非推奨 D）／`punch`（手動＋ホールパンチ）— 旧 `PS2X_GGPO_NAT`（Off/Punch/Relay/Auto）を置換（Relay 廃止）。
+- `PS2X_GGPO_NAT_MODE`: `off`（既定・手動交換）／`punch`（**主軸**・共有 STUN＋MQTT＋ホールパンチ・候補 A・GGPO ソケット公開パッチ要・ユーザー決定 2026-12-17）／`upnp`（**フォールバックのみ**・UPnP ポートマッピング）／`stun`（別ソケット STUN・リスク許容・非推奨 D）— 旧 `PS2X_GGPO_NAT`（Off/Punch/Relay/Auto）を置換（Relay 廃止）。**旧候補 B「upnp 主体」は廃止（upnp はフォールバック格）**。
 - `PS2X_GGPO_STUN_SERVER`: 既定 `stun.l.google.com:19302`（カンマ区切り複数サーバ＝Symmetric NAT 検出・候補 A/C 用）。
 - `PS2X_GGPO_MQTT_BROKER`: 既定 `broker.hivemq.com:8883`（TLS・参考値・実運用はユーザー環境次第）。
 - `PS2X_GGPO_MQTT_ROOM`: RoomId（両 seat 同一・手動交換の RoomId 対応）。
 - `PS2X_GGPO_MQTT_SENDER_ID`: 既定 MachineName_MAC（固定・retain 上書き・PingTester 方式）。
-- `PS2X_GGPO_UPNP`: UPnP 使用 enable/disable（候補 B 既定 on・失敗時フォールバック）。
+- `PS2X_GGPO_UPNP`: UPnP 使用 enable/disable（UPnP は**フォールバックのみ**・候補 B 撤回 2026-12-17・失敗時フォールバックのため既定 on）。
 
 **既存（保持・フォールバック＋loopback 検証）**:
 - `PS2X_GGPO_PEER=IP:Port`（手動交換・fallback）。
@@ -87,7 +89,7 @@ decision §25 は「GGPO ソケット内部の制約をどう解消するかは�
 - **Symmetric NAT 検出**（複数サーバ照会不一致・候補 A/C のみ）→ hole punching 不能 → UPnP（ポート保存型なら成立可能性・未確認）または手動交換 → 両方失敗ならエラー終了（通知・中継サーバ none のためリレーフォールバックなし）。
 - **ホールパンチ失敗**（sync タイムアウト・`PS2X_GGPO_CONNECT_TIMEOUT_MS` 超過）→ UPnP 再試行または手動交換案内。
 - **同一 LAN 自己識別ブロック**（.104/.114 外部 IP 一致）→ private IP variant 検出（peer が同一サブネットなら private IP で直接交換・自己識別スキップ回避）または手動交換（ユーザー制約記録済み・ggpo-rollback-design.md §15.2）。
-- **UPnP 非対応ルータ**（候補 B の前提崩れ）→ 手動交換または候補 A（ライブラリ改変・実装時判断）。
+- **UPnP 非対応ルータ**（UPnP フォールバック失敗・候補 B 撤回 2026-12-17）→ 主軸候補 A（ホールパンチ＋共有 STUN）は UPnP 不要のため影響なし → 手動交換。
 
 ## 8. ログ項目（提案・観察用・env ゲート既定 OFF）
 
@@ -109,16 +111,16 @@ decision §25 は「GGPO ソケット内部の制約をどう解消するかは�
 
 ## 10. 未確定一覧（何が分れば確定するか）
 
-1. **GGPO ライブラリ（pond3r/ggpo・MIT）のソケット公開可能性／API**: library ソース（ggponet.h・udp_proto.cpp・p2p.cpp）を読み、ソケットハンドル公開または STUN 補助 API の有無を確認 → 候補 A の実現性を確定。
-2. **ユーザーのルータ NAT 種別（full/restricted cone/symmetric）＋UPnP サポート**: ルータ管理ページ（読み取り）または実測 → 候補 B/C の実現性を確定。Symmetric NAT なら hole punching 不能（UPnP/port 保存型なら成立可能性は別）。
+1. **GGPO ライブラリ（pond3r/ggpo・MIT）のソケット公開可能性／API — 解消済（ソース入手済 `scratch/ggpo_build_test`・読み取りのみ）**: library ソース読取済 — UDP ソケットは `Udp::_socket`（`udp.h:52`・protected）・backend `Peer2PeerBackend` が `Udp _udp` 保持（`p2p.h:60`）・public API ggponet.h（`ggpo_start_session`:322）。ソケット公開の最小パッチ＝layer 別 accessor（udp.h→p2p→ggpo.cpp→ggponet.h・**~10-25 行 additive・低リスク**・§4 特定済）。候補 A の実現性は**確定**。残るはライブラリ改変の受け入れ可否（ユーザー実装時判断・upstream 追従）＋ルータ NAT 種別／GGPO ソケット実外部ポートの未実測（§10-2/6）。
+2. **ユーザーのルータ NAT 種別（full/restricted cone/symmetric）**: ルータ管理ページ（読み取り）または実測 → ホールパンチング（候補 A＝主軸）の実現性を確定。Symmetric NAT なら hole punching 不能（port 保存型なら成立可能性は別）。
 3. **別ソケット STUN の外部 IP ソケット横断一意性**: 同一ルータで別ソケット STUN の外部 IP が同一か（ポートは不一致既知・IP は通常同一だが未確認）→ 候補 C の前提を確定。
 4. **C++ MQTT ライブラリ選定（依存重さ）**: 軽量 MQTT クライアント（mosquitto C ライブラリ・embed 等） evaluating → MQTT 経路のコスト／移植性を確定。
 5. **同一 LAN 自己識別ブロックの解消（private IP variant）**: PingTester `MainProcess.cs:658` ロジック参照＋private IP 交換設計（同一サブネット検出→private IP 直接交換）→ .104/.114 検証経路を確定。
-6. **GGPO ソケットの実外部ポート（ポート保存確認）**: 実測（STUN 比較またはルータ確認）→ hole punch target の外部ポート確定（候補 B は UPnP マッピングで確保・候補 A/C/D は実測要）。
+6. **GGPO ソケットの実外部ポート（ポート保存確認）**: 実測（STUN 比較またはルータ確認）→ hole punch target の外部ポート確定（候補 A/C/D は実測要）。
 
 ## 11. 位置づけ（別トラック・主線との関係）
 
 - 本設計は**準備のみ**（コード変更なし・実 external 接続なし）。実装は実装ゲート待ち（明示指示）＋主線区切り後（ソース同一性保持・ユーザー制約 2026-12-17 00:43）。
 - リレーサーバ方式（`ggpo_nat.h` rendezvous＋`nat-traversal-design.md`）は **superseded**（中継サーバ用意しない・decision 2026-12-16）。ただし Config/Result 構造・手動交換（`PS2X_GGPO_PEER`）はフォールバック＋loopback 検証経路として保持。
-- 実装順序案（実装時・ユーザー判断）: ① ルータ NAT 種別／UPnP サポート確認（読み取り・実測）→ 候補 B/C/A の選択確定 → ② 選択候補の単体検証（mock・外部接続なし）→ ③ loopback 統合 → ④ 実 external 接続テスト（ユーザー決定時期・firewall 承認）。
+- 実装順序案（実装時・ユーザー判断・**2026-12-17 訂正・主軸＝ホールパンチング**）: ① GGPO ソケット公開パッチ（~10-25 行・受け入れ可否はユーザー判断・upstream 追従低コスト）→ ② ルータ NAT 種別確認（読み取り／実測・ホールパンチング可否＝ポート保存型判定を左右）→ ③ runner 側共有 STUN＋MQTT＋ホールパンチ実装（mock 単体検証・外部接続なし）→ ④ loopback 統合 → ⑤ 実 external 接続テスト（ユーザー決定時期・firewall 承認）。**UPnP はフォールバック経路（主軸ではない）**。
 - 乖離機構(i)修正（並行作業1・`divergence-mechanism-i-fix-design.md`）と接続系（本設計）は別トラック。両とも実装ゲート待ち・主線区切り後。

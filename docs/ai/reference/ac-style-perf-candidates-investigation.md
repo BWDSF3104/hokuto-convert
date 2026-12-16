@@ -30,7 +30,7 @@
 
 - **spu2.ram（2MB）: 省略可（audio専用・EE非干渉）**。voice構造化state（cores: statx/transferAddress/adma/inputLeft/inputRight）は保存継続（user前提・small/structured）。
 - **iop.ram（2MB）: 省略不可（RPC/pad/IOP dataがEE対戦状態へ影響）**。域限定省略はbattle中未使用域の特定が要り、probeなしには判断不能（未確認）。
-- **音声側の扱い（spu2.ram省略時・未確認）**: rollback後SPU2サンプルbuffer stale→音声glitch/divergence。fade／resync要（restore時iop.ramサンプルsourceから再充填 or fade-out/in）。**SPU2 IRQ（`iop_spu2.cpp:657` `checkIrqAll`）がEE／IOPへ影響するかが未確定** — IRQ経由で対戦状態へ波及するならspu2.ramも省略不可しうる。**probe（IRQ計装）で確定 before 実装が必須**。
+- **音声側の扱い（spu2.ram 省略時）**: rollback 後 SPU2 サンプル buffer（spu2.ram）が stale 化→音声 glitch/divergence（stale サンプルは新規 ADMA データで上書きされるまで残留）。**SPU2 IRQ 影響はコード追跡で解決＝影響なし**（推奨節: checkIrq は core 状態依存・spu2.ram 内容非依存）。音声処理設計: (a) **fade-out/in** — rollback 時フェードアウト・resync 後フェードイン（stale グリッチ回避・簡易・ゲスト依存なし・**推奨**）。 (b) **iop.ram からの再充填** — SPU2 ADMA サンプル source は iop.ram（非省略・intact）で restore 後 ADMA 状態復元→次 update で spu2.ram を iop.ram から断続的再充填（ただし断続的・stale 残留は上書きまで・即時ではない）。 (c) **一時的グリッチ許容** — 新規 audio ストリームで段階 resync（netplay の rollback 音声グリッチは通常）。**未確認: 正確な音声 artifact＋fade の知覚要否（聴取確認要）**。
 - **checksum除外範囲**: spu2.ram/iop.ramは元々checksum対象外（rdramのみ）→変更不要。ただしsaveから除外する場合、GameState／ring構造と hash coverage check（`tools/analysis/ggpo_hash_coverage_check.py` EXCLUDED_FIELDS・現行 remDeltaMask 除外済）の整合要。
 
 ### 期待改善量（数値・見積り・確定しない）
@@ -41,21 +41,31 @@
 
 ### リスク
 
-- **決定論**: spu2.ram省略→SPU2 state diverge on rollback→EE対戦状態不変なら決定論維持。**ただしSPU2 IRQ（checkIrqAll）がEE／IOPへ影響する場合、対戦状態へ波及→省略不可しうる（未確認・probe要）**。
+- **決定論**: spu2.ram 省略→rollback 時 SPU2 サンプル buffer 乖離（audio のみ）→**EE 対戦状態不変（rdram checksum 不変: spu2.ram は checksum 対象外・IRQ は core 状態依存で不変）**。決定論ゲート（rdram checksum rate 1.0／drift 0）は通過見込み。**SPU2 IRQ 影響はコード追跡で解決＝影響なし（checkIrq は core/voice 状態依存・spu2.ram 内容非依存）**。残る未確認＝libsd ゲストの spu2.ram 読取→EE 経路（極低可能性・A/B ゲートで確認）。
 - **性能**: save copy ~0.2ms/save削減（見積り・正味はprobe要）。
 - **メモリ**: spu2.ramはGameState／ring slotに残る（save除外だけではring memory削減せず）。ring slotからspu2.ram除去は別変更（GameState構造変更・大・ring 64slot×2MB）。
 
 ### 最小検証方法
 
-- **trace probe（何を数えるか）**: (1) spu2.ramの読み手・書き手をcount（SPU2以外が読むか）(2) SPU2 IRQ発火とEE／IOPへの影響 (3) iop.ram域別使用（RPC/pad/CD/audio/IOP driver・battle中access count）(4) battle中CD streaming有無。
+- **trace probe（何を数えるか・env ゲート・run 条件・判定基準）**:
+  - (1) spu2.ram 読み手・書き手 count（SPU2 以外が読むか・期待: SPU2 のみ）。
+  - (2) **SPU2 IRQ 発火 probe** — `m_irqInfo`／`EventIrq` 発火 count（per-frame・battle 区間）。env ゲート `PS2X_SPU2_IRQ_TRACE=1`（既定 OFF・KI-46 buffered・ゼロ overhead）。run 条件: battle 窓（scene=2）・N=10・vs2p fight（既存 pattern）。**判定基準: spu2.ram 保存 ON/OFF で IRQ 発火が同一（core 状態駆動）かつ rdram checksum 不変 → spu2.ram 省略可（audio のみ）。IRQ または rdram が変化 → 省略不可**。
+  - (3) iop.ram 域別使用（RPC/pad/CD/audio/IOP driver・battle 中 access count）→ 域限定省略の実現性。
+  - (4) battle 中 CD streaming 有無。
+  - **A/B 決定論ゲート（主確認・probe 補助）**: spu2.ram 保存 ON vs OFF cross-run（rdram checksum rate 1.0・drift 0・gate hash 一致・entry hash 0x15adf9999b186a51 基準）＋音声 artifact 確認（聴取）。ゲート通過＋rdram 不変 → spu2.ram 省略可を確定。**probe 実装自体は主線区切り後の判断事項（user 指示・切り分け）**。
 - **run条件**: battle窓（scene=2）・N=10・vs2p fight（既存pattern）・probe env gate（既定OFF・ZERO overhead・KI-46 buffered）。
 - **A/B設計**: env gate（例 `PS2X_SPU2_RAM_SAVE=0`）でspu2.ram save/restore省略→決定論ゲート（OFF vs ON cross-run全点一致・drift 0・checksum rate 1.0・gate hash一致・entry hash 0x15adf9999b186a51基準）＋音声artifact確認。
 - **probe実装自体は主線区切り後の判断事項（user指示・切り分け）**。
 
 ### 推奨と理由
 
-**推奨は「spu2.ram（2MB）のみ省略」です。理由は、spu2.ramがaudio専用でEE対戦状態へ影響しない（コード証拠: SPU2のみread/write・EE／IOP非読込）ため、決定論ゲートを通しやすく save copy ~0.2ms/save 削減が見込めるためです。ただし SPU2 IRQ（checkIrqAll）がEE／IOPへ影響するかが未確定であり、影響するなら省略不可（対戦状態波及）のため、probe（IRQ計装）で確定 before 実装が必須です。**
-- 推奨が変わる条件: probeでSPU2 IRQがEE／IOP無影響を確認→spu2.ram省略採用。SPU2 IRQ影響確認→spu2.ramも省略不可（候補1全体不成立）。iop.ram域限定省略がprobeで現実的（battle中未使用域.large）→域限定採用検討。
+**【2026-12-17 補足調査・決定打解決】推奨は「spu2.ram（2MB）のみ省略」で、省略は可能（audio 単独乖離・対戦状態へ波及しない）です。理由は以下のためです。**
+- (1) spu2.ram は audio 専用で EE／IOP は読まない（コード証拠: SPU2 のみ read/write・`iop_spu2.cpp:636-689`）。
+- (2) **SPU2 IRQ（`checkIrq`／`checkIrqAll`・`iop_spu2.cpp:497-509`）は core/voice 状態（`core.irqAddress`／`transferAddress`／`attr`／`blockAddress`／`admaHalf`＝保存・復元対象）に依存し、spu2.ram（`m_ram` サンプルデータ）内容には依存しない**（checkIrq は `core.irqAddress` と start/count 距離判定・call site 444/546/657/689-690 いずれも状態アドレスを渡す）→ spu2.ram 省略は IRQ 挙動を変えない。
+- (3) IRQ 配送は `m_irqInfo`→libsd（IOP 側 audio ドライバ・kIrq=9・`iop_spu2.cpp:256-259`「libsd's handler reads which core fired」）が読み取り、IOP CPU は spu2.ram 内容を直接読まない（SPU2 RAM は SPU2 内部・SPU2 DMA／レジスタ接口経由）。
+- → spu2.ram 省略は audio サンプル乖離のみで、IRQ／IOP／EE 対戦状態へ波及しない。rdram checksum も不変（spu2.ram は checksum 対象外・rdram のみ）。
+- **残る未確認: libsd ゲストドライバが spu2.ram 内容を SPU2 読取コマンド経由で読み EE へ書き戻す経路（audio ドライバであり可能性は極低だがゲストコード未追尾）** — 実装前に A/B 決定論ゲート（rdram checksum 不変）＋音声 artifact 確認で確定する。probe 実装は主線区切り後の判断事項。
+- 推奨が変わる条件: **SPU2 IRQ 影響はコード追跡で解決＝影響なし（checkIrq は core 状態依存）**。A/B 決定論ゲート（rdram checksum 不変）＋libsd 読取経路確認で EE 影響が判明→spu2.ram 省略不可（候補1 全体不成立）。iop.ram 域限定省略が probe で現実的（battle 中未使用域.large）→域限定採用検討。
 - iop.ram（2MB）は省略不可です（RPC/pad/IOP dataがEE対戦状態へ影響・コード証拠: `iop_rpc.cpp` writeGuest/readGuest経由・`iop_emulator.cpp` PCがiop.ram）。
 
 ---
@@ -183,7 +193,7 @@
 
 ## 共通: 未確認一覧（確定と書かない・probe／実測で確定）
 
-1. **候補1**: SPU2 IRQ（checkIrqAll）がEE／IOPへ影響するか（spu2.ram省略可否の決定打・probe要）。SIO2/padバッファのiop.ram内正確位置。battle中CD streaming有無。iop.ram域限定省略の現実性（battle中未使用域）。spu2.ram省略時の正確な音声artifact＋fade/resync設計。save copy削減の正味ms/frame（probe実測要）。
+1. **候補1**: **SPU2 IRQ（checkIrqAll）影響はコード追跡で解決＝影響なし（core/voice 状態依存・spu2.ram 内容非依存・`iop_spu2.cpp:497-509`・2026-12-17 補足調査）**。残る未確認: libsd ゲストドライバの spu2.ram 内容読取→EE 書戻し経路（極低可能性・A/B 決定論ゲートで確認）。SIO2/pad バッファの iop.ram 内正確位置。battle 中 CD streaming 有無。iop.ram 域限定省略の現実性（battle 中未使用域）。spu2.ram 省略時の正確な音声 artifact＋fade/resync 設計（推奨 fade-out/in）。save copy 削減の正味 ms/frame（probe 実測要）。
 2. **候補2**: dirty marking path（rdramDirtyPages設定箇所）の完全性（KI-42 battle-window dirty marking gap同根源）。hash配列rollback整合設計。増分hashの正コスト（marking hook追加）。
 3. **候補3**: 外部ping実測（ユーザー決定時期・実external接続なし）。ノートPC級2倍遅条件のstep+save実測（frame budget）。両seat delay合意protocol（動的変更対象外の検証）。
 4. **候補4**: rdram書込経路の網羅性（全書込がwriteGuest/memcpy経由か・直接pointer write漏れ）。write barrier hook cost。side-table構造変更影響。
