@@ -1,9 +1,9 @@
 # ロールバック要件検証＋ゲームデータ配置整理の調査・設計（保留2件・実行検証はbuild3完了後）
 
-**Status**: 進行中（B データ実経路確定: ゲームは data/hk_b.bin を読取（guest \DATA\HK_B.BIN→cdRoot/data/）・4副本 SHA256 content 同一（dup 整理 content 安全・削除/移動未実施）；A1/A2/A3 測定＋settings.ini [data] 実装待ち）
+**Status**: 進行中（B データ実経路確定: ゲームは data/hk_b.bin 読取・4副本 content 同一・削除/移動未実施；A1 測定には実装が先（周期 gating＋検出遅延注入 observer 未実装・判定 exe 照合済 canonical dc20313 gate RELEASE_OK）；A3 offline 集計完了（depth 7 優位 74.8%/doomed 92.9%・depth×step バースト .104 ~50ms が 16.67ms 超過・LAN/外部＋実 wall 時間は observer build 待ち）；A2 待ち；settings.ini [data] 実装待ち）
 **Date**: 2026-12-15
 **Backlog**: P2 GGPO残課題(1)(4)／保留項目関連
-**Next Action**: A1 周期checksum A/B／A2 mid-run save-load／A3 rollback 深度測定（build3 後・判定 Release LTCG）；B 統合＋settings.ini [data] 実装（設計確認後・削除/移動は安全スクリプト経由）。B 実経路確定済（2026-12-16）
+**Next Action**: A1 周期 checksum: 実装→測定（プロトコル事前固定済・rollback task A1 節「短 run 測定成立性精査」）；A2 mid-run save-load 待ち；A3: LAN/外部 depth＋実バースト wall は observer build（調査用）要・offline 集計は完了済；B 統合＋settings.ini [data] 実装（設計確認後・削除/移動は安全スクリプト経由）
 
 ## 意図 / 背景
 
@@ -48,6 +48,56 @@
 - 道具: csync_verify harness＋ObsChecksum。新observer要なら調査用build（dedicated出力＋manifest・判定build非混入）。
 - 判断: N選定（コスト/検出遅延）。Layer 2（wire交換）は別設計（クロスシート検出が必須なら）。
 - **実装と既定挙動変更は測定結果を見てから判断**（ユーザー条件）。
+
+### A1. 短 run 測定成立性精査＋判定 exe 照合＋プロトコル事前固定（2026-12-17 深夜セッション3・静的解析のみ）
+
+**問い**: 周期 checksum 未実装の現行 exe で「短 target run ですぐ測定」して何を測れるか（decision-brief 項目2）。
+
+**結論: 周期 N=10 のコストは per-frame 実測の償却計算でしか得られない。周期版そのものの測定（真Overhead＋検出遅延）には observer 実装が要る。brief 項目2「短 run ですぐ測定」は不正確 → 訂正済。**
+
+**方針状態（decision 整合）**: N=10＋高速 hash（xxHash64・32MB ~1-3ms → 償却 ~0.1-0.3ms/frame）は**採用済**（ユーザー 2026-12-16・decision `2026-12-16-periodic-checksum-n10-design.md`・裁定「方針採用済み」）。**実装ゲート＝性能改善検証（C1・P1a）後＋ユーザー判断**（decision 原文: スケジュール圧迫時は実装せず判断待ちとして報告）。本節の「実装要」は実装タイミングのゲートを意味する（採用可否ではない）。
+
+#### 1. 現行実装の事実（コード証拠）
+
+- `onSaveGameState`（ggpo_session.cpp:903）は **save 毎（毎フレーム）rdram hash を計算**: `needChecksum = _synctestMode || ggpoDebugEnabled() || ggpoChecksumLogEnabled()`（:964-965）。hash = `ggpoSessionRdramHash64`（word-based 4-lane FNV-1a・~3ms/32MB・:50-55）。
+- **周期 N gating は未実装**: 現行コードは毎フレーム hash（needChecksum）または hash せず（純生産・*checksum=0）の二択。「N フレーム毎に hash」ロジックは存在しない。
+- OBS_CHECKSUM=1 → per-frame `[ggpo:state-checksum]` fingerprint log（**buffered**・KI-46 修正: valve 256 appends・:993-1002・per-frame cerr 書き込み stall は解消済）。
+- `_checksumTiming` accumulator → `[ggpo:timing]` checksum avg（**op level**・wall 非依存・:979・clean exit 時のみ flush・kill 時不flush）。
+- **per-save hash コスト実測済**: checksum avg 2306-2415us（r3 n10・OBS_CHECKSUM mode）/ 2760us（追加76）= ~2.3-2.7ms/frame。
+
+#### 2. 測れるもの / 測れないもの（切り分け）
+
+- **今すぐ測れる（実装不要）**: 周期 N=10 の**償却コスト** = hash コスト / 10 = ~0.27ms/F。実測済 per-save hash コストから導出。gating overhead は ~0（毎フレーム modulo チェック1回）→ 償却計算 ≈ 真Overhead。**コスト見積りは完了済（run 不要）**。
+- **今すぐ測れない（実装要）**:
+  - **周期版そのものの真Overhead**（N 毎フレーム hash の実際の step ms/frame・FRAME_TIMING/FRAME_HISTO）→ 周期 gating observer 実装要。ただし gating overhead ~0 のためコスト見積りには償却計算で十分。
+  - **検出遅延**（人工 desync 注入 → 検出までのフレーム数）→ 注入 observer 実装要（save 側で subsystem field 1 つ破損）。既存 env 無し。
+  - **決定論非退行**（checksum 一致・drift 0・csync mode d）→ 周期 checksum 実装要（ON/OFF A/B）。
+  - **Layer 1（ローカル rollback 収束検証）/ Layer 2（クロスシート乖離）** 機能そのもの → A1 実装未着手。
+- **proxy（今すぐ可・ただし A1 と等価でない）**: 短 run＋OBS_CHECKSUM=1 → クロスシート fingerprint offline 比較で**自然**クロスシート乖離を観測。ただし自然乖離は intermittent（短 run で発生しない可能性）かつ注入ベース検出遅延ではなく発現率を測る → proxy であり A1 測定ではない。
+
+#### 3. 判定 exe 照合（build3 記録 vs 現行 dc20313 基準 exe）
+
+- **判定 exe = 現行 canonical Release LTCG**（`scratch/build/PS2Recomp_unified_release_ltcg/ps2xRuntime/Release/ps2EntryRunner.exe`・60,109,824B @ 2026-12-17 01:30:43・sidecar manifest `9ff51d83c231084f`・flagcheck PASS・**gate RELEASE_OK**（check_run_exe 実行確認）・remdelta_r2_release_build 構築・vendor dc20313）。
+- **natfix build3（`natfix_ltcg_build3`・exe 60,079,104B @ 12-15 19:43・dedicated BuildDir `PS2Recomp_unified_release_ltcg_natfix`）は判定 exe でない**: [nat] 設定 no-op 検証用の旧 dedicated build・#2a/C1/dc20313  より前。
+- 「build3 後」前提（build 中の CPU 競合回避）は**充足済**（build3 は 12-15 完了）。ただし A1 測定に使う exe は **現行 canonical 判定 exe（dc20313）** で natfix build3 ではない。
+
+#### 4. プロトコル事前固定（A1 実装後・条件付き・今回は実行しない）
+
+- **arm 構成**: checksum OFF（現行生産）vs 周期 N=10（推奨）＋ optionally N=5/20/30/60（N 選定用）。同一 exe（dc20313 canonical）で A/B。
+- **target frame**: **<13000**（stall 帯 13000-15700 未満）→ stall 帯より前に完走 → timing flush → counter 取得可。battle entry ~5505-6501 → battle 窓 ~6500 frame（十分）。**target=12000 推奨**。
+- **反復数**: コスト A/B n=3/arm（hash op コストは安定・variance 小）。決定論非退行 n=2/arm（checksum 一致・drift 0）。検出遅延（注入実装時）n=2/arm。
+- **判定基準**:
+  - **コスト上限**: 周期 N=10 step overhead ≤0.30ms/F（実測 hash 2.7ms/10=0.27＋gating margin）。FRAME_TIMING 実測 ≤ 設計見積り 0.27ms/F ±30% ならコスト合格。
+  - **検出遅延の扱い**: 注入 observer 実装なら検出までのフレーム数を報告（期待 ≤N=10 frame=167ms）；未実装なら「未計測（実装依存」と明記。
+  - **決定論非退行**: checksum ON/OFF 一致・drift 0・csync mode d PASS。
+- **H4 イベント書き込み汚染の分離**: (a) target <13000（stall 帯未満 → oscillation 無し → H4 wall stall 無し）(b) **op-level counter（FRAME_TIMING/[ggpo:timing]）は H4 非依存**（op 時間を測り wall ではない）(c) OBS_CHECKSUM log は buffered（KI-46 修正）→ checksum log の per-frame cerr stall は解消。残る H4 源（rc4/cu/rollback イベント行・unbuffered）は target <13000 で回避。
+- **道具**: csync_verify harness＋ObsChecksum。新 observer 要なら調査用 build（dedicated 出力＋manifest・判定 build 非混入）。
+- **判断**: N 選定（コスト/検出遅延）。Layer 2（wire 交換）は別設計。**実装と既定挙動変更は測定結果を見てから判断**（ユーザー条件・変更なし）。
+
+#### 5. brief 項目2 の訂正
+
+- 旧: 「推奨は短 target run（~13000 frame 未満）で今すぐ A/B 測定に着手」→ **不正確**。
+- 訂正: **A1 周期 checksum の測定にはまず実装が要る**（周期 gating＋検出遅延注入 observer）。今すぐ可能なものは実測済 per-save コストからの償却コスト見積りの再確認のみ（完了済・run 不要）。短 run（<13000・stall 非到達）の価値は: A1 実装後の信頼できる counter 取得（stall 帯より前に完走 → timing flush）と、**A2（mid-run save-load）／A3（depth 分布）** の測定（周期 checksum 実装不要・既存ログ/exe で測れる）。
 
 ### A2. save範囲の完全性棚卸し（KI-42監査の続き）
 
@@ -104,6 +154,42 @@
 - **perf-investigation item2との整合**: item2＝online内訳分解（CPU/GPU split＋step分解＋baseline検証・critical path）。A3＝rollback固有の depth×再実行測定（item2の補完・既存 `[ggpo:rollback]`＋timing流用）。deep分解（step内部）は調査用build（dedicated出力＋manifest・判定build非混入）要。
 - 道具: 既存 `[ggpo:rollback]` depth計装＋save/checksum timing＋FRAME_HISTO。advance_frame累積時間/再実行バーストのobserverは調査用build（dedicated出力＋manifest）。
 - **速度改善は必須**（外部テスト相手＝ノートPC・ユーザー確認済）。本測定で「rollbackバーストをノートPC 60fps予算に収めるためのstep削減量」を定量化する。
+
+### A3. offline 集計結果（2026-12-17 深夜セッション3・既存ログのみ・新規 run なし）
+
+**データソース**: scratch/*_err.log 348 本を解析（clean/[ggpo:timing] 有: 310・doomed-killed/timing 無: 38）。rollback 行 = `[ggpo:rollback] seat=N loaded=L lastSaved=S depth=D`（per-event cerr・kill 後でも生存）。脚本: `docs/ai/tmp/a3_rollback_depth_aggregate.py`（read-only・gitignored・throwaway）。
+
+**depth 分布（件数・最大・深度別頻度）**:
+- 全体: **10,265 events・max depth 8・mean 5.89**。深度別頻度: depth1 10.8% / depth2 3.9% / depth3 2.9% / depth4 2.6% / depth5 2.4% / depth6 2.6% / **depth7 74.8%** / depth8 0.0%（1 event のみ）。
+- **clean run（正常完走）**: 3,351 events・max 7・mean 4.20。depth1 28.2% / depth2 9.3% / depth3 7.1% / depth4 6.1% / depth5 5.9% / depth6 5.9% / depth7 37.5% — 比較的に分散。
+- **doomed/killed run（timing 未 flush）**: 6,914 events・max 8・mean 6.71。**depth7 92.9%**（oscillation → 深い rollback が 7 で飽和）/ depth1 2.3% / その他 ≤1.3%。
+- **depth 7 優位**（全体 74.8%・doomed 92.9%）= 実質上限（GGPO_MAX_PREDICTION_FRAMES=8 → depth 最大 7-8）。oscillation（doomed）では rollback が一貫して depth 7 に到達。
+
+**.104 実測 step（[ggpo:timing] step avg・clean logs）**:
+- 有効 261 本（退化 avg=0 49 本除外）。**median 7.12 ms**（p25 6.06 / p75 9.19 ms）。mean 14.55 ms は stall outlier（max 192ms・H4 書き込み stall）で歪め → **median を代表値**として採用。
+- 既存 baseline「step 5-8ms（.104）」及び n30_off 実測 8.57ms と整合。
+- **ノートPC 2x 割り引き: 14.25 ms**（仮定: ノートPC シングルコア＝.104 の 2x 遅・perf-investigation item4）。
+
+**depth×step 再実行バースト見積り（代表 step=median 7.12ms）**:
+- depth 1: .104 7.1ms / laptop 14.2ms（両方 <16.67ms・hitch なし）。
+- depth 2: .104 14.2ms / **laptop 28.5ms（hitch）**。
+- depth 4: **.104 28.5ms（hitch）** / laptop 57.0ms。
+- depth 6: .104 42.8ms（hitch） / laptop 85.5ms。
+- **depth 7（支配的）: .104 49.9ms（hitch） / laptop 99.8ms**。
+- depth 8: .104 57.0ms（hitch） / laptop 114.0ms。
+
+**主要発見**:
+- **depth 7 バーストは .104 で既に 16.67ms frame budget を超過（~50ms）** → .104 上でも hitch（presentation 遅延）。ノートPC（~100ms）は深刻。
+- .104 で hitch を回避できるのは depth ≤2 のみ；ノートPC は depth 1 のみ。**支配的な depth 7（doomed 92.9%）は必然的に hitch を生む** → A3 測定計画の懸念（「depth=4・ノートPC → バースト 64ms > 16.67ms stall リスク」）を裏付け・強化。
+- **step 削減がノートPC 60fps 予算への rollback バースト収まりの鍵**（既存結論・今回定量化: depth 7・ノートPC バースト ~100ms → 16.67ms に収めるには step ≤2.4ms（16.67/7）または depth 削減）。
+
+**未確認（ログ不足で言えない範囲・明記）**:
+- **LAN/外部の rollback depth 分布**: 既存ログは全て loopback（127.0.0.1）。LAN（RTT 1-5ms）／外部ノートPC（RTT 30-100ms）の rollback 行なし → ネットワーク条件別 depth 比較不能（A3 測定計画 item1 の LAN/外部 arm は未計測）。
+- **再実行バーストの実 wall 時間**: advance_frame 累積時間 observer 未実装（調査用 build 要）。depth×step は**モデル見積り**であり実測ではない。
+- **バースト内の save/checksum 費用**: 再実行フレームも save 毎に onSaveGameState を呼ぶ（save 2.1ms 級・checksum は生産モードで deferred skip）→ 実バーストは depth×step より大きい可能性（モデルは step のみ・保守的＝過小推定）。
+- **rollback イベント頻度（events/sec）**: 今回未集計（A3 測定計画 item3・任意）。
+
+**判定**: depth 7 優位＋バースト budget 超過 → ノートPC での rollback 平滑化には step 削減（P1 save 最適化等）または depth 限定が要る。必要削減量の定量化: depth 7・ノートPC を 16.67ms 内に → step ≤2.4ms（.104 現行 7.12ms → ~66% 削減必要）または depth ≤1（非現実的）。**速度改善は必須**（既存結論・維持）。
 
 ### B. ゲームデータ配置整理（実態特定＋設計案）
 

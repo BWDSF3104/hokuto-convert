@@ -10,7 +10,7 @@
 
 ## P1 (High Priority)
 
-- [ ] **朝の判断材料 全件集約（2026-12-17・ユーザー判断待ち 8 項目）**: stall 実装承認（E 先行・単一 build 同梱）／周期 checksum 測定（短 run 可）／候補#1 既定化（保留・現行 exe 再評価不均一）／乖離機構(i)（主線区切り後）／remainder delta（非既定化）／N=30（メモリ代替）／spu2.ram probe（#1 セット）／ホールパンチ（stall 検証後）。各推奨＋理由＋得るもの/失うもの＋次手順を集成。参照: `docs/ai/tasks/2026-12-17-decision-brief.md`。
+- [ ] **朝の判断材料 全件集約（2026-12-17・ユーザー判断待ち 8 項目）**: stall 実装承認（E 先行・単一 build 同梱）／周期 checksum A1（実装待ち・測定には実装が先）／候補#1 既定化（保留・現行 exe 再評価不均一）／乖離機構(i)（主線区切り後）／remainder delta（非既定化）／N=30（メモリ代替）／spu2.ram probe（#1 セット）／ホールパンチ（stall 検証後）。各推奨＋理由＋得るもの/失うもの＋次手順を集成。参照: `docs/ai/tasks/2026-12-17-decision-brief.md`。
 
 ## P2 (Normal Priority)
 
