@@ -2,6 +2,8 @@
 
 ユーザー提供の外部調査（C1 以外の性能改善手段）を記録＋評価したもの。**着手判断は C1 修正後の不足分を見てからユーザー判断**（自己判断で同時実装しない・2026-12-16 ユーザー指示）。数値はすべて**見積り**であり、実測裏取り before 採用判断。C1 切り分け（c1_scope_1_build・進行中）とは独立に積めるのが利点。
 
+> **第5弾レビュー精査の反映（2026-12-16・外部レビュー・公開HEAD 0043e82 照合）**: 下表の見積りに付加条件明的化。VPU/IPU 名称は **IPU で確定**（advanceEeTimers が進めるのは IPU・VPU とは別物）→「VPU/GIF batching」候補は IPU/GIF batching として読むか、VPU 対象なら別候補として再評価が必要（0.40ms は裏付け不足）。非同期 rolling base は**平均削減でなく spike 平滑化**・single-core では負荷移動の可能性（0.18〜0.27ms は楽観的）。non-temporal store の 0.10〜0.25ms は **cache 汚染実測なしの計画値**。full base 延長は理論 ~0.255ms だが **rollback 復元 chain 長と load p95/p99 の計測必須**。save 分解は **exclusive time で計測**（RDRAM Full/Delta・Remainder・Metadata・Allocation・Synchronization・Hash・Restore を分離・既存数値の単純加算不可）。詳細は task ファイル第5弾セクション。
+
 ## 前提: 最大の不確実性＝save 約2.05ms の内訳分解が未計測
 
 着手前計測（ユーザー推奨・3点）:
@@ -17,7 +19,7 @@
 |---|---|---|---|---|
 | **full base 間隔延長 10→60** | 0.15〜0.22ms | S | 低〜中 | save-full 間隔の延長（full save 減・delta 増）。SAVE_PROFILE で saveFull n=1650 vs saveDelta n=14850（約1:9）→ 1:60 へ。即効だが delta 再構築コストの増減は実測要。 |
 | **remainder 差分化** | 0.30〜0.55ms | M | 中 | save-prof「remainder」節（delta 時 ~941us/save）の差分化。**実サイズ次第**（着手前計測1の save 分解が前提）。 |
-| **VPU/GIF batching** | 保守的 0.40ms | M | **中** | **C1 の scope=ipugif 切り分けが直接の材料**（IPU/GIF 遅延が乖離するなら同リスク）。⚠ **名称注意**: 外部調査は「VPU/GIF」、C1 分析は「IPU/GIF」（advanceEeTimers が遅延するのは IPU＝m_ipu.advance）。VPU（Vector Unit）か IPU（Image Processing Unit）か**要確認**（別物の可能性）。 |
+| **VPU/GIF batching** | 保守的 0.40ms | M | **中** | **C1 の scope=ipugif 切り分けが直接の材料**（IPU/GIF 遅延が乖離するなら同リスク）。名称は**IPU で確定**（第5弾・advanceEeTimers＝IPU advance・VPU と別物）→ 0.40ms は裏付け不足・IPU/GIF batching として再評価するか VPU 対象なら別候補化。 |
 | **non-temporal store** | 0.10〜0.25ms | S〜M | 低〜中 | save コピー（rdram 転写）のストリーミングストア（キャッシュ汚染回避）。write-once バッファで妥当性おおむね保てるが、LLC/DTLB カウンタ（前提3）で効果確認。 |
 | **ホスト GS 描画スレッド分離** | 0.20〜0.50ms | M〜L | 中 | **要プロファイル**。注: 既存の GS worker あり（main.cpp:1234 "GS worker"）→ 完全な未分離ではなく更なるデカップリングか。GS タイミングの決定論リスク。 |
 | **非同期ローリング base** | 0.18〜0.27ms＋スパイク消滅 | M | 中 | base save の非同期化＋スパイク（saveFull 瞬間のフレーム律速）消滅。非同期 save の整合性リスク。 |
@@ -38,7 +40,7 @@ remainder差分化 0.30＋非同期base 0.18＋non-temporal 0.10＋GS分離 0.20
 - **状態: 着手判断待ち（ユーザー判断）**。自己判断で simultaneous 実装しない。
 - **推奨 sequence**: (1) C1 修正のゲート結果＋性能A/B で「C1 が目標に近いか／不足分か」を確定。(2) 不足分が見えたら、本候補のうち**着手前計測3点（save 分解・step プロファイル・LLC/DTLB）を先**に実施（見積りの実測裏取り）。(3) 裏取り後、low-risk（full base 間隔・non-temporal）を先に積み、決定論リスク中（VPU/GIF・remainder・GS分離・非同期base）は C1 切り分け＋決定論ゲート thru 後に判断。(4) VPU/GIF batching は C1 の IPU/GIF 切り分け結果（scope=ipugif の乖離有無）を共有材料として使う。
 - **理由**: 数値が見積りのため、着手前計測なしでは採用可否（特に remainder の実サイズ・save 分解・VPU/GIF の決定論リスク）が確定しない。C1 修正と独立に積めるが、決定論リスク中の候補は C1 切り分けの知見（state 透明性の要件）を共有する。
-- **VPU/IPU の名称確認**も着手前に必要（外部調査の「VPU/GIF」と C1 分析の「IPU/GIF」が同一か別物か）。
+- **VPU/IPU の名称確認**: **解決済（第5弾）— advanceEeTimers が進めるのは IPU（VPU とは別物）**。「VPU/GIF batching」は IPU/GIF batching として扱うか、VPU 対象なら再評価（0.40ms 裏付け不足・C1 の scope=ipugif 切り分けが IPU/GIF 側的直接材料）。
 
 ## 関連
 

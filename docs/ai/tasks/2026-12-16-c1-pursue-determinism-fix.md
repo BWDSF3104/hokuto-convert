@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-16
-**Next Action**: c1_scope_1_run（scope=timers→ipugif）完了通知待ち → 解析（vs OFF 基準の cross-run 比較＋**frame 0 仮説A/B検証**: チェックサム取得タイミングのlazy残留＋frame 0 内 timer MMIO 読み書き・初回分岐トレース）→ 原因特定 → Build 2（read/write-flush＋read counter＋save/restore透明性）→ 判定ビルド → ゲート再実施 → 性能A/B
+**Next Action**: c1_scope_1_run（scope=timers→ipugif）完了通知待ち → 解析（vs OFF 基準の cross-run 比較＋**frame 0 仮説A/B検証**＋**第5弾最重要指摘: タイマー期限↔checkpoint 連携喪失**［コード照合済・Build 2 最優先修正要素］）→ 原因特定 → Build 2（期限-deadline 統合＋flush 位置前倒し＋read/write-flush＋read counter＋save/restore透明性＋trace 記録項目）→ 判定ビルド → ゲート再実施（修正案: state digest＋rollback 含む）→ 性能A/B（exclusive CPU time・p50/p95/p99・flush 実時間）
 
 ## 意図 / 背景
 
@@ -102,6 +102,39 @@
 4. **EE timer 仕様（裏取り待ち・flush 実装時の照合項目）**: 16bit×4・BUSCLK=EE/2・CLKS /1・/16・/256・H-BLNK・**EQUF/OVFF は Write-1-to-Clear**・割り込み INTC bit9-12 経由。→ writeIORegister の Write-1-to-Clear 処理と H-BLNK 分周の扱いを flush 実装時（Build 2）に原典と照合してから実装。
 5. **PCSX2方式の核（event-driven＋遅延評価の定石）**: sCycle と count だけ保持し必要時に分周比で追いつく・**端数位相を捨てない**・次イベント絶対時刻をスケジューラ登録。→ Build 2 の lazy 残留保持（sCycle 端数位相）と deadline 登録の設計指針として反映。
 6. **性能面の注意（第3弾の wall 基準 R モデルと整合）**: calls -99.66%＋wall ~1.0ms 削減は、元の実コストがその程度だった可能性（deep分解 ~2.3ms は **probe dev exe 値で Release LTCG とは別物**）と、**乖離した別ワークロード比較**である点に注意 → 目標 ~1.3ms に C1 単独で届くかは**決定論修正後の再測定まで不明**。→ 続行条件（真の軌道上の再計測が決定的）と整合。追加の転換判断材料として記録。
+
+### サポート情報第5弾（外部レビュー精査・公開HEAD 0043e82 照合）の取り込み — 最重要指摘はコード照合で確認済
+
+ユーザー提供の外部レビュー（ChatGPT精査・公開HEAD照合・scope probe 未監査）。**最重要指摘2点を実コードで照合して確認**（EeScheduler.cpp 読み取り・build/run 中のためソース無変更）:
+
+1. **タイマー期限↔checkpoint 連携喪失（最重要・採用）**: 照合結果＝指摘どおり。
+   - OFF 経路: `advanceGuestCycles` で `m_pendingEeTimerInterrupts |= advanceEeTimers(elapsed)` → mask != 0 で `m_checkpointPending=true`（EeScheduler.cpp:1786-1792）。
+   - lazy 経路（1760-1783）: **scope=timers/all では timer loop が遅延 → mask 未計算 → checkpoint 要求自体が flush まで消える**。**scope=ipugif は timer loop 毎 call 実行・mask 即時 OR（1776）→ checkpoint trigger は OFF 同一に保持**（＝ipugif は IPU/GIF stale の純粋な対照群になる）。
+   - flush 時（processPendingEvents 3369-3399）: mask は flush 時点で消費・IRQ 配送される → **MMIO read/write flush だけでは IRQ 配送 cycle のずれが残る**（配送が真の期限 cycle ではなく flush cycle になる）。
+   - 追加の照合事項（Build 2 で検証）: 3410-3415 の `m_checkpointPending.store(pendingWork)` 再計算が **timer IRQ pending を考慮しない**（pendingWork = events/cycleEventDue/stop のみ）。OFF 経路でも同じ再計算があるため既存挙動との相互作用を Build 2 で確認。
+   - **Build 2 修正要素（最優先）**: 次タイマー期限を scheduler deadline（`m_nextDeadlineCycle`/`checkpointDue` 機構・1699-1723）へ統合し、lazy 下でも checkpoint が真の guest cycle で発火するようにする。
+2. **flush 位置（採用）**: 現行は `processDueDeadlines()`（3368）の**後**が timer flush（3369-3389）。指摘は **processPendingEvents 冒頭・processDueDeadlines の前**を要求 → Build 2 で移動（同一 cycle の tie-break 順序は保持）。
+3. **MMIO 詳細（記録・Build 2 実装時の照合項目）**: COUNT/MODE read flush 必要／**COMP read 不要**（第3弾と整合）／**HOLD read 原則不要（SBUS ラッチ値）**（新規）／COUNT/MODE/COMP **write 前 flush 必要**。**GATE/GATS/GATM（H-BLNK/V-BLNK ゲート）は現行コード未実装**＝CLKS=3 固定周波数処理は既存 model の精度制約 → **record only・probe 範囲でゲートは実装しない**（model 変更は別判断）。
+4. **複数イベント跨ぎ（採用）**: COMP到達→W1C→再到達 の途中状態は一括進行で再現不能 → write 前 flush が必須（WRITE flush 計画と整合）。
+
+**数値精査の取り込み（A/B 計測計画に反映）**:
+- counter 削減 2.065ms と wall 削減 1.0ms の差 ~1.065ms は未説明 → 同一条件で **exclusive CPU time・seat別 CPU time・peer 待ち時間・p50/p95/p99** を並行計測（2seat同期・並列実行・SAVE_PROFILE・計測窓差［9.6ms baseline は別run約1,500frame］が候補）。
+- R 閾値 6,333/2,917 は **120ns/flush 前提**。64ns 前提では 11,875/5,469 → R だけでなく **flush 実時間（pending 0/有り別・処理 cycle 数分布）**を計測して閾値を再計算。
+- dev exe 内訳 2.3ms の Release LTCG 外挿は不可（第4弾の注意と整合）。
+
+**実験設計の取り込み**:
+- **scope 4条件（OFF×2 再現性・timers・ipugif・all）を同一 exe・同一入力で**。実施中 run は新 exe で timers＋ipugif。完了後、結果次第で **OFF 再実行（probe build の regression 対照）**と **all（scope 分割リファクタの対照・c1_gate_1 ON 結果の再現確認）**を同一 exe で追加（各 ~4分・低コスト）。timer と IPU/GIF の相互作用に注意。
+- **切り分け記録項目（Build 2 trace 設計に反映）**: m_eeCycle／pending cycles／timer全4本 COUNT/MODE/COMP/HOLD／clockRemainder／EQUF/OVFF／pending IRQ mask／最初の timer MMIO read/write の cycle・アドレス・値／次期限と実 checkpoint cycle／processPendingEvents 入口理由／最初に異なる RDRAM page と直前 event。
+- **Dev OFF と Release OFF の checksum 一致を確認しない限り Dev 結果を Release 判定に使わない**（第3弾シーケンスの該当ステップを強制 gate として再確認）。
+
+**代替候補精査の取り込み**: → `docs/ai/reference/perf-candidates-beyond-c1.md` へ反映済み（VPU/IPU 名称は**IPU で確定**・0.40ms 裏付け不足／rolling base は spike 平滑化・single-core 負荷移動・楽観的／non-temporal は cache 汚染実測なし＝計画値／full base 延長は rollback 復元 chain 長＋load p95/p99 計測必須／save 分解は exclusive time・単純加算不可）。
+
+**合格条件の修正案（採用・最終ゲート設計に反映）**:
+- **決定論**: cross-run 完全一致＋run内 drift 0＋entry gate 一致＋**OFF 再実行一致**＋**timer 内部 state digest 一致（COUNT/MODE/COMP/HOLD/clockRemainder/pending IRQ/pending cycles）**＋**rollback save/restore 含む一致**。
+- **性能**: Release LTCG 同一条件で **steady ≥1.5ms/frame 改善**＋**p95/p99 悪化なし**＋**2seat 待ちが効果を打ち消していないこと**。
+- **R≤2,000〜3,000 は補助指標に格下げ**。実測 flush コストで閾値再計算。**R 少なくても wall 削減 <1.5ms なら不採用・R 多くても実測時間が小さければ即不採用にしない**。
+
+**nextEventCycle 転換時の落とし穴（記録・将来の scheduler 改修向け）**: 生成コード実行途中で期限を跨ぐ（safe point 精度との整合）／同一 cycle event 順序／IOP 協調（gate 依存）／event queue・次期限・sequence・pending IRQ・端数位相の snapshot 包含。**C1 の延長でなく独立した scheduler 改修として扱う**（第1弾の「工数高・移行リスク高」評価と整合・今夜は実装しない）。
 
 ## Verification
 
