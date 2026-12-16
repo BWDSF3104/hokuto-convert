@@ -1,8 +1,8 @@
 # 性能不足分候補の実装: pre計測→full base間隔延長先頭→remainder差分化（効果/リスク順に1つずつ＋A/B・flip後 steady 0.95ms/F に対し目標 ~1.3ms 不足 ~0.35ms）
 
-**Status**: 進行中（.114 並行検証完走: chain self-check PASS（input 効き軌道 B・match=1/diffPages=0）＋cross-host 照合で .114 軌道=.104 軌道 B（input 実効・input-less でない）＋flip 再現性は .114 が 1 軌みのため判定不能＋.104 2 軌道分離 vs .114 収束の host 差は未解明（launcher CaptureFrames 差が候補・未確認）→ adoption HOLD 維持・.104 A/B 実行中）
+**Status**: 進行中（.104 A/B 完走 exit 0 だが perf 判定不能: N=60 腕全 run code=2・timing 未 flush・未完走（vsyncs 11264-17408<22000）・n60_1 は frame 17807 checksum MISMATCH desync abort・n10_3_seat2 GPU backend fatal・clean run は N=10 のみ（n10_1/n10_3_seat1）→ N=60 perf データ欠如で A/B 比較不能・adoption HOLD 維持）
 **Date**: 2026-12-16
-**Next Action**: baseint_ab_run（pid 12824・.104・A/B 3+3）完了通知待ち→ A/B perf 解析（wall＋load min/avg/max＋saveFull 数 1651→~275 期待）→ .104/.114 軌道分離差の追加調査（CaptureFrames 有無 A/B・flip 再現性は 2 軌道が出る .104 側構成で再検証）→ ペアリング反転機構診断＋実通信 desync リスク評価をユーザー報告→ Adoption 判断（ユーザー判断待ち・自己判断で flip/既定化しない）
+**Next Action**: A/B 無効の原因調査（GPU backend fatal・N=60 code=2/未完走/desync が candidate #1 由来か環境由来か切り分け・.104 runner 非占有の静的解析から着手）→ 原因解消後に A/B 再投入（clean run 3+3 確保・seat 終了コード検査付き）→ 反転機構診断（静的）並行 → Adoption 判断（ユーザー判断待ち・自己判断で flip/既定化しない）
 
 ## 意図 / 背景
 
@@ -115,6 +115,34 @@
 - **adoption HOLD 維持**（flip 機構未診断＋再現性未検証＋ユーザー判断待ち・自己判断で flip/既定化しない）。
 - chain 整合性は .114 で**有効確認**（input 効き軌道 B・self-check match=1/diffPages=0）。
 - .114 の「全 seat 一致」は per-port model の設計動作と整合するが、**.104 の 2 軌道分離との差が未解明**のため flip 再現性は保留。.104 A/B（perf 信号・pairing 非依存）は継続中で perf 判定は .104 で進める。
+
+### .104 A/B 結果（2026-12-16・baseint_ab_run 完走 exit 0・54m56s・**判定: perf 比較不能・A/B 無効**）
+
+**run**: N=10×3 vs N=60×3 交互（baseint_ab.ps1・vs2p_fight_run 経由・SAVE_PROFILE=1・22000F）。job は exit 0 だが **harness は `exited=True` のみ検査・seat 終了コード未検査**（baseint_ab.ps1:32・`exited=False` のみ throw）のため code=2 run も通過した。
+
+**timing は clean exit（code=0）のときだけ flush される**（code=2 run は `[ggpo:timing]`/`[save-prof]` 0 行）→ perf 解析には code=0 run が必須。
+
+**完走 / timing 一覧**（vsyncs=最終 GPU frame・target 22000）:
+
+| run | seat1 | seat2 | timing | vsyncs | 備考 |
+|---|---|---|---|---|---|
+| n10_1 | 0 | 0 | ✓ 5 行 | 21504 | clean |
+| n10_2 | 2 | 2 | ✗ | 22528 | 終了理由不明（termination 行なし） |
+| n10_3 | 0 | 2 | seat1 のみ | 21504 / — | seat2 GPU fatal |
+| n60_1 | 2 | 2 | ✗ | 17408 | **frame 17807 checksum MISMATCH → desync abort** |
+| n60_2 | 2 | 2 | ✗ | 11264 | 未完走・終了理由不明 |
+| n60_3 | 2 | 2 | ✗ | 11264 | 未完走・終了理由不明 |
+
+**問題点**:
+1. **N=60 腕は全 run code=2・timing 0 行・未完走**（vsyncs 11264-17408 < 22000）→ **N=60 perf データ欠如で A/B 比較不能**。
+2. **n60_1 desync**: entry gate 5505 MATCH（`0x15adf9999b186a51` 基準）後、**frame 17807 `[entry-gate] checksum MISMATCH local=0xf50b433505f067a7 peer=0x3d324d7ef05b9265 -> aborting (no desynced match)`**。battle 中 hard desync abort（gate run の soft 分岐＝軌道集合不変・code=0 とは別挙動・機構未診断）。
+3. **n10_3_seat2 GPU backend fatal**: `[gs-backend] fatal: GPU backend intended but initialization failed; aborting (no silent CPU fallback)`。.104 は GPU backend 利用可（n10_1 clean・RTX 3090）だが本 run で初期化失敗。**GPU fatal による peer 離脱が他 seat の desync/未完走を誘発した可能性**（未確認）。
+4. clean run は **n10_1（両 seat）＋ n10_3_seat1 のみ・すべて N=10**。N=60 の clean run 皆無。
+
+**判定と次工程**:
+- **perf A/B は今回で確定不能**（N=60 腕データ欠如）。**adoption HOLD 維持**。
+- desync（n60_1）と GPU fatal（n10_3_seat2）は **candidate #1 由来か環境/インフラ由来か未切り分け**。gate run（N=60・code=0 完走）と対照で、intermittent か A/B 時間帯の環境問題か。
+- **次**: ① GPU fatal・N=60 code=2/未完_desync の原因調査（.104 GPU 状態・peer 離脱連鎖・candidate #1 影響の切り分け）② 原因解消後に A/B 再投入（clean run 3+3 確保・seat 終了コード検査付き）③ 並行で反転機構診断（静的・.104 runner 非占有）。
 
 ## Verification
 
