@@ -1,0 +1,90 @@
+# C1 系統追求: 乖離原因の証拠ベース切り分け→state透明性回復修正→判定ビルド→決定論ゲート再実施→性能A/B
+
+**Status**: 進行中
+**Date**: 2026-12-16
+**Next Action**: c1_scope_1_build 完了通知待ち → 切り分け run（scope=timers/ipugif vs OFF 基準）→ 原因特定 → Build 2（read counter＋透明性回復修正）→ 判定ビルド → ゲート再実施 → 性能A/B
+
+## 意図 / 背景
+
+ユーザー決定 2026-12-16: **C1 系統を追求**（断念案は不採用）。進行中の配布パッケージ化＋zip は前ターン完了済（11/11・commit fe0c271＋995aa2a）なので C1 追求に着手。実際の外部接続はユーザーのタイミング（未実施）。手順: (1) 乖離原因（cross-run matched 0/16496・frame 0 から全点乖離）を「EE timer MMIO read-flush 未実装」vs「IPU/GIF stale」vs 両方で**証拠ベース**に切り分け（推測で修正しない）。(2) 切り分け結果に基づき state 透明性回復修正を**既定OFF probe 範囲**で実装（既定挙動不変）。(3) Release LTCG 判定ビルドで再ビルド（.114 並行可・前景待ち禁止・通知受領）。(4) 決定論ゲート再実施（cross-run 全点一致＋drift 0＋rate 1.0＋gate hash OFF/ON 一致・1つでも欠けたら FAIL）。(5) 性能A/B 再測定（wall 削減 vs 目標 ~1.3ms/frame・counter 推算との差も報告）。(6) ゲート通過時のみ P1a drift 0 検証（既定化はユーザー判断・env フラグ有効化の形）。(7) VPU/GIF batching は C1 修正後の不足分を見てから着手判断を報告（自己判断で同時実装しない）。
+
+## 調査結果 / 変更内容
+
+### 切り分け用 scope isolation probe 実装（commit e695462・既定挙動不変）
+
+- `advanceEeTimers`（ps2_memory.cpp）を **3成分に分割**（単一源・`advanceEeTimers`＝3成分の順序実行で非 lazy 経路は挙動同一・SAVE_PROFILE profiling 維持）: `advanceIpuCycles`（IPU advance＋serviceIpuDma・try/catch 維持）／`clearGifFqc`（GIF STAT 0x10003020 FQC mask 0x1F000000 clear）／`advanceTimerCounters`（4 timer ループ→mask）。
+- 新 env `PS2X_EE_LAZY_SCOPE`（EeScheduler.cpp・**既定 all＝従来 probe・probe 既定OFF 不変**）: `timers`(1)＝IPU/GIF 毎 call 実行＋timer ループのみ遅延／`ipugif`(2)＝timer ループ毎 call 実行（mask 即時 OR＝checkpoint trigger も OFF 同一）＋IPU/GIF のみ遅延／`all`(0)＝全部遅延。scheduler の lazy 分岐（advanceGuestCycles）と flush（processPendingEvents）を scope 別に対応。
+- 目的: 「timer 遅延単独」と「IPU/GIF 遅延単独」で OFF 基準との乖離を別々に計測し、原因成分を証拠で特定する。
+- **ビルド投入**: `c1_scope_1_build`（正典 Release LTCG 判定・`vs_main_release_ltcg.ps1 -Mode build -Slug c1_scope_1`・.104・2026-12-16 09:17 JST・pid 9196・vendor clean gate PASS・bg-build-notify 受領・保険 wakeup JST 10:13）。投入前 exe＝c1_lazy_1（60,085,760B@8:43:46・manifest c1_lazy_1.json）。
+
+### サポート情報（外部調査）の原本確認＋採用判断（証拠ベース）
+
+ユーザー提供の先行事例を原本確認し、採用可否を証拠で判断した（build 中は読み取り・調査のみ・ソース無変更）:
+
+1. **PS2Recomp issue #423（原本確認済・OPEN）**: https://github.com/ran-j/PS2Recomp/issues/423 — 「全スレッド sleep 時、ホスト時刻が timer vs VBlank 順序を決め、同一ビルドでも run ごとに事件順序が変わりうる」。`EeScheduler::waitForEvent` の `timerHostDeadline = now() + eeCyclesToHostDuration(timerCycles); if (timerHostDeadline < hostDeadline)` が host 時刻依存（now() に wake 遅延混入）。提案修正は guest cycle 基準（`m_eeCycle + timerCycles < deadlineCycle`）。**PR #470（原本確認・title のみ本文未読）**: https://github.com/ran-j/PS2Recomp/pull/470 「EE scheduler: order timer and deadline events by guest time」（#423 対応・M-Rocchinotti・Dec 11 2026 OPEN）。
+   - **重要（本ツリーでの確認）**: 現行 EeScheduler は**決定論モードで既に guest-time 順序を実装済**（EeScheduler.cpp:4034-4057・`schedulerDeterministicEnabled()` 時に `timerCycle = m_eeCycle + timerCycles` で guest cycle 比較＝#423 提案と同一）。host-time 比較は非決定論パスのみ。
+   - **交絡評価**: 本切り分け run は **決定論モード**（`tools/run/online_seat_launch.ps1:137` で `PS2X_SCHED_DETERMINISTIC="1"` 設定確認）→ waitForEvent は guest-time 順序使用 → **#423 の host-time 非決定論は本 experiment の交絡でない**（OFF 基準が run 間再現するのと整合）。ただし probe は `cyclesUntilNextEeTimerInterrupt()`（4025）を stale にし、決定論パスの guest-time 比較にも stale timerCycles が流入する経路あり（Build 2 で read/deadline-flush がここで有効）。
+2. **遅延評価の決定論条件（item2・Build 2 修正設計にmap）**:
+   - sync-on-access（MMIO read/write時 catchUp）→ **Build 2 候補: readIORegister の timer 分岐（ps2_memory.cpp:2730-2750）で pending を flush してから読取**（read-flush）。
+   - 次期限を越えて進めない → flush を次 IRQ 期限で clamp（waitForEvent 4025 の期限計算と整合）。
+   - guest time 順＋決定的 tie-break → **決定論モードで既存**（4034-4057・sequence tie-break 済）。probe が壊さないよう read/deadline-flush で timerCycles を fresh に保つ。
+   - scheduler 状態を save に含める → **既知ギャップ確認**: `EeScheduler::saveState`（591-618）は `m_pendingEeTimerCycles`（遅延分）を**保存しない**（restore は 862 で pending=0）。→ rollback 時に遅延分Lost→timer 状態 stale。**Build 2 で snapshot への pending 追加または save 前 flush が必要**（frame-0 乖離の原因ではないが、決定論ゲートの rollback 経路に必須）。
+3. **PCSX2式 nextEventCycle（item3・原本確認＋現行構造評価）**: 原本 https://github.com/PCSX2/pcsx2/blob/master/pcsx2/R5900.cpp（`cpuRegs.nextEventCycle`・`cpuSetNextEvent`/`cpuTestCycle`・rcntUpdate が counter イベントを nextEventCycle へ投影）＋設計 blog https://pcsx2.net/blog/2009/events-plenty（"decremental delta time"・事件をスケジュール順に実行・相対サイクル維持・事件テスト高速化）。
+   - **現行 EeScheduler 構造との対応**: -timeslice ベース（kDefaultTimeSliceCycles=65,536）＋ dispatch 毎 `accountCycles→advanceGuestCycles→advanceEeTimers`（36,500回/frame）。`nextEventCycle`/`m_nextDeadlineCycle` フィールドは既存（saveState 595 で保存）＋`waitForEvent`（事件駆動 sleep）＋`processDueDeadlines`（VBlank 等）あり。→ **「次イベントまで CPU を走らせる」ための基盤（nextEventCycle・waitForEvent・deadline）は既にある**が、advanceGuestCycles が dispatch 毎に timer を進めるモデル（timeslice）で、イベント境界まで停止するモデルではない。
+   - **適用可否**: 可能だが**中核実行ループの改修**（dispatch ends を nextEventCycle で bound＋イベント処理を割り込ませる）。probe 調整ではなく scheduler 再構築。
+   - **工数**: **高**（dispatch ループ・timeslice・事件スケジューリング・waitForEvent 相互作用の改修＋決定論 baseline 全再確立（D-test・gate hash が shifting））。
+   - **決定論リスク**: 方式自体は決定論に**より適**（guest-time 事件順序・host-time 依存なし・スケジュール順実行）。ただし**移行リスク高**（変換中の事件発火タイミング変化で baseline が shift する）。
+   - **C1 との関係**: nextEventCycle は lazy 評価と**同一目標（36,500回/frame 評価の削減）の別アプローチ**。lazy（C1）は batching で call 減だが stale を導入（今回切り分けている決定論問題）。event-driven は per-dispatch 評価を消し（イベント境界でのみ進め・stale なし）。**C1 lazy が決定論不成立なら（read-flush が read 頻度で効果を消すなら・item4）、event-driven（nextEventCycle＋guest-time 順序）がより本質的な修正**。
+   - **推奨（判断待ち・自己判断で実装しない）**: 今夜は切り分け（原因成分）＋read 頻度（item4）で「C1 lazy の生存可否」を確定。read-flush が不採用（read 過多）なら、**C1 lazy 断念→event-driven（nextEventCycle）を別途プロジェクトとして評価**（工数高・決定論リスク高・ユーザー判断）。nextEventCycle は今夜は実装しない（probe 範囲外・中核改修）。
+4. **EE timer MMIO read 頻度計測（item4・Build 2 に組込・build 中のため未実装）**: `readIORegister` の timer 分岐（ps2_memory.cpp:2734-2750）に read counter（例 `gEeTimerMmioReads`・SAVE_PROFILE 系または軽量 atomic・frame 正規化）を追加し、Build 2 run で read/frame を計測。**read が多ければ read-flush＝per-call advance となり batching 効果を消す→C1 lazy 断念材料**。build 実行中のためソース変更不可→Build 2 で実装。
+5. **ゲート強化候補（item5・Orca）**: Dolphin fork Orca の「巻き戻し再実行 vs 通常実行の全状態比較」検証手法を決定論ゲート強化候補として記録（現行ゲート＝checksum 系列比較＋drift/rate/gate hash。Orca 手法は rollback 経路の全状態比較でより厳密）。**将来候補・今夜は実装しない**（現行ゲートで切り分けは十分）。
+
+### .114 並行ビルド: 不使用（理由記録）
+
+- .114 判定ツリー（`PS2Recomp_unified_release_ltcg_114`）は初回＝フル configure＋フル LTCG（増分ではなく）→ .104 増分ビルド（~40分） against 時間優位なし。
+- 切り分け run・決定論ゲートは local runner ページ（GUI/GPU GS）必須＝.104 でしか動かない → .114 製 exe の帰送＋再検証は複雑性增加で利点なし。
+- .104 増分ビルドは実績済み経路。.114 判定プロファイル（`unified-release-ltcg-judge-114`）は将来の並行ビルド用に用意済みのまま。
+
+### 並行候補（C1 以外・記録＋評価済・着手判断待ち）
+
+ユーザー提供の外部調査（C1 以外の性能改善候補）を `docs/ai/reference/perf-candidates-beyond-c1.md` に記録＋評価し、backlog に着手判断待ち項目として登録した。**自己判断で simultaneous 実装しない**（ユーザー指示: 着手判断は C1 修正後の不足分を見てから報告）。要点: 前提計測3点（save 約2.05ms の内訳分解・残余 step 約3.87ms プロファイル・LLC/DTLB カウンタ）が未計測で最大不確実性。候補合算見積り ~1.28ms（low-risk のみ 0.88-1.08ms で目標 ~1.3ms 不足→決定論リスク中候補至少 one 必要）。**VPU/GIF batching は本 task の C1 切り分け（scope=ipugif の乖離有無）が直接の材料**（＋VPU vs IPU 名称確認要）。C1 修正のゲート結果＋A/B で不足分が見えてから着手判断を報告する。
+
+### サポート情報第3弾（設計レビュー観点）の取り込み — 仮説は根拠なし・トレース実測優先
+
+ユーザー指示: 事前確率は根拠のない推定 → **トレース実測（Rカウンタ＋初回分岐トレース）を優先**。実施中切り分け（c1_scope_1 scope isolation）に取り込む。
+
+**仮説順位（参考・実測で検証）**:
+1. MMIO read-flush 欠落: 起動時時刻基準取得・初期化遅延ポーリングが古い Tn_COUNT/Tn_MODE を読み entry 前に別軌道化。
+2. `cyclesUntilNextEeTimerInterrupt` stale＋MMIO write 未flush **複合**: チェックポイント発火位置自体がずれ、**read-flush 単体では直らない**。
+3. compare/overflow 境界・大デルタ一括・reset 順序・VBlank 位相・IPU/GIF・save/restore（主因として弱い）。
+
+**flush 必須ポイント（設計反映）**: Tn_COUNT/Tn_MODE read（READ）／write 前 flush＋締切再計算（WRITE）／`cyclesUntilNextEeTimerInterrupt` 前（QUERY）／VBlank・HOLD・save 前（VBLANK）。**Tn_COMP read は不要と推定**。→ EeScheduler.cpp:4025 の QUERY flush・ps2_memory.cpp:2730-2750 read 分岐の READ flush・writeIORegister write 前 flush＋期限再計算・saveState 前 flush（＋item2 の saveState pending 保存ギャップ）が対応点。**決定論モードの guest-time 順序（4034-4057）は QUERY flush で timerCycles fresh 化して維持**。
+
+**効果モデル（R/frame＝強制flush回数＝判定材料）**:
+- counter 推算 2.06ms 基準: 1.3ms 維持に **R≤約6,333回/frame**。
+- **wall 実測 1.0ms 基準: 1.3ms は R=0 でも不可**・0.65ms 維持に **R≤約2,917回/frame**。
+- 対戦中 R が数百なら無視・数千超なら効果消滅。**真の軌道上（決定論修正後）で R を計測**（乖離 run は別ワークロードを測っていた可能性 → 決定論修正後の再計測が判定材料）。
+- ⚠ **含意**: wall 実測 basis では C1 lazy の削減は ~1.0ms/frame 頭打ちで目標 1.3ms 未達的可能性（R=0 でも）→ **決定論修正後の wall 再計測が決定的**。もし 1.3ms 到達不可なら event-driven（nextEventCycle・前ターン評価・工数高/リスク高）または C1以外候補（perf-candidates-beyond-c1.md）へ転換是否をユーザー判断へ。
+
+**切り分け実験案（再ビルド最小化・採用）**: **パラメータ化 Devビルド1回**に env スイッチを仕込む:
+- flush モード bitmask（READ/WRITE/QUERY/VBLANK）／flush-every-N／lazy 開始フレーム／trace＋Rカウンタ。
+- 手順: **Dev OFF vs Release OFF 一致確認** → 初回分岐トレース → flush マトリクス（bitmask 組合せを env で回す・再ビルド不要）→ every-N 二分探索 → R 計測。**Release LTCG は有望時の最終1回のみ**。
+- 本 task の scope isolation（c1_scope_1・timer vs IPU/GIF 一巡帰属）は**第一orden の切り分け**として有効（実行中）。そのあと**パラメータ化 flush 機構（bitmask＋every-N＋lazy開始＋trace＋Rカウンタ）を Dev build** で実装し flush マトリクス＋R を高速反復 → 有望構成だけ Release LTCG 最終検証。
+
+**続行条件の目安（ユーザー）**: 16,496F cross-run 一致＋対戦中 R≤2,000〜3,000＋Release LTCG 再計測で削減≥1.5ms。乖離で別ワークロードを測っていた可能性→**決定論修正後の再計測が判定材料**。
+
+**改訂実験シーケンス（build 完了後）**:
+1. c1_scope_1（Release・scope switches）完了 → scope run（timers/ipugif）→ 一巡帰属（timer vs IPU/GIF）。
+2. パラメータ化 flush 機構実装（READ/WRITE/QUERY/VBLANK bitmask＋every-N＋lazy開始frame＋trace＋Rカウンタ・scope switches 維持・既定OFF不変）→ **Dev build** → Dev OFF vs Release OFF 一致確認 → 初回分岐トレース → flush マトリクス（env のみ・再ビルドなし）→ R 計測（真の軌道上）。
+3. 有望構成（決定論回復＋R≤閾値）→ **Release LTCG 最終1回** → ゲート再実施（16,496F cross-run 一致＋drift0＋rate1.0＋gate hash 一致）＋性能A/B（wall 削減 vs 1.3ms／R 実測）。
+4. 続行条件未達（wall 削減 <1.5ms or R>閾値）→ event-driven/他候補転換をユーザー判断へ報告（自己判断で進めない）。
+
+## Verification
+
+（記入）
+
+## 完了時 Memory Bank 操作
+
+- [ ] `current-task.tsv` の参照行を削除
+- [ ] 解決した `known-issues/` ファイルを `known-issues/archive/` へ `mv`（該当する場合）
+- [ ] `backlog.md` の完了項目を削除（該当する場合）
