@@ -96,13 +96,33 @@ namespace
     // between. N matches the GGPO state-ring depth (free_buffer runs ~10 frames
     // behind); two bases are retained (the newer one plus B-N) so rollback targets
     // below the newest base still reconstruct from base B-N plus its delta chain.
-    constexpr uint32_t kGgpoBaseInterval = 10u;
+    // PS2X_GGPO_BASE_INTERVAL overrides N (default 10; clamped to [1,240], invalid
+    // values fall back to the default). Perf-shortfall candidate knob (task
+    // 2026-12-16-perf-shortfall-candidates, candidate #1): larger N amortizes the
+    // full-save cost over more frames but lengthens the rollback reconstruct chain
+    // (up to N-1 deltas per load).
+    uint32_t ggpoBaseInterval()
+    {
+        const char *env = std::getenv("PS2X_GGPO_BASE_INTERVAL");
+        if (env == nullptr)
+        {
+            return 10u;
+        }
+        const uint32_t n = static_cast<uint32_t>(std::strtoul(env, nullptr, 10));
+        return (n >= 1u && n <= 240u) ? n : 10u;
+    }
 
-    // State-ring slot count (ggpo_session.h _stateRing). Must exceed the
-    // retention window (rollback ~[cur-10,cur]; delta chain [B-N,cur] < 2N=20)
-    // so a live frame is never overwritten while reachable; 64 gives wide margin
-    // while bounding memory to ~64 * 35MB.
-    constexpr uint32_t kStateRingSlots = 64u;
+    // State-ring slot count (ggpo_session.h _stateRing), derived from the base
+    // interval. Retention safety: the full base B below rollback target T is
+    // overwritten when frame B+slots is saved, so a load fails once the rollback
+    // depth reaches slots-N+2 (worst case T-B = N-1). 64 slots keep the worst-case
+    // depth budget >= 36 for N <= 30 (GGPO window ~[cur-10,cur] -> margin >= 23);
+    // for N > 30 the ring scales to 2N+8 (N=60 -> 128 -> budget >= 70). Memory
+    // grows with the delta slots (full bases are 1/N of the ring).
+    uint32_t ggpoStateRingSlotsFor(uint32_t baseInterval)
+    {
+        return (baseInterval <= 30u) ? 64u : (2u * baseInterval + 8u);
+    }
 
     // Delta save gate (§14.1-E / §12.8). PS2X_GGPO_DELTA=0 explicitly opts out
     // (full saveState fallback); default ON since iso11 (2026-12-11). The session
@@ -139,6 +159,20 @@ namespace
     bool ggpoSeatLogEnabled()
     {
         const char *env = std::getenv("PS2X_GGPO_SEAT_LOG");
+        return env != nullptr && std::strcmp(env, "1") == 0;
+    }
+
+    // INPUT_TRACE instrumentation (PS2X_GGPO_INPUT_TRACE=1, 2026-12-16,
+    // user-approved): logical-frame-aligned input log for the divergence
+    // mechanism discrimination of task 2026-12-16-perf-shortfall-candidates:
+    // (i) rollback re-simulation consuming an unfilled input slot, (ii)
+    // cross-seat input confirmation timing race, (iii) guest-side slot
+    // assignment flip. Forward and re-simulation paths log the same per-slot
+    // lines under one lframe space, so a resim line can be cross-referenced
+    // against the fwd line of the same logical frame.
+    bool ggpoInputTraceEnabled()
+    {
+        const char *env = std::getenv("PS2X_GGPO_INPUT_TRACE");
         return env != nullptr && std::strcmp(env, "1") == 0;
     }
 
@@ -271,6 +305,7 @@ Ps2GgpoSession::Ps2GgpoSession(PS2Runtime &runtime) : _runtime(runtime) {}
 
 Ps2GgpoSession::~Ps2GgpoSession()
 {
+    flushInputTrace();
     flushSeatLog();
     flushChecksumLog();
     flushPeerStats();
@@ -306,9 +341,14 @@ bool Ps2GgpoSession::startSession(int numPlayers, unsigned short localPort, int 
     _lastSavedFrame = 0xFFFFFFFFu;
 
     // State ring: fixed-size slots with persistent rdram buffers (warm saves).
-    // Sized once per session; a restart reuses the existing buffers (frame tags
+    // Sized once per session (slot count derived from PS2X_GGPO_BASE_INTERVAL via
+    // ggpoStateRingSlotsFor); a restart reuses the existing buffers (frame tags
     // reset to the sentinel so stale slots are never mistaken for live frames).
-    _stateRing.resize(kStateRingSlots);
+    _baseInterval = ggpoBaseInterval();
+    _ringSlots = ggpoStateRingSlotsFor(_baseInterval);
+    std::cerr << "[ggpo:cfg] base_interval=" << _baseInterval
+              << " ring_slots=" << _ringSlots << std::endl;
+    _stateRing.resize(_ringSlots);
     for (std::unique_ptr<StateSlot> &ringSlot : _stateRing)
     {
         if (ringSlot)
@@ -477,10 +517,12 @@ bool Ps2GgpoSession::startSynctest(int numPlayers, int frames)
     // State ring init (mirrors startSession): synctest shares the save/load ring
     // via onSaveGameState/onLoadGameState (the synctest checksum is computed in
     // onSaveGameState). Without this the ring stays empty and the first save
-    // indexes _stateRing[f % kStateRingSlots] out of bounds -> access violation
+    // indexes _stateRing[f % _ringSlots] out of bounds -> access violation
     // at frame 0. The state-ring pooling change added this init to startSession
     // only; startSynctest was missed (regression).
-    _stateRing.resize(kStateRingSlots);
+    _baseInterval = ggpoBaseInterval();
+    _ringSlots = ggpoStateRingSlotsFor(_baseInterval);
+    _stateRing.resize(_ringSlots);
     for (std::unique_ptr<StateSlot> &ringSlot : _stateRing)
     {
         if (ringSlot)
@@ -648,6 +690,19 @@ bool Ps2GgpoSession::advanceOneFrame(uint32_t localButtons)
     }
     ggpo_advance_frame(_session);
     const auto phT5 = std::chrono::steady_clock::now();
+    if (ggpoInputTraceEnabled())
+    {
+        // After advance_frame the just-simulated frame has been saved, so
+        // _lastSavedFrame carries this frame's GGPO frame (session space, same
+        // as [ggpo:state-checksum]). Slot 1 is logged only for 2P sessions
+        // (per-port model; solo/synctest consumes inputs[seatIdx]).
+        const uint32_t lframe = (_lastSavedFrame == 0xFFFFFFFFu) ? 0u : _lastSavedFrame;
+        writeInputTrace("fwd", lframe, 0, inputs[0]);
+        if (_numPlayers >= 2)
+        {
+            writeInputTrace("fwd", lframe, 1, inputs[1]);
+        }
+    }
     if (phaseTiming)
     {
         // Aggregated window writes (PS2X_PHASE_TIMING_AGG_MS>0; user directive 2026-12-13):
@@ -794,6 +849,37 @@ void Ps2GgpoSession::flushSeatLog()
     m_seatLogBuf.clear();
 }
 
+void Ps2GgpoSession::flushInputTrace()
+{
+    if (m_inputTraceBuf.empty())
+    {
+        return;
+    }
+    std::cerr << m_inputTraceBuf;
+    m_inputTraceBuf.clear();
+}
+
+void Ps2GgpoSession::writeInputTrace(const char *kind, uint32_t lframe, int slot, uint32_t btn)
+{
+    // KI-46 sibling buffering: accumulate lines in memory, one-shot flush at run
+    // end (destructor + online-loop end), kill-safety valve every
+    // kInputTraceFlushEvery appends. Per-slot lines (slot=0/1) per the approved
+    // design; st approximates confirmed/predicted as filled/unfilled against the
+    // 0xFFFF released default (the GGPO API exposes no per-slot status).
+    constexpr uint64_t kInputTraceFlushEvery = 256;
+    std::ostringstream line;
+    line << "[ggpo:itrace] kind=" << kind << " lframe=" << lframe
+         << " seat=" << _localSeat << " slot=" << slot
+         << " btn=0x" << std::hex << btn
+         << " st=" << (btn == 0xFFFFu ? "unfilled" : "filled") << std::dec << '\n';
+    m_inputTraceBuf += line.str();
+    ++m_inputTraceAppends;
+    if (m_inputTraceAppends % kInputTraceFlushEvery == 0)
+    {
+        flushInputTrace();
+    }
+}
+
 bool Ps2GgpoSession::onBeginGame(const char * /*game*/)
 {
     // Deprecated by GGPO; must be implemented but carries no state.
@@ -806,7 +892,7 @@ GameState *Ps2GgpoSession::findState(uint32_t frame)
     {
         return nullptr;
     }
-    const std::unique_ptr<StateSlot> &slot = _stateRing[frame % kStateRingSlots];
+    const std::unique_ptr<StateSlot> &slot = _stateRing[frame % _ringSlots];
     if (!slot)
     {
         return nullptr;
@@ -827,11 +913,11 @@ bool Ps2GgpoSession::onSaveGameState(unsigned char **buffer, int *len, int *chec
     // Ring slot reuse: the slot's rdram buffer persists, so saveState re-copies
     // into an already-32MB vector (warm ~3.5ms) instead of cold-allocating 32MB
     // per frame (the old std::map inserted a fresh empty GameState per key).
-    const std::unique_ptr<StateSlot> &slot = _stateRing[f % kStateRingSlots];
+    const std::unique_ptr<StateSlot> &slot = _stateRing[f % _ringSlots];
     slot->frame = f;
     GameState &state = slot->state;
     const bool useDelta = ggpoDeltaSaveEnabled();
-    const bool isBase = useDelta && (f % kGgpoBaseInterval) == 0u;
+    const bool isBase = useDelta && (f % _baseInterval) == 0u;
     const bool dbg = ggpoDebugEnabled();
     uint32_t dbgPages = 0;
     if (useDelta && isBase)
@@ -938,7 +1024,7 @@ bool Ps2GgpoSession::onSaveGameState(unsigned char **buffer, int *len, int *chec
         // complete; any diffPages>0 are real missed chokepoints (writer regions).
         if (useDelta && !isBase)
         {
-            const uint32_t b = f - (f % kGgpoBaseInterval);
+            const uint32_t b = f - (f % _baseInterval);
             GameState *const bitState = findState(b);
             if (bitState != nullptr && !bitState->rdramDeltaEncoded &&
                 bitState->rdram.size() == PS2_RAM_SIZE)
@@ -1019,11 +1105,12 @@ bool Ps2GgpoSession::onSaveGameState(unsigned char **buffer, int *len, int *chec
     }
     _saveTiming.add(ggpoElapsedUs(tSave0, std::chrono::steady_clock::now()));
 
-    // §14.1-E: the state ring (slot = frame % kStateRingSlots) reuses slots by
-    // frame parity, so frames older than kStateRingSlots are implicitly dropped
-    // (their slots overwritten) as the simulation advances. R (64) far exceeds
-    // the retention window (rollback ~[cur-10,cur]; delta chain [B-N,cur] < 20),
-    // so no live frame is evicted while reachable. No explicit eviction needed.
+    // §14.1-E: the state ring (slot = frame % _ringSlots) reuses slots by
+    // frame parity, so frames older than _ringSlots are implicitly dropped
+    // (their slots overwritten) as the simulation advances. The slot count is
+    // sized to exceed the retention window (ggpoStateRingSlotsFor: worst-case
+    // rollback depth budget slots-N+2), so no live frame is evicted while
+    // reachable. No explicit eviction needed.
 
     auto *handle = new GgpoStateHandle{f};
     *buffer = reinterpret_cast<unsigned char *>(handle);
@@ -1197,6 +1284,20 @@ bool Ps2GgpoSession::onAdvanceFrame(int /*flags*/)
         return false;
     }
     ggpo_advance_frame(_session);
+    if (ggpoInputTraceEnabled())
+    {
+        // Re-simulated frame: the save callback for this frame runs inside
+        // advance_frame (re-save), so _lastSavedFrame carries this resim's GGPO
+        // frame. Cross-referencing the fwd line at the same lframe reveals
+        // candidate (i): a resim slot left at the 0xFFFF released default while
+        // the original frame consumed a pressed mask.
+        const uint32_t lframe = (_lastSavedFrame == 0xFFFFFFFFu) ? 0u : _lastSavedFrame;
+        writeInputTrace("resim", lframe, 0, inputs[0]);
+        if (_numPlayers >= 2)
+        {
+            writeInputTrace("resim", lframe, 1, inputs[1]);
+        }
+    }
     return true;
 }
 
@@ -1258,6 +1359,8 @@ void Ps2GgpoSession::flushPeerStats() {}
 void Ps2GgpoSession::flushChecksumLog() {}
 
 void Ps2GgpoSession::flushSeatLog() {}
+
+void Ps2GgpoSession::flushInputTrace() {}
 
 bool Ps2GgpoSession::onBeginGame(const char *) { return true; }
 

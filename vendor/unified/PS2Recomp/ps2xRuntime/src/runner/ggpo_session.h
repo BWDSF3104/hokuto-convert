@@ -5,15 +5,15 @@
 //
 // Wraps a GGPO session (pond3r/ggpo, MIT) around PS2Runtime's deterministic
 // save/load/step primitives (P2-a/P2-b): save_game_state snapshots the frame's
-// state into a side table (§14.1-E: full base every kGgpoBaseInterval frames,
-// saveStateDelta dirty-page rdram in between) and hands GGPO an opaque handle;
+// state into a side table (§14.1-E: full base every PS2X_GGPO_BASE_INTERVAL
+// frames, default 10; saveStateDelta dirty-page rdram in between) and hands GGPO an opaque handle;
 // load_game_state restores from it (delta entries reconstruct via base + delta
 // chain); advance_frame re-simulates one guest frame during rollback.
 //
 // Handle approach (design §5.4裁量): GGPO's sync.cpp treats the save buffer as
 // an opaque pointer (it only stores/passes/frees it, never inspects contents),
 // so the buffer is a small heap handle {frame}; the real state lives in the
-// ring slot _stateRing[frame % kStateRingSlots]. This avoids a full flat
+// ring slot _stateRing[frame % _ringSlots]. This avoids a full flat
 // serialization of GameState (whose IOP/scheduler snapshots contain vectors/maps).
 //
 // Single active session: the GGPO C callbacks are plain __cdecl function
@@ -118,6 +118,14 @@ public:
     // default off (PS2X_GGPO_SEAT_LOG unset = no behavior change).
     void flushSeatLog();
 
+    // INPUT_TRACE observation buffer flush (2026-12-16, user-approved design,
+    // task 2026-12-16-perf-shortfall-candidates parallel-work 3): [ggpo:itrace]
+    // lines accumulate in memory; one-shot flush at run end (destructor +
+    // online-loop end) plus a kill-safety valve every kInputTraceFlushEvery
+    // appends (KI-46 sibling pattern). Observation-only; default off
+    // (PS2X_GGPO_INPUT_TRACE unset = no behavior change).
+    void flushInputTrace();
+
     uint32_t localPlayerHandle() const { return static_cast<uint32_t>(_localPlayerHandle); }
     bool isRunning() const { return _session != nullptr; }
     int frameDelay() const { return _frameDelay; }
@@ -166,15 +174,16 @@ public:
 private:
     struct GGPOSession *_session = nullptr;
     PS2Runtime &_runtime;
-    // Fixed ring of state slots (slot = frame % kStateRingSlots, defined in the
-    // .cpp). Each slot's rdram buffer persists across reuses, so saveState
+    // Fixed ring of state slots (slot = frame % _ringSlots; the slot count is
+    // derived from the base interval by ggpoStateRingSlotsFor in the .cpp). Each slot's rdram buffer persists across reuses, so saveState
     // re-copies into an already-32MB vector (warm ~3.5ms) instead of
     // cold-allocating 32MB per frame. The old std::map side table inserted a
     // fresh empty-GameState per frame key (~12ms cold saveState: alloc + page
     // faults) and grew unbounded in full-save mode (no eviction). The ring
-    // bounds memory and reuses buffers. R (64) sits far above the retention
-    // window (rollback ~[cur-10,cur]; delta chain [B-N,cur] < 2N=20), so a live
-    // frame is never overwritten while reachable; findState validates the slot
+    // bounds memory and reuses buffers. _ringSlots = 64 for base interval
+    // N <= 30 (worst-case rollback depth budget slots-N+2 >= 36, far above the
+    // ~10-13 GGPO window), 2N+8 for larger N (N=60 -> 128 -> budget >= 70), so
+    // a live frame is never overwritten while reachable; findState validates the slot
     // still holds the frame (stale -> nullptr, a safe error, never corruption).
     // free_buffer does not evict (the ring wrap handles reuse); it only releases
     // the GGPO-side handle.
@@ -187,6 +196,8 @@ private:
     // non-movable (a member blocks both), so std::vector<StateSlot> cannot be
     // used (resize/reallocation require MoveConstructible even when empty).
     // unique_ptr is movable; slots are default-constructed in place, never moved.
+    uint32_t _baseInterval = 10u; // §14.1-E rolling-base interval (PS2X_GGPO_BASE_INTERVAL, default 10)
+    uint32_t _ringSlots = 64u;    // slot count derived from _baseInterval (set at session start)
     std::vector<std::unique_ptr<StateSlot>> _stateRing;
     GameState *findState(uint32_t frame); // slot holding `frame`, else nullptr
     int _localPlayerHandle = -1; // GGPO_INVALID_HANDLE (ggponet.h not included here)
@@ -204,6 +215,15 @@ private:
     uint64_t m_checksumAppends = 0;         // appends since process start (flush cadence)
     std::string m_seatLogBuf;               // buffered [ggpo:seat] lines (flushSeatLog; KI-46 SeatLog sibling fix)
     uint64_t m_seatLogAppends = 0;          // appends since process start (flush cadence)
+    std::string m_inputTraceBuf;            // buffered [ggpo:itrace] lines (flushInputTrace; 2026-12-16)
+    uint64_t m_inputTraceAppends = 0;       // appends since process start (flush cadence)
+    // INPUT_TRACE line writer (call sites are env-gated; buffers + valve flush).
+    // lframe = the GGPO save-callback frame (_lastSavedFrame; same session space
+    // as [ggpo:state-checksum]) — the cross-seat alignment key. st is a
+    // filled/unfilled approximation: the GGPO API exposes no per-slot
+    // confirmed/predicted status, and the 0xFFFF released default doubles as a
+    // genuine all-released mask (cross-check the fwd line at the same lframe).
+    void writeInputTrace(const char *kind, uint32_t lframe, int slot, uint32_t btn);
     // Timing aggregates (perf verification, 2026-12-09): save = save_game_state
     // (saveState + checksum), load = load_game_state (loadState), step =
     // PS2Runtime::step (driver loop + rollback re-simulation via onAdvanceFrame).

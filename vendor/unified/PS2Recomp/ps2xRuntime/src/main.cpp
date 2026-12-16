@@ -2151,6 +2151,7 @@ int main(int argc, char *argv[])
                     ggpo.flushPeerStats(); // run-end flush of buffered peer-stats lines (addendum 51/54)
                     ggpo.flushChecksumLog(); // run-end flush of buffered checksum lines (KI-46 fix, 2026-12-15)
                     ggpo.flushSeatLog(); // run-end flush of buffered [ggpo:seat] lines (KI-46 SeatLog sibling fix, 2026-12-15)
+                    ggpo.flushInputTrace(); // run-end flush of buffered [ggpo:itrace] lines (INPUT_TRACE instrumentation, 2026-12-16)
                     if (frameHistoEnabled)
                     {
                         // Single end-of-run flush (one line per phase): bucket

@@ -6083,7 +6083,14 @@ void PS2Runtime::saveStateRemainder(GameState &out)
 
     out.scratchpad.assign(mem.getScratchpad(), mem.getScratchpad() + PS2_SCRATCHPAD_SIZE);
     mark(ps2FrameProf::kRemScratchpad);
-    out.iopRam.assign(mem.getIOPRAM(), mem.getIOPRAM() + kIopRamSize);
+    // Candidate #2a (task 2026-12-16-perf-shortfall-candidates): the iopRam mirror
+    // is a dead buffer (allocated + zeroed once at init, no emulation write path;
+    // iopState carries the real IOP RAM - ps2_runtime.h:579/582), so the per-save
+    // 2MB copy (~234us/save) is pure overhead. Clear instead of assign; loadState's
+    // size check (in.iopRam.size() == kIopRamSize) skips the empty mirror = no-op
+    // restore, same pattern as the P1a gsVram clear. Determinism-neutral (mirror is
+    // always zero). Pending user judgment before defaulting (vendor/unified sync).
+    out.iopRam.clear();
     mark(ps2FrameProf::kRemIopRam);
     // P1 (perf item1, 2026-12-16): GPU GS (pcsx2gs) keeps the authoritative
     // VRAM inside the backend; the runtime mirror is only written at backend

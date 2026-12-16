@@ -205,6 +205,14 @@ C1 EE-timer lazy evaluation (ADOPTED - default ON since 2026-12-16):
   PS2X_EE_TIMER_LAZY=0 (trajectory identical; escape hatch only).
   Reference: docs/ai/decisions/2026-12-16-c1-adoption-default-on.md
 
+C2a iopRam dead-buffer clear (ADOPTED - default since 2026-12-16):
+  saveStateRemainder skips the iopRam mirror copy - a dead buffer that is
+  always zero (the real IOP RAM lives in iopState). Determinism gate
+  re-verified on the judged Release LTCG build (entry hash
+  0x15adf9999b186a51, cross-run exact match, drift 0); save-prof shows the
+  iopRam section at 0 us/save (was 234-298 us/save).
+  Reference: docs/ai/decisions/2026-12-16-c2a-iopram-clear-default-on.md
+
 ## Contents
 
 $($manifest | ForEach-Object { "- $($_.Path) ($($_.MB) MB)" } | Out-String)
@@ -246,11 +254,13 @@ endlocal
 Set-Content -LiteralPath (Join-Path $pkg "start_demo.bat") -Value $bat -Encoding ASCII
 
 # ---- zip (final distributable artifact; dated filename) ----------------------
-# 2026-12-16 (flip): judge exe = c1_flip_release artifact (manifest
-# 81c6e23af9f9501b, RELEASE_OK, vendor 0ab0a64). C1 lazy + flush mask 31 is
-# DEFAULT ON (user decision 2026-12-16, decisions/2026-12-16-c1-adoption-default-on.md);
-# post-flip gate re-verification PASSED (default x2 + env-disable x1: gate
-# 0x15adf9999b186a51, cross-run exact matches). Disable path preserved:
+# 2026-12-16 (c2a): exe = c2a_itr_release_build artifact (vendor main 23884a6
+# = C1 + #1 code + #2a + INPUT_TRACE instrumentation, default OFF). C1 lazy +
+# flush mask 31 DEFAULT ON + C2a iopRam clear DEFAULT (user decisions
+# 2026-12-16); #2a determinism gate re-verification on .114 before packaging
+# (entry hash 0x15adf9999b186a51, cross-run exact match, drift 0). Previous
+# flip pkg (hokuto_online_20261216_flip, manifest 81c6e23af9f9501b, vendor
+# 0ab0a64) kept untouched as fallback. Disable paths preserved:
 # PS2X_EE_TIMER_LAZY=0 (escape hatch; trajectory identical).
 $zipPath = Join-Path $root ("scratch/dist/" + $OutName + ".zip")
 if (Test-Path -LiteralPath $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
