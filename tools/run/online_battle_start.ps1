@@ -42,7 +42,14 @@ param(
     [ValidateSet("", "off", "punch", "relay", "auto")]
     [string]$NatMode = "",
     [string]$NatServer = "",
-    [string]$NatRoom = ""
+    [string]$NatRoom = "",
+    # Early kill (user approval 2026-12-17, stall-countermeasure batch): when a
+    # seat wrapper exits non-zero (e.g. D2 stall-guard fire, exit 3), kill the
+    # surviving seat's process tree instead of waiting out the cap. ON by
+    # default; pass -NoEarlyKill for the legacy sequential wait. -EarlyKill is
+    # an explicit-ON no-op (ON is the default), kept for clarity.
+    [switch]$EarlyKill,
+    [switch]$NoEarlyKill
 )
 $ErrorActionPreference = "Stop"
 $root = "S:\Documents\Kilo_Commons\HokutoConvert"
@@ -76,6 +83,11 @@ if ($LASTEXITCODE -ne 0) {
 }
 Write-Output "online-battle-start: prechecks OK (target=$TargetFrames timeout=${TimeoutMs}ms portBase=$PortBase)"
 
+# Early-kill gates (user approval 2026-12-17): ON by default; -NoEarlyKill
+# restores the legacy sequential wait. $launchTime anchors EARLY-KILL wall_s.
+$earlyKillOn = -not $NoEarlyKill
+$launchTime = Get-Date
+
 # ---- launch both seats -----------------------------------------------------
 $procs = @()
 foreach ($seat in 1, 2) {
@@ -101,12 +113,77 @@ foreach ($seat in 1, 2) {
     Write-Output "online-battle-start: seat$seat launched pid=$($p.Id) prefix=$prefix"
 }
 
-# ---- bounded wait (simple cap only; verdict stays exit-code + log evidence)
-# Cap = seat launch_runner timeout + margin. The cap never decides PASS/FAIL;
-# if a wrapper is still alive at the cap we simply move on and judge from the
-# exit code and logs (user instruction 2026-12-11: keep waits simple).
+# ---- bounded wait (+ early kill, default ON; -NoEarlyKill = legacy) --------
+# Cap = seat launch_runner timeout + margin, single overall cap (seats run in
+# parallel). The cap never decides PASS/FAIL; verdict stays exit-code + log
+# evidence (user instruction 2026-12-11). Early kill (user approval
+# 2026-12-17): when a seat wrapper exits non-zero (e.g. D2 stall-guard fire,
+# exit 3), kill the surviving seat's tree (taskkill /T /F) instead of waiting
+# out the cap. exit 0 never triggers a kill: a normally finished seat's
+# counterpart completes on its own or hits its own launch_runner timeout
+# (existing behavior preserved; design self-review (d)).
 $waitCapMs = $TimeoutMs + 120000
-foreach ($entry in $procs) { $null = $entry.Proc.WaitForExit($waitCapMs) }
+$earlyKill = @{}       # seat -> killed pid
+$unknownDetect = @{}   # seat -> $true (ExitCode null; trigger skipped, logged once)
+$failSeat = -1         # seat whose non-zero exit triggered the kill
+$failCode = 0
+if ($earlyKillOn) {
+    $deadline = (Get-Date).AddMilliseconds($waitCapMs)
+    while ($true) {
+        foreach ($entry in $procs) {
+            if (-not $entry.Proc.HasExited) { continue }
+            if ($earlyKill.ContainsKey($entry.Seat) -or $unknownDetect.ContainsKey($entry.Seat)) { continue }
+            $ec = $entry.Proc.ExitCode
+            if ($null -eq $ec) {
+                # Self-review (b): no-arg WaitForExit caches the ExitCode of an
+                # already-exited process; re-read once before giving up.
+                $null = $entry.Proc.WaitForExit()
+                $ec = $entry.Proc.ExitCode
+            }
+            if ($null -eq $ec) {
+                # Still null: conservatively skip this trigger (do not kill the
+                # survivor on an unknown code; its launch_runner timeout handles
+                # it). Logged once, not every poll.
+                Write-Output ("online-battle-start: EARLY-KILL-DETECT-UNKNOWN seat={0} (ExitCode null after wait; no early-kill from this trigger; its launch_runner timeout is the fallback)" -f $entry.Seat)
+                $unknownDetect[$entry.Seat] = $true
+                continue
+            }
+            if ($ec -ne 0) { $failSeat = $entry.Seat; $failCode = $ec; break }
+        }
+        if ($failSeat -ge 0) { break }
+        $pending = @($procs | Where-Object { -not $_.Proc.HasExited })
+        if ($pending.Count -eq 0) { break }
+        if ((Get-Date) -gt $deadline) { break }
+        Start-Sleep -Milliseconds 500
+    }
+    if ($failSeat -ge 0) {
+        foreach ($entry in $procs) {
+            if ($entry.Seat -eq $failSeat -or $entry.Proc.HasExited) { continue } # race guard: skip already-exited (PID-reuse safe)
+            $targetPid = $entry.Proc.Id
+            $tkOut = $null; $tkExit = 0
+            try { $tkOut = & taskkill /PID $targetPid /T /F 2>&1; $tkExit = $LASTEXITCODE } catch { $tkOut = "$_"; $tkExit = -1 }
+            if ($tkExit -ne 0) {
+                # Self-review (c): log the failure, retry once after 1s, then
+                # continue (never abort; the seat's own timeout is the fallback).
+                Write-Output ("online-battle-start: EARLY-KILL-FAILED seat={0} pid={1} taskkill_exit={2} error={3} (retrying once)" -f $entry.Seat, $targetPid, $tkExit, ($tkOut -join ' '))
+                Start-Sleep -Milliseconds 1000
+                try { $tkOut = & taskkill /PID $targetPid /T /F 2>&1; $tkExit = $LASTEXITCODE } catch { $tkOut = "$_"; $tkExit = -1 }
+            }
+            if ($tkExit -ne 0) {
+                Write-Output ("online-battle-start: EARLY-KILL-FAILED seat={0} pid={1} taskkill_exit={2} error={3} (giving up; its launch_runner timeout is the fallback)" -f $entry.Seat, $targetPid, $tkExit, ($tkOut -join ' '))
+            } else {
+                # Self-review (a): bounded wait so HasExited/ExitCode and the
+                # wrapper's log writes converge before the judge reads them.
+                $null = $entry.Proc.WaitForExit(5000)
+                Write-Output ("online-battle-start: EARLY-KILL seat={0} pid={1} killed (due to seat={2} exit={3}) wall_s={4}" -f `
+                    $entry.Seat, $targetPid, $failSeat, $failCode, [int](((Get-Date) - $launchTime).TotalSeconds))
+            }
+            $earlyKill[$entry.Seat] = $targetPid
+        }
+    }
+} else {
+    foreach ($entry in $procs) { $null = $entry.Proc.WaitForExit($waitCapMs) }
+}
 
 # ---- judge: exit code + log evidence only ----------------------------------
 $allPass = $true
@@ -116,6 +193,8 @@ foreach ($entry in $procs) {
     $errLog = "scratch/$($entry.Prefix)_err.log"
     $exitCode = -1
     try { $exitCode = $entry.Proc.ExitCode } catch { }
+    $killed = $earlyKill.ContainsKey($seat)
+    $exitLabel = if ($killed) { "killed" } else { [string]$exitCode }
     $gpu = 0; $session = 0; $loopFrames = 0
     if (Test-Path -LiteralPath $outLog) {
         $gpu = @(Select-String -Path $outLog -Pattern "\[gs-backend\] mode=gpu" -ErrorAction SilentlyContinue).Count
@@ -125,15 +204,19 @@ foreach ($entry in $procs) {
         $loopMatch = Select-String -Path $errLog -Pattern "\[online\] loop end frames=(\d+)" -ErrorAction SilentlyContinue | Select-Object -Last 1
         if ($loopMatch) { $loopFrames = [int]$loopMatch.Matches[0].Groups[1].Value }
     }
-    $pass = ($exitCode -eq 0) -and ($gpu -ge 1) -and ($session -ge 1) -and ($loopFrames -ge $TargetFrames)
+    $pass = (-not $killed) -and ($exitCode -eq 0) -and ($gpu -ge 1) -and ($session -ge 1) -and ($loopFrames -ge $TargetFrames)
     if (-not $pass) { $allPass = $false }
     Write-Output ("online-battle-start: seat{0} exit={1} gpu={2} session={3} loopend_frames={4} => {5}" -f `
-        $seat, $exitCode, $gpu, $session, $loopFrames, $(if ($pass) { "PASS" } else { "FAIL" }))
+        $seat, $exitLabel, $gpu, $session, $loopFrames, $(if ($pass) { "PASS" } else { "FAIL" }))
 }
 if ($allPass) {
     Write-Output "online-battle-start: RESULT=PASS"
     exit 0
 } else {
-    Write-Output "online-battle-start: RESULT=FAIL (logs: scratch/${LogPrefixBase}_seat*_out.log / _err.log)"
+    if ($failSeat -ge 0) {
+        Write-Output "online-battle-start: RESULT=FAIL (early-kill: seat=$failSeat exit=$failCode; logs: scratch/${LogPrefixBase}_seat*_out.log / _err.log)"
+    } else {
+        Write-Output "online-battle-start: RESULT=FAIL (logs: scratch/${LogPrefixBase}_seat*_out.log / _err.log)"
+    }
     exit 1
 }
