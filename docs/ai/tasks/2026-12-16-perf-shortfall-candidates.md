@@ -1,8 +1,8 @@
 # 性能不足分候補の実装: pre計測→full base間隔延長先頭→remainder差分化（効果/リスク順に1つずつ＋A/B・flip後 steady 0.95ms/F に対し目標 ~1.3ms 不足 ~0.35ms）
 
-**Status**: 進行中（remainder delta検証: round2 build進行中・乖離機構(i)§5本命=自前resimカウンタ更新済・並行作業完了）
+**Status**: 進行中（remainder delta検証: counter run完了 3/4 CLEAN（n10_on timeout）＋メモリ集計＋counter評価完了（combined covers shortfall・#1-alone below・delta-alone不完全）・ユーザー判断待ち）
 **Date**: 2026-12-16
-**Next Action**: round2 build（.104 Release LTCG・pid 10820・vendor dc20313）完了確認（exit 0/exe更新/manifest/flagcheck）→ .104 カウンタ実測（rmd_ab_104.ps1 N=10/60×OFF/ON）＋メモリポーリング（rmd_mem_poll.ps1）並行 → 候補#1影響報告（推奨＋理由＋数値・自己判断で既定化しない）。.114ゲートはpending（staging/ゲート投入/precheck繰り返ししない・録画プロセスに触れない）。判定exe保全済 build_archive（a22b727a）。乖離機構(i)§5更新（ユーザー決定 2026-12-17）: 本命方式=自前resimカウンタ（onLoadGameState:1128のGgpoStateHandle.frameでloaded frame初期化＋onAdvanceFrameごと進行・library変更なしで初回フレームB+1のhole解消）＋off-by-one（save frame vs 入力frame・F+1可能性は静的解析）はINPUT_TRACE校正で確定（校正前にoffset確定と書かない）＋synctest load/save経路検証済（同一経路成立・リプレイでgap不在＝置換非発火・毎rollback再初期化で壊れない）＋GGPO _framecount accessor=予備へ再位置づけ＋実装は主線区切り後判断事項。並行作業3件＋整合チェック完了（67cfa1e・乖離§5更新は本コミット）
+**Next Action**: ユーザー判断待ち: 候補#1/remainder delta既定化。数値（.104 counter・FRAMES=16496・shortfall 0.12ms/F）: #1-alone（N=60 OFF・candidate#1）net +0.084..+0.121 ms/F＝BELOW shortfall low end（margin -0.036..+0.001）・previous推定0.161-0.211より低い（load-side variance疑い: 今回N=60 OFF loadN=190/load 215us/F）／combined（N=60 ON）net +0.192..+0.208＝COVERS（margin +0.072..+0.088）／delta-alone（N=10 OFF vs ON）不完全（n10_on timeout ~15180/22000 frame・peer-wait/desync・timing未flush・GPU-transient非該当＝valid recorded failure no retry）。save側はstable（N=60 ~925us/F両arm）・load側がrollback数でvary（loadN 53/190/90）→netにload variance caveat。メモリ: N=60（ring128）peakWS ~2.25GB vs N=10（ring64）~1.78GB（+0.47GB）・remainder delta resident影響negligible（n60_on 2.28 vs n60_off 2.25）・baseline 2.24GB=N60一致。推奨: 即既定化しない（自己判断しない）— combinedはcoversするが (a)#1-aloneがprevious推定以下（load variance・単run unreliable）(b)delta-alone不完全 (c)N=60メモリ+0.47GB (d)N=60 base_interval gameplay/入力遅延 implications未確認 → n10_on再実行＋N=60 arm反復でload variance平均化＋gameplay implications確認を判断前に推奨。.114ゲートはpending。判定exe保全済（a22b727a）。乖離機構(i)§5本命=自前resimカウンタ（38bd771）
 
 ## 意図 / 背景
 
