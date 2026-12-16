@@ -1,8 +1,8 @@
 # 性能不足分候補の実装: pre計測→full base間隔延長先頭→remainder差分化（効果/リスク順に1つずつ＋A/B・flip後 steady 0.95ms/F に対し目標 ~1.3ms 不足 ~0.35ms）
 
-**Status**: 進行中（候補#1 カウンタ実測判定完了: 正味 0.16-0.21ms/F ≥ 不足 0.12・既定化推奨提示→ユーザー再判断待ち・r3 残り arm 実行中）
+**Status**: 進行中（remainder delta化検証開始: 計装 probe 実装済 PS2X_REMAINDER_PROF・env既定OFF・vendor 3ファイル+631・差分最小限確認済・compile check remprof_compile_1 実行中・r3 完了記録: clean 1/6・N=60 clean 0/3・peer-wait 嵐は N 非依存確定）
 **Date**: 2026-12-16
-**Next Action**: r3 残り arm（n10_3/n60_3）完了通知→完走分記録（n60_3 clean なら同一 exe N=60 直接計測を候補#1 節へ追記）→最終報告（今夜使う pkg＝hokuto_online_20261216_flip_c2a zip SHA256 9660BD4D…4A033B 明示・#1 既定化推奨＋前提（メモリ +~0.4GB/instance・wall A/B 未確認・pacing 脆弱性は既存露出）・判断はユーザー再判断・乖離機構 (i) 別トラック未解決・完了した件数／総数とすべて完了したかどうかを表示）
+**Next Action**: remprof_compile_1 通知待ち→pass: vendor commit（保全=23884a6）→.114 事前確認（稼働ジョブ・空き容量・同一性）→.114 judge build＋.104 Release LTCG build 並行→.114 計測 run（REMAINDER_PROF=3000・非perf 検証）→breakdown/変化量解析→プロトタイプ scopes 確定＋実装（PS2X_REMAINDER_DELTA・env既定OFF）→.104 build round2→.114 gate（OFF vs ON cross-run 全点一致・drift 0・rate 1.0・gate hash）＋.104 カウンタ実測（N=10/60・perf 判定 .104 のみ）→メモリ実測（delta エントリ size・ring 合計・プロセス実測）→候補#1 への影響＋報告（既定化=ユーザー再判断・長run wall-clock time（実時間）A/B は判定 basis にしない）
 
 ## 意図 / 背景
 
@@ -556,6 +556,25 @@ gate ✓・itrace ✓（機構 (i) SUPPORTED）・pkg 組立 ✓・ランチャ�
 - 既定化の実装（`kGgpoBaseInterval` 既定変更または pkg/launcher 側 env 設定）は**ユーザーの明示的実装開始指示後に**着手（実装ゲート）。
 
 **r3 状態（本記録時点 21:05 JST）**: n10_1 CLEAN（440s・記録済）／n60_1・n10_2・n60_2 FAILED（peer-wait 嵐→900s timeout kill・code=2・上記）／**n10_3 実行中（900s timeout 圏・err log 増加確認）→ n60_3 未開始**。残り arm は変更なし（指示遵守・完了分は記録として使用）。**n60_3 が clean 完走した場合は同一 exe（現行）N=60 の直接 save-prof カウントを本節へ追記**（hybrid の直接確認）。wall A/B 追加はしない（指示遵守）。
+
+### r3 A/B 完了結果（2026-12-16 21:16 JST 通知受領・exit 1・**clean_total=1/6・N=60 clean 0/3**）
+
+**全 arm 結果**（r3_ab_104.ps1・同一 exe 23884a6・SAVE_PROFILE=1・INPUT_LOG=1・TimeoutMs 900s・GPU transient retry×1・19:53-21:16・83分）:
+
+| arm | N | wall | status | 終端分類 |
+|---|---|---|---|---|
+| n10_1 | 既定 | 440s | **CLEAN** | code 0/0・timing flush ✓（カウンタは候補#1 カウンタ実測判定節＝判定 basis） |
+| n60_1 | 60 | 906s | FAILED | SEAT_NONZERO_EXIT seat1=2 seat2=2・peer-wait 嵐（rc=4 seat1=1039）→ 900s timeout kill |
+| n10_2 | 既定 | 905s | FAILED | 同上・rc=4 seat1=1157 |
+| n60_2 | 60 | 905s | FAILED | 同上・rc=4 seat1=1070 |
+| n10_3 | 既定 | 905s | FAILED | 同上・rc=4 seat1=1114 |
+| n60_3 | 60 | 924s | FAILED | 同上・rc=4 seat1=1069・err 末尾=rc=4 連発（frame 13290 付近） |
+
+- **GPU transient signature 全 arm なし**（retry 非発火・"valid recorded failure, no retry"）→ r2 の GPU window/WGL transient は今回 Factors ではない。
+- **peer-wait 嵐は N 非依存（#1 無関係・ユーザー決定 20:56 の記録＋全 arm 実測）**: rc=4 count（seat1）N=10 arm 1114/1157・N=60 arm 1039/1069/1070 — 同オーダー。code=2 = 900s timeout kill（desync abort でも GPU fatal でもない）。
+- **N=60 clean 0/3 → 同一 exe N=60 直接カウンタ計測は不可能**（n60_3 FAILED・追記不可）。候補#1 の判定は **カウンタ実測 basis のまま**（前節・ユーザー決定 20:56 の方法変更どおり: 正味 0.161-0.211ms/F ≥ 不足 0.12 → COVERS）。長 run wall-clock time（実時間）A/B は判定 basis にしない（同一ユーザー決定・追加 run なし）。
+- **完了確認**（終了コード単体ではない）: exit 1（harness 設計どおり failures present）＋ log 末尾 SUMMARY/RESULT（clean_total=1/6）＋ seat ログ成果物 timestamp/size（n10_3 @21:01:16・n60_3 @21:16:21・err 各 ~1.54-1.56MB）の三者一致。通知 21:16:41 検知・遅延配信 → **ack 不要**（通知で結果受領）。
+- .104 runner は空き（r3 完了）→ 後続の .104 カウンタ run / ビルドの直列制約は解消（build は Strata/RAM 確認のうえ起動）。
 
 ## Verification
 
