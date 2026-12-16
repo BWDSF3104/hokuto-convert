@@ -1,8 +1,8 @@
 # 性能不足分候補の実装: pre計測→full base間隔延長先頭→remainder差分化（効果/リスク順に1つずつ＋A/B・flip後 steady 0.95ms/F に対し目標 ~1.3ms 不足 ~0.35ms）
 
-**Status**: 進行中（remainder delta検証: counter run完了 3/4 CLEAN（n10_on timeout）＋メモリ集計＋counter評価完了（combined covers shortfall・#1-alone below・delta-alone不完全）・ユーザー判断待ち）
+**Status**: 進行中（remainder delta検証: repeat run完了 clean1/3——delta-alone不完全（n10_on crash/timeout）・#1-alone 2-sample avg +0.080 BELOW・combined 1-sample +0.200 COVERS（r2 timeout）・静的解析3a/3b記録済・判断待ち）
 **Date**: 2026-12-16
-**Next Action**: ユーザー判断待ち: 候補#1/remainder delta既定化。数値（.104 counter・FRAMES=16496・shortfall 0.12ms/F）: #1-alone（N=60 OFF・candidate#1）net +0.084..+0.121 ms/F＝BELOW shortfall low end（margin -0.036..+0.001）・previous推定0.161-0.211より低い（load-side variance疑い: 今回N=60 OFF loadN=190/load 215us/F）／combined（N=60 ON）net +0.192..+0.208＝COVERS（margin +0.072..+0.088）／delta-alone（N=10 OFF vs ON）不完全（n10_on timeout ~15180/22000 frame・peer-wait/desync・timing未flush・GPU-transient非該当＝valid recorded failure no retry）。save側はstable（N=60 ~925us/F両arm）・load側がrollback数でvary（loadN 53/190/90）→netにload variance caveat。メモリ: N=60（ring128）peakWS ~2.25GB vs N=10（ring64）~1.78GB（+0.47GB）・remainder delta resident影響negligible（n60_on 2.28 vs n60_off 2.25）・baseline 2.24GB=N60一致。推奨: 即既定化しない（自己判断しない）— combinedはcoversするが (a)#1-aloneがprevious推定以下（load variance・単run unreliable）(b)delta-alone不完全 (c)N=60メモリ+0.47GB (d)N=60 base_interval gameplay/入力遅延 implications未確認 → n10_on再実行＋N=60 arm反復でload variance平均化＋gameplay implications確認を判断前に推奨。.114ゲートはpending。判定exe保全済（a22b727a）。乖離機構(i)§5本命=自前resimカウンタ（38bd771）
+**Next Action**: ユーザー判断待ち: 候補#1/remainder delta既定化。データ不均一: #1-alone（N=60 OFF）2-sample avg +0.080 ms/F BELOW shortfall 0.12（margin -0.040・previous旧exe推定0.161-0.211より低）／combined（N=60 ON）1-sample +0.200 COVERS（margin +0.080・r2 timeout故2-sample不可）／delta-alone（N=10）不完全（n10_on元timeout ~15180/22000 peer-wait + r2起動crash 0xC0000005 GLFW window-handle枯渇 Win32 65544・環境的一時的＝コードバグではない・再実行指示遵守で追加しない）／load variance劇的（同一N=60 OFF loadN 190 vs 57・loadTot 215 vs 85 us/F・save 927 vs 1092）→単run net unreliable。静的解析記録済: 3a N=60 gameplay（入力遅延/prediction影響なし frameDelay別knob・rollback budget70安全・restore chain最悪~38-41ms spike ~2.3-2.5frame N-1=59deltas load max実測）3b メモリ+0.47GB（ring128必須 formula 2N+8 retention safety・ring最小+N延長不可 ring純導出・remainder delta resident影響negligible ポーリング2.28≈2.25・抑制案N=30 ring64 budget36安全だがsave amortization減弱）。観察: ON arm 1/4 clean vs OFF arm 3/3 clean（サンプル小非決定・timeout既知peer-wait嵐・crash環境的）。推奨: 即既定化しない（データ不均一・variance大・delta-alone欠・combined 1sample・ON arm不安定観察）—判断必要ならON arm追加runでsample増＋load variance平均化を推奨（ユーザー指示待ち・自己判断再実行しない）。自己判断で既定化しない。.114ゲートはpending。判定exe保全済（a22b727a）。乖離機構(i)§5本命=自前resimカウンタ（38bd771）
 
 ## 意図 / 背景
 
@@ -636,6 +636,42 @@ gate ✓・itrace ✓（機構 (i) SUPPORTED）・pkg 組立 ✓・ランチャ�
 - **ランチャーセルフテスト（build4 exe・19:4x JST）**: `--print-env` offline = GS 6行のみ／online seat1 = +GGPO_MODE=online・SCHED_DETERMINISTIC=1・SEAT=1・PORT=25500・FRAME_DELAY=2・CHARSELECT_SYNC=1・PEER=127.0.0.1:25501、seat2（--port 25501）→ PEER=127.0.0.1:25500（port ペアリング正）／usage（--print-env・--launch なし）= exit 2／`--launch --no-save`（ファイル欠落 dir）= "launcher error: missing required file" exit 2。env 変数名は `tools/run/online_seat_launch.ps1`＋`ps2_settings.cpp` の PS2X_* 一覧と全数突合（欠落・誤名なし）。exit code は `Start-Process -Wait -PassThru` 方式で検証（**GUI サブシステム exe は `&` 呼びで待たれない・$LASTEXITCODE 未設定**—ソースコメント＋pkg README に注記済）。
 - **package_online.ps1 構文（19:3x JST）**: `[System.Management.Automation.Language.Parser]::ParseFile` → **syntax OK**（ランチャー統合編集後・5箇所編集: DESCRIPTION/組立ステップ exit 5/README Run 節/README CLI 注記/zip 注記）。
 - **候補#1 カウンタ実測判定（2026-12-16 20:56 ユーザー決定・方法変更）**: `python docs/ai/tmp/c1_counter_eval.py`（read-only・~21:05 JST・<1分・gitignored throwaway）— 既存 .104 ログのみ使用（r3 n10_1 clean 現行 exe＋gate n10/n60 clean 旧 exe＋IR1/IR1b load 裏付け・**新規 run なし・wall A/B 追加なし**）: full base 保存回数 **1687→275（実測カウント）**・save 側削減 **0.242〜0.269 ms/F**・load 側増加 **0.058〜0.081 ms/F**・**正味 0.161〜0.211 ms/F ≥ 不足分 0.12 → COVERS（margin +0.041〜+0.091）**。保守性: load 側 pre-#2a basis（過大計上→正味は保守的）。**判定: 既定化を推奨**（前提: メモリ +~0.4GB/instance・wall A/B 未確認・pacing 脆弱性は既存露出）→ **既定化はユーザー再判断**。peer-wait 嵐は #1 無関係（N=10 でも発生: rc=4 seat1 n10_2=1157／n60_1=1039／n60_2=1070）。保全コミット: 作業前 HEAD `b5f2159`（push 済・tracked clean 確認済）。
+
+## candidate #1 (N=60) trade-off 静的解析（2026-12-17 深夜監視モード項目3・コード証拠付き・run 待ち並行作業）
+
+**3a. N=60 (base_interval=60) gameplay implications**:
+- **入力遅延/prediction: 影響なし（根拠明記）**: frameDelay（local input delay）は別 knob（`ggpo_session.h:48-50`・default 2・`ggpo_set_frame_delay` 経由・design §12.4）。base_interval (N) は §14.1-E rolling-base **save interval**（N フレーム毎 full saveState・間は delta・`ggpo_session.cpp:95-113`・`PS2X_GGPO_BASE_INTERVAL` clamp [1,240] default 10）。GGPO prediction frames（`num_prediction_frames`・`sync.cpp:41`）は library 内部。N は frameDelay/prediction を設定しない → **N=60 で入力遅延/prediction は不変**。
+- **rollback 深度上限: 安全（未到達・根拠明記）**: retention budget = slots-N+2 = 128-60+2 = **70**（N=60・`ggpo_session.cpp:116-121`・`ggpo_session.h:183-187`）。GGPO rollback window ~10-13 frames（`ggpo_session.h:184-185`）。depth ~10 << budget 70 → **load 失敗上限に到達しない**。
+- **restore chain 最悪 spike: ~38-41ms（~2.3-2.5 frame @60fps）**: 最悪 chain = N-1 = **59 deltas/load**（`ggpo_session.cpp:102-103`「up to N-1 deltas per load」・`onLoadGameState` chain 復元 :1147-1169 base load + deltas B+1..T）。実測 load max（`[ggpo:timing] load`・seat1 err log）: n60_off=**38.1ms** / n60_on=**41.3ms** vs n10_off=**11.5ms**（~0.7 frame）→ N=60 最悪 spike は N=10 の **~3.3-3.6 倍**。load は低頻度（loadN=190/16496 frames ≈ 1/87 frames）→ **spike は偶発（deep rollback 時）・毎 frame ではない**。
+- **trade-off まとめ**: N=60 は full-save cost を amortize（save 側削減・candidate #1 benefit: saveTot ~925us/F vs N=10 ~1205-1212us/F）するが、代償として (i) restore chain 延伸（最悪 ~38-41ms spike・N=10 比 3.3-3.6x）(ii) ring 拡大（メモリ +0.47GB・3b）。入力遅延/prediction/rollback 深度上限は不変。
+
+**3b. メモリ +0.47GB（N=60 ring128 peakWS ~2.25GB vs N=10 ring64 ~1.78GB）内訳**:
+- **ring_slots=128 は N=60 で必須（retention safety）**: formula `ggpoStateRingSlotsFor = (N<=30) ? 64 : 2N+8`（`ggpo_session.cpp:122-125`）→ N=60 = 2*60+8 = **128**。retention: rollback depth >= slots-N+2 で load 失敗（`ggpo_session.cpp:116-121`）。**ring 64 + N=60 → budget=64-60+2=6 < window 10-13 → load 失敗リスク**；ring 128 → budget=70 安全。
+- **ring 最小維持で base_interval 延長: 不可**: ring は N から純導出（`_ringSlots = ggpoStateRingSlotsFor(_baseInterval)`・`ggpo_session.cpp:348`・`ggpo_session.h:200`・**独立 knob 無し**）。N>30 は 2N+8 必須（retention safety）。
+- **+0.47GB 内訳**: 各 StateSlot は GameState 保持（rdram buffer 永続・full base=PS2_RAM_SIZE 32MB・delta=rdramDeltaEncoded・`ggpo_session.cpp:1030`・`ggpo_session.h:177-194`）。ring 64→128（slot 2 倍）→ WorkingSet +0.47GB。full base は ring の 1/N（残り大多為 delta）。slot あたり実効 resident は full/delta 比率＋touch ページ依存（**厳密値未計測**）。
+- **remainder delta の resident メモリ影響: negligible（実測）**: ポーリング n60_on 2.28GB ≈ n60_off 2.25GB（ノイズ範囲）→ remainder delta（iop.owned ~2MB skip・delta entry 内）**resident WorkingSet を削減しない**（slot buffer 永続 32MB・delta entry skip は buffer を縮めない）。task file line 622 の ~0.26GB ring 削減推算は理論値（delta entry basis）で **WorkingSet には実測されず**。remainder delta の benefit は save/load time 側（resident メモリではない）。
+- **メモリ増抑え構成案（現行コード内・数値付き制約）**: **N=30（ring 64）** — formula は N<=30 で ring=64。制約: ring=64（N=10 と同 slot 数）→ WorkingSet は N=10 ~1.78GB 近傍と期待（**厳密値未計測**）／retention budget=64-30+2=**36**（window 10-13 に対し安全・margin ~23-26）／save amortization=full 30 フレーム毎（N=60 の 60 フレーム毎より弱い → save 削減は N=10〜N=60 中間・**未計測**）／restore chain 最悪=29 deltas（spike は N=10 11.5ms〜N=60 38-41ms 中間・**未計測**）。**trade-off: メモリ抑え（ring 64）だが candidate #1 の save amortization benefit 減弱**。ring formula（2N+8）は hardcode・custom ring（例 N=60 ring 80 budget 22）はコード変更要（runner/vendor・今回は非実施）。
+- **注**: +0.47GB は N=60 の ring 拡大純増（retention safety 必須）。remainder delta はこれを軽減しない（ring slot 数不変）。
+
+## delta-alone 補完＋load variance 反復結果（2026-12-17 深夜監視モード項目1-2・`rmd_repeat_r2`）
+
+**run**: `rmd_repeat_r2`（3 arms・exit 1・clean_total=1/3・elapsed 22分12秒・新 exe=canonical release tree=vendor dc20313・harness 同条件）。完了検証: ログ末尾＋成果物（日時/サイズ）＋exit（終了コードのみではない）。
+
+**arm 結果**:
+- `n10_on_r2`（N=10・delta ON・delta-alone 補完）: **FAILED・起動時クラッシュ** — SEAT_NONZERO_EXIT seat1/2=**-1073741819（0xC0000005 access violation）・wall_s=28・err log 0 bytes・out log 872 bytes** に `GLFW: Failed to create helper window: 現在のプロセスが Window Manager オブジェクトのハンドルのシステム許容範囲をすべて使用しました`（Win32 65544）→ `Failed to initialize GLFW` → crash。**環境的（desktop heap／Window Manager ハンドル枯渇・一時的）＝コードバグではない**（exe 不変・初回 n60_on=remainder delta ON は clean 完走・arm 2 n60_off_r2 が回復後健全実行）。**前回 n10_on（timeout・~15180/22000・peer-wait/desync）と異なる failure モード**: 今回＝起動時 0 frame クラッシュ。「再実行1回だけ」遵守で再実行せず。
+- `n60_off_r2`（N=60・delta OFF・load variance sample2）: **CLEAN**（399s・seat code=0・err ~2.95MB）。
+- `n60_on_r2`（N=60・delta ON・load variance sample2）: **FAILED・timeout** — SEAT_NONZERO_EXIT seat1/2=2・wall_s=904・[ggpo:peer-stats] frame~13305 で `send_q 増加 8→16・recv_q=0・ping_ms=233`＝**peer-wait 嵐／send キュー堆積 stall**（~13305/22000・900s cap・timing 未 flush→counter 不在）。前回 n10_on timeout と同型の既知不安定。
+
+**評価（`python docs/ai/tmp/rmd_repeat_eval.py`・throwaway・FRAMES=16496・shortfall 0.12ms/F）**:
+- **#1-alone（N=60 OFF・candidate #1）2 サンプル平均**: sample1（元 n60_off）seat-avg **+0.102**・sample2（n60_off_r2）seat-avg **+0.058** → **2-sample avg +0.080 ms/F vs shortfall 0.12 → BELOW（margin -0.040）**。previous 推定 0.161-0.211（line 638・旧 exe）より低い（round2 exe + load variance）。
+- **combined（N=60 ON）1 サンプル**: seat-avg **+0.200 ms/F → COVERS（margin +0.080）**。r2 timeout のため **1 サンプルのみ**（2-sample 平均不可）。
+- **delta-alone（N=10 OFF vs ON）: 不完全**（n10_on 元 timeout + r2 起動 crash・有効 counter 0）。
+
+**load variance（劇的・反復で確認）**: 同一 N=60 OFF 構成で **loadN 190（元）vs 57（r2）・loadTot 215.2 vs 84.7 us/F（seat1）**。save 側も variance（saveTot 927.3 元 vs 1091.7 r2 us/F・saveFull avg 4356 vs 4996）。→ **単run net は unreliable**（load 側が rollback/load 数で大きくvary・save 側も run 間で変動）。previous 0.161-0.211 は load 増加低側（0.058-0.081・sample2 の load_chg 0.055-0.063 に近接）だが save 削減高側（0.242-0.269）＝sample1 の save（高）＋sample2 の load（低）の組み合わせで、単一run では再現せず。
+
+**ON arm 不安定 pattern（観察・非決定）**: OFF arm 3/3 clean（n10_off・n60_off・n60_off_r2）／ON arm 1/4 clean（n60_on clean・n10_on timeout・n60_on_r2 timeout・n10_on_r2 crash）。remainder delta ON が peer-wait/desync 不安定と相関するかは **サンプル小で非決定**（timeout は既知の peer-wait 嵐・crash は環境的 GLFW）。default 判断材料として記録（断定しない）。
+
+**結論（項目1-2）**: delta-alone 不完全（crash/timeout・再実行指示遵守で追加しない）／#1-alone（N=60 OFF）2-sample avg +0.080＝**BELOW shortfall**／combined（N=60 ON）1 sample +0.200＝COVERS だが r2 timeout・load variance 大きい。**既定化判断材料は不均一（delta-alone 欠・combined 1 sample・variance 大）・自己判断で既定化しない**。
 
 ## 完了時 Memory Bank 操作
 
