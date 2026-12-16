@@ -19,6 +19,12 @@
 - B でない理由：early kill 付随変更なしと D2 の節約（480-610s/run 見積り）が実現しない。推奨が変わる条件：E の計測で H4 が反証（W が R を説明しない・W≤129s 反証帯）なら F は外し、E+D2+A3 に絞る。
 - 実装はユーザー承認後（自己判断しない）。**実装準備完了（承認後即着手可能）**: stall task に E 判定基準事前固定（H4 確認／反証の数値閾値・結果を見てから動かさない）＋単一 build 実装チェックリスト（file:line・env 既定 OFF・検証マトリクス・切り戻し）＋harness early-kill 設計（orchestrator 棚卸し＋ツリー終了＋race ガード＋検証手順・セルフレビュー訂正3 反映）を記録済。harness 側 early kill（script 毎 ~5-10 行）は D2 と同時実装が前提。**セッション5 訂正（実装前静的レビュー・ムラゴン精査）**: (1) residual_sum の二重控除を解消（rc4/rollback は advance 経路＝adv 区内側で旧定義は evwrite を二重控除→負になり得→「W≥2S」自明成立の穴。訂正: slack=iter−pump−adv−barrier を別掲・判定は W vs R 単軸へ・「W≥2S」除去）。(2) Phase 3（H4 判定）は **D2 OFF 必須**（D2 は ~8005 発火だが cu/rollback イベントの 82% が 8006 以降に集中→D2 ON だと W が全区間分の ~18% しか測れず反証側へバイアス・確認判定を覆す）。(3) 検証所要時間を正直再計算 **~6.5-7h**（旧 4-5h は Phase 3/4 の D2 OFF 900s run＋doomed 確保 overhead を過小評価）。
 
+**承認粒度補足（項目1・検証/承認の粒度・事実・各項目の選択はユーザー判断・詳細は stall task 単一build 実装チェックリスト）**:
+
+- **(a) harness early-kill 既定 ON/OFF**: early-kill は harness 脚本変更（runner/vendor 非変更・env 無し）。個別制御は `-EarlyKill`/`-NoEarlyKill` スイッチ。**提案既定: orchestrator（online_battle_start.ps1）は ON** — 理由: 片 seat が D2 発火（exit 3）した際、生存 seat のプロセスツリーを早期 kill しないと orphan hang で 900s 待ち（KI-47）し D2 の壁時間節約（480-610s/run 見積り）が実現しないため。**この提案は early-kill 設計時に判断事項として提示したもの（自己判断ではない）・最終既定はユーザー判断**。
+- **(b) 検証マトリクス時間内訳と Phase 4 トレードオフ**: 合計 **~6.5-7h** の内訳 = Phase 1（E overhead A/B・clean 2+2）~36min＋Phase 2（D2 検証・doomed≥4＋clean≥2）~55min＋Phase 3（H4 判定・**D2 OFF 必須**）~96-150min＋Phase 4（A3 A/B・D2 OFF）~3.4h。**Phase 4 の時間トレードオフ**: D2 ON 代替にすると合計 **~5-5.5h**（doomed を 8005 で ~6min cutoff）だが **A3 有効性低下**（A3 の標的 oscillation は 8006 以降・D2 ON では oscillation median fps≥40 判定基準を測れず完走率＋rc4/fps(entry→8005) で代替）。**推奨は D2 OFF（~6.5-7h）** — 理由: A3 判定有効性（oscillation median fps≥40 が A3 の主要判定基準）を保つため；D2 ON 代替は ~1.5h 節約に留まり A3 判定力を犠牲にする。**ただし選択はユーザー判断**（時間優先なら D2 ON 代替可）。
+- **(c) 検証 run の一括 vs Phase 区切り**: **Phase 区切りは可能**（Phase 1→2→3→4 各々独立実行可）。**区切り可能点** = 各 Phase 完了後（中間報告可: Phase 1 → E overhead＋決定論ゲート (1)(3)(4)／Phase 2 → D2 発火/非発火＋early-kill 有効性／Phase 3 → W vs R の H4 判定／Phase 4 → A3 A/B）。各 Phase 単独所要: Phase 1 ~36min／Phase 2 ~55min／Phase 3 ~96-150min／Phase 4 ~3.4h（D2 OFF）または ~2-2.5h（D2 ON 代替）。**推奨は Phase 区切り** — 理由: 中間報告が挟め、後続 Phase を前結果で調整できる（例: Phase 3 の W 測定を踏まえて Phase 4 優先）；失うもの = 壁時間合計は一括と同じだがやり取り回数が増える。一括（全 Phase 同時 ~6.5-7h）も可だが中間報告不可。**選択はユーザー判断**。
+
 ### 2. 周期 checksum（desync 検出・A1）— 方針採用済・実装ゲート（C1・P1a）充足済（実装タイミングはユーザー判断）
 
 **方針は採択済（新規推奨ではない）**: ユーザー 2026-12-16 に周期 checksum 照合 N=10＋高速 hash 併用が採決済（decision `2026-12-16-periodic-checksum-n10-design.md`・裁定「方針採用済み」）。**実装ゲート（性能改善検証 C1・P1a）は充足済**: C1 完了（既定ON adoption・flip ゲート全3本 PASS＋cross-run 16496/16496 完全一致・task `2026-12-16-c1-pursue-determinism-fix` Status 完了）／P1a drift 0 検証 PASS（adoption 条件3・2026-12-16）。よって残る判断は「実装タイミング」のみ（ユーザー判断・perf task 解釈: 「N=10 設計は再検討対象・ユーザー判断」）。tech blocker は無い。
@@ -87,6 +93,7 @@
 - H4 の OS-level 機構（書き込み blocking vs AV scan vs descheduling 相関）— E の W vs R 比較（H4 予測帯）でのみ決着。項目 1 の推奨は変わらない（H4 が真でも偽でも E 先行は同じ）。
 - 候補#1 の現行 exe 正味（clean N=60 run 増による）— stall 修正後。項目 3 の保留判断を確定させる。
 - （解消）周期 checksum 判定 exe は照合済: 現行 canonical Release LTCG（vendor dc20313・manifest 9ff51d83c231084f・gate RELEASE_OK）が判定 exe、natfix build3（12-15）は非該当。A1 測定は実装が前提（項目 2・未確認ではない）。
+- **網羅性注記（brief 8項目外の判断待ち・承認要事項の棚卸し・backlog/current-task.tsv/known-issues 現行記載より）**: (1) ggpo-hid-controller-test タスク（current-task.tsv 行21）に「判断待ち2件・フォロー調査はユーザー判断」: ①決定論19フレーム過渡乖離（frames 8229-8247・8248再収束）の帰属—rollback/barrier recovery artifact or real gap（深計測要）②「試合終了後自動停止CPU戦」観察—online runner は scene/match/CPU 遷移を日志せず logs から確認不能。項目9追加ではなく未確認節に注記する理由: 両件はコントローラ検証のフォロー調査判断で性能/stall/online 主線判断（brief 8項目）周縁・①は項目4乖離機構(i)と別現象（過渡的再収束 vs 機構(i)の恒久乖離）。(2) backlog/tsv の他判断事項（incremental LTCG 既定化・シングル向け最適化・profiles 分離）は全て条件待ち（再提示条件記録済・休眠）、NAT 外部接続タイミングは項目8がカバー → 即時の未カバー判断は他無し。(3) 別に承認要のドキュメント不整合3件（維持・未修正・詳細は完了報告参照）: current-task.tsv 行17（g3「P2-b Stage 1 実装進行中」）stale／AGENTS.md:152 blocker 文言が現行主線と不整合／current-task.tsv 行19（perf-investigation）が C1 を「probe 進行中・決定論ゲート＋性能A/B 待ち」と記載だが C1 は完了済（既定ON adoption・flip ゲート全PASS・P1a drift0 PASS）。
 
 ## 詳細参照
 
