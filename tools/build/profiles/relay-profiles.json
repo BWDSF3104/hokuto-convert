@@ -1361,35 +1361,7 @@
                                                               "scratch\\build\\PS2Recomp_unified_dev_noltcg_ninja\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
                                                           ]
                                         },
-    "c1b1-ver-loopback-114":  {
-                                   "workRoot":  "C:\\Build\\HokutoConvert",
-                                   "runOnly":  true,
-                                   "jobIsolation":  true,
-                                   "runCommand":  "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Build\\HokutoConvert\\docs\\ai\\tmp\\c1b1_ver114.ps1",
-                                   "runTimeoutMinutes":  75,
-                                   "runLog":  "run.log",
-                                   "runArtifacts":  [
-                                                        "run.log"
-                                                    ],
-                                   "artifact":  "scratch\\build\\PS2Recomp_unified_release_ltcg_114_c1b1\\ps2xRuntime\\Release\\ps2EntryRunner.exe",
-                                   "artifacts":  [
-                                                     "scratch\\build\\PS2Recomp_unified_release_ltcg_114_c1b1\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
-                                                 ]
-                               },
-    "c2a-gate-flipir114":  {
-        "workRoot": "C:\\Build\\HokutoConvert",
-        "runOnly": true,
-        "jobIsolation": true,
-        "runCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Build\\HokutoConvert\\docs\\ai\\tmp\\c2a_gate_flipir114.ps1",
-        "runTimeoutMinutes": 150,
-        "runLog": "run.log",
-        "runArtifacts": [ "run.log" ],
-        "artifact": "scratch\\build\\PS2Recomp_unified_release_ltcg_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe",
-        "artifacts": [
-            "scratch\\build\\PS2Recomp_unified_release_ltcg_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe",
-            "scratch\\build\\PS2Recomp_unified_release_ltcg_114_c1b1\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
-        ]
-    },    "trackb-statehash-incr":  {
+    "trackb-statehash-incr":  {
                                   "workRoot":  "C:\\Build\\HokutoConvert",
                                   "runOnly":  true,
                                   "jobIsolation":  true,
@@ -1521,5 +1493,66 @@
                                                              "scratch\\build\\PS2Recomp_unified_release_ltcg_114\\ps2xRuntime\\Release\\ps2EntryRunner.manifest.json",
                                                              "build-manifests\\main_release_ltcg_114_build.json"
                                                          ]
-                                       }
+                                       },
+    "c1b1-ver-loopback-114":  {
+                                  "workRoot":  "C:\\Build\\HokutoConvert",
+                                  "runOnly":  true,
+                                  "jobIsolation":  true,
+                                  "runCommand":  "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Build\\HokutoConvert\\docs\\ai\\tmp\\c1b1_ver114.ps1",
+                                  "runTimeoutMinutes":  75,
+                                  "runLog":  "run.log",
+                                  "runArtifacts":  [
+                                                       "run.log"
+                                                   ],
+                                  "artifact":  "scratch\\build\\PS2Recomp_unified_release_ltcg_114_c1b1\\ps2xRuntime\\Release\\ps2EntryRunner.exe",
+                                  "artifacts":  [
+                                                    "scratch\\build\\PS2Recomp_unified_release_ltcg_114_c1b1\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
+                                                ]
+                              },
+    "c2a-gate-flipir114":  {
+                               "workRoot":  "C:\\Build\\HokutoConvert",
+                               "runOnly":  true,
+                               "jobIsolation":  true,
+                               "runCommand":  "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Build\\HokutoConvert\\docs\\ai\\tmp\\c2a_gate_flipir114.ps1",
+                               "runTimeoutMinutes":  150,
+                               "runLog":  "run.log",
+                               "runArtifacts":  [
+                                                    "run.log"
+                                                ],
+                               "artifact":  "scratch\\build\\PS2Recomp_unified_release_ltcg_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe",
+                               "artifacts":  [
+                                                 "scratch\\build\\PS2Recomp_unified_release_ltcg_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe",
+                                                 "scratch\\build\\PS2Recomp_unified_release_ltcg_114_c1b1\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
+                                             ]
+                           },
+    "c2a-pkg-gate114":  {
+                            "workRoot":  "C:\\Build\\HokutoConvert",
+                            "runOnly":  true,
+                            "jobIsolation":  true,
+                            "runCommand":  "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Build\\HokutoConvert\\docs\\ai\\tmp\\c2a_pkg_gate114.ps1",
+                            "runTimeoutMinutes":  45,
+                            "runLog":  "run.log",
+                            "runArtifacts":  [
+                                                 "run.log"
+                                             ],
+                            "artifact":  "scratch\\build\\PS2Recomp_unified_release_ltcg_114_c2apkg\\ps2xRuntime\\Release\\ps2EntryRunner.exe",
+                            "artifacts":  [
+                                              "scratch\\build\\PS2Recomp_unified_release_ltcg_114_c2apkg\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
+                                          ]
+                        },
+    "remprof-meas114":  {
+                            "workRoot":  "C:\\Build\\HokutoConvert",
+                            "runOnly":  true,
+                            "jobIsolation":  true,
+                            "runCommand":  "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Build\\HokutoConvert\\docs\\ai\\tmp\\remprof_meas114.ps1",
+                            "runTimeoutMinutes":  30,
+                            "runLog":  "run.log",
+                            "runArtifacts":  [
+                                                 "run.log"
+                                             ],
+                            "artifact":  "scratch\\build\\PS2Recomp_unified_release_ltcg_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe",
+                            "artifacts":  [
+                                              "scratch\\build\\PS2Recomp_unified_release_ltcg_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
+                                          ]
+                        }
 }
