@@ -1,8 +1,8 @@
 # 性能不足分候補の実装: pre計測→full base間隔延長先頭→remainder差分化（効果/リスク順に1つずつ＋A/B・flip後 steady 0.95ms/F に対し目標 ~1.3ms 不足 ~0.35ms）
 
-**Status**: 進行中（.104 A/B 完走 exit 0 だが perf 判定不能: N=60 腕全 run code=2・timing 未 flush・未完走（vsyncs 11264-17408<22000）・n60_1 は frame 17807 checksum MISMATCH desync abort・n10_3_seat2 GPU backend fatal・clean run は N=10 のみ（n10_1/n10_3_seat1）→ N=60 perf データ欠如で A/B 比較不能・adoption HOLD 維持）
+**Status**: 進行中（A/B 無効原因調査完了: candidate #1 非関与を証拠で確定（gate run N=60 code=0 完走・失敗は N=10/N=60 両方・exit code=2 源泉は GPU fatal quick_exit(2)/desync abort _Exit(2) の既存機構・slow run は launcher 600s timeout 一致）＋harness exit code 検査対策済（vs2p_fight_run.ps1 non-zero throw・全 caller covered）＋flip pkg 無影響（hokuto_online_20261216_flip・既定 N=10・PS2X_GGPO_BASE_INTERVAL 設定なし）確認 → adoption HOLD 維持）
 **Date**: 2026-12-16
-**Next Action**: A/B 無効の原因調査（GPU backend fatal・N=60 code=2/未完走/desync が candidate #1 由来か環境由来か切り分け・.104 runner 非占有の静的解析から着手）→ 原因解消後に A/B 再投入（clean run 3+3 確保・seat 終了コード検査付き）→ 反転機構診断（静的）並行 → Adoption 判断（ユーザー判断待ち・自己判断で flip/既定化しない）
+**Next Action**: A/B 再投入（clean run 3+3 確保・harness exit code 検査済・slow run/timeout monitor・runner 空き次第）→ clean run 揃うまで perf 判定出さない → .104/.114 軌道分離差の追加調査（CaptureFrames A/B・flip 再現性は 2 軌道が出る .104 側構成で再検証）→ 反転機構診断（静的）→ Adoption 判断（ユーザー判断待ち・自己判断で flip/既定化しない）
 
 ## 意図 / 背景
 
@@ -142,7 +142,30 @@
 **判定と次工程**:
 - **perf A/B は今回で確定不能**（N=60 腕データ欠如）。**adoption HOLD 維持**。
 - desync（n60_1）と GPU fatal（n10_3_seat2）は **candidate #1 由来か環境/インフラ由来か未切り分け**。gate run（N=60・code=0 完走）と対照で、intermittent か A/B 時間帯の環境問題か。
-- **次**: ① GPU fatal・N=60 code=2/未完_desync の原因調査（.104 GPU 状態・peer 離脱連鎖・candidate #1 影響の切り分け）② 原因解消後に A/B 再投入（clean run 3+3 確保・seat 終了コード検査付き）③ 並行で反転機構診断（静的・.104 runner 非占有）。
+- **次**: ① GPU fatal・N=60 code=2/未完_desync の原因調査（.104 GPU 状態・peer 離脱連鎖・candidate #1 影響の切り分け）② 原因解消後に A/B 再投入（clean run 3+3 確保・seat 終了コード検査付き）③ 並行で反転機構診断（静的・.104 runner 非占有）→ **①の原因調査は下記「A/B 無効原因調査」で candidate #1 非関与を確定済**。
+
+### A/B 無効原因調査（2026-12-16・harness 対策済・**candidate #1 非関与を証拠で確定**）
+
+**harness 恒久対策（完了）**: `vs2p_fight_run.ps1` で **non-zero seat exit を DONE 行出力前に throw**（`SEAT_NONZERO_EXIT`）追加。全 caller（baseint_gate/baseint_ab/baseint_ver2_run/c1_flip_gate/c1_build2_*/c1_scope_controls）は `exited=True` のみ検査だが、DONE 行が出なければ caller 検査が失敗する＝単一拠点で全 harness を covered。`c1b1_ver114.ps1` は元々 ExitCode 検査済（OK）。docs/ai/tmp（gitignore・throwaway）内のため commit 対象外。
+
+**exit code=2 源泉（ソース実物・2 経路のみ）**: ① **GPU backend fatal**＝`std::quick_exit(2)`（ps2_runtime.cpp:4419・`initializeRasterBackend`・**startup**・GPU 初期化失敗「no silent CPU fallback」abort）② **desync abort**＝`std::_Exit(2)`（main.cpp:1678・entry-gate checksum MISMATCH「no desynced match」abort・**runtime**）。quick_exit/exit/_Exit 全出現を grep し exit code=2 はこの 2 経路のみと確認。
+
+**run 別終端分類**:
+- **n10_3_seat2**＝GPU backend fatal（err log 2 行・0 frame・startup abort）。
+- **n60_1**＝desync abort（frame 17807 checksum MISMATCH・`_Exit(2)`・wall 551s・timeout 未満）。
+- **n10_2 / n60_2 / n60_3**＝code=2・wall 604-605s＝**launcher default timeout 600s 一致**。n60_2/n60_3 未完走（vsyncs 11264＜22000・err log 行途中切断＝abrupt kill）。n10_2 は vsyncs 22528 だが code=2。
+- **launcher timeout**: `online_seat_launch.ps1` default `TimeoutMs=600000`（600s・line 31）。`vs2p_fight_run.ps1` は未 override（`c1b1_ver114.ps1` のみ 900000 指定）。A/B は 600s default で実行され slow run は完走前に kill。
+
+**candidate #1 非関与の証拠**:
+1. **gate run N=60 は code=0 完走**（wall 431s・同一 exe/harness）→ N=60（candidate #1）は基礎的に壊れていない。
+2. **A/B 失敗は N=10（n10_2・n10_3_seat2）と N=60（n60_1/2/3）両方に発生** → candidate #1（N=60）固有ではない。
+3. exit code=2 源泉（GPU fatal・desync abort）は**いずれも candidate #1 外の既存機構**。
+4. candidate #1（ec82f18）は**既定 N=10 を bit-identical 維持**（env 不在時 N=10/ring64）。
+→ **A/B 無効は candidate #1 由来ではない**。slow run 根本（gate run 431s に対し A/B ~600s 未完走）は**未確定**（peer-wait rc=4 過多・ver2 seat2 access violation crash/stop 後の system 状態・600s timeout が候補・切り分け未）。
+
+**flip pkg 無影響確認（今夜の外部接続）**: 現行持ち出し pkg＝`hokuto_online_20261216_flip`（C1 lazy+flush mask=31 adopted・manifest `81c6e23af9f9501b`・tonight-external-connection-procedure.md §A.1）。起動コマンド（§C・online_battle_start.ps1 / seat wrapper）に **PS2X_GGPO_BASE_INTERVAL 設定なし＝既定 N=10**。candidate #1（N=60）は HOLD・不採用のため **flip pkg は影響受けない**。pkg manifest（81c6e23a）は candidate #1 build（6a4cb92b）と別物。
+
+**判定**: A/B 無効は **candidate #1 非関与確定**。harness は exit code 検査済（再投入時 code≠0 を成功扱いしない）。A/B 再投入は clean run 3+3 が揃うまで perf 判定を出さない。slow run（timeout 到達）の根本は再投入時 monitor 対象。
 
 ## Verification
 
