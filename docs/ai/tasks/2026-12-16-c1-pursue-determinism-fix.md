@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-16
-**Next Action**: c1_scope_1_build 完了通知待ち → 切り分け run（scope=timers/ipugif vs OFF 基準）→ 原因特定 → Build 2（read counter＋透明性回復修正）→ 判定ビルド → ゲート再実施 → 性能A/B
+**Next Action**: c1_scope_1_build 完了通知待ち → 切り分け run（scope=timers/ipugif vs OFF 基準・**frame 0 仮説A/B検証**: チェックサム取得タイミングのlazy残留＋frame 0 内 timer MMIO 読み書きの有無）→ 原因特定 → Build 2（read/write-flush＋read counter＋save/restore透明性）→ 判定ビルド → ゲート再実施 → 性能A/B
 
 ## 意図 / 背景
 
@@ -78,6 +78,28 @@
 2. パラメータ化 flush 機構実装（READ/WRITE/QUERY/VBLANK bitmask＋every-N＋lazy開始frame＋trace＋Rカウンタ・scope switches 維持・既定OFF不変）→ **Dev build** → Dev OFF vs Release OFF 一致確認 → 初回分岐トレース → flush マトリクス（env のみ・再ビルドなし）→ R 計測（真の軌道上）。
 3. 有望構成（決定論回復＋R≤閾値）→ **Release LTCG 最終1回** → ゲート再実施（16,496F cross-run 一致＋drift0＋rate1.0＋gate hash 一致）＋性能A/B（wall 削減 vs 1.3ms／R 実測）。
 4. 続行条件未達（wall 削減 <1.5ms or R>閾値）→ event-driven/他候補転換をユーザー判断へ報告（自己判断で進めない）。
+
+### サポート情報第4弾（EE timer 仕様＋frame 0 乖離仮説）の取り込み — 外部検証未実施・依拠時に照合
+
+ユーザー提供の EE timer 仕様調査（外部調査4系統の最終弾）。**出典（EE User's Manual／PS2Tek／PCSX2 Counters.cpp）の実物裏取りは未実施** → 依拠する時点で裏取りしてから使う（検索規約: 未確認の仕様を確定扱いにしない）。
+
+1. **frame 0 乖離仮説（A/B・本 experiment の観測と整合度が高い）**:
+   - **候補A**: チェックサム取得時点の**未flush lazy残留** — 実行パスが同一でも frame 0 から不一致。
+   - **候補B**: frame 0 初期化の **timer MMIO write で初期化前サイクルが持ち越される恒久ズレ**（write-flush 欠落）。
+   - どちらも read/write-flush 未実装から直接導ける → **IPU/GIF stale を持ち出す必要なし**。
+   - **切り分け第一手**: (a) チェックサム取得タイミングと lazy 残留の有無、(b) frame 0 内の timer MMIO 読み書きの有無の確認。→ **scope run 解析手順に追加**（c1_scope_1 timers/ipugif 結果＋初回分岐トレースと照合）。
+   - 現行実装との接点: checkpoint trigger＝timer mask OR（advanceTimerCounters 経路）→ チェックサム取得タイミングが timer 状態と直結。仮説Aは gate 観測（frame 0 からの乖離・OFF 基準は再現する）と整合する。
+2. **修正優先順位（ユーザー提供）**: **write-flush ≒ read-flush（共通MMIO入口）＞ 端数位相 ＞ ゲート/HBLNK ＞ save/restore（比較基盤が snapshot を使うなら最優先）**。割り込み期限がイベントキュー未登録ならそれも最優先。
+   - → Build 2 計画（read-flush＋write-flush 並実装）と整合。
+   - save/restore: saveState の pending ギャップ記録済（item2）。決定論ゲートは checksum ベースだが**ゲーム rollback（GGPO）は snapshot を使う** → save/restore は C1 修正範囲内でも最優先級（write 前 flush＋期限再計算とセットで実装）。
+   - 「割り込み期限がイベントキュー未登録」は Build 2 で確認項目に追加（waitForEvent/deadline 経路の期限登録有無）。
+3. **flush必須ポイントの拡張（第3弾4点＋α・パラメータ化 flush 機構の設計に反映）**:
+   - 第3弾で計画済: READ（Tn_COUNT/Tn_MODE）／write 前 flush＋reschedule／QUERY（`cyclesUntilNextEeTimerInterrupt` 前）／VBLANK（HOLD・save 前）。
+   - 第4弾の追加候補: 割り込み配送前・EI/mtc0/ERET 前後／restore 直後（rollback 時 sCycle 端数位相含む完全復元）／DMA 開始・完了・ストール区間／HSync/VSync エッジ（ゲート精算）／スレッド切替・syscall 境界／GIF/IPU/VIF/SIF/INTC_STAT read・INTC_MASK write／COP0 Count・アイドルスキップ・ブロック途中例外。
+   - **実装方針（過剰実装を避ける）**: Build 2 の bitmask は **READ/WRITE/QUERY/VBLANK の4点＋save/restore flush** を実装。追加候補は**トレースで必要と確認されたもののみ**後から追加（parametric bitmask に乗る設計を維持）。
+4. **EE timer 仕様（裏取り待ち・flush 実装時の照合項目）**: 16bit×4・BUSCLK=EE/2・CLKS /1・/16・/256・H-BLNK・**EQUF/OVFF は Write-1-to-Clear**・割り込み INTC bit9-12 経由。→ writeIORegister の Write-1-to-Clear 処理と H-BLNK 分周の扱いを flush 実装時（Build 2）に原典と照合してから実装。
+5. **PCSX2方式の核（event-driven＋遅延評価の定石）**: sCycle と count だけ保持し必要時に分周比で追いつく・**端数位相を捨てない**・次イベント絶対時刻をスケジューラ登録。→ Build 2 の lazy 残留保持（sCycle 端数位相）と deadline 登録の設計指針として反映。
+6. **性能面の注意（第3弾の wall 基準 R モデルと整合）**: calls -99.66%＋wall ~1.0ms 削減は、元の実コストがその程度だった可能性（deep分解 ~2.3ms は **probe dev exe 値で Release LTCG とは別物**）と、**乖離した別ワークロード比較**である点に注意 → 目標 ~1.3ms に C1 単独で届くかは**決定論修正後の再測定まで不明**。→ 続行条件（真の軌道上の再計測が決定的）と整合。追加の転換判断材料として記録。
 
 ## Verification
 
