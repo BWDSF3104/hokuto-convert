@@ -18,6 +18,9 @@
       - start_demo.bat (GPU GS env + single-seat demo launch; cd's to its folder)
       - runner_config/settings.ini ([data] required-data record + [nat] mode=off)
       - collect_failure_logs.ps1 (failure-evidence collection, bundled)
+      - HokutoLauncher.exe (GUI/CLI launcher: offline/online selection,
+        settings persistence to runner_config/settings.ini; built fresh from
+        tools/launcher/Launcher.cs by tools/launcher/build_launcher.ps1)
     Verification run is separate (see docs/ai/reference/dist-packaging.md);
     this script only assembles.
 .PARAMETER OutName
@@ -108,6 +111,17 @@ Write-Output "package: runner_config/settings.ini written ([data]+[nat], BOM-les
 Copy-Item -LiteralPath (Join-Path $root "tools\dist\collect_failure_logs.ps1") -Destination $pkg
 Write-Output "package: collect_failure_logs.ps1 bundled (failure-evidence collection)"
 
+# ---- launcher (user decision 2026-12-16: the package ships a double-click
+# launcher; online mode selectable from it, settings persisted to
+# runner_config\settings.ini). Built fresh from source (current Launcher.cs)
+# with the .NET Framework csc - no extra runtime on the target machine.
+& (Join-Path $root "tools\launcher\build_launcher.ps1")
+if ($LASTEXITCODE -ne 0) { Write-Output "package: launcher build FAILED (exit $LASTEXITCODE)"; exit 5 }
+$launcherExe = Join-Path $root "scratch\launcher\HokutoLauncher.exe"
+if (-not (Test-Path -LiteralPath $launcherExe)) { Write-Output "package: HokutoLauncher.exe missing after build"; exit 5 }
+Copy-Item -LiteralPath $launcherExe -Destination $pkg
+Write-Output "package: copied HokutoLauncher.exe (launcher)"
+
 # ---- required-data existence check (startup guard, design 2026-12-16) ----
 $hb = Join-Path $pkg "data\hk_b.bin"
 if (-not (Test-Path -LiteralPath $hb)) {
@@ -132,7 +146,20 @@ reproduction as a Windows-native app. PRIVATE USE package: contains original
 game data by user decision (2026-12-11). Do NOT distribute publicly without
 copyright/trademark/asset licensing clearance (docs/PROJECT_SPEC.md S17).
 
-## Run (single-seat demo, GPU GS)
+## Run (launcher - recommended)
+
+Double-click **HokutoLauncher.exe** in this folder:
+  - Offline: single-seat demo (GPU GS).
+  - Online: 2P battle - Seat 1 (Host) or Seat 2 (Join); connection Direct
+    (peer IP + port) or NAT auto (server IP:PORT + room); frame delay
+    (input delay); charselect sync; local input (runner default / script /
+    hid + pad VID:PID). "Save settings" persists to
+    runner_config\settings.ini (also read by manual runner launches);
+    "Launch" starts the runner with those settings.
+Runs on the Windows built-in .NET Framework - no extra runtime to install.
+GPU GS required (pcsx2gs); CPU GS forbidden (user decision 2026-12-11).
+
+## Run (single-seat demo, GPU GS - without the launcher)
 
     start_demo.bat
 
@@ -233,6 +260,19 @@ Total: $(($manifest | Measure-Object MB -Sum).Sum) MB in $($manifest.Count) file
   path, relative to the working directory - ps2_settings DefaultConfigPath).
   [nat] mode=off is the explicit default; [data] records the required-data
   layout (informational; the package-side existence check guards data\hk_b.bin).
+- HokutoLauncher.exe CLI (scripted verification; mirrors the seat wrappers):
+  --mode online|offline --seat 1|2 --port N --peer IP:PORT
+  --nat auto --nat-server IP:PORT --room ID --frame-delay N
+  --charselect-sync 0|1 --local-input script|hid --pad-vid-pid V:P
+  --online-target-frames N --connect-timeout-ms N --input-script FILE
+  --nav SPEC --state-load-at N --state-load-path P --print-env
+  --launch [--no-wait] [--no-save] [--log-prefix PREFIX].
+  Harness-only flags (input script / nav / state load) are CLI-only; the GUI
+  never injects them. CLI --launch captures runner stdout/stderr to
+  logs\runner_{out,err}.log (or <prefix>_*.log) and returns the runner exit
+  code; GUI launch does not redirect (no log capture by design). The exe is
+  GUI-subsystem: from scripts use Start-Process -Wait -PassThru (a bare '&'
+  call returns immediately and does not set $LASTEXITCODE).
 "@
 [System.IO.File]::WriteAllText((Join-Path $pkg "README.md"), $readme, (New-Object System.Text.UTF8Encoding($false)))
 Write-Output "package: README.md written ($($manifest.Count) files listed, BOM-less)"
@@ -261,7 +301,9 @@ Set-Content -LiteralPath (Join-Path $pkg "start_demo.bat") -Value $bat -Encoding
 # (entry hash 0x15adf9999b186a51, cross-run exact match, drift 0). Previous
 # flip pkg (hokuto_online_20261216_flip, manifest 81c6e23af9f9501b, vendor
 # 0ab0a64) kept untouched as fallback. Disable paths preserved:
-# PS2X_EE_TIMER_LAZY=0 (escape hatch; trajectory identical).
+# PS2X_EE_TIMER_LAZY=0 (escape hatch; trajectory identical). Launcher =
+# HokutoLauncher.exe built fresh by tools/launcher/build_launcher.ps1
+# (user decision 2026-12-16: package includes the launcher).
 $zipPath = Join-Path $root ("scratch/dist/" + $OutName + ".zip")
 if (Test-Path -LiteralPath $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
 Add-Type -AssemblyName System.IO.Compression.FileSystem
