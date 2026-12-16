@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-16
-**Next Action**: c1_build2_rel_ab（交互反復 3+3・~30分）完了通知待ち → A/B 解析（pair wall＋counter・乖離 ~1.065ms の解明 Attempt・per-frame 計装は要否を adoption 報告に含む）→ **「C1 採用可否」＋「性能合格（steady ≥1.5ms）達成可否」をユーザー判断として報告**（通過でも wall が目標未達なら counter 推算 vs wall 乖離の証拠と転換候補（event-driven/他性能候補）を添える・自己判断で既定 flip しない）。
+**Next Action**: **ユーザー判断待ち** — A/B 結果（wall ~0.95ms/F 有意削減・目標1.5ms未達・counter乖離 ~1.18ms/F 未解明・決定論修正は確立）を添えた「C1 採用可否」の提示済。判断項目: (a) adopted（既定OFF維持）＋乖離解明 per-frame 計装を別作業（推奨）／(b) 乖離解明先／(c) 不採用→転換（event-driven・他候補）。採用・flip・転換はいずれもユーザー決定（自己判断で実装・flip しない）。
 
 ## 意図 / 背景
 
@@ -286,6 +286,25 @@ c1_scope_1 exe（manifest fd4d8f3ca1b17316・vendor e695462）で scope=timers �
 - **wall 予備観察（噪声 range）**: rel_off 249s vs rel_m31 234s（**-15s ≈ -0.68ms/frame・σ≈7s に対し ~2σ**）→ 目標 steady ≥1.5ms には未達の見込み（第3弾 wall 基準モデルの警告と整合）※単発 wall は判断材料にしない。
 - **性能A/B 投入**: `c1_build2_rel_ab`（12:14 JST 投入・**交互反復 3+3**（OFF×3／ON mask=31×3・round ごとに交互＝ドリフト相殺）・同一 Release exe・SAVE_PROFILE=1・TRACE=1 オフ・tags rel_ab_off_{1,2,3}/rel_ab_on_{1,2,3}・~25-30分・保険 wakeup 設定）。**per-frame p50/p95/p99 は現行ログに無し**（state-load のみ）→ A/B は pair wall＋save-prof counter（eeTimers calls/flush_ns）で判定・per-frame 計装は adoption 判断時の別作業として記録。
 - **判定基準（第5弾修正案・記録）**: 性能合格＝steady ≥1.5ms/frame 改善＋p95/p99 悪化なし＋2seat 待ちが効果を打ち消さない。現行データでは wall -0.68ms（2σ）→ **counter 推算 2.06ms と wall の乖離（~1.065ms）の解明が adoption 判断の焦点**（exclusive CPU time 計装 or 反復統計で）。**C1 採用可否は A/B 結果を添えてユーザー判断**（自己判断で既定 flip しない）。
+
+### 性能A/B 結果（c1_build2_rel_ab・12:36 JST 完了・24分38秒・全6本 exited=0）— **wall 削減 ~0.95ms/frame（有意）・目標 1.5ms 未達・counter乖離 ~1.18ms/F 未解明**
+
+**wall（交互反復・pair 比較）**:
+
+| round | OFF wall_s | ON mask=31 wall_s | Δ pair | Δ ms/frame |
+|---|---|---|---|---|
+| 1 | 257 | 234 | 23s | 1.05 |
+| 2 | 257 | 231 | 26s | 1.18 |
+| 3 | 255 | 241 | 14s | 0.64 |
+| **平均** | **256.3** | **235.3** | **21s** | **0.95** |
+
+- OFF σ≈1.2s・ON σ≈5.0s（ON の wall 分散が大きい点も記録）→ pair Δ 平均 21s・SEM≈3.5s・**t≈6（有意・ノイズではない）**→ **wall 削減 ≈0.95±0.16ms/frame**。
+- **gate hash: 全6本 0x15adf9999b186a51**（ON×3＋OFF×3 で再現追加 → ベースライン鎖はさらに強化・A/B 中の決定論維持確認）。
+- **counter**: OFF eeTimers calls=752.5-754.1M @ avg 62-63ns（ipu 25-26/gif 16-17/loop 20）／ON calls=0・eeLazyFlush total≈5.56M・flush_ns 81-83M＝**3.7µs/frame**・read≈254.6K/write≈109.1K/query≈47.2K/vblank≈5.15M・**checkpointDue n は OFF/ON 同粒度**（deadline 統合による checkpoint 増なし）。
+- **counter 推算 vs wall**: counter 削減 ≈ 753.4M×62.3ns/22000F ≈ **2.13ms/frame**・wall 実測 **0.95ms/frame** → **乖離 ≈1.18ms/frame 未解明**（第5弾の単発値ベース指摘 ~1.065ms を 3+3 反復で確認・より確実に）。候補説明: **(1) 2seat 同期待ちが効果を打ち消し**（第5弾合格条件3の懸念そのもの・GGPO 同期律速で CPU 削減が wall に非線形）／(2) 計測窓・SAVE_PROFILE オーバーヘッド／(3) nowNs サンプラー補正残差。**per-frame 計装（p50/p95/p99・seat別 CPU time・peer 待ち）が現行ログに無い**ため切り分け不能 → 解明には計装作業が必要。
+- **目標評価（第5弾基準）**: steady ≥1.5ms/frame → **wall ベースで未達（0.95±0.16）**・p95/p99 未計測・2seat 待ち効果は未計測（乖離の最大候補）。counter ベースでは 2.13ms 相当の CPU 削減が存在し、wall 化されていない。
+- **確定事項**: **決定論修正は確立**（絶対判定ゲート通過＋A/B 6本 gate 再現＋regression 無傷）＝C1 の主成果は性能目標とは独立に確定。**性能は「実在する有意な削減（~0.95ms/F wall・~2.13ms/F counter）あるが目標未達・乖離未解明」**。
+- **adoption 判断材料（ユーザー判断へ・自己判断しない）**: (a) **C1 mask=31 機構を adopted（既定 OFF 維持）＋乖離解明の per-frame 計装を別作業で実施** → 乖離が同期待ちなら online P2P での実益は別評価・counter 削減はそのまま有効／(b) 乖離解明を先にしてから adoption 判断／(c) 不採用→転換（event-driven・他性能候補）。**推奨: (a)**（理由: 決定論修正は検証済みで性能目標に依存しない・~0.95ms/F wall は有意な実益・既定 OFF のため adopt は挙動リスクゼロ・flip は乖離解明後に個別判断）。
 
 ## Verification
 
