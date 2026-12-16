@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-16
-**Next Action**: **ユーザー判断待ち** — A/B 結果（wall ~0.95ms/F 有意削減・目標1.5ms未達・counter乖離 ~1.18ms/F 未解明・決定論修正は確立）を添えた「C1 採用可否」の提示済。判断項目: (a) adopted（既定OFF維持）＋乖離解明 per-frame 計装を別作業（推奨）／(b) 乖離解明先／(c) 不採用→転換（event-driven・他候補）。採用・flip・転換はいずれもユーザー決定（自己判断で実装・flip しない）。
+**Next Action**: c1_flip_release_build 完了通知待ち → c1_flip_gate.ps1 投入（default×2＋env-disable×1・期待 全3本 gate 0x15ad…＋相互 cross-run 完全一致・P1a drift 0 再確認）→ 解析記録 → パッケージ再作成（hokuto_online_20261216_flip・SHA256＋内容報告・手順書更新・外部接続準備を妨げない・actual connection しない）→ vendor/unified 同期＋commit＋push（ソース含む）＋task_manager 経由 current-task 更新 → 完了報告（完了件数/総数・判断待ち推奨付き）→ 不足分候補は別タスクで pre 計測から（full base 間隔延長先頭・効果/リスク順・rolling base/non-temporal は実測根拠なしで計画値不入り）
 
 ## 意図 / 背景
 
@@ -305,6 +305,22 @@ c1_scope_1 exe（manifest fd4d8f3ca1b17316・vendor e695462）で scope=timers �
 - **目標評価（第5弾基準）**: steady ≥1.5ms/frame → **wall ベースで未達（0.95±0.16）**・p95/p99 未計測・2seat 待ち効果は未計測（乖離の最大候補）。counter ベースでは 2.13ms 相当の CPU 削減が存在し、wall 化されていない。
 - **確定事項**: **決定論修正は確立**（絶対判定ゲート通過＋A/B 6本 gate 再現＋regression 無傷）＝C1 の主成果は性能目標とは独立に確定。**性能は「実在する有意な削減（~0.95ms/F wall・~2.13ms/F counter）あるが目標未達・乖離未解明」**。
 - **adoption 判断材料（ユーザー判断へ・自己判断しない）**: (a) **C1 mask=31 機構を adopted（既定 OFF 維持）＋乖離解明の per-frame 計装を別作業で実施** → 乖離が同期待ちなら online P2P での実益は別評価・counter 削減はそのまま有効／(b) 乖離解明を先にしてから adoption 判断／(c) 不採用→転換（event-driven・他性能候補）。**推奨: (a)**（理由: 決定論修正は検証済みで性能目標に依存しない・~0.95ms/F wall は有意な実益・既定 OFF のため adopt は挙動リスクゼロ・flip は乖離解明後に個別判断）。
+
+### adoption 実施（ユーザー決定 2026-12-16 12:38 JST: C1 既定化＋不足分は別候補）
+
+**ユーザー決定**: C1（lazy＋mask=31）を**既定ON化**。不足分（目標 ~1.3ms に対し実測 0.95±0.16ms・不足 ~0.35ms）は別候補で埋める。実施事項: (1) flip（env 無効化経路維持）→ flip 後 Release LTCG ゲート再確認 → zip 再作成（SHA256＋内容報告）→ 今夜の外部接続準備を妨げない（実際の外部接続は行わない）。(2) P1a drift 0 検証。(3) 不足分候補: **着手前.pre計測**（save 3分解・残余 step プロファイル・必要なら LLC/DTLB）→ 効果とリスクの順に1つずつ実装＋A/B（full base 間隔延長は rollback 復元 chain 長＋load p95/p99 計測含め・remainder 差分化等）→ rolling base/non-temporal は実測根拠なしで計画値に入れない → IPU/GIF batching は名称修正を踏まえ再評価。(4) per-frame 計装は候補判定に必要なら着手可。(5) 完了条件: ドキュメント整合チェック・commit＋push 同時（ソース含む）・current-task.tsv は task_manager 経由のみ・完了件数/総数＋全完了か＋判断待ちに推奨と理由を報告。
+
+**実装記録**:
+- **decisions 新エントリ**: `2026-12-16-c1-adoption-default-on.md`（C1 probe decision の処遇を supersede: 既定OFF→既定ON／P1a moot→due 復活／証拠要約＋条件4項目）＋旧 decision file に supersede ポインタ追記。
+- **flip 実装**（scratch vendor・EeScheduler.cpp・build 投入前に commit 済→post-build manifest が clean tree を記録）: `eeTimerLazyEnabled()` **既定ON**（unset=ON・明示 `PS2X_EE_TIMER_LAZY=0`=OFF・無効化経路維持）＋ `eeTimerLazyFlushMask()` **既定31**（明示 env 優先・mask 0=legacy probe 挙動のデバッグ経路維持）。scope 既定 all・EVERY_N/START_CYCLES/TRACE 既定 0/off は不変。
+- **Build 投入**: `c1_flip_release_build`（Release LTCG・-Slug c1_flip_release・pid 17528・12:44 JST 投入・~40分想定・bg-build-notify 受領・保険 wakeup 設定）。
+- **ゲート script 準備済**: `c1_flip_gate.ps1`（**default×2＋env-disable×1** 逐次・期待: 全3本 gate 0x15adf9999b186a51＋def_a/def_b/flip_off 相互 cross-run 完全一致＋P1a drift 0 再確認（gsVram=0 活性））。
+- **P1a drift 0 検証**: P1a（gsVram save copy skip）は全判定 run で活性（remainder sections gsVram=0）且つ drift 0/rate 1.0/cross-run 完全一致が成立済（c1_build2_rel_gate＋A/B 6本＋control 群）→ **証拠ベースで検証 PASS**・flip 後ゲート run で既定ON構成下を再確認。
+- **パッケージ準備**: `package_online.ps1 -OutName hokuto_online_20261216_flip`（新規名＝午前 zip（c1_lazy_1 exe・flip 前）と混同防止・旧 zip は documentation 上 superseded）→ flip exe で gate 通過後投入 → SHA256＋内容報告 → `dist-packaging.md`＋`tonight-external-connection-procedure.md` 更新。**今夜の外部接続準備を妨げない**（actual connection はユーザー・未実施）。
+- **vendor/unified 同期**: adoption milestone として scratch→vendor/unified 同期（tracked 339 files 範囲・generated/third_party 除外）を gate 通過後・push 前に実施。
+- **IPU/GIF batching 再評価（名称修正・記録）**: advanceEeTimers の IPU/GIF 成分（ipu 25-26ns＋gif 16-17ns / 計 62ns ≈ **66%**）は adopted scope=all 構成で**既に遅延済み** → 別候補としての独立価値は「C1 を採用しない場合のみ」に縮小。不足分候補からは**除外**（C1 に内含済）として perf-candidates-beyond-c1.md に反映。
+
+**不足分候補の着手前.pre計測（次タスク・gate＋packaging＋push 後）**: save 3分解（copy/checksum/alloc・save-prof の remainder sections に partly 既在: iopSubsystem 640-656us/save 支配・saveFull ~4.1-4.3ms・saveDelta ~1.0-1.1ms）／残余 step プロファイル（~3.87ms 見積り・deep decomposition 既往 run7/8b 参照）／LLC/DTLB（non-temporal 判断材料・ただし同候補は実測根拠なしで計画値不入り）→ **full base 間隔延長**（rollback 復元 chain 長＋load p95/p99 計測含め）を最初に（効果/リスク順・工数S）→ remainder 差分化。per-frame 計装（p50/p95/p99・seat別 CPU・peer 待ち）は候補判定に必要なら着手（A/B wall 噪声 σ≈7s＋counter乖離 ~1.18ms/F 解明にも効く）。
 
 ## Verification
 

@@ -1,5 +1,7 @@
 # C1 真 batching: advanceEeTimers 遅延評価 probe 設計（2026-12-16・ユーザー承認項目1）
 
+> **superseded（処遇）**: 本 file の「probe は既定化候補にしない・`PS2X_EE_TIMER_LAZY` 既定OFF・P1a drift 0 検証は moot」処遇は **`docs/ai/decisions/2026-12-16-c1-adoption-default-on.md`（2026-12-16 ユーザー adoption 決定）により supersede** された。決定論ゲートは Build 2 flush 機構（mask=31）で通過済み・既定ON adopted・P1a 検証は due 復活。乖離原因・probe 設計の経緯記録は本 file が依然正典。
+
 承認範囲は項目1（C1 方向性＝真の batching）のみ。probe は env ゲート既定OFF。既定化は今回の承認範囲外（別判断）。他の判断待ち項目（周期checksum照合・NAT・post-combat独立検出・current-task.tsv手追加・probe計装保存/除去・hk_b.bin・.114 SSH）は未裁定のため本設計・実装に含めない。
 
 ## 背景・現状
