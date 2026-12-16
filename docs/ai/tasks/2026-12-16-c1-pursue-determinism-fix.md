@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-16
-**Next Action**: c1_scope_controls（OFF×2＋all）完了通知待ち → 対照解析（OFF 再現性＝regression なし・all＝リファクタ対照）→ **Build 2 実装**（乖離原因確定＝timer 遅延単独・修正範囲 timer 限定: 期限-deadline 統合＋flush 位置前倒し＋READ/WRITE/QUERY/VBLANK bitmask＋every-N＋lazy開始frame＋trace（第5弾記録項目）＋Rカウンタ＋save/restore透明性）→ Dev build → Dev/Release OFF 一致確認 → flush マトリクス＋R 計測 → 有望構成の Release LTCG 最終 → ゲート再実施（修正案: state digest＋rollback 含む）→ 性能A/B（exclusive CPU time・p50/p95/p99・flush 実時間）
+**Next Action**: c1_scope_controls（OFF×2＋all）完了通知待ち → 対照解析（OFF 再現性＝regression なし・all＝リファクタ対照）→ **Build 2 実装**（乖離原因確定＝timer 遅延単独・修正範囲 timer 限定・**進め方＝deadline 統合＋flush 規則拡張（MMIO/deadline/save-restore/H-BLNK/SBUS）で再ゲート**・検証は判断順序1-6［期限↔checkpoint cycle 一致最重視／READ-WRITE flush／QUERY pending+remainder 込み／冒頭 flush／save-restore 二重加算検証／IPU-GIF は切分済中立］）→ Dev build → Dev/Release OFF 一致確認 → flush マトリクス＋R 計測＋H-BLNK/SBUS 使用有無の実測 → 有望構成の Release LTCG 最終 → ゲート再実施（修正案: state digest＋rollback 含む）→ 性能A/B（exclusive CPU time・p50/p95/p99・flush 実時間）
 
 ## 意図 / 背景
 
@@ -155,6 +155,29 @@ c1_scope_1 exe（manifest fd4d8f3ca1b17316・vendor e695462）で scope=timers �
 **対照 run 投入**: `c1_scope_controls`（第5弾の同一exe4条件設計・OFF×2 再現性＋all×1 リファクタ対照・pid 6392・2026-12-16 10:12 JST 投入・SAVE_PROFILE=1・他は baseline と同一 env・tags c1ctl_off_a/c1ctl_off_b/c1ctl_all）。期待: OFF×2 が互いに一致且つ旧 exe 基準 0x15adf9999b186a51 再現（regression なし）・all が 0xd6d1716f2f2e07e7 再現。
 
 **Build 2 への反映（修正対象の確定）**: 乖離は timer 遅延の state 透明性欠落のみ → Build 2 の修正範囲は **timer 成分に限定**: (1) 次タイマー期限の deadline 統合（第5弾最重要・checkpoint 連携回復）＋flush 位置前倒し、(2) READ/WRITE/QUERY/VBLANK flush bitmask＋every-N＋lazy開始frame＋trace＋Rカウンタ（第5弾記録項目）・save/restore 透明性（pending 保存＋save 前 flush）。**IPU/GIF 成分は決定論中立確認済 → flush 機構の対象外**（性能用に遅延維持可能・Build 2 の scope 引数は残す）。
+
+### サポート情報第5弾補足（最終推奨・判断順序）の取り込み — Build 2 検証順序として採用＋コード照合済
+
+ユーザー提供の外部レビュー最終推奨。**進め方の定型**＝「read/write flushを入れて再ゲート」ではなく「**timer deadlineをschedulerのcheckpoint条件に統合し、flush規則をMMIO・deadline・save/restore・H-BLNK/SBUSまで広げたうえで再ゲート**」→ Build 2 計画（期限-deadline 統合最優先＋flush bitmask拡張）と整合。判断順序1-6を **Build 2 の検証順序**として採用し、各項目をコード照合した:
+
+| # | 判断項目 | 照合結果（コード証拠） | Build 2 対応 |
+|---|---|---|---|
+| 1（最重視） | timer IRQ 発火べき EE cycle と実 checkpoint cycle の一致 | **欠落確認済**（前section・1786-1792 vs lazy 1760-1783・flush時点配送 3391-3399） | **期限-deadline 統合**（m_nextDeadlineCycle/checkpointDue 1699-1723 へ次タイマー期限を登録）＋trace「次期限と実 checkpoint cycle」で一致検証 |
+| 2 | COUNT/MODE read・COUNT/MODE/COMP write 直前 flush で状態が戻るか | read 分岐 2756-2762／write 分岐 1258-1264 は stale 状態を直接読書/書込（flush なし） | READ/WRITE flush bitmask（write 前 flush＋締切再計算） |
+| 3 | `cyclesUntilNextEeTimerInterrupt()` が pending cycles＋clockRemainder 込みで正しい次期限を返すか | **不備確認済**（ps2_memory.cpp:574-600 は stale な timer.count/compare/mode を直接読取・pending/remainder 未込み）→ EeScheduler.cpp:4025 の決定論 guest-time 順序（4034-4057）に stale 値が流入 | QUERY flush（pending cycles＋remainder 換算を込みで返す） |
+| 4 | processPendingEvents 冒頭 flush で deadline callback の観測状態が正しくなるか | 現行は processDueDeadlines（3368）**後**が flush（3369-3389） | flush 位置前倒し（冒頭・deadline 処理前・同一 cycle tie-break 保持） |
+| 5 | save/restore で pending cycles/pending interrupt の消失・二重加算 | **memory 側は透明**（count/mode/compare/hold/clockRemainder 全5字段 save 6113-6120／restore 6245-6252 完備）→ ギャップは **scheduler 側**: m_pendingEeTimerCycles 未保存（591-618・restore 862 で pending=0）＋**m_pendingEeTimerInterrupts の save 状況は未検証** | save 前 flush（または pending 両字段の save への追加）＋二重加算なしの検証 |
+| 6 | IPU/GIF 遅延の別評価 | **切り分け済・完了**（scope=ipugif cross-run 16496/16496 完全一致＝決定論中立・前section）→ 再評価不要 | 性能分は timer 修正と独立に即採用候補（OFF 再実行対照で exe 間 wall 妥当性確認後） |
+
+**H-BLNK/V-BLNK gate・SBUS HOLD latch のゲーム側使用有無＝実測で切り分け（ユーザー指示）**:
+- 実施方法: Build 2 trace の timer MMIO 読み書き記録（cycle・アドレス・値・CLKS フィールド・HOLD read 有無）で、run 中に GATE/GATS/GATM 相当の設定書込と HOLD read が発生するかを確定する（第5弾記録項目に既に含む）。
+- **分岐と implications**: (a) 不使用なら gate/SBUS HOLD 実装不要（現行 CLKS=3 固定周波数 model の精度制約は record only のまま・非問題化）。(b) 使用しているなら **gate 実装は OFF ベースライン自体を変更する**（GATE/GATS/GATM 現行未実装 → 実装で OFF の軌跡/gate hash が shift → baseline 再確立＋全比較基盤の作り直し）→ **自己判断で実装せずユーザー判断へ上げる**。
+- SBUS HOLD: HOLD read は原則不要（SBUS ラッチ値・第5弾）だが、ゲームが HOLD read でラッチ値に依存するかが同上の切り分け対象。
+
+**追加コード照合所見（Build 2 設計の根拠強化）**:
+- **advanceTimerCounters の clockRemainder は分割可結合性を持つ**（誘導: ticks = floor((eeCycles×clockHz + remainder)/kEeClockHz・rem' = 同 mod・線形 congruential 構造 490-494）→ **一括進行でも端数位相は失われず、counter 計算自体は分割前後で厳密一致**。乖離は計算ではなく **flush 間の stale 観測**（read/write/query・判断順序2/3/4）由来 → flush 規則拡張アプローチの正しさを裏取り。
+- **複数イベント跨ぎの観測可能性**: 一括進行で COMP 2回到達でも EQUF は1度set・IRQ edge は1つ（EQUF set 中の2(match)は新 edge 不作 529-538）→ guest の W1C（write-flush 捕捉）を挟まない限り観測差なし → READ/WRITE flush で判断順序4（複数跨ぎ）をカバー。
+- EQUF/OVFF の Write-1-to-Clear 処理は write 分岐（1258-1264）に実装済みの想定 → Build 2 で write-flush と併せて原典仕様（第4弾・裏取り待ち）と照合。
 
 ## Verification
 
