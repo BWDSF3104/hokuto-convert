@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-16
-**Next Action**: c1_build2_release_build（Release LTCG 最終・vendor 95a27e9・~40分）完了通知待ち → (a) Release OFF sanity（基準 0x15ad… 再現＝regression gate）→ (b) Release ON mask=31（期待: gate 0x15ad…＋cross-run 16496/16496＋drift0＋rate1.0＝絶対判定ゲート）→ (c) 性能A/B（反復 run＋exclusive CPU time・steady ≥1.5ms 判定）→ 通過なら「C1 採用可否（既定 flip・VPU/IPU・次候補）」をユーザー判断へ報告。未達なら転換判断（event-driven/他候補）をユーザーへ。
+**Next Action**: c1_build2_rel_ab（交互反復 3+3・~30分）完了通知待ち → A/B 解析（pair wall＋counter・乖離 ~1.065ms の解明 Attempt・per-frame 計装は要否を adoption 報告に含む）→ **「C1 採用可否」＋「性能合格（steady ≥1.5ms）達成可否」をユーザー判断として報告**（通過でも wall が目標未達なら counter 推算 vs wall 乖離の証拠と転換候補（event-driven/他性能候補）を添える・自己判断で既定 flip しない）。
 
 ## 意図 / 背景
 
@@ -271,6 +271,21 @@ c1_scope_1 exe（manifest fd4d8f3ca1b17316・vendor e695462）で scope=timers �
 
 - **c1_build2_release_build 完了（2026-12-16 12:02 JST）**: exit 0・41分6秒・exe 60,088,832B @ 12:02:32・manifest `47d086b459d2ffab`（class release_ltcg・ltcg full・flagcheck PASS・**vendor head 95a27e9＝Build 2・dirty false**・main head ccbc81d・exe sha256 1f767523…・run-exe-gate RELEASE_OK・実確認済）。LNK4088/LNK4006 は既存警告。保険 wakeup キャンセル済。
 - **絶対判定ゲート run 投入**: `c1_build2_rel_gate`（12:04 JST 投入・新 Release exe 既定・逐次2本: **(a) c1b2_rel_off**（lazy OFF・regression gate・期待 0x15adf9999b186a51 再現）→ **(b) c1b2_rel_m31**（lazy=1・FLUSH=31・scope=all・期待 gate 一致＋(a) との cross-run 16496/16496）・SAVE_PROFILE=1・TRACE=1 はオフ（判定 run は変数最小化）・他 env は baseline と同一・保険 wakeup 設定）。判定: (a) が基準ハッシュ再現＝build 2 の OFF 経路は無傷、(b) が gate 一致＋cross-run 完全一致＝**C1 mask=31 の絶対判定ゲート通過**。
+
+### 絶対判定ゲート結果（c1_build2_rel_gate・12:11 JST 完了・8分3秒・全 seat exited=0）— **通過: C1（lazy＋mask=31）決定論修正は Release LTCG で確立**
+
+| 検証 | 結果 |
+|---|---|
+| (a) Release OFF sanity（regression gate） | **PASS** — gate 0x15adf9999b186a51 再現・run内 drift0/rate1.0/common16496 |
+| (b) Release ON mask=31 run内 | **PASS** — gate **0x15adf9999b186a51＝基準と同一**・drift0/rate1.0/common16496 |
+| **絶対判定: rel_off vs rel_m31 cross-run** | **PASS 16496/16496 完全一致・gate 一致・entry 一致** |
+| regression: 旧 exe OFF（c1ctl_off_a）vs 新 exe OFF（rel_off） | **PASS 16496/16496** — Build 2 の OFF 経路は旧 exe と完全一致（無傷） |
+
+- **ベースライン鎖拡張**: 0x15adf9999b186a51 は現在 **独立7 run で再現**（scenetrace 旧exe・c1gate_off 旧exe・c1ctl_off_a/b scope exe・c1b2_off dev exe・c1b2_rel_off 新Release exe）＋**修正構成 ON（rel_m31）も同一** → 乖離軌道 0xd6d1…（3 run）とは完全に分離。
+- **R/flush 実測（Release・rel_m31）**: read=254,799／write=109,183／query=47,249 → MMIO+QUERY ≈ **18.7回/frame**（dev と一致・補助指標として十分小）／vblank=5,142,698（processPendingEvents 毎・大半 empty=2,852,843）／applied_cycles=108.28G／**flush_ns=81.4M＝3.7µs/frame**（overhead 無視できる）／eeTimers calls=0（完全遅延）／checkpointDue n=752.5M（OFF と同粒度）。
+- **wall 予備観察（噪声 range）**: rel_off 249s vs rel_m31 234s（**-15s ≈ -0.68ms/frame・σ≈7s に対し ~2σ**）→ 目標 steady ≥1.5ms には未達の見込み（第3弾 wall 基準モデルの警告と整合）※単発 wall は判断材料にしない。
+- **性能A/B 投入**: `c1_build2_rel_ab`（12:14 JST 投入・**交互反復 3+3**（OFF×3／ON mask=31×3・round ごとに交互＝ドリフト相殺）・同一 Release exe・SAVE_PROFILE=1・TRACE=1 オフ・tags rel_ab_off_{1,2,3}/rel_ab_on_{1,2,3}・~25-30分・保険 wakeup 設定）。**per-frame p50/p95/p99 は現行ログに無し**（state-load のみ）→ A/B は pair wall＋save-prof counter（eeTimers calls/flush_ns）で判定・per-frame 計装は adoption 判断時の別作業として記録。
+- **判定基準（第5弾修正案・記録）**: 性能合格＝steady ≥1.5ms/frame 改善＋p95/p99 悪化なし＋2seat 待ちが効果を打ち消さない。現行データでは wall -0.68ms（2σ）→ **counter 推算 2.06ms と wall の乖離（~1.065ms）の解明が adoption 判断の焦点**（exclusive CPU time 計装 or 反復統計で）。**C1 採用可否は A/B 結果を添えてユーザー判断**（自己判断で既定 flip しない）。
 
 ## Verification
 
