@@ -626,3 +626,5 @@
 **実装時に通す env ゲート・決定論ゲート**: 抽出は **env ゲート（例 `PS2X_SEMANTIC_STATE=1`・既定 OFF・OFF 時挙動不変）**。実装後は **決定論ゲート（state compare DETERMINISTIC・common range）**＋**semantic hash ∥ full checksum 照合**を通すこと。headless（.114）で回す場合は `reference/headless-seat-feasibility.md` の env ゲート headless（案 A・既定 OFF）と併用。
 
 **実装着手はユーザー判断**（ tonight は設計のみ・実装なし・既定化なし）。
+
+**オフライン検証（2026-12-18・`tools/analysis/semantic_state_offline_verify.py`・runner 変更なし・既存 v5 dump）**: 確定 field 一覧（P1/P2 entity X/prevX/velX/Y/prevY/velY/grounded/action＋timer `0x0030B2BC`＋health `0x00AAED58`/`0x00AB0D78`）を frame 8190/8225/8345 で抽出し既知確定値と照合＝**全 OK**（P1/P2 Y・grounded・timer 48/47/45 一致・health hp1=192 full／hp2=189（P2 被弾値・抽出正常））。**漏れ検出試作判定**: semantic hash（確定 field バイト列 sha256）∥ full rdram crc32 並行照合＝**同一 dump 再現性 True・field 1bit 変化で semantic hash 変化 True・full crc 変化 True**＝漏れ検出（field 感度＋再現性）成立。**units/scale secondary・七星 lamp 保留維持**。

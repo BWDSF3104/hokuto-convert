@@ -54,9 +54,11 @@
 ## 次測定対象と測定方法（item3・2026-12-18 既存 probe 再解析・既定化なし・実装着手なし）
 
 - **再解析（既存 step1 core データ）**: step 6.249ms/frame は hot path（top15 関数・0x25xxxx-0x29xxxx 支配・top3=29.4%）＋RPC audio 93.17%＋save remainder iopSubsystem 738µs＋C1 eeTimers=0 まで分解済。**step 未分解 ≈4.3ms/frame は frequency-based probe では未計測の per-phase dispatch timing** に相当。
-- **次に測るべき対象**: **per-phase 6.249ms 内訳の normalization（dispatch timing 計測）**＝step 未分解 ~4.3ms を dispatch／transfer／GS／IOP phase へ分解。併せて **iopFlush avg_us=0（sampling artifact か sub-µs か）再確認**。
-- **測定方法**: 既存 step-prof probe observer（`ps2_frame_prof.cpp` FRAME_PROF／`PS2X_SAVE_PROFILE`）を拡張し per-phase dispatch timing を **env ゲート（既定 OFF）** で計装。**.104 のみ**（perf A/B は .104 限定・.114 は性能判定不使用）。判定 exe 非上書き。probe は runner/runtime 層 hand-written のみ・生成 guest コード不変。
-- **既定化判断はしない**（候補選定・adoption はユーザー判断）。
+- **次に測るべき対象**: **per-phase 6.249ms 内訳の normalization（dispatch timing 計測）**＝step 未分解 ~4.3ms を dispatch／transfer／GS／IOP phase へ分解。
+- **iopFlush avg_us=0 判定（2026-12-18 既存 probe ログ再解析）**: avg_us=0 は **samples が n/61 と比例して存在する run**（n=2108695 samples=34568・n=8877854 samples=145538）で観測＝**sampling miss でなく sub-µs（整数 µs 量子化・平均 <0.5µs）または sub-resolution 計測**。avg_us=1-2 の run（n=1.3M-4.7M・samples=n/61）と併せ iopFlush は ~0-2µs の低コスト機構。→ **sampling artifact ではなく sub-µs 側**（決定的 ns 解決出力は未実装・必要なら ns 分解 probe で再確認）。
+- **per-phase dispatch timing probe 挿入箇所**: step/dispatch ループの phase 境界（`ps2_runtime.cpp` dispatchGuestBranch／step loop の dispatch count 蓄積箇所）＋GS flush 境界＋IOP RPC 入口（`RPC.cpp`・per-call counter 既提案）。**phase 毎 ns を蓄積し 1 回 dump**（per-frame dump ではなく集計）でオーバーヘッド最小化。
+- **計装オーバーヘッド見積り**: steady clock 読み 1 回 ~20-30ns・集計方式（phase 境界数百/ frame を蓄積・dump 1 回）で **<1%**（per-frame dump なら ~3-5%・非採用）。
+- **測定方法／手順**: env ゲート `PS2X_STEP_PHASE_PROF=1`（**既定 OFF**）で計装・**.104 のみ**（perf A/B は .104 限定・.114 は性能判定不使用）・決定論 scheduler・**判定 exe 非上書き**・phase 合計と step 6.249ms の整合で ~4.3ms 未分解を normalization。probe は runner/runtime 層 hand-written のみ・生成 guest コード不変。**build・既定化判断はしない**（候補選定・adoption はユーザー判断）。
 
 ## 完了時 Memory Bank 操作
 

@@ -52,3 +52,19 @@
 - pcsx2gs の offscreen render path（HWND 無し framebuffer 生成）の成立性。
 - raylib overlay（BeginDrawing/EndDrawing）を headless で完全スキップした際の描画副作用。
 - 決定論ゲート通過（verification run）。
+
+## 6. pcsx2gs offscreen 成立性の静的深掘り（2026-12-18 追記・コード変更なし）
+
+**backend は window 必須・offscreen フォールバックなし（証拠）**:
+- `gs_pcsx2_backend.cpp:607` `m_child = createChildWindow(parent)` → `:609-614` `if (!m_child) { printf("[pcsx2gs-fallback] child_window_create_failed"); freeModule(); return false; }`。**child window 両失敗時 open 失敗（GS 非活性）で、offscreen 続行パスが無い**。
+- `createChildWindow`（`:668-712`）: `:687` child（`WS_CHILD|WS_VISIBLE`・parent 依存）→ 失敗時 `:698-700` child_err 記録（addendum-21）→ `:702` overlapped fallback → 両失敗 `:710-711` nullptr。
+- hwnd 伝播: `:617` `m_params.hwnd = m_child` → pcsx2gs open。`pcsx2gs_api.h:16` `void *hwnd; // window to render into (a child of the game window)`。**pcsx2gs は hwnd へ描画**（open 引数）。
+- snapshot: backend `:295-319` `snapshot()` は worker にキュー → `:752-753` `m_api->snapshot(path)`。`pcsx2gs_api.h:158` `int (*snapshot)(const char *path)`。snapshot は GS 描画出力（framebuffer）を png 化＝**描画（window 必須）が前提**。capture（ps2_runtime.cpp:5516-5543）は`s_r013LastFrame`（GS readback メモリ）起点だが、その GS 自体が window 必須。
+
+**pcsx2gs offscreen（hwnd=null）は静的確認不能**: ref ツリー（`third_party/pcsx2gs_ref/pcsx2-gs`）は `include/pcsx2gs_api.h`＋compat/resources のみで **open/snapshot の impl 不在**（prebuilt dll）。`hwnd=null` が成立するか repo 静的では判定不能 → **probe（hwnd=null で open 成功＋framebuffer 生成するか）が必要**。
+
+**headless 最小限の stub/分岐（案 A 成立時）**: (1) raylib InitWindow/overlay/audio skip（`ps2_runtime.cpp:1134-1198`・5869/5894）；(2) `gs_pcsx2_backend.cpp:609-617` で `m_child=null` 許容＋`hwnd=null` 伝播分岐；(3) **前提: pcsx2gs が hwnd=null で offscreen 描画できる（未確認・probe 必須）**。
+
+**成立しない場合の阻害箇所**: `gs_pcsx2_backend.cpp:609-614`（window 必須・return false）＋pcsx2gs open の hwnd 依存（impl 不在で確認不能）。headless では GS 初期化不能→runner abort（現状の .114 失敗と整合）。
+
+**推奨更新（本追記により）**: 案 A は **pcsx2gs hwnd=null probe（最小分岐＋run・ユーザー判断）で不確実性解消してから着手**。probe 不成立なら案 B（virtual display・recording 影響評価付き）。**録画非接触を最優先する順序＝案 A probe→成立で案 A、不成立で案 B**。案 B はコード変更不要だが .114 表示変更＝録画リスク。
