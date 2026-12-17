@@ -59,6 +59,7 @@
 - **per-phase dispatch timing probe 挿入箇所**: step/dispatch ループの phase 境界（`ps2_runtime.cpp` dispatchGuestBranch／step loop の dispatch count 蓄積箇所）＋GS flush 境界＋IOP RPC 入口（`RPC.cpp`・per-call counter 既提案）。**phase 毎 ns を蓄積し 1 回 dump**（per-frame dump ではなく集計）でオーバーヘッド最小化。
 - **計装オーバーヘッド見積り**: steady clock 読み 1 回 ~20-30ns・集計方式（phase 境界数百/ frame を蓄積・dump 1 回）で **<1%**（per-frame dump なら ~3-5%・非採用）。
 - **測定方法／手順**: env ゲート `PS2X_STEP_PHASE_PROF=1`（**既定 OFF**）で計装・**.104 のみ**（perf A/B は .104 限定・.114 は性能判定不使用）・決定論 scheduler・**判定 exe 非上書き**・phase 合計と step 6.249ms の整合で ~4.3ms 未分解を normalization。probe は runner/runtime 層 hand-written のみ・生成 guest コード不変。**build・既定化判断はしない**（候補選定・adoption はユーザー判断）。
+- **per-phase 実施前検証（2026-12-18 静的照合・build/既定化なし）**: 挿入箇所＝vblank ループ（`ps2_runtime.cpp:7799` `for frame<targetVblank`）本体の phase 境界＝EE dispatch（`dispatchGuestBranch:1926` 経由 guest 命令）／DMA・GIF・VIF transfer／GS write-read／IOP RPC（`RPC.cpp`）／idle-wait。**覆盖条件**: 各 dispatch/transfer 反復を exactly-one phase に帰属（重複なし）＋idle-wait 独立 phase 計上（欠落なし）＋タイミングが vblank 本体を bracket（start 初 phase 前・end 末 phase 後）。**正規化条件**: sum(phases)+idle == step 6.249ms/frame（clock 誤差内）＋dispatch count×per-dispatch avg との cross-check（既存 step-prof dispatch n と整合）。**オーバーヘッド根拠**: per-dispatch 反復 each 2 clock reads は ~30K dispatch/frame×2×10-25ns＝**0.6-1.5ms/frame（step の 10-24%）＝過大**→ **rdtsc（~10ns）＋sub-step/transfer-batch 粒度（~hundreds/frame）＋sampling（iopFlush と同 1/61）** で **<1-3%**。per-iteration 全計時は non採用。
 
 ## 完了時 Memory Bank 操作
 

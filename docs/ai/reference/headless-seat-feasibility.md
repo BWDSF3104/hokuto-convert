@@ -68,3 +68,23 @@
 **成立しない場合の阻害箇所**: `gs_pcsx2_backend.cpp:609-614`（window 必須・return false）＋pcsx2gs open の hwnd 依存（impl 不在で確認不能）。headless では GS 初期化不能→runner abort（現状の .114 失敗と整合）。
 
 **推奨更新（本追記により）**: 案 A は **pcsx2gs hwnd=null probe（最小分岐＋run・ユーザー判断）で不確実性解消してから着手**。probe 不成立なら案 B（virtual display・recording 影響評価付き）。**録画非接触を最優先する順序＝案 A probe→成立で案 A、不成立で案 B**。案 B はコード変更不要だが .114 表示変更＝録画リスク。
+
+## 7. pcsx2gs hwnd=null probe 実施設計（2026-12-18 追記・probe 実施/コード変更なし・設計のみ）
+
+**最小分岐の正確な変更箇所**:
+- `gs_pcsx2_backend.cpp:609-614`（`if (!m_child) { printf child_window_create_failed; freeModule(); return false; }`）: headless env 時のみ「warn して続行」に分岐し、`:617 m_params.hwnd = m_child` で `hwnd=null` を pcsx2gs open へ伝播可能にする。OFF 時は現状どおり `return false`。
+- `ps2_runtime.cpp:1134-1198`（InitWindow/InitAudioDevice/SetTargetFPS）＋`:5869/5894`（BeginDrawing/EndDrawing）: headless env でスキップする分岐。OFF 時は現状どおり window 生成＋描画。
+
+**env ゲート名**: `PS2X_HEADLESS_SEAT=1`（**既定 OFF・OFF 時既存挙動不変**）。
+
+**既定 OFF 時挙動不変確認方法**: (1) env 未設定で既存 local 2-seat loopback run（`online_battle_start.ps1`）を実行し `[pcsx2gs-open] child!=null`・`[display] mode=windowed`・`session established`・`loop end frames>=target` が probe 前と同一＝分岐が OFF で効いていない；(2) git diff で headless 分岐がすべて env ゲート内（OFF 時コードパス差分なし）であることを確認。
+
+**成功／失敗判定証拠**:
+- 成功: `[pcsx2gs-open]`（api_open_done）＋framebuffer 生成（`snapshot` png 出力 or `s_r013LastFrame` 非空・`capture_f*.png`）＋`[r013:pcsx2-snapshot] ok=0`＋**決定論比較**（state compare DETERMINISTIC・common range・2 run 同一 hash）。
+- 失敗: `api_open_failed`／`[pcsx2gs-fallback] open_failed`／snapshot ok!=0／framebuffer 空／決定論不一致。
+
+**失敗時の切り戻し**: env 未設定（既定 OFF）＝分岐を効かせないだけで既存挙動に完全復元（恒久変更なし・env ゲート内分岐のため OFF で无影響）。headless 分岐自体は probe 用・採用判断はユーザー判断。
+
+**.114 事前確認と録画非接触**: probe 前に `check_remote_host_state.ps1` で host gate PASS・recording=False・free>=2GB を確認。録画プロセス（EpgDataCap_Bon・AmatsukazeGUI）は**非接触**（起動/停止/設定変更しない）。判定 exe／正典 release exe **非上書き**（probe は dev exe・gate 通過 exe を明示）。probe は .114 headless（window 作成不能環境がそのまま probe 環境）で実行。
+
+**probe 自体の実施とコード変更はしない**（本 doc は設計のみ・実施はユーザー判断）。
