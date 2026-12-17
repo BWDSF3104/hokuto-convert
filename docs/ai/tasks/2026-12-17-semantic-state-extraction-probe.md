@@ -585,6 +585,14 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 - **詳細**: mapping 文档 第4ラウンド節。次 probe: E12 案（単独 walk × 密 dump で ramp 形状抽出）。
 - **E10 判定**: subagent 返答待ち（background ses_d7d66ab42ffeA7bK1zx721yWHr）。
 
+### step2_E10 判定受領と spot 確認（死兆星点灯確認・2026-12-17）
+
+- **判定受領**（`scratch/runs/step2_E10_judgment.txt`）: per cycle proximity=yes(hi)・hit=yes(hi)・health 逓減（100→85→…→12）※visual 推定。**lamp drop は capture window 外**（hit 後 ~30-115 frame で顕在化・7→6 ∈ (8245,8330] 等・c0-c6 の T-10/T+45 内は lamp 不変）→ 将来の per-hit lamp 確認は capture を hit 後 +60〜120 frame へ拡張すべき（設計知見）。
+- **FINAL**: lamps_end=0・**star_lit=yes**（star zone (484,89)-(502,99)・9120 ignition starburst）・round_end=no（health >0・timer 継続・KO/banner なし・high conf）・whiffs=none・p1_boost 8100 ~0% → 9320 ~50%（7 hit ≈50% = per-hit ~7%・E5 の 3-5%/hit と乖離＝観察・gate ではない）。
+- **メイン spot 確認**（montage `scratch/runs/step2_E10_spot/e10_spot_montage.png`）: f8190＝lit lamp ≈7 ✓／f9220・f9320＝track lamp 全消灯＋seven 領域内に lit star-diamond 1（死兆星点灯）✓。**E5 f9300 の「lit lamp 1」異常は死兆星オブジェクトそのものとして解決**（残存 lamp ではない）。health f9320: 判定側 ~12% 対本側 ~36%（yellow+blue 込みの visual 推定差）→ round_end=no は timer/無 KO により支持（health 推定の誤差は gate 外）。9120 の red face-cutin＋「DEADLY FIST BLOW」は round-end ではない（cutin 意味 undecidable・low-med）。
+- **確定**: S6 系（死兆星点灯手順）＝**有効確定**: hit 1:1 lamp 削減（7 hit → 7→0）・全消灯後死兆星点灯・ラウンド非終了を同一 run で確認。
+- **残**: per-player 一意位置アドレス（E12 案）・0x1fef000 write trace・S4/S5 gauge ≥100% 到達（ユーザー判断・仕様確認）。
+
 ## 関連
 
 - `reference/approach-native-rethink-design.md`（native-first 設計・§3.2 semantic 領域特定・§14 確定計画）
