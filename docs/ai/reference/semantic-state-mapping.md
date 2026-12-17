@@ -141,6 +141,20 @@
 - **E13 writer マッピング結果（完了・DIA）**: E13 主力 14 rip → guest 4 件（sub_001037D8／0010CA08／0010CD18／001166B0）。E13b 完走 244 rip → **guest 215／runtime helper 22／unattributed 7**（0xC46Exxxx garbage）。
 - **網羅不足の再 run 要否（切り分け完了）**: 再 run **要**（E13 の dump 途中切断は runtime 側・工具では解消しない）→ **E13b 実行・完了済**（target 2500・wall 431s・writer 行 244 = distinct 244・最終行切断なし）。この項目はクローズ。
 
+### Step 3 補足7: E13b top writer family＋per-player jump 反応パラメータ block 発見（2026-12-17・自律継続）
+
+- **top writer family（E13b dump を count 降順・DIA マッピングjoin）**:
+  1. `Ps2FastWrite32`（rip 0x5289FD・count 10,448,834）／2. `Ps2FastWrite128`（0x528FA1・8,493,281）／3. `Ps2FastWrite64`（0x528C18・4,467,609）＝ **host runtime の fast store helper**（guest 書込の実 store が runtime helper 経路を通る）。
+  4. `ps2_stubs::__ieee754_rem_pio2f`（0x31E02EF/0x31E0282・各 1,423,746）＝ guest stub（float 除算残差系・推測）。
+  5. `sub_0026C4A0`（0x277B490/34D/208/05F・各 800,343）／6. `sub_00262750`（0x26958D5/783/652/503・各 256,681）／7. `sub_00260FE0`（0x266F47F/2BF・256,681）＝ **guest 関数**（semantics 静的解析は Steps 3-4 次対象・未着手）。
+- **per-player jump 反応パラメータ block（広域スキャン 0x01E70000-0x01E80000 で発見・`step2_J_wide.py`）**:
+  - **P1 block @ 0x01E76A18-A54**（J1・P1 jump で transient）／**P2 block @ 0x01E76EA8-EFC**（J2・P2 jump で transient）。stride-8 pair（int 係数＋float dip）。
+  - **float dip 係数**: jump window 中減少→着地で baseline 復帰（screen-space 垂直位置候補・**推測**）。P1: A1C/A24/A34/A3C/A4C/A54（726→506.3 等）／P2: EAC/EB4/EC4/ECC/EDC/EE4/EF4/EFC（651.8→495.3 等）。int 係数（A18/A20/…／EA8/EB0/…）も jump 中変動（意味未確定）。
+  - **per-player isolation 確認**: J1 で P1 block transient ∧ P2 block static／J2 で逆（both=0・J1-only 14・J2-only 22）。
+  - **x 構造体（0x01E76A78-B0／0x01E76F08-F40・walk ramp）とは別 block**（jump で static・本 block は jump で transient）→ per-player 状態は x block と jump 反応 block に分割（推測）。
+  - **旧結論の更新**: 「per-player y 未特定」は **dip 形状の見落とし**（hump filter のみ使用・neighborhood 範囲が狭かった）が原因 → 本 block が per-player y 候補。field 級同定（which dip = y）は capture の sprite 位置との cross-reference が次手順（推測明記のまま）。
+- **工具注記**: step2_E13b_top.py の name join は throwaway 脚本のバグで "?" 表示のまま（names は Select-String で確認済・意味結論に影響なし）。
+
 ### 第6ラウンド: E16 UP=jump 確定・J1/J2 jump run y 分離（2026-12-17・推測は推測と明記）
 
 - **jump ボタン確定**: E16 画面証拠（1x crop・`scratch/runs/step2_E16_spot/e16_p1_g1/g2.png`）: f8205/8210 接地→f8215 離陸 flash→f8220-8230 standing 領域不在（空中）→f8235/8240 空中→f8245 着地 pose→f8260 着地 flash→f8300 接地。**UP=jump**（takeoff ~8212／airborne 8215-8245／landing ~8260）。E14「UP 非 jump」は **superseded**（capture が airborne window を外れ＋0.5x montage 誤読）。E15 の 4 ボタン（R2/L1/L2/SELECT）は非 jump 維持。
@@ -154,5 +168,5 @@
 ## 未解決（Step 3-4 残）
 
 - dirty 集中領域 0x1fef000（heap 終端近傍・38%）の書き込み元: **writer 一覧は網羅済（Step 3 補足4・5・DIA マッピング）**: E13b 完走 dump の 244 distinct rip → guest 215／runtime helper 22／unattributed 7（0xC46Exxxx garbage）。主力 guest 4 件（sub_001037D8／0010CA08／0010CD18／001166B0）含む。**残: top writer family の semantics 特定**（Steps 3-4）。静的 immediate 構成不在・pointer slot 2 件不一致は従来どおり（Step 3 補足2）。upper heap（callback floor 0x1F00000 と hard limit 0x2000000 の間）の per-frame scratch/work buffer 推測は維持。
-- **per-player y／velocity アドレス未特定**（第6ラウンド・J1/J2 cross-diff で候補外と確定）: 0x01E76 系＝x 系・shared family＝camera y／global flag・0x00308B84＝global/camera y。次の probe: 0x01E76 x 構造体隣接の低閾値スキャン、または record manager／既知 anchor 経由の構造体 walk（推測は推測と明記したまま）。
+- **per-player y／velocity**: 候補 block 発見済（Step 3 補足7・P1 @ 0x01E76A18-A54／P2 @ 0x01E76EA8-EFC・dip float 係数＝screen-space y 候補・推測・isolation 確認済）。**残: field 級同定**（which dip field = y・capture sprite 位置 cross-reference）＋ velocity 候補の切り分け（推測は推測と明記したまま）。
 - Step 2 シナリオ候補（S1/S2/S3/S6 有効・S4/S5 保留＋再設計）との動的照合＝Step 4（推測は推測と明記したまま確定へ昇格）。
