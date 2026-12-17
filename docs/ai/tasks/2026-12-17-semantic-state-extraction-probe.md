@@ -1,9 +1,9 @@
 # 主線2: semantic state 抽出 probe（Semantic State Extraction Probe）
 
 **Date**: 2026-12-17
-**Status**: 進行中（14t route5 完全成功＋entity 構造体スキャン: per-player 垂直物理状態一式確定＝Y位置 +0x30（弾道）＋垂直速度 +0x80（gravity 積分）＋grounded flag +0x78（jump flag 解決・per-player）＋決定論住所（固定テーブル 0x2FC500+idx*4・236-byte record）。field 級 y 完全確定。残るは units/scale（解釈用 secondary）＋七星 lamp（ユーザー保留）＋match timer のみ）
+**Status**: 進行中（timer 確定 0x0030B2BC u8 秒・三重証拠／entity 水平確定 X=+0x2c・prevX=+0x34・vel=+0x7c・Y と対称・歩行 +3.0/frame・P2 対照／vertical 確定・jump flag 解決。semantic state 実質完了・残は units/scale（px 解釈用・証拠不足）＋七星 lamp（ユーザー保留）のみ）
 
-**Next Action**: 記録整合最終パス（docs 反映済）→ commit＋push（entity 構造体スキャン＋Ghidra 住所安定性）→ 残缺口は units/scale（密 capture・secondary）／七星 lamp（ユーザー保留）／match timer（address 未特定）→ .114 は online seat blocker（silent exit）で tonight 主線外・診断は次 step
+**Next Action**: .114 事前確認のうえ online seat blocker（silent exit）診断へ→記録整合＋commit/push＋計画全体件数報告
 ## 目的
 
 native-first 移行（`reference/approach-native-rethink-design.md`）の主線 step2。ゲストコード改変を最小化しつつ、GGPO ロールバックの保存対象を **full rdram snapshot（32MB）から semantic state（主要状態 KB級）へ** 移行する前提として、ゲームの semantic state（位置・体力・タイマ・ゲージ・record 等）のメモリ上の場所（アドレス↔意味）を特定する。目標は完全抽出の証明ではなく **主要状態 KB級抽出＋漏れ検出＋安全網で実対戦 desync しない水準**（ユーザー確定 2026-12-17）。
@@ -882,6 +882,10 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
   - **+0x68/+0x70 = rdram pointer**: P1 +0x68=0x00aaf9ec/+0x70=0x01275dbc・P2 +0x68=0x00ab1a0c/+0x70=0x01b1060c（+0x68 は 0x00aaxxxx＝health 近傍 pointer・health 連動候補・secondary）。
   - **units/scale（残・secondary）**: jump height 190 units・vy 初期 −11.1・accel 1.1/frame²・airtime ~34 frame（apex ~17 frame）。px 換算は sprite anchor 信頼性限界で未確定（world x scale undecidable と同系統）。**semantic state 抽出（save/restore）には raw 値で十分＝units は解釈用のみ（rollback ブロックでない）**。
   - **結論**: **field 級 y は「entity 構造体 +0x30（per-player・決定論住所・world-y 物理・速度 +0x80・grounded flag +0x78 付き」として完全確定**。jump flag 缺口も entity 構造体 +0x78 で解決（per-player grounded flag）。残るは units/scale（解釈用・secondary）と七星 lamp（ユーザー保留）のみ。
+- **match timer rdram address 特定（確定・`0x0030B2BC` u8 秒カウントダウン・三重証拠）**: dump スキャン（`step2_timer_scan.py`・globals 領域 0x00300000-0x00320000＋health/HUD 領域・単調減少＋R²>0.9 フィルタ）で **globals 側の唯一候補 `0x0030B2BC`**（health/HUD 領域は候補 0）。系列 [68,66,65,64,64,48,47,47,…,45,45] が **HUD capture と 3 点完全一致**（f7000=68／f8215=47／f8345=45・capture_f7000/f8215/f8345.png 視認）＋slope −0.0168（≈1/60 frame＝1 秒/60 フレーム）＋R²=0.9990。**Ghidra TimerRefTrace（headless・参照のみ）: 0x30b2bc への参照 3 件すべて `FUN_00129320` 内＝READ `lw v1,0xc(s0)`＋WRITE `_sw`/`sw s6,0xc(s0)`＝read-modify-write カウントダウンパターン**。**三重証拠（dump 減少＋HUD 3 点一致＋Ghidra RMW）で timer = `0x0030B2BC`（u8 秒・FUN_00129320 更新）確定**。推測ではない（値変化＋独立証拠一致）。
+- **entity 水平方向確定（hwalk 最小測定・`step2_hwalk_run.ps1`＋`step2_hwalk_analyze.py`・歩行中連続 dump 6500-6520）**: v5 dump は歩行区間（RIGHT 6500-6650）内に dump 無しで水平速度／前フレーム X が判別不能 → **最小測定**（state restore 4400＋P1 RIGHT 6500-6650＋連続 dump 6500-6520・P2 は START のみ対照・exit 0・27 dump）。**結果**: **X=+0x2c**（歩行 480→528・**+3.0000/frame 一定**・起動 5 frame 後から移動）／**前フレーム X=+0x34**（歩行中 1 フレーム遅延＝X[f-1]・静止時は現値と等しい＝v5 スキャンで「X 重複」に見えたのは静止時のみ）／**水平速度=+0x7c**（f32・静止 0・歩行 3.0）。**Y と対称レイアウト確定: X（+0x2c 現位置/+0x34 前位置/+0x7c 速度）・Y（+0x30 現位置/+0x38 前位置/+0x80 速度）**。**P2 対照（歩行なし）= X 定数 800・速度・前位置とも変化なし（+0x5c カウンタのみ）→ P1 の変化は歩行起因と確認**。歩行速度 +3.0/frame・総変位 480→816.5=+336.5≈112 frame×3.0 整合（RIGHT 150 frame−起動 5−減速）。
+- **units/scale（解釈用 secondary・未確定維持）**: raw 力学は確定（X 速度 3/frame・Y 速度初期 −11.1・重力 1.1/frame²・歩行等速・ジャンプ高さ 190 units）。**px 換算は未確定**（sprite px anchor 信頼性限界・world x scale undecidable と同系統）。**save/restore は raw 値で十分＝units は解釈用のみ（rollback ブロックでない）**。**七星 lamp は保留維持**（ユーザー指示）。既定化・方針変更は行わない。
+- **.114 online seat blocker（silent exit）部分診断（tonight・未解決維持）**: host gate **PASS**（recording=False・free 26.7GB・next recording 929 分後）。seat2 launcher（`C:\Build\relay\lan2_seat2_launch.ps1`）前提実確認: exe（dev tree `PS2Recomp_unified_dev_noltcg_ninja\ps2xRuntime\Release\ps2EntryRunner.exe`）**EXISTS**・asset（`scratch\runs\phaseb\asset_4400.bin`）**EXISTS** → **exe/asset 欠落は原因でない**。**silent exit の実体**: launcher は harness（`online_seat_launch.ps1`）を Start-Process detached 投入後即 exit するが、harness 自体が log 空＋exit 0＋~4s で即終了。**有力候補（未確定）**: seat2=client は seat1（.104:25502 csSync server）接続前提＝seat1 未起動なら即終了／harness early-exit。**完全診断は .104 seat1＋.114 seat2 の同時起動 run を要す（tonight スコープ外・online 構成に立つため未実施）**。blocker は未解決として backlog 維持。
 - **todo stale**: 再確認＝なし。
 
 ## 関連
