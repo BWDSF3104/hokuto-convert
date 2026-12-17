@@ -556,6 +556,14 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 - **aura 再確認**（`docs/ai/tmp/step2_aura_recheck.py`・v7 tight box・cyan mask）: baseline f8150 aura_p1=1/3213・aura_p2=0/3129（empty）→ rich f9150 aura_p1=122/3213（3.8%）・aura_p2=66/3129（2.1%）（fill 有）→ E9 f8500 aura_p1=57（1.8%）・aura_p2=20（0.6%）（fill 有）。**定性結論不変**（baseline empty → rich filled）。fill は track 内・背景除去は fill pixel に影響なし → 過去の aura 観察の再判定不要（プロトコル: 基準変更の影響判定のみ再判定）。
 - **provisional 維持**: ユーザー再目視確認通過まで確定扱いしない。
 
+### ユーザー目視通過・provisional 昇格・E9 再検証・CAL spot・E10 投入・Steps 3-4 補足（2026-12-17）
+
+- **目視通過と昇格**: ユーザー目視判定「v6 クロップ画像は問題なし」（2026-12-17 ≈14:58 JST）→ provisional 判定を**確定へ昇格**: E4（time-based 受動蓄積否定）・E5（per-hit ≈3-5%/hit・10 hit で 100% 未達・R1 no-op）・E6（guard 0/3）・E3（S4 増＝hit 対応有効証拠）・CAL established 5 件。座標変更（v6→v7 aura/boost）は v7 節に記録済・aura 再確認で定性結論不変＝**再目視不要**。
+- **E9 再検証（v6/v7 座標・確定化）**: health_p2（v6 box 367,44,562,60）montage 8100-9000: guard cycle 8230/8330/8430 は 8100 baseline と同一 full width → **step 減なし＝G1 主張確認**。boost_p1（v7 tight box）f8500 ≈1/3 区分 magenta → **G2 確認（100% でない・fill 有）**。追加観察: 8650 以降 P2 右端 ≈5% empty（post-cycle 異常・原因未解決・G1 主張に影響なし）。E9 判定**確定**: G1 2/3・G2 無効・G3 消費有効／activation 無効。
+- **CAL spot 確認（判定不能 4 件・メイン直接）**: 入力順序 4 window とも有効（log: i3 DOWN→DOWN+LEFT→LEFT→TRIANGLE 8480-8505＋逆向き control 8560-8585／i6 SQUARE+CROSS 8960-8980＋単独 SQUARE control／i8 SQUARE+TRIANGLE 9280-9300＋単独 control／i9 R1 9440-9460＋R2 control）。visual: **i3 天破の構え 有効／中**（f8525 stance pose＝腕頭上後方＋f8605 charge glow；control frame の flame pose は未説明＝residual aura か buffer 許容＝sub-issue 記録）・**i6 ヘヴィーストライク 有効／高**（f8995 固有 hit flash＋control frame「2 Strikes」counter＝hit landed）・**i8 グレイブシュート 有効／高**（f9315 上げ蹴り＋launch 効果＋P2 airborne・GOD FIST BLOW バナー観察）・**i9 ブースト resolved**（gauge ≈55-60% @f9455 <100% → R1 無発動は期待どおり＝入力有効＋activation 正しく none；≥100% activation 確立は未確認＝S5  Carry-over）。→ CAL: established 8（5+3）・無効 1（北斗蛇雷咬）・resolved 1（i9）。
+- **E10 投入（死兆星点灯手順）**: 入力 step2_E10_p1/p2.txt: 毎 cycle 再接近 RIGHT (T-70..T-15)＋vanish T..T+30・T=8200+140i（i=0..6・吹き飛ばし後距離詰め込み）＋P2 idle（START 4500-4540 のみ）。capture 25 frame（8100 baseline＋cycle 毎 T-10／T+15／T+45＋9120/9220/9320 星確認）。Target 9600・dump なし。投入: `background_build.ps1 start step2_E10_run`（pid 9560・log `scratch/step2_E10_run.log`・完了は通知駆動）。判定は完了後 subagent 委譲（hit 毎 lamp 数＋死兆星点灯＋health 記録＋密着確認・体力切れでラウンド終わらないこと記録）。
+- **Steps 3-4 補足**: mapping 文档へ sub_00293D10（float→fixed-point packer・16 単位・clamp 0x3FFF・2 field pack・推測）／sub_00292D10（pack/store helper・trunc 除算 16・[gp-0x797C]=0x2FC6F4 書込・推測）記録。position 候補 float32 との cross-reference 未解決のまま。
+
 ## 関連
 
 - `reference/approach-native-rethink-design.md`（native-first 設計・§3.2 semantic 領域特定・§14 確定計画）

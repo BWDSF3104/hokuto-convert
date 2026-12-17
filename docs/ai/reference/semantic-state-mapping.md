@@ -58,6 +58,12 @@
 - **軸同定（E8 で解決・2026-12-17）**: 0x1E5445C/64 ＝ **P2 x 軸候補確定（符号反転確認）**: LEFT walk d=-43.63（E7）／RIGHT walk d=+34.82（E8）。0x1E548FC は両方向同一 d=+21.19（方向非依存・x でない）・0x1E533C4/0x1E53774 は E8 static・E7 変動（方向依存・x でない）→ 意味は未確定（camera か他パラメータか）。0x1E55E2C は E7/E8 static（P1 slot 分離確認）。
 - **E6 判定**: subagent バッチ返答待ち（G1〜G4）。
 
+### Step 3 補足: sub_00293D10／sub_00292D10 本体（2026-12-17・推測は推測と明記）
+
+- **sub_00293D10（0x293d10-0x293d80・part_014:63193-）**: **float→fixed-point packer**。f0=16.0f 定数 → f1=16×f12・f0=16×f13（mul.s ×2）→ cvt.w.s で int32 化 → 上限 clamp: 値 ≥16385（slti 0x4001 で判定）→ 0x3FFF（16383）に置換 → dsll32 で 2 つの 16-bit フィールドを upper/lower に pack。**推測**: 座標等の 2 成分量の fixed-point（1/16 単位・上限 0x3FFF＝14-bit 相当）変換。position 候補（0x1E55E2C／0x1E5445C は float32 ページ）とは別レイヤの符号化 → どのフィールドが x/y かは動的確認未実施。
+- **sub_00292D10（0x292d10-0x292d60・part_014:59152-）**: **pack/store helper**。v1=trunc(arg0/16)（bgez 分岐: 非負は sra 4・負は addiu 0xF 後 sra 4＝trunc 除算）→ 64-bit 値 [upper=arg1・lower=0x30000000|trunc(arg0/16)] を sd で [gp-0x797C]（=0x2FC6F4）へ書き込み。**推測**: 0x30000000 tag 付き pack descriptor 書き込み。16 単位量子化は grid/tile 座標か fixed-point 入力の可能性。意味未確定。
+- **cross-reference 未解決**: sub_00293D10 の pack 出力（int16 field）と position 候補 float32（0x1E55E2C/0x1E5445C）の対応は未確認（別符号化レイヤの推測のまま）。
+
 ## 未解決（Step 3-4 残）
 
 - dirty 集中領域 0x1fef000（heap 終端近傍・38%）の書き込み元関数特定: **静的には immediate 構成不在**（generated 全 part で `lui/ori/addiu 0x1fef` の即時数構成 undiscovered・part_008 の 0x1fef00 系ヒットは guest PC＝コード空間で rdram データページと無関係）。pointer ベース書き込みのため静的 immediate 検索では特定不能 → **動的 write trace（0x1fef000 宛）が必要**（現状 trace 未有効）。upper heap（callback floor 0x1F00000 と hard limit 0x2000000 の間）の per-frame scratch/work buffer 推測。
