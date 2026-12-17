@@ -1,9 +1,9 @@
 # 主線2: semantic state 抽出 probe（Semantic State Extraction Probe）
 
 **Date**: 2026-12-17
-**Status**: 進行中（Steps 3-4 静的解析進行: mapping に関数3件＋絶対アドレス参照記録（推測明記）／step2_E3 実行中（pid 16164）・完了通知待ち／S4/S5 保留＋具体コマンド再設計）
-**Next Action**: step2_E3 完了通知待ち → hit 毎 capture visual 判定を最優先（バニシングストライク ×5 で 100% 到達＋bar 表示カウント＋R1 消費 window）→ シナリオごと記録。並行で Steps 3-4 継続: 残ホット PC（0x25bc20／0x290f30／0x297c60／0x26da60）本体サンプル＋行 ~2256／0x3088D0 参照関数の境界マップ＋dirty 0x1fef000 書き込み元特定 → semantic-state-mapping.md 更新（推測明記）→ Step 4 動的安全認
+**Status**: 進行中（E3完了: S4増部分有効証拠拡張・S5発動/S4減少確認不能／E4対照run実行中 pid16116／Steps3-4静的解析進行）
 
+**Next Action**: E4完了通知待ち→対照visual判定でhit対応とtime gate分離→S4/S5更新記録。並行Steps3-4: 残ホットPC本体サンプル＋境界マップ＋0x1fef000書き込み元→mapping更新→Step4動的安全認
 ## 目的
 
 native-first 移行（`reference/approach-native-rethink-design.md`）の主線 step2。ゲストコード改変を最小化しつつ、GGPO ロールバックの保存対象を **full rdram snapshot（32MB）から semantic state（主要状態 KB級）へ** 移行する前提として、ゲームの semantic state（位置・体力・タイマ・ゲージ・record 等）のメモリ上の場所（アドレス↔意味）を特定する。目標は完全抽出の証明ではなく **主要状態 KB級抽出＋漏れ検出＋安全網で実対戦 desync しない水準**（ユーザー確定 2026-12-17）。
@@ -348,6 +348,15 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 - **観察**: "GOD FIST BLOW" テキストが f8900 以降（R1 押前）左下に表示 → 意味未確定（**推測**: ブースト関連表示または技名表示。天破の構えの表示名未確認）。観察として記録し断定しない。
 - **候補領域（ページ水準・推測・証拠にしない）**: EARLY（7050 vs 7350）固有 72 ページ・LATE_CHARGE（8150 vs 8900）固有 68・CONSUME（8900 vs 9700）固有 64（レポート `scratch/runs/step2_E2_diff_report.txt`・cross-run baseline 近似）。
 - **E3 修正設計（100% 到達再挑戦・ユーザー条件: 到達確認不能なら無効＋修正＋再実行）**: 溜め＝**バニシングストライク（TRIANGLE+CIRCLE・前提3: hit/guard とも必ず一定量溜まる）ヒット ×5** を late window（8200-8630・P2 idle・ヒット landed）＋hit 毎 capture（8250/8350/8450/8550/8650）＋bar 表示でカウント。R1 消費 9500:9560＋capture 9600/9700。dump 7050/8150/8650/9700。Target 10000。到達確認不能なら無効記録＋追加修正（cycle 数増加／バニシング guard 50%×2 は P2 ガード入力要）＋再実行。投入: `background_build.ps1 start step2_runE3`（pid 16164・log `scratch/step2_runE3.log`・完了は通知駆動）。
+
+### step2_E3 結果（2026-12-17・完了 13:27:55・exit 0・wall_s=122）＋S4/S5 更新＋E4 対照設計
+
+- **成果物確認**: dump 4×33,554,432 bytes（13:27:02-13:27:42）・capture 9（seat1/seat2 同一ファイル・MD5 一致）・parse entries=9 invalid=0・入力 9/9 登録（TRIANGLE+CIRCLE ×5・8200-8630・R1 9500-9560）・scene enum=2 @5505・rdram-dump wrote 4 行確認。
+- **visual 判定**: バニシングストライク ×5 hit 後、左 BOOST bar に紫色充填が出現（f8550 小→f8650 大・full bar ではなく約 15-20%）。f8250/f8350/f8450（1-3 hit 後）＝充填なし（充填は 4 hit 目に初出現）。右 BOOST bar（P2）＝全 frame dark（control・変動なし）。R1 9500-9560 後 f9600/f9700＝左 BOOST bar 変化なし（消費なし・bar 据え置き）。
+- **判定**: **S4 増＝部分有効証拠を再確認しバニシングストライクへ拡張**（late window で BOOST bar 可視紫色充填）。ただし 5 hit で 100% 未達（bar 約 15-20%）→ **S5 発動・S4 減少は確認不能のまま**（R1 no-op＝ゲージ <100% で前提3 整合）。
+- **観察上の疑義（confound・未解決）**: 充填が 4 hit 目に初出現し 1-3 hit 目に absence → **hit 対応と time gate（late window の受動蓄積）が分離できていない**。E2 late window の充填も time-based の可能性。→ **E4 対照 run** で切り分け: 同一 window・攻撃なし（接近のみ）＋同一 capture frames。充填出現 → time-based（S4 hit 対応否定）・充填なし → hit 対応（S4 増確認）。
+- **E4 対照設計**: p1=`docs/ai/tmp/step2_E4_p1.txt`（3000:3075@DOWN|4500:4540@START|6500:6650@RIGHT・攻撃なし・R1 なし）／p2=START のみ。dump 8150/8650/9700・capture 8150,8250,8350,8450,8550,8650,9600,9700・Target 10000。投入: `background_build.ps1 start step2_E4_run`（pid 16116・log `scratch/step2_E4_run.log`・完了は通知駆動）。
+- **Status 更新**: S4 増＝部分有効証拠（バニシングストライクへ拡張・hit 対応は E4 で分離待ち）。S5 発動／S4 減少＝確認不能。ユーザー条件（到達確認不能なら無効＋修正＋再実行）に基づき E4（対照）を修正 run として投入済み。
 
 ## Step 3 初期静的解析の目星（2026-12-17・generated ソース・推測は推測と明記）
 

@@ -65,6 +65,11 @@ def main():
                     help="before:after:label triples")
     ap.add_argument("--baseline", default="",
                     help="label of the idle/no-input baseline pair (common fluctuation)")
+    ap.add_argument("--baseline-dir", default="",
+                    help="directory of the baseline dumps (default: --dump-dir; "
+                         "cross-run baseline is an approximation, note in report)")
+    ap.add_argument("--baseline-frames", default="",
+                    help="before:after frames of an external baseline pair, e.g. 6200:6500")
     ap.add_argument("--top", type=int, default=30)
     ap.add_argument("--out", default="")
     args = ap.parse_args()
@@ -83,6 +88,13 @@ def main():
             raise SystemExit("dump missing: %s / %s" % (pa, pb))
         sets[label] = changed_pages(pa, pb)
 
+    if args.baseline_frames:
+        bfr, afr = args.baseline_frames.split(":")
+        bdir = args.baseline_dir or args.dump_dir
+        base_label = args.baseline or "baseline"
+        sets[base_label] = changed_pages(
+            os.path.join(bdir, "rdram_%s.bin" % bfr),
+            os.path.join(bdir, "rdram_%s.bin" % afr))
     base = args.baseline
     base_set = set(sets.get(base, {}))  # page-index set of the baseline pair
 
