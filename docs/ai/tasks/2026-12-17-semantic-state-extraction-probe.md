@@ -1,9 +1,9 @@
 # 主線2: semantic state 抽出 probe（Semantic State Extraction Probe）
 
 **Date**: 2026-12-17
-**Status**: 進行中（E3完了: S4増部分有効証拠拡張・S5発動/S4減少確認不能／E4対照run実行中 pid16116／Steps3-4静的解析進行）
+**Status**: 進行中（E4対照完了: 充填hit対応確定・S4増有効証拠昇格・S5/S4減少確認不能／E5実行中 pid17556／Steps3-4: mapping 7関数＋境界＋negative記録）
 
-**Next Action**: E4完了通知待ち→対照visual判定でhit対応とtime gate分離→S4/S5更新記録。並行Steps3-4: 残ホットPC本体サンプル＋境界マップ＋0x1fef000書き込み元→mapping更新→Step4動的安全認
+**Next Action**: E5通知待ち→per-hit captureで100%到達判定→S4/S5更新。並行Steps3-4: S1固有ページpage級スキャンで位置アドレス特定＋0x1fef000動的trace方法→mapping更新
 ## 目的
 
 native-first 移行（`reference/approach-native-rethink-design.md`）の主線 step2。ゲストコード改変を最小化しつつ、GGPO ロールバックの保存対象を **full rdram snapshot（32MB）から semantic state（主要状態 KB級）へ** 移行する前提として、ゲームの semantic state（位置・体力・タイマ・ゲージ・record 等）のメモリ上の場所（アドレス↔意味）を特定する。目標は完全抽出の証明ではなく **主要状態 KB級抽出＋漏れ検出＋安全網で実対戦 desync しない水準**（ユーザー確定 2026-12-17）。
@@ -357,6 +357,14 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 - **観察上の疑義（confound・未解決）**: 充填が 4 hit 目に初出現し 1-3 hit 目に absence → **hit 対応と time gate（late window の受動蓄積）が分離できていない**。E2 late window の充填も time-based の可能性。→ **E4 対照 run** で切り分け: 同一 window・攻撃なし（接近のみ）＋同一 capture frames。充填出現 → time-based（S4 hit 対応否定）・充填なし → hit 対応（S4 増確認）。
 - **E4 対照設計**: p1=`docs/ai/tmp/step2_E4_p1.txt`（3000:3075@DOWN|4500:4540@START|6500:6650@RIGHT・攻撃なし・R1 なし）／p2=START のみ。dump 8150/8650/9700・capture 8150,8250,8350,8450,8550,8650,9600,9700・Target 10000。投入: `background_build.ps1 start step2_E4_run`（pid 16116・log `scratch/step2_E4_run.log`・完了は通知駆動）。
 - **Status 更新**: S4 増＝部分有効証拠（バニシングストライクへ拡張・hit 対応は E4 で分離待ち）。S5 発動／S4 減少＝確認不能。ユーザー条件（到達確認不能なら無効＋修正＋再実行）に基づき E4（対照）を修正 run として投入済み。
+
+### step2_E4 対照結果（2026-12-17・完了 13:35:56・exit 0・wall_s=124）＋confound 分離＋E5 設計
+
+- **成果物確認**: dump 3×33,554,432 bytes（13:35:24-13:35:47）・capture 8（13:35:24-13:35:46）・parse entries=3 invalid=0・入力 3/3（攻撃なし・R1 なし）・rdram-dump wrote 3 行確認。
+- **visual 判定（対照）**: 同一 game time（timer 48→42→40・E3 と一致）で攻撃なし → 左 BOOST bar **f8150/f8550/f8650 すべて dark/empty（充填なし）**。対照 E3（攻撃あり）は f8550/f8650 で紫色充填出現。
+- **判定**: **充填は hit 対応（攻撃誘導）で time-based 受動蓄積ではない** → E3 の confound（hit 対応 vs time gate）が分離された。**S4 増＝有効証拠（攻撃誘導）に昇格**（hit 対応確認）。ただし per-hit 増分と 100% 到達は未確認（E3 で 5 hit → 約 15-20%・充填が 4 hit 目に初出現の理由＝1-3 hit 非着弾（whiff）か per-hit 増分小かは未確定・観察として記録）。
+- **S5 発動／S4 減少**: 確認不能のまま（100% 未達・R1 no-op）。
+- **E5 設計（cycle 数増加・per-hit capture・ユーザー条件に基づく修正 run）**: バニシングストライク ×10（8200-9130・100 frame interval・E3 と同一 interval で combo 抑制回避）＋hit 毎 capture（8250-9150・10 点）＋R1 9200-9260＋capture 9300/9700。dump 8150/9150/9700。Target 10000。per-hit capture で per-hit 増分と充填出現 hit を直接観察。10 hit でも 100% 未達なら guard variant（E6・P2 ガード入力要・guard 50% の帰属側も同時に観察）へ。投入: `background_build.ps1 start step2_E5_run`（pid 17556・log `scratch/step2_E5_run.log`・完了は通知駆動）。
 
 ## Step 3 初期静的解析の目星（2026-12-17・generated ソース・推測は推測と明記）
 
