@@ -593,6 +593,13 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 - **確定**: S6 系（死兆星点灯手順）＝**有効確定**: hit 1:1 lamp 削減（7 hit → 7→0）・全消灯後死兆星点灯・ラウンド非終了を同一 run で確認。
 - **残**: per-player 一意位置アドレス（E12 案）・0x1fef000 write trace・S4/S5 gauge ≥100% 到達（ユーザー判断・仕様確認）。
 
+### step2_E12 投入と候補条件評価（ユーザー指示 2026-12-17・実行中）
+
+- **E12 設計**: 単独 walk × 密 dump。E12a＝P1 RIGHT walk 8200-8500（P2 idle）・E12b＝P2 LEFT walk 8200-8500（P1 idle）。dump 10 frame（8100/8160/8220/8280/8340/8400/8460/8520/8600/8700・walk 前後 static 確認込み）・capture 3・Target 9000。1 ジョブで直列実行（runner 単一遵守）。投入: `background_build.ps1 start step2_E12_run`（pid 13784・log `scratch/step2_E12_run.log`・完了は通知駆動）。
+- **ramp 抽出**: `docs/ai/tmp/step2_E12_ramp.py`（changed page → float series → walk 中単調＋total delta >1.0＋pre/post static 分類・完了後実行）。per-player 一意候補＝own-walk で ramp ∧ 他 run で static のみ昇格。
+- **候補条件評価（既存 dump から・mapping 文档に表記録）**: 0x1E55E2C/34 反証（walk static）・0x1E5445C/64 純粋 P2 x 反証（E11 idle jump）・flip family／0x01E53778 は per-player 反証（両 walk 反応＝shared／camera 推測）・0x01E514BC は候補止まり（P1 専用 walk slot 推測・密 dump 待ち）。**確定条件を満たさない候補は候補止まり・意味付けは推測明記を遵守**。
+- **Steps 3-4 継続**: 条件評価表を mapping 文档へ記録（第4ラウンド節の後）。残: 0x1fef000 write trace・per-player 一意候補の E12 確定。
+
 ## 関連
 
 - `reference/approach-native-rethink-design.md`（native-first 設計・§3.2 semantic 領域特定・§14 確定計画）

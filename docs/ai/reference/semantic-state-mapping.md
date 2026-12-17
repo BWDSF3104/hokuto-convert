@@ -73,6 +73,20 @@
 - **shared/camera 候補**: 0x01E53778/80: E11 P1 LEFT で 160.23→104.50・E7/E8 P2 walk で 160.23→879.75（両 walk 反応・ huge delta）→ shared または camera 系（推測）。
 - **未解決**: per-player 一意位置アドレスは依然未確定。次 probe（E12）案: 単独 walk × 密 dump（walk 中 50 frame 間隔）で monotonically ramp 形状の per-player x を抽出・あるいは 0x01E514BC 系と 0x01E5445C 系の交差で P1/P2 を切り分け。
 
+### 候補条件評価（E12 準備・2026-12-17・ユーザー指示 3 条件）
+
+**条件**: (a) walk 中単調変動、(b) walk 前後 static、(c) 相手 idle 時不変（他 player walk run で static）。確定条件を満たさない候補は候補止まり・意味付けは推測明記。
+
+| 候補 | (a) walk 中単調 | (b) 前後 static | (c) 相手 idle 不変 | 状態 |
+|---|---|---|---|---|
+| 0x1E55E2C/34 | ✗（E11 walk で static） | （全体 static） | ✓ | **反証**（デッド候補） |
+| 0x1E5445C/64 | ✓（E7/E8 monotonic） | ✓（E7/E8） | ✗（E11 P2 idle・8500 jump 80→-21.43） | 候補（caveat 付き）・純粋 P2 x として反証 |
+| 0x01E514BC | 未確定（E12a 密 dump 待ち） | 未確定 | ✓（E7/E8 static） | 候補（P1 専用 walk slot・**推測**） |
+| flip family 0x01E51730/738・0x01E5181C/824・0x01E51908・mirror 0x00A88354/8D04・0x00AAECC8 | ✓ 風（E7/E8/E11 walk で符号変動） | 未確定 | ✗（両 walk に反応） | 候補（shared 変数・**推測**: 両者 x の和／平均型）・per-player として反証 |
+| 0x01E53778/80 | ✓ 風 | 未確定 | ✗（両 walk 反応・huge delta） | 候補（shared／camera 系・**推測**） |
+
+- **per-player 一意位置候補の切り分けは E12（単独 walk × 密 dump）で実施中**: ramp 形状（walk 中単調＋前後 static）＋ cross-run isolation（own-walk で ramp・他 run で static）を満たすアドレスのみ per-player 候補へ昇格。それ以外は候補止まり。
+
 ## 未解決（Step 3-4 残）
 
 - dirty 集中領域 0x1fef000（heap 終端近傍・38%）の書き込み元関数特定: **静的には immediate 構成不在**（generated 全 part で `lui/ori/addiu 0x1fef` の即時数構成 undiscovered・part_008 の 0x1fef00 系ヒットは guest PC＝コード空間で rdram データページと無関係）。pointer ベース書き込みのため静的 immediate 検索では特定不能 → **動的 write trace（0x1fef000 宛）が必要**（現状 trace 未有効）。upper heap（callback floor 0x1F00000 と hard limit 0x2000000 の間）の per-frame scratch/work buffer 推測。
