@@ -113,7 +113,28 @@
 - **シンボル状態**: ps2EntryRunner.pdb 存在（185MB・11:58:00）で exe（11:57:59）と同一ビルド一致。cdb/dumpbin は PATH になし・Windows Kits cdb なし・VS 18 Community の MSVC サブパス未確認。→ **マッピングは次ステップ**（pip pdbparse／VC 配下 dumpbin 探索／他 cdb）。再 run 不要（既存 dump で writer 線は揃う）。
 - **再 run が必要になった場合**: target 縮小（8250 近傍）または 1 page range で overhead 抑制。
 
+### Step 3 補足4: DIA マッピング解決（writer → 再コンパイル guest 関数・2026-12-17・install なし）
+
+- **テーブル経路は棄却**: `register_functions.cpp` の `g_ps2RecompiledFunctionTable[507089]` は `= {}` zero-init（.bss）＋ `GeneratedFunctionTableInitializer` が runtime 充填 → **exe ファイル内に host pointer を持たない** → file scan による guest→host RVA 逆引きは不可。
+- **DIA SDK cl ダンパ（BuildTools・新規 install なし）**: include\dia2.h＋lib\amd64\diaguids.lib＋bin\amd64\msdia140.dll。msdia140.lib 不在 → **LoadLibrary＋DllGetClassObject＋IClassFactory::CreateInstance**（COM 登録不要）＋ `IDiaSession::findSymbolByRVA(rva, SymTagFunction)`。工具: `docs/ai/tmp/step2_pdb_dia.cpp`＋`step2_build_dia.cmd`＋msdia140.dll コピー（gitignored）。
+- **結果（E13 writer 24 RVA）**:
+  - **rip 14 種すべてが再コンパイル guest 関数**: 0x24FED6/25000A/25017A→`sub_001037D8_0x1037d8`／0x33A045・33A176・33A2A7・33A3D8・33A509・33A669→`sub_0010CA08_0x10ca08`／0x33E163→`sub_0010CD18_0x10cd18`／0x3D0C1A・3D0EAB・3D0FFC・3D1185→`sub_001166B0_0x1166b0`。
+  - caller: 0x314ACA8→`ps2BlockDiag::Guard::Guard`／0x24F9B0→sub_001037D8／0x339D30→sub_0010CA08／0x31553BD→`PS2Runtime::dispatchGuestBranch`／0x318DCDA→`EeScheduler::checkpointDue`／**0x3506B30・35062F0・350621C・35072B8・3507AB0 は PDB function symbol なし（unattributed・stack scan の stale word の可能性）**。
+  - **整合性**: writer＝再コンパイル guest 関数 → guest コードが 0x1fef000-0x1ff0000（guest heap 上限近傍）へ書込を確認。guest 関数 4 件の semantics 特定は Steps 3-4 残項目。
+- **E13 再 run 決定（target 縮小 8400→2500・TimeoutMs 900s 維持）**: E13 は 905s kill 時 frame 2895 到達 → 3.2fps・62.6k traps/frame（181,291,447/2895）。target 8400 完走 ≈2623s は測定域外外挿（trap rate 劣化で kill 再発リスク）。target 2500 ≈782s < 900s cap（13% margin）かつ kill 点以下の測定域内補間 → normal exit＋dump flush 完了の保証が強い。writer family はすべて frame ≤2366 までに出現（boot 2-34・steady 2364・late ≈1610）→ coverage 維持。**range は既 1 page（4KB）で縮小不可**。完了条件: normal exit＋dump 行数＝distinct 数＋最終行切断なし。投入: `step2_E13b_trace_run`（pid 10524・通知駆動）。
+
+### 第6ラウンド: E16 UP=jump 確定・J1/J2 jump run y 分離（2026-12-17・推測は推測と明記）
+
+- **jump ボタン確定**: E16 画面証拠（1x crop・`scratch/runs/step2_E16_spot/e16_p1_g1/g2.png`）: f8205/8210 接地→f8215 離陸 flash→f8220-8230 standing 領域不在（空中）→f8235/8240 空中→f8245 着地 pose→f8260 着地 flash→f8300 接地。**UP=jump**（takeoff ~8212／airborne 8215-8245／landing ~8260）。E14「UP 非 jump」は **superseded**（capture が airborne window を外れ＋0.5x montage 誤読）。E15 の 4 ボタン（R2/L1/L2/SELECT）は非 jump 維持。
+- **J1/J2**: P1 単独 jump（J1・16:17:03-16:18:54）／P2 単独 jump（J2・16:21:50-16:23:32）。dump/capture 各 16 frame（8190-8270 step 5）。
+- **0x01E76 系＋shared flip family は jump window 全 static** → **垂直移動に非反応**（E12 の walk ramp＝x/walk-phase 推測は維持）。0x01E5445C=80・0x01E55E2C=114.78 static。
+- **global/camera y（J1・J2 両方で同 series hump）**: **0x00308B84**（320→371.49 apex 8225→320 放物線復帰・rise +51.5）＋**0x00308B80**（0→188.7→0・A6C の dip 188.7 と同 delta 連動）＋ dip 群 0x00308A6C（744→555.3→744）／0x00308AC4・0x00308B8C（984→889.65→984）。**per-player でない**（両 jump run で同 series）→ camera y／global y（推測）。
+- **global jump-state flag（推測）**: 0x003170E4-17C／1EC-204／2BC-2D4／38C-3A4／40C-434／48C-4AC／504-524 の pair toggle（62000↔63000・61000↔62000・56000↔61000・45400↔55980・44300↔21999 等）＝両 run で同 toggle → global。0x01E618DC/0x01E619BC も両 run hump → 0x01E6 領域の global jump 連動状態（意味未確定）。
+- **per-player y／velocity: 未特定**: float hump cross-diff（J1-only／J2-only）も整数 fixed-point hump cross-diff も per-player 候補を出さない（only 側は 0x0039Bxxx／0x003Exxx の per-frame scratch と pointer/spike noise が支配）。→ **per-player y は 0x01E76・shared family・0x00308 領域のいずれにも無い**（未解決・次の probe: 0x01E76 x 構造体隣接の低閾値スキャン、または record manager／既知 anchor 経由の構造体 walk）。
+- **y/x/velocity 切り分け結果**: 0x01E76 系＝**x 系**（walk ramp・非垂直確定）。shared family＝camera y（B84/B80）＋camera x dip（A6C/AC4/B8C）＋global flag（00317xxx）。per-player y／velocity＝候補外（未解決）。
+
 ## 未解決（Step 3-4 残）
 
-- dirty 集中領域 0x1fef000（heap 終端近傍・38%）の書き込み元関数特定: **静的には immediate 構成不在**（generated 全 part で `lui/ori/addiu 0x1fef` の即時数構成 undiscovered・part_008 の 0x1fef00 系ヒットは guest PC＝コード空間で rdram データページと無関係）。pointer slot 2 件（0x2C5060→0x1FFE000・0x2F8BE4→0x1FF0000）も dirty base と不一致・参照なし（Step 3 補足2）。**trace 手段は確定済**（PS2X_RDRAM_WRITE_TRACE＋RANGE・stderr caller PC dump）→ E13 投入済・結果は Step 3 補足3（host offset・PDB マッピング待ち）。upper heap（callback floor 0x1F00000 と hard limit 0x2000000 の間）の per-frame scratch/work buffer 推測。
+- dirty 集中領域 0x1fef000（heap 終端近傍・38%）の書き込み元: **writer 関数は特定済（Step 3 補足4・DIA マッピング）**: rip 14 種 → 再コンパイル guest 関数 4 件（sub_001037D8／sub_0010CA08／sub_0010CD18／sub_001166B0）。**残: guest 関数 4 件の semantics 特定**（Steps 3-4）・caller 5 件 unattributed（0x3506xxx/0x3507xxx・PDB symbol なし）・網羅済み dump（E13b 再 run・target 2500）待ち。静的 immediate 構成不在・pointer slot 2 件不一致は従来どおり（Step 3 補足2）。upper heap（callback floor 0x1F00000 と hard limit 0x2000000 の間）の per-frame scratch/work buffer 推測は維持。
+- **per-player y／velocity アドレス未特定**（第6ラウンド・J1/J2 cross-diff で候補外と確定）: 0x01E76 系＝x 系・shared family＝camera y／global flag・0x00308B84＝global/camera y。次の probe: 0x01E76 x 構造体隣接の低閾値スキャン、または record manager／既知 anchor 経由の構造体 walk（推測は推測と明記したまま）。
 - Step 2 シナリオ候補（S1/S2/S3/S6 有効・S4/S5 保留＋再設計）との動的照合＝Step 4（推測は推測と明記したまま確定へ昇格）。

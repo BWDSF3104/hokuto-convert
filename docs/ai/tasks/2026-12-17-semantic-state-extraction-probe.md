@@ -1,9 +1,9 @@
 # 主線2: semantic state 抽出 probe（Semantic State Extraction Probe）
 
 **Date**: 2026-12-17
-**Status**: 進行中（CAL 解決 8 確立/1 無効/1 resolved・E9 確定・S6 死兆星有効確定・E12 per-player 候補 0x01E76 系確定・E13 trace 取得済（網羅不足・PDB マッピング block）・E14 検証ミス疑い（UP 非ジャンプ）・E15 probe 実行中）
+**Status**: 進行中（CAL 8確立/1無効/1 resolved・E9確定・S6確定・E12 per-player x候補・E16 UP=jump確定（E14反転）・J1/J2完了（camera y特定・per-player y未特定）・DIA マッピング解決（writer→guest 関数4）・E13b 再run 実行中）
 
-**Next Action**: E15 probe 判定（画面証拠ゲート）→ jump ボタン特定 → 修正 jump run（y 分離・axis 確定）再実施。PDB マッピング block 継続（最小 install 候補記録済: llvm-pdbutil／DIA SDK コンパイル／pdbparse 版変更・未 install）。0x1fef000 writer 特定はマッピング待ち。S4/S5 gauge 仕様・E14 解釈はユーザー判断保留
+**Next Action**: E13b 完了確認（normal exit＋dump 全 distinct 出力＋最終行切断なし）→ writer 一覧確定 → guest 関数 4 件（sub_001037D8/0010CA08/0010CD18/001166B0）semantics 特定（Steps 3-4）→ per-player y 次 probe（0x01E76 隣接低閾値スキャン／record manager 経由構造体 walk）。S4/S5 gauge 仕様はユーザー判断保留
 ## 目的
 
 native-first 移行（`reference/approach-native-rethink-design.md`）の主線 step2。ゲストコード改変を最小化しつつ、GGPO ロールバックの保存対象を **full rdram snapshot（32MB）から semantic state（主要状態 KB級）へ** 移行する前提として、ゲームの semantic state（位置・体力・タイマ・ゲージ・record 等）のメモリ上の場所（アドレス↔意味）を特定する。目標は完全抽出の証明ではなく **主要状態 KB級抽出＋漏れ検出＋安全網で実対戦 desync しない水準**（ユーザー確定 2026-12-17）。
@@ -638,6 +638,34 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 - **E14 サンプリング穴の再検証**: E14a capture = 8150/8230/8260/8290/8350/8450 → **airborne window 8205-8245 に capture ゼロ**。jump 持続が ~20-25 frame（8202-8228 等）なら全 capture が着地後 → 「jump 不成立」結論は**サンプリング取りこぼし**の可能性（検証ミス疑いはボタンでなくサンプリング設計側へ移転）。
 - **E16 密 UP probe 投入**: UP 8200-8215＋capture 8205-8245 step 5＋8260/8300（着地）・画面証拠ゲート（浮上/着地確認）。投入: `background_build.ps1 start step2_E16_probe_run`（pid 2564・完了は通知駆動）。
 - **判定分岐**: E16 airborne → UP=jump 確定・E14 サンプリング穴確定 → 密 capture で E14 再実行（y 分離）／grounded のまま → jump は UP でない → 出典・他入力（stick click 等）再検討またはユーザー判断へ。
+
+### E16 判定: UP=jump 確定・J1/J2 修正 jump run・DIA マッピング解決・E13 再 run 決定（2026-12-17・ユーザー指示「検証・解析は指示待ちせず」）
+
+- **E16 完了実確認**: exit 0・wall 92s・log 末尾 DONE（seat1/seat2 code=0）・capture 11 件更新 16:10:30-32（456-472KB）・seat log 存在・入力登録 `[input:script] seat=1 frame=8200 press names=UP mask=0xffef`（script entries=3: DOWN 3000/START 4500/UP 8200-8215）。
+- **画面証拠（1x crop・P1 領域 (30,200)-(260,460)・`step2_E16_spot/e16_p1_g1/g2.png`）**: f8205/f8210 接地 → **f8215 離陸 whites flash＋脚のみ** → f8220-8230  Standing 領域不在（=空中）→ f8235/f8240 空中（脚接地面離）→ f8245 着地 pose → **f8260 着地 whites flash** → f8300 接地。**UP=jump 確定**（takeoff ~8212／airborne 8215-8245／landing ~8260・持続 ~40-45 frame）。0.5x montage での「接地」読みは誤読（crop 単位で再検証して覆す）。
+- **E14/E15 訂正**: E14「UP は jump でない」は **superseded**（capture 8230/8260 が着地前後で airborne window を外れ＋montage 誤読）。E15 の 4 ボタン（R2/L1/L2/SELECT）は非 jump のまま維持（capture が window を覆う）。jump ボタン = **UP**（出典整合も PS2 手册 ↑）。
+- **J1 投入・完了（P1 単独 jump）**: script `step2_J1_p1.txt`（UP 8200-8215＋preamble）／`step2_J1_p2.txt`（idle）。dump/capture 16 frame（8190-8270 step 5）。完了 exit 0・wall 110s（16:18:54）・dump 16×33,554,432・capture 16。ack 対象は通知処理時。
+- **J1 解析（`step2_J1_analyze.py`・`step2_J1_diff.py`）**:
+  - **0x01E76 系（P1 6 slot・P2 6 slot）＋ shared flip family（0x01E51730/81C/908・0x00A88354/8D04・0x01E3EA38）は jump window 全 static（0 含む）** → 当該 family は**垂直移動に非反応**（walk のみ反応＝E12 ramp と整合・x/walk-phase 推測は維持）。anchor 0x01E5445C=80・0x01E55E2C=114.78 static。
+  - **full rdram transient diff**（baseline 8190/8205 対 mid 8215-8245 対 post 8255-8270 復帰・float magnitude ≥1.0 filter）: 候補 1517・jump 連動意味候補:
+    - **0x00308B84: 320→371.49（apex 8225）→320 放物線復帰＝y position 候補**（rise +51.5）
+    - 0x00308B80: 0→188.7→0 hump（0x00308A6C の dip 188.7 と同 delta・連動）＝y velocity magnitude か camera 連動（**推測**）
+    - 0x00308A6C: 744→555.3→744 dip／0x00308AC4・0x00308B8C: 984→889.65→984 dip（camera x 連動?**推測**）
+    - 0x003170EC-F4／16C-FC／1F4-204／2C4-D4／394-A4／484-94／4FC-524: 62000↔63000・61000↔62000・56000↔61000・45400↔55980・44300↔21999 等の pair toggle＝per-player flag/timer pair（**推測**・J2 で per-player/camera 切り分け）
+  - **y/x/velocity 切り分け状況**: 0x01E76 系＝非垂直確定。y 候補＝0x00308B84（per-player y か camera/global y かは **J2 で判定**: P2 jump で B84 が同 hump なら camera/global・P2 別 slot なら per-player）。
+- **J2 投入・完了（P2 単独 jump）**: script `step2_J2_p1.txt`（preamble のみ・idle）／`step2_J2_p2.txt`（START＋UP 8200-8215）。完了 exit 0・wall 112s（16:23:43）・dump/capture 16。解析は本節後続（diff 実行結果は mapping 文档へ）。
+- **DIA マッピング解決（代替経路・新規 install なし）**:
+  - **テーブル経路は棄却**: `register_functions.cpp` の `g_ps2RecompiledFunctionTable[507089]` は `= {}` zero-init（.bss）＋ `GeneratedFunctionTableInitializer` が runtime 充填 → **exe ファイル内に host pointer を持たない** → file scan による guest→host RVA 逆引きは不可。
+  - **DIA SDK cl ダンパ実施可**: BuildTools に DIA SDK 存在（include\dia2.h・lib\amd64\diaguids.lib・bin\amd64\msdia140.dll）。msdia140.lib 不在 → **LoadLibrary(msdia140.dll)＋DllGetClassObject＋IClassFactory::CreateInstance**（COM 登録不要）・`IDiaSession::findSymbolByRVA(rva, SymTagFunction)`。工具: `docs/ai/tmp/step2_pdb_dia.cpp`＋`step2_build_dia.cmd`＋msdia140.dll コピー（gitignored・vcvars64 cl でビルド）。
+  - **結果（24 RVA）**: **rip 14 種すべてが再コンパイル guest 関数**: 0x24FED6/25000A/25017A→`sub_001037D8_0x1037d8`／0x33A045・33A176・33A2A7・33A3D8・33A509・33A669→`sub_0010CA08_0x10ca08`／0x33E163→`sub_0010CD18_0x10cd18`／0x3D0C1A・3D0EAB・3D0FFC・3D1185→`sub_001166B0_0x1166b0`。caller: 0x314ACA8→`ps2BlockDiag::Guard::Guard`／0x24F9B0→sub_001037D8／0x339D30→sub_0010CA08／0x31553BD→`PS2Runtime::dispatchGuestBranch`／0x318DCDA→`EeScheduler::checkpointDue`／**0x3506B30・35062F0・350621C・35072B8・3507AB0 は PDB function symbol なし（unattributed・stack scan の stale word の可能性）**。
+  - **整合性**: writer＝再コンパイル guest 関数 → **guest コード（再コンパイル）が 0x1fef000-0x1ff0000（guest heap 上限近傍）へ書込**を確認。runtime 側 caller（dispatchGuestBranch/checkpointDue/Guard）は host runtime の guest range 書込（推測）。guest 関数 4 件の semantics 特定は Steps 3-4 残項目。
+- **E13 再 run 決定（target 縮小 8400→2500・TimeoutMs 900s 維持）**:
+  - **根拠**: E13 は 905s kill 時 frame 2895 到達 → 3.2fps・**62.6k traps/frame**（181,291,447/2895）。target 8400 完走には ≈2623s 必要（**測定域外への外挿**・trap rate 劣化で timeout kill 再発リスク）。target 2500 ≈782s < 900s cap（13% margin）かつ **kill 点 2895 以下の測定域内補間** → normal exit＋dump flush 完了の保証が強い。
+  - **coverage**: writer family はすべて frame ≤2366 までに出現（boot 2-34・steady 2364・late ≈1610=100.78M/62.6k）→ 2500 で観測済み writer family 維持。dump 出力は当該 run の全 distinct（truncation なし実装）。
+  - **range は既 1 page**（0x1fef000-0x1ff0000＝4KB）→ さらなる縮小不可。
+  - **完了条件**: normal exit＋dump 行数＝distinct 数＋最終行切断なし。投入は J2 完了後（runner 単一遵守）。
+- **J2 解析（cross-diff・`step2_J_cross.py`／`step2_J_intdiff.py`）**: hump 分類で **0x00308B80/B84 は J1・J2 両方で同 series** → per-player でない（camera/global y）。0x01E618DC/0x01E619BC も両 run hump → global jump 連動状態。J1-only／J2-only（float・整数 fixed-point いずれも）は per-frame scratch（0x0039Bxxx／0x003Exxx）と pointer/spike noise が支配 → **per-player y／velocity は候補外・未特定**（次の probe: 0x01E76 x 構造体隣接低閾値スキャン、または record manager／既知 anchor 経由構造体 walk）。y/x/velocity 切り分け: 0x01E76 系＝x 系・shared＝camera y＋global flag・per-player y＝未解決。詳細は mapping 文档 第6ラウンド節。
+- **todo 整合**: current-task.tsv 更新（task_manager 経由）。backlog は step2 系 stale 項目なし（再確認済）。
 
 ## 関連
 
