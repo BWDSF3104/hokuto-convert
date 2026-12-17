@@ -49,6 +49,15 @@
 - **mapping との関係**: sub_00293D10（float→14bit 固定小数点）と sub_00297C60（stride 0x20 float スキャン）は位置変換／スキャン consumer の有力候補。0x1E55E2C／0x00A8A72C との対応は未確定（Step 4 継続）。
 - **未解決**: 軸同定（x/y）・pair partner（0x1E55E34）・P2 位置アドレス・固定小数点変換との関係・0x00A8A72C の意味（mirror か別軸か）。
 
+### Step 4 アドレス級動的安全認（第 3 ラウンド・2026-12-17・E7 P2 walk・P2 位置候補）
+
+- **手法**: step2_E7（seat2 LEFT walk 8200-8500・seat1 approach 後 idle・dump 8100/8500）を `step2_pos_scan.py` でスキャン（8100vs8500）。
+- **cross-check**: 0x1E55E2C（P1 位置候補・第2ラウンド）は E7 で **static** → P1 slot は P2 のwalkに影響されず run 分離確認。
+- **P2 位置候補（推測）**: **0x1E5445C/0x1E54464 pair（stride 8）**: 80.0→36.37（d=-43.63）＝左向きwalkで減少 → **P2 x 候補**。mirror: 0x00A8A3C8（80→37・d=-43）。
+- **他候補pair（walk 対象オブジェクトのパラメータ slot か camera 関連・未確定）**: 0x1E533C4/CC（117.54→167.75・d=+50.22・mirror 0x00A8B250 118→168）・0x1E548FC/04（75.09→96.28・d=+21.19・mirror 0x00A891E0 75→96）・0x1E53774/7C（155.31→147.86・d=-7.46・mirror 0x00A8A064 155→148）。0xA8xxxx は 0x1E5xxxx pair の round 値 mirror（対応 4 件確認）。
+- **軸同定（E8 で解決・2026-12-17）**: 0x1E5445C/64 ＝ **P2 x 軸候補確定（符号反転確認）**: LEFT walk d=-43.63（E7）／RIGHT walk d=+34.82（E8）。0x1E548FC は両方向同一 d=+21.19（方向非依存・x でない）・0x1E533C4/0x1E53774 は E8 static・E7 変動（方向依存・x でない）→ 意味は未確定（camera か他パラメータか）。0x1E55E2C は E7/E8 static（P1 slot 分離確認）。
+- **E6 判定**: subagent バッチ返答待ち（G1〜G4）。
+
 ## 未解決（Step 3-4 残）
 
 - dirty 集中領域 0x1fef000（heap 終端近傍・38%）の書き込み元関数特定: **静的には immediate 構成不在**（generated 全 part で `lui/ori/addiu 0x1fef` の即時数構成 undiscovered・part_008 の 0x1fef00 系ヒットは guest PC＝コード空間で rdram データページと無関係）。pointer ベース書き込みのため静的 immediate 検索では特定不能 → **動的 write trace（0x1fef000 宛）が必要**（現状 trace 未有効）。upper heap（callback floor 0x1F00000 と hard limit 0x2000000 の間）の per-frame scratch/work buffer 推測。

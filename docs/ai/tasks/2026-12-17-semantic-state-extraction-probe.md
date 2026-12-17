@@ -419,6 +419,16 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 - **E6 成果物確認**: dump 3×33,554,432 bytes（14:12:12-23）・capture 9×2 seat・seat1 entries=10 invalid=0・seat2 guard burst ×3（8195-8225／8295-8325／8395-8425）＋R1 8600-8660 登録確認。
 - **判定委譲**: subagent バッチ（background ses_d7d933725ffeXquv819NucYkv4・G1 ガード成立回数／G2 bar 100% @8500／G3 R1 消費＋発動効果（seat2 診断込み）／G4 cycle 毎 3 点記録）→ 返答待ち・着信後メイン spot 確認 → 記録。
 - **step2_E7 設計（P2 位置特定・Steps 3-4）**: seat2 LEFT walk 8200-8500（P1 へ接近）・seat1 は approach 後 idle。dump 8100/8500・capture 8100/8250/8400/8500/8700・Target 10000。単調性分離: 8100vs8200（walk 前 static）／8200vs8500（walk 中変動）／8500vs8700（walk 後 static）→ P2 位置候補（P1 idle で cleanly 分離）。投入: `background_build.ps1 start step2_E7_run`（pid 14512・log `scratch/step2_E7_run.log`・完了は通知駆動）。
+- **step2_E7 結果（完了 14:18:06・exit 0・dump 2×33,554,432・14:17:33-41・seat2 LEFT 8200-8500 登録）**: 0x1E55E2C static（cross-check passed）。P2 位置候補 **0x1E5445C/64 pair（d=-43.63・左walkで減少→x 候補・推測）**＋mirror 0x00A8A3C8。他候補 pair 0x1E533C4（+50.22）／0x1E548FC（+21.19）／0x1E53774（-7.46）＋mirror 0x00A8B250／0x00A891E0／0x00A8A064＝walk 対象オブジェクトのパラメータ slot か camera 関連（未確定）。mapping 第3ラウンド節に記録。
+- **step2_E8 設計（軸同定・符号反転確認）**: seat2 RIGHT walk 8200-8500（後方移動・x 増加期待）で 0x1E5445C の符号反転を確認 → x 軸同定。投入: `background_build.ps1 start step2_E8_run`（pid 13300・log `scratch/step2_E8_run.log`・完了は通知駆動）。
+
+### v4 領域修正と E6 判定・E8 軸同定・E9 設計（2026-12-17）
+
+- **v4 座標修正（ユーザー目視 第 4 ラウンド）**: boost_p1 (16,424,258,448)／boost_p2 (356,424,624,448)（1P 左端・2P 右端 cutoff 修正＝外側拡張）・seven_p1 (66,63,172,106)／seven_p2 (468,63,572,106)（下方向拡張＝**死兆星表示位置を含む**・死兆星は P2 で ≈(477,85)-(497,105) を zoom 確認＝lamp 下左脇）。保存: `scratch/runs/step2_cal_representative_v4/`（baseline・元 E4 f8150）／`scratch/runs/step2_cal_representative_rich_v4/`（state-rich・元 E5 f9150・死兆星枠内確認済）。overlay 自己確認済。
+- **v4 再判定（信号維持確認）**: E5 8150vs9150: health_p2 orange 432→65・seven_p2 changed 2962（lamp 暗転＋死兆星）・boost_p1 purple 237→544・round 小変動。E4 対照 8150vs8650: seven_p2 changed 0・boost_p1 changed 90（purple 不変）・health_p2 432→428。v3 判定は v4 で維持（provisional はユーザー再目視通過まで）。
+- **E6 判定結果（subagent 返答受理・scratch/runs/step2_E6_judgment.txt）**: G1 ガード成立 **0/3 無効**（guard spark なし・hit landed＝health step 減 8330/8500＋8500 knockdown＝非ガードヒット）。G2 bar 100% @8500 **無効**（track empty＝2 hit では per-hit 増分が可視閾値以下・E3/E5 整合）。G3 R1 消費＋発動効果 **無効**（変化なし・gauge <100%）。G4 cycle 毎: (1) 入力順序有効／高・(2) motion 判定不能／中・(3) cycle 2・3 有効／高（hit 証拠）。**未達原因**: guard release が strike 終端より先（8225<8230 等）で block 成立条件を満たさず guard 未成立 → 50%×2 到達せず。seat2 capture は seat1 と byte 同一（MD5）→ seat2 view 非独立（P2 側診断は共有 view 限局）と記録。
+- **E8 軸同定結果（完了 14:22:20・dump 2×33,554,432）**: **0x1E5445C/64 pair ＝ P2 x 軸候補確定（推測→符号反転確認）**: LEFT walk d=-43.63（E7）／RIGHT walk d=+34.82（E8）。0x1E548FC は両方向で同一 d=+21.19 → 方向非依存（P2 x でない）。0x1E533C4/0x1E53774 は E8 で static・E7 で変動 → 方向依存（x でない）。0x1E55E2C は E7/E8 とも static（P1 slot 分離確認）。mapping 第3ラウンド節へ反映済。
+- **step2_E9 設計（guard window 拡張・E6 修正）**: P2 guard burst を strike 終端越えに拡張: RIGHT 8190-8250／8290-8350／8390-8450（T-10..T+50）。P1 は E6 と同一（approach tap＋vanish T..T+30）＋R1 8600-8660 両 seat。capture 8100/8230/8330/8430/8500/8650/8700/8800/9000・dump 8100/8500/8700・Target 10000。guard 0/3 のままなら vanish 不可ガードまたは guard 機構差として記録しユーザー判断へエスカレート。投入: `background_build.ps1 start step2_E9_run`（log `scratch/step2_E9_run.log`・完了は通知駆動）。
 
 ### step2_E6 設計（guard variant・ユーザー指示 2026-12-17・投入済）
 
