@@ -1,9 +1,9 @@
 # 主線2: semantic state 抽出 probe（Semantic State Extraction Probe）
 
 **Date**: 2026-12-17
-**Status**: 進行中（14o battle-entry freeze 記録済・run は timeout 自然終了待ち・.114 build 進行中）
+**Status**: 進行中（14o 停止済・証拠保全・.114 build 進行中）
 
-**Next Action**: 14o run 終了通知→証拠確定→.114 build 通知→14p 測定 run（14l/14n 同一構成・バッファ化 y-watch ON）→解析→docs 整合→commit/push
+**Next Action**: .114 build 通知待ち→14p 測定 run（bufywatch release exe・14l/14n 同一構成・y-watch ON）→解析→docs 整合→commit/push
 ## 目的
 
 native-first 移行（`reference/approach-native-rethink-design.md`）の主線 step2。ゲストコード改変を最小化しつつ、GGPO ロールバックの保存対象を **full rdram snapshot（32MB）から semantic state（主要状態 KB級）へ** 移行する前提として、ゲームの semantic state（位置・体力・タイマ・ゲージ・record 等）のメモリ上の場所（アドレス↔意味）を特定する。目標は完全抽出の証明ではなく **主要状態 KB級抽出＋漏れ検出＋安全網で実対戦 desync しない水準**（ユーザー確定 2026-12-17）。
@@ -762,11 +762,13 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 - **目視（ユーザー・独立証拠）**: 「対戦に入った瞬間に固まった」→ ログと整合: battle entry 5505（session established）直後で freeze・frame 5600（初回 dump/capture）に到達しない。
 - **確定（freeze と symptom）**: seat1/seat2 とも `[scene-trace]` は 5505（enum=2）以降進行なし／**dump 0 件・capture 0 件**（初回 5600 未達・14l は 5600 以降の title 級 capture あり → 14o は 14l より早い onset）／seat2 `[ggpo] add_local_input failed rc=4` 約 30 回＋code=1006/1007＋`[ggpo:rollback] loaded=2 lastSaved=8 depth=6`＋`peer caught up at frame 5513` の後、同一 store 値の反復 cycle（rollback 再実行 loop）／seat1 は code=1005 frames_ahead=3 の後 trace cycle。**onset 5505-5513 = 14h/14l の onset 系統（5505-5524）と同一 window**。
 - **確定（バッファ化 y-watch の挙動）**: valve flush により `[trace:gpr]` 行が出力された（y-watch ON 実証・pre-5600 store のみ）＝ battle phase store は未取得（freeze が 5600 前のため field 級 y は依然判定不能）。**行破損（値途中での改行混入・token 分割）=  concurrent flush の候補**（rollback 再実行スレッドと sim スレッドが range hook＋valve flush を並行実行・flush に mutex 無し）。行長 ~80-100B・log 成長 ~3.4KB/min（seat1 2015B@22:22:01→17,606B@22:26:37）・disk 余裕（S: free 5.3TB）→ 早急終了不要。
-- **確定（保全）**: seat err/out log・run log・dump/capture dir は scratch に据え置き（run 終了まで成長継続・timeout 約 22:36:35 で自然終了・wrapper cap 960s）。dump/capture は 0 件で凍結（追加保全対象なし）。**run を早急に終了していない**（指示どおり既存手順に従う）。
+- **確定（保全）**: seat err/out log・run log・dump/capture dir は scratch に据え置き（保全時点では成長継続・timeout 自然終了予定・wrapper cap 960s；**superseded: ユーザー承認の manual kill で 22:33:52 停止・停止詳細は下記「停止」bullet**）。dump/capture は 0 件で凍結（追加保全対象なし）。snapshot は `scratch/runs/sstate_14o_1_preserve/` に固定。
 - **候補（freeze 機構）**: (a) dev 側不安定系統（14h/14l onset と同一 window・y-watch 非依存の可能性）／(b) y-watch ON の range hook 自体（buffering で per-hit I/O は除去済 nevertheless freeze → KI-46 負荷仮説は弱化・hook の rollback 再実行毎のオーバーヘッド増 amplification 候補）／(c) rc=4 storm の結果側（freeze の symptom  rather than cause）。**機構断定不可（n=1 per arm・rate 計測なし）**。
 - **判定不能**: freeze の root cause／buffering が I/O 負荷を十分下げたか（この run に rate 計測なし）／field 級 y dip（battle store 欠）。**不足証拠**: onset 窓の per-frame 進行ログ（scene-trace は遷移のみ出力）／peer stats 行／dump・capture（0 件）／interleaved 書き込みのスレッド帰属。
 - **ソース修正の要否（指示）**: 今ターンは**コード変更なし**（証拠連鎖を保全）。候補修正 = valve flush の mutex 化＋total cap（無制限 growth 対策）・ adopted 時は **dev 側で再 build＋.114 へ再同期＋.114 再 build 要**（**in-flight の .114 build（pid 4840・bufywatch profile）は mutex 修正前のソース**＝修正を含めないことを記録）。
 - **.114 並行（指示）**: bufywatch_judge_114_build（pid 4840）は継続・触及なし（in-flight ソースは pre-fix）。
+- **停止（ユーザー承認 2026-12-17 22:33 JST・既存手順 = manual kill）**: 保全 snapshot 22:33:44（`scratch/runs/sstate_14o_1_preserve/`: seat1_err 41,020B／seat2_err 41,703B／seat1・seat2_out 各 18,126B／run.log 182B）→ runner pid 1244/7984 を Stop-Process -Force → wrapper 2584 と seat pwsh はその後自然終了（22:34 時点で残留なし・runner_remaining=0）。**停止時刻 ≈22:33:52 JST・方法 = manual kill（Stop-Process・ユーザー承認）**。**summary 行なし（`[trace:gpr:summary]` 0 行）= kill 時 destructor 未実行・unflushed 残りは喪失（設計どおり: valve flush 分＝保全 log 集合が証拠集合）**。
+- **停止後照合（確定）**: 保全 count = seat1 `[trace:gpr]` **384 行**／seat2 **383 行**（valve flush 分のみ・pre-5600 store）／rc=4 = seat1 **0**・seat2 **28**（storm の非対称）／summary 0／dump 0／capture 0（dir 不在）。**14l との違い（確定）**: 14l = title 固定＋5600 以降の capture 11 件（title 級）＋dump 14 件凍結値・symptom onset 5524 以降／14o = **5600 未満で freeze**（capture 0・dump 0）＋onset 5505-5513（14l より早い）＋rc=4 storm（seat2 28・seat1 0）。freeze frame = **5505-5513**（scene-trace 進行 5505 で停止・peer caught up 5513・以降同一値再実行 cycle）。
 - **todo stale（指示）**: backlog は前ターン再確認済 stale なし・mapping 未解決節は現状態と整合（本節が 14o freeze を追加）。
 - 詳細: mapping は変更なし（run 単位記録・address 級の新事実なし）。
 
