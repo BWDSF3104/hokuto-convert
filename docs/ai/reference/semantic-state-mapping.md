@@ -862,3 +862,74 @@ slot struct の生成元／type_sub（type_entry+0x34）の content／+0x70 の 
 - **根拠**: bounded scan 5 variant・nested depth=2・shared slot・cross-variant template 構造（Task 1）＋ Ghidra 静的鎖（driver/tick/mode/gate/reset/spawn/transition/導出則）＋ dump 照合（導出則 42/42 MATCH・gate 入力全 frame・+0x18 snapshot 差 ±1-3・tick rate 1.000/0.300/0.456/0.700/0.733）＋ cross-host identical（Task 2）。
 - **未確認（全て）**: field の**意味**（+0x18/+0x5c/+0x68/+0x70 全て・機構のみ確定）；walk gating の specific query；+0x18 other writer；gF18 単位；scheme (b) load 時 heap 再構築前提；cross-instance portability；window cap 以降の extent；depth1 data の意味。
 - **field 定義確定はしない・runner 変更なし・probe/build なし・方式決定（scheme a/b 採用）しない・units/scale secondary・七星 lamp 保留維持**。
+
+---
+
+## 補足 14x — 並行解析 5 項目（14w 後続・2026-12-18・静的＋dump＋.114 cross-host・実装なし）
+
+**データ／方法**: v5 dump 全 21 frame（`scratch/runs/sstate_localplay_v5_dump/rdram_<frame>.bin`）＋ Ghidra headless（`EntityBuilderWriters.java`／`EntitySetters.java`・`S:\AppS\Ghidra_PS2\work\`・出力 `entity_builder_writers.txt`／`entity_setters.txt`）＋ `docs/ai/tmp/step2_type_sub_verify2.py`（+0x70 導出則 dump 直接照合）＋ `runner_sources/runner/state_dump.cpp` 読取＋ .114 cross-host 再実行。**runner 変更／probe／build／既定化なし**。Task 4（性能）詳細は post-c1 task 側。
+
+### Task 1 — scheme (b) 前提: +0x68 導出則の load 時再導出と type_sub 特定
+
+**type_sub 特定＋+0x70 dump 直接照合（14w line 835/858「未確認」→ 解消）**:
+- type_entry は **hash key**（type | gender<<16・`FUN_00123c40(0x30BA5C)`）で特定: P1 key=0x00000000→idx=0（T=0x01E47E80）／P2 key=0x00010001→idx=1（T=0x01E47EC0）。
+- **type_sub = \*(type_entry+0x34)**: P1=0x012759E0（bounds=231）／P2=0x01B10200（bounds=243）。
+- **+0x70 導出則 `\*(type_sub+0x40+action*4)` の dump 直接照合: P1 21/21 MATCH・P2 21/21 MATCH**（全 21 frame・action=idle/press/air/land/entry・`step2_type_sub_verify2.py`）。14w「type_sub address 未特定→照合未実施」は解消。
+
+**【訂正 14w line 825】type table は ELF static でなく HEAP**: `[0x30BA48]` = 0x01E47E80（heap base pointer・BSS 変数）。type_entry table 本体は heap（count=128・keys=0x01E4A0C0・stride 0x40）。14w「DAT_0030BA48 + idx\*0x40（ELF static）」は誤り — BSS にあるのは base pointer 変数で、table content は heap。
+
+**【訂正 14w line 826/836・重要】rec+0x64 ≠ \*(type_entry+0x10) → scheme (b) の +0x68 再導出は崩壊**:
+- spawn（FUN_001ce2d0）は code 上 rec+0x64 = \*(type_entry+0x10) を書くが、**dump の rec+0x64（P1 0x00AB0CAC／P2 0x00AB2CCC）は \*(type_entry+0x10)（P1 0x002E4860／P2 0x002E4890）と一致しない**（MISMATCH・両 player）。加え \*(rec+0x64+4)=state base（0x00AAF9EC／0x00AB1A0C）だが \*(\*(type_entry+0x10)+4)=0 → **別 struct**。
+- 含意: +0x68 導出が依存する instance struct（rec+0x64）は **現行 type table から (type, action) 経由で再導出不能**。14w line 836「pointer 再導出は追加 content 保存なしで可能」は **+0x68 に成立しない**（rec+0x64 または state base/+0x68・4B 保存が要る）。**+0x70 のみ type_sub 経由で再導出可**（type table 安定前提・21/21 検証済）。
+- rec+0x64 と type table +0x10 の乖離原因は未確定（spawn 後変更／type table 再構築／別 spawn 経路）→ **write-trace 要**。
+
+**full snapshot 復元範囲（`runner_sources/runner/state_dump.cpp`・writeGameState line 1003）**: **rdram 全体**を直列化（full or delta: rdramDeltaEncoded+rdramDirtyPages+rdramDirtyData）＋ scratchpad/iop/gs/vif/dma/eeTimers/tlb/vu/heap blocks/scheduler 等 → **full snapshot は heap（type table＋instance 領域＋state table）＋BSS を byte 単位復元 → 再導出不要**（pointer 自体が復元）。scheme (b) 再導出が relevant なのは **semantic/partial load のみ** — その場合 type table（heap）を snapshot に含めるか再構築が必要。14w line 836「load 時 heap 領域再構築前提」は **full snapshot 経路では不要**。
+
+**slot struct builder（14w line 858「slot struct の生成元」→ 解消）**: **FUN_0020d4c0（callers=FUN_00123020 ゲーム初期化）** が slot pointer table `[gp-0x7B68=0x2FC508]` を構築: `FUN_0011f210`（ゲーム allocator）で **0x4040B（=2×0x2020・slot struct 0x2020B×2）** ＋ 0x5d8B×2（`[gp-0x7B70=0x2FC500]`／`[gp-0x7B78=0x2FC4F8]`・stride 0x2ec）＋ DAT_0030cde0（0x818B×3）を確保し初期化。slot struct（+0xF2/+0x10C 含む）は **heap・初期化時に確保**。
+- type table base `[0x30BA48]` の書き込み元: absolute scan 0 hit・gp+0x79d8 scan も gp-0x79d8(=0x2FC698) と lwc1 false positive のみ → **type table base の書き込み元は未特定**（FUN_00123020 初期化列の内部と推定されるが specific function 未追跡・**未確認**）。
+
+### Task 2 — single-sample variant 安定性＋413B diff 分類
+
+**安定性（press/landing/entry single-sample 確定）**: 既存 dump 内に同 variant の他 frame は **存在しない**（P1 act=8 は 8205 のみ・act=11 は 8245 のみ・act=97 は 5600 のみ；P2 act=8 は 8305 のみ・act=11 は 8345 のみ・act=231 は 5600 のみ）→ **拡張不能**（追加 dump は別 run 判断・制約として記録）。
+
+**413B diff 分類（`step2_scheme_b_type_sub_check.py`）**:
+- **per-player 差**: P1 idle vs P2 idle（同 phase・別 player）= common_prefix **1496B** ＋ diff **413/4096B が offset 1496-3870 に散在** → 14w line 846「head template 共有（prefix＋413 diff）」は **per-player（キャラ種）差**であると確定（per-phase ではない）。
+- **per-phase 差**: P1 idle vs P1 press/air/land（同 player・別 phase）= **common_prefix=0**（別 table・diff 1650-1773）。press/air/land 相互は prefix=1・diff 892-1216（combat template 共有）。
+
+### Task 3 — +0x18 other writer／gF18 単位／slot timer A・B writer（静的追跡→runtime query 最小化）
+
+**gF18（[P+0x24C]）単位 = frame counter（14w line 814/858「単位未確定」→ 整理）**:
+- **FUN_001b4460（callers=FUN_00288850・per-frame entity mgmt update と推定）**: `[DAT_002fc490+0x24c] += 1`（**gate 通過 frame 毎に increment**・条件 FUN_001b6650()==0 ∧ [DAT_002fc490+3]==0）。→ gF18 = **gate 通過 frame  counter**（walk 区間 0.86/frame は gate 非通過 frame が有ることを示す・14w 観測と整合・単位=frame）。
+- **FUN_001b6ea0（callers×3・round/struct reset）**: `[P+0x24c] = 0`（FUN_002c1580()==0）or `= 300`（≠0）→ **gF18 は round 開始／キャラ切替等で reset（0 or 300）**。slot field も bulk reset。
+- other +0x24C writer: FUN_00122490／FUN_001b71b0（zero）・FUN_00152ba0（v1）・FUN_001b4460（increment）。+0x18 = 遷移時点の gF18 snapshot（14w line 813 確定）→ **+0x18 の値 source（gF18）の書き込み元は特定**。
+
+**slot timer A（+0xF2）writer＋周期（14w line 858 → 解消）**:
+- **FUN_00131d40（callers=FUN_00131650・action event handler）**: `*(param_7/param_8+0xf2) = 0xc`（**timer A=12 設定**・両 slot）＋ 条件的に lookup 値（DAT_002c8b10..1c・+0x84 差 ±4 clamp）加算＋ FUN_0020a680/FUN_0020a850(0x41c80000) state check。→ **timer A は event-driven（action 遷移/hit 等で 12 設定）・free-running でない**。
+- FUN_002081d0（FUN_001b4460 から毎 frame 呼出）: +0xF2 書込/clear（timer A per-frame 処理）。FUN_002081b0／FUN_00240520（zero）。FUN_002082e0（query FUN_00208270 近傍・s1 書込）。
+
+**slot timer B（+0x10C）writer＋周期（14w line 858 → 解消）**:
+- **FUN_002067b0（callers=FUN_001b4460・per-frame）**: `short[slot+0x10c] -= 1`（**毎 frame decrement・clamp 0**・param<0 で両 slot／else 単一 slot）。→ **timer B は per-frame decrement counter**。
+- **FUN_001b4460**: timer B の **request-driven 設定** — `[P+0x210]≠0` → `slot+0x10c = [P+0x210]`（代入）＋consume（zero）；`[P+0x20c]≠0` → `slot+0x10c += [P+0x20c]`（加算）＋consume。→ 他 code が mgmt struct +0x210（代入）/+0x20c（加算）request field 経由で timer B を設定。
+- FUN_00206840（zero・query FUN_00206860 近傍）。
+- **+0x254 counter**（FUN_001b5e70()=[P+0x254]>0 gate）: timer A==0 時 FUN_001b4460 が [P+0x254] を decrement；0 到達 → FUN_002067b0（timer B decrement）。→ **+0x254 = 「timer B decrement までの frame 数」counter**。
+
+**runtime query 最小化（静的→runtime）**: dump frame では timer A/B=0（14w line 842・全 gate pass）。walk block（0.3/frame）は **dump frame 間**に発生。静的に timer A=event-driven（FUN_00131d40）・timer B=per-frame decrement（FUN_002067b0）＋request-driven 設定を特定 → **specific query は「walk frame（dump 間）で timer A（+0xF2）／timer B（+0x10C）のどちらが >0 か」に収斂**（per-frame timer log 要・write-trace はこの 2 offset に絞られる）。
+
+### Task 4 — frame_prof boot バイアス（性能側・詳細 post-c1 task）
+
+- **point 推定不能**: frame_prof は **単一 cumulative dump のみ**（probe log line 34285・vifgif_ns=17564332000 gscaller_ns=2425124400・窓分割なし・c1b1 log に無し）→ 1 式 2 未知（R_boot/R_battle）・boot バイアス point 推定不能。
+- **bound（R_battle ≥ R_boot 仮定）**: battle-only transfer+GS ∈ **[0.909, 1.212] ms/F**（上限=boot=0: 19.99e9/16495=1.212）→ dispatch+idle battle-only ∈ [4.55, 4.85]。vifgif は boot loading DMA で仮定 uncertain。
+- **P1+P2 probe 設計具体化**（詳細 post-c1 task・実施は別判断）: P2（battle split）=**最安** — battle entry で gVifGifNs/gGsCallerNs cumulative を snapshot（markStepDeepBattleEntry/SaveProfileSnapshot 既存 pattern 踏襲）・dump は battle delta（新規 timing 不要）。P1（dispatch vs idle）=新規 timing — EE scheduler frame loop（m_eeScheduler->run()・run()@4529 呼出）＋ dispatchGuestBranch@1926 の phase 境界・rdtsc batch/sampling <1-3%。Both env 既定 OFF・OFF 時 inert・roll back=計装除去。**【訂正】14w/post-c1「vblank loop ps2_runtime.cpp:7799」は runGapTest の STEP 決定論 loop であり main frame loop ではない**（main loop=run()@4485→m_eeScheduler->run()）。
+
+### Task 5 — .114 cross-host
+
+- **precheck PASS**（`check_remote_host_state.ps1`・host=DESKTOP-4KSUC1J・cpu=1%・recording=False・free_mem=26730MB・next_recording 812min 先・verdict=safe-to-launch）。
+- **cross-host 再実行 identical**: `step2_type_sub_verify2_114.py`（DUMP_DIR=C:\Build\hokuto_xcheck\dump・byte-identical 33,554,432B×24）を .114 実行 → **+0x70 21/21 MATCH（P1/P2）・rec+0x64 MISMATCH（両）・type_sub bounds 231/243** = .104 と完全一致。決定論的 byte 解析は host 横断で再現。
+
+### まとめ（5 項目・根拠／runtime 要／未確認の分離）
+
+- **解消（14w 未確認→今回）**: type_sub 特定＋+0x70 dump 直接照合（21/21）／slot struct 生成元（FUN_0020d4c0←初期化）／gF18 単位（gate 通過 frame counter）／timer A・B writer＋周期（event／per-frame decrement）／413B=per-player 差／full snapshot=全 rdram（再導出不要）。
+- **訂正（14w 誤記）**: type table ELF static→**heap**（line 825）／rec+0x64=\*(type_entry+0x10)→**MISMATCH**（line 826）／「content 保存なしで再導出可能」→**+0x68 は不成立**（line 836・rec+0x64/4B 保存要・+0x70 のみ再導出可）／vblank loop 7799→**runGapTest STEP loop・main loop でない**。
+- **runtime 証拠要（絞込済）**: walk frame の timer A/B specific query（per-frame timer log・+0xF2/+0x10C に絞込）／rec+0x64 と type table +0x10 の乖離原因（write-trace）／type table base [0x30BA48] の書き込み元（未追跡）。
+- **未確認（維持）**: field **意味**（+0x18/+0x5c/+0x68/+0x70・機構のみ確定）／cross-instance portability（実 2P 未検証）／+0x24 bit4 clear 条件／tick の意味／window cap 以降の extent。
+- **field 定義確定はしない・runner 変更なし・probe/build/既定化なし・scheme (a)/(b) 採用しない・units/scale secondary・七星 lamp 保留維持**。
