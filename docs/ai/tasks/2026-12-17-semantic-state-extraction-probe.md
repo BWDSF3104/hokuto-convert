@@ -1,9 +1,9 @@
 # 主線2: semantic state 抽出 probe（Semantic State Extraction Probe）
 
 **Date**: 2026-12-17
-**Status**: 進行中（主線2 Steps 3-4・14k: 14j dump 解析（w0 clean 時系列／A60 clamp 飽和／P2 health dense／jump dip transient 確定・k≈0.52 は dump 検証不能・per-frame dip＋writer provenance 欠）＋y-watch 静的監査（range 外 I/O なし・14h 異常を説明する code 機構なし・負荷低減 env は OFF 以外なし）＋route (b) 十分性不足（Run A minimal は jump 無し）確認）
+**Status**: 進行中（主線2 Steps 3-4・14l: route (b) ninja dev × Run A＋UP minimal → FAIL（title freeze・battle store ゼロ・dump 凍結 w0 0.00・seat2 divergence 5524）→ dev 3/3 scenario 非依存失敗確定・field 級 y は依然判定不能（残る経路 (ii) のみ））
 
-**Next Action**: ユーザー判断待ち: y-watch data 取得 route = 推奨 (ii) y-watch 入り release rebuild（heavy 20-40 分＋Strata 判断要）／次点 (b) ninja dev × Run A＋jump minimal（~2-4 分・dev 0/3 battle 到達の gamble）／判断前に run／rebuild 開始しない
+**Next Action**: ユーザー判断待ち: (ii) y-watch 入り release rebuild（推奨・heavy 20-40 分＋Strata 判断要）／dev exe session 不安定 root cause 調査（次点・機構候補 = dev build flag・推測）／その他・判断前に run／rebuild 開始しない
 ## 目的
 
 native-first 移行（`reference/approach-native-rethink-design.md`）の主線 step2。ゲストコード改変を最小化しつつ、GGPO ロールバックの保存対象を **full rdram snapshot（32MB）から semantic state（主要状態 KB級）へ** 移行する前提として、ゲームの semantic state（位置・体力・タイマ・ゲージ・record 等）のメモリ上の場所（アドレス↔意味）を特定する。目標は完全抽出の証明ではなく **主要状態 KB級抽出＋漏れ検出＋安全網で実対戦 desync しない水準**（ユーザー確定 2026-12-17）。
@@ -707,6 +707,15 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 - **項目2（y-watch 静的監査）**: ON 時 store 毎 = cached-bool＋range 比較 2 のみ・I/O（cerr＋endl 同期 flush）は range hit のみ（cap 32768）・store 毎 lock／alloc／整形なし → **14h の 64s ping／5505 onset を生む code 機構なし**（但し control run 無く empirical 分離不可・14g r2 で y-watch 非 stall 因子）。hit-rate 依存 I/O（battle ~1.4k 行/s 推測）のみ無視大経路・**負荷低減 env は OFF 以外なし**（range ハードコード）。build flag 差 = dev（/O2 /Ob2 /DNDEBUG・LTCG 無し・SSE2 既定・fp 既定 precise・unity OFF）vs release（/GL /LTCG・/arch:AVX2・/fp:fast・unity ON）→ 挙動差候補は未検証（推測）・y-watch と交絡。
 - **項目3（route (b) 十分性）**: Run A 正確 minimal は **UP／jump 無し → airborne window 無し → field 級 y 同定に不足**。最小追加設計（実施しない）= UP 8200-8215＋jump window dump（8190-8260）＋jump window capture＋SQUARE/walk 維持＋target 8500・~2-4 分・判定基準 = HUD capture＋health/camera 変動＋peer converge＋y-watch dip store（addr＋value＋pc／ra）。**(b) vs (ii) 比較後 推奨 = (ii) y-watch 入り release rebuild**（14j 報告の (b) 先から変更・理由: Run A minimal は jump 不足／dev 0/3 battle 到達／14j が release baseline 健全実証 → (ii) が最も clean な single-variable 実験・heavy 20-40 分＋Strata 判断要）・次点 (b) cheap probe。**実施はユーザー判断待ち**。
 - 詳細: mapping 補足14k（dump 解析表・監査・比較表＋推奨）。
+
+### 14l route (b) run: ninja dev × Run A＋UP minimal → FAIL（battle 機能的未達・dev 3/3 scenario 非依存失敗確定）（2026-12-17・ユーザー判断 route (b)・rebuild／コード変更なし・指示どおり停止）
+
+- **run**: tag sstate_14l_1・ninja dev（y-watch）＋-DevExe・TRACE_GPR=1・Run A minimal＋14k 最小追加（UP 8200-8215＋jump window dump/capture＋target 8500）・pid 18916・wall 336s・両 seat exit 0・inBattle=1 フラグ（unreliable）。
+- **FAIL 独立証拠（4 系統）**: title capture（f6200／f8215・f5600 純黒・jump window capture = title 級サイズ）／y-watch 全 154 行 pre-battle・battle window store ゼロ（14h と同一行数）／dump 14 件全件 health 192／camera 320.00／**w0 0.00 一定**（world-x simulation 皆無）／seat2 divergence **5524**（14h seat1 と同一 onset・seat 側変動）＋rc=4 ゼロ（判別因子でないと確定）。
+- **dev 側確定強化**: dev exe は 3 シナリオで失敗（14g stall／14h freeze／14l freeze）= scenario 非依存・release は 14j 健全＋battle → シナリオ側免罪は dev 側にも拡張。
+- **判定不能／不足証拠**: field 級 y（y-watch battle store 欠・dev route 死・残る経路 (ii) のみ）／P2 health・七星 lamp・world x scale・camera clamp 判定不能（機能的 battle 無し）。
+- **指示どおり停止**: (ii) y-watch 入り release rebuild へ進まず報告・実施はユーザー判断待ち。**推奨 = (ii)**（release 実証済・dev route 死・single-variable 実験・heavy 20-40 分＋Strata 判断要）／次点 = dev session 不安定 root cause 調査（機構候補 = dev build flag・推測）。
+- 詳細: mapping 補足14l。
 
 ## 関連
 
