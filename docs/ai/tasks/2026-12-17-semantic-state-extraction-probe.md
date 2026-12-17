@@ -2,7 +2,7 @@
 
 **Date**: 2026-12-17
 **Status**: 進行中（Step 2・Run A 完了（S1/S2/S6 有効・S2 較正通過）／Run B-D 投入済（chain・pid 9640）・完了通知待ち）
-**Next Action**: Run B-D 完了通知待ち → capture 視覚判定（S3 被弾＝P1 体力バー減少／S4 ゲージ増減＝BOOST/AURA ゲージ変動／S5 ブースト発動＝R1 効果）＋rdram dump page-level diff 分析 → シナリオごと妥当性記録（入力内容／確認した状態変化／観測候補領域・ページ水準・推測は推測と明記）→ Steps 3-4。無効シナリオは記録＋入力スクリプト修正＋再実行
+**Next Action**: Run B-D 完了通知待ち → capture 視覚判定（S3 被弾／S4 ゲージ増減／S5 ブースト発動）＋rdram dump page-level diff（step2_dump_diff.py）→ シナリオごと妥当性記録（入力内容／確認した状態変化／観測候補領域・ページ水準・推測は推測と明記）→ Steps 3-4。Run A 済み分: visual 判定 S1/S2/S6 有効＋dump diff 分析済（baseline 510 ページ／S1 固有 52／S2 固有 24／全ペア共通 200・限界明記済）。無効シナリオは記録＋修正＋再実行
 
 ## 目的
 
@@ -238,6 +238,16 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 - **S2 攻撃命中＝有効（較正通過）**: 入力＝seat1 `7100:7130@SQUARE`（weak punch A 弱パンチ単発・30 frame 押下・press/release 記録済）。確認した状態変化＝P2（RAOH）体力バー（右上）の暗い減少 notch が攻撃後に出現（capture_f7100 両バー full → capture_f7160/f7240 notch 出現）＋ヒット反応（ポーズ変化・攻撃 animation）＝独立した命中証拠（画面表示）で確認。空振りではない（体力減少あり）。較正結論＝**SQUARE 弱パンチ単発の体力バー減少は視覚判定可能**。観測した候補領域＝rdram dump 7100 vs 7200 の page-level diff（ページ水準・意味は推測と明記して Steps 3-4 へ）。
 - **S6 タイマ経過＝有効（較正知見付き）**: 入力＝両 seat idle（無入力）。確認した状態変化＝match timer countdown（capture_f6200 timer 77 → f6500 76 → f7000 68 → f7100 66 → f7160 65 → f7240 64）。**較正知見**: capture_f5600 は HUD 不在（battle intro・health bar/timer 描画前）→ S6 の確認ペアは実質 6200 vs 6500（HUD 出現後）。観測した候補領域＝rdram dump 5600/6200/6500 の page-level diff（ページ水準）。
 - **共通注記（ユーザー条件3）**: 上記候補領域はページ水準の絞り込みであり、意味特定と決めつけない。意味付けが推測の場合は「推測」と明記する。
+
+### Run A dump ページ水準差分分析（2026-12-17・`tools/analysis/step2_dump_diff.py`・page 4KB・逐次 lightweight）
+
+方法: ページ水準（4KB）diff＋共通変動の baseline 差し引き（S6 無入力ペア 6200 vs 6500 = baseline）。レポート: `scratch/runs/step2_A_diff_report.txt`。**命中証拠は変更なし**（画面体力バー減少＋ヒット反応で確認済・候補アドレス変動は命中証拠にしない）。
+
+- **S6 idle baseline（6200 vs 6500・無入力）**: changed 510 ページ＝共通変動 baseline（タイマ tick・idle animation 等）。top: 0x053f000・0x0540-0x0543・0x0589・0x06ff-0x0704・0x05a5 等（0x053-0x05axxxx と 0x06ff-0x075xxxx 帯）。
+- **S1 接近移動（6500 vs 7000）**: changed 303 ページ・**シナリオ固有＝52 ページ**（baseline 外）: top 0x033a-0x033d（571/493/428/415 bytes）・0x0a8b/0x0a8c・0x1e57/0x1e62/0x1e41/0x1e58・0x0a55-0x0a5f・0x0a07-0x0a10・0x09f2。baseline overlap 251 ページ＝共通変動。画面確認済状態変化＝画面距離変化（入力 `6500:6650@RIGHT`）。候補意味＝**推測**: 位置系領域（未確定・Steps 3-4 で特定）。
+- **S2 攻撃命中（7100 vs 7200）**: changed 231 ページ・**シナリオ固有＝24 ページ**: top 0x09d2（590）・0x09d4（421）・0x1e71（342）・0x1fe9（311）・0x1e59（231）・0x0a8c（226）・0x1e62（173）・0x1e42/0x1e58/0x0328-0x032c/0x1fe8/0x1e6f。baseline overlap 207。画面確認済状態変化＝P2 体力バー減少＋ヒット反応（入力 `7100:7130@SQUARE`）。候補意味＝**推測**: 命中関連領域（未確定）。0x1fe8/0x1fe9 は 0x1fef000（Step1 dirty 38% ページ）近傍＝heap 終端近傍であることのみ既知 fact・意味は推測。
+- **全ペア共通 changed＝200 ページ**: 0x02fc000（record manager）・0x0317000・0x0308-0x034a クラスタ（gp/allocator/static 帯）を含む。Step1 ホットページ（0x1fef000/0x2fc000/0xa8d000/0x317000）は 3 ペーズ全部の changed セットに存在。
+- **限界（明記・ユーザー条件3）**: (a) window 長差（300/500/100 frames）→ idle 変動の蓄積が不均等で baseline 差し引きは過少差し引きになり得る。(b) idle animation の位相がペア間で非整列 → 一部 animation ページは全ペアに入り分離不能。(c) page 粒度では同一ページ内複数フィールドを分離不能。(d) S1 固有と S2 固有の重複（0x1e58/0x1e62/0x0a8c/0x09f2/0x032c）→ 帰属曖昧（位置残余か命中関連か・推測・未確定）。(e) 意味は断定しない（確定は Steps 3-4）。
 
 ### 実行順序とコスト
 
