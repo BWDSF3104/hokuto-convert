@@ -1,9 +1,9 @@
 # 主線2: semantic state 抽出 probe（Semantic State Extraction Probe）
 
 **Date**: 2026-12-17
-**Status**: 進行中（CAL 8確立/1無効/1 resolved・E9確定・S6確定・E16 UP=jump確定・E13b 完了・top writer triage 済・per-player y block 発見（field 級同定は既存データ undecidable・Probe A/B 設計記録済）・guest writer sub_00260FE0=float4 copy 特定・pydia3 0.2.1 導入済）
+**Status**: 進行中（…per-player y = world y 本体候補（camera 照合根拠・推測）・family = relative offset 最近似・camera x/zoom/clamp は既存データ識別不可・Probe A queued…）
 
-**Next Action**: Probe A（hip template NCC 比例同定・既存 capture）で per-player y field 級同定＋velocity 切り分け＋非対称理由確認 → guest writer sub_00262750/0026C4A0 の caller 引数追跡で 0x1fef000 書込内容特定（Steps 3-4）。S4/S5・.114 はユーザー判断保留
+**Next Action**: Probe A（hip template NCC 比例同定）で per-player y field 級同定＋velocity 切り分け → guest writer caller 引数追跡（0x1fef000 書込内容）→ 任意: ステージ端 walk run（clamp 識別・zoom は入力方式未解で保留）。S4/S5・.114 はユーザー判断保留
 ## 目的
 
 native-first 移行（`reference/approach-native-rethink-design.md`）の主線 step2。ゲストコード改変を最小化しつつ、GGPO ロールバックの保存対象を **full rdram snapshot（32MB）から semantic state（主要状態 KB級）へ** 移行する前提として、ゲームの semantic state（位置・体力・タイマ・ゲージ・record 等）のメモリ上の場所（アドレス↔意味）を特定する。目標は完全抽出の証明ではなく **主要状態 KB級抽出＋漏れ検出＋安全網で実対戦 desync しない水準**（ユーザー確定 2026-12-17）。
@@ -669,6 +669,7 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 - **PDB 工具選定（pydia3 導入＋マッピングは DIA・ユーザー指示 2026-12-17）**: pydia3 第一候補の条件検証 = CPython 3.13 あり（既定 python 3.10.8 は要件外）＋ DIA runtime 充足（DataSource(path) 構築時 session open）→ `py -3.13 -m pip install pydia3` で **0.2.1 導入**（PyPI）。ただし pydia3 は RVA-targeted lookup 不在（全量列挙必須＝非効率・効率規則 2 記録済）→ **マッピング工具は DIA cl ダンパ継続**（targeted・E13/E13b 実施済・結果再利用）。llvm-pdbutil は導入中止＋展開 block のため不採用。マッピング結果（E13 14 rip→guest 4／E13b 244→guest 215/runtime 22/unattributed 7）と再 run 切り分け（要→E13b 完了済）はクローズ。詳細: mapping 文档 Step 3 補足6。
 - **自律継続: top writer family＋per-player y block（2026-12-17・ユーザー指示「自律的に継続」）**: E13b writer 244 を count 降順 triage → top family = `Ps2FastWrite32/128/64`（host runtime fast store・10.4M/8.5M/4.5M）＋ `ps2_stubs::__ieee754_rem_pio2f` ＋ guest `sub_0026C4A0/00262750/00260FE0`（semantics 静的解析が次対象）。広域 transient スキャン（0x01E70000-0x01E80000・J1 vs J2）で **per-player jump 反応パラメータ block 発見**: P1 @ 0x01E76A18-A54／P2 @ 0x01E76EA8-EFC（stride-8 pair・dip float 係数＝screen-space y 候補・isolation 確認済・x block と別）。旧「per-player y 未特定」は hump-only filter の見落としが原因→更新。詳細: mapping 文档 Step 3 補足7。
 - **自律継続第2段: field 級同定試行＋guest writer 静的解析（2026-12-17・ユーザー指示「検証ミス疑いなしなら指示待ちせず」）**: per-player y block の field 級同定は**既存データで undecidable**と確定（タイミング相関のみ確認: dip apex 8230 = sprite apex 8225-8230・8255 接地復帰。根拠: 振幅不一致 121-336 vs sprite 上昇 ~50-90px／per-player baseline 差 726 vs 651.8／block 内 field 振幅差＝pose 依存／カラーマスク分割は HUD・背景汚染で失敗）。J1-only 14／J2-only 22 非対称は未確認（仮説: segment 数差）。**Probe A（hip template NCC 比例同定・推奨）／Probe B（runtime 診断）設計を記録・実行は次継続**。guest writer: sub_00260FE0=**float4 コピー関数**特定（lwc1/swc1 $a0→$a2 off 0/4/8/0xC・part_012:34277-）、sub_00262750／sub_0026C4A0=store-site 級（同一 count 4 rip = 1 call あたり 4 store site）、0x1fef000 書込内容は caller 引数追跡残（top 3 が host runtime helper のため caller 字段＋DIA＋静的 call-site 読出で取得・install 不要）。docs 整合: mapping 未解決節を triage 済＋frame≤2500 留保へ更新・todo stale 3 項目は docs 内に存在せず（前ターン更新済・gate 行 437/557 に通過注記追加）。詳細: mapping 文档 Step 3 補足8。
+- **camera 照合＋family 再評価（ユーザー補足指示 2026-12-17）**: camera/global y（0x00308B84/80）と per-player dip field の照合 = **比非定数（線形 camera 変換棄却）＋apex 位相同期（±1 sample）** → dip = **world y 本体候補（推測・camera 照合を根拠明記）**、screen-space px y 棄却、影／投影派生も振幅差＋isolation で棄却（推測）。shared/flip family 再評価 = **da=-db 完全非対称（全 22 address）→ relative offset（x1-x2 符号差）が最近似**、midpoint/sum/camera x/accumulator 棄却、00AAECC8 static → flip family 除外。camera x・zoom・target・velocity・clamp は既存データで識別不可 → 不足証拠＋最小 probe 設計（ステージ端 walk run・zoom は保留）記録。詳細: mapping 文档 Step 3 補足9。
 - **todo 整合**: current-task.tsv 更新（task_manager 経由）。backlog は step2 系 stale 項目なし（再確認済）。
 
 ## 関連
