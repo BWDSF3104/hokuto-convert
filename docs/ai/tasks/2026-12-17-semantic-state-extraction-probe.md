@@ -1,9 +1,9 @@
 # 主線2: semantic state 抽出 probe（Semantic State Extraction Probe）
 
 **Date**: 2026-12-17
-**Status**: 進行中（主線2 Steps 3-4・14l: route (b) ninja dev × Run A＋UP minimal → FAIL（title freeze・battle store ゼロ・dump 凍結 w0 0.00・seat2 divergence 5524）→ dev 3/3 scenario 非依存失敗確定・field 級 y は依然判定不能（残る経路 (ii) のみ））
+**Status**: 進行中（主線2 Steps 3-4・14m: (ii) 実施準備確定（dedicated BuildDir・wrapper 流用差分・45-60min・Strata 条件・KI-46 負荷 risk）＋onset 5524 = frame 固定 +19 dev 構造的（入力由来反証）＋flag 候補絞り込み（perf/LTCG/fp/AVX2・交絡・root cause 断定せず）＋推奨 (ii) 更新）
 
-**Next Action**: ユーザー判断待ち: (ii) y-watch 入り release rebuild（推奨・heavy 20-40 分＋Strata 判断要）／dev exe session 不安定 root cause 調査（次点・機構候補 = dev build flag・推測）／その他・判断前に run／rebuild 開始しない
+**Next Action**: ユーザー判断待ち: (ii) y-watch 入り release rebuild（推奨・Strata 条件 (a) 延期 (b) 競合許可 (c) Parallel=1）／その他＝既存データ項目前進（次点・Strata 延期時）／dev root cause 調査（最下位）／判断前に run／rebuild 開始しない
 ## 目的
 
 native-first 移行（`reference/approach-native-rethink-design.md`）の主線 step2。ゲストコード改変を最小化しつつ、GGPO ロールバックの保存対象を **full rdram snapshot（32MB）から semantic state（主要状態 KB級）へ** 移行する前提として、ゲームの semantic state（位置・体力・タイマ・ゲージ・record 等）のメモリ上の場所（アドレス↔意味）を特定する。目標は完全抽出の証明ではなく **主要状態 KB級抽出＋漏れ検出＋安全網で実対戦 desync しない水準**（ユーザー確定 2026-12-17）。
@@ -716,6 +716,14 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 - **判定不能／不足証拠**: field 級 y（y-watch battle store 欠・dev route 死・残る経路 (ii) のみ）／P2 health・七星 lamp・world x scale・camera clamp 判定不能（機能的 battle 無し）。
 - **指示どおり停止**: (ii) y-watch 入り release rebuild へ進まず報告・実施はユーザー判断待ち。**推奨 = (ii)**（release 実証済・dev route 死・single-variable 実験・heavy 20-40 分＋Strata 判断要）／次点 = dev session 不安定 root cause 調査（機構候補 = dev build flag・推測）。
 - 詳細: mapping 補足14l。
+
+### 14m (ii) 実施準備の確定＋onset 5524 共通性＋判断選択肢の更新（2026-12-17・ユーザー自律継続指示・既存データ／静的確認のみ・新規 run／rebuild／コード変更なし・(ii) は判断待ちのまま）
+
+- **(ii) 準備確定**: y-watch = vendor HEAD 73247dc 既入（release rebuild で自動同梱・新規パッチ不要）・vendor clean gate 通過見込み（status empty）・OFF 無変化確認 = code review 主＋checksum A/B 副次・切り戻し = env unset＋単一ファイル revert・dedicated BuildDir `PS2Recomp_unified_release_ltcg_ywatch`（判定 exe 非上書き・natfix/stall_verify 先行例）・所要 45-60min（Parallel=4・既往 45m8s/56min/1h2m18s）・RAM 実測なし＝見積り・Strata 非停止条件 (a) 延期 (b) 競合明示許可 (c) Parallel=1・wrapper 流用差分 = exe path＋-DevExe 削除のみ・判定基準＝HUD capture＋health/camera 変動＋peer converge＋y-watch battle store・fail 切り分け = onset 対照＋trace 行数＋KI-46 負荷分岐。
+- **KI-46 hazard 記録**: per-frame cerr 書き込みは drop 誘発実績あり（0.3 frame/s・バッファ化で解消・原則「per-frame cerr 禁止」）→ y-watch per-hit cerr は battle rate で hazard 級・(ii) fail 解釈に必須（14h/14l は未顕在化＝限界）。
+- **onset 5524 解析**: **frame 固定（session start 5505 比 +19・divergence mode）＝入力由来は反証**（onset に入力活発なし・14g stall は入力 window 5200-5350 と不一致・release が同一 gap で converge）。stall mode onset は +0..+8（mode 内固定）。build flag 候補 = perf 差（実測 3x）／LTCG・unity／fp:fast vs precise／AVX2 vs SSE2（交絡あり・root cause 断定せず・推測明記）。
+- **判断選択肢更新**: 推奨 = (ii)（dev route 死＋準備確定）／次点 = その他（既存データ前進・Strata 延期時）／dev 調査 = 最下位。推奨変更条件 = Strata 不充足で前進 wanted→その他; dev 安定優先→調査; KI-46 risk 受容またはバッファ化承認→(ii) 今すぐ可。
+- 詳細: mapping 補足14m。
 
 ## 関連
 
