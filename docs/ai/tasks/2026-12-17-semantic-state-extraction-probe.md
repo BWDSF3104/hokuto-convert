@@ -749,6 +749,14 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 - **測定計画**: .114 製 exe を .104 へ帰送＋manifest／flag check 検証後、14l/14n 同一構成（シナリオ step2_14l_p1/p2・asset・StateLoadAt 4400・target 8500・dump 14／capture 11・TRACE_GPR=1）で .104 local 2seat loopback（local runner 同時 1 本・直列）。判定 = HUD capture＋health/camera/w0＋peer 独立証拠。
 - **状態**: 指示済・14o build/run 完了後に実施。.114 可用性 = idle＋headroom 確認済・AmatsukazeGUI 在籍は投入時ゲートが再確認（触らない・FAIL なら記録して待避）。
 
+### 14p 並行作業（2026-12-17 22:1x JST・ユーザー指示「並行作業」・dev build／run 待ちを直列の空白にしない）
+
+- **.114 release rebuild 並行投入（指示 1）**: dedicated profile `unified-release-ltcg-judge-114-bufywatch` 追加（`add_bufywatch_judge_profile_114.ps1` を share 配置→ssh 実行→added+verified・backup `profiles.json.bak-bufywatch-20261217`）→ precheck **PASS**（check_remote_host_state: cpu 1%／recording=False／free 26.8GB／next recording 1238 分先）→ `bufywatch_judge_114_build` 投入（pid 4840・-Detached・log `scratch/bufywatch_judge_114_build.log`）→ sync identity 確認（.114 vendor HEAD `d4174b3`＋ps2_runtime.h SHA256 `3af8d928…d5c66` 両側一致）→ profiles 正本 re-normalize（100→103 profiles・stall_verify の live 2 件も正規化・check_relay_profiles MATCH）→ 保険 wakeup 23:37 JST（`wku_284266442001wUrj5TvnL41quw`）。既存 release exe／判定用 exe は非上書き（dedicated buildDir・slug 分離）。
+- **並行解析（指示 2・既存データのみ・`step2_14p_analysis.py`）**: dip field 候補表（P1 jump dip transient 参加 12 offset・全件 multi-purpose → field 級 y は dump 分離不可・P2 dip は本シナリオで取得不能）／P2 health 確定時系列（14j drop 5 回・14n 1 回・P1 常時 192）／七星 lamp 弱候補 2（0x00AAED68・0x00AAEDD0・14j のみ・確定ではない）／world x scale undecidable 再確認／camera clamp 640 確定。詳細・根拠分離: mapping 補足14p。writer provenance 照合形 = y-watch battle store（pc/ra）依存は不変（不足証拠具体化済）。
+- **todo／backlog 整合（指示 3）**: backlog stale 再確認 = なし（step2 系項目不在・全項目条件待ち注記済）。mapping 未解決節は現状態と整合（lamp 弱候補は補足14p で更新注記）。
+- **dev 側（指示 4・維持）**: sstate_14o_build（pid 18420）進行中・保険 wakeup 22:49 JST。S4/S5・zoom・診断poke・ハイジャンプ保留維持・Strata 非停止。
+- **完了条件（指示 5）**: docs 整合済（mapping 補足14p＋本節）→ commit/push 同時（source 変更なしの今回の docs＋profiles 正本）・完了報告は件数付き。
+
 ## 関連
 
 - `reference/approach-native-rethink-design.md`（native-first 設計・§3.2 semantic 領域特定・§14 確定計画）

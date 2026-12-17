@@ -1554,5 +1554,46 @@
                             "artifacts":  [
                                               "scratch\\build\\PS2Recomp_unified_release_ltcg_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
                                           ]
-                        }
+                        },
+    "stall-verify-114-build":  {
+                                   "workRoot":  "C:\\Build\\HokutoConvert",
+                                   "runOnly":  false,
+                                   "jobIsolation":  false,
+                                   "buildDir":  "scratch\\build\\PS2Recomp_stall_verify_114",
+                                   "configureCommand":  "powershell -NoProfile -ExecutionPolicy Bypass -File tools\\build\\vs_main_release_ltcg.ps1 -Mode configure -BuildDir scratch\\build\\PS2Recomp_stall_verify_114",
+                                   "buildCommand":  "powershell -NoProfile -ExecutionPolicy Bypass -File tools\\build\\vs_main_release_ltcg.ps1 -Mode build -BuildDir scratch\\build\\PS2Recomp_stall_verify_114 -Slug stall_verify_114_build",
+                                   "artifacts":  [
+                                                     "scratch\\build\\PS2Recomp_stall_verify_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe",
+                                                     "scratch\\build\\PS2Recomp_stall_verify_114\\ps2xRuntime\\Release\\ps2EntryRunner.manifest.json",
+                                                     "build-manifests\\stall_verify_114_build.json"
+                                                 ]
+                               },
+    "stall-verify-114-run-p2":  {
+                                    "workRoot":  "C:\\Build\\HokutoConvert",
+                                    "runOnly":  true,
+                                    "jobIsolation":  true,
+                                    "runCommand":  "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Build\\HokutoConvert\\docs\\ai\\tmp\\stall_phase_run.ps1 -Phase 2 -Variant plain -TargetFire 4 -TargetClean 2 -MaxAttempts 12 -Machine dot114",
+                                    "runTimeoutMinutes":  240,
+                                    "runLog":  "run.log",
+                                    "runArtifacts":  [
+                                                         "run.log"
+                                                     ],
+                                    "artifact":  "scratch\\build\\PS2Recomp_stall_verify_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe",
+                                    "artifacts":  [
+                                                      "scratch\\build\\PS2Recomp_stall_verify_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
+                                                  ]
+                                },
+    "unified-release-ltcg-judge-114-bufywatch":  {
+                                                     "workRoot":  "C:\\Build\\HokutoConvert",
+                                                     "runOnly":  false,
+                                                     "jobIsolation":  false,
+                                                     "buildDir":  "scratch\\build\\PS2Recomp_unified_release_ltcg_114_bufywatch",
+                                                     "configureCommand":  "powershell -NoProfile -ExecutionPolicy Bypass -File tools\\build\\vs_main_release_ltcg.ps1 -Mode configure -BuildDir scratch\\build\\PS2Recomp_unified_release_ltcg_114_bufywatch",
+                                                     "buildCommand":  "powershell -NoProfile -ExecutionPolicy Bypass -File tools\\build\\vs_main_release_ltcg.ps1 -Mode build -BuildDir scratch\\build\\PS2Recomp_unified_release_ltcg_114_bufywatch -Slug main_release_ltcg_114_bufywatch_build",
+                                                     "artifacts":  [
+                                                                       "scratch\\build\\PS2Recomp_unified_release_ltcg_114_bufywatch\\ps2xRuntime\\Release\\ps2EntryRunner.exe",
+                                                                       "scratch\\build\\PS2Recomp_unified_release_ltcg_114_bufywatch\\ps2xRuntime\\Release\\ps2EntryRunner.manifest.json",
+                                                                       "build-manifests\\main_release_ltcg_114_bufywatch_build.json"
+                                                                   ]
+                                                 }
 }
