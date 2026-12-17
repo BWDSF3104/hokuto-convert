@@ -19,6 +19,10 @@
 #include <cstdlib>
 #include <cstring>
 
+#ifdef _WIN32
+#include "runner/debug_window.h"
+#endif
+
 #ifdef PS2X_GGPO_AVAILABLE
 // Phase 09 GGPO rollback bridge (src/runner/ggpo_session.h). Relative include so
 // the runner entry needs no extra target_include_directories (avoids a full-TU
@@ -364,6 +368,424 @@ int main(int argc, char *argv[])
             std::cout.flush();
             std::cerr.flush();
             std::_Exit(0);
+        }
+
+        // === Local play mode (PS2X_LOCAL_PLAY=1) ===
+        // Single-process 2-player local battle: formal route without GGPO session,
+        // peer sync, or rollback. Battle phase progresses via LOCAL step (runtime.step).
+        // Verification tools (input script, rdram dump, capture, state load, debug
+        // window) share the same env interface as online mode (PS2X_ONLINE_* names
+        // are historical; they work in both modes). Online path is UNCHANGED.
+        // Requires: PS2X_SCHED_DETERMINISTIC=1 (step() gate, same as online).
+        // Mode priority: PS2X_LOCAL_PLAY > PS2X_GGPO_MODE > default run().
+        // Input: P1 = script (PS2X_ONLINE_INPUT_FILE/PS2X_ONLINE_INPUT) > nav >
+        //        HID (PS2X_ONLINE_LOCAL_INPUT=hid, port 0) > released.
+        //        P2 = script (PS2X_ONLINE_INPUT_P2) > HID (PS2X_LOCAL_HID_P2=1, port 1).
+        // Exit: _Exit(0) after cleanup. No session shutdown needed.
+        // Design: user instruction 2026-12-18. Determinism impact: none (step path
+        // identical to online LOCAL phase; no rollback re-execution). Rollback: unset
+        // PS2X_LOCAL_PLAY or revert this block.
+        if (const char *lpEnv = std::getenv("PS2X_LOCAL_PLAY"))
+        {
+            if (lpEnv[0] != '\0' && lpEnv[0] != '0')
+            {
+                runtime.initializeRasterBackend();
+                runtime.prepareSimulationBoot();
+                const uint8_t *lpRdram = runtime.memory().getRDRAM();
+                if (lpRdram == nullptr)
+                {
+                    std::cerr << "[local] FATAL rdram null after prepareSimulationBoot" << std::endl;
+                    std::_Exit(1);
+                }
+
+                uint64_t lpTarget = 20000;
+                if (const char *v = std::getenv("PS2X_LOCAL_TARGET_FRAMES"))
+                    lpTarget = std::strtoull(v, nullptr, 10);
+
+                // --- Debug window (diagnostic, env-gated, default OFF) ---
+                DebugWindowState *lpDbg = nullptr;
+#ifdef _WIN32
+                if (const char *v = std::getenv("PS2X_DEBUG_WINDOW"))
+                {
+                    if (v[0] != '\0' && v[0] != '0')
+                    {
+                        static DebugWindowState s_lpDbgState;
+                        lpDbg = &s_lpDbgState;
+                        lpDbg->mode.store(2); // local
+                        lpDbg->seat.store(1);
+                        lpDbg->peerState.store(0); // NONE: local has no peer
+                        lpDbg->frame.store(-1);
+                        lpDbg->autoInput.store(0);
+                        lpDbg->trace.store(0);
+                        lpDbg->rollback.store(-1);
+                        lpDbg->ping.store(-1);
+                        debugWindowStart(lpDbg);
+                        std::cerr << "[local] debug window started" << std::endl;
+                    }
+                }
+#endif
+
+                // Trace mode for debug display
+                const int lpTraceMode = []() -> int {
+                    const char *agg = std::getenv("PS2X_TRACE_GPR_AGG");
+                    if (agg != nullptr && agg[0] != '\0' && agg[0] != '0') return 2;
+                    const char *det = std::getenv("PS2X_TRACE_GPR");
+                    if (det != nullptr && det[0] != '\0' && det[0] != '0') return 1;
+                    return 0;
+                }();
+
+                // --- Scene monitoring (same addr/stride as online) ---
+                const uint64_t lpSceneAddr = 0x30bfc1ull;
+                auto lpReadScene = [&](uint8_t &outEnum) -> bool {
+                    const uint8_t e0 = lpRdram[lpSceneAddr];
+                    const uint8_t e1 = lpRdram[lpSceneAddr + 0x10];
+                    const uint8_t e2 = lpRdram[lpSceneAddr + 0x20];
+                    const uint8_t e3 = lpRdram[lpSceneAddr + 0x30];
+                    if (!(e0 == e1 && e1 == e2 && e2 == e3)) return false;
+                    outEnum = e0;
+                    return true;
+                };
+
+                // --- Scene trace (optional, same env as online) ---
+                const bool lpSceneTrace = []() {
+                    const char *v = std::getenv("PS2X_ONLINE_SCENE_TRACE");
+                    return v != nullptr && v[0] != '\0' && v[0] != '0';
+                }();
+                uint64_t lpSceneLastKey = 0xFFFFFFFFFFFFFFFFull;
+                int lpSceneCount = 0;
+
+                // --- Input script parsing (same format/env as online) ---
+                struct LpEvent { uint64_t start, end; uint16_t mask; std::string names; };
+                auto lpMask = [](const std::string &n) -> uint16_t {
+                    if (n == "UP") return 0x0010u;
+                    if (n == "RIGHT") return 0x0020u;
+                    if (n == "DOWN") return 0x0040u;
+                    if (n == "LEFT") return 0x0080u;
+                    if (n == "START") return 0x0008u;
+                    if (n == "SELECT") return 0x0001u;
+                    if (n == "L3") return 0x0002u;
+                    if (n == "R3") return 0x0004u;
+                    if (n == "SQUARE") return 0x8000u;
+                    if (n == "CROSS") return 0x4000u;
+                    if (n == "CIRCLE") return 0x2000u;
+                    if (n == "TRIANGLE") return 0x1000u;
+                    if (n == "R1") return 0x0800u;
+                    if (n == "L1") return 0x0400u;
+                    if (n == "R2") return 0x0200u;
+                    if (n == "L2") return 0x0100u;
+                    return 0u;
+                };
+                auto lpParse = [&lpMask](const std::string &raw)
+                    -> std::pair<std::vector<LpEvent>, int> {
+                    std::vector<LpEvent> out;
+                    int invalid = 0;
+                    std::string text = raw;
+                    for (char &ch : text) if (ch == '\n' || ch == '\r') ch = '|';
+                    size_t pos = 0;
+                    while (pos < text.size())
+                    {
+                        size_t bar = text.find('|', pos);
+                        if (bar == std::string::npos) bar = text.size();
+                        std::string item = text.substr(pos, bar - pos);
+                        pos = bar + 1;
+                        size_t b0 = item.find_first_not_of(" \t");
+                        if (b0 == std::string::npos) continue;
+                        size_t b1 = item.find_last_not_of(" \t");
+                        item = item.substr(b0, b1 - b0 + 1);
+                        size_t colon = item.find(':');
+                        size_t at = item.find('@');
+                        if (colon == std::string::npos || at == std::string::npos || at < colon)
+                        { ++invalid; continue; }
+                        uint64_t st = std::strtoull(item.substr(0, colon).c_str(), nullptr, 10);
+                        uint64_t en = std::strtoull(item.substr(colon + 1, at - colon - 1).c_str(), nullptr, 10);
+                        if (en <= st) { ++invalid; continue; }
+                        LpEvent ev; ev.start = st; ev.end = en;
+                        ev.mask = 0xFFFFu; // released base; pressed names clear their bit below
+                        bool ok = true;
+                        std::string namesRaw = item.substr(at + 1);
+                        size_t np = 0;
+                        while (np < namesRaw.size())
+                        {
+                            size_t plus = namesRaw.find('+', np);
+                            if (plus == std::string::npos) plus = namesRaw.size();
+                            std::string nm = namesRaw.substr(np, plus - np);
+                            uint16_t bm = lpMask(nm);
+                            if (bm == 0u) { ok = false; break; }
+                            ev.mask = static_cast<uint16_t>(ev.mask & ~static_cast<uint32_t>(bm));
+                            if (!ev.names.empty()) ev.names += "+";
+                            ev.names += nm;
+                            np = plus + 1;
+                        }
+                        if (!ok || ev.mask == 0xFFFFu) { ++invalid; continue; }
+                        out.push_back(ev);
+                    }
+                    std::sort(out.begin(), out.end(),
+                              [](const LpEvent &a, const LpEvent &b) { return a.start < b.start; });
+                    return {out, invalid};
+                };
+
+                std::vector<LpEvent> lpP1, lpP2;
+                {
+                    std::string text;
+                    const char *f = std::getenv("PS2X_ONLINE_INPUT_FILE");
+                    const char *i = std::getenv("PS2X_ONLINE_INPUT");
+                    if (f != nullptr && f[0] != '\0')
+                    {
+                        std::ifstream in(f);
+                        if (!in) { std::cerr << "[local] FATAL input file missing: " << f << std::endl; std::_Exit(1); }
+                        std::ostringstream ss; ss << in.rdbuf(); text = ss.str();
+                    }
+                    else if (i != nullptr && i[0] != '\0') { text = i; }
+                    if (!text.empty())
+                    {
+                        auto pr = lpParse(text);
+                        lpP1 = std::move(pr.first);
+                        std::cerr << "[local] input P1 source=" << (f ? "file" : "env")
+                                  << " entries=" << lpP1.size() << " invalid=" << pr.second << std::endl;
+                    }
+                }
+                {
+                    const char *p2 = std::getenv("PS2X_ONLINE_INPUT_P2");
+                    if (p2 != nullptr && p2[0] != '\0')
+                    {
+                        auto pr = lpParse(p2);
+                        lpP2 = std::move(pr.first);
+                        std::cerr << "[local] input P2 source=env entries="
+                                  << lpP2.size() << " invalid=" << pr.second << std::endl;
+                    }
+                }
+
+                // Nav (menu START presses, same env as online)
+                const uint16_t lpStartPressed = 0xFFF7u;
+                std::vector<std::pair<uint64_t, uint64_t>> lpNav;
+                if (const char *v = std::getenv("PS2X_ONLINE_NAV"))
+                {
+                    std::string s(v);
+                    size_t pos = 0;
+                    while (pos < s.size())
+                    {
+                        size_t bar = s.find('|', pos);
+                        if (bar == std::string::npos) bar = s.size();
+                        std::string item = s.substr(pos, bar - pos);
+                        pos = bar + 1;
+                        size_t colon = item.find(':');
+                        if (colon != std::string::npos)
+                            lpNav.emplace_back(std::strtoull(item.substr(0, colon).c_str(), nullptr, 10),
+                                               std::strtoull(item.substr(colon + 1).c_str(), nullptr, 10));
+                    }
+                }
+
+                // HID (real controller): P1 port 0, P2 port 1
+                const bool lpHidP1 = []() {
+                    const char *v = std::getenv("PS2X_ONLINE_LOCAL_INPUT");
+                    return v != nullptr && std::strcmp(v, "hid") == 0;
+                }();
+                const bool lpHidP2 = []() {
+                    const char *v = std::getenv("PS2X_LOCAL_HID_P2");
+                    return v != nullptr && v[0] != '\0' && v[0] != '0';
+                }();
+
+                // Input log
+                const bool lpInputLog = []() {
+                    const char *v = std::getenv("PS2X_ONLINE_INPUT_LOG");
+                    return v != nullptr && std::strcmp(v, "1") == 0;
+                }();
+                uint64_t lpLogEdgeP1 = UINT64_MAX, lpLogEdgeP2 = UINT64_MAX;
+
+                auto lpP1Buttons = [&](uint64_t frame) -> uint16_t {
+                    for (const auto &ev : lpP1)
+                        if (frame >= ev.start && frame < ev.end)
+                        {
+                            if (lpInputLog && frame == ev.start && frame != lpLogEdgeP1)
+                            { lpLogEdgeP1 = frame; std::cerr << "[input:script] P1 frame=" << frame
+                              << " press " << ev.names << std::endl; }
+                            return ev.mask;
+                        }
+                    for (const auto &nv : lpNav)
+                        if (frame >= nv.first && frame < nv.first + nv.second)
+                            return lpStartPressed;
+                    if (lpHidP1)
+                    {
+                        uint16_t hid = 0xFFFFu;
+                        if (runtime.padBackend().readHidDirect(0, hid)) return hid;
+                    }
+                    return 0xFFFFu;
+                };
+                auto lpP2Buttons = [&](uint64_t frame) -> uint16_t {
+                    for (const auto &ev : lpP2)
+                        if (frame >= ev.start && frame < ev.end)
+                        {
+                            if (lpInputLog && frame == ev.start && frame != lpLogEdgeP2)
+                            { lpLogEdgeP2 = frame; std::cerr << "[input:script] P2 frame=" << frame
+                              << " press " << ev.names << std::endl; }
+                            return ev.mask;
+                        }
+                    if (lpHidP2)
+                    {
+                        uint16_t hid = 0xFFFFu;
+                        if (runtime.padBackend().readHidDirect(1, hid)) return hid;
+                    }
+                    return 0xFFFFu;
+                };
+
+                // Pacing (same env as online)
+                const uint64_t lpTickUs = []() -> uint64_t {
+                    const char *v = std::getenv("PS2X_ONLINE_TICK_US");
+                    return v ? std::strtoull(v, nullptr, 10) : 0ull;
+                }();
+                const bool lpPacing = lpTickUs > 0;
+                const std::chrono::microseconds lpTickPeriod{static_cast<int64_t>(lpTickUs)};
+                auto lpTickNext = std::chrono::steady_clock::now();
+                auto lpPace = [&]() {
+                    if (!lpPacing) return;
+                    auto now = std::chrono::steady_clock::now();
+                    if (now < lpTickNext) std::this_thread::sleep_until(lpTickNext);
+                    auto after = std::chrono::steady_clock::now();
+                    lpTickNext = (after - lpTickNext > lpTickPeriod) ? after : lpTickNext;
+                    lpTickNext += lpTickPeriod;
+                };
+
+                // rdram dump (same env as online)
+                std::vector<uint64_t> lpDumpFrames;
+                std::string lpDumpDir;
+                {
+                    const char *f = std::getenv("PS2X_ONLINE_RDRAM_DUMP_FRAMES");
+                    const char *d = std::getenv("PS2X_ONLINE_RDRAM_DUMP_DIR");
+                    if (f != nullptr && d != nullptr)
+                    {
+                        lpDumpDir = d;
+                        std::string s(f);
+                        size_t pos = 0;
+                        while (pos < s.size())
+                        {
+                            size_t comma = s.find(',', pos);
+                            if (comma == std::string::npos) comma = s.size();
+                            std::string tok = s.substr(pos, comma - pos);
+                            if (!tok.empty()) lpDumpFrames.push_back(std::strtoull(tok.c_str(), nullptr, 10));
+                            pos = comma + 1;
+                        }
+                        std::cerr << "[local] rdram-dump enabled frames=" << lpDumpFrames.size()
+                                  << " dir=" << lpDumpDir << std::endl;
+                    }
+                }
+
+                // State load (same env as online)
+                uint64_t lpStateLoadAt = 0;
+                std::string lpStateLoadPath;
+                bool lpStateLoaded = false;
+                {
+                    const char *a = std::getenv("PS2X_STATE_LOAD_AT");
+                    const char *p = std::getenv("PS2X_STATE_LOAD_PATH");
+                    if (a != nullptr && p != nullptr)
+                    { lpStateLoadAt = std::strtoull(a, nullptr, 10); lpStateLoadPath = p; }
+                }
+
+                // === Main loop ===
+                bool lpInBattle = false;
+                uint64_t lpFrame = 0;
+                std::cerr << "[local] start target=" << lpTarget
+                          << " pacing=" << (lpPacing ? "on" : "off")
+                          << " hid_p1=" << lpHidP1 << " hid_p2=" << lpHidP2
+                          << " trace=" << lpTraceMode << std::endl;
+
+                while (lpFrame < lpTarget)
+                {
+                    lpPace();
+
+                    // Scene + battle detection (no session - just continue)
+                    uint8_t scene = 0;
+                    const bool trusted = lpReadScene(scene);
+                    if (lpSceneTrace && trusted && lpSceneCount < 512)
+                    {
+                        const uint8_t e0 = lpRdram[lpSceneAddr];
+                        const uint64_t key = (1ull << 8) | e0;
+                        if (key != lpSceneLastKey)
+                        {
+                            lpSceneLastKey = key;
+                            ++lpSceneCount;
+                            std::cerr << "[scene-trace] frame=" << lpFrame << " enum=" << (int)e0
+                                      << " inBattle=" << lpInBattle << std::endl;
+                        }
+                    }
+                    if (trusted && scene == 2 && !lpInBattle)
+                    {
+                        lpInBattle = true;
+                        std::cerr << "[local] battle entry frame=" << lpFrame
+                                  << " (no session - local step continues)" << std::endl;
+                    }
+
+                    // rdram dump
+                    for (uint64_t df : lpDumpFrames)
+                    {
+                        if (lpFrame == df)
+                        {
+                            const std::string dpath = lpDumpDir + "/rdram_" + std::to_string(df) + ".bin";
+                            std::ofstream dout(dpath, std::ios::binary);
+                            if (dout) dout.write(reinterpret_cast<const char *>(lpRdram), PS2_RAM_SIZE);
+                            std::cerr << "[rdram-dump] frame=" << lpFrame << " wrote " << dpath << std::endl;
+                        }
+                    }
+
+                    // State load
+                    if (lpStateLoadAt != 0 && !lpStateLoaded && lpFrame == lpStateLoadAt)
+                    {
+                        lpStateLoaded = true;
+                        GameState loadState{};
+                        const bool ok = state_dump::readFromFile(loadState, lpStateLoadPath);
+                        if (ok)
+                        {
+                            runtime.loadState(loadState);
+                            // loadState may swap the rdram buffer; refresh the cached
+                            // pointer so scene-trace/dump read live memory post-restore.
+                            lpRdram = runtime.memory().getRDRAM();
+                            std::cerr << "[state-load] frame=" << lpFrame << " ok=1 path=" << lpStateLoadPath << std::endl;
+                        }
+                        else
+                        {
+                            std::cerr << "[state-load] frame=" << lpFrame << " ok=0 path=" << lpStateLoadPath << std::endl;
+                        }
+                    }
+
+                    // Input injection (both ports)
+                    const uint16_t p1Mask = lpP1Buttons(lpFrame);
+                    const bool useP2 = !lpP2.empty() || lpHidP2;
+                    const uint16_t p2Mask = useP2 ? lpP2Buttons(lpFrame) : 0xFFFFu;
+
+                    // Guest step (shared - identical to online LOCAL phase)
+                    if (!runtime.step(PS2Runtime::FrameInput{lpFrame, p1Mask, p2Mask, useP2}))
+                    {
+                        std::cerr << "[local] step failed frame=" << lpFrame << std::endl;
+                        break;
+                    }
+
+                    // Debug window state update (lightweight atomic, no I/O)
+                    if (lpDbg)
+                    {
+                        lpDbg->frame.store((long long)lpFrame, std::memory_order_relaxed);
+                        lpDbg->autoInput.store((!lpP1.empty() || lpHidP1) ? 1 : 0, std::memory_order_relaxed);
+                        lpDbg->trace.store(lpTraceMode, std::memory_order_relaxed);
+                    }
+
+                    ++lpFrame;
+                }
+
+                // === Cleanup ===
+                std::cerr << "[local] loop end frames=" << lpFrame << " inBattle=" << lpInBattle << std::endl;
+#ifdef _WIN32
+                debugWindowStop();
+#endif
+                // Aggregate y-watch output: every runner exit path uses std::_Exit,
+                // which skips static destructors, so ~TraceGprAgg never runs there.
+                // Emit explicitly (env-gated; absent = no extra output line).
+                if (std::getenv("PS2X_TRACE_GPR_AGG") != nullptr)
+                {
+                    g_ps2TraceGprAgg.print();
+                    std::cerr.flush();
+                }
+                std::cout.flush();
+                std::cerr.flush();
+                std::_Exit(0);
+            }
         }
 
         // GGPO rollback mode (Phase 09, design §4.2/§7.2/§12.7/§13.1). Env-gated;

@@ -520,6 +520,12 @@ set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/src/runner/charselect_s
 set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/src/runner/state_dump.cpp" PROPERTIES
     SKIP_UNITY_BUILD_INCLUSION TRUE
 )
+# debug_window.cpp (Win32 debug info window, diagnostic): includes windows.h;
+# keep out of unity TU for the same reason as ggpo_wsa.cpp (min/max/CloseWindow
+# vs raylib.h). Env-gated PS2X_DEBUG_WINDOW=1, default OFF.
+set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/src/runner/debug_window.cpp" PROPERTIES
+    SKIP_UNITY_BUILD_INCLUSION TRUE
+)
 # ps2_frame_prof.cpp includes windows.h (GetProcessTimes/GetThreadTimes for
 # PS2X_FRAME_PROF); keep it out of the unity TU for the same reason as
 # ggpo_wsa.cpp (windows.h min/max/CloseWindow vs raylib.h).
