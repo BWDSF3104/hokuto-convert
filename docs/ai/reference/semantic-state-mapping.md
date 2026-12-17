@@ -155,6 +155,24 @@
   - **旧結論の更新**: 「per-player y 未特定」は **dip 形状の見落とし**（hump filter のみ使用・neighborhood 範囲が狭かった）が原因 → 本 block が per-player y 候補。field 級同定（which dip = y）は capture の sprite 位置との cross-reference が次手順（推測明記のまま）。
 - **工具注記**: step2_E13b_top.py の name join は throwaway 脚本のバグで "?" 表示のまま（names は Select-String で確認済・意味結論に影響なし）。
 
+### Step 3 補足8: per-player y block field 級同定試行（既存データのみ・2026-12-17・未決）
+
+- **タイミング相関は確認**: J1 montage（1x・`scratch/runs/step2_J_spot/J1_P1_montage1x.png`）で airborne 8215-8240／apex 8225-8230／landing 8245・8255 に接地復帰。dip float field の apex（最小値）= 8230・復帰 = 8255 → **sprite 垂直位置とタイミング一致**。
+- **field 級 y 同定は既存データでundecidable**（根拠）:
+  (a) dip 振幅（P1: 121.7-336.4・J2: 29.5-156.5）が sprite 上昇推定（~50-90px・montage 読み）と不一致 → screen-space px ではない。
+  (b) per-player baseline 差（P1 726 系／P2 651.8 系）→ 共有 screen y 軸の同一 anchor でない。
+  (c) 同一 block 内 dip field で振幅が field ごとに異なる（pose／segment 依存）→ 単一 y への縮約不能（shape のみでは）。
+  (d) カラーマスク分割は既存 capture で HUD／背景汚染により失敗（mask top が全 frame で crop 上端）。
+- **J1-only 14／J2-only 22 の非対称（P2 block 広い）**: 理由**未確認**。仮説: per-player record layout の segment 数差（P2 block 8 dip pair／P1 6）。確定には entity 構造 walk 要（未着手）。
+- **最小限の追加 probe 設計（記録済・実行は次継続）**:
+  - **Probe A（推奨・既存データ）**: baseline capture（f8190）の hip patch（purple/blue pants 領域）を template として per-frame NCC 探索（±150px）→ hip px 時系列 → dip field との**比例関係**（振幅比の一致）で y field 同定（絶対値でなく比例で）。
+  - **Probe B（fallback・heavy）**: runtime 診断で entity y を出力する diagnostic run（コード変更・gate 注意）。
+- **guest writer 3 関数の静的解析結果**:
+  - **sub_00260FE0 = float4 コピー関数**（part_012:34277-）: `lwc1 $f0, off($a0)` → `swc1 $f0, off($a2)`（off 0/4/8/0xC）→ 16B float 構造体を src→dst copy。**推測**: per-object position/velocity 構造体コピー。writer rip = swc1 サイト。
+  - **sub_00262750 = 多 case ゲームロジック関数**（part_012:41287-）: stack frame 0x170・entry case ≥15・register 経由 pointer 書込（sq/sw/sd）。同一 count 4 rip = **1 call あたり 4 store site**。
+  - **sub_0026C4A0 = 大関数**（len 0x20E4・part_012:88031-）: 同一 count 4 rip = 1 call あたり 4 store site（unroll／逐次 store・**推測**）。
+  - **0x1fef000 への書込内容**: 書込先は **caller 由来の register pointer**（絶対地址なし）→ 0x1fef000 落入りは caller の引数設定次第。**特定方法**: dump の caller 字段を DIA mapping（済・unattributed 含む）＋ caller 関数本体の静的読出で pointer 設定を追う。top 3 が host runtime helper（Ps2FastWrite32/128/64）のため **guest 側書き込み元特定には caller 情報が要る**（取得方法: trace caller 字段＋DIA＋静的 call-site 読出・新規工具 install 不要）。
+
 ### 第6ラウンド: E16 UP=jump 確定・J1/J2 jump run y 分離（2026-12-17・推測は推測と明記）
 
 - **jump ボタン確定**: E16 画面証拠（1x crop・`scratch/runs/step2_E16_spot/e16_p1_g1/g2.png`）: f8205/8210 接地→f8215 離陸 flash→f8220-8230 standing 領域不在（空中）→f8235/8240 空中→f8245 着地 pose→f8260 着地 flash→f8300 接地。**UP=jump**（takeoff ~8212／airborne 8215-8245／landing ~8260）。E14「UP 非 jump」は **superseded**（capture が airborne window を外れ＋0.5x montage 誤読）。E15 の 4 ボタン（R2/L1/L2/SELECT）は非 jump 維持。
@@ -167,6 +185,6 @@
 
 ## 未解決（Step 3-4 残）
 
-- dirty 集中領域 0x1fef000（heap 終端近傍・38%）の書き込み元: **writer 一覧は網羅済（Step 3 補足4・5・DIA マッピング）**: E13b 完走 dump の 244 distinct rip → guest 215／runtime helper 22／unattributed 7（0xC46Exxxx garbage）。主力 guest 4 件（sub_001037D8／0010CA08／0010CD18／001166B0）含む。**残: top writer family の semantics 特定**（Steps 3-4）。静的 immediate 構成不在・pointer slot 2 件不一致は従来どおり（Step 3 補足2）。upper heap（callback floor 0x1F00000 と hard limit 0x2000000 の間）の per-frame scratch/work buffer 推測は維持。
-- **per-player y／velocity**: 候補 block 発見済（Step 3 補足7・P1 @ 0x01E76A18-A54／P2 @ 0x01E76EA8-EFC・dip float 係数＝screen-space y 候補・推測・isolation 確認済）。**残: field 級同定**（which dip field = y・capture sprite 位置 cross-reference）＋ velocity 候補の切り分け（推測は推測と明記したまま）。
+- dirty 集中領域 0x1fef000（heap 終端近傍・38%）の書き込み元: **writer 一覧は網羅済（Step 3 補足4・5・DIA マッピング）**ただし **frame≤2500 範囲限定の留保**（E13b window。battle 後期（frame>2500）の writer 集合は未観測 — E13 の 8400-target run は frame 2895 で kill 済 dump は不備）。244 distinct rip → guest 215／runtime helper 22／unattributed 7（0xC46Exxxx garbage）。主力 guest 4 件（sub_001037D8／0010CA08／0010CD18／001166B0）含む。**triage 済（Step 3 補足7・8）: top family = Ps2FastWrite32/128/64（host runtime fast store）＋ ieee754_rem_pio2f stub；guest 3 関数は sub_00260FE0=float4 copy まで特定、sub_00262750／sub_0026C4A0 は store-site 級・caller 引数追跡残**。**残: 0x1fef000 書込内容の caller 引数追跡＋top family semantics 完成**（Steps 3-4）。静的 immediate 構成不在・pointer slot 2 件不一致は従来どおり（Step 3 補足2）。upper heap の per-frame scratch/work buffer 推測は維持。
+- **per-player y／velocity**: 候補 block 発見済（Step 3 補足7・P1 @ 0x01E76A18-A54／P2 @ 0x01E76EA8-EFC・isolation 確認済）。**field 級同定は既存データで undecidable**（Step 3 補足8・根拠 a-d・タイミング相関のみ確認済）。**残: Probe A（hip template NCC 比例同定・推奨）または Probe B（runtime 診断）で field 級同定＋velocity 切り分け＋J1-only/J2-only 非対称の理由確認**（推測は推測と明記したまま）。
 - Step 2 シナリオ候補（S1/S2/S3/S6 有効・S4/S5 保留＋再設計）との動的照合＝Step 4（推測は推測と明記したまま確定へ昇格）。
