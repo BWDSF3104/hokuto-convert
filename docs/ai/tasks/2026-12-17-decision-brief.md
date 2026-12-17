@@ -51,9 +51,11 @@
 - B（次点・今すぐ実装）：得るもの＝乖離除去の早期化。失うもの・コスト＝主線統合 timing とずれる（ユーザー決定に反する）。
 - B でない理由：ユーザー決定が主線区切り後と明記。設計は完了済（最小変更案・変更箇所具体化・検証 run 設計あり・コード変更なし）。
 
-### 5. remainder delta 化 — 非既定化（保留）
+### 5. remainder delta 化 — **決定済（2026-12-17）: 非既定化**
 
-推奨は非既定化です。理由は、delta 単独の正味効果 ≈0（-0.001ms/F・range -0.005..+0.003・N=10）で測定可能な削減をもたらさず（static block の flag が RAM 書き込み毎に設定され skip が発火希少）＝「無益」だからです。以前の「ON arm が不安定と相関」は**順序・環境の交絡**（stall 三重反証: stall は delta 非起因・pre-existing・intermittent・N=10 も timeout）であり、delta の理由ではない（perf task: 推奨の理由は「不安定」から「無益」へ迁移）。
+**ユーザー決定確定（2026-12-17）: 非既定化。env `PS2X_REMAINDER_DELTA` 既定 OFF 維持・コード削除は今回なし・判断待ち項目から除外。詳細: `docs/ai/decisions/2026-12-17-remainder-delta-not-default.md`。**
+
+推奨は非既定化（決定として採用）。理由は、delta 単独の正味効果 ≈0（-0.001ms/F・range -0.005..+0.003・N=10）で測定可能な削減をもたらさず（static block の flag が RAM 書き込み毎に設定され skip が発火希少）＝「無益」だからです。以前の「ON arm が不安定と相関」は**順序・環境の交絡**（stall 三重反証: stall は delta 非起因・pre-existing・intermittent・N=10 も timeout）であり、delta の理由ではない（perf task: 推奨の理由は「不安定」から「無益」へ迁移）。
 
 - A（推奨・非既定化）：得るもの＝無益な既定化（benefit ≈0）の回避。失うもの・コスト＝ring メモリ ~0.13-0.26GB 削減機会（理論値・実測では常駐メモリ削減せず）。
 - B（次点・設計 pursued）：得るもの＝iop.owned 2MB skip の実現可能性。失うもの・コスト＝mutation site 監査＋プロトタイプ＋.114 gate（blocked・使用不可条件継続）の工数。
@@ -93,7 +95,7 @@
 - H4 の OS-level 機構（書き込み blocking vs AV scan vs descheduling 相関）— E の W vs R 比較（H4 予測帯）でのみ決着。項目 1 の推奨は変わらない（H4 が真でも偽でも E 先行は同じ）。
 - 候補#1 の現行 exe 正味（clean N=60 run 増による）— stall 修正後。項目 3 の保留判断を確定させる。
 - （解消）周期 checksum 判定 exe は照合済: 現行 canonical Release LTCG（vendor dc20313・manifest 9ff51d83c231084f・gate RELEASE_OK）が判定 exe、natfix build3（12-15）は非該当。A1 測定は実装が前提（項目 2・未確認ではない）。
-- **網羅性注記（brief 8項目外の判断待ち・承認要事項の棚卸し・backlog/current-task.tsv/known-issues 現行記載より）**: (1) ggpo-hid-controller-test タスク（current-task.tsv 行21）に「判断待ち2件・フォロー調査はユーザー判断」: ①決定論19フレーム過渡乖離（frames 8229-8247・8248再収束）の帰属—rollback/barrier recovery artifact or real gap（深計測要）②「試合終了後自動停止CPU戦」観察—online runner は scene/match/CPU 遷移を日志せず logs から確認不能。項目9追加ではなく未確認節に注記する理由: 両件はコントローラ検証のフォロー調査判断で性能/stall/online 主線判断（brief 8項目）周縁・①は項目4乖離機構(i)と別現象（過渡的再収束 vs 機構(i)の恒久乖離）。(2) backlog/tsv の他判断事項（incremental LTCG 既定化・シングル向け最適化・profiles 分離）は全て条件待ち（再提示条件記録済・休眠）、NAT 外部接続タイミングは項目8がカバー → 即時の未カバー判断は他無し。(3) 別に承認要のドキュメント不整合3件（維持・未修正・詳細は完了報告参照）: current-task.tsv 行17（g3「P2-b Stage 1 実装進行中」）stale／AGENTS.md:152 blocker 文言が現行主線と不整合／current-task.tsv 行19（perf-investigation）が C1 を「probe 進行中・決定論ゲート＋性能A/B 待ち」と記載だが C1 は完了済（既定ON adoption・flip ゲート全PASS・P1a drift0 PASS）。
+- **網羅性注記（brief 8項目外の判断待ち・承認要事項の棚卸し・backlog/current-task.tsv/known-issues 現行記載より）**: (1) ggpo-hid-controller-test タスク（current-task.tsv 行21）に「判断待ち2件・フォロー調査はユーザー判断」: ①決定論19フレーム過渡乖離（frames 8229-8247・8248再収束）の帰属—rollback/barrier recovery artifact or real gap（深計測要）②「試合終了後自動停止CPU戦」観察—online runner は scene/match/CPU 遷移を日志せず logs から確認不能。項目9追加ではなく未確認節に注記する理由: 両件はコントローラ検証のフォロー調査判断で性能/stall/online 主線判断（brief 8項目）周縁・①は項目4乖離機構(i)と別現象（過渡的再収束 vs 機構(i)の恒久乖離）。(2) backlog/tsv の他判断事項（incremental LTCG 既定化・シングル向け最適化・profiles 分離）は全て条件待ち（再提示条件記録済・休眠）、NAT 外部接続タイミングは項目8がカバー → 即時の未カバー判断は他無し。(3) 別に承認要のドキュメント不整合3件（維持・未修正・詳細は完了報告参照）: current-task.tsv 行17（g3「P2-b Stage 1 実装進行中」）stale／AGENTS.md:152 blocker 文言が現行主線と不整合／current-task.tsv 行19（perf-investigation）が C1 を「probe 進行中・決定論ゲート＋性能A/B 待ち」と記載だが C1 は完了済（既定ON adoption・flip ゲート全PASS・P1a drift0 PASS）。**[2026-12-17 訂正: 3件すべて修正済（commit 328dd19・ドキュメント整合更新の常設ルールも同時記録）]**
 
 ## 詳細参照
 

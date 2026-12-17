@@ -39,7 +39,7 @@
 | 候補 | 削減量 | 性能影響 | 備考 |
 |---|---|---|---|
 | ring slot 数削減（rollback window 縮小） | 線形（slot×実効サイズ） | rollback 深度減→resim 増・gameplay 影響 | N 低下。候補#1 と逆方向 |
-| **remainder delta化（主線）** | remainder ~6.75MB→変化分のみ | 主線計測待ち | 本調査と主線が直接接続 |
+| **remainder delta化（主線）** | remainder ~6.75MB→変化分のみ | 実測済: resident≈0（N=60 ON 2.28GB 対 OFF 2.25GB・ring ~0.13-0.26GB は理論値のみ）・**2026-12-17 非既定化決定** | 本調査と主線が直接接続 |
 | rdram delta encoding 強化 | slot あたり実効サイズ減 | encoding/decoding コスト（主線計測） | `rdramDeltaEncoded` 経路 |
 | rdram バッファプール化／lazy allocation | cold slot 分 | 初回 save コスト | warm saves 既存（:913） |
 | guest heap 上限見直し | 32MB 上限内 | ゲーム要求量依存 | G1 恒久定数（変更禁止領域・要相談） |
@@ -50,7 +50,7 @@
 
 - 主線は内存実測（delta エントリ size・ring 合計・プロセス実測）を行うため、本調査の内訳実測は主線の計測と共有できる。
 - remainder delta化自体が削減候補（表2行目）。主線の結果が本調査の削減量推定に直結。
-- 順序: **主線（remainder delta）のメモリ計測 → 本調査の内訳表確定 → 削減候補のトレードオフ数値化 → ユーザー判断**。
+- 順序: **主線（remainder delta）のメモリ計測 → 本調査の内訳表確定 → 削減候補のトレードオフ数値化 → ユーザー判断** — 状態（2026-12-17）: 主線メモリ計測完了（resident≈0）・remainder delta化は非既定化決定（decisions/2026-12-17-remainder-delta-not-default.md）・本順序のユーザー判断の remainder delta 分は決着済。
 
 ## 未解決・判断待ち
 

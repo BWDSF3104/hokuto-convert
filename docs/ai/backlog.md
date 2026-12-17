@@ -10,7 +10,7 @@
 
 ## P1 (High Priority)
 
-- [ ] **朝の判断材料 全件集約（2026-12-17・ユーザー判断待ち 8 項目）**: stall 実装承認（E 先行・単一 build 同梱）／周期 checksum A1（実装待ち・測定には実装が先）／候補#1 既定化（保留・現行 exe 再評価不均一）／乖離機構(i)（主線区切り後）／remainder delta（非既定化）／N=30（メモリ代替）／spu2.ram probe（#1 セット）／ホールパンチ（stall 検証後）。各推奨＋理由＋得るもの/失うもの＋次手順を集成。参照: `docs/ai/tasks/2026-12-17-decision-brief.md`。
+- [ ] **朝の判断材料 全件集約（2026-12-17・ユーザー判断待ち 8 項目・うち 2 項目は 2026-12-17 決着済で実質 6 項目）**: 周期 checksum A1（実装待ち・測定には実装が先）／候補#1 既定化（保留・現行 exe 再評価不均一）／乖離機構(i)（主線区切り後）／N=30（メモリ代替）／spu2.ram probe（#1 セット）／ホールパンチ（stall 検証後）。**決着済: stall 実装承認（2026-12-17 承認・実装済（nested 506d33b・main dc351ca）・build 完了・Phase 1 実行中）**／**remainder delta（ユーザー決定 2026-12-17 確定＝非既定化・env `PS2X_REMAINDER_DELTA` 既定 OFF 維持・コード削除なし・判断待ちから除外・詳細: `docs/ai/decisions/2026-12-17-remainder-delta-not-default.md`）**。各推奨＋理由＋得るもの/失うもの＋次手順を集成。参照: `docs/ai/tasks/2026-12-17-decision-brief.md`。
 
 ## P2 (Normal Priority)
 

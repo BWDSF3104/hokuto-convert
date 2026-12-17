@@ -1,6 +1,6 @@
 # C1 以外の性能改善候補 — 外部調査の評価記録（2026-12-16・task 登録済）
 
-> **状態更新（2026-12-16・adoption 後）**: 着手判断済み（ユーザー決定）→ 不足分候補として **task `2026-12-16-perf-shortfall-candidates` 登録**（pre 計測3点 → 効果/リスク順に1つずつ: **full base 間隔延長先頭**・rollback 復元 chain 長＋load p95/p99 計測含め → remainder 差分化）。**IPU/GIF batching は C1 scope=all に内含済**（per-call 62ns 中 ipu 25-26ns＋gif 16-17ns ≈ 66% が adopted flip で既に遅延済み）→ **候補外**。**rolling base／non-temporal store は実測根拠なしで計画値不入り**（pre 計測の LLC/DTLB＋cache 汚染実測が前提・外部精査どおり楽観的見積り）。C1 採用状態: **既定ON**（decisions/2026-12-16-c1-adoption-default-on.md・wall 0.95±0.16ms/F・目標 ~1.3ms に対し不足 ~0.35ms・counter乖離 ~1.18ms/F は per-frame 計装で解明候補）。
+> **状態更新（2026-12-16・adoption 後）**: 着手判断済み（ユーザー決定）→ 不足分候補として **task `2026-12-16-perf-shortfall-candidates` 登録**（pre 計測3点 → 効果/リスク順に1つずつ: **full base 間隔延長先頭**・rollback 復元 chain 長＋load p95/p99 計測含め → remainder 差分化）。**IPU/GIF batching は C1 scope=all に内含済**（per-call 62ns 中 ipu 25-26ns＋gif 16-17ns ≈ 66% が adopted flip で既に遅延済み）→ **候補外**。**rolling base／non-temporal store は実測根拠なしで計画値不入り**（pre 計測の LLC/DTLB＋cache 汚染実測が前提・外部精査どおり楽観的見積り）。C1 採用状態: **既定ON**（decisions/2026-12-16-c1-adoption-default-on.md・wall 0.95±0.16ms/F・目標 ~1.3ms に対し不足 ~0.35ms・counter乖離 ~1.18ms/F は per-frame 計装で解明候補）。**remainder 差分化: ユーザー決定確定（2026-12-17）＝非既定化**（実測: net≈0（-0.001ms/F・range -0.005..+0.003・N=10）・常駐メモリ削減≈0（N=60 ON 2.28GB 対 OFF 2.25GB）・dirty flag が RAM 書き込み毎に立ち skip 発火希少 → 見積り前提（40-80% skip→0.28-0.55ms/F）不成立。env `PS2X_REMAINDER_DELTA` 既定 OFF 維持・コード削除なし・詳細 decisions/2026-12-17-remainder-delta-not-default.md）。
 
 ユーザー提供の外部調査（C1 以外の性能改善手段）を記録＋評価したもの。**着手判断は C1 修正後の不足分を見てからユーザー判断**（自己判断で同時実装しない・2026-12-16 ユーザー指示）。数値はすべて**見積り**であり、実測裏取り before 採用判断。C1 切り分け（c1_scope_1_build・進行中）とは独立に積めるのが利点。
 
@@ -20,7 +20,7 @@
 | 候補 | 削減見込み | 工数 | 決定論リスク | 評価（現行コードとの関係） |
 |---|---|---|---|---|
 | **full base 間隔延長 10→60** | 0.15〜0.22ms | S | 低〜中 | save-full 間隔の延長（full save 減・delta 増）。SAVE_PROFILE で saveFull n=1650 vs saveDelta n=14850（約1:9）→ 1:60 へ。即効だが delta 再構築コストの増減は実測要。 |
-| **remainder 差分化** | 0.30〜0.55ms | M | 中 | save-prof「remainder」節（delta 時 ~941us/save）の差分化。**実サイズ次第**（着手前計測1の save 分解が前提）。 |
+| **remainder 差分化**（**決定 2026-12-17: 非既定化**） | 0.30〜0.55ms→**実測 net≈0**（見積り前提不成立） | M | 中 | save-prof「remainder」節（delta 時 ~941us/save）の差分化。**実サイズ次第**（着手前計測1の save 分解が前提）。 |
 | **VPU/GIF batching** | 保守的 0.40ms | M | **中** | **C1 の scope=ipugif 切り分けが直接の材料**（IPU/GIF 遅延が乖離するなら同リスク）。名称は**IPU で確定**（第5弾・advanceEeTimers＝IPU advance・VPU と別物）→ 0.40ms は裏付け不足・IPU/GIF batching として再評価するか VPU 対象なら別候補化。 |
 | **non-temporal store** | 0.10〜0.25ms | S〜M | 低〜中 | save コピー（rdram 転写）のストリーミングストア（キャッシュ汚染回避）。write-once バッファで妥当性おおむね保てるが、LLC/DTLB カウンタ（前提3）で効果確認。 |
 | **ホスト GS 描画スレッド分離** | 0.20〜0.50ms | M〜L | 中 | **要プロファイル**。注: 既存の GS worker あり（main.cpp:1234 "GS worker"）→ 完全な未分離ではなく更なるデカップリングか。GS タイミングの決定論リスク。 |
