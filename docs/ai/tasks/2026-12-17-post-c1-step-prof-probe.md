@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-17
-**Next Action**: 計装完了＋nested commit bf3d4ce（clean gate 通過・local-only）＋build 実行中（probe_stepdeep_build・pid 2108・~11:00 JST 起動・LTCG ~15-30min・pre-build exe 60,119,552B @09:15:42）: build 完了通知→build 成功実確認（manifest/flagcheck/run-exe-gate/exe 更新日時サイズ）→probe run（.104・battle 窓・STEP_DEEP=1＋FRAME_PROF=1＋SAVE_PROFILE=1＋INPUT_LOG=1＋delta ON N=10＋E OFF＋EK OFF・clean 確保 cap ~3）→解析（内訳＋IOP sizing＋hot path＋dirty 分布＋depth 3/7 対応・probe step 膨張 ~5-6% 明記）→native-first 移行次手順提示（semantic 抽出最初 probe＋ソース管理整備＋旧禁止解除範囲具体化）→sizing 報告＋採用判断はユーザーへ返す
+**Next Action**: build 検証済（exit 0 + exe 57099776B @11:57:59 + manifest 165b34fa flagcheck PASS + run-exe-gate RELEASE_OK + 計装 string PS2X_STEP_DEEP/[step-deep] exe 内 byte 検索確認・control 5/5）+ probe run 起動済（probe_stepdeep_run_104・pid 19300・attempt 1/3・phase 1 e_off・dot104・2seat 実行中 pid4260/16000・log で probe exe 参照確認＝exe_mtime 11:57:59/57099776B）-> run 完了通知待ち（ポーリングしない）-> 解析（[step-deep] 内訳 + IOP sizing + hot path + dirty 分布 + depth 3/7 削減量対応・probe step 膨張 ~5-6% 明記）-> native-first 移行次手順全面提示（semantic 抽出最初 probe + ソース管理整備 + 旧禁止解除範囲具体化）-> sizing 報告 + 採用判断ユーザーへ返す
 
 ## 意図 / 背景
 
