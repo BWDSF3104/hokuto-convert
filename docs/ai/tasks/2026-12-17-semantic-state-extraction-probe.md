@@ -1,9 +1,9 @@
 # 主線2: semantic state 抽出 probe（Semantic State Extraction Probe）
 
 **Date**: 2026-12-17
-**Status**: 進行中（14r 集約 y-watch rebuild完了＋attempt-4b等価性確認済・smoke run pid 18304 進行中）
+**Status**: 進行中（14r 集約 y-watch rebuild＋smoke 非侵入性確認＋attempt-4b 等価性確認済・測定ホスト判断待ち）
 
-**Next Action**: smoke通知→集約非侵入性確認→測定ホスト判断（推奨B: 2seat loopback＋集約形）→P1 jump測定→field級y判定→docs整合→commit/push
+**Next Action**: 測定ホスト判断（推奨B: 2seat loopback＋集約形）→P1 jump 測定→field 級 y 判定→docs 整合→commit/push
 ## 目的
 
 native-first 移行（`reference/approach-native-rethink-design.md`）の主線 step2。ゲストコード改変を最小化しつつ、GGPO ロールバックの保存対象を **full rdram snapshot（32MB）から semantic state（主要状態 KB級）へ** 移行する前提として、ゲームの semantic state（位置・体力・タイマ・ゲージ・record 等）のメモリ上の場所（アドレス↔意味）を特定する。目標は完全抽出の証明ではなく **主要状態 KB級抽出＋漏れ検出＋安全網で実対戦 desync しない水準**（ユーザー確定 2026-12-17）。
@@ -809,7 +809,7 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 - **env 仕様（既定 OFF）**: `PS2X_TRACE_GPR_AGG=1`＋`PS2X_TRACE_GPR_WIN="start,end"`（frame window）＋`PS2X_TRACE_GPR_SIDE=p1|p2`。OFF 時 = 明細モード・既定挙動とも不変（独立 gate・cached-bool）。
 - **決定論影響**: counter 増分と整数集約は observation-only（挙動変化なし）・window 中 I/O ゼロ・出力 exit のみ → 決定論／同期への影響なし。切り戻し = env unset または 2 ファイル revert。
 - **window 具体化（実証シナリオ由来）**: P1 = UP 8200-8215／airborne 8215-8240／着地 8240-8260 → **WIN 8150-8300・SIDE p1**（全 frame > entry 5501＝対戦到達後に有効化）。P2（別 run）= UP 8300-8315 → **WIN 8250-8400・SIDE p2**。
-- **検証**: dev bufywatch ツリー増分 rebuild **完了**（sstate_14r_build・exit 0・38s・2026/12/18 0:03:12 JST）→ exe 56,101,376B（旧 56,100,352B・+1,024B）→ build log `[1/4] ps2_runtime.cpp.obj` 再コンパイル確認＋`.lib` 内 findstr `PS2X_TRACE_GPR_AGG`／`PS2X_SCHED_DETERMINISTIC` 両方 hit → 集約コードリンク確認（exe 直 findstr は 56MB binary 制約で不発だが lib 経由で十分）。attempt-4b（OFF 対照）**等価性確認済**（14q 節参照・y-watch ON/OFF 差ゼロ・5501 構造的 break）。**集約 smoke run 投入**: `sstate_14r_smoke`（pid 18304・~0:05 JST）= dev bufywatch exe（f0c5913）＋PS2X_TRACE_GPR_AGG=1＋WIN 8150-8300＋SIDE p1＋single-process（14q 同一構成・差分は TRACE_GPR→TRACE_GPR_AGG+WIN+SIDE のみ）→ 期待: 5501 構造的 break 同一＋clean exit（集約コード非侵入性確認・window 未到達のため slot 0）→ 通知待ち。
+- **検証**: dev bufywatch ツリー増分 rebuild **完了**（sstate_14r_build・exit 0・38s・2026/12/18 0:03:12 JST）→ exe 56,101,376B（旧 56,100,352B・+1,024B）→ build log `[1/4] ps2_runtime.cpp.obj` 再コンパイル確認＋`.lib` 内 findstr `PS2X_TRACE_GPR_AGG`／`PS2X_SCHED_DETERMINISTIC` 両方 hit → 集約コードリンク確認（exe 直 findstr は 56MB binary 制約で不発だが lib 経由で十分）。attempt-4b（OFF 対照）**等価性確認済**（14q 節参照・y-watch ON/OFF 差ゼロ・5501 構造的 break）。**集約 smoke run 投入**: `sstate_14r_smoke`（pid 18304・~0:05 JST）= dev bufywatch exe（f0c5913）＋PS2X_TRACE_GPR_AGG=1＋WIN 8150-8300＋SIDE p1＋single-process（14q 同一構成・差分は TRACE_GPR→TRACE_GPR_AGG+WIN+SIDE のみ）→ 期待: 5501 構造的 break 同一＋clean exit（集約コード非侵入性確認・window 未到達のため slot 0）。**結果（確定・00:10:04 JST）**: exit 0・wall 47s・err.log 47 行＝attempt-4b（OFF）と構造的完全一致（入力注入 5+2 entries・state-load 4400 ok・enum=1@4623→enum=2@5501・peer sync timeout 30s・loop end 5501）。`[trace:gpr]`／集約出力 **0 行**（window 8150-8300 未到達・slot 0・destructor 無出力＝設計どおり）。**集約コード非侵入性確認**: frame counter 5501 frames 増分無 クラッシュ・window check 全 store 正当却下・destructor clean exit・OFF 対照と機能的等価（read_ms 644 vs 56 = dev exe timing 差・機能差なし）。
 - **構造的制約（attempt-4 確定の carry）**: single-process・peer 無しは battle を越えられない（peer sync break・frame 5501）→ single-process では jump window 計測不能 → **測定ホストは判断点**: (A) no-session local-battle flag（dispatch 未検証）／(B) 2seat GGPO loopback（battle 進行実証済・集約形は window 中 I/O ゼロで KI-46 負荷族を除去）→ **推奨 (B)**（新規コードリスクなし・freeze 因子の I/O 側に対応）／(A) は single-process 忠実の代替（dispatch 検証要）。固まる場合の切り分け対象 = 範囲判定 hook 自体／集約処理／frame 有効化処理（指示）。
 - **次 route 推奨（判断待ち）**: (i) **y-watch 負荷分離 run**: `PS2X_TRACE_GPR=2` = buffer-only（cerr flush 無し）＋buffer mutex（interleaved 破損修正）追加・dev rebuild（~2 分）・GGPO ON で 14o 同等再 run → I/O 負荷 vs hook overhead の分離・**推奨**（最安の決定的分離・env gate・既定 OFF 不変・ KI-46 族への直接答）。(ii) local battle code flag（battle entry で session skip）: GGPO storm 無しで store 取得可だが step dispatch（main.cpp:2080 else 帰属）未検証＝変更リスク高・fallback。(iii) 2seat GGPO＋y-watch OFF = store 無し＝field-y デッドエンド。**freeze しない最小構成が確認できるまで field 級 y を同一 runへ詰め込まない（指示遵守）**。
 - **todo stale**: 再確認＝なし。
