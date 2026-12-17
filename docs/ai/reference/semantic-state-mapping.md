@@ -388,7 +388,7 @@
 
 **y-watch 検証（候補級・実 progress）**: store イベントcapture 成功 — Run 1 seat1 **458 行**（rc=4×29 rollback replay 込み）／Run 2 seat1 **197** + seat2 **197** = **394 行**（rc=4 ゼロ＝clean forward 実行・seat2=P2 視点で lockstep 一致）。**writer family runtime 確認＝14c 静的解析と一致**: sub_0013AB40（pc=0x13abd8/fc/0x13ac20/ac44・ra=0x13ab8c・最頻出 n=86-87）／sub_0013AD40（pc=0x13ae40/64/88/ac）／sub_0013A9E0（pc=0x13a9e8）／sub_0013B180（pc=0x13b1fc/08）＋ minor（0x131c68/0x135f4c/0x13ad94/e0c/e14/e1c）。**P2 block pre-battle 構造**: 0x1e76ea8-efc に [4 float][0][1][0][half-float] 繰り返し（stride 0x18）・4-float group = x-scale 値（679-985）・sub_0013AD40 が write。
 
-**stall blocker（battle phase データ取得不能）**: 両 run とも **frame 5505／scene enum=2／inBattle=0 で決定論 stalled**（battle 未開始）。scene enum 進行 = 0（frame 0）→1（4627）→2（5505）・inBattle は全程 0。out.log（vsyncs 5120）は 19:35:16 以降進行停止（~6分 hard stall）→ 900s timeout exit 2（Run 1）／manual kill（Run 2・runner 0 remaining 確認）。**write-trace 起因でない**（Run 2 は write-trace OFF で同一 stall）・rc=4 ゼロ（Run 2）は rollback storm も排除。**inBattle=0 = battle 未開始** → walk/jump/attack 入力は battle 開始前にて無効化・battle phase 項目すべて未取得。**候補原因（未確定・separate 診断要）**: (a) **ninja dev exe 挙動**（Run A は release_ltcg exe で完走 exit 0・release-exe gate は dev/Custom/no-LTCG exe の挙動差を警告）、(b) シナリオ walk タイミング（5200 は Run A の 6500 より早期・battle 準備前入力が戦況遷移を邪魔した可能性）、(c) 既存 GGPO pacing 脆弱性（stall-vulnerability-investigation 記録・ただし通常は後段 frame 13000-15700・今回は 5505 で早期）。
+**stall blocker（battle phase データ取得不能）**: 両 run とも **frame 5505／scene enum=2／inBattle=0 で決定論 stalled**（battle 未開始）。scene enum 進行 = 0（frame 0）→1（4627）→2（5505）・inBattle は全程 0。out.log（vsyncs 5120）は 19:35:16 以降進行停止（~6分 hard stall）→ 900s timeout exit 2（Run 1）／manual kill（Run 2・runner 0 remaining 確認）。**write-trace 起因でない**（Run 2 は write-trace OFF で同一 stall）・rc=4 ゼロ（Run 2）は rollback storm も排除。**inBattle=0 = battle 未開始** → walk/jump/attack 入力は battle 開始前にて無効化・battle phase 項目すべて未取得。**候補原因（14h 検証ミス確定で優先順位訂正・stall 切り分けは再 run 実施中）**: **(0) 最有力〔検証ミス確定〕: シナリオの battle entry preamble 欠落＋entry 前入力** — 実証済み entry 手順（task file 行163: `3000:3075@DOWN|4500:4540@START`・probe 実測 entry ~5505・B0=5600）から 14g シナリオは `3000:3075@DOWN` preamble を脱落＋RIGHT@5200 を **entry（~5505）前**に配置 → stall が entry frame 5505/inBattle=0 で発生と整合（Run A は同 preamble＋RIGHT@6500=entry 後で完走 exit 0・entry ~5505 実測）。**(a) ninja dev exe 挙動**（Run A は release_ltcg exe で完走・release-exe gate は dev exe 挙動差警告）— **14g シナリオが実証済みでなかったため未検証**（preamble 欠落と交絡・切り分け不能）、(b) シナリオ walk タイミング（5200 entry 前＝(0) に統合）、(c) 既存 GGPO pacing 脆弱性（stall-vulnerability-investigation・通常後段 frame 13000-15700・intermittent・今回は 5505 決定論的なので低端圧）。**→ (0) を直した再 run（14h・実証済み部品合成・y-watch 14g 実装そのまま）で切り分け中**: entry 到達（inBattle=1）なら (0) 確定・未到達なら (a)/(c) へ。**推測は推測と明記**: (0) の「preamble 欠落が原因」は scenario 逸脱が確定済みの因果仮説で、再 run 実測で確定する（未確定）。
 
 **項目別結果（14f 設計項目・確定／候補／判定不能・根拠分離）**:
 
@@ -406,6 +406,22 @@
 **決定論影響／切り戻し**: y-watch は observation-only（実 write は caller 実行）・env 既定 OFF（Run 2 が write-trace OFF でも stall = y-watch/write-trace 非起因を実証）→ **OFF 時既定挙動不変・決定論不変**（code review 検証: cached-bool gate＋追加のみ差分・OFF = if-block skip・既存 watch と同型で確立済 pattern）。empirical OFF run は budget/stall 因此見送り（code review で十分と判断）。**切り戻し** = env 未設定（`PS2X_TRACE_GPR` unset）＋コード revert（ps2_runtime.h 単一ファイル・33 行追加のみ・他ファイル無変更）。
 
 **Next（stall 解消優先・battle phase データは stall 解消が前提）**: 候補経路 = (a) ninja dev exe の battle entry 検証（release_ltcg との比較・dev exe が battle 入らない可能性）、(b) シナリオ調整（walk を battle 準備後へ遅延・Run A タイミング 6500+ 整合）、(c) release_ltcg exe へ y-watch 反映 rebuild（heavy build 20-40 分・release-exe gate 準拠）。**本ターンは未実施（budget・stall 原因未確定のため route 選択はユーザー判断）**: どれで再 run するか＋release rebuild 要不要を判断待ち。
+
+## 補足 14h — preamble 修正再 run（2026-12-17・run 完走したが battle 機能的未達・全項目判定不能・ユーザー指示3 で停止）
+
+**再 run（14h・tag `sstate_14h_1`・preamble 修正・y-watch 14g 実装そのまま・新規コード変更なし・ninja dev exe）**: シナリオ P1 `3000:3075@DOWN|4500:4540@START|6500:6650@RIGHT|7100:7130@SQUARE|7300:7355@RIGHT|7370:7400@TRIANGLE+CIRCLE|7500:7555@RIGHT|7570:7600@TRIANGLE+CIRCLE|8200:8215@UP`／P2 `4500:4540@START`・dump 46・capture 22/seat・Target 8500。**結果 exit 0・wall_s=378・両 seat code=0・`[online] loop end frames=8500 inBattle=1`**（14g の hard stall（5505 凍結 inBattle=0）は解消・run 完走・5505 通過）。全 9 action 入力反映済（input reflection・DOWN/START/RIGHT/SQUARE/RIGHT/TRIANGLE+CIRCLE/RIGHT/TRIANGLE+CIRCLE/UP・mask 記録）。
+
+**しかし battle 機能的未達（独立証拠の矛盾・visual 決定的）**:
+- **visual**: captures f6000-f7585（実フレーム 405-502KB）は **title/attract 画面**（北斗の拳ロゴ＋「審判の双蒼星 拳豪列伝」＋copyright・**battle HUD/体力バー/キャラ戦闘 Pose 不在**）→ run は battle シーンに未到達（或いは title へ復帰）。f8180-8245（jump window）**blank（2-8KB）**・f7615 半 blank（21KB）・f8260 のみ実（385KB）。
+- **ゲーム状態凍結**: P1 health 0x00AAED58=192／P2 health 0x00AB0D78=192／A60 camera 0x00308A60=320.00 **全フレーム 6500-7500 一定**（hit 7100 減少なし・walk 6500 camera 移動なし）→ 入力は注入済だが **ゲーム状態に未反映**（GGPO desync 凍結・推測）。
+- **y-watch battle phase store ゼロ**: [trace:gpr] 全 154 行が **pre-battle 初始化**（log 行 54-237・RIGHT 6500=行1911 より前）に集中・P1 dip block 0x01E76A18-A54 無 store・battle phase（walk/hit/vanish/jump）store ゼロ → **y-watch jump dip 未取得**。
+- **inBattle=1 フラグは visual と矛盾**: loop end inBattle=1 だが captures は title 画面（HUD なし）＋状態凍結 → フラグは unreliable（desync artifact・推測と明記）。
+
+**結論: 全 battle-phase 項目判定不能**（y-watch jump dip／P2 health／七星 lamp／world x scale／camera clamp — battle シーン凍結・データなし）。**preamble 修正は 14g hard stall は解消した（run 完走・5505 通過）が、battle 機能的 entry は未達成**。
+
+**根本原因（未確定・推測は推測と明記）**: run は title/凍結状態＋GGPO 深刻 lag（ping_ms 63982・local_behind）で停止。候補: (a) ninja dev exe の battle entry 挙動（Run A は release_ltcg exe で battle 到達・health drop 実測済・本 run は ninja dev で title 残留）、(b) GGPO desync/pacing 脆弱性（既存・本 run は freeze として顕在化・desync は entry 5505 開始＝最初の dump 6500 より前→dump I/O ではなし）、(c) シナリオ（vanish/jump 追加 action）。**preamble ではなし**（修正済・run 完走）。
+
+**ユーザー指示3 どおり停止（entry 機能的未達）**: 再 run せず・release rebuild（heavy route）実施せず・判断材料として報告。**不足証拠 = 機能的 battle run**（battle シーン HUD capture＋health/camera 変動＋y-watch battle store＋jump window 実フレーム）。**次 route はユーザー判断待ち**: (a) ninja dev exe battle entry 検証（release_ltcg 比較）／(b) GGPO desync 調査／(c) シナリオ簡素化。zoom・S4/S5・.114・診断 poke・ハイジャンプ保留維持。Strata 停止しない。
 
 ## 未解決（Step 3-4 残）
 
