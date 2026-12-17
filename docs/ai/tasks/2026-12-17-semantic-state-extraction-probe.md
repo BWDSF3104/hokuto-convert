@@ -1,8 +1,8 @@
 # 主線2: semantic state 抽出 probe（Semantic State Extraction Probe）
 
 **Date**: 2026-12-17
-**Status**: 進行中（Step 2: S1/S2/S3/S6 有効・S4 増=部分有効証拠・S4 減/S5 発動確認不能（E2・100% 未達）・原因 (a) 開幕増加なし確定・E3 投入済（pid 16164）・完了通知待ち／Steps 3-4 進行中）
-**Next Action**: step2_E3 完了通知待ち → hit 毎 capture visual 判定（バニシングストライク ×5 で 100% 到達＋bar 表示カウント）＋R1 消費 window 判定 → シナリオごと記録（コマンド入力／溜め回数／確認した状態変化／観測候補領域）→ 到達確認不能なら無効記録＋追加修正（cycle 数増加／バニシング guard 50%×2）＋再実行 → semantic-state-mapping.md 更新 → Steps 3-4 継続
+**Status**: 進行中（Steps 3-4 静的解析進行: mapping に関数3件＋絶対アドレス参照記録（推測明記）／step2_E3 実行中（pid 16164）・完了通知待ち／S4/S5 保留＋具体コマンド再設計）
+**Next Action**: step2_E3 完了通知待ち → hit 毎 capture visual 判定を最優先（バニシングストライク ×5 で 100% 到達＋bar 表示カウント＋R1 消費 window）→ シナリオごと記録。並行で Steps 3-4 継続: 残ホット PC（0x25bc20／0x290f30／0x297c60／0x26da60）本体サンプル＋行 ~2256／0x3088D0 参照関数の境界マップ＋dirty 0x1fef000 書き込み元特定 → semantic-state-mapping.md 更新（推測明記）→ Step 4 動的安全認
 
 ## 目的
 
