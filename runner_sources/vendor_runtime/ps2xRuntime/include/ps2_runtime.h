@@ -242,6 +242,63 @@ inline uint8_t ps2PathWatchExtractByteFromWrite(uint32_t writeAddr, uint32_t wat
     return static_cast<uint8_t>((valueHi >> ((byteIndex - 8u) * 8u)) & 0xFFu);
 }
 
+// Buffered y-watch (supplement 14o, KI-46 pattern): range hits append to a fixed memory
+// buffer and are written out in bulk at the kill-safety valve (every kValve appends) and at
+// process exit (buffer destructor). No per-hit cerr/endl/flush/synchronous I/O and no
+// per-hit allocation. Overflow drops further hits and records the dropped count (loss is
+// recorded, not silent). Namespace scope: MSVC rejects static data members of a
+// locally-defined (function-scope) class (C2246 - 14o build failure, 2026-12-17).
+struct TraceGprBuffer
+{
+    static constexpr size_t kCap = 262144u;   // ~11.5 MiB BSS
+    static constexpr size_t kValve = 256u;    // kill-safety valve interval
+    uint32_t addr[kCap];
+    uint32_t size[kCap];
+    const char *op[kCap];
+    uint64_t value[kCap];
+    uint32_t pc[kCap];
+    uint32_t ra[kCap];
+    uint32_t sp[kCap];
+    uint64_t totalStored = 0u;
+    uint32_t count = 0u;
+    uint32_t dropped = 0u;
+    bool overflow = false;
+    bool summaryPrinted = false;
+    void flush(bool final)
+    {
+        if (count == 0u && !(final && dropped > 0u && !summaryPrinted))
+        {
+            return;
+        }
+        for (size_t i = 0; i < count; ++i)
+        {
+            std::cerr << "[trace:gpr] addr=0x" << std::hex << addr[i]
+                      << " size=" << std::dec << size[i]
+                      << " op=" << op[i]
+                      << " value=0x" << std::hex << value[i]
+                      << " pc=0x" << std::hex << pc[i]
+                      << " ra=0x" << std::hex << ra[i]
+                      << " sp=0x" << std::hex << sp[i]
+                      << std::dec << "\n";
+        }
+        count = 0u;
+        if (final && !summaryPrinted)
+        {
+            summaryPrinted = true;
+            std::cerr << "[trace:gpr:summary] cap=" << kCap
+                      << " total_stored=" << std::dec << totalStored
+                      << " dropped=" << dropped
+                      << " overflow=" << (overflow ? 1 : 0)
+                      << std::endl;
+        }
+        std::cerr << std::flush;
+    }
+    ~TraceGprBuffer()
+    {
+        flush(true);
+    }
+};
+
 inline void ps2TraceGuestWrite(uint8_t *rdram,
                                uint32_t guestAddr,
                                uint32_t size,
@@ -265,20 +322,32 @@ inline void ps2TraceGuestWrite(uint8_t *rdram,
     {
         static constexpr uint32_t kP1BlkLow = 0x01E76A00u, kP1BlkHigh = 0x01E76AC0u;
         static constexpr uint32_t kP2BlkLow = 0x01E76E80u, kP2BlkHigh = 0x01E76F50u;
-        static uint32_t s_traceGprLogCount = 0u;
+        static TraceGprBuffer s_traceGprBuf;  // single instance (namespace-scope type; function-local static in inline fn); dtor flushes at exit
         const bool inP1 = guestAddr < kP1BlkHigh && kP1BlkLow < guestAddr + size;
         const bool inP2 = guestAddr < kP2BlkHigh && kP2BlkLow < guestAddr + size;
-        if ((inP1 || inP2) && s_traceGprLogCount < 32768u)
+        if (inP1 || inP2)
         {
-            std::cerr << "[trace:gpr] addr=0x" << std::hex << guestAddr
-                      << " size=" << std::dec << size
-                      << " op=" << op
-                      << " value=0x" << std::hex << valueLo
-                      << " pc=0x" << (ctx ? ctx->pc : 0u)
-                      << " ra=0x" << (ctx ? static_cast<uint32_t>(_mm_extract_epi32(ctx->r[31], 0)) : 0u)
-                      << " sp=0x" << (ctx ? static_cast<uint32_t>(_mm_extract_epi32(ctx->r[29], 0)) : 0u)
-                      << std::dec << std::endl;
-            ++s_traceGprLogCount;
+            if (s_traceGprBuf.count < TraceGprBuffer::kCap)
+            {
+                s_traceGprBuf.addr[s_traceGprBuf.count] = guestAddr;
+                s_traceGprBuf.size[s_traceGprBuf.count] = size;
+                s_traceGprBuf.op[s_traceGprBuf.count] = op;
+                s_traceGprBuf.value[s_traceGprBuf.count] = valueLo;
+                s_traceGprBuf.pc[s_traceGprBuf.count] = ctx ? ctx->pc : 0u;
+                s_traceGprBuf.ra[s_traceGprBuf.count] = ctx ? static_cast<uint32_t>(_mm_extract_epi32(ctx->r[31], 0)) : 0u;
+                s_traceGprBuf.sp[s_traceGprBuf.count] = ctx ? static_cast<uint32_t>(_mm_extract_epi32(ctx->r[29], 0)) : 0u;
+                ++s_traceGprBuf.count;
+                ++s_traceGprBuf.totalStored;
+                if (s_traceGprBuf.count % TraceGprBuffer::kValve == 0u)
+                {
+                    s_traceGprBuf.flush(false);  // kill-safety valve: bulk write, not per-hit
+                }
+            }
+            else
+            {
+                s_traceGprBuf.overflow = true;
+                ++s_traceGprBuf.dropped;
+            }
         }
     }
     // Stack-range write watch (saved-ra / low stack). Observation-only (the actual write

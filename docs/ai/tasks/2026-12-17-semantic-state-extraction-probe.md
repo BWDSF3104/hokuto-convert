@@ -1,9 +1,9 @@
 # 主線2: semantic state 抽出 probe（Semantic State Extraction Probe）
 
 **Date**: 2026-12-17
-**Status**: 進行中（主線2 Steps 3-4・14n: dev minimal y-watch OFF → PASS（battle 到達・独立証拠）→ 差分因子 = y-watch ON（単一対比較・候補主）＋機構候補 KI-46 級（推測）＋flakiness 副候補排除できず・field 級 y は依然判定不能（dev run は y-watch OFF 必須 = data 矛盾））
+**Status**: 進行中（14o build 4度目＋14p 指示受領）
 
-**Next Action**: ユーザー判断待ち: (ii) y-watch 入り release rebuild（KI-46 級 risk 含む・Strata 条件）／y-watch バッファ化修正（コード変更・KI-46 pattern）／y-watch 負荷 rate 切り分け run 設計／その他・判断前に run／rebuild／コード変更開始しない
+**Next Action**: sstate_14o_build 通知待ち→exe 確認→14o run（step2_14o_run.ps1・TRACE_GPR=1）→解析→14p（.114 release rebuild→release 測定）→docs 整合→commit/push
 ## 目的
 
 native-first 移行（`reference/approach-native-rethink-design.md`）の主線 step2。ゲストコード改変を最小化しつつ、GGPO ロールバックの保存対象を **full rdram snapshot（32MB）から semantic state（主要状態 KB級）へ** 移行する前提として、ゲームの semantic state（位置・体力・タイマ・ゲージ・record 等）のメモリ上の場所（アドレス↔意味）を特定する。目標は完全抽出の証明ではなく **主要状態 KB級抽出＋漏れ検出＋安全網で実対戦 desync しない水準**（ユーザー確定 2026-12-17）。
@@ -732,6 +732,22 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 - **判定**: 確定 = 14n battle 到達＋OFF 実証／対比較（14l ON FAIL vs 14n OFF PASS・同一シナリオ）→ **差分因子 = y-watch ON**（n=1 per arm）。候補（主）= y-watch 計装側（機構候補 KI-46 級 = 推測・未検証）／候補（副）= dev flakiness（排除できず）。判定不能 = 機構・release＋ON・dev＋OFF 反復。不足証拠 = rate 切り分け run／release＋ON／dev＋ON 反復。
 - **示唆と停止**: dev run は y-watch OFF 必須 → data 矛盾／y-watch ON は KI-46 級 risk（(ii) も同）→ バッファ化修正 = 候補コード変更（ユーザー判断・不適用）。**(ii) へ進まず停止**・実施はユーザー判断待ち。単一 run 過大一般化しない。
 - 詳細: mapping 補足14n。
+
+### 14o バッファ化 y-watch 実装＋dev 再測定 build（進行中・2026-12-17・ユーザー判断（バッファ化再測定）・vendor local commit＋runner_sources 同期）
+
+- **実装**: `ps2TraceGuestWrite` の range hit を per-hit cerr+endl → 固定バッファ append へ（KI-46 pattern）: `TraceGprBuffer`（kCap=262144 ≈11.5MiB BSS・kValve=256 kill-safety valve bulk flush・exit destructor flush・`[trace:gpr:summary] cap=/total_stored=/dropped=/overflow=` 行・溢れ時 drop＋dropped 計上）。ログ行形式は v1 と同一・env 既定 OFF 不変（cached-bool gate）。frame は hook 内取得不可（global frame counter 不在＝不足証拠）。vendor commit 772fa3b（バッファ化）→ **C2246 修正 d4174b3**: MSVC は function-local クラスの静的データメンバ不可 → struct を namespace スコープへ移動（instance は function-local static のまま・単一インスタンス維持）。
+- **OFF 既定不変の理由**: OFF 時は append 皆無 → count=0／dropped=0 → `flush(true)` が early return（summary 行なし）・store オーバーヘッドゼロ・挙動変化ゼロ（code review 確認済・checksum A/B 副次は未実施）。
+- **build saga（dedicated BuildDir `scratch/build/PS2Recomp_unified_dev_noltcg_ninja_bufywatch`・既存 exe 非上書き）**: 失敗1 = background job の PATH に ninja/compiler 無し（configure fail）→ ツールチェーン絶対パス明示（作業中 cache と同一: ninja 8.3 path・cl/link 14.44.35207）。失敗2 = try-compile link の rc.exe/mt.exe 欠如（configure fail）→ configure を vcvars64 経由（cmd /c）＋guard を CMakeCache.txt → build.ninja（成功時のみ生成）へ変更。失敗3 = C2246（上記）→ struct namespace スコープ化＋単一 TU 検証（`game_overrides.cpp.obj` 再ビルド 22:04:51・598,005B）。**4 度目投入 pid 18420 進行中**（log `scratch/sstate_14o_build.log`・build.ninja 生成済みのため増分 build のみ）・保険 wakeup 22:49 JST。失敗 1/2 の部分 cache はゴミ箱退避済（kilo-safe-remove/rmdir）。
+- **14o run は未実施**（build 完了後: wrapper `step2_14o_run.ps1`（14n 流用・exe path を dedicated dir へ・TRACE_GPR=1・tag sstate_14o_1）→ 投入）。
+- 切り戻し: env unset＋vendor 単一ファイル（ps2_runtime.h）revert。
+
+### 14p ユーザー指示（2026-12-17 22:05 JST）: dev 再測定完了後の .114 バッファ化 y-watch 入り release rebuild＋release 測定（指示済・14o 完了後に実施）
+
+- **指示内容**: dev 再測定（14o）完了後、続けて .114 でバッファ化 y-watch 入り release_ltcg 構成を rebuild。pass/fail によらず次工程として実施。バッファ化 y-watch ソースを正とし、既存 release exe・判定用 exe を上書きせず dedicated BuildDir／別出力で保全。.114 の EpgDataCap_Bon 録画プロセスには触らない。録画・変換負荷や precheck で実施できない場合は無理に進めず状態と不足条件を記録し、実施可能な並行作業を進める。env 既定 OFF 維持＋OFF 時既定挙動不変を確認。診断コードはソース管理下＋理由・差分・決定論影響・切り戻しを記録。変更前に現状態をコミット保全し対象ファイルだけを明示ステージ。rebuild 後は 14l/14n と同一 minimal scenario で測定（同一 asset・StateLoadAt・target・dump/capture 位置・変更点は exe 構成とバッファ化 y-watch ON のみ）。battle entry 判定は inBattle フラグ単体でなく HUD capture＋health/camera/w0 変動＋peer 状態の独立証拠。pass 時 = field 級 y dip 同定（確定／候補／判定不能を根拠分離）＋P2 health・七星 lamp・world x scale・camera clamp を取得範囲で判定。fail 時 = dev との差分から残因子切り分け＋次 route 推奨を理由付き報告。推測を確定と書かない・未取得は不足証拠具体化・単一 run 過大一般化しない。S4/S5・zoom・診断poke・ハイジャンプ保留維持・Strata 停止しない。docs 整合チェックを完了条件・commit と push 同時（ソース含む）・完了報告に完了件数／総数と全完了か。
+- **.114 recon（22:0x JST・読み取り）**: SSH は明示鍵 `kilo_build_relay`＋BatchMode 必須（plain `ssh fujim@192.168.2.114` = Permission denied publickey・decision 2026-12-01 正典どおり）。jobs dir 最新 = `stall_verify_114_run` 9:47:09（アクティブ relay job hors 確認不能だが build/run プロセス不在）／CPU 2%／RAM free 27,451,148/33,468,832 KB／C: free 1.4TB／**AmatsukazeGUI×2（pid 13716・14108）稼働**／EpgDataCap_Bon・AmatsukazeCLI・x264*・x265*・msbuild・ninja・cl・link・ps2EntryRunner 不在。
+- **rebuild 計画（14o 完了後実施）**: 新規 dedicated profile＋buildDir（例 `PS2Recomp_unified_release_ltcg_114_bufywatch`・既存 `unified-release-ltcg-judge-114` の buildDir は .114 既存 judge exe 上書きになるため再使用しない）→ `add_*_profile*.ps1` 手順（Pure ASCII・WinPS 5.1・`check_relay_profiles.py` MATCH・commit）→ 投入は `background_build_remote.ps1 -Detached` を background_build で包む（launcher 直呼び禁止）→ 投入時 check_remote_host_state.ps1 自動ゲート（FAIL なら無理に進めず記録・指示どおり並行作業へ）→ heavy 初回 configure＋full LTCG 見込み 40 分超（ユーザー指示＝投入判断の明示承認）→ build-only profile は S4U headless 可。
+- **測定計画**: .114 製 exe を .104 へ帰送＋manifest／flag check 検証後、14l/14n 同一構成（シナリオ step2_14l_p1/p2・asset・StateLoadAt 4400・target 8500・dump 14／capture 11・TRACE_GPR=1）で .104 local 2seat loopback（local runner 同時 1 本・直列）。判定 = HUD capture＋health/camera/w0＋peer 独立証拠。
+- **状態**: 指示済・14o build/run 完了後に実施。.114 可用性 = idle＋headroom 確認済・AmatsukazeGUI 在籍は投入時ゲートが再確認（触らない・FAIL なら記録して待避）。
 
 ## 関連
 
