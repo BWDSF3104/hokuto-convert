@@ -412,7 +412,25 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 
 **窓レイアウト（step2_CAL・1 run）**: setup DOWN 3000-3075／START 4500-4540／RIGHT 6500-6650。command window W = 8000 + i*160（i=0..9・10 commands・8000-9440）。per window: motion W+0〜W+25・capture W+5..W+65・control W+80〜W+105・capture W+85..W+145。Target 10000。dump 不要（表示領域で判定）。投入は .104 直列遵守（E5 完了後）。
 
-**run 投入履歴**: step2_CAL_run 初投入は失敗（exit 1・elapsed 0s・wrapper param 束縛: `-DumpFrames ""` は mandatory param に空文字をバインド不可・`step2_scenario_run.ps1` param 定義・成果物なし・runner 未起動）→ **step2_CAL_run2 再投入**（pid 1948・log `scratch/step2_CAL_run2.log`・`-DumpFrames 99999`＝未到達 frame で dump 無し・完了は通知駆動）。
+**run 投入履歴**: step2_CAL_run 初投入は失敗（exit 1・elapsed 0s・wrapper param 束縛: `-DumpFrames ""` は mandatory param に空文字をバインド不可・`step2_scenario_run.ps1` param 定義・成果物なし・runner 未起動）→ **step2_CAL_run2 再投入**（pid 1948・log `scratch/step2_CAL_run2.log`・`-DumpFrames 99999`＝未到達 frame で dump 無し・完了は通知駆動・13:49:39 起動・runner pid 8644/19060）。
+
+### 画像判定委任プロトコル（ユーザー指示 2026-12-17）
+
+- **委任トリガ**: 判定が 3 件以上、または判定中に他の作業を進める場合 → サブエージェントへ委譲。単発の確認はメインセッション直接。
+- **サブエージェント同時数**: global 正典どおり同時 1 まで → 複数シナリオは 1 subagent へのバッチ委譲でカバー（batch 内は subagent 側で順次）。メインセッションは待たず静的解析／次設計を進める。
+- **subagent へ渡す基準（明文化）**: 成立判定 3 点セット＝(1) 入力ログで方向列＋ボタンが受付時間内に順序どおり入ったこと、(2) 画面モーションで必殺技固有の動きが連続キャプチャで確認できること、(3) 固有効果（星削減・ゲージ充填・吹き飛び等）が表示領域差分で確認できること。3 点揃って有効・1 点欠けたら無効。表示領域＝修正後固定座標 8 領域（health_p1 (70,46,282,61)／health_p2 (330,46,543,61)／stars_p1 (258,76,292,94)／stars_p2 (346,76,380,94)／boost_p1 (72,436,272,448)／boost_p2 (370,436,575,448)／aura_p1 (72,454,272,466)／aura_p2 (370,454,575,466)）。対照条件＝コマンド毎の逆向き方向列／ボタン変更＋無入力 baseline（E4 型）＋early/late window。判定対象は切り取り画像優先・全画面はモーション確認（3 点 (2)）のみ。座標は較正時固定・再利用。
+- **subagent 返答（構造化必須）**: シナリオ／コマンド毎に {判定結果: 有効／無効／判定不能, 根拠: どの表示領域がどう変化したか, 確度: 高／中／低, 対象フレーム番号}。自由文長文禁止。
+- **スポット確認**: 重要な判定（原因確定・100% 到達・成立判定の境界事例）はメインセッションで spot check し、subagent 判定を鵜呑みにしない。
+- **記録規律**: 判定済み画像＋結果を対応付けて記録・同一画像の再判定禁止・基準変更時は影響する判定のみ再判定。
+
+**判定済み記録（再判定しない・方法＝メインセッション直接）**:
+
+| 対象画像 | 判定 | 結果 | 根拠 | 確度 |
+|---|---|---|---|---|
+| E3 f8150/f8250/f8350/f8450/f8550/f8650 | 有効 | S4 増（hit 対応・紫色充填 f8550→f8650）・P2 体力減少・P2 北斗七星 lit→dim | 全画面 visual＋crop v4（health_p2 orange 374→128・star_p2 changed 162 vs 対照 0） | 中〜高 |
+| E4 f8150/f8550/f8650 | 有効（対照） | time-based 受動蓄積否定（攻撃なしで充填なし） | 全画面 visual＋crop v3 対照（stars/boost/aura ≈0） | 高 |
+| E5 f8150/f8450/f8750/f9050/f9150/f9300/f9700 | 有効 | per-hit 充填 ≈3-5%/hit・10 hit で 100% 未達・R1 no-op（S5 確認不能） | 全画面 visual＋crop diff（9150→9300 boost 領域 static） | 高 |
+| 領域検証（overlay/band/zoom/crop v2・v3） | 有効 | crop 座標ずれ発見→修正・再判定済 | overlay_full＋band_health/band_stars/band_bottom＋stars_zoom4x | 高 |
 
 **表示領域（640x478・修正後座標は「表示領域 crop 検証・修正・再判定」節が正典・較正時固定）**: metric: changed_px＋color mask（boost 充填 magenta・health orange/yellow）＋star は icon 状態 visual。**既知の限界**: boost 充填は color mask 曖昧（全画面 visual ベース）・star_p1 の changed_px は背景 overlay ノイズで星 metric に使わない・health_p1 の orange count は texture shimmer で信頼外。
 
