@@ -1,9 +1,9 @@
 # 主線2: semantic state 抽出 probe（Semantic State Extraction Probe）
 
 **Date**: 2026-12-17
-**Status**: 進行中（CAL 8確立/1無効/1 resolved・E9確定・S6確定・E12 per-player x候補・E16 UP=jump確定（E14反転）・J1/J2完了（camera y特定・per-player y未特定）・DIA マッピング解決（writer→guest 関数4）・E13b 再run 実行中）
+**Status**: 進行中（CAL 8確立/1無効/1 resolved・E9確定・S6確定・E12 per-player x候補・E16 UP=jump確定・J1/J2完了（camera y特定・per-player y未特定）・DIA マッピング解決・E13b 完了（writer 一覧 244 マッピング: guest 215/runtime 22/unattributed 7）・llvm-pdbutil 導入中止（DIA 解決済・整理済））
 
-**Next Action**: E13b 完了確認（normal exit＋dump 全 distinct 出力＋最終行切断なし）→ writer 一覧確定 → guest 関数 4 件（sub_001037D8/0010CA08/0010CD18/001166B0）semantics 特定（Steps 3-4）→ per-player y 次 probe（0x01E76 隣接低閾値スキャン／record manager 経由構造体 walk）。S4/S5 gauge 仕様はユーザー判断保留
+**Next Action**: 0x1fef000 top writer family の semantics 特定（Steps 3-4・E13b 一覧 guest 215 基準・主力 sub_001037D8/0010CA08/0010CD18/001166B0）→ per-player y 次 probe（0x01E76 隣接低閾値スキャン／record manager 経由構造体 walk）。S4/S5 gauge 仕様はユーザー判断保留
 ## 目的
 
 native-first 移行（`reference/approach-native-rethink-design.md`）の主線 step2。ゲストコード改変を最小化しつつ、GGPO ロールバックの保存対象を **full rdram snapshot（32MB）から semantic state（主要状態 KB級）へ** 移行する前提として、ゲームの semantic state（位置・体力・タイマ・ゲージ・record 等）のメモリ上の場所（アドレス↔意味）を特定する。目標は完全抽出の証明ではなく **主要状態 KB級抽出＋漏れ検出＋安全網で実対戦 desync しない水準**（ユーザー確定 2026-12-17）。
@@ -665,6 +665,7 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
   - **range は既 1 page**（0x1fef000-0x1ff0000＝4KB）→ さらなる縮小不可。
   - **完了条件**: normal exit＋dump 行数＝distinct 数＋最終行切断なし。投入は J2 完了後（runner 単一遵守）。
 - **J2 解析（cross-diff・`step2_J_cross.py`／`step2_J_intdiff.py`）**: hump 分類で **0x00308B80/B84 は J1・J2 両方で同 series** → per-player でない（camera/global y）。0x01E618DC/0x01E619BC も両 run hump → global jump 連動状態。J1-only／J2-only（float・整数 fixed-point いずれも）は per-frame scratch（0x0039Bxxx／0x003Exxx）と pointer/spike noise が支配 → **per-player y／velocity は候補外・未特定**（次の probe: 0x01E76 x 構造体隣接低閾値スキャン、または record manager／既知 anchor 経由構造体 walk）。y/x/velocity 切り分け: 0x01E76 系＝x 系・shared＝camera y＋global flag・per-player y＝未解決。詳細は mapping 文档 第6ラウンド節。
+- **E13b 再 run 完了＋llvm-pdbutil 導入中止（ユーザー指示 2026-12-17）**: E13b（target 2500）完走 exit 0・wall 431s < cap・**dump 完了条件充足**（writer 行 244 = distinct 244・最終行切断なし）・ack 済。244 rip を DIA マッピング: **guest 215／runtime helper 22（Ps2FastWrite*・writeGuestBytes 等）／unattributed 7（0xC46Exxxx garbage）**。llvm-pdbutil は公式 tar.xz（23.1.3・sha256 一致検証済）をダウンロードしたも**展開失敗（xz filter 不在）＋DIA 解決済みのためユーザー指示で導入中止**・S:\AppS の 5 ファイルを `kilo-recycle-external -Approved` で整理（kilo-safe-remove は root 外拒否）。**pydia3 補足指示は実施不要として扱う**・今後の PDB 工具は必要時点のエージェント判断。詳細: mapping 文档 Step 3 補足5。
 - **todo 整合**: current-task.tsv 更新（task_manager 経由）。backlog は step2 系 stale 項目なし（再確認済）。
 
 ## 関連

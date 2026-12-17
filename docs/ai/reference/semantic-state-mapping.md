@@ -123,6 +123,16 @@
   - **整合性**: writer＝再コンパイル guest 関数 → guest コードが 0x1fef000-0x1ff0000（guest heap 上限近傍）へ書込を確認。guest 関数 4 件の semantics 特定は Steps 3-4 残項目。
 - **E13 再 run 決定（target 縮小 8400→2500・TimeoutMs 900s 維持）**: E13 は 905s kill 時 frame 2895 到達 → 3.2fps・62.6k traps/frame（181,291,447/2895）。target 8400 完走 ≈2623s は測定域外外挿（trap rate 劣化で kill 再発リスク）。target 2500 ≈782s < 900s cap（13% margin）かつ kill 点以下の測定域内補間 → normal exit＋dump flush 完了の保証が強い。writer family はすべて frame ≤2366 までに出現（boot 2-34・steady 2364・late ≈1610）→ coverage 維持。**range は既 1 page（4KB）で縮小不可**。完了条件: normal exit＋dump 行数＝distinct 数＋最終行切断なし。投入: `step2_E13b_trace_run`（pid 10524・通知駆動）。
 
+### Step 3 補足5: E13b 再 run 結果と PDB 工具選定結論（2026-12-17）
+
+- **E13b 再 run 完了**（target 2500・wall 431s < cap 900s・normal exit code 0・ack 済）: **dump 完了条件充足**: writer 行 **244 = distinct 244**・最終行の bytes フィールド完全（切断なし）・total_traps 33,786,827。網羅不足（E13: distinct 549 対 14 行・途中切断）は解消。
+- **244 distinct rip の DIA マッピング結果**: **215 件＝再コンパイル guest 関数**（E13 の主力 4 件 sub_001037D8/0010CA08/0010CD18/001166B0 を含む）＋ **22 件＝host runtime/stub/syscall helper**（Ps2FastWrite8/16/32/64/128・writeGuestBytes・writeCdSearchResult・ps2_stubs::__ieee754_rem_pio2f・sceGsSetDefDispEnv/DrawEnv・ps2_syscalls::GetOsdConfigParam・ReferSemaStatus 等）＋ **7 件＝unattributed**（rva 0xC46ECBC1〜0xC46ED86E＝exe RVA 範囲外の garbage／stale stack word 推測）。
+- **writer 一覧（0x1fef000-0x1ff0000 書込元）**: guest 直接 store（215）＋ runtime fast-write 経路（22）。top family の semantics 特定＝Steps 3-4 残項目。
+- **PDB 工具選定結論（候補比較）**: (a) **DIA SDK cl ダンパ＝採用**（install 不要・検証済・targeted RVA→name）／(b) llvm-pdbutil（公式アーカイブ clang+llvm-23.1.3-x86_64-pc-windows-msvc.tar.xz 860MB・sha256 `9ee6a2192fbb30c776415af529927f76ca6b5d1d55699bb1315f9878e610b5b8` 一致検証済・ダウンロード完了も**展開失敗（xz filter 不在）＋ユーザー指示で中止**）／(c) con2dis（Windows SDK 導入要）／(d) pdbparse（失敗・KeyError 62195）。**llvm-pdbutil 導入は中止**（DIA 解決済みのため二重導入不要・ユーザー指示 2026-12-17）。
+- **整理**: S:\AppS のダウンロード 5 ファイル（tar.xz 901,331,280B・jsonl×3・23.1.8 の 9 バイト失敗ファイル）を `kilo-recycle-external <path> -Approved` でゴミ箱へ（承認範囲の正典経路。`kilo-safe-remove` はプロジェクト root 外を拒否するため不採用）。展開ディレクトリは不存在（展開失敗のため）。
+- **pydia3 第一候補の補足指示**: 実施不要として扱う（DIA 解決済・ユーザー指示 2026-12-17）。
+- **今後の PDB 工具**: 必要になった時点のエージェント判断で選定する（ユーザー指示 2026-12-17）。
+
 ### 第6ラウンド: E16 UP=jump 確定・J1/J2 jump run y 分離（2026-12-17・推測は推測と明記）
 
 - **jump ボタン確定**: E16 画面証拠（1x crop・`scratch/runs/step2_E16_spot/e16_p1_g1/g2.png`）: f8205/8210 接地→f8215 離陸 flash→f8220-8230 standing 領域不在（空中）→f8235/8240 空中→f8245 着地 pose→f8260 着地 flash→f8300 接地。**UP=jump**（takeoff ~8212／airborne 8215-8245／landing ~8260）。E14「UP 非 jump」は **superseded**（capture が airborne window を外れ＋0.5x montage 誤読）。E15 の 4 ボタン（R2/L1/L2/SELECT）は非 jump 維持。
@@ -135,6 +145,6 @@
 
 ## 未解決（Step 3-4 残）
 
-- dirty 集中領域 0x1fef000（heap 終端近傍・38%）の書き込み元: **writer 関数は特定済（Step 3 補足4・DIA マッピング）**: rip 14 種 → 再コンパイル guest 関数 4 件（sub_001037D8／sub_0010CA08／sub_0010CD18／sub_001166B0）。**残: guest 関数 4 件の semantics 特定**（Steps 3-4）・caller 5 件 unattributed（0x3506xxx/0x3507xxx・PDB symbol なし）・網羅済み dump（E13b 再 run・target 2500）待ち。静的 immediate 構成不在・pointer slot 2 件不一致は従来どおり（Step 3 補足2）。upper heap（callback floor 0x1F00000 と hard limit 0x2000000 の間）の per-frame scratch/work buffer 推測は維持。
+- dirty 集中領域 0x1fef000（heap 終端近傍・38%）の書き込み元: **writer 一覧は網羅済（Step 3 補足4・5・DIA マッピング）**: E13b 完走 dump の 244 distinct rip → guest 215／runtime helper 22／unattributed 7（0xC46Exxxx garbage）。主力 guest 4 件（sub_001037D8／0010CA08／0010CD18／001166B0）含む。**残: top writer family の semantics 特定**（Steps 3-4）。静的 immediate 構成不在・pointer slot 2 件不一致は従来どおり（Step 3 補足2）。upper heap（callback floor 0x1F00000 と hard limit 0x2000000 の間）の per-frame scratch/work buffer 推測は維持。
 - **per-player y／velocity アドレス未特定**（第6ラウンド・J1/J2 cross-diff で候補外と確定）: 0x01E76 系＝x 系・shared family＝camera y／global flag・0x00308B84＝global/camera y。次の probe: 0x01E76 x 構造体隣接の低閾値スキャン、または record manager／既知 anchor 経由の構造体 walk（推測は推測と明記したまま）。
 - Step 2 シナリオ候補（S1/S2/S3/S6 有効・S4/S5 保留＋再設計）との動的照合＝Step 4（推測は推測と明記したまま確定へ昇格）。
