@@ -1,8 +1,8 @@
 # 素のパフォーマンス調査（シングル uncapped 実測／内訳分解／再コンパイルコード質／ノートPC級目標）
 
-**Status**: 進行中（deep decomposition 完了: run7 step 内訳＋run8b dirty A/B 測定・C2 却下/C3 却下/C1 機構解析 probe 見送り・数値訂正反映済）
+**Status**: 進行中（deep decomposition 完了: run7 step 内訳＋run8b dirty A/B 測定・C2 却下/C3 却下。C1 完了: probe→決定論ゲート PASS（Build 2 flush 機構 mask=31・flip ゲート全3本＋cross-run 16496/16496 完全一致）→性能 A/B wall 0.95±0.16ms/F→既定 ON adopted（decisions/2026-12-16-c1-adoption-default-on.md）。P1a drift 0 検証 PASS（adoption 条件3・2026-12-16）。不足分 ~0.35ms は task 2026-12-16-perf-shortfall-candidates で追尾）
 **Date**: 2026-12-15
-**Next Action**: C1 方向性ユーザー判断待ち（真 batching＝advanceEeTimers 遅延評価＋ISR timing 決定論ゲート／粒度変更 scheduling 効果測定（checksum 乖離前提）／C1 断念）；P1a drift 0 検証（判定 build・採用時 together）；NAT 外部接続テスト時期（ユーザー）
+**Next Action**: 不足分候補は task 2026-12-16-perf-shortfall-candidates へ移管（ユーザー判断待ち: 既定化／候補実装順序）。NAT 外部接続: 今夜テストはキャンセル済・接続方式決定済（ホールパンチ STUN＋MQTT RoomId 交換・UPnP はフォールバックのみ・backlog(3)）・実装はゲート待ち（時期ユーザー判断）。本タスクの C1/C2/C3/C4 処遇は記録済（C1 adopted/C2 却下/C3 却下/C4 低優先）
 
 ## 意図 / 背景
 

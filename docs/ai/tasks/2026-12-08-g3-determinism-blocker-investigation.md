@@ -1,8 +1,8 @@
 # G3 決定論 blocker 調査（実装なし・調査＋実装計画案）
 
-**Status**: 進行中
+**Status**: 進行中（調査＋実装計画案は完了。後続実装は別タスクで完了済: P2-a（SaveState/reset）・P2-b（サブシステム save/restore・D3 解消）。D1/D2/D4 合格済み（drift=0/DETERMINISTIC）・D3 PASS drift=0（delta_reverify_1＋heavy build 再検証済）。D5（headless fixed-step）は 2026-12-09 ユーザー決定どおりクローズせず・完了記録未確認）
 **Date**: 2026-12-08
-**Next Action**: 2026-12-09 11:55 ユーザー決定: GGPO 実装を進める（P2-b を含む）。以前の「P1-b/P1-c/P2-b 範囲外・GGPO 実装禁止」は superseded。P2-b Stage 1（RPC/SIF/audio サブシステム save/restore）実装進行中。P1-a 延期維持。D1/D2/D4 合格済み（drift=0・DETERMINISTIC）。D3 は §14.4 で driver 実装済み・FAIL 残留（drift=3・サブシステム巻き戻し欠落）で P2-b 解消対象。
+**Next Action**: 本タスクの調査／計画案は完了（task ファイル「調査結果／実装計画案」節）。stale 訂正済: 「P2-b Stage 1 実装進行中／D3 FAIL 残留（drift=3）」は superseded — P2-b 完了・D3 PASS drift=0（ramHash A=B bit 一致・task 2026-12-09-p2b-ggpo-impl）。D5 はクローズせず維持。GGPO 本線は task 2026-12-09-ggpo-online-stage 以降で追尾。P1-a 延期・P1-b/P1-c 範囲外は不変（2026-12-09 決定）
 
 ## 意図 / 背景
 

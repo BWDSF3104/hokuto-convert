@@ -35,6 +35,7 @@ PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉�
 - 正典: docs/ai/reference / docs/ai/rules / docs/ai/decisions / docs/*.md / tools。恒久事実・判断・手順はそこへ書く。
 - AGENTS.md には恒久事項と実働の入口だけを書く。索引・歴史的 ledger・Project Structure は memory-bank-guide / reference 側へ寄せる。
 - 正典ポインタ規則の核は canonical-pointer-rule を参照。詳細索引は `docs/ai/memory-bank-guide.md`。
+- **ドキュメント整合の更新は都度のユーザー確認を取らず、発見した時点で最新へ更新する**（ユーザー指示 2026-12-17）。対象: stale 記載の訂正、正典入口間の整合、todo stale 解消。**判断そのものの変更（方針・既定化・優先順位の変更）とは区別し、そちらは従来どおりユーザー判断**。詳細: `docs/ai/rules/canonical-pointer-rule.md` §「ドキュメント整合更新」。
 
 ## 重要事項（本ファイルへ直接記載する必須情報）
 
@@ -149,7 +150,7 @@ pwsh -NoProfile -File "S:\Documents\Kilo_Commons\Common_Operations\scripts\heavy
 - Phase 06 以降（ゲーム本体・ランタイム・ネットコードの本実装）は、ユーザーの明示的な実装開始指示があるまで開始しない。方式選定（Phase 05）まで大規模実装に進まない。
 - ゲート定義の正典: `docs/PROJECT_SPEC.md` §11・§14・§16、`docs/TEST_STRATEGY.md`、`docs/RESEARCH_RESULTS.md` §9・§10・§11、`docs/ai/decisions/2026-11-26-provisional-architecture-b-with-gates.md`。
 - 各 Phase は客観的な完了条件とテスト結果を要求する。ビルド成功だけで完了扱いしない。
-- G1 相当の旧 heap / record manager blocker は解消済み。G1 相当の現 blocker は R004 dispatch candidate loop 側。状態は current-task / backlog、手順は jump-in / candidate loop 正典参照。
+- G1 相当の旧 heap / record manager blocker は解消済み。現 blocker／run 状態は状況依存の変化情報のため本ファイルへ転記しない（R004 恒久運用の規則）— `docs/ai/current-task.tsv` と `docs/ai/backlog.md` を参照。手順は jump-in / candidate loop 正典参照。
 - Phase 02 の PS2Recomp 適合性評価: `docs/RECOMPATIBILITY.md`。適合性が低ければ無理に採用しない。
 
 ## 入力データと著作権境界

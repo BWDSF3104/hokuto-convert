@@ -39,6 +39,13 @@
 4. task / KI には進捗と状態だけを残し、恒久ファイルへ参照を向ける。
 5. 検証: `python tools/analysis/agents_pointer_check.py`（AGENTS.md の参照実在確認と archive 対象引用の検出）。
 
+## ドキュメント整合更新（都度確認なし・ユーザー指示 2026-12-17）
+
+1. **対象**: stale 記載の訂正（現状の事実と矛盾する Status／Next Action／blocker 文言）、正典入口間の整合（AGENTS.md ↔ task / backlog / current-task.tsv ↔ decisions / reference）、todo stale 解消（残った in_progress を実状態へ）。
+2. **手順**: 不整合を発見したら都度のユーザー確認を待たず最新へ更新する。修正前に現状態をコミットして保全し、修正後は差分が必要分のみであることを確認する。current-task.tsv は canonical `task_manager`（update）経由のみで更新し、tsv を直接編集しない。更新後 `python tools/analysis/agents_pointer_check.py` で参照実在を確認する。
+3. **境界**: 本規則が対象するのは「記録を既に確定済みの事実と整合させること」のみ。**判断そのものの変更（方針・既定化・優先順位の変更・新対策の実装）は従来どおりユーザー判断**。stale 記載を「整合更新」の名目で新判断に読み替えたり、スコープを拡大したりしない。
+4. **訂正例（2026-12-17）**: current-task.tsv g3 行「P2-b Stage 1 実装進行中／D3 FAIL 残留（drift=3）」→ P2-b 完了・D3 PASS drift=0（証拠: ggpo-online-stage task・delta_reverify_1＋heavy build 再検証）。perf 行「C1 probe 進行中」→ C1 完了・既定 ON adopted（証拠: decisions/2026-12-16-c1-adoption-default-on.md・decision-brief「実装ゲート充足済」）。AGENTS.md blocker 文言 → ポインタ化（状況依存の変化状態は本ファイルへ転記しない・R004 恒久運用規則）。
+
 ## 関連
 
 - `docs/ai/memory-bank-guide.md`（ファイル一覧・アーカイブルール）
