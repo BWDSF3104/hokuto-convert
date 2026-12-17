@@ -1,8 +1,8 @@
 # post-C1 step分解再プロファイリング probe（内訳・IOP gate sizing・guestホットパス特定・dirty分布同梱）
 
-**Status**: 進行中（後続6項目 項目3 性能probe実施順序設計 完了＋runbook §2 用意: 推奨順序 P2→P1→P3・最小組合せ=P1+P2（P2 transfer+GS bootバイアス補正 width0.303≈0.35shortfallの86%・P1 dispatch/idle分割 primary band1.70）・P3 iopFlush ns refinement（width0.708>0.35）・実行粒度 reference/semantic-evidence-probe-runbook.md §2（.104 only/release LTCG build/D1判定exe出力判断/nonimpedanceゲート・2026-12-18）— probe実施/build/既定化なし — 後続7項目 項目5 記録済: P2 bound[0.909,1.212]＋【訂正】7799はrunGapTest STEP loop）
+**Status**: 進行中（後続6項目 項目3 性能probe実施順序設計＋runbook §2 用意＋P2 bound再計算検証 PASS: 既存probe seat logから [0.909,1.212]/width0.303/RPC0.0346/dispatch11.8K/iopFlush468 全再現（9/9・tools/analysis/p2_bound_recompute.py）＋seat2独立[0.900,1.201]±0.003 — 推奨順序 P2→P1→P3・最小組合せP1+P2・D1 build出力判断（decision-brief 11e）— probe実施/build/既定化なし）
 **Date**: 2026-12-17
-**Next Action**: ユーザー判断待ち: per-phase probe の実施可否（runbook §2 用意済 — 承認後そのまま実行可能・推奨順序 P2→P1→P3・最小組合せ=P1+P2で0.35ms shortfall帰属・D1 build出力判断（判定exe別出力 vs releaseツリー増分上書き・env OFF inert保証）・probe実施/build/既定化は別判断）と性能残bound（~0.35ms shortfall）の追跡。本タスクではprobe実施・build・既定化はしない（記録のみ）。semantic側後続6項目（項目1-2＋裏取り／監査）はsemantic task＋runbook参照。
+**Next Action**: ユーザー判断待ち: per-phase probe の実施可否（runbook §2 用意済・P2 bound再計算検証済 — 承認後そのまま実行可能・推奨順序 P2→P1→P3・最小組合せ=P1+P2で0.35ms shortfall帰属・D1判断（判定exe別出力 vs releaseツリー増分上書き+build前backup・11e））・性能残bound（~0.35ms shortfall）の追跡。本タスクではprobe実施・build・既定化はしない（記録のみ）。semantic側第二批（round-trip/analyzer/D1-D3）はsemantic task＋runbook参照。
 
 ## 意図 / 背景
 
@@ -94,6 +94,7 @@
   - **推奨順序＋理由**: **P2 → P1 → P3**。理由: **P2 先頭** — 最安（新規 timing 不要・既存 cumulative snapshot）・transfer+GS boot バイアス補正（width 0.303→0・shortfall と同オーダー）・リスク低。**P1 次点** — 最大 band（1.70）・dispatch vs idle 分割・0.35 shortfall の primary 帰属ツール・新規 timing＋nonimpedance ゲート要（P2 より工数/リスク高）。**P3 最後** — iopFlush 量子化解決（0.708→point）・P1+P2 後の refinement（iopFlush は小項・point 見積り 0.4-0.5 使用可）。
   - **数値**: P2+P1 後 — transfer+GS と dispatch/idle が point 解決（shortfall をこれらで帰属可能）。P3 追加 — iopFlush も point 解決 → 全主要項 point 解決 → 0.35 shortfall の clean 帰属。P3 無しなら iopFlush 不確実性（0.708）> shortfall（0.35）→ iopFlush 関与時は帰属曖昧。
   - **反証可能性**: P1 で shortfall が idle 側（dispatch でない）と出れば帰属は変化（idle 最適化・dispatch ではない）。P2 で battle transfer+GS≈0.909（boot バイアスなし）なら P2 補正は最小。P3 で iopFlush≈0（0.4-0.5 でない）なら shortfall は他項に在る。各 probe の結果が推奨順序の前提を支持／反証しうる。
+  - **P2 bound 再計算検証（2026-12-18 第二批・read-only・probe/build なし）**: `tools/analysis/p2_bound_recompute.py`（新設・docs/ai/tmp 版も同一）— 既存 probe seat log（entry 5505／total 22000／battle 16495／vifgif_ns 17,564,332,000＋gscaller_ns 2,425,124,400・rpc battle_ns 570,321,600・dispatch battle 194,850,242・iopFlush battle 7,724,342）から **[0.909,1.212] ms/F・width 0.303・RPC 0.0346・dispatch 11.8K/f・iopFlush 468/f 全再現 PASS（9/9）**。seat2 独立計算 [0.900,1.201] width 0.300（seat1 と ±0.003 内・recorded 値は seat1 由来・seat は独立 runner instance）。P2 実施手順＝runbook §2.1（battle-entry snapshot・point＝delta_ns/1e6/battle_frames・実施はユーザー判断待ち）。
   - **probe 実施／build／既定化しない（ユーザー判断待ち）**: 順序／最小組合せ／数値は既存データのみで確定。実施は別判断。
 
 ## 完了時 Memory Bank 操作

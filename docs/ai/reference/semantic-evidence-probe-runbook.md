@@ -91,23 +91,26 @@ PS2X_RDRAM_WRITE_TRACE_RANGE=0x30ba48-0x30ba4c
 [ev1] f=<frame> p64_P1=0x<v> p64_P2=0x<v> t10_P1=0x<v> t10_P2=0x<v>   # per-frame or 1/61・t10=*(type_entry[0/1]+0x10)
 [ev2] f=<frame> tb=0x<v>                                              # [0x30BA48] per-frame 変化検出
 [ev3] f=<frame> s0A=<v> s0B=<v> s1A=<v> s1B=<v> p1act=<v> p1tick=<v> p2act=<v> p2tick=<v>  # per-frame・slot=[0x2FC508]/[0x2FC50C]→+0xF2/+0x10C・rec act=+0x12 tick=+0x5C
-[ev4] f=<frame> tsig=0x<hash> ssig=0x<hash>                          # per-frame or 1/61・tsig=type_entry[0/1] key/sub/sub_act head・ssig=+0x68 指先 head 64B
+[ev4] f=<frame> p1act=<v> p2act=<v> tsig=0x<hash> ssig_P1=0x<hash> ssig_P2=0x<hash>  # per-frame or 1/61・tsig=type_entry[0/1] key/sub/sub_act head・ssig_P1/P2=+0x68 指先 head 64B（per-player・+0x68 entry は action 由来 (mapping:827) のため (player,act) で grouping）
 ```
+
+**[2026-12-18 補正（項目3）]**: [ev4] は act field＋per-player ssig を含む（単一 ssig＋act 無しでは (player,act) 群での安定性判定が不可だったため）。機械判定プロトタイプ = **`tools/analysis/e1_e4_log_analyze.py`**（合成 fixture 自己テスト `--selftest` 14/14 PASS・2026-12-18）。判定ロジック: E1 = live（p64≠0 ∧ t10≠0）frame の乖離 onset＋変更側（PRE-RUN 分岐: 初 live frame で既に乖離 → snapshot/load 側）／E2 = tb 変化 frame（[ev2] 行に RIP は含まない・「who」は KI-42 aggregation table を /MAP symbolize）＋`[state-load] frame=` 相関／E3 = tick stall（連続 frame で tick delta=0）∧ timer>0 相関・slot↔player mapping は両 mapping（s0↔P1／s0↔P2）を相関から推定／E4 = tsig 一定 ∧ ssig が同一 (player,act) 群内で stable。
 
 ### 1.5 証拠・成功／失敗判定（E 毎）
 
-- **E1**: sampling で乖離 onset frame＋変更側（rec+0x64 側 or type_entry+0x10 側）を特定。
+- **E1**: sampling で乖離 onset frame＋変更側（rec+0x64 側 or type_entry+0x10 側）を特定。live = p64≠0 ∧ t10≠0（spawn 前有効性ヒューリスティック）。
   - 成功: onset＋側特定。type10 側変化 → E2 writer を追跡（E2 と連動）。rec64 側変化 → KI-42 rec page trace（D2・短窓）or rec+0x64 struct content trace へ拡張。
-  - 失敗: run 内変化なし → 乖離は run 前（state load snapshot 内）に既存 → snapshot content と live init を比較（E2 load 側）。※ dump 実測: rec+0x64=0x00AB0CAC vs `*(type_entry[0]+0x10)`=0x002E4860（乖離は 7000 で既に存在・14x）。
-- **E2**: sampling で変化 frame（いつ）＋KI-42 RANGE trace で writer RIP（誰・linker /MAP で offline symbolize・header:22-23）。
-  - 成功: timing＋writer 特定。writer = host loadState memcpy → timing = `[state-load] frame=` log（`main.cpp:741`・**v5 recipe は STATE_LOAD_AT=4400 使用済 → load 書き込みが本命候補**）；writer = guest init 関数 → init phase。
-  - 失敗: run 内書込なし → cold boot run +1（+~10-15 分）or state load trace。
-- **E3**: timer A/B >0 が tick stall frame と相関 → gating 特定。
-  - 成功: 相関確立（walk 区間 6500-6650 等で timer>0 観測）。
+  - **PRE-RUN 分岐**: 初 live frame で既に乖離 → 乖離は run 前（state load snapshot 内）に既存 → snapshot content と live init を比較（E2 load 側）。
+  - 失敗: 全 live frame で p64==t10（RUN-CONSISTENT）→ 乖離は dump/state-load 経路由来（本 run と構成が異なる）※ dump 実測: rec+0x64=0x00AB0CAC vs `*(type_entry[0]+0x10)`=0x002E4860（乖離は 7000 で既に存在・14x）。
+- **E2**: sampling（[ev2]）で変化 frame（いつ）。**[ev2] 行に RIP は含まない** — 「誰」は KI-42 RANGE trace の aggregation table（(page, RIP module offset)・linker /MAP で offline symbolize・header:22-23）。
+  - 成功: timing＋writer 特定。writer = host loadState memcpy → timing = `[state-load] frame=` log（`main.cpp:741`・analyzer が相関判定・**v5 recipe は STATE_LOAD_AT=4400 使用済 → load 書き込みが本命候補**）；writer = guest init 関数 → init phase。
+  - 失敗: run 内書込なし（NO-WRITE）→ cold boot run +1（+~10-15 分）or state load trace。
+- **E3**: timer A/B >0 が tick stall frame（連続 frame で tick delta=0）と相関 → gating 特定。**player↔slot mapping は mapping:785 で確定済（record+0x0E = slot idx・P1=0／P2=1 → s0↔P1・s1↔P2）** — analyzer は仍た両 mapping を相関から推定して検証（verdict_e3・不一致なら mapping 見直し）。
+  - 成功: 相関確立（walk 区間 6500-6650 等で timer>0 観測・mapping 報告）。
   - 失敗: stall 全 frame timer=0 → gating は timer A/B でない（+0x254 counter／FUN_001b6650 gate へ拡張・mapping Task3）。
-- **E4**: template 署名が battle 中 stable → scheme(b) template 条件支持。
-  - 成功: tsig/ssig stable（state 遷移別・variant 別に分けて評価）。失敗: 署名変化 → template 動的（scheme(b) 崩壊 → scheme(a) 側へ）。
-  - 注: ssig の +0x68 指先 head = state table head（template・P1/P2 先頭 4 値同一を .104/.114 検証済 2026-12-18）→ 共有 1 つで可（per-player 二重計装は任意）。
+- **E4**: template 署名が battle 中 stable → scheme(b) template 条件支持。判定 = **tsig 一定 ∧ ssig が同一 (player, act) 群内で stable**（+0x68 entry は action 由来 mapping:827 → act 無しでは群判定不可・[ev4] に act field 含む・2026-12-18 補正）。
+  - 成功: tsig constant＋ssig per-(player,act) stable（state 遷移・variant 別 に安定）。失敗: tsig 変化 → type table 動的；ssig が同一 (player,act) 内で変化 → template 動的（scheme(b) 崩壊 → scheme(a) 側へ）。
+  - 注: ssig の +0x68 指先 head = state table head 領域（template・P1/P2 先頭 4 値同一を .104/.114 検証済 2026-12-18・per-player ssig_P1/ssig_P2 として計装）。群が single-sample のみ → INDETERMINATE（安定性証拠不足・walk/act 多様性の多い窓で実施）。
 
 **決定論ゲート**: `PS2X_SEMANTIC_EVIDENCE` OFF の同一ツリー baseline run（同入力同 target）state hash が ON run と一致必須。不一致 → 計装が実行に影響（使用前に fix・証拠run は判定に使わない）。
 
@@ -166,6 +169,9 @@ PS2X_RDRAM_WRITE_TRACE_RANGE=0x30ba48-0x30ba4c
 | P3 対象 | `ps2_frame_prof.cpp:206-221`（[step-prof] dispatch count＋iopFlush sampled 1/61・post-c1:18） |
 | v5 recipe | `docs/ai/tmp/step2_localplay_test_run_v5.ps1`（env 一式・launch_runner 投入・実測 wall_s=51・exit 0・inBattle=1）；P1 input `docs/ai/tmp/step2_14q_p1.txt`（76B・5 entries）；asset `scratch/runs/vs2p/asset_4400_vs2p_p2.bin`；exe `scratch/build/PS2Recomp_unified_dev_noltcg_ninja_bufywatch/ps2xRuntime/ps2EntryRunner.exe`（存在確認済 2026-12-18） |
 | offsets（dump 検証済 .104/.114 readable=True 2026-12-18） | rec P1 0x01E51440／P2 0x01E5152C（236B）；X+0x2c・prevX+0x34・velX+0x7c・Y+0x30・prevY+0x38・velY+0x80・grounded+0x78 bit0・action+0x10（+0x12 variant u16）・type+0x04・gender+0x0C・tick+0x5c・p64+0x64・p68+0x68・p70+0x70；TIMER 0x0030B2BC（u8）・HP1 0x00AAED58・HP2 0x00AB0D78（u8）；type table [0x30BA48]（count [0x30BA5C]・keys [0x30BA6C]・stride 0x40・entry+0x10/+0x34・type_sub+0x40 action table・sub+0x10 bounds）；slot [0x2FC508]/[0x2FC50C]→+0x7c/+0x88/+0x8c/+0xf2/+0x10c/+0x130 |
+| capture/restore round-trip 検証（2026-12-18・read-only） | `tools/analysis/semantic_roundtrip_verify.py` — capture 総量 **subset=539B**（21 seg）／**full-slot=16,947B**（11 seg）；round-trip fidelity OK・capture 内反転 全検出・capture 外反転 = semantic hash 不変 ∧ full crc 変化（漏れ連言）OK・4 frame（7000/7160/8215/8360）で一致・**p64 stable（P1 0xab0cac／P2 0xab2ccc 全 frame）**。slot band レイアウト発見: health=slot+0x98・state head=slot+0xD2C・p64 struct=slot+0x1FEC（P1/P2 同一 offset → slot struct = per-player instance band・full-slot capture は instance band 全量_superset） |
+| E1-E4 log 解析プロトタイプ（2026-12-18） | `tools/analysis/e1_e4_log_analyze.py` — 機械判定（SUCCESS/PRE-RUN/NO-WRITE/RUN-CONSISTENT/FAIL/INDETERMINATE）＋合成 fixture 自己テスト `--selftest` **14/14 PASS** |
+| P2 bound 再計算（2026-12-18・read-only） | `tools/analysis/p2_bound_recompute.py`（tools 配置・tmp 版 docs/ai/tmp にも同一）— seat1 log から **0.909/1.212/0.303/0.0346/11.8K/468 全再現 PASS**（entry 5505・total 22000・battle 16495・vifgif_ns 17,564,332,000＋gscaller_ns 2,425,124,400）。seat2 独立計算 [0.900,1.201] width 0.300（seat1 と ±0.003 内・recorded 値は seat1 由来） |
 
 ## 4. 判断点（実施時確認・ユーザー判断）
 

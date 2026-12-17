@@ -1,6 +1,6 @@
 # 朝の判断材料 全件集約（2026-12-17 深夜 → 朝）
 
-**Status**: 判断待ち（旧 8 項目・うち 2 項目は 2026-12-17 決着済で実質 6 項目＋**2026-12-17 新增 2 項目（9 アプローチ根本見直し／10 save 再設計 probe）＝実質 8 項目判断待ち**・本ファイルは材料提示のみ・自己判断なし）**[2026-12-17 更新: 項目 9（アプローチ根本見直し）は最初 probe（post-C1 step 分解再プロファイリング）承認＋実行中（build pid 2108）／方針転換（native-first 主軸）承認済み — 項目 9 の probe・方針転換は決定済。残る既定化／解除範囲判断は都度ユーザーへ。項目 10（save 再設計 probe）は判断待ちのまま]** **[2026-12-18 更新: **項目 11 新增（semantic state 個別判断: scheme 採用／field 意味／runtime 証拠／portability）** — semantic state 解析は補足 14y まで完了（`reference/semantic-state-mapping.md`）: scheme(b) 訂正後 最小 4B（+0x68 state base・rec+0x64 ≠ type table +0x10）／+0x70 は 0B 再導出可（21/21）／portability v5≡step2_Ph 同一 config 一致（決定論的 heap・2P 確認）／timer gating は offline 判別不能（全 dump timer=0）／runtime 証拠統合ログ設計済 未実施（E1-E4 単一 run・1-2 run ~15-35 分・.114 適用可）。項目 11 はこれを参照。項目 9 の最初 probe（step 分解）は完了済（step1 core 提供・主線2 へ handoff）。]**
+**Status**: 判断待ち（旧 8 項目・うち 2 項目は 2026-12-17 決着済で実質 6 項目＋**2026-12-17 新增 2 項目（9 アプローチ根本見直し／10 save 再設計 probe）＝実質 8 項目判断待ち**・本ファイルは材料提示のみ・自己判断なし）**[2026-12-17 更新: 項目 9（アプローチ根本見直し）は最初 probe（post-C1 step 分解再プロファイリング）承認＋実行中（build pid 2108）／方針転換（native-first 主軸）承認済み — 項目 9 の probe・方針転換は決定済。残る既定化／解除範囲判断は都度ユーザーへ。項目 10（save 再設計 probe）は判断待ちのまま]** **[2026-12-18 更新: **項目 11 新增（semantic state 個別判断: scheme 採用／field 意味／runtime 証拠／portability）** — semantic state 解析は補足 14y まで完了（`reference/semantic-state-mapping.md`）: scheme(b) 訂正後 最小 4B（+0x68 state base・rec+0x64 ≠ type table +0x10）／+0x70 は 0B 再導出可（21/21）／portability v5≡step2_Ph 同一 config 一致（決定論的 heap・2P 確認）／timer gating は offline 判別不能（全 dump timer=0）／runtime 証拠統合ログ設計済 未実施（E1-E4 単一 run・1-2 run ~15-35 分・.114 適用可）。項目 11 はこれを参照。項目 9 の最初 probe（step 分解）は完了済（step1 core 提供・主線2 へ handoff）。]** **[2026-12-18 第二批: 項目 11 の裏取り／仕様監査／runbook 新設（`reference/semantic-evidence-probe-runbook.md`・実行粒度用意）・round-trip 検証（capture 539B/16.5KB）・E1-E4 analyzer（selftest 14/14）・P2 bound 再計算（9/9 再現）・D1-D3 精査（11e）完了 — 実施・判定はいずれもユーザー判断待ち]**
 **Date**: 2026-12-17
 **性質**: 判断待ち項目の集成。項目は提示順＝優先度（作業を止めている順）。各項目＝推奨＋理由＋得るもの/失うもの＋次手順＋却下時影響＋詳細参照。詳細は各 task file / decision / reference へ。
 
@@ -100,7 +100,7 @@
 - 最初 probe（推奨）: **f-1（owned transition flag）**— 変更最小 ~5-10 行・basis 最強（REMAINDER_PROF owned changed_frames=0/3000 static）・resim-safe 設計済・env は既存 `PS2X_REMAINDER_DELTA` 流用。得るもの: save ~0.18ms/F 削減への最短経路検証＋skip 発火率 ≥80% かつ save 削減 ≥0.15ms/F かつゲート PASS の事前固定判定。失うもの・コスト: build 1 回＋counter A/B（.104・sample ≥2）＋決定論ゲート（.114）。却下時影響: save 現行 1.22ms/F 残留・≤0.5ms への組合せ経路が未検証のまま。
 - 項目 9 の probe（step 分解）とは**独立して並行キュー可能**（別 build/run・save 側 vs step 側）。両 design を通した単一 probe キューとする場合の推奨: **step 分解を先**（step が main 線の律速・内訳が方向を決める）— f-1 は save 側 quick win として随時投入可。
 
-### 11. semantic state 抽出の個別判断（scheme 採用／field 意味／runtime 証拠／portability）— 判断待ち（2026-12-18 新增・解析は補足 14y まで）
+### 11. semantic state 抽出の個別判断（scheme 採用／field 意味／runtime 証拠／portability／runbook 判断点 D1-D3）— 判断待ち（2026-12-18 新增・解析は補足 14y まで・第二批: 裏取り／監査／runbook／round-trip／analyzer／P2 再計算 完了済・11e = D1-D3 精査）
 
 経緯: semantic state 抽出（項目 9 の主軸）の詳細解析は補足 14y まで完了（`reference/semantic-state-mapping.md`）。field 機構は確定（+0x18/+0x5c/+0x64/+0x68/+0x70/+0x04/+0x0C/+0x10・意味は未確定）。scheme(b) 訂正（rec+0x64 ≠ type table +0x10 → +0x68 は 4B 保存要・+0x70 のみ 0B 再導出可 21/21）・portability 確認（v5≡step2_Ph 同一 config 一致・決定論的 heap）・timer gating は offline 判別不能（全 dump timer=0）・runtime 証拠ログ設計済（未実施・semantic task 後続6項目 項目1）。
 
@@ -113,11 +113,16 @@
   - 経緯/条件: 機構は確定（14w/14x: +0x18=gF18 snapshot・+0x5c=tick・+0x68=state table pointer・+0x70=phase substructure pointer・gF18 単位=frame counter・timer A=event/B=per-frame decrement）、意味は未確定。意味確定には runtime 証拠（E1-E4）＋ gameplay 検証が要る。
   - 推奨: **保留**。根拠＝機構確定・意味は runtime 証拠要（probe 実施＝別判断・今回制約）。反証可能性＝意味仮説は runtime 証拠（E1-E4）で確認/反証可能。
 - **11c. runtime 証拠取得**（rec+0x64 乖離／type table base 書き込み元／timer gating／template static 性）— 判断待ち（設計完了済）。
-  - 経緯/条件: 統合ログ設計完了（semantic task 後続6項目 項目1: E1-E4 単一 run・env `PS2X_SEMANTIC_EVIDENCE`・1-2 run ~15-35 分・決定論ゲート・.114 適用可・録画非接触/判定 exe 非上書き）。probe 実施＝別判断（本タスクは probe 実施しない）。
+  - 経緯/条件: 統合ログ設計完了（semantic task 後続6項目 項目1: E1-E4 単一 run・env `PS2X_SEMANTIC_EVIDENCE`・1-2 run ~15-35 分・決定論ゲート・.114 適用可・録画非接触/判定 exe 非上書き）＋第二批裏取り訂正 C1-C3（E1/E2 sampling-first・挿入箇所 main.cpp:691-770 step 直後・build 経路 ninja dev 既定）＋**runbook §1（実行粒度用意・v5 recipe inline）**＋**判定プロトタイプ `tools/analysis/e1_e4_log_analyze.py`（合成 fixture selftest 14/14 PASS）**。probe 実施＝別判断（本タスクは probe 実施しない）。
   - 推奨: **保留（設計用意・承認後即実施可能）**。根拠＝E1-E4 は scheme 採用（11a）・field 意味（11b）の前提で、単一 run 統合でコスト最小（1-2 run）。反証可能性＝E1-E4 成功/失敗判定証拠は事前固定（項目1）；結果が scheme(b)・field 意味仮説を支持/反証。
 - **11d. cross-machine portability**（2 台コンソール）— 判断待ち。
   - 経緯/条件: 同一 config 2P portability は確認済（v5≡step2_Ph 一致・決定論的 heap・14y 項目3）。cross-machine（2 台コンソール）は未検証（.114 は host copy で独立 instance でない）。
   - 推奨: **保留**。根拠＝同一 config 確認済・cross-machine は 2 台実測要。反証可能性＝cross-machine run で heap address 決定論の machine 横断を確認/反証可能。
+- **11e. runbook 判断点 D1-D3（実施時判断）— 精査済（2026-12-18 第二批・決定はしない）**: 詳細＝`reference/semantic-evidence-probe-runbook.md` §4。
+  - **D1 性能 probe build 出力（判定 exe 非上書きとの両立）**: (a) release ツリー増分上書き（past practice post-c1:42）＝所要 増分 LTCG ~15-30 分（実測）・決定論影響なし（計装 env OFF inert＋判定 run も env OFF → 挙動不変）・判定 exe = **ファイル上書き**（recipe 同一＋inert 保証 → 判定能力維持・**build 前 exe copy backup で復元可能**）・録画影響なし・切戻し＝backup 復元 or vendor checkout＋rebuild。 (b) 判定 exe 別出力ディレクトリ＝所要 full build ~30-60 分（見積り・実測なし）・決定論/録画影響 (a) と同一・判定 exe = **非上書き**（baseline 構造的無傷）・切戻し＝ディレクトリ削除（kilo-safe-rmdir）。 **推奨: 制約を「判定挙動不変」解なら (a)＋build 前 exe copy backup**（実測実績あり・最短所要・inert 保証・backup で上書き可逆）；**「ファイル非接触」厳密解なら (b)**（コスト＝full build ~30-60 分）。理由＝(a) 実測 15-30 分 vs (b) 見積り 30-60 分・差は判定 exe の「ファイル上書き」有無のみ。決定＝ユーザー。
+  - **D2 E1 KI-42 rec page trace の window 配線**: (a) sampling-only（既定）＝所要 0（配線なし）・決定論影響なし（読取のみ）・判定 exe/録画 影響なし・限界＝「who」（writer RIP）不明（onset＋which side のみ）。 (b) window 配線＋短窓 trace＝所要 配線 ~0.5-1 日（runGapTest window 制御 7858/7911 の localplay path への拡張＝コード変更＋build 15-30 分＋テスト）＋trace run・決定論＝**VEH trap＋single-step replay → guest 実行経路が変化 → 決定論ゲート必須**・page trap＝heavy（step +16-65% 推定・証拠 run 専用・判定不可）・切戻し＝配線除去。 **推奨: (a) sampling-only 既定**。理由＝E1 は onset＋側で判定完結；「who」は type10 側変化なら E2（KI-42 static page・配線不要）で取得可、rec64 側変化かつ writer 同定が要れば其后 (b)（YAGNI・先回りは wiring コストムダ）。決定＝ユーザー。
+  - **D3 周期 full snapshot 間隔 N**: (i) 毎 frame full snapshot＝KB級目的達成せず（32MB×頻度）。 (ii) 漏れ検出トリガーのみ（連言検出時のみ snapshot）＝周期コストゼロ・hash collision 時の安全網なし（64bit hash なら無視可）。 (iii) **sparse periodic N≥300＋漏れトリガー**＝amortized コスト 32MB memcpy ~3.2ms（@10GB/s）÷300 ≈ **~0.011 ms/F**（0.12 ms/F budget 比 無視可程度）；N=60 だと ~0.053 ms/F（budget の 44%・過大）。 **推奨: (iii) N≥300＋漏れトリガー**。理由＝連言（full crc 変化 ∧ semantic hash 不変）は未 capture 変化を全て検出・周期 full snapshot は hash collision 失敗への二重安全網・N=300 で amortized 無視可。N 最終値＝実装 parameter（制約＝amortized ≤~0.01-0.02 ms/F → N≥300）。決定＝実装時。
+  - **上記いずれも決定しない**（材料提示・実施時/実装時のユーザー判断）。
 - units/scale secondary・七星 lamp 保留（変更なし）。**field 意味確定しない・scheme 採用しない・probe/build/既定化/runner 変更しない**。
 
 ## 終わっていること（判断不要）
