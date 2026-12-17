@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-17
-**Next Action**: 計装実装完了済（8 file・env ゲート PS2X_STEP_DEEP・plain store・nested repo 未commit・build 未実行）: P2 .104 再実行完了通知待ち→増分 build（release LTCG・exe ロック回避・background_build 正典経路）→build 成功実確認（manifest/flagcheck/run-exe-gate）＋nested repo commit（ソース必須・local・上流分離維持）→probe run（.104・battle 窓・STEP_DEEP=1＋FRAME_PROF=1＋SAVE_PROFILE=1＋INPUT_LOG=1＋delta ON N=10＋E OFF＋EK OFF・clean 確保 cap ~3）→解析（内訳＋IOP sizing＋hot path＋dirty 分布＋depth 3/7 削減量対応・probe run step 膨張 ~5-6% 明記）→sizing 報告＋採用判断はユーザーへ返す→P3 起動
+**Next Action**: 計装完了＋nested commit bf3d4ce（clean gate 通過・local-only）＋build 実行中（probe_stepdeep_build・pid 2108・~11:00 JST 起動・LTCG ~15-30min・pre-build exe 60,119,552B @09:15:42）: build 完了通知→build 成功実確認（manifest/flagcheck/run-exe-gate/exe 更新日時サイズ）→probe run（.104・battle 窓・STEP_DEEP=1＋FRAME_PROF=1＋SAVE_PROFILE=1＋INPUT_LOG=1＋delta ON N=10＋E OFF＋EK OFF・clean 確保 cap ~3）→解析（内訳＋IOP sizing＋hot path＋dirty 分布＋depth 3/7 対応・probe step 膨張 ~5-6% 明記）→native-first 移行次手順提示（semantic 抽出最初 probe＋ソース管理整備＋旧禁止解除範囲具体化）→sizing 報告＋採用判断はユーザーへ返す
 
 ## 意図 / 背景
 
@@ -39,7 +39,9 @@
 
 ### 実行順序（記録）
 
-1. （本セッション）計装実装＋task file 記入 — **build しない**（exe ロック: P2 .104 再実行中）。
+**状態更新（2026-12-17 ~11:00 JST）**: step 1 完了（計装 8 file＋記入）。**step 2 訂正** — clean gate（source management condition 2・`vs_main_release_ltcg.ps1:36-44`・未コミット vendor diff で build 拒否）が build 前 nested commit を強制: **nested commit bf3d4ce 完了**（branch main・local-only・上流分離維持・8 files 304 insertions・status clean 確認）。**P2 .104 停止（後回し）** — ユーザー指示「native-first 優先・P2 は競合しない範囲でのみ・競合なら後回し」→ 競合確定（probe build の exe ロック）→ ~11:00 JST 停止（`background_build.ps1 stop` killed=9・全プロセス消滅・部分データ a1/a2 CLEAN fire=0）。**build 実行中**（probe_stepdeep_build・pid 2108・~11:00 JST 起動・LTCG ~15-30min・pre-build exe 60,119,552B @09:15:42・完了は bg-build-notify 通知駆動）。step 3 以降は build 完了通知待ち。
+
+1. （本セッション）計装実装＋task file 記入 — ~~build しない~~（訂正: clean gate が build 前 commit 強制・bf3d4ce 完了・build 起動済）。
 2. P2 .104 完了通知 → 判定＋中間報告 → **build**（増分 release LTCG・background_build 正典経路・P2 完了後）→ build 成功実確認（manifest/flagcheck/run-exe-gate・exe 更新日時/サイズ）→ **nested repo commit**（ソース必須・local）。
 3. **probe run**（.104・上記条件・clean 確保 cap ~3）→ 解析（内訳表＋IOP sizing＋hot path＋dirty 分布＋**depth 3/7 削減量対応**）→ sizing 報告 → **採用判断はユーザーへ返す**（方針転換は未承認・自己判断しない）。
 4. probe 完了後 **P3 起動**（.104・事前固定条件表どおり・f_off timeout4 cap10 → f_on valid2 cap6・E ON VALVE_N=1 D2 OFF EK OFF）。

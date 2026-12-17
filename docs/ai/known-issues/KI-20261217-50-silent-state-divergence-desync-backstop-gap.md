@@ -1,7 +1,7 @@
 # loopback 2seat サイレント state 乖離（eoff_a5_seat2 型）＋ 中間 desync 自動比較の設計欠如 — CLEAN 完走するが seat 軌道が乖離
 
 **Date**: 2026-12-17
-**Status**: 未解決（コードパス帰属は 2026-12-17 読み取り解析で部分確定: 検出機構 = entry-gate one-shot＋偶発再発火のみ・**周期中間比較は設計上存在しない**確定。a5 乖離の機構（真乖離 vs prediction last-save artifact）は未確定・帰属解析残 = 後続）。Phase 1（.104・stallph_p1）の frame→hash 解析で発見。Phase 1 ゲート判定は本件により FAIL（anomaly あり）。Phase 3 の W 測定は非ブロック（E ON アームはクリーン・推奨は plan どおり進行・hold するかはユーザー判断）。
+**Status**: 未解決（コードパス帰属は 2026-12-17 読み取り解析で部分確定: 検出機構 = entry-gate one-shot＋偶発再発火のみ・**周期中間比較は設計上存在しない**確定。a5 乖離の機構（真乖離 vs prediction last-save artifact）は未確定・弁別は後続）。Phase 1（.104・stallph_p1）の frame→hash 解析で発見。Phase 1 ゲート判定は本件により FAIL（anomaly あり）。**Phase 3 はユーザー決定（2026-12-17）で保留継続**（native-first 方針転換が優先・stall 検証は後回し）。帰属解析 3 項目（backstop 発火条件／a2・a3 発火 vs a5 非発火の差／P3 W 測定汚染評価）は完了 — 下記「帰属解析」節。W 汚染評価 = **直接汚染は probable でない**（乖離は stall と別機構・a5 は乖離だが CLEAN・rollback 正常）＋ post-hoc frame→hash チェックで可視化・制御可能。P3 起動可否はユーザー再判断待ち。
 
 ## 症状
 
@@ -22,6 +22,32 @@ Phase 1 e_off アーム（E OFF＝production 同等 baseline・E/D2/F/A3 全 OFF
 - **a2/a3 の MISMATCH = 偶発再発火**: 両 seat とも entry @5505 で MATCH 後、中盤（11467/15892）に再発火。**両 seat の再 trigger frame が 5 frame ずれる**（11467/11472・15892/15897）— 決定論的 simulation＋local rdram のみからの scene 読取では、収束済みなら同一 frame で再 trigger するはず → **5 frame offset は seat 間乖離的支持**（ただし再発火時の hash 比較は frame 不整合（11467 local 対 11472 peer）で単独では無効 — 乖離の独立証拠としては offset 推理が主）。乖離 onset は再発火まで無検出（発火時点からの遡及不能）。
 - **周期中間 desync 比較は設計上存在しない**: §7.6（ggpo-rollback-design.md:273-275）= 毎フレーム状態ハッシュのログ＋報告（設計記述どおり・自動 abort 主張なし）・ログ（[ggpo:state-checksum] stream）は実在するが、**自動比較は未実装** → 運用上の desync 検出 = entry-gate one-shot＋偶発再発火（scene 遷移依存）のみ。**scene 遷移を伴わない乖離は unchecked**（a5 型）。
 - **a5 の乖離機構は未確定**: (a) 真の乖離が unchecked（coverage gap 実在・本 KI の主張慌）か、(b) **ログ artifact**（seat2 の frame N 最終 save が未補正 prediction state — ゲームプレイは整合で、stream last-write のみ乖離を示す）か。(b) を支持する傍証: rollback 数正常（72/73・storm なし）＋CLEAN 完走＋rc 行の異常なし。decimation（機構弁別）には **commit frame と save frame の区別比較**（peer hash exchange ログ・[ggpo:rollback] イベントとの相関・必要なら seat2 の prediction/confirmed 割り当てログ）が要る。
+
+## 帰属解析（2026-12-17・ユーザー依頼 3 項目）
+
+### 1. backstop 発火条件 — 発火可能なのは entry-gate one-shot のみ・§7.6 backstop は設計上発火不能
+
+- **本番コードで発火可能 な desync 検出 = entry-gate のみ**（main.cpp:1684-1729）。発火条件: `sessionTrigger = trusted && scene == 2`（:1680）を battle entry で満たす → entryHash=fnv1a64(rdram) を charselect-sync 制御チャネルで peer と交換（:1697-1698）→ peer hash 最大 20s 待ち（:1701-1716）→ `gotPeer && peerHash != entryHash` → MISMATCH abort `_Exit(2)`（:1717-1723）。timeout／channel-dead は **fail-open**（:1689-1690 コメント＋:1731 以降）— チャネル健康は match をブロックしない。
+- **再発火経路は scene 遷移依存のみ**: inBattle はラッチ（:802 初期 false → :1819 session start で true → :2241 battle-end shutdown でのみ false）→ entry-gate 再発火は「battle 中盤の scene 遷移（battle-end 様イベント）→ session shutdown（:2238-2244）→ scene==2 再 trigger」でのみ可能。**scene 遷移なし＝再発火なし**。
+- **§7.6 の「backstop」は発火不能**: ggpo_session.cpp:137「desync detection (§7.6) is the backstop」が指す §7.6（ggpo-rollback-design.md:273-275）は毎フレーム state hash の**ログ**（[ggpo:state-checksum] stream）＋報告のみ。**自動比較は未実装**（設計記述に auto-abort 主張なし）→ §7.6 backstop は**発火条件を持たない**（検出ロジック欠如・構造的に発火不能）。「backstop」は設計上の願望であり、実 detection は entry-gate one-shot のみ。
+- **結論**: scene 遷移を伴わない乖離（a5 型）は**構造的に検出不能**（coverage gap 実在）。乖離検出は「scene 遷移がたまたま再発火を引き起こす」偶然（a2/a3 型）依存。
+
+### 2. a2/a3 発火 vs a5 非発火の差 — 検出ロジックの差ではなく「scene 遷移を伴ったか」の coverage 差
+
+- **a2/a3（発火）**: 乖離 onset は無検出のまま、**battle 中盤に scene 遷移が発生**（global 11467/15892）→ session shutdown → scene==2 再 trigger → entry-gate **再発火** → MISMATCH 検出 → abort。再発火時の hash 比較自体は frame 不整合（local 11467 対 peer 11472 = 5 frame offset）で単独無効だが、**再 trigger frame の 5 frame offset そのものが seat 間乖離の証拠**（決定論的 simulation＋local rdram からのみ→収束済みなら同一 frame で再 trigger するはず）。
+- **a5（非発火）**: 乖離 onset session frame 7109（global ~12614）、以降の run で **scene 遷移なし** → entry-gate 再発火せず → 乖離が**無検出**のまま CLEAN 完走（両 seat exit 0・target 22000・wall 419s）。
+- **差** = 乖離 onset から run 終了の間に scene 遷移（再 trigger 経路）が起きたか。a2/a3 は偶然起きた（11467/15892）、a5 は起きなかった。**検出ロジックの差ではない** — scene 遷移依存発火の coverage 差。a5 が「サイレント完走」型 coverage gap の最初の記録 case。
+- **補足（a4）**: pure stall（timeout 905s・MISMATCH なし・seat1 frame 7890 対 seat2 11460 ≈ 3570 frame lag）— lag は乖離または stall 起因 lag を示唆；entry-gate 再発火なし（無検出）。a4 の分類（乖離 vs stall-lag）は不定。
+
+### 3. P3 W 測定汚染の評価 — 直接汚染は probable でない・post-hoc 乖離チェックで可視化／制御可能
+
+- **W の測定対象**: P3 W = evwrite_sum（per-event cerr 書き込み stall 蓄積・rc4/rollback/event/cu 4 site）で H4 判定（W≥216s 確認／≤129s 反証／中間判定不能）。doomed run（oscillation）で計測・E ON・VALVE_N=1・D2 OFF・INPUT_LOG ON・.104 のみ。
+- **乖離 ≠ stall**: W は書き込み stall（H4 = oscillation run で per-event cerr 書き込みが wall を支配）を測る。乖離は state/prediction 機構。a5 は乖離したが CLEAN 完走（stall なし・wall 419s）→ 乖離は stall を必ずしも引き起こさない。
+- **乖離→pacing 汚染の経路は観察されず**: a5 の rollback 数は正常帯（72/73 対 a1 99/80 — むしろLOWER）＋ rc storm なし → a5 サンプルでは乖離が rollback/event 書き込み数を増やしていない。W（event 書き込み蓄積）は乖離の影響を受けない probable。
+- **E ON アーム（P3 の材料）は乖離を示さず**: e_on a1/a2 = 両 seat 収束 1.0・CLEAN 2/2（n=2）。ただし e_on a2 に step max 8.53s spike（severe stall window・乖離検出/abort なし・完走）→ E ON run は乖離なしでも stall  しうる。乖離と stall は分離可能。
+- **汚染シナリオ（residual risk）**: P3 run がサイレント乖離した場合（run 中無検出 — 周期比較なし）、その W は乖離軌道を反映する。W を収束システムの性質と解釈するなら乖離 data point は疑わしい。ただし W は state 収束と独立な書き込み stall 測定；乖離した stalled run の W も有効な書き込み stall 測定。かつ a5 証拠は乖離が event 書き込みを膨張させないことを示す。
+- **緩和（可視化／制御）**: P3 ログの post-hoc frame→hash stream 解析（Phase 1 方式・脚本既存 `docs/ai/tmp/p1b_framekeyed_compare.py`）→ P3 run のサイレント乖離を検出 → 乖離 run を W 統計から flag/exclude。低コスト（脚本既存・新規計装不要）。
+- **評価**: **P3 W 測定はサイレント乖離により直接汚染される probable でない**（乖離は別機構・a5 は乖離だが CLEAN＋rollback 正常・E ON アーム n=2 で乖離なし・W は収束と独立な書き込み stall 測定）。residual risk = P3 run の乖離が run 中無検出だが、post-hoc frame→hash チェックで制御可能。**P3 起動は post-hoc 乖離チェックを解析に組み込めば実行可能** — ただし P3 はユーザー決定で保留継続・起動はユーザー再判断待ち。
 
 ## 影響
 
