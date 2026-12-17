@@ -1,9 +1,9 @@
 # 主線2: semantic state 抽出 probe（Semantic State Extraction Probe）
 
 **Date**: 2026-12-17
-**Status**: 進行中（CAL subagent 判定 background 実行中／Steps3-4 第2ラウンド: 位置候補 0x1E55E2C pair＋0x00A8A72C 特定（推測・単調性確認済）／boost 条件補足反映済）
+**Status**: 進行中（CAL 解決 8 確立/1 無効/1 resolved・E9 確定・S6 死兆星有効確定・E12 per-player 候補 0x01E76 系確定・E13 trace 取得済（網羅不足・PDB マッピング block）・E14 検証ミス疑い（UP 非ジャンプ）・E15 probe 実行中）
 
-**Next Action**: CAL subagent 返答待ち→境界事例 spot 確認→コマンド毎3点判定記録。Steps3-4 継続: 軸同定／P2 位置／固定小数点関係→mapping更新
+**Next Action**: E15 probe 判定（画面証拠ゲート）→ jump ボタン特定 → 修正 jump run（y 分離・axis 確定）再実施。PDB マッピング block 継続（最小 install 候補記録済: llvm-pdbutil／DIA SDK コンパイル／pdbparse 版変更・未 install）。0x1fef000 writer 特定はマッピング待ち。S4/S5 gauge 仕様・E14 解釈はユーザー判断保留
 ## 目的
 
 native-first 移行（`reference/approach-native-rethink-design.md`）の主線 step2。ゲストコード改変を最小化しつつ、GGPO ロールバックの保存対象を **full rdram snapshot（32MB）から semantic state（主要状態 KB級）へ** 移行する前提として、ゲームの semantic state（位置・体力・タイマ・ゲージ・record 等）のメモリ上の場所（アドレス↔意味）を特定する。目標は完全抽出の証明ではなく **主要状態 KB級抽出＋漏れ検出＋安全網で実対戦 desync しない水準**（ユーザー確定 2026-12-17）。
@@ -425,7 +425,7 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
   - (c) 確認工程: hit 毎 seven_p2 lamp 数減少（crop diff step）＋7 hit 後 死兆星点灯（seven_p2 領域＋全画面）。
   - **ダメージ／回復記録**: health_p2 orange count を capture 毎記録。ラウンド内回復なし（観察）。余裕見込み: 7 hit ≈ 60-70% ダメージ（E5 10 hit ≈91% 換算）→ ラウンド終了せず。health 危急時は秘孔・醒鋭孔へ切替えて記録。
   - **fallback**: 7 hit で星全消えしない場合（whiff 込み）×9 へ拡張し health 余裕確認。死兆星点灯しない場合は無効記録＋原因切り分け（点灯条件／lamp 数不一致）。
-  - **実行ゲート**: ユーザー再目視確認（v5）通過後。設計は本節で提示済み（実行前提示要件 satisfied）。
+  - **実行ゲート**: ユーザー再目視確認（v5）通過後。設計は本節で提示済み（実行前提示要件 satisfied）。**通過済（2026-12-17・v7 目視＋E10 実行完了・S6 有効確定・E10 判定受領節参照）**。
 
 
 ### v6 health 領域修正と再判定（ユーザー目視 第 6 ラウンド・2026-12-17）
@@ -435,7 +435,7 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 - **保存**: `scratch/runs/step2_cal_representative_v6/`（baseline・元 `scratch/runs/step2_E4_seat1/capture_f8150.png`）／`scratch/runs/step2_cal_representative_rich_v6/`（state-rich・元 `scratch/runs/step2_E5_seat1/capture_f9150.png`）。overlay 自己確認済（health 枠にタイマーなし・左右端完全・死兆星 seven 枠内）。
 - **再判定（v6・体力）**: P2 体力減少維持（health_p2 orange 425→119（E3）・425→57（E5）vs 対照 425→416）。旧 v5 の yellow count はタイマー金文字込み（a=147）→ v6 で除外（a=108・yellow 108→74/24）。health_p1 orange 457 baseline 不変（bar 完全包含確認）。
 - **provisional 維持**: ユーザー再目視通過まで確定扱いしない。
-- **note**: E9 判定 subagent は v5 座標下で実行中 → 判定が health_p2 数値を引用する場合 v6 で再検証（タイマー混入は yellow count に影響・orange 減少信号は同ソース）。
+- **note**: E9 判定 subagent は v5 座標下で実行中 → 判定が health_p2 数値を引用する場合 v6 で再検証（タイマー混入は yellow count に影響・orange 減少信号は同ソース）。**受領済・v6/v7 再検証＋確定済（E9 判定受領節参照）**。
 
 ### step2_E6 判定委譲と step2_E7 設計（2026-12-17）
 
@@ -452,7 +452,7 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 - **E6 判定結果（subagent 返答受理・scratch/runs/step2_E6_judgment.txt）**: G1 ガード成立 **0/3 無効**（guard spark なし・hit landed＝health step 減 8330/8500＋8500 knockdown＝非ガードヒット）。G2 bar 100% @8500 **無効**（track empty＝2 hit では per-hit 増分が可視閾値以下・E3/E5 整合）。G3 R1 消費＋発動効果 **無効**（変化なし・gauge <100%）。G4 cycle 毎: (1) 入力順序有効／高・(2) motion 判定不能／中・(3) cycle 2・3 有効／高（hit 証拠）。**未達原因**: guard release が strike 終端より先（8225<8230 等）で block 成立条件を満たさず guard 未成立 → 50%×2 到達せず。seat2 capture は seat1 と byte 同一（MD5）→ seat2 view 非独立（P2 側診断は共有 view 限局）と記録。
 - **E8 軸同定結果（完了 14:22:20・dump 2×33,554,432）**: **0x1E5445C/64 pair ＝ P2 x 軸候補確定（推測→符号反転確認）**: LEFT walk d=-43.63（E7）／RIGHT walk d=+34.82（E8）。0x1E548FC は両方向で同一 d=+21.19 → 方向非依存（P2 x でない）。0x1E533C4/0x1E53774 は E8 で static・E7 で変動 → 方向依存（x でない）。0x1E55E2C は E7/E8 とも static（P1 slot 分離確認）。mapping 第3ラウンド節へ反映済。
 - **step2_E9 設計（guard window 拡張・E6 修正）**: P2 guard burst を strike 終端越えに拡張: RIGHT 8190-8250／8290-8350／8390-8450（T-10..T+50）。P1 は E6 と同一（approach tap＋vanish T..T+30）＋R1 8600-8660 両 seat。capture 8100/8230/8330/8430/8500/8650/8700/8800/9000・dump 8100/8500/8700・Target 10000。guard 0/3 のままなら vanish 不可ガードまたは guard 機構差として記録しユーザー判断へエスカレート。投入: `background_build.ps1 start step2_E9_run`（log `scratch/step2_E9_run.log`・完了は通知駆動）。
-- **step2_E9 成果物確認・判定委譲（2026-12-17）**: 完了 14:27:11・exit 0・wall_s=130・dump 3×33,554,432（14:26:33-47）・capture 9・seat1 entries=10 invalid=0・seat2 guard burst 拡張（8190-8250／8290-8350／8390-8450＝T-10..T+50）＋R1 8600-8660 登録確認。判定バッチ subagent 委譲（background ses_d7d8600f7ffeqd9U1SbHXdgi6Z・G1 ガード成立回数／G2 bar 100% @8500／G3 R1 消費＋発動／G4 cycle 毎 3 点・seat2 独立性 MD5 検証込み）→ 返答待ち・着信後メイン spot 確認 → 記録。
+- **step2_E9 成果物確認・判定委譲（2026-12-17）**: 完了 14:27:11・exit 0・wall_s=130・dump 3×33,554,432（14:26:33-47）・capture 9・seat1 entries=10 invalid=0・seat2 guard burst 拡張（8190-8250／8290-8350／8390-8450＝T-10..T+50）＋R1 8600-8660 登録確認。判定バッチ subagent 委譲（background ses_d7d8600f7ffeqd9U1SbHXdgi6Z・G1 ガード成立回数／G2 bar 100% @8500／G3 R1 消費＋発動／G4 cycle 毎 3 点・seat2 独立性 MD5 検証込み）→ 返答待ち・着信後メイン spot 確認 → 記録。**受領＋spot 確認＋記録済（E9 判定受領と再検証節参照）**。
 
 ### step2_E6 設計（guard variant・ユーザー指示 2026-12-17・投入済）
 
@@ -620,6 +620,16 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 - **解釈**: rip/caller＝**host module offset**（guest segment 上限超過のため guest PC ではない）→ 書き込み元は host 側再コンパイルコード。マッピングに exe シンボル要: ps2EntryRunner.pdb（185MB）が exe と同一ビルド一致確認済。cdb/dumpbin 不在・VS MSVC サブパス未確認 → マッピングは次ステップ（pip pdbparse／VC dumpbin 探索）。
 - **再 run 不要**: 既存 dump で writer 線揃う。再 run 必要時は target 縮小／1 page。
 - **runner 状態**: E13 失敗後 free。jump run（y 分離）は次投入候補。
+
+### E13 網羅不足・PDB マッピング block・E14 検証ミス疑い・E15 probe（2026-12-17）
+
+- **網羅性確認（必須）**: writer line は **14 種**（rdram-trace 17 行 = enabled＋dump＋stopped＋writer 14）。count 合計 = **18,135** 対 total_traps = **181,291,447**（0.01%）。distinct = 549 対出力 14 行。dump ループは top-N truncation **なし**（全 entry 出力実装）→ 14 行のみなのは **timeout kill により dump flush が途中終端**（最終行が `bytes=892c` で途中切断）のため。**網羅不足**：535 entry 未出力・count 分布喪失。「writer 線は揃う」は扱わない。
+- **再 run 根拠（記録・実施は後）**: 網羅不足 → 再 run 要否あり。range は既 1 page（0x1fef000-0x1ff0000）→ page 縮小は不可。options: (a) TimeoutMs 拡大（例 2,400,000）で run 完走→normal exit dump 完了、(b) target 縮小（例 6000）で normal exit。overhead は trap rate 依存で target 線形。runner 単一遵守で E15 probe 完了後。
+- **PDB マッピング block（工具）**: dumpbin 14.29（VS2019）および **14.44（BuildTools・exe と同一ツールチェーン）** とも LNK4048 invalid format（10MB ps2_runtime.pdb も同症状 → toolchain 環境レベル）。pdbparse: full load KeyError 62195（TPI 型解決バグ）・fast_load は stream 空。cdb／llvm-pdbutil 不在・VS18 に MSVC ツールなし・Windows Kits cdb なし。**最小 install 候補（記録済・未 install）**: winget LLVM（llvm-pdbutil）／BuildTools cl で DIA SDK ダンパをコンパイル／pdbparse 版変更。マッピング未解決のまま。
+- **E14 検証ミス疑い（確定・解釈保留）**: UP press は入力ログに登録（seat1/seat2 frame=8200 press names=UP mask=0xffef）だが montage 全 6 frame（8150-8450）で P1/P2 接地のまま → **UP は jump ボタンではない**。指示どおり結果を解釈せず検証ミス疑いとして記録・ユーザー判断へ（jump ボタン特定は E15 probe で empirically 実施中）。
+- **E14 slot 観察（解釈せず記録のみ）**: P1 0x01E76A78-B0 は jump run で全 0（walk のみ反応）／P2 0x01E76F08-28 は jump window 中 1 度変化後新値 freeze（baseline 返回りなし＝y 候補 conditions 非該当）／0x01E5445C は両 run で 8320 に同一値 1057.61 へ変化（common event・未解釈）。
+- **E15 probe 投入**: 未使用ボタン R2/L1/L2/SELECT を 8200/8260/8320/8380 に tap・capture 8150-8500・画面証拠ゲート（浮上/着地確認）で jump ボタンを empirical 特定。投入: `background_build.ps1 start step2_E15_probe_run`（pid 6028・完了は通知駆動）。
+- **current-task.tsv 26 行 stale 更新済**（task_manager update・CAL 返答待ち／0x1E55E2C 現役記載を実状態へ）。
 
 ## 関連
 
