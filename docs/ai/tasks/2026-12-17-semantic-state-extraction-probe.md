@@ -794,6 +794,7 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
   - **停止 frame**: target 8700。**dump 20**: 5600,6200,7000,7100,7160,7240,8190,8205,8215,8225,8240,8245,8260,8290,8305,8315,8325,8340,8345,8360。**capture 12**: 5600,6200,7000,7100,7160,7240,8215,8225,8245,8315,8325,8345。
   - **独立確認**: 対戦到達 = HUD capture＋scene-trace enum=2＋health/camera/w0 変動／空中・着地 = capture（P1 8215/8225 vs 8245・P2 8315/8325 vs 8345）＋dump w0/dip 時系列／hit = P2 health drop＋lamp 候補 scan／P1・P2 分離 = per-player block address＋`[input:script] seat=P2` 行＋capture。
   - tag `sstate_14q_1`・pid 20008・通知駆動。**単一でも freeze する場合**: GGPO 要因と計装要因を分離できる形で症状・onset・記録量を残す（指示）。
+- **attempt-1 失敗と修復（確定）**: exit 2・wall 2s = **GPU GS 初期化 fatal abort**（`pcsx2gs-fallback dll_load_failed path=pcsx2gs.dll err=126`→`[gs-backend] fatal ... no silent CPU fallback`）＝release bufywatch dir に pcsx2gs.dll が無く wrapper が GS env 未設定だった（2seat wrapper は GS env を既定で渡す）→ GS env 補完（backend=pcsx2・authoritative=1・DLL/RESOURCES/CACHE/VSYNC=0・online_seat_launch 既定鏡像）→ attempt-2 再投入（pid 15704）。**CPU フォールバック無し（ユーザー決定遵守）**。
 - **todo stale**: 再確認＝なし。
 
 ## 関連
