@@ -40,6 +40,7 @@
 #include <filesystem>
 #include <fstream>
 #include <system_error>
+#include <type_traits>
 #include <vector>
 
 namespace ps2_stubs
@@ -1930,6 +1931,24 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
                                      GuestBranchKind kind,
                                      const char *debugName)
 {
+    // PS2X_SAVE_PROFILE probe (step-decomposition): dispatch frequency counter.
+    if (ps2FrameProf::saveProfileEnabled())
+    {
+        ps2FrameProf::gDispatchCalls.fetch_add(1u, std::memory_order_relaxed);
+    }
+    // PS2X_STEP_DEEP probe: per-block dispatch histogram (guest hot-path
+    // ranking; task post-c1-step-prof-probe). Plain stores, inert unless set.
+    if (ps2FrameProf::stepDeepEnabled())
+    {
+        if (targetPc >= 0x100000u && targetPc < 0x39B100u)
+        {
+            ++ps2FrameProf::gStepDeepDispatchHist[(targetPc - 0x100000u) >> 2];
+        }
+        else
+        {
+            ++ps2FrameProf::gStepDeepDispatchOOR;
+        }
+    }
     ctx->pc = targetPc;
     const bool isCall = (kind == GuestBranchKind::DirectCall || kind == GuestBranchKind::IndirectCall);
 
@@ -6041,23 +6060,704 @@ namespace
     }
 }
 
+// ---- remainder breakdown probe (user decision 2026-12-16 21:10, item 1) ----
+// PS2X_REMAINDER_PROF=<N> probes the first N saveStateRemainder calls and logs
+// per-section byte footprint + per-save changed bytes vs the previous save's
+// shadow copy (contiguous blocks: exact chunked memcmp; structured sections:
+// size estimate + coarse signature hash / counts). Measurement basis for the
+// remainder-delta prototype (item 2): which subsystems occupy how many MB and
+// how much actually changes frame-to-frame. Probe-only hygiene (same as the
+// save-prof probe): env unset/0 => no allocation, no comparison, default
+// behavior bit-identical; remove before judgment builds. Kill-safe valve every
+// 256 probed saves; final dump via PS2Runtime::dumpRemainderProfile().
+namespace
+{
+    using RemProfMdElem = std::pair<uint32_t, std::array<uint8_t, 2048>>;
+
+    constexpr uint32_t kRemProfContigCount = 16;
+    constexpr uint32_t kRemProfSectCount = 15;
+
+    struct RemProfAcc
+    {
+        uint64_t saves = 0;
+        uint64_t bytesTotal = 0;
+        uint64_t bytesMax = 0;
+        uint64_t changedTotal = 0;
+        uint64_t changedMax = 0;
+        uint64_t changedFrames = 0;
+    };
+
+    struct RemProfState
+    {
+        bool parsed = false;
+        uint64_t window = 0;
+        uint64_t remaining = 0;
+        uint64_t probedSaves = 0;
+        uint64_t valveCounter = 0;
+        std::vector<uint8_t> shadows[kRemProfContigCount];
+        bool shadowValid[kRemProfContigCount] = {};
+        RemProfAcc contig[kRemProfContigCount];
+        RemProfAcc sect[kRemProfSectCount];
+        uint64_t prevSigs[kRemProfSectCount] = {};
+        bool sigValid[kRemProfSectCount] = {};
+    };
+
+    RemProfState gRemProf;
+
+    const char *const kRemProfContigNames[kRemProfContigCount] = {
+        "scratchpad", "vu0Code", "vu0Data", "vu1Code", "vu1Data", "iop.ram",
+        "iop.owned", "iop.scratch", "iop.spu2.ram", "iop.sio2.fifoIn",
+        "iop.sio2.fifoOut", "iop.sio2.card0.image", "iop.sio2.card1.image",
+        "iop.cdvd.metadataSectors", "gsVram", "iopRam"};
+
+    const char *const kRemProfSectNames[kRemProfSectCount] = {
+        "gsRegs", "eeTimers", "tlb", "ioRegisters", "codeRegions", "rngCpuHeap",
+        "transient", "rpcSifAudio", "vuInterpreter", "scheduler", "iop.kernel",
+        "iop.cdvdNodes", "iop.modules", "iop.importsIoman", "iop.rpcIntrMisc"};
+
+    bool remProfEnabled()
+    {
+        if (!gRemProf.parsed)
+        {
+            gRemProf.parsed = true;
+            const char *e = std::getenv("PS2X_REMAINDER_PROF");
+            if (e != nullptr && e[0] != '\0' && e[0] != '0')
+            {
+                gRemProf.window = std::strtoul(e, nullptr, 10);
+                gRemProf.remaining = gRemProf.window;
+            }
+        }
+        return gRemProf.window != 0u;
+    }
+
+    // Contiguous byte blocks (exact changed-byte measurement).
+    void remProfContigBytes(const GameState &s, uint32_t idx, const uint8_t *&ptr, size_t &n)
+    {
+        ptr = nullptr;
+        n = 0;
+        switch (idx)
+        {
+        case 0: ptr = s.scratchpad.data(); n = s.scratchpad.size(); break;
+        case 1: ptr = s.vu0Code.data(); n = s.vu0Code.size(); break;
+        case 2: ptr = s.vu0Data.data(); n = s.vu0Data.size(); break;
+        case 3: ptr = s.vu1Code.data(); n = s.vu1Code.size(); break;
+        case 4: ptr = s.vu1Data.data(); n = s.vu1Data.size(); break;
+        case 5: ptr = s.iopState.emulator.memory.ram.data(); n = s.iopState.emulator.memory.ram.size(); break;
+        case 6: ptr = s.iopState.emulator.memory.owned.data(); n = s.iopState.emulator.memory.owned.size(); break;
+        case 7: ptr = s.iopState.emulator.memory.scratch.data(); n = s.iopState.emulator.memory.scratch.size(); break;
+        case 8:
+            ptr = reinterpret_cast<const uint8_t *>(s.iopState.emulator.memory.spu2.ram.data());
+            n = s.iopState.emulator.memory.spu2.ram.size() * sizeof(uint16_t);
+            break;
+        case 9: ptr = s.iopState.emulator.memory.sio2.fifoIn.data(); n = s.iopState.emulator.memory.sio2.fifoIn.size(); break;
+        case 10: ptr = s.iopState.emulator.memory.sio2.fifoOut.data(); n = s.iopState.emulator.memory.sio2.fifoOut.size(); break;
+        case 11: ptr = s.iopState.emulator.memory.sio2.cards[0].image.data(); n = s.iopState.emulator.memory.sio2.cards[0].image.size(); break;
+        case 12: ptr = s.iopState.emulator.memory.sio2.cards[1].image.data(); n = s.iopState.emulator.memory.sio2.cards[1].image.size(); break;
+        case 13:
+            ptr = reinterpret_cast<const uint8_t *>(s.iopState.emulator.cdvd.metadataSectors.data());
+            n = s.iopState.emulator.cdvd.metadataSectors.size() * sizeof(RemProfMdElem);
+            break;
+        case 14: ptr = s.gsVram.data(); n = s.gsVram.size(); break;
+        case 15: ptr = s.iopRam.data(); n = s.iopRam.size(); break;
+        default: break;
+        }
+    }
+
+    uint64_t remProfDiffBytes(const uint8_t *a, const uint8_t *b, size_t n)
+    {
+        uint64_t d = 0;
+        constexpr size_t kChunk = 4096;
+        for (size_t off = 0; off < n; off += kChunk)
+        {
+            const size_t len = (std::min)(kChunk, n - off);
+            if (std::memcmp(a + off, b + off, len) != 0)
+            {
+                for (size_t i = 0; i < len; ++i)
+                {
+                    d += (a[off + i] != b[off + i]) ? 1u : 0u;
+                }
+            }
+        }
+        return d;
+    }
+
+    template <class Vec>
+    uint64_t remProfVecBytes(const Vec &v)
+    {
+        using Elem = typename std::remove_reference<decltype(v)>::type::value_type;
+        return static_cast<uint64_t>(v.size()) * sizeof(Elem);
+    }
+
+    // Structured sections: size estimate + coarse change signature. Raw-byte
+    // hashes are used only where the captured snapshot is POD/zero-initialized
+    // (parts-hash precedent); field-wise hashing where bool padding exists.
+    // Count-only groups (iop.kernel, iop.cdvdNodes, iop.modules,
+    // iop.importsIoman, iop.rpcIntrMisc) can under-report content changes at
+    // equal counts. Section byte figures are estimates (kind=sect_bytes_est).
+    void remProfSection(const GameState &s, uint32_t idx, uint64_t &bytes, uint64_t &sig)
+    {
+        const uint64_t kOff = 0xcbf29ce484222325ull;
+        bytes = 0;
+        sig = kOff;
+        const ps2x::iop::IopEmulatorSnapshot &iop = s.iopState.emulator;
+        switch (idx)
+        {
+        case 0: // gsRegs (parts-hash precedent: uniform layouts, no padding)
+            bytes = sizeof(GSRegisters) + 2 * sizeof(VIFRegisters) + 10 * sizeof(DMARegisters);
+            sig = ps2Fnv1aBytes(&s.gs, sizeof(GSRegisters), sig);
+            sig = ps2Fnv1aBytes(&s.vif0, sizeof(VIFRegisters), sig);
+            sig = ps2Fnv1aBytes(&s.vif1, sizeof(VIFRegisters), sig);
+            for (int i = 0; i < 10; ++i)
+            {
+                sig = ps2Fnv1aBytes(&s.dma[i], sizeof(DMARegisters), sig);
+            }
+            break;
+        case 1: // eeTimers (field-wise: parts-hash precedent; padding-safe)
+            bytes = sizeof(s.eeTimers);
+            for (int i = 0; i < 4; ++i)
+            {
+                const auto &t = s.eeTimers[static_cast<size_t>(i)];
+                sig = ps2Fnv1aBytes(&t.count, sizeof(t.count), sig);
+                sig = ps2Fnv1aBytes(&t.mode, sizeof(t.mode), sig);
+                sig = ps2Fnv1aBytes(&t.compare, sizeof(t.compare), sig);
+                sig = ps2Fnv1aBytes(&t.hold, sizeof(t.hold), sig);
+                sig = ps2Fnv1aBytes(&t.clockRemainder, sizeof(t.clockRemainder), sig);
+            }
+            break;
+        case 2: // tlb (field-wise: bool padding)
+        {
+            const size_t c = s.tlb.size();
+            bytes = (uint64_t)c * sizeof(TlbEntryStateSnapshot);
+            sig = ps2Fnv1aBytes(&c, sizeof(c), sig);
+            for (const auto &e : s.tlb)
+            {
+                sig = ps2Fnv1aBytes(&e.vpn, sizeof(e.vpn), sig);
+                sig = ps2Fnv1aBytes(&e.pfn, sizeof(e.pfn), sig);
+                sig = ps2Fnv1aBytes(&e.mask, sizeof(e.mask), sig);
+                const uint8_t v = e.valid ? 1u : 0u;
+                sig = ps2Fnv1aBytes(&v, sizeof(v), sig);
+            }
+            break;
+        }
+        case 3: // ioRegisters (sorted key-value: unordered_map order is nondeterministic)
+        {
+            std::vector<std::pair<uint32_t, uint32_t>> sorted;
+            sorted.reserve(s.ioRegisters.size());
+            for (const auto &kv : s.ioRegisters)
+            {
+                sorted.emplace_back(kv.first, kv.second);
+            }
+            std::sort(sorted.begin(), sorted.end());
+            const size_t c = sorted.size();
+            bytes = (uint64_t)c * 8;
+            sig = ps2Fnv1aBytes(&c, sizeof(c), sig);
+            for (const auto &kv : sorted)
+            {
+                sig = ps2Fnv1aBytes(&kv.first, sizeof(kv.first), sig);
+                sig = ps2Fnv1aBytes(&kv.second, sizeof(kv.second), sig);
+            }
+            break;
+        }
+        case 4: // codeRegions
+        {
+            const size_t c = s.codeRegions.size();
+            bytes = (uint64_t)c * 8;
+            sig = ps2Fnv1aBytes(&c, sizeof(c), sig);
+            for (const auto &r : s.codeRegions)
+            {
+                sig = ps2Fnv1aBytes(&r.start, sizeof(r.start), sig);
+                sig = ps2Fnv1aBytes(&r.end, sizeof(r.end), sig);
+                const size_t bits = r.modified.size();
+                bytes += (bits + 7u) / 8u;
+                sig = ps2Fnv1aBytes(&bits, sizeof(bits), sig);
+                for (size_t b = 0; b < bits; ++b)
+                {
+                    const uint8_t bit = r.modified[b] ? 1u : 0u;
+                    sig = ps2Fnv1aBytes(&bit, sizeof(bit), sig);
+                }
+            }
+            break;
+        }
+        case 5: // rng + cpu + guest heap
+        {
+            bytes = sizeof(s.rng) + sizeof(s.cpu) + 6 * sizeof(uint32_t) + sizeof(bool) +
+                    remProfVecBytes(s.guestHeapBlocks);
+            sig = ps2Fnv1aBytes(&s.rng, sizeof(s.rng), sig);
+            sig = ps2Fnv1aBytes(&s.cpu, sizeof(s.cpu), sig);
+            sig = ps2Fnv1aBytes(&s.guestHeapBase, sizeof(s.guestHeapBase), sig);
+            sig = ps2Fnv1aBytes(&s.guestHeapEnd, sizeof(s.guestHeapEnd), sig);
+            sig = ps2Fnv1aBytes(&s.guestHeapLimit, sizeof(s.guestHeapLimit), sig);
+            sig = ps2Fnv1aBytes(&s.guestHeapSuggestedBase, sizeof(s.guestHeapSuggestedBase), sig);
+            const uint8_t cfg = s.guestHeapConfigured ? 1u : 0u;
+            sig = ps2Fnv1aBytes(&cfg, sizeof(cfg), sig);
+            sig = ps2Fnv1aBytes(&s.asyncCallbackStackFloor, sizeof(s.asyncCallbackStackFloor), sig);
+            sig = ps2Fnv1aBytes(&s.asyncCallbackStackTop, sizeof(s.asyncCallbackStackTop), sig);
+            for (const auto &b : s.guestHeapBlocks)
+            {
+                sig = ps2Fnv1aBytes(&b.addr, sizeof(b.addr), sig);
+                sig = ps2Fnv1aBytes(&b.size, sizeof(b.size), sig);
+                const uint8_t f = b.free ? 1u : 0u;
+                sig = ps2Fnv1aBytes(&f, sizeof(f), sig);
+            }
+            break;
+        }
+        case 6: // transient (pending transfers + dmac causes + path3 + arbiter)
+        {
+            const auto hashTransfers = [&](const auto &vec)
+            {
+                for (const auto &t : vec)
+                {
+                    bytes += 12 + t.chainData.size();
+                    const uint8_t fs = t.fromScratchpad ? 1u : 0u;
+                    sig = ps2Fnv1aBytes(&fs, sizeof(fs), sig);
+                    sig = ps2Fnv1aBytes(&t.srcAddr, sizeof(t.srcAddr), sig);
+                    sig = ps2Fnv1aBytes(&t.qwc, sizeof(t.qwc), sig);
+                    if (!t.chainData.empty())
+                    {
+                        sig = ps2Fnv1aBytes(t.chainData.data(), t.chainData.size(), sig);
+                    }
+                }
+            };
+            hashTransfers(s.pendingGifTransfers);
+            hashTransfers(s.pendingVif0Transfers);
+            hashTransfers(s.pendingVif1Transfers);
+            const size_t cd = s.completedDmacCauses.size();
+            bytes += (uint64_t)cd * sizeof(uint32_t);
+            sig = ps2Fnv1aBytes(&cd, sizeof(cd), sig);
+            if (cd != 0u)
+            {
+                sig = ps2Fnv1aBytes(s.completedDmacCauses.data(), cd * sizeof(uint32_t), sig);
+            }
+            const uint8_t p3 = s.path3Masked ? 1u : 0u;
+            sig = ps2Fnv1aBytes(&p3, sizeof(p3), sig);
+            for (const auto &f : s.path3MaskedFifo)
+            {
+                bytes += f.size();
+                if (!f.empty())
+                {
+                    sig = ps2Fnv1aBytes(f.data(), f.size(), sig);
+                }
+            }
+            sig = ps2Fnv1aBytes(&s.vif1PendingPath2ImageQwc, sizeof(s.vif1PendingPath2ImageQwc), sig);
+            const uint8_t dhl = s.vif1PendingPath2DirectHl ? 1u : 0u;
+            sig = ps2Fnv1aBytes(&dhl, sizeof(dhl), sig);
+            sig = ps2Fnv1aBytes(&s.stalledDrainChannel, sizeof(s.stalledDrainChannel), sig);
+            const size_t ga = s.gifArbiterQueue.size();
+            sig = ps2Fnv1aBytes(&ga, sizeof(ga), sig);
+            for (const auto &p : s.gifArbiterQueue)
+            {
+                bytes += 4 + p.data.size();
+                sig = ps2Fnv1aBytes(&p.pathId, sizeof(p.pathId), sig);
+                const uint8_t a = p.path2DirectHl ? 1u : 0u;
+                const uint8_t b = p.path3Image ? 1u : 0u;
+                sig = ps2Fnv1aBytes(&a, sizeof(a), sig);
+                sig = ps2Fnv1aBytes(&b, sizeof(b), sig);
+                if (!p.data.empty())
+                {
+                    sig = ps2Fnv1aBytes(p.data.data(), p.data.size(), sig);
+                }
+            }
+            break;
+        }
+        case 7: // rpc/sif/audio host state
+        {
+            const size_t nServ = s.rpc.servers.size();
+            const size_t nCli = s.rpc.clients.size();
+            const size_t nRegs = s.sif.regs.size();
+            const size_t nSregs = s.sif.sregs.size();
+            const size_t nCmd = s.sif.cmdHandlers.size();
+            bytes = (nServ + nCli + nRegs + nSregs + nCmd) * 24 + sizeof(s.audio);
+            sig = ps2Fnv1aBytes(&nServ, sizeof(nServ), sig);
+            sig = ps2Fnv1aBytes(&nCli, sizeof(nCli), sig);
+            sig = ps2Fnv1aBytes(&nRegs, sizeof(nRegs), sig);
+            sig = ps2Fnv1aBytes(&nSregs, sizeof(nSregs), sig);
+            sig = ps2Fnv1aBytes(&nCmd, sizeof(nCmd), sig);
+            for (const auto &e : s.rpc.servers)
+            {
+                sig = ps2Fnv1aBytes(&e.second, sizeof(e.second), sig);
+            }
+            for (const auto &e : s.rpc.clients)
+            {
+                const uint8_t b = e.second.busy ? 1u : 0u;
+                sig = ps2Fnv1aBytes(&b, sizeof(b), sig);
+                sig = ps2Fnv1aBytes(&e.second.lastRpc, sizeof(e.second.lastRpc), sig);
+                sig = ps2Fnv1aBytes(&e.second.sid, sizeof(e.second.sid), sig);
+            }
+            for (const auto &e : s.sif.cmdHandlers)
+            {
+                sig = ps2Fnv1aBytes(&e.second, sizeof(e.second), sig);
+            }
+            sig = ps2Fnv1aBytes(&s.rpc.nextId, sizeof(s.rpc.nextId), sig);
+            sig = ps2Fnv1aBytes(&s.rpc.packetIndex, sizeof(s.rpc.packetIndex), sig);
+            sig = ps2Fnv1aBytes(&s.rpc.serverIndex, sizeof(s.rpc.serverIndex), sig);
+            sig = ps2Fnv1aBytes(&s.rpc.activeQueue, sizeof(s.rpc.activeQueue), sig);
+            const uint8_t ri = s.rpc.initialized ? 1u : 0u;
+            sig = ps2Fnv1aBytes(&ri, sizeof(ri), sig);
+            sig = ps2Fnv1aBytes(&s.sif.cmdBuffer, sizeof(s.sif.cmdBuffer), sig);
+            sig = ps2Fnv1aBytes(&s.sif.sysCmdBuffer, sizeof(s.sif.sysCmdBuffer), sig);
+            const uint8_t ci = s.sif.cmdInitialized ? 1u : 0u;
+            sig = ps2Fnv1aBytes(&ci, sizeof(ci), sig);
+            sig = ps2Fnv1aBytes(&s.sif.nextDmaTransferId, sizeof(s.sif.nextDmaTransferId), sig);
+            sig = ps2Fnv1aBytes(&s.audio, sizeof(s.audio), sig);
+            break;
+        }
+        case 8: // VU interpreters (captureState zero-initializes: raw safe)
+            bytes = 2 * sizeof(VU1Interpreter::StateSnapshot);
+            sig = ps2Fnv1aBytes(&s.vu0Interpreter, sizeof(s.vu0Interpreter), sig);
+            sig = ps2Fnv1aBytes(&s.vu1Interpreter, sizeof(s.vu1Interpreter), sig);
+            break;
+        case 9: // scheduler (scalars + vector counts; content hash omitted)
+        {
+            bytes = remProfVecBytes(s.scheduler.threads) + remProfVecBytes(s.scheduler.semaphores) +
+                    remProfVecBytes(s.scheduler.eventFlags) + remProfVecBytes(s.scheduler.alarms) +
+                    remProfVecBytes(s.scheduler.intcHandlers) + remProfVecBytes(s.scheduler.dmacHandlers) +
+                    remProfVecBytes(s.scheduler.deadlines) + remProfVecBytes(s.scheduler.pendingInvocations) +
+                    remProfVecBytes(s.scheduler.invocationStackTops);
+            for (const auto &q : s.scheduler.readyQueues)
+            {
+                bytes += q.size() * sizeof(int);
+            }
+            sig = ps2Fnv1aBytes(&s.scheduler.eeCycle, sizeof(s.scheduler.eeCycle), sig);
+            sig = ps2Fnv1aBytes(&s.scheduler.sliceEndCycle, sizeof(s.scheduler.sliceEndCycle), sig);
+            sig = ps2Fnv1aBytes(&s.scheduler.nextEventCycle, sizeof(s.scheduler.nextEventCycle), sig);
+            sig = ps2Fnv1aBytes(&s.scheduler.currentThreadId, sizeof(s.scheduler.currentThreadId), sig);
+            sig = ps2Fnv1aBytes(&s.scheduler.vsyncTick, sizeof(s.scheduler.vsyncTick), sig);
+            sig = ps2Fnv1aBytes(&s.scheduler.eventSequence, sizeof(s.scheduler.eventSequence), sig);
+            sig = ps2Fnv1aBytes(&s.scheduler.invocationSequence, sizeof(s.scheduler.invocationSequence), sig);
+            const size_t c = s.scheduler.threads.size() + s.scheduler.semaphores.size() +
+                             s.scheduler.eventFlags.size() + s.scheduler.alarms.size() +
+                             s.scheduler.intcHandlers.size() + s.scheduler.dmacHandlers.size() +
+                             s.scheduler.deadlines.size() + s.scheduler.pendingInvocations.size() +
+                             s.scheduler.invocationStackTops.size() + s.scheduler.readyQueues.size();
+            sig = ps2Fnv1aBytes(&c, sizeof(c), sig);
+            break;
+        }
+        case 10: // iop.kernel (counts-only coarse signature)
+        {
+            const size_t nt = iop.kernel.threads.size();
+            const size_t ns = iop.kernel.semaphores.size();
+            const size_t ne = iop.kernel.eventFlags.size();
+            bytes = remProfVecBytes(iop.kernel.threads) + remProfVecBytes(iop.kernel.semaphores) +
+                    remProfVecBytes(iop.kernel.eventFlags) + 12;
+            sig = ps2Fnv1aBytes(&nt, sizeof(nt), sig);
+            sig = ps2Fnv1aBytes(&ns, sizeof(ns), sig);
+            sig = ps2Fnv1aBytes(&ne, sizeof(ne), sig);
+            sig = ps2Fnv1aBytes(&iop.kernel.nextThreadId, sizeof(iop.kernel.nextThreadId), sig);
+            break;
+        }
+        case 11: // iop.cdvd nodes/metadata counts (metadata bytes: contig block 13)
+        {
+            const size_t nn = iop.cdvd.nodes.size();
+            const size_t nm = iop.cdvd.metadataSectors.size();
+            bytes = (uint64_t)nn * 96 + (uint64_t)nm * sizeof(RemProfMdElem);
+            sig = ps2Fnv1aBytes(&nn, sizeof(nn), sig);
+            sig = ps2Fnv1aBytes(&nm, sizeof(nm), sig);
+            sig = ps2Fnv1aBytes(&iop.cdvd.mediaMode, sizeof(iop.cdvd.mediaMode), sig);
+            sig = ps2Fnv1aBytes(&iop.cdvd.currentLsn, sizeof(iop.cdvd.currentLsn), sig);
+            sig = ps2Fnv1aBytes(&iop.cdvd.volumeSectors, sizeof(iop.cdvd.volumeSectors), sig);
+            const uint8_t vb = iop.cdvd.virtualIsoBuilt ? 1u : 0u;
+            const uint8_t vv = iop.cdvd.virtualIsoValid ? 1u : 0u;
+            sig = ps2Fnv1aBytes(&vb, sizeof(vb), sig);
+            sig = ps2Fnv1aBytes(&vv, sizeof(vv), sig);
+            break;
+        }
+        case 12: // iop.modules (counts + string lengths + fixed-field hashes)
+        {
+            uint64_t slen = 0;
+            for (const auto &m : iop.modules)
+            {
+                slen += m.second.path.size() + m.second.name.size();
+            }
+            bytes = (uint64_t)iop.modules.size() * 48 + slen;
+            sig = ps2Fnv1aBytes(&slen, sizeof(slen), sig);
+            for (const auto &m : iop.modules)
+            {
+                sig = ps2Fnv1aBytes(&m.second.id, sizeof(m.second.id), sig);
+                sig = ps2Fnv1aBytes(&m.second.base, sizeof(m.second.base), sig);
+                sig = ps2Fnv1aBytes(&m.second.size, sizeof(m.second.size), sig);
+                sig = ps2Fnv1aBytes(&m.second.entry, sizeof(m.second.entry), sig);
+                sig = ps2Fnv1aBytes(&m.second.gp, sizeof(m.second.gp), sig);
+            }
+            break;
+        }
+        case 13: // iop.imports + ioman (counts + table/device hashes)
+        {
+            const size_t nl = iop.imports.libraries.size();
+            const size_t nd = iop.ioman.devices.size();
+            uint64_t nfn = 0;
+            for (const auto &lib : iop.imports.libraries)
+            {
+                nfn += lib.second.functions.size();
+            }
+            bytes = (uint64_t)nl * 32 + nfn * 4 + (uint64_t)nd * 24;
+            sig = ps2Fnv1aBytes(&nl, sizeof(nl), sig);
+            sig = ps2Fnv1aBytes(&nd, sizeof(nd), sig);
+            sig = ps2Fnv1aBytes(&nfn, sizeof(nfn), sig);
+            for (const auto &lib : iop.imports.libraries)
+            {
+                sig = ps2Fnv1aBytes(&lib.second.tableAddress, sizeof(lib.second.tableAddress), sig);
+                sig = ps2Fnv1aBytes(&lib.second.version, sizeof(lib.second.version), sig);
+            }
+            for (const auto &d : iop.ioman.devices)
+            {
+                sig = ps2Fnv1aBytes(&d.address, sizeof(d.address), sig);
+                sig = ps2Fnv1aBytes(&d.gp, sizeof(d.gp), sig);
+            }
+            break;
+        }
+        default: // 14: iop.rpc/intrman/timrman + moduleManager + pending + cycle scalars
+        {
+            const size_t c1 = iop.rpc.servers.size();
+            const size_t c2 = iop.intrman.handlers.size();
+            const size_t c3 = iop.intrman.enabled.size();
+            const size_t c4 = iop.pendingDmaInterrupts.size();
+            const size_t c5 = iop.pendingGuestCallbacks.size();
+            const size_t c6 = s.iopState.moduleManager.records.size();
+            const size_t c7 = s.iopState.moduleManager.hleIdsByKey.size();
+            const size_t c8 = s.iopState.moduleManager.loadedKeyReferences.size();
+            bytes = remProfVecBytes(iop.rpc.servers) + remProfVecBytes(iop.intrman.handlers) +
+                    remProfVecBytes(iop.intrman.enabled) + remProfVecBytes(iop.pendingDmaInterrupts) +
+                    remProfVecBytes(iop.pendingGuestCallbacks) +
+                    remProfVecBytes(s.iopState.moduleManager.records) +
+                    remProfVecBytes(s.iopState.moduleManager.hleIdsByKey) +
+                    remProfVecBytes(s.iopState.moduleManager.loadedKeyReferences) + 96;
+            sig = ps2Fnv1aBytes(&c1, sizeof(c1), sig);
+            sig = ps2Fnv1aBytes(&c2, sizeof(c2), sig);
+            sig = ps2Fnv1aBytes(&c3, sizeof(c3), sig);
+            sig = ps2Fnv1aBytes(&c4, sizeof(c4), sig);
+            sig = ps2Fnv1aBytes(&c5, sizeof(c5), sig);
+            sig = ps2Fnv1aBytes(&c6, sizeof(c6), sig);
+            sig = ps2Fnv1aBytes(&c7, sizeof(c7), sig);
+            sig = ps2Fnv1aBytes(&c8, sizeof(c8), sig);
+            sig = ps2Fnv1aBytes(&iop.totalCycles, sizeof(iop.totalCycles), sig);
+            sig = ps2Fnv1aBytes(&iop.spu2Cycle, sizeof(iop.spu2Cycle), sig);
+            sig = ps2Fnv1aBytes(&iop.totalInstructions, sizeof(iop.totalInstructions), sig);
+            sig = ps2Fnv1aBytes(&iop.eeCycleCarry, sizeof(iop.eeCycleCarry), sig);
+            sig = ps2Fnv1aBytes(&iop.nextModuleId, sizeof(iop.nextModuleId), sig);
+            sig = ps2Fnv1aBytes(&iop.callDepth, sizeof(iop.callDepth), sig);
+            sig = ps2Fnv1aBytes(&iop.earliestDmaInterrupt, sizeof(iop.earliestDmaInterrupt), sig);
+            break;
+        }
+        }
+    }
+
+    void remProfDump(bool finalDump)
+    {
+        if (gRemProf.probedSaves == 0u)
+        {
+            return;
+        }
+        std::cerr << (finalDump ? "[rem-prof] FINAL" : "[rem-prof] valve")
+                  << " window=" << gRemProf.window
+                  << " probed_saves=" << gRemProf.probedSaves;
+        if (finalDump && gRemProf.remaining != 0u)
+        {
+            std::cerr << " (window incomplete: run ended before N saves)";
+        }
+        std::cerr << std::endl;
+        for (uint32_t i = 0; i < kRemProfContigCount; ++i)
+        {
+            const RemProfAcc &a = gRemProf.contig[i];
+            if (a.saves == 0u)
+            {
+                continue;
+            }
+            std::cerr << "[rem-prof] block=" << kRemProfContigNames[i] << " kind=contig"
+                      << " bytes_avg=" << (a.bytesTotal / a.saves)
+                      << " bytes_max=" << a.bytesMax
+                      << " changed_avg=" << (a.changedTotal / a.saves)
+                      << " changed_max=" << a.changedMax
+                      << " changed_frames=" << a.changedFrames << "/" << a.saves
+                      << std::endl;
+        }
+        for (uint32_t i = 0; i < kRemProfSectCount; ++i)
+        {
+            const RemProfAcc &a = gRemProf.sect[i];
+            if (a.saves == 0u)
+            {
+                continue;
+            }
+            std::cerr << "[rem-prof] block=" << kRemProfSectNames[i] << " kind=sect_bytes_est"
+                      << " bytes_avg=" << (a.bytesTotal / a.saves)
+                      << " bytes_max=" << a.bytesMax
+                      << " changed_frames=" << a.changedFrames << "/" << a.saves
+                      << " (coarse signature)" << std::endl;
+        }
+    }
+
+    void remProfProbe(const GameState &out)
+    {
+        if (!remProfEnabled() || gRemProf.remaining == 0u)
+        {
+            return;
+        }
+        --gRemProf.remaining;
+        const bool first = (gRemProf.probedSaves == 0u);
+        ++gRemProf.probedSaves;
+        for (uint32_t i = 0; i < kRemProfContigCount; ++i)
+        {
+            const uint8_t *ptr = nullptr;
+            size_t n = 0;
+            remProfContigBytes(out, i, ptr, n);
+            RemProfAcc &acc = gRemProf.contig[i];
+            ++acc.saves;
+            acc.bytesTotal += n;
+            if (n > acc.bytesMax)
+            {
+                acc.bytesMax = n;
+            }
+            uint64_t changed = 0;
+            std::vector<uint8_t> &sh = gRemProf.shadows[i];
+            if (!first && n != 0 && gRemProf.shadowValid[i] && sh.size() == n)
+            {
+                changed = remProfDiffBytes(sh.data(), ptr, n);
+            }
+            else if (!first && n != 0)
+            {
+                changed = n; // size change or invalid shadow: whole block counts as changed
+            }
+            sh.resize(n);
+            if (n != 0 && ptr != nullptr)
+            {
+                std::memcpy(sh.data(), ptr, n);
+            }
+            gRemProf.shadowValid[i] = true;
+            acc.changedTotal += changed;
+            if (changed > acc.changedMax)
+            {
+                acc.changedMax = changed;
+            }
+            if (changed != 0)
+            {
+                ++acc.changedFrames;
+            }
+        }
+        for (uint32_t i = 0; i < kRemProfSectCount; ++i)
+        {
+            uint64_t bytes = 0;
+            uint64_t sig = 0;
+            remProfSection(out, i, bytes, sig);
+            RemProfAcc &acc = gRemProf.sect[i];
+            ++acc.saves;
+            acc.bytesTotal += bytes;
+            if (bytes > acc.bytesMax)
+            {
+                acc.bytesMax = bytes;
+            }
+            const bool changed = (!first && gRemProf.sigValid[i] && gRemProf.prevSigs[i] != sig);
+            gRemProf.sigValid[i] = true;
+            gRemProf.prevSigs[i] = sig;
+            if (changed)
+            {
+                ++acc.changedFrames;
+                ++acc.changedTotal;
+                if (acc.changedMax < 1u)
+                {
+                    acc.changedMax = 1u;
+                }
+            }
+        }
+        if (++gRemProf.valveCounter >= 256u)
+        {
+            gRemProf.valveCounter = 0;
+            remProfDump(false);
+        }
+        if (gRemProf.remaining == 0u)
+        {
+            // Window end: release the probe shadows (probe memory only).
+            for (uint32_t i = 0; i < kRemProfContigCount; ++i)
+            {
+                std::vector<uint8_t>().swap(gRemProf.shadows[i]);
+                gRemProf.shadowValid[i] = false;
+            }
+        }
+    }
+} // namespace remainder probe
+
+void PS2Runtime::dumpRemainderProfile() const
+{
+    remProfDump(true);
+}
+
 void PS2Runtime::saveState(GameState &out)
 {
+    // PS2X_SAVE_PROFILE probe (perf item1): full-save (base frame / dump) timing.
+    const bool sp = ps2FrameProf::saveProfileEnabled();
+    const uint64_t spT0 = sp ? ps2FrameProf::nowNs() : 0u;
     out.rdram.assign(m_memory.getRDRAM(), m_memory.getRDRAM() + PS2_RAM_SIZE);
     // Delta-encoding output fields (§14.1-A): full save clears them.
     out.rdramDeltaEncoded = false;
     out.rdramDirtyPages.clear();
     out.rdramDirtyData.clear();
     saveStateRemainder(out);
+    if (sp)
+    {
+        ps2FrameProf::gSaveFullCalls.fetch_add(1u, std::memory_order_relaxed);
+        ps2FrameProf::gSaveFullNs.fetch_add(ps2FrameProf::nowNs() - spT0, std::memory_order_relaxed);
+    }
 }
+
+// PS2X_REMAINDER_DELTA (default OFF): skip the iop.owned bitmap (2MB) in the
+// per-frame remainder when unchanged since the last consuming capture; the load
+// side inherits the live bitmap via remDeltaMask bit0. Parsed once (static);
+// unset/0 => no skip, no mask, default behavior bit-identical (no allocation,
+// no comparison).
+namespace
+{
+    bool remDeltaEnabled()
+    {
+        static const bool enabled = []
+        {
+            const char *e = std::getenv("PS2X_REMAINDER_DELTA");
+            return e != nullptr && e[0] != '\0' && e[0] != '0';
+        }();
+        return enabled;
+    }
+} // namespace remainder delta
 
 void PS2Runtime::saveStateRemainder(GameState &out)
 {
     PS2Memory &mem = m_memory;
+    // PS2X_SAVE_PROFILE probe (perf item1): per-section timing accumulators
+    // (inert when the env is unset; one-shot dump at run end).
+    const bool sp = ps2FrameProf::saveProfileEnabled();
+    uint64_t spT = sp ? ps2FrameProf::nowNs() : 0u;
+    auto mark = [&](int idx)
+    {
+        if (sp)
+        {
+            const uint64_t n = ps2FrameProf::nowNs();
+            ps2FrameProf::gRemSectNs[idx].fetch_add(n - spT, std::memory_order_relaxed);
+            spT = n;
+        }
+    };
 
     out.scratchpad.assign(mem.getScratchpad(), mem.getScratchpad() + PS2_SCRATCHPAD_SIZE);
-    out.iopRam.assign(mem.getIOPRAM(), mem.getIOPRAM() + kIopRamSize);
-    out.gsVram.assign(mem.getGSVRAM(), mem.getGSVRAM() + PS2_GS_VRAM_SIZE);
+    mark(ps2FrameProf::kRemScratchpad);
+    // Candidate #2a (task 2026-12-16-perf-shortfall-candidates): the iopRam mirror
+    // is a dead buffer (allocated + zeroed once at init, no emulation write path;
+    // iopState carries the real IOP RAM - ps2_runtime.h:579/582), so the per-save
+    // 2MB copy (~234us/save) is pure overhead. Clear instead of assign; loadState's
+    // size check (in.iopRam.size() == kIopRamSize) skips the empty mirror = no-op
+    // restore, same pattern as the P1a gsVram clear. Determinism-neutral (mirror is
+    // always zero). Pending user judgment before defaulting (vendor/unified sync).
+    out.iopRam.clear();
+    mark(ps2FrameProf::kRemIopRam);
+    // P1 (perf item1, 2026-12-16): GPU GS (pcsx2gs) keeps the authoritative
+    // VRAM inside the backend; the runtime mirror is only written at backend
+    // hand-off (GS::setRasterBackend) and is static during play, so the 4MB
+    // per-save copy is pure overhead in GPU mode. CPU GS mode rasterizes into
+    // the mirror and keeps the full copy. Restore side needs no change: the
+    // size check (in.gsVram.size() == PS2_GS_VRAM_SIZE) skips empty vectors.
+    if (pcsx2gs::active())
+    {
+        out.gsVram.clear();
+    }
+    else
+    {
+        out.gsVram.assign(mem.getGSVRAM(), mem.getGSVRAM() + PS2_GS_VRAM_SIZE);
+    }
+    mark(ps2FrameProf::kRemGsVram);
 
     copyGsRegisters(out.gs, mem.gs());
     out.vif0 = mem.vif0_regs;
@@ -6066,6 +6766,7 @@ void PS2Runtime::saveStateRemainder(GameState &out)
     {
         out.dma[i] = mem.dma_regs[i];
     }
+    mark(ps2FrameProf::kRemGsRegs);
 
     for (int i = 0; i < 4; ++i)
     {
@@ -6076,6 +6777,7 @@ void PS2Runtime::saveStateRemainder(GameState &out)
         out.eeTimers[static_cast<size_t>(i)].hold = t.hold;
         out.eeTimers[static_cast<size_t>(i)].clockRemainder = t.clockRemainder;
     }
+    mark(ps2FrameProf::kRemEeTimers);
 
     out.tlb.clear();
     out.tlb.reserve(mem.m_tlbEntries.size());
@@ -6088,8 +6790,10 @@ void PS2Runtime::saveStateRemainder(GameState &out)
         s.valid = entry.valid;
         out.tlb.push_back(s);
     }
+    mark(ps2FrameProf::kRemTlb);
 
     out.ioRegisters = mem.m_ioRegisters;
+    mark(ps2FrameProf::kRemIoRegisters);
     if (mem.m_vu0Code != nullptr)
     {
         out.vu0Code.assign(mem.m_vu0Code, mem.m_vu0Code + PS2_VU0_CODE_SIZE);
@@ -6097,6 +6801,7 @@ void PS2Runtime::saveStateRemainder(GameState &out)
         out.vu1Code.assign(mem.m_vu1Code, mem.m_vu1Code + PS2_VU1_CODE_SIZE);
         out.vu1Data.assign(mem.m_vu1Data, mem.m_vu1Data + PS2_VU1_DATA_SIZE);
     }
+    mark(ps2FrameProf::kRemVuCodeData);
     out.codeRegions.clear();
     out.codeRegions.reserve(mem.m_codeRegions.size());
     for (const auto &region : mem.m_codeRegions)
@@ -6107,6 +6812,7 @@ void PS2Runtime::saveStateRemainder(GameState &out)
         s.modified = region.modified;
         out.codeRegions.push_back(std::move(s));
     }
+    mark(ps2FrameProf::kRemCodeRegions);
 
     out.rng = ps2_stubs::getRandState();
     out.cpu = m_cpuContext;
@@ -6128,27 +6834,44 @@ void PS2Runtime::saveStateRemainder(GameState &out)
         s.free = block.free;
         out.guestHeapBlocks.push_back(s);
     }
+    mark(ps2FrameProf::kRemRngCpuHeap);
 
     // §14.2 transient-consistency capture (mid-run save/restore, D3).
     captureTransientState(out);
+    mark(ps2FrameProf::kRemTransient);
 
     // P2-b stage 1: RPC/SIF/audio host state (D3 subsystem rewind, §14.4).
     ps2_syscalls::captureRpcHostState(out.rpc);
     ps2_stubs::captureSifHostState(out.sif);
     ps2_stubs::captureAudioStubState(out.audio);
+    mark(ps2FrameProf::kRemRpcSifAudio);
 
     // P2-b stage 2: VU0/VU1 interpreter execution state (D3 subsystem rewind).
     m_vu0.captureState(out.vu0Interpreter);
     m_vu1.captureState(out.vu1Interpreter);
+    mark(ps2FrameProf::kRemVuInterpreter);
 
     // P2-b stage 3: full IOP emulator state rewind (D3 subsystem rewind).
+    // PS2X_REMAINDER_DELTA: skip the owned bitmap in DELTA entries only. The
+    // full/base entry keeps owned as the rollback chain anchor; gate on
+    // rdramDeltaEncoded, which saveState clears and saveStateDelta sets.
+    const bool remDelta = remDeltaEnabled() && out.rdramDeltaEncoded;
     if (m_iopSubsystem)
-        m_iopSubsystem->captureState(out.iopState);
+        m_iopSubsystem->captureState(out.iopState, remDelta);
+    // bit0: owned skipped at capture (empty vector); load inherits live bitmap.
+    // Always assigned (0 for the full/base entry) so a reused ring slot never
+    // carries a stale mask from a previous delta entry. OFF => mask stays 0.
+    out.remDeltaMask = (remDelta && m_iopSubsystem && out.iopState.emulator.memory.owned.empty()) ? 1u : 0u;
+    mark(ps2FrameProf::kRemIopSubsystem);
 
     if (m_eeScheduler)
     {
         m_eeScheduler->saveState(out.scheduler);
     }
+    mark(ps2FrameProf::kRemScheduler);
+    // Remainder breakdown probe (PS2X_REMAINDER_PROF=<N>; default OFF is inert
+    // — no allocation, no comparison; default behavior bit-identical).
+    remProfProbe(out);
 }
 
 void PS2Runtime::loadState(const GameState &in)
@@ -6241,8 +6964,10 @@ void PS2Runtime::restoreStateExceptRdram(const GameState &in)
     m_vu1.restoreState(in.vu1Interpreter);
 
     // P2-b stage 3: full IOP emulator state rewind (D3 subsystem rewind).
+    // PS2X_REMAINDER_DELTA: remDeltaMask bit0 => owned was skipped at save;
+    // inherit the live bitmap (mask is 0 when the feature is OFF).
     if (m_iopSubsystem)
-        m_iopSubsystem->restoreState(in.iopState);
+        m_iopSubsystem->restoreState(in.iopState, (in.remDeltaMask & 1u) != 0u);
 
     ps2_stubs::setRandState(in.rng);
     m_cpuContext = in.cpu;
@@ -6347,6 +7072,9 @@ void PS2Runtime::restoreTransientState(PS2Memory &mem, const GameState &in)
 
 void PS2Runtime::saveStateDelta(GameState &out)
 {
+    // PS2X_SAVE_PROFILE probe (perf item1): split dirty-page collection vs remainder.
+    const bool sp = ps2FrameProf::saveProfileEnabled();
+    const uint64_t spT0 = sp ? ps2FrameProf::nowNs() : 0u;
     // §14.1-A: rdram as dirty-page list (bitmap since the last delta save /
     // tracking reset); the bitmap is consumed (cleared per page) by this call.
     out.rdramDeltaEncoded = true;
@@ -6371,7 +7099,24 @@ void PS2Runtime::saveStateDelta(GameState &out)
             }
         }
     }
+    const uint64_t spT1 = sp ? ps2FrameProf::nowNs() : 0u;
+    if (sp)
+    {
+        ps2FrameProf::gSaveDeltaCalls.fetch_add(1u, std::memory_order_relaxed);
+        ps2FrameProf::gSaveDeltaDirtyNs.fetch_add(spT1 - spT0, std::memory_order_relaxed);
+        const uint64_t pages = out.rdramDirtyPages.size();
+        ps2FrameProf::gSaveDirtyPagesTotal.fetch_add(pages, std::memory_order_relaxed);
+        uint64_t prevMax = ps2FrameProf::gSaveDirtyPagesMax.load(std::memory_order_relaxed);
+        while (pages > prevMax &&
+               !ps2FrameProf::gSaveDirtyPagesMax.compare_exchange_weak(prevMax, pages, std::memory_order_relaxed))
+        {
+        }
+    }
     saveStateRemainder(out);
+    if (sp)
+    {
+        ps2FrameProf::gSaveDeltaRemainderNs.fetch_add(ps2FrameProf::nowNs() - spT1, std::memory_order_relaxed);
+    }
 }
 
 void PS2Runtime::loadStateDelta(const GameState &in)

@@ -247,9 +247,40 @@ inline void ps2TraceGuestWrite(uint8_t *rdram,
                                uint32_t size,
                                uint64_t valueLo,
                                uint64_t valueHi,
-                               const char *op,
-                               const R5900Context *ctx)
+                                const char *op,
+                                const R5900Context *ctx)
 {
+    // Actor-block guest store watch (semantic-state-extraction-probe supplemental 14f runtime
+    // integrated measurement). Observation-only (the actual write is performed by the caller);
+    // opt-in via PS2X_TRACE_GPR (default off -> emits no [trace:gpr] lines and changes no
+    // behavior; cached-bool gate matches the existing watch pattern, zero cost when off). Logs
+    // (addr, value bits, size, op, pc, ra, sp) for guest stores landing in the tight per-player
+    // actor block ranges (P1 y/x @ 0x01E76A18-/A78-, P2 y/x @ 0x01E76EA8-/F08-; the inter-player
+    // gap is skipped to keep the log focused). Purpose: resolve register-computed store offsets
+    // at runtime (the 14c cause of static y-field undecidability) - which guest address receives
+    // the jump dip value and from which guest pc/ra. Separate mechanism from the VEH-based
+    // PS2X_RDRAM_WRITE_TRACE, so it does not contend with the jump-flag write-trace range.
+    static const bool traceGprEnabled = std::getenv("PS2X_TRACE_GPR") != nullptr;
+    if (traceGprEnabled)
+    {
+        static constexpr uint32_t kP1BlkLow = 0x01E76A00u, kP1BlkHigh = 0x01E76AC0u;
+        static constexpr uint32_t kP2BlkLow = 0x01E76E80u, kP2BlkHigh = 0x01E76F50u;
+        static uint32_t s_traceGprLogCount = 0u;
+        const bool inP1 = guestAddr < kP1BlkHigh && kP1BlkLow < guestAddr + size;
+        const bool inP2 = guestAddr < kP2BlkHigh && kP2BlkLow < guestAddr + size;
+        if ((inP1 || inP2) && s_traceGprLogCount < 32768u)
+        {
+            std::cerr << "[trace:gpr] addr=0x" << std::hex << guestAddr
+                      << " size=" << std::dec << size
+                      << " op=" << op
+                      << " value=0x" << std::hex << valueLo
+                      << " pc=0x" << (ctx ? ctx->pc : 0u)
+                      << " ra=0x" << (ctx ? static_cast<uint32_t>(_mm_extract_epi32(ctx->r[31], 0)) : 0u)
+                      << " sp=0x" << (ctx ? static_cast<uint32_t>(_mm_extract_epi32(ctx->r[29], 0)) : 0u)
+                      << std::dec << std::endl;
+            ++s_traceGprLogCount;
+        }
+    }
     // Stack-range write watch (saved-ra / low stack). Observation-only (the actual write
     // is performed by the caller); opt-in via PS2X_WATCH_STACK_DIAG (default off) so the
     // default main-side runner emits no [watch:write-stack-range] lines.
@@ -517,6 +548,13 @@ struct EeSchedulerStateSnapshot
     // run; stale or missing entries make callbacks run at different stack pointers
     // and diverge guest RAM writes (see the EeScheduler::reset() note).
     std::vector<std::pair<uint64_t, uint32_t>> invocationStackTops;
+    // C1 build 2: deferred EE-timer state (judgment #5 — no loss / no double-add on
+    // rollback). Saved as-is and restored as-is; the derived next-deadline cycle is
+    // recomputed after restore (version mismatch forces it). Only nonzero under the
+    // lazy probe; the non-lazy path always carries zeros.
+    uint64_t eeTimerDeferredCycles = 0;
+    uint32_t eeTimerFlushedMaskUndispatched = 0;
+    uint32_t eeTimerPendingInterrupts = 0;
 };
 
 // POD copies of PS2Memory / PS2Runtime private bookkeeping types (kept serializable
@@ -631,6 +669,12 @@ struct GameState
     bool rdramDeltaEncoded = false;
     std::vector<uint32_t> rdramDirtyPages;   // 4KB page indices
     std::vector<uint8_t> rdramDirtyData;     // pages concatenated (4KB each)
+    // PS2X_REMAINDER_DELTA: remainder delta-ification mask (save OUTPUT, like
+    // rdramDeltaEncoded — deliberately excluded from PS2_GAME_STATE_FIELDS).
+    // bit0: the iopState owned bitmap was skipped at capture (empty vector);
+    // loadStateDelta / restoreStateExceptRdram inherit the live bitmap instead
+    // of restoring it. Stays 0 when the feature is OFF.
+    uint64_t remDeltaMask = 0;
     // §14.2 transient-consistency capture (mid-run save/restore, D3): guest-visible
     // transfer state; loadState restores it instead of clearing (the initial boot
     // capture stores empty vectors, which subsumes the old clear-only behavior).
@@ -762,6 +806,12 @@ public:
     void loadStateDelta(const GameState &in);
     void resetRdramDirtyTracking(); // baseline reset (boot / base-save point)
     uint32_t rdramDirtyPageCount() const;
+    // Remainder breakdown probe (PS2X_REMAINDER_PROF=<N>, default OFF; user
+    // decision 2026-12-16 remainder-delta verification item 1): per-section
+    // byte footprint + per-save changed bytes vs the previous save. Final dump
+    // rides printTimingSummary; inert (no allocation, no comparison) when the
+    // env is unset/0, so default behavior is bit-identical.
+    void dumpRemainderProfile() const;
     // §14.2 step API: deterministic single-frame advance. Requires
     // PS2X_SCHED_DETERMINISTIC=1 and an initialized scheduler (determinism
     // context); runs to vsyncTick+1 and resumes via clearStopRequest.

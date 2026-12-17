@@ -56,6 +56,8 @@ RUNNER_SRCS = [
     r"ps2xRuntime\src\runner\charselect_sync.h",
     r"ps2xRuntime\src\runner\state_dump.cpp",
     r"ps2xRuntime\src\runner\state_dump.h",
+    r"ps2xRuntime\src\runner\ggpo_nat.cpp",
+    r"ps2xRuntime\src\runner\ggpo_nat.h",
 ]
 for rel in RUNNER_SRCS:
     src = VENDOR / rel
@@ -67,6 +69,10 @@ for rel in RUNNER_SRCS:
 # rdram write-trace header, Support.h, vendor .gitignore with the src/runner exceptions) were
 # mirrored by the HID-wiring audit commit (2026-12-14, UNSAVED=0) but were missing from this list
 # — the stale-list rmtree would have deleted them from the snapshot (fixed 2026-12-15).
+# 2026-12-17: ps2_settings.{h,cpp} (settings.ini mechanism, 7c0bd80) and ggpo_nat.{h,cpp} (NAT
+# client, d437549 "untracked gap fix") were tracked in runner_sources but missing from these lists
+# → the rmtree deleted them (regression). ps2_settings added to INSTRUMENT (now 27 files), ggpo_nat
+# to RUNNER_SRCS so the snapshot preserves them.
 INSTRUMENT = [
     r".gitignore",
     r"ps2xIOP\src\emulator\imports\iop_cdvd.cpp",
@@ -78,6 +84,8 @@ INSTRUMENT = [
     r"ps2xRuntime\include\runtime\gs\gs_pcsx2_gs.h",
     r"ps2xRuntime\include\runtime\ps2_pad.h",
     r"ps2xRuntime\include\runtime\ps2_rdram_write_trace.h",
+    r"ps2xRuntime\include\runtime\ps2_settings.h",
+    r"ps2xRuntime\src\lib\ps2_settings.cpp",
     r"ps2xRuntime\src\lib\Kernel\EeScheduler.cpp",
     r"ps2xRuntime\src\lib\Kernel\Stubs\CD.cpp",
     r"ps2xRuntime\src\lib\Kernel\Stubs\Helpers\Support.h",

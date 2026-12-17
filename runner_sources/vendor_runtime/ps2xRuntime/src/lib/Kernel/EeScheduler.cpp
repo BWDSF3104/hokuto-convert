@@ -5,9 +5,13 @@
 #include "runtime/block_diag.h"
 #include "runtime/gs/gs_pcsx2_gs.h"
 #include "runtime/ps2_stall_diag.h"
+#include "../ps2_frame_prof.h"
 
 #include <algorithm>
 #include <cassert>
+#include <cstdarg>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <iostream>
 #include <limits>
@@ -41,6 +45,97 @@ namespace
             return value != nullptr ? std::strtoull(value, nullptr, 10) : 0ull;
         }();
         return interval;
+    }
+
+    // C1 lazy-evaluation probe (PS2X_EE_TIMER_LAZY). ADOPTED (user decision
+    // 2026-12-16, decisions/2026-12-16-c1-adoption-default-on.md): default ON with
+    // the Build 2 flush mechanism; explicit PS2X_EE_TIMER_LAZY=0 disables (escape
+    // hatch preserved). When ON, advanceGuestCycles accumulates EE-timer cycles and
+    // advanceEeTimers is deferred to the flush points selected by PS2X_EE_LAZY_FLUSH.
+    bool eeTimerLazyEnabled()
+    {
+        static const bool v = []()
+        {
+            const char *e = std::getenv("PS2X_EE_TIMER_LAZY");
+            if (e == nullptr)
+            {
+                return true; // adopted default: ON
+            }
+            return !(e[0] == '0'); // explicit 0 disables
+        }();
+        return v;
+    }
+
+    // C1 probe isolation scope (PS2X_EE_LAZY_SCOPE): "timers"->1, "ipugif"->2,
+    // anything else (incl. "all"/unset)->0. Cached once; only consulted when
+    // PS2X_EE_TIMER_LAZY is on. First-char match is enough to separate the three.
+    int eeTimerLazyScope()
+    {
+        static const int v = []()
+        {
+            const char *e = std::getenv("PS2X_EE_LAZY_SCOPE");
+            if (e == nullptr)
+            {
+                return 0;
+            }
+            if (e[0] == 't' || e[0] == 'T')
+            {
+                return 1;
+            }
+            if (e[0] == 'i' || e[0] == 'I')
+            {
+                return 2;
+            }
+            return 0;
+        }();
+        return v;
+    }
+
+    // C1 build 2 (PS2X_EE_LAZY_FLUSH bitmask, decimal). ADOPTED default (user
+    // decision 2026-12-16): 31 = all flush points (READ=1 flush before COUNT/MODE
+    // reads, WRITE=2 flush before any timer write + deadline recompute, QUERY=4
+    // flush before the next-deadline query, VBLANK=8 flush at processPendingEvents
+    // top, DEADLINE=16 integrate the next timer deadline into checkpointDue).
+    // Explicit env overrides the default; mask 0 = legacy probe behaviour.
+    uint32_t eeTimerLazyFlushMask()
+    {
+        static const uint32_t v = []()
+        {
+            const char *e = std::getenv("PS2X_EE_LAZY_FLUSH");
+            if (e == nullptr)
+            {
+                return 31u; // adopted default: all flush points
+            }
+            return static_cast<uint32_t>(std::strtoul(e, nullptr, 0));
+        }();
+        return v;
+    }
+    uint64_t eeTimerLazyFlushEveryN()
+    {
+        static const uint64_t v = []()
+        {
+            const char *e = std::getenv("PS2X_EE_LAZY_FLUSH_EVERY_N");
+            return e != nullptr ? std::strtoull(e, nullptr, 10) : 0ull;
+        }();
+        return v;
+    }
+    uint64_t eeTimerLazyStartCycles()
+    {
+        static const uint64_t v = []()
+        {
+            const char *e = std::getenv("PS2X_EE_LAZY_START_CYCLES");
+            return e != nullptr ? std::strtoull(e, nullptr, 10) : 0ull;
+        }();
+        return v;
+    }
+    bool eeTimerLazyTraceEnabled()
+    {
+        static const bool v = []()
+        {
+            const char *e = std::getenv("PS2X_EE_LAZY_TRACE");
+            return e != nullptr && e[0] != '\0' && e[0] != '0';
+        }();
+        return v;
     }
 
     bool schedulerDeterministicEnabled()
@@ -479,6 +574,24 @@ void EeScheduler::reset(uint8_t *rdram, const R5900Context &mainContext)
     m_pendingEeTimerInterrupts = 0u;
     m_eeCycle = 0u;
     m_iopPendingEeCycles = 0u;
+    m_pendingEeTimerCycles = 0u;
+    m_eeTimerLazy = eeTimerLazyEnabled();
+    m_eeTimerLazyScope = eeTimerLazyScope();
+    // C1 build 2: parameterized flush config (only consulted when lazy; mask pushed
+    // into PS2Memory so the MMIO read/write paths can flush on their own).
+    m_eeTimerLazyFlushMask = m_eeTimerLazy ? eeTimerLazyFlushMask() : 0u;
+    m_eeTimerLazyFlushEveryN = m_eeTimerLazy ? eeTimerLazyFlushEveryN() : 0ull;
+    m_eeTimerLazyStartCycles = m_eeTimerLazy ? eeTimerLazyStartCycles() : 0ull;
+    m_eeTimerLazyTrace = m_eeTimerLazy && eeTimerLazyTraceEnabled();
+    m_eeTimerDeferCount = 0;
+    m_nextEeTimerDeadlineCycle = 0;
+    m_eeTimerVersionSeen = 0;
+    m_eeTimerTraceLines = 0;
+    m_runtime.memory().setEeTimerFlushMask(m_eeTimerLazyFlushMask);
+    // reset() restarts m_eeCycle from 0, so the memory-side deferred state must be
+    // cleared with it (otherwise stale deferred cycles would apply after the reset).
+    m_runtime.memory().setEeTimerDeferredCycles(0);
+    m_runtime.memory().setEeTimerFlushedMask(0);
     m_sliceEndCycle = kDefaultTimeSliceCycles;
     m_stopRequested.store(false, std::memory_order_release);
     m_checkpointPending.store(false, std::memory_order_release);
@@ -573,6 +686,12 @@ void EeScheduler::saveState(EeSchedulerStateSnapshot &out) const
     out.gsVSyncCallback = m_gsVSyncCallback;
     out.gsVSyncCallbackGp = m_gsVSyncCallbackGp;
     out.gsVSyncCallbackSp = m_gsVSyncCallbackSp;
+    // C1 build 2: deferred EE-timer state captured as-is (judgment #5 — no loss,
+    // no double-add on rollback). The derived next-deadline cycle is recomputed
+    // after restore (version mismatch forces it).
+    out.eeTimerDeferredCycles = m_runtime.memory().peekEeTimerDeferredCycles();
+    out.eeTimerFlushedMaskUndispatched = m_runtime.memory().peekEeTimerFlushedMask();
+    out.eeTimerPendingInterrupts = m_pendingEeTimerInterrupts;
 
     out.threads.clear();
     out.threads.reserve(m_threads.size());
@@ -815,8 +934,15 @@ void EeScheduler::loadState(const EeSchedulerStateSnapshot &in)
     m_rescheduleRequested = false;
     m_timeSliceExpired = false;
     m_insideInterrupt = false;
-    m_pendingEeTimerInterrupts = 0u;
+    // C1 build 2: deferred EE-timer state restored as-is (judgment #5); the derived
+    // deadline recomputes at the next checkpointDue (version mismatch forces it).
+    m_pendingEeTimerInterrupts = in.eeTimerPendingInterrupts;
     m_iopPendingEeCycles = 0u;
+    m_pendingEeTimerCycles = 0u;
+    m_runtime.memory().setEeTimerDeferredCycles(in.eeTimerDeferredCycles);
+    m_runtime.memory().setEeTimerFlushedMask(in.eeTimerFlushedMaskUndispatched);
+    m_nextEeTimerDeadlineCycle = 0u;
+    m_eeTimerVersionSeen = 0u;
 
     m_threads.clear();
     for (const auto &ts : in.threads)
@@ -1655,6 +1781,11 @@ void EeScheduler::postEvent(EeEvent event)
 
 bool EeScheduler::checkpointDue(uint32_t cycles) noexcept
 {
+    // PS2X_SAVE_PROFILE probe (perf item1): call-frequency counters only.
+    if (ps2FrameProf::saveProfileEnabled())
+    {
+        ps2FrameProf::gCheckpointDueCalls.fetch_add(1u, std::memory_order_relaxed);
+    }
     advanceGuestCycles(cycles);
     if (m_iopPendingEeCycles >= kIopBatchEeCycles)
     {
@@ -1665,6 +1796,41 @@ bool EeScheduler::checkpointDue(uint32_t cycles) noexcept
         m_stopRequested.load(std::memory_order_acquire))
     {
         return true;
+    }
+
+    // C1 build 2: checkpoint linkage restoration for deferred timers (judgment #1).
+    // (a) an MMIO/query-flushed mask needs a checkpoint for dispatch — mirrors the
+    //     OFF semantics "mask != 0 -> checkpointPending"; (b) DEADLINE bit: recompute
+    //     the next timer deadline when the memory state version changed (MMIO write /
+    //     reset / flush) and yield on the true guest cycle.
+    if (m_eeTimerLazy)
+    {
+        PS2Memory &mem = m_runtime.memory();
+        if (mem.hasEeTimerFlushedMask())
+        {
+            m_checkpointPending.store(true, std::memory_order_release);
+            return true;
+        }
+        if ((m_eeTimerLazyFlushMask & PS2Memory::kEeTimerFlushDeadlineBit) != 0u)
+        {
+            if (mem.eeTimerStateVersion() != m_eeTimerVersionSeen)
+            {
+                m_eeTimerVersionSeen = mem.eeTimerStateVersion();
+                recomputeEeTimerDeadline();
+            }
+            if (m_nextEeTimerDeadlineCycle != 0u && m_eeCycle >= m_nextEeTimerDeadlineCycle)
+            {
+                if (m_eeTimerLazyTrace)
+                {
+                    eeTimerTracef("deadline checkpoint: eeCycle=%llu deadline=%llu overshot=%llu\n",
+                                  static_cast<unsigned long long>(m_eeCycle),
+                                  static_cast<unsigned long long>(m_nextEeTimerDeadlineCycle),
+                                  static_cast<unsigned long long>(m_eeCycle - m_nextEeTimerDeadlineCycle));
+                }
+                m_checkpointPending.store(true, std::memory_order_release);
+                return true;
+            }
+        }
     }
 
     const uint64_t nextEventCycle = m_nextDeadlineCycle.load(std::memory_order_acquire);
@@ -1692,6 +1858,41 @@ bool EeScheduler::checkpointDue(uint32_t cycles) noexcept
     return false;
 }
 
+// C1 build 2: next timer IRQ deadline from the current (possibly stale) timer state
+// plus the deferred cycles. The timer state is "as of" the last advance/flush; the
+// deferred cycles moved m_eeCycle by exactly the same amount, so
+// stateCycle = m_eeCycle - deferred and deadline = stateCycle + distance. With the
+// WRITE flush bit on, MMIO writes land on fresh state (deferred == 0 at that point)
+// and the version bump forces this recompute at the next checkpointDue.
+void EeScheduler::recomputeEeTimerDeadline() noexcept
+{
+    PS2Memory &mem = m_runtime.memory();
+    const uint64_t dist = mem.cyclesUntilNextEeTimerInterrupt();
+    if (dist == std::numeric_limits<uint64_t>::max())
+    {
+        m_nextEeTimerDeadlineCycle = 0u;
+        return;
+    }
+    const uint64_t deferred = mem.peekEeTimerDeferredCycles();
+    const uint64_t stateCycle = m_eeCycle > deferred ? m_eeCycle - deferred : 0u;
+    m_nextEeTimerDeadlineCycle = stateCycle + dist;
+}
+
+void EeScheduler::eeTimerTracef(const char *format, ...) const noexcept
+{
+    if (m_eeTimerTraceLines >= 256u)
+    {
+        return;
+    }
+    ++m_eeTimerTraceLines;
+    va_list args;
+    va_start(args, format);
+    std::fprintf(stderr, "[ee-lazy-trace] ");
+    std::vfprintf(stderr, format, args);
+    std::fflush(stderr);
+    va_end(args);
+}
+
 void EeScheduler::accountCycles(uint32_t cycles) noexcept
 {
     m_executorPhase.store(6u, std::memory_order_relaxed);
@@ -1703,7 +1904,51 @@ void EeScheduler::advanceGuestCycles(uint32_t cycles) noexcept
 {
     const uint64_t elapsed = std::max<uint64_t>(1u, cycles);
     m_eeCycle += elapsed;
-    m_pendingEeTimerInterrupts |= m_runtime.memory().advanceEeTimers(elapsed);
+    // PS2X_SAVE_PROFILE probe (perf item1): call-frequency + cycle-sum counters.
+    if (ps2FrameProf::saveProfileEnabled())
+    {
+        ps2FrameProf::gAdvanceGuestCycleCalls.fetch_add(1u, std::memory_order_relaxed);
+        ps2FrameProf::gAdvanceGuestCycleSum.fetch_add(elapsed, std::memory_order_relaxed);
+    }
+    if (m_eeTimerLazy && m_eeCycle >= m_eeTimerLazyStartCycles)
+    {
+        PS2Memory &mem = m_runtime.memory();
+        // C1 build 2: timer deferral is owned by PS2Memory (m_eeTimerDeferredCycles)
+        // so the MMIO read/write/query flush points can apply it; IPU/GIF deferral
+        // (scope=ipugif) stays scheduler-side in m_pendingEeTimerCycles.
+        // START_CYCLES gate: below the threshold the full path runs (isolates
+        // frame-0 initialization-write residue, hypothesis B).
+        if (m_eeTimerLazyScope == 1)
+        {
+            mem.advanceIpuCycles(elapsed);
+            mem.clearGifFqc();
+            mem.deferEeTimerCycles(elapsed);
+        }
+        else if (m_eeTimerLazyScope == 2)
+        {
+            m_pendingEeTimerInterrupts |= mem.advanceTimerCounters(elapsed);
+            m_pendingEeTimerCycles += elapsed;
+        }
+        else
+        {
+            // scope=all: timers defer memory-side; the IPU/GIF part stays in the
+            // scheduler accumulator (flushed with advanceIpuCycles+clearGifFqc in
+            // processPendingEvents, in the original IPU->GIF->timers order).
+            mem.deferEeTimerCycles(elapsed);
+            m_pendingEeTimerCycles += elapsed;
+        }
+        // EVERY_N: forced flush for bisection (mask feeds the dispatch queue and the
+        // checkpoint trigger directly, like the non-lazy path).
+        if (m_eeTimerLazyScope != 2 && m_eeTimerLazyFlushEveryN != 0ull &&
+            (++m_eeTimerDeferCount % m_eeTimerLazyFlushEveryN) == 0ull)
+        {
+            m_pendingEeTimerInterrupts |= mem.flushEeTimerCycles(PS2Memory::kEeTimerFlushEveryN);
+        }
+    }
+    else
+    {
+        m_pendingEeTimerInterrupts |= m_runtime.memory().advanceEeTimers(elapsed);
+    }
     m_iopPendingEeCycles += elapsed;
     if (m_pendingEeTimerInterrupts != 0u)
     {
@@ -1719,7 +1964,18 @@ void EeScheduler::flushIopCycles() noexcept
     }
     const uint64_t pending = m_iopPendingEeCycles;
     m_iopPendingEeCycles = 0u;
+    // PS2X_SAVE_PROFILE probe (step-decomposition): IOP-flush sampled cost
+    // (1 of 61 calls). Inert when the env is unset.
+    const bool sp = ps2FrameProf::saveProfileEnabled();
+    const uint64_t spIdx = sp ? ps2FrameProf::gIopFlushCalls.fetch_add(1u, std::memory_order_relaxed) + 1u : 0u;
+    const bool spSample = sp && (spIdx % 61u) == 0u;
+    const uint64_t spT0 = spSample ? ps2FrameProf::nowNs() : 0u;
     m_runtime.advanceIopEeCycles(pending);
+    if (spSample)
+    {
+        ps2FrameProf::gIopFlushNs.fetch_add(ps2FrameProf::nowNs() - spT0, std::memory_order_relaxed);
+        ps2FrameProf::gIopFlushSamples.fetch_add(1u, std::memory_order_relaxed);
+    }
 }
 
 bool EeScheduler::isExecutingGuest() const noexcept
@@ -3273,7 +3529,38 @@ void EeScheduler::applyPendingPreemption()
 void EeScheduler::processPendingEvents()
 {
     assertExecutor();
-    processDueDeadlines();
+    if (m_eeTimerLazy)
+    {
+        // C1 build 2 VBLANK bit: flush the deferred timer cycles BEFORE
+        // processDueDeadlines so deadline callbacks observe fresh state
+        // (judgment #4). Bit off -> the flush keeps the legacy position
+        // (after processDueDeadlines) = original probe ordering.
+        const bool vblankFlush = (m_eeTimerLazyFlushMask & PS2Memory::kEeTimerFlushVblankBit) != 0u;
+        if (vblankFlush)
+        {
+            m_runtime.memory().flushEeTimerCycles(PS2Memory::kEeTimerFlushVblank);
+        }
+        processDueDeadlines();
+        // IPU/GIF deferral (scope=ipugif) flush: scheduler-side accumulator.
+        if (m_pendingEeTimerCycles != 0u)
+        {
+            m_runtime.memory().advanceIpuCycles(m_pendingEeTimerCycles);
+            m_runtime.memory().clearGifFqc();
+            m_pendingEeTimerCycles = 0u;
+        }
+        if (!vblankFlush)
+        {
+            m_runtime.memory().flushEeTimerCycles(PS2Memory::kEeTimerFlushProcess);
+        }
+        // Drain the memory-side undispatched mask (raised by READ/WRITE/QUERY
+        // flushes during guest-code execution, or by the flushes above) into
+        // the dispatch queue. OR semantics make the drain idempotent.
+        m_pendingEeTimerInterrupts |= m_runtime.memory().takeEeTimerFlushedMask();
+    }
+    else
+    {
+        processDueDeadlines();
+    }
     const uint32_t timerInterrupts = m_pendingEeTimerInterrupts;
     m_pendingEeTimerInterrupts = 0u;
     for (uint32_t timer = 0u; timer < 4u; ++timer)
@@ -3907,6 +4194,14 @@ void EeScheduler::waitForEvent()
     if (!m_events.empty() || m_stopRequested.load(std::memory_order_acquire))
     {
         return;
+    }
+    // C1 build 2 QUERY bit: flush the deferred timer cycles before the next-deadline
+    // query so the prediction includes pending cycles + clock remainder (judgment
+    // #3) and the deterministic guest-time ordering below gets fresh timerCycles.
+    // The flushed mask stays memory-side and is drained at processPendingEvents.
+    if (m_eeTimerLazy && (m_eeTimerLazyFlushMask & PS2Memory::kEeTimerFlushQueryBit) != 0u)
+    {
+        m_runtime.memory().flushEeTimerCycles(PS2Memory::kEeTimerFlushQuery);
     }
     const uint64_t timerCycles = m_runtime.memory().cyclesUntilNextEeTimerInterrupt();
     const bool hasTimerDeadline = timerCycles != std::numeric_limits<uint64_t>::max();

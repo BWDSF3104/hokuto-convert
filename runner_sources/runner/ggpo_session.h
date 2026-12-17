@@ -5,15 +5,15 @@
 //
 // Wraps a GGPO session (pond3r/ggpo, MIT) around PS2Runtime's deterministic
 // save/load/step primitives (P2-a/P2-b): save_game_state snapshots the frame's
-// state into a side table (§14.1-E: full base every kGgpoBaseInterval frames,
-// saveStateDelta dirty-page rdram in between) and hands GGPO an opaque handle;
+// state into a side table (§14.1-E: full base every PS2X_GGPO_BASE_INTERVAL
+// frames, default 10; saveStateDelta dirty-page rdram in between) and hands GGPO an opaque handle;
 // load_game_state restores from it (delta entries reconstruct via base + delta
 // chain); advance_frame re-simulates one guest frame during rollback.
 //
 // Handle approach (design §5.4裁量): GGPO's sync.cpp treats the save buffer as
 // an opaque pointer (it only stores/passes/frees it, never inspects contents),
 // so the buffer is a small heap handle {frame}; the real state lives in the
-// ring slot _stateRing[frame % kStateRingSlots]. This avoids a full flat
+// ring slot _stateRing[frame % _ringSlots]. This avoids a full flat
 // serialization of GameState (whose IOP/scheduler snapshots contain vectors/maps).
 //
 // Single active session: the GGPO C callbacks are plain __cdecl function
@@ -118,6 +118,54 @@ public:
     // default off (PS2X_GGPO_SEAT_LOG unset = no behavior change).
     void flushSeatLog();
 
+    // INPUT_TRACE observation buffer flush (2026-12-16, user-approved design,
+    // task 2026-12-16-perf-shortfall-candidates parallel-work 3): [ggpo:itrace]
+    // lines accumulate in memory; one-shot flush at run end (destructor +
+    // online-loop end) plus a kill-safety valve every kInputTraceFlushEvery
+    // appends (KI-46 sibling pattern). Observation-only; default off
+    // (PS2X_GGPO_INPUT_TRACE unset = no behavior change).
+    void flushInputTrace();
+
+    // --- Stall countermeasures (task 2026-12-17-stall-vulnerability-investigation,
+    // user-approved 2026-12-17). All env-gated, default OFF (production
+    // zero-impact). Observation-only: clock reads + counters + buffering; the
+    // simulation state and rdram checksums are invariant (determinism-gate
+    // verified). Single build carries E+D2+F+A3; runtime env toggles each.
+
+    // E (PS2X_STALL_DIAG): kill-survivable periodic window dump. The driver
+    // loop calls stallDiagNoteFrame once per online-battle iteration with that
+    // iteration's wall breakdown; the session accumulates into the current
+    // window and, every PS2X_STALL_DIAG_INTERVAL frames (default 60), emits one
+    // [stall-diag] line (buffered; valve-flush every 5 windows + run-end). The
+    // H4 W signal (evwrite_n/sum/max) is fed internally via sdEmitEventLine at
+    // the rc4/rollback/event/cu sites.
+    void stallDiagNoteFrame(uint64_t frameNo, uint64_t iterUs, uint64_t pumpUs,
+                            long long barrierMs, int barrierRetries);
+    void flushStallDiag();
+
+    // F (PS2X_STALL_BUF): buffered event lines (rc4/rollback/event/cu) flush.
+    void flushStallBuf();
+
+    // A3 (PS2X_GGPO_PACING): direct lag throttle. Sleeps to pull the peer lag
+    // (remote_frames_behind) back under PS2X_GGPO_PACING_LAG before rc=4 can
+    // fire, capped at PS2X_GGPO_PACING_CAP_MS. No-op when the env is off, no
+    // session, or no remote player. Wall-clock sleep only — simulation state is
+    // unchanged (determinism invariant: script runs checksum-identical ON/OFF).
+    void applyPacingThrottle();
+
+    // cu site (main.cpp "[online] peer caught up"): routed through the session
+    // so F buffering + E evwrite timing apply uniformly to the cu line too.
+    // Production (E and F both off): direct cerr write, byte-identical to the
+    // original main.cpp line.
+    void notePeerCaughtUp(uint64_t frameNo);
+
+    // Event-line (ggpo:event) support for the on_event trampoline: F/E-gated
+    // emit + timesync accumulation. stallObsEnabled() lets the trampoline keep
+    // the byte-identical production cerr path when E and F are both off.
+    bool stallObsEnabled() const { return _sdEnabled || _stallBufEnabled; }
+    void noteEventLine(const std::string &line) { sdEmitEventLine(line); }
+    void stallDiagNoteTimesync(int framesAhead);
+
     uint32_t localPlayerHandle() const { return static_cast<uint32_t>(_localPlayerHandle); }
     bool isRunning() const { return _session != nullptr; }
     int frameDelay() const { return _frameDelay; }
@@ -166,15 +214,16 @@ public:
 private:
     struct GGPOSession *_session = nullptr;
     PS2Runtime &_runtime;
-    // Fixed ring of state slots (slot = frame % kStateRingSlots, defined in the
-    // .cpp). Each slot's rdram buffer persists across reuses, so saveState
+    // Fixed ring of state slots (slot = frame % _ringSlots; the slot count is
+    // derived from the base interval by ggpoStateRingSlotsFor in the .cpp). Each slot's rdram buffer persists across reuses, so saveState
     // re-copies into an already-32MB vector (warm ~3.5ms) instead of
     // cold-allocating 32MB per frame. The old std::map side table inserted a
     // fresh empty-GameState per frame key (~12ms cold saveState: alloc + page
     // faults) and grew unbounded in full-save mode (no eviction). The ring
-    // bounds memory and reuses buffers. R (64) sits far above the retention
-    // window (rollback ~[cur-10,cur]; delta chain [B-N,cur] < 2N=20), so a live
-    // frame is never overwritten while reachable; findState validates the slot
+    // bounds memory and reuses buffers. _ringSlots = 64 for base interval
+    // N <= 30 (worst-case rollback depth budget slots-N+2 >= 36, far above the
+    // ~10-13 GGPO window), 2N+8 for larger N (N=60 -> 128 -> budget >= 70), so
+    // a live frame is never overwritten while reachable; findState validates the slot
     // still holds the frame (stale -> nullptr, a safe error, never corruption).
     // free_buffer does not evict (the ring wrap handles reuse); it only releases
     // the GGPO-side handle.
@@ -187,6 +236,8 @@ private:
     // non-movable (a member blocks both), so std::vector<StateSlot> cannot be
     // used (resize/reallocation require MoveConstructible even when empty).
     // unique_ptr is movable; slots are default-constructed in place, never moved.
+    uint32_t _baseInterval = 10u; // §14.1-E rolling-base interval (PS2X_GGPO_BASE_INTERVAL, default 10)
+    uint32_t _ringSlots = 64u;    // slot count derived from _baseInterval (set at session start)
     std::vector<std::unique_ptr<StateSlot>> _stateRing;
     GameState *findState(uint32_t frame); // slot holding `frame`, else nullptr
     int _localPlayerHandle = -1; // GGPO_INVALID_HANDLE (ggponet.h not included here)
@@ -204,6 +255,15 @@ private:
     uint64_t m_checksumAppends = 0;         // appends since process start (flush cadence)
     std::string m_seatLogBuf;               // buffered [ggpo:seat] lines (flushSeatLog; KI-46 SeatLog sibling fix)
     uint64_t m_seatLogAppends = 0;          // appends since process start (flush cadence)
+    std::string m_inputTraceBuf;            // buffered [ggpo:itrace] lines (flushInputTrace; 2026-12-16)
+    uint64_t m_inputTraceAppends = 0;       // appends since process start (flush cadence)
+    // INPUT_TRACE line writer (call sites are env-gated; buffers + valve flush).
+    // lframe = the GGPO save-callback frame (_lastSavedFrame; same session space
+    // as [ggpo:state-checksum]) — the cross-seat alignment key. st is a
+    // filled/unfilled approximation: the GGPO API exposes no per-slot
+    // confirmed/predicted status, and the 0xFFFF released default doubles as a
+    // genuine all-released mask (cross-check the fwd line at the same lframe).
+    void writeInputTrace(const char *kind, uint32_t lframe, int slot, uint32_t btn);
     // Timing aggregates (perf verification, 2026-12-09): save = save_game_state
     // (saveState + checksum), load = load_game_state (loadState), step =
     // PS2Runtime::step (driver loop + rollback re-simulation via onAdvanceFrame).
@@ -213,6 +273,63 @@ private:
     OpTiming _checksumTiming;
     OpTiming _loadTiming;
     OpTiming _stepTiming;
+
+    // --- Stall countermeasure internals (E/F/A3; task 2026-12-17) -----------
+    // E window accumulator: the OpTiming aggregates above are run-end
+    // cumulative only, so E keeps a parallel per-window delta accumulator and
+    // emits one kill-survivable [stall-diag] line per window (valve + run-end
+    // flush). Memory sampling (ws/pf, H2) is deferred: it needs <windows.h>,
+    // which must not leak into this unity TU (see the ggpo_wsa.cpp note at the
+    // top of the .cpp); H2 discrimination can be added via a separate TU only
+    // if H4 is refuted. H4 (the primary hypothesis) is judged from evwrite (W)
+    // vs the deficit R, which needs no memory sampling.
+    struct StallDiagWindow
+    {
+        uint64_t winStart = 0;       // first frame index of the current window
+        uint64_t winWallStartUs = 0; // steady_clock us at window start
+        // step / saveState / checksum / load (window deltas, fed from the
+        // existing timing points in onSaveGameState / onLoadGameState /
+        // advanceOneFrame).
+        uint64_t stepN = 0, stepSumUs = 0, stepMaxUs = 0;
+        uint64_t saveN = 0, saveSumUs = 0, saveMaxUs = 0;
+        uint64_t cksumN = 0, cksumSumUs = 0, cksumMaxUs = 0;
+        uint64_t loadN = 0, loadSumUs = 0, loadMaxUs = 0;
+        // loop (driver iteration wall breakdown, fed from main.cpp).
+        uint64_t iterN = 0, iterSumUs = 0, iterMaxUs = 0;
+        uint64_t pumpSumUs = 0, pumpMaxUs = 0;
+        uint64_t barrierN = 0, barrierRetries = 0, barrierWaitMs = 0;
+        // stall signals.
+        uint64_t rc4N = 0;           // advanceOneFrame rc=4 (PREDICTION_THRESHOLD)
+        uint64_t timesyncN = 0;      // GGPO_EVENTCODE_TIMESYNC events
+        uint64_t faMin = 0, faMax = 0, faSum = 0; // frames_ahead (faMin: 0=unset)
+        uint64_t lagEnd = 0, pingMax = 0, sendqMax = 0; // window-boundary sample
+        // evwrite (H4 W signal): event-line write cost (rc4/rollback/event/cu).
+        uint64_t evwriteN = 0, evwriteSumUs = 0, evwriteMaxUs = 0;
+    };
+    StallDiagWindow _sd;
+    uint64_t _sdWinIndex = 0;      // windows emitted so far (win=N)
+    bool _sdMarked = false;        // onset mark (lag>=20) already assigned
+    std::string _sdBuf;            // buffered [stall-diag] lines
+    uint64_t _sdAppends = 0;       // appends since process start (valve cadence)
+    bool _sdEnabled = false;       // cached PS2X_STALL_DIAG (default off)
+    uint64_t _sdInterval = 60;     // cached PS2X_STALL_DIAG_INTERVAL (frames)
+    uint64_t _sdValveN = 5;        // cached PS2X_STALL_DIAG_VALVE_N (windows between flushes)
+    // F: buffered event lines (rc4/rollback/event/cu) — PS2X_STALL_BUF.
+    std::string _stallBuf;
+    uint64_t _stallBufAppends = 0;
+    bool _stallBufEnabled = false; // cached PS2X_STALL_BUF (default off)
+    // A3 pacing params (cached; PS2X_GGPO_PACING*).
+    bool _pacingEnabled = false;
+    int _pacingLag = 4;
+    int _pacingCapMs = 50;
+    // Private helpers (E/F). sdEmitEventLine centralizes the F buffering +
+    // E evwrite timing + production cerr write for one event line; the rc4 /
+    // rollback / event / cu sites call it when E or F is on (direct cerr
+    // otherwise, so the default path is byte-identical).
+    void sdNoteEvwriteUs(uint64_t us);   // accumulate one evwrite sample
+    void sdEmitWindow(uint64_t frameNo); // emit + reset the current window
+    void sdEmitEventLine(const std::string &line); // F/E-gated event-line emit
+
     // §14.1-E chain diagnostic (PS2X_GGPO_DEBUG=1): frame -> rdram-only hash at
     // save time, compared against the reconstructed rdram hash after load.
     std::map<uint32_t, uint64_t> _debugRdramHash;

@@ -36,6 +36,7 @@
 #include "runtime/ee_scheduler.h"
 #include "runtime/gs/gs_pcsx2_gs.h"
 #include "runtime/ps2_settings.h"
+#include "lib/ps2_frame_prof.h"
 #include <atomic>
 #include <chrono>
 #include <map>
@@ -1476,6 +1477,51 @@ int main(int argc, char *argv[])
                     uint64_t ltBarrierEvents = 0;
                     uint64_t ltBarrierRetries = 0;
                     int64_t ltBarrierTotalMs = 0;
+                    // --- Stall countermeasures (task 2026-12-17, user-approved;
+                    // all env default OFF = zero production impact). E window
+                    // feed (PS2X_STALL_DIAG), D2 cu-free starvation fail-fast
+                    // (PS2X_STALL_GUARD), A3 pacing throttle (PS2X_GGPO_PACING).
+                    // The session caches its own gates; these drive the main-loop
+                    // call sites so an OFF run costs one cached-bool check/frame.
+                    const bool stallDiagEnabled = []() -> bool
+                    {
+                        const char *v = std::getenv("PS2X_STALL_DIAG");
+                        return v != nullptr && std::strcmp(v, "1") == 0;
+                    }();
+                    const bool stallGuardEnabled = []() -> bool
+                    {
+                        const char *v = std::getenv("PS2X_STALL_GUARD");
+                        return v != nullptr && std::strcmp(v, "1") == 0;
+                    }();
+                    const bool pacingEnabled = []() -> bool
+                    {
+                        const char *v = std::getenv("PS2X_GGPO_PACING");
+                        return v != nullptr && std::strcmp(v, "1") == 0;
+                    }();
+                    const long stallGuardH = []() -> long
+                    {
+                        const char *v = std::getenv("PS2X_STALL_GUARD_H");
+                        if (v != nullptr) { const long h = std::atol(v); if (h > 0) { return h; } }
+                        return 200L;
+                    }();
+                    const long stallGuardS = []() -> long
+                    {
+                        const char *v = std::getenv("PS2X_STALL_GUARD_S");
+                        if (v != nullptr) { const long s = std::atol(v); if (s > 0) { return s; } }
+                        return 2500L;
+                    }();
+                    bool stallGuardArmed = false;  // set at battle entry (inBattle=true)
+                    uint64_t stallGuardMark = 0;   // lastCleanMark: last mark-eligible cu frame (or entry)
+                    uint64_t stallGuardStreak = 0; // cu-free frame streak
+                    uint64_t stallGuardCuTotal = 0; // cu count while armed (fire-line diagnostic)
+                    if (stallDiagEnabled || stallGuardEnabled || pacingEnabled)
+                    {
+                        std::cerr << "[online] stall countermeasures: STALL_DIAG="
+                                  << (stallDiagEnabled ? 1 : 0) << " STALL_GUARD="
+                                  << (stallGuardEnabled ? 1 : 0) << "(H=" << stallGuardH
+                                  << " S=" << stallGuardS << ") PACING="
+                                  << (pacingEnabled ? 1 : 0) << std::endl;
+                    }
                     if (loopTimingEnabled)
                     {
                         std::cerr << "[online] loop timing enabled" << std::endl;
@@ -1523,11 +1569,84 @@ int main(int argc, char *argv[])
                     {
                         std::cerr << "[online] frame-histo enabled" << std::endl;
                     }
+                    // === Scene-enum trace state (env-gated PS2X_ONLINE_SCENE_TRACE, default OFF) ===
+                    // Diagnostic for the VS 2P post-combat / rematch-select screen where the
+                    // scene-based battle-end detection (scene!=2, below) does not fire. Logs the
+                    // raw scene enum quad (0x30bfc1 stride 0x10) on change to discriminate
+                    // scene=2 (trusted) vs untrusted read. Observation-only; no behavior change.
+                    const bool s_sceneTraceEnabled = []() {
+                        const char *v = std::getenv("PS2X_ONLINE_SCENE_TRACE");
+                        return v != nullptr && v[0] != '\0' && v[0] != '0';
+                    }();
+                    uint64_t sceneTraceLastKey = 0xFFFFFFFFFFFFFFFFull;
+                    int sceneTraceCount = 0;
+                    // === Raw RDRAM multi-frame dump (env-gated PS2X_ONLINE_RDRAM_DUMP_FRAMES, default OFF) ===
+                    // Runtime-differential observation for match-end signal determination (task
+                    // 2026-12-16): write the raw rdram at each frame in the list for offline
+                    // battle-vs-post-combat diffing. Snapshot-only; no per-frame cerr. No behavior change.
+                    const char *const rdramDumpFramesC = std::getenv("PS2X_ONLINE_RDRAM_DUMP_FRAMES");
+                    const char *const rdramDumpDirC = std::getenv("PS2X_ONLINE_RDRAM_DUMP_DIR");
+                    std::vector<uint64_t> rdramDumpFrames;
+                    if (rdramDumpFramesC != nullptr && rdramDumpDirC != nullptr)
+                    {
+                        std::string s(rdramDumpFramesC);
+                        size_t pos = 0;
+                        while (pos < s.size())
+                        {
+                            size_t comma = s.find(',', pos);
+                            if (comma == std::string::npos) { comma = s.size(); }
+                            const std::string tok = s.substr(pos, comma - pos);
+                            if (!tok.empty()) { rdramDumpFrames.push_back(std::strtoull(tok.c_str(), nullptr, 10)); }
+                            pos = comma + 1;
+                        }
+                        if (!rdramDumpFrames.empty())
+                        {
+                            std::cerr << "[rdram-dump] enabled frames=" << rdramDumpFrames.size()
+                                      << " dir=" << rdramDumpDirC << std::endl;
+                        }
+                    }
                     while (frameNo < onlineFrames)
                     {
                         paceToNextTick();
                         uint8_t scene = 0;
                         const bool trusted = readScene(scene);
+                        if (s_sceneTraceEnabled && rdram != nullptr)
+                        {
+                            const uint8_t se0 = rdram[0x30bfc1ull];
+                            const uint8_t se1 = rdram[0x30bfc1ull + 0x10];
+                            const uint8_t se2 = rdram[0x30bfc1ull + 0x20];
+                            const uint8_t se3 = rdram[0x30bfc1ull + 0x30];
+                            const bool st = (se0 == se1 && se1 == se2 && se2 == se3);
+                            const uint8_t sv = st ? se0 : 0xFFu;
+                            const uint64_t skey = ((uint64_t)(st ? 1u : 0u) << 8) | sv;
+                            if (skey != sceneTraceLastKey && sceneTraceCount < 512)
+                            {
+                                ++sceneTraceCount;
+                                sceneTraceLastKey = skey;
+                                std::cerr << "[scene-trace] frame=" << frameNo
+                                          << " trusted=" << (st ? 1 : 0)
+                                          << " enum=" << (st ? static_cast<int>(sv) : -1)
+                                          << " raw=" << static_cast<int>(se0) << ","
+                                          << static_cast<int>(se1) << ","
+                                          << static_cast<int>(se2) << ","
+                                          << static_cast<int>(se3)
+                                          << " inBattle=" << inBattle
+                                          << std::endl;
+                            }
+                        }
+                        if (!rdramDumpFrames.empty() && rdram != nullptr)
+                        {
+                            for (uint64_t df : rdramDumpFrames)
+                            {
+                                if (frameNo == df)
+                                {
+                                    const std::string dpath = std::string(rdramDumpDirC) + "/rdram_" + std::to_string(df) + ".bin";
+                                    std::ofstream dout(dpath, std::ios::binary);
+                                    if (dout) { dout.write(reinterpret_cast<const char *>(rdram), PS2_RAM_SIZE); }
+                                    std::cerr << "[rdram-dump] frame=" << frameNo << " wrote " << dpath << std::endl;
+                                }
+                            }
+                        }
                         if (!inBattle)
                         {
                             // Session start policy: entry (default) = first
@@ -1698,6 +1817,15 @@ int main(int argc, char *argv[])
                                     break;
                                 }
                                 inBattle = true;
+                                // D2 arm: battle entry -> start the cu-free
+                                // starvation watch (lastCleanMark = entry frame;
+                                // streak = 0). Disarm at battle end (inBattle=false).
+                                if (stallGuardEnabled)
+                                {
+                                    stallGuardArmed = true;
+                                    stallGuardMark = frameNo;
+                                    stallGuardStreak = 0;
+                                }
                                 if (sessionAtReady)
                                 {
                                     // One-shot start-state record (aggregate):
@@ -1722,6 +1850,12 @@ int main(int argc, char *argv[])
                                     usedFallbackRelay ? "RELAY!" : (usedRelay ? "RELAY" : "P2P"));
                                 std::cerr << "[online] battle entry frame=" << frameNo
                                           << " session established" << std::endl;
+                                // PS2X_SAVE_PROFILE probe: battle-window snapshot for
+                                // the end-of-run [save-prof] dump (inert when unset).
+                                ps2FrameProf::markSaveProfileBattleEntry();
+                                // PS2X_STEP_DEEP probe: battle-window snapshot for the
+                                // end-of-run [step-deep] dump (inert when unset).
+                                ps2FrameProf::markStepDeepBattleEntry();
                                 continue;
                             }
                             if (rtAt != 0 && frameNo == rtAt && !rtSaved)
@@ -1951,6 +2085,7 @@ int main(int argc, char *argv[])
                             bool advanced = ggpo.advanceOneFrame(onlineLocalButtons(frameNo));
                             const auto lbT2 = std::chrono::steady_clock::now();
                             bool hadBarrier = false;
+                            bool cuOccurred = false; // E/D2: barrier recovery (cu) this iteration
                             long long barrierMs = 0;
                             long long barrierRetries = 0;
                             if (!advanced)
@@ -1988,7 +2123,75 @@ int main(int argc, char *argv[])
                                               << " (peer wait timeout - stopping)" << std::endl;
                                     break;
                                 }
-                                std::cerr << "[online] peer caught up at frame " << frameNo << std::endl;
+                                cuOccurred = true;
+                                ggpo.notePeerCaughtUp(frameNo); // E/F-routed cu line (production: direct cerr, byte-identical)
+                            }
+                            // E (PS2X_STALL_DIAG): per-iteration loop wall feed +
+                            // window boundary. Computed independent of LOOP_TIMING
+                            // (design: barrier/iter/pump counted LOOP_TIMING-
+                            // independently); no-op when off.
+                            if (stallDiagEnabled)
+                            {
+                                const auto lbNowE = std::chrono::steady_clock::now();
+                                const uint64_t pumpUsE = static_cast<uint64_t>(
+                                    std::chrono::duration_cast<std::chrono::microseconds>(lbT1 - lbT0).count());
+                                const uint64_t iterUsE = static_cast<uint64_t>(
+                                    std::chrono::duration_cast<std::chrono::microseconds>(lbNowE - lbT0).count());
+                                ggpo.stallDiagNoteFrame(frameNo, iterUsE, pumpUsE, barrierMs,
+                                                        static_cast<int>(barrierRetries));
+                            }
+                            // D2 (PS2X_STALL_GUARD): cu-free starvation fail-fast
+                            // (task 2026-12-17 D2 section). Mark rule per the
+                            // design's confirmed fire-frame table (all 8 doomed
+                            // rows + annotations reproduce exactly under it):
+                            // - A cu whose preceding cu-free streak reached >= H
+                            //   is mark-eligible and refreshes lastCleanMark;
+                            //   the streak then resets.
+                            // - Fire = frameNo - mark >= S AND current streak < H
+                            //   (oscillation ongoing: cu's close together, but no
+                            //   eligible refresh for S frames = frozen mark).
+                            // Clean runs: cu gaps >= 201f (>= H) -> every cu is
+                            // eligible -> mark = last cu -> fire would need
+                            // streak >= S and streak < H at once (impossible);
+                            // the sketch's literal every-frame "streak>=H ->
+                            // mark" reading would hold frameNo-mark at 0 and
+                            // never fire, contradicting the confirmed table.
+                            // The streak<H gate is required by abr3_n60_1 (its
+                            // 3415f healthy cu-free stretch must NOT fire at
+                            // entry+S; the design's fire frame 11427 = the
+                            // healthy-terminating eligible cu + S).
+                            if (stallGuardEnabled && stallGuardArmed)
+                            {
+                                if (cuOccurred)
+                                {
+                                    if (static_cast<long>(stallGuardStreak) >= stallGuardH)
+                                    {
+                                        stallGuardMark = frameNo;
+                                    }
+                                    ++stallGuardCuTotal;
+                                    stallGuardStreak = 0;
+                                }
+                                else
+                                {
+                                    ++stallGuardStreak;
+                                }
+                                if (static_cast<long>(frameNo - stallGuardMark) >= stallGuardS
+                                    && static_cast<long>(stallGuardStreak) < stallGuardH)
+                                {
+                                    std::cerr << "[online] stall-guard fire frame=" << frameNo
+                                              << " c=" << (frameNo - stallGuardMark)
+                                              << " mark=" << stallGuardMark
+                                              << " cu_streak=" << stallGuardStreak
+                                              << " cu_total=" << stallGuardCuTotal << std::endl;
+                                    ggpo.flushPeerStats();
+                                    ggpo.flushChecksumLog();
+                                    ggpo.flushSeatLog();
+                                    ggpo.flushInputTrace();
+                                    ggpo.flushStallDiag();
+                                    ggpo.flushStallBuf();
+                                    std::cerr.flush();
+                                    std::_Exit(3);
+                                }
                             }
                             if (loopTimingEnabled)
                             {
@@ -2023,6 +2226,14 @@ int main(int argc, char *argv[])
                             // observable (env-gated inside logPeerStats: master
                             // PS2X_ONLINE_INPUT_LOG or PS2X_ONLINE_OBS_PEERSTATS).
                             ggpo.logPeerStats(frameNo);
+                            // A3 (PS2X_GGPO_PACING): direct lag throttle. Consumed
+                            // every iteration after logPeerStats (fresh lag) and
+                            // before the scene read, on all paths (success / post
+                            // barrier recovery). No-op when off (session-gated).
+                            if (pacingEnabled)
+                            {
+                                ggpo.applyPacingThrottle();
+                            }
                             uint8_t sceneAfter = 0;
                             if (readScene(sceneAfter) && sceneAfter != 2)
                             {
@@ -2031,6 +2242,7 @@ int main(int argc, char *argv[])
                                 ggpo.shutdown();
                                 runtime.setConnectionBadge("");
                                 inBattle = false;
+                                stallGuardArmed = false; // D2 disarm at battle end
                                 sessionStarted = false;
                                 continue;
                             }
@@ -2074,6 +2286,9 @@ int main(int argc, char *argv[])
                     ggpo.flushPeerStats(); // run-end flush of buffered peer-stats lines (addendum 51/54)
                     ggpo.flushChecksumLog(); // run-end flush of buffered checksum lines (KI-46 fix, 2026-12-15)
                     ggpo.flushSeatLog(); // run-end flush of buffered [ggpo:seat] lines (KI-46 SeatLog sibling fix, 2026-12-15)
+                    ggpo.flushInputTrace(); // run-end flush of buffered [ggpo:itrace] lines (INPUT_TRACE instrumentation, 2026-12-16)
+                    ggpo.flushStallDiag(); // run-end flush of buffered [stall-diag] window lines (E, 2026-12-17)
+                    ggpo.flushStallBuf(); // run-end flush of buffered stall-observation lines (F, 2026-12-17)
                     if (frameHistoEnabled)
                     {
                         // Single end-of-run flush (one line per phase): bucket

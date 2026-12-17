@@ -467,6 +467,12 @@ public:
     void saveState(EeSchedulerStateSnapshot &out) const;
     void loadState(const EeSchedulerStateSnapshot &in);
 
+    // C1 build 2: recompute m_nextEeTimerDeadlineCycle from the current (possibly
+    // stale) timer state plus deferred cycles (deadline = state cycle + distance).
+    void recomputeEeTimerDeadline() noexcept;
+    // C1 build 2 trace helper (stderr, capped, only when PS2X_EE_LAZY_TRACE).
+    void eeTimerTracef(const char *format, ...) const noexcept;
+
     // P2-a determinism test support: stop the scheduler once vsyncTick reaches the target.
     // 0 (default) disables it, so normal runs (host-loop target-vblank stop) are unaffected.
     void setTargetVSyncTick(uint64_t tick) noexcept { m_targetVSyncTick = tick; }
@@ -616,6 +622,25 @@ private:
     uint32_t m_pendingEeTimerInterrupts = 0;
     uint64_t m_eeCycle = 0;
     uint64_t m_iopPendingEeCycles = 0;
+    // C1 lazy-evaluation probe (PS2X_EE_TIMER_LAZY, default OFF): accumulated EE
+    // timer cycles not yet fed to advanceEeTimers; flushed at processPendingEvents.
+    uint64_t m_pendingEeTimerCycles = 0;
+    bool m_eeTimerLazy = false;
+    // C1 probe isolation scope (PS2X_EE_LAZY_SCOPE, only consulted when lazy):
+    // 0=all (defer IPU/GIF+timers, default = original probe), 1=timers (defer only
+    // the timer loop; IPU/GIF run per call), 2=ipugif (defer only IPU/GIF; the timer
+    // loop runs per call). Used to attribute a determinism divergence to a component.
+    int m_eeTimerLazyScope = 0;
+    // C1 build 2 (parameterized flush mechanism, PS2X_EE_LAZY_FLUSH bitmask pushed
+    // into PS2Memory at init; default 0 = original probe behaviour):
+    uint32_t m_eeTimerLazyFlushMask = 0;
+    uint64_t m_eeTimerLazyFlushEveryN = 0;   // forced flush every N deferrals (0=off)
+    uint64_t m_eeTimerLazyStartCycles = 0;   // defer only from this m_eeCycle on (0=from start)
+    bool m_eeTimerLazyTrace = false;         // PS2X_EE_LAZY_TRACE (rate-capped stderr trace)
+    uint64_t m_eeTimerDeferCount = 0;        // deferral counter for every-N
+    uint64_t m_nextEeTimerDeadlineCycle = 0; // DEADLINE bit: next timer IRQ cycle (0=none)
+    uint64_t m_eeTimerVersionSeen = 0;       // last observed PS2Memory timer state version
+    mutable uint64_t m_eeTimerTraceLines = 0; // trace line cap counter (const trace helper)
     uint64_t m_sliceEndCycle = kDefaultTimeSliceCycles;
     std::thread::id m_executorThread{};
     std::atomic<bool> m_running{false};

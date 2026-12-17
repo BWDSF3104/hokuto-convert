@@ -11,6 +11,7 @@
 #include "ggpo_session.h"
 
 #include "ggpo_wsa.h"
+#include "../lib/ps2_frame_prof.h"
 
 #include <algorithm>
 #include <chrono>
@@ -18,6 +19,7 @@
 #include <cstring>
 #include <iostream>
 #include <sstream>
+#include <thread>
 #include <vector>
 
 #ifdef PS2X_GGPO_AVAILABLE
@@ -95,13 +97,33 @@ namespace
     // between. N matches the GGPO state-ring depth (free_buffer runs ~10 frames
     // behind); two bases are retained (the newer one plus B-N) so rollback targets
     // below the newest base still reconstruct from base B-N plus its delta chain.
-    constexpr uint32_t kGgpoBaseInterval = 10u;
+    // PS2X_GGPO_BASE_INTERVAL overrides N (default 10; clamped to [1,240], invalid
+    // values fall back to the default). Perf-shortfall candidate knob (task
+    // 2026-12-16-perf-shortfall-candidates, candidate #1): larger N amortizes the
+    // full-save cost over more frames but lengthens the rollback reconstruct chain
+    // (up to N-1 deltas per load).
+    uint32_t ggpoBaseInterval()
+    {
+        const char *env = std::getenv("PS2X_GGPO_BASE_INTERVAL");
+        if (env == nullptr)
+        {
+            return 10u;
+        }
+        const uint32_t n = static_cast<uint32_t>(std::strtoul(env, nullptr, 10));
+        return (n >= 1u && n <= 240u) ? n : 10u;
+    }
 
-    // State-ring slot count (ggpo_session.h _stateRing). Must exceed the
-    // retention window (rollback ~[cur-10,cur]; delta chain [B-N,cur] < 2N=20)
-    // so a live frame is never overwritten while reachable; 64 gives wide margin
-    // while bounding memory to ~64 * 35MB.
-    constexpr uint32_t kStateRingSlots = 64u;
+    // State-ring slot count (ggpo_session.h _stateRing), derived from the base
+    // interval. Retention safety: the full base B below rollback target T is
+    // overwritten when frame B+slots is saved, so a load fails once the rollback
+    // depth reaches slots-N+2 (worst case T-B = N-1). 64 slots keep the worst-case
+    // depth budget >= 36 for N <= 30 (GGPO window ~[cur-10,cur] -> margin >= 23);
+    // for N > 30 the ring scales to 2N+8 (N=60 -> 128 -> budget >= 70). Memory
+    // grows with the delta slots (full bases are 1/N of the ring).
+    uint32_t ggpoStateRingSlotsFor(uint32_t baseInterval)
+    {
+        return (baseInterval <= 30u) ? 64u : (2u * baseInterval + 8u);
+    }
 
     // Delta save gate (§14.1-E / §12.8). PS2X_GGPO_DELTA=0 explicitly opts out
     // (full saveState fallback); default ON since iso11 (2026-12-11). The session
@@ -138,6 +160,20 @@ namespace
     bool ggpoSeatLogEnabled()
     {
         const char *env = std::getenv("PS2X_GGPO_SEAT_LOG");
+        return env != nullptr && std::strcmp(env, "1") == 0;
+    }
+
+    // INPUT_TRACE instrumentation (PS2X_GGPO_INPUT_TRACE=1, 2026-12-16,
+    // user-approved): logical-frame-aligned input log for the divergence
+    // mechanism discrimination of task 2026-12-16-perf-shortfall-candidates:
+    // (i) rollback re-simulation consuming an unfilled input slot, (ii)
+    // cross-seat input confirmation timing race, (iii) guest-side slot
+    // assignment flip. Forward and re-simulation paths log the same per-slot
+    // lines under one lframe space, so a resim line can be cross-referenced
+    // against the fwd line of the same logical frame.
+    bool ggpoInputTraceEnabled()
+    {
+        const char *env = std::getenv("PS2X_GGPO_INPUT_TRACE");
         return env != nullptr && std::strcmp(env, "1") == 0;
     }
 
@@ -189,6 +225,83 @@ namespace
         return env != nullptr && std::strcmp(env, "1") == 0;
     }
 
+    // --- Stall countermeasure env gates (task 2026-12-17, all default off) ---
+    // E instrumentation (PS2X_STALL_DIAG): kill-survivable periodic window dump.
+    bool ggpoStallDiagEnabled()
+    {
+        const char *env = std::getenv("PS2X_STALL_DIAG");
+        return env != nullptr && std::strcmp(env, "1") == 0;
+    }
+    uint64_t ggpoStallDiagInterval()
+    {
+        const char *env = std::getenv("PS2X_STALL_DIAG_INTERVAL");
+        if (env != nullptr)
+        {
+            const int v = std::atoi(env);
+            if (v > 0)
+            {
+                return static_cast<uint64_t>(v);
+            }
+        }
+        return 60u;
+    }
+    // E valve cadence (windows between flushes): default 5 (design baseline,
+    // kill-survival loss <= 5 windows); Phase 3 (H4 judgment) sets 1 to bound
+    // the tail-window loss to <= 1 window (task 2026-12-17 valve mitigation).
+    uint64_t ggpoStallDiagValveN()
+    {
+        const char *env = std::getenv("PS2X_STALL_DIAG_VALVE_N");
+        if (env != nullptr)
+        {
+            const int v = std::atoi(env);
+            if (v > 0)
+            {
+                return static_cast<uint64_t>(v);
+            }
+        }
+        return 5u;
+    }
+    // F event-line buffering (PS2X_STALL_BUF): buffer rc4/rollback/event/cu
+    // lines instead of per-event cerr writes (KI-46 sibling pattern).
+    bool ggpoStallBufEnabled()
+    {
+        const char *env = std::getenv("PS2X_STALL_BUF");
+        return env != nullptr && std::strcmp(env, "1") == 0;
+    }
+    // A3 direct lag throttle (PS2X_GGPO_PACING): sleep to hold the peer lag
+    // under the threshold before rc=4.
+    bool ggpoPacingEnabled()
+    {
+        const char *env = std::getenv("PS2X_GGPO_PACING");
+        return env != nullptr && std::strcmp(env, "1") == 0;
+    }
+    int ggpoPacingLag()
+    {
+        const char *env = std::getenv("PS2X_GGPO_PACING_LAG");
+        if (env != nullptr)
+        {
+            const int v = std::atoi(env);
+            if (v >= 0)
+            {
+                return v;
+            }
+        }
+        return 4; // < GGPO_MAX_PREDICTION_FRAMES (8): act before rc=4
+    }
+    int ggpoPacingCapMs()
+    {
+        const char *env = std::getenv("PS2X_GGPO_PACING_CAP_MS");
+        if (env != nullptr)
+        {
+            const int v = std::atoi(env);
+            if (v > 0)
+            {
+                return v;
+            }
+        }
+        return 50; // bound a single iteration's runaway sleep
+    }
+
     bool __cdecl ggpoSession_beginGame(const char *game)
     {
         return ggpoSession_active != nullptr ? ggpoSession_active->onBeginGame(game) : true;
@@ -226,30 +339,52 @@ namespace
 
     bool __cdecl ggpoSession_onEvent(GGPOEvent *info)
     {
-        if (info != nullptr)
+        if (info == nullptr)
         {
-            std::cerr << "[ggpo:event] code=" << static_cast<int>(info->code);
-            switch (info->code)
+            return true;
+        }
+        Ps2GgpoSession *const active = ggpoSession_active;
+        // Connection gate + E timesync accumulation happen for every event
+        // regardless of the E/F line-observation gates (they are not logging).
+        if (active != nullptr)
+        {
+            if (info->code == GGPO_EVENTCODE_RUNNING)
             {
-            case GGPO_EVENTCODE_SYNCHRONIZING_WITH_PEER:
-                std::cerr << " progress=" << info->u.synchronizing.count << "/" << info->u.synchronizing.total;
-                break;
-            case GGPO_EVENTCODE_RUNNING:
                 // All endpoints synchronized (CheckInitialSync done): release the
                 // waitForPeerSync connection gate (online stage 3.1.3).
-                std::cerr << " (peer synchronized)";
-                if (ggpoSession_active != nullptr)
-                {
-                    ggpoSession_active->notePeerSynchronized();
-                }
-                break;
-            case GGPO_EVENTCODE_TIMESYNC:
-                std::cerr << " frames_ahead=" << info->u.timesync.frames_ahead;
-                break;
-            default:
-                break;
+                active->notePeerSynchronized();
             }
-            std::cerr << std::endl;
+            else if (info->code == GGPO_EVENTCODE_TIMESYNC)
+            {
+                active->stallDiagNoteTimesync(info->u.timesync.frames_ahead);
+            }
+        }
+        // Build the event line as one string: the production write stays
+        // byte-identical to the original multi-cerr sequence (and is actually
+        // more atomic), F buffers it, E times it via noteEventLine.
+        std::ostringstream evLine;
+        evLine << "[ggpo:event] code=" << static_cast<int>(info->code);
+        switch (info->code)
+        {
+        case GGPO_EVENTCODE_SYNCHRONIZING_WITH_PEER:
+            evLine << " progress=" << info->u.synchronizing.count << "/" << info->u.synchronizing.total;
+            break;
+        case GGPO_EVENTCODE_RUNNING:
+            evLine << " (peer synchronized)";
+            break;
+        case GGPO_EVENTCODE_TIMESYNC:
+            evLine << " frames_ahead=" << info->u.timesync.frames_ahead;
+            break;
+        default:
+            break;
+        }
+        if (active != nullptr && active->stallObsEnabled())
+        {
+            active->noteEventLine(evLine.str()); // F buffer / E-time / (F off) cerr
+        }
+        else
+        {
+            std::cerr << evLine.str() << std::endl; // production direct write
         }
         return true;
     }
@@ -266,10 +401,25 @@ namespace
     }
 } // namespace
 
-Ps2GgpoSession::Ps2GgpoSession(PS2Runtime &runtime) : _runtime(runtime) {}
+Ps2GgpoSession::Ps2GgpoSession(PS2Runtime &runtime) : _runtime(runtime)
+{
+    // Cache stall-countermeasure env gates once at construction (default off =
+    // production zero-impact: a single cached-bool check per frame, no getenv in
+    // the hot path). Task 2026-12-17-stall-vulnerability-investigation.
+    _sdEnabled = ggpoStallDiagEnabled();
+    _sdInterval = ggpoStallDiagInterval();
+    _sdValveN = ggpoStallDiagValveN();
+    _stallBufEnabled = ggpoStallBufEnabled();
+    _pacingEnabled = ggpoPacingEnabled();
+    _pacingLag = ggpoPacingLag();
+    _pacingCapMs = ggpoPacingCapMs();
+}
 
 Ps2GgpoSession::~Ps2GgpoSession()
 {
+    flushStallDiag(); // E: run-end flush of buffered [stall-diag] lines
+    flushStallBuf();  // F: run-end flush of buffered event lines
+    flushInputTrace();
     flushSeatLog();
     flushChecksumLog();
     flushPeerStats();
@@ -305,9 +455,14 @@ bool Ps2GgpoSession::startSession(int numPlayers, unsigned short localPort, int 
     _lastSavedFrame = 0xFFFFFFFFu;
 
     // State ring: fixed-size slots with persistent rdram buffers (warm saves).
-    // Sized once per session; a restart reuses the existing buffers (frame tags
+    // Sized once per session (slot count derived from PS2X_GGPO_BASE_INTERVAL via
+    // ggpoStateRingSlotsFor); a restart reuses the existing buffers (frame tags
     // reset to the sentinel so stale slots are never mistaken for live frames).
-    _stateRing.resize(kStateRingSlots);
+    _baseInterval = ggpoBaseInterval();
+    _ringSlots = ggpoStateRingSlotsFor(_baseInterval);
+    std::cerr << "[ggpo:cfg] base_interval=" << _baseInterval
+              << " ring_slots=" << _ringSlots << std::endl;
+    _stateRing.resize(_ringSlots);
     for (std::unique_ptr<StateSlot> &ringSlot : _stateRing)
     {
         if (ringSlot)
@@ -476,10 +631,12 @@ bool Ps2GgpoSession::startSynctest(int numPlayers, int frames)
     // State ring init (mirrors startSession): synctest shares the save/load ring
     // via onSaveGameState/onLoadGameState (the synctest checksum is computed in
     // onSaveGameState). Without this the ring stays empty and the first save
-    // indexes _stateRing[f % kStateRingSlots] out of bounds -> access violation
+    // indexes _stateRing[f % _ringSlots] out of bounds -> access violation
     // at frame 0. The state-ring pooling change added this init to startSession
     // only; startSynctest was missed (regression).
-    _stateRing.resize(kStateRingSlots);
+    _baseInterval = ggpoBaseInterval();
+    _ringSlots = ggpoStateRingSlotsFor(_baseInterval);
+    _stateRing.resize(_ringSlots);
     for (std::unique_ptr<StateSlot> &ringSlot : _stateRing)
     {
         if (ringSlot)
@@ -568,7 +725,20 @@ bool Ps2GgpoSession::advanceOneFrame(uint32_t localButtons)
     const auto phT1 = std::chrono::steady_clock::now();
     if (!GGPO_SUCCEEDED(rc))
     {
-        std::cerr << "[ggpo] add_local_input failed rc=" << static_cast<int>(rc) << std::endl;
+        if (_sdEnabled)
+        {
+            ++_sd.rc4N; // E: rc=4 (PREDICTION_THRESHOLD) stall-signal counter
+        }
+        if (_sdEnabled || _stallBufEnabled)
+        {
+            std::ostringstream rc4Line;
+            rc4Line << "[ggpo] add_local_input failed rc=" << static_cast<int>(rc);
+            sdEmitEventLine(rc4Line.str()); // F buffer / E-time / production cerr
+        }
+        else
+        {
+            std::cerr << "[ggpo] add_local_input failed rc=" << static_cast<int>(rc) << std::endl;
+        }
         return false;
     }
 
@@ -639,7 +809,14 @@ bool Ps2GgpoSession::advanceOneFrame(uint32_t localButtons)
     const auto phT3 = std::chrono::steady_clock::now();
     const bool stepped = _runtime.step(fi);
     const auto phT4 = std::chrono::steady_clock::now();
-    _stepTiming.add(ggpoElapsedUs(phT3, phT4));
+    const uint64_t stepUs = ggpoElapsedUs(phT3, phT4);
+    _stepTiming.add(stepUs);
+    if (_sdEnabled)
+    {
+        ++_sd.stepN;
+        _sd.stepSumUs += stepUs;
+        if (stepUs > _sd.stepMaxUs) { _sd.stepMaxUs = stepUs; }
+    }
     if (!stepped)
     {
         std::cerr << "[ggpo] step did not advance (frame=" << fi.frameNumber << ")" << std::endl;
@@ -647,6 +824,19 @@ bool Ps2GgpoSession::advanceOneFrame(uint32_t localButtons)
     }
     ggpo_advance_frame(_session);
     const auto phT5 = std::chrono::steady_clock::now();
+    if (ggpoInputTraceEnabled())
+    {
+        // After advance_frame the just-simulated frame has been saved, so
+        // _lastSavedFrame carries this frame's GGPO frame (session space, same
+        // as [ggpo:state-checksum]). Slot 1 is logged only for 2P sessions
+        // (per-port model; solo/synctest consumes inputs[seatIdx]).
+        const uint32_t lframe = (_lastSavedFrame == 0xFFFFFFFFu) ? 0u : _lastSavedFrame;
+        writeInputTrace("fwd", lframe, 0, inputs[0]);
+        if (_numPlayers >= 2)
+        {
+            writeInputTrace("fwd", lframe, 1, inputs[1]);
+        }
+    }
     if (phaseTiming)
     {
         // Aggregated window writes (PS2X_PHASE_TIMING_AGG_MS>0; user directive 2026-12-13):
@@ -793,6 +983,37 @@ void Ps2GgpoSession::flushSeatLog()
     m_seatLogBuf.clear();
 }
 
+void Ps2GgpoSession::flushInputTrace()
+{
+    if (m_inputTraceBuf.empty())
+    {
+        return;
+    }
+    std::cerr << m_inputTraceBuf;
+    m_inputTraceBuf.clear();
+}
+
+void Ps2GgpoSession::writeInputTrace(const char *kind, uint32_t lframe, int slot, uint32_t btn)
+{
+    // KI-46 sibling buffering: accumulate lines in memory, one-shot flush at run
+    // end (destructor + online-loop end), kill-safety valve every
+    // kInputTraceFlushEvery appends. Per-slot lines (slot=0/1) per the approved
+    // design; st approximates confirmed/predicted as filled/unfilled against the
+    // 0xFFFF released default (the GGPO API exposes no per-slot status).
+    constexpr uint64_t kInputTraceFlushEvery = 256;
+    std::ostringstream line;
+    line << "[ggpo:itrace] kind=" << kind << " lframe=" << lframe
+         << " seat=" << _localSeat << " slot=" << slot
+         << " btn=0x" << std::hex << btn
+         << " st=" << (btn == 0xFFFFu ? "unfilled" : "filled") << std::dec << '\n';
+    m_inputTraceBuf += line.str();
+    ++m_inputTraceAppends;
+    if (m_inputTraceAppends % kInputTraceFlushEvery == 0)
+    {
+        flushInputTrace();
+    }
+}
+
 bool Ps2GgpoSession::onBeginGame(const char * /*game*/)
 {
     // Deprecated by GGPO; must be implemented but carries no state.
@@ -805,7 +1026,7 @@ GameState *Ps2GgpoSession::findState(uint32_t frame)
     {
         return nullptr;
     }
-    const std::unique_ptr<StateSlot> &slot = _stateRing[frame % kStateRingSlots];
+    const std::unique_ptr<StateSlot> &slot = _stateRing[frame % _ringSlots];
     if (!slot)
     {
         return nullptr;
@@ -826,11 +1047,11 @@ bool Ps2GgpoSession::onSaveGameState(unsigned char **buffer, int *len, int *chec
     // Ring slot reuse: the slot's rdram buffer persists, so saveState re-copies
     // into an already-32MB vector (warm ~3.5ms) instead of cold-allocating 32MB
     // per frame (the old std::map inserted a fresh empty GameState per key).
-    const std::unique_ptr<StateSlot> &slot = _stateRing[f % kStateRingSlots];
+    const std::unique_ptr<StateSlot> &slot = _stateRing[f % _ringSlots];
     slot->frame = f;
     GameState &state = slot->state;
     const bool useDelta = ggpoDeltaSaveEnabled();
-    const bool isBase = useDelta && (f % kGgpoBaseInterval) == 0u;
+    const bool isBase = useDelta && (f % _baseInterval) == 0u;
     const bool dbg = ggpoDebugEnabled();
     uint32_t dbgPages = 0;
     if (useDelta && isBase)
@@ -888,8 +1109,19 @@ bool Ps2GgpoSession::onSaveGameState(unsigned char **buffer, int *len, int *chec
     }
     const auto tSave2 = std::chrono::steady_clock::now();
     // save-timing split: saveState copy vs checksum hash (cold-alloc analysis).
-    _saveStateTiming.add(ggpoElapsedUs(tSave0, tSave1));
-    _checksumTiming.add(ggpoElapsedUs(tSave1, tSave2));
+    const uint64_t saveUs = ggpoElapsedUs(tSave0, tSave1);
+    const uint64_t cksumUs = ggpoElapsedUs(tSave1, tSave2);
+    _saveStateTiming.add(saveUs);
+    _checksumTiming.add(cksumUs);
+    if (_sdEnabled)
+    {
+        ++_sd.saveN;
+        _sd.saveSumUs += saveUs;
+        if (saveUs > _sd.saveMaxUs) { _sd.saveMaxUs = saveUs; }
+        ++_sd.cksumN;
+        _sd.cksumSumUs += cksumUs;
+        if (cksumUs > _sd.cksumMaxUs) { _sd.cksumMaxUs = cksumUs; }
+    }
     // Item 1 (2026-12-14): rollback-depth baseline + per-frame cross-seat state
     // fingerprint (the live rdram hash GGPO already computes; PS2X_ONLINE_INPUT_LOG).
     _lastSavedFrame = f;
@@ -937,7 +1169,7 @@ bool Ps2GgpoSession::onSaveGameState(unsigned char **buffer, int *len, int *chec
         // complete; any diffPages>0 are real missed chokepoints (writer regions).
         if (useDelta && !isBase)
         {
-            const uint32_t b = f - (f % kGgpoBaseInterval);
+            const uint32_t b = f - (f % _baseInterval);
             GameState *const bitState = findState(b);
             if (bitState != nullptr && !bitState->rdramDeltaEncoded &&
                 bitState->rdram.size() == PS2_RAM_SIZE)
@@ -1018,11 +1250,12 @@ bool Ps2GgpoSession::onSaveGameState(unsigned char **buffer, int *len, int *chec
     }
     _saveTiming.add(ggpoElapsedUs(tSave0, std::chrono::steady_clock::now()));
 
-    // §14.1-E: the state ring (slot = frame % kStateRingSlots) reuses slots by
-    // frame parity, so frames older than kStateRingSlots are implicitly dropped
-    // (their slots overwritten) as the simulation advances. R (64) far exceeds
-    // the retention window (rollback ~[cur-10,cur]; delta chain [B-N,cur] < 20),
-    // so no live frame is evicted while reachable. No explicit eviction needed.
+    // §14.1-E: the state ring (slot = frame % _ringSlots) reuses slots by
+    // frame parity, so frames older than _ringSlots are implicitly dropped
+    // (their slots overwritten) as the simulation advances. The slot count is
+    // sized to exceed the retention window (ggpoStateRingSlotsFor: worst-case
+    // rollback depth budget slots-N+2), so no live frame is evicted while
+    // reachable. No explicit eviction needed.
 
     auto *handle = new GgpoStateHandle{f};
     *buffer = reinterpret_cast<unsigned char *>(handle);
@@ -1046,8 +1279,18 @@ bool Ps2GgpoSession::onLoadGameState(unsigned char *buffer, int /*len*/)
         const long depth = (lastSaved != 0xFFFFFFFFu)
                                ? static_cast<long>(lastSaved) - static_cast<long>(frame)
                                : -1L;
-        std::cerr << "[ggpo:rollback] seat=" << _localSeat << " loaded=" << frame
-                  << " lastSaved=" << lastSaved << " depth=" << depth << std::endl;
+        if (_sdEnabled || _stallBufEnabled)
+        {
+            std::ostringstream rbLine;
+            rbLine << "[ggpo:rollback] seat=" << _localSeat << " loaded=" << frame
+                   << " lastSaved=" << lastSaved << " depth=" << depth;
+            sdEmitEventLine(rbLine.str()); // F buffer / E-time / (F off) cerr
+        }
+        else
+        {
+            std::cerr << "[ggpo:rollback] seat=" << _localSeat << " loaded=" << frame
+                      << " lastSaved=" << lastSaved << " depth=" << depth << std::endl;
+        }
     }
     GameState *const cur = findState(frame);
     if (cur == nullptr)
@@ -1116,7 +1359,14 @@ bool Ps2GgpoSession::onLoadGameState(unsigned char *buffer, int /*len*/)
                   << " saved=0x" << std::hex << (dit != _debugRdramHash.end() ? dit->second : 0) << std::dec
                   << " match=" << (match ? 1 : 0) << std::endl;
     }
-    _loadTiming.add(ggpoElapsedUs(tLoad0, std::chrono::steady_clock::now()));
+    const uint64_t loadUs = ggpoElapsedUs(tLoad0, std::chrono::steady_clock::now());
+    _loadTiming.add(loadUs);
+    if (_sdEnabled)
+    {
+        ++_sd.loadN;
+        _sd.loadSumUs += loadUs;
+        if (loadUs > _sd.loadMaxUs) { _sd.loadMaxUs = loadUs; }
+    }
     return true;
 }
 
@@ -1189,13 +1439,34 @@ bool Ps2GgpoSession::onAdvanceFrame(int /*flags*/)
     }
     const auto tStep0 = std::chrono::steady_clock::now();
     const bool stepped = _runtime.step(fi);
-    _stepTiming.add(ggpoElapsedUs(tStep0, std::chrono::steady_clock::now()));
+    const uint64_t resimStepUs = ggpoElapsedUs(tStep0, std::chrono::steady_clock::now());
+    _stepTiming.add(resimStepUs);
+    if (_sdEnabled)
+    {
+        ++_sd.stepN;
+        _sd.stepSumUs += resimStepUs;
+        if (resimStepUs > _sd.stepMaxUs) { _sd.stepMaxUs = resimStepUs; }
+    }
     if (!stepped)
     {
         std::cerr << "[ggpo:advance_frame] step did not advance (frame=" << fi.frameNumber << ")" << std::endl;
         return false;
     }
     ggpo_advance_frame(_session);
+    if (ggpoInputTraceEnabled())
+    {
+        // Re-simulated frame: the save callback for this frame runs inside
+        // advance_frame (re-save), so _lastSavedFrame carries this resim's GGPO
+        // frame. Cross-referencing the fwd line at the same lframe reveals
+        // candidate (i): a resim slot left at the 0xFFFF released default while
+        // the original frame consumed a pressed mask.
+        const uint32_t lframe = (_lastSavedFrame == 0xFFFFFFFFu) ? 0u : _lastSavedFrame;
+        writeInputTrace("resim", lframe, 0, inputs[0]);
+        if (_numPlayers >= 2)
+        {
+            writeInputTrace("resim", lframe, 1, inputs[1]);
+        }
+    }
     return true;
 }
 
@@ -1218,6 +1489,251 @@ void Ps2GgpoSession::printTimingSummary() const
     line("checksum", _checksumTiming);
     line("load", _loadTiming);
     line("step", _stepTiming);
+    // PS2X_SAVE_PROFILE probe (perf item1): one-shot [save-prof] breakdown dump.
+    ps2FrameProf::dumpSaveProfile();
+    // PS2X_STEP_DEEP probe (task post-c1-step-prof-probe): one-shot [step-deep]
+    // breakdown dump (dispatch hist / RPC traffic / dirty distribution; inert unless set).
+    ps2FrameProf::dumpStepDeep();
+    // Remainder breakdown probe dump (inert unless PS2X_REMAINDER_PROF is set).
+    _runtime.dumpRemainderProfile();
+}
+
+// --- Stall countermeasure implementations (E/F/A3; task 2026-12-17) ---------
+// All observation-only: clock reads + counters + buffering. The simulation
+// state and rdram checksums are untouched (determinism-gate verified). Default
+// off = production zero-impact (cached-bool checks only).
+
+void Ps2GgpoSession::sdNoteEvwriteUs(uint64_t us)
+{
+    // H4 W signal: accumulate one event-line write-cost sample.
+    ++_sd.evwriteN;
+    _sd.evwriteSumUs += us;
+    if (us > _sd.evwriteMaxUs)
+    {
+        _sd.evwriteMaxUs = us;
+    }
+}
+
+void Ps2GgpoSession::stallDiagNoteTimesync(int framesAhead)
+{
+    if (!_sdEnabled)
+    {
+        return;
+    }
+    ++_sd.timesyncN;
+    const uint64_t fa = static_cast<uint64_t>(framesAhead);
+    if (_sd.faMin == 0 || fa < _sd.faMin) { _sd.faMin = fa; }
+    if (fa > _sd.faMax) { _sd.faMax = fa; }
+    _sd.faSum += fa;
+}
+
+void Ps2GgpoSession::sdEmitWindow(uint64_t frameNo)
+{
+    // Window-boundary network sample (E lag/ping/sendq signal; OBS_PEERSTATS
+    // independent, 1 call/window). Read-only query.
+    uint64_t lag = 0, ping = 0, sendq = 0;
+    if (_session != nullptr && _remotePlayerHandle != GGPO_INVALID_HANDLE)
+    {
+        GGPONetworkStats stats{};
+        const GGPOErrorCode rc = ggpo_get_network_stats(
+            _session, static_cast<GGPOPlayerHandle>(_remotePlayerHandle), &stats);
+        if (GGPO_SUCCEEDED(rc))
+        {
+            lag = static_cast<uint64_t>(stats.timesync.remote_frames_behind);
+            ping = static_cast<uint64_t>(stats.network.ping);
+            sendq = static_cast<uint64_t>(stats.network.send_queue_len);
+        }
+    }
+    _sd.lagEnd = lag;
+    if (ping > _sd.pingMax) { _sd.pingMax = ping; }
+    if (sendq > _sd.sendqMax) { _sd.sendqMax = sendq; }
+
+    const uint64_t nowUs = static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count());
+    const double wallS = (nowUs >= _sd.winWallStartUs)
+                             ? static_cast<double>(nowUs - _sd.winWallStartUs) / 1.0e6
+                             : 0.0;
+    const uint64_t frames = (frameNo >= _sd.winStart) ? (frameNo - _sd.winStart + 1) : 0;
+    const double fps = (wallS > 0.0) ? (static_cast<double>(frames) / wallS) : 0.0;
+
+    // Onset mark: first window with lag >= 20 (trigger-zone locator).
+    int mark = 0;
+    if (!_sdMarked && lag >= 20)
+    {
+        mark = 1;
+        _sdMarked = true;
+    }
+
+    std::ostringstream line;
+    line << "[stall-diag] win=" << _sdWinIndex
+         << " frames=" << _sd.winStart << ".." << frameNo
+         << " wall_s=" << wallS << " fps=" << fps
+         << " step_n=" << _sd.stepN << " step_sum_us=" << _sd.stepSumUs << " step_max_us=" << _sd.stepMaxUs
+         << " save_n=" << _sd.saveN << " save_sum_us=" << _sd.saveSumUs << " save_max_us=" << _sd.saveMaxUs
+         << " cksum_n=" << _sd.cksumN << " cksum_sum_us=" << _sd.cksumSumUs << " cksum_max_us=" << _sd.cksumMaxUs
+         << " load_n=" << _sd.loadN << " load_sum_us=" << _sd.loadSumUs << " load_max_us=" << _sd.loadMaxUs
+         << " iter_n=" << _sd.iterN << " iter_sum_us=" << _sd.iterSumUs << " iter_max_us=" << _sd.iterMaxUs
+         << " pump_sum_us=" << _sd.pumpSumUs << " pump_max_us=" << _sd.pumpMaxUs
+         << " barrier_n=" << _sd.barrierN << " barrier_retries=" << _sd.barrierRetries
+         << " barrier_wait_ms=" << _sd.barrierWaitMs
+         << " rc4_n=" << _sd.rc4N
+         << " timesync_n=" << _sd.timesyncN << " fa_min=" << _sd.faMin
+         << " fa_max=" << _sd.faMax << " fa_sum=" << _sd.faSum
+         << " lag=" << _sd.lagEnd << " ping_ms=" << _sd.pingMax << " sendq=" << _sd.sendqMax
+         << " evwrite_n=" << _sd.evwriteN << " evwrite_sum_us=" << _sd.evwriteSumUs
+         << " evwrite_max_us=" << _sd.evwriteMaxUs
+         << " mark=" << mark << '\n';
+    _sdBuf += line.str();
+    ++_sdAppends;
+    // Kill-survival valve: flush every _sdValveN windows (default 5; Phase 3
+    // sets 1 to bound the tail-window loss).
+    if (_sdAppends % _sdValveN == 0)
+    {
+        flushStallDiag();
+    }
+
+    // Reset for the next window.
+    ++_sdWinIndex;
+    _sd = StallDiagWindow{};
+    _sd.winStart = frameNo + 1;
+    _sd.winWallStartUs = nowUs;
+}
+
+void Ps2GgpoSession::stallDiagNoteFrame(uint64_t frameNo, uint64_t iterUs, uint64_t pumpUs,
+                                        long long barrierMs, int barrierRetries)
+{
+    if (!_sdEnabled)
+    {
+        return;
+    }
+    // Lazy-init the window start on the first battle frame (winStart==0 unset).
+    if (_sd.winStart == 0)
+    {
+        _sd.winStart = frameNo;
+        _sd.winWallStartUs = static_cast<uint64_t>(
+            std::chrono::duration_cast<std::chrono::microseconds>(
+                std::chrono::steady_clock::now().time_since_epoch()).count());
+    }
+    // Feed the iteration wall breakdown.
+    ++_sd.iterN;
+    _sd.iterSumUs += iterUs;
+    if (iterUs > _sd.iterMaxUs) { _sd.iterMaxUs = iterUs; }
+    _sd.pumpSumUs += pumpUs;
+    if (pumpUs > _sd.pumpMaxUs) { _sd.pumpMaxUs = pumpUs; }
+    if (barrierRetries > 0) // hadBarrier (the barrier block always retries >=1)
+    {
+        ++_sd.barrierN;
+        _sd.barrierRetries += static_cast<uint64_t>(barrierRetries);
+        _sd.barrierWaitMs += static_cast<uint64_t>(barrierMs > 0 ? barrierMs : 0);
+    }
+    // Window boundary: emit once the window has accumulated _sdInterval frames.
+    if (frameNo + 1 >= _sd.winStart + _sdInterval)
+    {
+        sdEmitWindow(frameNo);
+    }
+}
+
+void Ps2GgpoSession::flushStallDiag()
+{
+    if (_sdBuf.empty())
+    {
+        return;
+    }
+    std::cerr << _sdBuf;
+    _sdBuf.clear();
+}
+
+void Ps2GgpoSession::flushStallBuf()
+{
+    if (_stallBuf.empty())
+    {
+        return;
+    }
+    std::cerr << _stallBuf;
+    _stallBuf.clear();
+}
+
+void Ps2GgpoSession::sdEmitEventLine(const std::string &line)
+{
+    // F/E-gated event-line emit (rc4/rollback/event/cu sites). Called only when
+    // E or F is on (the sites keep the direct-cerr production path otherwise).
+    // F on -> buffer (+kill-safety valve); else -> production cerr write.
+    // E on -> time the output op into the evwrite accumulator (H4 W signal).
+    const bool sdOn = _sdEnabled;
+    std::chrono::steady_clock::time_point t0{};
+    if (sdOn)
+    {
+        t0 = std::chrono::steady_clock::now();
+    }
+    if (_stallBufEnabled)
+    {
+        _stallBuf += line;
+        _stallBuf += '\n';
+        ++_stallBufAppends;
+        if (_stallBufAppends % 256 == 0)
+        {
+            flushStallBuf();
+        }
+    }
+    else
+    {
+        std::cerr << line << std::endl;
+    }
+    if (sdOn)
+    {
+        sdNoteEvwriteUs(ggpoElapsedUs(t0, std::chrono::steady_clock::now()));
+    }
+}
+
+void Ps2GgpoSession::notePeerCaughtUp(uint64_t frameNo)
+{
+    // cu site (main.cpp "[online] peer caught up"), routed through the session
+    // so F buffering + E evwrite timing apply. Production (E/F off): direct
+    // cerr write, byte-identical to the original main.cpp line.
+    if (_sdEnabled || _stallBufEnabled)
+    {
+        std::ostringstream line;
+        line << "[online] peer caught up at frame " << frameNo;
+        sdEmitEventLine(line.str());
+    }
+    else
+    {
+        std::cerr << "[online] peer caught up at frame " << frameNo << std::endl;
+    }
+}
+
+void Ps2GgpoSession::applyPacingThrottle()
+{
+    // A3 (PS2X_GGPO_PACING): direct lag throttle. Sleep to pull the peer lag
+    // (remote_frames_behind) back under the threshold before rc=4 can fire.
+    // No-op when off / no session / no remote. Wall-clock sleep only: the
+    // simulation state is unchanged (script runs checksum-identical ON/OFF).
+    if (!_pacingEnabled || _session == nullptr || _remotePlayerHandle == GGPO_INVALID_HANDLE)
+    {
+        return;
+    }
+    GGPONetworkStats stats{};
+    const GGPOErrorCode rc = ggpo_get_network_stats(
+        _session, static_cast<GGPOPlayerHandle>(_remotePlayerHandle), &stats);
+    if (!GGPO_SUCCEEDED(rc))
+    {
+        return;
+    }
+    const long long lag = static_cast<long long>(stats.timesync.remote_frames_behind);
+    if (lag <= static_cast<long long>(_pacingLag))
+    {
+        return; // within threshold: no throttle
+    }
+    // sleep = min((lag - L)/60 * 1000, cap) ms
+    const long long sleepMs = (lag - static_cast<long long>(_pacingLag)) * 1000 / 60;
+    const long long capped = (sleepMs > static_cast<long long>(_pacingCapMs))
+                                 ? static_cast<long long>(_pacingCapMs)
+                                 : sleepMs;
+    if (capped > 0)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(capped));
+    }
 }
 
 #else // !PS2X_GGPO_AVAILABLE — stub fallback (GGPO artifacts not vendored)
@@ -1256,6 +1772,8 @@ void Ps2GgpoSession::flushChecksumLog() {}
 
 void Ps2GgpoSession::flushSeatLog() {}
 
+void Ps2GgpoSession::flushInputTrace() {}
+
 bool Ps2GgpoSession::onBeginGame(const char *) { return true; }
 
 bool Ps2GgpoSession::onSaveGameState(unsigned char **, int *, int *, int) { return false; }
@@ -1269,5 +1787,17 @@ void Ps2GgpoSession::onFreeBuffer(void *) {}
 bool Ps2GgpoSession::onAdvanceFrame(int) { return false; }
 
 void Ps2GgpoSession::printTimingSummary() {}
+
+// Stall-countermeasure stubs (task 2026-12-17): no-ops when GGPO is absent
+// (the online battle path that calls them is unreachable without a session).
+void Ps2GgpoSession::stallDiagNoteFrame(uint64_t, uint64_t, uint64_t, long long, int) {}
+
+void Ps2GgpoSession::flushStallDiag() {}
+
+void Ps2GgpoSession::flushStallBuf() {}
+
+void Ps2GgpoSession::notePeerCaughtUp(uint64_t) {}
+
+void Ps2GgpoSession::applyPacingThrottle() {}
 
 #endif // PS2X_GGPO_AVAILABLE
