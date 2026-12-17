@@ -1,8 +1,8 @@
 # 主線2: semantic state 抽出 probe（Semantic State Extraction Probe）
 
 **Date**: 2026-12-17
-**Status**: 進行中（Step 2 設計承認 2026-12-17／Run A 投入済（較正・pid 10736）・完了通知待ち）
-**Next Action**: Run A 完了通知待ち → capture 視覚判定（S2 較正: SQUARE 弱パンチ単発の体力バー減少の視認性・独立命中証拠＝体力バー＋ヒット反応・候補アドレス変動は証拠にしない）→ 有効なら Run B-D 直列投入（step2_scenario_run.ps1）→ シナリオごと妥当性記録（入力内容／確認した状態変化／観測候補領域＝ページ水準絞り込み・推測は推測と明記）→ Steps 3-4。無効なら無効記録＋入力スクリプト修正＋Run A 再実行
+**Status**: 進行中（Step 2・Run A 完了（S1/S2/S6 有効・S2 較正通過）／Run B-D 投入済（chain・pid 9640）・完了通知待ち）
+**Next Action**: Run B-D 完了通知待ち → capture 視覚判定（S3 被弾＝P1 体力バー減少／S4 ゲージ増減＝BOOST/AURA ゲージ変動／S5 ブースト発動＝R1 効果）＋rdram dump page-level diff 分析 → シナリオごと妥当性記録（入力内容／確認した状態変化／観測候補領域・ページ水準・推測は推測と明記）→ Steps 3-4。無効シナリオは記録＋入力スクリプト修正＋再実行
 
 ## 目的
 
@@ -227,7 +227,17 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 ### 実施記録（run 投入・2026-12-17）
 
 - **Run A（較正 run）投入**: 2026-12-17 ~13:00 JST・`background_build.ps1 start step2_runA`・pid 10736・log `scratch/step2_runA.log`・status `scratch/step2_runA.status`・Target 8000 frames・dump 7 frames（seat1・`scratch/runs/step2_A_dump`）・capture 7 frames（両 seat・`scratch/runs/step2_A_seat{1,2}`）・run 前の scenario run 成果物なし（exe＝判定 exe 57,099,776B・probe 計装入り）。完了は bg-build-notify 通知駆動（ポーリングしない）。
-- **Run B-D**: Run A の較正結果（S2 体力バー減少の視認性）通知後に直列投入（.104 runner 直列）。
+- **Run B-D**: Run A の較正結果（S2 体力バー減少の視認性）通知後に直列投入（.104 runner 直列）。→ **較正通過のため 2026-12-17 ~13:05 JST 投入**: `background_build.ps1 start step2_runBCD`・pid 9640・log `scratch/step2_runBCD.log`・chain wrapper `docs/ai/tmp/step2_run_BCD.ps1`（B→C→D 直列・最初失敗で停止）。
+- **Run B-D 投入**: 2026-12-17 ~13:05 JST・pid 9640・完了は bg-build-notify 通知駆動。
+
+### Run A 結果（2026-12-17・完了 exit 0・wall_s=98・両 seat code=0・visual 判定済）
+
+完了確認: 終了コード＋log 末尾＋成果物の更新日時/サイズ併記（dump 7×33,554,432 bytes @13:00:12-13:00:33・capture 7 PNG/seat・両 seat 同一 frame でサイズ一致＝cross-check 整合・session checksum frame 2495＋entry ~5505＝absolute 8000 到達・seat1 `[input:script] entries=4 invalid=0`・seat2 `entries=1 invalid=0`・SQUARE press/release 記録 frame 7100/7130 mask 0x7fff）。
+
+- **S1 接近移動＝有効**: 入力＝seat1 `6500:6650@RIGHT`（d-pad RIGHT・接近移動）。確認した状態変化＝画面距離変化（capture_f6500 離間・timer 76 → capture_f7000 隣接・timer 68・両体力バー full＝control clean・ヒット无）。観測した候補領域＝rdram dump 6500 vs 7000 の page-level diff（`scratch/runs/step2_A_dump`・分析はページ水準絞り込みに留まる・意味は決めつけない）。
+- **S2 攻撃命中＝有効（較正通過）**: 入力＝seat1 `7100:7130@SQUARE`（weak punch A 弱パンチ単発・30 frame 押下・press/release 記録済）。確認した状態変化＝P2（RAOH）体力バー（右上）の暗い減少 notch が攻撃後に出現（capture_f7100 両バー full → capture_f7160/f7240 notch 出現）＋ヒット反応（ポーズ変化・攻撃 animation）＝独立した命中証拠（画面表示）で確認。空振りではない（体力減少あり）。較正結論＝**SQUARE 弱パンチ単発の体力バー減少は視覚判定可能**。観測した候補領域＝rdram dump 7100 vs 7200 の page-level diff（ページ水準・意味は推測と明記して Steps 3-4 へ）。
+- **S6 タイマ経過＝有効（較正知見付き）**: 入力＝両 seat idle（無入力）。確認した状態変化＝match timer countdown（capture_f6200 timer 77 → f6500 76 → f7000 68 → f7100 66 → f7160 65 → f7240 64）。**較正知見**: capture_f5600 は HUD 不在（battle intro・health bar/timer 描画前）→ S6 の確認ペアは実質 6200 vs 6500（HUD 出現後）。観測した候補領域＝rdram dump 5600/6200/6500 の page-level diff（ページ水準）。
+- **共通注記（ユーザー条件3）**: 上記候補領域はページ水準の絞り込みであり、意味特定と決めつけない。意味付けが推測の場合は「推測」と明記する。
 
 ### 実行順序とコスト
 

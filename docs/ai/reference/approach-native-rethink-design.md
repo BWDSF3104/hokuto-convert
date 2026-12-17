@@ -251,7 +251,7 @@
 ### 主線（native-first）— 6 step
 
 1. **step 再プロファイリング probe 完了**（build→run→解析＋sizing）: step 6.249ms/frame 内訳・IOP gate 候補・guest ホットパス確定。【完了 2026-12-17・probe data＝seat log（`scratch/probe_stepdeep_104_p1_e_off_a1_seat{1,2}_err.log`）・handoff＝主線2 task Step 1 前提】
-2. **semantic state 抽出の最初 probe**: 対戦状態候補領域特定・semantic hash と full checksum 並行照合で漏れ検出（§3.2/§3.3）。【進行中 — Step 1（範囲限定対応付け）完了 2026-12-17・Step 2（動的アンカー特定）シナリオ設計**承認済 2026-12-17**・Run A 投入済（較正・pid 10736）・Run B-D は較正結果待ち・task＝`tasks/2026-12-17-semantic-state-extraction-probe.md`・シナリオはシナリオ妥当性ゲート必須（ユーザー指示 2026-12-17: 状態変化確認→対応付け／攻撃は接近→攻撃→命中確認／無効シナリオ記録・修正再実行／独立命中証拠＝画面体力バー＋ヒット反応／候補はページ水準に留まる）】
+2. **semantic state 抽出の最初 probe**: 対戦状態候補領域特定・semantic hash と full checksum 並行照合で漏れ検出（§3.2/§3.3）。【進行中 — Step 1（範囲限定対応付け）完了 2026-12-17・Step 2（動的アンカー特定）シナリオ設計**承認済 2026-12-17**・Run A 完了（S1 接近移動/S2 攻撃命中/S6 タイマ経過 有効・S2 較正通過＝SQUARE 弱パンチ単発の体力バー減少は視覚判定可能）・Run B-D 投入済（chain・pid 9640）・task＝`tasks/2026-12-17-semantic-state-extraction-probe.md`・シナリオはシナリオ妥当性ゲート必須（ユーザー指示 2026-12-17: 状態変化確認→対応付け／攻撃は接近→攻撃→命中確認／無効シナリオ記録・修正再実行／独立命中証拠＝画面体力バー＋ヒット反応／候補はページ水準に留まる）】
 3. **構造体化＋save/load 置換**: ring 履歴＝抽出コピー・観測/hash＝overlay hybrid・既存 GGPO callback へ搭載（§3.4）。
 4. **step 削減実装**: probe (big物)から env ゲート＋決定論ゲート＋ソース管理条件で 1 つずつ（§5）。目標 step ≤3.67ms（depth 3）→ ≤1.58ms（depth 7）。
 5. **ソース管理整備＋可読性改善**: 改変 manifest・addr↔意味対応表・ホットパス限定意味付け（§9/§10）。
