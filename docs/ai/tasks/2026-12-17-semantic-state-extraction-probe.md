@@ -1,9 +1,9 @@
 # 主線2: semantic state 抽出 probe（Semantic State Extraction Probe）
 
 **Date**: 2026-12-17
-**Status**: 進行中（E4対照完了: 充填hit対応確定・S4増有効証拠昇格・S5/S4減少確認不能／E5実行中 pid17556／Steps3-4: mapping 7関数＋境界＋negative記録）
+**Status**: 進行中（E5実行中 pid17556／較正フェーズ設計完了: 10コマンド＋対照＋3点判定・step2_CAL未投入／Steps3-4: mapping 7関数＋境界＋negative記録）
 
-**Next Action**: E5通知待ち→per-hit captureで100%到達判定→S4/S5更新。並行Steps3-4: S1固有ページpage級スキャンで位置アドレス特定＋0x1fef000動的trace方法→mapping更新
+**Next Action**: E5通知待ち→per-hit判定→S4/S5更新。その後 step2_CAL 較正run投入（.104直列・E5完了後）→コマンド毎3点判定→記録。並行Steps3-4: page級スキャン＋0x1fef000動的trace→mapping更新
 ## 目的
 
 native-first 移行（`reference/approach-native-rethink-design.md`）の主線 step2。ゲストコード改変を最小化しつつ、GGPO ロールバックの保存対象を **full rdram snapshot（32MB）から semantic state（主要状態 KB級）へ** 移行する前提として、ゲームの semantic state（位置・体力・タイマ・ゲージ・record 等）のメモリ上の場所（アドレス↔意味）を特定する。目標は完全抽出の証明ではなく **主要状態 KB級抽出＋漏れ検出＋安全網で実対戦 desync しない水準**（ユーザー確定 2026-12-17）。
@@ -365,6 +365,33 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 - **判定**: **充填は hit 対応（攻撃誘導）で time-based 受動蓄積ではない** → E3 の confound（hit 対応 vs time gate）が分離された。**S4 増＝有効証拠（攻撃誘導）に昇格**（hit 対応確認）。ただし per-hit 増分と 100% 到達は未確認（E3 で 5 hit → 約 15-20%・充填が 4 hit 目に初出現の理由＝1-3 hit 非着弾（whiff）か per-hit 増分小かは未確定・観察として記録）。
 - **S5 発動／S4 減少**: 確認不能のまま（100% 未達・R1 no-op）。
 - **E5 設計（cycle 数増加・per-hit capture・ユーザー条件に基づく修正 run）**: バニシングストライク ×10（8200-9130・100 frame interval・E3 と同一 interval で combo 抑制回避）＋hit 毎 capture（8250-9150・10 点）＋R1 9200-9260＋capture 9300/9700。dump 8150/9150/9700。Target 10000。per-hit capture で per-hit 増分と充填出現 hit を直接観察。10 hit でも 100% 未達なら guard variant（E6・P2 ガード入力要・guard 50% の帰属側も同時に観察）へ。投入: `background_build.ps1 start step2_E5_run`（pid 17556・log `scratch/step2_E5_run.log`・完了は通知駆動）。
+
+### 較正フェーズ設計（ユーザー指示 2026-12-17・コマンド入力成立判定・run は step2_CAL 未投入）
+
+**対象コマンド（1P デフォルト＝ケンシロウ・正式名称・出典: GameFAQs Move List / hokutosite VS）**:
+
+| コマンド | 入力 | ボタン名（injection） |
+|---|---|---|
+| 闘気 | ↓↘→＋弱P（236+A） | DOWN → DOWN+RIGHT → RIGHT → SQUARE |
+| 秘孔・醒鋭孔 | ↓↘→＋強P（236+C） | DOWN → DOWN+RIGHT → RIGHT → TRIANGLE |
+| 北斗飛衛拳 | →↓↘＋弱K（623+B） | RIGHT → DOWN → DOWN+RIGHT → CROSS |
+| 天破の構え | ↓↙←＋強P（214+C） | DOWN → DOWN+LEFT → LEFT → TRIANGLE |
+| 北斗龍撃虎 | ↓↙←＋弱P（214+A） | DOWN → DOWN+LEFT → LEFT → SQUARE |
+| 北斗蛇雷咬 | ↓↘→＋強K（236+D） | DOWN → DOWN+RIGHT → RIGHT → CIRCLE |
+| ヘヴィーストライク | 弱P＋弱K 同時 | SQUARE+CROSS |
+| バニシングストライク | 強P＋強K 同時 | TRIANGLE+CIRCLE |
+| グレイブシュート | 弱P＋強P 同時 | SQUARE+TRIANGLE |
+| ブースト | 特殊ボタン（100% 以上で発動） | R1 |
+
+注意（ユーザー確定）: 北斗天将雷撃（→↓↘＋弱P）・北斗羅裂拳（→↓↘＋強P）は**ラオウの技**（ケンシロウの技ではない）。ケンシロウの昇竜コマンドは北斗飛衛拳（→↓↘＋弱K）。
+
+**較正方式（per command・1 回）**: 向きと距離固定（approach RIGHT 6500-6650 で隣接固定・P1 右向き）。コマンド入力フレーム列 1 種類のみ流し、方向入力間隔 5 frame・ボタン押し 10 frame 保持（W+15-25）。連続 capture: pre（W-10）＋モーション中 W+5〜W+65 step 10（7 点）。**対照**: 逆向き方向列（同ボタン）またはボタン変更（同時押しは単独押し・ブーストは未使用ボタン R2）を W+80〜 で流し、技が出ないことを capture で確認。成立判定 3 点セット: (1) 入力ログで方向列＋ボタンが受付時間内に順序どおり入ったこと、(2) 画面モーションで必殺技固有の動きが連続キャプチャで確認できること、(3) 固有効果（星削減・ゲージ充填・吹き飛び等）が表示領域差分で確認できること。3 点揃って成立・1点欠けたら無効として入力列修正。較正済み列は部品として再利用し本番シナリオは部品組み合わせ。表示領域差分は自動化（`docs/ai/tmp/step2_crop_diff.py`・crop 8 領域＋changed_px＋color mask）・目視判定は較正時に絞る・対照入力との差分で共通変動差し引き。
+
+**窓レイアウト（step2_CAL・1 run）**: setup DOWN 3000-3075／START 4500-4540／RIGHT 6500-6650。command window W = 8000 + i*160（i=0..9・10 commands・8000-9440）。per window: motion W+0〜W+25・capture W+5..W+65・control W+80〜W+105・capture W+85..W+145。Target 10000。dump 不要（表示領域で判定）。投入は .104 直列遵守（E5 完了後）。
+
+**表示領域（640x480・tightened 2026-12-17・crop 検証済）**: health_p1 (40,44,272,60)／health_p2 (336,44,560,60)（timer 除外）／stars_p1 (250,66,300,92)／stars_p2 (352,66,402,92)／boost_p1 (72,436,272,448)／boost_p2 (368,436,540,448)／aura_p1 (72,454,272,466)／aura_p2 (368,454,540,466)。metric: changed_px＋color mask（boost 充填 magenta・health orange/yellow）。**既知の限界**: boost/stars 領域は semi-transparent で背景紫・debris 干渉あり（E3/E4 pair 検証で mask 曖昧確認済）→ boost 充填判定は mask＋目視併用（較正時許容）。
+
+**既知の実信号（E3/E4 検証済・2026-12-17）**: health_p2 orange 425→122（E3 f8150→f8650・バニシング hit 5 回で P2 体力減少＝display 領域差分で確認）／E4 対照（攻撃なし）は stars・boost・aura ほぼ 0 変動（noise baseline）。health_p1 orange 462→385 は意味未確定（shimmer か実減少か・較正時確認）。
 
 ## Step 3 初期静的解析の目星（2026-12-17・generated ソース・推測は推測と明記）
 
