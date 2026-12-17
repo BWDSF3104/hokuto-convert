@@ -21,6 +21,17 @@
 # rows -> SUCCESS(mid-run) PLUS an explicit caveat (load-writer not
 # independently confirmed; cold-boot runs legitimately have none). All covered
 # by the --selftest synthetic fixtures.
+#
+# Fifth-batch item 3 (2026-12-18): property/fuzz extension. fuzz_test() runs
+# fixed-seed random synthetic logs (shuffle / duplicate / drop / corrupt /
+# extreme-value mutations over ev1-ev4) and asserts two properties:
+#   (P1) analyze() never raises on any input (no crash);
+#   (P2) whenever integrity_check flags a key (duplicate frame / order reversal /
+#        corrupted row), that key's verdict is INDETERMINATE (never a wrong
+#        SUCCESS/FAIL/PRE-RUN/...).
+# Complements (does NOT replace) the 34 fixture checks below. Read-only; no
+# runner changes; no probe execution.
+import random
 import re
 import sys
 from collections import defaultdict
@@ -202,6 +213,95 @@ def analyze(lines):
     return out, ev
 
 
+# --- fifth-batch item 3: property/fuzz helpers (fixed seed; P1 no-crash,
+# P2 integrity->INDETERMINATE). Adds to the fourth-batch fixture checks. ---
+_VALID_VERDICTS = {"SUCCESS", "FAIL", "PRE-RUN", "RUN-CONSISTENT", "NO-WRITE", "INDETERMINATE"}
+
+
+def _rand_ev_line(rng, key, f):
+    if key == "ev1":
+        return "[ev1] f=%d p64_P1=0x%x p64_P2=0x%x t10_P1=0x%x t10_P2=0x%x" % (
+            f, rng.getrandbits(32), rng.getrandbits(32), rng.getrandbits(32), rng.getrandbits(32))
+    if key == "ev2":
+        return "[ev2] f=%d tb=0x%x" % (f, rng.getrandbits(32))
+    if key == "ev3":
+        return "[ev3] f=%d s0A=%d s0B=%d s1A=%d s1B=%d p1act=%d p1tick=%d p2act=%d p2tick=%d" % (
+            f, rng.randint(0, 9), rng.randint(0, 9), rng.randint(0, 9), rng.randint(0, 9),
+            rng.randint(0, 3), rng.randint(0, 999), rng.randint(0, 3), rng.randint(0, 999))
+    return "[ev4] f=%d p1act=%d p2act=%d tsig=0x%x ssig_P1=0x%x ssig_P2=0x%x" % (
+        f, rng.randint(0, 3), rng.randint(0, 3), rng.getrandbits(32), rng.getrandbits(32), rng.getrandbits(32))
+
+
+def _corrupt_ev_line(rng, line):
+    ops = [lambda s: s.replace("=0x", "=0xZZ", 1), lambda s: s[:max(1, len(s) // 2)],
+           lambda s: s + " f=abc", lambda s: s.replace("f=", "f=@", 1)]
+    return rng.choice(ops)(line)
+
+
+def _extreme_ev_line(rng, key, f):
+    if key == "ev1":
+        a, b = rng.choice([(0, 0), (0xFFFFFFFF, 0xFFFFFFFF), (0xFFFFFFFF, 0)])
+        return "[ev1] f=%d p64_P1=0x%x p64_P2=0x%x t10_P1=0x%x t10_P2=0x%x" % (f, a, a, b, b)
+    if key == "ev2":
+        return "[ev2] f=%d tb=0x%x" % (f, rng.choice([0, 0xFFFFFFFF]))
+    if key == "ev3":
+        return "[ev3] f=%d s0A=0 s0B=0 s1A=0 s1B=0 p1act=0 p1tick=0 p2act=0 p2tick=0" % f
+    return "[ev4] f=%d p1act=0 p2act=0 tsig=0x0 ssig_P1=0x0 ssig_P2=0x0" % f
+
+
+def fuzz_test(seed=20261218, iterations=80):
+    """Fixed-seed property/fuzz over random synthetic logs. Mutations: row-order
+    shuffle, duplicate, drop, corrupt (RX-fail), extreme values (0 / 0xFFFFFFFF).
+    P1: analyze() must not raise. P2: integrity_check-flagged key -> INDETERMINATE.
+    Also guards verdict strings are within the valid set. Returns stats dict."""
+    rng = random.Random(seed)
+    st = {"iterations": iterations, "crashes": 0, "violations": 0, "integrity_cases": 0,
+          "extreme_cases": 0,
+          "mutations": {"shuffle": 0, "dup": 0, "drop": 0, "corrupt": 0, "extreme": 0}}
+    for _ in range(iterations):
+        keys = [k for k in ("ev1", "ev2", "ev3", "ev4") if rng.random() < 0.6] or ["ev1"]
+        base_f = rng.randint(100, 8000)
+        lines = []
+        for k in keys:
+            n = rng.randint(2, 12)
+            for f in sorted(rng.sample(range(base_f, base_f + 300), min(n, 300))):
+                lines.append(_rand_ev_line(rng, k, f))
+        rng.shuffle(lines)
+        st["mutations"]["shuffle"] += 1
+        if lines and rng.random() < 0.5:
+            lines.append(rng.choice(lines))
+            st["mutations"]["dup"] += 1
+        if len(lines) > 2 and rng.random() < 0.4:
+            lines.pop(rng.randrange(len(lines)))
+            st["mutations"]["drop"] += 1
+        if lines and rng.random() < 0.4:
+            i = rng.randrange(len(lines))
+            lines[i] = _corrupt_ev_line(rng, lines[i])
+            st["mutations"]["corrupt"] += 1
+        if lines and rng.random() < 0.4:
+            i = rng.randrange(len(lines))
+            m = re.search(r"\[(ev\d)\] f=(\d+)", lines[i])
+            if m:
+                lines[i] = _extreme_ev_line(rng, m.group(1), int(m.group(2)))
+                st["mutations"]["extreme"] += 1
+                st["extreme_cases"] += 1
+        try:
+            out, ev = analyze(lines)
+        except Exception:
+            st["crashes"] += 1
+            continue
+        for k in ("E1", "E2", "E3", "E4"):
+            if out[k][0] not in _VALID_VERDICTS:
+                st["violations"] += 1
+        issues = integrity_check(ev, lines)
+        for k in ("ev1", "ev2", "ev3", "ev4"):
+            if k in issues:
+                st["integrity_cases"] += 1
+                if out["E" + k[2]][0] != "INDETERMINATE":
+                    st["violations"] += 1
+    return st
+
+
 def main_selftest():
     print("=== E1-E4 analyzer self-test (synthetic fixtures) ===")
     ok = True
@@ -381,6 +481,14 @@ def main_selftest():
     caveat_ok = "no [state-load] rows" in got["E2"][1]
     ok = ok and caveat_ok
     print("  E2 mid-run caveat present (no-stateload): %s" % ("PASS" if caveat_ok else "FAIL"))
+
+    # --- fifth-batch item 3: property/fuzz (fixed seed; P1 no-crash, P2 integrity->INDETERMINATE) ---
+    fz = fuzz_test(seed=20261218, iterations=80)
+    fz_ok = (fz["crashes"] == 0 and fz["violations"] == 0)
+    ok = ok and fz_ok
+    print("  fuzz property (seed 20261218, %d iters): crashes=%d violations=%d integrity-cases=%d extreme-cases=%d mutations={%s} -> %s"
+          % (fz["iterations"], fz["crashes"], fz["violations"], fz["integrity_cases"], fz["extreme_cases"],
+             ", ".join("%s:%d" % (k, v) for k, v in fz["mutations"].items()), "PASS" if fz_ok else "FAIL"))
 
     print("=== SELFTEST ALL PASS: %s ===" % ok)
     return 0 if ok else 1

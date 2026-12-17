@@ -118,7 +118,8 @@ PS2X_RDRAM_WRITE_TRACE_RANGE=0x30ba48-0x30ba4c
   - (iii) **壊れた行**（[evN] マーカーはあるが RX parse 失敗＝field 欠落・数値でない値）→ INDETERMINATE「N corrupted/unparseable rows」（parse 不可行を黙ってスキップせず整合性違反として扱う）。
   - (iv) **空ログ** → 各 E「INDETERMINATE: no [evN] lines」。
   - (v) **E2 ev 行のみ（[state-load] 行なし）** → tb 変化ありなら SUCCESS(mid-run) だが **caveat 付与**（「no [state-load] rows — load-writer 独立未確認。run が StateLoadAt 使用ならログ完全性を確認。cold-boot run は無しで合法」）＝黙 assumption にしない。
-  - いずれも `--selftest` 合成 fixture で覆盖（第四批追加: 重複／順序逆転／壊れ行 non-hex＋欠落／空ログ×4／E2 ev-only caveat）。既存 22 件＋新規 12 件＝**selftest ALL PASS**。
+  - (vi) **property/fuzz（第五批項目3・2026-12-18 追加）**: `fuzz_test()`（固定 seed 20261218・80 iteration）がランダム合成ログ（ev1〜ev4 混成）に行順シャッフル／重複／欠落／壊れ行（RX 失敗）／極端値（0／0xFFFFFFFF）の 5 種 mutation を適用し、2 property を検証: **(P1) analyze()はいかなる入力でも例外を投げない（実測 crashes=0）**；**(P2) `integrity_check` が某 key に flag（重複／逆転／壊れ）を立てたら該 key 判定は必ず INDETERMINATE（実測 violations=0・SUCCESS/FAIL/PRE-RUN/RUN-CONSISTENT への誤判定なし）**。実測: mutation 298 回（shuffle:80／dup:40／drop:33／corrupt:29／extreme:36）・integrity-cases 187（全→INDETERMINATE）・extreme-cases 36（全 parse 可・crash なし）・判定文字列は有効集合 {SUCCESS, FAIL, PRE-RUN, RUN-CONSISTENT, NO-WRITE, INDETERMINATE} に常に収束。
+  - いずれも `--selftest` 合成 fixture で覆盖（第四批: 重複／順序逆転／壊れ行 non-hex＋欠落／空ログ×4／E2 ev-only caveat＝既存 22＋新規 12＝**34/34 維持**；第五批: fuzz property (vi) 追加）→ **selftest ALL PASS（34/34 ＋ fuzz property）**。
 
 **決定論ゲート**: `PS2X_SEMANTIC_EVIDENCE` OFF の同一ツリー baseline run（同入力同 target）state hash が ON run と一致必須。不一致 → 計装が実行に影響（使用前に fix・証拠run は判定に使わない）。
 
@@ -200,6 +201,7 @@ PS2X_RDRAM_WRITE_TRACE_RANGE=0x30ba48-0x30ba4c
 - 既存 probe ログの frame_prof は **単一行 cumulative**（`[step-deep] frame_prof vifgif_ns=17564332000 gscaller_ns=2425124400 (cumulative)`・probe log line 34285）。vifgif_ns は単一集約 counter（gVifGifNs）— **GIF/VIF/DMA sub-component 内訳なし・per-frame/battle 粒度なし**。
 - c1b1 ログに frame_prof 行なし。ログの timing field は avg_ns（rpc_top）／avg_us（iopFlush）／total_ns（rpc）／vifgif_ns（frame_prof）／save-prof component（read/write/query/vblank）のみ → vifgif sub-split データなし。
 - **結論: P4 は既存ログから不可** — GIF/VIF/DMA sub-counter＋battle-entry snapshot（P2 相当の新規計装）が要る。スクリプト化しない（元データなし）。vifgif の battle/boot split（P4 がこれを指す場合）は P2 と同機構（P2 は transfer+GS 合計）。
+- **第五批項目4（設計のみ・実装/probe/既定化なし・2026-12-18）**: GIF/VIF/DMA sub-counter 最小計装設計を semantic task §後続6項目（第五批）項目4 に記録 — 挿入箇所＝既存 `PS2X_PROF_VIFGIF`（`ps2_frame_prof.h:213`・ScopedNs `:36` depth guard）site を分類 routing（`ps2_memory.cpp` DMA→gDmaNs／`ps2_vif1_interpreter.cpp` VIF→gVifNs／GIF 境界→gGifNs・per-component depth guard・gVifGifNs は合計維持）／集計粒度＝cumulative＋per-frame delta（`ps2_runtime.cpp:4731` 相当）＋battle-entry snapshot（`main.cpp:2280` 相当・P2 と同機構）／overhead 見積り <1%（目標）〜<3%（上限・同一 nowNs 読取・routing のみ）／env `PS2X_PERF_VIFGIF_SUB` 既定 OFF（inert）／決定論ゲート read-only（state hash ON==OFF）。**併せて P2→P1→P3 parser/判定プロトタイプ `tools/analysis/perf_probe_judge.py` 新設**（期待ログ形式 `[step-prof] probe_summary` の prospective 設計・§2.5 基準（P2≤0.05/P1≤0.10/P3≤0.02・overhead≤3%・正規化残差≤0.05・RC1-6・帰属 T+D+I+F+RPC==6.249）の機械判定・合成 fixture 自己テスト **15/15 PASS** → §2.5 基準は機械判定可能を確認）。
 
 **帰属統合（P2+P1+P3 実施後）**: transfer+GS point T（P2）＋dispatch D／idle I（P1）＋iopFlush F（P3）＋RPC 0.035；正規化 D+I+T+F+RPC+other==6.249。shortfall 0.35 は point が gap を超過／説明する phase へ帰属（各 phase 残存 ≤ 閾値 → 帰属判定可）。
 
