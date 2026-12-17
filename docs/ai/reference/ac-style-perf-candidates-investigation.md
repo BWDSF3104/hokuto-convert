@@ -1,6 +1,6 @@
 # AC版方式 leveraged Windows移植の強み 候補4件調査（採用可能性判定・設計のみ）
 
-状態: **調査＋設計（コード変更なし・実装ゲート待ち・probe実装は主線区切り後の判断事項）**
+状態: **調査＋設計（コード変更なし・実装ゲート待ち・probe実装は主線区切り後の判断事項）・2026-12-17: 効果推定／採用確度の統合更新は `reference/perf-candidates-beyond-c1.md` §「候補の効果推定と採用確度（2026-12-17 現行実測更新）」を正（候補1 spu2.ram 128MB 上限明確化・候補4 の候補#1 basis 訂正を本ファイルへ反映済）**
 作成: 2026-12-17（深夜監視モード追加調査・ユーザー指示 2026-12-17 00:53 JST・build 待ち並行）
 背景: AC版（Atomiswave／Flycast Dojo GGPO）方式調査の結果、Windows移植の強み（北斗の拳専用に、対戦状態へ影響しない範囲を保存・復元から切り離せること）を活かす候補を4件選定。棄却済み一覧（圧縮／チェックポイント間引き／非タイマー割込みcoalescing／save並列memcpy／EE・IOP並列実行／dirty粒度変更／VirtualProtect方式）とは別物だが、採用可能性は未証明のものを含む。**未確認の仮説を確定と書かない**（各候補の「未確認」に分離）。
 関連: 主線 `docs/ai/tasks/2026-12-16-perf-shortfall-candidates.md`（remainder delta化・候補#1）／`docs/ai/reference/divergence-mechanism-i-fix-design.md`（乖離機構(i)）／`docs/ai/decisions/2026-12-16-periodic-checksum-n10-design.md`（周期checksum N=10）。
@@ -43,7 +43,7 @@
 
 - **決定論**: spu2.ram 省略→rollback 時 SPU2 サンプル buffer 乖離（audio のみ）→**EE 対戦状態不変（rdram checksum 不変: spu2.ram は checksum 対象外・IRQ は core 状態依存で不変）**。決定論ゲート（rdram checksum rate 1.0／drift 0）は通過見込み。**SPU2 IRQ 影響はコード追跡で解決＝影響なし（checkIrq は core/voice 状態依存・spu2.ram 内容非依存）**。残る未確認＝libsd ゲストの spu2.ram 読取→EE 経路（極低可能性・A/B ゲートで確認）。
 - **性能**: save copy ~0.2ms/save削減（見積り・正味はprobe要）。
-- **メモリ**: spu2.ramはGameState／ring slotに残る（save除外だけではring memory削減せず）。ring slotからspu2.ram除去は別変更（GameState構造変更・大・ring 64slot×2MB）。
+- **メモリ**: spu2.ramはGameState／ring slotに残る（save除外だけではring memory削減せず）。ring slotからspu2.ram除去は別変更（GameState構造変更・大・ring 64slot×2MB＝**128MB/instance 削減余地の上限**・2026-12-17 明確化: save のみ省略では ring memory は削減しない）。
 
 ### 最小検証方法
 
@@ -179,14 +179,14 @@
 
 ### 候補#1との費用対効果比較
 
-- **候補#1（full base間隔N=10→60）**: net **0.161-0.211ms/frame実測済**（`c1_counter_eval.py`・save側削減0.242-0.269－load側増加0.058-0.081・COVERS不足分0.12・margin+0.041-0.091）。memory +~0.4GB/instance（ring128）。
+- **候補#1（full base間隔N=10→60）**: net **0.161-0.211ms/frame実測済**（`c1_counter_eval.py`・save側削減0.242-0.269－load側増加0.058-0.081・COVERS不足分0.12・margin+0.041-0.091）。memory +~0.4GB/instance（ring128）。**[2026-12-17 訂正]** 現行 exe（dc20313）再評価: #1 単独 2サンプル平均 **+0.080ms/F**（range +0.058..+0.102）**BELOW shortfall 0.12** →「COVERS 実測済・確実」は superseded（round2 exe＋load variance 大・単run net 信頼不可）。詳細: `reference/perf-candidates-beyond-c1.md` §効果推定と採用確度。
 - **逆delta化（write barrier old page退避）**: save側delta化（dirty pageのみ・base間隔依存せず毎frame small）。ただしwrite barrier hook cost（全rdram書込のold page退避判断）＋memory（old page保持）。
 - **費用対効果**: 候補#1は実測済（net 0.161-0.211ms/F・COVERS）で確実。逆delta化はwrite barrier cost＋memory増で、候補#1ほど明確な改善保証なし（**未証明**・user文面「採用可能性は未証明のものを含む」）。
 - **メモのみ（user指示・実装計画まで踏み込まない）**: 逆delta化は実現可能性（write barrier hookでold page退避可能・経路網羅性は未確認）のみ。候補#1（実測済・確実）を優先し、逆delta化は候補#1で不足分埋まらない場合の拡張候補として留保。
 
 ### 推奨と理由
 
-**推奨は「候補#1（full base間隔延長・実測済net 0.161-0.211ms/frame）を優先し、逆delta化はメモ留保（実装計画立たない）」です。理由は、候補#1がカウンタ実測で不足分0.12ms/frameをCOVERS（margin+0.041-0.091）済みで確実であるのに対し、逆delta化はwrite barrier hook cost＋old page memory増で改善が未証明（経路網羅性も未確認）のためです。**
+**推奨は「候補#1（full base間隔延長・実測済net 0.161-0.211ms/frame）を優先し、逆delta化はメモ留保（実装計画立たない）」です。理由は、候補#1がカウンタ実測で不足分0.12ms/frameをCOVERS（margin+0.041-0.091）済みで確実であるのに対し、逆delta化はwrite barrier hook cost＋old page memory増で改善が未証明（経路網羅性も未確認）のためです。[2026-12-17 訂正]「候補#1 COVERS 確実」は superseded（現行 exe 2サンプル +0.080 BELOW・stall 修正後再計測要）→ 候補#1 優先の前提（不足分を確実にカバー）は崩れた。逆delta化はメモ留保のまま（改善未証明・採用確度低）。判断はユーザー判断のまま。**
 - 推奨が変わる条件: 候補#1で性能不足が残る＋write barrier経路網羅性が実測で確認→逆delta化実現性検討（メモから設計へ）。
 
 ---
