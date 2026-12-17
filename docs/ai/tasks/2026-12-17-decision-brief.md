@@ -1,6 +1,6 @@
 # 朝の判断材料 全件集約（2026-12-17 深夜 → 朝）
 
-**Status**: 判断待ち（旧 8 項目・うち 2 項目は 2026-12-17 決着済で実質 6 項目＋**2026-12-17 新增 2 項目（9 アプローチ根本見直し／10 save 再設計 probe）＝実質 8 項目判断待ち**・本ファイルは材料提示のみ・自己判断なし）**[2026-12-17 更新: 項目 9（アプローチ根本見直し）は最初 probe（post-C1 step 分解再プロファイリング）承認＋実行中（build pid 2108）／方針転換（native-first 主軸）承認済み — 項目 9 の probe・方針転換は決定済。残る既定化／解除範囲判断は都度ユーザーへ。項目 10（save 再設計 probe）は判断待ちのまま]**
+**Status**: 判断待ち（旧 8 項目・うち 2 項目は 2026-12-17 決着済で実質 6 項目＋**2026-12-17 新增 2 項目（9 アプローチ根本見直し／10 save 再設計 probe）＝実質 8 項目判断待ち**・本ファイルは材料提示のみ・自己判断なし）**[2026-12-17 更新: 項目 9（アプローチ根本見直し）は最初 probe（post-C1 step 分解再プロファイリング）承認＋実行中（build pid 2108）／方針転換（native-first 主軸）承認済み — 項目 9 の probe・方針転換は決定済。残る既定化／解除範囲判断は都度ユーザーへ。項目 10（save 再設計 probe）は判断待ちのまま]** **[2026-12-18 更新: **項目 11 新增（semantic state 個別判断: scheme 採用／field 意味／runtime 証拠／portability）** — semantic state 解析は補足 14y まで完了（`reference/semantic-state-mapping.md`）: scheme(b) 訂正後 最小 4B（+0x68 state base・rec+0x64 ≠ type table +0x10）／+0x70 は 0B 再導出可（21/21）／portability v5≡step2_Ph 同一 config 一致（決定論的 heap・2P 確認）／timer gating は offline 判別不能（全 dump timer=0）／runtime 証拠統合ログ設計済 未実施（E1-E4 単一 run・1-2 run ~15-35 分・.114 適用可）。項目 11 はこれを参照。項目 9 の最初 probe（step 分解）は完了済（step1 core 提供・主線2 へ handoff）。]**
 **Date**: 2026-12-17
 **性質**: 判断待ち項目の集成。項目は提示順＝優先度（作業を止めている順）。各項目＝推奨＋理由＋得るもの/失うもの＋次手順＋却下時影響＋詳細参照。詳細は各 task file / decision / reference へ。
 
@@ -85,7 +85,7 @@
 - B（次点・今すぐ実装）：得るもの＝早期化。失うもの・コスト＝GGPO ライブラリ改変（socket 公開＋サーバソケット共有 STUN・backlog 記録上 本命・パッチ範囲 ~10-25 行・ソース入手済）の割に、stall で実用上不安定なまま。
 - B でない理由：socket 機構未解決（GGPO UDP ソケットはライブラリ内部）＋stall が real network で増幅。推奨が変わる条件：stall 修正で oscillation が解消確認できれば。却下時影響：外部接続未実現（LAN/loopback のみ）。
 
-### 9. アプローチ根本見直し（semantic state 抽出／ネイティブ置換／gate 移行）— 最初 probe 承認済（実行中）＋方針転換承認（2026-12-17）
+### 9. アプローチ根本見直し（semantic state 抽出／ネイティブ置換／gate 移行）— 最初 probe 承認済＋完了（step1 core 提供・主線2 へ handoff）＋方針転換承認（2026-12-17）／semantic state 解析は補足 14y まで完了・個別判断（scheme 採用／field 意味／runtime 証拠／portability）は項目 11 参照
 
 調査・設計完了（`reference/approach-native-rethink-design.md`）。現行アプローチ（エミュレータ基準＋full machine save）は **depth 3/7 予算が save 側単独では到達不可**と実証済（step 6.25ms 律速・save=0 でも depth 1 上限）。見直しの主軸は semantic state 抽出（既存チャネル乗車で実装可能・漏れ検出器＝semantic hash ∥ full checksum 並行照合・確度中）／IOP 分離 gate（battle RPC audio-only は仮説未検証・確度中〜低）／gate 移行（semantic hash 主軸・確度中）／段階移行（全機構 env ゲート既定 OFF・stall Phase 1〜4 後）＋候補選定基準「ネイティブ移植の強みを使うか」更新提案（判断はユーザー）。
 
@@ -99,6 +99,26 @@
 
 - 最初 probe（推奨）: **f-1（owned transition flag）**— 変更最小 ~5-10 行・basis 最強（REMAINDER_PROF owned changed_frames=0/3000 static）・resim-safe 設計済・env は既存 `PS2X_REMAINDER_DELTA` 流用。得るもの: save ~0.18ms/F 削減への最短経路検証＋skip 発火率 ≥80% かつ save 削減 ≥0.15ms/F かつゲート PASS の事前固定判定。失うもの・コスト: build 1 回＋counter A/B（.104・sample ≥2）＋決定論ゲート（.114）。却下時影響: save 現行 1.22ms/F 残留・≤0.5ms への組合せ経路が未検証のまま。
 - 項目 9 の probe（step 分解）とは**独立して並行キュー可能**（別 build/run・save 側 vs step 側）。両 design を通した単一 probe キューとする場合の推奨: **step 分解を先**（step が main 線の律速・内訳が方向を決める）— f-1 は save 側 quick win として随時投入可。
+
+### 11. semantic state 抽出の個別判断（scheme 採用／field 意味／runtime 証拠／portability）— 判断待ち（2026-12-18 新增・解析は補足 14y まで）
+
+経緯: semantic state 抽出（項目 9 の主軸）の詳細解析は補足 14y まで完了（`reference/semantic-state-mapping.md`）。field 機構は確定（+0x18/+0x5c/+0x64/+0x68/+0x70/+0x04/+0x0C/+0x10・意味は未確定）。scheme(b) 訂正（rec+0x64 ≠ type table +0x10 → +0x68 は 4B 保存要・+0x70 のみ 0B 再導出可 21/21）・portability 確認（v5≡step2_Ph 同一 config 一致・決定論的 heap）・timer gating は offline 判別不能（全 dump timer=0）・runtime 証拠ログ設計済（未実施・semantic task 後続6項目 項目1）。
+
+- **11a. scheme (a)/(b) 採用** — 判断待ち。
+  - 経緯/条件: scheme(a)=content 保存（上限 43,520B/player・sharing で 413B まで削減可）。scheme(b)=再導出（訂正後 最小 4B +0x68 state base・+0x70 は 0B 再導出可）。scheme(b) は type table＋state table template の static/再構築可能が前提（**未確認** — write-trace 要）。full snapshot=全 rdram（再導出不要）→ scheme(b) 便益は semantic/partial load 限定。
+  - 数値: scheme(a) 43,520B/player（上限）vs scheme(b) 最小 4B（＋entry content）。413B diff=per-player（prefix 1496B 共有）。
+  - 推奨: **semantic load を追うなら scheme(b) 訂正版（4B＋entry content）が容量で優位**（scheme(a) 43,520B に対し小）、ただし **template static 性未検証依存**。**scheme(a) が堅牢性で優位**（導出依存なし・content 直接）。full snapshot は既に再導出不要にする → (b) 便益は semantic/partial load 限定。
+  - 根拠＋反証可能性: 根拠＝(b) 訂正後 最小 4B（rec+0x64 乖離実測・14x）は (a) 43,520B より遥か小；template static 性未確認（14y 項目2 write-trace 未実施）。反証可能性＝write-trace（E4）で template が動的（署名変化）なら (b) 崩壊→(a) 要る；template static（E4 stable）なら (b) 成立。**方式決定そのものはしない**（ユーザー判断）。
+- **11b. field 意味確定**（+0x18/+0x5c/+0x68/+0x70）— 判断待ち。
+  - 経緯/条件: 機構は確定（14w/14x: +0x18=gF18 snapshot・+0x5c=tick・+0x68=state table pointer・+0x70=phase substructure pointer・gF18 単位=frame counter・timer A=event/B=per-frame decrement）、意味は未確定。意味確定には runtime 証拠（E1-E4）＋ gameplay 検証が要る。
+  - 推奨: **保留**。根拠＝機構確定・意味は runtime 証拠要（probe 実施＝別判断・今回制約）。反証可能性＝意味仮説は runtime 証拠（E1-E4）で確認/反証可能。
+- **11c. runtime 証拠取得**（rec+0x64 乖離／type table base 書き込み元／timer gating／template static 性）— 判断待ち（設計完了済）。
+  - 経緯/条件: 統合ログ設計完了（semantic task 後続6項目 項目1: E1-E4 単一 run・env `PS2X_SEMANTIC_EVIDENCE`・1-2 run ~15-35 分・決定論ゲート・.114 適用可・録画非接触/判定 exe 非上書き）。probe 実施＝別判断（本タスクは probe 実施しない）。
+  - 推奨: **保留（設計用意・承認後即実施可能）**。根拠＝E1-E4 は scheme 採用（11a）・field 意味（11b）の前提で、単一 run 統合でコスト最小（1-2 run）。反証可能性＝E1-E4 成功/失敗判定証拠は事前固定（項目1）；結果が scheme(b)・field 意味仮説を支持/反証。
+- **11d. cross-machine portability**（2 台コンソール）— 判断待ち。
+  - 経緯/条件: 同一 config 2P portability は確認済（v5≡step2_Ph 一致・決定論的 heap・14y 項目3）。cross-machine（2 台コンソール）は未検証（.114 は host copy で独立 instance でない）。
+  - 推奨: **保留**。根拠＝同一 config 確認済・cross-machine は 2 台実測要。反証可能性＝cross-machine run で heap address 決定論の machine 横断を確認/反証可能。
+- units/scale secondary・七星 lamp 保留（変更なし）。**field 意味確定しない・scheme 採用しない・probe/build/既定化/runner 変更しない**。
 
 ## 終わっていること（判断不要）
 
@@ -122,4 +142,5 @@
 - ホールパンチ（項目 8）: `docs/ai/decisions/2026-12-16-external-connection-tonight-cancelled-stun-mqtt-premise.md`＋`docs/ai/reference/nat-stun-mqtt-implementation-design.md`＋backlog 保留項目(3)
 - アプローチ根本見直し（項目 9）: `docs/ai/reference/approach-native-rethink-design.md`（§12 推奨順序・§11 候補評価表）＋task `docs/ai/tasks/2026-12-17-approach-native-rethink.md`
 - save 再設計（項目 10）: `docs/ai/reference/save-redesign-candidates.md`（§5 probe 計画）＋task `docs/ai/tasks/2026-12-17-save-redesign-investigation.md`
+- semantic state 個別判断（項目 11）: `docs/ai/reference/semantic-state-mapping.md` 補足 14y（scheme(a)/(b) 比較表／portability v5≡Ph／timer 判別不能＋per-frame log 設計／rec+0x64 乖離 静的 dead end＋最小ログ設計）＋task `docs/ai/tasks/2026-12-17-semantic-state-extraction-probe.md`（後続7項目＋後続6項目設計 項目1-2）＋性能 probe 順序（項目5・後続6項目 項目3）: `docs/ai/tasks/2026-12-17-post-c1-step-prof-probe.md`
 - 現行状態の正典: `docs/ai/current-task.tsv`（perf task 行・stall task 行）

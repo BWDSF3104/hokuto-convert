@@ -1,8 +1,8 @@
 # post-C1 step分解再プロファイリング probe（内訳・IOP gate sizing・guestホットパス特定・dirty分布同梱）
 
-**Status**: 進行中（後続7項目 項目5 記録済: P2 bound battle-only transfer+GS [0.909,1.212]ms/F width 0.303 ≈ 0.35ms shortfall の 86% → shortfall 帰属には P2 point snapshot＋P1（dispatch vs idle band 1.70）が primary・P2 は最安（新規 timing 不要）— 後続5項目 Task4 記録済: boot バイアス point 推定不能＋P1+P2 probe 設計具体化＋【訂正】7799 は runGapTest STEP loop・main loop は eeScheduler->run — 後続4項目 Task3 記録済: dispatch+idle point 4.83-4.85ms/F・range [3.61,5.31]・dominant 堅牢・優先順位 P1-P4）
+**Status**: 進行中（後続6項目 項目3 性能probe実施順序設計 完了: 推奨順序 P2→P1→P3・最小組合せ=P1+P2（P2 transfer+GS bootバイアス補正 width0.303≈0.35shortfallの86%・P1 dispatch/idle分割 primary band1.70）・P3 iopFlush ns refinement（width0.708>0.35）— probe実施/build/既定化なし — 後続7項目 項目5 記録済: P2 bound[0.909,1.212]＋P1+P2 probe設計＋【訂正】7799はrunGapTest STEP loop・main loopはeeScheduler->run）
 **Date**: 2026-12-17
-**Next Action**: ユーザー判断待ち: per-phase probe の実施可否（P2=最安: 既存 cumulative の battle-entry snapshot→transfer+GS point 解決・P1=新規 timing: eeScheduler->run＋dispatchGuestBranch phase 境界→0.35ms shortfall 帰属・両者具体化済・probe 実施/build/既定化は別判断）と性能残 bound（~0.35ms shortfall）の追跡。本タスクでは probe 実施・build・既定化 はしない（記録のみ）。semantic 側後続7項目（項目1-4/6）は semantic task＋mapping 補足 14y 参照・項目5（性能）は本タスク＋mapping 補足 14y に記録。
+**Next Action**: ユーザー判断待ち: per-phase probe の実施可否（推奨順序 P2→P1→P3 記録済・P2=最安/battle-entry snapshot 既存cumulative・P1=新規timing/eeScheduler->run＋dispatchGuestBranch・P3=iopFlush ns・最小組合せ=P1+P2で0.35ms shortfall帰属・probe実施/build/既定化は別判断）と性能残bound（~0.35ms shortfall）の追跡。本タスクではprobe実施・build・既定化はしない（記録のみ）。semantic側後続6項目（項目1-2）/7項目（項目1-4/6）はsemantic task＋mapping補足14y参照。
 
 ## 意図 / 背景
 
@@ -88,6 +88,13 @@
   - **~0.35ms shortfall との関係**: P2 の transfer+GS battle bound width（0.303 ms/F）≈ **0.35ms shortfall の 86%**（同オーダー）。→ boot バイアス不確実性は shortfall と同オーダー → **shortfall 帰属には P2 point snapshot が必要**（bound のみでは不十分・width 0.303 で point 解決できず）。**P1（dispatch vs idle・band 1.70 >> 0.35）が primary な帰属ツール**。P2 は最安（新規 timing 不要）で 0.909 項の boot バイアスを除去するが、0.35 shortfall の帰属には P1 が要る。
   - **shortfall 出典**: ~0.35ms = 性能不足分（`tasks/2026-12-16-perf-shortfall-candidates.md` line 29/57「不足 ~0.35ms」・改訂目標 0.12ms/F line 550/665）。semantic 側 7 項目記録は `tasks/2026-12-17-semantic-state-extraction-probe.md` 後続7項目節＋`reference/semantic-state-mapping.md` 補足 14y。
   - **probe 実施／build／既定化しない（ユーザー判断待ち）**: P2=最安（battle entry で既存 cumulative snapshot・新規 timing 不要）・P1=新規 timing 要（eeScheduler->run＋dispatchGuestBranch phase 境界・挿入箇所は line 77 訂正参照）。実施順序／材料は本書き記済み。
+- **後続6項目 項目3: 性能 probe 実施順序設計（P2/P1/P3）（2026-12-18・既存データのみ・probe 実施/build/既定化なし）**:
+  - **各 probe で縮む不確実性（数値）**: 現行 band — dispatch+idle ∈ [3.61,5.31]（width 1.70）・transfer+GS=0.909 whole-run（battle width 0.303）・iopFlush ∈ [0,0.708]（width 0.708 量子化）・RPC 0.035。**P2（battle-entry snapshot）**: transfer+GS → battle-only point（width 0.303→0）・dispatch+idle band 補正 [3.61,5.31]→[4.5,4.9]。工数低（2 counter snapshot・新規 timing 不要）・リスク低（env-gated inert）・決定論影響なし（観測）。**P1（dispatch vs idle）**: dispatch+idle band（1.70）→ dispatch point＋idle point（width→~0）。工数中〜高（rdtsc timing・batch＋1/61 sampling・nonimpedance ゲート要）・リスク中（overhead <1-3%・scheduling 影響可能性→ゲート要）・決定論は観測のみならなし（ゲート要）。**P3（iopFlush ns）**: iopFlush 量子化 [0,0.708]→point（width 0.708→~0）。工数低中・リスク低・決定論なし。
+  - **~0.35ms shortfall 帰属に必要な最小組合せ**: shortfall（0.35ms）は dispatch+idle band 内。帰属には各 component の point 解決が要る — **P1**（dispatch vs idle 分割・primary: dispatch+idle が支配的 4.5-4.9＝step の 57-85%・0.35 shortfall の最有力 location・band 1.70>>0.35）＋**P2**（transfer+GS battle split: width 0.303≈shortfall の 86% 同オーダー→boot バイアスで dispatch+idle 推定がバイアスされるため帰属前に補正要）。**P3**（iopFlush ns: width 0.708>shortfall 0.35→iopFlush 精度が要れば帰属を mask 可能だが・point 見積り 0.4-0.5 既知・dispatch+idle より小項）。**最小組合せ＝P1＋P2**（P2 が transfer+GS boot バイアス補正・P1 が支配的 dispatch/idle 分割）。**P3 は iopFlush 精度が要れば推奨**（帰属を clear にするには width 0.708>0.35 を潰す）— ただし優先度は下（iopFlush point 見積り 0.4-0.5 使用可・小項）。
+  - **推奨順序＋理由**: **P2 → P1 → P3**。理由: **P2 先頭** — 最安（新規 timing 不要・既存 cumulative snapshot）・transfer+GS boot バイアス補正（width 0.303→0・shortfall と同オーダー）・リスク低。**P1 次点** — 最大 band（1.70）・dispatch vs idle 分割・0.35 shortfall の primary 帰属ツール・新規 timing＋nonimpedance ゲート要（P2 より工数/リスク高）。**P3 最後** — iopFlush 量子化解決（0.708→point）・P1+P2 後の refinement（iopFlush は小項・point 見積り 0.4-0.5 使用可）。
+  - **数値**: P2+P1 後 — transfer+GS と dispatch/idle が point 解決（shortfall をこれらで帰属可能）。P3 追加 — iopFlush も point 解決 → 全主要項 point 解決 → 0.35 shortfall の clean 帰属。P3 無しなら iopFlush 不確実性（0.708）> shortfall（0.35）→ iopFlush 関与時は帰属曖昧。
+  - **反証可能性**: P1 で shortfall が idle 側（dispatch でない）と出れば帰属は変化（idle 最適化・dispatch ではない）。P2 で battle transfer+GS≈0.909（boot バイアスなし）なら P2 補正は最小。P3 で iopFlush≈0（0.4-0.5 でない）なら shortfall は他項に在る。各 probe の結果が推奨順序の前提を支持／反証しうる。
+  - **probe 実施／build／既定化しない（ユーザー判断待ち）**: 順序／最小組合せ／数値は既存データのみで確定。実施は別判断。
 
 ## 完了時 Memory Bank 操作
 

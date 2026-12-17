@@ -1,9 +1,9 @@
 # 主線2: semantic state 抽出 probe（Semantic State Extraction Probe）
 
 **Date**: 2026-12-17
-**Status**: 進行中（後続7項目 完了・記録済: 項目1 scheme(a)/(b)比較表（scheme(b)訂正後 最小4B・採用決定せず）＋項目2 rec+0x64乖離 静的dead end（116 writers・type table base [0x30BA48] 未特定）＋最小runtimeログ設計＋項目3 portability v5≡Ph 同一config移植/2P確認/cross-machine未検証＋項目4 timer A/B 全dump 0→offline判別不能＋per-frame timerログ最小設計＋項目6 .114 cross-host identical → mapping補足14y・項目5性能定量化はpost-c1側）
+**Status**: 進行中（後続7項目 完了・記録済＋後続6項目設計 完了: 項目1 runtime証拠統合ログ（E1-E4単一run・env PS2X_SEMANTIC_EVIDENCE・1-2run ~15-35分・決定論ゲート・.114適用可・cross-host offset検証済 readable=True）＋項目2 semantic state構造体 実装可能仕様（確定/機構field・capture/restore順序・semantic hash∥full crc漏れ検出・full snapshot fallback・envゲート・5条件受入）→ probe/コード変更/実装着手なし。項目3性能probe順序はpost-c1側）
 
-**Next Action**: ユーザー判断待ち: (1) runtime証拠取得 — rec+0x64乖離 write-trace（116 writersで静的切り分け不能）＋type table base [0x30BA48] 書き込み元（access pattern不明）＋per-frame timer log（walk gating・既存dump全0で判別不能）＋template static性（scheme(b)成立条件）(2) field意味確定（+0x18/+0x5c/+0x68/+0x70 — 機構確定・意味未確定）(3) scheme(a)/(b)採用 — scheme(b)訂正後 最小4B（+0x68 state base）・+0x70は0B再導出可・scheme(a)上限43,520B/player・採用はユーザー判断（template static性未確認）(4) cross-machine portability（2台コンソール・同一config 2Pは確認済）。units/scale secondary・七星lamp保留・runner変更/probe/build/既定化なし。
+**Next Action**: ユーザー判断待ち: (1) runtime証拠取得（E1-E4統合ログ設計完了済 — 承認後即実施可能・1-2run ~15-35分・.114適用可・録画非接触/判定exe非上書き）(2) field意味確定（機構確定・意味はruntime証拠要）(3) scheme(a)/(b)採用（scheme(b)訂正後 最小4B・+0x70は0B再導出可・template static性未確認）(4) cross-machine portability（同一config 2P確認済）。semantic state構造体仕様は用意済（承認後即実装着手可能）。units/scale secondary・七星lamp保留・runner変更/probe/build/既定化なし。
 ## 目的
 
 native-first 移行（`reference/approach-native-rethink-design.md`）の主線 step2。ゲストコード改変を最小化しつつ、GGPO ロールバックの保存対象を **full rdram snapshot（32MB）から semantic state（主要状態 KB級）へ** 移行する前提として、ゲームの semantic state（位置・体力・タイマ・ゲージ・record 等）のメモリ上の場所（アドレス↔意味）を特定する。目標は完全抽出の証明ではなく **主要状態 KB級抽出＋漏れ検出＋安全網で実対戦 desync しない水準**（ユーザー確定 2026-12-17）。
@@ -924,6 +924,67 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 - **項目6（.114）**: precheck PASS（cpu 1%・recording=False・free 26726MB・next recording 799 分先）＋**cross-host portability/timer 読取 identical**（`portability_timer_check_114.py` → v5 type table/record/timer = .104 一致）。録画非接触・判定 exe 非上書き。
 - **項目7（整合＋commit/push）**: 正典入口整合チェック＋対象明示ステージ＋commit/push 同時＋報告（完了／総数＋判断待ち推奨）。
 - **field 意味確定しない・scheme(a)/(b) 採用しない・runner 変更/probe/build/既定化 なし・units/scale secondary・七星 lamp 保留（変更なし）**。runtime 証拠（rec+0x64 乖離 write-trace／type table base 書き込み元／per-frame timer log／template static 性）は別判断。
+
+### 後続 6 項目設計（項目1-2）: runtime 証拠統合ログ＋semantic state 構造体 実装可能仕様（2026-12-18・設計のみ・probe/コード変更/runner 変更/実装着手なし）
+
+#### 項目1 — runtime 証拠取得の統合設計（最小 run で証拠 4 項目 E1-E4 を同時判定）
+
+**証拠項目（統合・14x/14y の runtime 要項目から）**:
+- **E1 rec+0x64 乖離原因**: spawn 後、rec+0x64（offset 0x64）を変更する writer はどれか（or type table +0x10 が変化するか）。（14y: 116 writers・静的切り分け不能）
+- **E2 type table base [0x30BA48] 書き込み元**: いつ／誰が書くか。（14y: access pattern 不明・静的 dead end）
+- **E3 timer A/B walk gating**: walk 中に tick を block する timer（>0）はどれか。（14y: 全 dump timer=0・offline 判別不能）
+- **E4 template static 性**: type table＋state table template が static／再構築可能か（scheme(b) 成立条件）。（14y: 未確認）
+
+**単一 run 統合（最小 run 数）**: battle run 1 本で 4 計装同時（env `PS2X_SEMANTIC_EVIDENCE=1`・既定 OFF）。E2 は init/boot phase 要: run が StateLoadAt（asset load）を使う場合 [0x30BA48] は load 時に書かれる可能性 → 最早期から計装；捕捉しなければ **cold boot run +1**。→ **最小 1 run（E1/E3/E4＋E2 load 捕捉時）／1-2 run（E2 cold boot 追加時）**。
+
+**ログ内容**:
+- E1（write-trace）: rec+0x64 書込時 `[ev1] f=<frame> player rec+0x64=0x<val> caller_pc=0x<pc> *(type_entry+0x10)=0x<val>`；＋ 1/61 sampling で現行 rec+0x64＋*(type_entry[0/1]+0x10)。
+- E2（write-trace）: [0x30BA48] 書込時 `[ev2] f=<frame> [0x30BA48]=0x<val> caller_pc=0x<pc>`（init phase）。
+- E3（per-frame）: `[ev3] f=<frame> s0[A B] s1[A B] P1[act tick] P2[act tick]`（項目4 形式・slot=[0x2FC508]→+0xF2/+0x10C）。
+- E4（per-frame or 1/61）: `[ev4] f=<frame> type_sig=<hash type_entry[0/1] key/sub/sub_act head> state_sig=<hash +0x68 指先 head 64B>`（template 署名）。
+
+**env ゲート／OFF 時不変**: `PS2X_SEMANTIC_EVIDENCE=1` で有効；unset/0 → 全計装 inert（読取/log/atomics 無し）→ 既定挙動不変（ScopedNs/stepDeep と同 pattern）。OFF 時不変確認: OFF で run し state hash を既存 baseline と比較（一致必須）。
+
+**overhead 見積り**: E1/E2 write-trace＝rare（spawn/init）→ 小。E3 per-frame＝4 u16 読取＋1 log 行 ≈ 1-5µs/frame × 22000 = 22-110ms 総（step 6.249ms/frame の <0.1%）。E4 署名＝~100B/frame hash ≈ 0.5µs/frame（1/61 なら更少）。**合計 <0.1-0.5% of step（rdtsc 不要）**。ログ量 ~1.5MB/run（E3 22000 行×60B＋E4/E1/E2 少）。
+
+**決定論ゲート**: 計装は read-only 観測（guest state 書込なし）。ゲート＝evidence ON run の state hash（ramHash/ctxHash）が OFF baseline と一致（DETERMINISTIC）；不一致 → 計装が実行に影響（使用前に fix）。既存 probe と同一の nonimpedance ゲート。
+
+**成功／失敗判定証拠**:
+- E1 成功: write-trace が rec+0x64 を ≠ *(type_entry+0x10) に書く PC を特定、or type table +0x10 変化を特定。失敗: writer 不能 → rec+0x64 struct content trace へ拡張。
+- E2 成功: [0x30BA48] 書込 timing（init）＋値を捕捉。失敗: 書込なし（state load が設定）→ cold boot run or state load trace。
+- E3 成功: timer A/B >0 が tick stall frame と相関 → gating 特定。失敗: stall 全 frame timer=0 → gating は timer A/B ではない（+0x254／FUN_001b6650 へ拡張）。
+- E4 成功: template 署名が battle 中 stable → scheme(b) template 条件支持。失敗: 署名変化 → template 動的（scheme(b) さら崩壊）。
+
+**切り戻し**: env-gated probe-only；judgment build 前に計装除去（SAVE_PROFILE/STEP_DEEP 同方針）。roll back＝計装除去（恒久変更なし）。env 既定 OFF → 判定 run 无影響。
+
+**.114 適用可否**: E1-E4 は非性能（観測）→ .114 適用可（headless relay・2026-12-16 並行方針: 非性能検証は .114）。条件: (a) .114 precheck（録画非接触）；(b) 判定 exe 非上書き → 別 probe build；(c) 決定論ゲートは .114 実行可（再現性）。.104 runner 直列（local 1 本）→ evidence run は .114 並行可。
+
+**所要 run 数と時間見積り**: probe build（増分 ~2-5 分）＋統合 run 1 本（~270s・22000 frame）＋ゲート比較＝**~15-25 分**（1 run）。E2 cold boot 追加時: **+~10-15 分**（1-2 run 計 ~20-35 分）。.114 cross-host（optional）: +~15-25 分。
+
+#### 項目2 — semantic state 構造体 実装可能仕様（実装着手時そのまま使える粒度・runner 変更/実装着手なし）
+
+**確定 field（capture/restore 対象）**: 位置 X(+0x2c)/prevX(+0x34)/velX(+0x7c)・Y(+0x30)/prevY(+0x38)/velY(+0x80)・grounded(+0x78 bit0)・action(+0x10/+0x12)・type(+0x04 u16)・gender(+0x0C bit0・type_entry hash key 決定)。
+
+**機構確定・意味未確定 field（raw capture・解釈しない）**: +0x18（gF18 snapshot）・+0x5C（tick）・+0x64（instance vtable pointer）・+0x68（state table pointer）・+0x70（phase substructure pointer）。意味確定は別判断（runtime 証拠 E1-E4）。capture＝raw bytes（安全）・restore＝raw 書戻し（round-trip）。
+
+**capture 範囲（per player）**: entity record **236B 全**（最安全・未確定 field 含む）or 最小 subset（確定＋機構 field）。pointer 指先: +0x64 struct（instance vtable +0x0 callback/+0x4 state base）・+0x68 指先（state table head）・type_sub(+0x34) action table・type_entry — semantic 依存（pointer 有効性）。**template（type table/state table 共有部分）は capture しない**（決定論的 heap v5≡Ph＋再構築可能 → 再導出/参照・14y 項目3）。
+
+**capture/restore 順序**: capture＝(1) record 236B → (2) per-instance 動 pointer 指先（+0x64 struct 動なら・entry 固有 content）。restore＝**(1) pointer 指先構造体を先（pointer 有効化）→ (2) record**。固定 address（決定論的 heap）→ restore＝同一 address 書込。構造体を record 参照より先。
+
+**漏れ検出（semantic hash ∥ full crc 連言）**: checkpoint 毎に **semantic hash**（capture state: record＋per-instance pointer 指先から）と **full crc**（full rdram 32MB）を並行計算。**漏れ＝full crc が変わるが semantic hash が変わらない**（未 capture state 存在）。semantic restore（rollback）後: full crc' 再計算 — **合格＝full crc' == full snapshot restore 時 crc かつ semantic hash stable**。不一致 → 漏れ → full snapshot fallback。
+
+**full snapshot fallback**: semantic capture を主とし、**full rdram snapshot（32MB）を周期安全網**（N frame 毎 or 漏れ検出時）。desync 検出（semantic hash ∥ full crc 不一致）時 rollback は full snapshotへ復元。目標＝KB級主＋full snapshot 安全網で漏れ保険（semantic task §目的「KB級抽出＋漏れ検出＋安全網で実対戦 desync しない水準」）。
+
+**env ゲート**: `PS2X_SEMANTIC_STATE=1` で有効；既定 OFF（＝full snapshot 挙動・不変）。OFF 時 semantic 計装 inert（項目1 と同 pattern）。
+
+**受入テストと合格条件**（実装受入ゲート）:
+- テスト: localplay 2P run（v5 シナリオ）semantic capture ON＋rollback/再実行。
+- **(a) 決定論**: semantic hash が rollback 再実行で stable（同一 state → 同一 hash）。
+- **(b) 漏れなし**: semantic hash ∥ full crc 連言 — full crc が変わり semantic hash が不変の frame 無し；semantic restore 後 full crc が full snapshot restore と一致。
+- **(c) desync なし**: semantic state で実 2P 対戦が desync しない（seat 間 checksum 一致）。
+- **(d) KB級**: semantic capture ≪ 32MB（目標 KB級；2 record×236B＋per-instance 指先 ≈ 数 KB）。
+- **(e) OFF 時不変**: env OFF → state hash が full snapshot baseline と一致（不変）。
+- 5 条件全て PASS＝実装受入。いずれか失敗 → fix or full snapshot fallback。
 
 ## 関連
 
