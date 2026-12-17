@@ -1,7 +1,7 @@
 # 主線2: semantic state 抽出 probe（Semantic State Extraction Probe）
 
 **Date**: 2026-12-17
-**Status**: 進行中（14p 測定 run 投入済・pid 14604・通知待ち）
+**Status**: 進行中（14p attempt-2 投入済・pid 6416・DLL 補完済・通知待ち）
 
 **Next Action**: sstate_14p_run 通知→独立証拠＋[trace:gpr:summary] で pass/fail 判定→pass なら field 級 y dip 同定・fail なら残因子切り分け→docs 整合→commit/push
 ## 目的
@@ -778,6 +778,7 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 - **run 前検証（確定）**: local exe sha256 `A3AAA3F7…481`＝manifest 一致・バイナリスキャン `[trace:gpr]` 2／summary 1／env 1＝バッファ化 y-watch あり。**in-flight build = mutex 修正前のソース**（flush thread-safety 候補修正を含まない・adopt 時は .114 再同期＋再 build 要＝記録済）。
 - **14p 測定 run 投入**: tag `sstate_14p_1`・wrapper `step2_14p_run.ps1`（14n/14o 流用・**変更点 = exe = .114 bufywatch release LTCG（判定級のため -DevExe 無し）＋TRACE_GPR=1 のみ**）・14l/14n 同一構成（シナリオ／asset／StateLoadAt 4400／target 8500／dump 14／capture 11）・pid 14604・通知駆動。
 - **判定基準（指示）**: battle entry = HUD capture＋health/camera/w0＋peer 状態の独立証拠（inBattle フラグ単体でなく）。pass → field 級 y dip 同定＋P2 health・七星 lamp・world x scale・camera clamp を取得範囲で判定／fail → dev との差分から残因子切り分け＋次 route 推奨。
+- **attempt-1 失敗と修復（確定）**: attempt-1（pid 14604・23:39:41 投入）= **ggpo.dll が見つからない**エラーで失敗（ユーザー目視）＝成果物帰送が exe＋manifest のみで dedicated dir に runtime DLL が無かった（.114 Release dir には GGPO.dll 他 29 DLL あり）。→ runner 18640/17368＋wrapper 14604 を Stop-Process で停止（≈23:47 JST・runner_remaining=0）→ .114 Release dir の runtime DLL 29 個を local dedicated dir へコピー（GGPO.dll 71,168B @22:59:06 等）→ `-Force` で再投入（pid 6416・attempt-2）。**教訓: .114 exe 帰送時は同 dir の runtime DLL 一式を必ず伴行確認**（profile artifacts は exe/manifest のみ）。
 
 ## 関連
 
