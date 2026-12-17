@@ -1,6 +1,6 @@
 # semantic 証拠 run ＋ 性能 probe Runbook（E1-E4 ／ P2→P1→P3）
 
-**Status**: 設計・計画のみ（**実施は別判断＝ユーザー承認待ち**）。作成 2026-12-18。本 runbook は「承認が出たらそのまま実行できる粒度」の文書。実施・build はしていない。
+**Status**: E1-E4 証拠 run 実施済（2026-12-18・.104 ninja dev・承認済）。判定: E1 PRE-RUN（p64/t10 は spawn から乖離・別フィールド）／E2 SUCCESS（tb[0x30BA48] は f=66 guest 書き込み・state-load 4400 で再書き込みなし）／E3 SUCCESS 部分（timer A/B は 8/168 のみ・mixed gating）／E4 SUCCESS（type_sig 一定＋state_sig 14（player,act）群安定→template static・**scheme (b) 再導出の前提を確認・(b) 実用化を支持**・全面未検証・bone 再導出は rollback test 待ち）。決定論ゲート DETERMINISTIC（87/87 全 field 一致）。**バッファ化修正**: per-frame cerr 律速を実証（OFF 対照 72x・ON 42 秒/8700 frame・旧予測 73 分）— 証拠行を ostringstream 集約・60 frame ごとに flush（§1.3 計装・main.cpp 配置）。性能 probe（P2→P1→P3）は依然ユーザー承認待ち。（履歴: 作成 2026-12-18・当初は設計・計画のみ＝実施承認待ちの粒度文書）
 **出典**: semantic task `2026-12-17-semantic-state-extraction-probe.md` 後続6項目設計（項目1-2）＋後続6項目裏取り／監査節／`2026-12-17-post-c1-step-prof-probe.md` 項目3・項目5・Task4／`reference/semantic-state-mapping.md` 補足 14x/14y／ソース照合 2026-12-18（§3 証拠一覧）。
 
 ## 0. 共通制約（全 run 適用）
@@ -232,4 +232,4 @@ PS2X_RDRAM_WRITE_TRACE_RANGE=0x30ba48-0x30ba4c
 
 - **.114**: 05:49 JST precheck PASS 時点で design offsets verify 実行済（E1-E4 全 offset readable=True・extended audit field 含む .104 で再検証）→ 06:01 JST precheck **FAIL**（recording-active）→ **.114 再実行は延期**（precheck PASS 時に再実施・dump は byte-identical 確認済のため .104 結果は transitive に有効）。
 - **.104 offline 検証（完了・read-only）**: `design_offsets_verify_104.py`（docs/ai/tmp）全 offset readable=True（E1-E4＋audit field: TIMER=68/HP1=192/HP2=192@7000・slot +0x7c=0xFFFFFFFF/+0x130=1338・mapping:788 整合）。`semantic_state_offline_verify.py` 再実行 = mapping:630 と整合（grounded/Y OK・action/health 変化点一致・漏れ検出連言再現: 確定 field 外 bit flip → semhash 不変 ∧ fullcrc 変化）。**timer monotonic VIOLATION flag は既知の battle 開始 init（0→68@f7000・mapping:630「scenario 正常・field 定義違反でない」裁定済）**。
-- **実施待ち**: 本 runbook §1（E1-E4）・§2（P2/P1/P3）とも**ユーザー承認待ち**。承認時は §1.2/§2.0 チェックリストから実行。
+- **実施状況**: §1（E1-E4）は**実施済**（2026-12-18・.104 ninja dev・判定 E1 PRE-RUN／E2 SUCCESS／E3 SUCCESS 部分／E4 SUCCESS・ゲート DETERMINISTIC・per-frame cerr バッファ化修正・冒頭 Status 参照）。§2（性能 probe P2/P1/P3）は**ユーザー承認待ち**（承認時 §2.0 チェックリストから実行）。
