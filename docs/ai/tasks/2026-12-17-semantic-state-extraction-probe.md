@@ -1,9 +1,9 @@
 # 主線2: semantic state 抽出 probe（Semantic State Extraction Probe）
 
 **Date**: 2026-12-17
-**Status**: 進行中（14p attempt-2 投入済・pid 6416・DLL 補完済・通知待ち）
+**Status**: 進行中（14q 単一プロセス 2P run 投入済・pid 20008・通知待ち）
 
-**Next Action**: sstate_14p_run 通知→独立証拠＋[trace:gpr:summary] で pass/fail 判定→pass なら field 級 y dip 同定・fail なら残因子切り分け→docs 整合→commit/push
+**Next Action**: sstate_14q_run 通知→対戦到達/空中/着地/hit 独立確認→field 級 y 判定（確定/候補/判定不能）→P2 health/lamp/scale/clamp 併せ判定→docs 整合→commit/push
 ## 目的
 
 native-first 移行（`reference/approach-native-rethink-design.md`）の主線 step2。ゲストコード改変を最小化しつつ、GGPO ロールバックの保存対象を **full rdram snapshot（32MB）から semantic state（主要状態 KB級）へ** 移行する前提として、ゲームの semantic state（位置・体力・タイマ・ゲージ・record 等）のメモリ上の場所（アドレス↔意味）を特定する。目標は完全抽出の証明ではなく **主要状態 KB級抽出＋漏れ検出＋安全網で実対戦 desync しない水準**（ユーザー確定 2026-12-17）。
@@ -782,6 +782,19 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 - **build 結果の一次検証（監視ワーカー補足依頼・23:4x JST）**: terminal log `remote_run_terminal slug=bufywatch_judge_114_build state=done buildExit=0 runExit=0 exit=0`＋通知 exit 0＋detached stdout（build exit 0 @22:59:11・manifest 88f4bd4ad59b646c・run-exe-gate RELEASE_OK）＋local 成果物（exe 57,259,520B @22:59:05・sha256 `A3AAA3F7…481`＝manifest 一致）＝**成功確定**。**`.status` ファイルは確認時点で不在**（通知後 cleanup・ワーカー報告 exit:0 は terminal log と整合）。**判定用 exe 非上書き**: .104 正典 57,099,776B @11:57:59 不変／.114 judge 60,109,312B @2026-12-16 22:19:25 不変／bufywatch は dedicated dir のみ。source identity = manifest vendor HEAD `d4174b3` dirty=false。
 - **14o 保全 log writer family 照合（並行解析・確定）**: seat1_err 保全 trace 384 行の pc family count = `13abd8/13abfc/13ac20/13ac44` = 70/70/69/69（sub_0013AB40 quad）／`13ae40/64/88/ac/0c/14/1c/dfc` = 各 8（sub_0013AD40）／minor = 131c68 16・135f4c 8・13ad94 4・200260 4・27dbcc 3・13a9e8 2・13b1fc/13b208 各 2・20ab78 1＝**14g／14c 静的 writer family 一覧と一致（pre-battle store・battle 窓は freeze のため欠）**。
 - **todo stale**: 再確認＝なし（backlog 条件待ち注記済・mapping 整合）。
+
+### 14p attempt-2 回収（release exe での freeze 再現）＋14q 単一プロセス 2P run（2026-12-17 23:4x JST・ユーザー判断「GGPO 2seat 再試行せず単一 run へ」＋「仮想コントローラ 2 台の single 2P」）
+
+- **attempt-2 回収（確定）**: release exe（bufywatch LTCG）＋y-watch ON で **freeze 再現**: scene-trace 5505（enum=2）停止→battle entry 5505→`[trace:gpr]` valve flush cycle（14o と同一の interleaved 破損）／dump 0／capture 0／err log は valve flush で成長。保全 snapshot 23:47:41（`scratch/runs/sstate_14p_1_preserve/`: seat1_err 17,580B／seat2_err 18,663B／out 各 18,126B／run.log 196B）→ runner 13616/15956＋wrapper 6416 を Stop-Process（≈23:47:5x JST・runner_remaining=0）。count: seat1/seat2 `[trace:gpr]` 148/148 行・rc=4 seat1 0／seat2 34・summary 0（kill 時 destructor 未実行）・dump 0。
+- **cross-exe matrix（確定）**: y-watch ON → dev（14o）と release（14p attempt-2）両方で battle entry freeze（onset 5505-5513）／OFF → dev（14n）と release（14j・シナリオ差 14h vs 14l あり）両方 pass → **freeze の判別因子 = y-watch ON（exe 横断）**・バッファ化は freeze を防がず → KI-46 per-hit I/O 仮説は弱化。
+- **候補（freeze 機構）**: (a) valve flush 粒度の残余 I/O（KI-46 族: flush chunk は依然同期 cerr）／(b) concurrent flush 欠陥（両 run の interleaved 破損＝並行欠陥の証拠）／(c) rollback 再実行毎の hook オーバーヘッドによる storm amplification（弱）／(d) flakiness（弱・n=1 per arm）。**判定不能**（rate 計測なし）。
+- **推奨（判断待ち）**: GGPO 2seat 再試行は放棄（ユーザー判断 22:47）→ **14q 単一プロセス 2P**（GGPO 無し → freeze しなければ GGPO 要因と計装要因を分離）で field 級 y 特定。コード修正 route（flush mutex＋rate 制限＋total cap）は 14q も freeze する場合、または GGPO 下で battle store が必要な場合の候補として記録。
+- **14q 設計（投入済）**: 単一プロセス＋仮想コントローラ 2 台（source 検証済: main.cpp non-csSync single-machine path 2050-2057・P1=`PS2X_ONLINE_INPUT_FILE`／P2=`PS2X_ONLINE_INPUT_P2` inline・両ポート injection）／charselect sync・GGPO 無し／exe = .114 bufywatch release LTCG（**14p attempt-2 と同一 exe → 単一変数 = GGPO 無し**）／TRACE_GPR=1／state load 4400 asset／target 8700。
+  - **入力 frame**: P1 `3000:3075@DOWN|4500:4540@START|6500:6650@RIGHT|7100:7130@SQUARE|8200:8215@UP`（実証部品＋接近＋hit＋P1 jump）／P2 inline `4500:4540@START|8300:8315@UP`（confirm＋P2 jump 分離 window）。
+  - **停止 frame**: target 8700。**dump 20**: 5600,6200,7000,7100,7160,7240,8190,8205,8215,8225,8240,8245,8260,8290,8305,8315,8325,8340,8345,8360。**capture 12**: 5600,6200,7000,7100,7160,7240,8215,8225,8245,8315,8325,8345。
+  - **独立確認**: 対戦到達 = HUD capture＋scene-trace enum=2＋health/camera/w0 変動／空中・着地 = capture（P1 8215/8225 vs 8245・P2 8315/8325 vs 8345）＋dump w0/dip 時系列／hit = P2 health drop＋lamp 候補 scan／P1・P2 分離 = per-player block address＋`[input:script] seat=P2` 行＋capture。
+  - tag `sstate_14q_1`・pid 20008・通知駆動。**単一でも freeze する場合**: GGPO 要因と計装要因を分離できる形で症状・onset・記録量を残す（指示）。
+- **todo stale**: 再確認＝なし。
 
 ## 関連
 
