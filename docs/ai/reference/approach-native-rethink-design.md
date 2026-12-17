@@ -169,9 +169,13 @@
 - **挙動不変が前提（ユーザー条件）**: 対応表・命名（docs/hand-written 層）= bit-identical 想定（compile 影響なし）／構造体切り出し・native 置換 = **behavior-identical 証明必須**（決定論ゲート: checksum 一致・drift 0・gate hash 通過＋漏れ検出器 §3.3）。改変前後でゲートを通す手順を各改変に添える。
 - **ソース管理との関連**: hand-written 層の改変は nested repo exception tracking（ggpo_session 等）または runner_sources mirror に乗せる（§7 棚卸し）。生成 parts の手編集は禁止（再生成消失 risk・ユーザー条件「手編集が再生成で消える形にしない」）。
 
+**addr↔意味対応表 調査結果（2026-12-17・監視側指示「可読性対応表作成」・調査のみ・表本体未作成）**: 利用可能ソース実物確認 = (1) **register_functions.cpp** `g_ps2RecompiledFunctionTable[507089]`（slot→`sub_ADDR_0xaddr` 記号＋comment addr・base 0x100008/end 0x2ef34c・duplex 保全 synced）＝ addr→symbol 主要ソース。(2) **Ghidra symbol**（ghidra-ee-environment.md・`sub_` 命名の由来）。(3) **生成 parts コメント**（per-instruction 元命令＋アドレス・part_016 実物確認）。(4) **既存 layout 文档**（guest-heap-allocator-layout.md・hk-idx-container-layout.md＝addr→意味の pattern 例）。手法 = Ghidra symbol 化＋人手確認（**推測は「推測」表記・確定扱いしない**）。スコープ = **state 抽出要領域／ホットパス限定**（領域選定は probe の dirty 分布＋dispatch histogram＝主線 step 1 結果に依存）。**表本体（Ghidra symbol 化＋人手確認）＝後続**（大工数・タイミング/スコープはユーザー判断・probe 結果依存）。
+
 ## 10. ソース管理棚卸し（ユーザー条件・ゲストコード改変の前提）
 
 ### 10.1 現行状態（実物照合・2026-12-17）
+
+> **訂正（2026-12-17 棚卸し検証・詳細 §10.3）**: 下記「HEAD 506d33b」は superseded（現行 **bf3d4ce**・probe 計装 commit・346 tracked 不変）。下記「register_functions.cpp … nested repo は gitignore 除外・main repo mirror のみ tracking」は**不正確** — 実物検証で **nested repo にも tracked**（ls-tree HEAD＋506d33b 両方 blob b317de0・73092 行・mirror と同期）。理由: 過去 commit（05dc8eb/385e2fa 作業ツリー保全）で追跡済で、その後の .gitignore :29 `src/runner/*` は **tracked file に effect しない**（gitignore は untracked のみ影響）→ tracked 維持。よって duplex 保全（mirror のみではない）。
 
 - **nested repo**（`scratch/vendor_unified/PS2Recomp`・HEAD **506d33b**・**346 tracked**・working tree **clean**・origin=`ran-j/PS2Recomp`（upstream））: 手写し runner ソースを **tracked**（.gitignore exception: ggpo_session.{h,cpp}・ggpo_wsa・charselect_sync・state_dump）＋フレームワーク＋**生成器（ps2xRecomp/ps2xAnalyzer）tracked**。**生成物は除外**（.gitignore: ps2_recompiled_functions.cpp・register_functions.cpp・generated/・include/ps2_recompiled_*.h）。**自前 commit は local のみ**（upstream へ push しない・spec）→ 上流と自前改変の分離が commit 履歴で保持済（`git log origin/main..HEAD` = 自前改変一覧）。
 - **main repo**（1370 tracked）: `runner_sources/` mirror **55 files**（generated 17 parts＋runner 手写し subset＋vendor_runtime 15 files）— push 対象（decisions/2026-12-14-push-scope-source-retain.md・ユーザー確定）。**stale**: ggpo_session.cpp/h がビルドツリーより **621/133 行遅れ**（506d33b stall＋dc20313 delta＋5e81cc4 prof＋23884a6 itrace 未反映）・**main.cpp**（506d33b の 136 行）・**ps2_runtime.cpp/h**（dc20313/5e81cc4/8d2feaa）も未反映。**generated 17/17 はビルドツリーと同一**（無変更）✓・register_functions.cpp 同一 ✓。
@@ -190,6 +194,17 @@
 | 上流更新と自前改変が混ざらない（manifest 維持・再適用/競合確認可能） | nested repo `origin/main..HEAD` = 自前改変一覧（local-only）✓ | **manifest 文書化**: 自前改変一覧（commit→機構→gate→rollForward）を docs/ai/reference に整備・milestone 同期時更新・upstream 取込時 re-apply/競合確認手順化 |
 | mirror カバレッジ | iop_* 等 2026-12-15 以降変更ファイルが mirror 外 | **RUNNER_SRCS リスト拡張**（snapshot スクリプトは 2026-12-15 に修復実績あり「vendor 側手編集ファイル増加は同リストへの追加が必要」） |
 | register_functions.cpp 単一保全点 | mirror のみ tracking（同期済） | nested repo exception 追加または mirror 正規化の提案（ユーザー判断） |
+
+### 10.3 棚卸し実行結果（2026-12-17・監視側指示「ソース管理棚卸し実行」・実物検証済・改変/既定化なし）
+
+**検証した現行状態（実物）**:
+- **nested repo**（scratch/vendor_unified/PS2Recomp）: HEAD **bf3d4ce**（probe 計装 commit・§10.1 の 506d33b は superseded）・**346 tracked**（不変）・working tree clean・origin=ran-j/PS2Recomp（upstream・自前 commit local-only）。
+- **生成物の追跡範囲**: .gitignore（:16-19 generated 4 file 明示＋:29 `src/runner/*` 包括＋:30-37 hand-written bridge 例外 ggpo_session/ggpo_wsa/charselect_sync/state_dump）により、ps2_recompiled_functions.{cpp,h}・ps2_recompiled_stubs.h・generated/ は **untracked（ignored）** ✓（check-ignore 検証済）。
+- **訂正（§10.1 stale・実物検証）**: **register_functions.cpp は nested repo に tracked**（§10.1 の「mirror のみ tracking」は不正確）。ls-tree HEAD＋506d33b 両方 blob b317de0・**73092 行**・mirror（runner_sources/runner/register_functions.cpp 73092 行）と**同期**。理由: 過去 commit（05dc8eb/385e2fa 作業ツリー保全）で追跡済→ subsequent .gitignore :29 は tracked file に effect せず tracked 維持。よって **duplex 保全（nested＋mirror・両方同期）**。「単一保全点（mirror のみ）」懸念（§10.2 最終行）は**部分的解消**（nested にも保全あり・ただし再生成時の r004 apply 再適用は両保全点で要）。
+- **mirror stale（再確認）**: runner_sources/ **55 files**・ggpo_session.cpp mirror **1273 行** vs build **1803 行**（**530 行遅れ**・§10.1 の「621 行遅れ」は probe commit bf3d4ce 前の値・stale）。register_functions.cpp は同期 ✓。
+- **再生成消失リスク**: register_functions.cpp（生成 base＋r004_apply_dispatch_entries_v2.py 追記・507,089 slot）は再生成で上書き → **r004 apply 追記の再適用要**（再生成手順に含める・§10.1 記録どおり）。nested tracked 現行版は commit 保全済（消失せず・再生成後は再 apply 必須）。生成 parts 手編集はなし（17/17 同一・再生成安全）✓。
+- **manifest 整備の準備（本体未作成）**: 改変 manifest = 自前改変一覧（**commit→機構→gate→rollForward**）を docs/ai/reference へ整備する計画（§10.2 どおり・基底 = nested `origin/main..HEAD` の自前改変 commit 一覧）。**本次は準備まで**（manifest 本体は未作成・整備.timing はユーザー判断）。
+- **改変/既定化なし**: 本次は棚卸し＋実物検証＋記録のみ（ソース/設定変更なし・既定化なし・ユーザー条件「改変そのものや既定化は行わず」遵守）。
 
 ## 11. 候補評価まとめ（効果見込み／実装規模／決定論リスク／採用確度）
 
@@ -257,6 +272,11 @@
 
 - **競合軸＝.104 exe とタイミング測定**。**.104 build/run とタイミング測定は直列**（runner 同時 1 本＋exe ロック）。**文書・ログ解析・.114 run は並行**（非競合）。
 - 各実装は **env ゲート・決定論ゲート・ソース管理条件**（パッチ追跡／理由／差分／決定論影響／切り戻し・commit+push 同時・ソース必須）を通す。**既定化判断は都度ユーザーへ戻す**。
+
+### 並行検証 実施状況（2026-12-17・監視側指示の精査）
+
+- **.114 メモリ内訳外部カウンタ＝不実施（条件食い違い）**: 従来条件＝「doomed 再現時のみ .114 並行・未再現で no-go・stall 検証完了後の計画」。現行＝.114 doomed 再現失敗（P2 .114 fire=0→no-go）＋stall 検証（P2/P3）後回し/保留（native-first 優先）→ 従来条件未充足 → **不実施**（ユーザー指示「条件が食い違う場合は実行せず、その旨を記録」）。11:16 確定計画が「.114 並行」と列挙的是従来条件と食い違う → **従来条件を優先**（メモリ内訳スロットの目的＝doomed 再現実証が未充足のため）。
+- **.114 semantic 抽出候補観測 run＝defer（probe 依存）**: §3.2 semantic 領域特定の入力に「dirty page 分布（probe 同梱分）」＝主線 step 1 probe 結果（実行中）を含む → 観測 run は probe 結果待ち（領域選定のため）。事前確認（.114 録画・負荷・空き）は実施前にperform（**録画プロセスには絶対に触らない**）。build 中は docs/読取のみ制約 → 本次は不実施。
 
 ## 関連
 
