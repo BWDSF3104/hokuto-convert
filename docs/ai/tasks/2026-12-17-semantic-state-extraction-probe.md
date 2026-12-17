@@ -1,9 +1,9 @@
 # 主線2: semantic state 抽出 probe（Semantic State Extraction Probe）
 
 **Date**: 2026-12-17
-**Status**: 進行中（semantic state 主線完了: timer 0x0030B2BC／水平 X+0x2c・prevX+0x34・vel+0x7c／垂直＋jump flag＋住所安定性。残は units/scale px（解釈用）＋七星 lamp（保留）。.114 seat blocker root cause 特定＝headless GLFW window 作成 abort・解消は virtual display/headless mode のユーザー判断待ち）
+**Status**: 進行中（semantic state 主線完了＋blind spot 縮小解析: entity record 確定 field 外 dynamic 候補＋0x18/+0x5c/+0x68/+0x70 を特定も意味未確定・field 確定せず。perf 側 dispatch×step 再照合＋phase 寄与 bound（IOP [0,1.0]ms／residual [5.2,6.25]ms／per-dispatch 0.41-0.56µs）。残は units/scale px（解釈用）＋七星 lamp（保留）＋headless probe/実装/per-phase probe はユーザー判断待ち）
 
-**Next Action**: 記録整合＋commit/push＋計画全体件数報告。.114 解消（virtual display/headless mode）と七星 lamp はユーザー判断待ち。性能側は本診断が証拠充分のため item5 分岐不該当
+**Next Action**: 記録整合＋commit/push＋件数報告。.114 は不使用（dump .104 ローカル・静的解析・build/probe なし）。headless probe 実施・semantic state 実装・per-phase probe run はユーザー判断待ち
 ## 目的
 
 native-first 移行（`reference/approach-native-rethink-design.md`）の主線 step2。ゲストコード改変を最小化しつつ、GGPO ロールバックの保存対象を **full rdram snapshot（32MB）から semantic state（主要状態 KB級）へ** 移行する前提として、ゲームの semantic state（位置・体力・タイマ・ゲージ・record 等）のメモリ上の場所（アドレス↔意味）を特定する。目標は完全抽出の証明ではなく **主要状態 KB級抽出＋漏れ検出＋安全網で実対戦 desync しない水準**（ユーザー確定 2026-12-17）。
