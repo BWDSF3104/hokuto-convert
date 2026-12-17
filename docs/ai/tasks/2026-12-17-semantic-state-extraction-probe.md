@@ -428,6 +428,15 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
   - **実行ゲート**: ユーザー再目視確認（v5）通過後。設計は本節で提示済み（実行前提示要件 satisfied）。
 
 
+### v6 health 領域修正と再判定（ユーザー目視 第 6 ラウンド・2026-12-17）
+
+- **ユーザー目視**: v5 health_p2 左端にタイマー混入（誤認）。zoom 確定: タイマー x≈289-356・P2 bar 369-560・P1 bar 76-281（旧 health_p2 左 330 はタイマー右部込み。health_p1 は肖像混入なし＝肖像終端 ≈64・タイマー始 ≈289 の間に bar 76-281 収まり）。
+- **v6 座標**: health_p1 (74,44,283,60)／health_p2 (367,44,562,60)。他領域は v5 まま。スクリプト更新済。
+- **保存**: `scratch/runs/step2_cal_representative_v6/`（baseline・元 `scratch/runs/step2_E4_seat1/capture_f8150.png`）／`scratch/runs/step2_cal_representative_rich_v6/`（state-rich・元 `scratch/runs/step2_E5_seat1/capture_f9150.png`）。overlay 自己確認済（health 枠にタイマーなし・左右端完全・死兆星 seven 枠内）。
+- **再判定（v6・体力）**: P2 体力減少維持（health_p2 orange 425→119（E3）・425→57（E5）vs 対照 425→416）。旧 v5 の yellow count はタイマー金文字込み（a=147）→ v6 で除外（a=108・yellow 108→74/24）。health_p1 orange 457 baseline 不変（bar 完全包含確認）。
+- **provisional 維持**: ユーザー再目視通過まで確定扱いしない。
+- **note**: E9 判定 subagent は v5 座標下で実行中 → 判定が health_p2 数値を引用する場合 v6 で再検証（タイマー混入は yellow count に影響・orange 減少信号は同ソース）。
+
 ### step2_E6 判定委譲と step2_E7 設計（2026-12-17）
 
 - **E6 成果物確認**: dump 3×33,554,432 bytes（14:12:12-23）・capture 9×2 seat・seat1 entries=10 invalid=0・seat2 guard burst ×3（8195-8225／8295-8325／8395-8425）＋R1 8600-8660 登録確認。
