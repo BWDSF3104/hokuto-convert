@@ -7220,6 +7220,11 @@ void PS2Runtime::prepareSimulationBoot()
     m_eeScheduler->reset(m_memory.getRDRAM(), m_cpuContext);
 }
 
+// Frame-gated aggregated y-watch backing storage (supplement 14r). Observation
+// only; default unused (env-gated in ps2TraceGuestWrite).
+TraceGprAgg g_ps2TraceGprAgg;
+uint64_t g_ps2TraceGprFrame = 0u;
+
 bool PS2Runtime::step(const FrameInput &frame)
 {
     if (!m_eeScheduler)
@@ -7232,6 +7237,7 @@ bool PS2Runtime::step(const FrameInput &frame)
                   << std::endl;
         return false;
     }
+    ++g_ps2TraceGprFrame;
     // Frame-locked logical input injection (top priority in readState, §14.2).
     padBackend().setInjectedMask(static_cast<uint16_t>(frame.buttons), true);
     // Per-port P2 injection (item 1, 2026-12-14): 2-player GGPO sessions arm

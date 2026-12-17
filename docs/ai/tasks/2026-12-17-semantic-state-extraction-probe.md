@@ -1,9 +1,9 @@
 # 主線2: semantic state 抽出 probe（Semantic State Extraction Probe）
 
 **Date**: 2026-12-17
-**Status**: 進行中（14q attempt-3 投入済・pid 13128・attempt-2 回収済・freeze 誤認訂正）
+**Status**: 進行中（14r 集約 y-watch 実装済・rebuild pid 18152・attempt-4b pid 2044 進行中）
 
-**Next Action**: attempt-3 通知→入力注入/LOCAL 進行確認→attempt-3b OFF 対照→次 route 判断（推奨 i: TRACE_GPR=2 buffer-only 分離 run）→docs 整合→commit/push
+**Next Action**: rebuild＋4b 通知→OFF 対照等価性確認→測定ホスト判断（推奨 B: 2seat loopback＋集約形）→P1 jump 測定→field 級 y 判定→docs 整合→commit/push
 ## 目的
 
 native-first 移行（`reference/approach-native-rethink-design.md`）の主線 step2。ゲストコード改変を最小化しつつ、GGPO ロールバックの保存対象を **full rdram snapshot（32MB）から semantic state（主要状態 KB級）へ** 移行する前提として、ゲームの semantic state（位置・体力・タイマ・ゲージ・record 等）のメモリ上の場所（アドレス↔意味）を特定する。目標は完全抽出の証明ではなく **主要状態 KB級抽出＋漏れ検出＋安全網で実対戦 desync しない水準**（ユーザー確定 2026-12-17）。
@@ -798,6 +798,19 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 - **attempt-2 回収（確定・23:5x JST・freeze と自動操作欠如の混同回避）**: ユーザー目視「フリーズ」＝**シミュレーション freeze ではない**: out log `[pcsx2gs-summary]` vsyncs 単調増（12288 まで）＝GS 描画継続＝simulation stepping。**自動操作欠如は別事実**: `[input:script] status=parse` 0 行／press 0 行／`[online] loop start` 0 行／scene-trace 0 行＝入力スクリプト・online loop・scene ログが一度も有効化されず＝**`PS2X_GGPO_MODE=online` 未設定 → 既定 run() 経路（スクリプト入力なし）**→画面が title/charselect で進まない＝freeze と誤認。y-watch は既定経路でもアクティブ: 検出可能 `[trace:gpr]` 84 行（interleaved 破損で一部行分割）／summary 0（kill・destructor 未実行）／保全 `scratch/runs/sstate_14q_1_preserve/attempt-2/`（err 9,533B・out 20,122B）／停止 ≈23:55:2x・runner_remaining=0。
 - **構造的発見（確定・一次情報 main.cpp）**: 入力スクリプト／local-2pad／dump／capture 経路の有効化条件 = **`PS2X_GGPO_MODE=online`（main.cpp:451 ゲート）**＋P1=`PS2X_ONLINE_INPUT_FILE`／P2=`PS2X_ONLINE_INPUT_P2` inline（main.cpp:2050-2057 non-csSync single-machine path・両ポート injection）＋frame 基準 = local step の frameNo。**ただし battle phase（scene enum=2）は GGPO session start＋peer sync 必須（main.cpp:1778-1818: sync 失敗 = shutdown+break）**→ single process・peer 無しでは LOCAL phase が entry（~5505）まで進んでも battle を越えられない → single-process 構成では「対戦デモ progression」を ON/OFF いずれの armでも検証不可。
 - **ON/OFF 対照（進行中）**: attempt-3 = ON＋GGPO_MODE=online（pid 13128・入力注入と LOCAL phase 進行の確認用）→ 完了後 attempt-3b = OFF（差分は PS2X_TRACE_GPR のみ）で LOCAL phase 進行等価性を確認。両 arm等価なら single-process の静止は y-watch 起因でない。battle freeze 因子は GGPO＋y-watch ON の combo のまま（14o/14p vs 14j/14n）。
+- **attempt-3 結果（確定）**: 入力経路は有効化確認（`[input:script] status=parse seat=1 source=file entries=5`＋`seat=P2 source=env entries=2`＋`[online] loop start target_frames=8700`＋rdram-dump 20 有効化）→ **frame 0 で LOCAL step failed**：`[step] deterministic scheduler mode required (PS2X_SCHED_DETERMINISTIC=1)` → loop end frames=0・exit 0・wall 3s。**欠落 env = PS2X_SCHED_DETERMINISTIC=1**（online step loop の必須 gate・2seat wrapper は設定済）→ wrapper に追加＋`-TraceOff` switch 追加（ON/OFF 対照の差分を PS2X_TRACE_GPR のみに限定）→ attempt-4（ON・pid 5700）投入。battle entry での session break（peer 無し）は構造的発見どおり予期・LOCAL phase の入力注入と進行確認が目的。
+- **attempt-4 結果（確定）**: 入力注入**確認**: `[input:script] seat=1` press/release（DOWN 3000・START 4500）＋**`seat=P2` press START 4500**（P2 inline 適用）＋state-load 4400 ok＋scene-trace enum=1@4623→**enum=2@5501（battle entry）**→session start（port 25500）→**waitForPeerSync timeout 30000ms（peer never reached RUNNING）**→`peer sync failed at battle entry frame=5501`→loop end frames=5501・exit 0・wall 47s＝**構造的 break（peer 無し）を予期どおり再現**。`[trace:gpr]` 0 行（本 arm の LOCAL phase で range store 無し・記録）・dump 0・capture 0（初回 5600 > 5501）。→ single-process 構成では battle を越えられないことを ON arm で確定。**y-watch は single-process で freeze/stall を生じない**（clean exit・freeze 非観測）。
+- **attempt-4b（OFF 対照・進行中）**: 同一構成 `-TraceOff`（差分は PS2X_TRACE_GPR のみ）・pid 2044→LOCAL 進行と entry break の等価性を確認する。
+
+### 14r フレーム限定・集約 y-watch 実装（ユーザー判断 2026-12-17 23:59 JST・vendor f0c5913 local・runner_sources 同期 772 files）
+
+- **理由**: 全期間・hit ごと明細記録（14o/14p）は GGPO＋y-watch ON combo で freeze 再現＋concurrent flush 破損（interleaved）＋log 無制限成長の defect あり → ユーザー判断でフレーム限定・集約形へ。
+- **差分（+105 行・2 ファイル）**: ps2_runtime.h = `TraceGprAggSlot`/`TraceGprAgg`（固定 512 slot・(addr,pc,ra) キー・count/first/last/min/max・溢れ drop 計上）＋`extern g_ps2TraceGprAgg`/`g_ps2TraceGprFrame`＋hook 内 agg 分岐（window＋side 限定・**整数書き込みのみ**・文字列化／動的確保／flush／mutex 無し・**exit destructor での一括出力**）。ps2_runtime.cpp = backing 定義＋step() の deterministic gate 後に `++g_ps2TraceGprFrame`。
+- **env 仕様（既定 OFF）**: `PS2X_TRACE_GPR_AGG=1`＋`PS2X_TRACE_GPR_WIN="start,end"`（frame window）＋`PS2X_TRACE_GPR_SIDE=p1|p2`。OFF 時 = 明細モード・既定挙動とも不変（独立 gate・cached-bool）。
+- **決定論影響**: counter 増分と整数集約は observation-only（挙動変化なし）・window 中 I/O ゼロ・出力 exit のみ → 決定論／同期への影響なし。切り戻し = env unset または 2 ファイル revert。
+- **window 具体化（実証シナリオ由来）**: P1 = UP 8200-8215／airborne 8215-8240／着地 8240-8260 → **WIN 8150-8300・SIDE p1**（全 frame > entry 5501＝対戦到達後に有効化）。P2（別 run）= UP 8300-8315 → **WIN 8250-8400・SIDE p2**。
+- **検証**: dev bufywatch ツリー増分 rebuild 投入（sstate_14r_build・pid 18152）→ 完了後 attempt-4b（OFF 対照・pid 2044）等価性確認＋集約 run。
+- **構造的制約（attempt-4 確定の carry）**: single-process・peer 無しは battle を越えられない（peer sync break・frame 5501）→ single-process では jump window 計測不能 → **測定ホストは判断点**: (A) no-session local-battle flag（dispatch 未検証）／(B) 2seat GGPO loopback（battle 進行実証済・集約形は window 中 I/O ゼロで KI-46 負荷族を除去）→ **推奨 (B)**（新規コードリスクなし・freeze 因子の I/O 側に対応）／(A) は single-process 忠実の代替（dispatch 検証要）。固まる場合の切り分け対象 = 範囲判定 hook 自体／集約処理／frame 有効化処理（指示）。
 - **次 route 推奨（判断待ち）**: (i) **y-watch 負荷分離 run**: `PS2X_TRACE_GPR=2` = buffer-only（cerr flush 無し）＋buffer mutex（interleaved 破損修正）追加・dev rebuild（~2 分）・GGPO ON で 14o 同等再 run → I/O 負荷 vs hook overhead の分離・**推奨**（最安の決定的分離・env gate・既定 OFF 不変・ KI-46 族への直接答）。(ii) local battle code flag（battle entry で session skip）: GGPO storm 無しで store 取得可だが step dispatch（main.cpp:2080 else 帰属）未検証＝変更リスク高・fallback。(iii) 2seat GGPO＋y-watch OFF = store 無し＝field-y デッドエンド。**freeze しない最小構成が確認できるまで field 級 y を同一 runへ詰め込まない（指示遵守）**。
 - **todo stale**: 再確認＝なし。
 

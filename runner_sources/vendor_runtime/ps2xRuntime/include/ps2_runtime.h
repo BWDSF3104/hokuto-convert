@@ -299,6 +299,75 @@ struct TraceGprBuffer
     }
 };
 
+// Frame-gated aggregated y-watch (supplement 14r, user decision 2026-12-17 23:59
+// JST): window-limited (PS2X_TRACE_GPR_WIN="start,end"), side-limited
+// (PS2X_TRACE_GPR_SIDE=p1|p2), aggregated per (addr,pc,ra) into count/first/last/
+// min/max in a FIXED array. The hook performs integer writes only - no string
+// formatting, no dynamic allocation, no flush, no mutex - and output happens once
+// at process exit (destructor). Overflow drops and records the dropped count.
+// g_ps2TraceGprFrame is incremented once per successful PS2Runtime::step (observe
+// only; no determinism impact). Default OFF: with none of these envs set the
+// behavior is unchanged.
+struct TraceGprAggSlot
+{
+    uint32_t addr;
+    uint32_t pc;
+    uint32_t ra;
+    uint64_t count;
+    uint64_t first;
+    uint64_t last;
+    uint64_t mn;
+    uint64_t mx;
+};
+struct TraceGprAgg
+{
+    static constexpr uint32_t kSlots = 512u;
+    TraceGprAggSlot slots[kSlots];
+    uint32_t used = 0u;
+    uint64_t dropped = 0u;
+    bool printed = false;
+    void record(uint32_t a, uint64_t v, uint32_t p, uint32_t r)
+    {
+        for (uint32_t i = 0; i < used; ++i)
+        {
+            TraceGprAggSlot &s = slots[i];
+            if (s.addr == a && s.pc == p && s.ra == r)
+            {
+                ++s.count;
+                s.last = v;
+                if (v < s.mn) { s.mn = v; }
+                if (v > s.mx) { s.mx = v; }
+                return;
+            }
+        }
+        if (used >= kSlots) { ++dropped; return; }
+        TraceGprAggSlot &s = slots[used++];
+        s.addr = a; s.pc = p; s.ra = r;
+        s.count = 1u; s.first = v; s.last = v; s.mn = v; s.mx = v;
+    }
+    void print()
+    {
+        if (printed) { return; }
+        printed = true;
+        std::cerr << "[trace:gpr:agg] slots=" << std::dec << used
+                  << " dropped=" << dropped << std::endl;
+        for (uint32_t i = 0; i < used; ++i)
+        {
+            const TraceGprAggSlot &s = slots[i];
+            std::cerr << "[trace:gpr:agg] addr=0x" << std::hex << s.addr
+                      << " pc=0x" << s.pc << " ra=0x" << s.ra << std::dec
+                      << " count=" << s.count
+                      << " first=0x" << std::hex << s.first
+                      << " last=0x" << s.last
+                      << " min=0x" << s.mn << " max=0x" << s.mx
+                      << std::dec << std::endl;
+        }
+    }
+    ~TraceGprAgg() { print(); }
+};
+extern TraceGprAgg g_ps2TraceGprAgg;
+extern uint64_t g_ps2TraceGprFrame;
+
 inline void ps2TraceGuestWrite(uint8_t *rdram,
                                uint32_t guestAddr,
                                uint32_t size,
@@ -347,6 +416,36 @@ inline void ps2TraceGuestWrite(uint8_t *rdram,
             {
                 s_traceGprBuf.overflow = true;
                 ++s_traceGprBuf.dropped;
+            }
+        }
+    }
+    // Frame-gated aggregated y-watch (supplement 14r): window + side limited,
+    // integer-only aggregation, exit-only output. Independent of the detail mode
+    // (PS2X_TRACE_GPR); use one or the other, not both.
+    static const bool aggEnabled = std::getenv("PS2X_TRACE_GPR_AGG") != nullptr;
+    if (aggEnabled)
+    {
+        static const char *const aggWinC = std::getenv("PS2X_TRACE_GPR_WIN");
+        static const char *const aggSideC = std::getenv("PS2X_TRACE_GPR_SIDE");
+        if (aggWinC != nullptr && aggSideC != nullptr)
+        {
+            static const uint64_t aggWinStart = std::strtoull(aggWinC, nullptr, 10);
+            static const char *const aggComma = std::strchr(aggWinC, ',');
+            static const uint64_t aggWinEnd = aggComma != nullptr ? std::strtoull(aggComma + 1, nullptr, 10) : aggWinStart;
+            static constexpr uint32_t kAggP1Lo = 0x01E76A00u, kAggP1Hi = 0x01E76AC0u;
+            static constexpr uint32_t kAggP2Lo = 0x01E76E80u, kAggP2Hi = 0x01E76F50u;
+            const uint64_t aggFrame = g_ps2TraceGprFrame;
+            if (aggFrame >= aggWinStart && aggFrame <= aggWinEnd)
+            {
+                const bool inP1 = guestAddr < kAggP1Hi && kAggP1Lo < guestAddr + size;
+                const bool inP2 = guestAddr < kAggP2Hi && kAggP2Lo < guestAddr + size;
+                const bool sideP1 = (aggSideC[0] == 'p' && aggSideC[1] == '1');
+                if ((sideP1 && inP1) || (!sideP1 && inP2))
+                {
+                    const uint32_t aggPc = ctx != nullptr ? ctx->pc : 0u;
+                    const uint32_t aggRa = ctx != nullptr ? static_cast<uint32_t>(_mm_extract_epi32(ctx->r[31], 0)) : 0u;
+                    g_ps2TraceGprAgg.record(guestAddr, valueLo, aggPc, aggRa);
+                }
             }
         }
     }
