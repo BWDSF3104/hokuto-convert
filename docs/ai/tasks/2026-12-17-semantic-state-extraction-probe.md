@@ -1,8 +1,8 @@
 # 主線2: semantic state 抽出 probe（Semantic State Extraction Probe）
 
 **Date**: 2026-12-17
-**Status**: 進行中（Step 1 完了／Step 2 シナリオ設計提案記録済・ユーザー確認待ち／Steps 3-6 計画）
-**Next Action**: Step 2（動的アンカー特定）へ — ただしシナリオ設計提案（task file「Step 2 シナリオ設計」節: シナリオ一覧 S1 接近移動/S2 攻撃命中/S3 被弾/S4 ゲージ増減/S5 ブースト発動/S6 タイマ経過・入力スクリプト列 Run A-D・状態変化確認方法・独立した命中証拠（画面 PNG キャプチャの体力バー＋ヒット反応・候補アドレス変動は証拠にしない）・無効判定手順・記録フォーマット）をユーザー確認してから run 実施。確認するまで run 禁止。確認後: 入力スクリプト生成→background_build.ps1 start で Run A-D 直列投入→rdram dump diff＋capture 視覚判定→シナリオごと妥当性記録→Steps 3-4
+**Status**: 進行中（Step 2 設計承認 2026-12-17／Run A 投入済（較正・pid 10736）・完了通知待ち）
+**Next Action**: Run A 完了通知待ち → capture 視覚判定（S2 較正: SQUARE 弱パンチ単発の体力バー減少の視認性・独立命中証拠＝体力バー＋ヒット反応・候補アドレス変動は証拠にしない）→ 有効なら Run B-D 直列投入（step2_scenario_run.ps1）→ シナリオごと妥当性記録（入力内容／確認した状態変化／観測候補領域＝ページ水準絞り込み・推測は推測と明記）→ Steps 3-4。無効なら無効記録＋入力スクリプト修正＋Run A 再実行
 
 ## 目的
 
@@ -222,6 +222,12 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 
 - シナリオごとに task file「シナリオ妥当性記録フォーマット」どおり記録: シナリオ／入力内容（スクリプトパス＋frame window）／対象の状態変化／確認した状態変化＋証拠（capture ファイルパス＋視覚判定結論）／妥当性（有効/無効＋理由）／観測した候補領域（dump diff の page＋アドレス特徴）。
 - **候補領域解析**: rdram dump diff スクリプト（`docs/ai/tmp/rdram_dump_diff.py`・run 実施時に作成・2 dump の page-level diff＋window 帰属）で changed page を出力 → Step 1 ホット領域（0x1fef000/0x2fc000/0xa8d000/0x317000）と照合＋全 changed page 一覧。
+- **候補の粒度（ユーザー条件3・2026-12-17）**: 差分観測の候補は**ページ水準の絞り込み（4KB page＋変化特徴）に留まる見込み**であり、意味特定（アドレス↔意味）と決めつけない。意味付けが推測の場合は「推測」と明記する（確定は Steps 3-4）。
+
+### 実施記録（run 投入・2026-12-17）
+
+- **Run A（較正 run）投入**: 2026-12-17 ~13:00 JST・`background_build.ps1 start step2_runA`・pid 10736・log `scratch/step2_runA.log`・status `scratch/step2_runA.status`・Target 8000 frames・dump 7 frames（seat1・`scratch/runs/step2_A_dump`）・capture 7 frames（両 seat・`scratch/runs/step2_A_seat{1,2}`）・run 前の scenario run 成果物なし（exe＝判定 exe 57,099,776B・probe 計装入り）。完了は bg-build-notify 通知駆動（ポーリングしない）。
+- **Run B-D**: Run A の較正結果（S2 体力バー減少の視認性）通知後に直列投入（.104 runner 直列）。
 
 ### 実行順序とコスト
 
