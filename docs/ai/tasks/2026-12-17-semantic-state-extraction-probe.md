@@ -1,9 +1,9 @@
 # 主線2: semantic state 抽出 probe（Semantic State Extraction Probe）
 
 **Date**: 2026-12-17
-**Status**: 進行中（主線2 Steps 3-4・14g/14h 統合計測は battle 機能的未達で block・凍結 onset 5505-5600・判別因子 = exe/build 候補・preamble は判別因子でないと 14i で確定・次 route 推奨 (b) = ninja dev exe × Run A 正確 minimal scenario はユーザー判断待ち）
+**Status**: 進行中（主線2 Steps 3-4・14j: release exe × 14h 同一シナリオで battle 到達確定（HUD capture＋P2 health/camera 変動＋peer converge）→ 14g/14h 失敗 = dev exe 側確定・シナリオ/desync 免罪・field 級 y は依然判定不能（14j に y-watch 無し））
 
-**Next Action**: ユーザー判断後に次 route 実施（推奨 (b): ninja dev exe × step2_A 正確 minimal scenario・y-watch ON・-DevExe・合格証拠 = HUD capture＋health/camera 変動＋y-watch battle store・~2-4 分）／判断前に run・rebuild 開始しない
+**Next Action**: ユーザー判断待ち: (i) route (b) ninja dev exe × Run A minimal scenario（y-watch ON・~2-4 分・pass 時 y-watch battle store 取得）／(ii) y-watch 入り release rebuild（heavy 20-40 分）／その他・判断前に run／rebuild 開始しない・14j dump は world x scale 検証等で future 利用可
 ## 目的
 
 native-first 移行（`reference/approach-native-rethink-design.md`）の主線 step2。ゲストコード改変を最小化しつつ、GGPO ロールバックの保存対象を **full rdram snapshot（32MB）から semantic state（主要状態 KB級）へ** 移行する前提として、ゲームの semantic state（位置・体力・タイマ・ゲージ・record 等）のメモリ上の場所（アドレス↔意味）を特定する。目標は完全抽出の証明ではなく **主要状態 KB級抽出＋漏れ検出＋安全網で実対戦 desync しない水準**（ユーザー確定 2026-12-17）。
@@ -689,6 +689,17 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 - **項目3（onset 共通性）**: 14g／14h onset 同一 window（5505-5524）→ preamble 修正は **desync 本体を解消せず manifest（現れ方）を変えただけ**（hard stall → 完走 desync run）→ **preamble は判別因子ではなく 14g 候補 (0) 降格**。成功／失敗を clean に分離する因子の唯一 = exe／build（y-watch vs flag は交絡・y-watch 無しの ninja dev run 既存なし）。
 - **項目4（route 材料）**: (a) release exe × 14h シナリオ（rebuild 不要・y-watch データ取得不可・~6-8 分）／(b) ninja dev exe × Run A 正確 minimal scenario（~2-4 分・pass 時 y-watch battle store 同一 run 取得）／(c) GGPO desync 調査（open-ended）。**推奨 = (b)**（最安の決定的切り分け＋rebuild 無しで y-watch data 取れる唯一の route・得るもの／失うもの・推奨が変わる条件は mapping 補足14i）・**実施はユーザー判断待ち**。
 - 詳細: mapping 文档 補足14i（構成差分表・timeline・onset 共通性・route 材料＋推奨）。14g／14h 節は訂正・追記済。
+
+### 14j route (a) 比較 run: release exe × 14h 同一シナリオ → battle 到達（2026-12-17・ユーザー判断・既存 release_ltcg exe・rebuild 無し・指示どおり停止）
+
+- **run 前検証**: release exe 57,099,776B @11:57:59・sha256 = manifest 165b34faaac7f011 一致・flagcheck PASS・gate RELEASE_OK・**y-watch 無し**（バイナリスキャン absent・ninja dev HITS 対照・build は y-watch commit 73247dc より前）・runner free・asset／シナリオファイル未変更。
+- **構成**: 14h 同一（シナリオ step2_14h_p1/p2・asset・StateLoadAt 4400・target 8500・dump 46・capture 22）＋差分 2 のみ: exe = release_ltcg／`PS2X_TRACE_GPR` 未設定（y-watch 無しのため no-op・唯一 env 差）。tag `sstate_14j_1`・pid 17868・wall 122s・両 seat exit 0。
+- **確定（battle 到達・独立証拠）**: HUD capture（f6200 intro・f7100 ステージ戦闘・f8215 jump window airborne）＋**P2 health 192→183→189→155 変動**＋**camera A60 320→533.75→543.5→545.64→569.82→640（clamp）**＋peer converge（ping 16-74ms・rc=4 ゼロ）＋loop end inBattle=1。
+- **確定（分岐結論）**: 同一シナリオが release exe で健康 → **14g/14h 失敗 = dev exe 側（ninja dev exe 嫌疑）**・シナリオ／session 構成／desync 側免罪・14h capture 異常も release では再現せず。
+- **候補（残る・交絡）**: y-watch vs ninja dev build flag 分離不可（y-watch 無し ninja dev run と y-watch 入り release run が両方とも既存なし）。**route (b) と y-watch 入り release rebuild はユーザー判断待ち**（release で battle 到達も rebuild は実施せず停止＝指示）。
+- **判定不能／不足証拠**: field 級 y dip 同定は依然 undecidable・**不足証拠 = y-watch battle-phase store**（経路 (i) route (b) pass／(ii) y-watch 入り release rebuild のみ）。
+- **観察（判定ではない）**: dump 境界 u32 過渡値（P2 @7120/@7500・P1 @8260）= mid-write artifact・解釈せず。**利用可能データ（未解析）**: 14j dump に clean world-x（w0）時系列＋health／camera 変動あり → world x scale 検証等 future step で利用可。
+- 詳細: mapping 補足14j（run 構成・証拠表・分岐結論・交絡・停止条件）。
 
 ## 関連
 
