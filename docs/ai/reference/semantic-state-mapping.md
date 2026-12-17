@@ -41,6 +41,14 @@
 - **解釈**: 現行の静的候補は **接近移動（S1・capture f6500 離間→f7000 隣接）で変動する位置状態ではない**。位置状態は候補外（heap 領域 0x1Cxxxxx-0x1Fxxxxx または 0x2Cxxxx-0x2Dxxxx 等の動的/BSS 領域）の有力候補（**推測**）。
 - **次**: Run A の S1 固有変動ページ（diff レポート 52 ページ）を page 級スキャンし、移動と整合する float ペア（片軸単調 delta）から位置アドレス候補を特定 → 本表へ昇格（推測明記のまま）。
 
+### Step 4 アドレス級動的安全認（第 2 ラウンド・2026-12-17・位置候補特定）
+
+- **手法**: `docs/ai/tmp/step2_pos_scan.py`（4KB page 級 float スキャン＋3 frame pair の単調性確認: 6200vs6500 walk 前／6500vs6650 walk 中／6650vs7000 walk 後・Run A dump）。
+- **位置候補（推測）**: **0x1E55E2C/0x1E55E34（pair・stride 8）**: 114.78→128.62（d=13.84）が walk 中 window のみ変動・walk 前（6200vs6500）と walk 後（6650vs7000）static → P1 位置候補（軸同定未: x か y か）。**0x00A8A72C**: 115→128（d=13）同一単調性 → mirror／固定小数点または第 2 軸候補（0x1E55E2C との大小関係 13.84 対 13.0 未確定）。
+- **除外**: 0x00A8C24C（115→137 は walk 後 idle で変動 → P1 位置でない。P2 位置候補は未解決）。0x01E41038 群（0→31.84→33.53 で両 window 変動 → animation／蓄積カウンタで位置でない）。0x1E41000/0x1E61000/0x1E62000 の 0→値群（stride 0x80/0x20・window 内の slot 初期化 → 効果／パーティクル slot 推測）。
+- **mapping との関係**: sub_00293D10（float→14bit 固定小数点）と sub_00297C60（stride 0x20 float スキャン）は位置変換／スキャン consumer の有力候補。0x1E55E2C／0x00A8A72C との対応は未確定（Step 4 継続）。
+- **未解決**: 軸同定（x/y）・pair partner（0x1E55E34）・P2 位置アドレス・固定小数点変換との関係・0x00A8A72C の意味（mirror か別軸か）。
+
 ## 未解決（Step 3-4 残）
 
 - dirty 集中領域 0x1fef000（heap 終端近傍・38%）の書き込み元関数特定: **静的には immediate 構成不在**（generated 全 part で `lui/ori/addiu 0x1fef` の即時数構成 undiscovered・part_008 の 0x1fef00 系ヒットは guest PC＝コード空間で rdram データページと無関係）。pointer ベース書き込みのため静的 immediate 検索では特定不能 → **動的 write trace（0x1fef000 宛）が必要**（現状 trace 未有効）。upper heap（callback floor 0x1F00000 と hard limit 0x2000000 の間）の per-frame scratch/work buffer 推測。

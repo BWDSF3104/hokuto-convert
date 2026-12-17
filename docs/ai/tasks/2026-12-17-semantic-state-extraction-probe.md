@@ -1,9 +1,9 @@
 # 主線2: semantic state 抽出 probe（Semantic State Extraction Probe）
 
 **Date**: 2026-12-17
-**Status**: 進行中（step2_CAL実行中 pid18864／領域crop検証・修正・再判定済（P2体力減少＋P2北斗七星削減確認）・E5記録済: 100%未達・S5確認不能／Steps3-4: mapping 7関数＋境界＋negative記録）
+**Status**: 進行中（CAL subagent 判定 background 実行中／Steps3-4 第2ラウンド: 位置候補 0x1E55E2C pair＋0x00A8A72C 特定（推測・単調性確認済）／boost 条件補足反映済）
 
-**Next Action**: CAL完了通知待ち→コマンド毎3点判定（10コマンド＋対照）→記録。並行Steps3-4: S1固有ページpage級スキャン＋0x1fef000動的trace→mapping更新
+**Next Action**: CAL subagent 返答待ち→境界事例 spot 確認→コマンド毎3点判定記録。Steps3-4 継続: 軸同定／P2 位置／固定小数点関係→mapping更新
 ## 目的
 
 native-first 移行（`reference/approach-native-rethink-design.md`）の主線 step2。ゲストコード改変を最小化しつつ、GGPO ロールバックの保存対象を **full rdram snapshot（32MB）から semantic state（主要状態 KB級）へ** 移行する前提として、ゲームの semantic state（位置・体力・タイマ・ゲージ・record 等）のメモリ上の場所（アドレス↔意味）を特定する。目標は完全抽出の証明ではなく **主要状態 KB級抽出＋漏れ検出＋安全網で実対戦 desync しない水準**（ユーザー確定 2026-12-17）。
