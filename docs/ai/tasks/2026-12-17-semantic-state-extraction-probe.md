@@ -1,9 +1,9 @@
 # 主線2: semantic state 抽出 probe（Semantic State Extraction Probe）
 
 **Date**: 2026-12-17
-**Status**: 進行中（主線2 Steps 3-4・14m: (ii) 実施準備確定（dedicated BuildDir・wrapper 流用差分・45-60min・Strata 条件・KI-46 負荷 risk）＋onset 5524 = frame 固定 +19 dev 構造的（入力由来反証）＋flag 候補絞り込み（perf/LTCG/fp/AVX2・交絡・root cause 断定せず）＋推奨 (ii) 更新）
+**Status**: 進行中（主線2 Steps 3-4・14n: dev minimal y-watch OFF → PASS（battle 到達・独立証拠）→ 差分因子 = y-watch ON（単一対比較・候補主）＋機構候補 KI-46 級（推測）＋flakiness 副候補排除できず・field 級 y は依然判定不能（dev run は y-watch OFF 必須 = data 矛盾））
 
-**Next Action**: ユーザー判断待ち: (ii) y-watch 入り release rebuild（推奨・Strata 条件 (a) 延期 (b) 競合許可 (c) Parallel=1）／その他＝既存データ項目前進（次点・Strata 延期時）／dev root cause 調査（最下位）／判断前に run／rebuild 開始しない
+**Next Action**: ユーザー判断待ち: (ii) y-watch 入り release rebuild（KI-46 級 risk 含む・Strata 条件）／y-watch バッファ化修正（コード変更・KI-46 pattern）／y-watch 負荷 rate 切り分け run 設計／その他・判断前に run／rebuild／コード変更開始しない
 ## 目的
 
 native-first 移行（`reference/approach-native-rethink-design.md`）の主線 step2。ゲストコード改変を最小化しつつ、GGPO ロールバックの保存対象を **full rdram snapshot（32MB）から semantic state（主要状態 KB級）へ** 移行する前提として、ゲームの semantic state（位置・体力・タイマ・ゲージ・record 等）のメモリ上の場所（アドレス↔意味）を特定する。目標は完全抽出の証明ではなく **主要状態 KB級抽出＋漏れ検出＋安全網で実対戦 desync しない水準**（ユーザー確定 2026-12-17）。
@@ -724,6 +724,14 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 - **onset 5524 解析**: **frame 固定（session start 5505 比 +19・divergence mode）＝入力由来は反証**（onset に入力活発なし・14g stall は入力 window 5200-5350 と不一致・release が同一 gap で converge）。stall mode onset は +0..+8（mode 内固定）。build flag 候補 = perf 差（実測 3x）／LTCG・unity／fp:fast vs precise／AVX2 vs SSE2（交絡あり・root cause 断定せず・推測明記）。
 - **判断選択肢更新**: 推奨 = (ii)（dev route 死＋準備確定）／次点 = その他（既存データ前進・Strata 延期時）／dev 調査 = 最下位。推奨変更条件 = Strata 不充足で前進 wanted→その他; dev 安定優先→調査; KI-46 risk 受容またはバッファ化承認→(ii) 今すぐ可。
 - 詳細: mapping 補足14m。
+
+### 14n dev minimal y-watch OFF 切り分け run: PASS（battle 到達）→ 差分因子 = y-watch ON（単一対比較）（2026-12-17・ユーザー判断・rebuild／コード変更なし・(ii) へ進まず停止）
+
+- **run**: tag sstate_14n_1・ninja dev＋-DevExe・14l と同一構成（シナリオ step2_14l_p1/p2・asset・target 8500・dump 14／capture 11）・**変更点 = PS2X_TRACE_GPR 未設定のみ**（wrapper guard＋両 seat [trace:gpr] ゼロ行で OFF 実証）・pid 3176・wall 107s・両 seat exit 0。
+- **PASS 独立証拠**: HUD capture（f6200 intro timer 77／f8215 airborne jump）＋camera 320→533.75→543.5→569.82＋w0 0→753→758＋P2 health 192→189＋peer 両 seat 健康（5524 divergence 無し）＋rc=4 = 1。
+- **判定**: 確定 = 14n battle 到達＋OFF 実証／対比較（14l ON FAIL vs 14n OFF PASS・同一シナリオ）→ **差分因子 = y-watch ON**（n=1 per arm）。候補（主）= y-watch 計装側（機構候補 KI-46 級 = 推測・未検証）／候補（副）= dev flakiness（排除できず）。判定不能 = 機構・release＋ON・dev＋OFF 反復。不足証拠 = rate 切り分け run／release＋ON／dev＋ON 反復。
+- **示唆と停止**: dev run は y-watch OFF 必須 → data 矛盾／y-watch ON は KI-46 級 risk（(ii) も同）→ バッファ化修正 = 候補コード変更（ユーザー判断・不適用）。**(ii) へ進まず停止**・実施はユーザー判断待ち。単一 run 過大一般化しない。
+- 詳細: mapping 補足14n。
 
 ## 関連
 

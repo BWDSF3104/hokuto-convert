@@ -538,6 +538,23 @@
 - **その他（field 級 y 保留・他項目へ）**: cost = 低（既存データ）; 得るもの = 限定的（14j dump の world-x w0 解析は可だが scale k は sprite px 要（Probe A 信頼性留保）・camera clamp＋P2 health dense は 14j 取得済・七星 lamp は新規 dump run 要）; 失うもの = field 級 y の indefinite 延期。
 - **推奨 = (ii)**（推奨と明記・理由: 14l で dev route が 3/3 scenario 非依存失敗で死に・項目2 が onset の dev 構造化を確認・項目1 が準備を確定 → field 級 y の高利得経路は (ii) のみ）。得るもの／失うもの = 上記。**次点 = その他**（Strata 条件で (ii) が延期される場合に既存データ項目へ前進）。dev 調査 = 最下位（dev online 安定自体が目標の場合のみ）。**推奨が変わる条件**: Strata 条件不充足で今すぐ前進 wanted → その他; dev online 安定を優先 → 調査; ユーザーが KI-46 負荷 risk を明示受容（または y-watch バッファ化準備を承認）→ (ii) を今すぐ実施可。
 
+## 補足 14n — dev minimal y-watch OFF 切り分け run: **PASS**（battle 到達）→ 差分因子 = y-watch ON（単一対比較）（2026-12-17・ユーザー判断・rebuild／コード変更なし・(ii) へ進まず停止）
+
+**run**: tag `sstate_14n_1`・ninja dev exe（56,099,840B @19:13:03・不変確認）＋-DevExe・シナリオ = step2_14l_p1/p2（14l と同一ファイル）＋asset／StateLoadAt 4400／target 8500／dump 14／capture 11・TimeoutMs 900000 は 14l と同一・**変更点 = PS2X_TRACE_GPR 未設定（y-watch OFF）のみ**・wrapper guard（env 存在時 throw）・pid 3176・start 21:22:15・end 21:24:02・wall_s=107・両 seat exit 0・loop end frames=8500 inBattle=1（フラグは証拠に不使用）。
+**env 未設定の実証**: 両 seat err log の `[trace:gpr]` **ゼロ行**＋wrapper guard → y-watch OFF 確定（ON run の 14h/14l 154 行・14g 394 行と対照）。
+**PASS（独立証拠）**:
+- **HUD capture**: f6200 = battle intro（THE TIME OF RETRIBUTION＋health bar／timer 77）／f8215 = ステージ HUD（timer 47）＋**P1 airborne**（jump dust）→ jump window airborne 視覚確認。capture サイズ = 14j と同一battle 級（f6200 304628 等）。
+- **数値（dump 14 件）**: **camera A60 320.00→533.75（@6650 walk）→543.50→569.82**／**w0 P1 0.00→753.00（@6650）→758.00**（world-x simulation 稼働）／**P2 health 192→189（@7200・SQUARE 7100-7130 hit）**／P1 health 192 一定〜8240（@8260 の 2949312 u32 過渡 = 14j @8260 と同一 artifact・解釈せず）／jump window dump 8190-8260 一定（jump は world x／camera を変えない）。
+- **peer**: **両 seat 健康**（seat1 behind 1-4・ping 5-57ms・**5524 divergence 無し**／seat2 behind 3・ping 22ms @6000）／rc=4 = 1（seat1 のみ）／wall 107s（healthy speed・freeze run の 336-378s と対照）。
+**判定（ユーザー分岐どおり・根拠分離）**:
+- **確定**: 14n（dev＋y-watch OFF＋14l シナリオ）で battle 到達（上記独立証拠）／y-watch OFF 実証（両 seat ゼロ行）。
+- **確定（対比較）**: 14l（dev＋y-watch ON＋同一シナリオ）FAIL（title freeze／divergence 5524）vs 14n（dev＋y-watch OFF＋同一）PASS → **同一構成での差分因子 = y-watch ON**（単一対比較・n=1 per arm）。
+- **候補（主）**: y-watch 計装側が dev freeze の原因（ON 3/3 失敗: 14g／14h／14l vs OFF 0/1 失敗: 14n）。機構候補 = **KI-46 級**（pre-battle burst rate の cerr 書き込みが session drop を誘発・14h/14l の pre-battle 154 行）＝**推測・未検証**（14k 監査: range 外 per-store I/O なし・154 行と 5524 onset の直接因果証拠なし）。
+- **候補（副）**: dev session の flakiness（14g/14h/14l の失敗が決定論でない可能性・14n の単一 pass では flakiness を排除できず・n=1）。
+- **判定不能**: 機構（y-watch 負荷 rate の切り分け run 無し・rate limit の既存 env なし＝OFF/二元のみ）／y-watch ON が release session を壊すか（未検証）／dev＋OFF の反復安定性（n=1）。
+- **不足証拠（具体化）**: (a) y-watch 負荷 rate 切り分け run（hit rate 低減版・既存 env なし）、(b) release＋y-watch ON run（未検証）、(c) dev＋ON 反復 run（flakiness 確認）。
+**示唆と停止**: dev run で y-watch data を取るには y-watch OFF が必要 → **data 矛盾**（dev run では y-watch data 取得不可）／y-watch ON run は KI-46 級 risk を含む（将来の (ii) release rebuild での battle rate ~24 行/frame も同）→ **y-watch バッファ化修正（KI-46 pattern: メモリ蓄積＋終端 flush＋kill-safety valve）は候補の準備コード変更 = ユーザー判断・今回は不適用**。指示どおり **y-watch 入り release rebuild へは進まず**・停止して報告・(ii) = ユーザー判断待ち。単一 run 結果は過大に一般化しない（n=1 per arm・対比較を主証拠に・flakiness 副候補は排除せず）。
+
 ## 未解決（Step 3-4 残）
 
 - dirty 集中領域 0x1fef000（heap 終端近傍・38%）の書き込み元: **writer 一覧は網羅済（Step 3 補足4・5・DIA マッピング）**ただし **frame≤2500 範囲限定の留保**（E13b window。battle 後期（frame>2500）の writer 集合は未観測 — E13 の 8400-target run は frame 2895 で kill 済 dump は不備）。244 distinct rip → guest 215／runtime helper 22／unattributed 7（0xC46Exxxx garbage）。主力 guest 4 件（sub_001037D8／0010CA08／0010CD18／001166B0）含む。**triage 済（Step 3 補足7・8）: top family = Ps2FastWrite32/128/64（host runtime fast store）＋ ieee754_rem_pio2f stub；guest 3 関数は sub_00260FE0=float4 copy まで特定、sub_00262750／sub_0026C4A0 は store-site 級・caller 引数追跡残**。**残: 0x1fef000 書込内容の caller 引数追跡＋top family semantics 完成**（Steps 3-4）。静的 immediate 構成不在・pointer slot 2 件不一致は従来どおり（Step 3 補足2）。upper heap の per-frame scratch/work buffer 推測は維持。
