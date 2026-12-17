@@ -3,7 +3,7 @@
 状態: **調査＋設計（コード変更なし・run なし・probe 計画のみ）・採用・既定化はユーザー判断**
 作成: 2026-12-17（ユーザー指示・stall 検証 Phase 1〜4 と並行の調査・設計のみ）
 タスク: `docs/ai/tasks/2026-12-17-save-redesign-investigation.md`
-材料: `tasks/2026-12-16-perf-shortfall-candidates.md`（カウンタ実測・REMAINDER_PROF・rmd 系列）／`reference/ac-style-perf-candidates-investigation.md`（候補1-4 設計）／`reference/perf-candidates-beyond-c1.md`（§効果推定と採用確度 2026-12-17 更新）／`reference/ggpo-rollback-design.md`（Overhead A/B）／`tasks/2026-12-17-stall-vulnerability-investigation.md`（stall 機構）
+材料: `tasks/2026-12-16-perf-shortfall-candidates.md`（カウンタ実測・REMAINDER_PROF・rmd 系列）／`reference/ac-style-perf-candidates-investigation.md`（候補1-4 設計）／`reference/perf-candidates-beyond-c1.md`（§効果推定と採用確度 2026-12-17 更新）／`reference/ggpo-rollback-design.md`（Overhead A/B）／`tasks/2026-12-17-stall-vulnerability-investigation.md`（stall 機構）／`tasks/2026-12-15-perf-investigation.md`（run7 step 分解・run8b C3 917us・item2 v3 baseline・C1 adopted）
 
 ## 結論（1 行）
 
@@ -31,13 +31,13 @@ save 単体 ≤0.5ms/frame は **f-1（owned transition flag）＋e-1（spu2.ram
 | checksum（rdram hash） | 32MB | 2413-2451us（**診断 run のみ**・ObsChecksum ON） | r3 n10・**本番は遅延化され実質ゼロ**（ggpo_session.cpp:951-955・synctest のみ full coverage） |
 | load | — | N=10 avg 6114-6656us・N=60 max 38-53ms spike | loadN 53-190（run 間 variance 劇的） |
 
-**steady 合算**: step 6.25＋save 1.22 ≈ **7.47ms**＋その他 ~0.9ms（未プロファイル）≈ ユーザー背景「steady ~8.4ms/frame」（出典は記録未発見・推定整合・要検証 §1.4）。
+**steady 合算**: step 6.25＋save 1.22 ≈ **7.47ms**＋その他 ~0.9ms（未プロファイル）≈ ユーザー背景「steady ~8.4ms/frame」— item2 v3 steady **9.6ms**（pre-C1・checksum 遅延化）− C1 adopted 0.95 ≈ **8.65ms** の推定整合（8.4 の正確な出典はユーザー見積り・§1.4）。
 
 ### 1.2 state サイズ（一般基準との差）
 
 - delta entry **~7.057MB**（remainder 6.307＋dirty 0.75）／ring: N=10 ~0.44GB・N=60 ~0.88GB（delta entry basis の推算）。
 - 一般 rollback 格ゲーは state **10〜50KB** → 現行は **MB 級（~100-700 倍）**。
-- 注: ring 推算は理論値 — **実測 WorkingSet では remainder delta ON/OFF で常駐メモリ削減≈0**（slot buffer 永続・N=60 ON 2.28GB 対 OFF 2.25GB）。メモリ削減をuarに挙げる候補は「entry サイズ減」と「実resident減」を区別して記録する。
+- 注: ring 推算は理論値 — **実測 WorkingSet では remainder delta ON/OFF で常駐メモリ削減≈0**（slot buffer 永続・N=60 ON 2.28GB 対 OFF 2.25GB）。メモリ削減を挙げる候補は「entry サイズ減」と「実resident減」を区別して記録する。
 
 ### 1.3 目標予算の到達性（burst モデル: (D+1)×(step+save) ≤16.67ms）
 
@@ -50,11 +50,11 @@ save 単体 ≤0.5ms/frame は **f-1（owned transition flag）＋e-1（spu2.ram
 | **step+save ≤4ms（depth 3）** | 7.47ms | step ≤3.5ms（save 0.5 前提・-44%） | **save 設計単独では到達不可**（step 律速） |
 | **step+save ≤2ms（depth 7）** | 7.47ms | step ≤1.5ms（-75%） | 遠い（step 律速） |
 
-### 1.4 ユーザー背景数値の検証注記（確定と書かないもの）
+### 1.4 ユーザー背景数値の検証注記（2026-12-17 更新: 出典解消）
 
-- **「dirty tracking 自体の費用 ~0.9ms/frame」**: 現行記録に**対応する実測発見なし**。記録済実測は rdram dirty marking **≈0**（Overhead A/B: dirty OFF 0.7399s vs ON 0.7304s・ratio 0.9871・ノイズ範囲・`reference/ggpo-rollback-design.md` §TIMING・2026-12-09 gap-impl 期）。0.9ms の出典は要検証（ユーザー見積り・他項目との混同可能性）。f の相殺計算は **marking≈0（記録済）と 0.9ms（背景値）の両ケース**で併記する（§2-f）。
-- **「steady ~8.4ms/frame」**: 記録未発見。実測成分合算 ~7.47ms（step+save・本番 checksum 遅延化）＋その他 ~0.9ms（未プロファイル）≈8.4（推定整合）。出典は要検証。
-- **「saveState ~2ms 級」**: 記録では saveState copy ~1354us（checksum 別項目 2451us・save avg 3866=saveState+checksum）。「2ms 級」は saveState+checksum または saveFull amortization 含みの可能性 — 内訳は §1.1 を正とする。
+- **「dirty tracking 自体の費用 ~0.9ms/frame」— 出源解消**: **C3 run8b A/B 実測 917us/frame**（~12% of step・PS2X_RDRAM_DIRTY=0: step 7831→6914us・pre-C1・guest 模擬一致（eeTimers call 数一致）で検証済・perf task C3 記録）。静的解析 basis: **~229K RDRAM write/frame × ~4ns/write**（ps2MarkRdramDirty static inline）≈ 917us。**rdram 全域 marking・delta-save 必須・OFF/弱体化不可・安全削減 >0.5ms 機構なし**（C3 棄却）。旧記録「marking ≈0」（Overhead A/B ratio 0.9871・ggpo-rollback-design §TIMING・2026-12-09 gap-impl 期の wall 計測）は別期・別構成の実測で、**run8b（ newer・統制済）が現行基準**。semantic 領域限定 marking（reference/approach-native-rethink-design.md §3.1）は scope 縮小であり delta-save 意味論の弱化ではない（C3 棄却と矛盾しない・別機構）。
+- **「steady ~8.4ms/frame」— 推定整合に更新**: item2 v3 end-to-end steady **~9.6ms/frame**（pre-C1・checksum 遅延化確定・perf task baseline）− C1 adopted 0.95ms ≈ **8.65ms** ≈ 背景値 8.4（推定整合）。8.4 の正確な出典はユーザー見積りのまま（記録に明示なし・推測と明記）。
+- **「saveState ~2ms 級」— 出源解消**: item2 v3 **save avg 2052us**（saveState 2027＋checksum 15・checksum 遅延化版・pre-#2a・2026-12-15 bbcc266）≈「2ms 級」＝**歴史的数値**（pre-#2a）。現行 exe（post-#2a+C1）実測は **1208-1235us/F**（§1.1）。旧記録「saveState copy ~1354us・save avg 3866=saveState+checksum」は checksum 遅延化前の記録（§1.1 checksum 行と整合）。
 
 ## 2. 候補評価（a〜g・各 6 項目）
 
@@ -63,7 +63,7 @@ save 単体 ≤0.5ms/frame は **f-1（owned transition flag）＋e-1（spu2.ram
 ### a. ページ単位 copy-on-write／逆delta化（既存 write barrier 活用）
 
 - **機構**: 書込時に旧ページを退避（write barrier hook）→ 周期的 full save（32MB copy）を不要化し、write 基準の任意 frame 復元を可能に。既存の marking hook（`PS2Memory::write8/16/32/64/128` rdram 分岐・storeScalar ×3 site・scratchpad→rdram DMA copy・`EeScheduler::writeGuestU32`・`PS2IopHostAdapter::writeGuest`）に「old page 退避（未退避なら）を隣接」する形で載る。VirtualProtect/VEH 方式（棄却済み・診断 TU 専用）とは別物（ac-style 候補4 で区別済）。
-- **save 削減見込み**: full amortization **408.6us/F → ~0**（full save 自体が消える）。ただし **write barrier hook cost が未計測**（rdram write op/frame 数不明 — probe 必須）。hook が write 毎の分岐＋初書込 page の退避判断なら ~数-十数ns/op×write 数。write op が ~10万/frame 級なら 0.5-1ms/F の可能性あり → **削減 408us vs hook cost が損益分岐を占う**。
+- **save 削減見込み**: full amortization **408.6us/F → ~0**（full save 自体が消える）。ただし **write barrier hook cost 未計測** — **~229K RDRAM write/frame**（run8b C3 静的解析・marking 実測 917us・~4ns/write basis）が既知 → hook が write 毎の分岐＋初書込 page の退避判断なら ~数-十数ns/op × 229K = **~0.7-2.3ms/F の可能性**（見積り・hook プロトタイプ未計測）→ **削減 408us 対 hook cost の損益分岐はコスト側寄りの可能性**（採用確度は低のまま・probe 価値 = hook cost 実測＋経路網羅性監査）。
 - **load・resim への副作用**: chain 構造が base 基準→write 基準に**大改修**（候補#1 と干渉・onLoadGameState chain walk 再設計）。load 側は任意 frame 復元可能になるが、退避 page 管理（eviction・ring との統合）の設計が要る。
 - **メモリ影響**: 旧 page 保持＝現行 ring と同オーダー（追加増なし見込み・base slot 縮小で相殺可能性）。厳密値は未設計。
 - **実装規模**: **L-XL**（write barrier hook＋chain 構造変更＋retention 再設計）。
@@ -122,7 +122,7 @@ save 単体 ≤0.5ms/frame は **f-1（owned transition flag）＋e-1（spu2.ram
 
 - **f-1 owned transition flag（本命・最小変更）**: 現行は m_owned への全 RAM write で flag 設定（write8/16/32 が `m_owned[phys]=1`＋`m_ownedDirty=true` を無条件）→ skip は「save 間隔内に RAM write ゼロ」時のみ発火＝**希少**（remainder delta net≈0 の直接原因・Task 2 静的所見）。修正: **flag を実 bitmap 遷移（0→1 への変化）時のみ設定**（または content-version tracking・resim-safe 維持: flag は snapshot 一部で restore 追従＝設計済・`iop_memory.cpp:65-121`）。**変更規模 ~5-10 行**（flag 設定 site・mutation site カバーは静的確認済: write8/16/32＋alloc/fill＋reset 全 site が flag 設定・KI-42 風の見落しなし・Task 2）。**basis**: REMAINDER_PROF で owned は **changed_frames=0/3000**（battle 窓で static）→ transition flag なら skip 発火 ~100% 可能性 → **owned 2MB copy skip ≈ ~0.2ms/save ≈ 0.18ms/F**。
 - **f-2 iop.ram ページ単位 bitmap**: e-2 と同一機構（IOP write のページ単位 dirty tracking）→ skip 率向上で iop.ram 2MB copy 削減。marking 完全性リスクは e-2 と共通。
-- **相殺（marking コスト）— 両ケース併記**: (1) **記録済実測: rdram dirty marking ≈0**（Overhead A/B ratio 0.9871・ノイズ範囲・ggpo-rollback-design §TIMING）→ marking 増はほぼ無相殺。(2) **ユーザー背景値 ~0.9ms/frame**（出典要検証 §1.4）→ 0.9 が真ならページ単位細分化の相殺 large・f の net は大幅減。**どちらでも f-1 は owned 2MB のみ対象（rdram marking 経路の追加なし）なので相殺が小さい** — f-1 は rdram marking を増やさない（owned flag の設定条件変更のみ）。f-2 は IOP write 経路に新 marking を追加するため (2) が効く可能性 → probe で IOP marking コスト計測必須。
+- **相殺（marking コスト）— 両ケース併記（2026-12-17 出典更新）**: (1) **旧記録: rdram dirty marking ≈0**（Overhead A/B ratio 0.9871・ノイズ範囲・ggpo-rollback-design §TIMING・2026-12-09 gap-impl 期 wall 計測）→ marking 増はほぼ無相殺。(2) **背景値 ~0.9ms/frame — 出源解消: C3 run8b 実測 917us/frame**（rdram 全域 marking・delta-save 必須・pre-C1・§1.4）→ ページ単位細分化の相殺 large・f の net は大幅減。**どちらでも f-1 は owned 2MB のみ対象（rdram marking 経路の追加なし）なので相殺が小さい** — f-1 は rdram marking を増やさない（owned flag の設定条件変更のみ）。f-2 は IOP write 経路に新 marking を追加するため (2) が効く可能性 → probe で IOP marking コスト計測必須。
 - **save 削減見込み**: f-1 **~0.18ms/F**（owned skip・REMAINDER_PROF basis）＋ f-2 **~0.09-0.15ms/F**（iop.ram page・試算）。
 - **load・resim への副作用**: f-1 は load 側も減（chain 復元每 remainder restore が skip 対象分縮む・候補#1 の load 側増加 +0.058-0.081 を相殺する方向・remainder delta 設計 §6 記録）。resim-safe: flag は snapshot 一部→re-sim が同一 skip 決定を再現（設計済）。
 - **メモリ影響**: delta entry -2MB（owned skip 発火時）→ ring 推算減（N10 0.44→~0.31GB 等）— **ただし実 resident 減は未確認**（previous 実測: entry 減は resident に現れず・§1.2 注記）。
@@ -175,6 +175,7 @@ save 単体 ≤0.5ms/frame は **f-1（owned transition flag）＋e-1（spu2.ram
 - **候補#1（full base 間隔延長）**: a／c は #1 と chain 構造で干渉。#1 の既定化は再計測待ちのまま（perf-candidates §候補#1）。
 - **stall 検証（Phase 1 実行中・Phase 3/4 待ち）**: F/A3 は崩壊防止であり steady fps 高速化ではない（perf-candidates §stall 対策）。本調査の save/resim 削減は burst を縮める方向で stall risk に働くが（推測・§3）、steady fps 律速は step 側（§3）。
 - **弃却済み一覧（g）**: 再確認結果は §2-g。checkpoint 間引きは c に統合。
+- **アプローチ根本見直し（`reference/approach-native-rethink-design.md`・2026-12-17）**: semantic state 抽出（同 doc §3）は save scope 縮小の別機構 — dirty marking 917us は rdram 全域 marking の費用で、semantic 領域限定 marking は scope 縮小（delta-save 意味論の弱化ではなく C3 棄却と矛盾しない・§1.4）。本 doc の save 側候補（f-1 等）は独立に有効・並行キュー可能。
 
 ## 関連
 
@@ -182,5 +183,6 @@ save 単体 ≤0.5ms/frame は **f-1（owned transition flag）＋e-1（spu2.ram
 - `docs/ai/reference/perf-candidates-beyond-c1.md`（候補の効果推定と採用確度 2026-12-17 更新）
 - `docs/ai/reference/ac-style-perf-candidates-investigation.md`（候補1-4 設計・spu2.ram 128MB 上限）
 - `docs/ai/tasks/2026-12-16-perf-shortfall-candidates.md`（カウンタ実測・REMAINDER_PROF・stall 三重反証）
-- `docs/ai/reference/ggpo-rollback-design.md`（Overhead A/B: marking ≈0）
+- `docs/ai/reference/ggpo-rollback-design.md`（Overhead A/B: marking ≈0 — 旧記録・現行基準は run8b C3 917us・§1.4）
+- `docs/ai/reference/approach-native-rethink-design.md`（アプローチ根本見直し設計・semantic state 抽出/gate 移行/ソース管理/可読性）
 - `docs/ai/decisions/2026-12-17-remainder-delta-not-default.md`（remainder delta 非既定化）

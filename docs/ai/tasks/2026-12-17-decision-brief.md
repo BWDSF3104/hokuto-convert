@@ -1,6 +1,6 @@
 # 朝の判断材料 全件集約（2026-12-17 深夜 → 朝）
 
-**Status**: 判断待ち（全 8 項目・本ファイルは材料提示のみ・自己判断なし）
+**Status**: 判断待ち（旧 8 項目・うち 2 項目は 2026-12-17 決着済で実質 6 項目＋**2026-12-17 新增 2 項目（9 アプローチ根本見直し／10 save 再設計 probe）＝実質 8 項目判断待ち**・本ファイルは材料提示のみ・自己判断なし）
 **Date**: 2026-12-17
 **性質**: 判断待ち項目の集成。項目は提示順＝優先度（作業を止めている順）。各項目＝推奨＋理由＋得るもの/失うもの＋次手順＋却下時影響＋詳細参照。詳細は各 task file / decision / reference へ。
 
@@ -85,6 +85,21 @@
 - B（次点・今すぐ実装）：得るもの＝早期化。失うもの・コスト＝GGPO ライブラリ改変（socket 公開＋サーバソケット共有 STUN・backlog 記録上 本命・パッチ範囲 ~10-25 行・ソース入手済）の割に、stall で実用上不安定なまま。
 - B でない理由：socket 機構未解決（GGPO UDP ソケットはライブラリ内部）＋stall が real network で増幅。推奨が変わる条件：stall 修正で oscillation が解消確認できれば。却下時影響：外部接続未実現（LAN/loopback のみ）。
 
+### 9. アプローチ根本見直し（semantic state 抽出／ネイティブ置換／gate 移行）— 最初 probe・方針転換 判断待ち（2026-12-17 新增）
+
+調査・設計完了（`reference/approach-native-rethink-design.md`）。現行アプローチ（エミュレータ基準＋full machine save）は **depth 3/7 予算が save 側単独では到達不可**と実証済（step 6.25ms 律速・save=0 でも depth 1 上限）。見直しの主軸は semantic state 抽出（既存チャネル乗車で実装可能・漏れ検出器＝semantic hash ∥ full checksum 並行照合・確度中）／IOP 分離 gate（battle RPC audio-only は仮説未検証・確度中〜低）／gate 移行（semantic hash 主軸・確度中）／段階移行（全機構 env ゲート既定 OFF・stall Phase 1〜4 後）＋候補選定基準「ネイティブ移植の強みを使うか」更新提案（判断はユーザー）。
+
+- 最初 probe（推奨）: **post-C1 step 分解再プロファイリング**（IOP RPC トラフィック＋dirty page 分布を同一 run 同梱）。理由: step が硬い律速で、内訳が観点2/3（IOP gate・ホットパス）の sizing をすべて gate する; run7 [step-prof] observer pattern 再利用（pre-C1 既知・post-C1 未計測）; env ゲート・挙動不変; ~1 run コスト。得るもの: IOP gate／guest ホットパス native 置換の着手可否と規模判断。失うもの・コスト: .104 run 1 本（stall Phase 1〜4 後・runner 直列）。却下時影響: エミュレータ基準残留（depth 1 上限実証済）・depth 3/7 到達の可能性は一旦撤回。
+- ソース管理整備（推奨）: runner_sources mirror 再同期（**ggpo_session 621/133 行遅れ**・main.cpp/ps2_runtime 未反映・**iop_* 7 files カバレッジ gap**）＋RUNNER_SRCS リスト拡張＋自前改変 manifest 文書化（nested repo `origin/main..HEAD` = 自前改変一覧・local-only）。理由: register_functions.cpp が mirror のみ tracking の単一保全点＋ゲストコード改変の前提条件（差分追跡・再生成再適用）。タイミングはユーザー判断（push 時 vs milestone 時 — decision 2026-12-14 に「依然としてユーザー判断」と記録済）。得るもの: 保全完全性・上流分離の manifest 化。失うもの: 小（スクリプト修正＋同期実行）。却下時影響: stale mirror 残留（即時の実害なし・ゲストコード改変の前提未充足）。
+- 旧禁止「生成済み guest コード・ELF・IRX の変更」（R004/R010 調査スコープ記録）の**解除範囲はユーザー判断**（本指示はゲストコード改変をソース管理条件付きで候補 category として扱う → 未確認のまま確定扱いしない・hand-written 層優先を推奨として記録）。
+
+### 10. save 再設計の最初 probe（f-1 owned transition flag）承認 判断待ち（2026-12-17 新增）
+
+調査・設計完了（`reference/save-redesign-candidates.md`）。save ≤0.5ms/frame は組合せ（f-1＋e-1＋e-2＋N=60 または a）で境界的到達可（~380-400us/F 試算）だが、**depth 3/7 は save 設計単独では到達不可**。
+
+- 最初 probe（推奨）: **f-1（owned transition flag）**— 変更最小 ~5-10 行・basis 最強（REMAINDER_PROF owned changed_frames=0/3000 static）・resim-safe 設計済・env は既存 `PS2X_REMAINDER_DELTA` 流用。得るもの: save ~0.18ms/F 削減への最短経路検証＋skip 発火率 ≥80% かつ save 削減 ≥0.15ms/F かつゲート PASS の事前固定判定。失うもの・コスト: build 1 回＋counter A/B（.104・sample ≥2）＋決定論ゲート（.114）。却下時影響: save 現行 1.22ms/F 残留・≤0.5ms への組合せ経路が未検証のまま。
+- 項目 9 の probe（step 分解）とは**独立して並行キュー可能**（別 build/run・save 側 vs step 側）。両 design を通した単一 probe キューとする場合の推奨: **step 分解を先**（step が main 線の律速・内訳が方向を決める）— f-1 は save 側 quick win として随時投入可。
+
 ## 終わっていること（判断不要）
 
 - stall 機構の具体化（持続的 pacing oscillation・deadlock/storm ではない）＋修正候補 E/D2/A3/F の実装可能レベル設計＋D2 閾値 offline 検証（clean 非発火 margin 41%・doomed 8/8 発火）＋H4 反証検証（機構仮説支持・因果判定は E 待ち）＋実装前レビュー（exit 3 伝播正常・D2 設計ギャップ発見・F valve 64-append 推奨・単一 build 案）— すべて記録済（stall task file）。コード変更なし・run なし・.114 非接触。
@@ -105,4 +120,6 @@
 - spu2.ram probe（項目 7）: `docs/ai/reference/memory-reduction-investigation.md`＋perf task file（設計・IRQ 計装前提）
 - 乖離機構(i)（項目 4）: `docs/ai/reference/divergence-mechanism-i-fix-design.md` §5（最小変更案・本命方式＝自前 resim カウンタ・ユーザー決定 2026-12-17）
 - ホールパンチ（項目 8）: `docs/ai/decisions/2026-12-16-external-connection-tonight-cancelled-stun-mqtt-premise.md`＋`docs/ai/reference/nat-stun-mqtt-implementation-design.md`＋backlog 保留項目(3)
+- アプローチ根本見直し（項目 9）: `docs/ai/reference/approach-native-rethink-design.md`（§12 推奨順序・§11 候補評価表）＋task `docs/ai/tasks/2026-12-17-approach-native-rethink.md`
+- save 再設計（項目 10）: `docs/ai/reference/save-redesign-candidates.md`（§5 probe 計画）＋task `docs/ai/tasks/2026-12-17-save-redesign-investigation.md`
 - 現行状態の正典: `docs/ai/current-task.tsv`（perf task 行・stall task 行）
