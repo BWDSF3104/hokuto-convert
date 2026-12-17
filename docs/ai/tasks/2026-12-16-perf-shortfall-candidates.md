@@ -813,6 +813,15 @@ gate ✓・itrace ✓（機構 (i) SUPPORTED）・pkg 組立 ✓・ランチャ�
 - 既定化（ON/N=30/N=60/いずれも）は**ユーザー判断のまま**。自己判断で既定化しない。
 - 推奨: **remainder delta ON を現時点で既定化しない**（理由: benefit 測定不可 delta-alone ≈ 0＋shortfall を cover しない。不安定は delta 起因でないが pre-existing stall 脆弱性が全構成に存在し個別調査要）。性能必要なら spu2.ram 省略 probe（設計済み・未実装）を朝の判断材料として検討。
 
+## 補足 — probe 数値整合確認（2026-12-18・既存ログのみ・新規 run なし・判断材料更新のみ）
+
+- **出典**: `scratch/probe_stepdeep_104_p1_e_off_a1_seat1_err.log`（battle 窓・e_off・12:1x JST）: `[save-prof] saveFull n=1664 avg_us=4403 | saveDelta n=15052 avg_us=955 dirty_avg_us=136 remainder_avg_us=819 dirtyPages_avg=183`／remainder sections = `iopSubsystem=738` us/save 支配（他 vuInterpreter 28・codeRegions 13・scheduler 12・vuCodeData 6・rpcSifAudio 5 ほか小計）／`[step-prof] dispatch n=246203012・iopFlush n=8986695 avg_us=0`（1/61 sampling）。
+- **per-frame save amortize**: saveFull は saveDelta 比 ≈ 1/9 frame（1664/15052）→ 4403/9 ≈ 489us/frame＋saveDelta 955us/frame ≈ **save 合計 ≈ 1.44ms/frame ≈ 6.249ms baseline の 23%**。
+- **整合判定（棄却）**: 「step 6.249ms/frame の未分解 ~4.3ms ≈ save 成分」仮説は **probe 数値で棄却**: saveFull 4.4ms は per-event（~1/9 frame amortize）であり per-frame ではない。per-frame save ≈ 1.44ms のみ。未分解 ~4.3ms の主因は guest 実行 hot path（dispatch 0x25xxxx-0x29xxxx・top15/top3=29.4%）＋RPC audio 等であって save ではない。
+- **候補#1／N=30**: #1-alone +0.080／N=30 +0.064 = shortfall 0.12 を BELOW（cover 不能・既存記録どおり整合）。combined +0.200 は 1 sample・noise 可能性大（不変）。
+- **spu2.ram 省略 probe（~0.2ms/save・設計済み未実装・IRQ 計装前提）と owned 2MB skip（static・changed_frames=0/3000）の桁整合**: iopSubsystem 738us / ~6-8MB copy ≈ 0.1ms/MB → 2MB block ≈ 0.2ms/save で両候補とも同桁。**両者実現でも単独では shortfall 0.12 を reliably cover しない可能性**（0.2ms は上限見込み・IRQ 計装コスト控除前）→ 朝の判断材料・実装しない（ユーザー指示）。**シングルにしか効かない案は主候補にしない**（ユーザー指示: 両候補とも online save 成分であり online 経路で効くため主候補適格だが、 tonight の主線は field 級 y／semantic state）。
+- **probe 膨張注記**: probe run の step 絶対値は計装膨張 ~5-6%（dispatch 0.4%＋RPC 0.5%＋dirty 4.8%）を含む。baseline = judgment build 6.249ms。分解比率・分布形状・RPC sizing は影響なし。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除
