@@ -412,6 +412,8 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 
 **窓レイアウト（step2_CAL・1 run）**: setup DOWN 3000-3075／START 4500-4540／RIGHT 6500-6650。command window W = 8000 + i*160（i=0..9・10 commands・8000-9440）。per window: motion W+0〜W+25・capture W+5..W+65・control W+80〜W+105・capture W+85..W+145。Target 10000。dump 不要（表示領域で判定）。投入は .104 直列遵守（E5 完了後）。
 
+**run 投入履歴**: step2_CAL_run 初投入は失敗（exit 1・elapsed 0s・wrapper param 束縛: `-DumpFrames ""` は mandatory param に空文字をバインド不可・`step2_scenario_run.ps1` param 定義・成果物なし・runner 未起動）→ **step2_CAL_run2 再投入**（pid 1948・log `scratch/step2_CAL_run2.log`・`-DumpFrames 99999`＝未到達 frame で dump 無し・完了は通知駆動）。
+
 **表示領域（640x478・修正後座標は「表示領域 crop 検証・修正・再判定」節が正典・較正時固定）**: metric: changed_px＋color mask（boost 充填 magenta・health orange/yellow）＋star は icon 状態 visual。**既知の限界**: boost 充填は color mask 曖昧（全画面 visual ベース）・star_p1 の changed_px は背景 overlay ノイズで星 metric に使わない・health_p1 の orange count は texture shimmer で信頼外。
 
 **既知の実信号（E3/E4 検証済・2026-12-17）**: health_p2 orange 425→122（E3 f8150→f8650・バニシング hit 5 回で P2 体力減少＝display 領域差分で確認）／E4 対照（攻撃なし）は stars・boost・aura ほぼ 0 変動（noise baseline）。health_p1 orange 462→385 は意味未確定（shimmer か実減少か・較正時確認）。
