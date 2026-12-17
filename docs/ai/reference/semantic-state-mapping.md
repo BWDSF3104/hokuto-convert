@@ -636,3 +636,48 @@
 - **+0x6c**（P1 のみ・単発 transient 7000 のみ）: scratch/temp 疑い・**除外**。
 - **battle-entry で初期化され一定の残**（+0x00/+0x04/+0x08/+0x24/+0x50/+0x54/+0x60/+0x64/+0x74/+0xb4(1.1)/+0xb8(0.3)/+0xbc/+0xc4/+0xc8/+0xcc/+0xd0/+0xe8: 5600 のみ変化・以降 constant）: dynamic state でなく **config/identity/pointer**（rollback 価値低・dynamic field 候補でない）。
 - **結論**: dynamic blind spot は +0x18/+0x5c/+0x68/+0x70 に絞れるが**意味はいずれも未確定**（field 確定はしない・runner 変更なし）。漏れ検出は引き続き semantic hash（確定 field）∥ full crc（全 rdram）の連言で bound（確定 field 外は semantic hash 盲点）。
+
+## 補足 14v — entity record dynamic 候補 +0x18/+0x5c/+0x68/+0x70 の絞り込み（f140714 後続・2026-12-18・オフライン／静的のみ・runner 変更なし・field 確定なし）
+
+**データ／方法**: v5 dump 全 23 frame＋`tools/analysis/entity_candidate_narrow_scan.py`（docs/ai/tmp/step2_18_5c_ptr_scan.py から工具化）＋出力 `docs/ai/tmp/step2_18_5c_ptr_scan_out.txt`＋Ghidra `entity_base_trace`（FUN_001cd480／FUN_0013ab40／FUN_001cdbe0）静的照合。**cross-host 再実行 identical**（.114 precheck PASS・recording 非接触・判定 exe 非上書き・`C:\Build\hokuto_xcheck`・diff は dump-dir 行のみ）。**supersede**: 補足 14u の blind spot 3 bullet（+0x18/+0x5c/+0x68/+0x70）は本補足で refinement（候補仮説を更新・未確定点は未確定のまま）。
+
+### +0x5c（refinement: per-frame 条件付き tick counter・単位=frame・位置/速度 accumulator ではない）
+
+- **根拠**:
+  - i16 view: 連続区間 delta_u16 == frame gap（ratio=1.000・950 frame idle 7240→8190 含む）→ per-frame tick。
+  - 条件付き: 一部 window で ratio<1（P1 6000→7000=0.300・P2=0.456・8205→8215=0.700・8245→8260=0.733・P2 mirror）→ 増分が state で gating。
+  - reset（小値へ復帰）: 両 player at hit landing（~7160: P1 447→32・P2 863→33）／per-player at jump start（P1 8205: 1062→2・P2 8305: 1163→2）and landing（P1 8245: 34→1・P2 8345: 34→1）／battle entry 近傍 start（5600=79・pre-battle 5000/5500=0＝record zero）。
+  - 位置/速度でない: X/Y/velX/velY delta と相関なし（airborne は弾道で velY≠0 だが ratio 1.000／walk は X ramp だが ratio 0.3/0.456 ≠ vel 形状）。「i32 負域」（0xFFFF00xx）は u32 を i32 読取した artifact・i16 view は小正値。
+  - 静的照合: FUN_001cd480（entity_base_trace）が short +0x5C を条件付き increment（(uVar3&0x600)!=0 ∧ (+0x08 bit0==0 ∨ FUN_00208270(+0x0E)!=0)）→ 条件付き tick と整合；reset は同関数外（state 遷移側）。
+- **単位候補**: **frame（tick）**。
+- **未確認**: gating 条件の正確な形（FUN_001cd640 uVar3 & 0x600／+0x08 bit0／FUN_00208270 のいずれが効くか）／reset trigger の全集合（hit・jump start・landing 観測・他未知）／意味（stance/move window の frame 数か・未知）。
+
+### +0x18（refinement: chunky な per-player event counter・per-frame でない・距離/速度/hp 比例でない）
+
+- **根拠**:
+  - セグメント内 static（例 P1 7160-8190 一定 1465・950 frame）＋離散 state event での chunk 増分: intro 終端（~6000: P1 431/P2 171）／round start（~7000: 990/575）／hit（~7160: 1465/1464 両）／per-player jump start（8205: +1075 / 8305: +1176）／airborne（+3）／landing（+38/+42）／post-landing（+4）。
+  - mirror だが非同一（hit で 475 vs 889・press で 1075 vs 1176）→ per-player だが shared でない。
+  - f32 view = denormal（~0）→ 整数 u32 counter で float でない。
+  - per-frame でない（950 frame idle static）；X/Y/vel delta 比例でない（walk 6000→7000 dX=336.5 に対し d18=559）；hp 比例でない（P1 damage 0 だが 7160 で d18=475＝own attack event）；raw input duration 比例でない（press 15 frame で +1075）。
+- **候補（推測）**: 未知単位での cumulative action/animation timeline または event counter。
+- **未確認**: 意味と単位（animation frame 蓄積か／move script position か／effect/particle id か）。
+
+### +0x68/+0x70（refinement: per-player per-phase substructure pointer・nested pointer・target は phase-stable）
+
+- **根拠**:
+  - per-instance pointer（P1≠P2・entry 後全 frame）；pre-battle zero（record zero）；battle entry（5600）で一度設定・6000 で idle 値へ再設定；idle 中 static。
+  - phase 切替は per-player jump 序列で 4 variant: idle → press（8205/8305）→ airborne（8215-8240/8315-8340）→ landing（8245/8345）→ post-landing idle 値へ復帰（8260/8360）。＝grounded/airborne だけでなく press/landing も含む。
+  - target band: +0x68 → 0x00AAxxxx-0x00ABxxxx（mid-low band・health 0x00AAED58/0x00AB0D78 と同一 64KB 領域）；+0x70 → per-player subregion 0x0127xxxx（P1）/ 0x01B1xxxx（P2）。
+  - target head = さらなる pointer（nested chain: +0x68 target head → 0x001FFxxx-0x002000xx pair／+0x70 target head → 同一 per-player 領域 +8 stride pair）。
+  - target content は phase 内 stable（idle head は 6000-8190 と 8260-8360 で一定／airborne head は 8215-8240 で一定）→ per-phase canonical variant slot（idle target は landing 後 reuse）。
+- **indirect capture portability 結論**:
+  - raw pointer 値 = instance address（per-player・heap/mid-low）→ **instance 間非移植**（address space は instance 依存）。
+  - 指先 content = phase-stable variant data → portability のため: (a) 指先領域 content を保存（bounded・per-phase）または (b) phase/state id ＋ per-instance base を保存し load 時 pointer を再導出；nested pointer は bounded 再帰 copy または canonical 再導出要。
+  - **未確認**: target の正確な意味（animation/mesh/bone variant table か）／target が instance 間で per-phase canonical slot か（v5 は単一 instance → cross-instance 未検証）／nesting 深度。
+- **静的照合**: entity base = record+0x2c・FUN_001cdbe0 table 0x2FC500（既知）；+0x68/+0x70 は entity_base_trace で名前付きでない → 意味は未確定のまま。
+
+### まとめ（根拠／未確認の分離）
+
+- **根拠**: 各 field の counter 形状・reset/switch event・band・nested pointer・phase stability・cross-host identical（上記）。
+- **未確認（全て）**: +0x18 の意味/単位；+0x5c の gating/reset/意味；+0x68/+0x70 の target 意味/canonicity/nesting；cross-instance portability 検証（単一 instance）。
+- **field 定義確定はしない・runner 変更なし・units/scale secondary・七星 lamp 保留維持**。

@@ -1,9 +1,9 @@
 # 主線2: semantic state 抽出 probe（Semantic State Extraction Probe）
 
 **Date**: 2026-12-17
-**Status**: 進行中（semantic state 主線完了＋blind spot 縮小解析: entity record 確定 field 外 dynamic 候補＋0x18/+0x5c/+0x68/+0x70 を特定も意味未確定・field 確定せず。perf 側 dispatch×step 再照合＋phase 寄与 bound（IOP [0,1.0]ms／residual [5.2,6.25]ms／per-dispatch 0.41-0.56µs）。残は units/scale px（解釈用）＋七星 lamp（保留）＋headless probe/実装/per-phase probe はユーザー判断待ち）
+**Status**: 進行中（f140714 後続: +0x18/+0x5c/+0x68/+0x70 絞り込みを mapping 補足14v に記録・意味未確定・field 確定せず。.114 cross-host identical。headless probe/実装/per-phase probe はユーザー判断待ち）
 
-**Next Action**: 記録整合＋commit/push＋件数報告。.114 は不使用（dump .104 ローカル・静的解析・build/probe なし）。headless probe 実施・semantic state 実装・per-phase probe run はユーザー判断待ち
+**Next Action**: f140714 後続記録済（mapping 補足14v＋task 節＋工具 tools/analysis/entity_candidate_narrow_scan.py＋.114 cross-host identical・recording 非接触・判定exe非上書き）。判断待ち: headless probe／semantic state 実装／per-phase probe＋+0x18/+0x5c/+0x68/+0x70 の field 確定には runtime 証拠（write-trace／GPR logging）要＝別判断。units/scale secondary・七星 lamp 保留維持
 ## 目的
 
 native-first 移行（`reference/approach-native-rethink-design.md`）の主線 step2。ゲストコード改変を最小化しつつ、GGPO ロールバックの保存対象を **full rdram snapshot（32MB）から semantic state（主要状態 KB級）へ** 移行する前提として、ゲームの semantic state（位置・体力・タイマ・ゲージ・record 等）のメモリ上の場所（アドレス↔意味）を特定する。目標は完全抽出の証明ではなく **主要状態 KB級抽出＋漏れ検出＋安全網で実対戦 desync しない水準**（ユーザー確定 2026-12-17）。
@@ -887,6 +887,13 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 - **units/scale（解釈用 secondary・未確定維持）**: raw 力学は確定（X 速度 3/frame・Y 速度初期 −11.1・重力 1.1/frame²・歩行等速・ジャンプ高さ 190 units）。**px 換算は未確定**（sprite px anchor 信頼性限界・world x scale undecidable と同系統）。**save/restore は raw 値で十分＝units は解釈用のみ（rollback ブロックでない）**。**七星 lamp は保留維持**（ユーザー指示）。既定化・方針変更は行わない。
 - **.114 online seat blocker 本診断（root cause 特定・2026-12-18・blocker は環境制約として残置）**: 事前確認 PASS（.114 host gate recording=False・free 26.7GB・.114 GS dll/resources/python/firewall 25500-25501 あり・dev tree exe sidecar manifest flagcheck PASS＝gate RELEASE_OK）。**seat1(.104・release-ltcg・peer .114:25501)＋seat2(.114・dev exe・peer .104:25500) 同時起動 run**: seat1 は session started（`peer=192.168.2.114:25501`・delta-save ON）後 **`waitForPeerSync: timeout after 90000ms (peer never reached RUNNING)`＋`loop end frames=6501 inBattle=0`** で自己終了（exit 0）＝peer 未接続・対戦未到達。**seat2 は runner が headless で GLFW window 作成直後に abort**: フォアグラウンド完全出力で `launch-runner: operation=run result=failure exit= fail_at=runner`・out log 572B は `WARNING: GLFW: Failed to determine Monitor to center Window` で終端・**stderr 空**・12/15 stale log と同一内容＝常時同箇所失敗。**原因＝headless .114 に表示 window が無く runner が window 作成で abort（空 stderr のため「サイレント終了」に見えた）**。接続待ち／引数／ポート／firewall ではなく **runner 側 headless 表示制約**。**harness/launcher 側最小修正では解消不能**（virtual display／インタラクティブセッション or headless runner mode のコード/方針変更＝ユーザー判断）。判定 exe／正典 release exe 非上書き・録画プロセス非接触維持。対戦到達は独立証拠（seat1 session＋seat2 window-abort）で判定（フラグ単独不使用）。
 - **todo stale**: 再確認＝なし。
+
+### f140714 後続: +0x18/+0x5c/+0x68/+0x70 絞り込み＋.114 cross-host 再実行（2026-12-18・オフライン／静的のみ・runner 変更なし・field 確定なし）
+
+- **解析**: `tools/analysis/entity_candidate_narrow_scan.py`（docs/ai/tmp/step2_18_5c_ptr_scan.py から工具化）＋出力 `docs/ai/tmp/step2_18_5c_ptr_scan_out.txt`（v5 dump 全 23 frame）＋Ghidra `entity_base_trace`（FUN_001cd480／FUN_0013ab40／FUN_001cdbe0）静的照合。結果は `reference/semantic-state-mapping.md` **補足 14v** に根拠／未確認分離で記録（補足 14u の blind spot 3 bullet を supersede）。
+- **要点**: **+0x5c** = per-frame 条件付き tick counter（単位=frame・hit landing／jump start／landing で reset・位置/速度 accumulator ではない・「i32 負域」は u32 誤読 artifact）／**+0x18** = chunky な per-player event counter（per-frame でない・距離/速度/hp/input duration 比例でない・意味・単位未確認）／**+0x68/+0x70** = per-player per-phase substructure pointer（idle/press/airborne/landing の 4 variant・nested pointer・target content は phase 内 stable・raw pointer は instance 間非移植 → indirect capture = 指先 content 保存または phase id＋base 再導出・target 意味未確認）。
+- **.114 cross-host 再実行（使用）**: precheck PASS（cpu 0%・recording=False・free 26.7GB・next recording 881 分先・python あり）→ `C:\Build\hokuto_xcheck` に dump 23 件＋スクリプトコピー・py 実行・出力 diff = dump-dir 行のみ＝**identical**（cross-host 再現性確認）。録画プロセス非接触・判定 exe 非上書き・build/probe なし。.114 側 scratch コピー（dump 736MB）は `C:\Build\hokuto_xcheck` に保全（削除は別判断）。
+- **units/scale secondary・七星 lamp 保留維持（変更なし）**。field 確定（+0x18/+0x5c/+0x68/+0x70 の意味）には runtime 証拠（write-trace／GPR logging）要＝別判断。
 
 ## 関連
 
