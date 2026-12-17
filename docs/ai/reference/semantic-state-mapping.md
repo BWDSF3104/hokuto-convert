@@ -34,6 +34,13 @@
 | 0x2E64A0/0x2E64A4/0x2E64A8/0x2E64AA/0x2E6524/0x2E6528/0x2E652C 読出＋0x315970/74/78/7A 書込 | guest 領域 0x288328-0x2883a4（登録 entry sub_00287CB0@0x288318・register_functions slot 401604） | lw/lhu で 0x2E64xx-0x2E65xx ペア読出→sw/sh で 0x315970-7A 書込（ps2TraceGuestWrite 付き・part_014:2254-2349）＋gp-0x7A28（=0x2FC648）読出＋`sll 2` | **推測**: 構造体ブロック（0x2E64xx・float/uint16 ペア）を traced mirror 領域 0x31597x へ pack/copy する転送処理。位置・パラメータ mirror の有力候補。未確定 |
 | 0x3088D0 | sub_0011F540（0x11f540-0x11f620・part_000:126875-127174・参照 126908/127099） | FAST_READ32（allocator 制御 block） | 境界マップ済。sub_0011F540＝**allocator 破棄関数**（AGENTS.md 既知 fact func_11F540 destroy）と整合 |
 
+## Step 4 アドレス級動的安全認（第 1 ラウンド・2026-12-17・negative 結果）
+
+- **probe**: `docs/ai/tmp/step2_addr_probe.py`（scratch・gitignore）で Run A dump を frame 比較。対象候補: 0x309A00・0x2FC588・0x2FC270・0x2E64A0/A4/A8/AA・0x2E6524/28/2C・0x315970/74/78/7A・0x2E67D0-F4（float 配列 10 件）・0x322BA0+i*64（uint16・i=0..7）。
+- **結果（6200 vs 6500 および 6500 vs 7000・いずれも）**: 全候補 **static**（変動 dword なし）。0x2E64A4=0x50434947（ASCII タグ）・0x2E6524=0xFFFFFFFF・0x2E6528/2C=0x0000FFFF・0x2FC588=0x00308A50（ポインタ値）・0x322BA0 表は i=7 のみ 1・float 配列は全 0.0・0x31597x は全 0。
+- **解釈**: 現行の静的候補は **接近移動（S1・capture f6500 離間→f7000 隣接）で変動する位置状態ではない**。位置状態は候補外（heap 領域 0x1Cxxxxx-0x1Fxxxxx または 0x2Cxxxx-0x2Dxxxx 等の動的/BSS 領域）の有力候補（**推測**）。
+- **次**: Run A の S1 固有変動ページ（diff レポート 52 ページ）を page 級スキャンし、移動と整合する float ペア（片軸単調 delta）から位置アドレス候補を特定 → 本表へ昇格（推測明記のまま）。
+
 ## 未解決（Step 3-4 残）
 
 - dirty 集中領域 0x1fef000（heap 終端近傍・38%）の書き込み元関数特定: **静的には immediate 構成不在**（generated 全 part で `lui/ori/addiu 0x1fef` の即時数構成 undiscovered・part_008 の 0x1fef00 系ヒットは guest PC＝コード空間で rdram データページと無関係）。pointer ベース書き込みのため静的 immediate 検索では特定不能 → **動的 write trace（0x1fef000 宛）が必要**（現状 trace 未有効）。upper heap（callback floor 0x1F00000 と hard limit 0x2000000 の間）の per-frame scratch/work buffer 推測。
