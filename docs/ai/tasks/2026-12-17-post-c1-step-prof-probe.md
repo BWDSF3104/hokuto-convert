@@ -1,6 +1,6 @@
 # post-C1 step分解再プロファイリング probe（内訳・IOP gate sizing・guestホットパス特定・dirty分布同梱）
 
-**Status**: 進行中（後続6項目 項目3 性能probe実施順序設計＋runbook §2 用意＋P2 bound再計算検証 PASS: 既存probe seat logから [0.909,1.212]/width0.303/RPC0.0346/dispatch11.8K/iopFlush468 全再現（9/9・tools/analysis/p2_bound_recompute.py）＋seat2独立[0.900,1.201]±0.003＋P1/P3 bound再計算 PASS: band [3.61,5.31] width 1.70・P3 width 0.708・point 4.83 再現（中間値 4.85→4.856 記録側更新・tools/analysis/p1_p3_bound_recompute.py）— 推奨順序 P2→P1→P3・最小組合せP1+P2・D1 build出力判断（decision-brief 11e）— probe実施/build/既定化なし）
+**Status**: 進行中（後続6項目 項目3 性能probe実施順序設計＋runbook §2 用意＋P2 bound再計算検証 PASS: 既存probe seat logから [0.909,1.212]/width0.303/RPC0.0346/dispatch11.8K/iopFlush468 全再現（9/9・tools/analysis/p2_bound_recompute.py）＋seat2独立[0.900,1.201]±0.003＋P1/P3 bound再計算 PASS: band [3.61,5.31] width 1.70・P3 width 0.708・point 4.83 再現（中間値 4.85→4.856 記録側更新・tools/analysis/p1_p3_bound_recompute.py）＋第四批: 性能probe判定基準 事前固定（runbook §2.5・P2残存≤0.05/P1各≤0.10/P3≤0.02・sampling overhead ≤3% of step・再run条件6）＋P4（vifgif sub-split）は既存ログから不可（vifgif_ns 単一集約 cumulative・GIF/VIF/DMA sub-counter＋battle snapshot 要）— 推奨順序 P2→P1→P3・最小組合せP1+P2・D1 build出力判断（decision-brief 11e）— probe実施/build/既定化なし）
 **Date**: 2026-12-17
 **Next Action**: ユーザー判断待ち: per-phase probe の実施可否（runbook §2 用意済・P2 bound再計算検証済 — 承認後そのまま実行可能・推奨順序 P2→P1→P3・最小組合せ=P1+P2で0.35ms shortfall帰属・D1判断（判定exe別出力 vs releaseツリー増分上書き+build前backup・11e））・性能残bound（~0.35ms shortfall）の追跡。本タスクではprobe実施・build・既定化はしない（記録のみ）。semantic側第二批（round-trip/analyzer/D1-D3）はsemantic task＋runbook参照。
 

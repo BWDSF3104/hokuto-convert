@@ -94,7 +94,7 @@ PS2X_RDRAM_WRITE_TRACE_RANGE=0x30ba48-0x30ba4c
 [ev4] f=<frame> p1act=<v> p2act=<v> tsig=0x<hash> ssig_P1=0x<hash> ssig_P2=0x<hash>  # per-frame or 1/61・tsig=type_entry[0/1] key/sub/sub_act head・ssig_P1/P2=+0x68 指先 head 64B（per-player・+0x68 entry は action 由来 (mapping:827) のため (player,act) で grouping）
 ```
 
-**[2026-12-18 補正（項目3・第二批拡張）]**: [ev4] は act field＋per-player ssig を含む（単一 ssig＋act 無しでは (player,act) 群での安定性判定が不可だったため）。機械判定プロトタイプ = **`tools/analysis/e1_e4_log_analyze.py`**（合成 fixture 自己テスト `--selftest` **23/23 PASS**・境界ケース含む: 1/61 sampling（E1/E4 sparse）・欠落行（gapped onset・E3 all-gapped→INDETERMINATE）・run 途中開始（mid-start PRE-RUN/onset）・state-load 相関境界（ok=0 非相関・行順独立・隣接 frame））。判定ロジック: E1 = live（p64≠0 ∧ t10≠0）frame の乖離 onset＋変更側（PRE-RUN 分岐: 初 live frame で既に乖離 → snapshot/load 側）／E2 = tb 変化 frame（[ev2] 行に RIP は含まない・「who」は KI-42 aggregation table を /MAP symbolize）＋`[state-load] frame=` 相関／E3 = tick stall（連続 frame で tick delta=0）∧ timer>0 相関・slot↔player mapping は両 mapping（s0↔P1／s0↔P2）を相関から推定（mapping:785 rec+0x0E=slot idx P1=0/P2=1 で確定済・analyzer は検証として再推定）／E4 = tsig 一定 ∧ ssig が同一 (player,act) 群内で stable。
+**[2026-12-18 補正（項目3・第二批拡張）]**: [ev4] は act field＋per-player ssig を含む（単一 ssig＋act 無しでは (player,act) 群での安定性判定が不可だったため）。機械判定プロトタイプ = **`tools/analysis/e1_e4_log_analyze.py`**（合成 fixture 自己テスト `--selftest` **34/34 PASS**・第四批異常系拡張: 重複 frame 行／順序逆転／壊れ行／空ログ／E2 ev-only→INDETERMINATE 或 caveat・§1.5・境界ケース含む: 1/61 sampling（E1/E4 sparse）・欠落行（gapped onset・E3 all-gapped→INDETERMINATE）・run 途中開始（mid-start PRE-RUN/onset）・state-load 相関境界（ok=0 非相関・行順独立・隣接 frame））。判定ロジック: E1 = live（p64≠0 ∧ t10≠0）frame の乖離 onset＋変更側（PRE-RUN 分岐: 初 live frame で既に乖離 → snapshot/load 側）／E2 = tb 変化 frame（[ev2] 行に RIP は含まない・「who」は KI-42 aggregation table を /MAP symbolize）＋`[state-load] frame=` 相関／E3 = tick stall（連続 frame で tick delta=0）∧ timer>0 相関・slot↔player mapping は両 mapping（s0↔P1／s0↔P2）を相関から推定（mapping:785 rec+0x0E=slot idx P1=0/P2=1 で確定済・analyzer は検証として再推定）／E4 = tsig 一定 ∧ ssig が同一 (player,act) 群内で stable。
 **env 名／ログ接頭辞衝突チェック（2026-12-18 静的 grep・照合済）**: `PS2X_SEMANTIC_EVIDENCE`／`PS2X_SEMANTIC_STATE`／`PS2X_STEP_PHASE_PROF`・`[ev1]`〜`[ev4]` は **ソース未使用＝衝突なし**。既存接頭辞 `[state-load]`（main.cpp:741/745・online 2350/2360）・`[step-deep]`（ps2_frame_prof.cpp:320/337）・`[step-prof]`（同:220）・`[scene-trace]`/`[rdram-dump]`/`[input:script]`/`[local]`/`[online]` は存在し `[ev*]` と衝突なし。analyzer の `[state-load]` regex は ok=1 のみ照合（ok=0 行は非相関・fixture 済）。
 
 ### 1.5 証拠・成功／失敗判定（E 毎）
@@ -112,6 +112,13 @@ PS2X_RDRAM_WRITE_TRACE_RANGE=0x30ba48-0x30ba4c
 - **E4**: template 署名が battle 中 stable → scheme(b) template 条件支持。判定 = **tsig 一定 ∧ ssig が同一 (player, act) 群内で stable**（+0x68 entry は action 由来 mapping:827 → act 無しでは群判定不可・[ev4] に act field 含む・2026-12-18 補正）。
   - 成功: tsig constant＋ssig per-(player,act) stable（state 遷移・variant 別 に安定）。失敗: tsig 変化 → type table 動的；ssig が同一 (player,act) 内で変化 → template 動的（scheme(b) 崩壊 → scheme(a) 側へ）。
   - 注: ssig の +0x68 指先 head = state table head 領域（template・P1/P2 先頭 4 値同一を .104/.114 検証済 2026-12-18・per-player ssig_P1/ssig_P2 として計装）。群が single-sample のみ → INDETERMINATE（安定性証拠不足・walk/act 多様性の多い窓で実施）。
+- **入力異常系の扱い（第四批項目3・analyzer `integrity_check`＋selftest・2026-12-18）**: 不正入力では誤判定ではなく **INDETERMINATE へフォールバック**する —
+  - (i) **重複 frame 行**（同一証拠内で同じ f が再出現）→ INDETERMINATE「data integrity: N duplicate frame rows」。
+  - (ii) **frame 順序逆転**（f が減少。gap は合法＝1/61 sampling は frame を飛ばすがあるが、順序逆転は不正）→ INDETERMINATE「N frame-order reversals」。
+  - (iii) **壊れた行**（[evN] マーカーはあるが RX parse 失敗＝field 欠落・数値でない値）→ INDETERMINATE「N corrupted/unparseable rows」（parse 不可行を黙ってスキップせず整合性違反として扱う）。
+  - (iv) **空ログ** → 各 E「INDETERMINATE: no [evN] lines」。
+  - (v) **E2 ev 行のみ（[state-load] 行なし）** → tb 変化ありなら SUCCESS(mid-run) だが **caveat 付与**（「no [state-load] rows — load-writer 独立未確認。run が StateLoadAt 使用ならログ完全性を確認。cold-boot run は無しで合法」）＝黙 assumption にしない。
+  - いずれも `--selftest` 合成 fixture で覆盖（第四批追加: 重複／順序逆転／壊れ行 non-hex＋欠落／空ログ×4／E2 ev-only caveat）。既存 22 件＋新規 12 件＝**selftest ALL PASS**。
 
 **決定論ゲート**: `PS2X_SEMANTIC_EVIDENCE` OFF の同一ツリー baseline run（同入力同 target）state hash が ON run と一致必須。不一致 → 計装が実行に影響（使用前に fix・証拠run は判定に使わない）。
 
@@ -157,6 +164,45 @@ PS2X_RDRAM_WRITE_TRACE_RANGE=0x30ba48-0x30ba4c
 
 - **P1+P2**（P2 = transfer+GS boot バイアス補正・P1 = 支配的 dispatch/idle 分割 primary）。**P3 は iopFlush 精度が要れば推奨**（優先低・point 見積り 0.4-0.5 使用可・小項）。
 
+### 2.5 判定基準 事前固定（第四批項目4・2026-12-18・「何が測れたら成功か」の数値事前固定・実施は別判断）
+
+**shortfall 基準**: ~0.35 ms/F（性能残 bound の帰属対象）。P2 transfer+GS bound width 0.303 ≈ 0.35 の 86%（§2.1）→ P2 未解決なら transfer+GS 単独で shortfall の大半を mask 可能。帰属分解像閾値＝各 phase の残存不確実性を 0.35 の十分小さい割合いに（P2 ≤0.05＝14%／P1 ≤0.10＝29%／P3 ≤0.02＝6%）。
+
+**P2 成功基準（transfer+GS battle point）**:
+- 判定: battle-entry snapshot で transfer+GS battle-only point。残存 width ≤0.05 ms/F（whole-run [0.909,1.212] width 0.303 → ≤0.05・~84% 縮小）。
+- 理由: 0.303≈0.35 の 86% → point 化しない transfer+GS は shortfall を mask。≤0.05＝0.35 の 14% → transfer+GS 寄与が判定可能（shortfall を説明するか）。
+- 正規化: sum(phases)+idle==6.249（残差 ≤0.05）。
+- 反証/分岐: battle point ≈0.909±0.05 → boot バイアス最小（battle≈whole-run）→ shortfall は transfer+GS 由来でない（P1 dispatch/idle へ）。≈1.212±0.05 → boot 汚染だった（battle transfer+GS 高位）。
+
+**P1 成功基準（dispatch/idle point・primary 帰属）**:
+- 判定: dispatch point＋idle point。各残存不確実性 ≤0.10 ms/F（band [3.61,5.31] width 1.70 → 各 component ≤0.10・~94% 縮小）。
+- 理由: dispatch+idle＝step の 57-85%（支配的）。≤0.10＝0.35 の 29% → shortfall を dispatch 側／idle 側に帰属可能。
+- 正規化: sum(phases)+idle==6.249（残差 ≤0.05）。
+- 反証/分岐: idle_point≥0.35 → shortfall 全額 idle 側（帰属＝idle 最適化・dispatchでない）。dispatch_point≥0.35 → dispatch 帰属。両方 <0.35 → shortfall 分散（P2/P3 併用で帰属）。
+- sampling overhead: rdtsc batch＋1/61 → overhead ≤3% of step（≤0.19 ms/F）・目標 ≤1%（≤0.06）。>3% → 計測無効（より lighter sampling へ再計装）。
+
+**P3 成功基準（iopFlush point・refinement）**:
+- 判定: iopFlush point（ns 精度）。残存不確実性 ≤0.02 ms/F（量子化 [0,0.708] width 0.708 → ≤0.02・~97% 縮小）。
+- 理由: 0.708>0.35 → iopFlush 単独で shortfall を mask 可能 → ns 精度要。≤0.02＝0.35 の 6%。
+- 反証/分岐: point≈0.4-0.5（見積り）→ 確認・shortfall は他項へ。point<0.1 → iopFlush 寄与 negligible（dispatch/idle へ）。point>0.5 → iopFlush 主要 contributor。
+
+**sampling overhead 上限（全 probe 共通）**: ≤3% of step 6.249 ms/F（≤0.19 ms/F）・目標 ≤1%（≤0.06 ms/F）。超過 → probe が計測を邪魔 → 無効 → 再計装（lighter sampling 例 1/128）or sampling 除去。nonimpedance ゲート: state hash＋demo host_avg A/B（§2.0）。
+
+**再 run 要否の判定条件（いずれか → 再 run）**:
+1. state hash 不一致（決定論ゲート FAIL）→ 計装 fix 後再 run。
+2. sampling overhead >3% of step → lighter 再計装＋再 run。
+3. 正規化違反: sum(phases)+idle != 6.249（残差 >0.05）→ fix/再 run。
+4. サンプル不足: point 残存不確実性 > 閾値（P2 ≤0.05／P1 ≤0.10／P3 ≤0.02）→ サンプル増（窓延長/N 増）＋再 run。
+5. battle 窓未達: inBattle=0 or battle_frames 不足（~16495 未満）→ 正しいシナリオ（asset 4400 vs2p・target 22000）で再 run。
+6. point が物理 bound 外（負時間／sum>step）→ 無効 → 再 run/fix。
+
+**P4（vifgif sub-split）— 既存ログから不可（第四批項目4 確認）**:
+- 既存 probe ログの frame_prof は **単一行 cumulative**（`[step-deep] frame_prof vifgif_ns=17564332000 gscaller_ns=2425124400 (cumulative)`・probe log line 34285）。vifgif_ns は単一集約 counter（gVifGifNs）— **GIF/VIF/DMA sub-component 内訳なし・per-frame/battle 粒度なし**。
+- c1b1 ログに frame_prof 行なし。ログの timing field は avg_ns（rpc_top）／avg_us（iopFlush）／total_ns（rpc）／vifgif_ns（frame_prof）／save-prof component（read/write/query/vblank）のみ → vifgif sub-split データなし。
+- **結論: P4 は既存ログから不可** — GIF/VIF/DMA sub-counter＋battle-entry snapshot（P2 相当の新規計装）が要る。スクリプト化しない（元データなし）。vifgif の battle/boot split（P4 がこれを指す場合）は P2 と同機構（P2 は transfer+GS 合計）。
+
+**帰属統合（P2+P1+P3 実施後）**: transfer+GS point T（P2）＋dispatch D／idle I（P1）＋iopFlush F（P3）＋RPC 0.035；正規化 D+I+T+F+RPC+other==6.249。shortfall 0.35 は point が gap を超過／説明する phase へ帰属（各 phase 残存 ≤ 閾値 → 帰属判定可）。
+
 ## 3. 証拠一覧（file:line・2026-12-18 照合・read-only）
 
 | 項目 | 証拠 |
@@ -171,7 +217,7 @@ PS2X_RDRAM_WRITE_TRACE_RANGE=0x30ba48-0x30ba4c
 | v5 recipe | `docs/ai/tmp/step2_localplay_test_run_v5.ps1`（env 一式・launch_runner 投入・実測 wall_s=51・exit 0・inBattle=1）；P1 input `docs/ai/tmp/step2_14q_p1.txt`（76B・5 entries）；asset `scratch/runs/vs2p/asset_4400_vs2p_p2.bin`；exe `scratch/build/PS2Recomp_unified_dev_noltcg_ninja_bufywatch/ps2xRuntime/ps2EntryRunner.exe`（存在確認済 2026-12-18） |
 | offsets（dump 検証済 .104/.114 readable=True 2026-12-18） | rec P1 0x01E51440／P2 0x01E5152C（236B）；X+0x2c・prevX+0x34・velX+0x7c・Y+0x30・prevY+0x38・velY+0x80・grounded+0x78 bit0・action+0x10（+0x12 variant u16）・type+0x04・gender+0x0C・tick+0x5c・p64+0x64・p68+0x68・p70+0x70；TIMER 0x0030B2BC（u8）・HP1 0x00AAED58・HP2 0x00AB0D78（u8）；type table [0x30BA48]（count [0x30BA5C]・keys [0x30BA6C]・stride 0x40・entry+0x10/+0x34・type_sub+0x40 action table・sub+0x10 bounds）；slot [0x2FC508]/[0x2FC50C]→+0x7c/+0x88/+0x8c/+0xf2/+0x10c/+0x130 |
 | capture/restore round-trip 検証（2026-12-18・read-only） | `tools/analysis/semantic_roundtrip_verify.py` — capture 総量 **subset=539B**（21 seg）／**full-slot=16,947B**（11 seg）；round-trip fidelity OK・capture 内反転 全検出・capture 外反転 = semantic hash 不変 ∧ full crc 変化（漏れ連言）OK・4 frame（7000/7160/8215/8360）で一致・**p64 stable（P1 0xab0cac／P2 0xab2ccc 全 frame）**。slot band レイアウト発見: health=slot+0x98・state head=slot+0xD2C・p64 struct=slot+0x1FEC（P1/P2 同一 offset → slot struct = per-player instance band・full-slot capture は instance band 全量_superset） |
-| E1-E4 log 解析プロトタイプ（2026-12-18・第二批拡張） | `tools/analysis/e1_e4_log_analyze.py` — 機械判定（SUCCESS/PRE-RUN/NO-WRITE/RUN-CONSISTENT/FAIL/INDETERMINATE）＋合成 fixture 自己テスト `--selftest` **23/23 PASS**（境界: 1/61・欠落行・run 途中開始・state-load 相関）＋env/接頭辞衝突チェック済（`PS2X_SEMANTIC_*`/`PS2X_STEP_PHASE_PROF`/`[ev*]` ソース未使用） |
+| E1-E4 log 解析プロトタイプ（2026-12-18・第二批拡張＋第四批異常系） | `tools/analysis/e1_e4_log_analyze.py` — 機械判定（SUCCESS/PRE-RUN/NO-WRITE/RUN-CONSISTENT/FAIL/INDETERMINATE）＋合成 fixture 自己テスト `--selftest` **34/34 PASS**（第三批境界＋第四批異常系 12: 重複 frame 行／順序逆転／壊れ行（non-hex＋欠落）／空ログ×4／E2 ev-only caveat → いずれも INDETERMINATE へフォールバック or caveat 付き・§1.5）＋env/接頭辞衝突チェック済（`PS2X_SEMANTIC_*`/`PS2X_STEP_PHASE_PROF`/`[ev*]` ソース未使用） |
 | P2 bound 再計算（2026-12-18・read-only） | `tools/analysis/p2_bound_recompute.py`（tools 配置・tmp 版 docs/ai/tmp にも同一）— seat1 log から **0.909/1.212/0.303/0.0346/11.8K/468 全再現 PASS**（entry 5505・total 22000・battle 16495・vifgif_ns 17,564,332,000＋gscaller_ns 2,425,124,400）。seat2 独立計算 [0.900,1.201] width 0.300（seat1 と ±0.003 内・recorded 値は seat1 由来） |
 
 ## 4. 判断点（実施時確認・ユーザー判断）

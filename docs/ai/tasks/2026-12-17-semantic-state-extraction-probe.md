@@ -1,7 +1,7 @@
 # 主線2: semantic state 抽出 probe（Semantic State Extraction Probe）
 
 **Date**: 2026-12-17
-**Status**: 進行中（後続6項目 設計＋裏取り／監査／runbook＋第二批＋第三批完了: .114 拡張検証 PASS（.104≡.114）／analyzer 23/23＋衝突チェック／cross-frame restore（band_rest 分散・state_head 0B・full-slot 主計画候補）／P1・P3 再計算再現（中間値 4.85→4.856 記録側更新）／整合監査（項目1 stale 訂正）— probe/build/実装着手なし・判断待ち）
+**Status**: 進行中（後続6項目 設計＋裏取り／監査／runbook＋第二批＋第三批＋第四批完了: 第四批＝cross-frame restore 全frame拡張（9 ペア・.104≡.114 一致・in-band 漏れ発火 subset 9/9 vs full-slot 0/9・band_rest 1–81B 分散・state_head 全ペア diff=0 template static・pointer 9/9 stable）／full-slot 主計画候補 仕様具体化（11seg/16,947B・restore 順序・hash 入力・連言+fallback 発火・env 既定 OFF・決定論ゲート・受入条件 (a)-(e)・subset 比較）／E1-E4 analyzer 異常系 34/34（重複／逆転／壊れ行／空ログ／E2 ev-only→INDETERMINATE 或 caveat）／性能 probe 判定基準 事前固定（runbook §2.5・P2 ≤0.05/P1 ≤0.10/P3 ≤0.02・overhead ≤3%・再 run 条件 6）＋P4（vifgif sub-split）既存ログから不可 — probe/build/実装着手なし・判断待ち）
 
 **Next Action**: ユーザー判断待ち: (1) E1-E4証拠run実施（runbook §1＋analyzer tools/analysis/e1_e4_log_analyze.py 用意済 — 承認後即実行可能・.104 ninja dev ~15-30分・.114はprecheck再確認必須）(2) 性能probe P2→P1→P3実施可否（runbook §2・D1 build出力判断 11e）(3) field意味確定（runtime証拠要）(4) scheme(a)/(b)採用（template static性未確認・E4が判定証拠）(5) cross-machine portability（同一config 2P確認済）(6) D2/D3（実施時/実装時・11e推奨値付き）。spec用意済（round-trip検証済 539B/16.5KB・承認後即実装着手可能）。units/scale secondary・七星lamp保留。
 ## 目的
@@ -986,6 +986,53 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 - **(e) OFF 時不変**: env OFF → state hash が full snapshot baseline と一致（不変）。
 - 5 条件全て PASS＝実装受入。いずれか失敗 → fix or full snapshot fallback。
 
+#### 項目2（第四批具体化）— full-slot 主計画候補 仕様（設計のみ・実装着手/scheme 採用決定なし）
+
+第三批／第四批 cross-frame 定量（full-slot は subset が欠落する in-band 1–81B を capture・in-band 漏れ発火 subset 9/9→full-slot 0/9）を受け、full-slot（16,947B）を主計画候補として具体化。**scheme 採用（full-slot vs subset vs (a)/(b)）・実装着手は決定しない** — 承認後そのまま着手できる粒度の仕様材料。
+
+**capture レイアウト（11 seg・16,947B 内訳・round-trip 検証済・`semantic_roundtrip_verify.py` build_capture full_slot=True）**:
+
+| seg | 数 | サイズ | 住所／内容 |
+|---|---|---|---|
+| slotptr | 2 | 8B | [0x2FC508]/[0x2FC50C]（band base pointer・各 4B） |
+| slot band | 2 | 16,448B | sp0=0x00AAECC0／sp1=0x00AB0CE0 → 各 0x2020B（per-player instance band・used offset +0x7C/+0x88/+0x8C/+0xF2/+0x10C/+0x130・health +0x98・p64 struct +0x1FEC・state_head +0xD2C・band_rest を全量覆盖） |
+| timer | 1 | 1B | 0x0030B2BC（round timer u8） |
+| health | 2 | 2B | 0x00AAED58/0x00AB0D78（u8・band 内） |
+| p64 struct | 2 | 16B | rec+0x64 値住所（P1 0x00AB0CAC／P2 0x00AB2CCC・各 8B・band 内） |
+| record | 2 | 472B | 0x01E51440/0x01E5152C（各 236B・entity record 全量） |
+| **計** | **11** | **16,947B** | unique 覆盖 16,929B（health/p64 は band 内・18B 重複） |
+
+**restore 順序（structures-first・固定 address・決定論的 heap v5≡Ph）**: (1) slotptr（band base pointer）→ (2) slot band 0x2020×2（instance band 全量・health/p64/state_head/used 含む）→ (3) timer → (4) record 236×2。band を record の前に（pointer 指先構造体を先に有効化）。restore＝同一 address 書込。
+
+**semantic hash 入力範囲**: ＝ full-slot capture セット（record 236×2＋slot band 0x2020×2＋timer 1＋slotptr 8；health/p64 は band 内）。sha256 over 連結 capture bytes（precedent: `semantic_roundtrip_verify.py:98-99`／`semantic_state_offline_verify.py:51-59`）。hash 入力は capture 範囲と一致（未 capture の template／outside bone を入れない）。
+
+**漏れ連言と full snapshot fallback 発火条件**:
+- 連言（漏れ検出）: checkpoint 毎に semantic hash（full-slot capture セット）∥ full crc（32MB rdram）。**漏れ＝full crc 変化 ∧ semantic hash 不変**（capture 外 state 変化）。full-slot では in-band state（band_rest 1–81B）を capture → in-band 変化は semantic hash を変化させ検出（漏れでない）→ **in-band 漏れ発火 0/9**（subset は 9/9）。outside（bone/secondary 0x01E76xxx＋non-state）は非 capture → outside 変化で連言発火（9/9・両計画同一）。
+- restore fidelity 合格条件: semantic restore 後 **full crc' == snapshot full crc ∧ semantic hash' == snapshot semantic hash**。不一致 → 漏れ → full snapshot fallback。
+- full snapshot fallback トリガー: (i) restore fidelity 失敗（full crc' != snapshot crc）、(ii) desync 検出（seat 間 checksum 不一致）、(iii) 周期 N frame（D3 推奨 N≥300＋漏れトリガー・amortized ~0.011 ms/F）。fallback 時 full rdram snapshot（32MB）から復元。
+- **設計論点（項目1・ここでは決定しない）**: outside bone/secondary（143,489–960,031B/pair）は毎 frame 変化する → semantic hash が outside を除外すると、outside 変化で連言が発火する。実 rollback（決定論的再導出）では bone は entity state から同一再導出 → full crc 一致 → 発火しない **だがこの前提は実装時検証要**（E1-E4/rollback test）。bone が決定論的に再導出されないなら連言発火 → fallback（安全だがコスト大）。outside bone を semantic hash に含めるか再導出許容とするかは実装判断へ引き継ぎ（scheme 採用決定はしない）。
+
+**env ゲート（既定 OFF）**: `PS2X_SEMANTIC_STATE=1` で有効；既定 OFF（＝full snapshot 挙動・不変）。OFF 時 semantic 計装 inert（項目1 E1-E4 と同 pattern）。OFF 時不変確認: OFF で run し state hash を既存 baseline と比較（一致必須）。
+
+**決定論ゲート**: 計装は read-only 観測（guest state 書込なし）。ゲート＝evidence ON run の state hash（ramHash/ctxHash）が OFF baseline と一致（DETERMINISTIC）；不一致 → 計装が実行に影響（使用前に fix）。既存 probe と同一の nonimpedance ゲート。
+
+**受入条件（実装受入ゲート・full-slot）**: テスト＝localplay 2P run（v5 シナリオ）semantic capture ON＋rollback/再実行。(a) 決定論: semantic hash が rollback 再実行で stable。(b) 漏れなし: 連言 — in-band で full crc 変化 ∧ semantic hash 不変の frame 無し；semantic restore 後 full crc' == full snapshot restore crc ∧ semantic hash' == snapshot hash。(c) desync なし: 実 2P 対戦が desync しない（seat 間 checksum 一致）。(d) KB級: full-slot 16,947B ≪ 32MB（0.05%・KB級 ✓）。(e) OFF 時不変: env OFF → state hash が full snapshot baseline と一致。5 条件全て PASS＝実装受入。
+
+**subset 案との比較（サイズ・漏れ頻度・memcpy/hash コスト解析的見積り）**:
+
+| 項目 | subset（539B・21seg） | full-slot（16,947B・11seg） |
+|---|---|---|
+| capture サイズ | 539B | 16,947B（unique 16,929B） |
+| in-band 漏れ発火 | 9/9（band_rest 1–81B 欠落） | 0/9（band 全量 capture） |
+| outside 漏れ発火 | 9/9（bone） | 9/9（bone） |
+| memcpy/checkpoint | ~0.05µs（539B @~10GB/s） | ~1.7µs（16,947B @~10GB/s） |
+| semantic hash | ~0.3–0.5µs（539B sha256 @~1-2GB/s） | ~8–17µs（16,947B sha256） |
+| full crc（32MB・両計画同一） | dominant（checkpoint 毎・ms級） | dominant（同一） |
+| in-band state リスク | band_rest stale → desync リスク | なし（band 全量 capture） |
+
+- コスト結論: full-slot の subset 比追加コスト＝semantic hash +~8–16µs＋memcpy +~1.6µs／checkpoint＝**full rdram crc（dominant・両計画同一）比 <0.3%**・step 6.249ms/frame 比 ~0.03% → 無視可能。見返りに **in-band 漏れリスク除去（subset 9/9 → full-slot 0/9）**。
+- **full-slot＝主計画候補**（per-player 主 semantic state 全量＋match timer を覆盖・KB級・in-band 漏れ 0）。subset＝次点（サイズ小だが in-band band_rest 1–81B 欠落 → 高頻度 fallback／desync リスク）。**ただし scheme 採用（full-slot vs subset vs (a)/(b)）は決定しない** — 判断材料；採用はユーザー判断＋実装検証（E1-E4/rollback test）へ引き継ぐ。
+
 ### 後続6項目 裏取り／監査／runbook（2026-12-18・オフライン／読み取り専用／.114 precheck FAIL→.104 相当実施＋延期記録・probe/コード変更/build/実装着手なし）
 
 - **項目1 静的裏取り（E1-E4 設計 × 実ソース read-only 照合）**:
@@ -1020,6 +1067,14 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 - **項目4 P1・P3 bound 再計算（再現 PASS・記録側 1 件更新）**: `tools/analysis/p1_p3_bound_recompute.py`（新設・read-only・c1b1 log line 34289＋probe seat log）— **P3 width 0.708 再現 PASS**（c1b1 calls/frame 472.31×1.5µs 上限・probe 基準では 0.702・avg_us=0 run）／**P1 band [3.61,5.31] width 1.70 再現 PASS**（upper=6.249−0−RPC−tgs_low、lower=6.249−0.708−RPC−1.9（tgs 極限上限・conservative envelope）／share [57.7%,85.0%]／**point 4.83 再現 PASS**（c1b1 実測 iopFlush 0.4723 基準・4.8335））。**point 中間値 4.85 は記録側 stale**: post-c1:67 の 4.85 は旧 RPC 0.0368（分母 15500・訂正前基準）→ 訂正 RPC 0.0346（分母 16495・post-c1:70）適用後 midpoint point = **4.856 → point 範囲 4.83-4.86**（delta 0.006）。**記録側更新済**: post-c1:67 訂正注＋本 task Task 3（性能感度）注記追加（4.83-4.85→4.83-4.86）。
 - **項目5 整合監査（朝の判断材料）**: decision-brief 全項目（1-11）×backlog×current-task.tsv×task file 照合 — **項目1（stall）stale 訂正**: 「実装承認待ち」→ 実装承認済（2026-12-17）＋P1 完了（ゲート FAIL anomaly KI-20261217-50）／P2・P3 保留（native-first 優先）＝stall task Status/Next Action・backlog と整合化（結論行の推奨順序最初の一歩にも訂正注追加）。**判断待ち一覧は過不足なし**（項目1-11＋周縁注記 line 138 で網羅・解消済み項目の残留なし）。他項目（2-10）は状態・数値・推奨とも整合。
 - **未実施（判断待ちのまま）**: probe 実施（E1-E4・P2→P1→P3）／コード変更／build／既定化／field 意味確定／scheme 採用／実装着手／D1-D3 決定。runbook §1/§2 はユーザー承認待ち。
+
+### 後続6項目（第四批）: crossframe 全frame拡張／.114照合／full-slot仕様／analyzer異常系／probe判定基準／decision-brief最終確認（2026-12-18・オフライン／読み取り専用／.114 は precheck PASS のみ接触・probe/runnerコード変更/build/既定化/実装着手/scheme決定なし）
+
+- **項目1 crossframe restore 全frame拡張**: `tools/analysis/semantic_crossframe_restore.py` 拡張（単一ペア→全 23 frame・9 ペア: short 8240→8245／8205→8215／7160→7200・short-med 8305→8345・medium 7100→7160／8215→8290・long 6000→7000／7000→8215／5600→8360；DUMP_DIR を argv 可能化）。per-frame 分類（pre-battle 5000/5500 未初期化／action 変化点 P1 6000・8205・8215・8245・8260・P2 6000・8305・8315・8345・8360／命中点 P2 7160 hp192→183・7200 183→189・P1 命中なし／airborne P1 8215・8225・8240・P2 8315・8325・8340）→ **ALL OK: True（9 ペア×subset/full-slot restore simulation 全成立・semhash==src・fullcrc!=tgt・連言条件）**。**定量化（判断材料・方式決定なし）**: (i) 漏れ連言発火（blindspot>0）subset 9/9・full-slot 9/9；**in-band 発火（band_rest+state_head blindspot）subset 9/9・full-slot 0/9（full-slot は band 全量 capture）←決定的差異**；outside 発火（bone/secondary）subset 9/9・full-slot 9/9。(ii) band_rest 動的小計数（band 内で subset 見逃し・full-slot capture）: short 1–17・short-med 7・medium 20–51・long 24–81（overall 1–81B・9/9 ペア >0・frame 距離＋event activity（action/hit/jump）増）。(iii) **state_head（band+0xD2C 64B）diff=0 全 9 ペア→template static（当該領域の強い支持）・fallback driver に非該当**。(iv) pointer（slot/p64）stable 9/9。(v) subset blindspot=total−captured: short 183942–193910・medium 143540–230149・long 275625–960112；full-slot blindspot=outside のみ: 143489–960031B/pair。(vi) **full-slot 覆盖範囲**=rec＋band 全量(0x2020×2・incl used/health/p64/state_head/band_rest)＋timer＝per-player 主 semantic state 全量＋match timer；subset 見逃し in-band 1–81B を capture（in-band advantage）。(vii) **residual gap（両方見逃し）**=outside bone/secondary(0x01E76xxx)＋non-state rdram=143489–960031B/pair（entity state から再導出可・secondary）。(viii) subset 高頻度 fallback 条件=band_rest>0（in-band 動的）→ subset semantic hash は in-band state に盲 → 連言発火 → full snapshot fallback；全 9/9 battle ペア充足。(ix) 設計論点（項目2・ここでは決定しない）=outside bone/secondary を semantic hash に含めるか・再導出で許容か。
+- **項目5 .114 照合**: precheck 06:44 JST = **PASS**（cpu 0%・recording=False・free 26,661MB・next recording 18:55 JST/731分先・verdict=safe-to-launch-114-run）→ SMB 転送 → `py semantic_crossframe_restore.py C:\Build\hokuto_xcheck\dump`（23 frame・.104 と byte-identical）実行 → **.104 と結果完全一致**（in-band 発火 subset 9/9・full-slot 0/9／band_rest 1–81／state_head 全0／pointer 9/9／blindspot 範囲一致／ALL OK True）。**cross-host 再現性確認**（byte-identical dump→同一結果）。録画非接触・判定 exe 非上書き（読み取り専用スクリプト）。
+- **項目2 full-slot 主計画候補 仕様具体化（設計のみ）**: → 後続6項目設計 §「項目2（第四批具体化）— full-slot 主計画候補 仕様」に記録。capture レイアウト **11seg/16,947B 内訳**（slotptr 8B＋slot band 16,448B＋timer 1B＋health 2B＋p64 struct 16B＋record 472B・unique 覆盖 16,929B・health/p64 は band 内）／restore 順序（slotptr→band 0x2020×2→timer→record・structures-first・固定 address）／semantic hash 入力＝full-slot capture セット（capture 範囲と一致・template/outside 除外）／漏れ連言＋full snapshot fallback 発火条件（**in-band 漏れ 0/9・outside 9/9**・設計論点＝outside bone/secondary 再導出の決定論検証要・ここでは決定しない）／env ゲート `PS2X_SEMANTIC_STATE` 既定 OFF／決定論ゲート（read-only・state hash OFF baseline 一致）／受入条件 (a)決定論-(b)漏れなし-(c)desyncなし-(d)KB級 16,947B≪32MB-(e)OFF時不変／subset 比較（サイズ 539B vs 16,947B・in-band 漏れ 9/9 vs 0/9・memcpy ~0.05→~1.7µs・hash ~0.5→~17µs・full-slot 追加コスト <0.3% of full rdram crc＝無視可能）。**full-slot＝主計画候補・subset＝次点だが scheme 採用（full-slot vs subset vs (a)/(b)）・実装着手は決定しない**（判断材料・ユーザー判断＋実装検証 E1-E4/rollback test へ引き継ぎ）。
+- **項目3 E1-E4 analyzer 入力異常系**: `tools/analysis/e1_e4_log_analyze.py` 拡張 — `integrity_check()` 新設（**重複 frame 行**／**frame 順序逆転**（gap は合法＝1/61・逆転は不正）／**壊れ行**（[evN] マーカーありRX parse 失敗＝field 欠落・数値でない値）→ 該当証拠を **INDETERMINATE「data integrity」** へ（誤判定ではなくフォールバック））＋ **E2 ev 行のみ（[state-load] 行なし）→ SUCCESS(mid-run) だが caveat 付与**（load-writer 独立未確認・run が StateLoadAt 使用ならログ完全性確認・cold-boot は無しで合法）。selftest **34/34 PASS**（既存境界 22＋新規異常系 12: E1 重複／逆転／壊れ non-hex＋欠落・E3 逆転・E4 重複・空ログ×4（E1-E4）→ INDETERMINATE・E2 ev-only→SUCCESS＋caveat）。runbook §1.5 判定表に異常系 handling 追記（(i)重複(ii)逆転(iii)壊れ(iv)空ログ(v)E2 ev-only caveat）／§1.4・§3 の stale「23/23」記載を **34/34** へ更新。**probe 実施・runner 変更なし**。
+- **項目4 性能 probe 判定基準 事前固定**: runbook §2.5 新設 — P2→P1→P3 の数値成功基準を事前固定（shortfall ~0.35 ms/F 基準・P2 width 0.303≈86%）: **P2** battle transfer+GS point 残存 ≤0.05（width 0.303→≤0.05・~84% 縮小・≈0.909→boot バイアス最小／≈1.212→boot 汚染 分岐）／**P1** dispatch+idle 各残存 ≤0.10（band 1.70→各 ≤0.10・~94% 縮小・idle_point≥0.35→idle 側 反証）／**P3** iopFlush point 残存 ≤0.02（width 0.708→≤0.02・~97% 縮小・point<0.1→negligible／>0.5→主要 contributor）／**sampling overhead 上限** ≤3% of step（≤0.19 ms/F・目標 ≤1%）超過→無効・再計装／**再 run 条件** 6 項目（state hash 不一致／overhead>3%／正規化残差>0.05／point 残存>閾値／battle 窓未達／point 物理 bound 外）。**P4（vifgif sub-split）は既存ログから不可**: probe ログ frame_prof は単一行 cumulative（`vifgif_ns=17564332000 gscaller_ns=2425124400`・line 34285）単一集約 counter（gVifGifNs）で GIF/VIF/DMA sub-component・per-frame/battle 粒度なし・c1b1 に frame_prof 行なし → GIF/VIF/DMA sub-counter＋battle-entry snapshot（P2 相当の新規計装）要・**スクリプト化しない（元データなし）**。**probe 実施/build/既定化なし**。
 
 ## 関連
 

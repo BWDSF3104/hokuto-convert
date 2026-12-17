@@ -12,6 +12,15 @@
 #   [ev2] f=<n> tb=0x<v>
 #   [ev3] f=<n> s0A=<v> s0B=<v> s1A=<v> s1B=<v> p1act=<v> p1tick=<v> p2act=<v> p2tick=<v>
 #   [ev4] f=<n> p1act=<v> p2act=<v> tsig=0x<v> ssig_P1=0x<v> ssig_P2=0x<v>
+#
+# Fourth-batch item 3 (2026-12-18): abnormal-input handling. Data-integrity
+# issues (duplicate frame rows, frame-order reversals, corrupted/unparseable
+# [evN] rows from missing/non-numeric fields) degrade the affected evidence
+# verdict to INDETERMINATE instead of a wrong SUCCESS/FAIL. Empty log ->
+# INDETERMINATE ("no [evN] lines"). E2 with a tb change but zero [state-load]
+# rows -> SUCCESS(mid-run) PLUS an explicit caveat (load-writer not
+# independently confirmed; cold-boot runs legitimately have none). All covered
+# by the --selftest synthetic fixtures.
 import re
 import sys
 from collections import defaultdict
@@ -37,6 +46,40 @@ def parse_lines(lines):
             vals = [int(g, 16) if i in hexidx else int(g) for i, g in enumerate(m.groups())]
             ev[key].append(vals)
     return ev
+
+
+EV_KEYS = ("ev1", "ev2", "ev3", "ev4")
+
+
+def integrity_check(ev, raw_lines):
+    """Fourth-batch item 3: data-integrity issues per evidence key, so malformed
+    input degrades to INDETERMINATE instead of a wrong verdict.
+      - corrupted rows: a line carrying an [evN] marker that fails the RX
+        (missing field / non-numeric value) -> unparseable, counted per key.
+      - duplicate frame rows: same f appearing twice within one evidence key.
+      - frame-order reversal: f decreasing between consecutive rows (gaps are OK;
+        1/61 sampling legitimately skips frames, but order must be ascending).
+    Returns {key: issue_string} for keys with any issue (empty dict = clean)."""
+    corrupted = {k: 0 for k in EV_KEYS}
+    for ln in raw_lines:
+        for k in EV_KEYS:
+            if "[" + k + "]" in ln and not RX[k].search(ln):
+                corrupted[k] += 1
+    issues = {}
+    for k in EV_KEYS:
+        probs = []
+        if corrupted[k]:
+            probs.append("%d corrupted/unparseable rows" % corrupted[k])
+        fs = [r[0] for r in ev[k]]
+        dup = len(fs) - len(set(fs))
+        if dup:
+            probs.append("%d duplicate frame rows" % dup)
+        rev = sum(1 for i in range(1, len(fs)) if fs[i] < fs[i - 1])
+        if rev:
+            probs.append("%d frame-order reversals" % rev)
+        if probs:
+            issues[k] = "; ".join(probs)
+    return issues
 
 
 def verdict_e1(rows):
@@ -71,7 +114,10 @@ def verdict_e2(rows, stateload_rows):
     f, old, new = changes[0]
     if loads and f in loads:
         return "SUCCESS", "tb changed at state-load frame f=%d (0x%X->0x%X) writer=host loadState" % (f, old, new)
-    return "SUCCESS", "tb changed mid-run f=%d (0x%X->0x%X) guest writer; who=KI-42 table (RANGE=0x30ba48-0x30ba4c, offline /MAP symbolize)" % (f, old, new)
+    caveat = "" if loads else (" [caveat: no [state-load] rows in log — load-writer not "
+                               "independently confirmed; if run used StateLoadAt verify log "
+                               "completeness (cold-boot runs legitimately have none)]")
+    return "SUCCESS", "tb changed mid-run f=%d (0x%X->0x%X) guest writer; who=KI-42 table (RANGE=0x30ba48-0x30ba4c, offline /MAP symbolize)%s" % (f, old, new, caveat)
 
 
 def verdict_e3(rows):
@@ -138,11 +184,21 @@ def verdict_e4(rows):
 
 def analyze(lines):
     ev = parse_lines(lines)
+    issues = integrity_check(ev, lines)  # duplicate/reversed/corrupted -> INDETERMINATE
     out = {}
-    out["E1"] = verdict_e1(ev["ev1"]) if ev["ev1"] else ("INDETERMINATE", "no [ev1] lines")
-    out["E2"] = verdict_e2(ev["ev2"], ev["stateload"]) if ev["ev2"] else ("INDETERMINATE", "no [ev2] lines")
-    out["E3"] = verdict_e3(ev["ev3"]) if ev["ev3"] else ("INDETERMINATE", "no [ev3] lines")
-    out["E4"] = verdict_e4(ev["ev4"]) if ev["ev4"] else ("INDETERMINATE", "no [ev4] lines")
+    for k, ekey in (("E1", "ev1"), ("E2", "ev2"), ("E3", "ev3"), ("E4", "ev4")):
+        if not ev[ekey]:
+            out[k] = ("INDETERMINATE", "no [%s] lines" % ekey)
+        elif ekey in issues:
+            out[k] = ("INDETERMINATE", "data integrity: %s" % issues[ekey])
+        elif k == "E1":
+            out[k] = verdict_e1(ev["ev1"])
+        elif k == "E2":
+            out[k] = verdict_e2(ev["ev2"], ev["stateload"])
+        elif k == "E3":
+            out[k] = verdict_e3(ev["ev3"])
+        else:
+            out[k] = verdict_e4(ev["ev4"])
     return out, ev
 
 
@@ -281,6 +337,50 @@ def main_selftest():
     b_adj[6] = "[ev2] f=106 tb=0x1e48000"
     got, _ = analyze(b_adj + ["[state-load] frame=105 ok=1"])
     check("E2 adjacent-frame mid-run", got["E2"], "SUCCESS")
+
+    # --- fourth-batch item 3: abnormal input handling (data integrity -> INDETERMINATE, not misjudge) ---
+    # duplicate frame rows -> INDETERMINATE
+    dup = ["[ev1] f=%d p64_P1=0x2e4860 p64_P2=0x2e4890 t10_P1=0x2e4860 t10_P2=0x2e4890" % f for f in range(100, 108)]
+    dup.append("[ev1] f=105 p64_P1=0x2e4860 p64_P2=0x2e4890 t10_P1=0x2e4860 t10_P2=0x2e4890")
+    got, _ = analyze(dup)
+    check("E1 duplicate-frame INDETERMINATE", got["E1"], "INDETERMINATE")
+    # frame-order reversal -> INDETERMINATE (gaps OK, decreasing NOT)
+    rev = ["[ev1] f=%d p64_P1=0x2e4860 p64_P2=0x2e4890 t10_P1=0x2e4860 t10_P2=0x2e4890" % f for f in (100, 101, 105, 102, 103, 104, 106, 107)]
+    got, _ = analyze(rev)
+    check("E1 frame-reversal INDETERMINATE", got["E1"], "INDETERMINATE")
+    # corrupted row (non-hex value) -> INDETERMINATE
+    corr = ["[ev1] f=%d p64_P1=0x2e4860 p64_P2=0x2e4890 t10_P1=0x2e4860 t10_P2=0x2e4890" % f for f in range(100, 108)]
+    corr[4] = "[ev1] f=104 p64_P1=0xZZZZ p64_P2=0x2e4890 t10_P1=0x2e4860 t10_P2=0x2e4890"
+    got, _ = analyze(corr)
+    check("E1 corrupted-nonhex INDETERMINATE", got["E1"], "INDETERMINATE")
+    # corrupted row (missing/truncated field) -> INDETERMINATE
+    corr2 = ["[ev1] f=%d p64_P1=0x2e4860 p64_P2=0x2e4890 t10_P1=0x2e4860 t10_P2=0x2e4890" % f for f in range(100, 108)]
+    corr2[3] = "[ev1] f=103 p64_P1=0x2e4860"
+    got, _ = analyze(corr2)
+    check("E1 corrupted-missing-field INDETERMINATE", got["E1"], "INDETERMINATE")
+    # E3 frame-reversal -> INDETERMINATE (integrity representative for E3)
+    e3rev = ["[ev3] f=%d s0A=0 s0B=0 s1A=0 s1B=0 p1act=21 p1tick=%d p2act=0 p2tick=%d" % (f, 500 + f, 900 + f) for f in (100, 101, 105, 102, 103)]
+    got, _ = analyze(e3rev)
+    check("E3 frame-reversal INDETERMINATE", got["E3"], "INDETERMINATE")
+    # E4 duplicate frame -> INDETERMINATE
+    e4dup = ["[ev4] f=%d p1act=21 p2act=0 tsig=0xaaaa ssig_P1=0x1111 ssig_P2=0x3333" % f for f in range(100, 106)]
+    e4dup.append("[ev4] f=103 p1act=21 p2act=0 tsig=0xaaaa ssig_P1=0x1111 ssig_P2=0x3333")
+    got, _ = analyze(e4dup)
+    check("E4 duplicate-frame INDETERMINATE", got["E4"], "INDETERMINATE")
+    # empty log -> all INDETERMINATE (no [evN] lines)
+    got, _ = analyze([])
+    check("E1 empty-log INDETERMINATE", got["E1"], "INDETERMINATE")
+    check("E2 empty-log INDETERMINATE", got["E2"], "INDETERMINATE")
+    check("E3 empty-log INDETERMINATE", got["E3"], "INDETERMINATE")
+    check("E4 empty-log INDETERMINATE", got["E4"], "INDETERMINATE")
+    # E2 ev-only, no state-load rows -> SUCCESS(mid-run) with explicit caveat (not a silent misjudge)
+    e2only = ["[ev2] f=%d tb=0x1e47e80" % f for f in range(100, 108)]
+    e2only[4] = "[ev2] f=104 tb=0x1e48000"
+    got, _ = analyze(e2only)
+    check("E2 ev-only-no-stateload SUCCESS(mid-run)", got["E2"], "SUCCESS")
+    caveat_ok = "no [state-load] rows" in got["E2"][1]
+    ok = ok and caveat_ok
+    print("  E2 mid-run caveat present (no-stateload): %s" % ("PASS" if caveat_ok else "FAIL"))
 
     print("=== SELFTEST ALL PASS: %s ===" % ok)
     return 0 if ok else 1
