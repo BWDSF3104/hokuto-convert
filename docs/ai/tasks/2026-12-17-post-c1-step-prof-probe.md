@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-17
-**Next Action**: build 検証済（exit 0 + exe 57099776B @11:57:59 + manifest 165b34fa flagcheck PASS + run-exe-gate RELEASE_OK + 計装 string PS2X_STEP_DEEP/[step-deep] exe 内 byte 検索確認・control 5/5）+ probe run 起動済（probe_stepdeep_run_104・pid 19300・attempt 1/3・phase 1 e_off・dot104・2seat 実行中 pid4260/16000・log で probe exe 参照確認＝exe_mtime 11:57:59/57099776B）-> run 完了通知待ち（ポーリングしない）-> 解析（[step-deep] 内訳 + IOP sizing + hot path + dirty 分布 + depth 3/7 削減量対応・probe step 膨張 ~5-6% 明記）-> native-first 移行次手順全面提示（semantic 抽出最初 probe + ソース管理整備 + 旧禁止解除範囲具体化）-> sizing 報告 + 採用判断ユーザーへ返す
+**Next Action**: probe run CLEAN 完了（attempt1/3・wall570s・seat log scratch/probe_stepdeep_104_p1_e_off_a1_seat{1,2}_err.log・[step-deep]155行/seat＋[step-prof]/[save-prof]/FRAME_PROF 発火確認＝env 伝播成功）＋key findings: dispatch hot path top3=29.4%（0x2920a0 14.6%/0x292d10 8.1%/0x293d10 6.6%・0x29xxxx 領域支配＋record mgr 0x1ce6d0/malloc 0x11a548・oor=0）・RPC=audio 93.17%（client=0x360180 rpc=2147488538・28830 calls・avg12.59µs・battle570ms）・dirty 0x1fef000=38%（heap 終端近傍）＋0x2fc000 record mgr 4.2%・coverage5374/8192・save remainder iopSubsystem 738µs/save 支配（saveDelta0.955ms/saveFull4.4ms）・eeTimers=0（C1 確認）・FRAME_PROF vifgif17.56s/gscaller2.43s cumulative -> next: per-phase 6.249ms 内訳 normalization（frame count 要・iopFlush avg_us=0 再確認）＋hot path PC->function mapping（可読性対応表後続）＋depth3/7 削減量 mapping＋native-first 移行次手順全面提示＋sizing 報告（採用判断ユーザーへ）
 
 ## 意図 / 背景
 
