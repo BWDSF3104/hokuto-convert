@@ -1,9 +1,9 @@
 # 主線2: semantic state 抽出 probe（Semantic State Extraction Probe）
 
 **Date**: 2026-12-17
-**Status**: 進行中（14o 停止済・証拠保全・.114 build 進行中）
+**Status**: 進行中（14p 測定 run 投入済・pid 14604・通知待ち）
 
-**Next Action**: .114 build 通知待ち→14p 測定 run（bufywatch release exe・14l/14n 同一構成・y-watch ON）→解析→docs 整合→commit/push
+**Next Action**: sstate_14p_run 通知→独立証拠＋[trace:gpr:summary] で pass/fail 判定→pass なら field 級 y dip 同定・fail なら残因子切り分け→docs 整合→commit/push
 ## 目的
 
 native-first 移行（`reference/approach-native-rethink-design.md`）の主線 step2。ゲストコード改変を最小化しつつ、GGPO ロールバックの保存対象を **full rdram snapshot（32MB）から semantic state（主要状態 KB級）へ** 移行する前提として、ゲームの semantic state（位置・体力・タイマ・ゲージ・record 等）のメモリ上の場所（アドレス↔意味）を特定する。目標は完全抽出の証明ではなく **主要状態 KB級抽出＋漏れ検出＋安全網で実対戦 desync しない水準**（ユーザー確定 2026-12-17）。
@@ -771,6 +771,13 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 - **停止後照合（確定）**: 保全 count = seat1 `[trace:gpr]` **384 行**／seat2 **383 行**（valve flush 分のみ・pre-5600 store）／rc=4 = seat1 **0**・seat2 **28**（storm の非対称）／summary 0／dump 0／capture 0（dir 不在）。**14l との違い（確定）**: 14l = title 固定＋5600 以降の capture 11 件（title 級）＋dump 14 件凍結値・symptom onset 5524 以降／14o = **5600 未満で freeze**（capture 0・dump 0）＋onset 5505-5513（14l より早い）＋rc=4 storm（seat2 28・seat1 0）。freeze frame = **5505-5513**（scene-trace 進行 5505 で停止・peer caught up 5513・以降同一値再実行 cycle）。
 - **todo stale（指示）**: backlog は前ターン再確認済 stale なし・mapping 未解決節は現状態と整合（本節が 14o freeze を追加）。
 - 詳細: mapping は変更なし（run 単位記録・address 級の新事実なし）。
+
+### 14p .114 release rebuild 完了＋14p 測定 run 投入（2026-12-17 23:0x JST）
+
+- **build 完了（確定）**: `bufywatch_judge_114_build` exit 0・36m14s（precheck PASS 投入・通知 22:59 JST）→ 成果物帰送: exe 57,259,520B @22:59:05 JST＋sidecar manifest＋`build-manifests/main_release_ltcg_114_bufywatch_build.json`（2,837B）→ dedicated BuildDir `PS2Recomp_unified_release_ltcg_114_bufywatch`（**.104 正典判定ツリー非上書き**）→ manifest: vendor HEAD `d4174b3` dirty=false・class release_ltcg・ltcg full・flagcheck PASS（/GL /LTCG arch:AVX2 fp:fast）・host DESKTOP-4KSUC1J・manifest_id `88f4bd4ad59b646c`・run-exe-gate RELEASE_OK。
+- **run 前検証（確定）**: local exe sha256 `A3AAA3F7…481`＝manifest 一致・バイナリスキャン `[trace:gpr]` 2／summary 1／env 1＝バッファ化 y-watch あり。**in-flight build = mutex 修正前のソース**（flush thread-safety 候補修正を含まない・adopt 時は .114 再同期＋再 build 要＝記録済）。
+- **14p 測定 run 投入**: tag `sstate_14p_1`・wrapper `step2_14p_run.ps1`（14n/14o 流用・**変更点 = exe = .114 bufywatch release LTCG（判定級のため -DevExe 無し）＋TRACE_GPR=1 のみ**）・14l/14n 同一構成（シナリオ／asset／StateLoadAt 4400／target 8500／dump 14／capture 11）・pid 14604・通知駆動。
+- **判定基準（指示）**: battle entry = HUD capture＋health/camera/w0＋peer 状態の独立証拠（inBattle フラグ単体でなく）。pass → field 級 y dip 同定＋P2 health・七星 lamp・world x scale・camera clamp を取得範囲で判定／fail → dev との差分から残因子切り分け＋次 route 推奨。
 
 ## 関連
 
