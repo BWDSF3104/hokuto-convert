@@ -51,6 +51,13 @@
 
 （記入）
 
+## 次測定対象と測定方法（item3・2026-12-18 既存 probe 再解析・既定化なし・実装着手なし）
+
+- **再解析（既存 step1 core データ）**: step 6.249ms/frame は hot path（top15 関数・0x25xxxx-0x29xxxx 支配・top3=29.4%）＋RPC audio 93.17%＋save remainder iopSubsystem 738µs＋C1 eeTimers=0 まで分解済。**step 未分解 ≈4.3ms/frame は frequency-based probe では未計測の per-phase dispatch timing** に相当。
+- **次に測るべき対象**: **per-phase 6.249ms 内訳の normalization（dispatch timing 計測）**＝step 未分解 ~4.3ms を dispatch／transfer／GS／IOP phase へ分解。併せて **iopFlush avg_us=0（sampling artifact か sub-µs か）再確認**。
+- **測定方法**: 既存 step-prof probe observer（`ps2_frame_prof.cpp` FRAME_PROF／`PS2X_SAVE_PROFILE`）を拡張し per-phase dispatch timing を **env ゲート（既定 OFF）** で計装。**.104 のみ**（perf A/B は .104 限定・.114 は性能判定不使用）。判定 exe 非上書き。probe は runner/runtime 層 hand-written のみ・生成 guest コード不変。
+- **既定化判断はしない**（候補選定・adoption はユーザー判断）。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除

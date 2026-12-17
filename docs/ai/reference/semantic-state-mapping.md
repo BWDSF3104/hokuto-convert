@@ -598,3 +598,31 @@
 - **entity 構造体スキャン（確定・v5 rdram dump 既存データのみ・`step2_entity_struct_scan.py`・jump flag 缺口解決）**: P1 構造体 0x1e51440／P2 0x1e5152c（236B record）を grounded vs airborne 差分。**per-player 垂直物理状態一式を確定（P1/P2 同一レイアウト・別住所・isolation 確認）**: **+0x30=Y 位置（f32・弾道・P1 0x1e51470／P2 0x1e5155c・984→794→984 再現）／+0x38=前フレーム Y（companion）／+0x78=grounded/airborne フラグ（u32・bit0 1=grounded 0=airborne・apex bit14=0x4000・P1 0x1e514b8／P2 0x1e515a4）／+0x80=垂直速度（f32・vy・grounded 0→上昇 −11.1→apex −0.1→下降 +16.4・accel +1.1/frame²＝重力・down-positive）／+0x10=action flag（gnd→air 0x00090000）／+0x68/+0x70=rdram pointer（+0x68 health 0x00aaxxxx 近傍・secondary）**。**jump flag はグローバル 0x00317000-118（multi-purpose）でなく entity 構造体 +0x78 bit0（per-player grounded flag）に存在**（jump flag 缺口解決・0x00317000 は別系統残置）。**rollback 用垂直物理状態 = 位置(+0x30)＋速度(+0x80)＋grounded(+0x78) で完全**。**units/scale は解釈用のみ（save/restore は raw 値で十分・rollback ブロックでない）・sprite anchor 信頼性限界で未確定（secondary）**。→ **field 級 y 完全確定（entity 構造体 +0x30・per-player・決定論住所・速度・grounded flag 付き）**。
 - **match timer 特定（確定・`0x0030B2BC` u8 秒・三重証拠）**: dump スキャン（`step2_timer_scan.py`・globals 0x00300000-0x00320000＋health/HUD・単調減少＋R²>0.9）で唯一候補 `0x0030B2BC`（health/HUD 領域候補 0）。系列 [68,66,65,64,64,48,47,…,45] が **HUD capture 3 点完全一致**（f7000=68／f8215=47／f8345=45）＋slope −0.0168（≈1/60 frame）＋R²=0.9990。**Ghidra TimerRefTrace: 参照 3 件すべて `FUN_00129320` 内（READ `lw v1,0xc(s0)`＋WRITE `_sw`/`sw s6,0xc(s0)`）＝RMW カウントダウン**。**dump 減少＋HUD 一致＋Ghidra RMW の三重証拠で確定（推測でない）**。
 - **entity 水平方向確定（hwalk 最小測定・連続 dump 6500-6520）**: v5 は歩行区間 dump 欠落で不足 → 最小測定（restore 4400＋P1 RIGHT 6500-6650＋連続 dump・P2 対照）。**X=+0x2c（歩行 480→528・+3.0/frame 一定）／前フレーム X=+0x34（1 frame 遅延）／水平速度=+0x7c（f32・静止 0・歩行 3.0）**。**Y と対称: X(+0x2c/+0x34/+0x7c)・Y(+0x30/+0x38/+0x80)**。P2 対照 = 変化なし → 歩行起因確認。**units/scale は解釈用 secondary（px 未確定・raw は十分）・七星 lamp 保留維持**。
+
+## 補足 14u — semantic state 構造体実装準備（設計・2026-12-18・実装着手はユーザー判断・ tonight 実装なし）
+
+**確定済み field 一覧（住所＋解決方法）**:
+
+| 対象 | field | 住所（P1／P2） | 型 | 解決方法 |
+|---|---|---|---|---|
+| per-player entity（236-byte record・record manager 0x2FC4C0） | X 位置 | +0x2c（0x01E5146C／0x01E51558） | f32 | テーブル `0x2FC500+idx*4`（`FUN_001cdbe0(idx)`）で runtime 解決 or 固定構成 hardcode |
+| 〃 | 前フレーム X | +0x34（0x01E51474／0x01E51560） | f32 | 〃 |
+| 〃 | 水平速度 | +0x7c（0x01E514BC／0x01E515A8） | f32 | 〃 |
+| 〃 | Y 位置 | +0x30（0x01E51470／0x01E5155C） | f32 | 〃 |
+| 〃 | 前フレーム Y | +0x38（0x01E51478／0x01E51564） | f32 | 〃 |
+| 〃 | 垂直速度 | +0x80（0x01E514C0／0x01E515AC） | f32 | 〃 |
+| 〃 | grounded flag | +0x78 bit0（0x01E514B8／0x01E515A4） | u32 | 〃（jump/grounded 兼用・per-player） |
+| 〃 | action flag | +0x10（0x01E51450／0x01E5153C） | u32 | 〃（secondary） |
+| global | match timer | `0x0030B2BC` | u8 秒 | 固定住所（`FUN_00129320` RMW・HUD 一致） |
+| global | health | `0x00AAED58`／`0x00AB0D78` | u8（full=192） | 固定住所 |
+| global | camera x／y hump | A60 family／`0x00308B80/B84/B8C` | — | 固定住所（clamp [0,640] 確定） |
+
+**未確定項目の扱い**: **units/scale px**＝解釈用 secondary（save/restore は raw 値で十分・rollback ブロックでない・sprite px anchor 信頼性限界で未確定）＝**抽出ブロックせず raw で保存・解釈のみ後回し**。**七星 lamp**＝弱候補 `0x00AAED68/DD0`・controlled trigger 要＝**ユーザー保留維持・抽出対象外**。
+
+**抽出漏れ検出（checksum 照合）**: 確定 field 群の **semantic hash** と **full rdram checksum** を並行照合し、semantic state に漏れがあるか検出（`reference/approach-native-rethink-design.md` の漏れ検出器どおり＝semantic hash ∥ full checksum）。漏れ検出時は full snapshot fallback へ。
+
+**安全網（full snapshot fallback）**: semantic state が漏れた／検証不能な場合の復元元として **full rdram snapshot（32MB・既存 `PS2XGSD1` asset 経路）** を維持。semantic state は「高速 save の補助」であり full snapshot を置換しない（段階移行・既定 OFF）。
+
+**実装時に通す env ゲート・決定論ゲート**: 抽出は **env ゲート（例 `PS2X_SEMANTIC_STATE=1`・既定 OFF・OFF 時挙動不変）**。実装後は **決定論ゲート（state compare DETERMINISTIC・common range）**＋**semantic hash ∥ full checksum 照合**を通すこと。headless（.114）で回す場合は `reference/headless-seat-feasibility.md` の env ゲート headless（案 A・既定 OFF）と併用。
+
+**実装着手はユーザー判断**（ tonight は設計のみ・実装なし・既定化なし）。
