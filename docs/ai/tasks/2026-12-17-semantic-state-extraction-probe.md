@@ -503,7 +503,7 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 
 - **委任トリガ**: 判定が 3 件以上、または判定中に他の作業を進める場合 → サブエージェントへ委譲。単発の確認はメインセッション直接。
 - **サブエージェント同時数**: global 正典どおり同時 1 まで → 複数シナリオは 1 subagent へのバッチ委譲でカバー（batch 内は subagent 側で順次）。メインセッションは待たず静的解析／次設計を進める。
-- **subagent へ渡す基準（明文化）**: 成立判定 3 点セット＝(1) 入力ログで方向列＋ボタンが受付時間内に順序どおり入ったこと、(2) 画面モーションで必殺技固有の動きが連続キャプチャで確認できること、(3) 固有効果（星削減・ゲージ充填・吹き飛び等）が表示領域差分で確認できること。3 点揃って有効・1 点欠けたら無効。表示領域＝修正後固定座標 8 領域（health_p1 (70,46,282,61)／health_p2 (330,46,543,61)／stars_p1 (258,76,292,94)／stars_p2 (346,76,380,94)／boost_p1 (72,436,272,448)／boost_p2 (370,436,575,448)／aura_p1 (72,454,272,466)／aura_p2 (370,454,575,466)）。対照条件＝コマンド毎の逆向き方向列／ボタン変更＋無入力 baseline（E4 型）＋early/late window。判定対象は切り取り画像優先・全画面はモーション確認（3 点 (2)）のみ。座標は較正時固定・再利用。
+- **subagent へ渡す基準（明文化）**: 成立判定 3 点セット＝(1) 入力ログで方向列＋ボタンが受付時間内に順序どおり入ったこと、(2) 画面モーションで必殺技固有の動きが連続キャプチャで確認できること、(3) 固有効果（星削減・ゲージ充填・吹き飛び等）が表示領域差分で確認できること。3 点揃って有効・1 点欠けたら無効。表示領域＝v7 固定座標（正典: 「表示領域 crop 検証・修正・再判定」節＋v7 aura/boost 修正節。旧記録の 8 領域座標は v1 時点の物で現行ではない）。対照条件＝コマンド毎の逆向き方向列／ボタン変更＋無入力 baseline（E4 型）＋early/late window。判定対象は切り取り画像優先・全画面はモーション確認（3 点 (2)）のみ。座標は較正時固定・再利用。
 - **subagent 返答（構造化必須）**: シナリオ／コマンド毎に {判定結果: 有効／無効／判定不能, 根拠: どの表示領域がどう変化したか, 確度: 高／中／低, 対象フレーム番号}。自由文長文禁止。
 - **スポット確認**: 重要な判定（原因確定・100% 到達・成立判定の境界事例）はメインセッションで spot check し、subagent 判定を鵜呑みにしない。
 - **記録規律**: 判定済み画像＋結果を対応付けて記録・同一画像の再判定禁止・基準変更時は影響する判定のみ再判定。
@@ -517,7 +517,7 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 | E5 f8150/f8450/f8750/f9050/f9150/f9300/f9700 | 有効 | per-hit 充填 ≈3-5%/hit・10 hit で 100% 未達・R1 no-op（S5 確認不能） | 全画面 visual＋crop diff（9150→9300 boost 領域 static） | 高 |
 | 領域検証（overlay/band/zoom/crop v2・v3） | 有効 | crop 座標ずれ発見→修正・再判定済 | overlay_full＋band_health/band_stars/band_bottom＋stars_zoom4x | 高 |
 
-**表示領域（640x478・修正後座標は「表示領域 crop 検証・修正・再判定」節が正典・較正時固定）**: metric: changed_px＋color mask（boost 充填 magenta・health orange/yellow）＋star は icon 状態 visual。**既知の限界**: boost 充填は color mask 曖昧（全画面 visual ベース）・star_p1 の changed_px は背景 overlay ノイズで星 metric に使わない・health_p1 の orange count は texture shimmer で信頼外。
+**表示領域（640x478・修正後座標は「表示領域 crop 検証・修正・再判定」節が正典・較正時固定）**: metric: changed_px＋color mask（boost 充填 magenta・health orange/yellow）＋star は icon 状態 visual。**既知の限界**: boost 充填は color mask 曖昧（全画面 visual ベース）・star_p1 の changed_px は背景 overlay ノイズで星 metric に使わない・health_p1 の orange count は texture shimmer で信頼外・**health／boost bar は flame／hatch アニメテクスチャで raw pixel count 信頼外（E9 判定注・zoom 目視reading を正とする）・seven lamp blue count はカメラスクロール影響で非決定的**。
 
 **既知の実信号（E3/E4 検証済・2026-12-17）**: health_p2 orange 425→122（E3 f8150→f8650・バニシング hit 5 回で P2 体力減少＝display 領域差分で確認）／E4 対照（攻撃なし）は stars・boost・aura ほぼ 0 変動（noise baseline）。health_p1 orange 462→385 は意味未確定（shimmer か実減少か・較正時確認）。
 
@@ -533,6 +533,28 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 - Run A→B→C→D 直列（.104 runner 単一）≈ 4 run × ~8-10 min ≈ 35-45 min。
 - dump ディスク: 32MB × dump frame 数/run（Run A 7 frame=224MB）× 4 run ≈ 900MB（run 前に scratch 容量確認）。
 - 確認後: 入力スクリプトファイル生成（docs/ai/tmp/ pattern）→ `background_build.ps1 start` で run 投入 → dump diff＋capture 視覚判定 → シナリオごと妥当性記録 → Steps 3-4 へ。
+
+### step2_E9 判定受領と spot 確認（2026-12-17）
+
+- **判定バッチ受領**（`scratch/runs/step2_E9_judgment.txt`・subagent ses_d7d8600f7ffeqd9U1SbHXdgi6Z）: G1 ガード成立 **2/3**（cycle 1・3: guard pose＋fist 接触＋health step 減なし／cycle 2 判定不能＝P2 sprite 不在／spark particle なし＝pose ベース証拠・確度中）。G2 bar 100% @8500 **無効**（P1 boost ≈31%＝3 区分中 1／ただし fill は存在＝E6 は empty track・確度高）。G3 R1 消費 **有効（中）**（8700 まで drain ≈20%／残 ≈7% 込み総 drain は単発 20% 超＝過消費か decay か未解決）・activation effect **無効（高）**（dash／高速移動／aura flash 両 seat とも未観測）・seat2 診断 **判定不能**（seat2 非独立）。G4: (1) 入力順序 有効／高 ×3・(2) motion 判定不能／中 ×3・(3) 有効／中（c1・c3）・無効／中（c2）。
+- **追加観察**: P2（防御側）boost が cycle ごとに ≈15% まで accrued → guard event が game 側 registered と整合（E6 は defender gauge empty）。f8500 で P2 ground down かつ health full（damage knockdown でない）＝原因未解決（推奨: 8430-8500 密 capture）。
+- **方法論注（判定側）**: health／boost bar は flame／hatch アニメテクスチャ → raw pixel count（orange／warm column）は信頼外（アニメ噪声）。seven_p1/p2 blue count はカメラスクロール影響で非決定的。判定は 4x zoom 目視＋全画面ベース。→ E3/E5 の v6 再判定は count ベースだが orange 減少信号（425→119／57）は噪声桁を超え維持（判定済み画像再判定禁止＝再実行しない）。以後の判定は zoom 目視reading を正とする。
+- **メイン spot 確認 3 点**: `step2_E9_zoom/contact_f8230.png`＝P2 guard pose（右掌顔前縦＋左前腕胸横）＋P1 fist 接触 ✓／`step2_E9_zoom4/boost_p1_f8500.png`＝magenta fill 3 区分中 1 ≈31%・100% でない ✓／`step2_E9_zoom/bottom_f8500.png`＝P2 地面 down（手地面・体横向き）✓（health 状態は同 crop 外＝health full 引用は判定側 zoom4 health crop 基準）。
+- **S4/S5 状態**: vanish strike guard 経路（50%×2→100%）は依然未達: E6 guard 0/3・E9 guard 2/3 だが boost ≈31% @8500（per-block 蓄積量が源目安 50% を大幅下回）→ gauge charge rule（block 1 回あたり蓄積量）の仕様確認が必要。E9 設計分岐（guard 0/3 ならエスカレート）と同趣旨で **ユーザー判断へエスカレート**: 蓄積量の源目安（バニシング guard 50%）と実測（≈10-15%/block 候補）の差異を仕様確認するまで S4/S5 は確認不能。
+
+### v7 aura/boost crop 修正と provenance 検証（ユーザー目視 第 7 ラウンド＋出所検証・2026-12-17）
+
+- **ユーザー指摘**: (1) 変化後の切り抜きが固定場所に見えない・一部領域は変化なし風。(2) 2Pオーラの変化後が全然違う場所のように見える。
+- **provenance 検証**（`docs/ai/tmp/step2_provenance.py`・scratch/runs/*/ 全 1123 capture × v6 REGIONS pixel exact match）: baseline（step2_cal_representative_v6）10/10 領域一致元＝`scratch/runs/step2_E3_seat1/capture_f8150.png`（E4_seat1/f8150・E5_seat1/f8150・seat2 同名は byte 同一 twin で同 10/10）。rich（step2_cal_representative_rich_v6）10/10＝`scratch/runs/step2_E5_seat1/capture_f9150.png`（seat2 twin）。両方 640x478・seat1（seat2 同一 render＝loopback）。→ **座標／フレーム／seat の取り違えなし**。baseline と rich は同一座標・同一解像度・同一 seat の全画面キャプチャからの切り抜き。
+- **差異の原因（2Pオーラ）**: **取り違えではない**。v6 aura_p2 box (360,444,610,466) は左 ≈102px（x360-462）が world 背景込み。戦闘カメラはスクロール（timer 48→32・キャラ位置移動）するため box 内背景が baseline/rich で完全不同（baseline＝岩・rich＝雪）→「全然違う場所」に見える。aura_p1 も同様に右 ≈78px（x177-255）が world floor。HUD bar 本体は固定座標（4x grid zoom: baseline/rich  geometry 同一）。
+- **変化なし領域**: round_p1/p2 は f8150→f9150 で変化なし＝**状態変化なし**（timer 48→32・同一ラウンドでラウンド遷移なし・pips は両 frame とも表示＝切り取り位置正しい）。ずれではない。他領域は全て変化あり。
+- **追加発見・修正**: boost_p2 旧右端 624 は BOOST label＋endcap を**cut**（bar+label 右端 ≈637）。boost_p1 旧端 16/258 は左 diagonal（≈14）を cut しかつ右 ≈251 以東の world 込み。v7 で一并修正。
+- **v7 座標**: boost_p1 (14,424,252,444)／boost_p2 (368,424,638,444)／aura_p1 (24,445,177,466)／aura_p2 (462,445,611,466)。health/seven/round は不変。縦: boost 424-444（track border 425-443）・aura 445-466（track top ≈446・label bottom ≈464）。測定: 4x grid zoom（`docs/ai/tmp/step2_aura_zoom.py`・`scratch/runs/step2_aura_zoom_v7/`・10px grid・50px label・baseline/rich × left/right）。
+- **残存**: aura box 下端の label 反対側 world pixel（y459-466）は矩形固有（label は bar と L 字）で左右余分ではない。 further trim は label を cut する → 必要ならユーザー判断。
+- **保存**: `scratch/runs/step2_cal_representative_v7/`（baseline・元 f8150）／`scratch/runs/step2_cal_representative_rich_v7/`（rich・元 f9150）。overlay_full.png＝枠付き全画面（baseline／rich 両方）。v7 aura/boost crops 再切り出し済。
+- **端検証**: 枠付き全画面＋v7 crops で bar 左右端・label 完全包含確認（aura_p1 label 左 ≈25・cap 右 ≈176・aura_p2 track 左 ≈464・label 右 ≈610・boost_p2 label+cap ≈637）。
+- **aura 再確認**（`docs/ai/tmp/step2_aura_recheck.py`・v7 tight box・cyan mask）: baseline f8150 aura_p1=1/3213・aura_p2=0/3129（empty）→ rich f9150 aura_p1=122/3213（3.8%）・aura_p2=66/3129（2.1%）（fill 有）→ E9 f8500 aura_p1=57（1.8%）・aura_p2=20（0.6%）（fill 有）。**定性結論不変**（baseline empty → rich filled）。fill は track 内・背景除去は fill pixel に影響なし → 過去の aura 観察の再判定不要（プロトコル: 基準変更の影響判定のみ再判定）。
+- **provisional 維持**: ユーザー再目視確認通過まで確定扱いしない。
 
 ## 関連
 
