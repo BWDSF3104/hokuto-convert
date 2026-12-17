@@ -1,9 +1,9 @@
 # 主線2: semantic state 抽出 probe（Semantic State Extraction Probe）
 
 **Date**: 2026-12-17
-**Status**: 進行中（E5実行中 pid17556／較正フェーズ設計完了: 10コマンド＋対照＋3点判定・step2_CAL未投入／Steps3-4: mapping 7関数＋境界＋negative記録）
+**Status**: 進行中（step2_CAL実行中 pid18864／領域crop検証・修正・再判定済（P2体力減少＋P2北斗七星削減確認）・E5記録済: 100%未達・S5確認不能／Steps3-4: mapping 7関数＋境界＋negative記録）
 
-**Next Action**: E5通知待ち→per-hit判定→S4/S5更新。その後 step2_CAL 較正run投入（.104直列・E5完了後）→コマンド毎3点判定→記録。並行Steps3-4: page級スキャン＋0x1fef000動的trace→mapping更新
+**Next Action**: CAL完了通知待ち→コマンド毎3点判定（10コマンド＋対照）→記録。並行Steps3-4: S1固有ページpage級スキャン＋0x1fef000動的trace→mapping更新
 ## 目的
 
 native-first 移行（`reference/approach-native-rethink-design.md`）の主線 step2。ゲストコード改変を最小化しつつ、GGPO ロールバックの保存対象を **full rdram snapshot（32MB）から semantic state（主要状態 KB級）へ** 移行する前提として、ゲームの semantic state（位置・体力・タイマ・ゲージ・record 等）のメモリ上の場所（アドレス↔意味）を特定する。目標は完全抽出の証明ではなく **主要状態 KB級抽出＋漏れ検出＋安全網で実対戦 desync しない水準**（ユーザー確定 2026-12-17）。
@@ -366,7 +366,30 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 - **S5 発動／S4 減少**: 確認不能のまま（100% 未達・R1 no-op）。
 - **E5 設計（cycle 数増加・per-hit capture・ユーザー条件に基づく修正 run）**: バニシングストライク ×10（8200-9130・100 frame interval・E3 と同一 interval で combo 抑制回避）＋hit 毎 capture（8250-9150・10 点）＋R1 9200-9260＋capture 9300/9700。dump 8150/9150/9700。Target 10000。per-hit capture で per-hit 増分と充填出現 hit を直接観察。10 hit でも 100% 未達なら guard variant（E6・P2 ガード入力要・guard 50% の帰属側も同時に観察）へ。投入: `background_build.ps1 start step2_E5_run`（pid 17556・log `scratch/step2_E5_run.log`・完了は通知駆動）。
 
-### 較正フェーズ設計（ユーザー指示 2026-12-17・コマンド入力成立判定・run は step2_CAL 未投入）
+### step2_E5 結果（2026-12-17・完了 13:41:58・exit 0・wall_s=135）＋per-hit 判定
+
+- **成果物確認**: dump 3×33,554,432 bytes（13:41:17-13:41:43）・capture 13（13:41:17-13:41:43）・parse entries=14 invalid=0・rdram-dump wrote 3 行確認。
+- **per-hit visual 判定**: 左 BOOST bar 充填: f8150/f8450（3 hit）=0%・f8750（6 hit）≈10%・f9050（9 hit）≈25-30%・f9150（10 hit）≈30% → **per-hit 増分は small（着弾後 ≈3-5%/hit）・10 hit で 100% 未達**。
+- **S5 発動**: R1 9200-9260 後 f9300/f9700＝boost 領域差分 static（9150→9300 changed=58・purple/orange/yellow 不変）＋画面効果なし → **no-op 確認（<100% で発動せず・前提整合）→ S5 発動確認不能・S4 減少確認不能のまま**。
+- **新規観察**: (1) "DEADLY FIST BLOW" テキストが f9150〜f9700 左下〜中央下に表示（R1 後も残留・意味未確定＝**推測**: バニシングストライクの技名／必殺叫び表示）。E2 の "GOD FIST BLOW" と同系統。(2) **P2（防御側）BOOST bar も magenta 充填（≈20%）** → 防御側増加（前提: 防御側は攻撃側の通常増加量の半分）と整合の観察。(3) health_p2 orange 大幅減（後述の再判定で確認）。
+- **S4 増**: 有効証拠維持（hit 対応・E4 対照済）。per-hit 増分 small ＋ 100% 未達のため **S4 減少／S5 発動は確認不能のまま**（guard variant E6 は未投入・ユーザー判断待ち）。
+
+### 表示領域 crop 検証・修正・再判定（2026-12-17・ユーザー指示・ずれ発見→修正→再判定済）
+
+- **元画像**: 解像度 **640x478**（640x480 ではない）・表示スケーリングなし・seat1/seat2 capture は同一 MD5（loopback 同一レンダリング）→ seat 間表示差異なし。
+- **左右確認**: P1＝左（ケンシロウ・seat1）・P2＝右（ラオウ・seat2）を crop の隣接要素（portrait・BOOST/AURA ラベル側）で確認。**取り違えなし**。
+- **発見したずれ（旧座標）**: health_p1 は portrait 縁込み＋bar 右端 cutoff・health_p2 は中央仕切り込み＋bar 終端超・stars_p2 は左円 cutoff（円は 350-376）・boost_p2/aura_p2 は bar 右端 cutoff（bar 終端 ≈575）。北斗七星は **side ごと 2 円・y≈80-91**（左 261-288・右 350-376）。
+- **修正後座標（較正時固定・変更は記録）**: health_p1 (70,46,282,61)／health_p2 (330,46,543,61)／stars_p1 (258,76,292,94)／stars_p2 (346,76,380,94)／boost_p1 (72,436,272,448)／boost_p2 (370,436,575,448)／aura_p1 (72,454,272,466)／aura_p2 (370,454,575,466)。step2_crop_diff.py＋step2_region_check.py 更新済。
+- **根拠画像**: overlay_full.png（旧座標 v2）・band_health/band_stars/band_bottom crop・stars_zoom4x・v3 crops（`scratch/runs/step2_cal_regioncheck_v2`・`_v3`・`step2_cal_star_E3_8650`・`step2_cal_star_E5_9150`）。
+- **再判定（修正座標・E4 対照 8150vs8650 併用）**:
+  - **P2 体力減少: 確認**（health_p2 orange 374→128（E3）・374→65（E5）vs 対照 374→401）。
+  - **P2 北斗七星削減: 確認（visual）**: f8150 lit → E3 f8650／E5 f9150 dim（icon 状態変化）＋star_p2 changed 162 vs 対照 0。
+  - **P1 体力**: 全 capture で bar full（visual）＝可視変化なし。orange count は信頼外（texture shimmer: 対照 -31・E5 -12・E3 -82 で非単調）。
+  - **P1 北斗七星**: lit のまま（変動なし）。star_p1 changed 223＝領域内背景（爆発 overlay）ノイズ（対照 0）→ star_p1 の changed_px は星 metric に使わない。
+  - **boost 充填**: color mask 曖昧（背景紫＋充填色範囲外）のまま → 判定は全画面 visual ベース維持（E3/E4/E5）。
+- **今後の判定**: 切り取り画像＋必要に応じて全画面画像で確認（ユーザー指示 #4）・crop 座標は較正時固定・変更時は記録。
+
+### 較正フェーズ設計（ユーザー指示 2026-12-17・コマンド入力成立判定・run は step2_CAL 投入済）
 
 **対象コマンド（1P デフォルト＝ケンシロウ・正式名称・出典: GameFAQs Move List / hokutosite VS）**:
 
@@ -389,7 +412,7 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 
 **窓レイアウト（step2_CAL・1 run）**: setup DOWN 3000-3075／START 4500-4540／RIGHT 6500-6650。command window W = 8000 + i*160（i=0..9・10 commands・8000-9440）。per window: motion W+0〜W+25・capture W+5..W+65・control W+80〜W+105・capture W+85..W+145。Target 10000。dump 不要（表示領域で判定）。投入は .104 直列遵守（E5 完了後）。
 
-**表示領域（640x480・tightened 2026-12-17・crop 検証済）**: health_p1 (40,44,272,60)／health_p2 (336,44,560,60)（timer 除外）／stars_p1 (250,66,300,92)／stars_p2 (352,66,402,92)／boost_p1 (72,436,272,448)／boost_p2 (368,436,540,448)／aura_p1 (72,454,272,466)／aura_p2 (368,454,540,466)。metric: changed_px＋color mask（boost 充填 magenta・health orange/yellow）。**既知の限界**: boost/stars 領域は semi-transparent で背景紫・debris 干渉あり（E3/E4 pair 検証で mask 曖昧確認済）→ boost 充填判定は mask＋目視併用（較正時許容）。
+**表示領域（640x478・修正後座標は「表示領域 crop 検証・修正・再判定」節が正典・較正時固定）**: metric: changed_px＋color mask（boost 充填 magenta・health orange/yellow）＋star は icon 状態 visual。**既知の限界**: boost 充填は color mask 曖昧（全画面 visual ベース）・star_p1 の changed_px は背景 overlay ノイズで星 metric に使わない・health_p1 の orange count は texture shimmer で信頼外。
 
 **既知の実信号（E3/E4 検証済・2026-12-17）**: health_p2 orange 425→122（E3 f8150→f8650・バニシング hit 5 回で P2 体力減少＝display 領域差分で確認）／E4 対照（攻撃なし）は stars・boost・aura ほぼ 0 変動（noise baseline）。health_p1 orange 462→385 は意味未確定（shimmer か実減少か・較正時確認）。
 
