@@ -1,0 +1,180 @@
+# semantic 証拠 run ＋ 性能 probe Runbook（E1-E4 ／ P2→P1→P3）
+
+**Status**: 設計・計画のみ（**実施は別判断＝ユーザー承認待ち**）。作成 2026-12-18。本 runbook は「承認が出たらそのまま実行できる粒度」の文書。実施・build はしていない。
+**出典**: semantic task `2026-12-17-semantic-state-extraction-probe.md` 後続6項目設計（項目1-2）＋後続6項目裏取り／監査節／`2026-12-17-post-c1-step-prof-probe.md` 項目3・項目5・Task4／`reference/semantic-state-mapping.md` 補足 14x/14y／ソース照合 2026-12-18（§3 証拠一覧）。
+
+## 0. 共通制約（全 run 適用）
+
+- **ユーザー承認が前提**。本 runbookはいずれも実施判断はユーザーに属する（自己判断で実行しない）。
+- **.104 runner 直列**（local runner simultaneous 1 本）。実行中 runner/build の有無を事前確認（exe ロック・容量）。
+- **.114 使用前 precheck 必須**: `powershell -NoProfile -File C:\Build\relay\check_remote_host_state.ps1`（SSH `fujim@192.168.2.114`・key `C:\Users\fujim\.ssh\kilo_build_relay`）。**recording-active（FAIL）→ .114 不使用**（.104 で実行 or 延期）。録画プロセス（`EpgDataCap_Bon`・`AmatsukazeGUI`）には**絶対に接触しない**。.114 使用前は稼働ジョブ・空き容量・exe/データ同一性確認を省略しない（AGENTS 並行使用方針 2026-12-16）。
+  - **直近実績**: 2026-12-18 05:49 JST precheck PASS → 06:01 JST **FAIL**（EpgDataCap_Bon ×4 recording-active・verdict=DELAY-OR-RUN-ON-104）→ 実施時は都度再 precheck。
+- **判定 exe 非上書き**: 判定 exe = `scratch/build/PS2Recomp_unified_release_ltcg/ps2xRuntime/Release/ps2EntryRunner.exe`（正典 wrapper `tools/build/vs_main_release_ltcg.ps1`）。証拠/probe build はこの baseline を壊さない（**判断点 D1** §4）。
+- **計装はすべて env ゲート・既定 OFF・OFF 時 inert**（pattern: `stepDeepEnabled()` cached getenv `scratch/vendor_unified/PS2Recomp/ps2xRuntime/src/lib/ps2_frame_prof.h:140-144`／`ScopedNs` inert 同:36-49）。**roll back＝計装除去**（恒久変更なし）。判定 run は env OFF で無影響。
+- **生成 guest コード（parts/register_functions）不変**。計装は runner/runtime 層（hand-written）のみ。
+- **build はすべて `background_build.ps1 start` 経由**（フォアグラウンド直呼び禁止・AGENTS 2026-12-11）。完了は `bg-build-notify` 通知駆動（同期待ちしない）。build 起動時 pid・開始時刻・ログ・成果物状態を記録。
+- **vendor ツリー変更 → nested repo commit**（release build の clean gate `vs_main_release_ltcg.ps1:36-44` は未コミット vendor diff を build 前拒否・post-c1:42 実績 bf3d4ce）。ninja dev ツリーの gate 状態は実施時確認。
+- **決定論ゲート**: `PS2X_STATE_HASH=100`（`EeScheduler.cpp:44`・ramHash/ctxHash `EeScheduler.cpp:1133-1154`・launcher 既定 100 `launcher_win32.cpp:331`）。ON/OFF 比較は**同一ツリー・同一入力・同一 target**で state hash 一致必須（nonimpedance ゲート）。
+- **perf 判定は .104 のみ**（.114 は ~2x 速度差＋stall 非再現で生産 baseline と比較不能・post-c1:11）。**性能 probe（P2/P1/P3）は .104 only**。E1-E4（非性能観測）は .114 適用可。
+
+## 1. E1-E4 証拠 run（semantic state runtime 証拠取得）
+
+### 1.1 目的（4 証拠を単一 run で同時判定）
+
+- **E1** rec+0x64 乖離原因: spawn 後、rec+0x64（P1 0x01E514A4／P2 0x01E51590）を変更する writer はどれか、or type table +0x10（`*(type_entry+0x10)`）が変化するか。
+- **E2** type table base `[0x30BA48]` 書き込み元: いつ／誰が書くか（init or state load）。
+- **E3** timer A/B walk gating: walk 中に tick を block する timer（>0）は slot +0xF2（A）/+0x10C（B）のどれか。
+- **E4** template static 性: type table＋state table template が static／再構築可能か（scheme(b) 成立条件）。
+
+### 1.2 事前確認チェックリスト（承認後・実行前）
+
+- [ ] ユーザー承認（実施判断）。
+- [ ] route 決定: .104 local（既定）or .114（precheck PASS 必須・§0 実績参照）。
+- [ ] .104 runner 空き（実行中 runner/build なし・exe ロック解除）。
+- [ ] 入力スクリプト存在: P1 `docs\ai\tmp\step2_14q_p1.txt`（v5 シナリオ・5 entries・内容 §1.4 inline・tmp archive 後も再作成可）。P2 env 文字列 §1.4。
+- [ ] asset 存在: `scratch\runs\vs2p\asset_4400_vs2p_p2.bin`（state load 使用時・§1.4）。
+- [ ] ISO 引数: `scratch/extracted/SLPM_666.60`（external-input-paths 正典）。
+- [ ] build ツリー決定（D2・§4）: 既定 = ninja dev ツリー増分（証拠 run は非性能 → dev exe 可・dev exe は性能比較禁止のみ）。
+- [ ] GS backend env（v5 recipe 踏襲・§1.4・CPU GS 禁止 AGENTS 2026-12-11）。
+
+### 1.3 build（承認後・実施手順）
+
+1. 計装実装（code change・承認後）:
+   - (a) cached env bool `PS2X_SEMANTIC_EVIDENCE`（`stepDeepEnabled()` pattern・`ps2_frame_prof.h` 配置・OFF 時 inert）。
+   - (b) **E1/E2/E3/E4 sampling ブロック** = `main.cpp` localplay loop（`main.cpp:691-770`・`PS2X_LOCAL_PLAY=1` モード 373/388）内で `runtime.step()`（755-759）の**直後**・frame 境界に挿入。guest 読取は `lpRdram` pointer 経由（**state load 時 740 で refresh 済の値を使う**）。
+   - (c) **KI-42 write-trace facility はコード変更不要**（既存・env ゲート済み）: gate `ps2_rdram_write_trace.cpp:298`（`PS2X_RDRAM_WRITE_TRACE`）／range `:306`（`PS2X_RDRAM_WRITE_TRACE_RANGE`・hex guest rdram offset inclusive-exclusive・header `ps2_rdram_write_trace.h:12-14`）／start `ps2_memory.cpp:390`（rdram 確保後＝game init 前・最早期から計装可）／dump は exit path 結線済 `main.cpp:367/2742/2943/2964`（`std::_Exit` 前 flush）。
+2. vendor nested commit（release route の場合・clean gate）→ ninja route は gate 確認。
+3. build: `background_build.ps1 start <slug>_evbuild -Command "pwsh -NoProfile -File tools/analysis/r004/ninja_main_dev_noltcg.ps1 -Mode build"`（増分 ~2-5 分・通知駆動で完了受領）。
+4. build 成功実確認（manifest・exe 更新日時/サイズ・ログ末尾 exit:0）。
+
+### 1.4 run（v5 recipe 踏襲・inline で再実行可能）
+
+**env（v5 実績 recipe・`docs/ai/tmp/step2_localplay_test_run_v5.ps1` 由来）**:
+
+```text
+PS2X_LOCAL_PLAY=1                      # main.cpp:373/388・localplay step loop
+PS2X_SCHED_DETERMINISTIC=1
+PS2X_GS_BACKEND=pcsx2                 # GPU 必須（CPU GS 禁止 AGENTS 2026-12-11）
+PS2X_GS_AUTHORITATIVE=1
+PS2X_PCSX2GS_DLL=<root>\scratch\build\pcsx2gs\Release\pcsx2gs.dll
+PS2X_PCSX2GS_RESOURCES=<root>\scratch\vendor_unified\PS2Recomp\ps2xRuntime\third_party\pcsx2gs_ref\pcsx2-gs\resources
+PS2X_PCSX2GS_CACHE=<scratch run dir>\gs_cache
+PS2X_PCSX2GS_VSYNC=0
+PS2X_ONLINE_INPUT_FILE=<root>\docs\ai\tmp\step2_14q_p1.txt
+PS2X_ONLINE_INPUT_P2=4500:4540@START|8300:8315@UP
+PS2X_ONLINE_INPUT_LOG=1
+PS2X_ONLINE_SCENE_TRACE=1
+PS2X_LOCAL_TARGET_FRAMES=8700         # battle(5501 entry)+walk(6500)+jump(8200) 窓
+PS2X_STATE_LOAD_AT=4400               # v5 recipe は state load 使用（E2 load 書き込み捕捉に好都合）
+PS2X_STATE_LOAD_PATH=<root>\scratch\runs\vs2p\asset_4400_vs2p_p2.bin
+PS2X_ONLINE_TICK_US=2000
+PS2X_STATE_HASH=100                   # 決定論ゲート
+PS2X_SEMANTIC_EVIDENCE=1              # 新計装（本 runbook §1.3）
+# オプション（E2 who・static page）:
+PS2X_RDRAM_WRITE_TRACE=1
+PS2X_RDRAM_WRITE_TRACE_RANGE=0x30ba48-0x30ba4c
+```
+
+**P1 入力ファイル内容（`step2_14q_p1.txt`・tmp archive 後はこれで作成）**:
+
+```text
+3000:3075@DOWN|4500:4540@START|6500:6650@RIGHT|7100:7130@SQUARE|8200:8215@UP
+```
+
+**投入**: `tools/run/launch_runner.ps1 -ExePath <tree>\ps2EntryRunner.exe -Arguments "scratch/extracted/SLPM_666.60" -TimeoutMs 900000 -LogPrefix <slug>` を `background_build.ps1 start <slug>_evrun -Command ...` で包む（run job・通知駆動）。dump/capture は証拠 run では**不要**（stderr log のみ・IO 削減）；state_sig 対照用 dump は任意（7000/7160 等）。
+
+**E1 KI-42 rec page trace は既定 OFF**（訂正 C1・§1.5）: rec page 0x01E51000 は P1/P2 record＋per-frame hot field（X/prevX/velX/Y/prevY/velY）共有 → page 粒度 trap は heavy。**sampling-first**（onset frame＋which side）で十分；「who」trace が必要になれば D2（window 配線）で短窓実行。
+
+**sampling ログ形式（stderr・~8700 frame × E3 行 ≈ 0.7MB/run）**:
+
+```text
+[ev1] f=<frame> p64_P1=0x<v> p64_P2=0x<v> t10_P1=0x<v> t10_P2=0x<v>   # per-frame or 1/61・t10=*(type_entry[0/1]+0x10)
+[ev2] f=<frame> tb=0x<v>                                              # [0x30BA48] per-frame 変化検出
+[ev3] f=<frame> s0A=<v> s0B=<v> s1A=<v> s1B=<v> p1act=<v> p1tick=<v> p2act=<v> p2tick=<v>  # per-frame・slot=[0x2FC508]/[0x2FC50C]→+0xF2/+0x10C・rec act=+0x12 tick=+0x5C
+[ev4] f=<frame> tsig=0x<hash> ssig=0x<hash>                          # per-frame or 1/61・tsig=type_entry[0/1] key/sub/sub_act head・ssig=+0x68 指先 head 64B
+```
+
+### 1.5 証拠・成功／失敗判定（E 毎）
+
+- **E1**: sampling で乖離 onset frame＋変更側（rec+0x64 側 or type_entry+0x10 側）を特定。
+  - 成功: onset＋側特定。type10 側変化 → E2 writer を追跡（E2 と連動）。rec64 側変化 → KI-42 rec page trace（D2・短窓）or rec+0x64 struct content trace へ拡張。
+  - 失敗: run 内変化なし → 乖離は run 前（state load snapshot 内）に既存 → snapshot content と live init を比較（E2 load 側）。※ dump 実測: rec+0x64=0x00AB0CAC vs `*(type_entry[0]+0x10)`=0x002E4860（乖離は 7000 で既に存在・14x）。
+- **E2**: sampling で変化 frame（いつ）＋KI-42 RANGE trace で writer RIP（誰・linker /MAP で offline symbolize・header:22-23）。
+  - 成功: timing＋writer 特定。writer = host loadState memcpy → timing = `[state-load] frame=` log（`main.cpp:741`・**v5 recipe は STATE_LOAD_AT=4400 使用済 → load 書き込みが本命候補**）；writer = guest init 関数 → init phase。
+  - 失敗: run 内書込なし → cold boot run +1（+~10-15 分）or state load trace。
+- **E3**: timer A/B >0 が tick stall frame と相関 → gating 特定。
+  - 成功: 相関確立（walk 区間 6500-6650 等で timer>0 観測）。
+  - 失敗: stall 全 frame timer=0 → gating は timer A/B でない（+0x254 counter／FUN_001b6650 gate へ拡張・mapping Task3）。
+- **E4**: template 署名が battle 中 stable → scheme(b) template 条件支持。
+  - 成功: tsig/ssig stable（state 遷移別・variant 別に分けて評価）。失敗: 署名変化 → template 動的（scheme(b) 崩壊 → scheme(a) 側へ）。
+  - 注: ssig の +0x68 指先 head = state table head（template・P1/P2 先頭 4 値同一を .104/.114 検証済 2026-12-18）→ 共有 1 つで可（per-player 二重計装は任意）。
+
+**決定論ゲート**: `PS2X_SEMANTIC_EVIDENCE` OFF の同一ツリー baseline run（同入力同 target）state hash が ON run と一致必須。不一致 → 計装が実行に影響（使用前に fix・証拠run は判定に使わない）。
+
+### 1.6 切り戻し・所要時間
+
+- **roll back** = 計装除去（env 既定 OFF → 判定 run 無影響・SAVE_PROFILE/STEP_DEEP 同方針・judgment build 前に除去）。
+- **所要（.104 ninja dev route）**: build ~2-5 分＋証拠 run ~1-2 分（8700 frame・v5 実測 wall_s=51・dev exe）＋ゲート run ~1-2 分＋解析 ~10-20 分 = **~15-30 分**。E2 cold boot 追加時 +~10-15 分。**release LTCG route**（証拠を判定 exe で取りたい場合・非必須）: build ~15-30 分（post-c1:42 実績）→ 合計 ~25-45 分。**.114 route（optional）**: +~15-25 分（recipe build＋exe/データ同一性確認＋precheck）。
+
+## 2. 性能 probe P2→P1→P3（post-c1 項目3 推奨順序・実施は別判断）
+
+### 2.0 共通
+
+- **.104 only**（perf 判定 .104 のみ・§0）。battle 窓条件: **asset 4400 vs2p・target 22000・loopback 2seat**（post-c1:11）。
+- env gate `PS2X_STEP_PHASE_PROF=1` 既定 OFF・inert（post-c1:82）。roll back = 計装除去。
+- **build = release LTCG**（perf 妥当性・dev exe は性能比較禁止 2026-12-01 rule）→ **D1**（§4: 判定 exe 別出力 vs release ツリー増分上書き・env OFF inert 保証・past practice post-c1:42 = release ツリー）。
+- **nonimpedance ゲート**: state hash＋demo host_avg A/B（AGENTS FPS rule）；P1 overhead <1-3%（rdtsc batch＋1/61 sampling）。
+- **正規化不変条件**: sum(phases)+idle == step **6.249 ms/F**（post-c1:84）。
+- 所要/probe: build ~15-30 分＋run 2×~270s（ON/OFF ゲート・22000 frame）＋解析 ~10-20 分 = **~30-55 分**。
+- 現行 band（着弾地点）: dispatch+idle ∈ [3.61,5.31]（width 1.70）・transfer+GS 0.909 whole-run（battle width 0.303）・iopFlush ∈ [0,0.708]（量子化）・RPC 0.035（post-c1:92）。
+
+### 2.1 P2 — transfer+GS battle split（最安・最初）
+
+- **目的**: transfer+GS battle point 解決（[0.909,1.212]→point・boot バイアス除去・width 0.303 ≈ 0.35 shortfall の 86%）。
+- **挿入**: frame_prof counter の **battle-entry snapshot**（`markStepDeepBattleEntry` `main.cpp:2280`／SaveProfileSnapshot 既存 pattern 踏襲・battle entry で gVifGifNs/gGsCallerNs cumulative を snapshot・dump は battle delta 報告・**新規 timing 不要**）。
+- **成功**: battle-only point 値取得。R_battle≈0.909 → boot バイアス最小；≈1.212 → boot 優位（R_battle≥R_boot 仮定検証）。
+- **反証**（post-c1:96）: battle transfer+GS≈0.909 なら P2 補正は最小。
+
+### 2.2 P1 — dispatch vs idle 分割（primary 帰属・二番目）
+
+- **目的**: dispatch+idle band 1.70 → dispatch point＋idle point（width→~0）。0.35 shortfall 帰属 primary（dispatch+idle 支配的 4.5-4.9＝step の 57-85%）。
+- **挿入**: **EE scheduler frame loop**（`m_eeScheduler->run()`・`PS2Runtime::run()`@4485→4529 呼出経路・`EeScheduler.cpp`）＋ **`dispatchGuestBranch`（`ps2_runtime.cpp:1926`）** phase 境界。rdtsc batch/sub-step＋1/61 sampling。
+- **注意**: `ps2_runtime.cpp:7799` は **runGapTest STEP 決定論 loop であり main loop ではない**（post-c1:83 訂正・挿入箇所誤り防止）。
+- **リスク**: 中（scheduling 影響可能性）→ nonimpedance ゲート必須（overhead <1-3%）。
+- **成功**: dispatch/idle point 解決 ∧ 正規化（sum+idle==6.249）成立。**反証**: shortfall が idle 側 → 帰属変化（idle 最適化・dispatch ではない）。
+
+### 2.3 P3 — iopFlush ns 分解（refinement・最後）
+
+- **目的**: iopFlush 量子化 [0,0.708]→point（width 0.708>0.35 → iopFlush 精度が要れば帰属を mask 可能）。
+- **挿入**: 既存 **[step-prof] iopFlush sampled 1/61 µs**（`ps2_frame_prof.cpp:206-221`・post-c1:18）の **ns 精化**。
+- **成功**: iopFlush point。**反証**: point ≠ 0.4-0.5 見積り → shortfall は他項に在る。
+
+### 2.4 最小組合せ
+
+- **P1+P2**（P2 = transfer+GS boot バイアス補正・P1 = 支配的 dispatch/idle 分割 primary）。**P3 は iopFlush 精度が要れば推奨**（優先低・point 見積り 0.4-0.5 使用可・小項）。
+
+## 3. 証拠一覧（file:line・2026-12-18 照合・read-only）
+
+| 項目 | 証拠 |
+|---|---|
+| env ゲート pattern | `ps2_frame_prof.h:36-49`（ScopedNs inert）・`:140-144`（stepDeepEnabled cached getenv）；usage `RPC.cpp:521-524`・`ps2_runtime.cpp:1939-1941`・`ps2_memory.cpp:29-34` |
+| state hash（決定論ゲート） | `EeScheduler.cpp:25/44`（PS2X_STATE_HASH）・`:1133-1154`（ramHash/ctxHash r011Fnv1a）；`launcher_win32.cpp:331`（既定 100） |
+| localplay loop | `main.cpp:373/388`（PS2X_LOCAL_PLAY・モード優先 380）・`:401-403`（target）・`:530/548`（input file/P2）・`:561`（nav）・`:590`（input log）・`:633`（pacing）・`:652-653`（dump）・`:673-681/730-747`（state load・`runtime.loadState` 737・lpRdram refresh 740）・`:691-770`（loop）・`:755-759`（step）・`:787`（_Exit） |
+| KI-42 write-trace | `ps2_rdram_write_trace.h:12-14`（env）・`:20-28`（aggregation/dump/symbolize）・`:34-43`（window API）；`ps2_rdram_write_trace.cpp:292-306`（gate/range）；start `ps2_memory.cpp:390`；dump 結線 `main.cpp:367/2742/2943/2964`；window 制御 runGapTest のみ `ps2_runtime.cpp:7858/7911` |
+| main loop / dispatch | `ps2_runtime.cpp:4485`（run）・`:4529`（eeScheduler->run）・`:1926`（dispatchGuestBranch）・`:7637/7788-7799`（runGapTest STEP loop＝main loop でない） |
+| P2 pattern | `main.cpp:2280`（markStepDeepBattleEntry） |
+| P3 対象 | `ps2_frame_prof.cpp:206-221`（[step-prof] dispatch count＋iopFlush sampled 1/61・post-c1:18） |
+| v5 recipe | `docs/ai/tmp/step2_localplay_test_run_v5.ps1`（env 一式・launch_runner 投入・実測 wall_s=51・exit 0・inBattle=1）；P1 input `docs/ai/tmp/step2_14q_p1.txt`（76B・5 entries）；asset `scratch/runs/vs2p/asset_4400_vs2p_p2.bin`；exe `scratch/build/PS2Recomp_unified_dev_noltcg_ninja_bufywatch/ps2xRuntime/ps2EntryRunner.exe`（存在確認済 2026-12-18） |
+| offsets（dump 検証済 .104/.114 readable=True 2026-12-18） | rec P1 0x01E51440／P2 0x01E5152C（236B）；X+0x2c・prevX+0x34・velX+0x7c・Y+0x30・prevY+0x38・velY+0x80・grounded+0x78 bit0・action+0x10（+0x12 variant u16）・type+0x04・gender+0x0C・tick+0x5c・p64+0x64・p68+0x68・p70+0x70；TIMER 0x0030B2BC（u8）・HP1 0x00AAED58・HP2 0x00AB0D78（u8）；type table [0x30BA48]（count [0x30BA5C]・keys [0x30BA6C]・stride 0x40・entry+0x10/+0x34・type_sub+0x40 action table・sub+0x10 bounds）；slot [0x2FC508]/[0x2FC50C]→+0x7c/+0x88/+0x8c/+0xf2/+0x10c/+0x130 |
+
+## 4. 判断点（実施時確認・ユーザー判断）
+
+- **D1 性能 probe build 出力**: (a) release ツリー増分上書き（past practice・post-c1:42・計装 env OFF = inert で判定 run 無影響保証）vs (b) 判定 exe 別出力ディレクトリ（厳密非上書き）。**推奨**: 判定 exe 非上書きを厳密に守るなら (b)；perf baseline 一致性を最優先するなら (a)（env OFF inert 保証＋build 後 manifest 記録）。
+- **D2 E1 KI-42 rec page trace**: sampling-only（**推奨・既定**）vs window 配線実装（runGapTest path のみ 7858/7911 → localplay path 配線＝実装工数）後短窓 trace。「who」が要れば配線。
+- **D3 周期 full snapshot 間隔 N**: semantic state 実装 parameter（未決定・実装判断へ引き継ぎ・仕様項は task 項目2 監査補足 (iv)）。
+
+## 5. 現状（2026-12-18 時点・本 runbook 作成時の検証結果）
+
+- **.114**: 05:49 JST precheck PASS 時点で design offsets verify 実行済（E1-E4 全 offset readable=True・extended audit field 含む .104 で再検証）→ 06:01 JST precheck **FAIL**（recording-active）→ **.114 再実行は延期**（precheck PASS 時に再実施・dump は byte-identical 確認済のため .104 結果は transitive に有効）。
+- **.104 offline 検証（完了・read-only）**: `design_offsets_verify_104.py`（docs/ai/tmp）全 offset readable=True（E1-E4＋audit field: TIMER=68/HP1=192/HP2=192@7000・slot +0x7c=0xFFFFFFFF/+0x130=1338・mapping:788 整合）。`semantic_state_offline_verify.py` 再実行 = mapping:630 と整合（grounded/Y OK・action/health 変化点一致・漏れ検出連言再現: 確定 field 外 bit flip → semhash 不変 ∧ fullcrc 変化）。**timer monotonic VIOLATION flag は既知の battle 開始 init（0→68@f7000・mapping:630「scenario 正常・field 定義違反でない」裁定済）**。
+- **実施待ち**: 本 runbook §1（E1-E4）・§2（P2/P1/P3）とも**ユーザー承認待ち**。承認時は §1.2/§2.0 チェックリストから実行。

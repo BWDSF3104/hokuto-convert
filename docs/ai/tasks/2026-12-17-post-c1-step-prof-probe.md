@@ -1,8 +1,8 @@
 # post-C1 step分解再プロファイリング probe（内訳・IOP gate sizing・guestホットパス特定・dirty分布同梱）
 
-**Status**: 進行中（後続6項目 項目3 性能probe実施順序設計 完了: 推奨順序 P2→P1→P3・最小組合せ=P1+P2（P2 transfer+GS bootバイアス補正 width0.303≈0.35shortfallの86%・P1 dispatch/idle分割 primary band1.70）・P3 iopFlush ns refinement（width0.708>0.35）— probe実施/build/既定化なし — 後続7項目 項目5 記録済: P2 bound[0.909,1.212]＋P1+P2 probe設計＋【訂正】7799はrunGapTest STEP loop・main loopはeeScheduler->run）
+**Status**: 進行中（後続6項目 項目3 性能probe実施順序設計 完了＋runbook §2 用意: 推奨順序 P2→P1→P3・最小組合せ=P1+P2（P2 transfer+GS bootバイアス補正 width0.303≈0.35shortfallの86%・P1 dispatch/idle分割 primary band1.70）・P3 iopFlush ns refinement（width0.708>0.35）・実行粒度 reference/semantic-evidence-probe-runbook.md §2（.104 only/release LTCG build/D1判定exe出力判断/nonimpedanceゲート・2026-12-18）— probe実施/build/既定化なし — 後続7項目 項目5 記録済: P2 bound[0.909,1.212]＋【訂正】7799はrunGapTest STEP loop）
 **Date**: 2026-12-17
-**Next Action**: ユーザー判断待ち: per-phase probe の実施可否（推奨順序 P2→P1→P3 記録済・P2=最安/battle-entry snapshot 既存cumulative・P1=新規timing/eeScheduler->run＋dispatchGuestBranch・P3=iopFlush ns・最小組合せ=P1+P2で0.35ms shortfall帰属・probe実施/build/既定化は別判断）と性能残bound（~0.35ms shortfall）の追跡。本タスクではprobe実施・build・既定化はしない（記録のみ）。semantic側後続6項目（項目1-2）/7項目（項目1-4/6）はsemantic task＋mapping補足14y参照。
+**Next Action**: ユーザー判断待ち: per-phase probe の実施可否（runbook §2 用意済 — 承認後そのまま実行可能・推奨順序 P2→P1→P3・最小組合せ=P1+P2で0.35ms shortfall帰属・D1 build出力判断（判定exe別出力 vs releaseツリー増分上書き・env OFF inert保証）・probe実施/build/既定化は別判断）と性能残bound（~0.35ms shortfall）の追跡。本タスクではprobe実施・build・既定化はしない（記録のみ）。semantic側後続6項目（項目1-2＋裏取り／監査）はsemantic task＋runbook参照。
 
 ## 意図 / 背景
 
