@@ -564,6 +564,18 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 - **E10 投入（死兆星点灯手順）**: 入力 step2_E10_p1/p2.txt: 毎 cycle 再接近 RIGHT (T-70..T-15)＋vanish T..T+30・T=8200+140i（i=0..6・吹き飛ばし後距離詰め込み）＋P2 idle（START 4500-4540 のみ）。capture 25 frame（8100 baseline＋cycle 毎 T-10／T+15／T+45＋9120/9220/9320 星確認）。Target 9600・dump なし。投入: `background_build.ps1 start step2_E10_run`（pid 9560・log `scratch/step2_E10_run.log`・完了は通知駆動）。判定は完了後 subagent 委譲（hit 毎 lamp 数＋死兆星点灯＋health 記録＋密着確認・体力切れでラウンド終わらないこと記録）。
 - **Steps 3-4 補足**: mapping 文档へ sub_00293D10（float→fixed-point packer・16 単位・clamp 0x3FFF・2 field pack・推測）／sub_00292D10（pack/store helper・trunc 除算 16・[gp-0x797C]=0x2FC6F4 書込・推測）記録。position 候補 float32 との cross-reference 未解決のまま。
 
+### 2P boost crop 再確認・指標限定化・過去判定監査・E10 後処理（ユーザー指示 2026-12-17）
+
+- **v7 目視通過**: ユーザー「v7 切り取り位置は問題なし」（≈15:02 JST）。ただし 2P boost「変化後に全然関係ないところを切り取っているように見える」指摘あり → 本節で再確認。
+- **必須1（provenance 再確認）**: baseline/rich とも同一座標（v7 box・step2_crop_diff.py REGIONS 共通）・同一フレーム種別（battle capture）・同一 seat（seat1・seat2 byte 同一 twin）・元全画面一致済（provenance 節: f8150／f9150）。枠重ね: `scratch/runs/step2_cal_representative_v7/overlay_full.png`／`..._rich_v7/overlay_full.png` で box が両 frame とも bar 上に重なること確認。3x pair: `scratch/runs/step2_boost_reconfirm/boost_p2_pair_v7.png`。**取り違えではない**。
+- **「全然関係ない」の見え原因**: **boost／aura track は半透明** → 空 track 越しに camera scroll した world 背景が透ける（baseline=灰色岩・rich=茶/橙）。同一固定 crop でも frame 間で背景 Texture が変わる。clean signal は **fill 色／充填幅**のみ。
+- **必須2（指標限定）**: `step2_crop_diff.py` v8: FILL_REGIONS（track 内部のみ: boost_p1 (20,428,246,441)／boost_p2 (372,428,588,441)／aura_p1 (28,448,172,459)／aura_p2 (466,448,590,459)）＋ `fill` mode（interior changed＋purple/cyan mask）。**full-box changed_px は diagnostic 専用＝変化証拠にしない**。
+- **必須3（誤認防止手順・正典）**: (a) 対照 run（E4 型無攻撃 window）比較、(b) バー内部指標（FILL_REGIONS の color mask／充填幅の 4x zoom 目視・lamp 点灯数目視）、(c) 目視 zoom 確認の三者組み合わせ。**track texture pixel を frame 間で比較しない**（半透明＋scroll で texture が world 依存）。background 込み changed_px を変化証拠にしない。
+- **必須4（過去判定監査・再判定）**: background 込み changed を証拠に使った記録: E3 v4 再判定「seven_p2 changed 2962」・v3 期「star_p2 changed 162 vs 対照 0」→ seven 領域は transparent HUD gap 越し background 込み＋scroll で**汚染** → count を証拠から降格し **lamp 目視カウントで再判定**: montage（`step2_boost_reconfirm/seven_p2_lamp_montage.png`）f8150＝lit lamp 複数 → f9150＝**all out＋死兆星点灯** → 星削減・死兆星判定は**clean evidence で維持**。E4 対照「≈0」は interior fill metric で再検証: 8150vs8650 boost/aura interior purple/cyan Δ=0（changed 0-33＝hatch noise・diagnostic）→ **対照成立維持**。E5 boost_p1 purple 189→507（+318・fill metric clean）→ 維持。**覆った判定なし**。
+- **観察（follow-up）**: (i) seven_p2 f9300 で lit lamp 1＋faint glow（f9150 all-out＋星の後）→ lamp 回復か star 消灯か round artifact か未解決。E10 判定で lamp 推移が取れるため着信時確認。(ii) boost_p2 purple mask 異常（visual magenta fill ありなのに 331→289）→ mask の phase/texture 見逃し。visual が正。boost が gate になる場合に限り mask 再校正。
+- **E10 後処理**: 成果物実確認: seat1/seat2 各 25 capture・更新 15:00:43-15:01:03・413-478KB・entries=16 invalid=0・TRIANGLE+CIRCLE press ×7 → 完了実確認。ack 済（step2_E10_run）。判定 subagent 委譲済（background ses_d7d66ab42ffeA7bK1zx721yWHr・hit 毎 lamp/health/密着＋死兆星＋ラウンド非終了・構造化返答）。
+- **E11 投入**: P1 軸同定（0x1E55E2C/34 の符号反転確認）: LEFT 8200-8350 → RIGHT 8360-8500・dump 8100/8350/8500・capture 同 3・Target 8800。投入: `background_build.ps1 start step2_E11_run`（pid 13336・log `scratch/step2_E11_run.log`・完了は通知駆動）。
+
 ## 関連
 
 - `reference/approach-native-rethink-design.md`（native-first 設計・§3.2 semantic 領域特定・§14 確定計画）
