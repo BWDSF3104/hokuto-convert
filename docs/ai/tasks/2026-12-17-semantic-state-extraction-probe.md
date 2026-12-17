@@ -614,6 +614,13 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 - **E13 trace 投入**: 0x1fef000 write trace（PS2X_RDRAM_WRITE_TRACE=1＋RANGE=1fef000-1ff0000・stderr caller PC dump）。投入: `background_build.ps1 start step2_E13_trace_run`（pid 1232・log `scratch/step2_E13_trace_run.log`・完了は通知駆動）。
 - **next**: jump run（y 分離・axis 確定）は E13 完了後に投入（runner 単一遵守）。
 
+### step2_E13 write-trace 結果（失敗 exit 2 だがデータ取得・2026-12-17）
+
+- **run**: exit 1（seat exit 2×2・wall 905s＝cap）→ 2 page で 181,291,447 traps の VEH overhead が timeout 停滞原因。dump は exit 前 flush 済 → **writer データ取得成功**（17 種・early-boot＋heavy per-frame・caller chain＋bytes）。
+- **解釈**: rip/caller＝**host module offset**（guest segment 上限超過のため guest PC ではない）→ 書き込み元は host 側再コンパイルコード。マッピングに exe シンボル要: ps2EntryRunner.pdb（185MB）が exe と同一ビルド一致確認済。cdb/dumpbin 不在・VS MSVC サブパス未確認 → マッピングは次ステップ（pip pdbparse／VC dumpbin 探索）。
+- **再 run 不要**: 既存 dump で writer 線揃う。再 run 必要時は target 縮小／1 page。
+- **runner 状態**: E13 失敗後 free。jump run（y 分離）は次投入候補。
+
 ## 関連
 
 - `reference/approach-native-rethink-design.md`（native-first 設計・§3.2 semantic 領域特定・§14 確定計画）

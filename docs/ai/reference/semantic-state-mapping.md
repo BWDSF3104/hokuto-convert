@@ -105,7 +105,15 @@
 - **旧候補との関係**: 0x1E5445C/64（caveat 付き候補）と 0x01E514BC（P1 専用 walk slot 推測）は本ラウンドで per-player 位置候補ではないことを追加証拠（E12 cross isolation で shared／非 ramp）。0x1E76 系が現時点の唯一の per-player ramp 候補。
 - **next**: jump run で y 分離＋axis 確定（x か y か）・0x01E76 slot 6 件の内訳。E13（0x1fef000 write trace）は runner 単一遵守で本ラウンド解析と並行投入済（pid 1232・完了通知駆動）。
 
+### Step 3 補足3: E13 write-trace 結果（2026-12-17・0x1fef000 書き込み元・推測は推測と明記）
+
+- **run 結果**: exit 1（SEAT_NONZERO_EXIT seat1=2 seat2=2・wall 905s＝cap 到達）→ **2 page range で 181,291,447 traps**（VEH overhead）で timeout 停滞。ただし **dump は exit 前に stderr へ flush 済**（main.cpp KI-42 flush）→ データ取得は成功。
+- **取得データ**: writer line 17 種: early-boot（rip=0x33a3d8/0x33a509/0x33a669・frame 5-7／0x33e163・frame 34・callers=35062f0,314aca8,339d30,31553bd 等）＋ heavy per-frame writer（rip=0x3d0c1a/0x3d0eab/0x3d0ffc/0x3d1185・count 32-44・caller chain=35062f0,35062f0,318dcda,3507ab0 等）。bytes ペイロードも記録。
+- **rip/caller の解釈**: **host module offset**（moduleBase 基準）。理由: 値が guest segment 上限 0x39B100 を超過（0x3d1185・0x35062f0 等）→ guest PC になり得ず・exe size（57,099,776B）内。→ 書き込み元は **host 側再コンパイルコード**。host offset → 再コンパイル guest 関数のマッピングには exe シンボル要。
+- **シンボル状態**: ps2EntryRunner.pdb 存在（185MB・11:58:00）で exe（11:57:59）と同一ビルド一致。cdb/dumpbin は PATH になし・Windows Kits cdb なし・VS 18 Community の MSVC サブパス未確認。→ **マッピングは次ステップ**（pip pdbparse／VC 配下 dumpbin 探索／他 cdb）。再 run 不要（既存 dump で writer 線は揃う）。
+- **再 run が必要になった場合**: target 縮小（8250 近傍）または 1 page range で overhead 抑制。
+
 ## 未解決（Step 3-4 残）
 
-- dirty 集中領域 0x1fef000（heap 終端近傍・38%）の書き込み元関数特定: **静的には immediate 構成不在**（generated 全 part で `lui/ori/addiu 0x1fef` の即時数構成 undiscovered・part_008 の 0x1fef00 系ヒットは guest PC＝コード空間で rdram データページと無関係）。pointer slot 2 件（0x2C5060→0x1FFE000・0x2F8BE4→0x1FF0000）も dirty base と不一致・参照なし（Step 3 補足2）。**trace 手段は確定済**（PS2X_RDRAM_WRITE_TRACE＋RANGE・stderr caller PC dump）→ trace run は E12 完了通知後に投入（runner 単一遵守）。upper heap（callback floor 0x1F00000 と hard limit 0x2000000 の間）の per-frame scratch/work buffer 推測。
+- dirty 集中領域 0x1fef000（heap 終端近傍・38%）の書き込み元関数特定: **静的には immediate 構成不在**（generated 全 part で `lui/ori/addiu 0x1fef` の即時数構成 undiscovered・part_008 の 0x1fef00 系ヒットは guest PC＝コード空間で rdram データページと無関係）。pointer slot 2 件（0x2C5060→0x1FFE000・0x2F8BE4→0x1FF0000）も dirty base と不一致・参照なし（Step 3 補足2）。**trace 手段は確定済**（PS2X_RDRAM_WRITE_TRACE＋RANGE・stderr caller PC dump）→ E13 投入済・結果は Step 3 補足3（host offset・PDB マッピング待ち）。upper heap（callback floor 0x1F00000 と hard limit 0x2000000 の間）の per-frame scratch/work buffer 推測。
 - Step 2 シナリオ候補（S1/S2/S3/S6 有効・S4/S5 保留＋再設計）との動的照合＝Step 4（推測は推測と明記したまま確定へ昇格）。
