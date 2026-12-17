@@ -390,6 +390,13 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
   - **boost 充填**: color mask 曖昧（背景紫＋充填色範囲外）のまま → 判定は全画面 visual ベース維持（E3/E4/E5）。
 - **今後の判定**: 切り取り画像＋必要に応じて全画面画像で確認（ユーザー指示 #4）・crop 座標は較正時固定・変更時は記録。
 
+### 代表 crop 保存と目視確認待ち（ユーザー指示 2026-12-17）
+
+- **保存先**: `scratch/runs/step2_cal_representative/`（baseline set・元全画面 `scratch/runs/step2_E5_seat1/capture_f8150.png`）および `scratch/runs/step2_cal_representative_rich/`（state-rich set・元全画面 `scratch/runs/step2_E5_seat1/capture_f9150.png`・P1 boost 充填 ≈30%・P2 充填 ≈20%・P2 体力減少・P2 北斗七星 dim・注: aura_p1 は "DEADLY FIST BLOW" テキスト重畳込み）。各 set 8 ファイル（health_p1／health_p2／stars_p1／stars_p2／boost_p1／boost_p2／aura_p1／aura_p2）＋overlay_full.png。
+- **切り取り座標（確定・固定）**: health_p1 (70,46,282,61)／health_p2 (330,46,543,61)／stars_p1 (258,76,292,94)／stars_p2 (346,76,380,94)／boost_p1 (72,436,272,448)／boost_p2 (370,436,575,448)／aura_p1 (72,454,272,466)／aura_p2 (370,454,575,466)。元画像解像度 **640x478**・表示スケーリングなし・seat1/seat2 同一 MD5。
+- **目視確認待ち（ユーザー指示 #3）**: 切り取り位置の確認が終わるまで**切り取り画像のみの判定を確定扱いしない**。現行で provisional（ユーザー目視確認待ち）: **P2 体力減少**（health_p2 orange count ベース）・**P2 北斗七星削減**（stars crop dim ベース）・**star_p1 ノイズ除外**（stars crop ベース）。crop-only ではない（確定維持・全画面 visual ベース）: boost 充填観察・time-based 否定（E4）・per-hit 充填観察・R1 no-op（全画面＋crop 併用）。
+- ユーザー確認完了後、本節に確認状態を記録し provisional 判定を確定へ昇格する。
+
 ### ブーストゲージ条件補足と再設計反映（ユーザー指示 2026-12-17）
 
 **溜まる条件**: (1) 相手に攻撃を当てる（ガードされても可）・相手の攻撃を喰らう（ガードしても可）・天破の構えなど特定の技を使う（空振り可）（出典: atwiki hokuto 220.html）。(2) 増加量目安: 弱攻撃 hit/guard 10%・強攻撃 hit/guard 20%・バニシングストライク hit 20%／guard 50%・構え技 10%・受身 20%。必殺技は技により異なり多段技は少なく一発技は多い。防御側は攻撃側通常増加量の半分・アジリティーディフェンス成功時 100% 回収。同出典。(3) バニシングストライクは当ててもガードさせても必ず一定量溜まる（nicovideo dic 北斗の拳アーケード）。(4) 挑発で相手のオーラゲージとブーストゲージが 1 本増加。(5) バニシングストライクを地上コンボ中または空中相手への初段で当てた場合、追撃キャンセルブーストで 1 本分付与（コンボ開始前に 1 本未満の場合）（Dustloop HNK Mechanics）。
