@@ -1,8 +1,8 @@
 # post-C1 step分解再プロファイリング probe（内訳・IOP gate sizing・guestホットパス特定・dirty分布同梱）
 
-**Status**: 進行中
+**Status**: 進行中（step1 core 提供済・主線2 へ handoff）
 **Date**: 2026-12-17
-**Next Action**: probe run CLEAN 完了（attempt1/3・wall570s・seat log scratch/probe_stepdeep_104_p1_e_off_a1_seat{1,2}_err.log・[step-deep]155行/seat＋[step-prof]/[save-prof]/FRAME_PROF 発火確認＝env 伝播成功）＋key findings: dispatch hot path top3=29.4%（0x2920a0 14.6%/0x292d10 8.1%/0x293d10 6.6%・0x29xxxx 領域支配＋record mgr 0x1ce6d0/malloc 0x11a548・oor=0）・RPC=audio 93.17%（client=0x360180 rpc=2147488538・28830 calls・avg12.59µs・battle570ms）・dirty 0x1fef000=38%（heap 終端近傍）＋0x2fc000 record mgr 4.2%・coverage5374/8192・save remainder iopSubsystem 738µs/save 支配（saveDelta0.955ms/saveFull4.4ms）・eeTimers=0（C1 確認）・FRAME_PROF vifgif17.56s/gscaller2.43s cumulative -> next: per-phase 6.249ms 内訳 normalization（frame count 要・iopFlush avg_us=0 再確認）＋hot path PC->function mapping（可読性対応表後続）＋depth3/7 削減量 mapping＋native-first 移行次手順全面提示＋sizing 報告（採用判断ユーザーへ）
+**Next Action**: 主線 step1（step 再プロファイリング probe）core 提供済: hot path（top15→関数・0x25xxxx-0x29xxxx 支配・top3=29.4%）＋dirty（0x1fef000 38%/record mgr 0x2fc000）＋RPC audio 93.17%＋save remainder iopSubsystem 738µs＋C1 eeTimers=0＋FRAME_PROF vifgif/gscaller。**主線2（2026-12-17-semantic-state-extraction-probe・semantic state 抽出 probe）へ handoff**: 主線2 step1（範囲限定対応付け）完了済（hot PC→関数シンボル・dirty 領域→意味 record mgr 既知/0x1fef000 未特定最優先）。残る optional refinement（非 blocking・主線2 を阻害しない）: per-phase 6.249ms 内訳 normalization（dispatch timing 計測・frequency-based probe では未計測）＋iopFlush avg_us=0 再確認（sampling artifact か sub-µs か）。native-first 全面提示＋sizing 報告は完了済（採用判断ユーザーへ・step2 着手＋可読性対応表前倒しを推奨）。
 
 ## 意図 / 背景
 
