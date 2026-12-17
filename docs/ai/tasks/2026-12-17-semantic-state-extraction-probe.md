@@ -1,8 +1,8 @@
 # 主線2: semantic state 抽出 probe（Semantic State Extraction Probe）
 
 **Date**: 2026-12-17
-**Status**: 進行中（Step 2: S1/S2/S3/S6 有効・S4/S5 保留＋具体コマンド再設計・ブースト補足前提＋原因切り分け＋E2 投入済（pid 3080）・完了通知待ち／Steps 3-4 進行中）
-**Next Action**: step2_E2 完了通知待ち → cycle 毎 capture visual 判定（原因 (a)/(b) 切り分け: early vs late window 充填比較＋per-cycle 増分観察）＋100% 到達カウント（bar 表示）＋消費 window 判定 → シナリオごと記録（コマンド入力／溜め回数／確認した状態変化／観測候補領域）→ 到達確認不能なら無効記録＋修正＋再実行 → semantic-state-mapping.md 更新 → Steps 3-4 継続
+**Status**: 進行中（Step 2: S1/S2/S3/S6 有効・S4 増=部分有効証拠・S4 減/S5 発動確認不能（E2・100% 未達）・原因 (a) 開幕増加なし確定・E3 投入済（pid 16164）・完了通知待ち／Steps 3-4 進行中）
+**Next Action**: step2_E3 完了通知待ち → hit 毎 capture visual 判定（バニシングストライク ×5 で 100% 到達＋bar 表示カウント）＋R1 消費 window 判定 → シナリオごと記録（コマンド入力／溜め回数／確認した状態変化／観測候補領域）→ 到達確認不能なら無効記録＋追加修正（cycle 数増加／バニシング guard 50%×2）＋再実行 → semantic-state-mapping.md 更新 → Steps 3-4 継続
 
 ## 目的
 
@@ -337,6 +337,17 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 - **dump**: 7050, 7350, 8150, 8900, 9700。Target 10000。
 - **100% 到達＝実際に溜まった cycle 回数＋ブーストバー表示でカウント**（抽象計算ではない）。到達確認不能なら無効記録＋入力修正＋再実行。
 - **投入**: `background_build.ps1 start step2_runE2`（pid 3080・log `scratch/step2_runE2.log`・生成器 `docs/ai/tmp/gen_step2_E2.ps1`・p1 entries=56）。完了は通知駆動。
+
+### step2_E2 結果（2026-12-17・完了 13:24:16・exit 0・wall_s=116）＋原因切り分け＋S4/S5 更新
+
+- **成果物確認**: dump 5×33,554,432 bytes（13:23:33-13:24:10）・capture 12・parse entries=56 invalid=0・TRIANGLE press 8218・R1 press 9500 記録。
+- **原因 (a) 開幕増加なし＝画面で確定**: early window（天破の構え ×3・t+26-30s・capture 7150/7250/7350/8150）＝BOOST bar 充填なし（dark/empty）。late window（天破の構え ×10・t+45-56s・capture 8600/8900）＝BOOST bar マゼンタ充填観察可かつ増大。**同一操作が early では充填せず late で充填** → 開幕増加なし時間（デモ飛ばし）が step2_E の非充填原因（step2_E のヒット t+26-33s は window 内）。
+- **原因 (b) 攻撃レベル＝window 外で除外**: 天破の構え（10%/cycle・空振り可）は late window で可視充填を生む → window 外では攻撃レベルが阻害因子ではない。per-cycle 増分は部分観察可（f8600→f8900 で充填増大）。
+- **原因 (c) グレイブコンボ／ブースト後＝除外**: 溜め前にブースト不使用・グレイブコンボ入力なし（設計 fact）。
+- **100% 到達確認不能**: late 10 cycle 後の BOOST bar マゼンタ充填は**部分**（f8900/f9700 で full bar ではない）→ 到達確認不能 → **S5 発動確認不能**（ゲージ <100% で R1 no-op＝前提3 整合）・**S4 減少確認不能**（f9700 で明確減少なし）。**S4 増＝部分有効証拠**（late window 充填観察）。
+- **観察**: "GOD FIST BLOW" テキストが f8900 以降（R1 押前）左下に表示 → 意味未確定（**推測**: ブースト関連表示または技名表示。天破の構えの表示名未確認）。観察として記録し断定しない。
+- **候補領域（ページ水準・推測・証拠にしない）**: EARLY（7050 vs 7350）固有 72 ページ・LATE_CHARGE（8150 vs 8900）固有 68・CONSUME（8900 vs 9700）固有 64（レポート `scratch/runs/step2_E2_diff_report.txt`・cross-run baseline 近似）。
+- **E3 修正設計（100% 到達再挑戦・ユーザー条件: 到達確認不能なら無効＋修正＋再実行）**: 溜め＝**バニシングストライク（TRIANGLE+CIRCLE・前提3: hit/guard とも必ず一定量溜まる）ヒット ×5** を late window（8200-8630・P2 idle・ヒット landed）＋hit 毎 capture（8250/8350/8450/8550/8650）＋bar 表示でカウント。R1 消費 9500:9560＋capture 9600/9700。dump 7050/8150/8650/9700。Target 10000。到達確認不能なら無効記録＋追加修正（cycle 数増加／バニシング guard 50%×2 は P2 ガード入力要）＋再実行。投入: `background_build.ps1 start step2_runE3`（pid 16164・log `scratch/step2_runE3.log`・完了は通知駆動）。
 
 ## Step 3 初期静的解析の目星（2026-12-17・generated ソース・推測は推測と明記）
 
