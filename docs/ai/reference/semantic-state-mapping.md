@@ -133,6 +133,14 @@
 - **pydia3 第一候補の補足指示**: 実施不要として扱う（DIA 解決済・ユーザー指示 2026-12-17）。
 - **今後の PDB 工具**: 必要になった時点のエージェント判断で選定する（ユーザー指示 2026-12-17）。
 
+### Step 3 補足6: PDB 工具選定最終記録（pydia3 導入＋マッピング工具は DIA・効率規則 2026-12-17）
+
+- **選定（ユーザー推奨: pydia3 第一候補）**: 条件検証 = CPython **3.13** あり（py launcher。既定 `python` は 3.10.8 で要件 3.12-3.15 外）＋ DIA runtime 充足（`pydia3.DataSource(pdb_path)` が**構築時に session open**・load_data_from_pdb 不要＝「Session already opened」で確認）→ **導入**: `py -3.13 -m pip install pydia3` → **pydia3 0.2.1**（入手元 PyPI・home github.com/Michael-K-Stein/pydia・Windows x64・compiled .pyd）。
+- **マッピング工具の選定（効率規則・ユーザー指示 2026-12-17）**: pydia3 は **RVA-targeted lookup を持たない**（DataSource メソッド = get_functions/get_enums/get_struct/get_typedefs の列挙系）→ RVA→関数名には**全関数列挙**（COM .pyd・数十万関数・分〜 tens 分）が必要。一方 **DIA SDK cl ダンパ**（docs/ai/tmp/step2_pdb_dia.cpp・BuildTools cl・install 不要）は `IDiaSession::findSymbolByRVA` の targeted 解決で秒・**既に 2 回実施済**（E13 24 RVA／E13b 244 RVA）→ **マッピング工具＝DIA cl ダンパ（既存）を継続**。pydia3 は今後の Python 側シンボル／型解析用に保持（構築形は DataSource(path)）。
+- **効率の悪い方法しかない場合の記録（規則 2）**: 対象 = 「E13 writer RVA の関数名マッピングを pydia3 で実施」→ 非効率理由 = targeted API 不在のため全量列挙が必須（再実行コスト大）。代替 = DIA cl ダンパ（targeted・実施済結果を再利用）をマッピング工具として採用。llvm-pdbutil = 導入中止済（ユーザー指示 2026-12-17・二重導入回避）＋展開 block（xz filter 不在）のため不採用。
+- **E13 writer マッピング結果（完了・DIA）**: E13 主力 14 rip → guest 4 件（sub_001037D8／0010CA08／0010CD18／001166B0）。E13b 完走 244 rip → **guest 215／runtime helper 22／unattributed 7**（0xC46Exxxx garbage）。
+- **網羅不足の再 run 要否（切り分け完了）**: 再 run **要**（E13 の dump 途中切断は runtime 側・工具では解消しない）→ **E13b 実行・完了済**（target 2500・wall 431s・writer 行 244 = distinct 244・最終行切断なし）。この項目はクローズ。
+
 ### 第6ラウンド: E16 UP=jump 確定・J1/J2 jump run y 分離（2026-12-17・推測は推測と明記）
 
 - **jump ボタン確定**: E16 画面証拠（1x crop・`scratch/runs/step2_E16_spot/e16_p1_g1/g2.png`）: f8205/8210 接地→f8215 離陸 flash→f8220-8230 standing 領域不在（空中）→f8235/8240 空中→f8245 着地 pose→f8260 着地 flash→f8300 接地。**UP=jump**（takeoff ~8212／airborne 8215-8245／landing ~8260）。E14「UP 非 jump」は **superseded**（capture が airborne window を外れ＋0.5x montage 誤読）。E15 の 4 ボタン（R2/L1/L2/SELECT）は非 jump 維持。
