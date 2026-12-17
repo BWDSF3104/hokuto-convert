@@ -606,6 +606,14 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 - **0x1fef000**: 静的 pointer slot 2 件（0x2C5060→0x1FFE000・0x2F8BE4→0x1FF0000・参照なし・dirty base と不一致）→ static 未決のまま。ただし **write-trace 手段確定**（KI-42: PS2X_RDRAM_WRITE_TRACE=1＋RANGE・stderr caller PC dump）→ trace run（RANGE=1fef000-1ff0000 近傍）を **E12 完了通知後に投入**（runner 単一遵守＝ジョブ依存でありユーザー判断待ちではない）。
 - **E12**: run 実行中（pid 13784・完了通知駆動・ramp 解析は通知後）。
 
+### step2_E12 結果と E13 trace 投入（per-player ramp 候補確定・2026-12-17）
+
+- **成果物実確認**: E12a/E12b dump 各 10 bins（15:27:15-33／15:29:06-16）・capture 各 3・ack 済。job log に E12a の LAUNCH/DONE 行が欠落（background_build の -Command 連結時出力欠落か）→ E12a 完了は seat err log（ggpo timing 終端行）＋ dump/capture 更新日時＋入力ログ（RIGHT 8200-8500 press）で実確認。
+- **ramp v2 + pair 分類**: walk サンプル毎変動 count フィルタ（step toggle 除外）＋ cross-run isolation。結果: **shared family 24 address（両 walk 符号反転＝camera／midpoint 推測）**・**P1 候補 0x01E76A78-B0**（E12a ramp＋E12b static・3 条件充足）・**P2 候補 0x01E76F08-F40**（E12b ramp＋E12a static・3 条件充足）。
+- **条件 (b) 検証**: 両候補群とも pre-walk static → walk 中単調 ramp → walk 後 freeze（lazy-init caveat 記録）。意味（x 系）・units・6 slot 内訳は**推測明記のまま**。
+- **E13 trace 投入**: 0x1fef000 write trace（PS2X_RDRAM_WRITE_TRACE=1＋RANGE=1fef000-1ff0000・stderr caller PC dump）。投入: `background_build.ps1 start step2_E13_trace_run`（pid 1232・log `scratch/step2_E13_trace_run.log`・完了は通知駆動）。
+- **next**: jump run（y 分離・axis 確定）は E13 完了後に投入（runner 単一遵守）。
+
 ## 関連
 
 - `reference/approach-native-rethink-design.md`（native-first 設計・§3.2 semantic 領域特定・§14 確定計画）

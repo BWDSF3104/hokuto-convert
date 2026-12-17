@@ -94,6 +94,17 @@
 - **trace 手段確定（KI-42 診断・env gate・コード変更不要）**: `PS2X_RDRAM_WRITE_TRACE=1`＋`PS2X_RDRAM_WRITE_TRACE_RANGE=start-end`（hex guest rdram offset・inclusive-exclusive）で capture 有効化・**stderr に caller PC 列表＋bytes dump**（ps2_rdram_write_trace.cpp:97-129）→ caller guest PC を function 境界へ mapping すれば書き込み元特定可。bad range 時 default 0x8d2000-0x91c000（:309）。VEH 失敗時 disable（:354）。
 - **next**: trace run（RANGE=1fef000-1ff0000 近傍）は runner 単一遵守上 E12 完了通知後に投入。
 
+### 第5ラウンド: E12 per-player ramp 候補確定（2026-12-17・単独 walk × 密 dump・推測は推測と明記）
+
+- **手法**: E12a（P1 RIGHT walk）／E12b（P2 LEFT walk）各 dump 10 frame（8100-8700・walk 前後込み）を pair 分類: walk サンプル毎変動 count（moves）＋cross-run isolation（own-walk で ramp ∧ 他 run で static）。
+- **per-player 候補（3 条件充足・shape 確定）**:
+  - **P1**: 0x01E76A78/80/90/98/A8/B0（3 pair・stride 16）。E12a: 0,0 → walk 中単調上昇（468→993 等）→ walk 後 freeze；E12b: 全 0。**P1 位置候補（推測: x 系）**。
+  - **P2**: 0x01E76F08/10/20/28/38/40。E12b: 0,0 → walk 中単調下降（722→199 等）→ freeze；E12a: 全 0。**P2 位置候補（推測: x 系・下降方向は E7 の P2 x 符号と整合）**。
+  - **caveat**: pre-walk が 0 であり walk 開始時に初期値へ jump → **lazy-init**（walk まで書込ゼロ）の可能性。units 不明（画面 ~100px に対し ~993-1091）。6 slot 各意味（x の mirror／velocity／y 等）は未確定 → **axis 同定は jump run（y 分離）で**。
+- **shared family（camera／midpoint 推測）**: 24 address が両 walk で符号反転 ramp（0x00308A60-AB0・0x00A88354/85C0/8B14/8D04・0x01E51730/81C/908/9F4/AE0・0x01E3EA38）→ P1 walk と P2 walk で正反応 = 片側固有でなく shared（camera／midpoint 推測）。per-player 位置候補から除外。
+- **旧候補との関係**: 0x1E5445C/64（caveat 付き候補）と 0x01E514BC（P1 専用 walk slot 推測）は本ラウンドで per-player 位置候補ではないことを追加証拠（E12 cross isolation で shared／非 ramp）。0x1E76 系が現時点の唯一の per-player ramp 候補。
+- **next**: jump run で y 分離＋axis 確定（x か y か）・0x01E76 slot 6 件の内訳。E13（0x1fef000 write trace）は runner 単一遵守で本ラウンド解析と並行投入済（pid 1232・完了通知駆動）。
+
 ## 未解決（Step 3-4 残）
 
 - dirty 集中領域 0x1fef000（heap 終端近傍・38%）の書き込み元関数特定: **静的には immediate 構成不在**（generated 全 part で `lui/ori/addiu 0x1fef` の即時数構成 undiscovered・part_008 の 0x1fef00 系ヒットは guest PC＝コード空間で rdram データページと無関係）。pointer slot 2 件（0x2C5060→0x1FFE000・0x2F8BE4→0x1FF0000）も dirty base と不一致・参照なし（Step 3 補足2）。**trace 手段は確定済**（PS2X_RDRAM_WRITE_TRACE＋RANGE・stderr caller PC dump）→ trace run は E12 完了通知後に投入（runner 単一遵守）。upper heap（callback floor 0x1F00000 と hard limit 0x2000000 の間）の per-frame scratch/work buffer 推測。
