@@ -2,7 +2,7 @@
 
 **Status**: 完了
 **Date**: 2026-12-17
-**Next Action**: 設計reference作成→probe計画確定→ユーザー判断（採用・実装はユーザー判断・自己判断しない）
+**Next Action**: 完了（設計 reference＋probe 計画まで・コード変更なし）。**ユーザー判断待ち**: probe 承認（推奨順序 1 件目 f-1 owned transition flag・`reference/save-redesign-candidates.md` §4-§5）／採用・既定化・実装開始はユーザー判断（自己判断しない）。stall Phase 1〜4 の実行とは独立（本タスクは md のみ・非干渉）。
 
 ## 意図 / 背景
 
