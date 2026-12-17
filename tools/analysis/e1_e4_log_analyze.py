@@ -235,6 +235,53 @@ def main_selftest():
     got, _ = analyze(base4c)
     check("E4 indeterminate(all single)", got["E4"], "INDETERMINATE")
 
+    # --- boundary: 1/61 sampling (E1/E4 sparse) ---
+    sparse = []
+    for f in range(100, 400, 61):
+        t10 = 0x2e4860 if f < 222 else 0x2e4999
+        sparse.append("[ev1] f=%d p64_P1=0x2e4860 p64_P2=0x2e4890 t10_P1=0x%x t10_P2=0x2e4890" % (f, t10))
+    got, _ = analyze(sparse)
+    check("E1 1/61 sparse onset", got["E1"], "SUCCESS")
+    sparse4 = []
+    for f in range(100, 400, 61):
+        act = 21 if f < 250 else 8
+        ssig1 = 0x1111 if act == 21 else 0x2222
+        sparse4.append("[ev4] f=%d p1act=%d p2act=0 tsig=0xaaaa ssig_P1=0x%x ssig_P2=0x3333" % (f, act, ssig1))
+    got, _ = analyze(sparse4)
+    check("E4 1/61 sparse stable", got["E4"], "SUCCESS")
+
+    # --- boundary: missing lines (mid-run gaps) ---
+    gapped = ["[ev1] f=%d p64_P1=0x2e4860 p64_P2=0x2e4890 t10_P1=0x2e4860 t10_P2=0x2e4890" % f for f in range(100, 112)]
+    gapped = [l for i, l in enumerate(gapped) if i not in (3, 7)]
+    gapped[-1] = "[ev1] f=111 p64_P1=0x2e4860 p64_P2=0x2e4890 t10_P1=0x2e4999 t10_P2=0x2e4890"
+    got, _ = analyze(gapped)
+    check("E1 gapped onset", got["E1"], "SUCCESS")
+    e3gapped = ["[ev3] f=%d s0A=0 s0B=0 s1A=0 s1B=0 p1act=21 p1tick=%d p2act=0 p2tick=%d" % (f, 500 + f, 900 + f) for f in range(100, 110, 2)]
+    got, _ = analyze(e3gapped)
+    check("E3 all-gapped indeterminate", got["E3"], "INDETERMINATE")
+
+    # --- boundary: run mid-start (no pre-spawn zeros) ---
+    midstart = ["[ev1] f=%d p64_P1=0xab0cac p64_P2=0xab2ccc t10_P1=0x2e4860 t10_P2=0x2e4890" % f for f in range(6500, 6510)]
+    got, _ = analyze(midstart)
+    check("E1 mid-start diverged PRE-RUN", got["E1"], "PRE-RUN")
+    midstart2 = ["[ev1] f=%d p64_P1=0x2e4860 p64_P2=0x2e4890 t10_P1=0x2e4860 t10_P2=0x2e4890" % f for f in range(6500, 6505)]
+    midstart2[3] = "[ev1] f=6503 p64_P1=0x2e4860 p64_P2=0x2e4890 t10_P1=0x2e4999 t10_P2=0x2e4890"
+    got, _ = analyze(midstart2)
+    check("E1 mid-start onset", got["E1"], "SUCCESS")
+
+    # --- boundary: state-load correlation edges ---
+    base2 = ["[ev2] f=%d tb=0x1e47e80" % f for f in range(100, 110)]
+    b_ok0 = list(base2)
+    b_ok0[5] = "[ev2] f=105 tb=0x1e48000"
+    got, _ = analyze(b_ok0 + ["[state-load] frame=105 ok=0"])
+    check("E2 ok=0 not load-correlated", got["E2"], "SUCCESS")
+    got, _ = analyze(["[state-load] frame=105 ok=1"] + b_ok0)
+    check("E2 stateload-line-first order", got["E2"], "SUCCESS")
+    b_adj = list(base2)
+    b_adj[6] = "[ev2] f=106 tb=0x1e48000"
+    got, _ = analyze(b_adj + ["[state-load] frame=105 ok=1"])
+    check("E2 adjacent-frame mid-run", got["E2"], "SUCCESS")
+
     print("=== SELFTEST ALL PASS: %s ===" % ok)
     return 0 if ok else 1
 
