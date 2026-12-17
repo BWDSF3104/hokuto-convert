@@ -1,8 +1,8 @@
 # 主線2: semantic state 抽出 probe（Semantic State Extraction Probe）
 
 **Date**: 2026-12-17
-**Status**: 進行中（Step 1 完了＝範囲限定対応付け／シナリオ妥当性ゲート記録済／Steps 2-6 計画）
-**Next Action**: Step 2（動的アンカー特定）へ。ただしシナリオはシナリオ妥当性ゲート（ユーザー指示 2026-12-17・必須条件）を満たすこと: 各シナリオで対象の状態変化の実発生を確認してから対応付け（位置・体力・ゲージ・ブースト・タイマ）／攻撃シナリオは接近→攻撃→命中確認の順（空振りを命中扱いしない）／状態変化未確認のシナリオは無効として記録し入力スクリプト修正・再実行（無効シナリオの差分を候補特定の根拠にしない）／シナリオごとに入力内容・確認した状態変化・観測候補領域を対応付けて記録（正式名称）。その上で frame-tagged 入力注入シナリオ（移動・攻撃・被弾・ブースト・タイマ経過）＋既知アンカー（scene enum 0x30bfc1・record manager 0x2fc000）差分観測で戦闘関連場所＋主要状態（位置・体力・タイマ・ゲージ）特定。優先: dirty 0x1fef000（38% 未特定）＋hot 領域 0x25xxxx-0x29xxxx 意味。Steps 3-6 後続
+**Status**: 進行中（Step 1 完了／Step 2 シナリオ設計提案記録済・ユーザー確認待ち／Steps 3-6 計画）
+**Next Action**: Step 2（動的アンカー特定）へ — ただしシナリオ設計提案（task file「Step 2 シナリオ設計」節: シナリオ一覧 S1 接近移動/S2 攻撃命中/S3 被弾/S4 ゲージ増減/S5 ブースト発動/S6 タイマ経過・入力スクリプト列 Run A-D・状態変化確認方法・独立した命中証拠（画面 PNG キャプチャの体力バー＋ヒット反応・候補アドレス変動は証拠にしない）・無効判定手順・記録フォーマット）をユーザー確認してから run 実施。確認するまで run 禁止。確認後: 入力スクリプト生成→background_build.ps1 start で Run A-D 直列投入→rdram dump diff＋capture 視覚判定→シナリオごと妥当性記録→Steps 3-4
 
 ## 目的
 
@@ -106,7 +106,7 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 
 ### 既存入力機構とのギャップ（明記・2026-12-17 検証）
 
-既存の frame-locked 入力スクリプト（`docs/ai/tmp/vs2p_fight_run.ps1` `-InputScriptFile`・生成元 `docs/ai/tmp/gen_vs2p_mash.ps1`: RIGHT/LEFT 接近 window＋SQUARE 15-frame 連打）は**条件1-2を満たさない**: 連打は対戦進行のみを保証し、命中確認（体力減少の観測）を伴わない。Step 2 ではシナリオ別の入力スクリプト（接近 window→攻撃指令→命中確認の観測 window）が必要で、無効時は条件3どおり修正・再実行する。入力注入自体は既存機構で可用（pad backend 注入 mask・`fi.buttons/buttons2` → `setInjectedMask`・ggpo_session.cpp:771-773/1430-1432 → ps2_runtime.cpp:7222-7228・`reference/approach-native-rethink-design.md` line 28）。
+既存の frame-locked 入力スクリプト（`docs/ai/tmp/vs2p_fight_run.ps1` `-InputScriptFile`・生成元 `docs/ai/tmp/gen_vs2p_mash.ps1`: RIGHT/LEFT 接近 window＋SQUARE 15-frame 連打）は**条件1-2を満たさない**: 連打は対戦進行のみを保証し、命中確認（体力減少の観測）を伴わない。Step 2 ではシナリオ別の入力スクリプト（接近 window→攻撃指令→命中確認の観測 window）が必要で、無効時は条件3どおり修正・再実行する。入力注入自体は既存機構で利用可能（pad backend 注入 mask・`fi.buttons/buttons2` → `setInjectedMask`・ggpo_session.cpp:771-773/1430-1432 → ps2_runtime.cpp:7222-7228・`reference/approach-native-rethink-design.md` line 28）。
 
 ## 隠れ状態の扱い（明記・ユーザー指示 2026-12-17）
 
@@ -136,6 +136,10 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 - **入力スクリプト（input script）**: `start:end@BUTTON` 形式の frame-locked 入力列ファイル（`-InputScriptFile`・runner へ注入）。シナリオ注入の担い手。生成例: `docs/ai/tmp/gen_vs2p_mash.ps1`。
 - **空振り（whiff）**: 攻撃が当たらなかった状態（ヒット判定が発生しない）。空振りデータは命中時の変動として扱わない（シナリオ妥当性ゲート条件2）。
 - **命中確認（hit confirmation）**: 攻撃が当たったことの確認（体力減少・ヒット反応状態の発生等）。攻撃シナリオは接近→攻撃→命中確認の順で構成（シナリオ妥当性ゲート条件2）。
+- **体力バー（health bar）**: HUD 左上・右上の体力表示（P1/P2）。命中確認の画面証拠（独立証拠・体力アドレスに依存しない）。capture_f6000.png で視覚確認済（2026-12-17）。
+- **match timer（対戦タイマ）**: HUD 中央上の変数 countdown 表示。S6 タイマ経過シナリオの画面証拠。capture_f6000.png で視覚確認済（値 77 観測）。
+- **BOOST ゲージ / AURA ゲージ**: HUD 左下・右下のゲージ表示（BOOST と AURA の2種）。S4 ゲージ増減シナリオの観察対象。capture_f6000.png で視覚確認済。
+- **PNG キャプチャ（画面キャプチャ・screen capture）**: runner の画面 PNG 出力（`PS2X_ONLINE_CAPTURE_FRAMES`／`PS2X_ONLINE_CAPTURE_DIR` → `capture_f<frame>.png`・ps2_runtime.cpp:707-755）。画面表示＝独立証拠のチャネル。
 - **KB級（キロバイト級）**: 抽出サイズ目標（主要状態 KB級＝full rdram 32MB に対し大幅削減）。
 - **semantic hash**: 抽出 state からの hash（full checksum と並行照合し漏れ検出＝Step 5）。
 - **csSync（charselect sync）**: キャラ選択同期（`PS2X_ONLINE_CHARSELECT_SYNC`・battle entry 前提）。
@@ -143,11 +147,87 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 ## 状態＋Steps 2-6 計画
 
 - **Step 1（範囲限定対応付け）＝完了（2026-12-17）**: hot PC top15→関数シンボル（`register_functions.cpp` slot 対応）＋dirty 集中領域→意味（record manager 既知・0x1fef000 heap 終端未特定最優先）。候補セット確定。
-- **Step 2（動的アンカー特定）＝次工程**: frame-tagged 入力注入シナリオ（移動・攻撃・被弾・ブースト・タイマ経過）＋既知アンカー（scene enum 0x30bfc1・record manager 0x2fc000）による差分観測。**優先**: dirty 0x1fef000（38%・未特定）＋hot 領域 0x25xxxx-0x29xxxx の意味。**シナリオはシナリオ妥当性ゲート（専用節・ユーザー指示 2026-12-17）を満たすこと**: 各シナリオで状態変化の実発生を確認→対応付け／攻撃は接近→攻撃→命中確認／無効シナリオは記録し入力スクリプト修正・再実行（無効差分は根拠にしない）／シナリオごとに入力内容・確認した状態変化・観測候補領域を記録（正式名称）。入力注入機構は既存で可用（frame-locked 入力スクリプト＋rdram dump env・妥当性ゲート節参照・新規計装不要）＋Ghidra 併用。
+- **Step 2（動的アンカー特定）＝次工程**: frame-tagged 入力注入シナリオ（移動・攻撃・被弾・ブースト・タイマ経過）＋既知アンカー（scene enum 0x30bfc1・record manager 0x2fc000）による差分観測。**優先**: dirty 0x1fef000（38%・未特定）＋hot 領域 0x25xxxx-0x29xxxx の意味。**シナリオはシナリオ妥当性ゲート（専用節・ユーザー指示 2026-12-17）を満たすこと**: 各シナリオで状態変化の実発生を確認→対応付け／攻撃は接近→攻撃→命中確認／無効シナリオは記録し入力スクリプト修正・再実行（無効差分は根拠にしない）／シナリオごとに入力内容・確認した状態変化・観測候補領域を記録（正式名称）。入力注入機構は既存で利用可能（frame-locked 入力スクリプト＋rdram dump env・妥当性ゲート節参照・新規計装不要）＋Ghidra 併用。
 - **Step 3（静的解析で目星を広げる）**: アンカー参照追跡・戦闘 entry からの呼び出しグラフ・構造体アクセスパターン（ベース＋オフセット反復）・定数/比較値裏付け。graphics/audio/loading は別系統除外（IOP 経由決定論値は除く）。Ghidra（`S:\AppS\Ghidra_PS2`・`reference/ghidra-ee-environment.md`）。
 - **Step 4（動的確定）**: 静的候補をシナリオ検証・推測は「推測」と明記・アドレス↔意味対応表へ記録（`reference/semantic-state-mapping.md` へ昇格想定）。
 - **Step 5（完全性検証）**: semantic hash vs full checksum 並行照合で漏れ検出・候補拡大。周期 full snapshot/checksum 安全網前提。完全抽出の証明は目標にしない。
 - **Step 6（ロールバック実証）**: 抽出 state で再実行→full snapshot 方式と同一結果を確認。
+
+## Step 2 シナリオ設計（提案 2026-12-17・ユーザー確認待ち・確認するまで run 実施禁止）
+
+ユーザー指示 2026-12-17: 設計を先に提示して確認してから run 実施。以下がその提案（6 項目＋実行基盤＋実行順序）。
+
+### 0. 実行基盤（共通・すべて既存機構・新規計装不要）
+
+- **run 形態**: local 2-seat loopback（`tools/run/online_seat_launch.ps1`・seat1=P1/pad port 0・seat2=P2/pad port 1）＋VS 2P asset（`scratch/runs/vs2p/asset_4400_vs2p_p2.bin`・StateLoadAt 4400）＋charselect sync（`PS2X_ONLINE_CHARSELECT_SYNC=1`）＋scene trace（`PS2X_ONLINE_SCENE_TRACE=1`）＋input reflection log（`PS2X_ONLINE_INPUT_LOG=1`）＋checksum observation（`PS2X_ONLINE_OBS_CHECKSUM=1`）— 2026-12-16 vs2p_fight run と 2026-12-17 probe run と同一の実証済み経路。
+- **battle entry 安定化**: pre-battle 入力は実証済みスクリプトと同一（`3000:3075@DOWN|4500:4540@START`・probe 実測 entry ~5505）。シナリオ零点 B0=5600（entry＋余裕）。window frame 番号は絶対の online-loop frameNo（end exclusive・main.cpp:510-519）。
+- **画面 PNG キャプチャ**: `PS2X_ONLINE_CAPTURE_FRAMES`（comma-separated frame list）＋`PS2X_ONLINE_CAPTURE_DIR` → `capture_f<frame>.png`（ps2_runtime.cpp:707-755・step() frame boundary・guest paused）。成果物実証済（`scratch/runs/vs2pv_fight_seat1/capture_f6000.png`）。
+- **rdram full dump**: `PS2X_ONLINE_RDRAM_DUMP_FRAMES`＋`PS2X_ONLINE_RDRAM_DUMP_DIR` → `rdram_<frame>.bin`（32MB/frame・main.cpp:1583-1649）。
+- **HUD レイアウト（capture_f6000.png 視覚確認 2026-12-17）**: 左上・右上＝体力バー（P1/P2）・中央上＝match timer・左下・右下＝BOOST ゲージと AURA ゲージ。キャラ: P1 KENSHIRO／P2 RAOH（VS 2P asset）。
+- **入力スクリプト形式**: `start:end@NAME[+NAME]|...`（end exclusive・同時押しは start frame 共有の1エントリ・改行=entry 区切り）。names＝16種（UP/DOWN/LEFT/RIGHT/START/SELECT/L1/R1/L2/R2/SQUARE/CROSS/CIRCLE/TRIANGLE/L3/R3・main.cpp:527-546）。
+- **ボタン mapping（確定 2026-12-14・main.cpp:516-519・ユーザー指示）**: SQUARE=weak punch A（弱パンチ）・CROSS=weak kick B（弱キック）・TRIANGLE=strong punch C（強パンチ）・CIRCLE=strong kick D（強キック）・R1=boost E（ブースト）・d-pad=移動/しゃがみ/ジャンプ/ガード方向・START=charselect 確認/進行。
+- **ボタン押下 duration**: 設計は ≥30 frame（15-frame 押下は mash run で検知実証済＝最小実証線・≥30 は guest poll への robustness margin）。
+- **キャプチャは seat1 主**（seat2 は cross-check・両 seat 同一 session state を rendering）。
+
+### 1. シナリオ一覧（操作分離）
+
+- **S1 接近移動（approach movement）**: P1 が d-pad RIGHT で P2 へ歩行、P2 idle（control）。対象の状態変化: P1 位置。
+- **S2 攻撃命中（attack hit）**: P1 が接近後の P2 に SQUARE（weak punch A）単発、P2 idle（ガード无・反撃无）。対象: P2 体力減少。構成＝接近（S1 window 共有）→攻撃→命中確認。
+- **S3 被弾（getting hit）**: 役割入れ替え — P2 が接近＋SQUARE で P1 を攻撃、P1 idle（control）。対象: P1 体力減少。
+- **S4 ゲージ増減（gauge change）**: 接近後、両者が交互に攻撃を当てて BOOST/AURA ゲージ変動を観察。対象: ゲージ（BOOST/AURA）増減。増減条件は calibration 対象（変動観察できなければ無効）。
+- **S5 ブースト発動（boost activation）**: P1 が R1（boost E）単体 hold＋R1+RIGHT（方向付きブースト）variant。対象: ブースト発動（視覚効果/移動変化/ゲージ消費）。
+- **S6 タイマ経過（timer elapsed）**: 両者 idle、match timer countdown を観察。対象: match timer。
+- **control**: idle window（無入力）＝各シナリオの差分 baseline。
+
+### 2. 入力スクリプト列（frame-tagged・絶対 frameNo・B0=5600）
+
+- **Run A（S6+S1+S2・P1 行動／P2 idle）**:
+  - seat1: `3000:3075@DOWN|4500:4540@START|6500:6650@RIGHT|7100:7130@SQUARE`
+  - seat2: `4500:4540@START`（menu のみ・battle idle）
+  - rdram dump frames: `5600,6200,6500,6650,7000,7100,7200`（S6 前後・S1 前/中/後・S2 前/後）
+  - capture frames: `5600,6200,6500,7000,7100,7160,7240`
+- **Run B（S3・役割入れ替え）**: seat2 `4500:4540@START|6500:6650@LEFT|7100:7130@SQUARE`・seat1 menu のみ。dump/capture は Run A と同一 frame。
+- **Run C（S5 ブースト）**: seat1 `…|7100:7160@R1|7400:7460@RIGHT+R1`。dump `7050,7200,7400,7550`・capture `7050,7160,7400,7520`。
+- **Run D（S4 ゲージ交換）**: seat1 `…|6500:6650@RIGHT|7100:7130@SQUARE|7500:7530@SQUARE`・seat2 `…|6500:6650@LEFT|7300:7330@SQUARE|7700:7730@SQUARE`。capture `7050,7200,7400,7600,7800`・dump `7050,7250,7450,7650,7850`。
+- **window 非重複＝操作分離**（各 window で 1 シナリオの入力のみ active）。より厳密な分離が必要なら scenario 1 run 化も可（コスト +3 run ≈ +30 min 直列）。
+- **capture/dump frame の調整**: 命中タイミングは攻撃 startup frame に依存。確認 frame で命中効果が見えなければ capture/dump frame を追加して再実行（無効判定手順 5 へ）。
+
+### 3. 状態変化の確認方法（シナリオ別）
+
+- **S1**: capture 6500 vs 7000 → P1 の P2 への接近（画面距離変化）を視覚確認。dump 6500 vs 7000 diff → 位置系候補アドレス。
+- **S2**: capture 7100（前）vs 7160/7240（後）→ P2（RAOH）体力バー減少＋ヒット反応（hit spark/knockback）を視覚確認。dump 7100 vs 7200 diff → 体力系候補。INPUT_LOG で SQUARE 注入を実証。
+- **S3**: S2 と同形・P1（KENSHIRO）体力バー減少を確認。
+- **S4**: 交換境界の capture → BOOST/AURA ゲージ変動を視覚確認。dump diff → ゲージ候補。
+- **S5**: capture 7050 vs 7160／7400 vs 7520 → ブースト効果（効果/移動/ゲージ消費）を視覚確認。dump diff → ブースト候補。
+- **S6**: capture 5600 vs 6200 → match timer 数字の countdown を視覚確認。dump diff → タイマ候補。
+- **視覚判定**: local model の視覚認識（read tool）で capture ペアを判定。判定結論＋ファイルパスをシナリオごとに記録。
+
+### 4. 独立した命中証拠（非循環・ユーザー条件4）
+
+- **主証拠＝画面 PNG キャプチャの体力バー減少**（画面表示）。体力アドレスに依存しない（体力アドレスは未特定）。
+- **補助1＝ヒット反応**（capture に写る hit spark/knockback/防御姿勢）。
+- **補助2＝input reflection log**（`PS2X_ONLINE_INPUT_LOG=1`・攻撃入力が実際に注入/消費されたことを実証 — 「攻撃を試行した」の証拠であって命中の証拠ではない）。
+- **補助3＝audio RPC burst**（IOP 遠隔手続き呼び出し・client=0x360180・ヒット音再生 window — 補助のみ・帰属は弱い）。
+- **整合信号（証拠ではない）**: checksum ログ変化（global state 変化・帰属不能）・scene enum（battle 窓整合）。
+- **明示: 候補アドレスの変動自体を命中証拠にしない**。命中確認は画面証拠（体力バー＋ヒット反応）のみで確定し、候補アドレスの変動は命中確認後にのみ「候補」として記録する。
+
+### 5. 無効判定手順
+
+- **判定**: run 完了後、シナリオごとに確認証拠を点検。状態変化が確認できない（体力バー減少が見えない／位置変化が見えない／ゲージ変動が見えない／ブースト効果が見えない／タイマが動かない）→ そのシナリオを**無効**として記録（理由＋観測内容）。
+- **修正**: 無効原因を分析（window ずれ／intro banner 干渉／ボタン mapping 不一致／duration 不足／攻撃距離不足（range 外））→ 入力スクリプトを修正（window ずらし/duration 延長/ボタン変更/距離調整）→ そのシナリオの run を再実行。
+- **制約**: 無効 run の差分観測結果を候補特定の根拠にしない（無効としてのみ記録）。
+- **例**: S6 開始で intro banner（"DECIDE THE DESTINY"）が残り表示なら window を later へずらし（B0+300）再実行。
+
+### 6. 記録フォーマット
+
+- シナリオごとに task file「シナリオ妥当性記録フォーマット」どおり記録: シナリオ／入力内容（スクリプトパス＋frame window）／対象の状態変化／確認した状態変化＋証拠（capture ファイルパス＋視覚判定結論）／妥当性（有効/無効＋理由）／観測した候補領域（dump diff の page＋アドレス特徴）。
+- **候補領域解析**: rdram dump diff スクリプト（`docs/ai/tmp/rdram_dump_diff.py`・run 実施時に作成・2 dump の page-level diff＋window 帰属）で changed page を出力 → Step 1 ホット領域（0x1fef000/0x2fc000/0xa8d000/0x317000）と照合＋全 changed page 一覧。
+
+### 実行順序とコスト
+
+- Run A→B→C→D 直列（.104 runner 単一）≈ 4 run × ~8-10 min ≈ 35-45 min。
+- dump ディスク: 32MB × dump frame 数/run（Run A 7 frame=224MB）× 4 run ≈ 900MB（run 前に scratch 容量確認）。
+- 確認後: 入力スクリプトファイル生成（docs/ai/tmp/ pattern）→ `background_build.ps1 start` で run 投入 → dump diff＋capture 視覚判定 → シナリオごと妥当性記録 → Steps 3-4 へ。
 
 ## 関連
 
