@@ -933,3 +933,71 @@ slot struct の生成元／type_sub（type_entry+0x34）の content／+0x70 の 
 - **runtime 証拠要（絞込済）**: walk frame の timer A/B specific query（per-frame timer log・+0xF2/+0x10C に絞込）／rec+0x64 と type table +0x10 の乖離原因（write-trace）／type table base [0x30BA48] の書き込み元（未追跡）。
 - **未確認（維持）**: field **意味**（+0x18/+0x5c/+0x68/+0x70・機構のみ確定）／cross-instance portability（実 2P 未検証）／+0x24 bit4 clear 条件／tick の意味／window cap 以降の extent。
 - **field 定義確定はしない・runner 変更なし・probe/build/既定化なし・scheme (a)/(b) 採用しない・units/scale secondary・七星 lamp 保留維持**。
+
+---
+
+## 補足 14y — 後続7項目: 自律オフライン解析（14x 後続・2026-12-18・静的＋dump＋.114 cross-host・実装/probe/build/既定化/scheme採用/field意味確定なし）
+
+**データ／方法**: v5 dump（`sstate_localplay_v5_dump`）＋ step2_Ph（`step2_Ph_dump`）＋ lp_v3（`sstate_localplay_v3_dump`）＋ hwalk per-frame（`sstate_hwalk_dump`）＋ Ghidra headless（`EntityRec64TypeBase.java` → `entity_rec64_typebase.txt`）＋ `docs/ai/tmp/portability_timer_check.py`（＋`_114.py` cross-host）＋ 既存知見（14w/14x）。**runner 変更／probe／build／既定化／scheme 採用／field 意味確定なし**。性能側（項目5）は post-c1 task 側。
+
+### 項目1 — scheme(a)/(b) 保存量・load時再構築前提・成立条件 比較表（scheme(b) 訂正の定量化・採用決定しない）
+
+**前提（14x 確定）**: +0x70 再導出可（21/21・type_sub=\*(type_entry+0x34）経由）／+0x68 は 4B 保存要（rec+0x64 ≠ \*(type_entry+0x10) → (type,action) 再導出不能）／413B diff=per-player（head template・prefix 1496B 共有）／full snapshot=全 rdram（state_dump.cpp → 再導出不要・scheme 便益は semantic/partial load 限定）／state table（depth1）は player 横断 shared template（idle/press/air/land）・entry のみ per-player（14w）。
+
+| 次元 | scheme(a) content 保存 | scheme(b) 再導出（訂正後） |
+|---|---|---|
+| 保存量/player | **上限 43,520 B**（window cap: 5 variant×2×(4096 head+256 depth1)・14w 実測）。sharing/delta で削減: per-player unique ≈**413B**（head diff）＋shared template・sparse 実 diff < cap | **+0x68: 4B**（state base・rec+0x64 再導出不能）。**+0x70: 0B**（type_sub 経由再導出可・21/21）。type/gender/action: **0B**（record 既入 rec+0x04/+0x0C/+0x12）。**entry variant: per-player content**（shared template 不可・14w）。≈ **4B＋entry content＋（template 非再構築なら）413B diff** |
+| load時再構築前提 | **なし**（content 直接復元） | (i) type table（heap base [0x30BA48]）が available/stable/再構築可（+0x70 用）。(ii) state table template（idle/press/air/land 共有）が再構築可（+0x68 指先用）。(iii) rec+0x64 乖離 → state base 4B 保存要（再導出不能） |
+| 成立条件 | content 取得（window/dump）。robust・依存なし | template（type table＋state table）が static/再構築可；per-instance 動要素は state base＋entry＋413B diff に限定 |
+| 堅牢性/リスク | **高**（導出依存なし・content 直接） | **中**: rec+0x64 乖離が instance struct の動性を証明 → +0x68 完全再導出不能；entry per-player → content 保存要；template static 性依存（**未確認**・write-trace 要） |
+| full snapshot との関係 | full=32MB；scheme(a) 43KB は semantic subset（KB級削減） | full=32MB は再導出不要に；scheme(b) 便益は **semantic/partial load のみ** |
+| portability（項目3） | raw address は非移植（heap config 依存）；保存 content は移植 | 再導出 pointer は template static 性依存；v5≡Ph で同一 config の address 決定論を確認 |
+
+**訂正まとめ**: scheme(b)「content 追加 0」は**不成立** — 最小 4B（+0x68 state base）。「0B」が成立するのは rec+0x64 が type table から再導出可能な場合のみ（実際は不能: MISMATCH）。+0x70 のみ 0B（再導出可）。**採用決定はしない**（ユーザー判断）。差は template static 性／再構築可能性（未確認）に依存する。
+
+### 項目2 — rec+0x64 乖離＋type table base [0x30BA48] 書き込み元の静的追跡＋最小ログ設計
+
+**静的追跡結果（`entity_rec64_typebase.txt`）**:
+- **spawn（FUN_001ce2d0）確定**: `rec+0x64 = *(type_entry+0x10)`（type_entry=`FUN_00147610(type, gender)`）。rec+0x64 struct = **instance vtable**（+0x0=enter callback 関数ポインタ・`(**rec+0x64)(rec)` 呼出・+0x4=state base）。`*(type_entry+0x10)==0` なら type_sub 経路へ fallback。type_sub=`*(type_entry+0x34)`（+0x24 check・+0x40=action table）。
+- **rec+0x64 writers**: **116 関数**が offset 0x64 に書込（大半は `sw ...,0x64(sp)` stack false positive・実 record 書込: FUN_001cfd40（clear・zero）／FUN_00122490／FUN_001903c0/4c0/5d0/7a0／FUN_001a17f0/1de0／FUN_001d15c0 等）。**乖離原因の静的切り分けは不能**（writer 多すぎる）。
+- **type table base [0x30BA48] 書き込み元: 未特定** — 0x30ba48（absolute）／0x79d8（gp+・正方向）／0xba48（下位16bit）を参照する命令なし。FUN_00123020（init）は gp-0x79d8（=0x2FC698・別アドレス）＋lwc1 false positive ×2 のみ。アクセス pattern 不明（lui+ori 分割／cache 経由の可能性）→ **静的 dead end**。
+- **乖離の証拠**: dump rec+0x64=0x00AB0CAC（\*(rec+0x64+4)=0x00AAF9EC 有効 state base）対 現行 \*(type_entry[0]+0x10)=0x002E4860（\*(\*(type_entry+0x10)+4)=**0** 無効 instance vtable）。→ **仮説（未確認）**: type table entry+0x10 は spawn 後に変化した（再初期化／rehash）、または rec+0x64 が spawn 後に更新された。現行 type table +0x10 struct は +4=0（有効 instance vtable でない）→ type table が部分的に初期化／再初期化された状態の疑い。
+
+**最小 runtime ログ設計（静的 dead end 部分・offset／timing／判定条件）**:
+- **offset**: rec+0x64（entity record offset 0x64・u32・P1/P2）＋ type table base [0x30BA48]（u32）＋ type_entry[idx]+0x10（idx 0/1・u32）。
+- **timing**: (i) init/boot（FUN_00123020 列 — [0x30BA48] はいつ書かれる？）(ii) spawn（FUN_001ce2d0 — spawn 時 rec+0x64=\*(type_entry+0x10)）(iii) state transition（FUN_00280e50 — rec+0x64 に触るか？）(iv) battle frame（定期 — battle 中に rec+0x64/type table は変わるか？）。
+- **判定条件**:
+  - spawn 時: rec+0x64 と \*(type_entry+0x10) を log — spawn 時等しい？spawn 時等しいが dump で相違 → spawn 後変更（rec+0x64 writer or type table 変化）。spawn 時相違 → type_entry 同定誤 or type table 変化。
+  - battle 中: rec+0x64 を per-frame（or 変更時）log — どの関数／書込が変更するか？[0x30BA48] を per-frame log — type table base は変わるか？type_entry[idx]+0x10 を per-frame log — 変わるか？
+  - **最小実装**: env-gated write-trace（rec+0x64（2 entity record の offset 0x64）＋[0x30BA48]＋type_entry+0x10（idx 0/1））。frame＋値＋（可能なら）caller PC を log。終端 dump。判定: spawn 時 vs dump 時値を比較；PC で writer 特定。
+- **probe 実施はしない**（設計のみ・別判断）。
+
+### 項目3 — cross-instance portability オフライン照合（`portability_timer_check.py`）
+
+**方法**: 同シナリオの独立 run 間で type table＋record＋variant content を比較。候補: v5（`sstate_localplay_v5_dump`@7000）／step2_Ph（`step2_Ph_dump`@7160）／lp_v3（`sstate_localplay_v3_dump`@7000,8360）／14h（`sstate_14h_1_dump`@7160）。
+
+**結果**:
+- **v5@7000 ≡ step2_Ph@7160（both battle・同一 asset/config・KENSHIRO vs RAOH）**: type table base **同一**（0x01E47E80）・keys 同一（0x00000000/0x00010001）・sub 同一（0x012759E0/0x01B10200）・sub_act content 同一・record address 同一（0x01E51440/0x01E5152C）・**pointer 値同一**（P1 p64=0x00AB0CAC p68=0x00AAF9EC p70=0x01275DBC；P2 p64=0x00AB2CCC p68=0x00AB1A0C p70=0x01B1060C）。tick のみ相違（347/763 vs 29/28・動要素）。→ **pointer 指先／type table／variant content（template）は同一 asset/config の instance 間で移植（一致）— heap 確保は決定論的**。
+- **lp_v3@7000,8360／14h@7160**: type table **empty**（key=0xFFFFFFFF）or garbage（14h rec typ=30070）・record zero/invalid → **pre-battle or 非battle 状態・比較不能**（比較すべき battle 状態が無い）。lp_v3 type_base=0x00ABF720（≠v5/Ph 0x01E47E80）→ **heap base は run config により変動しうる**（ただし lp_v3 は pre-battle・table 未充填）。
+- **.114 = v5 の byte copy** → host 非依存（項目6: cross-host 読取 identical）。
+
+**結論**: **pointer 指先／type table／variant content は同一 asset/config の battle instance 間（v5 ≡ step2_Ph）で一致（移植）** — 決定論的 heap（raw address も移植）。**heap base は異なる config で変動しうる**（lp_v3 base 相違・pre-battle）。pre-battle/非battle instance（lp_v3/14h）は比較不能。「実 2P 未検証」→ **v5/Ph は both 2P（P1/P2）で一致＝2P portability は同一 config で確認**；cross-machine（2 台コンソール）は未検証のまま（.114 は host copy で独立ゲーム instance でない）。
+
+### 項目4 — timer A/B walk gating 判別可能性＋per-frame timer log 最小設計
+
+**再確認（既存 dump）**: v5 variant frame（8190-8360・100 frame 間隔）＋ **hwalk per-frame（6501-6520・1 frame 間隔）** の slot timer A(+0xF2)/B(+0x10C) = **全 captured frame で 0**（両 slot・全 frame）。hwalk は P1 act=21（walk 相当）で tick が 1.0/frame 増減・timer=0。→ **timer A/B walk gating は既存 dump から判別不能**（captured frame で timer が >0 にならない）。14w「walk block 源=inter-sample slot timer」仮説は**既存データで未確認**（per-frame dump でも timer=0）。
+
+**per-frame timer log 最小設計（probe 実施しない・設計のみ）**:
+- **取得 frame 範囲**: +0x5c tick rate <1.0（stall frame）の walk/stall window 連続取得。最小: battle window（entry ~5505〜終端）or 具体的に walk phase（v5 の 0.3/frame window・stall を覆う 200-500 frame）。
+- **出力形式**: per-frame 行: `[frame] s0[A=<u16 @slot0+0xF2> B=<u16 @slot0+0x10C>] s1[A=.. B=..] P1[act=<u16 @rec+0x12> tick=<u16 @rec+0x5C>] P2[act=.. tick=..]`。summary: stall frame 数・timer>0 相関。
+- **判定式**: tick_delta = tick[f] − tick[f−1]。tick_delta==0（stall）∧ timerA>0 → **timer A gating**。stall ∧ timerB>0 → **timer B gating**。stall ∧ timerA==0 ∧ timerB==0 → **gating は timer A/B ではない**（他機構 — +0x254 counter／FUN_001b6650 gate／他へ query 拡張）。
+- **overhead**: per-frame slot timer 2＋record tick 2 = u16 読取 4（cheap・clock 不要）。env-gated（既定 OFF・inert）。stderr log or ring buffer（終端 dump）。
+- **slot struct 参照**: [0x2FC508]→slot0 ptr・[0x2FC50C]→slot1 ptr（FUN_0020d340）。timer A=slot+0xF2・timer B=slot+0x10C。
+- **probe 実施はしない**（設計のみ・別判断）。
+
+### まとめ（7項目・根拠／runtime 要／未確認の分離）
+
+- **解消／定量化**: 項目1 scheme(a)/(b) 比較表（scheme(b) 訂正後 最小 4B・採用決定せず）／項目3 portability（v5≡Ph 同一 config 移植・決定論的 heap・2P 確認・cross-machine 未検証）／項目4 timer 判別可能性（全 dump timer=0 → offline 判別不能・log 設計完成）／項目6 .114 cross-host identical。
+- **静的 dead end（runtime 証拠要）**: 項目2 rec+0x64 乖離原因（116 writers・静的切り分け不能）＋ type table base [0x30BA48] 書き込み元（access pattern 不明）→ **最小 runtime ログ設計完成**（offset／timing／判定条件・probe 未実施）。
+- **未確認（維持）**: field **意味**（+0x18/+0x5c/+0x68/+0x70・機構のみ確定）／template static 性（scheme(b) 成立条件・write-trace 要）／+0x24 bit4 clear 条件／tick の意味／window cap 以降の extent／cross-machine portability（2 台コンソール）。
+- **field 意味確定しない・runner 変更なし・probe/build/既定化なし・scheme (a)/(b) 採用しない・units/scale secondary・七星 lamp 保留維持**。

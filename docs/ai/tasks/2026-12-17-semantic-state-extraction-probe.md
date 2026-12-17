@@ -1,9 +1,9 @@
 # 主線2: semantic state 抽出 probe（Semantic State Extraction Probe）
 
 **Date**: 2026-12-17
-**Status**: 進行中（後続5項目 完了・記録済: Task1 scheme(b)前提検証＋type_sub特定（+0x70 21/21・rec+0x64 MISMATCH→scheme(b)+0x68崩壊・full snapshot=全rdram・slot builder FUN_0020d4c0←init）＋Task2 413B=per-player／別phase prefix=0＋Task3 gF18単位=frame counter／timer A=event・B=per-frame decrement（runtime query 収斂）→ mapping 補足 14x・14w 訂正済・Task4 boot バイアス bound＋P1+P2 probe 設計（post-c1 側）・Task5 .114 cross-host identical）
+**Status**: 進行中（後続7項目 完了・記録済: 項目1 scheme(a)/(b)比較表（scheme(b)訂正後 最小4B・採用決定せず）＋項目2 rec+0x64乖離 静的dead end（116 writers・type table base [0x30BA48] 未特定）＋最小runtimeログ設計＋項目3 portability v5≡Ph 同一config移植/2P確認/cross-machine未検証＋項目4 timer A/B 全dump 0→offline判別不能＋per-frame timerログ最小設計＋項目6 .114 cross-host identical → mapping補足14y・項目5性能定量化はpost-c1側）
 
-**Next Action**: ユーザー判断待ち: (1) runtime 証拠取得（walk gating specific query は「walk frame（dump 間）で timer A(+0xF2)／timer B(+0x10C) どちらが >0 か」に収斂 — per-frame timer log 要・write-trace もこの 2 offset に絞込。加え rec+0x64 と type table +0x10 の乖離原因・type table base [0x30BA48] 書き込み元）(2) field 意味確定（+0x18/+0x5c/+0x68/+0x70 — 機構確定・意味未確定）(3) scheme (a)/(b) 採用 —【訂正】scheme(b)「+0x68 追加 0」不成立（rec+0x64 ≠ type table +0x10 → +0x68 再導出不能・4B 保存要。+0x70 のみ type_sub 経由再導出可）。full snapshot=全 rdram（再導出不要）・scheme(b) は semantic/partial load のみ relevant (4) cross-instance portability（実 2P 未検証）。units/scale secondary・七星 lamp 保留・runner 変更/probe/build/既定化 なし。
+**Next Action**: ユーザー判断待ち: (1) runtime証拠取得 — rec+0x64乖離 write-trace（116 writersで静的切り分け不能）＋type table base [0x30BA48] 書き込み元（access pattern不明）＋per-frame timer log（walk gating・既存dump全0で判別不能）＋template static性（scheme(b)成立条件）(2) field意味確定（+0x18/+0x5c/+0x68/+0x70 — 機構確定・意味未確定）(3) scheme(a)/(b)採用 — scheme(b)訂正後 最小4B（+0x68 state base）・+0x70は0B再導出可・scheme(a)上限43,520B/player・採用はユーザー判断（template static性未確認）(4) cross-machine portability（2台コンソール・同一config 2Pは確認済）。units/scale secondary・七星lamp保留・runner変更/probe/build/既定化なし。
 ## 目的
 
 native-first 移行（`reference/approach-native-rethink-design.md`）の主線 step2。ゲストコード改変を最小化しつつ、GGPO ロールバックの保存対象を **full rdram snapshot（32MB）から semantic state（主要状態 KB級）へ** 移行する前提として、ゲームの semantic state（位置・体力・タイマ・ゲージ・record 等）のメモリ上の場所（アドレス↔意味）を特定する。目標は完全抽出の証明ではなく **主要状態 KB級抽出＋漏れ検出＋安全網で実対戦 desync しない水準**（ユーザー確定 2026-12-17）。
@@ -913,6 +913,17 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 - **Task 5（.114）**: precheck PASS（cpu 1%・recording=False・free 26730MB・next recording 812 分先）＋**cross-host 再実行 identical**（`step2_type_sub_verify2_114.py` → +0x70 21/21・rec+0x64 MISMATCH・bounds 231/243 = .104 と完全一致）。録画非接触・判定 exe 非上書き。
 - **記録**: `reference/semantic-state-mapping.md` **補足 14x**（5 項目・根拠／runtime 要／未確認の分離・14w 訂正マーカー）。詳細は 14x を正典とする。
 - **field 意味確定しない・scheme(a)/(b) 採用しない・runner 変更/probe/build/既定化 なし・units/scale secondary・七星 lamp 保留（変更なし）**。runtime 証拠（walk timer specific query／rec+0x64 乖離原因／type table base 書き込み元）は別判断。
+
+### 後続 7 項目: 自律オフライン解析（scheme 定量化＋rec+0x64 追跡＋portability＋timer log 設計＋性能定量化＋.114）（2026-12-18・オフライン dump／静的解析／.114 cross-host のみ・runner 変更なし・probe/build なし・field 意味確定なし・scheme 採用なし）
+
+- **項目1（scheme(a)/(b) 比較表）**: scheme(b) 訂正を定量化 — 最小 **4B**（+0x68 state base・rec+0x64 ≠ type table +0x10 → 再導出不能）。+0x70 は 0B（再導出可・21/21）。scheme(a) は上限 43,520B/player。比較表（保存量／load時再構築前提／成立条件／堅牢性／full snapshot 関係／portability）は **mapping 補足 14y 項目1**。**採用決定はしない**（ユーザー判断・template static 性未確認）。
+- **項目2（rec+0x64 乖離＋type table base 追跡）**: spawn `rec+0x64=*(type_entry+0x10)` 確定（instance vtable +0x0=enter callback／+0x4=state base）。rec+0x64 は **116 writers**（乖離の静的切り分け不能）。type table base [0x30BA48] 書き込み元は **未特定**（access pattern 不明・静的 dead end）。乖離証拠: dump rec+0x64 は有効 state base、現行 type table +0x10 struct は +4=0（無効）→ type table が spawn 後再初期化／rehash された仮説（未確認）。**最小 runtime ログ設計完成**（offset／timing／判定条件・probe 未実施）。詳細 mapping 14y 項目2。
+- **項目3（cross-instance portability）**: **v5 ≡ step2_Ph（同一 asset/config battle）一致** — type table base/keys/sub/content 同一・record address 同一・pointer 値同一（p64/p68/p70）→ **決定論的 heap（移植）**。lp_v3/14h は pre-battle/非battle（empty/garbage）で比較不能。lp_v3 heap base 相違（0x00ABF720）→ config 依存で変動しうる。**2P portability は同一 config で確認**（v5/Ph とも 2P で一致）；cross-machine 未検証。詳細 mapping 14y 項目3。
+- **項目4（timer A/B 判別可能性）**: v5 variant＋**hwalk per-frame（6501-6520）** slot timer A/B = **全 frame 0** → **offline 判別不能**（14w「inter-sample timer」仮説は既存データで未確認）。**per-frame timer log 最小設計完成**（frame 範囲／出力形式／判定式: stall∧timerA>0→A gating・stall∧timerB>0→B gating・stall∧両0→timer A/B ではない）。**probe 実施しない**。詳細 mapping 14y 項目4。
+- **項目5（性能定量化）**: P2 bound（battle-only transfer+GS [0.909,1.212]・width 0.303）≈ 0.35ms shortfall の 86% → shortfall 帰属には P2 point snapshot＋P1（dispatch vs idle・band 1.70）が要る。詳細は `tasks/2026-12-17-post-c1-step-prof-probe.md` 項目5 節。
+- **項目6（.114）**: precheck PASS（cpu 1%・recording=False・free 26726MB・next recording 799 分先）＋**cross-host portability/timer 読取 identical**（`portability_timer_check_114.py` → v5 type table/record/timer = .104 一致）。録画非接触・判定 exe 非上書き。
+- **項目7（整合＋commit/push）**: 正典入口整合チェック＋対象明示ステージ＋commit/push 同時＋報告（完了／総数＋判断待ち推奨）。
+- **field 意味確定しない・scheme(a)/(b) 採用しない・runner 変更/probe/build/既定化 なし・units/scale secondary・七星 lamp 保留（変更なし）**。runtime 証拠（rec+0x64 乖離 write-trace／type table base 書き込み元／per-frame timer log／template static 性）は別判断。
 
 ## 関連
 

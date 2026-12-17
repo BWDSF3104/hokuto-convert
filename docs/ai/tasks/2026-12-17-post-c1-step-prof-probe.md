@@ -1,8 +1,8 @@
 # post-C1 step分解再プロファイリング probe（内訳・IOP gate sizing・guestホットパス特定・dirty分布同梱）
 
-**Status**: 進行中（後続5項目 Task4 記録済: boot バイアス point 推定不能（frame_prof 単一 cumulative dump・1式2未知）＋bound [0.909,1.212]ms/F（R_battle≥R_boot 仮定・transfer+GS のみ）＋P1+P2 probe 設計具体化（P2=最安/battle-entry snapshot 既存 cumulative・P1=新規 timing/eeScheduler->run＋dispatchGuestBranch phase 境界・env 既定 OFF）＋【訂正】P1 挿入箇所 7799 は runGapTest STEP loop であり main loop でない（main=run()@4485→m_eeScheduler->run()）— 後続4項目 Task3 記録済: dispatch+idle point 4.83-4.85ms/F・range [3.61,5.31]・share [57.7%,85.0%]・dominant 堅牢・優先順位 P1-P4・12.7K→11.9K/frame 訂正）
+**Status**: 進行中（後続7項目 項目5 記録済: P2 bound battle-only transfer+GS [0.909,1.212]ms/F width 0.303 ≈ 0.35ms shortfall の 86% → shortfall 帰属には P2 point snapshot＋P1（dispatch vs idle band 1.70）が primary・P2 は最安（新規 timing 不要）— 後続5項目 Task4 記録済: boot バイアス point 推定不能＋P1+P2 probe 設計具体化＋【訂正】7799 は runGapTest STEP loop・main loop は eeScheduler->run — 後続4項目 Task3 記録済: dispatch+idle point 4.83-4.85ms/F・range [3.61,5.31]・dominant 堅牢・優先順位 P1-P4）
 **Date**: 2026-12-17
-**Next Action**: ユーザー判断待ち: per-phase probe の実施可否（P2=最安: 既存 cumulative の battle-entry snapshot・P1=新規 timing: eeScheduler->run＋dispatchGuestBranch phase 境界・両者具体化済・probe 実施/build/既定化は別判断）と性能残 bound（~0.35ms shortfall）の追跡。本タスクでは probe 実施・build・既定化 はしない（記録のみ）。semantic 側後続5項目（Task1/2/3/5）は semantic task＋mapping 補足 14x 参照・Task4（boot バイアス＋probe 設計）は本タスク＋mapping 補足 14x に記録。
+**Next Action**: ユーザー判断待ち: per-phase probe の実施可否（P2=最安: 既存 cumulative の battle-entry snapshot→transfer+GS point 解決・P1=新規 timing: eeScheduler->run＋dispatchGuestBranch phase 境界→0.35ms shortfall 帰属・両者具体化済・probe 実施/build/既定化は別判断）と性能残 bound（~0.35ms shortfall）の追跡。本タスクでは probe 実施・build・既定化 はしない（記録のみ）。semantic 側後続7項目（項目1-4/6）は semantic task＋mapping 補足 14y 参照・項目5（性能）は本タスク＋mapping 補足 14y に記録。
 
 ## 意図 / 背景
 
@@ -82,6 +82,12 @@
   - **P1+P2 probe 設計具体化（実施は別判断）**: **P2（battle split）=最安** — frame_prof counter に battle-entry snapshot 追加（markStepDeepBattleEntry/SaveProfileSnapshot 既存 pattern 踏襲・battle entry で gVifGifNs/gGsCallerNs cumulative を snapshot・dump は battle delta 報告・**新規 timing 不要**）。**P1（dispatch vs idle）=新規 timing** — EE scheduler frame loop＋dispatchGuestBranch:1926（guest dispatch span）に phase timing 挿入・rdtsc batch/sub-step＋1/61 sampling で overhead <1-3%。Both **env 既定 OFF（PS2X_STEP_PHASE_PROF=1 gate）・OFF 時 inert（clock read 無し）・roll back=計装除去**（probe-only・judgment build 前に除去・既存 SAVE_PROFILE/STEP_DEEP と同方針）。
   - **【訂正 line 77】P1 挿入箇所**: line 77「vblank ループ本体 ps2_runtime.cpp:7799」は **runGapTest の STEP 決定論 loop（`for frame<targetVblank`・Mode S/R 比較）であり main frame loop ではない**。main frame loop = `PS2Runtime::run()`@4485 → `m_eeScheduler->run()`@4529（gameThread）。P1 の phase 境界挿入 = **EE scheduler frame loop（dispatch vs idle）＋ dispatchGuestBranch:1926（guest dispatch span）**。
   - **正規化（不変）**: sum(phases)+idle == step 6.249（line 66/78）。**probe 実施／build／既定化はしない・ユーザー判断待ち**（P2 最安・P1 は新規 timing 要）。semantic 側 5 項目記録は `tasks/2026-12-17-semantic-state-extraction-probe.md` 後続5項目節＋`reference/semantic-state-mapping.md` 補足 14x。
+- **後続7項目 項目5: P2 bound＋残不確実性＋~0.35ms shortfall 関係の定量化（2026-12-18・既存ログ／コードのみ・probe/build/既定化なし）**:
+  - **P2 で縮む bound**: transfer+GS 項。現値 0.909 ms/F whole-run（boot 含有・battle 不明）。P2 bound（R_battle ≥ R_boot 仮定）: battle-only ∈ **[0.909, 1.212] ms/F**（width **0.303**）。P2 実施（battle-entry snapshot）は point 値に解決（boot バイアス除去）。
+  - **P2 後の残不確実性**: (i) bound のみなら transfer+GS battle width 0.303（boot 貢献が bound 内で不明）。(ii) iopFlush 量子化 [0, 0.708]（width 0.708・P3 要）。(iii) dispatch vs idle 分割（band 1.70・P1 要）。P2 が扱うのは transfer+GS boot バイアスのみ。
+  - **~0.35ms shortfall との関係**: P2 の transfer+GS battle bound width（0.303 ms/F）≈ **0.35ms shortfall の 86%**（同オーダー）。→ boot バイアス不確実性は shortfall と同オーダー → **shortfall 帰属には P2 point snapshot が必要**（bound のみでは不十分・width 0.303 で point 解決できず）。**P1（dispatch vs idle・band 1.70 >> 0.35）が primary な帰属ツール**。P2 は最安（新規 timing 不要）で 0.909 項の boot バイアスを除去するが、0.35 shortfall の帰属には P1 が要る。
+  - **shortfall 出典**: ~0.35ms = 性能不足分（`tasks/2026-12-16-perf-shortfall-candidates.md` line 29/57「不足 ~0.35ms」・改訂目標 0.12ms/F line 550/665）。semantic 側 7 項目記録は `tasks/2026-12-17-semantic-state-extraction-probe.md` 後続7項目節＋`reference/semantic-state-mapping.md` 補足 14y。
+  - **probe 実施／build／既定化しない（ユーザー判断待ち）**: P2=最安（battle entry で既存 cumulative snapshot・新規 timing 不要）・P1=新規 timing 要（eeScheduler->run＋dispatchGuestBranch phase 境界・挿入箇所は line 77 訂正参照）。実施順序／材料は本書き記済み。
 
 ## 完了時 Memory Bank 操作
 
