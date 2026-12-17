@@ -600,6 +600,12 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 - **候補条件評価（既存 dump から・mapping 文档に表記録）**: 0x1E55E2C/34 反証（walk static）・0x1E5445C/64 純粋 P2 x 反証（E11 idle jump）・flip family／0x01E53778 は per-player 反証（両 walk 反応＝shared／camera 推測）・0x01E514BC は候補止まり（P1 専用 walk slot 推測・密 dump 待ち）。**確定条件を満たさない候補は候補止まり・意味付けは推測明記を遵守**。
 - **Steps 3-4 継続**: 条件評価表を mapping 文档へ記録（第4ラウンド節の後）。残: 0x1fef000 write trace・per-player 一意候補の E12 確定。
 
+### Steps 3-4 継続: 0x3088D0 境界・0x1fef000 trace 手段確定（2026-12-17・ユーザー指示「判断待ちせず実施」）
+
+- **0x3088D0 境界マップ完了**: 両参照は sub_0011F540（allocator 破棄）内・境界 part_000:126877-127175。
+- **0x1fef000**: 静的 pointer slot 2 件（0x2C5060→0x1FFE000・0x2F8BE4→0x1FF0000・参照なし・dirty base と不一致）→ static 未決のまま。ただし **write-trace 手段確定**（KI-42: PS2X_RDRAM_WRITE_TRACE=1＋RANGE・stderr caller PC dump）→ trace run（RANGE=1fef000-1ff0000 近傍）を **E12 完了通知後に投入**（runner 単一遵守＝ジョブ依存でありユーザー判断待ちではない）。
+- **E12**: run 実行中（pid 13784・完了通知駆動・ramp 解析は通知後）。
+
 ## 関連
 
 - `reference/approach-native-rethink-design.md`（native-first 設計・§3.2 semantic 領域特定・§14 確定計画）

@@ -87,7 +87,14 @@
 
 - **per-player 一意位置候補の切り分けは E12（単独 walk × 密 dump）で実施中**: ramp 形状（walk 中単調＋前後 static）＋ cross-run isolation（own-walk で ramp・他 run で static）を満たすアドレスのみ per-player 候補へ昇格。それ以外は候補止まり。
 
+### Step 3 補足2: 0x3088D0 境界マップと 0x1fef000 trace 手段（2026-12-17）
+
+- **0x3088D0 参照境界**: part_000:126908／127099 の両参照は同一関数 **sub_0011F540（game allocator 破棄・func_11F540）** 内。境界 = part_000:126877-127175（次 header sub_0011F620 @127176）。意味整合: allocator 制御 block（base/end/size/used/free list）の破棄経路＝AGENTS.md 既知 fact と整合。
+- **0x1fef000 静的 pointer scan**: ELF 静的範囲（0x100000-0x39B100）を u32 scan → pointer slot 2 件: **0x2C5060→0x1FFE000・0x2F8BE4→0x1FF0000**。いずれも dirty ページ base 0x1fef000 と不一致・generated 内に絶対参照および gp 相対参照（gp-0x3F010／gp-0xB48C）なし → static 特定は未決のまま。
+- **trace 手段確定（KI-42 診断・env gate・コード変更不要）**: `PS2X_RDRAM_WRITE_TRACE=1`＋`PS2X_RDRAM_WRITE_TRACE_RANGE=start-end`（hex guest rdram offset・inclusive-exclusive）で capture 有効化・**stderr に caller PC 列表＋bytes dump**（ps2_rdram_write_trace.cpp:97-129）→ caller guest PC を function 境界へ mapping すれば書き込み元特定可。bad range 時 default 0x8d2000-0x91c000（:309）。VEH 失敗時 disable（:354）。
+- **next**: trace run（RANGE=1fef000-1ff0000 近傍）は runner 単一遵守上 E12 完了通知後に投入。
+
 ## 未解決（Step 3-4 残）
 
-- dirty 集中領域 0x1fef000（heap 終端近傍・38%）の書き込み元関数特定: **静的には immediate 構成不在**（generated 全 part で `lui/ori/addiu 0x1fef` の即時数構成 undiscovered・part_008 の 0x1fef00 系ヒットは guest PC＝コード空間で rdram データページと無関係）。pointer ベース書き込みのため静的 immediate 検索では特定不能 → **動的 write trace（0x1fef000 宛）が必要**（現状 trace 未有効）。upper heap（callback floor 0x1F00000 と hard limit 0x2000000 の間）の per-frame scratch/work buffer 推測。
+- dirty 集中領域 0x1fef000（heap 終端近傍・38%）の書き込み元関数特定: **静的には immediate 構成不在**（generated 全 part で `lui/ori/addiu 0x1fef` の即時数構成 undiscovered・part_008 の 0x1fef00 系ヒットは guest PC＝コード空間で rdram データページと無関係）。pointer slot 2 件（0x2C5060→0x1FFE000・0x2F8BE4→0x1FF0000）も dirty base と不一致・参照なし（Step 3 補足2）。**trace 手段は確定済**（PS2X_RDRAM_WRITE_TRACE＋RANGE・stderr caller PC dump）→ trace run は E12 完了通知後に投入（runner 単一遵守）。upper heap（callback floor 0x1F00000 と hard limit 0x2000000 の間）の per-frame scratch/work buffer 推測。
 - Step 2 シナリオ候補（S1/S2/S3/S6 有効・S4/S5 保留＋再設計）との動的照合＝Step 4（推測は推測と明記したまま確定へ昇格）。
