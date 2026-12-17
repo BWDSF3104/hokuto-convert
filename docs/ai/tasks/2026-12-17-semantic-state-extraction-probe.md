@@ -427,6 +427,7 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
   - **fallback**: 7 hit で星全消えしない場合（whiff 込み）×9 へ拡張し health 余裕確認。死兆星点灯しない場合は無効記録＋原因切り分け（点灯条件／lamp 数不一致）。
   - **実行ゲート**: ユーザー再目視確認（v5）通過後。設計は本節で提示済み（実行前提示要件 satisfied）。
 
+
 ### step2_E6 判定委譲と step2_E7 設計（2026-12-17）
 
 - **E6 成果物確認**: dump 3×33,554,432 bytes（14:12:12-23）・capture 9×2 seat・seat1 entries=10 invalid=0・seat2 guard burst ×3（8195-8225／8295-8325／8395-8425）＋R1 8600-8660 登録確認。
@@ -442,6 +443,7 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 - **E6 判定結果（subagent 返答受理・scratch/runs/step2_E6_judgment.txt）**: G1 ガード成立 **0/3 無効**（guard spark なし・hit landed＝health step 減 8330/8500＋8500 knockdown＝非ガードヒット）。G2 bar 100% @8500 **無効**（track empty＝2 hit では per-hit 増分が可視閾値以下・E3/E5 整合）。G3 R1 消費＋発動効果 **無効**（変化なし・gauge <100%）。G4 cycle 毎: (1) 入力順序有効／高・(2) motion 判定不能／中・(3) cycle 2・3 有効／高（hit 証拠）。**未達原因**: guard release が strike 終端より先（8225<8230 等）で block 成立条件を満たさず guard 未成立 → 50%×2 到達せず。seat2 capture は seat1 と byte 同一（MD5）→ seat2 view 非独立（P2 側診断は共有 view 限局）と記録。
 - **E8 軸同定結果（完了 14:22:20・dump 2×33,554,432）**: **0x1E5445C/64 pair ＝ P2 x 軸候補確定（推測→符号反転確認）**: LEFT walk d=-43.63（E7）／RIGHT walk d=+34.82（E8）。0x1E548FC は両方向で同一 d=+21.19 → 方向非依存（P2 x でない）。0x1E533C4/0x1E53774 は E8 で static・E7 で変動 → 方向依存（x でない）。0x1E55E2C は E7/E8 とも static（P1 slot 分離確認）。mapping 第3ラウンド節へ反映済。
 - **step2_E9 設計（guard window 拡張・E6 修正）**: P2 guard burst を strike 終端越えに拡張: RIGHT 8190-8250／8290-8350／8390-8450（T-10..T+50）。P1 は E6 と同一（approach tap＋vanish T..T+30）＋R1 8600-8660 両 seat。capture 8100/8230/8330/8430/8500/8650/8700/8800/9000・dump 8100/8500/8700・Target 10000。guard 0/3 のままなら vanish 不可ガードまたは guard 機構差として記録しユーザー判断へエスカレート。投入: `background_build.ps1 start step2_E9_run`（log `scratch/step2_E9_run.log`・完了は通知駆動）。
+- **step2_E9 成果物確認・判定委譲（2026-12-17）**: 完了 14:27:11・exit 0・wall_s=130・dump 3×33,554,432（14:26:33-47）・capture 9・seat1 entries=10 invalid=0・seat2 guard burst 拡張（8190-8250／8290-8350／8390-8450＝T-10..T+50）＋R1 8600-8660 登録確認。判定バッチ subagent 委譲（background ses_d7d8600f7ffeqd9U1SbHXdgi6Z・G1 ガード成立回数／G2 bar 100% @8500／G3 R1 消費＋発動／G4 cycle 毎 3 点・seat2 独立性 MD5 検証込み）→ 返答待ち・着信後メイン spot 確認 → 記録。
 
 ### step2_E6 設計（guard variant・ユーザー指示 2026-12-17・投入済）
 
