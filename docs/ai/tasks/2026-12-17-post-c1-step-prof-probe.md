@@ -1,0 +1,56 @@
+# post-C1 step分解再プロファイリング probe（内訳・IOP gate sizing・guestホットパス特定・dirty分布同梱）
+
+**Status**: 進行中
+**Date**: 2026-12-17
+**Next Action**: 計装実装完了済（8 file・env ゲート PS2X_STEP_DEEP・plain store・nested repo 未commit・build 未実行）: P2 .104 再実行完了通知待ち→増分 build（release LTCG・exe ロック回避・background_build 正典経路）→build 成功実確認（manifest/flagcheck/run-exe-gate）＋nested repo commit（ソース必須・local・上流分離維持）→probe run（.104・battle 窓・STEP_DEEP=1＋FRAME_PROF=1＋SAVE_PROFILE=1＋INPUT_LOG=1＋delta ON N=10＋E OFF＋EK OFF・clean 確保 cap ~3）→解析（内訳＋IOP sizing＋hot path＋dirty 分布＋depth 3/7 削減量対応・probe run step 膨張 ~5-6% 明記）→sizing 報告＋採用判断はユーザーへ返す→P3 起動
+
+## 意図 / 背景
+
+ユーザー承認（2026-12-17 10:38 JST）: post-C1 step 分解再プロファイリング probe 実施（`reference/approach-native-rethink-design.md` §12 の最初 probe）。目的: (1) step 6.249ms/frame の post-C1 内訳 (2) IOP gate 候補 sizing（0.45-1.8ms/frame 見込みの検証 = iopFlush コスト＋battle RPC トラフィック）(3) guest ホットパスの特定 (4) depth 3（step≤3.67ms）／depth 7（step≤1.58ms）到達に必要な削減量との対応。条件（ユーザー指定）: .104 Phase 1 タイミング測定と重ねない（**Phase 1 完了済・充足**）／.114 Phase 2 を妨げない（**.114 P2 完了・確保失敗済・充足**。probe は .104 のみ）／計装は env ゲート既定 OFF／ゲストコード改変はソース管理条件準拠 — **本次の追加はすべて runner/runtime 層（hand-written）で生成 guest コード（parts/register_functions）不変**（旧禁止「生成済み guest コード変更」の論点上問題が発生しない・解除範囲は未決定のまま）／方針転換は未承認 → **probe と sizing までで止め、採用判断はユーザーへ返す**／ドキュメント整合チェック＋報告に完了件数/総数。
+
+**実施タイミングと条件（ユーザー依頼の記録）**: build/run は **P2 .104 再実行（stallph_p2_104・10:36:06 起動・実行中）完了待ち** — .104 runner 直列（local runner 同時 1 本）＋ exe ロック（実行中 exe の再 build 不可）＋ Phase 1 タイミング測定との非重ね（P1 完了済）。probe run 条件: **.104・battle 窓**（asset 4400 vs2p・target 22000・loopback 2seat）／env = `PS2X_STEP_DEEP=1`（新・本 probe）＋ `PS2X_FRAME_PROF=1`（VIF/GIF＋GS caller ns）＋ `PS2X_SAVE_PROFILE=1`（既存 step-prof/save-prof）＋ `PS2X_ONLINE_INPUT_LOG=1`＋ delta ON N=10＋ **E OFF**（pure step timing・stall-diag 非使用）＋ EK OFF／clean 確保（cap ~3・doomed/stall 時 も probe data は中断点まで有効・記録）／**perf 判定は .104 のみ**（.114 は ~2x 速度差＋stall 非再現で生産 baseline と比較不能 — P2 .114 観察 12/12 CLEAN @~200s 参照）。順序: P2 判定 → **probe（build＋run＋解析）→ P3 起動**（ユーザー承認が原計画「probe は Phase 1-4 後」を差し替え・probe ~1h で P3 遅延は限定的・.104 runner 直列）。
+
+## 調査結果 / 変更内容
+
+### 既存計装棚卸し（2026-12-17・実物照合）
+
+- **PS2X_FRAME_PROF=1**: gVifGifNs（VIF/GIF 処理・hook 実在: ps2_vif1_interpreter.cpp:87,100,291,304＋ps2_memory.cpp:2196,2509,2536 DMA copy）＋ gGsCallerNs（gs_frontend.cpp:811）— **accumulation は実在するが dump 欠如**（cerr 出力なし・ps2_frame_prof.cpp 照合）。
+- **PS2X_SAVE_PROFILE=1**: [step-prof] dispatch count＋iopFlush sampled（1/61）n/avg_us/samples＋battle 窓 delta（ps2_frame_prof.cpp:206-221）／[save-prof] saveFull/saveDelta/remainder sections/eeTimers sampled phase/eeLazyFlush（C1）— **現行 exe に既出**（P1 ログで出力確認: e_off a1 = dispatch n=248.8M・iopFlush n=9.1M avg_us=3-4・eeTimers calls=0（C1 後直接呼 0）・eeLazyFlush flush_ns=89.9M）。
+- **dispatchGuestBranch**（ps2_runtime.cpp:1926）: targetPc/sourcePc/fallthroughPc/kind 利用可・gDispatchCalls counter site（:1935-1938・saveProfile gate）・ps2BlockDiag region 限定 per-page count の前例（:1945-1949）。
+- **RPC chokepoint**: SifCallRpc（RPC.cpp:510・sceSifCallRpc :1192→1200 経由）— clientPtr(reg4)/rpcNum(reg5)/mode/sendBuf 読取可・SifRpcDebugEvent 基盤在るが **unhandled RPC のみ [IOP/RPC trace:unhandled] 出力**（:121-155・signature dedup ≤128）→ **handled RPC の per-call トラフィックは未出力** → 新規 counter 要。
+- **dirty marking funnel**: ps2MarkRdramDirty = **単一 funnel**（include/runtime/ps2_memory.h:88 static inline・全 call site 経由: ps2_memory write8/16/32/64/128（:1052-1287）＋DMA copy（:1841,2163）＋EeScheduler（:3029,3746,4188）＋syscall/stub 群（CD/LibC/MemoryCard/SIF/FileIO/RPC/System/Runtime.h/Support.h/ps2_iop_host/ps2_runtime））→ ヒストグラム 1 site で全 marking を捕捉。
+- **dump call sites**: ggpo_session.cpp:1493 dumpSaveProfile（session end）／main.cpp:1855 markSaveProfileBattleEntry（battle entry・session established）。
+
+### probe 計装設計（最小・env ゲート `PS2X_STEP_DEEP=1` 既定 OFF・runner/runtime 層のみ・生成 guest コード不変）
+
+1. **dispatch per-block histogram**（guest ホットパス特定）: ps2_runtime.cpp dispatch counter site 追加 — `gStepDeepDispatchHist[(targetPc-0x100000)>>2]`（0x100000-0x39B100 exact addressing・683,072 slot×4B≈2.7MB・range 外は別 count）— **battle entry snapshot → dump は battle 窓 delta top-64**（PC/count/シェア）。per-block execution time は計測しない（**frequency-based ranking —  limitation 明記**。深い per-block timing = 後続候補）。overhead 見積り ~0.1%（248M increment×~1ns）。
+2. **RPC per-call counter**（IOP gate sizing）: SifCallRpc 入口に ScopedRpcNs（RAII・**全 calls 計時** — RPC は低頻度なので sampling 不要・既存 recursive_mutex 直下）＋ mutex 保護 map（key=clientPtr<<32|rpcNum → count/totalNs）— battle snapshot → dump top-32（count/avg ns/シェア）→ 「battle RPC audio 中心」仮説の検証＋rpcNum 別 sizing。
+3. **dirty page 分布 histogram**（semantic scope 特定・設計 doc §12 同梱項目）: ps2MarkRdramDirty funnel 追加 — `gDirtyPageHist[offset>>12]`（8192 page×4B=32KB・per marking call）— battle snapshot → dump top-64 page（phys addr/count/シェア）＋ coverage（non-zero pages）→ 183 pages/frame の分布を semantic 領域（0x309000-0x360FFF IR1 乖離 page／0x2FC4C0 record manager／0x30bfc1 scene 等）へ写像。overhead 見積り ~0.75%（~3.8B increment×~1ns・probe 限定 — judgment run では使わない）。
+4. **FRAME_PROF counter dump 補完**: dumpStepDeep が PS2X_FRAME_PROF 有効時 gVifGifNs/gGsCallerNs を出力（cumulative）→ VIF/GIF＋GS frontend コストが「accumulation のみ」から取得可能に。
+5. **呼出**: dumpStepDeep() = ggpo_session.cpp:1493（dumpSaveProfile 隣・OFF 時 inert）／markStepDeepBattleEntry() = main.cpp:1855（markSaveProfileBattleEntry 隣・snapshot 2.7MB＋32KB＋map・one-shot）。
+
+**env 設計**: 新規 master env `PS2X_STEP_DEEP=1`（stall Phase driver は設定しない → P3 等の judgment run にゼロ影響・static bool cached check＝OFF 時 inert）。既存 SAVE_PROFILE/FRAME_PROF は probe run で併設（既出ライン＋VIF/GIF/GS ns）。
+
+**ソース管理（ユーザー条件準拠）**: 追加 file 8 = ps2_frame_prof.h/.cpp・ps2_runtime.cpp・RPC.cpp・include/runtime/ps2_memory.h・**ps2_memory.cpp**・ggpo_session.cpp・main.cpp — **すべて hand-written 層（nested repo 追跡対象）で生成 guest コード不変** → 旧禁止「生成済み guest コード変更」は論点上発火しない（解除範囲は未決定のまま・本次で先回りしない）。commit = nested repo（**local-only・上流分離維持** — ran-j/PS2Recomp へ push しない）＋ main repo docs（commit+push 同時）。main repo runner_sources mirror 同期は **ユーザー判断待ちのまま**（stale 既知・approach task §10 記録）。
+
+**決定論影響**: env OFF 時 = 生産パス inert（計装コード存在のみ・build 後 entry-gate hash MATCH で中性確認 — probe run 自体の entry hash 0x15adf9999b186a51@5505 MATCH も neutral 証拠）。ON 時 = 観測のみ（state 不変・counter/histogram は rdram 外）。切り戻し = env _unset_ 即 inert（コード除去不要・stall 実装前例踏襲）。
+
+**実装確定（2026-12-17・コード反映済）**: counter はすべて **plain（non-atomic）store** — dispatch hist は game thread 単一 writer、dirty hist は benign cross-thread race 許容（分布データのみ・timing 意味なし）。ps2MarkRdramDirty は既存 loop を分岐複製（`g_ps2StepDeepDirty` plain bool・g_ps2RdramDirtyTracking と同じ静的初期化 site（ps2_memory.cpp）で設定・**OFF 時は従来パスとバイト同一**）。RPC map は mutex 保護＋full-call RAII 計時（ScopedRpcNs・RPC.cpp SifCallRpc の register 読取直後・全 exit path 網羅）。battle snapshot = markStepDeepBattleEntry（main.cpp・markSaveProfileBattleEntry 隣・dispatch hist 2.7MB＋dirty 32KB＋RPC map copy・`PS2X_STEP_DEEP` 未設定時は即 return）。dump = dumpStepDeep（ggpo_session.cpp・dumpSaveProfile 隣・[step-deep] ブロック: dispatch battle-delta top-64（PC/n/share）／rpc top-32（client/rpcNum/calls/avg_ns/share）／dirty battle-delta top-64＋coverage／FRAME_PROF 有効時 vifgif_ns＋gscaller_ns）。**overhead 見積り（probe run の step 膨張）**: dispatch ~0.4%＋RPC ~0.5%＋dirty ~4.8% ≈ **~5-6%** — probe run の [step-prof] step 絶対値はこの分膨張（解析時に明記・分解比率・分布形状・RPC sizing は影響なし・絶対 baseline = judgment build 6.249ms）。env OFF = inert（1 bool load のみ・judgment run ゼロ影響）。
+
+### 実行順序（記録）
+
+1. （本セッション）計装実装＋task file 記入 — **build しない**（exe ロック: P2 .104 再実行中）。
+2. P2 .104 完了通知 → 判定＋中間報告 → **build**（増分 release LTCG・background_build 正典経路・P2 完了後）→ build 成功実確認（manifest/flagcheck/run-exe-gate・exe 更新日時/サイズ）→ **nested repo commit**（ソース必須・local）。
+3. **probe run**（.104・上記条件・clean 確保 cap ~3）→ 解析（内訳表＋IOP sizing＋hot path＋dirty 分布＋**depth 3/7 削減量対応**）→ sizing 報告 → **採用判断はユーザーへ返す**（方針転換は未承認・自己判断しない）。
+4. probe 完了後 **P3 起動**（.104・事前固定条件表どおり・f_off timeout4 cap10 → f_on valid2 cap6・E ON VALVE_N=1 D2 OFF EK OFF）。
+5. 完了時: task file 記入＋end・current-task.tsv 行削除・整合チェック・commit/push・報告（完了件数/総数）。
+
+## Verification
+
+（記入）
+
+## 完了時 Memory Bank 操作
+
+- [ ] `current-task.tsv` の参照行を削除
+- [ ] 解決した `known-issues/` ファイルを `known-issues/archive/` へ `mv`（該当する場合）
+- [ ] `backlog.md` の完了項目を削除（該当する場合）
