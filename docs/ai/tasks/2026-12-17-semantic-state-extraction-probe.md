@@ -631,6 +631,14 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 - **E15 probe 投入**: 未使用ボタン R2/L1/L2/SELECT を 8200/8260/8320/8380 に tap・capture 8150-8500・画面証拠ゲート（浮上/着地確認）で jump ボタンを empirical 特定。投入: `background_build.ps1 start step2_E15_probe_run`（pid 6028・完了は通知駆動）。
 - **current-task.tsv 26 行 stale 更新済**（task_manager update・CAL 返答待ち／0x1E55E2C 現役記載を実状態へ）。
 
+### E15 probe 結果と E14 サンプリング穴の再検証・E16 密 UP probe（2026-12-17）
+
+- **E15**: 完了（exit 0・wall 95s）・capture 10 実確認・ack 済。montage（w1/w2）で **R2／L1／L2／SELECT 全 4 window で jump 不成立**（全 10 frame 接地）。
+- **検索（外部出典）**: PS2 手册（segaretro 手册 PDF・OCR）「方向キーを下方向に押したあとジャンプする…ハイジャンプ」／「空中で↑」二段ジャンプ → **jump = ↑（UP）** 出典整合。boost = 特殊ボタン（R1 整合・既確定）。
+- **E14 サンプリング穴の再検証**: E14a capture = 8150/8230/8260/8290/8350/8450 → **airborne window 8205-8245 に capture ゼロ**。jump 持続が ~20-25 frame（8202-8228 等）なら全 capture が着地後 → 「jump 不成立」結論は**サンプリング取りこぼし**の可能性（検証ミス疑いはボタンでなくサンプリング設計側へ移転）。
+- **E16 密 UP probe 投入**: UP 8200-8215＋capture 8205-8245 step 5＋8260/8300（着地）・画面証拠ゲート（浮上/着地確認）。投入: `background_build.ps1 start step2_E16_probe_run`（pid 2564・完了は通知駆動）。
+- **判定分岐**: E16 airborne → UP=jump 確定・E14 サンプリング穴確定 → 密 capture で E14 再実行（y 分離）／grounded のまま → jump は UP でない → 出典・他入力（stick click 等）再検討またはユーザー判断へ。
+
 ## 関連
 
 - `reference/approach-native-rethink-design.md`（native-first 設計・§3.2 semantic 領域特定・§14 確定計画）
