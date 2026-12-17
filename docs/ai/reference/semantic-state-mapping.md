@@ -1,6 +1,6 @@
 # semantic state mapping（アドレス↔意味対応表・主線2 Step 3-4 記録先）
 
-**Status**: Step 3 初期（目星・推測は「推測」と明記・確定は Step 4 動的安全認後）
+**Status**: Step 3 進行中（ホット関数本体 7件＋絶対アドレス参照・境界マップ済／0x1fef000 書き込み元は未解決（動的 write trace 要）／推測は「推測」と明記・確定は Step 4 動的安全認後）
 **Date**: 2026-12-17 作成
 **出典**: task `2026-12-17-semantic-state-extraction-probe.md`（主線2）＋generated ソース静的解析
 
@@ -20,6 +20,10 @@
 | 0x2920a0＝sub_002920A0 | 14.6% | 引数 2 件の float@+0x4 主比較＋int@+0x0 副比較→ -1/0/1 返却（part_014:55930-56039） | **推測**: 順序付け／選択ユーティリティ（per-frame 並べ替え・優先選択）。未確定 |
 | 0x292d10＝sub_00292D10 | 8.1% | trunc(a0/16) 算術＋0x30000000 OR 合成＋`lw gp-0x797C`→`sd` 64bit 書込→`+0x10` bump・`sw` 戻し（part_014:59154-59247・小関数） | **推測**: バンプポインタ・スタック push ユーティリティ（gp-0x797C＝cursor・per-frame 16byte slot 積）。gp 相対 cursor は record manager（gp-0x7BB0）と同アクセス様式。未確定 |
 | 0x293d10＝sub_00293D10 | 6.6% | float 定数 16.0（0x41800000）で引数 float 2件 scale→cvt.w.s truncate→slti 0x4001（16385）比較＋0x3FFF（16383）clamp（part_014:63195-63289〜） | **推測**: float 座標→14bit 固定小数点変換（clamp 0..16383）。**位置系状態の有力候補**（per-frame per-object 座標変換頻度）。未確定 |
+| 0x25bc20＝sub_0025BC20 | hot | return stub: `jr $ra`＋delay slot `lw $v0, gp-0x7E00`（=0x2FC270）（part_012:7763-7797） | **推測**: 単一 global の getter stub（record pool 0x2FC4C0 の直前 0x2FC270）。per-frame 呼ばれ dispatch share 高。未確定 |
+| 0x26da60＝sub_0026DA60 | hot | return stub: `jr $ra`＋delay slot `lw $v0, gp-0x7AE8`（=0x2FC588）（part_012:94030-94064）。隣接 sub_0026DA70 は同一アドレスへ `sw $a0`（setter・part_012:94069-94103） | **推測**: global 0x2FC588 の getter/setter ペア（record pool＋0xC8）。per-frame get/set で share 高。未確定 |
+| 0x290f30＝sub_00290F30 | hot | `slti $a0,0xBB8`（index<3000 guard）→ base `lui 0x32`＋`addiu 0x2BA0`＝0x322BA0＋`index*64`→`lhu`（uint16 読出）→ return（part_014:50730-50809） | **推測**: stride 0x40・uint16@+0 のテーブル accessor（index 上限 3000）。per-frame per-entity 参照で share 高。データテーブル（技/フレーム/ステータス列）の有力候補。未確定 |
+| 0x297c60＝sub_00297C60 | hot | loop: 配列 pointer v1・stride 0x20（`addiu $v1,0x20`）で a0 要素順に `lwc1` float→`c.lt.s f1,0.0`→負値なら a2++・a3 は総 iteration（part_014:77736-77825〜） | **推測**: stride 0x20 float 配列のスキャン（負値 count／閾比較）。per-object record（32byte slot）スキャンの有力候補。未確定 |
 
 ### 絶対アドレス参照（generated 内・guest コードから直接参照する rdram アドレス）
 
@@ -27,12 +31,10 @@
 |---|---|---|---|
 | 0x309A00 | sub_0028BA20（part_014:20510〜）・sub_0028BB50（20898〜） | FAST_READ32 単一 dword（20612/20780/21036/21073） | **推測**: 単一カウンタ／フラグ値（フレームカウンタか状態フラグ）。未確定 |
 | 0x2E67D0-0x2E67F4 | sub_0028BC10（21151〜） | float 配列 8+ 件 FAST_READ32（21208-21283） | **推測**: per-object float 座標／パラメータ配列consumer（位置系有力候補）。未確定 |
-| 0x2E64A0/0x2E64A4/0x2E6524/0x2E6528＋0x3159xx 書込 | 行 ~2256 の関数（境界未マップ） | FAST_READ32 4件＋ps2TraceGuestWrite 0x3159xx（2256-2343） | **推測**: ペア構造体読出＋別領域書込。関数境界は未マップ（次ターン） |
-| 0x3088D0 | part_000:126908/127099 | FAST_READ32（allocator 制御 block・AGENTS.md 既知 fact） | 既知 fact（allocator 制御 block）。参照関数の境界は未マップ |
+| 0x2E64A0/0x2E64A4/0x2E64A8/0x2E64AA/0x2E6524/0x2E6528/0x2E652C 読出＋0x315970/74/78/7A 書込 | guest 領域 0x288328-0x2883a4（登録 entry sub_00287CB0@0x288318・register_functions slot 401604） | lw/lhu で 0x2E64xx-0x2E65xx ペア読出→sw/sh で 0x315970-7A 書込（ps2TraceGuestWrite 付き・part_014:2254-2349）＋gp-0x7A28（=0x2FC648）読出＋`sll 2` | **推測**: 構造体ブロック（0x2E64xx・float/uint16 ペア）を traced mirror 領域 0x31597x へ pack/copy する転送処理。位置・パラメータ mirror の有力候補。未確定 |
+| 0x3088D0 | sub_0011F540（0x11f540-0x11f620・part_000:126875-127174・参照 126908/127099） | FAST_READ32（allocator 制御 block） | 境界マップ済。sub_0011F540＝**allocator 破棄関数**（AGENTS.md 既知 fact func_11F540 destroy）と整合 |
 
 ## 未解決（Step 3-4 残）
 
-- 他ホット PC（0x25bc20／0x290f30／0x297c60／0x26da60 等）の本体サンプル＋意味推測。
-- 行 ~2256 関数（0x2E64A0 系参照）の境界マップ・0x3088D0 参照関数の境界マップ。
-- dirty 集中領域 0x1fef000（heap 終端近傍・38%）の書き込み元関数特定。
+- dirty 集中領域 0x1fef000（heap 終端近傍・38%）の書き込み元関数特定: **静的には immediate 構成不在**（generated 全 part で `lui/ori/addiu 0x1fef` の即時数構成 undiscovered・part_008 の 0x1fef00 系ヒットは guest PC＝コード空間で rdram データページと無関係）。pointer ベース書き込みのため静的 immediate 検索では特定不能 → **動的 write trace（0x1fef000 宛）が必要**（現状 trace 未有効）。upper heap（callback floor 0x1F00000 と hard limit 0x2000000 の間）の per-frame scratch/work buffer 推測。
 - Step 2 シナリオ候補（S1/S2/S3/S6 有効・S4/S5 保留＋再設計）との動的照合＝Step 4（推測は推測と明記したまま確定へ昇格）。
