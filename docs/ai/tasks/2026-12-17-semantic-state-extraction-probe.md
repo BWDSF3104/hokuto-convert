@@ -406,6 +406,14 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 - **CAL subagent 判定結果着信**（ses_d7da7541fffe4bZaXP4NU4R7vS・構造化返答済）: **established 5/10**（闘気／秘孔・醒鋭孔／北斗飛衛拳／北斗龍撃虎／バニシングストライク＝有効）・**無効 1**（北斗蛇雷咬＝control 入力が技を再トリガ）・**判定不能 4**（天破の構え／ヘヴィーストライク／グレイブシュート／ブースト＝境界事例・メイン spot 確認待ち）。
 - **provisional 維持**: ユーザー目視判定が通るまで crop ベース判定は確定扱いしない（v3 再判定結果も同様・確認後に昇格記録）。
 
+### 再判定結果（v3 座標・2026-12-17・subagent 返答＋メイン spot 確認済）
+
+- **R1 P2 北斗七星削減: 有効**（seven_p2 changed px: E3=1070・E5=1101・対照 E4=0。lamp 点灯→暗転（E3 は左 4 本以上暗転・E5 は 7 本全暗転・対照は点灯のまま）。pair 画像 `scratch/runs/readjudgment_v3/{E3,E4,E5}/seven_p2_pair.png`）。旧「round pips 監視」の無効判定は本証拠へ置換。mask 数値（purple 45→50 等）は背景 magenta band であり lamp 証拠にしない。
+- **R2 P1 boost 充填: 有効**（boost_p1 purple mask: E3 214→516・E5 214→516・対照 214→214。充填が track 約 6〜7 割まで延長・対照は充填なし）。E5 の boost_p1 orange 0→12／yellow 0→84・aura_p1 orange 0→264／yellow 0→219 は「DEADLY FIST BLOW」テキスト重叠で充填ではない。
+- **R3 P2 体力減少: 有効**（health_p2 orange: E3 432→128・E5 432→65・対照 432→428。bar 長ほぼゼロ・対照満杯）。
+- **メイン spot 確認（rule 6）**: E5 の boost_p1_pair（充填延長）と seven_p2_pair（lamp 暗転）を目視確認 → subagent 判定を受理。
+- **provisional 維持**: v3 crop ベース判定はユーザー目視確認通過まで確定扱いしない（ユーザー指示 #5）。通過後に本節へ確認状態を記録し昇格。
+
 ### step2_E6 設計（guard variant・ユーザー指示 2026-12-17・投入済）
 
 - **目的**: P2 ガード入力 → P1 バニシングストライクをガードさせ、ブースト 50%×2 で 100% 到達 → R1 発動＋20% 消費の可視変化＋発動効果（高速移動等）確認。
