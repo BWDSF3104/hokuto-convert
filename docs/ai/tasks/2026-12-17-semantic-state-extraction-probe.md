@@ -414,6 +414,12 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 - **メイン spot 確認（rule 6）**: E5 の boost_p1_pair（充填延長）と seven_p2_pair（lamp 暗転）を目視確認 → subagent 判定を受理。
 - **provisional 維持**: v3 crop ベース判定はユーザー目視確認通過まで確定扱いしない（ユーザー指示 #5）。通過後に本節へ確認状態を記録し昇格。
 
+### step2_E6 判定委譲と step2_E7 設計（2026-12-17）
+
+- **E6 成果物確認**: dump 3×33,554,432 bytes（14:12:12-23）・capture 9×2 seat・seat1 entries=10 invalid=0・seat2 guard burst ×3（8195-8225／8295-8325／8395-8425）＋R1 8600-8660 登録確認。
+- **判定委譲**: subagent バッチ（background ses_d7d933725ffeXquv819NucYkv4・G1 ガード成立回数／G2 bar 100% @8500／G3 R1 消費＋発動効果（seat2 診断込み）／G4 cycle 毎 3 点記録）→ 返答待ち・着信後メイン spot 確認 → 記録。
+- **step2_E7 設計（P2 位置特定・Steps 3-4）**: seat2 LEFT walk 8200-8500（P1 へ接近）・seat1 は approach 後 idle。dump 8100/8500・capture 8100/8250/8400/8500/8700・Target 10000。単調性分離: 8100vs8200（walk 前 static）／8200vs8500（walk 中変動）／8500vs8700（walk 後 static）→ P2 位置候補（P1 idle で cleanly 分離）。投入: `background_build.ps1 start step2_E7_run`（pid 14512・log `scratch/step2_E7_run.log`・完了は通知駆動）。
+
 ### step2_E6 設計（guard variant・ユーザー指示 2026-12-17・投入済）
 
 - **目的**: P2 ガード入力 → P1 バニシングストライクをガードさせ、ブースト 50%×2 で 100% 到達 → R1 発動＋20% 消費の可視変化＋発動効果（高速移動等）確認。
