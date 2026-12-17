@@ -397,6 +397,15 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 - **目視確認待ち（ユーザー指示 #3）**: 切り取り位置の確認が終わるまで**切り取り画像のみの判定を確定扱いしない**。現行で provisional（ユーザー目視確認待ち）: **P2 体力減少**（health_p2 orange count ベース）・**P2 北斗七星削減**（stars crop dim ベース）・**star_p1 ノイズ除外**（stars crop ベース）。crop-only ではない（確定維持・全画面 visual ベース）: boost 充填観察・time-based 否定（E4）・per-hit 充填観察・R1 no-op（全画面＋crop 併用）。
 - ユーザー確認完了後、本節に確認状態を記録し provisional 判定を確定へ昇格する。
 
+### 領域 v3 再定義と旧判定無効化（ユーザー目視 第 3 ラウンド・2026-12-17）
+
+- **ユーザー目視指摘**: 旧「北斗七星」crop（2 円）は**ラウンド表示**可能性。正しい北斗七星＝体力バー直下の**北斗七星形ランプ 7 つ**（全て消えると脇に死兆星）。boost は aura の**上**・aura は最下部（旧 boost crop は boost/aura 両 track の間を跨いでいた＝ユーザー指摘「間の画像」）。health_p2 右端 cutoff（実端 ≈566・旧 543）。
+- **v3 領域（5 種×左右・確定・固定）**: health_p1 (60,44,284,60)／health_p2 (330,44,566,60)／seven_p1 (66,63,172,86)／seven_p2 (468,63,572,86)／round_p1 (256,78,294,93)／round_p2 (348,78,382,93)／boost_p1 (30,426,255,446)／boost_p2 (360,426,610,446)／aura_p1 (30,444,255,466)／aura_p2 (360,444,610,466)。元画像解像度 640x478。step2_crop_diff.py／step2_region_check.py 更新済。
+- **保存**: `scratch/runs/step2_cal_representative_v3/`（baseline・元 `scratch/runs/step2_E4_seat1/capture_f8150.png`）および `scratch/runs/step2_cal_representative_rich_v3/`（state-rich・元 `scratch/runs/step2_E5_seat1/capture_f9150.png`）・各 10 crop＋overlay_full.png。overlay 収まりはメイン自己確認済（5 種×左右すべて枠内）。
+- **旧「P2 北斗七星削減」判定＝無効**（ラウンド表示を見ていた・ユーザー指示 #3）→ seven_p2 領域で再判定（subagent バッチ委譲・background ses_d7d993774ffehEjgc81KKS4gQF・返答待ち）。**boost 充填判定も正しい boost 領域で再判定**（同バッチ）。health_p2 は修正右端で再判定（同バッチ）。
+- **CAL subagent 判定結果着信**（ses_d7da7541fffe4bZaXP4NU4R7vS・構造化返答済）: **established 5/10**（闘気／秘孔・醒鋭孔／北斗飛衛拳／北斗龍撃虎／バニシングストライク＝有効）・**無効 1**（北斗蛇雷咬＝control 入力が技を再トリガ）・**判定不能 4**（天破の構え／ヘヴィーストライク／グレイブシュート／ブースト＝境界事例・メイン spot 確認待ち）。
+- **provisional 維持**: ユーザー目視判定が通るまで crop ベース判定は確定扱いしない（v3 再判定結果も同様・確認後に昇格記録）。
+
 ### ブーストゲージ条件補足と再設計反映（ユーザー指示 2026-12-17）
 
 **溜まる条件**: (1) 相手に攻撃を当てる（ガードされても可）・相手の攻撃を喰らう（ガードしても可）・天破の構えなど特定の技を使う（空振り可）（出典: atwiki hokuto 220.html）。(2) 増加量目安: 弱攻撃 hit/guard 10%・強攻撃 hit/guard 20%・バニシングストライク hit 20%／guard 50%・構え技 10%・受身 20%。必殺技は技により異なり多段技は少なく一発技は多い。防御側は攻撃側通常増加量の半分・アジリティーディフェンス成功時 100% 回収。同出典。(3) バニシングストライクは当ててもガードさせても必ず一定量溜まる（nicovideo dic 北斗の拳アーケード）。(4) 挑発で相手のオーラゲージとブーストゲージが 1 本増加。(5) バニシングストライクを地上コンボ中または空中相手への初段で当てた場合、追撃キャンセルブーストで 1 本分付与（コンボ開始前に 1 本未満の場合）（Dustloop HNK Mechanics）。
