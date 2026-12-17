@@ -576,6 +576,15 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 - **E10 後処理**: 成果物実確認: seat1/seat2 各 25 capture・更新 15:00:43-15:01:03・413-478KB・entries=16 invalid=0・TRIANGLE+CIRCLE press ×7 → 完了実確認。ack 済（step2_E10_run）。判定 subagent 委譲済（background ses_d7d66ab42ffeA7bK1zx721yWHr・hit 毎 lamp/health/密着＋死兆星＋ラウンド非終了・構造化返答）。
 - **E11 投入**: P1 軸同定（0x1E55E2C/34 の符号反転確認）: LEFT 8200-8350 → RIGHT 8360-8500・dump 8100/8350/8500・capture 同 3・Target 8800。投入: `background_build.ps1 start step2_E11_run`（pid 13336・log `scratch/step2_E11_run.log`・完了は通知駆動）。
 
+### step2_E11 結果（旧候補反証・新 flip family・2026-12-17）
+
+- **成果物実確認**: dump 3×33,554,432（15:05:05-14）・capture seat1 3（15:05:04-13）・ack 済。
+- **画面確認**: P1 左→右へ移動（入力有効）／P2 画面移動は camera pan のみ（idle）。
+- **反証**: 0x1E55E2C/34 は E7/E8/E11 全 walk static → デッド候補・降格。0x1E5445C/64 は P2 walk 反応維持だが E11 で P2 idle・8500 のみ jump（80→-21.43）→ 純粋 P2 x でない（caveat 付き降格）。
+- **新候補**: flip family 0x01E51730/81C/908＋mirror（両 walk 反応・符号反転・baseline run 依存＝shared 変数推測）・0x01E514BC（P1 walk 専用 slot・推測）・0x01E53778（両 walk 反応・shared/camera 推測）。per-player 一意位置は未確定。
+- **詳細**: mapping 文档 第4ラウンド節。次 probe: E12 案（単独 walk × 密 dump で ramp 形状抽出）。
+- **E10 判定**: subagent 返答待ち（background ses_d7d66ab42ffeA7bK1zx721yWHr）。
+
 ## 関連
 
 - `reference/approach-native-rethink-design.md`（native-first 設計・§3.2 semantic 領域特定・§14 確定計画）

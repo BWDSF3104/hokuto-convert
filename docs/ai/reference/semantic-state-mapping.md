@@ -64,6 +64,15 @@
 - **sub_00292D10（0x292d10-0x292d60・part_014:59152-）**: **pack/store helper**。v1=trunc(arg0/16)（bgez 分岐: 非負は sra 4・負は addiu 0xF 後 sra 4＝trunc 除算）→ 64-bit 値 [upper=arg1・lower=0x30000000|trunc(arg0/16)] を sd で [gp-0x797C]（=0x2FC6F4）へ書き込み。**推測**: 0x30000000 tag 付き pack descriptor 書き込み。16 単位量子化は grid/tile 座標か fixed-point 入力の可能性。意味未確定。
 - **cross-reference 未解決**: sub_00293D10 の pack 出力（int16 field）と position 候補 float32（0x1E55E2C/0x1E5445C）の対応は未確認（別符号化レイヤの推測のまま）。
 
+### 第4ラウンド: E11 反証と新 flip family（2026-12-17・P1 walk run・推測は推測と明記）
+
+- **E11 設計**: P1 LEFT 8200-8350 → RIGHT 8360-8500（P2 idle）・dump 8100/8350/8500。画面確認: P1 は左→右へ移動（入力有効）・P2 画面移動は camera pan のみ。
+- **旧候補反証**: **0x1E55E2C/34 は E7/E8/E11 全 walk で static**（114.78/128.62 一定）→ **デッド候補・P1 位置候補から降格**（第2ラウンドの「変動」は別条件由来か）。**0x1E5445C/64**: P2 walk 反応（E7 36.37／E8 114.82）は維持するが **E11 で P2 idle かつ 8500 のみ 80→-21.43 jump** → 純粋 P2 x でない（boundary/reset event か shared 変数か未解決・caveat 付き候補へ降格）。
+- **新 flip family（P1/P2 両 walk に符号反転で反応）**: 0x01E51730/738・0x01E5181C/824・0x01E51908・mirror 0x00A88354・0x00A88D04・0x00AAECC8。E11: 0→負→正（P1 LEFT/RIGHT）。E7（P2 LEFT）: 正→負。E8（P2 RIGHT）: 正→正増加。baseline が run 依存（E11=0・E7/E8=1.3969/11.175/22.35 等）→ **推測: 両者 x の和／平均型または共有 walk accumulator**。per-player x ではない。
+- **P1 専用 walk slot**: 0x01E514BC: E11 のみ変動（0→-3.5→+3.0）／E7/E8 static → **P1  walk 反応 slot**（推測: P1 walk delta／velocity 系。値が画面移動 ~100px に対し小さいため正規化量か）。
+- **shared/camera 候補**: 0x01E53778/80: E11 P1 LEFT で 160.23→104.50・E7/E8 P2 walk で 160.23→879.75（両 walk 反応・ huge delta）→ shared または camera 系（推測）。
+- **未解決**: per-player 一意位置アドレスは依然未確定。次 probe（E12）案: 単独 walk × 密 dump（walk 中 50 frame 間隔）で monotonically ramp 形状の per-player x を抽出・あるいは 0x01E514BC 系と 0x01E5445C 系の交差で P1/P2 を切り分け。
+
 ## 未解決（Step 3-4 残）
 
 - dirty 集中領域 0x1fef000（heap 終端近傍・38%）の書き込み元関数特定: **静的には immediate 構成不在**（generated 全 part で `lui/ori/addiu 0x1fef` の即時数構成 undiscovered・part_008 の 0x1fef00 系ヒットは guest PC＝コード空間で rdram データページと無関係）。pointer ベース書き込みのため静的 immediate 検索では特定不能 → **動的 write trace（0x1fef000 宛）が必要**（現状 trace 未有効）。upper heap（callback floor 0x1F00000 と hard limit 0x2000000 の間）の per-frame scratch/work buffer 推測。
