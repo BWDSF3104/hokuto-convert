@@ -229,6 +229,35 @@
 - `reference/perf-candidates-beyond-c1.md` §効果推定と採用確度（2026-12-17 更新）: 候補選定基準の更新提案は本 doc §8（判断はユーザー）。
 - **旧禁止「生成済み guest コード・ELF・IRX の変更」（AGENTS.md 禁止事項・R004/R010 調査スコープの記録）と本指示の関係**: 本指示はゲストコード改変をソース管理条件付きで候補 category として扱う → **禁止の解除範囲はユーザー判断**（未確認のまま確定扱いしない・§9/§10 で hand-written 層優先を推奨として記録）。
 
+## 14. 確定計画（ユーザー決定 2026-12-17・方針転換 native-first 承認済）
+
+ユーザーが以下を確定・並行可能な検証を指示。
+
+### 主線（native-first）— 6 step
+
+1. **step 再プロファイリング probe 完了**（build→run→解析＋sizing）: step 6.249ms/frame 内訳・IOP gate 候補・guest ホットパス確定。【進行中 — build pid 2108】
+2. **semantic state 抽出の最初 probe**: 対戦状態候補領域特定・semantic hash と full checksum 並行照合で漏れ検出（§3.2/§3.3）。
+3. **構造体化＋save/load 置換**: ring 履歴＝抽出コピー・観測/hash＝overlay hybrid・既存 GGPO callback へ搭載（§3.4）。
+4. **step 削減実装**: probe (big物)から env ゲート＋決定論ゲート＋ソース管理条件で 1 つずつ（§5）。目標 step ≤3.67ms（depth 3）→ ≤1.58ms（depth 7）。
+5. **ソース管理整備＋可読性改善**: 改変 manifest・addr↔意味対応表・ホットパス限定意味付け（§9/§10）。
+6. **周期 checksum・乖離機構(i)・ホールパンチ＋外部接続テスト**: native-first 土台後（§12/§13＋backlog）。
+
+### 並行可能な検証（.104 exe ロック／タイミング測定と競合しない範囲）
+
+- **.114 側**: semantic 抽出候補観測 run・メモリ内訳外部カウンタ計測（別ツリー・.104 probe と非競合）。
+- **anomaly 弁別（KI-20261217-50）**: commit-frame vs save-frame 比較・e_off 再現 run（ログ解析中心）。【first-pass 完了・KI-50 帰属解析 item 4 — 決定的弁別は commit-frame 計装要（.104 後回し）】
+- **ソース管理棚卸し**: 生成ソース追跡範囲・既存改変記録・再生成消失リスク（§10.1/§10.2 設計済・実行は棚卸し）。
+- **可読性対応表作成**: addr↔意味対応付け調査（§9）。
+
+### 直列・後回し
+
+- **stall 検証 P2 再実行／P3**: exe ロックで probe と競合 → 後回し。P3 は post-hoc 乖離チェック組み込みで実行可能という推奨済・**起動はユーザー再判断待ちで保留継続**。
+
+### 競合軸とスケジュール規則
+
+- **競合軸＝.104 exe とタイミング測定**。**.104 build/run とタイミング測定は直列**（runner 同時 1 本＋exe ロック）。**文書・ログ解析・.114 run は並行**（非競合）。
+- 各実装は **env ゲート・決定論ゲート・ソース管理条件**（パッチ追跡／理由／差分／決定論影響／切り戻し・commit+push 同時・ソース必須）を通す。**既定化判断は都度ユーザーへ戻す**。
+
 ## 関連
 
 - `docs/ai/tasks/2026-12-17-approach-native-rethink.md`（本調査の task）

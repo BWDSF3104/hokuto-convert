@@ -49,6 +49,13 @@ Phase 1 e_off アーム（E OFF＝production 同等 baseline・E/D2/F/A3 全 OFF
 - **緩和（可視化／制御）**: P3 ログの post-hoc frame→hash stream 解析（Phase 1 方式・脚本既存 `docs/ai/tmp/p1b_framekeyed_compare.py`）→ P3 run のサイレント乖離を検出 → 乖離 run を W 統計から flag/exclude。低コスト（脚本既存・新規計装不要）。
 - **評価**: **P3 W 測定はサイレント乖離により直接汚染される probable でない**（乖離は別機構・a5 は乖離だが CLEAN＋rollback 正常・E ON アーム n=2 で乖離なし・W は収束と独立な書き込み stall 測定）。residual risk = P3 run の乖離が run 中無検出だが、post-hoc frame→hash チェックで制御可能。**P3 起動は post-hoc 乖離チェックを解析に組み込めば実行可能** — ただし P3 はユーザー決定で保留継続・起動はユーザー再判断待ち。
 
+### 4. a5 乖離機構弁別の first-pass（2026-12-17・既存ログ解析・決定的弁別は後続）
+
+- **既存 P1 ログでは決定的弁別不可**: `[ggpo:state-checksum]` は **per-frame save-frame hash のみ**（frame=N seat=S rdram=0x…・1 frame 1 hash・独立 commit-frame hash なし）→ **commit-frame vs save-frame 比較は既存ログから不能**。真の弁別（真乖離 (a) vs prediction-save artifact (b)）には**新規計装**（commit-frame＋save-frame hash 両記録または prediction/confirmed 割り当てログ）が要る → e_off 再現 run（.104 — probe と競合 → 後回し・ユーザー判断）。
+- **first-pass 手がかり（既存 a5 ログ・frame 7105-7114 窓）**: (i) **frame 7109 = 最初乖離**（seat2 0xe98a40c8**bc8826a7** 対 seat1 0x8fa30173**bc8826a7**）— **下位 32bit（bc8826a7）一致が異常**（真乖離なら fnv1a64 は全 64bit flip・下位 32bit 一致は確率 2^-32）→ 上位領域限定乖離または composite hash の可能性・**checksum 実装検証要**。(ii) 窓内 7110-7112 は再収束（intermittent）だが KI-50 p1b 大域 = 7109 以降 ~94.5% mismatch（mostly persistent）＋ ~5.5% intermittent 再収束。(iii) **seat1 frame 7113 に rollback 二重書込**（0x7b3d7054…→0x63f06d39…）・last-write は seat2 と一致。(iv) **seat2 frame 7109 で rollback なし**（nearest loaded=7202・93 frame 後）。
+- **暫定読み**: 7109 以降の mostly-persistent 乖離（~94.5% mismatch）は **真乖離 (a)（coverage gap 実在）寄り**だが確定 নয় — (b) を除外できない（intermittent 再収束＋下位 32bit 一致異常＋7109 で rollback なし）。
+- **次手順**: (1) **checksum 実装検証**（読み取り専用 — `[ggpo:state-checksum]` が fnv1a64 か composite か・save-frame か commit-frame か）で下位 32bit 異常を解明。(2) 決定的弁別 = commit-frame＋save-frame 計装の e_off 再現 run（.104 — probe 完了待ち・ユーザー判断）。
+
 ## 影響
 
 - **Phase 1 ゲート判定 FAIL（anomaly あり）の原因**: gate (1)(2)(3) が eoff_a5_s2 により違反（gate (4) entry hash は 14/14 MATCH・E ON アームは全ゲート clean）。
