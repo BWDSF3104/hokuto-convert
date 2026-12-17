@@ -1,9 +1,9 @@
 # 主線2: semantic state 抽出 probe（Semantic State Extraction Probe）
 
 **Date**: 2026-12-17
-**Status**: 進行中（f140714 後続: +0x18/+0x5c/+0x68/+0x70 絞り込みを mapping 補足14v に記録・意味未確定・field 確定せず。.114 cross-host identical。headless probe/実装/per-phase probe はユーザー判断待ち）
+**Status**: 進行中（後続4項目 完了・記録済: Task1 +0x68/+0x70 bounded 実測＋Task2 +0x5c gating/+0x18 writer/導出則 静的深掘り → mapping 補足 14w・14v 訂正済・Task4 .114 cross-host identical・Task3 は post-c1 側）
 
-**Next Action**: f140714 後続記録済（mapping 補足14v＋task 節＋工具 tools/analysis/entity_candidate_narrow_scan.py＋.114 cross-host identical・recording 非接触・判定exe非上書き）。判断待ち: headless probe／semantic state 実装／per-phase probe＋+0x18/+0x5c/+0x68/+0x70 の field 確定には runtime 証拠（write-trace／GPR logging）要＝別判断。units/scale secondary・七星 lamp 保留維持
+**Next Action**: ユーザー判断待ち: (1) runtime 証拠取得（walk gating の specific query=slot timer A/B・+0x18 other writer・gF18 単位 — write-trace/per-frame timer 要・dump 間隔 100 frame では timer A/B=0 のみ）(2) field 意味確定（+0x18/+0x5c/+0x68/+0x70 — 機構は確定・意味は未確定のまま）(3) scheme (a)/(b) 採用（content 保存 vs action-id 再導出 — 導出則 42/42 確定・load 時 heap 再構築前提は未確認）(4) cross-instance portability（実 2P 未検証）。units/scale secondary・七星 lamp 保留・runner 変更/probe/build/既定化 なし。
 ## 目的
 
 native-first 移行（`reference/approach-native-rethink-design.md`）の主線 step2。ゲストコード改変を最小化しつつ、GGPO ロールバックの保存対象を **full rdram snapshot（32MB）から semantic state（主要状態 KB級）へ** 移行する前提として、ゲームの semantic state（位置・体力・タイマ・ゲージ・record 等）のメモリ上の場所（アドレス↔意味）を特定する。目標は完全抽出の証明ではなく **主要状態 KB級抽出＋漏れ検出＋安全網で実対戦 desync しない水準**（ユーザー確定 2026-12-17）。
@@ -894,6 +894,15 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 - **要点**: **+0x5c** = per-frame 条件付き tick counter（単位=frame・hit landing／jump start／landing で reset・位置/速度 accumulator ではない・「i32 負域」は u32 誤読 artifact）／**+0x18** = chunky な per-player event counter（per-frame でない・距離/速度/hp/input duration 比例でない・意味・単位未確認）／**+0x68/+0x70** = per-player per-phase substructure pointer（idle/press/airborne/landing の 4 variant・nested pointer・target content は phase 内 stable・raw pointer は instance 間非移植 → indirect capture = 指先 content 保存または phase id＋base 再導出・target 意味未確認）。
 - **.114 cross-host 再実行（使用）**: precheck PASS（cpu 0%・recording=False・free 26.7GB・next recording 881 分先・python あり）→ `C:\Build\hokuto_xcheck` に dump 23 件＋スクリプトコピー・py 実行・出力 diff = dump-dir 行のみ＝**identical**（cross-host 再現性確認）。録画プロセス非接触・判定 exe 非上書き・build/probe なし。.114 側 scratch コピー（dump 736MB）は `C:\Build\hokuto_xcheck` に保全（削除は別判断）。
 - **units/scale secondary・七星 lamp 保留維持（変更なし）**。field 確定（+0x18/+0x5c/+0x68/+0x70 の意味）には runtime 証拠（write-trace／GPR logging）要＝別判断。
+
+### f140714 後続 4 項目: +0x68/+0x70 bounded 実測＋+0x5c gating/+0x18 writer 静的深掘り＋性能感度＋.114（2026-12-18・オフライン dump／静的解析のみ・runner 変更なし・probe/build なし・field 意味確定なし）
+
+- **Task 1（+0x68/+0x70 bounded capture）**: 5 variant（entry/idle/press/air/land）per-player pointer 値・head window ≥4096B phase 内 stable（idle multi-frame 7+8+14 frame／airborne 3 frame／press/landing/entry single-sample＝未計測）・nested depth=2 hop（+0x68 depth1=ELF-static 0x001F-0x0020xxxx・data 0x27BDFFxx／+0x70 depth1=per-player heap・data 0x00080005）。**+0x68 depth1 は idle/press/air/land で P1/P2 同一 address・content diff=0（player 横断 shared slot）・entry のみ per-player**／+0x68 head template 共有（prefix 1320-1496B＋diff 413B 一定・entry は prefix=0）／+0x70 head cross-player 共有なし（prefix=0）・depth1 content 部分的共有（prefix 4-20・diff 4-120/256）。long-range: idle pair 再出現 content ID（canonical slot 永続）。保存量 ceiling: scheme (a) observed 43,520 B/player（window-cap・sparse caveat・sharing/delta で削減）／scheme (b) action id＋決定論的 base（導出則確定・後述）＝content 追加 0 だが load 時 heap 再構築前提（template static 性未確認）。**方式決定はしない**。
+- **Task 2（+0x5c gating／+0x18 writer／導出則・静的＋dump 照合）**: increment 鎖確定（driver FUN_001cd000 → FUN_001cd480 → FUN_001cd640 mode word gate ∧ slot timer gate）。gate query 身元 raw-disasm 確定（**P=[0x2FC490]=0x00A8DEA0**・FUN_001b5ec0=[P+0x24C]・FUN_001b5e70=[P+0x254]>0・FUN_001b6650=byte[P+2]≠0?1:[0x308978]&2・slot ptr table=[0x2FC508+idx*4]・timer A=short[slot+0xF2]・timer B=short[slot+0x10C]・type_entry=DAT_0030BA48+idx*0x40 hash 決定論的）。dump 照合: 全 battle frame で mode=0x0FFF・+0x08 b0/b1/b2=1・+0x20 bit=0・gE70=0・timer A/B=0・pend=-1 → **全 gate pass**（walk 0.3/frame の block 元は sample 間の slot timer・specific query は runtime 要）。reset 側確定（transition FUN_00280e50 callers×265／spawn FUN_001ce2d0 callers×392／init FUN_001cfd40・hit ~7125 reset 観測）。**+0x18 = [P+0x24C] の transition 時点 snapshot**（±1-3・phase 内 freeze・event jump・gF18 単位未確定）。**+0x68 導出則 42/42 MATCH**: `+0x68 = *(*(rec+0x64)+4) + u16(rec+0x12)*0x10`・action id 対応 idle=0/press=8/air=9/land=11/entry=97(P1)/231(P2)・per-player base 差=type_entry 差（type=0/1）。+0x70 導出則 static 確定（`*(type_sub+0x40+action*4)`・bounds 付・dump 直接照合は type_sub 未特定で未実施）。**14v 訂正**: FUN_00208270 条件 !=0 → ==0（increment は slot timer 非活性時）。
+- **Task 3（性能感度）**: `tasks/2026-12-17-post-c1-step-prof-probe.md` に記録済（battle window 16,495 frame・dispatch+idle point 4.83-4.85ms/F・range [3.61,5.31]・share [57.7%,85.0%]・dominant 結論堅牢・分割優先順位 P1-P4・旧 12.7K/frame は分母 15500 基準で訂正 11.9K/frame）。
+- **Task 4（.114）**: precheck PASS（cpu 0%・recording=False・free 26,717MB・next recording 858 分先）＋dump 同一性（3 件 SHA256 一致）＋cross-host 実行（bounded diff=2 行 dir 行のみ／crossvariant diff=0＝**identical**）。録画非接触・判定 exe 非上書き。
+- **記録**: `reference/semantic-state-mapping.md` **補足 14w**（Task 1＋Task ・根拠／runtime 要／未確認の分離・14v supersede/refine＋訂正マーカー）。詳細は 14w を正典とする。
+- **units/scale secondary・七星 lamp 保留維持・field 意味確定しない・方式決定しない（変更なし）**。runtime 証拠（walk gating specific query／+0x18 other writer／write-trace）は別判断。
 
 ## 関連
 

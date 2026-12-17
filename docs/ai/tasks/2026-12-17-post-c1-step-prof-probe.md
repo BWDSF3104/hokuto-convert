@@ -1,8 +1,8 @@
 # post-C1 step分解再プロファイリング probe（内訳・IOP gate sizing・guestホットパス特定・dirty分布同梱）
 
-**Status**: 進行中（save=step外＋正規化式確定＋transfer+GS+idle 下限縮小を記録済・per-phase probe run/build/既定化はユーザー判断待ち）
+**Status**: 進行中（後続4項目 Task3 記録済: 性能残 bound 感度＋per-phase 分割優先順位 bullet — battle window 16,495 frame・dispatch+idle point 4.83-4.85ms/F・range [3.61,5.31]・share [57.7%,85.0%]・dominant 結論は全 range で堅牢・分割優先順位 P1=dispatch vs idle／P2=transfer+GS battle split／P3=iopFlush ns／P4=vifgif sub-split＋GS read/write・旧 12.7K dispatch/frame は分母 15500 基準→再計算 11.9K/frame に訂正）
 **Date**: 2026-12-17
-**Next Action**: save=step外確定＋正規化式確定（sum(phases)+idle==step・save別正規化≈1.21-1.44ms/F・wall=step+save+他≈8.4ms）＋transfer+GS+idle下限~0.9ms/frame縮小（frame_prof 0.909ms/F whole-run avg・上限~1.9msはdispatch timing要）を記録済（task 2026-12-18 bullet）。per-phase probe run／build／既定化はユーザー判断待ち
+**Next Action**: ユーザー判断待ち: per-phase probe の実施可否（優先順位 P1=dispatch vs idle 記録済・probe 実施は別判断）と性能残 bound（~0.35ms shortfall）の追跡。本タスクでは probe 実施・build・既定化 はしない（記録のみ）。semantic 側後続4項目（Task1/2/4）は semantic task・mapping 補足 14w 参照。
 
 ## 意図 / 背景
 
@@ -65,6 +65,17 @@
   - **save は step の外（確定）**。計測コード: `_stepTiming`／step phase（phT3→phT4・forward ggpo_session.cpp:809-813・resim :1440-1443）は `_runtime.step(fi)` のみを wrap；save counter（`gSaveFullCalls`/`gSaveDeltaCalls`・ps2_runtime.cpp:6695/7105・`PS2Runtime::saveState`/`saveStateDelta` 内）は GGPO save callback（`ggpoSession_saveState`→`onSaveGameState`・ggpo_session.cpp:310/1040-1080）で増分され、当該 callback は **`ggpo_advance_frame` 内**（advFrame phase phT4→phT5・:825／resim re-save :1455-1459）で実行 → step と save は **disjoint な計測区間**。ログ定義も整合: `[ggpo:timing]` は save/saveState/checksum/load/step を別行出力（:1487-1491）／pre 計測1 は step 6249us と saveState 1354us／save 3866us を別記／approach §1・save-redesign §1.1 は step+save≈7.47ms＋他~0.9ms≈steady 8.4ms の加算モデル。
   - **正規化式（確定）**: per-phase probe の正規化 = **sum(phases)+idle == step（6.249ms/frame・judgment baseline）**（phases = EE dispatch／transfer(DMA,GIF,VIF)／GS／IOP flush／IOP RPC／idle・runtime.step 内・vblank 本体を bracket）。**save はこの式に含めない**；save は別正規化: save_amortized_per_frame == (saveFull_n×avg_full + saveDelta_n×avg_delta)/F（≈1.21-1.44ms/F・run/build 依存）。wall 恒等式: wall/F ≈ step + save + 他(~0.9ms) ≈ steady 8.4ms。→ 旧「sum(phases)+save+idle==6.249」は **誤り（save 二重計上）・superseded**。
   - **bound 縮小（transfer+GS+idle）**: probe log frame_prof cumulative: vifgif_ns=17,564,332,000 ＋ gscaller_ns=2,425,124,400 ÷ 22000 frames = **0.909ms/frame（whole-run avg・battle split 不可））** → transfer+GS+idle の下限を 0 から **~0.9ms/frame** へ縮小（idle≥0）；上限は ~1.9ms のまま（縮小には dispatch timing 計測要）。point estimate: dispatch+idle = 6.249 − iopFlush(~0.4-0.5) − RPC(0.0368・battle_ns 570.3ms/15500) − transfer+GS(0.909) ≈ **4.85ms/frame**（avg ベース・transfer+GS の battle 変動は未定量）。caveats: frame_prof は boot 含む・gVifGif/gGsCaller は hook overhead 含む・iopFlush avg_us=1 は整数 µs 量子化（0-2µs）。
+
+- **残 bound 感度＋per-phase 分割優先順位（2026-12-18 後続4項目 task3・既存ログ／コードのみ・probe 実施／build／既定化なし）**:
+  - **入力値（battle window=16495 frame 再計算・entry 5505（scene-trace enum=2＋`[online] battle entry frame=5505`）／loop end 22000・両 log 一致）**: dispatch battle 196,091,092（c1b1）／194,850,242（probe）→ **11.9K／11.8K per frame**（旧記録 12.7K/frame は分母 15500 基準・出典未検証＝桁は同じく 11-13K）。iopFlush battle 7,790,705（c1b1・avg_us=1）／7,724,342（probe・avg_us=0）→ **472／468 per frame**。RPC battle_ns 570,321,600 → **0.0346ms/F**。frame_prof vifgif 17,564,332,000＋gscaller 2,425,124,400 ÷22000（whole-run）→ **0.798＋0.110=0.909ms/F**（hook overhead 込・battle split 不可）。step baseline **6.249ms/F**（battle avg・post-C1・judgment・approach §1）。
+  - **感度（dispatch+idle point estimate 4.83-4.85ms/F の移動量）**:
+    - **iopFlush 整数 µs 量子化（支配・width 0.708ms/F）**: avg_us∈{0,1}（run 間）→ 真平均∈[0,1.5)µs → battle 貢献 **[0, 0.708]ms/F** → point estimate を最大 ∓0.7 移動。
+    - **frame_prof boot 含有**: 0.909 は whole-run avg（boot 0-5505 込・cumulative counter に窓分割なし）→ battle-only が上回れば point estimate は dispatch+idle を過大（方向: 下振れ）。極端は上限 1.9 が覆う。
+    - **battle split 不可**: frame_prof は **唯一** battle snapshot を持たない phase 量（dispatch hist／rpc／iopFlush は全て battle 値あり）→ 0.909 項の不確実性が point estimate に 1:1 伝播。
+    - **小項**: RPC 0.035ms/F＝step の 0.55%（2 倍誤差でも ±0.035・無視可）。hook overhead 込 → 真 tgs≤0.909（point やや過大・未定量）。窓分母 15500 vs 16495（calls/frame ±6% → iopFlush bound ±0.04・量子化 width に比し無視）。
+    - **range**: dispatch+idle ∈ **[3.61, 5.31]ms/F**（width 1.70・point 4.83）。**結論の堅牢性**: dispatch+idle の step シェア **[57.7%, 85.0%]** → 「dominant contributor」の ranking は全 range で成立・動くのは magnitude のみ。
+  - **per-phase probe 初期分割優先順位（band width 順・挿入箇所は line 62 正典）**: **P1 = dispatch vs idle 分割**（最大 band width 1.70・両方 time 未計測・dispatch≥4.3 仮定が tgs+idle 上限 1.9 を支持 → dispatch timing は上限も同時縮小・挿入=vblank loop 本体 ps2_runtime.cpp:7799＋dispatchGuestBranch:1926・rdtsc batch）。**P2 = transfer+GS の battle split**（frame_prof counter に battle-entry snapshot 追加＝step-deep dispatch hist と同 pattern・0.909 項の boot 含有バイアス除去・新規 timing 不要で最安）。**P3 = iopFlush ns 分解**（量子化 [0,0.708] → ns・2 番目の width 項・絶対貢献は小）。**P4 = vifgif sub-split（DMA/GIF/VIF・hook 既存 ps2_vif1_interpreter.cpp:87,100,291,304＋ps2_memory.cpp:2196,2509,2536）＋GS read/write split**（bounded 項内の refinement・最下優先）。
+  - **正規化（不変）**: sum(phases)+idle == step 6.249（save は別正規化 ≈1.21-1.44ms/F・wall=step+save+他≈8.4）。overhead budget <1-3%（rdtsc＋sub-step batch＋1/61 sampling・line 62）。**probe 実施／build／既定化はしない・ユーザー判断待ち**。
 
 ## 完了時 Memory Bank 操作
 

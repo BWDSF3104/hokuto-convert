@@ -648,7 +648,7 @@
   - 条件付き: 一部 window で ratio<1（P1 6000→7000=0.300・P2=0.456・8205→8215=0.700・8245→8260=0.733・P2 mirror）→ 増分が state で gating。
   - reset（小値へ復帰）: 両 player at hit landing（~7160: P1 447→32・P2 863→33）／per-player at jump start（P1 8205: 1062→2・P2 8305: 1163→2）and landing（P1 8245: 34→1・P2 8345: 34→1）／battle entry 近傍 start（5600=79・pre-battle 5000/5500=0＝record zero）。
   - 位置/速度でない: X/Y/velX/velY delta と相関なし（airborne は弾道で velY≠0 だが ratio 1.000／walk は X ramp だが ratio 0.3/0.456 ≠ vel 形状）。「i32 負域」（0xFFFF00xx）は u32 を i32 読取した artifact・i16 view は小正値。
-  - 静的照合: FUN_001cd480（entity_base_trace）が short +0x5C を条件付き increment（(uVar3&0x600)!=0 ∧ (+0x08 bit0==0 ∨ FUN_00208270(+0x0E)!=0)）→ 条件付き tick と整合；reset は同関数外（state 遷移側）。
+  - 静的照合: FUN_001cd480（entity_base_trace）が short +0x5C を条件付き increment（(uVar3&0x600)!=0 ∧ (+0x08 bit0==0 ∨ FUN_00208270(+0x0E)==0)）→ 条件付き tick と整合；reset は同関数外（state 遷移側）。【訂正 2026-12-18・補足 14w: 当初記載 "FUN_00208270(+0x0E)!=0" は誤り。decompile（FUN_001cd480/FUN_001cd640）では slot timer 非活性（==0）のとき increment。】
 - **単位候補**: **frame（tick）**。
 - **未確認**: gating 条件の正確な形（FUN_001cd640 uVar3 & 0x600／+0x08 bit0／FUN_00208270 のいずれが効くか）／reset trigger の全集合（hit・jump start・landing 観測・他未知）／意味（stance/move window の frame 数か・未知）。
 
@@ -681,3 +681,184 @@
 - **根拠**: 各 field の counter 形状・reset/switch event・band・nested pointer・phase stability・cross-host identical（上記）。
 - **未確認（全て）**: +0x18 の意味/単位；+0x5c の gating/reset/意味；+0x68/+0x70 の target 意味/canonicity/nesting；cross-instance portability 検証（単一 instance）。
 - **field 定義確定はしない・runner 変更なし・units/scale secondary・七星 lamp 保留維持**。
+
+## 補足 14w — +0x68/+0x70 bounded capture 実測＋+0x5c gating/+0x18 writer/+0x68・+0x70 導出則の静的深掘り（f140714 後続 4 項目 Task 1/2・2026-12-18・オフライン dump／静的解析のみ・runner 変更なし・probe/build なし・field 意味確定なし）
+
+**データ／方法**: v5 dump 全 23 frame（`scratch/runs/sstate_localplay_v5_dump/rdram_<frame>.bin`・record P1 `0x01E51440`／P2 `0x01E5152C`）＋スクリプト `docs/ai/tmp/step2_18_68_70_bound_scan.py`（WIN=4096・NEST_WIN=256・MAX_DEPTH=6・PTR_MIN=0x1000）／`step2_18_68_70_crossvariant.py`／`step2_field_derivation_check.py`＋出力 `step2_18_68_70_bound_scan_out.txt`（276 行）／`step2_18_68_70_crossvariant_out.txt`（71 行）／`step2_field_derivation_check_out.txt`＋Ghidra 静的解析 4 報告（`S:\AppS\Ghidra_PS2\work\`・ELF 読み取り専用・リポジトリ外）: `entity_field_writers.txt`（全 listing scan・450,416 命令）／`entity_target_decompile.txt`（75KB・spawn/transition/driver/dispatcher）／`entity_target_decompile2.txt`（導出鎖 9 関数）／`entity_target_decompile3.txt`（gate query 3 関数）／`entity_global_addr.txt`（生ディスアセンブル・gp 相対住所確定）。**cross-host identical**（.114 precheck PASS・recording 非接触・判定 exe 非上書き・`C:\Build\hokuto_xcheck\dump`・bounded diff=2 行は dump-dir 行のみ／crossvariant diff=0）。**supersede/refine**: 14v の「+0x5c gating 条件の正確な形不明」→ 構造確定＋dump 照合（本節）；14v「+0x68/+0x70 再導出則未確認」→ 導出則確定（本節）；14v +0x5c 静的照合の `FUN_00208270(+0x0E)!=0` 記載は誤り→ **==0** に訂正済（14v 内【訂正】マーカー参照）。**意味は全て未確定のまま**（機構＝誰が何を書くかのみ確定）。
+
+### Task 1: +0x68/+0x70 indirect capture bounded 実測
+
+#### 5 variant と pointer 値（per-player・battle 中のみ・pre-battle 5000/5500 = record zero）
+
+phase 序列は 14v の 4 variant（idle/press/airborne/landing）＋entry（5600）の 5 種で確定。dump frame との対応: P1 entry@5600・idle@6000-8190/8260-8360・press@8205・air@8215-8240・land@8245；P2 entry@5600・idle@6000-8290/8360・press@8305・air@8315-8340・land@8345。
+
+| variant | P1 +0x68 | P1 +0x70 | P2 +0x68 | P2 +0x70 |
+|---|---|---|---|---|
+| entry | 0x00AAFFFC | 0x01277088 | 0x00AB287C | 0x01B13624 |
+| idle | 0x00AAF9EC | 0x01275DBC | 0x00AB1A0C | 0x01B1060C |
+| press | 0x00AAFA6C | 0x01275F5C | 0x00AB1A8C | 0x01B10770 |
+| air | 0x00AAFA7C | 0x01275F84 | 0x00AB1A9C | 0x01B10798 |
+| land | 0x00AAFA9C | 0x01275FF4 | 0x00AB1ABC | 0x01B107FC |
+
+band: +0x68 → 0x00AA-0x00ABxxxx（~11.2MB・health/slot struct と同一 instance band）；+0x70 → per-player subregion（P1 0x0127-0x0128xxxx ~19.4MB／P2 0x01B1-0x01B2xxxx ~27.3MB）。idle head（P1 0x00AAF9EC／P2 0x00AB1A0C）は Task 2 の導出則で state table **base そのもの**（action=0）であることが後述の照合で確定。
+
+#### head window 安定性（within-run・multi-frame 証拠）
+
+- **idle**: ≥4096B stable — P1 run2 7 frame（6000/7000/7100/7160/7200/7240/8190）＋P1 run6 8 frame（8260-8360）＋P2 run2 14 frame（6000-8290）全 ID。
+- **airborne**: ≥4096B stable — 3 frame（P1 8215/8225/8240・P2 8315/8325/8340）ID。
+- **press／landing／entry**: single-sample dump（各 1 frame）→ **phase 内安定性は未計測**（window 内 obvious 不安定なしだが multi-frame 証拠なし）。
+- nested depth0/depth1 window（256B）は全 multi-frame run で ID。
+
+#### nested chain（depth=2 hop・指先 data）
+
+chain 構造: head（pointer target）→ head 内 offset に depth1 pointer → depth1 target = 非 pointer data。**全 variant で depth=2 hop**（depth3 以降は非 pointer → 停止）。
+
+- **+0x68 chain**: depth1 = ELF-static band（0x001FCA30-0x002000D0 ~2.0-2.1MB・ELF segment 内）。depth1 内の data = **0x27BDFFxx**（P1: entry 0x27BDFFE0／idle 0x27BDFFD0／press 0x27BDFFC0／air 0x27BDFFB0／land 0x27BDFFC0・P2 entry 0x27BDFFF0）— stack 値風（$sp／saved register  pattern・**意味未解釈**）。depth1 address: idle 0x002000D0・press 0x001FF9A0・air 0x001FF5A0・land 0x001FF1A0（press→air→land stride 0x400・idle は press +0x730）・entry P1 0x001FCA30／P2 0x0023F800。
+- **+0x70 chain**: depth1 = per-player mid-low band（P1 0x01282C34-0x01285F28 ~19.5MB／P2 0x01B1EB18-0x01B2DD3C ~27.3MB・heap）。depth1 内の data = **0x00080005**（全 variant・両 player 同一 — bitfield/flag 風・**意味未解釈**）。depth1 address は variant ごとに different（P1: idle 0x01282C34／press 0x0128329C／air 0x01283318／land 0x012834C4／entry 0x01285F28）。
+
+#### cross-variant 比較（template 共有構造・`step2_18_68_70_crossvariant_out.txt`）
+
+**P1 vs P2 同一 variant（head window 4096B）**:
+- **+0x68 head（idle/press/air/land）**: common prefix **1320-1496B**＋その後 **diff=413B 一定** → per-player は shared template の copy＋固定 offset の 413B player-specific 領域。**entry は prefix=0 diff=2222**（template 共有なし）。
+- **+0x68 depth1**: idle/press/air/land は **P1/P2 同一 address（SAME-ADDR）かつ content diff=0/256** → **nested substructure は player 横断で variant ごとの global shared slot**（ELF-static depth1 が両 player から参照）。**entry depth1 のみ per-player**（0x001FCA30 vs 0x0023F800・diff=223/256）。
+- **+0x70 head**: prefix=0・diff 2757-3173/4096 → **cross-player template 共有なし**（fully per-player）。
+- **+0x70 depth1**: address per-player・content **prefix=4-20B 同一＋diff 4-120/256** → 内容のみ部分的 template 共有（press は diff=4/256＝98.4% 同一）。
+
+**player 内 cross-variant（head window）**:
+- +0x68: press/air/land 相互 diff **892-1216/4096**（~70-78% byte 共有・prefix=1）／idle vs 他 1425-1773／entry vs 他 1653-2709。→ press/air/land は high template 共有、idle/entry は low。
+- +0x70: 全 pair prefix=0・diff 2089-2961/4096（~28-49% 共有）。depth1 content prefix=4・diff 88-126/256。
+- notes（出力より）: diffbytes>0 everywhere → variant は固有 content を保持（完全共有なし）。large common prefix → scheme (a) の delta-from-idle 保存 feasible。
+
+#### long-range と transition
+
+- **long-range**: idle pair（head+depth1）は jump 序列後（8260-8360）に再出現し content ID（run2 と同一）→ **idle slot は canonical・jump 全体をまたいで永続**（14v の「phase-stable」確認＋長距離）。
+- **transition 時 old target content**: jump 系列の全 phase 遷移で old target window content は変化なし（ID）→ phase 切替は old variant content を書き換えない。例外: entry→idle（5600→6000）P1 +0x68 old content が diff@3549（partial・window 後方）。
+- **new vs old**: 遷移先の new target は old と content 不同（diff@0 または diff@1 — press→air/air→land は byte 1 から差分＝head がほぼ同一だが別 slot）。
+
+#### 保存量 ceiling（scheme 別・observed・window-cap・sparse-sample caveat）
+
+- **scheme (a) 指先 content 保存**: observed ceiling per-player = **43,520 B**（5 variant × 2 field × (head 4096 + depth1 256)）。sharing 反映で削減: +0x68 depth1 は 4 variant が player 横断 shared（global 1 部＋entry のみ per-player×2）／+0x68 head は template prefix（1320-1496B）共有＋413B diff の delta 保存 feasible。**window cap（4096/256）以降の extent は未観測**（sparse sampling・true required extent 未確定）。
+- **scheme (b) action id＋決定論的 base 再導出**: variant id = record+0x12（u16・記録済み）＋導出則は静的確定（Task 2 後述・42/42 MATCH）→ **content 追加保存 0**。ただし state table base は per-instance heap（0x00AAF9EC/0x00AB1A0C ~11.2MB・ELF 外）を指す → load 時再導出には当該 heap 領域の再構築要。**template が static ELF から再初期化可能かは未確認**。
+- **意思決定はしない**（両 scheme の事実記録のみ・採用はユーザー判断）。
+
+#### Task 1 未確認
+
+target（head/depth1）の意味／window cap 以降の extent／sample 間の content 変化（sparse）／cross-instance portability（v5 は単一 instance・実コントローラ 2P ではない）／depth1 data（0x27BDFFxx・0x00080005）の意味／+0x68 head の 413B diff 領域の内容／entry action id の per-player 差（97 vs 231）の根拠。
+
+### Task 2: +0x5c gating／+0x18 writer／+0x68・+0x70 導出則（静的鎖＋dump 照合）
+
+#### +0x5c increment 鎖（構造確定・code level）
+
+```
+FUN_001cd000 (driver・callers×20)
+  record manager list 走査: FUN_001ce600() head → puVar5[3] next → FUN_001ce6d0(idx) = pool + idx*236
+  loop A: thunk_FUN_001ce880(rec)==0 の record に対し rec+0xd0 function pointer 呼出（失敗→FUN_001cc870 cleanup）
+  loop B: tick — skip 条件 = thunk_FUN_001ce880(rec)!=0 ∨ (FUN_001b6650()≠0 ∧ (rec+0x24 & 0x10)!=0)
+          skip でなければ FUN_001cd480(rec)
+  loop C: FUN_001cd1a0(rec) ＋ FUN_001cd2f0(rec)（FUN_001cd2f0 は FUN_001cd640 の caller）
+
+FUN_001cd480 (tick・sole caller = driver):
+  increment short rec+0x5C の条件:
+    (1) FUN_001cd640(rec) & 0x600 != 0   （mode word gate）
+    ∧ (2) ((rec+0x08 bit0)==0 ∨ FUN_00208270(rec+0x0E)==0)   （slot timer gate）
+
+FUN_001cd640 (mode word・callers: FUN_001cd2f0/FUN_0020dcf0/FUN_001cd480):
+  default = rec+0x00 & 0xFFFFFFAF（init 値 0x0FFF → 0x0FAF & 0x600 = 0x600 ≠ 0 → **default ON**）
+  override（全て 0x600 を消す = tick OFF）:
+    +0x20 bit6        → 0
+    +0x20 bit24       → 0x4800
+    (+0x08 bit0 ∧ FUN_00208270(rec+0x0E) ∧ !(+0x20 bit13)) → 0x4050
+    (+0x08 bit1 ∧ FUN_001b5e70())                          → 0x4000
+    (+0x08 bit2 ∧ FUN_00206860(rec+0x0E))                  → 0x4000
+```
+
+**14v 訂正**: 14v line 651 は `(uVar3&0x600)!=0 ∧ (+0x08 bit0==0 ∨ FUN_00208270(+0x0E)!=0)` と記載 → decompile では **FUN_00208270==0（slot timer 非活性）のとき increment**。14v 側に【訂正 2026-12-18】マーカー済み。
+
+#### gate query の身元（raw disassembly で確定・`entity_global_addr.txt`）
+
+Ghidra decompiler の `iGp<offset>` シンボル naming は絶対住所へ直接-anchor できない（decompile 表記 `iGpffff8420 + 0x24c` は**二重参照**を意味した）。生ディスアセンブルで確定:
+
+- **P = [gp-0x7BE0] = [0x2FC490]**（entity management struct pointer・dump 値 **0x00A8DEA0**・全 frame 一定）。
+- `FUN_001b5ec0()` = **[P + 0x24C]**（+0x14/+0x18 の source・dump: increasing counter・battle 中 79→2702・~1/frame で増減）。
+- `FUN_001b5e70()` = **[P + 0x254] > 0**（override path 4 gate・dump: **0 に一定** → path 4 は全 frame inactive）。
+- `FUN_001b6650()` = byte[P+2] != 0 ? 1 : `FUN_0011fd70()`；`FUN_0011fd70()` = **[0x308978] & 2**（dump: byte[P+2]=0・[0x308978]=0x1 → &2=0 → **FUN_001b6650=0・driver skip は全 frame inactive**）。
+- `FUN_0020d340(idx)` = **[0x2FC508 + idx*4]**（slot struct **pointer** table・stride 4・base 0x2FC508・dump: slot0=[0x2FC508]=**0x00AAECC0**（P1）・slot1=[0x2FC50C]=**0x00AB0CE0**（P2）・全 frame 一定）。record+0x0E = slot idx（P1=0・P2=1）。
+- `FUN_00208270(idx)` = **short[slot(idx) + 0xF2] > 0**（idx<0 → slot 0/1 両方 check・timer A）。
+- `FUN_00206860(idx)` = **short[slot(idx) + 0x10C] > 0**（timer B・override path 5）。
+- slot struct（pointer target・offset は usage から確定）: +0x7C pending transition action（dump: **-1 一定**）／+0x88,+0x8C pending params／+0xF2 timer A（dump: **0 一定**）／+0x10C timer B（dump: **0 一定**）／+0x130 frame counter（dump: ~1/frame 増・P2 のみ ~7116 で reset 観測）。
+- type entry table: `FUN_00147610`/`FUN_00147660` = `FUN_00123c40(0x30BA5C, type | (gender&1)<<16)` hash probe（open addressing・count@[0x30BA5C]・key array@[0x30BA5C+0x10]）→ **type_entry = DAT_0030BA48 + idx*0x40**（ELF static・0x40B/entry・決定論的）。
+
+#### +0x5c gating の dump 照合（23 frame × 2 player・`step2_field_derivation_check_out.txt`）
+
+全 battle frame（5600-8360・42 行）で一定: **mode(rec+0x00)=0x00000FFF**／**+0x08 bit0/bit1/bit2=1**／**+0x20 bit6/bit13/bit24=0**／**+0x24 bit4=1**／**gE70=[P+0x254]=0**／**byte[P+2]=0**／**[0x308978]&2=0**／**timer A(slot+0xF2)=0**／**timer B(slot+0x10C)=0**／**pend(slot+0x7C)=-1**。
+
+→ **全 dump frame で increment 条件は全て pass**（gate 1 default ON・override path 1/2 は +0x20 bit=0 で不活性・path 4 は gE70=0 で不活性・driver skip は FUN_001b6650=0 で不活性・gate 2 は timer A=0 で pass・path 3/5 は timer A/B=0 で不活性）。
+
+**walk 区間の 0.3/frame は sample frame では説明不能**: tick rate 実測 = idle 1.000/frame（P1 7160-8190: 32→1062・950 frame）／walk 6000→7000 P1 **0.300**（47→347）・P2 **0.456**（307→763）／transition 直後 partial（8205→8215 P1 0.700・8245→8260 0.733）／reset は各 phase 遷移＋hit（~7125: 両 player tick reset・P2 slot counter のみ reset・P1 は継続）。dump frame（6000/7000）では timer A/B=0 だが、その **間の ~700 frame（未 sampling）で ~70% が block 必要** → gate 鎖で time-varying な唯一の要素は **slot timer（A=+0xF2／B=+0x10C）**。
+- **静的に確定**: gate 構造全体／default ON／dump sample frame では全 gate pass／path 1・2・4 と driver skip は sample 時点で不活性／+0x08 bit0=1 が gate 2 を FUN_00208270（timer A）に縮約。
+- **runtime 証拠要**: walk frame で block するのは timer A か timer B か（dump 間隔 100 frame では timer A/B=0 のみ観測・per-frame timer 値要）。thunk_FUN_001ce880（driver guard・unexplored）も念のため残置。
+- **tick の意味は未確定**（stance/move window の frame 数か・未知のまま）。
+
+#### reset 側（+0x5C=0・確定）
+
+- **FUN_00280e50（state transition・callers×265）**: LAB_00281090 で `rec+0x5C = 0` ＋ 同時書込み（後述 +0x18/+0x68/+0x70/+0x12/+0x24）。old state exit callback = `(*(old+0x68)+0xc)(rec, 0, new_action)`（old +0x68 ≠0 時）／new state enter callback = `(*(*(new+0x68)+0x0))(rec, 0, 0)`。→ **+0x68 は state table pointer（vtable 風: +0x0=enter・+0xc=exit）**。
+- **FUN_001ce2d0（spawn／creation・callers×392）**: `rec+0x5C = 0`（spawn 時 reset）＋ +0x14/+0x18=FUN_001b5ec0()＋ +0x2c/+0x30=param1/param2（spawn X/Y）＋ +0x34/+0x38=copy＋ +0x54=param3＋ +0x64=*(type_entry+0x10)＋ +0x0c/+0x0e=(short)param5＋ +0x04=(short)param4（type）＋ +0xe8=alloc(0x30)（param_8&0x100）＋ +0xc4（param_8&2）／+0xcc（param_8&0x20→FUN_0013b180/FUN_0013ad40 frame table）＋ param_8&8 で FUN_00280e50 呼出。
+- **FUN_001cfd40（record init/clear）**: +0x00=0xFFF・+0x08/+0x18/+0x5c/+0x68/+0x6c/+0x70/+0x0e/+0x20/+0x2c/+0x30/+0x34/+0x38=0・+0x52=1・link(+0x5e/+0x60/+0x62)=0xFFFF・+0x24=0x10・+0xc0/+0xc2=0xFFFF・+0x50=0xFFFF。
+- **dump 観測の reset event**: tick reset は phase 遷移毎＋hit（~7125・両 player）。P2 slot counter（+0x130）のみ ~7116 reset（P1 は継続）→ 非同期側。
+- **entity 帰属未確認の raw zero-store**: `sw zero,0x5c(v0)` word variant（FUN_001a1970/0x12f790/0x1311c0/0x1a1de0 等）＝larger object layout・record 帰属未確認。FUN_001b2d10（`sh zero,0x5c(s2)` @0x1b2e98）＝param_1 が +0x400 領域の large object（record 参照は FUN_001ce6d0(*(u16*)(obj+0x0A)) 経由だが store base s2 の帰属未確認・callers×25）。
+
+#### +0x18 writer（code level 確定＋dump 照合）
+
+- **code**: spawn（FUN_001ce2d0）と transition（FUN_00280e50）の両方が `rec+0x18 = FUN_001b5ec0() = [P+0x24C]` を書込む（+0x14 も spawn 時同値）。
+- **dump 照合**: +0x18 live 値 ≠ 現在の [P+0x24C]（全 battle frame DIFF）→ **+0x18 = 遷移時点の [P+0x24C] snapshot**。証拠: transition 直後 frame は差 ±1-3（press@8205: f18=2540 vs gF18=2543・tick=2／land@8245: 2581 vs 2583・tick=1／P2 press@8305: 2640 vs 2643・tick=2）／phase 内 freeze（7160-8190 一定 1465/1464）／event 毎 jump（hit ~7125: 990→1465・press +1075/+1176・air +3・land +38・post-landing +4・14v の event 増分と一致）／entry@5600: f18=0=gF18@battle-start（~5521）。
+- **[P+0x24C]（gF18）= increasing global counter**（battle 中 79→2702・~1/frame で増減するが walk 区間 0.86/frame に減速観測 → **pure frame counter でない・単位未確定**）。
+- **other writer**: +0x18 の全変更元は未確定（raw scan +0x18 writer 関数 422・entity-like 294・post-landing +4 のように transition 外 increment もあり FUN_001f3ce0（FUN_001b5ec0 ×4 呼出・raw +0x18 zero×2 @0x1f40b0/0x1f4440）等の関与可能性）。**write-trace 要**。
+- **demote（entity 帰属未確認）**: FUN_001d15c0（single caller FUN_001d1580・param_1 array offset が 236B record を超過＝larger object）／FUN_001e44a0（+0xe0 field・large stack buffer）／FUN_001b2d10／FUN_0019eb00／FUN_001e3500／FUN_0019dbe0／FUN_00284510 — raw +0x18 store はあるが **record 帰属未確認**（sub-object/larger object 想定）。
+- **FUN_001f3ce0（transition dispatcher・callers×7）**: record+0x0E → slot struct 読取・+0x130 counter++・pending（+0x7C/+0x88/+0x8C）→ FUN_00206280(slot)==0 条件で FUN_00280e50 trigger・FUN_001b5ec0 ×4・FUN_0020bb00/FUN_0020ba40 state query。raw +0x18 zero×2 は decompile が array 形式で rendering され直接未確認。
+- **+0x18 の意味/単位は未確定**（snapshot counter・gF18 の単位も未確定）。
+
+#### +0x68/+0x70 導出則（静的確定＋dump 照合 42/42 MATCH）
+
+**導出鎖（code level）**:
+```
+rec+0x04 (type u16・spawn param4) ＋ rec+0x0C bit0 (gender・spawn param5 bit0)
+  → FUN_00123c40 hash(0x30BA5C) → type_entry = DAT_0030BA48 + idx*0x40  (ELF static・決定論的)
+  → rec+0x64 = *(type_entry + 0x10)   (spawn 時 setting・dump: P1 0x00AB0CAC／P2 0x00AB2CCC・stable)
+  → +0x68 = FUN_00281260(rec, action) = *(*(rec+0x64) + 4) + action * 0x10
+       （state table base = *(*(rec+0x64)+4)・stride 0x10 = state entry・+0x0 enter／+0xc exit callback）
+  → +0x70 = FUN_00270610(*(type_entry+0x34), action) = *(type_sub + 0x40 + action*4)
+       （bounds = (short)(type_sub+0x10)-1・type_entry+0x34==0 または bounds 外 → 0・未設定）
+  → action = rec+0x12 (u16・transition 毎書込み・dump: idle=0／press=8／air=9／land=11／entry=97(P1)/231(P2))
+```
+
+**dump 照合（`step2_field_derivation_check_out.txt`・42/42 valid row MATCH）**: `+0x68 == *(*(rec+0x64)+4) + u16(rec+0x12)*0x10` が全 battle frame・両 player で成立。idle head（0x00AAF9EC/0x00AB1A0C）= state table base そのもの（action=0）／press = base+0x80／air = base+0x90／land = base+0xB0／entry = base+0x610(P1)/base+0xE70(P2)。**per-player base 差（~8KB）= type_entry 差**（P1 type=0・P2 type=1・rec+0x0C bit0 不同 → hash key 不同 → 別 type_entry → 別 state table base）。
+- **+0x70 dump 照合**: obs70 は variant 毎 stable（導出則は static 確定・dump での直接照合は type_sub address 未特定のため未実施 — type_entry+0x34 → type_sub chain の dump 読取は未実施）。
+- **scheme (b) への含意**: +0x68/+0x70 は **(type, action id) の決定論的関数**として静的確定 → 14v「再導出則未確認」は解消。action id（rec+0x12）・type（rec+0x04/+0x0C）は record 内に既存入り → **pointer 再導出は追加 content 保存なしで可能**。ただし state table base は per-instance heap（~11.2MB band・ELF 外）を指すため、load 時の heap 領域再構築（template 再初期化）が前提になるか、template の static 性が確認が必要（**未確認**）。
+
+#### 静的に確定した範囲／runtime 証拠が必要な範囲（分離）
+
+**確定（static＋dump 照合）**:
+- +0x5c increment 鎖の全構造（driver→FUN_001cd480→FUN_001cd640 gate・query 身元・slot struct offset・type entry table）。
+- gate 入力 field の dump 値（mode=0x0FFF・+0x08 b0/b1/b2=1・+0x20 bit=0・gE70=0・byte[P+2]=0・timer A/B=0・pend=-1・全 sample frame）→ sample frame では全 gate pass。
+- reset 側（transition/spawn/init）・reset event（phase 遷移＋hit）。
+- +0x18 = [P+0x24C] の transition 時点 snapshot（±1-3・phase 内 freeze・event jump）。
+- +0x68 導出則 42/42 MATCH・+0x70 導出則 static 確定・action id 対応（idle=0/press=8/air=9/land=11/entry=97,231）。
+- +0x68 depth1 の player 横断 shared slot（4 variant）・+0x68 head template 共有（prefix 1320-1496＋413 diff）＋entry のみ非共有。
+
+**runtime 証拠要（write-trace／per-frame timer／GPR logging）**:
+- walk frame（0.3/frame）で block する specific query（timer A=+0xF2 か timer B=+0x10C か・dump 間隔では timer A/B=0 のみ観測）。
+- thunk_FUN_001ce880（driver guard）の挙動（unexplored）。
+- +0x18 の全 writer 集合（transition 外 increment・post-landing +4 等）／[P+0x24C]（gF18）の正確な単位と増減規則。
+- +0x68/+0x70/+0x5c/+0x18 の**意味**（field 確定は別判断・本節はいずれも機構のみ）。
+- state table base heap 領域の template 再初期可能性（scheme (b) load 時再導出の前提）。
+- cross-instance portability（単一 instance・実 2P 未検証）。
+
+#### Task 2 未確認
+
+slot struct の生成元／type_sub（type_entry+0x34）の content／+0x70 の dump 直接照合（type_sub address 未特定）／gF18 の単位／+0x18 other writer／timer A・B の walk 中挙動／tick の意味／+0x24 bit4（0x10）の clear 条件（dump では全 frame set・driver skip は FUN_001b6650=0 で不活性だが bit4 単独の lifecycle 未観測）。
+
+### まとめ（Task 1＋Task 2・根拠／未確認の分離）
+
+- **根拠**: bounded scan 5 variant・nested depth=2・shared slot・cross-variant template 構造（Task 1）＋ Ghidra 静的鎖（driver/tick/mode/gate/reset/spawn/transition/導出則）＋ dump 照合（導出則 42/42 MATCH・gate 入力全 frame・+0x18 snapshot 差 ±1-3・tick rate 1.000/0.300/0.456/0.700/0.733）＋ cross-host identical（Task 2）。
+- **未確認（全て）**: field の**意味**（+0x18/+0x5c/+0x68/+0x70 全て・機構のみ確定）；walk gating の specific query；+0x18 other writer；gF18 単位；scheme (b) load 時 heap 再構築前提；cross-instance portability；window cap 以降の extent；depth1 data の意味。
+- **field 定義確定はしない・runner 変更なし・probe/build なし・方式決定（scheme a/b 採用）しない・units/scale secondary・七星 lamp 保留維持**。
