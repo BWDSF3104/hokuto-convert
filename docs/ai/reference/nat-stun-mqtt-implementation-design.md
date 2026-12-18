@@ -152,3 +152,31 @@ decision §25 は「GGPO ソケット内部の制約をどう解消するかは�
 - [ ] Symmetric NAT 検出時（複数サーバ照会不一致）は hole punching 不能を報告し UPnP/手動へ退避（自動続行しない）。
 
 **note**: 実施しない（ユーザー制約・handoff「外部接続テスト時期はユーザー決定」）。本チェックリストは実施時の準備＋判定基準の事前固定のみ。
+
+### E. 相手ノート PC 側手順（2026-12-19 具体化・実施しない）
+
+1. **exe 同一性**: .104 と同一ソースの judge/release LTCG exe（sidecar manifest・SHA256 両側一致）。settings.ini・controller_map.ini も同一内容。
+2. **ネットワーク**: UDP アウトバウンド許可（hole punch 送信側）・インバウンドは punch 成功後（firewall Private プロファイル・§9 注記）・STUN/MQTT 宛先到達。
+3. **MQTT**: broker 到達（HiveMQ 8883 TLS または自前）・RoomId トピックの subscribe＋retain 送信有効（後着 seat も即取得）。
+4. **STUN**: stun.l.google.com:19302 到達（複数サーバ照会・symmetric 検出用）。
+5. **入力**: 相手側はメニュー操作（VS 2P 選択）または auto-op。**charselect-sync（LOCAL phase）は両 seat の seat role 確定が前提**（seat 交渉なし設計＝クライアント宣言・§11）・seat/port 宣言を事前一致させる。
+6. **ログ**: 相手側 err/out log の回収 path と保持（判定 D の desync 0・fallback log 照合に要）。
+
+### F. 失敗時の切り分け（2026-12-19 具体化・実施しない）
+
+| 症状 | log marker | 切り分け | 次action |
+|---|---|---|---|
+| 外部 endpoint 取得失敗 | [nat:stun] fail | UDP アウトバウンド／STUN サーバ到達 | サーバ変え・firewall 確認 |
+| MQTT 接続失敗 | [nat:mqtt] fail | broker 到達／TLS／port（8883/1883） | broker 変更・port 確認 |
+| RoomId 相手情報受信なし | topic 空 | RoomId 不一致／retain 無効 | RoomId 照合・retain 有効化 |
+| endpoint あり punch 失敗 | punch trial log | NAT 種別（複数サーバ不一致＝symmetric）／GGPO ソケット実ポート保存 | symmetric なら hole punch 不能報告→UPnP/手動退避（自動続行しない・§12-D） |
+| RUNNING 未到達 | GGPO_EVENTCODE_RUNNING 欠 | ソケット公開パッチ未適用／port 不一致／firewall | パッチ確認・port 照合 |
+| 接続後 desync | state-checksum 乖離 | rollback 回数／entry hash／input 乖離 | §12-D 判定基準に従い記録・rollback は入力乖離用 |
+
+### G. UPnP フォールバック確認（2026-12-19 具体化・実施しない・フォールバックのみ主軸ではない）
+
+- [ ] ルータ IGD（UPnP）有効確認・mapping 作成 log（[nat:upnp] map ok）取得。
+- [ ] mapping 妥当性: 外部 port → 内部 seat port の対応確認（GGPO 実ポート保存と整合）。
+- [ ] fallback 発火条件: STUN 失敗／punch 失敗時に [nat:fallback] が理由付きで記録されること。
+- [ ] 手動 fallback（PS2X_GGPO_PEER 手動交換・§5）がフォールバック経路として利用可能こと。
+- [ ] symmetric NAT 検出時は自動続行せず UPnP/手動退避を報告すること（§12-D 遵守）。

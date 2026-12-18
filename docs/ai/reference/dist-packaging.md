@@ -68,3 +68,15 @@
 **検証基準**: verify_zip_identity.ps1 ALL_MATCH（mismatches=0）／zip 内 exe SHA256=build manifest 一致／**zip 内 exe 実起動 run**: boot 完走 exit 0・charselect asset load ok=1・online 時 session established＋battle（enum=2）・決定論ゲート（state-checksum ON/OFF）一致／GUI/GPU GS 必須（.114 不使用・headless 不可）。
 
 **法的**: private use・ゲームデータ git 非同梱・公開前著作権確認（§4）。
+
+### 同梱物・除外物・検証項目の確定（2026-12-19・再作成はしない・判断事項）
+
+**同梱物**: runner exe（judge/release LTCG・sidecar manifest 同梱）・settings.ini（BOM-less・[nat] mode=off・semantic キーなし）・controller_map.ini（既定）・charselect asset（sset_charselect_vs2p_p2.bin・README に StateLoadAt=4200 と charselect 状態を明記）・README（オンライン選択起動手順・asset 状態・検証手順）・.NET launcher（HokutoLauncher.exe）。
+**除外物**: ゲームデータ（ISO/BIOS/抽出素材＝著作権境界・§4・ユーザー指定ローカルパスから読込）・ビルド生成物（obj/build・exe 以外）・git メタデータ・run/log 生成物・third_party（復元手順＋SHA256 検証は reference 正典参照）。
+**検証項目（再作成時・事前固定）**:
+1. erify_zip_identity.ps1 ALL_MATCH（mismatches=0）。
+2. zip 内 exe SHA256 = build manifest 一致。
+3. zip 内 exe 実起動 run: boot 完走 exit 0・charselect asset load ok=1・online session established＋battle（enum=2）・決定論ゲート（state-checksum ON/OFF）一致・GUI/GPU GS（headless 不可）。
+4. settings.ini BOM-less＋[nat] mode=off＋semantic キーなしのテキスト確認。
+5. README 再現性: fresh folder 展開 → 起動 → オンライン選択 → 上記 3 を再現。
+6. zip 自体の SHA256 を記録（配布物の同一性基準）。

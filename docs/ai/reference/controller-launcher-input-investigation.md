@@ -91,3 +91,24 @@
 6. アケコン raw joystick/DInput: 実機確認後（SDL 認識外 device・最後に）。
 
 **決定論への影響**: 入力経路拡張（device/keyboard/自動マッピング）は config 層で per-frame mask を変えない→決定論中立（mask は frame-locked・csSync 両 seat 一致）。seat AUTO は seat/port/role を決定するが両 seat 整合なら決定論維持。**リスクは交渉タイミング競合**（seat 確定が charselect-sync より遅れると role 不整合）→ 前倒し必須。実装は env ゲート既定 OFF＋決定論ゲート（ON/OFF cross-run）＋切り戻し。
+
+### 実物照合・env ゲート/切り戻し・検証手順（2026-12-19・設計のみ・実装/既定化なし）
+
+**実物照合（確定）**:
+- _cbSeat 在り（	ools/launcher/Launcher.cs:442・seat 1/2・ini session.seat・CLI --seat）＝「2 項」記載と整合。
+- device 列挙 = C++ EnumerateControllers（launcher_win32.cpp:67-71・keyboard/mouse 除外）在り・.NET launcher は _tbPadVidPid のみ＝gap 記載と整合。
+- **controller_map host token に keyboard token は存在しない**（ps2_controller_map.cpp:32-60 kHostInputs = gamepad host token のみ: DPAD_*/A/B/X/Y/L1/R1/L2/R2/L3/R3/SELECT/START/LSTICK_*/RSTICK_*）＝未解決#3「keyboard token あるか」は**不在と確定**→ keyboard 対応は token 体系拡張設計が必須（別経路 raylib keyboard との整合も同時設計）。
+- HostInputIndexByToken（:128）・SaveControllerMapFile（C++）在り・複数割当 ini OR 対応済＝gap 記載と整合。
+
+**env ゲートと切り戻し（設計）**:
+- device raw 経路追加: PS2X_INPUT_RAW_JOYSTICK（既定 OFF・cached bool・起動時確定・per-frame getenv なし）。
+- seat AUTO: PS2X_SEAT_AUTO（既定 OFF・launcher/runner 両側で交渉成立時のみ seat 確定・charselect-sync の LOCAL phase より前倒し）。
+- device list dropdown／ボタン割当UI／自動マッピング: launcher config 層（.NET）・env 不要（ini が config・既定 map は変更しない）。
+- 切り戻し: env OFF／ini 既定＝現行経路そのまま（raw 経路不実行・seat 宣言式に戻す）・UI は追加のみ（既存 _tbPadVidPid 保持）＝コード分岐なしで復元可能。
+
+**検証手順（実装承認後）**:
+1. device 列挙三[source]一致: C++ EnumerateControllers／.NET dropdown／SDL 列挙（実機 device で照合・アケコン等の SDL 認識状況もここ decides）。
+2. 割当UI round-trip: UI 編集 → ini 書込 → 読込 → runner 入出力反映（input log で token 照合）。
+3. seat AUTO 交渉: 両 seat の seat/role 一致＋charselect-sync 順序 regression（seat 確定が LOCAL phase 前・scene-trace＋input log）。
+4. 決定論ゲート: ON/OFF cross-run state-checksum 全点一致（16496 フレーム・mask は frame-locked のため中立想定を実測で確認）。
+5. 切り戻し検証: env OFF run が変更前 baseline と hash 一致（nonimpedance）。

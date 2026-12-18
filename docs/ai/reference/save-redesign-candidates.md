@@ -199,3 +199,4 @@ save 単体 ≤0.5ms/frame は **f-1（owned transition flag）＋e-1（spu2.ram
 - `docs/ai/reference/ggpo-rollback-design.md`（Overhead A/B: marking ≈0 — 旧記録・現行基準は run8b C3 917us・§1.4）
 - `docs/ai/reference/approach-native-rethink-design.md`（アプローチ根本見直し設計・semantic state 抽出/gate 移行/ソース管理/可読性）
 - `docs/ai/decisions/2026-12-17-remainder-delta-not-default.md`（remainder delta 非既定化）
+**実行脚本（準備・2026-12-19）**: docs/ai/tmp/f1_probe_run.ps1 -Mode on|off -Slug <slug>（SAVE_PROFILE＋REMAINDER_PROF 共通・REMAINDER_DELTA が f-1 ゲート・capture 4300/4500/5600＝VS 2P 画面証拠・charselect asset 4200・判定基準は §5.1 事前固定のまま）。**f-1 実装前提**（未実装状態での ON run は現行 skip 挙動＝f-1 でない）。実行タイミングは候補B A/B と競合しない slots（.104 直列）。
