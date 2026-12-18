@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-18
-**Next Action**: 候補C 実装承認済（2026-12-19 朝）も実物照合で提案1 の的が反証済み（top PC inclusive＝native DMA/GS ペイロード＋ネスト inclusive・codegen 対象なし・task file「候補C 実装承認と実物照合」）。判断待ち: re-target option（推奨＝候補B 機構分・上限 0.69ms/frame・次は GS/DMA ペイロード調査・非推奨は micro cleanup）。コード実装・.114 build は未投入。
+**Next Action**: 候補B 実装済・.114 judge build（candb_judge_114_build・pid 3540・08:04 投入・timeout-running 中間通知済・通知駆動待ち）＋f-1 OFF/ON probe run（新 VS 2P asset asset_vs2p_charselect_p2.bin・acq3 検証済・OFF exit 0 完了・ON 投入済 pid 4952→f1_vs2p_on2）を通知駆動で処理。上限 0.897ms/frame は VS 2P 有効値へ復元済（自動連打モデル訂正・commit c7d356b）。判定: 候補B A/B（interleaved・決定論ゲート 16496）＋f-1 §5.1 ゲート（skip >=80%・save >=0.15ms/F・ゲート PASS）。
 
 ## 意図 / 背景
 
@@ -213,8 +213,10 @@ probe の実測（task 2026-12-17-post-c1-step-prof-probe・seat 平均 ms/frame
 - probe run（input script なし）は既定 nav = START chain のみ → メニュー確認で ARCADE 選択・state-load 4200 で charselect asset（VS CPU 由来）上書き → 計測窓の mode 前提 = VS CPU。
 
 **判定不使用記録**:
-- 1_base_dev1（アーケード・DOWN 未設定）: 停止・判定不使用。
-- 1_vs2p_off1（VS CPU 由来 asset）: 停止（killed=9）・判定不使用。
+- 
+1_base_dev1（アーケード・DOWN 未設定）: 停止・判定不使用。
+- 
+1_vs2p_off1（VS CPU 由来 asset）: 停止（killed=9）・判定不使用。
 - 過去 probe run（probe_charselect_on/off・per-PC ON/OFF）: **VS CPU 由来 asset 前提** → 数値は VS CPU 前提の参考値（下記切り分け）。
 - 候補B A/B・f-1 ON/OFF は判定数値未実行 → **新 asset（asset_vs2p_charselect_p2.bin）で再実行**。
 
@@ -251,3 +253,11 @@ probe の実測（task 2026-12-17-post-c1-step-prof-probe・seat 平均 ms/frame
 
 - acquire 脚本: **短タップ ×2（3000:3015@DOWN|3060:3075@DOWN）**＝連打 kick-in 未満で正確 2 move。capture = menu f3200/3300/3400（VS 2P ハイライト証拠）＋charselect/battle 窓。hold（75f）入力は mode が連打量依存で再現しないため禁止。
 - probe wrapper 既定 P1Input は **短タップ ×2（3000:3015@DOWN|3060:3075@DOWN）へ修正済**（自然 boot run 用）。**state-load run では load 前 input は無効**（load 4200 が state を上書き）ため mode は asset が決定する。
+
+### f-1 probe run 走実況（2026-12-19・新 VS 2P asset・通知駆動）
+
+- **off2（slug f1_vs2p_off2・08:50 起動）**: 劣化進行で**停止**（killed=9・理由記録）。battle 窓到達（scene enum=2・checksum 4352 frame/seat）だが約16分で 4.4 fps＝clean（~48-85fps）の 1/10〜1/20・`[ggpo] add_local_input failed rc=4` 1行＋`peer caught up at frame 5522`＝既知の間欠 pacing/stall 脆弱性（task 2026-12-17-stall-vulnerability-investigation）のシグネチャ。判定不使用。ログ保全: `scratch/runs/f1_vs2p_off2_evidence/`（wrapper log prefix は `probe_off_seat*` のため上書き前に保全）。
+- **通知不整合**: off2 について「exit 0 / elapsed 8m45s」通知が届いたが、ライブ状態（seat runner pid 生存・frame 進行中・status=running）と矛盾 → **ライブ状態を正**として処理（停止判断の根拠）。
+- **on2（slug f1_vs2p_on2）**: precheck FAIL exit 2（port 25500 を off2 が保持・順序制約の取り違え）→ 判定不使用・off3 完了後に再投入。
+- **off3（slug f1_vs2p_off3・pid 19288・08:53 投入）**: OFF 再試行（通知駆動）。clean なら約5〜9分・再び低速なら環境依存の慢性能として切り分け（known-issues 記録候補）。
+- **順序制約（再確認）**: .104 runner は同時1本。ON は OFF 完了通知後に投入する（on2 の失敗はこれを破ったため）。
