@@ -124,3 +124,31 @@ decision §25 は「GGPO ソケット内部の制約をどう解消するかは�
 - リレーサーバ方式（`ggpo_nat.h` rendezvous＋`nat-traversal-design.md`）は **superseded**（中継サーバ用意しない・decision 2026-12-16）。ただし Config/Result 構造・手動交換（`PS2X_GGPO_PEER`）はフォールバック＋loopback 検証経路として保持。
 - 実装順序案（実装時・ユーザー判断・**2026-12-17 訂正・主軸＝ホールパンチング**）: ① GGPO ソケット公開パッチ（~10-25 行・受け入れ可否はユーザー判断・upstream 追従低コスト）→ ② ルータ NAT 種別確認（読み取り／実測・ホールパンチング可否＝ポート保存型判定を左右）→ ③ runner 側共有 STUN＋MQTT＋ホールパンチ実装（mock 単体検証・外部接続なし）→ ④ loopback 統合 → ⑤ 実 external 接続テスト（ユーザー決定時期・firewall 承認）。**UPnP はフォールバック経路（主軸ではない）**。
 - 乖離機構(i)修正（並行作業1・`divergence-mechanism-i-fix-design.md`）と接続系（本設計）は別トラック。両とも実装ゲート待ち・主線区切り後。
+
+## 12. 外部テスト準備チェックリスト（2026-12-19 具体化・**実施しない**・実施タイミングはユーザー判断）
+
+**A. 実装受け入れ前提（ユーザー判断・未承認）**:
+- [ ] GGPO ソケット公開パッチ（~10-25 行 additive・§4 候補 A）の受け入れ可否（upstream 追従・保守コスト）。
+- [ ] C++ 軽量 MQTT ライブラリ選定（mosquitto C 等・§10-4）。
+
+**B. 環境・実測前提（§10 未確定の解消）**:
+- [ ] ルータ NAT 種別確認（full/restricted cone vs symmetric・§10-2・読み取り／実測）。symmetric なら hole punching 不能（port 保存型なら成立可能性は別）。
+- [ ] GGPO ソケット実外部ポート（ポート保存確認・§10-6）＝hole punch target 確定。
+- [ ] STUN 到達性（stun.l.google.com:19302・複数サーバ照会・Symmetric NAT 検出）。
+- [ ] MQTT broker（public HiveMQ `broker.hivemq.com:8883` または自前）・RoomId トピック retain 交換動作。
+- [ ] 両側ノード（.104/.114 または外部 2 ノード）・firewall 承認（UDP インバウンド・§9 注記: loopback は非フィルタ・外部は Private プロファイル要）。
+- [ ] UPnP ルータ対応確認（**フォールバックのみ**・主軸ではない・§10 未確認）。
+
+**C. 実施手順（タイミングはユーザー判断・本設計では実行しない）**:
+1. 両 seat に STUN（共有ソケット・§3 フロー①-②）→ 外部 endpoint 取得（失敗時 UPnP フォールバック）。
+2. MQTT 接続・RoomId 購読＋retain 送信（後着も即取得）。
+3. 受信時自己識別（同一 LAN は private IP variant・§10-5）→ hole punch（ダミーパケット x3）。
+4. 接続ゲート `GGPO_EVENTCODE_RUNNING` 待ち → frame ループ。
+
+**D. 判定基準（事前固定）**:
+- [ ] 接続確立（RUNNING）＋frame ループ完走（target frames 到達）。
+- [ ] desync 0（state-checksum 一致・rate 1.0・drift 0・entry hash 一致）。
+- [ ] フォールバック経路のログ（`[nat:fallback]`）が失敗理由を記録。
+- [ ] Symmetric NAT 検出時（複数サーバ照会不一致）は hole punching 不能を報告し UPnP/手動へ退避（自動続行しない）。
+
+**note**: 実施しない（ユーザー制約・handoff「外部接続テスト時期はユーザー決定」）。本チェックリストは実施時の準備＋判定基準の事前固定のみ。
