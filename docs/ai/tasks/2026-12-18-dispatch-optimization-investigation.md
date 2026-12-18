@@ -201,3 +201,29 @@ probe の実測（task 2026-12-17-post-c1-step-prof-probe・seat 平均 ms/frame
 - [ ] `current-task.tsv` の参照行を削除
 - [ ] 解決した `known-issues/` ファイルを `known-issues/archive/` へ `mv`（該当する場合）
 - [ ] `backlog.md` の完了項目を削除（該当する場合）
+
+### asset mode 誤認の訂正と恒久対策（2026-12-19 ユーザー訂正・判定不使用記録）
+
+**実物確認**:
+- メニュー順 = ARCADE / VS CPU / VS 2P / TRAINING / SURVIVAL / HISTORY / OPTION / QUIT。メニュー表示時の既定ハイライトは **ARCADE**。
+- acquire 脚本の入力は DOWN@3000 **1 回** = ARCADE→VS CPU（**VS 2P ではない**）→ sset_charselect_vs2p_p2.bin は **VS CPU 由来** asset（名称は誤名）。
+- PLAYER SELECT 画面は ARCADE/VS CPU で同一 → charselect capture は **VS 2P の証拠にならない**。
+- probe run（input script なし）は既定 nav = START chain のみ → メニュー確認で ARCADE 選択・state-load 4200 で charselect asset（VS CPU 由来）上書き → 計測窓の mode 前提 = VS CPU。
+
+**判定不使用記録**:
+- 1_base_dev1（アーケード・DOWN 未設定）: 停止・判定不使用。
+- 1_vs2p_off1（VS CPU 由来 asset）: 停止（killed=9）・判定不使用。
+- 過去 probe run（probe_charselect_on/off・per-PC ON/OFF）: **VS CPU 由来 asset 前提** → 数値は VS CPU 前提の参考値（下記切り分け）。
+- 候補B A/B・f-1 ON/OFF は判定数値未実行 → **新 asset（asset_vs2p_charselect_p2.bin）で再実行**。
+
+**過去数値/結論の切り分け（mode 前提依存 vs 非依存・一律無効化しない）**:
+- **mode 前提依存（参考値・新 asset で再測定必要）**: per-PC top 分布と share・機構分 4.04%・検証済み上限 0.897ms/frame（同源）・hot PC 一覧・f-1 の arcade/VS2P run 数値（無効）・DMA 計測（未実施）。
+- **mode 非依存（有効）**: scene enum mapping（0=title/menu/charselect・1=VS intro・2=battle・capture/scene-trace 基準）・決定論ゲート手法と ON==OFF nonimpedance（同一 asset 内比較）・state-load 機構の挙動・asset 取得経緯と誤名記録・wrapper/脚本の修正と恒久対策・compile check・候補B 実装自体（env ゲート・意味不変）。
+- 上限 0.897ms/frame は **VS CPU 前提の参考値**へ降格。候補B の判定上限は新 asset A/B run の per-PC pre から再計算する。
+
+**恒久対策（実装済・commit 対象）**:
+- acquire 脚本: DOWN×2（3000:3075@DOWN|3100:3175@DOWN）＋新 dump path sset_vs2p_charselect_p2.bin＋capture f3400 = menu VS 2P ハイライト証拠＋INPUT_LOG 記録。再取得 run 投入済（slug sset_vs2p_acq1・pid 11552・通知駆動）。
+- probe wrapper: 既定 StateLoadPath → 新 asset・-P1Input/-P2Input パススルー追加（既定 P1 = DOWN×2 script）→ 画面上もメニューで VS 2P を選択（ユーザー訂正項目5）。
+- online_battle_start: -P1Input/-P2Input パススルー追加（seat 単位 -InputScript 中継）。
+- f1/dma/candb 脚本: 新 asset path へ差し替え（docs/ai/tmp = gitignore throwaway・commit 対象外・記録は本節）。
+- 旧 asset file はそのまま保全（誤名記録: 実体 VS CPU 由来・past run 用）。

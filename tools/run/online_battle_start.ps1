@@ -49,7 +49,13 @@ param(
     # default; pass -NoEarlyKill for the legacy sequential wait. -EarlyKill is
     # an explicit-ON no-op (ON is the default), kept for clarity.
     [switch]$EarlyKill,
-    [switch]$NoEarlyKill
+    [switch]$NoEarlyKill,
+    # Per-seat frame-locked input scripts (forwarded to online_seat_launch -InputScript).
+    # P1Input is used for menu navigation (e.g. DOWN presses to move the highlight to
+    # VS 2P before the START menu confirm); empty = seat default nav only.
+    # (user correction 2026-12-19: menu default highlight is ARCADE; VS 2P needs DOWN x2).
+    [string]$P1Input = "",
+    [string]$P2Input = ""
 )
 $ErrorActionPreference = "Stop"
 $root = "S:\Documents\Kilo_Commons\HokutoConvert"
@@ -102,6 +108,8 @@ foreach ($seat in 1, 2) {
         "-TimeoutMs", "$TimeoutMs", "-LogPrefix", $prefix,
         "-ExePath", $ExePath, "-IsoPath", $IsoPath, "-GSDll", $GSDll, "-GsResources", $GsResources)
     if ($DevExe) { $argList += "-DevExe" }
+    if ($seat -eq 1 -and $P1Input) { $argList += @("-InputScript", $P1Input) }
+    if ($seat -eq 2 -and $P2Input) { $argList += @("-InputScript", $P2Input) }
     if ($NatMode) {
         $argList += @("-NatMode", $NatMode)
         if ($NatServer) { $argList += @("-NatServer", $NatServer) }

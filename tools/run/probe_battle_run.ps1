@@ -52,8 +52,14 @@ param(
     [int]$PortBase = 25500,
     [string]$ExePath = "scratch/build/ltcg_probe/ps2xRuntime/Release/ps2EntryRunner.exe",
     [uint64]$StateLoadAt = 4200,
-    [string]$StateLoadPath = "scratch/runs/vs2p/asset_charselect_vs2p_p2.bin",
-    [switch]$DevExe
+    [string]$StateLoadPath = "scratch/runs/vs2p/asset_vs2p_charselect_p2.bin",
+    [switch]$DevExe,
+    # Per-seat menu navigation input (forwarded to online_battle_start -P1Input/-P2Input).
+    # Default P1 script moves the menu highlight ARCADE -> VS CPU -> VS 2P (DOWN x2)
+    # before the START@3500 menu confirm (user correction 2026-12-19: default highlight
+    # is ARCADE; one DOWN lands on VS CPU, not VS 2P).
+    [string]$P1Input = "3000:3075@DOWN|3100:3175@DOWN",
+    [string]$P2Input = ""
 )
 $ErrorActionPreference = "Stop"
 $root = "S:\Documents\Kilo_Commons\HokutoConvert"
@@ -118,6 +124,8 @@ $orchArgs = @{
     ExePath       = $ExePath
 }
 if ($DevExe) { $orchArgs["DevExe"] = $true }
+if ($P1Input) { $orchArgs["P1Input"] = $P1Input }
+if ($P2Input) { $orchArgs["P2Input"] = $P2Input }
 & (Join-Path $root "tools/run/online_battle_start.ps1") @orchArgs
 $code = $LASTEXITCODE
 Write-Output "probe-battle-run: mode=$ProbeMode orchestrator-exit=$code"
