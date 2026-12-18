@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-18
-**Next Action**: 一次分解完了（周波数ベース・hot 小ユーティリティ同定・candidate 方向提示）。次工程: per-PC timing 計装で時間分解を精确化（build 判断要・heavy なら明示指示）→削減候補の効果推定。オンライン最優先・single-only 案は保留候補。実装は env ゲート既定 OFF＋決定論ゲート＋ソース管理条件。
+**Next Action**: per-PC timing 計装（候補 A）実装＋commit 完了（vendor nested `d23cdba`・push 禁止）・高速事前チェック PASS・**.114 judge build 投入済み**（user 決定「.114 build＋.104 計測」・host gate PASS・vendor clean gate PASS・LTCG コード生成中）。次工程: build 完了通知待ち→成果物帰送→**.104 で ON/OFF probe run**（probe_battle_run.ps1・PS2X_PERF_PC_TIME＋PS2X_ONLINE_OBS_CHECKSUM）→per-PC 時間分解解析＋決定論ゲート（state-checksum ON==OFF）→候補 B/C 効果推定更新。オンライン最優先・single-only 案は保留候補。
 
 ## 意図 / 背景
 
@@ -42,16 +42,44 @@ probe の実測（task 2026-12-17-post-c1-step-prof-probe・seat 平均 ms/frame
 
 ### 限界と次工程
 
-- **限界**: 現計装は周波数ベース（disp_top＝count・時間なし）。per-PC の時間分解は未計測のため、候補の効果推定は上位シェアによる概算的上限のみ。invocation 49.7us の内訳（関数本体 vs 機構）も未分割。
-- **次工程（build 判断要）**: per-PC timing 計装（候補 A）。dispatch 経路の変更＋build が必要。Release LTCG build は heavy の可能性があるため **投入前に明示指示を仰ぐ**（dev build は性能比較禁止・相対 hotspot 同定には dev 可否も判断材料）。
+- **限界**: 現計装は周波数ベース（disp_top＝count・時間なし）。per-PC の時間分解は per-PC timing 計装で計測中（下記）。invocation 49.7us の内訳（関数本体 vs 機構）は per-PC timing で分割予定。
+- **次工程**: per-PC timing 計装（候補 A）は実装＋commit 完了（下記「per-PC timing 計装実装」）。build は user 決定「.114 build＋.104 計測」で .114 judge build 投入済み（heavy build は user 明示指示済み・Strata 非停止・.104）。
 - **検証条件**: 候補実装は env ゲート既定 OFF・決定論ゲート（state hash ON==OFF・rollback test）・ソース管理条件（パッチ追跡・差分・commit+push 同時）を通す。
+
+### per-PC timing 計装実装（2026-12-18・候補 A）
+
+**実装**: `PS2X_PERF_PC_TIME` env ゲート（既定 OFF・cached bool・observation-only）。`dispatchGuestBranch`（ps2_runtime.cpp）に 1/61 サンプリング（plain call idx）で t0（entry）/t1（targetFn 直前）/t2（targetFn 直後）を計測。**機構分（候補 B）= t1−t0**（entry→pre-targetFn・global）・**候補 C = t2−t1**（guest targetFn 実行・per target PC・slot=(pc−0x100000)>>2・0x100000-0x39B100）。per-PC 配列は plain store（game/executor-thread writer・benign race・distribution data のみ＝gStepDeepDispatchHist 同方針）。battle-entry snapshot（markPerfPcTimeBattleEntry・per-PC 配列＋機構分）＋end-of-run dump（dumpPerfPcTime・`[step-deep] pc_time`／`pc_time_top` top-48・battle 窓 delta）。**fn は inclusive（ネスト含む）ため per-PC 合計は二重計上**・機構分（pre）はネスト汚染なし。
+**ソース**: vendor nested repo commit `d23cdba`（5 files・174 insertions・push 禁止・HEAD）。ps2_frame_prof.h（宣言）／ps2_frame_prof.cpp（定義＋mark＋dump）／ps2_runtime.cpp（計装挿入）／main.cpp（battle entry mark）／ggpo_session.cpp（dump 呼び出し）。
+**事前チェック**: dev 増分 compile-only。**初回 exit:1**（kStepDeepDispatchSlots を header 定義より前参照→C2065/C2131）→ kPerfPcTimeSlots をリテラル式 `(0x39B100u-0x100000u)>>2` にインラインで修正→**precheck2 exit:0**→機構分 battle snapshot 追加（cpp のみ）→**precheck3 exit:0**。
+**build**: user 決定「.114 build＋.104 計測」（Strata 非停止）。**.114 judge build 投入済み**（slug `pc_time_judge_114`・profile `unified-release-ltcg-judge-114`・host gate PASS・vendor clean gate PASS HEAD d23cdba・`cmake --build PS2Recomp_unified_release_ltcg_114 --config Release --target ps2EntryRunner`・LTCG コード生成中）。
+**計測準備**: probe_battle_run.ps1 に PS2X_PERF_PC_TIME（ON モード）＋PS2X_ONLINE_OBS_CHECKSUM（ON/OFF 共通・決定論ゲート）追加。解析スクリプト `tools/analysis/pc_time_summary.py`（per-PC 分解・機構分/C 占比）＋`tools/analysis/state_checksum_compare.py`（state-checksum ON/OFF 一致・決定論 nonimpedance）作成・py_compile PASS。
 
 ### 完了件数／総数（本ターン）
 
 - 決定 3 件: **3/3 記録**（decision `2026-12-18-probe-verdict-dispatch-mainline`）。
 - 性能 probe 解析: **完了**（ON/OFF run・glue・judge・判定 FAIL/RE-RUN・handling 決定）。
 - dispatch 一次分解: **完了**（周波数ベース・hot 関数同定・候補 4 方向提示）。
-- dispatch 時間分解（per-PC timing）: **未完了**（build 判断待ち・次工程）。
+- per-PC timing 計装実装（候補 A）: **完了**（vendor nested `d23cdba`・precheck PASS・解析スクリプト 2 本 py_compile PASS）。
+- .114 judge build: **投入済み・完了待ち**（host gate PASS・vendor clean gate PASS・LTCG コード生成中）。
+- dispatch 時間分解（per-PC timing）: **進行中**（.114 judge build 完了・exe 存在。charselect asset 再取得後 probe ON 投入済み・slug `probe_charselect_on`・OFF は直列次工程）。
+
+### charselect asset 再取得＋scene enum マッピング訂正（2026-12-19・per-PC run 前提）
+
+**背景**: 旧 asset（`asset_4400_vs2p_p2.bin`）は scene quad=[0,0,0,0] だが、scene enum=0 は title/menu/charselect を区別しないため「title 状態」は scene enum 単独では確定できない。ユーザー指示により charselect 状態 asset を再取得。
+
+**取得手法（Run B 実証構成・`docs/ai/tmp/acquire_charselect_asset.ps1`）**: 既定 nav（START@1500/2500/3500/4500/5500）＋P0 `3000:3075@DOWN`（ハイライト VS CPU→VS 2P）＋P2 START（port 1 構成・dump 後注入）。dump frame=4200。nav 無効＋スクリプト-only の初回試行は title のまま f5959 まで遷移せず dump 4200 が title を捕捉（失敗・ログ `scratch/asset_charselect_acq_seat1_run1_titlefail_*` へ保持）。
+
+**capture 証拠（`scratch/runs/asset_charselect_acq_seat1/capture`）**:
+- f3400: メニューで **VS 2P ハイライト**（DOWN@3000 の証拠）。
+- f4200/f4400: **PLAYER SELECT（キャラ選択グリッド・1P ケンシロウ＋2P ラオウ）**＝charselect 画面。
+- f4623/f5000: enum=1 窓＝黒迁移＋**VS intro**（RAOH・キャラ確定後 staging）。
+- f5501: enum=2＝battle ローディング（黒）。
+
+**scene enum マッピング訂正（0x30bfc1）**: 実測 **0=title/menu/charselect（PLAYER SELECT）、1=VS intro/staging（確定後）、2=battle**。既往「1=charselect」は不正確（選択グリッドは enum=0）。dump 4200 の scene quad=[0,0,0,0] は charselect と整合。
+
+**新 asset**: `scratch/runs/vs2p/asset_charselect_vs2p_p2.bin`（40,620,494B・dump 4200・charselect・VS 2P）。旧 asset と名称・状態で区別し保持。
+
+**probe ON/OFF 結果（charselect asset・2026-12-19）**: ON（slug `probe_charselect_on`・8m48s）／OFF（`probe_charselect_off`・4m19s）両 exit 0・両 seat PASS（session=1・loopend 22000・inBattle=1）。**決定論ゲート**（state_checksum_compare）: seat1/seat2 とも on=off=16496・overlap=16496・**mismatch=0・state_hash_match=1**（per-PC 計装 nonimpedance PASS）。**per-PC**（ON・pc_time_summary）: seat1 機構分(候補B)=4.04%（80.4ns/branch）・seat2=4.07%・targetFn(候補C・inclusive)支配（~1912ns/branch）・top PC 0x2ba7a0=25.8%/0x1014e8=6.4%/0x293ba0=5.9%。**VS 2P 観測証拠**: capture f3400 メニュー VS 2P ハイライト（必須基準）＋probe scene-trace enum 0→1→2・session established。
 
 ## Verification
 

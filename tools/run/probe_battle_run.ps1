@@ -5,12 +5,18 @@
     delegates to online_battle_start.ps1 (loopback 2-seat, bounded wait, exit-code +
     log-evidence verdict).
 .DESCRIPTION
-    -ProbeMode on:  sets PS2X_STEP_DEEP/FRAME_PROF/PERF_PROBE/SAVE_PROFILE=1
-                    (P2+P1+P3 instrumentation active).
+    -ProbeMode on:  sets PS2X_STEP_DEEP/FRAME_PROF/PERF_PROBE/SAVE_PROFILE/PERF_PC_TIME=1
+                    (P2+P1+P3 + per-PC dispatch-time instrumentation active).
     -ProbeMode off: leaves the probe env unset (instrumentation inert baseline).
+    Both modes set PS2X_ONLINE_OBS_CHECKSUM=1 (per-frame [ggpo:state-checksum]
+    determinism fingerprint) so the instrumentation nonimpedance is verified by an
+    ON/OFF hash-sequence match (decision 2026-12-18-probe-verdict item 3).
     The ON/OFF pair is identical except the probe env vars, which the nonimpedance
     overhead (<=3% of step) and state-hash determinism gates require (runbook 2.0/2.5).
     Battle-window state load (asset 4400 vs2p) and target frames are set for both modes.
+    VS 2P mode (user correction 2026-12-18): both modes set PS2X_ONLINE_CHARSELECT_SYNC=1
+    (charselect sync = canonical VS 2P path; without it the run enters arcade mode) and
+    PS2X_ONLINE_SCENE_TRACE=1 (scene-enum mode evidence). The report must state the mode.
     Judgment-exe non-overwrite: default exe is the ltcg_probe build (separate output
     dir, D1(b)); the canonical release_ltcg and _114 trees are never touched.
 .PARAMETER ProbeMode
@@ -51,25 +57,47 @@ Set-Location $root
 $env:PS2X_STATE_LOAD_AT = "$StateLoadAt"
 $env:PS2X_STATE_LOAD_PATH = $StateLoadPath
 
+# Determinism fingerprint (task 2026-12-18-dispatch-optimization-investigation;
+# decision 2026-12-18-probe-verdict-dispatch-mainline item 3). PS2X_ONLINE_OBS_CHECKSUM=1
+# enables only the per-frame [ggpo:state-checksum] rdram-hash log (KI-46 buffered;
+# reuses the save-state hash, so cheap). Set in BOTH modes so the per-PC
+# instrumentation nonimpedance is verified by an ON/OFF hash-sequence match.
+$env:PS2X_ONLINE_OBS_CHECKSUM = "1"
+
+# VS 2P mode (user correction 2026-12-18): measurement/verification must run in VS 2P
+# mode, not arcade. Canonical VS 2P mechanism = charselect sync
+# (PS2X_ONLINE_CHARSELECT_SYNC=1, frame-tagged, TCP 25502 loopback; task
+# 2026-12-16-vs2p-charselect-start-verification). Without it the START nav takes the
+# menu-default (arcade) path. Set in BOTH modes (run config, not instrumentation) so
+# the ON/OFF pair stays comparable. PS2X_ONLINE_SCENE_TRACE=1 logs the scene enum
+# (0x30bfc1: 0=attract/1=charselect/2=battle) on change = independent mode evidence.
+$env:PS2X_ONLINE_CHARSELECT_SYNC = "1"
+$env:PS2X_ONLINE_SCENE_TRACE = "1"
+
 # Probe instrumentation env gates (runbook section 2). on = active; off = inert baseline.
 #   PS2X_STEP_DEEP    -> [step-deep] one-shot dump (P2 battle snapshot + P1 perf_phase)
 #   PS2X_FRAME_PROF   -> frame_prof accumulators (P2 transfer+GS battle delta)
 #   PS2X_PERF_PROBE   -> scheduler dispatch/idle 1/61 sampling (P1)
 #   PS2X_SAVE_PROFILE -> [step-prof] breakdown (P3 iopFlush ns)
+#   PS2X_PERF_PC_TIME -> per-PC dispatch time probe ([step-deep] pc_time dump;
+#                        task 2026-12-18-dispatch-optimization-investigation)
 if ($ProbeMode -eq "on") {
     $env:PS2X_STEP_DEEP = "1"
     $env:PS2X_FRAME_PROF = "1"
     $env:PS2X_PERF_PROBE = "1"
     $env:PS2X_SAVE_PROFILE = "1"
+    $env:PS2X_PERF_PC_TIME = "1"
 }
 
 Write-Output "probe-battle-run: mode=$ProbeMode target=$TargetFrames timeout=${TimeoutMs}ms portBase=$PortBase"
 Write-Output "probe-battle-run: exe=$ExePath"
 Write-Output "probe-battle-run: state-load-at=$StateLoadAt state-load-path=$StateLoadPath"
+Write-Output "probe-battle-run: obs-checksum=ON (determinism fingerprint, both modes)"
+Write-Output "probe-battle-run: mode=VS2P (charselect-sync=ON + scene-trace; user correction 2026-12-18)"
 if ($ProbeMode -eq "on") {
-    Write-Output "probe-battle-run: probe-env=ON (STEP_DEEP+FRAME_PROF+PERF_PROBE+SAVE_PROFILE)"
+    Write-Output "probe-battle-run: probe-env=ON (STEP_DEEP+FRAME_PROF+PERF_PROBE+SAVE_PROFILE+PERF_PC_TIME)"
 } else {
-    Write-Output "probe-battle-run: probe-env=OFF (inert baseline)"
+    Write-Output "probe-battle-run: probe-env=OFF (inert baseline + obs-checksum)"
 }
 
 # Delegate to the orchestrator via in-process call: its output flows into this log and
