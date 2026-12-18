@@ -14,8 +14,8 @@
 | bone 再導出 | capture 済み entity 状態（tick/gF18 駆動）から forward 再シミュレーション | 不要 |
 | rollback harness | save@T→restore→同一入力再実行→判定（byte-identical／連言発火率 ≤1%） | 不要 |
 | 漏れ検出・安全網 | semantic hash ∥ full checksum 並行照合＋周期 full snapshot（N≥300・D3 推奨）＋連言トリガー fallback | 不要 |
-| env ゲート | `PS2X_SEMANTIC_STATE`（既定 OFF）等 | 不要 |
-| 旧/新形式切替 | env `PS2X_SEMANTIC_STATE`（既定＝旧形式）・セッション開始時解決・save/load dispatch（§6） | 不要 |
+| env ゲート | `PS2X_SEMANTIC_STATE`（2026-12-18 既定 ON・`=0`＝旧形式）等 | 不要 |
+| 旧/新形式切替 | env `PS2X_SEMANTIC_STATE`（2026-12-18 既定＝新形式・`=0`＝旧形式）・セッション開始時解決・save/load dispatch（§6） | 不要 |
 
 **現状の期待: ゲストコード改変＝0。全変更はホスト側（runner／ps2xRuntime）に収まる。**
 
@@ -47,9 +47,9 @@
 
 ### 2.5 env ゲートと既定
 
-- `PS2X_SEMANTIC_STATE` 既定 OFF（OFF 時 inert＝既存挙動不変・判定 exe/録画影響なし）。
+- `PS2X_SEMANTIC_STATE` 既定 ON（semantic 新形式・2026-12-18 既定化・ユーザー決定）。`=0`＝旧形式（inert＝既存挙動不変・判定 exe/録画影響なし）。
 - mode 候補（実装時確定）: observe（capture＋hash のみ・restore/derive  なし）／derive（再導出有効・rollback 経路込み）。
-- **既定化は都度判断**（ユーザー指示 2026-12-18）: derive を既定挙動にするかは別ユーザー判断。本設計では既定 OFF を維持し、有効化は明示 env のみ。
+- **既定化決定（ユーザー決定 2026-12-18）**: semantic 新形式を既定（ON）・旧形式へは `PS2X_SEMANTIC_STATE=0` で即時戻し可。切替はセッション構築時一度のみ解決（hot path per-frame overhead なし・ユーザー条件2 維持）。回帰検証済み（`semev_defaultreg`・2026-12-18・.114 build manifest `29d943ba2ecfdf23`・vendor `b446f36`）: Mode A 既定 ON faithful（fidelity=1/leakConj=0/invalid=0）／Mode B `=0` 旧形式 clean・semantic 非存在／ON vs OFF state hash **DETERMINISTIC**（両 seat・85 vblank 100..8500・全30 field 一致＝既定反転はゲーム状態不変）／性能 step ~8ms/frame・semantic load avg ~9.0ms/max 13.7ms（汚染級 651/1901ms でない・flush 修正実効）・stall なし。詳細: decision「既定化決定」節＋task file 回帰結果節。
 
 ### 2.6 周期 full snapshot 安全網
 
@@ -89,13 +89,13 @@
 
 ## 6. 旧/新形式切替機構（実装設計・ユーザー承認 2026-12-18・条件1）
 
-**env**: `PS2X_SEMANTIC_STATE` — unset/`0`＝**旧形式（既定）**／`1`＝semantic（新形式）。**既定化は別判断**（ユーザー指示 2026-12-18）: 新形式は env OFF 既定・ON は明示のみ。
+**env**: `PS2X_SEMANTIC_STATE` — unset/empty＝**semantic（新形式・2026-12-18 既定）**／`0`＝**旧形式（即時戻し）**。既定化＝ユーザー決定 2026-12-18（ON 既定・`=0` で旧形式へ即時戻し・セッション構築時一度のみ解決＝hot path per-frame overhead なし・回帰検証済み ON vs OFF state hash DETERMINISTIC・vendor commit `b446f36`・詳細 §2.5）。
 
 **解決点（起動時／セッション開始時確定）**: `Ps2GgpoSession` コンストラクタ（`ggpo_session.cpp:404`）で env を一度だけ読取 → bool メンバ `_semanticMode` にキャッシュ。per-call getenv なし・**frame loop / step path（hot path）に切替判定を置かない**（ユーザー条件2）。
 
 **dispatch**: `onSaveGameState`／`onLoadGameState` 入口で `_semanticMode`（cached bool・predictable branch 1）により旧経路／新経路へ分岐。save/load は操作自体であり追加チェックではない。`ggpoSession_saveState/loadState` free 関数（:310/:317）と GGPO callback 登録（:395-396）は変更しない。
 
-**mode=old（既定）**: 既存経路を **byte-identical** に維持 — ring slot／base-delta chain／checksum defer／timing stats（`ggpo_session.cpp:1040-1369`）は変更なし、semantic 構造は確保しない、semantic code は触らない。**inertness 証明＝§7 C-a（B-old vs A state hash DETERMINISTIC）**。
+**mode=old（`PS2X_SEMANTIC_STATE=0`・2026-12-18 以降は非既定）**: 既存経路を **byte-identical** に維持 — ring slot／base-delta chain／checksum defer／timing stats（`ggpo_session.cpp:1040-1369`）は変更なし、semantic 構造は確保しない、semantic code は触らない。**inertness 証明＝§7 C-a（B-old vs A state hash DETERMINISTIC）**。
 
 **mode=semantic（新形式）**: 新 save/load 実装 — full-slot capture（11seg/16,947B・§2.1）を主保存＋semantic hash ∥ full checksum 並行照合（漏れ検出器）＋周期 full snapshot 安全網（N≥300・§2.6）＋連言トリガー fallback。restore＝依存順書戻し（§2.2）＋再導出（§2.3）。実装モジュール: 新規 `runner/semantic_state.h/cpp`（capture/restore/hash/再導出）＋semantic ring slot variant（ring 64 × 16,947B ≈ 1MB＋full snapshot 1-2 × 32MB vs 現行 64 × 32MB ≈ 2GB → **メモリ削減が新形式の目的**）。
 
