@@ -261,3 +261,16 @@ probe の実測（task 2026-12-17-post-c1-step-prof-probe・seat 平均 ms/frame
 - **on2（slug f1_vs2p_on2）**: precheck FAIL exit 2（port 25500 を off2 が保持・順序制約の取り違え）→ 判定不使用・off3 完了後に再投入。
 - **off3（slug f1_vs2p_off3・pid 19288・08:53 投入）**: OFF 再試行（通知駆動）。clean なら約5〜9分・再び低速なら環境依存の慢性能として切り分け（known-issues 記録候補）。
 - **順序制約（再確認）**: .104 runner は同時1本。ON は OFF 完了通知後に投入する（on2 の失敗はこれを破ったため）。
+
+### 実装・結論の前提監査（2026-12-19 ユーザー指示・実物確認・6項目）
+
+VS 2P選択の誤りと同種の「前提未確認のまま結論化」の有無を実物で確認。形式＝確認方法／実物証拠／結論。
+
+1. **候補B `PS2X_DISPATCH_FAST_MECH`**: 確認＝ソース読解（ps2_runtime.cpp:1926-1933・3025-3088）。証拠＝ゲートは `static const bool`（getenv 起動時解決・既定 OFF）；OFF は `lookupFunction(targetPc)`（従来経路そのまま・slot 計算2回の従来構造も維持）；ON は `directFn`（同一 slot 計算・diag ring push と 2回目解決のみ省略）；missing 経路は `directFn==nullptr` ≡ 旧 `!hasFunction`（同一 `generatedFunctionTableSlot`）。**0.897ms/frame の導出は旧 asset run（probe_charselect_on）由来＝旧 asset = VS 2P（連打モデル訂正後）⇒ mode 前提は VS 2P で有効**（VS CPU 依存ではない）。caveat＝per-PC 総和に boot/menu 窓の機構分が含まれ battle frame（16496）で割るため上限は battle 専用分を過大推計する方向（arm 間で共通・方法論的注記）。結論＝**問題なし**。
+2. **f-1 `PS2X_REMAINDER_F1`**: 確認＝ソース読解（iop_memory.cpp:29-39・388-403・633-650・61-75・77-92・131-133）。証拠＝ゲート cached・既定 OFF；OFF = 無条件 `m_ownedDirty=true`（従来挙動）；ON = markOwned/free で `any_of` 遷移検査後に fill・遷移時のみ dirty；`reset()` は両モードで無条件 dirty（full reinit・従来どおり）；captureState の skip 論理は不変（ゲートは dirty 設定時のみ影響）；restore は ownedDirty を運ぶ（save/restore 状態）。判定基準（§5.1: skip ≥80%・save ≥0.15ms/F・決定論 PASS）は off3/on3 未実行＝**判定は未実施（未確認）**。結論＝**問題なし（判定実行は待ち）**。
+3. **DMA profiling `PS2X_DMA_PROF`**: 確認＝ソース読解（ps2_memory.cpp:30-57・2250-2507・Support.h:1416-1423・ps2_memory.h:583-625・ggpo_session.cpp:1596-1597）。証拠＝ゲート cached・既定 OFF；timestamp 読取と counter accumulation は `if (enabled())` 内のみ；`SubmitGuard` は ON のときのみ clock 読取（OFF = cached bool load + member init のみ）；`dump()` は OFF で early return；counter は single-writer（guest executor thread）；制御流の変更なし（observation-only）。結論＝**問題なし**。
+4. **semantic 新形式既定 ON**: 確認＝decision 文書（2026-12-18-semantic-scheme-b-adopted-conditional.md 既定化決定節）＋回帰 run ログ実物（semev_defaultreg_default_seat1_err.log）。証拠＝回帰 run は menu DOWN@3000 hold（連打モデルで 2 move = VS 2P）＋ v2 VS 2P asset（rdram 0xd76f72c411ce136a）state-load 4400＋scene 0→1→2 battle ⇒ **mode ラベル（vs2p）は連打モデル下で正しい**；ON vs OFF state hash DETERMINISTIC（全30 field・85 vblank）は mode 内部の形式同値 ⇒ mode 誤りの混入なし；性能数（step ~7.8-8.0ms・load ~9.0ms）は VS 2P 基準で有効。再検証範囲＝**不要**。結論＝**問題なし**。
+5. **候補C反証・dispatch分解・per-PC数値**: 確認＝task file 切り分け節（c7d356b）＋probe run の asset 帰属。証拠＝候補C反証は静的コード読解（stub wrapper／native DMA/GS ペイロード・mode 非依存）；per-PC ON/OFF（機構分 4.04%・top PC 分布）は旧 asset = VS 2P ⇒ 有効；初期 dispatch 分解（5.095ms/F 等）は arcade/旧 run ⇒ 参考値区分済；f1_base_dev1 = ARCADE ⇒ 参考値。結論＝**問題なし（切り分けは訂正モデルと整合）**。
+6. **GGPO同期・キャラ選択同期・battle entry**: 確認＝task 2026-12-16-vs2p-charselect-start-verification 実物＋off2 scene trace。証拠＝当該 task の VS 2P menu 証拠（f3200/f3400 highlight = VS 2P・DOWN@3000 hold = 2 move で連打モデルと整合）；v2 asset（P2 存在）= VS 2P charselect；csSync 検証（drift 0・gate MATCH・rate 1.0・inBattle=1）は v2 asset = VS 2P で実施 ⇒ mode 正しい；battle entry は新 VS 2P asset で off2 が再確認（session established・scene enum=2）；単機 control battle entry 5581 も VS 2P。結論＝**問題なし（中間の VS CPU 主張のみ誤り・c7d356b で訂正済）**。
+
+**監査総括**: 6/6 項目確認・すべて「問題なし」（f-1 は判定実行待ちを未確認として明記）。混入していた前提誤りは VS 2P選択の1件のみで、他項目の mode 前提は連打モデル下で正しいと実物確認できた。未確認＝f-1/off3・on3 判定実行、候補B A/B 実行（judge build 待ち）。
