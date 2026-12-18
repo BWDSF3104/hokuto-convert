@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-18
-**Next Action**: per-PC timing 計装（候補 A）実装＋commit 完了（vendor nested `d23cdba`・push 禁止）・高速事前チェック PASS・**.114 judge build 投入済み**（user 決定「.114 build＋.104 計測」・host gate PASS・vendor clean gate PASS・LTCG コード生成中）。次工程: build 完了通知待ち→成果物帰送→**.104 で ON/OFF probe run**（probe_battle_run.ps1・PS2X_PERF_PC_TIME＋PS2X_ONLINE_OBS_CHECKSUM）→per-PC 時間分解解析＋決定論ゲート（state-checksum ON==OFF）→候補 B/C 効果推定更新。オンライン最優先・single-only 案は保留候補。
+**Next Action**: 候補C 実装承認済（2026-12-19 朝）も実物照合で提案1 の的が反証済み（top PC inclusive＝native DMA/GS ペイロード＋ネスト inclusive・codegen 対象なし・task file「候補C 実装承認と実物照合」）。判断待ち: re-target option（推奨＝候補B 機構分・上限 0.69ms/frame・次は GS/DMA ペイロード調査・非推奨は micro cleanup）。コード実装・.114 build は未投入。
 
 ## 意図 / 背景
 
@@ -123,6 +123,31 @@ probe の実測（task 2026-12-17-post-c1-step-prof-probe・seat 平均 ms/frame
 3. **one-shot 0x2ba7a0 の最適化**: per-frame 効果限定的（one-shot）。優先度低。
 
 **決定論ゲート・env ゲート・切り戻し**: env ゲート既定 OFF（新挙動は既定 OFF・global 規約）＋ON/OFF cross-run state-checksum 一致（決定論ゲート・state_checksum_compare）＋切り戻し＝env OFF で即復元（コード分岐は起動時確定・hot path overhead なし）。
+
+### 候補C 実装承認と実物照合（2026-12-19・ユーザー承認 2026-12-19 朝・コード実装は行わない・判断待ち）
+
+**承認**: ユーザーが候補C（hot 関数の recompiled codegen 改善）実装を承認（2026-12-19 朝）。既定化は範囲外・判定ビルドは .114 ホストゲート PASS 前提・計測は VS 2P（観測証拠必須）・決定論ゲート 16496 フレーム一致が条件として付与された。
+
+**実物照合（設計 fb92e1c 提案1 の的を generated source／register_functions／per-PC ログの実物で確認）**:
+
+| PC（inclusive share・samples） | 設計想定 | 実物（証拠） | codegen 改善の適否 |
+|---|---|---|---|
+| 0x1014e8（6.38%・228） | 冗長 READ32/WRITE64 を含む recompiled コード | **stub wrapper**（`ps2_recompiled_functions_part_000.cpp:1640` → `ps2_stubs::sceDmaSend` → `submitDmaSend`（`Support.h:1416`）→ `PS2Memory::processPendingTransfers`（`ps2_memory.cpp:2204`））。inclusive ≈1.6ms/call（366.3ms÷228）は native DMA/GS ペイロード処理＝意味上必須の処理 | **該当なし**（recompiled 命令が存在しない） |
+| 0x293ba0（5.94%・219） | 同上 | ~30 命令の recompiled wrapper（`part_014:62696`・レスタ保存/復元＋JAL 3 本）。inclusive はネスト 0x1014e8（sceDmaSend）が支配。自体の冗長はゼロ加算（`daddu $r,$r,$zero` → `GPR_U64(ctx,Y)+GPR_U64(ctx,0)`）のみ | 効果微小 |
+| 0x2ba7a0（25.81%・1） | one-shot heavy・ネスト inclusive | 設計どおり one-shot（battle 初期化系のネスト呼出）。per-frame 効果限定的 | 設計どおり優先度低 |
+| 高頻度 PC（0x295650 4.51%・72856／0x262750 4.03%／0x261490 3.78% 等） | 設計で明示されず | 真の recompiled ロジック（`part_014:68945` 等）。冗長はゼロ加算（効果微小）と per-instruction `ctx->pc` store（除去は例外 PC・dispatch 継続・フレーム境界 pc セマンティクスため高リスク） | 採用不可 |
+| 周波数ベース hot ユーティリティ（0x2920a0 13.1% calls 等・一次分解の的） | 候補C の当初的 | inclusive top-20 不在（<0.75%）→ per-call 数十 ns | 効果上限 <0.75% |
+
+**結論**: 設計提案1 の前提（top 高頻度 PC の inclusive 時間が recompiled codegen の冗長にある）は**実物により反証**。実時間の正体は (a) native DMA/GS ペイロード処理（意味上必須・0x1014e8 自体と 0x293ba0 のネスト）、(b) ネスト込みのゲームロジック実行（inclusive 帰属・二重計上）。recompiled コードの冗長は効果微小（ゼロ加算）か高リスク（ctx->pc store）のいずれかであり、**意味ある効果×低決定論リスクを満たす候補C の実装対象は実物に存在しない**。
+
+**対応**: ユーザー指示「設計と実物が食い違う場合は実物を確認して記録を整合させてから進める」に従い、記録整合（本節）を完了。コード実装・.114 判定ビルドは行わない（build する対象が存在せず・ホストゲートも投入しない＝録画ホストへの無用な負荷を避ける）。re-target（削減対象の変更）は判断そのものの変更のためユーザー判断待ち。
+
+**判断待ちの選択肢と推奨**:
+1. **候補C を候補B（dispatch/call 機構分オーバーヘッド削減）へ re-target（推奨）**。根拠: 現行 per-PC 分解で唯一実測裏付けのある削減対象＝機構分 4.04%（80.4ns/branch × ~8550 branch/frame ≒ 0.69ms/frame 上限・online 共通）。リスク中（hot path・nonimpedance ゲート必須）。効果推定は候補B 設計（本 task 一次分解 §候補B）に従い、env ゲート既定 OFF＋決定論ゲート＋切り戻し（fb92e1c §候補C と同一設計）。
+2. **GS/DMA ペイロード効率の個別調査**（sceDmaSend inclusive ≈1.6ms/call の内訳 profilling）。GS 転送 path＝別線（既定 GPU バックエンド・low-FPS 制約線）且つ FPS 線決着済みの境界に重なるため、候補C 継続としては非推奨。別途調査タスク化する場合のみ着手。
+3. **micro codegen cleanup（ゼロ加算除去等）の自己検証**: 非推奨（効果 5.744s 窓に対して測定ノイズ未満・build/ゲートコストに見合わない）。
+
+**次手順**: ユーザー判断後、選択 option の設計に従い実装（env ゲート既定 OFF＋決定論ゲート 16496 フレーム＋切り戻し＋VS 2P 観測証拠＋.114 ホストゲート前提はfb92e1c 設計を維持・変更なし）。
 
 ## Verification
 
