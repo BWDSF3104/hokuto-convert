@@ -272,6 +272,11 @@ PS2X_RDRAM_WRITE_TRACE_RANGE=0x30ba48-0x30ba4c
 - **D2 E1 KI-42 rec page trace**: sampling-only（**推奨・既定**）vs window 配線実装（runGapTest path のみ 7858/7911 → localplay path 配線＝実装工数）後短窓 trace。「who」が要れば配線。
 - **D3 周期 full snapshot 間隔 N**: semantic state 実装 parameter（未決定・実装判断へ引き継ぎ・仕様項は task 項目2 監査補足 (iv)）。
 
+**現状と次手順（2026-12-19 整理・判断点はユーザー判断のまま）**:
+- **D1（perf probe build 出力）**: 現状 = 実質 **(b) 判定 exe 別出力**（perf probe／per-PC run は .114 judge build `release_ltcg_114`・判定ツリー非上書き）。次手順: perf baseline 一致性を最優先するなら (a) release ツリー増分上書きへ切替の可否をユーザー判断（env OFF inert 保証＋manifest 記録前提）。
+- **D2（E1 KI-42 rec page trace）**: 現状 = **sampling-only（推奨・既定）採用済**（onset＋側特定・sampling-first）。次手順: 「who」trace が要れば window 配線（runGapTest path 7858/7911→localplay 配線・実装工数）後短窓実行。
+- **D3（周期 full snapshot 間隔 N）**: 現状 = **未決定**（semantic state 実装 parameter）。次手順: 実装判断へ引き継ぎ（N=10 周期checksum 設計・`decisions/2026-12-16-periodic-checksum-n10-design.md` とは別 parameter・混同しない）。
+
 ## 5. 現状（2026-12-18 時点・本 runbook 作成時の検証結果）
 
 - **.114**: 05:49 JST precheck PASS 時点で design offsets verify 実行済（E1-E4 全 offset readable=True・extended audit field 含む .104 で再検証）→ 06:01 JST precheck **FAIL**（recording-active）→ **.114 再実行は延期**（precheck PASS 時に再実施・dump は byte-identical 確認済のため .104 結果は transitive に有効）。

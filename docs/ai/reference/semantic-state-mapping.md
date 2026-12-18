@@ -1016,3 +1016,28 @@ slot struct の生成元／type_sub（type_entry+0x34）の content／+0x70 の 
 - **静的 dead end（runtime 証拠要）**: 項目2 rec+0x64 乖離原因（116 writers・静的切り分け不能）＋ type table base [0x30BA48] 書き込み元（access pattern 不明）→ **最小 runtime ログ設計完成**（offset／timing／判定条件・probe 未実施）。
 - **未確認（維持）**: field **意味**（+0x18/+0x5c/+0x68/+0x70・機構のみ確定）／template static 性（scheme(b) 成立条件・write-trace 要）／+0x24 bit4 clear 条件／tick の意味／window cap 以降の extent／cross-machine portability（2 台コンソール）。
 - **field 意味確定しない・runner 変更なし・probe/build/既定化なし・scheme (a)/(b) 採用しない・units/scale secondary・七星 lamp 保留維持**。
+
+## field 意味確定の残件棚卸し＋確定手順・判定基準（2026-12-19・展望段階・probe 未実施）
+
+**残件（機構のみ確定・意味未確定）**:
+| 対象 | 現状 | 確定手順 | 判定基準 |
+|---|---|---|---|
+| record/slot field +0x18/+0x5c/+0x68/+0x70 | 機構のみ（+0x5c=tick 既知・他は推測） | frame-tagged 入力（walk/attack/jump）と field delta の相関 | 既知アクションと一貫変動＋≥2 run 再現 |
+| Step3 関数意味（0x2920a0 順序／0x292d10 push／0x293d10 float→固定／0x25bc20・0x26da60 getter／0x290f30・0x297c60 accessor/スキャン） | 推測（静的解析） | 呼出文脈（引数・戻り値・consumer アドレス）の runtime 追跡 | 入出力が推測意味と整合＋consumer 状態と対応 |
+| 位置候補 0x1E55E2C/34（P1）・0x1E5445C/64（P2 x 確定）・mirror 0x00A8xxxx | P2 x 軸確定・P1 軸未・mirror 大小関係未 | walk 方向別（E7 LEFT/E8 RIGHT）delta 符号＋mirror 対応 | 方向依存単調 delta＋mirror=round 対応（4 件確認拡張） |
+
+**確定手順（共通）**: Step 4 アドレス級動的安全認（walk シナリオ・frame-tagged 入力・rdram dump diff・page 級スキャン）を継続。静的候補は接近移動で変動する位置状態ではないため、動的証拠（差分）で昇格する。
+
+**判定基準**: 意味確定＝(a) 既知アクションと一貫変動（方向依存単調）＋(b) ≥2 run 再現＋(c) mirror/派生関係確認。未充足は「推測」維持・昇格しない。
+
+## cross-machine portability 検証計画（2026-12-19・展望段階・実施なし）
+
+**現状**: v5≡step2_Ph（同一 config・both 2P）移植・決定論的 heap・.114 cross-host identical（host copy・独立 instance でない）。**cross-machine（2 台コンソール／.104↔.114 独立 instance）は未検証**。
+
+**前提条件**: 同一 exe/build（manifest 照合）・同一 asset/config・`PS2X_SCHED_DETERMINISTIC=1`・timing 非依存（frame 駆動）・録画プロセス非接触（.114 ホストゲート）。
+
+**手順**: (1) machine A で battle run→semantic state dump＋state hash。(2) machine B で同一 config run→dump＋hash。(3) 両 hash＋semantic field 比較。(4) 不一致時: timing/CPU 依存か state 依存か config 依存かに切り分け（per-frame hash 系列の乖離 frame 特定）。
+
+**判定基準**: 全 field＋state hash が machine 間一致＝portable（cross-machine 決定論性・D2 相当）。乖離＝not portable・乖離 frame と field を記録して原因（timing vs state vs config）を切り分け。
+
+**失敗時切り分け**: 乖離が walk/入力同期窓に集中＝timing/同期依存；boot/初期化に集中＝config/heap 依存；battle 全体＝state 依存。各ケースで次の計装（per-frame hash・field dump）を追加して局別。

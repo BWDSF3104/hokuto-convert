@@ -40,6 +40,20 @@ probe の実測（task 2026-12-17-post-c1-step-prof-probe・seat 平均 ms/frame
 
 **主候補**: A（測定・次工程）→ B/C（A の結果で選定）。**D は保留**（game ロジック変更・決定論リスク過大）。**single-only の案は無し**（dispatch は guest 実行でオンライン／シングル共通）。
 
+### 候補D（呼出頻度削減）見込み具体化（2026-12-19・展望段階・コード実装なし）
+
+**内訳**: scheduler invocation ≈98/回/frame × invocation あたり ≈87 guest ブランチ ≈ **8578 guest ブランチ/frame**（battle 窓 141.5M・invocation ~49.7us）。guest 実行の制御流で決定されるため host 側 batch（機構分＝候補B）は回数を減らさない。
+
+**削減可能な呼出（algorithmic・guest ロジック変更を伴う）**: hot ユーティリティ（上位10≈dispatch share 44%）が頻出呼出の的:
+- 0x2920a0 順序付け／選択（13.1%）・0x292d10 スタック push（8.0%）・0x293d10 float→14bit 固定小数変換（6.6%）・0x290f30/0x297c60 accessor／スキャン。
+- 削減手段: 純粋関数の memoization（0x293d10 変換・0x2920a0 順序）、accessor キャッシュ（0x290f30）、per-frame スキャンの batching。
+
+**効果推定**: dispatch 5.095ms/F。hot 上位 Elimination 上限 ≈0.44×5.095≈2.2ms/F（非現実的）。memoization/キャッシュの hit 率は per-frame 入力変動（座標・状態変化）により low → 現実的 H≈10-30% なら ≈0.22-0.67ms/F（不確実・上位）。**呼出回数削減は機構分（B・4%）も同時に減らす**が、guest 制御流変更を伴うため限定的。
+
+**決定論への影響**: **Very high**（guest 状態進化・制御流の変更）。state hash ON==OFF＋rollback test 必須。
+
+**推奨（判断事項・未実施）**: **D は保留維持（低優先）**。理由: 効果限定的（guest ロジック律速・per-frame 入力変動で memoization hit 率低）＋決定論リスク過大。B（機構分）／C（codegen・上位 inclusive PC）が優先。着手する場合のみ 0x293d10（純粋変換）の memoization を env ゲート＋決定論ゲート付きで probe。
+
 ### 限界と次工程
 
 - **限界**: 現計装は周波数ベース（disp_top＝count・時間なし）。per-PC の時間分解は per-PC timing 計装で計測中（下記）。invocation 49.7us の内訳（関数本体 vs 機構）は per-PC timing で分割予定。
