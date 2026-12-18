@@ -52,3 +52,17 @@
 - 非同梱: third_party（上記・復元必須）・ビルド生成物（bin/intermediate 等・build 時に再生成）。
 - 判定 exe・canonical build ツリー（`scratch/build/PS2Recomp_unified_release_ltcg` 等）は本取込の影響を受けない（取込は `vendor/new-ggpo` の作成のみ）。
 - 新規ファイル追加時は main repo `.gitignore` の `vendor/**` 規則に飲み込まれていないか `git check-ignore -v` で確認する（AGENTS.md 落とし穴対策・新GGPO版は negation 追加済み）。
+## vendor/unified 正典同期の手順＋判定基準（2026-12-19・**凍結中・実施タイミングは判断事項・実施しない**）
+
+**現状**: `vendor/unified/PS2Recomp` は凍結済み pre-semantic スナップショット（最終同期 `b941d5d`・2026-12-16・semantic 導入前）。同期はユーザー決定 2026-12-18 で見送り（タイミング別途判断）。現行の同期先は `vendor/new-ggpo`（scratch→new-ggpo・マイルストーン時）。
+
+**手順（凍結解除時・実施しない）**:
+1. 事前: `git -C scratch/vendor_unified/PS2Recomp log --oneline` で同期対象 commit を確定・nested repo は clean。
+2. `robocopy scratch\vendor_unified\PS2Recomp vendor\unified\PS2Recomp /E /XD .git third_party`（exit 1=成功）。生成物・third_party は repo 非同梱規約維持。
+3. tracking scope: unified はソース追跡（345 ファイル）。generated/register/ヘッダの追跡可否は new-ggpo と同じく .gitignore negation で決定。
+4. `git check-ignore -v` で新規ファイルの飲み込み確認（AGENTS 落とし穴対策）。
+5. commit+push（main repo・vendor nested は push 禁止維持）。
+
+**判定基準**: ファイル数一致・only_in_src=0・only_in_dst=0・SHA256 per-file mismatch 0（`import_verify` パターン）・代表ハッシュ（semantic_state.cpp/ggpo_session.cpp/generated part_000/register_functions.cpp）SAME・判定 exe/canonical build ツリー非影響（同期はスナップショットのみ）。
+
+**タイミング**: ユーザー判断（凍結解除の明示指示まで着手しない）。

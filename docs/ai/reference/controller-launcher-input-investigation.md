@@ -78,3 +78,16 @@
 - controller_map: `src/lib/ps2_controller_map.cpp:139-164,166-252,254-320,322-363`・`CMakeLists.txt:414-416,678-681`。
 - device 列挙: `src/launcher/launcher_win32.cpp:67-71`・`launcher_win32.h:112-116`。
 - .NET launcher: `tools/launcher/Launcher.cs:46,74,188-190,211,442-443,476-479,560-573`・`tools/launcher/build_launcher.ps1`。
+## 設計準備具体化（2026-12-19・展望段階・コード実装なし・実装ゲート待ち）
+
+**現状棚卸し（要約）**: 経路=SDL_GameController（主）＋raylib keyboard fallback＋優先鏈 injected>auto-op>scenario>hid>keyboard。複数割当=controller_map.ini comma-separated OR 対応済・UI なし。device 列挙=C++ launcher EnumerateControllers（keyboard/mouse 除外）・.NET launcher は _tbPadVidPid のみ。seat AUTO=未実装（_cbSeat 2 項）・NAT ランデブーは seat 交渉せず（クライアント宣言）。**タイミング競合**: charselect-sync（LOCAL phase・seat role 要）が NAT resolve（battle entry）より先 → seat 確定を前倒しする仕組み必須。
+
+**優先順位案（推奨・理由付）**:
+1. seat AUTO（Launcher.cs＋交渉）: 対戦の基盤・他項目の前提。
+2. device list dropdown＋ボタン割当UI（.NET）: 汎用 device 入口・EnumerateControllers 移植で低リスク。
+3. 自動マッピング: device 適応・UI 確認（2 の後段）。
+4. 同一ボタン複数割当 UI: ini 対応済・UI のみ（最小工数）。
+5. キーボード（controller_map token 追加）: 一貫性。
+6. アケコン raw joystick/DInput: 実機確認後（SDL 認識外 device・最後に）。
+
+**決定論への影響**: 入力経路拡張（device/keyboard/自動マッピング）は config 層で per-frame mask を変えない→決定論中立（mask は frame-locked・csSync 両 seat 一致）。seat AUTO は seat/port/role を決定するが両 seat 整合なら決定論維持。**リスクは交渉タイミング競合**（seat 確定が charselect-sync より遅れると role 不整合）→ 前倒し必須。実装は env ゲート既定 OFF＋決定論ゲート（ON/OFF cross-run）＋切り戻し。

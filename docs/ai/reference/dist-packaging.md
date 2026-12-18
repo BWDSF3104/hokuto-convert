@@ -58,3 +58,13 @@
 - `docs/ai/decisions/2026-12-16-c1-ee-timer-lazy-evaluation-probe.md`（probe 状態・ゲート結果）
 - `tools/dist/package_online.ps1`／`tools/dist/verify_zip_identity.ps1`／`tools/dist/collect_failure_logs.ps1`
 - `docs/ai/tasks/2026-12-16-dist-package-zip-verify.md`（本整備の task file・検証記録）
+
+## 8. 現行構成での再作成手順＋検証基準（2026-12-19・展望段階・実施しない・判断事項）
+
+**差分（2026-12-16 pkg 以降）**: semantic state 既定ON（binary 既定・settings.ini/bat 変更不要）・新 charselect asset（`asset_charselect_vs2p_p2.bin`・StateLoadAt=4200）・ランチャーからオンライン選択起動。
+
+**手順**: `package_online.ps1 -OutName hokuto_online_<yyyyMMdd>`（既存 exit 3）→ charselect asset 同梱（runner_config・README に StateLoadAt=4200 と状態明記）→ settings.ini BOM-less・[nat] mode=off・semantic キーなし → README にオンライン選択起動 → zip（SHA256）。
+
+**検証基準**: verify_zip_identity.ps1 ALL_MATCH（mismatches=0）／zip 内 exe SHA256=build manifest 一致／**zip 内 exe 実起動 run**: boot 完走 exit 0・charselect asset load ok=1・online 時 session established＋battle（enum=2）・決定論ゲート（state-checksum ON/OFF）一致／GUI/GPU GS 必須（.114 不使用・headless 不可）。
+
+**法的**: private use・ゲームデータ git 非同梱・公開前著作権確認（§4）。
