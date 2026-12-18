@@ -1,8 +1,8 @@
 # post-C1 step分解再プロファイリング probe（内訳・IOP gate sizing・guestホットパス特定・dirty分布同梱）
 
-**Status**: 進行中（性能probe実施承認2026-12-18 runbook §2.0a に従い ON/OFF run＋解析完了: asset 4400 vs2p・target 22000・loopback 2seat・.104 only。ON=probe env 4変数 STEP_DEEP/FRAME_PROF/PERF_PROBE/SAVE_PROFILE・OFF=inert。両run exit 0・battle entry 5501・loop end 22000 inBattle=1・state-load hash ON/OFF 一致 0xd76f72c411ce136a。glue 脚本 perf_probe_summary_build 新設→probe_summary→perf_probe_judge 判定 FAIL/RE-RUN hard 5/9（RC3/RC4/RC6）。実測 seat avg: step 6.485 ms/F（14s stall outlier 含む）／P2 0.709 w0.007／P1 dispatch 5.095 w0.422 idle 0.230 w0.022／P3 0.369 w0.101／RPC 0.019。phase 合計 6.422＝実測 step 6.485 と残差 −0.063 で整合（分解完備）・固定 target 6.249 とは +0.173 乖離。dispatch 支配的 step 79% 再確認。overhead −4.07% noise 内 ≤3% PASS。決定論ゲート未充足 wrapper state-hash env 未設定）
+**Status**: 完了（probe ON/OFF run＋解析＋判定 FAIL/RE-RUN＋handling 3件決定済 2026-12-18・decision 2026-12-18-probe-verdict-dispatch-mainline。性能残bound 0.35ms shortfall の追跡は dispatch 最適化調査 task へ移管）
 **Date**: 2026-12-17
-**Next Action**: ユーザー判断待ち3件（推奨付）: (1) 正規化 target 是正 — 固定 6.249 post-c1:84 は新semantic構成実測 step 6.485 と乖離するが phase 合計 6.422 は実測 step と残差 −0.063 で整合（分解完備）。推奨: target を実測 step 基準へ更新（乖離は参照値 stale が主因・60fps budget 16.667 とは別枠）。(2) width 超過 P1 dispatch 0.422／P3 0.101 が閾値 0.10/0.02 を超過 — 2seat 同時 CPU コンテンション＋サンプリングノイズ。推奨: 帰属が dispatch 支配 79% で明確なため当面 point 値で解釈し精密 width 要時のみ seat 直列化／サンプル増で再 run。(3) 決定論ゲート未充足 — 推奨: 再 run 時に wrapper へ state-hash env 追加し ON/OFF state hash 一致で計装 nonimpedance を検証。性能残 bound 0.35ms shortfall は dispatch 支配的再確認を踏まえ perf-shortfall-candidates task へ反映。tooling は検証済（online_battle_start hashtable 修正・probe_battle_run wrapper・perf_probe_summary_build）
+**Next Action**: 本 task の残作業なし。次主線は dispatch 最適化調査（task 2026-12-18-dispatch-optimization-investigation・一次分解完了: dispatch 5.095ms/F=step79%・hot 小ユーティリティ同定・候補4方向提示・per-PC timing が次工程・build 判断要）へ移行。
 
 ## 意図 / 背景
 

@@ -180,7 +180,7 @@ PS2X_RDRAM_WRITE_TRACE_RANGE=0x30ba48-0x30ba4c
 - env gate `PS2X_STEP_PHASE_PROF=1` 既定 OFF・inert（post-c1:82）。roll back = 計装除去。
 - **build = release LTCG**（perf 妥当性・dev exe は性能比較禁止 2026-12-01 rule）→ **D1**（§4: 判定 exe 別出力 vs release ツリー増分上書き・env OFF inert 保証・past practice post-c1:42 = release ツリー）。
 - **nonimpedance ゲート**: state hash＋demo host_avg A/B（AGENTS FPS rule）；P1 overhead <1-3%（rdtsc batch＋1/61 sampling）。
-- **正規化不変条件**: sum(phases)+idle == step **6.249 ms/F**（post-c1:84）。
+- **正規化不変条件**: sum(phases)+idle == step（**実測 step 基準・runごと**）。歴史的参照値 6.249 ms/F（post-c1:84）は **superseded** — 新 semantic 構成の実測 step（2026-12-18 probe: 6.485 ms/F・phase 合計 6.422 と残差 −0.063 で整合）と乖離するため per-run 実測へ更新（decision `2026-12-18-probe-verdict-dispatch-mainline` §1・ユーザー決定 2026-12-18）。§2.5 の「6.249」参照は実測 step 基準で読み替える（width 超過の解釈は同 decision §2: 当面 point 値・精密 width 要時のみ再 run）。
 - 所要/probe: build ~15-30 分＋run 2×~270s（ON/OFF ゲート・22000 frame）＋解析 ~10-20 分 = **~30-55 分**。
 - 現行 band（着弾地点）: dispatch+idle ∈ [3.61,5.31]（width 1.70）・transfer+GS 0.909 whole-run（battle width 0.303）・iopFlush ∈ [0,0.708]（量子化）・RPC 0.035（post-c1:92）。
 
