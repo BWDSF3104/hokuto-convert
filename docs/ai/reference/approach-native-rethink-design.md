@@ -47,7 +47,7 @@
 2. **dirty page 分布（probe 同梱）**: 183 pages/frame（0.75MB）の**ページ分布未計測** → 毎 frame の active 状態集合を特定（step 分解 probe と同一 run で計装可能）。
 3. **checksum 範囲絞り込み**: rdram をサブレンジ分割 hash → 乖離 onset の範囲特定（bisect ツール pattern 既存・IR1b/bracket2 の onset bracket 手法流用）。
 4. **静的解析（Ghidra）**: BSS グローバルの symbol 化（IR1 4領域は previously 見送り＝headless 工数が cheap でない・**state 抽出の要的領域に絞れば再評価価値あり**・推測は推測と明記）。
-5. **既知の構造情報**: record manager **0x2FC4C0**（record 236B・link +0x5E parent/+0x60 first child/+0x62 next sibling）＝ゲームオブジェクト状態の所在・scene enum 0x30bfc1・dlmalloc 0x2C7ED8/game allocator 0x3088D0（AGENTS.md 必須住所）。
+5. **既知の構造情報**: record manager **0x2FC4C0**（record 236B・link +0x5E parent/+0x60 first child/+0x62 next sibling）＝ゲームオブジェクト状態の所在・scene enum 0x30bfc1・dlmalloc 0x2C7ED8/game allocator 0x3088D0（`reference/mandatory-addresses.md` — 2026-12-18 AGENTS.md から移設）。
 
 ### 3.3 漏れの検出（移行期完全性検証・ユーザー要求）
 
