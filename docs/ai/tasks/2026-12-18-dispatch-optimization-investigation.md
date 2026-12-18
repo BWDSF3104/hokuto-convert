@@ -204,6 +204,8 @@ probe の実測（task 2026-12-17-post-c1-step-prof-probe・seat 平均 ms/frame
 
 ### asset mode 誤認の訂正と恒久対策（2026-12-19 ユーザー訂正・判定不使用記録）
 
+> **superseded（2026-12-19 後続節参照）**: 本節の「DOWN 1 回 = VS CPU」「旧 asset = VS CPU 由来」「probe run = VS CPU 前提」「上限 0.897 = 参考値降格」はメニュー自動連打モデルで再訂正済み。正確な mode 帰属は後記「メニュー自動連打モデルと asset mode 再訂正」を正とする。
+
 **実物確認**:
 - メニュー順 = ARCADE / VS CPU / VS 2P / TRAINING / SURVIVAL / HISTORY / OPTION / QUIT。メニュー表示時の既定ハイライトは **ARCADE**。
 - acquire 脚本の入力は DOWN@3000 **1 回** = ARCADE→VS CPU（**VS 2P ではない**）→ sset_charselect_vs2p_p2.bin は **VS CPU 由来** asset（名称は誤名）。
@@ -227,3 +229,25 @@ probe の実測（task 2026-12-17-post-c1-step-prof-probe・seat 平均 ms/frame
 - online_battle_start: -P1Input/-P2Input パススルー追加（seat 単位 -InputScript 中継）。
 - f1/dma/candb 脚本: 新 asset path へ差し替え（docs/ai/tmp = gitignore throwaway・commit 対象外・記録は本節）。
 - 旧 asset file はそのまま保全（誤名記録: 実体 VS CPU 由来・past run 用）。
+
+### メニュー自動連打モデルと asset mode 再訂正（2026-12-19・capture 証拠・恒久）
+
+**証拠（capture + zoom + pixel 検証・`docs/ai/tmp/menu_zoom.py` / `menu_highlight_check.py`）**:
+
+- **DOWN×0（acq2・pid 9248・exit 0）**: f3400 ハイライト = **ARCADE**（zoom 実視：ARCADE のみ明色・他は暗色）→ メニュー既定ハイライト = ARCADE（item 1）確定。
+- **DOWN×2 = 75f hold ×2（acq1）**: f3400 ハイライト = **SURVIVAL**（item 5）→ 2 entry で **4 move** → **75f hold 1 回 ≈ 2 move（自動連打）**。
+- **旧 acquire（DOWN×1 = 75f hold ×1）**: 2 move → ARCADE→VS 2P → **旧 asset_charselect_vs2p_p2.bin = VS 2P 由来**（名称は正しい。前節「VS CPU 由来」は連打を無視した誤り）。整合証拠: 旧 asset load run（f1_vs2p_off1）の f4300 charselect = **CHALLENGER 2 名 + 2P 面板 RAOH**（2P 人間選択画面）＝VS 2P と整合。
+- **acq3（短タップ 15f ×2・pid 19104）**: 連打 kick-in 未満 = 1 move ×2 → VS 2P。menu capture f3200/3300/3400 = VS 2P ハイライト証拠（検証後採用）。
+
+**mode 帰属再訂正（切り分け更新）**:
+
+- **旧 asset（asset_charselect_vs2p_p2.bin）= VS 2P** → probe_charselect_on/off（per-PC ON/OFF・機構分 4.04%・**検証済み上限 0.897ms/frame**）は **VS 2P 実測 = 有効**（前節の「参考値降格」は取り消し）。候補B の判定上限 0.897ms/frame は VS 2P 基準として維持。
+- **f1_vs2p_off1 = VS 2P run**（停止・判定不使用は維持だが mode 前提は正しい）。
+- **f1_base_dev1 = ARCADE**（nav なし = 既定ハイライト）→ 参考値区分は維持。
+- **acq1 asset（asset_vs2p_charselect_p2.bin v1）= SURVIVAL**・acq2 = ARCADE: いずれも判定未使用・acq3 の VS 2P asset で上書き（v1 capture は `capture_survival_v1_downdown2`・acq2 は `capture_arcade_v0_downdown0` へ保全済）。
+- 候補B A/B・f-1 OFF/ON は **acq3 asset（VS 2P・menu highlight 証拠付き）** で実行（スクリプトは既存 path 向きのまま）。
+
+**恒久対策（更新）**:
+
+- acquire 脚本: **短タップ ×2（3000:3015@DOWN|3060:3075@DOWN）**＝連打 kick-in 未満で正確 2 move。capture = menu f3200/3300/3400（VS 2P ハイライト証拠）＋charselect/battle 窓。hold（75f）入力は mode が連打量依存で再現しないため禁止。
+- probe wrapper 既定 P1Input は **短タップ ×2（3000:3015@DOWN|3060:3075@DOWN）へ修正済**（自然 boot run 用）。**state-load run では load 前 input は無効**（load 4200 が state を上書き）ため mode は asset が決定する。

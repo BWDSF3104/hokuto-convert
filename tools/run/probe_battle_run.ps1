@@ -55,10 +55,12 @@ param(
     [string]$StateLoadPath = "scratch/runs/vs2p/asset_vs2p_charselect_p2.bin",
     [switch]$DevExe,
     # Per-seat menu navigation input (forwarded to online_battle_start -P1Input/-P2Input).
-    # Default P1 script moves the menu highlight ARCADE -> VS CPU -> VS 2P (DOWN x2)
-    # before the START@3500 menu confirm (user correction 2026-12-19: default highlight
-    # is ARCADE; one DOWN lands on VS CPU, not VS 2P).
-    [string]$P1Input = "3000:3075@DOWN|3100:3175@DOWN",
+    # Default P1 script moves the menu highlight ARCADE -> VS 2P with two SHORT taps
+    # (15-frame holds = 1 move each). Corrected 2026-12-19 (capture-verified): default
+    # highlight is ARCADE and a 75-frame hold auto-repeats (~2 moves), so the old
+    # DOWN x2 hold script landed on SURVIVAL; short taps keep the selection exact.
+    # Only relevant for natural-boot runs; state-load runs take their mode from the asset.
+    [string]$P1Input = "3000:3015@DOWN|3060:3075@DOWN",
     [string]$P2Input = ""
 )
 $ErrorActionPreference = "Stop"
