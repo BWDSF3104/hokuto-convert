@@ -1587,8 +1587,14 @@ void Ps2GgpoSession::printTimingSummary() const
     // PS2X_STEP_DEEP probe (task post-c1-step-prof-probe): one-shot [step-deep]
     // breakdown dump (dispatch hist / RPC traffic / dirty distribution; inert unless set).
     ps2FrameProf::dumpStepDeep();
+    // PS2X_PERF_PC_TIME probe (task 2026-12-18-dispatch-optimization-investigation):
+    // one-shot [step-deep] pc_time dump (per-target-PC execution time + mechanism
+    // split; inert unless set).
+    ps2FrameProf::dumpPerfPcTime();
     // Remainder breakdown probe dump (inert unless PS2X_REMAINDER_PROF is set).
     _runtime.dumpRemainderProfile();
+    // PS2X_DMA_PROF payload probe dump (inert unless set; task dispatch-optimization).
+    ps2_dma_prof::dump();
 }
 
 // --- Stall countermeasure implementations (E/F/A3; task 2026-12-17) ---------

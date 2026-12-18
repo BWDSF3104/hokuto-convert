@@ -26,6 +26,18 @@ namespace ps2x::iop::detail
             return enabled;
         }
 
+        // PS2X_REMAINDER_F1 (f-1 owned transition flag; save-redesign-candidates §5.1):
+        // set m_ownedDirty only on an actual bitmap transition (0->1 or 1->0). The
+        // unconditional flag makes repeated same-value writes suppress the
+        // remainder-delta owned skip forever (measured: skip never fires while owned
+        // content is static, 0/3000 changed frames). Cached static bool = resolved
+        // at first use (session start); OFF = unchanged behavior (rollback = env unset).
+        bool f1TransitionFlagEnabled()
+        {
+            static const bool enabled = std::getenv("PS2X_REMAINDER_F1") != nullptr;
+            return enabled;
+        }
+
         bool takeInputDiagSlot(int &remaining)
         {
             if (remaining <= 0)
@@ -374,8 +386,21 @@ namespace ps2x::iop::detail
     {
         if (address > RamSize || size > RamSize - address)
             return;
-        std::fill(m_owned.begin() + address, m_owned.begin() + address + size, uint8_t{1});
-        m_ownedDirty = true;
+        if (f1TransitionFlagEnabled())
+        {
+            uint8_t *const beg = m_owned.data() + address;
+            const bool changed = std::any_of(beg, beg + size, [](uint8_t v) { return v != 1u; });
+            std::fill(beg, beg + size, uint8_t{1});
+            if (changed)
+            {
+                m_ownedDirty = true;
+            }
+        }
+        else
+        {
+            std::fill(m_owned.begin() + address, m_owned.begin() + address + size, uint8_t{1});
+            m_ownedDirty = true;
+        }
     }
 
     bool IopMemory::isHardwareAddress(uint32_t address) const
@@ -606,10 +631,23 @@ namespace ps2x::iop::detail
                                         { return candidate.address == address; });
         if (block == m_allocations.end())
             return false;
-        std::fill(m_owned.begin() + block->address,
-                  m_owned.begin() + block->address + block->size,
-                  uint8_t{0});
-        m_ownedDirty = true;
+            if (f1TransitionFlagEnabled())
+            {
+                uint8_t *const beg = m_owned.data() + block->address;
+                const bool changed = std::any_of(beg, beg + block->size, [](uint8_t v) { return v != 0u; });
+                std::fill(beg, beg + block->size, uint8_t{0});
+                if (changed)
+                {
+                    m_ownedDirty = true;
+                }
+            }
+            else
+            {
+                std::fill(m_owned.begin() + block->address,
+                          m_owned.begin() + block->address + block->size,
+                          uint8_t{0});
+                m_ownedDirty = true;
+            }
         m_allocations.erase(block);
         return true;
     }

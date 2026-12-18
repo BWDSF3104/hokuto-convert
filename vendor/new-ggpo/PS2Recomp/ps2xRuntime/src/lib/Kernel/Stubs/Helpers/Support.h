@@ -1415,6 +1415,8 @@ namespace
 
     int32_t submitDmaSend(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime, bool preferNormalCount)
     {
+        // PS2X_DMA_PROF payload probe: submit-total span guard (observation-only).
+        const ps2_dma_prof::SubmitGuard dmaProfGuard;
         if (!runtime)
         {
             return -1;

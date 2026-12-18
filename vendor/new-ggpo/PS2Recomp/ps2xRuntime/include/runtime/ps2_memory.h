@@ -580,4 +580,48 @@ public:
     void queueCompletedDmacCause(uint32_t cause);
 };
 
+// PS2X_DMA_PROF (sceDmaSend payload breakdown probe; task
+// 2026-12-18-dispatch-optimization-investigation): observation-only counters for
+// the submitDmaSend payload split (submit / process / gif section / vif section).
+// Cached bool gate = session-start resolved; OFF = no clock reads, no accumulation
+// (rollback = env unset). Single-writer (guest executor thread) plain counters.
+namespace ps2_dma_prof
+{
+    struct Counters
+    {
+        uint64_t submitNs = 0;
+        uint64_t processNs = 0;
+        uint64_t gifNs = 0;
+        uint64_t vifNs = 0;
+        uint64_t calls = 0;
+    };
+
+    Counters &counters();
+    bool enabled();
+    uint64_t nowNs();
+    void dump();
+
+    struct SubmitGuard
+    {
+        bool on = false;
+        uint64_t t0 = 0;
+        SubmitGuard()
+        {
+            on = enabled();
+            if (on)
+            {
+                t0 = nowNs();
+            }
+        }
+        ~SubmitGuard()
+        {
+            if (on)
+            {
+                counters().submitNs += nowNs() - t0;
+                ++counters().calls;
+            }
+        }
+    };
+}
+
 #endif // PS2_MEMORY_H
