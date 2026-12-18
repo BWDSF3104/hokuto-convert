@@ -8,8 +8,9 @@ PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉�
 
 ## 現行ソースツリー（宣言）
 
-- repo 正典ソーススナップショット: `vendor/unified/PS2Recomp`（2026-12-07・ゲート承認済み着地・commit 6be68ff）。生成物（`generated/`・`register_functions.cpp`・`ps2_recompiled_functions.*`）と `third_party/` は repo 非同梱（`.gitignore` 除外・third_party は由来と SHA256 バイト同一検証済み 378/378）。
-- build/edit 作業ツリー: `scratch/vendor_unified/PS2Recomp`（生成物 + third_party を含む・runner ビルドはこちら）。同期方向: scratch（編集元）→ vendor/unified（正典スナップショット）をマイルストーン時。scratch ツリーを repo の主ツリーへ昇格しない。
+- **新GGPO版（現行作業ソース）**: `vendor/new-ggpo/PS2Recomp`（2026-12-18 に作業ツリー b446f36 状態から取込・main repo 追跡 372 ファイル・生成物 C++17＋register/ps2_recompiled_functions＋生成ヘッダ＋hand-written runner ソース＋ps2xStudio Font 同梱）。**third_party は非同梱**（復元手順＋SHA256 検証: `docs/ai/reference/vendor-new-ggpo.md`）。位置づけ・運用規則（改修は新GGPO版側・正典と混ぜない）・manifest 対応は同文書。
+- repo 正典ソーススナップショット: `vendor/unified/PS2Recomp`（2026-12-07・ゲート承認済み着地・commit 6be68ff。以後 2026-12-16 状態 b941d5d まで同期済＝#2a/INPUT_TRACE/C1 世代まで・semantic 前・追跡 345 ファイル）。生成物（`generated/`・`register_functions.cpp`・`ps2_recompiled_functions.*`）と `third_party/` は repo 非同梱（`.gitignore` 除外・third_party は由来と SHA256 バイト同一検証済み 378/378）。**同期はユーザー決定 2026-12-18 で見送り（凍結・タイミング別途判断）**。
+- build/edit 作業ツリー: `scratch/vendor_unified/PS2Recomp`（生成物 + third_party を含む・別 nested repo・push 禁止・runner ビルドはこちら）。同期方向: scratch（編集元）→ vendor/new-ggpo（新管理スナップショット）をマイルストーン時。vendor/unified へは同期しない（凍結）。scratch ツリーを repo の主ツリーへ昇格しない。
 - 旧ツリー（`vendor/crash`・`vendor/fps`・`scratch/vendor`・`scratch/vendor_fps`）は削除済み。履歴文書中の旧ツリーへの言及は当時の記録であり、現行の作業場所を示さない。
 
 ## 続行手順（作業の入口）
@@ -130,7 +131,7 @@ pwsh -NoProfile -File "S:\Documents\Kilo_Commons\Common_Operations\scripts\heavy
 
 - Phase 00〜05 は調査フェーズ。解析報告は統合結果正典・`docs/RECOMPATIBILITY.md`・research 配下に置き、解析スクリプトは tools / docs/ai/tmp、記録は docs/ai に置く。
 - Phase 06 以降（ゲーム本体・ランタイム・ネットコードの本実装）は、ユーザーの明示的な実装開始指示があるまで開始しない。方式選定（Phase 05）まで大規模実装に進まない。
-- **現在地（2026-12-18 時点・ライブ状態は `docs/ai/current-task.tsv`）**: Phase 06 相当の実装＝semantic state 抽出・構造体化（native-first 主線・scheme (b) 再導出）が**実装着手承認済み・実装済**（ホスト側 capture/restore＋旧/新形式切替・ゲスト改変 0 件見込み）。**既定は旧形式**、切替機構は hot path に per-frame overhead を持ち込まない（分岐は起動時／セッション開始時確定・条件充足）。scheme (b) は**本命採用（条件付き）**: 条件 1 static 側充足（runtime 側 coverage は部分 — scope 裁定はユーザー判断待ち）、条件 2 rollback test 進行中、scheme (a)（content 保存）は堅牢代替として保持。旧形式保持点＝タグ `checkpoint/old-format-ggpo-20261218`（c64e205・**指し先変更禁止**）。正典: `docs/ai/decisions/2026-12-18-semantic-scheme-b-adopted-conditional.md`＋`docs/ai/reference/semantic-implementation-design.md`（§6 切替／§7 A/B 基準事前固定／§8 rollback harness）。
+- **現在地（2026-12-18 時点・ライブ状態は `docs/ai/current-task.tsv`）**: Phase 06 相当の実装＝semantic state 抽出・構造体化（native-first 主線・scheme (b) 再導出）が**実装着手承認済み・実装済**（ホスト側 capture/restore＋旧/新形式切替・ゲスト改変 0 件見込み）。**既定は新形式（semantic）・`PS2X_SEMANTIC_STATE=0` で旧形式（2026-12-18 既定化・回帰 ON vs OFF state hash DETERMINISTIC）**、切替機構は hot path に per-frame overhead を持ち込まない（分岐は起動時／セッション開始時確定・条件充足）。scheme (b) は**採用確定＋既定化**: 条件 1 充足（scope 裁定確定: 対戦到達可能 class 全称＋全 id 静的補完）、条件 2 rollback test PASS、scheme (a)（content 保存）は堅牢代替として保持。旧形式保持点＝タグ `checkpoint/old-format-ggpo-20261218`（c64e205・**指し先変更禁止**）。正典: `docs/ai/decisions/2026-12-18-semantic-scheme-b-adopted-conditional.md`＋`docs/ai/reference/semantic-implementation-design.md`（§6 切替／§7 A/B 基準事前固定／§8 rollback harness）。
 - ゲート定義の正典: `docs/PROJECT_SPEC.md` §11・§14・§16、`docs/TEST_STRATEGY.md`、`docs/RESEARCH_RESULTS.md` §9・§10・§11、`docs/ai/decisions/2026-11-26-provisional-architecture-b-with-gates.md`。
 - 各 Phase は客観的な完了条件とテスト結果を要求する。ビルド成功だけで完了扱いしない。
 - G1 相当の旧 heap / record manager blocker は解消済み。現 blocker／run 状態は状況依存の変化情報のため本ファイルへ転記しない（R004 恒久運用の規則）— `docs/ai/current-task.tsv` と `docs/ai/backlog.md` を参照。手順は jump-in / candidate loop 正典参照。

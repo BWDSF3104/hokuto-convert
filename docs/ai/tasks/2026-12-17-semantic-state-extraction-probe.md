@@ -1,7 +1,7 @@
 # 主線2: semantic state 抽出 probe（Semantic State Extraction Probe）
 
 **Date**: 2026-12-17
-**Status**: 既定化完了（回帰 全項目 PASS・2026-12-18）: semantic ON 既定（ユーザー決定）— 実装済（envSemanticEnabled 反転・セッション構築時一度のみ解決・hot path per-frame overhead なし・vendor b446f36 local・push 禁止）＋.114 build（manifest 29d943ba2ecfdf23・flagcheck pass・clean gate PASS）＋回帰 semev_defaultreg 全項目 PASS: Mode A 既定 ON faithful（cfg ON/fidelity=1/leakConj=0/invalid=0/stall なし/load avg 9.0ms/max 13.7ms）、Mode B =0 旧形式 clean（cfg OFF/semantic 行なし）、ON vs OFF state hash DETERMINISTIC（両 seat・85 vblank・全30 field 一致＝既定反転はゲーム状態不変）、step ~8ms/frame（汚染級でない・flush 修正実効）。docs 整合済（design §2.5/§6/table・decision「既定化決定」節＋superseded 注記・mapping）。AGENTS.md「既定は旧形式」は write-protected のため未変更（更新提案・承認待ち）。
+**Status**: 完了
 
 **Next Action**: 本線（既定化）完了・本コミット。任意の非ブロック後続: C11 復帰時乖離 state（149/150/76/77）の action table 照合による身份特定／decision-brief 11b（field 意味）／11e（runbook）。AGENTS.md「既定は旧形式」記述の更新はユーザー承認待ち（write-protected・自己判断で編集しない）。
 ## 目的

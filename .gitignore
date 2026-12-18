@@ -26,6 +26,15 @@ vendor/**/ps2xRuntime/src/runner/ps2_recompiled_functions.cpp
 # tools/build はソース（ビルドツールの置き場）— build/ パターンからの除外を解除
 !tools/build/
 
+# 新GGPO版（vendor/new-ggpo）: 作業中ソースの repo 同梱（ユーザー決定 2026-12-18）。
+# 生成物 C++17（generated/・register_functions.cpp・ps2_recompiled_functions.cpp）と
+# 上流ソースアセット（ps2xStudio/external の Font）を取り込む。third_party は除外規約を維持
+# （復元手順: docs/ai/reference/vendor-new-ggpo.md）。
+!vendor/new-ggpo/PS2Recomp/ps2xRuntime/src/runner/generated/
+!vendor/new-ggpo/PS2Recomp/ps2xRuntime/src/runner/register_functions.cpp
+!vendor/new-ggpo/PS2Recomp/ps2xRuntime/src/runner/ps2_recompiled_functions.cpp
+!vendor/new-ggpo/PS2Recomp/ps2xStudio/external/
+
 # IDE
 .vs/
 .vscode/

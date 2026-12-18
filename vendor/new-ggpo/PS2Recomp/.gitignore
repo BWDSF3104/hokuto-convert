@@ -1,0 +1,29 @@
+# Build artifacts only.
+# new-ggpo version (2026-12-18): unlike the scratch working tree's .gitignore,
+# generated C++17 (src/runner/generated/, register_functions.cpp,
+# ps2_recompiled_functions.cpp), generated headers (include/ps2_recompiled_*.h)
+# and hand-written runner sources are repo-tracked here (user decision 2026-12-18:
+# import the working source as-is; only ISO / extracted assets / build artifacts
+# are excluded). The root .gitignore carries matching negations for
+# vendor/new-ggpo paths.
+# third_party/ is NOT imported (excluded by user decision). Restore it from the
+# origin and verify SHA256 before building - see docs/ai/reference/vendor-new-ggpo.md.
+/bin/
+/intermediate/
+.vs/
+out
+.vscode
+build
+
+*.exe
+*.ilk
+*.exp
+*.log
+*.tlog
+*.ipch
+
+ps2xRuntime/output
+android/app/.cxx/
+android/local.properties
+android/.gradle/
+.idea/
