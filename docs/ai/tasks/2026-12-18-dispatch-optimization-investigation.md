@@ -149,6 +149,34 @@ probe の実測（task 2026-12-17-post-c1-step-prof-probe・seat 平均 ms/frame
 
 **次手順**: ユーザー判断後、選択 option の設計に従い実装（env ゲート既定 OFF＋決定論ゲート 16496 フレーム＋切り戻し＋VS 2P 観測証拠＋.114 ホストゲート前提はfb92e1c 設計を維持・変更なし）。
 
+### 候補B re-target 承認と self-time 会計検証（step 1・2026-12-19・検証済み上限 0.897ms/frame ≥ 0.30 → 実装へ進行）
+
+**承認**: ユーザーが候補B（dispatch/call 機構分オーバーヘッド削減）への re-target を承認（2026-12-19 朝・検証ゲート付き）。候補C は実物照合で反証済み（1138e2b）＝再検討しない。
+
+**per-PC 実物（`scratch/probe_on_seat{1,2}_err.log`・`[step-deep] pc_time` 行）からの再計算**:
+
+| 項目 | seat1 | seat2 |
+|---|---|---|
+| branch_pre_ns（battle 窓） | 241,574,300 | 243,675,600 |
+| branch_pre_samples（=samples_battle・両 seat 一致） | 3,003,457 | 3,003,457 |
+| サンプリング | 1/61（`ps2_runtime.cpp:1939-1940`） | 同 |
+| battle 窓 branch 呼出数 = samples×61 | 183,210,877 | 183,210,877 |
+| 計測窓フレーム数（`[ggpo:state-checksum]` frame 0..16495・両 seat 16,496 行） | 16,496 | 16,496 |
+| branches/frame | 11,106.4 | 11,106.4 |
+| ns/branch（pre_ns÷samples） | 80.43 | 81.13 |
+| 機構分 ms/frame = pre_ns×61÷frames | **0.8933** | **0.9011** |
+| 機構分 share（pre÷(pre+fn)） | 4.036% | 4.069% |
+
+**平均検証済み上限 = 0.8972 ms/frame**（seat1 0.8933／seat2 0.9011）。
+
+**整合性**: branches/frame × ns/branch = ms/frame（11,106.4×80.43ns = 893.3µs ✓・seat2 も同式で整合）。pre_samples == samples_battle（両 seat）→ pre 計測窓 == battle 窓 ✓。
+
+**二重計上チェック（機構分に inclusive 帰属が入っていないこと）**: pre span は t0→t1（targetFn 呼出直前で終了・`ps2_runtime.cpp:3102-3103`）→ ネスト機構分はネスト呼出自身の pre に帰属され、機構分には二重計上なし。判別証拠: fn_ns×61 = 350.4s > battle wall（60fps pacing 換算 ~275s）となりうるのは fn が inclusive（ネスト二重計上）だからのみ。pre×61 = 14.7s ≤ wall ✓（機構分は wall 以内）。
+
+**訂正（記録を実物に整合）**: 従来引用「上限 0.69ms/frame ≒ 80.4ns × 8550 branch/frame」の 8550 はアーケード周波数窓（141.5M branch÷16550 frame）由来。charselect VS 2P 窓の実物は **11,106 branch/frame** であり、検証済み上限は **0.893-0.901ms/frame（平均 0.897）**。0.69 はアーケード窓の参考値としてのみ保持。
+
+**ゲート判定**: 0.897 ≥ 0.30 → **候補B 実装へ進行**（f-1 probe への切替は不発火・切替条件を満たさず）。
+
 ## Verification
 
 （記入）
