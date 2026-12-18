@@ -1,6 +1,6 @@
 # 新GGPO版ソース取込（vendor/new-ggpo 配置・third_party 除外・manifest 対応）
 
-**Status**: 進行中
+**Status**: 完了
 **Date**: 2026-12-18
 **Next Action**: commit/push＋報告後 end
 
