@@ -84,7 +84,7 @@
 - **実装着手承認済（ユーザー指示 2026-12-18）** — 条件: (1) 旧/新形式切替（env/設定・既定＝旧形式・新形式は env OFF 既定・既定化は別判断・タグ `checkpoint/old-format-ggpo-20261218`＝旧形式保持点・§6）(2) 切替機構／旧経路保持が新旧いずれの実行でも余分な per-frame overhead を持ち込まない（分岐は起動時／セッション開始時確定・hot path なし・§7 A/B 判定基準 **実装前に事前固定済**）(3) rollback test を実装とセットで実施（§8・第五批 事前固定基準）＋採用確定条件の充足判定更新。
 - ゲストコード改変は 0 件見込みを維持（ユーザー条件・§3）。必要化した場合は理由・差分・決定論影響・切り戻し・env ゲートを明示してから進める。
 - 決定論ゲート（ON/OFF state-hash 一致等）を各段階で確認（§4）。
-- 採用確定への残条件: 条件1 全面 static 確認（**static 側（全 id 側）は充足済** — 全 231/243 id entry 有効＋frame 間不変＋4 run 横断 byte-identical＋rec+0x70 直接照合全 MATCH＋.114 cross-host IDENTICAL・semantic task 検証準備節参照。runtime 側 class coverage＝P1 13.0%/P2 13.2%・scope 裁定はユーザー待ち）＋条件2 rollback test（**未実施** — §8 harness・コード変更は次工程）。
+- 採用確定への残条件: 条件1 全面 static 確認（**static 側（全 id 側）は充足済** — 全 231/243 id entry 有効＋frame 間不変＋4 run 横断 byte-identical＋rec+0x70 直接照合全 MATCH＋.114 cross-host IDENTICAL・semantic task 検証準備節参照。runtime 側 class coverage＝P1 13.0%/P2 13.2%・scope 裁定はユーザー待ち）＋条件2 rollback test（**未実施** — §8 harness は**実装済**（nested 89bc332・main.cpp rollback block・env `PS2X_SEMANTIC_ROLLBACK_TEST` 既定 OFF・判定行 `[semantic:rollback] verdict=`）・test 実行は A/B 測定完了後の次工程）。
 - 現状態: **設計＋判定基準 事前固定まで完了・コード変更は未着手（次工程）**。
 
 ## 6. 旧/新形式切替機構（実装設計・ユーザー承認 2026-12-18・条件1）
