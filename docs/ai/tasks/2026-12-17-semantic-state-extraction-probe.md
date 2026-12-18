@@ -1,9 +1,9 @@
 # 主線2: semantic state 抽出 probe（Semantic State Extraction Probe）
 
 **Date**: 2026-12-17
-**Status**: 進行中（2026-12-18 scheme (b) 本命採用（条件付き）決定: 採用確定条件＝全面（全action）static確認＋bone再導出rollback test通過／(a) 堅牢代替保持／既定化都度判断・decisions/2026-12-18-semantic-scheme-b-adopted-conditional.md。第一批coverage run完了: 10 run exit 0・E4 SUCCESS 6/6（tsig一定・54群ssig stable）・決定論ゲート5/5 DETERMINISTIC・coverage P1 10.4%/P2 12.3%（class gap残）・C2 E3 FAILはphase駆動stall再解析と整合。条件判定: 条件1部分充足／条件2未実施（host側capture/restore実装要・設計reference/semantic-implementation-design.mdホスト/ゲスト分割・ゲストパッチ0・実装着手指示待ち）。タグcheckpoint/old-format-ggpo-20261218 origin push済（5d69c48・c64e205不変））
+**Status**: 進行中（2026-12-18 実装着手承認: 条件＝旧/新形式切替（env・既定旧形式・タグ保持点・セッション開始時解決・hot path なし）＋A/B基準 事前固定（設計文書§7）＋rollback test セット（§8・ゲストパッチ0期待）。第二批coverage run完了（C6-C9 8run exit0・E4 4/4・ゲート4/4・ブーストid30証拠／ノックダウン既存id／wakeupタイミング不一致C10候補／挑発帰属不能／C9三コマンド156/158/161/162・投げ/stage gimmick未試行）＋静的table列挙（全231/243 id有効＋frame間不変＋4run横断byte-identical＋rec+0x70全MATCH＝mapping:838解消＋.114 IDENTICAL）→ 条件1 static側充足・runtime側coverage P1 13.0%/P2 13.2%・条件2未実施（コード変更は次工程））
 
-**Next Action**: ユーザー判断待ち: (1) 実装着手指示—rollback test（採用確定条件2）はhost側capture/restore＋harness実装が前提（設計正典reference/semantic-implementation-design.md・明示指示まで着手しない） (2) 全面static確認のscope裁定—全id（bounds 231/243・静的table列挙）か対戦到達可能class全称か（第一批P1 10.4%/P2 12.3%・class gap残・C6+入力拡張が補完路） (3) field意味確定（11b） (4) 性能probe P2→P1→P3実施可否（runbook §2・D1判断11e） (5) D2/D3（実施時・11e推奨値付き）。scheme (b) 本命採用（条件付き）は決定済（旧項目(1)決着）。第一批結果はtask file検証準備節参照。spec用意済（実装着手指示後即実装可能）
+**Next Action**: コード変更（次工程）: semantic_stateモジュール＋ggpo_session切替（設計§6・既定旧形式・セッション開始時解決）＋rollback harness（§8）→ build（release LTCG・D1判断・dev exe性能比較禁止）→ A/B測定（§7基準: C-a inertness gate／C-b step Δ≤+0.05／C-c,d save/load Δ≤+0.05,+0.10／C-e peakWS Δ≤+10MB・battle窓22000 loopback・.104 only・各arm≥2サンプル）→ rollback test実施＋採用確定条件充足判定更新。ユーザー判断待ち: scope裁定（推奨＝対戦到達可能class全称＋全id静的補完・static側完了済）＋wakeup C10再試行（任意）＋11b field意味＋11e D1-D3
 ## 目的
 
 native-first 移行（`reference/approach-native-rethink-design.md`）の主線 step2。ゲストコード改変を最小化しつつ、GGPO ロールバックの保存対象を **full rdram snapshot（32MB）から semantic state（主要状態 KB級）へ** 移行する前提として、ゲームの semantic state（位置・体力・タイマ・ゲージ・record 等）のメモリ上の場所（アドレス↔意味）を特定する。目標は完全抽出の証明ではなく **主要状態 KB級抽出＋漏れ検出＋安全網で実対戦 desync しない水準**（ユーザー確定 2026-12-17）。
@@ -1120,10 +1120,44 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 
 **採用条件判定**（ユーザー決定 2026-12-18: scheme (b) 本命・確定条件＝全面static確認＋rollback test 通過）:
 - **条件 1（全面（全action）static 確認）: 部分充足** — 基準 (i) tsig 一定 ✓／(ii) 群 ssig stable ✓（観測 54 群）／決定論ゲート ✓・だが coverage 10.4%/12.3% で class gap 残 → 「全面」は未充足。補完路＝C6+ 入力拡張／静的 table 列挙（type_sub+0x40+id*4 全 id）／他 state asset。「全action」の scope 裁定（全 id か対戦到達可能 class 全称か）はユーザー判断待ち。
-- **条件 2（bone 再導出 rollback test）: 未実施** — host 側 capture/restore＋harness 実装が前提（設計正典 `reference/semantic-implementation-design.md` §2.4＋本 task rollback test 設計 subsection・ゲストコード改変 0 期待）。実装着手は明示指示待ち。
+- **条件 2（bone 再導出 rollback test）: 未実施** — host 側 capture/restore＋harness 実装が前提（設計正典 `reference/semantic-implementation-design.md` §2.4＋§8 harness＋本 task rollback test 設計 subsection・ゲストコード改変 0 期待）。**実装着手承認済（2026-12-18・コード変更は次工程）**。
 - **結論**: (b) 本命採用は記録・**採用確定は未定**（条件 1 部分充足・条件 2 未実施）。**(a) 堅牢代替は保持**（条件失敗時 fallback）。
 
 **タグ記録**: `checkpoint/old-format-ggpo-20261218`（タグオブジェクト `5d69c48`・ユーザー作成・HEAD `c64e205` 上・旧形式 GGPO 実装時の状態）を 2026-12-18 origin へ push（`git ls-remote` で `5d69c485d11e588b16b2ce5543ef23c005564c39 refs/tags/checkpoint/old-format-ggpo-20261218` 確認）。**タグの指すコミットは変更しない**（c64e205 のまま）。
+
+#### 第二批 coverage run 結果＋静的 table 列挙＋.114 cross-host（2026-12-18 完了）＋実装着手承認の記録
+
+**第二批 run**: `semev_cov2_chain`（pid 1616・09:33-09:45 JST）— C6/C7/C8/C9 × ON/OFF＝**8 run 全 exit 0**（log `scratch/semev_cov2_chain.log`・status exit:0・CHAIN SUMMARY 確認＋成果物 mtime/size 実確認: ON 1.17-1.28MB／OFF 66-69KB・ack 済）。run 前 exe＝バッファ化 dev exe 56,126,976B @08:38:19（不変・build なし）。録画非接触・判定 exe 非上書き。入力は CAL コマンド表（本 file 較正フェーズ設計・established 8/10）＋ブースト機構（構え空溜め 10%/cycle・R1 ≥100% 発動・CAL i9 対照）basis:
+- **C6 ブースト dash 溜め**: 構え（214+C）×12 cycle（6400-7085・60f cycle・E2 late window 実績パターン）＋R1 7200-7210・target 7800。
+- **C7 ノックダウン＋wakeup**: 接近＋グレイブシュート（SQUARE+TRIANGLE・CAL i8 launch 実績）7000-7010・P2 wakeup 押し 7300/7500・target 8000。
+- **C8 挑発探索**（入力文書なし・exploratory と明記）: 4 ボタン hold 7000-7030＋R1+R2 hold 7300-7330・target 7900。
+- **C9 コマンド拡張**: 闘気（236+A）／飛衛拳（623+B）／龍撃虎（214+A）窓 7000/7300/7600・target 8200。
+
+**第二批解析**（`docs/ai/tmp/semev_cov2_analyze.py`・analyzer 無変更）:
+- **E4 SUCCESS 4/4**（C6 10 群／C7 16 群／C8 10 群／C9 22 群・全 0 single-sample・tsig 一定）／E2 SUCCESS ×4（tb f=66 guest 書込）／E1 PRE-RUN ×4（既知）／E3: C7/C8/C9 SUCCESS（A=31/12/20）・**C6 FAIL**（stall 全 timer=0＝phase 駆動 stall 再解析と整合・E3 は (b) 核心前提でなく E4 が核心）。
+- **決定論ゲート 4/4 DETERMINISTIC**（C6-C9 ON/OFF・`fields_first_diff={}`・全 30 field 一致・common vblank 78-82）。
+- **class 到達証拠（act id 出現＝独立証拠・意味は未確定 11b・視覚確認は本 run 不在）**:
+  - **ブースト dash: 到達（証拠あり）** — P1 act **30** が R1（7200-7210）直後 **f7202-7249**（n=48）に出現。CAL i9 対照（gauge <100% で R1＝無発動）vs C6（12 cycle 溜め ≥100%＝id 30 出現）の差分＝ゲージ依存発動と整合。確度中〜高。
+  - **ノックダウン: 到達（既存 id）** — P2 launch 連鎖 **71(43f)→77(28f)→79(17f)→94(5f)→96(27f)→0**（f7018-7138・~120 frame）＝グレイブシュート launch→airborne→down→復帰。id 71/77/79/94/96 は第一批既知（C3/C5）→ **ノックダウン固有の新 id は無し**（既存 id で表現）。
+  - **wakeup: 証拠不足（試行済・タイミング不一致）** — P2 は f7138 に既に復帰（96→0）・押し（7300/7500）は復帰後 → wakeup id 未観測。押しは actually P2 攻撃を発生（103@7301・113@7502＝P2 新規）＋P1 hit-react（41@7307・43@7509＝43 は P1 新規）。**C10 候補＝94/96 窓（f7106-7137）内押し**。
+  - **挑発: 試行済（探索 2 パターン）・class 同定証拠なし** — probe A（4 ボタン）＝既存 151 のみ・probe B（R1+R2）＝**新 id 102**（f7302-7335・n=34）出現も挑発帰属不能（入力文書なし・意味未確定）→ 証拠不足記録（推測で埋めない）。
+  - **C9 コマンド拡張: 3 コマンド全到達** — 闘気→**158**（f7016-7030）／飛衛拳→**161＋162**（f7317-7330）／龍撃虎→**156**（f7617-7630）（各 P1 新規・方向列過渡状態 4/5/21/24 も観測）→ CAL established コマンドの runtime 確認。
+  - **投げ／stage gimmick: 未試行（入力・機構文書見つからず）** — 証拠不足として記録・推測で埋めない。
+- **累計 coverage（第一批＋第二批＋seed）**: P1 **30/231＝13.0%**（第二批新規: 30,102,156,158,161,162）／P2 **32/243＝13.2%**（新規: 103,113）。
+
+**静的 table 列挙**（`tools/analysis/semantic_action_table_enumerate.py` 新設・読み取り専用・鎖: tb=[0x30BA48]→type_entry=tb+idx*0x40→type_sub=+0x34→bounds=i16(+0x10)→entry=u32(+0x40+id*4)・rec base P1=0x01E51440／P2=0x01E5152C）:
+- **v5 dump（23）**: 23/23 解決・battle 21 frame（tb=0x1E47E80・pre-battle 5000/5500 は tb=0xABF720 で sub=0 使用不可）→ **P1 231 id／P2 243 id 全 entry 有効ポインタ（zero=0）・frame 間不変（changed=0）**・sub=0x12759E0（bounds 231）／0x1B10200（bounds 243）＝mapping:879 再現。
+- **rec+0x70 vs entry(act) 直接照合**: v5 P1/P2 **各 21/21 MATCH・MISMATCH 0** → **mapping:838/861 未確認項目解消**（「type_sub address 未特定→+0x70 dump 直接照合未実施」）。
+- **cross-run（4 独立 run/dir）**: v5 ≡ step2_Ph（23 frame・MATCH 23/23）≡ step2_J1（16・MATCH 16/16）≡ vs2p_rddump（解決 1 frame・MATCH 1/1）— **P1/P2 全 id byte-identical（CROSS-DIR IDENTICAL）・同一キャラ（P1 (0,0)／P2 (1,1)）・同一 sub/tb アドレス**。
+- **列挙不能（記録）**: sstate_localplay_v3（20）＝tb=0xABF720 だが sub=0（当該 recipe で table 解決不能）／sstate_14h_1（46）＝sub=0＋rec base 不一致（char 読取 30070＝garbage）→ 比較不能。**他キャラ構成（type≠0/1）の dump 不在**（既存 asset は P1 type0／P2 type1 のみ）→ 全 id 列挙は本キャラ構成で充足、他キャラは未充足。
+- **.114 cross-host**: precheck **PASS**（09:41:26 JST・host=DESKTOP-4KSUC1J・cpu 1%・recording=False・free 26,670MB・next_recording 554 分先・verdict=safe-to-launch-114-run）— **SSH 正攻法**: remote 展開コピー `C:\Build\relay\check_remote_host_state.ps1` を ssh 経由実行（canonical＝`tools/run/check_remote_host_state.ps1`・**.104 ローカルで canonical path を実行すると .104 自身を確認する**（local path 実行で host=DESKTOP-2FQON5Q 確認＝2026-12-18 実測）・runbook §0 記載を訂正済）。v5 dump（736MB）＋スクリプトを SMB 転送（`\\192.168.2.114\Build\hokuto_xcheck\`）→ .114 `py` 実行 → レポート **.104≡.114 IDENTICAL（diffs=0・14 行・DIR 行除く）**。録画プロセス非接触。
+
+**条件1 判定更新（採用確定条件「全面（全action）static 確認」に対して）**:
+- **static 側（全 id 側）: 充足** — 全 231/243 id entry が有効ポインタ＋frame 間不変＋**4 run 横断 byte-identical**＋rec+0x70 直接照合全 MATCH＋.114 cross-host 一致。ユーザー推奨 scope「静的 table 列挙で全 id 側を補完」は**完了**。
+- **runtime 側（class coverage）**: P1 13.0%／P2 13.2% 観測・到達 class＝第一批（walk/jump/攻撃/guard/hit-react/entry／必殺 4）＋第二批（**ブースト（証拠あり）**／ノックダウン（既存 id）／必殺 3 コマンド）・**証拠不足**＝wakeup（タイミング不一致・C10 候補）／挑発（帰属不能）／投げ・stage gimmick（文書なし）＋未観測 id 過半（キャラ固有/稀状態・static 側は列挙で充足済）。
+- **scope 裁定**: ユーザー「最終 scope 裁定は結果を見てから」→ 材料は上面・**裁定はユーザー待ち**。推奨＝「対戦到達可能 class 全称」の運用定義（全 id 側は列挙充足済）＋wakeup C10 再試行（任意補完）。
+
+**実装着手承認の記録（ユーザー指示 2026-12-18）**: semantic 実装の着手を許可。条件＝(1) 旧/新形式切替（env/設定・**既定は旧形式**・新形式 env OFF 既定・既定化は別判断・タグ `checkpoint/old-format-ggpo-20261218`＝旧形式保持点）(2) 切替機構／旧経路保持が新旧いずれの実行でも余分な per-frame overhead を持ち込まない（分岐は起動時／セッション開始時確定・hot path なし・**判定基準は実装前に事前固定**＝設計文書 §7・旧形式単独時との A/B 実測: save/load 時間・メモリ・step 時間・基準超過 → 原因＋対策案報告・既定化しない）(3) **bone 再導出 rollback test を実装とセットで実施**（harness 設計＝設計文書 §8・第五批 事前固定基準）＋採用確定条件の充足判定更新。ゲストコード改変は 0 件見込み維持（必要時は理由・差分・決定論影響・切り戻し・env ゲートを明示してから進行）。決定論ゲートを各段階で確認。**A/B 判定基準 事前固定済（設計文書 §7: C-a inertness＝B-old vs A state hash DETERMINISTIC／C-b step Δ≤+0.05 PASS・+0.19 上限・超過 FAIL／C-c save・C-d load Δ≤+0.05/+0.10／C-e peakWS Δ≤+10MB/+30MB／C-f 新形式 reference arm・battle 窓 target 22000 loopback・.104 only・release LTCG・各 arm ≥2 サンプル）**。**コード変更は次工程（未着手）・設計＋基準固定まで完了**。
 
 #### bone/secondary 再導出 rollback test 設計（設計のみ・実装しない・第五批 事前固定基準の統合）
 
@@ -1139,7 +1173,7 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 5. **fallback 発火との対応**: (d) >1% または (a) 不一致 → **bone に uncaptured driver あり** → 選択肢＝(i) bone/secondary ページの capture 追加（dynamic 413B／ページ 4KB／per-player block ~100B 級・KB級維持）or (ii) full-snapshot fallback 許容（高頻度・高コスト）— **いずれを取るかは実装時判断（ここでは決定しない）**。連言発火（full snapshot fallback トリガー (i) restore fidelity 失敗）は本 test の発火率と同一意味論（bone staleness → 漏れ → fallback）。
 6. **prior（第五批・参考・証明ではない）**: オフライン 253 ペア — bone ページ 89.9% stable・entity-static 17 ペア中 16 の bone 変化は全例 gF18/tick（capture 済み）変化を伴い・gF18/tick static で bone 変化 0/253 → 再導出可能の prior favourable。**相関は再導出の証明ではない・本 test で確定（実装時）**。
 
-**実施前提（実装時・本 task では実施しない）**: semantic capture/restore 計装実装（env `PS2X_SEMANTIC_STATE`・既定 OFF・項目2 仕様）＋ rollback 再シミュレーション harness（save@T→restore→同一入力再実行）＋ rdram dump/bone ページ取得チャネル。設計正典: `reference/semantic-implementation-design.md`（ホスト側／ゲストコード改変の分割・ゲストパッチ 0 期待・パッチ追跡テンプレート付き）。**実装ゲート: scheme (b) 本命採用（条件付き）決定済（2026-12-18）・実装着手は明示ユーザー指示待ち**。
+**実施前提（実装時・本 task では実施しない）**: semantic capture/restore 計装実装（env `PS2X_SEMANTIC_STATE`・既定 OFF・項目2 仕様）＋ rollback 再シミュレーション harness（save@T→restore→同一入力再実行）＋ rdram dump/bone ページ取得チャネル。設計正典: `reference/semantic-implementation-design.md`（ホスト側／ゲストコード改変の分割・ゲストパッチ 0 期待・パッチ追跡テンプレート付き・§6 切替機構・§7 A/B 基準・§8 harness）。**実装ゲート: scheme (b) 本命採用（条件付き）決定済・実装着手承認済（2026-12-18・コード変更は次工程）**。
 
 ## 関連
 

@@ -625,7 +625,7 @@
 
 **実装時に通す env ゲート・決定論ゲート**: 抽出は **env ゲート（例 `PS2X_SEMANTIC_STATE=1`・既定 OFF・OFF 時挙動不変）**。実装後は **決定論ゲート（state compare DETERMINISTIC・common range）**＋**semantic hash ∥ full checksum 照合**を通すこと。headless（.114）で回す場合は `reference/headless-seat-feasibility.md` の env ゲート headless（案 A・既定 OFF）と併用。
 
-**実装着手はユーザー判断**（ tonight は設計のみ・実装なし・既定化なし）。
+**実装着手はユーザー判断**（ tonight は設計のみ・実装なし・既定化なし）。**[2026-12-18 更新: 実装着手承認済（ユーザー指示・条件付: 旧/新形式切替 env 既定旧＋A/B 基準 事前固定＋rollback test セット・詳細: `tasks/2026-12-17-semantic-state-extraction-probe.md` 検証準備節＋`reference/semantic-implementation-design.md` §5-§8・コード変更は次工程）]**
 
 **オフライン検証（2026-12-18・`tools/analysis/semantic_state_offline_verify.py`・runner 変更なし・既存 v5 dump 全 23 frame）**: 確定 field 一覧（P1/P2 entity X/prevX/velX/Y/prevY/velY/grounded/action＋timer `0x0030B2BC`＋health `0x00AAED58`/`0x00AB0D78`）を全 frame 抽出し既知確定値と照合＝**grounded/Y 整合 OK**（gnd=1→Y=984・gnd=0→Y<=984・P1 airborne 8215/8225/8240・P2 8315/8325/8340 と弾道整合）。**action 変化点はジャンプ位相と整合**（P1 [0,0x80000,0x90000,0xb0000,0x610000]・entry 5600/settle 6000/jump 8205-8260；P2 同形＋bit0）。**timer**: battle 内（7000+: 68→45）単調減少 OK；**0→68（frame 7000）は battle 開始時 init（pre-battle 5000-6000 timer=0 未開始）＝scenario 正常・field 定義違反でない**。**health**: P1 0→192（entry）安定・P2 0→192（entry）→被弾後 189 安定（17 frame）；**7160=183 の単発 outlier は read-timing transient（hit-flash）＝field 定義エラーでない**（stable=189）。**漏れ検出 blind spot 実証**: 確定 field 外の 1bit 反転（random rdram 0x200000/0x1000000/0x400000＋entity 非 field byte +0x20）で **semantic hash 不変・full crc のみ変化**；確定 field（P1+Y）反転では semantic hash 変化。**→ semantic hash 単独では確定 field 一覧外の全 byte の変化を検出不能（blind spot）; 漏れ検出は「semantic hash 不変 ∧ full crc 変化」の連言で確定 field 外の変化を bound する**（full snapshot fallback と併用）。**units/scale secondary・七星 lamp 保留維持**。
 
@@ -835,7 +835,7 @@ rec+0x04 (type u16・spawn param4) ＋ rec+0x0C bit0 (gender・spawn param5 bit0
 ```
 
 **dump 照合（`step2_field_derivation_check_out.txt`・42/42 valid row MATCH）**: `+0x68 == *(*(rec+0x64)+4) + u16(rec+0x12)*0x10` が全 battle frame・両 player で成立。idle head（0x00AAF9EC/0x00AB1A0C）= state table base そのもの（action=0）／press = base+0x80／air = base+0x90／land = base+0xB0／entry = base+0x610(P1)/base+0xE70(P2)。**per-player base 差（~8KB）= type_entry 差**（P1 type=0・P2 type=1・rec+0x0C bit0 不同 → hash key 不同 → 別 type_entry → 別 state table base）。
-- **+0x70 dump 照合**: obs70 は variant 毎 stable（導出則は static 確定・dump での直接照合は type_sub address 未特定のため未実施 — type_entry+0x34 → type_sub chain の dump 読取は未実施）。
+- **+0x70 dump 照合**: obs70 は variant 毎 stable（導出則は static 確定・dump での直接照合は type_sub address 未特定のため未実施 — type_entry+0x34 → type_sub chain の dump 読取は未実施）。**[2026-12-18 解消: `tools/analysis/semantic_action_table_enumerate.py` — type_sub 特定済（P1=0x012759E0／P2=0x01B10200・bounds 231/243）＋rec+0x70 vs entry(act) 直接照合 4 run 全 MATCH（v5 21/21・step2_Ph 23/23・step2_J1 16/16・vs2p_rddump 1/1 各 player・MISMATCH 0）＋全 231/243 id entry 有効ポインタ＋frame 間不変＋4 run 横断 byte-identical（.104≡.114 IDENTICAL）]**
 - **scheme (b) への含意**: +0x68/+0x70 は **(type, action id) の決定論的関数**として静的確定 → 14v「再導出則未確認」は解消。action id（rec+0x12）・type（rec+0x04/+0x0C）は record 内に既存入り → **pointer 再導出は追加 content 保存なしで可能**。ただし state table base は per-instance heap（~11.2MB band・ELF 外）を指すため、load 時の heap 領域再構築（template 再初期化）が前提になるか、template の static 性が確認が必要（**未確認**）。
 
 #### 静的に確定した範囲／runtime 証拠が必要な範囲（分離）
@@ -858,7 +858,7 @@ rec+0x04 (type u16・spawn param4) ＋ rec+0x0C bit0 (gender・spawn param5 bit0
 
 #### Task 2 未確認
 
-slot struct の生成元／type_sub（type_entry+0x34）の content／+0x70 の dump 直接照合（type_sub address 未特定）／gF18 の単位／+0x18 other writer／timer A・B の walk 中挙動／tick の意味／+0x24 bit4（0x10）の clear 条件（dump では全 frame set・driver skip は FUN_001b6650=0 で不活性だが bit4 単独の lifecycle 未観測）。
+slot struct の生成元／type_sub（type_entry+0x34）の content／+0x70 の dump 直接照合（type_sub address 未特定）— **2026-12-18 解消: 列挙スクリプト（全 id entry有効ポインタ＋frame 間不変＋4 run 横断 byte-identical＋rec+0x70 全 MATCH・semantic-action-table-enumerate.py 参照）**／gF18 の単位／+0x18 other writer／timer A・B の walk 中挙動／tick の意味／+0x24 bit4（0x10）の clear 条件（dump では全 frame set・driver skip は FUN_001b6650=0 で不活性だが bit4 単独の lifecycle 未観測）。
 
 ### まとめ（Task 1＋Task 2・根拠／未確認の分離）
 

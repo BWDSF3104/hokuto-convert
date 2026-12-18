@@ -10,7 +10,7 @@
 
 - **採用確定条件（両方の通過が必要・未充足のため採用は「本命」時点）**:
   1. **全面（全 action）static 確認** — runbook §1.7 基準（tsig 全 run 一定 ∧ 各 (player,act) 群 ssig stable ∧ class coverage 報告＋決定論ゲート全 run 必須）。第一批（C1-C5・2026-12-18）で手法・安定性は確認済、coverage gap 残（部分充足）。
-  2. **bone 再導出 rollback test 通過** — 第五批 事前固定基準（restore 後再導出 bone ページが実 T+k と byte-identical・必要 frame ≈16 以上・漏れ連言発火率 ≤1%）。設計済・**未実施**（host 側 capture/restore 実装が必要・実装着手指示待ち）。
+  2. **bone 再導出 rollback test 通過** — 第五批 事前固定基準（restore 後再導出 bone ページが実 T+k と byte-identical・必要 frame ≈16 以上・漏れ連言発火率 ≤1%）。設計済・**未実施**（host 側 capture/restore 実装が必要・**実装着手承認済 2026-12-18・コード変更は次工程**・harness 設計 `reference/semantic-implementation-design.md` §8）。
 - **scheme (a)（content 保存・上限 43,520B/player・導出依存なし）は堅牢代替として保持** — 条件 1・2 いずれかが失敗した場合の fallback。
 - **既定化は都度判断のまま**（derive 挙動を env 既定にするかは別ユーザー判断・本決定に含まない）。
 
@@ -25,7 +25,7 @@
 ## 条件状況（2026-12-18・第一批結果照合）
 
 - **条件 1（全面 static 確認）: 部分充足** — 観測 class（P1 24/231=10.4%・P2 30/243=12.3%・54 群）で基準 (i)(ii) 充足。class gap 残: ブースト dash／投げ／ノックダウン／wakeup／挑発／stage gimmick（未脚本化）＋未観測のキャラ固有 id。補完路＝C6+ 入力拡張／静的 table 列挙／他 state asset（runbook §1.7）。
-- **条件 2（rollback test）: 未実施** — host 側 capture/restore 実装が前提（設計: `reference/semantic-implementation-design.md`＋semantic task rollback test 設計節）。実装着手は明示指示待ち。
+- **条件 2（rollback test）: 未実施** — host 側 capture/restore 実装が前提（設計: `reference/semantic-implementation-design.md` §8＋semantic task rollback test 設計節）。**実装着手承認済（2026-12-18・コード変更は次工程）**。
 
 ## 実装設計要件（ユーザー指示 2026-12-18）
 
@@ -35,6 +35,21 @@
 
 - 注釈付きタグ `checkpoint/old-format-ggpo-20261218`（タグオブジェクト `5d69c48`）を HEAD `c64e205` に作成（ユーザー・2026-12-18・旧形式 GGPO 実装時の状態記録）。
 - **2026-12-18 origin へ push 済**（`git ls-remote` で `5d69c485d11e588b16b2ce5543ef23c005564c39 refs/tags/checkpoint/old-format-ggpo-20261218` 確認）。**タグの指すコミットは変更しない**（c64e205 のまま）。
+
+## 実装着手承認（ユーザー指示 2026-12-18）
+
+semantic 実装の着手を許可。条件:
+
+1. **旧/新形式切替**: env/設定で旧形式／新形式を切替、**既定は旧形式のまま**（新形式は env OFF 既定・既定化は別判断）。タグ `checkpoint/old-format-ggpo-20261218`（5d69c48・c64e205・origin push 済）＝旧形式状態の保持点。切替機構／旧経路保持は新旧いずれの実行時にも余分な per-frame overhead を持ち込まない（分岐は起動時／セッション開始時確定・hot path なし）。
+2. **A/B 実測**: 判定基準は実装前に事前固定（`reference/semantic-implementation-design.md` §7: C-a inertness gate＝B-old vs A state hash DETERMINISTIC／C-b step Δ≤+0.05 ms/F pass・+0.19 上限／C-c save・C-d load Δ≤+0.05/+0.10／C-e peakWS Δ≤+10MB/+30MB／C-f 新形式 reference arm・battle 窓 target 22000 loopback・.104 only・release LTCG・各 arm ≥2 サンプル）。基準超過 → 原因＋対策案報告・**既定化しない**。
+3. **rollback test を実装とセットで実施**（`reference/semantic-implementation-design.md` §8 harness・第五批 事前固定基準 変更なし）＋採用確定条件の充足判定を更新。
+4. ゲストコード改変は 0 件見込み維持；必要時は理由・差分・決定論影響・切り戻し・env ゲートを明示してから進行。決定論ゲートを各段階で確認。
+
+## 条件状況更新（2026-12-18・第二批＋静的 table 列挙 完了）
+
+- **条件 1（全面 static 確認）**: **static 側（全 id 側）充足** — 全 231/243 id entry有効ポインタ＋frame 間不変＋4 run（v5/step2_Ph/step2_J1/vs2p_rddump）横断 byte-identical＋rec+0x70 直接照合全 MATCH（mapping:838 未確認解消）＋.114 cross-host IDENTICAL（precheck PASS・SSH 正攻法）。runtime 側＝class coverage P1 13.0%/P2 13.2%・ブースト（証拠: id 30 が R1 直後 f7202-7249）／ノックダウン（既存 id 連鎖 71→77→79→94/96）／必殺 3 コマンド（156/158/161/162）到達・wakeup（タイミング不一致・C10 候補）／挑発（帰属不能・id 102 出現も）／投げ・stage gimmick（文書なし）＝証拠不足。**scope 裁定はユーザー待ち**（推奨＝対戦到達可能 class 全称＋全 id 静的補完 — static 側は完了済）。
+- **条件 2（rollback test）**: 実装承認済・harness 設計完（設計文書 §8）・**未実施**（コード変更は次工程）。
+- **(a) 堅牢代替**: 保持（変更なし）。
 
 ## 関連
 

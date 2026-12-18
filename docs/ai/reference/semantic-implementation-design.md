@@ -1,7 +1,7 @@
 # semantic state capture/restore/再導出 実装設計（ホスト側／ゲストコード改変の分割）
 
 **Date**: 2026-12-18
-**性質**: 設計のみ（実装未着手・実装着手は明示ユーザー指示待ち）。scheme (b) 再導出方式本命採用（条件付き・`docs/ai/decisions/2026-12-18-semantic-scheme-b-adopted-conditional.md`）の設計正典。
+**性質**: 設計＋判定基準 事前固定済（実装未着手・**実装着手承認済 2026-12-18**・コード変更は次工程）。scheme (b) 再導出方式本命採用（条件付き・`docs/ai/decisions/2026-12-18-semantic-scheme-b-adopted-conditional.md`）の設計正典。
 **ユーザー設計要件（2026-12-18）**: 変更箇所を「ホスト側（runner の capture/restore/再導出）」と「ゲストコード改変」に明示分割。ゲストコード改変が必要な場合は理由・差分・決定論影響・切り戻し・env ゲートをパッチとして追跡可能な形で含める。既定化は都度判断のまま。
 
 ## 1. 変更箇所一覧（ホスト側／ゲスト側）
@@ -15,6 +15,7 @@
 | rollback harness | save@T→restore→同一入力再実行→判定（byte-identical／連言発火率 ≤1%） | 不要 |
 | 漏れ検出・安全網 | semantic hash ∥ full checksum 並行照合＋周期 full snapshot（N≥300・D3 推奨）＋連言トリガー fallback | 不要 |
 | env ゲート | `PS2X_SEMANTIC_STATE`（既定 OFF）等 | 不要 |
+| 旧/新形式切替 | env `PS2X_SEMANTIC_STATE`（既定＝旧形式）・セッション開始時解決・save/load dispatch（§6） | 不要 |
 
 **現状の期待: ゲストコード改変＝0。全変更はホスト側（runner／ps2xRuntime）に収まる。**
 
@@ -80,9 +81,64 @@
 
 ## 5. 実装ゲート
 
-- scheme (b) 本命採用（条件付き）は決定済だが、**実装着手は明示ユーザー指示待ち**（共通規約・実装開始ゲート）。
-- 採用確定への残条件: 条件 1 全面 static 確認（部分充足・class gap）＋条件 2 rollback test（未実施・本設計 §2.4 harness）。
-- 実装順序の推奨（参考・判断はユーザー）: rollback test 実装（host 側 capture/restore＋harness・§2.1/2.2/2.4）が条件 2 を直接満たす最短経路。全面 static 確認の補完（C6+ 入力拡張・静的 table 列挙）は条件 1 側并于行不可能（run 直列制約あり）。
+- **実装着手承認済（ユーザー指示 2026-12-18）** — 条件: (1) 旧/新形式切替（env/設定・既定＝旧形式・新形式は env OFF 既定・既定化は別判断・タグ `checkpoint/old-format-ggpo-20261218`＝旧形式保持点・§6）(2) 切替機構／旧経路保持が新旧いずれの実行でも余分な per-frame overhead を持ち込まない（分岐は起動時／セッション開始時確定・hot path なし・§7 A/B 判定基準 **実装前に事前固定済**）(3) rollback test を実装とセットで実施（§8・第五批 事前固定基準）＋採用確定条件の充足判定更新。
+- ゲストコード改変は 0 件見込みを維持（ユーザー条件・§3）。必要化した場合は理由・差分・決定論影響・切り戻し・env ゲートを明示してから進める。
+- 決定論ゲート（ON/OFF state-hash 一致等）を各段階で確認（§4）。
+- 採用確定への残条件: 条件1 全面 static 確認（**static 側（全 id 側）は充足済** — 全 231/243 id entry 有効＋frame 間不変＋4 run 横断 byte-identical＋rec+0x70 直接照合全 MATCH＋.114 cross-host IDENTICAL・semantic task 検証準備節参照。runtime 側 class coverage＝P1 13.0%/P2 13.2%・scope 裁定はユーザー待ち）＋条件2 rollback test（**未実施** — §8 harness・コード変更は次工程）。
+- 現状態: **設計＋判定基準 事前固定まで完了・コード変更は未着手（次工程）**。
+
+## 6. 旧/新形式切替機構（実装設計・ユーザー承認 2026-12-18・条件1）
+
+**env**: `PS2X_SEMANTIC_STATE` — unset/`0`＝**旧形式（既定）**／`1`＝semantic（新形式）。**既定化は別判断**（ユーザー指示 2026-12-18）: 新形式は env OFF 既定・ON は明示のみ。
+
+**解決点（起動時／セッション開始時確定）**: `Ps2GgpoSession` コンストラクタ（`ggpo_session.cpp:404`）で env を一度だけ読取 → bool メンバ `_semanticMode` にキャッシュ。per-call getenv なし・**frame loop / step path（hot path）に切替判定を置かない**（ユーザー条件2）。
+
+**dispatch**: `onSaveGameState`／`onLoadGameState` 入口で `_semanticMode`（cached bool・predictable branch 1）により旧経路／新経路へ分岐。save/load は操作自体であり追加チェックではない。`ggpoSession_saveState/loadState` free 関数（:310/:317）と GGPO callback 登録（:395-396）は変更しない。
+
+**mode=old（既定）**: 既存経路を **byte-identical** に維持 — ring slot／base-delta chain／checksum defer／timing stats（`ggpo_session.cpp:1040-1369`）は変更なし、semantic 構造は確保しない、semantic code は触らない。**inertness 証明＝§7 C-a（B-old vs A state hash DETERMINISTIC）**。
+
+**mode=semantic（新形式）**: 新 save/load 実装 — full-slot capture（11seg/16,947B・§2.1）を主保存＋semantic hash ∥ full checksum 並行照合（漏れ検出器）＋周期 full snapshot 安全網（N≥300・§2.6）＋連言トリガー fallback。restore＝依存順書戻し（§2.2）＋再導出（§2.3）。実装モジュール: 新規 `runner/semantic_state.h/cpp`（capture/restore/hash/再導出）＋semantic ring slot variant（ring 64 × 16,947B ≈ 1MB＋full snapshot 1-2 × 32MB vs 現行 64 × 32MB ≈ 2GB → **メモリ削減が新形式の目的**）。
+
+**旧形式保持点**: タグ `checkpoint/old-format-ggpo-20261218`（タグオブジェクト `5d69c48`・commit `c64e205`・origin push 確認済 2026-12-18）＝semantic 実装導入前の旧形式状態。切り戻し＝タグ復元（または env 既定旧形式＝既存経路無変更）。**タグの指すコミットは変更しない**。
+
+## 7. 効率 A/B 判定基準（実装前 事前固定・ユーザー条件2）
+
+**目的**: 切替機構＋旧経路保持が、新形式・旧形式いずれの実行時にも余分な per-frame overhead を持ち込まないことの証明。
+
+**比較 arm**:
+- **A（baseline・旧形式単独）**: semantic code を含まない release LTCG build。統制比較のため**現行 vendor ツリー（`3de11b3`）ベースの再 build を既定とする**（B との差分＝semantic code の有無のみ）。既存判定 exe の sidecar manifest（`build-manifests/`）が同一 vendor base を示す場合はそれを使用可（build 0・確認必須）。
+- **B（切替機構込み・mode=old）**: semantic code 入り新 build・**既定 env**（`PS2X_SEMANTIC_STATE` unset）で実行。
+- **C（切替機構込み・新形式 reference）**: 同一 B build・`PS2X_SEMANTIC_STATE=1`。新形式特性の reference（pass/fail なし）。
+
+**build**: すべて release LTCG（**dev exe は性能比較禁止**・2026-12-01 rule）。B/C は同一 build（env 切替）。D1 判定（release ツリー増分上書き vs 別出力・11e）が前提 — D1(a) なら build 前 exe copy backup。
+
+**測定チャネル（既存）**: `[ggpo:timing]` summary（`printTimingSummary` `ggpo_session.cpp:1473-1499`: save/saveState/checksum/load/step の n/min/avg/max us）＋ demo host_avg（run log）＋ プロセス peak working set（peakWS・run 中 host 側 sampling）。
+
+**プロトコル**: battle 窓＝asset 4400 vs2p・target 22000・loopback 2seat（post-c1 §2.0 protocol）．**.104 のみ**（性能判定・AGENTS 並行使用方針）．各 arm ≥2 サンプル．録画プロセス非接触・判定 exe 非上書き。
+
+**基準（事前固定・結果を見てから動かさない）**:
+- **C-a inertness（correctness gate・最重要）**: B-old vs A の state hash **DETERMINISTIC**（`r011_state_hash_compare.py`・`fields_first_diff={}`・同一入力同一設定）→ 切替機構＋旧経路保持が inert。不一致 → timing を問わず **FAIL**（旧経路への漏えい）。
+- **C-b step**: B-old − A の step avg Δ ≤ **+0.05 ms/F PASS**／≤ +0.19（step budget 3%・runbook §2.5 先例）上限帯／> +0.19 **FAIL**。host_avg Δ も同帯域。
+- **C-c save**: B-old − A の saveState avg Δ ≤ +0.05 ms PASS／≤ +0.10 上限／> +0.10 FAIL。
+- **C-d load**: B-old − A の load avg Δ ≤ +0.05 ms PASS／≤ +0.10 上限／> +0.10 FAIL。
+- **C-e メモリ**: B-old − A の peakWS Δ ≤ **+10 MB PASS**／≤ +30 MB 上限／> +30 MB **FAIL**（mode=old は semantic 構造を確保しないため Δ≈0 期待）。
+- **C-f 新形式 reference（pass/fail なし）**: C（mode=semantic）の save/load/step/メモリを報告 — 期待: save/load 大幅減（KB級 capture・目的）／step 不変／メモリ減（semantic ring＋full snapshot 安全網）。
+- **FAIL 時処理（ユーザー条件）**: 基準超過 → **原因＋対策案を報告・既定化しない**。上限帯は追加サンプル（≥2）再測定後に判定。
+
+**閾値の根拠**: runbook §2.5 事前固定先例（overhead ≤3% of step ≤0.19 ms/F・目標 ≤1%）＋ noise band 0.68 ms/F（perf-candidates-beyond-c1）＋ C1 性能 A/B wall variance ±0.16 ms/F。絶対値 0.05/0.10 ms は step 6.25 ms の ~1%／save ~3.5 ms の ~1.4% 規模。
+
+## 8. rollback test harness（条件2・bone 再導出・実装とセット実施）
+
+**基準（第五批 事前固定・変更なし）**: bone ページ（0x01E76000-0x01E76FFF ×2P）**byte-identical**＋full crc 一致＋semantic hash 一致＋漏れ連言発火率 **≤1%**・必要 frame ≈16 以上（全 action/位相クラス × 2P・k=1＋transition）。
+
+**harness 設計（localplay self-contained・GGPO 不要）**: env `PS2X_SEMANTIC_ROLLBACK_TEST=1`（既定 OFF）＋テスト入力シナリオ:
+1. frame T: semantic capture（full-slot 11seg）→ test buffer 保存。
+2. T+k まで継続 → 参照 dump: bone ページ ×2P＋full crc＋semantic hash（実 T+k）。
+3. semantic state を T へ restore（依存順 §2.2）→ 同一入力で T..T+k 再実行（決定論 scheduler・同一 exe）。
+4. 再シム T+k の bone/crc/hash を参照と判定: (a) bone byte-identical?（per player・per class）(b) full crc 一致? (c) semantic hash 一致（restore fidelity）? (d) 連言発火率（再シム窓）。
+5. `[semantic:rollback]` 行出力（per class/frame/verdict）→ 判定＝第五批基準。
+- 参照集合: 既存 23 sparse dump（v5）＋harness 参照 dump（密/連続望ましい）。クラス: idle/walk/jump-prep/airborne/apex/descent/landing/hit-onset/hit-recovery＋第二批新クラス（boost id 30／knockdown 連鎖 71-77-79-94/96／コマンド id 156/158/161/162）。
+- 乖離時 fallback 分岐: 発火率 >1% または bone 不一致 → bone/secondary capture 追加（dynamic 413B／ページ 4KB）or full-snapshot fallback 許容 — いずれも実装時判断（ここでは決定しない）。
 
 ## 関連
 
