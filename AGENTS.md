@@ -97,8 +97,12 @@ PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉�
 
 - **ビルドはすべて `background_build.ps1 start` 経由で実行する（増分・短時間を問わず。ユーザー指示 2026-12-11）**: `ninja_main_dev_noltcg.ps1`・`cmake --build`・MsBuild 等のビルドコマンドを agent の bash フォアグラウンドで直呼びしない。「短時間だからフォアグラウンドでよい」という例外はない。根拠: 2026-12-11 に増分ビルドをフォアグラウンド直呼びし、シェルツールタイムアウト（420s）でビルドごと強制終了され半完成状態になった（long-running run への「turn を保持しない」条は run 用でも同様に build へ拡張）。
 - **長時間 build の前には高速事前チェックを必ず通す**（ユーザー指示 2026-12-18・標準手順・例外ではない — ルール正典は global AGENTS.md「ビルド監視と並行作業」）: C++ 変更＝対象 TU の syntax check / compile-only（dev 増分 `tools/analysis/r004/ninja_main_dev_noltcg.ps1 -Mode build`・link 不要）、スクリプト変更＝PowerShell パース確認 / Python `py_compile` 等の構文確認。見つかったエラーは修正して再チェックし、通ってから本 build へ進む。報告には実施有無・結果・本 build との所要時間の対比を含める。事例と詳細: `docs/ai/decisions/2026-12-18-build-fast-precheck.md`。
-- ヘビービルド（**Strata を止めて回す** — 停止理由＝**RAM 確保**: Strata 稼働中に RAM を削ぐ重い並列コンパイルを回らない）: フル／クリーンビルド、ビルド時間そのものを計測するビルド、巨大 TU を含む大量ステップ、見込み 10〜15 分超。**ランナーのパフォーマンス診断目的で Strata を止めない** — Strata の有無はランナー性能と関係なく、止めても計測は正確にならないのに常駐の効用を失う。
-- 通常ビルド（Strata を生かしたまま）: 増分ビルド、ランナー実行、jump-in 単点サイクル（1 件追加 → 増分ビルド → 採取 run）を回す。
+- **heavy build ＝ Strata を意図的に停止する（ユーザー決定 2026-12-18）**: heavy 経路 `background_build_heavy.ps1`/`heavy_build_run.ps1` は Strata 停止→build→Strata 復旧（RAM 確保）を行う。旧ルール「heavy build 時は Strata 停止が標準運用／Strata 稼働中の heavy 並列コンパイル禁止」（decision 2026-12-03-build-route-heavy-vs-normal・commit 49dabfd）は「ユーザー指示」と自称するが **Strata 停止条はユーザー決定ではなく agent が補筆**（根拠「RAM 実績」も実測なし＝semantic-state-mapping:522「記録に実測なし→見積り」）→ ユーザー決定 2026-12-18 で書き換え。heavy build の基準: フル／クリーンビルド、ビルド時間そのものの計測、巨大 TU を含む大量ステップ、見込み 10〜15 分超。
+- **heavy build を進めるか（ユーザー決定 2026-12-18）**: **他に並行可能な作業がないなら heavy build を進める**（待機・逐次より早い）。heavy build に伴う Strata 意図的停止は**その場合の前提として受け入れる**（都度の判断仰ぎは不要）。適用順序: ① まず並行可能な作業（記録・解析・次工程準備・.114 待ちの間に進められる検証等）があるか確認 ② 並行作業がある間はそれを進め、**.114 が空くか heavy にならない経路が使えるか**を併せて見る ③ 並行作業が尽きたら待機で時間を空けず heavy build へ進む。
+- **Strata 再起動 ＝ 現行構成**: build 完了後、現行構成（プロセス／ログで確認した構成）で Strata を再起動する。再起動時は**タスク名で選ばず、Actions が指すバッチ／config が現行構成と一致することを確認**する。
+- **報告**: heavy build へ進んだ判断、Strata 停止・再起動の実施、**並行作業の有無の根拠**（どの並行作業がありいつ尽きたか）を報告に含める。
+- **ランナーのパフォーマンス診断目的（run／計測段階）で Strata を止めない** — Strata の有無はランナー性能と関係なく、止めても計測は正確にならないのに常駐の効用を失う（この条は維持・build 段階の Strata 停止＝RAM 確保とは別物）。
+- 通常ビルド（Strata 停止なし）: 増分ビルド、ランナー実行、jump-in 単点サイクル（1 件追加 → 増分ビルド → 採取 run）を回す。
 - jump-in 単点サイクルの増分ビルドは ninja ツリーで行う: `tools/analysis/r004/ninja_main_dev_noltcg.ps1`、出力は `scratch/build/PS2Recomp_unified_dev_noltcg_ninja/ps2xRuntime/ps2EntryRunner.exe`（迷ったらスクリプト param default を正とする・旧ツリーは 2026-12-15 削除済み、詳細 KI-20261215-48）。`cmake --build scratch/build/PS2Recomp`（VS/MSBuild ツリー・unity ではない）はサイクルでは使わない。
 - 迷う場合は「計測目的か」「ビルド中に並行で進める解析・記録があるか」で判断。前者なら heavy、後者があるなら normal。
 

@@ -2,6 +2,11 @@
 
 作成: 2026-12-03（ユーザー指示）。種別: 実行経路の恒久基準。
 
+> **⚠ 部分的 superseded（ユーザー決定 2026-12-18）**: 本決定の「heavy 経路＝Strata 停止」自体は維持されるが、下記 2 点書き換え。
+> 1. **「heavy build 時は Strata 停止が標準運用／Strata 稼働中の heavy 並列コンパイル禁止」は「ユーザー指示」と自称するが、Strata 停止条はユーザー決定ではなく agent 補筆**。根拠となる「RAM 実績」（下文 13 行目「空き RAM が大きく落ちてコミット圧が上がる実績」）も**実測なし**（`docs/ai/reference/semantic-state-mapping.md:522`「記録に実測なし→見積り」）。反証: `docs/ai/reference/build-time-records.md` B13 full release LTCG 1h04m28s（Strata 稼働）・`docs/ai/decisions/2026-12-15-csync-frame-tagged-redesign.md:62` csync_frametag_release Parallel=4 45m08s（Strata 非停止）。
+> 2. **新方針（ユーザー決定 2026-12-18）**: 他に並行可能な作業がないなら heavy build を進める（待機・逐次より早い）。heavy build に伴う Strata 意図的停止は**その場合の前提として受け入れる**（都度の判断仰ぎ不要）。適用順序＝①並行可能な作業の有無を確認 ②並行作業がある間はそれを進めつつ .114／heavy 回避経路を併せて見る ③並行作業が尽きたら heavy build へ。Strata 再起動は現行構成（タスク名で選ばず Actions のバッチ／config が現行構成と一致することを確認）。正典＝`AGENTS.md` §「ビルド実行経路の使い分け（heavy / normal）」。
+> ※「ランナーのパフォーマンス診断目的（run／計測段階）で Strata を止めない」条は維持（build 段階の Strata 停止＝RAM 確保とは別物）。
+
 ## 指示（決定）
 
 ビルドの実行経路は次の基準で使い分ける。この使い分けは重要な決定として `AGENTS.md` §「重要事項」に簡潔に直接記載する（reference への記録だけでは不可）。

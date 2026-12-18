@@ -49,6 +49,10 @@ SKIP_EXACT = {
     # tools/ names. Same category as "task_manager". Fixed 2026-12-15 (KI-20261215-48
     # follow-up): pre-existing FAIL masked verification of legitimate AGENTS.md edits.
     "ninja_main_dev_noltcg.ps1",
+    # Common_Operations heavy-build scripts (AGENTS.md build-rules line, 2026-12-18):
+    # exist at S:\Documents\Kilo_Commons\Common_Operations\scripts\ but the resolver
+    # (repo root + vendor-worktree suffix match) cannot see bare names. Same category.
+    "background_build_heavy.ps1", "heavy_build_run.ps1",
     "S:\\AppS\\Ghidra_PS2", "S:\\AppS\\Ghidra_PS2\\projects", "S:\\AppS\\Ghidra_PS2\\work",
     "C:\\Users\\fujim\\.config\\kilo\\AGENTS.md", "AGENTS.md", "README.md",
     "cmake --build scratch/build/PS2Recomp --config Release --target ps2EntryRunner",

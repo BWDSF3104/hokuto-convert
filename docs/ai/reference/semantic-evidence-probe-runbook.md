@@ -1,6 +1,6 @@
 # semantic 証拠 run ＋ 性能 probe Runbook（E1-E4 ／ P2→P1→P3）
 
-**Status**: E1-E4 証拠 run 実施済（2026-12-18・.104 ninja dev・承認済）。判定: E1 PRE-RUN（p64/t10 は spawn から乖離・別フィールド）／E2 SUCCESS（tb[0x30BA48] は f=66 guest 書き込み・state-load 4400 で再書き込みなし）／E3 SUCCESS 部分（timer A/B は 8/168 のみ・mixed gating）／E4 SUCCESS（type_sig 一定＋state_sig 14（player,act）群安定→template static・**scheme (b) 再導出の前提を確認・(b) 実用化を支持**・全面未検証・bone 再導出 rollback test 完了・PASS（2026-12-18・条件2 充足））。決定論ゲート DETERMINISTIC（87/87 全 field 一致）。**バッファ化修正**: per-frame cerr 律速を実証（OFF 対照 72x・ON 42 秒/8700 frame・旧予測 73 分）— 証拠行を ostringstream 集約・60 frame ごとに flush（§1.3 計装・main.cpp 配置）。性能 probe（P2→P1→P3）は依然ユーザー承認待ち。（履歴: 作成 2026-12-18・当初は設計・計画のみ＝実施承認待ちの粒度文書）
+**Status**: E1-E4 証拠 run 実施済（2026-12-18・.104 ninja dev・承認済）。判定: E1 PRE-RUN（p64/t10 は spawn から乖離・別フィールド）／E2 SUCCESS（tb[0x30BA48] は f=66 guest 書き込み・state-load 4400 で再書き込みなし）／E3 SUCCESS 部分（timer A/B は 8/168 のみ・mixed gating）／E4 SUCCESS（type_sig 一定＋state_sig 14（player,act）群安定→template static・**scheme (b) 再導出の前提を確認・(b) 実用化を支持**・全面未検証・bone 再導出 rollback test 完了・PASS（2026-12-18・条件2 充足））。決定論ゲート DETERMINISTIC（87/87 全 field 一致）。**バッファ化修正**: per-frame cerr 律速を実証（OFF 対照 72x・ON 42 秒/8700 frame・旧予測 73 分）— 証拠行を ostringstream 集約・60 frame ごとに flush（§1.3 計装・main.cpp 配置）。性能 probe（P2→P1→P3）は 2026-12-18 承認済（§2.0a ユーザー決定: 主線確定・評価基準 online step ms/F＋ノートPC級 60fps・自律進行・build .114 優先／run .104 only）。（履歴: 作成 2026-12-18・当初は設計・計画のみ＝実施承認待ちの粒度文書）
 **出典**: semantic task `2026-12-17-semantic-state-extraction-probe.md` 後続6項目設計（項目1-2）＋後続6項目裏取り／監査節／`2026-12-17-post-c1-step-prof-probe.md` 項目3・項目5・Task4／`reference/semantic-state-mapping.md` 補足 14x/14y／ソース照合 2026-12-18（§3 証拠一覧）。
 
 ## 0. 共通制約（全 run 適用）
@@ -163,7 +163,16 @@ PS2X_RDRAM_WRITE_TRACE_RANGE=0x30ba48-0x30ba4c
 
 **静的 table 列挙（条件1 全 id 側補完・2026-12-18 完了）**: `tools/analysis/semantic_action_table_enumerate.py`（read-only・鎖 tb[0x30BA48]→type_entry→type_sub(+0x34)→bounds(i16 +0x10)→entry(u32 +0x40+id*4)）— 全 231(P1)/243(P2) id entry 有効ポインタ＋frame 間不変（changed=0）＋**4 run 横断 byte-identical**（v5≡step2_Ph≡step2_J1≡vs2p_rddump・同一キャラ P1(0,0)/P2(1,1)）＋rec+0x70 直接照合全 MATCH（v5 21/21＋Ph 23/23＋J1 16/16＋vs2p 1/1 各 player・mapping:838 解消）＋**.114 cross-host IDENTICAL**（precheck PASS・SSH 正攻法・dump 736MB 転送・diffs=0）。列挙不能: v3/14h dump（sub=0／rec base 不一致）＋他キャラ構成（dump 不在）。**判定: 条件1 static 側充足**・runtime 側（class coverage 13.0/13.2%・wakeup/挑発/投げ/stage gimmick 証拠不足）＋scope 裁定ユーザー待ち。詳細: semantic task 検証準備節。
 
-## 2. 性能 probe P2→P1→P3（post-c1 項目3 推奨順序・実施は別判断）
+## 2. 性能 probe P2→P1→P3（post-c1 項目3 推奨順序・**実施承認 2026-12-18**）
+
+### 2.0a ユーザー決定 2026-12-18（主線確定＋実施規則・本 probe の運用正典）
+
+- **順序・評価基準**: P2→P1→P3。評価基準＝**online step の ms/frame ＋ ノートPC級 60fps 維持**。現状前提（**~8.0 ms/frame・dispatch+idle ~4.8 ms 支配的**）は**現在の既定（semantic 新形式）構成で再確認**する — probe run が step ms/F＋dispatch/idle 内訳（P1）を計測し直す。
+- **自律進行**: 測定・検証・解析は判断待ちにせず自律進行。判断を仰ぐのは**方針・既定化・優先順位の変更、範囲拡大、運用影響（Strata 停止等）に限る**。
+- **測定規律**: 測定条件を固定し、**対照・真の指標・事前閾値・ばらつきを明示**。単 run の net を信頼せず、必要な反復を行う（§2.5 再 run 条件 RC1-6）。
+- **候補の扱い**: **シングルにしか効果のない案は主候補にせず、保留候補として保持**。
+- **build/run 経路**: 長時間 build は高速事前チェックを先（§2.0・2026-12-18 標準手順）。**build 経路は .114 優先**（heavy build 移管・.104 Strata 停止回避）；**Strata 停止が必要な場合のみ事前に数値付きで確認**。build/run 完了を blocking wait・ポーリングで待たず、通知待ちの間は並行作業（記録・解析・次工程準備）へ進む。**probe run（perf 判定）は .104 only**（§2.0・.114 は ~2x 速度差で生産 baseline と比較不能）。
+- **計装**: probe 計装は **env ゲート＋決定論ゲートを通し、既定挙動を変えない**（§2.0 env ゲート・state hash ON/OFF）。**既定化が必要な変更は別判断**（ユーザーへ戻す）。
 
 ### 2.0 共通
 
@@ -267,4 +276,4 @@ PS2X_RDRAM_WRITE_TRACE_RANGE=0x30ba48-0x30ba4c
 
 - **.114**: 05:49 JST precheck PASS 時点で design offsets verify 実行済（E1-E4 全 offset readable=True・extended audit field 含む .104 で再検証）→ 06:01 JST precheck **FAIL**（recording-active）→ **.114 再実行は延期**（precheck PASS 時に再実施・dump は byte-identical 確認済のため .104 結果は transitive に有効）。
 - **.104 offline 検証（完了・read-only）**: `design_offsets_verify_104.py`（docs/ai/tmp）全 offset readable=True（E1-E4＋audit field: TIMER=68/HP1=192/HP2=192@7000・slot +0x7c=0xFFFFFFFF/+0x130=1338・mapping:788 整合）。`semantic_state_offline_verify.py` 再実行 = mapping:630 と整合（grounded/Y OK・action/health 変化点一致・漏れ検出連言再現: 確定 field 外 bit flip → semhash 不変 ∧ fullcrc 変化）。**timer monotonic VIOLATION flag は既知の battle 開始 init（0→68@f7000・mapping:630「scenario 正常・field 定義違反でない」裁定済）**。
-- **実施状況**: §1（E1-E4）は**実施済**（2026-12-18・.104 ninja dev・判定 E1 PRE-RUN／E2 SUCCESS／E3 SUCCESS 部分／E4 SUCCESS・ゲート DETERMINISTIC・per-frame cerr バッファ化修正・冒頭 Status 参照）。§2（性能 probe P2/P1/P3）は**ユーザー承認待ち**（承認時 §2.0 チェックリストから実行）。
+- **実施状況**: §1（E1-E4）は**実施済**（2026-12-18・.104 ninja dev・判定 E1 PRE-RUN／E2 SUCCESS／E3 SUCCESS 部分／E4 SUCCESS・ゲート DETERMINISTIC・per-frame cerr バッファ化修正・冒頭 Status 参照）。§2（性能 probe P2/P1/P3）は**2026-12-18 承認**（ユーザー決定 §2.0a: 主線確定 P2→P1→P3・評価基準 online step ms/F＋ノートPC級 60fps・~8.0ms/F・dispatch+idle ~4.8ms 前提を semantic 既定構成で再確認・自律進行・build .114 優先／run .104 only・計装 env ゲート＋決定論ゲート既定挙動不変）。
