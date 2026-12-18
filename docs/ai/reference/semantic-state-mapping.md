@@ -8,10 +8,22 @@
 
 | アドレス／PC | 意味 | 備考 |
 |---|---|---|
-| 0x30bfc1 | scene enum（quad・stride 0x10・scene==2 が battle 窓） | host 側 runner 直読（main.cpp:784-793）・guest コード内に絶対アドレス参照なし |
+| 0x30bfc1 | scene enum（quad・stride 0x10・scene==2 が battle 窓・**enum 意味は下記訂正参照**） | host 側 runner 直読（main.cpp:784-793）・guest コード内に絶対アドレス参照なし |
 | 0x2FC4C0（gp-0x7BB0） | record manager（record 236 bytes・sub_001CE6D0(idx)=pool+idx*236・link +0x5E/+0x60/+0x62） | guest は gp 相対アクセス・絶対アドレス参照なし |
 | 0x3088D0 | ゲーム allocator 制御 block（end 0x3088D4 等） | generated part_000:126908/127099 で参照（FAST_READ32） |
 | 0x2C7ED8 | dlmalloc state（top=[0x2C81E0]） | guest コード内参照は次ターンマップ |
+
+### scene enum（0x30bfc1）意味の訂正（2026-12-19・VS 2P charselect asset 取得 run 実測）
+
+既往記録（auto-op 系設計書・「0=attract/1=charselect/2=battle」）は **attract デモ flow** 由来で、VS 2P 実測とは enum=1 の解釈が衝突する。VS 2P flow（menu→VS 2P→PLAYER SELECT→VS intro→battle）の実測 capture＋scene-trace（task `2026-12-18-dispatch-optimization-investigation.md` §charselect asset 再取得）よる確定値:
+
+| enum | 実測 screen（capture 証拠） | 備考 |
+|---|---|---|
+| 0 | title / menu / **charselect（PLAYER SELECT 選択グリッド）** | f3400 メニュー・f4200/f4400 PLAYER SELECT。旧「attract のみ」は不正確 |
+| 1 | **VS intro / staging**（黒迁移＋キャラ確定後・f4623/f5000） | 旧「charselect」は実質この pre-battle staging（auto-op の「KENSHIRO/PUSH START」確認画面もここ） |
+| 2 | battle（f5501・session 窓） | 既往と一致 |
+
+**含意**: (a) キャラ選択グリッド（charselect）は enum=0 であり、enum=1 ではない。(b) scene enum は「画面」の 1:1 指標ではなく game の scene-phase 変数で、lobby(0)/staging(1)/battle(2) の大分類。menu/versus/アーケードの独立 enum への拡張は未実装（jump-in-auto-operation-design.md:228 既存）。(c) asset の scene quad=[0,0,0,0] は title だけでなく menu/charselect も含むため、scene enum 単独では lobby 内の画面を区別できない（capture 証拠が必須）。
 
 ## Step 3 エントリ（generated ソース静的解析・推測は「推測」と明記・候補変動自体を証拠にしない）
 

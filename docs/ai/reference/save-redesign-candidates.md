@@ -169,6 +169,19 @@ save 単体 ≤0.5ms/frame は **f-1（owned transition flag）＋e-1（spu2.ram
 - **次 wave**: e-1 probe（ac-style 候補1 の最小検証方法どおり: IRQ trace＋A/B 決定論ゲート＋音声 artifact 聴取）／d 分析（GGPO ソース読解＋itrace 解析・コード変更不要）。
 - **実装ゲート**: probe → 設計確定 → **ユーザー判断（採用・既定化・実装開始指示）** — 自己判断で進めない。
 
+### 5.1 f-1 probe 具体手順・判定基準（2026-12-19 具体化・コード変更なし＝実行準備のみ）
+
+**前提**: f-1 実装（~5-10 行・env `PS2X_REMAINDER_DELTA` 流用）はユーザー判断事項。以下は実装承認後の実行手順と判定基準の事前固定（code 変更なしで準備）。
+
+**手順（charselect VS 2P 基準・.104）**:
+1. **基準（OFF）**: 現行 charselect asset（`scratch/runs/vs2p/asset_charselect_vs2p_p2.bin`・StateLoadAt=4200）で `probe_battle_run.ps1 -ProbeMode off`（SAVE_PROFILE=1・inert baseline）を N=10。save avg・remainder skip 発火 count を REMAINDER_PROF から抽出。
+2. ** treatment（ON）**: f-1 実装 exe（env ゲート ON）で同手順 N=10。
+3. **skip 発火率**: REMAINDER_PROF の changed_frames/skip 発火 count を OFF/ON 比較（basis: owned static 0/3000 → ON で skip ~100% 期待）。
+4. **決定論ゲート**: .114（または .104）OFF vs ON cross-run・`state_checksum_compare.py` 全点一致（rate 1.0・drift 0・entry hash 基準）＋selfcheck（chain 整合）。
+5. **判定基準（事前固定）**: **skip 発火率 ≥80% かつ save 削減 ≥0.15ms/F かつ ゲート PASS → owned skip 有効確定（f-1 採用候補）**／net≈0（skip 発火しても save 削減なし）→ f-1 棄却。load variance 対策に sample ≥2・clean run。
+
+**note**: f-1 は rdram marking を増やさない（owned flag 設定条件変更のみ）ため相殺が小さい（§4）。probe で IOP marking コストは f-2 の問題（f-1 対象外）。
+
 ## 6. 既存記録との関係
 
 - **remainder delta 非既定化（decisions/2026-12-17-remainder-delta-not-default.md）**: f-1 はその原因（skip 希少・dirty flag 粒度）を修正する設計。決定 itself は覆さない — owned skip 有効性の再評価は再計測＋ユーザー判断。

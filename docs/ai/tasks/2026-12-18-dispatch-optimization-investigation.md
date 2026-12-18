@@ -81,6 +81,35 @@ probe の実測（task 2026-12-17-post-c1-step-prof-probe・seat 平均 ms/frame
 
 **probe ON/OFF 結果（charselect asset・2026-12-19）**: ON（slug `probe_charselect_on`・8m48s）／OFF（`probe_charselect_off`・4m19s）両 exit 0・両 seat PASS（session=1・loopend 22000・inBattle=1）。**決定論ゲート**（state_checksum_compare）: seat1/seat2 とも on=off=16496・overlap=16496・**mismatch=0・state_hash_match=1**（per-PC 計装 nonimpedance PASS）。**per-PC**（ON・pc_time_summary）: seat1 機構分(候補B)=4.04%（80.4ns/branch）・seat2=4.07%・targetFn(候補C・inclusive)支配（~1912ns/branch）・top PC 0x2ba7a0=25.8%/0x1014e8=6.4%/0x293ba0=5.9%。**VS 2P 観測証拠**: capture f3400 メニュー VS 2P ハイライト（必須基準）＋probe scene-trace enum 0→1→2・session established。
 
+### 影響切り分け: charselect 開始前提・モード前提に依存する過去結論（2026-12-19）
+
+| 過去結論 | 前提 | charselect VS 2P 実測後の評価 |
+|---|---|---|
+| dispatch 5.095ms/F・step 6.485（79%） | アーケード/旧 asset run | **参考値**。charselect VS 2P では battle 窓が異なるため再計測値（下）を基準とする |
+| per-PC 機構分 B ~5%・C ~95% | 旧 asset（title/ambiguous）run | 分布は整合（新実測 B=4.0%・C 支配）＝「削減標的是 C」は維持。数値は charselect 基準へ更新 |
+| hot 関数分布 | モード非依存とされたが asset 状態依存 | **モード依存**として再区分。charselect VS 2P の top PC は下記 |
+| アーケード run の per-PC/性能数値 | アーケードモード | **参考値として区別**（VS 2P charselect の基準値ではない） |
+
+**結論**: 方策論（C 支配・B 小）は charselect VS 2P で維持。ただし数値の基準は charselect asset 再取得後の run（probe_charselect_on/off）であり、旧アーケード/旧 asset 数値は参考値。
+
+### 候補C 設計準備（2026-12-19・コード実装・既定化は判断事項・実施せず）
+
+**top PC 関数同定（register_functions.cpp＋generated 照合）**:
+| PC | 関数 | 範囲/規模 | samples | inclusive share | 性格 |
+|---|---|---|---|---|---|
+| 0x2ba7a0 | sub_002BA7A0 | 0x2ba7a0-0x2ba8e0・~80 命令・gp 相対フラグ分岐＋ST 枠 | 1 | 25.8% | **低頻度・高時間**（one-shot heavy・battle 初期化系疑い）。inclusive はネスト含む |
+| 0x1014e8 | sub_001014E8 | part_000:1640・低アドレス | 228 | 6.4% | **高頻度** ユーティリティ |
+| 0x293ba0 | sub_00293BA0 | register 413414 | 219 | 5.9% | **高頻度** |
+
+**inclusive 内訳**: 機構分 B=4.0%・targetFn C（inclusive）支配 ~95%。C はネスト込みのため単一 PC の自体短縮は exclusive 分のみ効果。
+
+**codegen/native 化具体案（判断事項・推奨付き）**:
+1. **高頻度 C（0x1014e8/0x293ba0）の recompiled codegen 改善**（冗長 READ32/WRITE64 排除・レジスタ割当改善）。効果: 中。決定論リスク低（codegen のみ・意味不変）。**推奨**（理由: 高頻度で per-frame 効く・意味不変でリスク低）。
+2. **高頻度 C の native 置換**（hand-native）。効果: 中〜高。決定論リスク高（guest 意味の再実装）。非推奨（理由: リスク過大・C1 の native-first 方針と二重管理）。
+3. **one-shot 0x2ba7a0 の最適化**: per-frame 効果限定的（one-shot）。優先度低。
+
+**決定論ゲート・env ゲート・切り戻し**: env ゲート既定 OFF（新挙動は既定 OFF・global 規約）＋ON/OFF cross-run state-checksum 一致（決定論ゲート・state_checksum_compare）＋切り戻し＝env OFF で即復元（コード分岐は起動時確定・hot path overhead なし）。
+
 ## Verification
 
 （記入）

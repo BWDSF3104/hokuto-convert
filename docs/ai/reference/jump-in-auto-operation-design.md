@@ -371,7 +371,7 @@ versus 対戦の自動操作（両キャラクターの操作）と、アーケ�
 
 | # | 未確定事項 | 調査手法 |
 |---|---|---|
-| 1 | guest RAM の scene / mode 変数の実アドレス・エンコーディング | **主力候補検出済み（2026-12-08・§5 RAM diff）**: `0x30bfc1` stride-0x10 enum（0=attract/1=charselect/2=battle・同一 scene 安定・16/16 候補安定）。残: 他 scene（menu/versus/アーケード）への拡張・0x30bfc1 書き込み元の Ghidra 確認・frame.png クロスチェック |
+| 1 | guest RAM の scene / mode 変数の実アドレス・エンコーディング | **主力候補検出済み（2026-12-08・§5 RAM diff）**: `0x30bfc1` stride-0x10 enum（0=attract/1=charselect/2=battle・同一 scene 安定・16/16 候補安定・**2026-12-19 訂正: VS 2P 実測は charselect グリッド=0・1=VS intro/staging・正典 semantic-state-mapping.md §scene enum 訂正**）。残: 他 scene（menu/versus/アーケード）への拡張・0x30bfc1 書き込み元の Ghidra 確認・frame.png クロスチェック |
 | 2 | メニュー／キャラ選択の **vblank 窓・方向移動量**（確定ボタンは確定済み: 〇（Circle）または START で確定・2026-12-08） | **部分観測済み**（2026-12-08・§5 観測結果）: アトラクト 0-5014 安定・キャラ選択 ~5000（START 3 回）・対戦 ~8000（連打）。**方向移動量未観測**（KENSHIRO/PUSH START 画面で RIGHT 非反映 → インタラクティブメニューでの方向実測が残課題） |
 | 3 | game の versus モードが 2 ポートを読み runtime が両方配送するか | P2 を駆動した観測 run（versus 入力の反映確認・§5 決定方法 #3） |
 | 4 | アーケードモードのステージ構造（stage 数・遷移条件） | 観測 run + 状態検出器のプロファイリング（§5 決定方法 #4） |
