@@ -123,7 +123,7 @@ foreach ($seat in 1, 2) {
 # counterpart completes on its own or hits its own launch_runner timeout
 # (existing behavior preserved; design self-review (d)).
 $waitCapMs = $TimeoutMs + 120000
-$earlyKill = @{}       # seat -> killed pid
+$killedSeats = @{}       # seat -> killed pid
 $unknownDetect = @{}   # seat -> $true (ExitCode null; trigger skipped, logged once)
 $failSeat = -1         # seat whose non-zero exit triggered the kill
 $failCode = 0
@@ -132,7 +132,7 @@ if ($earlyKillOn) {
     while ($true) {
         foreach ($entry in $procs) {
             if (-not $entry.Proc.HasExited) { continue }
-            if ($earlyKill.ContainsKey($entry.Seat) -or $unknownDetect.ContainsKey($entry.Seat)) { continue }
+            if ($killedSeats.ContainsKey($entry.Seat) -or $unknownDetect.ContainsKey($entry.Seat)) { continue }
             $ec = $entry.Proc.ExitCode
             if ($null -eq $ec) {
                 # Self-review (b): no-arg WaitForExit caches the ExitCode of an
@@ -178,7 +178,7 @@ if ($earlyKillOn) {
                 Write-Output ("online-battle-start: EARLY-KILL seat={0} pid={1} killed (due to seat={2} exit={3}) wall_s={4}" -f `
                     $entry.Seat, $targetPid, $failSeat, $failCode, [int](((Get-Date) - $launchTime).TotalSeconds))
             }
-            $earlyKill[$entry.Seat] = $targetPid
+            $killedSeats[$entry.Seat] = $targetPid
         }
     }
 } else {
@@ -193,7 +193,7 @@ foreach ($entry in $procs) {
     $errLog = "scratch/$($entry.Prefix)_err.log"
     $exitCode = -1
     try { $exitCode = $entry.Proc.ExitCode } catch { }
-    $killed = $earlyKill.ContainsKey($seat)
+    $killed = $killedSeats.ContainsKey($seat)
     $exitLabel = if ($killed) { "killed" } else { [string]$exitCode }
     $gpu = 0; $session = 0; $loopFrames = 0
     if (Test-Path -LiteralPath $outLog) {
