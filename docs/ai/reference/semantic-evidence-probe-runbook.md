@@ -128,6 +128,37 @@ PS2X_RDRAM_WRITE_TRACE_RANGE=0x30ba48-0x30ba4c
 - **roll back** = 計装除去（env 既定 OFF → 判定 run 無影響・SAVE_PROFILE/STEP_DEEP 同方針・judgment build 前に除去）。
 - **所要（.104 ninja dev route）**: build ~2-5 分＋証拠 run ~1-2 分（8700 frame・v5 実測 wall_s=51・dev exe）＋ゲート run ~1-2 分＋解析 ~10-20 分 = **~15-30 分**。E2 cold boot 追加時 +~10-15 分。**release LTCG route**（証拠を判定 exe で取りたい場合・非必須）: build ~15-30 分（post-c1:42 実績）→ 合計 ~25-45 分。**.114 route（optional）**: +~15-25 分（recipe build＋exe/データ同一性確認＋precheck）。
 
+### 1.7 全面 static 確認（E4 extension・coverage run・設計＋判定基準 事前固定・2026-12-18・第一批はユーザー指示により投入済）
+
+**目的**: E4（seed run 2026-12-18・§1）は v5 入力の **14（player, act）群のみ**（idle／walk／攻撃(SQUARE)／jump(press/air/land)／entry／hit-react）で template static 性を検証した — **全面（全 action）未検証**。本節は coverage を対戦到達可能な全 action class 面へ広げる設計＋判定基準を事前固定する（結果を見てから物差しを動かさない）。**field 意味確定／実装着手は範囲外（ユーザー判断。scheme 採用は 2026-12-18 決定済: scheme (b) 本命採用（条件付き）— 本節の検証は採用確定条件1）**。既存計装（`PS2X_SEMANTIC_EVIDENCE` env 既定 OFF・バッファ化済・main.cpp ev block）は変更しない — 新規計装なし。
+
+**分母（action space・静的列挙済）**: action id = rec+0x12（u16・mapping:831）／action table = `*(type_sub+0x40+action*4)`（type_sub=*(type_entry+0x34)・mapping:829/876）／**bounds = 231（P1）／243（P2）**（type_sub+0x10・mapping:876・.104≡.114）→ action id space は per-player ~0..231／0..243 規模。既知 id 対応: idle=0／press=8／air=9／land=11／entry=97(P1)/231(P2)（mapping:831）＋seed 観測: walk=21／攻撃(SQUARE)=103／hit-react(P2)=41。**入力シナリオによる全 id 網羅は非現実的**（~230/240 id の大半はキャラ固有/稀状態（必殺技・被打状態・stage gimmick 等）で網羅的なコマンド入力を要する）→ **目標＝対戦シナリオで到達可能な全 action class**（全 id ではない）。coverage 率＝観測 distinct id / bounds は報告のみ（合否ゲートではない）。
+
+**取得方法（3 系統・すべて既存機構）**:
+1. **入力シナリオ（主）**: frame-tagged 入力スクリプト（`PS2X_ONLINE_INPUT_FILE`＋`PS2X_ONLINE_INPUT_P2` inline・§1.4 と同一形式）。シナリオマトリクス（第一批 C1-C5）は seed v5 recipe 同一（preamble `3000:3075@DOWN|4500:4540@START`・state load 4400・target ≤9200（round timer 余裕）／KO 回避（攻撃数上限）／**全シナリオ入力は entry 後 ≥6200**（14g/14h entry 前 stall 教訓））。
+   - **Seed（v5・確立済）**: idle／walk(RIGHT→21)／攻撃(SQUARE→103)／jump(8/9/11)／entry(97/231)／hit-react(P2 41) — 14 群。
+   - **C1 攻撃スイープ（P1）**: 接近＋SQUARE/CROSS/TRIANGLE/CIRCLE/ simult 押し（SQUARE+CROSS=ヘヴィーストライク・TRIANGLE+CIRCLE=バニシングストライク）単発 7100/7400/7700/8000/8300/8600（30f hold）→ 各攻撃 id＋P2 hit-react variant。入力 `docs/ai/tmp/semev_covC1_p1.txt`（`3000:3075@DOWN|4500:4540@START|6500:6650@RIGHT|7100:7130@SQUARE|7400:7430@CROSS|7700:7730@TRIANGLE|8000:8030@CIRCLE|8300:8330@SQUARE+CROSS|8600:8630@TRIANGLE+CIRCLE`・target 9200・P2=`4500:4540@START`）。
+   - **C2 移動スイープ（P1）**: RIGHT walk／LEFT walk（逆走）／DOWN crouch hold（150f）／UP jump／LEFT+UP（方向ジャンプ）→ 逆走/crouch/jump variant id。入力 `semev_covC2_p1.txt`（`3000:3075@DOWN|4500:4540@START|6200:6350@RIGHT|6600:6750@LEFT|7000:7150@DOWN|7400:7415@UP|7800:7815@LEFT+UP`・target 8600・P2=START）。
+   - **C4 guard＋被弾（E9 確立 pattern T-10..T+50）**: P1 SQUARE/TRIANGLE＋P2 RIGHT hold（後方方向保持）→ guard id（存在すれば）。入力 `semev_covC4_p1.txt`（`3000:3075@DOWN|4500:4540@START|6500:6650@RIGHT|7100:7130@SQUARE|7600:7630@TRIANGLE`・target 8400・P2=`4500:4540@START|7090:7150@RIGHT|7590:7650@RIGHT`）。
+   - **C3 P2 ミラー（P2 行動・P1 idle）**: P2 LEFT 接近／SQUARE（P1 被弾→P1 hit-react）／DOWN crouch／UP jump／RIGHT 逆走 → P2 側 id＋P1 hit-react。入力 `semev_covC3_p1.txt`（preamble のみ・target 8600・P2=`4500:4540@START|6300:6450@LEFT|6800:6830@SQUARE|7200:7350@DOWN|7600:7615@UP|7900:7930@RIGHT`）。
+   - **C5 コマンド技（CAL 確立コマンド・CAL タイミング: 方向 5f interval＋ボタン 10f hold）**: 天破の構え（214+C）／秘孔・醒鋭孔（236+C）／ヘヴィーストライク／グレイブシュート → 必殺技 id。入力 `semev_covC5_p1.txt`（接近＋コマンド窓 7000/7300/7600/7900・target 8800・P2=START）。
+   - **到達不能（gap 記録）**: ブースト dash（ゲージ <100%・S5 未確認・長期 charge 列要）／投げ／ノックダウン／wakeup（コマンド未脚本化）／挑発／stage gimmick。
+2. **act 列挙（検証側）**: 全 coverage run の ev4 行から (player, act) 群の和集合＝観測集合。bounds との coverage 率報告＋既知 id 対応との整合検証（idle/press/air/land/entry）。
+3. **state-load 活用（secondary・第一批は不使用）**: 他 state asset なら即不同的な対戦状態を提供可能 — 現行は asset_4400_vs2p_p2.bin のみ（title 状態 snapshot・14s 節）→ 追加 asset 不在・拡張路として予約。
+
+**判定基準（事前固定・E4 verdict 拡張）**:
+- 各 coverage run（ON log）: 既存 `e1_e4_log_analyze.py` の E4 verdict（tsig 一定 ∧ ssig 群内 stable ∧ 非全 single-sample）— analyzer 変更なし。
+- **cumulative（run 横断和集合）**: (i) tsig が全 run で一定（type table static・全面）；(ii) **各 (player, act) 群の ssig distinct=1**（single-sample 群は INDETERMINATE 保留として列挙・stable 計上しない）；(iii) coverage 報告＝観測 distinct id / bounds（P1/P2 別）＋action class checklist（walk／crouch／jump variants／攻撃種／guard／hit-react／必殺技の到達状況）。
+- **成功（全面 static 確認成立）**: (i)+(ii) 全充足 かつ 対戦到達可能 action class の全覆盖（class gap なし）→ **scheme (b) template static 前提が全面で成立**（scheme (b) 本命採用（条件付き）は 2026-12-18 決定済・本検証は採用確定条件1）。
+- **失敗/部分**: 群内 ssig 変化 → template dynamic → (b) 崩壊（scheme(a) 側・反証として記録）；一部 class 到達不能 → coverage gap 記録（失敗ではない・補完路＝C5 拡張／E10 型 charge／他 asset）。
+- **決定論ゲート（全 run 必須）**: ON/OFF（同入力同 target）state hash 一致（`tools/analysis/r011_state_hash_compare.py`・DETERMINISTIC）— いずれかのペア不一致 → 該当 run 無効（証拠に使わない）。
+
+**実行形態**: `.104` localplay（seed recipe 同一・ninja dev exe・判定 exe 非上書き）— runner 直列 — chain wrapper `docs/ai/tmp/semev_cov_chain.ps1`（各シナリオ ON→OFF 直列・最初の非ゼロ exit で停止）— `background_build.ps1 start` 投入・通知駆動。録画非接触。**第一批（C1/C2/C4/C3/C5 × ON/OFF＝10 run）は 2026-12-18 のユーザー指示により承認済 sampling run として投入**（semev_cov_chain・結果は semantic task 検証準備節に記録）。
+
+**所要**: run 1 本 ~60-70s（target 8400-9200・seed 実測 42-60s）× 2（ON/OFF）× シナリオ数＋解析 ~10 分 → 第一批 5 シナリオ ≈ **15-20 分**。
+
+**第一批結果（2026-12-18 完了）**: 10/10 run exit 0（09:13-09:21 JST・elapsed 9分10秒・成果物 mtime/size 確認済）。**E4 SUCCESS 6/6**（SEED＋C1-C5・tsig 一定 `0xf74a92d4`・cumulative 54 群 ssig stable・single-sample 1 群 P2 act=81 保留計上）。**決定論ゲート 5/5 DETERMINISTIC**（C1-C5 ON/OFF・`fields_first_diff={}`・全 30 field 一致）。coverage P1 24/231=**10.4%**／P2 30/243=**12.3%**（class gap 残: ブースト dash／投げ／ノックダウン／wakeup／挑発／stage gimmick＋未観測キャラ固有 id）。C2 E3 FAIL＝phase 駆動 stall 再解析と整合（E3 は (b) 核心前提でなく E4 が核心）。**基準照合判定: (i)(ii)＋ゲート充足・class gap 残 → 「全面 static 確認成立」は未充足（部分）**。scheme (b) 本命採用（条件付き）決定済（2026-12-18）— 採用確定条件＝全面確認（本節・部分充足）＋rollback test（未実施・host 側実装要）。詳細: semantic task 検証準備節「第一批 coverage run 結果」＋`decisions/2026-12-18-semantic-scheme-b-adopted-conditional.md`。
+
 ## 2. 性能 probe P2→P1→P3（post-c1 項目3 推奨順序・実施は別判断）
 
 ### 2.0 共通

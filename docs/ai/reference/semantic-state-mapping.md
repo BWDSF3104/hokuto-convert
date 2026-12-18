@@ -795,6 +795,9 @@ Ghidra decompiler の `iGp<offset>` シンボル naming は絶対住所へ直接
 → **全 dump frame で increment 条件は全て pass**（gate 1 default ON・override path 1/2 は +0x20 bit=0 で不活性・path 4 は gE70=0 で不活性・driver skip は FUN_001b6650=0 で不活性・gate 2 は timer A=0 で pass・path 3/5 は timer A/B=0 で不活性）。
 
 **walk 区間の 0.3/frame は sample frame では説明不能**: tick rate 実測 = idle 1.000/frame（P1 7160-8190: 32→1062・950 frame）／walk 6000→7000 P1 **0.300**（47→347）・P2 **0.456**（307→763）／transition 直後 partial（8205→8215 P1 0.700・8245→8260 0.733）／reset は各 phase 遷移＋hit（~7125: 両 player tick reset・P2 slot counter のみ reset・P1 は継続）。dump frame（6000/7000）では timer A/B=0 だが、その **間の ~700 frame（未 sampling）で ~70% が block 必要** → gate 鎖で time-varying な唯一の要素は **slot timer（A=+0xF2／B=+0x10C）**。
+
+**[2026-12-18 runtime 証拠訂正・E1-E4 証拠 run per-frame 再解析（`docs/ai/tmp/semev_reanalyze.py`／`semev_tick_series.py`・semev_ev_err.log ev3 3199 行・詳細: semantic task 検証準備節）]** 上記「walk 区間の 0.3/frame」は **misattribution**（span 平均の帰属誤り）: walk 区間（act=21・6502-6651）は **1.000/frame・block 無し**。6000→7000 の低 rate（P1 0.300／P2 0.456・per-frame run で完全再現＝cross-run 一致確認）は **VS intro phase**（5500-6500）由来 — entry-phase stall（5502-5522）＋ intro stall（6119-6399・**every-other-frame 正則 0.5/frame・両 player 同期**）＋ phase 遷移 reset。intro の stall 159/168 frame は **frame 自体で timer A/B=0** → 「gate 鎖で time-varying な唯一の要素は slot timer」は **反証**（walk は非 block・intro stall は slot timer でない）。**timer A = event-driven gate 確定**: SQUARE 攻撃/被弾イベント（7106-7114）で **両 slot** timer A 設定（9→0 countdown 観測）・A>0 中 tick freeze（stall 7107-7115・8 frame 相関）。timer B は本シナリオでゼロ発火（request-driven path P+0x210/P+0x20c 非発火）。intro-phase stall は既存 gate 鎖要素に帰属不能（+0x254／FUN_001b6650 入力は dump sample 点不活性・per-frame A/B=0）→ **scene phase（VS intro animation）駆動が最も整合な説明（推測・機構未確定）**。下項「runtime 証拠要」（walk frame で block するのは timer A か B か）は本 run で解消: **walk は非 block・timer A = 攻撃/被弾イベントゲート**。
+
 - **静的に確定**: gate 構造全体／default ON／dump sample frame では全 gate pass／path 1・2・4 と driver skip は sample 時点で不活性／+0x08 bit0=1 が gate 2 を FUN_00208270（timer A）に縮約。
 - **runtime 証拠要**: walk frame で block するのは timer A か timer B か（dump 間隔 100 frame では timer A/B=0 のみ観測・per-frame timer 値要）。thunk_FUN_001ce880（driver guard・unexplored）も念のため残置。
 - **tick の意味は未確定**（stance/move window の frame 数か・未知のまま）。
@@ -953,7 +956,7 @@ slot struct の生成元／type_sub（type_entry+0x34）の content／+0x70 の 
 | full snapshot との関係 | full=32MB；scheme(a) 43KB は semantic subset（KB級削減） | full=32MB は再導出不要に；scheme(b) 便益は **semantic/partial load のみ** |
 | portability（項目3） | raw address は非移植（heap config 依存）；保存 content は移植 | 再導出 pointer は template static 性依存；v5≡Ph で同一 config の address 決定論を確認 |
 
-**訂正まとめ**: scheme(b)「content 追加 0」は**不成立** — 最小 4B（+0x68 state base）。「0B」が成立するのは rec+0x64 が type table から再導出可能な場合のみ（実際は不能: MISMATCH）。+0x70 のみ 0B（再導出可）。**採用決定はしない**（ユーザー判断）。差は template static 性／再構築可能性（未確認）に依存する。
+**訂正まとめ**: scheme(b)「content 追加 0」は**不成立** — 最小 4B（+0x68 state base）。「0B」が成立するのは rec+0x64 が type table から再導出可能な場合のみ（実際は不能: MISMATCH）。+0x70 のみ 0B（再導出可）。**採用決定はしない**（ユーザー判断）。差は template static 性／再構築可能性（未確認）に依存する。**[2026-12-18 更新: scheme (b) 再導出方式の本命採用決定済（条件付き・ユーザー決定 2026-12-18）— template static 性は E4 で確認済（tsig 一定＋54（player,act）群 ssig stable・6/6 run・coverage 第一批）。採用確定条件＝全面（全action）static 確認（部分充足: coverage P1 10.4%/P2 12.3%・class gap 残）＋bone 再導出 rollback test（未実施）。scheme (a) は堅牢代替として保持（導出依存なし・43,520B）。詳細: `decisions/2026-12-18-semantic-scheme-b-adopted-conditional.md`＋`reference/semantic-implementation-design.md`（ホスト側／ゲストコード改変分割）]**
 
 ### 項目2 — rec+0x64 乖離＋type table base [0x30BA48] 書き込み元の静的追跡＋最小ログ設計
 
