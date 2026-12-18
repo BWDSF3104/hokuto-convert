@@ -1223,3 +1223,17 @@ remote FPS:
 - ユーザー判断（2026-12-03）: Step2 は LTO OFF deterministic control 基準で速度が変わらない。現状 main へ統合しない。小変更単位の A/B は統合判断工程として終了し、現状では remote ジョブを割いてまで実施しない。
 - 最終判定根拠: `fps_v3_minimal_ltoff_1` の `demo:9000-13700 host_avg=11.3` は `fps_full_rebase_gate_2` と同水準で、LTO ON / PDB 系の速さ（13.6-13.9）は deterministic 側の RAM 分岐を伴う。main integration admission gate 通過条件を満たさない。
 - 残す調査課題: LTO ON / PDB build tree 系と LTO OFF / ninja build tree 系の guest RAM 分岐が、ゲーム進行・描画に実影響を持つ host 側分岐か、host 最適化で顕在化する未初期化 RAM / timing 依存ノイズかを特定する。RAM 分岐調査に必要な remote 診断のみ例外として実施する。
+
+## sceDmaSend ペイロード profiling 設計（準備・2026-12-19・設計のみ・実装なし・判断待ち）
+
+**実物構造（候補C 実物照合 1138e2b の後続）**: sceDmaSend（0x1014e8 stub）→ submitDmaSend（Support.h:1416: resolveDmaChannelBase・IO 書込 ×4・processPendingTransfers・consumeCompletedDmacCauses・mutex・cap log）→ processPendingTransfers（ps2_memory.cpp:2204: GIF chain → submitGifPacket Path3 chunk loop・VIF0 → processVIF0Data chunk loop）＋VIF1 drain/IRQ。inclusive ≈1.6ms/call（0x1014e8 6.38% ＋ 0x293ba0 ネスト）はペイロード処理。
+
+**意味上必須 vs 削減可能分の切り分け（設計）**:
+- 意味上必須: ペイロード memcpy ＋ GS/VIF submit（GS 受信は省略不可＝ゲーム描画・VIF 転送の意味そのもの）。
+- 削減候補（意味不変・検証要）: bookkeeping（mutex・cap log 判定・resolveDmaChannelBase の rdram プローブ・IO 書込の関数経由）・chunk loop の再 bounds check・translateAddress 二重計算。
+
+**profiling 設計（実装承認後）**: env ゲート PS2X_DMA_PROF（既定 OFF・cached bool・起動時確定・hot path 再 getenv なし）で 4 区間タイマ（bookkeeping excl. process／process excl. submit 内部／submitGifPacket 内部／processVIF0Data 内部）・channelBase 別累積・run end ダンプ（[dma-prof] 行・KI-46 buffered pattern 同型）。「削減可能分」の判定基準: bookkeeping＋loop 冗長が inclusive の ≥30% を占めれば削減 probe に値下げ・payload（GS submit）支配なら GS バックエンド線（別線・既定 GPU バックエンド）として候補線外へ報告。
+
+**決定論/切り戻し**: observation-only（nowNs のみ・per-PC probe と同型・nonimpedance は mismatch=0 で実証済 pattern）。切り戻し＝env OFF でタイマ不実行・コードパス現行同一。
+
+**位置づけ**: 候補B/C のいずれもこの節をカバーしない（0x1014e8/C＝native DMA 作業）。 pursuit する場合のみ個別タスク化（判断待ち・未実施）。

@@ -256,3 +256,16 @@
 - [ ] `current-task.tsv` の参照行を削除
 - [ ] 解決した `known-issues/` ファイルを `known-issues/archive/` へ `mv`（該当する場合）
 - [ ] `backlog.md` の完了項目を削除（該当する場合）
+
+## 消費メモリ削減の内訳実測準備（2026-12-19・計測手順のみ・採用/却下はしない）
+
+**目的**: 削減量（resident/entry）と性能影響（ms/frame）を並列で表にする。既存の「entry 減は resident に現れず」（§1.2 注記・N=60 ON 2.28GB vs OFF 2.25GB）を分解するため、entry size 減と resident 減を別計測する。
+
+**計測手順（config 毎・clean run・sample ≥2・.104 直列）**:
+1. **resident**: runner process の private bytes/WS を run 中 N 秒間隔＋run end で記録。
+2. **ring/delta size**: delta entry size × live slot count（REMAINDER_PROF 転用・entry 7.057MB → e-1+e-2+f-1 後 ~2.5-3.5MB 試算を検証）。
+3. **性能影響**: step/save ms/frame（SAVE_PROFILE/probe 分解・同一条件 run の (1)(2) と併記）。
+4. **config**: base／remainder delta N=10／f-1 ON／e-1（実装後）／組合せ。
+5. 並列表（config × resident/entry/性能）完成後のみ採用/却下をユーザー判断（今回は手順まで）。
+
+**Note**: f-1/e-1 は実装判断待ちのため、実装前の config（base/N=10）のみ計測可能。実装後 config は実装承認＋build 後。

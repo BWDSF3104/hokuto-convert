@@ -1041,3 +1041,10 @@ slot struct の生成元／type_sub（type_entry+0x34）の content／+0x70 の 
 **判定基準**: 全 field＋state hash が machine 間一致＝portable（cross-machine 決定論性・D2 相当）。乖離＝not portable・乖離 frame と field を記録して原因（timing vs state vs config）を切り分け。
 
 **失敗時切り分け**: 乖離が walk/入力同期窓に集中＝timing/同期依存；boot/初期化に集中＝config/heap 依存；battle 全体＝state 依存。各ケースで次の計装（per-frame hash・field dump）を追加して局別。
+## portability 準備具体化と実施可能範囲の検証（2026-12-19・設計・実測は queue 待ち）
+
+**具体化**: semantic state の住所は固定 gp 相対/絶対 rdram アドレス（entity 構造体 0x1e51440/0x1e5152c・record stride 236・固定テーブル 0x2FC500・field +0x2c/+0x30/+0x78/+0x80）＝host 側住所を state に含まないため機械非依存 by construction。検証手順 = (a) cross-machine state hash 一致（entry gate＋N=10 周期 checksum 実装後）・(b) cross-machine save/load（.104 dump → .114 load → hash 一致）・(c) rollback/resim cross-machine（同一 input stream で両機械の hash 系列一致）。
+
+**実施可能範囲（既存証拠で検証済）**: LAN live .104↔.114 attempt 6 の gate MATCH 0xb7e8a4aed5564e3a（2026-12-16・entry gate）＝cross-machine entry state 一致は確認済。D3 PASS drift=0 は同一機械 evidence であり cross-machine の証拠ではない（区別して記録）。
+
+**残（未実施・判断/queue 待ち）**: mid-battle cross-machine checksum（N=10 周期・実装後）・cross-machine save/load run（.114 ゲート＋.104 直列要）・rollback cross-machine。実施は .104 runner 直列と build 完了を前提に queue。

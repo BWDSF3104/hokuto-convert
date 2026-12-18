@@ -177,6 +177,21 @@ probe の実測（task 2026-12-17-post-c1-step-prof-probe・seat 平均 ms/frame
 
 **ゲート判定**: 0.897 ≥ 0.30 → **候補B 実装へ進行**（f-1 probe への切替は不発火・切替条件を満たさず）。
 
+### 候補B 実装記録と A/B 検証設計（2026-12-19・実装済・検証は build/run 待ち）
+
+**実装（env ゲート既定 OFF・切替は起動時確定・hot path per-frame overhead なし）**:
+- **変更**: `ps2xRuntime/src/lib/ps2_runtime.cpp`（scratch/vendor_unified・nested commit `c1347b7`・main repo 同期 commit `4eed085`・push 済）。
+- **内容**: (1) `dispatchFastMechEnabled()`（`PS2X_DISPATCH_FAST_MECH`・cached static bool＝起動時確定・per-call getenv なし）。(2) dispatchGuestBranch で dense function-table slot を 1 回だけ解決（`generatedFunctionTableSlot`＋`g_ps2RecompiledFunctionTable` 直接読出・`directFn == nullptr` は従来 `!hasFunction(targetPc)` と等価）。(3) ゲート ON では `lookupFunction()` を経由せず `directFn` を使用＝**diag 用 dispatch-history ring push（`pushDispatchPc`・modulo 除算あり）と 2 回目 slot 解決を省略**。ゲート OFF は従来 `lookupFunction()` 経路そのまま（rollback = env OFF で即復元）。
+- **guest コード改変**: なし（runtime  hand-written source のみ・generated 変更なし）。決定論影響: observation ではないが意味不変（slot 解決の重複排除と diag ring push 省略のみ・guest 状態への書き込みなし）。**diag trade-off（記録）**: ゲート ON では missing-function error の dispatch-history trace が空になる（ring push 省略）＝診断情報の劣化のみ・guest 意味不変。
+- **compile check**: dev 増分 compile-only（`tools/analysis/r004/ninja_main_dev_noltcg.ps1 -Mode build`）exit 0・link まで完走。
+
+**A/B 検証設計（build 完了後・.104 のみ・VS 2P）**:
+- **exe**: .114 judge build（profile `unified-release-ltcg-judge-114`・buildDir `scratch/build/PS2Recomp_unified_release_ltcg_114`・slug `candb_judge_114_build`・host gate PASS・投入 2026-12-19 08:05 JST・pid 3540）。**同一 exe で env ON vs OFF**（baseline 別 exe 不要）。
+- **run**: `docs/ai/tmp/candb_ab_run.ps1 -FastMech 0|1 -Slug <slug>`（probe mode ON 共通・dispatch/step/save ms/frame 分解取得・charselect asset 4200・capture frames 4300,4500,5600＝VS 2P 画面証拠）。**interleaved**: ON1, OFF1, ON2, OFF2（ノイズ判定・複数 run）。
+- **決定論ゲート**: ON/OFF cross-run `state_checksum_compare.py` 全点一致（16496 フレーム・semantic fidelity/leakConj 従来基準）。
+- **性能判定**: dispatch/step/save ms/frame ＋ばらつき（interleave 差）。**実測削減と検証済み上限 0.897ms/frame の整合**: 実測 << 上限の場合、機構分の残差（cached bool 検査・call overhead・branch mispredict・diag 検査）を per-PC/機構分再計測で切り分け、矛盾を説明してから結論（上限は機構分全排除の上限であり実装可能分ではない）。
+- **VS 2P 観測証拠**: run 内 capture（PLAYER SELECT・P2 キャラクタ選択画面）＋scene-trace＋charselect-sync log＋asset 取得 run の menu highlight（f3400）を併記。capture ファイル名は seat 非含む（`capture_f<tick>.png`・両 seat 同一 dir で競合しうるが menu/charselect frame は両 seat 同内容想定・report で明記）。
+
 ## Verification
 
 （記入）
