@@ -45,3 +45,27 @@ online 2seat の desync（seat 間 state 乖離）を、per-frame ObsChecksum（
 6. **env ゲート**: `PS2X_PERIODIC_CHECKSUM_N`（既定 **0=OFF**・>0 で間隔 N フレーム）。global 規約どおり新挙動は既定 OFF・hot path に per-frame overhead を持ち込まない（N=10 のみ計算・分岐は起動時確定）。
 
 **推奨（判断事項・未実施）**: 実装は性能改善検証後＋ユーザー判断。理由: 検出ギャップ（KI-50）は実在するが、N=10 checksum は診断用であり本番性能経路には入れない（OFF 既定）。stall Phase 3 再開時は post-hoc 乖離チェックとして N=10 を組み込んで実行可能（task 2 参照）。
+
+## 実物照合による準備深化（2026-12-19・設計のみ・実装/既定化なし）
+
+**hash 実物の確定（xxHash 依存は不要）**: 実物には設計の「高速 hash」と同系の multiply-xor word hash が既存取在する。
+- `ggpoSessionRdramHash64`（`ggpo_session.cpp:51-56`・word-based 4-lane FNV-1a-64・32MB で ~3ms・per-frame state-checksum で使用中）。
+- `semantic_state::fullRdramHash`（`semantic_state.cpp:112-147`・同一 family・semantic capture の fullCrc に使用）。
+- byte-wise FNV（`r011Fnv1a`・EeScheduler.cpp）は ~45ms/32MB で per-frame 使用不可＝設計の「FNV byte serial は ms オーダー」記述は word 4-lane 版で解消済みと整合。
+- **裁定**: N=10 実装時は **新規依存（xxHash）を追加せず既存 `ggpoSessionRdramHash64` を再利用**（決定・実装ではない）。hash 対象 scope = guest rdram 全体 32MB（現行 state hash と同一・実物で確認）＝設計 §14 のままと整合。IOP/GS レジスタ未計測も従来どおり。
+
+**コスト推定の訂正**: 既存 word 4-lane 実測 family cost ~3ms/32MB → N=10 amortized = **~0.3ms/frame**（設計記載 0.1-0.3ms/frame の上限側。xxHash 換算 1-3ms 仮定は word 4-lane 実物で上書き）。ObsChecksum per-frame（~3ms/frame）の 1/10。
+
+**挿入点とゲート/切り戻しの具体化（実物パターン準拠）**:
+- 挿入点: `ggpo_session.cpp` の per-frame state-checksum 発生 site（`:1161-1169`・buffered line pattern・KI-46 flush 機構再利用）。N=10 は battle 窓（scene enum=2 trusted）中のみ計算し `[checksum:N] frame=<f> hash=0x<hex>` を buffered line として追加（per-frame cerr 書き込まない・KI-46 教訓）。
+- env ゲート: `PS2X_PERIODIC_CHECKSUM_N`（既定 0=OFF）。**値は session ctor で 1 回だけ getenv してキャッシュ**（`semantic_state.h:26` の「per-frame hot path で getenv しない」パターン準拠・`_semanticMode` と同じ形）。`ggpoStallDiagInterval()` の per-call getenv パターンは採用しない（hot path 再読み込み）。
+- N=0（既定）では計算・line ともに存在せず、コードパスは現行と同一＝**切り戻しは env 0 で即復元**（コード分岐なし・hot path overhead なし）。
+- 決定論ゲート: observation-only のため ON/OFF cross-run の state-checksum 完全一致（`state_checksum_compare.py`・16496 フレーム）で nonimpedance を証明してから判定材料にする。
+
+**コスト実測手順（確定・実装承認後）**:
+1. **.104 probe run**: charselect VS 2P asset（`scratch/runs/vs2p/asset_charselect_vs2p_p2.bin`）で `PS2X_PERIODIC_CHECKSUM_N=10` ON vs OFF（他 env 同一・clean run・sample ≥2）。step/dispatch/save ms/frame の delta を比較（期待: ON で +~0.3ms/frame 未満）。
+2. **hash 単価の実測**: 現行 per-frame state-checksum ON run の step 汚染（~3ms/frame 既知）を基準として hash 単価を検証（N=10 amortized と整合するか）。
+3. **nonimpedance**: ON/OFF cross-run state-checksum 一致（gate 16496 フレーム）＋semantic fidelity/leakConj 従来基準。
+4. 判定: amortized コストが 0.3ms/frame 未満かつ nonimpedance PASS → 診断用として採用判断材料。超える場合のみ N を上げる（N=30 等）を再検討。
+
+**推奨（判断事項・未実施）**: 実装は性能改善検証後＋ユーザー判断（従来どおり）。準備深化により実装規模は **S〜M**（既存 hash 再利用＋ctor キャッシュ＋buffered line 追加・新規 hash 実装なし）に縮小＝実装承認時のリスクは低下。
