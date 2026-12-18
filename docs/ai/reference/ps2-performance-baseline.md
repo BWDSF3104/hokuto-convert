@@ -1237,3 +1237,10 @@ remote FPS:
 **決定論/切り戻し**: observation-only（nowNs のみ・per-PC probe と同型・nonimpedance は mismatch=0 で実証済 pattern）。切り戻し＝env OFF でタイマ不実行・コードパス現行同一。
 
 **位置づけ**: 候補B/C のいずれもこの節をカバーしない（0x1014e8/C＝native DMA 作業）。 pursuit する場合のみ個別タスク化（判断待ち・未実施）。
+
+**DMA profiling 実装記録（2026-12-19・env 既定 OFF・計測は build 通知後の区切り）**:
+- **実装**: ps2xRuntime（nested 18ecd51・main 同期 b42618・push 済）。env PS2X_DMA_PROF（既定 OFF・cached bool・起動時確定）。counter: submit（Support.h submitDmaSend RAII guard）／process・gif section・vif section（ps2_memory.cpp processPendingTransfers 区間）／calls。dump = [dma-prof] 行（ggpo_session run end・bookkeeping_us = submit−process・loop_other_us = process−gif−vif）。
+- **意味/挙動不変**: observation-only（clock read＋plain counter のみ・guest 状態書き込みなし）。OFF = clock read 無し・counter 不変。
+- **切り戻し**: env unset で即復元。
+- **compile check**: dev 増分 compile-only PASS。
+- **計測**: dev exe（-DevExe）で docs/ai/tmp/dma_prof_run.ps1・判定基準（bookkeeping ≥30% なら削減 probe 妥当）は run 後に記録。

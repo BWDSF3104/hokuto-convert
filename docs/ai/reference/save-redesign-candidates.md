@@ -200,3 +200,11 @@ save 単体 ≤0.5ms/frame は **f-1（owned transition flag）＋e-1（spu2.ram
 - `docs/ai/reference/approach-native-rethink-design.md`（アプローチ根本見直し設計・semantic state 抽出/gate 移行/ソース管理/可読性）
 - `docs/ai/decisions/2026-12-17-remainder-delta-not-default.md`（remainder delta 非既定化）
 **実行脚本（準備・2026-12-19）**: docs/ai/tmp/f1_probe_run.ps1 -Mode on|off -Slug <slug>（SAVE_PROFILE＋REMAINDER_PROF 共通・REMAINDER_DELTA が f-1 ゲート・capture 4300/4500/5600＝VS 2P 画面証拠・charselect asset 4200・判定基準は §5.1 事前固定のまま）。**f-1 実装前提**（未実装状態での ON run は現行 skip 挙動＝f-1 でない）。実行タイミングは候補B A/B と競合しない slots（.104 直列）。
+
+**f-1 実装記録（2026-12-19・env ゲート既定 OFF・probe run 進行中）**:
+- **実装**: ps2xIOP/src/emulator/core/iop_memory.cpp（nested 18ecd51・main 同期 b42618・push 済）。markOwned／free site の m_ownedDirty = true を **bitmap 実遷移（0→1／1→0）時のみ**へ。env PS2X_REMAINDER_F1（既定 OFF・cached bool＝起動時確定・hot path 再 getenv なし）。PS2X_REMAINDER_DELTA は従来挙動維持（f-1 と DELTA の同時 ON で f-1 skip 発動）。
+- **理由**: 無条件 dirty により同一値再書き込みが skip を恒常抑制（skip 発火ゼロ実測済み・owned static 0/3000）。遷移限定で owned static 区間の skip 発火 ~100% 期待（§4 basis）。
+- **決定論影響**: guest 状態不変（skip は save payload の owned 2MB 除外のみ・restore は base bitmap 継承＝resim-safe 設計維持）。ゲート OFF = 現行挙動そのまま。
+- **切り戻し**: PS2X_REMAINDER_F1 unset（= OFF）で即復元。コード分岐は cached bool のみ。
+- **compile check**: dev 増分 compile-only PASS（2 回の修正：vector iterator→data()・const 非化）。
+- **probe**: §5.1 手順どおり実行中（OFF baseline＝dev exe・ON＝DELTA+F1・dev exe -DevExe・capture 4300/4500/5600）。判定基準（skip ≥80% かつ save ≥0.15ms/F かつゲート PASS）は実行結果後に記録。**既定化はしない**。
