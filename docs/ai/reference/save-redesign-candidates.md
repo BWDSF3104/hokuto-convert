@@ -208,3 +208,8 @@ save 単体 ≤0.5ms/frame は **f-1（owned transition flag）＋e-1（spu2.ram
 - **切り戻し**: PS2X_REMAINDER_F1 unset（= OFF）で即復元。コード分岐は cached bool のみ。
 - **compile check**: dev 増分 compile-only PASS（2 回の修正：vector iterator→data()・const 非化）。
 - **probe**: §5.1 手順どおり実行中（OFF baseline＝dev exe・ON＝DELTA+F1・dev exe -DevExe・capture 4300/4500/5600）。判定基準（skip ≥80% かつ save ≥0.15ms/F かつゲート PASS）は実行結果後に記録。**既定化はしない**。
+
+**f-1 probe 訂正と再実行計画（2026-12-19 ユーザー訂正・アーケード run は判定不使用）**:
+- **誤り**: 初回 f-1 run（1_base_dev1・pid 19092）は 1_probe_run.ps1 が online_battle_start.ps1 を直接呼び、state-load（PS2X_STATE_LOAD_AT/PATH）未設定のため起動 nav の START 連打がメニュー先頭の**アーケード**を選んだ。**判定不使用**・run は停止（background_build stop・killed=9・部分ログ保全）。
+- **恒久対策（実装済）**: (1) 1_probe_run.ps1／dma_prof_run.ps1 を 	ools/run/probe_battle_run.ps1 経由へ修正（StateLoadAt 4200・charselect asset・-DevExe パススルー）。(2) probe_battle_run.ps1 既定 StateLoadPath を sset_charselect_vs2p_p2.bin・既定 StateLoadAt 4200 へ変更・「charselect sync＝VS 2P 証拠」コメントを実態（モードは state-load asset とメニュー選択で決まる・charselect sync は 2P キャラ選択同期機構）へ訂正・-DevExe switch 追加。(3) 棚卸し: tools/run 他は clean（online_seat_launch の StateLoadPath 既定 "" は明示指定用・check_ggpo_firewall はコメントのみ）／docs/ai/tmp の旧 asset 参照脚本（bracket2・bisect・c1b1・c2a・collapse_*・badge・lan2・charselect_divergent・csync_verify 等）は**完了済み past run の throwaway 記録**のため改変しない（gitignore 対象・歴史記録）。(4) runbook（semantic-evidence-probe-runbook）の asset 既定を charselect asset へ更新・旧 asset は過去 run 用と明記。
+- **再実行**: VS 2P で f-1 OFF／ON を probe wrapper 経由で再実行（capture 4300/4500/5600＝PLAYER SELECT 画面証拠・判定は VS 2P 数値のみ使用）。

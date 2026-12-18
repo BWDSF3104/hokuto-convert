@@ -13,10 +13,13 @@
     ON/OFF hash-sequence match (decision 2026-12-18-probe-verdict item 3).
     The ON/OFF pair is identical except the probe env vars, which the nonimpedance
     overhead (<=3% of step) and state-hash determinism gates require (runbook 2.0/2.5).
-    Battle-window state load (asset 4400 vs2p) and target frames are set for both modes.
-    VS 2P mode (user correction 2026-12-18): both modes set PS2X_ONLINE_CHARSELECT_SYNC=1
-    (charselect sync = canonical VS 2P path; without it the run enters arcade mode) and
-    PS2X_ONLINE_SCENE_TRACE=1 (scene-enum mode evidence). The report must state the mode.
+    Battle-window state load (charselect VS 2P asset, default StateLoadAt=4200) and
+    target frames are set for both modes. Mode is determined by the state-load asset
+    and the menu selection (user correction 2026-12-19): the charselect VS 2P asset is
+    the VS 2P provenance evidence (captured with menu VS 2P highlight + PLAYER SELECT).
+    PS2X_ONLINE_CHARSELECT_SYNC=1 is the character-select sync mechanism for 2P play
+    (frame-tagged TCP 25502 loopback), NOT mode evidence; PS2X_ONLINE_SCENE_TRACE=1 is
+    supplementary scene-enum evidence. The report must state the mode with capture evidence.
     Judgment-exe non-overwrite: default exe is the ltcg_probe build (separate output
     dir, D1(b)); the canonical release_ltcg and _114 trees are never touched.
 .PARAMETER ProbeMode
@@ -31,9 +34,11 @@
 .PARAMETER ExePath
     Runner exe (default ltcg_probe build; passes the release-exe gate via sidecar manifest).
 .PARAMETER StateLoadAt
-    Frame at which the state snapshot is loaded (default 4400).
+    Frame at which the state snapshot is loaded (default 4200 = charselect asset dump frame).
 .PARAMETER StateLoadPath
-    State snapshot asset path (default asset_4400_vs2p_p2.bin).
+    State snapshot asset path (default asset_charselect_vs2p_p2.bin = charselect VS 2P).
+.PARAMETER DevExe
+    Explicit development escape for the seat release-exe gate (dev-tree exes only).
 .LINK
     docs/ai/reference/semantic-evidence-probe-runbook.md
     tools/run/online_battle_start.ps1
@@ -46,8 +51,9 @@ param(
     [int]$TimeoutMs = 900000,
     [int]$PortBase = 25500,
     [string]$ExePath = "scratch/build/ltcg_probe/ps2xRuntime/Release/ps2EntryRunner.exe",
-    [uint64]$StateLoadAt = 4400,
-    [string]$StateLoadPath = "scratch/runs/vs2p/asset_4400_vs2p_p2.bin"
+    [uint64]$StateLoadAt = 4200,
+    [string]$StateLoadPath = "scratch/runs/vs2p/asset_charselect_vs2p_p2.bin",
+    [switch]$DevExe
 )
 $ErrorActionPreference = "Stop"
 $root = "S:\Documents\Kilo_Commons\HokutoConvert"
@@ -64,13 +70,15 @@ $env:PS2X_STATE_LOAD_PATH = $StateLoadPath
 # instrumentation nonimpedance is verified by an ON/OFF hash-sequence match.
 $env:PS2X_ONLINE_OBS_CHECKSUM = "1"
 
-# VS 2P mode (user correction 2026-12-18): measurement/verification must run in VS 2P
-# mode, not arcade. Canonical VS 2P mechanism = charselect sync
-# (PS2X_ONLINE_CHARSELECT_SYNC=1, frame-tagged, TCP 25502 loopback; task
-# 2026-12-16-vs2p-charselect-start-verification). Without it the START nav takes the
-# menu-default (arcade) path. Set in BOTH modes (run config, not instrumentation) so
-# the ON/OFF pair stays comparable. PS2X_ONLINE_SCENE_TRACE=1 logs the scene enum
-# (0x30bfc1: 0=attract/1=charselect/2=battle) on change = independent mode evidence.
+# VS 2P mode (user corrections 2026-12-18/2026-12-19): measurement/verification must
+# run in VS 2P mode, not arcade. Mode is determined by the state-load asset (charselect
+# VS 2P asset = VS 2P provenance) and the menu selection; PS2X_ONLINE_CHARSELECT_SYNC=1
+# is the character-select sync mechanism for 2P play (frame-tagged, TCP 25502 loopback;
+# task 2026-12-16-vs2p-charselect-start-verification), NOT mode evidence. Set in BOTH
+# modes (run config, not instrumentation) so the ON/OFF pair stays comparable.
+# PS2X_ONLINE_SCENE_TRACE=1 logs the scene enum (0x30bfc1: 0=title/menu/charselect,
+# 1=VS intro, 2=battle) on change = supplementary evidence. Capture evidence
+# (PLAYER SELECT / menu highlight) is required in the report (user 2026-12-19).
 $env:PS2X_ONLINE_CHARSELECT_SYNC = "1"
 $env:PS2X_ONLINE_SCENE_TRACE = "1"
 
@@ -109,6 +117,7 @@ $orchArgs = @{
     LogPrefixBase = "probe_$ProbeMode"
     ExePath       = $ExePath
 }
+if ($DevExe) { $orchArgs["DevExe"] = $true }
 & (Join-Path $root "tools/run/online_battle_start.ps1") @orchArgs
 $code = $LASTEXITCODE
 Write-Output "probe-battle-run: mode=$ProbeMode orchestrator-exit=$code"
