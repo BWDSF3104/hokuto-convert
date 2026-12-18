@@ -1,7 +1,12 @@
 """run ログの [r011:state-hash] 行を突き合わせ、最初に分岐する vblank と成分を報告する。
 
 usage:
-  python tools/analysis/r011_state_hash_compare.py <run1.log> <run2.log> [run3.log ...]
+  python tools/analysis/r011_state_hash_compare.py [--exclude f1,f2,...] <run1.log> <run2.log> [run3.log ...]
+
+--exclude: verdict（DETERMINISTIC）から除外する field 名（comma-separated・EXCLUDED_DIFF として
+  透明性のため報告はする）。C-a inertness ゲート（設計 §7・2026-12-18 修正）は --exclude sched を使う:
+  top-level sched は host 側 scheduler の過渡 fingerprint（save/restore 対象でない・per-exe 決定論的
+  stage ずれ）で、guest inertness は guest 可視フィールド＋parts_* だけで判定する。
 
 期待（决定論性 D1/D2）: 全 run で vblank 番号・ram / ctx / sched ハッシュが完全一致すること。
 一致しない場合、最初の分岐 vblank と、ram / ctx / sched のどれが先にズレたかを返す。
@@ -54,9 +59,17 @@ def load(path: Path):
 
 
 def main():
-    if len(sys.argv) < 3:
-        raise SystemExit("usage: r011_state_hash_compare.py <run1.log> <run2.log> [...]")
-    runs = {Path(p).name: load(Path(p)) for p in sys.argv[1:]}
+    args = sys.argv[1:]
+    exclude = set()
+    if "--exclude" in args:
+        i = args.index("--exclude")
+        if i + 1 >= len(args):
+            raise SystemExit("--exclude requires a comma-separated field list")
+        exclude = {f.strip().lower() for f in args[i + 1].split(",") if f.strip()}
+        args = args[:i] + args[i + 2:]
+    if len(args) < 2:
+        raise SystemExit("usage: r011_state_hash_compare.py [--exclude f1,f2] <run1.log> <run2.log> [...]")
+    runs = {Path(p).name: load(Path(p)) for p in args}
     for name, data in runs.items():
         print(f"run={name} hashes={len(data)} vblank_range={min(data) if data else '-'}..{max(data) if data else '-'}")
 
@@ -67,6 +80,7 @@ def main():
 
     first = {}
     identical = set()
+    excluded_diff = {}
     for vb in sorted(common):
         candidates = set()
         for data in runs.values():
@@ -74,13 +88,22 @@ def main():
         fields = sorted(f for f in candidates if all(f in data[vb] for data in runs.values()))
         for f in fields:
             values = [data[vb][f] for data in runs.values()]
-            if len(set(values)) == 1:
+            is_same = len(set(values)) == 1
+            if f in exclude:
+                if not is_same and f not in excluded_diff:
+                    excluded_diff[f] = vb
+                continue
+            if is_same:
                 identical.add(f)
             elif f not in first:
                 first[f] = vb
 
     identical = sorted(identical - set(first))
     print(f"identical_fields={identical}")
+    if exclude:
+        print(f"excluded_fields={sorted(exclude)}")
+    if excluded_diff:
+        print(f"EXCLUDED_DIFF (not counted in verdict) {excluded_diff}")
     for f, vb in sorted(first.items(), key=lambda kv: kv[1]):
         values = {name: data[vb][f] for name, data in runs.items()}
         print(f"FIRST_DIFF field={f} vblank={vb} values={values}")

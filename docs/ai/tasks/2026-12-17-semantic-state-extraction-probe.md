@@ -1,9 +1,9 @@
 # 主線2: semantic state 抽出 probe（Semantic State Extraction Probe）
 
 **Date**: 2026-12-17
-**Status**: 進行中（A/B 測定＋rollback test 完了＋解析／裏取り完了: rollback verdict=PASS・条件2 充足・C-b/c/d/e PASS（B-old 非劣化・noise 支配）／C-a FAIL（guest inertness 実証・sched 相違＝host 側 sampling 構成要素・ゲート修正判断待ち）／C-f contaminated（観測ログ stall・fix 判断待ち））
+**Status**: 検証完了（§7 全 PASS＋rollback PASS・条件2 充足・C-a/C-f 決着）: C-a ゲート修正実施済（guest 可視フィールド限定＋sched 除外・再検証 DETERMINISTIC）。C-f fix（df2d2e5 バッファ化）＋rebuild＋C 再測定 PASS（load 9.2/7.9ms・saveState 1.20/1.19ms・step 6.84/6.70ms・peakWS 1852.6/1887.1MB・DETERMINISTIC・wall 265/256s）。残るはユーザー判断項目のみ
 
-**Next Action**: ユーザー判断待ち: C-a ゲート修正（§7 変更・推奨＝guest フィールド限定）／C-f 観測ログ fix＋rebuild＋C 再測定（推奨＝実施・ostringstream 集約＋run-end flush または anomaly-only）／条件1 scope 裁定（推奨＝対戦到達可能 class 全称＋全 id 静的補完）／既定化（推奨＝既定化しない・都度判断）／wakeup C10 再試行（推奨＝実施）／11b field 意味／11e D1-D3 → 判断後 C-a/C-f 実施＋sync＋commit/push はマイルストーン時。A/B＋rollback＋解析＋推奨報告は完了済
+**Next Action**: ユーザー判断待ち: 条件1 scope 裁定（推奨＝対戦到達可能 class 全称＋全 id 静的補完）／既定化（推奨＝しない・既定旧形式・新形式 env OFF）／wakeup C10 再試行（推奨＝実施）／11b／11e。（C-a/C-f 決着済・判断待ちから除外。）→ 判断後 sync＋commit/push。検証全て完了
 ## 目的
 
 native-first 移行（`reference/approach-native-rethink-design.md`）の主線 step2。ゲストコード改変を最小化しつつ、GGPO ロールバックの保存対象を **full rdram snapshot（32MB）から semantic state（主要状態 KB級）へ** 移行する前提として、ゲームの semantic state（位置・体力・タイマ・ゲージ・record 等）のメモリ上の場所（アドレス↔意味）を特定する。目標は完全抽出の証明ではなく **主要状態 KB級抽出＋漏れ検出＋安全網で実対戦 desync しない水準**（ユーザー確定 2026-12-17）。
@@ -1212,3 +1212,18 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 - **修正後 C 再測定で確認すべき項目（記録・実施しない）**: (1) load avg が A/B レベル（~4-10ms）に復帰 — ログ付き load ~700ms 消滅；(2) n（load 数）が ~15 に戻る（47 の resim cascade 解消）；(3) wall が run 毎 ~30s に戻る（484s outlier 解消）；(4) 観測保持 — anomaly 行（fidelity=0/leakConj=1）は引き続き出力、またはバッファ行が run-end flush；clean-run 検証（fidelity=1 leakConj=0）は run-end flush で可能；(5) peakWS/saveState/step が A/B と不変（semantic capture 16,947B は negligible）。
 - **semantic mode 実コスト判定基準案（再測定判定用）**: load avg ≤ ~2× A/B（A/B 4-10ms＋semantic 検証 hash ~4-8ms → ≤~20ms 想定）；saveState avg ≤ A/B＋~5ms（semantic capture＝16,947B 書き込み＋semanticHash/fullRdramHash ~ms）；step avg ≈ A/B（per-step overhead なし — 切替は ctor/セッション開始・hot path 不変）；peakWS ≤ A/B＋~1MB（capture buffer negligible）。load avg がこれら超 → 実 semantic overhead 有（調査）；範囲内 → C-f は純粋にログ artifact。
 - **.114 非接触記録（本指示・2026-12-18）**: 本指示の裏取りは静的／ソース検証＋既存ログ解析のみ（新規 run・rebuild 禁止）→ .114 で検証可能な該当作業なし（裏取りは全て local のソース／ログ照合）→ **.114 非接触**（録画プロセス非接触制約＋判定 exe 非上書きを維持）。前回 .114 ゲート PASS（12:11:39 JST・cpu 0%・recording False・free 26658MB）は検証結果節「実行環境注記」に記録済（cross-host rollback は今回不実施・主線は .104 で完結）。
+
+### C-a ゲート修正＋C-f fix 実施＋C 再測定（2026-12-18・検証完了・§7 全 PASS）
+
+**C-a ゲート修正（§7 変更・ユーザー承認済・実施済）**: inertness ゲートを guest 可視フィールド（ram/ctx/eeCycle/heapEnd/parts_*24/rng）に限定し top-level `sched` を除外＋根拠記録（sched は save/restore 対象外・state hash emission 専用・behaviorally inert — 裏取り節参照）。`tools/analysis/r011_state_hash_compare.py` に `--exclude <csv>` 追加（除外 field は EXCLUDED_DIFF として報告・verdict 不参加）。**検証（既存 A/B ログ・新規 run なし）**: A_s1/A_s2 vs B_s1/B_s2 `--exclude sched` → common_vblanks=220・EXCLUDED_DIFF {sched}・**verdict=DETERMINISTIC `fields_first_diff={}`** → C-a PASS（guest inertness 実証）。
+
+**C-f fix（vendor `df2d2e5`・local のみ／upstream push 禁止）**: `ggpo_session.cpp:1400` の per-load `[ggpo:semantic]` cerr（~10 の `<<`＝unitbuf 下 ~10 flush/load）→ メモリバッファ化（`m_semanticLoadBuf`＋append counter＋valve 256＋`flushSemanticLoadLog()` destructor 435 run-end flush＋stub no-op 1863）— KI-46 sibling pattern（checksum 1148-1168／seat 802／evLine 365 と同型）。observation path のみ・env ゲート（semantic mode）・guest 不変。**高速事前チェック**（ninja dev 増分・対象 TU compile＋link・exit:0・31秒）PASS → **Release LTCG rebuild**（`semev_cf_release_build`・exit:0・38分・exe 57314304B @13:45:42・manifest `3fb50484d01a2530`・run-exe gate RELEASE_OK／flagcheck PASS・Strata 維持 normal 増分）。
+
+**C 再測定**（`semev_c_remeasure`・2 サンプル・asset 4400 vs2p・target 22000・release exe `df2d2e5`・.104 local・armBC/ 旧判定 exe 非接触・新 exe `semev_cf/` バックアップ済）:
+- **Timing PASS**: load avg **9231/7931µs（9.2/7.9ms・n=3/16）** ≤~20ms ✓（旧 contaminated 651/1901ms 解消）；saveState **1202/1189µs** ≤ A/B（1232/1223µs）＋5ms ✓；step **6839/6697µs** ≈ A/B（7575/7127µs）✓；peakWS **1852.6/1887.1MB** ≤ A/B（1890.9/1886.3MB）＋1MB ✓。wall **265/256s**（旧 484s outlier 解消）。
+- **rollback 数 normal 化**: 旧 13/47 → 新 3/16（stall が余計 rollback を誘発していた＝fix 効果の整合証拠）。
+- **決定論ゲート**: s1 vs s2 `--exclude sched` → hashes=220・common_vblanks=220・全 guest fields＋全 parts_*（parts_sched 含む）identical・**verdict=DETERMINISTIC `fields_first_diff={}`**。
+- **semantic 観測**: `[ggpo:semantic]` 行 **0**（`[ggpo:cfg] semantic_state=ON` で mode ON 確認）。flush 機構は checksum（16499 行全出現・valve 16384＋destructor flush 残 115 行＝destructor 実行）で実証 → 0 行は **short clean run で valid semantic load append 無し（buffer 空）**・flush regression ではない。semantic fidelity は独立検証済（rollback test fidelityOk=1／semMatch=1＋旧 C 12 行 fidelity=1 leakConj=0）。
+- **C-f 判定: PASS**（timing 基準全充足＋決定論ゲート PASS）。
+
+→ **design §7 全項目 PASS（C-a〜C-f）＋rollback test PASS（条件2 充足）。semantic state 実装（scheme (b)）の検証は完了。** 残るはユーザー判断項目（条件1 scope 裁定／既定化／wakeup C10／11b／11e）。既定化は実施しない（既定は旧形式・新形式 env 既定 OFF 維持）。
