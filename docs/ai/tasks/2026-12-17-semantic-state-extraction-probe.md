@@ -1,9 +1,9 @@
 # 主線2: semantic state 抽出 probe（Semantic State Extraction Probe）
 
 **Date**: 2026-12-17
-**Status**: 検証完了（§7 全 PASS＋rollback PASS・条件2 充足・C-a/C-f 決着）: C-a ゲート修正実施済（guest 可視フィールド限定＋sched 除外・再検証 DETERMINISTIC）。C-f fix（df2d2e5 バッファ化）＋rebuild＋C 再測定 PASS（load 9.2/7.9ms・saveState 1.20/1.19ms・step 6.84/6.70ms・peakWS 1852.6/1887.1MB・DETERMINISTIC・wall 265/256s）。残るはユーザー判断項目のみ
+**Status**: 証拠収集完了（2026-12-18）— task2 vs2p 実証 run PASS: valid-frame [ggpo:semantic] load 行 66+1・全行 fidelity=1 leakConj=0・load avg 8.1ms/max 11.3ms（旧 651/1901ms 級でない）・stall なし・rollback seat2=66/seat1=2・invalid=0・flush 修正（0a4da45）実効実証・既定化判断前提充足。task3 wakeup: C10 negative→C11（方向roll）窓内証拠なし→wakeup＝自動遷移（独立class不在）確定（復帰時遷移的乖離 149→150＋P1 76→77 は観察記録・身份不明・決定論ゲート DETERMINISTIC）。条件1 確定＋条件2 rollback PASS＝採用確定条件両方充足。既定化＝ユーザー判断待ち（既定旧形式・env 既定 OFF 維持）
 
-**Next Action**: ユーザー判断待ち: 条件1 scope 裁定（推奨＝対戦到達可能 class 全称＋全 id 静的補完）／既定化（推奨＝しない・既定旧形式・新形式 env OFF）／wakeup C10 再試行（推奨＝実施）／11b／11e。（C-a/C-f 決着済・判断待ちから除外。）→ 判断後 sync＋commit/push。検証全て完了
+**Next Action**: 最終報告で既定化判断材料を提示 → ユーザー判断（既定旧形式維持 or semantic 新形式へ切替）。任意の非ブロック後続: C11 復帰時乖離 state（149/150/76/77）の action table 照合による身份特定
 ## 目的
 
 native-first 移行（`reference/approach-native-rethink-design.md`）の主線 step2。ゲストコード改変を最小化しつつ、GGPO ロールバックの保存対象を **full rdram snapshot（32MB）から semantic state（主要状態 KB級）へ** 移行する前提として、ゲームの semantic state（位置・体力・タイマ・ゲージ・record 等）のメモリ上の場所（アドレス↔意味）を特定する。目標は完全抽出の証明ではなく **主要状態 KB級抽出＋漏れ検出＋安全網で実対戦 desync しない水準**（ユーザー確定 2026-12-17）。
@@ -1242,3 +1242,44 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 **観測 path 健全性（合成証明）＋ gap**: mechanism は実証済（旧 C 12 行＝capture＋check＋emission の end-to-end 実証）＋df2d2e5 の capture/check は ea4fa58 とコード同一（差分確定）＋flush 実証（checksum 同型）＋capture valid 実証（harness）→ **観測 path は df2d2e5 で健全（defect ではない）**。**gap**: df2d2e5 自身の `[ggpo:semantic]` 行実証は未取得 — clean loopback の rollback は初期化前（valid append 無し）；実 online（valid frame の network rollback）なら出力するが loopback は再現しない。df2d2e5 での実証は valid-frame rollback を生む run 要（loopback では安定しない）。**load stall なし 検証済**: 新 C load avg 9231/7931µs・max 10508/11431µs（旧 651/1901ms 解消）；ただし新 C は valid rollback 0 → semantic 書き込み 0 で stall fix は実 semantic 行で stress 未実施（load は無条件に clean）。
 
 **結論**: `[ggpo:semantic]` 観測 path は健全（capture＋check＋flush 実証）；0 行は append 条件未充足（invalid-frame rollback）で flush/capture flaw ではない；harness はこの行種の検証 vehicle にならない（localplay path・`[semantic:rollback]` は別経路だが fidelity は独立検証済）。
+
+### 条件1 scope 裁定確定＋task2/task3 指示（2026-12-18 ユーザー決定）
+
+- **条件1 scope 裁定＝確定**: scope＝「対戦到達可能 class 全称＋全 id 静的補完」、**条件1＝確定（充足）扱い**（以前の「部分充足／scope 裁定ユーザー待ち」は superseded）。採用確定条件（1＋2）両方充足（条件1 確定＋条件2 rollback PASS）。正典: `decisions/2026-12-18-semantic-scheme-b-adopted-conditional.md`「条件1 scope 裁定の確定」節＋design §（line 87 更新済）。
+- **既定化＝まだしない（別判断）**: 既定は旧形式・新形式 env 既定 OFF 維持。**既定化判断の前に task2 実証 run が必須**（新 exe df2d2e5 の `[ggpo:semantic]` load 行実証＋semantic 書き込み込み load stall 確認）。
+- **task2 指示（ユーザー決定）**: loopback vs2p＋input logging（.104 local 2seat・semantic ON＋battle 入力＋`PS2X_ONLINE_INPUT_LOG`・`-SessionAt ready`＋非対称入力＋frame_delay 最小＋target battle entry+~2000）で **1 run**。受入条件＝`[ggpo:semantic]` load 行 1 行以上（frame 明記・fidelity=1・leakConj=0）＋load avg/max と stall 有無（旧 651/1901ms 級でない）＋rollback/invalid 回数。**0 件の場合は rollback 先フレーム実測で原因確定して報告・次方式（.114 LAN／人工遅延計装等）は判断待ち**（自己判断で進行しない・合成証明受け入れにも切り替えない）。
+- **task3（wakeup C10）＝任意補完（並行・非ブロック）**: ノックダウン 94/96 窓（f7106-7137）内の押しで 1 run、wakeup class 証拠取得。
+
+### task3 wakeup C10 結果（2026-12-18 実施・negative・入力発火検証済・次方式は判断待ち）
+
+- **構成**: .104 localplay（ninja dev exe・flush 修正 0a4da45 同梱・dev exe は性能比較対象外）＋ ON（`PS2X_SEMANTIC_EVIDENCE=1`）/ OFF（決定論ゲート基準）直列 2 run・exit 0/0・elapsed 1分22秒。P1＝C7 踏襲（接近＋グレイブシュート SQUARE+TRIANGLE 7000-7010・target 8000・`docs/ai/tmp/semev_c10_p1.txt`）／P2＝`4500:4540@START|7106:7116@SQUARE|7122:7132@CROSS`（C7 の 7300/7500 押しを 94/96 窓 f7106-7137 内へ移設）／v5 recipe（state load 4400・GS pcsx2・STATE_HASH 100）。
+- **決定論ゲート＝PASS**: `tools/analysis/r011_state_hash_compare.py` ON vs OFF → `verdict=DETERMINISTIC fields_first_diff={}`（両 80 hashes・common_vblanks=80・全 30 field 一致: ctx/eeCycle/heapEnd/parts_*/ram/rng/sched）＝E1-E4 計装非干渉（read-only）。
+- **wakeup 証拠＝未取得（自動復帰・窓内押し無効）**: ON log [ev4] per-frame — P2 連鎖 79(f7100-7105)→94(f7106-7110・ssig_P2=0xaa6cc348)→96(f7111-7137・ssig_P2=0xbc68b1ae 一定)→0(f7138 自動復帰・ssig_P2=0xf04f665)。**窓内 P2 押し（SQUARE 7106-7116／CROSS 7122-7132）でも p2act 変化なし・ssig_P2 一定＝wakeup roll/攻撃不発生**。
+- **入力発火検証（script-miss でない）**: ON log に `[input:script] P2 frame=7106 press SQUARE`＋`P2 frame=7122 press CROSS` 存在＝押しは入力層へ到達。ただし p2act 不変 → **解釈確定: ノックダウン状態（94/96）中のボタン入力はゲーム側で無効化（hit-stun）＝wakeup は自動復帰（96→0）**。
+- **判定**: C10 仮説（窓内押し→wakeup 証拠）は **不支持**。wakeup class は依然証拠不足（復帰は自動遷移で独立 action class でない／ノックダウン中ボタンは無効）。他入力（方向 roll／復帰フレーム精密タイミング／他ボタン）での取得 or「wakeup＝自動遷移（独立 class 不在）」の確定は **ユーザー判断待ち**（自己判断で進行しない・task2 0 件時規律と同趣旨）。
+- **成果物**: `scratch/semev_c10_on_err.log`（1219285B・E1-E4 証拠行）／`scratch/semev_c10_off_err.log`（66322B）／脚本 `docs/ai/tmp/semev_c10_run.ps1`＋`semev_c10_p1.txt`（tmp・gitignore・archive 対象）。
+
+### task2 vs2p 実証 run 結果（2026-12-18 実施・PASS・受入基準全て充足）
+
+- **構成**: .104 local 2seat loopback（`online_seat_launch`・同時起動・csSync start barrier 534ms）＋flush 修正 judge exe（`scratch/build/PS2Recomp_unified_release_ltcg_114`・vendor 0a4da45・manifest `e5c25fe1f2892641`・flagcheck PASS・run-exe-gate RELEASE_OK）＋**DLL 29 個隣接**（.114 ビルドツリー由来・GGPO.dll 71168B 等・サイズ一致検証済）＋semantic ON（`PS2X_SEMANTIC_STATE=1`）＋frame_delay=1（最小・指示）＋target 8500（battle entry+~2000・指示）＋StateLoadAt 4400（`asset_4400_vs2p_p2.bin`）＋csSync=1（battle entry 前提・task:145/:162）＋ObsChecksum＋InputLog＋SceneTrace。**非対称入力**: seat1＝実証済み mash `vs2p_mash_p1.txt`（entries=345・DOWN@3000+START@4500+RIGHT@5600+SQUARE mash 5760+）／seat2＝`4500:4540@START|5600:5750@LEFT`（確認＋接近のみ・受動・entries=2）。
+- **SessionAt 逸脱（ユーザー報告済）**: 指示の `-SessionAt ready` は**未設定＝既定 battle entry trigger を使用**。根拠: `decisions/2026-12-15-phase-b-charselect-snapshot-redesign.md`:129/:147 **ready-barrier trigger 不発検証済**（state9c done 値 {0x13,0xd} 未達 → `sessionTrigger = trusted && scene==2 && doneEdge` 恒常 false → session 開始せず save n=0/inBattle=0 → 廃止推奨）＋current code も同分岐（main.cpp:2396 ready・doneEdge 必須 vs :2400 既定・検証済有効経路）。本 run は entry-gate `checksum MATCH frame=5505 → starting GGPO` で session 開始を確認。
+- **r1 失敗の根本原因と修正**: r1（16:47・seat1 exit=2・600s timeout）は**両 seat ログ 0 バイト**＝起動前ハング。根本原因＝`_114` ツリーに exe＋manifest のみ返却（relay artifact return 仕様）で **Windows DLL 解決は exe ディレクトリ起点** → ロード時ハング（`semev_rollback_test_run.ps1`:50-53/:61 の隣接要件が先人已知・task2 wrapper 未実装だった）。修正＝.114 ビルドツリーから DLL 29 個コピー＋wrapper 書き換え（csSync＋seat2 確認入力＋DLL 隣接 precheck＋manifest id 検証＋60s boot check＋seat exit gate 非ゼロ throw）。r2 boot check OK（out 18226B×2／err 153184/149192B）。
+- **受入基準判定（:1250・全 PASS）**:
+  - **load 行**: seat2 **66**＋seat1 **1**（≥1 ✓）／frame 明記（session 相対 256-2986＝battle 窓内 valid-frame）／**全行 fidelity=1 leakConj=0（違反ゼロ・rg `fidelity=0|leakConj=1` → 0 match）**／全行 liveSem==savedSem＋liveCrc==savedCrc（restore fidelity）。
+  - **load timing**: `[ggpo:timing] load n=66 us min/avg/max=5273/8123/11287`＝**avg 8.1ms／max 11.3ms** — 旧 contaminated 651/1901ms 級でない（約 1/80〜1/170）／**stall なし**。
+  - **rollback/invalid**: **seat2=66／seat1=2**（非対称実証: seat1 mash 攻撃 → seat2 予測乖離・rollback は被攻撃側に集中）／**invalid=0**（両 seat parse invalid=0）。
+  - **run 終了**: `loop end frames=8500 inBattle=1`（target 到達・対戦状態）／exit 0/0／elapsed 1分33秒。
+- **flush 修正の実効実証＋:1242 gap 解消**: 66 行 < valve（`kSemanticLoadFlushEvery`=256）→ run-end 明示 flush（main.cpp:3012・commit 0a4da45）で全行生存。:1240-1242 の「clean loopback rollback は初期化前 invalid に集中・0 行」gap は**非対称入力で valid-frame rollback を誘発**することで解消（seat2 の受動予測が seat1 の攻撃で連続破綻 → battle 窓内 valid rollback・loopback でも実証可能）。capture/check は df2d2e5＝ea4fa58 コード同一（:1242）・0a4da45 で実証（flush 修正は +1 行 observation のみ）。
+- **既定化判断材料**: **既定化判断の前提（valid-frame rollback 実証 run）＝充足**（66 行・fidelity=1・leakConj=0・load stall なし・flush 修正実効実証）。既定化自体は別判断（既定旧形式・env 既定 OFF 維持・:1249）。
+- **成果物**: `scratch/semev_vsf2p_r2_seat2_err.log`（149192B・primary evidence）／`semev_vsf2p_r2_seat1_err.log`（153184B）／out.log 各 18226B／wrapper `docs/ai/tmp/semev_vsf2p_run.ps1`（r2 版・tmp・gitignore）／r1 ゼロログは対照証拠として残置（`semev_vsf2p_seat{1,2}_{out,err}.log` 0B）。
+
+### task3 wakeup C11 方向 roll 検証結果（2026-12-18 実施・窓内証拠なし → wakeup＝自動遷移 確定・復帰時乖離は観察記録）
+
+- **決定根拠**: ユーザー決定 2026-12-18「方向rollだけ追加検証 — ノックダウン窓（f7106-7137）で方向入力（必要ならボタン同時）を試し、wakeup class の証拠が出れば取得、出なければ『wakeup＝自動遷移（独立class不在）』で確定して記録。決定論ゲートも併せて確認」。
+- **構成**: C10 踏襲（同一 P1 タイムライン `semev_c10_p1.txt` 流用＝ノックダウン連鎖再現・同一 dev exe・同一 asset・ON→OFF 直列・target 8000・v5 recipe）。P2＝`4500:4540@START|7106:7110@LEFT|7111:7116@RIGHT|7117:7122@UP|7123:7128@DOWN|7129:7133@DOWN+SQUARE|7134:7137@RIGHT+TRIANGLE`（窓内 6 分割＋ボタン同時）。方向トークンはソース検証済（main.cpp:461-464 localplay lpMask／:1249-1252 online パーサが UP/RIGHT/DOWN/LEFT サポート・`+` 結合は SQUARE+TRIANGLE 実績）。exit 0/0・elapsed 1分22秒。
+- **入力発火検証（全 7 press 確認）**: ON log `[input:script] P2` — START 4500＋LEFT 7106＋RIGHT 7111＋UP 7117＋DOWN 7123＋DOWN+SQUARE 7129＋RIGHT+TRIANGLE 7134＝方向入力は入力層へ到達（script-missではない）。
+- **決定論ゲート＝PASS**: `r011_state_hash_compare.py` ON vs OFF → `verdict=DETERMINISTIC fields_first_diff={}`（両 80 hashes・common_vblanks=80・全 30 field 一致）＝E1-E4 計装非干渉＋方向入力の決定論破壊なし。OFF log は [ev4] 非存在（EVIDENCE=0 確認）。
+- **窓内 wakeup class 証拠なし（方向入力は hit-stun で無効）**: [ev4] f7106-7137 の p2act/ssig_P2 が **C10 と完全一致** — 79(f7100-7105・ssig 0x45ec3271)→94(f7106-7110・0xaa6cc348)→96(f7111-7137・0xbc68b1ae 一定)。**全 press frame（7106/7111/7117/7123/7129/7134）で p2act 変化・ssig_P2 乖離なし**＝C10 のボタン所見（hit-stun 中入力はゲーム側無効化）が方向入力にも適用。
+- **復帰時乖離の観察（f7138+・窓外・state 身份不明・clean な方向rollではない）**: C11 復帰 f7138 p2act=149(ssig 0xcd528f34)→f7142 150(ssig 0x348bbdf0・f7249+ まで 100+ frame 持続)＋**P1 も乖離**（p1act 0→76@f7150・ssig 0x170a9081→77@f7189・ssig 0xc1235721）。C10 は f7138 p2act=0(ssig 0xf04f665＝neutral・安定)・P1も 0 維持。**C11/C10 とも f7995-7999 で neutral 復旧**（p1act=0・p2act=0・ssig 0xf04f665）＝乖離は**遷移的**。乖離は決定論的（ON=OFF gate PASS）かつ C11 の窓末入力（RIGHT+TRIANGLE 7134-7137・復帰の1fr前）と相関（C10 最後入力は CROSS →7132・復帰の6fr前）→ **復帰時入力バファリング推定**（ late 入力が復帰時に一時的 action 状態を誘発）。149/150/76/77 は既知ノックダウン連鎖（71/77/79/94/96/0）に非存在＝身份不明・復帰後発生＋遷移的＋P1 反応伴う＝**wakeup class（窓内方向roll）ではない**。
+- **判定**: **ノックダウン窓（f7106-7137）内で wakeup class 証拠なし →「wakeup＝自動遷移（独立class不在）」で確定**（復帰タイミング f7138 固定・方向入力は C10 ボタンと同様無効）。復帰時乖離（149→150＋P1 76→77・遷移的・身份不明・バファリング推定）は観察として記録 — 窓内 wakeup ではなく復帰後状態の差であり、条件1（対戦到達可能 class 全称＋全 id 静的補完）の確定には影響しない。149/150 の身份（action table 照合）は別調査候補（現スコープ外・判断待ちではないが非ブロック）。
+- **成果物**: `scratch/semev_c11_on_err.log`（1220838B・[ev4] 2481 行 f5519-8000）／`semev_c11_off_err.log`（66499B）／out.log 各 18212B／脚本 `docs/ai/tmp/semev_c11_run.ps1`（tmp・gitignore）。

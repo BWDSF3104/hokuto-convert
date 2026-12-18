@@ -47,9 +47,16 @@ semantic 実装の着手を許可。条件:
 
 ## 条件状況更新（2026-12-18・第二批＋静的 table 列挙 完了）
 
-- **条件 1（全面 static 確認）**: **static 側（全 id 側）充足** — 全 231/243 id entry有効ポインタ＋frame 間不変＋4 run（v5/step2_Ph/step2_J1/vs2p_rddump）横断 byte-identical＋rec+0x70 直接照合全 MATCH（mapping:838 未確認解消）＋.114 cross-host IDENTICAL（precheck PASS・SSH 正攻法）。runtime 側＝class coverage P1 13.0%/P2 13.2%・ブースト（証拠: id 30 が R1 直後 f7202-7249）／ノックダウン（既存 id 連鎖 71→77→79→94/96）／必殺 3 コマンド（156/158/161/162）到達・wakeup（タイミング不一致・C10 候補）／挑発（帰属不能・id 102 出現も）／投げ・stage gimmick（文書なし）＝証拠不足。**scope 裁定はユーザー待ち**（推奨＝対戦到達可能 class 全称＋全 id 静的補完 — static 側は完了済）。
+- **条件 1（全面 static 確認）**: **static 側（全 id 側）充足** — 全 231/243 id entry有効ポインタ＋frame 間不変＋4 run（v5/step2_Ph/step2_J1/vs2p_rddump）横断 byte-identical＋rec+0x70 直接照合全 MATCH（mapping:838 未確認解消）＋.114 cross-host IDENTICAL（precheck PASS・SSH 正攻法）。runtime 側＝class coverage P1 13.0%/P2 13.2%・ブースト（証拠: id 30 が R1 直後 f7202-7249）／ノックダウン（既存 id 連鎖 71→77→79→94/96）／必殺 3 コマンド（156/158/161/162）到達・wakeup（タイミング不一致・C10 候補）／挑発（帰属不能・id 102 出現も）／投げ・stage gimmick（文書なし）＝証拠不足。**scope 裁定 確定（ユーザー決定 2026-12-18）**：条件1＝確定（対戦到達可能 class 全称＋全 id 静的補完）— 下記「条件1 scope 裁定の確定」節参照。
 - **条件 2（rollback test）**: 完了・PASS（2026-12-18・verdict=PASS・全項目一致・conjRate=0・harness 実装済 nested 89bc332・§8・T=7100 K=16・詳細: semantic task 検証結果節参照）。
 - **(a) 堅牢代替**: 保持（変更なし）。
+
+## 条件1 scope 裁定の確定（2026-12-18 ユーザー決定・上記「条件状況更新」の scope 裁定待ちを置き換える）
+
+- **ユーザー裁定**: 条件1 の scope ＝「**対戦到達可能 class 全称＋全 id 静的補完**」で確定。**条件1＝確定（充足）扱い**（以前の「部分充足／scope 裁定ユーザー待ち」は superseded）。
+- **採用確定条件（1＋2）状況**: 条件1（全面 static 確認）＝**充足** — 全 id 静的補完完了（全 231/243 id 有効ポインタ＋4 run 横断 byte-identical＋rec+0x70 全 MATCH＋.114 cross-host 一致）＋対戦到達可能 class coverage（walk/jump/攻撃/guard/hit-react/entry／必殺 4／ブースト／ノックダウン／必殺 3 コマンド到達。wakeup＝C10 再試行進行中・任意補完、挑発/投げ/stage gimmick＝証拠不足だが scope 裁定により非ブロック）＋条件2（bone 再導出 rollback test）＝**PASS** → **採用確定条件両方充足**。
+- **既定化＝別判断（まだしない・ユーザー決定 2026-12-18）**: 既定は旧形式・新形式 env 既定 OFF 維持。**既定化判断の前に task2 実証 run が必須** — loopback vs2p＋input logging（.104 local 2seat・semantic ON＋battle 入力＋`PS2X_ONLINE_INPUT_LOG`）で新 exe（df2d2e5）の `[ggpo:semantic]` load 行実証＋semantic 書き込み込み load stall 有無を確認。**0 件の場合は rollback 回数／rollback 先フレーム／capture valid・invalid 内訳を実測で確定して報告し、次の方式（.114 live online 等）へ自己判断で進まず判断待ち・合成証明での受け入れにも自己判断で切り替えない**（ユーザー決定 2026-12-18）。
+- **wakeup C10 再試行（task3）＝任意補完（並行・非ブロック）**: ノックダウン 94/96 窓（f7106-7137）内の押しで 1 run、wakeup class 証拠を取得。条件1 確定をブロックしない。
 
 ## 関連
 
