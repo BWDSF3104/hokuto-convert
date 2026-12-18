@@ -1227,3 +1227,18 @@ coverage: 5374/8192 ページ（66%）・battle_marks 合計 11.7億。
 - **C-f 判定: PASS**（timing 基準全充足＋決定論ゲート PASS）。
 
 → **design §7 全項目 PASS（C-a〜C-f）＋rollback test PASS（条件2 充足）。semantic state 実装（scheme (b)）の検証は完了。** 残るはユーザー判断項目（条件1 scope 裁定／既定化／wakeup C10／11b／11e）。既定化は実施しない（既定は旧形式・新形式 env 既定 OFF 維持）。
+
+### semantic 観測 in-run 検証（2026-12-18・harness vehicle 不一致＋0 行 cause isolation＋観測 path 健全性）
+
+**指示**: `[ggpo:semantic]` load 行の in-run 出力（fidelity/leakConj＋load stall なし）を確認。提案 vehicle＝rollback harness（T=7100 K=16）。
+
+**harness run（`semev_rollback_cf`・df2d2e5 release exe・T=7100 K=16・semantic ON・armBC/ 判定 exe 非接触・旧ログ `semev_rollback_T7100_K16_err.ea4fa58.log` バックアップ済・exit:0・43s）**: `[semantic:rollback]` 3 行 **verdict=PASS**（restoreOk/fidelityOk/resimOk/boneMatch/crcMatch/semMatch=1・conjFires=0）・capture frame=7100 valid=1（battle entry 5501 後）・semHash `0x86bd1d895c68d2cb`／fullCrc `0x2b08d3a4fdc3bc53` が**旧 ea4fa58 と完全一致** → **C-f fix（df2d2e5）は semantic capture/restore を壊していない（regression PASS）**。ただし **`[ggpo:semantic]` 行 0** — **vehicle 不一致確定**: harness＝localplay（`main.cpp:684-883` が captureFullSlot/restoreFullSlot を直接呼出・onLoadGameState/GGPO session 非経由）→ `[semantic:rollback]` verdict 行的み出力・`[ggpo:semantic]` load 行は**生成しない**。
+
+**0 行 cause isolation（新 C s1:3／s2:16 rollback 全滅・3 候補）**:
+- **flush path 除外**: checksum（s1 16499／s2 16523 行全出現）が KI-46 同型 buffering＋run-end flush 稼働を実証（`[ggpo:semantic]` も同型・destructor flush＋valve 256）。
+- **capture valid 判定 除外**: harness valid=1（battle 7100）＋旧 C 12 valid 行（frames 707-8657・fidelity=1 leakConj=0）＋**df2d2e5 差分で capture 無変更確定**（変更は destructor flush `:432`／`flushSemanticLoadLog` 新設 `:1003`／onLoadGameState 出力 buffer 化 `:1408`／stub `:1860` のみ；`semSlot->semantic.valid` 条件 `:1402`・onSaveGameState capture `:1292-1294`・semantic_state.cpp captureFullSlot/resolveLayout いずれも**未変更**・行フォーマット同一）→ 「C-f fix が capture を壊した」（regression 仮説）は**確定で否定**。
+- **append 条件（`semSlot->semantic.valid` `:1402`）＝停止点**: rollback 19 回全て valid=false。capture ロジックは ea4fa58 と同一（旧 C が 707-8657 で valid 実証）＋ring 上書きは valid=false を説明しない（上書き先も ≥707 なら valid=true）→ 新 C の rollback は **valid 範囲外**。**(推定・未確定 — fast env は PS2X_ONLINE_INPUT_LOG off・rollback frame 非記録): 状態初期化前（<~707・初期 sync バースト）**。旧 C は stall が valid frame（707+）の rollback を誘発（12 行）；C-f fix が stall 除去 → 新 C の自然 rollback は初期化前 invalid frame に集中 → 0 行。
+
+**観測 path 健全性（合成証明）＋ gap**: mechanism は実証済（旧 C 12 行＝capture＋check＋emission の end-to-end 実証）＋df2d2e5 の capture/check は ea4fa58 とコード同一（差分確定）＋flush 実証（checksum 同型）＋capture valid 実証（harness）→ **観測 path は df2d2e5 で健全（defect ではない）**。**gap**: df2d2e5 自身の `[ggpo:semantic]` 行実証は未取得 — clean loopback の rollback は初期化前（valid append 無し）；実 online（valid frame の network rollback）なら出力するが loopback は再現しない。df2d2e5 での実証は valid-frame rollback を生む run 要（loopback では安定しない）。**load stall なし 検証済**: 新 C load avg 9231/7931µs・max 10508/11431µs（旧 651/1901ms 解消）；ただし新 C は valid rollback 0 → semantic 書き込み 0 で stall fix は実 semantic 行で stress 未実施（load は無条件に clean）。
+
+**結論**: `[ggpo:semantic]` 観測 path は健全（capture＋check＋flush 実証）；0 行は append 条件未充足（invalid-frame rollback）で flush/capture flaw ではない；harness はこの行種の検証 vehicle にならない（localplay path・`[semantic:rollback]` は別経路だが fidelity は独立検証済）。
