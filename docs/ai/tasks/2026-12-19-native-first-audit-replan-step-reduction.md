@@ -1,8 +1,8 @@
 # native-first 監査＋再計画＋step 削減第1実装（ユーザー決定 2026-12-19 17:50/17:51・実装優先）
 
-**Status**: 進行中（フリーズ実測確定: load@0 arm frame=0 停止・sceCdRead unresolved 263/266 回・timeout kill・pre4200 arm PASS・既定 4200 維持・.114 earlyload_judge_114 判定ビルド投入済み detached・SPU2 A/B PASS 既定 ON 判断は朝報告へ）
+**Status**: 進行中（load@0〜4200 二分探索中 loadtime_bisect_1・.114 earlyload_judge_114 判定ビルド継続・SPU2 既定 ON 済み・次対象 BASE_INTERVAL 再検証待ち）
 **Date**: 2026-12-19
-**Next Action**: .114 earlyload_judge_114 完了後に新 exe で load@4200 smoke（elapsed_ms＋seat1vsseat2 checksum）→記録。朝報告: (1) SPU2 既定 ON 化 (2) 早期ロード根本原因調査着手可否。残: バースト算定反映。
+**Next Action**: loadtime_bisect_1 完了で最速 freeze-free 点を記録→.114 earlyload_judge_114 完了後に spu2defaulton_judge_114 投入→BASE_INTERVAL A/B。朝報告: SPU2 既定 ON 確定済み・早期ロード最速点の既定化判断（推奨付き）。
 
 ## 意図 / 背景
 
