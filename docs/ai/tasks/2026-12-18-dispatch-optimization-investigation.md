@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-18
-**Next Action**: judge2新exe到着・実物検証済（sha256 0B0E2E20…・vendor head 54c3a98=item1+2込・gate RELEASE_OK・57335808B・15:43:16・帰送済）。acq_judge2＋vm3検証完了: asset取得成功（rdram hash 0x57e882c2989f671d 旧asset一致）もしくし sidecar entries=0（registry空・ゲーム不使用）、vm3（load@1＋RESTORE=1）FAIL確定（LBN 0x109c7d freeze 268行・session=0・timeout kill exit=2・sidecar restore経路は安全動作確認）→ sidecar方式無効・load@1到達不能（freeze=frame-1 context artifact・e4d02c0 diagnosis不完整）→ 全arm load方式ユーザー確認待ち: 推奨＝load 4200で全arm interleaved進行（recorded fallback・ON1/OFF1/ON2実証・judge2 exe・ゲート2件・manifest）vs load@1分岐調査（任意detour・Ghidra 0x29ac2c＋host-state diff）。確認後: 全arm（ON'1→OFF'1→ON'2→OFF'2）→ 決定論ゲート → 指標集計（p50/p95/p99・超過率・rollback深度ヒストグラム・窓/分母明記）→ DMA profiling run
+**Next Action**: ユーザー判断適用済（vm3 load@1検証FAIL → load 4200フォールバック・contradiction整合済: 306-316行load@1設計意図superseded/365行fallback条件成立/377行load4200=現行方式）。全arm load 4200でinterleaved進行（judge2 exe sha 0B0E2E20・ゲート2件PHASE_TIMING+INPUT_LOG・manifest・旧asset 10B085E0・ON'1→OFF'1→ON'2→OFF'2）→ 決定論ゲート（固定窓16496）→ 指標集計（p50/p95/p99・超過率・rollback深度ヒストグラム・窓/分母明記）→ DMA profiling run。load@1分岐調査=任意detour未着手（ユーザー希望時のみ）。
 
 ## 意図 / 背景
 
@@ -481,4 +481,4 @@ VS 2P選択の誤りと同種の「前提未確認のまま結論化」の有無
 
 **判定**: **sidecar 方式（item 2）は目的（load@1 freeze 解決）に対して無効** — registry は空（ゲームが不使用）で復元するものが無く、freeze は registry 起因ではない。**load@1 は現行 asset 設計では到達不能**（frame-1 context 分岐・quick fix 不在・load frame は natural 進行点 ~4200 一致が必要で「早期」load は charselect asset と非両立）。**load@4200 は有効（ON1/OFF1/ON2 実証済・recorded fallback）**。item 2 のコード（sidecar dump/restore 経路）は安全動作を確認済み＝将来 registry を使うゲーム/経路には再応用可だが、本ゲーム本線では無効。
 
-**全arm load 方式（更新）**: load@1 到達不能確定により 306-316行の設計意図（load@1）は現行設計では不採用 ⇒ **recorded fallback＝load 4200**（365行目の条件「新方式実行不可」が成立・377行目計画どおり）。推奨＝**load 4200 で全arm interleaved 進行**（判定は 4200 で達成可能・per-PC 窓の boot/menu 汚染は 269行目 caveat 既知・arm 間共通モードで ON vs OFF 差は有効）。load@1 分岐調査は任意 detour（ユーザーが望めば）。**方式是ユーザー確認待ち**（40分規模の run 起動前の checkpoint）。
+**全arm load 方式（ユーザー判断適用済・contradiction 整合済・2026-12-19）**: ユーザー判断（2026-12-19 07:0x）: 検証 PASS → 全arm load@1、**検証 FAIL → 4200フォールバック＋失敗の実物根拠添えて報告**。vm3 検証は **FAIL**（実物根拠: `sceCdRead unresolved LBN 0x109c7d sectors=271` freeze **268行**≠ゼロ・pc=0x29ac2c・session=0・loopend_frames=0・f300 capture 未到達・seat1 exit=2 timeout kill・完了通知 Result=FAIL 補強）⇒ **load 4200フォールバックを適用**。**記録 contradiction 整合（検証結果に准ず）**: 306-316行の設計意図（load@1 新方式）＝検証 FAILにより **superseded**（load@1 到達不能・sidecar 無効）／365行目のフォールバック条件（「新方式実行不可と確定」）＝**成立**／377行目「全arm再実施 load 4200」＝**現行方式**。よって全armは **load 4200** で interleaved 進行（judge2 exe・ゲート2件・manifest・旧 asset sha `10B085E0`・ON'1→OFF'1→ON'2→OFF'2）。per-PC 窓の boot/menu 汚染＝269行目 caveat 既知（arm 間共通モード・ON vs OFF 差は有効）。load@1 分岐調査＝任意 detour（**未着手**・ユーザーが望めば着手・Ghidra 0x29ac2c＋frame1 vs 4200 host-state diff）。
