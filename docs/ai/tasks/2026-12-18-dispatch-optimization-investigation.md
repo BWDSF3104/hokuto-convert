@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-18
-**Next Action**: ON'1b PASS完了（17:04:54・exit0/session1/loopend22000・step 7.67/7.66ms参考帯内・rollback0・manifest PHASE_TIMING不在確認）。OFF'1実行中（candb_j2off1・17:06 JST起動・pid6240・FAST_MECH不在確認済）。完了通知→実物確認→ON'2（candb_j2on2）→OFF'2（candb_j2off2）を逐次interleaved投入（runner同時1本・通知駆動）→決定論ゲート（固定窓16496）→指標集計＋INPUT_LOG影響 formal 検証（早期信号: err log +1.78MB/seat=peer-stats 16495行・step参考帯内）→percentile別run案（A:バッファ化judge3/B:集約モード）はユーザー判断待ち→DMA profiling run。失敗ON'1（candb_j2on1）は判定不使用。load@1分岐調査=任意detour未着手。
+**Next Action**: ON'1b PASS（step 7.67ms）・OFF'1 PASS（step 6.41ms・rollback depth1 event 初取得）完了。ON'2実行中（candb_j2on2・17:11 JST起動・pid7716・FAST_MECH=1確認済）。完了通知→実物確認→OFF'2（candb_j2off2）投入（runner同時1本・通知駆動）→決定論ゲート（固定窓16496・seat1vsseat2＋ONvsOFF）→指標集計 formal（ON'1vsOFF'1・ON'2vsOFF'2 2ペア・参考対比でON +20%方向の信号あり→noise判定含め全arm後）→INPUT_LOG影響 formal（ログ量 arm共通モード確認済・step歪みなし初期信号）→percentile別run案（A:バッファ化judge3/B:集約モード）はユーザー判断待ち→DMA profiling run。失敗ON'1（candb_j2on1）は判定不使用。
 
 ## 意図 / 背景
 
@@ -510,3 +510,12 @@ VS 2P選択の誤りと同種の「前提未確認のまま結論化」の有無
 - **ログ量（条件2 早期信号）**: err log **2.885MB/seat** = 参考（build1・INPUT_LOG なし ~1.11MB）比 **+1.78MB** — 内訳は `[ggpo:peer-stats]` **16,495 行/seat（1行/frame・バッファ済み・300フレームごと flush）**≈108B/行。step 時間は参考帯内で INPUT_LOG の律速兆候なし（formal 判定は全arm完了後の集計で）。
 
 **OFF'1 起動（candb_j2off1・interleaved 2本目・17:06 JST）**: `background_build.ps1 start candb_j2off1`（pid=6240・seat1 pid=2976・seat2 pid=17676）。manifest 実物: env = `INPUT_LOG=1`＋capture 2件のみ・**FAST_MECH 不在（OFF arm 正确）・PHASE_TIMING 系不在**。完了通知後に実物確認 → ON'2（candb_j2on2）へ。
+
+**OFF'1 結果（PASS・2026-12-19 17:10:08 JST 完了・elapsed 4分27秒）**:
+- **完了実物確認**: seat1/seat2 **exit=0・session=1・loopend_frames=22000 => PASS**・RESULT=PASS・wrapper exit=0。err log seat1 **2,888,552B**／seat2 2,889,635B・mtime 17:10:08（起動 17:05:41＋4:27 整合）・out log 19,783B×2・capture f4300/4500/5600 3点（243,701/244,176/454,059B = **ON'1b とバイト同一サイズ**）・末尾 step-deep shutdown サマリ。
+- **集計（参考のみ・判定は全arm後）**: step **6.406/6.439 ms/frame**・saveBlend **1.135/1.137**・mechPre **0.862/0.870**・battle dispatch 6.693/7.642・timesync s1=18/s2=16（frames_ahead 3-8・peer caught up 5/1）・checksum s1 16496 unique dups=0／s2 dups=6（boot artifact・window_ok=True）。
+- **rollback 深度行 初取得（条件3 関連の実証）**: seat2 **[ggpo:rollback] 1 event・depth_hist={6:1}・total_resim=6・est_ms(proxy)=71.7** — INPUT_LOG ゲートで rollback depth 計装が実働（ON'1b は 0 event）。seat1 は 0 event。
+- **ON'1b vs OFF'1 参考対比（1ペア目・noise 大・判定せず）**: step ON 7.67/7.66 vs OFF 6.41/6.44（ON +20% 方向・参考帯外 BELOW 側）・saveBlend 1.288 vs 1.135・mechPre 0.93/0.92 vs 0.86/0.87・tSync 12/3 vs 18/16。**FAST_MECH=1 が遅い方向の信号あるが単ペア＋run 間ばらつき（±20-50%）で結論不可** — ON'2/OFF'2 2ペア目で再確認（判定は全arm完了後・決定論ゲート併用）。
+- **ログ量（条件2）**: err log 2.889MB/seat = ON'1b（2.885MB）とほぼ同一（peer-stats 16,495行/seat 共通・rollback +1行 negligible）→ INPUT_LOG のログ量影響は arm 間共通モードで ON/OFF 差なし。
+
+**ON'2 起動（candb_j2on2・interleaved 3本目・17:11 JST）**: `background_build.ps1 start candb_j2on2`（pid=7716・seat1 pid=18884・seat2 pid=14144）。manifest 実物: env = `FAST_MECH=1`＋`INPUT_LOG=1`＋capture 2件・**PHASE_TIMING 系不在**。完了通知後に実物確認 → OFF'2（candb_j2off2）へ。
