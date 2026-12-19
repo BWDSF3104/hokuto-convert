@@ -1,7 +1,7 @@
 # semantic state capture/restore/再導出 実装設計（ホスト側／ゲストコード改変の分割）
 
 **Date**: 2026-12-18
-**性質**: 設計＋判定基準 事前固定済（実装未着手・**実装着手承認済 2026-12-18**・コード変更は次工程）。scheme (b) 再導出方式本命採用（条件付き・`docs/ai/decisions/2026-12-18-semantic-scheme-b-adopted-conditional.md`）の設計正典。
+**性質**: 設計＋判定基準 事前固定済・**実装完了＋検証完了（design §7 全 PASS・rollback test PASS・既定＝新形式・2026-12-18）**。scheme (b) 再導出方式本命採用（条件付き・`docs/ai/decisions/2026-12-18-semantic-scheme-b-adopted-conditional.md`）の設計正典。【stale 訂正 2026-12-20: 旧「実装未着手」は superseded】。
 **ユーザー設計要件（2026-12-18）**: 変更箇所を「ホスト側（runner の capture/restore/再導出）」と「ゲストコード改変」に明示分割。ゲストコード改変が必要な場合は理由・差分・決定論影響・切り戻し・env ゲートをパッチとして追跡可能な形で含める。既定化は都度判断のまま。
 
 ## 1. 変更箇所一覧（ホスト側／ゲスト側）
@@ -85,7 +85,7 @@
 - ゲストコード改変は 0 件見込みを維持（ユーザー条件・§3）。必要化した場合は理由・差分・決定論影響・切り戻し・env ゲートを明示してから進める。
 - 決定論ゲート（ON/OFF state-hash 一致等）を各段階で確認（§4）。
 - 採用確定への残条件: 条件1 全面 static 確認（**static 側（全 id 側）は充足済** — 全 231/243 id entry 有効＋frame 間不変＋4 run 横断 byte-identical＋rec+0x70 直接照合全 MATCH＋.114 cross-host IDENTICAL・semantic task 検証準備節参照。runtime 側 class coverage＝P1 13.0%/P2 13.2%・scope 裁定 確定 2026-12-18 ユーザー決定＝条件1 確定（対戦到達可能 class 全称＋全 id 静的補完・採用確定条件 1＋2 両方充足・decision「条件1 scope 裁定の確定」節参照））＋条件2 rollback test（**充足** — 2026-12-18 実施・verdict=PASS・全項目一致（restoreOk/fidelityOk/resimOk/boneMatch/crcMatch/semMatch=1・conjRate=0 ≤1% 基準・refSem==resimSem・refCrc==resimCrc）・harness §8（nested 89bc332・env `PS2X_SEMANTIC_ROLLBACK_TEST` 既定 OFF・T=7100 K=16）・詳細: semantic task 検証結果節参照。A/B 測定も完了: C-b/c/d/e PASS（B-old 非劣化）／C-a FAIL（guest inertness 実証・sched 相違＝host 側 sampling 構成要素・ゲート修正は判断待ち）／C-f contaminated（観測ログ stall・fix 判断待ち））。
-- 現状態: **設計＋判定基準 事前固定まで完了・コード変更は未着手（次工程）**。
+- 現状態: **実装＋検証完了**（design §7 C-a〜C-f 全 PASS・rollback test PASS・既定＝新形式）。【stale 訂正 2026-12-20: 旧「コード変更は未着手」は superseded】。
 
 ## 6. 旧/新形式切替機構（実装設計・ユーザー承認 2026-12-18・条件1）
 
