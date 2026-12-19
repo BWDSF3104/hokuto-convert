@@ -84,7 +84,10 @@ param(
     # -DevExe: explicit development escape for the release-exe gate (2026-12-14).
     # Judgment runs (speed/GGPO/production) must not use dev/Custom/no-LTCG exes;
     # the gate below blocks them unless this switch is given.
-    [switch]$DevExe
+    [switch]$DevExe,
+    [switch]$NoNav,            # omit PS2X_ONLINE_NAV entirely (800-default runs:
+                               # the charselect asset already restores the select screen)
+    [string]$NavValue = ""     # override PS2X_ONLINE_NAV schedule (e.g. post-load only)
 )
 $ErrorActionPreference = "Stop"
 # Root derived from script location (tools/run -> project root) so the same script
@@ -135,7 +138,12 @@ $peerPort = if ($Seat -eq 1) { $PortBase + 1 } else { $PortBase }
 $envMap = [ordered]@{
     PS2X_GGPO_MODE                 = "online"
     PS2X_SCHED_DETERMINISTIC       = "1"
-    PS2X_ONLINE_NAV                = "1500:75|2500:75|3500:75|4500:75|5500:75"
+    # 800-default asset runs: the charselect asset restores the select screen
+    # at load, so the first two START presses (1500/2500, title->charselect)
+    # are unnecessary (ablation 2026-12-20: NoNav sticks at PLAYER SELECT;
+    # 3500|4500|5500 starts the battle cleanly). Natural-boot (no asset) runs
+    # need the full 5-press schedule via -NavValue.
+    PS2X_ONLINE_NAV                = "3500:75|4500:75|5500:75"
     PS2X_GGPO_ONLINE_TARGET_FRAMES = "$TargetFrames"
     PS2X_GGPO_SEAT                 = "$Seat"
     PS2X_GGPO_PORT                 = "$port"
@@ -151,6 +159,11 @@ $envMap = [ordered]@{
 }
 # Multi-seat window offset: seats side by side for visual monitoring (user request 2026-12-13).
 # seat1=(0,0), seat2=(660,0): window width 640 + 20px gap. C++ reads PS2X_WINDOW_X/Y (default unset = no override).
+if ($NoNav) {
+    $envMap.Remove("PS2X_ONLINE_NAV")
+} elseif ($NavValue) {
+    $envMap["PS2X_ONLINE_NAV"] = $NavValue
+}
 $winX = if ($Seat -eq 1) { 0 } else { 660 }
 $envMap["PS2X_WINDOW_X"] = "$winX"
 $envMap["PS2X_WINDOW_Y"] = "0"

@@ -55,7 +55,9 @@ param(
     # VS 2P before the START menu confirm); empty = seat default nav only.
     # (user correction 2026-12-19: menu default highlight is ARCADE; VS 2P needs DOWN x2).
     [string]$P1Input = "",
-    [string]$P2Input = ""
+    [string]$P2Input = "",
+    [switch]$NoNav,
+    [string]$NavValue = ""
 )
 $ErrorActionPreference = "Stop"
 $root = "S:\Documents\Kilo_Commons\HokutoConvert"
@@ -110,6 +112,8 @@ foreach ($seat in 1, 2) {
     if ($DevExe) { $argList += "-DevExe" }
     if ($seat -eq 1 -and $P1Input) { $argList += @("-InputScript", $P1Input) }
     if ($seat -eq 2 -and $P2Input) { $argList += @("-InputScript", $P2Input) }
+    if ($NoNav) { $argList += "-NoNav" }
+    if ($NavValue) { $argList += @("-NavValue", $NavValue) }
     if ($NatMode) {
         $argList += @("-NatMode", $NatMode)
         if ($NatServer) { $argList += @("-NatServer", $NatServer) }

@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-19
-**Next Action**: 朝判断: BASE_INTERVAL既定N=60・早期ロード既定4200→800（800再確認＋600追加実測推奨）・page-diff既定ON確認。未: load分布more samples・step単独per-PC・stall P2/P3検証
+**Next Action**: 判定ビルド semfullcrc_judge_114 完了待ち→judge A/B＋default800再確認。朝判断: BASE_INTERVAL既定N=60・page-diff既定ON確認（仮判断では未変更）。未: load分布more samples・step単独per-PC・stall P2/P3検証
 
 ## 意図 / 背景
 
@@ -365,6 +365,32 @@
 | 100 | なし | 0/10（13 loud のみ） | 対戦画面止まり | 未読取（§6.4 dev 版で待機確認済み・今回画像は未実施と明記） | 61/121・6565 | 不合格 |
 
 **MC完了軸**: 検知方法＝`PS2X_MC_TRACE`（stderr・`[mc-trace]`）＋ホストフラグ `mcFirstReadComplete`（`sceMcSync` で GetDir 0x0D／Read 0x05 完了 result=0 の初回時に set・nested `229d928`・`PS2X_STATE_LOAD_AT=mc` で初回完了後の最初のフレームでロード）。実測: MC は GetInfo→Sync→GetDir→Sync のみで、完了直後ロードは **frame 200**（elapsed 10647ms・read 2499ms）。**判定: 不合格**（音は window 19-20 のみ loud 後に無音＝一瞬の発音・f8000 は VS イントロ・タイマー／バーなし・exit=2）。**結論: MC完了は必要条件の候補だが十分条件ではない**（200-400 も不合格）— 目視成功の証言と食い違う場合は条件差（asset・RESTORE・exe・入力）の切り分けが必要だが、今回の8点 sweep は §6.4 と同条件で再現性あり。**合格する最も早いタイミング = 800**（load read 53ms／load 123ms・elapsed 20903ms）。**推奨（朝報告へ）: 既定 `PS2X_STATE_LOAD_AT` を 4200→800 に変更**（judge で合格実測・elapsed 約5.5s短縮）。リスク: 800 は1サンプル／seat・400 との境界が未精査（600 未実測）— 既定化前に judge で 800 再確認＋600 追加実測を推奨。`mc` トリガは採用しない（200 で不合格）。
+
+#### 6.15 semantic 次対象選定＋設計: save 側 fullCrc 計算の env ゲート化（2026-12-20 07:44 JST・semantic 主線復帰）
+
+**選定根拠（実物コード監査）**: semantic 既定 ON 経路の `onSaveGameState`（ggpo_session.cpp:1323）は毎 save `semantic_state::captureFullSlot` を呼び、**`cap.fullCrc = fullRdramHash(rdram)`（32MB FNV-1a・~1.7-2.2ms/回）を無条件計算**する。消費者監査: `fullCrc` は `onLoadGameState` の semantic fidelity／leak-conjunction 検証（ggpo_session.cpp:1462-1466）のみ＋rollback harness（main.cpp・`PS2X_SEMANTIC_ROLLBACK_TEST` 専用）。load 側検証は §6.13 で既定 OFF 化済み（`=1` 診断用）＝**既定運用では fullCrc に消費者なし**。一方 GGPO checksum hash は既に `needChecksum` で defer 済み（ggpo_session.cpp:1135-1150）— semantic fullCrc だけが defer されていない。**見込み削減量: save あたり ~1.7-2.2ms（32MB hash 1 回・save 頻度は毎フレーム）** — §6.13 load-chain 省略（~0µs/delta）より桁違いに大きい。
+
+**設計**: `captureFullSlot(rdram, frame, bool computeFullCrc = true)`（既定 true＝harness 互換）。ggpo_session は `PS2X_SEMANTIC_FULL_CRC`（presence・cached・**既定 OFF**）で判定し、OFF なら `fullCrc=0`（semHash／bytes は従来どおり・17KB copy のみ）。`PS2X_SEMANTIC_FULL_CRC=1` は leak-conjunction 検出用（load 側 `PS2X_SEMANTIC_LOAD_CHECK=1` と併用）。決定論影響: hash 計算は read-only・`fullCrc` は診断専用フィールド＝ゲーム状態不変（ゲートで実証）。計測: capture 所要時間を `[semantic-cap]` 集計（`printTimingSummary`・`PS2X_LOAD_PROF` 時に dump）で ON/OFF 比較。判定基準（事前固定）: 両 arm clean（exit 0・loopend）＋決定論ゲート 3/3 PASS（実 battle 窓 mismatch=0）＋capture avg ON > OFF（差 ≈1.7ms 以上）。既定化は既定 OFF のまま（診断 OFF＝削減 ON・朝判断不要）— トレードオフ: leak-conjunction 検出は `=1` 併用時のみ。
+
+**dev 実測（`semfullcrc_ab_1`・両 arm clean・loopend 8500）**: **決定論ゲート 3/3 PASS**（mismatch=0）。`[semantic-cap]` ON **2863-2876µs/save** vs OFF **21µs/save**（**~2.85ms/save 削減**・見込み 1.7-2.2ms を上回る）。step avg ON 7964-8886 vs OFF 7568-7623µs（capture コストが advance 経路に乗ることを裏付け）。**判定: 合格・既定 OFF 維持**。nested `d09ce14`・mirror `151e5db`・.114 判定ビルド＋judge A/B は次工程。
+
+**judge A/B 手順・判定基準（事前固定・2026-12-20 07:16 JST）**: 判定ビルド `semfullcrc_judge_114`（vendor `d09ce14`・profile `unified-release-ltcg-judge-114`）完了後、`docs/ai/tmp/semfullcrc_judge_ab_run.ps1`（judge exe・ON=`PS2X_SEMANTIC_FULL_CRC=1`／OFF=未設定・両 arm `PS2X_LOAD_PROF=1`・rollback 誘発レシピ・target 8500・実 battle 窓 2995）。判定: (a) 両 arm clean（exit 0・loopend 8500） (b) 決定論ゲート 3/3 PASS（`jcrc_on` seat1 vs seat2・`jcrc_off` seat1 vs seat2・cross ON vs OFF・mismatch=0） (c) `[semantic-cap]` ON avg が OFF avg を ~1.5ms 以上上回る（dev 実測差 2.84ms）。合格なら既定 OFF 維持のまま採用確定・不合格なら既定化しない。なお `default800_reconfirm`（既定 800・新 NAV 既定 `3500|4500|5500`・judge exe・judge2 asset・音響プローブ＋f8000 画像実読取・4点基準）は同判定ビルド exe で実施。
+
+#### 6.16 検証ロジック OFF時コスト監査＋既定800変更（2026-12-20 07:53/07:55 JST）
+
+**棚卸し（コード確認）**: `PS2X_SPU2_AUDIO_PROBE`（flush毎 cached bool・OFF時1分岐）／`PS2X_MC_TRACE`（sceMcSync 内 static cached・OFF時1分岐・flag store は完了時のみ）／`mcFirstReadComplete`（load hook 内 atomic acquire・loadPath 設定時のみ・load後停止）／semantic load検証（`semanticLoadCheckEnabled` static cached）／`PS2X_LOAD_PROF`＋`PS2X_LOAD_CHAIN_FINAL_REMAINDER`（static cached・集計は LOAD_PROF 時のみ）／`PS2X_SEMANTIC_FULL_CRC`（static cached）／`PS2X_SPU2_ROLLBACK_FADE`（restore時 cached bool）／`PS2X_ONLINE_CAPTURE_FRAMES`（起動時1回 parse・step毎 cached config の1分岐）／`PS2X_IOP_RAM_PAGE_DIFF`（機能本体・dirty-mark は write毎・既定ON承認待ちで別扱い）— いずれも OFF時コストは無視可。
+
+**修正（影響あり得る2件・nested `d09ce14`）**: (1) `PS2X_IOP_RAM_PAGE_PROBE` が `writeRam`/`zeroRam`/`captureState` で **per-call `getenv`** を呼んでいた → `iopRamPageProbeEnabled()` static cached 化（3箇所）。(2) `[semantic-cap]` 計測が save毎に無条件で `steady_clock` を2回読んでいた → `loadProfEnabled()` のときのみ計測（OFF時ゼロコスト）。
+
+**既定タイミングの実態**: ランタイム `main.cpp` の `loadAt` は unset で 0（ロードなし）— 既定 4200 は **ランチャ側 `tools/run/probe_battle_run.ps1` の `-StateLoadAt` 既定値のみ**（実行ログでも `state-load-at=4200`／`4400` の明示が確認できる）。**ユーザー決定 2026-12-20 07:55 JST で既定 4200→800 に変更**（`probe_battle_run.ps1:66`・コメント更新・main `151e5db`）。env 上書き（`-StateLoadAt N`／`PS2X_STATE_LOAD_AT=N`）と切り戻し（`-StateLoadAt 4200`）は維持。変更後の4点基準＋決定論ゲート再確認は judge exe で実施（`default800_reconfirm`・次工程）。
+
+#### 6.17 自動操作の800前提組み替え（2026-12-20 07:59 JST・dev exe・`nav_ablation`/`nav_min`）
+
+**棚卸し**: `online_seat_launch.ps1` の `PS2X_ONLINE_NAV` 既定 `1500:75|2500:75|3500:75|4500:75|5500:75`（START 5回・75F）が4200前提。`probe_battle_run` の P1/P2 既定は空（seat-default NAV のみ）・キャプチャ時刻は呼び出し側 env（絶対フレーム・800でも有効）・charselect-sync はフレームタグ式で load 非依存。
+
+**実ラン（load 800・judge2 asset・音響プローブ＋f8000画像実読取）**: control（5回）PASS・battle entry 2505・f8000 対戦UI。**NoNav: セッション未開始・f8000 PLAYER SELECT 止まり**（音は loud＝音響のみでは判定不可）。`4500|5500`: PASS だが entry 5505・f5600 まだ PLAYER SELECT・**f8000 黒画面（遷移中）**＝対戦UI未到達で不合格相当。**`3500|4500|5500`: PASS・entry 4505・f8000 対戦シーン（両選手・ステージ）・音継続**。
+
+**組み替え**: 既定 `PS2X_ONLINE_NAV` を `3500:75|4500:75|5500:75` に変更（先頭2回＝charselect到達用のみ不要と実証・確認用STARTは必須）。3層に `-NoNav`/`-NavValue` 追加（`online_seat_launch`/`online_battle_start`/`probe_battle_run`）。**4200切り戻し**: `-StateLoadAt 4200` でも新NAVは有効（asset が charselect を復元するため先頭2回不要は同理）・natural-boot（asset なし）のみ全5回 `-NavValue "1500:75|2500:75|3500:75|4500:75|5500:75"` が必要。
 
 #### 6.10 semantic rollback harness 回帰確認（2026-12-20 04:55 JST・現行 dev exe）
 

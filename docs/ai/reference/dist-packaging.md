@@ -61,9 +61,9 @@
 
 ## 8. 現行構成での再作成手順＋検証基準（2026-12-19・展望段階・実施しない・判断事項）
 
-**差分（2026-12-16 pkg 以降）**: semantic state 既定ON（binary 既定・settings.ini/bat 変更不要）・新 charselect asset（`asset_charselect_vs2p_p2.bin`・StateLoadAt=4200）・ランチャーからオンライン選択起動。
+**差分（2026-12-16 pkg 以降）**: semantic state 既定ON（binary 既定・settings.ini/bat 変更不要）・新 charselect asset（`asset_charselect_vs2p_p2.bin`・StateLoadAt=800・2026-12-20 既定化）・ランチャーからオンライン選択起動。
 
-**手順**: `package_online.ps1 -OutName hokuto_online_<yyyyMMdd>`（既存 exit 3）→ charselect asset 同梱（runner_config・README に StateLoadAt=4200 と状態明記）→ settings.ini BOM-less・[nat] mode=off・semantic キーなし → README にオンライン選択起動 → zip（SHA256）。
+**手順**: `package_online.ps1 -OutName hokuto_online_<yyyyMMdd>`（既存 exit 3）→ charselect asset 同梱（runner_config・README に StateLoadAt=800 と状態明記）→ settings.ini BOM-less・[nat] mode=off・semantic キーなし → README にオンライン選択起動 → zip（SHA256）。
 
 **検証基準**: verify_zip_identity.ps1 ALL_MATCH（mismatches=0）／zip 内 exe SHA256=build manifest 一致／**zip 内 exe 実起動 run**: boot 完走 exit 0・charselect asset load ok=1・online 時 session established＋battle（enum=2）・決定論ゲート（state-checksum ON/OFF）一致／GUI/GPU GS 必須（.114 不使用・headless 不可）。
 
@@ -71,7 +71,7 @@
 
 ### 同梱物・除外物・検証項目の確定（2026-12-19・再作成はしない・判断事項）
 
-**同梱物**: runner exe（judge/release LTCG・sidecar manifest 同梱）・settings.ini（BOM-less・[nat] mode=off・semantic キーなし）・controller_map.ini（既定）・charselect asset（sset_charselect_vs2p_p2.bin・README に StateLoadAt=4200 と charselect 状態を明記）・README（オンライン選択起動手順・asset 状態・検証手順）・.NET launcher（HokutoLauncher.exe）。
+**同梱物**: runner exe（judge/release LTCG・sidecar manifest 同梱）・settings.ini（BOM-less・[nat] mode=off・semantic キーなし）・controller_map.ini（既定）・charselect asset（sset_charselect_vs2p_p2.bin・README に StateLoadAt=800 と charselect 状態を明記）・README（オンライン選択起動手順・asset 状態・検証手順）・.NET launcher（HokutoLauncher.exe）。
 **除外物**: ゲームデータ（ISO/BIOS/抽出素材＝著作権境界・§4・ユーザー指定ローカルパスから読込）・ビルド生成物（obj/build・exe 以外）・git メタデータ・run/log 生成物・third_party（復元手順＋SHA256 検証は reference 正典参照）。
 **検証項目（再作成時・事前固定）**:
 1. erify_zip_identity.ps1 ALL_MATCH（mismatches=0）。

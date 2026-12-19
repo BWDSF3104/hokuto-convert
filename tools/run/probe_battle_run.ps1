@@ -81,7 +81,9 @@ param(
     # (f-1 OFF/ON, candb A/B) MUST pass a slug-unique base: the legacy prefix made a
     # later arm overwrite an earlier arm's seat logs (2026-12-19: f1 on3 overwrote
     # f1 off3). Orchestrator appends "_seat<n>".
-    [string]$LogPrefixBase = ""
+    [string]$LogPrefixBase = "",
+    [switch]$NoNav,            # omit PS2X_ONLINE_NAV (START presses) entirely
+    [string]$NavValue = ""     # override PS2X_ONLINE_NAV schedule
 )
 $ErrorActionPreference = "Stop"
 $root = "S:\Documents\Kilo_Commons\HokutoConvert"
@@ -146,6 +148,8 @@ $orchArgs = @{
     ExePath       = $ExePath
 }
 if ($DevExe) { $orchArgs["DevExe"] = $true }
+if ($NoNav) { $orchArgs["NoNav"] = $true }
+if ($NavValue) { $orchArgs["NavValue"] = $NavValue }
 if ($P1Input) { $orchArgs["P1Input"] = $P1Input }
 if ($P2Input) { $orchArgs["P2Input"] = $P2Input }
 & (Join-Path $root "tools/run/online_battle_start.ps1") @orchArgs

@@ -32,7 +32,7 @@
 - [ ] route 決定: .104 local（既定）or .114（precheck PASS 必須・§0 実績参照）。
 - [ ] .104 runner 空き（実行中 runner/build なし・exe ロック解除）。
 - [ ] 入力スクリプト存在: P1 `docs\ai\tmp\step2_14q_p1.txt`（v5 シナリオ・5 entries・内容 §1.4 inline・tmp archive 後も再作成可）。P2 env 文字列 §1.4。
-- [ ] asset 存在: `scratch\runs\vs2p\asset_charselect_vs2p_p2.bin`（charselect VS 2P・default StateLoadAt 4200・ユーザー訂正 2026-12-19。旧 asset_4400_vs2p_p2.bin は title 状態 snapshot＝過去 run 用・判定 run の既定にしない）。
+- [ ] asset 存在: `scratch\runs\vs2p\asset_charselect_vs2p_p2.bin`（charselect VS 2P・default StateLoadAt **800**・ユーザー決定 2026-12-20・sweep 8点で最速合格確認。4200 は 2026-12-19 までの既定＝歴史記録。旧 asset_4400_vs2p_p2.bin は title 状態 snapshot＝過去 run 用・判定 run の既定にしない）。
 - [ ] ISO 引数: `scratch/extracted/SLPM_666.60`（external-input-paths 正典）。
 - [ ] build ツリー決定（D2・§4）: 既定 = ninja dev ツリー増分（証拠 run は非性能 → dev exe 可・dev exe は性能比較禁止のみ）。
 - [ ] GS backend env（v5 recipe 踏襲・§1.4・CPU GS 禁止 AGENTS 2026-12-11）。
@@ -144,7 +144,7 @@ PS2X_RDRAM_WRITE_TRACE_RANGE=0x30ba48-0x30ba4c
    - **C5 コマンド技（CAL 確立コマンド・CAL タイミング: 方向 5f interval＋ボタン 10f hold）**: 天破の構え（214+C）／秘孔・醒鋭孔（236+C）／ヘヴィーストライク／グレイブシュート → 必殺技 id。入力 `semev_covC5_p1.txt`（接近＋コマンド窓 7000/7300/7600/7900・target 8800・P2=START）。
    - **到達不能（gap 記録）**: ブースト dash（ゲージ <100%・S5 未確認・長期 charge 列要）／投げ／ノックダウン／wakeup（コマンド未脚本化）／挑発／stage gimmick。
 2. **act 列挙（検証側）**: 全 coverage run の ev4 行から (player, act) 群の和集合＝観測集合。bounds との coverage 率報告＋既知 id 対応との整合検証（idle/press/air/land/entry）。
-3. **state-load 活用（secondary・第一批は不使用）**: 他 state asset なら即不同的な対戦状態を提供可能 — 現行は asset_4400_vs2p_p2.bin のみ（title 状態 snapshot・14s 節）→ 追加 asset 不在・拡張路として予約。**〔2026-12-19 訂正〕charselect VS 2P asset（asset_charselect_vs2p_p2.bin・dump 4200）が利用可能であり、current 既定（probe wrapper 既定 StateLoadAt 4200・ユーザー訂正 2026-12-19）。**
+3. **state-load 活用（secondary・第一批は不使用）**: 他 state asset なら即不同的な対戦状態を提供可能 — 現行は asset_4400_vs2p_p2.bin のみ（title 状態 snapshot・14s 節）→ 追加 asset 不在・拡張路として予約。**〔2026-12-19 訂正〕charselect VS 2P asset（asset_charselect_vs2p_p2.bin・dump 4200）が利用可能であり、current 既定（probe wrapper 既定 StateLoadAt 4200・ユーザー訂正 2026-12-19）。〔2026-12-20 訂正〕既定 StateLoadAt は **800** へ変更（ユーザー決定 2026-12-20・sweep 8点実測で最速合格・task §6.14/§6.16）。**
 
 **判定基準（事前固定・E4 verdict 拡張）**:
 - 各 coverage run（ON log）: 既存 `e1_e4_log_analyze.py` の E4 verdict（tsig 一定 ∧ ssig 群内 stable ∧ 非全 single-sample）— analyzer 変更なし。
