@@ -293,6 +293,28 @@
 
 **実装＋A/B 結果（2026-12-20 03:11 JST・dev exe・nested `3a9c68a`・mirror `65c3e20`）**: 事前チェック exit 0。A/B `fade_ab_1`（両 arm clean・loopend 22000・`[ggpo:timing] load n=0` 両 arm）: **決定論ゲート 3/3 PASS**（mismatch=0）・audio window は ON/OFF で同一。**ただし rollback が発生しなかったためフェードは未発動**＝効果未実証。**判定: 既定 OFF 維持**（発動確認には rollback を誘発する run が要る）。
 
+#### 6.11 朝07:30総合報告用サマリ（2026-12-20 05:15 JST・そのまま使える形）
+
+**今夜の成果（完了した件数／総数: 計画項目 6/6・親 task は未完了）**:
+
+| 項目 | 結果 | 数値 |
+|---|---|---|
+| SPU2 skip 既定 ON | 実施済み（ユーザー決定） | step+save 12.062→11.441ms（-5.2%）・ゲート 3/3・切り戻し `=0` |
+| 早期ロード | 既定 4200 維持確定 | 4200 のみ 4 基準合格・100/50/25 は音消音・対戦未開始・10 はフリーズ |
+| BASE_INTERVAL 再検証 | PASS・既定化推奨 N=60 | save 962.0→696.9µs/F（-265µs/F）・ゲート 3/3・メモリ +~0.47GB |
+| N=30 フォールバック | PASS | save 987.3→766.0µs/F（-221µs/F）・ゲート 3/3・推奨は N=60 優先 |
+| iop.ram ページ差分化 | 仮判断で既定 ON 実施済み | iopSubsystem 458→269µs/save（judge）・ゲート 3/3（dev＋judge）・切り戻し `=0` |
+| semantic rollback harness 回帰 | PASS | verdict=PASS・capture hash 2026-12-18 と完全一致 |
+| フェード | 既定 OFF 維持 | ゲート 3/3 だが rollback 未発生で未発動 |
+| d resim 省略 | 不適合・クローズ | delta-chain 全フレーム必須のため |
+| 149/150/76/77 | 身分特定 | 状態マシン内部ラベル（sub_001B1190/sub_00127250）・wakeup 独立 class でない |
+
+**既定化判断2件（推奨付き・ユーザー判断待ち）**:
+1. **BASE_INTERVAL 既定 N=60** — 推奨: 変更する。得るもの: save ~0.27ms/F 削減。失うもの: メモリ +~0.47GB/instance・load chain 最大 59（rollback 時 load 増・本 run では未観測）。切り戻し: `PS2X_GGPO_BASE_INTERVAL=10`。
+2. **iop.ram ページ差分化 既定 ON** — 仮判断で実施済み（`=0` で即切り戻し可）。確定確認は朝の判断で。
+
+**残作業**: `pagediffdefaulton_judge_114` 最終確認（ビルド中）／フェードの rollback 発動確認（rollback 誘発 run 要）／stall 脆弱性修正（別主線・判断待ち）／per-PC step 計測基盤（実装判断要）／semantic 既定化は確定済み（新形式）。
+
 #### 6.10 semantic rollback harness 回帰確認（2026-12-20 04:55 JST・現行 dev exe）
 
 - **構成**: `docs/ai/tmp/semantic_rollback_regress.ps1`（v5 recipe＋`PS2X_SEMANTIC_ROLLBACK_TEST=1`・T=7100 K=16・asset 4400・dev exe＝SPU2 既定 ON＋page-diff 既定 ON＋probes＋fade 含む現行変更）。
