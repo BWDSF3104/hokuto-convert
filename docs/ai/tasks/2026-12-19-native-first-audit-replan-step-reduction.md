@@ -285,6 +285,14 @@
 | per-PC step 計測基盤 | 実装判断要 | perf-goal 再判断条件 (i) |
 | semantic state 抽出 | native-first 主線 | `reference/semantic-implementation-design.md` |
 
+#### 6.9 SPU2 rollback フェード（次対象・2026-12-20 03:58 JST）
+
+**根拠**: SPU2 skip 既定 ON（§6.5）により rollback 後の spu2.ram は stale（音声 glitch のみ・`ac-style-perf-candidates-investigation.md` 候補1 推奨 fade-out/in）。現状は glitch を許容採用済みだが、フェードで知覚的 discontinuity を消せる。
+
+**設計**: env `PS2X_SPU2_ROLLBACK_FADE=1`（presence・cached・既定 OFF）。`IopEmulator::restoreState`（rollback のみ・通常の loadState 経由）で fade 状態を初期化（fade-out 8 flush→fade-in 8 flush・各 flush は 512 stereo frames）。`advanceSpu2` の flush 時に `spu2Output` を in-place で線形 scale（fade-out: 1→0・fade-in: 0→1）してから `host.audioOutput`。変更箇所: `iop_emulator.cpp`（Impl メンバー `audioFadePhase`/`audioFadeFlushesLeft`＋helper＋flush 計測＋restoreState フック）。決定論影響: **なし**（audio 出力は host 側のみ・rdram/checksum 非関与・フェードカウンタは保存/復元対象外）。切り戻し: env unset で即復元（bit-identical）。判定基準: (a) 決定論ゲート 3/3 PASS（ON vs OFF・固定窓 16496） (b) フェード有効時に rollback 前後 window の max_abs が階段状に落ちない（`[spu2-audio]` probe で確認・fade 期間のみ低下）。既定化: 推奨は OFF 維持（知覚改善のみ・朝報告へ）。
+
+**実装＋A/B 結果（2026-12-20 03:11 JST・dev exe・nested `3a9c68a`・mirror `65c3e20`）**: 事前チェック exit 0。A/B `fade_ab_1`（両 arm clean・loopend 22000・`[ggpo:timing] load n=0` 両 arm）: **決定論ゲート 3/3 PASS**（mismatch=0）・audio window は ON/OFF で同一。**ただし rollback が発生しなかったためフェードは未発動**＝効果未実証。**判定: 既定 OFF 維持**（発動確認には rollback を誘発する run が要る）。
+
 **判定: 不適合（実装しない）**。根拠（実物コード）:
 - `ggpo_advance_frame`（`ggpo_session.cpp:1548`・onAdvanceFrame 内）は re-sim フレーム毎に save callback（re-save）を発火する（:1550-1552 コメント明記）。中間省略には forward／re-sim の区別フラグが必要。
 - `onLoadGameState` の chain walk（:1379-1388）は base+1..target の**全フレーム**を delta-encoded で要求し、欠落（gap）は load 失敗（:1384）。re-sim 中間フレームは後続のより深い rollback の target になり得るため、省略は chain を壊す。
