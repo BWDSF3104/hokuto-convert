@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-18
-**Next Action**: ON'1b PASS（step 7.67）・OFF'1 PASS（step 6.41）・ON'2 PASS（step 6.82・rollback s2 2event）完了。OFF'2実行中（candb_j2off2・17:16 JST起動・pid7772・FAST_MECH不在確認済・最終arm）。完了通知→実物確認→全4arm完了後: 決定論ゲート（state_checksum_compare・固定窓16496・seat1vsseat2＋ONvsOFFペア）→指標集計 formal（ON'1vsOFF'1・ON'2vsOFF'2 2ペア・run間ばらつき ~0.85ms が ON-OFF差と同オーダーの証拠 strengthen → 単ペア結論不可・full 集計で判断）→INPUT_LOG影響 formal（ログ量 common mode 確認済・step歪みなし初期信号）→percentile別run案（A:バッファ化judge3/B:集約モード）はユーザー判断待ち→DMA profiling run。失敗ON'1（candb_j2on1）は判定不使用。Strata再起動（17:1x）は ON'2 完走に無関係（runner性能と無関係の原則どおり）。
+**Next Action**: 全4arm PASS完了（ON'1b 7.67/OFF'1 6.41/ON'2 6.82/OFF'2 6.69 ms/frame）・決定論ゲート 8/8 PASS（arm内seat1vsseat2×4＋arm間ONvsOFF×4・mismatch=0・固定窓16496）・formal集計済。判定分析: 実測削減≈0<<上限0.897・mechPre低下なし（除去分はspan中無視できる割合）・条件2 INPUT_LOG歪みなし（common mode）・条件3 percentile判定arm取得せず（別run案A:バッファ化judge3/B:集約モード記録済・判断待ち）。推奨: 候補B非既定化（無益・remainder-delta先例整合）→ 既定化/reject はユーザー判断待ち（344行目）。次工程: DMA profiling run（PS2X_DMA_PROF・load4200・実行順序343行目どおり・run未実施326行目）→GS/DMA削減follow-up候補記録。失敗ON'1（candb_j2on1）は判定不使用。
 
 ## 意図 / 背景
 
@@ -527,3 +527,42 @@ VS 2P選択の誤りと同種の「前提未確認のまま結論化」の有無
 - **ログ量（条件2）**: 2.88MB/seat = ON'1b/OFF'1 と同一帯（peer-stats 16,495行/seat・rollback +2行 negligible）→ common mode 確認継続。
 
 **OFF'2 起動（candb_j2off2・interleaved 4本目・最終arm・17:16 JST）**: `background_build.ps1 start candb_j2off2`（pid=7772・seat1 pid=8100・seat2 pid=3900）。manifest 実物: env = `INPUT_LOG=1`＋capture 2件のみ・**FAST_MECH 不在（OFF arm 正确）・PHASE_TIMING 系不在**。完了通知後に実物確認 → **全4arm完了後: 決定論ゲート（state_checksum_compare・固定窓16496・seat1vsseat2＋ONvsOFF ペア）→ 指標集計 formal（2ペア）→ INPUT_LOG 影響 formal 検証**へ。
+
+### 全4arm 完了＋決定論ゲート 8/8 PASS＋formal 指標集計＋条件2 formal 検証（2026-12-19 17:2x・judge2 再実施の集約記録）
+
+**OFF'2 結果（PASS・17:19:46 JST 完了・elapsed 4分15秒）**: status `exit:0`・seat1/seat2 **exit=0・session=1・loopend_frames=22000 => PASS**・RESULT=PASS・wrapper exit=0。err log seat1 **2,886,311B**／seat2 2,885,631B・mtime 17:19:46（起動 17:15:31＋4:15 整合）・out log 19,777/19,782B・capture 3点（243,701/244,176/454,059B = **全arm バイト同一サイズ**）・末尾 step-deep shutdown サマリ。集計（参考）: step **6.686/6.662**・saveBlend 1.175/1.173・mechPre 0.903/0.915・timesync 10/13・rollback s1=1（depth 6・est 79.9ms）/s2=0・checksum window_ok。**全4arm（ON'1b/OFF'1/ON'2/OFF'2）PASS 完了**。
+
+**決定論ゲート（state_checksum_compare・固定窓16496・8/8 全 PASS）**:
+- **arm 内 seat1 vs seat2**（実行内決定論・両 peer 一致）: ON'1b／OFF'1／ON'2／OFF'2 とも **mismatch=0・state_hash_match=1・全窓16496 frame 一致**。
+- **arm 間 ON vs OFF**（FAST_MECH 挙動中立性・2ペア×2seat）: pair1（ON'1b vs OFF'1）s1/s2・pair2（ON'2 vs OFF'2）s1/s2 とも **mismatch=0・state_hash_match=1・全窓16496 frame 一致**。
+- ⇒ **FAST_MECH は状態列として挙動中立**（ON/OFF arm 間で rdram 状態列が完全一致）＋各 run の座席間決定論確認。決定論ゲート（task 191行目の検証基準）充足。
+
+**formal 指標集計（参考のみ・8ログ・W=16496・budget 16667µs/frame・判定は以下分析参照）**:
+
+| arm | seat | step ms/frame | saveBlend | mechPre | tSync | rbEv |
+|---|---|---|---|---|---|---|
+| ON'1b | 1/2 | 7.673/7.656 | 1.288/1.288 | 0.933/0.924 | 12/3 | 0/0 |
+| OFF'1 | 1/2 | 6.406/6.439 | 1.135/1.137 | 0.862/0.870 | 18/16 | 0/1 |
+| ON'2 | 1/2 | 6.818/6.816 | 1.242/1.247 | 0.879/0.867 | 5/5 | 0/2 |
+| OFF'2 | 1/2 | 6.686/6.662 | 1.175/1.173 | 0.903/0.915 | 10/13 | 1/0 |
+
+- **step 2ペア対比**: pair1 ON 7.67/7.66 vs OFF 6.41/6.44（ON **+1.25ms 遅い方向**）・pair2 ON 6.82/6.82 vs OFF 6.69/6.66（ON **+0.14ms 遅い方向**）→ **削減は観測されず**（両ペアとも ON が同等〜遅い）。同 arm 種別の run 間ばらつき: ON'1b 7.67 vs ON'2 6.82 = **0.85ms ≥ ON-OFF 差** → N=2ペアでは分解不能（ノイズフロア以上.effect 不在）。
+- **mechPre（branch_pre＝機構分の直接計測・pc_time sampled）**: 全arm **0.862-0.933 ms/frame** ≈ 元 probe 実測（0.893-0.901・167行目）— **ON/OFF 差なし**（pair1 ON 高い・pair2 ON 低い＝矛盾＝noise 支配）。ns/branch 77.4-83.8 も同結論。**FAST_MECH=1 で機構分コストが低下した形跡なし**。
+- **saveBlend**: ON が一貫して高い（pair1 +0.15・pair2 +0.07ms）— 幅 Small・2ペアで断言不可（記録のみ・機構と save の因果既知なし）。
+- **dispAll（battle dispatch inclusive）**: 6.7-16.1 ms/frame 大変動（ON1B_s1=16.1 outlier）— sampled/inclusive・semantics 未確認・**判定不使用**（脚本自身 caveat 192行目趣旨どおり）。
+- **timesync/rollback**: ON/OFF パターンなし（rollback 散発 0-2 event/arm・depth {2,6}・est 72-107ms proxy・INPUT_LOG 実働確認）。
+
+**条件2 formal 検証（INPUT_LOG 影響・判定歪みなし）**:
+- **ログ量**: 全arm ~2.88MB/seat（peer-stats **16,495行/seat 共通**・rollback 0-2行 negligible・phase:adv 0行=PHASE_TIMING OFF）= build1 参考（~1.11MB）比 +1.78MB/seat だが **arm 共通モード（ON/OFF 差なし）→ arm 依存歪みなし**。
+- **step 時間**: 全arm 6.4-7.7ms 帯 = build1 参考（7.0-8.3ms）と同オーダー・ INPUT_LOG による系統的膨張の兆候なし（peer-stats バッファ済み・300フレームごと flush）。
+- ⇒ **INPUT_LOG の判定歪みは検証されず（条件2の「歪むほど大きい」条発動せず・本節が検証記録）**。
+
+**判定分析（A/B 設計192行目「実測削減と検証済み上限の整合」に従う）**:
+- **実測削減（≈0・ノイズ帯）<< 検証済み上限 0.897ms/frame** → 設計の残差切り分け条項が発動。
+- **機構分再計測（arm 内付 pc_time branch_pre＝mechPre）は低下なし** → 除去した部分（diag ring push＋2回目 slot 解決＋lookupFunction 間接参照・実装記録184行目）は branch_pre span 中で**無視できる割合**であり、span は残差コスト（cached bool 検査・dense slot 解決のメモリ読出・call overhead・branch mispredict）支配。上限 0.897 は「機構分**全排除**の上限」であり実装可能分ではない（設計192行目原文どおり・矛盾なし）。
+- **fast path 発火の直接ログ証拠なし**（env manifest のみ・ON arm に missing-function error 不在で ring push 空欠観察も不能）— 追及する場合の次工程は **per-PC branch_pre span 分解**（follow-up・未実施）。
+- **推奨（判断はユーザー・自己判断しない）**: **候補B は既定化しない**（実測 benefit 不在・remainder-delta 先例「無益なら非既定化」整合・env ゲート既定 OFF 維持）。 pursuit する場合: (a) per-PC branch_pre span 分解で残差を切り分け（除去可能割合の実測）、(b) N 増やして step 統計力向上 — ただし mechPre に信号なしのため同計測の run 増で benefit が現れる可能性は低い。**既定化/reject はユーザー判断待ち（344行目の判断待ち項目）**。
+
+**条件3（percentile・記録のみ・実装・実行は判断待ち）**: 判定armは PHASE_TIMING OFF のため **per-frame サンプル不存在 → p50/p95/p99・予算超過率は判定armでは取得しない**（ユーザー判断どおり）。別run案: **案A** = ggpo_session.cpp の phase:adv を KI-46 同方式バッファ化＋judge3 build＋計測用run（percentile を満たす唯一の実用経路・observation-only・~40分 .114 build＋host gate）／**案B** = 集約モード `AGG_MS>0`（`[ggpo:phase:agg]` バッファ済み・完走するが per-frame percentile 不可・窓平均のみ）。**rollback 深度ヒストグラムは判定arm内で INPUT_LOG により取得済**（4arm 合計 4 event・depth {2,6}・est 72-107ms proxy・上表 rbEv 列）。
+
+**次工程（実行順序343行目どおり）**: **DMA profiling run**（`PS2X_DMA_PROF`・実装＋compile check 済326行目・run 未実施・load 4200 現行方式）→ GS/DMA 削減 follow-up 候補記録（効果見込み＋決定論リスク付き・実装しない・339行目）。候補B 既定化/reject＝ユーザー判断待ち。percentile 別run案＝ユーザー判断待ち。
