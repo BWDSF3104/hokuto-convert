@@ -319,6 +319,11 @@
 
 **`pagediffdefaulton_judge_114` 最終確認（2026-12-20 05:16 JST）**: state=done・buildExit=0・vendor head `db368b4`・exe 57,345,024B @ 05:16:12・sha256 `9141D03F…`（問題なし・切り戻し不要）。
 
+#### 6.12 stall 対策・per-PC step 基盤の現状（2026-12-20 05:30 JST・棚卸し＋自律実施）
+
+- **stall 対策は実装済み**（`docs/ai/tasks/2026-12-17-stall-vulnerability-investigation.md` の P1/P2 作業で着地・本夜の棚卸しで確認）: **D2 fail-fast**（`PS2X_STALL_GUARD`・H=200/S=2500 既定値・`main.cpp:2411` で arm/streak 管理・battle entry arm・battle end disarm・fire 時 `_Exit(3)`＝early-kill トリガ）＋**A3 TIMESYNC pacing**（`PS2X_GGPO_PACING`・`main.cpp:2394/3166`）＋E 計装（`PS2X_STALL_DIAG`）＋F buffering（`PS2X_STALL_BUF`）— いずれも env ゲート・既定 OFF。残は検証（P2/P3・ユーザー判断待ち）で実装自体は完了。
+- **per-PC step 基盤**: `single_speed_run.ps1` 新設（1-instance localplay・free-run＝`PS2X_ONLINE_TICK_US` 未設定・load@4200・mash 入力・target 9000・judge exe `db368b4`）。判定基準（事前固定）: whole-frame fps = 9000/壁時間・`[scene-trace]` で battle entry 到達確認・exit 0。**結果（`single_speed_1`・exit 0・壁時間 49.5s）**: whole-frame fps **181.8fps（5.50ms/frame）**・battle entry frame=5501（enum=2）確認。2seat 同一 PC の step（6.5-7.5ms）より速い＝2-instance 競合の過大評価を確認（perf-goal 再判断条件 (i) の部分充足・whole-frame fps は step+render 合計＝step 単独ではない点は明記）。
+
 #### 6.10 semantic rollback harness 回帰確認（2026-12-20 04:55 JST・現行 dev exe）
 
 - **構成**: `docs/ai/tmp/semantic_rollback_regress.ps1`（v5 recipe＋`PS2X_SEMANTIC_ROLLBACK_TEST=1`・T=7100 K=16・asset 4400・dev exe＝SPU2 既定 ON＋page-diff 既定 ON＋probes＋fade 含む現行変更）。
