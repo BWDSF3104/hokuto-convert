@@ -1058,6 +1058,13 @@ namespace ps2x::iop::detail
                                                              impl.checkKelfPathCallback.gp};
     }
 
+    void IopEmulator::restoreIopRamOnly(const IopEmulatorSnapshot &in, bool skipOwned)
+    {
+        // PS2X_LOAD_CHAIN_IOP_FINAL: sequential memory RAM only; all other
+        // emulator state is absolute and left to the final delta's restoreState.
+        (*m_impl).memory.restoreRamOnly(in.memory, skipOwned);
+    }
+
     void IopEmulator::restoreState(const IopEmulatorSnapshot &in, bool skipOwned)
     {
         Impl &impl = *m_impl;

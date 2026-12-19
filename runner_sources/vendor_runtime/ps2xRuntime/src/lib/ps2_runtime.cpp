@@ -7205,6 +7205,14 @@ void PS2Runtime::restoreIopSubsystemOnly(const GameState &in)
     }
 }
 
+void PS2Runtime::restoreIopRamOnly(const GameState &in)
+{
+    if (m_iopSubsystem)
+    {
+        m_iopSubsystem->restoreIopRamOnly(in.iopState, (in.remDeltaMask & 1u) != 0u);
+    }
+}
+
 void PS2Runtime::resetRdramDirtyTracking()
 {
     if (g_ps2RdramDirtyBitmap != nullptr)

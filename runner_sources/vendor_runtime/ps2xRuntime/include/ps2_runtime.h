@@ -1029,6 +1029,8 @@ public:
     void loadStateDelta(const GameState &in, bool applyRemainder = true);
     // IOP subsystem only (remDeltaMask bit0 honored, as restoreStateExceptRdram).
     void restoreIopSubsystemOnly(const GameState &in);
+    // IOP memory RAM only (PS2X_LOAD_CHAIN_IOP_FINAL intermediate deltas).
+    void restoreIopRamOnly(const GameState &in);
     void resetRdramDirtyTracking(); // baseline reset (boot / base-save point)
     uint32_t rdramDirtyPageCount() const;
     // Remainder breakdown probe (PS2X_REMAINDER_PROF=<N>, default OFF; user

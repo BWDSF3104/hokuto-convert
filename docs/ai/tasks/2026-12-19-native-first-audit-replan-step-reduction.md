@@ -406,6 +406,14 @@
 
 **dev 実測（`remdelta_ab_1`・両 arm clean・loopend 8500）**: **決定論ゲート 3/3 PASS**（mismatch=0）。`[save-prof]` saveDelta ON 439-440µs／remainder 328-331µs vs OFF 435-444µs／remainder 327-330µs — **実質同値**（owned はほぼ毎フレーム dirty で skip 不発・`m_ownedDirty` がほぼ常時 true）。load delta ON 261-297 vs OFF 255µs も同オーダー。**判定: 安全だが効果なし＝既定 OFF 維持・採用しない**（judge 再確認不要）。
 
+#### 6.20 次候補（load chain）: IOP 復元の RAM のみ逐次化（2026-12-20 07:32 JST・設計事前記録）
+
+**選定根拠**: §6.13 で非 IOP remainder の中間 delta 省略は ~0µs/delta（delta コストは IOP 逐次復元が支配）。`IopMemory::restoreState` は ram（page-diff dirty ページ＝逐次必須）＋owned（2MB・絶対）＋scratch/hardware/allocations/interrupt/dmaStarts/sio2/spu2（全て絶対代入）から成る。load chain の delta 適用間には step がなく、**中間 delta の絶対部分は最終 delta が上書きする**（§6.13 と同一論法・owned は RPC/CDVD が `ownsRamRange` で参照するが、delta 適用中は guest が走らない）。**見込み削減量**: delta あたり owned コピー 2MB（~100µs）＋sio2/spu2/kernel 等の絶対復元（~50µs）＝**~100-150µs/delta**（load 3-4ms のうち delta 分を 30-50% 削減見込み）。
+
+**設計**: `PS2X_LOAD_CHAIN_IOP_FINAL`（presence・cached・既定 OFF）。`IopMemory::restoreRamOnly`（ram dirty/full 適用＋owned コピー（`skipOwned` 時は継承）＋`m_ownedDirty` 復元のみ）→ `IopEmulator::restoreIopRamOnly` → `IopSubsystem::restoreIopRamOnly` → `PS2Runtime::restoreIopRamOnly`。ggpo_session の中間 delta は `finalRemainder || iopFinal` のとき rdram ページのみ適用し、IOP は `iopFinal` なら RAM のみ・それ以外は現行 IOP 全復元。最終 delta は現行どおり全復元。判定基準（事前固定）: dev A/B（ON vs OFF・rollback 誘発レシピ・target 8500・`PS2X_LOAD_PROF=1`・実 battle 窓 2995）で (a) 両 arm clean (b) ゲート 3/3 PASS (c) `[load-prof]` delta avg ON < OFF（差 ≥50µs） かつ load avg ON ≤ OFF。合格なら既定 OFF 維持・採用候補（朝報告へ）・judge 再確認。実装は dev 側で完結（judge ビルドと非競合）。
+
+**dev 実測（`iopf_final_ab_1`・両 arm clean・loopend 8500・nested `686cfba`）**: **決定論ゲート 3/3 PASS**（mismatch=0）。`[load-prof]` delta ON seat1 291µs vs OFF 256µs・load avg ON 4459 vs OFF 4155µs（delta 数は同数 12）— **削減なし（むしろ微増・ノイズ範囲）**。delta コストは逐次 RAM 作業（dirty ページ＋owned コピー）自体が支配で、絶対部分の省略は効かない（§6.13 と同結論）。**判定: 安全だが効果なし＝既定 OFF 維持・採用しない**（judge 再確認不要）。
+
 #### 6.10 semantic rollback harness 回帰確認（2026-12-20 04:55 JST・現行 dev exe）
 
 - **構成**: `docs/ai/tmp/semantic_rollback_regress.ps1`（v5 recipe＋`PS2X_SEMANTIC_ROLLBACK_TEST=1`・T=7100 K=16・asset 4400・dev exe＝SPU2 既定 ON＋page-diff 既定 ON＋probes＋fade 含む現行変更）。

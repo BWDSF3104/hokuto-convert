@@ -262,6 +262,53 @@ namespace ps2x::iop::detail
         // m_hwWriterPc is diagnostic and re-stamped per instruction; left untouched.
     }
 
+    void IopMemory::restoreRamOnly(const IopMemorySnapshot &in, bool skipOwned)
+    {
+        // Sequential RAM state only (same ram/owned application as restoreState);
+        // absolute parts (scratch/hardware/allocations/sio2/spu2) are left for
+        // the final delta's full restoreState.
+        if (m_pageDirty.size() == RamSize / 4096u)
+        {
+            std::fill(m_pageDirty.begin(), m_pageDirty.end(), 0u);
+            m_pageDirtyCount = 0;
+        }
+        if (!in.ramDirtyPages.empty())
+        {
+            if (in.ramDeltaData.size() == in.ramDirtyPages.size() * 4096u)
+            {
+                for (size_t i = 0; i < in.ramDirtyPages.size(); ++i)
+                {
+                    const uint32_t page = in.ramDirtyPages[i];
+                    if (page < m_ram.size() / 4096u)
+                    {
+                        std::copy(in.ramDeltaData.begin() + i * 4096u,
+                                  in.ramDeltaData.begin() + (i + 1u) * 4096u,
+                                  m_ram.begin() + static_cast<size_t>(page) * 4096u);
+                    }
+                }
+            }
+        }
+        else if (in.ram.empty())
+        {
+            // Page-diff capture with zero dirty pages: inherit live RAM.
+        }
+        else
+        {
+            if (in.ram.size() == m_ram.size())
+                std::copy(in.ram.begin(), in.ram.end(), m_ram.begin());
+            else
+                m_ram = in.ram;
+        }
+        if (!skipOwned && !in.owned.empty())
+        {
+            if (in.owned.size() == m_owned.size())
+                std::copy(in.owned.begin(), in.owned.end(), m_owned.begin());
+            else
+                m_owned = in.owned;
+        }
+        m_ownedDirty = in.ownedDirty;
+    }
+
     uint32_t IopMemory::physicalAddress(uint32_t address) noexcept
     {
         return address & 0x1FFFFFFFu;

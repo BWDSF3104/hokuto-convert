@@ -197,6 +197,11 @@ namespace ps2x::iop::detail
         // ownedDirty is always captured/restored (resim determinism).
         void captureState(IopMemorySnapshot &out, bool skipOwned = false) const;
         void restoreState(const IopMemorySnapshot &in, bool skipOwned = false);
+        // PS2X_LOAD_CHAIN_IOP_FINAL intermediate chain deltas: apply only the
+        // sequential RAM state (page-diff dirty pages / full ram) + owned
+        // bitmap + ownedDirty. Scratch/hardware/allocations/sio2/spu2 are
+        // absolute restores left to the final delta's full restoreState.
+        void restoreRamOnly(const IopMemorySnapshot &in, bool skipOwned = false);
         // PC of the IOP instruction currently executing; stamped onto sio2 command diagnostics to attribute the poller module.
         void setHwWriterPc(uint32_t pc) noexcept { m_hwWriterPc = pc; }
         [[nodiscard]] uint32_t hwWriterPc() const noexcept { return m_hwWriterPc; }

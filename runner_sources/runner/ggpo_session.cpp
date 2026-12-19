@@ -115,6 +115,14 @@ namespace
         static const bool enabled = std::getenv("PS2X_LOAD_PROF") != nullptr;
         return enabled;
     }
+    // PS2X_LOAD_CHAIN_IOP_FINAL (presence, default OFF): intermediate chain
+    // deltas restore IOP memory RAM only; all other IOP state is absolute and
+    // restored once from the final delta (see PS2X_LOAD_CHAIN_FINAL_REMAINDER).
+    bool loadChainIopFinalEnabled()
+    {
+        static const bool enabled = std::getenv("PS2X_LOAD_CHAIN_IOP_FINAL") != nullptr;
+        return enabled;
+    }
     // PS2X_SEMANTIC_LOAD_CHECK (presence, default OFF): the onLoadGameState
     // semantic fidelity / leak-conjunction check is observation-only
     // (restore already done; two 32MB hashes per load). Default OFF skips
@@ -1424,6 +1432,7 @@ bool Ps2GgpoSession::onLoadGameState(unsigned char *buffer, int /*len*/)
                       << std::endl;
         }
         const bool finalRemainder = loadChainFinalRemainderEnabled();
+        const bool iopFinal = loadChainIopFinalEnabled();
         for (uint32_t t = base + 1u; t <= frame; ++t)
         {
             GameState *const ditState = findState(t);
@@ -1433,13 +1442,22 @@ bool Ps2GgpoSession::onLoadGameState(unsigned char *buffer, int /*len*/)
                 return false;
             }
             const auto tDelta0 = std::chrono::steady_clock::now();
-            if (finalRemainder && t < frame)
+            if ((finalRemainder || iopFinal) && t < frame)
             {
-                // Intermediate delta: rdram pages + IOP only. The full
-                // remainder is absolute and overwritten by the next delta;
-                // IOP page-diff restore is sequential, so it stays per-delta.
+                // Intermediate delta: rdram pages only, plus sequential IOP
+                // state. The full remainder is absolute and overwritten by the
+                // next delta; IOP RAM page-diff restore is sequential, so RAM
+                // stays per-delta (all other IOP state is final-delta only
+                // when PS2X_LOAD_CHAIN_IOP_FINAL is set).
                 _runtime.loadStateDelta(*ditState, false);
-                _runtime.restoreIopSubsystemOnly(*ditState);
+                if (iopFinal)
+                {
+                    _runtime.restoreIopRamOnly(*ditState);
+                }
+                else
+                {
+                    _runtime.restoreIopSubsystemOnly(*ditState);
+                }
             }
             else
             {
