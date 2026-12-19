@@ -85,6 +85,7 @@ namespace ps2_stubs
         };
 
         std::mutex g_mcStateMutex;
+        std::atomic<bool> g_mcFirstReadComplete{false};
         int32_t g_mcNextFd = 1;
         int32_t g_mcLastCmd = 0;
         bool g_mcCommandPending = false;
@@ -516,6 +517,11 @@ namespace ps2_stubs
 
             return std::fopen(hostPath.string().c_str(), mode);
         }
+    }
+
+    bool mcFirstReadComplete()
+    {
+        return g_mcFirstReadComplete.load(std::memory_order_acquire);
     }
 
     MemoryCardDebugSnapshot getMemoryCardDebugSnapshot()
@@ -1273,6 +1279,26 @@ namespace ps2_stubs
             g_mcCommandPending = false;
             cmd = g_mcLastCmd;
             result = g_mcLastResult;
+        }
+
+        // PS2X_MC_TRACE=1: per-call completion trace on stderr (ordered with
+        // [scene-trace] in the err log, unlike RUNTIME_LOG on stdout).
+        static const bool s_mcTrace = [] {
+            const char *e = std::getenv("PS2X_MC_TRACE");
+            return e != nullptr && e[0] == '1';
+        }();
+        if (s_mcTrace)
+        {
+            std::cerr << "[mc-trace] sync pending=" << (hadPending ? 1 : 0)
+                      << " cmd=0x" << std::hex << static_cast<unsigned>(cmd) << std::dec
+                      << " result=" << result << std::endl;
+        }
+        // Boot memory-card read completion: first GetDir/Read completion
+        // with result 0 (PS2X_STATE_LOAD_AT=mc earliest-load trigger).
+        if (hadPending && result == kMcResultSucceed &&
+            (cmd == kMcCmdGetDir || cmd == kMcCmdRead))
+        {
+            g_mcFirstReadComplete.store(true, std::memory_order_release);
         }
 
         // libmc semantics: -1 means no async operation was executing; games rely

@@ -43,6 +43,7 @@
 #include "runtime/ps2_settings.h"
 #include "lib/ps2_frame_prof.h"
 #include "lib/Kernel/Stubs/Helpers/Support.h"
+#include "lib/Kernel/Stubs/MemoryCard.h"
 #include <atomic>
 #include <chrono>
 #include <map>
@@ -1104,6 +1105,37 @@ int main(int argc, char *argv[])
                                           << " ssig_P1=0x" << ssigP1
                                           << " ssig_P2=0x" << ssigP2
                                           << std::dec << std::endl;
+
+                                // PS2X_SEMANTIC_ACT_PROBE=1 (presence; default OFF):
+                                // dump the action-table function pointer for the
+                                // current p1act/p2act (type_sub+0x40+act*4) so
+                                // unknown action ids (149/150/76/77) can be
+                                // identified via register_functions.cpp symbols.
+                                // Read-only; guest state untouched.
+                                static const bool actProbeEnabled =
+                                    std::getenv("PS2X_SEMANTIC_ACT_PROBE") != nullptr;
+                                if (actProbeEnabled)
+                                {
+                                    auto dumpAct = [&](const char *tag, uint32_t sub,
+                                                       uint32_t act) {
+                                        if (sub != 0u &&
+                                            (uint64_t)sub + 0x40u +
+                                                    static_cast<uint64_t>(act) * 4u +
+                                                    4u <=
+                                                PS2_RAM_SIZE)
+                                        {
+                                            evBatch << "[ev-act] f=" << lpFrame << " " << tag
+                                                    << " act=" << act
+                                                    << " sub=0x" << std::hex
+                                                    << sub << " fn=0x"
+                                                    << evU32(sub + 0x40u +
+                                                             act * 4u)
+                                                    << std::dec << std::endl;
+                                        }
+                                    };
+                                    dumpAct("P1", subP1, p1act);
+                                    dumpAct("P2", subP2, p2act);
+                                }
                             }
 
                             // Periodic batch flush: one stderr write per 60
@@ -1576,7 +1608,7 @@ int main(int argc, char *argv[])
                     {
                         const char *earlyAt = std::getenv("PS2X_STATE_LOAD_AT");
                         const char *earlyPathC = std::getenv("PS2X_STATE_LOAD_PATH");
-                        if (earlyAt != nullptr && earlyPathC != nullptr &&
+                        if (earlyAt != nullptr && earlyPathC != nullptr && earlyAt[0] == '0' &&
                             std::strtoull(earlyAt, nullptr, 10) == 0ull)
                         {
                             const std::string earlyPath(earlyPathC);
@@ -1831,6 +1863,14 @@ int main(int argc, char *argv[])
                     {
                         const char *v = std::getenv("PS2X_STATE_LOAD_AT");
                         return v != nullptr ? std::strtoull(v, nullptr, 10) : 0ull;
+                    }();
+                    // PS2X_STATE_LOAD_AT=mc: load in-loop at the first frame
+                    // after the boot memory-card read completes (earliest
+                    // post-MC-read point; mcFirstReadComplete flag).
+                    const bool loadAtMc = []() -> bool
+                    {
+                        const char *v = std::getenv("PS2X_STATE_LOAD_AT");
+                        return v != nullptr && std::strcmp(v, "mc") == 0;
                     }();
                     // CD registry sidecar gates (2026-12-19, default OFF = legacy path):
                     // DUMP writes <asset>.cdreg next to the state dump; RESTORE
@@ -2806,7 +2846,9 @@ int main(int argc, char *argv[])
                                               << " path=" << (dumpPath + ".cdreg") << std::endl;
                                 }
                             }
-                            if (loadAt != 0 && !loadPath.empty() && frameNo == loadAt && !loadedFromFile)
+                            if (!loadPath.empty() && !loadedFromFile &&
+                                ((loadAt != 0 && frameNo == loadAt) ||
+                                 (loadAtMc && ps2_stubs::mcFirstReadComplete())))
                             {
                                 loadedFromFile = true;
                                 GameState loadState{};

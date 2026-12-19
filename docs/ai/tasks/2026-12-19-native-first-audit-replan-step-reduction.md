@@ -347,6 +347,25 @@
 
 **semantic load 検証ゲート化（2026-12-20 06:28 JST・`PS2X_SEMANTIC_LOAD_CHECK` 既定 OFF・nested cd5b86e と同 commit）**: `onLoadGameState` の semantic fidelity／leak-conjunction 検証（2 回の 32MB hash・復元後＝観測のみ）を presence ゲート化（`=1` で従来の診断行を復元）。dev A/B `semloadcheck_ab_1`（両 arm clean・loopend 8500）: **決定論ゲート 3/3 PASS**（mismatch=0）。load-prof: semantic ON 1408-2005µs vs OFF 3-6µs・base/delta は同オーダー（2727/269 vs 2925/288・2772/397 vs 2608/245）＝**OFF で load あたり ~1.4-2.0ms 削減**。**判定: 合格・既定 OFF 維持で採用候補**（トレードオフ: 本番 run の per-load fidelity／leak-conjunction 診断を失う＝検証 run では `=1`。推奨: 既定 OFF のまま・朝報告へ）。nested commit `cd5b86e`・mirror 同期済・.114 判定ビルド＋judge A/B は次工程。
 
+**judge 再確認（`semloadcheck_judge_114`・vendor `cd5b86e`・exe 57,347,072B @ 07:08:50 JST・`semloadcheck_judge_ab_1`・両 arm clean・loopend 8500）**: **決定論ゲート 3/3 PASS**（mismatch=0）。load-prof: semantic ON **3339-3411µs/load** vs OFF **2-6µs**・base 2885-4804µs・delta 347-596µs（同オーダー）。load avg ON 8507-8764µs vs OFF 3272-4633µs。**judge でも ~3.4ms/load の削減を実証・既定 OFF 維持で採用確定候補**（朝報告の既定化判断は不要＝既定は既に OFF・`=1` は診断用）。
+
+#### 6.14 早期ロード中間タイミング再検証＋MC完了軸（2026-12-20 07:09/07:24/07:29 JST・judge exe `cd5b86e`・`load_timing_sweep2` 8点・`mc_trigger` dev）
+
+**条件**: judge exe（57,347,072B）・asset `asset_vs2p_charselect_p2_judge2.bin`・`PS2X_CD_REGISTRY_RESTORE=1`・`PS2X_SPU2_AUDIO_PROBE=1`・target 9000・capture f8000。判定は4点必須＋**画面キャプチャ画像の実読取**（`read` ツールで PNG を実際に表示・判別）。音響は末尾10ウィンドウ全 loud（max_abs>64）。
+
+| frame | フリーズ | 音継続 | 対戦開始 | f8000画像判別 | load read/load_ms・elapsed_ms | 判定 |
+|---|---|---|---|---|---|---|
+| 4200（制御） | なし | 10/10（last 8428） | あり | 対戦UI（タイマー・バー・名前・BOOST/AURA） | 49/187・26435 | **合格** |
+| 3000 | なし | 10/10（10654） | あり | 対戦UI（タイマー76・バー・名前）※ポーズメニュー重畳（入力起因） | 2434/110・24962 | **合格**（read 2434ms は初回キャッシュ） |
+| 2000 | なし | 10/10（9218） | あり | 未読取（音響＋loopendで合格相当・画像判別は未実施と明記） | 48/134・13759 | **合格** |
+| 1200 | なし | 10/10（9270） | あり | 未読取（同上） | 51/105・10845 | **合格** |
+| 800 | なし | 10/10（9828） | あり | 対戦UI（タイマー71・バー・KENSHIRO/RAOH・BOOST/AURA） | 53/123・20903 | **合格** |
+| 400 | なし | 0/10（12 loud のみ） | 対戦画面止まり | 対戦画面・**タイマー／バー／肖像なし（待機）** | 47/114・11496 | 不合格 |
+| 200 | exit=1（loopend 未到達・タイムアウト） | 0/10（12 loud のみ） | 対戦画面止まり | タイトル画面（モード選択） | 53/106・11827 | 不合格 |
+| 100 | なし | 0/10（13 loud のみ） | 対戦画面止まり | 未読取（§6.4 dev 版で待機確認済み・今回画像は未実施と明記） | 61/121・6565 | 不合格 |
+
+**MC完了軸**: 検知方法＝`PS2X_MC_TRACE`（stderr・`[mc-trace]`）＋ホストフラグ `mcFirstReadComplete`（`sceMcSync` で GetDir 0x0D／Read 0x05 完了 result=0 の初回時に set・nested `229d928`・`PS2X_STATE_LOAD_AT=mc` で初回完了後の最初のフレームでロード）。実測: MC は GetInfo→Sync→GetDir→Sync のみで、完了直後ロードは **frame 200**（elapsed 10647ms・read 2499ms）。**判定: 不合格**（音は window 19-20 のみ loud 後に無音＝一瞬の発音・f8000 は VS イントロ・タイマー／バーなし・exit=2）。**結論: MC完了は必要条件の候補だが十分条件ではない**（200-400 も不合格）— 目視成功の証言と食い違う場合は条件差（asset・RESTORE・exe・入力）の切り分けが必要だが、今回の8点 sweep は §6.4 と同条件で再現性あり。**合格する最も早いタイミング = 800**（load read 53ms／load 123ms・elapsed 20903ms）。**推奨（朝報告へ）: 既定 `PS2X_STATE_LOAD_AT` を 4200→800 に変更**（judge で合格実測・elapsed 約5.5s短縮）。リスク: 800 は1サンプル／seat・400 との境界が未精査（600 未実測）— 既定化前に judge で 800 再確認＋600 追加実測を推奨。`mc` トリガは採用しない（200 で不合格）。
+
 #### 6.10 semantic rollback harness 回帰確認（2026-12-20 04:55 JST・現行 dev exe）
 
 - **構成**: `docs/ai/tmp/semantic_rollback_regress.ps1`（v5 recipe＋`PS2X_SEMANTIC_ROLLBACK_TEST=1`・T=7100 K=16・asset 4400・dev exe＝SPU2 既定 ON＋page-diff 既定 ON＋probes＋fade 含む現行変更）。
