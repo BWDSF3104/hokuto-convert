@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-18
-**Next Action**: ON'1b実行中（candb_j2on1b・16:59:53 JST起動・pid1800・PHASE_TIMING明示除去済・INPUT_LOG=1・DryRun差分=FAST_MECHのみ確認済）。完了通知→実物確認（exit/session/loopend/manifest env）→OFF'1（candb_j2off1）→ON'2（candb_j2on2）→OFF'2（candb_j2off2）を逐次interleaved投入（runner同時1本・通知駆動）→決定論ゲート（固定窓16496）→指標集計＋INPUT_LOG影響検証（ログ量・step時間・歪みなら根拠付き報告）→percentile別run案（A:バッファ化judge3/B:集約モード）はユーザー判断待ち・判定armでは取得しない→DMA profiling run。失敗ON'1（candb_j2on1）は判定不使用。load@1分岐調査=任意detour未着手。
+**Next Action**: ON'1b PASS完了（17:04:54・exit0/session1/loopend22000・step 7.67/7.66ms参考帯内・rollback0・manifest PHASE_TIMING不在確認）。OFF'1実行中（candb_j2off1・17:06 JST起動・pid6240・FAST_MECH不在確認済）。完了通知→実物確認→ON'2（candb_j2on2）→OFF'2（candb_j2off2）を逐次interleaved投入（runner同時1本・通知駆動）→決定論ゲート（固定窓16496）→指標集計＋INPUT_LOG影響 formal 検証（早期信号: err log +1.78MB/seat=peer-stats 16495行・step参考帯内）→percentile別run案（A:バッファ化judge3/B:集約モード）はユーザー判断待ち→DMA profiling run。失敗ON'1（candb_j2on1）は判定不使用。load@1分岐調査=任意detour未着手。
 
 ## 意図 / 背景
 
@@ -502,3 +502,11 @@ VS 2P選択の誤りと同種の「前提未確認のまま結論化」の有無
 **条件3（percentile 別run案・記録のみ・実装・実行は判断待ち）**: 判定armは PHASE_TIMING OFF のため **per-frame phase サンプル不存在 → p50/p95/p99・予算超過率は判定armでは取得しない**。別run案（未実施・ユーザー判断待ち）: **案A** = ggpo_session.cpp の phase:adv を KI-46 同方式**バッファ化**＋judge3 build＋PHASE_TIMING ON の計測用run（percentile を満たす唯一の実用経路・observation-only・~40分 build）／**案B** = 集約モード `AGG_MS>0`（`[ggpo:phase:agg]` バッファ済み・完走するが**per-frame percentile 不可**・窓平均のみ）。rollback 深度ヒストグラムは INPUT_LOG（バッファ済み）で判定arm内でも取得可能。
 
 **ON'1 再run 起動（candb_j2on1b・interleaved 1本目）**: `background_build.ps1 start candb_j2on1b`（**16:59:53 JST**・pid=1800・seat1 pid=9544・seat2 pid=12552・log `scratch/candb_j2on1b.log`・status `scratch/candb_j2on1b.status`・manifest `scratch/runs/candb_j2on1b/run_manifest.json`）。条件: judge2 exe・load 4200・旧 asset・target 22000・timeout 900s・PHASE_TIMING 除去済・INPUT_LOG=1・FAST_MECH=1。完了通知後に実物確認（exit・session・loopend・manifest env）→ OFF'1（candb_j2off1）→ ON'2（candb_j2on2）→ OFF'2（candb_j2off2）を**逐次 interleaved** で投入（runner 同時1本・通知駆動・blocking wait 禁止）。
+
+**ON'1b 結果（PASS・2026-12-19 17:04:54 JST 完了・elapsed 4分57秒）**:
+- **完了実物確認（終了コードのみならず併記）**: seat1/seat2 とも **exit=0・session=1・loopend_frames=22000 => PASS**・RESULT=PASS・wrapper exit=0。err log seat1 **2,885,045B**／seat2 2,883,875B・mtime 17:04:54（elapsed と整合）・out log 19,777B×2・capture f4300/4500/5600 3点あり（243,701/244,176/454,059B）・seat1 err 末尾 = step-deep shutdown サマリ（正常終端）。manifest 実物: env = `FAST_MECH=1`＋`INPUT_LOG=1`＋capture 2件のみ・**PHASE_TIMING 系不在**（除去=OFF 状態を記録）・exe sha `0B0E2E20…`・asset sha `10B085E0…`・vendor head `54c3a98`・state_load_at=4200。
+- **slow mode 消失確認**: peer-stats frame 進行は ping_ms 15-22・local_behind 1-4（失敗時 505-1238/31-75 と別物）・22000 frame 完走 = PHASE_TIMING 除去で KI-46 律速が解消された実証。
+- **集計脚本素点（条件2 早期信号・参考のみ）**: step **7.673/7.656 ms/frame**（参考帯 7.0-8.3 内）・saveBlend **1.288**（両seat）・mechPre **0.933/0.924**・timesync イベント s1=12/s2=3（frames_ahead 3-5・参考帯内）・checksum 16496 行 unique dups=0 window_ok。**rollback 0 行** — 脚本の「INPUT_LOG not set」注記は脚本側の推定であり、manifest で INPUT_LOG=1 を実物確認済 ⇒ 正解釈は「**ゲート有効・rollback イベントゼロ**」（phase:adv 不在は PHASE_TIMING OFF で設計どおり）。
+- **ログ量（条件2 早期信号）**: err log **2.885MB/seat** = 参考（build1・INPUT_LOG なし ~1.11MB）比 **+1.78MB** — 内訳は `[ggpo:peer-stats]` **16,495 行/seat（1行/frame・バッファ済み・300フレームごと flush）**≈108B/行。step 時間は参考帯内で INPUT_LOG の律速兆候なし（formal 判定は全arm完了後の集計で）。
+
+**OFF'1 起動（candb_j2off1・interleaved 2本目・17:06 JST）**: `background_build.ps1 start candb_j2off1`（pid=6240・seat1 pid=2976・seat2 pid=17676）。manifest 実物: env = `INPUT_LOG=1`＋capture 2件のみ・**FAST_MECH 不在（OFF arm 正确）・PHASE_TIMING 系不在**。完了通知後に実物確認 → ON'2（candb_j2on2）へ。
