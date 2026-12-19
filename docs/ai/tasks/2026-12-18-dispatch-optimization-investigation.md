@@ -375,4 +375,6 @@ VS 2P選択の誤りと同種の「前提未確認のまま結論化」の有無
 **検証計画（item 3・compile PASS 後）**: .114 host gate PASS 時のみ judge build 再投入（新 slug・.104 heavy build/Strata 停止なし）→ 新 exe で (a) `PS2X_CD_REGISTRY_DUMP=1` 済み asset 再取得（acquire run）→ (b) `PS2X_CD_REGISTRY_RESTORE=1`＋load 1 で freeze しない・capture で PLAYER SELECT・両 seat scene 遷移＋checksum 一致 → 決定論ゲート。経路不可なら実装と記録までで停止報告。
 
 **A/B 比較可能性（item 4）**: 新 exe（item 1+2 含む）は ON1/OFF1/ON2 の exe（8:40 build・item 1+2 前）と**別バイナリ**＝strict に比較不能。item 1 は shutdown のみ・item 2 は env OFF で不発火だが、判定は exe 同一性が要件 ⇒ **新 exe で全 arm を interleaved に取り直す計画**（ON'1→OFF'1→ON'2→OFF'2・load 4200・probe on・FAST_MECH 0/1）。ON1/OFF1/ON2 は参考値扱い（判定不使用・記録は保全）。既定化はユーザー判断（自己判断しない）。
+
+**ON2 完了・OFF2 見送り・per-run ノイズ観測（2026-12-19 15:0x）**: ON2（exit 0・8m26s・両 seat PASS・checksum 16504）完了。指示どおり停止せず完了まで実行。OFF2 は **judge2 build（新 exe）完了まで投入しない**（旧 exe arm は判定不採用品・runner が空いても無駄打ちを避ける）。参考数値の run 間ばらつき観測: battle dispatch avg_ns ON1 2111 / ON2 879 / OFF1 1077・branch_pre ns/branch ON1 83.1 / ON2 101.3 / OFF1 85.4＝**single-run per-PC metric は run 間 ±20-50% ばらつき**で、arm 判定には interleaved＋複数 sample＋exe 同一性が必要（現行の再実施計画と整合）。ON1/OFF1/ON2 の数値は参考値のみと確定。
 - 恒久判断: 周期checksum N=10 実装／GS/DMA 削減 follow-up／ホールパンチ外部テスト／コントローラ実装／配布パッケージ再作成／stall Phase 3 再開／AGENTS.md stale 参照（pcs2- vs pcsx2-・write-protected）修正。
