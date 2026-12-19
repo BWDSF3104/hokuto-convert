@@ -1923,6 +1923,15 @@ static bool r010DispatchDiagEnabled()
     return enabled;
 }
 
+static bool dispatchFastMechEnabled()
+{
+    // Candidate B (task 2026-12-18-dispatch-optimization-investigation): per-dispatch
+    // mechanism-lightening gate. Cached static bool = resolved once (startup-determined,
+    // no env re-read per call); OFF keeps the original lookup path unchanged.
+    static const bool enabled = std::getenv("PS2X_DISPATCH_FAST_MECH") != nullptr;
+    return enabled;
+}
+
 bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
                                      R5900Context *ctx,
                                      uint32_t targetPc,
@@ -1931,6 +1940,15 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
                                      GuestBranchKind kind,
                                      const char *debugName)
 {
+    // PS2X_PERF_PC_TIME probe (task 2026-12-18-dispatch-optimization-investigation):
+    // sample 1-of-61 (plain call idx; game/executor-thread writer). ppcT0 at entry
+    // bounds the dispatchGuestBranch mechanism overhead (candidate B); ppcT1/ppcT2
+    // around the nested targetFn call bound the guest-function execution per target
+    // PC (candidate C). Inert unless the env is set (one cached bool + one increment).
+    const bool ppcSample = ps2FrameProf::perfPcTimeEnabled() &&
+        ((++ps2FrameProf::gPerfBranchCallIdx) % 61u == 0u);
+    const uint64_t ppcT0 = ppcSample ? ps2FrameProf::nowNs() : 0u;
+
     // PS2X_SAVE_PROFILE probe (step-decomposition): dispatch frequency counter.
     if (ps2FrameProf::saveProfileEnabled())
     {
@@ -3004,9 +3022,19 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
                   << std::endl;
     };
 
+    // Candidate B (PS2X_DISPATCH_FAST_MECH, task 2026-12-18-dispatch-optimization-investigation):
+    // resolve the dense function-table slot once per dispatch. Gate ON takes targetFn from the
+    // resolved slot (skipping the diagnostic dispatch-history ring push and the second resolution
+    // inside lookupFunction); gate OFF keeps lookupFunction() unchanged. directFn == nullptr is
+    // equivalent to the former !hasFunction(targetPc) test (same slot computation), so both gates
+    // share the identical missing-function path.
+    uint32_t fnSlot = 0u;
+    const RecompiledFunction directFn =
+        generatedFunctionTableSlot(targetPc, fnSlot) ? g_ps2RecompiledFunctionTable[fnSlot] : nullptr;
+
     if (!isCall)
     {
-        if (!hasFunction(targetPc))
+        if (directFn == nullptr)
         {
             int jumpinReason = 0;
             if (tryJumpinDiscoverSkip(rdram, ctx, targetPc, sourcePc, kind, debugName, jumpinReason))
@@ -3025,7 +3053,7 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
         return false;
     }
 
-    if (!hasFunction(targetPc))
+    if (directFn == nullptr)
     {
         int jumpinReason = 0;
         if (tryJumpinDiscoverSkip(rdram, ctx, targetPc, sourcePc, kind, debugName, jumpinReason))
@@ -3057,7 +3085,7 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
         return false;
     }
 
-    RecompiledFunction targetFn = lookupFunction(targetPc);
+    RecompiledFunction targetFn = dispatchFastMechEnabled() ? directFn : lookupFunction(targetPc);
     const uint32_t entryPc = ctx->pc;
 
     static thread_local uint32_t r004DispatchDepth = 0u;
@@ -3086,7 +3114,26 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
     // readHostRange guards take over and restore this op on exit).
     const ps2BlockDiag::Guard bdBranchGuard(ps2BlockDiag::kOpGuestBranch, targetPc, sourcePc, static_cast<uint32_t>(kind), targetPc);
 
+    // PS2X_PERF_PC_TIME probe: t1 just before the nested guest-function call,
+    // t2 just after. (t2-t1) is inclusive of any nested dispatchGuestBranch, so
+    // the per-PC sums double-count nested time; the mechanism-only split is
+    // (t1-t0) accumulated globally below. Plain stores: distribution data only.
+    const uint64_t ppcT1 = ppcSample ? ps2FrameProf::nowNs() : 0u;
     targetFn(rdram, ctx, this);
+    if (ppcSample)
+    {
+        const uint64_t ppcT2 = ps2FrameProf::nowNs();
+        ps2FrameProf::gPerfBranchPreNs += (ppcT1 - ppcT0);
+        ++ps2FrameProf::gPerfBranchPreSamples;
+        ps2FrameProf::gPerfBranchFnNs += (ppcT2 - ppcT1);
+        ++ps2FrameProf::gPerfBranchFnSamples;
+        if (targetPc >= 0x100000u && targetPc < 0x39B100u)
+        {
+            const uint32_t ppcSlot = (targetPc - 0x100000u) >> 2;
+            ps2FrameProf::gPerfPcFnNs[ppcSlot] += (ppcT2 - ppcT1);
+            ++ps2FrameProf::gPerfPcFnSamples[ppcSlot];
+        }
+    }
 
     if (isStopRequested() || ctx->pc == 0u)
     {
@@ -7119,7 +7166,7 @@ void PS2Runtime::saveStateDelta(GameState &out)
     }
 }
 
-void PS2Runtime::loadStateDelta(const GameState &in)
+void PS2Runtime::loadStateDelta(const GameState &in, bool applyRemainder)
 {
     // §14.1-A: apply delta rdram pages on top of the current rdram (caller
     // contract: current rdram == the delta's base state), then restore the
@@ -7140,7 +7187,22 @@ void PS2Runtime::loadStateDelta(const GameState &in)
         // §14.1-A: delta application bypasses the chokepoints — re-baseline.
         resetRdramDirtyTracking();
     }
-    restoreStateExceptRdram(in);
+    // PS2X_LOAD_CHAIN_FINAL_REMAINDER: intermediate chain deltas skip the
+    // full remainder (absolute restores overwritten by the next delta; IOP
+    // is restored separately per delta because its page-diff restore is
+    // sequential). Final delta calls with applyRemainder=true.
+    if (applyRemainder)
+    {
+        restoreStateExceptRdram(in);
+    }
+}
+
+void PS2Runtime::restoreIopSubsystemOnly(const GameState &in)
+{
+    if (m_iopSubsystem)
+    {
+        m_iopSubsystem->restoreState(in.iopState, (in.remDeltaMask & 1u) != 0u);
+    }
 }
 
 void PS2Runtime::resetRdramDirtyTracking()

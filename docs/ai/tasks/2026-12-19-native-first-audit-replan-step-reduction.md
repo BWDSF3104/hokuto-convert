@@ -328,6 +328,25 @@
   - N=60: saveFull 275×3528µs＋saveDelta 16221×447µs＝**498.1µs/F**・step 6598µs→**step+save 7096µs/F**・load n=0。
   - **バースト到達度（N=60・実測のみ）**: load 除外: D=0 7.096 ✓／**D=1 14.19 ✓（≤16.67）**。load 包含（n=1 の 4.325ms・分布未確定）: D=0 11.42 ✓／**D=1 18.52 ✗（1.85ms 超過）**。per-PC whole-frame 5.50ms は step+render 合計で step 単独ではない（単一インスタンスの step は 6.5-7.5ms より速い可能性・要 step 単独計測）。**結論: load 除外なら D=1 到達・load 包含なら未到達（load 分布の more samples が次材料）**。
 
+#### 6.13 次対象選定＋設計: load chain 中間 delta の非 IOP remainder 省略（2026-12-20 05:51 JST 深夜監視継続指示）
+
+**選定根拠**: §6.12 の再算定で残余は load（D=1 load 包含 18.52ms・1.85ms 超過・n=1）＋ step 6.6ms。step は dispatch 79% で単発対象なし（候補 B/C 閉鎖済）。save 側は SPU2/page-diff/BASE_INTERVAL で削減済。**load 側は未最適化**: `onLoadGameState`（ggpo_session.cpp:1379-1388）は chain の delta を base+1..target 全てに `_runtime.loadStateDelta` を呼び、**各 delta で `restoreStateExceptRdram`（IOP サブシステム・VU インタプリタ・scheduler・transient 等の全 remainder 復元）を再実行**する。中間 delta の remainder は次の delta が上書きするため観測されない（delta 適用間に step なし）。**最終 delta の remainder のみが効く**。
+
+**安全性監査（実物コード・実装前）**:
+- **省略可（絶対復元・最終値が権威）**: scratchpad・GS レジスタ・タイマ・TLB・ioRegisters・VU code/data・codeRegions・transient・RPC/SIF/audio host・VU インタプリタ・rng/cpu・guest heap・scheduler（`EeScheduler::loadState` は全フィールド絶対代入・末尾の `m_iopPendingEeCycles=0` 等も最終 delta で同値）— いずれも snapshot から live へ上書きする絶対代入で、中間値は観測されない。
+- **省略不可（逐次・順序適用が収束条件）**: IOP サブシステム — `IopMemory::restoreState` の iop.ram は page-diff 既定 ON のため dirty ページの逐次適用（untouched ページは live 継承）でしか target に収束しない（base も page-diff  capture のため逐次適用が前提）。owned/SIO2/SPU2 も現行逐次経路を維持する。
+- したがって設計は「全 remainder の最終のみ」ではなく **「非 IOP remainder の最終のみ・IOP 復元は逐次維持」**。`loadStateDelta(in, applyRemainder=false)` で rdram ページ適用のみ＋新規 `restoreIopSubsystemOnly(in)` で IOP のみ復元し、最終 delta は現行どおり全 remainder。
+
+**設計**:
+- env: `PS2X_LOAD_CHAIN_FINAL_REMAINDER`（presence・cached・既定 OFF）。OFF＝現行 bit-identical（各 delta 全 remainder）。
+- 観測: `PS2X_LOAD_PROF`（既定 OFF）で base load／delta 適用／semantic 検証の内訳を `[load-prof]` 集計として shutdown dump（決定論影響なし・計測のみ）。
+- 判定基準（事前固定）: (a) 両 arm clean（exit 0・loopend 到達） (b) 決定論ゲート 3/3 PASS（ON seat1 vs seat2・OFF seat1 vs seat2・ON seat1 vs OFF seat1・実 battle 窓 mismatch=0） (c) load avg 削減（rollback 誘発レシピ: 非対称入力・frame_delay=1・target 8500）で ON < OFF。既定化は推奨付き記録のみ（朝報告へ）。
+- 切り戻し: env unset で即復元。決定論影響: 最終状態が同一（非 IOP 部分は絶対復元・IOP は逐次維持）— ゲートで実証。
+
+**dev 実測（2026-12-20 06:22 JST・`loadchain_ab_2_run`＋ON arm 再投入・rollback 誘発レシピ・実 battle 窓 2995）**: 両 arm clean（exit 0・loopend 8500）。**決定論ゲート 3/3 PASS**（ON seat1 vs seat2・OFF seat1 vs seat2・ON seat1 vs OFF seat1・mismatch=0）。load-prof 内訳: base 2585-3100µs・**delta ON 281µs vs OFF 280µs（実質同値）**・semantic 1261-2313µs。load avg ON seat1 5086（n=3）vs OFF seat1 7122（n=2）は rollback 集合の違い（ON に 1-delta load 追加）＋semantic ばらつきで説明でき、**delta 内訳の同値性が示す通り中間 delta 省略の効果は ~0µs/delta**（delta コストは IOP 逐次復元が支配・非 IOP remainder は無視できるほど小さい）。**判定: 安全（ゲート PASS）だが効果なし＝既定 OFF 維持・採用しない**。副次的発見: load 支配は base（32MB rdram 復元 ~2.6-3.1ms）＋semantic 検証（観測のみ・1.3-2.3ms/load）— 次対象は semantic 検証の env ゲート化。
+
+**semantic load 検証ゲート化（2026-12-20 06:28 JST・`PS2X_SEMANTIC_LOAD_CHECK` 既定 OFF・nested cd5b86e と同 commit）**: `onLoadGameState` の semantic fidelity／leak-conjunction 検証（2 回の 32MB hash・復元後＝観測のみ）を presence ゲート化（`=1` で従来の診断行を復元）。dev A/B `semloadcheck_ab_1`（両 arm clean・loopend 8500）: **決定論ゲート 3/3 PASS**（mismatch=0）。load-prof: semantic ON 1408-2005µs vs OFF 3-6µs・base/delta は同オーダー（2727/269 vs 2925/288・2772/397 vs 2608/245）＝**OFF で load あたり ~1.4-2.0ms 削減**。**判定: 合格・既定 OFF 維持で採用候補**（トレードオフ: 本番 run の per-load fidelity／leak-conjunction 診断を失う＝検証 run では `=1`。推奨: 既定 OFF のまま・朝報告へ）。nested commit `cd5b86e`・mirror 同期済・.114 判定ビルド＋judge A/B は次工程。
+
 #### 6.10 semantic rollback harness 回帰確認（2026-12-20 04:55 JST・現行 dev exe）
 
 - **構成**: `docs/ai/tmp/semantic_rollback_regress.ps1`（v5 recipe＋`PS2X_SEMANTIC_ROLLBACK_TEST=1`・T=7100 K=16・asset 4400・dev exe＝SPU2 既定 ON＋page-diff 既定 ON＋probes＋fade 含む現行変更）。

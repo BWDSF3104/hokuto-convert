@@ -452,6 +452,58 @@ inline void ps2TraceGuestWrite(uint8_t *rdram,
     // Stack-range write watch (saved-ra / low stack). Observation-only (the actual write
     // is performed by the caller); opt-in via PS2X_WATCH_STACK_DIAG (default off) so the
     // default main-side runner emits no [watch:write-stack-range] lines.
+    // Base-struct diag (supplement 14s route 5, user autonomy directive 2026-12-18): at
+    // P1/P2-block store time inside the window, log the entity-base pointer ($s0 = GPR 16
+    // = sub_0013AB40 arg a1, live in a register through the store loop) + base floats.
+    // Purpose: separate the pose-coupled bone field (A1C/EAC = base + int16 delta) from the
+    // base field's own dynamics (world-y physics candidate). Env-gated (PS2X_TRACE_GPR_BASELOG),
+    // window+side limited like the agg watch, once per frame, observation-only.
+    static const bool baseLogEnabled = std::getenv("PS2X_TRACE_GPR_BASELOG") != nullptr;
+    if (baseLogEnabled)
+    {
+        static const char *const blWinC = std::getenv("PS2X_TRACE_GPR_WIN");
+        static const char *const blSideC = std::getenv("PS2X_TRACE_GPR_SIDE");
+        if (blWinC != nullptr && blSideC != nullptr)
+        {
+            static const uint64_t blWinStart = std::strtoull(blWinC, nullptr, 10);
+            static const char *const blComma = std::strchr(blWinC, ',');
+            static const uint64_t blWinEnd = blComma != nullptr ? std::strtoull(blComma + 1, nullptr, 10) : blWinStart;
+            static constexpr uint32_t kBlP1Lo = 0x01E76A00u, kBlP1Hi = 0x01E76AC0u;
+            static constexpr uint32_t kBlP2Lo = 0x01E76E80u, kBlP2Hi = 0x01E76F50u;
+            const uint64_t blFrame = g_ps2TraceGprFrame;
+            if (blFrame >= blWinStart && blFrame <= blWinEnd)
+            {
+                const bool inP1 = guestAddr < kBlP1Hi && kBlP1Lo < guestAddr + size;
+                const bool inP2 = guestAddr < kBlP2Hi && kBlP2Lo < guestAddr + size;
+                const bool sideP1 = (blSideC[0] == 'p' && blSideC[1] == '1');
+                if ((sideP1 && inP1) || (!sideP1 && inP2))
+                {
+                    static uint64_t blLastFrame = 0xFFFFFFFFFFFFFFFFull;
+                    if (blFrame != blLastFrame)
+                    {
+                        blLastFrame = blFrame;
+                        const uint32_t basePtr = ctx != nullptr
+                            ? static_cast<uint32_t>(_mm_extract_epi32(ctx->r[16], 0))
+                            : 0u;
+                        std::cerr << "[trace:base] frame=" << blFrame
+                                  << " base=0x" << std::hex << basePtr << std::dec << " vals=";
+                        for (uint32_t o = 0; o <= 0x14; o += 4)
+                        {
+                            float fv = 0.0f;
+                            if (basePtr != 0u && rdram != nullptr)
+                            {
+                                uint32_t bits = 0;
+                                std::memcpy(&bits, rdram + basePtr + o, sizeof(bits));
+                                std::memcpy(&fv, &bits, sizeof(fv));
+                            }
+                            std::cerr << std::fixed << fv << " ";
+                        }
+                        std::cerr << std::defaultfloat << std::endl;
+                    }
+                }
+            }
+        }
+    }
     static const bool watchStackDiagEnabled = std::getenv("PS2X_WATCH_STACK_DIAG") != nullptr;
     if (!watchStackDiagEnabled)
     {
@@ -971,7 +1023,12 @@ public:
     // contract: the caller guarantees the current rdram equals the delta's base
     // state (Stage-2 base chain handles arbitrary-frame rollback, §14.1-E).
     void saveStateDelta(GameState &out);
-    void loadStateDelta(const GameState &in);
+    // applyRemainder=false: rdram dirty pages only (PS2X_LOAD_CHAIN_FINAL_REMAINDER
+    // intermediate chain deltas; the caller restores the IOP subsystem
+    // separately and applies the full remainder once from the target frame).
+    void loadStateDelta(const GameState &in, bool applyRemainder = true);
+    // IOP subsystem only (remDeltaMask bit0 honored, as restoreStateExceptRdram).
+    void restoreIopSubsystemOnly(const GameState &in);
     void resetRdramDirtyTracking(); // baseline reset (boot / base-save point)
     uint32_t rdramDirtyPageCount() const;
     // Remainder breakdown probe (PS2X_REMAINDER_PROF=<N>, default OFF; user

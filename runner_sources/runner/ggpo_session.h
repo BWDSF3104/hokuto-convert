@@ -32,6 +32,7 @@
 #include <vector>
 
 #include "ps2_runtime.h"
+#include "semantic_state.h"
 
 struct GGPOSession; // opaque session handle (ggponet.h); completed in the .cpp
 
@@ -125,6 +126,16 @@ public:
     // appends (KI-46 sibling pattern). Observation-only; default off
     // (PS2X_GGPO_INPUT_TRACE unset = no behavior change).
     void flushInputTrace();
+
+    // SemanticLoad observation buffer flush (C-f fix, 2026-12-18): the per-load
+    // [ggpo:semantic] cerr write in onLoadGameState shares the same per-load-cerr
+    // slow mechanism as the KI-46 siblings (measured C-arm load avg 651/1901ms vs
+    // A/B 4-10ms — std::cerr unitbuf flushes ~10 << ops per load). Same buffering
+    // pattern: accumulate in memory, one-shot flush at run end (destructor) plus a
+    // kill-safety valve every kSemanticLoadFlushEvery appends. Line format unchanged
+    // so semantic fidelity observation still parses. Observation-only; semantic-mode
+    // only (default ON since 2026-12-18); old-format path byte-identical (block skipped).
+    void flushSemanticLoadLog();
 
     // --- Stall countermeasures (task 2026-12-17-stall-vulnerability-investigation,
     // user-approved 2026-12-17). All env-gated, default OFF (production
@@ -231,6 +242,15 @@ private:
     {
         uint32_t frame = 0xFFFFFFFFu; // sentinel: slot unused
         GameState state;
+        // Semantic new-format capture (design §6). Filled only when _semanticMode
+        // (semantic format, default ON since 2026-12-18); empty (no allocation) in
+        // old format (PS2X_SEMANTIC_STATE=0), so the old path is byte-identical and
+        // memory-neutral. Holds the full-slot
+        // 11-segment capture (16,947 B) + semantic hash + full crc for leak-conjunction
+        // detection; the full GameState above remains the primary store so GGPO
+        // rollback stays correct (the semantic capture is rdram-only and does not
+        // carry EE scheduler / IOP / GS state).
+        semantic_state::Capture semantic;
     };
     // Slots are heap-allocated (unique_ptr): GameState is non-copyable and
     // non-movable (a member blocks both), so std::vector<StateSlot> cannot be
@@ -249,6 +269,14 @@ private:
     bool _synctestMode = false;
     uint64_t _framesSimulated = 0; // diagnostic frameNumber for PS2Runtime::step
     uint32_t _lastSavedFrame = 0xFFFFFFFFu; // last save_game_state frame (rollback depth baseline; item 1)
+    // Semantic new-format switch (design §6, user condition 1, approved 2026-12-18;
+    // defaulting decided 2026-12-18). PS2X_SEMANTIC_STATE: unset = semantic (new
+    // format, DEFAULT since 2026-12-18); 0 = old format (instant rollback, existing
+    // full-save path, byte-identical); 1 = semantic. Resolved ONCE at construction
+    // into this cached bool -- NO getenv in the per-frame hot path (the save/load
+    // dispatch is a single predictable branch on this bool). Old-format retention
+    // point: tag checkpoint/old-format-ggpo-20261218.
+    bool _semanticMode = false;
     std::string m_peerStatsBuf;             // buffered peer-stats lines (flushPeerStats)
     uint64_t m_peerStatsAppends = 0;        // appends since process start (flush cadence)
     std::string m_checksumBuf;              // buffered [ggpo:state-checksum] lines (flushChecksumLog; KI-46 fix)
@@ -257,6 +285,8 @@ private:
     uint64_t m_seatLogAppends = 0;          // appends since process start (flush cadence)
     std::string m_inputTraceBuf;            // buffered [ggpo:itrace] lines (flushInputTrace; 2026-12-16)
     uint64_t m_inputTraceAppends = 0;       // appends since process start (flush cadence)
+    std::string m_semanticLoadBuf;          // buffered [ggpo:semantic] load lines (flushSemanticLoadLog; C-f fix 2026-12-18)
+    uint64_t m_semanticLoadAppends = 0;     // appends since process start (flush cadence)
     // INPUT_TRACE line writer (call sites are env-gated; buffers + valve flush).
     // lframe = the GGPO save-callback frame (_lastSavedFrame; same session space
     // as [ggpo:state-checksum]) — the cross-seat alignment key. st is a
@@ -273,6 +303,10 @@ private:
     OpTiming _checksumTiming;
     OpTiming _loadTiming;
     OpTiming _stepTiming;
+    // PS2X_LOAD_PROF aggregates (observation only; inert unless set).
+    uint64_t m_loadProfBaseN = 0, m_loadProfBaseSumUs = 0;
+    uint64_t m_loadProfDeltaN = 0, m_loadProfDeltaSumUs = 0;
+    uint64_t m_loadProfSemanticN = 0, m_loadProfSemanticSumUs = 0;
 
     // --- Stall countermeasure internals (E/F/A3; task 2026-12-17) -----------
     // E window accumulator: the OpTiming aggregates above are run-end

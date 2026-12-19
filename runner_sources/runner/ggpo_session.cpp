@@ -102,6 +102,29 @@ namespace
     // 2026-12-16-perf-shortfall-candidates, candidate #1): larger N amortizes the
     // full-save cost over more frames but lengthens the rollback reconstruct chain
     // (up to N-1 deltas per load).
+    // PS2X_LOAD_CHAIN_FINAL_REMAINDER (presence, default OFF): intermediate
+    // chain deltas apply rdram pages + IOP only; full remainder once from
+    // the target frame. Unset = per-delta full remainder (bit-identical).
+    bool loadChainFinalRemainderEnabled()
+    {
+        static const bool enabled = std::getenv("PS2X_LOAD_CHAIN_FINAL_REMAINDER") != nullptr;
+        return enabled;
+    }
+    bool loadProfEnabled()
+    {
+        static const bool enabled = std::getenv("PS2X_LOAD_PROF") != nullptr;
+        return enabled;
+    }
+    // PS2X_SEMANTIC_LOAD_CHECK (presence, default OFF): the onLoadGameState
+    // semantic fidelity / leak-conjunction check is observation-only
+    // (restore already done; two 32MB hashes per load). Default OFF skips
+    // it in the load path; =1 restores the diagnostic lines.
+    bool semanticLoadCheckEnabled()
+    {
+        static const bool enabled = std::getenv("PS2X_SEMANTIC_LOAD_CHECK") != nullptr;
+        return enabled;
+    }
+
     uint32_t ggpoBaseInterval()
     {
         const char *env = std::getenv("PS2X_GGPO_BASE_INTERVAL");
@@ -413,6 +436,20 @@ Ps2GgpoSession::Ps2GgpoSession(PS2Runtime &runtime) : _runtime(runtime)
     _pacingEnabled = ggpoPacingEnabled();
     _pacingLag = ggpoPacingLag();
     _pacingCapMs = ggpoPacingCapMs();
+    // Semantic new-format switch (design §6): resolve PS2X_SEMANTIC_STATE ONCE at
+    // construction into the cached _semanticMode bool. Default ON = semantic new
+    // format (flipped 2026-12-18); PS2X_SEMANTIC_STATE=0 reverts to the old format
+    // (existing full-save path). No getenv in the save/load/frame hot path -- the
+    // dispatch is a single predictable branch on this cached bool (user condition 2).
+    _semanticMode = semantic_state::envSemanticEnabled();
+    if (_semanticMode)
+    {
+        std::cerr << "[ggpo:cfg] semantic_state=ON (new format; default since 2026-12-18; PS2X_SEMANTIC_STATE=0 for old format)" << std::endl;
+    }
+    else
+    {
+        std::cerr << "[ggpo:cfg] semantic_state=OFF (old format; PS2X_SEMANTIC_STATE=0)" << std::endl;
+    }
 }
 
 Ps2GgpoSession::~Ps2GgpoSession()
@@ -423,6 +460,7 @@ Ps2GgpoSession::~Ps2GgpoSession()
     flushSeatLog();
     flushChecksumLog();
     flushPeerStats();
+    flushSemanticLoadLog(); // C-f fix: run-end flush of buffered [ggpo:semantic] load lines
     shutdown();
 }
 
@@ -993,6 +1031,16 @@ void Ps2GgpoSession::flushInputTrace()
     m_inputTraceBuf.clear();
 }
 
+void Ps2GgpoSession::flushSemanticLoadLog()
+{
+    if (m_semanticLoadBuf.empty())
+    {
+        return;
+    }
+    std::cerr << m_semanticLoadBuf;
+    m_semanticLoadBuf.clear();
+}
+
 void Ps2GgpoSession::writeInputTrace(const char *kind, uint32_t lframe, int slot, uint32_t btn)
 {
     // KI-46 sibling buffering: accumulate lines in memory, one-shot flush at run
@@ -1257,6 +1305,24 @@ bool Ps2GgpoSession::onSaveGameState(unsigned char **buffer, int *len, int *chec
     // rollback depth budget slots-N+2), so no live frame is evicted while
     // reachable. No explicit eviction needed.
 
+    // Semantic new-format observation (design §6, semantic mode = default since 2026-12-18):
+    // capture the full-slot semantic state (11 segments / 16,947 B) + semantic hash
+    // + full crc into the ring slot, for leak-conjunction detection (semantic hash
+    // unchanged while full crc changes = uncaptured state) and future memory
+    // reduction. The full GameState save above remains the PRIMARY store, so GGPO
+    // rollback stays correct: the semantic capture is rdram-only and does NOT carry
+    // EE scheduler / IOP / GS state, so a semantic-only ring cannot reconstruct a
+    // full rollback state on its own. Memory reduction (semantic-only ring) is
+    // deferred until the bone re-derivation rollback test verifies semantic
+    // sufficiency (condition 2, design §6/§8). Old format (PS2X_SEMANTIC_STATE=0,
+    // _semanticMode false) skips this block entirely -- the old path is
+    // byte-identical (C-a inertness gate, design §7). One cached-bool branch; no
+    // per-frame getenv.
+    if (_semanticMode)
+    {
+        slot->semantic = semantic_state::captureFullSlot(_runtime.memory().getRDRAM(), f);
+    }
+
     auto *handle = new GgpoStateHandle{f};
     *buffer = reinterpret_cast<unsigned char *>(handle);
     *len = static_cast<int>(sizeof(GgpoStateHandle));
@@ -1322,7 +1388,13 @@ bool Ps2GgpoSession::onLoadGameState(unsigned char *buffer, int /*len*/)
                       << " (base=" << base << ")" << std::endl;
             return false;
         }
+        const auto tBase0 = std::chrono::steady_clock::now();
         _runtime.loadState(*baseState);
+        if (loadProfEnabled())
+        {
+            ++m_loadProfBaseN;
+            m_loadProfBaseSumUs += ggpoElapsedUs(tBase0, std::chrono::steady_clock::now());
+        }
         if (ggpoDebugEnabled())
         {
             const uint64_t bh = ggpoSessionRdramHash64(_runtime.memory().getRDRAM(), PS2_RAM_SIZE);
@@ -1333,6 +1405,7 @@ bool Ps2GgpoSession::onLoadGameState(unsigned char *buffer, int /*len*/)
                       << " match=" << ((bhash != _debugRdramHash.end() && bhash->second == bh) ? 1 : 0)
                       << std::endl;
         }
+        const bool finalRemainder = loadChainFinalRemainderEnabled();
         for (uint32_t t = base + 1u; t <= frame; ++t)
         {
             GameState *const ditState = findState(t);
@@ -1341,12 +1414,86 @@ bool Ps2GgpoSession::onLoadGameState(unsigned char *buffer, int /*len*/)
                 std::cerr << "[ggpo:load] delta chain gap at frame " << t << std::endl;
                 return false;
             }
-            _runtime.loadStateDelta(*ditState);
+            const auto tDelta0 = std::chrono::steady_clock::now();
+            if (finalRemainder && t < frame)
+            {
+                // Intermediate delta: rdram pages + IOP only. The full
+                // remainder is absolute and overwritten by the next delta;
+                // IOP page-diff restore is sequential, so it stays per-delta.
+                _runtime.loadStateDelta(*ditState, false);
+                _runtime.restoreIopSubsystemOnly(*ditState);
+            }
+            else
+            {
+                _runtime.loadStateDelta(*ditState);
+            }
+            if (loadProfEnabled())
+            {
+                ++m_loadProfDeltaN;
+                m_loadProfDeltaSumUs += ggpoElapsedUs(tDelta0, std::chrono::steady_clock::now());
+            }
         }
     }
     else
     {
         _runtime.loadState(*cur);
+    }
+    // Semantic new-format restore-fidelity + leak-conjunction check (design §6,
+    // semantic mode = default since 2026-12-18). The full restore above already
+    // restored the semantic segments (they are part of rdram); verify the live
+    // semantic hash and full crc match the saved capture (restore fidelity), and log
+    // the conjunction (semantic hash unchanged while full crc changed since save =
+    // uncaptured state). Observation-only: guest state is already restored; this
+    // reads + logs. Old format (PS2X_SEMANTIC_STATE=0) skips it (byte-identical old
+    // path). One cached-bool branch; the
+    // full-rdram hash reuses the same FNV-1a family as the existing checksum.
+    // The semantic capture lives on the StateSlot (not GameState); findState returned
+    // &slot->state, so reach the slot via the ring index (the cur != nullptr check
+    // above already validated the slot's frame tag).
+    const auto tSemantic0 = loadProfEnabled() ? std::chrono::steady_clock::now()
+                                              : std::chrono::steady_clock::time_point{};
+    if (_semanticMode && semanticLoadCheckEnabled())
+    {
+        const std::unique_ptr<StateSlot> &semSlot = _stateRing[frame % _ringSlots];
+        if (semSlot && semSlot->semantic.valid)
+        {
+            const uint8_t *const liveR = _runtime.memory().getRDRAM();
+            const uint64_t liveSem = semantic_state::semanticHash(liveR);
+            const uint64_t liveCrc = semantic_state::fullRdramHash(liveR);
+            const bool semFidelity = (liveSem == semSlot->semantic.semHash);
+            const bool crcFidelity = (liveCrc == semSlot->semantic.fullCrc);
+            const bool leakConj = (liveSem == semSlot->semantic.semHash) &&
+                                  (liveCrc != semSlot->semantic.fullCrc);
+            // C-f fix (2026-12-18): buffer the [ggpo:semantic] load line instead of
+            // a per-load cerr write. std::cerr is unitbuf — the ~10 << ops below were
+            // ~10 immediate flushes per load (measured C-arm load avg 651/1901ms vs
+            // A/B 4-10ms; KI-46 sibling mechanism). Same pattern as seat/checksum/
+            // peer-stats: accumulate in memory, one-shot flush at run end (destructor)
+            // plus kill-safety valve every kSemanticLoadFlushEvery appends. Line format
+            // unchanged so semantic fidelity observation still parses. Observation-only;
+            // semantic-mode only (old-format path skips this block — byte-identical).
+            constexpr uint64_t kSemanticLoadFlushEvery = 256;
+            std::ostringstream semLine;
+            semLine << "[ggpo:semantic] load frame=" << frame
+                    << " fidelity=" << ((semFidelity && crcFidelity) ? 1 : 0)
+                    << " leakConj=" << (leakConj ? 1 : 0)
+                    << " liveSem=0x" << std::hex << liveSem
+                    << " savedSem=0x" << semSlot->semantic.semHash
+                    << " liveCrc=0x" << liveCrc
+                    << " savedCrc=0x" << semSlot->semantic.fullCrc
+                    << std::dec << '\n';
+            m_semanticLoadBuf += semLine.str();
+            ++m_semanticLoadAppends;
+            if (m_semanticLoadAppends % kSemanticLoadFlushEvery == 0)
+            {
+                flushSemanticLoadLog();
+            }
+        }
+    }
+    if (loadProfEnabled())
+    {
+        ++m_loadProfSemanticN;
+        m_loadProfSemanticSumUs += ggpoElapsedUs(tSemantic0, std::chrono::steady_clock::now());
     }
     if (ggpoDebugEnabled())
     {
@@ -1484,18 +1631,42 @@ void Ps2GgpoSession::printTimingSummary() const
                   << static_cast<uint64_t>(t.avgUs()) << "/" << t.maxUs
                   << std::endl;
     };
+    // Buffer the shutdown dump (2026-12-19 fix): per-line std::cerr flush on S: was
+    // the shutdown rate limiter (OFF1: ~250 dump lines took ~4 min after loop end
+    // with CPU idle; KI-46 per-line flush precedent). Accumulate in memory and
+    // flush once; content and ordering unchanged (observation-only, no window effect).
+    std::ostringstream shutdownDumpBuf;
+    std::streambuf *const shutdownDumpOldBuf = std::cerr.rdbuf(shutdownDumpBuf.rdbuf());
     line("save", _saveTiming);
     line("saveState", _saveStateTiming);
     line("checksum", _checksumTiming);
     line("load", _loadTiming);
     line("step", _stepTiming);
+    if (loadProfEnabled())
+    {
+        std::cerr << "[load-prof] base n=" << m_loadProfBaseN
+                  << " avg_us=" << (m_loadProfBaseN ? m_loadProfBaseSumUs / m_loadProfBaseN : 0)
+                  << " | delta n=" << m_loadProfDeltaN
+                  << " avg_us=" << (m_loadProfDeltaN ? m_loadProfDeltaSumUs / m_loadProfDeltaN : 0)
+                  << " | semantic n=" << m_loadProfSemanticN
+                  << " avg_us=" << (m_loadProfSemanticN ? m_loadProfSemanticSumUs / m_loadProfSemanticN : 0)
+                  << std::endl;
+    }
     // PS2X_SAVE_PROFILE probe (perf item1): one-shot [save-prof] breakdown dump.
     ps2FrameProf::dumpSaveProfile();
     // PS2X_STEP_DEEP probe (task post-c1-step-prof-probe): one-shot [step-deep]
     // breakdown dump (dispatch hist / RPC traffic / dirty distribution; inert unless set).
     ps2FrameProf::dumpStepDeep();
+    // PS2X_PERF_PC_TIME probe (task 2026-12-18-dispatch-optimization-investigation):
+    // one-shot [step-deep] pc_time dump (per-target-PC execution time + mechanism
+    // split; inert unless set).
+    ps2FrameProf::dumpPerfPcTime();
     // Remainder breakdown probe dump (inert unless PS2X_REMAINDER_PROF is set).
     _runtime.dumpRemainderProfile();
+    // PS2X_DMA_PROF payload probe dump (inert unless set; task dispatch-optimization).
+    ps2_dma_prof::dump();
+    std::cerr.rdbuf(shutdownDumpOldBuf);
+    std::cerr << shutdownDumpBuf.str();
 }
 
 // --- Stall countermeasure implementations (E/F/A3; task 2026-12-17) ---------
@@ -1773,6 +1944,8 @@ void Ps2GgpoSession::flushChecksumLog() {}
 void Ps2GgpoSession::flushSeatLog() {}
 
 void Ps2GgpoSession::flushInputTrace() {}
+
+void Ps2GgpoSession::flushSemanticLoadLog() {}
 
 bool Ps2GgpoSession::onBeginGame(const char *) { return true; }
 
