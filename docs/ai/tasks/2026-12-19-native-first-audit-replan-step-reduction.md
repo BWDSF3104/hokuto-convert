@@ -267,6 +267,14 @@
 - **第 3 候補: d resim 中間 save 省略の互換性 probe（最安・build/run 不要）**: GGPO ライブラリソース（`scratch/ggpo_build_test`）＋既存 itrace データ読解のみで 3 条件（rollback target 全 frame 必要性・resim 中間 frame の将来 target 非該当性・delta chain 連続性）を判定。設計記録のみ・実装は互換性確認後。
 - **除外（再確認済）**: stall 修正（TIMESYNC pacing A／fail-fast D）は別主線・ユーザー判断待ち維持（2026-12-16 perf-shortfall task）。per-PC step 計測基盤は実装判断要（perf-goal 再判断条件 (i)）。**ドキュメント整合**: pointer check OK（checked=60）。`backlog.md` P1「朝の判断材料」行は 2026-12-17 時点の集約で、SPU2 既定 ON・BASE_INTERVAL 再検証・早期ロード既定維持など後続決着を含む stale 記述あり → 朝報告で整理判断（本夜は履歴行の全文書き換えはせず記録のみ）。
 
+#### 6.7 d resim 中間 save 省略の互換性判定（2026-12-20 03:41 JST・読解 probe・build/run 不要）
+
+**判定: 不適合（実装しない）**。根拠（実物コード）:
+- `ggpo_advance_frame`（`ggpo_session.cpp:1548`・onAdvanceFrame 内）は re-sim フレーム毎に save callback（re-save）を発火する（:1550-1552 コメント明記）。中間省略には forward／re-sim の区別フラグが必要。
+- `onLoadGameState` の chain walk（:1379-1388）は base+1..target の**全フレーム**を delta-encoded で要求し、欠落（gap）は load 失敗（:1384）。re-sim 中間フレームは後続のより深い rollback の target になり得るため、省略は chain を壊す。
+- re-save は予測 state を再シミュレーション state で上書きする（309 frame re-save・compound 経路）。省略すると予測 state が残り将来 load が誤る。
+- ⇒ d は delta-chain 設計と両立しない。**候補 d クローズ**。次候補は e-2（実装済・既定 ON 推奨）・N=30（BASE_INTERVAL フォールバック）・per-PC step 基盤（実装判断）のみ残置。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:
