@@ -271,6 +271,20 @@
 
 #### 6.7 d resim 中間 save 省略の互換性判定（2026-12-20 03:41 JST・読解 probe・build/run 不要）
 
+#### 6.8 残存候補棚卸し（2026-12-20 03:53 JST・待機中並行作業）
+
+| 候補 | 状態 | 次工程 |
+|---|---|---|
+| SPU2 skip 既定 ON | 決定・実施済み（A/B PASS） | — |
+| BASE_INTERVAL N=60 | 再検証 PASS・既定化推奨 | ユーザー判断（朝報告） |
+| iop.ram ページ差分化 | dev A/B PASS・judge 再確認中 | judge A/B → 既定 ON 推奨 |
+| N=30 フォールバック | 設計済み・env のみ | judge exe で A/B |
+| 早期ロード（load@0〜100） | 4 基準全不合格・既定 4200 維持 | 根本原因調査は後回し（Ghidra 0x29ac2c＋host-state diff） |
+| d resim 中間 save 省略 | 不適合・クローズ（§6.7） | — |
+| stall 脆弱性（TIMESYNC pacing A／fail-fast D） | 別主線・ユーザー判断待ち | 2026-12-16 perf-shortfall task |
+| per-PC step 計測基盤 | 実装判断要 | perf-goal 再判断条件 (i) |
+| semantic state 抽出 | native-first 主線 | `reference/semantic-implementation-design.md` |
+
 **判定: 不適合（実装しない）**。根拠（実物コード）:
 - `ggpo_advance_frame`（`ggpo_session.cpp:1548`・onAdvanceFrame 内）は re-sim フレーム毎に save callback（re-save）を発火する（:1550-1552 コメント明記）。中間省略には forward／re-sim の区別フラグが必要。
 - `onLoadGameState` の chain walk（:1379-1388）は base+1..target の**全フレーム**を delta-encoded で要求し、欠落（gap）は load 失敗（:1384）。re-sim 中間フレームは後続のより深い rollback の target になり得るため、省略は chain を壊す。
