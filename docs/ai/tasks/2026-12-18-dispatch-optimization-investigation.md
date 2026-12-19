@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-18
-**Next Action**: 全4arm PASS完了（ON'1b 7.67/OFF'1 6.41/ON'2 6.82/OFF'2 6.69 ms/frame）・決定論ゲート 8/8 PASS（arm内seat1vsseat2×4＋arm間ONvsOFF×4・mismatch=0・固定窓16496）・formal集計済。判定分析: 実測削減≈0<<上限0.897・mechPre低下なし（除去分はspan中無視できる割合）・条件2 INPUT_LOG歪みなし（common mode）・条件3 percentile判定arm取得せず（別run案A:バッファ化judge3/B:集約モード記録済・判断待ち）。推奨: 候補B非既定化（無益・remainder-delta先例整合）→ 既定化/reject はユーザー判断待ち（344行目）。次工程: DMA profiling run（PS2X_DMA_PROF・load4200・実行順序343行目どおり・run未実施326行目）→GS/DMA削減follow-up候補記録。失敗ON'1（candb_j2on1）は判定不使用。
+**Next Action**: DMA profiling run 実行中（dma_prof_vs2p1・17:27 JST起動・pid8252・judge2 exe使用可否実物再確認PASS: sha256 0B0E2E20/manifest release_ltcg/DMA_PROF commit 18ecd51⊂54c3a98祖先/runner空き）。DMA_PROF=shutdown dump方式（完了時[dma-prof] breakdown行・submit/process/gif/vif ns）。完了通知→実物確認（exit/session/loopend+breakdown）→GS/DMA削減follow-up候補記録（効果見込み+決定論リスク付き・実装しない）→正典整合→pointer check→commit+push→報告。候補B既定化/reject+percentile別run案=ユーザー判断待ちのまま（既定OFF維持・追及実装着手しない）。全4arm+決定論ゲート8/8+formal集計は完了済（14b0dda）。
 
 ## 意図 / 背景
 
@@ -566,3 +566,18 @@ VS 2P選択の誤りと同種の「前提未確認のまま結論化」の有無
 **条件3（percentile・記録のみ・実装・実行は判断待ち）**: 判定armは PHASE_TIMING OFF のため **per-frame サンプル不存在 → p50/p95/p99・予算超過率は判定armでは取得しない**（ユーザー判断どおり）。別run案: **案A** = ggpo_session.cpp の phase:adv を KI-46 同方式バッファ化＋judge3 build＋計測用run（percentile を満たす唯一の実用経路・observation-only・~40分 .114 build＋host gate）／**案B** = 集約モード `AGG_MS>0`（`[ggpo:phase:agg]` バッファ済み・完走するが per-frame percentile 不可・窓平均のみ）。**rollback 深度ヒストグラムは判定arm内で INPUT_LOG により取得済**（4arm 合計 4 event・depth {2,6}・est 72-107ms proxy・上表 rbEv 列）。
 
 **次工程（実行順序343行目どおり）**: **DMA profiling run**（`PS2X_DMA_PROF`・実装＋compile check 済326行目・run 未実施・load 4200 現行方式）→ GS/DMA 削減 follow-up 候補記録（効果見込み＋決定論リスク付き・実装しない・339行目）。候補B 既定化/reject＝ユーザー判断待ち。percentile 別run案＝ユーザー判断待ち。
+
+### DMA profiling run 起動＋judge2 exe 使用可否実物再確認（2026-12-19 17:27 JST・ユーザー指示「判断待ちで止まらず次工程へ」）
+
+**ユーザー判断（2026-12-19 17:2x）**: 候補B 既定化/reject＋percentile 別run案は**ユーザー判断待ちのまま・既定 OFF 維持**（追及実装＝per-PC branch_pre span 分解は**着手しない**）。次工程の **DMA profiling run へ進行**＋GS/DMA 削減 follow-up 候補を効果見込み・決定論リスク付きで記録（**候補の実装はしない**）。
+
+**judge2 exe 使用可否 実物再確認（前提の再検証・全項目 PASS）**:
+- **exe 実物**: `scratch/build/PS2Recomp_unified_release_ltcg_114/ps2xRuntime/Release/ps2EntryRunner.exe`・57,335,808B・mtime 2026-12-19 15:43:16・sha256 `0B0E2E205A22C0DDEF6173E6EF2C4A619860DC6A4106FEB387E30668460DD431`（judge2 一致）。
+- **sidecar manifest（`ps2EntryRunner.manifest.json`・2797B）**: slug `main_release_ltcg_114_build`・vendor head `54c3a98af48adff2e0be7a3de296ec85c21bc90b`・build_type Release・cxx `/GL /Gy /Gw /fp:fast /arch:AVX2`・linker `/LTCG`・flagcheck（/GL・/LTCG・arch:AVX2・fp:fast・ltcg_mode full）在り → **release LTCG exe**（run-exe gate RELEASE_OK 帯・dev exe 性能比較禁止規則充足）。
+- **DMA_PROF ゲート包含**: commit `18ecd51`（PS2X_DMA_PROF ペイロード分解 probe）は judge2 head `54c3a98` の**祖先**（`git merge-base --is-ancestor` = True）＋ head でゲートコード実在（`ps2_memory.cpp:30-63,2253-2507`・`Support.h`・`ggpo_session.cpp`）。
+- **runner 空き**: ps2EntryRunner プロセス不在・ポート 25500/25501 空。
+- ⇒ **judge2 exe で DMA profiling run 実施可能**（DMA_PROF ゲート包含・release exe・runner 空き）。
+
+**DMA profiling run 起動（dma_prof_vs2p1・17:27 JST）**: `background_build.ps1 start dma_prof_vs2p1 -Command "…dma_prof_run.ps1 -Slug dma_prof_vs2p1 -ExePath <judge2>"`（pid=8252・seat1 pid=5016・seat2 pid=18036・log `scratch/dma_prof_vs2p1.log`・status `scratch/dma_prof_vs2p1.status`）。**条件（実物確認）**: exe=judge2（`devExe=False`・wrapper log 確認）・state-load=charselect asset **4200**（VS 2P）・`PS2X_DMA_PROF=1`・**ProbeMode off**（wrapper 確認: obs-checksum=ON は両モード・probe env のみ inert・DMA_PROF は独立ゲート）・target 22000・timeout 900s・capture 4300/4500/5600。**初動 healthy**: capture f4300/f4500 取得（result=1）・scene-trace frame 4627 enum=1 進行中。
+- **DMA_PROF 出力方式（実装実物・ps2_memory.cpp）**: **shutdown dump**（run 中 0 行・完了時 `[dma-prof] calls=…` 集計1行）— カウンタ = submit/process/gif/vif ペイロード分解 ns（dmaT0→T1 submit・T1→T2 gif・T3→T4 vif・T0→T4 process・`ps2_dma_prof::enabled()` = `getenv("PS2X_DMA_PROF")!=nullptr` cached static・observation-only・セマンティック不変）。⇒ **候補記録は run 完了（shutdown dump）後**に breakdown データで実施。
+- **完了後工程（通知駆動）**: 完了実物確認（exit/session/loopend・`[dma-prof]` breakdown 行）→ **GS/DMA 削減 follow-up 候補記録**（効果見込み ms/frame＋決定論リスク付き・**実装しない**・339行目）→ 正典入口整合（結果・判断・状態変化）→ pointer check → commit+push（ソース必須・今回ソース変更なし＝docs のみ）→ 報告（完了件数/総数）。
