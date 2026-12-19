@@ -1,8 +1,8 @@
 # native-first 監査＋再計画＋step 削減第1実装（ユーザー決定 2026-12-19 17:50/17:51・実装優先）
 
-**Status**: 進行中（BASE_INTERVAL 再検証 PASS: ゲート 3/3・save 削減 265µs/F・既定化推奨 N=60 は朝報告へ・早期ロード既定 4200・SPU2 既定 ON）
+**Status**: 進行中
 **Date**: 2026-12-19
-**Next Action**: 朝報告: BASE_INTERVAL 既定化（N=60・推奨）判断。次: e-2 iop.ram ページ差分化実装（env PS2X_IOP_RAM_PAGE_DIFF 既定 OFF）。
+**Next Action**: 朝判断: BASE_INTERVAL既定N=60・早期ロード既定4200→800（800再確認＋600追加実測推奨）・page-diff既定ON確認。未: load分布more samples・step単独per-PC・stall P2/P3検証
 
 ## 意図 / 背景
 
