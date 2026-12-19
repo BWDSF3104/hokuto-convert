@@ -1,8 +1,8 @@
 # native-first 監査＋再計画＋step 削減第1実装（ユーザー決定 2026-12-19 17:50/17:51・実装優先）
 
-**Status**: 進行中（IOP gate コア実装＋検証（判定・機構）完了: nested 4627461＋mirror 同期済・judge build .114 manifest 85440103f491aa9e・battle iopFlush 7,061,208→0・決定論ゲート ON/OFF seat1vsseat2 全窓 mismatch=0・ONvsOFF session frame 1 から乖離＝gate 効果・boot/guest 状態無傷（§6.2）・修正方針提案（既定 OFF 維持）。残: バースト算定反映＋修正方針のユーザー判断）
+**Status**: 進行中（SPU2 A/B PASS: 決定論ゲート 3/3 mismatch=0・step+save 11.441 vs 12.062ms・既定 ON 判断は朝報告へ・早期ロード §6.4: pre-loop load@0 は load 成功 elapsed 2834ms だが初 step sceCdRead freeze＝未到達・既定 4200 維持・実装 nested d80952a＋mirror 同期済）
 **Date**: 2026-12-19
-**Next Action**: 残作業: (1) バースト算定反映（load 5.517ms n=1 の扱い＋per-PC step caveat 明記）。(2) §6.2 修正方針のユーザー判断（既定化しない前提・(a) probe 維持／(b) 選択的 gate／(c) 全 freeze 断念）。完了後、第2 guest ホットパス sizing → 第3 GS frontend/resim 省略へ。既定化判断のみユーザーへ戻す。
+**Next Action**: 朝報告: (1) SPU2 既定 ON 化判断 (2) 早期ロード根本原因調査（Ghidra 0x29ac2c＋frame0 vs 4200 host-state diff）着手可否。残: バースト算定反映（load 5.517ms n=1＋per-PC caveat）。
 
 ## 意図 / 背景
 
@@ -199,11 +199,38 @@
 
 **実装記録（2026-12-19・自律継続）**: nested repo commit `26be028`（`ps2xIOP/src/emulator/core/iop_spu2.cpp` のみ・26 insertions・3 deletions・push 禁止ローカル）。変更: `#include <cstdlib>` 追加＋ファイル内ヘルパー `spu2RamSaveSkipEnabled()`（`static const bool`・presence 判定）＋ `captureState` で skip 時 `out.ram.clear()` ＋ `restoreState` で `in.ram.size() == m_ram.size()` のみ copy（空 snapshot で `m_ram` を shrink させないガード）。ゲスト生成コード不変（host 側のみ）。**高速事前チェック合格**: `spu2skip_precheck_1_build`（dev incremental・`iop_spu2.cpp.obj` コンパイル＋リンク）exit 0。**mirror 同期**: `runner_sources/vendor_runtime/ps2xIOP/src/emulator/core/iop_spu2.cpp`（全ファイルコピー・SHA256 `77E22B1A…` 一致・`git check-ignore` で ignored でない確認）。**判定ビルド投入済**: `spu2skip_judge_114_build`（profile `unified-release-ltcg-judge-114`・buildDir `scratch/build/PS2Recomp_unified_release_ltcg_114`（.104 の judge2 `PS2Recomp_unified_release_ltcg` は不干渉）・detached・host gate 付き）。A/B run 脚本: `docs/ai/tmp/spu2skip_ab_run.ps1`（ON: `PS2X_SPU2_RAM_SAVE_SKIP=1`／OFF: 未設定・charselect asset 4200・probe mode on・capture 4300/4500/5600・parse OK）。
 
+**判定ビルド完了＋A/B 結果（2026-12-20 01:25 JST・自律継続）**: `spu2skip_judge_114` は .114 上で **22:50:10 JST exit 0**（vendor `26be028`・manifest `21c9aab776f4dd3b`・flagcheck PASS・exe 57,335,808B・sha256 `9CFB9F5A…`）— stale 通知は poller の SSH 停止が原因で、ビルド自体は完了していた（remote `.status`＋`build.log` 実物で確認・local へ exe＋manifest 同期済）。A/B `spu2skip_ab_1`（01:15:40 投入・exit 0・両 arm seat1/seat2 exit 0・session 1・loopend 22000・RESULT PASS・`docs/ai/tmp/spu2skip_analyze.py` 解析）:
+- **決定論ゲート 3/3 PASS**（固定窓 16496）: ON seat1 vs OFF seat1 mismatch=0・ON seat1 vs ON seat2 mismatch=0・OFF seat1 vs OFF seat2 mismatch=0。entry-gate `0x15adf9999b186a51` MATCH 全 4 seat。
+- **実測（2seat 同一 PC・seat1）**: save ON 3914µs vs OFF 4415µs（-501µs・-11.3%）／saveState 1073 vs 1331（-258）／step 7527 vs 7647（-120）／load 3932（n=1）vs 5405（n=2）（-1473）／`[save-prof]` remainder ON 591 vs OFF 846（-255）・iopSubsystem 510 vs 759（-249）・saveFull 4113 vs 4346（-233）。**step+save ON 11.441ms vs OFF 12.062ms（-621µs・-5.2%）**。見込み ~0.2ms/save と同オーダー（saveState＋remainder 内訳で確認）。
+- **判定**: 決定論保持＋削減実測あり＝**採用候補（既定 ON 化はユーザー判断・朝報告へ）**。rollback 後 audio のみ stale 残リスク（rdram ゲート非対象・視認未確認）。
+
 **rollForward／切り戻し**: 切り戻し＝`PS2X_IOP_GATE` 未設定（既定 OFF）＝bit-identical 従来経路（コードは env ゲートで tree 残留・削除不要）。rollForward 記録＝nested commit 4627461＋main repo mirror 同期 commit（両方）。
 
 **ソース管理（両系統）**: nested repo（build/edit ツリー・push 禁止）commit 4627461＝ローカル patch 追跡。**main repo mirror 同期**: `runner_sources/vendor_runtime/ps2xRuntime/{include/runtime/ee_scheduler.h(+13), src/lib/Kernel/EeScheduler.cpp(+35), src/main.cpp(+411)}` — main.cpp の +411 は **mirror が stale だった既存分（54c3a98 状態までの先行変更）のキャッチアップ＋My 変更**（行数一致 3392==3392 検証済・My 変更は main.cpp 2555/3071・ee_scheduler.h 489/662・EeScheduler.cpp 1995 に存在確認済）。duplex 保持（nested＝編集元・mirror＝main repo push 対象）両同期。
 
 **次工程（notification 駆動・blocking wait 禁止）**: compile check（高速事前チェック・dev incremental `ninja_main_dev_noltcg.ps1 -Mode build`）→ 合格後 .114 judge build（release LTCG・host gate・~40分）→ 決定論ゲート run（ON vs OFF・固定窓16496）→ 実測（step iopFlush 削減・RPC traffic probe・バースト算定反映＝load 5.517ms n=1 の扱い＋per-PC step caveat 明記）。
+
+#### 6.4 ステートロード早期化監査＋設計（2026-12-20 01:16 JST ユーザー指摘・深夜自律継続）
+
+**指摘**: 起動からステートロードまで遅い。起動直後・なる早でロードすべき。A/B run（`spu2skip_ab_1`）は止めず並行実施。
+
+**監査（実物コード・`main.cpp` online 経路）**:
+- load は `frameNo == loadAt`（現行 4200）で発火。`frameNo` は host loop の step 回数（LOCAL フェーズ `runtime.step` 1回/反復）。よってロード前に guest の自然 boot を 4200 step 進める必要がある（free-run・`PS2X_ONLINE_TICK_US` 未設定＝60fps pacing なし）。これは snapshot 自体の capture frame（4200）由来の制約で、wall 遅延の主因。
+- `loadAt != 0` ガード（`main.cpp:2677`）により `PS2X_STATE_LOAD_AT=0` は「無効」と解釈され、**起動直後（pre-loop・step 0 回）ロードは現行コードでは表現不能**。
+- load チェックは `!inBattle`（LOCAL）分岐内のため、session 開始後のロードは原理的に不可（現行挙動どおり・変更しない）。
+- loop 前の待ち: `csSync` start barrier は最大 120s（loopback では通常即接続）。`prepareSimulationBoot`（IOP＋EE kernel＋scheduler reset）は load 前に必須。
+- **既知の到達不能証拠（2026-12-19・dispatch task）**: `load@1`＋`PS2X_CD_REGISTRY_RESTORE=1`（judge2 exe・asset `asset_vs2p_charselect_p2_judge2.bin`）は `[state-load] frame=1 ok=1` 後 `sceCdRead unresolved LBN 0x109c7d sectors=271` 無限反復で freeze（session=0・loopend=0）。CD registry は空（ゲームが `sceCdSearchFile` を呼ばない）で sidecar 方式は無効。機構は「host 側 runtime context が frame 1 と frame 4200 で異なる」仮説・未確定。**早期化は現行 asset／host 復元では未実証**。
+
+**設計（env ゲート・既存挙動不変）**:
+- 新規分岐: `PS2X_STATE_LOAD_AT` が明示設定され値が `0` かつ `PS2X_STATE_LOAD_PATH` 設定あり → `prepareSimulationBoot()` 直後・`csSync`／barrier／loop より前に pre-loop で `readFromFile`＋`loadState`（`PS2X_CD_REGISTRY_RESTORE=1` 時は既存 sidecar pre-register ロジックを共用）。`loadedFromFile=true` にして in-loop 分岐を抑止。
+- `loadAt != 0` の既存経路（4200 等）は不変。未設定／`loadAt != 0`／path 未設定は従来どおり。localplay 経路は今回不変（online のみ）。
+- 計測: pre-loop／in-loop 両 load に起動起点からの経過 ms を追加ログ（`[state-load] ... elapsed_ms=`）。before/after は同一 exe 種別・同一 asset で load 完了時刻（プロセス起動→`[state-load] ok=1`）を比較。
+- 検証順: dev incremental 高速事前チェック → 短時間 smoke（load@0・timeout 短縮・freeze／進行判定）→ PASS なら .114 judge build＋決定論ゲート（seat1 vs seat2・固定窓 16496）＋実測。**freeze なら早期化は未到達と記録し既定 4200 維持**（既定化判断は朝の報告へ）。
+
+**実装＋smoke 結果（2026-12-20 01:32 JST・自律継続）**: `main.cpp` に pre-loop 早期ロード（`PS2X_STATE_LOAD_AT=0` 明示＋path あり → `prepareSimulationBoot` 直後・csSync／barrier／loop 前・`loadedFromFile` hoist）＋CD sidecar 復元を共通ヘルパー `restoreCdRegistrySidecar` へ抽出＋`[state-load]` に `elapsed_ms`（プロセス起動起点）追加。既定（未設定／`loadAt != 0`）は不変。高速事前チェック `earlyload_precheck_1_build` exit 0（42秒・unity TU＋リンク）。smoke `earlyload_smoke_2`（同一 dev exe・同一 asset `asset_vs2p_charselect_p2_judge2.bin`・RESTORE=1・target 6000・timeout 180s・PortBase 25500）:
+- **load@4200（before・回帰確認）**: seat1/seat2 PASS（loopend 6000）・`[state-load] frame=4200 ok=1 read_ms=1640 load_ms=119 elapsed_ms=23129`。
+- **load@0（after・pre-loop）**: load 自体は成功・`[state-load] pre-loop frame=0 ok=1 read_ms=51 load_ms=176 elapsed_ms=2834`（**8.2 倍速い**）・rdram `0x57e882c2989f671d` 一致・vblank=4200 復元。しかし初 step で **`sceCdRead unresolved LBN 0x109c7d sectors=271`（pc=0x29ac2c）無限反復 263 行**＝freeze。両 seat exit=2・session=0・loopend=0・RESULT FAIL。
+- **判定**: 早期化は現行 asset／host 復元では**未到達**（vm2 load@1・vm3 load@1 と同一 freeze・mechanism 未確定）。**既定 4200 維持**。pre-loop 経路は env ゲート（`loadAt==0` 明示）で tree 残留＝将来 host 復元（CD 読取経路の host 側欠落分）が解消されたら再検証可。朝報告の判断事項: 早期ロードの根本原因調査（Ghidra 0x29ac2c＋frame0 vs 4200 host-state diff）への着手可否。
 
 ## Verification
 
