@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-18
-**Next Action**: DMA profiling run 実行中（dma_prof_vs2p1・17:27 JST起動・pid8252・judge2 exe使用可否実物再確認PASS: sha256 0B0E2E20/manifest release_ltcg/DMA_PROF commit 18ecd51⊂54c3a98祖先/runner空き）。DMA_PROF=shutdown dump方式（完了時[dma-prof] breakdown行・submit/process/gif/vif ns）。完了通知→実物確認（exit/session/loopend+breakdown）→GS/DMA削減follow-up候補記録（効果見込み+決定論リスク付き・実装しない）→正典整合→pointer check→commit+push→報告。候補B既定化/reject+percentile別run案=ユーザー判断待ちのまま（既定OFF維持・追及実装着手しない）。全4arm+決定論ゲート8/8+formal集計は完了済（14b0dda）。
+**Next Action**: 候補B 非既定化 決着（ユーザー決定 2026-12-19 17:26・env PS2X_DISPATCH_FAST_MECH 既定OFF維持・コード削除なし・追及実装per-PC span分解は開始しない）・判断待ちから除外（decisions/2026-12-19-candidate-b-fast-mech-not-default.md・task file§判断待ち除外・backlog該当なし確認済）。DMA profiling run 実行中（dma_prof_vs2p1・17:27 JST起動・pid8252・judge2 exe実物再確認PASS・DMA_PROF shutdown dump方式）→完了通知→実物確認（exit/session/loopend+[dma-prof]breakdown submit/process/gif/vif ns）→GS/DMA削減follow-up候補記録（効果見込みms/frame+決定論リスク付き・実装しない）→正典整合→pointer check→commit+push→報告。percentile別run案（A:バッファ化judge3/B:集約モード）=引き続きユーザー判断待ち。全4arm+決定論ゲート8/8+formal集計完了済（14b0dda）。
 
 ## 意図 / 背景
 
@@ -333,15 +333,16 @@ VS 2P選択の誤りと同種の「前提未確認のまま結論化」の有無
 
 **未完了（作業継続・順次実行）**:
 
-- 新方式検証 probe: vm1 は停止由来 FAIL（上記）で未検証。**vm2（load@1）を再投入**し、検証 (a)(b)(c) を実施。
-- 候補B A/B 全 arm 新方式（ON1'→OFF1→ON2→OFF2 interleaved）: 未投入（ON1 旧方式是正済み・判定不使用）。
-- 新方式決定論ゲート（state_checksum_compare ON arm 間/OFF arm 間/ON vs OFF cross）。
-- DMA profiling run 新方式＋GS/DMA 削減 follow-up 候補記録（効果見込み＋決定論リスク付き・実装しない）。
+- ~~新方式検証 probe: vm2（load@1）再投入・検証 (a)(b)(c)~~ → **完了（vm3 load@1 検証 FAIL 確定 → load 4200 フォールバック・実物根拠記録済・「load@1 検証 FAIL 確定」節参照）**。
+- ~~候補B A/B 全 arm 新方式（ON1'→OFF1→ON2→OFF2 interleaved）~~ → **完了（全4arm PASS・judge2 exe・PHASE_TIMING OFF/INPUT_LOG=1・「全4arm 完了」節参照・失敗 ON'1（candb_j2on1）は判定不使用）**。
+- ~~新方式決定論ゲート（state_checksum_compare ON arm 間/OFF arm 間/ON vs OFF cross）~~ → **完了（8/8 PASS・arm内 seat1vsseat2 ×4＋arm間 ONvsOFF ×4・mismatch=0・固定窓16496・「全4arm 完了」節参照）**。
+- **DMA profiling run（dma_prof_vs2p1・17:27 JST 投入・judge2 exe・DMA_PROF=1・load 4200）実行中** → 完了後 **GS/DMA 削減 follow-up 候補記録**（効果見込み＋決定論リスク付き・実装しない）。
 
 **判断待ち（ユーザー）**:
 
 - 実行順序は既定どおり新方式検証 → 候補B A/B 全 arm → 決定論ゲート → DMA run（停止指示撤回により継続・ユーザー判断待ちではない）。
-- 候補B の既定化（A/B 結果待ち）。
+- ~~候補B の既定化（A/B 結果待ち）~~ → **決着（ユーザー決定 2026-12-19 17:26 JST）: 非既定化・env `PS2X_DISPATCH_FAST_MECH` 既定 OFF 維持・コード削除なし・追及実装（per-PC branch_pre span 分解）は開始しない（判断待ち）**。判断待ちから除外。詳細: `docs/ai/decisions/2026-12-19-candidate-b-fast-mech-not-default.md`。
+- percentile 別run案（案A バッファ化 judge3／案B 集約モード）は**引き続きユーザー判断待ち**（未実施）。
 
 ### vm2 freeze と CD レジストリ制約（frame 1 load は実行不可・2026-12-19 実物＋コード）
 
@@ -565,11 +566,11 @@ VS 2P選択の誤りと同種の「前提未確認のまま結論化」の有無
 
 **条件3（percentile・記録のみ・実装・実行は判断待ち）**: 判定armは PHASE_TIMING OFF のため **per-frame サンプル不存在 → p50/p95/p99・予算超過率は判定armでは取得しない**（ユーザー判断どおり）。別run案: **案A** = ggpo_session.cpp の phase:adv を KI-46 同方式バッファ化＋judge3 build＋計測用run（percentile を満たす唯一の実用経路・observation-only・~40分 .114 build＋host gate）／**案B** = 集約モード `AGG_MS>0`（`[ggpo:phase:agg]` バッファ済み・完走するが per-frame percentile 不可・窓平均のみ）。**rollback 深度ヒストグラムは判定arm内で INPUT_LOG により取得済**（4arm 合計 4 event・depth {2,6}・est 72-107ms proxy・上表 rbEv 列）。
 
-**次工程（実行順序343行目どおり）**: **DMA profiling run**（`PS2X_DMA_PROF`・実装＋compile check 済326行目・run 未実施・load 4200 現行方式）→ GS/DMA 削減 follow-up 候補記録（効果見込み＋決定論リスク付き・実装しない・339行目）。候補B 既定化/reject＝ユーザー判断待ち。percentile 別run案＝ユーザー判断待ち。
+**次工程（実行順序343行目どおり）**: **DMA profiling run**（`PS2X_DMA_PROF`・実装＋compile check 済326行目・run 未実施・load 4200 現行方式）→ GS/DMA 削減 follow-up 候補記録（効果見込み＋決定論リスク付き・実装しない・339行目）。候補B 既定化＝**決着（非既定・decisions/2026-12-19-candidate-b-fast-mech-not-default.md・後述）**。percentile 別run案＝ユーザー判断待ち。
 
 ### DMA profiling run 起動＋judge2 exe 使用可否実物再確認（2026-12-19 17:27 JST・ユーザー指示「判断待ちで止まらず次工程へ」）
 
-**ユーザー判断（2026-12-19 17:2x）**: 候補B 既定化/reject＋percentile 別run案は**ユーザー判断待ちのまま・既定 OFF 維持**（追及実装＝per-PC branch_pre span 分解は**着手しない**）。次工程の **DMA profiling run へ進行**＋GS/DMA 削減 follow-up 候補を効果見込み・決定論リスク付きで記録（**候補の実装はしない**）。
+**ユーザー判断（2026-12-19 17:2x）**: 候補B 既定化/reject＋percentile 別run案は**ユーザー判断待ちのまま・既定 OFF 維持**（追及実装＝per-PC branch_pre span 分解は**着手しない**）。次工程の **DMA profiling run へ進行**＋GS/DMA 削減 follow-up 候補を効果見込み・決定論リスク付きで記録（**候補の実装はしない**）。【更新 2026-12-19 17:2x 後: 候補B 既定化は**決着（非既定・decisions/2026-12-19-candidate-b-fast-mech-not-default.md）**・percentile 別run案は引き続き判断待ち】
 
 **judge2 exe 使用可否 実物再確認（前提の再検証・全項目 PASS）**:
 - **exe 実物**: `scratch/build/PS2Recomp_unified_release_ltcg_114/ps2xRuntime/Release/ps2EntryRunner.exe`・57,335,808B・mtime 2026-12-19 15:43:16・sha256 `0B0E2E205A22C0DDEF6173E6EF2C4A619860DC6A4106FEB387E30668460DD431`（judge2 一致）。
@@ -581,3 +582,19 @@ VS 2P選択の誤りと同種の「前提未確認のまま結論化」の有無
 **DMA profiling run 起動（dma_prof_vs2p1・17:27 JST）**: `background_build.ps1 start dma_prof_vs2p1 -Command "…dma_prof_run.ps1 -Slug dma_prof_vs2p1 -ExePath <judge2>"`（pid=8252・seat1 pid=5016・seat2 pid=18036・log `scratch/dma_prof_vs2p1.log`・status `scratch/dma_prof_vs2p1.status`）。**条件（実物確認）**: exe=judge2（`devExe=False`・wrapper log 確認）・state-load=charselect asset **4200**（VS 2P）・`PS2X_DMA_PROF=1`・**ProbeMode off**（wrapper 確認: obs-checksum=ON は両モード・probe env のみ inert・DMA_PROF は独立ゲート）・target 22000・timeout 900s・capture 4300/4500/5600。**初動 healthy**: capture f4300/f4500 取得（result=1）・scene-trace frame 4627 enum=1 進行中。
 - **DMA_PROF 出力方式（実装実物・ps2_memory.cpp）**: **shutdown dump**（run 中 0 行・完了時 `[dma-prof] calls=…` 集計1行）— カウンタ = submit/process/gif/vif ペイロード分解 ns（dmaT0→T1 submit・T1→T2 gif・T3→T4 vif・T0→T4 process・`ps2_dma_prof::enabled()` = `getenv("PS2X_DMA_PROF")!=nullptr` cached static・observation-only・セマンティック不変）。⇒ **候補記録は run 完了（shutdown dump）後**に breakdown データで実施。
 - **完了後工程（通知駆動）**: 完了実物確認（exit/session/loopend・`[dma-prof]` breakdown 行）→ **GS/DMA 削減 follow-up 候補記録**（効果見込み ms/frame＋決定論リスク付き・**実装しない**・339行目）→ 正典入口整合（結果・判断・状態変化）→ pointer check → commit+push（ソース必須・今回ソース変更なし＝docs のみ）→ 報告（完了件数/総数）。
+
+### 候補B 非既定化 決定の適用＋正典整合（2026-12-19 17:26 JST ユーザー決定・判断待ちから除外）
+
+**ユーザー決定（2026-12-19 17:26 JST）**: **候補B（dispatch 機構分 `PS2X_DISPATCH_FAST_MECH`）は非既定化・env 既定 OFF 維持**。理由: 全4arm 実測で削減が観測されず（step 2ペアとも ON 同等〜遅い: pair1 ON 7.67/7.66 vs OFF 6.41/6.44・pair2 ON 6.82/6.82 vs OFF 6.69/6.66・mechPre ON/OFF 差なし 0.86-0.93≈元 probe 0.89-0.90・実測削減 ≈0 << 上限 0.897ms/frame）、決定論ゲート 8/8 PASS で挙動中立ではあるが**既定 ON にする benefit がない**。
+
+**適用（正典入口整合・本ターン）**:
+- **decisions 新規**: `docs/ai/decisions/2026-12-19-candidate-b-fast-mech-not-default.md`（決定・理由4項目・影響と関連記録・再判断条件・remainder-delta 先例整合）。
+- **task file**: §判断待ち「候補B の既定化」＝**決着（非既定）として除外マーク＋decision 参照**／§未完了リスト 336-338（新方式検証・A/B全arm・決定論ゲート）＝完了マーク・339（DMA run）＝実行中／DMA 起動節の判断待ち言及＝更新済。
+- **current-task.tsv**: task_manager 経由で更新（候補B 決定済み・percentile のみ判断待ち・DMA run 実行中）。
+- **backlog**: 候補B 既定化の該当項目なし（grep 確認済・「朝の判断材料」は候補#1 等別候補）→ **更新不要**。
+- **コード**: 削除しない（指示なし・vendor `c1347b7` env opt-in 経路として残置・rollback = env OFF で即復元）。
+- **追及実装**: per-PC branch_pre span 分解は**開始しない**（ユーザー判断待ち・mechPre に信号なしのため同計測 run 増での benefit 出現は低可能性）。
+
+**判断待ちの残（本決定でも不変）**: **percentile 別run案**（案A phase:adv バッファ化＋judge3 build／案B 集約モード AGG_MS>0）＝引き続きユーザー判断待ち・未実施。**DMA run 完了後の GS/DMA 削減 follow-up 候補記録**は実行中指示どおり進行（判断待ちではない・DMA run 完了後）。
+
+**DMA profiling run の継続（20261219-172448 参照・判断待ちで止まらず）**: `dma_prof_vs2p1` は実行中（17:27 JST 起動・judge2 exe・DMA_PROF=1・load 4200・通知駆動）。完了通知後に GS/DMA 削減候補記録＋正典整合＋commit/push を実施（上記「完了後工程」どおり）。
