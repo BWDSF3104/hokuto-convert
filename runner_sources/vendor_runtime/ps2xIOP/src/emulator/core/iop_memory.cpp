@@ -41,6 +41,14 @@ namespace ps2x::iop::detail
         // PS2X_IOP_RAM_PAGE_DIFF: default ON since 2026-12-20 (tentative default
         // by user authorization 2026-12-20 03:45/03:49; dev + judge A/B both
         // PASS, iopSubsystem -175/-189us/save). Rollback: PS2X_IOP_RAM_PAGE_DIFF=0.
+        // PS2X_IOP_RAM_PAGE_PROBE (presence, default OFF): cached so the
+        // writeRam/zeroRam hot paths pay one bool read, not a getenv.
+        bool iopRamPageProbeEnabled()
+        {
+            static const bool enabled = std::getenv("PS2X_IOP_RAM_PAGE_PROBE") != nullptr;
+            return enabled;
+        }
+
         bool iopRamPageDiffEnabled()
         {
             static const bool enabled = []()
@@ -151,7 +159,7 @@ namespace ps2x::iop::detail
             out.dmaStarts.push_back(IopDmaStartSnapshot{dmaStart.irq, dmaStart.delayCycles});
         m_sio2.captureState(out.sio2);
         m_spu2.captureState(out.spu2);
-        if (std::getenv("PS2X_IOP_RAM_PAGE_PROBE") != nullptr &&
+        if (iopRamPageProbeEnabled() &&
             m_pageProbeCounts.size() == RamSize / 4096u)
         {
             uint32_t pagesWritten = 0;
@@ -456,7 +464,7 @@ namespace ps2x::iop::detail
         {
             std::memcpy(m_ram.data() + phys, source, size);
             markOwned(phys, size);
-            if (std::getenv("PS2X_IOP_RAM_PAGE_PROBE") != nullptr &&
+            if (iopRamPageProbeEnabled() &&
                 m_pageProbeCounts.size() == RamSize / 4096u)
             {
                 for (uint32_t page = phys >> 12u;
@@ -492,7 +500,7 @@ namespace ps2x::iop::detail
         {
             std::memset(m_ram.data() + phys, 0, size);
             markOwned(phys, size);
-            if (std::getenv("PS2X_IOP_RAM_PAGE_PROBE") != nullptr &&
+            if (iopRamPageProbeEnabled() &&
                 m_pageProbeCounts.size() == RamSize / 4096u)
             {
                 for (uint32_t page = phys >> 12u;

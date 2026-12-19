@@ -13,10 +13,11 @@
     ON/OFF hash-sequence match (decision 2026-12-18-probe-verdict item 3).
     The ON/OFF pair is identical except the probe env vars, which the nonimpedance
     overhead (<=3% of step) and state-hash determinism gates require (runbook 2.0/2.5).
-    Battle-window state load (charselect VS 2P asset, default StateLoadAt=4200 = the
-    earliest feasible load frame: the CD registry is guest-driven and not state-restored,
-    so loads before charselect-entry registration freeze; vm2 frame-1 freeze evidence
-    2026-12-19) and target frames are set for both modes. Mode is determined by the
+    Battle-window state load (charselect VS 2P asset, default StateLoadAt=800 = the
+    earliest frame passing the 4-point criteria (no freeze / sustained audio / round
+    start / battle UI, image-verified) in the 2026-12-20 8-point sweep; 4200 was the
+    pre-2026-12-20 default, loads below 800 fail audio/UI; vm2 frame-1 freeze
+    evidence 2026-12-19) and target frames are set for both modes. Mode is determined by the
     state-load asset (user correction 2026-12-19): the charselect VS 2P asset is the VS 2P
     provenance evidence (captured with menu VS 2P highlight + PLAYER SELECT); the post-load
     capture (frame 4300) must show PLAYER SELECT.
@@ -37,16 +38,15 @@
 .PARAMETER ExePath
     Runner exe (default ltcg_probe build; passes the release-exe gate via sidecar manifest).
 .PARAMETER StateLoadAt
-    Frame at which the state snapshot is loaded (default 4200). Corrected 2026-12-19
-    (vm2 evidence): an earlier-frame load is NOT feasible — the CD file registry
-    (g_cdFilesByKey) is built guest-driven (registerCdFile, CD.cpp:739) and is NOT part of
-    the GameState capture/restore (CdDebugSnapshot is debug-panel-only), so loading a
-    charselect state before the guest has opened/registered the charselect asset files
-    (natural charselect entry, ~frame 4200) leaves reads unresolved (sceCdRead
-    "no mapped file and no configured CD image" spin = freeze; vm2 froze at frame 1).
-    main.cpp:2636 also guards loadAt != 0. Earliest feasible load = charselect-entry
-    registration (~4200); a true charselect-from-start run needs a runner CD-registry
-    restore (separate change, user decision).
+    Frame at which the state snapshot is loaded (default 800, user decision
+    2026-12-20). History: 4200 default 2026-12-19 (vm2 evidence: CD file registry
+    g_cdFilesByKey is built guest-driven (registerCdFile, CD.cpp:739) and is NOT part
+    of GameState capture/restore, so pre-registration loads freeze on sceCdRead).
+    The 2026-12-20 8-point sweep (judge exe, CD-registry sidecar restore ON) found
+    800 the earliest passing the 4-point criteria (800: audio 10/10 + battle UI
+    image-verified; 400 and below: silent + standby/title; MC-completion frame 200:
+    intro only). Override with -StateLoadAt N or PS2X_STATE_LOAD_AT=N; rollback to
+    the old default is -StateLoadAt 4200.
 .PARAMETER StateLoadPath
     State snapshot asset path (default asset_charselect_vs2p_p2.bin = charselect VS 2P).
 .PARAMETER DevExe
@@ -63,7 +63,7 @@ param(
     [int]$TimeoutMs = 900000,
     [int]$PortBase = 25500,
     [string]$ExePath = "scratch/build/ltcg_probe/ps2xRuntime/Release/ps2EntryRunner.exe",
-    [uint64]$StateLoadAt = 4200,
+    [uint64]$StateLoadAt = 800,
     [string]$StateLoadPath = "scratch/runs/vs2p/asset_vs2p_charselect_p2.bin",
     [switch]$DevExe,
     # Per-seat menu navigation input (forwarded to online_battle_start -P1Input/-P2Input).

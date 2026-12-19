@@ -124,6 +124,15 @@ namespace
         static const bool enabled = std::getenv("PS2X_SEMANTIC_LOAD_CHECK") != nullptr;
         return enabled;
     }
+    // PS2X_SEMANTIC_FULL_CRC (presence, default OFF): compute the 32 MB
+    // fullCrc in captureFullSlot on the GGPO save path. Diagnostic only
+    // (load-side leak conjunction); =1 restores it (pair with
+    // PS2X_SEMANTIC_LOAD_CHECK=1). Unset = skip the ~1.7-2.2 ms hash/save.
+    bool semanticFullCrcEnabled()
+    {
+        static const bool enabled = std::getenv("PS2X_SEMANTIC_FULL_CRC") != nullptr;
+        return enabled;
+    }
 
     uint32_t ggpoBaseInterval()
     {
@@ -1320,7 +1329,16 @@ bool Ps2GgpoSession::onSaveGameState(unsigned char **buffer, int *len, int *chec
     // per-frame getenv.
     if (_semanticMode)
     {
-        slot->semantic = semantic_state::captureFullSlot(_runtime.memory().getRDRAM(), f);
+        const bool capProf = loadProfEnabled();
+        const auto tCap0 = capProf ? std::chrono::steady_clock::now()
+                                    : std::chrono::steady_clock::time_point{};
+        slot->semantic = semantic_state::captureFullSlot(
+            _runtime.memory().getRDRAM(), f, semanticFullCrcEnabled());
+        if (capProf)
+        {
+            ++m_semCapN;
+            m_semCapSumUs += ggpoElapsedUs(tCap0, std::chrono::steady_clock::now());
+        }
     }
 
     auto *handle = new GgpoStateHandle{f};
@@ -1651,6 +1669,9 @@ void Ps2GgpoSession::printTimingSummary() const
                   << " | semantic n=" << m_loadProfSemanticN
                   << " avg_us=" << (m_loadProfSemanticN ? m_loadProfSemanticSumUs / m_loadProfSemanticN : 0)
                   << std::endl;
+        std::cerr << "[semantic-cap] n=" << m_semCapN
+                  << " avg_us=" << (m_semCapN ? m_semCapSumUs / m_semCapN : 0)
+                  << " fullCrcEnabled=" << (semanticFullCrcEnabled() ? 1 : 0) << std::endl;
     }
     // PS2X_SAVE_PROFILE probe (perf item1): one-shot [save-prof] breakdown dump.
     ps2FrameProf::dumpSaveProfile();

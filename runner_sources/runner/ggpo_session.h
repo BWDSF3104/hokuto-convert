@@ -307,6 +307,7 @@ private:
     uint64_t m_loadProfBaseN = 0, m_loadProfBaseSumUs = 0;
     uint64_t m_loadProfDeltaN = 0, m_loadProfDeltaSumUs = 0;
     uint64_t m_loadProfSemanticN = 0, m_loadProfSemanticSumUs = 0;
+    uint64_t m_semCapN = 0, m_semCapSumUs = 0;
 
     // --- Stall countermeasure internals (E/F/A3; task 2026-12-17) -----------
     // E window accumulator: the OpTiming aggregates above are run-end
