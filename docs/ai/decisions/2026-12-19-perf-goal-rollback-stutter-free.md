@@ -71,7 +71,7 @@ online step/save の ms/frame に加え、以下を評価基準とする：
 
 - **決定**: SPU2 RAM save skip を**既定 ON**（A/B PASS・決定論ゲート 3/3・step+save 12.062→11.441ms・-5.2%）。切り戻し `PS2X_SPU2_RAM_SAVE_SKIP=0`。
 - **照合値更新（spu2skip A/B・judge exe・2seat 同一 PC・seat1）**: step **7.527ms**（旧照合 6.548 と run 間ばらつきあり・同オーダー）／save **3.914ms**（旧 1.155 は saveBlend 基準・[ggpo:timing] save 基準では 3.9ms が現行）／**step+save = 11.441ms**／load 3.932ms（n=1・旧 5.517 n=1 と同オーダー・分布未確定）。
-- **バースト算出（load 包含）**: D=0: 3.932+11.441 = **15.37ms ≤ 16.67 ✓**／D=1: 3.932+2×11.441 = **26.81ms ✗**。**SPU2 単独では D=1 を閉じない**（save 削減 -0.621ms/F は必要条件・不十分）。次対象は候補 #1 `PS2X_GGPO_BASE_INTERVAL`（N=10→60・カウンタ実測で save 削減 +0.16〜+0.21ms/F・決定論ゲート PASS・既定化は再検証＋推奨記録後）。
+- **バースト算出（load 包含）**: D=0: 3.932+11.441 = **15.37ms ≤ 16.67 ✓**／D=1: 3.932+2×11.441 = **26.81ms ✗**。**SPU2 単独では D=1 を閉じない**（save 削減 -0.621ms/F は必要条件・不十分）。次対象は候補 #1 `PS2X_GGPO_BASE_INTERVAL`（N=10→60・現行 exe 2 サンプル平均 +0.080ms/F で shortfall 0.12 未達・load variance 大・決定論ゲート PASS・現行スタックでの再検証＋推奨記録後・`reference/perf-candidates-beyond-c1.md` §候補#1）。
 
 ## 候補① bookkeeping 静的解析（20261219-173623）の本評価基準での評価
 

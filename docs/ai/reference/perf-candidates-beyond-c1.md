@@ -44,7 +44,7 @@
 - **確度を上げるために必要な計測**: 現行 exe での再計測 — clean N=60 run を 2 サンプル以上確保し正味 ≥0.12 を一貫確認（load variance 対策にサンプル増）。前提は **stall 対策の実装**（stall は N 非依存のため再計測は stall 脆弱性自身に block される・N=60 固有ではない）。
 - 出典: task file「候補#1 カウンタ実測判定」「delta-alone 補完＋load variance 反復結果」「追加検証結果」「trade-off 静的解析 3a/3b」。
 
-### spu2.ram 省略 probe（ac-style 候補1）— 保留・候補#1 判断とセット
+### spu2.ram 省略 probe（ac-style 候補1）— **採用・既定 ON（2026-12-20 ユーザー決定・task 2026-12-19-native-first-audit-replan §6.3/§6.5・A/B PASS 決定論ゲート 3/3・step+save 12.062→11.441ms・切り戻し `PS2X_SPU2_RAM_SAVE_SKIP=0`）**
 
 - **効果推定**: save copy ~2MB/save 削減 → **~0.2ms/save**（memcpy ~10GB/s 試算・iopSubsystem 0.63-0.69ms/save 中の一部）。per-frame 換算は save 頻度依存（~1 save/step → ~0.2ms/F 規模・数値上 shortfall 0.12 を超えるが **確定しない・probe 実測要**）。メモリ: **~128MB/instance 削減余地**（ring 64 slot × spu2.ram 2MB 保持 basis）— ただしこれは **ring slot から spu2.ram を除去する（GameState 構造変更・大）場合の上限**で、save のみ省略では ring memory は削減しない。
 - **採用確度**: **低**。理由: 正味 ms/frame 未計測（見積りのみ）・音声 resync 設計未実装（fade-out/in 推奨・未実装）・未確定残: SPU2 IRQ 影響は **コード追跡で解決済＝影響なし**（checkIrq は core/voice 状態依存・spu2.ram 内容非依存・`iop_spu2.cpp:497-509`・2026-12-17 補足調査）だが、残るは **逆DMA 読戻し**（spu2.ram→iop.ram 逆経路・`iop_spu2.cpp:636-662`）・libsd ゲストドライバの spu2.ram 内容読取→EE 書戻し経路（極低可能性）・正確な音声 artifact＋fade の知覚要否（聴取確認要）→ **probe 必須**。
