@@ -392,6 +392,12 @@
 
 **組み替え**: 既定 `PS2X_ONLINE_NAV` を `3500:75|4500:75|5500:75` に変更（先頭2回＝charselect到達用のみ不要と実証・確認用STARTは必須）。3層に `-NoNav`/`-NavValue` 追加（`online_seat_launch`/`online_battle_start`/`probe_battle_run`）。**4200切り戻し**: `-StateLoadAt 4200` でも新NAVは有効（asset が charselect を復元するため先頭2回不要は同理）・natural-boot（asset なし）のみ全5回 `-NavValue "1500:75|2500:75|3500:75|4500:75|5500:75"` が必要。
 
+#### 6.18 検証ロジック OFF時コスト結論（2026-12-20 07:21 JST・コード監査＋実測上限）
+
+**結論: 修正後、検証ロジックの OFF 時コストは無視できる（コードで確認＋実測で上限確認）**。棚卸し対象: `PS2X_SPU2_AUDIO_PROBE`（flush 毎 static cached bool の1分岐）／`PS2X_MC_TRACE`（sceMcSync 内 static cached・flag store は完了時のみ）／`mcFirstReadComplete`（load hook 内 atomic acquire・loadPath 設定時のみ）／semantic load 検証（static cached）／`PS2X_LOAD_PROF`＋`PS2X_LOAD_CHAIN_FINAL_REMAINDER`（static cached・集計は LOAD_PROF 時のみ）／`PS2X_SEMANTIC_FULL_CRC`（static cached）／`PS2X_SPU2_ROLLBACK_FADE`（restore 時 cached bool）／`PS2X_ONLINE_CAPTURE_FRAMES`（起動時1回 parse・step 毎 cached config の1分岐）。**修正済（§6.16）**: `PS2X_IOP_RAM_PAGE_PROBE` の per-call `getenv` → cached 化／`[semantic-cap]` 計測の無条件 clock → LOAD_PROF 時のみ。
+
+**実測上限（`probe_offcost_1`・dev・rollback 誘発レシピ・target 8500・両 arm clean）**: 全検証 env ON（LOAD_PROF＋FULL_CRC＋LOAD_CHECK＋MC_TRACE＋AUDIO_PROBE＋FINAL_REMAINDER）vs 全 unset（obs-checksum のみ共通）で step avg **ON 6924-6957µs vs OFF 7164-7174µs** — ON がむしろ低い（実行ノイズ範囲・±3% 以内）。**プローブ群の総オーバーヘッドは測定ノイズ以下**。なお ON arm の `[semantic-cap]` 2438µs は fullCrc hash そのもの（§6.15・既定 OFF で発生しない）。
+
 #### 6.10 semantic rollback harness 回帰確認（2026-12-20 04:55 JST・現行 dev exe）
 
 - **構成**: `docs/ai/tmp/semantic_rollback_regress.ps1`（v5 recipe＋`PS2X_SEMANTIC_ROLLBACK_TEST=1`・T=7100 K=16・asset 4400・dev exe＝SPU2 既定 ON＋page-diff 既定 ON＋probes＋fade 含む現行変更）。
