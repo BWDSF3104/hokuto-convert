@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-18
-**Next Action**: judge2新exe到着・実物検証済（sha256 0B0E2E20…・vendor head 54c3a98=item1+2込・gate RELEASE_OK・57335808B・15:43:16・帰送済）。acq_judge2（新asset asset_vs2p_charselect_p2_judge2.bin＋.cdreg sidecar・DUMP=1・pid 7124・通知駆動）完了後: load@1＋RESTORE=1検証run（vm3_load1・capture 300,9000・ゲート2件・基準(a) f300 PLAYER SELECT・(b)両seat PASS・(c) seat1 vs seat2 checksum一致）→ 全arm再実施のload方式是ユーザー判断待ち（推奨: PASSならload@1＝設計意図306-316行・FAILなら4200フォールバック）→ 全arm interleaved（judge2 exe・ゲート2件・manifest）→ 決定論ゲート → 指標集計（p50/p95/p99・超過率・rollback深度ヒストグラム・窓/分母明記）→ DMA profiling run
+**Next Action**: judge2新exe到着・実物検証済（sha256 0B0E2E20…・vendor head 54c3a98=item1+2込・gate RELEASE_OK・57335808B・15:43:16・帰送済）。acq_judge2＋vm3検証完了: asset取得成功（rdram hash 0x57e882c2989f671d 旧asset一致）もしくし sidecar entries=0（registry空・ゲーム不使用）、vm3（load@1＋RESTORE=1）FAIL確定（LBN 0x109c7d freeze 268行・session=0・timeout kill exit=2・sidecar restore経路は安全動作確認）→ sidecar方式無効・load@1到達不能（freeze=frame-1 context artifact・e4d02c0 diagnosis不完整）→ 全arm load方式ユーザー確認待ち: 推奨＝load 4200で全arm interleaved進行（recorded fallback・ON1/OFF1/ON2実証・judge2 exe・ゲート2件・manifest）vs load@1分岐調査（任意detour・Ghidra 0x29ac2c＋host-state diff）。確認後: 全arm（ON'1→OFF'1→ON'2→OFF'2）→ 決定論ゲート → 指標集計（p50/p95/p99・超過率・rollback深度ヒストグラム・窓/分母明記）→ DMA profiling run
 
 ## 意図 / 背景
 
@@ -461,3 +461,24 @@ VS 2P選択の誤りと同種の「前提未確認のまま結論化」の有無
 **検証 run 準備（vm3_load1・acquire 完了通知後に起動）**: probe wrapper 直呼び（candb 脚本は load 4200＋旧 asset ハードコードのため不使用）・judge2 exe・`-StateLoadAt 1 -StateLoadPath <新asset>`・**`PS2X_CD_REGISTRY_RESTORE=1`**・ゲート2件（`PS2X_GGPO_PHASE_TIMING=1`＋`PS2X_PHASE_TIMING_AGG_MS=0`＋`PS2X_ONLINE_INPUT_LOG=1`）・**capture 300,9000**（設計意図310行: f300＝PLAYER SELECT 証拠・f9000＝battle HUD）・P1Input/P2Input ""（309行: 新方式では menu nav 不要・有害＝seat 既定 START nav chain）・target 22000・LogPrefixBase `vm3_load1`・run manifest（arm_run_manifest.ps1・RESTORE/ゲート env 記録）。**検証基準（5行目・315-316行）**: (a) f300 capture PLAYER SELECT・(b) 両 seat PASS（exit 0・session=1・loopend 22000・inBattle=1）・(c) seat1 vs seat2 checksum 一致（state_checksum_compare・固定窓 16496 ⊂ session 窓・load@1 では battle entry ~1306・session 窓 ~20694 frame）＋副次証拠: `[cd-reg] sidecar restored entries=N frame=1` 行・`sceCdRead unresolved` ゼロ・`[state-load] frame=1 ok=1`。checksum frame は **session 相対**（entry 5505 起点・22000-5505=16495 で実物整合）である点を窓解釈に明記。
 
 **全arm再実施の load 方式＝ユーザー判断待ち（推奨付き）**: 記録contradiction — 377行目「全arm interleaved 再実施・**load 4200**」（load@1 到達不能前提で記述されたフォールバック時の記録）vs 設計意図306-316行「**新方式（load@1）**・全arm new method・365行目の 4200 戻しは『新方式が実行不可と確定した』条件付き」。検証 PASS は到達不能前提を解消する ⇒ 方式選択（4200 vs load@1）は 4 run＋判定比較可能性に影響する方針変更＝**ユーザー判断**（自己判断しない）。**推奨（理由付き）**: 検証 PASS＋新 asset の VS 2P 証拠（acq_judge2 capture）確認後なら **load@1** — 根拠: per-PC 窓の boot/menu 汚染が小さい（pre-load 窓 0）・session 窓が長い（~20694 vs 16495 frame）・設計意図（306-316行・commit 実装済）の復元。不利: 新方式は未検証（検証 run 次第）・新 asset 証拠依存・candb 脚本更新要（StateLoadAt 1・新 asset・capture 300,9000・RESTORE=1）。4200 の利点: 記録済計画どおり・旧 asset（検証済）使用可・脚本変更なし。
+
+### load@1 検証 FAIL 確定＋sidecar 方式無効化（2026-12-19・acq_judge2＋vm3 実物）
+
+**acq_judge2 結果（asset 取得は成功・sidecar は空）**: asset `asset_vs2p_charselect_p2_judge2.bin` 40,620,494B・**rdram hash `0x57e882c2989f671d`＝旧 asset/ON1 と一致**（guest 状態同一・決定論的再取得確認）・sha256 `B7EB71F7…C40B` ≠ 旧 `10B085E0…99E15`（ファイルバイトは相違＝非 guest-state メタデータ差・rdram は同一）。**sidecar `.cdreg` = 24B・`#nextPseudoLbn=1048576`（kCdPseudoLbnStart 既定値）のみ・entries=0** — dump 時点（frame 4200）で `g_cdFilesByKey` は空だった（`[cd-reg] sidecar dumped entries=0` 実物）。acquire run 自体は clean（natural boot・enum 0→1@4623・peer sync timeout は単一 seat のため想定内・dump は成立）。
+
+**root cause 解析（実物コード＋ログ）**:
+1. `g_cdFilesByKey` は **`sceCdSearchFile`（CD.cpp:739）経由でのみ populate** される。本ゲームは boot→charselect→battle 系で **sceCdSearchFile/registerCdFile を一度も呼ばない**（ON1 battle run: sceCdRead/unresolved/cd-reg/registerCdFile **0 行**・acquire run: 5501 まで CD 活動ゼロ）。よって registry は恒常的に空で、sidecar に復元すべきエントリが存在しない。
+2. **`cdImage`（IoPaths）は runtime ソース全体で代入 sites ゼロ**（読み出し getCdImagePath のみ・setIoPaths は normalize のみ）＝「configured CD image」フォールバックは常に空。
+3. ゆえに CD 読取は **両機構とも未解決**で、natural 進行では CD 読取自体が発生しない（ON1/acquire 実証）。
+4. **e4d02c0 の diagnosis（「registry が GameState に転送されない → early load freeze」）は不完整**: registry は元から空（entry 0）＝「転漏」ではなく「ゲームが使用していない」。freeze は registry 欠如ではなく **frame-1 load 固有の artifact**（下記）。
+
+**vm3 検証 run（load@1＋RESTORE=1・judge2 exe・短timeout 180s）＝FAIL 確定**:
+- **sidecar restore 経路は安全実行**（新 judge2 コード動作確認）: `[cd-reg] sidecar restored entries=0 frame=1`（crash なし・0 entry 登録のみ）→ `[state-load] frame=1 ok=1 read_ms=64 load_ms=530 rdram=0x57e882c2989f671d`（load 成功・rdram 一致）。
+- **freeze 実物確認（vm2 と同一）**: `[sceCdRead] unresolved request pc=0x29ac2c ra=0x29ac2c a0=0x109c7d a1=0x10f(271) a2=0x16ba500` ＋ `sceCdRead unresolved LBN 0x109c7d sectors=271 (no mapped file and no configured CD image)` **268 行無限反復**。
+- 終端: seat1 exit=2（timeout kill）・seat2 killed・**session=0・loopend_frames=0**（battle 未到達）・wrapper exit=1・RESULT=FAIL。runner slot 解放確認（プロセス消滅）。
+
+**機構（仮説・未確定）**: loadState は CPU 状態（`m_cpuContext = in.cpu`）含むほぼ完全復元（rdram/scratchpad/IOP RAM/GS VRAM+regs/VIF/DMA/EE timers/TLB/ioRegs/VU0+1 code&data&interpreter/codeRegions/transient/RPC+SIF+audio host/IOP subsystem/RNG/guest heap/EE scheduler・実物 ps2_runtime.cpp:6924-7040）。よって frame-1 load 後 guest は charselect 状態だが、**host 側 runtime context が frame 1（early boot）と frame 4200（natural 進行済）で異なる**ためゲームが natural 進行では発生しない CD 読取経路（0x29ac2c）に分岐する、が有力仮説。正確な機構は **Ghidra 解析（0x29ac2c の関数特定）＋ frame1 vs 4200 host-state diff** を要す（調査 detour・未実施）。
+
+**判定**: **sidecar 方式（item 2）は目的（load@1 freeze 解決）に対して無効** — registry は空（ゲームが不使用）で復元するものが無く、freeze は registry 起因ではない。**load@1 は現行 asset 設計では到達不能**（frame-1 context 分岐・quick fix 不在・load frame は natural 進行点 ~4200 一致が必要で「早期」load は charselect asset と非両立）。**load@4200 は有効（ON1/OFF1/ON2 実証済・recorded fallback）**。item 2 のコード（sidecar dump/restore 経路）は安全動作を確認済み＝将来 registry を使うゲーム/経路には再応用可だが、本ゲーム本線では無効。
+
+**全arm load 方式（更新）**: load@1 到達不能確定により 306-316行の設計意図（load@1）は現行設計では不採用 ⇒ **recorded fallback＝load 4200**（365行目の条件「新方式実行不可」が成立・377行目計画どおり）。推奨＝**load 4200 で全arm interleaved 進行**（判定は 4200 で達成可能・per-PC 窓の boot/menu 汚染は 269行目 caveat 既知・arm 間共通モードで ON vs OFF 差は有効）。load@1 分岐調査は任意 detour（ユーザーが望めば）。**方式是ユーザー確認待ち**（40分規模の run 起動前の checkpoint）。
