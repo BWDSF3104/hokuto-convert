@@ -234,6 +234,14 @@
 
 **フリーズ実測確認（2026-12-20 01:31 JST ユーザー指摘・見た目でなく実測）**: 実行中ランナーなし（`ps2EntryRunner` プロセス不在）。`earlyload_smoke_2` の zero arm は**実フリーズ確定**: seat1/seat2 とも `[scene-trace] frame=0` のみでフレームカウンタ非進行・`sceCdRead unresolved LBN 0x109c7d sectors=271`（pc=0x29ac2c）**263／266 回反復**・180s timeout kill（exit 2・session=0・loopend=0）。pre4200 arm は PASS（loopend 6000・battle entry 5505）。原因の到達範囲: `sceCdRead`（`CD.cpp:260`）は host 解決が `g_cdFilesByKey`（`sceCdSearchFile` 経由のみ populate・両 arm とも 0 回）または未設定の `cdImage` のみで、解決不能時は guest リトライ＝画面フリーズ。guest が自然進行（4200→）ではこの CD 読取分岐に入らず、早期 load 後は初 step で入る＝**復元漏れの host 側状態（IOP emulator／scheduler 内部）か guest 側フラグ**の切り分けには Ghidra 0x29ac2c＋frame0 vs 4200 host-state diff が必要（未実施・朝判断）。既存手順上の対処: 既定 4200 維持＋pre-loop 経路は `loadAt==0` 明示時のみ＝既定では到達不能。**並行作業**: .114 に `earlyload_judge_114` 判定ビルド投入（detached・precheck-114 PASS・child 15520・main.cpp 変更の release ビルド検証）。
 
+#### 6.5 SPU2 既定 ON 化＋バースト反映＋次対象（2026-12-20 01:36 JST ユーザー決定）
+
+**決定**: SPU2 skip を**既定 ON**（根拠: §6.3 A/B PASS・決定論ゲート 3/3・step+save 12.062→11.441ms・-5.2%）。切り戻し: `PS2X_SPU2_RAM_SAVE_SKIP=0`（明示のみ無効化・未設定／他値＝ON）。実装: nested `d3d7e98`（`spu2RamSaveSkipEnabled` 既定反転）＋mirror 同期・高速事前チェック `spu2defaulton_precheck_1_build` exit 0。早期ロードは既定 4200 維持・フリーズ原因調査は後回し（ユーザー決定）。
+
+**バースト反映**（perf-goal decision 正典へ追記・照合値更新）: SPU2 ON 実測 step 7.527ms／save 3.914ms（2seat 同一 PC・seat1）→ step+save **11.441ms**。D=0（単発）11.441 ≤ 16.67 ✓／D=1 22.882 > 16.67 ✗（load 5.517ms n=1 包含では D=1 は 28.4ms・n=1 のため分布未確定・per-PC step は 2seat 同一 PC 競合値で実対戦より過大の caveat 継続）。**SPU2 単独では不足分を閉じない**＝次対象（BASE_INTERVAL）で save を更に削減する前提。
+
+**次対象選定**: **候補 #1 `PS2X_GGPO_BASE_INTERVAL`（既定 10 → 60 の再検証）**。env 引数化済み（`ggpoBaseInterval()`・clamp [1,240]・ring は N から導出 `ggpoStateRingSlotsFor`・`[ggpo:cfg]` ログ）。過去実測（2026-12-16・カウンタ basis・正味 +0.161〜+0.211ms/F ≥ 不足 0.12・決定論ゲート PASS）は旧スタック。現行スタック（SPU2 既定 ON・earlyload exe）での再検証: N=10 vs N=60・同一 judge exe・SAVE_PROFILE・target 22000・timeout 900s・カウンタ実測（saveFull/Delta n×avg・load n×avg・session 16496 正規化）＋決定論ゲート（seat1 vs seat2・N10 vs N60 checksum）。既定化は推奨付き記録のみ（朝報告へ）。除外: F1+DELTA（判定 reject 済み）／IOP `owned` bitmap（F1+DELTA と同系・reject）／IOP `m_ram`（実 RAM・削減不能）／saveFull 頻度は BASE_INTERVAL と同一 knob／checksum（本番未使用）／step dispatch（候補 B/C 閉鎖）。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:

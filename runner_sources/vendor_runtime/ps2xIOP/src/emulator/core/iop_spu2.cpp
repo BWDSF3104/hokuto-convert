@@ -10,15 +10,22 @@ namespace ps2x::iop::detail
     {
         constexpr uint32_t kRamMask = IopSpu2::kRamWords - 1u;
 
-        // PS2X_SPU2_RAM_SAVE_SKIP (default OFF, task 2026-12-19-native-first-
-        // audit-replan §6.3): when present, spu2.ram (2MB audio-only sample
-        // buffer) is omitted from save/restore. EE state (rdram) is unaffected
-        // (spu2.ram is read/written only by SPU2 and IRQ depends on core
-        // state, not ram contents); rollback restores stale audio samples.
-        // Presence-based, resolved once at first use (no hot-path overhead).
+        // PS2X_SPU2_RAM_SAVE_SKIP (default ON since 2026-12-20 user decision,
+        // task 2026-12-19-native-first-audit-replan §6.3): spu2.ram (2MB
+        // audio-only sample buffer) is omitted from save/restore. EE state
+        // (rdram) is unaffected (spu2.ram is read/written only by SPU2 and
+        // IRQ depends on core state, not ram contents); rollback restores
+        // stale audio samples. A/B evidence: determinism gate 3/3 PASS,
+        // step+save 12.062 -> 11.441 ms (-5.2%). Rollback path: set
+        // PS2X_SPU2_RAM_SAVE_SKIP=0 to restore the save/restore behavior.
+        // Resolved once at first use (no hot-path overhead).
         bool spu2RamSaveSkipEnabled()
         {
-            static const bool enabled = std::getenv("PS2X_SPU2_RAM_SAVE_SKIP") != nullptr;
+            static const bool enabled = []()
+            {
+                const char *v = std::getenv("PS2X_SPU2_RAM_SAVE_SKIP");
+                return !(v != nullptr && v[0] == '0' && v[1] == '\0');
+            }();
             return enabled;
         }
 
