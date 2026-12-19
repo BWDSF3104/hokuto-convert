@@ -62,6 +62,9 @@ namespace ps2x::iop::detail
     {
         m_pageProbeCounts.assign(RamSize / 4096u, 0u);
         m_pageProbeTotalWrites = 0;
+        // Page-diff: full state reinit => every page dirty (first capture full).
+        m_pageDirty.assign(RamSize / 4096u, 1u);
+        m_pageDirtyCount = RamSize / 4096u;
         std::fill(m_ram.begin(), m_ram.end(), uint8_t{0});
         std::fill(m_owned.begin(), m_owned.end(), uint8_t{0});
         m_ownedDirty = true;
@@ -78,7 +81,31 @@ namespace ps2x::iop::detail
 
     void IopMemory::captureState(IopMemorySnapshot &out, bool skipOwned) const
     {
-        out.ram = m_ram;
+        // PS2X_IOP_RAM_PAGE_DIFF: copy only dirty 4 KB pages (probe showed
+        // p99=46/512 pages in the battle window) and consume the dirty set.
+        out.ramDirtyPages.clear();
+        out.ramDeltaData.clear();
+        if (std::getenv("PS2X_IOP_RAM_PAGE_DIFF") != nullptr &&
+            m_pageDirty.size() == RamSize / 4096u)
+        {
+            out.ram.clear();
+            for (uint32_t page = 0; page < m_pageDirty.size(); ++page)
+            {
+                if (m_pageDirty[page])
+                {
+                    out.ramDirtyPages.push_back(page);
+                    out.ramDeltaData.insert(out.ramDeltaData.end(),
+                                            m_ram.begin() + static_cast<size_t>(page) * 4096u,
+                                            m_ram.begin() + (static_cast<size_t>(page) + 1u) * 4096u);
+                }
+            }
+            std::fill(m_pageDirty.begin(), m_pageDirty.end(), 0u);
+            m_pageDirtyCount = 0;
+        }
+        else
+        {
+            out.ram = m_ram;
+        }
         out.ownedDirty = m_ownedDirty;
         if (skipOwned && !m_ownedDirty)
         {
@@ -141,11 +168,44 @@ namespace ps2x::iop::detail
 
     void IopMemory::restoreState(const IopMemorySnapshot &in, bool skipOwned)
     {
-        // Fixed-size buffers are restored in place so IopSpu2::m_iopRam's alias stays valid.
-        if (in.ram.size() == m_ram.size())
-            std::copy(in.ram.begin(), in.ram.end(), m_ram.begin());
+        // PS2X_IOP_RAM_PAGE_DIFF delta captures: apply only the stored dirty
+        // pages in place (alias stays valid); untouched pages inherit live RAM.
+        // The dirty set is reset because capture consumed it (resim-safe).
+        if (m_pageDirty.size() == RamSize / 4096u)
+        {
+            std::fill(m_pageDirty.begin(), m_pageDirty.end(), 0u);
+            m_pageDirtyCount = 0;
+        }
+        if (!in.ramDirtyPages.empty())
+        {
+            if (in.ramDeltaData.size() == in.ramDirtyPages.size() * 4096u)
+            {
+                for (size_t i = 0; i < in.ramDirtyPages.size(); ++i)
+                {
+                    const uint32_t page = in.ramDirtyPages[i];
+                    if (page < m_ram.size() / 4096u)
+                    {
+                        std::copy(in.ramDeltaData.begin() + i * 4096u,
+                                  in.ramDeltaData.begin() + (i + 1u) * 4096u,
+                                  m_ram.begin() + static_cast<size_t>(page) * 4096u);
+                    }
+                }
+            }
+            // Delta capture with no pages (empty list) falls through: live RAM
+            // is already at the captured state (no writes since last capture).
+        }
+        else if (in.ram.empty())
+        {
+            // Page-diff capture with zero dirty pages: inherit live RAM.
+        }
         else
-            m_ram = in.ram;
+        {
+            // Fixed-size buffers are restored in place so IopSpu2::m_iopRam's alias stays valid.
+            if (in.ram.size() == m_ram.size())
+                std::copy(in.ram.begin(), in.ram.end(), m_ram.begin());
+            else
+                m_ram = in.ram;
+        }
         if (!skipOwned && !in.owned.empty())
         {
             // PS2X_REMAINDER_DELTA: skipOwned inherits the live bitmap (remDeltaMask
@@ -393,6 +453,19 @@ namespace ps2x::iop::detail
                 }
                 m_pageProbeTotalWrites += size;
             }
+            if (std::getenv("PS2X_IOP_RAM_PAGE_DIFF") != nullptr &&
+                m_pageDirty.size() == RamSize / 4096u)
+            {
+                for (uint32_t page = phys >> 12u;
+                     page <= (phys + static_cast<uint32_t>(size) - 1u) >> 12u; ++page)
+                {
+                    if (!m_pageDirty[page])
+                    {
+                        m_pageDirty[page] = 1u;
+                        ++m_pageDirtyCount;
+                    }
+                }
+            }
         }
         return true;
     }
@@ -415,6 +488,19 @@ namespace ps2x::iop::detail
                     ++m_pageProbeCounts[page];
                 }
                 m_pageProbeTotalWrites += size;
+            }
+            if (std::getenv("PS2X_IOP_RAM_PAGE_DIFF") != nullptr &&
+                m_pageDirty.size() == RamSize / 4096u)
+            {
+                for (uint32_t page = phys >> 12u;
+                     page <= (phys + static_cast<uint32_t>(size) - 1u) >> 12u; ++page)
+                {
+                    if (!m_pageDirty[page])
+                    {
+                        m_pageDirty[page] = 1u;
+                        ++m_pageDirtyCount;
+                    }
+                }
             }
         }
         return true;

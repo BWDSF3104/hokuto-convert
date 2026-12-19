@@ -94,6 +94,23 @@ namespace ps2x::iop::detail
                 ++m_pageProbeTotalWrites;
             }
         }
+        // PS2X_IOP_RAM_PAGE_DIFF=1 (presence; default OFF): mark the 4 KB page
+        // containing phys dirty so captureState copies only dirty pages.
+        // Consumed (cleared) by captureState; restore resets the set, keeping
+        // save decisions deterministic under re-sim.
+        void notePageDirty(uint32_t phys) const
+        {
+            static const bool enabled = std::getenv("PS2X_IOP_RAM_PAGE_DIFF") != nullptr;
+            if (enabled && m_pageDirty.size() == RamSize / 4096u)
+            {
+                const uint32_t page = phys >> 12u;
+                if (!m_pageDirty[page])
+                {
+                    m_pageDirty[page] = 1u;
+                    ++m_pageDirtyCount;
+                }
+            }
+        }
         void write8(uint32_t address, uint8_t value)
         {
             const uint32_t phys = address & PhysicalMask;
@@ -103,6 +120,7 @@ namespace ps2x::iop::detail
                 m_owned[phys] = 1u;
                 m_ownedDirty = true;
                 notePageWrite(phys);
+                notePageDirty(phys);
                 return;
             }
             write8Slow(address, value);
@@ -117,6 +135,7 @@ namespace ps2x::iop::detail
                 m_owned[phys + 1u] = 1u;
                 m_ownedDirty = true;
                 notePageWrite(phys);
+                notePageDirty(phys);
                 return;
             }
             write16Slow(address, value);
@@ -130,6 +149,7 @@ namespace ps2x::iop::detail
                 std::memset(m_owned.data() + phys, 1, sizeof(value));
                 m_ownedDirty = true;
                 notePageWrite(phys);
+                notePageDirty(phys);
                 return;
             }
             write32Slow(address, value);
@@ -201,6 +221,10 @@ namespace ps2x::iop::detail
         // PS2X_IOP_RAM_PAGE_PROBE diagnostics (mutable: captureState is const).
         mutable std::vector<uint32_t> m_pageProbeCounts;
         mutable uint64_t m_pageProbeTotalWrites = 0;
+        // PS2X_IOP_RAM_PAGE_DIFF dirty-page set (mutable: captureState is const
+        // and consumes it).
+        mutable std::vector<uint8_t> m_pageDirty;
+        mutable uint32_t m_pageDirtyCount = 0;
         std::vector<uint8_t> m_scratch;
         std::unordered_map<uint32_t, uint32_t> m_hardware;
         std::vector<Allocation> m_allocations; // sorted by address
