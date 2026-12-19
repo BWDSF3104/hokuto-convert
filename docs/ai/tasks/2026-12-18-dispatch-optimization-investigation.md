@@ -314,3 +314,32 @@ VS 2P選択の誤りと同種の「前提未確認のまま結論化」の有無
 **arm 間条件の判定（項目2）**: 新方式は pre-load 窓が 0（旧方式は 0-4200 の title/menu/charselect 進行を伴う）ため per-PC 総和・timing 窓の構成が異なる ⇒ **arm 間条件は変わる**。実行中の candb ON1（旧方式）は**停止せず判定に使わない**（ユーザー指示どおり途中停止しない）。新方式で全 arm（ON1'→OFF1→ON2→OFF2）をやり直す。
 
 **検証（項目3・runner 直列待ち）**: ON1 完了通知後に新方式 probe run を投入し、(a) frame 300 capture で PLAYER SELECT、(b) 両 seat PASS、(c) 決定論（checksum）を確認してから A/B 全 arm を投入する。DMA profiling run も新方式（load 1・capture 300,9000）で実行。
+
+### 一時停止指示と撤回・vm1 FAIL 記録（2026-12-19 14:2x・状態記録）
+
+**経緯（実物）**: 14:27 に「現在の作業をすべて停止」指示が届き状態記録を実施しかけたが、14:28 に**停止指示は誤り・従わないでください**と撤回された（commit コマンドはユーザー中断で未適用＝HEAD 925e722 のまま）。vm1_run は停止指示の干渉で seat exit=-1・session=0・loopend 0・exit 1（elapsed 8m15s）＝**新方式の失敗ではなく停止由来の FAIL**。vm1 の partial ログは判定不使用。作業は撤回どおり継続する。
+
+**完了済み**:
+
+- 候補B `PS2X_DISPATCH_FAST_MECH` 実装＋compile check＋.114 judge build 完了＋帰送（sha256 `32b64f20…` 一致）＋run-exe gate RELEASE_OK。
+- f-1 `PS2X_REMAINDER_F1` 実装＋compile check＋OFF/ON probe（off3/on3/off5 clean）＋決定論ゲート PASS＋**判定 reject 記録**（owned static で両 arm 同 skip・save 効果は OFF 間ばらつきが包含・skip カウンタ不在）。既定 OFF 据え置き。
+- DMA profiling `PS2X_DMA_PROF` 実装＋compile check（**run 未実施**）。
+- VS 2P asset 取得＋検証（acq3: menu VS 2P ハイライト＋charselect CHALLENGER×2/2P 面板）＋メニュー自動連打モデル訂正＋mode 切り分け更新（旧 asset = VS 2P・上限 0.897ms/frame は VS 2P 有効値）。
+- 実装・結論の前提監査 6 項目（すべて問題なし・f-1 判定実行待ちのみ未確認明記）。
+- log prefix 衝突恒久対策（wrapper `-LogPrefixBase`＋slug 固有 prefix）。
+- state-load 方式是正（既定 StateLoadAt=1・P1Input ""・capture 300,9000）＋制約実物特定（main.cpp:2636 loadAt!=0・session/csync は loop 前）＋arm 間条件変更判定（ON1 旧方式判定不使用・全 arm 新方式で再実施）。
+- .114 build 実状態確認（完了 8:40・poller 死亡で帰送未実施だった実態）＋帰送＋gate。
+- 記録 commit/push 複数（最新は本停止記録込み）＋`agents_pointer_check` 結果 OK を各ラウンドで確認。
+
+**未完了（作業継続・順次実行）**:
+
+- 新方式検証 probe: vm1 は停止由来 FAIL（上記）で未検証。**vm2（load@1）を再投入**し、検証 (a)(b)(c) を実施。
+- 候補B A/B 全 arm 新方式（ON1'→OFF1→ON2→OFF2 interleaved）: 未投入（ON1 旧方式是正済み・判定不使用）。
+- 新方式決定論ゲート（state_checksum_compare ON arm 間/OFF arm 間/ON vs OFF cross）。
+- DMA profiling run 新方式＋GS/DMA 削減 follow-up 候補記録（効果見込み＋決定論リスク付き・実装しない）。
+
+**判断待ち（ユーザー）**:
+
+- 実行順序は既定どおり新方式検証 → 候補B A/B 全 arm → 決定論ゲート → DMA run（停止指示撤回により継続・ユーザー判断待ちではない）。
+- 候補B の既定化（A/B 結果待ち）。
+- 恒久判断: 周期checksum N=10 実装／GS/DMA 削減 follow-up／ホールパンチ外部テスト／コントローラ実装／配布パッケージ再作成／stall Phase 3 再開／AGENTS.md stale 参照（pcs2- vs pcsx2-・write-protected）修正。
