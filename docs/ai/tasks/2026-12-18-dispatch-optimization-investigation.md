@@ -1,8 +1,8 @@
 # dispatch 最適化調査（性能主線・online step 支配項 5.095ms/F の削減）
 
-**Status**: 進行中
+**Status**: 進行中（GS/DMA削減クローズ: ユーザー決定 2026-12-19 17:41 — 候補①bookkeeping閉じる/追わない/per-operation profiling開始しない・decisions/2026-12-19-gs-dma-reduction-not-pursued.md・判断待ちから除外・DMA_PROF観測ゲート残置/削減コード未実装のため削除不要）。性能目標是正（カクつかない速度）との併走継続・次に掘る場所の提示（バースト評価観点）記録済: 掘り#1 rollback loadState計測（D=1適合判定前提）→#3 percentile案A（実超過率定量）→#2 depth サンプル増/depth6帰属（stall/pacing線）→#4 step削減（ギャップ定量化後・大規模工数）。task「GS/DMA削減 追わない・クローズ＋次に掘る場所の提示」節参照
 **Date**: 2026-12-18
-**Next Action**: 性能目標の表現是正完了（ユーザー決定 2026-12-17指摘/2026-12-19再確認・正典: decisions/2026-12-19-perf-goal-rollback-stutter-free.md）: 目標=「ロールバック実行してもカクつかない速度」（定常60fps維持は必要条件・参考換算で十分条件ではない・旧「ノートPC級60fps維持」superseded）。評価基準=step/save ms/frame＋ロールバック再実行バースト(load+depth再実行+新規frame)≤16.67ms＋depth分布＋p95/p99・予算超過率。現行実測算出（judge2 OFF arm・battle窓W=16496・step+save 7.703ms）: (D+1)×(step+save)→予算内最大depth=1（D=1:15.41msぎり/D=2:23.11ms✗）・save=0でもD≤1.54（step硬い律速）・観測depth(2×1/6×3)は全て予算超過=カクつく（目標未達・depth6回避にstep≤1.23ms -81%必要）・p95/p99算出不可（per-frame不明・別run案待ち）・load(caveat: MB級state・rollback loadState未計測・D=1余裕1.26msはload消費され得る)。候補①bookkeeping静的解析の本基準評価=意味なし（host側~µsはstep 6.548に対し無視できる・fitting depth D=1不変・観測depthカクつきに寄与せず・上限0.685全除去でもD=2依然✗）→実装未承認のまま非推奨確認。正典整合: runbook§2.0a評価基準整合済・履歴記録（approach-native-rethink:19既往/perf-investigation:103/ggpo-battle-integration§9.2旧数値/ggpo-online-stage/ac-style/nat-external-test-prep/launcher-ggpo-mode）は書き換えずdecisions＋本taskが現行基準権威・AGENTS/backlog/tsv/todo古い目的表現なし。残判断待ち: percentile別run案（A:バッファ化judge3/B:集約モード）／rollback loadState計測（follow-up）／候補①実装（非推奨）／GS/DMA候補。実行順序全工程完了済。
+**Next Action**: ユーザー判断待ち: percentile別run案（A:バッファ化judge3/B:集約モード・推奨案A）／rollback loadState計測（掘り#1推奨・per-load timing計装＋計測run）／per-PC branch_pre span分解（候補B追及・未着手）。GS/DMA削減=クローズ済（判断待ちから除外・再判断条件はdecision参照）。実行順序全工程完了済。次に掘る場所の提示はtask file該当節（推奨順序: load計測→percentile→depth帰属→step削減）
 
 ## 意図 / 背景
 
@@ -342,7 +342,9 @@ VS 2P選択の誤りと同種の「前提未確認のまま結論化」の有無
 
 - 実行順序は既定どおり新方式検証 → 候補B A/B 全 arm → 決定論ゲート → DMA run（停止指示撤回により継続・ユーザー判断待ちではない）。
 - ~~候補B の既定化（A/B 結果待ち）~~ → **決着（ユーザー決定 2026-12-19 17:26 JST）: 非既定化・env `PS2X_DISPATCH_FAST_MECH` 既定 OFF 維持・コード削除なし・追及実装（per-PC branch_pre span 分解）は開始しない（判断待ち）**。判断待ちから除外。詳細: `docs/ai/decisions/2026-12-19-candidate-b-fast-mech-not-default.md`。
+- ~~GS/DMA 削減候補（①bookkeeping／②③host 効率）の実装着手／per-operation profiling~~ → **決着（ユーザー決定 2026-12-19 17:41 JST）: 追わない・候補①bookkeeping クローズ・per-operation profiling 開始しない**。判断待ちから除外。詳細: `docs/ai/decisions/2026-12-19-gs-dma-reduction-not-pursued.md`。DMA_PROF 計装（既定 OFF・observation-only）は観測ゲートとして残置・削減コード未実装のため削除不要。
 - percentile 別run案（案A バッファ化 judge3／案B 集約モード）は**引き続きユーザー判断待ち**（未実施）。
+- rollback loadState 計測（follow-up・掘り#1 推奨）は**ユーザー判断待ち**（per-load timing 計装＝コード変更要・未実施）。
 
 ### vm2 freeze と CD レジストリ制約（frame 1 load は実行不可・2026-12-19 実物＋コード）
 
@@ -400,7 +402,7 @@ VS 2P選択の誤りと同種の「前提未確認のまま結論化」の有無
 - **従来記録 save ~1.2ms/frame との整合**: 従来基準 = judge exe の full+delta amortize（task 2026-12-16-perf-shortfall-candidates:819: saveFull 4403/9 ≈ 489µs/frame ＋ saveDelta 955 ≈ **1.44ms/frame** 級・本 campaign judge exe off1 = saveDelta 922×0.900/1000 = 0.83 ＋ saveFull 4420×0.100/1000 = 0.44 ⇒ **1.27ms/frame** で整合）。**dev exe の 2.693ms/frame は LTCG 無しの別 exe であり従来基準と比較不能**（exe 差で ~3 倍）。f-1 reject 結論は同一 exe（dev）内の OFF/ON 差（-335µs/save × 0.9 ≈ -0.30ms/frame） basis なので影響なし。
 - **ns/branch → ms/frame**: ms/frame = (avg_ns/branch × n_branch / W) / 1e6。例: 810 ns/branch × (183744200/16496 ≈ 11139 branch/frame) / 1e6 = **9.02 ms/frame**（battle dispatch 全分・機構分は branch_pre のみで別算出）。
 - **混同注意**: µs/save と ms/frame は「1 save あたり」と「1 frame あたり」。1 ms/frame = 1000 µs/frame。save/frame ≠ 1（n_save/W ≈ 0.9）なので avg_us をそのまま 1/1000 して ms/frame と呼ばない。
-- 恒久判断: 周期checksum N=10 実装／GS/DMA 削減 follow-up／ホールパンチ外部テスト／コントローラ実装／配布パッケージ再作成／stall Phase 3 再開／AGENTS.md stale 参照（pcs2- vs pcsx2-・write-protected）修正。
+- 恒久判断: 周期checksum N=10 実装／GS/DMA 削減 follow-up（**2026-12-19 クローズ・追わない: decisions/2026-12-19-gs-dma-reduction-not-pursued.md**）／ホールパンチ外部テスト／コントローラ実装／配布パッケージ再作成／stall Phase 3 再開／AGENTS.md stale 参照（pcs2- vs pcsx2-・write-protected）修正。
 
 ### 性能指標集計の準備（2026-12-19 ユーザー指示・judge2 build 待ち・runner/vendor 非変更）
 
@@ -634,7 +636,7 @@ VS 2P選択の誤りと同種の「前提未確認のまま結論化」の有無
 
 **総合評価**: DMA submit 1.73 ms/frame（step ~26%）のうち、**安全な削減余地は主として bookkeeping（0.685 ms/frame・上限・低〜中リスク・IO 書込精査必須）**。gif/vif ペイロード（1.045 ms/frame・60.4%）は **ゲーム駆動（high risk）** で、量削減は GS/VU セマンティクス変化 → 非推奨（決定論ゲート＋解析なしでは）。**大きな安全削減は一見せず** — 現実的なheadroom は bookkeeping 部（上限 0.685・現実にはより小さい）＋限定的な host 効率。**候補の実装はしない**（ユーザー判断待ち・本記録は follow-up 候補の特定まで）。
 
-**判断待ち（残・本記録でも不変）**: GS/DMA 削減候補（①bookkeeping／②③host 効率）の実装着手はユーザー判断待ち。**percentile 別run案**（案A バッファ化 judge3／案B 集約モード）は引き続きユーザー判断待ち。**候補B 既定化は決着済（非既定・decisions/2026-12-19-candidate-b-fast-mech-not-default.md）**。
+**判断待ち（残・本記録でも不変）**: GS/DMA 削減候補（①bookkeeping／②③host 効率）の実装着手はユーザー判断待ち。**percentile 別run案**（案A バッファ化 judge3／案B 集約モード）は引き続きユーザー判断待ち。**候補B 既定化は決着済（非既定・decisions/2026-12-19-candidate-b-fast-mech-not-default.md）**。【superseded 2026-12-19 17:41: GS/DMA 削減候補＝**クローズ・追わない・判断待ちから除外**（decisions/2026-12-19-gs-dma-reduction-not-pursued.md・per-operation profiling 開始しない）。残判断待ち＝percentile 別run案＋rollback loadState 計測＋per-PC branch_pre span分解（候補B追及・未着手）】
 
 **実行順序（343行目）の完了**: 新方式検証（load@1 FAIL→4200 fallback）→ 候補B A/B 全 arm（4/4 PASS）→ 決定論ゲート（8/8 PASS）→ DMA profiling run（完了＋候補記録）＝**全工程完了**。残はユーザー判断待ち（GS/DMA 候補実装・percentile 別run・その他恒久判断項目）のみ。
 
@@ -709,3 +711,34 @@ bookkeeping（submit−process）＝ 以下（時系列）:
 - ⇒ **候補①は本基準では意味なし・実装未承認のまま（非推奨確認）**。
 
 **正典整合（過去経緯は書き換えない・現行基準が分かる形）**: 現行基準の正典＝`decisions/2026-12-19-perf-goal-rollback-stutter-free.md`＋本節。**整合済**: `reference/semantic-evidence-probe-runbook.md` §2.0a 評価基準（旧「ノートPC級 60fps 維持」→ 現行基準参照＋ロールバックバースト基準追加）／本 task。**書き換えない（履歴・現行基準は decisions＋本節が権威）**: approach-native-rethink:19「ノートPC級目標（既往）」（既往マーク済・burst モデル :17 は現行有効）／perf-investigation:103「実質目標 2026-12-15」（履歴）／ggpo-battle-integration §1 goal#5・§9.2「60fps 達成可」（旧 step 2.9ms ベース設計記録・§0 21行目「60fps は条件ではない」整合済）／ggpo-online-stage:13/1758/3796（:1758 本基準接近済）／ac-style:131（調査記録・未確認マーク済）／nat-external-test-prep:42（テスト準備前提）／launcher-ggpo-mode:12（task 記録）。**AGENTS.md/backlog/current-task.tsv/todo: 古い目的表現の現行基準記述なし（grep 確認済）→ 変更不要**。
+
+### GS/DMA 削減 追わない・クローズ＋次に掘る場所の提示（2026-12-19 17:41 JST ユーザー決定・判断待ちから除外）
+
+**ユーザー決定（2026-12-19 17:41 JST）**: **候補① submitDmaSend bookkeeping は閉じる。GS/DMA 削減は追わない。per-operation profiling（bookkeeping 分解計装）は開始しない。** 理由（静的解析 commit 42485a1）: 除去可能な host 側は ~µs オーダーと限定的／大半は guest 観測可能・必須（IO 書込＝DMA チャネル状態・dispatchIrq＝**guest IRQ ハンダ実行**・完了 cause＝割込セマンティクス）／候補②③（gif/vif host 効率）見込み小・**ペイロード量削減は high risk**（GS/VU セマンティクス変化）。正典: `docs/ai/decisions/2026-12-19-gs-dma-reduction-not-pursued.md`。
+
+**性能目標是正（20261219-174036・目標＝「ロールバック実行してもカクつかない速度」・正典 `decisions/2026-12-19-perf-goal-rollback-stutter-free.md`）との併走**: 本クローズは GS/DMA host 側の.safe 削減余地が限定的であること（律速は step guest 実行）を確定したものであり、性能目標の追跡（カクつかない速度の到達）は継続する。**実装の既定化・方針変更はユーザー判断のまま**（本節は判断材料の提示まで）。
+
+**適用（正典入口整合・本ターン）**:
+- **decisions 新規**: `docs/ai/decisions/2026-12-19-gs-dma-reduction-not-pursued.md`（決定・理由4項目・影響と関連記録・再判断条件・先例整合）。
+- **本 task**: §判断待ちリスト（GS/DMA 候補＝決着マーク＋decision 参照・rollback loadState 計測＝判断待ち明記）／5行目ヘッダ（残判断待ち更新）／403行目恒久判断リスト（GS/DMA follow-up クローズ注記）／637行目判断待ち記述（superseded 注記）。
+- **current-task.tsv**: task_manager 経由で更新（残判断待ち＝percentile 別run案・rollback loadState 計測・per-PC branch_pre span分解）。
+- **backlog**: GS/DMA 削減の該当項目なし（grep 確認済）→ 更新不要。AGENTS.md 該当記載なし（grep 確認済）→ 更新不要。
+- **perf-goal decision**: 候補①評価節にクローズ注記追加（正典整合・履歴は書き換えない）。
+- **コード**: 削減コード未実装→削除不要。DMA_PROF 計装（`PS2X_DMA_PROF`・observation-only・既定 OFF・vendor `18ecd51` ⊂ judge2 head `54c3a98`）は観測ゲートとして残置。
+- **per-operation profiling**: 開始しない（ユーザー指示・候補① pursuing 前提も本決定により開始しない）。
+
+**次に掘る場所の提示（再実行バースト評価の観点・depth 分布／load/step/save 内訳／p95/p99・予算超過率）**:
+
+バーストモデル（確立済・`reference/approach-native-rethink-design.md:17`）: **(D+1)×(step+save) ≤ 16.67ms**。現行 step+save=7.703ms（step 6.548・85%／save 1.155・15%）→ **予算内最大 depth=1**（D=1: 15.41ms ぎり✓・余裕 1.26ms）／**観測 depth {2×1, 6×3}（n=4・INPUT_LOG）は全て予算超過＝カクつく（目標未達）**。
+
+| 評価観点 | 現状（実測） | ギャップ（未解） | 次に掘る場所 |
+|---|---|---|---|
+| **load/step/save 内訳** | step 6.548（85%・**硬い律速**・save=0 でも D≤1.54→D=1）／save 1.155（15%）／step+save 7.703 | **load 未計測**（`[ggpo:timing] load n=0`・state MB 級→ D=1 余裕 1.26ms を load が消費し得る） | **掘り#1: rollback loadState 計測** — per-load timing 計装（コード変更・observation-only・env ゲート）＋計測 run。**D=1 が実際に予算内か**の判定前提。ユーザー判断要 |
+| **depth 分布** | 観測 {2×1, 6×3}（n=4・depth 6 優位 75%）・全て予算超過 | 観測 depth でカクつかなくするには step≤4.41（D=2・-33%）或は ≤1.23（D=6・-81%）— **host 側 micro-opt では到達不能**（GS/DMA クローズ済・律速は guest 実行） | **掘り#2: depth サンプル増＋depth6 帰属** — サンプル増はコード変更不要（INPUT_LOG 計装済・run 追加で分布幅）／depth6 帰属＝**stall・pacing 脆弱性線**（task 2026-12-17-stall-vulnerability-investigation 接続）。観測 depth でのカクつき回避は「step 根本削減」或は「depth 抑制（pacing）」のいずれか |
+| **p95/p99・予算超過率** | **算出不可**（判定arm PHASE_TIMING OFF・min/avg/max のみ）／超過率（観測 depth 基準）=100% | per-frame 分布不明→**evidence-based な step ターゲティング不可** | **掘り#3: percentile 別run（推奨 案A）** — 案A＝phase:adv バッファ化＋judge3 build（per-frame サンプルの唯一の実用経路・observation-only・~40分 build）／案B＝集約モード AGG_MS>0（窓平均のみ・percentile 不可）。ユーザー判断要（build＋run） |
+| **step 律速（横断）** | step＝guest 実行 6.548ms（硬い律速・85%）／dispatch＝step の 79%（5.095ms）・**候補B 飽和**（benefit 不在・非既定）／hot 小ユーティリティ分散（上位3≈27.7%・単一 hotspot :not） | GS/DMA host 側 safe 削減は**クローズ**（~µs オーダー）→ 残 step レバー＝**guest 実行効率そのもの** | **掘り#4: step 削減（ギャップ定量化後）** — per-PC branch_pre span 分解（候補B追及・判断待ち・未着手）或は recompilation 品質。-33%〜-81% は大規模工数→**掘り#1/#3 の計測でギャップを定量化してから判断** |
+
+**推奨順序（理由付き・判断はユーザー）**: **掘り#1 load 計測 → 掘り#3 percentile（案A）→ 掘り#2 depth サンプル増／帰属 → 掘り#4 step 削減（ギャップ定量化後）**。
+- **理由**: load は D=1 ですら無効化し得る唯一の未計測構成要素（現行「ぎり✓」は load 無視depend）→ 先に計測して D=1 適合を確定。percentile は実超過率を定量し evidence-based ターゲティングの前提。depth 帰属はカクつき回避経路が「step 削減」か「depth 抑制（pacing）」かを決定 — 観測 depth 6 は step -81% 必須（到達不能）のため **depth 抑制（stall/pacing 線）が現実的な方向**。step 削減は大規模工数で計測後に判断。
+- save 側再設計（backlog「朝の判断材料」: spu2.ram 省略 ~0.2ms/save 等）は **D=2 未満には不十分**（save=0 でも D=1）— 単独では目標に寄与しない（記録のみ・別途判断）。
+- **実装の既定化・方針変更はユーザー判断のまま**（本提示は判断材料・自己判断で着手しない）。

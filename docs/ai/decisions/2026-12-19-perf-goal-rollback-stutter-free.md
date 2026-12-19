@@ -48,7 +48,7 @@ online step/save の ms/frame に加え、以下を評価基準とする：
 - **現実的除去量（host infra ~µs オーダー・静的見積り）は step 6.548ms に対して無視できる** → step 変化ほぼなし → **fitting depth は D=1 のまま不変**・観測 depth（2〜6）のカクつきに寄与しない。
 - **.bookkeeping 上限 0.685ms を全除去しても**（現実的でないが上限試算）: step 6.548→5.863・step+save 7.018 → D=1: 14.04ms（ぎり）／D=2: 21.05ms（**依然 ✗**）→ **fitting depth 不変（D=1）**。
 - 観測 depth 6 でカクつかなくするには step ≤1.23ms（-81%）必要 — bookkeeping（host 側 ~µs・上限 0.685）では到底不足。**律速は step（guest 実行 6.548ms）**であり、bookkeeping の host 側除去分はその一部にすぎない（大半は guest 観測可能/必須・dispatchIrq guest ハンダ）。
-- ⇒ **候補①は本評価基準では意味なし**。実装は未承認のまま（従来どおり非推奨・本基準でも benefit 不在で非推奨確認）。
+- ⇒ **候補①は本評価基準では意味なし**。実装は未承認のまま（従来どおり非推奨・本基準でも benefit 不在で非推奨確認）。**【クローズ: ユーザー決定 2026-12-19 17:41 JST — GS/DMA 削減は追わない・候補①bookkeeping 閉じる・per-operation profiling 開始しない（`2026-12-19-gs-dma-reduction-not-pursued.md`・判断待ちから除外）】**
 
 ## 正典整合（現行基準が分かる形・過去経緯は書き換えない）
 
