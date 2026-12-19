@@ -297,7 +297,7 @@
 
 - **構成**: `docs/ai/tmp/semantic_rollback_regress.ps1`（v5 recipe＋`PS2X_SEMANTIC_ROLLBACK_TEST=1`・T=7100 K=16・asset 4400・dev exe＝SPU2 既定 ON＋page-diff 既定 ON＋probes＋fade 含む現行変更）。
 - **結果**: `[semantic:rollback] T=7100 K=16 restoreOk=1 fidelityOk=1 resimOk=1 boneMatch=1 crcMatch=1 semMatch=1 conjFires=0 conjRate=0 verdict=PASS`。capture frame=7100 valid=1・semHash `0x86bd1d895c68d2cb`・fullCrc `0x2b08d3a4fdc3bc53` は **2026-12-18（df2d2e5）run と完全一致**＝現行変更（SPU2/page-diff 既定 ON 等）は semantic capture/restore を壊していない。
-- **判定**: 回帰なし。semantic 主線の検証状態は不変（design §7 全 PASS・条件1＋2 充足・既定新形式）。残: 149/150/76/77 身份（非ブロック）。**診断（2026-12-20 04:59 JST・既存 C11 ログ）**: P1 スクリプトに 7150/7189 の入力なし・P2 の 149 は RIGHT+TRIANGLE 解放の翌フレーム（f7138）・150 は f7142 → 4 者とも入力非依存の反応状態（hit/guard/get-up 系）と判明。action table（type_sub+0x40+action*4）の身分特定には Ghidra 逆アセンブル＋実行時ダンプ照合が必要（深夜帯の単発 probe では不可・非ブロックのまま据え置き）。設計書の stale（「実装未着手」）を訂正済み。
+- **判定**: 回帰なし。semantic 主線の検証状態は不変（design §7 全 PASS・条件1＋2 充足・既定新形式）。残: 149/150/76/77 身份（非ブロック）。**診断（2026-12-20 04:59 JST・既存 C11 ログ）**: P1 スクリプトに 7150/7189 の入力なし・P2 の 149 は RIGHT+TRIANGLE 解放の翌フレーム（f7138）・150 は f7142 → 4 者とも入力非依存の反応状態（hit/guard/get-up 系）と判明。設計書の stale（「実装未着手」）を訂正済み。**身分特定（2026-12-20 05:10 JST・`PS2X_SEMANTIC_ACT_PROBE`・C11 レシピ・nested `2556eb7`）**: action table 関数ポインタ採取で act 149（fn=0x1b12318）・150（fn=0x1b12390）・76（fn=0x1276c84）・77（fn=0x1276cbc）を特定。`register_functions.cpp` 照合: 149/150 は **sub_001B1190**（P2 キャラクタ状態マシン・内部ラベル）・76/77 は **sub_00127250**（P1 状態マシン・内部ラベル）＝**別関数ではなく状態マシン内部の状態遷移点**（149→150 は 4f・76→77 は 39f の連鎖）。wakeup 独立 class ではないことが構造的に確定。
 
 **判定: 不適合（実装しない）**。根拠（実物コード）:
 - `ggpo_advance_frame`（`ggpo_session.cpp:1548`・onAdvanceFrame 内）は re-sim フレーム毎に save callback（re-save）を発火する（:1550-1552 コメント明記）。中間省略には forward／re-sim の区別フラグが必要。
