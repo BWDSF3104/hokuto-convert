@@ -178,6 +178,27 @@
 - **rdram 領域 diff は実施せず（機構確定のため不要）**: frame 1 の領域別 diff は「どの subsystem の書込みか」の絞り込みのみで、修正方針（下記）に影響しないため実施しない。将来の任意証拠。
 - **修正方針（提案・実装開始はユーザー判断）**: `PS2X_IOP_GATE` は **既定 OFF 維持**。本 gate は step 削減のみではなく **battle EE 状態を変更する挙動変更** であり、pure step 削減としては安全でない。選択肢: (a) 既定 OFF のまま・perf 計測用 probe のみ（挙動変更を明示受容）。(b) EE RDRAM に書かない IOP 処理のみを絞る選択的 gate（subsystem 別書込み分析が必要）。(c) 全 IOP freeze は断念し、IOP 削減は RPC/音声側の分離に切り替え。推奨: **(a) を既定とし、(b) は領域 diff 取得後に判断**（既定化しない）。
 
+**決定（ユーザー 2026-12-19）**: (a) を確定。`PS2X_IOP_GATE` は **既定 OFF 維持・perf 計測用 probe 止まり**。既定 ON 化はしない。EE 中立な部分凍結の再設計（(b)）も行わない。正典: `docs/ai/decisions/2026-12-19-iop-gate-probe-only-default-off.md`。
+
+#### 6.3 次対象選定＋設計（SPU2 RAM save 省略・2026-12-19・ユーザー指示で自律継続）
+
+**選定**: **SPU2 RAM（`IopSpu2::m_ram`・2MB）の save/restore 省略**。根拠:
+- **削減見込み**: save copy ~2MB/save 省略 → **~0.2ms/save**（memcpy ~10GB/s 試算・ac-style 候補1・iopSubsystem 0.63-0.69ms/save 中の一部）。load 側も ~0.2ms（restore skip）。**実測は probe 要**（正味は save 頻度依存）。
+- **根拠データ**: ac-style 候補1「採用可能性の高い順・1位」＋コード証拠: spu2.ram の読み手・書き手は SPU2 のみ（`iop_spu2.cpp:636-689`・startDma/pullAdmaBlock）・EE／IOP ロジックは spu2.ram を読まない・SPU2 IRQ（`checkIrq`・iop_spu2.cpp:497-509）は core/voice 状態依存で spu2.ram 内容に非依存（コード追跡で解決）。rdram checksum は rdram のみ（spu2.ram は対象外）。
+- **決定論リスク**: EE 状態（rdram）不変＝rdram 決定論ゲート（rate 1.0・drift 0・entry hash 一致）が判定可能。乖離は audio のみ（rollback 後 SPU2 サンプル buffer stale・audio glitch/divergence）。
+- **除外した候補**: 候補 B（dispatch 機構・FAST_MECH 実測 benefit 無し・閉鎖）／候補 C（hot ユーティリティ codegen・per-PC 実物照合で実質死滅）／GS/DMA 削減（bookkeeping・per-operation profiling 閉鎖）／IOP gate 部分凍結（本決定で対象外）／resim 省略（VIF/GS 乖離を rdram ゲートが捕捉不能・高リスク）／guest ホットパス native 置換（per-PC inclusive top は one-shot/stub・真の recompiled ロジックはゼロ加算のみ＝単発対象なし・XL）。
+
+**設計（実装前記録）**:
+- **env**: `PS2X_SPU2_RAM_SAVE_SKIP` — presence（非 null・値不問）で skip 有効。既定（未設定）＝現行挙動（spu2.ram を save/restore）。presence-based（`PS2X_IOP_GATE`／`PS2X_REMAINDER_DELTA` と同パターン）。cached bool（起動時確定・hot path overhead なし）。
+- **変更箇所**（host 側のみ・ゲスト生成コード不変）:
+  - `ps2xIOP/src/emulator/core/iop_spu2.cpp` `IopSpu2::captureState`（現行 169 行）: skip 有効時は `out.ram.clear()`（現行 `out.ram = m_ram;` の代わり・`iopRam.clear()`/`gsVram.clear()` と同パターン）。
+  - `ps2xIOP/src/emulator/core/iop_spu2.cpp` `IopSpu2::restoreState`（現行 225-228 行）: `in.ram.size() == m_ram.size()` のときのみ copy（現行）。空（skip された save）→ **live `m_ram` を触らない**（現行の `else m_ram = in.ram;` は空 vector で shrink するため必須のガード）。
+- **切り戻し**: `PS2X_SPU2_RAM_SAVE_SKIP` 未設定で即復元（現行挙動・bit-identical）。struct 変更なし（`IopSpu2Snapshot::ram` は残置・空のみ）→ hash coverage check 影響なし。
+- **決定論への影響**: EE 状態（rdram）不変・rollback 決定論は両 arm 保持見込み。audio のみ乖離（stale サンプル buffer・IRQ は core 状態依存で不変）。判定基準（事前固定）: (a) ON vs OFF cross-run rdram checksum **rate 1.0・mismatch=0**（固定窓 16496）＋ entry hash `0x15adf9999b186a51` MATCH 両 arm ＋ seat1 vs seat2 mismatch=0（両 arm）。(b) step+save 実測（battle 窓 W=16496・saveBlend/saveState ms/frame・ON vs OFF）で削減確認。**ON vs OFF rdram 不一致は即失敗（閉じて次候補へ）**。
+- **build**: .114 判定ビルド経路（`unified-release-ltcg-judge-114`）・.104 判定 exe 上書き禁止。実装前高速事前チェック（dev incremental compile-only）→ 合格後 heavy build。
+
+**実装記録（2026-12-19・自律継続）**: nested repo commit `26be028`（`ps2xIOP/src/emulator/core/iop_spu2.cpp` のみ・26 insertions・3 deletions・push 禁止ローカル）。変更: `#include <cstdlib>` 追加＋ファイル内ヘルパー `spu2RamSaveSkipEnabled()`（`static const bool`・presence 判定）＋ `captureState` で skip 時 `out.ram.clear()` ＋ `restoreState` で `in.ram.size() == m_ram.size()` のみ copy（空 snapshot で `m_ram` を shrink させないガード）。ゲスト生成コード不変（host 側のみ）。**高速事前チェック合格**: `spu2skip_precheck_1_build`（dev incremental・`iop_spu2.cpp.obj` コンパイル＋リンク）exit 0。**mirror 同期**: `runner_sources/vendor_runtime/ps2xIOP/src/emulator/core/iop_spu2.cpp`（全ファイルコピー・SHA256 `77E22B1A…` 一致・`git check-ignore` で ignored でない確認）。**判定ビルド投入済**: `spu2skip_judge_114_build`（profile `unified-release-ltcg-judge-114`・buildDir `scratch/build/PS2Recomp_unified_release_ltcg_114`（.104 の judge2 `PS2Recomp_unified_release_ltcg` は不干渉）・detached・host gate 付き）。A/B run 脚本: `docs/ai/tmp/spu2skip_ab_run.ps1`（ON: `PS2X_SPU2_RAM_SAVE_SKIP=1`／OFF: 未設定・charselect asset 4200・probe mode on・capture 4300/4500/5600・parse OK）。
+
 **rollForward／切り戻し**: 切り戻し＝`PS2X_IOP_GATE` 未設定（既定 OFF）＝bit-identical 従来経路（コードは env ゲートで tree 残留・削除不要）。rollForward 記録＝nested commit 4627461＋main repo mirror 同期 commit（両方）。
 
 **ソース管理（両系統）**: nested repo（build/edit ツリー・push 禁止）commit 4627461＝ローカル patch 追跡。**main repo mirror 同期**: `runner_sources/vendor_runtime/ps2xRuntime/{include/runtime/ee_scheduler.h(+13), src/lib/Kernel/EeScheduler.cpp(+35), src/main.cpp(+411)}` — main.cpp の +411 は **mirror が stale だった既存分（54c3a98 状態までの先行変更）のキャッチアップ＋My 変更**（行数一致 3392==3392 検証済・My 変更は main.cpp 2555/3071・ee_scheduler.h 489/662・EeScheduler.cpp 1995 に存在確認済）。duplex 保持（nested＝編集元・mirror＝main repo push 対象）両同期。
