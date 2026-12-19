@@ -33,6 +33,7 @@
 #include "runner/ggpo_nat.h"
 #include "runner/charselect_sync.h"
 #include "runner/state_dump.h"
+#include "runner/semantic_state.h"
 // Complete EeScheduler type for the online frame-timing observer (ps2_runtime.h
 // only forward-declares it). Safe include order: ee_scheduler.h includes
 // ps2_runtime.h (include-guarded).
@@ -41,6 +42,7 @@
 #include "runtime/gs/gs_pcsx2_gs.h"
 #include "runtime/ps2_settings.h"
 #include "lib/ps2_frame_prof.h"
+#include "lib/Kernel/Stubs/Helpers/Support.h"
 #include <atomic>
 #include <chrono>
 #include <map>
@@ -680,9 +682,44 @@ int main(int argc, char *argv[])
                     { lpStateLoadAt = std::strtoull(a, nullptr, 10); lpStateLoadPath = p; }
                 }
 
+                // === Semantic rollback test harness (design §8, PS2X_SEMANTIC_ROLLBACK_TEST) ===
+                // localplay self-contained (no GGPO): capture@T -> continue to T+k ->
+                // reference dump (bone page + full crc + semantic hash) -> restore full@T +
+                // semantic writeback (dependency order) -> re-run T..T+k with identical
+                // inputs -> compare re-sim vs reference. Judgment (fifth-batch pre-fixed):
+                // bone page byte-identical + full crc match + semantic hash match +
+                // leak-conjunction fire rate <=1%. Env-gated (default OFF = inert: one
+                // cached bool, no per-frame getenv, no guest read). Assumes SCRIPT-driven
+                // deterministic inputs (lpP1Buttons/lpP2Buttons frame-pure; HID off).
+                const bool rbTest = semantic_state::envRollbackTestEnabled();
+                uint64_t rbT = 7100; // capture frame (default: SQUARE attack window)
+                uint64_t rbK = 16;   // re-sim length (design ">=16 frames", k=1+transition)
+                if (rbTest)
+                {
+                    const char *t = std::getenv("PS2X_SEMANTIC_RB_T");
+                    const char *k = std::getenv("PS2X_SEMANTIC_RB_K");
+                    if (t != nullptr) { rbT = std::strtoull(t, nullptr, 10); }
+                    if (k != nullptr) { rbK = std::strtoull(k, nullptr, 10); }
+                    if (rbK == 0) { rbK = 16; }
+                    std::cerr << "[semantic:rollback] harness enabled T=" << rbT
+                              << " K=" << rbK << std::endl;
+                }
+                bool rbCaptured = false;
+                bool rbDone = false;
+                semantic_state::Capture rbCapture;
+                GameState rbState{};
+
                 // === Main loop ===
                 bool lpInBattle = false;
                 uint64_t lpFrame = 0;
+                // E1-E4 evidence-line batch (see ev block below). Buffering the
+                // per-frame [evN] lines into one ostringstream and flushing every
+                // 60 frames removes the ON-run bottleneck: unbuffered std::cerr
+                // wrote each line immediately (~14 WriteFile/frame under the
+                // AV/disk path = 0.5s/frame), while the OFF baseline (no ev
+                // lines) ran 8700 frames in 61s. Read-only probe; guest state is
+                // untouched, so the determinism gate (state hash ON==OFF) holds.
+                std::ostringstream evBatch;
                 std::cerr << "[local] start target=" << lpTarget
                           << " pacing=" << (lpPacing ? "on" : "off")
                           << " hid_p1=" << lpHidP1 << " hid_p2=" << lpHidP2
@@ -746,6 +783,107 @@ int main(int argc, char *argv[])
                         }
                     }
 
+                    // === Semantic rollback harness: capture at T (before step T) ===
+                    // Full-slot semantic capture (11 seg / 16,947 B) + full GameState
+                    // snapshot (the rollback target). One-shot at frame T; env-gated.
+                    if (rbTest && !rbCaptured && lpFrame == rbT)
+                    {
+                        rbCapture = semantic_state::captureFullSlot(lpRdram, static_cast<uint32_t>(lpFrame));
+                        if (rbCapture.valid)
+                        {
+                            runtime.saveState(rbState); // full GameState for the rollback
+                            rbCaptured = true;
+                            std::cerr << "[semantic:rollback] capture frame=" << lpFrame
+                                      << " valid=1 bytes=" << rbCapture.bytes.size()
+                                      << " semHash=0x" << std::hex << rbCapture.semHash
+                                      << " fullCrc=0x" << rbCapture.fullCrc << std::dec << std::endl;
+                        }
+                        else
+                        {
+                            std::cerr << "[semantic:rollback] capture frame=" << lpFrame
+                                      << " valid=0 (slotptr/p64 invalid - pre-spawn?)" << std::endl;
+                        }
+                    }
+
+                    // === Semantic rollback harness: reference + rollback + re-sim at T+k ===
+                    // (state at the start of frame T+k, after k steps from T). Restore
+                    // full@T + semantic writeback, re-run T..T+k-1 with identical inputs,
+                    // compare re-sim vs reference (bone page byte-identical + full crc +
+                    // semantic hash + leak-conjunction fire rate). Fifth-batch pre-fixed.
+                    if (rbTest && rbCaptured && !rbDone && lpFrame == rbT + rbK)
+                    {
+                        // (1) reference dump at T+k
+                        const uint64_t refSem = semantic_state::semanticHash(lpRdram);
+                        const uint64_t refCrc = semantic_state::fullRdramHash(lpRdram);
+                        const uint8_t *const refBone = semantic_state::bonePage(lpRdram);
+                        std::vector<uint8_t> refBoneBytes(refBone, refBone + semantic_state::kBonePageLen);
+
+                        // (2) rollback: restore full GameState at T, refresh rdram pointer
+                        runtime.loadState(rbState);
+                        lpRdram = runtime.memory().getRDRAM();
+
+                        // (3) semantic writeback (dependency order) + restore-fidelity check
+                        //     (restoreFullSlot writes rdram -> needs the non-const pointer;
+                        //      lpRdram is the read-only const alias used elsewhere in the loop)
+                        const bool rbRestoreOk = semantic_state::restoreFullSlot(runtime.memory().getRDRAM(), rbCapture);
+                        const uint64_t rbSemAfter = semantic_state::semanticHash(lpRdram);
+                        const bool fidelityOk = (rbSemAfter == rbCapture.semHash);
+
+                        // (4) re-run T..T+k-1 with identical inputs; track the leak
+                        //     conjunction per re-sim frame (semantic hash unchanged while
+                        //     the bone page changed = uncaptured bone driver).
+                        const bool useP2r = !lpP2.empty() || lpHidP2;
+                        uint64_t prevSem = rbSemAfter;
+                        uint64_t prevBone = semantic_state::bonePageHash(lpRdram);
+                        uint64_t conjFires = 0;
+                        bool rbResimOk = true;
+                        for (uint64_t rf = rbT; rf < rbT + rbK; ++rf)
+                        {
+                            const uint16_t p1m = lpP1Buttons(rf);
+                            const uint16_t p2m = useP2r ? lpP2Buttons(rf) : 0xFFFFu;
+                            if (!runtime.step(PS2Runtime::FrameInput{rf, p1m, p2m, useP2r}))
+                            {
+                                rbResimOk = false;
+                                break;
+                            }
+                            const uint64_t curSem = semantic_state::semanticHash(lpRdram);
+                            const uint64_t curBone = semantic_state::bonePageHash(lpRdram);
+                            if (curSem == prevSem && curBone != prevBone) { ++conjFires; }
+                            prevSem = curSem;
+                            prevBone = curBone;
+                        }
+                        lpRdram = runtime.memory().getRDRAM(); // refresh post-re-sim
+
+                        // (5) re-sim dump at T+k + verdict (fifth-batch pre-fixed criteria)
+                        const uint64_t resimSem = semantic_state::semanticHash(lpRdram);
+                        const uint64_t resimCrc = semantic_state::fullRdramHash(lpRdram);
+                        const uint8_t *const resimBone = semantic_state::bonePage(lpRdram);
+                        const bool boneMatch =
+                            std::memcmp(refBoneBytes.data(), resimBone, semantic_state::kBonePageLen) == 0;
+                        const bool crcMatch = (refCrc == resimCrc);
+                        const bool semMatch = (refSem == resimSem);
+                        const double conjRate = rbK > 0
+                            ? (100.0 * static_cast<double>(conjFires) / static_cast<double>(rbK))
+                            : 0.0;
+                        const bool conjOk = (conjRate <= 1.0);
+                        const bool verdict =
+                            rbRestoreOk && fidelityOk && rbResimOk && boneMatch && crcMatch && semMatch && conjOk;
+                        std::cerr << "[semantic:rollback] T=" << rbT << " K=" << rbK
+                                  << " restoreOk=" << (rbRestoreOk ? 1 : 0)
+                                  << " fidelityOk=" << (fidelityOk ? 1 : 0)
+                                  << " resimOk=" << (rbResimOk ? 1 : 0)
+                                  << " boneMatch=" << (boneMatch ? 1 : 0)
+                                  << " crcMatch=" << (crcMatch ? 1 : 0)
+                                  << " semMatch=" << (semMatch ? 1 : 0)
+                                  << " conjFires=" << conjFires
+                                  << " conjRate=" << conjRate
+                                  << " verdict=" << (verdict ? "PASS" : "FAIL")
+                                  << " refSem=0x" << std::hex << refSem << " resimSem=0x" << resimSem
+                                  << " refCrc=0x" << refCrc << " resimCrc=0x" << resimCrc
+                                  << std::dec << std::endl;
+                        rbDone = true;
+                    }
+
                     // Input injection (both ports)
                     const uint16_t p1Mask = lpP1Buttons(lpFrame);
                     const bool useP2 = !lpP2.empty() || lpHidP2;
@@ -758,6 +896,161 @@ int main(int argc, char *argv[])
                         break;
                     }
 
+                    // === E1-E4 semantic-evidence sampling (runbook
+                    // docs/ai/reference/semantic-evidence-probe-runbook.md §1.3/§1.4) ===
+                    // Probe-only; env-gated PS2X_SEMANTIC_EVIDENCE (default OFF, inert
+                    // when unset/0 -- one cached bool, no guest reads/logs). Read-only
+                    // observation of guest rdram via lpRdram (no state writes), so the
+                    // determinism gate (state hash ON==OFF, runbook §1.5) holds. Remove
+                    // before any judgment (Release LTCG) build, same policy as the
+                    // SAVE_PROFILE / STEP_DEEP probes. Log line formats are the exact
+                    // contract for tools/analysis/e1_e4_log_analyze.py (§1.4).
+                    {
+                        static const bool evOn = []()
+                        {
+                            const char *e = std::getenv("PS2X_SEMANTIC_EVIDENCE");
+                            return e != nullptr && e[0] != '\0' && e[0] != '0';
+                        }();
+                        if (evOn)
+                        {
+                            auto evU32 = [&](uint32_t addr) -> uint32_t
+                            {
+                                if ((uint64_t)addr + 4u > PS2_RAM_SIZE) return 0u;
+                                uint32_t v = 0;
+                                std::memcpy(&v, lpRdram + addr, 4);
+                                return v;
+                            };
+                            auto evU16 = [&](uint32_t addr) -> uint32_t
+                            {
+                                if ((uint64_t)addr + 2u > PS2_RAM_SIZE) return 0u;
+                                uint16_t v = 0;
+                                std::memcpy(&v, lpRdram + addr, 2);
+                                return v;
+                            };
+                            auto evHashU32 = [](uint32_t h, uint32_t v) -> uint32_t
+                            {
+                                const uint8_t *b = reinterpret_cast<const uint8_t *>(&v);
+                                for (int j = 0; j < 4; ++j) { h ^= b[j]; h *= 16777619u; }
+                                return h;
+                            };
+                            auto evHashBytes = [&](uint32_t addr, uint32_t n) -> uint32_t
+                            {
+                                if ((uint64_t)addr + n > PS2_RAM_SIZE) return 0u;
+                                uint32_t h = 2166136261u;
+                                for (uint32_t i = 0; i < n; ++i) { h ^= lpRdram[addr + i]; h *= 16777619u; }
+                                return h;
+                            };
+
+                            // Entity records (verified addresses; mapping §14y identical
+                            // across same-config runs): P1 0x01E51440 / P2 0x01E5152C.
+                            const uint32_t recP1 = 0x01E51440u;
+                            const uint32_t recP2 = 0x01E5152Cu;
+                            // Type table base pointer (BSS var -> heap table; E2 samples).
+                            const uint32_t tb = evU32(0x30BA48u);
+                            // type_entry(idx) = tb + idx*0x40 (mapping §14y 14w-correction).
+                            const uint32_t teP1 = tb;         // idx 0 (P1)
+                            const uint32_t teP2 = tb + 0x40u; // idx 1 (P2)
+
+                            // E1: rec+0x64 (p64) vs *(type_entry+0x10) (t10), per-frame.
+                            // Analyzer live-filter (p64!=0 && t10!=0) skips pre-spawn.
+                            const uint32_t p64P1 = evU32(recP1 + 0x64u);
+                            const uint32_t p64P2 = evU32(recP2 + 0x64u);
+                            const uint32_t t10P1 = evU32(teP1 + 0x10u);
+                            const uint32_t t10P2 = evU32(teP2 + 0x10u);
+                            evBatch << "[ev1] f=" << lpFrame
+                                      << " p64_P1=0x" << std::hex << p64P1
+                                      << " p64_P2=0x" << p64P2
+                                      << " t10_P1=0x" << t10P1
+                                      << " t10_P2=0x" << t10P2
+                                      << std::dec << std::endl;
+
+                            // E2: type table base [0x30BA48], per-frame (change detect +
+                            // [state-load] correlation; writer "who" = KI-42 follow-up).
+                            evBatch << "[ev2] f=" << lpFrame
+                                      << " tb=0x" << std::hex << tb
+                                      << std::dec << std::endl;
+
+                            // E3: slot timer A/B + rec act/tick, per-frame, battle-only
+                            // (battle gate avoids pre-spawn tick==0 false stalls; §1.5 E3).
+                            // slot table [0x2FC508]/[0x2FC50C] (P1=slot0 / P2=slot1,
+                            // mapping:785); timer A=+0xF2 / B=+0x10C (clamp 0, non-neg).
+                            if (lpInBattle)
+                            {
+                                const uint32_t slotP1 = evU32(0x2FC508u);
+                                const uint32_t slotP2 = evU32(0x2FC50Cu);
+                                const uint32_t s0A = evU16(slotP1 + 0xF2u);
+                                const uint32_t s0B = evU16(slotP1 + 0x10Cu);
+                                const uint32_t s1A = evU16(slotP2 + 0xF2u);
+                                const uint32_t s1B = evU16(slotP2 + 0x10Cu);
+                                const uint32_t p1act = evU16(recP1 + 0x12u);
+                                const uint32_t p1tick = evU32(recP1 + 0x5Cu);
+                                const uint32_t p2act = evU16(recP2 + 0x12u);
+                                const uint32_t p2tick = evU32(recP2 + 0x5Cu);
+                                evBatch << "[ev3] f=" << lpFrame
+                                          << " s0A=" << s0A << " s0B=" << s0B
+                                          << " s1A=" << s1A << " s1B=" << s1B
+                                          << " p1act=" << p1act << " p1tick=" << p1tick
+                                          << " p2act=" << p2act << " p2tick=" << p2tick
+                                          << std::endl;
+                            }
+
+                            // E4: template signatures, per-frame, battle-only. tsig =
+                            // type_entry[0/1] head(+0x00..0x0C) + sub ptr(+0x34) +
+                            // type_sub action-table head(+0x40..0x48); EXCLUDES +0x10
+                            // (t10 = E1's domain) per §1.4 "key/sub/sub_act head".
+                            // ssig = 64B at rec+0x68 target head (state table head;
+                            // action-derived mapping:827 -> analyzer groups (player,act)).
+                            // Gate: lpInBattle + tb/p68 valid (skip pre-spawn act=0 /
+                            // invalid-p68 contamination).
+                            const uint32_t p68P1 = evU32(recP1 + 0x68u);
+                            const uint32_t p68P2 = evU32(recP2 + 0x68u);
+                            const bool p68ok = (p68P1 != 0u && (uint64_t)p68P1 + 64u <= PS2_RAM_SIZE)
+                                            && (p68P2 != 0u && (uint64_t)p68P2 + 64u <= PS2_RAM_SIZE);
+                            if (lpInBattle && tb != 0u && p68ok)
+                            {
+                                const uint32_t subP1 = evU32(teP1 + 0x34u);
+                                const uint32_t subP2 = evU32(teP2 + 0x34u);
+                                uint32_t tsig = 2166136261u;
+                                for (uint32_t k = 0; k < 4u; ++k)
+                                {
+                                    tsig = evHashU32(tsig, evU32(teP1 + k * 4u));
+                                    tsig = evHashU32(tsig, evU32(teP2 + k * 4u));
+                                }
+                                tsig = evHashU32(tsig, subP1);
+                                tsig = evHashU32(tsig, subP2);
+                                if (subP1 != 0u && (uint64_t)subP1 + 0x4Cu <= PS2_RAM_SIZE)
+                                {
+                                    for (uint32_t k = 0; k < 3u; ++k)
+                                        tsig = evHashU32(tsig, evU32(subP1 + 0x40u + k * 4u));
+                                }
+                                if (subP2 != 0u && (uint64_t)subP2 + 0x4Cu <= PS2_RAM_SIZE)
+                                {
+                                    for (uint32_t k = 0; k < 3u; ++k)
+                                        tsig = evHashU32(tsig, evU32(subP2 + 0x40u + k * 4u));
+                                }
+                                const uint32_t p1act = evU16(recP1 + 0x12u);
+                                const uint32_t p2act = evU16(recP2 + 0x12u);
+                                const uint32_t ssigP1 = evHashBytes(p68P1, 64u);
+                                const uint32_t ssigP2 = evHashBytes(p68P2, 64u);
+                                evBatch << "[ev4] f=" << lpFrame
+                                          << " p1act=" << p1act << " p2act=" << p2act
+                                          << " tsig=0x" << std::hex << tsig
+                                          << " ssig_P1=0x" << ssigP1
+                                          << " ssig_P2=0x" << ssigP2
+                                          << std::dec << std::endl;
+                            }
+
+                            // Periodic batch flush: one stderr write per 60
+                            // frames instead of per-line (ON-run bottleneck:
+                            // ~14 WriteFile/frame). Read-only; gate holds.
+                            if ((lpFrame % 60) == 0)
+                            {
+                                std::cerr << evBatch.str();
+                                evBatch.str(std::string());
+                            }
+                        }
+                    }
+
                     // Debug window state update (lightweight atomic, no I/O)
                     if (lpDbg)
                     {
@@ -768,6 +1061,12 @@ int main(int argc, char *argv[])
 
                     ++lpFrame;
                 }
+
+                // Flush any remaining batched evidence before the loop-end
+                // marker (the _Exit path skips destructors; an empty batch is
+                // a no-op write, so this is safe when evidence is OFF).
+                std::cerr << evBatch.str();
+                evBatch.str(std::string());
 
                 // === Cleanup ===
                 std::cerr << "[local] loop end frames=" << lpFrame << " inBattle=" << lpInBattle << std::endl;
@@ -1401,6 +1700,20 @@ int main(int argc, char *argv[])
                     {
                         const char *v = std::getenv("PS2X_STATE_LOAD_AT");
                         return v != nullptr ? std::strtoull(v, nullptr, 10) : 0ull;
+                    }();
+                    // CD registry sidecar gates (2026-12-19, default OFF = legacy path):
+                    // DUMP writes <asset>.cdreg next to the state dump; RESTORE
+                    // pre-registers it before loadState so early charselect loads resolve
+                    // CD reads (registry is guest-driven, not part of GameState).
+                    const bool cdRegDump = []()
+                    {
+                        const char *v = std::getenv("PS2X_CD_REGISTRY_DUMP");
+                        return v != nullptr && v[0] == '1';
+                    }();
+                    const bool cdRegRestore = []()
+                    {
+                        const char *v = std::getenv("PS2X_CD_REGISTRY_RESTORE");
+                        return v != nullptr && v[0] == '1';
                     }();
                     const char *const dumpPathC = std::getenv("PS2X_STATE_DUMP_PATH");
                     const char *const loadPathC = std::getenv("PS2X_STATE_LOAD_PATH");
@@ -2239,6 +2552,17 @@ int main(int argc, char *argv[])
                                     break;
                                 }
                                 inBattle = true;
+                                // IOP gate (PS2X_IOP_GATE default OFF, task 2026-12-19-native-first-
+                                // audit-replan): freeze IOP code execution for the battle window
+                                // (native-first step reduction — gate mechanical IOP repro to the
+                                // scope the game actually uses). One-shot event (not per-frame); env
+                                // read here. Unfreeze at battle end. Determinism gate verifies.
+                                if (std::getenv("PS2X_IOP_GATE") != nullptr)
+                                {
+                                    runtime.eeScheduler().setIopGateFreeze(true);
+                                    std::cerr << "[online] IOP gate FREEZE at battle entry frame="
+                                              << frameNo << std::endl;
+                                }
                                 // D2 arm: battle entry -> start the cu-free
                                 // starvation watch (lastCleanMark = entry frame;
                                 // streak = 0). Disarm at battle end (inBattle=false).
@@ -2278,6 +2602,9 @@ int main(int argc, char *argv[])
                                 // PS2X_STEP_DEEP probe: battle-window snapshot for the
                                 // end-of-run [step-deep] dump (inert when unset).
                                 ps2FrameProf::markStepDeepBattleEntry();
+                                // PS2X_PERF_PC_TIME probe: battle-window snapshot for the
+                                // end-of-run [step-deep] pc_time dump (inert when unset).
+                                ps2FrameProf::markPerfPcTimeBattleEntry();
                                 continue;
                             }
                             if (rtAt != 0 && frameNo == rtAt && !rtSaved)
@@ -2331,6 +2658,21 @@ int main(int argc, char *argv[])
                                           << " rdram=0x" << std::hex << fnv1a64(rdram, PS2_RAM_SIZE) << std::dec
                                           << " vblank=" << runtime.eeScheduler().currentVSyncTick()
                                           << " path=" << dumpPath << std::endl;
+                                if (cdRegDump)
+                                {
+                                    std::vector<ps2_stubs::CdRegistryEntry> reg;
+                                    uint32_t nextLbn = 0;
+                                    ps2_stubs::getCdRegistrySnapshot(reg, nextLbn);
+                                    std::ofstream regOut(dumpPath + ".cdreg");
+                                    for (const auto &row : reg)
+                                    {
+                                        regOut << row.key << '|' << row.hostPath << '|' << row.sizeBytes
+                                               << '|' << row.baseLbn << '|' << row.sectors << '\n';
+                                    }
+                                    regOut << "#nextPseudoLbn=" << nextLbn << '\n';
+                                    std::cerr << "[cd-reg] sidecar dumped entries=" << reg.size()
+                                              << " path=" << (dumpPath + ".cdreg") << std::endl;
+                                }
                             }
                             if (loadAt != 0 && !loadPath.empty() && frameNo == loadAt && !loadedFromFile)
                             {
@@ -2341,6 +2683,67 @@ int main(int argc, char *argv[])
                                 const auto loadT1 = std::chrono::steady_clock::now();
                                 if (readOk)
                                 {
+                                    if (cdRegRestore)
+                                    {
+                                        // Pre-register the dump-time CD registry (sidecar)
+                                        // so charselect asset reads resolve even at early
+                                        // load frames (registry is guest-driven otherwise).
+                                        std::vector<ps2_stubs::CdRegistryEntry> reg;
+                                        uint32_t nextLbn = 0;
+                                        bool sidecarOk = false;
+                                        {
+                                            std::ifstream regIn(loadPath + ".cdreg");
+                                            if (regIn)
+                                            {
+                                                sidecarOk = true;
+                                                std::string lineStr;
+                                                while (std::getline(regIn, lineStr))
+                                                {
+                                                    if (lineStr.empty())
+                                                    {
+                                                        continue;
+                                                    }
+                                                    if (lineStr.rfind("#nextPseudoLbn=", 0) == 0)
+                                                    {
+                                                        nextLbn = static_cast<uint32_t>(
+                                                            std::strtoul(lineStr.c_str() + 15, nullptr, 10));
+                                                        continue;
+                                                    }
+                                                    std::size_t p0 = lineStr.find('|');
+                                                    std::size_t p1 = lineStr.find('|', p0 + 1);
+                                                    std::size_t p2 = lineStr.find('|', p1 + 1);
+                                                    std::size_t p3 = lineStr.find('|', p2 + 1);
+                                                    if (p0 == std::string::npos || p1 == std::string::npos ||
+                                                        p2 == std::string::npos || p3 == std::string::npos)
+                                                    {
+                                                        sidecarOk = false;
+                                                        break;
+                                                    }
+                                                    ps2_stubs::CdRegistryEntry row{};
+                                                    row.key = lineStr.substr(0, p0);
+                                                    row.hostPath = lineStr.substr(p0 + 1, p1 - p0 - 1);
+                                                    row.sizeBytes = static_cast<uint32_t>(
+                                                        std::strtoul(lineStr.substr(p1 + 1, p2 - p1 - 1).c_str(), nullptr, 10));
+                                                    row.baseLbn = static_cast<uint32_t>(
+                                                        std::strtoul(lineStr.substr(p2 + 1, p3 - p2 - 1).c_str(), nullptr, 10));
+                                                    row.sectors = static_cast<uint32_t>(
+                                                        std::strtoul(lineStr.substr(p3 + 1).c_str(), nullptr, 10));
+                                                    reg.push_back(std::move(row));
+                                                }
+                                            }
+                                        }
+                                        if (sidecarOk)
+                                        {
+                                            ps2_stubs::preRegisterCdFiles(reg, nextLbn);
+                                            std::cerr << "[cd-reg] sidecar restored entries=" << reg.size()
+                                                      << " frame=" << frameNo << std::endl;
+                                        }
+                                        else
+                                        {
+                                            std::cerr << "[cd-reg] sidecar missing/parse failed frame=" << frameNo
+                                                      << " (early load may freeze: sceCdRead unresolved)" << std::endl;
+                                        }
+                                    }
                                     runtime.loadState(loadState);
                                     const auto loadT2 = std::chrono::steady_clock::now();
                                     const long long readMs =
@@ -2664,6 +3067,13 @@ int main(int argc, char *argv[])
                                 ggpo.shutdown();
                                 runtime.setConnectionBadge("");
                                 inBattle = false;
+                                // IOP gate: unfreeze IOP at battle end (restore normal IOP execution).
+                                if (runtime.eeScheduler().iopGateFreeze())
+                                {
+                                    runtime.eeScheduler().setIopGateFreeze(false);
+                                    std::cerr << "[online] IOP gate unfreeze at battle end frame="
+                                              << frameNo << std::endl;
+                                }
                                 stallGuardArmed = false; // D2 disarm at battle end
                                 sessionStarted = false;
                                 continue;
@@ -2711,6 +3121,7 @@ int main(int argc, char *argv[])
                     ggpo.flushInputTrace(); // run-end flush of buffered [ggpo:itrace] lines (INPUT_TRACE instrumentation, 2026-12-16)
                     ggpo.flushStallDiag(); // run-end flush of buffered [stall-diag] window lines (E, 2026-12-17)
                     ggpo.flushStallBuf(); // run-end flush of buffered stall-observation lines (F, 2026-12-17)
+                    ggpo.flushSemanticLoadLog(); // C-f fix completion (2026-12-18): run-end flush of buffered [ggpo:semantic] load lines. The _Exit(0) below skips ~Ps2GgpoSession (destructor flush at ggpo_session.cpp:435), and the sibling buffers above are flushed explicitly here while semantic was not — so a run with fewer than kSemanticLoadFlushEvery (256) appends would lose its buffered lines via valve-only flush. Observation-only: writes the accumulated string to cerr; no simulation / guest-state / determinism impact (same pattern as flushChecksumLog/flushSeatLog above).
                     if (frameHistoEnabled)
                     {
                         // Single end-of-run flush (one line per phase): bucket

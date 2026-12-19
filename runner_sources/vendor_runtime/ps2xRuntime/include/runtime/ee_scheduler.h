@@ -477,6 +477,17 @@ public:
     // 0 (default) disables it, so normal runs (host-loop target-vblank stop) are unaffected.
     void setTargetVSyncTick(uint64_t tick) noexcept { m_targetVSyncTick = tick; }
     uint64_t targetVSyncTick() const noexcept { return m_targetVSyncTick; }
+    // IOP gate (native-first step reduction, task 2026-12-19-native-first-audit-replan,
+    // env PS2X_IOP_GATE default OFF): when frozen (set by the online loop at battle entry),
+    // flushIopCycles skips IOP code execution (advanceIopEeCycles -> runEeCycles), gating
+    // mechanical IOP reproduction to the scope the game actually uses during battle
+    // (hypothesis: battle RPC is audio/host-handled; pad already host-injected). RPCs during
+    // freeze get the existing handleIopRpc fallback. Bit-identical when OFF (default): the
+    // freeze flag stays false, flushIopCycles takes the normal path. Determinism gate (rdram
+    // checksum, fixed window 16496) verifies the hypothesis. Source-control: nested-repo patch,
+    // reason/diff/determinism-impact/rollForward recorded in the task file.
+    void setIopGateFreeze(bool freeze) noexcept { m_iopGateFreeze.store(freeze, std::memory_order_relaxed); }
+    [[nodiscard]] bool iopGateFreeze() const noexcept { return m_iopGateFreeze.load(std::memory_order_relaxed); }
     // Step API support (ggpo-rollback-design §14.2): current vblank counter and
     // resume-after-target-stop. clearStopRequest is determinism (single-threaded)
     // use only: step() drives run() to target+1 repeatedly, and run() exits via
@@ -647,6 +658,8 @@ private:
     std::atomic<bool> m_guestExecuting{false};
     std::atomic<bool> m_stopRequested{false};
     std::atomic<bool> m_checkpointPending{false};
+    // IOP gate freeze flag (PS2X_IOP_GATE default OFF; set by online loop at battle entry).
+    std::atomic<bool> m_iopGateFreeze{false};
     uint32_t m_debugPublishCountdown = 0u;
 
     mutable std::mutex m_eventMutex;

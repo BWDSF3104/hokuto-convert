@@ -1,8 +1,8 @@
 # native-first 監査＋再計画＋step 削減第1実装（ユーザー決定 2026-12-19 17:50/17:51・実装優先）
 
-**Status**: 進行中（native-first 監査＋再計画完了・docs: 棚卸し＋分類§1／候補評価4件§2／depth2/3算出§3／第1実装対象選定＝IOP gate§4／再計画順序§4・5段階／実装計画＋複雑性§5）。**戦略的発見（算出§3・報告必須）: goal（depth2/3 カクつかない）は step guest ホットパス削減（dispatch 79%・唯一の-33〜54%レバー・XL・time-based sizing未実施・low確度）がないと到達不可 — subsystem 候補（IOP gate 5.6%＋GS frontend 11%＋resim省略burstのみ・合計~16%）の組み合わせでも depth2 に-19%不足・load 5.517ms(n=1)はdepth1-2バースト律速級。design §5 も「IOP gate 単独では不足→guest ホットパス/残部の分解と削減が必須」と認済（整合）**。選定 IOP gate は stepping stone（design 最有力候補・Phase3・完全サブシステム置換・決定論ゲート検証可能・C1同機構クラス）
+**Status**: 進行中（IOP gate コア実装完了: nested repo 4627461（3ファイル・43insertions・push禁止ローカル）＋ main repo mirror 同期（runner_sources/vendor_runtime・行数一致検証済・OFF既定=bit-identical）。compile check／heavy build／決定論ゲート／実測は未実施）
 **Date**: 2026-12-19
-**Next Action**: 第1実装＝IOP gate（env ゲート PS2X_IOP_GATE＋セッション/窓 gating plumbing（inBattle は main.cpp ローカル変数→runtime flag 配線要・boot は IOP 必須のため always-on 不可）＋RPC traffic 計装（既存 SifRpcDebug RPC.cpp 流用 or カウンタ追加）＋runEeCycles ゲート（EeScheduler.cpp:1982-2002）＋handleIopRpc fallback 検証）→ compile check（高速事前チェック）→ .114 judge build（host gate・notification 駆動 ~40分）→ 決定論ゲート state_checksum_compare（固定窓16496・mismatch=0）→ 実測（step iopFlush 削減＋RPC 内訳・仮説「battle RPC audio 中心」検証）。**notification 駆動（blocking wait 禁止）・複数ターン跨ぎ**。順序: 第1 IOP gate→第2 guest ホットパス sizing（time-based per-・goal 到達必須・XL）→第3 GS frontend/resim 省略→load 削減（別課題）→gate 移行/cleanup。既定化判断のみユーザーへ。エミュレータ基準微調整は主線にしない（§1B 保留済）。
+**Next Action**: 検証チェーン（notification駆動・blocking wait禁止）: (1) compile check 高速事前チェック（dev incremental ninja_main_dev_noltcg.ps1 -Mode build・link不要）→ 合格後 (2) .114 judge build（release LTCG・host gate・~40分・background_build.ps1 start）→ (3) 決定論ゲート state_checksum_compare（固定窓16496・ON run 自身の決定論 seat1vsseat2 mismatch=0＋battle前（boot/charselect）無影响確認・ONvsOFF一致は期待しない（battle窓のIOP skipが意図された挙動変更））→ (4) 実測（step iopFlush 0.369ms削減・RPC traffic probe（battle RPC audio中心仮説検証）・バースト算定反映＝load 5.517ms(n=1)の扱い＋per-PC step caveat明記）。IOP gate完了後、順序どおり第2 guest ホットパス sizing（time-based per-PC・goal到達必須レバー・XL）→ 第3 GS frontend/resim省略へ。既定化判断のみユーザーへ戻す。
 
 ## 意図 / 背景
 
@@ -105,7 +105,7 @@
 
 **実装着手は承認済（ユーザー 17:51）— 以下で IOP gate を env ゲート実装する。既定化判断のみユーザーへ戻す。**
 
-### 5. 実装状況＋計画（本ターン＝監査/算出/選定/再計画・実装は次工程）
+### 5. 実装状況＋計画（本ターン＝監査/算出/選定/再計画・実装記録は §6）
 
 **本ターンの成果物（docs）**: 棚卸し＋分類（§1）／候補評価 4 件（§2）／depth2/3 算出（§3・正直結論: **subsystem 候補の組み合わせでは到達不可・guest ホットパス (3) が必須**）／第1実装対象選定＝**IOP gate（§4・根拠 6 件＋正直留保付き）**／再計画順序（§4・5 段階）。**コード変更なし（監査＋算出＋選定のみ）・決定論ゲート/実測は未実施**。
 
@@ -121,12 +121,34 @@
 
 **正直な留保（報告）**: 第1実装対象 IOP gate は **step 5.6%＋save 削減の stepping stone**（§3 算出の通り depth2/3 単独到達しない・goal 到達には guest ホットパス XL 主戦場が必須）。選定理由は design doc 最有力候補＋Phase3＋完全サブシステム置換＋決定論ゲート検証可能＋C1 同機構クラス（§4 理由 6 件）。**実装は複雑（セッション/窓 plumbing＋RPC 検証＋タイミング整合）・build/run notification 駆動で複数年.turn 跨ぎ**。
 
+### 6. IOP gate 実装記録（ソース管理条件: 理由／差分／決定論影響／rollForward／env ゲート）
+
+**実装状態（2026-12-19）**: コア実装完了（nested repo `scratch/vendor_unified/PS2Recomp` commit **4627461**・3 ファイル・43 insertions・**nested は push 禁止＝ローカル**）＋ main repo mirror 同期済（`runner_sources/vendor_runtime`・push 対象）。**compile check・heavy build・決定論ゲート・実測は未実施（次工程・notification 駆動）**。
+
+**理由**: design §4.3.1 最有力候補／§12 Phase3／C1 と同機構クラス（env ゲート付き subsystem ゲート）／完全サブシステム置換／決定論ゲート検証可能（§4 理由 6 件）。削減期待＝step iopFlush 0.369ms（5.6%）＋save iopState 削減＝**stepping stone**（§3 算出の通り goal depth2/3 単独到達しない）。
+
+**差分（3 ファイル・nested 4627461）**:
+- `ps2xRuntime/include/runtime/ee_scheduler.h`: public setter/getter `setIopGateFreeze(bool)`／`iopGateFreeze()`（~489-490）＋ private `std::atomic<bool> m_iopGateFreeze{false}`（~662）。
+- `ps2xRuntime/src/lib/Kernel/EeScheduler.cpp` `flushIopCycles()`（~1995）: pending==0 チェック後に freeze 判定 **`if (m_iopGateFreeze.load(relaxed)) { m_iopPendingEeCycles = 0u; return; }`** — `advanceIopEeCycles`→`runEeCycles` を skip＋**pending を discard**（skip 後の catch-up spike を回避・IOP-EE タイミング整合は §5(iii) の discard 方針で充足）。
+- `ps2xRuntime/src/main.cpp`: online loop `inBattle = true` 直後（~2554-2562）**`if (std::getenv("PS2X_IOP_GATE") != nullptr) runtime.eeScheduler().setIopGateFreeze(true);`**＋`[online] IOP gate FREEZE at battle entry frame=` ログ／`inBattle = false` 直後（~3071-3073）**freeze 解除＋`IOP gate unfreeze at battle end` ログ** — セッション/窓判定 plumbing（§5(i)）は **inBattle（battle 窓）連動 freeze** で充足（boot/charselect は freeze 外＝IOP 実行維持・boot 破壊回避）。
+
+**env ゲート**: `PS2X_IOP_GATE`（**presence=ON**・既定 OFF）。**OFF（既定）＝bit-identical**（`m_iopGateFreeze` false→従来経路・getenv 不在で freeze 未設定）。RPC は既存 `handleIopRpc` fallback（unhandled→copy/zero）が応答担う（新規 RPC コードなし・§5(ii) の RPC traffic probe は仮説検証 run で別途計装）。
+
+**決定論影響**: battle 窓中のみ IOP コード実行を skip → ゲスト IOP 状態（IOP RAM・IOP 寄存器）は OFF と乖離する（**これが意図した挙動変更**）。boot/charselect（battle 前）は freeze 外で無影響。決定論ゲートは (a) ON run 自身の決定論（seat1vsseat2・固定窓16496・mismatch=0）＋ (b) battle 前の無影响を確認する対象（§5 検証計画参照）。**ONvsOFF 一致は期待しない**（挙動変更が機能）。
+
+**rollForward／切り戻し**: 切り戻し＝`PS2X_IOP_GATE` 未設定（既定 OFF）＝bit-identical 従来経路（コードは env ゲートで tree 残留・削除不要）。rollForward 記録＝nested commit 4627461＋main repo mirror 同期 commit（両方）。
+
+**ソース管理（両系統）**: nested repo（build/edit ツリー・push 禁止）commit 4627461＝ローカル patch 追跡。**main repo mirror 同期**: `runner_sources/vendor_runtime/ps2xRuntime/{include/runtime/ee_scheduler.h(+13), src/lib/Kernel/EeScheduler.cpp(+35), src/main.cpp(+411)}` — main.cpp の +411 は **mirror が stale だった既存分（54c3a98 状態までの先行変更）のキャッチアップ＋My 変更**（行数一致 3392==3392 検証済・My 変更は main.cpp 2555/3071・ee_scheduler.h 489/662・EeScheduler.cpp 1995 に存在確認済）。duplex 保持（nested＝編集元・mirror＝main repo push 対象）両同期。
+
+**次工程（notification 駆動・blocking wait 禁止）**: compile check（高速事前チェック・dev incremental `ninja_main_dev_noltcg.ps1 -Mode build`）→ 合格後 .114 judge build（release LTCG・host gate・~40分）→ 決定論ゲート run（ON vs OFF・固定窓16496）→ 実測（step iopFlush 削減・RPC traffic probe・バースト算定反映＝load 5.517ms n=1 の扱い＋per-PC step caveat 明記）。
+
 ## Verification
 
-**本ターン＝監査/算出/選定/再計画（docs のみ・コード変更なし・決定論ゲート/実測 未実施）**:
+**監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）・検証は未実施**:
 - ドキュメント整合チェック: `python tools/analysis/agents_pointer_check.py` → 結果は commit 時記録（完了条件）。
 - 算出の根拠: 照合前提値（task 2026-12-18-dispatch「GGPO なし/あり 照合」節・step 6.548/save 1.155/load 5.517 n=1）＋ step 内訳（dispatch task 一次分解・dispatch 5.095/transfer+GS 0.709/iopFlush 0.369）＋ design §4.3/§5/§8/§11（候補評価・上限実証）。
-- 実装（IOP gate）は次工程: env ゲート＋セッション/窓 plumbing＋RPC 検証＋決定論ゲート（固定窓16496）＋実測 — notification 駆動 build/run（§5 計画参照）。
+- IOP gate コア実装: nested repo commit 4627461（3 ファイル・43 insertions・§6 差分記録）＋ main repo mirror 同期（行数一致・My 変更存在検証済・§6 ソース管理）。**OFF（既定）＝bit-identical**。
+- **未実施（次工程・notification 駆動）**: compile check（高速事前チェック）→ heavy build → 決定論ゲート（固定窓16496・ON 決定論＋battle 前無影响・§6）→ 実測（iopFlush 削減・RPC traffic probe・バースト算定反映）。
 
 ## 完了時 Memory Bank 操作
 

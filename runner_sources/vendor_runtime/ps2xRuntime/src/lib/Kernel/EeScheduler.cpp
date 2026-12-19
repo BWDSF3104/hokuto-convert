@@ -1333,7 +1333,18 @@ void EeScheduler::run()
                     }
                 }
                 m_executorPhase.store(5u, std::memory_order_relaxed);
+                // P1 perf probe (PS2X_PERF_PROBE, default OFF): idle/wait phase
+                // sampling, 1 of 61 (call idx is executor-thread-only plain;
+                // ns/sample totals are relaxed atomics on sampled calls only).
+                const bool ppIdleSample = ps2FrameProf::perfProbeEnabled() &&
+                    ((++ps2FrameProf::gPerfIdleCallIdx) % 61u == 0u);
+                const uint64_t ppIdleT0 = ppIdleSample ? ps2FrameProf::nowNs() : 0u;
                 waitForEvent();
+                if (ppIdleSample)
+                {
+                    ps2FrameProf::gPerfIdleNs.fetch_add(ps2FrameProf::nowNs() - ppIdleT0, std::memory_order_relaxed);
+                    ps2FrameProf::gPerfIdleSamples.fetch_add(1u, std::memory_order_relaxed);
+                }
                 continue;
             }
             if (next)
@@ -1628,6 +1639,12 @@ void EeScheduler::run()
             continue;
         }
 
+        // P1 perf probe (PS2X_PERF_PROBE, default OFF): guest-dispatch phase
+        // sampling, 1 of 61 calls (call idx executor-thread-only plain). t0 here;
+        // accumulated after the try/catch (rethrowing catches skip it).
+        const bool ppDispatchSample = ps2FrameProf::perfProbeEnabled() &&
+            ((++ps2FrameProf::gPerfDispatchCallIdx) % 61u == 0u);
+        const uint64_t ppDispatchT0 = ppDispatchSample ? ps2FrameProf::nowNs() : 0u;
         try
         {
             m_insideInterrupt = !running->invocations.empty() && running->invocations.back().kind == GuestInvocationKind::Interrupt;
@@ -1677,6 +1694,12 @@ void EeScheduler::run()
             m_running.store(false, std::memory_order_release);
             publishSnapshot();
             throw;
+        }
+
+        if (ppDispatchSample)
+        {
+            ps2FrameProf::gPerfDispatchNs.fetch_add(ps2FrameProf::nowNs() - ppDispatchT0, std::memory_order_relaxed);
+            ps2FrameProf::gPerfDispatchSamples.fetch_add(1u, std::memory_order_relaxed);
         }
 
         processPendingEvents();
@@ -1960,6 +1983,18 @@ void EeScheduler::flushIopCycles() noexcept
 {
     if (m_iopPendingEeCycles == 0u)
     {
+        return;
+    }
+    // IOP gate (PS2X_IOP_GATE default OFF, task 2026-12-19-native-first-audit-replan):
+    // when frozen (set by the online loop at battle entry), skip IOP code execution
+    // (advanceIopEeCycles -> runEeCycles) and discard the pending EE cycles — IOP freeze
+    // for the battle window (no catch-up spike at battle end). Saves iopFlush (~0.369 ms/F
+    // post-C1). Bit-identical when OFF (flag false -> normal path below). RPCs during freeze
+    // get the existing handleIopRpc fallback (unhandled -> copy/zero); determinism gate (rdram
+    // checksum, fixed window 16496) verifies the battle-RPC-is-host-handled hypothesis.
+    if (m_iopGateFreeze.load(std::memory_order_relaxed))
+    {
+        m_iopPendingEeCycles = 0u;
         return;
     }
     const uint64_t pending = m_iopPendingEeCycles;
