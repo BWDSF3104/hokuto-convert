@@ -42,6 +42,7 @@
 #include "runtime/gs/gs_pcsx2_gs.h"
 #include "runtime/ps2_settings.h"
 #include "lib/ps2_frame_prof.h"
+#include "lib/Kernel/Stubs/Helpers/Support.h"
 #include <atomic>
 #include <chrono>
 #include <map>
@@ -1700,6 +1701,20 @@ int main(int argc, char *argv[])
                         const char *v = std::getenv("PS2X_STATE_LOAD_AT");
                         return v != nullptr ? std::strtoull(v, nullptr, 10) : 0ull;
                     }();
+                    // CD registry sidecar gates (2026-12-19, default OFF = legacy path):
+                    // DUMP writes <asset>.cdreg next to the state dump; RESTORE
+                    // pre-registers it before loadState so early charselect loads resolve
+                    // CD reads (registry is guest-driven, not part of GameState).
+                    const bool cdRegDump = []()
+                    {
+                        const char *v = std::getenv("PS2X_CD_REGISTRY_DUMP");
+                        return v != nullptr && v[0] == '1';
+                    }();
+                    const bool cdRegRestore = []()
+                    {
+                        const char *v = std::getenv("PS2X_CD_REGISTRY_RESTORE");
+                        return v != nullptr && v[0] == '1';
+                    }();
                     const char *const dumpPathC = std::getenv("PS2X_STATE_DUMP_PATH");
                     const char *const loadPathC = std::getenv("PS2X_STATE_LOAD_PATH");
                     const std::string dumpPath = dumpPathC != nullptr ? dumpPathC : std::string();
@@ -2576,6 +2591,9 @@ int main(int argc, char *argv[])
                                 // PS2X_STEP_DEEP probe: battle-window snapshot for the
                                 // end-of-run [step-deep] dump (inert when unset).
                                 ps2FrameProf::markStepDeepBattleEntry();
+                                // PS2X_PERF_PC_TIME probe: battle-window snapshot for the
+                                // end-of-run [step-deep] pc_time dump (inert when unset).
+                                ps2FrameProf::markPerfPcTimeBattleEntry();
                                 continue;
                             }
                             if (rtAt != 0 && frameNo == rtAt && !rtSaved)
@@ -2629,6 +2647,21 @@ int main(int argc, char *argv[])
                                           << " rdram=0x" << std::hex << fnv1a64(rdram, PS2_RAM_SIZE) << std::dec
                                           << " vblank=" << runtime.eeScheduler().currentVSyncTick()
                                           << " path=" << dumpPath << std::endl;
+                                if (cdRegDump)
+                                {
+                                    std::vector<ps2_stubs::CdRegistryEntry> reg;
+                                    uint32_t nextLbn = 0;
+                                    ps2_stubs::getCdRegistrySnapshot(reg, nextLbn);
+                                    std::ofstream regOut(dumpPath + ".cdreg");
+                                    for (const auto &row : reg)
+                                    {
+                                        regOut << row.key << '|' << row.hostPath << '|' << row.sizeBytes
+                                               << '|' << row.baseLbn << '|' << row.sectors << '\n';
+                                    }
+                                    regOut << "#nextPseudoLbn=" << nextLbn << '\n';
+                                    std::cerr << "[cd-reg] sidecar dumped entries=" << reg.size()
+                                              << " path=" << (dumpPath + ".cdreg") << std::endl;
+                                }
                             }
                             if (loadAt != 0 && !loadPath.empty() && frameNo == loadAt && !loadedFromFile)
                             {
@@ -2639,6 +2672,67 @@ int main(int argc, char *argv[])
                                 const auto loadT1 = std::chrono::steady_clock::now();
                                 if (readOk)
                                 {
+                                    if (cdRegRestore)
+                                    {
+                                        // Pre-register the dump-time CD registry (sidecar)
+                                        // so charselect asset reads resolve even at early
+                                        // load frames (registry is guest-driven otherwise).
+                                        std::vector<ps2_stubs::CdRegistryEntry> reg;
+                                        uint32_t nextLbn = 0;
+                                        bool sidecarOk = false;
+                                        {
+                                            std::ifstream regIn(loadPath + ".cdreg");
+                                            if (regIn)
+                                            {
+                                                sidecarOk = true;
+                                                std::string lineStr;
+                                                while (std::getline(regIn, lineStr))
+                                                {
+                                                    if (lineStr.empty())
+                                                    {
+                                                        continue;
+                                                    }
+                                                    if (lineStr.rfind("#nextPseudoLbn=", 0) == 0)
+                                                    {
+                                                        nextLbn = static_cast<uint32_t>(
+                                                            std::strtoul(lineStr.c_str() + 15, nullptr, 10));
+                                                        continue;
+                                                    }
+                                                    std::size_t p0 = lineStr.find('|');
+                                                    std::size_t p1 = lineStr.find('|', p0 + 1);
+                                                    std::size_t p2 = lineStr.find('|', p1 + 1);
+                                                    std::size_t p3 = lineStr.find('|', p2 + 1);
+                                                    if (p0 == std::string::npos || p1 == std::string::npos ||
+                                                        p2 == std::string::npos || p3 == std::string::npos)
+                                                    {
+                                                        sidecarOk = false;
+                                                        break;
+                                                    }
+                                                    ps2_stubs::CdRegistryEntry row{};
+                                                    row.key = lineStr.substr(0, p0);
+                                                    row.hostPath = lineStr.substr(p0 + 1, p1 - p0 - 1);
+                                                    row.sizeBytes = static_cast<uint32_t>(
+                                                        std::strtoul(lineStr.substr(p1 + 1, p2 - p1 - 1).c_str(), nullptr, 10));
+                                                    row.baseLbn = static_cast<uint32_t>(
+                                                        std::strtoul(lineStr.substr(p2 + 1, p3 - p2 - 1).c_str(), nullptr, 10));
+                                                    row.sectors = static_cast<uint32_t>(
+                                                        std::strtoul(lineStr.substr(p3 + 1).c_str(), nullptr, 10));
+                                                    reg.push_back(std::move(row));
+                                                }
+                                            }
+                                        }
+                                        if (sidecarOk)
+                                        {
+                                            ps2_stubs::preRegisterCdFiles(reg, nextLbn);
+                                            std::cerr << "[cd-reg] sidecar restored entries=" << reg.size()
+                                                      << " frame=" << frameNo << std::endl;
+                                        }
+                                        else
+                                        {
+                                            std::cerr << "[cd-reg] sidecar missing/parse failed frame=" << frameNo
+                                                      << " (early load may freeze: sceCdRead unresolved)" << std::endl;
+                                        }
+                                    }
                                     runtime.loadState(loadState);
                                     const auto loadT2 = std::chrono::steady_clock::now();
                                     const long long readMs =

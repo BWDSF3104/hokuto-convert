@@ -363,4 +363,16 @@ VS 2P選択の誤りと同種の「前提未確認のまま結論化」の有無
 **default 戻し（commit 対象）**: wrapper StateLoadAt 既定 1→4200（DESCRIPTION 含む）・f1/candb/dma 脚本 -StateLoadAt 4200＋capture 4300,4500,5600 へ戻し（パース 3/3 OK・Set-Content 使用のため BOM 無し・先頭バイト 35 32 100 = "# V" を実物確認）。
 
 **ON1（旧方式）の判定可用性**: 新方式（load@1）が実行不可と確定したため、判定方式 = load 4200 に戻した。ON1 は probe on・FAST_MECH=1・load 4200・capture 4300/4500/5600 で実行済み＝**今後の arm と条件同一**（load 前の P1Input DOWN tap は load が state を上書きするため無効・"" arm と等価）⇒ **ON1 は ON arm 1 として判定に使用可**（撤回・判定不使用記録は superseded）。A/B は OFF1→ON2→OFF2 を逐次投入。
+
+### shutdown dump 書き出し高速化＋CD レジストリ sidecar（2026-12-19 ユーザー指示・実装済）
+
+**item 1 律速特定（実物）**: OFF1 は loop 終端（~14:51・vsyncs=21504）後、err log への dump 書き出しで ~4 分（14:55:21 最終 mtime）凍結＝loop 終端後の残り dump 線量 pc_time_top 48＋step-deep 計 206＋save-prof 群 ≈ 250 線が **1 線 ~1 秒**＝`std::cerr << ... << std::endl` の **per-line flush が律速**（CPU 低増分と整合・KI-46 の per-line flush 前例）。書き出しコード実物: `ps2_frame_prof.cpp:405-409` ほか per-line cerr。
+
+**item 1 修正（ggpo_session.cpp・ observation-only・窓内挙動不変）**: shutdown dump 呼び出しブロック（save-prof/step-deep/pc_time/remainder/dma dump）を `std::ostringstream` へリダイレクトし、ブロック終了時に **1 回だけ flush**（rdbuf swap・content/ordering 不変・窓内（battle 中）の挙動・数値に影響しない＝shutdown 後のみ）。compile check: unity TU exit 0（cc_ggposession_build）。
+
+**item 2 方式（sidecar・GameState codec 非変更）**: CD レジストリ `g_cdFilesByKey` は guest 駆動 registerCdFile 構築で GameState に転送されない（e4d02c0 実物）。**GameState codec を変更せず**、dump 時 env `PS2X_CD_REGISTRY_DUMP=1` で `<asset>.cdreg` sidecar（key|hostPath|size|baseLbn|sectors 行＋#nextPseudoLbn 行）を書き、load 時 env `PS2X_CD_REGISTRY_RESTORE=1` で **loadState 前に pre-register**（同一 pseudo-LBN 復元⇒解決可能）。既定 OFF＝従来経路。実装: Support.h  named namespace `ps2_stubs`（匿名 namespace のレジストリ参照可・main.cpp から呼べる形）＋main.cpp dump/load hook。compile check: main.cpp TU＋Support.h 参照 stub 全 TU＋unity＋link exit 0（cc_main_build・92s・ggpo_session は cc_ggposession_build 47s・いずれも数分ルール内）。
+
+**検証計画（item 3・compile PASS 後）**: .114 host gate PASS 時のみ judge build 再投入（新 slug・.104 heavy build/Strata 停止なし）→ 新 exe で (a) `PS2X_CD_REGISTRY_DUMP=1` 済み asset 再取得（acquire run）→ (b) `PS2X_CD_REGISTRY_RESTORE=1`＋load 1 で freeze しない・capture で PLAYER SELECT・両 seat scene 遷移＋checksum 一致 → 決定論ゲート。経路不可なら実装と記録までで停止報告。
+
+**A/B 比較可能性（item 4）**: 新 exe（item 1+2 含む）は ON1/OFF1/ON2 の exe（8:40 build・item 1+2 前）と**別バイナリ**＝strict に比較不能。item 1 は shutdown のみ・item 2 は env OFF で不発火だが、判定は exe 同一性が要件 ⇒ **新 exe で全 arm を interleaved に取り直す計画**（ON'1→OFF'1→ON'2→OFF'2・load 4200・probe on・FAST_MECH 0/1）。ON1/OFF1/ON2 は参考値扱い（判定不使用・記録は保全）。既定化はユーザー判断（自己判断しない）。
 - 恒久判断: 周期checksum N=10 実装／GS/DMA 削減 follow-up／ホールパンチ外部テスト／コントローラ実装／配布パッケージ再作成／stall Phase 3 再開／AGENTS.md stale 参照（pcs2- vs pcsx2-・write-protected）修正。

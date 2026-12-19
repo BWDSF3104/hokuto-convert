@@ -1577,6 +1577,12 @@ void Ps2GgpoSession::printTimingSummary() const
                   << static_cast<uint64_t>(t.avgUs()) << "/" << t.maxUs
                   << std::endl;
     };
+    // Buffer the shutdown dump (2026-12-19 fix): per-line std::cerr flush on S: was
+    // the shutdown rate limiter (OFF1: ~250 dump lines took ~4 min after loop end
+    // with CPU idle; KI-46 per-line flush precedent). Accumulate in memory and
+    // flush once; content and ordering unchanged (observation-only, no window effect).
+    std::ostringstream shutdownDumpBuf;
+    std::streambuf *const shutdownDumpOldBuf = std::cerr.rdbuf(shutdownDumpBuf.rdbuf());
     line("save", _saveTiming);
     line("saveState", _saveStateTiming);
     line("checksum", _checksumTiming);
@@ -1595,6 +1601,8 @@ void Ps2GgpoSession::printTimingSummary() const
     _runtime.dumpRemainderProfile();
     // PS2X_DMA_PROF payload probe dump (inert unless set; task dispatch-optimization).
     ps2_dma_prof::dump();
+    std::cerr.rdbuf(shutdownDumpOldBuf);
+    std::cerr << shutdownDumpBuf.str();
 }
 
 // --- Stall countermeasure implementations (E/F/A3; task 2026-12-17) ---------

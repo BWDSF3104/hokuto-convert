@@ -3,6 +3,9 @@
 #include <algorithm>
 #include <cctype>
 #include <cstring>
+#include <filesystem>
+#include <string>
+#include <vector>
 
 namespace
 {
@@ -560,6 +563,8 @@ namespace
 
         return false;
     }
+
+
 
     bool findRegisteredCdFileForLbn(uint32_t lbn, CdFileEntry &entryOut)
     {
@@ -2112,5 +2117,68 @@ namespace
             return 0;
         std::memcpy(scratch + kGsParamScratchOffset, &g_gparam, sizeof(g_gparam));
         return PS2_SCRATCHPAD_BASE + kGsParamScratchOffset;
+    }
+}
+
+// CD registry snapshot/restore bridge (2026-12-19, sidecar approach). The
+// pseudo-LBN file registry (g_cdFilesByKey, anonymous namespace above) is
+// guest-driven (registerCdFile) and is NOT part of GameState, so loading a
+// charselect state before the guest registers the charselect asset files
+// freezes (sceCdRead "no mapped file" unresolved spin; vm2 frame-1 evidence).
+// Snapshot the registry at dump time (sidecar <asset>.cdreg) and pre-register
+// the same entries/pseudo-LBNs at load time so early charselect loads resolve.
+// Env-gated at the call sites in main.cpp (PS2X_CD_REGISTRY_DUMP/RESTORE,
+// default OFF = legacy path unchanged). Named namespace so main.cpp can call it;
+// the anonymous-namespace globals above are visible TU-wide.
+namespace ps2_stubs
+{
+    struct CdRegistryEntry
+    {
+        std::string key;
+        std::string hostPath;
+        uint32_t sizeBytes = 0;
+        uint32_t baseLbn = 0;
+        uint32_t sectors = 0;
+    };
+
+    inline void getCdRegistrySnapshot(std::vector<CdRegistryEntry> &out, uint32_t &nextPseudoLbnOut)
+    {
+        out.clear();
+        out.reserve(g_cdFilesByKey.size());
+        for (const auto &[key, entry] : g_cdFilesByKey)
+        {
+            CdRegistryEntry row{};
+            row.key = key;
+            row.hostPath = entry.hostPath.string();
+            row.sizeBytes = entry.sizeBytes;
+            row.baseLbn = entry.baseLbn;
+            row.sectors = entry.sectors;
+            out.push_back(std::move(row));
+        }
+        std::sort(out.begin(), out.end(),
+                  [](const CdRegistryEntry &a, const CdRegistryEntry &b) { return a.key < b.key; });
+        nextPseudoLbnOut = g_nextPseudoLbn;
+    }
+
+    inline bool preRegisterCdFiles(const std::vector<CdRegistryEntry> &in, uint32_t nextPseudoLbn)
+    {
+        for (const auto &row : in)
+        {
+            if (row.key.empty())
+            {
+                continue;
+            }
+            CdFileEntry entry{};
+            entry.hostPath = std::filesystem::path(row.hostPath);
+            entry.sizeBytes = row.sizeBytes;
+            entry.baseLbn = row.baseLbn;
+            entry.sectors = row.sectors;
+            g_cdFilesByKey.emplace(row.key, entry);
+        }
+        if (g_nextPseudoLbn < nextPseudoLbn)
+        {
+            g_nextPseudoLbn = nextPseudoLbn;
+        }
+        return true;
     }
 }
