@@ -429,3 +429,25 @@ VS 2P選択の誤りと同種の「前提未確認のまま結論化」の有無
 4. **per-save/per-step 分布（save ヒストグラム）**: save-prof は average のみ・per-save µs 値は未ログ。shutdown 時 log2 histogram bucket 出力で簡潔な分布が取れる（コード変更必要・設計記録のみ・実装しない）。
 
 **位置づけ**: 本節の数値はすべて**参考値**（ON1/OFF1/ON2 = 旧 judge exe build1・judge2 の新 exe と別バイナリ）であり **arm 判定には使用しない**（判定は新 exe interleaved campaign＋決定論ゲート基準・「A/B 比較可能性」節の再実施計画は変更なし）。build 完了通知到着時は本作業を中断し早期 load 検証 → 全 arm interleaved 再実施を優先する（ユーザー指示 2026-12-19）。
+
+### 計測ゲート2件の有効化（2026-12-19 ユーザー指示・judge2 後全arm再実施に適用・runner/vendor 非変更）
+
+**指示（ユーザー 2026-12-19）**: 次回arm（judge2新exeでの全arm interleaved再実施）で計測ゲート2件を有効化 — `PS2X_GGPO_PHASE_TIMING=1`（`PS2X_PHASE_TIMING_AGG_MS` 未設定または0で per-frame 行）＋ `PS2X_ONLINE_INPUT_LOG=1`。条件: 全arm・両seat同一＋manifest env一覧記録／OFF arm 除去対象に誤含めないこと確認／per-frame ログの影響（ログ量・step時間）が検証できる形／影響が判定を歪めるほど大きい場合は根拠示して報告＋判定用armと別runの案提示（自己判断の既定化・方針変更はしない）／arm完了後に集計脚本で p50/p95/p99・最大値・予算超過率・rollback深度ヒストグラム（窓と分母明記）／judge2 通知来たら早期load検証優先・本指示はその後の全arm再実施に適用。
+
+**ゲート設定（docs/ai/tmp/candb_ab_run.ps1・gitignore throwaway・manifest呼び出し前に設定）**: `$env:PS2X_GGPO_PHASE_TIMING="1"`・`$env:PS2X_PHASE_TIMING_AGG_MS="0"`（明示0＝per-frame `[ggpo:phase:adv]` 行。ggpo_session.cpp は unset/空/0 のいずれも per-frame モード選択）・`$env:PS2X_ONLINE_INPUT_LOG="1"`（`[ggpo:rollback]` depth 行＋peer-stats バッファ約300フレームごと。checksum は wrapper `PS2X_ONLINE_OBS_CHECKSUM=1` 既有で行数不変・master ゲートでも重複なし）。FastMech 分岐前に設定＝**全arm・両seat同一**（wrapper probe_battle_run.ps1 は env 設定のみで除去なし → seat へ継承）。
+
+**OFF arm 除去対象との切り分け（条件1・実物検証）**: ゲート3件は `$probeEnvNames`（除去対象9件: STEP_DEEP/FRAME_PROF/PERF_PROBE/SAVE_PROFILE/PERF_PC_TIME/FAST_MECH/REMAINDER_DELTA/REMAINDER_F1/DMA_PROF）に**含まれない**＝OFF arm の明示 REMOVE では消えない。**DryRun 実物**（docs/ai/tmp/dryrun_off.txt / dryrun_on.txt）: OFF arm = 除去9件全 `<unset>` ＋ ゲート3件 `=1/0/1 [gate]`・ON arm との差分 = **PS2X_DISPATCH_FAST_MECH のみ**（ゲート3件は両armで同一値）＝条件1充足。
+
+**manifest 記録（条件1）**: `tools/run/arm_run_manifest.ps1` はプロセス env の `PS2X_*` 全件を走査して env 一覧に記録（実物 60-63行目）→ ゲート3件は candb 脚本の manifest 呼び出し（63行目）より前に設定するため **run_manifest.json の env 一覧へ自動記録**（脚本側変更なし・順序のみ確認）。
+
+**ログ量影響の予測（条件2・実測ベース）**: per-seat ベースライン = err log **約1.11MB**（ON1/OFF1/ON2 実測・state-checksum 16.5k行主体）。ゲート追加予測: `[ggpo:phase:adv]` **約16.5k行/seat ≈ +1.6MB/seat**（per-frame cerr+endl＝state-checksum と同一書き出しパターン → per-frame ログI/O 約2倍）、`[ggpo:rollback]` はイベント駆動（現行ログ0行・実測不在）、`[ggpo:peer-stats]` 約55行/seat ≈ +6KB（**バッファ済み**・300フレームごと flush＝addendum 51/54 で per-frame cerr 律速（0.3 frame/s）は修正済み）。**step時間影響は予測不能なため実測で検証**（下記）。
+
+**影響検証計画（条件2・未実施・arm完了後）**:
+- **検証方法**: (a) 集計脚本が per-seat でログ量（err log bytes・phase:adv/rollback/peer-stats 行数）と step ms/frame（ggpo:timing＋phase:adv percentile）を報告（**脚本に追加済・commit aad8f34 後続**）→ ゲートarm間でログ量と step を対比。(b) ゲートなし参考（build1 ON1/OFF1/ON2・step 7.0-8.3ms・err log 1.11MB）との一階比較 — judge2 の in-window 等価性（item1=shutdown のみ・item2=env OFF 不発火）を根拠に概ね gate overhead＋exe 差≈0 と解釈。(c) 疑義時 = **同一exe・同一arm・ゲートOFF の control run 1本**で gate overhead を直接定量。
+- **歪み判定基準**: ゲートarmの step がゲートなし参考を run 間ばらつき帯（±20-50%・前節観測）を超えて系統的に超過する場合、または arm 間rollback行数/ログ量に大幅差がある場合（例: FAST_MECH が rollback 挙動に影響しログ量差で overhead が arm 依存になる場合）は「判定を歪めるほど大きい」と報告。
+- **分run案（提示のみ・自己判断で実行しない）**: 歪み確認時は (i) 判定用arm = ゲートOFF（従来条件・build1 参考と連続性）＋ (ii) 計測用run = ゲートON 別slug、の分離を提案。**既定化・方針変更はユーザー判断**（本節は適用準備まで・実行はjudge2後）。
+- **common-mode 注記**: 全armゲートONにより、overhead が arm 非依存なら ON vs OFF 差は共通モードで相殺（arm判定への直接歪みは小さい）。歪みリスクは主としてログ量差（rollback 行数の arm 間差）＝上記 (b)/(c) で検出。
+
+**arm完了後の集計（条件3）**: `tools/analysis/candb_arm_metrics_summary.py` がゲート行検出時に自動出力 — phase:adv の **p50/p95/p99・最大値・予算超過率**（total/step 別・budget 16667µs/frame=60fps名目）＋ **rollback 深度ヒストグラム**＋推定ms（depth×(load_avg+step_avg) proxy・caveat 記録済）。**窓と分母は出力に明記**: 窓 = W 16496（frame 0..16495・state-checksum 固定窓）／分母 = 換算式ごとの n（step n≈16.5k・save n≈16.5k・phase:adv n=窓内 frame 数）。phase:adv percentile は **GGPO session path の phase のみ**（ループ全体 wall の render/GS 含む per-frame は未カバー — 前節「取得不可」1 の caveat 従来）。
+
+**検証・記録**: candb 脚本 DryRun 2回 exit 0（パース確認）／集計脚本 py_compile PASS＋既存6ログ回帰（既存数値不変・phAdv 列・log volume 行追加）／runner/vendor 非変更／pointer check・差分確認・commit+push は完了条件に従い実施（下記報告）。

@@ -27,6 +27,10 @@
 #     rollback [ggpo:rollback] depth lines; gate already present), this
 #     script automatically aggregates them: p50/p95/p99/max, budget exceed
 #     rate, and rollback depth histogram with estimated ms.
+#   - Gate-impact verification inputs (user directive 2026-12-19): per-seat
+#     log volume (err log bytes; phase:adv / rollback / peer-stats line counts)
+#     is reported next to the step ms/frame aggregates, so the per-frame
+#     logging effect on the measurement itself can be checked run over run.
 #
 # What this script does NOT do:
 #   - It does NOT judge arms. All numbers are REFERENCE ONLY; the A/B verdict
@@ -46,6 +50,7 @@
 # Exit 0 = parsed at least one log; 1 = no logs parsed / bad arguments.
 import argparse
 import json
+import os
 import re
 import sys
 
@@ -83,6 +88,7 @@ RX_CHECKSUM = re.compile(r"\[ggpo:state-checksum\] frame=(\d+)")
 RX_PHASEADV = re.compile(
     r"\[ggpo:phase:adv\] frame=(\d+) addInput=(\d+) syncInput=(\d+) seatLog=(\d+) "
     r"step=(\d+) advFrame=(\d+)")
+RX_PEERSTATS = re.compile(r"\[ggpo:peer-stats\] frame=(\d+)")
 
 
 def parse_log(path):
@@ -108,6 +114,7 @@ def parse_log(path):
         "rollback": [],        # list of (loaded, lastSaved, depth)
         "checksum_frames": [],
         "phase_adv": [],       # list of (frame, addInput, syncInput, seatLog, step, advFrame) us
+        "peer_stats": 0,       # [ggpo:peer-stats] line count (log-volume impact check)
     }
     with open(path, "r", encoding="utf-8", errors="replace") as f:
         for line in f:
@@ -196,6 +203,9 @@ def parse_log(path):
                 mm = RX_ROLLBACK.search(line)
                 if mm:
                     m["rollback"].append((int(mm.group(2)), int(mm.group(3)), int(mm.group(4))))
+            elif "[ggpo:peer-stats]" in line:
+                if RX_PEERSTATS.search(line):
+                    m["peer_stats"] += 1
             elif "[ggpo:state-checksum]" in line:
                 mm = RX_CHECKSUM.search(line)
                 if mm:
@@ -341,6 +351,13 @@ def summarize_seat(m, W, budget_us):
     else:
         r["phase_adv_n"] = 0
 
+    # log-volume impact inputs (gate effect check: volume vs step ms/frame)
+    r["peer_stats"] = m["peer_stats"]
+    try:
+        r["err_log_bytes"] = os.path.getsize(m["path"])
+    except OSError:
+        r["err_log_bytes"] = None
+
     return r
 
 
@@ -416,6 +433,9 @@ def print_seat(r):
               f"step={fmt(r['phase_adv_step_exceed_rate'] * 100, 2)}%")
     else:
         print("phase:adv frames=0  [ggpo:phase:adv] lines absent (PS2X_GGPO_PHASE_TIMING not set in this run)")
+    print(f"log volume: err_log={r.get('err_log_bytes')} B phase_adv_lines={r.get('phase_adv_n', 0)} "
+          f"rollback_lines={r['rollback_count']} peer_stats_lines={r.get('peer_stats', 0)} "
+          f"(gate impact check inputs: volume vs step ms/frame)")
 
 
 def print_unavailable():
@@ -505,7 +525,8 @@ def main():
     # Cross-arm reference table
     print()
     print("=== cross-arm reference table (ms/frame; REFERENCE ONLY) ===")
-    header = f"{'arm':6s} {'seat':4s} {'step':>8s} {'saveBlend':>9s} {'delta':>7s} {'full':>7s} {'mechPre':>8s} {'dispAll':>8s} {'tSync':>5s} {'rbEv':>4s}"
+    header = (f"{'arm':6s} {'seat':4s} {'step':>8s} {'saveBlend':>9s} {'delta':>7s} {'full':>7s} "
+              f"{'mechPre':>8s} {'dispAll':>8s} {'tSync':>5s} {'rbEv':>4s} {'phAdv':>7s}")
     print(header)
     for arm, seats in results.items():
         for r in seats:
@@ -518,7 +539,8 @@ def main():
                   f"{fmt(sc.get('saveFull_only_ms_per_frame')):>7s} "
                   f"{fmt(cv.get('mech_pre_ms_per_frame')):>8s} "
                   f"{fmt(cv.get('battle_dispatch_ms_per_frame')):>8s} "
-                  f"{r['timesync_events']:>5d} {r['rollback_count']:>4d}")
+                  f"{r['timesync_events']:>5d} {r['rollback_count']:>4d} "
+                  f"{r.get('phase_adv_n', 0):>7d}")
 
     print_unavailable()
 
