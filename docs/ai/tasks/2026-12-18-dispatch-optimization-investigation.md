@@ -400,3 +400,32 @@ VS 2P選択の誤りと同種の「前提未確認のまま結論化」の有無
 - **ns/branch → ms/frame**: ms/frame = (avg_ns/branch × n_branch / W) / 1e6。例: 810 ns/branch × (183744200/16496 ≈ 11139 branch/frame) / 1e6 = **9.02 ms/frame**（battle dispatch 全分・機構分は branch_pre のみで別算出）。
 - **混同注意**: µs/save と ms/frame は「1 save あたり」と「1 frame あたり」。1 ms/frame = 1000 µs/frame。save/frame ≠ 1（n_save/W ≈ 0.9）なので avg_us をそのまま 1/1000 して ms/frame と呼ばない。
 - 恒久判断: 周期checksum N=10 実装／GS/DMA 削減 follow-up／ホールパンチ外部テスト／コントローラ実装／配布パッケージ再作成／stall Phase 3 再開／AGENTS.md stale 参照（pcs2- vs pcsx2-・write-protected）修正。
+
+### 性能指標集計の準備（2026-12-19 ユーザー指示・judge2 build 待ち・runner/vendor 非変更）
+
+**集計脚本新規（tools/analysis/candb_arm_metrics_summary.py・commit 対象）**: candb 形式 A/B arm err log の shutdown サマリ行（[ggpo:timing] min/avg/max・[save-prof]・[step-prof]・[step-deep] pc_time/perf_phase/frame_prof_battle/rpc・[ggpo:event] code=1005・[online] 窓線・[ggpo:state-checksum] 行数）をパースし、item 5 の単位整理と同一換算式で ms/frame 化（**W=16496 固定窓・budget 16667µs/frame=60fps 名目・GGPO frame_delay=2 は入力遅延でペーシングに非関与**を出力に明示）。**次回 run ともそのまま再用可**: PS2X_GGPO_PHASE_TIMING=1（per-frame [ggpo:phase:adv]）または PS2X_ONLINE_INPUT_LOG=1（[ggpo:rollback] depth）が有効化されていれば脚本が p50/p95/p99・最大値・予算超過率・rollback 深度ヒストグラムを自動集計（**いずれもゲートはバイナリ実装済み・コード変更不要**）。py_compile PASS。
+
+**集計結果（ON1/OFF1/ON2・参考値のみ・arm 判定不使用）**: 出力 = `scratch/candb_arm_metrics_20261219.txt`（+.json）。出典ログ = `scratch/candb_candb_{on1,off1,on2}_seat{1,2}_err.log`（judge exe build1・asset_vs2p_charselect_p2.bin・load 4200・battle entry 5505・loop end 22000）。**窓 = W 16496（frame 0..16495）・全換算の分母は共通**。
+
+| arm | seat | step | saveBlend | deltaOnly | fullOnly | mechPre | dispAllIncl | tSync | rbEv |
+|---|---|---|---|---|---|---|---|---|---|
+| ON1 | 1 | 7.404 | 1.297 | 0.841 | 0.456 | 0.926 | 23.515 | 1 | 0 |
+| ON1 | 2 | 7.363 | 1.297 | 0.841 | 0.455 | 0.957 | 10.346 | 5 | 0 |
+| OFF1 | 1 | 7.019 | 1.272 | 0.830 | 0.442 | 0.951 | 11.995 | 6 | 0 |
+| OFF1 | 2 | 7.023 | 1.272 | 0.831 | 0.441 | 0.942 | 10.861 | 1 | 0 |
+| ON2 | 1 | 8.318 | 1.454 | 0.970 | 0.485 | 1.129 | 9.792 | 21 | 0 |
+| ON2 | 2 | 8.331 | 1.452 | 0.969 | 0.483 | 1.110 | 10.146 | 38 | 0 |
+
+（単位 ms/frame・tSync = timesync code=1005 イベント数・rbEv = [ggpo:rollback] イベント数（0 = 未計装）。換算式: step/save 系 = avg×n/W/1000・saveBlend = (full_n×full_avg + delta_n×delta_avg)/W/1000・mechPre = (branch_pre_ns/pre_samples)×(battle_n/W)/1e6・dispAllIncl = battle_avg_ns×battle_n/W/1e6（inclusive・機構分に非該当））
+- **整合**: OFF1 saveBlend 1.272 = item 5 の 1.27（0.83+0.44）✓・mechPre ns/branch ON1 83.1/85.9・OFF1 85.4/84.5・ON2 101.3/99.6 = 従来記録（ON1 83.1／ON2 101.3／OFF1 85.4・seat1）と整合 ✓・dispAllIncl ON1 seat1 23.515 が outlier（avg_ns 2111・他 seat 879-1077）＝run 間ばらつき再確認。
+- **予算位置（16667µs/frame 前提）**: step avg は全 seat 7.0-8.3ms で予算内（headroom 8.3-9.6ms）・max は全 seat で予算超過 ⇒ **超過率 ≥ 1/n**（ON1 seat1 step max 1.16s・OFF1 seat1 413ms・ON2 seat1 63ms）。**正確な超過率は現行ログでは取得不可**（下記 1・2）。
+- **checksum 窓**: 全 seat unique 16496（0..16495）・window_ok=True。ON1 seat1 dups=6・ON2 seat1 dups=8 は **boot -phase artifact**（frame 3-8 の hash 相違・battle rollback ではない）。
+- **timesync 観測**: ON2（21/38 イベント）は ON1（1/5）・OFF1（6/1）より peer stall 多い＝参考値のみ（判定不使用）。
+
+**現行ログでは取得不可の指標（理由＋必要計装・実装はしない）**:
+1. **p50/p95/p99（step/save/saveState/checksum/dispatch）**: 現行ログは min/avg/max の shutdown aggregate のみ保持（[ggpo:timing]・[save-prof]・[step-prof]）で、per-sample/per-frame 行が出力されていない ⇒ 事後に分布を再構成不能。**計装（コード変更不要・ゲートはバイナリ実装済み）**: `PS2X_GGPO_PHASE_TIMING=1` ＋ `PS2X_PHASE_TIMING_AGG_MS` 未設定/0 → per-frame `[ggpo:phase:adv] frame=.. addInput=.. syncInput=.. seatLog=.. step=.. advFrame=..`（µs・ggpo_session.cpp advanceFrame 経路）。脚本は行検出時に.percentile＋超過率を自動集計。**caveat**: phase:adv は GGPO session path の phase 分割のみをカバー — ループ全体 wall（session callback 外の render/GS 含む）の per-frame は未カバー → runner loop wall timestamp 行はコード変更必要（設計記録のみ・実装しない）。
+2. **予算超過率（正確値）**: 上記同上（超過率は per-frame サンプルの 16667µs 超過比 — min/avg/max から導出不能）。現行ログで言えるのは avg headroom と max>budget ⇒ ≥1/n の bounded 記述のみ。計装 = 上記同上。
+3. **rollback バースト（深度別再実行 frame 数・推定 ms）**: `[ggpo:rollback] seat=.. loaded=.. lastSaved=.. depth=..` 行は `PS2X_ONLINE_INPUT_LOG=1` ゲート背后で candb arm では未有効 ⇒ **深度データは現行ログに存在しない**。timesync code=1005 frames_ahead は peer stall 通知で **rollback ではない**（代替不可）。**計装（コード変更不要）**: `PS2X_ONLINE_INPUT_LOG=1` → [ggpo:rollback] depth 行（ggpo_session.cpp loadState 経路）— 脚本は検出時に深度ヒストグラム＋推定 ms を自動算出。推定 ms は depth × (load_avg + step_avg) の **proxy** — 現行 [ggpo:timing] load n=0..2 は rollback load が個別計時されないことを示す → per-load サンプルはコード変更必要（設計記録のみ・実装しない）。
+4. **per-save/per-step 分布（save ヒストグラム）**: save-prof は average のみ・per-save µs 値は未ログ。shutdown 時 log2 histogram bucket 出力で簡潔な分布が取れる（コード変更必要・設計記録のみ・実装しない）。
+
+**位置づけ**: 本節の数値はすべて**参考値**（ON1/OFF1/ON2 = 旧 judge exe build1・judge2 の新 exe と別バイナリ）であり **arm 判定には使用しない**（判定は新 exe interleaved campaign＋決定論ゲート基準・「A/B 比較可能性」節の再実施計画は変更なし）。build 完了通知到着時は本作業を中断し早期 load 検証 → 全 arm interleaved 再実施を優先する（ユーザー指示 2026-12-19）。
