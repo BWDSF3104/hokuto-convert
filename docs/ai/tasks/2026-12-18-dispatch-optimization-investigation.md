@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-18
-**Next Action**: 候補B 実装済・.114 judge build（candb_judge_114_build・pid 3540・08:04 投入・timeout-running 中間通知済・通知駆動待ち）＋f-1 OFF/ON probe run（新 VS 2P asset asset_vs2p_charselect_p2.bin・acq3 検証済・OFF exit 0 完了・ON 投入済 pid 4952→f1_vs2p_on2）を通知駆動で処理。上限 0.897ms/frame は VS 2P 有効値へ復元済（自動連打モデル訂正・commit c7d356b）。判定: 候補B A/B（interleaved・決定論ゲート 16496）＋f-1 §5.1 ゲート（skip >=80%・save >=0.15ms/F・ゲート PASS）。
+**Next Action**: 新方式検証 vm2（load@1・pid 17840・通知駆動）完了後: (a) frame 300 capture PLAYER SELECT・(b) 両 seat PASS・(c) seat1 vs seat2 checksum 一致を確認 → 候補B A/B 全 arm（ON1'→OFF1→ON2→OFF2・新方式・judge exe・interleaved）→ 決定論ゲート → DMA profiling run（新方式・GS/DMA follow-up 候補記録）。停止指示撤回済（vm1 FAIL は停止由来・判定不使用）。ON1 旧方式も判定不使用。
 
 ## 意図 / 背景
 
@@ -342,4 +342,25 @@ VS 2P選択の誤りと同種の「前提未確認のまま結論化」の有無
 
 - 実行順序は既定どおり新方式検証 → 候補B A/B 全 arm → 決定論ゲート → DMA run（停止指示撤回により継続・ユーザー判断待ちではない）。
 - 候補B の既定化（A/B 結果待ち）。
+
+### vm2 freeze と CD レジストリ制約（frame 1 load は実行不可・2026-12-19 実物＋コード）
+
+**vm2（load@1）freeze 実物**: `[state-load] frame=1 ok=1 read_ms=9380` の直後から `sceCdRead unresolved LBN 0x109c7d sectors=271 (no mapped file and no configured CD image)` 無限反復・checksum 0・capture 0・両 runner Responding=False・CPU ほぼゼロ ⇒ freeze。ユーザー報告どおり。停止（killed=9・partial ログ判定不使用）。
+
+**制約のコード実物**:
+
+1. CD ファイルレジストリ `g_cdFilesByKey`（pseudo-LBN 写像・Support.h:20）は **guest 駆動の `registerCdFile`（CD.cpp:739・guest のファイル open stub から）でしか構築されない**。
+2. レジストリは **GameState の capture/restore に含まれない**（`CdDebugSnapshot`（CD.cpp:225-258）は debug panel 専用（ps2_debug_panel.cpp:1832）＝状態転送経路に無い）。
+3. 抽出 ISO は 2MB stub（4066 sectors）で、実イメージ fallback は高位 LBN（0x109c7d）を解決できない。
+⇒ **charselect asset file の guest 登録（自然 charselect 進入時・~frame 4200）前に load すると解決不能 CD read spin = freeze**。frame 1 load は実行不可。`main.cpp:2636` の loadAt!=0 ガードも残る。
+
+**回避方法（記録・未実施）**:
+
+- (a) **load 4200 据え置き（採用・default へ戻済）**: title/menu を frame 4200 まで通常進行してから charselect 状態へ load。charselect 進入後の capture（4300）で PLAYER SELECT 証拠。
+- (b) runner 改修案（ユーザー判断待ち）: CD レジストリを GameState に serialize/restore（または dump 時順序での pre-register を runner init に追加）。env ゲート＋決定論検証を要する runtime 変更で、本スコープでは実施しない。
+- (c) 境界 probe（load 2000/3000/3600）: 登録完了 frame の実測探査。freeze 時 2 分 cap kill で探索可能だが、登録は charselect 進入時に完了するため 4200 未満での成立見込みは低い（未実施）。
+
+**default 戻し（commit 対象）**: wrapper StateLoadAt 既定 1→4200（DESCRIPTION 含む）・f1/candb/dma 脚本 -StateLoadAt 4200＋capture 4300,4500,5600 へ戻し（パース 3/3 OK・Set-Content 使用のため BOM 無し・先頭バイト 35 32 100 = "# V" を実物確認）。
+
+**ON1（旧方式）の判定可用性**: 新方式（load@1）が実行不可と確定したため、判定方式 = load 4200 に戻した。ON1 は probe on・FAST_MECH=1・load 4200・capture 4300/4500/5600 で実行済み＝**今後の arm と条件同一**（load 前の P1Input DOWN tap は load が state を上書きするため無効・"" arm と等価）⇒ **ON1 は ON arm 1 として判定に使用可**（撤回・判定不使用記録は superseded）。A/B は OFF1→ON2→OFF2 を逐次投入。
 - 恒久判断: 周期checksum N=10 実装／GS/DMA 削減 follow-up／ホールパンチ外部テスト／コントローラ実装／配布パッケージ再作成／stall Phase 3 再開／AGENTS.md stale 参照（pcs2- vs pcsx2-・write-protected）修正。
