@@ -377,4 +377,25 @@ VS 2P選択の誤りと同種の「前提未確認のまま結論化」の有無
 **A/B 比較可能性（item 4）**: 新 exe（item 1+2 含む）は ON1/OFF1/ON2 の exe（8:40 build・item 1+2 前）と**別バイナリ**＝strict に比較不能。item 1 は shutdown のみ・item 2 は env OFF で不発火だが、判定は exe 同一性が要件 ⇒ **新 exe で全 arm を interleaved に取り直す計画**（ON'1→OFF'1→ON'2→OFF'2・load 4200・probe on・FAST_MECH 0/1）。ON1/OFF1/ON2 は参考値扱い（判定不使用・記録は保全）。既定化はユーザー判断（自己判断しない）。
 
 **ON2 完了・OFF2 見送り・per-run ノイズ観測（2026-12-19 15:0x）**: ON2（exit 0・8m26s・両 seat PASS・checksum 16504）完了。指示どおり停止せず完了まで実行。OFF2 は **judge2 build（新 exe）完了まで投入しない**（旧 exe arm は判定不採用品・runner が空いても無駄打ちを避ける）。参考数値の run 間ばらつき観測: battle dispatch avg_ns ON1 2111 / ON2 879 / OFF1 1077・branch_pre ns/branch ON1 83.1 / ON2 101.3 / OFF1 85.4＝**single-run per-PC metric は run 間 ±20-50% ばらつき**で、arm 判定には interleaved＋複数 sample＋exe 同一性が必要（現行の再実施計画と整合）。ON1/OFF1/ON2 の数値は参考値のみと確定。
+
+### 計測条件統制の準備（2026-12-19 ユーザー指示・judge2 build 待ち・runner/vendor 非変更）
+
+**item 1 checksum 比較器厳格化（tools/analysis/state_checksum_compare.py・commit 対象）**: 期待フレーム全数（battle 窓 0..expect-1）が両ログに連続して存在しなければ **FAIL（exit 1）**。expect は既定 min(max(on),max(off))+1・引数で固定窓指定可。mismatch は期待窓全体で判定（overlap 限定判定は廃止）。検証実物: ON1/OFF1 両 seat＋ON1/ON2 = exit 0（従来判定と一致）・欠損人工入力（frame 100-102 削除）= **exit 1・off_missing=3** で FAIL。
+
+**item 2 probe OFF 継承 env 除去（docs/ai/tmp/candb_ab_run.ps1・gitignore throwaway）**: OFF arm は probe/observation env 一覧（STEP_DEEP/FRAME_PROF/PERF_PROBE/SAVE_PROFILE/PERF_PC_TIME/FAST_MECH/REMAINDER_DELTA/REMAINDER_F1/DMA_PROF）を **明示 REMOVE**（親プロセス継承含め）。-DryRun 追加で arm 別 env map を出力。検証実物: FastMech 0 vs 1 の DryRun 差分 = **PS2X_DISPATCH_FAST_MECH のみ**（wrapper が -ProbeMode on の 5 probe env を両 arm へ設定するため対象 env の差分に収束）。
+
+**item 3 run manifest 固定（tools/run/arm_run_manifest.ps1 新規・commit 対象）**: arm ごとに exe path+SHA256+size+mtime・asset path+SHA256+size・git main/vendor head・PS2X_* env 一覧・StateLoadAt・capture frames・開始時刻を 1 JSON へ記録（scratch/runs/<Slug>/run_manifest.json）。candb 脚本は wrapper 呼び出し前に自動実行（judge2 exe 到着後そのまま使用可）。selftest 実物: exe sha256 `32B64F20…`（judge exe 一致）・asset sha256 `10B085E0…`・git head 記録確認。
+
+**item 4 per-PC battle-entry snapshot 設計記録（実装しない・次回 build 判断材料）**:
+- **目的**: per-PC ns counter は現行プロセスマンマ（mark 付き battle 窓近似）で集計。battle entry（scene enum 0→2 trusted 遷移）時点の counter snapshot を取り、dump 時に **final − snapshot** で battle 窓のみの正確な差分集計とする。
+- **変更箇所**: `ps2_frame_prof.cpp`（snapshot 配列 gPerfPcSnapshot[]＋capture 関数＋dump で差分出力）＋ scene 遷移 hook（main.cpp ggpo online loop の enum 0→2 trusted 判定 site で capture 呼び出し）。新規ファイルなし。
+- **env ゲート**: `PS2X_PC_BATTLE_SNAPSHOT=1`（既定 OFF・OFF = 現行 mark ベース挙動そのまま）。
+- **決定論影響**: observation-only（counter 読取のみ・state 変更なし・snapshot 読取は step ループ外）⇒ state hash 不変。nonimpedance は ON/OFF ゲートで検証。
+- **検証方法**: (a) battle entry に snapshot 行をログ出力、(b) 差分整合（final − snapshot == dumped battle window 合計）、(c) env ON での決定論ゲート PASS、(d) mark ベースと snapshot ベースの battle 数値を同一 run で cross-check。
+
+**item 5 save 数値の単位整理（換算式・同一窓同一分母）**:
+- **定義**: 窓 frame 数 W = state-checksum overlap frame（現行 16496）。saveDelta 回数 n_save・branch 回数 n_branch は run ログから実測。
+- **µs/save → ms/frame**: ms/frame = (avg_us/save × n_save / W) / 1000。例: 2993 µs/save × (14849/16496 ≈ 0.900 save/frame) / 1000 = **0.269 ms/frame**。
+- **ns/branch → ms/frame**: ms/frame = (avg_ns/branch × n_branch / W) / 1e6。例: 810 ns/branch × (183744200/16496 ≈ 11139 branch/frame) / 1e6 = **9.02 ms/frame**（battle dispatch 全分・機構分は branch_pre のみで別算出）。
+- **混同注意**: µs/save と ms/frame は「1 save あたり」と「1 frame あたり」。1 ms/frame = 1000 µs/frame。save/frame ≠ 1（n_save/W ≈ 0.9）なので avg_us をそのまま 1/1000 して ms/frame と呼ばない。
 - 恒久判断: 周期checksum N=10 実装／GS/DMA 削減 follow-up／ホールパンチ外部テスト／コントローラ実装／配布パッケージ再作成／stall Phase 3 再開／AGENTS.md stale 参照（pcs2- vs pcsx2-・write-protected）修正。
