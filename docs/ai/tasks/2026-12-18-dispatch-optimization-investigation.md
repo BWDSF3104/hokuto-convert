@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-18
-**Next Action**: ON'1b PASS（step 7.67ms）・OFF'1 PASS（step 6.41ms・rollback depth1 event 初取得）完了。ON'2実行中（candb_j2on2・17:11 JST起動・pid7716・FAST_MECH=1確認済）。完了通知→実物確認→OFF'2（candb_j2off2）投入（runner同時1本・通知駆動）→決定論ゲート（固定窓16496・seat1vsseat2＋ONvsOFF）→指標集計 formal（ON'1vsOFF'1・ON'2vsOFF'2 2ペア・参考対比でON +20%方向の信号あり→noise判定含め全arm後）→INPUT_LOG影響 formal（ログ量 arm共通モード確認済・step歪みなし初期信号）→percentile別run案（A:バッファ化judge3/B:集約モード）はユーザー判断待ち→DMA profiling run。失敗ON'1（candb_j2on1）は判定不使用。
+**Next Action**: ON'1b PASS（step 7.67）・OFF'1 PASS（step 6.41）・ON'2 PASS（step 6.82・rollback s2 2event）完了。OFF'2実行中（candb_j2off2・17:16 JST起動・pid7772・FAST_MECH不在確認済・最終arm）。完了通知→実物確認→全4arm完了後: 決定論ゲート（state_checksum_compare・固定窓16496・seat1vsseat2＋ONvsOFFペア）→指標集計 formal（ON'1vsOFF'1・ON'2vsOFF'2 2ペア・run間ばらつき ~0.85ms が ON-OFF差と同オーダーの証拠 strengthen → 単ペア結論不可・full 集計で判断）→INPUT_LOG影響 formal（ログ量 common mode 確認済・step歪みなし初期信号）→percentile別run案（A:バッファ化judge3/B:集約モード）はユーザー判断待ち→DMA profiling run。失敗ON'1（candb_j2on1）は判定不使用。Strata再起動（17:1x）は ON'2 完走に無関係（runner性能と無関係の原則どおり）。
 
 ## 意図 / 背景
 
@@ -519,3 +519,11 @@ VS 2P選択の誤りと同種の「前提未確認のまま結論化」の有無
 - **ログ量（条件2）**: err log 2.889MB/seat = ON'1b（2.885MB）とほぼ同一（peer-stats 16,495行/seat 共通・rollback +1行 negligible）→ INPUT_LOG のログ量影響は arm 間共通モードで ON/OFF 差なし。
 
 **ON'2 起動（candb_j2on2・interleaved 3本目・17:11 JST）**: `background_build.ps1 start candb_j2on2`（pid=7716・seat1 pid=18884・seat2 pid=14144）。manifest 実物: env = `FAST_MECH=1`＋`INPUT_LOG=1`＋capture 2件・**PHASE_TIMING 系不在**。完了通知後に実物確認 → OFF'2（candb_j2off2）へ。
+
+**ON'2 結果（PASS・2026-12-19 17:14:43 JST 完了・elapsed 約3分50秒・Strata 再起動と無関係に完走）**:
+- **完了実物確認（自前確認・通知待ちでなし）**: status `exit:0`・seat1/seat2 **exit=0・session=1・loopend_frames=22000 => PASS**・RESULT=PASS・wrapper exit=0・プロセス消滅確認。err log seat1 **2,881,199B**／seat2 2,882,359B・mtime 17:14:43・out log 19,777/19,782B・capture f4300/4500/5600（243,701/244,176/454,059B = **ON'1b/OFF'1 とバイト同一サイズ**）・末尾 step-deep shutdown サマリ。ack 済（already-recorded・通知 ledger 済）。
+- **集計（参考のみ）**: step **6.818/6.816 ms/frame**・saveBlend **1.242/1.247**・mechPre **0.879/0.867**・battle dispatch 7.807/9.046・timesync 5/5（frames_ahead 3・peer caught up 3/2）・checksum window_ok（dups 0/8 boot artifact）・**rollback s1=0・s2=2 event（depth_hist={2:1,6:1}・total_resim=8・est 107.0ms proxy）**。
+- **arm 間ばらつき観測（参考対比・判定せず）**: step ON'1b 7.67/7.66 vs **ON'2 6.82/6.82**（同 ON 種別で ~0.85ms 差）vs OFF'1 6.41/6.44 → **run 間ばらつきが ON-OFF 差（+20%方向）と同オーダー**である証拠 strengthens「単ペアで結論不可」。2ペア目（ON'2 vs OFF'2）＋全arm完了後の formal 集計で判断。
+- **ログ量（条件2）**: 2.88MB/seat = ON'1b/OFF'1 と同一帯（peer-stats 16,495行/seat・rollback +2行 negligible）→ common mode 確認継続。
+
+**OFF'2 起動（candb_j2off2・interleaved 4本目・最終arm・17:16 JST）**: `background_build.ps1 start candb_j2off2`（pid=7772・seat1 pid=8100・seat2 pid=3900）。manifest 実物: env = `INPUT_LOG=1`＋capture 2件のみ・**FAST_MECH 不在（OFF arm 正确）・PHASE_TIMING 系不在**。完了通知後に実物確認 → **全4arm完了後: 決定論ゲート（state_checksum_compare・固定窓16496・seat1vsseat2＋ONvsOFF ペア）→ 指標集計 formal（2ペア）→ INPUT_LOG 影響 formal 検証**へ。
