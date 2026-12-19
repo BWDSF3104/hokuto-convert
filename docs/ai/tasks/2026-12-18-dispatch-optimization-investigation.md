@@ -296,3 +296,21 @@ VS 2P選択の誤りと同種の「前提未確認のまま結論化」の有無
 - **再投入/代替のいらない判断**: ビルド完了済・帰送済のため再投入不要。stale 通知は poller 死亡による見かけの失敗。
 - **候補B A/B 投入（優先）**: arm1 ON（slug `candb_on1`・pid 19884・judge exe・probe env ON・state-load 4200・prefix `candb_candb_on1`? 否＝wrapper 経由で `candb_$Slug`＝`candb_candb_on1` になる点注意・cosmetic）。interleaved 計画 ON1→OFF1→ON2→OFF2 は通知駆動で逐次（.104 runner 同時1本）。seat log prefix = `candb_candb_on1_seat*`（candb 脚本の `candb_$Slug` 二重 prefix・cosmetic・slug 固有で上書きなし）。決定論ゲートは全 arm 完了後 state_checksum_compare（ON arm 間・OFF arm 間・ON vs OFF cross）。
 - **DMA profiling 指示（20261219-093000-dma-profiling-run.md）**: `I:\マイドライブ\kilo\remote-tasks` 再帰検索で**該当ファイル未検出**（未配信のまま）。指示内容は 2026-12-19 05:04 ユーザーメッセージ（VS 2P 経路・短タップ×2＋メニュー capture 証拠・計測のみ・既定 OFF 維持・follow-up 候補は効果見込み＋決定論リスク付き記録・実装しない）を正として処理。runner 直列の都合で A/B arm 完了後に実行（wrapper への -NoStateLoad 追加とメニュー capture frames 付与を先に行う）。
+
+### state-load 方式是正（2026-12-19 ユーザー指示・実物で制約特定）
+
+**旧方式の問題**: `PS2X_STATE_LOAD_AT=4200` は「起動 → title/menu → charselect まで通常実行 → frame 4200 で load」であり、開始直後にキャラ選択から始まらない＝state-load の意味がない。
+
+**実物で特定した制約と回避**:
+
+1. **loadAt=0 は load 無効**: `main.cpp:2636` の条件 `if (loadAt != 0 && !loadPath.empty() && frameNo == loadAt && !loadedFromFile)` ⇒ **最早の load frame = 1**。回避: STATE_LOAD_AT=1 を既定とする。
+2. **load 点は online loop 内**（`frameNo == loadAt`・単発 latch）: session/csync の barrier は loop 開始前に成立するため、frame 1 load = session 確立後のゲーム進行前に charselect 状態で開始できる。GGPO 開始条件とは非競合。
+3. **dump frame 4200 との関係**: asset = dump 時点（menu 確定後・char 確定前）の GameState 内容。runner の frameNo は load 後に 1 から数え直しても状態内容は同一でよい（両 seat 同一 offset ⇒ 決定論は保たれる。内部 vblank と runner frame の offset は両 seat 共通）。
+4. **入力スケジュール**: 新方式では menu nav（DOWN tap）は charselect 窓でキャラカーソル移動になるため**不要・有害**。wrapper 既定 P1Input を "" へ変更（seat 既定の START nav chain = charselect 確定用が適用される）。自然 boot 用の短タップ script は本節に記録して保管（明示指定でのみ使用）。
+5. **capture 証拠**: 新方式の VS 2P 証拠 = **開始直後 capture（frame 300）で PLAYER SELECT**＋battle HUD（frame 9000）。run 脚本の capture frames を 4300,4500,5600 → 300,9000 へ更新。
+
+**実装（commit 対象）**: wrapper 既定 StateLoadAt 4200→1・P1Input 既定 ""・DESCRIPTION 更新。f1/candb/dma 脚本 -StateLoadAt 1 化・capture 300,9000。パース確認 4/4 OK。旧方式（4200 load）は全 run 脚本から削除（残置理由なし）。acquire 脚本は dump 側であり影響なし。
+
+**arm 間条件の判定（項目2）**: 新方式は pre-load 窓が 0（旧方式は 0-4200 の title/menu/charselect 進行を伴う）ため per-PC 総和・timing 窓の構成が異なる ⇒ **arm 間条件は変わる**。実行中の candb ON1（旧方式）は**停止せず判定に使わない**（ユーザー指示どおり途中停止しない）。新方式で全 arm（ON1'→OFF1→ON2→OFF2）をやり直す。
+
+**検証（項目3・runner 直列待ち）**: ON1 完了通知後に新方式 probe run を投入し、(a) frame 300 capture で PLAYER SELECT、(b) 両 seat PASS、(c) 決定論（checksum）を確認してから A/B 全 arm を投入する。DMA profiling run も新方式（load 1・capture 300,9000）で実行。

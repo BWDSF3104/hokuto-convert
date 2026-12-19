@@ -13,10 +13,12 @@
     ON/OFF hash-sequence match (decision 2026-12-18-probe-verdict item 3).
     The ON/OFF pair is identical except the probe env vars, which the nonimpedance
     overhead (<=3% of step) and state-hash determinism gates require (runbook 2.0/2.5).
-    Battle-window state load (charselect VS 2P asset, default StateLoadAt=4200) and
-    target frames are set for both modes. Mode is determined by the state-load asset
-    and the menu selection (user correction 2026-12-19): the charselect VS 2P asset is
-    the VS 2P provenance evidence (captured with menu VS 2P highlight + PLAYER SELECT).
+    Battle-window state load (charselect VS 2P asset, default StateLoadAt=1 = earliest
+    feasible frame so the run starts in charselect; corrected 2026-12-19 from 4200, which
+    ran title/menu normally first and defeated the purpose) and target frames are set for
+    both modes. Mode is determined by the state-load asset (user correction 2026-12-19):
+    the charselect VS 2P asset is the VS 2P provenance evidence (captured with menu VS 2P
+    highlight + PLAYER SELECT); early capture (frame 300) must show PLAYER SELECT.
     PS2X_ONLINE_CHARSELECT_SYNC=1 is the character-select sync mechanism for 2P play
     (frame-tagged TCP 25502 loopback), NOT mode evidence; PS2X_ONLINE_SCENE_TRACE=1 is
     supplementary scene-enum evidence. The report must state the mode with capture evidence.
@@ -34,7 +36,11 @@
 .PARAMETER ExePath
     Runner exe (default ltcg_probe build; passes the release-exe gate via sidecar manifest).
 .PARAMETER StateLoadAt
-    Frame at which the state snapshot is loaded (default 4200 = charselect asset dump frame).
+    Frame at which the state snapshot is loaded (default 1 = earliest feasible frame:
+    main.cpp:2636 guard `loadAt != 0` disables load at 0, and the session/csync barriers
+    run before the online loop, so frame 1 = charselect from the start without the
+    title/menu phase). Corrected 2026-12-19 (user): the old default 4200 ran the title/menu
+    normally first and only then jumped to charselect, defeating the purpose of the load.
 .PARAMETER StateLoadPath
     State snapshot asset path (default asset_charselect_vs2p_p2.bin = charselect VS 2P).
 .PARAMETER DevExe
@@ -51,7 +57,7 @@ param(
     [int]$TimeoutMs = 900000,
     [int]$PortBase = 25500,
     [string]$ExePath = "scratch/build/ltcg_probe/ps2xRuntime/Release/ps2EntryRunner.exe",
-    [uint64]$StateLoadAt = 4200,
+    [uint64]$StateLoadAt = 1,
     [string]$StateLoadPath = "scratch/runs/vs2p/asset_vs2p_charselect_p2.bin",
     [switch]$DevExe,
     # Per-seat menu navigation input (forwarded to online_battle_start -P1Input/-P2Input).
@@ -59,8 +65,10 @@ param(
     # (15-frame holds = 1 move each). Corrected 2026-12-19 (capture-verified): default
     # highlight is ARCADE and a 75-frame hold auto-repeats (~2 moves), so the old
     # DOWN x2 hold script landed on SURVIVAL; short taps keep the selection exact.
-    # Only relevant for natural-boot runs; state-load runs take their mode from the asset.
-    [string]$P1Input = "3000:3015@DOWN|3060:3075@DOWN",
+    # Only relevant for natural-boot runs; state-load runs take their mode from the asset
+    # and start in charselect, where DOWN taps would move the character cursor instead of
+    # the menu (corrected 2026-12-19: default "" = seat-default START nav chain confirms).
+    [string]$P1Input = "",
     [string]$P2Input = "",
     # Seat log prefix base (forwarded to online_battle_start -LogPrefixBase). Empty =
     # legacy "probe_$ProbeMode". Callers that run several arms through one prefix
