@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-18
-**Next Action**: 実行順序（343行目）全工程完了: 新方式検証（load@1 FAIL→4200 fallback）→候補B A/B全arm（4/4 PASS・決定論ゲート8/8 PASS）→DMA profiling run（dma_prof_vs2p1 完了 exit0/PASS・ack済）。DMA breakdown実測（W=16496・~1call/frame・両seat一致）: submit 1.73ms/frame（step~26%）=bookkeeping 0.685（39.6%）+process 1.045（gif 0.789/vif 0.255・60.4%）。GS/DMA削減follow-up候補記録済（実装しない）: 候補①bookkeeping .overhead 0.685ms/frame上限（低〜中リスク・guest観測可能IO書込精査必須・主目標）/候補②③gif/vif host効率（低リスク・限定的）・ペイロード量削減はhigh risk非推奨。候補B既定化=決着済（非既定・decisions/2026-12-19-candidate-b-fast-mech-not-default.md・判断待ちから除外）。残はユーザー判断待ち: GS/DMA削減候補実装着手／percentile別run案（A:バッファ化judge3/B:集約モード）／その他恒久判断項目。agent作業は判断待ちで停止（実装指示なし）。
+**Next Action**: 候補① bookkeeping 静的解析完了（実装なし・判断材料）: 結論=除去可能 host 側は限定的（診断ログcapped除去/mutex緩和(single-writer検証前提)/channelBaseキャッシュ＝いずれも小・host infra合計~µs/frameオーダー静的見積り）、bookkeeping 685µs/frame 大半は guest観測可能/必須（IO書込=チャネル状態・dispatchIrq=guest IRQハンダ実行・完了cause=割込セマンティクス・pollフラグ）→ 実装着手非推奨（効果見込み小・risk/effort不良）。pursuing前提=per-operation profiling（bookkeeping分解計装・コード変更・今回指示なし）でコスト帰属FIRST確定。候補②③ gif/vif host効率=見込み小（ペイロード転送+GS/VIF処理が機構そのもの・copy最小化済み）・ペイロード量削減high risk非推奨（着手しない）。GS/DMA削減は安全な大きなheadroom静解析で見出されず。残はユーザー判断待ち: 候補①実装（非推奨・前提清記）／percentile別run案（A:バッファ化judge3/B:集約モード）／GS/DMA候補。実行順序（343行目）全工程完了済（検証→A/B4/4→決定論8/8→DMA run）。agent作業は判断待ちで停止。
 
 ## 意図 / 背景
 
@@ -637,3 +637,53 @@ VS 2P選択の誤りと同種の「前提未確認のまま結論化」の有無
 **判断待ち（残・本記録でも不変）**: GS/DMA 削減候補（①bookkeeping／②③host 効率）の実装着手はユーザー判断待ち。**percentile 別run案**（案A バッファ化 judge3／案B 集約モード）は引き続きユーザー判断待ち。**候補B 既定化は決着済（非既定・decisions/2026-12-19-candidate-b-fast-mech-not-default.md）**。
 
 **実行順序（343行目）の完了**: 新方式検証（load@1 FAIL→4200 fallback）→ 候補B A/B 全 arm（4/4 PASS）→ 決定論ゲート（8/8 PASS）→ DMA profiling run（完了＋候補記録）＝**全工程完了**。残はユーザー判断待ち（GS/DMA 候補実装・percentile 別run・その他恒久判断項目）のみ。
+
+### 候補① bookkeeping 静的解析＋候補②③ host 効率確認（2026-12-19・実装なし・実装判断材料）
+
+**スコープ／方法（ユーザー指示 2026-12-19 17:3x・実装しない）**: submitDmaSend bookkeeping（0.685 ms/frame 上限）の各操作について、**guest 観測可能な DMA チャネル状態（QWC/MADR/TADR/CHCR 等 IO レジスタ・consumeCompletedDmacCauses）を変えずに除去・キャッシュ・バッチ化できるか**を静的解析（コード読解・vendor 54c3a98）で特定。候補②③（gif/vif host 効率）もペイロード不変で削れる部分を確認。**実装はしない**（判断待ち材料の記録まで）。
+
+**submitDmaSend 構造（Support.h:1421-1524・SubmitGuard=submit 全体・processPendingTransfers:1464=process コア）**:
+bookkeeping（submit−process）＝ 以下（時系列）:
+1. reg 読出 ×3（getRegU32 ctx 4/5/6: chanArg/payloadArg/countArg）— host・guest レジスタ読出（書込なし）。
+2. resolveDmaChannelBase（1433・Support.h:1381）— 既知チャネルは `isKnownDmaChannelBase`→chanArg 返却（fast）／不明時 `kDmaChannelBases` table／masked／**tryReadWordFromRdram ×2**（slow・rdram 読）。battle 実態は既知チャネル＝fast。
+3. toDmaPhys（1439・1319）— 純算術（ps2DmacAddressToEe＋scratchpad 判定＋mask）。
+4. readIORegister(channelBase+0x00)（1447・CHCR 読）— guest 観測レジスタの**読出**（書込なし）。
+5. chcr 算術＋normalizeQwcFromArg（1448-1458・1337 純算術）。
+6. **writeIORegister ×4**（1460-1463: QWC+0x20／MADR+0x10／TADR+0x30／CHCR+0x00）— **guest 観測可能な DMA チャネル状態の書込**。writeIORegister（ps2_memory.cpp:1371）は MMIO dispatch（EE timer/GS priv/DMA 分岐）。
+7. **processPendingTransfers（1464）＝process コア**（gif 0.789＋vif 0.255）— bookkeeping 外。
+8. **consumeCompletedDmacCauses（1466・ps2_memory.cpp:2517）**— mutex＋vector swap（cheap）＝完了 cause 取得（guest 割込機構への入力）。
+9. 合成 cause ロジック（1467-1481）— completedCauses 空＋CHCR&0x100==0 時、channelBase に応じ合成 cause（0/1/2）push。host 側だが割込セマンティクス。
+10. **lock_guard(g_dmaStubMutex)＋g_dmaPendingPolls[channelBase]=1（1483-1485・Support.h:1310 unordered_map）**— host 状態（submitDmaSync:1577-1592 の poll で読出・erase）。
+11. **RUNTIME_LOG（1486-1515・g_dmaStubLogCount<kMaxDmaStubLogs  capped）＋tag 読出（getConstMemPtr＋memcpy・log 用）**— 診断のみ（capped・guest 不可視）。
+12. **dispatchDmacHandlersForCause ×completedCauses（1518-1521・Interrupt.cpp:68→`eeScheduler().dispatchIrq(true, cause)`）**— **guest IRQ ハンダ実行（recompiled guest コード）＝guest 挙動**。DMA 完了割込の本体。
+
+**bookkeeping 操作分類（除去可能／条件付き／不可・根拠・期待削減・決定論検証）**:
+
+| # | 操作 | guest 観測性 | 分類 | 根拠 | 期待削減（静的見積り・実測でない） | 決定論検証方法 |
+|---|---|---|---|---|---|---|
+| 6 | writeIORegister ×4（QWC/MADR/TADR/CHCR） | **あり**（チャネル状態・guest が poll 読出可） | **不可** | チャネル状態そのもの＝guest が設定/観測する DMA レジスタ。除去/スキップは観測可能状態変化。writeIORegister 自体は MMIO dispatch で単発 cost 小 | ~0（不可・書込は残る） | —（除去しない） |
+| 12 | dispatchDmacHandlersForCause（dispatchIrq→guest IRQ ハンダ） | **あり**（guest 割込 ハンダ実行＝guest 挙動） | **不可** | guest の DMA 完了割込処理本体。除去は guest 実行/状態変化 | ~0（不可・guest 挙動） | —（除去しない） |
+| 8+9 | consumeCompletedDmacCauses＋合成 cause | **あり**（割込機構への入力） | **不可** | 完了割込セマンティクス。除去は割込挙動変化 | ~0（不可） | — |
+| 10 | g_dmaPendingPolls[channelBase]=1 | 間接（submitDmaSync poll が読出） | **不可**（map 操作は最適化余地） | poll セマンティクス依存。除去不可だが unordered_map 挿入は構造化回避余地（小） | 小（map 操作のみ・不可部は除く） | state_checksum＋poll 挙動確認 |
+| 2 | resolveDmaChannelBase | なし（host 計算・fast path） | **条件付き**（キャッシュ余地・小） | 既知チャネル fast（table 返却）＝cheap。不明時 slow（rdram 読）だが battle 実態は既知。キャッシュしても fast path ixer | 小〜限定的（fast path は元々 cheap） | state_checksum＋チャネル解決結果不変確認 |
+| 3+5 | toDmaPhys／normalizeQwcFromArg | なし（純算術） | **条件付き**（cheap・削減余地小） | 純算術（分岐数命令）＝already cheap。キャッシュしても効果小 | 限定的（算術自体が小） | state_checksum |
+| 1+4 | getRegU32 ×3／readIORegister(CHCR) | なし（読出のみ） | **不可**（読出は必須・書込なしで観測状態を変えない） | 引数/CHCR 読出は後続算術・書込に必須。読出削除は機能影響 | ~0 | — |
+| 10b | lock_guard(g_dmaStubMutex)（1484）＋m_completedDmacMutex（queue/consume） | なし（host 同期） | **条件付き**（single-writer なら緩和余地） | mutex は g_dmaPendingPolls/g_dmaStubLogCount/m_completedDmacCauses 保護。**guest executor 単一スレッドなら緩和（relaxed/排除）余地**がが——スレッドモデル検証必須（複数スレッドから DMA submit あり得る）。uncontended lock は ~数十 ns | 小（uncontended mutex・単一スレッド検証後） | **スレッドモデル検証＋state_checksum**（緩和後） |
+| 11 | RUNTIME_LOG（capped）＋tag 読出（log 用） | なし（診断・guest 不可視・capped） | **除去可能**（診断のみ） | g_dmaStubLogCount<kMaxDmaStubLogs capped＝cap 後 count check のみ（cheap）。tag 読出も capped。guest 不可視＝除去しても状態不変。ただし **already cheap**（capped） | 小（capped 後ほぼ 0・除去しても効果限定的） | state_checksum（guest 状態不変確認）＋診断ログ喪失の受容 |
+
+**主要な知見（正直な結論）**:
+1. **bookkeeping の大半は guest 観測可能／必須**（IO 書込＝チャネル状態・dispatchIrq＝**guest IRQ ハンダ実行**・完了 cause＝割込セマンティクス・poll フラグ）。これらは**除去不可**（除去は guest 挙動/状態変化）。
+2. **dispatchIrq（guest IRQ ハンダ）が bookkeeping 685 µs/frame の支配的構成要素である可能性が高い**（host 側操作—算術/mutex/log/IO 書込—は単発で cheap：静的見積りでは host infra 全体で ~µs/frame オーダー）。すなわち「0.685 ms/frame 上限」は**理論値（bookkeeping 全排除）であり、除去可能な host Overhead はその一部（小）にすぎない** — 大半は guest 挙動（IRQ ハンダ）＋必須チャネル状態。
+3. **コスト内訳は現行 DMA_PROF 粒度（submit/process/gif/vif）では計測不可** — bookkeeping を IO 書込／算術／mutex／log／dispatchIrq に分解する計装が必要（**コード変更＝新計装・今回指示なし**）。よって操作別期待削減は**静的見積り（order of magnitude）のみ**・実測帰属は不可。
+4. ** safely 除去可能な host 側候補は限定的**: (a) 診断ログ除去（capped 後ほぼ 0・効果小）、(b) mutex 緩和（single-writer 検証後・uncontended ~数十 ns・効果小）、(c) channelBase 解決キャッシュ（fast path は元々 cheap・効果小）。**いずれも小規模・0.685 上限から見るかに遥かに小さい**。
+
+**期待削減の内訳（結論）**: **現実的な除去可能削減は 0.685 ms/frame 上限より遥かに小さい（host infra 合計で ~µs/frame オーダーの静的見積り・実測でない）**。bookkeeping の支配的構成（guest IRQ ハンダ＋チャネル状態書込）は除去不可。よって**候補①の実装着手は非推奨（効果見込み小・risk/effort 比不良）** — 主持証は「bookkeeping 大半が guest 観測可能/必須＋dispatchIrq guest 挙動＋host infra は cheap」。**もし pursuing する場合の前提**: (i) per-operation profiling（bookkeeping 分解計装・コード変更）でコスト帰属を FIRST に確定、(ii) dispatchIrq が支配的話は它是除不可（guest 挙動）＝削減余地なし、(iii) host infra（mutex/log/計算）が意外に大きければ那部分のみ除去（small・決定論ゲート必須）。
+
+**決定論検証方法（全候補共通・実装時）**: `state_checksum_compare.py`（固定窓16496・seat1vsseat2＋ONvsOFF・mismatch=0）＋**guest 観測可能 DMA チャネル状態不変確認**（チャネルレジスタ読戻し・割込挙動・poll 結果）。mutex 緩和は**スレッドモデル検証**（guest executor 単一スレッド証明）を prerequisite。診断ログ除去は state_checksum（guest 状態不変）で確認。
+
+**候補②③ host 効率（ペイロード不変で削れる部分・静的確認）**:
+- **候補② gif（0.789 ms/frame）**: gifNs＝chunked copy ループ（processPendingTransfers:2273-2334・translateAddress＋16B chunk）＋submitGifPacket（ps2_memory.cpp:2551・`pcsx2gs::submitGif`＋`m_gifArbiter->submit`＋Path3 mask FIFO）。**ペイロード（GIF データ）はゲーム駆動**（量削減＝GS 入力変化＝high risk・非推奨）。**host 側（GS submit＋arbiter）はペイロード転送の機構そのもの**＝submitGifPacket は data ポインタを直接渡す（大きな中間 copy はない・chunk loop は rdram/scratchpad からの読出）。ペイロード不変で削れる host 効率＝**限定的**（GS submit/arbiter の micro-opt・転送自体は本質）。**見込み小の根拠**: gifNs の支配はペイロード量×GS 処理（ゲーム駆動）で、host 側は pointer 受け渡し＋arbiter submit で copy オーバーヘッド最小化済み。
+- **候補③ vif（0.255 ms/frame）**: vifNs＝processVIF0Data（chunked loop:2344-2398・VIF0/VIF1 transfer）。**ペイロード（VU0 code/data）はゲーム駆動**（量削減＝VU 入力変化＝high risk・非推奨）。host 側＝VIF コマンド処理（機構そのもの）。**見込み小の根拠**: 候補②と同構造（ペイロード転送＋VIF 処理が支配・host 効率余地限定的）。
+- **結論（候補②③）**: **ペイロード不変の host 効率削減見込みは小**（転送＋GS/VIF 処理が機構そのもの・copy 最小化済み）。**ペイロード量削減は high risk（GS/VU セマンティクス変化）で非推奨**（ユーザー指示どおり着手しない）。
+
+**実装判断材料としての総括**: 候補①（bookkeeping）は**静的解析で「除去可能 host 側は限定的・大半は guest 観測可能/必須（dispatchIrq guest IRQ ハンダ含む）・コスト帰属は現行粒度で計測不可」**が確定 → **実装着手は非推奨（効果見込み小）**。pursuing 前提は per-operation profiling でのコスト帰属 FIRST 確定。候補②③も**ペイロード不変_host 効率見込み小・ペイロード量削減 high risk 非推奨**。よって **GS/DMA 削減は安全な大き頭余地が静的解析で見出されず** — DMA submit 1.73 ms/frame（step ~26%）は主としてゲーム駆動ペイロード転送（gif/vif 60.4%）＋guest IRQ 挙動（bookkeeping 支配）で、host 側 safe 削減は小規模。**実装指示は得ていない（判断待ち・本記録は静的解析材料まで）**。
