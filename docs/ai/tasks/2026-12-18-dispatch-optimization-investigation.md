@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-18
-**Next Action**: ユーザー判断適用済（vm3 load@1検証FAIL → load 4200フォールバック・contradiction整合済: 306-316行load@1設計意図superseded/365行fallback条件成立/377行load4200=現行方式）。全arm load 4200でinterleaved進行（judge2 exe sha 0B0E2E20・ゲート2件PHASE_TIMING+INPUT_LOG・manifest・旧asset 10B085E0・ON'1→OFF'1→ON'2→OFF'2）→ 決定論ゲート（固定窓16496）→ 指標集計（p50/p95/p99・超過率・rollback深度ヒストグラム・窓/分母明記）→ DMA profiling run。load@1分岐調査=任意detour未着手（ユーザー希望時のみ）。
+**Next Action**: ON'1b実行中（candb_j2on1b・16:59:53 JST起動・pid1800・PHASE_TIMING明示除去済・INPUT_LOG=1・DryRun差分=FAST_MECHのみ確認済）。完了通知→実物確認（exit/session/loopend/manifest env）→OFF'1（candb_j2off1）→ON'2（candb_j2on2）→OFF'2（candb_j2off2）を逐次interleaved投入（runner同時1本・通知駆動）→決定論ゲート（固定窓16496）→指標集計＋INPUT_LOG影響検証（ログ量・step時間・歪みなら根拠付き報告）→percentile別run案（A:バッファ化judge3/B:集約モード）はユーザー判断待ち・判定armでは取得しない→DMA profiling run。失敗ON'1（candb_j2on1）は判定不使用。load@1分岐調査=任意detour未着手。
 
 ## 意図 / 背景
 
@@ -430,7 +430,7 @@ VS 2P選択の誤りと同種の「前提未確認のまま結論化」の有無
 
 **位置づけ**: 本節の数値はすべて**参考値**（ON1/OFF1/ON2 = 旧 judge exe build1・judge2 の新 exe と別バイナリ）であり **arm 判定には使用しない**（判定は新 exe interleaved campaign＋決定論ゲート基準・「A/B 比較可能性」節の再実施計画は変更なし）。build 完了通知到着時は本作業を中断し早期 load 検証 → 全 arm interleaved 再実施を優先する（ユーザー指示 2026-12-19）。
 
-### 計測ゲート2件の有効化（2026-12-19 ユーザー指示・judge2 後全arm再実施に適用・runner/vendor 非変更）
+### 計測ゲート2件の有効化（2026-12-19 ユーザー指示・judge2 後全arm再実施に適用・runner/vendor 非変更）【superseded: PHASE_TIMING 判定arm OFF に変更 — 後節「ON'1 FAIL＋判断適用」参照】
 
 **指示（ユーザー 2026-12-19）**: 次回arm（judge2新exeでの全arm interleaved再実施）で計測ゲート2件を有効化 — `PS2X_GGPO_PHASE_TIMING=1`（`PS2X_PHASE_TIMING_AGG_MS` 未設定または0で per-frame 行）＋ `PS2X_ONLINE_INPUT_LOG=1`。条件: 全arm・両seat同一＋manifest env一覧記録／OFF arm 除去対象に誤含めないこと確認／per-frame ログの影響（ログ量・step時間）が検証できる形／影響が判定を歪めるほど大きい場合は根拠示して報告＋判定用armと別runの案提示（自己判断の既定化・方針変更はしない）／arm完了後に集計脚本で p50/p95/p99・最大値・予算超過率・rollback深度ヒストグラム（窓と分母明記）／judge2 通知来たら早期load検証優先・本指示はその後の全arm再実施に適用。
 
@@ -482,3 +482,23 @@ VS 2P選択の誤りと同種の「前提未確認のまま結論化」の有無
 **判定**: **sidecar 方式（item 2）は目的（load@1 freeze 解決）に対して無効** — registry は空（ゲームが不使用）で復元するものが無く、freeze は registry 起因ではない。**load@1 は現行 asset 設計では到達不能**（frame-1 context 分岐・quick fix 不在・load frame は natural 進行点 ~4200 一致が必要で「早期」load は charselect asset と非両立）。**load@4200 は有効（ON1/OFF1/ON2 実証済・recorded fallback）**。item 2 のコード（sidecar dump/restore 経路）は安全動作を確認済み＝将来 registry を使うゲーム/経路には再応用可だが、本ゲーム本線では無効。
 
 **全arm load 方式（ユーザー判断適用済・contradiction 整合済・2026-12-19）**: ユーザー判断（2026-12-19 07:0x）: 検証 PASS → 全arm load@1、**検証 FAIL → 4200フォールバック＋失敗の実物根拠添えて報告**。vm3 検証は **FAIL**（実物根拠: `sceCdRead unresolved LBN 0x109c7d sectors=271` freeze **268行**≠ゼロ・pc=0x29ac2c・session=0・loopend_frames=0・f300 capture 未到達・seat1 exit=2 timeout kill・完了通知 Result=FAIL 補強）⇒ **load 4200フォールバックを適用**。**記録 contradiction 整合（検証結果に准ず）**: 306-316行の設計意図（load@1 新方式）＝検証 FAILにより **superseded**（load@1 到達不能・sidecar 無効）／365行目のフォールバック条件（「新方式実行不可と確定」）＝**成立**／377行目「全arm再実施 load 4200」＝**現行方式**。よって全armは **load 4200** で interleaved 進行（judge2 exe・ゲート2件・manifest・旧 asset sha `10B085E0`・ON'1→OFF'1→ON'2→OFF'2）。per-PC 窓の boot/menu 汚染＝269行目 caveat 既知（arm 間共通モード・ON vs OFF 差は有効）。load@1 分岐調査＝任意 detour（**未着手**・ユーザーが望めば着手・Ghidra 0x29ac2c＋frame1 vs 4200 host-state diff）。
+
+### ON'1 FAIL（PHASE_TIMING per-frame KI-46 slow mode）＋ゲート縮小判断の適用（2026-12-19・全arm interleaved 再実施へ）
+
+**ON'1 run（candb_j2on1・ゲート2件 ON・load 4200・judge2 exe）＝FAIL**:
+- **結果（実物）**: seat1 exit=2（timeout 900s kill）・seat2 exit=killed・**session=1・loopend_frames=0**・wrapper exit=1・RESULT=FAIL。判定不使用（記録は保全）。
+- **進行実物**: session 進行は **frame 0..903 のみ**（phase:adv 904行・seat2 905行）＝900秒で ~900 frame ≈ **1 frame/秒**。capture f4300/4500/5600 は load 前後の自然進行・session 開始直後のもので session 進行とは別窓。peer-stats frame 5505..6404（session 相対 0..899）で整合。
+- **root cause（実物）**: `PS2X_GGPO_PHASE_TIMING=1`＋`AGG_MS=0` の per-frame `[ggpo:phase:adv]` は **unbuffered `std::cerr<<…<<std::endl`**（ggpo_session.cpp ~855-875）→ **KI-46 slow mode（per-frame cerr+endl ~0.9-1秒/行・ki46_obs1-4 前例）**。904行 × ~1秒 ≈ 900秒 = timeout ちょうど。**phase 計測自体は正常**: step avg **14808.6µs**（n=904）・max 1.32s — wall ~1秒/frame の ~985ms 差は phase 外＝phase:adv 書き込み律速。**INPUT_LOG は犯人でない**: peer-stats はバッファ済み（kPeerStatsFlushEvery=300）・rollback 0行。
+- **下流帰結**: ~1fps starved で ping_ms 505-1238・local_behind 31-75・`CONNECTION_INTERRUPTED(1006)/RESUMED(1007)` **各15行** — ゲート慢性の帰結であり回帰ではない。
+
+**ユーザー判断（2026-12-19 16:5x JST・適用済）**: 判定armは **PHASE_TIMING OFF**・**INPUT_LOG=1 維持**。**全arm（ON'1 から）をこの条件で interleaved 再実施**。失敗した ON'1（candb_j2on1）は**判定に使用しない**。条件3件: (1) PHASE_TIMING 系 env の継承残存を明示除去＋DryRun で ON/OFF 差分=FAST_MECH のみ確認＋manifest 記録／(2) INPUT_LOG のログ量・step時間影響を arm 完了後に集計脚本で確認・歪みなら根拠付き報告／(3) p50/p95/p99・予算超過率は**判定armでは取得しない**・別run案を記録（実装・実行は判断待ち）。
+
+**条件1 適用＋検証（実物）**:
+- **脚本変更（docs/ai/tmp/candb_ab_run.ps1・gitignore throwaway）**: PHASE_TIMING 2変数の設定行を撤去し、**全arm（ON/OFF 両方）で `Remove-Item Env:` による明示除去**に変更（親プロセス/前arm からの継承を遮断）。`PS2X_ONLINE_INPUT_LOG="1"` は全arm 設定維持。manifest（arm_run_manifest.ps1 は env 一覧を自動記録）は **INPUT_LOG=1 を記録・PHASE_TIMING 系は不在=OFF 状態を記録**。前節（433行）のゲート設定は **superseded**（見出しに明記済）。
+- **DryRun 実物（ON/OFF 両arm・exit 0）**: ON arm = `PS2X_DISPATCH_FAST_MECH=1`・`PS2X_GGPO_PHASE_TIMING=<unset>`・`PS2X_PHASE_TIMING_AGG_MS=<unset>`・`PS2X_ONLINE_INPUT_LOG=1`／OFF arm = 同値で FAST_MECH のみ `<unset>`。**ON/OFF 差分 = PS2X_DISPATCH_FAST_MECH のみ**（除去対象9件＋gate 3件の全行が同一）＝条件1充足。パース確認 OK。
+
+**条件2（arm 完了後・未実施）**: 全arm完了後 `tools/analysis/candb_arm_metrics_summary.py` で per-seat の **err log bytes・rollback/peer-stats 行数・step ms/frame** を集計し、(a) INPUT_LOG ありの judge2 arm 間ばらつき、(b) build1 参考（err log ~1.11MB・step 7.0-8.3ms）との一階比較、(c) 疑義時は同一exe・ゲートOFF control run 1本で直接定量（歪み判定基準は447行に従う）。rollback 0行・peer-stats バッファ済み（~55行/seat）を踏まえると予測影響は小さいが、**実測で確認して報告**する。
+
+**条件3（percentile 別run案・記録のみ・実装・実行は判断待ち）**: 判定armは PHASE_TIMING OFF のため **per-frame phase サンプル不存在 → p50/p95/p99・予算超過率は判定armでは取得しない**。別run案（未実施・ユーザー判断待ち）: **案A** = ggpo_session.cpp の phase:adv を KI-46 同方式**バッファ化**＋judge3 build＋PHASE_TIMING ON の計測用run（percentile を満たす唯一の実用経路・observation-only・~40分 build）／**案B** = 集約モード `AGG_MS>0`（`[ggpo:phase:agg]` バッファ済み・完走するが**per-frame percentile 不可**・窓平均のみ）。rollback 深度ヒストグラムは INPUT_LOG（バッファ済み）で判定arm内でも取得可能。
+
+**ON'1 再run 起動（candb_j2on1b・interleaved 1本目）**: `background_build.ps1 start candb_j2on1b`（**16:59:53 JST**・pid=1800・seat1 pid=9544・seat2 pid=12552・log `scratch/candb_j2on1b.log`・status `scratch/candb_j2on1b.status`・manifest `scratch/runs/candb_j2on1b/run_manifest.json`）。条件: judge2 exe・load 4200・旧 asset・target 22000・timeout 900s・PHASE_TIMING 除去済・INPUT_LOG=1・FAST_MECH=1。完了通知後に実物確認（exit・session・loopend・manifest env）→ OFF'1（candb_j2off1）→ ON'2（candb_j2on2）→ OFF'2（candb_j2off2）を**逐次 interleaved** で投入（runner 同時1本・通知駆動・blocking wait 禁止）。
