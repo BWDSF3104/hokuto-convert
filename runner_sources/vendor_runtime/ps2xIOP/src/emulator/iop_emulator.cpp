@@ -53,6 +53,12 @@ namespace ps2x::iop::detail
             return enabled;
         }
 
+        bool spu2RollbackFadeEnabled()
+        {
+            static const bool enabled = std::getenv("PS2X_SPU2_ROLLBACK_FADE") != nullptr;
+            return enabled;
+        }
+
         uint32_t physicalAddress(uint32_t address)
         {
             return IopMemory::physicalAddress(address);
@@ -742,6 +748,33 @@ namespace ps2x::iop::detail
                 servicePendingDmaInterrupts();
                 if (spu2Output.size() >= kFlushFrames * 2u)
                 {
+                    if (audioFadePhase != 0)
+                    {
+                        // Scale this flush toward the phase target, then advance.
+                        const float from = audioFadePhase == 1
+                                               ? static_cast<float>(audioFadeFlushesLeft)
+                                                     / static_cast<float>(kFadeFlushes)
+                                               : 1.0f - static_cast<float>(audioFadeFlushesLeft)
+                                                     / static_cast<float>(kFadeFlushes);
+                        const float to = audioFadePhase == 1
+                                             ? static_cast<float>(audioFadeFlushesLeft - 1u)
+                                                   / static_cast<float>(kFadeFlushes)
+                                             : 1.0f - static_cast<float>(audioFadeFlushesLeft - 1u)
+                                                   / static_cast<float>(kFadeFlushes);
+                        const float gain = (from + to) * 0.5f;
+                        for (int16_t &sample : spu2Output)
+                        {
+                            sample = static_cast<int16_t>(sample * gain);
+                        }
+                        if (--audioFadeFlushesLeft == 0u)
+                        {
+                            audioFadePhase = audioFadePhase == 1 ? 2 : 0;
+                            if (audioFadePhase == 2)
+                            {
+                                audioFadeFlushesLeft = kFadeFlushes;
+                            }
+                        }
+                    }
                     if (spu2AudioProbeEnabled())
                     {
                         int32_t flushMax = 0;
@@ -934,6 +967,13 @@ namespace ps2x::iop::detail
         uint64_t totalCycles = 0;
         uint64_t spu2Cycle = 0;
         std::vector<int16_t> spu2Output;
+        // PS2X_SPU2_ROLLBACK_FADE=1 (presence; default OFF): after a restore,
+        // fade the host audio stream out then back in over kFadeFlushes flushes
+        // each, masking the stale-sample discontinuity from spu2.ram skip.
+        // Host-side only: no state fields, no determinism impact.
+        static constexpr uint32_t kFadeFlushes = 8u;
+        int32_t audioFadePhase = 0; // 0 = idle, 1 = fading out, 2 = fading in
+        uint32_t audioFadeFlushesLeft = 0;
         // PS2X_SPU2_AUDIO_PROBE: windowed output-energy evidence (observation
         // only; default OFF = no accumulation, no logging).
         uint32_t audioProbeWindowFlushes = 0;
@@ -1068,6 +1108,13 @@ namespace ps2x::iop::detail
         // activeCpu is a derived working pointer (re-set by the next runCpu); spu2Output and
         // lastError are output/diagnostic and intentionally left untouched.
         impl.activeCpu = nullptr;
+        if (spu2RollbackFadeEnabled())
+        {
+            // Host-side only: mask the stale-sample discontinuity after a
+            // rollback restore (spu2.ram skip). No state fields involved.
+            impl.audioFadePhase = 1;
+            impl.audioFadeFlushesLeft = Impl::kFadeFlushes;
+        }
     }
 
     ModuleLoadResult IopEmulator::loadModule(std::string_view path, const void *arguments, uint32_t argumentSize)
