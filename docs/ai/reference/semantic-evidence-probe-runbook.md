@@ -167,7 +167,7 @@ PS2X_RDRAM_WRITE_TRACE_RANGE=0x30ba48-0x30ba4c
 
 ### 2.0a ユーザー決定 2026-12-18（主線確定＋実施規則・本 probe の運用正典）
 
-- **順序・評価基準**: P2→P1→P3。評価基準＝**online step の ms/frame ＋ ノートPC級 60fps 維持**。現状前提（**~8.0 ms/frame・dispatch+idle ~4.8 ms 支配的**）は**現在の既定（semantic 新形式）構成で再確認**する — probe run が step ms/F＋dispatch/idle 内訳（P1）を計測し直す。
+- **順序・評価基準**: P2→P1→P3。評価基準＝**online step の ms/frame ＋ ロールバック再実行バースト（load＋depth 再実行＋新規 frame）≤16.67ms ＋ depth 分布 ＋ p95/p99・予算超過率**（**定常60fps維持＝必要条件・参考換算で十分条件ではない** — 目標は「ロールバック実行してもカクつかない速度」・現行基準の正典: `decisions/2026-12-19-perf-goal-rollback-stutter-free.md`・旧表現「ノートPC級 60fps 維持」は superseded）。現状前提（**~8.0 ms/frame・dispatch+idle ~4.8 ms 支配的**）は**現在の既定（semantic 新形式）構成で再確認**する — probe run が step ms/F＋dispatch/idle 内訳（P1）を計測し直す。
 - **自律進行**: 測定・検証・解析は判断待ちにせず自律進行。判断を仰ぐのは**方針・既定化・優先順位の変更、範囲拡大、運用影響（Strata 停止等）に限る**。
 - **測定規律**: 測定条件を固定し、**対照・真の指標・事前閾値・ばらつきを明示**。単 run の net を信頼せず、必要な反復を行う（§2.5 再 run 条件 RC1-6）。
 - **候補の扱い**: **シングルにしか効果のない案は主候補にせず、保留候補として保持**。

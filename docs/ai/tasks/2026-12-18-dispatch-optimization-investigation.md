@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-18
-**Next Action**: 候補① bookkeeping 静的解析完了（実装なし・判断材料）: 結論=除去可能 host 側は限定的（診断ログcapped除去/mutex緩和(single-writer検証前提)/channelBaseキャッシュ＝いずれも小・host infra合計~µs/frameオーダー静的見積り）、bookkeeping 685µs/frame 大半は guest観測可能/必須（IO書込=チャネル状態・dispatchIrq=guest IRQハンダ実行・完了cause=割込セマンティクス・pollフラグ）→ 実装着手非推奨（効果見込み小・risk/effort不良）。pursuing前提=per-operation profiling（bookkeeping分解計装・コード変更・今回指示なし）でコスト帰属FIRST確定。候補②③ gif/vif host効率=見込み小（ペイロード転送+GS/VIF処理が機構そのもの・copy最小化済み）・ペイロード量削減high risk非推奨（着手しない）。GS/DMA削減は安全な大きなheadroom静解析で見出されず。残はユーザー判断待ち: 候補①実装（非推奨・前提清記）／percentile別run案（A:バッファ化judge3/B:集約モード）／GS/DMA候補。実行順序（343行目）全工程完了済（検証→A/B4/4→決定論8/8→DMA run）。agent作業は判断待ちで停止。
+**Next Action**: 性能目標の表現是正完了（ユーザー決定 2026-12-17指摘/2026-12-19再確認・正典: decisions/2026-12-19-perf-goal-rollback-stutter-free.md）: 目標=「ロールバック実行してもカクつかない速度」（定常60fps維持は必要条件・参考換算で十分条件ではない・旧「ノートPC級60fps維持」superseded）。評価基準=step/save ms/frame＋ロールバック再実行バースト(load+depth再実行+新規frame)≤16.67ms＋depth分布＋p95/p99・予算超過率。現行実測算出（judge2 OFF arm・battle窓W=16496・step+save 7.703ms）: (D+1)×(step+save)→予算内最大depth=1（D=1:15.41msぎり/D=2:23.11ms✗）・save=0でもD≤1.54（step硬い律速）・観測depth(2×1/6×3)は全て予算超過=カクつく（目標未達・depth6回避にstep≤1.23ms -81%必要）・p95/p99算出不可（per-frame不明・別run案待ち）・load(caveat: MB級state・rollback loadState未計測・D=1余裕1.26msはload消費され得る)。候補①bookkeeping静的解析の本基準評価=意味なし（host側~µsはstep 6.548に対し無視できる・fitting depth D=1不変・観測depthカクつきに寄与せず・上限0.685全除去でもD=2依然✗）→実装未承認のまま非推奨確認。正典整合: runbook§2.0a評価基準整合済・履歴記録（approach-native-rethink:19既往/perf-investigation:103/ggpo-battle-integration§9.2旧数値/ggpo-online-stage/ac-style/nat-external-test-prep/launcher-ggpo-mode）は書き換えずdecisions＋本taskが現行基準権威・AGENTS/backlog/tsv/todo古い目的表現なし。残判断待ち: percentile別run案（A:バッファ化judge3/B:集約モード）／rollback loadState計測（follow-up）／候補①実装（非推奨）／GS/DMA候補。実行順序全工程完了済。
 
 ## 意図 / 背景
 
@@ -687,3 +687,25 @@ bookkeeping（submit−process）＝ 以下（時系列）:
 - **結論（候補②③）**: **ペイロード不変の host 効率削減見込みは小**（転送＋GS/VIF 処理が機構そのもの・copy 最小化済み）。**ペイロード量削減は high risk（GS/VU セマンティクス変化）で非推奨**（ユーザー指示どおり着手しない）。
 
 **実装判断材料としての総括**: 候補①（bookkeeping）は**静的解析で「除去可能 host 側は限定的・大半は guest 観測可能/必須（dispatchIrq guest IRQ ハンダ含む）・コスト帰属は現行粒度で計測不可」**が確定 → **実装着手は非推奨（効果見込み小）**。pursuing 前提は per-operation profiling でのコスト帰属 FIRST 確定。候補②③も**ペイロード不変_host 効率見込み小・ペイロード量削減 high risk 非推奨**。よって **GS/DMA 削減は安全な大き頭余地が静的解析で見出されず** — DMA submit 1.73 ms/frame（step ~26%）は主としてゲーム駆動ペイロード転送（gif/vif 60.4%）＋guest IRQ 挙動（bookkeeping 支配）で、host 側 safe 削減は小規模。**実装指示は得ていない（判断待ち・本記録は静的解析材料まで）**。
+
+### 性能目標の表現是正＋評価基準（ロールバックカクつかない）＋現行実測算出＋候補①の本基準評価（2026-12-19・ユーザー決定 2026-12-17 指摘/2026-12-19 再確認）
+
+**是正（正典: `decisions/2026-12-19-perf-goal-rollback-stutter-free.md`）**: 目標＝**「ロールバック実行してもカクつかない速度まで改善する」**。「ノートPC級60fps維持」は古い目的表現（superseded）・**定常60fps維持は必要条件・参考換算に過ぎず十分条件ではない**。**評価基準**＝online step/save ms/frame ＋ **ロールバック再実行バースト（load＋depth 再実行＋新規 frame）≤16.67ms** ＋ depth 分布 ＋ p95/p99・予算超過率。確立モデル（approach-native-rethink:17・ユーザー観測「depth 1 がやっと予算内・depth 3〜7 でカクつく」と一致）: **(D+1)×(step+save) ≤ 16.67ms**。
+
+**現行実測算出（judge2 exe・OFF arm＝既定・battle 窓 W=16496・shutdown aggregate）**:
+- step（OFF arm 平均）6.548 ms/frame（OFF'1 6.406/6.439・OFF'2 6.686/6.662）／save（saveBlend）1.155（OFF'1 1.135/1.137・OFF'2 1.175/1.173）／**step+save 7.703 ms/frame**。
+- **D=1: 2×7.703=15.41ms ≤16.67 ✓（余裕 1.26ms・ぎり）／D=2: 3×7.703=23.11ms ✗（超過 6.44ms・1.39倍）→ 予算内最大 depth=1**。
+- **save=0 でも D≤1.54→D=1**（step 6.548 硬い律速・approach-native-rethink:18 整合）。
+- **depth 別 必要 step（save 1.155）**: D=1 ≤7.19（現行 ✓）／D=2 ≤4.41（-33%）／D=3 ≤3.01（-54%）／D=6 ≤1.23（-81%）。
+- **観測 depth 分布（4arm・n=4）**: depth 2 ×1・depth 6 ×3 → **depth 2: 23.11ms（1.39倍・カクつく）／depth 6: 53.92ms（3.24倍・大幅カクつく）→ 観測 depth は全て予算超過＝ロールバックはカクつく（目標未達）**。depth 6 でカクつかなくするには step ≤1.23ms（-81%）必要・現状到達不能。
+- **p95/p99・予算超過率: 算出不可**（per-frame サンプル不存在・判定arm PHASE_TIMING OFF・min/avg/max のみ）→ percentile 別run案（案A/案B）待ち。予算超過率（観測 depth 基準）=100%。
+- **条件**: judge2 exe／OFF arm（既定）／**battle 窓 W=16496**（全体run値でない）／shutdown aggregate（per-frame でない）／**rollback loadState 個別未計測**（load n=0..2）。
+- **load caveat**: ユーザー定義バーストは load を含むが未計測。state MB 級（delta entry ~7.06MB・ring N=10 ~0.44GB・一般 10-50KB の ~100-700倍）→ loadState 無視できず **D=1 余裕 1.26ms は load で消費され得る** → D=1 の実際適合は load 実測依存（follow-up: rollback loadState 計測）。
+
+**候補① bookkeeping 静的解析（20261219-173623）の本評価基準での評価: 意味なし（benefit 不在）**:
+- 候補①（bookkeeping ⊂ submit ⊂ step・host 側 0.685ms/frame 上限・現実的除去可能 ~µs オーダー）は step を削減するが、**現実的除去量（~µs）は step 6.548ms に対し無視できる** → step 変化ほぼなし → **fitting depth D=1 のまま不変**・観測 depth（2〜6）のカクつきに寄与せず。
+- **上限試算（0.685 全除去・現実でない）でも**: step 5.863・step+save 7.018 → D=1: 14.04ms（ぎり）／D=2: 21.05ms（**依然 ✗**）→ **fitting depth 不変**。
+- 観測 depth 6 カクつき回避には step ≤1.23ms（-81%）必要 — bookkeeping（host ~µs・上限 0.685）では不足。**律速は step（guest 実行）**・bookkeeping host 側はその一部（大半 guest 観測可能/必須 dispatchIrq）。
+- ⇒ **候補①は本基準では意味なし・実装未承認のまま（非推奨確認）**。
+
+**正典整合（過去経緯は書き換えない・現行基準が分かる形）**: 現行基準の正典＝`decisions/2026-12-19-perf-goal-rollback-stutter-free.md`＋本節。**整合済**: `reference/semantic-evidence-probe-runbook.md` §2.0a 評価基準（旧「ノートPC級 60fps 維持」→ 現行基準参照＋ロールバックバースト基準追加）／本 task。**書き換えない（履歴・現行基準は decisions＋本節が権威）**: approach-native-rethink:19「ノートPC級目標（既往）」（既往マーク済・burst モデル :17 は現行有効）／perf-investigation:103「実質目標 2026-12-15」（履歴）／ggpo-battle-integration §1 goal#5・§9.2「60fps 達成可」（旧 step 2.9ms ベース設計記録・§0 21行目「60fps は条件ではない」整合済）／ggpo-online-stage:13/1758/3796（:1758 本基準接近済）／ac-style:131（調査記録・未確認マーク済）／nat-external-test-prep:42（テスト準備前提）／launcher-ggpo-mode:12（task 記録）。**AGENTS.md/backlog/current-task.tsv/todo: 古い目的表現の現行基準記述なし（grep 確認済）→ 変更不要**。
