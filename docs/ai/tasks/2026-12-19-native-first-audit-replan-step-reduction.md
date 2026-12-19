@@ -256,6 +256,13 @@
 
 **BASE_INTERVAL 再検証の判定基準（事前固定・2026-12-20 02:26 JST）**: 脚本 `docs/ai/tmp/baseinterval_ab_run.ps1`（両 arm SAVE_PROFILE on・SPU2 既定 ON・BASE_INTERVAL のみ差・asset `asset_vs2p_charselect_p2.bin`・capture 4300/4500/5600）＋解析 `docs/ai/tmp/baseinterval_analyze.py`（py_compile OK・固定窓 16496・[ggpo:cfg] 効き検証）。合格: (a) 両 arm clean（exit 0・loopend 22000） (b) 決定論ゲート全 PASS（N=10 seat1 vs seat2・N=60 seat1 vs seat2・N=10 seat1 vs N=60 seat1・mismatch=0・entry `0x15adf9999b186a51` MATCH） (c) カウンタ正味（save 削減 − load 増加）> 0。既定化推奨基準: 正味 ≥ +0.12ms/F（旧不足分・2026-12-16 basis と同基準）かつ (a)(b) 全満たし。peer-wait 嵐で FAILED した arm は N 非依存の環境要因として記録し、該当 arm のみ 1 回再試行可（長 run wall A/B は判定 basis にしない・カウンタのみ）。
 
+#### 6.6 次々対象の選定（2026-12-20 02:31 JST・並行作業・既存 audit から）
+
+- **第 1 候補: N=30 中間値（BASE_INTERVAL A/B と同枠・コード変更ゼロ）**: N=60 の load ペナルティ（chain ≤59・load +0.058〜+0.081ms/F）が過大な場合の低リスク代替。env `PS2X_GGPO_BASE_INTERVAL=30`（clamp 内・ring 64 導出・[ggpo:cfg] 検証）。判定基準は BASE_INTERVAL 再検証と同一（カウンタ正味・決定論ゲート）。N=60 合格なら既定化推奨は 60 優先（効果大）・N=60 load 過大なら 30 を推奨へ格下げ。
+- **第 2 候補: e-2 iop.ram ページ単位差分化（probe 先行・`save-redesign-candidates.md` §2e-2）**: iop.ram 2MB は volatile（changed_frames 2999/3000）だが changed page 分布未計測。設計: env ゲート `PS2X_IOP_RAM_PAGE_PROBE=1`（既定 OFF・観測のみ）で IOP write の page 分布を計測 → 分布が偏ればページ単位差分化（~0.10-0.16ms/save 試算）。変更箇所: `iop_memory.cpp` write 経路＋`captureState`。決定論影響: marking 完全性（KI-42 同類）・決定論ゲート必須。切り戻し: probe env unset。
+- **第 3 候補: d resim 中間 save 省略の互換性 probe（最安・build/run 不要）**: GGPO ライブラリソース（`scratch/ggpo_build_test`）＋既存 itrace データ読解のみで 3 条件（rollback target 全 frame 必要性・resim 中間 frame の将来 target 非該当性・delta chain 連続性）を判定。設計記録のみ・実装は互換性確認後。
+- **除外（再確認済）**: stall 修正（TIMESYNC pacing A／fail-fast D）は別主線・ユーザー判断待ち維持（2026-12-16 perf-shortfall task）。per-PC step 計測基盤は実装判断要（perf-goal 再判断条件 (i)）。**ドキュメント整合**: pointer check OK（checked=60）。`backlog.md` P1「朝の判断材料」行は 2026-12-17 時点の集約で、SPU2 既定 ON・BASE_INTERVAL 再検証・早期ロード既定維持など後続決着を含む stale 記述あり → 朝報告で整理判断（本夜は履歴行の全文書き換えはせず記録のみ）。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:
