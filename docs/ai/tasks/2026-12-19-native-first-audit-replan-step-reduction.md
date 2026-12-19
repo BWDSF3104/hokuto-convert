@@ -254,6 +254,8 @@
 
 **次対象選定**: **候補 #1 `PS2X_GGPO_BASE_INTERVAL`（既定 10 → 60 の再検証）**。env 引数化済み（`ggpoBaseInterval()`・clamp [1,240]・ring は N から導出 `ggpoStateRingSlotsFor`・`[ggpo:cfg]` ログ）。過去実測（2026-12-16・カウンタ basis・正味 +0.161〜+0.211ms/F ≥ 不足 0.12・決定論ゲート PASS）は旧スタック。現行スタック（SPU2 既定 ON・earlyload exe）での再検証: N=10 vs N=60・同一 judge exe・SAVE_PROFILE・target 22000・timeout 900s・カウンタ実測（saveFull/Delta n×avg・load n×avg・session 16496 正規化）＋決定論ゲート（seat1 vs seat2・N10 vs N60 checksum）。既定化は推奨付き記録のみ（朝報告へ）。除外: F1+DELTA（判定 reject 済み）／IOP `owned` bitmap（F1+DELTA と同系・reject）／IOP `m_ram`（実 RAM・削減不能）／saveFull 頻度は BASE_INTERVAL と同一 knob／checksum（本番未使用）／step dispatch（候補 B/C 閉鎖）。
 
+**BASE_INTERVAL 再検証の判定基準（事前固定・2026-12-20 02:26 JST）**: 脚本 `docs/ai/tmp/baseinterval_ab_run.ps1`（両 arm SAVE_PROFILE on・SPU2 既定 ON・BASE_INTERVAL のみ差・asset `asset_vs2p_charselect_p2.bin`・capture 4300/4500/5600）＋解析 `docs/ai/tmp/baseinterval_analyze.py`（py_compile OK・固定窓 16496・[ggpo:cfg] 効き検証）。合格: (a) 両 arm clean（exit 0・loopend 22000） (b) 決定論ゲート全 PASS（N=10 seat1 vs seat2・N=60 seat1 vs seat2・N=10 seat1 vs N=60 seat1・mismatch=0・entry `0x15adf9999b186a51` MATCH） (c) カウンタ正味（save 削減 − load 増加）> 0。既定化推奨基準: 正味 ≥ +0.12ms/F（旧不足分・2026-12-16 basis と同基準）かつ (a)(b) 全満たし。peer-wait 嵐で FAILED した arm は N 非依存の環境要因として記録し、該当 arm のみ 1 回再試行可（長 run wall A/B は判定 basis にしない・カウンタのみ）。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:
