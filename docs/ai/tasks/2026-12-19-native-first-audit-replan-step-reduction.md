@@ -1,8 +1,8 @@
 # native-first 監査＋再計画＋step 削減第1実装（ユーザー決定 2026-12-19 17:50/17:51・実装優先）
 
-**Status**: 進行中（load@0〜4200 二分探索中 loadtime_bisect_1・.114 earlyload_judge_114 判定ビルド継続・SPU2 既定 ON 済み・次対象 BASE_INTERVAL 再検証待ち）
+**Status**: 進行中（早期ロード 4 基準再判定: 4200 のみ合格・100/50/25/10 全て不合格（音消音・対戦未開始）・既定 4200 維持・spu2defaulton_judge_114 判定ビルド継続・次対象 BASE_INTERVAL 再検証待ち）
 **Date**: 2026-12-19
-**Next Action**: loadtime_bisect_1 完了で最速 freeze-free 点を記録→.114 earlyload_judge_114 完了後に spu2defaulton_judge_114 投入→BASE_INTERVAL A/B。朝報告: SPU2 既定 ON 確定済み・早期ロード最速点の既定化判断（推奨付き）。
+**Next Action**: spu2defaulton_judge_114 完了後に新 exe で BASE_INTERVAL A/B（N=10 vs N=60・カウンタ実測＋決定論ゲート）→記録。朝報告: 早期ロード既定 4200 維持確定・BASE_INTERVAL 既定化判断（推奨付き）。
 
 ## 意図 / 背景
 
@@ -233,6 +233,18 @@
 - **判定**: 早期化は現行 asset／host 復元では**未到達**（vm2 load@1・vm3 load@1 と同一 freeze・mechanism 未確定）。**既定 4200 維持**。pre-loop 経路は env ゲート（`loadAt==0` 明示）で tree 残留＝将来 host 復元（CD 読取経路の host 側欠落分）が解消されたら再検証可。朝報告の判断事項: 早期ロードの根本原因調査（Ghidra 0x29ac2c＋frame0 vs 4200 host-state diff）への着手可否。
 
 **フリーズ実測確認（2026-12-20 01:31 JST ユーザー指摘・見た目でなく実測）**: 実行中ランナーなし（`ps2EntryRunner` プロセス不在）。`earlyload_smoke_2` の zero arm は**実フリーズ確定**: seat1/seat2 とも `[scene-trace] frame=0` のみでフレームカウンタ非進行・`sceCdRead unresolved LBN 0x109c7d sectors=271`（pc=0x29ac2c）**263／266 回反復**・180s timeout kill（exit 2・session=0・loopend=0）。pre4200 arm は PASS（loopend 6000・battle entry 5505）。原因の到達範囲: `sceCdRead`（`CD.cpp:260`）は host 解決が `g_cdFilesByKey`（`sceCdSearchFile` 経由のみ populate・両 arm とも 0 回）または未設定の `cdImage` のみで、解決不能時は guest リトライ＝画面フリーズ。guest が自然進行（4200→）ではこの CD 読取分岐に入らず、早期 load 後は初 step で入る＝**復元漏れの host 側状態（IOP emulator／scheduler 内部）か guest 側フラグ**の切り分けには Ghidra 0x29ac2c＋frame0 vs 4200 host-state diff が必要（未実施・朝判断）。既存手順上の対処: 既定 4200 維持＋pre-loop 経路は `loadAt==0` 明示時のみ＝既定では到達不能。**並行作業**: .114 に `earlyload_judge_114` 判定ビルド投入（detached・precheck-114 PASS・child 15520・main.cpp 変更の release ビルド検証）。
+
+**4 基準再判定（2026-12-20 01:58〜02:00 JST ユーザー指示・判定基準改訂）**: 合格は「フリーズなし・音が継続して出ている・対戦そのものが実際に始まる・対戦 UI が正しく表示されている」の全点必須（対戦画面到達 ≠ 対戦開始・一瞬の発音のみ ≠ 音あり）。判定方法: (1) フリーズ＝exit 0＋`sceCdRead unresolved` 0 回＋loopend 到達 (2) 音の継続＝`PS2X_SPU2_AUDIO_PROBE` の `[spu2-audio] window`（16 flush 窓・`loud_flushes>0`＝max_abs>64）が戦闘後も持続（最終 10 窓すべて loud） (3)(4) 対戦開始＋UI＝capture f8000 の目視（タイマー表示＋体力ゲージ充填＋BOOST/AURA）。再計測 `loadtime_remeasure_1`（dev exe・target 9000・probe ON・RESTORE=1・SPU2 既定 ON・elapsed は run 間ばらつきあり不採用・frame 数を主指標）:
+
+| load@ | フリーズ | 音の継続 | 対戦開始・UI（f8000 目視） | 判定 |
+|---|---|---|---|---|
+| 4200（制御） | なし（exit 0・unresolved 0） | 有（loud 797/879 窓・最終 10 窓 10/10・max_abs 8428） | 有（タイマー 51・ゲージ満杯・BOOST/AURA 表示） | **合格** |
+| 100 | なし（exit 0・unresolved 0） | 無（loud は window 9-12 のみ＝一瞬・以後 max_abs=0・最終 10 窓 0/10） | 無（タイマー無し・ゲージ空＝待機画面） | **不合格** |
+| 50 | なし（exit 0） | 無（loud 13 窓のみ・最終 10 窓 0/10） | 未確認（音で不合格確定） | **不合格** |
+| 25 | なし（exit 0） | 無（loud 12 窓のみ・最終 10 窓 0/10） | 未確認（音で不合格確定） | **不合格** |
+| 10 | あり（exit 1・loopend 0） | 無（loud 13 窓のみ・最終 10 窓 0/10） | 未確認（フリーズで不合格確定） | **不合格** |
+
+**結論**: 最速 freeze-free 点（100 以下）は音・対戦開始・UI のいずれかで不合格。**早期ロードは 4 基準を満たす点が存在しない＝既定 4200 維持**。`loadtime_bisect_1`／`loadtime_refine_1` の旧基準（battle entry のみ）による OK 判定は全て**未確認→不合格へ訂正**。根本原因（早期 load 後の SPU2 RAM 未復元＝既定 ON skip の寄与含む／対戦開始待ち機構）は未調査（後回し）。
 
 #### 6.5 SPU2 既定 ON 化＋バースト反映＋次対象（2026-12-20 01:36 JST ユーザー決定）
 
