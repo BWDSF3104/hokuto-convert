@@ -313,7 +313,9 @@
 1. **BASE_INTERVAL 既定 N=60** — 推奨: 変更する。得るもの: save ~0.27ms/F 削減。失うもの: メモリ +~0.47GB/instance・load chain 最大 59（rollback 時 load 増・本 run では未観測）。切り戻し: `PS2X_GGPO_BASE_INTERVAL=10`。
 2. **iop.ram ページ差分化 既定 ON** — 仮判断で実施済み（`=0` で即切り戻し可）。確定確認は朝の判断で。
 
-**残作業**: `pagediffdefaulton_judge_114` 最終確認（ビルド中）／フェードの rollback 発動確認（rollback 誘発 run 要）／stall 脆弱性修正（別主線・判断待ち）／per-PC step 計測基盤（実装判断要）／semantic 既定化は確定済み（新形式）。
+**残作業**: フェードの rollback 発動確認（rollback 誘発 run 要）／stall 脆弱性修正（別主線・判断待ち）／per-PC step 計測基盤（実装判断要）／semantic 既定化は確定済み（新形式）。
+
+**`pagediffdefaulton_judge_114` 最終確認（2026-12-20 05:16 JST）**: state=done・buildExit=0・vendor head `db368b4`・exe 57,345,024B @ 05:16:12・sha256 `9141D03F…`（問題なし・切り戻し不要）。
 
 #### 6.10 semantic rollback harness 回帰確認（2026-12-20 04:55 JST・現行 dev exe）
 
