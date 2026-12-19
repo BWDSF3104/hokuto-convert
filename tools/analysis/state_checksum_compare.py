@@ -11,13 +11,19 @@
 #
 # Strict mode (2026-12-19, user-directed measurement control): the FULL expected
 # frame set (battle window frames 0..expect-1) must be present in BOTH logs and
-# contiguous from 0; any missing frame => FAIL (exit 1). expect_frames defaults to
-# min(max(on), max(off)) + 1 (the shorter log defines the common window); pass an
-# explicit count to enforce a fixed window. Hash mismatch over the expected window
-# also FAILs. Overlap-only verdicts (pre-strict mode) could PASS while one log was
-# silently missing frames; this mode closes that gap.
+# contiguous from 0; any missing frame => FAIL (exit 1). Hash mismatch over the
+# expected window also FAILs. Overlap-only verdicts (pre-strict mode) could PASS
+# while one log was silently missing frames; this mode closes that gap.
+#
+# Default expect is the FIXED protocol window 16496 frames (user correction
+# 2026-12-19): min(max(on),max(off))+1 would shrink the window when BOTH logs miss
+# the same frames and could PASS on a truncated pair. A/B judgment calls therefore
+# rely on the fixed default (or pass an explicit expect_frames argument); the fixed
+# default also FAILs pairs whose window is shorter than protocol.
 import re
 import sys
+
+K_DEFAULT_EXPECT_FRAMES = 16496
 
 RX = re.compile(r"\[ggpo:state-checksum\] frame=(\d+) seat=(\d+) rdram=0x([0-9a-fA-F]+)")
 
@@ -45,7 +51,7 @@ def main(argv):
     if len(argv) >= 4:
         expect = int(argv[3])
     else:
-        expect = min(max(on), max(off)) + 1
+        expect = K_DEFAULT_EXPECT_FRAMES
     expected = set(range(expect))
     miss_on = expected - set(on)
     miss_off = expected - set(off)

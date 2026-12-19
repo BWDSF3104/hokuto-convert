@@ -380,7 +380,7 @@ VS 2P選択の誤りと同種の「前提未確認のまま結論化」の有無
 
 ### 計測条件統制の準備（2026-12-19 ユーザー指示・judge2 build 待ち・runner/vendor 非変更）
 
-**item 1 checksum 比較器厳格化（tools/analysis/state_checksum_compare.py・commit 対象）**: 期待フレーム全数（battle 窓 0..expect-1）が両ログに連続して存在しなければ **FAIL（exit 1）**。expect は既定 min(max(on),max(off))+1・引数で固定窓指定可。mismatch は期待窓全体で判定（overlap 限定判定は廃止）。検証実物: ON1/OFF1 両 seat＋ON1/ON2 = exit 0（従来判定と一致）・欠損人工入力（frame 100-102 削除）= **exit 1・off_missing=3** で FAIL。
+**item 1 checksum 比較器厳格化（tools/analysis/state_checksum_compare.py・commit 対象）**: 期待フレーム全数（battle 窓 0..expect-1）が両ログに連続して存在しなければ **FAIL（exit 1）**。mismatch は期待窓全体で判定（overlap 限定判定は廃止）。**expect 既定 = 固定窓 16496（ユーザー訂正 2026-12-19）**: 旧既定 min(max(on),max(off))+1 は両ログが同位置で欠くと窓が縮んで PASS し得たため、**脚本側で固定窓を既定化**（A/B 判定は引数なし固定窓運用・明示 expect_frames 引数で上書き可）。検証実物: ON1/OFF1 両 seat＋ON1/ON2 = exit 0（従来判定と一致）・片ログ欠損（frame 100-102）= exit 1・**両ログ同位置欠損（frame 500-502）= exit 1（on_missing=3 off_missing=3）**で FAIL。
 
 **item 2 probe OFF 継承 env 除去（docs/ai/tmp/candb_ab_run.ps1・gitignore throwaway）**: OFF arm は probe/observation env 一覧（STEP_DEEP/FRAME_PROF/PERF_PROBE/SAVE_PROFILE/PERF_PC_TIME/FAST_MECH/REMAINDER_DELTA/REMAINDER_F1/DMA_PROF）を **明示 REMOVE**（親プロセス継承含め）。-DryRun 追加で arm 別 env map を出力。検証実物: FastMech 0 vs 1 の DryRun 差分 = **PS2X_DISPATCH_FAST_MECH のみ**（wrapper が -ProbeMode on の 5 probe env を両 arm へ設定するため対象 env の差分に収束）。
 
@@ -395,7 +395,8 @@ VS 2P選択の誤りと同種の「前提未確認のまま結論化」の有無
 
 **item 5 save 数値の単位整理（換算式・同一窓同一分母）**:
 - **定義**: 窓 frame 数 W = state-checksum overlap frame（現行 16496）。saveDelta 回数 n_save・branch 回数 n_branch は run ログから実測。
-- **µs/save → ms/frame**: ms/frame = (avg_us/save × n_save / W) / 1000。例: 2993 µs/save × (14849/16496 ≈ 0.900 save/frame) / 1000 = **0.269 ms/frame**。
+- **µs/save → ms/frame**: ms/frame = (avg_us/save × n_save / W) / 1000。**訂正（2026-12-19 ユーザー指摘・計算誤り）**: 旧記録の例「2993 × 0.900 / 1000 = 0.269」は **10 倍の計算誤り**。正しくは 2993 × 0.900 / 1000 = **2.693 ms/frame**（dev exe・saveDelta のみ・f-1 campaign の off3 実測）。出典ログ実数: off5 saveDelta avg_us=2593・off1（judge exe）avg_us=922。
+- **従来記録 save ~1.2ms/frame との整合**: 従来基準 = judge exe の full+delta amortize（task 2026-12-16-perf-shortfall-candidates:819: saveFull 4403/9 ≈ 489µs/frame ＋ saveDelta 955 ≈ **1.44ms/frame** 級・本 campaign judge exe off1 = saveDelta 922×0.900/1000 = 0.83 ＋ saveFull 4420×0.100/1000 = 0.44 ⇒ **1.27ms/frame** で整合）。**dev exe の 2.693ms/frame は LTCG 無しの別 exe であり従来基準と比較不能**（exe 差で ~3 倍）。f-1 reject 結論は同一 exe（dev）内の OFF/ON 差（-335µs/save × 0.9 ≈ -0.30ms/frame） basis なので影響なし。
 - **ns/branch → ms/frame**: ms/frame = (avg_ns/branch × n_branch / W) / 1e6。例: 810 ns/branch × (183744200/16496 ≈ 11139 branch/frame) / 1e6 = **9.02 ms/frame**（battle dispatch 全分・機構分は branch_pre のみで別算出）。
 - **混同注意**: µs/save と ms/frame は「1 save あたり」と「1 frame あたり」。1 ms/frame = 1000 µs/frame。save/frame ≠ 1（n_save/W ≈ 0.9）なので avg_us をそのまま 1/1000 して ms/frame と呼ばない。
 - 恒久判断: 周期checksum N=10 実装／GS/DMA 削減 follow-up／ホールパンチ外部テスト／コントローラ実装／配布パッケージ再作成／stall Phase 3 再開／AGENTS.md stale 参照（pcs2- vs pcsx2-・write-protected）修正。
