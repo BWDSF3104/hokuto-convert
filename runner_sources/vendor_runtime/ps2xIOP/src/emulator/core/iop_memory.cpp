@@ -383,6 +383,16 @@ namespace ps2x::iop::detail
         {
             std::memcpy(m_ram.data() + phys, source, size);
             markOwned(phys, size);
+            if (std::getenv("PS2X_IOP_RAM_PAGE_PROBE") != nullptr &&
+                m_pageProbeCounts.size() == RamSize / 4096u)
+            {
+                for (uint32_t page = phys >> 12u;
+                     page <= (phys + static_cast<uint32_t>(size) - 1u) >> 12u; ++page)
+                {
+                    ++m_pageProbeCounts[page];
+                }
+                m_pageProbeTotalWrites += size;
+            }
         }
         return true;
     }
@@ -396,6 +406,16 @@ namespace ps2x::iop::detail
         {
             std::memset(m_ram.data() + phys, 0, size);
             markOwned(phys, size);
+            if (std::getenv("PS2X_IOP_RAM_PAGE_PROBE") != nullptr &&
+                m_pageProbeCounts.size() == RamSize / 4096u)
+            {
+                for (uint32_t page = phys >> 12u;
+                     page <= (phys + static_cast<uint32_t>(size) - 1u) >> 12u; ++page)
+                {
+                    ++m_pageProbeCounts[page];
+                }
+                m_pageProbeTotalWrites += size;
+            }
         }
         return true;
     }
