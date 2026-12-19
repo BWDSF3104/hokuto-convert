@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-18
-**Next Action**: 候補B 非既定化 決着（ユーザー決定 2026-12-19 17:26・env PS2X_DISPATCH_FAST_MECH 既定OFF維持・コード削除なし・追及実装per-PC span分解は開始しない）・判断待ちから除外（decisions/2026-12-19-candidate-b-fast-mech-not-default.md・task file§判断待ち除外・backlog該当なし確認済）。DMA profiling run 実行中（dma_prof_vs2p1・17:27 JST起動・pid8252・judge2 exe実物再確認PASS・DMA_PROF shutdown dump方式）→完了通知→実物確認（exit/session/loopend+[dma-prof]breakdown submit/process/gif/vif ns）→GS/DMA削減follow-up候補記録（効果見込みms/frame+決定論リスク付き・実装しない）→正典整合→pointer check→commit+push→報告。percentile別run案（A:バッファ化judge3/B:集約モード）=引き続きユーザー判断待ち。全4arm+決定論ゲート8/8+formal集計完了済（14b0dda）。
+**Next Action**: 実行順序（343行目）全工程完了: 新方式検証（load@1 FAIL→4200 fallback）→候補B A/B全arm（4/4 PASS・決定論ゲート8/8 PASS）→DMA profiling run（dma_prof_vs2p1 完了 exit0/PASS・ack済）。DMA breakdown実測（W=16496・~1call/frame・両seat一致）: submit 1.73ms/frame（step~26%）=bookkeeping 0.685（39.6%）+process 1.045（gif 0.789/vif 0.255・60.4%）。GS/DMA削減follow-up候補記録済（実装しない）: 候補①bookkeeping .overhead 0.685ms/frame上限（低〜中リスク・guest観測可能IO書込精査必須・主目標）/候補②③gif/vif host効率（低リスク・限定的）・ペイロード量削減はhigh risk非推奨。候補B既定化=決着済（非既定・decisions/2026-12-19-candidate-b-fast-mech-not-default.md・判断待ちから除外）。残はユーザー判断待ち: GS/DMA削減候補実装着手／percentile別run案（A:バッファ化judge3/B:集約モード）／その他恒久判断項目。agent作業は判断待ちで停止（実装指示なし）。
 
 ## 意図 / 背景
 
@@ -598,3 +598,42 @@ VS 2P選択の誤りと同種の「前提未確認のまま結論化」の有無
 **判断待ちの残（本決定でも不変）**: **percentile 別run案**（案A phase:adv バッファ化＋judge3 build／案B 集約モード AGG_MS>0）＝引き続きユーザー判断待ち・未実施。**DMA run 完了後の GS/DMA 削減 follow-up 候補記録**は実行中指示どおり進行（判断待ちではない・DMA run 完了後）。
 
 **DMA profiling run の継続（20261219-172448 参照・判断待ちで止まらず）**: `dma_prof_vs2p1` は実行中（17:27 JST 起動・judge2 exe・DMA_PROF=1・load 4200・通知駆動）。完了通知後に GS/DMA 削減候補記録＋正典整合＋commit/push を実施（上記「完了後工程」どおり）。
+
+### DMA profiling run 結果＋GS/DMA 削減 follow-up 候補記録（2026-12-19 17:31 JST 完了・候補実装なし）
+
+**完了実物確認（終了コードのみならず併記）**: status `exit:0`・seat1/seat2 **exit=0・session=1・loopend_frames=22000 => PASS**・RESULT=PASS・wrapper exit=0・ack 済（already-recorded・自前確認）。err log seat1 **1,099,540B**／seat2 1,099,095B・mtime 17:31:09（起動 17:27:06＋~4分 整合・ProbeMode off のため arm の 2.88MB より小型＝probe/peer-stats 行なし）・out log・capture f4300/4500/5600（243,701/244,176/454,059B = **全arm バイト同一サイズ**）・`[dma-prof]` shutdown dump 取得（ggpo_session.cpp:1603 呼出）。
+
+**DMA breakdown 実測（`[dma-prof]`・W=16496・calls=16476 ≈1 call/frame・両seat 一致）**:
+
+| セグメント | seat1 total | seat1 ms/frame | seat2 ms/frame | submit 比 | 正体（実装実物） |
+|---|---|---|---|---|---|
+| **submit（全体）** | 28.54s | **1.730** | 1.721 | 100% | submitDmaSend 全体（SubmitGuard RAII・Support.h:1424） |
+| bookkeeping | 11.30s | **0.685** | 0.682 | 39.6% | submit-process＝チャネルレジスタ bookkeeping（事前 setup 1430-1463: reg 読出/channelBase 解決/toDmaPhys/CHCR 読/QWC 正規化/QWC・MADR・TADR・CHCR 書込＋事後 1466+: consumeCompletedDmacCauses/CHCR 読） |
+| **process（コア）** | 17.24s | **1.045** | 1.039 | 60.4% | processPendingTransfers（dmaT0→T4・Support.h:1464/1546 呼出） |
+| gif | 13.02s | **0.789** | 0.789 | 45.6% | GIF パケット転送ループ（submitGifPacket・T1→T2） |
+| vif | 4.21s | **0.255** | 0.249 | 14.7% | VIF 処理（VU0 code/data・T3→T4） |
+| loop_other | 9,311µs | ~0.0006 | ~0.0005 | ~0% | process-gif-vif（GIF QWC 観測＋gap・negligible） |
+
+- **avg_submit = 1732/1723 µs/call**（~1.73ms/call・既知「sceDmaSend inclusive ≈1.6ms/call」（147行目）と整合）。
+- **DMA submit は step 比 ≈26%**（1.73 / step ~6.7ms/frame・arm 実測帯）。
+- 両seat 一致（submit 1.730 vs 1.721・bookkeeping 0.685 vs 0.682・gif 0.789 vs 0.789・vif 0.255 vs 0.249）＝決定論的整合（breakdown は seat 非依存）。
+
+**GS/DMA 削減 follow-up 候補（効果見込み＋決定論リスク付き・実装しない・ユーザー判断待ち）**:
+
+1. **候補① submitDmaSend bookkeeping .overhead（0.685 ms/frame・DMA submit の 39.6%・step の ~10%）** — **主目標**。
+   - **内容**: processPendingTransfers コアの外のチャネルレジスタ bookkeeping（事前: chanArg/payloadArg/countArg 読出・resolveDmaChannelBase・toDmaPhys・CHCR 読・normalizeQwcFromArg・QWC/MADR/TADR/CHCR IO レジスタ書込／事後: consumeCompletedDmacCauses・CHCR 読・完了処理）。
+   - **決定論リスク: 低〜中** — host 側計算部（channelBase 解決・toDmaPhys・QWC 正規化）は guest 不変だが、**IO レジスタ書込（QWC/MADR/TADR/CHCR）と consumeCompletedDmacCauses は guest 観測可能な DMA チャネル状態**＝除去/スキップは観測可能状態を変え得る。各除去操作は **guest 観測可能 DMA 状態不変の検証が必須**（FAST_MECH の挙動中立確認と同等以上の精査・FAST_MECH は slot 解決重複排除のみで IO 書込不変だったのに対し、bookkeeping は IO 書込に直接触れる）。
+   - **効果見込み**: **上限 ~0.685 ms/frame**（bookkeeping 全排除の上限・現実には一部 — channelBase 解決キャッシュ・IO 書込バッチ化・完了処理集約等）。
+   - **follow-up**: guest 観測可能 DMA チャネル状態を変えずに除去可能な bookkeeping 操作の特定（静的解析＋決定論ゲート必須）。
+2. **候補② gif パケット host 処理効率（0.789 ms/frame の host 側一部・45.6%）** — **ペイロード量削減は非推奨**。
+   - **内容**: submitGifPacket 転送ループ（GIF パケットの GS への copy/queue）。
+   - **ペイロード量削減（GIF データ量減）: 決定論リスク高** — GS 入力変化 → 描画/ゲーム状態変化＋GS セマンティクス（low-FPS 制約線）に直接触れる。**決定論ゲート＋GS 解析なしでは非推奨**。
+   - **host 処理効率（copy/queue  オーバーヘッド削減・ペイロード不変）: 低リスク・効果限定的**（copy は本質的に必要・gifNs は主として copy/queue 自体）。
+3. **候補③ vif 処理 host 効率（0.255 ms/frame の host 側一部・14.7%）** — 候補② と同構造。
+   - **ペイロード量削減（VU0 code/data）: 決定論リスク高**（VU 入力変化 → 挙動変化）。**host 処理効率: 低リスク・効果限定的**。
+
+**総合評価**: DMA submit 1.73 ms/frame（step ~26%）のうち、**安全な削減余地は主として bookkeeping（0.685 ms/frame・上限・低〜中リスク・IO 書込精査必須）**。gif/vif ペイロード（1.045 ms/frame・60.4%）は **ゲーム駆動（high risk）** で、量削減は GS/VU セマンティクス変化 → 非推奨（決定論ゲート＋解析なしでは）。**大きな安全削減は一見せず** — 現実的なheadroom は bookkeeping 部（上限 0.685・現実にはより小さい）＋限定的な host 効率。**候補の実装はしない**（ユーザー判断待ち・本記録は follow-up 候補の特定まで）。
+
+**判断待ち（残・本記録でも不変）**: GS/DMA 削減候補（①bookkeeping／②③host 効率）の実装着手はユーザー判断待ち。**percentile 別run案**（案A バッファ化 judge3／案B 集約モード）は引き続きユーザー判断待ち。**候補B 既定化は決着済（非既定・decisions/2026-12-19-candidate-b-fast-mech-not-default.md）**。
+
+**実行順序（343行目）の完了**: 新方式検証（load@1 FAIL→4200 fallback）→ 候補B A/B 全 arm（4/4 PASS）→ 決定論ゲート（8/8 PASS）→ DMA profiling run（完了＋候補記録）＝**全工程完了**。残はユーザー判断待ち（GS/DMA 候補実装・percentile 別run・その他恒久判断項目）のみ。
