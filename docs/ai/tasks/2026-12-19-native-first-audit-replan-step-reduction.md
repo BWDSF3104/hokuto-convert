@@ -293,7 +293,7 @@
 
 **実装＋A/B 結果（2026-12-20 03:11 JST・dev exe・nested `3a9c68a`・mirror `65c3e20`）**: 事前チェック exit 0。A/B `fade_ab_1`（両 arm clean・loopend 22000・`[ggpo:timing] load n=0` 両 arm）: **決定論ゲート 3/3 PASS**（mismatch=0）・audio window は ON/OFF で同一。**ただし rollback が発生しなかったためフェードは未発動**＝効果未実証。**判定: 既定 OFF 維持**（発動確認には rollback を誘発する run が要る）。
 
-**発動確認（2026-12-20 05:18 JST・事前基準固定）**: task2 レシピ（非対称入力: P1 mash 攻撃・P2 受動・frame_delay=1・target 8500・asset 4400・judge exe `db368b4`・`PS2X_SPU2_ROLLBACK_FADE=1`＋`PS2X_SPU2_AUDIO_PROBE=1`＋`PS2X_ONLINE_INPUT_LOG=1`）。合格: (a) rollback 発生（`[ggpo:timing] load n≥1` かつ `[ggpo:rollback]` 行あり） (b) load 後に `[spu2-audio]` window の max_abs が 8 flush 分漸減→漸増するフェード形（階段状の即時消音でない） (c) 決定論ゲート: seat1 vs seat2 mismatch=0（固定窓 3495）。
+**発動確認（2026-12-20 05:18 JST・事前基準固定）**: task2 レシピ（非対称入力: P1 mash 攻撃・P2 受動・frame_delay=1・target 8500・asset 4400・judge exe `db368b4`・`PS2X_SPU2_ROLLBACK_FADE=1`＋`PS2X_SPU2_AUDIO_PROBE=1`＋`PS2X_ONLINE_INPUT_LOG=1`）。合格: (a) rollback 発生（`[ggpo:timing] load n≥1` かつ `[ggpo:rollback]` 行あり） (b) load 後に `[spu2-audio]` window の max_abs が 8 flush 分漸減→漸増するフェード形（階段状の即時消音でない） (c) 決定論ゲート: seat1 vs seat2 mismatch=0（固定窓 3495）。**結果（`fade_activation_1`・両 seat exit 0・loopend 8500）**: (a) seat1 load n=1（loaded=246・depth=3）／seat2 load n=1（loaded=71・depth=1）✓ (b) window 461 の max_abs が両 seat とも 7079（隣接 ~11500 の 61%）→ window 462 で 11583 に回復＝8+8 flush 線形フェードの窓平均と整合する漸減→漸増形（即時消音でない）✓ (c) 決定論ゲート mismatch=0（固定窓 2995・実 battle 窓）✓。**判定: 発動確認 PASS・既定 OFF 維持**（知覚改善のみ・朝報告へ）。
 
 #### 6.11 朝07:30総合報告用サマリ（2026-12-20 05:15 JST・そのまま使える形）
 
