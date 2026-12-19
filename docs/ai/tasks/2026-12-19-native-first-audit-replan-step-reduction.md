@@ -323,6 +323,10 @@
 
 - **stall 対策は実装済み**（`docs/ai/tasks/2026-12-17-stall-vulnerability-investigation.md` の P1/P2 作業で着地・本夜の棚卸しで確認）: **D2 fail-fast**（`PS2X_STALL_GUARD`・H=200/S=2500 既定値・`main.cpp:2411` で arm/streak 管理・battle entry arm・battle end disarm・fire 時 `_Exit(3)`＝early-kill トリガ）＋**A3 TIMESYNC pacing**（`PS2X_GGPO_PACING`・`main.cpp:2394/3166`）＋E 計装（`PS2X_STALL_DIAG`）＋F buffering（`PS2X_STALL_BUF`）— いずれも env ゲート・既定 OFF。残は検証（P2/P3・ユーザー判断待ち）で実装自体は完了。
 - **per-PC step 基盤**: `single_speed_run.ps1` 新設（1-instance localplay・free-run＝`PS2X_ONLINE_TICK_US` 未設定・load@4200・mash 入力・target 9000・judge exe `db368b4`）。判定基準（事前固定）: whole-frame fps = 9000/壁時間・`[scene-trace]` で battle entry 到達確認・exit 0。**結果（`single_speed_1`・exit 0・壁時間 49.5s）**: whole-frame fps **181.8fps（5.50ms/frame）**・battle entry frame=5501（enum=2）確認。2seat 同一 PC の step（6.5-7.5ms）より速い＝2-instance 競合の過大評価を確認（perf-goal 再判断条件 (i) の部分充足・whole-frame fps は step+render 合計＝step 単独ではない点は明記）。
+- **結合スタック再算定（2026-12-20 05:47 JST・`combined_stack_ab_1`・judge exe `db368b4`・page-diff 既定 ON・両 arm clean・決定論ゲート 3/3 PASS）**:
+  - N=10: saveFull 1650×3480µs＋saveDelta 14848×450µs＝**753.3µs/F**・step 6749µs→**step+save 7502µs/F**・load n=1 4325µs。
+  - N=60: saveFull 275×3528µs＋saveDelta 16221×447µs＝**498.1µs/F**・step 6598µs→**step+save 7096µs/F**・load n=0。
+  - **バースト到達度（N=60・実測のみ）**: load 除外: D=0 7.096 ✓／**D=1 14.19 ✓（≤16.67）**。load 包含（n=1 の 4.325ms・分布未確定）: D=0 11.42 ✓／**D=1 18.52 ✗（1.85ms 超過）**。per-PC whole-frame 5.50ms は step+render 合計で step 単独ではない（単一インスタンスの step は 6.5-7.5ms より速い可能性・要 step 単独計測）。**結論: load 除外なら D=1 到達・load 包含なら未到達（load 分布の more samples が次材料）**。
 
 #### 6.10 semantic rollback harness 回帰確認（2026-12-20 04:55 JST・現行 dev exe）
 
