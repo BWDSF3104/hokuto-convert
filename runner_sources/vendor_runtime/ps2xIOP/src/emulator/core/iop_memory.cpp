@@ -38,6 +38,19 @@ namespace ps2x::iop::detail
             return enabled;
         }
 
+        // PS2X_IOP_RAM_PAGE_DIFF: default ON since 2026-12-20 (tentative default
+        // by user authorization 2026-12-20 03:45/03:49; dev + judge A/B both
+        // PASS, iopSubsystem -175/-189us/save). Rollback: PS2X_IOP_RAM_PAGE_DIFF=0.
+        bool iopRamPageDiffEnabled()
+        {
+            static const bool enabled = []()
+            {
+                const char *v = std::getenv("PS2X_IOP_RAM_PAGE_DIFF");
+                return !(v != nullptr && v[0] == '0' && v[1] == '\0');
+            }();
+            return enabled;
+        }
+
         bool takeInputDiagSlot(int &remaining)
         {
             if (remaining <= 0)
@@ -85,7 +98,7 @@ namespace ps2x::iop::detail
         // p99=46/512 pages in the battle window) and consume the dirty set.
         out.ramDirtyPages.clear();
         out.ramDeltaData.clear();
-        if (std::getenv("PS2X_IOP_RAM_PAGE_DIFF") != nullptr &&
+        if (iopRamPageDiffEnabled() &&
             m_pageDirty.size() == RamSize / 4096u)
         {
             out.ram.clear();
@@ -453,7 +466,7 @@ namespace ps2x::iop::detail
                 }
                 m_pageProbeTotalWrites += size;
             }
-            if (std::getenv("PS2X_IOP_RAM_PAGE_DIFF") != nullptr &&
+            if (iopRamPageDiffEnabled() &&
                 m_pageDirty.size() == RamSize / 4096u)
             {
                 for (uint32_t page = phys >> 12u;
@@ -489,7 +502,7 @@ namespace ps2x::iop::detail
                 }
                 m_pageProbeTotalWrites += size;
             }
-            if (std::getenv("PS2X_IOP_RAM_PAGE_DIFF") != nullptr &&
+            if (iopRamPageDiffEnabled() &&
                 m_pageDirty.size() == RamSize / 4096u)
             {
                 for (uint32_t page = phys >> 12u;

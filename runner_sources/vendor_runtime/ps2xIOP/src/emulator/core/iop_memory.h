@@ -94,13 +94,17 @@ namespace ps2x::iop::detail
                 ++m_pageProbeTotalWrites;
             }
         }
-        // PS2X_IOP_RAM_PAGE_DIFF=1 (presence; default OFF): mark the 4 KB page
-        // containing phys dirty so captureState copies only dirty pages.
-        // Consumed (cleared) by captureState; restore resets the set, keeping
-        // save decisions deterministic under re-sim.
+        // PS2X_IOP_RAM_PAGE_DIFF: default ON since 2026-12-20 (rollback =0).
+        // Mark the 4 KB page containing phys dirty so captureState copies only
+        // dirty pages. Consumed (cleared) by captureState; restore resets the
+        // set, keeping save decisions deterministic under re-sim.
         void notePageDirty(uint32_t phys) const
         {
-            static const bool enabled = std::getenv("PS2X_IOP_RAM_PAGE_DIFF") != nullptr;
+            static const bool enabled = []()
+            {
+                const char *v = std::getenv("PS2X_IOP_RAM_PAGE_DIFF");
+                return !(v != nullptr && v[0] == '0' && v[1] == '\0');
+            }();
             if (enabled && m_pageDirty.size() == RamSize / 4096u)
             {
                 const uint32_t page = phys >> 12u;
