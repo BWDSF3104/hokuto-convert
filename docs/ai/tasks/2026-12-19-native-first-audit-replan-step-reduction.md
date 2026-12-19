@@ -1,8 +1,8 @@
 # native-first 監査＋再計画＋step 削減第1実装（ユーザー決定 2026-12-19 17:50/17:51・実装優先）
 
-**Status**: 進行中（SPU2 A/B PASS: 決定論ゲート 3/3 mismatch=0・step+save 11.441 vs 12.062ms・既定 ON 判断は朝報告へ・早期ロード §6.4: pre-loop load@0 は load 成功 elapsed 2834ms だが初 step sceCdRead freeze＝未到達・既定 4200 維持・実装 nested d80952a＋mirror 同期済）
+**Status**: 進行中（フリーズ実測確定: load@0 arm frame=0 停止・sceCdRead unresolved 263/266 回・timeout kill・pre4200 arm PASS・既定 4200 維持・.114 earlyload_judge_114 判定ビルド投入済み detached・SPU2 A/B PASS 既定 ON 判断は朝報告へ）
 **Date**: 2026-12-19
-**Next Action**: 朝報告: (1) SPU2 既定 ON 化判断 (2) 早期ロード根本原因調査（Ghidra 0x29ac2c＋frame0 vs 4200 host-state diff）着手可否。残: バースト算定反映（load 5.517ms n=1＋per-PC caveat）。
+**Next Action**: .114 earlyload_judge_114 完了後に新 exe で load@4200 smoke（elapsed_ms＋seat1vsseat2 checksum）→記録。朝報告: (1) SPU2 既定 ON 化 (2) 早期ロード根本原因調査着手可否。残: バースト算定反映。
 
 ## 意図 / 背景
 
@@ -231,6 +231,8 @@
 - **load@4200（before・回帰確認）**: seat1/seat2 PASS（loopend 6000）・`[state-load] frame=4200 ok=1 read_ms=1640 load_ms=119 elapsed_ms=23129`。
 - **load@0（after・pre-loop）**: load 自体は成功・`[state-load] pre-loop frame=0 ok=1 read_ms=51 load_ms=176 elapsed_ms=2834`（**8.2 倍速い**）・rdram `0x57e882c2989f671d` 一致・vblank=4200 復元。しかし初 step で **`sceCdRead unresolved LBN 0x109c7d sectors=271`（pc=0x29ac2c）無限反復 263 行**＝freeze。両 seat exit=2・session=0・loopend=0・RESULT FAIL。
 - **判定**: 早期化は現行 asset／host 復元では**未到達**（vm2 load@1・vm3 load@1 と同一 freeze・mechanism 未確定）。**既定 4200 維持**。pre-loop 経路は env ゲート（`loadAt==0` 明示）で tree 残留＝将来 host 復元（CD 読取経路の host 側欠落分）が解消されたら再検証可。朝報告の判断事項: 早期ロードの根本原因調査（Ghidra 0x29ac2c＋frame0 vs 4200 host-state diff）への着手可否。
+
+**フリーズ実測確認（2026-12-20 01:31 JST ユーザー指摘・見た目でなく実測）**: 実行中ランナーなし（`ps2EntryRunner` プロセス不在）。`earlyload_smoke_2` の zero arm は**実フリーズ確定**: seat1/seat2 とも `[scene-trace] frame=0` のみでフレームカウンタ非進行・`sceCdRead unresolved LBN 0x109c7d sectors=271`（pc=0x29ac2c）**263／266 回反復**・180s timeout kill（exit 2・session=0・loopend=0）。pre4200 arm は PASS（loopend 6000・battle entry 5505）。原因の到達範囲: `sceCdRead`（`CD.cpp:260`）は host 解決が `g_cdFilesByKey`（`sceCdSearchFile` 経由のみ populate・両 arm とも 0 回）または未設定の `cdImage` のみで、解決不能時は guest リトライ＝画面フリーズ。guest が自然進行（4200→）ではこの CD 読取分岐に入らず、早期 load 後は初 step で入る＝**復元漏れの host 側状態（IOP emulator／scheduler 内部）か guest 側フラグ**の切り分けには Ghidra 0x29ac2c＋frame0 vs 4200 host-state diff が必要（未実施・朝判断）。既存手順上の対処: 既定 4200 維持＋pre-loop 経路は `loadAt==0` 明示時のみ＝既定では到達不能。**並行作業**: .114 に `earlyload_judge_114` 判定ビルド投入（detached・precheck-114 PASS・child 15520・main.cpp 変更の release ビルド検証）。
 
 ## Verification
 
