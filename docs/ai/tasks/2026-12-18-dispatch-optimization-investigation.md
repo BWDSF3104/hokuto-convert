@@ -1,8 +1,8 @@
 # dispatch 最適化調査（性能主線・online step 支配項 5.095ms/F の削減）
 
-**Status**: 進行中（GS/DMA削減クローズ: ユーザー決定 2026-12-19 17:41 — 候補①bookkeeping閉じる/追わない/per-operation profiling開始しない・decisions/2026-12-19-gs-dma-reduction-not-pursued.md・判断待ちから除外・DMA_PROF観測ゲート残置/削減コード未実装のため削除不要）。性能目標是正（カクつかない速度）との併走継続・次に掘る場所の提示（バースト評価観点）記録済: 掘り#1 rollback loadState計測（D=1適合判定前提）→#3 percentile案A（実超過率定量）→#2 depth サンプル増/depth6帰属（stall/pacing線）→#4 step削減（ギャップ定量化後・大規模工数）。task「GS/DMA削減 追わない・クローズ＋次に掘る場所の提示」節参照
+**Status**: 進行中（GGPO なし/あり 速度差照合完了・ユーザー指摘 2026-12-19 17:48/17:49・解析＋既存データ・新規 run なし: step 境界クリーン（_runtime.step()のみ・sync 待ち混入なし・save/checksum/load 境界外）・293fps は全体平均（menu/boot 500+/s 膨張）でバトル 121-200fps=5-8.3ms・online step 6.548（153fps）は single battle 範囲内→バトルで3倍差なし・2seat同一PC=2instance競合（online step は 2-instance 値・実対戦 per-PC でない）・load=5.517ms（n=1 depth-6）バースト律速級確定→旧「load未計測」はseat1 n=0誤読・訂正済・バースト算定(load除外)はdepth1ですら超過(20.9>16.67)→perf-goal decision 訂正節反映・dirty tracking common-mode・checksum artifact/step外/除外済・exe差交絡。前提訂正(デモ=バトル)perf-investigation注記済。照合限界: single mode step metric なし/synctest二重実行/session peer必須→clean 1-instance GGPO step 計測基盤不在）
 **Date**: 2026-12-18
-**Next Action**: ユーザー判断待ち: percentile別run案（A:バッファ化judge3/B:集約モード・推奨案A）／rollback loadState計測（掘り#1推奨・per-load timing計装＋計測run）／per-PC branch_pre span分解（候補B追及・未着手）。GS/DMA削減=クローズ済（判断待ちから除外・再判断条件はdecision参照）。実行順序全工程完了済。次に掘る場所の提示はtask file該当節（推奨順序: load計測→percentile→depth帰属→step削減）
+**Next Action**: ユーザー判断待ち(follow-up・実装なし): (i) single_speed_run.ps1 -ExePath judge2 run（~3分・1-instance whole-frame fps on judge2・exe差解消・無入力デモ前提訂正でバトル扱い）／(ii) load 分布 more samples（rollback 増 run・INPUT_LOG 計装済コード変不要・n=1→分布）／(iii) 1-instance GGPO step 計測（基盤変更要=実装・別途判断）。バースト算定再評価は per-PC step/load 確定後（現行算定は 2seat同一PC conservative 上限試算のみ有効・実対戦に過大・load過少）。残判断待ち: percentile別run案（推奨案A）／per-PC branch_pre span分解（候補B追及・未着手）。GS/DMA削減=クローズ済。
 
 ## 意図 / 背景
 
@@ -738,7 +738,88 @@ bookkeeping（submit−process）＝ 以下（時系列）:
 | **p95/p99・予算超過率** | **算出不可**（判定arm PHASE_TIMING OFF・min/avg/max のみ）／超過率（観測 depth 基準）=100% | per-frame 分布不明→**evidence-based な step ターゲティング不可** | **掘り#3: percentile 別run（推奨 案A）** — 案A＝phase:adv バッファ化＋judge3 build（per-frame サンプルの唯一の実用経路・observation-only・~40分 build）／案B＝集約モード AGG_MS>0（窓平均のみ・percentile 不可）。ユーザー判断要（build＋run） |
 | **step 律速（横断）** | step＝guest 実行 6.548ms（硬い律速・85%）／dispatch＝step の 79%（5.095ms）・**候補B 飽和**（benefit 不在・非既定）／hot 小ユーティリティ分散（上位3≈27.7%・単一 hotspot :not） | GS/DMA host 側 safe 削減は**クローズ**（~µs オーダー）→ 残 step レバー＝**guest 実行効率そのもの** | **掘り#4: step 削減（ギャップ定量化後）** — per-PC branch_pre span 分解（候補B追及・判断待ち・未着手）或は recompilation 品質。-33%〜-81% は大規模工数→**掘り#1/#3 の計測でギャップを定量化してから判断** |
 
-**推奨順序（理由付き・判断はユーザー）**: **掘り#1 load 計測 → 掘り#3 percentile（案A）→ 掘り#2 depth サンプル増／帰属 → 掘り#4 step 削減（ギャップ定量化後）**。
+**推奨順序（理由付き・判断はユーザー）**: **掘り#1 load 計測 → 掘り#3 percentile（案A）→ 掘り#2 depth サンプル増／帰属 → 掘り#4 step 削減（ギャップ定量化後）**。【**更新 2026-12-19 17:48 照合**: 掘り#1「load 計測」は **load が計装済・n=1 実測判明**（j2off1 seat2 load=5.517ms・depth-6）により **superseded** — 計装＋run ではなく **load 分布の more samples**（rollback 増 run・コード変更不要）へ。load はバースト律速級（5.517ms・depth1 で予算超過 20.9ms>16.67）に確定 → 後記「GGPO なし／あり 速度差の照合」節＋perf-goal decision 訂正節参照。】
 - **理由**: load は D=1 ですら無効化し得る唯一の未計測構成要素（現行「ぎり✓」は load 無視depend）→ 先に計測して D=1 適合を確定。percentile は実超過率を定量し evidence-based ターゲティングの前提。depth 帰属はカクつき回避経路が「step 削減」か「depth 抑制（pacing）」かを決定 — 観測 depth 6 は step -81% 必須（到達不能）のため **depth 抑制（stall/pacing 線）が現実的な方向**。step 削減は大規模工数で計測後に判断。
 - save 側再設計（backlog「朝の判断材料」: spu2.ram 省略 ~0.2ms/save 等）は **D=2 未満には不十分**（save=0 でも D=1）— 単独では目標に寄与しない（記録のみ・別途判断）。
 - **実装の既定化・方針変更はユーザー判断のまま**（本提示は判断材料・自己判断で着手しない）。
+
+### GGPO なし／あり 速度差の照合＋バースト算定前提の訂正（2026-12-19 17:48/17:49 JST ユーザー指摘・実装なし）
+
+**ユーザー指摘（17:48）**: GGPO なしなら 3 倍以上のフレームレートが出るはずなのに、online step 6.548ms/frame（約153fps換算）＋save 1.155ms という数字と合わないのではないか。**前提訂正（17:49）**: デモはバトル扱い — シングル uncapped 実測（avg 293.1fps・heavy 面 121-200fps）のデモ区間はバトルとして扱う（「実バトル未到達」の旧留保は誤り・perf-investigation item1 注記済み）。
+
+**照合方法**: 同一 exe（judge2）・同一 battle 区間・同一入力で比較する意図だが、**実測の制約**により完全な同一条件比較は不可（後述「照合の限界」）。既存データ（シングル 293fps・online judge2 全4arm）＋コード静的解析（step 計測境界・dirty tracking・checksum・load 経路）で突合し、差の来源を切り分けた。**新規 run は未実施**（照合は解析＋既存データで決定的・follow-up として same-exe run を提示）。
+
+#### 決定的知見 1: step 計測境界はクリーン（sync 待ち混入なし）
+
+`ggpo_session.cpp:824-828`: **step = `_runtime.step(fi)` のみ**（phT3→phT4 で括弧）。
+- **入力 sync 待ち（`ggpo_synchronize_input`・1510）は step 境界より前**（phT3 の前）→ **sync _wait は step に混入していない**。
+- **save/checksum/load は step 境界外**（save=`_saveTiming`・checksum=`_checksumTiming`・load=`_loadTiming`・いずれも step 後段の save/advance_frame/load 経路）。
+- ⇒ **step 6.548ms は「guest 実行そのもの」**であり、sync 待ち・save・checksum による膨張なし。**「sync 待ちが step に混入」容疑は否定**。
+- resim（ロールバック再実行・1533-1536）も `_stepTiming` に加算されるが、resim は希少（全4arm 合計 n=4・窓 W=16496 に対し微量）→ step 平均への寄与は無視できる。
+
+#### 決定的知見 2: 293fps は「全体平均（menu 膨張）」でありバトル速度ではない
+
+`perf_item1_single_uncapped_profile.log`（single uncapped・release_ltcg exe・無入力・window 150s・windows=145）:
+- **avg 293.1fps は全 window 平均** — fast 面（boot/menu/遷移）**500+/s** に膨張された平均。
+- **heavy 面（デモ battle 含む）= 121-200fps = 5-8.3ms/frame**（perf-investigation item1 既存記録・「online step 内訳 5-8ms と整合」と既記）。
+- ⇒ **オンライン step 6.548ms（153fps）はシングル heavy 面（121-200fps=5-8.3ms）の範囲内**。**バトルレベルでは 3 倍差ではない** — 「3 倍」は **avg（menu 膨張 293fps）vs オンライン step（バトル 153fps）** の比較であり、条件が非対称（平均 vs バトル・whole-frame vs guest実行のみ・1instance vs 2instance・別exe）。
+
+#### 決定的知見 3: 2seat 同一 PC ＝ guest インスタンス 2 個（競合）
+
+オンライン判定条件（candb・judge2）は **seat1/seat2 とも同一 PC（.104）上で別プロセス**＝**guest インスタンス 2 個が CPU/GPU を争う**。シングル（293fps 測定）は **1 インスタンス**。
+- step 6.548ms ÷ シングル全体 3.41ms（293fps）= **1.92 ≈ 2 倍** — **2 インスタンス競合と概ね整合**。
+- ただしオンライン step は **guest 実行のみ**（render/GS/save/checksum/sync 外）で、シングル 3.41ms は **whole-frame**（render/GS 含む）→ 厳密な競合係数は未確定（**1 instance の step を同一 exe で測る基盤なし** — シングル mode は `[ggpo:timing]` step を持たず whole-frame fps のみ・synctest は二重実行・session は peer 必須）。
+- ⇒ **オンライン step 6.548ms は「2seat 同一 PC（2 instance）」の値**であり、**実対戦（別 PC・各 PC 1 seat・1 instance）の per-PC 値ではない**。実対戦の step はこれより低い（1 instance・競合なし）見込み。
+
+#### 決定的知見 4: rollback loadState = 5.517ms（n=1）— バースト算定の律速級コストが定量済
+
+`candb_candb_j2off1_seat2_err.log`: **`[ggpo:timing] load n=1 us min/avg/max=5517/5517/5517`**（depth-6 ロールバック・loaded=2 lastSaved=8）。
+- **load は計装済**（`ggpo_session.cpp:1344 tLoad0 → 1455-1456 _loadTiming.add`・full/delta chain 両経路）— 旧「load 未計測」は **seat1（rollback 0 event）の n=0 による誤読**であり、rollback occurred seat では計測されることを実物確認。
+- **5.517ms は step 6.437ms（seat2）に次ぐ大きさ** — バースト（load ＋ depth 再実行 ＋ 新規 frame）で **load は無視不能**。
+- **n=1 のみ**（分布不明・depth-6 chain load）→ more samples 要（follow-up）。
+- ⇒ **perf-goal decision（87c2523 系）のバースト算定 (D+1)×(step+save) は load を包含していない** → **load 5.517ms を加えると depth 1 ですら予算超過**（5.517 + 2×7.703 = 20.9ms > 16.67ms）。**算定前提の訂正要**（decisions へ反映済・後述）。
+
+#### 決定的知見 5: dirty tracking は step 内・既定 ON・single/online 共通（common-mode）
+
+`ps2_memory.h:99 ps2MarkRdramDirty`（write macro 経由・**全 RDRAM 書込で発火**・`g_ps2RdramDirtyTracking` 既定 ON＝`PS2X_RDRAM_DIRTY` 未設定時・ps2_memory.cpp:24-28）:
+- dirty marking は **step 内**（guest 実行中の RDRAM 書込）だが、**single mode でも発火**（write macro は mode 非依存・recompiled guest コード共通）→ **single/online 共通のオーバーヘッド（common-mode）**。
+- single では bitmap を消費しない（saveStateDelta 無し）＝**pure overhead**（backlog「single dirty tracking OFF」候補・別途判断）だが、**オンライン step とシングル step の差を生む要因ではない**（両方とも marking を払う）。
+- ⇒ **dirty tracking は「オンライン step がシングルより遅い」の差分説明因子ではない**（共通コスト）。
+
+#### 決定的知見 6: checksum（2.481ms）は計測 artifact・step 外・バースト算定は既に除外
+
+`candb_candb_j2off1_seat1`: `[ggpo:timing] checksum n=16496 avg=2481µs`・`saveState avg=1148µs`・`save avg=3683µs`（=saveState+checksum）。
+- **checksum は obs-checksum（`PS2X_ONLINE_OBS_CHECKSUM=1`・wrapper が両 mode で設定・決定論検証用）＝計測 artifact**（本番実対戦では OFF 見込み）。**step 境界外**（save 経路・1140 `_checksumTiming.add`）。
+- バースト算定が用いた **save 1.155ms は saveBlend（[save-prof] full+delta amortize）≈ saveState（1.148ms）** であり、**checksum（2.481ms）は除外済** → 本番見積りとしては正しい除外（obs-checksum は artifact）。
+- ⇒ checksum は step にもバースト算定にも混入していない。**「checksum が step を膨張」容疑は否定**。
+
+#### 容疑者の切り分け（集計）
+
+| 容疑 | 判定 | 根拠 |
+|---|---|---|
+| **sync 待ちが step に混入** | **否定** | step 境界＝`_runtime.step()` のみ・synchronize_input は境界前（824-828/1510） |
+| **save/checksum が step に混入** | **否定** | save/checksum/load は step 境界外（別 timing・824-828 vs 1140/1276/1456） |
+| **dirty tracking が step 膨張** | **common-mode（差分でなく共通）** | ps2MarkRdramDirty 全書込発火・single/online とも ON 既定（ps2_memory.h:99・ps2_memory.cpp:24） |
+| **INPUT_LOG 等計測 env** | **否定（検証済）** | 条件2 formal: peer-stats バッファ済み・arm 共通モード・step 系統膨張なし（全4arm 6.4-7.7ms 帯） |
+| **2seat 同一 PC の CPU/GPU 競合** | **主容疑（支持）** | 2 instance/1 PC・step 6.548÷single 3.41=1.92≈2倍・オンライン step は 2-instance 値 |
+| **pacing** | **step 外（別系統）** | GGPO frame_delay=2 は入力遅延でペーシング非関与・step 境界外 |
+| **exe 差（release_ltcg 60MB vs judge2 57MB）** | **交絡（明示要）** | シングル 293fps=release_ltcg・online=judge2・別バイナリで直接比不能 |
+| **rollback load（5.517ms n=1）** | **バースト算定の律速級（旧「未計測」は誤読）** | j2off1 seat2 load n=1=5517µs 実物・depth-6 chain |
+
+#### 結論: バースト算定（87c2523 系）の step/save 値の妥当性＋実対戦見込み
+
+1. **step 6.548ms は「2seat 同一 PC（2 instance 競合）」の値** — クリーンな境界（sync 混入なし）だが、**実対戦（別 PC・1 instance/PC）の per-PC 値ではない**。実対戦の step はこれより低い見込み（競合なし・1 instance）。**バースト算定に 6.548ms を使うのは 2seat 同一 PC 構成では妥当だが、実対戦には過大（pessimistic）**。
+2. **save 1.155ms（saveBlend≈saveState・checksum 除外）は妥当**（obs-checksum artifact は除外済で本番見積りに正しい）。
+3. **load 5.517ms（n=1）がバースト算定に欠落** — (D+1)×(step+save) は load を包含せず、**load を加えると depth 1 ですら予算超過**（5.517+15.406=20.9ms>16.67）。**算定前提の訂正要**。
+4. **実対戦（別 PC）の見込み値（条件明記）**: step = **1 instance・競合なし**（6.548ms より低く・正確値は 1-instance step 計測必要＝現行基盤で不可・推測のみ）／save ≈ 1.155ms／**load ≈ 5.5ms（n=1・dominant・more samples 要）**／checksum ~0（obs-checksum OFF 本番）／sync = network（別 PC・loopback ではない）。**バースト = load(5.5) + (D+1)×(step+save)** → load が支配的 depth 予算を圧迫。
+5. ⇒ **「GGPO なし 3 倍」の期待は avg（menu 膨張）vs バトルの非対称比較に由来** — バトルレベルではオンライン step（153fps）はシングル heavy 面（121-200fps）範囲内。**差の主来源は 2seat 同一 PC 競合（step）＋ load（5.5ms・バースト律速級）であり、GGPO の guest 実行そのものが 3 倍遅いわけではない**。
+
+#### 照合の限界（同一条件比較が完全不可の理由・follow-up）
+
+- **(a) シングル on judge2**: 可能だが **single mode は `[ggpo:timing]` step を持たず whole-frame fps のみ** → step-to-step 直接比較不可。かつ **無入力デモ**（VS 2P バトルと区間/入力が異なる・前提訂正どおりデモ＝バトル扱いだが VS 2P とは別コンテンツ）。exe 差（release_ltcg vs judge2）は `-ExePath` 切替で解消可（~3分 run・ WindowSec=150）。
+- **(b) GGPO あり 1seat**: **clean に不可** — synctest は **フレーム二重実行**（prediction+verify・main.cpp:3218-3221「session-mode per-frame cost は synctest の約半分」→ 半分で概算可能だが厳密でない）／session は **peer 必須**（1seat で完走しない）。⇒ **1 instance の GGPO step を clean に測る基盤なし**（実装＝コード変更要・今回指示なしで実施しない）。
+- **(c) 2seat 同一 PC**: 既存データ（judge2 全4arm）使用済。
+- **load サンプル**: n=1 のみ → **more rollback event（depth 分布・load 分布）には run 増要**（INPUT_LOG 計装済・コード変更不要）。
+- ⇒ **follow-up（ユーザー判断）**: (i) single_speed_run.ps1 を judge2 へ `-ExePath` 切替 run（~3分・1-instance whole-frame fps on judge2・exe 差解消・debattle 区間）／(ii) rollback 増 run で load 分布（n 増）／(iii) 1-instance GGPO step 計測は基盤変更（実装）要＝別途判断。
+
+**正典整合**: 本節は照合記録（解析＋既存データ・新規 run なし）。**バースト算定前提の訂正は `decisions/2026-12-19-perf-goal-rollback-stutter-free.md` へ反映済**（step=2seat同一PC 値・load 5.517ms 包含・実対戦見込み）。**前提訂正（デモ＝バトル）は perf-investigation item1 注記済**。**実装・既定化はしていない**（照合＋記録のみ・follow-up はユーザー判断）。

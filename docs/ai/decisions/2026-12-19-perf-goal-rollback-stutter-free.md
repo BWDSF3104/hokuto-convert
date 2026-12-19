@@ -39,7 +39,33 @@ online step/save の ms/frame に加え、以下を評価基準とする：
 
 **条件（明記）**: judge2 exe（release_ltcg）／OFF arm（既定・candidate B 非既定）／**battle 窓 W=16496**（frame 0..16495・全体run値ではない）／shutdown aggregate（min/avg/max・per-frame でない）／step/save は [ggpo:timing]・save-prof／**ロールバック loadState は個別未計測**（[ggpo:timing] load n=0..2）。
 
-**load（rollback loadState）の caveat**: ユーザー定義のバーストは「load ＋ depth 再実行 ＋ 新規 frame」で **load を含む**が、rollback loadState は個別未計測。state は **MB 級**（delta entry ~7.06MB・ring N=10 ~0.44GB・一般 rollback 格ゲー 10-50KB の ~100-700倍・approach-native-rethink:16）→ loadState は無視できず、**D=1 の余裕 1.26ms は load で消費され得る** → **D=1 が実際に予算内かは load 実測依存**（確立モデル (D+1)×(step+save) は load を per-frame コストに包含 or 省略・ユーザー観測「depth 1 がやっと」で検証済だが、load 実測で再確認が必要）。**rollback loadState 計測は未実施**（follow-up）。
+**load（rollback loadState）の caveat**: ユーザー定義のバーストは「load ＋ depth 再実行 ＋ 新規 frame」で **load を含む**が、rollback loadState は個別未計測。state は **MB 級**（delta entry ~7.06MB・ring N=10 ~0.44GB・一般 rollback 格ゲー 10-50KB の ~100-700倍・approach-native-rethink:16）→ loadState は無視できず、**D=1 の余裕 1.26ms は load で消費され得る** → **D=1 が実際に予算内かは load 実測依存**（確立モデル (D+1)×(step+save) は load を per-frame コストに包含 or 省略・ユーザー観測「depth 1 がやっと」で検証済だが、load 実測で再確認が必要）。**rollback loadState 計測は未実施**（follow-up）。【**訂正 2026-12-19 17:48 照合**: load は**計装済**（`ggpo_session.cpp:1344→1456 _loadTiming`・full/delta chain 両経路）。「未計測」は seat1（rollback 0 event・n=0）による誤読 — **rollback occurred seat では計測される**。**実測値: j2off1 seat2 `load n=1 us=5517`（depth-6・loaded=2 lastSaved=8）= 5.517ms**。n=1 のみ（分布不明・more samples 要）。】
+
+## 訂正（2026-12-19 17:48/17:49 JST ユーザー指摘「GGPO なし/あり 速度差の照合」に基づく算定前提の更新）
+
+**照合記録**: task `2026-12-18-dispatch-optimization-investigation.md`「GGPO なし／あり 速度差の照合＋バースト算定前提の訂正」節（解析＋既存データ・新規 run なし）。**前提訂正（ユーザー 17:49）**: デモはバトル扱い — シングル uncapped のデモ区間（heavy 面 121-200fps=5-8.3ms）をバトル性能として参照可（「実バトル未到達」の旧留保は誤り・perf-investigation item1 注記済）。
+
+本照合により **本 decisions のバースト算定（(D+1)×(step+save)≤16.67ms・step 6.548/save 1.155）の前提 2 点が更新される**:
+
+1. **step 6.548ms は「2seat 同一 PC（guest インスタンス 2 個・CPU/GPU 競合）」の値であり、実対戦（別 PC・各 PC 1 seat・1 instance）の per-PC 値ではない**。
+   - step 計測境界はクリーン（`_runtime.step()` のみ・**sync 待ち混入なし**・save/checksum/load 境界外・ggpo_session.cpp:824-828/1510/1140/1276/1456）→ 6.548ms は guest 実行そのもの。
+   - だが **2seat 同一 PC は 2 instance 競合**（step 6.548 ÷ シングル全体 3.41ms=1.92≈2倍・概ね整合）。**実対戦（別 PC）の step はこれより低い**（1 instance・競合なし）。
+   - ⇒ **本算定の step=6.548ms は 2seat 同一 PC 構成では妥当だが、実対戦には過大（pessimistic）**。実対戦見積りには per-PC（1 instance）step を使うべき（正確値は 1-instance GGPO step 計測基盤要＝現行不可・synctest 二重実行/session peer 必須）。
+2. **load（5.517ms・n=1・depth-6）がバースト算定に欠落** — 確立モデル (D+1)×(step+save) は load を包含しない。**load を加えると depth 1 ですら予算超過**（load 5.517 + 2×7.703 = **20.9ms > 16.67ms**）。
+   - ⇒ **バースト = load ＋ (D+1)×(step+save) と_LOAD_ を明示包含して再算定すべき**。load は MB 級 state restore で支配的（n=1・more samples 要）。
+   - checksum（2.481ms・obs-checksum `PS2X_ONLINE_OBS_CHECKSUM=1`）は**計測 artifact・step 外・本算定は既に除外（save=saveBlend≈saveState）** → 本番（obs OFF）見積りには正しい除外。
+
+**実対戦（別 PC・1 seat/PC）の見込み値（条件明記・推測包含）**:
+- **step**: 1 instance・競合なし → 6.548ms（2seat 同一 PC）より**低い**（正確値未計測・1-instance step 基盤要・**推測**）。dirty tracking（step 内・既定 ON・single/online 共通）は含む。
+- **save**: ≈1.155ms（saveBlend≈saveState・checksum 除外）— 2seat/1seat 共通（state save は instance 数に依らない）。
+- **load**: ≈5.5ms（n=1・depth-6 chain・**dominant**・more samples 要）— MB 級 state restore。
+- **checksum**: ~0（obs-checksum OFF 本番）。
+- **sync**: network（別 PC・loopback ではない・peer 往復）。
+- **バースト** = load(≈5.5) + (D+1)×(step+save) → **load が支配的**で depth 予算を圧迫。step が 1 instance で下がっても load 5.5ms は残る。
+
+**「GGPO なし 3 倍」期待の再解釈**: 293fps は**全体平均（menu/boot 500+/s 膨張・無入力デモ）**でありバトル速度ではない。**バトルレベルではオンライン step 6.548ms（153fps）はシングル heavy 面（121-200fps=5-8.3ms）範囲内** → バトルで 3 倍差ではない。「3 倍」は avg（menu 膨張）vs オンライン step（バトル・2instance・guest実行のみ）の**条件非対称比較**に由来。**差の主来源は 2seat 同一 PC 競合（step）＋ load（5.5ms・バースト律速級）であり、GGPO の guest 実行そのものが 3 倍遅いわけではない**。
+
+**再判断の条件（訂正）**: 上記 1・2 を反映し — (i) **1-instance（別 PC 相当）の per-PC step 計測**（基盤変更要・実装判断）または (ii) **load 分布の more samples**（rollback 増 run・INPUT_LOG 計装済コード変更不要）で step/load を確定した上でバースト算定を見直す。**現行算定（step 6.548・load 除外）は 2seat 同一 PC の conservative な上限試算としてのみ有効**（実対戦には過大・load 過少）。
 
 ## 候補① bookkeeping 静的解析（20261219-173623）の本評価基準での評価
 
