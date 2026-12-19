@@ -398,6 +398,14 @@
 
 **実測上限（`probe_offcost_1`・dev・rollback 誘発レシピ・target 8500・両 arm clean）**: 全検証 env ON（LOAD_PROF＋FULL_CRC＋LOAD_CHECK＋MC_TRACE＋AUDIO_PROBE＋FINAL_REMAINDER）vs 全 unset（obs-checksum のみ共通）で step avg **ON 6924-6957µs vs OFF 7164-7174µs** — ON がむしろ低い（実行ノイズ範囲・±3% 以内）。**プローブ群の総オーバーヘッドは測定ノイズ以下**。なお ON arm の `[semantic-cap]` 2438µs は fullCrc hash そのもの（§6.15・既定 OFF で発生しない）。
 
+#### 6.19 次候補（semantic/save 削減主線）: `PS2X_REMAINDER_DELTA` 測定・既定判断（2026-12-20 07:24 JST・設計事前記録）
+
+**選定根拠（既存記録＋実物コード）**: 残余コストは saveDelta の iopSubsystem（269-458µs/save・§6.12）＋delta restore 毎回 ~280µs。`PS2X_REMAINDER_DELTA`（既存実装・既定 OFF・nested 以前から存在）は delta エントリ保存時に `iop.owned`（2MB bitmap）を省略するが、**未測定**。安全性は構造で担保: `IopMemory::captureState` は `skipOwned && !m_ownedDirty` のときのみ `out.owned` を空にし（変更時は全コピー＋`m_ownedDirty=false`）、base/full エントリは常に全コピー（rollback チェーン anchor）、load 側は `remDeltaMask` bit0 で live bitmap を継承（owned は単調増加）。semantic capture を無条件で捨てる案（~21µs/save）より桁違いに大きい。
+
+**見込み削減量**: delta save の owned コピー 2MB（~100-200µs 期待）＋delta restore の owned コピー省略（同オーダー）。判定基準（事前固定）: dev A/B（ON vs OFF・rollback 誘発レシピ・target 8500・`PS2X_SAVE_PROFILE=1`＋`PS2X_LOAD_PROF=1` 共通・実 battle 窓 2995）で (a) 両 arm clean (b) 決定論ゲート 3/3 PASS（mismatch=0） (c) saveDelta avg ON < OFF（差 ≥50µs） かつ load avg ON ≤ OFF。合格なら既定 ON 化を推奨付きで朝報告へ（仮判断では変更しない）。不合格なら既定 OFF 維持。**実装は判定ビルド（`semfullcrc_judge_114`）完了後の judge A/B と競合しないよう dev A/B を先行**（judge exe では未測定＝dev PASS 後 judge 再確認）。
+
+**dev 実測（`remdelta_ab_1`・両 arm clean・loopend 8500）**: **決定論ゲート 3/3 PASS**（mismatch=0）。`[save-prof]` saveDelta ON 439-440µs／remainder 328-331µs vs OFF 435-444µs／remainder 327-330µs — **実質同値**（owned はほぼ毎フレーム dirty で skip 不発・`m_ownedDirty` がほぼ常時 true）。load delta ON 261-297 vs OFF 255µs も同オーダー。**判定: 安全だが効果なし＝既定 OFF 維持・採用しない**（judge 再確認不要）。
+
 #### 6.10 semantic rollback harness 回帰確認（2026-12-20 04:55 JST・現行 dev exe）
 
 - **構成**: `docs/ai/tmp/semantic_rollback_regress.ps1`（v5 recipe＋`PS2X_SEMANTIC_ROLLBACK_TEST=1`・T=7100 K=16・asset 4400・dev exe＝SPU2 既定 ON＋page-diff 既定 ON＋probes＋fade 含む現行変更）。
