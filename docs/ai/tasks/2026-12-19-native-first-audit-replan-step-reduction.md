@@ -1,8 +1,8 @@
 # native-first 監査＋再計画＋step 削減第1実装（ユーザー決定 2026-12-19 17:50/17:51・実装優先）
 
-**Status**: 進行中（IOP gate コア実装完了: nested repo 4627461（3ファイル・43insertions・push禁止ローカル）＋ main repo mirror 同期（runner_sources/vendor_runtime・行数一致検証済・OFF既定=bit-identical）。compile check／heavy build／決定論ゲート／実測は未実施）
+**Status**: 進行中（IOP gate コア実装＋検証（判定・機構）完了: nested 4627461＋mirror 同期済・judge build .114 manifest 85440103f491aa9e・battle iopFlush 7,061,208→0・決定論ゲート ON/OFF seat1vsseat2 全窓 mismatch=0・ONvsOFF session frame 1 から乖離＝gate 効果・boot/guest 状態無傷（§6.2）・修正方針提案（既定 OFF 維持）。残: バースト算定反映＋修正方針のユーザー判断）
 **Date**: 2026-12-19
-**Next Action**: 検証チェーン（notification駆動・blocking wait禁止）: (1) compile check 高速事前チェック（dev incremental ninja_main_dev_noltcg.ps1 -Mode build・link不要）→ 合格後 (2) .114 judge build（release LTCG・host gate・~40分・background_build.ps1 start）→ (3) 決定論ゲート state_checksum_compare（固定窓16496・ON run 自身の決定論 seat1vsseat2 mismatch=0＋battle前（boot/charselect）無影响確認・ONvsOFF一致は期待しない（battle窓のIOP skipが意図された挙動変更））→ (4) 実測（step iopFlush 0.369ms削減・RPC traffic probe（battle RPC audio中心仮説検証）・バースト算定反映＝load 5.517ms(n=1)の扱い＋per-PC step caveat明記）。IOP gate完了後、順序どおり第2 guest ホットパス sizing（time-based per-PC・goal到達必須レバー・XL）→ 第3 GS frontend/resim省略へ。既定化判断のみユーザーへ戻す。
+**Next Action**: 残作業: (1) バースト算定反映（load 5.517ms n=1 の扱い＋per-PC step caveat 明記）。(2) §6.2 修正方針のユーザー判断（既定化しない前提・(a) probe 維持／(b) 選択的 gate／(c) 全 freeze 断念）。完了後、第2 guest ホットパス sizing → 第3 GS frontend/resim 省略へ。既定化判断のみユーザーへ戻す。
 
 ## 意図 / 背景
 
@@ -134,7 +134,49 @@
 
 **env ゲート**: `PS2X_IOP_GATE`（**presence=ON**・既定 OFF）。**OFF（既定）＝bit-identical**（`m_iopGateFreeze` false→従来経路・getenv 不在で freeze 未設定）。RPC は既存 `handleIopRpc` fallback（unhandled→copy/zero）が応答担う（新規 RPC コードなし・§5(ii) の RPC traffic probe は仮説検証 run で別途計装）。
 
-**決定論影響**: battle 窓中のみ IOP コード実行を skip → ゲスト IOP 状態（IOP RAM・IOP 寄存器）は OFF と乖離する（**これが意図した挙動変更**）。boot/charselect（battle 前）は freeze 外で無影響。決定論ゲートは (a) ON run 自身の決定論（seat1vsseat2・固定窓16496・mismatch=0）＋ (b) battle 前の無影响を確認する対象（§5 検証計画参照）。**ONvsOFF 一致は期待しない**（挙動変更が機能）。
+**決定論影響**: battle 窓中のみ IOP コード実行を skip → ゲスト IOP 状態（IOP RAM・IOP 寄存器）は OFF と乖離する（**これが意図した挙動変更**）。boot/charselect（battle 前）は freeze 外で無影響。決定論ゲートは (a) ON run 自身の決定論（seat1vsseat2・固定窓16496・mismatch=0）＋ (b) battle 前の無影响を確認する対象（§5 検証計画参照）。**battle 窓の ONvsOFF 乖離は期待どおり（挙動変更が機能）**。ただし **boot（battle 前・frame 1〜5504）は gate inactive のため OFF baseline と一致するはず**（§5(b) の無影响確認）— ここが乖離したら gate 効果ではなく非再現性（下列・judgment 参照）。
+
+#### 6.1 検証 run ＋ ユーザー視覚観測（2026-12-19 19:34〜20:15 JST・judge exe vendor 4627461）
+
+**build/run**: .114 judge build（manifest `85440103f491aa9e`・vendor 4627461・exe sha256 `2ede37fc…`・flagcheck PASS）→ `iopgate_determ_1_run`（ON arm `iopgate_on1` 19:34／OFF arm `iopgate_off1` 19:38・loopback 2seat・charselect asset 4200・probe mode on）。
+
+**IOP gate 動作＝実証**: FREEZE @ battle entry 5505（ON arm seat1/seat2 両ログ・OFF arm は IOP gate 行なし＝wiring 確認）＋ **battle iopFlush: OFF 7,061,208 calls（avg 952ns）→ ON 0 calls**（flushIopCycles early-return）／dispatch total 234M→192M。
+
+**決定論ゲート（ON seat1 vs OFF seat1・固定窓16496）＝交絡**: **mismatch=16495（frame 0 のみ一致）・frame 1（boot）から全点乖離**。乖離は gate（5505）／state load（4200）より前 → **gate 直接効果でない**（gate は battle-only: grep で `PS2X_IOP_GATE`/`IopGateFreeze` reader は本実装 3 箇所のみ・boot inactive 確認済）。
+
+**OFF baseline 安定性＝再現可能**: `iopgate_off1`(19:38) ＝ `iopgate_repro_off1`(20:01) ＝ `iopgate_repro_off2`(20:05) **3 run 全 frame 一致（mismatch=0・OFF vs OFF 再現性テスト `iopgate_repro_1_run` exit 0）** → exe/build（4627461/release_ltcg_114）は cross-run 再現可能・OFF baseline は安定。
+
+**capture 視覚＝差なし（4300/4500/5600）**: `capture_f4300/f4500/f5600.png` は **全 ON/OFF run で byte-identical**（f5600 SHA256 `C8667AAF7DC34227` 全 5 run 一致・f4300/f4500 も on1=off1 一致）→ frame 4300/4500/5600 では視覚差ゼロ。
+
+**ユーザー視覚観測（2026-12-19 20:15 JST・ON_a2 run 中）**: 「**対戦画面の見た目がいつもと違う**」→ 視覚差は frame 5600 **以降**（観測時刻は run 開始 ~3 分目・推定 frame ~16000 近傍・現行 capture 4300/4500/5600 では未カバー）。battle（gate active）中の視覚差は **gate 効果（挙動変更）の可能性** — ただし on1 の boot 乖離（frame 1）は gate 効果でない（非再現性）ため、**on2（ON_a2）の boot .cleanliness で transient / deterministic / gate 効果を切り分ける**（下記 judgment）。
+
+**judgment tree（ON_a2 `iopgate_on2` 20:12 開始・完了通知駆動・boot frame 1〜5504 比較）**:
+- on2 boot ＝ OFF baseline 一致 → **on1 は transient 非決定論**（judge build 直後初 run の一時的要因）→ on2 vs OFF baseline の battle（5600+）乖離＝**gate 効果**（視覚観測と整合・挙動変更として測定）。
+- on2 boot ＝ on1 一致（両方 OFF と乖離）→ ON 乖離が **deterministic**（PS2X_IOP_GATE=1 が boot を変える＝gate battle-only と矛盾・コード/Build 再精読要）。
+- on2 boot が両方と乖離 → ON 構成 **非決定論**。
+
+**結果（2026-12-19 20:16 JST・ON_a2 `iopgate_on2` 完了・exit 0・両 seat PASS・elapsed 4m13s）＝ deterministic 分岐＋パラドックス**:
+- **on2 vs on1（2 ON run・38min 間隔）: mismatch=0・全 16496 frame 完全一致** → ON 構成は**决定的に再現可能（transient NOT）**。
+- **on2 vs OFF baseline: 乖離（exit=1）・frame 1（cold boot）から**。boot frames で **on2=on1 ≠ OFF**（frame 1/100/1000/4199/5504 全て一致乖離）。
+- → **判定: transient ではなく deterministic**。PS2X_IOP_GATE=1 が **cold boot（frame 1）から軌道を决定的に変える**。
+- **★パラドックス（gate 設計と矛盾・未解明）**: (i) gate は battle-only（getenv@main.cpp:2560 は `inBattle=true`@2554＋peer sync 後＝frame 5505・one-shot・FREEZE ログ 5505 確認）＋ (ii) **rdram checksum は IOP RAM を含まない**（package_online.ps1:236「real IOP RAM lives in iopState」・rdram 内 iopRam mirror は dead/zero）＋ (iii) grep 決定: `PS2X_IOP_GATE`/`IopGateFreeze` は本実装 3 箇所＋git metadata 以外 **reader ゼロ**（EeScheduler ctor@536 は freeze 未touch・in-class `{false}` 初期化）＋ (iv) 候補B（startup env read・`static const bool` の FAST_MECH）は ON/OFF 一致（neutral）→ **battle-only・rdram 非依存の IOP gate が cold boot rdram を决定的乖離させるは説明不能**。
+- **implication**: IOP gate は設計どおり動作していない（または未 identif い効果）。**決定論ゲート検証は根本的に交絡** — gate の安全性（rdram 保存）は本手法では判定不能。UI/HUD 差（ユーザー観測）は rdram state 乖離（frame 1 から）の現れ（battle 後段 ~frame 16000 で視覚発現・capture 4300/4500/5600 は同一＝乖離が非視覚領域から開始→後段で視覚化）。
+- **未解決（要調査）**: パラドックスの機構。候補: (a) rdram 領域 diff at frame 1（rdram dump 要・現行は hash＋screenshot のみ）／(b) env 設定＋gate code 無効化での test（rebuild 要）／(c) ON/OFF boot log 差異調査／(d) 乖離が gate 機構ではなく ON 構成相関の他要因か再検討。
+
+**視覚差の性格（エフェクト/UI/キャラ）**: 現行 capture（〜5600）では差なし・ユーザー観測は 5600 以降で未捕捉 → **客観確定には battle 後段 capture（例 6000/9000/12000/15000/18000）の ON/OFF 比較 run が必要**、またはユーザー観測内容（どのエフェクト/UI/キャラ）の記録。
+
+#### 6.2 パラドックス機構確定（2026-12-19・既存 run のみ・新規 run なしで解決）
+
+**結論: パラドックスは frame 番号の誤読。機構は gate の battle 効果そのもの。cold boot（guest frame）は無傷。§6.1「パラドックス（未解明）」の読みは本節で supersede。**
+
+- **チェックサム frame 番号は guest frame ではなく GGPO session frame**: `onSaveGameState(frame)`（ggpo_session.cpp:1062-1071・1165）が session 開始後の save ごとに `[ggpo:state-checksum] frame=f` を出力。log 上でも最初の checksum は battle entry（line 47-52）以降に一括 flush（KI-46 バッファ）。「frame 1 = cold boot」は誤読。
+- **boot/guest 状態は ON/OFF 完全同一（証拠 4 点）**: (1) boot log line 1-28 は ON/OFF 完全一致（唯一の差は state-load 行の host timing `read_ms/load_ms`・rdram 同一 `0x57e882c2989f671d`）。(2) entry-gate は ON/OFF とも guest frame 5505 で `checksum MATCH hash=0x15adf9999b186a51`（freeze 設定前）。(3) capture f4300/f4500/f5600 byte-identical。(4) 実行条件は exe・asset SHA256・state_load_at 4200・capture_frames すべて同一・実効 env 差は `PS2X_IOP_GATE` のみ（manifest env 一覧の 4件 vs 8件差は `arm_run_manifest` が `probe_battle_run` の env 設定前に呼ばれる記録時刻の artifact・2 arm 目では前 arm の env が漏れるだけ）。
+- **frame=0 は freeze 前の initial save、frame=1 は freeze 下の最初の step**: session 開始（`ggpo_start_session`/`add_player`）時の initial save（frame=0）が `waitForPeerSync`→FREEZE（main.cpp:2560-2562・frame 5505）より前 → ON/OFF 完全一致。`_runtime.step()` 後に `flushIopCycles()` が `checkpointDue`（EeScheduler.cpp:1815）／`accountCycles`（1923）から毎 step 呼ばれ、freeze 時は `advanceIopEeCycles`→`runEeCycles`（IOP CPU 実行・iop_emulator.cpp:1061-1068）を skip＋pending discard → IOP 側の SIF/DMA 等で EE RDRAM に書く実行が止まり、**最初の save（session frame=1）で EE RDRAM が乖離**（mismatch=16495・frame 0 のみ一致）。
+- **仮説「battle RPC は audio/host 扱い・IOP freeze は EE 中立」は棄却**: session frame 1 から EE RDRAM が乖離する＝IOP 実行は battle 中も EE RDRAM に影響する。UI/HUD 差（ユーザー観測）はこの EE state 乖離の現れ。
+- **rollback 決定論は両 arm 保持**: on1/off1/on2 とも seat1 vs seat2 全窓 mismatch=0（両 seat が同一 freeze 条件下で収束）。gate は「ON/OFF 間の状態保存」ではなく「ON 内部の決定論」を壊さない。
+- **棄却済み仮説**: (i) env 存在自体が初期化経路を変える reader の見落とし（`PS2X_IOP_GATE`/`IopGateFreeze` は実装 3 箇所のみ・getenv は frame 5505 のみ）。(ii) peer sync 順序・タイミング依存（entry-gate MATCH 両 arm・on1=on2/off 3 run 完全一致）。(iii) checksum 対象への IOP 由来データ混入（hash は live EE RDRAM のみ・ggpo_session.cpp:1125-1127・IOP RAM は iopState）。(iv) run スクリプト側条件差（上記・exe/asset 同一）。(v) transient（on1=on2 完全一致）。
+- **rdram 領域 diff は実施せず（機構確定のため不要）**: frame 1 の領域別 diff は「どの subsystem の書込みか」の絞り込みのみで、修正方針（下記）に影響しないため実施しない。将来の任意証拠。
+- **修正方針（提案・実装開始はユーザー判断）**: `PS2X_IOP_GATE` は **既定 OFF 維持**。本 gate は step 削減のみではなく **battle EE 状態を変更する挙動変更** であり、pure step 削減としては安全でない。選択肢: (a) 既定 OFF のまま・perf 計測用 probe のみ（挙動変更を明示受容）。(b) EE RDRAM に書かない IOP 処理のみを絞る選択的 gate（subsystem 別書込み分析が必要）。(c) 全 IOP freeze は断念し、IOP 削減は RPC/音声側の分離に切り替え。推奨: **(a) を既定とし、(b) は領域 diff 取得後に判断**（既定化しない）。
 
 **rollForward／切り戻し**: 切り戻し＝`PS2X_IOP_GATE` 未設定（既定 OFF）＝bit-identical 従来経路（コードは env ゲートで tree 残留・削除不要）。rollForward 記録＝nested commit 4627461＋main repo mirror 同期 commit（両方）。
 
@@ -144,11 +186,12 @@
 
 ## Verification
 
-**監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）・検証は未実施**:
+**監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:
 - ドキュメント整合チェック: `python tools/analysis/agents_pointer_check.py` → 結果は commit 時記録（完了条件）。
 - 算出の根拠: 照合前提値（task 2026-12-18-dispatch「GGPO なし/あり 照合」節・step 6.548/save 1.155/load 5.517 n=1）＋ step 内訳（dispatch task 一次分解・dispatch 5.095/transfer+GS 0.709/iopFlush 0.369）＋ design §4.3/§5/§8/§11（候補評価・上限実証）。
 - IOP gate コア実装: nested repo commit 4627461（3 ファイル・43 insertions・§6 差分記録）＋ main repo mirror 同期（行数一致・My 変更存在検証済・§6 ソース管理）。**OFF（既定）＝bit-identical**。
-- **未実施（次工程・notification 駆動）**: compile check（高速事前チェック）→ heavy build → 決定論ゲート（固定窓16496・ON 決定論＋battle 前無影响・§6）→ 実測（iopFlush 削減・RPC traffic probe・バースト算定反映）。
+- 検証（完了）: compile check（`iopgate_precheck_1_build` exit 0・1m18s）→ .114 judge build（`iopgate_judge_114`・exit 0・36m36s・vendor 4627461・exe sha256 manifest 一致）→ 決定論ゲート（§6.1-6.2: ON/OFF seat1vsseat2 全窓 mismatch=0・ONvsOFF session frame 1 から乖離＝gate 効果・boot/guest 状態無傷）→ 実測（battle iopFlush 7,061,208→0 calls・dispatch total 234M→192M）。
+- **残（次工程）**: バースト算定反映（load 5.517ms n=1 の扱い＋per-PC step caveat 明記）＋ §6.2 修正方針のユーザー判断（既定化しない前提）。
 
 ## 完了時 Memory Bank 操作
 
