@@ -61,7 +61,13 @@ param(
     # DOWN x2 hold script landed on SURVIVAL; short taps keep the selection exact.
     # Only relevant for natural-boot runs; state-load runs take their mode from the asset.
     [string]$P1Input = "3000:3015@DOWN|3060:3075@DOWN",
-    [string]$P2Input = ""
+    [string]$P2Input = "",
+    # Seat log prefix base (forwarded to online_battle_start -LogPrefixBase). Empty =
+    # legacy "probe_$ProbeMode". Callers that run several arms through one prefix
+    # (f-1 OFF/ON, candb A/B) MUST pass a slug-unique base: the legacy prefix made a
+    # later arm overwrite an earlier arm's seat logs (2026-12-19: f1 on3 overwrote
+    # f1 off3). Orchestrator appends "_seat<n>".
+    [string]$LogPrefixBase = ""
 )
 $ErrorActionPreference = "Stop"
 $root = "S:\Documents\Kilo_Commons\HokutoConvert"
@@ -122,7 +128,7 @@ $orchArgs = @{
     TargetFrames  = $TargetFrames
     TimeoutMs     = $TimeoutMs
     PortBase      = $PortBase
-    LogPrefixBase = "probe_$ProbeMode"
+    LogPrefixBase = $(if ($LogPrefixBase) { $LogPrefixBase } else { "probe_$ProbeMode" })
     ExePath       = $ExePath
 }
 if ($DevExe) { $orchArgs["DevExe"] = $true }

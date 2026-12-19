@@ -274,3 +274,11 @@ VS 2P選択の誤りと同種の「前提未確認のまま結論化」の有無
 6. **GGPO同期・キャラ選択同期・battle entry**: 確認＝task 2026-12-16-vs2p-charselect-start-verification 実物＋off2 scene trace。証拠＝当該 task の VS 2P menu 証拠（f3200/f3400 highlight = VS 2P・DOWN@3000 hold = 2 move で連打モデルと整合）；v2 asset（P2 存在）= VS 2P charselect；csSync 検証（drift 0・gate MATCH・rate 1.0・inBattle=1）は v2 asset = VS 2P で実施 ⇒ mode 正しい；battle entry は新 VS 2P asset で off2 が再確認（session established・scene enum=2）；単機 control battle entry 5581 も VS 2P。結論＝**問題なし（中間の VS CPU 主張のみ誤り・c7d356b で訂正済）**。
 
 **監査総括**: 6/6 項目確認・すべて「問題なし」（f-1 は判定実行待ちを未確認として明記）。混入していた前提誤りは VS 2P選択の1件のみで、他項目の mode 前提は連打モデル下で正しいと実物確認できた。未確認＝f-1/off3・on3 判定実行、候補B A/B 実行（judge build 待ち）。
+
+### log prefix 衝突事故と f-1 ON 数値（2026-12-19・恒久対策込み）
+
+- **事故**: f1 脚本は wrapper を常に `-ProbeMode off` で呼ぶ（probe 計装 OFF・f-1 env は脚本側）ため LogPrefixBase = `probe_off` が OFF/ON 両 arm で同一 → **on3 が off3 の seat log（probe_off_seat*）を上書き**し、off3 の生ログと checksum を喪失（保存済みの数値引用は残る）。on3 ログは `scratch/runs/f1_vs2p_on3_evidence/` へ保全済。
+- **恒久対策（commit 対象）**: wrapper に `-LogPrefixBase` param 追加（空 = 従来 `probe_$ProbeMode`）。f1/candb/dma 脚本は slug 固有 prefix（`f1_<slug>` / `candb_<slug>` / `dma_<slug>`）を渡すへ修正（パース確認 4/4 OK）。candb A/B の arm 間上書きも同対策で防止。
+- **off3（clean・5m27s・両 seat PASS・checksum 16499）**: saveDelta avg=2993µs/save（n=14849）・remainder avg=2865µs・dirty avg=127µs・saveFull 4322µs・battle dispatch 810ns/branch。生ログは喪失（上書き）＝数値は本記録と前報告の引用が証拠。
+- **on3（clean・5m13s・両 seat PASS・checksum 16498・[rem-prof] changed_frames=0/300）**: saveDelta avg=2658µs（-335µs/save）・remainder avg=2539µs・dirty avg=119µs・saveFull 3948µs・battle dispatch 698ns/branch。**skip 発火 100%（300/300 サンプル・≥80% ゲート充足）**・save 削減 ≈0.30ms/frame（n/frame ≈0.90・≥0.15 ゲート充足）。
+- **決定論ゲート**: on3（ON・新 asset）vs OFF arm が同一 asset で必要 → off3 生ログ喪失のため **off4（OFF 再実行・prefix f1_off4・pid 9456・通知駆動）** を投入。off4 完了後に state_checksum_compare で on3==off4 を判定（16496 フレーム基準）。
