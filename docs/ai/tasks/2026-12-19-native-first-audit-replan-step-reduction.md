@@ -293,6 +293,12 @@
 
 **実装＋A/B 結果（2026-12-20 03:11 JST・dev exe・nested `3a9c68a`・mirror `65c3e20`）**: 事前チェック exit 0。A/B `fade_ab_1`（両 arm clean・loopend 22000・`[ggpo:timing] load n=0` 両 arm）: **決定論ゲート 3/3 PASS**（mismatch=0）・audio window は ON/OFF で同一。**ただし rollback が発生しなかったためフェードは未発動**＝効果未実証。**判定: 既定 OFF 維持**（発動確認には rollback を誘発する run が要る）。
 
+#### 6.10 semantic rollback harness 回帰確認（2026-12-20 04:55 JST・現行 dev exe）
+
+- **構成**: `docs/ai/tmp/semantic_rollback_regress.ps1`（v5 recipe＋`PS2X_SEMANTIC_ROLLBACK_TEST=1`・T=7100 K=16・asset 4400・dev exe＝SPU2 既定 ON＋page-diff 既定 ON＋probes＋fade 含む現行変更）。
+- **結果**: `[semantic:rollback] T=7100 K=16 restoreOk=1 fidelityOk=1 resimOk=1 boneMatch=1 crcMatch=1 semMatch=1 conjFires=0 conjRate=0 verdict=PASS`。capture frame=7100 valid=1・semHash `0x86bd1d895c68d2cb`・fullCrc `0x2b08d3a4fdc3bc53` は **2026-12-18（df2d2e5）run と完全一致**＝現行変更（SPU2/page-diff 既定 ON 等）は semantic capture/restore を壊していない。
+- **判定**: 回帰なし。semantic 主線の検証状態は不変（design §7 全 PASS・条件1＋2 充足・既定新形式）。残: 149/150/76/77 身份（非ブロック）。
+
 **判定: 不適合（実装しない）**。根拠（実物コード）:
 - `ggpo_advance_frame`（`ggpo_session.cpp:1548`・onAdvanceFrame 内）は re-sim フレーム毎に save callback（re-save）を発火する（:1550-1552 コメント明記）。中間省略には forward／re-sim の区別フラグが必要。
 - `onLoadGameState` の chain walk（:1379-1388）は base+1..target の**全フレーム**を delta-encoded で要求し、欠落（gap）は load 失敗（:1384）。re-sim 中間フレームは後続のより深い rollback の target になり得るため、省略は chain を壊す。
