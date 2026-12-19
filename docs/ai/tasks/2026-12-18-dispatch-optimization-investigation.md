@@ -287,3 +287,12 @@ VS 2P選択の誤りと同種の「前提未確認のまま結論化」の有無
 - **off5 clean（exit 0・5m19s・両 seat PASS・loopend 22000）**: prefix `f1_f1_off5_seat*`。saveDelta avg=2593µs（n=14846）・remainder avg=2473µs・saveFull 3983µs。
 - **決定論ゲート PASS**: `state_checksum_compare.py` on3 vs off5 両 seat: on_frames=16496・off_frames=16496・overlap=16496・mismatch=0・state_hash_match=1。
 - **f-1 判定 = reject（本 workload で無効・§5.1 net≈0）**: 証拠 (1) `[rem-prof] block=iop.owned changed_frames=0/256・0/300` が **ON/OFF 両 arm で同一**＝battle 窓の owned bitmap は static で markOwned 呼び出し自体が発生しない ⇒ OFF の無条件 dirty も発火せず両 arm が owned copy を同様に skip する（f-1 の遷移限定 logic は此処で no-op）。(2) saveDelta: on3 2658µs vs off5 2593µs vs off3 2993µs＝**OFF 間ばらつき（±400µs）が効果（≤335µs）を包含**し削減未実証。(3) skip 発火カウンタはログ不在（rem-prof は遷移統計）⇒ skip ≥80% 基準はログから検証不能。決定論 PASS のみ充足。既定 OFF 据え置き（コード変更なし）。追及する場合の前提: skip カウンタ計装＋interleaved N≥2（設計のみ・未実施・判断待ち）。
+
+### .114 judge build 実状態確認・帰送・候補B A/B 投入（2026-12-19 14:0x・ユーザー指示）
+
+- **実状態**: .114 SMB 実物＝`ps2EntryRunner.exe` **57,318,912B・mtime 2026-12-19 08:40:06**＋sidecar manifest 08:40:09 ⇒ **ビルドは完了**（失敗・停止ではない）。ローカル outer poller は 08:20:07 に死亡（detached stdout が `remote_state=building` で停止・bg-build-notify が stale 化して監視外し・完了通知は将来ない）。**帰送のみ未実施**だった（poller 死亡が完了前のため）。録画プロセスには非接触。
+- **provenance**: manifest `b3e74de37825bafb`・vendor head `c1347b73750e1e62ef3dae271d1a939e8a47eaac`＝**候補B commit 含む**・flagcheck PASS（/GL・/LTCG full・arch:AVX2・fp:fast）・class release_ltcg・host DESKTOP-4KSUC1J。
+- **帰送**: robocopy /BYTES で exe＋manifest を .104 slug ツリー（`scratch/build/PS2Recomp_unified_release_ltcg_114/ps2xRuntime/Release/`）へ帰送（.114 側は read-only・正典 release_ltcg ツリーには非接触）。ローカル sha256 `32b64f20…c596` = manifest 一致。**run-exe gate: RELEASE_OK**。
+- **再投入/代替のいらない判断**: ビルド完了済・帰送済のため再投入不要。stale 通知は poller 死亡による見かけの失敗。
+- **候補B A/B 投入（優先）**: arm1 ON（slug `candb_on1`・pid 19884・judge exe・probe env ON・state-load 4200・prefix `candb_candb_on1`? 否＝wrapper 経由で `candb_$Slug`＝`candb_candb_on1` になる点注意・cosmetic）。interleaved 計画 ON1→OFF1→ON2→OFF2 は通知駆動で逐次（.104 runner 同時1本）。seat log prefix = `candb_candb_on1_seat*`（candb 脚本の `candb_$Slug` 二重 prefix・cosmetic・slug 固有で上書きなし）。決定論ゲートは全 arm 完了後 state_checksum_compare（ON arm 間・OFF arm 間・ON vs OFF cross）。
+- **DMA profiling 指示（20261219-093000-dma-profiling-run.md）**: `I:\マイドライブ\kilo\remote-tasks` 再帰検索で**該当ファイル未検出**（未配信のまま）。指示内容は 2026-12-19 05:04 ユーザーメッセージ（VS 2P 経路・短タップ×2＋メニュー capture 証拠・計測のみ・既定 OFF 維持・follow-up 候補は効果見込み＋決定論リスク付き記録・実装しない）を正として処理。runner 直列の都合で A/B arm 完了後に実行（wrapper への -NoStateLoad 追加とメニュー capture frames 付与を先に行う）。
