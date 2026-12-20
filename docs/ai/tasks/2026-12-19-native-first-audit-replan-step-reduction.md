@@ -546,6 +546,8 @@
 
 **確定判断（ユーザー正式承認 2026-12-21 00:54 JST）**: `0x270A50` 置換候補評価は確定判断として並行実施済み（上表）・候補が固まれば 1 関数ずつ env ゲート既定OFF実装＋A/B（実行は .114）まで自律的に進める。現評価では保留（上表の (a)/(b) が先）。
 
+**構造解析追記（2026-12-21 01:15 JST・`analyze_270a50.py`）**: `0x270A50` は **label 5284・`dispatchGuestBranch` 呼出 665・stub 呼出 0・直接 sub_ 呼出 1・GPR アクセス 3780**。exclusive 計測は dispatch 子を差し引くため、残る ~57µs/sample は **本体の命令列実行そのもの**（大規模状態マシン）。fast path 化には label 別頻度分布（entry PC 別ではなく label 別）が必要で、現計装では得られない。native 置換は全面書き直し規模のまま保留確定（次手は label 頻度計装の設計）。
+
 #### 6.27 次候補: codeRegions modified遷移フラグ skip（2026-12-20 03:44 JST・設計事前記録）
 
 **選定根拠**: §6.23/§6.26 の教訓（pre-capture フラグ由来のみ有効・「内容不変＋書込み多発」のみ有効）に適合する残余。`PS2Memory::markModified` はコード領域への書き込みで `modified` ビットを 0→1 にするが、battle 窓では **0/300 フレームで変化しない**（remProf）。現行 capture は毎 save `codeRegions` 全コピー（save-prof 14-15µs/save）＋restore 側同オーダー。
