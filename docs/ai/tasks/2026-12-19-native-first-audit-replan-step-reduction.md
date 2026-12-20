@@ -428,6 +428,16 @@
 
 **実測**: dev（`semcapture_ab_1`・両 arm clean）＋judge（`semcapture_judge_114`・vendor `4f7bf42`・exe 57,349,632B @ 09:47:11 JST・`semcapture_judge_ab_1`・両 arm clean）で **決定論ゲート 3/3 PASS**（mismatch=0）。`[semantic-cap]` ON 20µs/save・**OFF n=0**（capture 完全 skip・~21µs/save 削減）。step avg は両 arm ノイズ範囲内（dev 6672-6715／judge 7044-7163µs）。**判定: 合格・既定 OFF 維持で採用確定**（semantic 既定 ON モードを GGPO 経路でゼロコスト化）。nested `4f7bf42`・mirror `a68ba37`。
 
+#### 6.22 次候補: f-1 owned遷移フラグを高速write経路へ拡張（2026-12-20 08:57 JST・設計事前記録）
+
+**選定根拠（実測）**: `PS2X_REMAINDER_PROF=300`（`remprof_meas`・battle窓）で **iop.owned の内容は 0/300 フレームで変化しない**（scratchpad・VU code/data・codeRegions・vuInterpreter・iop.kernel/cdvdNodes/modules/imports も 0/300）。にもかかわらず §6.19 の `PS2X_REMAINDER_DELTA` は不発: `write8`/`write16`/`write32`（`iop_memory.h` 高速経路）が**毎write無条件で `m_ownedDirty=true`** にするため、既存の `PS2X_REMAINDER_F1` 遷移フラグ（`markOwned`＝writeRam/zeroRam/allocate のみ適用）が効かない。`m_ownedDirty` は remDelta の skip 条件（`!m_ownedDirty`）なので、owned コピー 2MB が毎 delta 保存・復元で実行され続ける。
+
+**見込み削減量**: skip 発火により delta 保存の owned 2MB コピー（~100-200µs 期待）＋delta 復元の owned コピー省略（同オーダー）。
+
+**設計**: `iop_memory.h` の `write8/16/32` に `f1TransitionFlagEnabled()` と同じ遷移判定（範囲内に 0 があれば dirty 化、既に全 1 なら dirty を立てない）を追加。env: `PS2X_REMAINDER_F1`（presence・cached・既定 OFF）＋`PS2X_REMAINDER_DELTA`（既定 OFF）の併用で発火。OFF 時は現行挙動 bit-identical（追加分岐は cached bool のみ）。判定基準（事前固定）: dev A/B（両 env ON vs 両 env OFF・rollback 誘発レシピ・target 8500・`PS2X_SAVE_PROFILE=1`＋`PS2X_LOAD_PROF=1`・実 battle 窓 2995）で (a) 両 arm clean (b) ゲート 3/3 PASS (c) `[save-prof]` remainder avg ON < OFF（差 ≥50µs） かつ load delta avg ON ≤ OFF。合格なら両 env の既定化を推奨付きで朝報告へ（仮判断では変更しない）。
+
+**実測**: dev（`f1_fast_ab_1`・nested `0eb05c1`・両 arm clean）＋judge（`f1fast_judge_114`・exe 57,349,632B @ 10:37:04 JST・`f1_fast_judge_ab_1`・両 arm clean）で **決定論ゲート 3/3 PASS**（mismatch=0）。`[save-prof]` saveDelta ON **213-214µs** vs OFF **433-438µs**（remainder 105-106 vs 323-327・iopSubsystem 59-61 vs 254-257µs/save）・`[load-prof]` delta ON **113-143µs** vs OFF **261-287µs**。**判定: 合格・両 env 既定 OFF 維持**（既定化は朝判断・推奨: 両 env 既定 ON 化 — owned skip の安全性は遷移フラグ＋base anchor で担保・ゲート実証済み）。
+
 #### 6.10 semantic rollback harness 回帰確認（2026-12-20 04:55 JST・現行 dev exe）
 
 - **構成**: `docs/ai/tmp/semantic_rollback_regress.ps1`（v5 recipe＋`PS2X_SEMANTIC_ROLLBACK_TEST=1`・T=7100 K=16・asset 4400・dev exe＝SPU2 既定 ON＋page-diff 既定 ON＋probes＋fade 含む現行変更）。
