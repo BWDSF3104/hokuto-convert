@@ -459,6 +459,14 @@
 - **BASE_INTERVAL 既定 10→60**: `ggpoBaseInterval()` の既定を 60 に変更（nested `662821c`・mirror `d537dd8`）。env 上書き `PS2X_GGPO_BASE_INTERVAL`（範囲外は 60 にフォールバック）と切り戻し `=10` を維持。dev 組み合わせ検証（`n60_pagediff_verify_1`・env 未設定＝既定 N=60＋ページ差分化 ON・両 seat PASS・`[ggpo:cfg] base_interval=60 ring_slots=128`・saveFull n=50・決定論ゲート mismatch=0）。judge 再確認は `baseinterval60_judge_114` 完了後。
 - **iop.ram ページ差分化 既定 ON の正式承認**: 仮判断（03:45/03:49 承認）から正式承認へ確定。コードは既定 ON（`PS2X_IOP_RAM_PAGE_DIFF=0` で切り戻し・維持）。根拠: dev＋judge A/B 両方 PASS・iopSubsystem -175/-189µs/save（§6.8/§6.12）。
 
+#### 6.26 次候補: scratchpad／VU code・data の dirty フラグ skip（2026-12-20 03:21 JST・設計事前記録）
+
+**選定根拠**: §6.23 の教訓（capture 前の dirty フラグ由来でない skip は成立しない）に従い、書き込み chokepoint で dirty フラグが立てられる対象を選定。`PS2Memory` の scratchpad／VU code・data は `write8/16/32/64/128`（`ps2_memory.cpp` 1102-1355・`vuMem` 判定あり）と DMA memcpy 経路でのみ書かれる。remProf で **scratchpad・VU0/VU1 code+data は 0/300 フレーム変化なし**（battle 窓）。現行 capture は毎 save `assign`（scratchpad 2µs＋vuCodeData 5µs・save-prof）＋restore 側同オーダー。
+
+**設計**: `PS2X_VU_SCRATCH_DELTA`（presence・cached・既定 OFF）。`PS2Memory` に `m_scratchpadDirty`／`m_vuCodeDirty` フラグ（書き込み経路で一度だけ立てる・capture 時に消費）。`saveStateRemainder` はフラグ未立てのセクションを空にし `remSectMask` 対応ビット（scratchpad/vu0Code/vu0Data/vu1Code/vu1Data）を立てない（`remSectMask` は §6.23 revert 後に復活させるが、今回は scratchpad＋VU code/data の5ビットのみ使用・既定 0xFF の安全側設計は維持）。`restoreStateExceptRdram` は bit が立ったセクションのみ復元。DMA memcpy 経路（1894/1901/2025）もフラグ対象。見込み削減量: **~10-14µs/save＋restore 側同オーダー**（小さいが、capture-then-hash を使わない pre-capture フラグ方式）。判定基準（事前固定）: dev A/B（ON vs OFF・rollback 誘発レシピ・target 8500・`PS2X_SAVE_PROFILE=1`＋`PS2X_LOAD_PROF=1`・実 battle 窓 2995）で (a) 両 arm clean (b) ゲート 3/3 PASS (c) `[save-prof]` scratchpad+vuCodeData 合計 ON < OFF。合格なら既定 OFF 維持・採用候補（朝報告へ）・judge 再確認。なおより大きな残余（semantic-only ring・IOP サブ構造 dirty 追跡）は多日設計として本候補のスコープ外。
+
+**実測・棄却（`vuscratch_ab_1`・両 arm clean）**: 決定論ゲート 3/3 PASS（mismatch=0）だが `[save-prof]` remainder ON **342-345µs** vs OFF **329-334µs** — **効果なし**（battle 中は scratchpad/VU data が毎フレーム書かれて dirty フラグ常時 ON・VU code generation も変化）。**判定: 棄却・実装 revert 済み（nested 変更を `git checkout` で取り消し）**。教訓の追加: pre-capture フラグ方式でも、battle 中に常時書かれるセクションは skip が発火しない（owned のように「内容不変＋書込み多発」のみ有効）。
+
 #### 6.10 semantic rollback harness 回帰確認（2026-12-20 04:55 JST・現行 dev exe）
 
 - **構成**: `docs/ai/tmp/semantic_rollback_regress.ps1`（v5 recipe＋`PS2X_SEMANTIC_ROLLBACK_TEST=1`・T=7100 K=16・asset 4400・dev exe＝SPU2 既定 ON＋page-diff 既定 ON＋probes＋fade 含む現行変更）。
