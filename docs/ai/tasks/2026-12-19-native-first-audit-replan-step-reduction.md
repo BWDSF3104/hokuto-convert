@@ -1,8 +1,8 @@
 # native-first 監査＋再計画＋step 削減第1実装（ユーザー決定 2026-12-19 17:50/17:51・実装優先）
 
-**Status**: 進行中（既定ON 4件確定・CODEREGION judge再確認済み・N=10 judge再確認 PASS・resim GS skip 診断は却下確定（§6.40 EE stall＋rdram乖離）・次は lever 5 IOP gate 部分凍結の調査）
+**Status**: 進行中（既定ON スタック確定・N=10 judge PASS・resim GS skip 却下 §6.40・lever 5 はユーザー決定で probe 止まり §6.41・有界レバー総括完了）
 **Date**: 2026-12-19
-**Next Action**: lever 5（IOP gate 部分凍結）調査: battle 窓で EE 可視な IOP 作業種別を計装してから再設計案を記録。resim GS skip は却下（§6.40）・既定化しない。depth2 steady 到達は recompilation 品質改善（有界スコープ外・別判断）。
+**Next Action**: 有界スコープの perf 主線は総括完了。次はユーザー判断: (1) recompilation 品質改善（guest codegen 全体・有界スコープ外）への着手可否、(2) 小レバー（load anchor 調整／GS frontend）への着手可否。判断までは実装しない。
 
 ## 意図 / 背景
 
@@ -577,6 +577,12 @@
 #### 6.40 resim GS skip 診断判定: 却下（EE stall＋rdram 乖離・2026-12-21 04:11〜04:36 JST・judge exe `ed6f670` 同士クリーン A/B）
 
 **実測**: ON（`resimskip_on_diag`）skip 発火 seat1 packets=581 bytes=786,830,160・seat2 packets=636 bytes=857,288,672。キャプチャ 3 枚（4300/4500/5600）ON/OFF ハッシュ一致（forward 描画は無影響）。**チェックサム重なり区間（0–6495）**: ON vs OFF A: seat1 **24 件**（first 97＝既知 boot seat 乖離＋738）・seat2 **6239 件（first 257）**。**OFF vs OFF 対照**（`resimskip_off_a` vs `_off_b`・同 exe・同レシピ）: seat1 **50 件**・seat2 **38 件**、いずれも first 4098（state-load 後 battle 窓）。⇒ seat2 の frame 257 起点 6239 件は OFF 対照のノイズ帯（38 件・4098 以降）を大きく超え、GS skip 起因の rdram 可視効果と判定。**step 最大値**: ON seat1 1,760,356µs・seat2 1,948,464µs（~1.8–1.9 秒）に対し OFF A seat1 232,531µs・seat2 256,183µs（~0.25 秒）— skip した GIF 提出を待つ guest の EE stall スパイクが実証（step avg も ON 13,973/12,540µs vs OFF 8,657/8,748µs で ON が遅い）。load n も ON 138/157 vs OFF 207（stall で step 数が減り rollback 機会が変わる）。**判定: 却下** — GS 提出省略は FIFO 完了通知を欠落させ EE stall＋re-sim fidelity 破壊。GS frontend の CPU 仕事だけを残し提出・完了通知は維持する別機構は本診断の範囲外（新規設計要）。レバー 3（resim 省略）はこの形ではクローズ。診断コード（`PS2X_RESIM_GS_SKIP`・`m_resimGifCalls`）は既定 OFF のまま nested `ce62c3b` に残置（既定化しない）。
+
+#### 6.41 lever 5（IOP gate 部分凍結）クローズ確認＋有界レバー総括（2026-12-21 04:40 JST・静的確認のみ）
+
+**lever 5 は新規調査不要でクローズ済み**: `runEeCycles`（`iop_subsystem.cpp:192`）は IOP エミュレータ全体のフリー走行（pad/CDVD/タイマ等）を進め、同期 RPC は別経路（`handleRpc`・host 扱い）。§6.2 で全凍結が session frame 1 から EE RDRAM を乖離させる（フリー走行が battle 中も EE 書込み）ことが実証済み。EE 中立な部分集合の実証はなく、ユーザー決定 2026-12-19（decision `2026-12-19-iop-gate-probe-only-default-off.md`・選択肢 (a) 既定 OFF probe 止まり・(b) 部分凍結再設計は行わない）で閉じている。§6.38 の lever 5 はこの決定を supersede しない（再設計はユーザー判断の再開を要する）。
+
+**有界レバー総括（§6.38 評価の実測反映）**: レバー1 dispatch 機構＝実測 benefit 0（クローズ）／レバー2 GS frontend＝0〜0.2ms・FIFO 可視性リスク（未着手・小）／レバー3 resim 省略＝§6.40 却下（EE stall＋rdram 乖離）／レバー4 load＝anchor 短縮と save 増のトレードオフで実質 ~0.5ms（未着手・小）／レバー5 IOP gate＝ユーザー決定で probe 止まり／guest ホットパス置換＝label hit 平坦で却下。**depth2 の steady 到達には recompilation 品質改善（guest codegen 全体）が要る**（有界スコープ外・別判断）。現行の既定 ON スタック（F1+DELTA/BASE_DELTA/CODEREGION_DELTA/page-diff/SPU2 skip・N=10 診断）は judge 検証済みで確定。
 
 #### 6.37 周期checksum N=10 実装（2026-12-21 01:48〜01:51 JST・設計 decisions/2026-12-16-periodic-checksum-n10-design.md・深夜監視暫定判断→正式承認済み扱い）
 
