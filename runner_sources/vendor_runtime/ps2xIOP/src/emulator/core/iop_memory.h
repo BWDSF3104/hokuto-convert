@@ -115,14 +115,45 @@ namespace ps2x::iop::detail
                 }
             }
         }
+        // PS2X_REMAINDER_F1 fast-path twin of markOwned: when enabled, set
+        // m_ownedDirty only on an actual 0->1 bitmap transition; otherwise
+        // keep the unconditional flag (bit-identical legacy behavior).
+        void markOwnedFast(uint32_t phys, size_t n)
+        {
+            static const bool f1 = [] {
+                const char *e = std::getenv("PS2X_REMAINDER_F1");
+                return e != nullptr;
+            }();
+            if (f1)
+            {
+                uint8_t *const beg = m_owned.data() + phys;
+                bool changed = false;
+                for (size_t i = 0; i < n; ++i)
+                {
+                    if (beg[i] != 1u)
+                    {
+                        beg[i] = 1u;
+                        changed = true;
+                    }
+                }
+                if (changed)
+                {
+                    m_ownedDirty = true;
+                }
+            }
+            else
+            {
+                std::memset(m_owned.data() + phys, 1, n);
+                m_ownedDirty = true;
+            }
+        }
         void write8(uint32_t address, uint8_t value)
         {
             const uint32_t phys = address & PhysicalMask;
             if (phys < RamSize)
             {
                 m_ram[phys] = value;
-                m_owned[phys] = 1u;
-                m_ownedDirty = true;
+                markOwnedFast(phys, 1u);
                 notePageWrite(phys);
                 notePageDirty(phys);
                 return;
@@ -135,9 +166,7 @@ namespace ps2x::iop::detail
             if (phys + 1u < RamSize)
             {
                 std::memcpy(m_ram.data() + phys, &value, sizeof(value));
-                m_owned[phys] = 1u;
-                m_owned[phys + 1u] = 1u;
-                m_ownedDirty = true;
+                markOwnedFast(phys, 2u);
                 notePageWrite(phys);
                 notePageDirty(phys);
                 return;
@@ -150,8 +179,7 @@ namespace ps2x::iop::detail
             if ((phys & 3u) == 0u && phys + 3u < RamSize)
             {
                 std::memcpy(m_ram.data() + phys, &value, sizeof(value));
-                std::memset(m_owned.data() + phys, 1, sizeof(value));
-                m_ownedDirty = true;
+                markOwnedFast(phys, 4u);
                 notePageWrite(phys);
                 notePageDirty(phys);
                 return;
