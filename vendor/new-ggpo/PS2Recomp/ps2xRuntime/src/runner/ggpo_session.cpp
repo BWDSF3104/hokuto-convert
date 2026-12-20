@@ -486,6 +486,15 @@ Ps2GgpoSession::Ps2GgpoSession(PS2Runtime &runtime) : _runtime(runtime)
     _pacingEnabled = ggpoPacingEnabled();
     _pacingLag = ggpoPacingLag();
     _pacingCapMs = ggpoPacingCapMs();
+    // Periodic checksum (decisions/2026-12-16-periodic-checksum-n10-design.md):
+    // resolve PS2X_PERIODIC_CHECKSUM_N ONCE at construction. 0 (default) = off;
+    // >0 = emit [checksum:N] every N frames (observation-only, hash reused).
+    // No getenv in the hot path.
+    {
+        const char *e = std::getenv("PS2X_PERIODIC_CHECKSUM_N");
+        _periodicChecksumN = e != nullptr ? std::atoi(e) : 0;
+        if (_periodicChecksumN < 0) { _periodicChecksumN = 0; }
+    }
     // Semantic new-format switch (design §6): resolve PS2X_SEMANTIC_STATE ONCE at
     // construction into the cached _semanticMode bool. Default ON = semantic new
     // format (flipped 2026-12-18); PS2X_SEMANTIC_STATE=0 reverts to the old format
@@ -1194,7 +1203,8 @@ bool Ps2GgpoSession::onSaveGameState(unsigned char **buffer, int *len, int *chec
     // mutate rdram), so state evolution / determinism (drift 0) is unaffected, and
     // every gated consumer still gets hr whenever it is enabled.
     const bool needChecksum =
-        _synctestMode || ggpoDebugEnabled() || ggpoChecksumLogEnabled();
+        _synctestMode || ggpoDebugEnabled() || ggpoChecksumLogEnabled() ||
+        (_periodicChecksumN > 0 && (f % static_cast<uint32_t>(_periodicChecksumN)) == 0u);
     uint64_t hr = needChecksum
                       ? ggpoSessionRdramHash64(_runtime.memory().getRDRAM(), PS2_RAM_SIZE)
                       : 0u;
@@ -1240,6 +1250,22 @@ bool Ps2GgpoSession::onSaveGameState(unsigned char **buffer, int *len, int *chec
         m_checksumBuf += line.str();
         ++m_checksumAppends;
         if (m_checksumAppends % kChecksumFlushEvery == 0)
+        {
+            flushChecksumLog();
+        }
+    }
+    // Periodic checksum (decisions/2026-12-16-periodic-checksum-n10-design.md):
+    // every N frames, observation-only [checksum:N] line reusing hr above
+    // (same live-rdram scope as [ggpo:state-checksum]). Buffered into the
+    // same checksum buffer (KI-46 valve pattern); OFF (default) emits nothing.
+    if (_periodicChecksumN > 0 && (f % static_cast<uint32_t>(_periodicChecksumN)) == 0u)
+    {
+        std::ostringstream line;
+        line << "[checksum:N] frame=" << f << " seat=" << _localSeat
+             << " hash=0x" << std::hex << hr << std::dec << '\n';
+        m_checksumBuf += line.str();
+        ++m_checksumAppends;
+        if (m_checksumAppends % 256 == 0)
         {
             flushChecksumLog();
         }

@@ -303,6 +303,11 @@ private:
     OpTiming _checksumTiming;
     OpTiming _loadTiming;
     OpTiming _stepTiming;
+    // PS2X_LOAD_PROF aggregates (observation only; inert unless set).
+    uint64_t m_loadProfBaseN = 0, m_loadProfBaseSumUs = 0;
+    uint64_t m_loadProfDeltaN = 0, m_loadProfDeltaSumUs = 0;
+    uint64_t m_loadProfSemanticN = 0, m_loadProfSemanticSumUs = 0;
+    uint64_t m_semCapN = 0, m_semCapSumUs = 0;
 
     // --- Stall countermeasure internals (E/F/A3; task 2026-12-17) -----------
     // E window accumulator: the OpTiming aggregates above are run-end
@@ -352,6 +357,7 @@ private:
     bool _pacingEnabled = false;
     int _pacingLag = 4;
     int _pacingCapMs = 50;
+    int _periodicChecksumN = 0;    // cached PS2X_PERIODIC_CHECKSUM_N (0=off)
     // Private helpers (E/F). sdEmitEventLine centralizes the F buffering +
     // E evwrite timing + production cerr write for one event line; the rc4 /
     // rollback / event / cu sites call it when E or F is on (direct cerr

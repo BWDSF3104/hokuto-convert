@@ -548,6 +548,12 @@
 
 **構造解析追記（2026-12-21 01:15 JST・`analyze_270a50.py`）**: `0x270A50` は **label 5284・`dispatchGuestBranch` 呼出 665・stub 呼出 0・直接 sub_ 呼出 1・GPR アクセス 3780**。exclusive 計測は dispatch 子を差し引くため、残る ~57µs/sample は **本体の命令列実行そのもの**（大規模状態マシン）。fast path 化には label 別頻度分布（entry PC 別ではなく label 別）が必要で、現計装では得られない。native 置換は全面書き直し規模のまま保留確定（次手は label 頻度計装の設計）。
 
+#### 6.37 周期checksum N=10 実装（2026-12-21 01:48〜01:51 JST・設計 decisions/2026-12-16-periodic-checksum-n10-design.md・深夜監視暫定判断→正式承認済み扱い）
+
+**実装**（nested `dbc25cb`）: `PS2X_PERIODIC_CHECKSUM_N` を ctor で 1 回キャッシュ（`_periodicChecksumN`・既定 0=OFF・負値は 0）。`needChecksum` に `f % N == 0` 条件を追加し既存 `ggpoSessionRdramHash64`（live rdram・32MB）を再利用、毎 N フレーム `[checksum:N] frame=<f> seat=<s> hash=0x<...>` を既存 checksum バッファ（KI-46 valve 256）へ追記。OFF 時は計算・出力とも存在せず hot path はキャッシュ済み int 検査のみ。dev precheck PASS（38 秒）。
+
+**検証**（`periodicn_ab_1`・judge 非使用・dev exe・INPUT_LOG ON）: ON arm ゲート PASS（mismatch=0）・`[checksum:N]` 10 フレーム毎に出力・OFF arm は 0 行。cross-arm: seat2 mismatch=0・seat1 は frame 97-100 の既知 boot seat 乖離のみ（両 arm に共通・N=10 非起因）。saveDelta avg ON 221 vs OFF 208µs（run ノイズ範囲）。**判定: 採用（既定OFF維持・診断用）**。judge ビルドでの再確認は未実施（既定OFF診断計装のため dev 検証で判定・.114 ゲートが録画で塞がっていたため）— 次回 .114 空き時に任意。
+
 #### 6.27 次候補: codeRegions modified遷移フラグ skip（2026-12-20 03:44 JST・設計事前記録）
 
 **選定根拠**: §6.23/§6.26 の教訓（pre-capture フラグ由来のみ有効・「内容不変＋書込み多発」のみ有効）に適合する残余。`PS2Memory::markModified` はコード領域への書き込みで `modified` ビットを 0→1 にするが、battle 窓では **0/300 フレームで変化しない**（remProf）。現行 capture は毎 save `codeRegions` 全コピー（save-prof 14-15µs/save）＋restore 側同オーダー。
