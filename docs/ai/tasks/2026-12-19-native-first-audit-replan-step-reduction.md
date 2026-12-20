@@ -1,8 +1,8 @@
 # native-first 監査＋再計画＋step 削減第1実装（ユーザー決定 2026-12-19 17:50/17:51・実装優先）
 
-**Status**: 進行中（判断待ち4件確定：F1+DELTA/BASE_DELTA既定ON化完了・CDVD既定OFF維持・allocdelta棄却revert済み・CODEREGION既定ON化はjudge再確認中）
+**Status**: 進行中（既定ON 4件確定・CODEREGION judge再確認済み・N=10 judge再確認 PASS・resim GS skip 診断は却下確定（§6.40 EE stall＋rdram乖離）・次は lever 5 IOP gate 部分凍結の調査）
 **Date**: 2026-12-19
-**Next Action**: coderegion_judge_114完了→成果物確認→coderegion_judge_ab_run（default vs =0）→効果再現なら既定ON確定・未再現なら既定OFFへrevert→§6.31記録・vendor同期・commit+push。次主戦場はguestホットパス（time-based per-PCプロファイル）
+**Next Action**: lever 5（IOP gate 部分凍結）調査: battle 窓で EE 可視な IOP 作業種別を計装してから再設計案を記録。resim GS skip は却下（§6.40）・既定化しない。depth2 steady 到達は recompilation 品質改善（有界スコープ外・別判断）。
 
 ## 意図 / 背景
 
@@ -565,6 +565,18 @@
 **提案（次主戦場）**: **レバー3（resim 省略）を主戦場にし、GS FIFO/EE stall 検証を先行** — 理由: バースト削減では最大の単一レバーで、steady step の壁（dispatch ~5.1ms）は関数置換でも解けないことが label hit で確定したため、depth2 目標の現実的な寄与は resim 経路に限られる。レバー5（IOP gate 再設計）は steady 補助として並行候補（0.32ms・リスク高）。レバー1/2/4 は実測・構造上ほぼ余地なし。**depth2 の steady 到達には recompilation 品質改善（guest codegen 全体）が要る**が、これは有界スコープ外として別判断に回す。
 
 **label 頻度計装結果（2026-12-21 02:07 JST・nested `9f8f61f`・`PS2X_LABEL_FREQ` 既定OFF・dev `labelfreq_dev2` PASS）**: dispatch 入口頻度は **distinct=1・`0x270a50` が 100%**（seat1 7854／seat2 7409 entries・battle 窓）。内部 label は goto のみで dispatch されないため、dispatch レベル計装では内部 label 頻度は原理的に測れない（計装自体は動作・OFF 時は bool 検査のみ）。**判定: 内部 label 頻度計測は生成コードへの計装が必要で、生成コード改変は非推奨のため実施しない**。`0x270A50` 置換は保留確定のまま（次手は Ghidra 静的解析による hot label クラスタ特定のみ）。
+
+#### 6.39 N=10 judge 再確認 PASS＋resim GS skip 診断の発火未確定（2026-12-21 04:49〜04:52 JST）
+
+**N=10 judge 再確認**（`.114` ゲート PASS 後・`periodicn_judge_114` exe 57,413,632 bytes・04:48:41 JST・manifest `bb9abaee90cc905e`・vendor head `ed6f670`・RELEASE_OK・`periodicn_ab_judge` 2m35s・両 arm 8500 frames PASS）: ON 各 seat `[checksum:N]` **300 件**（10 フレーム毎）・OFF **0 件**・重なり区間（frame 0–2995・2996 フレーム）seat1/seat2 とも **mismatch=0**。§6.37 の dev 判定を judge でも確認済み（既定 OFF 維持・診断用）。※`state_checksum_compare.py` は expect=16496 の全窓要求のため 8500 フレーム run では構造的に FAIL する（両 arm 同一の欠落パターン）— 重なり区間比較（`docs/ai/tmp/resimskip_overlap_check.py`）で判定した。
+
+**resim GS skip 診断（`PS2X_RESIM_GS_SKIP` 既定 OFF・nested `ed6f670`・dev `resimskip_ab_dev` 13m52s）**: 両 arm 12000 frames PASS・キャプチャ 3 枚ともバイト同一サイズ。**ただし ON arm に `[resim-gs-skip]` が未出力**（packets=0 相当）— env 伝播は `[save-prof]` 出力で確認済みのため、resim 中の `submitGifPacket` 呼び出し有無／`m_resimMode` 設定経路が未確定。重なり区間（0–6495）seat1 **14 件**・seat2 **8 件**の乖離（first 5058/4608）は skip 未発火なら既存の rollback 深度／wall 依存乖離の範疇だが未証明。**判定保留**。診断強化（`m_resimGifCalls` env 非依存計数＋ダンプ条件拡張・nested `ce62c3b`・dev precheck `resimskip_diag_precheck_1` PASS）→ ON のみ再実行で切り分け中。発火しない場合は GS 提出経路が step 外（flush 系）にあるか、resim 中に GIF 提出が既に抑止されているかのいずれか。
+
+**切り分け結果（2026-12-21 04:11 JST・`resimskip_on_diag`・PASS）**: `[resim-gs-skip]` が **seat1 packets=581 bytes=786,830,160・seat2 packets=636 bytes=857,288,672** で出力 — skip は発火する。ただし使用 exe は `docs/ai/tmp/resimskip_ab_run.ps1` の既定 `ExePath`（judge exe）であり、最初の `resimskip_ab_dev`（19:05〜19:12 UTC）は当時存在した旧 judge exe（`PS2X_RESIM_GS_SKIP` 未搭載）で両 arm とも実質 OFF であった。**§6.39 前段の「packets=0」所見は exe 素性誤認による無効データ**（env 伝播・提出経路は正常）。judge exe（`ed6f670`・periodicn_judge_114）同士のクリーン A/B（ON＝`resimskip_on_diag` vs OFF＝`resimskip_off_judge` 実行中）でゲート＋キャプチャ＋step 効果を判定する。※スクリプトの `-DevExe` は `ExePath` を差し替えない（既定 judge exe のまま）— 今後の A/B は `-ExePath` を明示する。
+
+#### 6.40 resim GS skip 診断判定: 却下（EE stall＋rdram 乖離・2026-12-21 04:11〜04:36 JST・judge exe `ed6f670` 同士クリーン A/B）
+
+**実測**: ON（`resimskip_on_diag`）skip 発火 seat1 packets=581 bytes=786,830,160・seat2 packets=636 bytes=857,288,672。キャプチャ 3 枚（4300/4500/5600）ON/OFF ハッシュ一致（forward 描画は無影響）。**チェックサム重なり区間（0–6495）**: ON vs OFF A: seat1 **24 件**（first 97＝既知 boot seat 乖離＋738）・seat2 **6239 件（first 257）**。**OFF vs OFF 対照**（`resimskip_off_a` vs `_off_b`・同 exe・同レシピ）: seat1 **50 件**・seat2 **38 件**、いずれも first 4098（state-load 後 battle 窓）。⇒ seat2 の frame 257 起点 6239 件は OFF 対照のノイズ帯（38 件・4098 以降）を大きく超え、GS skip 起因の rdram 可視効果と判定。**step 最大値**: ON seat1 1,760,356µs・seat2 1,948,464µs（~1.8–1.9 秒）に対し OFF A seat1 232,531µs・seat2 256,183µs（~0.25 秒）— skip した GIF 提出を待つ guest の EE stall スパイクが実証（step avg も ON 13,973/12,540µs vs OFF 8,657/8,748µs で ON が遅い）。load n も ON 138/157 vs OFF 207（stall で step 数が減り rollback 機会が変わる）。**判定: 却下** — GS 提出省略は FIFO 完了通知を欠落させ EE stall＋re-sim fidelity 破壊。GS frontend の CPU 仕事だけを残し提出・完了通知は維持する別機構は本診断の範囲外（新規設計要）。レバー 3（resim 省略）はこの形ではクローズ。診断コード（`PS2X_RESIM_GS_SKIP`・`m_resimGifCalls`）は既定 OFF のまま nested `ce62c3b` に残置（既定化しない）。
 
 #### 6.37 周期checksum N=10 実装（2026-12-21 01:48〜01:51 JST・設計 decisions/2026-12-16-periodic-checksum-n10-design.md・深夜監視暫定判断→正式承認済み扱い）
 
