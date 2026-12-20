@@ -512,6 +512,8 @@
 
 **候補評価（事前固定の観点）**: 上位はすべて (a) stub wrapper（DMA ペイロード＝host 側 work・guest コードではない）(b) trampoline (c) switch-dispatch 大関数（entry switch＋goto ラベル網羅）のいずれかで、**小ユーティリティの leaf hotspot は存在しない**。per-PC は inclusive のため callee が二重計上され、leaf の実コストは未分離。機構分 5.11%（上限 ≈0.44ms/F）は候補B で実測 benefit 不在（非既定化済み）のため再追及しない。**推奨（判断待ち）**: 次は (1) exclusive（非二重計上）timing か call-graph 帰属で leaf コストを分離してから対象を決める（計装追加・既定 OFF・低リスク）→ (2) それでも switch-dispatch 大関数が支配的なら、関数単位 native 置換は規模・決定論リスク大のため、生成コードの entry switch 削減等の recompilation 品質改善を別設計として検討。stub wrapper（DMA）側は host ペイロード最適化であり guest 置換の対象外。
 
+**訂正（2026-12-20 21:28 JST・ユーザー指摘）**: 前回完了報告の「main・push 済み」は誤記。`db6a624` の push 先は **experiment ブランチ**（`experiment/r010-callback-stack-isolation`）で、**main は `603e309` のまま変化なし**。
+
 #### 6.27 次候補: codeRegions modified遷移フラグ skip（2026-12-20 03:44 JST・設計事前記録）
 
 **選定根拠**: §6.23/§6.26 の教訓（pre-capture フラグ由来のみ有効・「内容不変＋書込み多発」のみ有効）に適合する残余。`PS2Memory::markModified` はコード領域への書き込みで `modified` ビットを 0→1 にするが、battle 窓では **0/300 フレームで変化しない**（remProf）。現行 capture は毎 save `codeRegions` 全コピー（save-prof 14-15µs/save）＋restore 側同オーダー。
