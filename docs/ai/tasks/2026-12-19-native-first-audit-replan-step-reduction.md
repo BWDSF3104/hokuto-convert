@@ -1,8 +1,8 @@
 # native-first 監査＋再計画＋step 削減第1実装（ユーザー決定 2026-12-19 17:50/17:51・実装優先）
 
-**Status**: 進行中（既定ON スタック確定・N=10 judge PASS・resim GS skip 却下 §6.40・lever 5 はユーザー決定で probe 止まり §6.41・有界レバー総括完了）
+**Status**: 進行中（既定ON スタック確定・N=10 judge PASS・resim GS skip 却下 §6.40・lever 5 probe 止まり §6.41・生成器再生成証明条件付き合格＋V1 クローズ §6.43・recompilation 全 Phase 着手決定 2026-12-21 §6.44）
 **Date**: 2026-12-19
-**Next Action**: 朝の判断待ち（docs/ai/reference/recompilation-quality-options.md §6.42）: (1) recompilation 品質改善の着手範囲（全 Phase か PGO のみか）、(2) V1（GPU アップロードのみ省略）診断の並行可否、(3) 生成器再生成パイプラインの bit-identical 検証の先行承認可否。単純な resim 省略は不成立（§6.40）・N=10 judge 再確認は PASS 済み（§6.39）・判断までは実装しない。
+**Next Action**: 全 Phase 着手（設計文書順）: ① PGO トレーニング失敗の原因調査・是正継続（pgo_train_114_r5 完了確認→profile 生成確認→pgo-use ビルド→A/B）② 生成器再生成証明は合格済み③ dispatch 直接呼び出し化の設計調査（dispatchGuestBranch 呼び出し／復帰規律の実物確認→生成器変更案）④ メモリアクセス fast path 調査（Ps2Fast*/isSpecialAddress）⑤ V1 クローズ済み ⑥ pc ストア削減は等価証明後に判断。既定 ON 化・mainline 統合は範囲外。
 
 ## 意図 / 背景
 
@@ -596,6 +596,14 @@
 **生成器再生成 bit-identical 証明（2026-12-21 05:20 JST・skip2 config・`docs/ai/tmp/genproof_*`）**: 生成器ビルドは fmt 12.1.0／toml11 の `/utf-8` とプロジェクトの `/source-charset:utf-8` の衝突（D8016）で 3 回失敗し、VS 同梱 CMake＋`-DFMT_UNICODE=OFF`＋ビルドディレクトリ内 toml11 パッチで解消（ソース変更なし）。再生成（3 秒）と現行 17 parts の関数単位正規化比較: regen 5,582 関数 vs current 5,629・**only-in-regen 0**・identical **5,272**・stub 置換（current 側が `ps2_stubs::` 呼び出しへ置換・対応する named `sce*` 関数が current のみ）**113**・label/case 存在差（冗長 fall-through label の生成版差・意味同一）**197**・MMIO コメント差含む・current のみ **47**（`entry_*`＋named stub・手追加後処理層）。**判定: 条件付き合格** — 生成器パイプライン自体は再現可能。dispatch 直接呼び出し化（生成器変更）への着手条件は、再生成後に stub 置換・entry 追加・`register_functions.cpp` の r004 追記を再適用すること（手編集なしの現行 parts でも後処理層が必須）。
 
 **V1 診断（`PS2X_RESIM_GS_GPU_SKIP`・nested `21e9a71`・dev A/B・`-ExePath` 明示）**: gpuSkip 発火（ON seat1 packets=289・seat2 282・bytes ~390MB）。キャプチャ 3 枚ハッシュ一致・重なり区間チェックサム seat1 42 件（first 4608）・seat2 6 件（first 4098）＝OFF vs OFF 対照（38〜50 件・first 4098）と同帯。step avg ON 11,875/11,208µs vs OFF 11,566/12,963µs（seat で符号が割れ・並行ビルド影響あり）・step max は両 arm とも秒オーダー（dev exe＋並行負荷のノイズ）。**判定: 効果未実証でクローズ**（事前固定基準 0.2ms 未満ならクローズ・judge A/B は実施しない。診断コードは既定 OFF のまま nested に残置）。
+
+#### 6.44 recompilation 品質改善の着手決定（ユーザー決定 2026-12-21 08:01 JST）
+
+- **決定: (A) 全 Phase 着手**。正典 `docs/ai/reference/recompilation-quality-options.md` の Phase 順序・依存関係を優先する（着手範囲の判断待ちは消滅）。PGO の成否は生成器変更 Phase の前提条件にしない（PGO トレーニング失敗の原因調査・是正は並行継続）。
+- Phase 構成（設計文書順）: ① PGO（D・0.1〜0.4ms・低リスク）② 生成器再生成の bit-identical 証明（§6.43 条件付き合格済み・dispatch 着手の前提条件は後処理層の再適用）③ dispatch 直接呼び出し化（B・0.5〜1.0ms）④ メモリアクセス fast path（C(i)・0.3〜1.0ms）⑤ V1 診断（§6.43 クローズ済み）⑥ pc ストア削減（C(ii)/F・save 境界等価証明が条件）。最適化レベル試行（A・`/Ot`）は低リスク診断として併せて評価可（Phase ①と同列の診断扱い）。
+- 各 Phase は設計文書指定の分離方法で実装し、決定論ゲート＋step 実測で評価する。検証用ロジック追加時は OFF 時パフォーマンス無影響を確認する。画像判別は実際に画像で判別し、ハッシュ照合代替の場合はその旨を明記する。
+- 実行系は原則 .114、.104 は .104 固有条件が必要な場合のみ。Phase が決定論ゲート不通過・効果なし・劣化の場合は記録して切り離し（revert／既定 OFF 隔離）し次 Phase へ進む。止まるのは真の判断点のみ。
+- **既定 ON 化と mainline 統合は本決定の範囲外**（別途ユーザー判断）。各 Phase の結果はタスク文書＋`current-task.tsv` へ記録し commit＋push する。実測が揃った時点で既定 ON 化の可否を推奨＋理由付きで報告する。
 
 #### 6.37 周期checksum N=10 実装（2026-12-21 01:48〜01:51 JST・設計 decisions/2026-12-16-periodic-checksum-n10-design.md・深夜監視暫定判断→正式承認済み扱い）
 
