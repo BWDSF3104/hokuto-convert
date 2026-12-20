@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-19
-**Next Action**: 判定ビルド semfullcrc_judge_114 完了待ち→judge A/B＋default800再確認。朝判断: BASE_INTERVAL既定N=60・page-diff既定ON確認（仮判断では未変更）。未: load分布more samples・step単独per-PC・stall P2/P3検証
+**Next Action**: 朝判断: BASE_INTERVAL既定N=60・page-diff既定ON確認（仮判断では未変更）。未: load分布more samples・step単独per-PC・stall P2/P3検証
 
 ## 意図 / 背景
 
@@ -373,6 +373,10 @@
 **設計**: `captureFullSlot(rdram, frame, bool computeFullCrc = true)`（既定 true＝harness 互換）。ggpo_session は `PS2X_SEMANTIC_FULL_CRC`（presence・cached・**既定 OFF**）で判定し、OFF なら `fullCrc=0`（semHash／bytes は従来どおり・17KB copy のみ）。`PS2X_SEMANTIC_FULL_CRC=1` は leak-conjunction 検出用（load 側 `PS2X_SEMANTIC_LOAD_CHECK=1` と併用）。決定論影響: hash 計算は read-only・`fullCrc` は診断専用フィールド＝ゲーム状態不変（ゲートで実証）。計測: capture 所要時間を `[semantic-cap]` 集計（`printTimingSummary`・`PS2X_LOAD_PROF` 時に dump）で ON/OFF 比較。判定基準（事前固定）: 両 arm clean（exit 0・loopend）＋決定論ゲート 3/3 PASS（実 battle 窓 mismatch=0）＋capture avg ON > OFF（差 ≈1.7ms 以上）。既定化は既定 OFF のまま（診断 OFF＝削減 ON・朝判断不要）— トレードオフ: leak-conjunction 検出は `=1` 併用時のみ。
 
 **dev 実測（`semfullcrc_ab_1`・両 arm clean・loopend 8500）**: **決定論ゲート 3/3 PASS**（mismatch=0）。`[semantic-cap]` ON **2863-2876µs/save** vs OFF **21µs/save**（**~2.85ms/save 削減**・見込み 1.7-2.2ms を上回る）。step avg ON 7964-8886 vs OFF 7568-7623µs（capture コストが advance 経路に乗ることを裏付け）。**判定: 合格・既定 OFF 維持**。nested `d09ce14`・mirror `151e5db`・.114 判定ビルド＋judge A/B は次工程。
+
+**judge 再確認（`semfullcrc_judge_114`・vendor `d09ce14`・exe 57,348,608B @ 08:33:29 JST・`semfullcrc_judge_ab_1`・両 arm clean）**: **決定論ゲート 3/3 PASS**（mismatch=0）。`[semantic-cap]` ON **2364-2388µs/save** vs OFF **20µs/save**（**~2.35ms/save 削減**・判定基準差 ≥1.5ms 充足）。**既定 OFF 維持で採用確定**。
+
+**既定800再確認（judge exe・`default800_reconfirm_1`・`-StateLoadAt` 未指定＝既定 800・新 NAV 既定 `3500|4500|5500`・judge2 asset・両 seat PASS）**: 4点全合格 — load@800 ok=1（read 2789／load 81ms）・battle entry 4505（enum=2）・音響末尾 loud（max_abs 8988-10654）・f8000 画像実読取＝対戦シーン（両選手・ステージ）。**既定800＋新NAV組み合わせの再確認完了**。
 
 **judge A/B 手順・判定基準（事前固定・2026-12-20 07:16 JST）**: 判定ビルド `semfullcrc_judge_114`（vendor `d09ce14`・profile `unified-release-ltcg-judge-114`）完了後、`docs/ai/tmp/semfullcrc_judge_ab_run.ps1`（judge exe・ON=`PS2X_SEMANTIC_FULL_CRC=1`／OFF=未設定・両 arm `PS2X_LOAD_PROF=1`・rollback 誘発レシピ・target 8500・実 battle 窓 2995）。判定: (a) 両 arm clean（exit 0・loopend 8500） (b) 決定論ゲート 3/3 PASS（`jcrc_on` seat1 vs seat2・`jcrc_off` seat1 vs seat2・cross ON vs OFF・mismatch=0） (c) `[semantic-cap]` ON avg が OFF avg を ~1.5ms 以上上回る（dev 実測差 2.84ms）。合格なら既定 OFF 維持のまま採用確定・不合格なら既定化しない。なお `default800_reconfirm`（既定 800・新 NAV 既定 `3500|4500|5500`・judge exe・judge2 asset・音響プローブ＋f8000 画像実読取・4点基準）は同判定ビルド exe で実施。
 
