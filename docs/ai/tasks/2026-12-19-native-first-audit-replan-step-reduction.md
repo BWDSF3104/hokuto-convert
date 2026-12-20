@@ -418,6 +418,16 @@
 
 **dev 実測（`iopf_final_ab_1`・両 arm clean・loopend 8500・nested `686cfba`）**: **決定論ゲート 3/3 PASS**（mismatch=0）。`[load-prof]` delta ON seat1 291µs vs OFF 256µs・load avg ON 4459 vs OFF 4155µs（delta 数は同数 12）— **削減なし（むしろ微増・ノイズ範囲）**。delta コストは逐次 RAM 作業（dirty ページ＋owned コピー）自体が支配で、絶対部分の省略は効かない（§6.13 と同結論）。**判定: 安全だが効果なし＝既定 OFF 維持・採用しない**（judge 再確認不要）。
 
+#### 6.21 semantic 次対象: semantic capture の消費者ゲート化（2026-12-20 08:02 JST・設計事前記録）
+
+**選定根拠（消費者監査）**: GGPO 経路の semantic capture（`onSaveGameState`・`_semanticMode` 既定 ON）は毎 save `captureFullSlot`（17KB copy＋semHash）を実行するが、**唯一の消費者である `onLoadGameState` の semantic 検証は §6.13 で既定 OFF 化済み**（`slot->semantic` の参照は load 検証ブロック内のみ・grep 実証）。rollback harness は `main.cpp` 側の直接呼び出しで GGPO 経路と無関係。残る semantic 経路コストは capture 自体のみ（`[semantic-cap]` OFF=20-21µs/save・fullCrc OFF 済み）。より大きな semantic 項目（semantic-only ring・D3 周期 full snapshot 安全網）は設計判断で多日設計として保留中＝一晩の bounded 実装ではない。
+
+**見込み削減量**: save あたり **~21µs**（17KB copy＋semHash・実測）＝ step ~7ms の ~0.3%。小さいが、semantic 既定 ON モードを GGPO 経路で真にゼロコスト化する最後の残余。
+
+**設計**: `PS2X_SEMANTIC_CAPTURE`（presence・cached・**既定 OFF**）。OFF なら GGPO save 経路で capture を丸ごと skip（`slot->semantic` は既定・`valid=false`）。ON なら従来どおり（`PS2X_SEMANTIC_FULL_CRC` で fullCrc 有無を従属）。harness の `main.cpp` 直接呼び出しは不変。決定論影響: capture は read-only・ゲーム状態不変（ゲートで実証）。判定基準（事前固定）: dev A/B（ON vs OFF・rollback 誘発レシピ・target 8500・`PS2X_LOAD_PROF=1`・実 battle 窓 2995）で (a) 両 arm clean (b) ゲート 3/3 PASS (c) `[semantic-cap]` n が OFF で 0・step avg ON ≥ OFF（差はノイズ範囲でも capture n=0 で削減実証）。合格なら既定 OFF 維持で採用（朝判断不要）。
+
+**実測**: dev（`semcapture_ab_1`・両 arm clean）＋judge（`semcapture_judge_114`・vendor `4f7bf42`・exe 57,349,632B @ 09:47:11 JST・`semcapture_judge_ab_1`・両 arm clean）で **決定論ゲート 3/3 PASS**（mismatch=0）。`[semantic-cap]` ON 20µs/save・**OFF n=0**（capture 完全 skip・~21µs/save 削減）。step avg は両 arm ノイズ範囲内（dev 6672-6715／judge 7044-7163µs）。**判定: 合格・既定 OFF 維持で採用確定**（semantic 既定 ON モードを GGPO 経路でゼロコスト化）。nested `4f7bf42`・mirror `a68ba37`。
+
 #### 6.10 semantic rollback harness 回帰確認（2026-12-20 04:55 JST・現行 dev exe）
 
 - **構成**: `docs/ai/tmp/semantic_rollback_regress.ps1`（v5 recipe＋`PS2X_SEMANTIC_ROLLBACK_TEST=1`・T=7100 K=16・asset 4400・dev exe＝SPU2 既定 ON＋page-diff 既定 ON＋probes＋fade 含む現行変更）。
