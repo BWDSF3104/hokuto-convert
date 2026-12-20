@@ -141,6 +141,16 @@ namespace
         static const bool enabled = std::getenv("PS2X_SEMANTIC_FULL_CRC") != nullptr;
         return enabled;
     }
+    // PS2X_SEMANTIC_CAPTURE (presence, default OFF): GGPO save-path semantic
+    // capture. The only consumer (onLoadGameState fidelity check) is itself
+    // default OFF (PS2X_SEMANTIC_LOAD_CHECK), so by default capture has no
+    // consumer; unset skips the ~21 us/save copy+hash entirely. The rollback
+    // harness calls captureFullSlot directly and is unaffected.
+    bool semanticCaptureEnabled()
+    {
+        static const bool enabled = std::getenv("PS2X_SEMANTIC_CAPTURE") != nullptr;
+        return enabled;
+    }
 
     uint32_t ggpoBaseInterval()
     {
@@ -1335,7 +1345,7 @@ bool Ps2GgpoSession::onSaveGameState(unsigned char **buffer, int *len, int *chec
     // _semanticMode false) skips this block entirely -- the old path is
     // byte-identical (C-a inertness gate, design §7). One cached-bool branch; no
     // per-frame getenv.
-    if (_semanticMode)
+    if (_semanticMode && semanticCaptureEnabled())
     {
         const bool capProf = loadProfEnabled();
         const auto tCap0 = capProf ? std::chrono::steady_clock::now()
