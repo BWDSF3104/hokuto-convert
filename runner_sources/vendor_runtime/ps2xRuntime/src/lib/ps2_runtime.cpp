@@ -6849,15 +6849,26 @@ void PS2Runtime::saveStateRemainder(GameState &out)
         out.vu1Data.assign(mem.m_vu1Data, mem.m_vu1Data + PS2_VU1_DATA_SIZE);
     }
     mark(ps2FrameProf::kRemVuCodeData);
-    out.codeRegions.clear();
-    out.codeRegions.reserve(mem.m_codeRegions.size());
-    for (const auto &region : mem.m_codeRegions)
+    // PS2X_CODEREGION_DELTA (default OFF): skip the codeRegions copy when
+    // no modified-bit transition happened since the last capture.
+    static const bool codeRegionDelta = std::getenv("PS2X_CODEREGION_DELTA") != nullptr;
+    if (!codeRegionDelta || mem.takeCodeRegionsDirty())
     {
-        GameState::CodeRegionSnapshot s;
-        s.start = region.start;
-        s.end = region.end;
-        s.modified = region.modified;
-        out.codeRegions.push_back(std::move(s));
+        out.codeRegions.clear();
+        out.codeRegions.reserve(mem.m_codeRegions.size());
+        for (const auto &region : mem.m_codeRegions)
+        {
+            GameState::CodeRegionSnapshot s;
+            s.start = region.start;
+            s.end = region.end;
+            s.modified = region.modified;
+            out.codeRegions.push_back(std::move(s));
+        }
+    }
+    else
+    {
+        out.codeRegions.clear();
+        out.remSectMask &= ~32u;
     }
     mark(ps2FrameProf::kRemCodeRegions);
 
@@ -6984,15 +6995,18 @@ void PS2Runtime::restoreStateExceptRdram(const GameState &in)
         std::memcpy(mem.m_vu1Code, in.vu1Code.data(), PS2_VU1_CODE_SIZE);
         std::memcpy(mem.m_vu1Data, in.vu1Data.data(), PS2_VU1_DATA_SIZE);
     }
-    mem.m_codeRegions.clear();
-    mem.m_codeRegions.reserve(in.codeRegions.size());
-    for (const auto &s : in.codeRegions)
+    if ((in.remSectMask & 32u) != 0u)
     {
-        PS2Memory::CodeRegion region;
-        region.start = s.start;
-        region.end = s.end;
-        region.modified = s.modified;
-        mem.m_codeRegions.push_back(std::move(region));
+        mem.m_codeRegions.clear();
+        mem.m_codeRegions.reserve(in.codeRegions.size());
+        for (const auto &s : in.codeRegions)
+        {
+            PS2Memory::CodeRegion region;
+            region.start = s.start;
+            region.end = s.end;
+            region.modified = s.modified;
+            mem.m_codeRegions.push_back(std::move(region));
+        }
     }
     // §14.2 transient-consistency restore: the snapshot carries the transient
     // transfer state (empty for the initial boot capture, mid-run populated), so

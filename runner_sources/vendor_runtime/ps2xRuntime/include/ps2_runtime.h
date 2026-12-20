@@ -895,6 +895,10 @@ struct GameState
     // loadStateDelta / restoreStateExceptRdram inherit the live bitmap instead
     // of restoring it. Stays 0 when the feature is OFF.
     uint64_t remDeltaMask = 0;
+    // PS2X_CODEREGION_DELTA: unchanged-section mask (save OUTPUT, same
+    // exclusion). Bit 32 = codeRegions present; clear = inherit live state
+    // on restore. Default 0xFF (restore everything).
+    uint64_t remSectMask = 0xFFu;
     // §14.2 transient-consistency capture (mid-run save/restore, D3): guest-visible
     // transfer state; loadState restores it instead of clearing (the initial boot
     // capture stores empty vectors, which subsumes the old clear-only behavior).

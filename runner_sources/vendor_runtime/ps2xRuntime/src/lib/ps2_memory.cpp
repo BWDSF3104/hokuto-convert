@@ -5,6 +5,7 @@
 #include "runtime/gs/gs_pcsx2_gs.h"
 #include "ps2_log.h"
 #include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -25,6 +26,51 @@ bool g_ps2RdramDirtyTracking = []()
     const char *value = std::getenv("PS2X_RDRAM_DIRTY");
     return !(value != nullptr && value[0] == '0');
 }();
+
+// PS2X_DMA_PROF (sceDmaSend payload breakdown probe): observation-only counters.
+namespace ps2_dma_prof
+{
+    Counters &counters()
+    {
+        static Counters c;
+        return c;
+    }
+
+    bool enabled()
+    {
+        static const bool e = std::getenv("PS2X_DMA_PROF") != nullptr;
+        return e;
+    }
+
+    uint64_t nowNs()
+    {
+        return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                        std::chrono::steady_clock::now().time_since_epoch())
+                                         .count());
+    }
+
+    void dump()
+    {
+        if (!enabled())
+        {
+            return;
+        }
+        const Counters &c = counters();
+        const double submitUs = static_cast<double>(c.submitNs) / 1000.0;
+        const double processUs = static_cast<double>(c.processNs) / 1000.0;
+        const double gifUs = static_cast<double>(c.gifNs) / 1000.0;
+        const double vifUs = static_cast<double>(c.vifNs) / 1000.0;
+        std::cerr << "[dma-prof] calls=" << c.calls
+                  << " submit_us=" << submitUs
+                  << " process_us=" << processUs
+                  << " gif_us=" << gifUs
+                  << " vif_us=" << vifUs
+                  << " bookkeeping_us=" << (submitUs - processUs)
+                  << " loop_other_us=" << (processUs - gifUs - vifUs)
+                  << " avg_submit_us=" << (c.calls ? submitUs / static_cast<double>(c.calls) : 0.0)
+                  << std::endl;
+    }
+}
 
 // PS2X_STEP_DEEP dirty-page distribution probe (task post-c1-step-prof-probe):
 // plain per-page counters read by ps2MarkRdramDirty (ps2_memory.h) and dumped
@@ -2204,6 +2250,8 @@ void PS2Memory::completeDmacChannel(uint32_t channelBase, uint32_t cause)
 void PS2Memory::processPendingTransfers()
     {
     PS2X_PROF_VIFGIF;
+    const bool dmaProf = ps2_dma_prof::enabled();
+    const uint64_t dmaT0 = dmaProf ? ps2_dma_prof::nowNs() : 0u;
     const bool hadGif = !m_pendingGifTransfers.empty();
     uint32_t observedGifQwc = 0u;
     for (const auto &transfer : m_pendingGifTransfers)
@@ -2221,6 +2269,7 @@ void PS2Memory::processPendingTransfers()
         gifStat = (gifStat & ~kGifFqcMask) | (observedGifQwc << 24u);
     }
 
+    const uint64_t dmaT1 = dmaProf ? ps2_dma_prof::nowNs() : 0u;
     for (size_t idx = 0; idx < m_pendingGifTransfers.size(); ++idx)
     {
         auto &p = m_pendingGifTransfers[idx];
@@ -2284,7 +2333,13 @@ void PS2Memory::processPendingTransfers()
         }
     }
     m_pendingGifTransfers.clear();
+    const uint64_t dmaT2 = dmaProf ? ps2_dma_prof::nowNs() : 0u;
+    if (dmaProf)
+    {
+        ps2_dma_prof::counters().gifNs += dmaT2 - dmaT1;
+    }
 
+    const uint64_t dmaT3 = dmaProf ? ps2_dma_prof::nowNs() : 0u;
     const bool hadVif0 = !m_pendingVif0Transfers.empty();
     for (auto &p : m_pendingVif0Transfers)
     {
@@ -2444,6 +2499,12 @@ void PS2Memory::processPendingTransfers()
         queueCompletedDmacCause(1u);
         m_ioRegisters[VIF1_CHANNEL + 0x00] &= ~0x100u;
         m_ioRegisters[VIF1_CHANNEL + 0x20] = 0;
+    }
+    if (dmaProf)
+    {
+        const uint64_t dmaT4 = ps2_dma_prof::nowNs();
+        ps2_dma_prof::counters().vifNs += dmaT4 - dmaT3;
+        ps2_dma_prof::counters().processNs += dmaT4 - dmaT0;
     }
 }
 
@@ -3043,9 +3104,10 @@ void PS2Memory::markModified(uint32_t address, uint32_t size)
         for (uint32_t addr = overlapStart; addr < overlapEnd; addr += 4)
         {
             size_t bitIndex = (addr - region.start) / 4;
-            if (bitIndex < region.modified.size())
+            if (bitIndex < region.modified.size() && !region.modified[bitIndex])
             {
                 region.modified[bitIndex] = true;
+                m_codeRegionsDirty = true;
                 RUNTIME_LOG("Marked code at " << std::hex << addr << std::dec << " as modified");
             }
         }
@@ -3108,9 +3170,10 @@ void PS2Memory::clearModifiedFlag(uint32_t address, uint32_t size)
         for (uint32_t addr = overlapStart; addr < overlapEnd; addr += 4)
         {
             size_t bitIndex = (addr - region.start) / 4;
-            if (bitIndex < region.modified.size())
+            if (bitIndex < region.modified.size() && region.modified[bitIndex])
             {
                 region.modified[bitIndex] = false;
+                m_codeRegionsDirty = true;
             }
         }
     }
