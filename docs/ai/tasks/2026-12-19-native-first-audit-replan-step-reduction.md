@@ -548,6 +548,8 @@
 
 **構造解析追記（2026-12-21 01:15 JST・`analyze_270a50.py`）**: `0x270A50` は **label 5284・`dispatchGuestBranch` 呼出 665・stub 呼出 0・直接 sub_ 呼出 1・GPR アクセス 3780**。exclusive 計測は dispatch 子を差し引くため、残る ~57µs/sample は **本体の命令列実行そのもの**（大規模状態マシン）。fast path 化には label 別頻度分布（entry PC 別ではなく label 別）が必要で、現計装では得られない。native 置換は全面書き直し規模のまま保留確定（次手は label 頻度計装の設計）。
 
+**label hit 結果と最終判定（2026-12-21 03:27 JST・nested `9f8f61f`・`PS2X_LABEL_HIT` 既定OFF・機械的挿入脚本 `tools/analysis/patch_label_hit_270a50.py`・dev `labelhit_dev` PASS・両 seat 一致）**: battle 窓 distinct **1819 labels・total 681M/674M hits**・top label share **0.074%**（top 32 はすべて ~0.074%・完全フラット）。**判定: 置換不適合（棄却）** — hot label クラスタが存在せず、部分置換では削減不能・全体書き直しは 5284 labels の全面再実装で決定論リスク・工数が支配的。`0x270A50` は本線の対象から外す（dispatch 主戦場の残りは `submitDmaSend` host ペイロード側のみで、GS/DMA 領域はクローズ済み）。
+
 **label 頻度計装結果（2026-12-21 02:07 JST・nested `9f8f61f`・`PS2X_LABEL_FREQ` 既定OFF・dev `labelfreq_dev2` PASS）**: dispatch 入口頻度は **distinct=1・`0x270a50` が 100%**（seat1 7854／seat2 7409 entries・battle 窓）。内部 label は goto のみで dispatch されないため、dispatch レベル計装では内部 label 頻度は原理的に測れない（計装自体は動作・OFF 時は bool 検査のみ）。**判定: 内部 label 頻度計測は生成コードへの計装が必要で、生成コード改変は非推奨のため実施しない**。`0x270A50` 置換は保留確定のまま（次手は Ghidra 静的解析による hot label クラスタ特定のみ）。
 
 #### 6.37 周期checksum N=10 実装（2026-12-21 01:48〜01:51 JST・設計 decisions/2026-12-16-periodic-checksum-n10-design.md・深夜監視暫定判断→正式承認済み扱い）
