@@ -475,6 +475,8 @@
 
 **実測（`cdvd_delta_ab_1`・nested `fbb9673`・両 arm clean・N=60 既定）**: **決定論ゲート 3/3 PASS**（mismatch=0）。`[save-prof]` remainder ON **332-335µs** vs OFF **378-381µs**（-44µs・見込み 2-3µs を大幅に上回る）・saveDelta ON 454-463 vs OFF 509-514µs。**判定: 合格・既定 OFF 維持で採用**（推奨: 既定 ON 化・朝報告へ）。judge 再確認は `cdvd_delta_judge_114`（修正済みポーラーで実証兼用）完了後。mirror は `iop_cdvd.cpp` のみ（`iop_state.h` は mirror 非追跡のため nested のみ）。
 
+**judge 再確認（`cdvd_delta_judge_114b`・exe 57,350,144B @ 15:07:38 JST・vendor `fbb9673`・`cdvd_delta_judge_ab_2`・両 arm clean）**: **決定論ゲート 3/3 PASS**（mismatch=0）だが `[save-prof]` remainder ON **348-349µs** vs OFF **352-355µs** — **差はノイズ範囲（dev の -44µs は judge では未再現）**。**判定: 安全（ゲート PASS）・既定 OFF 維持・既定 ON 化の推奨は弱い**（dev のみで観測・judge では無効とみなす）。
+
 **中断状態（2026-12-20 14:31 JST・ユーザー指示）**: PC使用のため作業中断。`cdvd_delta_judge_114b`（.114・pid 7844・再投入済み・`iop_state.h` mirror補完 `c69abba` 反映）は実行中のまま触らず、完了通知が届いても judge A/B・次の作業を開始しない。**再開時に最初に行うこと**: (1) 判定ビルド結果の回収（成果物・マニフェスト直接確認） (2) CDVD judge A/B（`docs/ai/tmp/cdvd_delta_judge_ab_run.ps1` を作成して投入） (3) 最終報告（pointer check・commit＋push）。
 
 #### 6.27 次候補: codeRegions modified遷移フラグ skip（2026-12-20 03:44 JST・設計事前記録）
