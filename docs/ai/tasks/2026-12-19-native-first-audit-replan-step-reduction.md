@@ -438,6 +438,14 @@
 
 **実測**: dev（`f1_fast_ab_1`・nested `0eb05c1`・両 arm clean）＋judge（`f1fast_judge_114`・exe 57,349,632B @ 10:37:04 JST・`f1_fast_judge_ab_1`・両 arm clean）で **決定論ゲート 3/3 PASS**（mismatch=0）。`[save-prof]` saveDelta ON **213-214µs** vs OFF **433-438µs**（remainder 105-106 vs 323-327・iopSubsystem 59-61 vs 254-257µs/save）・`[load-prof]` delta ON **113-143µs** vs OFF **261-287µs**。**判定: 合格・両 env 既定 OFF 維持**（既定化は朝判断・推奨: 両 env 既定 ON 化 — owned skip の安全性は遷移フラグ＋base anchor で担保・ゲート実証済み）。
 
+#### 6.23 次候補: remainder 不変セクションの署名 skip（2026-12-20 09:12 JST・設計事前記録）
+
+**選定根拠（実測）**: `PS2X_REMAINDER_PROF=300`（battle 窓）で **scratchpad・VU0/VU1 code+data・codeRegions・vuInterpreter・iop.kernel/cdvdNodes/modules/imports は 0/300 フレームで変化しない**（署名は全内容の field-wise FNV）。f-1 後も remainder は ~105µs/save のうち scratchpad 2＋vuCodeData 5＋codeRegions 14＋vuInterpreter 23-24µs が不変セクション。**見込み削減量: ~45µs/save＋load 側同オーダー**。
+
+**設計**: `PS2X_REMAINDER_SECT_DELTA`（presence・cached・既定 OFF）。GameState に `remSectMask`（save OUTPUT・`PS2_GAME_STATE_FIELDS` 除外・remDeltaMask と同型）追加: bit1 scratchpad・2 vu0Code・4 vu0Data・8 vu1Code・16 vu1Data・32 codeRegions・64 vu0Interpreter・128 vu1Interpreter。`saveStateRemainder` は各セクションを capture して署名（byte vector は FNV over data・codeRegions は field-wise・VU StateSnapshot は raw-byte FNV（capture は zero-init で padding 決定論的））を PS2Runtime の shadow と比較し、一致すれば空にし bit を立てない。`restoreStateExceptRdram` は ON のとき bit が立ったセクションのみ復元（OFF のときは全復元・mask は常に 0xFF として bit-identical）。IOP サブシステム内セクション（kernel 等）は今回スコープ外（iopSubsystem 60µs のうち memory 支配）。判定基準（事前固定）: dev A/B（ON vs OFF・rollback 誘発レシピ・target 8500・`PS2X_SAVE_PROFILE=1`＋`PS2X_LOAD_PROF=1`・実 battle 窓 2995）で (a) 両 arm clean (b) ゲート 3/3 PASS (c) `[save-prof]` remainder avg ON < OFF（差 ≥20µs） かつ load avg ON ≤ OFF。合格なら既定 OFF 維持・採用候補（朝報告へ）・judge 再確認。
+
+**実測・棄却（`sect_delta_ab_1`・両 arm clean）**: 決定論ゲート 3/3 PASS（mismatch=0）だが **ON が大幅劣化**: `[save-prof]` remainder ON **1036µs** vs OFF **332-333µs**・saveFull ON 4249-4289 vs OFF 3433-3443µs（load delta は ON 277 vs OFF 329µs と微改善のみ）。**原因: capture-then-hash は capture コストを省けず、署名計算（VU StateSnapshot 141KB×2 の raw FNV＋codeRegions field-wise 65K ビット走査）が上乗せになる設計欠陥**。**判定: 棄却・実装 revert 済み（nested 変更を `git checkout` で取り消し・mirror 未同期）**。教訓: セクション skip は capture 前に live 側の dirty フラグ（書き込み chokepoint 由来）がある場合のみ成立し、事後署名では capture 自体が memcpy 速度のため勝てない。
+
 #### 6.10 semantic rollback harness 回帰確認（2026-12-20 04:55 JST・現行 dev exe）
 
 - **構成**: `docs/ai/tmp/semantic_rollback_regress.ps1`（v5 recipe＋`PS2X_SEMANTIC_ROLLBACK_TEST=1`・T=7100 K=16・asset 4400・dev exe＝SPU2 既定 ON＋page-diff 既定 ON＋probes＋fade 含む現行変更）。
