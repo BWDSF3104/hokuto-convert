@@ -534,6 +534,16 @@
 - **`0x1014e8` の実質**: `sceDmaSend` wrapper は `submitDmaSend`（`Kernel/Stubs/Helpers/Support.h:1421`）へ委譲し、実コストは `mem.processPendingTransfers()`（DMA タグ処理／GS への引き渡し）＝**host 側必須 work**。wrapper 置換では削減不可・最適化対象は `processPendingTransfers` 自体（GS/DMA 領域は 2026-12-19 クローズ済み）。決定論リスク: DMA 状態の完全性が前提で、削減余地は未実測。
 - **`0x270A50` の規模**: 生成コード part_013 行 15〜48686（**約 48,700 行**・guest 範囲 0x270a50〜0x275ce0・switch-dispatch 大関数）。関数単位 native 置換は全面書き直し規模で、exclusive 計測でも callee 分離が未完（direct 呼出差引なし）のため **対象確定には direct-call 差引計装 or 関数単位解析が先**。`0x295650`/`0x290600` 等も同型の switch-dispatch 大関数。
 
+#### 6.36 `0x270A50` native 置換候補評価（2026-12-21 01:05 JST・静的調査・f_on .114 投入中の並行作業）
+
+| 観点 | 評価 |
+|---|---|
+| 期待削減 | exclusive 18.1%（judge・1073 samples・~57µs/sample・callee 本体を含む）だが、entry switch 自体は O(1) goto で削減余地は本体の命令列に依存。native 置換の上限は本体の再コンパイル効率次第で **未実測**（楽観 ~0.5-1ms/F・根拠薄弱） |
+| 決定論リスク | **高**。48,700 行・数百 label の網羅が必要で、1 label の取りこぼし＝即乖離。checksum ゲートで検出可能だが証明コスト大 |
+| `ctx->pc` 等価性 | label 毎の `ctx->pc` 設定と delay-slot 処理を全網羅する必要あり。生成コードの構造上は機械的に移行可能だが手作業では高リスク |
+| 実装規模 | **大**（数百 label・数千命令）。1 関数で数日規模の推定・他候補（`0x295650` 等）も同型で個別対応不可 |
+| 判定 | **保留推奨**。先に (a) direct-call 差引計装で本体 vs 呼び出し先の分離、(b) 関数単位の静的解析（label 網羅・分岐構造）を行い、置換可能域（例: 頻出 label の fast path）が実在するか確認してから着手判断
+
 #### 6.27 次候補: codeRegions modified遷移フラグ skip（2026-12-20 03:44 JST・設計事前記録）
 
 **選定根拠**: §6.23/§6.26 の教訓（pre-capture フラグ由来のみ有効・「内容不変＋書込み多発」のみ有効）に適合する残余。`PS2Memory::markModified` はコード領域への書き込みで `modified` ビットを 0→1 にするが、battle 窓では **0/300 フレームで変化しない**（remProf）。現行 capture は毎 save `codeRegions` 全コピー（save-prof 14-15µs/save）＋restore 側同オーダー。
