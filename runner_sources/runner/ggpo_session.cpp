@@ -166,15 +166,19 @@ namespace
         return baseDeltaEnabled() ? std::min<uint32_t>(baseInterval * 2u, 32u) : baseInterval;
     }
 
+    // Default 60 (user decision 2026-12-20 12:01 JST; re-verified in
+    // baseinterval_ab_2: save -265.1 us/F, gates 3/3 PASS). Env override
+    // PS2X_GGPO_BASE_INTERVAL still wins; rollback to the old default is
+    // PS2X_GGPO_BASE_INTERVAL=10.
     uint32_t ggpoBaseInterval()
     {
         const char *env = std::getenv("PS2X_GGPO_BASE_INTERVAL");
         if (env == nullptr)
         {
-            return 10u;
+            return 60u;
         }
         const uint32_t n = static_cast<uint32_t>(std::strtoul(env, nullptr, 10));
-        return (n >= 1u && n <= 240u) ? n : 10u;
+        return (n >= 1u && n <= 240u) ? n : 60u;
     }
 
     // State-ring slot count (ggpo_session.h _stateRing), derived from the base
