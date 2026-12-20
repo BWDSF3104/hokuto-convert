@@ -550,6 +550,20 @@
 
 **label hit 結果と最終判定（2026-12-21 03:27 JST・nested `9f8f61f`・`PS2X_LABEL_HIT` 既定OFF・機械的挿入脚本 `tools/analysis/patch_label_hit_270a50.py`・dev `labelhit_dev` PASS・両 seat 一致）**: battle 窓 distinct **1819 labels・total 681M/674M hits**・top label share **0.074%**（top 32 はすべて ~0.074%・完全フラット）。**判定: 置換不適合（棄却）** — hot label クラスタが存在せず、部分置換では削減不能・全体書き直しは 5284 labels の全面再実装で決定論リスク・工数が支配的。`0x270A50` は本線の対象から外す（dispatch 主戦場の残りは `submitDmaSend` host ペイロード側のみで、GS/DMA 領域はクローズ済み）。
 
+#### 6.38 残りレバー評価と次主戦場提案（2026-12-21 03:35 JST・現行 judge exe 分解 `stepdecomp_judge`・battle 窓 2996 フレーム）
+
+**現行実測（seat1・judge `excl_judge_114`）**: step avg **8290µs**（probe ON・2seat 同一PC）／save ~339µs/F（saveFull 幅 94×3407 + saveDelta 232）／transfer+GS（frame_prof_battle）vifgif **899µs** + gscaller **86µs** = **985µs**／iopFlush **323µs**（1,543,738 calls・avg 627ns）／RPC **28µs**／dispatch 機構分（pc_time pre）**91.6ns/branch × 11,214 ≈ 1.03ms**（旧 4.04% 換算の 0.44ms 上限は inclusive fn の二重計上で過小だった）。depth2 目標: step+save ≤ **4.40ms**（load 除外・(D+1)=3 予算）に対し現行 ~8.63ms（probe）/ ~6.84ms（baseline）→ **-2.4〜-4.2ms が必要**。
+
+| # | レバー | 期待削減 | depth2 への寄与 | 決定論リスク | 実装規模 |
+|---|---|---|---|---|---|
+| 1 | dispatch 機構分（pre 1.03ms） | 理論最大 1.03ms・**実測 benefit 0**（FAST_MECH 既測・重複 lookup 除外のみで無効） | なし（実測） | 低（env ゲート済み） | S（既存ゲート） |
+| 2 | GS frontend／transfer+GS（0.985ms） | 0〜0.2ms（vifgif は EE 可視・遅延不可・gscaller は既 async） | 微小 | 中（GIF FIFO 可視性） | M |
+| 3 | resim 中の描画・GS 転送・音声省略 | **resim フレーム ~0.7〜1.0ms**（steady には非効力・depth2 バーストで ~-1.7ms） | バーストのみ・steady 不達 | **高**（GS VRAM/FIFO 乖離は rdram ゲート未捕捉・EE stall 経路未検証） | M |
+| 4 | load 削減（base 2.9ms＋delta 0.11ms） | depth2 典型 load ~3.1ms・削減余地は anchor 短縮と save 増のトレードオフで実質 ~0.5ms | バーストのみ | 中（chain walk 変更） | S-M |
+| 5 | IOP gate 既定化・拡張（iopFlush 0.323ms） | 0.32ms（ON で iopFlush calls 0 は実証済み） | steady -0.32ms・不達 | **高**（EE 中立部分凍結の再設計要・decision 2026-12-19 既定OFF probe 止まり） | M-L |
+
+**提案（次主戦場）**: **レバー3（resim 省略）を主戦場にし、GS FIFO/EE stall 検証を先行** — 理由: バースト削減では最大の単一レバーで、steady step の壁（dispatch ~5.1ms）は関数置換でも解けないことが label hit で確定したため、depth2 目標の現実的な寄与は resim 経路に限られる。レバー5（IOP gate 再設計）は steady 補助として並行候補（0.32ms・リスク高）。レバー1/2/4 は実測・構造上ほぼ余地なし。**depth2 の steady 到達には recompilation 品質改善（guest codegen 全体）が要る**が、これは有界スコープ外として別判断に回す。
+
 **label 頻度計装結果（2026-12-21 02:07 JST・nested `9f8f61f`・`PS2X_LABEL_FREQ` 既定OFF・dev `labelfreq_dev2` PASS）**: dispatch 入口頻度は **distinct=1・`0x270a50` が 100%**（seat1 7854／seat2 7409 entries・battle 窓）。内部 label は goto のみで dispatch されないため、dispatch レベル計装では内部 label 頻度は原理的に測れない（計装自体は動作・OFF 時は bool 検査のみ）。**判定: 内部 label 頻度計測は生成コードへの計装が必要で、生成コード改変は非推奨のため実施しない**。`0x270A50` 置換は保留確定のまま（次手は Ghidra 静的解析による hot label クラスタ特定のみ）。
 
 #### 6.37 周期checksum N=10 実装（2026-12-21 01:48〜01:51 JST・設計 decisions/2026-12-16-periodic-checksum-n10-design.md・深夜監視暫定判断→正式承認済み扱い）
