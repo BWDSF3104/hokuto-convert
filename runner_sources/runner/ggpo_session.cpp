@@ -152,6 +152,20 @@ namespace
         return enabled;
     }
 
+    // PS2X_BASE_DELTA (presence, default OFF): full rdram anchors only every
+    // min(baseInterval*2, 32) frames; other base-interval frames are saved as
+    // deltas against the previous frame (rdram dirty bitmap, pre-capture
+    // chokepoint-derived). Load walks back to the nearest full anchor.
+    bool baseDeltaEnabled()
+    {
+        static const bool enabled = std::getenv("PS2X_BASE_DELTA") != nullptr;
+        return enabled;
+    }
+    uint32_t ggpoAnchorInterval(uint32_t baseInterval)
+    {
+        return baseDeltaEnabled() ? std::min<uint32_t>(baseInterval * 2u, 32u) : baseInterval;
+    }
+
     uint32_t ggpoBaseInterval()
     {
         const char *env = std::getenv("PS2X_GGPO_BASE_INTERVAL");
@@ -1126,7 +1140,7 @@ bool Ps2GgpoSession::onSaveGameState(unsigned char **buffer, int *len, int *chec
     slot->frame = f;
     GameState &state = slot->state;
     const bool useDelta = ggpoDeltaSaveEnabled();
-    const bool isBase = useDelta && (f % _baseInterval) == 0u;
+    const bool isBase = useDelta && (f % ggpoAnchorInterval(_baseInterval)) == 0u;
     const bool dbg = ggpoDebugEnabled();
     uint32_t dbgPages = 0;
     if (useDelta && isBase)
