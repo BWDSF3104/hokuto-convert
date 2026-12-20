@@ -467,6 +467,14 @@
 
 **実測・棄却（`vuscratch_ab_1`・両 arm clean）**: 決定論ゲート 3/3 PASS（mismatch=0）だが `[save-prof]` remainder ON **342-345µs** vs OFF **329-334µs** — **効果なし**（battle 中は scratchpad/VU data が毎フレーム書かれて dirty フラグ常時 ON・VU code generation も変化）。**判定: 棄却・実装 revert 済み（nested 変更を `git checkout` で取り消し）**。教訓の追加: pre-capture フラグ方式でも、battle 中に常時書かれるセクションは skip が発火しない（owned のように「内容不変＋書込み多発」のみ有効）。
 
+#### 6.28 次候補: IopCdvd 静的部（nodes＋metadataSectors）skip（2026-12-20 04:56 JST・設計事前記録）
+
+**選定根拠**: §6.23/§6.26 の教訓（pre-capture フラグ由来・内容不変のみ有効）に適合する残余。`IopCdvd::Impl` の `nodes`／`metadataSectors` は boot 時の ISO スキャン／ディスクリプタ解析でのみ構築され（変異箇所は 215・571-599・648-689 のみ＋restore 444-462）、battle 窓では 0/300 フレーム変化なし（remProf・cdvdNodes 18KB）。スカラー部（currentLsn/lastError/streamFlag 等）は変化するため capture 対象から分離する。
+
+**設計**: `PS2X_IOP_CDVD_DELTA`（presence・cached・既定 OFF）。`IopCdvd::Impl` に `bool m_staticDirty`（構築箇所で立てる・capture 時に消費・restore 時に dirty 化）。`captureState` はフラグ未立てのとき `nodes`／`metadataSectors` を空にし、スナップショット側 `IopCdvdSnapshot` に `bool staticPresent` を追加（既定 true＝安全側）。`restoreState` は `staticPresent` のときのみ nodes/metadataSectors を復元。見込み削減量: **~2-3µs/save＋restore 側同オーダー**（小さいが、変異箇所が列挙可能な完全網羅）。判定基準（事前固定）: dev A/B（ON vs OFF・rollback 誘発レシピ・target 8500・`PS2X_SAVE_PROFILE=1`＋`PS2X_LOAD_PROF=1`・実 battle 窓 2995）で (a) 両 arm clean (b) ゲート 3/3 PASS (c) `[save-prof]` iopSubsystem avg ON ≤ OFF。合格なら既定 OFF 維持・採用候補（朝報告へ）・judge 再確認。なお semantic-only ring・IOP サブ構造 dirty 追跡は多日設計として本候補のスコープ外。
+
+**実測（`cdvd_delta_ab_1`・nested `fbb9673`・両 arm clean・N=60 既定）**: **決定論ゲート 3/3 PASS**（mismatch=0）。`[save-prof]` remainder ON **332-335µs** vs OFF **378-381µs**（-44µs・見込み 2-3µs を大幅に上回る）・saveDelta ON 454-463 vs OFF 509-514µs。**判定: 合格・既定 OFF 維持で採用**（推奨: 既定 ON 化・朝報告へ）。judge 再確認は `cdvd_delta_judge_114`（修正済みポーラーで実証兼用）完了後。mirror は `iop_cdvd.cpp` のみ（`iop_state.h` は mirror 非追跡のため nested のみ）。
+
 #### 6.27 次候補: codeRegions modified遷移フラグ skip（2026-12-20 03:44 JST・設計事前記録）
 
 **選定根拠**: §6.23/§6.26 の教訓（pre-capture フラグ由来のみ有効・「内容不変＋書込み多発」のみ有効）に適合する残余。`PS2Memory::markModified` はコード領域への書き込みで `modified` ビットを 0→1 にするが、battle 窓では **0/300 フレームで変化しない**（remProf）。現行 capture は毎 save `codeRegions` 全コピー（save-prof 14-15µs/save）＋restore 側同オーダー。
