@@ -467,6 +467,14 @@
 
 **実測・棄却（`vuscratch_ab_1`・両 arm clean）**: 決定論ゲート 3/3 PASS（mismatch=0）だが `[save-prof]` remainder ON **342-345µs** vs OFF **329-334µs** — **効果なし**（battle 中は scratchpad/VU data が毎フレーム書かれて dirty フラグ常時 ON・VU code generation も変化）。**判定: 棄却・実装 revert 済み（nested 変更を `git checkout` で取り消し）**。教訓の追加: pre-capture フラグ方式でも、battle 中に常時書かれるセクションは skip が発火しない（owned のように「内容不変＋書込み多発」のみ有効）。
 
+#### 6.27 次候補: codeRegions modified遷移フラグ skip（2026-12-20 03:44 JST・設計事前記録）
+
+**選定根拠**: §6.23/§6.26 の教訓（pre-capture フラグ由来のみ有効・「内容不変＋書込み多発」のみ有効）に適合する残余。`PS2Memory::markModified` はコード領域への書き込みで `modified` ビットを 0→1 にするが、battle 窓では **0/300 フレームで変化しない**（remProf）。現行 capture は毎 save `codeRegions` 全コピー（save-prof 14-15µs/save）＋restore 側同オーダー。
+
+**設計**: `PS2X_CODEREGION_DELTA`（presence・cached・既定 OFF）。`PS2Memory` に `m_codeRegionsDirty`（`markModified` で 0→1 遷移時のみ立てる・capture 時に消費）。`saveStateRemainder` はフラグ未立てのとき `codeRegions` を空にし `remSectMask` bit32 を立てない（§6.26 と同型の mask 復活・既定 0xFF）。`restoreStateExceptRdram` は bit32 が立ったときのみ復元。見込み削減量: **~14µs/save＋restore 側同オーダー**（小さいが pre-capture フラグ方式・owned と同型）。判定基準（事前固定）: dev A/B（ON vs OFF・rollback 誘発レシピ・target 8500・`PS2X_SAVE_PROFILE=1`＋`PS2X_LOAD_PROF=1`・実 battle 窓 2995）で (a) 両 arm clean (b) ゲート 3/3 PASS (c) `[save-prof]` codeRegions ON < OFF かつ remainder avg ON ≤ OFF。合格なら既定 OFF 維持・採用候補（朝報告へ）・judge 再確認。
+
+**実測（`coderegion_ab_1`・nested `3118fb1`・両 arm clean）**: **決定論ゲート 3/3 PASS**（mismatch=0）。`[save-prof]` remainder ON **317-319µs** vs OFF **347-350µs**（-30µs・見込み 14µs を上回る）・saveDelta ON 430-433 vs OFF 468-473µs。**判定: 合格・既定 OFF 維持で採用**（推奨: 既定 ON 化・朝報告へ）。judge 再確認は次工程。
+
 #### 6.10 semantic rollback harness 回帰確認（2026-12-20 04:55 JST・現行 dev exe）
 
 - **構成**: `docs/ai/tmp/semantic_rollback_regress.ps1`（v5 recipe＋`PS2X_SEMANTIC_ROLLBACK_TEST=1`・T=7100 K=16・asset 4400・dev exe＝SPU2 既定 ON＋page-diff 既定 ON＋probes＋fade 含む現行変更）。
