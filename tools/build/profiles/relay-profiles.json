@@ -1494,6 +1494,45 @@
                                                              "build-manifests\\main_release_ltcg_114_build.json"
                                                          ]
                                        },
+    "unified-release-ltcg-pgo-gen-114":  {
+                                            "workRoot":  "C:\\Build\\HokutoConvert",
+                                            "runOnly":  false,
+                                            "jobIsolation":  false,
+                                            "buildDir":  "scratch\\build\\PS2Recomp_unified_release_ltcg_pgo_gen_114",
+                                            "configureCommand":  "powershell -NoProfile -ExecutionPolicy Bypass -File tools\\build\\vs_main_release_ltcg.ps1 -Mode configure -BuildDir scratch\\build\\PS2Recomp_unified_release_ltcg_pgo_gen_114 -LinkerFlagsRelease \"/DEBUG:FULL /MAP /LTCG /OPT:REF /OPT:ICF /GENPROFILE /PROFILE:\\\"C:\\Build\\HokutoConvert\\scratch\\pgo_profile\\\"\"",
+                                            "buildCommand":  "powershell -NoProfile -ExecutionPolicy Bypass -File tools\\build\\vs_main_release_ltcg.ps1 -Mode build -BuildDir scratch\\build\\PS2Recomp_unified_release_ltcg_pgo_gen_114 -Slug main_release_ltcg_pgo_gen_114_build",
+                                            "artifacts":  [
+                                                             "scratch\\build\\PS2Recomp_unified_release_ltcg_pgo_gen_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe",
+                                                             "scratch\\build\\PS2Recomp_unified_release_ltcg_pgo_gen_114\\ps2xRuntime\\Release\\ps2EntryRunner.manifest.json",
+                                                             "build-manifests\\main_release_ltcg_pgo_gen_114_build.json"
+                                                         ]
+                                        },
+    "unified-release-ltcg-pgo-use-114":  {
+                                            "workRoot":  "C:\\Build\\HokutoConvert",
+                                            "runOnly":  false,
+                                            "jobIsolation":  false,
+                                            "buildDir":  "scratch\\build\\PS2Recomp_unified_release_ltcg_pgo_use_114",
+                                            "configureCommand":  "powershell -NoProfile -ExecutionPolicy Bypass -File tools\\build\\vs_main_release_ltcg.ps1 -Mode configure -BuildDir scratch\\build\\PS2Recomp_unified_release_ltcg_pgo_use_114 -LinkerFlagsRelease \"/DEBUG:FULL /MAP /LTCG /OPT:REF /OPT:ICF /USEPROFILE /PROFILE:\\\"C:\\Build\\HokutoConvert\\scratch\\pgo_profile\\\"\"",
+                                            "buildCommand":  "powershell -NoProfile -ExecutionPolicy Bypass -File tools\\build\\vs_main_release_ltcg.ps1 -Mode build -BuildDir scratch\\build\\PS2Recomp_unified_release_ltcg_pgo_use_114 -Slug main_release_ltcg_pgo_use_114_build",
+                                            "artifacts":  [
+                                                             "scratch\\build\\PS2Recomp_unified_release_ltcg_pgo_use_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe",
+                                                             "scratch\\build\\PS2Recomp_unified_release_ltcg_pgo_use_114\\ps2xRuntime\\Release\\ps2EntryRunner.manifest.json",
+                                                             "build-manifests\\main_release_ltcg_pgo_use_114_build.json"
+                                                         ]
+                                        },
+    "unified-release-ltcg-otopt-114":  {
+                                          "workRoot":  "C:\\Build\\HokutoConvert",
+                                          "runOnly":  false,
+                                          "jobIsolation":  false,
+                                          "buildDir":  "scratch\\build\\PS2Recomp_unified_release_ltcg_otopt_114",
+                                          "configureCommand":  "powershell -NoProfile -ExecutionPolicy Bypass -File tools\\build\\vs_main_release_ltcg.ps1 -Mode configure -BuildDir scratch\\build\\PS2Recomp_unified_release_ltcg_otopt_114 -CxxFlagsRelease \"/Zi /Ot /Ob2 /Oi /GL /Gy /Gw /GF /Zc:inline /fp:fast /DNDEBUG /arch:AVX2 /GS- /Qspectre-\"",
+                                          "buildCommand":  "powershell -NoProfile -ExecutionPolicy Bypass -File tools\\build\\vs_main_release_ltcg.ps1 -Mode build -BuildDir scratch\\build\\PS2Recomp_unified_release_ltcg_otopt_114 -Slug main_release_ltcg_otopt_114_build",
+                                          "artifacts":  [
+                                                           "scratch\\build\\PS2Recomp_unified_release_ltcg_otopt_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe",
+                                                           "scratch\\build\\PS2Recomp_unified_release_ltcg_otopt_114\\ps2xRuntime\\Release\\ps2EntryRunner.manifest.json",
+                                                           "build-manifests\\main_release_ltcg_otopt_114_build.json"
+                                                       ]
+                                        },
     "c1b1-ver-loopback-114":  {
                                   "workRoot":  "C:\\Build\\HokutoConvert",
                                   "runOnly":  true,

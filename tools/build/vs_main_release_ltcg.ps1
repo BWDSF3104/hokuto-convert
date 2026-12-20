@@ -6,7 +6,11 @@ param(
     [int]$Parallel = 4,
     [switch]$SkipVendorCleanCheck,
     # Manifest slug for the post-build provenance step (repo copy build-manifests/<slug>.json).
-    [string]$Slug = "main_release_ltcg_build"
+    [string]$Slug = "main_release_ltcg_build",
+    # Flag overrides for diagnostic variants (PGO / /Ot trials). Defaults are
+    # the canonical recipe; changing them does not alter the default build.
+    [string]$CxxFlagsRelease = "/Zi /O2 /Ob2 /Oi /GL /Gy /Gw /GF /Zc:inline /fp:fast /DNDEBUG /arch:AVX2 /GS- /Qspectre-",
+    [string]$LinkerFlagsRelease = "/DEBUG:FULL /MAP /LTCG /OPT:REF /OPT:ICF"
 )
 
 # Main-side Release LTCG (VS 2022) wrapper (2026-12-14).
@@ -49,8 +53,8 @@ if ($Mode -eq "configure" -or -not (Test-Path -LiteralPath (Join-Path $BuildDir 
         "-B", $BuildDir,
         "-G", "Visual Studio 17 2022",
         "-DCMAKE_BUILD_TYPE=Release",
-        "-DCMAKE_CXX_FLAGS_RELEASE=/Zi /O2 /Ob2 /Oi /GL /Gy /Gw /GF /Zc:inline /fp:fast /DNDEBUG /arch:AVX2 /GS- /Qspectre-",
-        "-DCMAKE_EXE_LINKER_FLAGS_RELEASE=/DEBUG:FULL /MAP /LTCG /OPT:REF /OPT:ICF",
+        "-DCMAKE_CXX_FLAGS_RELEASE=$CxxFlagsRelease",
+        "-DCMAKE_EXE_LINKER_FLAGS_RELEASE=$LinkerFlagsRelease",
         "-DPS2X_ENABLE_AGRESSIVE_LOGS=ON",
         "-DPS2X_ENABLE_DEBUG_UI=ON",
         "-DPS2X_ENABLE_FFMPEG=ON",
