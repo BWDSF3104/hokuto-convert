@@ -3118,8 +3118,41 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
     // t2 just after. (t2-t1) is inclusive of any nested dispatchGuestBranch, so
     // the per-PC sums double-count nested time; the mechanism-only split is
     // (t1-t0) accumulated globally below. Plain stores: distribution data only.
-    const uint64_t ppcT1 = ppcSample ? ps2FrameProf::nowNs() : 0u;
+    // PS2X_PERF_PC_TIME_EXCL probe: exclusive (child-subtracted) time. A
+    // thread_local stack accumulates each direct child's (t2-t1) into its
+    // parent frame when the gate is on; accumulation stays 1-of-61 sampled
+    // parents. OFF: one cached bool check, no stack, no extra nowNs.
+    static thread_local std::vector<uint64_t> ppcExclStack;
+    const bool ppcExcl = ps2FrameProf::perfPcTimeExclEnabled();
+    const uint64_t ppcT1 = (ppcSample || ppcExcl) ? ps2FrameProf::nowNs() : 0u;
+    if (ppcExcl)
+    {
+        ppcExclStack.push_back(0u);
+    }
     targetFn(rdram, ctx, this);
+    if (ppcExcl)
+    {
+        const uint64_t ppcT2x = ps2FrameProf::nowNs();
+        const uint64_t total = ppcT2x - ppcT1;
+        const uint64_t childNs = ppcExclStack.back();
+        ppcExclStack.pop_back();
+        if (!ppcExclStack.empty())
+        {
+            ppcExclStack.back() += total;
+        }
+        if (ppcSample)
+        {
+            const uint64_t excl = total - childNs;
+            ps2FrameProf::gPerfBranchExclNs += excl;
+            ++ps2FrameProf::gPerfBranchExclSamples;
+            if (targetPc >= 0x100000u && targetPc < 0x39B100u)
+            {
+                const uint32_t ppcSlot = (targetPc - 0x100000u) >> 2;
+                ps2FrameProf::gPerfPcExclNs[ppcSlot] += excl;
+                ++ps2FrameProf::gPerfPcExclSamples[ppcSlot];
+            }
+        }
+    }
     if (ppcSample)
     {
         const uint64_t ppcT2 = ps2FrameProf::nowNs();

@@ -51,6 +51,48 @@ namespace ps2FrameProf
     std::atomic<uint64_t> gIopFlushCalls{0};
     std::atomic<uint64_t> gIopFlushNs{0};
     std::atomic<uint64_t> gIopFlushSamples{0};
+    // P2->P1->P3 perf-probe counters (runbook §2). P1 phase sampling: call
+    // indices are executor-thread-only (plain); ns/sample totals are relaxed
+    // atomics written on 1-of-61 sampled calls. P2 battle snapshot of the
+    // FRAME_PROF transfer+GS accumulators (see markStepDeepBattleEntry).
+    uint64_t gPerfDispatchCallIdx = 0;
+    std::atomic<uint64_t> gPerfDispatchNs{0};
+    std::atomic<uint64_t> gPerfDispatchSamples{0};
+    uint64_t gPerfIdleCallIdx = 0;
+    std::atomic<uint64_t> gPerfIdleNs{0};
+    std::atomic<uint64_t> gPerfIdleSamples{0};
+    uint64_t gPerfBattleVifGifNs = 0;
+    uint64_t gPerfBattleGsCallerNs = 0;
+
+    // --- PS2X_PERF_PC_TIME per-PC dispatch-time probe (task
+    // --- 2026-12-18-dispatch-optimization-investigation, 2026-12-18) ---------
+    // Plain arrays (game/executor-thread writer; benign races, distribution data
+    // only — same policy as gStepDeepDispatchHist). Slot = (pc-0x100000)>>2.
+    uint64_t gPerfPcFnNs[kPerfPcTimeSlots] = {};
+    uint32_t gPerfPcFnSamples[kPerfPcTimeSlots] = {};
+    uint64_t gPerfPcFnNsBattle[kPerfPcTimeSlots] = {};
+    uint32_t gPerfPcFnSamplesBattle[kPerfPcTimeSlots] = {};
+    uint64_t gPerfBranchCallIdx = 0;
+    uint64_t gPerfBranchPreNs = 0;
+    uint32_t gPerfBranchPreSamples = 0;
+    uint64_t gPerfBranchFnNs = 0;
+    uint32_t gPerfBranchFnSamples = 0;
+    uint64_t gPerfPcExclNs[kPerfPcTimeSlots] = {};
+    uint32_t gPerfPcExclSamples[kPerfPcTimeSlots] = {};
+    uint64_t gPerfPcExclNsBattle[kPerfPcTimeSlots] = {};
+    uint32_t gPerfPcExclSamplesBattle[kPerfPcTimeSlots] = {};
+    uint64_t gPerfBranchExclNs = 0;
+    uint32_t gPerfBranchExclSamples = 0;
+    uint64_t gPerfBranchExclNsBattle = 0;
+    uint32_t gPerfBranchExclSamplesBattle = 0;
+    // Battle-entry snapshots of the mechanism/function totals (cpp-local; the
+    // dump reports the battle-window delta so boot/state-load is excluded,
+    // consistent with the per-PC fnBattle delta).
+    uint64_t gPerfBranchPreNsBattle = 0;
+    uint32_t gPerfBranchPreSamplesBattle = 0;
+    uint64_t gPerfBranchFnNsBattle = 0;
+    uint32_t gPerfBranchFnSamplesBattle = 0;
+    bool gPerfPcTimeBattleMarked = false;
     // C1 build 2 flush R counters (incremented in ps2_memory.cpp flushEeTimerCycles;
     // array size matches PS2Memory::EeTimerFlushTrigger::kEeTimerFlushTriggerCount).
     std::atomic<uint64_t> gEeLazyFlushByTrigger[6]{};
@@ -220,6 +262,7 @@ namespace ps2FrameProf
             std::cerr << "[step-prof] dispatch total n=" << dispCalls
                       << " iopFlush total n=" << iopCalls
                       << " avg_us=" << (iopSamples != 0u ? iopNs / iopSamples / 1000u : 0u)
+                      << " avg_ns=" << (iopSamples != 0u ? iopNs / iopSamples : 0u)
                       << " samples=" << iopSamples;
             if (gSaveProfileBattle.dispatchCalls != 0u || gSaveProfileBattle.eeTimerCalls != 0u)
             {
@@ -229,7 +272,8 @@ namespace ps2FrameProf
                 const uint64_t bwIopNs = iopNs - gSaveProfileBattle.iopFlushNs;
                 std::cerr << " | battle dispatch n=" << bwDisp
                           << " iopFlush n=" << bwIop
-                          << " avg_us=" << (bwIopSamples != 0u ? bwIopNs / bwIopSamples / 1000u : 0u);
+                          << " avg_us=" << (bwIopSamples != 0u ? bwIopNs / bwIopSamples / 1000u : 0u)
+                          << " avg_ns=" << (bwIopSamples != 0u ? bwIopNs / bwIopSamples : 0u);
             }
             std::cerr << std::endl;
         }
@@ -296,7 +340,138 @@ namespace ps2FrameProf
             std::lock_guard<std::mutex> lock(gRpcMapMutex);
             gRpcMapBattle = gRpcMap;
         }
+        // P2: battle-entry snapshot of the FRAME_PROF transfer+GS accumulators
+        // (meaningful when PS2X_FRAME_PROF=1; the dump reports the battle delta
+        // so the transfer+GS point is resolved without the boot/state-load bias).
+        gPerfBattleVifGifNs = gVifGifNs.load(std::memory_order_relaxed);
+        gPerfBattleGsCallerNs = gGsCallerNs.load(std::memory_order_relaxed);
         gStepDeepBattleMarked = true;
+    }
+
+    void markPerfPcTimeBattleEntry()
+    {
+        if (!perfPcTimeEnabled() && !perfPcTimeExclEnabled())
+            return;
+        std::memcpy(gPerfPcFnNsBattle, gPerfPcFnNs, sizeof(gPerfPcFnNs));
+        std::memcpy(gPerfPcFnSamplesBattle, gPerfPcFnSamples, sizeof(gPerfPcFnSamples));
+        gPerfBranchPreNsBattle = gPerfBranchPreNs;
+        gPerfBranchPreSamplesBattle = gPerfBranchPreSamples;
+        gPerfBranchFnNsBattle = gPerfBranchFnNs;
+        gPerfBranchFnSamplesBattle = gPerfBranchFnSamples;
+        if (perfPcTimeExclEnabled())
+        {
+            std::memcpy(gPerfPcExclNsBattle, gPerfPcExclNs, sizeof(gPerfPcExclNs));
+            std::memcpy(gPerfPcExclSamplesBattle, gPerfPcExclSamples, sizeof(gPerfPcExclSamples));
+            gPerfBranchExclNsBattle = gPerfBranchExclNs;
+            gPerfBranchExclSamplesBattle = gPerfBranchExclSamples;
+        }
+        gPerfPcTimeBattleMarked = true;
+    }
+
+    void dumpPerfPcTime()
+    {
+        if (!perfPcTimeEnabled() && !perfPcTimeExclEnabled())
+            return;
+        if (perfPcTimeEnabled())
+        {
+        const bool marked = gPerfPcTimeBattleMarked;
+        std::vector<std::pair<uint64_t, uint32_t>> pt(kPerfPcTimeSlots);
+        uint64_t fnTotal = 0;
+        uint64_t fnBattle = 0;
+        uint64_t sampleTotal = 0;
+        uint64_t sampleBattle = 0;
+        for (uint32_t i = 0; i < kPerfPcTimeSlots; ++i)
+        {
+            const uint64_t cur = gPerfPcFnNs[i];
+            fnTotal += cur;
+            const uint64_t d = marked ? (cur - gPerfPcFnNsBattle[i]) : cur;
+            pt[i] = {d, i};
+            fnBattle += d;
+            const uint32_t scur = gPerfPcFnSamples[i];
+            sampleTotal += scur;
+            sampleBattle += marked ? (scur - gPerfPcFnSamplesBattle[i]) : scur;
+        }
+        const uint64_t preNs = marked ? (gPerfBranchPreNs - gPerfBranchPreNsBattle) : gPerfBranchPreNs;
+        const uint32_t preSamples = marked ? (gPerfBranchPreSamples - gPerfBranchPreSamplesBattle) : gPerfBranchPreSamples;
+        const uint64_t fnNs = marked ? (gPerfBranchFnNs - gPerfBranchFnNsBattle) : gPerfBranchFnNs;
+        const uint32_t fnSamples = marked ? (gPerfBranchFnSamples - gPerfBranchFnSamplesBattle) : gPerfBranchFnSamples;
+        std::cerr << "[step-deep] pc_time total_ns=" << fnTotal
+                  << " battle_ns=" << fnBattle
+                  << " window=" << (marked ? "battle" : "cumulative(no-battle-mark)")
+                  << " samples_total=" << sampleTotal
+                  << " samples_battle=" << sampleBattle
+                  << " branch_pre_ns=" << preNs
+                  << " branch_pre_samples=" << preSamples
+                  << " branch_fn_ns=" << fnNs
+                  << " branch_fn_samples=" << fnSamples
+                  << std::endl;
+        const uint32_t topN = std::min<uint32_t>(48u, kPerfPcTimeSlots);
+        std::nth_element(pt.begin(), pt.begin() + (topN - 1u), pt.end(),
+                         [](const std::pair<uint64_t, uint32_t> &a, const std::pair<uint64_t, uint32_t> &b)
+                         { return a.first > b.first; });
+        std::sort(pt.begin(), pt.begin() + topN,
+                  [](const std::pair<uint64_t, uint32_t> &a, const std::pair<uint64_t, uint32_t> &b)
+                  { return a.first > b.first; });
+        for (uint32_t i = 0; i < topN; ++i)
+        {
+            if (pt[i].first == 0u)
+                break;
+            const uint32_t slot = pt[i].second;
+            const uint32_t sc = marked ? (gPerfPcFnSamples[slot] - gPerfPcFnSamplesBattle[slot])
+                                       : gPerfPcFnSamples[slot];
+            std::cerr << "[step-deep] pc_time_top pc=0x" << std::hex << (0x100000u + (slot << 2))
+                      << std::dec << " ns=" << pt[i].first
+                      << " samples=" << sc
+                      << " share=" << (fnBattle != 0u ? static_cast<double>(pt[i].first) * 100.0 / static_cast<double>(fnBattle) : 0.0)
+                      << "%" << std::endl;
+        }
+        } // perfPcTimeEnabled()
+        if (perfPcTimeExclEnabled())
+        {
+            const bool markedEx = gPerfPcTimeBattleMarked;
+            std::vector<std::pair<uint64_t, uint32_t>> px(kPerfPcTimeSlots);
+            uint64_t exclTotal = 0;
+            uint64_t exclBattle = 0;
+            uint64_t exclSamplesBattle = 0;
+            for (uint32_t i = 0; i < kPerfPcTimeSlots; ++i)
+            {
+                const uint64_t cur = gPerfPcExclNs[i];
+                exclTotal += cur;
+                const uint64_t d = markedEx ? (cur - gPerfPcExclNsBattle[i]) : cur;
+                px[i] = {d, i};
+                exclBattle += d;
+                exclSamplesBattle += markedEx ? (gPerfPcExclSamples[i] - gPerfPcExclSamplesBattle[i]) : gPerfPcExclSamples[i];
+            }
+            const uint64_t exclNs = markedEx ? (gPerfBranchExclNs - gPerfBranchExclNsBattle) : gPerfBranchExclNs;
+            const uint32_t exclSamples = markedEx ? (gPerfBranchExclSamples - gPerfBranchExclSamplesBattle) : gPerfBranchExclSamples;
+            std::cerr << "[step-deep] pc_excl total_ns=" << exclTotal
+                      << " battle_ns=" << exclBattle
+                      << " window=" << (markedEx ? "battle" : "cumulative(no-battle-mark)")
+                      << " samples_battle=" << exclSamplesBattle
+                      << " branch_excl_ns=" << exclNs
+                      << " branch_excl_samples=" << exclSamples
+                      << std::endl;
+            const uint32_t topEx = std::min<uint32_t>(48u, kPerfPcTimeSlots);
+            std::nth_element(px.begin(), px.begin() + (topEx - 1u), px.end(),
+                             [](const std::pair<uint64_t, uint32_t> &a, const std::pair<uint64_t, uint32_t> &b)
+                             { return a.first > b.first; });
+            std::sort(px.begin(), px.begin() + topEx,
+                      [](const std::pair<uint64_t, uint32_t> &a, const std::pair<uint64_t, uint32_t> &b)
+                      { return a.first > b.first; });
+            for (uint32_t i = 0; i < topEx; ++i)
+            {
+                if (px[i].first == 0u)
+                    break;
+                const uint32_t slot = px[i].second;
+                const uint32_t sc = markedEx ? (gPerfPcExclSamples[slot] - gPerfPcExclSamplesBattle[slot])
+                                             : gPerfPcExclSamples[slot];
+                std::cerr << "[step-deep] pc_excl_top pc=0x" << std::hex << (0x100000u + (slot << 2))
+                          << std::dec << " ns=" << px[i].first
+                          << " samples=" << sc
+                          << " share=" << (exclBattle != 0u ? static_cast<double>(px[i].first) * 100.0 / static_cast<double>(exclBattle) : 0.0)
+                          << "%" << std::endl;
+            }
+        }
     }
 
     void dumpStepDeep()
@@ -427,9 +602,36 @@ namespace ps2FrameProf
         // FRAME_PROF accumulators (only meaningful when PS2X_FRAME_PROF=1).
         if (enabled())
         {
-            std::cerr << "[step-deep] frame_prof vifgif_ns=" << gVifGifNs.load(std::memory_order_relaxed)
-                      << " gscaller_ns=" << gGsCallerNs.load(std::memory_order_relaxed)
+            const uint64_t vifgif = gVifGifNs.load(std::memory_order_relaxed);
+            const uint64_t gscaller = gGsCallerNs.load(std::memory_order_relaxed);
+            std::cerr << "[step-deep] frame_prof vifgif_ns=" << vifgif
+                      << " gscaller_ns=" << gscaller
                       << " (cumulative)" << std::endl;
+            // P2: battle-window delta (boot/state-load excluded) -> the
+            // transfer+GS point (runbook §2.1). point ms/F = total_ns/1e6/
+            // battle_frames, computed by the analysis from runner-log frames.
+            if (marked && (gPerfBattleVifGifNs != 0 || gPerfBattleGsCallerNs != 0))
+            {
+                const uint64_t bwVifGif = vifgif - gPerfBattleVifGifNs;
+                const uint64_t bwGsCaller = gscaller - gPerfBattleGsCallerNs;
+                std::cerr << "[step-deep] frame_prof_battle vifgif_ns=" << bwVifGif
+                          << " gscaller_ns=" << bwGsCaller
+                          << " total_ns=" << (bwVifGif + bwGsCaller)
+                          << " (battle-delta)" << std::endl;
+            }
+        }
+        // P1: scheduler dispatch vs idle phase sampling (PS2X_PERF_PROBE=1).
+        // Raw counters; ms/F + width are computed by the analysis script from
+        // the runner-log frame counts (runbook §2.5 / perf_probe_judge.py).
+        if (perfProbeEnabled())
+        {
+            std::cerr << "[step-deep] perf_phase dispatch_ns=" << gPerfDispatchNs.load(std::memory_order_relaxed)
+                      << " dispatch_samples=" << gPerfDispatchSamples.load(std::memory_order_relaxed)
+                      << " dispatch_call_idx=" << gPerfDispatchCallIdx
+                      << " idle_ns=" << gPerfIdleNs.load(std::memory_order_relaxed)
+                      << " idle_samples=" << gPerfIdleSamples.load(std::memory_order_relaxed)
+                      << " idle_call_idx=" << gPerfIdleCallIdx
+                      << std::endl;
         }
     }
 }

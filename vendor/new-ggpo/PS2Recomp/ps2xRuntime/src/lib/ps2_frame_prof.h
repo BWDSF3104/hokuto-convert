@@ -147,6 +147,100 @@ namespace ps2FrameProf
         return v;
     }
 
+    // PS2X_PERF_PROBE=1: P2->P1->P3 perf-probe sampling (runbook
+    // docs/ai/reference/semantic-evidence-probe-runbook.md §2). Complements the
+    // STEP_DEEP/SAVE_PROFILE counters with (P1) scheduler dispatch vs idle phase
+    // sampling. Inert unless the env is set (one cached bool); roll back = remove
+    // instrumentation. Probe-only; remove before any judgment (Release LTCG) build.
+    inline bool perfProbeEnabled()
+    {
+        static const bool v = []()
+        {
+            const char *e = std::getenv("PS2X_PERF_PROBE");
+            return e != nullptr && e[0] != '\0' && e[0] != '0';
+        }();
+        return v;
+    }
+
+    // P1 phase sampling. Call indices are executor-thread-only writers (plain
+    // non-atomic; used solely for the 1-of-61 sampling decision, ~12K dispatches
+    // per frame so an atomic per call would breach the 3% overhead budget). The
+    // ns/sample totals are relaxed atomics written only on sampled calls
+    // (~1/61, cheap) and read once by the end-of-run dump.
+    extern uint64_t gPerfDispatchCallIdx;
+    extern std::atomic<uint64_t> gPerfDispatchNs;
+    extern std::atomic<uint64_t> gPerfDispatchSamples;
+    extern uint64_t gPerfIdleCallIdx;
+    extern std::atomic<uint64_t> gPerfIdleNs;
+    extern std::atomic<uint64_t> gPerfIdleSamples;
+
+    // PS2X_PERF_PC_TIME=1: per-PC dispatch-time probe (task
+    // 2026-12-18-dispatch-optimization-investigation, 2026-12-18). Times the
+    // nested targetFn(...) call inside PS2Runtime::dispatchGuestBranch per guest
+    // target PC (sampled 1-of-61), plus the dispatchGuestBranch pre-target
+    // mechanism overhead (entry -> just before targetFn). Splits the step's
+    // dominant dispatch phase into candidate B (dispatch/call mechanism) vs
+    // candidate C (hot guest function). dispatchGuestBranch is the cross-function
+    // call/jump chokepoint that executes the nested target via
+    // lookupFunction(targetPc)+targetFn(...); the recompiled guest functions are
+    // whole-function (internal branches are native goto), so the hot functions
+    // ranked by the STEP_DEEP dispatch histogram are dispatchGuestBranch targets.
+    // Inert unless the env is set (one cached bool). Per-PC arrays use plain
+    // stores (game/executor-thread writer; benign races, distribution data only —
+    // same policy as gStepDeepDispatchHist). Probe-only; remove before any
+    // judgment (Release LTCG) build, same policy as the blocks above.
+    inline bool perfPcTimeEnabled()
+    {
+        static const bool v = []()
+        {
+            const char *e = std::getenv("PS2X_PERF_PC_TIME");
+            return e != nullptr && e[0] != '\0' && e[0] != '0';
+        }();
+        return v;
+    }
+
+    // PS2X_PERF_PC_TIME_EXCL=1 (diagnostic, default OFF): exclusive (child-
+    // subtracted) targetFn time per PC. A thread_local stack in
+    // dispatchGuestBranch tracks every nested call when the gate is on (2
+    // nowNs per call, probe-only); accumulation stays 1-of-61 sampled
+    // parents. Inert when unset (one cached bool).
+    inline bool perfPcTimeExclEnabled()
+    {
+        static const bool v = []()
+        {
+            const char *e = std::getenv("PS2X_PERF_PC_TIME_EXCL");
+            return e != nullptr && e[0] != '\0' && e[0] != '0';
+        }();
+        return v;
+    }
+    // Same ELF guest-code window as kStepDeepDispatchSlots (defined in the
+    // dispatch-histogram block below); the expression is inlined here because
+    // this block precedes that definition.
+    constexpr uint32_t kPerfPcTimeSlots = (0x39B100u - 0x100000u) >> 2; // 683072
+    extern uint64_t gPerfPcExclNs[kPerfPcTimeSlots];
+    extern uint32_t gPerfPcExclSamples[kPerfPcTimeSlots];
+    extern uint64_t gPerfPcExclNsBattle[kPerfPcTimeSlots];
+    extern uint32_t gPerfPcExclSamplesBattle[kPerfPcTimeSlots];
+    extern uint64_t gPerfBranchExclNs;
+    extern uint32_t gPerfBranchExclSamples;
+    // Inclusive targetFn(...) time per guest target PC (ns) and its sample count.
+    extern uint64_t gPerfPcFnNs[kPerfPcTimeSlots];
+    extern uint32_t gPerfPcFnSamples[kPerfPcTimeSlots];
+    // Battle-entry snapshots (dump reports the battle-window delta).
+    extern uint64_t gPerfPcFnNsBattle[kPerfPcTimeSlots];
+    extern uint32_t gPerfPcFnSamplesBattle[kPerfPcTimeSlots];
+    // dispatchGuestBranch mechanism overhead (entry -> pre-targetFn), global
+    // (target-independent), sampled 1-of-61. Pre = candidate-B domain; the
+    // targetFn time is the candidate-C domain (per-PC above).
+    extern uint64_t gPerfBranchCallIdx;
+    extern uint64_t gPerfBranchPreNs;
+    extern uint32_t gPerfBranchPreSamples;
+    extern uint64_t gPerfBranchFnNs;
+    extern uint32_t gPerfBranchFnSamples;
+
+    void markPerfPcTimeBattleEntry();
+    void dumpPerfPcTime();
+
     // Dispatch per-block histogram: slot = (pc - 0x100000) >> 2 over the ELF
     // guest-code window 0x100000..0x39B100. Plain stores (game-thread-only
     // writer; benign races, distribution data only). Out-of-range targets go
@@ -202,6 +296,14 @@ namespace ps2FrameProf
         uint64_t iopFlushSamples = 0;
     };
     extern SaveProfileSnapshot gSaveProfileBattle;
+
+    // P2 battle-entry snapshot of the FRAME_PROF transfer+GS accumulators
+    // (gVifGifNs / gGsCallerNs), captured by markStepDeepBattleEntry so the
+    // dump can report the battle-window delta (boot/state-load excluded) and
+    // resolve the transfer+GS point instead of the whole-run bound. All-zero =
+    // never marked. Written on the marking thread, read once by the dump.
+    extern uint64_t gPerfBattleVifGifNs;
+    extern uint64_t gPerfBattleGsCallerNs;
 
     // Windows CPU-time sampling (implemented in ps2_frame_prof.cpp so this
     // header and ps2_runtime.cpp stay free of windows.h). proc100ns/game100ns
