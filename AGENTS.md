@@ -28,6 +28,7 @@ PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉�
    - 検証手順とゲート: `docs/TEST_STRATEGY.md`、`docs/RESEARCH_RESULTS.md`
    - ISO・BIOS 入力パス: `docs/ai/reference/external-input-paths.md`
    - Memory Bank 構成・索引: `docs/ai/memory-bank-guide.md`
+   - 実行場所と並行作業（.114 優先・待機中も並行作業）: `docs/ai/rules/dot114-first-parallel-work.md`
 4. 導線の検査: `python tools/analysis/agents_pointer_check.py`
 
 ## 置き場の原則

@@ -514,6 +514,26 @@
 
 **訂正（2026-12-20 21:28 JST・ユーザー指摘）**: 前回完了報告の「main・push 済み」は誤記。`db6a624` の push 先は **experiment ブランチ**（`experiment/r010-callback-stack-isolation`）で、**main は `603e309` のまま変化なし**。
 
+#### 6.33 exclusive timing 計装（2026-12-20 22:33〜23:14 JST・ユーザー決定 21:28 JST・自律範囲）
+
+**計装**: `PS2X_PERF_PC_TIME_EXCL`（既定 OFF・cached bool）。`dispatchGuestBranch` に thread_local スタックで直接子 dispatch の `(t2-t1)` を親へ累積し、サンプルド親（1/61）の exclusive 時間を per-PC/global に蓄積。OFF 時は bool 検査のみ（スタック・追加 nowNs なし）。battle-entry スナップショット＋`[step-deep] pc_excl`/`pc_excl_top` ダンプ追加。nested `8429f9f`・dev precheck 3回目 PASS（前2回はヘッダ順序/goto のコンパイルエラー・修正済み）。**制限**: 差し引くのは dispatchGuestBranch 経由の子のみ。生成関数の直接 C++ 呼出（callee）は差し引かず、exclusive は dispatch レベルでのみ厳密。
+
+**結果（judge `excl_judge_114` exe 57,353,216B @ 23:12:24・manifest head `8429f9f`・`pcprof_excl_judge_1`・ゲート mismatch=0・dev `pcprof_excl_dev` と一致）**: battle exclusive 合計 340.1/346.8ms（inclusive 844.7ms の ~40%）。top: `0x270150` 18.1%（1073 samples・trampoline→直接呼出 `0x270A50` switch-dispatch 大関数＝実質 callee コスト）／`0x1014e8` 17.0%（42・`sceDmaSend` stub→`submitDmaSend`・真の leaf・host DMA ペイロード）／`0x295650` 9.8%（13627・switch-dispatch 大関数）／`0x290600` 5.3%（101）／`0x290880` 4.1%（118）／`0x290fa0` 3.7%（8757）／`0x261040` 2.6%／`0x261490` 2.3%。
+
+**候補評価**: (1) `0x1014e8`/`submitDmaSend` — 期待削減は host ペイロード最適化依存（guest 置換で消えない）・決定論リスク中（DMA 状態）・`ctx->pc=r31` は wrapper 側で処理済み・規模中。GS/DMA 削減は 2026-12-19 クローズ済みのため **保留推奨**。(2) `0x270A50`/`0x295650` 等 switch-dispatch 大関数 — 期待削減は関数単位 native 置換では entry switch＋goto 網羅の全面書き直し（規模大・決定論リスク高）・`ctx->pc` 等価性は label 網羅で担保可能だが証明コスト大。**保留推奨**（direct-call 差引計装 or 関数単位解析を先に）。(3) 機構分 5.11% は候補B 実測 benefit 不在のため再追及しない。
+
+#### 6.34 load 分布 more samples（2026-12-20 23:19 JST・judge `excl_judge_114` exe・`loaddist_1` 3 run・N=60 既定＋BASE_DELTA anchor 32・rollback 誘発レシピ）
+
+**結果（seat1・`[load-prof]`）**: base n=2/1/3・avg **2842/3271/2604µs**（6 サンプル・平均 ~2918µs）／delta n=23/22/30・avg **123/113/101µs**（75 サンプル・平均 ~112µs）／semantic n=2/1/4・avg 3/8/1µs。ゲート: run1/2 mismatch=0・run3 は frame 97-100 の seat 間 4 フレーム乖離（alloc_off/jcodereg_off と同一ハッシュ＝boot 相の seat 固有差・load 非起因）。
+
+**バースト算定への反映**: depth-6 旧 n=1（5.517ms）と整合（base ~2.9ms ＋ delta ~0.11ms×~24 ≈ 5.5ms）。depth2 の load は base＋最大 31 delta ≒ **最大 ~6.3ms・典型（depth 2）~3.1ms**。現行 save 償却 ~330µs/F（saveFull n=94 avg ~3485＋saveDelta ~215µs・judge）＋step ~6.5ms で D=1 は **~16.8ms（16.67ms 境界）**・D=2 は **~25ms で未達** — depth2 到達には step 削減（dispatch 主戦場）が依然として必須で、load 側の追加削減では届かない。
+
+#### 6.35 P3 待機中の並行静的調査（2026-12-21 00:06〜・.114 優先ルール適用開始・実行場所: 静的調査のみ）
+
+- **ルール記録**: `.114 優先＋並行作業` を `docs/ai/rules/dot114-first-parallel-work.md` に恒久ルール化（ユーザー指示 2026-12-21 00:02 JST・AGENTS.md 続行手順へポインタ追加）。P3 バッチは .104 のまま完了させる（ホスト依存・移行しない）。
+- **`0x1014e8` の実質**: `sceDmaSend` wrapper は `submitDmaSend`（`Kernel/Stubs/Helpers/Support.h:1421`）へ委譲し、実コストは `mem.processPendingTransfers()`（DMA タグ処理／GS への引き渡し）＝**host 側必須 work**。wrapper 置換では削減不可・最適化対象は `processPendingTransfers` 自体（GS/DMA 領域は 2026-12-19 クローズ済み）。決定論リスク: DMA 状態の完全性が前提で、削減余地は未実測。
+- **`0x270A50` の規模**: 生成コード part_013 行 15〜48686（**約 48,700 行**・guest 範囲 0x270a50〜0x275ce0・switch-dispatch 大関数）。関数単位 native 置換は全面書き直し規模で、exclusive 計測でも callee 分離が未完（direct 呼出差引なし）のため **対象確定には direct-call 差引計装 or 関数単位解析が先**。`0x295650`/`0x290600` 等も同型の switch-dispatch 大関数。
+
 #### 6.27 次候補: codeRegions modified遷移フラグ skip（2026-12-20 03:44 JST・設計事前記録）
 
 **選定根拠**: §6.23/§6.26 の教訓（pre-capture フラグ由来のみ有効・「内容不変＋書込み多発」のみ有効）に適合する残余。`PS2Memory::markModified` はコード領域への書き込みで `modified` ビットを 0→1 にするが、battle 窓では **0/300 フレームで変化しない**（remProf）。現行 capture は毎 save `codeRegions` 全コピー（save-prof 14-15µs/save）＋restore 側同オーダー。
