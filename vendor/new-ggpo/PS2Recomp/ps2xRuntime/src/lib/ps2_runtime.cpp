@@ -6744,11 +6744,12 @@ void PS2Runtime::saveState(GameState &out)
     }
 }
 
-// PS2X_REMAINDER_DELTA (default OFF): skip the iop.owned bitmap (2MB) in the
-// per-frame remainder when unchanged since the last consuming capture; the load
-// side inherits the live bitmap via remDeltaMask bit0. Parsed once (static);
-// unset/0 => no skip, no mask, default behavior bit-identical (no allocation,
-// no comparison).
+// PS2X_REMAINDER_DELTA (default ON since user decision 2026-12-20 21:00 JST;
+// requires PS2X_REMAINDER_F1 for the skip to fire): skip the iop.owned bitmap
+// (2MB) in the per-frame remainder when unchanged since the last consuming
+// capture; the load side inherits the live bitmap via remDeltaMask bit0.
+// Parsed once (static); =0 => no skip, no mask, legacy behavior. Rollback:
+// PS2X_REMAINDER_DELTA=0 (and/or PS2X_REMAINDER_F1=0).
 namespace
 {
     bool remDeltaEnabled()
@@ -6756,7 +6757,7 @@ namespace
         static const bool enabled = []
         {
             const char *e = std::getenv("PS2X_REMAINDER_DELTA");
-            return e != nullptr && e[0] != '\0' && e[0] != '0';
+            return !(e != nullptr && e[0] == '0' && e[1] == '\0');
         }();
         return enabled;
     }
@@ -6849,15 +6850,32 @@ void PS2Runtime::saveStateRemainder(GameState &out)
         out.vu1Data.assign(mem.m_vu1Data, mem.m_vu1Data + PS2_VU1_DATA_SIZE);
     }
     mark(ps2FrameProf::kRemVuCodeData);
-    out.codeRegions.clear();
-    out.codeRegions.reserve(mem.m_codeRegions.size());
-    for (const auto &region : mem.m_codeRegions)
+    // PS2X_CODEREGION_DELTA (default ON since user decision 2026-12-20
+    // 21:00 JST, conditional on judge recheck): skip the codeRegions copy
+    // when no modified-bit transition happened since the last capture.
+    // Rollback: PS2X_CODEREGION_DELTA=0.
+    static const bool codeRegionDelta = []()
     {
-        GameState::CodeRegionSnapshot s;
-        s.start = region.start;
-        s.end = region.end;
-        s.modified = region.modified;
-        out.codeRegions.push_back(std::move(s));
+        const char *v = std::getenv("PS2X_CODEREGION_DELTA");
+        return !(v != nullptr && v[0] == '0' && v[1] == '\0');
+    }();
+    if (!codeRegionDelta || mem.takeCodeRegionsDirty())
+    {
+        out.codeRegions.clear();
+        out.codeRegions.reserve(mem.m_codeRegions.size());
+        for (const auto &region : mem.m_codeRegions)
+        {
+            GameState::CodeRegionSnapshot s;
+            s.start = region.start;
+            s.end = region.end;
+            s.modified = region.modified;
+            out.codeRegions.push_back(std::move(s));
+        }
+    }
+    else
+    {
+        out.codeRegions.clear();
+        out.remSectMask &= ~32u;
     }
     mark(ps2FrameProf::kRemCodeRegions);
 
@@ -6984,15 +7002,18 @@ void PS2Runtime::restoreStateExceptRdram(const GameState &in)
         std::memcpy(mem.m_vu1Code, in.vu1Code.data(), PS2_VU1_CODE_SIZE);
         std::memcpy(mem.m_vu1Data, in.vu1Data.data(), PS2_VU1_DATA_SIZE);
     }
-    mem.m_codeRegions.clear();
-    mem.m_codeRegions.reserve(in.codeRegions.size());
-    for (const auto &s : in.codeRegions)
+    if ((in.remSectMask & 32u) != 0u)
     {
-        PS2Memory::CodeRegion region;
-        region.start = s.start;
-        region.end = s.end;
-        region.modified = s.modified;
-        mem.m_codeRegions.push_back(std::move(region));
+        mem.m_codeRegions.clear();
+        mem.m_codeRegions.reserve(in.codeRegions.size());
+        for (const auto &s : in.codeRegions)
+        {
+            PS2Memory::CodeRegion region;
+            region.start = s.start;
+            region.end = s.end;
+            region.modified = s.modified;
+            mem.m_codeRegions.push_back(std::move(region));
+        }
     }
     // §14.2 transient-consistency restore: the snapshot carries the transient
     // transfer state (empty for the initial boot capture, mid-run populated), so
@@ -7166,7 +7187,7 @@ void PS2Runtime::saveStateDelta(GameState &out)
     }
 }
 
-void PS2Runtime::loadStateDelta(const GameState &in)
+void PS2Runtime::loadStateDelta(const GameState &in, bool applyRemainder)
 {
     // §14.1-A: apply delta rdram pages on top of the current rdram (caller
     // contract: current rdram == the delta's base state), then restore the
@@ -7187,7 +7208,30 @@ void PS2Runtime::loadStateDelta(const GameState &in)
         // §14.1-A: delta application bypasses the chokepoints — re-baseline.
         resetRdramDirtyTracking();
     }
-    restoreStateExceptRdram(in);
+    // PS2X_LOAD_CHAIN_FINAL_REMAINDER: intermediate chain deltas skip the
+    // full remainder (absolute restores overwritten by the next delta; IOP
+    // is restored separately per delta because its page-diff restore is
+    // sequential). Final delta calls with applyRemainder=true.
+    if (applyRemainder)
+    {
+        restoreStateExceptRdram(in);
+    }
+}
+
+void PS2Runtime::restoreIopSubsystemOnly(const GameState &in)
+{
+    if (m_iopSubsystem)
+    {
+        m_iopSubsystem->restoreState(in.iopState, (in.remDeltaMask & 1u) != 0u);
+    }
+}
+
+void PS2Runtime::restoreIopRamOnly(const GameState &in)
+{
+    if (m_iopSubsystem)
+    {
+        m_iopSubsystem->restoreIopRamOnly(in.iopState, (in.remDeltaMask & 1u) != 0u);
+    }
 }
 
 void PS2Runtime::resetRdramDirtyTracking()

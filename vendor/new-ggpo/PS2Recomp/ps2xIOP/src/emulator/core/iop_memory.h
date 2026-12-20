@@ -9,6 +9,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <optional>
 #include <span>
@@ -80,14 +81,82 @@ namespace ps2x::iop::detail
             }
             return read32Slow(address);
         }
+        // PS2X_IOP_RAM_PAGE_PROBE=1 (presence; default OFF): count writes per
+        // 4KB page since the last captureState for the e-2 page-diff probe.
+        // Observation only: counters are host-side diagnostics, never saved or
+        // restored, so determinism is unaffected.
+        void notePageWrite(uint32_t phys) const
+        {
+            static const bool enabled = std::getenv("PS2X_IOP_RAM_PAGE_PROBE") != nullptr;
+            if (enabled && m_pageProbeCounts.size() == RamSize / 4096u)
+            {
+                ++m_pageProbeCounts[phys >> 12u];
+                ++m_pageProbeTotalWrites;
+            }
+        }
+        // PS2X_IOP_RAM_PAGE_DIFF: default ON since 2026-12-20 (rollback =0).
+        // Mark the 4 KB page containing phys dirty so captureState copies only
+        // dirty pages. Consumed (cleared) by captureState; restore resets the
+        // set, keeping save decisions deterministic under re-sim.
+        void notePageDirty(uint32_t phys) const
+        {
+            static const bool enabled = []()
+            {
+                const char *v = std::getenv("PS2X_IOP_RAM_PAGE_DIFF");
+                return !(v != nullptr && v[0] == '0' && v[1] == '\0');
+            }();
+            if (enabled && m_pageDirty.size() == RamSize / 4096u)
+            {
+                const uint32_t page = phys >> 12u;
+                if (!m_pageDirty[page])
+                {
+                    m_pageDirty[page] = 1u;
+                    ++m_pageDirtyCount;
+                }
+            }
+        }
+        // PS2X_REMAINDER_F1 fast-path twin of markOwned (default ON since
+        // user decision 2026-12-20 21:00 JST): set m_ownedDirty only on an
+        // actual 0->1 bitmap transition; =0 keeps the unconditional flag
+        // (bit-identical legacy behavior).
+        void markOwnedFast(uint32_t phys, size_t n)
+        {
+            static const bool f1 = [] {
+                const char *e = std::getenv("PS2X_REMAINDER_F1");
+                return !(e != nullptr && e[0] == '0' && e[1] == '\0');
+            }();
+            if (f1)
+            {
+                uint8_t *const beg = m_owned.data() + phys;
+                bool changed = false;
+                for (size_t i = 0; i < n; ++i)
+                {
+                    if (beg[i] != 1u)
+                    {
+                        beg[i] = 1u;
+                        changed = true;
+                    }
+                }
+                if (changed)
+                {
+                    m_ownedDirty = true;
+                }
+            }
+            else
+            {
+                std::memset(m_owned.data() + phys, 1, n);
+                m_ownedDirty = true;
+            }
+        }
         void write8(uint32_t address, uint8_t value)
         {
             const uint32_t phys = address & PhysicalMask;
             if (phys < RamSize)
             {
                 m_ram[phys] = value;
-                m_owned[phys] = 1u;
-                m_ownedDirty = true;
+                markOwnedFast(phys, 1u);
+                notePageWrite(phys);
+                notePageDirty(phys);
                 return;
             }
             write8Slow(address, value);
@@ -98,9 +167,9 @@ namespace ps2x::iop::detail
             if (phys + 1u < RamSize)
             {
                 std::memcpy(m_ram.data() + phys, &value, sizeof(value));
-                m_owned[phys] = 1u;
-                m_owned[phys + 1u] = 1u;
-                m_ownedDirty = true;
+                markOwnedFast(phys, 2u);
+                notePageWrite(phys);
+                notePageDirty(phys);
                 return;
             }
             write16Slow(address, value);
@@ -111,8 +180,9 @@ namespace ps2x::iop::detail
             if ((phys & 3u) == 0u && phys + 3u < RamSize)
             {
                 std::memcpy(m_ram.data() + phys, &value, sizeof(value));
-                std::memset(m_owned.data() + phys, 1, sizeof(value));
-                m_ownedDirty = true;
+                markOwnedFast(phys, 4u);
+                notePageWrite(phys);
+                notePageDirty(phys);
                 return;
             }
             write32Slow(address, value);
@@ -156,6 +226,11 @@ namespace ps2x::iop::detail
         // ownedDirty is always captured/restored (resim determinism).
         void captureState(IopMemorySnapshot &out, bool skipOwned = false) const;
         void restoreState(const IopMemorySnapshot &in, bool skipOwned = false);
+        // PS2X_LOAD_CHAIN_IOP_FINAL intermediate chain deltas: apply only the
+        // sequential RAM state (page-diff dirty pages / full ram) + owned
+        // bitmap + ownedDirty. Scratch/hardware/allocations/sio2/spu2 are
+        // absolute restores left to the final delta's full restoreState.
+        void restoreRamOnly(const IopMemorySnapshot &in, bool skipOwned = false);
         // PC of the IOP instruction currently executing; stamped onto sio2 command diagnostics to attribute the poller module.
         void setHwWriterPc(uint32_t pc) noexcept { m_hwWriterPc = pc; }
         [[nodiscard]] uint32_t hwWriterPc() const noexcept { return m_hwWriterPc; }
@@ -181,6 +256,13 @@ namespace ps2x::iop::detail
         // PS2X_REMAINDER_DELTA: set when m_owned changes, consumed (cleared) when
         // a capture copies it. mutable: captureState is const and consumes the flag.
         mutable bool m_ownedDirty = false;
+        // PS2X_IOP_RAM_PAGE_PROBE diagnostics (mutable: captureState is const).
+        mutable std::vector<uint32_t> m_pageProbeCounts;
+        mutable uint64_t m_pageProbeTotalWrites = 0;
+        // PS2X_IOP_RAM_PAGE_DIFF dirty-page set (mutable: captureState is const
+        // and consumes it).
+        mutable std::vector<uint8_t> m_pageDirty;
+        mutable uint32_t m_pageDirtyCount = 0;
         std::vector<uint8_t> m_scratch;
         std::unordered_map<uint32_t, uint32_t> m_hardware;
         std::vector<Allocation> m_allocations; // sorted by address

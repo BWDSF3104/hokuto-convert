@@ -298,6 +298,13 @@ namespace ps2x::iop
     struct IopMemorySnapshot
     {
         std::vector<uint8_t> ram;   // 2 MB physical IOP RAM (the real IOP RAM)
+        // PS2X_IOP_RAM_PAGE_DIFF (in-memory only, never serialized to file dumps):
+        // when non-empty, only the listed 4 KB pages are stored here (in order)
+        // and `ram` is left empty; restore applies just those pages in place and
+        // leaves the rest of live RAM untouched. Empty + empty ram = no dirty
+        // pages at capture time (live RAM inherited, as with owned skip).
+        std::vector<uint32_t> ramDirtyPages;
+        std::vector<uint8_t> ramDeltaData; // 4096 bytes per entry of ramDirtyPages
         std::vector<uint8_t> owned; // 2 MB ownership bitmap (empty when a delta capture skipped it)
         // PS2X_REMAINDER_DELTA: owned bitmap changed since the last consuming
         // capture. Saved/restored state so rollback re-sim reproduces the same
@@ -398,6 +405,9 @@ namespace ps2x::iop
         bool virtualIsoBuilt = false;
         bool virtualIsoValid = false;
         uint32_t volumeSectors = 0;
+        // PS2X_IOP_CDVD_DELTA: staticPresent=false => nodes/metadataSectors
+        // unchanged since last capture; restore inherits the live tables.
+        bool staticPresent = true;
         std::vector<IopIsoNodeSnapshot> nodes;
         std::vector<std::pair<uint32_t, std::array<uint8_t, 2048>>> metadataSectors; // sorted by lsn
     };

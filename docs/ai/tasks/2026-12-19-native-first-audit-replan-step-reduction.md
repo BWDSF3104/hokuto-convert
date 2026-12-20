@@ -1,8 +1,8 @@
 # native-first 監査＋再計画＋step 削減第1実装（ユーザー決定 2026-12-19 17:50/17:51・実装優先）
 
-**Status**: 進行中
+**Status**: 進行中（判断待ち4件確定：F1+DELTA/BASE_DELTA既定ON化完了・CDVD既定OFF維持・allocdelta棄却revert済み・CODEREGION既定ON化はjudge再確認中）
 **Date**: 2026-12-19
-**Next Action**: 【中断中 2026-12-20 14:31 JST】再開時: cdvd_delta_judge_114b 結果回収→CDVD judge A/B→最終報告。.114ジョブは触らない。朝判断: REMAINDER_F1+DELTA/BASE_DELTA/CODEREGION_DELTA/IOP_CDVD_DELTA既定ON（仮判断では未変更）
+**Next Action**: coderegion_judge_114完了→成果物確認→coderegion_judge_ab_run（default vs =0）→効果再現なら既定ON確定・未再現なら既定OFFへrevert→§6.31記録・vendor同期・commit+push。次主戦場はguestホットパス（time-based per-PCプロファイル）
 
 ## 意図 / 背景
 
@@ -485,7 +485,32 @@
 
 **実測・棄却（`modmgr_ab_1`・両 arm clean）**: 決定論ゲート 3/3 PASS（mismatch=0）だが `[save-prof]` remainder ON **338-344µs** vs OFF **335µs** — **効果なし**（見込み 1-2µs は測定ノイズ以下）。**判定: 棄却・実装 revert 済み（nested 変更を `git checkout` で取り消し・mirror 未同期）**。
 
+#### 6.30 次候補: IopMemory allocations capture skip（2026-12-20 11:58 JST・設計事前記録）
+
+**選定根拠**: §6.23/§6.26/§6.29 の教訓（pre-capture フラグ由来・完全網羅のみ有効）に適合する残余。`IopMemory::m_allocations` の変異箇所は allocate（824 insert）／free（853 erase）／restore（250-253）／reset（94）のみで完全列挙可能。battle 窓では alloc/free はほぼ発生しない（boot 後に安定）。**見込み削減量: ~1-2µs/save**（小さいが完全網羅・安全）。`m_hardware`／`m_dmaStarts` は DMA で常時変異するため対象外。
+
+**設計**: `PS2X_IOP_ALLOC_DELTA`（presence・cached・既定 OFF）。`IopMemory` に `mutable bool m_allocationsDirty`（allocate/free/reset で立てる・capture 時に消費・restore 時に false）。`IopMemorySnapshot` に `bool allocationsPresent = true`（既定 true＝安全側）。capture はフラグ未立てのとき allocations を空にし `allocationsPresent=false`。restore は `allocationsPresent` のときのみ復元。判定基準（事前固定）: dev A/B（ON vs OFF・rollback 誘発レシピ・target 8500・`PS2X_SAVE_PROFILE=1`＋`PS2X_LOAD_PROF=1`・実 battle 窓 2995）で (a) 両 arm clean (b) ゲート 3/3 PASS (c) `[save-prof]` iopSubsystem avg ON ≤ OFF。合格なら既定 OFF 維持・採用候補（朝報告へ）・judge 再確認。
+
 **中断状態（2026-12-20 14:31 JST・ユーザー指示）**: PC使用のため作業中断。`cdvd_delta_judge_114b`（.114・pid 7844・再投入済み・`iop_state.h` mirror補完 `c69abba` 反映）は実行中のまま触らず、完了通知が届いても judge A/B・次の作業を開始しない。**再開時に最初に行うこと**: (1) 判定ビルド結果の回収（成果物・マニフェスト直接確認） (2) CDVD judge A/B（`docs/ai/tmp/cdvd_delta_judge_ab_run.ps1` を作成して投入） (3) 最終報告（pointer check・commit＋push）。
+
+**実測・棄却（`allocdelta_ab_1`・precheck exit 0・既定ON化（§6.31）後の dev exe で実施）**: ON arm ゲート PASS（mismatch=0）・OFF arm は seat 間 4 フレーム乖離（frame 97-100・高位ビットのみ・その後再収束＝既知の間欠性パターン・allocdelta 非起因の見立て）。実測: `[save-prof]` remainder ON **122µs** vs OFF **110µs**・iopSubsystem ON **54** vs OFF **49µs** — **効果なし（ON がむしろ若干高い・見込み 1-2µs はノイズ以下）**。**判定: 棄却・実装 revert 済み**（`iop_memory.cpp`/`iop_memory.h`/`iop_state.h` の allocations フラグ・`allocationsPresent` 撤去・F1 既定ON化は維持）。
+
+#### 6.31 判断待ち4件の確定と既定ON化（ユーザー決定 2026-12-20 21:00 JST）
+
+- **REMAINDER_F1＋DELTA：既定ON化を採用**。`f1TransitionFlagEnabled()`（`iop_memory.cpp`）と `markOwnedFast`（`iop_memory.h`）の presence 判定を「`=0` のみ OFF」に変更。`remDeltaEnabled()`（`ps2_runtime.cpp`）も同様に既定ON化。切り戻し: 各 `=0`（cached static bool のため OFF 時は 1 回の bool 読み取りのみ＝性能影響なし）。根拠: §6.22 で saveDelta 433→214µs・load delta 281→113µs（両 arm ゲート PASS）。
+- **BASE_DELTA：既定ON化を採用**。`baseDeltaEnabled()`（`ggpo_session.cpp`）を「`=0` のみ OFF」に変更。切り戻し: `PS2X_BASE_DELTA=0`。根拠: §6.24 で saveFull 頻度半減（302→150）・save avg -184〜-253µs/F・load avg 不変（両 arm ゲート PASS）。
+- **CODEREGION_DELTA：既定ON化を確定（judge 再確認 PASS）**。`ps2_runtime.cpp` の `codeRegionDelta` を「`=0` のみ OFF」に変更（precheck `coderegion_precheck_1_build` exit 0・nested `657ed69`）。切り戻し: `PS2X_CODEREGION_DELTA=0`。judge 再確認（`.114` `coderegion_judge_114b`・exe 57,350,144B @ 22:19:08 JST・manifest vendor head `657ed69` 一致・`coderegion_judge_ab_1`）: default arm ゲート PASS（mismatch=0）・`codeRegions` **0 vs 14µs/save**（skip 発火）・remainder **97 vs 110µs**（-13µs・dev の -30µs より小さいが同方向で再現）・saveDelta 217 vs 226µs。off arm は frame 97-100 の seat 間 4 フレーム乖離あり（alloc_off arm と同一ハッシュ＝boot 相の seat 固有差・coderegion 非起因と判定）。**判定: 既定ON確定**。初回投入 `coderegion_judge_114` は nested 未コミットで vendor clean gate 失敗（exit 1）→ nested コミット後に `114b` で完了。
+- **IOP_CDVD_DELTA：見送り（既定OFF維持）**。judge（§6.28）で効果未再現のため presence 既定OFFのまま変更なし。
+- **dev 既定ON A/B（`defaulton_ab_1`・precheck exit 0・27秒・`defaulton_ab_run.ps1`）**: default arm（全未設定＝F1/DELTA/BASE_DELTA 既定ON）ゲート PASS（mismatch=0・`[save-prof]` saveFull n=94＝anchor 32F・saveDelta avg 275・remainder 134・iopSubsystem 61µs・load n=0）／off arm（全 `=0`）ゲート PASS（mismatch=0・saveFull n=50・saveDelta avg 501・remainder 368・iopSubsystem 306µs・load base n=2 avg 2765/delta n=42 avg 259µs）。既定ONが効き、`=0` 切り戻しも正常に機能することを実測確認。OFFコストは全ゲート cached static bool のため hot path は bool 読み取りのみ。
+- **次工程の方針転換（ユーザー指示 2026-12-20 21:05 JST）**: 次からは guest ホットパス（dispatch＝step の 79%）を主戦場とし、save/load 側の新規候補開拓は一旦停止。time-based per-PC プロファイルから着手。
+
+#### 6.32 次主戦場（guest ホットパス）の第1工程: time-based per-PC プロファイル（2026-12-20 22:24 JST・judge exe `coderegion_judge_114b`・`pcprof_judge_1`・ProbeMode on・target 8500・load@4400）
+
+**計装**: 既存 `PS2X_PERF_PC_TIME`（1/61 サンプリング・t0/t1/t2・battle-entry スナップショット・`[step-deep] pc_time`/`pc_time_top`）をそのまま使用（新規計装なし・既定 OFF・cached bool）。両 seat PASS。
+
+**結果（battle 窓・両 seat 一致）**: 機構分（候補B）**82.6/83.5 ns/branch・share 5.11%**（旧 4.04% から微増）／targetFn（inclusive）**1535 ns/branch**。top PC（seat1 share）: `0x270150` 8.18%（1135 samples・trampoline→`0x270a50`・inclusive）／`0x1014e8` 7.95%（47 samples・`sceDmaSend` stub wrapper）／`0x293ba0` 7.69%（44・switch-dispatch 関数内 entry）／`0x261040` 6.95%（677・switch-dispatch 大関数）／`0x1cc870` 5.44%（581）／`0x295650` 4.88%（13587・switch-dispatch 大関数）／`0x2903f0` 4.84%（47）／`0x262750` 4.80%（10795・switch-dispatch 大関数）。top-8 合計 ≈ 49%。
+
+**候補評価（事前固定の観点）**: 上位はすべて (a) stub wrapper（DMA ペイロード＝host 側 work・guest コードではない）(b) trampoline (c) switch-dispatch 大関数（entry switch＋goto ラベル網羅）のいずれかで、**小ユーティリティの leaf hotspot は存在しない**。per-PC は inclusive のため callee が二重計上され、leaf の実コストは未分離。機構分 5.11%（上限 ≈0.44ms/F）は候補B で実測 benefit 不在（非既定化済み）のため再追及しない。**推奨（判断待ち）**: 次は (1) exclusive（非二重計上）timing か call-graph 帰属で leaf コストを分離してから対象を決める（計装追加・既定 OFF・低リスク）→ (2) それでも switch-dispatch 大関数が支配的なら、関数単位 native 置換は規模・決定論リスク大のため、生成コードの entry switch 削減等の recompilation 品質改善を別設計として検討。stub wrapper（DMA）側は host ペイロード最適化であり guest 置換の対象外。
 
 #### 6.27 次候補: codeRegions modified遷移フラグ skip（2026-12-20 03:44 JST・設計事前記録）
 

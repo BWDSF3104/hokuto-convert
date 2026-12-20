@@ -102,15 +102,88 @@ namespace
     // 2026-12-16-perf-shortfall-candidates, candidate #1): larger N amortizes the
     // full-save cost over more frames but lengthens the rollback reconstruct chain
     // (up to N-1 deltas per load).
+    // PS2X_LOAD_CHAIN_FINAL_REMAINDER (presence, default OFF): intermediate
+    // chain deltas apply rdram pages + IOP only; full remainder once from
+    // the target frame. Unset = per-delta full remainder (bit-identical).
+    bool loadChainFinalRemainderEnabled()
+    {
+        static const bool enabled = std::getenv("PS2X_LOAD_CHAIN_FINAL_REMAINDER") != nullptr;
+        return enabled;
+    }
+    bool loadProfEnabled()
+    {
+        static const bool enabled = std::getenv("PS2X_LOAD_PROF") != nullptr;
+        return enabled;
+    }
+    // PS2X_LOAD_CHAIN_IOP_FINAL (presence, default OFF): intermediate chain
+    // deltas restore IOP memory RAM only; all other IOP state is absolute and
+    // restored once from the final delta (see PS2X_LOAD_CHAIN_FINAL_REMAINDER).
+    bool loadChainIopFinalEnabled()
+    {
+        static const bool enabled = std::getenv("PS2X_LOAD_CHAIN_IOP_FINAL") != nullptr;
+        return enabled;
+    }
+    // PS2X_SEMANTIC_LOAD_CHECK (presence, default OFF): the onLoadGameState
+    // semantic fidelity / leak-conjunction check is observation-only
+    // (restore already done; two 32MB hashes per load). Default OFF skips
+    // it in the load path; =1 restores the diagnostic lines.
+    bool semanticLoadCheckEnabled()
+    {
+        static const bool enabled = std::getenv("PS2X_SEMANTIC_LOAD_CHECK") != nullptr;
+        return enabled;
+    }
+    // PS2X_SEMANTIC_FULL_CRC (presence, default OFF): compute the 32 MB
+    // fullCrc in captureFullSlot on the GGPO save path. Diagnostic only
+    // (load-side leak conjunction); =1 restores it (pair with
+    // PS2X_SEMANTIC_LOAD_CHECK=1). Unset = skip the ~1.7-2.2 ms hash/save.
+    bool semanticFullCrcEnabled()
+    {
+        static const bool enabled = std::getenv("PS2X_SEMANTIC_FULL_CRC") != nullptr;
+        return enabled;
+    }
+    // PS2X_SEMANTIC_CAPTURE (presence, default OFF): GGPO save-path semantic
+    // capture. The only consumer (onLoadGameState fidelity check) is itself
+    // default OFF (PS2X_SEMANTIC_LOAD_CHECK), so by default capture has no
+    // consumer; unset skips the ~21 us/save copy+hash entirely. The rollback
+    // harness calls captureFullSlot directly and is unaffected.
+    bool semanticCaptureEnabled()
+    {
+        static const bool enabled = std::getenv("PS2X_SEMANTIC_CAPTURE") != nullptr;
+        return enabled;
+    }
+
+    // PS2X_BASE_DELTA (default ON since user decision 2026-12-20 21:00 JST):
+    // full rdram anchors only every min(baseInterval*2, 32) frames; other
+    // base-interval frames are saved as deltas against the previous frame
+    // (rdram dirty bitmap, pre-capture chokepoint-derived). Load walks back
+    // to the nearest full anchor. Rollback: PS2X_BASE_DELTA=0.
+    bool baseDeltaEnabled()
+    {
+        static const bool enabled = []()
+        {
+            const char *v = std::getenv("PS2X_BASE_DELTA");
+            return !(v != nullptr && v[0] == '0' && v[1] == '\0');
+        }();
+        return enabled;
+    }
+    uint32_t ggpoAnchorInterval(uint32_t baseInterval)
+    {
+        return baseDeltaEnabled() ? std::min<uint32_t>(baseInterval * 2u, 32u) : baseInterval;
+    }
+
+    // Default 60 (user decision 2026-12-20 12:01 JST; re-verified in
+    // baseinterval_ab_2: save -265.1 us/F, gates 3/3 PASS). Env override
+    // PS2X_GGPO_BASE_INTERVAL still wins; rollback to the old default is
+    // PS2X_GGPO_BASE_INTERVAL=10.
     uint32_t ggpoBaseInterval()
     {
         const char *env = std::getenv("PS2X_GGPO_BASE_INTERVAL");
         if (env == nullptr)
         {
-            return 10u;
+            return 60u;
         }
         const uint32_t n = static_cast<uint32_t>(std::strtoul(env, nullptr, 10));
-        return (n >= 1u && n <= 240u) ? n : 10u;
+        return (n >= 1u && n <= 240u) ? n : 60u;
     }
 
     // State-ring slot count (ggpo_session.h _stateRing), derived from the base
@@ -1076,7 +1149,7 @@ bool Ps2GgpoSession::onSaveGameState(unsigned char **buffer, int *len, int *chec
     slot->frame = f;
     GameState &state = slot->state;
     const bool useDelta = ggpoDeltaSaveEnabled();
-    const bool isBase = useDelta && (f % _baseInterval) == 0u;
+    const bool isBase = useDelta && (f % ggpoAnchorInterval(_baseInterval)) == 0u;
     const bool dbg = ggpoDebugEnabled();
     uint32_t dbgPages = 0;
     if (useDelta && isBase)
@@ -1295,9 +1368,18 @@ bool Ps2GgpoSession::onSaveGameState(unsigned char **buffer, int *len, int *chec
     // _semanticMode false) skips this block entirely -- the old path is
     // byte-identical (C-a inertness gate, design §7). One cached-bool branch; no
     // per-frame getenv.
-    if (_semanticMode)
+    if (_semanticMode && semanticCaptureEnabled())
     {
-        slot->semantic = semantic_state::captureFullSlot(_runtime.memory().getRDRAM(), f);
+        const bool capProf = loadProfEnabled();
+        const auto tCap0 = capProf ? std::chrono::steady_clock::now()
+                                    : std::chrono::steady_clock::time_point{};
+        slot->semantic = semantic_state::captureFullSlot(
+            _runtime.memory().getRDRAM(), f, semanticFullCrcEnabled());
+        if (capProf)
+        {
+            ++m_semCapN;
+            m_semCapSumUs += ggpoElapsedUs(tCap0, std::chrono::steady_clock::now());
+        }
     }
 
     auto *handle = new GgpoStateHandle{f};
@@ -1365,7 +1447,13 @@ bool Ps2GgpoSession::onLoadGameState(unsigned char *buffer, int /*len*/)
                       << " (base=" << base << ")" << std::endl;
             return false;
         }
+        const auto tBase0 = std::chrono::steady_clock::now();
         _runtime.loadState(*baseState);
+        if (loadProfEnabled())
+        {
+            ++m_loadProfBaseN;
+            m_loadProfBaseSumUs += ggpoElapsedUs(tBase0, std::chrono::steady_clock::now());
+        }
         if (ggpoDebugEnabled())
         {
             const uint64_t bh = ggpoSessionRdramHash64(_runtime.memory().getRDRAM(), PS2_RAM_SIZE);
@@ -1376,6 +1464,8 @@ bool Ps2GgpoSession::onLoadGameState(unsigned char *buffer, int /*len*/)
                       << " match=" << ((bhash != _debugRdramHash.end() && bhash->second == bh) ? 1 : 0)
                       << std::endl;
         }
+        const bool finalRemainder = loadChainFinalRemainderEnabled();
+        const bool iopFinal = loadChainIopFinalEnabled();
         for (uint32_t t = base + 1u; t <= frame; ++t)
         {
             GameState *const ditState = findState(t);
@@ -1384,7 +1474,33 @@ bool Ps2GgpoSession::onLoadGameState(unsigned char *buffer, int /*len*/)
                 std::cerr << "[ggpo:load] delta chain gap at frame " << t << std::endl;
                 return false;
             }
-            _runtime.loadStateDelta(*ditState);
+            const auto tDelta0 = std::chrono::steady_clock::now();
+            if ((finalRemainder || iopFinal) && t < frame)
+            {
+                // Intermediate delta: rdram pages only, plus sequential IOP
+                // state. The full remainder is absolute and overwritten by the
+                // next delta; IOP RAM page-diff restore is sequential, so RAM
+                // stays per-delta (all other IOP state is final-delta only
+                // when PS2X_LOAD_CHAIN_IOP_FINAL is set).
+                _runtime.loadStateDelta(*ditState, false);
+                if (iopFinal)
+                {
+                    _runtime.restoreIopRamOnly(*ditState);
+                }
+                else
+                {
+                    _runtime.restoreIopSubsystemOnly(*ditState);
+                }
+            }
+            else
+            {
+                _runtime.loadStateDelta(*ditState);
+            }
+            if (loadProfEnabled())
+            {
+                ++m_loadProfDeltaN;
+                m_loadProfDeltaSumUs += ggpoElapsedUs(tDelta0, std::chrono::steady_clock::now());
+            }
         }
     }
     else
@@ -1403,7 +1519,9 @@ bool Ps2GgpoSession::onLoadGameState(unsigned char *buffer, int /*len*/)
     // The semantic capture lives on the StateSlot (not GameState); findState returned
     // &slot->state, so reach the slot via the ring index (the cur != nullptr check
     // above already validated the slot's frame tag).
-    if (_semanticMode)
+    const auto tSemantic0 = loadProfEnabled() ? std::chrono::steady_clock::now()
+                                              : std::chrono::steady_clock::time_point{};
+    if (_semanticMode && semanticLoadCheckEnabled())
     {
         const std::unique_ptr<StateSlot> &semSlot = _stateRing[frame % _ringSlots];
         if (semSlot && semSlot->semantic.valid)
@@ -1440,6 +1558,11 @@ bool Ps2GgpoSession::onLoadGameState(unsigned char *buffer, int /*len*/)
                 flushSemanticLoadLog();
             }
         }
+    }
+    if (loadProfEnabled())
+    {
+        ++m_loadProfSemanticN;
+        m_loadProfSemanticSumUs += ggpoElapsedUs(tSemantic0, std::chrono::steady_clock::now());
     }
     if (ggpoDebugEnabled())
     {
@@ -1588,6 +1711,19 @@ void Ps2GgpoSession::printTimingSummary() const
     line("checksum", _checksumTiming);
     line("load", _loadTiming);
     line("step", _stepTiming);
+    if (loadProfEnabled())
+    {
+        std::cerr << "[load-prof] base n=" << m_loadProfBaseN
+                  << " avg_us=" << (m_loadProfBaseN ? m_loadProfBaseSumUs / m_loadProfBaseN : 0)
+                  << " | delta n=" << m_loadProfDeltaN
+                  << " avg_us=" << (m_loadProfDeltaN ? m_loadProfDeltaSumUs / m_loadProfDeltaN : 0)
+                  << " | semantic n=" << m_loadProfSemanticN
+                  << " avg_us=" << (m_loadProfSemanticN ? m_loadProfSemanticSumUs / m_loadProfSemanticN : 0)
+                  << std::endl;
+        std::cerr << "[semantic-cap] n=" << m_semCapN
+                  << " avg_us=" << (m_semCapN ? m_semCapSumUs / m_semCapN : 0)
+                  << " fullCrcEnabled=" << (semanticFullCrcEnabled() ? 1 : 0) << std::endl;
+    }
     // PS2X_SAVE_PROFILE probe (perf item1): one-shot [save-prof] breakdown dump.
     ps2FrameProf::dumpSaveProfile();
     // PS2X_STEP_DEEP probe (task post-c1-step-prof-probe): one-shot [step-deep]

@@ -539,6 +539,10 @@ public:
         std::vector<bool> modified; // Bitmap of modified 4-byte blocks
     };
     std::vector<CodeRegion> m_codeRegions;
+    // PS2X_CODEREGION_DELTA: set only on a 0->1 modified-bit transition;
+    // consumed by the remainder capture so unchanged regions are skipped.
+    bool m_codeRegionsDirty = true;
+    bool takeCodeRegionsDirty() { const bool d = m_codeRegionsDirty; m_codeRegionsDirty = false; return d; }
 
     bool isAddressInRegion(uint32_t address, const CodeRegion &region);
     void markModified(uint32_t address, uint32_t size);
