@@ -591,6 +591,12 @@
 - **GS stall 回避変種**: V1（`pcsx2gs::submitGif` のみ省略・arbiter／`m_gs`／完了通知は維持）は構造上 EE 可視状態を維持するが、GPU アップロード分の実測未分解のため期待削減は不確定・小さい可能性が高い（診断のみ・0.2ms 未満ならクローズ）。V2（arbiter drain 省略）は §6.40 と同型で却下／V3（FIFO 状態保存・復元）は V1 の劣化形で却下／V4（SPU2 音声省略）は未評価で実施しない。
 - **推奨着手順**: ① PGO → ② 生成器再生成パイプラインの bit-identical 検証 → ③ dispatch 直接呼び出し化 → ④ メモリアクセス fast path → ⑤ V1 診断（並行可）→ ⑥ pc ストア削減（証明が取れた場合のみ）。朝の判断事項: (1) 着手範囲（全 Phase か PGO のみか）、(2) V1 診断の並行可否、(3) 再生成パイプライン検証の先行承認可否。**判断までは実装しない**。
 
+#### 6.43 深夜診断: 生成器再生成証明（条件付き合格）＋V1 dev A/B（効果未実証・クローズ）
+
+**生成器再生成 bit-identical 証明（2026-12-21 05:20 JST・skip2 config・`docs/ai/tmp/genproof_*`）**: 生成器ビルドは fmt 12.1.0／toml11 の `/utf-8` とプロジェクトの `/source-charset:utf-8` の衝突（D8016）で 3 回失敗し、VS 同梱 CMake＋`-DFMT_UNICODE=OFF`＋ビルドディレクトリ内 toml11 パッチで解消（ソース変更なし）。再生成（3 秒）と現行 17 parts の関数単位正規化比較: regen 5,582 関数 vs current 5,629・**only-in-regen 0**・identical **5,272**・stub 置換（current 側が `ps2_stubs::` 呼び出しへ置換・対応する named `sce*` 関数が current のみ）**113**・label/case 存在差（冗長 fall-through label の生成版差・意味同一）**197**・MMIO コメント差含む・current のみ **47**（`entry_*`＋named stub・手追加後処理層）。**判定: 条件付き合格** — 生成器パイプライン自体は再現可能。dispatch 直接呼び出し化（生成器変更）への着手条件は、再生成後に stub 置換・entry 追加・`register_functions.cpp` の r004 追記を再適用すること（手編集なしの現行 parts でも後処理層が必須）。
+
+**V1 診断（`PS2X_RESIM_GS_GPU_SKIP`・nested `21e9a71`・dev A/B・`-ExePath` 明示）**: gpuSkip 発火（ON seat1 packets=289・seat2 282・bytes ~390MB）。キャプチャ 3 枚ハッシュ一致・重なり区間チェックサム seat1 42 件（first 4608）・seat2 6 件（first 4098）＝OFF vs OFF 対照（38〜50 件・first 4098）と同帯。step avg ON 11,875/11,208µs vs OFF 11,566/12,963µs（seat で符号が割れ・並行ビルド影響あり）・step max は両 arm とも秒オーダー（dev exe＋並行負荷のノイズ）。**判定: 効果未実証でクローズ**（事前固定基準 0.2ms 未満ならクローズ・judge A/B は実施しない。診断コードは既定 OFF のまま nested に残置）。
+
 #### 6.37 周期checksum N=10 実装（2026-12-21 01:48〜01:51 JST・設計 decisions/2026-12-16-periodic-checksum-n10-design.md・深夜監視暫定判断→正式承認済み扱い）
 
 **実装**（nested `dbc25cb`）: `PS2X_PERIODIC_CHECKSUM_N` を ctor で 1 回キャッシュ（`_periodicChecksumN`・既定 0=OFF・負値は 0）。`needChecksum` に `f % N == 0` 条件を追加し既存 `ggpoSessionRdramHash64`（live rdram・32MB）を再利用、毎 N フレーム `[checksum:N] frame=<f> seat=<s> hash=0x<...>` を既存 checksum バッファ（KI-46 valve 256）へ追記。OFF 時は計算・出力とも存在せず hot path はキャッシュ済み int 検査のみ。dev precheck PASS（38 秒）。
