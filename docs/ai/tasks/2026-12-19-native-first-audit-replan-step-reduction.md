@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-19
-**Next Action**: 朝判断: BASE_INTERVAL既定N=60・page-diff既定ON確認（仮判断では未変更）。未: load分布more samples・step単独per-PC・stall P2/P3検証
+**Next Action**: 朝判断: REMAINDER_F1+DELTA既定ON・BASE_DELTA既定ON・CODEREGION_DELTA既定ON（仮判断では未変更）。未: load分布more samples・step単独per-PC・stall P2/P3検証
 
 ## 意図 / 背景
 
@@ -456,7 +456,7 @@
 
 #### 6.25 既定化決定2件の適用（2026-12-20 12:01 JST・ユーザー決定）
 
-- **BASE_INTERVAL 既定 10→60**: `ggpoBaseInterval()` の既定を 60 に変更（nested `662821c`・mirror `d537dd8`）。env 上書き `PS2X_GGPO_BASE_INTERVAL`（範囲外は 60 にフォールバック）と切り戻し `=10` を維持。dev 組み合わせ検証（`n60_pagediff_verify_1`・env 未設定＝既定 N=60＋ページ差分化 ON・両 seat PASS・`[ggpo:cfg] base_interval=60 ring_slots=128`・saveFull n=50・決定論ゲート mismatch=0）。judge 再確認は `baseinterval60_judge_114` 完了後。
+- **BASE_INTERVAL 既定 10→60**: `ggpoBaseInterval()` の既定を 60 に変更（nested `662821c`・mirror `d537dd8`）。env 上書き `PS2X_GGPO_BASE_INTERVAL`（範囲外は 60 にフォールバック）と切り戻し `=10` を維持。dev 組み合わせ検証（`n60_pagediff_verify_1`・env 未設定＝既定 N=60＋ページ差分化 ON・両 seat PASS・`[ggpo:cfg] base_interval=60 ring_slots=128`・saveFull n=50・決定論ゲート mismatch=0）。**judge 再確認完了（`baseinterval60_judge_114b`・exe 57,350,144B @ 13:46:44 JST・`n60_judge_verify_1`・両 seat PASS・`base_interval=60 ring_slots=128`・決定論ゲート mismatch=0）**。なお初回投入 `baseinterval60_judge_114` は detached ログが 12:27 JST から停止し同期フェーズで滞留（.114 exe は 12:49 に生成済み・vendor は 662821c 済みを確認・MSBuild ゾンビは消滅済み）＝再投入 `114b` で完了。
 - **iop.ram ページ差分化 既定 ON の正式承認**: 仮判断（03:45/03:49 承認）から正式承認へ確定。コードは既定 ON（`PS2X_IOP_RAM_PAGE_DIFF=0` で切り戻し・維持）。根拠: dev＋judge A/B 両方 PASS・iopSubsystem -175/-189µs/save（§6.8/§6.12）。
 
 #### 6.26 次候補: scratchpad／VU code・data の dirty フラグ skip（2026-12-20 03:21 JST・設計事前記録）
