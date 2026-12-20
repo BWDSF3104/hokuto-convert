@@ -477,6 +477,14 @@
 
 **judge 再確認（`cdvd_delta_judge_114b`・exe 57,350,144B @ 15:07:38 JST・vendor `fbb9673`・`cdvd_delta_judge_ab_2`・両 arm clean）**: **決定論ゲート 3/3 PASS**（mismatch=0）だが `[save-prof]` remainder ON **348-349µs** vs OFF **352-355µs** — **差はノイズ範囲（dev の -44µs は judge では未再現）**。**判定: 安全（ゲート PASS）・既定 OFF 維持・既定 ON 化の推奨は弱い**（dev のみで観測・judge では無効とみなす）。
 
+#### 6.29 次候補: IopModuleManager capture skip（2026-12-20 20:18 JST・設計事前記録）
+
+**選定根拠**: §6.23/§6.26 の教訓（pre-capture フラグ由来・完全網羅のみ有効）に適合する残余。`IopModuleManager` のスナップショット対象（`m_records`／`m_hleIdsByKey`／`m_loadedKeyReferences`／`m_nextHleId`）の変異箇所はすべて `iop_module_manager.cpp` 内の load/unload 系に集約（loadHle 153/164-166・loadPhysical 181・unload 200-201/214・keyReference 236/247）＝**完全網羅が検証可能**。captureState は 3 マップのコピー＋ソートを毎 save 実行する。**見込み削減量: ~1-2µs/save**（小さいが完全網羅・安全）。
+
+**設計**: `PS2X_IOP_MODULEMGR_DELTA`（presence・cached・既定 OFF）。`IopModuleManager` に `mutable bool m_stateDirty`（変異箇所で立てる・capture 時に消費・restore 時に false）。`IopModuleManagerSnapshot` に `bool present = true`（既定 true＝安全側）。capture はフラグ未立てのとき 3 マップを空にし `present=false`（`nextHleId` も含め全体を skip）。restore は `present` のときのみ復元。判定基準（事前固定）: dev A/B（ON vs OFF・rollback 誘発レシピ・target 8500・`PS2X_SAVE_PROFILE=1`＋`PS2X_LOAD_PROF=1`・実 battle 窓 2995）で (a) 両 arm clean (b) ゲート 3/3 PASS (c) `[save-prof]` iopSubsystem avg ON ≤ OFF。合格なら既定 OFF 維持・採用候補（朝報告へ）・judge 再確認。
+
+**実測・棄却（`modmgr_ab_1`・両 arm clean）**: 決定論ゲート 3/3 PASS（mismatch=0）だが `[save-prof]` remainder ON **338-344µs** vs OFF **335µs** — **効果なし**（見込み 1-2µs は測定ノイズ以下）。**判定: 棄却・実装 revert 済み（nested 変更を `git checkout` で取り消し・mirror 未同期）**。
+
 **中断状態（2026-12-20 14:31 JST・ユーザー指示）**: PC使用のため作業中断。`cdvd_delta_judge_114b`（.114・pid 7844・再投入済み・`iop_state.h` mirror補完 `c69abba` 反映）は実行中のまま触らず、完了通知が届いても judge A/B・次の作業を開始しない。**再開時に最初に行うこと**: (1) 判定ビルド結果の回収（成果物・マニフェスト直接確認） (2) CDVD judge A/B（`docs/ai/tmp/cdvd_delta_judge_ab_run.ps1` を作成して投入） (3) 最終報告（pointer check・commit＋push）。
 
 #### 6.27 次候補: codeRegions modified遷移フラグ skip（2026-12-20 03:44 JST・設計事前記録）
