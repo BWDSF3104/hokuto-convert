@@ -53,6 +53,15 @@ namespace ps2x::iop::detail
             return value != nullptr && value[0] == '1';
         }
 
+        // PS2X_IOP_CDVD_DELTA (presence, default OFF): skip the static
+        // nodes/metadataSectors capture when no ISO build happened since
+        // the last capture (dirty flag set in buildVirtualIso/reset only).
+        bool iopCdvdDeltaEnabled()
+        {
+            static const bool enabled = std::getenv("PS2X_IOP_CDVD_DELTA") != nullptr;
+            return enabled;
+        }
+
         std::time_t iopCdVirtualClockTime()
         {
             return static_cast<std::time_t>(946684800);
@@ -215,6 +224,7 @@ namespace ps2x::iop::detail
             nodes.clear();
             metadataSectors.clear();
             imageHandle = 0u;
+            m_staticDirty = true;
         }
 
         bool dispatchImport(uint16_t ordinal, IopCpuState &cpu)
@@ -399,27 +409,36 @@ namespace ps2x::iop::detail
             out.virtualIsoValid = virtualIsoValid;
             out.volumeSectors = volumeSectors;
             out.nodes.clear();
-            out.nodes.reserve(nodes.size());
-            for (const IsoNode &node : nodes)
-            {
-                IopIsoNodeSnapshot sn;
-                sn.hostPath = node.hostPath.string();
-                sn.identifier = node.identifier;
-                sn.parent = node.parent;
-                sn.directory = node.directory;
-                sn.lsn = node.lsn;
-                sn.size = node.size;
-                sn.sectors = node.sectors;
-                sn.handle = node.handle;
-                sn.children = node.children;
-                out.nodes.push_back(std::move(sn));
-            }
             out.metadataSectors.clear();
-            out.metadataSectors.reserve(metadataSectors.size());
-            for (const auto &[lsn, sector] : metadataSectors)
-                out.metadataSectors.emplace_back(lsn, sector);
-            std::sort(out.metadataSectors.begin(), out.metadataSectors.end(),
-                      [](const auto &a, const auto &b) { return a.first < b.first; });
+            out.staticPresent = true;
+            if (!iopCdvdDeltaEnabled() || m_staticDirty)
+            {
+                out.nodes.reserve(nodes.size());
+                for (const IsoNode &node : nodes)
+                {
+                    IopIsoNodeSnapshot sn;
+                    sn.hostPath = node.hostPath.string();
+                    sn.identifier = node.identifier;
+                    sn.parent = node.parent;
+                    sn.directory = node.directory;
+                    sn.lsn = node.lsn;
+                    sn.size = node.size;
+                    sn.sectors = node.sectors;
+                    sn.handle = node.handle;
+                    sn.children = node.children;
+                    out.nodes.push_back(std::move(sn));
+                }
+                out.metadataSectors.reserve(metadataSectors.size());
+                for (const auto &[lsn, sector] : metadataSectors)
+                    out.metadataSectors.emplace_back(lsn, sector);
+                std::sort(out.metadataSectors.begin(), out.metadataSectors.end(),
+                          [](const auto &a, const auto &b) { return a.first < b.first; });
+                m_staticDirty = false;
+            }
+            else
+            {
+                out.staticPresent = false;
+            }
         }
 
         void restoreState(const IopCdvdSnapshot &in)
@@ -441,25 +460,29 @@ namespace ps2x::iop::detail
             virtualIsoBuilt = in.virtualIsoBuilt;
             virtualIsoValid = in.virtualIsoValid;
             volumeSectors = in.volumeSectors;
-            nodes.clear();
-            nodes.reserve(in.nodes.size());
-            for (const IopIsoNodeSnapshot &sn : in.nodes)
+            if (in.staticPresent)
             {
-                IsoNode node;
-                node.hostPath = std::filesystem::path(sn.hostPath);
-                node.identifier = sn.identifier;
-                node.parent = sn.parent;
-                node.directory = sn.directory;
-                node.lsn = sn.lsn;
-                node.size = sn.size;
-                node.sectors = sn.sectors;
-                node.handle = sn.handle;
-                node.children = sn.children;
-                nodes.push_back(std::move(node));
+                nodes.clear();
+                nodes.reserve(in.nodes.size());
+                for (const IopIsoNodeSnapshot &sn : in.nodes)
+                {
+                    IsoNode node;
+                    node.hostPath = std::filesystem::path(sn.hostPath);
+                    node.identifier = sn.identifier;
+                    node.parent = sn.parent;
+                    node.directory = sn.directory;
+                    node.lsn = sn.lsn;
+                    node.size = sn.size;
+                    node.sectors = sn.sectors;
+                    node.handle = sn.handle;
+                    node.children = sn.children;
+                    nodes.push_back(std::move(node));
+                }
+                metadataSectors.clear();
+                for (const auto &[lsn, sector] : in.metadataSectors)
+                    metadataSectors[lsn] = sector;
             }
-            metadataSectors.clear();
-            for (const auto &[lsn, sector] : in.metadataSectors)
-                metadataSectors[lsn] = sector;
+            m_staticDirty = false;
             // Host file handles (imageHandle and node handles) live in the persistent host-adapter
             // handle table and stay valid across save/restore within a run; they are not reopened.
             // Old handles open past the restore point are intentionally left to the host table.
@@ -581,6 +604,7 @@ namespace ps2x::iop::detail
             if (virtualIsoBuilt)
                 return virtualIsoValid;
             virtualIsoBuilt = true;
+            m_staticDirty = true;
 
             const std::string rootValue = host.hostPath(HostPathKind::CdRoot);
             if (rootValue.empty())
@@ -861,6 +885,7 @@ namespace ps2x::iop::detail
         uint32_t volumeSectors = 0u;
         std::vector<IsoNode> nodes;
         std::unordered_map<uint32_t, std::array<uint8_t, kSectorSize>> metadataSectors;
+        mutable bool m_staticDirty = true; // PS2X_IOP_CDVD_DELTA (captureState is const)
     };
 
     IopCdvd::IopCdvd(IopHost &host, IopMemory &memory, IopKernel &kernel)
