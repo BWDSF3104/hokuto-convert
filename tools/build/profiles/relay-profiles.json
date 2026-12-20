@@ -1595,5 +1595,18 @@
                                                                        "scratch\\build\\PS2Recomp_unified_release_ltcg_114_bufywatch\\ps2xRuntime\\Release\\ps2EntryRunner.manifest.json",
                                                                        "build-manifests\\main_release_ltcg_114_bufywatch_build.json"
                                                                    ]
-                                                 }
+                                                 },
+    "stall-p3-f-on-114":  {
+        "workRoot": "C:\\Build\\HokutoConvert",
+        "runOnly": true,
+        "jobIsolation": true,
+        "runCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Build\\HokutoConvert\\docs\\ai\\tmp\\stall_phase_run.ps1 -Phase 3 -Variant f_on -TargetValid 2 -MaxAttempts 6 -Machine dot114 -ExePath scratch\\build\\PS2Recomp_unified_release_ltcg_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe",
+        "runTimeoutMinutes": 120,
+        "runLog": "run.log",
+        "runArtifacts": [ "run.log" ],
+        "artifact": "scratch\\build\\PS2Recomp_unified_release_ltcg_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe",
+        "artifacts": [
+            "scratch\\build\\PS2Recomp_unified_release_ltcg_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
+        ]
+    }
 }
