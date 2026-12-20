@@ -446,6 +446,19 @@
 
 **実測・棄却（`sect_delta_ab_1`・両 arm clean）**: 決定論ゲート 3/3 PASS（mismatch=0）だが **ON が大幅劣化**: `[save-prof]` remainder ON **1036µs** vs OFF **332-333µs**・saveFull ON 4249-4289 vs OFF 3433-3443µs（load delta は ON 277 vs OFF 329µs と微改善のみ）。**原因: capture-then-hash は capture コストを省けず、署名計算（VU StateSnapshot 141KB×2 の raw FNV＋codeRegions field-wise 65K ビット走査）が上乗せになる設計欠陥**。**判定: 棄却・実装 revert 済み（nested 変更を `git checkout` で取り消し・mirror 未同期）**。教訓: セクション skip は capture 前に live 側の dirty フラグ（書き込み chokepoint 由来）がある場合のみ成立し、事後署名では capture 自体が memcpy 速度のため勝てない。
 
+#### 6.24 次候補: base frame の rdram を delta 化（anchor 間隔2倍）（2026-12-20 09:20 JST・設計事前記録）
+
+**選定根拠**: saveFull は 3433-3486µs（32MB rdram `assign`＋remainder）で base 毎（既定 N=10）に発生＝**~345µs/F の償却コスト**。§6.23 の教訓に適合: rdram の dirty-page bitmap は既に書き込み chokepoint 由来の pre-capture フラグで、`saveStateDelta` はそれを使って前フレームとの差分のみ保存できる。base を delta 化すれば saveFull は anchor 毎のみに減る。
+
+**設計**: `PS2X_BASE_DELTA`（presence・cached・既定 OFF）。anchor 間隔 = `min(baseInterval*2, 32)`（ON 時）／`baseInterval`（OFF 時・bit-identical）。`isAnchor = (f % anchorInterval) == 0` のときのみ `saveState`（full）＋dirty bitmap リセット、それ以外は `saveStateDelta`。`onLoadGameState` の開始 anchor も `frame - frame % anchorInterval` に変更（delta walk は従来どおり）。N=10: anchor 20F（save 償却 ~172µs/F・load walk ≤19 delta ≒5.3ms worst）。N=60: anchor 32F（save 償却 ~107µs/F・load walk ≤31 delta ≒8.6ms worst — 現行 N=60 の ≤59 delta より短い）。見込み削減量: **save 償却 ~170-230µs/F**。判定基準（事前固定）: dev A/B（ON vs OFF・rollback 誘発レシピ・target 8500・`PS2X_SAVE_PROFILE=1`＋`PS2X_LOAD_PROF=1`・実 battle 窓 2995）で (a) 両 arm clean (b) ゲート 3/3 PASS (c) saveFull 発生頻度が半減相当（n ≈ OFF の半分）＋saveDelta avg 同オーダー かつ load avg ON ≤ OFF + 2ms（walk 増加の許容範囲）。合格なら既定 OFF 維持・採用候補（朝報告へ）・judge 再確認。
+
+**実測**: dev（`basedelta_ab_1`・nested `2559270`・両 arm clean）＋judge（`basedelta_judge_114`・exe 57,349,632B @ 12:09:39 JST・`basedelta_judge_ab_1`・両 arm clean）で **決定論ゲート 3/3 PASS**（mismatch=0）。saveFull 頻度 dev 302→151・judge 302→150（半減）・save avg dev 3129-3135 vs 3382-3592µs・judge 2944 vs 3128µs・load avg dev 5242 vs 5248µs（同値）・saveDelta 同オーダー。**判定: 合格・既定 OFF 維持で採用確定**（推奨: 既定 ON 化 — N=60 既定化後は anchor 32F で load walk も短縮する）。
+
+#### 6.25 既定化決定2件の適用（2026-12-20 12:01 JST・ユーザー決定）
+
+- **BASE_INTERVAL 既定 10→60**: `ggpoBaseInterval()` の既定を 60 に変更（nested `662821c`・mirror `d537dd8`）。env 上書き `PS2X_GGPO_BASE_INTERVAL`（範囲外は 60 にフォールバック）と切り戻し `=10` を維持。dev 組み合わせ検証（`n60_pagediff_verify_1`・env 未設定＝既定 N=60＋ページ差分化 ON・両 seat PASS・`[ggpo:cfg] base_interval=60 ring_slots=128`・saveFull n=50・決定論ゲート mismatch=0）。judge 再確認は `baseinterval60_judge_114` 完了後。
+- **iop.ram ページ差分化 既定 ON の正式承認**: 仮判断（03:45/03:49 承認）から正式承認へ確定。コードは既定 ON（`PS2X_IOP_RAM_PAGE_DIFF=0` で切り戻し・維持）。根拠: dev＋judge A/B 両方 PASS・iopSubsystem -175/-189µs/save（§6.8/§6.12）。
+
 #### 6.10 semantic rollback harness 回帰確認（2026-12-20 04:55 JST・現行 dev exe）
 
 - **構成**: `docs/ai/tmp/semantic_rollback_regress.ps1`（v5 recipe＋`PS2X_SEMANTIC_ROLLBACK_TEST=1`・T=7100 K=16・asset 4400・dev exe＝SPU2 既定 ON＋page-diff 既定 ON＋probes＋fade 含む現行変更）。
