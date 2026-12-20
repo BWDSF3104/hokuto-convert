@@ -85,6 +85,11 @@ namespace ps2FrameProf
     uint32_t gPerfBranchExclSamples = 0;
     uint64_t gPerfBranchExclNsBattle = 0;
     uint32_t gPerfBranchExclSamplesBattle = 0;
+    uint32_t gLabelFreqCounts[kLabelFreqSlots] = {};
+    uint32_t gLabelFreqCountsBattle[kLabelFreqSlots] = {};
+    uint64_t gLabelFreqSamples = 0;
+    uint64_t gLabelFreqSamplesBattle = 0;
+    bool gLabelFreqBattleMarked = false;
     // Battle-entry snapshots of the mechanism/function totals (cpp-local; the
     // dump reports the battle-window delta so boot/state-load is excluded,
     // consistent with the per-PC fnBattle delta).
@@ -471,6 +476,56 @@ namespace ps2FrameProf
                           << " share=" << (exclBattle != 0u ? static_cast<double>(px[i].first) * 100.0 / static_cast<double>(exclBattle) : 0.0)
                           << "%" << std::endl;
             }
+        }
+    }
+
+    void markLabelFreqBattleEntry()
+    {
+        if (!perfLabelFreqEnabled())
+            return;
+        std::memcpy(gLabelFreqCountsBattle, gLabelFreqCounts, sizeof(gLabelFreqCounts));
+        gLabelFreqSamplesBattle = gLabelFreqSamples;
+        gLabelFreqBattleMarked = true;
+    }
+
+    void dumpLabelFreq()
+    {
+        if (!perfLabelFreqEnabled())
+            return;
+        const bool marked = gLabelFreqBattleMarked;
+        std::vector<std::pair<uint64_t, uint32_t>> lf(kLabelFreqSlots);
+        uint64_t total = 0;
+        uint64_t battleTotal = 0;
+        uint32_t distinct = 0;
+        for (uint32_t i = 0; i < kLabelFreqSlots; ++i)
+        {
+            const uint64_t cur = gLabelFreqCounts[i];
+            total += cur;
+            if (cur != 0u) { ++distinct; }
+            const uint64_t d = marked ? (cur - gLabelFreqCountsBattle[i]) : cur;
+            lf[i] = {d, i};
+            battleTotal += d;
+        }
+        std::cerr << "[step-deep] label_freq range=0x" << std::hex << kLabelFreqBase
+                  << "-0x" << kLabelFreqEnd << std::dec
+                  << " window=" << (marked ? "battle" : "cumulative(no-battle-mark)")
+                  << " total=" << total << " battle=" << battleTotal
+                  << " distinct=" << distinct << std::endl;
+        const uint32_t topN = std::min<uint32_t>(32u, kLabelFreqSlots);
+        std::nth_element(lf.begin(), lf.begin() + (topN - 1u), lf.end(),
+                         [](const std::pair<uint64_t, uint32_t> &a, const std::pair<uint64_t, uint32_t> &b)
+                         { return a.first > b.first; });
+        std::sort(lf.begin(), lf.begin() + topN,
+                  [](const std::pair<uint64_t, uint32_t> &a, const std::pair<uint64_t, uint32_t> &b)
+                  { return a.first > b.first; });
+        for (uint32_t i = 0; i < topN; ++i)
+        {
+            if (lf[i].first == 0u) break;
+            std::cerr << "[step-deep] label_freq_top pc=0x" << std::hex
+                      << (kLabelFreqBase + (lf[i].second << 2)) << std::dec
+                      << " count=" << lf[i].first
+                      << " share=" << (battleTotal != 0u ? static_cast<double>(lf[i].first) * 100.0 / static_cast<double>(battleTotal) : 0.0)
+                      << "%" << std::endl;
         }
     }
 

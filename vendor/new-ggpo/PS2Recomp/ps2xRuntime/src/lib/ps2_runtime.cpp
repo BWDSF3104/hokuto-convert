@@ -1954,6 +1954,15 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
     {
         ps2FrameProf::gDispatchCalls.fetch_add(1u, std::memory_order_relaxed);
     }
+    // PS2X_LABEL_FREQ probe (diagnostic, default OFF): dispatch-entry
+    // frequency for the sub_00270A50 range. One cached-bool check; plain
+    // store. OFF = no-op.
+    if (ps2FrameProf::perfLabelFreqEnabled() &&
+        targetPc >= ps2FrameProf::kLabelFreqBase && targetPc < ps2FrameProf::kLabelFreqEnd)
+    {
+        ++ps2FrameProf::gLabelFreqCounts[(targetPc - ps2FrameProf::kLabelFreqBase) >> 2];
+        ++ps2FrameProf::gLabelFreqSamples;
+    }
     // PS2X_STEP_DEEP probe: per-block dispatch histogram (guest hot-path
     // ranking; task post-c1-step-prof-probe). Plain stores, inert unless set.
     if (ps2FrameProf::stepDeepEnabled())

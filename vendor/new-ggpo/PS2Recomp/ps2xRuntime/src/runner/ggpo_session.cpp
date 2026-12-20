@@ -1554,10 +1554,16 @@ bool Ps2GgpoSession::onLoadGameState(unsigned char *buffer, int /*len*/)
         {
             const uint8_t *const liveR = _runtime.memory().getRDRAM();
             const uint64_t liveSem = semantic_state::semanticHash(liveR);
-            const uint64_t liveCrc = semantic_state::fullRdramHash(liveR);
+            // When FULL_CRC capture is off, saved fullCrc is not computed, so
+            // the crc comparison is meaningless: skip it (fidelity = semantic
+            // only) instead of reporting a permanent false mismatch. This
+            // keeps the load check cheap (~semHash only) for discrimination
+            // runs; FULL_CRC on keeps the full conjunction check.
+            const bool useCrc = semanticFullCrcEnabled();
+            const uint64_t liveCrc = useCrc ? semantic_state::fullRdramHash(liveR) : 0u;
             const bool semFidelity = (liveSem == semSlot->semantic.semHash);
-            const bool crcFidelity = (liveCrc == semSlot->semantic.fullCrc);
-            const bool leakConj = (liveSem == semSlot->semantic.semHash) &&
+            const bool crcFidelity = !useCrc || (liveCrc == semSlot->semantic.fullCrc);
+            const bool leakConj = useCrc && (liveSem == semSlot->semantic.semHash) &&
                                   (liveCrc != semSlot->semantic.fullCrc);
             // C-f fix (2026-12-18): buffer the [ggpo:semantic] load line instead of
             // a per-load cerr write. std::cerr is unitbuf — the ~10 << ops below were
@@ -1759,6 +1765,8 @@ void Ps2GgpoSession::printTimingSummary() const
     // one-shot [step-deep] pc_time dump (per-target-PC execution time + mechanism
     // split; inert unless set).
     ps2FrameProf::dumpPerfPcTime();
+    // PS2X_LABEL_FREQ probe (diagnostic, default OFF): one-shot label_freq dump.
+    ps2FrameProf::dumpLabelFreq();
     // Remainder breakdown probe dump (inert unless PS2X_REMAINDER_PROF is set).
     _runtime.dumpRemainderProfile();
     // PS2X_DMA_PROF payload probe dump (inert unless set; task dispatch-optimization).

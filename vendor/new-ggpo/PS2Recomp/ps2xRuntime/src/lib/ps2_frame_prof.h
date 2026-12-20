@@ -241,6 +241,30 @@ namespace ps2FrameProf
     void markPerfPcTimeBattleEntry();
     void dumpPerfPcTime();
 
+    // PS2X_LABEL_FREQ=1 (diagnostic, default OFF): dispatch-entry frequency
+    // for the sub_00270A50 switch-dispatch function range
+    // [0x270a50, 0x275ce0). Counts only entry PCs (internal goto labels are
+    // not dispatched; this is the entry-label distribution, not internal
+    // label visits). One cached-bool check per dispatch; OFF = no-op.
+    inline bool perfLabelFreqEnabled()
+    {
+        static const bool v = []()
+        {
+            const char *e = std::getenv("PS2X_LABEL_FREQ");
+            return e != nullptr && e[0] != '\0' && e[0] != '0';
+        }();
+        return v;
+    }
+    constexpr uint32_t kLabelFreqBase = 0x270a50u;
+    constexpr uint32_t kLabelFreqEnd = 0x275ce0u;
+    constexpr uint32_t kLabelFreqSlots = (kLabelFreqEnd - kLabelFreqBase) >> 2;
+    extern uint32_t gLabelFreqCounts[kLabelFreqSlots];
+    extern uint32_t gLabelFreqCountsBattle[kLabelFreqSlots];
+    extern uint64_t gLabelFreqSamples;
+    extern uint64_t gLabelFreqSamplesBattle;
+    void markLabelFreqBattleEntry();
+    void dumpLabelFreq();
+
     // Dispatch per-block histogram: slot = (pc - 0x100000) >> 2 over the ELF
     // guest-code window 0x100000..0x39B100. Plain stores (game-thread-only
     // writer; benign races, distribution data only). Out-of-range targets go

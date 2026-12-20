@@ -43,6 +43,7 @@
 #include "runtime/ps2_settings.h"
 #include "lib/ps2_frame_prof.h"
 #include "lib/Kernel/Stubs/Helpers/Support.h"
+#include "lib/Kernel/Stubs/MemoryCard.h"
 #include <atomic>
 #include <chrono>
 #include <map>
@@ -228,8 +229,74 @@ namespace {
     }
 }
 
+#ifdef PS2X_GGPO_AVAILABLE
+// Pre-register the dump-time CD registry sidecar (<asset>.cdreg) so charselect
+// asset reads resolve even at early load frames (registry is guest-driven, not
+// part of GameState). Shared by the pre-loop early load (loadAt==0) and the
+// in-loop load hook. Returns true when the sidecar parsed and registered.
+bool restoreCdRegistrySidecar(const std::string &loadPath, uint64_t frameNo)
+{
+    std::vector<ps2_stubs::CdRegistryEntry> reg;
+    uint32_t nextLbn = 0;
+    bool sidecarOk = false;
+    {
+        std::ifstream regIn(loadPath + ".cdreg");
+        if (regIn)
+        {
+            sidecarOk = true;
+            std::string lineStr;
+            while (std::getline(regIn, lineStr))
+            {
+                if (lineStr.empty())
+                {
+                    continue;
+                }
+                if (lineStr.rfind("#nextPseudoLbn=", 0) == 0)
+                {
+                    nextLbn = static_cast<uint32_t>(
+                        std::strtoul(lineStr.c_str() + 15, nullptr, 10));
+                    continue;
+                }
+                std::size_t p0 = lineStr.find('|');
+                std::size_t p1 = lineStr.find('|', p0 + 1);
+                std::size_t p2 = lineStr.find('|', p1 + 1);
+                std::size_t p3 = lineStr.find('|', p2 + 1);
+                if (p0 == std::string::npos || p1 == std::string::npos ||
+                    p2 == std::string::npos || p3 == std::string::npos)
+                {
+                    sidecarOk = false;
+                    break;
+                }
+                ps2_stubs::CdRegistryEntry row{};
+                row.key = lineStr.substr(0, p0);
+                row.hostPath = lineStr.substr(p0 + 1, p1 - p0 - 1);
+                row.sizeBytes = static_cast<uint32_t>(
+                    std::strtoul(lineStr.substr(p1 + 1, p2 - p1 - 1).c_str(), nullptr, 10));
+                row.baseLbn = std::strtoul(lineStr.substr(p2 + 1, p3 - p2 - 1).c_str(), nullptr, 10);
+                row.sectors = std::strtoul(lineStr.substr(p3 + 1).c_str(), nullptr, 10);
+                reg.push_back(std::move(row));
+            }
+        }
+    }
+    if (sidecarOk)
+    {
+        ps2_stubs::preRegisterCdFiles(reg, nextLbn);
+        std::cerr << "[cd-reg] sidecar restored entries=" << reg.size()
+                  << " frame=" << frameNo << std::endl;
+        return true;
+    }
+    std::cerr << "[cd-reg] sidecar missing/parse failed frame=" << frameNo
+              << " (early load may freeze: sceCdRead unresolved)" << std::endl;
+    return false;
+}
+#endif
+
 int main(int argc, char *argv[])
 {
+#ifdef PS2X_GGPO_AVAILABLE
+    // Launch origin for [state-load] elapsed_ms (process start -> load done).
+    const auto processStartT0 = std::chrono::steady_clock::now();
+#endif
 #if defined(__ANDROID__)
     redirectStdioToLogcat();
 #endif
@@ -1038,6 +1105,37 @@ int main(int argc, char *argv[])
                                           << " ssig_P1=0x" << ssigP1
                                           << " ssig_P2=0x" << ssigP2
                                           << std::dec << std::endl;
+
+                                // PS2X_SEMANTIC_ACT_PROBE=1 (presence; default OFF):
+                                // dump the action-table function pointer for the
+                                // current p1act/p2act (type_sub+0x40+act*4) so
+                                // unknown action ids (149/150/76/77) can be
+                                // identified via register_functions.cpp symbols.
+                                // Read-only; guest state untouched.
+                                static const bool actProbeEnabled =
+                                    std::getenv("PS2X_SEMANTIC_ACT_PROBE") != nullptr;
+                                if (actProbeEnabled)
+                                {
+                                    auto dumpAct = [&](const char *tag, uint32_t sub,
+                                                       uint32_t act) {
+                                        if (sub != 0u &&
+                                            (uint64_t)sub + 0x40u +
+                                                    static_cast<uint64_t>(act) * 4u +
+                                                    4u <=
+                                                PS2_RAM_SIZE)
+                                        {
+                                            evBatch << "[ev-act] f=" << lpFrame << " " << tag
+                                                    << " act=" << act
+                                                    << " sub=0x" << std::hex
+                                                    << sub << " fn=0x"
+                                                    << evU32(sub + 0x40u +
+                                                             act * 4u)
+                                                    << std::dec << std::endl;
+                                        }
+                                    };
+                                    dumpAct("P1", subP1, p1act);
+                                    dumpAct("P2", subP2, p2act);
+                                }
                             }
 
                             // Periodic batch flush: one stderr write per 60
@@ -1500,6 +1598,71 @@ int main(int argc, char *argv[])
                         return 0xFFFFu;
                     };
                     runtime.prepareSimulationBoot(); // full boot init (IOP + EE kernel + scheduler reset)
+                    // Pre-loop early state load (env-gated, default OFF): PS2X_STATE_LOAD_AT
+                    // explicitly set to 0 + PS2X_STATE_LOAD_PATH set => load before the
+                    // first step, before csSync/barrier/loop (task 2026-12-19 §6.4).
+                    // loadAt != 0 keeps the existing in-loop hook unchanged; unset or
+                    // loadAt != 0 behavior is bit-identical. loadedFromFile is hoisted
+                    // here so a pre-loop attempt suppresses the in-loop hook.
+                    bool loadedFromFile = false;
+                    {
+                        const char *earlyAt = std::getenv("PS2X_STATE_LOAD_AT");
+                        const char *earlyPathC = std::getenv("PS2X_STATE_LOAD_PATH");
+                        if (earlyAt != nullptr && earlyPathC != nullptr && earlyAt[0] == '0' &&
+                            std::strtoull(earlyAt, nullptr, 10) == 0ull)
+                        {
+                            const std::string earlyPath(earlyPathC);
+                            const bool earlyCdRestore = []() -> bool
+                            {
+                                const char *v = std::getenv("PS2X_CD_REGISTRY_RESTORE");
+                                return v != nullptr && v[0] == '1';
+                            }();
+                            GameState earlyState{};
+                            const auto earlyT0 = std::chrono::steady_clock::now();
+                            const bool earlyReadOk = state_dump::readFromFile(earlyState, earlyPath);
+                            const auto earlyT1 = std::chrono::steady_clock::now();
+                            const long long earlyReadMs =
+                                std::chrono::duration_cast<std::chrono::milliseconds>(earlyT1 - earlyT0).count();
+                            if (earlyReadOk)
+                            {
+                                if (earlyCdRestore)
+                                {
+                                    restoreCdRegistrySidecar(earlyPath, 0);
+                                }
+                                runtime.loadState(earlyState);
+                                const auto earlyT2 = std::chrono::steady_clock::now();
+                                const long long earlyLoadMs =
+                                    std::chrono::duration_cast<std::chrono::milliseconds>(earlyT2 - earlyT1).count();
+                                const long long earlyElapsedMs =
+                                    std::chrono::duration_cast<std::chrono::milliseconds>(earlyT2 - processStartT0).count();
+                                loadedFromFile = true;
+                                const uint64_t earlyRdramHash = [](
+                                    const uint8_t *d, size_t n) -> uint64_t
+                                {
+                                    uint64_t h = 1469598103934665603ull;
+                                    for (size_t i = 0; i < n; ++i)
+                                    {
+                                        h ^= d[i];
+                                        h *= 1099511628211ull;
+                                    }
+                                    return h;
+                                }(runtime.memory().getRDRAM(), PS2_RAM_SIZE);
+                                std::cerr << "[state-load] pre-loop frame=0 ok=1"
+                                          << " read_ms=" << earlyReadMs
+                                          << " load_ms=" << earlyLoadMs
+                                          << " elapsed_ms=" << earlyElapsedMs
+                                          << " rdram=0x" << std::hex << earlyRdramHash << std::dec
+                                          << " vblank=" << runtime.eeScheduler().currentVSyncTick()
+                                          << " path=" << earlyPath << std::endl;
+                            }
+                            else
+                            {
+                                std::cerr << "[state-load] pre-loop frame=0 ok=0 (read/parse failed)"
+                                          << " read_ms=" << earlyReadMs
+                                          << " path=" << earlyPath << std::endl;
+                            }
+                        }
+                    }
                     Ps2GgpoSession ggpo(runtime);
                     const uint8_t *rdram = runtime.memory().getRDRAM();
                     const uint64_t kSceneAddr = 0x30bfc1ull;
@@ -1701,6 +1864,14 @@ int main(int argc, char *argv[])
                         const char *v = std::getenv("PS2X_STATE_LOAD_AT");
                         return v != nullptr ? std::strtoull(v, nullptr, 10) : 0ull;
                     }();
+                    // PS2X_STATE_LOAD_AT=mc: load in-loop at the first frame
+                    // after the boot memory-card read completes (earliest
+                    // post-MC-read point; mcFirstReadComplete flag).
+                    const bool loadAtMc = []() -> bool
+                    {
+                        const char *v = std::getenv("PS2X_STATE_LOAD_AT");
+                        return v != nullptr && std::strcmp(v, "mc") == 0;
+                    }();
                     // CD registry sidecar gates (2026-12-19, default OFF = legacy path):
                     // DUMP writes <asset>.cdreg next to the state dump; RESTORE
                     // pre-registers it before loadState so early charselect loads resolve
@@ -1720,7 +1891,8 @@ int main(int argc, char *argv[])
                     const std::string dumpPath = dumpPathC != nullptr ? dumpPathC : std::string();
                     const std::string loadPath = loadPathC != nullptr ? loadPathC : std::string();
                     bool dumped = false;
-                    bool loadedFromFile = false;
+                    // loadedFromFile is hoisted to the pre-loop early-load block above
+                    // (set when PS2X_STATE_LOAD_AT=0 loads before the first step).
                     std::cerr << "[online] loop start target_frames=" << onlineFrames
                               << " frame_delay=" << frameDelay << " seat=" << localSeat << std::endl;
                     // Online frame-timing observer (PS2X_FRAME_TIMING=1): same
@@ -2552,6 +2724,17 @@ int main(int argc, char *argv[])
                                     break;
                                 }
                                 inBattle = true;
+                                // IOP gate (PS2X_IOP_GATE default OFF, task 2026-12-19-native-first-
+                                // audit-replan): freeze IOP code execution for the battle window
+                                // (native-first step reduction — gate mechanical IOP repro to the
+                                // scope the game actually uses). One-shot event (not per-frame); env
+                                // read here. Unfreeze at battle end. Determinism gate verifies.
+                                if (std::getenv("PS2X_IOP_GATE") != nullptr)
+                                {
+                                    runtime.eeScheduler().setIopGateFreeze(true);
+                                    std::cerr << "[online] IOP gate FREEZE at battle entry frame="
+                                              << frameNo << std::endl;
+                                }
                                 // D2 arm: battle entry -> start the cu-free
                                 // starvation watch (lastCleanMark = entry frame;
                                 // streak = 0). Disarm at battle end (inBattle=false).
@@ -2594,6 +2777,9 @@ int main(int argc, char *argv[])
                                 // PS2X_PERF_PC_TIME probe: battle-window snapshot for the
                                 // end-of-run [step-deep] pc_time dump (inert when unset).
                                 ps2FrameProf::markPerfPcTimeBattleEntry();
+                                // PS2X_LABEL_FREQ probe: battle-window snapshot for the
+                                // end-of-run [step-deep] label_freq dump (inert when unset).
+                                ps2FrameProf::markLabelFreqBattleEntry();
                                 continue;
                             }
                             if (rtAt != 0 && frameNo == rtAt && !rtSaved)
@@ -2663,7 +2849,9 @@ int main(int argc, char *argv[])
                                               << " path=" << (dumpPath + ".cdreg") << std::endl;
                                 }
                             }
-                            if (loadAt != 0 && !loadPath.empty() && frameNo == loadAt && !loadedFromFile)
+                            if (!loadPath.empty() && !loadedFromFile &&
+                                ((loadAt != 0 && frameNo == loadAt) ||
+                                 (loadAtMc && ps2_stubs::mcFirstReadComplete())))
                             {
                                 loadedFromFile = true;
                                 GameState loadState{};
@@ -2677,61 +2865,7 @@ int main(int argc, char *argv[])
                                         // Pre-register the dump-time CD registry (sidecar)
                                         // so charselect asset reads resolve even at early
                                         // load frames (registry is guest-driven otherwise).
-                                        std::vector<ps2_stubs::CdRegistryEntry> reg;
-                                        uint32_t nextLbn = 0;
-                                        bool sidecarOk = false;
-                                        {
-                                            std::ifstream regIn(loadPath + ".cdreg");
-                                            if (regIn)
-                                            {
-                                                sidecarOk = true;
-                                                std::string lineStr;
-                                                while (std::getline(regIn, lineStr))
-                                                {
-                                                    if (lineStr.empty())
-                                                    {
-                                                        continue;
-                                                    }
-                                                    if (lineStr.rfind("#nextPseudoLbn=", 0) == 0)
-                                                    {
-                                                        nextLbn = static_cast<uint32_t>(
-                                                            std::strtoul(lineStr.c_str() + 15, nullptr, 10));
-                                                        continue;
-                                                    }
-                                                    std::size_t p0 = lineStr.find('|');
-                                                    std::size_t p1 = lineStr.find('|', p0 + 1);
-                                                    std::size_t p2 = lineStr.find('|', p1 + 1);
-                                                    std::size_t p3 = lineStr.find('|', p2 + 1);
-                                                    if (p0 == std::string::npos || p1 == std::string::npos ||
-                                                        p2 == std::string::npos || p3 == std::string::npos)
-                                                    {
-                                                        sidecarOk = false;
-                                                        break;
-                                                    }
-                                                    ps2_stubs::CdRegistryEntry row{};
-                                                    row.key = lineStr.substr(0, p0);
-                                                    row.hostPath = lineStr.substr(p0 + 1, p1 - p0 - 1);
-                                                    row.sizeBytes = static_cast<uint32_t>(
-                                                        std::strtoul(lineStr.substr(p1 + 1, p2 - p1 - 1).c_str(), nullptr, 10));
-                                                    row.baseLbn = static_cast<uint32_t>(
-                                                        std::strtoul(lineStr.substr(p2 + 1, p3 - p2 - 1).c_str(), nullptr, 10));
-                                                    row.sectors = static_cast<uint32_t>(
-                                                        std::strtoul(lineStr.substr(p3 + 1).c_str(), nullptr, 10));
-                                                    reg.push_back(std::move(row));
-                                                }
-                                            }
-                                        }
-                                        if (sidecarOk)
-                                        {
-                                            ps2_stubs::preRegisterCdFiles(reg, nextLbn);
-                                            std::cerr << "[cd-reg] sidecar restored entries=" << reg.size()
-                                                      << " frame=" << frameNo << std::endl;
-                                        }
-                                        else
-                                        {
-                                            std::cerr << "[cd-reg] sidecar missing/parse failed frame=" << frameNo
-                                                      << " (early load may freeze: sceCdRead unresolved)" << std::endl;
-                                        }
+                                        restoreCdRegistrySidecar(loadPath, frameNo);
                                     }
                                     runtime.loadState(loadState);
                                     const auto loadT2 = std::chrono::steady_clock::now();
@@ -2739,8 +2873,11 @@ int main(int argc, char *argv[])
                                         std::chrono::duration_cast<std::chrono::milliseconds>(loadT1 - loadT0).count();
                                     const long long loadMs =
                                         std::chrono::duration_cast<std::chrono::milliseconds>(loadT2 - loadT1).count();
+                                    const long long elapsedMs =
+                                        std::chrono::duration_cast<std::chrono::milliseconds>(loadT2 - processStartT0).count();
                                     std::cerr << "[state-load] frame=" << frameNo << " ok=1"
                                               << " read_ms=" << readMs << " load_ms=" << loadMs
+                                              << " elapsed_ms=" << elapsedMs
                                               << " rdram=0x" << std::hex << fnv1a64(rdram, PS2_RAM_SIZE) << std::dec
                                               << " vblank=" << runtime.eeScheduler().currentVSyncTick()
                                               << " path=" << loadPath << std::endl;
@@ -3056,6 +3193,13 @@ int main(int argc, char *argv[])
                                 ggpo.shutdown();
                                 runtime.setConnectionBadge("");
                                 inBattle = false;
+                                // IOP gate: unfreeze IOP at battle end (restore normal IOP execution).
+                                if (runtime.eeScheduler().iopGateFreeze())
+                                {
+                                    runtime.eeScheduler().setIopGateFreeze(false);
+                                    std::cerr << "[online] IOP gate unfreeze at battle end frame="
+                                              << frameNo << std::endl;
+                                }
                                 stallGuardArmed = false; // D2 disarm at battle end
                                 sessionStarted = false;
                                 continue;
