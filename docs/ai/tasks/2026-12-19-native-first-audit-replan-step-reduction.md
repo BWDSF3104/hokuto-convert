@@ -2,7 +2,7 @@
 
 **Status**: 進行中（既定ON スタック確定・N=10 judge PASS・resim GS skip 却下 §6.40・lever 5 はユーザー決定で probe 止まり §6.41・有界レバー総括完了）
 **Date**: 2026-12-19
-**Next Action**: 有界スコープの perf 主線は総括完了。次はユーザー判断: (1) recompilation 品質改善（guest codegen 全体・有界スコープ外）への着手可否、(2) 小レバー（load anchor 調整／GS frontend）への着手可否。判断までは実装しない。
+**Next Action**: 朝の判断待ち（docs/ai/reference/recompilation-quality-options.md §6.42）: (1) recompilation 品質改善の着手範囲（全 Phase か PGO のみか）、(2) V1（GPU アップロードのみ省略）診断の並行可否、(3) 生成器再生成パイプラインの bit-identical 検証の先行承認可否。単純な resim 省略は不成立（§6.40）・N=10 judge 再確認は PASS 済み（§6.39）・判断までは実装しない。
 
 ## 意図 / 背景
 
@@ -583,6 +583,13 @@
 **lever 5 は新規調査不要でクローズ済み**: `runEeCycles`（`iop_subsystem.cpp:192`）は IOP エミュレータ全体のフリー走行（pad/CDVD/タイマ等）を進め、同期 RPC は別経路（`handleRpc`・host 扱い）。§6.2 で全凍結が session frame 1 から EE RDRAM を乖離させる（フリー走行が battle 中も EE 書込み）ことが実証済み。EE 中立な部分集合の実証はなく、ユーザー決定 2026-12-19（decision `2026-12-19-iop-gate-probe-only-default-off.md`・選択肢 (a) 既定 OFF probe 止まり・(b) 部分凍結再設計は行わない）で閉じている。§6.38 の lever 5 はこの決定を supersede しない（再設計はユーザー判断の再開を要する）。
 
 **有界レバー総括（§6.38 評価の実測反映）**: レバー1 dispatch 機構＝実測 benefit 0（クローズ）／レバー2 GS frontend＝0〜0.2ms・FIFO 可視性リスク（未着手・小）／レバー3 resim 省略＝§6.40 却下（EE stall＋rdram 乖離）／レバー4 load＝anchor 短縮と save 増のトレードオフで実質 ~0.5ms（未着手・小）／レバー5 IOP gate＝ユーザー決定で probe 止まり／guest ホットパス置換＝label hit 平坦で却下。**depth2 の steady 到達には recompilation 品質改善（guest codegen 全体）が要る**（有界スコープ外・別判断）。現行の既定 ON スタック（F1+DELTA/BASE_DELTA/CODEREGION_DELTA/page-diff/SPU2 skip・N=10 診断）は judge 検証済みで確定。
+
+#### 6.42 recompilation 品質改善の選択肢設計（朝の判断材料・2026-12-21 04:45 JST・設計のみ・実装未着手）
+
+- **単純な resim 省略は不成立として記録**（§6.40 の実証: EE stall step max ~1.9 秒＋seat2 rdram 乖離 6,239 件・OFF 対照 38 件に対し）。本節以降、resim 省略の扱いは GPU アップロードのみ省略する V1 診断（下記参照）だけに限る。
+- **選択肢の詳細は正典 `docs/ai/reference/recompilation-quality-options.md`**（現行 codegen の実測根拠付き）: A. 最適化レベル・インライン（`/Ot` のみ・0〜0.25ms・低リスク）／B. dispatch 直接呼び出し化（0.5〜1.0ms・中リスク・生成器再生成の bit-identical 証明が前提）／C. 型・メモリアクセス（fast path 0.3〜1.0ms・中リスク）／D. PGO（0.1〜0.4ms・低リスク・LTCG は full 適用済み）／E. コンパイラ・フラグ（`/fp:fast` 除去・`/Qpar`・Clang は却下）／F. 冗長除去（pc ストア削減・save 境界等価証明が条件）。
+- **GS stall 回避変種**: V1（`pcsx2gs::submitGif` のみ省略・arbiter／`m_gs`／完了通知は維持）は構造上 EE 可視状態を維持するが、GPU アップロード分の実測未分解のため期待削減は不確定・小さい可能性が高い（診断のみ・0.2ms 未満ならクローズ）。V2（arbiter drain 省略）は §6.40 と同型で却下／V3（FIFO 状態保存・復元）は V1 の劣化形で却下／V4（SPU2 音声省略）は未評価で実施しない。
+- **推奨着手順**: ① PGO → ② 生成器再生成パイプラインの bit-identical 検証 → ③ dispatch 直接呼び出し化 → ④ メモリアクセス fast path → ⑤ V1 診断（並行可）→ ⑥ pc ストア削減（証明が取れた場合のみ）。朝の判断事項: (1) 着手範囲（全 Phase か PGO のみか）、(2) V1 診断の並行可否、(3) 再生成パイプライン検証の先行承認可否。**判断までは実装しない**。
 
 #### 6.37 周期checksum N=10 実装（2026-12-21 01:48〜01:51 JST・設計 decisions/2026-12-16-periodic-checksum-n10-design.md・深夜監視暫定判断→正式承認済み扱い）
 
