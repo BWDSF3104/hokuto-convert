@@ -1533,6 +1533,18 @@
                                                            "build-manifests\\main_release_ltcg_otopt_114_build.json"
                                                        ]
                                         },
+    "pgo-train-114":  {
+                          "workRoot":  "C:\\Build\\HokutoConvert",
+                          "runOnly":  true,
+                          "jobIsolation":  true,
+                          "runCommand":  "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Build\\HokutoConvert\\docs\\ai\\tmp\\pgo_train_114.ps1",
+                          "runTimeoutMinutes":  30,
+                          "runLog":  "run.log",
+                          "runArtifacts":  [
+                                               "pgo_train_seat1_err.log",
+                                               "pgo_train_seat2_err.log"
+                                           ]
+                      },
     "c1b1-ver-loopback-114":  {
                                   "workRoot":  "C:\\Build\\HokutoConvert",
                                   "runOnly":  true,
