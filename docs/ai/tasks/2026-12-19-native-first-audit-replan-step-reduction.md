@@ -2,7 +2,7 @@
 
 **Status**: 進行中（§6.83: bisect 完了・frame-2 乖離はレシピ差のみと証明・Phase 3/4 決定論ゲート PASS（同レシピ mismatch=0）・性能判定は複数回 A/B 再測待ち）
 **Date**: 2026-12-19
-**Next Action**: ETW 採取 BLOCKED（§6.98・wevtrace.dll 未搭載・朝判断: Windows SDK 導入か exe 隣配置）→ 代替帰属: PS2X_PERF_PC_TIME の .114 judge run（vendor 2f7e79b／generated d3641cfe・同レシピ）で per-PC 帰属を取得。並行: レジスタ保持 liveness 原型＋COW setRdram 設計・load dirty プローブ。Phase 3/4 既定化はユーザー判断待ち。
+**Next Action**: PERF_PC_TIME 帰属完了（§6.99・0x261xxx クラスタ支配・決定論 mismatch=0）→ load dirty プローブ .114 版（load_diff_probe_114.ps1・2 attempts・target 12000）を投入→ fraction 中央値 <0.35 判定。並行: COW setRdram 設計。ETW（wevtrace.dll）と Phase 3/4 既定化はユーザー判断待ちで実施しない。PGO は §6.94 BLOCKED 決着済みで再検証しない。
 
 ## 意図 / 背景
 
@@ -1027,6 +1027,18 @@ PGO の繰り返し失敗の根本原因は `/PROFILE` の誤用: `/PROFILE` は
 **採取方式の切替（深夜暫定判断）**: .114 に xperf/WPA は未インストール（`where`＋ツールキット配置確認）。ツール導入はユーザー判断カテゴリのため、深夜モードで暫定判断: 組み込み `logman`（file-logging セッション・provider GUID `{2b7f4d1e-9a3c-4e5d-812f-6c041a8d3e57}`）で採取し、`.etl` は .104 側 `tracerpt` で変換して帰属する。`docs/ai/tmp/etw_capture_114.ps1`（両 seat を `online_seat_launch.ps1` 直叩き・`PS2X_ETW=1`・20 秒後に `logman start`・seat 終了後に `logman stop`・etl サイズ ≥1KB 検証）＋relay プロファイル `etw-capture-114`（runOnly・20 分）を追加・JSON/パース検証 OK。03:35 JST に `etw_capture_2f7e79b` を投入（precheck-114 PASS・detached pid 19956）。完了後: `.etl` を .104 へ転送し `tracerpt` 変換→Dispatch duration 分布帰属。phase 2 ガード分は再生成 parts への組み込み（part 分割ツール未存在）が別判断として残る。**投入齟齬 2 件（03:37〜03:38 JST・深夜自主解決）**: 1) live `profiles.json` に `etw-capture-114` 未反映 → 既存 `push_profile_patch.py` で canonical から push（live 111 profiles）。2) `docs/ai/tmp` は .114 へ自動同期されない（11 件の精選のみ）→ `etw_capture_114.ps1` を SMB で直接コピー（SHA256 一致確認）。3 回目投入で `state=running`（pid 14144）を確認。**run3 の失敗と修正（03:39 JST）**: `logman start -p -o` は `-ets` 無しでは拒否される（probe2_114 で variant C `-p -o -ets` のみ成功・etl 8,192B 生成）＋PS 5.1 の `Process.Kill($true)` 不可（引数なしに修正）＋etl 判定を header-only（≤8,192B）拒否に強化。run4 投入（03:43 JST・pid 4616・seats 起動済み）。**run4 の失敗と修正（03:44〜03:48 JST）**: runner は frame 8500 まで完走したが `.etl` は header-only（8,192B）で exit 1。原因は `logman stop`（`-ets` 欠落）で「Data Collector Set was not found」となりセッションが停止せず `.etl` が flush されなかったこと（probe4 で旧セッション 5 件のリークを確認・`logman stop -ets <name>` で全停止・クリーン済み）。修正: stop/delete に `-ets` 追加。run5 投入（03:48 JST・pid 10668）。#### 6.98 ETW 採取 BLOCKED: `wevtrace.dll` 未搭載（2026-12-22 03:49〜03:52 JST）
 
 **run5 でも header-only（03:49 JST・exit 1）→ 根本原因確定**: `wevtrace.dll` が .104/.114 のいずれにも存在しない（System32・Windows Kits 全ツリー・VS インストールを実査）。`ps2_etw.cpp` の `api()` は `LoadLibraryW(L"wevtrace.dll")` に失敗すると `registerFn`/`writeFn` が null のまま全 emit が早期 return するため、セッションが有効でもイベントは 1 件も出ない（env 伝播・`DispatchGuard` 配置・`logman` 方式はいずれも検証済みで正常）。**暫定判定（深夜・朝報告へ）**: ETW 採取は `wevtrace.dll` 取得（Windows SDK 導入か exe 隣配置）まで保留。既定 OFF のため ETW コード自体は無害。代替として既存の `PS2X_PERF_PC_TIME`（per-PC タイミング・DLL 非依存）で次帰属を実施する。リークセッションは全停止・クリーン済み。
+
+#### 6.99 代替帰属 `PS2X_PERF_PC_TIME`（.114 judge・2026-12-22 07:39〜07:42 JST）
+
+スモーク（300 フレーム）で env 伝播＋`pc_time`/`pc_excl` マーカーを確認（脚本の判定は `$p.ExitCode` 依存から成果物ベース＝loop end＋マーカーへ修正）。本番 run `perfc_time_2f7e79b`（vendor `2f7e79b`／generated `d3641cfe`・両 seat・mash・StateLoadAt 4400・target 8500・exit 0・`scratch/perfc_time_2f7e79b/summary.txt`）:
+
+- **決定論**: seat 間 checksum 3000 フレーム共通・**mismatch=0**（PERF_PC_TIME＋EXCL ON でも非干渉）。
+- **battle 窓**: `branch_pre_ns` 7,999,600／99,840 samples ＝ **80.1ns/sample**（dispatch 機構 overhead）、`branch_fn_ns` 75,699,400 ＝ 758ns/sample（targetFn inclusive）。step p50 7,154/7,161µs・p95 9,760/9,774µs。
+- **inclusive 上位**: `0x261490` 41.8%（8,281 samples）・`0x1f6290` 12.3%（89 samples）・`0x261690` 11.4%・`0x2617f0` 8.4%・`0x2920a0` 7.6%（80,330 samples・高頻度短処理）。
+- **exclusive 上位**: `0x261490` **49.0%**（seat2 49.1%）・`0x261690` 13.3%・`0x2617f0` 9.9%・`0x1e3480` 6.3%・`0x2920a0` 5.7%。`0x261xxx` クラスタが exclusive の約 72% を占める。`0x1f6290` は exclusive 3.4%（inclusive の大半は子呼出）。
+- **判定**: dispatch 機構は sample あたり 80ns で支配的でない。step の支配は `0x261xxx` クラスタの guest 処理そのもの（レジスタ保持・block chaining の効果検証先）。`0x2920a0` は高頻度（80k samples）で保持効果の母数的に重要。
+
+**並行 liveness 前倒し**（`docs/ai/tmp/call_liveness_analysis.py`・生成 parts 静的解析）: GPR アクセス 583,751・runtime 呼出 79,508。call 後 window で「次 write 前の read」＝call 前値の live-across: `eeCheckpointDue` 37,096 calls・12,571（0.34/call）・`dispatchGuestBranch` 7,327・8,701（1.19/call）・他 runtime 35,085・106,029（3.02/call）。dispatch/checkpoint は pc のみ読むため shadow 保持を跨いでも安全な根拠、spill は GPR を読む他呼出に限定する設計を支持（他呼出の live-across は r29 $sp 30,179・r16 18,552・r2 17,936・r17 15,963 支配）。注意: 線形順序のみで goto 経路は未考慮の静的見積もり。
 
 ## Verification
 
