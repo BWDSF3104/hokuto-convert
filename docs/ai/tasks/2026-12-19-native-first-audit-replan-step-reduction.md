@@ -2,7 +2,7 @@
 
 **Status**: 進行中（§6.83: bisect 完了・frame-2 乖離はレシピ差のみと証明・Phase 3/4 決定論ゲート PASS（同レシピ mismatch=0）・性能判定は複数回 A/B 再測待ち）
 **Date**: 2026-12-19
-**Next Action**: page-diff base 表現の設計確定（ユーザー判断・§6.100 ゲート PASS・median 0.0355）: チェーン差分 base か共有バッファ COW か確定後、setRdram 実装→dev precheck→judge→決定論ゲート→load 実測。ETW（wevtrace.dll）と Phase 3/4 既定化もユーザー判断待ち。PGO は §6.94 BLOCKED 決着済み。
+**Next Action**: Phase 3+4 既定化承認済み（§6.101）: 既定生成物 d3641cfe の静的検証（noinline 1,767 件・直接呼び出し・Phase 4）→ generator 再生成の意味等価性証明 → .114 judge 決定論ゲート＋step 再確認（default_verify_114）。wevtrace.dll と page-diff base 表現はユーザー判断待ち。
 
 ## 意図 / 背景
 
@@ -1043,6 +1043,18 @@ PGO の繰り返し失敗の根本原因は `/PROFILE` の誤用: `/PROFILE` は
 #### 6.100 load dirty プローブ結果: COW / page-diff base 採用判定 PASS（2026-12-22 07:44〜07:48 JST）
 
 `.114` 向け `load_diff_probe_114.ps1`（2 attempts・両 seat・target 12000・StateLoadAt 4400・exit 0・`scratch/load_diff_probe_2f7e79b/summary.txt` 72,833B）: `[load-diff-probe]` 行 n=817・**median fraction=0.0355**・p90 0.0375・max 0.5570（初回 anchor 区間のみ・steady 区間 min 0.0259）。事前固定ゲート（median < 0.35）に対し大幅クリア。期待利得: `(1 - 2*0.0355) * 2.9ms ≈ 2.7ms`／base load。**判定: page-diff base／COW 実装の前提条件は充足**（設計: `docs/ai/reference/rdram-cow-snapshot-design.md`）。**スコープ精査（2026-12-22 07:48 JST）**: `GameState` は `state_dump.cpp` のカスタム形式で rdram をベクタ保持し、delta 経路は既に dirty ページ単位。page-diff base 化は base save を「前回 base に対するページ差分チェーン」へ変える形式変更（チェーン妥当性・GGPO 状態バッファとの整合・restore 順序）を含むため、表現の設計確定はユーザー判断点。残るは設計確定 → `setRdram` 実装 → dev precheck → judge ビルド → 決定論ゲート（同レシピ mismatch=0）→ load p50/p95 改善実測。
+
+#### 6.101 Phase 3+4 既定化承認（2026-12-22 07:49 JST・ユーザー決定）
+
+**決定**: Phase 3+4 を既定化。選択版 noinline（generated `d3641cfe`・FP 含有関数 1,767 件のみ `__declspec(noinline)`）を既定ビルドの生成物として採用。根拠: 同レシピ 3 回 A/B で step p50 6,651〜6,688µs（baseline 7,168〜7,228µs・約 −6.5%）、p95 9,673〜10,186µs（baseline 10,377〜10,991µs・約 −5%）、決定論 mismatch=0（§6.86/§6.89）。ETW コードは既定 OFF のまま維持（`wevtrace.dll` 取得は別途ユーザー確認中・未実施）。
+
+**既定化の実作業**: (1) 生成器ルール（直接呼び出し transform・Phase 4 早期 reject・選択版 noinline）と live 生成物の一致確認、(2) 再生成の意味等価性証明（generator は part ファイルを出さないため関数単位の genproof 比較で担保）、(3) pre-Phase-3 バックアップ（`scratch/genproof_parts_prephase3`・17 parts）への戻し手順の明記、(4) .114 judge での決定論ゲート＋step p50/p95 再確認。
+
+#### 6.102 既定化実作業: 静的検証＋再現性証明（2026-12-22 08:00〜08:07 JST）
+
+**静的検証**（`docs/ai/tmp/verify_default_artifact.py`・live parts `d3641cfe`）: 関数 5,629・noinline 1,767 件（FP マーカー含有 0 件の誤分類・非 noinline の FP 含有 0 件）・直接呼び出しブロック 34,807・残存 dispatch DirectCall JAL 3 件（生成関数でないターゲット `0x100218`・スクラッチパッド `0x741E8`/`0x743C8` のみで正しい）・Phase 4 早期 reject 有。**VERDICT: PASS**。
+
+**再現性証明**: 既定 artifact は generator の直接出力ではなく、記録済みパイプライン生成物（`genproof_parts_prephase3` バックアップ → `apply_direct_call_transform_notiming.py` → `apply_noinline.py` → `strip_noinline_nonfp.py` → part_013 に `strip_label_hit.py`）で定義する。バックアップから再実行すると、直接呼び出し 34,807 変換・noinline 保持 1,767 件で、live との差分は**空白のみ**（直接呼び出し行のインデント 8 vs 12 空白）・非空白差分 0 件（`diff_whitespace_only.py`）を実証。なお HEAD generator の直接出力は noinline 1,482 件・直接呼び出し 35,355・FunctionGuard 5,574 で live と異なるため、generator ルール（`74fa650` の COP1 のみ判定は FP マーカー判定より狭い）への一本化は別途の判断。**戻し手順**: `scratch/vendor_unified/PS2Recomp/ps2xRuntime/src/runner/generated` の 17 parts を `scratch/genproof_parts_prephase3` の同名ファイルで置換し、judge ビルドを再投入する（generated は nested gitignore 対象のため git 履歴には無い）。既定化後の検証 run `default_verify_2f7e79b`（vendor `2f7e79b`／generated `d3641cfe`・プローブなし・両 seat・mash・StateLoadAt 4400・target 8500）を .114 へ投入中。
 
 ## Verification
 
