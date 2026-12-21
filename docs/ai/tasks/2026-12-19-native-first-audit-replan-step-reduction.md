@@ -976,6 +976,12 @@ Phase 3+4 transform に `apply_noinline.py`＋`strip_noinline_nonfp.py`（FP マ
 
 **COW 差し替え制約（コード実査）**: `PS2Memory::m_rdram` は生ポインタ（`ps2_memory.h:483`・`getRDRAM()` はそれを直接返す）。`EeScheduler::reset(rdram, ...)` が `m_rdram` をキャッシュし、ゲスト関数呼び出し（`EeScheduler.cpp:1663`）はそのキャッシュを使う。⇒ COW でバッファを差し替えるには load 毎に `reset()` 相当の再キャッシュ（または `setRdram()` 新設）が必要で、reset が rdram 由来の派生状態を持つ場合は無効化も要る。残課題: `EeScheduler::reset` の副作用範囲確認・dirty fraction 中央値 < 0.35 の判定（load プローブ未実行）。**着手条件はこの 2 点の確認後。**
 
+#### 6.88 PGO gen r5 の stale CMakeCache 問題＋ETW phase 2 設計（2026-12-21 18:21〜18:30 JST）
+
+**PGO gen r5**: ビルド自体は exit 0 だが manifest の `/PROFILE` がディレクトリのまま（LNK4056 1 件）。原因は `vs_main_release_ltcg.ps1 -Mode build` が `CMakeCache.txt` 存在時は configure をスキップするため、r4 が旧パスで構成した `PS2Recomp_unified_release_ltcg_pgo_gen_114` が残っていたこと。live profiles.json は修正済み（ファイルパス）。対処: .114 の gen ビルドディレクトリを除去（`clean_pgo_gen_114.ps1`・removed 確認）→ r6 再投入。ただし再投入時は .114 ゲート FAIL（録画稼働＋6 分後に録画開始）で未投入。30 分後の wakeup で再試行、FAIL が続く場合は .104 ローカル gen ビルドにフォールバックする。
+
+**ETW phase 2 設計（未実装）**: 生成関数への入退イベントは RAII ガード方式（関数プロローグ直後に `ps2Etw::FunctionGuard` を宣言し、デストラクタで duration イベントを発行＝全 return 経路を網羅）。`function_emitter.cpp` の header 発行部（:86-98）に `#include "ps2_etw.h"` を追加し、シグネチャ発行直後（resume switch と `ctx->pc` 初期化の後）にガードを挿入する。`PS2X_ETW` ゲート・env OFF 時はキャッシュ済み bool のみ。採取脚本 `docs/ai/tmp/capture_etw.ps1`（`xperf` 検出付き・prep のみ・未実行）。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:
