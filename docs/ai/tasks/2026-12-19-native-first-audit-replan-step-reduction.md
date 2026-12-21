@@ -1002,6 +1002,10 @@ Phase 3+4 transform に `apply_noinline.py`＋`strip_noinline_nonfp.py`（FP マ
 
 PGO の繰り返し失敗の根本原因は `/PROFILE` の誤用: `/PROFILE` は旧 Performance Tools（VSInstr）用で**引数なし**のため、`/PROFILE:<path>` は常に LNK4056 で無視される。PGO の正解は gen=`/GENPROFILE:PGD=<file>.pgd`・use=`/USEPROFILE:<file>.pgc`（MS Learn 原典確認）。canonical profiles を修正（`eaf80355`・最小差分 2 行）。.104 ローカル gen ビルド（`pgogen`・短い build dir 名で toml11 MAX_PATH 回避）で再構築: LNK4056 ゼロ・manifest `exe_linker_flags_release` に `/GENPROFILE:PGD=...ps2EntryRunner.pgd`・`.pgd` 132,796,416B 生成・exe 105,995,264B（20:51:29 JST）・flagcheck PASS。**次工程（トレーニング `pgo_train_local.ps1` → `.pgc` 非空確認 → `pgo_use_local.ps1` → use A/B 3 arm）は .104 投入停止指示（帰宅）のため保留中。** .114 側の live profiles.json も同じ誤用を含むため、ゲート回復後に `fix_pgo_profile_filepath_114.ps1` の後継（PGD/USEPROFILE 形式）で修正すること。
 
+#### 6.93 深夜監視モード再開＋PGO チェーンの .114 化（2026-12-21 16:54 JST・ユーザー指示）
+
+「.104 止め」の一時命令は無効。.104 新規ジョブも通常どおり可。深夜監視モード: 判断が要る場合でも判断待ちで止めず、推奨に基づく暫定判断で進み、判断事項は朝の報告に回す。PGO チェーン（トレーニング→use ビルド→A/B）は .114 で実施可能と判明（`pgo-train-114` プロファイル有り・`pgo-ab-114` プロファイルを追加・`pgo_ab_114.ps1` を配置済み）。ただし GENPROFILE exe は起動即死（`pgo_train_114_r1` 失敗・.104 でも同一）したため、`/FASTGENPROFILE` 版（`pgo-gen-fast-114`・`.pgd` は `ps2EntryRunner_fast.pgd`）で再試行中（`pgo_fastgen_114_r2`・stale cache 除去済み）。投入前 precheck（§6.90）は全投入で実施する。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:
