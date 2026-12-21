@@ -844,6 +844,32 @@
 
 **優先順位と推奨**: 1. 時間ベース profiling（最優先・Phase 3 確定直後）→ 2. レジスタローカル保持（効果最大・要 profiling 実証）→ 3. basic block chaining（レジスタ保持と一体）→ 4. COW snapshot（load 律速・プローブ受領後）→ 5. 部分 native 置換（ホットラベル確定後）。**実装開始・既定 ON 化・mainline 統合は真の判断点として止める**（本節は設計調査のみ）。
 
+#### 6.80 目標訂正と構造改善の深掘り設計（2026-12-21 14:15 JST・ユーザー直接指示）
+
+**目標訂正**: depth 2 到達は目標ではない（通過点に過ぎない）。ネイティブ移植の目的は一般的なロールバック格ゲー水準、すなわち **depth 4〜8 のバーストを 16.67ms に収める速度**（当初計画の step ≤ 1.58ms 級で depth 7）。現行（step ~8.4ms／save ~2.7ms／load ~4-5.5ms）から depth 7 への必要削減は step 約 5.6 倍・save 約 5.4 倍・load 約 4-5 倍で、局所改善の積み上げ（Phase 3＋4・PGO・`/Ot` 等の合計でせいぜい 1-2ms 級）では桁違いに不足する。**計画の主線は構造改善**で、現行レバーの実測確定は depth 1 安定化と不足量の確定に位置付ける。
+
+**定量目標**（`L + (D+1)×(step+save) ≤ 16,670`・D=7・L=1,000・save=500 前提で step ≤ ~1,460µs。L／save の削減が step 目標を緩和する）:
+
+| 項目 | 現行 | depth 7 目標 | 必要削減 |
+|---|---|---|---|
+| step | 8,403 µs | ~1,460 µs | 約 5.8 倍 |
+| save | 2,665 µs | ~500 µs | 約 5.3 倍 |
+| load | 4,084 µs（n=3） | ~1,000 µs | 約 4 倍 |
+
+**構造改善候補の深掘り**:
+
+1. **時間ベース profiling（最優先・前倒し）**: ETW（`TraceLogging`）で関数入退・メモリアクセス・GS／DMA 境界を記録し WPA でホスト CPU 時間を帰属させる。既存 `PS2X_PERF_PC_TIME_EXCL` は dispatch 子供のみ・1/61 サンプリングで、label 回数の平坦さ（0x270A50 top 0.074%）は時間の平坦さを意味しない。**期待削減量: 直接の削減なし（特定の価値）**。実装規模: 中。決定論リスク: 観測のみ（env ゲート既定 OFF・buffered）。等価性検証: 既定 OFF で挙動同一。着手条件: 即時（Phase 3 の正しさ確定を待たない）。
+
+2. **guest レジスタのホスト側ローカル保持**: 現行は全 GPR アクセスが `ctx->r[N]` への 128bit メモリ往復（全 parts 約 40 万アクセス）。basic block 内でホットレジスタを xmm ローカルに保持し、呼び出し／checkpoint／例外境界でのみ spill。**期待削減量: 0.5〜1.5ms/step**（guest 実行 ~6ms のうちメモリ往復が支配的と推定・要 profiling 実証）。実装規模: 大（liveness 解析・spill 規則・例外／遅延スロット時の同期）。決定論リスク: 中高（spill 漏れ）。等価性検証: spill 規則の静的監査＋決定論ゲート＋単一命令回帰。着手条件: profiling でレジスタ往復コストが実証された後。
+
+3. **basic block chaining／superblock 化**: 関数内 `goto label_` を fall-through 直線化し、ブロック境界でのみ分岐。**期待削減量: 単独 0.1〜0.3ms**（goto は予測可能で安価）で、真の効果はレジスタ保持（2）との組み合わせ（ブロック内直線化が liveness を長くする）。実装規模: 大。決定論リスク: 中（pc 遷移の等価性）。等価性検証: 生成コード差分の静的監査＋決定論ゲート。着手条件: (2) と一体で設計。
+
+4. **部分 native 置換**: ホット関数（`0x270A50` 等）を手書き C++ で置換。**期待削減量: 関数毎 0.3〜1.0ms**（要 profiling）。実装規模: 関数毎に大（意味論の完全再現が要・§6.36 で全面置換は却下済み）。決定論リスク: 高。等価性検証: 関数毎の入力／出力状態ハッシュ比較＋決定論ゲート。着手条件: profiling でホットラベルが特定された後。
+
+5. **RDRAM COW snapshot**: save／load の 32MB 全量 memcpy をページ単位 copy-on-write へ。**期待削減量: load 0.5〜1.5ms・save 0.5〜1.0ms**（dirty 率依存・§6.63 の判定式と同型）。実装規模: 中大（COW 構造・delta chain との整合）。決定論リスク: 中（書き込みバリア漏れ）。等価性検証: full-rdram hash 一致＋決定論ゲート。着手条件: load プローブ（fraction 中央値 < 0.35）で dirty 率が実証された後。
+
+**優先順位と推奨**: 1. 時間ベース profiling（即時）→ 2. レジスタローカル保持（効果最大）→ 3. basic block chaining（2 と一体）→ 4. COW snapshot（load＋save 両面）→ 5. 部分 native 置換。現行レバーの実測確定（FTZ 是正後 A/B・PGO use A/B・基準値統一）は継続してよいが、目標到達の主線とは位置付けない。**実装開始・既定 ON 化・mainline 統合は真の判断点として止める**（本節は設計調査のみ）。
+
 #### 6.37 周期checksum N=10 実装（2026-12-21 01:48〜01:51 JST・設計 decisions/2026-12-16-periodic-checksum-n10-design.md・深夜監視暫定判断→正式承認済み扱い）
 
 **実装**（nested `dbc25cb`）: `PS2X_PERIODIC_CHECKSUM_N` を ctor で 1 回キャッシュ（`_periodicChecksumN`・既定 0=OFF・負値は 0）。`needChecksum` に `f % N == 0` 条件を追加し既存 `ggpoSessionRdramHash64`（live rdram・32MB）を再利用、毎 N フレーム `[checksum:N] frame=<f> seat=<s> hash=0x<...>` を既存 checksum バッファ（KI-46 valve 256）へ追記。OFF 時は計算・出力とも存在せず hot path はキャッシュ済み int 検査のみ。dev precheck PASS（38 秒）。
