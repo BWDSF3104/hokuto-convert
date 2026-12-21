@@ -1,8 +1,8 @@
 # native-first 監査＋再計画＋step 削減第1実装（ユーザー決定 2026-12-19 17:50/17:51・実装優先）
 
-**Status**: 進行中（Phase 3＋4 judge A/B 発散→FMA 診断→noinline 版再ビルド中 §6.55・準備バッチ 2 完了 §6.60〜§6.64）
+**Status**: 進行中（§6.83: bisect 完了・frame-2 乖離はレシピ差のみと証明・Phase 3/4 決定論ゲート PASS（同レシピ mismatch=0）・性能判定は複数回 A/B 再測待ち）
 **Date**: 2026-12-19
-**Next Action**: bisect_ed6f670_judge 完了確認→A/B vs periodicn_off→該当なら ed6f670 以後の runtime commit を二分。並行: ETW provider 実施準備完了済み(§6.82)・次は ETW provider＋採取スクリプト実装判断、liveness 解析プロトタイプ(静的のみ)。PGO r5 は Phase 3/4 帰属確定後に投入。
+**Next Action**: 同レシピ（無入力 probe_battle_run）で Phase 3+4 vs ed6f670 基準の複数回（≥3/arm）A/B 再測＋選択版 noinline（74fa650）judge A/B。PGO r5 は Phase 3/4 性能判定後に投入。ETW provider 実装判断（§6.82）。既定化・mainline 統合はユーザー判断。
 
 ## 意図 / 背景
 
@@ -941,6 +941,16 @@
 **効果の前提**: 期待 0.5〜1.5ms/step は未実証の仮説。A の ETW 結果（メモリ往復が step の何割を占めるか）が出るまで本設計は着手しない。ETW で往復支配が確認されなければ、レジスタ保持は後回しにし block chaining 単独（0.1〜0.3ms）に縮小する。
 
 **次工程（実装開始判断待ち・本節は記録のみ）**: A の ETW provider＋採取スクリプト（`docs/ai/tmp/` 置き・judge exe に env ゲートで組み込む）→ .114 judge 採取→ WPA 帰属→ B の liveness 解析プロトタイプ（静的解析のみ・生成コード非改変）。
+
+#### 6.83 bisect 結果: frame-2 乖離はレシピ差のみ（決定論ゲート全 PASS・2026-12-21 14:42〜14:48 JST）
+
+**bisect ビルド実証**: `bisect_ed6f670_judge`（38m37s・exit 0）manifest: vendor `ed6f670773e94b…`・dirty=false・generated `77b06213…`（17 files）・exe 57,357,312B・mtime 14:42:17 JST・flagcheck PASS・LTCG full。A/B（`bisect_ed6f670_judge_ab_run`・1m21s）両 seat PASS（8500 フレーム）・seat 間 mismatch=0。
+
+**反証**: 同一 `ed6f670` exe でも `periodicn_off` と frame 2 から mismatch=2994（checksum `0x41fc5c57960ed88c`・Phase 3/4・noinline 版と同一）。原因は runtime commit ではなく**レシピ差**: `periodicn_ab_run.ps1` は P1 mash 入力ファイル＋P2 スクリプト＋`PS2X_GGPO_FRAME_DELAY=1`＋`PS2X_ONLINE_INPUT_LOG=1`＋`PS2X_SAVE_PROFILE=1`、一方 phase34/phase4only/bisect スクリプトは `probe_battle_run -ProbeMode off` の無入力。同一 exe（`ed6f670`）で periodicn レシピを再現した `periodicn_recipe_check_off` は `periodicn_off` と両 seat mismatch=0 で一致した（レシピ差説が単一原因と証明）。
+
+**同レシピ再判定（基準 = `bisect_ed6f670_judge_ab`・step 8171/8309・save 3055/3078）**: Phase 3+4（`c1f9761`）・noinline（`5c7bd5a`）・Phase 4 単独（`fe86915`）とも両 seat mismatch=0。**Phase 3/4 の決定論ゲートは PASS**（採用の決定論条件は充足・既定化は別途ユーザー判断のまま）。§6.76 の FTZ 仮説は棄却（dev/judge とも無入力レシピで frame-2 checksum が同一・`/fp:fast` 有無と無関係）。
+
+**性能（単発・ノイズ注意）**: 同レシピ基準比で Phase 3+4 step 7544/7458（−627/−851µs）・save 2677/2684、noinline step 8725/8532（+554/+223）・Phase 4 単独 step 9046/8934（+875/+625）。step max は全 arm で数百 ms〜2.2s のスパイクがあり単発差はノイズ帯内になり得るため、性能判定には同レシピ A/B の複数回（≥3/arm）再測が要る。選択版 noinline（`74fa650`・COP1 のみ）は未実測のまま。
 
 ## Verification
 
