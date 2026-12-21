@@ -958,6 +958,14 @@
 
 **結果（step・µs）**: p50 Phase 3+4 6681〜6771 vs baseline 7168〜7228（**−430〜−550・約 −6.5%**）／p95 9863〜10456 vs 10377〜10991（−400〜−550）／avg 6759〜7309 vs 7169〜7583。save p50/p95 は Phase 3+4 が僅かに悪い（p95 3438〜3603 vs 3310〜3375・spike 支配で単発差はノイズ帯内）。決定論: 両 seat mismatch=0（baseline 対照・seat 間とも）。**判定: 性能上は小幅改善・決定論安全。ただし depth 目標（step 約 −6.9ms 必要）には遠く、既定 ON 化は真の判断点として保留。** step avg は spike 支配で run 間ばらつきが大きいため今後は p50/p95 を主指標とする（baseline_clean_3 の step avg 35,572 等の異常 run は precheck ビルド並行による汚染と判定・除外）。
 
+#### 6.85 待機中並行作業: レジスタ保持のブロック/セグメント実測・ETW phase 2 設計・COW 検証（2026-12-21 16:05〜16:10 JST・調査のみ）
+
+**レジスタ保持の実測（生成 parts 静的解析・`docs/ai/tmp/block_retention_analysis.py`／`segment_retention_analysis.py`）**: ブロック単位（label 区間・runtime 呼出なし＋分岐なし）では cacheable ブロックは 29.9%・その GPR アクセスは 8.6% のみ（runtime 呼出ブロックに 65.2%）。runtime 呼出間セグメント単位では 85,137 セグメントのうち 71% がアクセス <10 件。⇒ **ブロック単位の保持では効果は小さい**。有効化には (a) キャッシュをブロック境界を跨いで関数内保持し、(b) spill を runtime 呼出すべてでなく「GPR を読む呼出」のみで行うことが要る（dispatch/checkpoint は ctx->pc のみ参照）。セグメント内の同一レジスタ再アクセス率の実測は未実施（次の静的解析項目）。
+
+**ETW phase 2 設計（手書き層 phase 1 実装済み・nested `e071d84`・dev precheck PASS）**: 生成関数入退イベントは generator の関数シグネチャ発行部（`function_emitter.cpp:143`）に `ps2Etw::DispatchGuard` 相当の entry/exit イベントを挿入する方式。`PS2X_ETW` ゲート・env OFF 時はキャッシュ済み bool のみ。採取は .114 で `xperf`（SDK 同梱・存在は未確認）で provider `Ps2Recomp` を有効化し battle 窓を採取、SMB 転送して .104 で WPA 解析。`tracelogging.h`／`wevtrace.lib` は本 SDK に未同梱のため phase 1 は `evntprov.h`＋遅延ロード `wevtrace.dll` 方式で実装済み。
+
+**COW snapshot 検証（部分・未完了）**: 全量コピー点は `PS2Runtime::loadState`（`ps2_runtime.cpp:7052`・32MB `memcpy`）と `saveState` の `GameState::rdram` ベクタ化のみ。delta チェーン（`saveStateDelta`／`loadStateDelta`・dirty ページ）は既にページ単位。COW は base スナップショット側の置き換え（ページ表共有）に限定できる見込み。未確認: step ループが `getRDRAM()` を毎回解決しているか（バッファ差し替えの可否）・dirty fraction 中央値 < 0.35 の判定（load プローブ未実行）。**着手条件はこの 2 点の確認後。**
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:
