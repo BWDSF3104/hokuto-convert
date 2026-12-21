@@ -994,6 +994,10 @@ Phase 3+4 transform に `apply_noinline.py`＋`strip_noinline_nonfp.py`（FP マ
 
 **read/write 内訳**（`docs/ai/tmp/segment_rw_analysis.py`）: セグメント内再利用 353,467 件（全アクセスの 60.6%）のうち前回アクセスが write のもの 41.0%・read のもの 59.0%。前回が read の再利用は値不変のためキャッシュ保持で全件利益、write 後の再利用も shadow 保持の純利益。⇒ 関数内保持＋GPR 読取呼出でのみ spill する設計が成立する根拠。
 
+#### 6.91 ミス再発防止ルール（恒常・2026-12-21 ユーザー指示）
+
+`docs/ai/rules/recurrence-prevention-rule.md` を新設: 失敗が 2 回以上繰り返されたら原因を特定し、投入前検証・自動チェック・脚本の fail-fast 化で防ぐ手順を文書化して恒常手順化する（謝罪・個別修正で済ませない）。§6.90 の投入前検証は第一歩として継続し、検証項目は失敗のたびに拡充する。実施済み: `prelaunch_check.ps1` に stale CMakeCache 照合（`-BuildDir`）と生成 parts の `ps2FrameProf::` include 必須チェック（`-GeneratedDir`）を追加、`pgo_train_local.ps1` に起動前 exe 実在チェック（fail-fast）を追加（動作確認済み）。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:
