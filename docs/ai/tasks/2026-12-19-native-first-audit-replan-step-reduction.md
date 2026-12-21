@@ -1012,6 +1012,10 @@ PGO の繰り返し失敗の根本原因は `/PROFILE` の誤用: `/PROFILE` は
 
 **判定（暫定・朝報告へ）**: PGO は本環境では instrumented exe の起動段階でブロック。原因は PGO runtime 初期化か unity/LTCG 組合せの instrumented 画像の問題と推測するが未確定（デバッガ／ダンプ解析は未実施）。期待利得（文献 4〜7%）に対し診断コストが大きいため、**PGO チェーンは保留し、構造改善主線（ETW phase 2・レジスタ保持）へ移行する。** 既定化・mainline 統合は従来どおりユーザー判断。
 
+#### 6.95 ETW phase 2 完了（生成関数 duration イベント・再生成検証済み）
+
+`etw-phase2` ブランチで実装し、main へ fast-forward 取り込み済み（`2e65963`＋`2f7e79b`）: `ps2_etw.h` に `FunctionGuard`（デストラクタで duration イベントを発行＝全 return 経路を網羅）・`emitFunction`（Id=2・EntryPc/DurationNs）を追加し、generator の `function_emitter.cpp`（多段出力ヘッダ）と `ps2_recompiler.cpp`（単一ファイル preamble）に `#include "ps2_etw.h"` とガード挿入を追加。dev precheck PASS。再生成検証: 関数 5,582・ガード 5,574（skip リストの意図的スタブ 8 件を除く全関数）・include OK。`PS2X_ETW` 既定 OFF（キャッシュ済み bool のみ）。次工程: judge ビルドで `PS2X_ETW=1` 採取（`capture_etw.ps1`）→ WPA 帰属。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:
