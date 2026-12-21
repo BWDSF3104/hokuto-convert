@@ -2,7 +2,7 @@
 
 **Status**: 進行中（§6.83: bisect 完了・frame-2 乖離はレシピ差のみと証明・Phase 3/4 決定論ゲート PASS（同レシピ mismatch=0）・性能判定は複数回 A/B 再測待ち）
 **Date**: 2026-12-19
-**Next Action**: 並行調査完了（§6.104）: 0x261xxx クラスタ解析・レジスタ保持設計案・generator 一本化評価・page-diff base 準備を記録。判断待ち: page-diff base 表現確定・wevtrace.dll 取得・generator 一本化方向・レジスタ保持実装開始。実装は判断後。
+**Next Action**: wevtrace.dll 取得は見送り決定（§6.105・ETW 既定 OFF 維持）。残る判断待ちは page-diff base の表現確定のみ（§6.100 ゲート PASS・median 0.0355）。並行調査完了（§6.104）。判断後: page-diff base 実装→決定論ゲート→load 実測。
 
 ## 意図 / 背景
 
@@ -1070,6 +1070,12 @@ PGO の繰り返し失敗の根本原因は `/PROFILE` の誤用: `/PROFILE` は
 2. **レジスタ保持設計案**（`docs/ai/reference/register-retention-design.md` 新設）: shadow 集合（r1〜r31・実効は上位 8 レジスタ）・spill は GPR 読む他 runtime 呼出でのみ必須（dispatch/checkpoint は pc のみ・直接呼び出しは callee 側 shadow）・生成器変更範囲（`function_emitter.cpp`＋shadow 版マクロ）・決定論ゲート条件を落とした。goto 未考慮の留保は `sub_00261470` 限定 CFG liveness で詰める方針を明記。
 3. **generator 一本化評価**（`docs/ai/reference/generator-unification-assessment.md` 新設）: HEAD 直接出力と live `d3641cfe` の差分内訳（noinline 1,482 vs 1,767・直接呼び出し 35,355 vs 34,807・FunctionGuard 5,574 vs 0・checkpoint 37,828 vs 37,096）を実測。統一方向・検証手順を記録。**既定生成物の変更は未実施**。
 4. **page-diff base 準備**（`docs/ai/reference/page-diff-base-prep.md` 新設）: GGPO は `GameState` オブジェクト保持＋`state_dump.cpp` カスタム形式で、ページ差分 base は形式変更（base チェーン再構成）。両案共通部品（dirty 収集・ページ復元・世代管理）と検証レシピを準備。**形式変更の実装には未着手**。
+
+#### 6.105 `wevtrace.dll` 取得の見送り決定（2026-12-22 08:24 JST・ユーザー決定）
+
+**決定**: `wevtrace.dll` 取得は推奨どおり**当面見送り**。代替帰属 `PS2X_PERF_PC_TIME` 完了（§6.99）で ETW の優先度が下がったため。ETW コードは既定 OFF のまま維持し、Windows SDK 導入も exe 隣配置も実施しない。判断待ちから除去（残る判断待ちは page-diff base の表現確定のみ）。
+
+**再開時の方針（記録）**: ETW を再開する段になったら、SDK 導入より **exe 隣配置の方が小さい変更**である（`LoadLibraryW` は実行ファイルのあるディレクトリを先に探索するため、System32 への配置は不要）。再開時は公式配布の `wevtrace.dll` を judge exe の隣に置き、署名・ハッシュを確認してから採取する。
 
 ## Verification
 
