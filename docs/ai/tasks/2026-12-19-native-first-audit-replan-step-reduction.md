@@ -952,6 +952,12 @@
 
 **性能（単発・ノイズ注意）**: 同レシピ基準比で Phase 3+4 step 7544/7458（−627/−851µs）・save 2677/2684、noinline step 8725/8532（+554/+223）・Phase 4 単独 step 9046/8934（+875/+625）。step max は全 arm で数百 ms〜2.2s のスパイクがあり単発差はノイズ帯内になり得るため、性能判定には同レシピ A/B の複数回（≥3/arm）再測が要る。選択版 noinline（`74fa650`・COP1 のみ）は未実測のまま。
 
+#### 6.84 Phase 3+4 性能確定（percentile 付き・3 arm 対 3 arm・2026-12-21 16:03〜16:55 JST）
+
+**方法**: 両 arm とも vendor `e071d84`（percentile＋ETW・env OFF 共通）、生成 parts のみ差異（baseline = `77b06213…` nolabelhit／Phase 3+4 = `1e53611f…` notiming 直接呼出 transform 34,807 sites・table mismatch=0）。同レシピ（無入力・StateLoadAt 4400・8500 フレーム）3 回ずつ。timing 版 transform は生成 parts が `ps2_frame_prof.h` を include しないため judge ビルド不可（`phase34_perf_e071d84_judge` 失敗・notiming 版 r2 で成功）。
+
+**結果（step・µs）**: p50 Phase 3+4 6681〜6771 vs baseline 7168〜7228（**−430〜−550・約 −6.5%**）／p95 9863〜10456 vs 10377〜10991（−400〜−550）／avg 6759〜7309 vs 7169〜7583。save p50/p95 は Phase 3+4 が僅かに悪い（p95 3438〜3603 vs 3310〜3375・spike 支配で単発差はノイズ帯内）。決定論: 両 seat mismatch=0（baseline 対照・seat 間とも）。**判定: 性能上は小幅改善・決定論安全。ただし depth 目標（step 約 −6.9ms 必要）には遠く、既定 ON 化は真の判断点として保留。** step avg は spike 支配で run 間ばらつきが大きいため今後は p50/p95 を主指標とする（baseline_clean_3 の step avg 35,572 等の異常 run は precheck ビルド並行による汚染と判定・除外）。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:
