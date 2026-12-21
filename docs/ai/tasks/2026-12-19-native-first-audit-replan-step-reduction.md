@@ -801,6 +801,19 @@
 
 **過去の失敗要因と再発防止**: (a) `artifact` 欠落 → `pgo-train-114` プロファイルに `artifact` フィールド追加済み（正本＋live 両方確認）。(b) `pwsh` 不在 → トレーニング脚本とプロファイルは `powershell`（5.1）使用・`online_seat_launch.ps1` 直接起動（`probe_battle_run.ps1` の `S:` ハードコード回避）。(c) ディレクトリ不在 → `C:\Build\HokutoConvert\scratch\pgo_profile` は .114 に存在・脚本にも `New-Item -Force` 防御を追加済み。(d) `/PROFILE` クォート → live プロファイルはクォート除去版（`/PROFILE:C:\...`・意味的等価確認済み）。**脚本検証**: `pgo_train_114.ps1`／`pgo_ab_run.ps1` は parse OK・前提物（exe／asset／mash／launcher）は .114 に存在。**投入条件**: `pgo_gen_114_r4`（noinline 版ソース）のビルドログに LNK4056 が出ていないこと＋exe 起動で `.pgc` が `scratch\pgo_profile` に書かれること（トレーニング実行後に実物確認）。**順序**: judge A/B 再実行 → `pgo_gen_114_r4` → `pgo-train-114`（`background_build_remote.ps1 -Slug pgo_train_114_r4 -Profile pgo-train-114 -Detached`）→ `.pgc` 確認 → `unified-release-ltcg-pgo-use-114` ビルド → `pgo_ab_run.ps1 -PgoExe <use exe> -BaseExe <judge exe>`（target 12000・StateLoadAt 4400・両 seat 決定論＋step 比較）。
 
+#### 6.75 自律継続ルール（2026-12-21 11:05 JST・ユーザー恒常指示）
+
+以後、モルガナの個別指示を待たずに以下で進める:
+
+1. 投入順序表（§6.68）を自律的に消化する。ジョブ完了通知を受けたら、結果を記録し、判定基準に照らして合否を確定し、次の項目を即投入する。指示待ちで止まらない。
+2. ビルド・実行の待機中は、次項目の静的調査・分離実装・投入準備を並行実施する。待機時間に見合う量をまとめて進め、少し調べて長時間待つ形にしない。並行作業が尽きたら、バックログと優先順位表から次の調査項目を自分で選んで進める。
+3. 失敗した項目は記録して切り離し、全体を止めずに次へ進む。原因が特定できて修正可能なものは、修正して再投入まで自律的に行う。
+4. 止まってよいのは真の判断点のみ: 既定 ON 化、mainline 統合、設計の確定、アーキテクチャ・範囲・性能予算の変更、ツール新規インストール、判断待ち 5 件（§6.71）の決定。判断点に到達したら、判断材料と推奨を記録して報告し、その項目は止めたまま、判断不要な他の項目を並行して進める。
+5. 実行は .114 優先、.104 は .104 固有条件が必要な場合と短い反復に使う。投入後は完了待ちで止まらない。
+6. 各節目でタスク文書へ記録し、commit と push まで行う。報告には完了した件数／総数と、すべて完了したかどうかを含める。
+
+現在の進行（noinline 版 judge 再ビルド → judge A/B 再実行 → PGO r4 → `/Ot` → load プローブ → checkpoint inline 化 → Phase 6 → アライメント参照 → レジスタ分岐 → 選択版 noinline → load 差分化 → 7109 弁別）はこのルールで最後まで自律的に進める。
+
 #### 6.37 周期checksum N=10 実装（2026-12-21 01:48〜01:51 JST・設計 decisions/2026-12-16-periodic-checksum-n10-design.md・深夜監視暫定判断→正式承認済み扱い）
 
 **実装**（nested `dbc25cb`）: `PS2X_PERIODIC_CHECKSUM_N` を ctor で 1 回キャッシュ（`_periodicChecksumN`・既定 0=OFF・負値は 0）。`needChecksum` に `f % N == 0` 条件を追加し既存 `ggpoSessionRdramHash64`（live rdram・32MB）を再利用、毎 N フレーム `[checksum:N] frame=<f> seat=<s> hash=0x<...>` を既存 checksum バッファ（KI-46 valve 256）へ追記。OFF 時は計算・出力とも存在せず hot path はキャッシュ済み int 検査のみ。dev precheck PASS（38 秒）。
