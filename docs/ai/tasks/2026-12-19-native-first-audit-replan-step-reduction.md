@@ -1,8 +1,8 @@
 # native-first 監査＋再計画＋step 削減第1実装（ユーザー決定 2026-12-19 17:50/17:51・実装優先）
 
-**Status**: 進行中（Phase 3＋4 dev ゲート合格 §6.45・judge ビルド投入中・PGO クォート修正済み）
+**Status**: 進行中（Phase 3＋4 judge A/B 発散→FMA 診断→noinline 版再ビルド中 §6.55・準備バッチ 2 完了 §6.60〜§6.64）
 **Date**: 2026-12-19
-**Next Action**: phase34_judge_114 完了確認→judge A/B（決定論＋step）→PGO GENPROFILE 再ビルド（クォート除去版）→トレーニング→pgo-use A/B。Phase 4 は dev ゲート合格・Phase 3 は checkpoint 是正済み。既定 ON 化・mainline 統合は範囲外。
+**Next Action**: phase34_judge_114_noinline 完了確認→judge A/B 再実行（baseline 帯内一致＋step）→PGO pgo_gen_114_r4（noinline 版ソース）→トレーニング→pgo-use A/B→/Ot→load プローブ→checkpoint→Phase 6→アライメント参照→レジスタ分岐→選択版 noinline→load 差分化→7109 弁別（§6.68 順序表）。既定 ON 化・mainline 統合は実測後の別途ユーザー判断。
 
 ## 意図 / 背景
 
@@ -757,6 +757,16 @@
 | 11 | frame 7109 弁別 run（`PS2X_SEMANTIC_FULL_CRC`） | §6.67 の (a)/(b)/(c) 読み分け |
 
 既定 ON 化・mainline 統合は全項目とも実測後の別途ユーザー判断。
+
+#### 6.69 棚卸し監査（2026-12-21 13:20 JST・backlog/current-task/NAT/semantic 整合）
+
+**backlog 整理**（`docs/ai/backlog.md`・`docs/ai/tmp/trim_backlog.py`）: jump-in candidate loop（飽和・主線は semantic＋Phase 3/4 へ移行）と R004 dispatch ledger（歴史記録）は完了扱いにし、参照先を reference ファイルへ一本化。「朝の判断材料」は決着済み（周期 checksum・remainder delta 非既定化・SPU2・BASE_INTERVAL 60・stall P3）を除外し、判断待ち 5 件（Phase 3＋4 既定化／PGO 既定化／N=30 据置／ホールパンチ実装時期／7109 機構）に推奨付きで集約。休眠項目（R004 object callback・dynamic entry・R006 GIBM・profiles/relay 4 項目・保留・延期項目・.114 seat launcher blocker）は再開条件付きで維持。
+
+**接続系（NAT）**: 設計は `docs/ai/reference/nat-stun-mqtt-implementation-design.md` で具体化済み（主軸＝ホールパンチ・UPnP はフォールバック・GGPO ソケット公開パッチ ~10-25 行特定済み）。未決は §10-2（ルータ NAT 種別）・§10-4（C++ MQTT ライブラリ選定）・§10-5（同一 LAN 自己識別）・§10-6（GGPO 実外部ポート）・§12 A/B の環境実測。実装はユーザー判断ゲート待ち・実 external 接続テストは実施しない方針。
+
+**semantic state の残り範囲**: 構造体化は完了（design §7 全 PASS・scheme (b) 採用確定・既定＝新形式）。残りは load 側のページ差分化（§6.63・プローブ受領待ち）と C-a/C-f の計測ハーネス修正のみで、step 削減への直接寄与はない。
+
+**整合確認**: §6.44〜§6.68 と `current-task.tsv` の native-first 行は本監査で更新（judge A/B 発散→FMA 診断→noinline 再ビルド中）。他タスク行の diag128 系 stale 記述は歴史記録として残置（作業ツリーの主線は本タスク）。
 
 #### 6.37 周期checksum N=10 実装（2026-12-21 01:48〜01:51 JST・設計 decisions/2026-12-16-periodic-checksum-n10-design.md・深夜監視暫定判断→正式承認済み扱い）
 
