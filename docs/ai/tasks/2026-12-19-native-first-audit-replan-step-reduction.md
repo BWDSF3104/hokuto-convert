@@ -627,6 +627,55 @@
 
 **判定**: **条件付き可**（生成器側で命令種別を判定し、直前命令が純粋な場合のみ省略する emit 変更＋再生成証明＋後処理層再適用＋dev／judge 決定論ゲート）。**期待効果は小さい**: 1 命令あたり 32bit store 1 回の削減で、見込み **0.1〜0.3ms/step（1〜4%）**。dispatch 直接呼び出し化（Phase 3）・PGO（Phase 1）の次点で、効果が小さい割に証明コストが中程度。**推奨: Phase 3＋4 judge A/B と PGO use A/B の結果を見てから着手可否を再判断**（depth-2 予算に寄与するのは主に Phase 3＋PGO）。既定 ON 化・mainline 統合は別途ユーザー判断。
 
+#### 6.47 選択肢 A（最適化レベル・インライン）未実施分の確定（2026-12-21 11:05 JST・静的のみ）
+
+**現行フラグ**（`tools/build/vs_main_release_ltcg.ps1`）: `/Zi /O2 /Ob2 /Oi /GL /Gy /Gw /GF /Zc:inline /fp:fast /DNDEBUG /arch:AVX2 /GS- /Qspectre-`・リンク `/LTCG /OPT:REF /OPT:ICF`。`/O3` は MSVC に非存在・`/Ob2` は全関数インライン許可の上限。**実施済み**: `/O2 /Ob2 /GL /Zc:inline`（インライン上限）、GPR アクセサはマクロ化（`ps2_runtime_macros.h`）でプリプロセッサ段階で展開済み、Ps2Fast* は `static inline`。巨大関数（`0x270A50` 5,284 ラベル）へのインラインは構造的に不可で、残るのは小ヘルパのインライン（LTCG が処理）。
+
+**未実施分**: `/Ot` のみ（`unified-release-ltcg-otopt-114` プロファイルは存在するが未ビルド・未実測）。**期待効果: 0〜0.25ms/step**（設計文書 §6.42・速度優先でコードサイズ軽視。`/O2` の既定は速度寄りで差は小さい見込み）。**実装可否**: 可（診断ビルドのみ・決定論に無影響）。**依存**: なし。**着手条件**: PGO use A/B と並行の診断ビルドで可。既定化は実測後の別途判断。
+
+#### 6.48 選択肢 B 深掘り: Phase 3 残存コスト（2026-12-21 11:10 JST・静的のみ）
+
+**残存 dispatchGuestBranch サイト 7,327 件**（IndirectCall/Jump 232＋DirectJump 176＋レジスタ分岐（`jr $rs` 等）＋DirectCall 2 件の未変換）。これらは従来通り `dispatchGuestBranch` の機構費（実測 91.6ns/branch・事前 Phase 3）を払う。**`eeCheckpointDue(8u)` 残存コスト**: 変換済み 34,807 サイト全てに charge が残る。`checkpointDue` は `advanceGuestCycles(8)`＋閾値判定＋atomic load 2 回＋関数呼び出し（`eeCheckpointDue` はヘッダ inline でない）。呼び出し自体の削減余地はヘッダ inline 化で **0.1〜0.2ms/step** 程度と見積もるが、charge 本体（EE セーフポイント判定）は決定論のため不可侵。
+
+**期待削減量（残存分）**: 0.2〜0.4ms/step（inline 化＋レジスタ分岐の静的解決拡張で）。**実装可否**: inline 化は可（低リスク）。レジスタ分岐の静的解決は `resolvedLocalIndirectTargets` の既存機構の拡張で可（中リスク・生成器変更）。**依存**: Phase 3 judge A/B で残存コストが実測確認できること。**着手条件**: Phase 3＋4 judge A/B 合格後。
+
+#### 6.49 選択肢 C 深掘り: Phase 4 以後のメモリアクセス余地（2026-12-21 11:15 JST・静的のみ）
+
+**実態**: 静的アドレス解決可能なアクセスは `FAST_READ/WRITE`（3,257 件・静的判定で特殊アドレス除外済み）、動的アドレスは `READ/WRITE` マクロ（約 117,000 件）で `isSpecialAddress` 判定→fast/slow 分岐。`isSpecialAddress` は `static inline` 経由で Phase 4 の早期 reject 済みで、hot path は比較 3 回＋mask＋memcpy。`ps2MarkRdramDirty` は `g_ps2RdramDirtyTracking` ゲートで既定 OFF 時は bool 検査のみ。slow path（`runtime->Load/Store`）は全 parts 合計 57 サイトのみ。
+
+**残存余地**: (a) アライメント既知時の直接デリファレンス（現状は memcpy 経由）— 生成器にアライメント追跡が無く、見込み 0.1〜0.2ms。 (b) 生成器の定数伝播拡張で動的アクセスを静的化 — リスク中・効果不確実。 (c) TLB 相当のページ表キャッシュ — EE の TLB は `m_tlbEntries` に保持済みで、メモリアクセス fast path 自体は TLB を経由しない（物理アドレス直接）。**期待削減量: 0.1〜0.3ms/step**。**実装可否**: (a) は生成器変更で可（中リスク）。**依存**: Phase 4 judge A/B。**着手条件**: Phase 3＋4 judge A/B 合格後・効果が小さいため優先度は Phase 3 残存より下。
+
+#### 6.50 選択肢 E（コンパイラフラグ）切り分け（2026-12-21 11:20 JST・静的のみ）
+
+**決定論を壊さず試せる候補**: `/Ot`（§6.47・決定論に無影響）、`/favor:amd64`（現行デフォルト相当・実質無変化）、`/arch:AVX512`（ホスト依存・.104/.114 の CPU で動作確認が要るため保留・決定論は同一 CPU 内では維持）。**除外（決定論・互換性リスク）**: `/fp:fast` の除去（現行維持が正典・除去は FP 演算の丸め差でゲスト状態が変わる恐れ）、`/Qpar`（自動並列化で実行順序が変わる）、Clang 切替（ツールチェーン全面変更・実績なし）、`/fp:precise`（速度低下が見込まれる）。**期待削減量**: `/Ot` 0〜0.25ms・AVX512 はベクトル化対象が少ない（スカラー guest コード主体）ため 0〜0.1ms。**実装可否**: 診断ビルドで可。**依存**: なし。**着手条件**: PGO use A/B と並行可。
+
+#### 6.51 選択肢 F 深掘り: pc ストア以外の冗長（2026-12-21 11:25 JST・静的のみ）
+
+**頻度実測（生成コード計数）**: delay slot 状態（`in_delay_slot = true`＋`branch_pc =`）約 66,700 サイト・符号拡張 `(int32_t)` cast 約 121,000 サイト。**判定**: delay slot 状態は MIPS の遅延スロット意味論と checkpoint 再入に必須で意味負荷、符号拡張は `SET_GPR_S32` の 64bit レジスタ格納仕様で必須（コンパイラが冗長なものを除去する）。レジスタ退避プロローグ／エピローグは生成コードに存在しない（callee-saved は `ctx->r` に保持）。**期待削減量: 0.05〜0.15ms/step**（理論上の上限でも小さい）。**実装可否**: 技術的には delay slot の純粋命令限定で可だが証明コストに対して見合わない。**着手条件**: Phase 6（§6.46）の後に再評価。優先度最低。
+
+#### 6.52 load 律速の分解（2026-12-21 11:30 JST・静的＋既存ログ）
+
+**実測分解**（`loaddist_*` 3 run・BASE_DELTA anchor 32・`[load-prof]`）: base（全量復元）平均 **2,604〜3,271µs**（n=1〜3）・delta 平均 **101〜123µs**／フレーム・semantic **1〜8µs**。旧値 5.517ms（n=1・depth 6・anchor 前）は base＋6 delta＋オーバーヘッド。現行典型 load は base（~3.0ms）＋depth 分の delta で、depth 2 のバースト予算 16.67ms に対して load 3.1ms＋2×(step+save) 13.6ms ≒ 16.7ms で境界。**支配項は `PS2Runtime::loadState` の 32MB rdram 全量 `memcpy`**（帯域律速・~11GB/s）＋scratchpad/IOP RAM/GS VRAM の memcpy。
+
+**削減候補**: (1) base のページ差分配（前 base からの dirty ページのみ復元・IOP page-diff と同型）。効果は 32 フレーム間 dirty ページ率次第で **0.5〜1.5ms**（dirty 率が 30% 未満なら）— 測定プローブ（dirty bitmap 有効化）で判定が先。 (2) anchor 調整は load 形状を変えず save 側のみ影響（load は常に base 1 回＋depth delta）。 (3) 非時間的 memcpy は再シミュレーションが直後に読むため不適切。**期待削減量: (1) 0〜1.5ms**。**実装可否**: (1) は中リスク（delta-chain 設計と整合要）。**依存**: dirty ページ率の実測。**着手条件**: Phase 3＋4 judge A/B 後にプローブ投入。step 削減と同格の課題として扱う（バースト予算に load を含めると depth 1 でも超過）。
+
+#### 6.53 期待削減量順の着手優先順位表（2026-12-21 11:35 JST・静的調査統合）
+
+| 優先 | 項目 | 期待削減量 | リスク | 依存／着手条件 |
+|---|---|---|---|---|
+| 1 | Phase 3＋4 judge A/B（進行中） | 0.5〜1.0ms（step） | 低 | 完了待ち |
+| 2 | PGO use A/B（GENPROFILE 再ビルド r3 準備済み） | 0.1〜0.4ms | 低 | judge ビルド完了後投入 |
+| 3 | load ページ差分配（プローブ→実装） | 0〜1.5ms（load） | 中 | dirty ページ率実測が先 |
+| 4 | `/Ot` 診断ビルド | 0〜0.25ms | 低 | PGO use と並行可 |
+| 5 | Phase 3 残存: `eeCheckpointDue` ヘッダ inline 化 | 0.1〜0.2ms | 低 | Phase 3 judge A/B 合格後 |
+| 6 | Phase 6 pc ストア削減 | 0.1〜0.3ms | 中 | §6.46 の不変条件＋生成器変更 |
+| 7 | Phase C: アライメント直接デリファレンス | 0.1〜0.2ms | 中 | Phase 3＋4 judge A/B 合格後 |
+| 8 | Phase 3 残存: レジスタ分岐静的解決拡張 | 0.1〜0.2ms | 中 | 生成器変更＋再生成証明 |
+| 9 | AVX512 試行 | 0〜0.1ms | 低（ホスト確認要） | CPU 確認後 |
+| 10 | 選択肢 F（delay slot／符号拡張） | 0.05〜0.15ms | 高 | 優先度最低・Phase 6 の後に再評価 |
+
+既定 ON 化・mainline 統合は全項目とも実測後の別途ユーザー判断。
+
 #### 6.37 周期checksum N=10 実装（2026-12-21 01:48〜01:51 JST・設計 decisions/2026-12-16-periodic-checksum-n10-design.md・深夜監視暫定判断→正式承認済み扱い）
 
 **実装**（nested `dbc25cb`）: `PS2X_PERIODIC_CHECKSUM_N` を ctor で 1 回キャッシュ（`_periodicChecksumN`・既定 0=OFF・負値は 0）。`needChecksum` に `f % N == 0` 条件を追加し既存 `ggpoSessionRdramHash64`（live rdram・32MB）を再利用、毎 N フレーム `[checksum:N] frame=<f> seat=<s> hash=0x<...>` を既存 checksum バッファ（KI-46 valve 256）へ追記。OFF 時は計算・出力とも存在せず hot path はキャッシュ済み int 検査のみ。dev precheck PASS（38 秒）。
