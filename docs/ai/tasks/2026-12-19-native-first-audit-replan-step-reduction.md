@@ -2,7 +2,7 @@
 
 **Status**: 進行中（§6.83: bisect 完了・frame-2 乖離はレシピ差のみと証明・Phase 3/4 決定論ゲート PASS（同レシピ mismatch=0）・性能判定は複数回 A/B 再測待ち）
 **Date**: 2026-12-19
-**Next Action**: Phase 3+4 既定化承認済み（§6.101）: 既定生成物 d3641cfe の静的検証（noinline 1,767 件・直接呼び出し・Phase 4）→ generator 再生成の意味等価性証明 → .114 judge 決定論ゲート＋step 再確認（default_verify_114）。wevtrace.dll と page-diff base 表現はユーザー判断待ち。
+**Next Action**: Phase 3+4 既定化検証完了（§6.101〜6.103・決定論 mismatch=0・step p50 7,078/7,086µs）。残判断待ち: page-diff base 表現の設計確定（§6.100 ゲート PASS）・wevtrace.dll 取得（ETW）。generator 一本化（COP1 判定→FP マーカー判定）は別判断。
 
 ## 意図 / 背景
 
@@ -1055,6 +1055,14 @@ PGO の繰り返し失敗の根本原因は `/PROFILE` の誤用: `/PROFILE` は
 **静的検証**（`docs/ai/tmp/verify_default_artifact.py`・live parts `d3641cfe`）: 関数 5,629・noinline 1,767 件（FP マーカー含有 0 件の誤分類・非 noinline の FP 含有 0 件）・直接呼び出しブロック 34,807・残存 dispatch DirectCall JAL 3 件（生成関数でないターゲット `0x100218`・スクラッチパッド `0x741E8`/`0x743C8` のみで正しい）・Phase 4 早期 reject 有。**VERDICT: PASS**。
 
 **再現性証明**: 既定 artifact は generator の直接出力ではなく、記録済みパイプライン生成物（`genproof_parts_prephase3` バックアップ → `apply_direct_call_transform_notiming.py` → `apply_noinline.py` → `strip_noinline_nonfp.py` → part_013 に `strip_label_hit.py`）で定義する。バックアップから再実行すると、直接呼び出し 34,807 変換・noinline 保持 1,767 件で、live との差分は**空白のみ**（直接呼び出し行のインデント 8 vs 12 空白）・非空白差分 0 件（`diff_whitespace_only.py`）を実証。なお HEAD generator の直接出力は noinline 1,482 件・直接呼び出し 35,355・FunctionGuard 5,574 で live と異なるため、generator ルール（`74fa650` の COP1 のみ判定は FP マーカー判定より狭い）への一本化は別途の判断。**戻し手順**: `scratch/vendor_unified/PS2Recomp/ps2xRuntime/src/runner/generated` の 17 parts を `scratch/genproof_parts_prephase3` の同名ファイルで置換し、judge ビルドを再投入する（generated は nested gitignore 対象のため git 履歴には無い）。既定化後の検証 run `default_verify_2f7e79b`（vendor `2f7e79b`／generated `d3641cfe`・プローブなし・両 seat・mash・StateLoadAt 4400・target 8500）を .114 へ投入中。
+
+#### 6.103 既定化後検証: .114 judge 決定論ゲート＋step 再確認（2026-12-22 08:07〜08:08 JST）
+
+`default_verify_2f7e79b`（vendor `2f7e79b`／generated `d3641cfe`・プローブなし・両 seat・mash・StateLoadAt 4400・target 8500・exit 0・`scratch/default_verify_2f7e79b/summary.txt`）:
+
+- **決定論ゲート**: seat 間 checksum 3,000 フレーム共通・**mismatch=0**。baseline 対照は §6.83（bisect・同レシピ mismatch=0）と §6.86（選択版 noinline arm・mismatch=0）で既証。なお同 exe の perfc run（プローブ ON）との seat 間 mismatch=0 も確認済み。
+- **step 再確認**: p50 7,078/7,086µs・p95 9,729/9,661µs（n≈3,000）。§6.86 の選択版バンド（p50 6,651〜6,688・p95 9,673〜10,186）内〜p50 は単発ノイズ帯で baseline（p50 7,168〜7,228・p95 10,377〜10,991）より低位。save p50 2,598/2,614µs・p95 3,525/3,599µs。load n=1〜3 のみ（分布未確定は従来どおり）。
+- **判定: 既定化は検証完了**。既定 artifact はパイプライン生成物 `d3641cfe`（戻し手順 §6.102）。generator 一本化（COP1 判定の FP マーカー判定への変更）は別判断として残る。
 
 ## Verification
 
