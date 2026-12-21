@@ -728,6 +728,36 @@
 
 **確定済み**: semantic segment の restore fidelity は健全（`div7109_discrim_3`・829 件・fidelity=0 ゼロ）。入力は決定論 mash スクリプトで共通・rollback 履歴の非対称は共通原因ではない（a10 は window 内 rollback ゼロで乖離）。IOP は `flushIopCycles` の同期実行でスレッド競合なし・scheduler 状態は `m_eeScheduler->saveState` で保存・復元。GS は worker スレッドを持つが guest 可視状態（VRAM/レジスタ）は save/restore 対象。**残存候補**: (a) ヒープ（dlmalloc）メタデータの未初期化読み — ゲームが未初期化の chunk ヘッダを読み、割り当て履歴依存の値が forward と re-sim で分岐する。(b) GS worker の非同期提出が VRAM へ到達するタイミング差（save 境界外の提出）。(c) host 時刻依存経路（GS バックエンドのスロットリングは guest 可視でない見込み・要確認）。**弁別 run（要実測）**: `PS2X_SEMANTIC_FULL_CRC` 併用（dev exe・N=10/BASE_DELTA=0 pin・SEMANTIC_CAPTURE+FULL_CRC ON・target 6000・timeout 900s・2 attempts）。load 直後の full-rdram hash が一致して re-sim 中に乖離するなら forward 経路、load 直後で乖離するなら非 semantic 領域の restore fidelity ギャップと判定する。
 
+#### 6.65 選択版 noinline の検証準備（2026-12-21 12:50 JST・準備のみ）
+
+**再生成手順**: genproof 手順（VS 同梱 CMake＋`-DFMT_UNICODE=OFF`＋ビルドディレクトリ内 toml11 パッチ）で生成器をビルドし skip2 config で再生成 → 後処理層（stub 置換・`entry_*` 追加・`register_functions.cpp` の r004 追記）を再適用 → 直接呼び出し transform（`PS2X_REG_BRANCH_CONST` は OFF のまま）＋`apply_noinline.py` は不要（生成器が選択的に付与）。**差分確認**: (a) `rg -c "__declspec(noinline)"` が FP 含有関数数と一致すること（生成器の `OPCODE_COP1` 判定と照合）、(b) 機械語で `vfmadd` 件数が all-noinline 版と同オーダーであること（関数内収縮は維持・境界越えは消滅）、(c) judge A/B で baseline と帯内一致＋step avg の両 seat 一貫改善。**投入条件**: judge A/B（all-noinline 版）合格後。
+
+#### 6.66 load dirty ページ率プローブの実行準備（2026-12-21 12:55 JST・準備のみ）
+
+**投入**: nested `b14edb6` 含有の dev exe で `PS2X_LOAD_DIFF_PROBE=1` を付けて target 12000・StateLoadAt 4400・probe-env OFF で 3 attempts 実行（`docs/ai/tmp/resim_gpu_skip_ab_run.ps1 -Arm off` 相当＋env 追加）。**読み取り**: `[load-diff-probe] dirty_pages/total_pages fraction=… deltas_since_base=…` 行を attempt 毎に収集し fraction の中央値を取る。**判定**: 純削減 ≒ (1 − 2×fraction) × 2.9ms。中央値 < 0.35 なら 0.5ms 超で実装着手（§6.63 設計）、≥ 0.5 なら見込みなしでクローズ。**決定論**: プローブは OFF 時はキャッシュ済み bool 検査のみで挙動同一（ON でも状態に触れない計装）。
+
+#### 6.67 frame 7109 弁別 run の投入準備（2026-12-21 13:00 JST・準備のみ）
+
+**条件**: dev exe・`PS2X_SEMANTIC_CAPTURE=1`＋`PS2X_SEMANTIC_LOAD_CHECK=1`＋`PS2X_SEMANTIC_FULL_CRC=1`（FULL_CRC の crc スキップ修正 nested `e91fd31` 含有）・N=10/BASE_DELTA=0 pin・target 6000・timeout 900s・2 attempts。**読み方**: (a) load 直後の full-rdram hash が両 attempt 一致し re-sim 中に乖離 → forward 経路の nondeterminism（ヒープ未初期化メタデータ等を次段調査）。(b) load 直後で乖離 → 非 semantic 領域の restore fidelity ギャップ（delta-chain／remainder 側を調査）。(c) 2 attempts とも clean → 7109 は低頻度で再現条件の追加探索（capture 間隔・seed 変動）が必要。**投入順**: Phase 6・checkpoint A/B の後（dev exe の競合回避）。
+
+#### 6.68 投入順序表（更新・2026-12-21 13:05 JST）
+
+| 順 | 項目 | 判定基準 |
+|---|---|---|
+| 1 | Phase 3＋4 judge A/B 再実行（all-noinline 版） | seat 間＋baseline 帯内一致（§6.55）＋step avg 両 seat 改善 |
+| 2 | PGO `pgo_gen_114_r4`（noinline 版ソース）→ トレーニング → `pgo-use` A/B | gen/use ソース一致・決定論ゲート＋step |
+| 3 | `/Ot` 診断ビルド → A/B | 決定論ゲート＋step（差分は `/O2`→`/Ot` のみ） |
+| 4 | load プローブ（`PS2X_LOAD_DIFF_PROBE=1`・3 attempts） | fraction 中央値 < 0.35 で差分化実装着手 |
+| 5 | checkpoint 直接呼び出し化（transform 再適用）→ dev precheck → A/B | 決定論ゲート＋step |
+| 6 | Phase 6 pc ストア削減（再生成証明＋dev precheck）→ A/B | 決定論ゲート＋step |
+| 7 | アライメント直接参照（`PS2X_FAST_DIRECT_ALIGN=1`）→ A/B | 決定論ゲート＋step（帯内ならクローズ） |
+| 8 | レジスタ分岐解決（`PS2X_REG_BRANCH_CONST=1`）→ 再生成 → A/B | 決定論ゲート＋step |
+| 9 | 選択版 noinline（再生成）→ judge A/B | vfmadd 件数・決定論ゲート＋step |
+| 10 | load ページ差分化（プローブ合格時のみ）→ A/B | 決定論ゲート＋load-prof |
+| 11 | frame 7109 弁別 run（`PS2X_SEMANTIC_FULL_CRC`） | §6.67 の (a)/(b)/(c) 読み分け |
+
+既定 ON 化・mainline 統合は全項目とも実測後の別途ユーザー判断。
+
 #### 6.37 周期checksum N=10 実装（2026-12-21 01:48〜01:51 JST・設計 decisions/2026-12-16-periodic-checksum-n10-design.md・深夜監視暫定判断→正式承認済み扱い）
 
 **実装**（nested `dbc25cb`）: `PS2X_PERIODIC_CHECKSUM_N` を ctor で 1 回キャッシュ（`_periodicChecksumN`・既定 0=OFF・負値は 0）。`needChecksum` に `f % N == 0` 条件を追加し既存 `ggpoSessionRdramHash64`（live rdram・32MB）を再利用、毎 N フレーム `[checksum:N] frame=<f> seat=<s> hash=0x<...>` を既存 checksum バッファ（KI-46 valve 256）へ追記。OFF 時は計算・出力とも存在せず hot path はキャッシュ済み int 検査のみ。dev precheck PASS（38 秒）。
