@@ -2,7 +2,7 @@
 
 **Status**: 進行中（§6.83: bisect 完了・frame-2 乖離はレシピ差のみと証明・Phase 3/4 決定論ゲート PASS（同レシピ mismatch=0）・性能判定は複数回 A/B 再測待ち）
 **Date**: 2026-12-19
-**Next Action**: Phase 3+4 既定化検証完了（§6.101〜6.103・決定論 mismatch=0・step p50 7,078/7,086µs）。残判断待ち: page-diff base 表現の設計確定（§6.100 ゲート PASS）・wevtrace.dll 取得（ETW）。generator 一本化（COP1 判定→FP マーカー判定）は別判断。
+**Next Action**: 並行調査完了（§6.104）: 0x261xxx クラスタ解析・レジスタ保持設計案・generator 一本化評価・page-diff base 準備を記録。判断待ち: page-diff base 表現確定・wevtrace.dll 取得・generator 一本化方向・レジスタ保持実装開始。実装は判断後。
 
 ## 意図 / 背景
 
@@ -1063,6 +1063,13 @@ PGO の繰り返し失敗の根本原因は `/PROFILE` の誤用: `/PROFILE` は
 - **決定論ゲート**: seat 間 checksum 3,000 フレーム共通・**mismatch=0**。baseline 対照は §6.83（bisect・同レシピ mismatch=0）と §6.86（選択版 noinline arm・mismatch=0）で既証。なお同 exe の perfc run（プローブ ON）との seat 間 mismatch=0 も確認済み。
 - **step 再確認**: p50 7,078/7,086µs・p95 9,729/9,661µs（n≈3,000）。§6.86 の選択版バンド（p50 6,651〜6,688・p95 9,673〜10,186）内〜p50 は単発ノイズ帯で baseline（p50 7,168〜7,228・p95 10,377〜10,991）より低位。save p50 2,598/2,614µs・p95 3,525/3,599µs。load n=1〜3 のみ（分布未確定は従来どおり）。
 - **判定: 既定化は検証完了**。既定 artifact はパイプライン生成物 `d3641cfe`（戻し手順 §6.102）。generator 一本化（COP1 判定の FP マーカー判定への変更）は別判断として残る。
+
+#### 6.104 並行調査・設計材料（2026-12-22 07:49〜08:30 JST・判断不要項目の自律継続）
+
+1. **0x261xxx クラスタ静的解析**（`docs/ai/tmp/analyze_function.py`）: `sub_00261470_0x261470`（4,723 行・86 labels・102 goto・FP 行 595）— GPR 読み 946／書き 434 の読み過多（r29 232・r16 136・r20 118・r18 64・r3 56・r2 56 支配）・runtime 呼出 85 件。`0x2920a0` は高頻度短処理（入口 overhead 支配）。**判定: レジスタ保持が効く・block chaining は限定的**（goto 散在・ホットループ無し）。
+2. **レジスタ保持設計案**（`docs/ai/reference/register-retention-design.md` 新設）: shadow 集合（r1〜r31・実効は上位 8 レジスタ）・spill は GPR 読む他 runtime 呼出でのみ必須（dispatch/checkpoint は pc のみ・直接呼び出しは callee 側 shadow）・生成器変更範囲（`function_emitter.cpp`＋shadow 版マクロ）・決定論ゲート条件を落とした。goto 未考慮の留保は `sub_00261470` 限定 CFG liveness で詰める方針を明記。
+3. **generator 一本化評価**（`docs/ai/reference/generator-unification-assessment.md` 新設）: HEAD 直接出力と live `d3641cfe` の差分内訳（noinline 1,482 vs 1,767・直接呼び出し 35,355 vs 34,807・FunctionGuard 5,574 vs 0・checkpoint 37,828 vs 37,096）を実測。統一方向・検証手順を記録。**既定生成物の変更は未実施**。
+4. **page-diff base 準備**（`docs/ai/reference/page-diff-base-prep.md` 新設）: GGPO は `GameState` オブジェクト保持＋`state_dump.cpp` カスタム形式で、ページ差分 base は形式変更（base チェーン再構成）。両案共通部品（dirty 収集・ページ復元・世代管理）と検証レシピを準備。**形式変更の実装には未着手**。
 
 ## Verification
 
