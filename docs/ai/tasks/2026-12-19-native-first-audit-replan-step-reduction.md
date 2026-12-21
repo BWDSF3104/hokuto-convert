@@ -2,7 +2,7 @@
 
 **Status**: 進行中（§6.83: bisect 完了・frame-2 乖離はレシピ差のみと証明・Phase 3/4 決定論ゲート PASS（同レシピ mismatch=0）・性能判定は複数回 A/B 再測待ち）
 **Date**: 2026-12-19
-**Next Action**: PERF_PC_TIME 帰属完了（§6.99・0x261xxx クラスタ支配・決定論 mismatch=0）→ load dirty プローブ .114 版（load_diff_probe_114.ps1・2 attempts・target 12000）を投入→ fraction 中央値 <0.35 判定。並行: COW setRdram 設計。ETW（wevtrace.dll）と Phase 3/4 既定化はユーザー判断待ちで実施しない。PGO は §6.94 BLOCKED 決着済みで再検証しない。
+**Next Action**: page-diff base 表現の設計確定（ユーザー判断・§6.100 ゲート PASS・median 0.0355）: チェーン差分 base か共有バッファ COW か確定後、setRdram 実装→dev precheck→judge→決定論ゲート→load 実測。ETW（wevtrace.dll）と Phase 3/4 既定化もユーザー判断待ち。PGO は §6.94 BLOCKED 決着済み。
 
 ## 意図 / 背景
 
@@ -1039,6 +1039,10 @@ PGO の繰り返し失敗の根本原因は `/PROFILE` の誤用: `/PROFILE` は
 - **判定**: dispatch 機構は sample あたり 80ns で支配的でない。step の支配は `0x261xxx` クラスタの guest 処理そのもの（レジスタ保持・block chaining の効果検証先）。`0x2920a0` は高頻度（80k samples）で保持効果の母数的に重要。
 
 **並行 liveness 前倒し**（`docs/ai/tmp/call_liveness_analysis.py`・生成 parts 静的解析）: GPR アクセス 583,751・runtime 呼出 79,508。call 後 window で「次 write 前の read」＝call 前値の live-across: `eeCheckpointDue` 37,096 calls・12,571（0.34/call）・`dispatchGuestBranch` 7,327・8,701（1.19/call）・他 runtime 35,085・106,029（3.02/call）。dispatch/checkpoint は pc のみ読むため shadow 保持を跨いでも安全な根拠、spill は GPR を読む他呼出に限定する設計を支持（他呼出の live-across は r29 $sp 30,179・r16 18,552・r2 17,936・r17 15,963 支配）。注意: 線形順序のみで goto 経路は未考慮の静的見積もり。
+
+#### 6.100 load dirty プローブ結果: COW / page-diff base 採用判定 PASS（2026-12-22 07:44〜07:48 JST）
+
+`.114` 向け `load_diff_probe_114.ps1`（2 attempts・両 seat・target 12000・StateLoadAt 4400・exit 0・`scratch/load_diff_probe_2f7e79b/summary.txt` 72,833B）: `[load-diff-probe]` 行 n=817・**median fraction=0.0355**・p90 0.0375・max 0.5570（初回 anchor 区間のみ・steady 区間 min 0.0259）。事前固定ゲート（median < 0.35）に対し大幅クリア。期待利得: `(1 - 2*0.0355) * 2.9ms ≈ 2.7ms`／base load。**判定: page-diff base／COW 実装の前提条件は充足**（設計: `docs/ai/reference/rdram-cow-snapshot-design.md`）。**スコープ精査（2026-12-22 07:48 JST）**: `GameState` は `state_dump.cpp` のカスタム形式で rdram をベクタ保持し、delta 経路は既に dirty ページ単位。page-diff base 化は base save を「前回 base に対するページ差分チェーン」へ変える形式変更（チェーン妥当性・GGPO 状態バッファとの整合・restore 順序）を含むため、表現の設計確定はユーザー判断点。残るは設計確定 → `setRdram` 実装 → dev precheck → judge ビルド → 決定論ゲート（同レシピ mismatch=0）→ load p50/p95 改善実測。
 
 ## Verification
 
