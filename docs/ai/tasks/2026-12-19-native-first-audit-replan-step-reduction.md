@@ -2,7 +2,7 @@
 
 **Status**: 進行中（Phase 3＋4 judge A/B 発散→FMA 診断→noinline 版再ビルド中 §6.55・準備バッチ 2 完了 §6.60〜§6.64）
 **Date**: 2026-12-19
-**Next Action**: phase34_judge_114_noinline 完了確認→judge A/B 再実行（baseline 帯内一致＋step）→PGO pgo_gen_114_r4（noinline 版ソース）→トレーニング→pgo-use A/B→/Ot→load プローブ→checkpoint→Phase 6→アライメント参照→レジスタ分岐→選択版 noinline→load 差分化→7109 弁別（§6.68 順序表）。既定 ON 化・mainline 統合は実測後の別途ユーザー判断。
+**Next Action**: bisect_ed6f670_judge 完了確認→A/B vs periodicn_off→該当なら ed6f670 以後の runtime commit を二分。並行: ETW provider 実施準備完了済み(§6.82)・次は ETW provider＋採取スクリプト実装判断、liveness 解析プロトタイプ(静的のみ)。PGO r5 は Phase 3/4 帰属確定後に投入。
 
 ## 意図 / 背景
 
@@ -913,6 +913,34 @@
 - `onLoadGameState` の chain walk（:1379-1388）は base+1..target の**全フレーム**を delta-encoded で要求し、欠落（gap）は load 失敗（:1384）。re-sim 中間フレームは後続のより深い rollback の target になり得るため、省略は chain を壊す。
 - re-save は予測 state を再シミュレーション state で上書きする（309 frame re-save・compound 経路）。省略すると予測 state が残り将来 load が誤る。
 - ⇒ d は delta-chain 設計と両立しない。**候補 d クローズ**。次候補は e-2（実装済・既定 ON 推奨）・N=30（BASE_INTERVAL フォールバック）・per-PC step 基盤（実装判断）のみ残置。
+
+#### 6.82 bisect 待機中の並行作業: 時間ベース profiling 実施準備＋レジスタ保持/block chaining 一体設計調査（2026-12-21 14:30 JST・調査＋記録のみ・実装未着手）
+
+**前提**: `bisect_ed6f670_judge` は `running`（.status 14:03:47 JST）。ビルド完了待ちで止まらず、構造改善主線（§6.81 優先順位 1〜3）の実施準備を進めた。nested は `084b667`、live 生成 parts は pre-Phase-3 nolabelhit バックアップ（集計値はその基準）。
+
+##### A. 時間ベース profiling の実施準備（ETW/WPA 手順・inclusive/exclusive 取得・OFF ゼロコスト確認）
+
+**現行計装の実態（コード実査）**: ETW/TraceLogging は本 repo に未導入（`ps2_frame_prof.*` は `windows.h` の `GetProcessTimes`/`GetThreadTimes` のみ）。既存の時間計測はすべてカウンタ方式: `PS2X_PERF_PC_TIME`（`dispatchGuestBranch` の `targetFn` inclusive・1/61 サンプリング・battle-entry スナップショット付き `dumpPerfPcTime`）と `PS2X_PERF_PC_TIME_EXCL`（thread_local スタックで直接の子を差し引く exclusive・`ps2_runtime.cpp:3135-3165`）。Phase 3 直接呼出は `084b667` で inclusive のみ同配列へ積算。
+
+**欠落（ETW が埋めるもの）**: (1) 直接呼出の exclusive が未計測 — nested 直接呼出の時間が親に二重計上される。(2) 1/61 サンプリングは短関数に偏り、label 単位の時間は原理的に得られない（§6.38: label 回数は平坦でも時間は未実証）。(3) カウンタは `nowNs()` の壁時計で、メモリ往復・host ペイロード・GS/DMA 境界のホスト CPU 時間帰属ができない。
+
+**手順（実装時に従う・未実施）**: 1) `TraceLoggingDeclare` で provider `Ps2Recomp`（guid 固定）を宣言し、関数入退（`GuestFunctionEnter`/`GuestFunctionExit`・duration event・pc＋関数名）、rdram アクセス種別（load/store・FAST/dynamic）、host 境界（`dispatchGuestBranch` 前後、`submitDmaSend`、`processPendingTransfers`、GS 提出）へイベントを挿入。2) 採取は .114（judge ホスト）で `xperf`（Windows Performance Toolkit・SDK 同梱 `xperf.exe`）: `-start Ps2Recomp -stackwalking -on Microsoft-Windows-Kernel-Processor-Profile` で battle 窓（`online_seat_launch.ps1` 投入直後〜停止時）に `.etl` を取り、SMB 経由で .104 に転送して WPA で開く。3) WPA で CPU Usage by Function / Call Tree（inclusive・exclusive 両面）・duration event のヒストグラムで guest 関数別ホスト時間を帰属させる。4) WPA が .114/.104 で使えない場合は fallback: `xperf` の duration event を `tracerpt` で CSV 化し、既存 `PERF_PC_TIME` カウンタと突き合わせる（ETW 自体は in-process 宣言でレジストリ登録不要）。
+
+**inclusive/exclusive の取得方法（確定設計）**: ETW の duration event（Enter/Exit ペア＋スタックウォーキング）で WPA 側が inclusive（子込み）と exclusive（子差し引）両方を算出する。カウンタ方式は label 単位の精密化が要る場合に限って残し、その際は dispatch＋直接呼出を同一 thread_local スタックで扱う統一版（現状は dispatch 側のみ）へ改める。判定基準: battle 窓の step 合計が ETW と `PS2X_PERF_PC_TIME` の inclusive 合計で ±10% 以内で一致すること（一致しない場合はサンプリング偏りを疑う）。
+
+**計測 OFF 時ゼロコスト確認（3 点・実装時に必須）**: (1) コード監査: env 未設定時はキャッシュ済み bool 1 回検査のみで `nowNs`・スタック push・ETW 検査に到達しないことを各挿入点で確認。(2) TraceLogging マクロは provider 無効時に `IsEnabled` の単一 volatile 読込で短絡するため、provider 無効＝イベント発行ゼロ（同 exe で provider 有効/無効の step A/B で差がノイズ帯内であることを確認）。(3) judge 判定は既存 probe と同方針: OFF（env 未設定）で checksum ゲート mismatch=0（baseline 一致）・dev precheck PASS。dev の ON/OFF step 差は性能判定に使わず、計装の健全性確認のみとする。
+
+##### B. guest レジスタのホスト側保持＋block chaining 一体設計（調査）
+
+**現行構造の実態（コード実査）**: `R5900Context.r[32]` は `__m128i`（32×16B）で、`ps2_runtime_macros.h:1104` の `GPR_VEC` は reg 0 なら `_mm_setzero_si128()`、それ以外は `ctx->r[reg]` のメモリ読込を毎回発行する。スカラ書き込みは `Ps2SetGprLow64`（read-modify-write の `_mm_move_sd`）を経由するため、1 アクセス = メモリ往復＋部分書込み。live 生成 parts の集計: レジスタマクロ 707,817 箇所・`ctx->pc` store 349,551 箇所・`goto label_` 110,599 箇所。関数シグネチャは `void f(uint8_t* rdram, R5900Context* ctx, PS2Runtime* runtime)`・入口は `switch (ctx->pc)` の resume ディスパッチ。
+
+**一体設計の要点**: (1) block chaining: 関数内の `goto label_` を静的後継優先順位で fall-through 直線化し、後方分岐・resume 入口だけ goto を残す。直線化が liveness の長さを延ばすため、レジスタ保持の効果を最大化する前提条件。(2) レジスタ保持: 基本ブロック単位で liveness 解析し、ホット GPR をホストローカル（スカラ shadow `uint64_t`＋ベクタ shadow `__m128i`）に保持し、GPR マクロをローカル参照へ書き換える。spill 境界は (a) 関数入退、(b) `dispatchGuestBranch`/直接呼出、(c) ctx を読む runtime 呼出（syscall/stub/MMIO/checkpoint・Phase 6 の `bodyReadsPc` トークン走査を ctx 読者/書者判定へ拡張）、(d) 遅延スロット、(e) 例外。$zero は hardwired（保持しない）、64bit 符号拡張セマンティクスは `Ps2SetGprLow64` と等価なローカル操作で再現する。(3) 着手順: まず runtime 呼出を含まない純粋 GPR ブロックのスカラ保持（最も安全）→ ベクタ保持 → chaining の順。liveness 解析の入力は generator の既存 `ConstantRegisterState` 追跡パターンを流用可能。
+
+**リスクと等価性検証**: spill 漏れ・checkpoint/例外時の ctx 陳腐化が主リスク。検証は (i) spill 規則の静的監査スクリプト（生成差分から「ctx 読取点直前の spill 完備」を機械確認）、(ii) 決定論ゲート（judge・baseline 一致）、(iii) Phase 6 と同型の pc 等価性監査。COP1（`f[32]` float 配列）は別フェーズで扱う（GPR 保持と混ぜない）。
+
+**効果の前提**: 期待 0.5〜1.5ms/step は未実証の仮説。A の ETW 結果（メモリ往復が step の何割を占めるか）が出るまで本設計は着手しない。ETW で往復支配が確認されなければ、レジスタ保持は後回しにし block chaining 単独（0.1〜0.3ms）に縮小する。
+
+**次工程（実装開始判断待ち・本節は記録のみ）**: A の ETW provider＋採取スクリプト（`docs/ai/tmp/` 置き・judge exe に env ゲートで組み込む）→ .114 judge 採取→ WPA 帰属→ B の liveness 解析プロトタイプ（静的解析のみ・生成コード非改変）。
 
 ## Verification
 
