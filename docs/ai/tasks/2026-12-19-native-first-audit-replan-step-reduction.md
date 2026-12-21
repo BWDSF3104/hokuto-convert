@@ -828,6 +828,22 @@
 
 **結果**（`phase4only_judge_ab`・vendor `fe86915`・生成物は pre-Phase-3 バックアップから label-hit 除去版）: seat 間 0 不一致だが baseline（`periodicn_off`）とは frame 2 から 2,994 不一致で、frame 2 のチェックサムは Phase 3＋4 judge 版と**完全一致**（`0x41fc5c57960ed88c`）。dev でも Phase 3＋4 vs Phase 4 のみは 0 不一致。**判定: 発散源は Phase 3 でも Phase 4 でもない**。dev 全種（Phase 3＋4／Phase 4 のみ／label-hit 除去版いずれも）と judge Phase 3＋4／Phase 4 のみが同一の frame 2 チェックサムを与えるのに対し、baseline（`ed6f670`）だけが異なる。**次手**: `ed6f670` 自身の judge ビルド（`bisect_ed6f670_judge`）で baseline 再現性を確認し、一致すれば `ed6f670` 以降の runtime コミット（`e91fd31`／`9f8f61f`／`dbc25cb`／`ce62c3b`／`21e9a71`／`73bd57a` 等）から bisect する。なお checkpoint 直接呼び出し版（`9173d45`）は `EeScheduler` 不完全型でコンパイル不可のためラッパー版へ revert 済み（nested `fe86915`）。
 
+#### 6.79 構造改善の設計調査（2026-12-21 14:10 JST・現行レバー実測と並行・設計のみ）
+
+**前提**: 現行レバー（Phase 3＋4／PGO／`/Ot`／checkpoint／pc ストア／レジスタ分岐／アライメント参照／load 差分）を全部積んでも load 込み depth 2 に届かない。一般的なロールバック格ゲーは depth 4〜8 のバーストを 16.67ms に収める前提で、局所改善の積み上げでは目標に届かない。短期は現行レバーの厳密測定で depth 1 安定化と不足量の確定、中期は本節の構造改善。
+
+**1. 時間ベース profiling（最優先）**: 既存 `PS2X_PERF_PC_TIME`／`_EXCL` は dispatch 子供のみ・1/61 サンプリングで、label 呼び出し回数の平坦さ（0x270A50 top 0.074%）は実行時間の平坦さを意味しない。ETW プロバイダ（`TraceLogging`）で関数入退・メモリアクセス・GS／DMA 境界を記録し WPA でホスト CPU 時間を関数／命令範囲／メモリアクセス種別に帰属させる。期待効果: 真のホットパスの特定（現行の推定ベースの最適化を実測ベースへ）。実装規模: 中（ETW プロバイダ＋イベント定義＋WPA 分析手順）。決定論リスク: 観測のみ（env ゲート既定 OFF・buffered 書込）。等価性検証: 既定 OFF で挙動同一＋決定論ゲート。着手条件: Phase 3 の正しさ確定直後（最優先）。
+
+**2. basic block chaining／superblock 化**: 現行は関数内 `goto label_`＋関数間 dispatch。basic block 単位で直線化し、fall-through で次ブロックへ繋ぐ（関数境界の call／return は維持）。期待削減量: goto 遷移の削減は小さい（0.1〜0.3ms）で、真の効果はレジスタ保持（3）との組み合わせ。実装規模: 大（生成器のブロック構成・制御流再編）。決定論リスク: 中（pc 遷移の等価性が要・Phase 6 の不変条件を拡張）。等価性検証: 生成コード差分の静的監査＋決定論ゲート。着手条件: 時間ベース profiling の結果でホットブロックが特定された後。
+
+**3. guest レジスタのホスト側ローカル保持**: 現行は全 GPR アクセスが `ctx->r[N]` への 128bit メモリ往復（全 parts 合計約 40 万アクセス・ラベル約 7.1 万）。basic block 内でホットレジスタを xmm ローカルに保持し、呼び出し／checkpoint 境界でのみ spill。期待削減量: **0.5〜1.5ms/step**（step の guest 実行 ~6ms のうちメモリ往復が支配的と推定・要 profiling 実証）。実装規模: 大（生成器の liveness 解析・spill 規則・例外／遅延スロット時の spill）。決定論リスク: 中高（spill 漏れで状態が壊れる・例外発生時のレジスタ同期が要）。等価性検証: spill 規則の静的監査＋決定論ゲート＋単一命令単位の回帰。着手条件: 時間ベース profiling でレジスタ往復コストが実証された後。
+
+**4. 部分 native 置換**: ホット関数（`0x270A50` 等の switch-dispatch 大関数）を手書き C++ で置換。期待削減量: 関数毎に 0.3〜1.0ms（要 profiling）。実装規模: 関数毎に大（意味論の完全再現が要・§6.36 で 0x270A50 の全面置換は却下済み・部分置換はホットラベル限定）。決定論リスク: 高（意味論の取りこぼし）。等価性検証: 関数毎の入力／出力状態ハッシュ比較＋決定論ゲート。着手条件: 時間ベース profiling でホットラベルが特定された後。
+
+**5. RDRAM COW snapshot**: save／load の 32MB 全量 memcpy を、ページ単位の copy-on-write（書き込み時に初めてコピー）へ。期待削減量: load 0.5〜1.5ms（dirty 率依存・§6.63 の判定式と同型）。実装規模: 中大（save 側の COW 構造・load 側の差分配・delta chain との整合）。決定論リスク: 中（COW の書き込みバリア漏れで状態破壊）。等価性検証: save／load の full-rdram hash 一致＋決定論ゲート。着手条件: load プローブ（fraction 中央値 < 0.35）で dirty 率が実証された後。
+
+**優先順位と推奨**: 1. 時間ベース profiling（最優先・Phase 3 確定直後）→ 2. レジスタローカル保持（効果最大・要 profiling 実証）→ 3. basic block chaining（レジスタ保持と一体）→ 4. COW snapshot（load 律速・プローブ受領後）→ 5. 部分 native 置換（ホットラベル確定後）。**実装開始・既定 ON 化・mainline 統合は真の判断点として止める**（本節は設計調査のみ）。
+
 #### 6.37 周期checksum N=10 実装（2026-12-21 01:48〜01:51 JST・設計 decisions/2026-12-16-periodic-checksum-n10-design.md・深夜監視暫定判断→正式承認済み扱い）
 
 **実装**（nested `dbc25cb`）: `PS2X_PERIODIC_CHECKSUM_N` を ctor で 1 回キャッシュ（`_periodicChecksumN`・既定 0=OFF・負値は 0）。`needChecksum` に `f % N == 0` 条件を追加し既存 `ggpoSessionRdramHash64`（live rdram・32MB）を再利用、毎 N フレーム `[checksum:N] frame=<f> seat=<s> hash=0x<...>` を既存 checksum バッファ（KI-46 valve 256）へ追記。OFF 時は計算・出力とも存在せず hot path はキャッシュ済み int 検査のみ。dev precheck PASS（38 秒）。
