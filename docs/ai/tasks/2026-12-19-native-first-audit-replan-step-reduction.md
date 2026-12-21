@@ -986,6 +986,14 @@ Phase 3+4 transform に `apply_noinline.py`＋`strip_noinline_nonfp.py`（FP マ
 
 同レシピ（無入力・StateLoadAt 4400・8500 フレーム・vendor `e071d84`）で測定した 9 arm（baseline／Phase 3+4／選択版 noinline、各 3 回）の step 統計: p50 baseline 7168〜7228・Phase 3+4 6681〜6771・選択版 noinline 6651〜6688／p95 baseline 10377〜10991・Phase 3+4 9863〜10456・選択版 noinline 9673〜10186／avg 全 arm min 6680・中央値 7132・max 7583（spike 支配で avg は参考値・主指標は p50/p95/p99）。save p50 ~2500〜2610・p95 ~3310〜3603。load は n=0〜1 のみで分布は未確定（rollback 誘発レシピが要る）。M0 の判定指標は p95/p99 とし、depth 判定は平均でなく実バーストの p95/p99/最大で評価する（§6.81）。
 
+#### 6.90 投入前検証恒常手順＋COW reset 制約＋read/write 内訳（2026-12-21 19:16〜19:20 JST）
+
+**恒常手順**: `docs/ai/rules/prelaunch-verification-rule.md` を新設（ビルド投入前の nested クリーン・生成ハッシュ・フラグ実効値・stale CMakeCache 回避・.114 ゲート／run 投入前の exe 実在と manifest 整合・同一レシピ・並行ビルド禁止／完了確認の実証）。検証脚本 `docs/ai/tmp/prelaunch_check.ps1`（vendor head・generated hash・exe サイズ・flagcheck・`/PROFILE:` 禁止・GENPROFILE/USEPROFILE 形式を機械確認）を作成し、選択版 noinline exe で動作確認済み。以後の投入前に必ず実施する。
+
+**COW 制約の確定**: `EeScheduler::reset`（`EeScheduler.cpp:546`）はスケジューラ全体の再初期化（キュー・スレッド・セマフォ・`m_eeCycle=0` 等）であり、バッファ差し替え専用には使えない。COW は `setRdram(uint8_t*)` 新設＋全 rdram ポインタキャッシュ監査が必要。残課題は dirty fraction 中央値 < 0.35 の判定（load プローブ未実行）のみ。
+
+**read/write 内訳**（`docs/ai/tmp/segment_rw_analysis.py`）: セグメント内再利用 353,467 件（全アクセスの 60.6%）のうち前回アクセスが write のもの 41.0%・read のもの 59.0%。前回が read の再利用は値不変のためキャッシュ保持で全件利益、write 後の再利用も shadow 保持の純利益。⇒ 関数内保持＋GPR 読取呼出でのみ spill する設計が成立する根拠。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:
