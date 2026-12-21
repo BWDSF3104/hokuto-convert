@@ -814,6 +814,10 @@
 
 現在の進行（noinline 版 judge 再ビルド → judge A/B 再実行 → PGO r4 → `/Ot` → load プローブ → checkpoint inline 化 → Phase 6 → アライメント参照 → レジスタ分岐 → 選択版 noinline → load 差分化 → 7109 弁別）はこのルールで最後まで自律的に進める。
 
+#### 6.76 dev-vs-judge frame 2 発散の真因（/fp:fast FTZ・2026-12-21 13:40 JST・静的検証）
+
+**現象**: dev exe（Phase 3＋4・Phase 4 のみ・label-hit 除去版いずれも）vs judge baseline（`periodicn_off`・vendor `ed6f670`）は frame 2 から 2,994/2,996 不一致。一方 dev 同士（Phase 3＋4 vs Phase 4 のみ）は 0 不一致。**原因**: PS2 の FP 形式は exponent 0 を符号不問のゼロとするが、fast path（`ps2_fadd` 等）のホスト演算は exponent 0＋非ゼロ mantissa のオペランドを「tiny host value」として扱う（`ps2_runtime_macros.h:151-152` の既知の制限）。judge ビルドの `/fp:fast`（FTZ/DAZ）はデノーマルをハードウェアでゼロへフラッシュし PS2 意味論と一致するのに対し、dev ビルド（`/O2 /Ob2`・`/fp:fast` なし）は tiny 値を参加させるため frame 2 で分岐する。**結論: dev-vs-judge 発散は Phase 3／4 の欠陥ではなくビルドフラグの FP 意味論差で、judge ビルド（`/fp:fast`）が正典参照**。Phase 3＋4 judge exe と periodicn_off の frame 2 発散は別要因（ソース差）で、`phase4only_judge_114_r2`（Phase 4 のみ・judge フラグ）で Phase 3 か Phase 4 かを最終切り分ける。
+
 #### 6.37 周期checksum N=10 実装（2026-12-21 01:48〜01:51 JST・設計 decisions/2026-12-16-periodic-checksum-n10-design.md・深夜監視暫定判断→正式承認済み扱い）
 
 **実装**（nested `dbc25cb`）: `PS2X_PERIODIC_CHECKSUM_N` を ctor で 1 回キャッシュ（`_periodicChecksumN`・既定 0=OFF・負値は 0）。`needChecksum` に `f % N == 0` 条件を追加し既存 `ggpoSessionRdramHash64`（live rdram・32MB）を再利用、毎 N フレーム `[checksum:N] frame=<f> seat=<s> hash=0x<...>` を既存 checksum バッファ（KI-46 valve 256）へ追記。OFF 時は計算・出力とも存在せず hot path はキャッシュ済み int 検査のみ。dev precheck PASS（38 秒）。
