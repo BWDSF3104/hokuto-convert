@@ -768,6 +768,31 @@
 
 **整合確認**: §6.44〜§6.68 と `current-task.tsv` の native-first 行は本監査で更新（judge A/B 発散→FMA 診断→noinline 再ビルド中）。他タスク行の diag128 系 stale 記述は歴史記録として残置（作業ツリーの主線は本タスク）。
 
+#### 6.70 judge A/B 再実行の検証（2026-12-21 13:30 JST・静的検証のみ）
+
+**投入コマンド**（再ビルド完了直後・同期帰送確認後）: `background_build.ps1 start phase34_judge_ab_noinline -Command "pwsh -NoProfile -File docs/ai/tmp/phase34_judge_ab_noinline_run.ps1" -Workdir <repo> -OutputDir scratch`。脚本はローカル manifest を検証する（vendor head `5c7bd5a*`・生成物ハッシュ `76d14171…`＝noinline 版の現地計算値）。**baseline 照合**: `resimskip_overlap_check.py` を 2 回実行（seat 間 `phase34_judge_ab_noinline_seat{1,2}` 同士、new vs `periodicn_off_seat{1,2}`）。合格は seat 間 0 不一致＋baseline との重なり区間が OFF vs OFF 対照帯（38〜50 件・first 4098）以内。**step 集計**: `docs/ai/tmp/phase34_judge_ab_aggregate.py phase34_judge_ab_noinline`（baseline seat1 8,403／seat2 8,199 µs との delta・両 seat 一貫改善が採用条件）。前回（pre-noinline）は seat 間 0 だが baseline と 2,994 不一致で不合格、step は −859/−741 µs（−10.2%/−9.0%）だった。
+
+#### 6.71 判断待ち 5 件の下書き（2026-12-21 13:35 JST・実測待ちの材料整理）
+
+1. **Phase 3＋4 既定化**: 現材料＝dev ゲート合格（§6.45）・judge A/B は FMA 発散で不合格→noinline 是正版の再実行待ち。不足材料＝noinline 版の baseline 一致＋step 両 seat 一貫改善。推奨＝合格すれば既定化（ロールバックは生成器再生成で復元可能・Phase 3 は直接呼び出しの機構削減）。
+2. **PGO 既定化**: 現材料＝gen/use パイプライン整備済み・クォート除去版 live プロファイル適用済み・トレーニング未実施。不足材料＝`pgo_gen_114_r4`＋トレーニング＋`pgo-use` A/B。推奨＝step 改善 0.1ms 超で両 seat 一貫すれば既定化（フラグのみ・ソース変更なし）。
+3. **N=30 据置**: 現材料＝既定 60 は 2026-12-20 決定で既定化済み・N=30 の実測は +0.064ms（shortfall 未達）。不足材料＝なし。推奨＝据置（既定 60 維持）。
+4. **ホールパンチ実装時期**: 現材料＝設計具体化済み（§6.69）。不足材料＝GGPO ソケット公開パッチの受け入れ可否・ルータ NAT 種別・MQTT ライブラリ選定。推奨＝性能主線（Phase 3＋4／PGO／load）完了後。
+5. **7109 機構**: 現材料＝semantic fidelity 健全・rollback 非対称は共通原因でない（§6.64）。不足材料＝`PS2X_SEMANTIC_FULL_CRC` 弁別 run。推奨＝弁別結果で restore fidelity か forward nondeterminism かを特定して個別対応。
+
+#### 6.72 depth 到達の再算定表（2026-12-21 13:40 JST・実測値入力用）
+
+バースト予算 16.67ms・モデル `(D+1) × (step+save) + load ≤ 16.67`。実測入力欄（judge A/B・PGO use・load プローブで埋める）:
+
+| 項目 | 現行（periodicn_off） | Phase 3＋4（noinline 再実行で入力） | PGO use（入力） | 目標 |
+|---|---|---|---|---|
+| step avg (µs) | 8,403／8,199 | — | — | depth 2: ≤4,400（load 除外時） |
+| save avg (µs) | 2,665／2,663 | — | — | — |
+| step+save (µs) | 11,068／10,862 | — | — | D=1: ≤16,670（load 含む: ≤16,670−load） |
+| load avg (µs) | 4,084（n=3・seat1） | — | — | — |
+
+到達判定: D=1 は `(step+save) + load ≤ 16,670`、D=2 は `2×(step+save) + load ≤ 16,670`、D=3 は `3×(step+save) + load ≤ 16,670`。残り削減量 = 現在の `(D+1)×(step+save) + load − 16,670`（µs）。load の典型値は base ~3,000＋depth×delta ~110µs/frame で見積もる（プローブ実測で置換）。
+
 #### 6.37 周期checksum N=10 実装（2026-12-21 01:48〜01:51 JST・設計 decisions/2026-12-16-periodic-checksum-n10-design.md・深夜監視暫定判断→正式承認済み扱い）
 
 **実装**（nested `dbc25cb`）: `PS2X_PERIODIC_CHECKSUM_N` を ctor で 1 回キャッシュ（`_periodicChecksumN`・既定 0=OFF・負値は 0）。`needChecksum` に `f % N == 0` 条件を追加し既存 `ggpoSessionRdramHash64`（live rdram・32MB）を再利用、毎 N フレーム `[checksum:N] frame=<f> seat=<s> hash=0x<...>` を既存 checksum バッファ（KI-46 valve 256）へ追記。OFF 時は計算・出力とも存在せず hot path はキャッシュ済み int 検査のみ。dev precheck PASS（38 秒）。
