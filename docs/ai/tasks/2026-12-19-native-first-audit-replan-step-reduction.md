@@ -982,6 +982,10 @@ Phase 3+4 transform に `apply_noinline.py`＋`strip_noinline_nonfp.py`（FP マ
 
 **ETW phase 2 設計（未実装）**: 生成関数への入退イベントは RAII ガード方式（関数プロローグ直後に `ps2Etw::FunctionGuard` を宣言し、デストラクタで duration イベントを発行＝全 return 経路を網羅）。`function_emitter.cpp` の header 発行部（:86-98）に `#include "ps2_etw.h"` を追加し、シグネチャ発行直後（resume switch と `ctx->pc` 初期化の後）にガードを挿入する。`PS2X_ETW` ゲート・env OFF 時はキャッシュ済み bool のみ。採取脚本 `docs/ai/tmp/capture_etw.ps1`（`xperf` 検出付き・prep のみ・未実行）。
 
+#### 6.89 M0 基準値統一（percentile 付き・9 arm・2026-12-21 17:39 JST）
+
+同レシピ（無入力・StateLoadAt 4400・8500 フレーム・vendor `e071d84`）で測定した 9 arm（baseline／Phase 3+4／選択版 noinline、各 3 回）の step 統計: p50 baseline 7168〜7228・Phase 3+4 6681〜6771・選択版 noinline 6651〜6688／p95 baseline 10377〜10991・Phase 3+4 9863〜10456・選択版 noinline 9673〜10186／avg 全 arm min 6680・中央値 7132・max 7583（spike 支配で avg は参考値・主指標は p50/p95/p99）。save p50 ~2500〜2610・p95 ~3310〜3603。load は n=0〜1 のみで分布は未確定（rollback 誘発レシピが要る）。M0 の判定指標は p95/p99 とし、depth 判定は平均でなく実バーストの p95/p99/最大で評価する（§6.81）。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:
