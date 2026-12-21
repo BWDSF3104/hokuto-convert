@@ -970,6 +970,12 @@
 
 Phase 3+4 transform に `apply_noinline.py`＋`strip_noinline_nonfp.py`（FP マーカー `ctx->f[`／`f_acc`／`fcr31` で判定・FP 関数 1,767 件のみ noinline 保持・非 FP 3,862 件除去・`74fa650` の generator ルールと等価）を適用した arm（generated `d3641cfe…`）: step p50 6651〜6688・p95 9673〜10186（Phase 3+4 の 6681〜6771／9863〜10456 と同等・baseline の 7168〜7228／10377〜10991 に対し約 −6.5%／−5%）・決定論 mismatch=0。**判定: 全 noinline 版（+554/+223µs）の悪化を回避し、Phase 3+4 の改善を保持。現時点で最良の実測 arm。**
 
+#### 6.87 待機中並行作業 2: セグメント再利用率・COW 差し替え制約（2026-12-21 16:46〜16:52 JST・調査のみ）
+
+**セグメント内同一レジスタ再利用率（`docs/ai/tmp/segment_reuse_analysis.py`・生成 parts 静的解析）**: 非ゼロ GPR アクセス 583,751 のうち同一セグメント内再利用が **60.6%**（r2 $v0 78.2%・r29 $sp 79.3%・r3 $v1 82.1%・r4 $a0 49.2%・r31 $ra 22.3%）。⇒ 保持の優先レジスタは r2/r3/r29。ブロック境界を跨いで関数内保持し、spill を「GPR を読む runtime 呼出」のみに限定すれば、メモリ往復の大部分を削減できる見込み（§6.85 のブロック単位 8.6% は境界が厳しすぎる評価）。未実施: セグメント内の同一レジスタが read/write のどちらで再アクセスされるかの内訳（write 直後の read は shadow 保持の純粋な利益）。
+
+**COW 差し替え制約（コード実査）**: `PS2Memory::m_rdram` は生ポインタ（`ps2_memory.h:483`・`getRDRAM()` はそれを直接返す）。`EeScheduler::reset(rdram, ...)` が `m_rdram` をキャッシュし、ゲスト関数呼び出し（`EeScheduler.cpp:1663`）はそのキャッシュを使う。⇒ COW でバッファを差し替えるには load 毎に `reset()` 相当の再キャッシュ（または `setRdram()` 新設）が必要で、reset が rdram 由来の派生状態を持つ場合は無効化も要る。残課題: `EeScheduler::reset` の副作用範囲確認・dirty fraction 中央値 < 0.35 の判定（load プローブ未実行）。**着手条件はこの 2 点の確認後。**
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:
