@@ -1499,7 +1499,7 @@
                                             "runOnly":  false,
                                             "jobIsolation":  false,
                                             "buildDir":  "scratch\\build\\PS2Recomp_unified_release_ltcg_pgo_gen_114",
-                                            "configureCommand":  "powershell -NoProfile -ExecutionPolicy Bypass -File tools\\build\\vs_main_release_ltcg.ps1 -Mode configure -BuildDir scratch\\build\\PS2Recomp_unified_release_ltcg_pgo_gen_114 -LinkerFlagsRelease '/DEBUG:FULL /MAP /LTCG /OPT:REF /OPT:ICF /GENPROFILE /PROFILE:C:\\Build\\HokutoConvert\\scratch\\pgo_profile'",
+                                            "configureCommand":  "powershell -NoProfile -ExecutionPolicy Bypass -File tools\\build\\vs_main_release_ltcg.ps1 -Mode configure -BuildDir scratch\\build\\PS2Recomp_unified_release_ltcg_pgo_gen_114 -LinkerFlagsRelease '/DEBUG:FULL /MAP /LTCG /OPT:REF /OPT:ICF /GENPROFILE /PROFILE:C:\\Build\\HokutoConvert\\scratch\\pgo_profile\\ps2EntryRunner.pgc'",
                                             "buildCommand":  "powershell -NoProfile -ExecutionPolicy Bypass -File tools\\build\\vs_main_release_ltcg.ps1 -Mode build -BuildDir scratch\\build\\PS2Recomp_unified_release_ltcg_pgo_gen_114 -Slug main_release_ltcg_pgo_gen_114_build",
                                             "artifacts":  [
                                                              "scratch\\build\\PS2Recomp_unified_release_ltcg_pgo_gen_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe",
@@ -1512,7 +1512,7 @@
                                             "runOnly":  false,
                                             "jobIsolation":  false,
                                             "buildDir":  "scratch\\build\\PS2Recomp_unified_release_ltcg_pgo_use_114",
-                                            "configureCommand":  "powershell -NoProfile -ExecutionPolicy Bypass -File tools\\build\\vs_main_release_ltcg.ps1 -Mode configure -BuildDir scratch\\build\\PS2Recomp_unified_release_ltcg_pgo_use_114 -LinkerFlagsRelease '/DEBUG:FULL /MAP /LTCG /OPT:REF /OPT:ICF /USEPROFILE /PROFILE:C:\\Build\\HokutoConvert\\scratch\\pgo_profile'",
+                                            "configureCommand":  "powershell -NoProfile -ExecutionPolicy Bypass -File tools\\build\\vs_main_release_ltcg.ps1 -Mode configure -BuildDir scratch\\build\\PS2Recomp_unified_release_ltcg_pgo_use_114 -LinkerFlagsRelease '/DEBUG:FULL /MAP /LTCG /OPT:REF /OPT:ICF /USEPROFILE /PROFILE:C:\\Build\\HokutoConvert\\scratch\\pgo_profile\\ps2EntryRunner.pgc'",
                                             "buildCommand":  "powershell -NoProfile -ExecutionPolicy Bypass -File tools\\build\\vs_main_release_ltcg.ps1 -Mode build -BuildDir scratch\\build\\PS2Recomp_unified_release_ltcg_pgo_use_114 -Slug main_release_ltcg_pgo_use_114_build",
                                             "artifacts":  [
                                                              "scratch\\build\\PS2Recomp_unified_release_ltcg_pgo_use_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe",
