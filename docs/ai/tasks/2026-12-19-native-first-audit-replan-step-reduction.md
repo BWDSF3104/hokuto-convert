@@ -605,6 +605,20 @@
 - 実行系は原則 .114、.104 は .104 固有条件が必要な場合のみ。Phase が決定論ゲート不通過・効果なし・劣化の場合は記録して切り離し（revert／既定 OFF 隔離）し次 Phase へ進む。止まるのは真の判断点のみ。
 - **既定 ON 化と mainline 統合は本決定の範囲外**（別途ユーザー判断）。各 Phase の結果はタスク文書＋`current-task.tsv` へ記録し commit＋push する。実測が揃った時点で既定 ON 化の可否を推奨＋理由付きで報告する。
 
+#### 6.45 Phase 3＋4 dev 検証: 2 件の等価性バグ是正と決定論ゲート復帰（2026-12-21 09:00〜10:19 JST・dev exe）
+
+**実装**: Phase 3（nested `1cb0558`: `emitDirectFunctionCallIfAvailable` で静的 JAL を直接呼び出し化・post-call 規律の複写）＋Phase 4（nested `73bd57a`: `Ps2IsPhysicalSpecialAddress` の `physAddr < PS2_IO_BASE` 早期 reject・全特殊範囲 ≥ 0x10000000 のため意味同一）。現行 17 parts への機械変換は `docs/ai/tmp/apply_direct_call_transform.py`（34,807 件変換・2 件 skip・後処理層保全・元は `scratch/genproof_parts_prephase3`）。
+
+**バグ 1（変換側・`entry_*` エイリアス）**: 重複アドレス 10 件で `entry_*`（前関数の中途エントリ用関数・境界アドレスで 0x30 バイト手前から再入する）を取り、主関数と解決先がずれ、frame 0 から発散。変換を主関数優先に修正し、`docs/ai/tmp/check_transform_vs_table.py` で変換先 34,807 件全件を `register_functions.cpp` の登録表と照合し 0 不一致を確認。生成器側 `getFunctionName` は関数開始アドレスのみ解決するため同種の問題なし。
+
+**バグ 2（根本・`checkpointDue` 迂回）**: `dispatchGuestBranch` は全転送で `EeScheduler::kGuestDispatchCycles`（8u）を課し、期限時は `return false` で EE セーフポイントを切り出します。直接呼び出しはこれを迂回し EE スケジューラのタイミングがずれ、frame 0 から発散＋seat 間 46 不一致。生成器（nested `c1f9761`）と変換脚本の両方に直接呼び出し前に `if (runtime->eeCheckpointDue(8u)) { return; }` を追加して是正。
+
+**決定論ゲート（`phase34_fix2_dev_run`・dev exe・StateLoadAt 4400・target 12000・probe-env OFF・両 seat PASS）**: seat 間 mismatch **48 件（first 4098）**・baseline（pre-Phase-3 `resimgpuskip_on`・V1 ON）との重なり区間 **18／10 件（first 4098）**＝OFF vs OFF 対照（38〜50 件・first 4098）と同帯の既知ノイズ。**判定: Phase 3＋4 dev ゲート合格**。Phase 4 のみ実行（`phase4_only_dev_run3`）も 10／20 件（first 4602）で Phase 4 単独は無害と分離確認済み。
+
+**step 実測（dev exe・同条件・`[ggpo:timing]`・n≈7,300）**: baseline seat1 **11,875 µs**／seat2 **11,208 µs**（dispatch n≈116M）vs Phase 3＋4 seat1 **8,003 µs**／seat2 **18,072 µs**（dispatch n≈22.5M・step max 1.7〜1.8 秒）。seat で符号が割れ dispatch 件数も re-sim パターン差で大きく異なり、dev ノイズ帯では一貫した改善を示さない。**判定: dev では効果未実証** — judge A/B（.114・`unified-release-ltcg-judge-114`）が判定。同期は `scratch\vendor_unified` 再帰（generated 含む）で確認済み（reference/dot114 §2）。
+
+**PGO 並行状況（`pgo_gen_114_r2`）**: .114 側実物で完了確認（`state=done`・`buildExit=0`・run-exe-gate RELEASE_OK・exe 103,559,168 バイト @09:15 JST・manifest `82674b065a6eb2ee`・vendor `1cb0558`）— launcher の `running` 表示は stale。ただし **LNK4056 が残存**（内側クォートを CMake/MSBuild が剥がし `/PROFILE` 値が余剰引数化）。live プロファイルはシングルクォート版に更新済みだが不十分で、根本修正は内側クォートの除去（パスに空白なし）。次回 GENPROFILE ビルドはクォート除去版で実施。
+
 #### 6.37 周期checksum N=10 実装（2026-12-21 01:48〜01:51 JST・設計 decisions/2026-12-16-periodic-checksum-n10-design.md・深夜監視暫定判断→正式承認済み扱い）
 
 **実装**（nested `dbc25cb`）: `PS2X_PERIODIC_CHECKSUM_N` を ctor で 1 回キャッシュ（`_periodicChecksumN`・既定 0=OFF・負値は 0）。`needChecksum` に `f % N == 0` 条件を追加し既存 `ggpoSessionRdramHash64`（live rdram・32MB）を再利用、毎 N フレーム `[checksum:N] frame=<f> seat=<s> hash=0x<...>` を既存 checksum バッファ（KI-46 valve 256）へ追記。OFF 時は計算・出力とも存在せず hot path はキャッシュ済み int 検査のみ。dev precheck PASS（38 秒）。
