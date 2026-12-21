@@ -2,7 +2,7 @@
 
 **Status**: 進行中（§6.83: bisect 完了・frame-2 乖離はレシピ差のみと証明・Phase 3/4 決定論ゲート PASS（同レシピ mismatch=0）・性能判定は複数回 A/B 再測待ち）
 **Date**: 2026-12-19
-**Next Action**: ETW judge ビルド etw_judge_2f7e79b 投入済み（vendor 2f7e79b／generated d3641cfe・phase 1 dispatch イベント）→ 完了確認（manifest・prelaunch_check）→ PS2X_ETW=1 採取（capture_etw.ps1・xperf 有無確認）→ WPA 帰属。並行: レジスタ保持 liveness 原型＋COW setRdram 設計・load dirty プローブ。
+**Next Action**: ETW judge ビルド完了（§6.97・vendor 2f7e79b／generated d3641cfe 検証済み）→ etw_capture_2f7e79b 採取中（logman・PS2X_ETW=1）→ 完了確認（etl サイズ・run.log）→ .etl を .104 へ転送し tracerpt 変換→Dispatch duration 帰属。並行: レジスタ保持 liveness 原型＋COW setRdram 設計・load dirty プローブ。xperf/WPA 導入はユーザー判断待ち。
 
 ## 意図 / 背景
 
@@ -1018,7 +1018,13 @@ PGO の繰り返し失敗の根本原因は `/PROFILE` の誤用: `/PROFILE` は
 
 #### 6.96 ETW phase 2 再生成の最終確認（multi-file・2026-12-22 02:50〜02:51 JST）
 
-`etw_multi_regen` は脚本パス誤りで即失敗（`docs/ai/tmp/genproof_run_multi.ps1` を pwsh 引数として認識せず・log 1,340B）。`etw_multi_regen2` は exit 0・22 秒・log 末尾「Recompilation completed successfully」。成果物実証: `scratch/genproof_multi_out` に `sub_*.cpp` 5,582 件・全ファイル更新日時 02:50:54〜02:51:14 JST（通知時刻と一致）・Functions processed 5,582／recompiled 5,574／skipped 8／decode failures 0／errors 0（警告 192 は既知の JR/JALR fallback promotion）。`FunctionGuard`＋`#include "ps2_etw.h"` 含有ファイル 5,574 件（skip リストの意図的スタブ 8 件を除く全関数と一致）。投入前検証（§6.90）: nested HEAD `2f7e79b` クリーン（`third_party/` 未追跡のみ）・現行 runtime generated ハッシュ `d3641cfe…`（17 parts）一致・ETW phase 2 dev precheck PASS（`etw_phase2_precheck` 02:14 JST）。次工程: vendor `2f7e79b`／generated `d3641cfe`（phase 1 dispatch イベントのみ・phase 2 ガードは再生成 parts 側のみ）の judge ビルド `etw_judge_2f7e79b` を .114 へ投入。
+`etw_multi_regen` は脚本パス誤りで即失敗（`docs/ai/tmp/genproof_run_multi.ps1` を pwsh 引数として認識せず・log 1,340B）。`etw_multi_regen2` は exit 0・22 秒・log 末尾「Recompilation completed successfully」。成果物実証: `scratch/genproof_multi_out` に `sub_*.cpp` 5,582 件・全ファイル更新日時 02:50:54〜02:51:14 JST（通知時刻と一致）・Functions processed 5,582／recompiled 5,574／skipped 8／decode failures 0／errors 0（警告 192 は既知の JR/JALR fallback promotion）。`FunctionGuard`＋`#include "ps2_etw.h"` 含有ファイル 5,574 件（skip リストの意図的スタブ 8 件を除く全関数と一致）。投入前検証（§6.90）: nested HEAD `2f7e79b` クリーン（`third_party/` 未追跡のみ）・現行 runtime generated ハッシュ `d3641cfe…`（17 parts）一致・ETW phase 2 dev precheck PASS（`etw_phase2_precheck` 02:14 JST）。次工程: vendor `2f7e79b`／generated `d3641cfe`（phase 1 dispatch イベントのみ・phase 2 ガードは再生成 parts 側のみ）の judge ビルド `etw_judge_2f7e79b` を .114 へ投入。**補足（03:06 JST）**: 実作業は 02:53:52 投入分（`\\192.168.2.114\Build\jobs\etw_judge_2f7e79b`・pid 4948・vendor clean gate PASS・`ps2_etw.cpp`/`ps2_runtime.cpp` コンパイル中）。03:06 の再投入は `job already active: state=building` で正しく拒否された（13 秒の exit 0 は launcher wrapper のみ）。完了は remote `.status`＋build.log 末尾＋成果物日時・サイズで実証する。
+
+#### 6.97 ETW judge ビルド完了＋採取方式の切替（logman・2026-12-22 03:31〜03:35 JST）
+
+**judge ビルド完了**（02:53 投入分・03:31:28 JST 終了・`state=done`／buildExit=0／runExit=0）: exe 61,046,272B・manifest_id `6278aad766304b13`・flagcheck PASS。remote manifest 直接検証（`docs/ai/tmp/verify_remote_manifest.ps1` 新設・`prelaunch_check.ps1` はローカル相対パス前提のため UNC では Join-Path が壊れる）で vendor `2f7e79b34e33…`／generated `d3641cfe…`／サイズ一致を実証。
+
+**採取方式の切替（深夜暫定判断）**: .114 に xperf/WPA は未インストール（`where`＋ツールキット配置確認）。ツール導入はユーザー判断カテゴリのため、深夜モードで暫定判断: 組み込み `logman`（file-logging セッション・provider GUID `{2b7f4d1e-9a3c-4e5d-812f-6c041a8d3e57}`）で採取し、`.etl` は .104 側 `tracerpt` で変換して帰属する。`docs/ai/tmp/etw_capture_114.ps1`（両 seat を `online_seat_launch.ps1` 直叩き・`PS2X_ETW=1`・20 秒後に `logman start`・seat 終了後に `logman stop`・etl サイズ ≥1KB 検証）＋relay プロファイル `etw-capture-114`（runOnly・20 分）を追加・JSON/パース検証 OK。03:35 JST に `etw_capture_2f7e79b` を投入（precheck-114 PASS・detached pid 19956）。完了後: `.etl` を .104 へ転送し `tracerpt` 変換→Dispatch duration 分布帰属。phase 2 ガード分は再生成 parts への組み込み（part 分割ツール未存在）が別判断として残る。
 
 ## Verification
 
