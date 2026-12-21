@@ -47,7 +47,8 @@
 - spill 規則の静的監査スクリプト（生成差分から「ctx 読取点直前の spill 完備」を機械確認）。
 - 性能判定は step p50/p95（M0 基準: 既定 `d3641cfe`・p50 7,078/7,086µs・p95 9,729/9,661µs・§6.103）との比較。効果が 0.1ms 未満なら保留。
 
-## 検証（留保の詰め方）
+## 検証（留保の詰め方・実施済み）
 
-- goto 経路未考慮の liveness は、まず `sub_00261470` 限定で CFG ベースの backward liveness（label をノード・goto を辺として到達不能な read を除去）を実装し、線形見積もりとの差を測る。差が 20% 未満なら線形見積もりで十分、以上なら CFG 版を標準にする。
+- `sub_00261470` 限定 CFG backward liveness（`docs/ai/tmp/cfg_liveness_261470.py`・87 blocks・146 edges）: live-across 合計 CFG 772 vs 線形 656（**差 15.0%・20% 未満**）→ **全体規模の見積もりは線形で十分**。
+- ただし呼出種別内訳は CFG のみが正確: `eeCheckpointDue` は CFG 346 vs 線形 60（線形は連続 call 間の短い window で過小評価）、`other` は CFG 232 vs 線形 428（線形は goto で到達不能な read を含む過大評価）、`dispatchGuestBranch` は 194 vs 168。**spill 点の設計は CFG 版を標準**とし、線形版は全体規模の概算に限定する。
 - 実測裏付け: `PS2X_PERF_PC_TIME` の `0x261490` exclusive 49.0% は shadow 保持の上限見積もりの母数として使う（保持が消せるのはメモリ往復分のみで、演算そのものは残る）。

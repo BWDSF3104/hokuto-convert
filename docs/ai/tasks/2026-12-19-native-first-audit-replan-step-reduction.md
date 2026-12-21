@@ -1077,6 +1077,12 @@ PGO の繰り返し失敗の根本原因は `/PROFILE` の誤用: `/PROFILE` は
 
 **再開時の方針（記録）**: ETW を再開する段になったら、SDK 導入より **exe 隣配置の方が小さい変更**である（`LoadLibraryW` は実行ファイルのあるディレクトリを先に探索するため、System32 への配置は不要）。再開時は公式配布の `wevtrace.dll` を judge exe の隣に置き、署名・ハッシュを確認してから採取する。
 
+#### 6.106 CFG liveness 判定・spill 監査雛形・frame 7109 弁別（2026-12-22 08:30〜08:42 JST）
+
+1. **CFG backward liveness**（`docs/ai/tmp/cfg_liveness_261470.py`・`sub_00261470`・87 blocks）: live-across 合計 CFG 772 vs 線形 656（差 **15.0%**・20% 未満）→ **全体規模の見積もりは線形で十分**。ただし呼出種別内訳は CFG のみ正確（`eeCheckpointDue` 346 vs 60・`other` 232 vs 428・`dispatchGuestBranch` 194 vs 168）→ **spill 点の設計は CFG 版を標準**。
+2. **spill 監査雛形**（`docs/ai/tmp/audit_shadow_spill.py`）: CFG live-out 集合と `ps2ShadowSpill(ctx, 0x<mask>)` マーカーの突合で「ctx 読取点直前の spill 完備」を機械確認する形。未変換 parts への selftest で 28 件の ctx 読取呼出全て違反（マーカー 0 件）＝雛形動作確認済み。レジスタ保持の実装自体には未着手。
+3. **frame 7109 弁別 run**（`discrim_7109_2f7e79b`・judge exe `2f7e79b`・env ピン `SEMANTIC_CAPTURE/LOAD_CHECK/FULL_CRC=1`・`GGPO_BASE_INTERVAL=10`・`BASE_DELTA=0`・target 6000・2 attempts・exit 0）: attempt 1 は rollback 無しで `[ggpo:semantic]` 行ゼロ、attempt 2 は fidelity=1 のみ 3 件（semHash＋fullCrc 一致・leakConj=0）。両 attempt seat 間 checksum mismatch=0。**事前固定読み分け (c)「両 attempt clean・低頻度」**。restore fidelity ギャップ（fidelity=0）の証拠はなく、forward nondeterminism の再現条件も未確定のまま（7109 機構は未解決・低頻度として残置）。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:
