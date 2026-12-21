@@ -692,6 +692,22 @@
 
 **是正**: 生成器 `function_emitter.cpp`（nested `5c7bd5a`）と live 生成物全 5,629 定義に `__declspec(noinline)` を付与（`docs/ai/tmp/apply_noinline.py`・冪等）。直接呼び出しによる dispatch 機構のスキップは維持し、インラインのみ抑制。**再検証**: `phase34_judge_114_noinline`（vendor `5c7bd5a`・42 分）→ judge A/B で baseline と帯内一致を確認してから採用判定。PGO `pgo_gen_114_r3` は noinline 前ソースのため停止し、judge 再ビルド完了後に noinline 版で再投入する。
 
+#### 6.56 FMA 収縮の全数監査（2026-12-21 11:45 JST・静的＋機械語）
+
+**対象**: 生成コード以外（runtime・手書きコード）の関数境界越え収縮。**結果: Phase 3 の差分は生成関数境界のみで、手書きコードに新規リスクなし**。根拠: (1) ゲスト FP 演算は生成コードの `ps2_fadd`/`ps2_fmul` 等のヘッダ inline ヘルパ経由で、slow path は既に `PS2_FLOAT_NOINLINE`（`ps2_runtime_macros.h:154`）で保護済み。関数内収縮は baseline と Phase 3＋4 で同一（同一コンパイラ・同一フラグ）。(2) 手書き FP 利用（`Kernel/Stubs` の LibC/VU/GS 等）は LTCG インライン挙動が baseline と Phase 3＋4 で同一で、Phase 3 の変更（生成関数の直接呼び出し）は手書き関数のインライン境界を変えない。(3) 機械語実測: judge exe の `vfmadd` 558 件は `/arch:AVX2`＋`/fp:fast` の関数内収縮を含むが、dev exe（AVX2 無し）2 件との差は主に AVX2 有効化で、Phase 3 の新規分は LTCG インラインによる境界越えのみ。`__declspec(noinline)`（nested `5c7bd5a`）で生成関数の境界を復元すれば baseline と同一の収縮構造に戻る。
+
+#### 6.57 `/fp:contract` 系フラグの評価（2026-12-21 11:50 JST・静的・未実施）
+
+**候補**: `/fp:fast` の後に `/fp:contract:off` を追加し、収縮を全体で止める。**比較**: `noinline`（採用済み）は生成関数の境界のみを復元し、関数内収縮は baseline と同一のまま。`/fp:contract:off` は関数内収縮も止め、baseline 自体の FP 挙動から外れる再ベースライン化が必要になり、ゲスト FP の忠実度（ハードウェア結果との一致）も変わる。**性能影響の見込み**: `/fp:contract:off` は within-function 収縮の消失で step に 0.1〜0.3ms の劣化が見込まれる（558 件の FMA の大半は関数内）。**推奨: `noinline` を維持**。`/fp:contract:off` は noinline でも baseline 不一致が残る場合の最終手段。**採用は実測後の判断**（ここでは変更しない）。
+
+#### 6.58 AVX512 候補の再評価（2026-12-21 11:55 JST・静的）
+
+**前例**: `/arch:AVX2`＋`/fp:fast` で FMA 収縮がゲスト FP を変えた（§6.55）。AVX-512 は FMA3 に加え 512bit ベクトル演算とマスク演算を持ち、ベクトル化の自由度が上がるため、収縮パターンが baseline とさらに乖離する決定論リスクが高い。**ホスト対応**: .104 は Intel Core i7-8700K（Coffee Lake・AVX-512 非対応）で、perf A/B は .104 のみのため AVX512 ビルドは .104 で illegal instruction になる。.114 のモデルは記録に未記載。**確認方法**: .114 へ CPUID プローブ用の小規模実行ファイルを配置し、`#if defined(__AVX512F__)` のコンパイル時判定＋実行時 CPUID チェックで確認（relay の runOnly プロファイル経由）。**判定: AVX512 は保留継続**（ホスト非対応＋決定論リスク）。AVX2 の現行設定を維持する。
+
+#### 6.59 PGO r3 再投入の準備と順序（2026-12-21 12:00 JST）
+
+**現状**: `pgo_gen_114_r3` は noinline 前ソースで投入されていたため停止した（`.status` failed は意図的停止）。クォート除去版の live プロファイルは適用済み。**投入順序**: (1) `phase34_judge_114_noinline` 完了確認 → (2) judge A/B 再実行（baseline と帯内一致を確認）→ (3) `pgo_gen_114_r4`（noinline 版ソース・`unified-release-ltcg-pgo-gen-114`）→ (4) トレーニング（`pgo-train-114`・`PS2X_LOAD_DIFF_PROBE` 等は無効）→ (5) `pgo-use` A/B。noinline 版ソースで gen と use を揃えること（gen/use のソース不一致は PGO プロファイルの意味を崩す）。
+
 #### 6.37 周期checksum N=10 実装（2026-12-21 01:48〜01:51 JST・設計 decisions/2026-12-16-periodic-checksum-n10-design.md・深夜監視暫定判断→正式承認済み扱い）
 
 **実装**（nested `dbc25cb`）: `PS2X_PERIODIC_CHECKSUM_N` を ctor で 1 回キャッシュ（`_periodicChecksumN`・既定 0=OFF・負値は 0）。`needChecksum` に `f % N == 0` 条件を追加し既存 `ggpoSessionRdramHash64`（live rdram・32MB）を再利用、毎 N フレーム `[checksum:N] frame=<f> seat=<s> hash=0x<...>` を既存 checksum バッファ（KI-46 valve 256）へ追記。OFF 時は計算・出力とも存在せず hot path はキャッシュ済み int 検査のみ。dev precheck PASS（38 秒）。
