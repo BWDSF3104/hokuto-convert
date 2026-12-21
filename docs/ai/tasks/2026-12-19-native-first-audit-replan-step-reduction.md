@@ -684,6 +684,14 @@
 
 **判定基準（共通）**: 決定論ゲートは seat 間＋baseline との重なり区間チェックサムで、OFF vs OFF 対照帯（38〜50 件・first 4098）と同帯以内を合格とする。step 比較は同一レシピ（StateLoadAt 4400・target 12000・probe-env OFF・judge exe・.114 のみ）で、seat 1＋seat 2 の step avg とともに dispatch 件数を併記し、符号が割れる場合は効果未実証と判定する。load プローブの判定式: ページ差分化の見込み純削減 ≒ (1 − 2×fraction) × base_memcpy_time（~2.9ms）— fraction < 0.35 で 0.5ms 超、fraction ≥ 0.5 なら見込みなし。`/Ot`・checkpoint・Phase 6 は step avg の改善が両 seat で一貫した場合のみ採用候補（既定化は別途ユーザー判断）。
 
+#### 6.55 Phase 3＋4 judge A/B: seat 間は決定論だが baseline と frame 2 から発散（LTCG インライン起因の FP 収縮）→ noinline 是正（2026-12-21 11:22〜11:35 JST）
+
+**judge A/B 結果**（`phase34_judge_114`・vendor `c1f9761`・生成物ハッシュ `c54c288f…` 照合・exe 59,764,224B・target 8500・StateLoadAt 4400・probe-env OFF）: 両 seat PASS。seat 間チェックサム **0 不一致**（自己決定論は成立）・baseline（`periodicn_off`・vendor `ed6f670`・同レシピ・ON/OFF 間も 0 不一致で再現性確認済み）との重なり区間は **2,994/2,996 不一致（first frame 2）**。step avg: Phase 3＋4 seat1 **7,544**／seat2 **7,458 µs** vs baseline seat1 **8,403**／seat2 **8,199 µs**（改善傾向だが決定論不適合のため採用不可）。
+
+**原因特定**: dev ビルド（`/O2 /Ob2`・LTCG 無し・AVX2 無し）は baseline と帯内一致したのに対し judge ビルド（LTCG＋`/arch:AVX2`＋`/fp:fast`）で発散。機械語実測: judge exe の `vfmadd` **558 件** vs dev exe **2 件**。LTCG が Phase 3 の直接呼び出しをインライン化し、関数境界を越えて FP mul+add を FMA へ収縮させ、ゲスト FP 丸めが baseline（`dispatchGuestBranch` の不透明呼び出し境界）と変わったため。
+
+**是正**: 生成器 `function_emitter.cpp`（nested `5c7bd5a`）と live 生成物全 5,629 定義に `__declspec(noinline)` を付与（`docs/ai/tmp/apply_noinline.py`・冪等）。直接呼び出しによる dispatch 機構のスキップは維持し、インラインのみ抑制。**再検証**: `phase34_judge_114_noinline`（vendor `5c7bd5a`・42 分）→ judge A/B で baseline と帯内一致を確認してから採用判定。PGO `pgo_gen_114_r3` は noinline 前ソースのため停止し、judge 再ビルド完了後に noinline 版で再投入する。
+
 #### 6.37 周期checksum N=10 実装（2026-12-21 01:48〜01:51 JST・設計 decisions/2026-12-16-periodic-checksum-n10-design.md・深夜監視暫定判断→正式承認済み扱い）
 
 **実装**（nested `dbc25cb`）: `PS2X_PERIODIC_CHECKSUM_N` を ctor で 1 回キャッシュ（`_periodicChecksumN`・既定 0=OFF・負値は 0）。`needChecksum` に `f % N == 0` 条件を追加し既存 `ggpoSessionRdramHash64`（live rdram・32MB）を再利用、毎 N フレーム `[checksum:N] frame=<f> seat=<s> hash=0x<...>` を既存 checksum バッファ（KI-46 valve 256）へ追記。OFF 時は計算・出力とも存在せず hot path はキャッシュ済み int 検査のみ。dev precheck PASS（38 秒）。
