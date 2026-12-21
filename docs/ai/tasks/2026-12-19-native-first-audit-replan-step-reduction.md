@@ -2,7 +2,7 @@
 
 **Status**: 進行中（§6.83: bisect 完了・frame-2 乖離はレシピ差のみと証明・Phase 3/4 決定論ゲート PASS（同レシピ mismatch=0）・性能判定は複数回 A/B 再測待ち）
 **Date**: 2026-12-19
-**Next Action**: 保留中（.104 投入停止指示・帰宅）: PGO gen 完了済み（§6.92・.pgd 生成）→ 指示解除後に pgo_train_local（.pgc 非空確認）→ pgo_use_local → use A/B 3 arm（同レシピ・percentile 比較）。.114 ゲート回復後に live profiles.json の PGO フラグも PGD/USEPROFILE 形式へ修正。.104 投入停止中は .114 投入・調査・記録のみ。
+**Next Action**: ETW judge ビルド etw_judge_2f7e79b 投入済み（vendor 2f7e79b／generated d3641cfe・phase 1 dispatch イベント）→ 完了確認（manifest・prelaunch_check）→ PS2X_ETW=1 採取（capture_etw.ps1・xperf 有無確認）→ WPA 帰属。並行: レジスタ保持 liveness 原型＋COW setRdram 設計・load dirty プローブ。
 
 ## 意図 / 背景
 
@@ -1015,6 +1015,10 @@ PGO の繰り返し失敗の根本原因は `/PROFILE` の誤用: `/PROFILE` は
 #### 6.95 ETW phase 2 完了（生成関数 duration イベント・再生成検証済み）
 
 `etw-phase2` ブランチで実装し、main へ fast-forward 取り込み済み（`2e65963`＋`2f7e79b`）: `ps2_etw.h` に `FunctionGuard`（デストラクタで duration イベントを発行＝全 return 経路を網羅）・`emitFunction`（Id=2・EntryPc/DurationNs）を追加し、generator の `function_emitter.cpp`（多段出力ヘッダ）と `ps2_recompiler.cpp`（単一ファイル preamble）に `#include "ps2_etw.h"` とガード挿入を追加。dev precheck PASS。再生成検証: 関数 5,582・ガード 5,574（skip リストの意図的スタブ 8 件を除く全関数）・include OK。`PS2X_ETW` 既定 OFF（キャッシュ済み bool のみ）。次工程: judge ビルドで `PS2X_ETW=1` 採取（`capture_etw.ps1`）→ WPA 帰属。
+
+#### 6.96 ETW phase 2 再生成の最終確認（multi-file・2026-12-22 02:50〜02:51 JST）
+
+`etw_multi_regen` は脚本パス誤りで即失敗（`docs/ai/tmp/genproof_run_multi.ps1` を pwsh 引数として認識せず・log 1,340B）。`etw_multi_regen2` は exit 0・22 秒・log 末尾「Recompilation completed successfully」。成果物実証: `scratch/genproof_multi_out` に `sub_*.cpp` 5,582 件・全ファイル更新日時 02:50:54〜02:51:14 JST（通知時刻と一致）・Functions processed 5,582／recompiled 5,574／skipped 8／decode failures 0／errors 0（警告 192 は既知の JR/JALR fallback promotion）。`FunctionGuard`＋`#include "ps2_etw.h"` 含有ファイル 5,574 件（skip リストの意図的スタブ 8 件を除く全関数と一致）。投入前検証（§6.90）: nested HEAD `2f7e79b` クリーン（`third_party/` 未追跡のみ）・現行 runtime generated ハッシュ `d3641cfe…`（17 parts）一致・ETW phase 2 dev precheck PASS（`etw_phase2_precheck` 02:14 JST）。次工程: vendor `2f7e79b`／generated `d3641cfe`（phase 1 dispatch イベントのみ・phase 2 ガードは再生成 parts 側のみ）の judge ビルド `etw_judge_2f7e79b` を .114 へ投入。
 
 ## Verification
 
