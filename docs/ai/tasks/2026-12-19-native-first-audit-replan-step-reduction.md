@@ -870,6 +870,24 @@
 
 **優先順位と推奨**: 1. 時間ベース profiling（即時）→ 2. レジスタローカル保持（効果最大）→ 3. basic block chaining（2 と一体）→ 4. COW snapshot（load＋save 両面）→ 5. 部分 native 置換。現行レバーの実測確定（FTZ 是正後 A/B・PGO use A/B・基準値統一）は継続してよいが、目標到達の主線とは位置付けない。**実装開始・既定 ON 化・mainline 統合は真の判断点として止める**（本節は設計調査のみ）。
 
+#### 6.81 計画再編（外部精査レビュー 2026-12-21 14:11〜14:15・目標・優先順位・段階目標の統一）
+
+**目標の確定**: 最終目標は depth 4〜8（depth 7 設計基準: load 1ms・save 0.5ms 前提で step ≤ 約 1.46ms・従来の 1.58ms は load ほぼゼロ水準）。現行（step 8.403・save 2.665・load 4.084）から step 約 83%・save 約 81%・load 約 76% の削減が必要。depth 2 は通過点。
+
+**depth 定義の統一**: `R` = 巻き戻す過去フレーム数、`N` = 実行 step 数（通常 `N = R+1`）、バースト総時間 `T = L_R + N × (step + save) ≤ 16,670 µs`。§6.72 の `(D+1)` は `N` に読み替える。
+
+**dispatch 79% の区別（性能報告の必須事項）**: dispatch 79% は配下の guest 処理込みで、除去可能な機構費は約 1.03ms（約 12%）のみ。直接呼び出し化は本命にならない。性能報告では「dispatch 79%」と「機構費 12%」を必ず区別する。
+
+**構造改善の優先順位（確定）**: 1. 時間ベース profiling（最優先・§6.79-1）→ 2. guest レジスタのホスト側保持（0.5〜1.5ms 仮説・本命・liveness 解析＋レジスタ割り当てが要）→ 3. block chaining／superblock（単独 0.1〜0.3ms・レジスタ保持と一体設計）→ 4. RDRAM COW snapshot（load／save 改善・単独では目標に不足）→ 5. 部分 native 置換（profiling で時間支配が確認された経路のみ）。
+
+**semantic state の役割**: save／load 改善であり step 高速化ではない。役割を混同しない。
+
+**局所改善の扱い**: 主線から外し、測定条件と終了基準を設ける。Phase 3／4 は baseline 一致証明まで採用不可。PGO と `/Ot` は 1 回測定、効果小さいレバーは終了。
+
+**段階目標**: M0 計測基準統一（現行 judge exe・既定 ON スタック・同一レシピで step／save／load の平均＋p95／p99／最大）→ M1 depth 1 安定 → M2 depth 2（通過点）→ M3 depth 4 → M4 depth 7（最終）→ M5 depth 8 余裕。各段階は平均でなく実バーストの p95／p99／最大で判定する。
+
+**実装開始・既定 ON 化・mainline 統合は真の判断点として止める**（本節は計画再編のみ）。
+
 #### 6.37 周期checksum N=10 実装（2026-12-21 01:48〜01:51 JST・設計 decisions/2026-12-16-periodic-checksum-n10-design.md・深夜監視暫定判断→正式承認済み扱い）
 
 **実装**（nested `dbc25cb`）: `PS2X_PERIODIC_CHECKSUM_N` を ctor で 1 回キャッシュ（`_periodicChecksumN`・既定 0=OFF・負値は 0）。`needChecksum` に `f % N == 0` 条件を追加し既存 `ggpoSessionRdramHash64`（live rdram・32MB）を再利用、毎 N フレーム `[checksum:N] frame=<f> seat=<s> hash=0x<...>` を既存 checksum バッファ（KI-46 valve 256）へ追記。OFF 時は計算・出力とも存在せず hot path はキャッシュ済み int 検査のみ。dev precheck PASS（38 秒）。
