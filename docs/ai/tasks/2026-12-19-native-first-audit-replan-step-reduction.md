@@ -774,24 +774,26 @@
 
 #### 6.71 判断待ち 5 件の下書き（2026-12-21 13:35 JST・実測待ちの材料整理）
 
-1. **Phase 3＋4 既定化**: 現材料＝dev ゲート合格（§6.45）・judge A/B は FMA 発散で不合格→noinline 是正版の再実行待ち。不足材料＝noinline 版の baseline 一致＋step 両 seat 一貫改善。推奨＝合格すれば既定化（ロールバックは生成器再生成で復元可能・Phase 3 は直接呼び出しの機構削減）。
-2. **PGO 既定化**: 現材料＝gen/use パイプライン整備済み・クォート除去版 live プロファイル適用済み・トレーニング未実施。不足材料＝`pgo_gen_114_r4`＋トレーニング＋`pgo-use` A/B。推奨＝step 改善 0.1ms 超で両 seat 一貫すれば既定化（フラグのみ・ソース変更なし）。
-3. **N=30 据置**: 現材料＝既定 60 は 2026-12-20 決定で既定化済み・N=30 の実測は +0.064ms（shortfall 未達）。不足材料＝なし。推奨＝据置（既定 60 維持）。
-4. **ホールパンチ実装時期**: 現材料＝設計具体化済み（§6.69）。不足材料＝GGPO ソケット公開パッチの受け入れ可否・ルータ NAT 種別・MQTT ライブラリ選定。推奨＝性能主線（Phase 3＋4／PGO／load）完了後。
-5. **7109 機構**: 現材料＝semantic fidelity 健全・rollback 非対称は共通原因でない（§6.64）。不足材料＝`PS2X_SEMANTIC_FULL_CRC` 弁別 run。推奨＝弁別結果で restore fidelity か forward nondeterminism かを特定して個別対応。
+1. **Phase 3＋4 既定化**: 現材料＝dev ゲート合格（§6.45）・judge A/B は baseline 発散で不合格→noinline 版の再実行待ち（発散の真因は §6.76 の FTZ フラグ差異＋judge 内部のソース差で切り分け中）。不足材料＝**変更前 binary との状態一致証明**（seat 間一致だけでは不十分・§6.77-4）＋step 両 seat 一貫改善。推奨＝**baseline 一致証明まで保留**（合格すれば既定化・ロールバックは生成器再生成で復元可能）。
+2. **PGO 既定化**: 現材料＝gen/use パイプライン整備済み・クォート除去版 live プロファイル適用済み・トレーニング未実施。不足材料＝`pgo_gen_114_r4`＋トレーニング＋`pgo-use` A/B。推奨＝**use A/B まで保留**（トレーニング外区間の決定論・性能も条件・step 改善 0.1ms 超で両 seat 一貫すれば既定化・フラグのみ・ソース変更なし）。
+3. **N=60 維持**: 現材料＝既定 60 は 2026-12-20 決定で既定化済み・N=30 の実測は +0.064ms（shortfall 未達）。不足材料＝なし。推奨＝**N=60 据置**（既定 60 維持）。
+4. **ホールパンチ実装時期**: 現材料＝設計具体化済み（§6.69）。不足材料＝GGPO ソケット公開パッチの受け入れ可否・ルータ NAT 種別・MQTT ライブラリ選定。推奨＝**性能主線（Phase 3＋4／PGO／load）完了後**。
+5. **7109 機構**: 現材料＝semantic fidelity 健全・rollback 非対称は共通原因でない（§6.64）。不足材料＝`PS2X_SEMANTIC_FULL_CRC` 弁別 run。推奨＝**独立診断として実施**（弁別結果で restore fidelity か forward nondeterminism かを特定して個別対応）。
 
-#### 6.72 depth 到達の再算定表（2026-12-21 13:40 JST・実測値入力用）
+#### 6.72 depth 到達の再算定表（2026-12-21 13:40 JST・実測値入力用・定義統一訂正 §6.77）
 
-バースト予算 16.67ms・モデル `(D+1) × (step+save) + load ≤ 16.67`。実測入力欄（judge A/B・PGO use・load プローブで埋める）:
+**統一定義**: バースト総時間 = `L + (D+1) × (step + save) ≤ 16,670 µs`（L = load・D = rollback depth）。「depth 2 で step ≤ 4,400 µs」は **load 除外**の近似であり、load 込みの depth 2 許容 step は `L=5,517・save=1,155` 前提で **約 2,563 µs**。本表は load 込み定義のみを用いる。
 
-| 項目 | 現行（periodicn_off） | Phase 3＋4（noinline 再実行で入力） | PGO use（入力） | 目標 |
-|---|---|---|---|---|
-| step avg (µs) | 8,403／8,199 | — | — | depth 2: ≤4,400（load 除外時） |
-| save avg (µs) | 2,665／2,663 | — | — | — |
-| step+save (µs) | 11,068／10,862 | — | — | D=1: ≤16,670（load 含む: ≤16,670−load） |
-| load avg (µs) | 4,084（n=3・seat1） | — | — | — |
+実測入力欄（judge A/B・PGO use・load プローブで埋める・**平均だけでなく p95／p99／最大値も取る**）:
 
-到達判定: D=1 は `(step+save) + load ≤ 16,670`、D=2 は `2×(step+save) + load ≤ 16,670`、D=3 は `3×(step+save) + load ≤ 16,670`。残り削減量 = 現在の `(D+1)×(step+save) + load − 16,670`（µs）。load の典型値は base ~3,000＋depth×delta ~110µs/frame で見積もる（プローブ実測で置換）。
+| 項目 | 現行（periodicn_off・judge） | Phase 3＋4（noinline 再実行で入力） | PGO use（入力） |
+|---|---|---|---|
+| step avg (µs) | 8,403／8,199 | — | — |
+| save avg (µs) | 2,665／2,663 | — | — |
+| step+save (µs) | 11,068／10,862 | — | — |
+| load avg (µs) | 4,084（n=3・seat1） | — | — |
+
+到達判定: D=1 は `(step+save) + L ≤ 16,670`、D=2 は `2×(step+save) + L ≤ 16,670`、D=3 は `3×(step+save) + L ≤ 16,670`。残り削減量 = 現在の `(D+1)×(step+save) + L − 16,670`（µs）。load の典型値は base ~3,000＋depth×delta ~110µs/frame で見積もる（プローブ実測で置換）。**基準値の統一**: 旧基準（step 6.548・save 1.155・load 5.517）は別条件の測定で、本表の最新 judge 基準（step 8,403／8,199・save 2,665／2,663・load 4,084）と大きく食い違うため、現行 judge exe・現行既定 ON スタック・同一レシピで step/save/load を再測定して基準を統一すること（§6.77-2）。
 
 #### 6.73 計測ハーネス修正の現状（2026-12-21 13:30 JST・棚卸し訂正）
 
@@ -817,6 +819,10 @@
 #### 6.76 dev-vs-judge frame 2 発散の真因（/fp:fast FTZ・2026-12-21 13:40 JST・静的検証）
 
 **現象**: dev exe（Phase 3＋4・Phase 4 のみ・label-hit 除去版いずれも）vs judge baseline（`periodicn_off`・vendor `ed6f670`）は frame 2 から 2,994/2,996 不一致。一方 dev 同士（Phase 3＋4 vs Phase 4 のみ）は 0 不一致。**原因**: PS2 の FP 形式は exponent 0 を符号不問のゼロとするが、fast path（`ps2_fadd` 等）のホスト演算は exponent 0＋非ゼロ mantissa のオペランドを「tiny host value」として扱う（`ps2_runtime_macros.h:151-152` の既知の制限）。judge ビルドの `/fp:fast`（FTZ/DAZ）はデノーマルをハードウェアでゼロへフラッシュし PS2 意味論と一致するのに対し、dev ビルド（`/O2 /Ob2`・`/fp:fast` なし）は tiny 値を参加させるため frame 2 で分岐する。**結論: dev-vs-judge 発散は Phase 3／4 の欠陥ではなくビルドフラグの FP 意味論差で、judge ビルド（`/fp:fast`）が正典参照**。Phase 3＋4 judge exe と periodicn_off の frame 2 発散は別要因（ソース差）で、`phase4only_judge_114_r2`（Phase 4 のみ・judge フラグ）で Phase 3 か Phase 4 かを最終切り分ける。
+
+#### 6.77 外部精査レビュー取り込み（2026-12-21 13:36〜13:40 JST・ChatGPT 深い思考モード・GitHub 連携参照）
+
+**取り込み済み**: (1) 予算定義統一 — §6.72 を `L + (D+1)×(step+save) ≤ 16,670` に統一（load 込み depth 2 許容 step は約 2,563 µs）。(2) 基準値統一 — 最新 judge 基準（step 8,403／8,199・save 2,665／2,663・load 4,084）と旧基準（step 6.548・save 1.155・load 5.517）の食い違い解消のため、現行 judge exe・現行既定 ON スタック・同一レシピで step/save/load を再測定し平均＋p95／p99／最大値を取る（Phase 4 のみ judge A/B 後に実施）。(3) 二重計上防止 — checkpoint inline 化・レジスタ分岐・直接呼び出し化は重複し、`/Ot` と PGO も重なるため単純合算を全体効果とみなさない。Phase 4 の 0.3〜1.0ms は上限が楽観的で、実行回数と inclusive／exclusive 時間分解が先。(4) baseline 発散の切り分け強化 — seat 間一致だけでは不十分で、変更前 binary との状態一致が必須。固定入力の single-seat replay・最初の不一致 frame の RDRAM アドレス／guest PC／GPR／FPR／HI／LO／FCSR 取得を推奨。FMA 診断は同一 judge 設定での比較（baseline／Phase 3＋4／all-noinline／selective-noinline）が必要。`dispatchGuestBranch` の全副作用（PC 処理・遅延スロット・例外・return 規律）の再現監査も推奨。FTZ 真因（§6.76）と照合: dev-vs-judge 発散は FTZ で説明できるが、judge 内部の Phase 3＋4 vs periodicn 発散は別要因で `phase4only_judge_114_r2` の結果を待つ。(5) 中期レバー追加 — basic block chaining／superblock 化、guest レジスタのホスト側ローカル保持、時間ベース profiling（ETW／WPA）＋部分 native 置換、RDRAM COW snapshot。load ページ差分化は dirty fraction だけでなく復元チェーン全体の実測を着手条件とする。(6) 判断待ち 5 件の推奨更新 — §6.71 へ反映（Phase 3＋4 は baseline 一致証明まで保留・PGO は use A/B まで保留・N=60 据置・ホールパンチは性能主線後・7109 は独立診断）。(7) 二本立て戦略 — 短期は Phase 3＋4・PGO・`/Ot`・load 改善の厳密測定で depth 1 安定化と depth 2 接近、中期は構造改善（block chaining 等）の設計調査。Phase 3 の正しさ確定直後に時間ベース profiling と block chaining 設計調査を開始する。
 
 #### 6.37 周期checksum N=10 実装（2026-12-21 01:48〜01:51 JST・設計 decisions/2026-12-16-periodic-checksum-n10-design.md・深夜監視暫定判断→正式承認済み扱い）
 
