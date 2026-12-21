@@ -2,7 +2,7 @@
 
 **Status**: 進行中（§6.83: bisect 完了・frame-2 乖離はレシピ差のみと証明・Phase 3/4 決定論ゲート PASS（同レシピ mismatch=0）・性能判定は複数回 A/B 再測待ち）
 **Date**: 2026-12-19
-**Next Action**: 同レシピ（無入力 probe_battle_run）で Phase 3+4 vs ed6f670 基準の複数回（≥3/arm）A/B 再測＋選択版 noinline（74fa650）judge A/B。PGO r5 は Phase 3/4 性能判定後に投入。ETW provider 実装判断（§6.82）。既定化・mainline 統合はユーザー判断。
+**Next Action**: 保留中（.104 投入停止指示・帰宅）: PGO gen 完了済み（§6.92・.pgd 生成）→ 指示解除後に pgo_train_local（.pgc 非空確認）→ pgo_use_local → use A/B 3 arm（同レシピ・percentile 比較）。.114 ゲート回復後に live profiles.json の PGO フラグも PGD/USEPROFILE 形式へ修正。.104 投入停止中は .114 投入・調査・記録のみ。
 
 ## 意図 / 背景
 
@@ -997,6 +997,10 @@ Phase 3+4 transform に `apply_noinline.py`＋`strip_noinline_nonfp.py`（FP マ
 #### 6.91 ミス再発防止ルール（恒常・2026-12-21 ユーザー指示）
 
 `docs/ai/rules/recurrence-prevention-rule.md` を新設: 失敗が 2 回以上繰り返されたら原因を特定し、投入前検証・自動チェック・脚本の fail-fast 化で防ぐ手順を文書化して恒常手順化する（謝罪・個別修正で済ませない）。§6.90 の投入前検証は第一歩として継続し、検証項目は失敗のたびに拡充する。実施済み: `prelaunch_check.ps1` に stale CMakeCache 照合（`-BuildDir`）と生成 parts の `ps2FrameProf::` include 必須チェック（`-GeneratedDir`）を追加、`pgo_train_local.ps1` に起動前 exe 実在チェック（fail-fast）を追加（動作確認済み）。
+
+#### 6.92 PGO gen 構築完了（フラグ根本原因の訂正・2026-12-21 20:51 JST）
+
+PGO の繰り返し失敗の根本原因は `/PROFILE` の誤用: `/PROFILE` は旧 Performance Tools（VSInstr）用で**引数なし**のため、`/PROFILE:<path>` は常に LNK4056 で無視される。PGO の正解は gen=`/GENPROFILE:PGD=<file>.pgd`・use=`/USEPROFILE:<file>.pgc`（MS Learn 原典確認）。canonical profiles を修正（`eaf80355`・最小差分 2 行）。.104 ローカル gen ビルド（`pgogen`・短い build dir 名で toml11 MAX_PATH 回避）で再構築: LNK4056 ゼロ・manifest `exe_linker_flags_release` に `/GENPROFILE:PGD=...ps2EntryRunner.pgd`・`.pgd` 132,796,416B 生成・exe 105,995,264B（20:51:29 JST）・flagcheck PASS。**次工程（トレーニング `pgo_train_local.ps1` → `.pgc` 非空確認 → `pgo_use_local.ps1` → use A/B 3 arm）は .104 投入停止指示（帰宅）のため保留中。** .114 側の live profiles.json も同じ誤用を含むため、ゲート回復後に `fix_pgo_profile_filepath_114.ps1` の後継（PGD/USEPROFILE 形式）で修正すること。
 
 ## Verification
 
