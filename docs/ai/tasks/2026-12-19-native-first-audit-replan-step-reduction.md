@@ -1,8 +1,8 @@
 # native-first 監査＋再計画＋step 削減第1実装（ユーザー決定 2026-12-19 17:50/17:51・実装優先）
 
-**Status**: 進行中（既定ON スタック確定・N=10 judge PASS・resim GS skip 却下 §6.40・lever 5 probe 止まり §6.41・生成器再生成証明条件付き合格＋V1 クローズ §6.43・recompilation 全 Phase 着手決定 2026-12-21 §6.44）
+**Status**: 進行中（Phase 3＋4 dev ゲート合格 §6.45・judge ビルド投入中・PGO クォート修正済み）
 **Date**: 2026-12-19
-**Next Action**: 全 Phase 着手（設計文書順）: ① PGO トレーニング失敗の原因調査・是正継続（pgo_train_114_r5 完了確認→profile 生成確認→pgo-use ビルド→A/B）② 生成器再生成証明は合格済み③ dispatch 直接呼び出し化の設計調査（dispatchGuestBranch 呼び出し／復帰規律の実物確認→生成器変更案）④ メモリアクセス fast path 調査（Ps2Fast*/isSpecialAddress）⑤ V1 クローズ済み ⑥ pc ストア削減は等価証明後に判断。既定 ON 化・mainline 統合は範囲外。
+**Next Action**: phase34_judge_114 完了確認→judge A/B（決定論＋step）→PGO GENPROFILE 再ビルド（クォート除去版）→トレーニング→pgo-use A/B。Phase 4 は dev ゲート合格・Phase 3 は checkpoint 是正済み。既定 ON 化・mainline 統合は範囲外。
 
 ## 意図 / 背景
 
@@ -618,6 +618,14 @@
 **step 実測（dev exe・同条件・`[ggpo:timing]`・n≈7,300）**: baseline seat1 **11,875 µs**／seat2 **11,208 µs**（dispatch n≈116M）vs Phase 3＋4 seat1 **8,003 µs**／seat2 **18,072 µs**（dispatch n≈22.5M・step max 1.7〜1.8 秒）。seat で符号が割れ dispatch 件数も re-sim パターン差で大きく異なり、dev ノイズ帯では一貫した改善を示さない。**判定: dev では効果未実証** — judge A/B（.114・`unified-release-ltcg-judge-114`）が判定。同期は `scratch\vendor_unified` 再帰（generated 含む）で確認済み（reference/dot114 §2）。
 
 **PGO 並行状況（`pgo_gen_114_r2`）**: .114 側実物で完了確認（`state=done`・`buildExit=0`・run-exe-gate RELEASE_OK・exe 103,559,168 バイト @09:15 JST・manifest `82674b065a6eb2ee`・vendor `1cb0558`）— launcher の `running` 表示は stale。ただし **LNK4056 が残存**（内側クォートを CMake/MSBuild が剥がし `/PROFILE` 値が余剰引数化）。live プロファイルはシングルクォート版に更新済みだが不十分で、根本修正は内側クォートの除去（パスに空白なし）。次回 GENPROFILE ビルドはクォート除去版で実施。
+
+#### 6.46 Phase 6（pc ストア削減）の静的調査（2026-12-21 10:55 JST・静的のみ・未着手）
+
+**生成コードの現状**: 各命令の直前に `ctx->pc = 0x<addr>u;` が一律出力される（part_000 で 37,570 件）。`ctx->pc` の読者は generated 外では: 例外処理（`cop0_epc = ctx->pc`）、dispatch 復帰規律（`entryPc` 判定）、checkpoint 再入（backward edge の `eeCheckpointDue()` 期限時に関数を抜け、再入時の entry switch が `ctx->pc` で label を決める）、syscall（`Sync.cpp` の dedup／wallB 追跡が `ctx->pc` を使う）・診断ログ。fast memory パス（`Ps2Fast*`）は `ctx->pc` を読まない。
+
+**等価性不変条件（構成上証明可能）**: 命令 N の pc ストアを省略してよいのは、N の直前命令の emit が runtime 呼び出しを含まず（純粋 ALU／NOP／move 等）、N が branch／checkpoint／syscall／dispatch 境界でない場合のみ。checkpoint は backward edge と dispatch 境界でのみ発火し、その直前に pc ストアが残る。例外発生命令も一律 pc 先行のため、pc 読者は常に最新の命令アドレスを見る。save 境界は step 境界（dispatch 境界）で pc は正確。
+
+**判定**: **条件付き可**（生成器側で命令種別を判定し、直前命令が純粋な場合のみ省略する emit 変更＋再生成証明＋後処理層再適用＋dev／judge 決定論ゲート）。**期待効果は小さい**: 1 命令あたり 32bit store 1 回の削減で、見込み **0.1〜0.3ms/step（1〜4%）**。dispatch 直接呼び出し化（Phase 3）・PGO（Phase 1）の次点で、効果が小さい割に証明コストが中程度。**推奨: Phase 3＋4 judge A/B と PGO use A/B の結果を見てから着手可否を再判断**（depth-2 予算に寄与するのは主に Phase 3＋PGO）。既定 ON 化・mainline 統合は別途ユーザー判断。
 
 #### 6.37 周期checksum N=10 実装（2026-12-21 01:48〜01:51 JST・設計 decisions/2026-12-16-periodic-checksum-n10-design.md・深夜監視暫定判断→正式承認済み扱い）
 
