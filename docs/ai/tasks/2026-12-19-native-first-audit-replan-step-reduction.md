@@ -793,6 +793,14 @@
 
 到達判定: D=1 は `(step+save) + load ≤ 16,670`、D=2 は `2×(step+save) + load ≤ 16,670`、D=3 は `3×(step+save) + load ≤ 16,670`。残り削減量 = 現在の `(D+1)×(step+save) + load − 16,670`（µs）。load の典型値は base ~3,000＋depth×delta ~110µs/frame で見積もる（プローブ実測で置換）。
 
+#### 6.73 計測ハーネス修正の現状（2026-12-21 13:30 JST・棚卸し訂正）
+
+**C-a／C-f は 2026-12-18 に実装＋検証完了済み**（§6.69 の「残りは計測ハーネス修正のみ」の記述は stale・訂正）: C-a は inertness ゲートを guest 可視フィールドに限定し `tools/analysis/r011_state_hash_compare.py` に `--exclude sched` を追加（既存 A/B ログで DETERMINISTIC・`fields_first_diff={}`・PASS）。C-f は per-load `[ggpo:semantic]` cerr をメモリバッファ化（nested `df2d2e5`・KI-46 sibling・run-end flush）し、再測定で load avg 9.2/7.9ms・wall 265/256s で全判定 PASS。現行ツリーに両修正が含まれていることを確認（`df2d2e5` は HEAD の祖先・`m_semanticLoadBuf`／`--exclude` 実在）。設計文書 `semantic-implementation-design.md:87` の「ゲート修正は判断待ち」は stale。**残存する計測ハーネス課題なし**（semantic 構造体化は完了）。
+
+#### 6.74 PGO トレーニング／pgo-use A/B の静的検証（2026-12-21 13:35 JST・準備のみ）
+
+**過去の失敗要因と再発防止**: (a) `artifact` 欠落 → `pgo-train-114` プロファイルに `artifact` フィールド追加済み（正本＋live 両方確認）。(b) `pwsh` 不在 → トレーニング脚本とプロファイルは `powershell`（5.1）使用・`online_seat_launch.ps1` 直接起動（`probe_battle_run.ps1` の `S:` ハードコード回避）。(c) ディレクトリ不在 → `C:\Build\HokutoConvert\scratch\pgo_profile` は .114 に存在・脚本にも `New-Item -Force` 防御を追加済み。(d) `/PROFILE` クォート → live プロファイルはクォート除去版（`/PROFILE:C:\...`・意味的等価確認済み）。**脚本検証**: `pgo_train_114.ps1`／`pgo_ab_run.ps1` は parse OK・前提物（exe／asset／mash／launcher）は .114 に存在。**投入条件**: `pgo_gen_114_r4`（noinline 版ソース）のビルドログに LNK4056 が出ていないこと＋exe 起動で `.pgc` が `scratch\pgo_profile` に書かれること（トレーニング実行後に実物確認）。**順序**: judge A/B 再実行 → `pgo_gen_114_r4` → `pgo-train-114`（`background_build_remote.ps1 -Slug pgo_train_114_r4 -Profile pgo-train-114 -Detached`）→ `.pgc` 確認 → `unified-release-ltcg-pgo-use-114` ビルド → `pgo_ab_run.ps1 -PgoExe <use exe> -BaseExe <judge exe>`（target 12000・StateLoadAt 4400・両 seat 決定論＋step 比較）。
+
 #### 6.37 周期checksum N=10 実装（2026-12-21 01:48〜01:51 JST・設計 decisions/2026-12-16-periodic-checksum-n10-design.md・深夜監視暫定判断→正式承認済み扱い）
 
 **実装**（nested `dbc25cb`）: `PS2X_PERIODIC_CHECKSUM_N` を ctor で 1 回キャッシュ（`_periodicChecksumN`・既定 0=OFF・負値は 0）。`needChecksum` に `f % N == 0` 条件を追加し既存 `ggpoSessionRdramHash64`（live rdram・32MB）を再利用、毎 N フレーム `[checksum:N] frame=<f> seat=<s> hash=0x<...>` を既存 checksum バッファ（KI-46 valve 256）へ追記。OFF 時は計算・出力とも存在せず hot path はキャッシュ済み int 検査のみ。dev precheck PASS（38 秒）。
