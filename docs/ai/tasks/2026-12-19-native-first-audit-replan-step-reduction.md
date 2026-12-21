@@ -708,6 +708,26 @@
 
 **現状**: `pgo_gen_114_r3` は noinline 前ソースで投入されていたため停止した（`.status` failed は意図的停止）。クォート除去版の live プロファイルは適用済み。**投入順序**: (1) `phase34_judge_114_noinline` 完了確認 → (2) judge A/B 再実行（baseline と帯内一致を確認）→ (3) `pgo_gen_114_r4`（noinline 版ソース・`unified-release-ltcg-pgo-gen-114`）→ (4) トレーニング（`pgo-train-114`・`PS2X_LOAD_DIFF_PROBE` 等は無効）→ (5) `pgo-use` A/B。noinline 版ソースで gen と use を揃えること（gen/use のソース不一致は PGO プロファイルの意味を崩す）。
 
+#### 6.60 noinline 性能コスト見積もりと FP 含有関数への選択的適用（2026-12-21 12:15 JST・静的＋実装準備）
+
+**見積もり**: Phase 3 の期待削減 0.5〜1.0ms は dispatch 機構費（lookup＋診断＋checkpoint 重複課金）の除去が主で、インライン化自体による削減は副次的。`noinline` 全面付与（`5c7bd5a`）で失われるのは LTCG インラインによる関数内最適化（レジスタ割当て・共通部分除去）のみで、**見込み損失 0.05〜0.2ms/step** と見積もる（直接呼び出しの機構削減は維持）。**選択的適用（nested `74fa650`）**: FP 含有は `opcode == OPCODE_COP1` のみ（MMI ベクタ演算は整数のみ・`mmi_translator.cpp` に FP 利用なし）。FP を含まない関数をインライン化しても境界を越えた mul+add ペアは生まれないため安全で、FP 含有関数だけ `__declspec(noinline)` とする。**残作業**: 生成器再生成（genproof 手順＋後処理層再適用）で選択版を生成し、judge A/B で baseline 一致＋step を確認。live 生成物は現時点 all-noinline 版のまま。
+
+#### 6.61 レジスタ分岐解決の静的設計（2026-12-21 12:20 JST・設計のみ）
+
+**対象**: 残存 `dispatchGuestBranch` サイト 7,327 件のうち IndirectCall/Jump 232 件（`jr $rs`／`jalr`）。`resolvedLocalIndirectTargets()` はジャンプテーブル由来の静的ターゲットを既に解決する。残りは (a) `jr $ra` 戻り（動的・設計上解決不可）、(b) 定数伝播で解決可能な `jr`/`jalr`。**実装方式**: `function_emitter` の `constantRegisters` を `ControlFlowEmitter` へ伝搬し、`rs` が既知定数のときは静的ジャンプ（`emitStaticJump` 相当）へ変換する。**等価性条件**: 定数判定は既存の `updateConstantRegisters` の不変条件に依存し、遅延スロット・分岐先の `ctx->pc` 設定は静的ジャンプ経路と同一。**期待効果: 0.05〜0.15ms/step**（(b) が少数と見込まれるため）。**依存**: Phase 3 judge A/B 合格＋生成器再生成。**着手条件**: Phase 6・checkpoint 直接呼び出し化の A/B 後に再評価。
+
+#### 6.62 アライメント直接参照（優先順位 7）の分離実装準備（2026-12-21 12:25 JST・nested `6600b74`）
+
+**実装**: `PS2X_FAST_DIRECT_ALIGN=1`（既定 OFF・1 回キャッシュ済み bool 検査）で `Ps2FastRead/Write` の contiguous パスの `memcpy` を直接型参照（`_mm_loadu`/`_mm_storeu`）へ切替。contiguity チェックは wrap 保護として残置。**意味論不変の根拠**: 同一バイト列の読み書き・x86-64 のアライン不要アクセス・wrap は未経路。**効果見込み: 0.0〜0.05ms/step**（機械語実測で `memcpy` は既に単一 load 化されており、残るコストは contiguity チェック中心のため）。**判定基準**: 決定論ゲート（ON/OFF 両 arm・seat 間＋baseline）＋step avg の両 seat 一貫改善。効果が帯内ならクローズ（既定 OFF 維持）。
+
+#### 6.63 load ページ差分化の設計（2026-12-21 12:30 JST・プローブ受領待ち）
+
+**現行**: base は `PS2Runtime::loadState` の 32MB rdram 全量 `memcpy`＋scratchpad/IOP RAM/GS VRAM の memcpy（平均 2,604〜3,271µs）。delta は dirty ページ単位で既に差分配。**設計**: base を「前 base からの dirty ページ集合による差分配」に変更する。差分単位は 4KB ページ（既存 dirty bitmap と同一）。base 保持は現行の full `rdram` バッファを「前 base の rdram 全量＋dirty ページリスト」から「dirty ページのみ」に置換し、復元は前 base をロードしてから dirty ページを上書きする（delta chain と同型）。メモリ量は base 1 件あたり最大 32MB（dirty 率 100% 時）→平均は fraction × 32MB。**未取得値の判定式**: 純削減 ≒ (1 − 2×fraction) × 2.9ms。fraction < 0.35 で 0.5ms 超、fraction ≥ 0.5 なら見込みなし。**判定**: `PS2X_LOAD_DIFF_PROBE`（nested `b14edb6`）の `[load-diff-probe] fraction` を 3 run 以上取得し、中央値 < 0.35 の場合のみ実装着手。実装時は delta-chain の base 検索（`onLoadGameState` の base 走査）を差分配 base 対応に拡張し、決定論ゲート＋load-prof で検証する。
+
+#### 6.64 frame 7109 forward nondeterminism の静的絞り込み（2026-12-21 12:35 JST・静的のみ）
+
+**確定済み**: semantic segment の restore fidelity は健全（`div7109_discrim_3`・829 件・fidelity=0 ゼロ）。入力は決定論 mash スクリプトで共通・rollback 履歴の非対称は共通原因ではない（a10 は window 内 rollback ゼロで乖離）。IOP は `flushIopCycles` の同期実行でスレッド競合なし・scheduler 状態は `m_eeScheduler->saveState` で保存・復元。GS は worker スレッドを持つが guest 可視状態（VRAM/レジスタ）は save/restore 対象。**残存候補**: (a) ヒープ（dlmalloc）メタデータの未初期化読み — ゲームが未初期化の chunk ヘッダを読み、割り当て履歴依存の値が forward と re-sim で分岐する。(b) GS worker の非同期提出が VRAM へ到達するタイミング差（save 境界外の提出）。(c) host 時刻依存経路（GS バックエンドのスロットリングは guest 可視でない見込み・要確認）。**弁別 run（要実測）**: `PS2X_SEMANTIC_FULL_CRC` 併用（dev exe・N=10/BASE_DELTA=0 pin・SEMANTIC_CAPTURE+FULL_CRC ON・target 6000・timeout 900s・2 attempts）。load 直後の full-rdram hash が一致して re-sim 中に乖離するなら forward 経路、load 直後で乖離するなら非 semantic 領域の restore fidelity ギャップと判定する。
+
 #### 6.37 周期checksum N=10 実装（2026-12-21 01:48〜01:51 JST・設計 decisions/2026-12-16-periodic-checksum-n10-design.md・深夜監視暫定判断→正式承認済み扱い）
 
 **実装**（nested `dbc25cb`）: `PS2X_PERIODIC_CHECKSUM_N` を ctor で 1 回キャッシュ（`_periodicChecksumN`・既定 0=OFF・負値は 0）。`needChecksum` に `f % N == 0` 条件を追加し既存 `ggpoSessionRdramHash64`（live rdram・32MB）を再利用、毎 N フレーム `[checksum:N] frame=<f> seat=<s> hash=0x<...>` を既存 checksum バッファ（KI-46 valve 256）へ追記。OFF 時は計算・出力とも存在せず hot path はキャッシュ済み int 検査のみ。dev precheck PASS（38 秒）。
