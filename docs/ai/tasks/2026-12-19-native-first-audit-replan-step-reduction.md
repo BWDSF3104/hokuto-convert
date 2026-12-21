@@ -1006,6 +1006,12 @@ PGO の繰り返し失敗の根本原因は `/PROFILE` の誤用: `/PROFILE` は
 
 「.104 止め」の一時命令は無効。.104 新規ジョブも通常どおり可。深夜監視モード: 判断が要る場合でも判断待ちで止めず、推奨に基づく暫定判断で進み、判断事項は朝の報告に回す。PGO チェーン（トレーニング→use ビルド→A/B）は .114 で実施可能と判明（`pgo-train-114` プロファイル有り・`pgo-ab-114` プロファイルを追加・`pgo_ab_114.ps1` を配置済み）。ただし GENPROFILE exe は起動即死（`pgo_train_114_r1` 失敗・.104 でも同一）したため、`/FASTGENPROFILE` 版（`pgo-gen-fast-114`・`.pgd` は `ps2EntryRunner_fast.pgd`）で再試行中（`pgo_fastgen_114_r2`・stale cache 除去済み）。投入前 precheck（§6.90）は全投入で実施する。
 
+#### 6.94 PGO チェーン BLOCKED: instrumented exe の起動即死（2026-12-22 02:40 JST・深夜暫定判定）
+
+**証拠**: `/GENPROFILE`（`.pgd` 132,804,608B）と `/FASTGENPROFILE`（`.pgd` 119,328,768B）の両ビルドとも、exe は全起動経路（`launch-runner` リダイレクト・`Start-Process` 非リダイレクト・`cmd /c`・`--help`・cwd を `.pgd` ディレクトリに変更）で数秒以内に終了し、`.pgc` は一度も生成されない。同一ソースの非 instrumented judge ビルド（`e071d84`）は正常に動作する。トレーニングは `pgo_train_114_r1`／`pgo_train_fast_114_r1` とも exit 1・seat ログ 0 バイト。
+
+**判定（暫定・朝報告へ）**: PGO は本環境では instrumented exe の起動段階でブロック。原因は PGO runtime 初期化か unity/LTCG 組合せの instrumented 画像の問題と推測するが未確定（デバッガ／ダンプ解析は未実施）。期待利得（文献 4〜7%）に対し診断コストが大きいため、**PGO チェーンは保留し、構造改善主線（ETW phase 2・レジスタ保持）へ移行する。** 既定化・mainline 統合は従来どおりユーザー判断。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:
