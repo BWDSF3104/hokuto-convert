@@ -676,6 +676,14 @@
 
 既定 ON 化・mainline 統合は全項目とも実測後の別途ユーザー判断。
 
+#### 6.54 準備バッチ: 投入順序と判定基準（2026-12-21 11:50 JST・実装・脚本準備と静的検証まで）
+
+**準備完了物（nested・judge A/B には未反映）**: ① load dirty ページ率プローブ `PS2X_LOAD_DIFF_PROBE=1`（既定 OFF・`saveStateDelta` の dirty 集合を base 間累積し `saveState` で `[load-diff-probe]` 報告・write hot path に無影響・nested `b14edb6`）。② `/Ot` プロファイル `unified-release-ltcg-otopt-114` は既存定義で差分は `/O2`→`/Ot` のみ・flagcheck（`/GL`・`/LTCG`・`arch:AVX2`・`fp:fast`）に無影響・live 適用済み。③ checkpoint 直接呼び出し化（生成器 `9173d45`: `eeScheduler().checkpointDue(8u)` 直呼び・同一関数・同一 8u charge・意味論不変・live 生成物は judge A/B 後に transform 再適用）。④ Phase 6 pc ストア削減（生成器 `92693b7`: 翻訳ボディのトークン検査で pc 読者がいない純粋命令のストア省略・静的サンプル 76,273 件で純粋率 74.2%・WRITE/syscall 等は正しく保持）。
+
+**投入順序**: (1) `phase34_judge_114` 完了確認 → judge A/B（決定論＋step）→ (2) PGO `pgo_gen_114_r3`（クォート除去版）→ トレーニング → `pgo-use` A/B → (3) `/Ot` 診断ビルド → A/B → (4) load プローブ投入（dev precheck → judge 実行・`PS2X_LOAD_DIFF_PROBE=1`）→ dirty 率でページ差分化の可否判定 → (5) checkpoint 直接呼び出し化の transform 再適用＋dev precheck＋A/B → (6) Phase 6 生成器ビルド＋再生成証明＋dev precheck＋A/B。③④ は judge A/B 完了後に入れること（live 生成物は Phase 3＋4 の checkpoint 是正版のまま維持）。
+
+**判定基準（共通）**: 決定論ゲートは seat 間＋baseline との重なり区間チェックサムで、OFF vs OFF 対照帯（38〜50 件・first 4098）と同帯以内を合格とする。step 比較は同一レシピ（StateLoadAt 4400・target 12000・probe-env OFF・judge exe・.114 のみ）で、seat 1＋seat 2 の step avg とともに dispatch 件数を併記し、符号が割れる場合は効果未実証と判定する。load プローブの判定式: ページ差分化の見込み純削減 ≒ (1 − 2×fraction) × base_memcpy_time（~2.9ms）— fraction < 0.35 で 0.5ms 超、fraction ≥ 0.5 なら見込みなし。`/Ot`・checkpoint・Phase 6 は step avg の改善が両 seat で一貫した場合のみ採用候補（既定化は別途ユーザー判断）。
+
 #### 6.37 周期checksum N=10 実装（2026-12-21 01:48〜01:51 JST・設計 decisions/2026-12-16-periodic-checksum-n10-design.md・深夜監視暫定判断→正式承認済み扱い）
 
 **実装**（nested `dbc25cb`）: `PS2X_PERIODIC_CHECKSUM_N` を ctor で 1 回キャッシュ（`_periodicChecksumN`・既定 0=OFF・負値は 0）。`needChecksum` に `f % N == 0` 条件を追加し既存 `ggpoSessionRdramHash64`（live rdram・32MB）を再利用、毎 N フレーム `[checksum:N] frame=<f> seat=<s> hash=0x<...>` を既存 checksum バッファ（KI-46 valve 256）へ追記。OFF 時は計算・出力とも存在せず hot path はキャッシュ済み int 検査のみ。dev precheck PASS（38 秒）。
