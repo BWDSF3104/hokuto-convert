@@ -29,7 +29,7 @@
 
 ## 進行中・残件
 
-- stage 2 投入: `sub_0028DAA0` は judge PASS（manifest vendor `7d5f6b9`・generated `8ecd9ad4…`）・harness delta PASS（d1 7,525.7µs・d8 17,257.4µs・mismatch −1）・harness full 進行中。完了後 verify → step 判定。判定分岐（PASS/FAIL の実コマンド列）は `stage2-28daa0-verdict-branch.md`。次点 `sub_0023C8A0`（期待 aggregate `5d362f5f…`・verify profile 準備済み）→ `sub_00239440` → `sub_001F7AD0`。
+- stage 2 投入: `sub_0028DAA0` は judge・harness 両モード・verify（battle・決定論 mismatch=0）すべて PASS・採用（§6.172）。`sub_0023C8A0` は live 適用・smoke・dev precheck・force-rebuild 済み・judge `stage2_23c8a0_judge` 進行中（generated `5d362f5f…`）。次点 `sub_00239440`（期待 aggregate `571073bd…`・preconvert PASS）→ `sub_001F7AD0`（期待 aggregate `0f5259aa…`・preconvert PASS）・インライン化 1 件目 staging（aggregate `96ee6c8e…`・ゲート PASS）まで準備完了。
 - load 診断 probe: iop 判定後に適用・judge・診断 run（相違率実測）。
 - scheduler delta: 設計・適用脚本・precheck・harness profile（`sched-delta-harness-114`／`-full-114`）準備済み。効果天井は −1〜−3µs/save と低いため、28daa0 投入後の優先度再判定。
 - 朝の最終確認待ち: unify 既定化・iop delta 既定化（両方とも暫定判断・推奨は既定化・iop delta は適用脚本準備済み）・`vendor/new-ggpo` 同期（マイルストーン時）。
