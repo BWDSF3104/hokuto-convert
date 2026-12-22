@@ -2113,5 +2113,18 @@
             "scratch\\pagediff_verify_ce62ae4\\On\\summary.txt"
         ],
         "artifact": "scratch\\build\\PS2Recomp_unified_release_ltcg_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
+    },
+    "load-base-diff-probe-114": {
+        "workRoot": "C:\\Build\\HokutoConvert",
+        "runOnly": true,
+        "jobIsolation": true,
+        "runCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Build\\HokutoConvert\\docs\\ai\\tmp\\load_base_diff_probe_114.ps1",
+        "runTimeoutMinutes": 40,
+        "runLog": "run.log",
+        "runArtifacts": [
+            "run.log",
+            "scratch\\load_base_diff_probe\\summary.txt"
+        ],
+        "artifact": "scratch\\build\\PS2Recomp_unified_release_ltcg_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
     }
 }

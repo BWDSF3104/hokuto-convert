@@ -2,6 +2,12 @@
 
 背景: `PS2X_PAGE_DIFF_BASE` は load p50 悪化＋決定論崩壊で既定 OFF 決着（§6.155）。代替方式は挙動不変の診断 probe `PS2X_LOAD_BASE_DIFF_PROBE` に限定した（`load-reduction-alternative-design.md`）。本手順は probe 適用後の測定・判定を固定する。
 
+## 準備状態（2026-12-23・適用前）
+
+- `docs/ai/tmp/check_load_base_diff_probe_anchor.py`（read-only・anchor 1 件・include・再baseline 存在確認）: PASS。
+- 挙動不変の修正済み: probe 分岐でも `resetRdramDirtyTracking()` と page-diff base bitmap の再baseline を従来どおり実行する（当初案は両方を飛ばしていたため修正）。
+- 測定ラッパー `docs/ai/tmp/load_base_diff_probe_114.ps1`（probe 行 ≥30/seat を fail-fast・summary 集計）と profile `load-base-diff-probe-114`（live 146 件目）まで準備・.114 へ配置済み（SHA256 照合）。適用は `sub_0023C8A0` judge 完了後。
+
 ## 適用
 
 1. `docs/ai/tmp/apply_load_base_diff_probe.py` を実行（`ps2_runtime.cpp` の `loadState` full 経路に memcmp 観測のみ追加・`restoreStateExceptRdram` は従来どおり）。
@@ -10,7 +16,7 @@
 
 ## 測定
 
-- レシピ: `pagediff-remeasure-off-114` と同レシピ（2-seat・mash・StateLoadAt 4400・target 8500・`PS2X_LOAD_BASE_DIFF_PROBE=1` のみ差し替え）。probe 投入用の専用 profile を `relay-profiles.json` に追加して `push_profile_patch` する（未作成・投入時に作成）。
+- レシピ: `pagediff-remeasure-off-114` と同レシピ（2-seat・alternating scripts・StateLoadAt 4400・target 24000・`PS2X_LOAD_BASE_DIFF_PROBE=1`・`PS2X_PAGE_DIFF_BASE=0`）。専用 profile `load-base-diff-probe-114` とラッパー `load_base_diff_probe_114.ps1` は準備済み。
 - 収集: `[load-base-diff-probe]` ログ行（pages=8192・differ・fraction・memcmp_us・memcpy_us）を seat 別に集計。base n≥30／seat を確保する。
 - 決定論は probe 不在時の同レシピ verify で担保する（probe は read-only・書き込みは従来どおり全量 memcpy）。
 

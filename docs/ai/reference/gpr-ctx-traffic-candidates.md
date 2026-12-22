@@ -19,7 +19,7 @@
 |---|---|---|---|---|
 | stage 2 影化の積み上げ（次点 4 件＋予備 2 件） | (1) | step −100〜−400µs（4 件積み上げ・実測確定） | `stage2-injection-plan.md` の固定ゲート順序 | 小関数への適用は悪化事例あり（`sub_001F6290` 棄却） |
 | hot leaf の direct-call インライン化 | (2) | step −100〜−400µs（上位 7 leaf 積み上げ・推定） | `direct-call-inlining-design.md` の診断 run | 生成器側恒久化なし・shadow 呼び出し元は 2 件目以降 |
-| pc ローカル保持（ブロック境界同期のみ） | (3) | step −1〜−3%（推定・未実測） | 静的証拠（全ラベル境界で pc 同期）＋ harness 両モード＋決定論。証拠が揃わなければ着手しない | re-entry/dispatch での pc 取りこぼし＝決定論崩壊 |
+| pc ローカル保持（pc-shadow） | (3) | step −1〜−3%（推定・未実測） | 設計は `gpr-pc-shadow-design.md`（同期点規則・pilot `sub_002ACB20` staging PASS・drift 0）。ブロック境界同期のみ案は静的証拠で棄却済み（pc は関数内部の条件判定からも読まれる） | 同期点漏れ＝決定論崩壊。pilot 通過をもって全関数安全とはしない |
 | scalar→vector 変換 | — | **見送り（構造上余地なし）** | — | レジスタ単位が既に `__m128i` のため |
 
 ## 優先順位

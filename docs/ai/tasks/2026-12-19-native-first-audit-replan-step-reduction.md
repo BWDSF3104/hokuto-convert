@@ -1463,6 +1463,10 @@ stale object 削除後の復旧 judge（`stage2_1f6290_revert_judge4`・exe 22:4
 
 harness・verify は完了済みのため分岐は PASS パスを実行済み。キュー消化: `stage2-conversion-verification.md` に FAIL 時の取り消し手順（実コマンド列）を追加・`iop-subsystem-delta-draft.md` に投入準備チェックリストを追加・朝報告材料を更新（`sub_0021D6F0` 完了・unify 既定化は暫定判断済み）。
 
+#### 6.172 stage 2 `sub_0028DAA0` 変換・検証 PASS・採用判定（2026-12-23）
+
+part_014・spills 0・preconvert 全 PASS（等価性 drift 0）→ live 適用（aggregate `8ecd9ad4…`）→ smoke compile（実再コンパイル確認・mtime 更新で ninja スキップ罠回避）→ dev precheck PASS → force-rebuild-part014 → judge PASS（manifest vendor `7d5f6b9`・generated `8ecd9ad4…`・flagcheck・exe 58,819,584B）→ harness delta PASS（d1 7,525.7µs・d8 17,257.4µs・mismatch −1）・harness full PASS（d1 5,254.8µs・d8 32,736.7µs・mismatch −1）→ 2-seat verify PASS（battle 両 seat・決定論 mismatch=0／3,002 frames・verify step p50 206µs はメニュー支配で harness burst が権威・同等水準）。**判定: 採用。** 次は `sub_0023C8A0`（期待 aggregate `5d362f5f…`）。
+
 #### 6.171 iop delta 実装・検証 PASS・保持判定（2026-12-23・深夜監視モード・保留解除）
 
 ユーザー指示により §6.169 の保留を解除し実装投入。対象は kernel・rpc・intrman・timrman・ioman・imports・moduleManager のみ（memory/cdvd/modules は既存機構のまま）。dirty フラグは入口で立て capture で消す過剰近似方式。変更は ps2xIOP 18 ファイルのみ（nested `7d5f6b9`・generated `8f37a60d…` 不変・`PS2X_IOP_DELTA` 既定 OFF・presence 方式）。dev precheck PASS（exit 0・12 分 32 秒）→ judge `iop_delta_judge` PASS（manifest vendor `7d5f6b9`・generated `8f37a60d`・flagcheck PASS・exe 58,822,656B）。harness ON: delta PASS（d1 7,412.9µs・d8 17,089.5µs）・full PASS（d1 5,274.8µs・d8 32,921µs）・いずれも mismatch −1・load_failed=false・全 depth サンプリング。harness OFF: delta PASS（d1 7,453µs）・full PASS（d1 5,268µs）・mismatch −1。2-seat verify（`iop_delta_verify3`・ON）: battle 成立 PASS（両 seat）・決定論 mismatch=0（3,002 frames）・step p50 210/209µs はメニューフレーム支配のため harness burst が権威（同等水準）。save-breakdown（ON）: `iopSubsystem` 53→37.5µs/save・remainder 117.0→83.0µs・saveDelta 210.5→96.0µs（dirty_avg 92.5→12.5µs は run 間変動の可能性があり iop delta の効果とは帰属しない）。**判定: 保持（既定 OFF のまま・既定化は別途判断）。** verify 初回 2 回の FAIL は投入側エラー（ラッパー未配置・`pwsh` 未搭載）で本体ではない。次は stage 2 投入計画（`sub_0028DAA0` から）。

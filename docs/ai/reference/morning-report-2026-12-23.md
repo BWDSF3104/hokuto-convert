@@ -1,4 +1,4 @@
-# 朝報告用材料（2026-12-23・深夜監視モード・2:30 JST 更新）
+# 朝報告用材料（2026-12-23・深夜監視モード・4:06 JST 更新）
 
 ## 本日の決定
 
@@ -30,11 +30,10 @@
 ## 進行中・残件
 
 - stage 2 投入: `sub_0028DAA0` は judge・harness 両モード・verify（battle・決定論 mismatch=0）すべて PASS・採用（§6.172）。`sub_0023C8A0` は live 適用・smoke・dev precheck・force-rebuild 済み・judge `stage2_23c8a0_judge` 進行中（generated `5d362f5f…`）。次点 `sub_00239440`（期待 aggregate `571073bd…`・preconvert PASS）→ `sub_001F7AD0`（期待 aggregate `0f5259aa…`・preconvert PASS）・インライン化 1 件目 staging（aggregate `96ee6c8e…`・ゲート PASS）まで準備完了。
-- load 診断 probe: iop 判定後に適用・judge・診断 run（相違率実測）。
-- scheduler delta: 設計・適用脚本・precheck・harness profile（`sched-delta-harness-114`／`-full-114`）準備済み。効果天井は −1〜−3µs/save と低いため、28daa0 投入後の優先度再判定。
-- 朝の最終確認待ち: unify 既定化・iop delta 既定化（両方とも暫定判断・推奨は既定化・iop delta は適用脚本準備済み）・`vendor/new-ggpo` 同期（マイルストーン時）。
-- direct-call インライン化: 適格 leaf 8 件を実証選定・試験変換脚本 `inline_leaf.py` 実装・**8 件全て**の試験変換で transform precheck・等価性ゲート PASS。投入計画 `inline-injection-plan.md` 確定（28daa0 判定後・1 呼び出し元から）。
-- scheduler delta: 適用脚本のアンカー検証 PASS・precheck・harness 配線（.114 配置済み）まで最終準備完了。投入は 28daa0 判定後・効果天井 −1〜−3µs/save。
+- **judge 待ち並行作業（追加分2・4:06 JST）**: インライン化 2 件目以降を現行 live（`5d362f5f…`）から全件再構築し、transform precheck・等価性ゲート（direct_calls −1 のみ・他 drift 0）すべて PASS（`staging_inline_1ce800` `2a7aece5…`・`1cdbe0` `933d60c0…`・`1b5ec0` `2c514f66…`・`1cdb50` `39b170d2…`・`122cd0` `0b3134cf…`・`28eb00` `13d17025…`・`1ccb40` `89a78f89…`）。旧 staging（`staging_inline_rest4`/`multi`）は旧 live ベースで `sub_0023C8A0` 未変換分を含むため廃止扱い。
+- **pc-shadow 設計具体化**: 静的実測で「ブロック境界同期のみ」案を棄却（pc は条件判定からも読まれる）し、同期点規則つき設計 `gpr-pc-shadow-design.md` を確定。変換脚本 `apply_pc_shadow.py` 実装・pilot `sub_002ACB20` staging（aggregate `4843c838…`・rewrites 3,143・syncs 16・drift 0）で precheck・等価性ゲート PASS。投入順: pilot → `sub_001D64B0` → `sub_001E5AC0` → `sub_0015DB10`。
+- **load 診断 probe 準備完了**: anchor チェック PASS・挙動不変の欠陥（probe 分岐が dirty 再baseline を飛ばす）を修正・ラッパー `load_base_diff_probe_114.ps1`（probe 行 ≥30/seat fail-fast）と profile `load-base-diff-probe-114`（live 146 件目）を .114 へ配置・SHA256 照合済み。適用は judge 完了後。
+- **再生成キュー（judge 待ち・4:06 JST 以降）**: stage 2 予備 2 件を現行 live から再構築し preconvert 全 PASS（`staging_1e3480_next` aggregate `acad9d47…`・`staging_2920a0_next` aggregate `52a48f2e…`）。pc-shadow 次点 pilot 2 件も staging 化・ゲート PASS（`staging_pcshadow_1d64b0` `9cd0045b…`・`staging_pcshadow_1e5ac0` `92980ffe…`）。旧 `staging_1e3480`/`staging_2920a0` は旧 live ベースのため廃止扱い。
 - load 診断 probe: 測定手順・判定基準を `load-base-diff-probe-procedure.md` に文書化（相違率 ≥90% なら部分上書きは原理的に無効と確定）。
-- 既定 ON レバー棚卸し: `PS2X_GGPO_BASE_INTERVAL` 既定 60・`PS2X_EE_LAZY_FLUSH` 既定 mask 31・`PS2X_ONLINE_NAV` 既定 OFF をコード実査で確定（変更不要・stale コメントのみ残存）。
-- 朝の最終確認待ち: unify 既定化の確定（暫定判断）・`vendor/new-ggpo` 同期（マイルストーン時）。
+- scheduler delta: 適用脚本のアンカー検証 PASS・precheck・harness 配線（.114 配置済み）まで最終準備完了。投入は 28daa0 判定後・効果天井 −1〜−3µs/save。
+- 朝の最終確認待ち: unify 既定化・iop delta 既定化（両方とも暫定判断・推奨は既定化・iop delta は適用脚本準備済み）・`vendor/new-ggpo` 同期（マイルストーン時）。
