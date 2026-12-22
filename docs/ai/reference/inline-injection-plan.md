@@ -19,7 +19,7 @@
 
 適格 leaf 8 件はすべて現行 live（`3bfc842d…`）から再構築した `*_current` staging で transform precheck・等価性ゲート PASS（direct_calls のみ −1・他 drift 0）。force-rebuild profile は全対象 part（000/001/002/003/007/008/009/010/014/015）live 154 件目まで push 済み。旧 staging（`staging_inline_20d340`／`staging_inline_1ce800` 等・`5d362f5f…` ベース）は**廃止扱い**。各件とも投入直前に現行 live から再構築してゲートを再実行すること（`build_inline_stagings_current.ps1`・aggregate は投入時点の値で再算出）。
 
-期待寄与は計画見積もりで、採用判定は judge step 実測のみ。1 件目は 1 呼び出し元で効果を確認し、効果が確認できたら同対象の全呼び出し元へ拡張する（各拡張も 1 part ずつ・ゲート順序は同じ）。1 件目で step 効果が確認できなければ残りは投入せず、候補群の前提（呼び出し除去の寄与）を見直す。
+期待寄与は計画見積もりで、採用判定は judge step 実測のみ。1 件目は 1 呼び出し元で効果を確認し、効果が確認できたら同対象の全呼び出し元へ拡張する（各拡張も 1 part ずつ・ゲート順序は同じ）。**判定結果（§6.177）: 1 件目は効果なし**（harness delta d1 −2.45%・d8 −1.54%、full d1 −0.4%・d8 +0.12%・モード間で一貫しない・回帰なし）。**残り 7 件は投入停止**（`inline-20d340-verdict-branch.md`）。1 件目は live に残す。
 
 ## 1 件ごとの固定ゲート順序
 
