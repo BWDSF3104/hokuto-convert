@@ -1235,6 +1235,12 @@ load 性能は未証明: OFF load p50 4,278–6,156µs（n=3–25）に対し ON
 - **stage 2 spill 監査**: 試験変換コピー `stage2_trial_part_008.cpp`（`sub_001F6290`）で監査 PASS 再確認。第 2 候補 `sub_0021D6F0`（part_009）をコピー上で変換し監査 PASS（blocks=393・spill markers=52・violations=0）。変換監査パイプラインはそのまま回る状態。
 - **save 内訳解析**: `docs/ai/tmp/analyze_save_prof.py` を用意し、合成入力で動作確認（full/delta・remainder 15 セクション・eeTimers の表出力）。`save-breakdown-114` の `summary.txt` をそのまま投入できる。
 
+#### 6.130 depth 到達表・page-diff 最終確認・タスク整合（2026-12-22・unify fixed2 judge 待ち）
+
+- **depth 到達表**: `depth-budget-table.md` に depth 1/2/4/8 の現行値表（model (a)/(b) 合計と余裕）・fixed2 検証値の空表を追加。model (a) では depth 1–2 到達、model (b) では depth 1 のみ到達。
+- **page-diff 再測**: 脚本 `pagediff_remeasure_114.ps1` は交互入力 `alt_p1/alt_p2`・`PS2X_GGPO_FRAME_DELAY=0`・`PS2X_GGPO_BASE_INTERVAL=10`・`PS2X_LOAD_PROF=1`・target 24,000・manifest 検査・Off は `PS2X_PAGE_DIFF_BASE=0` 明示を確認。Off/On profile は live 登録済み。
+- **タスク整合**: 解消済み 4 タスク（`2026-11-30-parallel-crash-safe-investigation`・`2026-12-04-input-line-controller-114`・`2026-12-08-jumpin-autoop-resume`・`2026-12-17-post-c1-step-prof-probe`）を `task_manager end` で完了化し `current-task.tsv` 行も削除済み。残りの進行中タスクは現行主線と後続線で整合。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:

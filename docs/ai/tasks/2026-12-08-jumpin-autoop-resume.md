@@ -1,6 +1,6 @@
 # jump-in 調査再開（auto-op v1 使用・単点サイクル）
 
-**Status**: 進行中
+**Status**: 完了
 **Date**: 2026-12-08
 **Next Action**: Phase 2 性格分け run 完了（autoop_charact_1・分岐 C）: discovery run の vblank 7883 sema 4/9/10 停止は旧窓（20×120）誤検知と確定。新窓 800×120 では target 20018 まで前進（reason=target-vblank・clean exit・missing-target 0 行）。battle 表面（auto-op・20018 まで）は clean・新規 jump-in 候補なし。default flow 1M も exhaustion 済み。探査済み両表面で jump-in 新規候補なし。GGPO 設計最終化完了済み。モジュール規模設計保留。
 

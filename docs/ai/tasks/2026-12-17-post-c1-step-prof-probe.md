@@ -1,6 +1,6 @@
 # post-C1 step分解再プロファイリング probe（内訳・IOP gate sizing・guestホットパス特定・dirty分布同梱）
 
-**Status**: 完了（probe ON/OFF run＋解析＋判定 FAIL/RE-RUN＋handling 3件決定済 2026-12-18・decision 2026-12-18-probe-verdict-dispatch-mainline。性能残bound 0.35ms shortfall の追跡は dispatch 最適化調査 task へ移管）
+**Status**: 完了
 **Date**: 2026-12-17
 **Next Action**: 本 task の残作業なし。次主線は dispatch 最適化調査（task 2026-12-18-dispatch-optimization-investigation・一次分解完了: dispatch 5.095ms/F=step79%・hot 小ユーティリティ同定・候補4方向提示・per-PC timing が次工程・build 判断要）へ移行。
 
