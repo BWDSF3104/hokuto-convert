@@ -37,7 +37,7 @@
 | `ps2xRuntime/src/lib/Kernel/EeScheduler.cpp` | 入口 dirty マーク・`saveState` のゲート／skip 記録・`loadState` の skip ガード・restore 後のフラグ再設定 |
 | `ps2xRuntime/src/lib/ps2_runtime.cpp` | `schedDeltaEnabled()` cached static・`saveStateRemainder` のゲート伝播 |
 
-生成物は変更しない。適用脚本: `docs/ai/tmp/apply_scheduler_delta.py`（未適用・投入時に実行）。precheck: `docs/ai/tmp/scheduler_delta_precheck.ps1`。
+生成物は変更しない。適用脚本: `docs/ai/tmp/apply_scheduler_delta.py`（未適用・投入時に実行）。precheck: `docs/ai/tmp/scheduler_delta_precheck.ps1`。**最終準備状態（2026-12-23）**: アンカー検証 `ANCHOR_CHECK_PASS`（`check_scheduler_delta_anchors.py`・欠陥 3 件修正済み）・適用脚本 `py_compile` PASS・harness profile `sched-delta-harness-114`／`-full-114` を .114 へ push 済み・`run_rb_harness_114.ps1` に `-SchedDelta` 配線済み（.114 配置＋SHA256 確認済み）。投入は 28daa0 判定後。
 
 ## precheck 一覧（実装投入前）
 
