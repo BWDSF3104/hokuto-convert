@@ -1,4 +1,11 @@
-# 朝報告用材料（2026-12-23・深夜監視モード・4:06 JST 更新）
+# 朝報告用材料（2026-12-23・深夜監視モード・6:08 JST 最終形）
+
+## 最終形サマリ（朝の確認用・6:08 JST）
+
+- **現行 live**: generated `571073bd…`（fixed2 + stage 2 `sub_0021D6F0`／`sub_0028DAA0`／`sub_0023C8A0`／`sub_00239440` 投入）・nested `e69dd7d`（iop delta 既定 ON 採用 §6.174）。`sub_00239440` は judge 進行中・判定待ち。
+- **判断事項**: ① unify 既定化の確定（推奨: 確定・材料: `morning-decision-checklist.md`）。② iop delta 既定 ON は §6.174 で採用済み（記録確定のみ）。③ PGO 既定化は BLOCKED（投入しない）。④ ホールパンチ実装時期は性能主線完了後。⑤ stall 乖離機構は弁別結果で特定してから。⑥ `vendor/new-ggpo` 同期はマイルストーン時。
+- **次工程**: `sub_00239440` 判定（harness → verify）→ `sub_001F7AD0`（現行 live 再構築）→ インライン化 1 件目（効果確認が前提）→ pc-shadow pilot → 次点群 → stage 2 予備 → scheduler delta → load 診断 probe。投入順・停止条件は `depth-residual-candidate-priority.md`・チェックリストは `injection-precheck-checklists.md`。
+- **depth 現状**: step 4,183µs・save 194µs・load 3,900µs。depth 4 model (a) 残差 −1,043µs・model (b) −1,823µs（`depth-budget-table.md`）。
 
 ## 本日の決定
 
