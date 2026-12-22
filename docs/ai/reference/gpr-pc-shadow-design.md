@@ -37,11 +37,13 @@ pilot `sub_002ACB20`（等価性確認）→ `sub_001D64B0` → `sub_001E5AC0` �
 
 | 対象 | staging aggregate | rewrites | syncs | restores | 消去 ctx->pc アクセス（静的・rewrites−syncs−restores） | sync 比率 |
 |---|---|---|---|---|---|---|
-| `sub_002ACB20` | `4843c838…` | 3,143 | 16 | 1 | 3,126 | 0.5% |
-| `sub_001D64B0` | `9cd0045b…` | 2,693 | 283 | 71 | 2,339 | 12.6% |
-| `sub_001E5AC0` | `92980ffe…` | 2,768 | 384 | 91 | 2,293 | 15.7% |
-| `sub_0015DB10` | `abc60fac…` | 24,608 | 8,769 | 2,196 | 13,643 | 44.3% |
-| `sub_001FAFF0` | `8f800af1…` | 10,073 | 3,600 | 948 | 5,525 | 39.2% |
+| `sub_002ACB20` | `c2020f65…`（現行 live `3bfc842d…` ベース・`staging_pcshadow_2acb20_current`） | 3,143 | 16 | 1 | 3,126 | 0.5% |
+| `sub_001D64B0` | `68e98529…`（`staging_pcshadow_1d64b0_current`） | 2,693 | 283 | 71 | 2,339 | 12.6% |
+| `sub_001E5AC0` | `32c39c4a…`（`staging_pcshadow_1e5ac0_current`） | 2,768 | 384 | 91 | 2,293 | 15.7% |
+| `sub_0015DB10` | `c1c9095b…`（`staging_pcshadow_15db10_current`） | 24,608 | 8,769 | 2,196 | 13,643 | 44.3% |
+| `sub_001FAFF0` | `712c7bdb…`（`staging_pcshadow_1faff0_current`） | 10,073 | 3,600 | 948 | 5,525 | 39.2% |
+
+全 5 件は現行 live（`3bfc842d…`）から再構築した `*_current` staging で precheck・等価性ゲート PASS（drift 0）。旧 staging（`4843c838…` 等・`5d362f5f…` ベース）は**廃止扱い**。
 
 期待寄与は静的消去数と sync 比率で評価する（呼び出し頻度は静的情報にないため step µs は推定しない）。`sub_0015DB10` は消去数が最大だが `return` 同期（6,573 件）が sync の大半を占めるため、pilot 群の実測（step 非悪化）を確認してから投入する。`sub_001FAFF0` は `runtime->*` 同期が 180 件あるため、同期規則の妥当性が最も厳しく検証される。
 

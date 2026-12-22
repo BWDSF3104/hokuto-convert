@@ -10,8 +10,10 @@
 | 2 | `sub_0023C8A0_0x23c8a0` | 010 | 5.5/4.7% | 469/248 | 57 | 57 | −20〜−60µs（推定） | preconvert PASS |
 | 3 | `sub_00239440_0x239440` | 010 | 7.2/6.8% | 1292/751 | 144 | 144 | −30〜−80µs（推定） | 23c8a0 採用前提の `staging_239440_next` で再変換・preconvert PASS・期待 aggregate `571073bd…`・direct 多数で効果不確実 |
 | 4 | `sub_001F7AD0_0x1f7ad0` | 008 | 12.9/14.8% | 1097/744 | 144 | 144 | −40〜−120µs（推定） | 23c8a0 採用前提の `staging_1f7ad0_next` で再変換・preconvert PASS・期待 aggregate `0f5259aa…`。239440 投入後（live `571073bd…`）は part_010 のみ stale のため投入直前に現行 live から再構築して aggregate を再算出。verify ラッパー `stage2_1f7ad0_verify_114.ps1`（`GeneratedHash` 必須・.114 配置・SHA256 照合済み）・force-rebuild-part008-114・share 最大・direct 多数 |
-| 予備 | `sub_001E3480_0x1e3480` | 007 | 22.8/20.9% | 29/15 | 4 | 4 | 数 µs（本体小） | 現行 live から `staging_1e3480_next` 再変換・preconvert PASS・aggregate `acad9d47…`（23c8a0 採用前提）・絶対利得微小 |
-| 予備 | `sub_002920A0_0x2920a0` | 014 | 9.5/9.6% | 17/7 | 0 | 0 | 数 µs（本体小） | 現行 live から `staging_2920a0_next` 再変換・preconvert PASS・aggregate `52a48f2e…`（23c8a0 採用前提）・絶対利得微小 |
+| 予備 | `sub_001E3480_0x1e3480` | 007 | 22.8/20.9% | 29/15 | 4 | 4 | 数 µs（本体小） | 現行 live（`3bfc842d…`）から `staging_1e3480_current` 再変換・preconvert PASS・aggregate `6af11d09…`・絶対利得微小 |
+| 予備 | `sub_002920A0_0x2920a0` | 014 | 9.5/9.6% | 17/7 | 0 | 0 | 数 µs（本体小） | 現行 live（`3bfc842d…`）から `staging_2920a0_current` 再変換・preconvert PASS・aggregate `26b2b0f2…`・絶対利得微小 |
+
+予備 2 件の旧 staging（`staging_1e3480_next`／`staging_2920a0_next`・`5d362f5f…` ベース）は**廃止扱い**。
 
 予備 2 件の投入準備は完了（2026-12-23）: force-rebuild profile `force-rebuild-part007-114`・`force-rebuild-part014-114`（live 150 件目まで push 済み）、verify ラッパー `stage2_1e3480_verify_114.ps1`・`stage2_2920a0_verify_114.ps1`（`GeneratedHash` 必須引数・投入時の実 aggregate を渡す・.114 配置・SHA256 照合済み）。予備 2 件の投入順は #3・#4 判定後（1e3480 → 2920a0）。旧 `staging_1e3480`/`staging_2920a0` は旧 live ベースのため廃止扱い。
 

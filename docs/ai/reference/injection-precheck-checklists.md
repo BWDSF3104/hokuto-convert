@@ -34,7 +34,7 @@
 
 ## 3. インライン化 1 件目 `sub_0020D340` → `sub_001EA620`（part_007）
 
-- [ ] staging: `staging_inline_20d340`（aggregate `96ee6c8e…`）→ `build_inline_stagings_from_live.ps1` 相当で現行 live から再構築（`inline_leaf.py`・`transform_precheck.py`・`generated_equiv_gate.py`（direct_calls −1 明示））。
+- [ ] staging: `staging_inline_20d340_current`（aggregate `3bfc842d…`・投入済み・judge 進行中）→ 投入直前は現行 live から再構築（`build_inline_20d340_from_live.ps1`・`transform_precheck.py`・`generated_equiv_gate.py`（direct_calls −1 明示））。旧 `staging_inline_20d340` は廃止扱い。
 - [ ] force-rebuild-part007-114。verify は `unify_verify_114.ps1` に投入版 VendorPrefix/GeneratedHash/Tag を渡す。
 - [ ] **停止条件**: 1 件目で step 効果が確認できなければ残り 7 件は投入しない（`inline-injection-plan.md`）。
 
@@ -58,7 +58,7 @@
 
 ## 7. stage 2 予備（`sub_001E3480` part_007・`sub_002920A0` part_014）
 
-- [ ] staging: `staging_1e3480_next`（`acad9d47…`）／`staging_2920a0_next`（`52a48f2e…`）を現行 live から再構築 → `stage2_preconvert_check.ps1` PASS。
+- [ ] staging: `staging_1e3480_current`（`6af11d09…`）／`staging_2920a0_current`（`26b2b0f2…`）は現行 live（`3bfc842d…`）から再構築・preconvert PASS 済み。投入直前は現行 live から再構築してゲートを再実行。旧 `*_next` staging は廃止扱い。
 - [ ] force-rebuild-part007-114／part014-114・verify ラッパー `stage2_1e3480_verify_114.ps1`／`stage2_2920a0_verify_114.ps1`（`GeneratedHash` 必須・.114 配置済み）。
 - [ ] 効果はほぼ無い見込み。余力がある場合のみ。
 
