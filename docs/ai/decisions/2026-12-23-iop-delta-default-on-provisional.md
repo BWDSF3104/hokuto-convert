@@ -1,10 +1,10 @@
-# iop delta 既定 ON の暫定判断（2026-12-23・深夜監視モード）
+# iop delta 既定 ON の確定（2026-12-23）
 
 ## 判断
 
-`PS2X_IOP_DELTA` の既定値を OFF から **ON（`0` のみ OFF・presence 判定から `remDeltaEnabled` と同型の「`0` のみ無効」へ）** にする暫定判断を下す。朝の最終確認で確定するまで暫定とし、朝報告に回す。
+`PS2X_IOP_DELTA` の既定値は OFF から **ON（`0` のみ OFF・presence 判定から `remDeltaEnabled` と同型の「`0` のみ無効」へ）** に確定する（2026-12-23 ユーザー最終確認で確定）。
 
-## ゲート通過状態（§6.171・すべて実測済み）
+## ゲート通過状態（§6.171・§6.174・すべて実測済み）
 
 | ゲート | 結果 |
 |---|---|
@@ -13,13 +13,17 @@
 | harness delta/full（OFF） | PASS・mismatch −1 |
 | battle 成立（ON） | PASS（両 seat `inBattle=1`） |
 | 決定論（ON） | mismatch=0（3,002 frames） |
-| save 実測改善（ON） | `iopSubsystem` 53→37.5µs/save・remainder 117.0→83.0µs・saveDelta 210.5→96.0µs |
+| save 実測改善（ON） | `iopSubsystem` 53→37.5µs・remainder 117.0→83.0µs・saveDelta 210.5→96.0µs |
+| 既定 ON judge（env 未設定） | PASS（§6.174・vendor `e69dd7d`・generated `5d362f5f…`） |
+| harness delta/full（既定 ON・env 未設定） | PASS（d1 7,421.8/5,334.8µs・d8 17,085.2/32,753.7µs・mismatch −1） |
+| verify（既定 ON・env 未設定） | PASS（battle 両 seat・mismatch=0／3,002 frames） |
+| save-breakdown（既定 ON・env 未設定） | saveDelta 102/103µs・`iopSubsystem` 41/40µs/save |
 
-## 適用手順
+## 適用
 
 1. `docs/ai/tmp/apply_iop_delta_default_on.py` を実行（`iop_subsystem.cpp` の `iopDeltaEnabled()` を「`0` のみ OFF」に変更・1 箇所のみ）。
-2. nested commit → dev precheck → judge（manifest 確認）→ harness delta/full（既定 ON のまま env 未設定で投入）→ 2-seat verify → `save-breakdown-114`（ON・既定）で再検証。
-3. 判定結果を task ファイルに記録し、朝報告に確定判断として回す。
+2. nested commit `e69dd7d` → dev precheck → judge（manifest 確認）→ harness delta/full（既定 ON のまま env 未設定で投入）→ 2-seat verify → `save-breakdown-114`（既定 ON・env 未設定）で再検証済み。
+3. 判定結果は task ファイル §6.174 に記録済み。
 
 ## 戻し手順
 
