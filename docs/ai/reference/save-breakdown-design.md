@@ -18,6 +18,17 @@
 | ioRegisters | 2 | scratchpad 2 |
 | gsRegs / eeTimers / tlb / rngCpuHeap / iopRam / gsVram | 0 | iopRam・gsVram は clear 済み（dead buffer／GPU backend） |
 
+## 実測更新（fixed2 judge・§6.135・2026-12-22）
+
+| 項目 | 実測値 |
+|---|---|
+| saveFull | n≈95.5・avg 3,881.5µs |
+| saveDelta | n≈2,919.5・avg 210.5µs（dirty 92.5＋remainder 117.0） |
+| remainder 内訳 | `iopSubsystem` 53（50.0%）・`vuInterpreter` 29（27.4%）・`scheduler` 10・`vuCodeData` 6・`rpcSifAudio` 4・`scratchpad` 2・`ioRegisters` 2・他 0（合計 106.0µs/save） |
+| 加重 save | ≈327µs（予算 320µs と整合） |
+
+上表（§6.114 alloc_off・49/23µs）からの変化: `iopSubsystem` 49→53・`vuInterpreter` 23→29・`scheduler` が 10 に計上。優先順位は変わらない（1. page-diff・2. iopSubsystem delta 化・3. vuInterpreter dirty ゲート）。
+
 ## 削減候補の優先順位表（効果見積もり＋harness ゲート条件）
 
 「save 約 2.7ms」は checksum 込みの計測値であり、本番 saveState の実効は delta 223µs／full 3,327µs。優先順位は絶対効果（burst 寄与）基準。すべての実装は harness（delta/full 両モード）＋ battle 成立ゲート＋同レシピ `PS2X_SAVE_PROFILE` 比較を合格条件とする。

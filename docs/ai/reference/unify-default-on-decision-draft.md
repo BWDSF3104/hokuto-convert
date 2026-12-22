@@ -8,13 +8,13 @@
 - ゲート実証: `docs/ai/reference/generated-switch-gate.md`（旧 unify FAIL・fixed1 FAIL・fixed2 PASS・ドリフト内訳）。
 - 現在地: `docs/ai/current-task.tsv`（`task_manager` 経由のみ更新）。
 
-## 合格基準（fixed2 全ゲート）
+## 合格基準（fixed2 全ゲート）・実測結果（§6.132・2026-12-22）
 
-1. judge manifest: vendor `e984ebb`・generated `f2bc5729…`・flagcheck PASS。
-2. harness 両モード PASS（`rb-harness-114` delta・`rb-harness-full-114` full・1200 frames・`first_mismatch_frame=-1`）。
-3. `unify-fixed-verify-114` で `verify_battle_established.py` PASS（両 seat `inBattle=1`・timing `n>0`・checksum 件数 >0）。
-4. 決定論: `checksum_seat_compare.py` seat mismatch=0。
-5. step p50/p95 が stage 1（4,028/4,019µs）と同等（±5% 以内目安）。
+1. judge manifest: vendor `e984ebb`・generated `f2bc5729…`・flagcheck PASS。**PASS**（exe 58,816,000B）。
+2. harness 両モード PASS（`rb-harness-114` delta・`rb-harness-full-114` full・1200 frames・`first_mismatch_frame=-1`）。**PASS**（delta depth 1/8 p50 7,524.4/17,084.2µs・full 5,256/32,592.4µs）。
+3. `unify-fixed-verify-114` で `verify_battle_established.py` PASS（両 seat `inBattle=1`・timing `n>0`・checksum 件数 >0）。**PASS**（両 seat）。
+4. 決定論: `checksum_seat_compare.py` seat mismatch=0。**PASS**（3,002 frames）。
+5. step p50/p95 が stage 1（4,028/4,019µs）と同等（±5% 以内目安）。**PASS**（4,183/4,837µs）。
 
 ## stage 1 との性能比較表（検証後に記入）
 

@@ -1270,6 +1270,12 @@ load 性能は未証明: OFF load p50 4,278–6,156µs（n=3–25）に対し ON
 
 `save-breakdown-114`（target 8500・両 seat）実測: saveFull n≈95.5・avg 3,881.5µs／saveDelta n≈2,919.5・avg 210.5µs（dirty 92.5＋remainder 117.0）／remainder 合計 106.0µs/save の内訳は `iopSubsystem` 53（50.0%）・`vuInterpreter` 29（27.4%）・`scheduler` 10・`vuCodeData` 6・`rpcSifAudio` 4・`scratchpad` 2・`ioRegisters` 2・他 0。加重 save ≈ 327µs（予算 320µs と整合）。解析は `docs/ai/tmp/analyze_save_prof.py`（full/delta 分離修正済み）。次は `pagediff-remeasure-off-114`→`-on-114`。
 
+#### 6.136 stage 2 試験変換・save 実測反映（2026-12-22・page-diff 再測待ち）
+
+- `sub_001F6290` の試験変換を fixed2 生成物（part_008）基準で更新: reads 64・spills 9・returns 2・loads 11・監査 violations=0 PASS。live 未変更。
+- `save-breakdown-design.md` に §6.135 実測（`iopSubsystem` 53・`vuInterpreter` 29・加重 327µs）を追記。優先順位は不変。
+- `unify-default-on-decision-draft.md` の合格基準 5 点に実測 PASS を反映（判断自体は検証後・ユーザー判断）。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:
