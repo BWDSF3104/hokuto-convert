@@ -33,5 +33,6 @@
 - load 診断 probe: iop 判定後に適用・judge・診断 run（相違率実測）。
 - scheduler delta: 設計・適用脚本・precheck・harness profile（`sched-delta-harness-114`／`-full-114`）準備済み。効果天井は −1〜−3µs/save と低いため、28daa0 投入後の優先度再判定。
 - 朝の最終確認待ち: unify 既定化・iop delta 既定化（両方とも暫定判断・推奨は既定化・iop delta は適用脚本準備済み）・`vendor/new-ggpo` 同期（マイルストーン時）。
-- direct-call インライン化: 適格 leaf 8 件を実証選定・試験変換脚本 `inline_leaf.py` 実装・1 呼び出し元試験で transform precheck・等価性ゲート PASS（次工程: smoke compile・judge）。
+- direct-call インライン化: 適格 leaf 8 件を実証選定・試験変換脚本 `inline_leaf.py` 実装・試験変換 4 件（`sub_0020D340`／`sub_001CE800`／`sub_001CDBE0`／`sub_001B5EC0`）で transform precheck・等価性ゲート PASS。投入計画 `inline-injection-plan.md` 確定。
+- 既定 ON レバー棚卸し: `PS2X_GGPO_BASE_INTERVAL` 既定 60・`PS2X_EE_LAZY_FLUSH` 既定 mask 31・`PS2X_ONLINE_NAV` 既定 OFF をコード実査で確定（変更不要・stale コメントのみ残存）。
 - 朝の最終確認待ち: unify 既定化の確定（暫定判断）・`vendor/new-ggpo` 同期（マイルストーン時）。

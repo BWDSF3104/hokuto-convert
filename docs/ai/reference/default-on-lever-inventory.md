@@ -13,7 +13,7 @@
 | `PS2X_CODEREGION_DELTA` | 2026-12-20 21:00 JST ユーザー決定（judge 再検証条件付き） | codeRegions dirty 時のみキャプチャ | `PS2X_CODEREGION_DELTA=0` | `ps2_runtime.cpp:6997` コメント |
 | `PS2X_SPU2_RAM_SAVE_SKIP` | 2026-12-20 ユーザー決定 | SPU2 RAM save 省略 | `PS2X_SPU2_RAM_SAVE_SKIP=0` | `iop_spu2.cpp:13` コメント |
 | `PS2X_IOP_RAM_PAGE_DIFF` | 2026-12-20 ユーザー決定（暫定） | dirty 4KB ページのみコピー（battle window p99=46/512 ページ） | `PS2X_IOP_RAM_PAGE_DIFF=0` | `iop_memory.h:97`／`iop_memory.cpp:46` コメント |
-| `PS2X_EE_LAZY_FLUSH`（C1） | 2026-12-16 採用（`decisions/2026-12-16-c1-adoption-default-on.md`） | wall 0.95±0.16ms/F・決定論ゲート PASS | `PS2X_EE_LAZY_FLUSH=0`（要再確認: 既定判定は `EeScheduler.cpp:104`） | decision 2026-12-16・task 2026-12-15-perf-investigation |
+| `PS2X_EE_LAZY_FLUSH`（C1） | 2026-12-16 採用（`decisions/2026-12-16-c1-adoption-default-on.md`） | wall 0.95±0.16ms/F・決定論ゲート PASS | `PS2X_EE_LAZY_FLUSH=0`（legacy probe 挙動・`EeScheduler.cpp:100-112` で確定） | decision 2026-12-16・task 2026-12-15-perf-investigation |
 | `PS2X_IOP_DELTA` | **暫定 2026-12-23（朝の最終確認待ち）** | `iopSubsystem` 53→37.5µs・remainder 117.0→83.0µs・saveDelta 210.5→96.0µs（§6.171） | `PS2X_IOP_DELTA=0`（即時・bit 一致） | `decisions/2026-12-23-iop-delta-default-on-provisional.md`・§6.171 |
 
 ## 既定 OFF（presence・ON のみ有効・既定化しない）
@@ -31,12 +31,12 @@
 
 | レバー | コード既定 | 備考 |
 |---|---|---|
-| `PS2X_GGPO_BASE_INTERVAL` | **10**（`ggpo_session.cpp:100` コメント・clamp [1,240]） | launch 側で 60 を指定している記述（AGENTS.md 旧記載）との齟齬を確認要・朝報告へ |
-| `PS2X_ONLINE_NAV` | 未設定時デフォルトあり（`main.cpp:842`／`ps2_runtime.cpp:4661`） | 既定値は要確認（本棚卸しでは未検証） |
+| `PS2X_GGPO_BASE_INTERVAL` | **60**（`ggpo_session.cpp:178-187`・clamp [1,240]・2026-12-20 12:01 JST ユーザー決定・`baseinterval_ab_2` 再検証） | 戻しは `PS2X_GGPO_BASE_INTERVAL=10`。`ggpo_session.cpp:100` の「default 10」コメントは stale（28daa0 judge 完了後のコメント訂正で解消） |
+| `PS2X_ONLINE_NAV` | **OFF**（未設定・空文字 = nav driver thread なし・挙動不変・`ps2_runtime.cpp:4661`） | ON は `3500:75\|4500:75\|5500:75` 等の明示指定のみ |
 
-## 未記録・要確認
+## 切り分け結果（2026-12-23・コード実査で確定・変更不要）
 
-- `PS2X_EE_LAZY_FLUSH` の既定判定式（`EeScheduler.cpp:104`）と `=0` での無効化可否。
-- `PS2X_GGPO_BASE_INTERVAL` の実効値（コード既定 10 対 launch 指定 60 の齟齬）。
-- `PS2X_ONLINE_NAV` の未設定時既定値。
-- `PS2X_BASE_DELTA` の定量効果（saveFull 頻度換算）の単独実測記録（task 内に散在）。
+- `PS2X_GGPO_BASE_INTERVAL`: 既定は 60 で正しい。齟齬は stale コメントのみ。コード変更は不要（コメント訂正は次回 nested commit と同梱）。
+- `PS2X_EE_LAZY_FLUSH`: 既定 mask 31・`0` で legacy 挙動に戻る。変更不要。
+- `PS2X_ONLINE_NAV`: 既定 OFF で正しい。変更不要。
+- 残存の未記録: `PS2X_BASE_DELTA` の定量効果（saveFull 頻度換算）の単独実測記録（task 内に散在）。
