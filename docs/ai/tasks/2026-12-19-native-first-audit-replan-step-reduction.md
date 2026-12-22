@@ -1241,6 +1241,12 @@ load 性能は未証明: OFF load p50 4,278–6,156µs（n=3–25）に対し ON
 - **page-diff 再測**: 脚本 `pagediff_remeasure_114.ps1` は交互入力 `alt_p1/alt_p2`・`PS2X_GGPO_FRAME_DELAY=0`・`PS2X_GGPO_BASE_INTERVAL=10`・`PS2X_LOAD_PROF=1`・target 24,000・manifest 検査・Off は `PS2X_PAGE_DIFF_BASE=0` 明示を確認。Off/On profile は live 登録済み。
 - **タスク整合**: 解消済み 4 タスク（`2026-11-30-parallel-crash-safe-investigation`・`2026-12-04-input-line-controller-114`・`2026-12-08-jumpin-autoop-resume`・`2026-12-17-post-c1-step-prof-probe`）を `task_manager end` で完了化し `current-task.tsv` 行も削除済み。残りの進行中タスクは現行主線と後続線で整合。
 
+#### 6.131 stage 2 前倒し準備・次候補形状（2026-12-22・unify fixed2 judge 進行中）
+
+- **save 内訳計測の実装準備**: 計測点は既存実装済み（`ps2_frame_prof.cpp` の `dumpSaveProfile`・`saveProfileEnabled()` は cached bool・既定 OFF・unset/0 で無処理）。`PS2X_REMAINDER_PROF` も同様。追加実装は不要で、投入条件は judge 後の harness ゲートのみ。
+- **次候補静的形状（live `f2bc5729` 実測）**: `sub_002ACB20` 13,177 行・reads 4,009・direct 0（spill-free 最有力）／`sub_0028DAA0` 1,779 行・reads 616・direct 0（spill-free）／`sub_00296820` reads 871・direct 6／`sub_0026E3D0` reads 824・direct 10／`sub_00294C60` reads 656・direct 10／`sub_00294250` reads 654・direct 10。exclusive 実測で優先順位を確定する。
+- **.104 exclusive 実測の準備**: `docs/ai/tmp/stage2_perfc_local104.ps1` を作成（parse OK・dev exe・`-DevExe`・target 3000・StateLoadAt 4400・mash 入力）。dev precheck（`stage2_perfc_precheck`）を先に通してから投入する。計測対象は現行 live `f2bc5729`（stage 1 との差は entry エイリアス 4 関数差のみ）。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:
