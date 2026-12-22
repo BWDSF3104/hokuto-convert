@@ -25,7 +25,7 @@ GPR shadow 済み関数への適用は可能（direct call 前に spill が入�
 
 ## Pilot 試験結果
 
-`sub_002ACB20_0x2acb20`（part_015・pc_assign 3,143・pc_reads 0・direct call 0・checkpoint 13・dispatch 安全）を現行 live から staging 化（`docs/ai/tmp/staging_pcshadow_2acb20`・aggregate `4843c838…`）:
+`sub_002ACB20_0x2acb20`（part_015・pc_assign 3,143・pc_reads 0・direct call 0・checkpoint 13・dispatch 安全）を現行 live から staging 化（初版 `docs/ai/tmp/staging_pcshadow_2acb20`・aggregate `4843c838…`・ベース `5d362f5f…`）。インライン化 1 件目適用後の現行 live（`3bfc842d…`）から再構築した `staging_pcshadow_2acb20_current`（aggregate `c2020f65…`・差分は pilot 関数 1 件のみ・precheck・等価性ゲート PASS・drift 0）も投入準備済み:
 
 - 変換: rewrites 3,143・syncs 16・restores 1・direct_calls 0・runtime_calls 1・returns 15。
 - `transform_precheck.py` PASS・`generated_equiv_gate.py` PASS（全指標 drift 0）。
