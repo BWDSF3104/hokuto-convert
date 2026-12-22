@@ -1459,6 +1459,10 @@ stale object 削除後の復旧 judge（`stage2_1f6290_revert_judge4`・exe 22:4
 
 `IopEmulator::captureState` は kernel・cdvd・rpc・intrman・timrman・ioman・imports・modules・pendingDmaInterrupts・pendingGuestCallbacks 等の全 sub-state を毎回コピーする。dirty ゲートには各 sub-system の変更検知（generation counter の導入）が全ファイルに及び、盲目実装の決定論リスクが高いため、実装は本日は保留する（設計・変更範囲・precheck・harness profile は投入可能な状態）。次回は専用セッションで実装し、harness 両モード＋決定論＋save 実測で検証する。
 
+#### 6.170 並行作業キュー消化（2026-12-23）
+
+harness・verify は完了済みのため分岐は PASS パスを実行済み。キュー消化: `stage2-conversion-verification.md` に FAIL 時の取り消し手順（実コマンド列）を追加・`iop-subsystem-delta-draft.md` に投入準備チェックリストを追加・朝報告材料を更新（`sub_0021D6F0` 完了・unify 既定化は暫定判断済み）。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:

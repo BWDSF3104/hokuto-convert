@@ -16,8 +16,8 @@
 
 ## 残件
 
-- `sub_0021D6F0` 変換: judge 進行中（`stage2_21d6f0_judge`・force-rebuild 済み）。完了後 harness 両モード→2-seat verify（battle・決定論・step 比較）。
-- `iopSubsystem` delta 化: 設計・precheck・harness profile 整備済み。実装は judge 判定後。
-- `vuInterpreter` dirty ゲート: 設計起票済み。
-- unify 既定化: 全ゲート PASS・判断6要素の材料完成（暫定判断は既定化推奨）。
+- `sub_0021D6F0` 変換: **完了**（harness 両モード・battle・決定論 PASS・generated `8f37a60d…`）。step 比較はメニューフレーム支配のため harness burst が権威（同等水準）。
+- `iopSubsystem` delta 化: 設計・precheck・harness profile 整備済み。実装は専用セッション（決定論リスクのため）。
+- `vuInterpreter` dirty ゲート: 設計起票済み（`iopSubsystem` delta 後に着手）。
+- unify 既定化: **暫定判断で既定化済み**（`decisions/2026-12-23-unify-default-on-provisional.md`・朝の最終確認待ち）。
 - depth 4 残差: model (a) −1,176µs・model (b) −2,136µs（step 4,183・save 327 基準）。

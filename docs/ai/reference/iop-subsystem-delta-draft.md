@@ -98,6 +98,14 @@ python docs/ai/tmp/analyze_save_prof.py <summary.txt>
 - 実装範囲: `IopEmulator::captureState`（`iop_emulator.cpp` L1007）の各 sub-captureState（memory・kernel・cdvd・rpc・intrman・timrman・ioman・imports）への dirty ゲート伝播。`IopMemory` のページ書き込み経路に dirty ビット設定を追加する。
 - 生成物（`generated/`）は変更しないため、変換投入とは独立に進められる。
 
+## 投入準備チェックリスト（judge 判定後に即投入）
+
+- [x] 変更範囲（6 ファイル）・合格基準・precheck 一覧を確定
+- [x] 専用 harness profile（`iop-delta-harness-114`／`-full-114`）を live へ push 済み
+- [x] `iop_delta_precheck.ps1` の dry-run PASS
+- [ ] 実装（`IopEmulator::captureState` の sub-captureState への dirty ゲート伝播）— 専用セッションで実施
+- [ ] dev precheck → judge → harness 両モード（ON）→ 2-seat verify（battle・決定論・step）→ `save-breakdown-114`（ON）＋解析
+
 ## リスク
 
 - dirty フラグの取りこぼしは restore 不整合（決定論崩壊）につながるため、harness 両モード＋決定論を必須とする。取りこぼしが疑われる場合は即時 OFF に戻す。

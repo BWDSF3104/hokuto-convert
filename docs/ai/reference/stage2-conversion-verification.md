@@ -62,6 +62,21 @@ task ファイルに §6.13x として、変換関数・spill 監査結果・har
 - [ ] step p50/p95 がベースライン（4,183/4,837µs）より悪化していない
 - [ ] task ファイルに §6.13x 記録＋commit+push
 
+## FAIL 時の取り消し手順（実コマンド列）
+
+step 回帰や決定論 FAIL が判明した場合は変換を 1 件取り消し、棄却理由を記録する。
+
+```powershell
+# 1. live generated を変換前の aggregate に復旧（例: fixed2 f2bc5729）
+Copy-Item -LiteralPath scratch/genproof_unify_test/ps2_recompiled_functions_part_009.cpp -Destination scratch/vendor_unified/PS2Recomp/ps2xRuntime/src/runner/generated/ps2_recompiled_functions_part_009.cpp -Force
+python docs/ai/tmp/compute_aggregate.py scratch/vendor_unified/PS2Recomp/ps2xRuntime/src/runner/generated
+#    -> f2bc57299484062c07b917b2e4fb77307455cae024f0d52d9ec5ec474a1f7291 を確認
+# 2. stale object を削除してから judge（mtime 更新に頼らない）
+background_build_remote.ps1 -Slug force_rebuild_part009 -Profile force-rebuild-part009-114 -Detached
+background_build_remote.ps1 -Slug <fn>_revert_judge -Profile unified-release-ltcg-judge-114 -Detached
+# 3. verify で step 復旧を確認（unify-fixed-verify-114）
+```
+
 ## 既存脚本・profile 一覧
 
 | 手段 | 用途 |
