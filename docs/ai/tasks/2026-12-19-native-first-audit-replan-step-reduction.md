@@ -1175,6 +1175,12 @@ load 性能は未証明: OFF load p50 4,278–6,156µs（n=3–25）に対し ON
 - 内容: 1) 変更面の列挙（生成物の形状・スタブ・再エントリ・呼び出し形状・scene 遷移・battle 成立・決定論・ロールバック・性能・表示ほか）2) 検証手段への対応付け（手段のない項目は切替前に手段を作るか、未検証として明記してユーザー判断。未検証を「確認済み」と報告しない）3) 説明不能な差分は「候補」として残さず因果特定か切り戻しで閉じる 4) タスク文書・current-task.tsv・投入順序表へ組み込む。
 - `generated-switch-gate.md` の投入順序に step 0（検証範囲の導出）を追加。今回の unify 回帰（harness のみで検証し、スタブ・再エントリ・battle 成立の列挙がなかった）を実例として記録。
 
+#### 6.120 並行準備: stage 2 排他的測定・save 内訳測定・page-diff 再測位置（2026-12-22・unify fixed precheck 待ち）
+
+- **stage 2 排他的測定**: `stage2_perfc_114.ps1`（`PS2X_PERF_PC_TIME`＋EXCL・mash・StateLoadAt 4400・8500 frames・`pc_excl_top` 収集）は .114 配置済みで、relay profile `stage2-perfc-114` を新規追加・push（live 128）。集計は `analyze_stage2_perfc.py`。投入は judge 空き次第・変換は実測後 1 関数ずつ（優先順位: `sub_001F6290` → `sub_0021D6F0`）。
+- **save 内訳測定**: `docs/ai/tmp/save_breakdown_114.ps1` 新規作成（`PS2X_SAVE_PROFILE=1`＋`PS2X_REMAINDER_PROF=200`・同レシピ・`[save-prof]` 収集・manifest flagcheck チェック）＋ profile `save-breakdown-114` push（live 129）。`.114` 配置・SHA256 一致確認済み。実装は harness ゲート条件を満たしてから（優先順位表は §6.117）。
+- **page-diff 再測**: 脚本・profile・alt スクリプトの最終確認済み（§6.117）。`generated-switch-gate.md` に既定ON化（env 既定変更）の位置として明記: unify 修正の全ゲート合格後、page-diff 再測を先に合格させてから `PS2X_PAGE_DIFF_BASE` の既定化を判断する。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:

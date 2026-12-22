@@ -15,6 +15,10 @@
 8. **性能比較**: 同レシピの step p50/p95 を基準生成物と比較し、悪化がないことを確認。
 9. **既定化の判断**: 1〜8 すべて PASS した上で、既定化は都度ユーザー判断。
 
+## 既定ON化（env 既定変更）の位置
+
+生成物切替と同様に step 0（検証範囲の導出）から適用する。`PS2X_PAGE_DIFF_BASE` の既定ON化は、page-diff 再測（`pagediff-remeasure-off-114` → `-on-114`・同レシピ・load n≥100・base n≥30／seat・seat mismatch=0・ON の base avg／load p50 が OFF より低いこと）を先に合格させてから判断する。脚本・profile は投入可能状態（§6.117）。page-diff 再測は unify 修正の全ゲート合格後に投入する。
+
 ## 実証（2026-12-22）
 
 - `d69fed95`（stage 1）vs 自身: **PASS**（functions 5,599・noinline 1,767・cases 68,250）。
