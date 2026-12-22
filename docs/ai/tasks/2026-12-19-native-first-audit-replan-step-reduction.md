@@ -1256,6 +1256,12 @@ load 性能は未証明: OFF load p50 4,278–6,156µs（n=3–25）に対し ON
 - **結論**: fixed2 は harness 両モード・battle 成立・決定論・step の全ゲート合格。次は `stage2-perfc-114`→`save-breakdown-114`→`pagediff-remeasure` off/on。既定化判断はユーザー判断（材料は `unify-default-on-decision-draft.md`）。
 - **.104 前倒し exclusive 実測**: dev exe・target 3000・両 seat PASS。関数別上位は `sub_00143930`（38.7%）／`sub_0016EAD0`（15.3%）／`sub_0015DB10`（13.9%）／`sub_00283BF0`（12.3%）。優先候補（`sub_001F6290` 等）は top-48 PC に未出現（短時間 dev run の予備証拠のみ・権威は judge 版 `stage2-perfc-114`）。
 
+#### 6.133 stage 2 候補の追加形状・試験変換（2026-12-22・`stage2-perfc-114` 進行中）
+
+- .104 exclusive 実測上位の静的形状（live `f2bc5729`）: `sub_00143930` 967 行・reads 219・direct 15／`sub_0015DB10` 80,136 行・direct 2,179（巨大・高リスク）／`sub_0016EAD0` 16,733 行・direct 469／`sub_00283BF0` 4,263 行・reads 530・direct 70。
+- `sub_00143930` の試験変換（コピー・live 未変更）: reads 227・spills 15・returns 10・loads 31・監査 violations=0 PASS。
+- 権威ある優先順位は judge 版 `stage2-perfc-114` の集計で確定する（.104 dev run は予備証拠）。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:
