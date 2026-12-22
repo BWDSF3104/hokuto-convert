@@ -1409,6 +1409,13 @@ On（`unify_fixed2_pagediff_on`・両 seat loop end 24,000・`inBattle=1`）実�
 
 stale object 削除後の復旧 judge（`stage2_1f6290_revert_judge4`・exe 22:48:13 再ビルド・generated `f2bc5729…`）で verify step p50 は 4,202/4,201µs に復旧し、決定論 mismatch=0。よって 10,340µs の回帰は変換そのものの効果であり、`sub_001F6290` の影化は性能棄却。`sub_0021D6F0` の dev precheck は .104 新規投入停止中のため未実施（.104 再開待ち・judge／harness／verify は .114 で継続可能）。
 
+#### 6.162 並行作業キュー消化（2026-12-23・stage 2 judge 待ち）
+
+- `unify-default-on-decision-draft.md` に既定化した場合の切替手順（暫定判断前提・5 ステップ）を追加。
+- `iop-subsystem-delta-draft.md` に harness profile の使い方（`iop-delta-harness-114`／`-full-114`・`-IopDelta`）を追加。
+- `depth-budget-table.md` に `sub_001F6290` 棄却の実測更新（ベースラインは fixed2 step 4,183µs のまま・影化は関数ごとに個別判定）を反映。
+- backlog の stale 参照なし（判断待ち④は `f2bc5729` 全ゲート PASS・投入順序表は現行と整合）。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:

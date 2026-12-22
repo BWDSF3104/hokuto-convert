@@ -69,7 +69,13 @@ python docs/ai/tmp/checksum_seat_compare.py <seat1_err.log> <seat2_err.log>
 python docs/ai/tmp/analyze_save_prof.py <summary.txt>
 ```
 
-各ステップは前段 PASS のときのみ次へ進む。harness profile は env を profile 側で固定できないため、投入前に `PS2X_IOP_DELTA` を profile の `runCommand` 環境へ追加するか、専用 profile（`iop-delta-harness-114`）を用意してから投入する。
+各ステップは前段 PASS のときのみ次へ進む。
+
+## harness profile の使い方（整備済み）
+
+- 専用 profile は用意済み: `iop-delta-harness-114`（delta・`-IopDelta`）／`iop-delta-harness-full-114`（full・`-Delta 0 -IopDelta`）。`run_rb_harness_114.ps1` の `-IopDelta` が `PS2X_IOP_DELTA=1` を設定する。
+- 投入: `background_build_remote.ps1 -Slug iop_delta_harness_delta -Profile iop-delta-harness-114 -Detached`（full は `-Profile iop-delta-harness-full-114`）。
+- OFF と ON の両方で harness 両モードを実行し、PASS を確認する（OFF は `rb-harness-114`／`rb-harness-full-114`）。
 
 ## レビュー用差分ポイント（関数単位）
 
