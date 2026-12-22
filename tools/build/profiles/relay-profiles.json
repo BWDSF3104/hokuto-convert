@@ -1854,6 +1854,30 @@
         ],
         "artifact": "scratch\\build\\PS2Recomp_unified_release_ltcg_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
     },
+    "force-rebuild-part014-114": {
+        "workRoot": "C:\\Build\\HokutoConvert",
+        "runOnly": true,
+        "jobIsolation": true,
+        "runCommand": "powershell -NoProfile -ExecutionPolicy Bypass -Command \"Remove-Item -LiteralPath 'C:\\Build\\HokutoConvert\\scratch\\build\\PS2Recomp_unified_release_ltcg_114\\ps2xRuntime\\ps2EntryRunner.dir\\Release\\ps2_recompiled_functions_part_014.obj' -Force -ErrorAction SilentlyContinue; Write-Output 'part_014 obj removed'\"",
+        "runTimeoutMinutes": 5,
+        "runLog": "run.log",
+        "runArtifacts": [
+            "run.log"
+        ],
+        "artifact": "scratch\\build\\PS2Recomp_unified_release_ltcg_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
+    },
+    "force-rebuild-part010-114": {
+        "workRoot": "C:\\Build\\HokutoConvert",
+        "runOnly": true,
+        "jobIsolation": true,
+        "runCommand": "powershell -NoProfile -ExecutionPolicy Bypass -Command \"Remove-Item -LiteralPath 'C:\\Build\\HokutoConvert\\scratch\\build\\PS2Recomp_unified_release_ltcg_114\\ps2xRuntime\\ps2EntryRunner.dir\\Release\\ps2_recompiled_functions_part_010.obj' -Force -ErrorAction SilentlyContinue; Write-Output 'part_010 obj removed'\"",
+        "runTimeoutMinutes": 5,
+        "runLog": "run.log",
+        "runArtifacts": [
+            "run.log"
+        ],
+        "artifact": "scratch\\build\\PS2Recomp_unified_release_ltcg_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
+    },
     "stage2-verify-21d6f0-114": {
         "workRoot": "C:\\Build\\HokutoConvert",
         "runOnly": true,
@@ -1899,6 +1923,32 @@
         "runOnly": true,
         "jobIsolation": true,
         "runCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Build\\HokutoConvert\\docs\\ai\\tmp\\save_breakdown_114.ps1",
+        "runTimeoutMinutes": 20,
+        "runLog": "run.log",
+        "runArtifacts": [
+            "run.log",
+            "scratch\\save_breakdown\\summary.txt"
+        ],
+        "artifact": "scratch\\build\\PS2Recomp_unified_release_ltcg_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
+    },
+    "iop-delta-verify-114": {
+        "workRoot": "C:\\Build\\HokutoConvert",
+        "runOnly": true,
+        "jobIsolation": true,
+        "runCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Build\\HokutoConvert\\docs\\ai\\tmp\\iop_delta_verify_114.ps1",
+        "runTimeoutMinutes": 20,
+        "runLog": "run.log",
+        "runArtifacts": [
+            "run.log",
+            "scratch\\iop_delta_verify\\summary.txt"
+        ],
+        "artifact": "scratch\\build\\PS2Recomp_unified_release_ltcg_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
+    },
+    "iop-delta-save-breakdown-114": {
+        "workRoot": "C:\\Build\\HokutoConvert",
+        "runOnly": true,
+        "jobIsolation": true,
+        "runCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Build\\HokutoConvert\\docs\\ai\\tmp\\iop_delta_save_breakdown_114.ps1",
         "runTimeoutMinutes": 20,
         "runLog": "run.log",
         "runArtifacts": [
