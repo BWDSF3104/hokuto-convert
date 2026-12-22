@@ -1102,6 +1102,14 @@ judge build `pagediff_judge_ce62ae4` 完了確認: exit 0、exe 61,047,296B（20
 
 load 性能は未証明: OFF load p50 4,278–6,156µs（n=3–25）に対し ON は 5,060–9,655µs（n=4–25）で改善なし。load サンプルが稀なため p50 はノイズ支配（§6.100 の dirty fraction 0.0355 から期待される ~2.7ms 削減はこの recipe では検証できていない）。**既定化は保留**（env 既定 OFF 維持）: load 多発 recipe（rollback 強制）での再実測、またはレジスタ保持実装後の再評価まで待つ。次工程はレジスタ保持 stage 1（`sub_00261470` のみ・§6.107 ②）へ進む。
 
+#### 6.110 judge ビルド待ちの並行作業（2026-12-22 11:00 JST・`gpr_shadow_judge_cf561e1` 待ち）
+
+- **page-diff load 再測設計**: load n=3–25 の原因を特定（loopback 低遅延＋frame delay 既定 2 で予測が当たる／入力スクリプトの周期性／anchor 32・target 12,000 の計測窓）。再測レシピ（高頻度交互入力・`PS2X_GGPO_FRAME_DELAY=0`・`PS2X_GGPO_BASE_INTERVAL=10`・`PS2X_LOAD_PROF=1`・target 24,000・load n≥100／base n≥30）を `docs/ai/reference/pagediff-load-remeasure-design.md` に記録。default-ON は再測まで保留。
+- **generator 一本化手順**: `docs/ai/reference/generator-unification-procedure.md`（再生成→`split_parts.py` 17 parts 化→transform 群→`gen_unify_verify.py` 静的検証→変換 precheck→dev precheck→judge）。noinline 判定は FP マーカー（1,767 件）維持、`FunctionGuard` 5,574 件は ETW 既定 OFF で inert として残置可。既定切替はレジスタ保持と同時。
+- **depth 再算定更新**（`depth_recalc.py` 再実行）: 現行 step 7,078／save 2,606・page-diff 期待利得は load 4,650→~500µs のみ（model (a) は不変・未証明）・レジスタ保持 stage 1 上限 step −0.3〜−0.6ms・全ホット関数上限 −0.5〜−1.5ms。いずれも depth 4–8 未到達・目標水準は下げない。
+- **レジスタ保持 stage 2 選定**（`stage2_candidates.py`＋`stage2_rank.py`・440 関数走査）: exclusive 実測があるのは `0x261xxx` クラスタのみで、`sub_001E3480`（218 行・reads 29）／`sub_001F6290`（322 行・reads 64）／`sub_002920A0`（127 行・reads 17）は小さい。形状基準（other 呼出 0・direct ≤10・reads ≥300）で上位は `sub_002ACB20`（14,992 行・reads 4,551・direct 0）・`sub_00104548`（reads 1,333）・`sub_00296820`（reads 884）・`sub_0026E3D0`（reads 832）。**stage 2 はまず `PS2X_PERF_PC_TIME` で上位形状候補の exclusive を測り、ホットなものを 1 件だけ変換する**（形状だけでは優先しない）。
+- **変換 precheck 恒常化**（dev precheck 失敗 2 件の再発防止）: `docs/ai/rules/transform-precheck-rule.md`＋`transform_precheck.py`（括弧バランス＋シンボル名の大文字小文字照合）＋`smoke_compile_part.ps1`（vcvars64 経由の単体 TU コンパイル）を full precheck 前の必須 fail-fast に制定。part_012 で PASS を実証済み。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:
