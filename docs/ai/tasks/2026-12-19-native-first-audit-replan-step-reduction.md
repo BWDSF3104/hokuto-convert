@@ -1338,6 +1338,10 @@ load 性能は未証明: OFF load p50 4,278–6,156µs（n=3–25）に対し ON
 
 `docs/ai/rules/procedure-safety-checklist.md` に §2b を追加: ジョブ投入・ビルド・judge・計測の待ち時間は指示待ちせず並行作業候補を自発的に探して実施する（候補の探し方 6 種を列挙）。量は待ち時間に見合う量をまとめて割り振る。計測 run 中は CPU 競合を避け計測に触れない作業に限る。真の判断点だけ止め、他項目は並行する。ジョブ投入報告の「なし」には理由と代わりに探した内容を書く。
 
+#### 6.148 vuInterpreter dirty ゲート設計起票（2026-12-22・page-diff Off3 待ちの並行作業）
+
+`docs/ai/reference/vu-interpreter-dirty-gate-draft.md` を起票（変更範囲 3 ファイル・`PS2X_VU_DELTA` 既定 OFF・precheck 一覧・検証条件）。`backlog-precheck-inventory.md` の未整備項目を解消。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:

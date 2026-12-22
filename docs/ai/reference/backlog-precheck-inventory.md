@@ -21,4 +21,4 @@
 ## 未整備のもの
 
 - `iopSubsystem` delta 化: 専用 harness profile（`PS2X_IOP_DELTA=ON` 固定）の整備が未了。実装着手時に `tools/build/profiles/relay-profiles.json` へ追加してから投入する。
-- `vuInterpreter` dirty ゲート: 変更範囲（対象ファイル・dirty フラグの置き場所）の設計が未整備。`iop-subsystem-delta-draft.md` と同型の文書を起票してから実装する。
+- `vuInterpreter` dirty ゲート: 設計文書 `vu-interpreter-dirty-gate-draft.md` を起票済み（変更範囲 3 ファイル・precheck 一覧・検証条件）。実装は `iopSubsystem` delta 化の後に着手する。

@@ -1,0 +1,40 @@
+# vuInterpreter dirty ゲート設計（設計のみ・未実装）
+
+対象: save 内訳で 3 番目に大きい `vuInterpreter`（fixed2 judge 実測 29µs/save・remainder の 27.4%・§6.135）。`codeRegions` と同型の dirty フラグ方式で実装する。`iopSubsystem` delta 化（`iop-subsystem-delta-draft.md`）の後に着手する。実装は本案の承認後・1 PR 単位。
+
+## 現行
+
+- `ps2_runtime.cpp` `captureRemainderState`: `m_vu0.captureState(out.vu0Interpreter)`／`m_vu1.captureState(out.vu1Interpreter)` を毎回全量キャプチャ（`remDelta` ゲートなし）。
+- `PS2X_CODEREGION_DELTA` は codeRegions に対して dirty 時のみキャプチャする同型の先行例。
+
+## 差分案（delta エントリ限定）
+
+1. **dirty フラグ**: VU0/VU1 インタプリタの実行状態（レジスタ・マイクロコードカウンタ等）に dirty フラグを追加し、変更があったフレームのみに立てる。delta エントリでは dirty のときのみキャプチャし、変更なしの delta では live 状態を継承（`remDeltaMask` の新規 bit で記録）。
+2. **ゲート**: 新 env `PS2X_VU_DELTA`（既定 OFF・cached bool）。ON のときのみ delta エントリで dirty 経路を使う。OFF は現行挙動と bit 一致。full/base は従来どおり全保持（anchor）。
+3. **安全性**: dirty フラグは保存・復元しない（load 時にクリア）。restore は anchor から再構築してから delta を適用する既存モデルを維持。
+
+## 変更範囲（ファイル単位）
+
+| ファイル | 変更内容 |
+|---|---|
+| `ps2xRuntime/src/lib/ps2_runtime.cpp` | `captureRemainderState` の VU キャプチャに `PS2X_VU_DELTA` ゲート・`remDeltaMask` の新規 bit 記録 |
+| `ps2xRuntime/include/ps2_runtime.h` | `remDeltaMask` の bit 定義 |
+| VU インタプリタ実装（`m_vu0`／`m_vu1` の所属ファイル） | dirty フラグの追加・`captureState` の dirty 経路 |
+
+生成物（`generated/`）は変更しない。
+
+## precheck 一覧（実装投入前）
+
+| # | precheck | 手段 | 合格基準 |
+|---|---|---|---|
+| 1 | 生成物不変 | `python docs/ai/tmp/compute_aggregate.py scratch/vendor_unified/PS2Recomp/ps2xRuntime/src/runner/generated` | `f2bc5729…` と一致 |
+| 2 | 変更範囲の限定 | `git diff --stat` | 上記 3 ファイルのみ |
+| 3 | dev precheck | `background_build.ps1 start` → `ninja_main_dev_noltcg.ps1 -Mode build` | exit 0 |
+| 4 | env 既定 OFF | コードレビュー＋未設定時動作確認 | 現行挙動と bit 一致 |
+
+## 検証条件
+
+- harness 両モード PASS（`rb-harness-114`／`rb-harness-full-114`・1200 frames・mismatch −1）。
+- battle 成立ゲート PASS・同レシピ judge 間 `checksum_seat_compare` mismatch=0・`PS2X_VU_DELTA` OFF/ON 両方で。
+- `save-breakdown-114` 同レシピ比較で delta 平均の改善を確認（現行 delta 210.5µs・remainder 117.0µs・`vuInterpreter` 29µs/save を基準）。
+- 効果見積もり: −10〜−23µs/save（`save-breakdown-design.md` の優先順位表 #3）。
