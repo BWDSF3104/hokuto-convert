@@ -59,6 +59,28 @@
 
 - depth 4 の model (a) 達成には step 約 28% 削減、depth 7 の model (b) 達成には step 約 72% 削減が必要。stage 2 変換は step 削減の主経路（1 関数あたり数 %）で、depth 7 は stage 2 単独では届かない見込みのため、load 削減（page-diff）と組み合わせる前提とする。
 
+## depth 4 残差の再算定（fixed2 実測: step 4,183・save 327・load 4,800 仮置き）
+
+| モデル | 式 | 必要 step 上限 | 残差削減量 |
+|---|---|---:|---:|
+| (a) load 除外 | 5×(step+save) ≤ 16,670 | 3,007µs | −1,176µs（−28.1%） |
+| (b) load 包含 | 4,800 + 5×(step+save) ≤ 16,670 | 2,047µs | −2,136µs（−51.1%） |
+| (b) load −2.7ms 後（page-diff 期待） | 2,100 + 5×(step+save) ≤ 16,670 | 2,587µs | −1,596µs（−38.1%） |
+
+save 1µs の削減は depth 4 の合計で 5µs 相当（step 1µs と等価）。
+
+## 候補ごとの寄与見積もり（depth 4）
+
+| 候補 | 対象指標 | 効果見積もり | depth 4 合計への寄与 | 検証手段 |
+|---|---|---|---|---|
+| stage 2 変換（`sub_001F6290` 等） | step | 関数別 exclusive 10.8%・影化で数 % | −100〜−300µs（推定） | judge step p50/p95 比較 |
+| stage 2 変換（`sub_0021D6F0` 等） | step | exclusive 9.0% | −100〜−200µs（推定） | judge step p50/p95 比較 |
+| page-diff base（`PS2X_PAGE_DIFF_BASE`） | load＋saveFull | load −~2.7ms 期待（未証明）／full −~2.9ms | load 側のみ効く（model b） | page-diff 再測 |
+| `iopSubsystem` delta 化 | save | delta −20〜−40µs | −100〜−200µs | `save-breakdown-114` 同レシピ比較 |
+| `vuInterpreter` dirty ゲート | save | −10〜−23µs | −50〜−115µs | `save-breakdown-114` 同レシピ比較 |
+
+depth 4 の model (a) 残差 −1,176µs は stage 2 変換を複数関数積み上げた上で save 削減を組み合わせた場合に到達圏。model (b) は page-diff の load 効果が前提条件。
+
 ## 差し替え待ち
 
 - unify fixed judge の step p50/p95・harness burst が出たら上表の現行値を差し替え、depth 4／7 の削減量を再算定する。

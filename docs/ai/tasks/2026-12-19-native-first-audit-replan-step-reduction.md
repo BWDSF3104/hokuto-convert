@@ -1297,6 +1297,12 @@ load 性能は未証明: OFF load p50 4,278–6,156µs（n=3–25）に対し ON
 - `stage2_convert_check.ps1` を変換済みコピーで dry-run（spill 監査＋transform precheck PASS・exit 0）・手順文書に「変換より先に監査しない」注記を追加。
 - backlog を棚卸し: 判断待ち④を `f2bc5729` 全ゲート PASS に更新・解決済み KI-40 サブ項目を除去・「page-diff 判定直後の投入順序」を P1 先頭に追加。
 
+#### 6.141 preconvert チェーン・depth 4 残差・ゲート一覧（2026-12-22・page-diff Off2 待ち）
+
+- 変換前 precheck 一覧を `docs/ai/tmp/stage2_preconvert_check.ps1`（spill 監査＋transform precheck＋等価性差分）として脚本化し、fixed2 変換済みコピーの staging dir（17 parts）で dry-run PASS（ドリフト 0）。part 単体スモークは live コピー後 `smoke_compile_part.ps1`。
+- `depth-budget-table.md` に depth 4 残差の再算定（model (a) −1,176µs・model (b) −2,136µs・load −2.7ms 後 −1,596µs）と候補ごとの寄与見積もり表を追加。
+- 検証ゲート一覧を `docs/ai/reference/verification-gates-inventory.md` に集約（実行順 9 段階・合格基準・関連文書）。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:
