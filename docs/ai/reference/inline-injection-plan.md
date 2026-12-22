@@ -10,10 +10,12 @@
 | 2 | `sub_001CE800_0x1ce800` | 647 | PASS（`sub_00127CA0`） | −20〜−80µs |
 | 3 | `sub_001CDBE0_0x1cdbe0` | 420 | PASS（`sub_0012B560`） | −20〜−60µs |
 | 4 | `sub_001B5EC0_0x1b5ec0` | 265 | PASS（`sub_0011FFD0`） | −10〜−40µs |
-| 5 | `sub_001CDB50_0x1cdb50` | 274 | 未試験（適格・`inlining_eligibility.py`） | −10〜−40µs |
-| 6 | `sub_00122CD0_0x122cd0` | 251 | 未試験 | −10〜−40µs |
-| 7 | `sub_0028EB00_0x28eb00` | 184 | 未試験 | −5〜−30µs |
-| 8 | `sub_001CCB40_0x1ccb40` | 156 | 未試験 | −5〜−30µs |
+| 5 | `sub_001CDB50_0x1cdb50` | 274 | PASS（`sub_001321A0`・part_001） | −10〜−40µs |
+| 6 | `sub_00122CD0_0x122cd0` | 251 | PASS（`sub_001342D0`・part_001） | −10〜−40µs |
+| 7 | `sub_0028EB00_0x28eb00` | 184 | PASS（`sub_0014E490`・part_002） | −5〜−30µs |
+| 8 | `sub_001CCB40_0x1ccb40` | 156 | PASS（`sub_0014A420`・part_002） | −5〜−30µs |
+
+適格 leaf 8 件はすべて試験変換で transform precheck・等価性ゲート PASS（direct_calls のみ −件数 明示・他 drift 0）。
 
 期待寄与は計画見積もりで、採用判定は judge step 実測のみ。1 件目は 1 呼び出し元で効果を確認し、効果が確認できたら同対象の全呼び出し元へ拡張する（各拡張も 1 part ずつ・ゲート順序は同じ）。
 
