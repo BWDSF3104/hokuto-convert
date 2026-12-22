@@ -1,5 +1,7 @@
 # 投入直前チェックリスト（2026-12-23・優先順位表の各候補）
 
+最終確認（2026-12-23・追加分2）: 候補 9 件すべてに「現行 live からの再構築」義務と停止条件（共通チェックの FAIL 取り消し・インライン化 1 件目の効果確認・pc-shadow pilot の停止条件・前候補 PASS 前提）が記載されていることを突合済み。stage 2 次点・予備・インライン化・pc-shadow は生成物変換のため再構築が必須で、scheduler delta・load probe はソース変更のためアンカー再確認が必須。
+
 優先順位は `depth-residual-candidate-priority.md`（1: `sub_00239440`・2: `sub_001F7AD0`・3: インライン化 1 件目・4: pc-shadow pilot・5: インライン化 2 件目以降・6: pc-shadow 次点・7: stage 2 予備・8: scheduler delta・9: load 診断 probe）。共通ルール: 長時間コマンドは `background_build.ps1 start`／`background_build_remote.ps1 -Detached` のみ・同期待ちしない・計測 run 中は計測に触れない・生成物変更は 1 part のみ・投入前に退避し mtime を更新する。
 
 ## 共通チェック（全候補）
