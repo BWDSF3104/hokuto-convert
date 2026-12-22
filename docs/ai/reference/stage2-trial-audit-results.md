@@ -44,6 +44,8 @@
 
 各投入の固定順序: live 適用（1 件のみ）→ `smoke_compile_part.ps1 -Part <NNN>` → dev precheck → force-rebuild（part014/part010/part008 profile・stale object 削除）→ judge（manifest 確認）→ harness delta/full → 2-seat verify（battle 成立・決定論・step 比較）。step 悪化時は 1 件取り消しして記録する。force-rebuild profile: part014・part010 は 2026-12-23 追加済み（`relay-profiles.json`・`.114` push 待ち）、part008 は既存。
 
+予備候補（preconvert PASS・効果は微小のため上位 4 件の後）: `sub_001E3480_0x1e3480`（part_007・reads 29・spills 4）・`sub_002920A0_0x2920a0`（part_014・reads 17・spills 0）。exclusive share は高いが関数本体が小さいため影化の絶対利得は数 µs 見込み。投入は step 残差が残る場合のみ。
+
 ## `sub_0028DAA0` 試験変換（2026-12-23 深夜・preconvert PASS）
 
 - part_014・direct 0・labels 43・reads 616・writes 240・spills 0・returns 15・loads 43。
