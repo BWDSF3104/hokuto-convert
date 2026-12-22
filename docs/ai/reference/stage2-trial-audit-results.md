@@ -31,6 +31,19 @@
 - 変換済みコピーで `stage2_preconvert_check.ps1`（spill 監査・transform precheck・等価性差分）を dry-run し PASS を確認済み（ドリフト 0）。
 - live コピー後は `smoke_compile_part.ps1 -Part <NNN>` → dev precheck → judge → harness 両モード → 2-seat verify の順。
 
+## 次点候補の試験変換結果整理（2026-12-23 深夜・すべて staging コピー上・live 未変更）
+
+投入順は spill 少ない順。いずれも `stage2_preconvert_check.ps1`（spill 監査・transform precheck・等価性ゲート）全 PASS・drift 0。
+
+| 投入順 | 関数 | part | reads | writes | direct | spills | blocks | spill 監査 | 等価性 drift |
+|---:|---|---|---:|---:|---:|---:|---:|---|---:|
+| 1 | `sub_0028DAA0_0x28daa0` | 014 | 616 | 240 | 0 | 0 | 43 | PASS（violations=0・spill markers=15） | 0 |
+| 2 | `sub_0023C8A0_0x23c8a0` | 010 | 469 | 248 | 57 | 57 | 124 | PASS（violations=0・spill markers=70） | 0 |
+| 3 | `sub_00239440_0x239440` | 010 | 1292 | 751 | 144 | 144 | 242 | PASS（violations=0・spill markers=183） | 0 |
+| 4 | `sub_001F7AD0_0x1f7ad0` | 008 | 1097 | 744 | 144 | 144 | 221 | PASS（violations=0・spill markers=252） | 0 |
+
+各投入の固定順序: live 適用（1 件のみ）→ `smoke_compile_part.ps1 -Part <NNN>` → dev precheck → force-rebuild（part014/part010/part008 profile・stale object 削除）→ judge（manifest 確認）→ harness delta/full → 2-seat verify（battle 成立・決定論・step 比較）。step 悪化時は 1 件取り消しして記録する。force-rebuild profile: part014・part010 は 2026-12-23 追加済み（`relay-profiles.json`・`.114` push 待ち）、part008 は既存。
+
 ## `sub_0028DAA0` 試験変換（2026-12-23 深夜・preconvert PASS）
 
 - part_014・direct 0・labels 43・reads 616・writes 240・spills 0・returns 15・loads 43。

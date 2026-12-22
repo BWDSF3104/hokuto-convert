@@ -28,8 +28,8 @@ stage 1 との性能差は無視できる水準。load p50 は fixed2 未再測�
 ## 4. リスクと戻し方
 
 - リスク: unify 生成物は stage 1 との差分が残る（entry エイリアス→`dispatchGuestBranch` 化）。性能影響は実測で確認済みだが、将来の変換で再発する可能性は `generated_equiv_gate` で継続監視する。
-- 戻し手順（実コマンド列）:
-  1. `pwsh -NoProfile -File docs/ai/tmp/install_unify_parts.ps1 -Restore`（`scratch/genproof_unify_backup_live` の stage 1 `d69fed95` を live generated へ復元）。
+- 戻し手順（実コマンド列・2026-12-23 訂正）:
+  1. `pwsh -NoProfile -File docs/ai/tmp/restore_stage1_parts.ps1`（pinned backup `scratch/genproof_unify_backup_live` の stage 1 `d69fed95` を live generated へ復元）。**`install_unify_parts.ps1 -Restore` は使わない**: 最新の `genproof_unify_backup_*` を時系列で拾い、現在は `838515bf`（fixed1・battle FAIL）になる。`install_unify_parts.ps1`（`-Restore` なし）も使わない: `scratch/genproof_unify_out`（`0738079b`・battle FAIL）を入れる。
   2. `python docs/ai/tmp/compute_aggregate.py scratch/vendor_unified/PS2Recomp/ps2xRuntime/src/runner/generated` で `d69fed95ba6ca02dbabf9104d5ea80c8a039bb5bb6d86459143b5e8dd4b998a6` を確認。
   3. `background_build.ps1 start` → `ninja_main_dev_noltcg.ps1 -Mode build`（dev precheck）。
   4. `background_build_remote.ps1 -Slug rollback_stage1_judge -Profile unified-release-ltcg-judge-114 -Detached`（manifest の vendor/generated/flagcheck を確認）。
@@ -58,18 +58,26 @@ stage 1 との性能差は無視できる水準。load p50 は fixed2 未再測�
 | judge 決定論 | PASS（`checksum_seat_compare` mismatch=0・3,002 frames） |
 | step 比較 | PASS（p50 4,183µs・stage 1 の 4,028µs と ±4% 以内） |
 
-### 実コマンド列
+上記は fixed2（`f2bc5729…`）の証拠。現行 live `8f37a60d…`（+ stage2 `sub_0021D6F0`）も harness 両モード・battle・決定論 PASS で確認済み（§6.168）。
 
-1. 判定結果を task ファイルに §6.15x として記録し、`decisions/` に既定化決定を記録する。
-2. live generated は既に unify ベース（2026-12-23 時点: `8f37a60d…` = fixed2 `f2bc5729…` + stage2 `sub_0021D6F0` 変換）のため差し替えは不要。aggregate を確認:
-   ```powershell
-   python docs/ai/tmp/compute_aggregate.py scratch/vendor_unified/PS2Recomp/ps2xRuntime/src/runner/generated
-   # -> 8f37a60d13a69000519d1aefa7f0dc9ab09f479c58fe18af909cd002148b7717
-   ```
-   等価性ゲート（live vs stage1 `d69fed95`・2026-12-23 確認）: PASS（cases +1・direct −3・checkpoint +1 の entry エイリアス差のみ・stage2 変換は drift 0）。既定化は生成物変更を伴わない宣言であり、ゲート一括脚本（`switch_verify_chain.ps1`）の等価性差分ゲートで確認済み。`vendor/new-ggpo` 同期はマイルストーン時。
-3. `vendor/new-ggpo/PS2Recomp` への同期はマイルストーン時に実施（同期方向: scratch（編集元）→ vendor/new-ggpo）。`vendor/unified` は凍結のまま変更しない。
-4. `current-task.tsv` の Next Action を stage 2 次候補／iop delta へ更新し、backlog の判断待ち④を決着済みへ移す。
-5. 戻し手順は §4 の実コマンド列（restore→aggregate 確認→dev precheck→judge→harness 両モード）。
+### 実コマンド列（生成物差し替えを伴わない宣言型切替・2026-12-23 更新）
+
+切替は生成物の差し替えを伴わない（live は既に unify ベース）。したがって `generated-switch-gate.md` の等価性差分ゲートで現行状態を確認するだけで十分であり、dev precheck→judge→harness の再実行は不要（stage2 `sub_0021D6F0` 投入時の全ゲート PASS で担保済み・§6.168）。
+
+```powershell
+# 1. 現行 live の等価性差分ゲート（stage 1 backup 基準・entry エイリアス差のみ許容）
+python tools/analysis/generated_equiv_gate.py scratch/vendor_unified/PS2Recomp/ps2xRuntime/src/runner/generated scratch/genproof_unify_backup_live --allow-count-drift "fixed2 f2bc5729 entry-alias dispatchGuestBranch drift (+1/-3/+1) plus stage2 sub_0021D6F0 shadow conversion (drift 0)"
+#    -> PASS（2026-12-23 確認済み）
+# 2. aggregate 確認
+python docs/ai/tmp/compute_aggregate.py scratch/vendor_unified/PS2Recomp/ps2xRuntime/src/runner/generated
+#    -> 8f37a60d13a69000519d1aefa7f0dc9ab09f479c58fe18af909cd002148b7717
+# 3. 暫定判断は decisions/2026-12-23-unify-default-on-provisional.md に記録済み。
+# 4. vendor/new-ggpo/PS2Recomp への同期はマイルストーン時（同期方向: scratch -> vendor/new-ggpo）。
+#    vendor/unified は凍結のまま変更しない。
+# 5. current-task.tsv の Next Action を stage 2 次候補／iop delta へ更新（task_manager 経由）。
+```
+
+戻し手順は §4 の実コマンド列（`restore_stage1_parts.ps1`→aggregate 確認→dev precheck→judge→harness 両モード）。
 
 ## 検証結果の置き場
 

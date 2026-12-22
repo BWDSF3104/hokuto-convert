@@ -59,15 +59,17 @@
 
 - depth 4 の model (a) 達成には step 約 28% 削減、depth 7 の model (b) 達成には step 約 72% 削減が必要。stage 2 変換は step 削減の主経路（1 関数あたり数 %）で、depth 7 は stage 2 単独では届かない見込みのため、load 削減（page-diff）と組み合わせる前提とする。
 
-## depth 4 残差の再算定（fixed2 実測: step 4,183・save 327・load 4,800 仮置き）
+## depth 4 残差の再算定（現行実測: step 4,183・save 327・load 3,900 Off・2026-12-23 更新）
+
+現行 live は `8f37a60d…`（fixed2 + stage2 `sub_0021D6F0` 変換）。`sub_0021D6F0` は harness 両モード PASS・battle・決定論 PASS だが verify step は menu フレーム支配で inconclusive・harness burst は fixed2 と等価（§6.168）のため、step ベースラインは fixed2 の 4,183µs のまま。load は page-diff 再測 Off の実測 3,900µs（§6.155・On は決定論崩壊で既定 OFF）。
 
 | モデル | 式 | 必要 step 上限 | 残差削減量 |
 |---|---|---:|---:|
 | (a) load 除外 | 5×(step+save) ≤ 16,670 | 3,007µs | −1,176µs（−28.1%） |
-| (b) load 包含 | 4,800 + 5×(step+save) ≤ 16,670 | 2,047µs | −2,136µs（−51.1%） |
-| (b) load −2.7ms 後（page-diff 期待） | 2,100 + 5×(step+save) ≤ 16,670 | 2,587µs | −1,596µs（−38.1%） |
+| (b) load 包含 | 3,900 + 5×(step+save) ≤ 16,670 | 2,227µs | −956µs（−22.9%） |
+| (b) load −2.7ms 後（旧 page-diff 期待・未実現） | 1,200 + 5×(step+save) ≤ 16,670 | 2,767µs | −416µs |
 
-save 1µs の削減は depth 4 の合計で 5µs 相当（step 1µs と等価）。
+save 1µs の削減は depth 4 の合計で 5µs 相当（step 1µs と等価）。model (b) の残差は load 実測値の採用により −2,136µs（4,800 仮置き時）から −956µs へ縮小した。残差の主因は step で、stage 2 変換の積み上げ（次点 4 候補とも preconvert PASS・実測待ち）と save 削減（iop delta 投入中・`vuInterpreter` 設計済み）の組み合わせで取りに行く。load 削減は page-diff 不採用後の診断 probe（`PS2X_LOAD_BASE_DIFF_PROBE`）で相違率を実測してから再判定する。
 
 ## 候補ごとの寄与見積もり（depth 4）
 
