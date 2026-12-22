@@ -24,6 +24,7 @@
 - `d69fed95`（stage 1）vs 自身: **PASS**（functions 5,599・noinline 1,767・cases 68,250）。
 - `0738079b`（unify・未修正）vs `d69fed95`: **FAIL**（168 件の説明不能差分: part_000 スタブ集合・noinline +3・case 欠落 165 関数）。
 - 修正版（スタブオーバーレイ＋case 補完）vs `d69fed95`: **PASS**（`--allow-count-drift` 明示下・cases +81・direct_calls +49・checkpoint_due +49）。
+- 修正版 2 世代（`ps2_syscalls::` スタブも復元・`f2bc5729…`）vs `d69fed95`: **PASS**（cases +1・direct_calls −3・checkpoint_due +1）。内訳は `sub_0010D280`／`sub_0010D290`／`sub_0010D2A0`／`sub_001124C8` の entry エイリアス直接呼び出しが生成器ネイティブの `dispatchGuestBranch` 形になったもの（挙動等価・性能最適化のみの差）で、説明可能な意図的差分として記録する。スタブ種別は `ps2_stubs`／`ps2_syscalls` の 2 名前空間が全てであり、ゲートは両方を hard gate する。
 
 ## 関連
 

@@ -28,7 +28,7 @@ from pathlib import Path
 
 HDR = re.compile(r"^(__declspec\(noinline\) )?void ((?:sub_|entry_)[0-9A-Fa-f]+_0x[0-9A-Fa-f]+)\(")
 CASE = re.compile(r"^\s*case (0x[0-9A-Fa-f]+u): goto label_([0-9A-Fa-f]+);")
-DIRECT_CALL = re.compile(r"^\s*(sub_[0-9A-Fa-f]+_0x[0-9A-Fa-f]+)\(rdram, ctx, runtime\);")
+DIRECT_CALL = re.compile(r"^\s*(?:sub_|entry_)[0-9A-Fa-f]+_0x[0-9A-Fa-f]+\(rdram, ctx, runtime\);")
 GUARD = re.compile(r"eeCheckpointDue\(8u\)")
 
 

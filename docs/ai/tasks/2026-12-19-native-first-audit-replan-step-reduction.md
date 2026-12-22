@@ -1217,6 +1217,12 @@ load 性能は未証明: OFF load p50 4,278–6,156µs（n=3–25）に対し ON
 - 直接呼び出し件数の関数単位差分（`diff_direct_calls.py`）で part_000 の 8 関数（`sub_00103538` 等）が stage 1 では `ps2_syscalls::InitThread` 等の syscall スタブ、unify ではフルボディであることを発見。stage 1 は `ps2_syscalls::` 12 件（スレッド/SIF/アラーム syscall）・fixed unify は 5 件のみ。
 - 修正: スタブ判定を `ps2_stubs::` に加えて `ps2_syscalls::` を含むよう拡張（`apply_stub_overlay.py`・`split_parts.py`・`generated_equiv_gate.py`・`gen_unify_verify.py`）。再構築版は gate PASS（cases/direct_calls/checkpoint_due とも +1 のみ・`--allow-count-drift` 明示）・aggregate `f2bc5729…`。`unify-fixed-verify-114`／`unify-fixed-probe-114` の GeneratedHash を更新・push。dev precheck 再実行中。
 
+#### 6.127 スタブ種別全数・ドリフト +1 の特定（2026-12-22・unify fixed2 judge 待ち）
+
+- **スタブ種別**: 生成物に現れるスタブ名前空間は `ps2_stubs`（stage 1: 148 件）／`ps2_syscalls`（12 件）の 2 種のみ。等価性ゲートは両方を hard gate 済み。実証: stage 1 vs 自身 PASS／旧 unify `0738079b` vs stage 1 **FAIL**（exit 1・168 件）／fixed2 `f2bc5729` vs stage 1 PASS。
+- **ゲートの DIRECT 正規表現バグ修正**: `entry_` プレフィックスの直接呼び出しを取りこぼしていたため baseline を 4 件過少計数していた。`(?:sub_|entry_)` に修正後、fixed2 のドリフトは cases +1・direct_calls −3・checkpoint_due +1 と判明。
+- **ドリフト +1 の内訳**: −3 は `sub_0010D280`／`sub_0010D290`／`sub_0010D2A0`／`sub_001124C8` の entry エイリアス直接呼び出しが生成器ネイティブ `dispatchGuestBranch` 形になったもの（挙動等価・性能最適化のみの差）で、説明可能な意図的差分として `generated-switch-gate.md` に記録。切替停止条件には該当しない。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:
