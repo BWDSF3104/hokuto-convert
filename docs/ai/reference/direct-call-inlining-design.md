@@ -18,11 +18,13 @@
 
 ## 対象選定基準（全て満たすもののみ）
 
-1. leaf 判定: own direct calls = 0・`eeCheckpointDue`/`dispatchGuestBranch`/`isStopRequested` を含まない（ブロック内遷移のみ）。
-2. 小規模: lines ≤ 150・GPR reads+writes ≤ 40。
+1. leaf 判定: own direct calls = 0。`dispatchGuestBranch` は `#if PS2X_STRICT_RETURN_DIAGNOSTICS` 条件内のみ許容（診断専用分岐は変換脚本が条件文とともにそのまま移植し、`return;` を `goto <inline_done>` へ置換する）。`eeCheckpointDue`/`isStopRequested` は pc/flag のみでインライン本文からそのまま呼べる。
+2. 小規模: lines ≤ 150。
 3. 高頻度: call sites ≥ 150・callers ≥ 50。
 4. 呼び出し元が shadow 変換済みでないこと（1 件目）— callee 本文の `GPR_*`/`SET_GPR_*` は ctx 直アクセスのまま移植でき、呼び出し境界の spill/reload が消える。
-5. 対象関数本体が `switch (ctx->pc)` のみで、内部 goto は同一関数内のラベルに限定されること（検証: 変換脚本がラベル集合を照合）。
+5. 対象関数本体の内部 goto は同一関数内のラベルに限定されること（検証: 変換脚本がラベル集合を照合）。
+
+選定脚本 `docs/ai/tmp/inlining_eligibility.py` で実測した適格 8 件（live `8f37a60d…`）: `sub_0020D340_0x20d340`（834 sites・part_009）・`sub_001CE800_0x1ce800`（647・part_006）・`sub_001CDBE0_0x1cdbe0`（420・part_006）・`sub_001CDB50_0x1cdb50`（274・part_006）・`sub_001B5EC0_0x1b5ec0`（265・part_006）・`sub_00122CD0_0x122cd0`（251・part_000）・`sub_0028EB00_0x28eb00`（184・part_014）・`sub_001CCB40_0x1ccb40`（156・part_006）。1 件目は `sub_0020D340` の非 shadow 呼び出し元 1 箇所から診断する。
 
 ## 期待寄与
 
@@ -32,7 +34,7 @@
 ## 診断 run（投入可能な状態）
 
 1. 静的選定: `python docs/ai/tmp/direct_call_analysis.py <parts_dir> --top 25` で基準 1〜3 を満たす対象を確認。
-2. 試験インライン（staging コピー上）: 対象 1 件を 1 呼び出し元 1 箇所のみ展開する変換脚本（`docs/ai/tmp/inline_leaf.py`・未実装・本設計の次工程）→ `stage2_preconvert_check.ps1` 相当（spill 監査は対象外・transform precheck・等価性ゲート drift 0）。
+2. 試験インライン（staging コピー上）: 対象 1 件を 1 呼び出し元 1 箇所のみ展開する変換脚本 `docs/ai/tmp/inline_leaf.py`（実装済み・2026-12-23）→ transform precheck・等価性ゲート（direct_calls −1 を明示理由で許容）。**試験結果**: `sub_0020D340_0x20d340` を `sub_001EA620_0x1ea620` の 1 呼び出し元へ展開し、transform precheck PASS・等価性ゲート PASS（functions/noinline/cases/checkpoint_due drift 0・direct_calls −1）。次工程は smoke compile（28daa0 judge 完了後・live 適用時）。
 3. `smoke_compile_part.ps1` → dev precheck → force-rebuild → judge → harness 両モード → 2-seat verify（battle・決定論・step 比較）。
 4. 診断判定: step p50 がベースライン（4,183µs）より悪化したら取り消し（下記）。1 呼び出し元で効果が見えたら全呼び出し元へ拡張する。
 
