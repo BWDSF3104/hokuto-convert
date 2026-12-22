@@ -40,6 +40,16 @@
 | 6 | 効果 | `save-breakdown-114` 同レシピ比較で delta 平均の改善を確認（現行 delta 210.5µs・remainder 117.0µs・`iopSubsystem` 53µs/save を基準） |
 | 7 | 既定 OFF | env 未設定／`0` で現行挙動と bit 一致（既定化は別途ユーザー判断） |
 
+## precheck 一覧（実装投入前）
+
+| # | precheck | 手段 | 合格基準 |
+|---|---|---|---|
+| 1 | 生成物不変 | `python docs/ai/tmp/compute_aggregate.py scratch/vendor_unified/PS2Recomp/ps2xRuntime/src/runner/generated` | `f2bc5729…` と一致 |
+| 2 | 変更範囲の限定 | `git diff --stat` | 上記 6 ファイルのみ |
+| 3 | dev precheck | `background_build.ps1 start` → `ninja_main_dev_noltcg.ps1 -Mode build` | exit 0 |
+| 4 | env 既定 OFF | コードレビュー＋`PS2X_IOP_DELTA` 未設定時の動作確認 | 現行挙動と bit 一致 |
+| 5 | 専用 harness profile | `tools/build/profiles/relay-profiles.json` に `PS2X_IOP_DELTA=ON` 固定 profile を追加 | live へ `push_profile_patch` 済み |
+
 ## 検証手順（脚本化・実行順固定）
 
 ```powershell

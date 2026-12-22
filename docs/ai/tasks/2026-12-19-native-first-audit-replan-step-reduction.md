@@ -1313,6 +1313,12 @@ load 性能は未証明: OFF load p50 4,278–6,156µs（n=3–25）に対し ON
 
 `docs/ai/rules/procedure-safety-checklist.md` を起票: (1) 3 工程以上・生成物切替・既定化・設計確定を含むタスクは着手時に分解・順序・完了条件を `todowrite`／記録へ残す（単発確認・小修正は対象外）。(2) ジョブ投入報告には「並行作業：内容／なし（理由）」を必須。(3) precheck は機械検証できる部分を脚本化・同種失敗 2 回目で再投入停止し原因分類。(4) 生成物切替・既定化前に harness 両モード・battle 成立・等価性差分・judge 決定論・step 比較の通過を必須。現在の作業は停止しない。
 
+#### 6.143（補記）判断6要素・precheck 一覧（2026-12-22・page-diff Off2 待ち）
+
+- `unify-default-on-decision-draft.md` を判断6要素（何を決めるか・選択肢・根拠実測・リスクと戻し方・決めない場合に止まるもの・推奨: 既定化）で最終化。
+- `iop-subsystem-delta-draft.md` に precheck 一覧（生成物不変・変更範囲限定・dev precheck・env 既定 OFF・専用 harness profile）を追加。
+- stage 2 検証チェーン脚本（`stage2_preconvert_check.ps1`）を再 dry-run し出力形式を確定（spill 監査・transform precheck・等価性差分 PASS・ドリフト 0）。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:
