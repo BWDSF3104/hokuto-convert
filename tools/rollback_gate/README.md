@@ -1,6 +1,6 @@
 # ロールバック回帰ゲート
 
-インプロセス harness（ネットワーク・GGPO セッション非依存）が日常の回帰ゲート、GGPO 実セッション確認は節目のみ（task §6.113 以降）。
+インプロセス harness（ネットワーク・GGPO セッション非依存）が日常の回帰ゲート、GGPO 実セッション確認は節目のみ（task §6.113 以降）。生成物切替時の投入順序全体は `docs/ai/reference/generated-switch-gate.md`（等価性差分ゲート→dev precheck→judge→harness→battle 成立→決定論→性能比較）。
 
 ## 構成
 

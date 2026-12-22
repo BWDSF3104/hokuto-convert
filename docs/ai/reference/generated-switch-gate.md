@@ -1,0 +1,28 @@
+# 生成物切替ゲート（恒久手順・2026-12-22）
+
+生成物（`ps2xRuntime/src/runner/generated` の 17 parts）を切り替える作業の必須ゲート。由来は unify `0738079b` 回帰: スタブ差分 100 件と再エントリ case 欠落 165 関数が harness を素通りし、2-seat verify で初めて `inBattle=0` が捕まった（§6.116）。本手順は既定ON化・生成物切替・generator 変更のたびに適用する。
+
+## 投入順序（fail-fast・順序の省略不可）
+
+1. **等価性差分ゲート**（切替前・必須）: `python tools/analysis/generated_equiv_gate.py <new_dir> <baseline_dir>`。関数集合・スタブ集合・再エントリ case 充足・noinline 件数を hard gate し、checkpoint_due／direct-call 件数のドリフトは `--allow-count-drift "<理由>"` の明示が必要。**説明できない差分が 1 件でもあれば切替を止める**（「候補」として残したまま次工程へ進まない）。
+2. **変換 precheck**: 対象 part ごとに `transform_precheck.py` → `smoke_compile_part.ps1`（`docs/ai/rules/transform-precheck-rule.md`）。
+3. **dev precheck**: `ninja_main_dev_noltcg.ps1 -Mode build`（`background_build.ps1 start` 経由）。
+4. **judge ビルド**（`.114`・`unified-release-ltcg-judge-114`）: manifest（vendor head・generated hash・flagcheck）実確認。
+5. **harness ゲート**: `rb-harness-114`（delta）＋ `rb-harness-full-114`（full）。exit 0・全 depth サンプル・`first_mismatch_frame=-1`（`tools/rollback_gate/README.md`）。
+6. **battle 成立ゲート**: 2-seat オンライン verify（`unify-verify-114` 等）→ `python docs/ai/tmp/verify_battle_established.py <seat1_err.log> <seat2_err.log>`。`inBattle=1`・step/save/load `n>0`・`[ggpo:state-checksum]` >0 を必須とする。harness PASS だけではセッション層の battle 未成立を検出できない。
+7. **決定論ゲート**: `python docs/ai/tmp/checksum_seat_compare.py <seat1> <seat2>` で seat 間 mismatch=0（battle 未成立時は checksum が 0 件になるため、6 を先に通す）。
+8. **性能比較**: 同レシピの step p50/p95 を基準生成物と比較し、悪化がないことを確認。
+9. **既定化の判断**: 1〜8 すべて PASS した上で、既定化は都度ユーザー判断。
+
+## 実証（2026-12-22）
+
+- `d69fed95`（stage 1）vs 自身: **PASS**（functions 5,599・noinline 1,767・cases 68,250）。
+- `0738079b`（unify・未修正）vs `d69fed95`: **FAIL**（168 件の説明不能差分: part_000 スタブ集合・noinline +3・case 欠落 165 関数）。
+- 修正版（スタブオーバーレイ＋case 補完）vs `d69fed95`: **PASS**（`--allow-count-drift` 明示下・cases +81・direct_calls +49・checkpoint_due +49）。
+
+## 関連
+
+- 静的検証の補助: `docs/ai/tmp/gen_unify_verify.py <parts_dir> [template_dir]`（noinline・スタブ件数・case 充足）。
+- unify 修正設計: `docs/ai/reference/unify-fix-design.md`。
+- harness／battle 成立ゲートの詳細: `tools/rollback_gate/README.md`。
+- 二分手順（回帰発生時）: `docs/ai/reference/unify-battle-bisect-procedure.md`。

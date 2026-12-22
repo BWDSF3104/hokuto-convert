@@ -2,7 +2,7 @@
 
 **Status**: 進行中（generator 一本化は区切りで停止・実ロールバック検証最優先（2026-12-22 ユーザー指摘））
 **Date**: 2026-12-19
-**Next Action**: harness judge 合格後: generator 一本化 judge→stage 2（exclusive 実測→1 件変換→spill監査＋harness＋judge）→page-diff 再測→depth 再算定。harness（tools/rollback_gate）は既定ON化・生成物切替の必須ゲート。
+**Next Action**: fixed unify precheck PASS確認→judge→harness delta/full→battle成立ゲート→決定論→step比較。生成物切替は generated-switch-gate.md 順序必須。
 
 ## 意図 / 背景
 
@@ -1162,6 +1162,12 @@ load 性能は未証明: OFF load p50 4,278–6,156µs（n=3–25）に対し ON
 - **unify 修正設計**（`docs/ai/reference/unify-fix-design.md`）: 原因は生成器差ではなく後処理の欠落。1) スタブ置換オーバーレイを `split_parts.py` に組み込む（template ボディに `ps2_stubs::` があれば combined に関係なく template 採用。現行は `name not in by_name` のみで 100 件がフルボディ化）。2) 再エントリ case 補完を新脚本 `apply_entry_case_augment.py` で union。3) `gen_unify_verify.py` 第 2 引数でスタブ件数一致・case 充足・noinline 1,767 を hard gate 化（現行 unify 出力で part_000 スタブ 15 vs 115・case 欠落 165 関数で FAIL を確認）。
 - **save 優先順位表**（`docs/ai/reference/save-breakdown-design.md` 更新）: 絶対効果基準で 1) page-diff base（full −~2.9ms・再測が先行条件）2) iopSubsystem delta 化（delta −20〜−40µs）3) vuInterpreter dirty ゲート（−10〜−23µs）4) checksum 計測分離（効果なし・ゼロリスク）。全実装は harness 両モード＋battle 成立ゲート＋同レシピ `PS2X_SAVE_PROFILE` 合格条件。
 - **page-diff 再測の最終確認**: profile `pagediff-remeasure-off-114`／`-on-114`・脚本・alt スクリプト（1 フレーム交互・24000 frames）配置済み。脚本に manifest チェック（vendor prefix・flagcheck）と Off 明示（`PS2X_PAGE_DIFF_BASE=0`）を追加し再配置・SHA256 一致。合格条件は設計文書どおり（load n≥100・base n≥30／seat・ON vs OFF base avg／load p50・seat mismatch=0）。judge 空き次第投入可。
+
+#### 6.118 生成物等価性差分ゲートの恒久化（2026-12-22・ユーザー指示）
+
+- **正規ツール** `tools/analysis/generated_equiv_gate.py`（切替前に必須）: 関数集合・スタブ集合（`ps2_stubs::`）・再エントリ case 充足・noinline 件数を hard gate し、checkpoint_due／direct-call 件数のドリフトは `--allow-count-drift "<理由>"` の明示が必要。説明できない差分が 1 件でもあれば fail-fast（「候補」として残さない）。
+- **投入順序の正典** `docs/ai/reference/generated-switch-gate.md`: 等価性差分ゲート→変換 precheck→dev precheck→judge→harness（delta/full）→battle 成立ゲート→決定論→性能比較→既定化判断（都度ユーザー判断）。`generator-unification-procedure.md` と `tools/rollback_gate/README.md` から参照。`current-task.tsv` の Next Action にも明記。
+- **実証**: `d69fed95` vs 自身 PASS（functions 5,599・noinline 1,767）／`0738079b` vs `d69fed95` **FAIL**（168 件: スタブ集合・noinline +3・case 欠落 165 関数）／修正版（スタブオーバーレイ＋case 補完）vs `d69fed95` PASS（`--allow-count-drift` 明示・cases +81・direct_calls +49・checkpoint_due +49）。修正版は live へ投入済みで dev precheck 進行中。
 
 ## Verification
 

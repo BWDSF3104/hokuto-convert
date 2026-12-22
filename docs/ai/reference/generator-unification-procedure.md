@@ -11,6 +11,7 @@
 
 ## 手順（脚本化）
 
+0. **等価性差分ゲート（切替前・必須）**: `python tools/analysis/generated_equiv_gate.py <new_dir> <baseline_dir>`（`docs/ai/reference/generated-switch-gate.md`）。説明できない差分が 1 件でもあれば次工程へ進まない。
 1. **生成**: `docs/ai/tmp/genproof_run_multi.ps1`（skip2 config・VS bundled CMake 3.31・Ninja + `vcvars64.bat`・`-DFMT_UNICODE=OFF`・build-dir のみ toml11 `/utf-8` パッチ `docs/ai/tmp/patch_toml11_utf8.py`）で combined `ps2_recompiled_functions.cpp` を生成する。
 2. **分割**: `python docs/ai/tmp/split_parts.py <combined.cpp> <template_parts_dir> <out_dir>` で 17 parts 化。template は現行 `scratch/vendor_unified/PS2Recomp/ps2xRuntime/src/runner/generated`（47 件の手書き stub 置換を template から carry over する）。
 3. **ポスト生成 transform**（現行パイプラインと同順序）: `apply_direct_call_transform_notiming.py` → `apply_noinline.py` → `strip_noinline_nonfp.py` → `strip_label_hit.py`（part_013 のみ）。
