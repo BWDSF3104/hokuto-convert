@@ -1199,6 +1199,12 @@ load 性能は未証明: OFF load p50 4,278–6,156µs（n=3–25）に対し ON
 - **page-diff default-ON 判断草案**（`docs/ai/reference/pagediff-default-on-decision-draft.md`）: 既存実測（決定論 PASS・load 効果未証明）・再測レシピ・合格条件・戻し方（`PS2X_PAGE_DIFF_BASE=0` 即時復帰）を 1 文書に集約。判断自体は再測後・既定化はユーザー判断。
 - **depth 予算表**（`docs/ai/reference/depth-budget-table.md`・`depth_recalc.py` STEP 4,020 更新）: 現行 step 4,020／save 320／load 4,800 で depth 4 は model (a) −1,006µs・model (b) −1,966µs、depth 7 は (a) −2,256µs・(b) −2,856µs が必要。unify fixed judge 数値が出たら差し替える。
 
+#### 6.124 fixed unify 検証脚本の最終確認・stage 2 試作・save 計測安全性（2026-12-22・unify fixed judge 待ち）
+
+- **fixed unify 検証順序**: harness（`rb-harness-114` delta → `rb-harness-full-114`）→ `unify-fixed-verify-114`（`unify_verify_114.ps1`・GeneratedHash `838515bf…`・Tag `unify_fixed`・profile live 130）→ `verify_battle_established.py` → `checksum_seat_compare.py` → step p50/p95 を stage 1 基準（4,028/4,019µs）と比較。fixed unify aggregate は `compute_aggregate.py` で算出（stage 1 backup は d69fed95 で再現確認）。
+- **stage 2 試作**: `apply_gpr_shadow.py` は既に `<part_file> <function_name>` 引数化済み。コピー（`docs/ai/tmp/stage2_trial_part_008.cpp`）で `sub_001F6290_0x1f6290` 変換を試行: reads 64・writes 40・spills 9・returns 2・loads 11・`audit_shadow_spill.py` PASS（blocks 11・calls 9・violations 0）。live への適用は exclusive 実測と judge 検証の後。
+- **save 計測安全性**: `PS2X_SAVE_PROFILE` は `static const bool` キャッシュで env 未設定時は 1 bool チェックのみ・ダンプは終了時 1 回（`ps2_frame_prof.h:63`・`.cpp:114`）。`PS2X_REMAINDER_PROF` 未設定/0 はアロケーションなし・既定挙動 bit-identical（`ps2_runtime.cpp:6165`）。ヘッダコメントの「judgment build 前に除去」は陳腐化した記述で、現行は env ゲートで無効化される。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:
