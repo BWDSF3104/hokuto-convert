@@ -1423,6 +1423,13 @@ stale object 削除後の復旧 judge（`stage2_1f6290_revert_judge4`・exe 22:4
 - 次点候補 `sub_0028DAA0` の試験変換（コピー・spills 0・監査・precheck PASS）を仕上げる。
 - load 削減の代替方式を `docs/ai/reference/load-reduction-alternative-design.md` に起票（dirty fraction 0.0355・anchor 差分適用＋sanity check／フォールバック・`PS2X_LOAD_DELTA_PAGES` 既定 OFF）。
 
+#### 6.164 並行作業キュー追加分（2026-12-23・stage 2 judge 待ち）
+
+- Glimmer 対応は Common_Operations `786aa36` で完了・DryRun 検証済み（本作業は完了確認のみ）。
+- `unify-default-on-decision-draft.md` を外部精査用自己完結版に更新（背景・判断6要素・切替前ゲート通過状態）。
+- `save-breakdown-design.md` に iop delta 以外の候補（変更範囲・効果・合格基準・寄与順）を追記。
+- 生成物切替用ゲート一括脚本 `docs/ai/tmp/switch_verify_chain.ps1` を整備（等価性ゲート＋ドリフト理由引数・dry-run PASS・fail-fast 確認）。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:

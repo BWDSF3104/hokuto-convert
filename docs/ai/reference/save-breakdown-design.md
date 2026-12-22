@@ -49,6 +49,18 @@
 | 3 | `vuInterpreter` dirty ゲート | save（remainder 29µs/save） | −10〜−23µs | −50〜−115µs |
 | 4 | checksum の計測分離 | 報告のみ | 性能効果なし | 0 |
 
+page-diff は §6.155 の再測で load p50 悪化＋決定論崩壊が判明し、既定 OFF 維持に決着済み（候補 1 は不採用）。以下は iop delta 以外の候補の変更範囲と合格基準。
+
+### iop delta 以外の候補（変更範囲・合格基準）
+
+| 候補 | 変更範囲 | 効果見積もり | 合格基準 |
+|---|---|---|---|
+| `vuInterpreter` dirty ゲート | `ps2_vu1.h`／`ps2_vu1_core.cpp` 等 4 ファイル・`PS2X_VU_DELTA` 既定 OFF | −10〜−23µs/save | harness 両モード PASS・battle 成立・決定論 mismatch=0・`save-breakdown-114` 同レシピ改善（設計: `vu-interpreter-dirty-gate-draft.md`） |
+| `scheduler` delta 化 | `m_eeScheduler->saveState` 呼び出し箇所・scheduler の dirty フラグ | −5〜−10µs/save（remainder 10µs/save） | 同上（効果が小さいため iop/vu 後に優先度低） |
+| `vuCodeData`／`rpcSifAudio` | 各 capture 関数への dirty ゲート | 合計 −10µs/save 以下 | 同上（効果が小さいため最後） |
+| `scratchpad`／`ioRegisters` | 各 capture 関数 | 合計 −4µs/save | 効果が小さいため見送り候補 |
+| checksum の計測分離 | `[ggpo:timing] save` の計測範囲を save 本体と checksum に分離 | 性能効果なし（報告の誤解釈防止） | 観測のみ・決定論影響なし |
+
 - anchor（`PS2X_GGPO_BASE_INTERVAL` 既定 60／anchor 32）間隔の変更は save 削減そのものではなく load 頻度とのトレードオフのため候補表に含めない（load 側で別途評価）。
 - 候補 1 の効果は load 側の再測（`pagediff-remeasure-off-114`／`-on-114`）が先行条件。save 側だけ先行実装しない。
 
