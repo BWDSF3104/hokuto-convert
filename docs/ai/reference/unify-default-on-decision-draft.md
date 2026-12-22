@@ -45,8 +45,25 @@ stage 1 との性能差は無視できる水準。load p50 は fixed2 未再測�
 
 ## 7. 既定化した場合の切替手順（暫定判断で進める前提）
 
-1. 本文書の判定結果を task ファイルに §6.15x として記録し、`decisions/` に既定化決定を記録する。
-2. live generated は既に `f2bc5729…`（fixed2）のため差し替えは不要。stage 2 変換等の後続作業は fixed2 上で進める。
+### 切替前ゲートの通過状態（2026-12-23 確認）
+
+| ゲート | 状態 |
+|---|---|
+| harness delta | PASS（`unify_fixed2_harness_delta`・d1 7,524.4µs） |
+| harness full | PASS（`unify_fixed2_harness_full`・d1 5,256µs） |
+| battle 成立 | PASS（`unify-fixed-verify-114`・両 seat `inBattle=1`） |
+| 等価性差分 | PASS（`generated_equiv_gate`・ドリフト +1/−3/+1・entry エイリアス差として説明済み） |
+| judge 決定論 | PASS（`checksum_seat_compare` mismatch=0・3,002 frames） |
+| step 比較 | PASS（p50 4,183µs・stage 1 の 4,028µs と ±4% 以内） |
+
+### 実コマンド列
+
+1. 判定結果を task ファイルに §6.15x として記録し、`decisions/` に既定化決定を記録する。
+2. live generated は既に `f2bc5729…`（fixed2）のため差し替えは不要。aggregate を確認:
+   ```powershell
+   python docs/ai/tmp/compute_aggregate.py scratch/vendor_unified/PS2Recomp/ps2xRuntime/src/runner/generated
+   # -> f2bc57299484062c07b917b2e4fb77307455cae024f0d52d9ec5ec474a1f7291
+   ```
 3. `vendor/new-ggpo/PS2Recomp` への同期はマイルストーン時に実施（同期方向: scratch（編集元）→ vendor/new-ggpo）。`vendor/unified` は凍結のまま変更しない。
 4. `current-task.tsv` の Next Action を stage 2 次候補／iop delta へ更新し、backlog の判断待ち④を決着済みへ移す。
 5. 戻し手順は §4 の実コマンド列（restore→aggregate 確認→dev precheck→judge→harness 両モード）。

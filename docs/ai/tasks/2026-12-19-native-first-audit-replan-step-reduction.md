@@ -1416,6 +1416,13 @@ stale object 削除後の復旧 judge（`stage2_1f6290_revert_judge4`・exe 22:4
 - `depth-budget-table.md` に `sub_001F6290` 棄却の実測更新（ベースラインは fixed2 step 4,183µs のまま・影化は関数ごとに個別判定）を反映。
 - backlog の stale 参照なし（判断待ち④は `f2bc5729` 全ゲート PASS・投入順序表は現行と整合）。
 
+#### 6.163 並行作業キュー消化（2026-12-23・stage 2 judge 待ち）
+
+- iop delta: judge 同期と競合するため実装は設計・precheck までで停止（`IopEmulator::captureState` L1007 の sub-captureState 伝播・`IopMemory` dirty ビットを実装開始条件として記録）。
+- unify 既定化: 切替手順を実コマンド列＋切替前ゲート通過状態（全 6 項目 PASS）で明記。
+- 次点候補 `sub_0028DAA0` の試験変換（コピー・spills 0・監査・precheck PASS）を仕上げる。
+- load 削減の代替方式を `docs/ai/reference/load-reduction-alternative-design.md` に起票（dirty fraction 0.0355・anchor 差分適用＋sanity check／フォールバック・`PS2X_LOAD_DELTA_PAGES` 既定 OFF）。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:

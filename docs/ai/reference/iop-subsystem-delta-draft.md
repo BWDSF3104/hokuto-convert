@@ -90,6 +90,12 @@ python docs/ai/tmp/analyze_save_prof.py <summary.txt>
 
 レビュー基準: (1) full/base は従来どおり全保持、(2) dirty フラグは保存・復元しない、(3) `PS2X_IOP_DELTA` OFF は現行と bit 一致、(4) 生成物不変。
 
+## 実装開始条件（2026-12-23）
+
+- judge（`stage2_21d6f0_judge`）完了後に対象ツリーへ適用する。judge 実行中の `scratch/vendor_unified` 編集は sync 競合のため禁止。
+- 実装範囲: `IopEmulator::captureState`（`iop_emulator.cpp` L1007）の各 sub-captureState（memory・kernel・cdvd・rpc・intrman・timrman・ioman・imports）への dirty ゲート伝播。`IopMemory` のページ書き込み経路に dirty ビット設定を追加する。
+- 生成物（`generated/`）は変更しないため、変換投入とは独立に進められる。
+
 ## リスク
 
 - dirty フラグの取りこぼしは restore 不整合（決定論崩壊）につながるため、harness 両モード＋決定論を必須とする。取りこぼしが疑われる場合は即時 OFF に戻す。
