@@ -1211,6 +1211,12 @@ load 性能は未証明: OFF load p50 4,278–6,156µs（n=3–25）に対し ON
 - **unify fixed online probe**: `rollback_probe_114.ps1`（delay 0・交互入力・target 12,000・rollback 分布出力）に `GeneratedHash` ピンを追加し、profile `unify-fixed-probe-114`（`838515bf…`）を追加・push（live 131）。脚本再配置・SHA256 一致（`31EBD11D…`）。
 - **backlog 棚卸し**: 完了済み 2 件（jump-in 欠落系統・dynamic dispatch ledger）と解消した `.114 seat launcher サイレント終了`（2026-12-22 の `unify_verify`／`stage1_verify` で .114 両 seat が `inBattle=1`・loop end 8,500 到達で再現せず）を削除。判断待ち一覧を現状化（PGO BLOCKED・ホールパンチ・stall 乖離・unify fixed 既定化を残し、決着済みは除外）。残存は P0 休眠 3 件（R004×2・R006）＋P1 判断待ち 1 件＋P2 3 件。
 
+#### 6.126 fixed unify でも inBattle=0: syscall スタブ欠落（`ps2_syscalls::`）が第二の原因（2026-12-22）
+
+- スタブオーバーレイ＋case 補完版（`838515bf`）でも harness は delta/full PASS・load hash は stage 1 と同一（`0xd76f72c411ce136a`）なのに 2-seat verify で `inBattle=0`。同一失敗の再現のため原因分類に切り替え（harness は戦闘スナップショットから `step()` 直接駆動で post-load の実行差を検出できない）。
+- 直接呼び出し件数の関数単位差分（`diff_direct_calls.py`）で part_000 の 8 関数（`sub_00103538` 等）が stage 1 では `ps2_syscalls::InitThread` 等の syscall スタブ、unify ではフルボディであることを発見。stage 1 は `ps2_syscalls::` 12 件（スレッド/SIF/アラーム syscall）・fixed unify は 5 件のみ。
+- 修正: スタブ判定を `ps2_stubs::` に加えて `ps2_syscalls::` を含むよう拡張（`apply_stub_overlay.py`・`split_parts.py`・`generated_equiv_gate.py`・`gen_unify_verify.py`）。再構築版は gate PASS（cases/direct_calls/checkpoint_due とも +1 のみ・`--allow-count-drift` 明示）・aggregate `f2bc5729…`。`unify-fixed-verify-114`／`unify-fixed-probe-114` の GeneratedHash を更新・push。dev precheck 再実行中。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:

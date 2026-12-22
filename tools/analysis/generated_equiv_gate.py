@@ -51,7 +51,7 @@ def split_functions(text: str):
 
 
 def is_stub(body):
-    return any("ps2_stubs::" in ln for ln in body)
+    return any("ps2_stubs::" in ln or "ps2_syscalls::" in ln for ln in body)
 
 
 def cases_of(body):
