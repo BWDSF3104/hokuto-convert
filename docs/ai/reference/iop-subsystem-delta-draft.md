@@ -103,7 +103,7 @@ python docs/ai/tmp/analyze_save_prof.py <summary.txt>
 - [x] 変更範囲（6 ファイル）・合格基準・precheck 一覧を確定
 - [x] 専用 harness profile（`iop-delta-harness-114`／`-full-114`）を live へ push 済み
 - [x] `iop_delta_precheck.ps1` の dry-run PASS
-- [ ] 実装（`IopEmulator::captureState` の sub-captureState への dirty ゲート伝播）— 専用セッションで実施
+- [x] 実装（2026-12-23 深夜・nested `7d5f6b9`）: 対象は kernel・rpc・intrman・timrman・ioman・imports・moduleManager のみ。dirty フラグは入口で立て capture で消す過剰近似方式（取りこぼしは性能のみ）。memory/cdvd/modules は既存機構のまま。変更は ps2xIOP 18 ファイルのみ・generated/ps2_runtime 不変。skip は `IopEmulatorSnapshot::deltaSkipMask`／`IopStateSnapshot::moduleManagerSkipped` に記録し、restore はスキップ bit のみ live 継承。
 - [ ] dev precheck → judge → harness 両モード（ON）→ 2-seat verify（battle・決定論・step）→ `save-breakdown-114`（ON）＋解析
 
 ## リスク

@@ -36,3 +36,15 @@
 
 - dirty リストの取りこぼしは restore 不整合につながるため、sanity check＋フォールバックを必須とする。決定論 FAIL 時は即時 OFF に戻す。
 - 既定化は別途ユーザー判断。
+
+## 具体化（2026-12-23 深夜・チェーン契約の再確認による）
+
+`ggpo_session.cpp` の load チェーン（L1495–1583）は base を最初に `loadState` で全量復元してから delta を順次適用する。base ロード時点の live rdram は現在の先行フレーム状態であり、直前の base と一致する保証がない。したがって「dirty ページのみ上書き」は base 間差分では成立せず、`PS2X_PAGE_DIFF_BASE` の決定論崩壊（§6.155）はこの契約違反が主因と判定する。shadow バッファ方式（save 時に 32MB 二重コピー＋ロード時に全ページ比較）も比較コストが memcpy と同程度で利得がない。
+
+実装可能な候補は **診断のみ**（挙動不変）に限定する:
+
+1. `PS2X_LOAD_BASE_DIFF_PROBE`（既定 OFF・cached bool・`loadState` の full 経路のみ）: full memcpy の直前に、live rdram と `in.rdram` を 4KB ページ単位で `memcmp` し、相違ページ数・率・memcmp 所要時間・memcpy 所要時間を `[load-base-diff-probe]` でログする。書き込みは従来どおり全量 memcpy（probe は観測のみ）。
+2. 診断 run: `pagediff-remeasure-off-114` と同レシピで probe ON のみ差し替え、base n≥30／seat を確保して相違率を実測する。
+3. 判定: 相違率が 90% 超なら page 単位の部分上書きは原理的に無効と確定し、load 削減は delta チェーン側（`loadStateDelta` の remainder スキップ既存機構）と save 側に集中する。90% 未満でも live==直前 base の不変条件がないため、部分上書き実装は行わず、相違ページが「直近の delta 適用で書き換えられたページ集合」と一致するか別途検証するまで保留する。
+
+検証: dev precheck → judge → probe ON の診断 run（決定論は probe 不在時の同レシピ verify で担保・probe は read-only）→ 相違率の記録。

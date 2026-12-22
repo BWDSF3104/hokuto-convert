@@ -31,6 +31,12 @@
 - 変換済みコピーで `stage2_preconvert_check.ps1`（spill 監査・transform precheck・等価性差分）を dry-run し PASS を確認済み（ドリフト 0）。
 - live コピー後は `smoke_compile_part.ps1 -Part <NNN>` → dev precheck → judge → harness 両モード → 2-seat verify の順。
 
+## `sub_0028DAA0` 試験変換（2026-12-23 深夜・preconvert PASS）
+
+- part_014・direct 0・labels 43・reads 616・writes 240・spills 0・returns 15・loads 43。
+- `stage2_preconvert_check.ps1` 全 PASS: spill 監査 violations=0・transform precheck PASS・等価性 drift 0。
+- 投入順: iop delta judge/harness 完了後に live 適用 → smoke_compile → dev precheck → force-rebuild-part014 → judge → harness 両モード → verify。
+
 ## `sub_001F6290` の投入結果（2026-12-22・結論保留）
 
 - 変換版 judge（generated `fc813652…`）は harness 両モード PASS・決定論 mismatch=0・battle 成立だったが、2-seat verify の step p50 が 10,340/10,354µs とベースライン（4,183/4,184µs）から 2.5 倍の回帰に見えた。
