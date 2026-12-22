@@ -14,7 +14,7 @@
 | `PS2X_SPU2_RAM_SAVE_SKIP` | 2026-12-20 ユーザー決定 | SPU2 RAM save 省略 | `PS2X_SPU2_RAM_SAVE_SKIP=0` | `iop_spu2.cpp:13` コメント |
 | `PS2X_IOP_RAM_PAGE_DIFF` | 2026-12-20 ユーザー決定（暫定） | dirty 4KB ページのみコピー（battle window p99=46/512 ページ） | `PS2X_IOP_RAM_PAGE_DIFF=0` | `iop_memory.h:97`／`iop_memory.cpp:46` コメント |
 | `PS2X_EE_LAZY_FLUSH`（C1） | 2026-12-16 採用（`decisions/2026-12-16-c1-adoption-default-on.md`） | wall 0.95±0.16ms/F・決定論ゲート PASS | `PS2X_EE_LAZY_FLUSH=0`（legacy probe 挙動・`EeScheduler.cpp:100-112` で確定） | decision 2026-12-16・task 2026-12-15-perf-investigation |
-| `PS2X_IOP_DELTA` | **暫定 2026-12-23・適用済み（nested `e69dd7d`・judge 進行中・朝の最終確認待ち）** | `iopSubsystem` 53→37.5µs・remainder 117.0→83.0µs・saveDelta 210.5→96.0µs（§6.171） | `PS2X_IOP_DELTA=0`（即時・bit 一致）／恒久戻しは `git revert e69dd7d` | `decisions/2026-12-23-iop-delta-default-on-provisional.md`・`reference/iop-delta-default-on-verdict-branch.md`・§6.171 |
+| `PS2X_IOP_DELTA` | **既定 ON 採用（§6.174・nested `e69dd7d`・全ゲート PASS・朝の記録確定待ちのみ）** | `iopSubsystem` 53→37.5µs・remainder 117.0→83.0µs・saveDelta 210.5→96.0µs（§6.171）・env 未設定 save-breakdown で saveDelta 102/103µs・`iopSubsystem` 41/40µs 再確認（§6.174） | `PS2X_IOP_DELTA=0`（即時・bit 一致）／恒久戻しは `git revert e69dd7d` | `decisions/2026-12-23-iop-delta-default-on-provisional.md`・`reference/iop-delta-default-on-verdict-branch.md`・§6.171・§6.174 |
 
 ## 既定 OFF（presence・ON のみ有効・既定化しない）
 

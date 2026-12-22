@@ -46,13 +46,13 @@
 | depth 7 | 1,890µs | −2,293µs（−54.8%） | 1,402µs | −2,781µs（−66.5%） |
 
 - depth 4 の model (a) 達成には step 約 25% 削減、model (b) 達成には step 約 44% 削減が必要。depth 7 は stage 2・pc-shadow・インライン化の積み上げでも届かない見込みのため、load 削減（診断 probe の帰属分析次第）と組み合わせる前提とする。
-- iop delta 既定 ON 判定中（nested `e69dd7d`・judge 進行中）。既定 OFF のままなら save 加重は約 327µs に戻り、depth 4 model (a) 残差は −1,176µs となる。
+- iop delta 既定 ON 判定 PASS（§6.174・nested `e69dd7d`）。既定 OFF のままなら save 加重は約 327µs に戻り、depth 4 model (a) 残差は −1,176µs となる（戻しは env `PS2X_IOP_DELTA=0`）。
 
 ## 候補ごとの寄与見積もり（depth 4・現行）
 
 | 候補 | 対象指標 | 効果見積もり | depth 4 合計への寄与 | 状態 |
 |---|---|---|---|---|
-| stage 2 変換（`sub_00239440`／`sub_001F7AD0`） | step | exclusive 6.8–14.8%・影化で数 % | −100〜−400µs（推定） | 投入待ち・preconvert PASS |
+| stage 2 変換（`sub_00239440`／`sub_001F7AD0`） | step | exclusive 6.8–14.8%・影化で数 % | −100〜−400µs（推定） | `sub_00239440` 投入・judge 進行中（aggregate `571073bd…`）・`sub_001F7AD0` は再構築義務あり |
 | stage 2 予備（`sub_001E3480`／`sub_002920A0`） | step | 本体小・exclusive 高 | 数 µs | 投入準備完了 |
 | pc-shadow（`sub_0015DB10` 等） | step | 静的消去 13,643 アクセス（sync 比率 44.3%） | 未実測・step −1〜−3% 推定 | 全 5 件 staging 済み・投入待ち |
 | direct-call インライン化（8 leaf） | step | 呼び出し除去のみ（全呼び出し元 shadow 未変換） | −100〜−400µs（推定） | 投入順最終確定・1 件目効果確認が前提 |
@@ -61,7 +61,7 @@
 | `vuInterpreter` dirty ゲート | save | −10〜−23µs | −50〜−115µs | 保留（バトル中 dirty 常時 true の見込み） |
 | `PS2X_PAGE_DIFF_BASE` | load | load 悪化＋決定論崩壊（§6.155） | 不採用 | 既定 OFF 維持 |
 
-- 既に確定した寄与: iop delta（save 加重 327→194µs・depth 4 合計 −665µs）。stage 2 採用 3 件（`sub_0021D6F0`/`sub_0028DAA0`/`sub_0023C8A0`）は harness burst 等価で step 改善は未測定（0 寄与として扱う）。
+- 既に確定した寄与: iop delta（save 加重 327→194µs・depth 4 合計 −665µs・既定 ON 判定 PASS §6.174・env 未設定 save-breakdown で saveDelta 102/103µs・`iopSubsystem` 41/40µs を再確認）。stage 2 採用 3 件（`sub_0021D6F0`/`sub_0028DAA0`/`sub_0023C8A0`）は harness burst 等価で step 改善は未測定（0 寄与として扱う）。
 
 ## 歴史的数値（superseded・参照用）
 
