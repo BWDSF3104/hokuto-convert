@@ -1309,6 +1309,10 @@ load 性能は未証明: OFF load p50 4,278–6,156µs（n=3–25）に対し ON
 - `iop-subsystem-delta-draft.md` に検証手順を脚本化（生成物 aggregate 確認→dev precheck→judge→harness ON→2-seat verify＋battle・決定論→save 実測解析）。専用 harness profile は実装着手時に整備。
 - backlog 上位項目の precheck 状態を `docs/ai/reference/backlog-precheck-inventory.md` に一覧化（ready: page-diff・stage 2 変換・unify 既定化／design-only: iop delta・vuInterpreter・ホールパンチ／dormant: PGO・stall・R004・R006 等）。
 
+#### 6.143 手順抜け防止ルールの恒常化（2026-12-22・page-diff Off2 待ち）
+
+`docs/ai/rules/procedure-safety-checklist.md` を起票: (1) 3 工程以上・生成物切替・既定化・設計確定を含むタスクは着手時に分解・順序・完了条件を `todowrite`／記録へ残す（単発確認・小修正は対象外）。(2) ジョブ投入報告には「並行作業：内容／なし（理由）」を必須。(3) precheck は機械検証できる部分を脚本化・同種失敗 2 回目で再投入停止し原因分類。(4) 生成物切替・既定化前に harness 両モード・battle 成立・等価性差分・judge 決定論・step 比較の通過を必須。現在の作業は停止しない。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:

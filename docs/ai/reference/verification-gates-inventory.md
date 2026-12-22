@@ -1,5 +1,7 @@
 # 検証ゲート一覧（実行順・合格基準）
 
+前提ルール: `docs/ai/rules/procedure-safety-checklist.md`（作業分解の記録・投入報告の並行作業明記・precheck 脚本化・同種失敗 2 回目停止）。
+
 生成物切替・既定化・変換投入の共通ゲート。切替・既定化前に `change-verification-scope-rule.md` で検証範囲を導出すること。
 
 ## 実行順
