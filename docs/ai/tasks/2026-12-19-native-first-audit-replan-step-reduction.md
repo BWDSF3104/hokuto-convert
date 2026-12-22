@@ -1090,6 +1090,12 @@ PGO の繰り返し失敗の根本原因は `/PROFILE` の誤用: `/PROFILE` は
 3. **generator 一本化はレジスタ保持で生成器を触るタイミングに合わせて実施**。noinline 判定は FP マーカー判定（1,767 件）を維持（COP1 判定 1,482 件へは寄せない・285 関数分の差は後で別 A/B）。一本化後は静的検証→dev precheck→.114 judge 決定論＋step 比較。悪化したら transform パイプライン側へ戻す（§6.102）。
 - 自律継続の恒常指示: 判断待ちで止まらず、ジョブ完了後は記録・判定・次投入まで指示待ちなし。待機中は待ち時間に見合う並行作業、計測 run 中は計測に触れない作業のみ。既定化・mainline 統合・設計の大幅変更のみが真の判断点。
 
+#### 6.108 depth 再算定（現行既定＋page-diff＋レジスタ保持の上限・2026-12-22 08:45 JST）
+
+確立モデル (D+1)×(step+save) ≤ 16,670µs（§6.81）。現行既定: step p50 7,078µs・`[ggpo:timing]` save p50 2,606µs（§6.103）。必要な step（save 2,606／load 包含なし）: D1 5,729・D2 2,951・D3 1,562・D4 728・D5 172・D6 以下は負。save を 500µs に削減しても D4 は 2,834・D8 は 1,352µs が必要。page-diff（load ~2.7ms 削減）はモデル (b) のみ軽減し、レジスタ保持の楽観上限でも step は 5,578µs。**結論: depth 4〜8 は page-diff＋レジスタ保持だけでは到達しない。save 削減（remainder 支配分）と `0x261xxx` クラスタの構造化（native 置換等）が不可欠。目標水準は下げない**（`docs/ai/tmp/depth_recalc.py`）。なお §6.81 の save 1,155µs は別計測点の値で、現行 `[ggpo:timing]` save p50 2,606µs とは計測対象が異なる点に留意。
+
+**並行準備の成果**: splitter（`docs/ai/tmp/split_parts.py`）で HEAD 再生成物を 17 parts 化し、静的検証で noinline 1,470・plain_with_fp 287 を確認（統一には FP マーカー判定への変更のみが要る・§6.104）。レジスタ保持の生成器変更案・shadow ヘルパ案を `docs/ai/reference/register-retention-generator-prep.md` に記録。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:
