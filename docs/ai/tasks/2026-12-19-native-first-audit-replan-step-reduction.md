@@ -1142,6 +1142,13 @@ load 性能は未証明: OFF load p50 4,278–6,156µs（n=3–25）に対し ON
 - **リンク方式**: `ps2xRuntime/CMakeLists.txt` L648–673 は `add_library(ggpo SHARED IMPORTED GLOBAL)`（`IMPORTED_IMPLIB`/`IMPORTED_LOCATION`）＋ POST_BUILD で DLL を exe 隣へコピー。ソースから再ビルドして同一 API で差し替え可能（PROVENANCE.md の手順: VS2022 BuildTools MSVC 14.44.35207＋CMake 4.4.4・`-G "Visual Studio 17 2022" -A x64 -DGGPO_BUILD_VECTORWAR=OFF`）。Debug 構成は `CMAKE_CONFIGURATION_TYPES "Debug;Release"` あり・debug postfix の指定なし（Debug ビルドも `GGPO.dll` 名になるため、切替時は staging を調整すること）。lib ソースに専用 debug-log マクロ（`GGPO_DEBUG` 等）は見当たらない。
 - 結論: 来歴は確定。ソース再ビルドへの切替は現時点で不要（同一バイナリの再現性はハッシュ一致で担保済み）。`third_party/` は gitignore 対象のため、再取得は上記 clone＋ビルド手順で可能。
 
+#### 6.115 harness judge PASS（両モード）＋burst 計測欠陥の発見と修正（2026-12-22 13:24 JST）
+
+- **judge `rb_harness_judge_bc5e14f` 実確認**: exe 61,068,800B @13:11:37 JST・manifest `c97e4b15a87618ad`・vendor `bc5e14f` dirty=false・generated `d69fed95`（stage 1）・flagcheck PASS。VS Code 再起動も成功（`attempt=20261222-132420`）。
+- **.114 harness 両モード PASS**（1200 frames・depth 1/2/4/8・first_mismatch=-1・load_failed=false）: delta（`rb-harness-114`）と full-save（新規 `rb-harness-full-114`・live 125）。ローカル dev exe の full（600 frames）も PASS。
+- **計測欠陥**: burst 計測窓に `rbHash()`（32MB rdram FNV-1a・約 25ms/フレーム）が含まれ、depth パーセンタイルは hash 支配（depth 1 p50 ~35–37ms）で load/step/save の実測になっていなかった。**修正**: nested `e984ebb` で load と step+save を個別計測し hash を窓外へ。dev precheck＋再 judge＋.114 両モード再実行で実測値を確認する。correctness ゲート自体は修正前から有効。
+- **次**: 修正 judge 合格後に generator 一本化 judge（unify・`d69fed95` との決定論＋step 比較）・stage 2 排他的測定・page-diff 再測を順次投入。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:
