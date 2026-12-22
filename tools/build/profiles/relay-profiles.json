@@ -1854,6 +1854,19 @@
         ],
         "artifact": "scratch\\build\\PS2Recomp_unified_release_ltcg_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
     },
+    "stage2-verify-21d6f0-114": {
+        "workRoot": "C:\\Build\\HokutoConvert",
+        "runOnly": true,
+        "jobIsolation": true,
+        "runCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Build\\HokutoConvert\\docs\\ai\\tmp\\unify_verify_114.ps1 -VendorPrefix e984ebb -GeneratedHash 8f37a60d13a69000519d1aefa7f0dc9ab09f479c58fe18af909cd002148b7717 -Tag unify_fixed",
+        "runTimeoutMinutes": 15,
+        "runLog": "run.log",
+        "runArtifacts": [
+            "run.log",
+            "scratch\\unify_fixed_verify\\summary.txt"
+        ],
+        "artifact": "scratch\\build\\PS2Recomp_unified_release_ltcg_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
+    },
     "stage2-verify-114": {
         "workRoot": "C:\\Build\\HokutoConvert",
         "runOnly": true,
