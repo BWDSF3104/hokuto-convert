@@ -1323,6 +1323,12 @@ load 性能は未証明: OFF load p50 4,278–6,156µs（n=3–25）に対し ON
 
 同種失敗 2 回目（timeout）のため再投入前に原因分類: Off2 は seat 1 が frame 22,757/24,000 まで進行中だった（~12.6 fps・stuck ではない）。原因は timeout のみ。修正: `pagediff_remeasure_114.ps1` の既定 `TimeoutMs` を 1,800,000→2,400,000ms（preflight 12 fps＋20% ヘッドルームの最小値）とし、canonical `relay-profiles.json` の `pagediff-remeasure-off/on-114` の `runTimeoutMinutes` を 30→40 に変更（SHA256 照合のうえ live へ push 済み）。
 
+#### 6.145 preflight 校正・spill 監査整理・save 寄与順（2026-12-22・page-diff Off3 待ち）
+
+- preflight の係数を実測 12.6 fps（Off2: 22,757 frames/1,800s）で校正し、SHA256 照合のうえ .114 再配置済み。
+- stage 2 試験変換の spill 監査結果を `docs/ai/reference/stage2-trial-audit-results.md` に判断材料表として整理（`sub_001F6290`／`sub_0021D6F0`／`sub_00143930`・全 PASS・投入順明記）。
+- `save-breakdown-design.md` に寄与順表を追加（1. page-diff・2. `iopSubsystem` delta・3. `vuInterpreter` dirty ゲート・4. checksum 分離）。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:

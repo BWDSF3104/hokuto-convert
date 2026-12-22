@@ -40,6 +40,15 @@
 | 3 | vuInterpreter の dirty ゲート | 23µs/save | −10〜−23µs/save | harness 両モード＋`PS2X_SAVE_PROFILE` 同レシピ | codeRegions と同型の dirty フラグ方式で実装リスク低 |
 | 4 | checksum の計測分離 | 性能効果なし（`[ggpo:timing] save` が save+checksum 計測） | 報告の誤解釈防止のみ | 観測のみ・決定論影響なし（harness 不要） | ゼロリスク・随時可。性能候補の前後で実施してよい |
 
+## 寄与順（depth 4 合計への寄与・§6.135 実測基準）
+
+| 寄与順 | 候補 | 対象 | 効果見積もり | depth 4 合計への寄与 |
+|---:|---|---|---|---:|
+| 1 | page-diff base | load＋saveFull | load −~2.7ms 期待（未証明）／full −~2.9ms | model (b) のみ・load 側で支配的 |
+| 2 | `iopSubsystem` delta 化 | save（remainder 53µs/save） | delta −20〜−40µs | −100〜−200µs |
+| 3 | `vuInterpreter` dirty ゲート | save（remainder 29µs/save） | −10〜−23µs | −50〜−115µs |
+| 4 | checksum の計測分離 | 報告のみ | 性能効果なし | 0 |
+
 - anchor（`PS2X_GGPO_BASE_INTERVAL` 既定 60／anchor 32）間隔の変更は save 削減そのものではなく load 頻度とのトレードオフのため候補表に含めない（load 側で別途評価）。
 - 候補 1 の効果は load 側の再測（`pagediff-remeasure-off-114`／`-on-114`）が先行条件。save 側だけ先行実装しない。
 
