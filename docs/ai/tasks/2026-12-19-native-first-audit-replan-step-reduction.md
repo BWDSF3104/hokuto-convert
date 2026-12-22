@@ -1110,6 +1110,16 @@ load 性能は未証明: OFF load p50 4,278–6,156µs（n=3–25）に対し ON
 - **レジスタ保持 stage 2 選定**（`stage2_candidates.py`＋`stage2_rank.py`・440 関数走査）: exclusive 実測があるのは `0x261xxx` クラスタのみで、`sub_001E3480`（218 行・reads 29）／`sub_001F6290`（322 行・reads 64）／`sub_002920A0`（127 行・reads 17）は小さい。形状基準（other 呼出 0・direct ≤10・reads ≥300）で上位は `sub_002ACB20`（14,992 行・reads 4,551・direct 0）・`sub_00104548`（reads 1,333）・`sub_00296820`（reads 884）・`sub_0026E3D0`（reads 832）。**stage 2 はまず `PS2X_PERF_PC_TIME` で上位形状候補の exclusive を測り、ホットなものを 1 件だけ変換する**（形状だけでは優先しない）。
 - **変換 precheck 恒常化**（dev precheck 失敗 2 件の再発防止）: `docs/ai/rules/transform-precheck-rule.md`＋`transform_precheck.py`（括弧バランス＋シンボル名の大文字小文字照合）＋`smoke_compile_part.ps1`（vcvars64 経由の単体 TU コンパイル）を full precheck 前の必須 fail-fast に制定。part_012 で PASS を実証済み。
 
+#### 6.111 レジスタ保持 stage 1（`sub_00261470` shadow）judge 検証 PASS（2026-12-22 11:16–11:25 JST）
+
+実装: nested `cf561e1`（`ps2_runtime_macros.h` に `Ps2ShadowLoad`／`Ps2ShadowSpill`／`SHADOW_*` マクロ追加・86 insertions）＋ ポスト生成 transform `docs/ai/tmp/apply_gpr_shadow.py`（part_012 の `sub_00261470` のみ・reads 1,196／writes 434 を shadow 化・direct call 28 件前に CFG live-out mask spill＋直後に全 reload・return 44 件前に全 spill・entry/resume に load guard 87 件）。spill 監査 `audit_shadow_spill.py` PASS（28 calls・72 markers・violations=0）。dev precheck は 2 回失敗（括弧重複挿入・`ps2ShadowSpill` 大文字小文字）し、§6.110 の変換 precheck 恒常化の後に 3 回目 PASS（part_012 再コンパイル＋リンク）。judge build `gpr_shadow_judge_cf561e1` 完了確認: exit 0、exe 61,051,904B（11:16:43 JST）、manifest `b948c0f664955992`、vendor `cf561e1`（dirty 無し）、generated `d69fed95`、flagcheck PASS。
+
+検証（`gpr_shadow_verify_114.ps1`・§6.103 と同レシピ: mash 両 seat・StateLoadAt 4400・target 8500・2 回）:
+
+- 決定論ゲート: 両回とも seat 間 checksum 3,002 frames・**mismatch=0**。
+- step: p50 3,985/3,983µs（1 回目）・3,993/3,992µs（2 回目）・p95 4,491〜4,702µs。基準 `d3641cfe`（§6.103・p50 7,078/7,086・p95 9,729/9,661）に対し **p50 約 −43.6%・p95 約 −54%**。save は 2,710〜2,723µs（基準 2,598/2,614 と同水準）。§6.110 の stage 1 上限見積もり（−0.3〜−0.6ms）を大きく上回る実測（exclusive 49% の関数での ctx トラフィック削減が sampling の帰属範囲を超えて効いたものと推定・推測）。
+- 判定: §6.107 ② の基準（効果 0.1ms 未満なら保留）を大幅にクリア。**stage 1 採用**。shadow 変換は既定パイプラインのポスト生成 transform として一本化（§6.107 ③）へ取り込む。次工程: generator 一本化＋stage 2 候補の exclusive 実測（§6.110）。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:
