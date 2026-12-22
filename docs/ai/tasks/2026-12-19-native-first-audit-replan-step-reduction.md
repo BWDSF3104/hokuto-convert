@@ -1262,6 +1262,10 @@ load 性能は未証明: OFF load p50 4,278–6,156µs（n=3–25）に対し ON
 - `sub_00143930` の試験変換（コピー・live 未変更）: reads 227・spills 15・returns 10・loads 31・監査 violations=0 PASS。
 - 権威ある優先順位は judge 版 `stage2-perfc-114` の集計で確定する（.104 dev run は予備証拠）。
 
+#### 6.134 stage 2 exclusive 実測（judge・fixed2）（2026-12-22）
+
+`stage2-perfc-114`（judge exe・target 8500・両 seat 完了）関数別 exclusive share 上位: `sub_001E3480` 22.8/20.9%・`sub_001F7AD0` 12.9/14.8%・`sub_001F6290` 10.8/11.5%・`sub_002920A0` 9.5/9.6%・`sub_0021D6F0` 9.0/7.5%・`sub_00239440` 7.2/6.8%・`sub_0023C8A0` 5.5/4.7%・`sub_001FAFF0` 4.3/5.6%。優先順位（`sub_001F6290`→`sub_0021D6F0`）は実測で裏付け。形状: `sub_001F7AD0` reads 1,063・direct 144・`sub_00239440` reads 1,258・direct 144・`sub_001E3480`/`sub_002920A0` は小関数で reads 少（影効果小）。次は `save-breakdown-114`、その後 1 関数ずつ変換（`sub_001F6290` 試験変換済み）。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:
