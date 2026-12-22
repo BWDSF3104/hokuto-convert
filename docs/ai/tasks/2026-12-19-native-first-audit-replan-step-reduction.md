@@ -1303,6 +1303,12 @@ load 性能は未証明: OFF load p50 4,278–6,156µs（n=3–25）に対し ON
 - `depth-budget-table.md` に depth 4 残差の再算定（model (a) −1,176µs・model (b) −2,136µs・load −2.7ms 後 −1,596µs）と候補ごとの寄与見積もり表を追加。
 - 検証ゲート一覧を `docs/ai/reference/verification-gates-inventory.md` に集約（実行順 9 段階・合格基準・関連文書）。
 
+#### 6.142 stage 2 寄与見積もり・iop 検証手順・backlog 整備状態（2026-12-22・page-diff Off2 待ち）
+
+- `depth-budget-table.md` に stage 2 変換の step 改善見積もりを追加（`sub_001F6290` −40〜−120µs・`sub_0021D6F0` −40〜−80µs・`sub_001F7AD0` −40〜−120µs・`sub_00239440` −30〜−80µs・judge step 比較で確定）。
+- `iop-subsystem-delta-draft.md` に検証手順を脚本化（生成物 aggregate 確認→dev precheck→judge→harness ON→2-seat verify＋battle・決定論→save 実測解析）。専用 harness profile は実装着手時に整備。
+- backlog 上位項目の precheck 状態を `docs/ai/reference/backlog-precheck-inventory.md` に一覧化（ready: page-diff・stage 2 変換・unify 既定化／design-only: iop delta・vuInterpreter・ホールパンチ／dormant: PGO・stall・R004・R006 等）。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:

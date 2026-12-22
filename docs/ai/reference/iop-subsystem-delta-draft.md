@@ -40,6 +40,27 @@
 | 6 | 効果 | `save-breakdown-114` 同レシピ比較で delta 平均の改善を確認（現行 delta 210.5µs・remainder 117.0µs・`iopSubsystem` 53µs/save を基準） |
 | 7 | 既定 OFF | env 未設定／`0` で現行挙動と bit 一致（既定化は別途ユーザー判断） |
 
+## 検証手順（脚本化・実行順固定）
+
+```powershell
+# 0. 生成物不変の確認（iop delta は生成物に触らない）
+python docs/ai/tmp/compute_aggregate.py scratch/vendor_unified/PS2Recomp/ps2xRuntime/src/runner/generated
+#    -> f2bc57299484062c07b917b2e4fb77307455cae024f0d52d9ec5ec474a1f7291 を確認
+# 1. dev precheck（background_build.ps1 start 経由）
+pwsh -NoProfile -File tools/analysis/r004/ninja_main_dev_noltcg.ps1 -Mode build
+# 2. judge（unified-release-ltcg-judge-114・manifest vendor/generated/flagcheck 確認）
+# 3. harness（PS2X_IOP_DELTA=ON で投入）
+background_build_remote.ps1 -Slug iop_delta_harness_delta -Profile rb-harness-114 -Detached
+background_build_remote.ps1 -Slug iop_delta_harness_full -Profile rb-harness-full-114 -Detached
+# 4. 2-seat verify（ON・unify-fixed-verify-114）+ battle 成立 + 決定論（OFF と ON 両方）
+python docs/ai/tmp/verify_battle_established.py <seat1_err.log> <seat2_err.log>
+python docs/ai/tmp/checksum_seat_compare.py <seat1_err.log> <seat2_err.log>
+# 5. save 実測（ON・save-breakdown-114）+ 解析
+python docs/ai/tmp/analyze_save_prof.py <summary.txt>
+```
+
+各ステップは前段 PASS のときのみ次へ進む。harness profile は env を profile 側で固定できないため、投入前に `PS2X_IOP_DELTA` を profile の `runCommand` 環境へ追加するか、専用 profile（`iop-delta-harness-114`）を用意してから投入する。
+
 ## リスク
 
 - dirty フラグの取りこぼしは restore 不整合（決定論崩壊）につながるため、harness 両モード＋決定論を必須とする。取りこぼしが疑われる場合は即時 OFF に戻す。
