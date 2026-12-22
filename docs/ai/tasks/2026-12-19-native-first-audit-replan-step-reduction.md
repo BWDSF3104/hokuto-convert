@@ -1,8 +1,8 @@
 # native-first 監査＋再計画＋step 削減第1実装（ユーザー決定 2026-12-19 17:50/17:51・実装優先）
 
-**Status**: 進行中（§6.83: bisect 完了・frame-2 乖離はレシピ差のみと証明・Phase 3/4 決定論ゲート PASS（同レシピ mismatch=0）・性能判定は複数回 A/B 再測待ち）
+**Status**: 進行中（generator 一本化は区切りで停止・実ロールバック検証最優先（2026-12-22 ユーザー指摘））
 **Date**: 2026-12-19
-**Next Action**: ①page-diff base: judge 決定論ゲート PASS（§6.109・mismatch=0）・load 改善は未証明のため既定 OFF 保留。②レジスタ保持 stage 1 実装（`sub_00261470` のみ・spill監査＋決定論ゲート＋step比較）← 次工程。③generator 一本化は②と同タイミング（noinline FPマーカー判定維持）。
+**Next Action**: rollback ゲート: probe の depth 分布確認→tools/rollback_gate の ref(delay 8)/forced(delay 0) 2 arm で checksum 全フレーム比較＋depth 1/2/4/8 証跡＋burst 計測＋画面キャプチャ。PASS 後 generator 一本化→stage 2→page-diff 再測→depth 再算定。
 
 ## 意図 / 背景
 
@@ -1119,6 +1119,13 @@ load 性能は未証明: OFF load p50 4,278–6,156µs（n=3–25）に対し ON
 - 決定論ゲート: 両回とも seat 間 checksum 3,002 frames・**mismatch=0**。
 - step: p50 3,985/3,983µs（1 回目）・3,993/3,992µs（2 回目）・p95 4,491〜4,702µs。基準 `d3641cfe`（§6.103・p50 7,078/7,086・p95 9,729/9,661）に対し **p50 約 −43.6%・p95 約 −54%**。save は 2,710〜2,723µs（基準 2,598/2,614 と同水準）。§6.110 の stage 1 上限見積もり（−0.3〜−0.6ms）を大きく上回る実測（exclusive 49% の関数での ctx トラフィック削減が sampling の帰属範囲を超えて効いたものと推定・推測）。
 - 判定: §6.107 ② の基準（効果 0.1ms 未満なら保留）を大幅にクリア。**stage 1 採用**。shadow 変換は既定パイプラインのポスト生成 transform として一本化（§6.107 ③）へ取り込む。次工程: generator 一本化＋stage 2 候補の exclusive 実測（§6.110）。
+
+#### 6.112 GGPO.dll 来歴の実物確認（2026-12-22 12:30 JST・ユーザー質問への回答）
+
+- **ソース実在**: `scratch/ggpo_build_test` に pond3r/ggpo の clone が実在（`src/`・`CMakeLists.txt`・`LICENSE`・`.git`）。`git remote`: `https://github.com/pond3r/ggpo.git`、HEAD `7ddadef8546a7d99ff0b3530c6056bc8ee4b9c0a`（`git describe`: 7ddadef）。作業ツリーは `b2/` のみ未追跡（ビルド成果物）。
+- **ローカルビルド実証**: ビルドツリー `scratch/ggpo_build_test/b2/`（`bin/x64/Release/GGPO.dll` 71,168B・`lib/x64/Release/GGPO.lib` 4,962B・2026-12-08 00:27:47–48 UTC＝09:27 JST）。vendored `third_party/ggpo/{bin,lib}/` の SHA256 は b2 成果物と **バイト同一**（DLL `90ADAC0C...`・lib `9D5F334B...`・`PROVENANCE.md` 記録値とも一致）。配布バイナリを持ってきたものではなく、**本機でソースからビルドしたもの**。
+- **リンク方式**: `ps2xRuntime/CMakeLists.txt` L648–673 は `add_library(ggpo SHARED IMPORTED GLOBAL)`（`IMPORTED_IMPLIB`/`IMPORTED_LOCATION`）＋ POST_BUILD で DLL を exe 隣へコピー。ソースから再ビルドして同一 API で差し替え可能（PROVENANCE.md の手順: VS2022 BuildTools MSVC 14.44.35207＋CMake 4.4.4・`-G "Visual Studio 17 2022" -A x64 -DGGPO_BUILD_VECTORWAR=OFF`）。Debug 構成は `CMAKE_CONFIGURATION_TYPES "Debug;Release"` あり・debug postfix の指定なし（Debug ビルドも `GGPO.dll` 名になるため、切替時は staging を調整すること）。lib ソースに専用 debug-log マクロ（`GGPO_DEBUG` 等）は見当たらない。
+- 結論: 来歴は確定。ソース再ビルドへの切替は現時点で不要（同一バイナリの再現性はハッシュ一致で担保済み）。`third_party/` は gitignore 対象のため、再取得は上記 clone＋ビルド手順で可能。
 
 ## Verification
 
