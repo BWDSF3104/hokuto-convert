@@ -1229,6 +1229,12 @@ load 性能は未証明: OFF load p50 4,278–6,156µs（n=3–25）に対し ON
 - **fixed1 FAIL 実証**: fixed2 から `ps2_syscalls::` スタブ関数 9 件を `unify_out` フルボディへ戻した再構成版（aggregate `f33c36c5…`）は現行ゲートで **FAIL**（exit 1・スタブ集合 hard gate）。元の fixed1（`838515bf`）は当時は `ps2_syscalls` 未判定で PASS 扱いだった。手順文書 `generated-switch-gate.md` の実証節に 3 世代の分かれ方を記録。
 - **後続順序の最終確認**: `stage2-perfc-114`／`save-breakdown-114`／`pagediff-remeasure-off-114`／`-on-114` は live 登録済みで脚本 parse OK・`.114` 配置済み。fixed2 全ゲート合格後にこの順で投入する。
 
+#### 6.129 既定化判断材料草案・stage 2 監査・save 解析脚本（2026-12-22・unify fixed2 judge 待ち）
+
+- **既定化判断材料**: `docs/ai/reference/unify-default-on-decision-draft.md` を起票。検証結果の置き場（task §6.12x・`generated-switch-gate.md`・`current-task.tsv`）、合格基準 5 点、stage 1 vs fixed2 性能比較表（検証後に記入）、戻し手順（`genproof_unify_backup_live` 復元→judge→harness 両モード）。判断自体は検証後・ユーザー判断。
+- **stage 2 spill 監査**: 試験変換コピー `stage2_trial_part_008.cpp`（`sub_001F6290`）で監査 PASS 再確認。第 2 候補 `sub_0021D6F0`（part_009）をコピー上で変換し監査 PASS（blocks=393・spill markers=52・violations=0）。変換監査パイプラインはそのまま回る状態。
+- **save 内訳解析**: `docs/ai/tmp/analyze_save_prof.py` を用意し、合成入力で動作確認（full/delta・remainder 15 セクション・eeTimers の表出力）。`save-breakdown-114` の `summary.txt` をそのまま投入できる。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:
