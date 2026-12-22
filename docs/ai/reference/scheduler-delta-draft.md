@@ -1,35 +1,59 @@
-# scheduler delta 化の設計（設計のみ・未実装・2026-12-23）
+# scheduler delta 化の設計（実装投入可能形・2026-12-23）
 
-対象: remainder 内訳で 3 番目に大きい `scheduler`（fixed2 judge 実測 10µs/save・§6.135）。iop delta 投入後に次点。`vuInterpreter` はバトル中 dirty 常時 true のため効果見込みなしと評価済み（`vu-interpreter-dirty-gate-draft.md`）で、次点は scheduler。
+対象: remainder 内訳で 3 番目に大きい `scheduler`（fixed2 judge 実測 10µs/save・§6.135）。iop delta 判定後に投入する。`vuInterpreter` はバトル中 dirty 常時 true のため効果見込みなしと評価済み（`vu-interpreter-dirty-gate-draft.md`）。
 
-## 現行
+## 構造的判定（ゲート対象の絞り込み）
 
-- `ps2_runtime.cpp` `saveStateRemainder`: `m_eeScheduler->saveState(out.scheduler)` を毎回全量キャプチャ（delta ゲートなし）。
-- `EeScheduler::saveState`（`EeScheduler.cpp` L662）: スカラー群（`m_eeCycle` 等約 25 フィールド）＋ `threads`／`semaphores`／`eventFlags`／`alarms`／`irqHandlers` のコンテナコピー。スカラーは安価で常時コピーし、コンテナのみ dirty ゲートする。
+`EeScheduler::saveState`（`EeScheduler.cpp` L662）はスカラー群（約 25 フィールド）＋ 8 コンテナをコピーする。コンテナの churn は次のとおり:
 
-## 差分案（delta エントリ限定・iop delta と同型）
+| コンテナ | バトル中の変化頻度 | ゲート |
+|---|---|---|
+| `threads` | 毎フレーム（コンテキスト・状態遷移） | 常時キャプチャ |
+| `semaphores` / `eventFlags` | 頻繁 | 常時キャプチャ |
+| `readyQueues`（128 キュー） | スレッド遷移のたび | 常時キャプチャ |
+| `deadlines` / `pendingInvocations` | 毎フレーム | 常時キャプチャ |
+| `alarms` | アラーム登録・解除時のみ | **dirty ゲート** |
+| `intcHandlers` / `dmacHandlers` | ハンドラ登録・解除時のみ | **dirty ゲート** |
+| `invocationStackTops` | invocation 実行時のみ | **dirty ゲート** |
 
-1. **コンテナ単位の dirty フラグ**: `m_threads`／`m_semaphores`／`m_eventFlags`／`m_alarms`／`m_irqHandlers` に対応する `mutable bool` を追加。入口で立て、capture で消す過剰近似方式（読取系 import でも立ててよい。取りこぼしは性能のみ）。
-2. **入口一覧**（`ee_scheduler.h` の公開 mutator・全て入口で dirty を立てる）: `reset`、`postEvent`、`accountCycles`、`setupCurrentThread`、`createThread`、`deleteThread`、`startThread`、`exitCurrent`、`terminateThread`、`suspendThread`、`resumeThread`、`sleepCurrent`、`wakeupThread`、`cancelWakeup`、`changePriority`、`rotateReadyQueue`、`releaseWait`、`transferIfRequested`、`createSemaphore`、`deleteSemaphore`、`signalSemaphore`、`waitSemaphore`、`createEventFlag`、`deleteEventFlag`、`setEventFlag`、`clearEventFlag`、`waitEventFlag`、`setAlarm`、`cancelAlarm`、`queueInvocation`、`invokeCurrent`、`invokeCurrentSequence`、`addIrqHandler`、`removeIrqHandler`、`setIrqHandlerEnabled`、`setIrqCauseEnabled`、`dispatchIrq`、`setVSyncFlag`、`completeVSync`、`completeExternalWait`、`waitExternal`、`waitVSync`、`setGsVSyncCallback`、`bindMainContextForSyscall`。`run()` は内部で上記を呼ぶため入口は不要（内部直接書き換え箇所は実装時に grep で再確認）。
-3. **skip 記録**: `EeSchedulerStateSnapshot` に `uint32_t deltaSkipMask`（bit: threads/semaphores/eventFlags/alarms/irqHandlers）を追加。delta エントリかつ `PS2X_SCHED_DELTA` ON かつ dirty でないコンテナはキャプチャせず、load 側は live を継承（restore は skip bit のみスキップ）。スカラー群は常時復元する。
-4. **ゲート**: 新 env `PS2X_SCHED_DELTA`（既定 OFF・presence 方式）。full/base は従来どおり全保持。restore 時に dirty フラグは立て直す（state が外部から置換されたため）。
+ゲート対象は構造的コンテナ 4 件のみ。threads 等をゲートしても dirty が常時 true で発火しないため、実装しない（効果見積もりを過大にしないための絞り込み）。
 
-## 変更範囲
+## 差分案
+
+1. **dirty フラグ**: `mutable bool` × 4（alarms／intc／dmac／invocationStackTops・初期値 true）。入口で立て、capture で消す過剰近似方式。
+   - alarms: `setAlarm`、`cancelAlarm`、`reset`。
+   - irq: `addIrqHandler`、`removeIrqHandler`、`setIrqHandlerEnabled`、`setIrqCauseEnabled`、`dispatchIrq`、`reset`。
+   - invocationStackTops: `queueInvocation`、`invokeCurrent`、`invokeCurrentSequence`、private `acquireInvocationThread`、`reset`。
+2. **skip 記録**: `EeSchedulerStateSnapshot` 末尾に `uint32_t deltaSkipMask = 0`（1=alarms・2=intcHandlers・4=dmacHandlers・8=invocationStackTops）を追加。delta エントリかつ `PS2X_SCHED_DELTA` ON かつ dirty でないコンテナはキャプチャせず、load 側は live を継承する（restore は skip bit のみスキップ・スカラー群と常時コンテナは常に復元）。
+3. **ゲート**: 新 env `PS2X_SCHED_DELTA`（既定 OFF・presence 方式・`ps2_runtime.cpp` の cached static）。`saveStateRemainder` が `out.rdramDeltaEncoded && schedDeltaEnabled()` を `EeScheduler::saveState(out.scheduler, gateDelta)` へ伝播する。full/base は全保持。
+4. **restore**: ゲート対象の restore ブロック実行後に該当 dirty フラグを立て直す（state が外部から置換されたため）。skip されたコンテナは live のまま・フラグも false のまま（次の capture で再度スキップしてよい）。
+
+## 変更範囲（4 ファイル）
 
 | ファイル | 変更内容 |
 |---|---|
-| `ps2xRuntime/include/runtime/ee_scheduler.h` | dirty フラグ・`deltaDirty()` アクセサ・`saveState` のゲート引数 |
-| `ps2xRuntime/src/lib/Kernel/EeScheduler.cpp` | 入口 dirty マーク・capture/restore の skip 処理 |
-| `ps2xRuntime/include/ps2_runtime.h` | `EeSchedulerStateSnapshot::deltaSkipMask` |
-| `ps2xRuntime/src/lib/ps2_runtime.cpp` | `saveStateRemainder` の `PS2X_SCHED_DELTA` ゲート伝播 |
+| `ps2xRuntime/include/ps2_runtime.h` | `EeSchedulerStateSnapshot::deltaSkipMask`（L778 末尾） |
+| `ps2xRuntime/include/runtime/ee_scheduler.h` | dirty フラグ × 4（private・`m_readyQueues` 近く）・`saveState(EeSchedulerStateSnapshot &out, bool gateDelta = false) const` |
+| `ps2xRuntime/src/lib/Kernel/EeScheduler.cpp` | 入口 dirty マーク・`saveState` のゲート／skip 記録・`loadState` の skip ガード・restore 後のフラグ再設定 |
+| `ps2xRuntime/src/lib/ps2_runtime.cpp` | `schedDeltaEnabled()` cached static・`saveStateRemainder` のゲート伝播 |
 
-生成物は変更しない。
+生成物は変更しない。適用脚本: `docs/ai/tmp/apply_scheduler_delta.py`（未適用・投入時に実行）。precheck: `docs/ai/tmp/scheduler_delta_precheck.ps1`。
 
-## 検証条件
+## precheck 一覧（実装投入前）
 
-- dev precheck → judge → harness delta/full（ON）→ 2-seat verify（battle・決定論・step）→ `save-breakdown-114`（ON）＋ `analyze_save_prof.py` で scheduler us/save の改善を確認（基準 10µs/save）。
-- OFF は現行と bit 一致。効果が測定不能な場合は実装を進めない（`save-breakdown-design.md` の合格基準 (d)）。
+| # | precheck | 手段 | 合格基準 |
+|---|---|---|---|
+| 1 | 生成物不変 | `compute_aggregate.py` | 現行 aggregate（投入時点）と一致 |
+| 2 | 変更範囲の限定 | `git -C scratch/vendor_unified/PS2Recomp diff --name-only HEAD` | 上記 4 ファイルのみ |
+| 3 | dev precheck | `background_build.ps1 start` → `ninja_main_dev_noltcg.ps1 -Mode build` | exit 0 |
+| 4 | env 既定 OFF | コードレビュー＋未設定時動作確認 | 現行挙動と bit 一致 |
+| 5 | 専用 harness profile | `sched-delta-harness-114`／`-full-114`（`-SchedDelta`） | live へ `push_profile_patch` 済み |
+
+## 検証条件（合格基準）
+
+- dev precheck → judge（manifest 確認）→ harness delta/full（ON・`PS2X_SCHED_DELTA=1`）→ harness delta/full（OFF）→ 2-seat verify（battle 成立・決定論 mismatch=0・step 比較）→ `save-breakdown-114`（ON・`PS2X_REMAINDER_PROF` の `[rem-prof] FINAL` を収集）＋ `analyze_save_prof.py` で scheduler us/save の改善を確認。
+- 効果が測定不能な場合は実装を進めない（`save-breakdown-design.md` の合格基準 (d)）。
 
 ## 効果見積もり
 
-- delta −5〜−10µs/save（コンテナコピーのうち未変更コンテナの分）。depth 4 合計への寄与 −25〜−50µs。iop delta・stage 2 投入の後に優先度を再判定する。
+- delta −1〜−3µs/save（構造的コンテナのみ・threads 等は常時キャプチャのため天井が低い）。depth 4 合計への寄与 −5〜−15µs。iop delta と stage 2 投入の後に優先度を再判定する。

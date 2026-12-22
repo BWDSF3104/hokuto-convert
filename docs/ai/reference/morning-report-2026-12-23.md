@@ -1,4 +1,4 @@
-# 朝報告用材料（2026-12-23・深夜監視モード）
+# 朝報告用材料（2026-12-23・深夜監視モード・2:30 JST 更新）
 
 ## 本日の決定
 
@@ -6,18 +6,31 @@
 - **stage 2 `sub_001F6290` 棄却**（§6.161）: step p50 4,183→10,340µs の回帰。復旧 judge で 4,202µs に復帰を確認。
 - **.104 新規投入停止→解除**（§6.158・2026-12-22 15:22 UTC ユーザー指示で解除）。
 - **glimmer-turbo 対応**: `background_build_heavy.ps1` に models-turbo.ini（port 8087・Muse-Glimmer-Start/Stop）対応を実装・DryRun 検証済み（Common_Operations `786aa36`）。
+- **unify 既定化: 暫定判断で既定化済み**（`decisions/2026-12-23-unify-default-on-provisional.md`・朝の最終確認待ち）。live は既に unify ベース（`8f37a60d…`）のため生成物差し替えは不要。戻し手順の欠陥（`-Restore` が battle FAIL 版 `838515bf` を拾う）を発見し、明示 restore 脚本 `restore_stage1_parts.ps1` を作成済み。
+- **iop delta の保留解除**: ユーザー指示により深夜に実装投入（nested `7d5f6b9`・`PS2X_IOP_DELTA` 既定 OFF・ps2xIOP 18 ファイル・generated/ps2_runtime 不変）。判定は judge→harness 両モード→verify→save-breakdown のゲートで実施中（FAIL 時は取り消し）。
+- **load 削減は診断 probe に限定**: page-diff 型は load チェーン契約（base ロード時点の live rdram は先行フレーム状態）で成立しないと再確認し、挙動不変の診断 probe `PS2X_LOAD_BASE_DIFF_PROBE`（適用脚本準備済み・適用は iop 判定後）に絞った。
+- **vuInterpreter dirty ゲートは保留**: バトル中 dirty が常時 true のため効果見込みなしと評価。次点の save 削減は scheduler 構造的コンテナ（設計・適用脚本準備済み・効果 −1〜−3µs/save と天井が低い）。
 
 ## 実測（固定2・`f2bc5729`）
 
 - harness delta: d1 7,524.4µs／d8 17,084.2µs・harness full: d1 5,256µs／d8 32,592.4µs（mismatch −1）。
 - 2-seat verify: battle 成立・決定論 mismatch=0・step p50 4,183µs。
-- save 内訳: delta 210.5µs・full 3,881.5µs・remainder `iopSubsystem` 53µs（50.0%）／`vuInterpreter` 29µs（27.4%）。
+- save 内訳: delta 210.5µs・full 3,881.5µs・remainder `iopSubsystem` 53µs（50.0%）／`vuInterpreter` 29µs（27.4%）／`scheduler` 10µs。
 - page-diff Off: load p50 3,923/3,894µs・base avg 3,475/3,453µs・load n≈11,600。
+- stage 2 `sub_0021D6F0` 変換（`8f37a60d…`）: harness 両モード・battle・決定論 PASS（verify step はメニューフレーム支配で inconclusive・harness burst が権威）。
 
-## 残件
+## 深夜の並行作業成果（judge 待ち・すべて記録済み）
 
-- `sub_0021D6F0` 変換: **完了**（harness 両モード・battle・決定論 PASS・generated `8f37a60d…`）。step 比較はメニューフレーム支配のため harness burst が権威（同等水準）。
-- `iopSubsystem` delta 化: 設計・precheck・harness profile 整備済み。実装は専用セッション（決定論リスクのため）。
-- `vuInterpreter` dirty ゲート: 設計起票済み（`iopSubsystem` delta 後に着手）。
-- unify 既定化: **暫定判断で既定化済み**（`decisions/2026-12-23-unify-default-on-provisional.md`・朝の最終確認待ち）。
-- depth 4 残差: model (a) −1,176µs・model (b) −2,136µs（step 4,183・save 327 基準）。
+- stage 2 次点 4 件＋予備 2 件の試験変換: staging コピーで preconvert 全 PASS・drift 0。投入順序表・期待寄与・回帰時取り消し手順を `stage2-injection-plan.md` に確定。
+- direct-call インライン化の実証設計: direct call 35,054 箇所・上位 leaf（`sub_0020D340` 834 sites 等）を静的分析で選定・診断 run 手順まで具体化（`direct-call-inlining-design.md`）。
+- GPR ctx トラフィック: scalar:vec = 33:1・`ctx->pc` 612,564 箇所を実測し、支配項を shadow／呼び出し境界／pc 更新に特定（`gpr-ctx-traffic-candidates.md`）。
+- depth 4 残差を現行実測で更新: model (a) −1,176µs・model (b) −956µs（load 3,900 実測採用・旧仮置き 4,800 から縮小）。
+- 検証ゲート一括脚本 `switch_verify_chain.ps1` の dry-run を再確認（等価性ゲート PASS）。
+
+## 進行中・残件
+
+- **iop delta judge**（`iop_delta_judge`・.114・nested `7d5f6b9`）: 2:30 JST 時点でビルド中（実績 37〜74 分）。完了後: manifest 照合 → profile push → harness ON/OFF 両モード → verify → save-breakdown（ON）。
+- stage 2 投入: `sub_0028DAA0` → `sub_0023C8A0` → `sub_00239440` → `sub_001F7AD0`（各ゲート PASS のみ採用・step 悪化時は取り消し）。
+- load 診断 probe: iop 判定後に適用・judge・診断 run（相違率実測）。
+- scheduler delta: 設計・適用脚本・precheck 準備済み。iop 判定後・rem-prof 収集を踏まえて投入可否を再判定。
+- 朝の最終確認待ち: unify 既定化の確定（暫定判断）・`vendor/new-ggpo` 同期（マイルストーン時）。
