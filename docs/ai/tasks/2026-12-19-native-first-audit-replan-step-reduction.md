@@ -1355,6 +1355,13 @@ load 性能は未証明: OFF load p50 4,278–6,156µs（n=3–25）に対し ON
 - `vu-interpreter-dirty-gate-draft.md` の変更範囲をファイル単位で確定（`ps2_vu1.h`／`ps2_vu1_core.cpp` 等・VU0/VU1 共用）。
 - `backlog-precheck-inventory.md` の未整備項目を更新（iop delta は専用 harness profile のみ残・vuInterpreter 設計済み）。
 
+#### 6.151 判定表・寄与表・fail-fast 確認（2026-12-22・page-diff Off3 待ち）
+
+- `pagediff-default-on-decision-draft.md` に Off/On 判定表（サンプル数・load p50・base avg・selfcheck・決定論・効果の大きさの 6 項目と不合格時の扱い）を追加。
+- `stage2-trial-audit-results.md` に stage 2 寄与見積もり表を追加（上位 4 関数・step −150〜−400µs 見込み）。
+- ゲート脚本の fail-fast を実証: 未変換 part に対する `stage2_convert_check.ps1` は spill 監査 VIOLATION で停止・等価性ゲートは旧 unify で exit 1。
+- `agents_pointer_check.py`: checked=61・result=OK。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:

@@ -50,6 +50,19 @@
 | seat mismatch | — | — |
 | battle 成立 | — | — |
 
+## 判定表（Off/On 比較）
+
+| # | 判定項目 | 合格条件 | 不合格時の扱い |
+|---|---|---|---|
+| 1 | サンプル数 | load n≥100・base n≥30／seat | 再測（既定化しない） |
+| 2 | load p50 | ON が OFF より低い（avg＋n を併記・p50 単独で判断しない） | 効果未証明として既定 OFF 維持 |
+| 3 | base avg | ON が OFF より有意に低い | 効果未証明として既定 OFF 維持 |
+| 4 | selfcheck | `verify_battle_established.py` PASS・loop end frames=24,000 | 再測（原因を記録） |
+| 5 | 決定論 | `checksum_seat_compare.py` seat mismatch=0 | 既定化せず原因分類 |
+| 6 | 効果の大きさ | load p50 で ~1ms 以上の改善 | ~1ms 未満なら既定 OFF 維持が既定案 |
+
+全項目 PASS の場合のみ既定化をユーザー判断に上げる。
+
 ## 判断待ち事項
 
 - 再測の base avg／load p50 の実測値（投入後に埋める）。

@@ -15,6 +15,17 @@
 - `sub_001F6290` は小関数で spills が少なく、影化の効果が最も確実。`sub_0021D6F0` は reads が多いが spills 41 件で監査 PASS。
 - 投入順は `sub_001F6290` → `sub_0021D6F0`（1 関数ずつ・検証チェーン `stage2-conversion-verification.md`）。
 
+## step 改善見積もり（judge step 比較で確定）
+
+| 関数 | exclusive share | step 改善見積もり | 備考 |
+|---|---|---|---|
+| `sub_001F6290` | 10.8–11.5% | −40〜−120µs（−1.0〜−2.9%） | 小関数・spills 9・効果確実性高 |
+| `sub_0021D6F0` | 7.5–9.0% | −40〜−80µs（−1.0〜−1.9%） | reads 532・spills 41 |
+| `sub_001F7AD0` | 12.9–14.8% | −40〜−120µs（−1.0〜−2.9%） | 未試験・direct 144 で効果は不確実 |
+| `sub_00239440` | 6.8–7.2% | −30〜−80µs（−0.7〜−1.9%） | 未試験 |
+
+上位 4 関数の積み上げでも step −150〜−400µs 程度が見込みで、depth 4 の model (a) 残差 −1,176µs を単独では埋めない（`depth-budget-table.md` 参照）。
+
 ## 投入前の確認
 
 - 変換済みコピーで `stage2_preconvert_check.ps1`（spill 監査・transform precheck・等価性差分）を dry-run し PASS を確認済み（ドリフト 0）。
