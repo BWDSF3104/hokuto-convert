@@ -1329,6 +1329,11 @@ load 性能は未証明: OFF load p50 4,278–6,156µs（n=3–25）に対し ON
 - stage 2 試験変換の spill 監査結果を `docs/ai/reference/stage2-trial-audit-results.md` に判断材料表として整理（`sub_001F6290`／`sub_0021D6F0`／`sub_00143930`・全 PASS・投入順明記）。
 - `save-breakdown-design.md` に寄与順表を追加（1. page-diff・2. `iopSubsystem` delta・3. `vuInterpreter` dirty ゲート・4. checksum 分離）。
 
+#### 6.146 既定化材料の数値照合・backlog 棚卸し（2026-12-22・page-diff Off3 待ち）
+
+- `unify-default-on-decision-draft.md` の全数値を §6.132 実測と照合し一致を確認（judge `e984ebb`/`f2bc5729`・flagcheck PASS・exe 58,816,000B・harness delta 7,524.4/17,084.2µs・full 5,256/32,592.4µs・mismatch=0（3,002 frames）・step 4,183/4,837µs・等価性ドリフト +1/−3/+1）。`depth-budget-table.md` の fixed2 行は save 320（予算定数・実測加重 327µs との差は無視できる水準）。
+- backlog を棚卸し: stale な `838515bf` 参照なし（判断待ち④は `f2bc5729` 全ゲート PASS に更新済み）・投入順序表を現行状態（stage2-perfc／save-breakdown 完了・Off3 進行中）に更新。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:

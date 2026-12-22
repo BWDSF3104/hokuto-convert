@@ -8,7 +8,7 @@
 
 ## P1 (High Priority)
 
-- [ ] **page-diff 判定直後の投入順序（2026-12-22・再測後にすぐ投入）**: 1) `unify_fixed2_pagediff_on`（Off 完了後）→ Off/On 比較・battle・決定論 selfcheck → 判定記録（`pagediff-default-on-decision-draft.md`）。
+- [ ] **page-diff 判定直後の投入順序（2026-12-22 更新・`stage2-perfc-114`／`save-breakdown-114` 完了済み）**: 1) `unify_fixed2_pagediff_off3` 完了確認→`unify_fixed2_pagediff_on`→ Off/On 比較・battle・決定論 selfcheck → 判定記録（`pagediff-default-on-decision-draft.md`）。
 2) stage 2 変換 `sub_001F6290`（試験変換済み・`stage2-conversion-verification.md` のチェーン）→ `sub_0021D6F0`。
 3) `iopSubsystem` delta 化（設計 `iop-subsystem-delta-draft.md`）→ `vuInterpreter` dirty ゲート。
 4) unify 既定化判断（材料 `unify-default-on-decision-draft.md`・全ゲート PASS 済み）。
