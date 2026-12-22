@@ -1291,6 +1291,12 @@ load 性能は未証明: OFF load p50 4,278–6,156µs（n=3–25）に対し ON
 
 `unify_fixed2_pagediff_off`（`pagediff-remeasure-off-114`・target 24,000）は両 seat が launcher timeout 1,200,000ms で kill（seat 1 は frame 17,755 到達）。原因は timeout 短縮のみで recipe 自体は問題なし。`pagediff_remeasure_114.ps1` の `-TimeoutMs` を 1,800,000 に変更し SHA256 照合のうえ .114 再配置・`unify_fixed2_pagediff_off2` として再投入済み。
 
+#### 6.140 timeout preflight・検証チェーン dry-run・backlog 並べ替え（2026-12-22・page-diff Off 再投入待ち）
+
+- `pagediff_remeasure_114.ps1` に preflight を組み込み（12 fps 見積り＋20% ヘッドルームで TimeoutMs を事前検証・未達は投入前に throw）。SHA256 照合のうえ .114 再配置済み（off2 実行中は旧脚本のまま・次回 On から適用）。
+- `stage2_convert_check.ps1` を変換済みコピーで dry-run（spill 監査＋transform precheck PASS・exit 0）・手順文書に「変換より先に監査しない」注記を追加。
+- backlog を棚卸し: 判断待ち④を `f2bc5729` 全ゲート PASS に更新・解決済み KI-40 サブ項目を除去・「page-diff 判定直後の投入順序」を P1 先頭に追加。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:

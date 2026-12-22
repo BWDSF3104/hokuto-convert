@@ -5,13 +5,13 @@
 ## 1. コピー上試験（live 未変更）
 
 ```powershell
-# 変換（<part_file> <function_name>）
+# 変換（<part_file> <function_name>）— 監査より先に実行すること
 python docs/ai/tmp/apply_gpr_shadow.py <copy_part.cpp> <function_name>
-# spill 監査（必須・violations=0）
-python docs/ai/tmp/audit_shadow_spill.py <copy_part.cpp> <function_name>
-# transform precheck（対象 TU のみ compile-only）
-python docs/ai/tmp/transform_precheck.py <copy_part.cpp>
+# ローカル監査＋precheck を一括（変換済みコピーに対して実行）
+pwsh -NoProfile -File docs/ai/tmp/stage2_convert_check.ps1 -PartFile <copy_part.cpp> -FunctionName <function_name>
 ```
+
+ローカル監査＋precheck の一括脚本は `docs/ai/tmp/stage2_convert_check.ps1`（変換済みコピーに対する実行を前提とし、未変換の生 part に対しては spill 監査が FAIL する）。
 
 ## 2. live 適用＋dev precheck
 
