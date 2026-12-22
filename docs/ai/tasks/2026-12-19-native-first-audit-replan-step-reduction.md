@@ -1451,6 +1451,10 @@ stale object 削除後の復旧 judge（`stage2_1f6290_revert_judge4`・exe 22:4
 - 次点候補 `sub_0028DAA0` の試験変換を現行ツリー基準で再実行（spills 0・監査・precheck PASS）。
 - `switch_verify_chain.ps1` の dry-run を再確認（等価性ゲート PASS・fail-fast 動作）。
 
+#### 6.168 stage 2 変換 `sub_0021D6F0` 投入（2026-12-23）
+
+変換版 judge（generated `8f37a60d…`・force-rebuild 済み）は harness delta PASS（d1 7,522.4µs・d8 16,845.2µs）・harness full PASS（d1 5,306.7µs・d8 32,885.9µs）・battle 成立 PASS（両 seat `inBattle=1`）・決定論 mismatch=0（3,002 frames）。2-seat verify の step p50 は 206µs とメニューフレーム支配のため fixed2（4,183µs）との直接比較は不能（harness burst が権威・同等水準）。変換は保持（回帰証拠なし）。次は iop delta 実装。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:
