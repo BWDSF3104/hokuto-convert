@@ -1276,6 +1276,11 @@ load 性能は未証明: OFF load p50 4,278–6,156µs（n=3–25）に対し ON
 - `save-breakdown-design.md` に §6.135 実測（`iopSubsystem` 53・`vuInterpreter` 29・加重 327µs）を追記。優先順位は不変。
 - `unify-default-on-decision-draft.md` の合格基準 5 点に実測 PASS を反映（判断自体は検証後・ユーザー判断）。
 
+#### 6.137 stage 2 検証チェーン脚本化・depth 残差（2026-12-22・page-diff 再測待ち）
+
+- stage 2 変換の検証チェーンを `docs/ai/reference/stage2-conversion-verification.md`（1 関数ずつ・spill 監査→transform precheck→dev precheck→judge→harness 両モード→battle・決定論・step 比較）と `docs/ai/tmp/stage2_convert_check.ps1`（ローカル監査＋precheck を一括実行・`sub_001F6290` fixed2 試験コピーで PASS 実証）に整備。
+- `depth-budget-table.md` に fixed2 残差を追加: depth 4 は model (a) −1,169µs／model (b) −2,129µs、depth 7 は model (a) −2,419µs／model (b) −3,019µs（step 4,183 基準）。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:

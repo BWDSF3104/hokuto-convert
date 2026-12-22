@@ -50,6 +50,15 @@
 
 - step は `unify-fixed-verify-114`（p50 4,183・p95 4,837）。load は fixed2 未再測のため stage 1 probe 値（4,800）を仮置きし、page-diff 再測で差し替える。
 
+## depth 4／7 までの残差（fixed2 step 4,183・save 320・load 4,800 仮置き）
+
+| 目標 | model (a) step 上限 | 残差削減量 | model (b) step 上限 | 残差削減量 |
+|---:|---:|---:|---:|---:|
+| depth 4 | 3,014µs | −1,169µs | 2,054µs | −2,129µs |
+| depth 7 | 1,764µs | −2,419µs | 1,164µs | −3,019µs |
+
+- depth 4 の model (a) 達成には step 約 28% 削減、depth 7 の model (b) 達成には step 約 72% 削減が必要。stage 2 変換は step 削減の主経路（1 関数あたり数 %）で、depth 7 は stage 2 単独では届かない見込みのため、load 削減（page-diff）と組み合わせる前提とする。
+
 ## 差し替え待ち
 
 - unify fixed judge の step p50/p95・harness burst が出たら上表の現行値を差し替え、depth 4／7 の削減量を再算定する。
