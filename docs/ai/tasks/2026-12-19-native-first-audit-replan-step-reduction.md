@@ -1266,6 +1266,10 @@ load 性能は未証明: OFF load p50 4,278–6,156µs（n=3–25）に対し ON
 
 `stage2-perfc-114`（judge exe・target 8500・両 seat 完了）関数別 exclusive share 上位: `sub_001E3480` 22.8/20.9%・`sub_001F7AD0` 12.9/14.8%・`sub_001F6290` 10.8/11.5%・`sub_002920A0` 9.5/9.6%・`sub_0021D6F0` 9.0/7.5%・`sub_00239440` 7.2/6.8%・`sub_0023C8A0` 5.5/4.7%・`sub_001FAFF0` 4.3/5.6%。優先順位（`sub_001F6290`→`sub_0021D6F0`）は実測で裏付け。形状: `sub_001F7AD0` reads 1,063・direct 144・`sub_00239440` reads 1,258・direct 144・`sub_001E3480`/`sub_002920A0` は小関数で reads 少（影効果小）。次は `save-breakdown-114`、その後 1 関数ずつ変換（`sub_001F6290` 試験変換済み）。
 
+#### 6.135 save 内訳実測（fixed2 judge・2026-12-22）
+
+`save-breakdown-114`（target 8500・両 seat）実測: saveFull n≈95.5・avg 3,881.5µs／saveDelta n≈2,919.5・avg 210.5µs（dirty 92.5＋remainder 117.0）／remainder 合計 106.0µs/save の内訳は `iopSubsystem` 53（50.0%）・`vuInterpreter` 29（27.4%）・`scheduler` 10・`vuCodeData` 6・`rpcSifAudio` 4・`scratchpad` 2・`ioRegisters` 2・他 0。加重 save ≈ 327µs（予算 320µs と整合）。解析は `docs/ai/tmp/analyze_save_prof.py`（full/delta 分離修正済み）。次は `pagediff-remeasure-off-114`→`-on-114`。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:
