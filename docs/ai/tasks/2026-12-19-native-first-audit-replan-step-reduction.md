@@ -1193,6 +1193,12 @@ load 性能は未証明: OFF load p50 4,278–6,156µs（n=3–25）に対し ON
 - **save 内訳測定（`save-breakdown-114`）**: 前提 env（`PS2X_SAVE_PROFILE=1`・`PS2X_REMAINDER_PROF=200`）はコード側確認済み・`[save-prof]` 終了時 1 回ダンプ・出力先 `scratch\save_breakdown\summary.txt`・合格基準は `save-breakdown-design.md` §計測点設計（harness 両モード＋battle 成立＋mismatch=0＋対象内訳の測定可能な改善）。脚本は PowerShell パース OK・`.114` 配置・SHA256 一致（`FE920651…`）。計測 run は judge 空き次第。
 - **一本化手順の一本化**: `generator-unification-procedure.md` を投入順序表（`generated-switch-gate.md`）準拠に書き換え: step 0 検証範囲導出→生成→分割＋スタブオーバーレイ→`strip_dc_timing`／`strip_etw_guard`／`apply_entry_case_augment`／`apply_gpr_shadow`→等価性差分ゲート→変換 precheck→dev precheck→judge→harness→battle 成立→決定論＋性能。
 
+#### 6.123 次点群形状・page-diff 判断草案・depth 予算表準備（2026-12-22・unify fixed judge 待ち）
+
+- **stage 2 次点群の静的形状**（`register-retention-stage2-design.md` 追記・`stage2_static_profile.py`）: `sub_002ACB20`（14,991 lines・reads 4,009・direct 0）／`sub_0028DAA0`（direct 0・reads 616）は spill-free 候補。実測対象順: 1) `sub_001F6290`・`sub_0021D6F0` 2) `sub_002ACB20`・`sub_0028DAA0` 3) `sub_00296820`／`sub_0026E3D0`／`sub_00294C60`／`sub_00294250`。
+- **page-diff default-ON 判断草案**（`docs/ai/reference/pagediff-default-on-decision-draft.md`）: 既存実測（決定論 PASS・load 効果未証明）・再測レシピ・合格条件・戻し方（`PS2X_PAGE_DIFF_BASE=0` 即時復帰）を 1 文書に集約。判断自体は再測後・既定化はユーザー判断。
+- **depth 予算表**（`docs/ai/reference/depth-budget-table.md`・`depth_recalc.py` STEP 4,020 更新）: 現行 step 4,020／save 320／load 4,800 で depth 4 は model (a) −1,006µs・model (b) −1,966µs、depth 7 は (a) −2,256µs・(b) −2,856µs が必要。unify fixed judge 数値が出たら差し替える。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:

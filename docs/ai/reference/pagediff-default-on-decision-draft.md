@@ -1,0 +1,29 @@
+# page-diff base default-ON 判断草案（判断自体は再測後・2026-12-22）
+
+## 現状
+
+- `PS2X_PAGE_DIFF_BASE` は既定 OFF（env ゲート）。page-diff base は half の base を dirty ページのみに書き込む仕組み（nested `ce62ae4`）。
+- judge `pagediff_judge_ce62ae4`（generated `d3641cfe`・flagcheck PASS）で OFF／ON 両方とも決定論 PASS（2 attempts × 6,500 frames・mismatch=0）。ただし load サンプルが稀で効果未証明: OFF load p50 4,278–6,156µs（n=3–25）／ON 5,060–9,655µs（n=4–25）。
+
+## 既存の根拠
+
+- dirty fraction は §6.100 で median 0.0355（n=817・p90 0.0375・max 0.5570 は初回 anchor 区間のみ）で gate <0.35 を通過。期待削減は `(1 − 2×0.0355) × 2.9ms ≈ 2.7ms`／base load。
+- load 分布（judge・N=60＋BASE_DELTA anchor 32）: base avg ~2,918µs／delta avg ~112µs。支配項は `PS2Runtime::loadState` の 32MB rdram 全量 `memcpy`。
+- §6.109 の未証明の原因は 3 層（loopback 低遅延・入力周期性・計測窓）で、再測レシピは `docs/ai/reference/pagediff-load-remeasure-design.md` に固定済み。
+
+## 再測（投入準備済み・§6.117／§6.120）
+
+- `pagediff-remeasure-off-114` → `pagediff-remeasure-on-114`（同レシピ・交互入力・frame delay 0・BASE_INTERVAL 10・LOAD_PROF・target 24,000）。
+- 合格条件: load n≥100・base n≥30／seat・ON の base avg／load p50 が OFF より有意に低い（avg＋n を併記・p50 単独で判断しない）・seat 間 mismatch=0・`verify_battle_established.py` PASS。
+- 効果が load p50 で ~1ms 未満なら既定 OFF のまま次工程へ。
+
+## 戻し方
+
+- 既定化しても `PS2X_PAGE_DIFF_BASE=0` で即時 OFF に戻せる（env ゲート・起動時確定）。生成物差し替えは不要。
+- 再測で ON が悪化した場合も env 既定 OFF のまま保持し、原因を `decisions/` に記録する。
+
+## 判断待ち事項
+
+- 再測の base avg／load p50 の実測値（投入後に埋める）。
+- 効果が ~1ms 未満の場合の扱い（既定 OFF 維持が既定案）。
+- 既定化の最終判断はユーザー（都度判断・本草案では決めない）。
