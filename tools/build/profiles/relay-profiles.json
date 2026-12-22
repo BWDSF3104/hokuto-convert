@@ -1724,5 +1724,57 @@
             "scratch\\default_verify_2f7e79b\\summary.txt"
         ],
         "artifact": "scratch\\build\\PS2Recomp_unified_release_ltcg_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
+    },
+    "discrim-7109-114": {
+        "workRoot": "C:\\Build\\HokutoConvert",
+        "runOnly": true,
+        "jobIsolation": true,
+        "runCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Build\\HokutoConvert\\docs\\ai\\tmp\\discrim_7109_114.ps1",
+        "runTimeoutMinutes": 30,
+        "runLog": "run.log",
+        "runArtifacts": [
+            "run.log",
+            "scratch\\discrim_7109_2f7e79b\\summary.txt"
+        ],
+        "artifact": "scratch\\build\\PS2Recomp_unified_release_ltcg_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
+    },
+    "load-baseline-114": {
+        "workRoot": "C:\\Build\\HokutoConvert",
+        "runOnly": true,
+        "jobIsolation": true,
+        "runCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Build\\HokutoConvert\\docs\\ai\\tmp\\load_baseline_114.ps1",
+        "runTimeoutMinutes": 30,
+        "runLog": "run.log",
+        "runArtifacts": [
+            "run.log",
+            "scratch\\load_baseline_2f7e79b\\summary.txt"
+        ],
+        "artifact": "scratch\\build\\PS2Recomp_unified_release_ltcg_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
+    },
+    "pagediff-verify-off-114": {
+        "workRoot": "C:\\Build\\HokutoConvert",
+        "runOnly": true,
+        "jobIsolation": true,
+        "runCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Build\\HokutoConvert\\docs\\ai\\tmp\\pagediff_verify_114.ps1 -Mode Off",
+        "runTimeoutMinutes": 30,
+        "runLog": "run.log",
+        "runArtifacts": [
+            "run.log",
+            "scratch\\pagediff_verify_ce62ae4\\Off\\summary.txt"
+        ],
+        "artifact": "scratch\\build\\PS2Recomp_unified_release_ltcg_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
+    },
+    "pagediff-verify-on-114": {
+        "workRoot": "C:\\Build\\HokutoConvert",
+        "runOnly": true,
+        "jobIsolation": true,
+        "runCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Build\\HokutoConvert\\docs\\ai\\tmp\\pagediff_verify_114.ps1 -Mode On",
+        "runTimeoutMinutes": 30,
+        "runLog": "run.log",
+        "runArtifacts": [
+            "run.log",
+            "scratch\\pagediff_verify_ce62ae4\\On\\summary.txt"
+        ],
+        "artifact": "scratch\\build\\PS2Recomp_unified_release_ltcg_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
     }
 }

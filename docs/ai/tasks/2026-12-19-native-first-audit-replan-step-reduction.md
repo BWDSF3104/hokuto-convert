@@ -2,7 +2,7 @@
 
 **Status**: 進行中（§6.83: bisect 完了・frame-2 乖離はレシピ差のみと証明・Phase 3/4 決定論ゲート PASS（同レシピ mismatch=0）・性能判定は複数回 A/B 再測待ち）
 **Date**: 2026-12-19
-**Next Action**: wevtrace.dll 取得は見送り決定（§6.105・ETW 既定 OFF 維持）。残る判断待ちは page-diff base の表現確定のみ（§6.100 ゲート PASS・median 0.0355）。並行調査完了（§6.104）。判断後: page-diff base 実装→決定論ゲート→load 実測。
+**Next Action**: 3 件承認済み（§6.107）: ①page-diff base（チェーン差分・env既定OFF）実装→dev precheck→.114 judge 決定論ゲート→rollback多発 load 改善実測 ②レジスタ保持 段階導入（sub_00261470 から・spill監査＋決定論ゲート＋step比較）③generator 一本化（保持実装と同タイミング・noinline FPマーカー判定維持）。load 基準値 run 完了待ちで①の比較基準を確定。
 
 ## 意図 / 背景
 
@@ -1082,6 +1082,13 @@ PGO の繰り返し失敗の根本原因は `/PROFILE` の誤用: `/PROFILE` は
 1. **CFG backward liveness**（`docs/ai/tmp/cfg_liveness_261470.py`・`sub_00261470`・87 blocks）: live-across 合計 CFG 772 vs 線形 656（差 **15.0%**・20% 未満）→ **全体規模の見積もりは線形で十分**。ただし呼出種別内訳は CFG のみ正確（`eeCheckpointDue` 346 vs 60・`other` 232 vs 428・`dispatchGuestBranch` 194 vs 168）→ **spill 点の設計は CFG 版を標準**。
 2. **spill 監査雛形**（`docs/ai/tmp/audit_shadow_spill.py`）: CFG live-out 集合と `ps2ShadowSpill(ctx, 0x<mask>)` マーカーの突合で「ctx 読取点直前の spill 完備」を機械確認する形。未変換 parts への selftest で 28 件の ctx 読取呼出全て違反（マーカー 0 件）＝雛形動作確認済み。レジスタ保持の実装自体には未着手。
 3. **frame 7109 弁別 run**（`discrim_7109_2f7e79b`・judge exe `2f7e79b`・env ピン `SEMANTIC_CAPTURE/LOAD_CHECK/FULL_CRC=1`・`GGPO_BASE_INTERVAL=10`・`BASE_DELTA=0`・target 6000・2 attempts・exit 0）: attempt 1 は rollback 無しで `[ggpo:semantic]` 行ゼロ、attempt 2 は fidelity=1 のみ 3 件（semHash＋fullCrc 一致・leakConj=0）。両 attempt seat 間 checksum mismatch=0。**事前固定読み分け (c)「両 attempt clean・低頻度」**。restore fidelity ギャップ（fidelity=0）の証拠はなく、forward nondeterminism の再現条件も未確定のまま（7109 機構は未解決・低頻度として残置）。
+
+#### 6.107 3 件の決定承認（2026-12-22 08:40 JST・ユーザー決定・自律継続の恒常指示）
+
+1. **page-diff base はチェーン差分 base で実装**（共有バッファ COW は不採用）。base save は前回 base に対する dirty ページ差分として保持し、load で順に適用。定期的な全文 anchor でチェーンを切る（anchor 計算は既存 `BASE_DELTA` の `min(interval*2, 32)` と整合）。env ゲート既定 OFF・OFF 時は現行全文コピーと等価。GGPO は `GameState` オブジェクト保持のまま、既存 delta チェーン再構成と `[ggpo:dbg] selfcheck` を base チェーンにも拡張し diffPages=0 を必須条件。
+2. **レジスタ保持は条件付き GO**。CFG liveness は §6.106 で差 15.0%（線形は全体規模に十分・spill 点は CFG 標準）と確定済み。ホット関数群から段階導入し、各段階で spill 静的監査＋judge 決定論ゲート（mismatch=0）＋step p50/p95 比較（基準: 既定 `d3641cfe`・p50 7,078/7,086µs・p95 9,729/9,661µs）。効果 0.1ms 未満なら保留して生成器変更を戻す。
+3. **generator 一本化はレジスタ保持で生成器を触るタイミングに合わせて実施**。noinline 判定は FP マーカー判定（1,767 件）を維持（COP1 判定 1,482 件へは寄せない・285 関数分の差は後で別 A/B）。一本化後は静的検証→dev precheck→.114 judge 決定論＋step 比較。悪化したら transform パイプライン側へ戻す（§6.102）。
+- 自律継続の恒常指示: 判断待ちで止まらず、ジョブ完了後は記録・判定・次投入まで指示待ちなし。待機中は待ち時間に見合う並行作業、計測 run 中は計測に触れない作業のみ。既定化・mainline 統合・設計の大幅変更のみが真の判断点。
 
 ## Verification
 
