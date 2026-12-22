@@ -32,5 +32,6 @@
 - stage 2 投入: `sub_0028DAA0` は live 適用・smoke compile・dev precheck PASS・force-rebuild 済み・judge `stage2_28daa0_judge` 進行中（generated `8ecd9ad4…`）。完了後 harness 両モード → verify。次点 `sub_0023C8A0` → `sub_00239440` → `sub_001F7AD0`（各ゲート PASS のみ採用・step 悪化時は取り消し）。
 - load 診断 probe: iop 判定後に適用・judge・診断 run（相違率実測）。
 - scheduler delta: 設計・適用脚本・precheck・harness profile（`sched-delta-harness-114`／`-full-114`）準備済み。効果天井は −1〜−3µs/save と低いため、28daa0 投入後の優先度再判定。
-- 朝の最終確認待ち: unify 既定化・iop delta 既定化（両方とも暫定判断・推奨は既定化）・`vendor/new-ggpo` 同期（マイルストーン時）。
+- 朝の最終確認待ち: unify 既定化・iop delta 既定化（両方とも暫定判断・推奨は既定化・iop delta は適用脚本準備済み）・`vendor/new-ggpo` 同期（マイルストーン時）。
+- direct-call インライン化: 適格 leaf 8 件を実証選定・試験変換脚本 `inline_leaf.py` 実装・1 呼び出し元試験で transform precheck・等価性ゲート PASS（次工程: smoke compile・judge）。
 - 朝の最終確認待ち: unify 既定化の確定（暫定判断）・`vendor/new-ggpo` 同期（マイルストーン時）。
