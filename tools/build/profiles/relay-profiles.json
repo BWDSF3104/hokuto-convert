@@ -1863,7 +1863,7 @@
         "runOnly": true,
         "jobIsolation": true,
         "runCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Build\\HokutoConvert\\docs\\ai\\tmp\\pagediff_remeasure_114.ps1 -Mode Off",
-        "runTimeoutMinutes": 30,
+        "runTimeoutMinutes": 40,
         "runLog": "run.log",
         "runArtifacts": [
             "run.log",
@@ -1876,7 +1876,7 @@
         "runOnly": true,
         "jobIsolation": true,
         "runCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Build\\HokutoConvert\\docs\\ai\\tmp\\pagediff_remeasure_114.ps1 -Mode On",
-        "runTimeoutMinutes": 30,
+        "runTimeoutMinutes": 40,
         "runLog": "run.log",
         "runArtifacts": [
             "run.log",

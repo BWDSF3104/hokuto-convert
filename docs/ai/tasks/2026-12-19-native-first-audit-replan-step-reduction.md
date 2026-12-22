@@ -1319,6 +1319,10 @@ load 性能は未証明: OFF load p50 4,278–6,156µs（n=3–25）に対し ON
 - `iop-subsystem-delta-draft.md` に precheck 一覧（生成物不変・変更範囲限定・dev precheck・env 既定 OFF・専用 harness profile）を追加。
 - stage 2 検証チェーン脚本（`stage2_preconvert_check.ps1`）を再 dry-run し出力形式を確定（spill 監査・transform precheck・等価性差分 PASS・ドリフト 0）。
 
+#### 6.144 page-diff 再測 Off2 失敗の原因分類と timeout 修正（2026-12-22）
+
+同種失敗 2 回目（timeout）のため再投入前に原因分類: Off2 は seat 1 が frame 22,757/24,000 まで進行中だった（~12.6 fps・stuck ではない）。原因は timeout のみ。修正: `pagediff_remeasure_114.ps1` の既定 `TimeoutMs` を 1,800,000→2,400,000ms（preflight 12 fps＋20% ヘッドルームの最小値）とし、canonical `relay-profiles.json` の `pagediff-remeasure-off/on-114` の `runTimeoutMinutes` を 30→40 に変更（SHA256 照合のうえ live へ push 済み）。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:
