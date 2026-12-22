@@ -9,7 +9,7 @@
 | 1 | `sub_0028DAA0_0x28daa0` | 014 | 未測定（静的のみ） | 616/240 | 0 | 0 | −20〜−80µs（推定） | spill 0・最も安全。preconvert PASS |
 | 2 | `sub_0023C8A0_0x23c8a0` | 010 | 5.5/4.7% | 469/248 | 57 | 57 | −20〜−60µs（推定） | preconvert PASS |
 | 3 | `sub_00239440_0x239440` | 010 | 7.2/6.8% | 1292/751 | 144 | 144 | −30〜−80µs（推定） | 23c8a0 採用前提の `staging_239440_next` で再変換・preconvert PASS・期待 aggregate `571073bd…`・direct 多数で効果不確実 |
-| 4 | `sub_001F7AD0_0x1f7ad0` | 008 | 12.9/14.8% | 1097/744 | 144 | 144 | −40〜−120µs（推定） | 23c8a0 採用前提の `staging_1f7ad0_next` で再変換・preconvert PASS・期待 aggregate `0f5259aa…`（239440 採用後の場合は再算出）・share 最大・direct 多数 |
+| 4 | `sub_001F7AD0_0x1f7ad0` | 008 | 12.9/14.8% | 1097/744 | 144 | 144 | −40〜−120µs（推定） | 23c8a0 採用前提の `staging_1f7ad0_next` で再変換・preconvert PASS・期待 aggregate `0f5259aa…`。239440 投入後（live `571073bd…`）は part_010 のみ stale のため投入直前に現行 live から再構築して aggregate を再算出。verify ラッパー `stage2_1f7ad0_verify_114.ps1`（`GeneratedHash` 必須・.114 配置・SHA256 照合済み）・force-rebuild-part008-114・share 最大・direct 多数 |
 | 予備 | `sub_001E3480_0x1e3480` | 007 | 22.8/20.9% | 29/15 | 4 | 4 | 数 µs（本体小） | 現行 live から `staging_1e3480_next` 再変換・preconvert PASS・aggregate `acad9d47…`（23c8a0 採用前提）・絶対利得微小 |
 | 予備 | `sub_002920A0_0x2920a0` | 014 | 9.5/9.6% | 17/7 | 0 | 0 | 数 µs（本体小） | 現行 live から `staging_2920a0_next` 再変換・preconvert PASS・aggregate `52a48f2e…`（23c8a0 採用前提）・絶対利得微小 |
 

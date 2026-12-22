@@ -17,7 +17,7 @@
 | 7 | `sub_0028EB00_0x28eb00` | 184 | `sub_0014E490`（002） | `13d17025…` | PASS（同上） | −5〜−30µs |
 | 8 | `sub_001CCB40_0x1ccb40` | 156 | `sub_0014A420`（002） | `89a78f89…` | PASS（同上） | −5〜−30µs |
 
-適格 leaf 8 件はすべて現行 live（`5d362f5f…`）から再構築した staging で transform precheck・等価性ゲート PASS（direct_calls のみ −1・他 drift 0）。force-rebuild profile は全 part（000/001/002/007/008/009/010/014）live 150 件目まで push 済み。
+適格 leaf 8 件はすべて現行 live（`5d362f5f…`）から再構築した staging で transform precheck・等価性ゲート PASS（direct_calls のみ −1・他 drift 0）。force-rebuild profile は全 part（000/001/002/007/008/009/010/014/015）live 153 件目まで push 済み。`sub_00239440` 投入後（live `571073bd…`）は全 staging が part_010 のみ stale になるため、各件とも投入直前に現行 live から再構築してゲートを再実行すること（`staging_inline_20d340` 等の aggregate は投入時点の値で再算出）。
 
 期待寄与は計画見積もりで、採用判定は judge step 実測のみ。1 件目は 1 呼び出し元で効果を確認し、効果が確認できたら同対象の全呼び出し元へ拡張する（各拡張も 1 part ずつ・ゲート順序は同じ）。1 件目で step 効果が確認できなければ残りは投入せず、候補群の前提（呼び出し除去の寄与）を見直す。
 
