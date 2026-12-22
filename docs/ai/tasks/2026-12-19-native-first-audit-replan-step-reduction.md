@@ -1401,6 +1401,10 @@ On（`unify_fixed2_pagediff_on`・両 seat loop end 24,000・`inBattle=1`）実�
 
 変換版 judge（generated `fc813652…`）は harness 両モード PASS（delta d1 7,436.4・full d1 5,353.6µs）・決定論 mismatch=0・battle 成立（seat 2）だったが、2-seat verify の step p50 は 10,340/10,354µs と fixed2 ベースライン（4,183/4,184µs）から 2.5 倍の回帰。spill 監査 PASS でも性能は悪化する（小関数への shadow 入口ロード／spill が支配的）。**棄却**: part_008 を fixed2（`f2bc5729…`）へ復旧し、aggregate 一致を確認。復旧 judge（`stage2_1f6290_revert_judge`）で step 復旧を確認中。次候補 `sub_0021D6F0` は同様の回帰リスクを念頭に投入する。
 
+#### 6.160 長時間コマンドの起動方式の恒常修正（2026-12-22・ユーザー指示）
+
+`procedure-safety-checklist.md` に §2a を追加: 長時間コマンドは同期待ちせず汎用スクリプトで切り離し通知で再開・待機中は並行作業キューを消化（通知待ちだけのターンを作らない）・生成物切替では stale object を確実に消すかクリーンビルド条件を最初から入れる（mtime 更新に頼らない）。次の投入から適用。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:
