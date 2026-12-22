@@ -1,23 +1,25 @@
-# direct-call インライン化投入計画（2026-12-23）
+# direct-call インライン化投入計画（2026-12-23・最終確定）
 
-前提: stage 2 `sub_0028DAA0` の判定（judge→harness→verify）が PASS の場合に開始する。変換脚本は `docs/ai/tmp/inline_leaf.py`（適格 leaf の 1 呼び出し元展開・callee は残置）。
+前提: stage 2 `sub_0023C8A0` の判定（judge→harness→verify）が PASS の場合に開始する。変換脚本は `docs/ai/tmp/inline_leaf.py`（適格 leaf の 1 呼び出し元展開・callee は残置）。
 
-## 投入順序表
+## 投入順序表（最終確定・2026-12-23）
 
-| # | 対象 | sites | 試験結果（1 呼び出し元） | 期待寄与（step・推定） |
-|---:|---|---:|---|---:|
-| 1 | `sub_0020D340_0x20d340` | 834 | PASS（`sub_001EA620`・transform・等価性 drift −1 明示） | −30〜−100µs |
-| 2 | `sub_001CE800_0x1ce800` | 647 | PASS（`sub_00127CA0`） | −20〜−80µs |
-| 3 | `sub_001CDBE0_0x1cdbe0` | 420 | PASS（`sub_0012B560`） | −20〜−60µs |
-| 4 | `sub_001B5EC0_0x1b5ec0` | 265 | PASS（`sub_0011FFD0`） | −10〜−40µs |
-| 5 | `sub_001CDB50_0x1cdb50` | 274 | PASS（`sub_001321A0`・part_001） | −10〜−40µs |
-| 6 | `sub_00122CD0_0x122cd0` | 251 | PASS（`sub_001342D0`・part_001） | −10〜−40µs |
-| 7 | `sub_0028EB00_0x28eb00` | 184 | PASS（`sub_0014E490`・part_002） | −5〜−30µs |
-| 8 | `sub_001CCB40_0x1ccb40` | 156 | PASS（`sub_0014A420`・part_002） | −5〜−30µs |
+順序は sites 降順のみで決める（呼び出し頻度は静的情報にないため他指標なし）。全呼び出し元は現行 live で GPR shadow 未変換のため、寄与は呼び出し自体の除去のみ（spill 除去は含まない・`inline_caller_shadow_check.py` 実査）。
 
-適格 leaf 8 件はすべて試験変換で transform precheck・等価性ゲート PASS（direct_calls のみ −件数 明示・他 drift 0）。
+| # | 対象 | sites | 呼び出し元（part） | staging aggregate | 試験結果（1 呼び出し元） | 期待寄与（step・推定） |
+|---:|---|---|---|---|---|---:|
+| 1 | `sub_0020D340_0x20d340` | 834 | `sub_001EA620`（007） | `96ee6c8e…` | PASS（transform・等価性 drift −1 明示） | −30〜−100µs |
+| 2 | `sub_001CE800_0x1ce800` | 647 | `sub_00127CA0`（001） | `2a7aece5…` | PASS（transform・等価性 drift −1 明示） | −20〜−80µs |
+| 3 | `sub_001CDBE0_0x1cdbe0` | 420 | `sub_0012B560`（001） | `933d60c0…` | PASS（同上） | −20〜−60µs |
+| 4 | `sub_001B5EC0_0x1b5ec0` | 265 | `sub_0011FFD0`（000） | `2c514f66…` | PASS（同上） | −10〜−40µs |
+| 5 | `sub_001CDB50_0x1cdb50` | 274 | `sub_001321A0`（001） | `39b170d2…` | PASS（同上） | −10〜−40µs |
+| 6 | `sub_00122CD0_0x122cd0` | 251 | `sub_001342D0`（001） | `0b3134cf…` | PASS（同上） | −10〜−40µs |
+| 7 | `sub_0028EB00_0x28eb00` | 184 | `sub_0014E490`（002） | `13d17025…` | PASS（同上） | −5〜−30µs |
+| 8 | `sub_001CCB40_0x1ccb40` | 156 | `sub_0014A420`（002） | `89a78f89…` | PASS（同上） | −5〜−30µs |
 
-期待寄与は計画見積もりで、採用判定は judge step 実測のみ。1 件目は 1 呼び出し元で効果を確認し、効果が確認できたら同対象の全呼び出し元へ拡張する（各拡張も 1 part ずつ・ゲート順序は同じ）。
+適格 leaf 8 件はすべて現行 live（`5d362f5f…`）から再構築した staging で transform precheck・等価性ゲート PASS（direct_calls のみ −1・他 drift 0）。force-rebuild profile は全 part（000/001/002/007/008/009/010/014）live 150 件目まで push 済み。
+
+期待寄与は計画見積もりで、採用判定は judge step 実測のみ。1 件目は 1 呼び出し元で効果を確認し、効果が確認できたら同対象の全呼び出し元へ拡張する（各拡張も 1 part ずつ・ゲート順序は同じ）。1 件目で step 効果が確認できなければ残りは投入せず、候補群の前提（呼び出し除去の寄与）を見直す。
 
 ## 1 件ごとの固定ゲート順序
 
