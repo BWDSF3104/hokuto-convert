@@ -19,7 +19,10 @@
 |---|---|
 | `ps2xRuntime/src/lib/ps2_runtime.cpp` | `captureRemainderState` の VU キャプチャに `PS2X_VU_DELTA` ゲート・`remDeltaMask` の新規 bit 記録 |
 | `ps2xRuntime/include/ps2_runtime.h` | `remDeltaMask` の bit 定義 |
-| VU インタプリタ実装（`m_vu0`／`m_vu1` の所属ファイル） | dirty フラグの追加・`captureState` の dirty 経路 |
+| `ps2xRuntime/include/runtime/ps2_vu1.h` | `VU1Interpreter` に dirty フラグ・`captureState` の dirty 経路 |
+| `ps2xRuntime/src/lib/vu/ps2_vu1_core.cpp`（＋`ps2_vu1_upper.cpp`／`ps2_vu1_lower.cpp`） | 実行状態変更時の dirty ビット設定 |
+
+VU0/VU1 ともに `VU1Interpreter`（`ps2_vu1.h`）を共用するため、dirty フラグは 1 箇所の実装で両方に効く。
 
 生成物（`generated/`）は変更しない。
 

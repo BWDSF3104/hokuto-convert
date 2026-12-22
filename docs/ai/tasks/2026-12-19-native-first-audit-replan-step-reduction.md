@@ -1348,6 +1348,13 @@ load 性能は未証明: OFF load p50 4,278–6,156µs（n=3–25）に対し ON
 - `docs/ai/tmp/iop_delta_precheck.ps1` を整備（生成物 aggregate 不変・変更範囲限定の機械検証・dry-run PASS）。
 - `depth-budget-table.md` の fixed2 行を save 327µs（実測加重）に更新（depth 1/2/4/8 の合計・余裕・depth 4 残差を再算定）。
 
+#### 6.150 検証チェーン dry-run・戻し手順・vu 変更範囲（2026-12-22・page-diff Off3 待ち）
+
+- stage 2 検証チェーンのローカル側（`stage2_convert_check.ps1`・`stage2_preconvert_check.ps1`）を再 dry-run し出力形式を確定（spill 監査・transform precheck・等価性差分 PASS）。
+- `unify-default-on-decision-draft.md` の戻し手順を実コマンド列（restore→aggregate 確認→dev precheck→judge→harness 両モード）に具体化。
+- `vu-interpreter-dirty-gate-draft.md` の変更範囲をファイル単位で確定（`ps2_vu1.h`／`ps2_vu1_core.cpp` 等・VU0/VU1 共用）。
+- `backlog-precheck-inventory.md` の未整備項目を更新（iop delta は専用 harness profile のみ残・vuInterpreter 設計済み）。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:

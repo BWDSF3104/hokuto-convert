@@ -26,7 +26,12 @@ stage 1 との性能差は無視できる水準。load p50 は fixed2 未再測�
 ## 4. リスクと戻し方
 
 - リスク: unify 生成物は stage 1 との差分が残る（entry エイリアス→`dispatchGuestBranch` 化）。性能影響は実測で確認済みだが、将来の変換で再発する可能性は `generated_equiv_gate` で継続監視する。
-- 戻し手順: `scratch/genproof_unify_backup_live`（stage 1 `d69fed95`）を `install_unify_parts.ps1 -Restore` で復元 → judge で manifest 確認 → harness 両モード PASS を確認してから通常 run に戻す。
+- 戻し手順（実コマンド列）:
+  1. `pwsh -NoProfile -File docs/ai/tmp/install_unify_parts.ps1 -Restore`（`scratch/genproof_unify_backup_live` の stage 1 `d69fed95` を live generated へ復元）。
+  2. `python docs/ai/tmp/compute_aggregate.py scratch/vendor_unified/PS2Recomp/ps2xRuntime/src/runner/generated` で `d69fed95ba6ca02dbabf9104d5ea80c8a039bb5bb6d86459143b5e8dd4b998a6` を確認。
+  3. `background_build.ps1 start` → `ninja_main_dev_noltcg.ps1 -Mode build`（dev precheck）。
+  4. `background_build_remote.ps1 -Slug rollback_stage1_judge -Profile unified-release-ltcg-judge-114 -Detached`（manifest の vendor/generated/flagcheck を確認）。
+  5. `rb-harness-114` → `rb-harness-full-114` の両モード PASS を確認してから通常 run に戻す。
 
 ## 5. 決めない場合に止まるもの
 
