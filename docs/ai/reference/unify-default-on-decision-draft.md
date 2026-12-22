@@ -20,11 +20,11 @@
 
 | 指標 | stage 1（`d69fed95`） | fixed2（`f2bc5729`） |
 |---|---|---|
-| step p50（µs） | 4,028 / 4,019（stage1-verify-114） | — |
-| harness depth 1 p50（µs・delta） | 7,480.3（timing-fix judge） | — |
-| harness depth 8 p50（µs・delta） | 17,039.1（timing-fix judge） | — |
-| load p50（µs） | 4,278–6,156（n=3–25・要再測） | — |
-| seat mismatch | 0（3,002 frames） | — |
+| step p50（µs） | 4,028 / 4,019（stage1-verify-114） | 4,183（unify-fixed-verify-114） |
+| harness depth 1 p50（µs・delta） | 7,480.3（timing-fix judge） | 7,524.4（unify_fixed2） |
+| harness depth 8 p50（µs・delta） | 17,039.1（timing-fix judge） | 17,084.2（unify_fixed2） |
+| load p50（µs） | 4,278–6,156（n=3–25・要再測） | 未再測（page-diff 再測で取得予定） |
+| seat mismatch | 0（3,002 frames） | 0（3,002 frames） |
 
 ## 戻し手順
 

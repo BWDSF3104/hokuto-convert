@@ -2,7 +2,7 @@
 
 **Status**: 進行中（generator 一本化は区切りで停止・実ロールバック検証最優先（2026-12-22 ユーザー指摘））
 **Date**: 2026-12-19
-**Next Action**: fixed unify judge→harness delta/full→battle成立ゲート→決定論→step比較→stage2-perfc-114 exclusive実測→save-breakdown-114→pagediff-remeasure off/on。切替・既定化前に change-verification-scope-rule.md で検証範囲を導出すること。
+**Next Action**: fixed2 全ゲート PASS（§6.132）。stage2-perfc-114 exclusive実測→save-breakdown-114→pagediff-remeasure off/on。切替・既定化前に change-verification-scope-rule.md で検証範囲を導出すること。
 
 ## 意図 / 背景
 
@@ -1246,6 +1246,15 @@ load 性能は未証明: OFF load p50 4,278–6,156µs（n=3–25）に対し ON
 - **save 内訳計測の実装準備**: 計測点は既存実装済み（`ps2_frame_prof.cpp` の `dumpSaveProfile`・`saveProfileEnabled()` は cached bool・既定 OFF・unset/0 で無処理）。`PS2X_REMAINDER_PROF` も同様。追加実装は不要で、投入条件は judge 後の harness ゲートのみ。
 - **次候補静的形状（live `f2bc5729` 実測）**: `sub_002ACB20` 13,177 行・reads 4,009・direct 0（spill-free 最有力）／`sub_0028DAA0` 1,779 行・reads 616・direct 0（spill-free）／`sub_00296820` reads 871・direct 6／`sub_0026E3D0` reads 824・direct 10／`sub_00294C60` reads 656・direct 10／`sub_00294250` reads 654・direct 10。exclusive 実測で優先順位を確定する。
 - **.104 exclusive 実測の準備**: `docs/ai/tmp/stage2_perfc_local104.ps1` を作成（parse OK・dev exe・`-DevExe`・target 3000・StateLoadAt 4400・mash 入力）。dev precheck（`stage2_perfc_precheck`）を先に通してから投入する。計測対象は現行 live `f2bc5729`（stage 1 との差は entry エイリアス 4 関数差のみ）。
+
+#### 6.132 unify fixed2（`f2bc5729`）全ゲート PASS（2026-12-22）
+
+- **judge**: `unify_fixed2_judge`（manifest vendor `e984ebb`・generated `f2bc57299484062c07b917b2e4fb77307455cae024f0d52d9ec5ec474a1f7291`・flagcheck PASS・exe 58,816,000B・18:40:39 JST）。
+- **harness delta**: PASS（1200 frames・mismatch −1）depth 1/2/4/8 p50 = 7,524.4／9,688.5／12,644.9／17,084.2µs。
+- **harness full**: PASS（1200 frames・mismatch −1）depth 1/2/4/8 p50 = 5,256／9,922.8／17,805.3／32,592.4µs。
+- **2-seat verify**: `unify-fixed-verify-114` 完了・`verify_battle_established.py` 両 seat PASS（`inBattle=1`）。決定論: `checksum_seat_compare` mismatch=0（3,002 frames）。step p50/p95 = 4,183／4,837µs（stage 1 の 4,028／4,019 と同等・±4% 以内）。
+- **結論**: fixed2 は harness 両モード・battle 成立・決定論・step の全ゲート合格。次は `stage2-perfc-114`→`save-breakdown-114`→`pagediff-remeasure` off/on。既定化判断はユーザー判断（材料は `unify-default-on-decision-draft.md`）。
+- **.104 前倒し exclusive 実測**: dev exe・target 3000・両 seat PASS。関数別上位は `sub_00143930`（38.7%）／`sub_0016EAD0`（15.3%）／`sub_0015DB10`（13.9%）／`sub_00283BF0`（12.3%）。優先候補（`sub_001F6290` 等）は top-48 PC に未出現（短時間 dev run の予備証拠のみ・権威は judge 版 `stage2-perfc-114`）。
 
 ## Verification
 
