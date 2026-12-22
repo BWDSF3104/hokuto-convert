@@ -54,6 +54,11 @@
 - dev precheck → judge（manifest 確認）→ harness delta/full（ON・`PS2X_SCHED_DELTA=1`）→ harness delta/full（OFF）→ 2-seat verify（battle 成立・決定論 mismatch=0・step 比較）→ `save-breakdown-114`（ON・`PS2X_REMAINDER_PROF` の `[rem-prof] FINAL` を収集）＋ `analyze_save_prof.py` で scheduler us/save の改善を確認。
 - 効果が測定不能な場合は実装を進めない（`save-breakdown-design.md` の合格基準 (d)）。
 
+## 準備状態（2026-12-23・投入前）
+
+- `apply_scheduler_delta.py`・`check_scheduler_delta_anchors.py`（read-only・全アンカー x1）・`scheduler_delta_precheck.ps1`（生成物不変＋4 ファイル限定）・profile `sched-delta-harness-114`／`sched-delta-harness-full-114`（`-SchedDelta` 配線済み）まで準備完了。アンカー検証は nested HEAD `e69dd7d`（iop delta 既定 ON）でも再確認 PASS。
+- 投入条件: iop delta 既定 ON 判定完了（nested HEAD 確定）＋ stage 2 投入キュー判定完了。適用は `apply_scheduler_delta.py` → `scheduler_delta_precheck.ps1` → nested commit → dev precheck → judge の順。
+
 ## 効果見積もり
 
 - delta −1〜−3µs/save（構造的コンテナのみ・threads 等は常時キャプチャのため天井が低い）。depth 4 合計への寄与 −5〜−15µs。iop delta と stage 2 投入の後に優先度を再判定する。
