@@ -30,3 +30,9 @@
 
 - 変換済みコピーで `stage2_preconvert_check.ps1`（spill 監査・transform precheck・等価性差分）を dry-run し PASS を確認済み（ドリフト 0）。
 - live コピー後は `smoke_compile_part.ps1 -Part <NNN>` → dev precheck → judge → harness 両モード → 2-seat verify の順。
+
+## `sub_001F6290` の投入結果（2026-12-22・結論保留）
+
+- 変換版 judge（generated `fc813652…`）は harness 両モード PASS・決定論 mismatch=0・battle 成立だったが、2-seat verify の step p50 が 10,340/10,354µs とベースライン（4,183/4,184µs）から 2.5 倍の回帰に見えた。
+- しかし復旧 judge（`stage2_1f6290_revert_judge`〜3）は stale object を再利用して relink されておらず（exe タイムスタンプが変換版のまま）、復旧 verify でも step 10,327µs のままだった。原因は stale object であり、変換そのものの step 効果は未確定。
+- 対処: `force-rebuild-part008-114` profile で stale object を削除してから judge（`stage2_1f6290_revert_judge4`）を投入し、step が 4,183µs 前後に復旧することを確認する。その後、変換を再適用し force-rebuild 付きで step を再測定してから採用／棄却を決める。
