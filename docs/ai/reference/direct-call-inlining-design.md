@@ -31,6 +31,17 @@
 - 1 対象あたり sites ×（call/return + ctx スピル／再ロード + re-entry switch 分岐）。`sub_0020D340`（834 sites）で step −30〜−100µs と推定（計画見積もり・実測で確定）。上位 7 leaf の積み上げで step −100〜−400µs（stage 2 影化の積み上げと同オーダー）。
 - 呼び出し元が shadow 変換済みの場合は、インライン化と同時に callee 本文を `SHADOW_*` へ書き換え、境界の spill/reload を除去する（2 件目以降の拡張・別 PR）。
 
+## 試験変換結果（2026-12-23・staging コピー上・各 1 呼び出し元）
+
+| 対象 | sites | 1 呼び出し元 | transform precheck | 等価性ゲート |
+|---|---:|---|---|---|
+| `sub_0020D340_0x20d340` | 834 | `sub_001EA620_0x1ea620`（part_007） | PASS | PASS（direct −1 明示） |
+| `sub_001CE800_0x1ce800` | 647 | `sub_00127CA0_0x127ca0`（part_001） | PASS | PASS（3 件合計 direct −3 明示） |
+| `sub_001CDBE0_0x1cdbe0` | 420 | `sub_0012B560_0x12b560`（part_001） | PASS | PASS（同上） |
+| `sub_001B5EC0_0x1b5ec0` | 265 | `sub_0011FFD0_0x11ffd0`（part_000） | PASS | PASS（同上） |
+
+投入順は sites 降順（`sub_0020D340` → `sub_001CE800` → `sub_001CDBE0` → `sub_001B5EC0` → `sub_001CDB50` → `sub_00122CD0` → `sub_0028EB00` → `sub_001CCB40`）。各対象はまず 1 呼び出し元で judge step を測り、効果が確認できたら全呼び出し元へ拡張する。
+
 ## 診断 run（投入可能な状態）
 
 1. 静的選定: `python docs/ai/tmp/direct_call_analysis.py <parts_dir> --top 25` で基準 1〜3 を満たす対象を確認。
