@@ -2,7 +2,7 @@
 
 **Status**: 進行中（generator 一本化は区切りで停止・実ロールバック検証最優先（2026-12-22 ユーザー指摘））
 **Date**: 2026-12-19
-**Next Action**: fixed unify precheck PASS確認→judge→harness delta/full→battle成立ゲート→決定論→step比較。生成物切替は generated-switch-gate.md 順序必須。
+**Next Action**: fixed unify precheck2 PASS確認→judge→harness delta/full→battle成立ゲート→決定論→step比較。切替前に change-verification-scope-rule.md で検証範囲を導出すること。
 
 ## 意図 / 背景
 
@@ -1168,6 +1168,12 @@ load 性能は未証明: OFF load p50 4,278–6,156µs（n=3–25）に対し ON
 - **正規ツール** `tools/analysis/generated_equiv_gate.py`（切替前に必須）: 関数集合・スタブ集合（`ps2_stubs::`）・再エントリ case 充足・noinline 件数を hard gate し、checkpoint_due／direct-call 件数のドリフトは `--allow-count-drift "<理由>"` の明示が必要。説明できない差分が 1 件でもあれば fail-fast（「候補」として残さない）。
 - **投入順序の正典** `docs/ai/reference/generated-switch-gate.md`: 等価性差分ゲート→変換 precheck→dev precheck→judge→harness（delta/full）→battle 成立ゲート→決定論→性能比較→既定化判断（都度ユーザー判断）。`generator-unification-procedure.md` と `tools/rollback_gate/README.md` から参照。`current-task.tsv` の Next Action にも明記。
 - **実証**: `d69fed95` vs 自身 PASS（functions 5,599・noinline 1,767）／`0738079b` vs `d69fed95` **FAIL**（168 件: スタブ集合・noinline +3・case 欠落 165 関数）／修正版（スタブオーバーレイ＋case 補完）vs `d69fed95` PASS（`--allow-count-drift` 明示・cases +81・direct_calls +49・checkpoint_due +49）。修正版は live へ投入済みで dev precheck 進行中。
+
+#### 6.119 検証範囲導出の恒久化（2026-12-22・ユーザー訂正）
+
+- 「等価性差分」という項目の追加だけでは次に別の項目が抜けるため、**変更のたびに変更面（壊れ得る場所）を列挙し、各項目に検証手段を対応付ける手順**を恒久化した（`docs/ai/reference/change-verification-scope-rule.md`）。
+- 内容: 1) 変更面の列挙（生成物の形状・スタブ・再エントリ・呼び出し形状・scene 遷移・battle 成立・決定論・ロールバック・性能・表示ほか）2) 検証手段への対応付け（手段のない項目は切替前に手段を作るか、未検証として明記してユーザー判断。未検証を「確認済み」と報告しない）3) 説明不能な差分は「候補」として残さず因果特定か切り戻しで閉じる 4) タスク文書・current-task.tsv・投入順序表へ組み込む。
+- `generated-switch-gate.md` の投入順序に step 0（検証範囲の導出）を追加。今回の unify 回帰（harness のみで検証し、スタブ・再エントリ・battle 成立の列挙がなかった）を実例として記録。
 
 ## Verification
 

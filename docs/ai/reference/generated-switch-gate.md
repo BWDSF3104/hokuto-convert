@@ -4,6 +4,7 @@
 
 ## 投入順序（fail-fast・順序の省略不可）
 
+0. **検証範囲の導出**（必須・`docs/ai/reference/change-verification-scope-rule.md`）: 変更面（壊れ得る場所）を列挙し、各項目に検証手段を対応付ける。検証手段のない項目は切替前に手段を作るか、未検証として明記してユーザー判断を仰ぐ。未検証のまま「確認済み」と報告しない。
 1. **等価性差分ゲート**（切替前・必須）: `python tools/analysis/generated_equiv_gate.py <new_dir> <baseline_dir>`。関数集合・スタブ集合・再エントリ case 充足・noinline 件数を hard gate し、checkpoint_due／direct-call 件数のドリフトは `--allow-count-drift "<理由>"` の明示が必要。**説明できない差分が 1 件でもあれば切替を止める**（「候補」として残したまま次工程へ進まない）。
 2. **変換 precheck**: 対象 part ごとに `transform_precheck.py` → `smoke_compile_part.ps1`（`docs/ai/rules/transform-precheck-rule.md`）。
 3. **dev precheck**: `ninja_main_dev_noltcg.ps1 -Mode build`（`background_build.ps1 start` 経由）。
