@@ -1223,6 +1223,12 @@ load 性能は未証明: OFF load p50 4,278–6,156µs（n=3–25）に対し ON
 - **ゲートの DIRECT 正規表現バグ修正**: `entry_` プレフィックスの直接呼び出しを取りこぼしていたため baseline を 4 件過少計数していた。`(?:sub_|entry_)` に修正後、fixed2 のドリフトは cases +1・direct_calls −3・checkpoint_due +1 と判明。
 - **ドリフト +1 の内訳**: −3 は `sub_0010D280`／`sub_0010D290`／`sub_0010D2A0`／`sub_001124C8` の entry エイリアス直接呼び出しが生成器ネイティブ `dispatchGuestBranch` 形になったもの（挙動等価・性能最適化のみの差）で、説明可能な意図的差分として `generated-switch-gate.md` に記録。切替停止条件には該当しない。
 
+#### 6.128 fixed2 検証脚本の最終照合・fixed1 FAIL 実証（2026-12-22・unify fixed2 judge 待ち）
+
+- **fixed2 検証脚本の照合**: `unify-fixed-verify-114`／`unify-fixed-probe-114` は live 登録済みで GeneratedHash `f2bc5729…` を指す（旧 `838515bf` は live から消滅）。harness profile（`rb-harness-114`／`rb-harness-full-114`）は現行 judge exe を使う hash 非依存で固定 2 検証にそのまま使える。合格基準: harness 両モード PASS→`unify-fixed-verify-114`→`verify_battle_established.py`→`checksum_seat_compare.py`（mismatch=0）→step p50/p95 を stage 1（4,028/4,019µs）と比較。
+- **fixed1 FAIL 実証**: fixed2 から `ps2_syscalls::` スタブ関数 9 件を `unify_out` フルボディへ戻した再構成版（aggregate `f33c36c5…`）は現行ゲートで **FAIL**（exit 1・スタブ集合 hard gate）。元の fixed1（`838515bf`）は当時は `ps2_syscalls` 未判定で PASS 扱いだった。手順文書 `generated-switch-gate.md` の実証節に 3 世代の分かれ方を記録。
+- **後続順序の最終確認**: `stage2-perfc-114`／`save-breakdown-114`／`pagediff-remeasure-off-114`／`-on-114` は live 登録済みで脚本 parse OK・`.114` 配置済み。fixed2 全ゲート合格後にこの順で投入する。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:
