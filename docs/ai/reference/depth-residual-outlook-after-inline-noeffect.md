@@ -36,6 +36,11 @@
 | 5 | hot cluster の GPR shadow 拡張（`sub_0015DB10` 29,257・`sub_00270A50` 10,716・`sub_001FAFF0` 9,000・`sub_0016EAD0` 6,091 scalar アクセス） | spill 監査・preconvert のゲート整備済み（`stage2_preconvert_check.ps1`） | 未実測。stage 2 採用 5 件は harness 等価だったため、効果は関数ごとに実測判定 | spill 監査 PASS だけでは採用しない（`sub_001F6290` 棄却の教訓）。harness/verify FAIL・step 悪化で取り消し |
 | 6 | 生成器側恒久化（pc-shadow・インライン化の生成器組み込み） | pilot／インライン化の実測効果が確認できること | 未実測。生成物レベルの 1 件ずつ投入の限界を解消する段位 | 実測効果が出なければ着手しない |
 
+## 2 件の設計（hot cluster GPR shadow 拡張／生成器側恒久化）の優先順位
+
+- **1 位: hot cluster GPR shadow 拡張**（`hot-cluster-gpr-shadow-design.md`）。理由: 既存脚本の流用で着手コストが最も低く、pilot（`sub_00270A50`）の試験変換で監査 PASS を確認済み。生成器変更なしで 1 件ずつ判定できるため、回帰時の取り消しが 1 part に閉じる。
+- **2 位: 生成器側恒久化**（`generator-permanentization-design.md`）。理由: 全関数一括変更で回帰の切り分けが重く、着手条件として pc-shadow pilot の実測効果が前提。価値は運用コストの解消と網羅適用の累積効果にあり、depth 残差 −600〜−720µs の不足分を単独で埋めるとは言えない。1 位の実測結果（pilot で改善が出るか）を見てから着手条件を再判定する。
+
 ## 前提条件が揃っていない候補（着手しない）
 
 - **`vuInterpreter` dirty ゲート**: dirty 発生頻度の実測がない（バトル中常時 true の見込み）。頻度測定が前提。
