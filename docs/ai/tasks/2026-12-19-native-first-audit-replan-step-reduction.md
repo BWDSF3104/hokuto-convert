@@ -1405,6 +1405,10 @@ On（`unify_fixed2_pagediff_on`・両 seat loop end 24,000・`inBattle=1`）実�
 
 `procedure-safety-checklist.md` に §2a を追加: 長時間コマンドは同期待ちせず汎用スクリプトで切り離し通知で再開・待機中は並行作業キューを消化（通知待ちだけのターンを作らない）・生成物切替では stale object を確実に消すかクリーンビルド条件を最初から入れる（mtime 更新に頼らない）。次の投入から適用。
 
+#### 6.161 stage 2 変換 `sub_001F6290` 棄却確定（2026-12-23）
+
+stale object 削除後の復旧 judge（`stage2_1f6290_revert_judge4`・exe 22:48:13 再ビルド・generated `f2bc5729…`）で verify step p50 は 4,202/4,201µs に復旧し、決定論 mismatch=0。よって 10,340µs の回帰は変換そのものの効果であり、`sub_001F6290` の影化は性能棄却。`sub_0021D6F0` の dev precheck は .104 新規投入停止中のため未実施（.104 再開待ち・judge／harness／verify は .114 で継続可能）。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:
