@@ -1444,6 +1444,13 @@ stale object 削除後の復旧 judge（`stage2_1f6290_revert_judge4`・exe 22:4
 - 既定ONレバー棚卸しを `default-on-lever-inventory.md` に作成（全レバーに実測と戻し手順の記録あり・不足分なし）。
 - 朝報告用材料を `morning-report-2026-12-23.md` に一箇所に集約。
 
+#### 6.167 並行作業キュー追加分6（2026-12-23・stage 2 judge 待ち）
+
+- iop delta のスコープを実態に訂正: `IopMemory` の dirty ページ機構は既存実装（`PS2X_IOP_RAM_PAGE_DIFF` 既定 ON）のため、対象は非 RAM sub-captureState（kernel・cdvd・rpc・intrman・timrman・ioman・imports・scratch・hardware・allocations・sio2・spu2）への dirty ゲート伝播。
+- load 代替方式に期待利得の算出（base avg −1.0〜−2.0ms のレンジ・depth 2 残差解消に寄与）・決定論リスク（sanity check＋フォールバック）・検証手順（実行順固定）を追加。
+- 次点候補 `sub_0028DAA0` の試験変換を現行ツリー基準で再実行（spills 0・監査・precheck PASS）。
+- `switch_verify_chain.ps1` の dry-run を再確認（等価性ゲート PASS・fail-fast 動作）。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:

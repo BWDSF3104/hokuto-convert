@@ -7,13 +7,15 @@
 - `ps2_runtime.cpp` `captureRemainderState`: `m_iopSubsystem->captureState(out.iopState, remDelta)`（`remDelta = PS2X_REMAINDER_DELTA && rdramDeltaEncoded`）。
 - `iop_subsystem.cpp` `captureState`: `emulator.captureState(out.emulator, skipOwned)` + `moduleManager.captureState(out.moduleManager)`。`skipOwned=true` のとき owned bitmap のみ省略（delta エントリ限定・full/base は anchor として全保持）。
 - `remDeltaMask` bit0 で owned スキップを記録し、load 側で live bitmap を継承する。
+- **IopMemory の dirty ページ機構は既存実装済み**: `PS2X_IOP_RAM_PAGE_DIFF`（既定 ON）で dirty 4KB ページのみコピー（`m_pageDirty`・battle window p99=46/512 ページ）。したがって本案の対象は RAM ではなく、残りの sub-captureState（kernel・cdvd・rpc・intrman・timrman・ioman・imports・scratch・hardware・allocations・sio2・spu2）への dirty ゲート伝播である。
 
 ## 差分案（delta エントリ限定）
 
-1. **エミュレータ状態の dirty トラッキング**: `emulator` の CPU レジスタ・メモリページに dirty フラグ（ページ単位ビットマップ）を追加し、delta エントリでは変更ページのみを `IopStateSnapshot` に詰める。full/base は従来どおり全保持（anchor）。
-2. **moduleManager**: ロード／アンロード時のみ dirty。変更なしの delta では `moduleManager` 部分を省略し、load 側は live 状態を継承（`remDeltaMask` の bit1 で記録）。
-3. **ゲート**: 新 env `PS2X_IOP_DELTA`（既定 OFF・cached bool）。ON のときのみ delta エントリで dirty 経路を使う。OFF は現行挙動と bit 一致。
-4. **安全性**: dirty フラグは保存・復元しない（load 時にクリア）。restore は anchor（full/base）から再構築してから delta を適用する既存モデルを維持。
+1. **RAM は既存の dirty ページ機構を流用する**: `PS2X_IOP_RAM_PAGE_DIFF`（既定 ON）の `m_pageDirty` をそのまま使う。`PS2X_IOP_DELTA` は RAM には触らない。
+2. **非 RAM sub-captureState の dirty ゲート**: kernel・cdvd・rpc・intrman・timrman・ioman・imports・scratch・hardware・allocations・sio2・spu2 に「前回 capture 以来変更あり」フラグを持たせ、delta エントリでは変更があった sub-captureState のみ実行する。変更なしの delta では省略し、load 側は live 状態を継承（`remDeltaMask` の新規 bit で記録）。
+3. **moduleManager**: ロード／アンロード時のみ dirty。変更なしの delta では `moduleManager` 部分を省略し、load 側は live 状態を継承（`remDeltaMask` の bit1 で記録）。
+4. **ゲート**: 新 env `PS2X_IOP_DELTA`（既定 OFF・cached bool）。ON のときのみ delta エントリで dirty 経路を使う。OFF は現行挙動と bit 一致。
+5. **安全性**: dirty フラグは保存・復元しない（load 時にクリア）。restore は anchor（full/base）から再構築してから delta を適用する既存モデルを維持。
 
 ## 変更範囲（ファイル単位）
 
