@@ -1181,6 +1181,12 @@ load 性能は未証明: OFF load p50 4,278–6,156µs（n=3–25）に対し ON
 - **save 内訳測定**: `docs/ai/tmp/save_breakdown_114.ps1` 新規作成（`PS2X_SAVE_PROFILE=1`＋`PS2X_REMAINDER_PROF=200`・同レシピ・`[save-prof]` 収集・manifest flagcheck チェック）＋ profile `save-breakdown-114` push（live 129）。`.114` 配置・SHA256 一致確認済み。実装は harness ゲート条件を満たしてから（優先順位表は §6.117）。
 - **page-diff 再測**: 脚本・profile・alt スクリプトの最終確認済み（§6.117）。`generated-switch-gate.md` に既定ON化（env 既定変更）の位置として明記: unify 修正の全ゲート合格後、page-diff 再測を先に合格させてから `PS2X_PAGE_DIFF_BASE` の既定化を判断する。
 
+#### 6.121 等価性ゲート実証・stage 2 変換設計・save 計測点確定（2026-12-22・unify fixed judge 待ち）
+
+- **等価性ゲート実証**: `tools/analysis/generated_equiv_gate.py`（正規ツール・§6.118）で stage 1 vs 自身 PASS（functions 5,599・noinline 1,767・cases 68,250）／旧 unify `0738079b` vs stage 1 **FAIL**（exit 1・168 件: スタブ集合・noinline +3・case 欠落 165 関数）／修正版 PASS（`--allow-count-drift` 明示）。切替前の必須ゲートとして `generated-switch-gate.md` step 1 に組み込み済み。
+- **stage 2 変換設計**（`docs/ai/reference/register-retention-stage2-design.md`）: 静的プロファイル確定（`sub_001F6290` part_008・321 lines・reads 61・direct 9／`sub_0021D6F0` part_009・3,695 lines・reads 532・direct 41／`sub_001F7AD0` direct 144）。spill 条件は stage 1 と同一（CFG liveness・direct call 前 live-out mask・return 前 full spill・dispatch/checkpoint は spill 不要）。変換は実測後 1 関数ずつ・`apply_gpr_shadow.py` の関数名引数化が着手前作業。
+- **save 計測点確定**（`save-breakdown-design.md` 更新）: `PS2X_SAVE_PROFILE=1`＋`PS2X_REMAINDER_PROF=200`・脚本 `save_breakdown_114.ps1`＋profile `save-breakdown-114`（§6.120）。合格基準: harness 両モード＋battle 成立＋mismatch=0＋対象内訳の測定可能な改善。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:

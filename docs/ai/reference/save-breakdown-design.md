@@ -32,6 +32,14 @@
 - anchor（`PS2X_GGPO_BASE_INTERVAL` 既定 60／anchor 32）間隔の変更は save 削減そのものではなく load 頻度とのトレードオフのため候補表に含めない（load 側で別途評価）。
 - 候補 1 の効果は load 側の再測（`pagediff-remeasure-off-114`／`-on-114`）が先行条件。save 側だけ先行実装しない。
 
-## 計測手順
+## 計測点設計（確定・2026-12-22）
 
-`PS2X_SAVE_PROFILE=1`（`[save-prof]` 全体＋battle 区間）＋ `PS2X_REMAINDER_PROF=<N>`（先頭 N 回のセクション別 footprint＋変更バイト数）で、変更前後を同レシピ（mash・StateLoadAt 4400・target 8500）で比較する。判定は harness ゲート PASS ＋ saveDelta/saveFull 平均の改善。
+| env | 値 | 出力 | 用途 |
+|-----|----|------|------|
+| `PS2X_SAVE_PROFILE` | `1` | 終了時に 1 回 `[save-prof]` ダンプ（saveDelta/saveFull 平均・dirty/remainder 内訳・remainder sections us/save） | delta/full 平均とセクション別内訳 |
+| `PS2X_REMAINDER_PROF` | `200` | 先頭 200 回のセクション別 footprint＋変更バイト数（`ps2_runtime.cpp` の remainder probe） | 変更バイト数で dirty ゲートの見込みを判定 |
+| `PS2X_ONLINE_INPUT_LOG` | `1` | 入力ログ | レシピ再現性 |
+
+- 投入脚本: `docs/ai/tmp/save_breakdown_114.ps1`（2 seat・mash・StateLoadAt 4400・target 8500・manifest flagcheck チェック・`[save-prof]` 収集）＋ relay profile `save-breakdown-114`。`[save-prof]` のダンプは終了時の 1 回切りで、run 中の計測には使わない。
+- **合格基準**（変更前後・同レシピ・judge exe のみ）: (a) harness（delta/full 両モード）PASS、(b) battle 成立ゲート PASS、(c) 2-seat mismatch=0、(d) 対象候補の内訳が改善（saveDelta 平均または saveFull 平均・対象セクション us/save のいずれかで測定可能な改善）。(d) の改善が測定不能な場合は実装を進めない。
+- 実装は harness ゲート条件を満たしてから。優先順位表は上記（page-diff base → iopSubsystem delta 化 → vuInterpreter dirty ゲート → checksum 分離）。
