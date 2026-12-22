@@ -1380,6 +1380,10 @@ load 性能は未証明: OFF load p50 4,278–6,156µs（n=3–25）に対し ON
 - iop delta 差分案の対象 6 ファイルの実在を確認。
 - backlog の投入順序表は現行状態と整合。
 
+#### 6.155 page-diff 再測判定: 既定 OFF 維持（2026-12-22）
+
+On（`unify_fixed2_pagediff_on`・両 seat loop end 24,000・`inBattle=1`）実測: load n=9,964/10,172・p50 4,629/4,524µs・base avg 3,385/3,354µs。Off と比較して load p50 は約 +700µs 悪化、決定論は seat mismatch 18,236/18,502（frame 266 から持続的乖離。Off は 212 件の間欠的乖離のみ）。判定表 6 項目中 load p50・決定論・効果の大きさが FAIL のため、**既定 OFF を維持**（`pagediff-default-on-decision-draft.md` に判定を記録）。原因分類: page-diff base load 経路の dirty ページ判定取りこぼし疑い。次は stage 2 変換 `sub_001F6290` の投入。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:
