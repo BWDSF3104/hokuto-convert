@@ -22,6 +22,34 @@
 - 既定化しても `PS2X_PAGE_DIFF_BASE=0` で即時 OFF に戻せる（env ゲート・起動時確定）。生成物差し替えは不要。
 - 再測で ON が悪化した場合も env 既定 OFF のまま保持し、原因を `decisions/` に記録する。
 
+## 再測結果の置き場
+
+- Off/On 比較表: 本文書末尾の「再測結果（記入待ち）」節に記入。
+- 詳細実測: `docs/ai/tasks/2026-12-19-native-first-audit-replan-step-reduction.md`（§6.13x）。
+- 現在地: `docs/ai/current-task.tsv`（`task_manager` 経由のみ更新）。
+- 判定（既定化／維持）の記録: `docs/ai/decisions/`（ユーザー判断後）。
+
+## selfcheck
+
+- Off/On ともに `verify_battle_established.py` PASS・`checksum_seat_compare.py` mismatch=0・loop end frames=24,000 を確認してから比較する。
+- load n≥100・base n≥30／seat を満たさない場合は再測（合格条件未達として既定化しない）。
+
+## 決めない場合に止まるもの
+
+- 既定 OFF のまま page-diff 既定化を保留し、stage 2 変換と save 削減候補の評価を続ける（既定化の保留は性能目標の延期ではない）。
+- 再測で ON が悪化した場合は `decisions/` に原因を記録し、既定 OFF を維持する。
+
+## 再測結果（記入待ち）
+
+| 指標 | Off | On |
+|---|---|---|
+| load n／seat | — | — |
+| base n／seat | — | — |
+| base avg（µs） | — | — |
+| load p50（µs） | — | — |
+| seat mismatch | — | — |
+| battle 成立 | — | — |
+
 ## 判断待ち事項
 
 - 再測の base avg／load p50 の実測値（投入後に埋める）。

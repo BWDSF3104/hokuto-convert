@@ -1281,6 +1281,12 @@ load 性能は未証明: OFF load p50 4,278–6,156µs（n=3–25）に対し ON
 - stage 2 変換の検証チェーンを `docs/ai/reference/stage2-conversion-verification.md`（1 関数ずつ・spill 監査→transform precheck→dev precheck→judge→harness 両モード→battle・決定論・step 比較）と `docs/ai/tmp/stage2_convert_check.ps1`（ローカル監査＋precheck を一括実行・`sub_001F6290` fixed2 試験コピーで PASS 実証）に整備。
 - `depth-budget-table.md` に fixed2 残差を追加: depth 4 は model (a) −1,169µs／model (b) −2,129µs、depth 7 は model (a) −2,419µs／model (b) −3,019µs（step 4,183 基準）。
 
+#### 6.138 page-diff 草案整備・次候補試験・iop delta 案（2026-12-22・page-diff 再測待ち）
+
+- `pagediff-default-on-decision-draft.md` に再測結果の置き場・selfcheck・決めない場合に止まるもの・Off/On 比較表（記入待ち）を追加。
+- `sub_0021D6F0` の試験変換を fixed2 生成物（part_009）基準で再実行: reads 552・spills 41・監査 violations=0・transform precheck PASS。
+- save 削減候補 #2（`iopSubsystem` delta 化）の差分案を `docs/ai/reference/iop-subsystem-delta-draft.md` に起票（設計のみ・`PS2X_IOP_DELTA` 既定 OFF・dirty ページ／moduleManager dirty ゲート・harness 条件付き）。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:
