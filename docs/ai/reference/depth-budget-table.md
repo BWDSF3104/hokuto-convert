@@ -71,6 +71,8 @@
 
 save 1µs の削減は depth 4 の合計で 5µs 相当（step 1µs と等価）。model (b) の残差は load 実測値の採用により −2,136µs（4,800 仮置き時）から −956µs へ縮小した。残差の主因は step で、stage 2 変換の積み上げ（次点 4 候補とも preconvert PASS・実測待ち）と save 削減（iop delta 投入中・`vuInterpreter` 設計済み）の組み合わせで取りに行く。load 削減は page-diff 不採用後の診断 probe（`PS2X_LOAD_BASE_DIFF_PROBE`）で相違率を実測してから再判定する。
 
+**save の再実測（iop delta ON・§6.171・2026-12-23）**: saveDelta 210.5→96.0µs・remainder 117.0→83.0µs・`iopSubsystem` 53→37.5µs/save・saveFull 3,881.5→3,233µs。加重 save は ≈327→≈194µs（dirty_avg の低下分は run 間変動の可能性があり帰属しない）。save 194µs を使った depth 4 残差は model (a) −1,043µs・model (b) −823µs となる（step 上限 3,140/2,360µs）。iop delta は全ゲート PASS・保持（既定 OFF のまま）。
+
 ## 候補ごとの寄与見積もり（depth 4）
 
 | 候補 | 対象指標 | 効果見積もり | depth 4 合計への寄与 | 検証手段 |

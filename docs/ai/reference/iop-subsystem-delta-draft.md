@@ -104,7 +104,8 @@ python docs/ai/tmp/analyze_save_prof.py <summary.txt>
 - [x] 専用 harness profile（`iop-delta-harness-114`／`-full-114`）を live へ push 済み
 - [x] `iop_delta_precheck.ps1` の dry-run PASS
 - [x] 実装（2026-12-23 深夜・nested `7d5f6b9`）: 対象は kernel・rpc・intrman・timrman・ioman・imports・moduleManager のみ。dirty フラグは入口で立て capture で消す過剰近似方式（取りこぼしは性能のみ）。memory/cdvd/modules は既存機構のまま。変更は ps2xIOP 18 ファイルのみ・generated/ps2_runtime 不変。skip は `IopEmulatorSnapshot::deltaSkipMask`／`IopStateSnapshot::moduleManagerSkipped` に記録し、restore はスキップ bit のみ live 継承。
-- [ ] dev precheck → judge → harness 両モード（ON）→ 2-seat verify（battle・決定論・step）→ `save-breakdown-114`（ON）＋解析
+- [x] dev precheck（exit 0・12 分 32 秒）→ judge `iop_delta_judge`（02:34 JST・manifest vendor `7d5f6b9`・generated `8f37a60d`・flagcheck PASS・exe 58,822,656B）。
+- [x] harness 両モード（ON delta/full・OFF delta/full すべて PASS・§6.171）→ 2-seat verify（battle・決定論 mismatch=0・step メニュー支配で harness burst が権威）→ `save-breakdown-114`（ON・`iopSubsystem` 53→37.5µs・remainder 117.0→83.0µs）。判定: 保持（既定 OFF のまま）。
 
 ## リスク
 
