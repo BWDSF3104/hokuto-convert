@@ -47,6 +47,21 @@ step p50/p95 を fixed2 ベースライン（4,183/4,837µs）と比較し、改
 
 task ファイルに §6.13x として、変換関数・spill 監査結果・harness 両モード・battle・決定論・step 比較を記録して commit+push。
 
+## 投入前チェックリスト（完成形・1 関数ごと）
+
+- [ ] 試験変換コピーで `stage2_convert_check.ps1`（spill 監査＋transform precheck）PASS
+- [ ] staging dir で `stage2_preconvert_check.ps1`（上記＋等価性差分）PASS・ドリフト 0
+- [ ] live generated へ変換済み part をコピー（1 件のみ）
+- [ ] `smoke_compile_part.ps1 -Part <NNN>` PASS
+- [ ] dev precheck（`ninja_main_dev_noltcg.ps1 -Mode build`）PASS
+- [ ] judge manifest（vendor `e984ebb`・generated aggregate・flagcheck PASS）確認
+- [ ] harness delta PASS（`rb-harness-114`・1200 frames・mismatch −1）
+- [ ] harness full PASS（`rb-harness-full-114`・同条件）
+- [ ] battle 成立ゲート PASS（`verify_battle_established.py` 両 seat）
+- [ ] 決定論（`checksum_seat_compare.py` mismatch=0・同レシピ judge 間）
+- [ ] step p50/p95 がベースライン（4,183/4,837µs）より悪化していない
+- [ ] task ファイルに §6.13x 記録＋commit+push
+
 ## 既存脚本・profile 一覧
 
 | 手段 | 用途 |

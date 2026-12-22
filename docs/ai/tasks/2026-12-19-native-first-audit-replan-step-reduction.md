@@ -1362,6 +1362,13 @@ load 性能は未証明: OFF load p50 4,278–6,156µs（n=3–25）に対し ON
 - ゲート脚本の fail-fast を実証: 未変換 part に対する `stage2_convert_check.ps1` は spill 監査 VIOLATION で停止・等価性ゲートは旧 unify で exit 1。
 - `agents_pointer_check.py`: checked=61・result=OK。
 
+#### 6.152 On 投入確認・チェックリスト完成・解析脚本（2026-12-22・page-diff Off3 待ち）
+
+- On 側投入手順を最終確認: `pagediff-remeasure-on-114`（live 登録・`runTimeoutMinutes=40`）・脚本 `-Mode On` は `PS2X_PAGE_DIFF_BASE=1`・preflight 適用済み。
+- stage 2 投入前チェックリストを `stage2-conversion-verification.md` に完成形（12 項目）で追加。
+- `iop-subsystem-delta-draft.md` に関数単位のレビュー差分ポイントを追加。`docs/ai/tmp/analyze_timing.py` を整備し fixed2 verify ログで動作確認（step p50 4,183/4,184・load n=10 のみで再測の必要性を裏付け）。
+- backlog の投入順序表は現行状態と整合（stage2-perfc／save-breakdown 完了・Off3 進行中）。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:

@@ -71,6 +71,19 @@ python docs/ai/tmp/analyze_save_prof.py <summary.txt>
 
 各ステップは前段 PASS のときのみ次へ進む。harness profile は env を profile 側で固定できないため、投入前に `PS2X_IOP_DELTA` を profile の `runCommand` 環境へ追加するか、専用 profile（`iop-delta-harness-114`）を用意してから投入する。
 
+## レビュー用差分ポイント（関数単位）
+
+| ファイル | 関数／箇所 | 変更内容 |
+|---|---|---|
+| `ps2xIOP/src/emulator/iop_emulator.cpp` | `captureState` | dirty ページリストを `IopStateSnapshot` に詰める経路（`PS2X_IOP_DELTA` ON・delta エントリのみ） |
+| `ps2xIOP/src/emulator/core/iop_memory.cpp` | メモリ書き込み関数 | ページ書き込み時に dirty ビット設定 |
+| `ps2xIOP/src/iop_subsystem.cpp` | `captureState` | `PS2X_IOP_DELTA` ゲート・`remDeltaMask` bit1 の記録 |
+| `ps2xIOP/src/iop_module_manager.cpp` | `captureState`／ロード・アンロード | moduleManager dirty フラグ・変更なし delta では省略 |
+| `ps2xRuntime/src/lib/ps2_runtime.cpp` | `captureRemainderState` | `remDeltaMask` bit1 の割り当て・load 側の live 継承 |
+| `ps2xRuntime/include/ps2_runtime.h` | `IopStateSnapshot` | dirty ページ表現（`std::vector<uint32_t>` のページリスト） |
+
+レビュー基準: (1) full/base は従来どおり全保持、(2) dirty フラグは保存・復元しない、(3) `PS2X_IOP_DELTA` OFF は現行と bit 一致、(4) 生成物不変。
+
 ## リスク
 
 - dirty フラグの取りこぼしは restore 不整合（決定論崩壊）につながるため、harness 両モード＋決定論を必須とする。取りこぼしが疑われる場合は即時 OFF に戻す。
