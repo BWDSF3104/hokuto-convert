@@ -1369,6 +1369,10 @@ load 性能は未証明: OFF load p50 4,278–6,156µs（n=3–25）に対し ON
 - `iop-subsystem-delta-draft.md` に関数単位のレビュー差分ポイントを追加。`docs/ai/tmp/analyze_timing.py` を整備し fixed2 verify ログで動作確認（step p50 4,183/4,184・load n=10 のみで再測の必要性を裏付け）。
 - backlog の投入順序表は現行状態と整合（stage2-perfc／save-breakdown 完了・Off3 進行中）。
 
+#### 6.153 page-diff 再測 Off（fixed2・`unify_fixed2_pagediff_off3`・2026-12-22）
+
+両 seat loop end frames=24,000・`inBattle=1`。seat 1: load n=11,634・avg 4,233・p50 3,923µs／base n=11,011・avg 3,475µs／delta avg 77µs。seat 2: load n=11,728・avg 4,197・p50 3,894µs／base n=11,081・avg 3,453µs／delta avg 77µs。サンプル数は合格条件（load n≥100・base n≥30）を大きく上回る。On を投入済み。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:

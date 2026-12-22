@@ -43,10 +43,10 @@
 
 | 指標 | Off | On |
 |---|---|---|
-| load n／seat | — | — |
-| base n／seat | — | — |
-| base avg（µs） | — | — |
-| load p50（µs） | — | — |
+| load n／seat | 11,634 / 11,728 | — |
+| base n／seat | 11,011 / 11,081 | — |
+| base avg（µs） | 3,475 / 3,453 | — |
+| load p50（µs） | 3,923 / 3,894 | — |
 | seat mismatch | — | — |
 | battle 成立 | — | — |
 
