@@ -1149,6 +1149,14 @@ load 性能は未証明: OFF load p50 4,278–6,156µs（n=3–25）に対し ON
 - **計測欠陥**: burst 計測窓に `rbHash()`（32MB rdram FNV-1a・約 25ms/フレーム）が含まれ、depth パーセンタイルは hash 支配（depth 1 p50 ~35–37ms）で load/step/save の実測になっていなかった。**修正**: nested `e984ebb` で load と step+save を個別計測し hash を窓外へ。dev precheck＋再 judge＋.114 両モード再実行で実測値を確認する。correctness ゲート自体は修正前から有効。
 - **次**: 修正 judge 合格後に generator 一本化 judge（unify・`d69fed95` との決定論＋step 比較）・stage 2 排他的測定・page-diff 再測を順次投入。
 
+#### 6.116 unify judge harness PASS だが battle 未成立・原因静的特定と二分準備（2026-12-22 15:20 JST）
+
+- **unify judge 実確認**: exe 58,752,000B @15:06:40 JST・manifest `ea624fae78b46a2d`・vendor `e984ebb`・generated `0738079b…`・flagcheck PASS。harness delta PASS（depth 1 p50 7,193µs／depth 8 13,280µs）・full PASS（depth 8 28,664µs）で stage 1（`d69fed95`）より速い。
+- **battle 未成立**: 2-seat verify（`unify_verify_114`・StateLoadAt 4400・8500 frames・mash・ObsChecksum）で両 seat `inBattle=0`・timing 全 n=0・checksum 0 件。`[state-load] ok=1`・rdram hash は stage 1 と同一（`0xd76f72c411ce136a`）。stage 1・default の同レシピ verify は `inBattle=1`・step n≈3,000。harness は戦闘スナップショットから `step()` 直接駆動のためセッション層の battle 未成立を検出できない。
+- **静的特定**（`diff_unify_vs_stage1.py`・live generated 非接触）: 5,629 関数中 guard/pc のみ 5,233・identical 38・other 311。**スタブ差分 100 件（全て part_000）**: stage 1 は `ps2_stubs::` 手書きスタブ、unify はフル再コンパイル（`sceGsResetGraph`／`sceGsSyncV`／`sceDmaSend`／`sceCdRead`／`sceSif*`／`memcpy`／`__kernel_sinf` 等）で、3 件の noinline 残差もこれで説明できる。残りは再エントリ case 欠落（§6.43 label/case drift・part_011/009/010 等）。checkpoint_due +606 は part_000 のみで副次効果。direct_blocks は両者 34,807 一致。
+- **battle 成立ゲート追加**: `docs/ai/tmp/verify_battle_established.py`（loop end・inBattle=1・step/save/load n>0・`[ggpo:state-checksum]` >0・stage 1 PASS／unify FAIL で動作確認）＋ `tools/rollback_gate/README.md` に GGPO 2-seat verify の必須条件として反映。
+- **二分手順**（`docs/ai/reference/unify-battle-bisect-procedure.md`）: 1) stage 1 対照（`stage1_restore_judge_114`＋`stage1-verify-114` 進行中）→ 2) part_000 切り戻し → 3) スタブ 100 件のみ復元 → 4) 再エントリ case 補完 → 5) part 単位二分。原因判明後は unify 手順に欠落工程を追加して再生成・全ゲート合格後に既定化判断（都度ユーザー判断）。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:

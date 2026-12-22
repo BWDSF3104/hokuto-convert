@@ -21,6 +21,16 @@
 - depth は `PS2X_RB_HARNESS_DEPTHS`（既定 `1,2,4,8`）すべてをカバーすること。
 - 既定ON項目の env 切り戻し二分は本 harness でそのまま使える（env 変更のみで再実行）。
 
+## battle 成立ゲート（GGPO 2-seat verify 必須）
+
+harness は戦闘スナップショットから `step()` を直接駆動するため、GGPO セッションが戦闘に入らない回帰（生成物 `0738079b`：loop end 到達・`inBattle=0`・timing n=0・checksum 0 件）を検出できない。生成物切替・既定ON化の verify は harness に加えて 2-seat オンライン実行で以下を必須とする:
+
+- `[online] loop end frames=N inBattle=1`（両 seat・N はレシピ指定値）。
+- `[ggpo:timing] step/save/load` の `n>0`（両 seat）。
+- `[ggpo:state-checksum]` 行が 1 件以上（両 seat）。
+
+機械判定: `python docs/ai/tmp/verify_battle_established.py <seat1_err.log> <seat2_err.log> [--frames N]`（exit 0=成立）。seat 間決定論は従来どおり `docs/ai/tmp/checksum_seat_compare.py` で行うが、battle 未成立時は checksum が 0 件となり比較自体が空になるため、battle 成立ゲートを先に通すこと。
+
 ## 実行
 
 ```text
