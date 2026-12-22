@@ -1,6 +1,6 @@
-# 既定 ON レバー棚卸し（2026-12-23 更新）
+# 既定 ON レバー棚卸し（2026-12-23 更新・nested `e69dd7d`）
 
-コード実査（`scratch/vendor_unified`・nested `7d5f6b9`）に基づく既定 ON / 既定値レバーの一覧。効果実測と戻し手順の記録有無を明示する。
+コード実査（`scratch/vendor_unified`・nested `e69dd7d`・iop delta 既定 ON 適用済み・judge 進行中）に基づく既定 ON / 既定値レバーの一覧。効果実測と戻し手順の記録有無を明示する。
 
 ## 既定 ON（`=0` で戻し）
 
@@ -14,7 +14,7 @@
 | `PS2X_SPU2_RAM_SAVE_SKIP` | 2026-12-20 ユーザー決定 | SPU2 RAM save 省略 | `PS2X_SPU2_RAM_SAVE_SKIP=0` | `iop_spu2.cpp:13` コメント |
 | `PS2X_IOP_RAM_PAGE_DIFF` | 2026-12-20 ユーザー決定（暫定） | dirty 4KB ページのみコピー（battle window p99=46/512 ページ） | `PS2X_IOP_RAM_PAGE_DIFF=0` | `iop_memory.h:97`／`iop_memory.cpp:46` コメント |
 | `PS2X_EE_LAZY_FLUSH`（C1） | 2026-12-16 採用（`decisions/2026-12-16-c1-adoption-default-on.md`） | wall 0.95±0.16ms/F・決定論ゲート PASS | `PS2X_EE_LAZY_FLUSH=0`（legacy probe 挙動・`EeScheduler.cpp:100-112` で確定） | decision 2026-12-16・task 2026-12-15-perf-investigation |
-| `PS2X_IOP_DELTA` | **暫定 2026-12-23（朝の最終確認待ち）** | `iopSubsystem` 53→37.5µs・remainder 117.0→83.0µs・saveDelta 210.5→96.0µs（§6.171） | `PS2X_IOP_DELTA=0`（即時・bit 一致） | `decisions/2026-12-23-iop-delta-default-on-provisional.md`・§6.171 |
+| `PS2X_IOP_DELTA` | **暫定 2026-12-23・適用済み（nested `e69dd7d`・judge 進行中・朝の最終確認待ち）** | `iopSubsystem` 53→37.5µs・remainder 117.0→83.0µs・saveDelta 210.5→96.0µs（§6.171） | `PS2X_IOP_DELTA=0`（即時・bit 一致）／恒久戻しは `git revert e69dd7d` | `decisions/2026-12-23-iop-delta-default-on-provisional.md`・`reference/iop-delta-default-on-verdict-branch.md`・§6.171 |
 
 ## 既定 OFF（presence・ON のみ有効・既定化しない）
 
@@ -23,7 +23,7 @@
 | `PS2X_LOAD_CHAIN_FINAL_REMAINDER` / `PS2X_LOAD_CHAIN_IOP_FINAL` | chain 中間 delta の remainder/IOP RAM のみ適用 | 未設定で無効（既定） |
 | `PS2X_PAGE_DIFF_BASE` | base-diff load（再測で load 悪化＋決定論崩壊・§6.155） | 既定 OFF 維持（`pagediff-default-on-decision-draft.md`） |
 | `PS2X_IOP_CDVD_DELTA` | CDVD static スキップ | 既定 OFF・保留 |
-| `PS2X_SCHED_DELTA` | scheduler 構造的コンテナゲート（未実装・設計済み） | 既定 OFF・未投入 |
+| `PS2X_SCHED_DELTA` | scheduler 構造的コンテナゲート（投入準備完了・アンカー `e69dd7d` 再確認 PASS・profile `sched-delta-harness-114`／`-full-114` live） | 既定 OFF・未投入（投入条件: iop 既定 ON 判定＋stage 2 キュー判定） |
 | `PS2X_LOAD_DELTA_PAGES` | load 部分上書き（診断 probe へ変更・`PS2X_LOAD_BASE_DIFF_PROBE`） | 既定 OFF・診断のみ |
 | `PS2X_VU_DELTA` | vuInterpreter dirty ゲート（効果見込みなしで保留） | 未実装 |
 
