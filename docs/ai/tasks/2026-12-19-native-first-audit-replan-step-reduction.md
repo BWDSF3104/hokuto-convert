@@ -1373,6 +1373,13 @@ load 性能は未証明: OFF load p50 4,278–6,156µs（n=3–25）に対し ON
 
 両 seat loop end frames=24,000・`inBattle=1`。seat 1: load n=11,634・avg 4,233・p50 3,923µs／base n=11,011・avg 3,475µs／delta avg 77µs。seat 2: load n=11,728・avg 4,197・p50 3,894µs／base n=11,081・avg 3,453µs／delta avg 77µs。サンプル数は合格条件（load n≥100・base n≥30）を大きく上回る。On を投入済み。
 
+#### 6.154 On 判定手順・チェーン実在確認・iop 対象実在（2026-12-22・page-diff On 待ち）
+
+- `pagediff-default-on-decision-draft.md` に On 完了時の判定手順（実行順固定 5 ステップ）を追加。On profile（`runTimeoutMinutes=40`）・脚本 `-Mode On` の `PS2X_PAGE_DIFF_BASE=1` を確認済み。
+- stage 2 検証チェーンの全脚本・profile の実在を確認（9 脚本＋4 profile）。
+- iop delta 差分案の対象 6 ファイルの実在を確認。
+- backlog の投入順序表は現行状態と整合。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:

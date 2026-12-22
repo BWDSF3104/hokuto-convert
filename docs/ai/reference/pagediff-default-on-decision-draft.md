@@ -63,6 +63,14 @@
 
 全項目 PASS の場合のみ既定化をユーザー判断に上げる。
 
+## On 完了時の判定手順（実行順固定）
+
+1. On の両 seat で loop end frames=24,000・`inBattle=1` を確認（`analyze_timing.py` で load p50・base avg を取得）。
+2. `verify_battle_established.py` で battle 成立ゲート PASS を確認。
+3. `checksum_seat_compare.py` で seat mismatch=0 を確認。
+4. 本表の On 列を記入し、判定表（6 項目）を逐一評価する。
+5. 判定結果を task ファイルに §6.15x として記録し、既定化の場合はユーザー判断を仰ぐ（既定 OFF 維持ならその旨を記録して次工程へ）。
+
 ## 判断待ち事項
 
 - 再測の base avg／load p50 の実測値（投入後に埋める）。
