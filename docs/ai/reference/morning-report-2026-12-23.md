@@ -7,7 +7,7 @@
 - **.104 新規投入停止→解除**（§6.158・2026-12-22 15:22 UTC ユーザー指示で解除）。
 - **glimmer-turbo 対応**: `background_build_heavy.ps1` に models-turbo.ini（port 8087・Muse-Glimmer-Start/Stop）対応を実装・DryRun 検証済み（Common_Operations `786aa36`）。
 - **unify 既定化: 暫定判断で既定化済み**（`decisions/2026-12-23-unify-default-on-provisional.md`・朝の最終確認待ち）。live は既に unify ベース（`8f37a60d…`）のため生成物差し替えは不要。戻し手順の欠陥（`-Restore` が battle FAIL 版 `838515bf` を拾う）を発見し、明示 restore 脚本 `restore_stage1_parts.ps1` を作成済み。
-- **iop delta の保留解除**: ユーザー指示により深夜に実装投入（nested `7d5f6b9`・`PS2X_IOP_DELTA` 既定 OFF・ps2xIOP 18 ファイル・generated/ps2_runtime 不変）。判定は judge→harness 両モード→verify→save-breakdown のゲートで実施中（FAIL 時は取り消し）。
+- **iop delta の保留解除・判定 PASS・保持**: ユーザー指示により深夜に実装投入（nested `7d5f6b9`・`PS2X_IOP_DELTA` 既定 OFF・ps2xIOP 18 ファイル・generated/ps2_runtime 不変）。judge・harness ON/OFF 両モード・verify（battle・決定論 mismatch=0）すべて PASS。save-breakdown: `iopSubsystem` 53→37.5µs/save・remainder 117.0→83.0µs・saveDelta 210.5→96.0µs。**判定: 保持（既定 OFF のまま・既定化は朝の最終確認待ち・推奨は既定 ON・判断材料: `decisions/2026-12-23-iop-delta-default-on-draft.md`）**。
 - **load 削減は診断 probe に限定**: page-diff 型は load チェーン契約（base ロード時点の live rdram は先行フレーム状態）で成立しないと再確認し、挙動不変の診断 probe `PS2X_LOAD_BASE_DIFF_PROBE`（適用脚本準備済み・適用は iop 判定後）に絞った。
 - **vuInterpreter dirty ゲートは保留**: バトル中 dirty が常時 true のため効果見込みなしと評価。次点の save 削減は scheduler 構造的コンテナ（設計・適用脚本準備済み・効果 −1〜−3µs/save と天井が低い）。
 
@@ -29,8 +29,8 @@
 
 ## 進行中・残件
 
-- **iop delta judge**（`iop_delta_judge`・.114・nested `7d5f6b9`）: 2:30 JST 時点でビルド中（実績 37〜74 分）。完了後: manifest 照合 → profile push → harness ON/OFF 両モード → verify → save-breakdown（ON）。
-- stage 2 投入: `sub_0028DAA0` → `sub_0023C8A0` → `sub_00239440` → `sub_001F7AD0`（各ゲート PASS のみ採用・step 悪化時は取り消し）。
+- stage 2 投入: `sub_0028DAA0` は live 適用・smoke compile・dev precheck PASS・force-rebuild 済み・judge `stage2_28daa0_judge` 進行中（generated `8ecd9ad4…`）。完了後 harness 両モード → verify。次点 `sub_0023C8A0` → `sub_00239440` → `sub_001F7AD0`（各ゲート PASS のみ採用・step 悪化時は取り消し）。
 - load 診断 probe: iop 判定後に適用・judge・診断 run（相違率実測）。
-- scheduler delta: 設計・適用脚本・precheck 準備済み。iop 判定後・rem-prof 収集を踏まえて投入可否を再判定。
+- scheduler delta: 設計・適用脚本・precheck・harness profile（`sched-delta-harness-114`／`-full-114`）準備済み。効果天井は −1〜−3µs/save と低いため、28daa0 投入後の優先度再判定。
+- 朝の最終確認待ち: unify 既定化・iop delta 既定化（両方とも暫定判断・推奨は既定化）・`vendor/new-ggpo` 同期（マイルストーン時）。
 - 朝の最終確認待ち: unify 既定化の確定（暫定判断）・`vendor/new-ggpo` 同期（マイルストーン時）。
