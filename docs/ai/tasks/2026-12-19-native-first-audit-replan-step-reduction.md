@@ -1334,6 +1334,10 @@ load 性能は未証明: OFF load p50 4,278–6,156µs（n=3–25）に対し ON
 - `unify-default-on-decision-draft.md` の全数値を §6.132 実測と照合し一致を確認（judge `e984ebb`/`f2bc5729`・flagcheck PASS・exe 58,816,000B・harness delta 7,524.4/17,084.2µs・full 5,256/32,592.4µs・mismatch=0（3,002 frames）・step 4,183/4,837µs・等価性ドリフト +1/−3/+1）。`depth-budget-table.md` の fixed2 行は save 320（予算定数・実測加重 327µs との差は無視できる水準）。
 - backlog を棚卸し: stale な `838515bf` 参照なし（判断待ち④は `f2bc5729` 全ゲート PASS に更新済み）・投入順序表を現行状態（stage2-perfc／save-breakdown 完了・Off3 進行中）に更新。
 
+#### 6.147 待ち時間並行作業の恒常指示（2026-12-22・page-diff Off3 待ち）
+
+`docs/ai/rules/procedure-safety-checklist.md` に §2b を追加: ジョブ投入・ビルド・judge・計測の待ち時間は指示待ちせず並行作業候補を自発的に探して実施する（候補の探し方 6 種を列挙）。量は待ち時間に見合う量をまとめて割り振る。計測 run 中は CPU 競合を避け計測に触れない作業に限る。真の判断点だけ止め、他項目は並行する。ジョブ投入報告の「なし」には理由と代わりに探した内容を書く。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:
