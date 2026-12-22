@@ -2,7 +2,7 @@
 
 **Status**: 進行中（generator 一本化は区切りで停止・実ロールバック検証最優先（2026-12-22 ユーザー指摘））
 **Date**: 2026-12-19
-**Next Action**: fixed unify precheck2 PASS確認→judge→harness delta/full→battle成立ゲート→決定論→step比較。切替前に change-verification-scope-rule.md で検証範囲を導出すること。
+**Next Action**: fixed unify judge→harness delta/full→battle成立ゲート→決定論→step比較→stage2-perfc-114 exclusive実測→save-breakdown-114→pagediff-remeasure off/on。切替・既定化前に change-verification-scope-rule.md で検証範囲を導出すること。
 
 ## 意図 / 背景
 
@@ -1204,6 +1204,12 @@ load 性能は未証明: OFF load p50 4,278–6,156µs（n=3–25）に対し ON
 - **fixed unify 検証順序**: harness（`rb-harness-114` delta → `rb-harness-full-114`）→ `unify-fixed-verify-114`（`unify_verify_114.ps1`・GeneratedHash `838515bf…`・Tag `unify_fixed`・profile live 130）→ `verify_battle_established.py` → `checksum_seat_compare.py` → step p50/p95 を stage 1 基準（4,028/4,019µs）と比較。fixed unify aggregate は `compute_aggregate.py` で算出（stage 1 backup は d69fed95 で再現確認）。
 - **stage 2 試作**: `apply_gpr_shadow.py` は既に `<part_file> <function_name>` 引数化済み。コピー（`docs/ai/tmp/stage2_trial_part_008.cpp`）で `sub_001F6290_0x1f6290` 変換を試行: reads 64・writes 40・spills 9・returns 2・loads 11・`audit_shadow_spill.py` PASS（blocks 11・calls 9・violations 0）。live への適用は exclusive 実測と judge 検証の後。
 - **save 計測安全性**: `PS2X_SAVE_PROFILE` は `static const bool` キャッシュで env 未設定時は 1 bool チェックのみ・ダンプは終了時 1 回（`ps2_frame_prof.h:63`・`.cpp:114`）。`PS2X_REMAINDER_PROF` 未設定/0 はアロケーションなし・既定挙動 bit-identical（`ps2_runtime.cpp:6165`）。ヘッダコメントの「judgment build 前に除去」は陳腐化した記述で、現行は env ゲートで無効化される。
+
+#### 6.125 投入順序照合・unify fixed probe 準備・backlog 棚卸し（2026-12-22・unify fixed judge 待ち）
+
+- **投入順序照合**: `current-task.tsv` の Next Action を judge 完了後順序に更新（harness delta/full→battle 成立ゲート→決定論→step 比較→`stage2-perfc-114`→`save-breakdown-114`→`pagediff-remeasure` off/on・切替前に検証範囲導出）。`generated-switch-gate.md` と一致。
+- **unify fixed online probe**: `rollback_probe_114.ps1`（delay 0・交互入力・target 12,000・rollback 分布出力）に `GeneratedHash` ピンを追加し、profile `unify-fixed-probe-114`（`838515bf…`）を追加・push（live 131）。脚本再配置・SHA256 一致（`31EBD11D…`）。
+- **backlog 棚卸し**: 完了済み 2 件（jump-in 欠落系統・dynamic dispatch ledger）と解消した `.114 seat launcher サイレント終了`（2026-12-22 の `unify_verify`／`stage1_verify` で .114 両 seat が `inBattle=1`・loop end 8,500 到達で再現せず）を削除。判断待ち一覧を現状化（PGO BLOCKED・ホールパンチ・stall 乖離・unify fixed 既定化を残し、決着済みは除外）。残存は P0 休眠 3 件（R004×2・R006）＋P1 判断待ち 1 件＋P2 3 件。
 
 ## Verification
 
