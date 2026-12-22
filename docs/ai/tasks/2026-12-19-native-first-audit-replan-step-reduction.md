@@ -1388,6 +1388,11 @@ On（`unify_fixed2_pagediff_on`・両 seat loop end 24,000・`inBattle=1`）実�
 
 検証チェーンのローカル側を通過: preconvert（spill 監査・transform precheck・等価性差分ドリフト 0）→ live generated へ変換済み part_008 を適用 → `smoke_compile_part.ps1 -Part 008` PASS → dev precheck（`stage2_1f6290_dev_precheck`・exit 0・36 秒）。judge（`stage2_1f6290_judge`・`unified-release-ltcg-judge-114`）を投入済み。次は harness 両モード→2-seat verify（battle・決定論・step 比較）。並行作業: 本記録のみ（judge ビルド中は他作業なし）。
 
+#### 6.157 待ち用キュー消化（2026-12-22・stage 2 judge 待ち）
+
+- `sub_0021D6F0` の preconvert 再確認（現行 live 基準 staging・spill 監査・transform precheck・等価性差分 PASS・ドリフト 0）。
+- iop delta 専用 harness profile 整備: `run_rb_harness_114.ps1` に `-IopDelta`（`PS2X_IOP_DELTA=1`）を追加し、正本 `relay-profiles.json` に `iop-delta-harness-114`／`iop-delta-harness-full-114` を追加・live へ push（live profiles=133）。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:
