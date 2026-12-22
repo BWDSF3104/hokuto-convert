@@ -1287,6 +1287,10 @@ load 性能は未証明: OFF load p50 4,278–6,156µs（n=3–25）に対し ON
 - `sub_0021D6F0` の試験変換を fixed2 生成物（part_009）基準で再実行: reads 552・spills 41・監査 violations=0・transform precheck PASS。
 - save 削減候補 #2（`iopSubsystem` delta 化）の差分案を `docs/ai/reference/iop-subsystem-delta-draft.md` に起票（設計のみ・`PS2X_IOP_DELTA` 既定 OFF・dirty ページ／moduleManager dirty ゲート・harness 条件付き）。
 
+#### 6.139 page-diff 再測 Off 初回失敗（timeout）（2026-12-22）
+
+`unify_fixed2_pagediff_off`（`pagediff-remeasure-off-114`・target 24,000）は両 seat が launcher timeout 1,200,000ms で kill（seat 1 は frame 17,755 到達）。原因は timeout 短縮のみで recipe 自体は問題なし。`pagediff_remeasure_114.ps1` の `-TimeoutMs` を 1,800,000 に変更し SHA256 照合のうえ .114 再配置・`unify_fixed2_pagediff_off2` として再投入済み。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:
