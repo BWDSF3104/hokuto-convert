@@ -14,6 +14,8 @@
 
 投入開始条件: iop delta 既定 ON 判定完了（nested HEAD が確定）かつ stage 2 投入キュー（`sub_00239440` → `sub_001F7AD0` → 予備 2 件）の判定完了。pc-shadow は stage 2 投入とは独立だが、generated aggregate が変わるため各件とも投入直前に staging を現行 live から再構築する（staging の aggregate は投入時点の値で再算出）。
 
+1 件目（`sub_002ACB20`）の再構築準備は完了: 既存 `staging_pcshadow_2acb20`（aggregate `4843c838…`）は現行 live（`5d362f5f…`）との差分が pilot 関数 1 件のみであることを確認済み（iop delta 既定 ON commit `e69dd7d` は ps2xIOP のみで generated は不変のため、再構築不要）。投入時は `build_pcshadow_staging_next.ps1` で現行 live から再生成してゲートを再実行する。
+
 ## 1 件ごとの固定ゲート順序
 
 1. 現行 live から staging を再構築（`build_pcshadow_staging_next.ps1`）→ `transform_precheck.py` PASS・`generated_equiv_gate.py` PASS（全指標 drift 0 必須）。
