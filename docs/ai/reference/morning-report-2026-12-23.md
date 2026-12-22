@@ -41,6 +41,7 @@
 - **judge 待ち並行作業（追加分2・4:55 JST）**: `sub_00239440` 投入準備の最終確認完了（staging 差分は対象関数 1 件のみ・preconvert 全 PASS・aggregate `571073bd…`・force-rebuild-part010-114・verify ラッパー SHA256 照合済み）。pc-shadow 2〜5 件目・インライン化 2〜8 件目・`sub_001F7AD0`・stage 2 予備 2 件の staging がすべて現行 live（`5d362f5f…`）との差分が対象 1 関数／1 呼び出し元ののみで、記録 aggregate と一致することを確認済み。
 - **judge 待ち並行作業（追加分3・5:02 JST）**: depth 到達表を現行実測（step 4,183・save 194・load 3,900）で全面更新し、model (b) depth 4 残差の誤記（−823µs → 正しくは −1,823µs）を訂正。backlog の stage 2 順序・判断待ち一覧を現状に整合（28daa0/23c8a0 採用・既定値齟齬決着を除外）。既定 ON レバー棚卸しを nested `e69dd7d` 基準に最新化。`agents_pointer_check` OK（61 件）。
 - **judge 待ち並行作業（追加分4・5:11 JST）**: depth 残差候補の優先順位を `depth-residual-candidate-priority.md` に再整理（stage 2 次点 → インライン化 1 件目 → pc-shadow pilot → 次点群 → scheduler delta → load 診断・depth 4 model (a) は楽観合算でも上限依存と評価）。load 診断 probe 結果分岐を `load-probe-result-branches.md` に確定（相違率 ≥90%／50〜90%／<50%・memcmp 条件）。scheduler delta はアンカー・パース・profile・配線を最終確認済み。
+- **judge 待ち並行作業（追加分5・5:17 JST）**: 投入順序表の各候補の投入直前チェックリストを `injection-precheck-checklists.md` に文書化（共通チェック＋候補 9 件）。朝報告の判断事項一覧と暫定判断 2 件（unify 既定化・iop delta 既定 ON）の最終確認材料を `morning-decision-checklist.md` に整理（推奨は両方「確定」・iop delta は judge 判定 PASS が条件）。`current-task.tsv` の native-first タスク Next Action を現行工程に更新（`task_manager update`）。
 - load 診断 probe: 測定手順・判定基準を `load-base-diff-probe-procedure.md` に文書化（相違率 ≥90% なら部分上書きは原理的に無効と確定）。
 - scheduler delta: 適用脚本のアンカー検証 PASS・precheck・harness 配線（.114 配置済み）まで最終準備完了。投入は 28daa0 判定後・効果天井 −1〜−3µs/save。
 - 朝の最終確認待ち: unify 既定化・iop delta 既定化（両方とも暫定判断・推奨は既定化・iop delta は適用脚本準備済み）・`vendor/new-ggpo` 同期（マイルストーン時）。

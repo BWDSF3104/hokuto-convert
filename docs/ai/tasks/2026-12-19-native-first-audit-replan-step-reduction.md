@@ -2,7 +2,7 @@
 
 **Status**: 進行中（generator 一本化は区切りで停止・実ロールバック検証最優先（2026-12-22 ユーザー指摘））
 **Date**: 2026-12-19
-**Next Action**: stage2-perfc-114・save-breakdown-114 完了（§6.134/6.135）。pagediff-remeasure off2 完了後→on→Off/On 比較・battle・決定論 selfcheck→判定記録→stage 2 変換 sub_001F6290（検証チェーン: stage2-conversion-verification.md）→sub_0021D6F0→iopSubsystem delta（設計: iop-subsystem-delta-draft.md）→unify 既定化判断（材料: unify-default-on-decision-draft.md・全ゲート PASS 済み）。切替・既定化前に change-verification-scope-rule.md で検証範囲を導出すること。
+**Next Action**: iop delta既定ON judge判定（harness env未設定→verify→save-breakdown）→sub_00239440投入→sub_001F7AD0→インライン化1件目→pc-shadow pilot。分岐: iop-delta-default-on-verdict-branch.md / stage2-239440-verdict-branch.md。
 
 ## 意図 / 背景
 
