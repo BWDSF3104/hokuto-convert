@@ -1992,6 +1992,18 @@
         ],
         "artifact": "scratch\\build\\PS2Recomp_unified_release_ltcg_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
     },
+    "force-rebuild-part003-114": {
+        "workRoot": "C:\\Build\\HokutoConvert",
+        "runOnly": true,
+        "jobIsolation": true,
+        "runCommand": "powershell -NoProfile -ExecutionPolicy Bypass -Command \"Remove-Item -LiteralPath 'C:\\Build\\HokutoConvert\\scratch\\build\\PS2Recomp_unified_release_ltcg_114\\ps2xRuntime\\ps2EntryRunner.dir\\Release\\ps2_recompiled_functions_part_003.obj' -Force -ErrorAction SilentlyContinue; Write-Output 'part_003 obj removed'\"",
+        "runTimeoutMinutes": 5,
+        "runLog": "run.log",
+        "runArtifacts": [
+            "run.log"
+        ],
+        "artifact": "scratch\\build\\PS2Recomp_unified_release_ltcg_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
+    },
     "force-rebuild-part015-114": {
         "workRoot": "C:\\Build\\HokutoConvert",
         "runOnly": true,

@@ -46,6 +46,7 @@
 - **judge 待ち並行作業（追加分2・5:48 JST）**: 投入直前チェックリストの候補 9 件すべてに再構築義務と停止条件があることを突合済み。scheduler delta・load 診断 probe のアンカーを nested HEAD `e69dd7d` で最終確認 PASS（`ANCHOR_CHECK_PASS`／`LOAD_BASE_DIFF_PROBE_ANCHOR_PASS`・py_compile・パース OK・nested clean）。
 - **judge 待ち並行作業（追加分3・5:52 JST）**: depth 到達表・候補寄与を §6.174（iop delta 既定 ON 採用・env 未設定 save-breakdown 再確認）・`sub_00239440` judge 進行中に整合更新。backlog・既定 ON レバー棚卸しも iop delta 採用・239440 進行中へ最新化。
 - **judge 待ち並行作業（追加分4・5:56 JST）**: 朝報告の判断事項一覧を最終確認（iop delta 既定 ON は §6.174 で採用済み・記録確定のみ残存、unify 既定化のみ朝の最終確認待ち）。投入順序表（優先順位・チェックリスト・stage 2 plan）の 1〜9 一致を突合済み。backlog の判断待ち一覧から iop delta 既定 ON を決着済みへ移動。
+- **judge 待ち並行作業（追加分5・6:03 JST）**: unify 既定化の最終確認材料を最新化（現行 live `571073bd…`・stage 2 採用 3 件＋iop delta 既定 ON §6.174・戻し用バックアップ `d69fed95…` 再確認）。次点候補の不足分を補完: force-rebuild-part003-114 を追加・push（対象 part 10 本すべて揃い・live 154 件目）。
 - load 診断 probe: 測定手順・判定基準を `load-base-diff-probe-procedure.md` に文書化（相違率 ≥90% なら部分上書きは原理的に無効と確定）。
 - scheduler delta: 適用脚本のアンカー検証 PASS・precheck・harness 配線（.114 配置済み）まで最終準備完了。投入は 28daa0 判定後・効果天井 −1〜−3µs/save。
 - 朝の最終確認待ち: unify 既定化・iop delta 既定化（両方とも暫定判断・推奨は既定化・iop delta は適用脚本準備済み）・`vendor/new-ggpo` 同期（マイルストーン時）。

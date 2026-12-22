@@ -58,7 +58,7 @@ stage 1 との性能差は無視できる水準。load p50 は fixed2 未再測�
 | judge 決定論 | PASS（`checksum_seat_compare` mismatch=0・3,002 frames） |
 | step 比較 | PASS（p50 4,183µs・stage 1 の 4,028µs と ±4% 以内） |
 
-上記は fixed2（`f2bc5729…`）の証拠。現行 live `8f37a60d…`（+ stage2 `sub_0021D6F0`）も harness 両モード・battle・決定論 PASS で確認済み（§6.168）。
+上記は fixed2（`f2bc5729…`）の証拠。現行 live `571073bd…`（fixed2 + stage 2 `sub_0021D6F0`／`sub_0028DAA0`／`sub_0023C8A0`／`sub_00239440` 投入・iop delta 既定 ON `e69dd7d` 採用 §6.174）も harness 両モード・battle・決定論 PASS で確認済み（§6.168・§6.172・§6.173・§6.174）。戻し用バックアップ `scratch/genproof_unify_backup_live` の aggregate は `d69fed95…` で再確認済み（2026-12-23）。
 
 ### 実コマンド列（生成物差し替えを伴わない宣言型切替・2026-12-23 更新）
 

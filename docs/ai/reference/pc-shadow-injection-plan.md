@@ -14,7 +14,7 @@
 
 投入開始条件: iop delta 既定 ON 判定完了（nested HEAD が確定）かつ stage 2 投入キュー（`sub_00239440` → `sub_001F7AD0` → 予備 2 件）の判定完了。pc-shadow は stage 2 投入とは独立だが、generated aggregate が変わるため各件とも投入直前に staging を現行 live から再構築する（staging の aggregate は投入時点の値で再算出）。
 
-1 件目（`sub_002ACB20`）の再構築準備は完了: 既存 `staging_pcshadow_2acb20`（aggregate `4843c838…`）は現行 live（`5d362f5f…`）との差分が pilot 関数 1 件のみであることを確認済み（iop delta 既定 ON commit `e69dd7d` は ps2xIOP のみで generated は不変のため、再構築不要）。投入時は `build_pcshadow_staging_next.ps1` で現行 live から再生成してゲートを再実行する。`sub_00239440` 投入後（live `571073bd…`）は既存 staging が part_010 のみ stale になるため、投入前に必ず現行 live から再構築すること。force-rebuild-part015-114 は追加・push 済み（live 153 件目）。
+1 件目（`sub_002ACB20`）の再構築準備は完了: 既存 `staging_pcshadow_2acb20`（aggregate `4843c838…`）は現行 live（`5d362f5f…`）との差分が pilot 関数 1 件のみであることを確認済み（iop delta 既定 ON commit `e69dd7d` は ps2xIOP のみで generated は不変のため、再構築不要）。投入時は `build_pcshadow_staging_next.ps1` で現行 live から再生成してゲートを再実行する。`sub_00239440` 投入後（live `571073bd…`）は既存 staging が part_010 のみ stale になるため、投入前に必ず現行 live から再構築すること。force-rebuild-part015-114・part003-114 は追加・push 済み（live 154 件目・対象 part 10 本すべて揃い）。
 
 ## 1 件ごとの固定ゲート順序
 
