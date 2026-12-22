@@ -2,7 +2,7 @@
 
 **Status**: 進行中（generator 一本化は区切りで停止・実ロールバック検証最優先（2026-12-22 ユーザー指摘））
 **Date**: 2026-12-19
-**Next Action**: rollback ゲート: probe の depth 分布確認→tools/rollback_gate の ref(delay 8)/forced(delay 0) 2 arm で checksum 全フレーム比較＋depth 1/2/4/8 証跡＋burst 計測＋画面キャプチャ。PASS 後 generator 一本化→stage 2→page-diff 再測→depth 再算定。
+**Next Action**: harness judge 合格後: generator 一本化 judge→stage 2（exclusive 実測→1 件変換→spill監査＋harness＋judge）→page-diff 再測→depth 再算定。harness（tools/rollback_gate）は既定ON化・生成物切替の必須ゲート。
 
 ## 意図 / 背景
 
@@ -1119,6 +1119,14 @@ load 性能は未証明: OFF load p50 4,278–6,156µs（n=3–25）に対し ON
 - 決定論ゲート: 両回とも seat 間 checksum 3,002 frames・**mismatch=0**。
 - step: p50 3,985/3,983µs（1 回目）・3,993/3,992µs（2 回目）・p95 4,491〜4,702µs。基準 `d3641cfe`（§6.103・p50 7,078/7,086・p95 9,729/9,661）に対し **p50 約 −43.6%・p95 約 −54%**。save は 2,710〜2,723µs（基準 2,598/2,614 と同水準）。§6.110 の stage 1 上限見積もり（−0.3〜−0.6ms）を大きく上回る実測（exclusive 49% の関数での ctx トラフィック削減が sampling の帰属範囲を超えて効いたものと推定・推測）。
 - 判定: §6.107 ② の基準（効果 0.1ms 未満なら保留）を大幅にクリア。**stage 1 採用**。shadow 変換は既定パイプラインのポスト生成 transform として一本化（§6.107 ③）へ取り込む。次工程: generator 一本化＋stage 2 候補の exclusive 実測（§6.110）。
+
+#### 6.113 実ロールバック検証最優先＋harness 回帰ゲート組み込み（2026-12-22 12:32 JST・ユーザー指摘）
+
+- **probe 実証**（`rollback_probe_114`・stage 1 judge `d69fed95`・frame delay 0・毎フレーム交互入力・target 12,000）: seat 1 rollbacks=3,435・depth 分布 1:1,420／2:1,460／3:499／4:53／5:2／8:1（**depth 1・2・4・8 すべて発生**）・seat 2 3,418。load p50 4,766/4,843・step p50 3,194/3,183・save p50 2,407/2,408µs。GGPO 実セッションでは depth が loopback で 1–2 に偏る懸念は杞憂（交互入力で十分深い rollback が起きる）。burst 見積りは `analyze_rollback_gate.py` 参照。
+- **harness 回帰ゲート**（インプロセス・ネットワーク非依存・`tools/rollback_gate/`）: `PS2X_RB_HARNESS=1`（main.cpp・既定 OFF・nested `bc5e14f`）が battle スナップショットから参照パスと rollback パス（P2 反転で depth フレーム進み→リング load→正しい入力で再実行）を駆動し、毎フレームハッシュを自動比較する。dev exe で delta/full 両モード PASS（600 frames・depth 1/2/4/8・first_mismatch=-1・exit 0）。**合格条件**: exit 0・全 depth サンプルあり・`first_mismatch_frame=-1`・`load_failed=false`。既定ON化・生成物切替のたびに必須ゲート（日常）。GGPO 実セッション確認は節目のみ。judge ビルド `rb_harness_judge_bc5e14f` 待ち。
+- **generator 一本化の残課題**（区切り停止・harness judge 合格後に再開）: (a) direct call 変換 0 件の原因＝生成器が direct call を内製化（`dcSample` 計装付き）したため `apply_direct_call_transform_notiming.py` は不要・正解は `strip_dc_timing.py`（35,355 件除去）。(b) noinline 残差は 3 件（`sub_00113BB0`／`sub_00113240`／`sub_00112DC8`・統合側のみ noinline・本体に FP マーカーあり＝生成器ドリフト・内部整合は確認済み）。(c) `split_parts.py` の preamble 改行欠落（先頭関数定義がコメント行に吸収される）と `combine_parts.py` の preamble 抽出を修正済み・template preamble＋`strip_etw_guard.py` 追加。checkpoint_due/direct_blocks 差（35,413 vs 34,807／37,096）は生成器ドリフトとして決定論ゲートで担保。dev precheck は PASS（`unify_dev_precheck`・exit 0）だが judge 投入は harness 合格まで保留。
+- **レジスタ保持 stage 2 優先順位表**（`stage2_candidates.py`＋`stage2_rank.py`・440 関数・exclusive 実測は `0x261xxx` のみ）: 形状基準（other 呼出 0・direct ≤10・reads ≥300）上位は `sub_002ACB20`（14,992 行・reads 4,551・direct 0）＞`sub_00104548`（reads 1,333）＞`sub_00296820`（reads 884）＞`sub_0026E3D0`（reads 832）＞`sub_00294C60`/`sub_00294250`（reads ~660）＞`sub_0028DAA0`（reads 616）。prep 候補 `sub_001E3480`/`sub_001F6290`/`sub_002920A0` は小さい（reads 29/64/17）ため後回し。**実装前に `PS2X_PERF_PC_TIME` で上位形状候補の exclusive を測り、ホットな 1 件だけ変換する**（形状のみで優先しない・各段で spill 監査＋harness ゲート＋judge 決定論）。
+- **depth 再算定（stage 1 実測・`depth_recalc.py` 更新）**: step p50 ~3,990・save ~2,720・load ~4,800µs。depth 1 のみ現行で収まる（2×6,710=13,420µs）。depth 4 は step+save ≤3,334µs（model a）・save 2,720 のままでは step ≤610µs が必要で非現実的→save を ~500µs に下げつつ step ~1.9ms が要る。depth 7 は save 2,720 では原理的に不可（step+save ≤2,084µs 必要）→ save ~500µs＋step ~1.6ms（load 除外）か load ~500µs＋step ~1.0ms（load 包含）が必要。支配項は save（remainder）約 2.7ms と step 約 4.0ms。目標水準は下げない。
 
 #### 6.112 GGPO.dll 来歴の実物確認（2026-12-22 12:30 JST・ユーザー質問への回答）
 
