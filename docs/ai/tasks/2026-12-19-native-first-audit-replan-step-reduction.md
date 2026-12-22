@@ -1393,6 +1393,10 @@ On（`unify_fixed2_pagediff_on`・両 seat loop end 24,000・`inBattle=1`）実�
 - `sub_0021D6F0` の preconvert 再確認（現行 live 基準 staging・spill 監査・transform precheck・等価性差分 PASS・ドリフト 0）。
 - iop delta 専用 harness profile 整備: `run_rb_harness_114.ps1` に `-IopDelta`（`PS2X_IOP_DELTA=1`）を追加し、正本 `relay-profiles.json` に `iop-delta-harness-114`／`iop-delta-harness-full-114` を追加・live へ push（live profiles=133）。
 
+#### 6.158 .104 新規投入停止（2026-12-22・ユーザー指示）
+
+.104（本端末）への新規ジョブ投入を止める（実行中のジョブは完了まで進める）。.114 への投入と調査・記録は通常どおり継続。dev ninja precheck は .104 専用ツリーのため .114 では実行できない — 次の stage 2 変換（`sub_0021D6F0`）と iop delta の dev precheck は .104 再開待ちとなるが、judge／harness／verify は .114 で継続可能。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:
