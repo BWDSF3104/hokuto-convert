@@ -2,7 +2,7 @@
 
 **Status**: 進行中（§6.83: bisect 完了・frame-2 乖離はレシピ差のみと証明・Phase 3/4 決定論ゲート PASS（同レシピ mismatch=0）・性能判定は複数回 A/B 再測待ち）
 **Date**: 2026-12-19
-**Next Action**: 3 件承認済み（§6.107）: ①page-diff base（チェーン差分・env既定OFF）実装→dev precheck→.114 judge 決定論ゲート→rollback多発 load 改善実測 ②レジスタ保持 段階導入（sub_00261470 から・spill監査＋決定論ゲート＋step比較）③generator 一本化（保持実装と同タイミング・noinline FPマーカー判定維持）。load 基準値 run 完了待ちで①の比較基準を確定。
+**Next Action**: ①page-diff base: judge 決定論ゲート PASS（§6.109・mismatch=0）・load 改善は未証明のため既定 OFF 保留。②レジスタ保持 stage 1 実装（`sub_00261470` のみ・spill監査＋決定論ゲート＋step比較）← 次工程。③generator 一本化は②と同タイミング（noinline FPマーカー判定維持）。
 
 ## 意図 / 背景
 
@@ -1095,6 +1095,12 @@ PGO の繰り返し失敗の根本原因は `/PROFILE` の誤用: `/PROFILE` は
 確立モデル (D+1)×(step+save) ≤ 16,670µs（§6.81）。現行既定: step p50 7,078µs・`[ggpo:timing]` save p50 2,606µs（§6.103）。必要な step（save 2,606／load 包含なし）: D1 5,729・D2 2,951・D3 1,562・D4 728・D5 172・D6 以下は負。save を 500µs に削減しても D4 は 2,834・D8 は 1,352µs が必要。page-diff（load ~2.7ms 削減）はモデル (b) のみ軽減し、レジスタ保持の楽観上限でも step は 5,578µs。**結論: depth 4〜8 は page-diff＋レジスタ保持だけでは到達しない。save 削減（remainder 支配分）と `0x261xxx` クラスタの構造化（native 置換等）が不可欠。目標水準は下げない**（`docs/ai/tmp/depth_recalc.py`）。なお §6.81 の save 1,155µs は別計測点の値で、現行 `[ggpo:timing]` save p50 2,606µs とは計測対象が異なる点に留意。
 
 **並行準備の成果**: splitter（`docs/ai/tmp/split_parts.py`）で HEAD 再生成物を 17 parts 化し、静的検証で noinline 1,470・plain_with_fp 287 を確認（統一には FP マーカー判定への変更のみが要る・§6.104）。レジスタ保持の生成器変更案・shadow ヘルパ案を `docs/ai/reference/register-retention-generator-prep.md` に記録。
+
+#### 6.109 page-diff base judge 検証（nested `ce62ae4`・generated `d3641cfe`・2026-12-22 10:05–10:12 JST）
+
+judge build `pagediff_judge_ce62ae4` 完了確認: exit 0、exe 61,047,296B（2026-12-22 09:53:41 JST）、manifest `a1bf66786bc25025`、vendor `ce62ae4`（dirty 無し）、generated `d3641cfe…`、flagcheck PASS。OFF/ON とも `pagediff_verify_114.ps1`（rollback-heavy・2 attempts × 12,000 frames・StateLoadAt 4400・base_interval 既定 60／anchor 32）で loop end + timing 通過、seat 間 checksum 6,500 frames × 2 attempts とも **mismatch=0**（`docs/ai/tmp/checksum_diff.ps1`）。**決定論ゲート PASS**。
+
+load 性能は未証明: OFF load p50 4,278–6,156µs（n=3–25）に対し ON は 5,060–9,655µs（n=4–25）で改善なし。load サンプルが稀なため p50 はノイズ支配（§6.100 の dirty fraction 0.0355 から期待される ~2.7ms 削減はこの recipe では検証できていない）。**既定化は保留**（env 既定 OFF 維持）: load 多発 recipe（rollback 強制）での再実測、またはレジスタ保持実装後の再評価まで待つ。次工程はレジスタ保持 stage 1（`sub_00261470` のみ・§6.107 ②）へ進む。
 
 ## Verification
 
