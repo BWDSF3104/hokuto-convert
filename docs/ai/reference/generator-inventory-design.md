@@ -52,7 +52,7 @@
 - **対象**: `sub_001D64B0_0x1d64b0`（part_007・scalar 3,717・reads 2,398／writes 1,321／spills 70・spill 比率 1.9%・blocks 565・dispatch 安全）。理由: hot cluster 候補の中で spill 比率が最も低く、pc-shadow との合成も可能。`sub_00270A50`（pilot の後段変換対象）は dispatch 不安全で pc-shadow との合成ができないため、生成器 pilot としては 2 件目以降に回す。
 - **範囲**: GPR shadow のみ（pc-shadow／インライン化は OFF）。対象関数集合に `sub_001D64B0` のみを入れて全量再生成し、現行 live（後段変換適用済み）との差分が対象関数 1 件に限られることを `generated_equiv_gate` と差分確認で担保する。
 - **測定方法**: judge → harness delta/full → 2-seat verify。step 比較は harness burst（d1/d8 p50）を権威とし、ベースラインは pc-shadow pilot 判定時の値（`pcshadow-2acb20-verdict-branch.md` のベースラインに置き換える）。
-- **合格基準**: harness delta/full PASS・決定論 mismatch=0・battle 成立・**かつ** harness delta の d1・d8 の p50 がベースラインより 2% 以上改善すること。
+- **合格基準**: harness delta/full PASS・決定論 mismatch=0・battle 成立・**かつ** step p50 で 400〜500µs 以上削減（または 10% 以上）、p95 悪化なし、depth 4／8 burst でも同方向、再測で再現すること（測定契約: `measurement-contract.md`）。100µs 未満の改善、p95／burst 悪化、spill 相殺は中止条件。
 - **停止条件**: 全量再生成で `generated_equiv_gate` のハードゲート違反が 1 件でも出たら生成器変更を取り消す。harness/verify FAIL・決定論 mismatch・step 悪化（d1/d8 がベースライン比 +2% 超）なら対象関数集合から除外し、後段変換への切り戻しで復旧する。生成器変更が `ps2xRecomp` の他機能に波及する場合は着手を見直す。
 - **着手条件**: pc-shadow pilot（`sub_002ACB20`）の判定で効果が確認できること（実測改善）。効果なし／回帰の場合は生成器恒久化に着手しない。
 

@@ -1,5 +1,7 @@
 # depth 残差候補優先順位（2026-12-23・現行実測基準）
 
+**主線は切り替わった（2026-12-23・`decisions/2026-12-23-strategy-pivot-localized-state.md`）。** 本表は旧主線の記録であり、現行の主線は「load 診断 probe → hot cluster 再測定 → 生成器レベル pilot」の順。pc-shadow 次点群・scheduler delta・stage 2 予備は格下げ／停止扱い。以下は切り替え前の順序表（履歴）として残す。
+
 整合確認（2026-12-23・追加分4）: 本表 1〜9 と `injection-precheck-checklists.md` の節 1〜9 が一致し、`stage2-injection-plan.md` の #3 `sub_00239440`／#4 `sub_001F7AD0` が本表の #1／#2 に対応すること（stage2 plan の #1/#2 は採用済みの `sub_0028DAA0`／`sub_0023C8A0`）を確認済み。
 
 現行実測（live `5d362f5f…`）: step 4,183µs・save 194µs（iop delta ON）・load 3,900µs。depth 4 model (a) 残差 −1,043µs（−24.9%）、model (b) 残差 −1,823µs（−43.6%）。算出: `depth-budget-table.md`・`depth_recalc.py`。
