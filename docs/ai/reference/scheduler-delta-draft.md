@@ -57,7 +57,7 @@
 ## 準備状態（2026-12-23・投入前）
 
 - `apply_scheduler_delta.py`・`check_scheduler_delta_anchors.py`（read-only・全アンカー x1）・`scheduler_delta_precheck.ps1`（生成物不変＋4 ファイル限定）・profile `sched-delta-harness-114`／`sched-delta-harness-full-114`（`-SchedDelta` 配線済み）まで準備完了。アンカー検証は nested HEAD `e69dd7d`（iop delta 既定 ON）でも再確認 PASS。
-- 投入条件: iop delta 既定 ON 判定完了（nested HEAD 確定）＋ stage 2 投入キュー判定完了。適用は `apply_scheduler_delta.py` → `scheduler_delta_precheck.ps1` → nested commit → dev precheck → judge の順。
+- 投入条件: iop delta 既定 ON 判定完了（nested HEAD 確定）＋ stage 2 投入キュー判定完了。適用は `apply_scheduler_delta.py` → `scheduler_delta_precheck.ps1` → nested commit → dev precheck → judge の順。最終確認（2026-12-23）: アンカー `ANCHOR_CHECK_PASS`・`scheduler_delta_precheck.ps1` パース OK・profile `sched-delta-harness-114`／`-full-114`・`-SchedDelta` 配線を確認済み。優先順位は `depth-residual-candidate-priority.md` の 8 番目（天井 −15µs）。
 
 ## 効果見積もり
 
