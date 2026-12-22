@@ -1,6 +1,6 @@
 # load 診断 probe 結果分岐（2026-12-23・結果待ち）
 
-前提: `PS2X_LOAD_BASE_DIFF_PROBE` は挙動不変の診断のみ（`load-reduction-alternative-design.md`・`load-base-diff-probe-procedure.md`）。適用脚本は anchor チェック PASS・挙動不変修正済み、ラッパー `load_base_diff_probe_114.ps1` と profile `load-base-diff-probe-114` は .114 配置済み。適用は iop delta 既定 ON 判定後。
+前提: `PS2X_LOAD_BASE_DIFF_PROBE` は挙動不変の診断のみ（`load-reduction-alternative-design.md`・`load-base-diff-probe-procedure.md`）。適用脚本は anchor チェック PASS・挙動不変修正済み、ラッパー `load_base_diff_probe_114.ps1` と profile `load-base-diff-probe-114` は .114 配置済み。適用は pc-shadow pilot judge 判定後（iop delta 既定 ON 判定は §6.174 で完了済み）。
 
 ## 測定
 

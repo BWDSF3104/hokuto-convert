@@ -6,7 +6,7 @@
 
 - `docs/ai/tmp/check_load_base_diff_probe_anchor.py`（read-only・anchor 1 件・include・再baseline 存在確認）: PASS。
 - 挙動不変の修正済み: probe 分岐でも `resetRdramDirtyTracking()` と page-diff base bitmap の再baseline を従来どおり実行する（当初案は両方を飛ばしていたため修正）。
-- 測定ラッパー `docs/ai/tmp/load_base_diff_probe_114.ps1`（probe 行 ≥30/seat を fail-fast・summary 集計）と profile `load-base-diff-probe-114`（live 146 件目）まで準備・.114 へ配置済み（SHA256 照合）。適用は `sub_0023C8A0` judge 完了後。
+- 測定ラッパー `docs/ai/tmp/load_base_diff_probe_114.ps1`（probe 行 ≥30/seat を fail-fast・summary 集計）と profile `load-base-diff-probe-114`（live 146 件目）まで準備・.114 へ配置済み（SHA256 照合）。適用は pc-shadow pilot judge 判定後。
 
 ## 適用
 
@@ -30,3 +30,8 @@
 
 - memcmp_us が memcpy_us と同オーダー以上なら、比較コスト自体が利得を食い潰すため、相違率にかかわらず部分上書きは不採用とする。
 - 測定結果は `load-reduction-alternative-design.md` と task ファイルに記録する。既定化は別途ユーザー判断。
+
+## 戻し
+
+- probe は `PS2X_LOAD_BASE_DIFF_PROBE` 未設定（既定 OFF）で無効。測定終了後は env を外すだけで挙動は適用前と同一。
+- 恒久戻し: 適用 commit を revert し、dev precheck → judge → harness 両モードで再検証する（生成物は不変のため force-rebuild は不要）。
