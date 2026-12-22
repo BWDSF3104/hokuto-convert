@@ -41,3 +41,9 @@ VU0/VU1 ともに `VU1Interpreter`（`ps2_vu1.h`）を共用するため、dirty
 - battle 成立ゲート PASS・同レシピ judge 間 `checksum_seat_compare` mismatch=0・`PS2X_VU_DELTA` OFF/ON 両方で。
 - `save-breakdown-114` 同レシピ比較で delta 平均の改善を確認（現行 delta 210.5µs・remainder 117.0µs・`vuInterpreter` 29µs/save を基準）。
 - 効果見積もり: −10〜−23µs/save（`save-breakdown-design.md` の優先順位表 #3）。
+
+## 具体化評価（2026-12-23 深夜・未実装のまま保留）
+
+- `VU1Interpreter::captureState`（`ps2_vu1_core.cpp` L104）は単一の `StateSnapshot` 構造体コピー（`out.state = m_state` 等・数十フィールド）。29µs/save は構造体コピー自体ではなく、キャプチャ前後のプロファイリング境界・`out = StateSnapshot{}` のゼロ化を含む区間計測の可能性が高い。
+- VU はバトル中ほぼ毎フレーム実行されるため、`run()`／`resume()`／`execute()` 入口で dirty を立てる方式では dirty が常時 true になり、スキップ発火率がほぼ 0 になると評価する。iop delta（kernel/rpc 等はフレーム内変更が稀）と異なり、効果が見込めない。
+- 保留判定: iop delta と stage 2 次点候補の実測が終わるまで着手しない。着手する場合はまず `StateSnapshot` の実サイズと capture 内訳を計測し、29µs の支配項がコピー本体であることを確認すること。
