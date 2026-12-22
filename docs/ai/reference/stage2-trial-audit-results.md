@@ -7,7 +7,9 @@
 | 関数 | exclusive share（judge） | reads | writes | spills | returns | loads | spill 監査 | transform precheck |
 |---|---|---:|---:|---:|---:|---:|---|---|
 | `sub_001F6290` | 10.8–11.5% | 64 | 40 | 9 | 2 | 11 | PASS（violations=0・blocks=11） | PASS |
-| `sub_0021D6F0` | 7.5–9.0% | 552 | 296 | 41 | 11 | 393 | PASS（violations=0・blocks=393） | PASS |
+| `sub_0021D6F0` | 7.5–9.0% | 532 | 226 | 41 | 11 | 393 | PASS（violations=0・blocks=393） | PASS |
+
+`sub_0021D6F0` の静的形状（live `f2bc5729`・3,631 行・labels 393・direct 41・runtime_calls 88）は変換監査の blocks 数と一致する。`sub_001F6290` は 11 blocks・spills 9 で小規模。
 | `sub_00143930`（.104 予備） | 38.7%（dev・予備証拠） | 227 | 140 | 15 | 10 | 31 | PASS（violations=0） | PASS |
 
 - `sub_001F6290` は小関数で spills が少なく、影化の効果が最も確実。`sub_0021D6F0` は reads が多いが spills 41 件で監査 PASS。

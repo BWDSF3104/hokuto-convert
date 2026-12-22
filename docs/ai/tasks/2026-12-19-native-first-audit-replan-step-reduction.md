@@ -1342,6 +1342,12 @@ load 性能は未証明: OFF load p50 4,278–6,156µs（n=3–25）に対し ON
 
 `docs/ai/reference/vu-interpreter-dirty-gate-draft.md` を起票（変更範囲 3 ファイル・`PS2X_VU_DELTA` 既定 OFF・precheck 一覧・検証条件）。`backlog-precheck-inventory.md` の未整備項目を解消。
 
+#### 6.149 次候補仕上げ・iop 検証脚本・depth 最新実測（2026-12-22・page-diff Off3 待ち）
+
+- `sub_0021D6F0` の静的形状（3,631 行・reads 532・direct 41）と spill 監査（PASS・violations=0）を現行 live で再確認し `stage2-trial-audit-results.md` に反映。
+- `docs/ai/tmp/iop_delta_precheck.ps1` を整備（生成物 aggregate 不変・変更範囲限定の機械検証・dry-run PASS）。
+- `depth-budget-table.md` の fixed2 行を save 327µs（実測加重）に更新（depth 1/2/4/8 の合計・余裕・depth 4 残差を再算定）。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:
