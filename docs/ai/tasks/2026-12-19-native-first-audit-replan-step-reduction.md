@@ -1397,6 +1397,10 @@ On（`unify_fixed2_pagediff_on`・両 seat loop end 24,000・`inBattle=1`）実�
 
 .104（本端末）への新規ジョブ投入を止める（実行中のジョブは完了まで進める）。.114 への投入と調査・記録は通常どおり継続。dev ninja precheck は .104 専用ツリーのため .114 では実行できない — 次の stage 2 変換（`sub_0021D6F0`）と iop delta の dev precheck は .104 再開待ちとなるが、judge／harness／verify は .114 で継続可能。
 
+#### 6.159 stage 2 変換 `sub_001F6290` 棄却（step 回帰）（2026-12-22）
+
+変換版 judge（generated `fc813652…`）は harness 両モード PASS（delta d1 7,436.4・full d1 5,353.6µs）・決定論 mismatch=0・battle 成立（seat 2）だったが、2-seat verify の step p50 は 10,340/10,354µs と fixed2 ベースライン（4,183/4,184µs）から 2.5 倍の回帰。spill 監査 PASS でも性能は悪化する（小関数への shadow 入口ロード／spill が支配的）。**棄却**: part_008 を fixed2（`f2bc5729…`）へ復旧し、aggregate 一致を確認。復旧 judge（`stage2_1f6290_revert_judge`）で step 復旧を確認中。次候補 `sub_0021D6F0` は同様の回帰リスクを念頭に投入する。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:
