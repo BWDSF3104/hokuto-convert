@@ -1437,6 +1437,13 @@ stale object 削除後の復旧 judge（`stage2_1f6290_revert_judge4`・exe 22:4
 - レジスタ保持の効く／効かない条件を `docs/ai/reference/register-retention-effectiveness-criteria.md` に整理（stage 1 成功・`sub_001F6290` 棄却の対比・次候補選定基準）。
 - harness depth 測定手順と合格基準を `docs/ai/reference/rollback-harness-depth-procedure.md` に文書化。
 
+#### 6.166 並行作業キュー追加分5（2026-12-23・stage 2 judge 待ち）
+
+- judge 所要時間の要因切り分けを `judge-build-durations.md` に追記（増分は part 再コンパイル後の LTCG コード生成＋最終リンクが支配的）。
+- ETW 代替手段を `profiling-alternatives.md` に整理（PC 時間帰属・内訳計測で代替できる範囲と限界）。
+- 既定ONレバー棚卸しを `default-on-lever-inventory.md` に作成（全レバーに実測と戻し手順の記録あり・不足分なし）。
+- 朝報告用材料を `morning-report-2026-12-23.md` に一箇所に集約。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:
