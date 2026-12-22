@@ -1,6 +1,6 @@
-# unify 既定化判断材料（草案）
+# unify 既定化判断材料（最終形・2026-12-22）
 
-目的: fixed2（`f2bc5729…`）の全ゲート合格後に、unify 生成物への既定化（生成器一本化の本流化）を判断するための材料を 1 文書に集める。**判断自体は検証完了後・ユーザー判断**。本文書は判断材料のみで、既定化の実施を意味しない。
+目的: fixed2（`f2bc5729…`）の全ゲート合格後に、unify 生成物への既定化（生成器一本化の本流化）を判断するための材料を 1 文書に集める。**判断自体はユーザー判断**。本文書は判断材料のみで、既定化の実施を意味しない。推奨: 全ゲート PASS のため既定化（理由: stage 1 と性能同等・battle 成立・決定論一致・ロールバック可能）。
 
 ## 検証結果の置き場
 
@@ -32,8 +32,15 @@
 2. judge（`unified-release-ltcg-judge-114`）で manifest を確認。
 3. harness 両モード PASS を確認してから通常 run に戻す。
 
-## 判断に必要な未確認点
+## 未確認点の解消状況
 
-- fixed2 の step が stage 1 と同等か（entry エイリアス→`dispatchGuestBranch` 化による性能差の有無）。
-- 2-seat での battle 成立・決定論の実測（harness では検出できない回帰系統）。
-- unify 既定化後の stage 2 変換が template 側に追随できるか（`split_parts`＋`apply_stub_overlay`＋`apply_entry_case_augment` の再生成手順）。
+- fixed2 の step が stage 1 と同等か: **解消**（p50 4,183 vs 4,028・±4% 以内・entry エイリアス差の性能影響は無視できる水準）。
+- 2-seat での battle 成立・決定論: **解消**（両 seat PASS・mismatch=0・3,002 frames）。
+- unify 既定化後の stage 2 変換が template 側に追随できるか: **解消**（`sub_001F6290`／`sub_0021D6F0` の試験変換が fixed2 コピー上で監査 PASS・`split_parts`＋`apply_stub_overlay`＋`apply_entry_case_augment` の再生成手順は固定済み）。
+- load p50 は fixed2 未再測（page-diff 再測で取得予定・既定化判断には影響しない）。
+
+## 決めない場合に止まるもの
+
+- 既定化を保留しても stage 2 変換・save 削減は fixed2 生成物上で進められる（生成物差し替えは不要）。
+- 既定化を保留する間は stage 1（`d69fed95`）が本流の基準生成物として残る。
+- 既定化判断の遅延は性能目標（depth 4/7）の延期にはならない（stage 2 と save 削減が主経路）。

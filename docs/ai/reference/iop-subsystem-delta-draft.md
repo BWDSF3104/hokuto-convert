@@ -15,12 +15,30 @@
 3. **ゲート**: 新 env `PS2X_IOP_DELTA`（既定 OFF・cached bool）。ON のときのみ delta エントリで dirty 経路を使う。OFF は現行挙動と bit 一致。
 4. **安全性**: dirty フラグは保存・復元しない（load 時にクリア）。restore は anchor（full/base）から再構築してから delta を適用する既存モデルを維持。
 
-## 検証条件
+## 変更範囲（ファイル単位）
 
-- harness 両モード PASS（`rb-harness-114`／`rb-harness-full-114`・1200 frames・mismatch −1）。
-- battle 成立ゲート PASS・同レシピ judge 間 `checksum_seat_compare` mismatch=0。
-- `PS2X_SAVE_PROFILE` 同レシピ比較で delta 平均の改善を確認（現行 delta 210.5µs・remainder 117.0µs を基準）。
-- `PS2X_IOP_DELTA` OFF と ON で決定論が一致すること（env 既定 OFF・既定化は別途ユーザー判断）。
+| ファイル | 変更内容 |
+|---|---|
+| `ps2xIOP/src/emulator/iop_emulator.cpp`（＋ヘッダ） | CPU レジスタ・メモリページ dirty フラグの追加・`captureState` の dirty 経路 |
+| `ps2xIOP/src/emulator/core/iop_memory.cpp` | ページ書き込み時の dirty ビット設定 |
+| `ps2xIOP/src/iop_subsystem.cpp` | `captureState` に `PS2X_IOP_DELTA` ゲート・`remDeltaMask` bit1 の記録 |
+| `ps2xIOP/src/iop_module_manager.cpp` | moduleManager dirty フラグ（ロード／アンロード時） |
+| `ps2xRuntime/src/lib/ps2_runtime.cpp` | `remDeltaMask` bit1 の割り当て・load 側の live 継承（既存 bit0 と同型） |
+| `ps2xRuntime/include/ps2_runtime.h` | `IopStateSnapshot` の dirty ページ表現（`std::vector<uint32_t>` のページリスト） |
+
+生成物（`generated/`）・`register_functions.cpp` は変更しない。1 PR 単位で、上記 6 ファイルのみ。
+
+## 検証条件（合格基準・スクリプト対応表）
+
+| # | 基準 | 手段 |
+|---|---|---|
+| 1 | spill 監査不要（生成物不変） | 生成物 aggregate `f2bc5729…` の一致確認（`compute_aggregate.py`） |
+| 2 | dev precheck | `ninja_main_dev_noltcg.ps1 -Mode build`（`background_build.ps1 start`） |
+| 3 | harness 両モード PASS | `rb-harness-114`／`rb-harness-full-114`（1200 frames・mismatch −1） |
+| 4 | battle 成立 | `unify-fixed-verify-114`＋`verify_battle_established.py` |
+| 5 | 決定論 | 同レシピ judge 間 `checksum_seat_compare.py` mismatch=0・`PS2X_IOP_DELTA` OFF/ON 両方で |
+| 6 | 効果 | `save-breakdown-114` 同レシピ比較で delta 平均の改善を確認（現行 delta 210.5µs・remainder 117.0µs・`iopSubsystem` 53µs/save を基準） |
+| 7 | 既定 OFF | env 未設定／`0` で現行挙動と bit 一致（既定化は別途ユーザー判断） |
 
 ## リスク
 
