@@ -1157,6 +1157,12 @@ load 性能は未証明: OFF load p50 4,278–6,156µs（n=3–25）に対し ON
 - **battle 成立ゲート追加**: `docs/ai/tmp/verify_battle_established.py`（loop end・inBattle=1・step/save/load n>0・`[ggpo:state-checksum]` >0・stage 1 PASS／unify FAIL で動作確認）＋ `tools/rollback_gate/README.md` に GGPO 2-seat verify の必須条件として反映。
 - **二分手順**（`docs/ai/reference/unify-battle-bisect-procedure.md`）: 1) stage 1 対照（`stage1_restore_judge_114`＋`stage1-verify-114` 進行中）→ 2) part_000 切り戻し → 3) スタブ 100 件のみ復元 → 4) 再エントリ case 補完 → 5) part 単位二分。原因判明後は unify 手順に欠落工程を追加して再生成・全ゲート合格後に既定化判断（都度ユーザー判断）。
 
+#### 6.117 並行作業: unify 修正設計・save 優先順位表・page-diff 再測最終確認（2026-12-22 15:40 JST・stage 1 judge 待ち）
+
+- **unify 修正設計**（`docs/ai/reference/unify-fix-design.md`）: 原因は生成器差ではなく後処理の欠落。1) スタブ置換オーバーレイを `split_parts.py` に組み込む（template ボディに `ps2_stubs::` があれば combined に関係なく template 採用。現行は `name not in by_name` のみで 100 件がフルボディ化）。2) 再エントリ case 補完を新脚本 `apply_entry_case_augment.py` で union。3) `gen_unify_verify.py` 第 2 引数でスタブ件数一致・case 充足・noinline 1,767 を hard gate 化（現行 unify 出力で part_000 スタブ 15 vs 115・case 欠落 165 関数で FAIL を確認）。
+- **save 優先順位表**（`docs/ai/reference/save-breakdown-design.md` 更新）: 絶対効果基準で 1) page-diff base（full −~2.9ms・再測が先行条件）2) iopSubsystem delta 化（delta −20〜−40µs）3) vuInterpreter dirty ゲート（−10〜−23µs）4) checksum 計測分離（効果なし・ゼロリスク）。全実装は harness 両モード＋battle 成立ゲート＋同レシピ `PS2X_SAVE_PROFILE` 合格条件。
+- **page-diff 再測の最終確認**: profile `pagediff-remeasure-off-114`／`-on-114`・脚本・alt スクリプト（1 フレーム交互・24000 frames）配置済み。脚本に manifest チェック（vendor prefix・flagcheck）と Off 明示（`PS2X_PAGE_DIFF_BASE=0`）を追加し再配置・SHA256 一致。合格条件は設計文書どおり（load n≥100・base n≥30／seat・ON vs OFF base avg／load p50・seat mismatch=0）。judge 空き次第投入可。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:

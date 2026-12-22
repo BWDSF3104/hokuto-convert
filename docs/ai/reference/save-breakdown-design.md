@@ -18,12 +18,19 @@
 | ioRegisters | 2 | scratchpad 2 |
 | gsRegs / eeTimers / tlb / rngCpuHeap / iopRam / gsVram | 0 | iopRam・gsVram は clear 済み（dead buffer／GPU backend） |
 
-## 削減候補（効果見積もり・harness 合格後に実装）
+## 削減候補の優先順位表（効果見積もり＋harness ゲート条件）
 
-1. **iopSubsystem の delta 化**（最大候補・~49µs/save のうち owned bitmap 除外は delta エントリのみ実施済み・`PS2X_REMAINDER_DELTA`）。full/base エントリでの owned 2MB コピー削減と、IOP RAM ページダーティ差分化（`PS2X_IOP_RAM_PAGE_DIFF` は既定 ON 済み・要再確認）。見積もり: delta 平均 −20〜−40µs、full 平均 −200〜−300µs。
-2. **saveFull の rdram コピー削減**: full base は 32MB `assign`（~3.3ms の大半）。page-diff base（`PS2X_PAGE_DIFF_BASE`・env OFF・§6.109 未証明）は half の base を dirty ページのみにし、full 平均を ~2.9ms 削減する見込み。load 側の効果とセットで再測する。
-3. **vuInterpreter の dirty ゲート**: VU 実行状態が変化したフレームのみ capture（dirty フラグ方式・codeRegions と同型）。見積もり: −10〜−23µs/save。
-4. **checksum の計測分離**: `[ggpo:timing] save` から checksum を別計器に分離し、性能報告で誤解釈しない恒久対策（実装は観測のみ・決定論影響なし）。
+「save 約 2.7ms」は checksum 込みの計測値であり、本番 saveState の実効は delta 223µs／full 3,327µs。優先順位は絶対効果（burst 寄与）基準。すべての実装は harness（delta/full 両モード）＋ battle 成立ゲート＋同レシピ `PS2X_SAVE_PROFILE` 比較を合格条件とする。
+
+| # | 候補 | 現状コスト | 効果見積もり | ゲート条件 | 優先理由 |
+|---|------|-----------|-------------|-----------|---------|
+| 1 | page-diff base（`PS2X_PAGE_DIFF_BASE`）の save 側 | full 3,327µs（32MB `assign` が大半） | full 平均 −~2.9ms（dirty ページのみ・dirty fraction 0.0355）／加重 −~90µs/save＋load 側効果 | page-diff 再測（load n≥100・base n≥30・seat mismatch=0）を先に合格。ON は env 既定 OFF 維持 | 絶対効果最大。load と save の両面に効くため再測を前提に最優先 |
+| 2 | iopSubsystem の delta 化 | remainder 最大 49µs/save（owned bitmap 除外は delta のみ実施済み） | delta −20〜−40µs、full −200〜−300µs | harness 両モード＋`PS2X_SAVE_PROFILE` 同レシピ（delta/full 平均の改善を確認） | remainder の最大項で、delta エントリに即効く |
+| 3 | vuInterpreter の dirty ゲート | 23µs/save | −10〜−23µs/save | harness 両モード＋`PS2X_SAVE_PROFILE` 同レシピ | codeRegions と同型の dirty フラグ方式で実装リスク低 |
+| 4 | checksum の計測分離 | 性能効果なし（`[ggpo:timing] save` が save+checksum 計測） | 報告の誤解釈防止のみ | 観測のみ・決定論影響なし（harness 不要） | ゼロリスク・随時可。性能候補の前後で実施してよい |
+
+- anchor（`PS2X_GGPO_BASE_INTERVAL` 既定 60／anchor 32）間隔の変更は save 削減そのものではなく load 頻度とのトレードオフのため候補表に含めない（load 側で別途評価）。
+- 候補 1 の効果は load 側の再測（`pagediff-remeasure-off-114`／`-on-114`）が先行条件。save 側だけ先行実装しない。
 
 ## 計測手順
 
