@@ -1430,6 +1430,13 @@ stale object 削除後の復旧 judge（`stage2_1f6290_revert_judge4`・exe 22:4
 - `save-breakdown-design.md` に iop delta 以外の候補（変更範囲・効果・合格基準・寄与順）を追記。
 - 生成物切替用ゲート一括脚本 `docs/ai/tmp/switch_verify_chain.ps1` を整備（等価性ゲート＋ドリフト理由引数・dry-run PASS・fail-fast 確認）。
 
+#### 6.165 並行作業キュー追加分4（2026-12-23・stage 2 judge 待ち）
+
+- judge 所要時間を `docs/ai/reference/judge-build-durations.md` に記録（増分 40 分・強制再コンパイル 80 分・全量 90 分の見積もり係数）。
+- 構造改善候補（block chaining・dispatch 直接化・条件付き影化）を `docs/ai/reference/structural-improvement-candidates.md` に寄与見積もり付きで起票（depth 7 残差 −2,419µs との差を明記）。
+- レジスタ保持の効く／効かない条件を `docs/ai/reference/register-retention-effectiveness-criteria.md` に整理（stage 1 成功・`sub_001F6290` 棄却の対比・次候補選定基準）。
+- harness depth 測定手順と合格基準を `docs/ai/reference/rollback-harness-depth-procedure.md` に文書化。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:
