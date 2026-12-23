@@ -2,12 +2,13 @@
 # with the current judge exe (correctness + burst percentiles; exit code
 # is the gate: 0 = all depths PASS). GS paths mirror online_seat_launch.
 param([int]$Frames = 1200, [string]$Depths = "1,2,4,8", [int]$Delta = 1,
-      [int]$Every = 32, [string]$Tag = "judge", [switch]$IopDelta, [switch]$SchedDelta)
+      [int]$Every = 32, [string]$Tag = "judge", [switch]$IopDelta, [switch]$SchedDelta, [switch]$PerfPcTime)
 $ErrorActionPreference = "Stop"
 $root = "C:\Build\HokutoConvert"
 Set-Location -LiteralPath $root
 if ($IopDelta) { $env:PS2X_IOP_DELTA = "1" }
 if ($SchedDelta) { $env:PS2X_SCHED_DELTA = "1" }
+if ($PerfPcTime) { $env:PS2X_PERF_PC_TIME = "1"; $env:PS2X_PERF_PC_TIME_EXCL = "1" }
 $env:PS2X_RB_HARNESS = "1"
 $env:PS2X_SCHED_DETERMINISTIC = "1"
 $env:PS2X_RB_HARNESS_FRAMES = "$Frames"
