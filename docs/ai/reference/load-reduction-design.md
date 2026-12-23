@@ -33,8 +33,11 @@ load p50 3,900µs の内訳帰属、save 側 dirty リスト＋sanity check＋�
 
 ## 3. 部分復元で削れる上限見積り
 
-- 上限: rdram コピー量を実際に変わるページ（平均 0.05%）に削減した場合、
-  base avg ~3,400µs のうちコピー部分は ~3,300µs 削減可能（理論上限）。
+- 上限: `memcpy_us` mean 2,819µs から再計算する（base avg ~3,400µs は
+  `restoreStateExceptRdram` 等を含む近似値であり、コピー部分の上限は
+  2,819µs とする）。dirty 率の差異（probe 相違率 0.05% 対 `saveStateDelta`
+  の dirty 記録 3.55%）は差分基準の違いであり、dirty リストの差分基準を
+  anchor からの変更ページ集合と明文化する（`load-dirty-completeness-contract.md`）。
 - 現実的な期待値: dirty リストの取りこぼし・sanity check のオーバーヘッド・
   フォールバック発火を考慮し、base avg −1.0〜−2.0ms のレンジで扱う
   （`load-reduction-alternative-design.md` の期待利得と同レンジ）。

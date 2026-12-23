@@ -2,25 +2,26 @@
 
 `generator-pilot-workplan.md` の段 0。対象関数集合の仕組みを実装する前のチェックリスト。完了条件は「対象集合が空のとき全量再生成の差分が 0 件」である。
 
-## 変更ファイル
+## 変更ファイル（実ソース照合済み・2026-12-23）
 
-- `scratch/vendor_unified/PS2Recomp/ps2xRecomp/include/ps2recomp/types.h`: `RecompilerConfig` に `std::vector<std::string> shadowTargetFunctions` を追加（`skipFunctions` と同型・`types.h:187` の隣）。
-- `scratch/vendor_unified/PS2Recomp/ps2xRecomp/src/lib/config_manager.cpp`: TOML キー `shadowTargets` の読み書き（`loadConfig` の `:100` 付近・`saveConfig` の `:298` 付近）。
-- `scratch/vendor_unified/PS2Recomp/ps2xRecomp/include/ps2recomp/code_generator.h`: `CodeGenerator` に対象関数集合の参照（`isShadowTarget(functionName)` のヘルパー）。
-- `scratch/vendor_unified/PS2Recomp/ps2xRecomp/src/lib/code_generator.cpp`: 設定から対象関数集合を保持し、発行時に `isShadowTarget` を参照できるようにする。
+- `scratch/vendor_unified/PS2Recomp/ps2xRecomp/include/ps2recomp/types.h:187`: `RecompilerConfig`（`:176`）に `std::vector<std::string> shadowTargetFunctions` を追加（`skipFunctions` と同型・既定は空）。
+- `scratch/vendor_unified/PS2Recomp/ps2xRecomp/src/lib/config_manager.cpp:98-105`／`:298`: TOML キー `shadowTargets` の読み書き（`loadConfig` の general 優先・data フォールバック、`saveConfig` の `general["shadowTargets"]`）。
+- `scratch/vendor_unified/PS2Recomp/ps2xRecomp/include/ps2recomp/code_generator.h:62` 付近／`:69` 付近: `CodeGenerator` に `setShadowTargetFunctions`・`isShadowTarget(functionName)` と `m_shadowTargets`（`unordered_set`）。
+- `scratch/vendor_unified/PS2Recomp/ps2xRecomp/src/lib/code_generator.cpp:285`: `generateFunction` の先頭で `isShadowTarget` を 1 か所だけ評価し、発行ループは変更しない。
+- `scratch/vendor_unified/PS2Recomp/ps2xRecomp/include/ps2recomp/Emitters/function_emitter.h:16-22`: `setShadowTarget(bool)` と `m_shadowTarget`（発行は不変・記録のみ）。
+- `scratch/vendor_unified/PS2Recomp/ps2xRecomp/src/lib/ps2_recompiler.cpp:905`／`:1051-1052`: `shadowTargets` の selector 解析・重複／未知 ID は throw（fail-closed）、`setShadowTargetFunctions` を接続。
 
-## 検証コマンド
+疑似 diff は `generator-pilot-stage0-pseudo-diff.md`（実ソース照合済み・未適用）。
 
-```powershell
-# 1. 既定（対象集合が空）の全量再生成で差分 0 を確認する
-#    （生成器ビルド -> 再生成 -> 現行 live との差分検査）
-python tools/analysis/generated_equiv_gate.py <再生成先> scratch/vendor_unified/PS2Recomp/ps2xRuntime/src/runner/generated
-#    -> ハードゲート違反 0 件・count drift 0 を確認する。
-# 2. smoke compile（対象集合が空のとき）
-pwsh -NoProfile -File docs/ai/tmp/smoke_compile_part.ps1 -Part 007
-# 3. dev precheck
-pwsh -NoProfile -File "S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build.ps1" start gen_stage0_devprecheck -Command "pwsh -NoProfile -File tools/analysis/r004/ninja_main_dev_noltcg.ps1 -Mode build" -Workdir "S:\Documents\Kilo_Commons\HokutoConvert" -OutputDir scratch
-```
+## 検証コマンド（空対象時差分 0 の確認手順）
+
+1. 生成器をビルドして全量再生成する（同一入力 ELF・`config.toml` に `shadowTargets` を書かない）。
+2. 再生成先と現行 live を `python tools/analysis/generated_equiv_gate.py <再生成先> scratch/vendor_unified/PS2Recomp/ps2xRuntime/src/runner/generated` で検査する。ハードゲート違反 0 件・count drift 0 が合格。
+3. 手順 1〜2 を **連続 2 回**繰り返し、両回とも差分 0 を確認する。
+4. smoke compile（空対象時）: `pwsh -NoProfile -File docs/ai/tmp/smoke_compile_part.ps1 -Part 007`。
+5. dev precheck: `background_build.ps1 start gen_stage0_devprecheck -Command "pwsh -NoProfile -File tools/analysis/r004/ninja_main_dev_noltcg.ps1 -Mode build"`（開始メッセージの指示どおり status は 1 回だけ確認し、完了は通知で受ける）。
+6. judge 枠は差分 0 確認用に 1 回のみ使う（`unified-release-ltcg-judge-114`）。
+7. 設定の fail-closed を確認する: 重複・未知 ID の `shadowTargets` でエラー終了すること。
 
 ## 合格条件（段 0 強化・外部レビュー反映）
 
