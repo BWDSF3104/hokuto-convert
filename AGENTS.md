@@ -83,8 +83,16 @@ PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉�
 - 低 FPS 制約: GS raster 律速が主因候補。GS 実処理・DMA/GIF/VIF・frame buffer 診断を無効化して FPS を稼ぐ方針は取らない。
 - FPS 線は決着済み（歴史的方針）。FPS 作業を再開する際は `docs/ai/decisions/2026-12-01-main-gs-diagnostics-step1-nonimpedance-validation.md` と `docs/ai/reference/ps2-performance-baseline.md` の main integration admission 規則（nonimpedance gate 等）に従う。
 - Snapshot 運用: `scratch/vendor_unified` を編集元、main snapshot を正典とし、snapshot 出力先だけへ恒久物を置かない。Runner watch 正典 rule: `docs/ai/rules/pcsx2-cpu-only-and-build-monitoring.md`。WinDbg が必要な場合は `docs/ai/reference/windbg-ps2recomp-crash-analysis.md`。
-- 長時間ジョブ投入は turn を保持せず、local は terminal `.status` / milestone / `bg-build-notify` / ntfy で拾う。remote は detached launcher 既定（worker 分離・即 exit）。**launcher の呼び出し自体を agent のフォアグラウンド（bash 直呼びなど）で実行しない — `background_build.ps1 start`（-Command で remote launcher を包む）など即座に制御が戻る形を使う**（2026-12-05 事例: 直呼びで親プロセスが残留し turn が約2分ブロック）。同期は build 系統 profile でジョブ（worker）側が自動実施、run-only は非同期。`-SyncVendorFps` 引数は実スクリプトに存在しない（2026-12-10 訂正）。wakeup は想定最大＋余裕の保険を 1 本だけ持つ。FPS gate run は通知原則の例外: run 中に remote status/log を能動確認し、前回壁の通過証跡と perf サンプル十分がそろった時点で remote stop する。
+- 長時間ジョブ投入は turn を保持せず、local は terminal `.status` / milestone / `bg-build-notify` / ntfy で拾う。normal／remote とも自動切り離し既定（2026-12-23: 専用フォルダ `\Kilo\BackgroundBuild\` の on-demand スケジュールタスク・完了後自動削除・起動出力に待機指示を提示。remote 非 `-Detached` の同期待ちポーリング経路は廃止、`-Detached` は互換のみ。詳細: `docs/ai/reference/job-launch-detach-impact-2026-12-23.md`）。`background_build.ps1 start`（-Command で remote launcher を包む）形を正典として維持する。同期は build 系統 profile でジョブ（worker）側が自動実施、run-only は非同期。`-SyncVendorFps` 引数は実スクリプトに存在しない（2026-12-10 訂正）。wakeup は想定最大＋余裕の保険を 1 本だけ持つ。FPS gate run は通知原則の例外: run 中に remote status/log を能動確認し、前回壁の通過証跡と perf サンプル十分がそろった時点で remote stop する。
 - ntfy はランナー開始時と画面確認依頼時に `kilo-ntfy-send` を Priority 3 で明示的に使う。自動送信や重複抑制ロジックを build / remote スクリプトへ組み込まない。詳細 topic 解決順序は R004 正典参照。
+
+### 自律運用（恒常指示 2026-12-23）
+
+- **指示待ちで止まらない**: ジョブ完了後は記録・判定・次の投入まで自分で進める。投入順序表は自律消化する。
+- **待ち時間の並行作業は待ち時間に見合う量**: 少し調べて長時間待つ形にしない。投入と同時に並行作業を割り振る。計測 run 中だけは CPU 競合を避け、計測に触れない作業に限る。
+- **診断 run・調査・実測は確認なしに自律的に進める**: 止まるのは真の判断点のみ（mainline 統合・設計確定・アーキテクチャ／範囲／性能予算変更・モジュール規模の新規実装・稼働中ツール再起動・ツール新規インストール）。判断点はその項目だけ止め、判断不要な他項目は並行して進める。実装着手は判断点として報告する。
+- **長時間コマンドは同期待ちせず切り離し起動＋完了通知**で進める（§「ビルドの完了を同期で待たない」「長時間ジョブ投入」参照）。
+- **報告は 1 回で次に進めるだけ完全にする**: 結果・根拠・次手・並行作業・commit hash を含める。
 
 ### jump-in 欠落系統の標準手順（要点）
 

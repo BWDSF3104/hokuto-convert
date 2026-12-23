@@ -9,7 +9,7 @@
 
 ## 長時間ビルド・runner 実行
 
-- foreground で待機しない。長時間ビルドと runner 実行は `S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build.ps1` の `start` で独立起動し、監視で待機しない。短時間コマンドに限り `background_process` を使える。
+- foreground で待機しない。長時間ビルドと runner 実行は `S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build.ps1` の `start` で独立起動し、監視で待機しない。`start` は専用フォルダ `\Kilo\BackgroundBuild\` の on-demand スケジュールタスクとして自動切り離し、完了後に自動削除される（2026-12-23）。起動出力の `next:` 行に待機指示（完了は通知で受ける／並行作業へ／スリープ・ポーリング禁止）が提示される。短時間コマンドに限り `background_process` を使える。
 - 完了確認は `bg-build-notify` プラグインが状態ファイルを監視し、ビルドが終端状態になった起動セッションへ `[bg-build-notify]` で始まる合成メッセージを差し込む方式を使う。エージェントは完了を能動的に確認しに行かない。ビルド完了確認のためだけに `schedule_wakeup`、cron、定期 `status` 確認は使わない。
 - 継続監視（runner の tick 監視など）は `background_build.ps1 start` 前に OutputDir へ `<slug>.watch.json` を置き、プラグイン通知で受け取る。ログで判断できる監視に `schedule_wakeup` は使わない。`schedule_wakeup` はプラグインで検知できない外部サービスの状態変化などにだけ使う。
 - `[bg-build-notify]` を受け取ったら完了イベントとして扱い、メッセージ内の `state:` とログ末尾を確認し、加えて成果物の更新日時とサイズを自分で確認する。完了判定は次を併せて確認する。成果物の存在だけでは成功としない:

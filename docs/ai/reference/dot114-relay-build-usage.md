@@ -26,8 +26,7 @@
 
 ## 3. 投入経路（turn を保持しない）
 
-- 正典形（AGENTS.md）: `background_build.ps1 start <slug> -Command "pwsh -NoProfile -File ...\background_build_remote.ps1 -Slug <slug> -Profile <profile>" -Workdir <repo> -OutputDir scratch`。launcher 直呼び（フォアグラウンド）禁止。完了は bg-build-notify 通知で受信。
-- 長時間/重量ジョブは `-Detached`（outer が即 exit・inner が同期→投入→ポーリング→通知）。sync は投入前に自動実行されるため、**投入＝current ソース同期を伴う**。
+- 正典形（AGENTS.md）: `background_build.ps1 start <slug> -Command "pwsh -NoProfile -File ...\background_build_remote.ps1 -Slug <slug> -Profile <profile>" -Workdir <repo> -OutputDir scratch`。完了は bg-build-notify 通知で受信。2026-12-23 以降、remote launcher 自体も専用フォルダ `\Kilo\BackgroundBuild\` のスケジュールタスクで自動切り離し即戻る（非 `-Detached` の同期待ちポーリング経路は廃止、`-Detached` は互換のみ）。sync は投入前に自動実行されるため、**投入＝current ソース同期を伴う**。
 - 投入前: `check_remote_host_state.ps1` が自動実行される（FAIL なら投入されない）。手動確認も可（ssh + `-File` 起動・インラインコード禁止）。
 - 完了判定: プロセス終了＋終了コード＋ログ末尾＋成果物の更新日時/サイズ（status だけではない）。
 

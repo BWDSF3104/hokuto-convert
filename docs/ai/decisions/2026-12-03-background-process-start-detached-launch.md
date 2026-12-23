@@ -1,6 +1,6 @@
 # 2026-12-03 その12: background_process start の長時間ブロックを detached 投入で是正
 
-Status: 実施済み。以後の `background_build_remote.ps1` remote 投入と planned frame watcher は `-Detached` 付きへ変更。
+Status: 実施済み。以後の `background_build_remote.ps1` remote 投入と planned frame watcher は `-Detached` 付きへ変更。**2026-12-23 superseded**: 切り離し方式は専用フォルダ `\Kilo\BackgroundBuild\` のスケジュールタスク自動切り離しへ移行（`-Detached` は互換のみ）。詳細: Common_Operations `docs/ai/decisions/2026-12-23-scheduled-task-auto-detach.md`。
 
 ## 指示の要旨
 

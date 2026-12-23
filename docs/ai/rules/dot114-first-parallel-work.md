@@ -12,4 +12,4 @@
 
 - .114 の投入前ホストゲート（録画・CPU・メモリ・予約）は従来どおり自動適用。ゲート FAIL なら投入中止。
 - P3 の W 測定のようにホスト依存で .104 アンカー必須の計測は .104 のまま（本ルールの例外＝.104 固有条件）。
-- run profile（GUI 必要）は .114 の Interactive セッション前提。build-only は S4U headless 可。投入経路は `background_build.ps1 start` で `background_build_remote.ps1` を包む形のみ（フォアグラウンド直呼び禁止）。
+- run profile（GUI 必要）は .114 の Interactive セッション前提。build-only は S4U headless 可。投入経路は `background_build.ps1 start` で `background_build_remote.ps1` を包む形を正典とする。remote launcher 自体も 2026-12-23 以降、専用フォルダ `\Kilo\BackgroundBuild\` のスケジュールタスクで自動切り離し即戻る（同期待ちポーリング経路は廃止、`-Detached` は互換のみ）。
