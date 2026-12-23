@@ -124,13 +124,15 @@
 ## 実装結果（2026-12-23・影響確認どおり実施）
 
 - 専用フォルダ: `\Kilo\BackgroundBuild\`。現存タスク確認（2026-12-23 読み取り）: ルート直下 39件、`\llm\` 6件、`Kilo*` は 2件のみ（`Kilo-Background-Build-Heavy-Worker`・`KiloWiFiMonitorLogger`、いずれも恒常タスクで移行せず残置）。既存 per-job タスクは 0件のため移行作業なし。専用フォルダは初回ジョブ作成時に生成（確認時点 count=0）。
-- normal: `Start-Process` 直接子を廃止し per-slug スケジュールタスクへ。起動直後の Running 確認、失敗時 `launch-failed`、完了後 monitor 子が自動削除。
-- remote: launcher／worker 分離。非 `-Detached` 同期待ちポーリング経路を廃止し、自動切り離し既定化（`-Detached` は互換のみ）。worker が cleanup monitor を起動。
-- 残留確認: `scripts/background_build_task_inventory.ps1`（既定読み取り専用、`-Cleanup` は対応 `.status` 終端状態の非 Running タスクのみ削除）。
-- 親即殺テストと高速事前チェックの結果は本節に追記する（実装直後の検証で実施）。
+- normal: `Start-Process` 直接子を廃止し per-slug スケジュールタスクへ。起動直後の Running 確認、失敗時 `launch-failed`、`.pid` は worker が自身を記録。
+- remote: launcher／worker 分離。非 `-Detached` 同期待ちポーリング経路を廃止し、自動切り離し既定化（`-Detached` は互換のみ）。タスク action の WorkingDirectory を正典作業場に固定（milestone の所在を保証）。
+- 残留確認: `scripts/background_build_task_inventory.ps1`（既定読み取り専用、`-Cleanup` は対応 `.status` 終端状態の非 Running タスク、または `.status` が無い最終実行から 10 分以上経過した Ready タスクを削除）。
+- 親即殺テストと高速事前チェックの結果は「実装結果（追記）」節に記録。
 
 ## 実装結果（追記）
 
 - 親即殺テスト（normal）: `parent_kill_normal_1`（ping -n 21）を起動直後に親シェルを強制終了し、worker は `exit:0`・21/21 で完走（通知も受領）。高速事前チェック: 変更 4 スクリプトのパース確認すべて `parse_ok`。
 - 自動削除: worker 側の削除はスケジュールタスク action 由来プロセスのトークンでアクセス拒否になる実測のため、次回 `start` 時の launcher sweep（Ready かつ対応 `.status` 終端状態のみ削除）で自動掃除する方式に確定した。sweep 検証: `sweep_test_2` 投入時に `sweep_test_1`（exit:0）のタスクが自動削除され、新規タスクのみ残った。残留確認は `background_build_task_inventory.ps1`（`-Cleanup` 対応）。
 - 専用フォルダ: `\Kilo\BackgroundBuild\`。確認時点の既存タスクはルート直下 39件／`\llm\` 6件、`Kilo*` 2件（恒常タスク `Kilo-Background-Build-Heavy-Worker`・`KiloWiFiMonitorLogger` は移行せず残置）。既存 per-job タスク 0件のため移行なし。デバッグ用タスクは全件削除済み（最終確認 count=0）。
+- 親即殺テスト（remote）: `parent_kill_remote_2`（`selftest-run-only`）を起動直後に親シェル強制終了し、worker は `_run` exit:0・run.log 回収・完了通知まで到達。初回投入では worker の作業フォルダ既定（System32）により milestone が外れたため、タスク action の WorkingDirectory を正典作業場に固定し第2回で解消した。
+- 開始メッセージ: 3経路とも `ジョブ開始: <名前>（<種別>）` 形式のエージェント向けブロックに統一（まず status を1回だけ確認／実行中なら通知待ちで並行作業へ／禁止: スリープ・ポーリング・status の繰り返し確認・完了待ちループ／完了時はログ末尾と成果物の日時・サイズを確認して判定し次の投入へ／ログ・status のパス）。
