@@ -13,12 +13,12 @@
 - 32MB rdram hash は計測窓の外（検証用・rollback 作業ではない）。
 - したがって burst p50（depth D）≈ `load + D × (step + save)`。
 
-理論モデルとの対応:
-
-| 式 | 意味 | harness burst との関係 |
-|---|---|---|
-| model (a): `(D+1) × (step + save) ≤ 16,670µs` | load を含めない楽観モデル | burst p50 − load + (step + save) と置き換えて評価する（load を外すための補正） |
-| model (b): `load + (D+1) × (step + save) ≤ 16,670µs` | load を含む保守モデル | burst p50 + (step + save) と置き換えて評価する（burst は load + D 回分なので 1 回分を追加） |
+理論モデルとの対応（2026-12-23・2 回目のレビュー反映）: 正典モデルは
+(a) `(D+1) × (step + save) ≤ 16,670µs`（load 除外）／
+(b) `load + (D+1) × (step + save) ≤ 16,670µs`（load 包含）。
+harness burst は `load + D × (step + save)` を計測するため、モデルとの接続は
+`(step + save)` 1 回分の差を明示する。delta のみ／full 1 回を含む最悪 burst は
+分離して報告する（`rbSave`: delta モードでは 32 の倍数フレームのみ full save）。
 
 判定の統一: **pilot の合格判定は burst p50 の相対比較**（構成 A/B/C 同レシピ）。
 depth 到達の理論判定は上記の置き換えで `depth-budget-table.md` の step 上限と比較する。

@@ -14,17 +14,28 @@
 - 削減可能割合 50% の仮定では合計 **800〜1,000µs** が必要。
 - 評価式: `Net Benefit = exclusive time × 削減可能割合 − materialize コスト − call コスト`。
   Net Benefit が正でない構成は不合格。
+- **修正（2026-12-23・2 回目のレビュー反映）**: Net Benefit は
+  `exclusive × 削減可能割合 − materialize 回数 × materialize 単価 − call 回数 × call 単価 − spill コスト`
+  まで含める。ゲート名称は単関数／複数関数／cluster で分ける
+  （単関数ゲート・複数関数ゲート・cluster ゲート）。
 - 測定: `tools/analysis/gate_judgment.py`（harness perfc の `pc_excl_top` →
   静的列補完 → 適格判定＋ゲート）。適格条件: `dispatch_safe`・blocks ≥ 100・
   direct call edge ≥ 50・spill 比率 < 10%。
 - 2026-12-23 の実測（Frames 1200 perfc）: 適格上位 2 件合計 97.1µs → **STOP**
-  （task §6.184）。本基準は次回以降の pilot 候補選定にも適用する。
+  （task §6.184）。単関数 pilot は STOP を維持する。
+- **修正（2026-12-23・レビュー反映）**: 400µs 未満の即停止は単独では強すぎる。
+  exclusive は候補選定用であり、動的コスト（materialize 頻度・spill・コードサイズ・
+  命令キャッシュ）と関数境界削減見込みを確認してから適用する。
+  100µs 未満の中止判断は対象範囲を十分実装した後に、信頼区間上限で判断する。
 
 ### 1.2 境界状態一致（materialize 境界）
 
 materialize 境界（return／dispatch／stop／interrupt／direct call／外部 call）で
 ctx 状態が正しく戻ることを、境界意味論分類 A/B/C ごとに検証する
-（`boundary-semantics-classification.md`）:
+（`boundary-semantics-classification.md`）。A/B/C だけでは不足するため、
+**例外・debug・state hash・host callback・save/load・HI/LO・FPU を観測者・変更者
+として網羅し、正本状態の不変条件、state inventory、boundary matrix、
+完全状態比較（GPR 全 128bit）を必須化する**（レビュー反映）。
 
 | 分類 | 境界 | 検証方法 |
 |---|---|---|
@@ -36,6 +47,18 @@ HI/LO と FPU は常駐化の対象外（ctx のまま）。外部 `runtime->*` 
 必ず spill／reload する（`runtime_call_gap_check.py` の結果を根拠に、生成器側でも
 全外部 call で spill する）。
 
+**3 層検証（2026-12-23・2 回目のレビュー反映）**:
+
+1. 静的検査: 生成コードの目視＋差分検査（境界ごとの materialize 発行を確認）。
+2. 境界単体: 境界ごとに同期記録を取る（C 分類は境界ごとの同期記録、
+   B 分類の例外パスは `SignalException` の書き込み全経路を確認する）。
+3. 統合: harness delta/full の決定論ゲート＋2-seat verify の mismatch=0。
+
+**正本状態の不変条件**: ctx は境界でのみ正本。実行中はローカル値（SSA 値化）が
+正本であり、境界で materialize した後の ctx が次境界までの観測者（例外・debug・
+state hash・host callback・save/load）に一致すること。state inventory は
+GPR 全 128bit（32 レジスタ × 4bit の live 集合）を含む完全状態比較で検証する。
+
 ### 1.3 性能
 
 - step p50 で **400〜500µs 以上削減**（または **10% 以上**）。
@@ -44,6 +67,18 @@ HI/LO と FPU は常駐化の対象外（ctx のまま）。外部 `runtime->*` 
 - 再測で再現すること。
 - **中止条件**: 100µs 未満の改善、p95／burst 悪化、spill 相殺（shadow の利得が
   spill/reload で相殺される）。
+- **修正（2026-12-23・レビュー反映）**: 400〜500µs 削減は pilot 成功基準であって
+  目標達成ではない。**pilot 継続／pilot 成功／目標達成（depth 4・8 実測 burst が
+  16.67ms）／既定化を分離する**。p50 の単純加算で burst p50 を推定しない
+  （burst 全体を直接計測し、p95／p99 と期限超過率で判定する。A/A 測定でばらつきを把握）。
+  100µs 中止は対象範囲を十分実装した後に、信頼区間上限で判断する。
+  **GPR 常駐の定義**: 物理レジスタ保持ではなくローカル値・SSA 値化。
+  生成コードで ctx アクセス削減と新規 spill を確認する。
+- **修正（2026-12-23・2 回目のレビュー反映）**: 「400〜500µs **または** 10%」の
+  曖昧さを解消する。pilot 成功は **絶対値 400µs 以上削減**を必須とし、10% は
+  参考表示のみとする（現行 step 4,183µs では 10% = 418µs で絶対値と同水準）。
+  p95 悪化なしは数値化する: 構成 B/C の p95 が構成 A の p95 を **100µs を超えて**
+  上回れば不合格（100µs 以内のばらつきは A/A 測定で評価して判定する）。
 
 ### 1.4 測定契約
 

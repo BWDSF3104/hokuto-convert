@@ -4,7 +4,17 @@
 対象データ: `harness_perfc1200_114` の `pc_excl_top`（top 48 PCs・34 関数）から
 `tools/analysis/gate_judgment.py` で生成した照合表
 （`docs/ai/tmp/hot_cluster_crosscheck_filled.csv`）。
-depth 4 残差は model (a) で **−1,043µs**（step 上限 3,140µs・現行 4,183µs）。
+depth 4 残差は正典モデル (a) `(D+1) × (step + save) ≤ 16,670µs` で **−1,043µs**
+（step 上限 3,140µs・現行 4,183µs）。model (b)（load 包含）では −1,823µs。
+harness burst は `load + D × (step + save)` を計測するため、モデルとの接続は
+`(step + save)` 1 回分の差を明示する。400〜500µs 削減は pilot 成功基準であって
+目標達成ではない（目標達成は depth 4・8 の実測 burst が 16.67ms に収まること）。
+Net Benefit は `exclusive × 削減可能割合 − materialize 回数 × 単価 − call 回数 × 単価 − spill コスト`。
+
+## 評価順序（cluster 候補・2026-12-23・2 回目のレビュー反映）
+
+SCC 抽出 → edge 動的 call 回数 → exclusive → materialize 回数推定 → Net Benefit。
+単関数のゲートは STOP を維持し、cluster 調査と上位 5 件調査は進める。全面移行は禁止。
 
 ## 1. cluster 単位（kernel glue 系）
 
