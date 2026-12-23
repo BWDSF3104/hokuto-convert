@@ -20,6 +20,26 @@
 - `skipOwned`（`remDeltaMask` bit0）は IOP delta 既定 ON の save 側で owned が
   省略された場合の継承フラグ。
 
+## iopRam 二重コピー疑いの確定監査（2026-12-24・コード実査）
+
+- `PS2Runtime::restoreStateExceptRdram`（`ps2_runtime.cpp:7321`）の `in.iopRam`
+  memcpy は **実効的にデッド**。save 側 `saveStateRemainder`（`ps2_runtime.cpp:6939`）
+  は `out.iopRam.clear()` しており、復元側のサイズチェック
+  （`in.iopRam.size() == kIopRamSize`）に当たらない。`PS2Memory::iop_ram` は
+  「no emulation write path」の死蔵バッファで、実 IOP RAM は `IopMemory::m_ram`
+  （`iop_memory.cpp`）が所有する。
+- したがって二重コピーは存在しない。実 IOP RAM の復元は
+  `IopMemory::restoreState`（`iop_memory.cpp:195`）の 1 回のみ:
+  page-diff delta キャプチャなら dirty ページだけ（`ramDirtyPages`・既定 ON）、
+  full キャプチャなら `std::copy` 全量（2MB）＋ owned 全量（2MB・`skipOwned` 時は
+  スキップ）＋ scratch／hardware／allocations／dmaStarts の再構築。
+- gsVram も GPU モードでは save 側 `out.gsVram.clear()`（`ps2_runtime.cpp:6947`）で
+  復元側 memcpy がスキップされる。`remainder avg_us` の主因は IOP restore と
+  判定できる（`load-decomp-verdict-criteria.md` 訂正済み）。
+- 片方省略は不要（デッドコード側は既に無効）。削減余地は `IopMemory::restoreState`
+  の page-diff 適用率と owned スキップ率にある。検証は区間計測追加（診断のみ）
+  → harness delta/full → 2-seat verify の固定順。
+
 ## 省略・遅延・差分化の余地
 
 1. **逐次適用の前提の維持**: IOP RAM は page-diff（`PS2X_PAGE_DIFF_BASE` 既定 OFF）

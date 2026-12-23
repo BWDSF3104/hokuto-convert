@@ -18,8 +18,8 @@
 
 | 項目 | 判定基準 | 分岐 |
 |---|---|---|
-| load 分解（`[load-decomp]`） | `rdramMemcpy avg_us` が 2,500–3,200µs の範囲内・`gsVram avg_us` 300–400µs・`iopRam avg_us` 150–200µs | 範囲内: `load-next-candidate-design.md` §2 の推定を実測で確定。外れた場合は推定を実測で訂正し次候補の優先度を再評価 |
-| `remainder avg_us` | 500µs 未満 | 残差の主因は gsVram／iopRam memcpy と確定。500µs 以上ならレジスタ系・IOP restore 側の内訳調査を追加 |
+| load 分解（`[load-decomp]`） | `rdramMemcpy avg_us` が 2,500–3,200µs の範囲内・**`gsVram avg_us` と `iopRam avg_us` は ~0µs**（GPU モードでは save 側で両ベクターを clear し、復元側のサイズチェックで memcpy がスキップされる。`ps2_runtime.cpp:6939/6947` 実査・2026-12-24 訂正） | 範囲内: `load-next-candidate-design.md` §2 の推定を実測で訂正（gsVram／iopRam memcpy 支配説は GPU モードでは不成立）。外れた場合は推定を実測で訂正し次候補の優先度を再評価 |
+| `remainder avg_us` | 500µs 未満 | 残差の主因は IOP サブシステム復元（`IopMemory::m_ram` 等）と確定。500µs 以上ならレジスタ系・IOP restore 側の内訳調査を追加 |
 | delta ページ（`delta pages avg`） | 記録のみ（閾値なし） | `loadStateDelta` の実効ページ数を次候補設計の入力にする |
 | GS dirty 率（`[gs-dirty]`） | gsVram differ 率 <20% かつ iopRam differ 率 <20% | 満たしてもフック条件（`gsvram-iopram-dirty-concretization.md` 条件 1）が未達のため実装しない。20% 以上なら部分復元自体を不採用と確定し、現行全量 memcpy を維持 |
 | base skip 発火率（`baseSkip n / loadState n`） | 5% 未満 | baseskip 寄与ほぼ 0 の見込み（`baseskip-decision-table.md`）が実測で裏付け。5% 以上なら harness での寄与再評価 |
