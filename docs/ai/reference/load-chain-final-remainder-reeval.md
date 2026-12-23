@@ -46,3 +46,16 @@
 実装は既存（env ゲートのみ）。次候補として最優先で実測する。
 rdram dirty 部分復元（監査前提・実装条件未達）より先に、既存機構の
 寄与を実測で確定する。
+
+## harness 測定の無効性（2026-12-24・実査）
+
+`rb-harness-finalremainder-delta-114`（`PS2X_LOAD_CHAIN_FINAL_REMAINDER=1`＋
+`PS2X_LOAD_CHAIN_IOP_FINAL=1`）は PASS（d1 7,469.1µs／d8 17,098.2µs・
+mismatch -1）だが、基準（baseskip delta d1 7,344.7／d8 16,922.2µs）より
+悪化している。原因: harness の `rbLoad`（`main.cpp:542`）は
+`loadStateDelta(ds->state)` を `applyRemainder=true`（既定）で直接呼び、
+GGPO chain ロジック（`ggpo_session.cpp:1585` の `finalRemainder`／`iopFinal`
+分岐）を使わないため、両 env は harness では無効。寄与の実測には
+2-seat verify（`load-decomp-verify-114` 相当・両 env 有効）が必要。
+harness への反映は `rbLoad` に同一の finalRemainder／iopFinal 分岐を
+追加してから行う（未実装）。
