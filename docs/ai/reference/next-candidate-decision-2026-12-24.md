@@ -18,11 +18,9 @@
    probe 実装（`iop-page-diff-probe-implementation.md`）は保留。
    ただし `m_pageDirty` の取りこぼし（write8/16/32Slow・`iop-write-path-audit.md`）
    は page-diff 既定 ON の正しさに関わるため、監査記録として残す。
-3. **delta チェーンの remainder 省略**: `remainder` ~76µs × delta チェーン
-   ~17 本 ≒ 1,269µs が `[ggpo:timing] load` avg（4,402／4,070µs）の大半。
-   `PS2X_LOAD_CHAIN_FINAL_REMAINDER`／`PS2X_LOAD_CHAIN_IOP_FINAL` は既存だが
-   既定 OFF・「測定で無効」との記録がある（要再評価: 当時の測定条件を確認）。
-   再評価は次候補として独立に進める（実装はしない・実測で判定）。
+3. **delta チェーンの remainder 省略**: 実測完了（`finalremainder_verify`・
+   2026-12-24）: load avg -767〜-1,006µs・決定論 mismatch=0／3,002。
+   **採用候補**（既定化は別途ユーザー判断・両 env 現状既定 OFF）。
 4. **step 予算**: step_window p50 ~200µs で 4,183µs は superseded
    （`depth-budget-table.md` 訂正済み）。depth 予算表の STEP 換算は未検証。
 

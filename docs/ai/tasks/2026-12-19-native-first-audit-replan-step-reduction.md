@@ -2,7 +2,7 @@
 
 **Status**: 進行中（段0-3完了・段4 pilot judge投入中・lost修正実証済み・生成ログ27行・クラッシュ帰属確定（現行変更起因・決定論的）・ランチャー共通化済み）
 **Date**: 2026-12-19
-**Next Action**: 再起動成功（03:30:44・vscode_relaunch_report 確認・プラグイン新版 mtime 02:20:19）。verify ON r2（step window 0-100000 修正版）投入中→step_window p50 判定（4,183±10%／1,000未満で superseded）→OFF 対照（±5%）→次候補判定（rdram memcpy 支配・dirty 監査済み・IOP page-diff probe 優先度は remainder 76us で再評価）。
+**Next Action**: finalremainder_default_judge（vendor 81a52f9・既定ON・state=building・pid 5144）完了通知を受けたら回帰ゲート判定（manifest 照合→rollback harness delta/full 既定構成）を最優先で処理し、pagediff-dirty judge/verify を投入（または見送り記録）。rdram dirty 監査項目3・4（推定版）・5 記録済み（§6.188）・実装可否はユーザー判断。
 
 ## 意図 / 背景
 
@@ -1591,6 +1591,69 @@ harness は pass=true・frames=1200・first_mismatch_frame=-1・load_failed=fals
 - harness full `rb-harness-baseskip-full-114`: **PASS**（`pass=true`・`first_mismatch_frame=-1`・count 10/9/9/9）。d1 p50 5,263µs（基準 5,381.9・-2.21%）／d8 32,610.8µs（基準 32,802.8・-0.59%）＝片側のみ改善。
 - 判定（`docs/ai/reference/baseskip-decision-table.md`）: ゲート PASS かつ delta は ±1% 以内・full は d8 が 1% 未満 → **保持・既定 OFF 維持・寄与なし扱い**。発火率の実測は `PS2X_LOAD_DECOMP` の `baseSkip n / loadState n`（`load-decomp-verify-114`）で取得する。
 - 次: `load_decomp_judge_114`（vendor `c8bfb94`）→ `load-decomp-verify-114`（ON）→ `load-decomp-verify-off-114`（OFF 対照）。判定基準は実測前に事前固定（`load-decomp-verdict-criteria.md`）。
+
+## §6.188 rdram dirty 監査 項目3・4（推定版）・5 記録（2026-12-24・実装コードなし・項目1・2完了を確認）
+
+- ユーザー指示（2026-12-24・深夜 watch モード・「judge 完了待ちで止まらず
+  監査の残項目を並行で進める」）により、項目1（書き込み網羅・
+  `rdram-write-path-audit.md`）・項目2（PAGE_DIFF_BASE 失敗要因・
+  `page-diff-base-failure-audit.md`）完了を確認し、残項目を
+  `docs/ai/reference/rdram-dirty-audit-report.md` に記録した。
+- **項目3（契約整合＋追加観測・記録コスト）**: 契約 3 要素との対応表を
+  実査で確定 — 書き込み網羅は充足、差分基準（anchor からの変更ページ
+  集合）は機構整合、**anchor 寿命／所有権は未確定**（full load での
+  base bitmap 再基準化が `PS2X_PAGE_DIFF_BASE` 時のみ・
+  `ps2_runtime.cpp:7296/7341`）。追加観測は anchor 寿命診断 1 本
+  （未実装・既存 `load-base-diff-probe` の memcmp 区間が雛形）。
+  **実査で判明した probe の過大推定バイアス**: `PS2X_PAGE_DIFF_DIRTY_PROBE`
+  は full-base save でのみ再基準化するため、測る union は生産値
+  （full load 以降）の上限であり、< 30% なら生産値も < 30%・
+  ≥ 30% でも不採用判定にはならない。記録コスト: base bitmap は
+  触れたページへの byte store のみ＋静的 8,192B、probe 計数は
+  full-base save のみ 8,192B スキャン、OFF 時は bool チェックのみ。
+- **項目4（期待効果・推定版）**: dirty 率実測は未実施のため効果を
+  主張せず、推定（`delta pages avg` 3 ページ・base 間 union は上限
+  見積もり）と判定式（`T_load_new = T_load - T_rdramMemcpy ×
+  (1 - dirty_rate) + T_page_loop`、閾値 30% は probe 上限値で判定・
+  ≥ 30% は不採用ではなく anchor 寿命診断後の再測）を事前固定した。
+  確定は probe 実測後。
+- **項目5（設計概要・検証・戻し方）**: 新 env `PS2X_LOAD_DELTA_PAGES`
+  （既定 OFF・cached bool）・save は base-union bitmap から dirty
+  ページのみ保持・load は dirty ページだけ上書き・anchor 欠落／寿命
+  切れ疑い時は全量 memcpy へフォールバック（発火頻度計数）・full load
+  での再基準化を本 env 有効時にも行う・`PS2X_RDRAM_DIRTY=0`／
+  `PS2X_PAGE_DIFF_BASE` との併用禁止・前提条件は anchor 寿命診断と
+  probe 実測 < 30%（いずれも未実施）。検証は dev precheck → judge →
+  harness delta/full → 2-seat verify → ON vs OFF load p50 比較の
+  固定順。戻し方は env 1 つ。**実装コードは入れていない**。
+- 次手: `finalremainder_default_judge` の完了通知を受けたら回帰ゲート
+  判定を最優先で処理 → probe 投入（または見送り記録）→ 区切りで
+  relay（`command/relay.md` 正規手順）。実装可否はユーザー判断。
+
+## §6.189 relay.md へ旧セッション宛てメッセージ対策（層1・層2）を明記（2026-12-24）
+
+- ユーザー指示（2026-12-24）により、global config
+  `C:\Users\fujim\.config\kilo\command\relay.md` の §6 直後に
+  **§6.5 Relay 後の旧セッション宛てメッセージ対策（層1・層2）** を
+  挿入した。実挙動は `kilo-relay.ps1`（`Retarget-NotifyPins`／
+  `Retarget-PendingEntries`・`retargetedPins`／`retargetPinErrors` JSON・
+  `-FromSession` 必須）と `kilo-cmd.ps1`（`-DryRun`／`-Force`・本文に
+  注記を付けない）で照合済み。
+- 明記内容: 層1＝`kilo-relay enqueue`（`-FromSession` 必須）の配信成功後
+  付け替え（未配信の旧宛て・dir 宛てエントリとプロジェクト直下／
+  `scratch\` 配下の `<slug>.notify-session`）・開始前 `precheck` の
+  `notifyPins`・結果確認は JSON・失敗時は引き継ぎ文と報告に明記・
+  `kilo-cmd relay "<新タイトル 理由>" -Session <id> -Dir <repo>`（
+  `-DryRun`、`-Force` は明示時のみ、本文に注記を付けない）。
+  層2＝旧セッションで生成が始まったら内容を msg-queue エントリ
+  （先頭ヘッダ `session: <新セッションID>`・`dir: <repo>`・
+  `<yyyyMMdd-HHmmss>-<slug>.md`・`pending` へ原子的 `Move`・冒頭に
+  転送の旨 1 行）として新セッションへ転送し即座に停止、転送以外の
+  作業は一切しない。限界: 配信済みで旧側に待機中のメッセージは
+  引き戻せないため層2で受ける、relay 後に旧宛てで新規投入された分も
+  層2で受ける。
+- 区切りでの relay は本明記後・`finalremainder_default_judge` の
+  回帰ゲート判定と probe 投入（または見送り記録）完了後に実施する。
 
 ## 完了時 Memory Bank 操作
 
