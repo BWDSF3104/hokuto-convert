@@ -1513,6 +1513,10 @@ samples_battle=20 固定の原因を切り分けた: サンプリング上限で
 
 ユーザー指示により §6.169 の保留を解除し実装投入。対象は kernel・rpc・intrman・timrman・ioman・imports・moduleManager のみ（memory/cdvd/modules は既存機構のまま）。dirty フラグは入口で立て capture で消す過剰近似方式。変更は ps2xIOP 18 ファイルのみ（nested `7d5f6b9`・generated `8f37a60d…` 不変・`PS2X_IOP_DELTA` 既定 OFF・presence 方式）。dev precheck PASS（exit 0・12 分 32 秒）→ judge `iop_delta_judge` PASS（manifest vendor `7d5f6b9`・generated `8f37a60d`・flagcheck PASS・exe 58,822,656B）。harness ON: delta PASS（d1 7,412.9µs・d8 17,089.5µs）・full PASS（d1 5,274.8µs・d8 32,921µs）・いずれも mismatch −1・load_failed=false・全 depth サンプリング。harness OFF: delta PASS（d1 7,453µs）・full PASS（d1 5,268µs）・mismatch −1。2-seat verify（`iop_delta_verify3`・ON）: battle 成立 PASS（両 seat）・決定論 mismatch=0（3,002 frames）・step p50 210/209µs はメニューフレーム支配のため harness burst が権威（同等水準）。save-breakdown（ON）: `iopSubsystem` 53→37.5µs/save・remainder 117.0→83.0µs・saveDelta 210.5→96.0µs（dirty_avg 92.5→12.5µs は run 間変動の可能性があり iop delta の効果とは帰属しない）。**判定: 保持（既定 OFF のまま・既定化は別途判断）。** verify 初回 2 回の FAIL は投入側エラー（ラッパー未配置・`pwsh` 未搭載）で本体ではない。次は stage 2 投入計画（`sub_0028DAA0` から）。
 
+#### 6.183 harness mismatch の対照切り分け完了（2026-12-23・新主線 2）
+
+`harness_perfc`（Frames 4000・`PS2X_PERF_PC_TIME`＋`EXCL`）と対照 `harness_long`（Frames 4000・perfc 無し）の `run.log` を照合した。両者とも `first_mismatch_frame=3683`・`load_failed=false`・exit 1 で同一。**mismatch は probe 起因ではなく、4000 フレーム時点の既存乖離**である（標準 harness は Frames 1200）。一方 `harness_perfc` の `run.log` に `pc_excl_top` ダンプが無い。原因は harness 経路（`main.cpp` の `PS2X_RB_HARNESS` 分岐）が `ggpo_session.cpp` の `printTimingSummary` を呼ばないためで、probe の env ゲート自体ではない。次手: harness 終端に env ゲート付き `dumpPerfPcTime()` 呼び出しを追加する probe（nested・既定 OFF）→ judge → Frames 1200 perfc で exclusive share を測り `gate_judgment.py` で判定する。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:
