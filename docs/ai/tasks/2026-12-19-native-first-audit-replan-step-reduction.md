@@ -1517,6 +1517,29 @@ samples_battle=20 固定の原因を切り分けた: サンプリング上限で
 
 `harness_perfc`（Frames 4000・`PS2X_PERF_PC_TIME`＋`EXCL`）と対照 `harness_long`（Frames 4000・perfc 無し）の `run.log` を照合した。両者とも `first_mismatch_frame=3683`・`load_failed=false`・exit 1 で同一。**mismatch は probe 起因ではなく、4000 フレーム時点の既存乖離**である（標準 harness は Frames 1200）。一方 `harness_perfc` の `run.log` に `pc_excl_top` ダンプが無い。原因は harness 経路（`main.cpp` の `PS2X_RB_HARNESS` 分岐）が `ggpo_session.cpp` の `printTimingSummary` を呼ばないためで、probe の env ゲート自体ではない。次手: harness 終端に env ゲート付き `dumpPerfPcTime()` 呼び出しを追加する probe（nested・既定 OFF）→ judge → Frames 1200 perfc で exclusive share を測り `gate_judgment.py` で判定する。
 
+#### 6.184 exclusive share ゲート判定 STOP（2026-12-23・新主線 2・harness perfc）
+
+judge `harness_dump_judge_114` PASS（nested `3cca0f8`・buildExit=0・14:14:12 JST）後、
+Frames 1200 perfc（`rb-harness-perfc1200-114`・`harness_perfc1200_114`）を投入。
+harness は pass=true・frames=1200・first_mismatch_frame=-1・load_failed=false で、
+`pc_excl_top` ダンプが出た（top 48 PCs・samples_battle 1,000+）。`tools/analysis/gate_judgment.py`
+（静的列は生成コードから自動補完・spills は trial 変換・max live は liveness 見積り）で判定。
+
+- 適格関数（dispatch 安全・blocks ≥ 100・edge ≥ 50・spill 比率 < 10%）は **2 件のみ**:
+  `sub_00152F30_0x152f30` 93.9µs/frame・`sub_00140BB0_0x140bb0` 3.2µs/frame。
+  合計 **97.1µs < 400µs → GATE: STOP**（exit 2）。50% 仮定の上限でも 48.5µs で
+  400µs 削減は理論上不可能。
+- exclusive 上位は小さい kernel glue 系（`sub_001234D0` 376.0µs・`sub_00122F10` 327.2µs）
+  が支配するが、blocks/edges/spill の適格条件を満たさない。静的候補の
+  `sub_001D64B0`／`sub_001DC410` は top 48 PCs にすら現れない（harness でも hot でない）。
+- 注意: `pc_excl` は dispatch／direct call の 1-of-61 サンプリングで、guest 実行全体の
+  exclusive を過少計測し得る。ただし適格条件を満たす関数の exclusive が 400µs に
+  届かないことは実測上確定しており、pilot への着手は停止する。
+
+**判定: pilot 停止。** 代替案は `docs/ai/reference/gate-failure-alternatives.md`
+（cluster 単位・対象拡大・全面移行の条件と必要な exclusive 実測値）に従い報告する。
+実装着手はしない。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:
