@@ -61,6 +61,26 @@ anchor フレームを含む区間では full save 1 回（3,233µs）を加算�
 
 ## depth 2 残差の分解閾値（2026-12-24・baseskip 結果反映）
 
+### 既定化後の load 実測（2026-12-24・`finalremainder_verify`・両 env 有効）
+
+- load avg: seat1 **3,396µs**／seat2 **3,303µs**（ON r2 の 4,402／4,070µs 比
+  -1,006／-767µs・決定論 mismatch=0／3,002）。
+- **depth 2 残差は解消**: load 3,539µs（解消閾値）を下回った。
+  model (b) depth 2 合計は 3,396 + 3×(4,183 + 194) ≒ 16,545µs（seat1・
+  STEP 4,183µs は superseded のため参考値）／seat2 は 16,452µs で
+  16,670µs 以内。ただし step 実測 p50 ~200µs を使うと depth 2 合計は
+  ~4,200µs で余裕が大きい（STEP 4,183µs の出所が未確認のため、
+  予算表の STEP 換算は未検証の基準値として扱う）。
+- **depth 4 の次の支配項**: load（~3,350µs）と rdram memcpy（~2,900µs・
+  load の支配項）・step（実測 ~200µs のため支配的でない）。
+  depth 4 model (b) は load 3,350 + 5×(step + 194) で、
+  STEP 4,183µs を使うと ~25,535µs（-8,865µs 不足）、
+  実測 step ~200µs を使うと ~5,320µs で十分収まる。
+  したがって depth 4 の実質的支配項は **load の rdram memcpy** であり、
+  次候補は rdram dirty 部分復元（監査前提・`rdram-dirty-audit-report.md`）。
+  FINAL_REMAINDER 既定化後の残差評価は step の真値確定（§6.132 出所の
+  確認）が前提であることを明記する。
+
 - baseskip（`PS2X_LOAD_BASE_SKIP`・nested `330b308`・既定 OFF）は harness delta/full とも
   PASS だが寄与は ±1% 以内／片側のみ改善で **0 寄与として扱う**（保持・既定 OFF・
   §6.186）。depth 2 残差 -361µs への寄与は無い。

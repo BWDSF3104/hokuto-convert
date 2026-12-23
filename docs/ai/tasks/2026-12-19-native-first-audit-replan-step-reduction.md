@@ -1571,6 +1571,19 @@ harness は pass=true・frames=1200・first_mismatch_frame=-1・load_failed=fals
 - 検証（完了）: compile check（`iopgate_precheck_1_build` exit 0・1m18s）→ .114 judge build（`iopgate_judge_114`・exit 0・36m36s・vendor 4627461・exe sha256 manifest 一致）→ 決定論ゲート（§6.1-6.2: ON/OFF seat1vsseat2 全窓 mismatch=0・ONvsOFF session frame 1 から乖離＝gate 効果・boot/guest 状態無傷）→ 実測（battle iopFlush 7,061,208→0 calls・dispatch total 234M→192M）。
 - **残（次工程）**: バースト算定反映（load 5.517ms n=1 の扱い＋per-PC step caveat 明記）＋ §6.2 修正方針のユーザー判断（既定化しない前提）。
 
+## §6.187 FINAL_REMAINDER／IOP_FINAL 既定化（2026-12-24・nested `81a52f9`・ユーザー指示）
+
+- 両 env を既定 ON 化（`=0` で戻し）。根拠: `finalremainder_verify`（両 env 有効・
+  `load-decomp-verify-finalremainder-114`）で load avg seat1 3,396µs（ON r2 比
+  -1,006µs）／seat2 3,303µs（-767µs）・決定論 mismatch=0／3,002・exit 0。
+  `restore` n は 534→42／569→33（最終 delta のみ）。
+- 既定化後の rollback harness 必須回帰ゲート（決定論 PASS・シングルモード回帰なし）
+  は `finalremainder_default_judge`（vendor `81a52f9`・既定構成）→ harness
+  delta/full で再確認する。失敗したら既定化を戻して記録・報告する。
+- depth 2 残差は解消（load 3,539µs 閾値を下回った）。depth 4 の次の支配項は
+  rdram memcpy（~2,900µs・`depth-budget-table.md` 更新済み）。
+- rdram dirty 監査は継続。期待効果評価は depth 4 予算に対する寄与で再評価する。
+
 ## §6.186 load base skip 検証（2026-12-24・nested `330b308`・既定 OFF）
 
 - judge `load_baseskip_judge_114_r2`: manifest 照合 OK（vendor `330b308`・generated `11a334f2…`・exe 58,820,608B・flagcheck pass）。初回 `load_baseskip_judge_114` は未コミット reporter 修正で vendor clean gate 拒否（exit 1）→パッチ退避＋クリーン化後に再投入。
