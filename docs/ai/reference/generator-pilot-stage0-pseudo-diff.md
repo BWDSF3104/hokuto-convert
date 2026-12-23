@@ -5,7 +5,7 @@
 ## 空集合時の分岐位置（核心）
 
 - 判定は `CodeGenerator::isShadowTarget(name)` 1 か所に集約し、`unordered_set::contains` のみで判定する。集合が空なら常に `false`。
-- 呼び出し位置は `CodeGenerator::generateFunction`（`code_generator.cpp:285`）の先頭 1 か所のみ。`FunctionEmitter::emit`（`function_emitter.cpp:77`）には `const bool shadowTarget` として受け渡すが、**段 0 では発行文の分岐に一切使わない**（記録のみ）。したがって空集合時は発行ループ（`function_emitter.cpp:173` 以降）の到達コードが現行と同一パスを通り、出力はバイト単位で不変になる。
+- 呼び出し位置は `CodeGenerator::generateFunction`（`code_generator.cpp:285`）の先頭 1 か所のみ。`FunctionEmitter`（ヘッダは `include/ps2recomp/Emitters/function_emitter.h`）の `setShadowTarget(bool)` で受け渡すが、**段 0 では発行文の分岐に一切使わない**（記録のみ）。したがって空集合時は発行ループ（`function_emitter.cpp:173` 以降）の到達コードが現行と同一パスを通り、出力はバイト単位で不変になる。実ソース照合（2026-12-23）: `types.h:187`・`config_manager.cpp:100/104/298`・`code_generator.cpp:285`・`function_emitter.cpp:77/82`・`ps2_recompiler.cpp:905/1051-1052` の行番号は現行と一致。
 - 設定の既定は空集合（`types.h` のメンバ初期化）。`config.toml` に `shadowTargets` が無ければ `loadConfig` は触らず空のまま。
 
 ## 疑似 diff
@@ -59,6 +59,16 @@
 +        emitter.setShadowTarget(isShadowTarget(function.name));
          return emitter.emit(function, instructions, useHeaders);
      }
+
+--- a/scratch/vendor_unified/PS2Recomp/ps2xRecomp/include/ps2recomp/Emitters/function_emitter.h
++++ b/scratch/vendor_unified/PS2Recomp/ps2xRecomp/include/ps2recomp/Emitters/function_emitter.h
+@@ -16,1 +16,3 @@
+         explicit FunctionEmitter(CodeGenerator &codeGenerator);
++        // Stage 0: flag only; emission does not branch on it yet.
++        void setShadowTarget(bool shadowTarget) { m_shadowTarget = shadowTarget; }
+@@ -21,1 +23,2 @@
+         CodeGenerator &m_codeGenerator;
++        bool m_shadowTarget = false;
 
 --- a/scratch/vendor_unified/PS2Recomp/ps2xRecomp/src/lib/function_emitter.cpp
 +++ b/scratch/vendor_unified/PS2Recomp/ps2xRecomp/src/lib/function_emitter.cpp
