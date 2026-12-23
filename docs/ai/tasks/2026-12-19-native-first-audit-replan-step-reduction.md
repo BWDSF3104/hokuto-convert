@@ -2,7 +2,7 @@
 
 **Status**: 進行中（段0-3完了・段4 pilot judge投入中・lost修正実証済み・生成ログ27行・クラッシュ帰属確定（現行変更起因・決定論的）・ランチャー共通化済み）
 **Date**: 2026-12-19
-**Next Action**: 深夜監視モード: stage3点 a1f9ceb 空集合生成 exit:0・F2C65921 バイト同一（犯人は reporter 集計側に絞り込み）。reporter 防御修正を適用し genproof ビルド中→空集合生成 4回 exit:0＋バイト同一で検証後コミット。delta harness は .114 録画ゲート FAIL のため wakeup 待ち（.104 では比較不能・暫定判断記録済み decisions/2026-12-24-night-watch-provisional-decisions.md）。ランチャー共通化は background_build.ps1 実起動（stage3_bisect_gen）で実証。次: load_decomp_judge_114→harness→load-decomp-verify。
+**Next Action**: baseskip harness 完了: delta PASS（d1 7,344.7 -0.99%／d8 16,922.2 -0.51%・±1% 以内）・full PASS（d1 5,263 -2.21%／d8 32,610.8 -0.59%・片側のみ）→判定表どおり保持・既定 OFF 維持・寄与なし扱い。次: load_decomp_judge_114（vendor c8bfb94）→load-decomp-verify-114（ON）＋OFF 対照。クラッシュ: HEAD genproof 0/4 崩壊・3c67a8f fresh 4/4 PASS・reporter ソース同一→genproof ビルドディレクトリ陳腐化が有力・fresh HEAD ビルドで確認中。
 
 ## 意図 / 背景
 
