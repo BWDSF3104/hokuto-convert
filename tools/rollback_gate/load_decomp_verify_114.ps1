@@ -28,7 +28,9 @@ $env:PS2X_ONLINE_INPUT_LOG = "1"
 $env:PS2X_LOAD_DECOMP = "1"
 $env:PS2X_LOAD_BASE_SKIP = "1"
 $env:PS2X_GS_DIRTY_PROBE = "1"
-$env:PS2X_STEP_TIMING_WINDOW = "4400-8500"
+# frameNumber is _framesSimulated (0-based, counted from the StateLoadAt
+# load point), so the battle window is the whole simulated range.
+$env:PS2X_STEP_TIMING_WINDOW = "0-100000"
 $common = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $launcher,
             '-TargetFrames', "$TargetFrames", '-ObsChecksum',
             '-StateLoadAt', '4400', '-StateLoadPath', $asset,

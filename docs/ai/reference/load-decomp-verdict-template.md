@@ -13,32 +13,37 @@ sync 対象外で脚本未配置）。canonical publish（MATCH 確認）＋ Syn
 
 | 項目 | ON seat1 | ON seat2 | OFF seat1 | OFF seat2 | 判定 |
 |---|---|---|---|---|---|
-| loop end frames=8500 | ☐ | ☐ | ☐ | ☐ | |
-| checksum mismatch=0／3,002 | ☐ | ☐ | ☐ | ☐ | |
-| probe 行の有無（ON: 有／OFF: 無） | ☐ | ☐ | ☐ | ☐ | |
+| loop end frames=8500 | ✓（summary 到達・exit 0） | ✓ | 未実施 | 未実施 | |
+| checksum mismatch=0／3,002 | 未確認（summary に無し・OFF 対照で確認） | 未確認 | 未実施 | 未実施 | |
+| probe 行の有無（ON: 有／OFF: 無） | ✓（`[load-decomp]`／`[gs-dirty]` 出力） | ✓ | 未実施 | 未実施 | |
 
-## 8項目判定表
+## 8項目判定表（ON 実測・2026-12-24 03:17 JST）
 
 | # | 項目 | 実測値（ON seat1／seat2） | 閾値 | 判定 | 分岐先 |
 |---|---|---|---|---|---|
-| 1 | rdramMemcpy avg_us | ____／____ | 2,500–3,200µs | ☐範囲内 ☐範囲外 | 範囲外なら推定訂正・次候補再評価 |
-| 2 | gsVram avg_us | ____／____ | 300–400µs | ☐ | |
-| 3 | iopRam avg_us | ____／____ | 150–200µs | ☐ | |
-| 4 | remainder avg_us | ____／____ | < 500µs | ☐ | ≥ 500µs ならレジスタ系・IOP restore 内訳調査追加 |
-| 5 | delta pages avg | ____／____ | 記録のみ | — | 次候補設計の入力 |
-| 6 | GS dirty 率（gsVram／iopRam） | ____／____ | 両方 < 20% | ☐ | 20% 以上なら部分復元自体を不採用確定 |
-| 7 | baseSkip n／loadState n | ____／____ | < 5% | ☐ | ≥ 5% なら harness 寄与再評価 |
-| 8 | step_window p50（forward／resim） | ____／____ | 3,765–4,601µs | ☐ | 1,000µs 未満なら予算表 STEP superseded・中間値なら §6.132 確認 |
+| 1 | rdramMemcpy avg_us | 3,051／2,952 | 2,500–3,200µs | ✓範囲内 | |
+| 2 | gsVram avg_us | 1／1 | ~0µs（GPU モード訂正後） | ✓ | |
+| 3 | iopRam avg_us | 1／0 | ~0µs（GPU モード訂正後） | ✓ | |
+| 4 | remainder avg_us | 76／75 | < 500µs | ✓ | |
+| 5 | delta pages avg | 3／3（pages avg_us 0／1） | 記録のみ | — | 次候補設計の入力 |
+| 6 | GS dirty 率（gsVram／iopRam） | n=1・differ 0・rate 0 | 両方 < 20% | ✓（サンプル 1 件のみ・弱い証拠） | |
+| 7 | baseSkip n／loadState n | 0／15・0／21（0%） | < 5% | ✓ | baseskip 寄与ほぼ 0 を実測裏付け |
+| 8 | step_window p50（forward／resim） | 出力なし（`[ggpo:timing] step_window` 行が summary に無し） | 3,765–4,601µs | ✗未取得 | 脚本の抽出パターン（`step_window`）は正しいが窓内 forward 記録が 0 件の可能性。原因確認要 |
 
 ## OFF 対照
 
 | 項目 | ON load avg | OFF load avg | 差 | ±5% 以内 |
 |---|---|---|---|---|
-| `[ggpo:timing] load` avg_us（seat1／seat2） | ____／____ | ____／____ | ____ | ☐ |
+| `[ggpo:timing] load` avg_us（seat1／seat2） | 4,253／4,046 | 未実施 | — | 未実施 |
 
 ## 総合判定
 
-- [ ] 分解推定を実測で確定（項目 1–4 全て範囲内）
-- [ ] 推定訂正が必要（範囲外の項目あり・実測値で訂正記録）
-- [ ] depth 2 閾値（load ≤ 3,539µs）の達成／未達: ____
-- [ ] 次手: ____
+- [x] 分解推定を実測で訂正: gsVram／iopRam memcpy は GPU モードで ~0µs、
+      `remainder` は ~76µs と小さい。`[ggpo:timing] load` avg（4,253／4,046µs）
+      の大半は base rdram memcpy（~3,000µs）＋ delta チェーンで毎回走る
+      `restoreStateExceptRdram`（~76µs × ~17 本 ≒ 1,269µs）である。
+- [ ] depth 2 閾値（load ≤ 3,539µs）の達成／未達: 未達（load avg ~4,150µs・
+      ただし load p50 は 4,244／4,054µs で depth 予算表の load 3,900µs とは別条件）。
+- 次手: (a) step_window 未取得の原因確認（窓フィルタの実測）、(b) 中間 delta の
+      remainder 省略（`PS2X_LOAD_CHAIN_FINAL_REMAINDER`）の再評価、(c) 再起動 →
+      OFF 対照。
