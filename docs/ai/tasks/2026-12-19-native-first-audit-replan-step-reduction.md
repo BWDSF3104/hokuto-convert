@@ -2,7 +2,7 @@
 
 **Status**: 進行中（段0-3完了・段4 pilot judge投入中・lost修正実証済み・生成ログ27行・クラッシュ帰属確定（現行変更起因・決定論的）・ランチャー共通化済み）
 **Date**: 2026-12-19
-**Next Action**: load_baseskip_judge_114 初回は未コミット reporter 修正でリモートビルド拒否（exit1・19:48）→修正を docs/ai/tmp/reporter_valuecopy_defensive_fix.patch へ退避しクリーン化→load_baseskip_judge_114_r2 再投入（precheck PASS・19:53）。完了後 manifest 照合（vendor 330b308・generated 11a334f2）→rb-harness-baseskip-delta→full。クラッシュ二分探索と reporter 修正検証は .104 復帰後。reporter 修正は未検証・未コミット（パッチ退避済み）。
+**Next Action**: judge load_baseskip_judge_114_r2 完了・manifest OK（vendor 330b308・generated 11a334f2・exe 58820608B・20:37:51 JST）。delta harness 初回は .114 ホストゲート FAIL（録画 AmatsukazeCLI/x265・CPU 88%・01:47 JST）→.104 禁止のため 30 分後（17:18:48Z）wakeup 再試行。PASS 後は runbook 通り delta→full。
 
 ## 意図 / 背景
 
