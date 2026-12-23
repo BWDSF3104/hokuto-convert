@@ -2,7 +2,7 @@
 
 **Status**: 進行中（段0-3完了・段4 pilot judge投入中・lost修正実証済み・生成ログ27行・クラッシュ帰属確定（現行変更起因・決定論的）・ランチャー共通化済み）
 **Date**: 2026-12-19
-**Next Action**: baseskip harness 完了: delta PASS（d1 7,344.7 -0.99%／d8 16,922.2 -0.51%・±1% 以内）・full PASS（d1 5,263 -2.21%／d8 32,610.8 -0.59%・片側のみ）→判定表どおり保持・既定 OFF 維持・寄与なし扱い。次: load_decomp_judge_114（vendor c8bfb94）→load-decomp-verify-114（ON）＋OFF 対照。クラッシュ: HEAD genproof 0/4 崩壊・3c67a8f fresh 4/4 PASS・reporter ソース同一→genproof ビルドディレクトリ陳腐化が有力・fresh HEAD ビルドで確認中。
+**Next Action**: KI-02 解消（fresh ビルド 4/4 PASS・陳腐化 genproof ディレクトリ削除済み）。baseskip harness 両モード PASS・保持既定OFF。load_decomp_judge_114（vendor c8bfb94）投入中→manifest 照合→load-decomp-verify-114（ON・含む GS dirty/step window）→OFF 対照。
 
 ## 意図 / 背景
 
