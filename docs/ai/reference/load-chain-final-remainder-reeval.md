@@ -47,6 +47,17 @@
 rdram dirty 部分復元（監査前提・実装条件未達）より先に、既存機構の
 寄与を実測で確定する。
 
+## 実測結果（2026-12-24・`finalremainder_verify`・両 env 有効）
+
+- 両 seat loop end・exit 0・seat 間 checksum **mismatch=0／3,002**（決定論 PASS）。
+- `[ggpo:timing] load` avg: seat1 **3,396µs**（ON r2 4,402µs 比 -1,006µs・-22.9%）／
+  seat2 **3,303µs**（ON r2 4,070µs 比 -767µs・-18.8%）。
+- `restore` n: 534→42／569→33（最終 delta のみ）。`remainder` avg 216／219µs
+  （最終 delta の全復元を含むため ON の ~76µs より大きいが、回数が ~13 分の 1）。
+- `rdramMemcpy` avg 2,921／2,809µs・`delta pages avg` 4／3（変化なし）。
+- 判定: 必須ゲート PASS かつ load 改善 -767〜-1,006µs → **採用候補**。
+  既定化は別途ユーザー判断（現状両 env 既定 OFF）。
+
 ## harness 測定の無効性（2026-12-24・実査）
 
 `rb-harness-finalremainder-delta-114`（`PS2X_LOAD_CHAIN_FINAL_REMAINDER=1`＋
