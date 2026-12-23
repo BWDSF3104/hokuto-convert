@@ -29,7 +29,18 @@
   全量コピーへフォールバックする（`load-reduction-design.md` §2）。
 - anchor の寿命は rollback ring（`kRing = 64`・`main.cpp:526`）の範囲に限定される。
 
-## 残課題
+## 生成コード側の再確認（2026-12-23・Step5）
 
-- VU／MMIO 経由の書き込みは guest store マクロ経由で記録されることを
-  生成コード側で再確認すること（本監査では runtime 側の経路のみ確認）。
+- live 生成物（`ps2_recompiled_functions_part_*.cpp` 17 本）で計数:
+  `WRITE8/16/32/64/128` マクロ発行は 3,266/2,981/33,972/6,863/10,362 件。
+  `runtime->Store*` 直接発行は `Store32` のみ 9 件、`// MMIO` コメントは 2 件、
+  生成ボディ内の直接 `rdram[...]` 書込みは 0 件。
+- `WRITE*` マクロ（`ps2_runtime_macros.h:651-717`）は通常アドレスで
+  `Ps2FastWrite*`（`:506-607`、全サイズで `ps2MarkRdramDirty` 実施）、
+  特殊アドレスで `runtime->Store*` を呼ぶ。`PS2Memory::write*`
+  （`ps2_memory.cpp:1103/1144/1188/1250/1308`）も rdram 範囲でのみ
+  `ps2MarkRdramDirty` を実施する（GS プライベートレジスタ・スクラッチパッドは対象外）。
+- VU アクセスは生成コードでは `ctx->vu*` フィールド操作が中心で、rdram 直接書込みは
+  発見されなかった。VU への rdram 転送は DMA 経路（上表 `ps2_runtime.cpp:3788`）に限る。
+- 結論: VU／MMIO 経由の rdram 書込みも、発行経路のいずれも `ps2MarkRdramDirty` に
+  到達する。残課題は解消。

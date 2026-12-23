@@ -1,8 +1,8 @@
 # native-first 監査＋再計画＋step 削減第1実装（ユーザー決定 2026-12-19 17:50/17:51・実装優先）
 
-**Status**: 進行中（生成器pilot段0実装済み・空集合検証未通過（§6.185・nested ee3187b・タグ stage0-implemented）・単関数/cluster pilot は STOP（§6.184））
+**Status**: 進行中（段0合格・段1実装・空集合バイト同一＋対象関数SHADOW化検証PASS・nested 4849dff・judge PASS・再起動待ち）
 **Date**: 2026-12-19
-**Next Action**: 段0再生成の差分帰属確定: 同一設定でベースライン 3cca0f8 と段0版を両方再生成し split＋generated_equiv_gate で比較（段0起因か genproof 設定差か）→ 差分0・連続2回・smoke compile・judge まで通したら段1へ自律進行。並行: 未配送 msg-queue pending 20261223-160008（lost重複指摘）の d149c48 対応確認と load 監査の VU/MMIO 生成コード側確認
+**Next Action**: 再起動後: サーバー起動時刻・relaunch report確認→実ジョブ1件でstarted/finishedのみ＋ログ末尾ノイズ集約実証→段2（function_emitter 2パス化）→段3（control_flow境界materialize）→段4性能実測→load削減並行→ログ適正化（reporter集約/showIncludes/-Wno-dev）＋ランチャー適正化（リモート直接起動統一・共通モジュール抽出）並行。順序は再起動後計画（9項目）どおり。
 
 ## 意図 / 背景
 
@@ -1552,7 +1552,13 @@ harness は pass=true・frames=1200・first_mismatch_frame=-1・load_failed=fals
 
 **次手**: 段 0 段の生成を同一設定でベースライン `3cca0f8` と段 0 版の両方で行い split＋等価性ゲートを比較して差分の帰属を確定する。段 0 起因なら修正して連続 2 回差分 0・smoke compile・judge まで通し、通れば段 1 へ自律的に進む。段 0 非起因なら genproof 設定を live 生成設定へ寄せて再検証する。
 
-**2026-12-23: セッション `ses_d5e1720faffeugPcwK5HigdO6D`（北斗の拳推進）へ引き継ぎ済み。以後はそちらで継続。** 引き継ぎ文: `docs/ai/handover/2026-12-23-generator-pilot-stage0-handover.md`（保全コミット `1b75dd6`）。
+**2026-12-23 再開セッションの Step1／Step5 記録**: 通知 `lost` 判定について、`d149c48`（欠落 2 回連続確認＋ledger claim 済み抑制）は配信後クリーンアップ重複への対応としては妥当だが、稼働中サーバ未ロードのため実効性は未実証。launcher sweep（`background_build.ps1:140-161`）は Ready なスケジュールタスクのみ削除し `.status` には触らないため、実行中の一時消失経路は特定されず。実証は Step2 の実ジョブ（started／finished のみか）で観測し、サーバ再起動によるプラグイン再ロードは判断点として報告する（段 0 作業は止めない）。テストは `node tests/bg-build-notify.test.mjs plugin/bg-build-notify.js` で ALL PASS（c39 配信後重複 lost なし含む）。load 監査の VU／MMIO 生成コード側再確認は完了（`load-write-path-audit.md`「生成コード側の再確認」節・残課題解消）。
+
+**2026-12-23 再開セッションの帰属確定**: 同一設定（`genproof_config.toml`・出力先のみ変更）でベースライン `3cca0f8` と段 0 版（`ee3187b`）を両方再生成した結果、combined／header／register／stubs は SHA256 バイト同一（`F2C65921…`）・split 後ゲート **PASS**（全デルタ 0）。両者とも live に対して同一の FAIL（cases −939・166 件）のため live 差分は段 0 非起因。live 生成設定は `tools/analysis/config/ps2recomp_analyzer_skip.toml`（`entry_points` 含む）と特定したが、同設定での段 0 版再生成は live に対して依然 163 件の差があり、これは生成器世代差（live は 12/22 17:49 の中間 HEAD 生成物）と判定する。受入基準は「同一設定でベースラインとバイト同一」に訂正（live ゲートはベースラインでも落ちる）。live 設定で段 0 版を 2 回再生成し SHA256 が同一（`D1FE7F6E…`）を確認＝連続 2 回成立。smoke compile `stage0_smoke_007` exit:0 PASS。judge `stage0_judge_114`（`unified-release-ltcg-judge-114`・ホストゲート PASS: CPU 1%・録画なし・空き 26,701MB・次回録画 402 分後）**buildExit=0・vendor `ee3187b`・生成物 aggregate `c2020f65` 不変で PASS**（runner exe は generator 専用変更のため再リンク不要・stage0 コードの Release コンパイルは genproof ビルドで実証済み）。通知 `lost` は全ジョブで終端配信後の重複として再現し、現行サーバが旧プラグイン（`d149c48` 未ロード）であることを実証した。
+
+**段 1 実装・検証（2026-12-23）**: `CodeGenerator::gprReadPrefix`／`gprSetPrefix`＋`m_shadowMode`（`generateFunction` で対象集合から設定・save/restore）＋Translator/Helper 8 ファイルの fmt 発行をプレフィックス方式に変換（`docs/ai/tmp/stage1_gpr_switch2.py`＋資格付け修正）。nested commit `4849dff`。検証: 空集合生成は段 0 と SHA256 バイト同一（`F2C65921…`・119,697,492 bytes）、対象関数 `sub_001018C0` のみ `SHADOW_*` 110 件化され残存 legacy は control_flow_emitter 由来 19 行のみ（段 3 対象）、対照関数 `sub_00101A58` は SHADOW 0 件＝不変。pc_local 化は Stage 2／3 と一体のため段 1 では未実施。
+
+**再起動後の計画（2026-12-23 ユーザー指示で固定）**: 1) サーバー起動時刻・relaunch report・実ジョブ 1 件で started／finished のみ＋ログ末尾ノイズ集約実証 2) 段 1 検証完結（対象関数の smoke compile・judge・決定論 mismatch=0） 3) 段 1 性能実測（step p50 4,183µs 同条件・depth 4 不足 1,043〜1,823µs への寄与） 4) `generator-full-localization-design.md` §3 順序どおり段 2 以降を自律進行 5) load 削減並行（load p50 3,900µs・dirty 完全性契約内） 6) ログ適正化並行（reporter 集約・`/showIncludes` 除去・`-Wno-dev`・合格基準: 生成ログ 60 行以下・インクルード注記 0・生成物バイト同一） 7) ランチャー適正化並行（リモート直接起動統一・二重包み廃止・共通モジュール抽出・挙動不変＋親即殺・通知到達再実証） 8) コンパクション閾値（88% 維持か 80% 前後か）は prune=false 反映後の再読み込み頻度（今夜 20:14 確認）を見て判断材料付きで提示 9) 既定化・mainline 統合は実測と judge を揃えてから提示（目標は depth 4、次いで depth 8 burst 16.67ms 内）。**2026-12-23: セッション `ses_d5e1720faffeugPcwK5HigdO6D`（北斗の拳推進）へ引き継ぎ済み。以後はそちらで継続。** 引き継ぎ文: `docs/ai/handover/2026-12-23-generator-pilot-stage0-handover.md`（保全コミット `1b75dd6`）。
 
 ## Verification
 
