@@ -22,9 +22,11 @@ pwsh -NoProfile -File docs/ai/tmp/smoke_compile_part.ps1 -Part 007
 pwsh -NoProfile -File "S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build.ps1" start gen_stage0_devprecheck -Command "pwsh -NoProfile -File tools/analysis/r004/ninja_main_dev_noltcg.ps1 -Mode build" -Workdir "S:\Documents\Kilo_Commons\HokutoConvert" -OutputDir scratch
 ```
 
-## 合格条件
+## 合格条件（段 0 強化・外部レビュー反映）
 
-- 対象関数集合が空のとき、全量再生成の出力が現行 live（後段変換適用済み）と `generated_equiv_gate.py` のハードゲートで一致する（count drift 0）。
+- **空対象時は旧発行経路を完全維持する**: 対象関数集合が空のとき、全量再生成の出力が現行 live（後段変換適用済み）と `generated_equiv_gate.py` のハードゲートで一致する（差分 0 件・count drift 0）。**連続 2 回の再現**を確認する（同一入力 ELF から 2 回再生成し、両回とも差分 0 件であること）。
+- **設定は fail-closed**: 存在しない関数 ID・重複・読み込み失敗はエラーとして処理し、既定は空集合。設定ファイルの読み込みに失敗した場合は現行発行のまま継続せずエラー終了する。
+- **1 パス目は読み取り専用**: 対象関数集合の判定は読み取り専用で行い、旧発行状態を変更しない（発行モードの切り替えは 2 パス目以降）。
 - `config_manager` の `shadowTargets` 読み書きが `skipFunctions` と同型に動作すること（設定ファイルに `shadowTargets = ["sub_001D64B0_0x1d64b0"]` を書くと `RecompilerConfig.shadowTargetFunctions` に格納される）。
 - 生成器変更が `ps2xRecomp` の他機能に波及しないこと（`ps2xRecomp` のビルドが通る）。
 

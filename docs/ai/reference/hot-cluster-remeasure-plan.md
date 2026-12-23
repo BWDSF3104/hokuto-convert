@@ -16,8 +16,10 @@
 - exclusive share は時間占有率。**時間占有率だけで対象を選ばない**: scalar アクセス密度と spill 比率を照合し、spill 相殺リスクの高い候補は後順位にする。
 - direct-call edge 時間は、関数境界連結（構成 C）の寄与見積もりに使う。edge 時間が小さい関数は連結の効果も小さい。
 
-## pilot 対象確定の判定基準
+## pilot 対象確定の判定基準（exclusive share ゲート・外部レビュー反映）
 
+- **exclusive share ゲート（前提条件）**: hot cluster 再測定は実装開始の前提条件。対象 2 関数の合計 exclusive time が **400µs 未満なら 400µs 削減は理論上成立しないため pilot を止める**。削減可能割合 50% の仮定では合計 **800〜1,000µs** が必要。
+- **候補評価式**: `Net Benefit = exclusive time × 削減可能割合 − materialize コスト − call コスト`。最大同時 live GPR 数と native stack spill も評価に含める。
 - **exclusive share**: battle 再測で上位圏（目安: top 5 以内）。
 - **GPR 読み書き**: scalar アクセスが上位圏かつ spill 比率が 10% 未満（spill 相殺の回避）。
 - **規模**: blocks が数百以上（レジスタ常駐の効果が現れる規模）。本体小（reads 30 前後）の関数は対象外。

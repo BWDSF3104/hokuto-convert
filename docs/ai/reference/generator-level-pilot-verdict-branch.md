@@ -28,11 +28,19 @@
 
 ## 合格基準（測定契約: `measurement-contract.md`）
 
+- **exclusive share ゲート**: hot cluster 再測定で対象 2 関数の合計 exclusive time が 400µs 未満なら pilot を止める（400µs 削減は理論上成立しない）。削減可能割合 50% の仮定では合計 800〜1,000µs が必要。
 - step p50 で **400〜500µs 以上削減**（または **10% 以上**）。
 - p95 悪化なし。
 - depth 4／8 の burst でも同方向（改善）。
 - 再測で再現すること。
 - 比較は A／B／C を同一 judge レシピ・同一 harness レシピ・同一 verify レシピで測る。dev exe での性能比較は禁止。
+- **測定分離**: B 構成は 2 関数を個別に測定してから合成する（1 件ずつ投入・判定し、両方の効果を確認してから C 構成へ進む）。A／B は同条件で交互測定し、p50 差のばらつきも評価する。
+- **judge 枠の見積もり**: 通常 7〜8 回＋予備 1〜2 回（段 0 差分確認・B 投入・B 判定・再測・C 投入・C 判定・復旧予備）。
+
+## direct-call 連結の SCC 条件
+
+- 連結対象の呼び出しグラフで SCC（強連結成分）を調べ、循環を含む連結は対象外とする（再帰・相互再帰は連結しない）。
+- save/load の canonical state 保証は呼び出しグラフで証明する（stop・interrupt・error 経路を含む）。連結した領域内でも境界（外部 call・dispatch・interrupt・再入・save/load・停止）では必ず materialize する。
 
 ## 中止基準
 
