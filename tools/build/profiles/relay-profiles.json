@@ -1873,7 +1873,7 @@
         "workRoot": "C:\\Build\\HokutoConvert",
         "runOnly": true,
         "jobIsolation": true,
-        "runCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Build\\HokutoConvert\\docs\\ai\\tmp\\load_decomp_verify_114.ps1",
+        "runCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Build\\HokutoConvert\\tools\\rollback_gate\\load_decomp_verify_114.ps1",
         "runTimeoutMinutes": 20,
         "runLog": "run.log",
         "runArtifacts": [
@@ -1886,7 +1886,7 @@
         "workRoot": "C:\\Build\\HokutoConvert",
         "runOnly": true,
         "jobIsolation": true,
-        "runCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Build\\HokutoConvert\\docs\\ai\\tmp\\load_decomp_verify_off_114.ps1",
+        "runCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Build\\HokutoConvert\\tools\\rollback_gate\\load_decomp_verify_off_114.ps1",
         "runTimeoutMinutes": 20,
         "runLog": "run.log",
         "runArtifacts": [

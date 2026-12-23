@@ -71,6 +71,17 @@ pwsh -NoProfile -File "S:\Documents\Kilo_Commons\Common_Operations\scripts\backg
 4. 投入後は 1 回だけ status を確認し、タスクが `Running` に達しない場合は
    worker を直接実行して実エラー（unknown profile／脚本欠落）を確認する。
 
+## 3.6 verify 脚本の恒常配置（2026-12-24・実施済み）
+
+案比較: (A) `docs/` を sync 対象に追加 — 不可（`docs/` 6.1GB・`docs/ai/tmp/`
+6.1GB・4738 ファイルで毎回 robocopy する）。(B) 脚本＋入力を `tools/`
+（sync 対象・2.2MB・345 ファイル）へ移す — **採用**。(C) 投入時 precheck で
+ハッシュ照合自動化 — (B) と併用可だが単独では手動コピーの運用が残るため補助。
+実施: `load_decomp_verify_114.ps1`／`load_decomp_verify_off_114.ps1` と
+`vs2p_mash_p1/p2.txt` を `tools/rollback_gate/` へ移し、プロファイルの
+`runCommand` を tools 配置に更新（canonical publish で MATCH 確認）。
+`docs/ai/tmp/` の旧コピーは残置（gitignored・参照用）。
+
 ## 4. judge が通常より長く building の場合の確認手順
 
 通常は投入から数十分で `state=done` になる。`state=building` が 1 時間を超えたら
