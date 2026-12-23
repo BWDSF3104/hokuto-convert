@@ -17,7 +17,7 @@
 2. **宣言発行**（対象関数のみ・`:147` のヘッダ直後）: `__m128i shadow[32]; bool shadowLoaded = false; uint32_t pc_local = 0;` を追加。
 3. **entry switch**（`:154`）: switch 終了直後に `pc_local = ctx->pc;` と `Ps2ShadowLoad(ctx, shadow, &shadowLoaded, 0xFFFFFFFFu);` を発行する。
 4. **ラベル**（`:181`）: 各 `label_<address>:` の直後に `Ps2ShadowLoad(...)` ガードを発行する（初回のみ実ロード）。
-5. **per-instruction pc store**（`:259`／`:277`／`:306`）: 対象関数では `ctx->pc` → `pc_local` に置換。`bodyReadsPc()`（`:27-59`）は対象関数では `pc_local` を使うため、`bodyReadsPc` の判定対象トークンを `runtime->`／`ps2_stubs::`／`ps2_syscalls::`／`eeCheckpointDue`／`Load`／`Store`／dynamic `READ*`／`WRITE*` に限定したまま使える（`ctx->pc` を読む body は pc store を残す必要があるため）。
+5. **per-instruction pc store**（`:259`／`:277`／`:306`）: 対象関数では `ctx->pc` → `pc_local` に置換。`bodyReadsPc()`（`:27-59`）は `ctx->pc` を読む body を検出する判定であり、pc_local モードでは `pc_local` を読む body を検出する pc_local-aware 版に置き換える（`runtime->`／`ps2_stubs::`／`ps2_syscalls::`／`eeCheckpointDue`／`Load`／`Store`／dynamic `READ*`／`WRITE*` のトークン判定は維持し、対象は `pc_local` の読み書きに移す）。
 6. **fallthrough pc**（`:306`）: `pc_local = function.end` に置換（関数末尾の pc 公開は次フレームの dispatch が ctx を読むため、関数末尾では `ctx->pc = pc_local` へ materialize する）。
 
 ## `control_flow_emitter.cpp`（境界の materialize）

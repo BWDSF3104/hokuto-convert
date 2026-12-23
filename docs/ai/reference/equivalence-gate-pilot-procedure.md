@@ -7,7 +7,7 @@
 | 既存ゲート（後段変換） | 生成器レベル pilot での対応 |
 |---|---|
 | 説明不能差分 0（`generated_equiv_gate.py`・ハードゲート） | 全量再生成の差分検査: ハードゲート（関数集合・stub 集合・re-entry case・noinline 数）＋ count drift の明示理由で差分を記録。後段変換と生成器発行の差分は発行順序・空白・コメントの差に限られることを確認する |
-| `audit_shadow_spill.py`（spill 監査・violations=0） | 生成器側 liveness の単体検証: live-out マスクを既存の試験変換（`sub_0021D6F0` 等）との差分比較で確認し、同一のマスクが出ることを担保する |
+| `audit_shadow_spill.py`（spill 監査・violations=0） | 生成器側 liveness の単体検証: live-out マスクを `apply_gpr_shadow.py` が発行した spill マスク（採用済みの stage 2 関数 5 件）との差分比較で確認し、同一のマスクが出ることを担保する（`audit_shadow_spill.py` はマスク自体を出力しないため、照合対象は変換発行結果とする） |
 | `transform_precheck.py`（括弧バランス・影シンボル照合） | 生成器発行後の `smoke_compile_part.ps1`（実再コンパイル）で担保する（括弧バランス・シンボル解決はコンパイルで検出） |
 | `stage2_preconvert_check.ps1`（spill 監査＋precheck＋等価性差分） | 上記の全量差分検査＋単体検証＋smoke compile の合成で担保する |
 | harness 両モード（`rb-harness-114`／`rb-harness-full-114`） | 変更なし: A/B/C を同一 judge レシピ・同一 harness レシピで測る。dev exe での性能比較は禁止 |

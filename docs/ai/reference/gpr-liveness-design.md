@@ -12,14 +12,14 @@
 
 ## 判定不能ケースの安全側フォールバック
 
-- **動的アドレス・未知の副作用**: `runtime->*` 呼び出し（`handleSyscall` 等）の前後では、レジスタの live 範囲を判定できないものとして全量 spill／全量 reload を発行する。
+- **動的アドレス・未知の副作用**: `runtime->*` 呼び出し（`handleSyscall` 等）の前後では、レジスタの live 範囲を判定できないものとして全量 spill／全量 reload を発行する。`handleSyscall` は `getRegU32(ctx, 3)`・`ctx->r[]` を読むため、live-out のみでは不十分である。後段変換の `apply_gpr_shadow.py` は direct call のみ spill する既存ギャップであり、生成器設計では全量 spill で解消する（`materialize-boundary-inventory.md` と一致）。
 - **マクロ展開の不透明性**: `READ*`／`WRITE*`（dynamic）を含む命令はレジスタ使用の判定が不透明な場合があるため、その命令を含むブロックの live-in を「全レジスタ live」とみなす（安全側）。
 - **判定不能な命令**: use/def が特定できない命令は def=全レジスタ・use=全レジスタとして扱う（spill が増える方向に倒す）。
 - **フォールバックの原則**: 判定に疑義がある場合は必ず spill 側に倒す。漏れた spill は決定論崩壊につながるが、余分な spill は性能低下のみであり、性能は harness 実測で判定する。
 
 ## 単体検証の方法
 
-1. **既存変換との差分比較**: 生成器側 liveness の live-out マスクを、`audit_shadow_spill.py` が後段変換に対して判定した結果（採用済みの stage 2 関数 5 件）と照合し、同一のマスクが出ることを確認する。差分が出た場合は生成器側を修正する（後段変換を正とする）。
+1. **既存変換との差分比較**: 生成器側 liveness の live-out マスクを、`apply_gpr_shadow.py` が後段変換で発行した spill マスク（採用済みの stage 2 関数 5 件）と照合し、同一のマスクが出ることを確認する。差分が出た場合は生成器側を修正する（後段変換を正とする。`audit_shadow_spill.py` はマスク自体を出力しないため、照合対象は変換発行結果とする）。
 2. **spill 監査の移植**: `audit_shadow_spill.py` の規則（violations=0 が合格）を生成器側の発行結果に対してそのまま実行できることを確認する。
 3. **等価性ゲート**: `generated_equiv_gate.py` のハードゲート（関数集合・stub 集合・re-entry case・noinline 数）＋ count drift の明示理由で差分を記録する（`generator-inventory-design.md` §3）。
 4. **決定論**: 対象関数集合を 1 件ずつ追加し、各追加で harness delta/full → 2-seat verify（mismatch=0）を通す。

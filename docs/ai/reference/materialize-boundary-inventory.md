@@ -6,7 +6,7 @@
 
 | 境界 | 出現箇所（生成コード） | 関数数 | 挿入点の案 |
 |---|---|---:|---|
-| 外部 call（`runtime->*`・純クエリ除く） | `handleSyscall` 167・`handleBreak` 44・`Store32` 9・`Load32` 23・`Load8` 7・`SignalException` 4・`clearLLBit` 4・`handleTrap` 1・`vu0StartMicroProgram` 1（計 260 箇所） | 104 | 呼び出し前に `ctx->pc = pc_local`＋live-out spill、呼び出し後に `pc_local = ctx->pc`＋全量 reload（syscall/handler が pc を書き換え得るため） |
+| 外部 call（`runtime->*`・純クエリ除く） | `handleSyscall` 167・`handleBreak` 44・`Store32` 9・`Load32` 23・`Load8` 7・`SignalException` 4・`clearLLBit` 4・`handleTrap` 1・`vu0StartMicroProgram` 1（計 260 箇所） | 104 | 呼び出し前に `ctx->pc = pc_local`＋**全量 spill**、呼び出し後に `pc_local = ctx->pc`＋全量 reload（`handleSyscall` 等の handler は `ctx->r[]` を読む（`ps2_runtime.cpp:3255` の `getRegU32(ctx, 3)` 等）ため、live-out のみでは不十分。後段変換の `apply_gpr_shadow.py` は direct call のみ spill する既存ギャップであり、生成器設計では全量 spill で解消する） |
 | dispatch | `runtime->dispatchGuestBranch` 7,334 箇所 | 5,261 | 呼び出し前に `ctx->pc = pc_local`＋live-out spill（dispatch 後の再入は entry switch で `pc_local` を初期化するため、後 reload は不要） |
 | interrupt | 生成コードに独立した interrupt 境界はない。`cop0_translator.cpp:155,157` は `ctx->cop0_status` の IE ビット操作のみ。割り込み処理は `eeCheckpointDue`（safe point）でゲストを止め、host 側の scheduler が処理する | — | `eeCheckpointDue` の return 経路（下記「停止」）で materialize すれば十分 |
 | 再入 | entry `switch (ctx->pc)` 4,359 箇所（1 関数 1 箇所） | 4,359 | switch 終了直後に `pc_local = ctx->pc` で初期化。ラベル直後には `Ps2ShadowLoad` ガード（`shadowLoaded` フラグで 1 回だけ実ロード） |
