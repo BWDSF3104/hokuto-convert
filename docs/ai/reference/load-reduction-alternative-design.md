@@ -48,3 +48,12 @@
 3. 判定: 相違率が 90% 超なら page 単位の部分上書きは原理的に無効と確定し、load 削減は delta チェーン側（`loadStateDelta` の remainder スキップ既存機構）と save 側に集中する。90% 未満でも live==直前 base の不変条件がないため、部分上書き実装は行わず、相違ページが「直近の delta 適用で書き換えられたページ集合」と一致するか別途検証するまで保留する。
 
 検証: dev precheck → judge → probe ON の診断 run（決定論は probe 不在時の同レシピ verify で担保・probe は read-only）→ 相違率の記録。
+
+## 診断結果（2026-12-23・§6.179）
+
+probe judge PASS（nested `566b9ee`・generated `c2020f65…`・09:38 JST）→ 診断 run `load_base_diff_probe_run` exit 0 完了（10:18:27 JST・`summary.txt` 1,357,318B・集計 `docs/ai/tmp/aggregate_load_probe.py`）。
+
+- 相違率: seat 1（n=7,526）mean 0.0004・median 0.0004・p95 0.0005・max 0.1675；seat 2（n=7,545）mean 0.0005・median 0.0004・p95 0.0005・max 0.4272。**計 15,071 loads の全件が <50%**（≥50% は 0 件、≥5% は 4 件のみ）。differ ページ median 3・p95 4。
+- 比較コスト: memcmp_us mean 4,138µs 対 memcpy_us mean 2,819µs。**memcmp ≥ memcpy が 14,772/15,071（98.0%）**。
+
+判定: 分岐表の <50% 分岐に入るが、共通条件（memcmp が memcpy と同オーダー以上なら相違率にかかわらず部分上書きは不採用）に該当するため、**全ページ走査型の部分上書きは不採用**。残る経路は帰属分析（相違ページ集合が直近の書き換えページ集合と一致するか）→ save 側 dirty リスト＋sanity check＋全量フォールバック型のみ。`memcpy_us` mean 2,819µs が load p50（~3,900µs）の大半を占めることも確認した。
