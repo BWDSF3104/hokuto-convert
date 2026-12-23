@@ -28,7 +28,7 @@ sync 対象外で脚本未配置）。canonical publish（MATCH 確認）＋ Syn
 | 5 | delta pages avg | 3／3（pages avg_us 0／1） | 記録のみ | — | 次候補設計の入力 |
 | 6 | GS dirty 率（gsVram／iopRam） | n=1・differ 0・rate 0 | 両方 < 20% | ✓（サンプル 1 件のみ・弱い証拠） | |
 | 7 | baseSkip n／loadState n | 0／15・0／21（0%） | < 5% | ✓ | baseskip 寄与ほぼ 0 を実測裏付け |
-| 8 | step_window p50（forward／resim） | 出力なし（`[ggpo:timing] step_window` 行が summary に無し） | 3,765–4,601µs | ✗未取得 | 脚本の抽出パターン（`step_window`）は正しいが窓内 forward 記録が 0 件の可能性。原因確認要 |
+| 8 | step_window p50（forward／resim） | **202／203µs**（forward・n=3,001／seat・resim 210／195µs）・r2（窓 0-100000） | 3,765–4,601µs | ✗**superseded** | 初回は窓 4400-8500 が frameNumber（0 起点・n=3,050）に合わず未取得。修正後 p50 < 1,000µs で事前固定判定により depth 予算表 STEP 4,183µs は superseded。実測 step は ~200µs（menu/boot 支配の可能性は残るが、StateLoadAt 後のシミュレーション区間） |
 
 ## OFF 対照
 

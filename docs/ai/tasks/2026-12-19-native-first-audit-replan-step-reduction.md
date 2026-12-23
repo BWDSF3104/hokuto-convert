@@ -2,7 +2,7 @@
 
 **Status**: 進行中（段0-3完了・段4 pilot judge投入中・lost修正実証済み・生成ログ27行・クラッシュ帰属確定（現行変更起因・決定論的）・ランチャー共通化済み）
 **Date**: 2026-12-19
-**Next Action**: load_decomp_judge_114（vendor c8bfb94）完了待ち→manifest 照合→load-decomp-verify-114（ON）→OFF 対照。VS Code 再起動は実行中ジョブが無い切れ目でのみ実施（通知プラグイン送信時ピン再読・relay 移行有効化・正典書き戻し済み bed2614d）。再起動後はサーバー起動時刻と実行中ジョブ通知到達を確認して記録すること。
+**Next Action**: 再起動成功（03:30:44・vscode_relaunch_report 確認・プラグイン新版 mtime 02:20:19）。verify ON r2（step window 0-100000 修正版）投入中→step_window p50 判定（4,183±10%／1,000未満で superseded）→OFF 対照（±5%）→次候補判定（rdram memcpy 支配・dirty 監査済み・IOP page-diff probe 優先度は remainder 76us で再評価）。
 
 ## 意図 / 背景
 

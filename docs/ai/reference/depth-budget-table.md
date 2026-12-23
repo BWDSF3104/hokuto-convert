@@ -12,7 +12,7 @@
 
 | 項目 | 値 | 出典 |
 |------|----|------|
-| step p50 | 4,183µs（p95 4,837µs） | `unify-fixed-verify-114`・stage 2 変換（`sub_0021D6F0`/`sub_0028DAA0`/`sub_0023C8A0`）は harness burst 等価でベースライン維持 |
+| step p50 | **4,183µs（superseded・2026-12-24）** | `unify-fixed-verify-114` 由来の指標（§6.132 未確認）。`PS2X_STEP_TIMING_WINDOW` 実測（`load_decomp_verify_on_r2`・nested `c8bfb94`）で forward step p50 は **202／203µs**（n=3,001／seat・StateLoadAt 後のシミュレーション区間）。4,183µs は per-frame step ではない別指標と判定（`load-decomp-verdict-template.md` 項目 8）。depth 予算表の STEP 換算は未検証の基準値として扱う |
 | save（加重） | 194µs（delta 96.0／full 3,233・remainder 83.0） | iop delta ON・§6.171 save-breakdown（`iopSubsystem` 53→37.5µs/save） |
 | load p50 | 3,900µs（3,923/3,894） | page-diff 再測 Off・§6.155（On は load 悪化＋決定論崩壊で既定 OFF） |
 
