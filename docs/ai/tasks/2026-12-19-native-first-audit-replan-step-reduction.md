@@ -2,7 +2,7 @@
 
 **Status**: 進行中（段0-3完了・段4 pilot judge投入中・lost修正実証済み・生成ログ27行・クラッシュ帰属確定（現行変更起因・決定論的）・ランチャー共通化済み）
 **Date**: 2026-12-19
-**Next Action**: KI-02 解消（fresh ビルド 4/4 PASS・陳腐化 genproof ディレクトリ削除済み）。baseskip harness 両モード PASS・保持既定OFF。load_decomp_judge_114（vendor c8bfb94）投入中→manifest 照合→load-decomp-verify-114（ON・含む GS dirty/step window）→OFF 対照。
+**Next Action**: load_decomp_judge_114（vendor c8bfb94）完了待ち→manifest 照合→load-decomp-verify-114（ON）→OFF 対照。VS Code 再起動は実行中ジョブが無い切れ目でのみ実施（通知プラグイン送信時ピン再読・relay 移行有効化・正典書き戻し済み bed2614d）。再起動後はサーバー起動時刻と実行中ジョブ通知到達を確認して記録すること。
 
 ## 意図 / 背景
 

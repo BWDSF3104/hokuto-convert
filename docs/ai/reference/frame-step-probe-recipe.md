@@ -1,4 +1,10 @@
-# フレーム単位 step p50 プローブ レシピ（2026-12-23・並行作業・未実装）
+# フレーム単位 step p50 プローブ レシピ（2026-12-23・実装済み・測定待ち）
+
+実装状況（2026-12-24）: nested `c8bfb94` で実装完了（`PS2X_STEP_TIMING_WINDOW`・
+forward は `_stepWindowTiming`、resim は `_stepWindowResimTiming` に分離記録・
+`[ggpo:timing] step_window`／`step_window_resim` 行）。投入用は
+`docs/ai/tmp/load_decomp_verify_114.ps1`（`4400-8500`・summary に step_window 行を収集・
+vendor `c8bfb94` 強制）。コンパイル確認は `load_decomp_judge_114` の judge に委ねる。
 
 背景: `docs/ai/reference/frame-step-measurement-design.md` の定義問題を解消するための
 具体レシピ。depth 予算表の STEP=4,183µs（`unify-fixed-verify-114` 由来・§6.132 未確認）
