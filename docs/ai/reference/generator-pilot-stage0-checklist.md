@@ -1,4 +1,4 @@
-# 生成器 pilot 段 0（対象関数集合の段階追加仕組み）の実装前チェックリスト（2026-12-23・実装前・未着手）
+# 生成器 pilot 段 0（対象関数集合の段階追加仕組み）の実装前チェックリスト（2026-12-23・**実装済み・空集合検証未通過**（task §6.185・2026-12-23・nested `ee3187b`・タグ `stage0-implemented`（`5411a3e`）））
 
 `generator-pilot-workplan.md` の段 0。対象関数集合の仕組みを実装する前のチェックリスト。完了条件は「対象集合が空のとき全量再生成の差分が 0 件」である。
 
@@ -11,7 +11,7 @@
 - `scratch/vendor_unified/PS2Recomp/ps2xRecomp/include/ps2recomp/Emitters/function_emitter.h:16-22`: `setShadowTarget(bool)` と `m_shadowTarget`（発行は不変・記録のみ）。
 - `scratch/vendor_unified/PS2Recomp/ps2xRecomp/src/lib/ps2_recompiler.cpp:905`／`:1051-1052`: `shadowTargets` の selector 解析・重複／未知 ID は throw（fail-closed）、`setShadowTargetFunctions` を接続。
 
-疑似 diff は `generator-pilot-stage0-pseudo-diff.md`（実ソース照合済み・未適用）。
+疑似 diff は `generator-pilot-stage0-pseudo-diff.md`（実ソース照合済み・**適用済み**（task §6.185））。
 
 ## 検証コマンド（空対象時差分 0 の確認手順）
 
@@ -35,3 +35,10 @@
 
 - 段 0 のみでは生成物は変わらないため、judge 枠は差分 0 の確認用に 1 回だけ使う（`generator-pilot-workplan.md` の段 0）。
 - 対象関数集合の設定は env 変数ではなく設定ファイル（`config.toml`）で管理する（`generator-pilot-undefined-decisions.md` の既定案）。
+
+## 検証結果（2026-12-23・未通過・task §6.185）
+
+- dev precheck `stage0_recomp_precheck`: **exit:0**（unity オブジェクト生成＋リンク）。
+- 全量再生成: 出力一式は書き出されるが、レポート区切り記号の直後で `rc=-1073741819`（0xC0000005）で終了し `Recompilation completed successfully` に到達しない。完全復元したベースライン `3cca0f8` でも 3 回連続で再現したため、段 0 非起因の既存・非決定的なクラッシュと判定（原因未特定・疑い: `RecompilerReporter::printSummary`／`PS2Recompiler` 終了処理）。nested HEAD は段 0 版へ復元済み（`ee3187b`）。
+- 等価性ゲート（段 0 最終再生成物を `docs/ai/tmp/split_parts.py` で 17 パートに分割し `tools/analysis/generated_equiv_gate.py` で検査）: functions 5599=5599・noinline 1767=1767・checkpoint_due 34808=34808 は一致するが、cases **67312 vs 68251（−939）**・direct_calls **+1**・未説明差分 **166 件**（再入ケース欠落が多数）で **FAIL**。段 0 起因か genproof 設定（`docs/ai/tmp/genproof_config.toml`・単一ファイル出力・`output_worker_threads=1`）対 live 生成設定の差かは未判定。
+- 合格条件（空集合で差分 0・連続 2 回・smoke compile・judge）は未達。段 1 への進行は保留。次手: 同一設定でベースライン `3cca0f8` と段 0 版の両方を再生成し split＋等価性ゲートで差分の帰属を確定する。

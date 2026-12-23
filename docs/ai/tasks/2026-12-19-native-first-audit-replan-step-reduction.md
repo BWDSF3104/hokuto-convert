@@ -1,8 +1,8 @@
 # native-first 監査＋再計画＋step 削減第1実装（ユーザー決定 2026-12-19 17:50/17:51・実装優先）
 
-**Status**: 進行中（generator 一本化は区切りで停止・実ロールバック検証最優先（2026-12-22 ユーザー指摘））
+**Status**: 進行中（生成器pilot段0実装済み・空集合検証未通過（§6.185・nested ee3187b・タグ stage0-implemented）・単関数/cluster pilot は STOP（§6.184））
 **Date**: 2026-12-19
-**Next Action**: iop delta既定ON judge判定（harness env未設定→verify→save-breakdown）→sub_00239440投入→sub_001F7AD0→インライン化1件目→pc-shadow pilot。分岐: iop-delta-default-on-verdict-branch.md / stage2-239440-verdict-branch.md。
+**Next Action**: 段0再生成の差分帰属確定: 同一設定でベースライン 3cca0f8 と段0版を両方再生成し split＋generated_equiv_gate で比較（段0起因か genproof 設定差か）→ 差分0・連続2回・smoke compile・judge まで通したら段1へ自律進行。並行: 未配送 msg-queue pending 20261223-160008（lost重複指摘）の d149c48 対応確認と load 監査の VU/MMIO 生成コード側確認
 
 ## 意図 / 背景
 
@@ -1539,6 +1539,18 @@ harness は pass=true・frames=1200・first_mismatch_frame=-1・load_failed=fals
 **判定: pilot 停止。** 代替案は `docs/ai/reference/gate-failure-alternatives.md`
 （cluster 単位・対象拡大・全面移行の条件と必要な exclusive 実測値）に従い報告する。
 実装着手はしない。
+
+#### 6.185 生成器 pilot 段 0 実装・空集合検証失敗（2026-12-23・新主線 3・未完了）
+
+ユーザー指示（2026-12-23・msg-queue `20261223-145538-stage0-start-autonomous-20261223.md`）により段 0 実装を開始し、自律運用（`AGENTS.md`「自律運用（恒常指示 2026-12-23）」）で検証まで進めた。疑似 diff は `docs/ai/reference/generator-pilot-stage0-pseudo-diff.md`（実ソース照合済み・`FunctionEmitter` ヘッダは `include/ps2recomp/Emitters/function_emitter.h`）に従う。
+
+**実装（nested `scratch/vendor_unified/PS2Recomp`・push しない・各バッチ前に checkpoint）**: 変更 8 ファイル — `include/ps2recomp/types.h`（`RecompilerConfig::shadowTargetFunctions`）、`src/lib/config_manager.cpp`（TOML `shadowTargets` 読み書き・general 優先）、`include/ps2recomp/code_generator.h`／`src/lib/code_generator.cpp`（`setShadowTargetFunctions`／`isShadowTarget`／`m_shadowTargets`・`generateFunction` 先頭で 1 か所だけ評価）、`include/ps2recomp/Emitters/function_emitter.h`／`src/lib/function_emitter.cpp`（`setShadowTarget(bool)`／`m_shadowTarget`・発行は不変・`(void)m_shadowTarget`）、`include/ps2recomp/ps2_recompiler.h`／`src/lib/ps2_recompiler.cpp`（`m_shadowTargets`・重複／未知 ID は throw の fail-closed・接続）。nested commit `c8b52ea` → `7d33636` → `5411a3e`、タグ `stage0-implemented`（`5411a3e`）。dev precheck `stage0_recomp_precheck` は **exit:0**（unity オブジェクト生成＋リンク）。
+
+**空集合検証は未通過**: 生成器で全量再生成すると出力一式（ヘッダ／combined／登録／stubs）は書き出されるが、レポート区切り記号の直後で `rc=-1073741819`（0xC0000005）となり `Recompilation completed successfully` に到達しない。二分探索では段 0 適用時・部分復元時・**完全復元したベースライン `3cca0f8` でも 3 回連続で再現**したため、クラッシュは段 0 非起因の既存・非決定的なものと判定し、nested HEAD を段 0 版へ復元した（`ee3187b`）。原因は未特定（疑い: `RecompilerReporter::printSummary`／`PS2Recompiler` 終了処理）。段 0 の最終再生成物を `docs/ai/tmp/split_parts.py` で 17 パートに分割し `tools/analysis/generated_equiv_gate.py` で検査したところ、functions 5599=5599・noinline 1767=1767・checkpoint_due 34808=34808 は一致するが、cases **67312 vs 68251（−939）**・direct_calls **+1**・未説明差分 **166 件**（再入ケース欠落が多数。例: `sub_001018C0` の case `0x1018d8u` は live にあり再生成物に無い）で **FAIL**。段 0 起因か、genproof 設定（`docs/ai/tmp/genproof_config.toml`・単一ファイル出力・`output_worker_threads=1`・skip リスト）対 live 生成設定の差かは未判定。調査中: 再入エントリ伝播（`ps2_recompiler.cpp:1269` `discoverAdditionalEntryPoints()` → `:2209` `setResumeEntryTargets`・`:1288` `generateOutput()`・worker の `CodeGenerator` コピー `:1515`/`:1737`）。合格条件（空集合で差分 0・連続 2 回＋smoke compile＋judge）は未達のため、段 1 への進行は保留（真の判断点ではなく検証未達）。
+
+**並行作業の記録**: ジョブログ通知の `lost` 重複修正は global config `C:\Users\fujim\.config\kilo\plugin\bg-build-notify.js`（commit `c41a722`・`d149c48`・2 回連続欠落検知で `lost` を出す方式・`lost` は終端 claim 済みなら抑制）まで実施済みだが、稼働中サーバは再起動していないため未ロード。未配送エントリ `C:\Users\fujim\.config\kilo\msg-queue\pending\20261223-160008-notify-lost-fix2-20261223.md`（宛先: 旧セッション `ses_d80875f8affe0zDvYBrwwW1sca`・15:41／15:51 の両ジョブで完了前に `lost` が届いたという指摘・2026-12-23 16:00）は `msg-queue.log` 上「detected」のみで配送記録が無い。引き継ぎ先で、`d149c48` の修正で十分か・実ジョブで started／finished のみ届くかを確認すること。`tools/build/profiles/relay-profiles.json` には `rb-harness-long-114`／`rb-harness-perfc1200-114` の profile 追加が未コミットで残っていた（§6.183／§6.184 で使用）。
+
+**次手**: 段 0 段の生成を同一設定でベースライン `3cca0f8` と段 0 版の両方で行い split＋等価性ゲートを比較して差分の帰属を確定する。段 0 起因なら修正して連続 2 回差分 0・smoke compile・judge まで通し、通れば段 1 へ自律的に進む。段 0 非起因なら genproof 設定を live 生成設定へ寄せて再検証する。
 
 ## Verification
 

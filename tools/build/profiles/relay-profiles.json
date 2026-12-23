@@ -1804,6 +1804,32 @@
         ],
         "artifact": "scratch\\build\\PS2Recomp_unified_release_ltcg_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
     },
+    "rb-harness-long-114": {
+        "workRoot": "C:\\Build\\HokutoConvert",
+        "runOnly": true,
+        "jobIsolation": true,
+        "runCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Build\\HokutoConvert\\tools\\rollback_gate\\run_rb_harness_114.ps1 -Frames 4000 -Delta 1 -Tag long",
+        "runTimeoutMinutes": 15,
+        "runLog": "run.log",
+        "runArtifacts": [
+            "run.log",
+            "scratch\\rb_harness_long_delta1.json"
+        ],
+        "artifact": "scratch\\build\\PS2Recomp_unified_release_ltcg_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
+    },
+    "rb-harness-perfc1200-114": {
+        "workRoot": "C:\\Build\\HokutoConvert",
+        "runOnly": true,
+        "jobIsolation": true,
+        "runCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Build\\HokutoConvert\\tools\\rollback_gate\\run_rb_harness_114.ps1 -Frames 1200 -Delta 1 -Tag perfc1200 -PerfPcTime",
+        "runTimeoutMinutes": 15,
+        "runLog": "run.log",
+        "runArtifacts": [
+            "run.log",
+            "scratch\\rb_harness_perfc1200_delta1.json"
+        ],
+        "artifact": "scratch\\build\\PS2Recomp_unified_release_ltcg_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
+    },
     "rb-harness-full-114": {
         "workRoot": "C:\\Build\\HokutoConvert",
         "runOnly": true,
