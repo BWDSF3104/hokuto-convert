@@ -1655,6 +1655,20 @@ harness は pass=true・frames=1200・first_mismatch_frame=-1・load_failed=fals
 - 区切りでの relay は本明記後・`finalremainder_default_judge` の
   回帰ゲート判定と probe 投入（または見送り記録）完了後に実施する。
 
+## §6.190 relay 実施（2026-12-24・ユーザー明示「今すぐrelay実施」）
+
+- 2026-12-24 08:32 JST: セッション `ses_d5abfd394ffepc7CSlys5VOt48`（北斗の拳推進）へ
+  引き継ぎ済み。以後はそちらで継続。引き継ぎ文:
+  `docs/ai/handover/2026-12-24-finalremainder-default-judge-running-handover.md`。
+  `kilo-relay enqueue` 結果: `ok=true`・`status=delivered`・`entry=20261224-083255-relay-459e6671.md`・
+  `retargetedEntries=[]`・`retargetSkipped=[]`・`retargetErrors=[]`・
+  `retargetedPins=[]`・`retargetPinErrors=[]`（precheck で旧セッション向けピンは
+  存在せず・未配信エントリも空だったため付け替え対象なし）。
+- 本 relay は judge 完了待ち条件（タイミング条件1）をユーザー明示で上書きして
+  実施した。`finalremainder_default_judge`（vendor `81a52f9`）は投入時点で
+  `state=building`（pid 5144）のまま。回帰ゲート判定と probe 投入は新セッション
+  の次手順 1–4 に引き継いだ。旧セッションは停止したまま再利用しない。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除
