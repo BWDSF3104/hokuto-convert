@@ -58,6 +58,24 @@ anchor フレームを含む区間では full save 1 回（3,233µs）を加算�
 | depth 8 | 1,658µs | −2,525µs（−60.4%） | 1,225µs | −2,958µs（−70.7%） |
 
 - depth 4 の model (a) 達成には step 約 25% 削減、model (b) 達成には step 約 44% 削減が必要。depth 8 は stage 2・pc-shadow・インライン化の積み上げでも届かない見込みのため、load 削減（帰属分析次第）と組み合わせる前提とする。
+
+## depth 2 残差の分解閾値（2026-12-24・baseskip 結果反映）
+
+- baseskip（`PS2X_LOAD_BASE_SKIP`・nested `330b308`・既定 OFF）は harness delta/full とも
+  PASS だが寄与は ±1% 以内／片側のみ改善で **0 寄与として扱う**（保持・既定 OFF・
+  §6.186）。depth 2 残差 -361µs への寄与は無い。
+- model (b) depth 2: load ≤ **3,539µs**（3,900 − 361・load の -9.26%）で残差解消。
+  load の内訳推定（実測未確定・`load-decomp-verify-114` で確定待ち）:
+  rdram memcpy ~2,819µs（72%）／gsVram ~355µs／iopRam ~178µs／remainder ~548µs。
+- 項目別の解消条件（単独で埋まる項目は rdram memcpy のみ）:
+  - rdram memcpy: **-361µs（-12.8%）** で解消。
+  - gsVram: 最大でも -355µs で不足（単独では解消しない）。
+  - iopRam: 最大でも -178µs で不足。
+  - remainder: **-361µs（-65.9%）** で解消（現実性は低く、内訳実測が前提）。
+  - gsVram + iopRam: 合計 -533µs のうち **-361µs（-67.7%）** で解消。
+  - rdram memcpy + gsVram: -361µs（各 -6.4%／-6.4% 相当の組み合わせで解消）。
+- したがって「残差解消」とは、分解実測で load が 3,539µs 以下に落ちたことを指す。
+  個別項目の削減主張は実測値の併記が前提で、推定値のまま主張しない。
 - iop delta 既定 ON 判定 PASS（§6.174・nested `e69dd7d`）。既定 OFF のままなら save 加重は約 327µs に戻り、depth 4 model (a) 残差は −1,176µs となる（戻しは env `PS2X_IOP_DELTA=0`）。
 
 ## 候補ごとの寄与見積もり（depth 4・現行）

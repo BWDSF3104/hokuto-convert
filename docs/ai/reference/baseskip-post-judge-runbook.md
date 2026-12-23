@@ -44,7 +44,23 @@ pwsh -NoProfile -File "S:\Documents\Kilo_Commons\Common_Operations\scripts\backg
 - 採用判定: 必須ゲート PASS かつ delta d1・d8 双方 2% 以上改善（Stage 4 pilot と同基準）で「採用候補」。1% 未満・片側のみ改善・full のみ改善は「保持・既定 OFF 維持」。p95 が基準比 +100 µs 超で悪化する場合は不採用（judge-criteria-redesign-2026-12-23）。
 - 記録: task ファイル §6.185 に slug・manifest 実値・JSON 全 depth（count/p50/p95）・基準比を併記する。期待外の改善があっても、発火頻度（skip 回数）の計測が無い限り「base skip が効いた」と帰属しない。
 
-## 4. 既知の限界
+## 4. judge が通常より長く building の場合の確認手順
+
+通常は投入から数十分で `state=done` になる。`state=building` が 1 時間を超えたら
+通知待ちのままにせず、以下を 1 回だけ確認する（ポーリングしない）:
+
+1. リモート状態: `\\192.168.2.114\Build\jobs\<slug>\.status`（`state`／`pid`／`detail`／
+   `updated`）と `build.log` の最終行・更新時刻。`build.log` が 10 分以上
+   更新されていなければ stale の疑いがあるため、pid の生存を確認する。
+2. 成果物: `scratch\build\PS2Recomp_unified_release_ltcg_114\ps2xRuntime\Release\`
+   の `ps2EntryRunner.exe` の更新日時・サイズが投入前に戻っていないこと。
+3. ホストゲート: 録画プロセス稼働中でも judge（build）自体は投入済みのまま
+   進む。`build.log` が進んでいれば待機し、止まっている場合のみ
+   `background_build_remote.ps1` の再投入を検討する（投入済みジョブの二重投入は禁止）。
+4. 完了判定は従来どおり §1（`.status` の `state=done`＋manifest 照合）で行う。
+   終了コードだけでは判定しない。
+
+## 5. 既知の限界
 
 - skip は「base キャプチャ以降に書き込み／復元が一切無く、直近 full load の世代と一致」の場合のみ発火する。harness の通常パターン（save→load の繰り返し）では発火しない可能性がある。その場合は burst が基準と同等でも判定は「機構無害・寄与未実証」であり、次候補の設計へ進む。
 - `PS2X_LOAD_BASE_SKIP` は既定 OFF。既定化は別途ユーザー判断。
