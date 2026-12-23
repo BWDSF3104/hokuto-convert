@@ -1571,6 +1571,14 @@ harness は pass=true・frames=1200・first_mismatch_frame=-1・load_failed=fals
 - 検証（完了）: compile check（`iopgate_precheck_1_build` exit 0・1m18s）→ .114 judge build（`iopgate_judge_114`・exit 0・36m36s・vendor 4627461・exe sha256 manifest 一致）→ 決定論ゲート（§6.1-6.2: ON/OFF seat1vsseat2 全窓 mismatch=0・ONvsOFF session frame 1 から乖離＝gate 効果・boot/guest 状態無傷）→ 実測（battle iopFlush 7,061,208→0 calls・dispatch total 234M→192M）。
 - **残（次工程）**: バースト算定反映（load 5.517ms n=1 の扱い＋per-PC step caveat 明記）＋ §6.2 修正方針のユーザー判断（既定化しない前提）。
 
+## §6.186 load base skip 検証（2026-12-24・nested `330b308`・既定 OFF）
+
+- judge `load_baseskip_judge_114_r2`: manifest 照合 OK（vendor `330b308`・generated `11a334f2…`・exe 58,820,608B・flagcheck pass）。初回 `load_baseskip_judge_114` は未コミット reporter 修正で vendor clean gate 拒否（exit 1）→パッチ退避＋クリーン化後に再投入。
+- harness delta `rb-harness-baseskip-delta-114`（`PS2X_LOAD_BASE_SKIP=1`・1200 frames・depths 1/2/4/8）: **PASS**（`pass=true`・`first_mismatch_frame=-1`・`load_failed=false`・count 10/9/9/9）。d1 p50 7,344.7µs（基準 7,418.3・-0.99%）／d8 16,922.2µs（基準 17,008.9・-0.51%）＝±1% 以内。
+- harness full `rb-harness-baseskip-full-114`: **PASS**（`pass=true`・`first_mismatch_frame=-1`・count 10/9/9/9）。d1 p50 5,263µs（基準 5,381.9・-2.21%）／d8 32,610.8µs（基準 32,802.8・-0.59%）＝片側のみ改善。
+- 判定（`docs/ai/reference/baseskip-decision-table.md`）: ゲート PASS かつ delta は ±1% 以内・full は d8 が 1% 未満 → **保持・既定 OFF 維持・寄与なし扱い**。発火率の実測は `PS2X_LOAD_DECOMP` の `baseSkip n / loadState n`（`load-decomp-verify-114`）で取得する。
+- 次: `load_decomp_judge_114`（vendor `c8bfb94`）→ `load-decomp-verify-114`（ON）→ `load-decomp-verify-off-114`（OFF 対照）。判定基準は実測前に事前固定（`load-decomp-verdict-criteria.md`）。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除

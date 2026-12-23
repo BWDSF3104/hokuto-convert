@@ -48,3 +48,43 @@ GS dirty probe（`PS2X_GS_DIRTY_PROBE`・nested `a137e83`）の実測が出る�
 条件 1（フック）が現行構成では満たされないため **BLOCKED のまま**。
 GS dirty probe の実測は寄与の有無を判定するための診断であり、復元高速化の
 実装条件を満たすものではない。
+
+## 条件 1（書き込み観測フック）満たせない理由の実物根拠
+
+- `PS2Runtime::syncCoreSubsystems`（`ps2_runtime.cpp:1072`）が `m_gs.init(gsVram, ...)`
+  で GS VRAM の生ポインタを GS フロントエンドへ渡す。描画書き込みはこの生ポインタ
+  経由で GS フロントエンド側から行われ、`PS2Memory` の書き込み関数を通らない。
+- GS backend は既定 `gpu`（`PS2X_GS_BACKEND`・`ps2_runtime.cpp:332`）で、
+  `pcsx2gs::active()` 時に外部 DLL（`PS2X_PCSX2GS_DLL`）が VRAM を直接操作する。
+  DLL は本リポジトリ外の成果物であり、書き込み観測フックを入れる変更は
+  本プロジェクトの範囲外（CPU backend への切替は GPU 既定・CPU フォールバック禁止
+  決定 `2026-12-11-gs-backend-gpu-default-no-cpu-fallback` に反する）。
+- ネイティブ GS パス（`PS2Memory::tryProcessNativeGifImageUploadChain` 等・
+  `ps2_memory.cpp:2649`）は `pcsx2gs::active()` 時に即 `return false` で
+  GPU backend では実行されない。フックをネイティブパスに置いても GPU 既定では
+  観測対象の書き込みは通らない。
+- iopRam は `PS2Memory::iop_ram` を IOP エミュレータが直接参照する
+  （`ps2_memory.h:366` `getIOPRAM()`・直接代入は初期化のみ）。
+  IOP バス書き込みの集中点が無い。
+
+## 満たすための最小変更案（設計のみ・実装しない）
+
+対象経路の列挙（gsVram）:
+
+1. pcsx2gs DLL 側の VRAM 書き込み出口に dirty bitmap への記録を挟む
+   （外部成果物への変更・範囲外。満たすには DLL 側の協力を要する）。
+2. ネイティブ GS パスのみ対象にする場合: `PS2Memory` の GIF 処理出口で
+   VRAM 書き込み範囲を記録する（GPU backend では無効＝条件未達のまま）。
+3. iopRam: IOP エミュレータのメモリ書き込みヘルパ（バス書き込みの唯一の入口）に
+   ページ単位 dirty 記録を挟む（IOP 内部の全書き込みがそのヘルパを通ることを
+   監査で確認してから）。
+
+性能影響の見積もり方法: dirty bitmap への記録は書き込みごとに
+「ページ index への 1 バイト書き込み」のみで、rdram 版 `ps2MarkRdramDirty` と
+同型。見積もりは (a) 記録コストを `PS2X_GS_DIRTY_PROBE` の ON/OFF 比較で
+実測し、(b) 部分復元時のページコピー時間を `[load-decomp]` の gsVram／iopRam
+avg から dirty 率で按分して推定する（実測値が出るまで寄与を主張しない）。
+
+検証方法: 上記「検証手順」の固定順（dev precheck → judge → harness 両モード →
+ON/OFF verify・決定論 mismatch=0）。フック未挟みの経路が 1 本でも残れば
+dirty リストは完全でないため、監査漏れがあれば実装自体を不採用とする。
