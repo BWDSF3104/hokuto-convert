@@ -65,17 +65,30 @@ anchor フレームを含む区間では full save 1 回（3,233µs）を加算�
   PASS だが寄与は ±1% 以内／片側のみ改善で **0 寄与として扱う**（保持・既定 OFF・
   §6.186）。depth 2 残差 -361µs への寄与は無い。
 - model (b) depth 2: load ≤ **3,539µs**（3,900 − 361・load の -9.26%）で残差解消。
-  load の内訳推定（実測未確定・`load-decomp-verify-114` で確定待ち）:
-  rdram memcpy ~2,819µs（72%）／gsVram ~355µs／iopRam ~178µs／remainder ~548µs。
+  load の内訳（2026-12-24・GPU モード前提に訂正・実測は `load-decomp-verify-114` で確定待ち）:
+  rdram memcpy ~2,819µs（72%）／**remainder ~548µs（IOP restore 主因）**／
+  gsVram／iopRam memcpy は GPU モードで save 側 clear により復元側がスキップされ
+  **~0µs**（`ps2_runtime.cpp:6939/6947`・`iop-restore-audit.md`）。
 - 項目別の解消条件（単独で埋まる項目は rdram memcpy のみ）:
   - rdram memcpy: **-361µs（-12.8%）** で解消。
-  - gsVram: 最大でも -355µs で不足（単独では解消しない）。
-  - iopRam: 最大でも -178µs で不足。
-  - remainder: **-361µs（-65.9%）** で解消（現実性は低く、内訳実測が前提）。
-  - gsVram + iopRam: 合計 -533µs のうち **-361µs（-67.7%）** で解消。
-  - rdram memcpy + gsVram: -361µs（各 -6.4%／-6.4% 相当の組み合わせで解消）。
+  - IOP restore（remainder 主体）: **-361µs（remainder の -65.9%）** で解消
+    （内訳実測が前提・`IopMemory::m_ram` 全量コピー 2MB＋owned 2MB が支配の見込み）。
+  - gsVram／iopRam memcpy: GPU モードでは既に 0µs のため削減余地なし
+    （CPU backend では gsVram 4MB のみが対象・既定 GPU 前提では不採用）。
+  - rdram memcpy + IOP restore: -361µs（各 -6.4%／-6.4% 相当の組み合わせで解消）。
 - したがって「残差解消」とは、分解実測で load が 3,539µs 以下に落ちたことを指す。
   個別項目の削減主張は実測値の併記が前提で、推定値のまま主張しない。
+
+### IOP restore 内訳の上限（実測前・2026-12-24）
+
+`IopMemory::restoreState`（`iop_memory.cpp:195`）の上限見積もり（11.3 GB/s 外挿）:
+`m_ram` 全量コピー 2MB ≒ 178µs、`owned` 全量コピー 2MB ≒ 178µs
+（`skipOwned` 時は 0）、7 サブシステムの構造体代入＋ modules／pending ベクタ再構築
+は数十 µs 以下。合計の上限は ~400µs 前後で `remainder` ~548µs と整合する。
+実測前の言い得る上限は「IOP restore 全体が 361µs を超える場合のみ単独で残差を
+埋められる」まで。verify 実測で切り分ける方法: `PS2X_LOAD_DECOMP` の
+`remainder avg_us`（全体）→ IOP 区間の追加計装（診断のみ・未実装）で
+`memory`／サブシステム／ベクタ再構築に分離する。
 - iop delta 既定 ON 判定 PASS（§6.174・nested `e69dd7d`）。既定 OFF のままなら save 加重は約 327µs に戻り、depth 4 model (a) 残差は −1,176µs となる（戻しは env `PS2X_IOP_DELTA=0`）。
 
 ## 候補ごとの寄与見積もり（depth 4・現行）
