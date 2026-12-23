@@ -34,7 +34,14 @@ sync 対象外で脚本未配置）。canonical publish（MATCH 確認）＋ Syn
 
 | 項目 | ON load avg | OFF load avg | 差 | ±5% 以内 |
 |---|---|---|---|---|
-| `[ggpo:timing] load` avg_us（seat1／seat2） | 4,253／4,046 | 未実施 | — | 未実施 |
+| `[ggpo:timing] load` avg_us（seat1／seat2） | 4,402／4,070（r2） | 4,055／4,403 | +8.6%／-7.6% | **未達（方向不一致）** |
+
+- 判定: ±5% の事前固定基準は両 seat 未達だが、ON が seat1 では遅く seat2 では
+  速い方向不一致で、load のサンプル数（n=16–36）に対する run 間変動
+  （初回 ON は 4,253／4,046µs）と同じオーダー。**probe のオフ時性能影響は
+  実証できず・未確定**と記録する（「影響なし」とは主張しない）。
+- 必須ゲート: 両 seat loop end 到達・exit 0・probe 行（`[load-decomp]`／
+  `[gs-dirty]`）が出力されないことを summary で確認。
 
 ## 総合判定
 
