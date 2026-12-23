@@ -2,7 +2,7 @@
 
 **Status**: 進行中（段0-3完了・段4 pilot judge投入中・lost修正実証済み・生成ログ27行・クラッシュ帰属確定（現行変更起因・決定論的）・ランチャー共通化済み）
 **Date**: 2026-12-19
-**Next Action**: judge完了後: rb-harness delta→full→2-seat verify（stage4-pilot-1018c0-verdict-table.md）→段5候補（stage5-next-candidates-prep.md）。.104新規投入禁止中は.114のみ。クラッシュ犯人特定は.104復帰後 a1f9ceb 生成で二分探索。
+**Next Action**: load_baseskip_judge_114 初回は未コミット reporter 修正でリモートビルド拒否（exit1・19:48）→修正を docs/ai/tmp/reporter_valuecopy_defensive_fix.patch へ退避しクリーン化→load_baseskip_judge_114_r2 再投入（precheck PASS・19:53）。完了後 manifest 照合（vendor 330b308・generated 11a334f2）→rb-harness-baseskip-delta→full。クラッシュ二分探索と reporter 修正検証は .104 復帰後。reporter 修正は未検証・未コミット（パッチ退避済み）。
 
 ## 意図 / 背景
 
