@@ -1,8 +1,8 @@
 # native-first 監査＋再計画＋step 削減第1実装（ユーザー決定 2026-12-19 17:50/17:51・実装優先）
 
-**Status**: 進行中（段0合格・段1実装・空集合バイト同一＋対象関数SHADOW化検証PASS・nested 4849dff・judge PASS・再起動待ち）
+**Status**: 進行中（段0-3完了・段4 pilot judge投入中・lost修正実証済み・生成ログ27行・クラッシュ帰属確定（現行変更起因・決定論的）・ランチャー共通化済み）
 **Date**: 2026-12-19
-**Next Action**: 再起動後: サーバー起動時刻・relaunch report確認→実ジョブ1件でstarted/finishedのみ＋ログ末尾ノイズ集約実証→段2（function_emitter 2パス化）→段3（control_flow境界materialize）→段4性能実測→load削減並行→ログ適正化（reporter集約/showIncludes/-Wno-dev）＋ランチャー適正化（リモート直接起動統一・共通モジュール抽出）並行。順序は再起動後計画（9項目）どおり。
+**Next Action**: judge完了後: rb-harness delta→full→2-seat verify（stage4-pilot-1018c0-verdict-table.md）→段5候補（stage5-next-candidates-prep.md）。.104新規投入禁止中は.114のみ。クラッシュ犯人特定は.104復帰後 a1f9ceb 生成で二分探索。
 
 ## 意図 / 背景
 
