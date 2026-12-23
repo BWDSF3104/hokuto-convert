@@ -1552,6 +1552,8 @@ harness は pass=true・frames=1200・first_mismatch_frame=-1・load_failed=fals
 
 **次手**: 段 0 段の生成を同一設定でベースライン `3cca0f8` と段 0 版の両方で行い split＋等価性ゲートを比較して差分の帰属を確定する。段 0 起因なら修正して連続 2 回差分 0・smoke compile・judge まで通し、通れば段 1 へ自律的に進む。段 0 非起因なら genproof 設定を live 生成設定へ寄せて再検証する。
 
+**2026-12-23: セッション `ses_d5e1720faffeugPcwK5HigdO6D`（北斗の拳推進）へ引き継ぎ済み。以後はそちらで継続。** 引き継ぎ文: `docs/ai/handover/2026-12-23-generator-pilot-stage0-handover.md`（保全コミット `1b75dd6`）。
+
 ## Verification
 
 **監査/算出/選定/再計画（docs）＋ IOP gate コア実装（nested 4627461・mirror 同期済）＋ 検証（判定・機構）完了**:
