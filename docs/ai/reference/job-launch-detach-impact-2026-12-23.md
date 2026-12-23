@@ -135,4 +135,5 @@
 - 自動削除: worker 側の削除はスケジュールタスク action 由来プロセスのトークンでアクセス拒否になる実測のため、次回 `start` 時の launcher sweep（Ready かつ対応 `.status` 終端状態のみ削除）で自動掃除する方式に確定した。sweep 検証: `sweep_test_2` 投入時に `sweep_test_1`（exit:0）のタスクが自動削除され、新規タスクのみ残った。残留確認は `background_build_task_inventory.ps1`（`-Cleanup` 対応）。
 - 専用フォルダ: `\Kilo\BackgroundBuild\`。確認時点の既存タスクはルート直下 39件／`\llm\` 6件、`Kilo*` 2件（恒常タスク `Kilo-Background-Build-Heavy-Worker`・`KiloWiFiMonitorLogger` は移行せず残置）。既存 per-job タスク 0件のため移行なし。デバッグ用タスクは全件削除済み（最終確認 count=0）。
 - 親即殺テスト（remote）: `parent_kill_remote_2`（`selftest-run-only`）を起動直後に親シェル強制終了し、worker は `_run` exit:0・run.log 回収・完了通知まで到達。初回投入では worker の作業フォルダ既定（System32）により milestone が外れたため、タスク action の WorkingDirectory を正典作業場に固定し第2回で解消した。
-- 開始メッセージ: 3経路とも `ジョブ開始: <名前>（<種別>）` 形式のエージェント向けブロックに統一（まず status を1回だけ確認／実行中なら通知待ちで並行作業へ／禁止: スリープ・ポーリング・status の繰り返し確認・完了待ちループ／完了時はログ末尾と成果物の日時・サイズを確認して判定し次の投入へ／ログ・status のパス）。
+- 開始メッセージ: 3経路とも `ジョブ開始: <名前>（<種別>）` 形式のエージェント向けブロックに統一（まず status を1回だけ確認／実行中なら通知待ちで並行作業へ／禁止: スリープ・ポーリング・status の繰り返し確認・完了待ちループ／完了時はログ末尾と成果物の日時・サイズを確認して判定し次の投入へ／ログ・status のパス）。heavy は別形式（`ジョブ受付`／受付登録を1回だけ確認／heavy 中は並行作業を行わずターンを終えて完了通知を待つ）。
+- 完了通知の修正（2026-12-23・global config `c41a722`・bg-build-notify v2.7）: 終端通知済み（ledger 記録済み）なのに `.status` 消去後に `lost` が重複届く問題を、ledger チェックで抑止。通知文面は launcher のみ完了かジョブ本体完了かを区別し、次手は命令形で明示する。実効には Kilo サーバー再起動が必要（プラグインは起動時に読み込み）。
