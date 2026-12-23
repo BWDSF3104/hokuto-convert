@@ -34,3 +34,9 @@
 2. **境界単体**: 境界ごとに同期記録を取る。C 分類は境界ごとの同期記録、
    B 分類の例外パスは `SignalException` の書き込み全経路を確認する。
 3. **統合**: harness delta/full の決定論ゲート＋2-seat verify の mismatch=0。
+
+## 段 3 実装との差分（2026-12-23・nested `a1f9ceb`）
+
+- direct call（対象→対象含む）は B 分類の設計どおりの条件付き spill ではなく、全量 spill（`0xFFFFFFFEu`）＋reload を発行する（liveness／2 パスは未実装のため）。`apply_gpr_shadow.py` 版も direct call 前 spill＋return 前 spill のみで、generator 版の `pc_local` materialize は含まれない。
+- `dispatchGuestBranch`・relocation call・外部 register jump は `ctx->pc = pc_local`＋全量 spill を発行し、fall-through 後のみ `pc_local = ctx->pc`＋reload する。
+- 静的検査は完了（対象関数テキスト検証 Stage 1/2/3 全 PASS・part_000 コンパイル PASS）。統合検証（harness delta/full・2-seat verify）は段 4 judge（`pilot_1018c0_judge_114`）完了後に実施予定。
