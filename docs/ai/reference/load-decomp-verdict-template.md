@@ -1,7 +1,13 @@
 # load_decomp verify 判定テンプレート（実測後に記入・2026-12-24）
 
 判定基準: `load-decomp-verdict-criteria.md`（実測前に事前固定）。
-judge: `load_decomp_judge_114`（vendor `c8bfb94`・generated `11a334f2…`・manifest 実値: ____）
+judge: `load_decomp_judge_114`（vendor `c8bfb94`・generated `11a334f2…`・exe 58,824,192B・03:02:08 JST・manifest_id `c139d5ccb483e969`）
+
+投入経緯: 初回 `load_decomp_verify_on`（03:08 JST）は runExit=-196608 で失敗
+（`relay/profiles.json` が 163 vs canonical 165 で DRIFT ＋ `docs/ai/tmp/` が
+sync 対象外で脚本未配置）。canonical publish（MATCH 確認）＋ SyncOnly
+（03:09:09 完了・LastTaskResult=0・所要 ~1 分・ただし `docs/` は sync 対象外）
+＋ 脚本の手動コピー（SHA256 `A9BA7CE9…` 一致確認）後に再投入成功。
 
 ## 必須ゲート
 

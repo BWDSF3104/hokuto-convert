@@ -44,6 +44,33 @@ pwsh -NoProfile -File "S:\Documents\Kilo_Commons\Common_Operations\scripts\backg
 - 採用判定: 必須ゲート PASS かつ delta d1・d8 双方 2% 以上改善（Stage 4 pilot と同基準）で「採用候補」。1% 未満・片側のみ改善・full のみ改善は「保持・既定 OFF 維持」。p95 が基準比 +100 µs 超で悪化する場合は不採用（judge-criteria-redesign-2026-12-23）。
 - 記録: task ファイル §6.185 に slug・manifest 実値・JSON 全 depth（count/p50/p95）・基準比を併記する。期待外の改善があっても、発火頻度（skip 回数）の計測が無い限り「base skip が効いた」と帰属しない。
 
+## 3.5 新規プロファイル／脚本追加時の投入前 precheck（2026-12-24・実害あり）
+
+初回 `load_decomp_verify_on`（2026-12-24 03:08 JST）が runExit=-196608 で失敗した
+原因: `background_build_remote.ps1` は `runOnly` プロファイルで `Invoke-Sync` を
+飛ばす（`if ($SyncOnly -or -not $runOnly)`）ため、新規追加した
+`docs/ai/tmp/load_decomp_verify_114.ps1` が .114 に存在せず、さらに
+`\\192.168.2.114\Build\relay\profiles.json` が canonical より 2 プロファイル
+古かった（163 vs 165・`check_relay_profiles.py` DRIFT）。タスクは
+「did not reach Running within 15 seconds」→ worker 直接実行で
+「unknown profile」→ 同期後も脚本欠落、と 3 段階で表面化した。
+
+投入前に機械的に確認する項目（新規プロファイル／新規脚本の追加時）:
+
+1. `python tools/build/check_relay_profiles.py` → `MATCH`（canonical 165 プロファイルと
+   live の SHA256 一致）。DRIFT なら canonical を live へ `Copy-Item` して再実行し
+   `MATCH` を確認する。
+2. `runOnly` プロファイルなら、まず `-SyncOnly` ジョブを投入し、完了後に
+   `\\192.168.2.114\Build\HokutoConvert\docs\ai\tmp\<script>.ps1` の実在を
+   `Get-Item`＋SHA256 一致で確認する。**`docs/` は `Invoke-Sync` の対象外**
+   （対象は `.` 非再帰／`scratch\vendor_unified`／`vendor\unified`／
+   `scratch\extracted`／`runner_sources`／`runner_config`／`tools` のみ）で、
+   `-SyncOnly` だけでは脚本は届かない。`docs/ai/tmp/` の脚本は手動で
+   `Copy-Item` し、ハッシュ一致を確認する。
+3. 脚本の vendor チェック（`StartsWith`）が現行 nested HEAD と一致していること。
+4. 投入後は 1 回だけ status を確認し、タスクが `Running` に達しない場合は
+   worker を直接実行して実エラー（unknown profile／脚本欠落）を確認する。
+
 ## 4. judge が通常より長く building の場合の確認手順
 
 通常は投入から数十分で `state=done` になる。`state=building` が 1 時間を超えたら
