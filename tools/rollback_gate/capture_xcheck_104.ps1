@@ -21,6 +21,15 @@ foreach ($req in @(@('exe', $exe), @('asset', $asset), @('asset.cdreg', $asset +
 }
 $outDir = Join-Path $root "scratch\capture_xcheck"
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+# Clear stale logs/captures from previous runs first: the marker poll below
+# reads the seat log files, and leftover markers would trigger shots
+# against a not-yet-running seat (observed 2026-12-24, run 104i).
+foreach ($f in @("capture_xcheck_seat1_out.log", "capture_xcheck_seat1_err.log",
+                 "capture_xcheck_seat2_out.log", "capture_xcheck_seat2_err.log")) {
+    Remove-Item -LiteralPath (Join-Path $root "scratch\$f") -Force -ErrorAction SilentlyContinue
+}
+Remove-Item -LiteralPath (Join-Path $outDir "win_*.png") -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath (Join-Path $outDir "seat1"), (Join-Path $outDir "seat2") -Recurse -Force -ErrorAction SilentlyContinue
 $captureFrames = "7800,7850,7900,8000,9000,10000"
 $common = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $launcher,
             '-TargetFrames', "$TargetFrames", '-ObsChecksum',
@@ -71,11 +80,16 @@ function Find-GsWindow {
     return [System.IntPtr]::Zero
 }
 
-function Shoot([IntPtr]$hWnd, [string]$path) {
+function Get-WinRect([IntPtr]$hWnd) {
     $rect = New-Object Win32Shot+RECT
-    if (-not [Win32Shot]::GetWindowRect($hWnd, [ref]$rect)) { return $false }
+    if (-not [Win32Shot]::GetWindowRect($hWnd, [ref]$rect)) { return $null }
+    if ($rect.Right - $rect.Left -le 0 -or $rect.Bottom - $rect.Top -le 0) { return $null }
+    return $rect
+}
+function Shoot([IntPtr]$hWnd, [string]$path) {
+    $rect = Get-WinRect $hWnd
+    if ($null -eq $rect) { return $false }
     $w = $rect.Right - $rect.Left; $h = $rect.Bottom - $rect.Top
-    if ($w -le 0 -or $h -le 0) { return $false }
     $bmp = New-Object System.Drawing.Bitmap $w, $h
     $g = [System.Drawing.Graphics]::FromImage($bmp)
     $hdc = $g.GetHdc()
@@ -83,7 +97,22 @@ function Shoot([IntPtr]$hWnd, [string]$path) {
     $g.ReleaseHdc($hdc); $g.Dispose()
     $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
     $bmp.Dispose()
+    Write-Output "  printwindow f-rect=${w}x${h} ok=$ok"
     return $ok
+}
+function Shoot-Screen([IntPtr]$hWnd, [string]$path) {
+    # Composited desktop pixels at the window rect: what a human sees.
+    $rect = Get-WinRect $hWnd
+    if ($null -eq $rect) { return $false }
+    $w = $rect.Right - $rect.Left; $h = $rect.Bottom - $rect.Top
+    $bmp = New-Object System.Drawing.Bitmap $w, $h
+    $g = [System.Drawing.Graphics]::FromImage($bmp)
+    $g.CopyFromScreen($rect.Left, $rect.Top, 0, 0, $bmp.Size)
+    $g.Dispose()
+    $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+    $bmp.Dispose()
+    Write-Output "  screen f-rect=${w}x${h}"
+    return $true
 }
 
 $targets = @(7900, 8000, 9000, 10000)
@@ -98,10 +127,16 @@ while ((Get-Date) -lt $deadline -and $targets.Count -gt 0) {
     }
     foreach ($t in @($targets)) {
         if ($text -match "\[r013:capture\] vblank=$t ") {
-            $hwnd = Find-GsWindow
+            $hwnd = [System.IntPtr]::Zero
+            for ($attempt = 0; $attempt -lt 5 -and ($hwnd -eq [System.IntPtr]::Zero -or $null -eq $hwnd); $attempt++) {
+                $hwnd = Find-GsWindow
+                if ($hwnd -and $hwnd -ne [System.IntPtr]::Zero) { break }
+                Start-Sleep -Seconds 1
+            }
             if ($hwnd -and $hwnd -ne [System.IntPtr]::Zero) {
                 $path = Join-Path $outDir "win_f$t.png"
                 $ok = Shoot $hwnd $path
+                Shoot-Screen $hwnd (Join-Path $outDir "win_f${t}_screen.png")
                 Write-Output "window shot f$t hwnd=$hwnd printwindow=$ok -> $path"
                 $shot[$t] = $path
             } else {

@@ -2283,6 +2283,63 @@ FINAL_REMAINDER／IOP_FINAL 既定 ON（2026-12-24 導入・probe
   （正典ツリー＋正典 BuildDir）は PASS。コミット
   `77df9262`・push 済み。
 
+## §6.222 長期利用脚本の正規化とテスト付与（ユーザー指示・2026-12-24）
+
+- tmp 配下で長期利用になっていた脚本を正規置き場へ移行
+  （tmp 原本は `kilo-safe-remove` で削除）:
+  `build_ps2_recomp.ps1` → `tools/build/`・
+  `capture_xcheck_104.ps1` → `tools/rollback_gate/`（ルート
+  計算を 2 段に修正）・`split_parts.py` →
+  `tools/analysis/`（引数不足は exit 2＋usage）・
+  `genproof_config.toml` → `tools/analysis/config/`。
+  使い方・既定値・fail-fast 挙動をヘッダーに明記。
+- テスト付与（全 PASS）: `tools/build/tests/
+  test_prelaunch_check.ps1`（6 ケース: 長パス・欠落・
+  混ぜ・予約変数・GLOB 陳腐化・正常系）・
+  `tools/rollback_gate/tests/test_visual_gate_report.ps1`
+  （4 ケース: 正常・黒・欠落・rollback 欠落）・
+  `tools/analysis/tests/test_split_parts.py`（pytest 3 件:
+  分配・スタブ優先・誤用）。
+- コミット `ac674aba`（移行＋テスト）・`f3070d30`
+  （`visual_battle_diag_104.ps1` の -ExePath／
+  -NoLoadChainFinal 追加）・push 済み。`docs/ai/reference/
+  generator-unification-procedure.md` の split_parts 参照を
+  正規パスへ更新。
+
+## §6.223 キャプチャ突き合わせ 104i は旧ログ残存で無効・104j 再投入（2026-12-24）
+
+- `capture_xcheck_104i`（exit 0）は 4 点とも撮影したが、
+  `win_f7900_screen.png` の時刻（18:37:30）が snapshot
+  `capture_f7800.png`（18:37:41）より前で、旧 run の
+  seat ログ残存マーカーを拾って起動直後に撮影した
+  ことが判明＝**判定材料として無効**。`capture_xcheck_104.ps1`
+  は起動前に旧 seat ログ・旧 capture を削除するよう修正。
+- `capture_xcheck_104j`（pid 12036）で再投入中。完了
+  通知で win_* と snapshot の時刻・サイズを突き合わせ、
+  実ウィンドウが f7900 以降黒か判定する。判定前に
+  既定化・性能主張の更新は行わない。
+
+## §6.224 従来キャプチャ方式で黒化を確認（R013 dump・2026-12-24）
+
+- ユーザー指示で PrintWindow 試行錯誤を中止（`capture_xcheck_104j`
+  pid 12036 を stop・判定材料に未使用）。従来 2 方式を特定:
+  12/20 正常確認（f8000 タイマー 71）＝オンライン capture
+  （snapshot・step 境界）、12/6 対戦 frame.png ＝ R013 dump
+  （ホストループ・`read_local(display1)`・target 13700 で
+  対戦画像）。方式は変更していない。
+- `tools/rollback_gate/r013_dump_check_104.ps1`（新規・
+  正規置き場）を `r013_dump_check_104b`（exit 0・6m31s）で
+  実行（`ef3a601` exe・GPU authoritative）:
+  target 8000 は北斗の拳ロゴ表示（108,496 B）、
+  **target 13700 は純黒 2,328 B**。12/6 と同一 target・
+  同一方式で対戦画像だったものが黒＝GS 表示バッファ自体
+  が黒で、snapshot の採取アーティファクトでも GGPO step
+  固有でもない。詳細は KI-20261224-01「キャプチャ方式の
+  確認」節。
+- 次手は全コミット単位の再生成 bisect（HEAD 再生成忠実度
+  検証が先行条件・`docs/ai/tmp/recomp_head_wt` 準備済み）。
+  既定化・性能主張の更新は対戦表示の画面確認ゲート通過後。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除

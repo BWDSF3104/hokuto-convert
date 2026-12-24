@@ -47,16 +47,71 @@ exe・58,844,160 B・.114 judge と同サイズ）を実行した結果:
 - 結論: **ホスト非依存**（.104／.114・同一バイナリで同一挙動）。
   GPU／ドライバ／実行環境の差ではない。
 
-## 未切り分け
+## 診断結果（2026-12-24・scene trace・.104・`ef3a601`）
 
-- judge exe（release_ltcg・`ef3a601`）vs probe exe（ltcg_probe・
-  2026-12-20 の 8 点 sweep で battle UI 画像確認済み）の差。
-- GGPO 決定論モードでの CD 復元／MC sync の待ち（エラー行は
-  未確認・要 scene trace／stall 診断の別 run）。
+- scene enum: frame 0 → 0、3623 → 1、**4499 → 2（対戦）**で
+  以後変化なし。ゲストは対戦シーンに到達・維持している。
+- step timing: n=17509・p50 245µs・p99 509µs（stall／CD エラー
+  行なし・loop end 22000 到達）。ゲストは正常に step を進めている。
+- キャプチャ: f7800／f7850 は VS イントロ（KENSHIRO vs RAOH・
+  正常描画）、**f7900 から純黒**。黒化はイントロ直後・対戦開始
+  の提示段階で、GS 提示側（フレームバッファ／表示）の停止と
+  判断される。ゲストシーケンスの停止ではない。
+- 12/20 正常 exe（vendor `d09ce14`）以降の差分: BASE_DELTA
+  既定 ON・interval 60 は `d09ce14` に既に含まれていた。
+  FINAL_REMAINDER／IOP_FINAL・LOAD_DELTA_PAGES は切り分け済み。
+  残る有力候補: `PS2X_IOP_DELTA` 既定 ON（`e69dd7d`）・
+  GPR shadow（空集合時バイト同一とされるが要確認）。
+
+## 除外済み（2026-12-24）
+
+- `PS2X_IOP_DELTA=0`: 同一パターン（f7800/f7850 イントロ・
+  f7900 以降純黒・同サイズ）で除外。
+- GS バックエンド: `d09ce14` 以降変更なし。
+- BASE_DELTA 既定 ON・interval 60: 正常 exe `d09ce14` に既に
+  含まれていた。
+- 生成コードの shadow 変換は 7 関数（`sub_001018C0`・
+  `sub_001F7AD0`・`sub_0021D6F0`・`sub_00239440`・
+  `sub_0023C8A0`・`sub_00261470`・`sub_0028DAA0`）に適用済み。
+  harness 決定論ゲートは通過するが GS 提示は未検証。
+
+## 二分特定（進行中）
+
+`d09ce14` worktree（手書きコードのみ旧・生成物は現行 shadow
+版）+ third_party をコピーして release_ltcg をビルド中。
+対戦表示が出れば手書きコード側の変更が原因、黒なら生成
+コード（shadow）側と判定する。
+
+## キャプチャ方式の確認（2026-12-24・従来方式で再現確認）
+
+- 12/20 正常確認（f8000 タイマー 71）はオンライン capture
+  （`PS2X_ONLINE_CAPTURE_FRAMES` → `pcsx2gs::snapshot`・step
+  境界）で採取。現行診断も同一方式（`capture_f*.png`）。
+- 12/6 対戦 frame.png は R013 dump（ホストループ・
+  `PS2X_R013_TARGET_VBLANK`・GPU authoritative・GS 表示
+  バッファ `read_local(display1)` 直読み）が primary。
+  target 13700 で対戦画像（nonblack 290729）を得ていた
+  （`docs/ai/decisions/2026-12-05-gpu-backend-frame-png-dump-capture.md`）。
+- 方式は変更していない。PrintWindow／CopyFromScreen による
+  ウィンドウ突き合わせは 104a-104j で試行したが 104j は
+  ユーザー指示で中止し、判定には一切使っていない。
+- 従来方式で再現: `r013_dump_check_104b`（`ef3a601` exe・
+  `tools/rollback_gate/r013_dump_check_104.ps1`）で
+  target 8000 はロゴ表示（108,496 B）・**target 13700 は
+  純黒 2,328 B**。12/6 と同一 target・同一方式で対戦画像
+  だったものが黒＝**GS 表示バッファ自体が黒**。snapshot
+  の採取アーティファクトではない（ホストループでも再現＝
+  GGPO step 固有でもない）。KI-20261205-31 の単発
+  snapshot 黒化パターンとは異なる持続的黒化。
 
 ## 次手（推奨）
 
-1. `PS2X_ONLINE_SCENE_TRACE=1` 付き run で遷移直前の scene enum
-   を採取する（推奨・原因候補を絞る）。
-2. ltcg_probe exe で同レシピを 1 回回し、judge exe との差を
-   切り分ける（probe exe が現行ツリーに残っているか要確認）。
+1. 全コミット単位の再生成 bisect（手書き＋生成物の混在
+   ビルドは禁止・`d09ce14` 混在試行 1-5 は全棄却）:
+   HEAD で再生成忠実度を先に検証してから、
+   `d09ce14..ef3a601` の生成器差分（shadow 段 1-3・
+   direct-call・noinline・pc-store omit・checkpointDue
+   direct）を 1 コミットずつ切り分ける。
+2. `ea776c2` judge（rollback capture 搭載）→ 画面確認
+   ゲート（メニュー・対戦中・最終フレーム＋ロールバック
+   前後・depth 4/8）を通してから既定化・性能主張の更新。
