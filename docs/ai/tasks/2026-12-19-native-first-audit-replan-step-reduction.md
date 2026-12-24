@@ -2072,6 +2072,23 @@ FINAL_REMAINDER／IOP_FINAL 既定 ON（2026-12-24 導入・probe
 - `docs/ai/known-issues/KI-20261224-01-battle-transition-blackout-114-judge.md`
   に記録（推奨次手: .104 で同レシピ 1 回・ホスト差切り分け）。
 
+## §6.210 画面確認ゲートの脚本化（2026-12-24）
+
+ユーザー指示（2026-12-24）: 既定化／生成物切替の回帰ゲートで
+画面キャプチャを既定で 3 点（メニュー画面／バトル中／最終
+フレーム）取り、画像判別する。checksum 一致だけでは正常と
+しない。2026-12-22 の指示で落ちたキャプチャ判別を脚本と手順
+の両方へ戻した:
+- `tools/rollback_gate/visual_gate_report.ps1`: 機械判定（3 点の
+  存在・非黒（>10,000 B）・相異）＋`gate_report.txt` への
+  `verdict=PENDING-IMAGE-REVIEW` 記録。機械 FAIL は exit 1。
+  dense ON キャプチャで FAIL を正しく検出（in-battle 欠落・
+  final 黒）。
+- `docs/ai/reference/visual-gate-procedure.md`: 3 点定義・手順・
+  記録要件・既定化条件（3 点 PASS のみ）。
+- `rollback-harness-depth-procedure.md` 手順 5 に組み込み。
+既定化は 3 点 PASS を通らない限り行わない。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除

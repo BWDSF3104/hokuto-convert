@@ -8,6 +8,7 @@
 2. harness delta を投入する: `background_build_remote.ps1 -Slug <slug>_harness_delta -Profile rb-harness-114 -Detached`（`PS2X_RB_HARNESS=1`・delta save・1200 frames・depths 1/2/4/8）。
 3. harness full を投入する: `-Profile rb-harness-full-114`（full save）。
 4. `[rb-harness]` JSON の `pass`・`first_mismatch_frame`・各 depth の `p50_us`/`p95_us` を記録する。
+5. 画面確認ゲート（`docs/ai/reference/visual-gate-procedure.md`）: visual キャプチャ run（`visual-battle-capture-on/off-114` または .104 脚本）で 3 点（メニュー画面／バトル中／最終フレーム）を画像判別する。`visual_gate_report.ps1` の機械判定＋画像判別が 3 点 PASS でない限り既定化しない（checksum 一致は代替にならない）。
 
 ## 合格基準
 

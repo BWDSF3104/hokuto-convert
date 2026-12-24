@@ -27,6 +27,11 @@ Write-Output "manifest OK vendor=$($m.vendor.head) generated=$($m.generated.aggr
 
 $env:PS2X_ONLINE_INPUT_LOG = "1"
 if ($LoadDeltaPages) { $env:PS2X_LOAD_DELTA_PAGES = "1" }
+# Screen-confirmation gate: rollback pre/load/post captures (depth >= 4),
+# per-seat directories (set before each seat launch).
+$env:PS2X_ROLLBACK_CAPTURE = "1"
+$env:PS2X_ROLLBACK_CAPTURE_MIN_DEPTH = "4"
+$env:PS2X_ROLLBACK_CAPTURE_DIR = "scratch\visual_battle_${tag}\seat1"
 if ($NoFinalRemainder) {
     $env:PS2X_LOAD_CHAIN_FINAL_REMAINDER = "0"
     $env:PS2X_LOAD_CHAIN_IOP_FINAL = "0"
@@ -43,6 +48,7 @@ $aa1 = $common + @('-Seat', '1', '-LogPrefix', "visual_battle_${tag}_seat1", '-C
 $aa2 = $common + @('-Seat', '2', '-LogPrefix', "visual_battle_${tag}_seat2", '-CaptureDir', "scratch\visual_battle_${tag}\seat2")
 $p1 = Start-Process -FilePath "powershell" -ArgumentList $aa1 -PassThru -NoNewWindow
 Start-Sleep -Seconds 2
+$env:PS2X_ROLLBACK_CAPTURE_DIR = "scratch\visual_battle_${tag}\seat2"
 $p2 = Start-Process -FilePath "powershell" -ArgumentList $aa2 -PassThru -NoNewWindow
 $p1.WaitForExit(); $p2.WaitForExit()
 $outDir = Join-Path $root "scratch\visual_battle_${tag}"
