@@ -2089,6 +2089,21 @@ FINAL_REMAINDER／IOP_FINAL 既定 ON（2026-12-24 導入・probe
 - `rollback-harness-depth-procedure.md` 手順 5 に組み込み。
 既定化は 3 点 PASS を通らない限り行わない。
 
+## §6.211 .104 切り分け: ホスト非依存と確定（2026-12-24）
+
+- .104 で同レシピ（StateLoadAt 800・target 22000・`ef3a601`
+  release_ltcg・58,844,160 B）実行: f7750 はバトルイントロ
+  粒子エフェクト（画像判別・正常）、f8000 以降純黒。f7500
+  `66E7C92F…`・黒 `A32437E3…` と .114 arm 完全一致。
+- 結論: 黒化はホスト非依存（.104／.114・同一バイナリ）。
+  KI-20261224-01 に記録。次手: scene trace 付き run（推奨）・
+  ltcg_probe exe との差切り分け。
+- 同日: per-job タスク既定を RunLevel Highest に変更
+  （Kilo_Commons `78b02d6`・3 スクリプト・.114 側
+  receive-build.ps1 は既に Highest・検証 129 passed＋smoke PASS）。
+  .104 キャプチャは Limited タスク経由の firewall preflight
+  拒否で失敗したため管理者直接起動で実施した。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除

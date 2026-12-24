@@ -34,18 +34,29 @@ vblank tick ~7900-8000 から純粋な黒画面（2328 B・全ファイル完全
 - `PS2X_LOAD_CHAIN_FINAL_REMAINDER`／`PS2X_LOAD_CHAIN_IOP_FINAL`
   既定 ON/OFF: フレームがバイト同一。
 
+## .104 切り分け結果（2026-12-24・完了）
+
+`.104`（本端末・管理者権限直接起動）で同レシピ（StateLoadAt 800・
+target 22000・LOAD_DELTA_PAGES OFF・`ef3a601` ビルドの release_ltcg
+exe・58,844,160 B・.114 judge と同サイズ）を実行した結果:
+
+- f7750 はバトルイントロの粒子エフェクト＋「KEHRO」ロゴ
+  （画像判別済み・正常描画）。
+- f8000 以降は純黒（2328 B）。f7500 ハッシュ `66E7C92F…`・
+  黒 `A32437E3…` と .114 arm と**完全一致**。
+- 結論: **ホスト非依存**（.104／.114・同一バイナリで同一挙動）。
+  GPU／ドライバ／実行環境の差ではない。
+
 ## 未切り分け
 
-- .114 ホスト vs .104（probe 8 点 sweep は .104・ltcg_probe exe で
-  frame 800 の battle UI 画像確認済み・2026-12-20）。
-- judge exe（release_ltcg）vs probe exe の差。
+- judge exe（release_ltcg・`ef3a601`）vs probe exe（ltcg_probe・
+  2026-12-20 の 8 点 sweep で battle UI 画像確認済み）の差。
 - GGPO 決定論モードでの CD 復元／MC sync の待ち（エラー行は
   未確認・要 scene trace／stall 診断の別 run）。
 
 ## 次手（推奨）
 
-1. .104 で同脚本（StateLoadAt 800・target 22000・LOAD_DELTA_PAGES
-   OFF）を 1 回回し、.114 との差を切り分ける（推奨・最速）。
-2. 対戦表示が出なければ `PS2X_ONLINE_SCENE_TRACE=1` 付き run で
-   遷移直前の scene enum を採取する。
-3. 対戦表示が出れば .114 側の GS／ホスト要因として切り分ける。
+1. `PS2X_ONLINE_SCENE_TRACE=1` 付き run で遷移直前の scene enum
+   を採取する（推奨・原因候補を絞る）。
+2. ltcg_probe exe で同レシピを 1 回回し、judge exe との差を
+   切り分ける（probe exe が現行ツリーに残っているか要確認）。
