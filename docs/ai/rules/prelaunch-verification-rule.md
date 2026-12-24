@@ -2,6 +2,8 @@
 
 由来: 2026-12-21 の連続失敗（Phase 3+4 timing 版 transform のビルド不可・PGO `/PROFILE` の LNK4056・stale CMakeCache・トレーニング exe パス誤り）。ビルド／run の投入前に、以下を必ず実施する。確認はログ末尾と終了コードだけでなく、成果物の更新日時・サイズ・manifest 整合まで行う（AGENTS.md「ビルドの完了を同期で待たない」節と併用）。
 
+機械検証の自動化（パス長・必要ファイル・ビルド環境・ソース一覧・脚本パース・同一コミット由来）と脚本の置き場／テスト規則は `docs/ai/rules/script-management-and-prelaunch-check.md`（恒常ルール・`tools/build/prelaunch_check.ps1`）。本ファイルの手動確認項目と併用する。
+
 ## ビルド投入前（.114 remote / .104 local 共通）
 
 1. **nested クリーン確認**: `git -C scratch/vendor_unified/PS2Recomp status --short --untracked-files=no` が空であること（tracked 変更なし）。生成 parts は gitignore 対象のため、差し替え時は生成ハッシュを明示記録する。
