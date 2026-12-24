@@ -2526,5 +2526,31 @@
                                                         "scratch\\visual_capture_off\\summary.txt"
                                                     ],
                                    "artifact":  "scratch\\build\\PS2Recomp_unified_release_ltcg_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
-                               }
+                               },
+    "visual-battle-capture-on-114":  {
+                                         "workRoot":  "C:\\Build\\HokutoConvert",
+                                         "runOnly":  true,
+                                         "jobIsolation":  true,
+                                         "runCommand":  "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Build\\HokutoConvert\\tools\\rollback_gate\\visual_battle_capture_114.ps1 -LoadDeltaPages",
+                                         "runTimeoutMinutes":  25,
+                                         "runLog":  "run.log",
+                                         "runArtifacts":  [
+                                                              "run.log",
+                                                              "scratch\\visual_battle_on\\summary.txt"
+                                                          ],
+                                         "artifact":  "scratch\\build\\PS2Recomp_unified_release_ltcg_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
+                                     },
+    "visual-battle-capture-off-114":  {
+                                          "workRoot":  "C:\\Build\\HokutoConvert",
+                                          "runOnly":  true,
+                                          "jobIsolation":  true,
+                                          "runCommand":  "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Build\\HokutoConvert\\tools\\rollback_gate\\visual_battle_capture_114.ps1",
+                                          "runTimeoutMinutes":  25,
+                                          "runLog":  "run.log",
+                                          "runArtifacts":  [
+                                                               "run.log",
+                                                               "scratch\\visual_battle_off\\summary.txt"
+                                                           ],
+                                          "artifact":  "scratch\\build\\PS2Recomp_unified_release_ltcg_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
+                                      }
 }

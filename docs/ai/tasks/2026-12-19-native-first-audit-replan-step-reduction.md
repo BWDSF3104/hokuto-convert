@@ -1903,6 +1903,115 @@ reference 文書のみ）。
   完了後: `load-delta-pages-verify-114` → `rb-harness-deltapages-delta-114`
   → `rb-harness-deltapages-deep-114` → `rdram-anchor-diag-verify-114`。
 
+## §6.197 harness 計測分割の実証（launch_probe・c867d75・2026-12-24）
+
+`launch_probe`（`rb-harness-finalremainder-delta-114`・投入機構試験分・
+`c867d75` exe）: `pass=true`・mismatch −1・`load_failed=false`。
+新項目が機能: `load_p50_us` d1 4,572.2／d2 4,898.7／d4 4,917.6／
+d8 4,963.6µs・`stepsave_p50_us` d1 2,770.3／d2 4,680／d4 7,362.6／
+d8 12,350.5µs・`by_chain`: 0／1-8／32+ は 0 件、9-31 が 37 件
+（error frame は 32 の倍数で target f-1 まで 31 delta の連鎖）。
+これは項目 3 の説明（harness delta load が全 delta で remainder
+復元する分だけ load が重い・GGPO は FINAL_REMAINDER で中間省略）
+と整合する。`deltapages_on_verify`（LOAD_DELTA_PAGES=1・2-seat）は
+投入済み・完了待ち。
+
+## §6.198 LOAD_DELTA_PAGES=1 2-seat 検証 PASS（2026-12-24）
+
+`deltapages_on_verify`（`load-delta-pages-verify-114`・`c867d75` exe・
+`PS2X_LOAD_DELTA_PAGES=1`）: 両 seat loop end 到達・runExit=0。
+- `[ggpo:cfg] base_interval=60 anchor_interval=32 base_delta=1
+  ring_slots=128`（項目 1 の実効条件をライブ run で確認）。
+- load avg 3,443／3,467µs・p50 3,552／3,543µs（FINAL_REMAINDER
+  既定 ON 基準 3,396／3,303µs と同等・回帰なし）。
+- `[rdram-dirty-pages] baseDiffSave n=47／49・dirty_pages avg
+  99／95・baseDiffLoad n=16／11・fallback n=0`（sparse base 経路が
+  実発火・フォールバックなし）。
+- `[load-decomp] rdramMemcpy avg 2,838／2,894µs・remainder
+  203／197µs・delta pages avg 3`・step_window p50 203／203µs。
+- seat 間 checksum 不一致の直接計数は summary 未収録（既存 verify
+  脚本のゲート水準＝loop end＋timing と同等）。次手:
+  `deltapages_basediff_delta`（BASEDIFF harness）投入済み →
+  `rb-harness-deltapages-deep-114`（DEEP_BACK=32・3 世代）→
+  anchor 再測 → visual-capture-on/off。
+
+## §6.199 BASEDIFF harness PASS（2026-12-24）
+
+`deltapages_basediff_delta`（`rb-harness-deltapages-delta-114`・
+BASEDIFF 交互保存＋`PS2X_LOAD_DELTA_PAGES=1`・`c867d75` exe）:
+`pass=true`・`first_mismatch_frame=-1`・`load_failed=false`・count
+10/9/9/9・p50 d1 7,307.7／d2 9,741.2／d4 12,393.2／d8 17,040.6µs
+（`launch_probe` 非 BASEDIFF d8 17,334.7µs と同等）・`by_chain`
+9-31 が 37 件。baseDiff 交互保存でも決定論は保持される。
+`deltapages_basediff_deep`（`DEEP_BACK=32`・3 世代遡り load 後の
+forward 再実行）投入済み・完了待ち。
+
+## §6.200 DEEP_BACK 失敗の原因と修正（2026-12-24）
+
+`deltapages_basediff_deep`（`DEEP_BACK=32`）は `runExit=1`・
+`load_failed=true`（burst 1 件のみ・mismatch −1）。原因: harness
+ring が 64 slot のため、excursion の `rbSave(64)` が frame 0 の
+full anchor slot（`ring[0]`）を上書きし、deep load（target 31）の
+anchor 探索が失敗した。GGPO は base_interval > 30 で 128 slot の
+ため本番経路には該当しない（harness 側の ring 容量問題）。
+修正: nested `ef3a601`（`kRing` 64→128）。`deltapages_ringfix_judge`
+投入済み・完了後に deep 再実行。
+
+## §6.201 3 世代 base 検証 PASS（2026-12-24）
+
+`deltapages_basediff_deep2`（`DEEP_BACK=32`・`ef3a601` exe）:
+`pass=true`・`first_mismatch_frame=-1`・`load_failed=false`・count
+10/9/9/9。`by_chain` は 9-31 が 20 件・**32+ が 17 件**（anchor
+32 間隔を跨ぐ 3 世代遡り load 後の forward 再実行で hash 照合
+PASS）。p50 47,406.8〜59,731.7µs は deep-back 32 フレームの
+再実行分を含むため通常 harness より大きい。項目 2 の 3 世代
+検証は完了。`anchor_diag_n60`（N=60・BASE_DELTA=1 固定・
+`ef3a601` vendor チェック）投入済み。
+
+## §6.202 anchor 再測の同期トラップ（2026-12-24）
+
+`anchor_diag_n60` は `runExit=1` で失敗。原因: runOnly プロファイルは
+worker が同期しない（`background_build_remote.ps1:1034`・sync は
+`SyncOnly` または non-runOnly のみ）ため、.114 側の
+`rdram_anchor_diag_verify_114.ps1` が vendor `96d3d2e` チェックの
+ままだった。対処: 脚本を scp で直接転送してから
+`anchor_diag_n60b` を再投入。visual／load_delta_pages 脚本も
+事前に .114 へ転送済み。
+
+## §6.203 anchor 再測（N=60 固定）で前回を再現（2026-12-24）
+
+`anchor_diag_n60b`（`ef3a601` exe・`PS2X_GGPO_BASE_INTERVAL=60`・
+`PS2X_BASE_DELTA=1` 明示固定）: 両 seat loop end・runExit=0。
+- seat1: lifetime avg 30.13・p50 31・p95 36・max 37・stale 22/25・
+  dirty 率 1.51%（avg 123 ページ）。
+- seat2: lifetime avg 31.16・p50 31・p95 36・max 41・stale 20/20・
+  dirty 率 1.56%（avg 127 ページ）。
+- 前回（`96d3d2e`・avg 31.09/31.03・p50 31/31・p95 38/37・max
+  42/42・stale 26/27・24/25・dirty 1.54/1.54%）とノイズ範囲で一致。
+  Every=32 は既定 N=60 の正しい挙動であることが再測で確認。
+  `visual_capture_on`（LOAD_DELTA_PAGES=1・PNG キャプチャ）投入済み。
+
+## §6.204 visual-capture-on の画像判別とバトル版再投入（2026-12-24）
+
+`visual_capture_on`（asset 4400・target 8500・LOAD_DELTA_PAGES=1）:
+両 seat loop end・ロールバック 34／36 件（depth 1-7）・キャプチャ
+12 フレーム／seat（`result=1`）。画像判別（ハッシュ非代替）:
+- f4405: PLAYER SELECT（ケンシロウ 1P vs ラオウ 2P・肖像・UI）正常。
+- f4450／4500: STAGE SELECT 遷移・f4600: 黒＋CHALLENGER のみ
+  （フェード遷移とみなしうる）。
+- f4700／4800／5000: 必殺技リスト画面（正常・色異常なし）。
+- f5500〜f8499: **純粋な黒画面・5 ファイル完全同一**（3000 フレーム
+  静止）。入力脚本の初イベントは tick 7400 以後で、黒化はその前。
+  asset 4400 は決定論検証用メニュー asset でバトル到達手順が
+  ないため、バトル未到達は想定内。フリーズ断定はせず、バトル版で
+  再判定する。
+- キャプチャは `docs/ai/tmp/visual_on/` に回収済み。
+対処: charselect asset（`asset_vs2p_charselect_p2_judge2.bin`＋
+`.cdreg`）を .114 へ転送し、`visual_battle_capture_114.ps1`
+（StateLoadAt 800・target 8000・tick 9 点）＋プロファイル 2 件
+（live 公開・MATCH・177 件）を用意。`visual_battle_on` 投入済み。
+完了後に `visual_battle_off` を投入し、両 arm を画像判別する。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除
