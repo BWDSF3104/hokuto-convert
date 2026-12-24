@@ -2552,5 +2552,18 @@
                                                                "scratch\\visual_battle_off\\summary.txt"
                                                            ],
                                           "artifact":  "scratch\\build\\PS2Recomp_unified_release_ltcg_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
-                                      }
+                                      },
+    "visual-battle-nofinal-114":  {
+                                      "workRoot":  "C:\\Build\\HokutoConvert",
+                                      "runOnly":  true,
+                                      "jobIsolation":  true,
+                                      "runCommand":  "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Build\\HokutoConvert\\tools\\rollback_gate\\visual_battle_capture_114.ps1 -NoFinalRemainder",
+                                      "runTimeoutMinutes":  25,
+                                      "runLog":  "run.log",
+                                      "runArtifacts":  [
+                                                           "run.log",
+                                                           "scratch\\visual_battle_nofinal\\summary.txt"
+                                                       ],
+                                      "artifact":  "scratch\\build\\PS2Recomp_unified_release_ltcg_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
+                                  }
 }

@@ -2012,6 +2012,66 @@ worker が同期しない（`background_build_remote.ps1:1034`・sync は
 （live 公開・MATCH・177 件）を用意。`visual_battle_on` 投入済み。
 完了後に `visual_battle_off` を投入し、両 arm を画像判別する。
 
+## §6.205 visual_battle_on 初回: バトル表示未到達・dense 再投入（2026-12-24）
+
+`visual_battle_on`（StateLoadAt 800・target 8000・LOAD_DELTA_PAGES=1）:
+両 seat loop end・`inBattle=1`（これはセッション開始フラグ・
+`main.cpp:2997` であり対戦表示の証拠ではない）。キャプチャは
+5500／7000／7900 のみ発火（900-4000 は未発火・vsyncTick が
+load 周辺で 1/step にならない）。画像判別: f5500 STAGE SELECT
+（正常・seat1/seat2 ハッシュ同一）・f7000 黒＋CHALLENGER・
+f7900 純黒。対戦キャラ表示は未確認。nav（`3500:75|4500:75|
+5500:75`・framesSimulated ドメイン）との tick ずれが疑われる。
+対処: `visual_battle_capture_114.ps1` を TargetFrames 12000・
+tick 250 間隔 dense（1000-12000）に変更し `visual_battle_on_dense`
+を投入。完了後に ON arm 全キャプチャを画像判別してから OFF arm。
+
+## §6.206 visual_battle_on_dense: 対戦表示未到達・OFF 切り分け投入（2026-12-24）
+
+dense（tick 250 間隔・target 12000・LOAD_DELTA_PAGES=1）: キャプチャ
+4250〜12000 で 31 フレーム／seat 発火。画像判別: f4250／6500
+STAGE SELECT（正常）・f7500 必殺技リスト・f9000 以降純黒
+（2328 B・同一）。seat1 ログ: battle entry（セッション開始）
+framesSimulated 4499・loop end 12000・stall／CD エラー行なし。
+3 回目の nav START（5500）以降から黒のまま 3000 フレーム以上
+続く。対戦キャラ表示は未確認。LOAD_DELTA_PAGES 起因か切り分ける
+ため `visual_battle_off`（既定 OFF・同脚本）投入済み。OFF でも
+黒なら本番経路共通のバトル遷移問題、OFF で対戦表示が出れば
+LOAD_DELTA_PAGES 側の調査対象。
+
+## §6.207 visual_battle_off: ON と完全一致・LOAD_DELTA_PAGES 無影響（2026-12-24）
+
+`visual_battle_off`（既定 OFF・dense 脚本・target 12000）: f6500
+`9D0530DF…`・f7500 `66E7C92F…`・f9000 `A32437E3…`（純黒）と
+ON arm のハッシュが完全一致。黒画面は `PS2X_LOAD_DELTA_PAGES`
+起因ではない（ON/OFF 両 arm で同一遷移）。対戦表示は target
+12000 でも未到達。`visual_battle_on_long`（TargetFrames 22000・
+tick 22000 まで dense）投入済み — バトルが後半に現れるかで
+最終判定する。現れない場合は本番経路共通のバトル遷移問題として
+known-issues に記録する。
+
+## §6.208 visual_battle_on_long: 22000 まで黒・切り分け投入（2026-12-24）
+
+`visual_battle_on_long`（target 22000・tick 250 間隔）: 非黒
+キャプチャは f7750（必殺技リスト）までで、f7900〜f22000 は
+全て 2328 B の純黒。対戦表示は 22000 フレームでも未到達。
+ON/OFF で同一のため LOAD_DELTA_PAGES は無影響。次候補として
+FINAL_REMAINDER／IOP_FINAL 既定 ON（2026-12-24 導入・probe
+8 点 sweep 後）を切り分けるため `visual_battle_nofinal`
+（両 env =0）投入済み。対戦表示が出れば FINAL_REMAINDER 側の
+調査対象、黒なら .114／judge exe 側の問題として known-issues
+化する。
+
+## §6.209 目視検証の結論と known-issue 化（2026-12-24）
+
+- 4 arm（ON／OFF／ON long／nofinal）全てで f8000 以降は純黒・
+  フレームはバイト同一。LOAD_DELTA_PAGES・FINAL_REMAINDER／
+  IOP_FINAL 既定 ON は原因ではない（切り分け済み）。
+- メニュー画面（PLAYER SELECT／STAGE SELECT／必殺技リスト）は
+  全 arm で正常描画・色異常なし。対戦表示は未到達。
+- `docs/ai/known-issues/KI-20261224-01-battle-transition-blackout-114-judge.md`
+  に記録（推奨次手: .104 で同レシピ 1 回・ホスト差切り分け）。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除

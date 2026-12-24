@@ -6,11 +6,11 @@
 # -LoadDeltaPages selects the ON arm; without it the default-OFF config
 # is captured. Requires the charselect asset + .cdreg sidecar on .114
 # (scratch\runs\vs2p\asset_vs2p_charselect_p2_judge2.bin).
-param([int]$TargetFrames = 8000, [string]$VendorPrefix = "", [switch]$LoadDeltaPages)
+param([int]$TargetFrames = 22000, [string]$VendorPrefix = "", [switch]$LoadDeltaPages, [switch]$NoFinalRemainder)
 $ErrorActionPreference = "Stop"
 $root = "C:\Build\HokutoConvert"
 Set-Location -LiteralPath $root
-$tag = if ($LoadDeltaPages) { "on" } else { "off" }
+$tag = if ($NoFinalRemainder) { "nofinal" } elseif ($LoadDeltaPages) { "on" } else { "off" }
 $exe = Join-Path $root "scratch\build\PS2Recomp_unified_release_ltcg_114\ps2xRuntime\Release\ps2EntryRunner.exe"
 $asset = Join-Path $root "scratch\runs\vs2p\asset_vs2p_charselect_p2_judge2.bin"
 $launcher = Join-Path $root "tools\run\online_seat_launch.ps1"
@@ -27,7 +27,13 @@ Write-Output "manifest OK vendor=$($m.vendor.head) generated=$($m.generated.aggr
 
 $env:PS2X_ONLINE_INPUT_LOG = "1"
 if ($LoadDeltaPages) { $env:PS2X_LOAD_DELTA_PAGES = "1" }
-$captureFrames = "900,1200,1600,2200,3000,4000,5500,7000,7900"
+if ($NoFinalRemainder) {
+    $env:PS2X_LOAD_CHAIN_FINAL_REMAINDER = "0"
+    $env:PS2X_LOAD_CHAIN_IOP_FINAL = "0"
+}
+# Dense ticks: sparse lists missed ticks 900-4000 in the first run
+# (vsyncTick does not advance exactly 1/step around the state load).
+$captureFrames = ((1000..22000 | Where-Object { $_ % 250 -eq 0 }) -join ",")
 $common = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $launcher,
             '-TargetFrames', "$TargetFrames", '-ObsChecksum',
             '-StateLoadAt', '800', '-StateLoadPath', $asset,
