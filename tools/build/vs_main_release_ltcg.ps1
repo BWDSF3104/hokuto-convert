@@ -47,6 +47,10 @@ if (-not $SkipVendorCleanCheck) {
     Write-Output "vendor clean gate: PASS (HEAD $head)"
 }
 
+# Mechanical pre-launch validation (fail-fast; no pre-compilation).
+& pwsh -NoProfile -File (Join-Path $PSScriptRoot "prelaunch_check.ps1") -SourceDir $SourceDir -BuildDir $BuildDir -ScriptPaths @($PSCommandPath)
+if ($LASTEXITCODE -ne 0) { throw "prelaunch check failed (exit $LASTEXITCODE)" }
+
 if ($Mode -eq "configure" -or -not (Test-Path -LiteralPath (Join-Path $BuildDir "CMakeCache.txt"))) {
     $cmakeArgs = @(
         "-S", $SourceDir,
