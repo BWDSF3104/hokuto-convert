@@ -2,7 +2,7 @@
 
 **Status**: 進行中（段0-3完了・段4 pilot judge投入中・lost修正実証済み・生成ログ27行・クラッシュ帰属確定（現行変更起因・決定論的）・ランチャー共通化済み）
 **Date**: 2026-12-19
-**Next Action**: anchor 寿命診断確定（寿命 p50 31・p95 38 saves・stale load ~96% は load 時再基準化で吸収）・rdram dirty 前提条件 3 件全て充足・実装可否はユーザー判断（推奨: 実装候補）。sub_00152F30 判定完了（決定論 PASS・性能寄与 0・初回測定異常と確定・§6.190）。NAT: GGPO ソケット公開パッチ＋STUN クライアント（nested 05d3aa6）完了・MQTT/パンチ/UPnP 未実施（MQTT ライブラリ選定は判断点）。
+**Next Action**: KI-20261224-01黒化: 全コミット単位再生成bisect主線。HEAD(ea776c2)再生成忠実度検証中(head_regen_fidelity_build投入・recomp_head_wt) -> split_parts + generated_equiv_gate でlive照合。忠実度取れれば d09ce14..ef3a601 生成器差分を1コミットずつ切り分け。既定化・性能主張は画面確認ゲート通過後まで禁止。LOAD_DELTA_PAGES既定OFF維持。
 
 ## 意図 / 背景
 
