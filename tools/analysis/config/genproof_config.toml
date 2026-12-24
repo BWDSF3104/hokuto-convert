@@ -1,0 +1,22 @@
+# tools/analysis/config/genproof_config.toml - ps2_recomp generation config
+# for genproof / regeneration-bisect work. Paths are relative to the repo
+# root. Single-file output; split afterwards with tools/analysis/split_parts.py.
+[general]
+input = "scratch/extracted/SLPM_666.60"
+output = "scratch/genproof_out"
+single_file_output = true
+low_memory_mode = false
+output_worker_threads = 1
+patch_syscalls = true
+patch_cop0 = true
+patch_cache = true
+skip = [
+  "sub_002C7D80",
+  "sub_002EF348",
+  "sub_002EEC88",
+  "sub_002EE290",
+  "sub_002C4BE0",
+  "sub_002C5A18",
+  "sub_002C49F0",
+  "sub_002EF308",
+]

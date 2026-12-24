@@ -13,7 +13,7 @@
 
 0. **検証範囲の導出**（必須・`docs/ai/reference/change-verification-scope-rule.md`）: 変更面を列挙し、各項目に検証手段を対応付ける。検証手段のない項目は切替前に手段を作るか、未検証として明記してユーザー判断を仰ぐ。
 1. **生成**: `docs/ai/tmp/genproof_run_multi.ps1`（skip2 config・VS bundled CMake 3.31・Ninja + `vcvars64.bat`・`-DFMT_UNICODE=OFF`・build-dir のみ toml11 `/utf-8` パッチ `docs/ai/tmp/patch_toml11_utf8.py`）で combined `ps2_recompiled_functions.cpp` を生成する。
-2. **分割＋スタブオーバーレイ**: `python docs/ai/tmp/split_parts.py <combined.cpp> <template_parts_dir> <out_dir>` で 17 parts 化。template は現行 `scratch/vendor_unified/PS2Recomp/ps2xRuntime/src/runner/generated`。template ボディに `ps2_stubs::` があれば combined に関係なく template ボディを採用する（§6.116 のスタブ差分 100 件の恒久対策・`unify-fix-design.md`）。
+2. **分割＋スタブオーバーレイ**: `python tools/analysis/split_parts.py <combined.cpp> <template_parts_dir> <out_dir>` で 17 parts 化（テスト: `python -m pytest tools/analysis/tests/test_split_parts.py`）。template は現行 `scratch/vendor_unified/PS2Recomp/ps2xRuntime/src/runner/generated`。template ボディに `ps2_stubs::` があれば combined に関係なく template ボディを採用する（§6.116 のスタブ差分 100 件の恒久対策・`unify-fix-design.md`）。
 3. **ポスト生成 transform**: `strip_dc_timing.py` → `strip_etw_guard.py`（現行パイプラインの direct call 変換は生成器内製化済みのため不要）→ `apply_entry_case_augment.py <out_dir> <template_dir>`（再エントリ case の union＋ラベル挿入）→ `apply_gpr_shadow.py`（`sub_00261470` 保持変換・part_012）。
 4. **等価性差分ゲート**（切替前・必須）: `python tools/analysis/generated_equiv_gate.py <out_dir> <baseline_dir>`。関数集合・スタブ集合・case 充足・noinline を hard gate し、count ドリフトは `--allow-count-drift "<理由>"` の明示が必要。説明できない差分が 1 件でもあれば次工程へ進まない。補助: `gen_unify_verify.py <out_dir> <template_dir>`。
 5. **変換 precheck**（対象 part ごとに必須・`docs/ai/rules/transform-precheck-rule.md`）: `transform_precheck.py` → `smoke_compile_part.ps1`。

@@ -2104,6 +2104,185 @@ FINAL_REMAINDER／IOP_FINAL 既定 ON（2026-12-24 導入・probe
   .104 キャプチャは Limited タスク経由の firewall preflight
   拒否で失敗したため管理者直接起動で実施した。
 
+## §6.212 KI-20261224-01 診断: GS 提示側の停止と特定（2026-12-24）
+
+- scene trace（.104・`ef3a601`）: enum 0→1（frame 3623）→
+  **2（対戦・frame 4499）**で以後変化なし。step p50 245µs・
+  stall/CD エラーなし・loop end 22000。
+- f7800／f7850 は VS イントロ正常描画、f7900 から純黒。
+  黒化はイントロ直後の対戦提示段階で、ゲストシーケンス停止
+  ではない（GS 提示側）。
+- 12/20 正常 exe `d09ce14` には BASE_DELTA 既定 ON・interval
+  60 が既に含まれていた。残る有力候補: `PS2X_IOP_DELTA`
+  既定 ON（`e69dd7d`）。切り分け run（`-NoIopDelta`）実行中。
+  既定化・性能主張の更新はバトル表示正常確認まで行わない。
+
+## §6.213 d09ce14 bisect ビルド: MAX_PATH 失敗と短縮再投入（2026-12-24）
+
+- 1 回目 `d09ce14_bisect_build`（BuildDir
+  `scratch/build/PS2Recomp_unified_release_ltcg_d09ce14`）は
+  45 秒で exit 1。根本原因は MAX_PATH: FetchContent が
+  clone する toml11 のサブモジュール checkout パスが 260 字
+  超で失敗（`Filename too long`・`Failed to update
+  submodules`）。コンパイル自体には未到達。worktree
+  `scratch/vendor_unified/vendor_d09ce14` は HEAD `d09ce14`
+  clean（untracked `third_party/` のみ）・生成物 17/17
+  一致を確認済み。
+- 失敗した部分ビルドは `kilo-safe-rmdir` でゴミ箱送り。
+- 短い BuildDir `scratch/build/PS2Recomp_d09ce14`（最長パス
+  179 字）で `d09ce14_bisect_build2`（pid 6292・開始
+  17:23 JST・-Slug d09ce14_bisect_build2）を再投入。
+  status 1 回確認で FetchContent 通過・コンパイル進行中。
+  完了通知で exe 更新日時・サイズ・manifest を実確認する
+  まで判定しない。
+
+## §6.214 d09ce14 bisect ビルド 2 回目: 生成ヘッダー欠落と補完（2026-12-24）
+
+- `d09ce14_bisect_build2` は 6 分 48 秒で exit 1。
+  `ps2_recompiled_functions.h` の C1083 が全 part で発生。
+  worktree 準備時に `generated/*.cpp`（17 件）のみコピーし、
+  `.gitignore` 対象の生成物 3 件を漏らしていた:
+  `ps2xRuntime/include/ps2_recompiled_functions.h`・
+  `ps2_recompiled_stubs.h`・`src/runner/ps2_recompiled_functions.cpp`。
+- 現行ツリーから 3 件をコピーし `Get-FileHash` で全て
+  一致を確認。`d09ce14_bisect_build3`（pid 16480・
+  -Mode build・同 BuildDir `scratch/build/PS2Recomp_d09ce14`）
+  を再投入、status 1 回確認で running。
+
+## §6.215 d09ce14 bisect ビルド 3 回目: shadow ヘルパー依存と移植（2026-12-24）
+
+- `d09ce14_bisect_build3` は 1 分 57 秒で exit 1。現行生成物
+  （`generated/*.cpp`・`ps2_recompiled_functions.h` 等）が
+  `d09ce14` 以降に追加された shadow ヘルパー
+  （`Ps2ShadowLoad`／`Ps2ShadowSpill`／`SHADOW_GPR_*`／
+  `SHADOW_SET_GPR_*`・`cf561e1` 導入）・`runner/ggpo_nat.h`
+  （`d09ce14` 時点で未追跡の手書きファイル）に依存し、
+  578 件のコンパイルエラー。worktree の tracked ファイルは
+  clean のまま。
+- 移植（隔離 worktree のみ・本流未変更）:
+  現行 `ps2_runtime_macros.h` の shadow 節 85 行を
+  `d09ce14` 版の `#endif` 直前に挿入（`git diff --check`
+  通過）＋現行 `ggpo_nat.h`／`ggpo_nat.cpp` をコピー。
+  純粋なヘルパー定義追加のみで、実行時挙動は生成物の
+  影変換部分だけが使う。tracked 変更のため
+  `d09ce14_bisect_build4`（pid 14132・`-SkipVendorCleanCheck`
+  明示）は隔離実験としてのみ有効。完了通知で実確認する
+  まで判定しない。
+
+## §6.216 d09ce14 bisect ビルド 4 回目: ggpo_nat.cpp のリンク未解決（2026-12-24）
+
+- `d09ce14_bisect_build4` は 4 分 1 秒で exit 1。コンパイルは
+  全て通過し、リンクのみ失敗（`ggpoNat::configFromEnv`／
+  `modeName`／`resolve` の LNK2001）。`ggpo_nat.cpp` は
+  初回 configure 時に不在だったため `file(GLOB
+  CONFIGURE_DEPENDS)` のソース一覧に含まれていない。
+- `d09ce14_bisect_reconfigure`（pid 7668・`-Mode configure`）
+  で再 configure 中。完了通知後に `-Mode build` の
+  `d09ce14_bisect_build5` を投入する。exe 実確認まで
+  判定しない。
+
+## §6.217 二分特定の方法変更: 混ぜ構成禁止・env 切り分け優先（2026-12-24・ユーザー指示）
+
+- `d09ce14_bisect_build5` は `d09ce14` 手書き＋現行生成物＋
+  移植ヘルパーの混ぜ構成のため、結果は判定に使わない。
+  `background_build stop` 後も link.exe（pid 10212）が残存
+  したため直接停止し、部分 exe（2,097,152 B・17:39:41・
+  リンク未完了）を `kilo-safe-rmdir` で削除、混ぜ用
+  worktree は `git worktree remove --force` で除去。
+- 二分特定はその時点のコミットを丸ごとチェックアウトし、
+  その時点の生成物（またはその時点で再生成した生成物）
+  でビルドすること。混ぜた構成での判定は行わない。
+- env 切り分け可能な既定 ON は `PS2X_IOP_DELTA`・
+  `PS2X_LOAD_CHAIN_FINAL_REMAINDER`／`IOP_FINAL` のみ
+  （ETW 等は既定 OFF・shadow 段 1-3 は generator 焼き込み）。
+  前 2 項目は個別 run で除外済みのため、念のため全 OFF
+  同時 run `ki_envcut_alloff_104`（pid 18540・`ef3a601`
+  正典 exe・`-NoIopDelta -NoLoadChainFinal`）を投入。
+  残る疑い（generator 発行変更）は丸ごとチェックアウト＋
+  再生成の二分特定に回す。生成物の part 分割経路は未確認
+  のため、着手前に再生成手順の確認が必要。
+
+## §6.218 env 切り分け範囲の閉鎖と再生成二分特定の準備（2026-12-24）
+
+- `ki_envcut_alloff_104`（`ef3a601` 正典 exe・
+  `PS2X_IOP_DELTA=0`＋`PS2X_LOAD_CHAIN_FINAL_REMAINDER=0`＋
+  `PS2X_LOAD_CHAIN_IOP_FINAL=0`）: exit 0・3 分 23 秒。
+  scene trace は既定 ON run と同一（enum 2 @ frame 4499・
+  step p50 241-242µs）。f7850 49,760 B 正常・**f7900
+  2,328 B 純黒**で既定 ON 時と同一。env で切れる既定 ON
+  3 項目は黒化原因ではないと確定（env 切り分け範囲閉鎖）。
+- 残る疑い: `d09ce14` 以降の generator 発行変更
+  （shadow 段 1-3・direct-call emission・noinline・
+  pc store 省略・checkpointDue 直結）。env 切り分け不能。
+- 再生成パイプライン確認: `ps2_recomp` が 4 生成物
+  （`ps2_recompiled_functions.cpp`／`.h`／
+  `ps2_recompiled_stubs.h`／`register_functions.cpp`）を
+  出し、`docs/ai/tmp/split_parts.py` が 17 パートに分割
+  （template は関数範囲＋stub overlay のみ供給）、
+  `tools/analysis/generated_equiv_gate.py` が等価検査。
+  現行 HEAD で再現性を先に検証中（`recomp_head_build`・
+  pid 12848・短い BuildDir `scratch/build/recomp_head`）。
+  HEAD 再生成が live と等価でなければ、二分特定の
+  判定基準を再定義すること。
+
+## §6.219 ps2_recomp ビルド: fmt /utf-8 衝突と FMT_UNICODE=OFF（2026-12-24）
+
+- `recomp_head_build` は 3 分 50 秒で exit 1。fmt 12.1.0
+  の `/utf-8`（`FMT_UNICODE=ON` 既定）と PS2Recomp
+  ルートの `add_compile_options(/source-charset:utf-8)`
+  が cl D8016 で衝突。正典ツリーでは fmt コンパイル版
+  が未使用のため顕在化していなかった。
+- `tools/build/build_ps2_recomp.ps1`（移行先・元 `docs/ai/tmp/`）に
+  `-DFMT_UNICODE=OFF` を追加し、新規 BuildDir
+  `scratch/build/recomp_head2` で `recomp_head_build3`
+  （pid 11932）を再投入（configure 進行中）。
+  完了後に再生成＋`split_parts.py`＋
+  `generated_equiv_gate.py` で HEAD 再現性を判定する。
+
+## §6.220 キャプチャ経路の正しさ検証（ユーザー指示・2026-12-24）
+
+- 12/20 正常確認（`d09ce14` judge exe・load@800・target
+  9000・`default800_reconfirm_run.ps1`・f8000 タイマー 71）
+  は現行 diag と同一経路: `PS2X_ONLINE_CAPTURE_FRAMES`
+  → `PS2Runtime::step()` 境界で `pcsx2gs::snapshot`
+  （`ps2_runtime.cpp:8091-8105`）。CPU の `UploadFrame`
+  （`s_r013LastFrame`）経路ではない。snapshot は GS
+  ワーカーの作業キュー順序を待って DLL 側で実行
+  （`gs_pcsx2_backend.cpp:295-321`）。
+- 既知問題 KI-20261205-31: GPU authoritative で
+  vblank 12430 の adapter snapshot が黒になる一方で
+  12400／13700 は非黒＝タイミング依存の可能性。
+  現行 f7900 以降の黒化が実表示か snapshot のみか未確定。
+- 突き合わせ: `tools/rollback_gate/capture_xcheck_104.ps1`
+  （パース確認済み）を用意。2 seat・target 12000・
+  capture 7800-10000 で seat1 の `PCSX2 GS` 子ウィンドウを
+  `[r013:capture]` マーカー直後に PrintWindow
+  （`PW_RENDERFULLCONTENT`）で撮影し snapshot PNG と比較。
+  `recomp_head_build6` 完了後に投入（CPU 競合回避）。
+
+## §6.221 投入前機械検証 prelaunch_check の新設（ユーザー指示・2026-12-24）
+
+- `tools/build/prelaunch_check.ps1` を新設し、
+  `tools/build/vs_main_release_ltcg.ps1` の vendor clean
+  gate 直後に組み込み（失敗時は投入せず exit 1）。
+  機械検証のみで C++ 事前コンパイル（precheck）は復活
+  させない。検証項目: (1) ビルド配下最長パス 260 字未満
+  （実測＋FetchContent 予測パス） (2) 必須ファイル
+  （生成物 17 パート＋3 ヘッダー＋ggpo_nat.*＋third_party）
+  (3) cmake／vcvars64.bat／ninja（`-NeedNinja` 時）
+  (4) file(GLOB) 3 パターンと既存 build dir の照合で
+  再 configure 要否を検出 (5) 脚本パース＋予約変数
+  （`$pid` 等）への代入検出（`=` と `foreach ($x in)`）
+  (6) 生成物と手書きコードの同一コミット性: worktree は
+  `-GeneratedSourceDir` 必須・HEAD 一致＋ハッシュ一致。
+- 実証（全て exit 1 で即停止）: 長い BuildDir（266 字）／
+  生成物未コピーの `d09ce14` worktree（欠落 7 件＋
+  worktree 未宣言）／混ぜ構成宣言（手書き `d09ce14` vs
+  生成物 HEAD `ea776c2`）／`foreach ($pid in)` 脚本／
+  GLOB 陳腐化（追加 cpp 1 件）。正常系コントロール
+  （正典ツリー＋正典 BuildDir）は PASS。コミット
+  `77df9262`・push 済み。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除
