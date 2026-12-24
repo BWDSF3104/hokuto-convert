@@ -22,6 +22,11 @@ if ($m.generated.aggregate_sha256 -ne "11a334f2a4a490ace456eceb07785c3ae66914309
 if ($m.flagcheck -and -not $m.flagcheck.pass) { throw "flagcheck FAIL in sidecar manifest" }
 Write-Output "manifest OK vendor=$($m.vendor.head) generated=$($m.generated.aggregate_sha256)"
 
+# Pin the default configuration under test (ggpo_session.cpp: ggpoBaseInterval
+# default 60, baseDeltaEnabled default ON -> anchor interval min(60*2,32)=32).
+# Recorded in the summary so a diag run can never be misread as an N=10 run.
+$env:PS2X_GGPO_BASE_INTERVAL = "60"
+$env:PS2X_BASE_DELTA = "1"
 $env:PS2X_ONLINE_INPUT_LOG = "1"
 $env:PS2X_RDRAM_ANCHOR_DIAG = "1"
 $env:PS2X_PAGE_DIFF_DIRTY_PROBE = "1"
@@ -44,6 +49,8 @@ foreach ($seat in 1, 2) {
     $text = Get-Content -Raw -LiteralPath $errLog
     if ($text -notmatch "\[online\] loop end frames=$TargetFrames ") { throw "seat ${seat}: loop end frames=$TargetFrames missing" }
     $allLines += "===== seat ${seat} ====="
+    $allLines += "effective env: PS2X_GGPO_BASE_INTERVAL=$($env:PS2X_GGPO_BASE_INTERVAL) PS2X_BASE_DELTA=$($env:PS2X_BASE_DELTA) (anchor_interval expected 32)"
+    $allLines += Select-String -LiteralPath $errLog -Pattern '\[ggpo:cfg\] ' | ForEach-Object { $_.Line }
     $allLines += Select-String -LiteralPath $errLog -Pattern '\[ggpo:timing\] (step|save|load|step_window|step_window_resim) ' | ForEach-Object { $_.Line }
     $allLines += Select-String -LiteralPath $errLog -Pattern '\[rdram-anchor-diag\] ' | ForEach-Object { $_.Line }
     $allLines += Select-String -LiteralPath $errLog -Pattern '\[page-diff-dirty\] ' | ForEach-Object { $_.Line }

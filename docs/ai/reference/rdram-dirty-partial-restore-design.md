@@ -1,5 +1,15 @@
 # rdram dirty ページ部分復元 設計具体化（2026-12-24・未実装）
 
+> **現状注記（2026-12-24 外部レビュー対応）**: 本書は実装前の設計時点の
+> 記録。下記の通り実装済み: nested `6d76415`（`PS2X_LOAD_DELTA_PAGES`・
+> 既定 OFF・judge 投入済み）。条件 1 の書き込み網羅監査は
+> `rdram-dirty-audit-report.md` §1 で完了、条件 2 のフォールバックは
+> 計数付きで実装、anchor 寿命の実測診断（`PS2X_RDRAM_ANCHOR_DIAG`）で
+> stale load 96% を確認し load 後の base bitmap 再基準化で対処。
+> 検証手順 1 の precheck は廃止され judge 直行。行番号
+> （`ps2_runtime.cpp:7535` 等）は実装後の編集でずれがある
+> （現行: `saveState` ~6989・`loadStateBaseDiff` ~7905）。
+
 depth 2 解消（load ≤ 3,539µs）を単独で埋められる唯一の項目（`depth-budget-table.md`）。
 dirty 率の実測までは寄与を主張しない。
 

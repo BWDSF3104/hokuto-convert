@@ -32,8 +32,9 @@
   始まるため、STUN レスポンスを GGPO の Udp::OnLoopPoll が消費する
   リスクも窓の内側では発生しない。
 - 複数サーバ照会で観測ポートが一致すればポート保存型（full／restricted
-  cone）と判定、不一致なら **Symmetric NAT** と判定しホールパンチを
-  断念する（§3.3）。
+  cone）と判定、不一致なら **宛先依存 mapping の疑い**（Symmetric NAT
+  の証拠だが断定ではない）としてホールパンチを断念する（§3.3）。
+  ログは `dest_dependent=1`（`ggpo_stun.h` の `destinationDependent`）。
 - 失敗（タイムアウト／到達不能）時は UPnP フォールバック（§3.3）。
 
 ## 3. ホールパンチング手順
@@ -47,6 +48,34 @@
 - ペイロード: JSON `{senderId, seat, port, externalIp, externalPort, natType}`。
   seat はクライアント宣言（既存の seat 交渉設計と整合）。
 - 送信は STUN 完了後。受信は購読直後から（retain で後着も即取得）。
+
+#### 3.1.1 公開 broker での認証・replay 排除（2026-12-24 外部レビュー対応・設計追加・未実装）
+
+公開 broker（HiveMQ 等）は per-room ACL を保証しないため、RoomId は
+識別子にすぎない。以下のクライアント側認証を必須とする:
+
+- **Room secret**: 接続コードとは別に、ホストが生成する 16 バイト
+  （128 bit）以上のランダム値。参加側はコード交換時に secret を
+  受け取る（コード自体に含めない）。secret はペイロードに平文で
+  送らない。
+- **HMAC**: ペイロード JSON（`senderId, seat, port, externalIp,
+  externalPort, natType`）＋ `nonce` ＋ `timestamp`（Unix 秒）を
+  HMAC-SHA256 で署名し、`sig` フィールドで送信する。受信側は
+  secret で再計算して照合する。
+- **nonce・有効期限**: nonce は送信ごとに一意（64 bit 乱数＋
+  senderId）。受信側は `timestamp` が ±60 秒以内かつ nonce 未使用
+  の場合のみ受理し、使用済み nonce はセッション中キャッシュする
+  （replay 排除）。期限切れ・nonce 重複は破棄し `[nat:mqtt]` に
+  記録する。
+- **retain 削除**: セッション終了／失敗時は同トピックへ空ペイロード
+  の retain publish で自分のエントリを削除する（stale endpoint の
+  残留防止）。削除失敗時は `[nat:mqtt]` に記録する。
+- **脅威モデル**: HMAC は endpoint スプーフィング（他人の retain
+  上書きによる誘導）を防ぐ。公開 broker での機密性（IP:port の
+  盗聴）は保証しない — 設計の既知の制約として明記する。
+- 検証: ローカル broker（mosquitto ローカル）で署名照合・期限外
+  破棄・nonce 重複破棄・retain 削除を単体検証する。public broker
+  への接続はしない（§9 の方針と整合）。
 
 ### 3.2 同時送信とリトライ
 
@@ -78,7 +107,7 @@
 | 1 | `src/lib/ggpo/network/udp.h:52`（`_socket`・protected） | accessor 追加 | `SOCKET GetSocket() const { return _socket; }`（~2 行） |
 | 2 | `src/lib/ggpo/backends/p2p.h:60`（`Udp _udp;`） | accessor 追加 | `SOCKET GetSocket() const { return _udp.GetSocket(); }`（~2 行・public セクションへ配置） |
 | 3 | `src/lib/ggpo/ggpo.cpp`（session→backend 経路） | 経路追加 | session から `Peer2PeerBackend*` を取り `GetSocket()` を返す実装（~5–10 行） |
-| 4 | `src/include/ggponet.h:39`（opaque `GGPOSession`） | 公開 API 宣言 | `GGPO_API SOCKET ggpo_get_socket(GGPOSession *session);`（~2–5 行・Windows は `SOCKET`、他プラットフォームは `int`） |
+| 4 | `src/include/ggponet.h:39`（opaque `GGPOSession`） | 公開 API 宣言 | `GGPO_API uintptr_t ggpo_get_socket(GGPOSession *session);`（~2–5 行・Windows の `SOCKET` は `UINT_PTR` のため `int` への切り詰めは禁止。`<stdint.h>` 追加） |
 
 - runner 側は公開ソケットを使って STUN クライアント（runner 内実装・
   RFC 5389 の Binding のみ）を送受信する。GGPO 内部に STUN を実装する
@@ -96,7 +125,7 @@ env `PS2X_NAT_LOG=1`（既定 OFF・ゼロオーバーヘッド）。1 行 1 事
 
 | 行 | 内容 |
 |---|---|
-| `[nat:stun]` | サーバ／観測 IP:port／複数サーバ照会の一致結果／Symmetric NAT 判定 |
+| `[nat:stun]` | サーバ／観測 IP:port／複数サーバ照会の一致結果／宛先依存 mapping の疑い（`dest_dependent`） |
 | `[nat:mqtt]` | broker 接続／購読・送信トピック／retain 受信／自己識別スキップ |
 | `[nat:punch]` | target 外部 IP:port／ダミーパケット数／sync 結果（RUNNING 到達可否） |
 | `[nat:upnp]` | gateway 取得／外部 IP／マッピング結果（外部:内部ポート）／失敗理由 |
@@ -121,7 +150,7 @@ env `PS2X_NAT_LOG=1`（既定 OFF・ゼロオーバーヘッド）。1 行 1 事
   upstream 追従方針。
 - C++ MQTT クライアントの選定（軽量実装の自前実装／mosquitto C 等）。
 - MQTT broker の選定（パブリック HiveMQ／自前）。
-- Symmetric NAT 検出時の挙動（UPnP 自動試行の可否）。
+- 宛先依存 mapping の疑い（`dest_dependent`）時の挙動（UPnP 自動試行の可否）。
 - 実 NAT 環境での検証時期と firewall 承認。
 
 ## 8. 実装計画（env ゲート既定 OFF・段階投入）
@@ -138,7 +167,7 @@ env `PS2X_NAT_LOG=1`（既定 OFF・ゼロオーバーヘッド）。1 行 1 事
 ## 9. 検証計画（loopback／LAN 可能な範囲のみ）
 
 - STUN: ローカル mock STUN サーバで Binding パース＋複数サーバ照会
-  （Symmetric 判定ロジック）を単体検証。**実 STUN サーバへは接続しない**。
+  （宛先依存 mapping の疑いロジック）を単体検証。**実 STUN サーバへは接続しない**。
 - MQTT: ローカル broker（mosquitto ローカル）で retain 交換を検証。
   **public broker へは接続しない**。
 - ホールパンチ: loopback 2 プロセスでダミーパケット＋RUNNING 到達を検証

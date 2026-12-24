@@ -1,5 +1,14 @@
 # 次候補判定（2026-12-24・verify ON r2 実測後）
 
+> **現状注記（2026-12-24 外部レビュー対応）**: 本判定は verify ON r2
+> 時点の記録。後段で superseded: 判定 1 の rdram dirty 部分復元は
+> 監査完了後 nested `6d76415` で実装（既定 OFF・judge 投入済み・
+> `rdram-dirty-audit-report.md` §4.3・タスク §6.191）・判定 3 の
+> FINAL_REMAINDER／IOP_FINAL は既定 ON 化（nested `81a52f9`・
+> タスク §6.187）。判定 2 の remainder ~76µs は当該 run の内訳値で、
+> `load-decomp` 分解の remainder ~548µs（IOP restore 主因）と
+> 計測区間が異なるため混同しないこと。
+
 実測（`load_decomp_verify_on_r2`・nested `c8bfb94`・generated `11a334f2…`）:
 `rdramMemcpy` avg 3,045／2,896µs（支配項）、`remainder` avg 80／73µs、
 `delta pages avg` 3、`baseSkip n=0`、step_window p50 202／203µs。

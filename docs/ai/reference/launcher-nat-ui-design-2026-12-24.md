@@ -168,6 +168,31 @@ settings.ini 管理）／`tools/run/online_seat_launch.ps1`。
 | UPnP の自動試行 | Symmetric 検出時に自動／手動ボタン | **自動試行** | ルータ設定不要の方針を維持・失敗時に手動へ誘導 |
 | MQTT ライブラリ | 自前軽量実装／mosquitto C | 未決定（判断点） | 依存重さと保守コストのトレードオフ・NAT 実装側の判断点と共通 |
 
+## 8. 着手確認（2026-12-24・既存ランチャーとの齟齬）
+
+実査で判明した実装前提の齟齬（設計 §2 の前提と現行実装の差）:
+
+- **旧 NAT env 名が現行**: `Launcher.cs:215-219` は
+  `PS2X_GGPO_NAT=auto`／`PS2X_GGPO_NAT_SERVER`／`PS2X_GGPO_ROOM`
+  （rendezvous 仲介サーバ方式）・`DesiredIni`（257-259）も
+  `nat.mode=auto/off` のみ。設計 §2.1 の `PS2X_GGPO_NAT_MODE=punch`
+  等は未導入。`ggpo_session.cpp:689` の STUN フックは新 env のみ
+  を読むため、現行ランチャーからは punch には到達しない。
+  `ggpo_nat.cpp`（旧方式）の廃止も未実施。
+- **GUI は runner ログを回収しない**: `Launcher.cs:606`「Logs:
+  none in GUI mode; use CLI for log capture」。§1.4 の log テール
+  方式は GUI 側に err log ファイル回収／プロセス出力リダイレクトを
+  新設する前提（設計の前提修正・実装計画 §2 に追加要）。
+- **settings.ini の新キーは未導入**: `nat.stun_servers`／
+  `nat.broker` は `Launcher.cs`／`ps2_settings.cpp` のどちらにも
+  未登録。`ps2_settings.cpp:55-57` は旧 `nat.mode/server/room` のみ。
+- `PS2X_NAT_LOG` は presence 判定（`ggpo_session.cpp:722`・値で
+  なく存在で有効）。設計 §2.3 の「=1 のときのみ」は実挙動と
+  厳密には異なる（無害だが契約文言の修正候補）。
+
+本節は設計の前提確認のみで、実装は未着手（設計確定・ユーザー
+判断後）。
+
 ## 7. 主線との関係
 
 - 本設計は UI 設計のみで、NAT 実装側（STUN stage 1–2 完了済み）・

@@ -4,6 +4,18 @@
 実 GGPO では復元後に D フレームの再実行＋現在のフレーム 1 回＝ `(D+1) × (step + save)`
 に load を加える。harness burst は load ＋ D 回の再実行のみを計測する
 （`main.cpp:595-613`）ため、harness burst p50 とモデルは `(step + save)` 1 回分だけ違う。
+> **現状注記（2026-12-24 外部レビュー対応・コード実査）**: `(D+1)` の
+> 前提は未検証。harness は load ＋ D 回の `(step + save)` を計測
+> （`main.cpp:605-610`・save 込み）・GGPO の `onAdvanceFrame` は
+> 1 step／advance で D 回の再実行＋各 advance 後の save に対応する。
+> 両者とも計測対象の step+save 回数は D 回で一致する見込みであり、
+> 1 回分の差はコード上確認できない（GGPO core の advance 呼び出し
+> 回数の実測待ち）。harness の anchor 間隔は `kAnchor=32` 固定
+> （`main.cpp:525`）で、GGPO 既定（base_interval 60・BASE_DELTA ON
+> で anchor `min(60*2,32)=32`）の anchor 間隔と一致する。差分は
+> baseDiff 交互保存（GGPO のみ）・ring 128 vs 64・harness delta
+> load が全 delta で remainder を復元する点（GGPO は
+> FINAL_REMAINDER で中間 delta を省略）にある。
 正典モデル: (a) `(D+1) × (step + save) ≤ 16,670µs`（load 除外）／
 (b) `load + (D+1) × (step + save) ≤ 16,670µs`（load 包含）。
 算出: `python docs/ai/tmp/depth_recalc.py`。

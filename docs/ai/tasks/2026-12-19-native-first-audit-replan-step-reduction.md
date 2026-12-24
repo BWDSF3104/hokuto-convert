@@ -1779,6 +1779,130 @@ harness は pass=true・frames=1200・first_mismatch_frame=-1・load_failed=fals
   delta／`rb-harness-full-114` full で baseline（d8 17,131.5µs）と
   同プロファイル比較する。
 
+## §6.192 rdram dirty 部分復元実装（nested `6d76415`・既定 OFF・ユーザー承認済み）
+
+- ユーザー指示（2026-12-24）で実装承認。前提条件 3 件充足済み
+  （書き込み網羅・anchor 寿命 p50 31／p95 38 saves・dirty 率 1.54%）。
+- 実装（`PS2X_LOAD_DELTA_PAGES`・presence・既定 OFF・5 ファイル・
+  152 insertions）: baseDiff save は base bitmap を**非消費で読むだけ**
+  で dirty ページを保持（PAGE_DIFF_BASE の消費方式と異なり、load
+  介入後も union が崩れない）・full base save／full load／baseDiff
+  適用後に base bitmap を再基準化（stale load ~96% を吸収）・
+  `PS2X_RDRAM_DIRTY=0`／`PS2X_PAGE_DIFF_BASE` 併用時は full save へ
+  フォールバック（`fallback n` 計数）・`[rdram-dirty-pages]` 統計出力。
+  既定経路は env 未設定で byte-identical（bool 分岐のみ）。
+- precheck は廃止（2026-12-24 最終指示）→ `delta_pages_judge`
+  （vendor `6d76415`・`unified-release-ltcg-judge-114`・precheck-114
+  PASS）を直行投入。コンパイルエラー時は修正して再投入する。
+  次: manifest 照合 → harness delta/full（既定構成・OFF）→
+  `PS2X_LOAD_DELTA_PAGES=1` の 2-seat verify（決定論 mismatch=0）→
+  load 実測で純削減量を確定。既定化は検証報告後に別途判断。
+
+## §6.193 AGENTS.md 編集頻度制限（恒常指示・2026-12-24 12:54 JST）
+
+- ユーザー指示（2026-12-24・12:54 実測: AGENTS.md 編集で prompt cache
+  全無効化・文脈全量（約 38 万トークン）の読み直しが約 7 分・cache
+  read 0）: AGENTS.md（グローバル・プロジェクトとも）の編集は
+  セッション中に頻繁に行わないこと。
+- 運用: AGENTS.md への記録が必要な事項は、まずタスクファイル等の
+  通常文書へ記録し、AGENTS.md 本体への反映は relay の区切り等、
+  読み直しコストを払ってよいタイミングにまとめること。緊急で即反映
+  が必要な場合のみ、コストを承知で編集し、編集は 1 回にまとめること。
+- 本指示自体の AGENTS.md への記録も次回 relay 時まで行わないこと。
+
+## §6.194 外部レビュー（公開 HEAD `c6a0ab32` 時点）への対応（2026-12-24）
+
+各項目を実物で検証した結果。AGENTS.md は未編集（記録は本ファイルと
+reference 文書のみ）。
+
+1. **anchor 診断の実効条件 — 対応中（脚本修正済み・再測待ち judge）**。
+   レビュー前提の誤り: `PS2X_BASE_DELTA` は既定 OFF ではない
+   （`ggpo_session.cpp:212-224`・2026-12-20 既定 ON）。`PS2X_GGPO_BASE_INTERVAL`
+   既定 60（`:235-244`）× `anchor = min(baseInterval*2, 32)`（`:226-229`）
+   で anchor 間隔 32 は既定 N=60 の正しい挙動。`rdram_anchor_diag_verify_114.ps1`
+   は env を固定していなかったため、N=60・BASE_DELTA=1 を明示固定し
+   `[ggpo:cfg]`（`anchor_interval`／`base_delta` 追加・`ggpo_session.cpp:643`）
+   と実効 env を summary に記録する形に修正。N=60 再測は judge 完了後。
+2. **sparse base 復元チェーン — 対応中（実査済み・不足明記・検証追加）**。
+   `onLoadGameState`（`ggpo_session.cpp:1611-1709`）は世代 ID ではなく
+   frame 隣接辿り（`findState(base--)` で最寄りの full anchor まで降り、
+   各 frame を順に適用）。baseDiff は full anchor と交互保存
+   （`_pageDiffBaseCount % 2`・`:1311-1319`・union は直前 base 以降の
+   書き込みで、frame 隣接適用のため冪等）。親 anchor が ring から
+   消えた場合は **fallback なし**で load 失敗（`:1635-1642`・ring
+   128 slot／深度予算 ≥70 で実用上は回避）。dirty bitmap 再基準化は
+   実装済み（baseDiff save は非消費・`:7012-7022`、load 後に base
+   bitmap クリア・`ps2_runtime.cpp:7933-7936`／full load `:7573-7577`）。
+   検証追加: harness `PS2X_RB_HARNESS_BASEDIFF`（交互保存＋baseDiff
+   適用）＋`PS2X_RB_HARNESS_DEEP_BACK`（3 世代遡り load 後の forward
+   再実行・hash 照合）・`run_rb_harness_114.ps1` に `-BaseDiff`／
+   `-DeepBack`。実行は judge 完了後（`PS2X_LOAD_DELTA_PAGES=1` 必須）。
+3. **測定整合 — 対応中（説明・計測分割実装済み・実測待ち judge）**。
+   harness burst は load ＋ D 回の `(step + save)`（`main.cpp:605-610`・
+   save 込み）・GGPO は `onAdvanceFrame` 1 step／advance で D 回。
+   `(D+1)` 前提はコード上未検証。harness anchor は `kAnchor=32` 固定
+   （`main.cpp:525`）で GGPO 既定 anchor 32 と一致。d8 差の主因は
+   harness delta load が全 delta で remainder を復元するのに対し
+   GGPO は FINAL_REMAINDER で中間 delta を省略すること
+   （`ggpo_session.cpp:1672`・`loadStateDelta` 既定 `applyRemainder=true`）。
+   p95／p99 は JSON 出力済みだが値の記録は .114 上の JSON のみで
+   本地未転記。harness に load／step+save 分割と `by_chain`（0／1-8／
+   9-31／32+）集計を追加し、同一 judge exe での実測は judge 完了後。
+4. **per-PC 計測カバレッジ — 対応済み（証拠）**。`EeScheduler.cpp:1648-1697`:
+   scheduler entry の 1／61 サンプリング・共有 exclusive stack による
+   ネスト除外・exclusive time 集計（`PS2X_PERF_PC_TIME_EXCL` 既定 OFF）。
+   `EeDispatcherTransfer` は transfer 先の entry で計測される扱い。
+5. **NAT — 対応中（コード・設計修正済み・GGPO 再ビルド待ち）**。
+   socket 公開 API を `uintptr_t` 化（`tools/net/ggpo-socket-expose.patch`・
+   `<stdint.h>` 追加・`(int)` キャスト除去、runner `ggpo_stun::query`
+   も `uintptr_t` 化）。STUN 判定を `destinationDependent`／
+   `dest_dependent=` に改名し「宛先依存 mapping の疑い」と明記。
+   MQTT 認証（room secret 16B+／HMAC-SHA256／nonce＋±60 秒期限／
+   retain 削除／replay 排除）を `nat-hole-punch-implementation-design-2026-12-24.md`
+   §3.1.1 に設計追加（未実装）。GGPO.dll 再ビルド＋third_party 差し替えは
+   judge 完了後。
+6. **ドキュメント整合 — 対応済み**。`rdram-dirty-partial-restore-design.md`・
+   `next-candidate-decision-2026-12-24.md`・`depth-budget-table.md`・
+   `rdram-dirty-audit-report.md` に現状注記を追記（実装済み／既定化／
+   `(D+1)` 未検証・anchor 32 一致）。本文の歴史記録は書き換えず注記のみ。
+
+## §6.195 delta_pages_judge PASS と後続投入順序（2026-12-24）
+
+- `delta_pages_judge`（vendor `6d76415`・profile
+  `unified-release-ltcg-judge-114`）完了: `buildExit=0`／`runExit=0`・
+  exe 58,842,624 B（13:42:04 JST）・manifest vendor
+  `6d76415379...`・generated `11a334f2...`・flagcheck PASS
+  （/GL・/LTCG・AVX2・fp:fast）。判定 PASS。
+- 既定 OFF ゲートとして `deltapages_off_delta`／`deltapages_off_full`
+  （`rb-harness-finalremainder-delta/full-114`）を投入済み。
+- 並行作業完了: GGPO `uintptr_t` パッチ再生成（`git apply --check`
+  素の適用 OK）＋再ビルド（exit:0・`ggpo_get_socket` エクスポート確認）
+  ＋third_party 差し替え（`ggponet.h` `84B955DE...`・`GGPO.dll`
+  `606B9D4C...`）。nested `c867d75`（harness 分割／BASEDIFF／
+  DEEP_BACK・STUN `destinationDependent`・`[ggpo:cfg]` 実効間隔）。
+- 次投入順序（harness 完了通知後・計測汚染回避）: (1) `c867d75`
+  judge → (2) `load-delta-pages-verify-114`（2-seat・ON）→
+  (3) `rb-harness-deltapages-delta-114`／`rb-harness-deltapages-deep-114`
+  （BASEDIFF・DEEP_BACK=32）→ (4) `rdram-anchor-diag-verify-114`
+  （N=60 固定再測）。
+
+## §6.196 既定 OFF ゲート PASS・c867d75 judge 投入（2026-12-24）
+
+- `deltapages_off_delta`（`rb_harness_finalremainder_delta1.json`）:
+  `pass=true`・`first_mismatch_frame=-1`・`load_failed=false`・count
+  10/9/9/9・p50 d1 7,723.2／d2 9,893.1／d4 12,649／d8 17,641.6µs
+  （p95 d8 19,098µs）。
+- `deltapages_off_full`（`rb_harness_finalremainder_delta0.json`）:
+  同様に PASS・p50 d1 5,462.1／d2 10,435.3／d4 18,134.4／
+  d8 33,991.8µs（p95 d8 35,856.1µs）。
+- p50 は `81a52f9` 基準（delta d8 16,949.5／full d8 32,839µs）比
+  +3〜4% だが、2 件を .114 で並行実行したため計測汚染の可能性が
+  ある。決定論ゲート（本投入の目的）は両モード PASS。
+- `deltapages_harness_judge`（nested `c867d75`・harness 分割／
+  BASEDIFF／DEEP_BACK・STUN `destinationDependent`）を投入済み。
+  完了後: `load-delta-pages-verify-114` → `rb-harness-deltapages-delta-114`
+  → `rb-harness-deltapages-deep-114` → `rdram-anchor-diag-verify-114`。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除
