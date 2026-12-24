@@ -1,0 +1,60 @@
+diff --git a/src/include/ggponet.h b/src/include/ggponet.h
+index f814607..6ff3bac 100644
+--- a/src/include/ggponet.h
++++ b/src/include/ggponet.h
+@@ -326,6 +326,12 @@ GGPO_API GGPOErrorCode __cdecl ggpo_start_session(GGPOSession **session,
+                                                   int input_size,
+                                                   unsigned short localport);
+ 
++/* Returns the UDP socket the session is bound to, so the host can run
++ * STUN on the same socket (shared-socket STUN). Additive; no effect on
++ * session behaviour. Only valid for peer-to-peer sessions. The socket
++ * handle is returned as int (fd on POSIX, SOCKET value on Windows). */
++GGPO_API int __cdecl ggpo_get_socket(GGPOSession *session);
++
+ 
+ /*
+  * ggpo_add_player --
+diff --git a/src/lib/ggpo/backends/p2p.h b/src/lib/ggpo/backends/p2p.h
+index f400f83..f1cbcd2 100644
+--- a/src/lib/ggpo/backends/p2p.h
++++ b/src/lib/ggpo/backends/p2p.h
+@@ -33,6 +33,8 @@ public:
+    virtual GGPOErrorCode SetDisconnectTimeout(int timeout);
+    virtual GGPOErrorCode SetDisconnectNotifyStart(int timeout);
+ 
++   SOCKET GetSocket() const { return _udp.GetSocket(); }
++
+ public:
+    virtual void OnMsg(sockaddr_in &from, UdpMsg *msg, int len);
+ 
+diff --git a/src/lib/ggpo/main.cpp b/src/lib/ggpo/main.cpp
+index 01b6e6a..b047064 100644
+--- a/src/lib/ggpo/main.cpp
++++ b/src/lib/ggpo/main.cpp
+@@ -35,6 +35,12 @@ ggpo_logv(GGPOSession *ggpo, const char *fmt, va_list args)
+    }
+ }
+ 
++int
++ggpo_get_socket(GGPOSession *session)
++{
++   return (int)(((Peer2PeerBackend *)session)->GetSocket());
++}
++
+ GGPOErrorCode
+ ggpo_start_session(GGPOSession **session,
+                    GGPOSessionCallbacks *cb,
+diff --git a/src/lib/ggpo/network/udp.h b/src/lib/ggpo/network/udp.h
+index be9d975..9400077 100644
+--- a/src/lib/ggpo/network/udp.h
++++ b/src/lib/ggpo/network/udp.h
+@@ -42,6 +42,8 @@ public:
+    
+    void SendTo(char *buffer, int len, int flags, struct sockaddr *dst, int destlen);
+ 
++   SOCKET GetSocket() const { return _socket; }
++
+    virtual bool OnLoopPoll(void *cookie);
+ 
+ public:

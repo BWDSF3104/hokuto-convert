@@ -105,6 +105,7 @@ PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉�
 ### ビルド実行経路の使い分け（heavy / normal）
 
 - **ビルドはすべて `background_build.ps1 start` 経由で実行する（増分・短時間を問わず。ユーザー指示 2026-12-11）**: `ninja_main_dev_noltcg.ps1`・`cmake --build`・MsBuild 等のビルドコマンドを agent の bash フォアグラウンドで直呼びしない。「短時間だからフォアグラウンドでよい」という例外はない。根拠: 2026-12-11 に増分ビルドをフォアグラウンド直呼びし、シェルツールタイムアウト（420s）でビルドごと強制終了され半完成状態になった（long-running run への「turn を保持しない」条は run 用でも同様に build へ拡張）。
+  - **例外（2026-12-24 ユーザー指示・precheck のみ）**: 見込み 2 分以内の precheck 級の短い確認（dev 増分コンパイル・syntax check・`py_compile`・PowerShell パース等）は bash ツールで同期実行し、結果を即受け取る。バックグラウンド投入も完了通知も発生させない。2 分超の見込みは従来どおり `background_build.ps1 start`。判定基準・例外の扱いは `docs/ai/rules/precheck-sync-execution.md`。
 - **長時間 build の前には高速事前チェックを必ず通す**（ユーザー指示 2026-12-18・標準手順・例外ではない — ルール正典は global AGENTS.md「ビルド監視と並行作業」）: C++ 変更＝対象 TU の syntax check / compile-only（dev 増分 `tools/analysis/r004/ninja_main_dev_noltcg.ps1 -Mode build`・link 不要）、スクリプト変更＝PowerShell パース確認 / Python `py_compile` 等の構文確認。見つかったエラーは修正して再チェックし、通ってから本 build へ進む。報告には実施有無・結果・本 build との所要時間の対比を含める。事例と詳細: `docs/ai/decisions/2026-12-18-build-fast-precheck.md`。
 - ヘビービルド（**Strata を止めて回す** — 停止理由＝**RAM 確保**: Strata 稼働中に RAM を削ぐ重い並列コンパイルを回らない）: フル／クリーンビルド、ビルド時間そのものを計測するビルド、巨大 TU を含む大量ステップ、見込み 10〜15 分超。**ランナーのパフォーマンス診断目的で Strata を止めない** — Strata の有無はランナー性能と関係なく、止めても計測は正確にならないのに常駐の効用を失う。
 - 通常ビルド（Strata を生かしたまま）: 増分ビルド、ランナー実行、jump-in 単点サイクル（1 件追加 → 増分ビルド → 採取 run）を回す。

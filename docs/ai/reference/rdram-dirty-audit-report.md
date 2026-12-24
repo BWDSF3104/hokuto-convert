@@ -65,6 +65,48 @@
   probe 自体の計数は非破壊読み取り（`noteFullBase` は計数のみ・
   `:6903-6910`）で復元挙動には影響しない。
 
+### anchor 寿命診断の初回実測（2026-12-24 11:00 JST・nested `f2e076f`・`anchor_diag_verify`）
+
+- 投入: `anchor_diag_judge`（manifest OK・vendor `f2e076f`・generated
+  `11a334f2…`・exe 58,832,384B）→ `rdram-anchor-diag-verify-114`
+  （`state=done`・runExit=0・両 seat loop end frames=8500）。
+- **stale load（有効）**: full load 60 回／seat のうち seat1 57 回・
+  seat2 58 回で base bitmap に未消費ページが残存（dirty ページ平均
+  seat1 133／seat2 280 ページ）。PAGE_DIFF_BASE tracking が OFF のため
+  load 時に再基準化されず、チェーンが切れた状態で次の baseDiff save が
+  走る頻度が高い。anchor 寿命の未確定要因（§3・§6.155 失敗分類）として
+  実測で裏付けられた。anchor 経験 fullBase は seat1 47／101・seat2 48／100
+  （約 47% の anchor が寿命中に load を経験）。
+- **dirty 率の再確認**: seat1 rate 1.483%（n=101・avg 121）／seat2
+  1.497%（n=100・avg 122）— §4 の 1.54%／1.57% と整合。
+- **lifetime／loadAge は測定不能（診断バグ）**: 全サンプル 0 で出た。
+  原因: delta save は `saveState` ではなく `saveStateDelta` を通るため
+  save カウンタに拾われていなかった。修正版（`saveStateDelta` でも
+  noteSave・nested `96d3d2e`）で再測定した（下記）。
+
+### anchor 寿命分布の確定記録（2026-12-24 11:42 JST・nested `96d3d2e`・`anchor_diag2_verify`）
+
+- 投入: `anchor_diag2_judge`（manifest OK・vendor `96d3d2e`・generated
+  `11a334f2…`・exe 58,832,384B）→ `rdram-anchor-diag-verify-114`
+  （`state=done`・runExit=0・両 seat loop end frames=8500）。
+- 寿命（full base save 間の intermediate save 数・n=96／seat）:
+  seat1 avg=31.09・min=0・**p50=31**・**p95=38**・max=42／
+  seat2 avg=31.03・min=3・**p50=31**・**p95=37**・max=42。
+  Every=32 の full base 周期と整合する。anchor 経験 load は
+  seat1 23／97・seat2 23／97（約 24%）。
+- load 時 anchor 年齢（save 数）: seat1 n=26・avg=15.19・min=0・
+  p50=13・p95=30・max=30／seat2 n=24・avg=15.71・min=0・p50=16・
+  p95=30・max=31。load は anchor 寿命の中央付近で発生する。
+- stale load（load 時に base bitmap 未消費ページ残存・tracking OFF）:
+  seat1 26／27・seat2 24／25（約 96%）・dirty ページ平均
+  seat1 288／seat2 491。**チェーン切断頻度はほぼ全 load** である。
+  ただし §5 設計（full load での base bitmap 再基準化）はこれを
+  8,192B memset で吸収するため、切断時の追加コストは再基準化
+  スキャン程度であり、full memcpy へのフォールバックは anchor
+  欠落時（初回 load 等・定常では発生しない）のみ。
+- dirty 率の再確認: seat1 1.54249%（n=97・avg 126）／seat2
+  1.54262%（n=97・avg 126）— §4 と完全整合。
+
 ### 記録コスト見積もり（実査ベース）
 
 - **base bitmap 記録**（`ps2_memory.h:144-151`）: 書き込み 1 件ごとに
@@ -88,11 +130,45 @@
   コストは診断 ON のみ。常時コストはページ単位コピーのループと
   8,192B スキャンに限る。
 
-## 4. 期待効果（probe 実測後に確定・現時点の推定と判定式のみ・2026-12-24）
+## 4. 期待効果（probe 実測確定・2026-12-24 09:33 JST）
 
-dirty 率の実測は未実施のため、ここでは推定と判定式だけを記録し、
-効果を主張しない。確定は probe 実測（`PS2X_PAGE_DIFF_DIRTY_PROBE`・
-nested `0b68d84`）後に行う。
+### probe 実測確定記録（`pagediff_dirty_verify`・judge `0b68d84`）
+
+- 投入: `pagediff-dirty-judge`（manifest OK・vendor `0b68d84`・generated
+  `11a334f2…`・exe 58,824,704B・flagcheck PASS）→
+  `pagediff-dirty-verify-114`（`state=done`・09:33:49 JST・runExit=0・
+  両 seat loop end frames=8500・`summary.txt` 1,037B）。
+- 実測（`[page-diff-dirty] fullBase`）:
+  - seat1: n=97・dirty_pages avg=126・**rate=0.0154249（1.54%）**
+  - seat2: n=95・dirty_pages avg=128・**rate=0.0157406（1.57%）**
+- 判定: probe は生産値の上限（§3 の過大推定バイアス）であり、
+  上限値でも 30% の約 1/20。**生産 interval の dirty 率も < 30% と断定できる**。
+  判定式の dirty_rate には上限値 1.57% を用いる。
+- 同条件の load avg は seat1 3,385µs／seat2 3,313µs（FINAL_REMAINDER
+  既定 ON と整合）・step p50 203／206µs。
+- 期待効果の確定評価: `T_load_new ≒ 3,385 - 2,900 × (1 - 0.0154) +
+  T_page_loop ≒ 3,385 - 2,855 + T_page_loop`。ページループ
+  （8,192B スキャン＋dirty ページ × 4,096B memcpy）は rdram memcpy
+  全量（32MB）比で桁違いに小さいため、**load は ~3,400µs から
+  ~600µs 台への削減が見込まれる（推定・実装後 ON vs OFF の load p50
+  比較で確定する）**。ただし dirty 部分復元は anchor 寿命
+  の確定（診断未実施）が前提条件として残るため、実測だけで実装を
+  開始しない（§5 前提条件 2）。
+- **純削減見込みの確定（anchor 寿命診断後・2026-12-24）**: anchor
+  寿命は avg 31 saves（p50 31・p95 38）で確定し、load 時年齢は
+  avg ~15 saves。load 後 dirty ページ数は寿命比で約半分（~60 ページ
+  規模）となる見込み。観測・記録コストは byte store／ページ＋
+  8,192B スキャン（§3）で無視できるオーダー、anchor 再基準化は
+  load 時 8,192B memset（~1µs）、full memcpy フォールバックは
+  anchor 欠落時（初回 load のみ・定常では 0%）。したがって
+  **純削減見込みは rdram memcpy ~2,900µs に対して ~2,800µs／load**
+  （ページループ・再基準化・記録コスト差し引き後）。depth 8 delta
+  残差（harness p50 16,949.5µs・~280µs 超過）は load 削減だけで
+  十分に埋まる見込み。full モードは baseDiff save が存在しないため
+  寄与は ~0（full は full save × D が支配・別途の削減対象）。
+  前提条件 2（anchor 寿命診断）は本記録で充足した。
+
+以下は実測前の推定・判定式の記録（実測で上書き確認済み）。
 
 ### 推定（根拠・未実測）
 

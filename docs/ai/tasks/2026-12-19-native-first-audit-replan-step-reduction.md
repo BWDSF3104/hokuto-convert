@@ -2,7 +2,7 @@
 
 **Status**: 進行中（段0-3完了・段4 pilot judge投入中・lost修正実証済み・生成ログ27行・クラッシュ帰属確定（現行変更起因・決定論的）・ランチャー共通化済み）
 **Date**: 2026-12-19
-**Next Action**: finalremainder_default_judge（vendor 81a52f9・既定ON・state=building・pid 5144）完了通知を受けたら回帰ゲート判定（manifest 照合→rollback harness delta/full 既定構成）を最優先で処理し、pagediff-dirty judge/verify を投入（または見送り記録）。rdram dirty 監査項目3・4（推定版）・5 記録済み（§6.188）・実装可否はユーザー判断。
+**Next Action**: anchor 寿命診断確定（寿命 p50 31・p95 38 saves・stale load ~96% は load 時再基準化で吸収）・rdram dirty 前提条件 3 件全て充足・実装可否はユーザー判断（推奨: 実装候補）。sub_00152F30 判定完了（決定論 PASS・性能寄与 0・初回測定異常と確定・§6.190）。NAT: GGPO ソケット公開パッチ＋STUN クライアント（nested 05d3aa6）完了・MQTT/パンチ/UPnP 未実施（MQTT ライブラリ選定は判断点）。
 
 ## 意図 / 背景
 
@@ -1580,6 +1580,22 @@ harness は pass=true・frames=1200・first_mismatch_frame=-1・load_failed=fals
 - 既定化後の rollback harness 必須回帰ゲート（決定論 PASS・シングルモード回帰なし）
   は `finalremainder_default_judge`（vendor `81a52f9`・既定構成）→ harness
   delta/full で再確認する。失敗したら既定化を戻して記録・報告する。
+- judge 完了（2026-12-24 08:39:21 JST・`state=done`・buildExit=0・runExit=0）:
+  manifest 照合 OK（vendor `81a52f9e7b00…`・generated
+  `11a334f2a4a4…`・exe 58,824,192B・mtime 08:39:18・flagcheck PASS・
+  `run-exe-gate: RELEASE_OK`）。harness delta
+  `finalremainder_default_harness_delta`（`rb-harness-finalremainder-delta-114`）
+  を 08:43 JST に投入（ホストゲート PASS）。
+- harness delta 判定 PASS（08:44:23 JST・`state=done`・runExit=0・
+  JSON 479B）: `pass=true`・`first_mismatch_frame=-1`・`load_failed=false`・
+  count d1 10／d2 9／d4 9／d8 9・p50 d1 7,421.3／d2 9,519.4／d4 12,565.6／
+  d8 16,949.5µs。full `finalremainder_default_harness_full`
+  （`rb-harness-finalremainder-full-114`）を投入（launcher precheck PASS）。
+- harness full 判定 PASS（08:47:14 JST・`state=done`・runExit=0・JSON
+  484B）: `pass=true`・`first_mismatch_frame=-1`・`load_failed=false`・
+  count d1 10／d2 9／d4 9／d8 9・p50 d1 5,275.7／d2 9,976.7／d4 17,723.5／
+  d8 32,839µs。**回帰ゲート成立（delta/full 両 PASS）** — FINAL_REMAINDER／
+  IOP_FINAL 既定 ON（nested `81a52f9`）は維持する。
 - depth 2 残差は解消（load 3,539µs 閾値を下回った）。depth 4 の次の支配項は
   rdram memcpy（~2,900µs・`depth-budget-table.md` 更新済み）。
 - rdram dirty 監査は継続。期待効果評価は depth 4 予算に対する寄与で再評価する。
@@ -1629,6 +1645,14 @@ harness は pass=true・frames=1200・first_mismatch_frame=-1・load_failed=fals
 - 次手: `finalremainder_default_judge` の完了通知を受けたら回帰ゲート
   判定を最優先で処理 → probe 投入（または見送り記録）→ 区切りで
   relay（`command/relay.md` 正規手順）。実装可否はユーザー判断。
+- **probe 実測確定（2026-12-24 09:33 JST・`pagediff_dirty_verify`・
+  judge `0b68d84` manifest OK）**: seat1 n=97・avg 126 ページ・rate
+  **1.54%**／seat2 n=95・avg 128 ページ・rate **1.57%**（上限値・
+  30% の約 1/20）。生産 interval の dirty 率も < 30% と断定できる。
+  `rdram-dirty-audit-report.md` §4 と判断材料書
+  `rdram-dirty-implementation-decision-material.md` に確定記録済み。
+  残る先行条件は anchor 寿命診断のみ（未実施）。**実装可否はユーザー判断**
+  （推奨: anchor 寿命診断を先に実施してから判断）。
 
 ## §6.189 relay.md へ旧セッション宛てメッセージ対策（層1・層2）を明記（2026-12-24）
 
@@ -1668,6 +1692,92 @@ harness は pass=true・frames=1200・first_mismatch_frame=-1・load_failed=fals
   実施した。`finalremainder_default_judge`（vendor `81a52f9`）は投入時点で
   `state=building`（pid 5144）のまま。回帰ゲート判定と probe 投入は新セッション
   の次手順 1–4 に引き継いだ。旧セッションは停止したまま再利用しない。
+
+## §6.190 sub_00152F30 単独影化 staging（.104 並行・2026-12-24）
+
+- ユーザー指示（2026-12-24・.104 並行作業）で、後回しになっていた
+  `sub_00152F30`（exclusive 93.0µs・part_002・適格 2 件中最大）単独影化の
+  短い反復を .104 で実施。`build_stage2_staging_from_live.ps1`
+  （`staging_152f30_next`）: transform_precheck PASS・等価性ゲート全デルタ 0
+  （functions 5599／cases 68251／direct_calls 35053／checkpoint_due 34808）
+  ・aggregate `55e8ff5c…`・`STAGE2_STAGING_OK`（exit:0）。
+- staging の part_002 を live generated へ適用し、smoke compile
+  （`sub152f30_smoke`・part 002・PASS 1分7秒）→ dev precheck
+  （`ninja_main_dev_noltcg.ps1 -Mode build`・`sub152f30_devprecheck`
+  exit:0・リンク完了）まで完了。**judge は `pagediff-dirty-verify` 完了後**
+  に投入する（verify は judge exe の manifest vendor `0b68d84` を検証する
+  ため、shadow 入りの exe で上書きすると verify の前提が崩れる）。
+  judge → harness delta/full＋2-seat verify で判定（既存基準: 必須ゲート
+  PASS＋p95 悪化 >100µs は不合格）。天井はゲート 50% 上限で ~48µs
+  （`step-next-candidates-inventory-2026-12-24.md`）。
+- step 側次候補棚卸しは `docs/ai/reference/step-next-candidates-inventory-2026-12-24.md`
+  に記録（dominance: delta=d8 残差 280µs は load rdram memcpy 主導・
+  full は full save × D 主導・step 実測 ~200µs は非支配）。展開は判断点。
+- judge `sub152f30_judge`（manifest OK・vendor `0b68d84`・generated
+  `55e8ff5c…`・exe 58,842,624B・flagcheck PASS・10:11:55 JST）→ harness
+  delta（`rb-harness-114`・10:14:37 JST）**PASS**（pass=true・mismatch -1・
+  load_failed=false・count 10/9/9/9・p50 d1 6,723.6／d2 7,195.5／d4 7,524.1／
+  d8 8,718.1µs）→ harness full（`rb-harness-full-114`・10:17:50 JST）
+  **PASS**（pass=true・mismatch -1・count 10/9/9/9・p50 d1 5,156／d2 7,959.3／
+  d4 13,477.1／d8 24,697.4µs）。**帰属は未確定**: delta/full とも
+  finalremainder ゲート（d8 16,949.5／32,839µs）より大幅に速いが、
+  単関数影化（exclusive 93µs・天井 ~48µs）で説明できない。baseline exe
+  （vendor `f2e076f`・generated `11a334f2…`）で同プロファイル
+  （`rb-harness-114`）を再測して切り分けるまで「影化が効いた」と
+  帰属しない。2-seat verify は baseline 比較と併せて実施する。
+- **baseline 再測（`baseline_harness_delta`・vendor `f2e076f`・
+  generated `11a334f2…`・`rb-harness-114`・11:01:18 JST）PASS**:
+  p50 d1 7,396.4／d2 9,758.7／d4 12,318.6／**d8 17,131.5µs** — finalremainder
+  ゲート（16,949.5µs）と整合。sub152f30 delta の d8 8,718.1µs は
+  baseline と ~8,400µs 差があり、影化の天井（~48µs）では説明できない。
+  影化 exe の再 judge＋同プロファイル再測で「影化の実効」か
+  「10:14 実行時の測定異常」かを切り分ける（anchor_diag2 judge 完了後）。
+  full 側の baseline 再測（`rb-harness-full-114`）も同順で実施する。
+- **再測判定（`sub152f30_rejudge`・vendor `05d3aa6`・generated
+  `55e8ff5c…`・12:21:54 JST）**: delta（12:24:40 JST）PASS・p50
+  d1 7,711.2／d2 10,253.3／d4 13,802.9／**d8 17,677.1µs**・full
+  （12:24:52 JST）PASS・p50 d1 5,493.5／d2 10,295／d4 18,543.7／
+  d8 34,112.6µs。両モードとも baseline と整合し、初回の
+  d8 8,718.1／24,697.4µs は**測定異常と確定**（影化の実効ではない）。
+  **判定: 決定論ゲート PASS・性能寄与はノイズ範囲で 0（天井 ~48µs
+  の予測通り）**。`sub_00152F30` 単独影化は機構実証として完結し、
+  性能候補としては不採用（保持・既定 OFF のまま・live generated は
+  baseline `11a334f2…` へ戻してある）。2-seat verify は未実施
+  （harness delta/full の決定論ゲート通過が判定基準）。
+- 恒常指示（2026-12-24 09:22 JST・ユーザー）: ジョブ完了待ち中は指示を
+  待たず並行作業を自力で選んで進めること。「通知待ち」で生成を止めない。
+  .104 と .114 の空いている側へ待ち時間に見合う量を割り振り、計測 run
+  中は CPU 競合を避け計測に触れない作業に限る。`docs/ai/rules/dot114-first-parallel-work.md`
+  へ「ジョブ完了待ち中の並行作業」節として記録し、以後の全ジョブ待ちに適用する。
+
+## §6.191 anchor 寿命診断実装（nested `f2e076f`・診断のみ・既定 OFF）
+
+- ユーザー指示（2026-12-24）で、rdram dirty 部分復元の先行条件として
+  anchor 寿命診断を実装（実装コード＝部分復元本体は入れない）。
+  `PS2X_RDRAM_ANCHOR_DIAG`（presence・既定 OFF）で、full base save 間の
+  寿命サンプル（avg/min/p50/p95/max）・full load 時の anchor 年齢・
+  base bitmap 未クリアの stale load 件数＋dirty ページ数を計測し、
+  `[rdram-anchor-diag]` 1 行を ggpo_session 側で出力。復元／保存挙動は不変。
+  nested `f2e076f`（5 ファイル・196 insertions・dev precheck exit:0・
+  dev exe 56,576,512B @10:11:40）。
+- 投入経路: verify 脚本 `tools/rollback_gate/rdram_anchor_diag_verify_114.ps1`
+  （vendor head `f2e076f`・generated `11a334f2…` を検証）＋プロファイル
+  `rdram-anchor-diag-verify-114`（canonical publish・170本 MATCH）。
+  judge は `sub152f30_judge` 完了後（同一 build dir の競合回避）、
+  part_002 を baseline へ戻して同期する（shadow 入りだと generated
+  aggregate が `55e8ff5c…` になり verify の `11a334f2…` 検証に落ちる）。
+- **寿命分布の確定（`anchor_diag2_verify`・nested `96d3d2e`・11:42 JST）**:
+  寿命 avg 31.1／31.0・**p50 31／31**・**p95 38／37**・max 42／42
+  （n=96／seat）・load 時年齢 avg 15.2／15.7・stale load 26／27・24／25
+  （約 96%・load 時再基準化で吸収）。dirty 率 1.54249%／1.54262%。
+  監査 §3・§4 と判断材料書へ確定記録。**前提条件 3 件全て充足**・
+  純削減見込み ~2,800µs／load・depth 8 delta 残差は load 削減で埋まる
+  見込み・full 側寄与 ~0。**実装可否はユーザー判断**（推奨: 実装候補・
+  §5 固定順の検証で決定論ゲート通過を確認）。
+- sub152f30 再測: shadow part_002 を再適用（aggregate `55e8ff5c…`）し
+  `sub152f30_rejudge` を投入。完了後に manifest 照合 → `rb-harness-114`
+  delta／`rb-harness-full-114` full で baseline（d8 17,131.5µs）と
+  同プロファイル比較する。
 
 ## 完了時 Memory Bank 操作
 
