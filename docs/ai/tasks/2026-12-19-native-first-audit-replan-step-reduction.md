@@ -2728,6 +2728,31 @@ FINAL_REMAINDER／IOP_FINAL 既定 ON（2026-12-24 導入・probe
   `[watch:caller-slot]` を判定する。
   既定化・性能主張更新は表示正常確認まで禁止。
 
+## §6.245 スロット絶対アドレス監視は不発・非表示化修正（2026-12-25）
+
+- `caller_slot_watch_diag_20261225`（exit 2・
+  30 分 timeout・err log 198,478 B）: max vblank
+  224 で停滞・battle entry 未到達・ra-watch
+  MISMATCH 0 件。`[watch:caller-slot]` は
+  1,636 件記録したが、`0x1fefed0` は再利用
+  スタックアドレスで合法書き込みが多数・
+  prologue（`pc=0x280d08`）記録 0 件のため、
+  破壊書き込み特定には使えない。設計不備と
+  判定し、`ps2_runtime.h` の監視を revert
+  （nested repo `ea776c2` へ戻し済み）。
+- 表示起動の原因: `launch_runner.ps1` が
+  `-NoNewWindow` のみで `-WindowStyle Hidden`
+  が無かった。`f4fdbee5` で両 Start-Process
+  に Hidden を追加・push 済み（seat 側も
+  launch_runner 経由のため同一修正でカバー）。
+- 次: caller-watch をスタック方式
+  （再入時に外側フレームを復元）＋
+  エピローグ（`0x21d960`／`0x21d974`）計測
+  へ強化し、`caller_watch_stack_build_20261225`
+  を投入。完了後に非表示診断 run を投入し、
+  破壊する call site／inline 領域を特定する。
+  既定化・性能主張更新は表示正常確認まで禁止。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除
