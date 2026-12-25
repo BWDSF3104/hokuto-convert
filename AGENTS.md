@@ -82,3 +82,18 @@ PS2『北斗の拳 〜審判の双蒼星 拳豪列伝〜』（SLPM-66660 / 廉�
 ## 画像確認
 
 - キャプチャ画像の確認はメインセッションで直接読まず、サブエージェントに読ませてテキスト判定だけを返す（2026-12-25 ユーザー決定。履歴に画像が入ると全量 re-prefill になるため）。
+
+## 間違えがちなこと（直接書く）
+
+- dev exe（ninja dev ツリー）で性能比較をしない。速度判定・GGPO 確認・本番形式 run の既定 exe は Release LTCG 版。詳細と exe パス: `docs/ai/rules/agents-detail.md`。
+- FPS 調査を local runner で回さない。必ず .114 remote job（例外は新規性能調査のみ .104 local、ユーザー決定済み）。
+- local `ps2EntryRunner.exe` は同時に 1 本だけ。実行中 runner / build を理由なく停止しない。
+- 完了判定は status だけでしない。log 末尾と成果物の更新日時・サイズを併せて見る。
+- DETERMINISTIC は candidate が実際に呼ばれた保証ではない。registration / execution / stability を分けて評価する。
+- dispatch 改善は candidate evidence overlay 限定。静的 / Ghidra 候補の一括 apply は禁止。jump-in テーブル追加は 1 件ずつ（例外は return stub 型のみ）。
+- GS raster 律速を、GS 実処理・DMA/GIF/VIF・frame buffer 診断の無効化で稼がない。
+- snapshot 出力先だけへ恒久物を置かない。編集元は `scratch/vendor_unified`、正典は main snapshot。
+- ntfy の強い通知は既定で送らない。明示的に有効化した場合だけ送る。監視用 job 通知（job started / finished）は常時送り、止めない。
+- wakeup は想定最大＋余裕の保険を 1 本だけ持つ。同期待ち・スリープ待ちをしない。
+- 候補の並び順を推奨と読まない。判断待ちの候補を自己判断で実装しない。
+- Ghidra の出力は推定。syscall 名・関数境界・decompiler の変数名を単独で正解としない。
