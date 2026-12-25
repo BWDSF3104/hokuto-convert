@@ -2753,6 +2753,24 @@ FINAL_REMAINDER／IOP_FINAL 既定 ON（2026-12-24 導入・probe
   破壊する call site／inline 領域を特定する。
   既定化・性能主張更新は表示正常確認まで禁止。
 
+## §6.246 caller-watch スタック方式でも 0 件・ARM 未確認（2026-12-25）
+
+- `caller_watch_stack_diag_20261225b`（exit 0・
+  3m57s・err log 863,901 B）: ra-watch
+  MISMATCH 1 件（`after jalr 0x280e24
+  target=0x21d7e0 sp=0x1fefeb0 slot20=0x1
+  saved=0x1cd550`・battle entry 7832・loop
+  end 9000 inBattle=1）。caller-watch
+  MISMATCH 0 件（スタック方式＋エピローグ
+  計測追加後も）。
+- 仮説: arming 時に initial が既に破壊済み
+  （破壊が入口より前）か、arming 自体が
+  走っていないかの区別が付かない
+  （成功時サイレント）。次: ARM ログ
+  （上限 64＋`entrySp=0x1fefeb0` は無条件）
+  を追加し initial を実測する。
+  既定化・性能主張更新は表示正常確認まで禁止。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除
