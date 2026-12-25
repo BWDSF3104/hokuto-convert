@@ -38,7 +38,7 @@ function New-Fixture([string]$name, [string[]]$frames, [string]$finalMode, [bool
     if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
     New-Item -ItemType Directory -Force -Path (Join-Path $dir "seat1"), (Join-Path $dir "seat2") | Out-Null
     $manifest = [ordered]@{
-        slug = $name; target_frames = 9000; nat_mode = "off"
+        slug = $name; run_id = "$name-$('a' * 24)"; target_frames = 9000; nat_mode = "off"
         capture_frames = ($frames -join ",")
         exe = [ordered]@{ sha256 = ("A" * 64); size = 1 }
     }
@@ -53,13 +53,13 @@ function New-Fixture([string]$name, [string[]]$frames, [string]$finalMode, [bool
             $caps += [ordered]@{ name = "capture_f$f.png"; sha256 = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash; size = (Get-Item -LiteralPath $file).Length }
         }
         if ($tamperHash -and $caps.Count -gt 0) { $caps[0].sha256 = "B" * 64 }
-        $logLines = @("[online] loop end frames=9000 inBattle=1")
-        if ($withRollback) { $logLines += "[ggpo:rollback] seat=$seat loaded=2 lastSaved=8 depth=6" }
+        $logLines = @("[ggpo:event] code=1003", "[online] battle entry frame=7000 session established", "[online] loop end frames=9000 inBattle=1")
+        if ($withRollback) { $logLines += "[ggpo:rollback] seat=$seat loaded=6560 lastSaved=6570 depth=6" }
         Set-Content -LiteralPath (Join-Path $dir "seat${seat}_err.log") -Value $logLines -Encoding utf8
         Set-Content -LiteralPath (Join-Path $dir "seat${seat}_out.log") -Value "[gs-backend] mode=gpu" -Encoding utf8
         $seats += [ordered]@{ seat = $seat; exit = 0; pass = $true; rollback_lines = $(if ($withRollback) { 1 } else { 0 }); loop_end_frames = 9000; captures = $caps }
     }
-    $summary = [ordered]@{ slug = $name; result = "PASS"; seats = $seats }
+    $summary = [ordered]@{ slug = $name; run_id = "$name-$('a' * 24)"; result = "PASS"; seats = $seats }
     $summary | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $dir "run_summary.json") -Encoding utf8
     return $dir
 }
@@ -77,6 +77,15 @@ Assert ($goodGate.verdict -eq "PASS") "normal gate_result.json PASS"
 # Representative-frame discrimination is only valid when every capture
 # carries mechanical stats: 2 seats x 9 captures.
 Assert (@($goodGate.png_stats.PSObject.Properties).Count -eq 18) "png_stats covers every capture (@($goodGate.png_stats.PSObject.Properties).Count/18)"
+Assert ($goodGate.run_id -eq "good-$('a' * 24)") "gate_result records run_id"
+$selPath = Join-Path $dir "visual_selection.json"
+Assert (Test-Path -LiteralPath $selPath) "visual_selection.json written"
+if (Test-Path -LiteralPath $selPath) {
+    $sel = Get-Content -LiteralPath $selPath -Raw | ConvertFrom-Json
+    $ids = @($sel.points | ForEach-Object { $_.point_id })
+    Assert ($ids -contains "seat1-menu" -and $ids -contains "seat1-battle_entry" -and $ids -contains "seat1-rollback_before" -and $ids -contains "seat1-rollback_after" -and $ids -contains "seat1-final" -and $ids -contains "seat1-danger") "visual_selection covers fixed points + danger (seat1)"
+    Assert ($ids -contains "seat2-danger") "visual_selection includes seat2 danger"
+}
 
 $dir = New-Fixture "blackfinal" $goodFrames "black" $true $false
 Assert ((Invoke-Gate $dir) -ne 0) "black final frame FAIL"

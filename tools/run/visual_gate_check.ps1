@@ -95,7 +95,17 @@ Add-Check "capture-points-rollback-bracket" ($captureFrames | Where-Object { $_ 
 Add-Check "manifest-exe-hash" ($manifest -and $manifest.exe.sha256 -and $manifest.exe.sha256.Length -eq 64) "manifest exe sha256 present"
 Add-Check "summary-result-pass" ($summary -and $summary.result -eq "PASS") "run_summary result must be PASS"
 
+# Design v6 condition 4: run_id must be present and identical in manifest
+# and run_summary, formatted <slug>-<24 hex>. Old evidence without run_id
+# fails here (and everywhere downstream) instead of being silently trusted.
+$manifestRunId = if ($manifest -and $manifest.PSObject.Properties.Name -contains "run_id") { [string]$manifest.run_id } else { "" }
+$summaryRunId = if ($summary -and $summary.PSObject.Properties.Name -contains "run_id") { [string]$summary.run_id } else { "" }
+Add-Check "run-id-present" (-not [string]::IsNullOrWhiteSpace($manifestRunId)) "manifest run_id present"
+Add-Check "run-id-format" ($manifestRunId -match "^.+-[0-9a-f]{24}$") "manifest run_id format <slug>-<24 hex>: $manifestRunId"
+Add-Check "run-id-manifest-summary-match" ($summaryRunId -eq $manifestRunId -and -not [string]::IsNullOrWhiteSpace($summaryRunId)) "summary run_id=$summaryRunId manifest run_id=$manifestRunId"
+
 $seatStats = @{}
+$seatInfo = @{}
 if ($manifest -and $summary) {
     foreach ($seat in @(1, 2)) {
         $seatEntry = @($summary.seats | Where-Object { $_.seat -eq $seat }) | Select-Object -First 1
@@ -124,12 +134,117 @@ if ($manifest -and $summary) {
         } else {
             Add-Check "seat${seat}-captures-listed" $false "run_summary has no captures for seat $seat"
         }
+        # Design v6 condition 2: per-seat battle evidence. Summary fields are
+        # preferred; fall back to parsing the seat err log so old evidence
+        # is judged on its logs, not on missing summary fields.
+        $sessionFrame = 0; $loopFrames = 0; $inBattle = $false; $ggpo1003 = 0; $rollbackEvents = @()
+        if ($seatEntry) {
+            if ($seatEntry.PSObject.Properties.Name -contains "session_frame") { $sessionFrame = [int]$seatEntry.session_frame }
+            if ($seatEntry.PSObject.Properties.Name -contains "loop_end_frames") { $loopFrames = [int]$seatEntry.loop_end_frames }
+            if ($seatEntry.PSObject.Properties.Name -contains "inBattle") { $inBattle = [bool]$seatEntry.inBattle }
+            if ($seatEntry.PSObject.Properties.Name -contains "ggpo_event_1003") { $ggpo1003 = [int]$seatEntry.ggpo_event_1003 }
+            if ($seatEntry.PSObject.Properties.Name -contains "rollback_events") { $rollbackEvents = @($seatEntry.rollback_events) }
+        }
+        if (Test-Path -LiteralPath $errLog) {
+            if ($sessionFrame -eq 0) {
+                $m = Select-String -Path $errLog -Pattern "\[online\] battle entry frame=(\d+) session established" -ErrorAction SilentlyContinue | Select-Object -Last 1
+                if ($m) { $sessionFrame = [int]$m.Matches[0].Groups[1].Value }
+            }
+            if ($loopFrames -eq 0 -or -not ($seatEntry -and $seatEntry.PSObject.Properties.Name -contains "inBattle")) {
+                $m = Select-String -Path $errLog -Pattern "\[online\] loop end frames=(\d+) inBattle=(\d)" -ErrorAction SilentlyContinue | Select-Object -Last 1
+                if ($m) { $loopFrames = [int]$m.Matches[0].Groups[1].Value; $inBattle = ($m.Matches[0].Groups[2].Value -eq "1") }
+            }
+            if ($ggpo1003 -eq 0) { $ggpo1003 = @(Select-String -Path $errLog -Pattern "\[ggpo:event\] code=1003" -ErrorAction SilentlyContinue).Count }
+            if ($rollbackEvents.Count -eq 0) {
+                foreach ($line in @(Select-String -Path $errLog -Pattern "\[ggpo:rollback\] seat=\d+ loaded=(\d+) lastSaved=\d+ depth=(\d+)" -ErrorAction SilentlyContinue)) {
+                    $rollbackEvents += [pscustomobject]@{ loaded = [int]$line.Matches[0].Groups[1].Value; depth = [int]$line.Matches[0].Groups[2].Value }
+                }
+            }
+        }
+        $seatCapFrames = @()
+        if ($seatEntry -and $seatEntry.captures) {
+            foreach ($cap in $seatEntry.captures) {
+                if ($cap.name -match "^capture_f(\d+)\.png$") { $seatCapFrames += [int]$Matches[1] }
+            }
+        }
+        $seatCapFrames = @($seatCapFrames | Sort-Object -Unique)
+        Add-Check "seat${seat}-session-frame" ($sessionFrame -gt 0) "session established frame E=$sessionFrame"
+        Add-Check "seat${seat}-ggpo-1003" ($ggpo1003 -ge 1) "GGPO event code=1003 lines: $ggpo1003"
+        Add-Check "seat${seat}-inBattle" ($inBattle) "loop end inBattle=1"
+        Add-Check "seat${seat}-E-before-L" ($sessionFrame -gt 0 -and $loopFrames -gt $sessionFrame) "E=$sessionFrame L=$loopFrames"
+        Add-Check "seat${seat}-capture-in-E-L" (@($seatCapFrames | Where-Object { $_ -gt $sessionFrame -and $_ -lt $loopFrames }).Count -ge 1) "captures in (E,L)=($sessionFrame,$loopFrames): $($seatCapFrames -join ',')"
+        Add-Check "seat${seat}-capture-menu" (@($seatCapFrames | Where-Object { $_ -le 6000 }).Count -ge 1) "menu capture <=6000 in seat $seat"
+        Add-Check "seat${seat}-capture-final" ($seatCapFrames.Count -ge 1 -and $seatCapFrames[-1] -ge $targetFrames - 100) "last seat $seat capture $($seatCapFrames[-1]) >= target-100"
+        $maxDepthEvent = $null
+        if ($rollbackEvents.Count -gt 0) {
+            $maxDepthEvent = @($rollbackEvents | Sort-Object -Property @{Expression = { -$_.depth }}, @{Expression = { $_.loaded }}) | Select-Object -First 1
+        }
+        $bracketOk = ($maxDepthEvent -ne $null -and @($seatCapFrames | Where-Object { $_ -le $maxDepthEvent.loaded }).Count -ge 1 -and @($seatCapFrames | Where-Object { $_ -gt $maxDepthEvent.loaded }).Count -ge 1)
+        Add-Check "seat${seat}-rollback-bracket" $bracketOk "max-depth rollback loaded=$($maxDepthEvent.loaded) depth=$($maxDepthEvent.depth) bracketed by seat captures"
+        $seatInfo[$seat] = [ordered]@{ seat = $seat; session_frame = $sessionFrame; loop_end_frames = $loopFrames; inBattle = $inBattle; ggpo_event_1003 = $ggpo1003; rollback_events = $rollbackEvents; max_depth_event = $maxDepthEvent; capture_frames = $seatCapFrames; captures = if ($seatEntry) { @($seatEntry.captures) } else { @() } }
+    }
+}
+
+# Design v6 condition 3: deterministic visual-confirmation selection.
+# Per seat: menu (earliest <=6000), battle_entry (first capture after E),
+# rollback_before/after (bracketing the max-depth rollback event; tie =
+# earliest loaded), final (last capture), plus the danger image (largest
+# black_ratio; tie = earliest frame). No cap: a danger image outside the
+# fixed points adds a point. promotion_check requires visual_record.json
+# to cover every point here. Selection is written to visual_selection.json
+# and embedded in gate_result.json so promotion can re-verify it.
+$visualPoints = @()
+foreach ($seat in @(1, 2)) {
+    if (-not $seatInfo.ContainsKey($seat)) { continue }
+    $info = $seatInfo[$seat]
+    $frames = @($info.capture_frames)
+    if ($frames.Count -eq 0) { continue }
+    $capByFrame = @{}
+    foreach ($cap in $info.captures) {
+        if ($cap.name -match "^capture_f(\d+)\.png$") { $capByFrame[[int]$Matches[1]] = $cap }
+    }
+    $pointDefs = @()
+    $menuFrame = @($frames | Where-Object { $_ -le 6000 } | Select-Object -First 1)
+    if ($menuFrame.Count -gt 0) { $pointDefs += [pscustomobject]@{ point = "menu"; frame = $menuFrame[0] } }
+    $entryThreshold = if ($info.session_frame -gt 0) { $info.session_frame } else { 6501 }
+    $battleFrame = @($frames | Where-Object { $_ -gt $entryThreshold } | Select-Object -First 1)
+    if ($battleFrame.Count -gt 0) { $pointDefs += [pscustomobject]@{ point = "battle_entry"; frame = $battleFrame[0] } }
+    if ($info.max_depth_event) {
+        $loaded = [int]$info.max_depth_event.loaded
+        $before = @($frames | Where-Object { $_ -le $loaded } | Sort-Object -Descending | Select-Object -First 1)
+        $after = @($frames | Where-Object { $_ -gt $loaded } | Select-Object -First 1)
+        if ($before.Count -gt 0) { $pointDefs += [pscustomobject]@{ point = "rollback_before"; frame = $before[0] } }
+        if ($after.Count -gt 0) { $pointDefs += [pscustomobject]@{ point = "rollback_after"; frame = $after[0] } }
+    }
+    $pointDefs += [pscustomobject]@{ point = "final"; frame = $frames[-1] }
+    $dangerFrame = $null; $dangerRatio = -1.0
+    foreach ($f in $frames) {
+        $key = "seat${seat}:$($capByFrame[$f].name)"
+        if ($seatStats.ContainsKey($key) -and $seatStats[$key].black_ratio -gt $dangerRatio) {
+            $dangerRatio = $seatStats[$key].black_ratio; $dangerFrame = $f
+        }
+    }
+    if ($dangerFrame -ne $null) { $pointDefs += [pscustomobject]@{ point = "danger"; frame = $dangerFrame } }
+    foreach ($def in $pointDefs) {
+        $cap = $capByFrame[$def.frame]
+        $visualPoints += [ordered]@{
+            point_id = "seat$seat-$($def.point)"
+            seat = $seat
+            point = $def.point
+            frame = $def.frame
+            capture = $cap.name
+            sha256 = $cap.sha256
+            black_ratio = if ($seatStats.ContainsKey("seat${seat}:$($cap.name)")) { $seatStats["seat${seat}:$($cap.name)"].black_ratio } else { $null }
+        }
     }
 }
 
 $verdict = if ($failures.Count -eq 0) { "PASS" } else { "FAIL" }
+$selection = [ordered]@{ slug = if ($manifest) { $manifest.slug } else { Split-Path $EvidenceDir -Leaf }; run_id = $manifestRunId; checked_at = (Get-Date).ToString("o"); points = $visualPoints }
+$selection | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $EvidenceDir "visual_selection.json") -Encoding utf8
 $result = [ordered]@{
     slug = if ($manifest) { $manifest.slug } else { Split-Path $EvidenceDir -Leaf }
+    run_id = $manifestRunId
     checked_at = (Get-Date).ToString("o")
     verdict = $verdict
     evidence_dir = $EvidenceDir
@@ -139,6 +254,7 @@ $result = [ordered]@{
     failures = @($failures)
     checks = $checks
     png_stats = $seatStats
+    visual_selection = $visualPoints
 }
 $result | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $EvidenceDir "gate_result.json") -Encoding utf8
 Write-Output "visual-gate: RESULT=$verdict evidence=$EvidenceDir failures=$($failures.Count)"

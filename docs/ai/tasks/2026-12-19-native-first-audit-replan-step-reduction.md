@@ -2641,10 +2641,91 @@ FINAL_REMAINDER／IOP_FINAL 既定 ON（2026-12-24 導入・probe
   saved=0x1cd550` → spin `branch_pc=0x280e3c ra=0x1`。
   direct call `0x270a50` × 2・JALR `0x280dcc`・
   `0x280df8` は無罪。破壊値は 1（guest の定数）。
-- `0x280e24` のターゲットは `$s1+0x68` の vtable
+-   `0x280e24` のターゲットは `$s1+0x68` の vtable
   ポインタの +12 エントリ（`$v1 = *($v0+12)`・
   $v0 = `lw $v0, 0x68($s1)`）。次: mismatch 時のみ
   jumpTarget を記録し、実関数を特定する。
+  既定化・性能主張更新は表示正常確認まで禁止。
+
+## §6.242 JALR ターゲットは `sub_0021D6F0` の `0x21d7e0` 入口（2026-12-25）
+
+- `diag_ra_watch5b_20261225`（exit 0・3m28s）:
+  MISMATCH 1 件・`target=0x21d7e0 sp=0x1fefeb0
+  slot20=0x1 saved=0x1cd550`。
+- `0x21d7e0` は関数入口ではなく `sub_0021D6F0`
+  （0x21d6f0〜0x21dd10・noinline・shadow 化）内の
+  2 つ目入口 prologue（`sp -= 0x60`・`sd $ra,
+  0x50($sp)`）。同関数は 4 入口・direct call 40 件。
+  direct call 前の `Ps2ShadowSpill` マスクは
+  epilogue の全域マスク（0xfffffffe）以外すべて
+  `$ra`（bit 31）を含まない。
+- 次: `0x21d7e0` パス内の 12 call site で
+  呼び出し側スロット（entry sp+0x20）の変化を
+  監視し、破壊する callee を特定する。
+  既定化・性能主張更新は表示正常確認まで禁止。
+
+## §6.243 caller-watch は 0x21d95c までで破壊を捕捉せず（2026-12-25）
+
+- `caller_watch2_diag_20261225`（exit 0・3m39s・
+  err log 863,901 B・exe 56,577,536 B・mtime
+  2026-12-25T10:30:08）: ra-watch MISMATCH
+  ちょうど 1 件（`after jalr 0x280e24
+  target=0x21d7e0 sp=0x1fefeb0 slot20=0x1
+  saved=0x1cd550`・battle entry frame=7832・
+  loop end frames=9000 inBattle=1）。caller-watch
+  は 0 件。
+- caller-watch は `0x21d7e0`〜`0x21d95c` の
+  12 call site の直後＋fallthrough ラベル先頭のみ
+  で、成功時サイレント。0 件は「前半 12 件で
+  破壊しない」か「計測が走っていない」か区別
+  できない。関数本体は `0x21dd10` まで続き、
+  epilogue（`0x21d95c`/`0x21d960`）以降の
+  計測も無し。
+- 次: 破壊スロット `0x1fefed0`（`sp=0x1fefeb0`
+  の `slot 0x20`）への guest 書き込みを
+  `ps2TraceGuestWrite` chokepoint で監視する
+  診断（`PS2X_WATCH_SLOT_1FEFED0`・scratch
+  のみ・`ps2_runtime.h` へ追加し診断後に
+  revert）で、書き込み PC を直接特定する。
+  既定化・性能主張更新は表示正常確認まで禁止。
+
+## §6.244 設計 v6 実装開始: 条件 2〜4 の配線（2026-12-25）
+
+- ユーザー承認: 設計 v6（`6311b9c7`・合格条件
+  4 つ全て PASS）の実装開始。条件 1 は
+  `50164bf1` 実装済み・実証維持。should 項目は
+  実装条件にしない。
+- 条件 4: `ggpo_battle_visual_run.ps1` に
+  CSPRNG 由来 `run_id`（`<slug>-<24 hex>`・
+  manifest／run_summary へ埋め込み）と
+  `run_binding.json` 生成（`binding_util.ps1`
+  の `binding_hash`・実体ハッシュ照合付き）を
+  配線。ReGate も binding を再生成。
+- 条件 2: `visual_gate_check.ps1` に run_id 照合・
+  per-seat E（session established frame）／L・
+  GGPO `code=1003`・`inBattle`・capture in (E,L)・
+  max-depth rollback bracket を追加。summary
+  フィールド優先・err log フォールバック。
+  `visual_selection.json`（固定 5 点＋危険画像・
+  上限なし）を生成。
+- 条件 3/4: `checkpoint_register` が battle で
+  binding 再計算＋run_id 照合を必須化し台帳に
+  `run_id`／`binding_hash` を記録。
+  `checkpoint_verify` も照合。`promotion_check`
+  は `-ExpectedRunId` 必須・binding・台帳・
+  目視レコードが全点 PASS／ハッシュ／run_id
+  一致を必須化。
+- テスト: `test_visual_gate_check`・
+  `test_checkpoint_scripts`・
+  `test_promotion_check` ALL PASS。
+  `test_ggpo_battle_visual_run` は診断 run との
+  CPU 競合で 600 秒タイムアウト（結果未確定・
+  再実行保留）。診断 run 完了後に再実行する。
+- 並行作業: `caller_slot_watch_diag_20261225`
+  （診断ビルド `caller_slot_watch_build_20261225`
+  exit 0・exe 56,578,048 B・2026-12-25T11:03:09）
+  を投入済み・実行中。完了通知で
+  `[watch:caller-slot]` を判定する。
   既定化・性能主張更新は表示正常確認まで禁止。
 
 ## 完了時 Memory Bank 操作

@@ -80,6 +80,55 @@ function Get-GitHead([string]$dir) {
 }
 function Fail([string]$msg) { Write-Output "ggpo-battle-visual: $msg"; exit 2 }
 
+# Design v6 condition 4: run_id is <slug>-<24 hex> from a CSPRNG, embedded
+# identically in manifest / run_summary / gate_result / run_binding / ledger.
+function New-RunId([string]$slug) {
+    $bytes = New-Object byte[] 12
+    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
+    return "$slug-$(([System.BitConverter]::ToString($bytes) -replace '-', '').ToLowerInvariant())"
+}
+
+# Write run_binding.json listing SHA256 of manifest / seat logs / captures /
+# exe / run_summary / gate_result plus run_id, with binding_hash over the
+# object excluding binding_hash (see tools/run/binding_util.ps1).
+function Write-RunBinding([string]$evidenceDir, [string]$runId) {
+    . (Join-Path $root "tools\run\binding_util.ps1")
+    $manifest = Get-Content -LiteralPath (Join-Path $evidenceDir "manifest.json") -Raw | ConvertFrom-Json
+    $seatLogs = @()
+    foreach ($seat in @(1, 2)) {
+        $entry = [ordered]@{ seat = $seat }
+        foreach ($kind in @("out", "err")) {
+            $p = Join-Path $evidenceDir "seat${seat}_${kind}.log"
+            if (Test-Path -LiteralPath $p) {
+                $info = Get-FileHashInfo $p
+                $entry["${kind}_sha256"] = $info.sha256
+                $entry["${kind}_size"] = $info.size
+            }
+        }
+        $seatLogs += $entry
+    }
+    $captures = @()
+    foreach ($seat in @(1, 2)) {
+        foreach ($f in (Get-ChildItem -LiteralPath (Join-Path $evidenceDir "seat$seat") -Filter "capture_*.png" -ErrorAction SilentlyContinue | Sort-Object Name)) {
+            $captures += [ordered]@{ seat = $seat; name = $f.Name; sha256 = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash; size = $f.Length }
+        }
+    }
+    $binding = [ordered]@{
+        run_id = $runId
+        slug = $manifest.slug
+        manifest_sha256 = (Get-FileHash -LiteralPath (Join-Path $evidenceDir "manifest.json") -Algorithm SHA256).Hash
+        gate_result_sha256 = (Get-FileHash -LiteralPath (Join-Path $evidenceDir "gate_result.json") -Algorithm SHA256).Hash
+        run_summary_sha256 = (Get-FileHash -LiteralPath (Join-Path $evidenceDir "run_summary.json") -Algorithm SHA256).Hash
+        exe_sha256 = [string]$manifest.exe.sha256
+        seat_logs = $seatLogs
+        captures = $captures
+    }
+    $binding["binding_hash"] = Get-BindingHash $binding
+    $binding | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $evidenceDir "run_binding.json") -Encoding utf8
+    Write-Output "ggpo-battle-visual: run_binding wrote $evidenceDir\run_binding.json run_id=$runId binding_hash=$($binding.binding_hash)"
+}
+
 # Visual gate is wired into the job verdict: a gate FAIL (pure black,
 # dark steady point, missing capture, ...) makes the whole job FAIL
 # (exit non-zero + run_summary.result=FAIL + gate_verdict recorded).
@@ -103,6 +152,10 @@ if ($ReGate) {
     $summary | Add-Member -NotePropertyName gate_verdict -NotePropertyValue $(if ($gateExit -eq 0) { "PASS" } else { "FAIL" }) -Force
     if ($gateExit -ne 0) { $summary.result = "FAIL" }
     $summary | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $summaryPath -Encoding utf8
+    $manifest = Get-Content -LiteralPath (Join-Path $evidenceDir "manifest.json") -Raw | ConvertFrom-Json
+    if ($manifest.PSObject.Properties.Name -contains "run_id" -and $manifest.run_id) {
+        Write-RunBinding $evidenceDir ([string]$manifest.run_id)
+    }
     Write-Output "ggpo-battle-visual: regate gate_exit=$gateExit RESULT=$($summary.result) evidence=$evidenceDir"
     exit $(if ($gateExit -eq 0) { 0 } else { 1 })
 }
@@ -151,8 +204,10 @@ foreach ($f in (Get-ChildItem -LiteralPath (Join-Path $root $GeneratedDir) -Filt
     $genParts += [ordered]@{ name = $f.Name; sha256 = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash; size = $f.Length }
 }
 $registerPath = Join-Path $root "scratch\vendor_unified\PS2Recomp\ps2xRuntime\src\runner\register_functions.cpp"
+$runId = New-RunId $Slug
 $manifest = [ordered]@{
     slug = $Slug
+    run_id = $runId
     started_at = (Get-Date).ToString("o")
     nat_mode = "off"
     target_frames = $TargetFrames
@@ -283,10 +338,16 @@ foreach ($entry in $procs) {
     $session = if (Test-Path -LiteralPath $errLog) { @(Select-String -Path $errLog -Pattern "session established" -ErrorAction SilentlyContinue).Count } else { 0 }
     $rollback = if (Test-Path -LiteralPath $errLog) { @(Select-String -Path $errLog -Pattern "\[ggpo:rollback\]" -ErrorAction SilentlyContinue).Count } else { 0 }
     $capLogs = if (Test-Path -LiteralPath $errLog) { @(Select-String -Path $errLog -Pattern "\[r013:capture\]" -ErrorAction SilentlyContinue).Count } else { 0 }
-    $loopFrames = 0
+    $loopFrames = 0; $inBattle = $false; $sessionFrame = 0; $ggpo1003 = 0; $rollbackEvents = @()
     if (Test-Path -LiteralPath $errLog) {
-        $m = Select-String -Path $errLog -Pattern "\[online\] loop end frames=(\d+)" -ErrorAction SilentlyContinue | Select-Object -Last 1
-        if ($m) { $loopFrames = [int]$m.Matches[0].Groups[1].Value }
+        $m = Select-String -Path $errLog -Pattern "\[online\] loop end frames=(\d+) inBattle=(\d)" -ErrorAction SilentlyContinue | Select-Object -Last 1
+        if ($m) { $loopFrames = [int]$m.Matches[0].Groups[1].Value; $inBattle = ($m.Matches[0].Groups[2].Value -eq "1") }
+        $m = Select-String -Path $errLog -Pattern "\[online\] battle entry frame=(\d+) session established" -ErrorAction SilentlyContinue | Select-Object -Last 1
+        if ($m) { $sessionFrame = [int]$m.Matches[0].Groups[1].Value }
+        $ggpo1003 = @(Select-String -Path $errLog -Pattern "\[ggpo:event\] code=1003" -ErrorAction SilentlyContinue).Count
+        foreach ($line in @(Select-String -Path $errLog -Pattern "\[ggpo:rollback\] seat=\d+ loaded=(\d+) lastSaved=\d+ depth=(\d+)" -ErrorAction SilentlyContinue)) {
+            $rollbackEvents += [ordered]@{ loaded = [int]$line.Matches[0].Groups[1].Value; depth = [int]$line.Matches[0].Groups[2].Value }
+        }
     }
     $pass = ($exitCode -eq 0) -and ($gpu -ge 1) -and ($session -ge 1) -and ($loopFrames -ge $TargetFrames)
     if (-not $pass) { $allPass = $false }
@@ -294,15 +355,16 @@ foreach ($entry in $procs) {
     foreach ($f in (Get-ChildItem -LiteralPath (Join-Path $evidenceDir "seat$seat") -Filter "capture_*.png" -ErrorAction SilentlyContinue | Sort-Object Name)) {
         $captures += [ordered]@{ name = $f.Name; sha256 = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash; size = $f.Length }
     }
-    $seats += [ordered]@{ seat = $seat; exit = $exitCode; gpu = $gpu; session_established = $session; rollback_lines = $rollback; capture_log_lines = $capLogs; loop_end_frames = $loopFrames; pass = $pass; captures = $captures }
+    $seats += [ordered]@{ seat = $seat; exit = $exitCode; gpu = $gpu; session_established = $session; session_frame = $sessionFrame; ggpo_event_1003 = $ggpo1003; inBattle = $inBattle; rollback_lines = $rollback; rollback_events = $rollbackEvents; capture_log_lines = $capLogs; loop_end_frames = $loopFrames; pass = $pass; captures = $captures }
     Write-Output "ggpo-battle-visual: seat$seat exit=$exitCode gpu=$gpu session=$session rollback=$rollback capture_logs=$capLogs loop_end_frames=$loopFrames captures=$($captures.Count) => $(if ($pass) { 'PASS' } else { 'FAIL' })"
 }
-$summary = [ordered]@{ slug = $Slug; finished_at = (Get-Date).ToString("o"); result = $(if ($allPass) { "PASS" } else { "FAIL" }); ntfy = $ntfyResult; seats = $seats }
+$summary = [ordered]@{ slug = $Slug; run_id = $runId; finished_at = (Get-Date).ToString("o"); result = $(if ($allPass) { "PASS" } else { "FAIL" }); ntfy = $ntfyResult; seats = $seats }
 $summary | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $evidenceDir "run_summary.json") -Encoding utf8
 # Wire the visual gate into the job verdict: seat PASS alone is not enough.
 $gateExit = Invoke-VisualGate $evidenceDir
 $summary.gate_verdict = $(if ($gateExit -eq 0) { "PASS" } else { "FAIL" })
 if ($gateExit -ne 0) { $summary.result = "FAIL" }
 $summary | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $evidenceDir "run_summary.json") -Encoding utf8
+Write-RunBinding $evidenceDir $runId
 Write-Output "ggpo-battle-visual: RESULT=$($summary.result) gate_verdict=$($summary.gate_verdict) evidence=$evidenceDir"
 exit $(if ($summary.result -eq "PASS") { 0 } else { 1 })

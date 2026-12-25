@@ -29,6 +29,7 @@ if (Test-Path -LiteralPath $manifestPath) {
     Assert (-not [string]::IsNullOrWhiteSpace($m.git_main_head)) "manifest git_main_head"
     Assert (-not [string]::IsNullOrWhiteSpace($m.git_vendor_head)) "manifest git_vendor_head"
     Assert ($m.exe.sha256.Length -eq 64) "manifest exe sha256"
+    Assert ($m.run_id -match "^.+-[0-9a-f]{24}$") "manifest run_id format (got $($m.run_id))"
     Assert ($m.generated_parts.Count -eq 17) "manifest 17 generated parts (got $($m.generated_parts.Count))"
     Assert ($m.nat_mode -eq "off") "manifest nat_mode off"
     Assert (-not (Test-Path -LiteralPath (Join-Path $root "scratch\${slug}_seat1_out.log"))) "dryrun did not launch seats"
