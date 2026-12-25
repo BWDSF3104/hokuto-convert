@@ -1,0 +1,308 @@
+<#
+.SYNOPSIS
+    GGPO battle-route visual confirmation run: direct loopback 2-seat session
+    (no NAT relay) with per-seat frame captures, divergent battle-window
+    inputs, input/rollback logging, ntfy on runner start, and a fixed
+    evidence directory carrying commit + generated-part hashes.
+.DESCRIPTION
+    Launches both seats via tools/run/online_seat_launch.ps1 in parallel.
+    NatMode is always off (direct peer): the relay instruction was withdrawn
+    by the user on 2026-12-24. The capture list brackets the divergent-input
+    window (battle entry ~6501) so rollback before/after pairs can be
+    identified from [ggpo:rollback] log lines and image-discriminated.
+    Evidence is written only into a NEW scratch/evidence/<Slug> directory;
+    an existing directory aborts the run (no overwrite / no mixing).
+    Judgment is exit code + log evidence per seat (same shape as
+    online_battle_start.ps1); image discrimination is done afterwards by
+    reading the captured PNGs.
+.PARAMETER Slug
+    Evidence directory name under scratch/evidence (must not already exist).
+.PARAMETER TargetFrames
+    GGPO online target frames (default 9000; battle entry ~6501).
+.PARAMETER TimeoutMs
+    Per-seat launch_runner bounded wait in ms (default 900000).
+.PARAMETER PortBase
+    Loopback port pair base (default 25500; firewall rule required).
+.PARAMETER CaptureFrames
+    Comma-separated vblank capture list. Must be strictly increasing,
+    all below TargetFrames, with at least one menu/pre-battle capture
+    (<=6000), one battle capture, and one final capture near TargetFrames.
+.PARAMETER DryRun
+    Validate prechecks + write the pre-launch manifest only. No ntfy,
+    no seat launch.
+.PARAMETER NoNtfy
+    Skip the runner-start ntfy notification (tests / offline use).
+.PARAMETER ReGate
+    Do not launch seats. Re-run tools/run/visual_gate_check.ps1 against
+    the existing evidence directory (EvidenceRoot/Slug) and propagate
+    its verdict into run_summary.json (result=FAIL + gate_verdict) and
+    the process exit code. Used to re-judge archived evidence without
+    a new run.
+.LINK
+    docs/ai/reference/online-match-runbook.md
+    tools/run/online_seat_launch.ps1
+#>
+[CmdletBinding()]
+param(
+    [string]$Slug = "ggpo_battle_visual_20261224_1",
+    [int]$TargetFrames = 9000,
+    [int]$TimeoutMs = 900000,
+    [int]$PortBase = 25500,
+    [string]$ExePath = "scratch/build/PS2Recomp_unified_release_ltcg/ps2xRuntime/Release/ps2EntryRunner.exe",
+    [string]$IsoPath = "scratch/extracted/SLPM_666.60",
+    [string]$GSDll = "scratch/build/pcsx2gs/Release/pcsx2gs.dll",
+    [string]$GsResources = "scratch/vendor_unified/PS2Recomp/ps2xRuntime/third_party/pcsx2gs_ref/pcsx2-gs/resources",
+    [string]$GeneratedDir = "scratch/vendor_unified/PS2Recomp/ps2xRuntime/src/runner/generated",
+    # Evidence root, separated from scratch (checkpoint rule 2026-12-24).
+    # Legacy runs used scratch/evidence/<Slug>; new runs use evidence/<Slug>.
+    [string]$EvidenceRoot = "evidence",
+    [string]$CaptureFrames = "4500,6000,6520,6540,6560,6580,6600,6620,6640,6660,6680,6700,6800,7000,8990",
+    [string]$P1Input = "6520:6535@SQUARE|6540:6555@RIGHT|6570:6585@SQUARE|6600:6615@START|6630:6645@SQUARE|6660:6675@RIGHT",
+    [string]$P2Input = "6525:6540@UP|6545:6560@LEFT|6575:6590@RIGHT|6605:6620@SQUARE|6635:6650@DOWN|6665:6680@SQUARE",
+    [switch]$DryRun,
+    [switch]$NoNtfy,
+    [switch]$NtfyOnly,
+    [switch]$ReGate
+)
+$ErrorActionPreference = "Stop"
+$root = (Get-Item -LiteralPath $PSScriptRoot).Parent.Parent.FullName
+Set-Location $root
+
+function Get-HashInfo([string]$p) {
+    $full = if ([System.IO.Path]::IsPathRooted($p)) { $p } else { Join-Path $root $p }
+    if (-not (Test-Path -LiteralPath $full)) { return $null }
+    $item = Get-Item -LiteralPath $full
+    return [ordered]@{ path = $full; sha256 = (Get-FileHash -LiteralPath $full -Algorithm SHA256).Hash; size = $item.Length; mtime = $item.LastWriteTime.ToString("o") }
+}
+function Get-GitHead([string]$dir) {
+    if (-not (Test-Path -LiteralPath (Join-Path $dir ".git"))) { return "" }
+    return (git -C $dir rev-parse HEAD 2>$null)
+}
+function Fail([string]$msg) { Write-Output "ggpo-battle-visual: $msg"; exit 2 }
+
+# Visual gate is wired into the job verdict: a gate FAIL (pure black,
+# dark steady point, missing capture, ...) makes the whole job FAIL
+# (exit non-zero + run_summary.result=FAIL + gate_verdict recorded).
+# Returns the gate process exit code (0 = PASS).
+function Invoke-VisualGate([string]$evidenceDir) {
+    & pwsh -NoProfile -File (Join-Path $root "tools\run\visual_gate_check.ps1") -EvidenceDir $evidenceDir | Out-Host
+    $code = $LASTEXITCODE
+    return $code
+}
+
+# -ReGate: re-judge an existing evidence directory without launching seats.
+if ($ReGate) {
+    $evidenceRootFull = if ([System.IO.Path]::IsPathRooted($EvidenceRoot)) { $EvidenceRoot } else { Join-Path $root $EvidenceRoot }
+    $evidenceDir = Join-Path $evidenceRootFull $Slug
+    foreach ($req in @("manifest.json", "run_summary.json")) {
+        if (-not (Test-Path -LiteralPath (Join-Path $evidenceDir $req))) { Fail "regate: $req missing in $evidenceDir" }
+    }
+    $gateExit = Invoke-VisualGate $evidenceDir
+    $summaryPath = Join-Path $evidenceDir "run_summary.json"
+    $summary = Get-Content -LiteralPath $summaryPath -Raw | ConvertFrom-Json
+    $summary | Add-Member -NotePropertyName gate_verdict -NotePropertyValue $(if ($gateExit -eq 0) { "PASS" } else { "FAIL" }) -Force
+    if ($gateExit -ne 0) { $summary.result = "FAIL" }
+    $summary | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $summaryPath -Encoding utf8
+    Write-Output "ggpo-battle-visual: regate gate_exit=$gateExit RESULT=$($summary.result) evidence=$evidenceDir"
+    exit $(if ($gateExit -eq 0) { 0 } else { 1 })
+}
+
+# ---- capture list validation ----
+$captureList = @()
+foreach ($tok in ($CaptureFrames -split ",")) {
+    $tok = $tok.Trim()
+    $v = 0
+    if (-not [int]::TryParse($tok, [ref]$v)) { Fail "capture frame not an integer: '$tok'" }
+    $captureList += $v
+}
+if ($captureList.Count -lt 3) { Fail "capture list too short: $CaptureFrames" }
+for ($i = 1; $i -lt $captureList.Count; $i++) {
+    if ($captureList[$i] -le $captureList[$i - 1]) { Fail "capture list not strictly increasing: $CaptureFrames" }
+}
+foreach ($v in $captureList) { if ($v -ge $TargetFrames) { Fail "capture frame $v must be below TargetFrames $TargetFrames" } }
+if (-not ($captureList | Where-Object { $_ -le 6000 })) { Fail "capture list has no menu/pre-battle frame (<=6000)" }
+if (-not ($captureList | Where-Object { $_ -gt 6501 -and $_ -lt $TargetFrames })) { Fail "capture list has no battle frame (>6501)" }
+if ($captureList[-1] -lt $TargetFrames - 100) { Fail "capture list last frame $($captureList[-1]) is not a final frame near $TargetFrames" }
+
+# ---- prechecks ----
+foreach ($pair in @(@("exe", $ExePath), @("iso", $IsoPath), @("gs dll", $GSDll), @("gs resources", $GsResources), @("generated dir", $GeneratedDir))) {
+    $p = if ([System.IO.Path]::IsPathRooted($pair[1])) { $pair[1] } else { Join-Path $root $pair[1] }
+    if (-not (Test-Path -LiteralPath $p)) { Fail "$($pair[0]) missing: $p" }
+}
+foreach ($p in @($PortBase, $PortBase + 1)) {
+    $udp = @(Get-NetUDPEndpoint -LocalPort $p -ErrorAction SilentlyContinue)
+    $tcp = @(Get-NetTCPConnection -LocalPort $p -ErrorAction SilentlyContinue)
+    if ($udp.Count -gt 0 -or $tcp.Count -gt 0) { Fail "port $p already in use" }
+}
+& python "$root\tools\build\check_run_exe.py" -ExePath $ExePath
+if ($LASTEXITCODE -ne 0) { Fail "release-exe gate blocked (check_run_exe exit $LASTEXITCODE)" }
+& "$root\tools\run\check_ggpo_firewall.ps1" -PortBase $PortBase
+if ($LASTEXITCODE -ne 0) { Fail "firewall preflight failed (exit $LASTEXITCODE)" }
+
+# ---- evidence dir (new only, under EvidenceRoot) ----
+$evidenceDir = Join-Path $root (Join-Path $EvidenceRoot $Slug)
+if (Test-Path -LiteralPath $evidenceDir) { Fail "evidence dir already exists (no overwrite): $evidenceDir" }
+New-Item -ItemType Directory -Path (Join-Path $evidenceDir "seat1") -Force | Out-Null
+New-Item -ItemType Directory -Path (Join-Path $evidenceDir "seat2") -Force | Out-Null
+
+# ---- pre-launch manifest: commits + generated-part hashes ----
+$genParts = @()
+foreach ($f in (Get-ChildItem -LiteralPath (Join-Path $root $GeneratedDir) -Filter "ps2_recompiled_functions_part_*.cpp" | Sort-Object Name)) {
+    $genParts += [ordered]@{ name = $f.Name; sha256 = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash; size = $f.Length }
+}
+$registerPath = Join-Path $root "scratch\vendor_unified\PS2Recomp\ps2xRuntime\src\runner\register_functions.cpp"
+$manifest = [ordered]@{
+    slug = $Slug
+    started_at = (Get-Date).ToString("o")
+    nat_mode = "off"
+    target_frames = $TargetFrames
+    timeout_ms = $TimeoutMs
+    port_base = $PortBase
+    capture_frames = $CaptureFrames
+    p1_input = $P1Input
+    p2_input = $P2Input
+    git_main_head = Get-GitHead $root
+    git_vendor_head = Get-GitHead (Join-Path $root "scratch\vendor_unified\PS2Recomp")
+    exe = Get-HashInfo $ExePath
+    generated_parts = $genParts
+    register_functions = Get-HashInfo $registerPath
+}
+$manifest | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $evidenceDir "manifest.json") -Encoding utf8
+Write-Output "ggpo-battle-visual: manifest wrote $evidenceDir\manifest.json (exe sha256=$($manifest.exe.sha256) parts=$($genParts.Count))"
+
+if ($DryRun) {
+    Write-Output "ggpo-battle-visual: DRY RUN - prechecks and manifest OK, no ntfy / no launch"
+    exit 0
+}
+
+# ---- ntfy at runner start (Priority 3, fallback server on 429) ----
+# Isolated via Start-Process: a 429 error record from kilo-ntfy-send must
+# not terminate this wrapper (observed 2026-12-24: exit 1 in 4s).
+$ntfyResult = [ordered]@{ sent = $false; server = ""; exit = -1 }
+if (-not $NoNtfy) {
+    $msg = "GGPO battle visual run started: $Slug target=$TargetFrames port=$PortBase captures=$CaptureFrames"
+    $ntfyCmd = Get-Command kilo-ntfy-send -ErrorAction SilentlyContinue
+    if (-not $ntfyCmd) {
+        Write-Output "ggpo-battle-visual: ntfy command not found on PATH"
+    } else {
+        $pwshExe = (Get-Process -Id $PID).Path
+        foreach ($server in @("https://ntfy.sh", "https://ntfy.envs.net")) {
+            $attemptBase = Join-Path $evidenceDir ("ntfy_attempt_" + ($server -replace '^https?://', '' -replace '[/:]', '_'))
+            # ProcessStartInfo.ArgumentList: -ArgumentList array splits values
+            # containing spaces/commas (observed: -Message was split).
+            $psi = New-Object System.Diagnostics.ProcessStartInfo
+            $psi.FileName = $pwshExe
+            $psi.UseShellExecute = $false
+            $psi.RedirectStandardOutput = $true
+            $psi.RedirectStandardError = $true
+            [void]$psi.ArgumentList.Add("-NoProfile")
+            [void]$psi.ArgumentList.Add("-File")
+            [void]$psi.ArgumentList.Add($ntfyCmd.Source)
+            [void]$psi.ArgumentList.Add("-Message")
+            [void]$psi.ArgumentList.Add($msg)
+            [void]$psi.ArgumentList.Add("-Priority")
+            [void]$psi.ArgumentList.Add("3")
+            [void]$psi.ArgumentList.Add("-Server")
+            [void]$psi.ArgumentList.Add($server)
+            $ntfyProc = [System.Diagnostics.Process]::Start($psi)
+            $ntfyProc.WaitForExit()
+            [System.IO.File]::WriteAllText("$attemptBase.out.log", $ntfyProc.StandardOutput.ReadToEnd(), [System.Text.Encoding]::UTF8)
+            [System.IO.File]::WriteAllText("$attemptBase.err.log", $ntfyProc.StandardError.ReadToEnd(), [System.Text.Encoding]::UTF8)
+            $ntfyResult.exit = $ntfyProc.ExitCode
+            $ntfyResult.server = $server
+            if ($ntfyProc.ExitCode -eq 0) { $ntfyResult.sent = $true; break }
+        }
+    }
+    Write-Output "ggpo-battle-visual: ntfy sent=$($ntfyResult.sent) server=$($ntfyResult.server) exit=$($ntfyResult.exit)"
+} else {
+    Write-Output "ggpo-battle-visual: ntfy skipped (-NoNtfy)"
+}
+$ntfyResult | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $evidenceDir "ntfy_result.json") -Encoding utf8
+if ($NtfyOnly) {
+    Write-Output "ggpo-battle-visual: NTFY ONLY - prechecks, manifest and ntfy done, no seat launch"
+    exit 0
+}
+
+# ---- launch both seats in parallel ----
+$procs = @()
+foreach ($seat in 1, 2) {
+    $prefix = "${Slug}_seat$seat"
+    $capDir = Join-Path $evidenceDir "seat$seat"
+    $input = if ($seat -eq 1) { $P1Input } else { $P2Input }
+    $argList = @("-NoProfile", "-File", "tools/run/online_seat_launch.ps1",
+        "-Seat", "$seat", "-PortBase", "$PortBase", "-TargetFrames", "$TargetFrames",
+        "-TimeoutMs", "$TimeoutMs", "-LogPrefix", $prefix,
+        "-ExePath", $ExePath, "-IsoPath", $IsoPath, "-GSDll", $GSDll, "-GsResources", $GsResources,
+        "-CaptureFrames", $CaptureFrames, "-CaptureDir", $capDir,
+        "-LocalInput", "script", "-InputScript", $input,
+        "-InputLog", "-SeatLog", "-ObsChecksum")
+    $p = Start-Process -FilePath "pwsh" -ArgumentList $argList -WorkingDirectory $root -WindowStyle Hidden -PassThru
+    $procs += [pscustomobject]@{ Seat = $seat; Prefix = $prefix; Proc = $p }
+    Write-Output "ggpo-battle-visual: seat$seat launched pid=$($p.Id) prefix=$prefix captureDir=$capDir"
+}
+
+# ---- bounded wait with early kill on non-zero seat exit ----
+$waitCapMs = $TimeoutMs + 120000
+$deadline = (Get-Date).AddMilliseconds($waitCapMs)
+$failSeat = -1; $failCode = 0
+while ($true) {
+    foreach ($entry in $procs) {
+        if (-not $entry.Proc.HasExited) { continue }
+        $null = $entry.Proc.WaitForExit()
+        if ($entry.Proc.ExitCode -ne 0 -and $failSeat -lt 0) { $failSeat = $entry.Seat; $failCode = $entry.Proc.ExitCode }
+    }
+    if ($failSeat -ge 0) { break }
+    if (@($procs | Where-Object { -not $_.Proc.HasExited }).Count -eq 0) { break }
+    if ((Get-Date) -gt $deadline) { break }
+    Start-Sleep -Milliseconds 500
+}
+if ($failSeat -ge 0) {
+    foreach ($entry in $procs) {
+        if ($entry.Seat -eq $failSeat -or $entry.Proc.HasExited) { continue }
+        $null = & taskkill /PID $entry.Proc.Id /T /F 2>&1
+        $null = $entry.Proc.WaitForExit(5000)
+        Write-Output "ggpo-battle-visual: EARLY-KILL seat$($entry.Seat) pid=$($entry.Proc.Id) (due to seat=$failSeat exit=$failCode)"
+    }
+}
+
+# ---- judge + preserve logs + capture hashes ----
+$seats = @()
+$allPass = $true
+foreach ($entry in $procs) {
+    $seat = $entry.Seat
+    $outLog = Join-Path $root "scratch\$($entry.Prefix)_out.log"
+    $errLog = Join-Path $root "scratch\$($entry.Prefix)_err.log"
+    $null = $entry.Proc.WaitForExit()
+    $exitCode = $entry.Proc.ExitCode
+    foreach ($src in @(@($outLog, "seat${seat}_out.log"), @($errLog, "seat${seat}_err.log"))) {
+        if (Test-Path -LiteralPath $src[0]) {
+            Copy-Item -LiteralPath $src[0] -Destination (Join-Path $evidenceDir $src[1])
+        }
+    }
+    $gpu = if (Test-Path -LiteralPath $outLog) { @(Select-String -Path $outLog -Pattern "\[gs-backend\] mode=gpu" -ErrorAction SilentlyContinue).Count } else { 0 }
+    $session = if (Test-Path -LiteralPath $errLog) { @(Select-String -Path $errLog -Pattern "session established" -ErrorAction SilentlyContinue).Count } else { 0 }
+    $rollback = if (Test-Path -LiteralPath $errLog) { @(Select-String -Path $errLog -Pattern "\[ggpo:rollback\]" -ErrorAction SilentlyContinue).Count } else { 0 }
+    $capLogs = if (Test-Path -LiteralPath $errLog) { @(Select-String -Path $errLog -Pattern "\[r013:capture\]" -ErrorAction SilentlyContinue).Count } else { 0 }
+    $loopFrames = 0
+    if (Test-Path -LiteralPath $errLog) {
+        $m = Select-String -Path $errLog -Pattern "\[online\] loop end frames=(\d+)" -ErrorAction SilentlyContinue | Select-Object -Last 1
+        if ($m) { $loopFrames = [int]$m.Matches[0].Groups[1].Value }
+    }
+    $pass = ($exitCode -eq 0) -and ($gpu -ge 1) -and ($session -ge 1) -and ($loopFrames -ge $TargetFrames)
+    if (-not $pass) { $allPass = $false }
+    $captures = @()
+    foreach ($f in (Get-ChildItem -LiteralPath (Join-Path $evidenceDir "seat$seat") -Filter "capture_*.png" -ErrorAction SilentlyContinue | Sort-Object Name)) {
+        $captures += [ordered]@{ name = $f.Name; sha256 = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash; size = $f.Length }
+    }
+    $seats += [ordered]@{ seat = $seat; exit = $exitCode; gpu = $gpu; session_established = $session; rollback_lines = $rollback; capture_log_lines = $capLogs; loop_end_frames = $loopFrames; pass = $pass; captures = $captures }
+    Write-Output "ggpo-battle-visual: seat$seat exit=$exitCode gpu=$gpu session=$session rollback=$rollback capture_logs=$capLogs loop_end_frames=$loopFrames captures=$($captures.Count) => $(if ($pass) { 'PASS' } else { 'FAIL' })"
+}
+$summary = [ordered]@{ slug = $Slug; finished_at = (Get-Date).ToString("o"); result = $(if ($allPass) { "PASS" } else { "FAIL" }); ntfy = $ntfyResult; seats = $seats }
+$summary | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $evidenceDir "run_summary.json") -Encoding utf8
+# Wire the visual gate into the job verdict: seat PASS alone is not enough.
+$gateExit = Invoke-VisualGate $evidenceDir
+$summary.gate_verdict = $(if ($gateExit -eq 0) { "PASS" } else { "FAIL" })
+if ($gateExit -ne 0) { $summary.result = "FAIL" }
+$summary | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $evidenceDir "run_summary.json") -Encoding utf8
+Write-Output "ggpo-battle-visual: RESULT=$($summary.result) gate_verdict=$($summary.gate_verdict) evidence=$evidenceDir"
+exit $(if ($summary.result -eq "PASS") { 0 } else { 1 })
