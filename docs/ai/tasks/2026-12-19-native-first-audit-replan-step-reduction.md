@@ -1,8 +1,8 @@
 # native-first 監査＋再計画＋step 削減第1実装（ユーザー決定 2026-12-19 17:50/17:51・実装優先）
 
-**Status**: 進行中（診断run pid=8144実行中・Strata並行ビルド完了後にrelay）
+**Status**: relay済み（新セッション ses_d537ce385ffe3NGwfr7CG1xPIi）
 **Date**: 2026-12-19
-**Next Action**: Strataビルド2結果をnotesへ確定→relay precheck/commit/handover/enqueue。新セッションはps2diag_ra_fullspill_diag_20261225の完了通知解析から継続し、RA復帰・missing-target確認・解消後の実PNGサブエージェント判定へ進む。ntfyは復旧成功時まで送らない
+**Next Action**: 新セッションでps2diag_ra_fullspill_diag_20261225の完了通知解析から継続し、RA復帰・missing-target確認・解消後の実PNGサブエージェント判定へ進む。ntfyは復旧成功時まで送らない
 
 ## 意図 / 背景
 
@@ -3047,6 +3047,12 @@ FINAL_REMAINDER／IOP_FINAL 既定 ON（2026-12-24 導入・probe
 - 2026-12-25 ユーザー指示: Strataブランチビルド準備の結果を記録してからrelayする。引き継ぎ文書にはHokutoConvert本筋のみを書き、Strataの詳細は `S:\AppS\strata-ncx-idx-tile\notes\NCX-PP-IDX-TILE-PREP-20261225.md` へのポインタだけ残す。
 - HokutoConvert本筋: `$ra`全量spill修正（`0x20300084`→`0xFFFFFFFEu`、`part_009.cpp:111522`）後の診断run `ps2diag_ra_fullspill_diag_20261225`は pid=8144で実行中。完了通知解析から再開し、RA復帰・missing-targetを確認して解消なら実PNGをサブエージェント判定へ回す。
 - 画像確認はサブエージェント経由。`ntfy`は復旧成功時まで送らない。遡り調査・差分・bisectは禁止。今週の成果を捨てない。
+
+## §6.267 2026-12-25 relay完了
+
+- 新セッション `ses_d537ce385ffe3NGwfr7CG1xPIi`（タイトル `北斗の拳推進 対戦画面復旧`）へ `20261225-182323-relay-aab27e91.md`で配信済み。引き継ぎ文: `docs/ai/handover/2026-12-25-sp-leak-ra-fullspill-relay-handover.md`。
+- 保全commit/push: `027e861161e98e258518782002e85ef08701adc7`。未配信エントリの付け替え0件・skipped/errors 0件。通知先ピン4件を付け替え、`ps2diag_ra_fullspill_diag_20261225.notify-session`も新セッションへ移動。pin errors 0件。monitorConfigはnullのためconfigUpdated=null。
+- 以後は新セッションで `ps2diag_ra_fullspill_diag_20261225`の完了通知解析から継続する。旧セッションでは当該作業を継続しない。
 
 ## 完了時 Memory Bank 操作
 
