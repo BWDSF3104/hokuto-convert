@@ -2771,6 +2771,34 @@ FINAL_REMAINDER／IOP_FINAL 既定 ON（2026-12-24 導入・probe
   を追加し initial を実測する。
   既定化・性能主張更新は表示正常確認まで禁止。
 
+## §6.247 ARM 実測: 破壊は caller slot ではなく $sp 側（2026-12-25）
+
+- `caller_watch_arm_diag_20261225`（exit 0・
+  5m24s・err log 863,971 B）: ARM は全 run
+  で 1 件のみ・battle entry 直前
+  （err log 13155 行目）:
+  `ARM entrySp=0x1feff10 initial=0x1cd550
+  depth=1`（initial 無傷）。直後の
+  ra-watch: `MISMATCH after jalr 0x280e24
+  target=0x21d7e0 sp=0x1fefeb0 slot20=0x1
+  saved=0x1cd550`。
+- 解釈: `0x1feff10`（caller slot・initial
+  無傷）に対して ra-watch の slot 読み取り
+  は戻り後の `sp=0x1fefeb0`（差 `0x260`）
+  で行われている。caller-watch の計測対象
+  （entrySp+0x20）は無傷のため、破壊は
+  保存済み $ra スロット自体ではなく、
+  呼び出し側 $sp の扱い／戻り後読み取り
+  位置のずれにある。`0x21d7e0` パスは
+  1 回のみ実行（ARM 1 件）で、破壊は
+  その単一呼び出し内に起きている。
+- 未投入（ユーザー指示で保留）:
+  jalr 前後・arming 時の ctx $sp 記録
+  （BEFORE/AFTER・ctxSp・shadowLoaded）
+  を generated へ追加済み・未ビルド。
+  投入は次のユーザー指示まで行わない。
+  既定化・性能主張更新は表示正常確認まで禁止。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除
