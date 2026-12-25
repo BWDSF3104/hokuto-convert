@@ -141,9 +141,9 @@ if ($EnvironmentJson) {
 
 "launch-runner start exe=$exe args=$Arguments timeout=${TimeoutMs}ms prefix=$LogPrefix wd=$wd"
 if ($Arguments) {
-    $p = Start-Process -FilePath $exe -ArgumentList $Arguments -WorkingDirectory $wd -RedirectStandardOutput $outLog -RedirectStandardError $errLog -PassThru -NoNewWindow
+    $p = Start-Process -FilePath $exe -ArgumentList $Arguments -WorkingDirectory $wd -RedirectStandardOutput $outLog -RedirectStandardError $errLog -PassThru -NoNewWindow -WindowStyle Hidden
 } else {
-    $p = Start-Process -FilePath $exe -WorkingDirectory $wd -RedirectStandardOutput $outLog -RedirectStandardError $errLog -PassThru -NoNewWindow
+    $p = Start-Process -FilePath $exe -WorkingDirectory $wd -RedirectStandardOutput $outLog -RedirectStandardError $errLog -PassThru -NoNewWindow -WindowStyle Hidden
 }
 $exited = $p.WaitForExit($TimeoutMs)
 if (-not $exited) {
