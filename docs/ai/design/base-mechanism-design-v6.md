@@ -79,6 +79,19 @@
 - run ID は `<slug>-<24 桁 hex>`（96 bit・CSPRNG
   生成）で、manifest・両 seat ログ・`run_summary`・
   `gate_result`・台帳エントリに同一値を埋め込む。
+  台帳エントリには `run_id` と `binding_hash` の
+  **両方**を記録する。昇格時は remote に固定された
+  台帳エントリの `run_id`・`binding_hash` と、
+  昇格対象の `run_binding.json` の `run_id`・
+  `binding_hash` を照合し、両方が一致することを
+  必須とする（再導出のみでは古い証拠の流用を
+  止められない）。
+- `promotion_check` は今回の投入で確定した期待
+  run ID を取得し、昇格対象の run ID・
+  `run_binding.json` の `binding_hash`・台帳エントリ
+  の `run_id`／`binding_hash` が **すべて一致**
+  することを必須とする。いずれか不一致の場合は
+  receipt を発行しない。
 - `run_binding.json` は manifest・両 seat ログ・
   全キャプチャ・exe・`run_summary`・`gate_result`・
   アーカイブ実体の SHA256 と run ID を列挙し、
@@ -137,7 +150,9 @@ end-to-end 実測範囲）・§15（機械判定の限界:
 - 目視未確認・FAIL・画像ハッシュ差し替え・
   危険画像の欠落（条件 3）。
 - run ID 不一致・古い証拠の再利用・binding
-  再導出不一致（条件 4）。
+  再導出不一致・台帳エントリの `run_id`／
+  `binding_hash` 不一致・期待 run ID との不一致
+  （条件 4）。
 - 直接投入（スタンプなし）・build kind の
   prelaunch 省略試行・diagnostic PASS の昇格試行・
   demo 証拠の battle 登録（継承仕組み）。
