@@ -1,8 +1,8 @@
 # native-first 監査＋再計画＋step 削減第1実装（ユーザー決定 2026-12-19 17:50/17:51・実装優先）
 
-**Status**: 進行中（段0-3完了・段4 pilot judge投入中・lost修正実証済み・生成ログ27行・クラッシュ帰属確定（現行変更起因・決定論的）・ランチャー共通化済み）
+**Status**: 進行中（_3 完了: UI のみ・選手／ステージ欠落・最終純黒・gate FAIL。設計 v3 は再レビュー待ち）
 **Date**: 2026-12-19
-**Next Action**: KI-20261224-01黒化: 全コミット単位再生成bisect主線。HEAD(ea776c2)再生成忠実度検証中(head_regen_fidelity_build投入・recomp_head_wt) -> split_parts + generated_equiv_gate でlive照合。忠実度取れれば d09ce14..ef3a601 生成器差分を1コミットずつ切り分け。既定化・性能主張は画面確認ゲート通過後まで禁止。LOAD_DELTA_PAGES既定OFF維持。
+**Next Action**: 表示正常の原因調査は症状→直接経路トレース先行（調査順序ルール）。既定化・性能主張更新は表示正常確認まで禁止。設計 v3 再レビュー後に実装ドラフトを差し替える。
 
 ## 意図 / 背景
 
@@ -2339,6 +2339,313 @@ FINAL_REMAINDER／IOP_FINAL 既定 ON（2026-12-24 導入・probe
 - 次手は全コミット単位の再生成 bisect（HEAD 再生成忠実度
   検証が先行条件・`docs/ai/tmp/recomp_head_wt` 準備済み）。
   既定化・性能主張の更新は対戦表示の画面確認ゲート通過後。
+
+## §6.225 HEAD 再生成忠実度検証（2026-12-24・KI-20261224-01 bisect 前提）
+
+- `recomp_head_wt`（`ea776c2`・`/source-charset:utf-8` 行削除済み）から
+  `tools/build/build_ps2_recomp.ps1`（Ninja・`-DFMT_UNICODE=OFF`）で
+  `ps2_recomp` ビルド（`head_regen_fidelity_build`・exit 1 は最終チェックの
+  `Release\` パス誤り・リンク自体は成功・exe 2,942,976 B・脚本は両パス許容へ修正）。
+- live 設定 `ps2recomp_analyzer_skip.toml`（出力先のみ差し替え）で再生成:
+  exit 0・19 秒・combined 117,160,443 B → `split_parts.py` → `generated_equiv_gate.py`
+  vs live: functions 5599=5599・noinline 1767=1767・cases **67311 vs 68251（−940）**・
+  direct_calls −15・checkpoint_due −20・未説明差分 **163 件**（全て再入ケース欠落）。
+  §6.185（段 0・cases −939・166 件）と同型＝shadow/direct-call 段の新規回帰ではない。
+- shadowTargets 7 関数指定（`sub_001018C0`・`sub_001F7AD0`・`sub_0021D6F0`・
+  `sub_00239440`・`sub_0023C8A0`・`sub_00261470`・`sub_0028DAA0`）で再生成:
+  SHADOW_ 件数は live と 6 パート全て一致（75/940/418/1494/916/405）・空集合比で
+  差分は該当 6 パートのみ・ゲート指標は同一（163 件不変）。163 件差は shadowTargets
+  非依存。live 生成物は 12/22 17:49 ベース＋個別パート後処理の混在状態で、
+  163 件差の発生源はベース生成年代（`c087977` 12/22 12:12 世代か）と設定差の判別待ち。
+- 次手: `c087977` worktree から `ps2_recomp` ビルド → 同設定再生成＋ゲート。
+  cases が 68251 に戻れば生成器世代差、−940 のままなら設定差（entry_points 等）。
+  既定化・性能主張は画面確認ゲート通過後まで禁止（不変）。
+
+## §6.226 再生成忠実度結論（2026-12-24・163 件差の帰属確定）
+
+- `c087977`（12/22 12:12）再生成 combined は HEAD（`ea776c2`）と
+  SHA256 バイト同一（`D1FE7F6E…`・analyzer_skip / jump_tables 両設定）。
+  `c087977..ea776c2` の発行はバイト不変。163 件の再入ケース欠落
+  （cases −940）も `d09ce14` 再生成で同一＝生成器世代差ではなく、
+  live 生成物の後処理（`apply_entry_case_augment.py` union）由来。
+- パイプライン `ps2_recomp` → `split_parts.py` → `apply_entry_case_augment.py`
+  （template=live）で HEAD 再生成は live と functions/noinline/cases/
+  checkpoint_due 全て一致・direct_calls のみ +5（5 関数各 +1・
+  augment 前から存在する発行ドリフト）。`split_parts.py` のスタブ
+  overlay を対称化（regen 側スタブ時は template 実体を採用・
+  scePad2 6 関数・テスト 4 件 PASS）。shadowTargets 7 関数再生成は
+  SHADOW_ 件数で live と完全一致。
+- `d09ce14` vs HEAD 再生成は 5,588/5,599 関数で発行が変化
+  （direct-call・checkpointDue・noinline・pc-store omit の累積）＝
+  静的絞り込み不可、挙動 bisect が必要。dev exe＋R013 dump
+  （`r013_dump_check_104.ps1 -ExePath`・target 13700・ホストループ）
+  を黒化の判定車両とし、`docs/ai/tmp/build_bisect_dev.ps1` で
+  HEAD worktree＋再生成（augment・shadow 空）dev ビルドを投入中。
+  黒化が残れば shadow 以外・黒化が消えれば shadow オーバーレイ帰属。
+  既定化・性能主張は画面確認ゲート通過後まで禁止（不変）。
+
+## §6.227 d09ce14 dev ビルド判定: dev＋analyzer_skip 再生成は oracle 無効（2026-12-24）
+
+- `d09ce14` worktree 丸ごと＋同コミット再生成（`regen_d09ce14_pipe`・
+  split＋strip のみ・augment 無し）＋同コミット register
+  （`-UseRegenRegister`）の dev ビルド `d09ce14_dev_build`（exit 0・
+  exe 142,860,800 B @20:30:49 JST）→ `d09ce14_r013`（exit 0・6m28s・
+  ntfy 送信済み）: 8000/13700 とも `pc=0x2a46b0` 停止・
+  `frame_source=none`・frame.png 2,337 B・`gs_write=0`・
+  `[guest-branch:missing-target]`。成果物は
+  `scratch/r013_d09ce14_evidence/` に保全。
+- `d09ce14` 再生成 register は 0x2a46b0 エントリ欠落（live register
+  は有り・全エントリ live 73,074 vs regen 72,099・+975 差）。
+  analyzer_skip 再生成は `d09ce14`/`c087977`/HEAD いずれでも
+  エントリ発見が live 世代より劣る。12/20 judge exe の生成物は
+  現行コミット生成器＋analyzer_skip では再現できない。
+- HEAD 版（build6・live register 前提）は unity オブジェクトの
+  再ビルド未検証のため判定材料としない。現行 `tools/build/
+  build_bisect_dev.ps1`（unity `-Recurse` touch 済み）で HEAD を
+  作り直し、unity_0 再ビルドを確認してから R013 する。
+
+## §6.228 head2（HEAD＋再構築 register）dev 判定: oracle 有効・黒化再現せず（2026-12-24）
+
+- 新規 worktree `docs/ai/tmp/recomp_head2_wt`（`ea776c2`）＋新規 build
+  dir `scratch/build/PS2Recomp_head2_dev_ninja` で `head_reg2_dev_build`
+  （exit 0・10m12s・exe 155,867,648 B @20:54:05 JST・ntfy 送信済み）。
+  生成物は HEAD 再生成（augment 済み・shadow 空）＋
+  `build_register_from_parts.py` 再構築 register（73,036 件・
+  `0x2a46b0` 有り）。
+- `head2_r013`（exit 0・7m56s・21:02:48 完了）: 8000 は
+  `meta frame=0` だが `post_capture frame=1 frame_source=gs-read-local:display1`
+  ・frame.png 566,608 B・タイトル画面（北斗の拳 ロゴ）実読取。
+  13700 は frame.png 515,848 B・BATTLE 1 DEMO PLAY・RAOH vs THOUTHER・
+  タイマー 77・両選手実読取。`gs_write=0` は両 target で共通だが
+  画面は描画されている。`[guest-branch:missing-target]` は出ていない。
+- 判定: dev＋再構築 register の oracle は有効。HEAD 発行（shadow 無し）
+  のみでは黒化は再現しない。judge（`ef3a601` release_ltcg＋live
+  パッチワーク生成物）の黒化は発行単独ではなく、release ビルド条件
+  または live パッチワーク生成物の要因の可能性が残る。成果物は
+  `scratch/r013_head2_evidence/`（`8000_`／`13700_` プレフィックス）へ
+  上書きせず保全済み。`d09ce14` dev 失敗（§6.227）は register 発見差
+  が主因候補であり、生成器世代の劣化とは切り分けられない。
+- 次手（推奨）: HEAD 再生成＋再構築 register を release_ltcg
+  （`vs_main_release_ltcg.ps1 -SourceDir <head2 worktree>`）で
+  判定し、release 条件で黒化が出るか切り分ける。出なければ
+  live パッチワーク生成物（shadow オーバーレイ）側の要因と絞る。
+
+## §6.229 GGPO 対戦ルート画面確認 `_2`: 最終フレーム純黒・ゲート FAIL（2026-12-24）
+
+- `tools/run/ggpo_battle_visual_run.ps1`（直接接続・nat off・
+  capture 15 点・seat 別 divergent 入力・InputLog/SeatLog）で
+  `ggpo_battle_visual_20261224_2` を投入（exit 0・1m02s・
+  両 seat exit 0・gpu 1・session established・rollback 1 行・
+  loop end frames=9000・captures 15/15）。evidence は
+  `scratch/evidence/ggpo_battle_visual_20261224_2/`。
+  ntfy 修正（子プロセス分離・`ProcessStartInfo.ArgumentList`）は
+  テストで実証済みだが、ユーザー指示で実 run では `-NoNtfy`。
+- 画像判別: f4500 タイトル（北斗の拳ロゴ）、f7000 対戦画面
+  （両 seat 非黒・seat 間は場面差あり）、f8990 は**両 seat
+  純黒**（2,328 B・輝度平均 0）。`tools/run/visual_gate_check.ps1`
+  適用結果は FAIL（最終黒 2 件のみ・他 58 チェック PASS）。
+  対戦ルートでも 7000〜8990 の間に黒化が再現した。
+  `gate_result.json` は evidence 内に残置。チェックポイント
+  登録・タグ付与は不可（gate FAIL）。
+- ベース仕組み徹底（2026-12-24・.104 新規投入停止下で
+  設計・記録・軽いテストのみ）: `visual_gate_check.ps1`・
+  `checkpoint_register/verify/tag.ps1`（台帳
+  `docs/ai/checkpoints/ledger.json`・demo を battle として
+  登録不可・タグは DryRun のみ実証）・`launch_job.ps1`
+  （単一投入入口・tmp 脚本／slug 重複／不正パスで fail・
+  `prelaunch_check.ps1` に tmp 拒否追加）・調査順序ルール
+  （`check_investigation_todo.py`）。テスト全 PASS。
+  evidence 置き場は `evidence/` へ分離（.gitignore 追加・
+  `ggpo_battle_visual_run.ps1 -EvidenceRoot`）。再投入は
+  ユーザー帰宅後の判断待ち（.104 控え中）。
+
+## §6.230 ベース仕組み追加設計条件の実装（2026-12-24・.104 控え中）
+
+- ルート種別を自己申告でなくメタデータ（session established・
+  `[ggpo:rollback]`・loop end inBattle=1・バトルキャプチャ）で
+  機械照合するよう `checkpoint_register.ps1` を改造（不一致で
+  拒否）。正常時点の生成物アーカイブ置き場は
+  `evidence/<slug>/archive/generated/` と決定し、登録時に
+  コピー・照合（`checkpoint_verify.ps1`）。タグ＋ハッシュだけ
+  での復元不可に対応。
+- 段階分けの昇格境界を `promotion_check.ps1` で機械化
+  （gate PASS＋台帳一致が無ければ昇格不可・receipt 未発行）。
+  代表フレーム判別は全フレーム機械統計（`png_stats` カバー
+  18/18）をテストで担保。入口迂回の記録は
+  `launch_job.ps1` の拒否追記（`docs/ai/launch-attempts.jsonl`）。
+  判別力原則・tmp 免除条件・速い項目のみの事前検証をルールへ固定。
+- テスト: checkpoint・promotion・visual gate・launch_job・
+  prelaunch_check・investigation todo・analysis 一式 全 PASS。
+  新規タグ・push は gate PASS の evidence が無いため未実施。
+
+## §6.231 設計成果物のコミットと .104 控えの範囲訂正（2026-12-24）
+
+- ベース仕組み徹底の設計書 `docs/ai/design/base-mechanism-design.md`
+  をコミット `b3957300` として固定した（入口・判定条件・
+  止まり方・テストケース・段階分けの昇格境界・ルート種別
+  機械照合・生成物アーカイブ置き場・迂回記録・負担見積もり
+  を含む）。実装ドラフト（`tools/run/*` 等）は未コミットのまま
+  凍結し、レビュー承認まで入口・ゲート・台帳の形を確定しない。
+- 訂正（ユーザー指示 2026-12-24）: `.104` 控えは **.104 への
+  新規ジョブ投入のみ**が対象。.114 へのジョブ投入は通常どおり
+  行い、実行中の .114 ジョブも継続する。.114 でできない場合
+  だけ具体的・技術的理由を記録して報告し、他作業は継続する
+  （全体保留にはしない）。.114 使用時は従来どおり投入前
+  ホストゲート（録画保護）を通す。
+
+## §6.232 旧入口棚卸しとアーカイブ容量調査（2026-12-24・レビュー中）
+
+- `docs/ai/reference/legacy-entry-inventory-20261224.md` に記録。
+  実行可能入口に直接 `background_build.ps1 start` は
+  `launch_job.ps1` 自身のみ。残存は AGENTS.md／rules の例・
+  reference の dev precheck 手順・`docs/ai/tmp/`（26 ヒット）。
+  差し替え可能（remote・`heavy_build_run.ps1`・peer sync は
+  設計変更要）と分類済み。形の変更はレビュー後。
+- 容量: 生成 parts 17 件 91.78 MB＋register 6.05 MB＝
+  アーカイブ 1 回 ≒ 97.5 MB。既存 evidence 最大 3.5 MB。
+  案: recovery アーカイブ最大 3 件（≒300 MB）・
+  自動削除なし・非チェックポイント evidence 7 日手動整理。
+
+## §6.233 黒画面閾値材料と .114 remote 事前検証材料（2026-12-24）
+
+- `docs/ai/reference/black-threshold-and-remote-preflight-material-20261224.md`
+  に記録。既存キャプチャ 2,549 点の輝度統計: 黒／ほぼ黒は
+  平均 0〜1.98・正常は 13.54 以上で分離。閾値案は
+  「平均 < 5 または（平均 < 20 かつ色数 <= 16）」
+  （確定はレビュー後・現行平均 < 8 は誤検出 0・漏れ 0）。
+- .114 remote: 脚本パース・必要ファイル・同一コミット・
+  ローカル slug 検査は投入前に実施可能。ホストゲートと
+  profile 実在性は launcher 内に実装済み。remote 側 slug
+  衝突検査と同期後同一性の自動化がギャップ。
+  `launch_job` remote モード追加はレビュー後。
+
+## §6.234 設計書 v2（P0/P1 反映・レビュー待ち）（2026-12-24）
+
+- v1（`b3957300`）はレビューで承認不可。改訂版
+  `docs/ai/design/base-mechanism-design-v2.md` を
+  コミット `37aa2e84` として固定した。実装ドラフトは
+  v1 形のまま凍結し、改訂版レビュー後に差し替える。
+- 黒画素率の実測（2,549 点）: 正常対戦画面は
+  0.48〜0.54、黒／ほぼ黒は 0.9 以上で分離（0.5 閾値は
+  誤検出）。改訂版は黒画素率 >= 0.9・平均 < 5・
+  色数 <= 16・象限別判定を閾値案として設計した。
+
+## §6.235 対戦ルート再投入 `_3`: UI のみ・選手／ステージ欠落・最終純黒（2026-12-25）
+
+- `ggpo_battle_visual_20261224_3`（exit 0・2m29s・ntfy
+  送信成功・evidence は `evidence/ggpo_battle_visual_20261224_3/`）:
+  両 seat exit 0・session established・loop end 9000・
+  captures 15/15 だが、seat1 は rollback 0 行。
+- 画像判別（ユーザー指摘どおり）: seat1 f6800/f7000 は
+  CHALLENGER の HUD とタイマーのみで選手・ステージが
+  描かれていない。seat2 f7000 は STAGE 1 / PUSH START
+  の別画面で、seat 間で提示が食い違っている。
+  f8990 は両 seat 純黒（2,328 B）。
+- `visual_gate_check.ps1` 適用結果は FAIL（3 件:
+  seat1 rollback 欠落＋最終黒 2 件）。表示正常は
+  取れていない。既定化・性能主張更新は禁止のまま。
+- 設計書 v3（`40fe1633`）は再レビュー待ち。実装
+  ドラフトは v1 形のまま凍結。
+
+## §6.236 提示経路の直接調査（途中経過・2026-12-25）
+
+- `_3` の対戦入りは seat1 frame=8866・seat2 frame=7832。
+  f6800/f7000 のキャプチャは両 seat とも対戦入り前
+  （CHALLENGER HUD＝VS intro・STAGE 1 / PUSH START＝
+  ステージ選択）であり、描画欠落ではない。
+- 対戦入り直後、両 seat とも `missing-target` で停止:
+  seat1 は `ld $ra, 0x10($sp)` 後の `jr $ra` で
+  target=0xab300c（ELF LOAD 範囲 0x100000〜0x39b100 の
+  外＝データアドレス）、seat2 は `jr $ra` で target=0x1
+  （branch_pc=0x280e3c）。`_2` でも入口フレーム・PC は
+  完全一致。登録欠落ではなく、対戦入り時のスタック上
+  戻り先の破壊。seat1 は rollback 0 行・rc=4 嵐
+  （local_behind 18〜27）、seat2 は rollback depth 8
+  1 回。最終黒は spin 後の提示停止と整合。
+- 次: 単独（GGPO なし）R013 target 9000 の診断 run
+  `diag_single_r013_9000` 投入済み。GGPO なしでも
+  同じ PC で spin すればゲスト側ロジック、正常に
+  対戦すれば GGPO セッション開始側の要因。
+
+## §6.237 単独 R013 診断は対戦入り未到達（2026-12-25）
+
+- `diag_single_r013_9000`（exit 0・2m59s・frame.png
+  109,389 B・タイトル画面・`missing-target` 0 件・
+  pc=0x1027a8 正常）: 入力（nav）がないためタイトルに
+  留まり対戦入りしない。GGPO 対戦入り spin の切り分け
+  には不適。
+- 代替として発散入力なし GGPO 診断
+  `diag_no_divergent_20261225` を投入（両 seat nav のみ・
+  capture 4500/6000/6520/6700/7000/7832/8866/8990・
+  InputLog/SeatLog/ObsChecksum）。入口フレーム一致＋
+  spin 有無で、入口自体か発散入力（キャラ選択）かを
+  判定する。
+
+## §6.238 発散入力なし診断: 入口自体が契機（2026-12-25）
+
+- `diag_no_divergent_20261225`（exit 0・1m16s・両 seat
+  nav のみ）: 両 seat とも battle entry frame=7832・
+  同一 PC `pc=0x1 branch_pc=0x280e3c` で spin。
+  `_2`/`_3` の入口差（8866 vs 7832）と seat1 の
+  0xab300c は発散入力（キャラ選択）の差であり、
+  spin 自体は入口トリガー。`startSession` は
+  ゲスト状態に触れない（ring 初期化のみ）。
+- 次: GGPO なし＋nav の単独診断 `diag_single_nav_20261225`
+  投入済み。spin すればゲスト側ロジック、対戦が
+  進めば GGPO セッション開始側の要因。
+
+## §6.239 GGPO なしでも spin: ゲスト側対戦遷移の戻り先破壊（2026-12-25）
+
+- `diag_single_nav_20261225`（GGPO なし・nav のみ・
+  R013 target 9000）でも `pc=0x1 branch_pc=0x26a654`
+  で spin。GGPO セッション開始ではない。
+  0x26a654・0x280e3c とも `jr $ra` で、保存済み
+  戻り先が 1。対戦遷移（scene 2）のゲスト側
+  ロジックで戻り先が壊れる形。入口フレーム差と
+  0xab300c は発散入力（キャラ選択）の差。
+- 次: EntryTrace 診断 `diag_single_nav_trac_20261225`
+  投入済み。spin 直前の関数エントリ列で呼び出し元を
+  特定する。既定化・性能主張更新は表示正常確認まで禁止。
+
+## §6.240 ra 監視診断: 破壊は `sub_00280D00` 関数体内（2026-12-25）
+
+- EntryTrace 完了: spin chain 末尾は
+  `0x26a5fc → 0x260de0 (j 0x28fac0) → 0x28fac0 (jr $ra)
+  → 0x26a644 (ld $ra, 0x30($sp)) → 0x26a654 (jr $ra)`。
+  `sub_0026A350` 内では `0x30($sp)` への書き込みは
+  prologue のみ。shadow 段 1〜3 は該当関数群に無し
+  （shadow_lines=0・noinline のみ）。direct-call＋
+  `eeCheckpointDue` ガードは全 25 call site に存在。
+- `diag_ra_watch_20261225b`（dev・`sub_0026A350` 監視）:
+  2,472 回の呼び出し全て prologue/epilogue 一致・破壊
+  なし。spin は `0x280e3c`（`sub_00280D00` epilogue・
+  `ld $ra, 0x20($sp)`）で発生。loop end frames=9000
+  inBattle=1 まで到達。
+- `diag_ra_watch2_20261225`（重い fprintf 監視）: 900 秒
+  timeout で kill（42,580 行・mismatch 0・spin 未到達）。
+- `diag_ra_watch3_20261225`（軽量・不一致のみ記録）:
+  exit 0・4m34s。**MISMATCH ちょうど 1 件**:
+  `sp=0x1fefeb0 slot20=0x1 saved_at_prologue=0x1cd550
+  ra_before=0x280e2c` → spin `branch_pc=0x280e3c ra=0x1`。
+  entry 時の戻り先は有効・関数体内で slot が 1 に
+  破壊されることが実測確定。
+- 次: 5 call site（direct `0x270a50` × 2・JALR × 3）の
+  直後に slot チェックを追加し、破壊する callee を
+  特定する。既定化・性能主張更新は表示正常確認まで禁止。
+
+## §6.241 破壊は JALR `0x280e24` の callee（2026-12-25）
+
+- `diag_ra_watch4_20261225`（exit 0・6m43s）:
+  MISMATCH ちょうど 1 件・call site 帰属確定:
+  `MISMATCH after jalr 0x280e24 sp=0x1fefeb0 slot20=0x1
+  saved=0x1cd550` → spin `branch_pc=0x280e3c ra=0x1`。
+  direct call `0x270a50` × 2・JALR `0x280dcc`・
+  `0x280df8` は無罪。破壊値は 1（guest の定数）。
+- `0x280e24` のターゲットは `$s1+0x68` の vtable
+  ポインタの +12 エントリ（`$v1 = *($v0+12)`・
+  $v0 = `lw $v0, 0x68($s1)`）。次: mismatch 時のみ
+  jumpTarget を記録し、実関数を特定する。
+  既定化・性能主張更新は表示正常確認まで禁止。
 
 ## 完了時 Memory Bank 操作
 
