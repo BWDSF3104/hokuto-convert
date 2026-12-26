@@ -69,10 +69,21 @@
 
 ## 遡り候補の準備（取得は未実施）
 
-- `artifact_index.py` の照合では `7bb9c78`、`bbcc266`、`vs2pv_rematch` は該当レコードなし、`12-15`=0件、`12-16`=10件。scratchは索引化のみとし、再帰棚卸しは行っていない。
-- 12-15 HEADは `7bb9c78800c84ba6de19652b3cb24d9f1f2778d2`（2026-12-15 21:09:10 +09）で、`current-task.tsv` とperf taskの2ファイルのみのdocs commit。`bbcc266` は `bbcc26623487769cc9f0cdcc7fa931c4b57ef5bd`（2026-12-15 16:48:08 +09）で、`ggpo_session.cpp` の2ファイル同期commitでありcommit object。exe identityはHEADから推定せず、sidecar/manifestでSHA・size・flagcheckを照合する。
-- 12-16 rematchは、target=22000、StateLoadAt=4400、v2 asset `scratch/runs/vs2p/asset_4400_vs2p_p2.bin`、rematch入力 `vs2p_rematch_p1/p2.txt` が既知。既存画像はf4500/f6000/f16000/f20000でf22000は未取得。取得時は新規schema 2 evidence dir、共通15 frames、最終フレームとmanifest/summary/contact sheetを必須とする。
-- 12-15取得前チェックは、exact source/tree、exe hash/size/sidecar/flagcheck、入力、target/capture、port/firewall、host gateを実物で確定する。現時点ではrunしない。
+- 索引照合（2026-12-27）: `7bb9c78` / `bbcc266` / `vs2pv_rematch` / `rematch` は直接レコードなし、`12-15`=0件。`12-16` / `2026-12-16` の10件は scratch directory のmtime一致で、12-16 evidenceの10件ではない。索引に直接レコードがないため、scratchの再帰棚卸しは行わない。
+- 12-15 historical identity: `7bb9c78800c84ba6de19652b3cb24d9f1f2778d2` は `current-task.tsv` とperf taskだけのdocs commitで、実行source単体とはしない。`bbcc26623487769cc9f0cdcc7fa931c4b57ef5bd` のparentは `f03e9a437860bb45d56eb4584f1f88ebd7f741b2` で、変更は `runner_sources/runner/ggpo_session.cpp` と `vendor/unified/PS2Recomp/ps2xRuntime/src/runner/ggpo_session.cpp` の2ファイル。両fileのblob ID `88daa214122cd8e685713261e16e44e9135f2e16` はnested `6e575c42f89cfdcf89bd5b9aad98c64083e93b97` の該当fileと一致する。
+- 12-15 exeは `build-manifests/chkdefer_release.json`（manifest_id=`3b060199d62590d3`）で照合。main=`f03e9a437860bb45d56eb4584f1f88ebd7f741b2`、vendor=`6e575c42f89cfdcf89bd5b9aad98c64083e93b97`、exe SHA256=`d7641d1f17e39e9ccb5cb4128317d3f7371b8bf4518f96416763a2890b2226b5`、size=`60067328`、mtime=`2026-12-15T16:22:45.640305`、flagcheck=PASS・LTCG full。このmanifest pairを12-15のsource/exe基準とし、HEADやcommit labelからexe identityを推定しない。
+- 12-15既存item2 v3条件: .104 local・2seat loopback・Release LTCG・StateLoadAt=4400（`asset_4400.bin`）・target=8000・TimeoutMs=300000・battle=6501-8000・FRAME_HISTO=1・ObsChecksum=OFF・PhaseTimingなし・SCHED_DETERMINISTIC=1・GPU pcsx2gs AUTHORITATIVE=1。両seat exit=0、loop end=8000・inBattle=1。exact asset/input hashesとvisual capture listは索引にないため、将来使う場合は既存run manifest/logで実物確定する。このrunはperformance baselineで、15枚visual evidenceではない。
+- 12-16 rematch identity: `build-manifests/vs2p_rddump_1.json`（manifest_id=`5aa7bfb2c4a7523f`）で main=`f8db63d2509886522b392ce5473eb75bd42b1fc9`（dirty=true、diff_sha256=`81ff6c53c61f6ab8458f8f9b01c8804e5e09525c3dd834c9cc76cb593274350f`）、vendor=`b72b31460c50abc348e3eac5bf04627e64fdcc0e`、exe SHA256=`43e98fdab8c25651548ac3c689f8b74fd667bb6b6c67abdc1f4de1a58dbea4f6`、size=`60084736`、flagcheck=PASS。
+- 12-16 run条件: target=22000、StateLoadAt=4400、v2 asset=`scratch/runs/vs2p/asset_4400_vs2p_p2.bin`（46,911,950B）、rematch入力=`vs2p_rematch_p1/p2.txt`（START@20300/20600）。初回 battle entry=5505 hash=`0x15adf9999b186a51`、battle end=20425、2回目 battle entry=21303 hash=`0x661f2ad873583b9a`、loop end=22000・inBattle=1。既存画像はf4500/f6000/f16000/f20000で正常記録、f22000は未取得。
+- 推奨: primary fallbackは12-16 rematchの既存artifact。理由はsource/exe identityとf20000までの正常画像が記録されており、12-15はtarget=8000のperformance baselineでvisual capture listとexact input hashesが索引にないため。12-15はsecondaryのearly baselineとする。f22000の最終-frame証拠が必要なら、将来の別slug runでtarget=22000・captureに22000を含め、manifest/summary/contact sheetを必須とする（今は投入しない）。
+- 分離先（計画のみ・未作成）: 既存artifactは現行パスを上書きせず保持。将来の新規取得は `.104` の空き確認後に `evidence/hist_20261215_item2_v3_fallback` と `evidence/hist_20261216_vs2pv_rematch_fallback`、remote側なら `C:\Build\jobs\<slug>\<slug>` へ別slugで記録し、18日 evidenceと旧114 GGPO evidenceと混同しない。host/port/firewall gateは投入時に再確認する。
+
+## single evidenceの判定準備（2026-12-27）
+
+- `\\192.168.2.114\Build\jobs\hist_20261218_single_parallel_114\hist_20261218_single_parallel_114` に `manifest.json`・`summary.txt`・`contact_sheet.png` があり、`seat1` に期待15 frameのPNGがすべて揃っている。
+- manifestはschema 2、`judgment=pending`・`judgment_method=awaiting-image-review`。source=`76b0c8042987c2694fe5fd5f9b4b39fb5f8a155d`、exe SHA256=`BA9AD4B360A9B7CD18A43EC75B3F40DDE57C18009AC97870BD3ABBECA50104CE`、target=14000、StateLoadAt=4200、capture=15 framesを実物確認済み。
+- `run_summary.json` は `result=PASS`・`gate_verdict=PENDING_IMAGE_REVIEW`・`image_judgment=pending`。15 capturesは同じSHA256=`A32437E3B087DC8175CBFA9D9D87ADEB957A2601E64F1182C4B4D58F4FCEB691`・size=2328で、メタデータ上の観察であり画像判定ではない。
+- GGPO evidenceが揃ってから、メインセッションで両方の画像を直接Readして判定する。旧114 GGPO（exit=1・failures=43）のevidenceは判定材料に混ぜない。
 
 ## プロジェクト側で確認できる残件
 
