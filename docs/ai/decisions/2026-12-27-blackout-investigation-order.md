@@ -67,6 +67,13 @@
 - `.114` preflight：`PortBase=25500` は `GGPO Runner UDP 25500-25501 Inbound` と `HokutoConvert GGPO UDP 25500-25515` でOK、`PortBase=25510` は `HokutoConvert GGPO UDP 25500-25515` でOK。登録スクリプトは `docs/ai/tmp/set_114_ggpo_firewall.ps1`、deploy先は `C:\Build\relay\docs_ai_tmp\set_114_ggpo_firewall.ps1`。
 - 現行配分は remote single `hist_20261218_single_parallel_114`（`state=done`・`exit=0`・`runExit=0`）と local GGPO `hist_20261218_ggpo_parallel_104` の準備継続。local GGPO orchestrator=`bgp_2b356797c001HU3AzRuCUx4PcA`、現行local CPU=27%で空き。両方のevidence完了後に画像・manifest・summary・contact sheetを直接判定する。
 
+## artifact-index自動更新の実測（2026-12-27）
+
+- canonical `docs/ai/artifact-index.jsonl` は `LastWriteTime=2026-12-27T01:07:48.7342211+09:00`、records=295（`evidence=55`、`scratch_directory=240`）、size=353757B。remote single evidenceの `judgment_at=2026-12-27T02:12:01.2006916+09:00` より古いため、このevidence/job完了後の再生成は確認できない。
+- bounded regenerationを `docs/ai/tmp/artifact-index-check.jsonl` へ出力すると records=301（`evidence=55`、`scratch_directory=246`）で、canonicalとhashが異なる。新規recordは6つのscratch directoryで、`scratch/hist_20261218_ggpo_parallel`、`scratch/hist_20261218_ggpo_parallel_114_remote`、`scratch/hist_20261218_ggpo_remote`、`scratch/hist_20261218_single_parallel`、`scratch/hist_20261218_single_parallel_114_remote`、`scratch/hist_20261218_single_remote`。新evidence directoryは増えていない。
+- actual remote `run.log` のcommandは `tools/run/ggpo_battle_evidence_run.ps1` を直接呼び、local `launch_job.ps1` も同scriptを直接指定する。`run_with_artifact_index.ps1` を経由せず、`ggpo_battle_evidence_run.ps1` にartifact_index呼び出しはない。`source_manifest.py` と `online_battle_start.ps1` のhookもこのpathを覆わない。
+- remote evidenceの `C:\Build\jobs\...` はlocal index root外のため、local regenerationだけでは取り込めない。結論として、これらのjobでは索引の自動更新が効いていない。GGPO完了後はevidenceをproject `evidence/` へcopy/finalizeし、`python tools/analysis/artifact_index.py --root <project-root>` を明示実行するのが推奨。将来のjobはcompletion wrapper経由にすることを推奨するが、索引更新のためだけにrunは投入しない。
+
 ## 遡り候補の準備（取得は未実施）
 
 - 索引照合（2026-12-27）: `7bb9c78` / `bbcc266` / `vs2pv_rematch` / `rematch` は直接レコードなし、`12-15`=0件。`12-16` / `2026-12-16` の10件は scratch directory のmtime一致で、12-16 evidenceの10件ではない。索引に直接レコードがないため、scratchの再帰棚卸しは行わない。
@@ -75,15 +82,30 @@
 - 12-15既存item2 v3条件: .104 local・2seat loopback・Release LTCG・StateLoadAt=4400（`asset_4400.bin`）・target=8000・TimeoutMs=300000・battle=6501-8000・FRAME_HISTO=1・ObsChecksum=OFF・PhaseTimingなし・SCHED_DETERMINISTIC=1・GPU pcsx2gs AUTHORITATIVE=1。両seat exit=0、loop end=8000・inBattle=1。exact asset/input hashesとvisual capture listは索引にないため、将来使う場合は既存run manifest/logで実物確定する。このrunはperformance baselineで、15枚visual evidenceではない。
 - 12-16 rematch identity: `build-manifests/vs2p_rddump_1.json`（manifest_id=`5aa7bfb2c4a7523f`）で main=`f8db63d2509886522b392ce5473eb75bd42b1fc9`（dirty=true、diff_sha256=`81ff6c53c61f6ab8458f8f9b01c8804e5e09525c3dd834c9cc76cb593274350f`）、vendor=`b72b31460c50abc348e3eac5bf04627e64fdcc0e`、exe SHA256=`43e98fdab8c25651548ac3c689f8b74fd667bb6b6c67abdc1f4de1a58dbea4f6`、size=`60084736`、flagcheck=PASS。
 - 12-16 run条件: target=22000、StateLoadAt=4400、v2 asset=`scratch/runs/vs2p/asset_4400_vs2p_p2.bin`（46,911,950B）、rematch入力=`vs2p_rematch_p1/p2.txt`（START@20300/20600）。初回 battle entry=5505 hash=`0x15adf9999b186a51`、battle end=20425、2回目 battle entry=21303 hash=`0x661f2ad873583b9a`、loop end=22000・inBattle=1。既存画像はf4500/f6000/f16000/f20000で正常記録、f22000は未取得。
-- 推奨: primary fallbackは12-16 rematchの既存artifact。理由はsource/exe identityとf20000までの正常画像が記録されており、12-15はtarget=8000のperformance baselineでvisual capture listとexact input hashesが索引にないため。12-15はsecondaryのearly baselineとする。f22000の最終-frame証拠が必要なら、将来の別slug runでtarget=22000・captureに22000を含め、manifest/summary/contact sheetを必須とする（今は投入しない）。
+- 推奨: primary fallbackは12-16 rematchの既存artifact。理由はsource/exe identityとf20000までの正常画像が記録されており、12-15はtarget=8000のperformance baselineでvisual capture listとexact input hashesが索引にないため。12-15はsecondaryのearly baselineとする。f22000の最終-frame証拠が必要なら、将来の別slug runでcaptureに22000を含め、manifest/summary/contact sheetを必須とする。target/captureの具体案は下の「12-16 rematchのexact inputとcapture準備」を参照し、今は投入しない。
 - 分離先（計画のみ・未作成）: 既存artifactは現行パスを上書きせず保持。将来の新規取得は `.104` の空き確認後に `evidence/hist_20261215_item2_v3_fallback` と `evidence/hist_20261216_vs2pv_rematch_fallback`、remote側なら `C:\Build\jobs\<slug>\<slug>` へ別slugで記録し、18日 evidenceと旧114 GGPO evidenceと混同しない。host/port/firewall gateは投入時に再確認する。
+
+### 12-16 rematchのexact inputとcapture準備
+
+- exact input: `docs/ai/tmp/vs2p_rematch_p1.txt` = SHA256 `E3CE579C60A15CEC0CDDFE0C5AC8B73ECC909233F88614226C4F3064A6ACE095`、6297B、347 events。`docs/ai/tmp/vs2p_rematch_p2.txt` = SHA256 `DE065CE7521F14B0F8D4CD631EEAE5E9DA2D6052D2922F5024363921ED4765B3`、6281B、346 events。両方とも対応する `vs2p_mash_p1/p2.txt` のprefixに `|` を挟んで同じsuffix `20300:20340@START|20600:20640@START` が付くことを実物確認済み。
+- state asset: `scratch/runs/vs2p/asset_4400_vs2p_p2.bin` = SHA256 `8BDB0E5146649FA71BC432BDA8BCB64CD0BAD14F10B31D2C3759A7593580539E`、46,911,950B。
+- historical capture condition: `docs/ai/tmp/vs2p_fight_run.ps1:24` の `$caps` は `4500,6000,16000,20000,24000`。target=22000では22000がcapture listになく、24000はtarget超。既存のf4500/f6000/f16000/f20000は先頭4点と一致するため、f22000欠落はcapture条件の欠落で、画像不良の証拠ではない。
+- current `ggpo_battle_evidence_run.ps1:138` は `capture frame >= TargetFrames` をrejectする。したがってtarget=22000のままこのwrapperでf22000を取得することはできない。
+- exact exe gate: historical manifestのexe=`43e98fdab8c25651548ac3c689f8b74fd667bb6b6c67abdc1f4de1a58dbea4f6`・60,084,736Bに対し、current `scratch/build/PS2Recomp_unified_release_ltcg/ps2xRuntime/Release/ps2EntryRunner.exe` は `D0C8695E811D83370F2E9D1A42813BDC919C910223653A071BBE50CBA1B5A6BF`・58,844,160B。現行pathをそのまま使うとidentity不成立なので、historical binaryをisolated backupから復元しhash一致を確認するまで投入しない。
+- candidate A（推奨）: 別slug `hist_20261216_vs2pv_rematch_fallback`、historical source/exe identity、StateLoadAt=4400・上記asset・上記rematch入力、`TargetFrames=22100`、`CaptureFrames=4500,6000,6520,6540,6560,6580,6600,6620,6640,6660,6680,6700,16000,20000,22000`、別EvidenceRoot。15 framesはstrictly increasing、全frame<22100、menu/battle frameあり、last=22000>=22100-100を満たす。targetが歴史的22000と異なるため、新conditionとして明記する。
+- candidate B（次点）: `online_seat_launch.ps1` をdirectに使い `TargetFrames=22000`・明示capture listに22000を含める案。targetを維持できるがevidence wrapperのvalidation/finalizeを迂回するため、別途capture・manifest・summary・contact sheet検証が必要。推奨はAで、理由はcanonical validatorとmetadataを維持できるため。Bはexact target=22000が必須の場合のみ検討する。
+- いずれも現時点では投入しない。historical source/workRoot、exact exe hash、host空き、PortBase/firewall、evidence未使用を投入前に再確認する。
 
 ## single evidenceの判定準備（2026-12-27）
 
 - `\\192.168.2.114\Build\jobs\hist_20261218_single_parallel_114\hist_20261218_single_parallel_114` に `manifest.json`・`summary.txt`・`contact_sheet.png` があり、`seat1` に期待15 frameのPNGがすべて揃っている。
 - manifestはschema 2、`judgment=pending`・`judgment_method=awaiting-image-review`。source=`76b0c8042987c2694fe5fd5f9b4b39fb5f8a155d`、exe SHA256=`BA9AD4B360A9B7CD18A43EC75B3F40DDE57C18009AC97870BD3ABBECA50104CE`、target=14000、StateLoadAt=4200、capture=15 framesを実物確認済み。
 - `run_summary.json` は `result=PASS`・`gate_verdict=PENDING_IMAGE_REVIEW`・`image_judgment=pending`。15 capturesは同じSHA256=`A32437E3B087DC8175CBFA9D9D87ADEB957A2601E64F1182C4B4D58F4FCEB691`・size=2328で、メタデータ上の観察であり画像判定ではない。
-- GGPO evidenceが揃ってから、メインセッションで両方の画像を直接Readして判定する。旧114 GGPO（exit=1・failures=43）のevidenceは判定材料に混ぜない。
+- capture成立: `single_env.json` に15 framesとseat1 capture dirがあり、seat logの15 `[r013:capture] ... result=1` とPNG・contact sheetが実在する。
+- 到達フレーム: `[state-load] frame=4200 ok=1`、`[local] loop end frames=14000 inBattle=0`。target到達は確認できるが、inBattle=0とscene-traceのframe=0 enum=0のみなので、single routeのbattle到達は画像・ログで別途確認する必要がある。
+- 入力: `[local] input P1 source=file entries=345 invalid=0`、P2 source=env entries=344 invalid=0で、manifestのp1/p2 hashも一致。ただし `single_env.json` にINPUT_LOG/SeatLogがないため、現行logだけではscript inputのconsumptionは証明できない。
+- job成立の矛盾: `run.log` は `launch-runner: operation=run result=failure exit= fail_at=runner` とblank exitを記録し、wrapperの `result=PASS` と不一致。`launch_runner.ps1:206-220` にnull ExitCodeによるfalse-successの記載があり、実際のprocess exit codeを確認するまでvalid PASSとしない。反復する `sceCdSearchFile failed: \MODULES\MODULE.PAK;1` もISO/CD registryの確認項目とする。
+- 推奨: 画像判定前にactual exit codeとinput/routeを再検証し、成立条件が未解決なら `invalid_run` として再取得する。GGPO evidenceが揃ってから、メインセッションで両方の画像を直接Readする。旧114 GGPO（exit=1・failures=43）のevidenceは判定材料に混ぜない。
 
 ## プロジェクト側で確認できる残件
 
