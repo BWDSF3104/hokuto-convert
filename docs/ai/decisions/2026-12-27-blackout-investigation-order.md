@@ -59,6 +59,14 @@
 - 新しいdetached orchestratorは、remote single `bgp_2b355a47f001XoU4QqchH0Soxn` と local GGPO `bgp_2b356797c001HU3AzRuCUx4PcA`。local GGPOはcopy PID `8020` を待ち、firewall・exe/input・git HEAD・evidence未使用を検証してから `launch_job.ps1` で投入する。
 - 両runの完了通知後に、各15枚・manifest明示欄・summary・contact sheetをメインセッションで直接照合し、判定する。
 
+## 114 firewall登録とpreflight（2026-12-27）
+
+- `.104` の実ruleを確認：`HokutoConvert GGPO UDP 25500-25515` / `HokutoConvert GGPO TCP 25500-25515` はいずれも Enabled=Yes、Direction=In、Action=Allow、LocalPort=25500-25515。Profiles=Domain,Private,Public、RemoteIP=Any。
+- `.114` に同名ruleは既に存在したが、RemoteIP=Anyで alternate PortBaseの正規preflightは `Profile excludes Private` で失敗。指定どおりUDP/TCPのruleを `Enabled=True`・Inbound Allow・`Profile=Private`・`RemoteIP=LocalSubnet`・LocalPort=25500-25515へ更新した（重複作成・削除はなし）。
+- 更新結果はUDP/TCP各1 ruleで `Updated 1 rule(s)`。最終属性は Enabled=Yes、Direction=In、Profiles=Private、RemoteIP=LocalSubnet、Protocol=UDP/TCP、LocalPort=25500-25515、Action=Allow。
+- `.114` preflight：`PortBase=25500` は `GGPO Runner UDP 25500-25501 Inbound` と `HokutoConvert GGPO UDP 25500-25515` でOK、`PortBase=25510` は `HokutoConvert GGPO UDP 25500-25515` でOK。登録スクリプトは `docs/ai/tmp/set_114_ggpo_firewall.ps1`、deploy先は `C:\Build\relay\docs_ai_tmp\set_114_ggpo_firewall.ps1`。
+- 現行配分は remote single `hist_20261218_single_parallel_114`（`state=done`・`exit=0`・`runExit=0`）と local GGPO `hist_20261218_ggpo_parallel_104` の準備継続。local GGPO orchestrator=`bgp_2b356797c001HU3AzRuCUx4PcA`、現行local CPU=27%で空き。両方のevidence完了後に画像・manifest・summary・contact sheetを直接判定する。
+
 ## 遡り候補の準備（取得は未実施）
 
 - `artifact_index.py` の照合では `7bb9c78`、`bbcc266`、`vs2pv_rematch` は該当レコードなし、`12-15`=0件、`12-16`=10件。scratchは索引化のみとし、再帰棚卸しは行っていない。
