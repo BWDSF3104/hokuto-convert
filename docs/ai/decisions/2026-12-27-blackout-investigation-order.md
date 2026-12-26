@@ -35,6 +35,14 @@
 - 120秒のdry-runはtimeoutで、probe directoryは作成されていなかった。結果は未確認とし、再実行しない。
 - 当初はpktmon/netstat_sampleのcommand lineを計測競合とみたが、tasklistでpktmon/pwsh/ps2EntryRunnerの実際のprocessは検出されず、測定実行中とは断定できない。host gateは2026-12-27 01:50:24 JSTで `state=PASS`（cpu=1、recording=False、free_mem_mb=26378）。GGPO evidence dirが存在しないことを確認後、同じPortBase=25500で `hist_20261218_ggpo_evidence_114` を `state=queued` に投入し、watcher `bgp_2b342fa80001Q2pZfATy20226z` とstarted ntfyを確認した。単一runner待ちの制約は解除し、今後はport/firewall gateと計測競合を個別に確認して並行投入を既定とする。
 
+## 別workRoot・別PortBaseの並行投入（2026-12-27 補足）
+
+- 既存の `hist_20261218_single_evidence_114` と `hist_20261218_ggpo_evidence_114` はどちらも `exit=1`・`runExit=1` で終了。run.logで `Get-GitHead` の `fatal: not a git repository` が原因を確認し、既存evidenceは上書きせず保持する。
+- 新slugは `hist_20261218_single_parallel_114` / `hist_20261218_ggpo_parallel_114`、新workRootは `C:\Build\HokutoConvert_20261218_single_parallel` / `C:\Build\HokutoConvert_20261218_ggpo_parallel`、evidenceはそれぞれ新slug直下に分離する。
+- PortBaseは single=25600、GGPO=25500とする。singleはruntimeでポート未使用のため、この設定差で別PortBaseを満たし、GGPOは既存の25500-25501 ruleでpreflight可能な構成にする。入力・capture・target_framesは現行値を維持する。
+- 新profile `hist-20261218-single-parallel-114` / `hist-20261218-ggpo-parallel-114` を正典 `tools/build/profiles/relay-profiles.json` とlive `C:\Build\relay\profiles.json` に追加し、両JSONのparseを確認済み。
+- workRoot複製はdetached robocopy `bgp_2b346454c001MU8Wza50U4ZqbY` / `bgp_2b3464b46001m1r0gnJXqtkwl3` で進行中。copy完了後に `.git` metadataを別rootへ設定し、HEAD=`76b0c8042987c2694fe5fd5f9b4b39fb5f8a155d`、必要ファイル・exe hash・generated partsを検証してから新profileを投入する。
+
 ## 遡り候補の準備（取得は未実施）
 
 - `artifact_index.py` の照合では `7bb9c78`、`bbcc266`、`vs2pv_rematch` は該当レコードなし、`12-15`=0件、`12-16`=10件。scratchは索引化のみとし、再帰棚卸しは行っていない。
