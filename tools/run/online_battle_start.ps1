@@ -221,6 +221,17 @@ foreach ($entry in $procs) {
     Write-Output ("online-battle-start: seat{0} exit={1} gpu={2} session={3} loopend_frames={4} => {5}" -f `
         $seat, $exitLabel, $gpu, $session, $loopFrames, $(if ($pass) { "PASS" } else { "FAIL" }))
 }
+$indexScript = Join-Path $root "tools\analysis\artifact_index.py"
+if (-not (Test-Path -LiteralPath $indexScript -PathType Leaf)) {
+    Write-Output "online-battle-start: ARTIFACT-INDEX missing: $indexScript"
+    exit 2
+}
+& python $indexScript --root $root
+$indexExit = $LASTEXITCODE
+if ($indexExit -ne 0) {
+    Write-Output "online-battle-start: ARTIFACT-INDEX FAIL exit=$indexExit"
+    exit $indexExit
+}
 if ($allPass) {
     Write-Output "online-battle-start: RESULT=PASS"
     exit 0

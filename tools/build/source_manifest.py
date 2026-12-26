@@ -236,6 +236,20 @@ def main() -> None:
     else:
         print("WARNING: exe not found; sidecar not written (repo copy only)")
 
+    index_script = root / "tools" / "analysis" / "artifact_index.py"
+    if index_script.is_file():
+        index_result = subprocess.run(
+            [sys.executable, str(index_script), "--root", str(root)],
+            capture_output=True, text=True,
+        )
+        if index_result.returncode != 0:
+            print(f"artifact-index: FAIL {index_result.stderr.strip()}", file=sys.stderr)
+            sys.exit(index_result.returncode)
+        if index_result.stdout.strip():
+            print(index_result.stdout.strip())
+    else:
+        print(f"artifact-index: SKIP missing {index_script}")
+
 
 if __name__ == "__main__":
     main()
