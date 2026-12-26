@@ -1,6 +1,6 @@
 # 成果物・エビデンス索引の導入
 
-**Status**: 進行中（索引生成・テスト・完了フック・恒常ルール記録済み。限定commit待ち）
+**Status**: 完了
 **Date**: 2026-12-27
 **Next Action**: 差分を確認し、索引・スクリプト・記録のみをcommit（pushなし）。18日build完了通知が来たら優先
 
@@ -29,6 +29,7 @@
 - `python -m pytest tools/analysis/tests/test_artifact_index.py -v`: 5 passed。bounded source、manifest補完、ANDクエリ、missing index、completion wrapperのexit保持を確認。
 - `pwsh -NoProfile -File docs/ai/tmp/parse_ps1_file.ps1 -Path tools/run/online_battle_start.ps1`: `parse_ok`。wrapperの`-Help`も正常。
 - archive_memory_bank.pyはdry-runのみでapplyせず、817 actionの計画を今回のcommit対象外とした。
+- commit=`30168420340f028ac579e235bbff6204ae2659ca`（10 files、pushは実施していない）。commit内のcurrent-task.tsvは新規行1件のみで、既存working-tree差分はコミットしていない。
 
 ## 完了時 Memory Bank 操作
 
