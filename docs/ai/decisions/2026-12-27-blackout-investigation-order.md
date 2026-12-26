@@ -33,7 +33,7 @@
 - PortBaseだけを `25502` / `25504` / `25506` / `25600` / `25602` / `26600` に変える案は、全候補で `check_ggpo_firewall.ps1` が `MISSING`となりlaunch blocked。理由は、Private/UDPの明示port ruleとscoped RemoteAddressがないため。firewall変更は明示承認なしに行わない。
 - したがって現時点では「PortBaseだけ分けて並行」はcanonical gate不成立。しかしsingleがポート未使用でありnetstatも未使用を示しているため、同じ25500での同時実行はポート面では可能。投入前にはGGPOのport precheckとactive measurement/resource gateを再確認する。
 - 120秒のdry-runはtimeoutで、probe directoryは作成されていなかった。結果は未確認とし、再実行しない。
-- remote process command lineにpktmon/netstat_sampleが残るのを確認した（`C:\Build\pktmon_iso3.etl`、`C:\Build\netstat_iso3.txt`）。計測と競合するrunは投入しない。計測終了とport/firewall gate成立後に並行投入を既定化するのが推奨。
+- 当初はpktmon/netstat_sampleのcommand lineを計測競合とみたが、tasklistでpktmon/pwsh/ps2EntryRunnerの実際のprocessは検出されず、測定実行中とは断定できない。host gateは2026-12-27 01:50:24 JSTで `state=PASS`（cpu=1、recording=False、free_mem_mb=26378）。GGPO evidence dirが存在しないことを確認後、同じPortBase=25500で `hist_20261218_ggpo_evidence_114` を `state=queued` に投入し、watcher `bgp_2b342fa80001Q2pZfATy20226z` とstarted ntfyを確認した。単一runner待ちの制約は解除し、今後はport/firewall gateと計測競合を個別に確認して並行投入を既定とする。
 
 ## 遡り候補の準備（取得は未実施）
 
