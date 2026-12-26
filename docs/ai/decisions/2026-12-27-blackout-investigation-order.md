@@ -43,6 +43,14 @@
 - 新profile `hist-20261218-single-parallel-114` / `hist-20261218-ggpo-parallel-114` を正典 `tools/build/profiles/relay-profiles.json` とlive `C:\Build\relay\profiles.json` に追加し、両JSONのparseを確認済み。
 - workRoot複製はdetached robocopy `bgp_2b346454c001MU8Wza50U4ZqbY` / `bgp_2b3464b46001m1r0gnJXqtkwl3` で進行中。copy完了後に `.git` metadataを別rootへ設定し、HEAD=`76b0c8042987c2694fe5fd5f9b4b39fb5f8a155d`、必要ファイル・exe hash・generated partsを検証してから新profileを投入する。
 
+## 104/114の配分（2026-12-27）
+
+- `.104` はCPU=23%、`.114` は `state=PASS`・cpu=12（2026-12-27 02:00〜02:01 JST）で、両マシンとも runner配分可能と判断。singleを `.104`、GGPOを `.114` に1runずつ配分する。
+- 元のorchestratorはSSH配列呼び出しの不具合で `prepare_failed` となり、新jobは投入していなかった。一時スクリプトのSSH呼び出しを修正し、構文を再検証済み。
+- local single orchestrator `bgp_2b352b6180011sVQtDCAFqwlNl`：local robocopy `bgp_2b34f2640001M7JrzICoGT2t3j` の完了を待ち、exe/input/generated parts・git HEADを検証し、`launch_job.ps1 -DryRun` を通してから `background_build.ps1 start` で `.104` のsingleを投入する。evidenceは新slug `hist_20261218_single_parallel_114`、PortBase=25600。
+- remote GGPO orchestrator `bgp_2b34f7733001bWC1FHNztyFDvb`：GGPO workRootのcopy/git検証と `.114` host gateを確認し、`hist_20261218_ggpo_parallel_114` / `hist-20261218-ggpo-parallel-114` を投入してwatcherを起動する。PortBase=25500。
+- 旧single/GGPOの失敗evidenceは保持し、新job dirが未作成であることを確認済み。両オーケストレーターの結果とrun完了通知を待ち、15枚・manifest・summary・contact sheetを照合する。
+
 ## 遡り候補の準備（取得は未実施）
 
 - `artifact_index.py` の照合では `7bb9c78`、`bbcc266`、`vs2pv_rematch` は該当レコードなし、`12-15`=0件、`12-16`=10件。scratchは索引化のみとし、再帰棚卸しは行っていない。
