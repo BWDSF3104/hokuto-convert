@@ -51,6 +51,14 @@
 - remote GGPO orchestrator `bgp_2b34f7733001bWC1FHNztyFDvb`：GGPO workRootのcopy/git検証と `.114` host gateを確認し、`hist_20261218_ggpo_parallel_114` / `hist-20261218-ggpo-parallel-114` を投入してwatcherを起動する。PortBase=25500。
 - 旧single/GGPOの失敗evidenceは保持し、新job dirが未作成であることを確認済み。両オーケストレーターの結果とrun完了通知を待ち、15枚・manifest・summary・contact sheetを照合する。
 
+## 配分変更と104 firewall（2026-12-27）
+
+- 最新指示に従い、singleを `.114`、GGPOを `.104` に変更する。18日exe・入力・capture・target_framesは同一、workRoot/evidenceは完全分離とする。
+- `.104` の `check_ggpo_firewall.ps1 -PortBase 25500` は `OK`で、`GGPO Runner UDP 25500-25501 Inbound` が既に登録済み。25500/25501のUDP/TCP endpointも未使用のため、新規firewall登録は行わない。Radmin VPN=Publicのnoteはloopback 2seatには影響しない。
+- 旧 remote GGPO `hist_20261218_ggpo_parallel_114` は `exit=1`・visual gate `FAIL`（failures=43、black captures）で終了し、evidenceは保持する。local single orchestratorは `local_cpu_busy=64` で失敗し、本single jobは投入されていない。
+- 新しいdetached orchestratorは、remote single `bgp_2b355a47f001XoU4QqchH0Soxn` と local GGPO `bgp_2b356797c001HU3AzRuCUx4PcA`。local GGPOはcopy PID `8020` を待ち、firewall・exe/input・git HEAD・evidence未使用を検証してから `launch_job.ps1` で投入する。
+- 両runの完了通知後に、各15枚・manifest明示欄・summary・contact sheetをメインセッションで直接照合し、判定する。
+
 ## 遡り候補の準備（取得は未実施）
 
 - `artifact_index.py` の照合では `7bb9c78`、`bbcc266`、`vs2pv_rematch` は該当レコードなし、`12-15`=0件、`12-16`=10件。scratchは索引化のみとし、再帰棚卸しは行っていない。
