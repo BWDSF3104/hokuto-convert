@@ -2565,5 +2565,56 @@
                                                            "scratch\\visual_battle_nofinal\\summary.txt"
                                                        ],
                                       "artifact":  "scratch\\build\\PS2Recomp_unified_release_ltcg_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
-                                  }
+                                  },
+    "hist-20261218-build-114": {
+        "workRoot": "C:\\Build\\HokutoConvert_20261218",
+        "runOnly": false,
+        "jobIsolation": false,
+        "buildDir": "scratch\\build\\PS2Recomp_20261218_release_ltcg",
+        "configureCommand": "cmake -S \"scratch/vendor_unified/PS2Recomp\" -B \"scratch/build/PS2Recomp_20261218_release_ltcg\" -G \"Visual Studio 17 2022\" -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS_RELEASE=\"/Zi /O2 /Ob2 /Oi /GL /Gy /Gw /GF /Zc:inline /fp:fast /DNDEBUG /arch:AVX2 /GS- /Qspectre-\" -DCMAKE_EXE_LINKER_FLAGS_RELEASE=\"/DEBUG:FULL /MAP /LTCG /OPT:REF /OPT:ICF\" -DPS2X_ENABLE_AGRESSIVE_LOGS=ON -DPS2X_ENABLE_DEBUG_UI=ON -DPS2X_ENABLE_FFMPEG=ON -DPS2X_ENABLE_IOP_RPC_TRACE=ON -DPS2X_ENABLE_LTO=ON -DPS2X_ENABLE_RUNNER_PCH=ON -DPS2X_ENABLE_RUNNER_UNITY_BUILD=ON -DPS2X_ENABLE_RUNTIME_LOGS=ON -DPS2X_ENABLE_SCCACHE=ON",
+        "buildCommand": "cmake --build \"scratch/build/PS2Recomp_20261218_release_ltcg\" --config Release --target ps2EntryRunner --parallel 4 && python tools/build/source_manifest.py -BuildDir \"scratch/build/PS2Recomp_20261218_release_ltcg\" -Slug hist_20261218_release_ltcg_build_114",
+        "artifacts": [
+            "scratch\\build\\PS2Recomp_20261218_release_ltcg\\ps2xRuntime\\Release\\ps2EntryRunner.exe",
+            "scratch\\build\\PS2Recomp_20261218_release_ltcg\\ps2xRuntime\\Release\\ps2EntryRunner.manifest.json",
+            "build-manifests\\hist_20261218_release_ltcg_build_114.json"
+        ],
+        "runTimeoutMinutes": 30,
+        "runLog": "run.log",
+        "runArtifacts": [
+            "run.log"
+        ]
+    },
+    "hist-20261218-single-114": {
+        "workRoot": "C:\\Build\\HokutoConvert_20261218",
+        "runOnly": true,
+        "jobIsolation": true,
+        "runCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Build\\HokutoConvert_20261218\\tools\\run\\ggpo_battle_evidence_run.ps1 -Mode single -Slug hist_20261218_single_evidence_114 -ExePath scratch\\build\\PS2Recomp_20261218_release_ltcg\\ps2xRuntime\\Release\\ps2EntryRunner.exe -SourceCommit 76b0c8042987c2694fe5fd5f9b4b39fb5f8a155d -SourceDate 2026-12-18T19:20:49+09:00 -EvidenceRoot C:\\Build\\jobs\\hist_20261218_single_evidence_114 -WorkingDirectory C:\\Build\\HokutoConvert_20261218 -TargetFrames 14000 -TimeoutMs 900000 -PortBase 25500",
+        "runTimeoutMinutes": 30,
+        "runLog": "run.log",
+        "runArtifacts": [
+            "run.log",
+            "hist_20261218_single_evidence_114\\manifest.json",
+            "hist_20261218_single_evidence_114\\summary.txt",
+            "hist_20261218_single_evidence_114\\contact_sheet.png",
+            "hist_20261218_single_evidence_114\\run_summary.json"
+        ],
+        "artifact": "scratch\\build\\PS2Recomp_20261218_release_ltcg\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
+    },
+    "hist-20261218-ggpo-114": {
+        "workRoot": "C:\\Build\\HokutoConvert_20261218",
+        "runOnly": true,
+        "jobIsolation": true,
+        "runCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Build\\HokutoConvert_20261218\\tools\\run\\ggpo_battle_evidence_run.ps1 -Mode ggpo_2seat -Slug hist_20261218_ggpo_evidence_114 -ExePath scratch\\build\\PS2Recomp_20261218_release_ltcg\\ps2xRuntime\\Release\\ps2EntryRunner.exe -SourceCommit 76b0c8042987c2694fe5fd5f9b4b39fb5f8a155d -SourceDate 2026-12-18T19:20:49+09:00 -EvidenceRoot C:\\Build\\jobs\\hist_20261218_ggpo_evidence_114 -WorkingDirectory C:\\Build\\HokutoConvert_20261218 -TargetFrames 14000 -TimeoutMs 900000 -PortBase 25500",
+        "runTimeoutMinutes": 30,
+        "runLog": "run.log",
+        "runArtifacts": [
+            "run.log",
+            "hist_20261218_ggpo_evidence_114\\manifest.json",
+            "hist_20261218_ggpo_evidence_114\\summary.txt",
+            "hist_20261218_ggpo_evidence_114\\contact_sheet.png",
+            "hist_20261218_ggpo_evidence_114\\run_summary.json",
+            "hist_20261218_ggpo_evidence_114\\gate_result.json"
+        ],
+        "artifact": "scratch\\build\\PS2Recomp_20261218_release_ltcg\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
+    }
 }
