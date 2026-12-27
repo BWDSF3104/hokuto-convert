@@ -364,6 +364,42 @@ if ($Mode -eq "single") {
     $summary | Add-Member -NotePropertyName gate_verdict -NotePropertyValue $(if ($gateExit -eq 0) { "PASS" } else { "FAIL" }) -Force
     if ($gateExit -ne 0) { $summary.result = "FAIL" }
     Write-JsonFile (Join-Path $evidenceDir "run_summary.json") $summary
+    # Write run_binding.json (design v6 condition 4) so checkpoint
+    # registration / promotion can recompute the binding hash. Without
+    # it, battle evidence could never be checkpointed.
+    . (Join-Path $root "tools\run\binding_util.ps1")
+    $bindingManifest = Read-JsonFile (Join-Path $evidenceDir "manifest.json")
+    $bindingSeatLogs = @()
+    foreach ($seat in @(1, 2)) {
+        $entry = [ordered]@{ seat = $seat }
+        foreach ($kind in @("out", "err")) {
+            $p = Join-Path $evidenceDir "seat${seat}_${kind}.log"
+            if (Test-Path -LiteralPath $p) {
+                $info = Get-FileHashInfo $p
+                $entry["${kind}_sha256"] = $info.sha256
+                $entry["${kind}_size"] = $info.size
+            }
+        }
+        $bindingSeatLogs += $entry
+    }
+    $bindingCaptures = @()
+    foreach ($seat in @(1, 2)) {
+        foreach ($f in (Get-ChildItem -LiteralPath (Join-Path $evidenceDir "seat$seat") -Filter "capture_*.png" -ErrorAction SilentlyContinue | Sort-Object Name)) {
+            $bindingCaptures += [ordered]@{ seat = $seat; name = $f.Name; sha256 = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash; size = $f.Length }
+        }
+    }
+    $binding = [ordered]@{
+        run_id = [string]$bindingManifest.run_id
+        slug = [string]$bindingManifest.slug
+        manifest_sha256 = (Get-FileHash -LiteralPath (Join-Path $evidenceDir "manifest.json") -Algorithm SHA256).Hash
+        gate_result_sha256 = (Get-FileHash -LiteralPath (Join-Path $evidenceDir "gate_result.json") -Algorithm SHA256).Hash
+        run_summary_sha256 = (Get-FileHash -LiteralPath (Join-Path $evidenceDir "run_summary.json") -Algorithm SHA256).Hash
+        exe_sha256 = [string]$bindingManifest.exe.sha256
+        seat_logs = $bindingSeatLogs
+        captures = $bindingCaptures
+    }
+    $binding["binding_hash"] = Get-BindingHash $binding
+    $binding | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $evidenceDir "run_binding.json") -Encoding utf8
     # Checkpoint registration is only attempted on a mechanical-gate PASS
     # with a run_binding.json present (design v6 condition 4). Without the
     # binding, registration is skipped (never forced on a FAIL run).

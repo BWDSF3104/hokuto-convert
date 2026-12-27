@@ -42,8 +42,15 @@ if ([string]$manifest.run_id -ne $ExpectedRunId) {
 $slug = [string]$manifest.slug
 if (-not $slug) { Fail "manifest slug missing" }
 
-& pwsh -NoProfile -File (Join-Path $PSScriptRoot "visual_gate_check.ps1") -EvidenceDir $EvidenceDir
-if ($LASTEXITCODE -ne 0) { Fail "visual gate did not PASS; checkpoint registration refused" }
+# Re-running visual_gate_check rewrites gate_result.json (checked_at
+# timestamp), which would invalidate run_binding.json's gate_result hash.
+# Only re-run the gate when the recorded verdict is not already PASS.
+$gatePath = Join-Path $EvidenceDir "gate_result.json"
+$gateVerdict = if (Test-Path -LiteralPath $gatePath) { (Get-Content -LiteralPath $gatePath -Raw | ConvertFrom-Json).verdict } else { "" }
+if ($gateVerdict -ne "PASS") {
+    & pwsh -NoProfile -File (Join-Path $PSScriptRoot "visual_gate_check.ps1") -EvidenceDir $EvidenceDir
+    if ($LASTEXITCODE -ne 0) { Fail "visual gate did not PASS; checkpoint registration refused" }
+}
 & pwsh -NoProfile -File (Join-Path $PSScriptRoot "checkpoint_register.ps1") -EvidenceDir $EvidenceDir -LedgerPath $LedgerPath -DryRun
 if ($LASTEXITCODE -ne 0) { Fail "checkpoint_register DryRun failed" }
 & pwsh -NoProfile -File (Join-Path $PSScriptRoot "checkpoint_register.ps1") -EvidenceDir $EvidenceDir -LedgerPath $LedgerPath

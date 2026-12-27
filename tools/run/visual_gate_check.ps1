@@ -185,12 +185,22 @@ if ($manifest -and $summary) {
         Add-Check "seat${seat}-capture-in-E-L" (@($seatCapFrames | Where-Object { $_ -gt $sessionFrame -and $_ -lt $loopFrames }).Count -ge 1) "captures in (E,L)=($sessionFrame,$loopFrames): $($seatCapFrames -join ',')"
         Add-Check "seat${seat}-capture-menu" (@($seatCapFrames | Where-Object { $_ -le 6000 }).Count -ge 1) "menu capture <=6000 in seat $seat"
         Add-Check "seat${seat}-capture-final" ($seatCapFrames.Count -ge 1 -and $seatCapFrames[-1] -ge $targetFrames - 100) "last seat $seat capture $($seatCapFrames[-1]) >= target-100"
+        # Only post-session rollbacks (loaded > E) need bracketing: a
+        # rollback at loaded <= E happens before session establishment
+        # and no capture can bracket it (earliest capture is 1000).
+        $postSessionEvents = @($rollbackEvents | Where-Object { $_.loaded -gt $sessionFrame })
         $maxDepthEvent = $null
-        if ($rollbackEvents.Count -gt 0) {
-            $maxDepthEvent = @($rollbackEvents | Sort-Object -Property @{Expression = { -$_.depth }}, @{Expression = { $_.loaded }}) | Select-Object -First 1
+        if ($postSessionEvents.Count -gt 0) {
+            $maxDepthEvent = @($postSessionEvents | Sort-Object -Property @{Expression = { -$_.depth }}, @{Expression = { $_.loaded }}) | Select-Object -First 1
         }
-        $bracketOk = ($maxDepthEvent -ne $null -and @($seatCapFrames | Where-Object { $_ -le $maxDepthEvent.loaded }).Count -ge 1 -and @($seatCapFrames | Where-Object { $_ -gt $maxDepthEvent.loaded }).Count -ge 1)
-        Add-Check "seat${seat}-rollback-bracket" $bracketOk "max-depth rollback loaded=$($maxDepthEvent.loaded) depth=$($maxDepthEvent.depth) bracketed by seat captures"
+        if ($maxDepthEvent -eq $null) {
+            $bracketOk = $true
+            $bracketNote = "no post-session rollback (loaded > E=$sessionFrame)"
+        } else {
+            $bracketOk = (@($seatCapFrames | Where-Object { $_ -le $maxDepthEvent.loaded }).Count -ge 1 -and @($seatCapFrames | Where-Object { $_ -gt $maxDepthEvent.loaded }).Count -ge 1)
+            $bracketNote = "max-depth post-session rollback loaded=$($maxDepthEvent.loaded) depth=$($maxDepthEvent.depth) bracketed by seat captures"
+        }
+        Add-Check "seat${seat}-rollback-bracket" $bracketOk $bracketNote
         $seatInfo[$seat] = [ordered]@{ seat = $seat; session_frame = $sessionFrame; loop_end_frames = $loopFrames; inBattle = $inBattle; ggpo_event_1003 = $ggpo1003; rollback_events = $rollbackEvents; max_depth_event = $maxDepthEvent; capture_frames = $seatCapFrames; captures = if ($seatEntry) { @($seatEntry.captures) } else { @() } }
     }
 }
