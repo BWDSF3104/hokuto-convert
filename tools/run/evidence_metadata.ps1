@@ -3,6 +3,10 @@ function Write-EvidenceContactSheet {
     Add-Type -AssemblyName System.Drawing
     $files = @(Get-ChildItem -LiteralPath $EvidenceDir -Recurse -Filter "capture_*.png" -ErrorAction SilentlyContinue | Sort-Object { $_.FullName })
     if ($files.Count -eq 0) { return $null }
+    # GDI+ bitmap height limit is 32767 px; dense-capture evidence (808
+    # captures/seat) would exceed it. Sample the first 100 captures for
+    # the contact sheet; individual captures remain the review source.
+    if ($files.Count -gt 100) { $files = @($files | Select-Object -First 100) }
     $thumbWidth = 320
     $firstImage = [System.Drawing.Image]::FromFile($files[0].FullName)
     try {

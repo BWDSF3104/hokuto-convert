@@ -411,8 +411,8 @@ if ($Mode -eq "single") {
             $match = Select-String -Path $errLog -Pattern "\[online\] battle entry frame=(\d+) session established" -ErrorAction SilentlyContinue | Select-Object -Last 1
             if ($match) { $sessionFrame = [int]$match.Matches[0].Groups[1].Value }
             $ggpo1003 = @(Select-String -Path $errLog -Pattern "\[ggpo:event\] code=1003" -ErrorAction SilentlyContinue).Count
-            foreach ($line in @(Select-String -Path $errLog -Pattern "\[ggpo:rollback\] seat=\d+ loaded=(\d+) lastSaved=\d+ depth=(\d+)" -ErrorAction SilentlyContinue)) {
-                $rollbackEvents += [ordered]@{ loaded = [int]$line.Matches[0].Groups[1].Value; depth = [int]$line.Matches[0].Groups[2].Value }
+            foreach ($line in @(Select-String -Path $errLog -Pattern "\[ggpo:rollback\] seat=\d+ loaded=(\d+) lastSaved=(\d+) depth=(\d+)" -ErrorAction SilentlyContinue)) {
+                $rollbackEvents += [ordered]@{ loaded = [int]$line.Matches[0].Groups[1].Value; lastSaved = [int]$line.Matches[0].Groups[2].Value; depth = [int]$line.Matches[0].Groups[3].Value }
             }
         }
         $captures = @(Get-Captures (Join-Path $evidenceDir "seat$seat"))
