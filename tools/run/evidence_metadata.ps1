@@ -34,12 +34,36 @@ function Write-EvidenceContactSheet {
         }
         $path = Join-Path $EvidenceDir "contact_sheet.png"
         $sheet.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+        $check = [System.Drawing.Image]::FromFile($path)
+        try {
+            if ($check.Width -ne $sheetWidth -or $check.Height -ne $sheetHeight) {
+                throw "contact sheet aspect validation failed: expected ${sheetWidth}x${sheetHeight}, got $($check.Width)x$($check.Height)"
+            }
+        } finally {
+            $check.Dispose()
+        }
         return $path
     } finally {
         $font.Dispose()
         $graphics.Dispose()
         $sheet.Dispose()
     }
+}
+
+function Assert-EvidenceConditions {
+    param([Parameter(Mandatory = $true)][object]$Conditions)
+    $missing = @()
+    if ([string]::IsNullOrWhiteSpace([string]$Conditions.run_id)) { $missing += "run_id" }
+    if ([string]::IsNullOrWhiteSpace([string]$Conditions.mode)) { $missing += "mode" }
+    if ([string]::IsNullOrWhiteSpace([string]$Conditions.source_state.commit)) { $missing += "source_state.commit" }
+    if ([string]::IsNullOrWhiteSpace([string]$Conditions.source_state.date)) { $missing += "source_state.date" }
+    if ([string]::IsNullOrWhiteSpace([string]$Conditions.exe.path)) { $missing += "exe.path" }
+    if ([string]$Conditions.exe.sha256 -notmatch '^[0-9A-Fa-f]{64}$') { $missing += "exe.sha256" }
+    if (-not $Conditions.capture_conditions.frames -or @($Conditions.capture_conditions.frames).Count -lt 3) { $missing += "capture_conditions.frames" }
+    if (-not $Conditions.capture_conditions.target_frames) { $missing += "capture_conditions.target_frames" }
+    if ([string]$Conditions.inputs.p1_sha256 -notmatch '^[0-9A-Fa-f]{64}$') { $missing += "inputs.p1_sha256" }
+    if ([string]$Conditions.inputs.p2_sha256 -notmatch '^[0-9A-Fa-f]{64}$') { $missing += "inputs.p2_sha256" }
+    if ($missing.Count -gt 0) { throw "evidence conditions incomplete: $($missing -join ', ')" }
 }
 
 function Write-EvidenceMetadata {
@@ -69,6 +93,7 @@ function Write-EvidenceMetadata {
         }
         if ([string]$existing.evidence_schema -eq "2") { throw "evidence schema is already initialized: $EvidenceDir" }
     }
+    if ($Finalize) { Assert-EvidenceConditions -Conditions $Conditions }
     $manifest = [ordered]@{}
     if ($null -ne $existing) {
         foreach ($property in $existing.PSObject.Properties) { $manifest[$property.Name] = $property.Value }
