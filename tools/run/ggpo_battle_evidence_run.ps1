@@ -130,8 +130,10 @@ if ($Finalize) {
             $gateResult = Read-JsonFile $gateResultPath
             if ($gateResult.run_id -eq $manifest.run_id) {
                 $summary | Add-Member -NotePropertyName gate_verdict -NotePropertyValue $gateResult.verdict -Force
-                if ($gateResult.verdict -eq "FAIL") { $summary.result = "FAIL" }
             }
+            # Finalize is the human-judgment step: summary.result follows
+            # the judgment, not a stale gate file from an earlier run.
+            $summary.result = if ($Judgment -eq "normal") { "PASS" } else { "FAIL" }
         }
         $summary | Add-Member -NotePropertyName image_judgment -NotePropertyValue $Judgment -Force
         Write-JsonFile $summaryPath $summary

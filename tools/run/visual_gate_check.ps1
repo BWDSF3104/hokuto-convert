@@ -213,9 +213,16 @@ if ($manifest -and $summary) {
                      (@($seatCapFrames | Where-Object { $_ -eq ($ev.lastSaved + 1) }).Count -ge 1)
             return ($before -and $after)
         }
-        $seatBracketOk = ($maxDepthEvent -ne $null) -and (Test-StrictBracket $maxDepthEvent)
-        if ($seatBracketOk) { $script:strictBracketSeats += $seat }
-        $bracketNote = "strict bracket on max-depth post-session event: ok=$seatBracketOk (post-session events=$($postSessionEvents.Count))"
+        # Any post-session event strictly bracketed satisfies the seat
+        # (max-depth ties pick the earliest loaded, which may fall outside
+        # the dense capture window while a later event is bracketed).
+        # A seat with no post-session rollback is exempt per-seat (seat2
+        # never receives post-session rollbacks in this harness); the
+        # any-seat check below requires at least one strictly bracketed
+        # seat overall.
+        $seatBracketOk = ($postSessionEvents.Count -eq 0) -or (@($postSessionEvents | Where-Object { Test-StrictBracket $_ }).Count -ge 1)
+        if (@($postSessionEvents | Where-Object { Test-StrictBracket $_ }).Count -ge 1) { $script:strictBracketSeats += $seat }
+        $bracketNote = "strict bracket on any post-session event: ok=$seatBracketOk (post-session events=$($postSessionEvents.Count))"
         Add-Check "seat${seat}-rollback-bracket" $seatBracketOk $bracketNote
         $seatInfo[$seat] = [ordered]@{ seat = $seat; session_frame = $sessionFrame; loop_end_frames = $loopFrames; inBattle = $inBattle; ggpo_event_1003 = $ggpo1003; rollback_events = $rollbackEvents; max_depth_event = $maxDepthEvent; capture_frames = $seatCapFrames; captures = if ($seatEntry) { @($seatEntry.captures) } else { @() } }
     }
