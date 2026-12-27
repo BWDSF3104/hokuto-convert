@@ -3149,5 +3149,18 @@
             "scratch\\rb_harness_deltapagesfullnofinal_delta0.json"
         ],
         "artifact": "scratch\\build\\PS2Recomp_unified_release_ltcg_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
+    },
+    "load-delta-pages-measure-114": {
+        "workRoot": "C:\\Build\\HokutoConvert",
+        "runOnly": true,
+        "jobIsolation": true,
+        "runCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Build\\HokutoConvert\\docs\\ai\\tmp\\load_delta_pages_measure_114.ps1",
+        "runTimeoutMinutes": 40,
+        "runLog": "run.log",
+        "runArtifacts": [
+            "run.log",
+            "scratch\\load_delta_pages_measure\\summary.txt"
+        ],
+        "artifact": "scratch\\build\\PS2Recomp_unified_release_ltcg_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
     }
 }
