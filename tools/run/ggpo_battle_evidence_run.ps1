@@ -42,13 +42,23 @@ function Get-HashInfo([string]$Path) {
     return [ordered]@{ path = $full; sha256 = (Get-FileHash -LiteralPath $full -Algorithm SHA256).Hash; size = $item.Length; mtime = $item.LastWriteTime.ToString("o") }
 }
 function Get-GitHead([string]$Dir) {
-    $head = (git -C $Dir rev-parse HEAD 2>$null)
-    if ($LASTEXITCODE -eq 0) { return $head }
+    $previous = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = "Continue"
+        $head = & git -C $Dir rev-parse HEAD 2>$null
+        if ($LASTEXITCODE -eq 0) { return $head }
+    } catch { }
+    $ErrorActionPreference = $previous
     return ""
 }
 function Get-GitDate([string]$Dir, [string]$Commit) {
-    $date = (git -C $Dir show -s --format=%cI $Commit 2>$null)
-    if ($LASTEXITCODE -eq 0) { return $date }
+    $previous = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = "Continue"
+        $date = & git -C $Dir show -s --format=%cI $Commit 2>$null
+        if ($LASTEXITCODE -eq 0) { return $date }
+    } catch { }
+    $ErrorActionPreference = $previous
     return ""
 }
 function Write-JsonFile([string]$Path, [object]$Value) {
