@@ -14,6 +14,13 @@
 #   6. Generated + hand-written code must come from the same commit: when
 #      -GeneratedSourceDir differs from -SourceDir, both trees' HEAD must
 #      match and the generated files must be byte-identical copies.
+#   7. Live origin for the mainline build tree: when -SourceDir is the
+#      self-contained scratch/vendor_unified tree, the 17 generated parts
+#      plus register_functions.cpp and ps2_recompiled_functions.cpp must be
+#      byte-identical to vendor/new-ggpo (live import). Stale or regen
+#      generated files must fail fast instead of producing a black-screen
+#      exe (2026-12-28: scratch/vendor_unified parts CA416D12.. were stale
+#      while vendor/new-ggpo parts are 677606D4..).
 # Usage: pwsh -NoProfile -File tools/build/prelaunch_check.ps1 `
 #   -SourceDir scratch/vendor_unified/PS2Recomp -BuildDir scratch/build/<name> `
 #   [-ScriptPaths @('tools/run/launch_runner.ps1')] [-NeedNinja] `
@@ -23,6 +30,7 @@ param(
     [Parameter(Mandatory = $true)][string]$BuildDir,
     [string[]]$ScriptPaths = @(),
     [string]$GeneratedSourceDir = "",
+    [string]$LiveGeneratedDir = "",
     [switch]$NeedNinja,
     [switch]$SkipGeneratedCheck
 )
@@ -36,6 +44,15 @@ if ($GeneratedSourceDir -and $GeneratedSourceDir -notmatch '^[A-Za-z]:\\') {
 if (-not $GeneratedSourceDir) { $GeneratedSourceDir = $SourceDir }
 $failures = New-Object System.Collections.Generic.List[string]
 function Fail([string]$msg) { $script:failures.Add($msg) }
+# Get-FileHash on large generated files intermittently stalls (observed
+# 2026-12-28); compute SHA256 via .NET instead for the live-origin check.
+function Get-Sha256Hex([string]$Path) {
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $hash = $sha.ComputeHash([System.IO.File]::ReadAllBytes($Path))
+        return ([System.BitConverter]::ToString($hash) -replace '-', '')
+    } finally { $sha.Dispose() }
+}
 
 # --- 1. Path length -------------------------------------------------------
 $maxLen = 0; $worst = ""
@@ -112,6 +129,28 @@ if (-not $SkipGeneratedCheck) {
     } elseif ($failures.Count -eq $failBefore) {
         Write-Output "prelaunch: required files OK ($($generatedParts.Count) parts)"
     }
+    # --- 7. Live origin for the self-contained mainline tree -------------
+    if ($GeneratedSourceDir -eq $SourceDir -and $SourceDir -match 'scratch\\vendor_unified') {
+        if (-not $LiveGeneratedDir) { $LiveGeneratedDir = Join-Path $ProjectRoot "vendor\new-ggpo\PS2Recomp" }
+        elseif ($LiveGeneratedDir -notmatch '^[A-Za-z]:\\') { $LiveGeneratedDir = Join-Path $ProjectRoot $LiveGeneratedDir }
+        $liveGenDir = Join-Path $LiveGeneratedDir "ps2xRuntime\src\runner\generated"
+        $liveRunner = Join-Path $LiveGeneratedDir "ps2xRuntime\src\runner"
+        $liveTargets = @($generatedParts | ForEach-Object { @{ Name = $_; Live = Join-Path $liveGenDir $_; Cand = Join-Path $genDir $_ } }) +
+            @(@{ Name = "register_functions.cpp"; Live = Join-Path $liveRunner "register_functions.cpp"; Cand = Join-Path $SourceDir "ps2xRuntime\src\runner\register_functions.cpp" },
+              @{ Name = "ps2_recompiled_functions.cpp"; Live = Join-Path $liveRunner "ps2_recompiled_functions.cpp"; Cand = Join-Path $SourceDir "ps2xRuntime\src\runner\ps2_recompiled_functions.cpp" })
+        foreach ($t in $liveTargets) {
+            if (-not (Test-Path -LiteralPath $t.Live)) {
+                Fail "live-origin: live file missing: $($t.Name) (in $liveGenDir)"
+            } elseif (-not (Test-Path -LiteralPath $t.Cand)) {
+                Fail "live-origin: generated file missing: $($t.Name) (in $genDir)"
+            } elseif ((Get-Sha256Hex $t.Live) -ne (Get-Sha256Hex $t.Cand)) {
+                Fail "live-origin: generated file differs from vendor/new-ggpo live import: $($t.Name)"
+            }
+        }
+        if ($failures.Count -eq $failBefore) {
+            Write-Output "prelaunch: generated live-origin OK ($($liveTargets.Count) files match vendor/new-ggpo)"
+        }
+    }
 } else {
     Write-Output "prelaunch: generated check skipped"
 }
@@ -154,6 +193,10 @@ if (Test-Path -LiteralPath $cmakeFilesDir) {
 $reserved = 'pid|host|home|input|args|error|myInvocation|psitem|this'
 foreach ($sp in $ScriptPaths) {
     $full = if ($sp -match '^[A-Za-z]:\\') { $sp } else { Join-Path $ProjectRoot $sp }
+    if ($full -match '(?i)[\\/]docs[\\/]ai[\\/]tmp[\\/]') {
+        Fail "script must not live in docs/ai/tmp/ (long-term scripts belong in tools/): $sp"
+        continue
+    }
     if (-not (Test-Path -LiteralPath $full)) { Fail "script missing: $sp"; continue }
     $tokens = $null; $errors = $null
     [System.Management.Automation.Language.Parser]::ParseFile($full, [ref]$tokens, [ref]$errors) | Out-Null

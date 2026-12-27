@@ -1,0 +1,17 @@
+# 既存 evidence 検証の欠落一覧（2026-12-28 更新）
+
+**Date**: 2026-12-28
+**Decision**: 既存 evidence の検証経路に残る欠落を実物で確認し、解消済み／未解消を分けて記録する。未解消の欠落がある evidence は checkpoint／promotion 対象にしない。
+
+## 解消済み
+
+1. **runOnly profile の同期欠落** — runOnly は `background_build_remote.ps1` が同期しないため、.114 メインの `scratch/runs/vs2p/asset_vs2p_charselect_p2.bin` が欠け、`hist_current_ggpo_livegen_114` が run exit 2 で即時失敗した。asset（SHA256 `10B085E0…99E15`）と evidence 脚本 5 件を .114 メインへ手動同期し、retry `hist_current_ggpo_livegen_114_r2` で検証した。以後の runOnly 投入前に asset／脚本の存在と hash を確認する。
+2. **生成物 live 出自の未検証** — `scratch/vendor_unified` の生成物 17 parts は陳腐化（part_000 `CA416D12…`）で、live import（`677606D4…`）と全件不一致だった。`prelaunch_check.ps1` に live 出自検証（check 7）を追加し、テスト 8 件 PASS で確認した。`vendor/new-ggpo` の live 生成物で置き換え済み（`--require-live` diffs=0）。
+3. **checkpoint 手順の単一入口欠落** — `tools/run/checkpoint_fix.ps1` を追加し、gate → DryRun → 登録 → verify → promotion を 1 回で実行できる形にした。visual_record は直接画像確認の記録として手作成する。
+
+## 未解消
+
+1. **r2 evidence のローカル回収未実施** — `hist_current_ggpo_livegen_114_r2` は .114 `C:\Build\jobs\` にのみ存在し、ローカル `evidence/` への copy と artifact index 再生成が未実施（表示 FAIL のため checkpoint 対象外）。
+2. **visual_record 未作成** — 表示正常 evidence が出た時点で、main session が `visual_selection.json` 全 point を直接画像確認し `visual_record.json` を作成する必要がある。自動生成しない。
+3. **20日 historical rebuild の blocker 記録未更新** — `KI-20261226-20th-source-generated-missing.md` は live 生成物による再ビルドで実質回避済みだが、記録自体は未更新。
+4. **checkpoint_register の generated archive 出典** — archive は `scratch/vendor_unified` から取得する。live 置き換え後の archive が live 生成物であることを、次回 checkpoint 固定時に `check_generated_origin.py --require-live` で確認する。

@@ -42,7 +42,7 @@ try {
 }
 
 # 4. Reserved automatic variable assignment must fail.
-$badScript = Join-Path $ProjectRoot "docs\ai\tmp\prelaunch_test_bad.ps1"
+$badScript = Join-Path $ProjectRoot "tools\build\_test_bad_reserved.ps1"
 "foreach (`$pid in @(1, 2)) { Write-Output `$pid }" | Set-Content -LiteralPath $badScript -Encoding ascii
 try {
     $r = Invoke-Validator @("-SourceDir", "scratch/vendor_unified/PS2Recomp", "-BuildDir", "scratch/build/PS2Recomp_unified_release_ltcg", "-ScriptPaths", $badScript)
@@ -66,7 +66,27 @@ try {
     Remove-Item -LiteralPath $tmpRoot -Recurse -Force -ErrorAction SilentlyContinue
 }
 
-# 6. Control: canonical tree + canonical build dir must pass.
+# 5b. Script in docs/ai/tmp/ must fail (long-term scripts belong in tools/).
+$tmpScript = Join-Path $ProjectRoot "docs\ai\tmp\prelaunch_test_tmp_entry.ps1"
+try {
+    Set-Content -LiteralPath $tmpScript -Value 'Write-Output "ok"' -Encoding ascii
+    $r = Invoke-Validator @("-SourceDir", "scratch/vendor_unified/PS2Recomp", "-BuildDir", "scratch/build/PS2Recomp_unified_release_ltcg", "-ScriptPaths", $tmpScript)
+    Assert-Case "tmp script rejected" ($r.ExitCode -eq 1 -and $r.Output -match "docs/ai/tmp") $r.Output
+} finally {
+    Remove-Item -LiteralPath $tmpScript -Force -ErrorAction SilentlyContinue
+}
+
+# 6. Live-origin: a live dir missing the generated parts must fail.
+$liveTmp = Join-Path $ProjectRoot "docs\ai\tmp\prelaunch_live_test"
+try {
+    New-Item -ItemType Directory -Force -Path (Join-Path $liveTmp "ps2xRuntime\src\runner\generated") | Out-Null
+    $r = Invoke-Validator @("-SourceDir", "scratch/vendor_unified/PS2Recomp", "-BuildDir", "scratch/build/PS2Recomp_unified_release_ltcg", "-LiveGeneratedDir", $liveTmp)
+    Assert-Case "stale live-origin rejected" ($r.ExitCode -eq 1 -and $r.Output -match "live-origin") $r.Output
+} finally {
+    Remove-Item -LiteralPath $liveTmp -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+# 7. Control: canonical tree + canonical build dir must pass.
 if (Test-Path -LiteralPath "scratch\build\PS2Recomp_unified_release_ltcg\CMakeCache.txt") {
     $r = Invoke-Validator @("-SourceDir", "scratch/vendor_unified/PS2Recomp", "-BuildDir", "scratch/build/PS2Recomp_unified_release_ltcg")
     Assert-Case "canonical control passes" ($r.ExitCode -eq 0 -and $r.Output -match "PASS") $r.Output
