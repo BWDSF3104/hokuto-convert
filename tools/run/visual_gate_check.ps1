@@ -176,7 +176,8 @@ if ($manifest -and $summary) {
         }
         $summaryCaptureCount = if ($seatEntry -and $seatEntry.PSObject.Properties.Name -contains "captures") { @($seatEntry.captures).Count } else { 0 }
         Add-Check "seat${seat}-loop-end-present" $loopEndValid "run_summary loop_end_frames must be present and > 0"
-        Add-Check "seat${seat}-capture-count" ($summaryCaptureCount -gt 0) "run_summary captures must contain at least one PNG"
+        $expectedCaptureCount = if ($manifest -and $manifest.capture_conditions -and $manifest.capture_conditions.PSObject.Properties.Name -contains "count") { [int]$manifest.capture_conditions.count } else { 0 }
+        Add-Check "seat${seat}-capture-count" ($expectedCaptureCount -gt 0 -and $summaryCaptureCount -eq $expectedCaptureCount) "run_summary captures $summaryCaptureCount must equal manifest capture count $expectedCaptureCount"
         Add-Check "seat${seat}-session-frame" ($sessionFrame -gt 0) "session established frame E=$sessionFrame"
         Add-Check "seat${seat}-ggpo-1003" ($ggpo1003 -ge 1) "GGPO event code=1003 lines: $ggpo1003"
         Add-Check "seat${seat}-inBattle" ($inBattle) "loop end inBattle=1"
