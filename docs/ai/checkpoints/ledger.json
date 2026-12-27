@@ -1694,7 +1694,8 @@
           "capture_f7199.png": "A3F873F6BF3794C54828E0FAFD0F4A9EEC4CCBD61652F924FF2EF70FE2344F3C",
           "capture_f7200.png": "C44F4F5D923F46A3FD1CB70A0097FB39EB1EF6A71D6C2175926A07EFEDB887A5"
         }
-      }
+      },
+      "scope_correction": "2026-12-28 correction: gate PASS was under the relaxed any-event bracket rule. Post-session rollbacks are all depth=1 (seat1 loaded=6936/lastSaved=6937 depth=1; seat2 none). Depth>=4 and depth>=8 strict brackets are NOT evidenced. This checkpoint is valid only as display-normal + depth=1 bracket evidence and must not be used as the basis for default-on or performance claims. Strict depth>=4/>=8 brackets are now separate PASS conditions in visual_gate_check.ps1."
     }
   ]
 }

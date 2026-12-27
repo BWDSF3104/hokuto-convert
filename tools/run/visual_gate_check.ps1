@@ -227,6 +227,26 @@ if ($manifest -and $summary) {
         $seatInfo[$seat] = [ordered]@{ seat = $seat; session_frame = $sessionFrame; loop_end_frames = $loopFrames; inBattle = $inBattle; ggpo_event_1003 = $ggpo1003; rollback_events = $rollbackEvents; max_depth_event = $maxDepthEvent; capture_frames = $seatCapFrames; captures = if ($seatEntry) { @($seatEntry.captures) } else { @() } }
     }
     Add-Check "any-seat-strict-bracket" ($script:strictBracketSeats.Count -ge 1) "seats with strictly bracketed max-depth post-session rollback: $($script:strictBracketSeats -join ',')"
+    # Depth conditions (2026-12-28 correction): default-on / performance
+    # claims require strict brackets at depth >=4 and depth >=8, not
+    # merely any-depth brackets. Absence of such an event is an explicit
+    # FAIL, not a pass. Test-StrictBracket is re-evaluated here from the
+    # recorded seatInfo (captures + rollback_events with lastSaved).
+    foreach ($need in @(4, 8)) {
+        $found = $false
+        foreach ($seat in @(1, 2)) {
+            if (-not $seatInfo.ContainsKey($seat)) { continue }
+            $info = $seatInfo[$seat]
+            $frames = @($info.capture_frames)
+            foreach ($ev in @($info.rollback_events | Where-Object { $_.loaded -gt $info.session_frame -and $_.depth -ge $need })) {
+                $before = @($frames | Where-Object { $_ -eq ($ev.loaded - 1) }).Count -ge 1
+                $after = (@($frames | Where-Object { $_ -gt $ev.loaded -and $_ -le $ev.lastSaved }).Count -ge 1) -or (@($frames | Where-Object { $_ -eq ($ev.lastSaved + 1) }).Count -ge 1)
+                if ($before -and $after) { $found = $true; break }
+            }
+            if ($found) { break }
+        }
+        Add-Check "depth${need}-strict-bracket" $found "strict bracket for post-session depth >=${need}: found=$found"
+    }
 }
 
 # Design v6 condition 3: deterministic visual-confirmation selection.

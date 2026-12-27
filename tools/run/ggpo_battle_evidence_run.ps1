@@ -131,9 +131,13 @@ if ($Finalize) {
             if ($gateResult.run_id -eq $manifest.run_id) {
                 $summary | Add-Member -NotePropertyName gate_verdict -NotePropertyValue $gateResult.verdict -Force
             }
-            # Finalize is the human-judgment step: summary.result follows
-            # the judgment, not a stale gate file from an earlier run.
-            $summary.result = if ($Judgment -eq "normal") { "PASS" } else { "FAIL" }
+            # summary.result requires BOTH a PASS gate verdict and a
+            # normal image judgment (2026-12-28 correction). Either one
+            # missing keeps result FAIL and records the reason.
+            $gatePass = $null -ne $gateResult -and [string]$gateResult.verdict -eq "PASS"
+            $summary.result = if ($Judgment -eq "normal" -and $gatePass) { "PASS" } else { "FAIL" }
+            $resultReason = if ($summary.result -eq "PASS") { "gate PASS + judgment normal" } else { "gate verdict=$([string]$gateResult.verdict) judgment=$Judgment" }
+            $summary | Add-Member -NotePropertyName result_reason -NotePropertyValue $resultReason -Force
         }
         $summary | Add-Member -NotePropertyName image_judgment -NotePropertyValue $Judgment -Force
         Write-JsonFile $summaryPath $summary
