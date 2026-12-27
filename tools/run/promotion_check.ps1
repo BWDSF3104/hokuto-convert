@@ -56,6 +56,7 @@ foreach ($req in @($gatePath, $manifestPath, $summaryPath, $selectionPath, $reco
 $gate = Get-Content -LiteralPath $gatePath -Raw | ConvertFrom-Json
 if ($gate.verdict -ne "PASS") { Fail "gate verdict is $($gate.verdict), not PASS (promotion blocked)" }
 $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+if ([string]$manifest.judgment -notin @("normal", "abnormal")) { Fail "manifest judgment '$($manifest.judgment)' is not a direct image review verdict (promotion blocked)" }
 $summary = Get-Content -LiteralPath $summaryPath -Raw | ConvertFrom-Json
 if ([string]$manifest.run_id -ne $ExpectedRunId) { Fail "manifest run_id '$($manifest.run_id)' != expected run ID '$ExpectedRunId'" }
 if ([string]$summary.run_id -ne $ExpectedRunId) { Fail "run_summary run_id '$($summary.run_id)' != expected run ID '$ExpectedRunId'" }
