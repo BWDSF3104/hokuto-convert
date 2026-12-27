@@ -40,6 +40,7 @@ function New-Fixture([string]$name, [string[]]$frames, [string]$finalMode, [bool
     $manifest = [ordered]@{
         slug = $name; run_id = "$name-$('a' * 24)"; target_frames = 9000; nat_mode = "off"
         capture_frames = ($frames -join ",")
+        capture_conditions = [ordered]@{ frames = $frames; count = $frames.Count; target_frames = 9000 }
         exe = [ordered]@{ sha256 = ("A" * 64); size = 1 }
     }
     $manifest | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $dir "manifest.json") -Encoding utf8
@@ -86,6 +87,22 @@ if (Test-Path -LiteralPath $selPath) {
     Assert ($ids -contains "seat1-menu" -and $ids -contains "seat1-battle_entry" -and $ids -contains "seat1-rollback_before" -and $ids -contains "seat1-rollback_after" -and $ids -contains "seat1-final" -and $ids -contains "seat1-danger") "visual_selection covers fixed points + danger (seat1)"
     Assert ($ids -contains "seat2-danger") "visual_selection includes seat2 danger"
 }
+
+$missingLoopDir = Join-Path $env:TEMP "visual_gate_test_missingloop_$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+Copy-Item -LiteralPath $dir -Destination $missingLoopDir -Recurse
+$missingLoopSummaryPath = Join-Path $missingLoopDir "run_summary.json"
+$missingLoopSummary = Get-Content -LiteralPath $missingLoopSummaryPath -Raw | ConvertFrom-Json
+foreach ($seat in $missingLoopSummary.seats) { $seat.PSObject.Properties.Remove("loop_end_frames") }
+$missingLoopSummary | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $missingLoopSummaryPath -Encoding utf8
+Assert ((Invoke-Gate $missingLoopDir) -ne 0) "missing loop_end_frames FAIL"
+
+$noCapturesDir = Join-Path $env:TEMP "visual_gate_test_nocaptures_$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+Copy-Item -LiteralPath $dir -Destination $noCapturesDir -Recurse
+$noCapturesSummaryPath = Join-Path $noCapturesDir "run_summary.json"
+$noCapturesSummary = Get-Content -LiteralPath $noCapturesSummaryPath -Raw | ConvertFrom-Json
+foreach ($seat in $noCapturesSummary.seats) { $seat.captures = @() }
+$noCapturesSummary | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $noCapturesSummaryPath -Encoding utf8
+Assert ((Invoke-Gate $noCapturesDir) -ne 0) "zero captures FAIL"
 
 $dir = New-Fixture "blackfinal" $goodFrames "black" $true $false
 Assert ((Invoke-Gate $dir) -ne 0) "black final frame FAIL"
