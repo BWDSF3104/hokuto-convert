@@ -3136,5 +3136,18 @@
             "hist_current_ggpo_livegen_114_r8\\gate_result.json"
         ],
         "artifact": "scratch\\build\\PS2Recomp_unified_release_ltcg_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
+    },
+    "rb-harness-deltapages-full-nofinal-114": {
+        "workRoot": "C:\\Build\\HokutoConvert",
+        "runOnly": true,
+        "jobIsolation": true,
+        "runCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Build\\HokutoConvert\\tools\\rollback_gate\\run_rb_harness_114.ps1 -Frames 1200 -Delta 0 -Tag deltapagesfullnofinal -BaseDiff",
+        "runTimeoutMinutes": 15,
+        "runLog": "run.log",
+        "runArtifacts": [
+            "run.log",
+            "scratch\\rb_harness_deltapagesfullnofinal_delta0.json"
+        ],
+        "artifact": "scratch\\build\\PS2Recomp_unified_release_ltcg_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
     }
 }
