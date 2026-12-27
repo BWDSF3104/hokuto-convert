@@ -28,3 +28,4 @@
 
 - `PS2X_LOAD_DELTA_PAGES` は未実装ではない。scratch `vendor_unified`（nested head `ea776c29`）に実装済み: save 側 baseDiff union（`ps2_runtime.cpp:7000`）、`loadStateBaseDiff` の部分上書き＋malformed 時 fallback 計数（`:7905-7944`）、`[rdram-dirty-pages]` 計数（`ggpo_session.cpp:2088`）。checkpoint exe もこのコードでビルド済み。full `loadState` の全量 memcpy は anchor 経路として不変。
 - 残る作業は検証のみ: harness delta/full → `load-delta-pages-verify-114` → load 実測。`load_delta_pages_verify_114.ps1` の生成物 hash pin は現行 manifest（`2ec1896f…`）に更新済み。full harness profile `rb-harness-deltapages-full-114` を追加した。
+- harness delta 実測（2026-12-28 07:36:47・`rb_harness_deltapages_delta`）: PASS（`pass=true`・`first_mismatch_frame=-1`・`load_failed=false`・depths 1/2/4/8 count 10/9/9/9・load_p50_us 6170-6627）。full harness 実行中。
