@@ -177,6 +177,9 @@ foreach ($file in (Get-ChildItem -LiteralPath $generatedDirFull -Filter "ps2_rec
     $generatedParts += [ordered]@{ name = $file.Name; sha256 = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash; size = $file.Length }
 }
 if ($generatedParts.Count -ne 17) { Fail "expected 17 generated parts, found $($generatedParts.Count)" }
+foreach ($p in @($evidenceDir, $exeFull, $isoFull)) {
+    if ($p.Length -ge 260) { Fail "path too long (>=260 MAX_PATH): $p" }
+}
 if (Test-Path -LiteralPath $evidenceDir) { Fail "evidence dir already exists: $evidenceDir" }
 New-Item -ItemType Directory -Path (Join-Path $evidenceDir "logs") -Force | Out-Null
 New-Item -ItemType Directory -Path (Join-Path $evidenceDir "seat1") -Force | Out-Null
