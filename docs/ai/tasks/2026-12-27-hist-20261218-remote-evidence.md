@@ -2,7 +2,7 @@
 
 **Status**: 進行中（18日reacquire2表示正常確定。20日d09ce14 Release LTCGビルドを114へ移行済み）
 **Date**: 2026-12-27
-**Next Action**: checkpoint固定完了（r3・commit 01a0c148）。hot-cluster長窓再測定 hot_cluster_remeasure_current（stage2-perfc-long-114・target 20000・checkpoint済みexe）を投入済み。完了後 seat err log から pc_excl_top を集計し、samples_battle が増えなければ step-deep dispatch histogram（非サンプリング）で battle 経路関数を再選定する。
+**Next Action**: hot-cluster現行再測定：top2合計約27µs/frameで400µsゲート不成立・pilot停止（記録 ae094d21）。load probe診断 load_base_diff_probe_current（checkpoint済みexe・target 24000相当）を投入済み。完了後 summary.txt を aggregate_load_probe.py で集計し、相違ページの帰属分析へ進む。
 
 ## 意図 / 背景
 
