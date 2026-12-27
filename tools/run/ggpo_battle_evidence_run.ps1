@@ -20,6 +20,7 @@ param(
     [string]$StateLoadPath = "scratch/runs/vs2p/asset_vs2p_charselect_p2.bin",
     [string]$P1InputFile = "docs/ai/tmp/vs2p_mash_p1.txt",
     [string]$P2InputFile = "docs/ai/tmp/vs2p_mash_p2.txt",
+    [int]$FrameDelay = 2,
     [switch]$DryRun,
     [switch]$DevExe,
     [switch]$Finalize,
@@ -240,6 +241,7 @@ $seatConfiguration = [ordered]@{
     nat_mode = "off"
     local_input = "script"
     window_offsets = $windowOffsets
+    frame_delay = $FrameDelay
 }
 $inputs = [ordered]@{
     p1_file = $p1Full
@@ -340,7 +342,7 @@ if ($Mode -eq "single") {
             "-LogPrefix", "$Slug-seat$seat", "-ExePath", $exeFull, "-IsoPath", $isoFull, "-GSDll", $gsDllFull, "-GsResources", $gsResourcesFull,
             "-CaptureFrames", $CaptureFrames, "-CaptureDir", $captureDir, "-LogDirectory", $logDir, "-WorkingDirectory", $workDir, "-GSCacheDir", $cacheDir,
             "-LocalInput", "script", "-InputScriptFile", $inputFile, "-InputLog", "-SeatLog", "-ObsChecksum", "-NoNav",
-            "-StateLoadAt", "$StateLoadAt", "-StateLoadPath", $stateLoadFull)
+            "-StateLoadAt", "$StateLoadAt", "-StateLoadPath", $stateLoadFull, "-FrameDelay", "$FrameDelay")
         if ($DevExe) { $arguments += "-DevExe" }
         $process = Start-Process -FilePath $pwshExe -ArgumentList $arguments -WorkingDirectory $workDir -WindowStyle Hidden -PassThru
         $processes += [pscustomobject]@{ Seat = $seat; Prefix = "$Slug-seat$seat"; Process = $process; TimedOut = $false }

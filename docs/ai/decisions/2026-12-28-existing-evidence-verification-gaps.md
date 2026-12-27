@@ -15,6 +15,10 @@
 2. **20日 historical rebuild の blocker 記録未更新** — `KI-20261226-20th-source-generated-missing.md` は live 生成物による再ビルドで実質回避済みだが、記録自体は未更新。
 3. **checkpoint_register の generated archive 出典** — archive は `scratch/vendor_unified` から取得する。live 置き換え後の archive が live 生成物であることを、次回 checkpoint 固定時に `check_generated_origin.py --require-live` で確認する。
 
+## 2026-12-28 追記（厳密 bracket・未解消）
+
+5. **r3 bracket の厳密性不足** — gate の緩い判定（loaded 前後になればよい・seat2 は真空 PASS）のため、r3 は post-session depth 4・8 の直前直後 bracket を証拠化していない（seat1 最大 depth 2・seat2 post-session rollback 無し）。checkpoint 有効範囲は表示正常・session・inBattle・depth <= 2 bracket に限定。gate は厳密化済み（`loaded-1`＋再実行パス／`lastSaved+1`・depth >= 4 と >= 8 必須）。depth 4・8 証拠は r4（FrameDelay 8・6400-6800 毎フレーム capture）で取得中。詳細: `decisions/2026-12-28-r3-bracket-strictness-scope-correction.md`。
+
 ## 2026-12-28 追記（解消済み）
 
 1. **bracket 判定の pre-session rollback 誤判定** — `visual_gate_check.ps1` が session 前の rollback（loaded ≤ E）まで bracket 対象にしていたため、表示正常 evidence が gate FAIL になっていた。session 後イベントに限定するよう修正し、r3 evidence は gate PASS になった。

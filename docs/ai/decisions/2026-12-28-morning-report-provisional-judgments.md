@@ -27,3 +27,5 @@
 
 - 投入入口・gate・promotion の網羅監査は `decisions/2026-12-28-entry-and-gate-coverage-audit.md` に記録。生成物 live 出自の入口検証（`-RequireLiveGenerated`）を追加した。
 - scratch 現況（10,214 エントリ）は `decisions/2026-12-28-scratch-current-state.md` に記録。削除は未実施。
+- r3 checkpoint の有効範囲は表示正常・session・inBattle・depth <= 2 bracket に限定。depth 4・8 の直前直後 bracket は r4（FrameDelay 8・密 capture）で取得中。詳細: `decisions/2026-12-28-r3-bracket-strictness-scope-correction.md`。
+- load probe 現行結果: fraction mean 4.5%（全件 < 50%）・memcmp >= memcpy は走査型のみ不採用。帰属は differ ⊆ dirty リストで成立。`PS2X_LOAD_DELTA_PAGES` は実装済み（検証のみ残る）。詳細: `decisions/2026-12-28-load-probe-current-attribution.md`。

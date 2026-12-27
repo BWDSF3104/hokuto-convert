@@ -75,6 +75,9 @@ param(
     [switch]$PadReadDiag,           # PS2X_PAD_READ_DIAG=1 ([padread] change lines, cap 128/run)
     [string]$CaptureFrames = "",    # PS2X_ONLINE_CAPTURE_FRAMES (comma-separated vblank list)
     [string]$CaptureDir = "",       # PS2X_ONLINE_CAPTURE_DIR (default when empty: scratch/runs/online_capture)
+    [string]$LogDirectory = "",
+    [string]$WorkingDirectory = "",
+    [string]$GSCacheDir = "",
     [string]$GSDll = "scratch/build/pcsx2gs/Release/pcsx2gs.dll",
     [string]$GsResources = "scratch/vendor_unified/PS2Recomp/ps2xRuntime/third_party/pcsx2gs_ref/pcsx2-gs/resources",
     [ValidateSet("", "off", "punch", "relay", "auto")]
@@ -87,7 +90,9 @@ param(
     [switch]$DevExe,
     [switch]$NoNav,            # omit PS2X_ONLINE_NAV entirely (800-default runs:
                                # the charselect asset already restores the select screen)
-    [string]$NavValue = ""     # override PS2X_ONLINE_NAV schedule (e.g. post-load only)
+    [string]$NavValue = "",    # override PS2X_ONLINE_NAV schedule (e.g. post-load only)
+    [int]$FrameDelay = 2       # PS2X_GGPO_FRAME_DELAY (runner default 2; depth-4/8
+                               # bracket evidence uses 8 so prediction depth can reach 8)
 )
 $ErrorActionPreference = "Stop"
 # Root derived from script location (tools/run -> project root) so the same script
@@ -146,16 +151,17 @@ $envMap = [ordered]@{
     PS2X_ONLINE_NAV                = "3500:75|4500:75|5500:75"
     PS2X_GGPO_ONLINE_TARGET_FRAMES = "$TargetFrames"
     PS2X_GGPO_SEAT                 = "$Seat"
-    PS2X_GGPO_PORT                 = "$port"
+    PS2X_GGPO_PORT                = "$port"
+    PS2X_GGPO_FRAME_DELAY         = "$FrameDelay"
     PS2X_GGPO_PEER                 = "${PeerHost}:$peerPort"
     PS2X_GGPO_CONNECT_TIMEOUT_MS   = "$ConnectTimeoutMs"
     # GPU GS only (user decision 2026-12-11: CPU GS forbidden).
     PS2X_GS_BACKEND                = "pcsx2"
     PS2X_GS_AUTHORITATIVE          = "1"
-    PS2X_PCSX2GS_DLL               = $GSDll
-    PS2X_PCSX2GS_RESOURCES         = $GsResources
-    PS2X_PCSX2GS_CACHE             = "scratch/runs/online_seat$Seat/gs_cache"
-    PS2X_PCSX2GS_VSYNC             = "0"
+    PS2X_PCSX2GS_DLL              = $GSDll
+    PS2X_PCSX2GS_RESOURCES        = $GsResources
+    PS2X_PCSX2GS_CACHE            = $(if ($GSCacheDir) { $GSCacheDir } else { "scratch/runs/online_seat$Seat/gs_cache" })
+    PS2X_PCSX2GS_VSYNC            = "0"
 }
 # Multi-seat window offset: seats side by side for visual monitoring (user request 2026-12-13).
 # seat1=(0,0), seat2=(660,0): window width 640 + 20px gap. C++ reads PS2X_WINDOW_X/Y (default unset = no override).
@@ -256,7 +262,8 @@ if ($NatMode) {
 }
 $envJson = $envMap | ConvertTo-Json -Compress
 
+$runnerWorkingDirectory = if ($WorkingDirectory) { $WorkingDirectory } else { $root }
 & "$root\tools\run\launch_runner.ps1" -ExePath $ExePath -Arguments $IsoPath `
     -EnvironmentJson $envJson -LogPrefix $LogPrefix -TimeoutMs $TimeoutMs `
-    -WorkingDirectory $root
+    -WorkingDirectory $runnerWorkingDirectory -LogDirectory $LogDirectory
 exit $LASTEXITCODE
