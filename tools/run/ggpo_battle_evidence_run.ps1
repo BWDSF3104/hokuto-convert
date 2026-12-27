@@ -20,6 +20,7 @@ param(
     [string]$StateLoadPath = "scratch/runs/vs2p/asset_vs2p_charselect_p2.bin",
     [string]$P1InputFile = "docs/ai/tmp/vs2p_mash_p1.txt",
     [string]$P2InputFile = "docs/ai/tmp/vs2p_mash_p2.txt",
+    [string]$Scenario = "",
     [int]$FrameDelay = 2,
     [switch]$DryRun,
     [switch]$DevExe,
@@ -225,6 +226,32 @@ New-Item -ItemType Directory -Path (Join-Path $evidenceDir "seat1") -Force | Out
 if ($Mode -eq "ggpo_2seat") { New-Item -ItemType Directory -Path (Join-Path $evidenceDir "seat2") -Force | Out-Null }
 
 $runId = "$Slug-$([guid]::NewGuid().ToString('N').Substring(0, 24))"
+$scenarioName = if (-not [string]::IsNullOrWhiteSpace($Scenario)) { $Scenario } else { "$Mode-state-load-$StateLoadAt" }
+$recipe = [ordered]@{
+    script = Get-HashInfo $PSCommandPath
+    seat_launcher = Get-HashInfo (Join-Path $root "tools\run\online_seat_launch.ps1")
+    runner_launcher = Get-HashInfo (Join-Path $root "tools\run\launch_runner.ps1")
+}
+$stateAssetInfo = Get-HashInfo $stateLoadFull
+if ($null -eq $stateAssetInfo) { Fail "state asset missing: $stateLoadFull" }
+$ps2xEnv = [ordered]@{}
+foreach ($entry in ([System.Environment]::GetEnvironmentVariables()).GetEnumerator() | Sort-Object Name) {
+    if ($entry.Name -like "PS2X_*") { $ps2xEnv[$entry.Name] = $entry.Value }
+}
+$environment = [ordered]@{
+    ps2x_env = $ps2xEnv
+    run_params = [ordered]@{
+        frame_delay = $FrameDelay
+        capture_frames = $CaptureFrames
+        target_frames = $TargetFrames
+        timeout_ms = $TimeoutMs
+        port_base = $PortBase
+        state_load_at = $StateLoadAt
+        state_load_path = $stateLoadFull
+        p1_input_file = $p1Full
+        p2_input_file = $p2Full
+    }
+}
 $sourceState = [ordered]@{ commit = $sourceCommit; date = $sourceDate; date_basis = $sourceDateBasis; tree = $sourceDirFull }
 $captureConditions = [ordered]@{
     frames = $captureList
@@ -257,6 +284,10 @@ $manifest = [ordered]@{
     run_id = $runId
     started_at = (Get-Date).ToString("o")
     mode = $Mode
+    scenario = $scenarioName
+    recipe = $recipe
+    state_asset = $stateAssetInfo
+    environment = $environment
     judgment = "pending"
     source_state = $sourceState
     exe = $exeInfo
@@ -279,6 +310,10 @@ Write-JsonFile (Join-Path $evidenceDir "manifest.json") $manifest
 $metadata = [ordered]@{
     run_id = $runId
     mode = $Mode
+    scenario = $scenarioName
+    recipe = $recipe
+    state_asset = $stateAssetInfo
+    environment = $environment
     source_state = $sourceState
     exe = $exeInfo
     capture_conditions = $captureConditions
