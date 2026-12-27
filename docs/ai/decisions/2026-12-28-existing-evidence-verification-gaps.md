@@ -15,6 +15,10 @@
 2. **20日 historical rebuild の blocker 記録未更新** — `KI-20261226-20th-source-generated-missing.md` は live 生成物による再ビルドで実質回避済みだが、記録自体は未更新。
 3. **checkpoint_register の generated archive 出典** — archive は `scratch/vendor_unified` から取得する。live 置き換え後の archive が live 生成物であることを、次回 checkpoint 固定時に `check_generated_origin.py --require-live` で確認する。
 
+## 2026-12-28 追記（runOnly sync 欠落・未解消）
+
+6. **runOnly profile は tools を sync しない** — `background_build_remote.ps1` は `runOnly` 時 `Invoke-Sync` をスキップするため、.114 の `ggpo_battle_evidence_run.ps1` が古い版のままとなり r4 が `-FrameDelay` 未対応で exit 1 した。投入前に変更した script を .114 へ手動同期し、再投入して running を確認した。恒久対策: runOnly 投入前に script 同期と relay profiles 同期を行う（`KI-20261228-remote-launcher-unknown-profile-misreport.md` と同種）。
+
 ## 2026-12-28 追記（厳密 bracket・未解消）
 
 5. **r3 bracket の厳密性不足** — gate の緩い判定（loaded 前後になればよい・seat2 は真空 PASS）のため、r3 は post-session depth 4・8 の直前直後 bracket を証拠化していない（seat1 最大 depth 2・seat2 post-session rollback 無し）。checkpoint 有効範囲は表示正常・session・inBattle・depth <= 2 bracket に限定。gate は厳密化済み（`loaded-1`＋再実行パス／`lastSaved+1`・depth >= 4 と >= 8 必須）。depth 4・8 証拠は r4（FrameDelay 8・6400-6800 毎フレーム capture）で取得中。詳細: `decisions/2026-12-28-r3-bracket-strictness-scope-correction.md`。
