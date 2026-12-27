@@ -364,6 +364,13 @@ if ($Mode -eq "single") {
     $summary | Add-Member -NotePropertyName gate_verdict -NotePropertyValue $(if ($gateExit -eq 0) { "PASS" } else { "FAIL" }) -Force
     if ($gateExit -ne 0) { $summary.result = "FAIL" }
     Write-JsonFile (Join-Path $evidenceDir "run_summary.json") $summary
+    # Checkpoint registration is only attempted on a mechanical-gate PASS
+    # with a run_binding.json present (design v6 condition 4). Without the
+    # binding, registration is skipped (never forced on a FAIL run).
+    if ($gateExit -eq 0 -and (Test-Path -LiteralPath (Join-Path $evidenceDir "run_binding.json"))) {
+        & $pwshExe -NoProfile -File (Join-Path $root "tools\run\checkpoint_register.ps1") -EvidenceDir $evidenceDir
+        if ($LASTEXITCODE -ne 0) { Fail "checkpoint registration failed" }
+    }
 }
 
 if ($Mode -eq "single") { Write-JsonFile (Join-Path $evidenceDir "run_summary.json") $summary }
