@@ -81,6 +81,12 @@ $before = (Get-FileHash -LiteralPath $legacyManifestPath -Algorithm SHA256).Hash
 Assert ($LASTEXITCODE -ne 0) "legacy finalization refused"
 $after = (Get-FileHash -LiteralPath $legacyManifestPath -Algorithm SHA256).Hash
 Assert ($before -eq $after) "legacy manifest unchanged"
+$env:PS2X_IOP_RAM_PAGE_DIFF = "2"
+& pwsh -NoProfile -File $script -Slug preflight -Mode single -EvidenceRoot $tempRoot -DryRun *> $null
+Assert ($LASTEXITCODE -ne 0) "invalid lever env rejected by preflight"
+Remove-Item -Path "Env:PS2X_IOP_RAM_PAGE_DIFF" -ErrorAction SilentlyContinue
+& pwsh -NoProfile -File $script -Slug "bad slug!" -Mode single -EvidenceRoot $tempRoot -DryRun *> $null
+Assert ($LASTEXITCODE -ne 0) "invalid slug rejected by preflight"
 if ($failed.Count -gt 0) { Write-Output "RESULT=FAIL ($($failed -join ', '))"; exit 1 }
 Write-Output "RESULT=ALL PASS"
 exit 0

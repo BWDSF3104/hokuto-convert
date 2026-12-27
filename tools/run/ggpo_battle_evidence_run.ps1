@@ -84,6 +84,15 @@ $workDir = if ($WorkingDirectory) { Resolve-ProjectPath $WorkingDirectory } else
 $evidenceRootFull = Resolve-ProjectPath $EvidenceRoot
 $evidenceDir = Join-Path $evidenceRootFull $Slug
 
+# Launch preflight (fail-fast, no duplication of extracted hash / prelaunch checks):
+# slug shape, PortBase range, and lever env values must be unset, 0, or 1.
+if ($Slug -notmatch '^[A-Za-z0-9][A-Za-z0-9_-]*$') { Fail "invalid slug: $Slug" }
+if ($PortBase -lt 1 -or $PortBase -gt 65534) { Fail "invalid PortBase: $PortBase" }
+foreach ($lever in @("PS2X_IOP_RAM_PAGE_DIFF", "PS2X_SPU2_RAM_SAVE_SKIP")) {
+    $value = [System.Environment]::GetEnvironmentVariable($lever)
+    if ($null -ne $value -and $value -notin @("0", "1")) { Fail "invalid $lever value: $value (allowed: unset, 0, 1)" }
+}
+
 if ($Finalize) {
     if ($Judgment -notin @("normal", "abnormal", "FAIL")) { Fail "Finalize requires Judgment normal, abnormal, or FAIL" }
     $manifestPath = Join-Path $evidenceDir "manifest.json"
