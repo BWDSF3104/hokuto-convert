@@ -32,7 +32,7 @@ $capPath = Join-Path $dir "seat1\capture_f8990.png"
 $bmp.Save($capPath, [System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
 $capHash = (Get-FileHash -LiteralPath $capPath -Algorithm SHA256).Hash
 
-$manifest = [ordered]@{ slug = "promo_fixture"; run_id = $runId; exe = [ordered]@{ sha256 = ("A" * 64) } }
+$manifest = [ordered]@{ slug = "promo_fixture"; run_id = $runId; judgment = "normal"; exe = [ordered]@{ sha256 = ("A" * 64) } }
 $manifest | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $dir "manifest.json") -Encoding utf8
 $summary = [ordered]@{ slug = "promo_fixture"; run_id = $runId; result = "PASS"; seats = @() }
 $summary | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $dir "run_summary.json") -Encoding utf8
