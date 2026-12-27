@@ -161,6 +161,9 @@ if ($RequireLiveGenerated) {
     }
     $liveRunner = Join-Path $root "vendor\new-ggpo\PS2Recomp\ps2xRuntime\src\runner"
     $liveGenDir = Join-Path $liveRunner "generated"
+    if (-not (Test-Path -LiteralPath $liveGenDir -PathType Container)) {
+        Fail "live-generated directory missing: $liveGenDir (vendor/new-ggpo not synced to this host)"
+    }
     $targets = @()
     foreach ($part in (Get-ChildItem -LiteralPath $liveGenDir -Filter "ps2_recompiled_functions_part_*.cpp" -File | Sort-Object Name)) {
         $targets += @{ Name = $part.Name; Live = $part.FullName; Cand = Join-Path $generatedDirFull $part.Name }
