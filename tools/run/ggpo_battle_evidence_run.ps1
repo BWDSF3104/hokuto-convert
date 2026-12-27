@@ -124,6 +124,8 @@ if (-not (Test-Path -LiteralPath $gsResourcesFull -PathType Container)) { Fail "
 if (-not (Test-Path -LiteralPath $generatedDirFull -PathType Container)) { Fail "generated dir missing: $generatedDirFull" }
 if (-not (Test-Path -LiteralPath $sourceDirFull -PathType Container)) { Fail "source dir missing: $sourceDirFull" }
 if (-not (Test-Path -LiteralPath $workDir -PathType Container)) { Fail "working directory missing: $workDir" }
+. (Join-Path $root "tools\run\extracted_hash_check.ps1")
+try { Assert-ExtractedHashes -ExtractedDir (Split-Path -Parent $isoFull) } catch { Fail $_.Exception.Message }
 
 $captureList = @()
 foreach ($token in ($CaptureFrames -split ",")) {
