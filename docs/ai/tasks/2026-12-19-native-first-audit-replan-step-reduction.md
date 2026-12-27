@@ -1,8 +1,8 @@
 # native-first 監査＋再計画＋step 削減第1実装（ユーザー決定 2026-12-19 17:50/17:51・実装優先）
 
-**Status**: relay済み（新セッション ses_d537ce385ffe3NGwfr7CG1xPIi）
+**Status**: 進行中（段0〜3完了・stage4測定 d1 −106µs・pilot停止。load probe診断実行中）
 **Date**: 2026-12-19
-**Next Action**: 新セッションでps2diag_ra_fullspill_diag_20261225の完了通知解析から継続し、RA復帰・missing-target確認・解消後の実PNGサブエージェント判定へ進む。ntfyは復旧成功時まで送らない
+**Next Action**: load probe診断完了後、相違ページ帰属分析→PS2X_LOAD_DELTA_PAGES実装（decisions/2026-12-28-load-delta-pages-implementation-plan.md）。generator pilotはexclusive shareゲート不成立で停止。
 
 ## 意図 / 背景
 
@@ -3054,8 +3054,421 @@ FINAL_REMAINDER／IOP_FINAL 既定 ON（2026-12-24 導入・probe
 - 保全commit/push: `027e861161e98e258518782002e85ef08701adc7`。未配信エントリの付け替え0件・skipped/errors 0件。通知先ピン4件を付け替え、`ps2diag_ra_fullspill_diag_20261225.notify-session`も新セッションへ移動。pin errors 0件。monitorConfigはnullのためconfigUpdated=null。
 - 以後は新セッションで `ps2diag_ra_fullspill_diag_20261225`の完了通知解析から継続する。旧セッションでは当該作業を継続しない。
 
+## §6.268 2026-12-25 全量spill診断runの完了通知判定
+
+- `ps2diag_ra_fullspill_diag_20261225`: 完了通知は `exit:2`・`elapsed=30分2秒`・`fail_at=timeout`。`launch-runner timeout: pid=17816 killed after 1800000ms`。終了コードだけで正常扱いしない。
+- 成果物照合: main log は3行で timeout を記録。`err.log` は 8,578,658 B・`2026-12-25 18:23:43 JST`、`out.log` は 18,140 B・`2026-12-25 17:58:42 JST`。使用 exe は 56,586,752 B・`2026-12-25 17:52:57 JST`・SHA256 `F8735B55120688741177F0A7E7C58314BD94F96E9C02A21583C1F04A74EAED3F`で引き継ぎ値と一致。
+- `err.log:13157-13160`: BEFORE `ctxPc=0x122cd0 ctxRa=0x280e2c`、SPILLED `ctxRa=0x21d808`、AFTER `ctxPc=0x21d808 ctxRa=0x21d808`。対象の `$ra` spill と return address は期待値。`CALL_21D800_EARLY_RETURN`、`missing-target`、exact `pc=0x1`／`ra=0x1` の一致は0件。
+- ただし全体の解消は未確認。`err.log` は89,575行で末尾まで `EXIT ctxPc=0x21d808 ... depth=1` が連続し、`RETURN_21D978`／`DELAY_21D978`／`SPILL_21D`／`MISMATCH` は0件。`out.log` は `battle entry frame=7832` 後、最後は `pcsx2gs-summary ... vsyncs=7168` で `loop end frames=9000` がなく、実PNGも取得していない。
+- parser `docs/ai/tmp/ps2diag_sp_parse.py` を main log と `err.log` に実行したが、いずれも `event_count=0`・`verdict=INCOMPLETE`。現行ログの `CALL_21D800_AFTER` は parser の `jalr ... AFTER` 形式に一致しないため、上記は grep による実測照合である。
+- 次診断案（scratchの観測専用・実装承認が必要）: `sub_0021D6F0` の `0x21d808` 以降の2回目 call と `runtime->eeCheckpointDue(8u)` の帰路を観測し、checkpointによる再入なのか guest 側の停滞なのかを切り分ける。遡り調査・差分・bisect・mainline統合・commit/pushは行わない。
+
+## §6.269 2026-12-25 checkpoint/2回目call観測診断の準備
+
+- ユーザー承認: scratch内の観測専用診断の実装開始を承認済み。`part_009.cpp`の `sub_0021D6F0` に限り、`PS2X_CALLER_WATCH_21D7E0=1` で `CALL_21D808_ENTER`／`CALL_21D808_CHECKPOINT_RETURN`／`CALL_21D808_SPILLED`／`CALL_21D808_AFTER`／`CALL_21D808_EARLY_RETURN` を追加。ログ数は64件まで抑制。guest状態・rdramへの新規書込み、他のcall site・generatorの変更はなし。
+- source hash: 編集前 `76806449F59EFAA81BC7E5174BDF1CAED2E5D5676CBA9767C8AA9ACAA667AB3E`、編集後 `6350A27BD45A18F7E782F89B35066A68ADC8E59794BC3371C0D097F588BEC7BF`。全量spill修正 `0xFFFFFFFEu` は保持。
+- `ps2diag_ra_fullspill_checkpoint_build_20261225`: normal background で pid=14584 投入済み。log/statusのcreation=`2026-12-25 19:10:38/39 JST`。log=`scratch/ps2diag_ra_fullspill_checkpoint_build_20261225.log`、status=`scratch/ps2diag_ra_fullspill_checkpoint_build_20261225.status`（投入直後の1回のみ `running` を確認）。対象成果物=`scratch/build/ps2diag/ps2xRuntime/ps2EntryRunner.exe`、ビルド前は 56,586,752 B・`2026-12-25 17:52:57 JST`・SHA256 `F8735B55120688741177F0A7E7C58314BD94F96E9C02A21583C1F04A74EAED3F`。
+- 次 run の使い捨て launcher=`docs/ai/tmp/diag_ra_fullspill_checkpoint_run.ps1`、parse check `SYNTAX OK`。slug=`ps2diag_ra_fullspill_checkpoint_diag_20261225`、timeout=600000ms、同じ local-play/GPU/deterministic env。build完了通知後に exe・manifest を照合してから投入する。mainline統合・commit/push・ntfyは行わない。
+
+## §6.270 2026-12-25 正規 launcherによる次診断run投入
+
+- `ps2diag_ra_fullspill_checkpoint_build_20261225`: 完了通知 `exit:0`・elapsed 1分13秒。log末尾は `part_009.cpp.obj` の build と `ps2EntryRunner.exe` の link を確認。exeは 56,587,776 B・`2026-12-25 19:11:52 JST`・SHA256 `7B1721036024C4C12E6564C7CC0EEAA32C14ECEAD463C508E68A114039DA5A79`で実物照合。sidecar/repo manifestは `manifest_id=6923ec538373a1bb`、class=dev・flagcheck=FAILは診断専用の期待値。source hashは `6350A27BD45A18F7E782F89B35066A68ADC8E59794BC3371C0D097F588BEC7BF`。
+- ユーザー指示により使い捨て runner script は使用せず、先に作成した `docs/ai/tmp/diag_ra_fullspill_checkpoint_run.ps1` は `kilo-safe-remove` で削除済み。正規 `tools/run/launch_runner.ps1`（parse check `SYNTAX OK`）を background_build 経由で直接使用。
+- `ps2diag_ra_fullspill_checkpoint_diag_20261225`: pid=3804、log/status creation=`2026-12-25 19:15:38/39 JST`、timeout=600000ms。投入直後の1回のみ status=`running`、main logの launch-runner start 行で exe・args・timeout・prefix・wd を確認。log=`scratch/ps2diag_ra_fullspill_checkpoint_diag_20261225.log`、status=`scratch/ps2diag_ra_fullspill_checkpoint_diag_20261225.status`。完了通知までポーリング・同期待ち禁止。mainline統合・commit/push・ntfyは行わない。
+
+## §6.271 2026-12-25 正規ランナーのヘルプ・再発防止ルールの訂正
+
+- `tools/run/launch_runner.ps1` のヘルプを訂正: 正規 generic tool であること、standalone 利用可であること、ローカル job は `tools/run/launch_job.ps1` 経由で `tools/` 内の正規ツールを使うこと、`docs/ai/tmp/` の runner wrapper は使わないことを明記。
+- `tools/run/launch_job.ps1` のヘルプを訂正: `tools/run/launch_runner.ps1` が有効な inner script で、run ごとの tmp wrapper が不要であることを明記。
+- `docs/ai/rules/runner-job-mistake-prevention.md` M2を訂正: tmp script 必須の旧記述を削除し、`launch_job.ps1`＋`tools/` 内正規ツール、tmp runner script 禁止、inline code 禁止へ統一。AGENTS.mdは write-protected のため未変更。
+- 検証: 両 launcher の個別 parse check は `SYNTAX OK`。`launch_runner.ps1 -Help` で訂正文を実表示確認。`launch_job.ps1 -Kind run -Script tools/run/launch_runner.ps1 -DryRun` は `DRY RUN PASS`。`python tools/analysis/agents_pointer_check.py` は `result=OK`。現行 run pid=3804 は停止・再投入していない。
+
+## §6.272 2026-12-25 checkpoint観測runの結果と次判断
+
+- `ps2diag_ra_fullspill_checkpoint_diag_20261225`: `exit:2`・elapsed 10分0秒・`fail_at=timeout`、pid=15644 を 600000ms 後に kill。`err.log` 2,334,492 B・`2026-12-25 19:25:40 JST`、`out.log` 18,145 B・`2026-12-25 19:20:41 JST`。使用 exe は 56,587,776 B・`2026-12-25 19:11:52 JST`・SHA256 `7B1721036024C4C12E6564C7CC0EEAA32C14ECEAD463C508E68A114039DA5A79`で manifest と一致。
+- 新規 `CALL_21D808_*` は cap の64件（4種×16回反復）。`CALL_21D808_CHECKPOINT_RETURN` は0件。各 cycle は ENTER `ctxPc=0x21d808 ctxRa=0x21d808`、SPILLED `ctxPc=0x20d090 ctxRa=0x21d808 shadowRa=0x21d810`、AFTER `ctxPc=0x21d808 ctxRa=0x21d808 shadowRa=0x21d808`、EARLY_RETURN `ctxPc=0x21d808`（期待 fallthrough `0x21D810` と不一致）。最初の `CALL_21D800` は SPILLED/AFTER とも `ctxRa=0x21d808`で期待どおり。
+- したがって checkpoint再入の仮説は支持されず、2回目callの `Ps2ShadowSpill(...,0x20300084)`（bit31=RA を含まない）による同様の早期returnが実測される。`out.log` は battle entry frame=7832 後、最後は `vsyncs=7168` で `loop end frames=9000` がなく、実PNGも未取得。
+- 次判断: scratch の2回目callだけを `0x20300084`→`0xFFFFFFFEu` へ修正し、増分 build＋同じ観測 env で再runする案を推奨。現時点では修正未実施で、mainline統合・commit/push・ntfyは行わない。遡り調査・差分・bisectも行わない。
+
+## §6.273 2026-12-25 2回目call全量spill化と正規ツール拡張
+
+- 承認済みの scratch 修正: 2回目call `sub_0020D090` の `Ps2ShadowSpill(...,0x20300084)` を `0xFFFFFFFEu` へ変更。最初の `0x21d800` の全量spillと観測ログは保持。source hashは編集前 `6350A27BD45A18F7E782F89B35066A68ADC8E59794BC3371C0D097F588BEC7BF`、編集後 `69F7118E389E361BFF9CE95516766FB58DD3C02F6D8F3F2EB8212793E87D0F1A`。
+- 正規ツール拡張: `tools/run/launch_runner.ps1` に `-EnvironmentJsonFile` を追加し、長いコマンドラインを避けて JSON 環境をファイルから読み込めるようにした（inline JSON との併用は fail-fast）。`tools/run/launch_job.ps1` に `-NoNtfy` を追加し、background_build へ伝搬するようにした。tmp runner script は使用・再作成しない。
+- 検証: `tools/run/tests/test_launch_runner_json_file.ps1` は `RESULT=ALL PASS`（有効/無効/併用/欠落 JSON と NoNtfy DryRun）。`scratch/ra2_env.json` とテストフィクスチャの JSON も解析済み。build の DryRun は `DRY RUN PASS`。
+- `ps2diag_ra_fullspill_checkpoint2_build_20261225`: launch_job 経由で pid=17892、log/status creation=`2026-12-25 19:40:29/30 JST`、`-NoNtfy` 指定。log=`scratch/ps2diag_ra_fullspill_checkpoint2_build_20261225.log`、status=`scratch/ps2diag_ra_fullspill_checkpoint2_build_20261225.status`（投入直後の1回のみ `running`）。対象 exe=`scratch/build/ps2diag/ps2xRuntime/ps2EntryRunner.exe`、ビルド前は 56,587,776 B・`2026-12-25 19:11:52 JST`・SHA256 `7B1721036024C4C12E6564C7CC0EEAA32C14ECEAD463C508E68A114039DA5A79`。
+- build完了通知後に exe/manifest を照合し、launch_job経由で `ps2diag_ra_fullspill_checkpoint2_diag_20261225` を投入する準備。run は `scratch/ra2_env.json` を `-EnvironmentJsonFile` で渡し、timeout=600000ms、log prefix=`ra2`、`-NoNtfy` を使用。mainline統合・commit/push・ntfyは行わない。
+
+## §6.274 2026-12-25 checkpoint2ビルド完了とmanifest更新
+
+- `ps2diag_ra_fullspill_checkpoint2_build_20261225`: 完了通知 `exit:0`・elapsed 1分11秒。log末尾は `part_009.cpp.obj` の build と `ps2EntryRunner.exe` の link を確認。
+- 対象 exe=`scratch/build/ps2diag/ps2xRuntime/ps2EntryRunner.exe` は 56,587,776 B・`2026-12-25 19:41:39 JST`・SHA256 `D47E5BA571535210031F8234A99B6C6A243C1EE4702A5A354A693D7BD84A0300`。2回目callの全量spill修正source hash `69F7118E389E361BFF9CE95516766FB58DD3C02F6D8F3F2EB8212793E87D0F1A` と一致。
+- build直後の sidecar は前ビルドの exe hash `7B172103...` のままだったため、`source_manifest.py` で sidecar と `build-manifests/ps2diag_ra_fullspill_checkpoint2_build_20261225.json` を更新。`manifest_id=4a1c2fcd42d47656`、generated aggregate `00e5c6b1a58c8b6d5711546dbc73255d7625af3579bd59311a95433a7289b61a`。実 exe の hash・size・mtime と一致済み。class=dev・flagcheck=FAIL・ltcg_mode=none は診断専用の期待値。
+- 次は `ps2diag_ra_fullspill_checkpoint2_diag_20261225` を `launch_job`＋`EnvironmentJsonFile=scratch/ra2_env.json`＋`NoNtfy` で投入。run は timeout=600000ms・log prefix=`ra2`・Arguments=`scratch/extracted/SLPM_666.60`。mainline統合・commit/push・ntfyは行わない。
+
+## §6.275 2026-12-25 checkpoint2診断run投入
+
+- `ps2diag_ra_fullspill_checkpoint2_diag_20261225`: `launch_job` 経由で pid=19832・`-NoNtfy` 指定で投入。投入直後の statusは1回のみ `running` を確認。
+- main logの launch 行は exe=`scratch/build/ps2diag/ps2xRuntime/ps2EntryRunner.exe`、args=`scratch/extracted/SLPM_666.60`、timeout=600000ms、prefix=`ra2`、wd=project root を確認。環境は `scratch/ra2_env.json` を `-EnvironmentJsonFile` で渡す。
+- 投入前 dry runは PASS。複数値の `-RequiredFiles` を Space 区切りで渡すと後続値が他パラメーターに束縛され、prelaunch FAILになったが jobは起動していない。失敗試行は `docs/ai/launch-attempts.jsonl` に記録済み。実際の投入は単一文字列の `-ScriptArguments` を使用し、必須ファイルは個別存在確認＋`launch_runner` の exe/env 検証に委ねた。
+- 次は完了通知を受けてログ末尾・err/out・exe hashを照合し、`CALL_21D808_SPILLED/AFTER/EARLY_RETURN`・`CALL_21D808_CHECKPOINT_RETURN`と missing-target を集計。通知までポーリング・同期待ち・ntfy・mainline統合・commit/pushは行わない。
+
+## §6.276 2026-12-25 checkpoint2 run判定と0x21d820修正・build投入
+
+- `ps2diag_ra_fullspill_checkpoint2_diag_20261225`: 完了通知 `exit:2`・elapsed 10分2秒・`fail_at=timeout`（runner pid=9756）。err.logは 2,395,477 B・`2026-12-25 20:00:54 JST`、out.logは 18,144 B・`19:55:52 JST`。使用 exeは 56,587,776 B・`19:41:39 JST`・SHA256 `D47E5BA571535210031F8234A99B6C6A243C1EE4702A5A354A693D7BD84A0300`で manifest と一致。
+- err.log:13153は `battle entry frame=7832`。`CALL_21D800`は SPILLED/AFTERとも `ctxRa=0x21d808`で期待どおり。2回目callの `CALL_21D808_SPILLED/AFTER`は `ctxPc=ctxRa=shadowRa=0x21d810`で、期待 fallthrough と一致。`CALL_21D808_EARLY_RETURN`・`CHECKPOINT_RETURN`・exact `pc=0x1`／`ra=0x1` の missing-targetは観測されない。
+- ただし全体は未解消。err.logは28,354行で末尾まで `EXIT ctxPc=0x21d810` が反復（15,184件。他に `0x20d340` 2件等）。out.logは234行で `loop end frames=9000` がなく、最後は `vsyncs=7168`。実PNGも未取得のため表示復旧は未確認。
+- 残存停点の生成ソース照合: `0x21d820` の `jal func_1F3CE0` で `Ps2ShadowSpill(...,0x203F0080)` が `$ra` (bit31) を含まないため、次のcallでも同じ早期returnが起こる可能性が高い。推奨は scratch のこの call site だけを `0xFFFFFFFEu` へ修正する観測診断で、同じ早期returnの有無を実測すること。
+- 実装（scratch診断のみ）: `part_009.cpp:111692` の当該 maskだけを変更。編集前source hash `69F7118E389E361BFF9CE95516766FB58DD3C02F6D8F3F2EB8212793E87D0F1A`、編集後 `95705AB5F167609EF2AC184B79EE9AFD1F90FD1DA9126C431C9FC5C078B24449`。当該 maskの occurrenceは1件で、他のcall site・generator・mainlineは変更していない。
+- `ps2diag_ra_fullspill_checkpoint3_build_20261225`: prelaunch PASS・DryRun PASS後、launch_job経由で pid=6944・`-NoNtfy` で投入。投入直後の statusは1回のみ `running`。完了通知後に exe/manifest を照合し、slug=`ps2diag_ra_fullspill_checkpoint3_diag_20261225`・timeout=600000ms・prefix=`ra3`・同じ `scratch/ra2_env.json` で run を準備。mainline統合・commit/push・ntfy・遡り調査・bisectは行わない。
+
+## §6.277 2026-12-25 checkpoint3ビルド照合と診断run投入
+
+- `ps2diag_ra_fullspill_checkpoint3_build_20261225`: 完了通知 `exit:0`・elapsed 1分13秒。log末尾は `part_009.cpp.obj` の build と `ps2EntryRunner.exe` の link を確認。
+- 対象 exe=`scratch/build/ps2diag/ps2xRuntime/ps2EntryRunner.exe` は 56,587,776 B・`2026-12-25 20:06:54 JST`・SHA256 `66C2E74BF23AB3D729A527EDD172C9F38BBD899227F59EC303264FCAECFCEAE2`。source hash `95705AB5F167609EF2AC184B79EE9AFD1F90FD1DA9126C431C9FC5C078B24449` と一致。
+- build直後の sidecar は checkpoint2 の exe hash のままだったため、`source_manifest.py` で sidecar と `build-manifests/ps2diag_ra_fullspill_checkpoint3_build_20261225.json` を更新。`manifest_id=b75e101da2066188`、実 exe の hash・size・mtime と一致済み。class=dev・flagcheck=FAIL・ltcg_mode=none は診断専用の期待値。
+- `ps2diag_ra_fullspill_checkpoint3_diag_20261225`: launch_job経由で pid=5688・`-NoNtfy` で投入。投入直後の statusは1回のみ `running`。main logは exe・args=`scratch/extracted/SLPM_666.60`・timeout=600000ms・prefix=`ra3`・wd=project root を確認。環境は `scratch/ra2_env.json`。
+- 次は完了通知後にログ末尾・err/out・exe hashを照合し、`0x21d820` call以降の SPILLED/AFTER/EARLY_RETURN・EXIT・missing-targetを集計。通知までポーリング・同期待ち・ntfy・mainline統合・commit/pushは行わない。
+
+## §6.278 2026-12-25 job notification の正のオプション訂正（最新指示）
+
+- ランナー開始時の強い Priority 3 通知は既定オフ。オプションは「通知する」側の明示 `-NotifyUser` で、付けたときだけ送信する。`-Ntfy` は互換エイリアスとして受け付けてよい。
+- `-NoNtfy` は「通知しない」側の運用オプションにしない。互換で受け付ける場合も必須にはせず、毎回付ける運用は残さない。正のオプションと `NoNtfy` を両方指定したときは `NoNtfy` が優先する。
+- 監視用 job started/finished（Priority 1）はオプションの有無にかかわらず常時送信し、決して無効化しない。`launch_job.ps1` は `-NotifyUser`（または互換の `-Ntfy`）明示時のみ内側へ転送し、監視通知にはフラグを渡さない。
+- 以前の「`-NoNtfy` は必ず付ける」「 `-NoNtfy` を付けない運用」などの指示は superseded。次回投入は `-NotifyUser`／`-Ntfy`／`-NoNtfy` なしで行い、強い通知の非送信と `<job-log>.ntfy` の job_started/job_finished `ntfy_sent=` を確認して記録する。未達・`ntfy_send_failed` は送信失敗として原因を特定し、握り潰さない。正典: `docs/ai/rules/runner-job-mistake-prevention.md` M2a・`docs/ai/decisions/2026-12-01-ntfy-priority3-no-script-notifications.md` の2026-12-25補足。
+
+## §6.279 2026-12-25 checkpoint3 run判定・0x21d884修正と通知確認済build投入
+
+- `ps2diag_ra_fullspill_checkpoint3_diag_20261225`: 完了通知 `exit:2`・elapsed 10分2秒・`fail_at=timeout`（runner pid=17996）。err.logは 2,401,941 B・`2026-12-25 20:26:31 JST`、out.logは 18,145 B・`20:21:28 JST`。使用 exeは 56,587,776 B・`20:06:54 JST`・SHA256 `66C2E74BF23AB3D729A527EDD172C9F38BBD899227F59EC303264FCAECFCEAE2`で manifest と一致。
+- err.log:13153は `battle entry frame=7832`。`CALL_21D808_SPILLED/AFTER`は `ctxPc=ctxRa=shadowRa=0x21d810`で期待どおり。`CALL_21D808_EARLY_RETURN`・`CHECKPOINT_RETURN`・exact `pc=0x1`／`ra=0x1` の missing-targetは観測されない。
+- ただし全体は未解消。err.logは28,418行で末尾まで `EXIT ctxPc=0x21d828` が反復（15,255件。他に `0x20d340` 1件）。out.logは234行で `loop end frames=9000` がなく、最後は `vsyncs=7168`。実PNGも未取得のため表示復旧は未確認。
+- `0x21d820` の全量spill修正後は停点が `0x21d810` から `0x21d828` へ進んだ。次の `0x21d884` callの `Ps2ShadowSpill(...,0x20370084)` も `$ra` (bit31) を含まないため、同じ早期returnが起こる可能性が高い。推奨は scratch のこの call site だけを `0xFFFFFFFEu` へ修正する観測診断。
+- 実装（scratch診断のみ）: `part_009.cpp:111972` の当該 maskだけを変更。編集前source hash `95705AB5F167609EF2AC184B79EE9AFD1F90FD1DA9126C431C9FC5C078B24449`、編集後 `4EC8034BECF19CBC6CDF999822E7DD4157F9552D918B812F35D89FD7224A94FF`。当該 maskの occurrenceは1件で、他のcall site・generator・mainlineは変更していない。
+- `ps2diag_ra_fullspill_checkpoint4_build_20261225`: prelaunch/DryRun PASS後、`-NoNtfy` を付けず launch_job経由で pid=7748 で投入。投入直後の statusは1回のみ `running`。`scratch/ps2diag_ra_fullspill_checkpoint4_build_20261225.log.ntfy` に `2026-12-25 20:28:51 ntfy_sent=job started ...` が `https://ntfy.sh` と `https://ntfy.envs.net` の両方で記録されており、監視用job開始通知の到達を確認済み。
+- スクリプト修整後、完了通知後に exe/manifest を照合し、slug=`ps2diag_ra_fullspill_checkpoint4_diag_20261225`・timeout=600000ms・prefix=`ra4`・同じ `scratch/ra2_env.json` で run を準備。run も `-NoNtfy` を付け、内側ランナー開始時 Priority 3のみを抑制しつつ `job_started`／`job_finished` の送信成功を記録する。mainline統合・commit/push・遡り調査・bisectは行わない。
+
+## §6.280 2026-12-25 NoNtfy スクリプト修整と checkpoint4 run投入
+
+- `background_build.ps1`: `Send-JobNtfy` の `if ($NoNtfy) { return }` と worker finished 通知の条件を除去。Priority 1 の job started/finished は `-NoNtfy` の有無に関係なく送信する。
+- `launch_job.ps1`: 強い runner-start 通知は既定オフ。正のオプションは `-NotifyUser` で、明示指定した場合に限り、内側スクリプトの param block を AST で確認して対応する `-NotifyUser`（または互換の `-Ntfy`）を転送する。`-NoNtfy` は「通知しない」側の運用オプションにせず、互換で受け付ける場合も必須にはしない。正のオプションと `NoNtfy` を両方指定したときは `NoNtfy` が優先する。`launch_runner.ps1` の `-NoNtfy` は互換用の任意フラグ（generic launcher 自体は runner-start ntfy を送らない）。
+- 検証: Common_Operations `tests/parse_check_edited.ps1` は全 PARSE_OK。`tools/run/tests/test_launch_runner_json_file.ps1` は default（フラグなし）・explicit `-NotifyUser`・`-Ntfy` エイリアス・`-NoNtfy` 互換・オーバーライドの DryRun を含め `RESULT=ALL PASS`。`tests/smoke_ntfy_send.ps1` は 0 failures、`agents_pointer_check.py` は `result=OK`。
+- `ps2diag_ra_fullspill_checkpoint4_build_20261225`: 完了通知 `exit:0`、log末尾は part_009 obj build と exe link。exeは 56,587,776 B・`2026-12-25 20:30:00 JST`・SHA256 `307B1A8F638DC079D4E5B7DC0D19C65B949ACF536AE1A219C70AD4863CDEFAEE`。source hashは `4EC8034BECF19CBC6CDF999822E7DD4157F9552D918B812F35D89FD7224A94FF`。sidecar/repo manifestは `manifest_id=45bceec76567c3cc` で更新・照合済み。ackは `already-recorded`。
+- `ps2diag_ra_fullspill_checkpoint4_diag_20261225`: pid=13020で投入、投入直後1回のみ status=`running`。log prefix=`ra4`、timeout=600000ms、env=`scratch/ra2_env.json`。`.log.ntfy` の `2026-12-25 20:44:35` に両サーバへ `ntfy_sent=job started` が記録され、`-NoNtfy` 指定でも監視用 job started が届くことを実証。
+- ra4は timeoutで終了済み。後続は ra5の完了通知後に `job_finished`、log/err/out/exe/hash/manifest、`CALL_21D884`以降の SPILLED/AFTER/EARLY_RETURN/EXIT/missing-target、実PNGを解析する。ポーリング・同期待ち・mainline統合・commit/pushは行わない。
+
+## §6.281 2026-12-25 正の通知オプション訂正と ra4/ra5 証跡
+
+- 最新指示: ランナー開始時の強い Priority 3 通知は既定オフ。オプションは「通知する」側の明示 `-NotifyUser` で、付けたときだけ送信する。`-Ntfy` は互換エイリアス。`-NoNtfy` は「通知しない」側の運用オプションにせず、互換で受け付ける場合も必須にはしない。監視用 job started/finished（Priority 1）はオプションにかかわらず常時送信。以前の「`-NoNtfy`は必ず付ける」指示は superseded。
+- `tools/run/tests/test_launch_runner_json_file.ps1` は default・`-NotifyUser`・`-Ntfy` エイリアス・`-NoNtfy` 互換の DryRun で `RESULT=ALL PASS`。`test_ggpo_battle_visual_run.ps1` の実送信テストは、`-NotifyUser` 対応後に ra5完了通知後に再実行する。
+- `ps2diag_ra_fullspill_checkpoint4_diag_20261225`（job pid=13020、runner pid=7752）は `exit:2`・`fail_at=timeout`・elapsed 10分3秒。err=`2,311,041 B`・`2026-12-25 20:54:35 JST`、out=`18,159 B`・`20:49:41 JST`。exe SHA256 `307B1A8F638DC079D4E5B7DC0D19C65B949ACF536AE1A219C70AD4863CDEFAEE`は manifest と一致。`.log.ntfy` に `20:44:35` の job started と `20:54:37` の job finished（exit:2）が両サーバで記録済み。末尾まで `EXIT ctxPc=0x21d828` が反復し、outの最後は `vsyncs=7168`・`loop end frames` なし。generic `launch_runner.ps1` には Priority 3 送信コードがない。
+- ra4では `CALL_21D820`／`CALL_21D884` の runtimeラベルは観測されず、`0x21d884` 修正の効果は未確定。次は `0x21d828`／`0x21d820` の return・spill 経路を静的・runtimeで切り分ける。
+- `ps2diag_ra_fullspill_checkpoint4_diag_20261225b`（pid=11588、prefix=`ra5`）は通知オプションなしで投入済み。`.log.ntfy` に `2026-12-25 21:59:12` の両サーバ `ntfy_sent=job started` を確認し、job logに Priority 3 送信証跡はない。投入直後1回のみ status=`running`。`job_finished` は完了通知後に確認する。
+- ra5の完了通知後は §6.282 の 104控えを優先し、ra6 は投入しない。`-NotifyUser` 対応の通知テストと ra4/ra5 の読み取り解析を継続する。sleep・同期待ち・status/logの繰り返し確認・新規 104 ジョブ投入は行わない。
+
+## §6.282 2026-12-25 104新規ジョブ控え
+
+- ユーザー決定（2026-12-25 21:00）: 104（本端末）へ新規ジョブを投入しない。実行中のものは完了まで許容し、停止しない。.114 への投入と調査・記録は継続し、全体保留ではない。
+- §6.278／§6.281 の「次回投入」記述は、本節の 104控えを優先する。
+- ra4 の結果解析、`-NotifyUser` のスクリプト修正・記録訂正、生成側 spill mask の調査・設計準備は継続する。この控えは、このキューでユーザーの明示解除指示があるまで有効。完了通知や通常の作業指示を解除と解釈しない。監視の再開はMuse側の話であり、エージェント側の判断条件ではない。
+- ra6（prefix=`ra6`）は DryRun までで、104控えのため投入しない。技術的理由: 対象はローカル `scratch/build/ps2diag/ps2xRuntime/ps2EntryRunner.exe`・GPU GS・表示/PNG 確認に依存し、現行の .114 headless relay では同等の表示/PNG 確認を保証できない（`docs/ai/reference/dot114-relay-build-usage.md` §6）。代替の .114 プロファイルと成果物同一性は未確認。
+- ra5 は実行中のものとして停止せず、完了通知まで待つ。ra4 のログ解析と生成側 mask の静的調査は読み取り中心で継続する。新規 104 ジョブの投入・ポーリング・同期待ちは行わない。
+
+## §6.283 2026-12-25 生成側 spill mask の調査・設計準備（読み取りのみ）
+
+- `ps2_runtime_macros.h:1168-1186`: `Ps2ShadowLoad` は全 GPR 1..31 を ctx から reloadし、`Ps2ShadowSpill` は mask の bit を立てたregisterだけを ctx へ書き戻す。RA（bit 31）を mask に含めないと、call 前の RA が ctx に反映されない。
+- `docs/ai/tmp/apply_gpr_shadow.py:155-163`: direct call 前の mask を `live_before` から算出し、`0x<mask>` で出力する。RA が live-before にない場合は bit 31 を落とす設計になっている。
+- 正典生成側 `ps2xRecomp/src/lib/control_flow_emitter.cpp:295-305`: shadow mode の direct call 前は `0xFFFFFFFEu` の全 spill を出力する。tmp transform の部分 mask と生成側の全 spill が一致しない。
+- 現行 `part_009.cpp` の `0x21d800`／`0x21d820`／`0x21d884` は scratch で全 spill へ修正済みだが、他の call site には `0x20370080` 等の bit 31 を含まない mask が残る。ra4 は `0x21d828` で timeout し、`CALL_21D820`／`CALL_21D884` の runtimeラベルはないため、残存停点を mask だけに帰属させない。
+- 推奨（設計準備のみ・実装は別承認）: transform の direct-call mask を生成側の全 spill に揃えるか、RA・call-clobbered register を含む mask へ修正する案を比較する。あわせて post-call の `ctx->pc`・`shadowLoaded`・return 経路を確認し、決定論ゲートと実測で検証する。現時点で generator・tmp script・generated source を変更しない。
+
+## §6.284 2026-12-25 ra5完了・ra6投入準備
+
+- `ps2diag_ra_fullspill_checkpoint4_diag_20261225b`（job pid=11588、runner pid=14708）は `exit:2`・`fail_at=timeout`・elapsed 10分2秒。main logの3行、runner終了、600000ms後の kill を確認済み。
+- 成果物: `ra5_err.log`=`2,309,526 B`・`2026-12-25 22:09:11 JST`、`ra5_out.log`=`18,153 B`・`22:04:15 JST`。通知と実メタデータは一致。exe=`56,587,776 B`・`20:30:00 JST`・SHA256 `307B1A8F638DC079D4E5B7DC0D19C65B949ACF536AE1A219C70AD4863CDEFAEE`で manifest `45bceec76567c3cc` と一致。
+- `ra5_err.log`は27,503行で末尾まで `EXIT ctxPc=0x21d828` が反復。`ra5_out.log`は234行で最後は `vsyncs=7168`、`loop end frames=9000`・実PNGなし。ra4と同様に未解消で、RA復帰の全体合格とはしない。
+- `.log.ntfy`に `2026-12-25 22:09:13` の両サーバ `ntfy_sent=job finished (exit:2)` を確認。処理後に `background_build.ps1 ack` は `already-recorded`。
+- `test_ggpo_battle_visual_run.ps1` を `-NotifyUser` 対応後に再実行し `RESULT=ALL PASS`。default `NtfyOnly` は送信0、明示 `NotifyUser` は mock へ Priority 3 を1回、`NoNtfy` オーバーライドも PASS。
+- 前回の無効化判断は、2026-12-25のユーザー訂正により取り消す。解除条件は、このキューでユーザーの明示解除指示がある場合だけとする。完了通知、通知の定型文、通常の作業指示を解除と解釈しない。監視の再開はMuse側の話であり、エージェント側の判断条件ではない。ra6=`ps2diag_ra_fullspill_checkpoint4_diag_20261225c`は DryRun PASS・投入済みの歴史的事実として保持する。
+- 次は ra6 の投入、投入直後の1回だけの起動確認、完了通知で強い Priority 3 非送信と `job started`／`job finished` の証跡確認、その後の EXIT・missing-target・実PNG解析。source/generator/tmp の変更・mainline統合・commit/push・遡り調査・bisectは行わない。
+
+## §6.285 2026-12-25 ra6投入証跡
+
+- `ps2diag_ra_fullspill_checkpoint4_diag_20261225c` を通知オプションなしで launch_job 経由投入し、job pid=14856・`2026-12-25 22:24:15 JST`・status=`running`（投入直後の1回のみ確認）。
+- main logは `exe=scratch/build/ps2diag/ps2xRuntime/ps2EntryRunner.exe`、`args=scratch/extracted/SLPM_666.60`、`timeout=600000ms`、`prefix=ra6`、`wd=project root` を確認。環境は `scratch/ra2_env.json`。
+- `.log.ntfy`に `22:24:15` の両サーバ `ntfy_sent=job started [normal]` を確認。現時点の証跡に強い Priority 3 の送信はない。完了は通知で待ち、ポーリング・同期待ちは行わない。
+- 完了通知後はログ末尾・err/outの更新日時/サイズ・exe/manifestを照合し、強い通知非送信と `job finished` を確認してから判定する。
+
+## §6.286 2026-12-25 ra6完了判定・次診断の承認点
+
+- `ps2diag_ra_fullspill_checkpoint4_diag_20261225c`（job pid=14856、runner pid=6712）は `exit:2`・`fail_at=timeout`・elapsed 10分2秒。main logの3行と600000ms後の kill を確認済み。
+- 成果物: `ra6_err.log`=`2,322,959 B`・`2026-12-25 22:34:15 JST`、`ra6_out.log`=`18,146 B`・`22:29:24 JST`。通知と実メタデータは一致。exe=`56,587,776 B`・`20:30:00 JST`・SHA256 `307B1A8F638DC079D4E5B7DC0D19C65B949ACF536AE1A219C70AD4863CDEFAEE`で manifest `45bceec76567c3cc` と一致。
+- `ra6_err.log`は27,636行。EXIT の内訳は `0x21d828`=14,473件、`0x20d340`=1件。`CALL_21D800`／`CALL_21D808`は6件で、`CALL_21D820`／`CALL_21D884`の runtimeラベル、`EARLY_RETURN`、`CHECKPOINT_RETURN`、missing-target、`RETURN_21D978`／`DELAY_21D978`／`SPILL_21D`／`MISMATCH`は0件。`ra6_out.log`は234行で最後は `vsyncs=7168`、`loop end frames=9000`・実PNGなし。
+- `.log.ntfy`に `22:24:15` の両サーバ `job started` と `22:34:18` の両サーバ `job finished (exit:2)` を確認。強い Priority 3 の送信証跡はなく、処理後の ackは `already-recorded`。
+- ra4/ra5/ra6は同一exe・同 env で同一停点を再現するため、現行exeの同一条件再投入は新しい証拠にならない。静的ソースでは `0x21d820` に checkpoint guard・全 spill・post-call return check があり、epilogue の `JR $ra` 到達証跡はない。次は `0x21d820` の checkpoint/spill/return と epilogue の `jumpTarget`/stack slot を観測するログ追加で、checkpoint 再入か guest 側の早期returnかを切り分ける必要がある。
+- 推奨: 同一exeの ra7 は投入せず、観測専用のログ追加を別承認で準備する。generator・tmp script・mainline・commit/push・遡り調査・bisectは行わない。
+
+## §6.287 2026-12-25 承認済み観測ログのscratch実装
+
+- ユーザー承認: `0x21d820` と epilogue の観測専用ログ追加を承認。対象は `sub_0021D6F0` のみで、generator・tmp script・mainline・他 call site は変更しない。
+- `part_009.cpp`: 編集前 SHA256=`4EC8034BECF19CBC6CDF999822E7DD4157F9552D918B812F35D89FD7224A94FF`、編集後=`6938FB9F33A89F205EAB7B38C73ACF08230049359BD81C9074185965BCEA9741`。
+- 追加: `s_callerWatch820LogCount`／`s_callerWatchReturnLogCount`、`CALL_21D820_BEFORE`／`CALL_21D820_CHECKPOINT_RETURN`／`CALL_21D820_AFTER`、epilogue の `RETURN_21D978_TARGET`（`jumpTarget`相当の `shadowRa`・`savedRa`・stack slot を記録）。`PS2X_CALLER_WATCH_21D7E0=1` 時のみ stderr出力で、820系・return系それぞれ64件まで。
+- 既存の全 spill mask と guest 状態・rdram書込み・return判定は変更しない。生成ファイルは nested `.gitignore:34` と main `.gitignore:9` で ignore のため、git diffではなく前後hashと上記対象箇所で provenance を記録する。
+- 次は checkpoint5 の増分buildを background 経由で投入し、完了後に exe/hash/manifest を照合してから prefix=`ra7` の観測runを投入する。
+
+## §6.288 2026-12-25 checkpoint5 build投入証跡
+
+- 承認済み観測ログの編集後、checkpoint5 `ps2diag_ra_fullspill_checkpoint5_build_20261225` の prelaunch/DryRunは PASS（path longest=235、generated parts=17、GLOB/source/script/env OK）。
+- ビルド前: exe=`56,587,776 B`・`2026-12-25 20:30:00 JST`・SHA256 `307B1A8F638DC079D4E5B7DC0D19C65B949ACF536AE1A219C70AD4863CDEFAEE`、source=`6938FB9F33A89F205EAB7B38C73ACF08230049359BD81C9074185965BCEA9741`。記録時刻=`23:26:58 JST`。
+- background 経由で job pid=13912・`2026-12-25 23:27:10 JST`・status=`running`（投入直後の1回のみ確認）。log=`scratch/ps2diag_ra_fullspill_checkpoint5_build_20261225.log`、対象=`scratch/build/ps2diag/ps2xRuntime/ps2EntryRunner.exe`。
+- `.log.ntfy`に `23:27:22` の両サーバ `ntfy_sent=job started [normal]` を確認。完了は通知で待ち、ポーリング・同期待ちは行わない。完了後はログ末尾・exe更新日時/サイズ/hash・manifestを照合し、prefix=`ra7` の観測runを準備する。
+
+## §6.289 2026-12-25 checkpoint5 build完了・manifest照合
+
+- `ps2diag_ra_fullspill_checkpoint5_build_20261225`は `exit:0`・elapsed 1分41秒。log末尾は `part_009.cpp.obj`の build と `ps2EntryRunner.exe`の link。`.log.ntfy`に `23:28:52`の両サーバ `job finished (exit:0)`を確認し、ackは `already-recorded`。
+- 新exe=`56,589,312 B`・`2026-12-25 23:28:47.470208 JST`・SHA256 `8963A603A336F20DA9AD177966334D6B43F46E4D1DAAA9FF6BC6D2068EE8EBA8`。source=`6938FB9F33A89F205EAB7B38C73ACF08230049359BD81C9074185965BCEA9741`。
+- `source_manifest.py`で sidecar/repo copyを再生成し、`manifest_id=7df01f89ca4fa72d`で実exeの hash/size/mtimeと一致。class=`dev`・`ltcg_mode=none`・`flagcheck=FAIL`は診断専用の期待値。
+- 次は slug=`ps2diag_ra_fullspill_checkpoint5_diag_20261225`・prefix=`ra7`・timeout=600000ms・同じ `scratch/ra2_env.json`で、通知オプションなしの観測runを launch_job 経由で投入する。
+
+## §6.290 2026-12-25 ra7観測run投入証跡
+
+- `ps2diag_ra_fullspill_checkpoint5_diag_20261225`を通知オプションなしで launch_job 経由投入し、job pid=6108・status=`running`（投入直後の1回のみ確認、status creation=`23:30:26 JST`）。
+- main logは新exe `scratch/build/ps2diag/ps2xRuntime/ps2EntryRunner.exe`、`args=scratch/extracted/SLPM_666.60`、`timeout=600000ms`、`prefix=ra7`、`wd=project root`を確認。環境は `scratch/ra2_env.json`。使用exeは `56,589,312 B`・`23:28:47 JST`・SHA256 `8963A603A336F20DA9AD177966334D6B43F46E4D1DAAA9FF6BC6D2068EE8EBA8`、manifest=`7df01f89ca4fa72d`。
+- `.log.ntfy`に `23:30:28`の両サーバ `ntfy_sent=job started [normal]`を確認。現時点の証跡に強い Priority 3の送信はない。完了は通知で待ち、ポーリング・同期待ちは行わない。
+- 完了通知後は `CALL_21D820_BEFORE`／`CHECKPOINT_RETURN`／`AFTER`、`RETURN_21D978_TARGET`、EXIT・missing-target・loop end・実PNGと、err/outの更新日時/サイズ・job finishedを照合して判定する。
+
+## §6.291 2026-12-25 104控えの再確認・ra7の扱い
+
+- ユーザー訂正（2026-12-25）: 104控えは有効である。前回の無効化判断は取り消す。解除条件は、このキューでユーザーの明示解除指示がある場合だけとする。完了通知、通知の定型文、通常の作業指示を解除と解釈しない。監視の再開はMuse側の話であり、エージェント側の判断条件ではない。
+- 104（本端末）へ新規ジョブは投入しない。checkpoint5 build完了後の ra7観測runは、投入済みの歴史的事実として保持するが、新規投入はしない。
+- ra7=`ps2diag_ra_fullspill_checkpoint5_diag_20261225`（job pid=6108）は投入済み・完了済み。結果と観測ログの照合は§6.293に記録する。新規の104 run/buildは投入しない。
+- .114（サーバ／リモート）へ投入できるジョブと、調査・記録は通常どおり継続する。全体保留ではない。
+- 次の診断run／buildが104でしかできない場合は投入せず、具体的・技術的理由を記録して報告する。この控えは、このキューでユーザーの明示解除指示があるまで有効。
+
+## §6.292 2026-12-25 part_009.cppの静的照合（読み取りのみ）
+
+- `part_009.cpp:111683-111725`: 0x21d820は `shadowRa=0x21D828` を設定し、`Ps2ShadowSpill(..., 0xFFFFFFFEu)` と `sub_001F3CE0_0x1f3ce0` を実行する。`ctx->pc==0x1F3CE0`なら `0x21D828`へ戻し、それ以外はearly returnする。`CALL_21D820_BEFORE`の `ctxPc`は呼び出し先設定後の `0x1F3CE0`を記録する。
+- `part_009.cpp:112791-112823`: epilogueは `jumpTarget=SHADOW_GPR_U32(shadow,31)` から `ctx->pc=jumpTarget`として遅延スロット後にreturnする。`RETURN_21D978_TARGET`は `savedRa=READ64(shadowSp+80)`を記録し、depthはpop後である。
+- これは静的確認であり、ra7の実行証跡とは分ける。ra7のruntime証跡は§6.293に記録する。
+
+## §6.293 2026-12-25 ra7完了判定・観測結果
+
+- main logは3行で `exit:2`・`fail_at=timeout`、runner pid=`4216`、600000ms後にkill、elapsed=10分3秒。両サーバで `job started=23:30:28`、`job finished(exit:2)=23:40:30`を確認。ackは `already-recorded`。
+- `ra7_err.log`=`2,373,855 B`・28,139行・mtime=`2026-12-25 23:40:28.677311 JST`、`ra7_out.log`=`18,145 B`・234行・mtime=`2026-12-25 23:35:31.885866 JST`。exe=`56,589,312 B`・SHA256=`8963A603A336F20DA9AD177966334D6B43F46E4D1DAAA9FF6BC6D2068EE8EBA8`・manifest_id=`7df01f89ca4fa72d`と一致。outの最後は `vsyncs=7168`で、`loop end frames`・PNG関連出力・`inBattle=`の行はない。
+- `EXIT ctxPc=0x21d828`=14,974件、`0x20d340`=1件。末尾は `ctxSp=shadowSp=0x1fefeb0`・`depth=1`の反復。
+- `ARM`=1、`CALL_21D800_BEFORE/SPILLED/AFTER`=各1、`CALL_21D808_ENTER/SPILLED/AFTER`=各1、`CALL_21D820_BEFORE/AFTER`=各1。`CALL_21D820_CHECKPOINT_RETURN`、`RETURN_21D978_TARGET`、`DELAY_21D978`、`SPILL_21D974_`、`MISMATCH`、`missing-target`はいずれも0件。
+- 13156-13165の sequence: `ARM entrySp=0x1feff10 initial=0x1cd550`、0x21d800後 `ctxRa=0x21d808`、0x21d808後 `ctxRa=0x21d810`、0x21d820前 `ctxPc=0x1f3ce0 ctxRa=0x21d810 shadowRa=0x21d828`、0x21d820後 `ctxPc=0x21d828 ctxRa=0x21d828`、その後 `EXIT ctxPc=0x21d828 depth=1`。
+- 判定: 0x21d820のcallと `RA=0x21d828`の設定は観測されたが、0x21d974/0x21d978のreturn経路は未観測。checkpoint returnと早期returnのどちらかは現ログだけでは確定しない。RA復帰・全体合格とはしない。
+- 静的仮説: 0x21d820後も0x21d884へ進み、111999のcheckpointまたは112005の `ctx->pc != 0x21D88C`によるearly returnがあり得る。ra7の `EXIT ctxPc=0x21d828`は112005経路と整合するが、0x21d884と callee のruntimeログがないため確定しない。
+- 推奨: 同一exe/envの新規104再投入はしない。控えを維持し、静的・ログ解析と.114適格性確認を継続する。次の104 run/buildが必要なら、ユーザーのキュー内明示解除指示まで待つ。
+
+## §6.294 2026-12-26 104控え解除と0x21d884後の静的確定
+
+- 現況: 2026-12-26 18:25 JSTのユーザー指示で104新規ジョブ控えは解除。実行系は.114優先、104固有条件が必要な場合と短い反復は104で実施可。同一exe/envの無条件再投入は禁止。作業2は設計案の提示までとし、mainline変更はしない。
+- 仮説の判定: 「0x21d884自体のRA spill不足で112005が早期returnする」という仮説は静的に崩れる。
+- 呼び出し元証拠: `part_009.cpp:111990`で `shadowRa=0x21D88C`、112000で `Ps2ShadowSpill(..., 0xFFFFFFFEu)`。`ps2_runtime_macros.h:1177-1185`はmaskのbit 31が立っていれば `ctx->r[31]=shadow[31]`へ書き戻す。111999のcheckpoint returnはspill前で `ctx->pc=0x1B6210`であり、`0x21D828`ではない。
+- callee証拠: `part_006.cpp:10073-10089`の `jr $ra`は `GPR_U32(ctx,31)`を `jumpTarget`として `ctx->pc`へ代入してreturnする。10000-10096に `ctx->r[31]`の明示的書き込みはない。通常returnでは `ctx->pc=0x21D88C`となるため、112005の `ctx->pc != 0x21D88C`は正常returnでは成立しない。
+- 保存RA・epilogue: `part_009.cpp:111464-111466`はプロローグでRAを `shadowSp+80`（`0x50($sp)`）へ保存し、112718-112720は0x21d95cでこれを `shadowRa`へ復元する。112762-112803は `jr $ra`の `jumpTarget`をshadow RAから作る。0x21d95cより前に早期returnすると復元とepilogueを経由しない。switchの110572-110579から0x21d95c/0x21d974/0x21d978へ直接入る場合もあり、0x21d974/0x21d978へ直接入ると0x21d95cのRA復元を経由しない。
+- 代替証拠: 後続direct callはbit 31を外すmaskがある。0x21d8acは112105で `shadowRa=0x21D8B4`、112115でmask=`0x20370080`（bit 31=0）。calleeの `part_013.cpp:115251-115253`は入力ctx RAを保存し、116159-116161で復元、116192-116204で `jumpTarget`としてreturnする。ctx RAが `0x21D828`の状態でこの経路を取れば、calleeは `0x21D828`を返し、呼び出し元の112120が早期returnしてra7の `EXIT ctxPc=0x21d828`と整合する。これは条件付きの代替経路であり、実際のra7経路の証明ではない。
+- runtime: ra7には0x21d884以降のcallマーカーがないため、実際の早期return箇所は未確定。今回の静的解析で0x21d884自体の仮説は崩れると判断し、新規runは投入しない。必要なら、上記解除条件に基づく条件変更runを別途検討する。
+
+## §6.295 2026-12-26 生成側spill mask調査・設計案（設計のみ）
+
+- 経路の分離: `generator-inventory-design.md:3`と `boundary-matrix.md:40`によれば、現行のshadow化は後段の `apply_gpr_shadow.py` などで適用されており、生成器本体のshadow modeとは別経路である。現行生成物の部分maskは後段transform由来として扱う。
+- RA除外の生成条件: `apply_gpr_shadow.py:20-27`の `GPR_RE`／`WRITES`は `SET_GPR_*`をdefとして扱い、155-160はdirect call直前の `live_before`からmaskを作る。JALのリンク書き込み `SET_GPR_U32(ctx,31,fallthroughPc)`はRAのdefであり、呼び出し元後の読取がなければlive集合からRAが落ちる。calleeがctx RAを読む入力livenessはこの計算に含まれないため、bit 31が外れる。`DIRECT_RE`は生成関数の `sub_...`呼び出しだけを対象にする。
+- 生成器本体の証拠: `scratch/vendor_unified/PS2Recomp/ps2xRecomp/src/lib/control_flow_emitter.cpp:295-305`はshadow modeのdirect call前に `0xFFFFFFFEu`を発行し、257-262・217-241・408-419も全 spillである。したがって生成器本体のshadow direct callは現行でRAを含む全 spill済みで、部分maskはtransformのlive-beforeモデルに起因する。
+- 静的影響範囲: 読み取り集計（spill直後のcallee呼び出しを帰属）で、direct call関連のspillは418件、うちbit 31なし400件。対象 `sub_0021D6F0`は41 call中37 callがbit 31なし、4 callが全 spill。例えば0x21d8acはmask=`0x20370080`、0x21d940/0x21d954は`0x202000F4`。集計は静的テキスト検査で、runtime到達証拠ではない。
+- 推奨設計（全 spill）: 現行transformの `apply_gpr_shadow.py:155-160`で、direct callごとにlive-before maskではなく `Ps2ShadowSpill(ctx, shadow, 0xFFFFFFFEu)`を発行し、既存の全 reloadを保持する。RA bit 31とcallee入力の他のGPRも同期する。最小修正の `mask | (1u << 31)`はRAだけを直せるが、他のstale GPRが残るため非推奨。生成器恒久化時は `control_flow_emitter.cpp:266-317`のdirect call境界を共通の全 spill定数に集約し、live-out maskをcallee入力に使わない設計にする。現行生成器はすでに全 spillなので、このRA問題 aloneの生成器ソース変更は不要。
+- 変更箇所: 現行パイプラインは `docs/ai/tmp/apply_gpr_shadow.py:155-160`。生成器恒久化の照合点は `control_flow_emitter.cpp:209-317`・`377-431`、関数発行の2パス化は `function_emitter.cpp`。`ps2_runtime_macros.h:1177-1185`のmask実装は変更不要。
+- 影響: 全生成物で約400 call、対象関数で37 callのspill幅が変わる。全 spillは1 callにつき最大31個のctx GPRを書き戻すためstep時間増のリスクがあり、RA-onlyは1個の書き戻しでコストは小さいが他のstale状態を残す。ゲスト命令の意味自体の変更ではない。
+- 検証方法: 生成後に全direct callについてspill欠落0・bit 31必須・全 spill案ならmask=`0xFFFFFFFE`を静的アサートする。JALリンク書き込み後にcaller live-outが空でもcalleeがRAを読むケースを単体テストする。`generated_equiv_gate.py`・`transform_precheck.py`・smoke compileを通し、後続の決定論・harness delta/full・2-seat verify・性能p50/p95で判定する。今回は設計案の提示までで、transform・生成器・mainlineの変更は行わない。
+
+## §6.296 2026-12-26 .114代替の適格性確認（読み取りのみ）
+
+- 結論: 現在のhost gateはPASS、relay profileはMATCHだが、現行ra7同一exe/envの.114 runと表示/PNG同等確認は現状不可。log-onlyの新規診断runは、同一exeを明示的にstagingしprofile/artifact identityを確定した後なら候補になる。現時点では投入しない（推奨: .114への即時投入を見送り、証跡を記録して次の静的作業へ進む）。
+- host gate（2026-12-26 18:44:19 JST・DESKTOP-4KSUC1J）: `cpu_pct=1`、`recording=False`、`free_mem_mb=26577`、`next_recording=2026/12/27 23:15`（1711 min、within=False）、`state=PASS`、`verdict=safe-to-launch-114-run`。
+- アクティブジョブ・空き容量: `check114_state.ps1`で `BuildRelay-*` scheduled tasksは0件、jobs dirの最近は旧jobdirのみ、`disk_C_free_GB=1462.8`、`mem_free_GB=25.9`、`encoding_procs=0`。
+- profile: `python tools/build/check_relay_profiles.py`は canonical/live SHA256=`0df4e5a338a9157444a94634b2af3bb9a08c4730968c166d9693c6893f3bb20e`・profiles=179で `MATCH`。canonicalに `ps2diag`／`ra_fullspill`／`CALLER_WATCH_21D7E0`／`ra2_env`へ一致するprofileはない。
+- artifact/data: local `scratch/build/ps2diag/ps2xRuntime/ps2EntryRunner.exe`はSHA256=`8963A603A336F20DA9AD177966334D6B43F46E4D1DAAA9FF6BC6D2068EE8EBA8`・56,589,312 B。remoteの同名exeとsidecar manifestは共に absent。local/remote `scratch/extracted/SLPM_666.60`はSHA256=`322544C84A62DFB442683AE841688E33042C5AF8FED1C1284E0C9E1932FAAD9A`で一致。local manifestは `manifest_id=7df01f89ca4fa72d`、vendor head=`ea776c29bf3bca6e3882d825bcbb4b0261838843`、generated=`fdacfe19a094052882f7c7efc0c51b2a73b20ec9792423b4225d4edf4a08eda9`、class=dev、flagcheck=FAIL（診断専用の期待値）。
+- source sync: `verify_sync_identity.ps1`は主要runtime sourceはMATCHだが `tools/build/vs_main_release_ltcg.ps1`のみMISMATCH（src=`83F1102A4EAD20F8`、dst=`CEF8AF2546D8DD16`）で、全体は `sync_identity=MISMATCH_FOUND`。.114側の全ソース同一性は未確定。
+- 表示/PNG: `headless-seat-feasibility.md` §1/§6はInitWindow・GS child windowが第一失敗点で、offscreen成立性は未確認。既存 §6.257/.259でも.114 visual runはGLFW失敗/全点黒・session=0でFAIL。`ggpo_battle_visual_run.ps1`はper-seat PNGとvisual gateを必須とするため、host gate PASSだけで表示/PNG同等とは判定しない。
+- 次手: .114でログのみを取る場合は、同一exe hash・manifest・data hashを明示stagingし、専用runOnly profileとGUI非依存の出力条件を確認してから投入可否を再判定。表示/PNG判定が必要なら現行headless .114では代替不可と記録し、.104固有条件または別途承認の環境を用意する。生成器・transform・mainlineは変更しない。
+
+## §6.297 2026-12-26 EXITログの解釈上の留保（読み取りのみ）
+
+- `CallerWatchExitGuard`は関数スコープで、関数から戻る全ての経路でEXITを出す（`part_009.cpp:110397-110411`）。`depth=1`はそのinvocationで0x21d978のpopが完了していない、または前invocationの未popフレームが残っていることを示す。EXIT aloneで早期returnと通常epilogueを区別できない。
+- ra7はARMと800/808/820の各1件の後、`ctxPc=0x21d828`・`depth=1`のEXITが14,974件連続。`RETURN_21D978`／`RETURN_21D978_TARGET`、`DELAY_21D978`、`SPILL_21D974_*`、`SPILL_21D7CC_*`のマーカーは0件。したがって14,974件を14,974回の異なるguest経路やRA復帰失敗の直接証拠とはしない。
+- ソースには0x21d7ccの早期`jr $ra`経路（`part_009.cpp:111390-111432`）もあり、こちらはRETURN_21D978ではなくSPILL_21D7CC_*を出す。ログだけでは0x21d820のstop/early return、0x21d7cc、後続callのいずれかを確定できない。
+- 推奨: runtime証跡が必要なら、entryPC/dispatch targetと各return siteを区別する観測-onlyの条件変更runを検討する。現時点では新規run・source変更なし。
+
+## §6.298 2026-12-26 観測-only return-site診断の準備・build投入
+
+- 承認: 2026-12-26に推奨Aを採用し、104（本端末）で入口PC・return site・保存RA・epilogue到達を観測する診断の準備・実施を承認。
+- 編集対象: `scratch/vendor_unified/PS2Recomp/ps2xRuntime/src/runner/generated/ps2_recompiled_functions_part_009.cpp`の`sub_0021D6F0`のみ。134個の`return;`を`PS2X_RETURN_AT_LINE()`へ置き換え、関数末尾で`#undef`。新env `PS2X_RETURN_SITE_DIAG=1`でENTRY/EXITを追加。ENTRYはinvocationのentryPc、EXITはentryPc・frameEntryPc・returnSite（`__LINE__`）・branchPc・ctxPc・ctxRa・shadowRa・savedRa・savedRaSlot・ctxSp・shadowSp・shadowLoaded・depthを記録。`CallerWatchFrame`にentryPc/savedRa/savedRaSlotを追加し、プロローグの`sd $ra`後に保存。guest状態・rdram・表示経路・generator・transform・mainlineは変更しない。
+- source hash: 編集前=`6938FB9F33A89F205EAB7B38C73ACF08230049359BD81C9074185965BCEA9741`、編集後=`3E8DD6981F1131B6A608C918038FC80D95D92AAB7A9D2A54A2CD7AB0B4757987`。新env=`scratch/ra8_env.json`（`.gitignore:9`でignore、JSON parse OK）。generated aggregate=`be0b35e497721bb5a1501fdb40d28eb44152a0dbb55f735bb2896744f81629bc`（17 files）。
+- build前exe=`8963A603A336F20DA9AD177966334D6B43F46E4D1DAAA9FF6BC6D2068EE8EBA8`・56,589,312 B・mtime=`2026-12-25 23:28:47 JST`。
+- 検証: 初回の複数`-ScriptPaths`呼び出しはネイティブ引数束縛で`GeneratedSourceDir`が`tools/run/launch_runner.ps1`へ誤束縛されFAIL（投入なし）。Ninja build scriptと`launch_runner.ps1`を個別にprelaunch PASS。`launch_job` build DryRun PASS。path longest=235、required files=17 parts、GLOB/build environment OK。
+- build: slug=`ps2diag_ra_return_site_build_20261226`、pid=`9192`、開始=`2026-12-26 19:16:57 JST`、log=`scratch/ps2diag_ra_return_site_build_20261226.log`、status=`scratch/ps2diag_ra_return_site_build_20261226.status`。完了は未確認。runは新exe/hash/manifest確認後に、`ra8_env.json`・prefix=`ra8`・timeout=600000msで別途投入。
+
+## §6.299 2026-12-26 生成側spill maskのRA除外条件・設計具体化（設計のみ）
+
+- 除外条件: `apply_gpr_shadow.py:82-124`はブロック内CFGのuse/def/live_beforeを計算する。JALの`SET_GPR_U32(ctx,31,fallthroughPc)`をdefとして扱い、後方走査で呼び出し元後のRA読取がなければbit 31をlive_beforeから削除する。`DIRECT_RE`のcallはcalleeへのCFG edgeを持たず、calleeがctx RA/GPRを読む入力livenessをlive_outに加えない。したがって、呼び出し元でRAを後続読取しないdirect callでbit 31が外れる。
+- 具体例: 0x21d8acは`shadowRa=0x21D8B4`、mask=`0x20370080`（bit 31=0）。calleeの`sub_00280570`はプロローグで`GPR_U32(ctx,31)`を保存し、`jr $ra`でこれを`jumpTarget`としてreturnする。呼び出し元がRAを後続読取しなくても、callee入力として必要。
+- 設計案: 現行transformのdirect call maskを全 spill `0xFFFFFFFEu`に統一し、既存reloadを保持する。RA-onlyの`mask | (1u<<31)`は影響が小さいが、他のcallee入力GPRのstaleを残すため非推奨。生成器恒久化は`control_flow_emitter.cpp:266-317`のdirect call境界で全 spillを共通化し、callee入力livenessを別途モデル化する。現行generatorは既に全 spill。
+- 影響・検証: 静的基線はdirect call関連spill=418、bit 31なし=400、対象`sub_0021D6F0`は41 call中37件。全 spillは最大31 GPRのctx書戻しで性能リスクがある。生成後は全direct callでbit 31必須・全 spill案ならmask一致を静的アサート、JAL link write後にcaller live-outが空でもcalleeがRAを読む単体テスト、`generated_equiv_gate.py`・`transform_precheck.py`・smoke compile、決定論・harness・2-seat・p50/p95で判定する。今回も設計案の提示まででtransform・generator・mainlineは変更しない。
+
+## §6.300 2026-12-26 return-site診断build完了・manifest照合
+
+- `ps2diag_ra_return_site_build_20261226`: 完了通知 `exit:0`・elapsed 2分35秒。log末尾は `[1/3] Building CXX object ...ps2_recompiled_functions_part_009.cpp.obj` と `[2/3] Linking CXX executable ps2xRuntime\ps2EntryRunner.exe` を確認。build用 `.status` は現存せず、完了通知・`.notify-done`・log・成果物で照合。
+- 現行exe=`scratch/build/ps2diag/ps2xRuntime/ps2EntryRunner.exe` は 56,591,872 B・`2026-12-26 19:19:10 JST`・SHA256 `3614FB6E9EBF3CB17B8D6BDD447457BB0D11409ADBE5729E5FE1B877153A7B74`。編集済みsource hash `3E8DD698...` と generated aggregate `be0b35e497721bb5a1501fdb40d28eb44152a0dbb55f735bb2896744f81629bc`（17 files）を確認。
+- build直後のsidecarは旧exe hashを保持していたため、`python tools/build/source_manifest.py -BuildDir scratch/build/ps2diag -Slug ps2diag_ra_return_site_build_20261226` で sidecar と `build-manifests/ps2diag_ra_return_site_build_20261226.json` を更新。`manifest_id=67e3e7f42d58f98e`、現行exeのhash/size/mtimeと一致。class=dev・flagcheck=FAIL・ltcg_mode=noneは診断専用の期待値。`check_run_exe.py`はSTALEではなくDEVを返す。
+- ack: `background_build.ps1 ack ps2diag_ra_return_site_build_20261226` = `already-recorded`。
+- 次は `ps2diag_ra_return_site_diag_20261226` を `launch_job` 経由で投入予定。`exe=scratch/build/ps2diag/ps2xRuntime/ps2EntryRunner.exe`、`args=scratch/extracted/SLPM_666.60`、`env=scratch/ra8_env.json`、`prefix=ra8`、`timeout=600000ms`。投入前にDryRunと slug/成果物の重複確認を行い、完了通知までポーリング・同期待ちは行わない。生成器・transform・mainlineは変更しない。
+
+## §6.301 2026-12-26 return-site診断run投入
+
+- `ps2diag_ra_return_site_diag_20261226`: slug/ログの重複なしを確認、`launch_job` DryRun PASS。launch_job経由で pid=`2028`、status creation=`2026-12-26 19:30:48 JST`、log creation=`19:30:49 JST` で投入。投入直後の statusは1回のみ `running` を確認。
+- main logは `exe=scratch/build/ps2diag/ps2xRuntime/ps2EntryRunner.exe`、`args=scratch/extracted/SLPM_666.60`、`timeout=600000ms`、`prefix=ra8`、`wd=project root` を確認。環境は `scratch/ra8_env.json`。対象ログは `scratch/ra8_out.log` / `scratch/ra8_err.log`。
+- 完了は通知で待ち、ポーリング・同期待ち・強通知の追加は行わない。完了後はログ末尾・err/outの更新日時/サイズ・現行exe/manifestを照合し、ENTRY/EXIT/returnSite/savedRa/epilogueを集計して帰属を判定する。生成器・transform・mainlineは変更しない。
+
+## §6.302 2026-12-26 並行静的作業: $ra除外条件とRA全量spill設計
+
+- 実施: `ps2diag_ra_return_site_diag_20261226`（pid=`2028`）待ちの間、CPU競合を避けて読み取り専用の静的解析・記録だけを実施。transform・generator・mainlineは変更していない。
+- 現行静的集計: `python docs/ai/tmp/audit_ra_spill_masks_final.py` は `direct=no_ra:400`、`direct=ra:18`、`other=ra:245`、対象 `sub_0021D6F0_0x21d6f0` は `no_ra=37`、`ra=4`。`stage2_static_profile.py`は対象のdirect call=41を確認。これらは生成物のテキスト集計で、runtime到達証拠ではない。
+- コード上の生成条件は特定済み: `apply_gpr_shadow.py:61-124`はラベル単位のローカルCFGだけでlive_in/live_outを計算し、`SET_GPR_*`をdef、`GPR_*`をuseとする。JALのリンク書き込み `SHADOW_SET_GPR_U32(shadow,31,fallthroughPc)`もdefなので、後方走査で呼び出し元内の後続読取・後続live-inが無ければRA（bit 31）はlive_beforeから外れる。
+- `apply_gpr_shadow.py:155-164`の `DIRECT_RE`は生成関数への直接callだけを対象にし、calleeへのCFG edge・callee入力livenessをlive_outに加えていない。したがって `mask=Σ(1<<r for r in live_before)`ではRAだけでなく、calleeが読む他のGPRも除外され得る。部分maskはこのtransform側のlivenessモデルに起因する。
+- 具体例: `part_009.cpp:112150`は `SHADOW_SET_GPR_U32(shadow,31,0x21D8B4u)`、112160は `Ps2ShadowSpill(...,0x20370080)`（bit31=0）、112161は `sub_00280570_0x280570`へのcall。callee側 `part_013.cpp:116161`はRAをstackから復元し、116192は `GPR_U32(ctx,31)`を `jr $ra`のjumpTargetとして読む。呼び出し元内の後続RA読取が無くてもcallee入力として必要。
+- 生成器側の整理: `scratch/vendor_unified/PS2Recomp/ps2xRecomp/src/lib/control_flow_emitter.cpp:217-240`（dispatch）、257-262（direct jump）、295-305（direct call）、357-361（return）、408-419（relocation call）は `isShadowMode()`で `0xFFFFFFFEu`の全 spillを発行済み。現行の部分maskは後段transformの発行結果と整合するので、RA aloneのためのgeneratorソース変更は不要。
+- 推奨設計（全 spill）: 後段transformの `apply_gpr_shadow.py:155-164`で、direct callごとにlive-before maskではなく `Ps2ShadowSpill(ctx,shadow,0xFFFFFFFEu)`を発行し、既存のcall後全 reloadとreturn前全 spillを保持する。入力に既存の全 spillがある場合の二重発行を避ける正規化も設計に含める。RA-onlyの `mask | 0x80000000`はコストは小さいが他のstale GPRを残すため非推奨。
+- 恒久化の照合点: `control_flow_emitter.cpp:266-317`のdirect call境界を共通の全 spill定数に集約し、callee入力livenessを別途モデル化するか、判定不能な呼び出しは全 spillにフォールバックする。精密なlivenessを実装する場合は `function_emitter.cpp`の2-pass化が必要だが、全 spillのみなら必須ではない。`ps2_runtime_macros.h`のmask実装は変更不要。
+- 影響範囲: 現行静的集計では400 direct-call関連spillのbit31が外れ、対象関数では41 call中37 callが該当。全 spillは1 callで最大31個のctx GPRを書き戻すためstep時間増のリスクがある。ゲスト命令の意味自体の変更を意図しないが、決定論・性能の実測が必要。
+- 検証方法: 再生成/staging後に全direct callで全 spill mask・bit31必須・二重spillなしを静的アサート。JAL link write後にcaller live-outが空でもcalleeがRAを読むケース、他のcallee入力GPR、未知calleeの3件を単体テストする。`audit_shadow_spill.py`はmask自体を出さないため発行マスク比較を併用し、`transform_precheck.py`・`generated_equiv_gate.py`・smoke compile・dev precheck/judgeを通す。後続はharness delta/full・2-seat verify・決定論、性能は別途hostポリシーでp50/p95を判定する。
+- 範囲の留保: 外部 `runtime->*` callの前spill不足は別問題（`runtime-call-gap-impact.md`）で、本RA全 spill設計だけで解消しない。将来のshadow拡大時は別のscreen/gateを維持する。
+- 推奨と未決: 保守性を優先して全 spill設計を推奨する。ra8のreturn-site帰属を踏まえた単点検証はscratchの隔離実験として行い、mainline統合・generator/transform変更・本実装は別途の判断を維持する。静的仮説だけでtransform・generator・mainlineへ適用しない。
+
+## §6.303 2026-12-26 ra8完了判定・return-site帰属
+
+- `ps2diag_ra_return_site_diag_20261226`: `exit:2`、`fail_at=timeout`、runner pid=`2456`、elapsed 10分3秒。main logは600000ms後のkillを確認。`ra8_err.log`=1,756,095 B・19,616行・`2026-12-26 19:40:50 JST`、`ra8_out.log`=18,140 B・234行・`19:37:21 JST`。現行exe=`3614FB6E9EBF3CB17B8D6BDD447457BB0D11409ADBE5729E5FE1B877153A7B74`・56,591,872 B・`19:19:10 JST`、manifest=`67e3e7f42d58f98e`で一致。
+- `ra8_err.log`のbattle entryはframe=7832。`ra8_out.log`の最後は`vsyncs=7168`で、`loop end frames=9000`・`inBattle=`・実PNGはなし。表示復旧や完走とは判定しない。
+- return-site集計（`docs/ai/tmp/analyze_ra8_return_site.py`）: EXIT=2151件は全て `returnSite=112318`。ENTRYは初期 `entryPc=0x21d7e0`が1件、`entryPc=0x21d828`の再入が2150件。支配的な2150件は `branchPc=0x223b94`、`ctxPc=ctxRa=shadowRa=0x21d828`、`savedRa=savedRaSlot=0x280e2c`、`ctxSp=shadowSp=0x1fefeb0`、`depth=1`。例外1件（err行14726）は `branchPc=0x2236c8`、`ctxPc=0x20d340`、`ctxRa=shadowRa=0x2236d0`、`ctxSp=shadowSp=0x1fef900`で、別経路として分類保留。
+- ソース照合: `part_009.cpp:112301`はguest `0x21d8dc`の `jal func_223690`、112309は `SHADOW_SET_GPR_U32(shadow,31,0x21D8E4u)`、112313は `Ps2ShadowSpill(...,0x20310080)`（bit31=0）、112314はcallee call、112318は `ctx->pc != 0x21D8E4u`の早期return。callee `part_009.cpp:143591-143593`は入口でctx RAをstackへ保存し、146001-146003で復元、146037-146064は `jr $ra`で `ctx->pc=jumpTarget`とする。支配的EXITの `branchPc=0x223b94`はcalleeの最終 `jr $ra`と一致し、`ctxPc=0x21d828`は期待fallthrough `0x21D8E4`と異なる。return-site帰属は確定したが、RA stale機構の因果は単点A/Bで確認する。
+- 次の隔離検証実験（scratchのみ・mainline統合なし）: `part_009.cpp:112313`の当該callだけを `0x20310080`→`0xFFFFFFFEu`へ変更し、同一 `ra8_env.json`・prefix=`ra9`・timeout=600000msでbuild/runする。編集前source hash=`3E8DD6981F1131B6A608C918038FC80D95D92AAB7A9D2A54A2CD7AB0B4757987`、編集前exe/manifestは上記。基準状態と差分を記録し、支配的ループ・例外経路・決定論・出力を比較する。全call一括apply・generator/transform変更・mainline統合は行わない。実験結果が変わらない場合は、それ以上を推測で進めず記録して停止する。
+
+## §6.304 2026-12-26 scratch単点全spill実験の編集・基準差分
+
+- 実験範囲: グローバルのscratch隔離検証例外に基づき、`scratch/vendor_unified/PS2Recomp`内だけを編集。本流・vendor/new-ggpo・repo正典スナップショット・外部環境には触れず、mainline統合・commit/pushは行わない。
+- 編集: `ps2_recompiled_functions_part_009.cpp:112313`の `sub_00223690_0x223690`直前だけを `Ps2ShadowSpill(ctx, shadow, 0x20310080)`→`Ps2ShadowSpill(ctx, shadow, 0xFFFFFFFEu)`に変更。call後reload・return-site診断・他のcall siteは不変。当該ペアは1件で、同じmaskの別call（112272）は変更していない。
+- 基準: 編集前source SHA256=`3E8DD6981F1131B6A608C918038FC80D95D92AAB7A9D2A54A2CD7AB0B4757987`。編集後source SHA256=`732B1356A105BCAE6A696C9E8B9E809771C818387B855B910429A60C2EEA1167`、size=6,221,236 B、mtime=`2026-12-26 19:49:33 JST`。編集前exe=`3614FB6E9EBF3CB17B8D6BDD447457BB0D11409ADBE5729E5FE1B877153A7B74`、manifest=`67e3e7f42d58f98e`。
+- 次: generated aggregateを再計算し、Ninja buildのDryRun・prelaunchを通してから `ps2diag_ra9_21d8dc_build_20261226`をlaunch_job経由で投入。build完了後に新exe/hash/manifestを照合し、同一 `ra8_env.json`・prefix=`ra9`・timeout=600000msのrunを別slugで投入する。完了通知までポーリング・同期待ちは行わない。
+
+## §6.305 2026-12-26 ra9単点build投入
+
+- generated aggregateは17 files・`e92cf9c9c9868316ceeb3e57861b62cded392a35feb9e67547c44169ab2a2a60`。Ninja buildのprelaunchはpath longest=235、required files=17 parts、build environment、GLOB source list全てPASS、`launch_job` DryRun PASS。slug/ログの重複なし。
+- `ps2diag_ra9_21d8dc_build_20261226`: launch_job経由で pid=`7800`、status creation=`2026-12-26 19:50:39 JST`、log creation=`19:50:40 JST`で投入。投入直後のstatusは1回のみ `running`、logは`[0/2] Re-checking globbed directories...`を確認。
+- log=`scratch/ps2diag_ra9_21d8dc_build_20261226.log`、status=`scratch/ps2diag_ra9_21d8dc_build_20261226.status`。完了通知後にlog末尾・新exe/hash/manifestを照合し、manifestを再生成してから `ps2diag_ra9_21d8dc_diag_20261226`（prefix=`ra9`、env=`scratch/ra8_env.json`、timeout=600000ms）を投入する。runは未投入で、ポーリング・同期待ちは行わない。
+
+## §6.306 2026-12-26 ra9比較用ログ集計の準備（並行静的作業）
+
+- build pid=`7800`待ちの間、`docs/ai/tmp/analyze_ra8_return_site.py`を読み取り専用の一般化スクリプトへ編集。引数1でprefix（既定`ra8`）、引数2でmain log pathを指定でき、ra9でも同一項目を集計できる。
+- 検証: `python -m py_compile docs/ai/tmp/analyze_ra8_return_site.py` PASS。ra8を再指定して集計し、既知の`returnSite=112318`=2151、支配的signature=2150、例外1件、err=19,616行/out=234行が再現することを確認。ra9のログは未作成で、run投入・状態ポーリングは行っていない。
+
+## §6.307 2026-12-26 ra9build完了・manifest照合
+
+- `ps2diag_ra9_21d8dc_build_20261226`: 完了通知 `exit:0`・elapsed 2分41秒。log末尾は `part_009.cpp.obj`のbuildと `ps2EntryRunner.exe`のlinkを確認。
+- 現行exe=`scratch/build/ps2diag/ps2xRuntime/ps2EntryRunner.exe`は56,591,872 B・`2026-12-26 19:53:00 JST`・SHA256 `9AF70F54A257409278022EACB43092C95493662D16C350D60667B0956DB39BCC`。source hash=`732B1356A105BCAE6A696C9E8B9E809771C818387B855B910429A60C2EEA1167`、generated aggregate=`e92cf9c9c9868316ceeb3e57861b62cded392a35feb9e67547c44169ab2a2a60`（17 files）を確認。
+- build直後のsidecarは旧exe hash `3614FB6E...`を保持していたため、`python tools/build/source_manifest.py -BuildDir scratch/build/ps2diag -Slug ps2diag_ra9_21d8dc_build_20261226`でsidecar/repo copyを再生成。`manifest_id=464efc5b041e28f2`、現行exeのhash/size/mtimeと一致。class=dev・flagcheck=FAIL・ltcg_mode=noneは診断専用の期待値で、`check_run_exe.py`はSTALEではなくDEVを返す。
+- ack=`already-recorded`。次はslug/ログ重複を確認し、`ps2diag_ra9_21d8dc_diag_20261226`をlaunch_job DryRun→投入。exeは現行、args=`scratch/extracted/SLPM_666.60`、env=`scratch/ra8_env.json`、prefix=`ra9`、timeout=600000ms。完了通知までポーリング・同期待ちは行わない。
+
+## §6.308 2026-12-26 ra9診断run投入
+
+- slug/ログの重複なしを確認、`launch_job` DryRun PASS。`ps2diag_ra9_21d8dc_diag_20261226`をlaunch_job経由で pid=`9536`、status creation=`2026-12-26 19:55:12 JST`、log creation=`19:55:13 JST`で投入。投入直後のstatusは1回のみ `running`。
+- main logは `exe=scratch/build/ps2diag/ps2xRuntime/ps2EntryRunner.exe`、`args=scratch/extracted/SLPM_666.60`、`timeout=600000ms`、`prefix=ra9`、`wd=project root`を確認。使用exe=`9AF70F54A257409278022EACB43092C95493662D16C350D60667B0956DB39BCC`、manifest=`464efc5b041e28f2`、env=`scratch/ra8_env.json`。対象ログは `scratch/ra9_out.log` / `scratch/ra9_err.log`。
+- 現況更新: 最初の `task_manager update`は `OSError: [Errno 22] Invalid argument`で失敗したが、ファイルはArchive・read-only=falseで、dry-runは正常だったため再試行し、`applied`となった。current-task.tsvも更新済み。
+- 完了は通知で待ち、ポーリング・同期待ちは行わない。完了後はlog末尾・err/outの更新日時/サイズ・現行exe/manifestを照合し、一般化した `analyze_ra8_return_site.py`でra8と支配的ループ・例外経路・出力を比較する。mainline統合・generator/transform変更は行わない。
+
+## §6.309 2026-12-26 ra9結果判定準備・比較基準（固定）
+
+- 対象run: `ps2diag_ra9_21d8dc_diag_20261226`、投入時pid=`9536`・status=`running`（以降は状態確認していない）。main log=`scratch/ps2diag_ra9_21d8dc_diag_20261226.log`、status=`scratch/ps2diag_ra9_21d8dc_diag_20261226.status`、runner logs=`scratch/ra9_out.log` / `scratch/ra9_err.log`。exe=`scratch/build/ps2diag/ps2xRuntime/ps2EntryRunner.exe`・SHA256=`9AF70F54A257409278022EACB43092C95493662D16C350D60667B0956DB39BCC`、manifest=`464efc5b041e28f2`、env=`scratch/ra8_env.json`、prefix=`ra9`、timeout=600000ms。
+- ra8基準: main=`exit:2`・`fail_at=timeout`・runner pid=`2456`。`ra8_err.log`=1,756,095 B・19,616行・19:40:50 JST、`ra8_out.log`=18,140 B・234行・19:37:21 JST。battle entry=7832、最後`vsyncs=7168`、loop end/inBattle/実PNGなし。EXIT=2151は全て`returnSite=112318`。ENTRYは初期1件＋`entryPc=0x21d828`再入2150件。支配的2150件は`branchPc=0x223b94`・`ctxPc=ctxRa=shadowRa=0x21d828`・`savedRa=savedRaSlot=0x280e2c`・`ctxSp=shadowSp=0x1fefeb0`・`depth=1`。例外1件はerr行14726の`branchPc=0x2236c8`・`ctxPc=0x20d340`・`ctxRa=shadowRa=0x2236d0`・`ctxSp=shadowSp=0x1fef900`。
+- ra8帰属の固定内容: `part_009.cpp:112301`のguest `0x21d8dc` `jal func_223690`、112309のshadow RA=`0x21D8E4`、112313のmask=`0x20310080`（bit31=0）、112318のfallthrough不一致return。calleeは143591-143593でctx RAを保存、146001-146003で復元、146037-146064で`jr $ra`。支配的EXITの`branchPc=0x223b94`はcallee最終returnと一致する。return-site帰属は確定、RA staleの因果はra9単点A/Bで確認する。
+- ra9比較項目（固定）: mainのexit/fail_at/elapsed、err/outのsize/lines/mtime、ENTRY/EXIT件数、`returnSite`／`entryPc`分布、distinct EXIT signature、支配的signatureと例外の分類、`branchPc`／`ctxPc`／`ctxRa`／`shadowRa`／`savedRa`／`savedRaSlot`／`ctxSp`／`shadowSp`／`shadowLoaded`／`depth`、旧marker（`RETURN_21D978`・`DELAY_21D978`・`SPILL_21D974`・`SPILL_21D7CC`・`MISMATCH`・`missing-target`・`EARLY_RETURN`・`CHECKPOINT_RETURN`）、outの最後`vsyncs`・`loop end frames`・`inBattle`・実PNG、exe/manifest/generated aggregate。機構の前進と表示完走は分けて判定する。
+- 結果パターンごとの次手:
+  - 前進した場合: 支配的`112318`/`0x223b94`/`0x21d828`のループが減少・消滅、期待fallthrough `0x21D8E4`以降へ進む、または新規returnSiteが出ない。vsyncs増加・loop end・実PNGの有無も別途確認。次にexe/manifest照合、決定論・harness・2-seat・表示ゲートを固定順で検証し、記録する。mainline統合・既定化は別途承認。
+  - 変わらない場合: 支配的signature・件数、`vsyncs=7168`、timeout、loop end/PNGなしが維持される。効果なしとして記録して停止し、推測で追加mask適用・同一exe/env再投入をしない。
+  - 悪化した場合: 新規returnSite、EXIT増加、vsyncs低下・早期停点、new `MISMATCH`/`missing-target`、例外経路の悪化。新規returnSite／EXIT増加だけでは悪化と断定せず、旧帰属点の消滅・期待fallthrough以降への到達・新帰属点の原因照合を優先する。runを止めて証跡を保全し、原因分類とscratch編集の切り戻しを記録する。追加runはしない。
+  - 判定不能の場合: ログ不足・signature不明、またはexit:0でもloop end/実PNGがない。成功と断定せず未検証として記録し、不足観測点を準備する。推測で次candidateを適用しない。
+- 例外1件は支配的集計に混ぜず、ra9でも個別に分類する。支配的ループが解消しても例外が残る場合は、callee内`0x2236c8`のnested callを別経路として静的に追い、次の判断材料にする。
+
+## §6.310 direct call全spill統一案の検証範囲（設計提示のみ・mainline未投入）
+
+- 変更面: 後段transform `docs/ai/tmp/apply_gpr_shadow.py:155-164`の`DIRECT_RE` direct call全体。現行17 partsの静的監査はdirect call関連spill=418（bit31なし400・あり18）、対象`sub_0021D6F0`は41 call中37件がbit31なし。全統一案はbit31不足400だけでなく、RAを含む18件も他のcallee入力GPRの脱落を確認するため正規化対象にする。ra9の単点はその一例。
+- 生成器側: `scratch/vendor_unified/PS2Recomp/ps2xRecomp/src/lib/control_flow_emitter.cpp:217-240`・257-262・295-305・357-361・408-419はshadow modeで既に`0xFFFFFFFEu`。RA aloneのgeneratorソース変更は不要。恒久化する場合はdirect call境界を共通化し、callee入力livenessをモデル化するか判定不能時は全 spillにフォールバックする。精密livenessが必要な場合だけ`function_emitter.cpp`の2-pass化を検討する。
+- 生成物形状・再入・スタブ: 17 partsの関数集合・stub集合・`switch (ctx->pc)` case充足・label・noinline・checkpoint挿入を`tools/analysis/generated_equiv_gate.py`でhard gate比較。count driftは`--allow-count-drift`と理由を明示し、説明不能差分は次工程に進まない。`gen_unify_verify.py`も補助として照合する。
+- spill・変換ゲート: direct callごとの全 spill mask・bit31・二重spillなしを静的アサート。`audit_shadow_spill.py`はmask自体を出さないため発行mask比較を併用。`transform_precheck.py`の括弧balance・大文字小文字を含むsymbol照合、`smoke_compile_part.ps1`、dev Ninja precheck、judge manifestの実照合を通す。
+- 単体テスト: `gpr-liveness-unit-test-cases.md`のL08（call前live-out）、L09（live-out空でもcallee入力）、L13（外部runtime callは全 spill）、L14（不透明blockは全 reg fallback）、L16（returnは全 spill）、L20（長距離live）に加え、JAL link write後にcaller live-outが空でもcalleeがRAを読む新規ケースを必須とする。
+- 決定論・回帰範囲: ra9単点A/Bを先に判定し、次に関数1件ずつのstage2手順で進める。harness delta/full（`rb-harness-114`／`rb-harness-full-114`）、battle成立（`verify_battle_established.py`）、seat間決定論（`checksum_seat_compare.py`・mismatch=0）、必要ならsave/load delta/full・burst、性能はjudgeのみの同レシピp50/p95で判定。表示主張はPlaywright/実セッション目視を別ゲートとする。外部`runtime->*` callの既知ギャップは本案の範囲外で、shadow拡大前に別screenを必須とする。
+- 未検証のまま完了としない: ra9結果、全量等価性、決定論、harness、2-seat、性能、表示は未実施。変わらない場合は追加適用せず記録して停止、悪化時は1件切り戻し。mainline統合・既定ONは都度ユーザー判断。
+
+## §6.311 コンパクション用引き継ぎ固定事項
+
+- ra9 run `ps2diag_ra9_21d8dc_diag_20261226`は完了済みで、結果は§6.312に記録。現行ジョブはra10診断run `ps2diag_ra10_21d928_diag_20261226`・pid=`17236`で、投入直後のstatus=`running`（以降は完了通知待ち）。ra10 main log/status=`S:\Documents\Kilo_Commons\HokutoConvert\scratch\ps2diag_ra10_21d928_diag_20261226.log` / `.status`、runner logs=`S:\Documents\Kilo_Commons\HokutoConvert\scratch\ra10_out.log` / `ra10_err.log`。ra9の比較基線は§6.312に保持。ポーリング・同期待ちは行わない。
+- 現行ra10使用artifact: exe=`S:\Documents\Kilo_Commons\HokutoConvert\scratch\build\ps2diag\ps2xRuntime\ps2EntryRunner.exe`・SHA256=`5CF810C9A77BA8DF2C33478CFEB9E8892D96AE3F1CC2AF3F02C5082E94AA8CA4`・56,591,872 B・20:20:36 JST、manifest=`407c2d2c936cdae2`、generated aggregate=`2700d568fdf28081e307976b1c9793513929edb8e26c44dfad48419b46746f48`（17 files）。env=`S:\Documents\Kilo_Commons\HokutoConvert\scratch\ra8_env.json`、prefix=`ra10`、timeout=600000ms。ra9のexe/manifestは§6.312に保持。
+- scratch編集: ra9は`part_009.cpp:112313`の`0x20310080`→`0xFFFFFFFEu`（source=`732B1356A105BCAE6A696C9E8B9E809771C818387B855B910429A60C2EEA1167`）。現行ra10は`112567`の`0x20300084`→`0xFFFFFFFEu`（source=`B0FB2541C8B1BC87379A6A11FAA4EADB5A565B0F75533F66A362FA3F2CE3A7DF`）。ra8/ra9の帰属・比較基準は§6.303・§6.309・§6.312に固定。ra10完了通知後に§6.314の比較項目で判定する。
+- 次の判断: 前進なら決定論・harness・2-seat・表示ゲート、変わらない場合は追加適用せず記録して停止、悪化なら証跡保全・原因分類・切り戻し。generator/transform/mainlineへの適用と既定化は別途承認。msg-queue compactエントリ `C:\Users\fujim\.config\kilo\msg-queue\pending\20261226-105820-ra9-compact.md`を現行セッション向けに原子的に投入済み（コンパクション完了は未確認）。
+
+## §6.312 2026-12-26 ra9完了判定・次の単点検証準備
+
+- 完了通知と実メタデータ: `ps2diag_ra9_21d8dc_diag_20261226`はrunner pid=`6788`で`exit:2`・`fail_at=timeout`・elapsed=10分2秒、600000ms後にkill。main logは3行、size=562 B・mtime=`2026-12-26 20:05:14.684877 JST`。`ra9_err.log`=3,343,305 B・31,063行・mtime=`20:05:14.451878 JST`、`ra9_out.log`=18,140 B・234行・mtime=`19:59:00.662521 JST`。想定の`.status`パスは存在せず、終了は通知＋main logで確認。現行exe=56,591,872 B・mtime=`19:53:00.789173 JST`・SHA256=`9AF70F54A257409278022EACB43092C95493662D16C350D60667B0956DB39BCC`、manifest=`464efc5b041e28f2`・2,837 B・mtime=`19:53:59.609214 JST`、generated aggregate=`e92cf9c9c9868316ceeb3e57861b62cded392a35feb9e67547c44169ab2a2a60`（17 files）で一致。
+- ra9集計: EXIT=5,966件は全て`returnSite=112572`。ENTRYは初期`entryPc=0x21d7e0`が1件、再入`entryPc=0x21d8e4`が5,966件。支配的5,964件は`branchPc=0x21d494`・`ctxPc=ctxRa=shadowRa=0x21d8e4`・`savedRa=savedRaSlot=0x280e2c`・`ctxSp=shadowSp=0x1fefeb0`・`depth=1`。初期entry1件も同じreturnSite/branchPc/ctx値。例外1件は`branchPc=0x21d480`・`ctxPc=0x20d090`・`ctxRa=shadowRa=0x21d488`・`ctxSp=shadowSp=0x1fefea0`・`depth=1`。旧`returnSite=112318`は0件。旧marker・`MISMATCH`・`missing-target`・`EARLY_RETURN`・`CHECKPOINT_RETURN`・`loop end frames`は0件。outの最後は`vsyncs=7168`、`inBattle`・実PNGなし。
+- 新帰属点のソース照合: `part_009.cpp:112555`はguest `0x21d928`の`jal func_21D470`、112563は`SHADOW_SET_GPR_U32(shadow,31,0x21D930u)`、112567は`Ps2ShadowSpill(ctx,shadow,0x20300084)`（bit31=0）、112568は`sub_0021D470_0x21d470`呼び出し、112572は`ctx->pc != 0x21D930u`のreturn check。calleeは109555-109559でctx RAをstackへ保存、109597-109599で復元、109602-109612の`jr $ra`で`jumpTarget`を返す。支配的EXITの`branchPc=0x21d494`はcallee最終`jr $ra`と一致し、`ctxPc=0x21d8e4`は期待fallthrough `0x21D930`と異なる。例外1件はcallee内109574-109589の`0x21d480` call周りの別経路として保留する。
+- 判定: 旧`112318`／`0x223b94`／`0x21d828`の支配的ループは消滅し、期待fallthrough `0x21D8E4`以降の`0x21d928` callへ到達したため、機構上の部分的前進。ただし新`112572`がRA mask欠落と同じ形で反復し、timeout・vsyncs=7168・loop end/PNGなしは維持されているため、表示復旧・完走・RA復帰の全体合格とはしない。新規returnSiteやEXIT増加だけを悪化とはせず、旧経路の解消と新経路の照合を優先する。
+- 次の隔離検証実験（scratchのみ・mainline統合なし）: ra9の基準source SHA256=`732B1356A105BCAE6A696C9E8B9E809771C818387B855B910429A60C2EEA1167`、exe=`9AF70F54A257409278022EACB43092C95493662D16C350D60667B0956DB39BCC`、manifest=`464efc5b041e28f2`を保持。`part_009.cpp:112567`の当該callだけを`0x20300084`→`0xFFFFFFFEu`へ変更し、同一`ra8_env.json`・prefix=`ra10`・timeout=600000msでbuild/runする。他のcall site・generator・transform・mainlineは変更しない。ra10で支配的ループ・例外経路・決定論・出力を比較し、因果を確認する。完了通知までポーリング・同期待ちは行わない。
+
+## §6.313 2026-12-26 ra10単点編集・build投入
+
+- ra9判定で旧`112318`の支配的ループが消滅し、次の`0x21d928` callへ到達したことを§6.312に記録。新`112572`は`0x20300084`（bit31=0）による同種のRA欠落とソース照合できたため、scratchの当該callだけを全 spillへ変更した。編集前source=`732B1356A105BCAE6A696C9E8B9E809771C818387B855B910429A60C2EEA1167`、編集後=`B0FB2541C8B1BC87379A6A11FAA4EADB5A565B0F75533F66A362FA3F2CE3A7DF`、size=6,221,237 B、mtime=`2026-12-26 20:18:20 JST`。generated aggregate=`2700d568fdf28081e307976b1c9793513929edb8e26c44dfad48419b46746f48`（17 files）。編集は`part_009.cpp:112567`の`0x20300084`→`0xFFFFFFFEu`のみで、112313のra9編集・他call・generator・transform・mainlineは不変。
+- ra10 buildのprelaunchはpath longest=235、required files=17 parts、build environment、GLOB source listでPASS、`launch_job` DryRun PASS。slug=`ps2diag_ra10_21d928_build_20261226`、pid=`5080`、log=`scratch/ps2diag_ra10_21d928_build_20261226.log`、status=`scratch/ps2diag_ra10_21d928_build_20261226.status`。投入直後のstatusは1回のみ `running`を確認。ビルド前exeは`9AF70F54A257409278022EACB43092C95493662D16C350D60667B0956DB39BCC`・manifest=`464efc5b041e28f2`。
+- 完了通知後にlog末尾・新exe/hash/manifestを照合し、manifestを再生成してから`ps2diag_ra10_21d928_diag_20261226`（prefix=`ra10`、env=`scratch/ra8_env.json`、args=`scratch/extracted/SLPM_666.60`、timeout=600000ms）をlaunch_job経由で投入する。完了待ちのポーリング・同期待ちは行わない。mainline統合・commit/push・全call一括applyは行わない。
+
+## §6.314 2026-12-26 ra10 build完了・診断run投入
+
+- `ps2diag_ra10_21d928_build_20261226`は完了通知 `exit:0`・elapsed=1分57秒。logは3行で `part_009.cpp.obj`のbuildと `ps2EntryRunner.exe`のlinkを確認。現行exe=56,591,872 B・mtime=`2026-12-26 20:20:36.081183 JST`・SHA256=`5CF810C9A77BA8DF2C33478CFEB9E8892D96AE3F1CC2AF3F02C5082E94AA8CA4`。source=`B0FB2541C8B1BC87379A6A11FAA4EADB5A565B0F75533F66A362FA3F2CE3A7DF`、generated aggregate=`2700d568fdf28081e307976b1c9793513929edb8e26c44dfad48419b46746f48`（17 files）。
+- build直後のsidecarはra9のhash/manifestを保持していたため `python tools/build/source_manifest.py -BuildDir scratch/build/ps2diag -Slug ps2diag_ra10_21d928_build_20261226`で再生成。manifest_id=`407c2d2c936cdae2`、class=dev・ltcg_mode=none・flagcheck=FAILは診断専用の期待値。実exeのhash/size/mtimeとgenerated aggregateは一致。`check_run_exe.py`はSTALEではなくDEV（exit 3、judgment run向けにはブロック）を返す。ack=`already-recorded`。
+- ra10 run `ps2diag_ra10_21d928_diag_20261226`はslug/ログの重複なし・launch_job DryRun PASSで pid=`17236`をlaunch_job経由で投入。投入直後のstatusは1回のみ `running`。main logは現行exe、args=`scratch/extracted/SLPM_666.60`、timeout=600000ms、prefix=`ra10`、wd=project rootを確認。env=`scratch/ra8_env.json`、対象ログ=`scratch/ra10_out.log` / `ra10_err.log`。
+- 完了通知後にlog末尾・err/outのsize/lines/mtime・現行exe/manifestを照合し、`python docs/ai/tmp/analyze_ra8_return_site.py ra10 scratch/ps2diag_ra10_21d928_diag_20261226.log`でra9/ra8と支配的ループ・例外経路・出力を比較する。完了待ちのポーリング・同期待ち・mainline統合・全call一括applyは行わない。
+
+## §6.315 2026-12-26 表示経路優先への前提訂正（ユーザー指示）
+
+- 画面黒化は対戦遷移後ではなく、ランナー起動直後から起きているとの前提訂正。RA停点の1箇所ずつのscratch反復（ra8〜ra10）は黒化修正の対象外とし、これ以上の追加適用・新規RA runを行わない。既投入のra10 runは完了通知を受けたら結果を記録のみし、次点への適用はしない。
+- 表示経路の調査を優先する。起動直後・メニュー到達・対戦遷移の各時点の実画像を取得し、画像の読取はサブエージェントに委譲して、メインへはテキスト判定だけを返す。
+- 黒化時は、描画コマンド→VRAM→表示バッファへの転送→表示出力の各段を観測ログで切り分ける。正常だった時点の証拠はexe・env・表示経路・日時・画像の有無を棚卸し、証拠がない場合は「証拠なし」と記録する。
+- 合格基準は、黒化が始まる時点と欠落段（描画／VRAM／転送／表示）が観測で一意に決まること。決まらない場合は不足する観測点を具体的に記録して止める。mainline統合・既定化・性能主張は行わない。生成側spill mask修正の設計記録は保持し、表示経路の切り分けが済むまで着手しない。
+- 並行作業は過去の正常表示証拠の棚卸し（exe・env・日時・画像の有無）を記録にまとめる。質問ツールは使えないため、判断事項は記録に残し、暫定判断で進められる調査を続ける。sleep・ポーリング・同期待ちは行わず、長時間処理はdetached起動・完了通知で受ける。
+
+## §6.316 2026-12-26 ra10完了結果の記録のみ（黒化修正の次点適用なし）
+
+- `ps2diag_ra10_21d928_diag_20261226`はrunner pid=`12816`で`exit:2`・`fail_at=timeout`・elapsed=10分2秒、600000ms後にkill。main log=567 B・3行・mtime=`2026-12-26 20:31:59.170712 JST`。`ra10_err.log`=3,518,025 B・32,323行・mtime=`20:31:58.924198 JST`、`ra10_out.log`=18,145 B・234行・mtime=`20:25:43.338691 JST`。現行exe=`5CF810C9A77BA8DF2C33478CFEB9E8892D96AE3F1CC2AF3F02C5082E94AA8CA4`・56,591,872 B・20:20:36 JST、manifest=`407c2d2c936cdae2`で一致。
+- 記録用の集計のみ: EXIT=6,386件。`returnSite=112660`=6,384件、`112743`=1件、`112654`=1件。支配的6,384件は`branchPc=0x200728`・`ctxPc=ctxRa=shadowRa=0x21d930`・`savedRa=savedRaSlot=0x280e2c`・`ctxSp=shadowSp=0x1fefeb0`・`depth=1`。ENTRYは初期1件＋`entryPc=0x21d930`再入6,386件。例外は`112743`（entryPc=0x21d7e0）と`112654`（branchPc=0x21d940・ctxPc=0x2006d0・ctxRa=0x21d930・shadowRa=0x21d948）。outの最後は`vsyncs=7168`、`loop end frames`・`inBattle`・実PNGなし。旧marker・`MISMATCH`・`missing-target`・`EARLY_RETURN`・`CHECKPOINT_RETURN`は0件。
+- この結果を黒化修正の成功・次点候補の根拠にはしない。ユーザーの前提訂正によりRA停点のscratch反復は停止し、ra10は既投入分の結果記録のみとする。表示経路の画像取得・描画/VRAM/転送/表示の切り分けへ移行し、生成側spill mask設計記録は保持する。追加RA適用・新規RA run・mainline統合・既定化・性能主張は行わない。
+
+## §6.317 2026-12-26 ソース分離・画像確認ゲートの追加（厳守）
+
+- scratch実験の ra8〜ra10の生成コード編集等をmainline・generator・transformへ持ち込まない。scratchと本線を完全に分離し、記録上もソース系統を混ぜない。本来動いていた生成コードへの停点修正は黒化修正と無関係な改変であり、今後は症状と無関係な場所へ修正しない。修正は観測で原因と確定した段だけに限定する。
+- 表示経路の切り分けは未改変の現行ソースを基準にする。scratch改変版（ra8〜ra10）の結果を表示経路の証拠として流用しない。ra10の結果は過去の実験記録としてのみ保持する。
+- 記録では確認した事実・推測・過去の作業を分けて書く。過去の実験結果を現行の証拠として再利用しない。ソース系統・exe・env・日時・画像有無を明記する。
+- 画像確認をせずに先に進めることは認めない。表示経路の結論・欠落段の判定・次の修正は、実画像をサブエージェントに読ませたテキスト判定を確認してから行う。画像確認前の推測を確定事実としない。
+- 質問ツールは使えない。sleep・ポーリング・同期待ちでターンを保持せず、長時間処理はdetached起動・完了通知で受ける。作業がなければ即時ターン終了する。
+
 ## 完了時 Memory Bank 操作
 
 - [ ] `current-task.tsv` の参照行を削除
 - [ ] 解決した `known-issues/` ファイルを `known-issues/archive/` へ `mv`（該当する場合）
 - [ ] `backlog.md` の完了項目を削除（該当する場合）
+
+## §6.318 2026-12-26 現行実画像証拠と18日heavy再投入
+
+- `current_single_evidence_20261226b`: job exit=0、15 PNG、run_summary.result=PASSだが実画像判定はabnormal。f4500はCHALLENGER/STAGE SELECTで正常、f6000以降とf13990は純黒。capture f4500=120945 B・23:16:59、f6000=2328 B・23:17:12、f13990=2328 B・23:17:16。Finalizeでmanifest/summaryのjudgment=abnormal、run_summary.image_judgment=abnormalを記録済み。exe SHA256=`D0C8695E811D83370F2E9D1A42813BDC919C910223653A071BBE50CBA1B5A6BF`。
+- `current_ggpo_evidence_20261226b`: job exit=1、visual gate=FAIL・failures=30。両seatともf4500は正常、f6000以降とf13990は純黒。Finalizeでmanifest/summaryのjudgment=FAIL、run_summary.result=FAIL、gate_verdict=FAIL、image_judgment=FAILを記録済み。gate_result.json=12982 B・23:31:35、run_summary.json=45585 B・23:31:32（Finalize後のメタデータも照合）。
+- `tools/run/ggpo_battle_evidence_run.ps1`: `gate_verdict`をRead-JsonFile後のオブジェクトへ直接代入していた例外を`Add-Member -Force`に修正。Finalize時にrun_id一致の`gate_result.json`からgate_verdict/resultを伝播する修正も追加。`tools/run/tests/test_ggpo_battle_evidence_run.ps1`は`RESULT=ALL PASS`。
+- 18日原文build `hist_20261218_release_ltcg_build`: exit=1・`idle_timeout`（23:18:06）。isolated worktreeのsession_id=nullでCMake未実行、build dirも未作成。isolated DryRunでsession_id=nullを確認、main root DryRunではcurrent sessionを検出。prelaunchはHEAD=`76b0c8042987c2694fe5fd5f9b4b39fb5f8a155d`、path longest=246、required=17 parts、build environment/script OK、build dir absentでPASS。
+- 18日retry `hist_20261218_release_ltcg_build_retry`: `/arch=AVX2`の誤記を検出したためCMake到達前に停止。status=stopped、heavy lock=released。修正後の `hist_20261218_release_ltcg_build_retry2`（pid=12144）を23:46:18にdetached投入。CMake Source/Buildはisolated worktreeの絶対パス、`/arch:AVX2`、main rootはsession lookupのみ。log/status=`S:\Documents\Kilo_Commons\HokutoConvert_old_20261218\scratch\hist_20261218_release_ltcg_build_retry2.log` / `.status`。完了通知は未受領。
+- 20日は`docs/ai/known-issues/KI-20261226-20th-source-generated-missing.md`の条件のまま保留。現行bの同一exe/env再投入は新しい証拠にならないため行わない。
+- 次: retry2完了通知後にlog末尾・exe更新日時/サイズ/hash・sidecar manifestを照合し、isolated 18日exeで同一recipeのシングル／GGPO 2シートevidenceを投入する。表示判定はメインセッションで実画像を直接Readする。

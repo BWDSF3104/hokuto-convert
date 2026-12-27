@@ -1,5 +1,7 @@
 # hot cluster 再測定の取得脚本・手順（2026-12-23・実行直前まで・計測 run は未実施）
 
+**更新（2026-12-28）**: 現行 checkpoint 済み exe（`ef3a601`・target 20000）で再測済み。結果は `hot-cluster-remeasure-result-2026-12-23.md` の現行再測節（exclusive share ゲート不成立・pilot 停止）。本手順の取得コマンド列は次回再測時の参照として維持する。
+
 `hot-cluster-remeasure-plan.md` の実行手順を、実物のアンカー確認付きで固定したもの。計測 run 自体は load probe 判定後・主線順序どおりに実行する。
 
 ## 実物アンカー（確認済み）

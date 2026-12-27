@@ -12,6 +12,12 @@
 ## 未解消
 
 1. **r2 evidence のローカル回収未実施** — `hist_current_ggpo_livegen_114_r2` は .114 `C:\Build\jobs\` にのみ存在し、ローカル `evidence/` への copy と artifact index 再生成が未実施（表示 FAIL のため checkpoint 対象外）。
-2. **visual_record 未作成** — 表示正常 evidence が出た時点で、main session が `visual_selection.json` 全 point を直接画像確認し `visual_record.json` を作成する必要がある。自動生成しない。
-3. **20日 historical rebuild の blocker 記録未更新** — `KI-20261226-20th-source-generated-missing.md` は live 生成物による再ビルドで実質回避済みだが、記録自体は未更新。
-4. **checkpoint_register の generated archive 出典** — archive は `scratch/vendor_unified` から取得する。live 置き換え後の archive が live 生成物であることを、次回 checkpoint 固定時に `check_generated_origin.py --require-live` で確認する。
+2. **20日 historical rebuild の blocker 記録未更新** — `KI-20261226-20th-source-generated-missing.md` は live 生成物による再ビルドで実質回避済みだが、記録自体は未更新。
+3. **checkpoint_register の generated archive 出典** — archive は `scratch/vendor_unified` から取得する。live 置き換え後の archive が live 生成物であることを、次回 checkpoint 固定時に `check_generated_origin.py --require-live` で確認する。
+
+## 2026-12-28 追記（解消済み）
+
+1. **bracket 判定の pre-session rollback 誤判定** — `visual_gate_check.ps1` が session 前の rollback（loaded ≤ E）まで bracket 対象にしていたため、表示正常 evidence が gate FAIL になっていた。session 後イベントに限定するよう修正し、r3 evidence は gate PASS になった。
+2. **run_binding 生成欠落** — `ggpo_battle_evidence_run.ps1` が run_binding を生成せず、checkpoint 登録が不可能だった。生成を追加し、r3 で登録・verify・promotion PASS を確認した。
+3. **checkpoint_fix の gate 再実行による binding 破壊** — gate PASS 時は再実行をスキップするよう修正した。
+4. **visual_record 未作成** — r3 について main session が contact sheet 全 34 タイル＋個別 capture を直接確認し `visual_record.json` を作成した。promotion は PASS。
