@@ -22,3 +22,8 @@
 
 1. load probe 診断完了後、`summary.txt` を `aggregate_load_probe.py` で集計し、相違ページの帰属分析（直近の書き換えページ集合との一致確認）へ進む。
 2. 帰属分析が一致すれば `PS2X_LOAD_DELTA_PAGES` 実装（dev precheck → judge → harness 両モード → 2-seat verify → load 実測）。
+
+## 追記（2026-12-28）
+
+- 投入入口・gate・promotion の網羅監査は `decisions/2026-12-28-entry-and-gate-coverage-audit.md` に記録。生成物 live 出自の入口検証（`-RequireLiveGenerated`）を追加した。
+- scratch 現況（10,214 エントリ）は `decisions/2026-12-28-scratch-current-state.md` に記録。削除は未実施。

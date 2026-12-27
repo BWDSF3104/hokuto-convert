@@ -23,7 +23,8 @@ param(
     [switch]$DryRun,
     [switch]$DevExe,
     [switch]$Finalize,
-    [string]$Judgment = ""
+    [string]$Judgment = "",
+    [switch]$RequireLiveGenerated
 )
 $ErrorActionPreference = "Stop"
 $root = (Get-Item -LiteralPath $PSScriptRoot).Parent.Parent.FullName
@@ -145,6 +146,33 @@ if (-not (Test-Path -LiteralPath $sourceDirFull -PathType Container)) { Fail "so
 if (-not (Test-Path -LiteralPath $workDir -PathType Container)) { Fail "working directory missing: $workDir" }
 . (Join-Path $root "tools\run\extracted_hash_check.ps1")
 try { Assert-ExtractedHashes -ExtractedDir (Split-Path -Parent $isoFull) } catch { Fail $_.Exception.Message }
+if ($RequireLiveGenerated) {
+    # Current-source builds must use the vendor/new-ggpo live generated
+    # files (17 parts + register + ps2_recompiled_functions.cpp). Stale
+    # or regen generated code produced black-screen exes (2026-12-28).
+    function Get-Sha256Hex([string]$Path) {
+        $sha = [System.Security.Cryptography.SHA256]::Create()
+        try {
+            $hash = $sha.ComputeHash([System.IO.File]::ReadAllBytes($Path))
+            return ([System.BitConverter]::ToString($hash) -replace '-', '')
+        } finally { $sha.Dispose() }
+    }
+    $liveRunner = Join-Path $root "vendor\new-ggpo\PS2Recomp\ps2xRuntime\src\runner"
+    $liveGenDir = Join-Path $liveRunner "generated"
+    $targets = @()
+    foreach ($part in (Get-ChildItem -LiteralPath $liveGenDir -Filter "ps2_recompiled_functions_part_*.cpp" -File | Sort-Object Name)) {
+        $targets += @{ Name = $part.Name; Live = $part.FullName; Cand = Join-Path $generatedDirFull $part.Name }
+    }
+    foreach ($name in @("register_functions.cpp", "ps2_recompiled_functions.cpp")) {
+        $targets += @{ Name = $name; Live = Join-Path $liveRunner $name; Cand = Join-Path (Split-Path $generatedDirFull -Parent) $name }
+    }
+    foreach ($t in $targets) {
+        if (-not (Test-Path -LiteralPath $t.Live)) { Fail "live-generated missing: $($t.Name)" }
+        if (-not (Test-Path -LiteralPath $t.Cand)) { Fail "generated file missing: $($t.Name)" }
+        if ((Get-Sha256Hex $t.Live) -ne (Get-Sha256Hex $t.Cand)) { Fail "generated file differs from vendor/new-ggpo live import: $($t.Name)" }
+    }
+    Write-Output "live-generated: OK ($($targets.Count) files match vendor/new-ggpo)"
+}
 
 $captureList = @()
 foreach ($token in ($CaptureFrames -split ",")) {
