@@ -29,7 +29,7 @@ Assert (-not [string]::IsNullOrWhiteSpace($manifest.source_state.commit)) "sourc
 Assert (-not [string]::IsNullOrWhiteSpace($manifest.source_state.date)) "source date explicit"
 Assert ($manifest.source_state.date_basis -eq "exe_manifest_created_at") "source date basis explicit"
 Assert ($manifest.exe.sha256.Length -eq 64) "exe hash explicit"
-Assert ($manifest.capture_conditions.count -eq 15) "15 capture conditions"
+    Assert ($manifest.capture_conditions.count -eq 17) "17 capture conditions"
 $sourceImage = Join-Path $root "scratch\r013_head2_evidence\8000_frame.png"
 if (Test-Path -LiteralPath $sourceImage) {
     for ($i = 0; $i -lt 15; $i++) {
@@ -52,7 +52,7 @@ if (Test-Path -LiteralPath $sourceImage) {
         $sheetImage.Dispose()
     }
     $summaryText = [System.IO.File]::ReadAllText($summaryPath)
-    Assert ($summaryText.Contains("mode=ggpo_2seat") -and $summaryText.Contains("capture_count=15")) "summary conditions readable"
+    Assert ($summaryText.Contains("mode=ggpo_2seat") -and $summaryText.Contains("capture_count=17")) "summary conditions readable"
     Assert ($summaryText.Length -lt 10000) "summary remains compact"
     $runSummaryPath = Join-Path $evidenceDir "run_summary.json"
     [System.IO.File]::WriteAllText($runSummaryPath, (@{ result = "PASS"; run_id = $manifest.run_id } | ConvertTo-Json), [System.Text.UTF8Encoding]::new($false))

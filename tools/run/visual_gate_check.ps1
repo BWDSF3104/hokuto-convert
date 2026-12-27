@@ -168,6 +168,15 @@ if ($manifest -and $summary) {
             }
         }
         $seatCapFrames = @($seatCapFrames | Sort-Object -Unique)
+        $summaryHasLoopEnd = $seatEntry -and $seatEntry.PSObject.Properties.Name -contains "loop_end_frames"
+        $summaryLoopEnd = if ($summaryHasLoopEnd) { [int]$seatEntry.loop_end_frames } else { 0 }
+        $loopEndValid = $summaryHasLoopEnd -and ($summaryLoopEnd -gt 0)
+        if ($seatEntry -and $seatEntry.PSObject.Properties.Name -contains "loop_end_found") {
+            $loopEndValid = $loopEndValid -and [bool]$seatEntry.loop_end_found
+        }
+        $summaryCaptureCount = if ($seatEntry -and $seatEntry.PSObject.Properties.Name -contains "captures") { @($seatEntry.captures).Count } else { 0 }
+        Add-Check "seat${seat}-loop-end-present" $loopEndValid "run_summary loop_end_frames must be present and > 0"
+        Add-Check "seat${seat}-capture-count" ($summaryCaptureCount -gt 0) "run_summary captures must contain at least one PNG"
         Add-Check "seat${seat}-session-frame" ($sessionFrame -gt 0) "session established frame E=$sessionFrame"
         Add-Check "seat${seat}-ggpo-1003" ($ggpo1003 -ge 1) "GGPO event code=1003 lines: $ggpo1003"
         Add-Check "seat${seat}-inBattle" ($inBattle) "loop end inBattle=1"
@@ -214,6 +223,7 @@ foreach ($seat in @(1, 2)) {
         $before = @($frames | Where-Object { $_ -le $loaded } | Sort-Object -Descending | Select-Object -First 1)
         $after = @($frames | Where-Object { $_ -gt $loaded } | Select-Object -First 1)
         if ($before.Count -gt 0) { $pointDefs += [pscustomobject]@{ point = "rollback_before"; frame = $before[0] } }
+        else { $pointDefs += [pscustomobject]@{ point = "rollback_before_missing"; frame = $null; loaded = $loaded } }
         if ($after.Count -gt 0) { $pointDefs += [pscustomobject]@{ point = "rollback_after"; frame = $after[0] } }
     }
     $pointDefs += [pscustomobject]@{ point = "final"; frame = $frames[-1] }
@@ -226,15 +236,16 @@ foreach ($seat in @(1, 2)) {
     }
     if ($dangerFrame -ne $null) { $pointDefs += [pscustomobject]@{ point = "danger"; frame = $dangerFrame } }
     foreach ($def in $pointDefs) {
-        $cap = $capByFrame[$def.frame]
+        $cap = if ($null -ne $def.frame) { $capByFrame[$def.frame] } else { $null }
         $visualPoints += [ordered]@{
             point_id = "seat$seat-$($def.point)"
             seat = $seat
             point = $def.point
             frame = $def.frame
-            capture = $cap.name
-            sha256 = $cap.sha256
-            black_ratio = if ($seatStats.ContainsKey("seat${seat}:$($cap.name)")) { $seatStats["seat${seat}:$($cap.name)"].black_ratio } else { $null }
+            capture = if ($null -ne $cap) { $cap.name } else { $null }
+            sha256 = if ($null -ne $cap) { $cap.sha256 } else { $null }
+            black_ratio = if ($null -ne $cap -and $seatStats.ContainsKey("seat${seat}:$($cap.name)")) { $seatStats["seat${seat}:$($cap.name)"].black_ratio } else { $null }
+            loaded = if ($def.PSObject.Properties.Name -contains "loaded") { $def.loaded } else { $null }
         }
     }
 }
