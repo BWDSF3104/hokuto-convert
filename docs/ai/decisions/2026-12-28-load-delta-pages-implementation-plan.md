@@ -18,7 +18,7 @@
 
 1. dev precheck（`ninja_main_dev_noltcg.ps1 -Mode build`・`background_build.ps1 start`）。
 2. judge（`unified-release-ltcg-judge-114`・manifest 確認）。
-3. harness 両モード（`rb-harness-114`／`rb-harness-full-114`・`PS2X_LOAD_DELTA_PAGES=ON` 専用 profile）で決定論 mismatch=0・loop end 成立。
+3. harness 両モード（既存 profile `rb-harness-deltapages-delta-114`／`rb-harness-deltapages-full-114` 相当・`PS2X_LOAD_DELTA_PAGES=ON`）で決定論 mismatch=0・loop end 成立。2-seat verify は既存 `load-delta-pages-verify-114`（`tools/rollback_gate/load_delta_pages_verify_114.ps1`）で実施する。
 4. 2-seat verify（battle 成立・決定論・step 比較）。
 5. `pagediff-remeasure-off-114`／`-on-114` と同レシピの load 実測で base avg／load p50 の改善を確認。
 
