@@ -2,7 +2,11 @@
 # with the current judge exe (correctness + burst percentiles; exit code
 # is the gate: 0 = all depths PASS). GS paths mirror online_seat_launch.
 param([int]$Frames = 1200, [string]$Depths = "1,2,4,8", [int]$Delta = 1,
-      [int]$Every = 32, [string]$Tag = "judge", [switch]$IopDelta, [switch]$SchedDelta, [switch]$PerfPcTime, [switch]$BaseSkip, [switch]$FinalRemainder, [switch]$IopFinal, [switch]$BaseDiff, [int]$DeepBack = 0, [switch]$Diag)
+      [int]$Every = 32, [string]$Tag = "judge", [switch]$IopDelta, [switch]$SchedDelta, [switch]$PerfPcTime, [switch]$BaseSkip, [switch]$FinalRemainder, [switch]$IopFinal, [switch]$BaseDiff, [int]$DeepBack = 0, [switch]$Diag,
+      # Exe to run (default: shared release build). Job-isolated builds land
+      # in C:\Build\jobs\<slug>\build\...; pass -ExePath so the run uses the
+      # just-built exe instead of a stale shared one (2026-12-28 diag miss).
+      [string]$ExePath = "")
 $ErrorActionPreference = "Stop"
 $root = "C:\Build\HokutoConvert"
 Set-Location -LiteralPath $root
@@ -25,5 +29,6 @@ $env:PS2X_RB_HARNESS_ASSET = (Join-Path $root "scratch\runs\vs2p\asset_4400_vs2p
 $env:PS2X_RB_HARNESS_OUT = (Join-Path $root "scratch\rb_harness_${Tag}_delta${Delta}.json")
 $env:PS2X_PCSX2GS_DLL = (Join-Path $root "scratch\build\pcsx2gs\Release\pcsx2gs.dll")
 $env:PS2X_PCSX2GS_RESOURCES = (Join-Path $root "scratch\vendor_unified\PS2Recomp\ps2xRuntime\third_party\pcsx2gs_ref\pcsx2-gs\resources")
-& (Join-Path $root "scratch\build\PS2Recomp_unified_release_ltcg_114\ps2xRuntime\Release\ps2EntryRunner.exe") "scratch\extracted\SLPM_666.60"
+$exeToRun = if ($ExePath) { $ExePath } else { Join-Path $root "scratch\build\PS2Recomp_unified_release_ltcg_114\ps2xRuntime\Release\ps2EntryRunner.exe" }
+& $exeToRun "scratch\extracted\SLPM_666.60"
 exit $LASTEXITCODE

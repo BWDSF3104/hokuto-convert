@@ -3157,7 +3157,7 @@
         "buildDir": "scratch\\build\\PS2Recomp_unified_release_ltcg_114",
         "configureCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File tools\\build\\vs_main_release_ltcg.ps1 -Mode configure -BuildDir scratch\\build\\PS2Recomp_unified_release_ltcg_114",
         "buildCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File tools\\build\\vs_main_release_ltcg.ps1 -Mode build -BuildDir scratch\\build\\PS2Recomp_unified_release_ltcg_114 -Slug main_release_ltcg_114_build",
-        "runCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Build\\HokutoConvert\\tools\\rollback_gate\\run_rb_harness_114.ps1 -Frames 1200 -Delta 0 -Tag deltapagesfulldiag -FinalRemainder -IopFinal -BaseDiff -Diag",
+        "runCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Build\\HokutoConvert\\tools\\rollback_gate\\run_rb_harness_114.ps1 -Frames 1200 -Delta 0 -Tag deltapagesfulldiag -FinalRemainder -IopFinal -BaseDiff -Diag -ExePath C:\\Build\\jobs\\rb_harness_deltapages_full_diag\\build\\ps2xRuntime\\Release\\ps2EntryRunner.exe",
         "runTimeoutMinutes": 15,
         "runLog": "run.log",
         "runArtifacts": [
