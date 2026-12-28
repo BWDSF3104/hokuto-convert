@@ -59,7 +59,7 @@ function New-Fixture([string]$name, [string[]]$frames, [string]$finalMode, [bool
         $logLines = @("[ggpo:event] code=1003", "[online] battle entry frame=6000 session established", "[online] loop end frames=9000 inBattle=1")
         if ($withRollback) {
             $logLines += "[ggpo:rollback] seat=$seat loaded=6560 lastSaved=6570 depth=6"
-            $logLines += "[ggpo:rollback] seat=$seat loaded=6600 lastSaved=6608 depth=8"
+            $logLines += "[ggpo:rollback] seat=$seat loaded=6600 lastSaved=6607 depth=7"
         }
         Set-Content -LiteralPath (Join-Path $dir "seat${seat}_err.log") -Value $logLines -Encoding utf8
         Set-Content -LiteralPath (Join-Path $dir "seat${seat}_out.log") -Value "[gs-backend] mode=gpu" -Encoding utf8
