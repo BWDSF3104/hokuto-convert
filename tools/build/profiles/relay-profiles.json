@@ -3215,5 +3215,18 @@
             "hist_current_ggpo_livegen_114_r10_hold8\\gate_result.json"
         ],
         "artifact": "scratch\\build\\PS2Recomp_unified_release_ltcg_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
+    },
+    "dense-capture-release-114": {
+        "workRoot": "C:\\Build\\HokutoConvert",
+        "runOnly": true,
+        "jobIsolation": true,
+        "runCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Build\\HokutoConvert\\docs\\ai\\tmp\\dense_capture_release_114.ps1",
+        "runTimeoutMinutes": 15,
+        "runLog": "run.log",
+        "runArtifacts": [
+            "run.log",
+            "scratch\\dense_capture_release_114\\summary.txt"
+        ],
+        "artifact": "scratch\\build\\PS2Recomp_unified_release_ltcg_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
     }
 }
