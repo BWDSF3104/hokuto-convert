@@ -1,12 +1,32 @@
+# Orders captures by seat, then by numeric frame number (string sort put
+# f13700 before f3000). Dense evidence is sampled per seat (first 50
+# frames each, total 100) so both seats stay visible.
+function Get-ContactSheetOrder {
+    param([string]$EvidenceDir)
+    $files = @(Get-ChildItem -LiteralPath $EvidenceDir -Recurse -Filter "capture_*.png" -ErrorAction SilentlyContinue)
+    if ($files.Count -eq 0) { return @() }
+    $parsed = foreach ($f in $files) {
+        $seat = Split-Path -Leaf (Split-Path -Parent $f.FullName)
+        $frame = if ($f.BaseName -match '^capture_f(\d+)$') { [int]$Matches[1] } else { -1 }
+        [pscustomobject]@{ File = $f; Seat = $seat; Frame = $frame }
+    }
+    $ordered = @($parsed | Sort-Object { $_.Seat }, { $_.Frame })
+    if ($ordered.Count -gt 100) {
+        $sampled = @()
+        foreach ($group in ($ordered | Group-Object Seat)) {
+            $sampled += @($group.Group | Select-Object -First 50)
+        }
+        $ordered = @($sampled | Sort-Object { $_.Seat }, { $_.Frame })
+    }
+    return $ordered
+}
+
 function Write-EvidenceContactSheet {
     param([string]$EvidenceDir)
     Add-Type -AssemblyName System.Drawing
-    $files = @(Get-ChildItem -LiteralPath $EvidenceDir -Recurse -Filter "capture_*.png" -ErrorAction SilentlyContinue | Sort-Object { $_.FullName })
-    if ($files.Count -eq 0) { return $null }
-    # GDI+ bitmap height limit is 32767 px; dense-capture evidence (808
-    # captures/seat) would exceed it. Sample the first 100 captures for
-    # the contact sheet; individual captures remain the review source.
-    if ($files.Count -gt 100) { $files = @($files | Select-Object -First 100) }
+    $ordered = Get-ContactSheetOrder -EvidenceDir $EvidenceDir
+    if ($ordered.Count -eq 0) { return $null }
+    $files = @($ordered | ForEach-Object { $_.File })
     $thumbWidth = 320
     $firstImage = [System.Drawing.Image]::FromFile($files[0].FullName)
     try {
@@ -31,7 +51,7 @@ function Write-EvidenceContactSheet {
                 $y = [int]($i / $columns) * ($thumbHeight + $labelHeight)
                 $rectangle = [System.Drawing.Rectangle]::new($x, $y, $thumbWidth, $thumbHeight)
                 $graphics.DrawImage($image, $rectangle)
-                $graphics.DrawString($files[$i].Name, $font, [System.Drawing.Brushes]::Black, [float]($x + 4), [float]($y + $thumbHeight + 4))
+                $graphics.DrawString("$($ordered[$i].Seat) f$($ordered[$i].Frame)", $font, [System.Drawing.Brushes]::Black, [float]($x + 4), [float]($y + $thumbHeight + 4))
             } finally {
                 $image.Dispose()
             }
