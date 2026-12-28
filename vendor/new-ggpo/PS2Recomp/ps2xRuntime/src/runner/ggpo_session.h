@@ -26,6 +26,7 @@
 // so the target always links.
 
 #include <cstdint>
+#include <deque>
 #include <map>
 #include <memory>
 #include <string>
@@ -269,6 +270,11 @@ private:
     bool _synctestMode = false;
     uint64_t _framesSimulated = 0; // diagnostic frameNumber for PS2Runtime::step
     uint32_t _lastSavedFrame = 0xFFFFFFFFu; // last save_game_state frame (rollback depth baseline; item 1)
+    // Remote-input hold (PS2X_GGPO_REMOTE_INPUT_HOLD_FRAMES, default 0 = off):
+    // forward path only; the remote slot fed to step() is the raw input from
+    // N synchronize_input calls ago, delaying its effect by N frames.
+    std::deque<uint32_t> _remoteHoldQueue;
+    bool _remoteHoldLogged = false;
     // Semantic new-format switch (design §6, user condition 1, approved 2026-12-18;
     // defaulting decided 2026-12-18). PS2X_SEMANTIC_STATE: unset = semantic (new
     // format, DEFAULT since 2026-12-18); 0 = old format (instant rollback, existing

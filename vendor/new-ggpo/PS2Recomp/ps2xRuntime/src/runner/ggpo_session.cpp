@@ -261,6 +261,23 @@ namespace
         return env != nullptr && std::strcmp(env, "1") == 0;
     }
 
+    // Remote-input hold (PS2X_GGPO_REMOTE_INPUT_HOLD_FRAMES, default 0 =
+    // off): forward path only; the remote slot fed to step() is the raw
+    // input from N synchronize_input calls ago, so its effect is delayed
+    // by N frames. Parsed once (static); invalid/unset = disabled.
+    uint32_t ggpoRemoteInputHoldFrames()
+    {
+        static const uint32_t parsed = []() {
+            const char *env = std::getenv("PS2X_GGPO_REMOTE_INPUT_HOLD_FRAMES");
+            if (env == nullptr || env[0] == '\0') return 0u;
+            char *end = nullptr;
+            const unsigned long v = std::strtoul(env, &end, 10);
+            if (end == env || v == 0u) return 0u;
+            return static_cast<uint32_t>(v);
+        }();
+        return parsed;
+    }
+
     // Per-observation-element gates (addendum 50 element split, 2026-12-14):
     // PS2X_ONLINE_INPUT_LOG=1 stays the master (all legacy logs on). The
     // standalone gates let split runs isolate per-frame write cost:
@@ -550,6 +567,8 @@ bool Ps2GgpoSession::startSession(int numPlayers, unsigned short localPort, int 
     _framesSimulated = 0;
     _remotePlayerHandle = -1;
     _lastSavedFrame = 0xFFFFFFFFu;
+    _remoteHoldQueue.clear();
+    _remoteHoldLogged = false;
 
     // State ring: fixed-size slots with persistent rdram buffers (warm saves).
     // Sized once per session (slot count derived from PS2X_GGPO_BASE_INTERVAL via
@@ -724,6 +743,8 @@ bool Ps2GgpoSession::startSynctest(int numPlayers, int frames)
     _synctestMode = true; // full-coverage checksum (partsHash + rdram)
     _frameDelay = 0;      // synctest verifies immediately; no input delay
     _framesSimulated = 0;
+    _remoteHoldQueue.clear();
+    _remoteHoldLogged = false;
 
     // State ring init (mirrors startSession): synctest shares the save/load ring
     // via onSaveGameState/onLoadGameState (the synctest checksum is computed in
@@ -805,6 +826,8 @@ void Ps2GgpoSession::shutdown()
     _peerSynced = false;
     _framesSimulated = 0;
     _lastSavedFrame = 0xFFFFFFFFu;
+    _remoteHoldQueue.clear();
+    _remoteHoldLogged = false;
 }
 
 bool Ps2GgpoSession::advanceOneFrame(uint32_t localButtons)
@@ -853,6 +876,31 @@ bool Ps2GgpoSession::advanceOneFrame(uint32_t localButtons)
     {
         std::cerr << "[ggpo] synchronize_input failed rc=" << static_cast<int>(rc) << std::endl;
         return false;
+    }
+    // Remote-input hold (forward path only): feed the remote slot with the
+    // raw input from N calls ago, delaying its effect by N frames. The
+    // re-simulation path (onAdvanceFrame) keeps raw confirmed inputs, so
+    // rollback still re-simulates with the true input (prediction semantics).
+    const uint32_t holdFrames = ggpoRemoteInputHoldFrames();
+    if (holdFrames > 0u && _numPlayers >= 2)
+    {
+        const int remoteSlot = (_localSeat == 1) ? 1 : 0;
+        _remoteHoldQueue.push_back(inputs[remoteSlot]);
+        if (_remoteHoldQueue.size() > holdFrames)
+        {
+            inputs[remoteSlot] = _remoteHoldQueue.front();
+            _remoteHoldQueue.pop_front();
+        }
+        else
+        {
+            inputs[remoteSlot] = 0xFFFFu; // no held input yet: released default
+        }
+        if (!_remoteHoldLogged)
+        {
+            _remoteHoldLogged = true;
+            std::cerr << "[ggpo:remote-hold] seat=" << _localSeat
+                      << " hold_frames=" << holdFrames << std::endl;
+        }
     }
 
     PS2Runtime::FrameInput fi;
