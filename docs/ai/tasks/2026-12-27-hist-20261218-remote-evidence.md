@@ -1,8 +1,8 @@
 # 18日専用114ビルド・実画像evidence
 
-**Status**: 進行中（18日reacquire2表示正常確定。20日d09ce14 Release LTCGビルドを114へ移行済み）
+**Status**: 進行中（frame32診断再投入中：-ExePath修正でjob-local exe使用。dense-capture-release-114準備済み・診断完了後投入。r10は同一シナリオ参照比較で画面正常判定まで投入禁止。gateにシナリオ条件照合を追加済み53359871）
 **Date**: 2026-12-27
-**Next Action**: hot-cluster現行再測定：top2合計約27µs/frameで400µsゲート不成立・pilot停止（記録 ae094d21）。load probe診断 load_base_diff_probe_current（checkpoint済みexe・target 24000相当）を投入済み。完了後 summary.txt を aggregate_load_probe.py で集計し、相違ページの帰属分析へ進む。
+**Next Action**: frame32診断完了通知を受けたら診断ログでrestore時／re-step時を判定→dense-capture-release-114投入→Releaseとdevの描画分布を数値比較。r10投入は画面正常判定後。Snapshot診断計装は診断完了後実装（設計46d333eb）
 
 ## 意図 / 背景
 
