@@ -16,6 +16,11 @@
 - 判定基準: 描画/黒の分布を数値比較（dev: 描画のみ f2500, f3750, f4750, f5000）。同分布なら共通問題、全描画なら dev 固有欠陥。記録 `2026-12-28-dense-capture-judgment-criteria.md`。
 - 投入条件: frame32 診断完了後（`.114` Release exe の再ビルドを汚さないため）。
 
+## gate 通過時のタグ付き commit（ユーザー指示 2026-12-28）
+
+- 厳密 gate・VS2P・depth>=4／>=8 bracket 充足・参照比較正常を一度通ったら、その時点のソースを commit し、状況が分かるタグ（日付と確認内容を含む、例: `gate-pass-20261229-vs2p-depth8`）を付けて push する。
+- 記録は evidence・exe ハッシュ・シナリオ条件とセットで残す。正常を確認したタイミングでは未コミットのまま進めず、戻れる地点を作る。
+
 ## r10（hist_current_ggpo_livegen_114_r10_hold8）
 
 - プロファイル: `hist-current-ggpo-livegen-114-r10-hold8`（build+run、RemoteInputHoldFrames 8、FrameDelay 2、target 14000、capture 807 点、-ReferenceDir = r9 証拠）。
