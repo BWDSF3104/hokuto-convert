@@ -1,8 +1,8 @@
 # native-first 監査＋再計画＋step 削減第1実装（ユーザー決定 2026-12-19 17:50/17:51・実装優先）
 
-**Status**: 進行中（load-delta-pages測定完了3e747f38・既定ONしない判定済み。fullモードframe32不一致の診断再投入中）
+**Status**: 進行中（frame32修正は両モード再検証済み（528910a1）。LOAD_DELTA_PAGES既定ONしない判定済み（647d77e1）。depth
 **Date**: 2026-12-19
-**Next Action**: frame32診断完了後、診断結果でfullモードBaseDiff不具合を修正→両モード再検証。既定ONは都度ユーザー判断。
+**Next Action**: 高速化候補（IOP restore計装・spu2.ram skip probe）の測定を.114で実施。既定ONは都度ユーザー判断
 
 ## 意図 / 背景
 

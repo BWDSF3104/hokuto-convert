@@ -1,8 +1,8 @@
 # 18日専用114ビルド・実画像evidence
 
-**Status**: 進行中（r10判定FAIL：post-session depth seat1全て1・seat2最大3、depth>=4/8未充足。原因はholdが確認遅延を増やさない。VS2P gate追加aff994e9。FrameDelay 8参照run完了、判定run投入中。dev黒化：速度仮説は数値で不支持、/O2のみビルド実行中、qwc計装実装済み。高速化候補の計装実装済み）
+**Status**: 進行中（depth>=4はlive P2Pで充足・depth>=8はGGPO_MAX_PREDICTION_FRAMES=8の構造的上限で不可（052e4e7e）。frame32修正は両モード再検証済み（528910a1）。/O2のみで描画復旧（d7da723b）。LOAD_DELTA_PAGESは既定OFF維持（647d77e1）。高速化計装は実装済み・未測定）
 **Date**: 2026-12-27
-**Next Action**: 判定run完了通知を受けたら判定手順どおり処理（depth分布・厳密bracket・ref比較・表示判定・タグ付きcommit）。/O2ビルド完了通知を受けたら同一シナリオで実行しgif_bytesと描画分布を比較。待ち状態を書く前にlocal-mirrorを確認
+**Next Action**: depth>=8はMAX_PREDICTION_FRAMES変更の判断待ち（アーキテクチャ変更）。次は高速化候補（IOP restore計装・spu2.ram skip probe）の測定を.114で実施（gate通過後・.114空き時）。dev黒化は最適化レベルの要因確定済みだがmainline統合は未実施
 
 ## 意図 / 背景
 
