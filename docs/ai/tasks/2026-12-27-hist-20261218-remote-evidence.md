@@ -1,8 +1,8 @@
 # 18日専用114ビルド・実画像evidence
 
-**Status**: 進行中（r15 P2P capture: depth7 bracket capture全揃い・提示evidence用意済み。depth>=4充足・depth7定着・depth>=8は構造的上限で判断事項（052e4e7e・2026-12-28-depth8-decision-options）。frame32修正は両モード再検証済み（528910a1）。dev黒化: 最適化レベルが要因（/O2のみで描画復旧・d7da723b）・spin絞り込み候補3件記録（f23647f8）。LOAD_DELTA_PAGES既定OFF維持（647d77e1）。計装入りRelease LTCGビルド投入中）
+**Status**: 進行中（r15 P2P capture完了・depth7 bracket全揃い。depth>=4充足・depth>=8構造的上限で判断事項。frame32修正両モード再検証済み。dev黒化: 最適化レベルが要因・spin候補3件。LOAD_DELTA_PAGES既定OFF維持。高速化測定完了: IOP restore数µs・spu2.ram skipは100µs基準未達）
 **Date**: 2026-12-27
-**Next Action**: prof_release_ltcg_build_114完了通知を受けたらexeを.104へコピーしIOP restore／spu2.ram測定を実行（判定基準100µs）。depth>=8はMAX_PREDICTION_FRAMES変更かgate基準見直しのユーザー判断待ち
+**Next Action**: depth>=8はMAX_PREDICTION_FRAMES変更かgate基準見直しのユーザー判断待ち。qwc/SPU2計装の比較はprof exeで実施可能（PS2X_DMA_TAG_PROF・PS2X_SPU2_VSYNC_PROF）
 
 ## 意図 / 背景
 
