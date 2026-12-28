@@ -1,8 +1,8 @@
 # native-first 監査＋再計画＋step 削減第1実装（ユーザー決定 2026-12-19 17:50/17:51・実装優先）
 
-**Status**: 進行中（frame32修正は両モード再検証済み（528910a1）。LOAD_DELTA_PAGES既定ONしない判定済み（647d77e1）。depth
+**Status**: 進行中（frame32修正両モード再検証済み（528910a1）。LOAD_DELTA_PAGES既定ONしない判定済み（647d77e1）。depth>=8構造的上限で不可（052e4e7e）。高速化計装実装済み・Release LTCGビルド投入中）
 **Date**: 2026-12-19
-**Next Action**: 高速化候補（IOP restore計装・spu2.ram skip probe）の測定を.114で実施。既定ONは都度ユーザー判断
+**Next Action**: prof_release_ltcg_build_114完了後、IOP restore／spu2.ram測定を.104で実行。既定ONは都度ユーザー判断
 
 ## 意図 / 背景
 
