@@ -93,6 +93,28 @@ if ($manifest) {
     $targetFrames = [int]$manifest.target_frames
 }
 
+# VS2P default (user instruction 2026-12-28): a 2-seat battle scenario must
+# be VS2P - StateLoadAt 4200 with asset_vs2p_charselect_p2.bin and both
+# seats on input scripts. Natural boot (no asset) lands in ARCADE/CPU
+# battle and must never pass as a battle confirmation.
+if ($manifest -and [string]$manifest.mode -eq "ggpo_2seat") {
+    $vs2pDiffs = @()
+    $cap = $manifest.capture_conditions
+    if (-not $cap) {
+        $vs2pDiffs += "capture_conditions missing"
+    } else {
+        if ([int]$cap.state_load_at -ne 4200) { $vs2pDiffs += "state_load_at=$($cap.state_load_at) (expected 4200)" }
+        $leaf = Split-Path -Leaf ([string]$cap.state_load_path)
+        if ($leaf -ne "asset_vs2p_charselect_p2.bin") { $vs2pDiffs += "asset=$leaf (expected asset_vs2p_charselect_p2.bin)" }
+    }
+    $seatCfg = $manifest.seat_configuration
+    if (-not $seatCfg -or [int]$seatCfg.seats -ne 2) { $vs2pDiffs += "seat_configuration not 2 seats" }
+    if (-not $manifest.inputs -or -not $manifest.inputs.p1_sha256 -or -not $manifest.inputs.p2_sha256) {
+        $vs2pDiffs += "input scripts (p1/p2 hashes) missing"
+    }
+    Add-Check "vs2p-scenario" ($vs2pDiffs.Count -eq 0) $(if ($vs2pDiffs.Count) { "not VS2P: $($vs2pDiffs -join '; ')" } else { "VS2P scenario (StateLoadAt 4200, asset_vs2p_charselect_p2.bin, 2 seats, input scripts)" })
+}
+
 # Scenario-condition match (2026-12-28): a comparison is valid only when
 # the evidence and reference runs share the same scenario (mode, target,
 # capture frames, StateLoadAt/asset, seat config, input hashes). Any

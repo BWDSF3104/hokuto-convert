@@ -38,9 +38,11 @@ function New-Fixture([string]$name, [string[]]$frames, [string]$finalMode, [bool
     if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
     New-Item -ItemType Directory -Force -Path (Join-Path $dir "seat1"), (Join-Path $dir "seat2") | Out-Null
     $manifest = [ordered]@{
-        slug = $name; run_id = "$name-$('a' * 24)"; target_frames = 9000; nat_mode = "off"
+        slug = $name; run_id = "$name-$('a' * 24)"; mode = "ggpo_2seat"; target_frames = 9000; nat_mode = "off"
         capture_frames = ($frames -join ",")
-        capture_conditions = [ordered]@{ frames = $frames; count = $frames.Count; target_frames = 9000 }
+        capture_conditions = [ordered]@{ frames = $frames; count = $frames.Count; target_frames = 9000; state_load_at = 4200; state_load_path = "C:\Build\HokutoConvert\scratch\runs\vs2p\asset_vs2p_charselect_p2.bin" }
+        seat_configuration = [ordered]@{ seats = 2; frame_delay = 2 }
+        inputs = [ordered]@{ p1_sha256 = ("A" * 64); p2_sha256 = ("B" * 64) }
         exe = [ordered]@{ sha256 = ("A" * 64); size = 1 }
     }
     $manifest | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $dir "manifest.json") -Encoding utf8
@@ -83,6 +85,14 @@ $goodGate = Get-Content -LiteralPath (Join-Path $dir "gate_result.json") -Raw | 
 Assert ((Invoke-Gate $dir) -ne 0) "no reference dir -> FAIL (comparison required)"
 $divRef = New-Fixture "divref" $goodFrames "darkgray" $true $false
 Assert ((Invoke-Gate $dir $divRef) -ne 0) "divergent reference -> FAIL"
+# CPU-battle (non-VS2P) scenario must FAIL: wrong asset / StateLoadAt.
+$cpuDir = Join-Path $env:TEMP "visual_gate_test_cpu"
+Copy-Item -LiteralPath $dir -Destination $cpuDir -Recurse
+$cpuManifest = Get-Content -LiteralPath (Join-Path $cpuDir "manifest.json") -Raw | ConvertFrom-Json
+$cpuManifest.capture_conditions.state_load_at = 4400
+$cpuManifest.capture_conditions.state_load_path = "C:\Build\HokutoConvert\scratch\runs\vs2p\asset_4400_vs2p_p2.bin"
+$cpuManifest | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $cpuDir "manifest.json") -Encoding utf8
+Assert ((Invoke-Gate $cpuDir $refDir) -ne 0) "non-VS2P (4400 asset) -> FAIL"
 # Scenario mismatch: same images, but reference target_frames differs.
 $mismatchRef = Join-Path $env:TEMP "visual_gate_test_mismatchref_$([guid]::NewGuid().ToString('N').Substring(0, 8))"
 Copy-Item -LiteralPath $refDir -Destination $mismatchRef -Recurse
