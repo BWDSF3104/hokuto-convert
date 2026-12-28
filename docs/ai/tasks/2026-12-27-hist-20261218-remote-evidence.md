@@ -1,8 +1,8 @@
 # 18日専用114ビルド・実画像evidence
 
-**Status**: 進行中（frame32診断再投入中：-ExePath修正でjob-local exe使用。dense-capture-release-114準備済み・診断完了後投入。r10は同一シナリオ参照比較で画面正常判定まで投入禁止。gateにシナリオ条件照合を追加済み53359871）
+**Status**: 進行中（frame32診断再投入中（-ExePath修正・11:23投入・pid 8832）。通知未達対策: 待ち状態を書く前にlocal-mirror（scratch\*_run.status）を1回確認する運用を反映済み。dense-capture-release-114準備済み・診断完了後投入。r10は同一シナリオ参照比較で画面正常判定まで投入禁止）
 **Date**: 2026-12-27
-**Next Action**: frame32診断完了通知を受けたら診断ログでrestore時／re-step時を判定→dense-capture-release-114投入→Releaseとdevの描画分布を数値比較。r10投入は画面正常判定後。Snapshot診断計装は診断完了後実装（設計46d333eb）
+**Next Action**: frame32診断完了通知を受けたら診断ログでrestore時／re-step時を判定→dense-capture-release-114投入→Releaseとdevの描画分布を数値比較。待ち状態を書く前に必ずlocal-mirrorを確認。r10投入は画面正常判定後。Snapshot診断計装は診断完了後ビルド（実装済み・scratch）
 
 ## 意図 / 背景
 
