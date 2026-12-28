@@ -1,8 +1,8 @@
 # 18日専用114ビルド・実画像evidence
 
-**Status**: 進行中（frame32診断再投入中（-ExePath修正・11:23投入・pid 8832）。通知未達対策: 待ち状態を書く前にlocal-mirror（scratch\*_run.status）を1回確認する運用を反映済み。dense-capture-release-114準備済み・診断完了後投入。r10は同一シナリオ参照比較で画面正常判定まで投入禁止）
+**Status**: 進行中（frame32修正両モード確認済み：full first_mismatch=-1・delta PASS。dev提示欠陥はguest側GIF送信量に現れる（vsyncs=1024でdev gif_bytes 168,784対Release 158,462,656）。pacing発生箇所はEeScheduler::processDueDeadlinesの決定論分岐。LTCG単点切り分けビルドはリンク段階で実行中（開始11:54・経過28分超）。r10は同一シナリオ参照比較で画面正常確認まで投入禁止）
 **Date**: 2026-12-27
-**Next Action**: frame32診断完了通知を受けたら診断ログでrestore時／re-step時を判定→dense-capture-release-114投入→Releaseとdevの描画分布を数値比較。待ち状態を書く前に必ずlocal-mirrorを確認。r10投入は画面正常判定後。Snapshot診断計装は診断完了後ビルド（実装済み・scratch）
+**Next Action**: LTCGビルド完了通知を受けたら同一シナリオで実行しgif_bytesと描画分布をdev／Releaseと比較。決定論on/off単点テスト（tools/run/dense_capture_dev_nondet.ps1）も実施し判定基準どおり報告。待ち状態を書く前にlocal-mirrorを確認
 
 ## 意図 / 背景
 
