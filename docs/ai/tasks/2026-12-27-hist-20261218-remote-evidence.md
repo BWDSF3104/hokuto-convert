@@ -1,8 +1,8 @@
 # 18日専用114ビルド・実画像evidence
 
-**Status**: 進行中（frame32修正両モード確認済み：full first_mismatch=-1・delta PASS。dev提示欠陥はguest側GIF送信量に現れる（vsyncs=1024でdev gif_bytes 168,784対Release 158,462,656）。pacing発生箇所はEeScheduler::processDueDeadlinesの決定論分岐。LTCG単点切り分けビルドはリンク段階で実行中（開始11:54・経過28分超）。r10は同一シナリオ参照比較で画面正常確認まで投入禁止）
+**Status**: 進行中（holdテストPASS（OFF 544・HOLD=4 196フレーム）。r10投入条件充足（シナリオ照合・gate・profiles同期・既定スクリプト・holdテスト）。load ON測定完了（既定条件：seat1 load p50 4627・seat2 4903）。load OFF測定実行中、完了後にr10投入）
 **Date**: 2026-12-27
-**Next Action**: LTCGビルド完了通知を受けたら同一シナリオで実行しgif_bytesと描画分布をdev／Releaseと比較。決定論on/off単点テスト（tools/run/dense_capture_dev_nondet.ps1）も実施し判定基準どおり報告。待ち状態を書く前にlocal-mirrorを確認
+**Next Action**: load OFF測定完了通知を受けたらON/OFF数値を比較し既定化判定基準4条件に照らして報告（既定化は実施しない）。その後r10（RemoteInputHoldFrames 8）を投入。待ち状態を書く前にlocal-mirrorを確認
 
 ## 意図 / 背景
 
