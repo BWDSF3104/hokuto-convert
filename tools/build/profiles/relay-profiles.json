@@ -3228,5 +3228,29 @@
       "scratch\\dense_capture_release_114\\summary.txt"
     ],
     "artifact": "scratch\\build\\PS2Recomp_unified_release_ltcg_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
+  },
+  "load-delta-pages-default-on-114": {
+    "workRoot": "C:\\Build\\HokutoConvert",
+    "runOnly": true,
+    "jobIsolation": true,
+    "runTimeoutMinutes": 60,
+    "runLog": "run.log",
+    "runArtifacts": [
+      "scratch/load_delta_default_on/summary.txt"
+    ],
+    "artifact": "scratch/build/PS2Recomp_unified_release_ltcg_114/ps2xRuntime/Release/ps2EntryRunner.exe",
+    "runCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Build\\HokutoConvert\\tools\\run\\load_delta_pages_default_compare_114.ps1 -DeltaOn -Tag on"
+  },
+  "load-delta-pages-default-off-114": {
+    "workRoot": "C:\\Build\\HokutoConvert",
+    "runOnly": true,
+    "jobIsolation": true,
+    "runTimeoutMinutes": 60,
+    "runLog": "run.log",
+    "runArtifacts": [
+      "scratch/load_delta_default_off/summary.txt"
+    ],
+    "artifact": "scratch/build/PS2Recomp_unified_release_ltcg_114/ps2xRuntime/Release/ps2EntryRunner.exe",
+    "runCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Build\\HokutoConvert\\tools\\run\\load_delta_pages_default_compare_114.ps1 -Tag off"
   }
 }
