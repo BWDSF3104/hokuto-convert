@@ -21,3 +21,5 @@
 - 原因は guest 側の DMA チェーン生成コード（生成 parts）の挙動で、未最適化ではタグ列が短くなる（推測: チェーン構築ループのインデックス/ポインタ進行が最適化に依存）。host 側の修正では直らない。
 - 修正案: チェーン生成 guest 関数を特定し、生成コード側でタグ列の構築を最適化非依存にすること。generator・transform・mainline への統合は設計判断であり、本記録では実施しない。scratch 分離での検証は、guest 関数特定後。
 - 次の単点切り分け: chain walk 開始直前の guest PC を記録し、タグ列を書く guest 関数を特定する（Ghidra / 生成 parts の静的解析）。推測は推測と明記する。
+- 生成 parts は `0x1000A000` を直接参照せず、guest が IO アドレスへ直接書き込む形（メモリ層で捕捉）で DMA を開始するため、静的 grep では関数を特定できない。Kernel/Stubs/GS.cpp の mode 0 送信とは別経路（mode 1 チェーン）。
+- 修正は生成 parts の変更（generator 判断）であり、scratch 分離での検証は guest 関数特定後。mainline・generator・transform への統合は実施しない。
