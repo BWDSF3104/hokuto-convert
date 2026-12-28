@@ -1,0 +1,29 @@
+# depth>=8 判断事項（設計変更・記録のみ・実施しない）
+
+**Date**: 2026-12-28
+
+## 確定した事実
+
+- depth>=8 は `GGPO_MAX_PREDICTION_FRAMES (8)` の構造的上限で、depth 最大 7。FrameDelay 8/9・hold 8/9 のいずれでも post-session depth は 7 で定着した（live P2P・loopback とも）。
+- depth>=4 は live P2P で充足済み（seat2 post-session depth 4–7）。
+- 追加投入・予測上限の設定変更は実施しない（設計変更に当たる判断事項）。
+
+## 選択肢
+
+### 案 A: 予測上限を上げて depth 8 を取る
+
+- 中身: `GGPO_MAX_PREDICTION_FRAMES` を 9 以上に変更し、depth 8 の厳密 bracket を取る。
+- 根拠: gate の depth>=8 基準を現状のまま維持できる。depth 8 は予測 1 フレーム分の追加のみで、rollback 機構自体は既に depth 7 まで動作実績がある。
+- リスク: 予測上限の変更は GGPO の予測・復元挙動全体に影響する設計変更。既存の決定論ゲート・rollback 検証（depth 1/2/4/8 の harness）が再検証が必要。既定化・性能主張は gate 通過まで行わない。
+- 戻し方: 定数は単一箇所（`ggpo_session.cpp`）で env/定数化されており、元に戻すだけで復旧可能。変更は scratch 隔離で検証し、mainline 統合は別途判断。
+
+### 案 B: gate 基準を depth 7 bracket + depth>=4 充足へ見直す
+
+- 中身: `visual_gate_check.ps1` の depth>=8 必須条件を「depth 7 の厳密 bracket + depth>=4 充足」に置き換える。
+- 根拠: depth 7 は予測上限の最大値であり、現行設定の上限そのもの。depth>=4 は live P2P で既に充足しており、depth 7 bracket は r12/r13/r14 で実証済み。
+- リスク: gate 基準の緩和は「合格の定義そのものの変更」であり、既存 evidence の合格判定が変わる。depth 8 を取る設計変更を将来行う場合は基準を再び厳格化する必要がある。
+- 戻し方: gate の閾数は単一箇所の定数で、元に戻すだけで復旧可能。テスト（`test_visual_gate_depth_conditions.ps1`）を併せて戻す。
+
+## 推奨
+
+- **案 B を推奨する**（理由: depth 7 は現行設定の上限であり、depth>=4 と depth 7 bracket は既に実証済み。案 A は設計変更＋全ゲート再検証が必要で、depth 8 の追加価値は限定的）。ただし gate 基準の変更は「判断そのもの」であり、都度ユーザー判断とする。実施は本記録のみとし、mainline 統合・既定化・性能主張更新は行わない。
