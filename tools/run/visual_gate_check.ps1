@@ -92,6 +92,46 @@ if ($manifest) {
     $captureFrames = @($manifest.capture_frames -split "," | ForEach-Object { [int]$_.Trim() })
     $targetFrames = [int]$manifest.target_frames
 }
+
+# Scenario-condition match (2026-12-28): a comparison is valid only when
+# the evidence and reference runs share the same scenario (mode, target,
+# capture frames, StateLoadAt/asset, seat config, input hashes). Any
+# difference fails the gate and lists the diffs; missing reference
+# manifest also fails.
+if (-not [string]::IsNullOrWhiteSpace($ReferenceDir)) {
+    $refManifestPath = Join-Path $ReferenceDir "manifest.json"
+    if (-not (Test-Path -LiteralPath $refManifestPath)) {
+        Add-Check "scenario-match" $false "reference manifest missing: $refManifestPath"
+    } else {
+        try {
+            $refManifest = Get-Content -LiteralPath $refManifestPath -Raw | ConvertFrom-Json
+            $diffs = @()
+            if ($manifest -and $refManifest) {
+                if ([string]$manifest.mode -ne [string]$refManifest.mode) { $diffs += "mode: $($manifest.mode) vs $($refManifest.mode)" }
+                if ([int]$manifest.target_frames -ne [int]$refManifest.target_frames) { $diffs += "target_frames: $($manifest.target_frames) vs $($refManifest.target_frames)" }
+                if ([string]$manifest.capture_frames -ne [string]$refManifest.capture_frames) { $diffs += "capture_frames differ" }
+                $mCap = $manifest.capture_conditions; $rCap = $refManifest.capture_conditions
+                if ($mCap -and $rCap) {
+                    if ([int]$mCap.state_load_at -ne [int]$rCap.state_load_at) { $diffs += "state_load_at: $($mCap.state_load_at) vs $($rCap.state_load_at)" }
+                    $mPath = ($mCap.state_load_path -replace '\\', '/' -replace '^[A-Za-z]:', '').ToLower()
+                    $rPath = ($rCap.state_load_path -replace '\\', '/' -replace '^[A-Za-z]:', '').ToLower()
+                    if ($mPath -ne $rPath) { $diffs += "state_load_path: $($mCap.state_load_path) vs $($rCap.state_load_path)" }
+                }
+                $mSeat = $manifest.seat_configuration; $rSeat = $refManifest.seat_configuration
+                if ($mSeat -and $rSeat) {
+                    if ([int]$mSeat.seats -ne [int]$rSeat.seats) { $diffs += "seats: $($mSeat.seats) vs $($rSeat.seats)" }
+                    if ([int]$mSeat.frame_delay -ne [int]$rSeat.frame_delay) { $diffs += "frame_delay: $($mSeat.frame_delay) vs $($rSeat.frame_delay)" }
+                }
+                $mIn = $manifest.inputs; $rIn = $refManifest.inputs
+                if ($mIn -and $rIn) {
+                    if ([string]$mIn.p1_sha256 -ne [string]$rIn.p1_sha256) { $diffs += "p1 input hash differs" }
+                    if ([string]$mIn.p2_sha256 -ne [string]$rIn.p2_sha256) { $diffs += "p2 input hash differs" }
+                }
+            }
+            Add-Check "scenario-match" ($diffs.Count -eq 0) $(if ($diffs.Count) { "scenario diffs: $($diffs -join '; ')" } else { "scenario conditions match reference" })
+        } catch { Add-Check "scenario-match" $false "reference manifest parse failed: $($_.Exception.Message)" }
+    }
+}
 Add-Check "capture-points-menu" ($captureFrames | Where-Object { $_ -le 6000 }).Count -ge 1 "need a capture <=6000 (menu/pre-battle); have: $($captureFrames -join ',')"
 Add-Check "capture-points-battle" ($captureFrames | Where-Object { $_ -gt 6501 -and $_ -lt $targetFrames }).Count -ge 1 "need a battle capture (>6501)"
 Add-Check "capture-points-final" ($captureFrames.Count -ge 1 -and $captureFrames[-1] -ge $targetFrames - 100) "last capture $($captureFrames[-1]) must be >= target-100 ($($targetFrames - 100))"

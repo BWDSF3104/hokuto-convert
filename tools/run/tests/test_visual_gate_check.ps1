@@ -83,6 +83,13 @@ $goodGate = Get-Content -LiteralPath (Join-Path $dir "gate_result.json") -Raw | 
 Assert ((Invoke-Gate $dir) -ne 0) "no reference dir -> FAIL (comparison required)"
 $divRef = New-Fixture "divref" $goodFrames "darkgray" $true $false
 Assert ((Invoke-Gate $dir $divRef) -ne 0) "divergent reference -> FAIL"
+# Scenario mismatch: same images, but reference target_frames differs.
+$mismatchRef = Join-Path $env:TEMP "visual_gate_test_mismatchref_$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+Copy-Item -LiteralPath $refDir -Destination $mismatchRef -Recurse
+$mismatchManifest = Get-Content -LiteralPath (Join-Path $mismatchRef "manifest.json") -Raw | ConvertFrom-Json
+$mismatchManifest.target_frames = 8000
+$mismatchManifest | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $mismatchRef "manifest.json") -Encoding utf8
+Assert ((Invoke-Gate $dir $mismatchRef) -ne 0) "scenario target_frames mismatch -> FAIL"
 Assert ($goodGate.verdict -eq "PASS") "normal gate_result.json PASS"
 # Representative-frame discrimination is only valid when every capture
 # carries mechanical stats: 2 seats x 13 captures.
