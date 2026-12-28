@@ -3292,5 +3292,20 @@
       "hist_current_ggpo_livegen_114_r10_hold8\\gate_result.json"
     ],
     "artifact": "scratch\\build\\PS2Recomp_unified_release_ltcg_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
+  },
+  "hist-current-ggpo-livegen-114-r12-p2p-ref-seat2": {
+    "workRoot": "C:\\Build\\HokutoConvert",
+    "runOnly": true,
+    "jobIsolation": true,
+    "runCommand": "set PS2X_ONLINE_CHARSELECT_SYNC=1&& set PS2X_ONLINE_CHARSELECT_PEER=192.168.2.104&& set PS2X_ONLINE_CHARSELECT_PORT=25502&& powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Build\\HokutoConvert\\tools\\run\\online_seat_launch.ps1 -Seat 2 -PortBase 25500 -TargetFrames 14000 -TimeoutMs 900000 -ConnectTimeoutMs 600000 -ExePath C:\\Build\\HokutoConvert\\scratch\\build\\PS2Recomp_unified_release_ltcg_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe -StateLoadAt 4200 -StateLoadPath C:\\Build\\HokutoConvert\\scratch\\runs\\vs2p\\asset_vs2p_charselect_p2.bin -InputScriptFile C:\\Build\\HokutoConvert\\docs\\ai\\tmp\\vs2p_mash_p2.txt -InputLog -SeatLog -ObsChecksum -FrameDelay 8 -NoNav -LogPrefix hist_current_ggpo_livegen_114_r12_p2p_ref-seat2 -WorkingDirectory C:\\Build\\HokutoConvert",
+    "runTimeoutMinutes": 40,
+    "runLog": "run.log",
+    "runArtifacts": [
+      "run.log"
+    ],
+    "artifact": "scratch\\build\\PS2Recomp_unified_dev_noltcg_ninja\\ps2xRuntime\\Release\\ps2EntryRunner.exe",
+    "artifacts": [
+      "scratch\\build\\PS2Recomp_unified_dev_noltcg_ninja\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
+    ]
   }
 }
