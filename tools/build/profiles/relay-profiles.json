@@ -3196,7 +3196,7 @@
         ],
         "artifact": "scratch\\build\\PS2Recomp_unified_release_ltcg_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
     },
-    "hist_current_ggpo_livegen_114_r10_hold8": {
+    "hist-current-ggpo-livegen-114-r10-hold8": {
         "workRoot": "C:\\Build\\HokutoConvert",
         "runOnly": false,
         "jobIsolation": true,
