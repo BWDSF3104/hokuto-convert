@@ -1,8 +1,8 @@
 # 18日専用114ビルド・実画像evidence
 
-**Status**: 進行中（holdテストPASS（OFF 544・HOLD=4 196フレーム）。r10投入条件充足（シナリオ照合・gate・profiles同期・既定スクリプト・holdテスト）。load ON測定完了（既定条件：seat1 load p50 4627・seat2 4903）。load OFF測定実行中、完了後にr10投入）
+**Status**: 進行中（r10判定FAIL：post-session depth seat1全て1・seat2最大3、depth>=4/8未充足。原因はholdが確認遅延を増やさない。VS2P gate追加aff994e9。FrameDelay 8参照run投入中）
 **Date**: 2026-12-27
-**Next Action**: load OFF測定完了通知を受けたらON/OFF数値を比較し既定化判定基準4条件に照らして報告（既定化は実施しない）。その後r10（RemoteInputHoldFrames 8）を投入。待ち状態を書く前にlocal-mirrorを確認
+**Next Action**: FrameDelay 8参照run完了通知を受けたら条件照合を通して判定run（hold 8）を投入。判定はdepth分布・厳密bracket・ref比較・表示判定。待ち状態を書く前にlocal-mirrorを確認
 
 ## 意図 / 背景
 
