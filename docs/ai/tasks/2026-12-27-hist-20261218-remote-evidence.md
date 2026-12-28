@@ -1,8 +1,8 @@
 # 18日専用114ビルド・実画像evidence
 
-**Status**: 進行中（r10判定FAIL：post-session depth seat1全て1・seat2最大3、depth>=4/8未充足。原因はholdが確認遅延を増やさない。VS2P gate追加aff994e9。FrameDelay 8参照run投入中）
+**Status**: 進行中（r10判定FAIL：post-session depth seat1全て1・seat2最大3、depth>=4/8未充足。原因はholdが確認遅延を増やさない。VS2P gate追加aff994e9。FrameDelay 8参照run完了、判定run投入中。dev黒化：速度仮説は数値で不支持、/O2のみビルド実行中、qwc計装実装済み。高速化候補の計装実装済み）
 **Date**: 2026-12-27
-**Next Action**: FrameDelay 8参照run完了通知を受けたら条件照合を通して判定run（hold 8）を投入。判定はdepth分布・厳密bracket・ref比較・表示判定。待ち状態を書く前にlocal-mirrorを確認
+**Next Action**: 判定run完了通知を受けたら判定手順どおり処理（depth分布・厳密bracket・ref比較・表示判定・タグ付きcommit）。/O2ビルド完了通知を受けたら同一シナリオで実行しgif_bytesと描画分布を比較。待ち状態を書く前にlocal-mirrorを確認
 
 ## 意図 / 背景
 
