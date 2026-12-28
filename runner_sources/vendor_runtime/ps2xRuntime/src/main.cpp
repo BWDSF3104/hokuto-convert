@@ -1466,6 +1466,27 @@ int main(int argc, char *argv[])
                             scriptEvents = std::move(pr.first);
                             scriptInvalid = pr.second;
                         }
+                        // PS2X_ONLINE_INPUT_DELAY_FRAMES (default 0/unset):
+                        // shift every local script entry by N frames so the
+                        // local input arrives N frames late; the peer seat
+                        // predicts the previous input and rolls back by up
+                        // to N frames, giving deterministic depth-N-class
+                        // rollbacks for bracket evidence. Nav (menu
+                        // progression) is not delayed.
+                        {
+                            const char *delayEnv = std::getenv("PS2X_ONLINE_INPUT_DELAY_FRAMES");
+                            const uint64_t delay = delayEnv ? static_cast<uint64_t>(std::strtoull(delayEnv, nullptr, 10)) : 0u;
+                            if (delay > 0u && !scriptEvents.empty())
+                            {
+                                for (auto &ev : scriptEvents)
+                                {
+                                    ev.start += delay;
+                                    ev.end += delay;
+                                }
+                                std::cerr << "[input:script] status=delay seat=" << localSeat
+                                          << " frames=" << delay << " entries=" << scriptEvents.size() << std::endl;
+                            }
+                        }
                         if (scriptSource != "none")
                         {
                             std::cerr << "[input:script] status=parse seat=" << localSeat

@@ -91,8 +91,11 @@ param(
     [switch]$NoNav,            # omit PS2X_ONLINE_NAV entirely (800-default runs:
                                # the charselect asset already restores the select screen)
     [string]$NavValue = "",    # override PS2X_ONLINE_NAV schedule (e.g. post-load only)
-    [int]$FrameDelay = 2       # PS2X_GGPO_FRAME_DELAY (runner default 2; depth-4/8
+    [int]$FrameDelay = 2,      # PS2X_GGPO_FRAME_DELAY (runner default 2; depth-4/8
                                # bracket evidence uses 8 so prediction depth can reach 8)
+    [int]$InputDelayFrames = 0 # PS2X_ONLINE_INPUT_DELAY_FRAMES (default 0 = off;
+                               # shifts this seat's script input by N frames so
+                               # the peer seat rolls back by up to N frames)
 )
 $ErrorActionPreference = "Stop"
 # Root derived from script location (tools/run -> project root) so the same script
@@ -153,6 +156,7 @@ $envMap = [ordered]@{
     PS2X_GGPO_SEAT                 = "$Seat"
     PS2X_GGPO_PORT                = "$port"
     PS2X_GGPO_FRAME_DELAY         = "$FrameDelay"
+    PS2X_ONLINE_INPUT_DELAY_FRAMES = "$InputDelayFrames"
     PS2X_GGPO_PEER                 = "${PeerHost}:$peerPort"
     PS2X_GGPO_CONNECT_TIMEOUT_MS   = "$ConnectTimeoutMs"
     # GPU GS only (user decision 2026-12-11: CPU GS forbidden).

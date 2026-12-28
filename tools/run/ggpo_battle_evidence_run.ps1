@@ -22,6 +22,7 @@ param(
     [string]$P2InputFile = "docs/ai/tmp/vs2p_mash_p2.txt",
     [string]$Scenario = "",
     [int]$FrameDelay = 2,
+    [int]$InputDelayFrames = 0, # seat 2 script input delay (frames); 0 = off
     [switch]$DryRun,
     [switch]$DevExe,
     [switch]$Finalize,
@@ -251,6 +252,7 @@ $environment = [ordered]@{
     ps2x_env = $ps2xEnv
     run_params = [ordered]@{
         frame_delay = $FrameDelay
+        input_delay_frames_seat2 = $InputDelayFrames
         capture_frames = $CaptureFrames
         target_frames = $TargetFrames
         timeout_ms = $TimeoutMs
@@ -278,6 +280,7 @@ $seatConfiguration = [ordered]@{
     local_input = "script"
     window_offsets = $windowOffsets
     frame_delay = $FrameDelay
+    input_delay_frames_seat2 = $InputDelayFrames
 }
 $inputs = [ordered]@{
     p1_file = $p1Full
@@ -381,12 +384,14 @@ if ($Mode -eq "single") {
         $captureDir = Join-Path $evidenceDir "seat$seat"
         $cacheDir = Join-Path $evidenceDir "gs_cache_seat$seat"
         New-Item -ItemType Directory -Path $cacheDir -Force | Out-Null
+        $seatInputDelay = if ($seat -eq 2) { "$InputDelayFrames" } else { "0" }
         $arguments = @("-NoProfile", "-File", (Join-Path $root "tools\run\online_seat_launch.ps1"),
             "-Seat", "$seat", "-PortBase", "$PortBase", "-TargetFrames", "$TargetFrames", "-TimeoutMs", "$TimeoutMs", "-ConnectTimeoutMs", "600000",
             "-LogPrefix", "$Slug-seat$seat", "-ExePath", $exeFull, "-IsoPath", $isoFull, "-GSDll", $gsDllFull, "-GsResources", $gsResourcesFull,
             "-CaptureFrames", $CaptureFrames, "-CaptureDir", $captureDir, "-LogDirectory", $logDir, "-WorkingDirectory", $workDir, "-GSCacheDir", $cacheDir,
             "-LocalInput", "script", "-InputScriptFile", $inputFile, "-InputLog", "-SeatLog", "-ObsChecksum", "-NoNav",
-            "-StateLoadAt", "$StateLoadAt", "-StateLoadPath", $stateLoadFull, "-FrameDelay", "$FrameDelay")
+            "-StateLoadAt", "$StateLoadAt", "-StateLoadPath", $stateLoadFull, "-FrameDelay", "$FrameDelay",
+            "-InputDelayFrames", $seatInputDelay)
         if ($DevExe) { $arguments += "-DevExe" }
         $process = Start-Process -FilePath $pwshExe -ArgumentList $arguments -WorkingDirectory $workDir -WindowStyle Hidden -PassThru
         $processes += [pscustomobject]@{ Seat = $seat; Prefix = "$Slug-seat$seat"; Process = $process; TimedOut = $false }
