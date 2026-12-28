@@ -24,6 +24,9 @@ param(
     [int]$FrameDelay = 2,
     [int]$InputDelayFrames = 0, # seat 2 script input delay (frames); 0 = off
     [int]$RemoteInputHoldFrames = 0, # seat 2 remote-input hold (frames); 0 = off
+    # Normal-time reference evidence dir for the visual gate; required for
+    # a PASS (same-scene comparison, 2026-12-28).
+    [string]$ReferenceDir = "",
     [switch]$DryRun,
     [switch]$DevExe,
     [switch]$Finalize,
@@ -441,7 +444,9 @@ if ($Mode -eq "single") {
     }
     if ($allPass) { $summary.result = "PASS" }
     Write-JsonFile (Join-Path $evidenceDir "run_summary.json") $summary
-    & $pwshExe -NoProfile -File (Join-Path $root "tools\run\visual_gate_check.ps1") -EvidenceDir $evidenceDir
+    $gateArgs = @("-NoProfile", "-File", (Join-Path $root "tools\run\visual_gate_check.ps1"), "-EvidenceDir", $evidenceDir)
+    if (-not [string]::IsNullOrWhiteSpace($ReferenceDir)) { $gateArgs += @("-ReferenceDir", $ReferenceDir) }
+    & $pwshExe @gateArgs
     $gateExit = $LASTEXITCODE
     $summary = Read-JsonFile (Join-Path $evidenceDir "run_summary.json")
     $summary | Add-Member -NotePropertyName gate_verdict -NotePropertyValue $(if ($gateExit -eq 0) { "PASS" } else { "FAIL" }) -Force

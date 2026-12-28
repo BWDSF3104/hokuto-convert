@@ -54,8 +54,11 @@ function New-Fixture([string]$name, [string[]]$frames, [string]$finalMode, [bool
             $caps += [ordered]@{ name = "capture_f$f.png"; sha256 = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash; size = (Get-Item -LiteralPath $file).Length }
         }
         if ($tamperHash -and $caps.Count -gt 0) { $caps[0].sha256 = "B" * 64 }
-        $logLines = @("[ggpo:event] code=1003", "[online] battle entry frame=7000 session established", "[online] loop end frames=9000 inBattle=1")
-        if ($withRollback) { $logLines += "[ggpo:rollback] seat=$seat loaded=6560 lastSaved=6570 depth=6" }
+        $logLines = @("[ggpo:event] code=1003", "[online] battle entry frame=6000 session established", "[online] loop end frames=9000 inBattle=1")
+        if ($withRollback) {
+            $logLines += "[ggpo:rollback] seat=$seat loaded=6560 lastSaved=6570 depth=6"
+            $logLines += "[ggpo:rollback] seat=$seat loaded=6600 lastSaved=6608 depth=8"
+        }
         Set-Content -LiteralPath (Join-Path $dir "seat${seat}_err.log") -Value $logLines -Encoding utf8
         Set-Content -LiteralPath (Join-Path $dir "seat${seat}_out.log") -Value "[gs-backend] mode=gpu" -Encoding utf8
         $seats += [ordered]@{ seat = $seat; exit = 0; pass = $true; rollback_lines = $(if ($withRollback) { 1 } else { 0 }); loop_end_frames = 9000; captures = $caps }
@@ -65,19 +68,25 @@ function New-Fixture([string]$name, [string[]]$frames, [string]$finalMode, [bool
     return $dir
 }
 
-function Invoke-Gate([string]$dir) {
-    & pwsh -NoProfile -File $gate -EvidenceDir $dir *> $null
+function Invoke-Gate([string]$dir, [string]$refDir = "") {
+    $args = @("-NoProfile", "-File", $gate, "-EvidenceDir", $dir)
+    if (-not [string]::IsNullOrWhiteSpace($refDir)) { $args += @("-ReferenceDir", $refDir) }
+    & pwsh @args *> $null
     return $LASTEXITCODE
 }
 
-$goodFrames = @("4500", "6000", "6520", "6540", "6560", "6580", "6600", "6700", "8990")
+$goodFrames = @("4500", "6000", "6520", "6540", "6559", "6560", "6571", "6580", "6599", "6600", "6608", "6700", "8990")
 $dir = New-Fixture "good" $goodFrames "normal" $true $false
-Assert ((Invoke-Gate $dir) -eq 0) "normal fixture PASS"
+$refDir = New-Fixture "ref" $goodFrames "normal" $true $false
+Assert ((Invoke-Gate $dir $refDir) -eq 0) "normal fixture PASS (with reference)"
 $goodGate = Get-Content -LiteralPath (Join-Path $dir "gate_result.json") -Raw | ConvertFrom-Json
+Assert ((Invoke-Gate $dir) -ne 0) "no reference dir -> FAIL (comparison required)"
+$divRef = New-Fixture "divref" $goodFrames "darkgray" $true $false
+Assert ((Invoke-Gate $dir $divRef) -ne 0) "divergent reference -> FAIL"
 Assert ($goodGate.verdict -eq "PASS") "normal gate_result.json PASS"
 # Representative-frame discrimination is only valid when every capture
-# carries mechanical stats: 2 seats x 9 captures.
-Assert (@($goodGate.png_stats.PSObject.Properties).Count -eq 18) "png_stats covers every capture (@($goodGate.png_stats.PSObject.Properties).Count/18)"
+# carries mechanical stats: 2 seats x 13 captures.
+Assert (@($goodGate.png_stats.PSObject.Properties).Count -eq 26) "png_stats covers every capture (@($goodGate.png_stats.PSObject.Properties).Count/26)"
 Assert ($goodGate.run_id -eq "good-$('a' * 24)") "gate_result records run_id"
 $selPath = Join-Path $dir "visual_selection.json"
 Assert (Test-Path -LiteralPath $selPath) "visual_selection.json written"
@@ -110,7 +119,8 @@ Assert ((Get-Content -LiteralPath (Join-Path $dir "gate_result.json") -Raw | Con
 
 # Normal dark frame (fade-mid-like, mean ~14) must not false-FAIL.
 $dir = New-Fixture "darknormal" $goodFrames "dark" $true $false
-Assert ((Invoke-Gate $dir) -eq 0) "dark-but-normal final frame PASS"
+$darkRef = New-Fixture "darkref" $goodFrames "dark" $true $false
+Assert ((Invoke-Gate $dir $darkRef) -eq 0) "dark-but-normal final frame PASS"
 
 # Dark-gray steady point (mean 9) must FAIL unconditionally.
 $dir = New-Fixture "darkgray" $goodFrames "darkgray" $true $false

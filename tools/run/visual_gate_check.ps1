@@ -35,7 +35,11 @@
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory = $true)][string]$EvidenceDir
+    [Parameter(Mandatory = $true)][string]$EvidenceDir,
+    # Normal-time reference evidence dir (same scenes, e.g. r3/r9). Every
+    # capture is compared against the reference capture of the same
+    # seat+frame; without a reference, the gate cannot PASS.
+    [string]$ReferenceDir = ""
 )
 $ErrorActionPreference = "Stop"
 if (-not [System.IO.Path]::IsPathRooted($EvidenceDir)) {
@@ -131,6 +135,24 @@ if ($manifest -and $summary) {
                 $isBlack = ($stats.mean_lum -lt 10) -or ($stats.black_ratio -ge 0.85) -or ($stats.distinct_colors -le 16)
                 $checkName = if ($cap -eq $seatEntry.captures[-1]) { "seat${seat}-final-nonblack:$($cap.name)" } else { "seat${seat}-capture-nonblack:$($cap.name)" }
                 Add-Check $checkName (-not $isBlack) "mean_lum=$($stats.mean_lum) variance=$($stats.variance) colors=$($stats.distinct_colors) black_ratio=$($stats.black_ratio) size=$size"
+                # Reference comparison (2026-12-28): non-black alone is not
+                # "normal". Compare against the normal-time reference capture
+                # of the same seat+frame; missing reference or gross
+                # divergence (mean_lum, black_ratio, colors) fails.
+                if ([string]::IsNullOrWhiteSpace($ReferenceDir)) {
+                    Add-Check "seat${seat}-reference:$($cap.name)" $false "no -ReferenceDir supplied; reference comparison required"
+                } else {
+                    $refFile = Join-Path (Join-Path $ReferenceDir "seat$seat") $cap.name
+                    if (-not (Test-Path -LiteralPath $refFile)) {
+                        Add-Check "seat${seat}-reference:$($cap.name)" $false "reference capture missing: $refFile"
+                    } else {
+                        $refStats = Get-PngStats $refFile
+                        $lumOk = [Math]::Abs($stats.mean_lum - $refStats.mean_lum) -le 20
+                        $blackOk = [Math]::Abs($stats.black_ratio - $refStats.black_ratio) -le 0.2
+                        $colorOk = ($stats.distinct_colors -ge [int]($refStats.distinct_colors / 2)) -and ($stats.distinct_colors -le [int]($refStats.distinct_colors * 2 + 16))
+                        Add-Check "seat${seat}-reference:$($cap.name)" ($lumOk -and $blackOk -and $colorOk) "vs reference mean_lum=$($refStats.mean_lum) black_ratio=$($refStats.black_ratio) colors=$($refStats.distinct_colors)"
+                    }
+                }
             }
         } else {
             Add-Check "seat${seat}-captures-listed" $false "run_summary has no captures for seat $seat"
