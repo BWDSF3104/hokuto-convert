@@ -3385,5 +3385,20 @@
     "runArtifacts": [
       "run.log"
     ]
+  },
+  "lan-nat-stun-mqtt-seat2-114": {
+    "workRoot": "C:\\Build\\HokutoConvert",
+    "runOnly": true,
+    "jobIsolation": true,
+    "runCommand": "set PS2X_GGPO_NAT_MODE=stun-mqtt&& set PS2X_GGPO_STUN_SERVERS=192.168.2.104:19302&& set PS2X_GGPO_STUN_TIMEOUT_MS=3000&& set PS2X_GGPO_MQTT_BROKER=192.168.2.104:18883&& set PS2X_GGPO_ROOM=lan&& set PS2X_NAT_LOG=1&& powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Build\\HokutoConvert\\tools\\run\\online_seat_launch.ps1 -Seat 2 -PeerHost 192.168.2.104 -PortBase 25500 -TargetFrames 8000 -TimeoutMs 300000 -ConnectTimeoutMs 120000 -ExePath C:\\Build\\HokutoConvert\\scratch\\build\\PS2Recomp_unified_release_ltcg_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe -StateLoadAt 4200 -StateLoadPath C:\\Build\\HokutoConvert\\scratch\\runs\\vs2p\\asset_vs2p_charselect_p2.bin -InputScriptFile C:\\Build\\HokutoConvert\\docs\\ai\\tmp\\vs2p_mash_p2.txt -InputLog -SeatLog -ObsChecksum -FrameDelay 8 -NoNav -NatMode stun-mqtt -NatMqttBroker 192.168.2.104:18883 -NatRoom lan -NatStunServer 192.168.2.104:19302 -LogPrefix lan_nat_stun_mqtt_seat2 -WorkingDirectory C:\\Build\\HokutoConvert",
+    "runTimeoutMinutes": 20,
+    "runLog": "run.log",
+    "runArtifacts": [
+      "run.log"
+    ],
+    "artifact": "scratch\\build\\PS2Recomp_unified_release_ltcg_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe",
+    "artifacts": [
+      "scratch\\build\\PS2Recomp_unified_release_ltcg_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
+    ]
   }
 }
