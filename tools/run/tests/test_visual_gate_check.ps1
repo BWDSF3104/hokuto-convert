@@ -77,7 +77,7 @@ function Invoke-Gate([string]$dir, [string]$refDir = "") {
     return $LASTEXITCODE
 }
 
-$goodFrames = @("4500", "6000", "6520", "6540", "6559", "6560", "6571", "6580", "6599", "6600", "6608", "6700", "8990")
+$goodFrames = @("4500", "6000", "6520", "6540", "6559", "6560", "6561", "6571", "6580", "6599", "6600", "6601", "6608", "6700", "8990")
 $dir = New-Fixture "good" $goodFrames "normal" $true $false
 $refDir = New-Fixture "ref" $goodFrames "normal" $true $false
 Assert ((Invoke-Gate $dir $refDir) -eq 0) "normal fixture PASS (with reference)"
@@ -103,7 +103,7 @@ Assert ((Invoke-Gate $dir $mismatchRef) -ne 0) "scenario target_frames mismatch 
 Assert ($goodGate.verdict -eq "PASS") "normal gate_result.json PASS"
 # Representative-frame discrimination is only valid when every capture
 # carries mechanical stats: 2 seats x 13 captures.
-Assert (@($goodGate.png_stats.PSObject.Properties).Count -eq 26) "png_stats covers every capture (@($goodGate.png_stats.PSObject.Properties).Count/26)"
+Assert (@($goodGate.png_stats.PSObject.Properties).Count -eq 30) "png_stats covers every capture (@($goodGate.png_stats.PSObject.Properties).Count/30)"
 Assert ($goodGate.run_id -eq "good-$('a' * 24)") "gate_result records run_id"
 $selPath = Join-Path $dir "visual_selection.json"
 Assert (Test-Path -LiteralPath $selPath) "visual_selection.json written"

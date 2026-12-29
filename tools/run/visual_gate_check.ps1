@@ -157,7 +157,10 @@ if (-not [string]::IsNullOrWhiteSpace($ReferenceDir)) {
 Add-Check "capture-points-menu" ($captureFrames | Where-Object { $_ -le 6000 }).Count -ge 1 "need a capture <=6000 (menu/pre-battle); have: $($captureFrames -join ',')"
 Add-Check "capture-points-battle" ($captureFrames | Where-Object { $_ -gt 6501 -and $_ -lt $targetFrames }).Count -ge 1 "need a battle capture (>6501)"
 Add-Check "capture-points-final" ($captureFrames.Count -ge 1 -and $captureFrames[-1] -ge $targetFrames - 100) "last capture $($captureFrames[-1]) must be >= target-100 ($($targetFrames - 100))"
-Add-Check "capture-points-rollback-bracket" ($captureFrames | Where-Object { $_ -gt 6501 -and $_ -le 6701 }).Count -ge 4 "need >=4 captures in rollback bracket [6501,6701]; have: $(($captureFrames | Where-Object { $_ -gt 6501 -and $_ -le 6701 }) -join ',')"
+# 2026-12-29: the rollback bracket window is derived from the actual
+# max-depth post-session rollback event (evaluated after the seat loop),
+# not a fixed [6501,6701] window (loopback-era assumption; P2P rollbacks
+# cluster at ~8300-8500). See the post-loop check below.
 Add-Check "manifest-exe-hash" ($manifest -and $manifest.exe.sha256 -and $manifest.exe.sha256.Length -eq 64) "manifest exe sha256 present"
 Add-Check "summary-result-pass" ($summary -and $summary.result -eq "PASS") "run_summary result must be PASS"
 
@@ -181,7 +184,10 @@ if ($manifest -and $summary) {
         if (Test-Path -LiteralPath $errLog) {
             $rollback = @(Select-String -Path $errLog -Pattern "\[ggpo:rollback\]" -ErrorAction SilentlyContinue).Count
         }
-        Add-Check "seat${seat}-rollback-log" ($rollback -ge 1) "[ggpo:rollback] lines in seat${seat}_err.log: $rollback"
+        # 2026-12-29: in live P2P the local host seat (seat1) never rolls
+        # back (inputs confirmed immediately); only the remote seat does.
+        # Require rollback evidence on at least one seat, not per seat.
+        if ($rollback -ge 1) { $script:anyRollbackSeats += $seat }
         if ($seatEntry -and $seatEntry.captures) {
             foreach ($cap in $seatEntry.captures) {
                 $file = Join-Path (Join-Path $EvidenceDir "seat$seat") $cap.name
@@ -310,7 +316,19 @@ if ($manifest -and $summary) {
         Add-Check "seat${seat}-rollback-bracket" $seatBracketOk $bracketNote
         $seatInfo[$seat] = [ordered]@{ seat = $seat; session_frame = $sessionFrame; loop_end_frames = $loopFrames; inBattle = $inBattle; ggpo_event_1003 = $ggpo1003; rollback_events = $rollbackEvents; max_depth_event = $maxDepthEvent; capture_frames = $seatCapFrames; captures = if ($seatEntry) { @($seatEntry.captures) } else { @() } }
     }
+    Add-Check "any-seat-rollback-log" ($script:anyRollbackSeats.Count -ge 1) "seats with [ggpo:rollback] lines: $($script:anyRollbackSeats -join ',')"
     Add-Check "any-seat-strict-bracket" ($script:strictBracketSeats.Count -ge 1) "seats with strictly bracketed max-depth post-session rollback: $($script:strictBracketSeats -join ',')"
+    # Event-derived bracket density: at least one post-session rollback
+    # event must have >=4 captures in [loaded-1, lastSaved+1].
+    $bracketOk = $false
+    foreach ($info in $seatInfo.Values) {
+        foreach ($ev in @($info.rollback_events | Where-Object { $_.loaded -gt $info.session_frame })) {
+            $inWindow = @($info.capture_frames | Where-Object { $_ -ge ($ev.loaded - 1) -and $_ -le ($ev.lastSaved + 1) }).Count
+            if ($inWindow -ge 4) { $bracketOk = $true; break }
+        }
+        if ($bracketOk) { break }
+    }
+    Add-Check "capture-points-rollback-bracket" $bracketOk "need >=4 captures in [loaded-1, lastSaved+1] for some post-session rollback event: found=$bracketOk"
     # Depth conditions (2026-12-29 user decision): GGPO_MAX_PREDICTION_FRAMES
     # (8) is a structural cap, so depth maxes at 7. Gate requires strict
     # brackets at depth >=4 and depth 7 (the structural maximum), not
