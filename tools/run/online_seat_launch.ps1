@@ -80,10 +80,12 @@ param(
     [string]$GSCacheDir = "",
     [string]$GSDll = "scratch/build/pcsx2gs/Release/pcsx2gs.dll",
     [string]$GsResources = "scratch/vendor_unified/PS2Recomp/ps2xRuntime/third_party/pcsx2gs_ref/pcsx2-gs/resources",
-    [ValidateSet("", "off", "punch", "relay", "auto")]
+    [ValidateSet("", "off", "punch", "relay", "auto", "stun-mqtt")]
     [string]$NatMode = "",
     [string]$NatServer = "",
     [string]$NatRoom = "",
+    [string]$NatRoomCode = "",  # "RoomId:secret" connection code (host-generated);
+                                # sets PS2X_GGPO_ROOM and PS2X_GGPO_ROOM_SECRET
     [string]$NatStunServer = "",
     [string]$NatMqttBroker = "",
     [switch]$NatUpnp,
@@ -272,6 +274,15 @@ if ($CaptureFrames) {
         if ($NatMode -eq "stun-mqtt") { $envMap["PS2X_GGPO_NAT_MODE"] = "stun-mqtt" }
     if ($NatServer) { $envMap["PS2X_GGPO_NAT_SERVER"] = $NatServer }
     if ($NatRoom)   { $envMap["PS2X_GGPO_ROOM"] = $NatRoom }
+    if ($NatRoomCode) {
+        $sep = $NatRoomCode.IndexOf(':')
+        if ($sep -gt 0) {
+            $envMap["PS2X_GGPO_ROOM"] = $NatRoomCode.Substring(0, $sep)
+            $envMap["PS2X_GGPO_ROOM_SECRET"] = $NatRoomCode.Substring($sep + 1)
+        } else {
+            Write-Warning "NatRoomCode '$NatRoomCode' has no ':' separator; ignored"
+        }
+    }
     if ($NatStunServer) { $envMap["PS2X_GGPO_STUN_SERVER"] = $NatStunServer }
     if ($NatMqttBroker) { $envMap["PS2X_GGPO_MQTT_BROKER"] = $NatMqttBroker }
     if ($NatUpnp) { $envMap["PS2X_GGPO_UPNP"] = "on" }
