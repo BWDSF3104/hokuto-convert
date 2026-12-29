@@ -1,46 +1,38 @@
-# 高速化の次の候補整理（2026-12-29）
+# 高速化次候補設計（2026-12-29・設計のみ・実装開始しない）
 
 **Date**: 2026-12-29
-**根拠**: 計装入り Release LTCG exe での GGPO loopback 測定（VS2P・StateLoadAt 4200・target 14000・FrameDelay 8）。baseline / probe とも exit 0・loop end frames=14000 inBattle=1。
 
-## 実測値（測定済み・推測ではない）
+## 前提
 
-- step: p50 10,271µs（seat2 baseline）— 全コストの支配項。
-- save: p50 2,621µs（seat2 baseline）。内訳: saveState p50 260µs・checksum p50 2,337µs。**save の大半は checksum**。
-- saveState: p50 256-260µs。spu2.ram skip probe で最大 -52µs（seat1 p50 256→204µs）、avg では -21µs。100µs 基準未達。
-- IOP restore: ramOnly 4-11µs（37-96 件）。`kind=subsystem` は発生せず。restore 本体は無視できる。
-- load: avg 数 ms（n=3-13）。再シミュレーションと peer-wait が支配的で、restore 本体（数 µs）とは別物。
+- saveStateDelta の支配項は dirty ページの memcpy 帯域（約 864KB / 136µs）。冗長率候補（値変化判定）が 74% 未満で閉じた場合の次手。
+- 判定基準は saveState p50/p95 の 100µs 改善（同一シナリオ・同一 exe・決定論ゲート）。
 
-## 候補（実施しない・記録のみ）
+## 候補
 
-### 候補 1: checksum の残コスト（既に深掘り済み・優先度低）
+### A. コピー量削減（差分ページの部分コピー）
 
-- 測る量: 周期 checksum の per-frame コスト（現状 p50 2,337µs）。
-- 計装箇所: 既存の `[ggpo:timing] checksum` 行で測定可能。dirty-page 追跡は導入済み。
-- 判定基準: 100µs 以上の改善。既存調査（perf-shortfall）で N=30・候補 #1 はいずれも 2 sample で基準未達（+0.064 / +0.080）。
-- 戻し方: 周期 N の変更は env で復旧可能。既定化はしない。
+- 中身: dirty ページ全体（4KB）ではなく、実際に変化した 16B/64B チャンクだけをコピーする。
+- 測定方法: PS2X_SAVE_PROFILE で saveDelta の dirty コピー時間を計測し、チャンク単位コピーで p50/p95 を比較する。
+- 合格条件: saveState p50/p95 が 100µs 改善し、rb-harness full/delta 両モード PASS。
+- リスク: load 側の再構成ロジック変更（差分形式の変更）が要る。既定 OFF で検証する。
+- 戻し方: 差分形式の切り替えは単一箇所で復旧可能。
 
-### 候補 2: saveState の内訳（次に見るべき）
+### B. 差分粒度の細分化（ページ 4KB → 1KB）
 
-- 測る量: saveState p50 ~256µs の内訳（IOP / GS / VU / 汎用）。
-- 計装箇所: `PS2X_IOP_RESTORE_PROF` 相当の save 側計装（サブシステム単位の us 記録）。
-- 判定基準: 100µs 以上の改善。IOP restore が 4-11µs なら IOP save も小さいと推測（**推測**）。GS/VU が支配的かは未確認。
-- 戻し方: 計装は既定 OFF・env で復旧可能。省略 probe は個別に env で切り戻す。
+- 中身: dirty 単位を 1KB に細分化し、変化の無い 3KB をコピーしない。
+- 測定方法: dirty_pages の実測分布でコピー量削減を予測し、実装後に p50/p95 を計測する。
+- 合格条件: saveState p50/p95 が 100µs 改善し、rb-harness PASS。
+- リスク: bitmap の粒度変更が load 側に波及する。
+- 戻し方: 粒度定数の変更で復旧可能。
 
-### 候補 3: load の純粋 restore 時間（peer-wait 除外）
+### C. 並列化（dirty コピーの多スレッド化）
 
-- 測る量: load のうち peer-wait を除いた restore + 再シミュレーション時間。
-- 計装箇所: load 処理の開始/終了と peer-wait 待機の分離計装。
-- 判定基準: 100µs 以上の改善。現状の load avg は peer-wait 支配で restore 本体の評価に使えない（**実測**）。
-- 戻し方: 計装は既定 OFF。既定化はしない。
+- 中身: dirty ページのコピーを複数スレッドで並列化する。
+- 測定方法: saveDelta の dirty コピー時間をスレッド数ごとに計測する。
+- 合格条件: saveState p50/p95 が 100µs 改善し、決定論ゲート PASS。
+- リスク: スレッド間の競合と決定論への影響。既定 OFF で検証する。
+- 戻し方: 並列化フラグの無効化で復旧可能。
 
-### 候補 4: step の内訳（支配項・既存深掘り済み）
+## 進め方
 
-- 測る量: step p50 10,271µs の内訳（guest 実行 / GS / DMA）。
-- 計装箇所: 既存の deep decomposition（run7/run8b）と dma_prof（gifNs）で測定可能。
-- 判定基準: 100µs 以上の改善。GS/DMA 削減はクローズ済み（2026-12-18 記録）。不足分 ~0.35ms は perf-shortfall タスクで追尾中。
-- 戻し方: 計装は既定 OFF。既定化はしない。
-
-## 結論
-
-- 測定済みで効果が小さいもの（IOP restore・spu2.ram skip）は次候補から外す。次は **候補 2（saveState 内訳）** と **候補 3（load の peer-wait 除外）** が優先。いずれも計装追加が必要で、既定化・性能主張更新は行わない。
+- 冗長率測定の結果で A/B/C の優先順位を決める。実装開始は判断事項。
