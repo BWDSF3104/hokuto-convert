@@ -10,10 +10,13 @@ namespace ggpoNat
 {
     enum class Mode
     {
-        Off = 0,   // default: unchanged direct-peer behavior (PS2X_GGPO_PEER)
-        Punch = 1, // rendezvous -> peer public endpoint; no fallback
-        Relay = 2, // rendezvous -> relay endpoint (skip punch)
-        Auto = 3   // punch first; relay fallback on sync timeout
+        Off = 0,       // default: unchanged direct-peer behavior (PS2X_GGPO_PEER)
+        Punch = 1,     // rendezvous -> peer public endpoint; no fallback
+        Relay = 2,     // rendezvous -> relay endpoint (skip punch)
+        Auto = 3,      // punch first; relay fallback on sync timeout
+        StunMqtt = 4   // Google STUN external address + MQTT RoomId exchange;
+                       // receive-time hole punch; UPnP fallback only (design
+                       // 2026-12-29-nat-stun-mqtt-design.md)
     };
 
     struct Config
@@ -21,6 +24,10 @@ namespace ggpoNat
         Mode mode = Mode::Off;
         std::string server;          // "host:port" rendezvous (+ relay) server
         std::string room;            // room id shared by both seats
+        std::string roomSecret;      // HMAC key for stun-mqtt announcements (hex)
+        std::string stunServer;      // "host:port" STUN server (default stun.l.google.com:19302)
+        std::string mqttBroker;      // "host:port" MQTT broker (stun-mqtt only)
+        bool upnp = false;           // UPnP fallback (stun-mqtt only; design only)
         int punchTimeoutMs = 20000;  // auto: sync wait before relay fallback
         int resolveTimeoutMs = 15000; // rendezvous JOIN deadline
     };

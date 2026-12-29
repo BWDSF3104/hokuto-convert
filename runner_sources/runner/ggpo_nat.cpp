@@ -7,6 +7,7 @@
 // TU - same reason as ggpo_wsa.cpp). ws2_32 is already linked (CMakeLists).
 #include "ggpo_nat.h"
 
+#include "ggpo_nat_mqtt.h"
 #include "ggpo_wsa.h"
 
 #include <winsock2.h>
@@ -25,10 +26,11 @@ namespace ggpoNat
     {
         switch (m)
         {
-        case Mode::Punch: return "punch";
-        case Mode::Relay: return "relay";
-        case Mode::Auto:  return "auto";
-        default:          return "off";
+        case Mode::Punch:    return "punch";
+        case Mode::Relay:    return "relay";
+        case Mode::Auto:     return "auto";
+        case Mode::StunMqtt: return "stun-mqtt";
+        default:             return "off";
         }
     }
 
@@ -41,10 +43,16 @@ namespace ggpoNat
             if (v == "punch")      cfg.mode = Mode::Punch;
             else if (v == "relay") cfg.mode = Mode::Relay;
             else if (v == "auto")  cfg.mode = Mode::Auto;
+            else if (v == "stun-mqtt") cfg.mode = Mode::StunMqtt;
             // anything else (incl. "off") stays Off
         }
         if (const char *s = std::getenv("PS2X_GGPO_NAT_SERVER")) cfg.server = s;
         if (const char *r = std::getenv("PS2X_GGPO_ROOM"))       cfg.room = r;
+        if (const char *s = std::getenv("PS2X_GGPO_ROOM_SECRET")) cfg.roomSecret = s;
+        if (const char *s = std::getenv("PS2X_GGPO_STUN_SERVER")) cfg.stunServer = s;
+        else cfg.stunServer = "stun.l.google.com:19302";
+        if (const char *b = std::getenv("PS2X_GGPO_MQTT_BROKER")) cfg.mqttBroker = b;
+        if (const char *u = std::getenv("PS2X_GGPO_UPNP")) cfg.upnp = (std::string(u) == "on");
         if (const char *t = std::getenv("PS2X_GGPO_PUNCH_TIMEOUT_MS"))
         {
             const int v = std::atoi(t);
@@ -83,11 +91,34 @@ namespace ggpoNat
         }
     } // namespace
 
+    // STUN (shared GGPO socket, ggpoStun::query) + MQTT RoomId exchange;
+    // the caller starts the session immediately on receipt (receive-time
+    // hole punch). The STUN query needs the GGPO socket handle, which the
+    // DLL does not expose yet (ggpo_get_local_address accessor is a
+    // design decision - see nat-hole-punch-implementation-design-2026-12-24
+    // sec. 4). Until then, resolveStunMqtt reports the dependency and
+    // returns false without changing default behavior.
+    bool resolveStunMqtt(const Config &cfg, int seat, int ownGgpoPort, Result &out)
+    {
+        (void)seat;
+        (void)ownGgpoPort;
+        (void)out;
+        std::cerr << "[ggpo-nat] stun-mqtt not yet wired: STUN must run on the GGPO socket "
+                  << "(ggpoStun::query) but the DLL exposes no socket accessor "
+                  << "(ggpo_get_local_address design decision pending)"
+                  << std::endl;
+        return false;
+    }
+
     bool resolve(const Config &cfg, int seat, int ownGgpoPort, Result &out)
     {
         if (cfg.mode == Mode::Off)
         {
             return true; // no-op: direct-peer behavior unchanged
+        }
+        if (cfg.mode == Mode::StunMqtt)
+        {
+            return resolveStunMqtt(cfg, seat, ownGgpoPort, out);
         }
         if (cfg.server.empty() || cfg.room.empty())
         {
