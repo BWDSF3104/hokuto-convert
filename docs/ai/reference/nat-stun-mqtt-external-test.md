@@ -10,21 +10,21 @@
 - Release LTCG exe（`check_run_exe` 通過）。dev exe は判定に使わない。
 - GPU GS（`pcsx2`）。CPU GS 禁止。
 - `PortBase=25500`（seat1=25500/seat2=25501、peer は逆）。firewall preflight 通過。rule 追加は管理者操作・ユーザー承認事項。
-- ホストが接続コードを生成し、参加側へ伝える。形式 `RoomId:secret`（secret 16 バイト hex）。`PS2X_GGPO_ROOM_SECRET` の認証は現行 runtime 未消費のため、コードは同値化の確認材料であり認証成立を主張しない。
+- ホストが接続コードを生成し、参加側へ伝える。形式 `RoomId:secret`（secret 16 バイト hex）。secret は HMAC-SHA256 署名に使われ、公告の改竄・期限切れ・nonce 重複は拒否される（実装記録 `2026-12-30-secret-auth-implementation.md`）。secret 値はログ・記録・commit に出さない。
+- 公告は per-seat トピック（`hokuto/room/<room>/<seat>/info`）で交換する。交換成功後に retain は削除される。
 
 ## 2. こちら側（ホスト）
 
-1. 接続コードを生成する（`New-NatConnectionCode`）。RoomId と secret を記録する。
+1. 接続コードを生成する（`New-NatConnectionCode`）。RoomId を記録する（secret は記録しない）。
 2. こちら側 seat（例 seat1）を起動する:
-   - `-NatMode stun-mqtt -NatRoomCode <code> -NatMqttBroker <broker> -NatStunServer stun.l.google.com:19302`
+   - env で `PS2X_GGPO_NAT_MODE=stun-mqtt`、`PS2X_GGPO_STUN_SERVERS=stun.l.google.com:19302,stun.cloudflare.com:3478`、`PS2X_GGPO_MQTT_BROKER=broker.hivemq.com:1883`、`PS2X_GGPO_ROOM`、`PS2X_GGPO_ROOM_SECRET`、`PS2X_NAT_LOG=1` を設定する。`-NatMode` は `ggpo_nat` の未配線 stub を踏むため使わない。
    - `-PeerHost` は手動 peer として記録する。MQTT 公告が届けば runtime が `add_player` 宛先を上書きする。
-   - `PS2X_NAT_LOG=1`（`[nat:stun]` 行の出力に必要）。
 3. 到達点 1（STUN）→ 2（MQTT）→ 3（パンチ）→ 4（GGPO）の順に記録する。
 
 ## 3. 相手側（参加）
 
 1. こちら側から受け取った接続コードを入力する（`-NatRoomCode <code>`）。`:` 不在・secret 短・非 hex はランチャーが警告して無視する。
-2. 同一の `-NatMode stun-mqtt`・同一 broker・同一 RoomId で起動する。seat は逆（seat2）。
+2. 同一の env・同一 broker・同一 RoomId で起動する。seat は逆（seat2）。
 3. `-NatUpnp` は STUN 到達不能または `dest_dependent=1` の場合のみ試行する。現行 runtime は UPnP フォールバック未実装のため、試行しても成立を主張しない。
 
 ## 4. 到達点記録様式（各 seat・各行を分けて記入）
@@ -51,10 +51,11 @@
 
 - NAT 種別（full/restricted/port-restricted/symmetric）ごとのパンチ有効性。
 - 公開 STUN/MQTT broker の到達性、実回線 latency・再接続。
-- UPnP フォールバックの成立（runtime 未実装）。
-- 接続コード secret の認証（runtime 未消費）。
+- UPnP フォールバックの成立（runtime 未実装・発動条件のみ確認済み）。
+- secret 認証の公開 broker での実証。
 
 ## 7. 注意
 
-- ランチャーは `-NatStunServer` で `PS2X_GGPO_STUN_SERVER` を設定するが、STUN 照会は `PS2X_GGPO_STUN_SERVERS`（複数・既定 Google+Cloudflare）を読む。単一指定が効かない場合は既定サーバで記録する。
+- 公開 MQTT broker は平文 TCP（`broker.hivemq.com:1883`）。現行クライアントは TLS 未対応のため `:8883` は使えない。
+- STUN 照会は `PS2X_GGPO_STUN_SERVERS`（複数・既定 Google+Cloudflare）を読む。
 - 外部接続の実施はユーザーのタイミング。エージェントは勝手に外部へ接続しない。
