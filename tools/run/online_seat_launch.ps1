@@ -84,6 +84,9 @@ param(
     [string]$NatMode = "",
     [string]$NatServer = "",
     [string]$NatRoom = "",
+    [string]$NatStunServer = "",
+    [string]$NatMqttBroker = "",
+    [switch]$NatUpnp,
     # -DevExe: explicit development escape for the release-exe gate (2026-12-14).
     # Judgment runs (speed/GGPO/production) must not use dev/Custom/no-LTCG exes;
     # the gate below blocks them unless this switch is given.
@@ -261,12 +264,17 @@ if ($CaptureFrames) {
     if (-not $CaptureDir) { $CaptureDir = "scratch/runs/online_capture" }
     $envMap["PS2X_ONLINE_CAPTURE_DIR"] = $CaptureDir
 }
-if ($NatMode) {
-    # NAT traversal (docs/ai/reference/nat-traversal-design.md). NatServer is
-    # the rendezvous+relay mediator (tools/net/nat_server.py) host:port.
-    $envMap["PS2X_GGPO_NAT"] = $NatMode
+    if ($NatMode) {
+        # NAT traversal (docs/ai/reference/nat-traversal-design.md). NatServer is
+        # the rendezvous (+ relay) server "host:port"; NatRoom is the room id
+        # shared by both seats.
+        $envMap["PS2X_GGPO_NAT"] = $NatMode
+        if ($NatMode -eq "stun-mqtt") { $envMap["PS2X_GGPO_NAT_MODE"] = "stun-mqtt" }
     if ($NatServer) { $envMap["PS2X_GGPO_NAT_SERVER"] = $NatServer }
     if ($NatRoom)   { $envMap["PS2X_GGPO_ROOM"] = $NatRoom }
+    if ($NatStunServer) { $envMap["PS2X_GGPO_STUN_SERVER"] = $NatStunServer }
+    if ($NatMqttBroker) { $envMap["PS2X_GGPO_MQTT_BROKER"] = $NatMqttBroker }
+    if ($NatUpnp) { $envMap["PS2X_GGPO_UPNP"] = "on" }
 }
 $envJson = $envMap | ConvertTo-Json -Compress
 
