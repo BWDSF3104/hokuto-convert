@@ -1,5 +1,7 @@
 # NAT 外部テスト手順（2026-12-29・未実施・記録のみ）
 
+> 1枚版は `docs/ai/reference/nat-stun-mqtt-external-test.md`（STUN+MQTT 前提・到達点記録様式・切り分け順序）。本ファイルは要約記録。
+
 **Date**: 2026-12-29
 
 ## 前提

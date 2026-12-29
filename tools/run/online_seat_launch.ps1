@@ -109,6 +109,7 @@ $ErrorActionPreference = "Stop"
 # Root derived from script location (tools/run -> project root) so the same script
 # works on .104 and .114 (C:\Build\HokutoConvert) without hardcoded paths.
 $root = (Get-Item -LiteralPath $PSScriptRoot).Parent.Parent.FullName
+. (Join-Path $root "tools\run\nat_connection_code.ps1")
 if (-not $LogPrefix) { $LogPrefix = "online_seat$Seat" }
 
 # Pre-launch required-file check (runner hardening (a), 2026-12-12 Step 2 tree):
@@ -275,12 +276,12 @@ if ($CaptureFrames) {
     if ($NatServer) { $envMap["PS2X_GGPO_NAT_SERVER"] = $NatServer }
     if ($NatRoom)   { $envMap["PS2X_GGPO_ROOM"] = $NatRoom }
     if ($NatRoomCode) {
-        $sep = $NatRoomCode.IndexOf(':')
-        if ($sep -gt 0) {
-            $envMap["PS2X_GGPO_ROOM"] = $NatRoomCode.Substring(0, $sep)
-            $envMap["PS2X_GGPO_ROOM_SECRET"] = $NatRoomCode.Substring($sep + 1)
+        $parsedCode = ConvertFrom-NatConnectionCode -Code $NatRoomCode
+        if ($parsedCode.Valid) {
+            $envMap["PS2X_GGPO_ROOM"] = $parsedCode.RoomId
+            $envMap["PS2X_GGPO_ROOM_SECRET"] = $parsedCode.Secret
         } else {
-            Write-Warning "NatRoomCode '$NatRoomCode' has no ':' separator; ignored"
+            Write-Warning "NatRoomCode '$NatRoomCode' invalid: $($parsedCode.Error); ignored"
         }
     }
     if ($NatStunServer) { $envMap["PS2X_GGPO_STUN_SERVER"] = $NatStunServer }
