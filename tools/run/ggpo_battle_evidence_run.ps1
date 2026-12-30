@@ -375,7 +375,17 @@ if ($Mode -eq "single") {
     $captures = @(Get-Captures $captureDir)
     $summary.seats += [ordered]@{ seat = 1; exit = $exitCode; captures = $captures; capture_count = $captures.Count }
     if ($exitCode -eq 0 -and $captures.Count -gt 0) { $summary.result = "PASS" }
-    $summary.gate_verdict = "PENDING_IMAGE_REVIEW"
+    # Mechanical screen-confirmation gate, same as ggpo_2seat: reference
+    # comparison is mandatory; without -ReferenceDir the gate FAILs and the
+    # result is forced to FAIL (no PENDING_IMAGE_REVIEW PASS path).
+    Write-JsonFile (Join-Path $evidenceDir "run_summary.json") $summary
+    $gateArgs = @("-NoProfile", "-File", (Join-Path $root "tools\run\visual_gate_check.ps1"), "-EvidenceDir", $evidenceDir)
+    if (-not [string]::IsNullOrWhiteSpace($ReferenceDir)) { $gateArgs += @("-ReferenceDir", $ReferenceDir) }
+    & $pwshExe @gateArgs
+    $gateExit = $LASTEXITCODE
+    $summary = Read-JsonFile (Join-Path $evidenceDir "run_summary.json")
+    $summary | Add-Member -NotePropertyName gate_verdict -NotePropertyValue $(if ($gateExit -eq 0) { "PASS" } else { "FAIL" }) -Force
+    if ($gateExit -ne 0) { $summary.result = "FAIL" }
 } else {
     foreach ($port in @($PortBase, $PortBase + 1)) {
         $udp = @(Get-NetUDPEndpoint -LocalPort $port -ErrorAction SilentlyContinue)

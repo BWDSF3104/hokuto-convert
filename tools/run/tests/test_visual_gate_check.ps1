@@ -87,6 +87,7 @@ $divRef = New-Fixture "divref" $goodFrames "darkgray" $true $false
 Assert ((Invoke-Gate $dir $divRef) -ne 0) "divergent reference -> FAIL"
 # CPU-battle (non-VS2P) scenario must FAIL: wrong asset / StateLoadAt.
 $cpuDir = Join-Path $env:TEMP "visual_gate_test_cpu"
+if (Test-Path -LiteralPath $cpuDir) { Remove-Item -LiteralPath $cpuDir -Recurse -Force }
 Copy-Item -LiteralPath $dir -Destination $cpuDir -Recurse
 $cpuManifest = Get-Content -LiteralPath (Join-Path $cpuDir "manifest.json") -Raw | ConvertFrom-Json
 $cpuManifest.capture_conditions.state_load_at = 4400
