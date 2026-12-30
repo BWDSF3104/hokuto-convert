@@ -3400,5 +3400,31 @@
     "artifacts": [
       "scratch\\build\\PS2Recomp_unified_dev_noltcg_ninja\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
     ]
+  },
+  "rb-harness-frame32-delta-114": {
+    "workRoot": "C:\\Build\\HokutoConvert",
+    "runOnly": true,
+    "jobIsolation": true,
+    "runCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Build\\HokutoConvert\\tools\\rollback_gate\\run_rb_harness_114.ps1 -Frames 1200 -Delta 1 -Tag frame32intdelta -FinalRemainder -IopFinal -BaseDiff -ExePath C:\\Build\\HokutoConvert\\scratch\\build\\PS2Recomp_unified_dev_noltcg_ninja\\ps2xRuntime\\Release\\ps2EntryRunner.exe",
+    "runTimeoutMinutes": 15,
+    "runLog": "run.log",
+    "runArtifacts": [
+      "run.log",
+      "scratch\\rb_harness_frame32intdelta_delta1.json"
+    ],
+    "artifact": "scratch\\build\\PS2Recomp_unified_dev_noltcg_ninja\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
+  },
+  "rb-harness-frame32-full-114": {
+    "workRoot": "C:\\Build\\HokutoConvert",
+    "runOnly": true,
+    "jobIsolation": true,
+    "runCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Build\\HokutoConvert\\tools\\rollback_gate\\run_rb_harness_114.ps1 -Frames 1200 -Delta 0 -Tag frame32intfull -FinalRemainder -IopFinal -BaseDiff -ExePath C:\\Build\\HokutoConvert\\scratch\\build\\PS2Recomp_unified_dev_noltcg_ninja\\ps2xRuntime\\Release\\ps2EntryRunner.exe",
+    "runTimeoutMinutes": 15,
+    "runLog": "run.log",
+    "runArtifacts": [
+      "run.log",
+      "scratch\\rb_harness_frame32intfull_delta0.json"
+    ],
+    "artifact": "scratch\\build\\PS2Recomp_unified_dev_noltcg_ninja\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
   }
 }
