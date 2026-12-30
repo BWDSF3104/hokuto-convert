@@ -54,7 +54,23 @@
 - UPnP フォールバックの成立（runtime 未実装・発動条件のみ確認済み）。
 - secret 認証の公開 broker での実証。
 
-## 7. 注意
+## 7. firewall preflight（両側・設定変更は自己判断で実施しない）
+
+- 実施主体: 両側とも。ランチャー起動時に `tools/run/check_ggpo_firewall.ps1 -PortBase <PortBase>` が read-only で自動実行される（`online_seat_launch.ps1`）。不足時は起動をブロックし、不足 rule の `New-NetFirewallRule` コマンドを表示する。スクリプト自体は firewall を変更しない。
+- 確認項目（合格条件）:
+  - Inbound / Allow / Enabled、Profile に Private を含む。
+  - Protocol は UDP（Any-proto も可）。TCP のみでは不合格（GGPO は UDP）。
+  - LocalPort は明示指定（`25500-25501` 等）。`LocalPort=Any` は不合格。
+  - RemoteAddress はスコープ付き（`LocalSubnet` / CIDR / peer IP）。`Any` は不合格。
+  - ネットワークプロファイルが Private 以外のインターフェースがある場合は警告（loopback は Windows Firewall の対象外）。
+- 外部相手への適用時の注意: `LocalSubnet` は同一サブネットのみをカバーする。外部相手（別 ISP の公開 IP）は `LocalSubnet` ではカバーされないため、peer の公開 IP を RemoteAddress に含めるか、スコープをどう広げるかはユーザー判断事項。Public プロファイルへの拡大はしない（既定決定）。
+- 実施手順:
+  1. 両側で `PortBase`（既定 25500）を確定する。
+  2. 両側で preflight を実行し、exit 0（OK）を確認する。exit 3（不足）なら、表示されたコマンドを管理者権限の PowerShell で実行する（ユーザー承認後）。
+  3. ルール追加後、preflight を再実行して exit 0 を確認してから座席を起動する。
+- 未確認: 外部相手の公開 IP に対する RemoteAddress スコープの最終形（ユーザー判断）。
+
+## 8. 注意
 
 - 公開 MQTT broker は平文 TCP（`broker.hivemq.com:1883`）。現行クライアントは TLS 未対応のため `:8883` は使えない。
 - STUN 照会は `PS2X_GGPO_STUN_SERVERS`（複数・既定 Google+Cloudflare）を読む。
