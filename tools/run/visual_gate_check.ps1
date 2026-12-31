@@ -53,11 +53,13 @@ function Add-Check([string]$name, [bool]$ok, [string]$detail = "") {
     Write-Output ("visual-gate: {0} {1} {2}" -f $(if ($ok) { "PASS" } else { "FAIL" }), $name, $detail)
 }
 
-# Capture confirmation tags (B option, 2027-01-01): capture_tags.json is a
-# JSONL file with one {"frame":N,"predicted":bool} per capture, last entry
-# per frame wins (rollback re-capture overwrites the PNG). Reference
-# comparison is only meaningful between confirmed captures; predicted
-# captures present a predicted-state frame that legitimately diverges.
+# Capture tags (2027-01-01): capture_tags.json is a JSONL file with one
+# {"frame":N,"predicted":bool,"resim":bool} per capture, last entry per
+# frame wins (rollback re-capture overwrites the PNG). A capture whose
+# final write was during rollback re-simulation shows the settled
+# (confirmed-input) presentation; forward captures may show a provisional
+# state that a later rollback rewrites. Reference comparison is only
+# meaningful between settled (resim) captures.
 function Get-CaptureTags([string]$seatDir) {
     $tags = @{}
     $tagPath = Join-Path $seatDir "capture_tags.json"
@@ -66,7 +68,7 @@ function Get-CaptureTags([string]$seatDir) {
             if ([string]::IsNullOrWhiteSpace($line)) { continue }
             try {
                 $obj = $line | ConvertFrom-Json
-                $tags[[int]$obj.frame] = [bool]$obj.predicted
+                $tags[[int]$obj.frame] = [ordered]@{ predicted = [bool]$obj.predicted; resim = [bool]$obj.resim }
             } catch { }
         }
     }
@@ -230,20 +232,21 @@ if ($manifest -and $summary) {
                 # "normal". Compare against the normal-time reference capture
                 # of the same seat+frame; missing reference or gross
                 # divergence (mean_lum, black_ratio, colors) fails.
-                # B option (2027-01-01): compare confirmed captures only.
-                # A capture is confirmed when its tag says predicted=false on
-                # BOTH sides; predicted captures present a predicted-state
-                # frame that legitimately diverges run to run. Skipped pairs
-                # are not failures, but the confirmed-comparison count is
-                # checked after the seat loop (minimum prevents hollow pass).
+                # Settled-only comparison (2027-01-01): compare only when
+                # the final capture of this frame was taken during rollback
+                # re-simulation on BOTH sides (resim=true). Forward captures
+                # may show a provisional state a later rollback rewrites.
+                # Skipped pairs are not failures, but the settled-comparison
+                # count is checked after the seat loop (minimum prevents
+                # hollow pass).
                 $capFrame = 0
                 if ($cap.name -match '^capture_f(\d+)\.png$') { $capFrame = [int]$Matches[1] }
-                $evConfirmed = ($evTags.ContainsKey($capFrame)) -and (-not $evTags[$capFrame])
-                $refConfirmed = ($refTags.ContainsKey($capFrame)) -and (-not $refTags[$capFrame])
+                $evSettled = ($evTags.ContainsKey($capFrame)) -and ([bool]$evTags[$capFrame].resim)
+                $refSettled = ($refTags.ContainsKey($capFrame)) -and ([bool]$refTags[$capFrame].resim)
                 if ([string]::IsNullOrWhiteSpace($ReferenceDir)) {
                     Add-Check "seat${seat}-reference:$($cap.name)" $false "no -ReferenceDir supplied; reference comparison required"
-                } elseif (-not $evConfirmed -or -not $refConfirmed) {
-                    # Not a confirmed-confirmed pair: no comparison.
+                } elseif (-not $evSettled -or -not $refSettled) {
+                    # Not a settled-settled pair: no comparison.
                 } else {
                     $script:confirmedComparisons++
                     $refFile = Join-Path (Join-Path $ReferenceDir "seat$seat") $cap.name
@@ -254,7 +257,7 @@ if ($manifest -and $summary) {
                         $lumOk = [Math]::Abs($stats.mean_lum - $refStats.mean_lum) -le 20
                         $blackOk = [Math]::Abs($stats.black_ratio - $refStats.black_ratio) -le 0.2
                         $colorOk = ($stats.distinct_colors -ge [int]($refStats.distinct_colors / 2)) -and ($stats.distinct_colors -le [int]($refStats.distinct_colors * 2 + 16))
-                        Add-Check "seat${seat}-reference:$($cap.name)" ($lumOk -and $blackOk -and $colorOk) "confirmed vs reference mean_lum=$($refStats.mean_lum) black_ratio=$($refStats.black_ratio) colors=$($refStats.distinct_colors)"
+                        Add-Check "seat${seat}-reference:$($cap.name)" ($lumOk -and $blackOk -and $colorOk) "settled(resim) vs reference mean_lum=$($refStats.mean_lum) black_ratio=$($refStats.black_ratio) colors=$($refStats.distinct_colors)"
                     }
                 }
             }
@@ -353,14 +356,14 @@ if ($manifest -and $summary) {
         $seatInfo[$seat] = [ordered]@{ seat = $seat; session_frame = $sessionFrame; loop_end_frames = $loopFrames; inBattle = $inBattle; ggpo_event_1003 = $ggpo1003; rollback_events = $rollbackEvents; max_depth_event = $maxDepthEvent; capture_frames = $seatCapFrames; captures = if ($seatEntry) { @($seatEntry.captures) } else { @() } }
     }
     Add-Check "any-seat-rollback-log" ($script:anyRollbackSeats.Count -ge 1) "seats with [ggpo:rollback] lines: $($script:anyRollbackSeats -join ',')"
-    # B option minimum (2027-01-01): confirmed-confirmed reference
+    # Settled minimum (2027-01-01): settled-settled (resim) reference
     # comparisons must cover at least max(10, 10% of capture points).
-    # Basis: the dense window holds 201 of 207 points and prediction
-    # bursts are transient, so confirmed captures should dominate; the
-    # floor prevents a hollow pass when most captures are predicted or
-    # tags are missing (missing tags count as unconfirmed).
+    # Basis: the dense window holds 201 of 207 points and rollback
+    # re-simulation covers most of it in P2P runs; the floor prevents a
+    # hollow pass when few captures are settled or tags are missing
+    # (missing tags count as unsettled).
     $minConfirmed = [Math]::Max(10, [int][Math]::Ceiling($captureFrames.Count * 0.10))
-    Add-Check "confirmed-comparison-count" ($script:confirmedComparisons -ge $minConfirmed) "confirmed-confirmed reference comparisons=$($script:confirmedComparisons) minimum=$minConfirmed (capture points=$($captureFrames.Count))"
+    Add-Check "confirmed-comparison-count" ($script:confirmedComparisons -ge $minConfirmed) "settled(resim) reference comparisons=$($script:confirmedComparisons) minimum=$minConfirmed (capture points=$($captureFrames.Count))"
     Add-Check "any-seat-strict-bracket" ($script:strictBracketSeats.Count -ge 1) "seats with strictly bracketed max-depth post-session rollback: $($script:strictBracketSeats -join ',')"
     # Event-derived bracket density: at least one post-session rollback
     # event must have >=4 captures in [loaded-1, lastSaved+1].
