@@ -55,6 +55,9 @@ function New-Fixture([string]$name, [string[]]$frames, [string]$finalMode, [bool
             $file = Join-Path (Join-Path $dir "seat$seat") "capture_f$f.png"
             $caps += [ordered]@{ name = "capture_f$f.png"; sha256 = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash; size = (Get-Item -LiteralPath $file).Length }
         }
+        # B option: all captures confirmed (predicted=false).
+        $tagLines = @($frames | ForEach-Object { '{"frame":' + $_ + ',"predicted":false}' })
+        Set-Content -LiteralPath (Join-Path (Join-Path $dir "seat$seat") "capture_tags.json") -Value $tagLines -Encoding utf8
         if ($tamperHash -and $caps.Count -gt 0) { $caps[0].sha256 = "B" * 64 }
         $logLines = @("[ggpo:event] code=1003", "[online] battle entry frame=6000 session established", "[online] loop end frames=9000 inBattle=1")
         if ($withRollback) {
@@ -152,6 +155,20 @@ Assert ((Invoke-Gate $dir) -ne 0) "tampered capture hash FAIL"
 
 $dir = New-Fixture "nomenue" @("6520", "6540", "6560", "6580", "6600", "6700", "8990") "normal" $true $false
 Assert ((Invoke-Gate $dir) -ne 0) "missing menu capture FAIL"
+
+# B option negative: all captures predicted -> confirmed-comparison
+# count below minimum -> FAIL even though every capture is non-black.
+$allPredDir = New-Fixture "allpred" $goodFrames "normal" $true $false
+foreach ($seat in @(1, 2)) {
+    $tagLines = @($goodFrames | ForEach-Object { '{"frame":' + $_ + ',"predicted":true}' })
+    Set-Content -LiteralPath (Join-Path (Join-Path $allPredDir "seat$seat") "capture_tags.json") -Value $tagLines -Encoding utf8
+}
+Assert ((Invoke-Gate $allPredDir $refDir) -ne 0) "all-predicted captures -> confirmed count FAIL"
+
+# B option negative: missing capture_tags.json -> confirmed count 0 -> FAIL.
+$noTagDir = New-Fixture "notag" $goodFrames "normal" $true $false
+foreach ($seat in @(1, 2)) { Remove-Item -LiteralPath (Join-Path (Join-Path $noTagDir "seat$seat") "capture_tags.json") -Force }
+Assert ((Invoke-Gate $noTagDir $refDir) -ne 0) "missing capture_tags.json -> confirmed count FAIL"
 
 if ($failed.Count -gt 0) { Write-Output "RESULT=FAIL ($($failed -join ', '))"; exit 1 }
 Write-Output "RESULT=ALL PASS"

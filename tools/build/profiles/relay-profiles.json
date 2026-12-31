@@ -3512,5 +3512,20 @@
     "artifacts": [
       "scratch\\build\\PS2Recomp_unified_release_ltcg_nat_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
     ]
+  },
+  "vs2p-ref-clean-seat2-114": {
+    "workRoot": "C:\\Build\\HokutoConvert",
+    "runOnly": true,
+    "jobIsolation": true,
+    "runCommand": "powershell -NoProfile -ExecutionPolicy Bypass -Command \"Get-ChildItem -LiteralPath 'C:\\Build\\HokutoConvert\\evidence\\vs2p_latest_ref\\seat2' -Filter 'capture_*.png' -File -ErrorAction SilentlyContinue | Remove-Item -Force; Get-ChildItem -LiteralPath 'C:\\Build\\HokutoConvert\\evidence\\vs2p_latest_ref\\seat2' -Filter 'capture_tags.json' -File -ErrorAction SilentlyContinue | Remove-Item -Force; Write-Output 'cleaned ref seat2 captures'\"",
+    "runTimeoutMinutes": 5,
+    "runLog": "run.log",
+    "runArtifacts": [
+      "run.log"
+    ],
+    "artifact": "scratch\\build\\PS2Recomp_unified_release_ltcg_nat_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe",
+    "artifacts": [
+      "scratch\\build\\PS2Recomp_unified_release_ltcg_nat_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe"
+    ]
   }
 }

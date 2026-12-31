@@ -53,6 +53,26 @@ function Add-Check([string]$name, [bool]$ok, [string]$detail = "") {
     Write-Output ("visual-gate: {0} {1} {2}" -f $(if ($ok) { "PASS" } else { "FAIL" }), $name, $detail)
 }
 
+# Capture confirmation tags (B option, 2027-01-01): capture_tags.json is a
+# JSONL file with one {"frame":N,"predicted":bool} per capture, last entry
+# per frame wins (rollback re-capture overwrites the PNG). Reference
+# comparison is only meaningful between confirmed captures; predicted
+# captures present a predicted-state frame that legitimately diverges.
+function Get-CaptureTags([string]$seatDir) {
+    $tags = @{}
+    $tagPath = Join-Path $seatDir "capture_tags.json"
+    if (Test-Path -LiteralPath $tagPath) {
+        foreach ($line in (Get-Content -LiteralPath $tagPath)) {
+            if ([string]::IsNullOrWhiteSpace($line)) { continue }
+            try {
+                $obj = $line | ConvertFrom-Json
+                $tags[[int]$obj.frame] = [bool]$obj.predicted
+            } catch { }
+        }
+    }
+    return $tags
+}
+
 function Get-PngStats([string]$path) {
     Add-Type -AssemblyName System.Drawing
     $bmp = [System.Drawing.Bitmap]::FromFile($path)
@@ -176,6 +196,7 @@ Add-Check "run-id-manifest-summary-match" ($summaryRunId -eq $manifestRunId -and
 $seatStats = @{}
 $seatInfo = @{}
 $script:strictBracketSeats = @()
+$script:confirmedComparisons = 0
 if ($manifest -and $summary) {
     foreach ($seat in @(1, 2)) {
         $seatEntry = @($summary.seats | Where-Object { $_.seat -eq $seat }) | Select-Object -First 1
@@ -188,6 +209,8 @@ if ($manifest -and $summary) {
         # back (inputs confirmed immediately); only the remote seat does.
         # Require rollback evidence on at least one seat, not per seat.
         if ($rollback -ge 1) { $script:anyRollbackSeats += $seat }
+        $evTags = Get-CaptureTags (Join-Path $EvidenceDir "seat$seat")
+        $refTags = if (-not [string]::IsNullOrWhiteSpace($ReferenceDir)) { Get-CaptureTags (Join-Path $ReferenceDir "seat$seat") } else { @{} }
         if ($seatEntry -and $seatEntry.captures) {
             foreach ($cap in $seatEntry.captures) {
                 $file = Join-Path (Join-Path $EvidenceDir "seat$seat") $cap.name
@@ -207,9 +230,22 @@ if ($manifest -and $summary) {
                 # "normal". Compare against the normal-time reference capture
                 # of the same seat+frame; missing reference or gross
                 # divergence (mean_lum, black_ratio, colors) fails.
+                # B option (2027-01-01): compare confirmed captures only.
+                # A capture is confirmed when its tag says predicted=false on
+                # BOTH sides; predicted captures present a predicted-state
+                # frame that legitimately diverges run to run. Skipped pairs
+                # are not failures, but the confirmed-comparison count is
+                # checked after the seat loop (minimum prevents hollow pass).
+                $capFrame = 0
+                if ($cap.name -match '^capture_f(\d+)\.png$') { $capFrame = [int]$Matches[1] }
+                $evConfirmed = ($evTags.ContainsKey($capFrame)) -and (-not $evTags[$capFrame])
+                $refConfirmed = ($refTags.ContainsKey($capFrame)) -and (-not $refTags[$capFrame])
                 if ([string]::IsNullOrWhiteSpace($ReferenceDir)) {
                     Add-Check "seat${seat}-reference:$($cap.name)" $false "no -ReferenceDir supplied; reference comparison required"
+                } elseif (-not $evConfirmed -or -not $refConfirmed) {
+                    # Not a confirmed-confirmed pair: no comparison.
                 } else {
+                    $script:confirmedComparisons++
                     $refFile = Join-Path (Join-Path $ReferenceDir "seat$seat") $cap.name
                     if (-not (Test-Path -LiteralPath $refFile)) {
                         Add-Check "seat${seat}-reference:$($cap.name)" $false "reference capture missing: $refFile"
@@ -218,7 +254,7 @@ if ($manifest -and $summary) {
                         $lumOk = [Math]::Abs($stats.mean_lum - $refStats.mean_lum) -le 20
                         $blackOk = [Math]::Abs($stats.black_ratio - $refStats.black_ratio) -le 0.2
                         $colorOk = ($stats.distinct_colors -ge [int]($refStats.distinct_colors / 2)) -and ($stats.distinct_colors -le [int]($refStats.distinct_colors * 2 + 16))
-                        Add-Check "seat${seat}-reference:$($cap.name)" ($lumOk -and $blackOk -and $colorOk) "vs reference mean_lum=$($refStats.mean_lum) black_ratio=$($refStats.black_ratio) colors=$($refStats.distinct_colors)"
+                        Add-Check "seat${seat}-reference:$($cap.name)" ($lumOk -and $blackOk -and $colorOk) "confirmed vs reference mean_lum=$($refStats.mean_lum) black_ratio=$($refStats.black_ratio) colors=$($refStats.distinct_colors)"
                     }
                 }
             }
@@ -317,6 +353,14 @@ if ($manifest -and $summary) {
         $seatInfo[$seat] = [ordered]@{ seat = $seat; session_frame = $sessionFrame; loop_end_frames = $loopFrames; inBattle = $inBattle; ggpo_event_1003 = $ggpo1003; rollback_events = $rollbackEvents; max_depth_event = $maxDepthEvent; capture_frames = $seatCapFrames; captures = if ($seatEntry) { @($seatEntry.captures) } else { @() } }
     }
     Add-Check "any-seat-rollback-log" ($script:anyRollbackSeats.Count -ge 1) "seats with [ggpo:rollback] lines: $($script:anyRollbackSeats -join ',')"
+    # B option minimum (2027-01-01): confirmed-confirmed reference
+    # comparisons must cover at least max(10, 10% of capture points).
+    # Basis: the dense window holds 201 of 207 points and prediction
+    # bursts are transient, so confirmed captures should dominate; the
+    # floor prevents a hollow pass when most captures are predicted or
+    # tags are missing (missing tags count as unconfirmed).
+    $minConfirmed = [Math]::Max(10, [int][Math]::Ceiling($captureFrames.Count * 0.10))
+    Add-Check "confirmed-comparison-count" ($script:confirmedComparisons -ge $minConfirmed) "confirmed-confirmed reference comparisons=$($script:confirmedComparisons) minimum=$minConfirmed (capture points=$($captureFrames.Count))"
     Add-Check "any-seat-strict-bracket" ($script:strictBracketSeats.Count -ge 1) "seats with strictly bracketed max-depth post-session rollback: $($script:strictBracketSeats -join ',')"
     # Event-derived bracket density: at least one post-session rollback
     # event must have >=4 captures in [loaded-1, lastSaved+1].
