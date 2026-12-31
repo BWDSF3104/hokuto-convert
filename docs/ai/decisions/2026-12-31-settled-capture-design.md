@@ -42,3 +42,14 @@ settled.
 Settled (re-sim) captures agree between runs; reference divergence
 disappears. Changed condition: capture tagging and comparison criterion
 only. Gate adoption/tagging remain user decisions.
+
+## Build (2027-01-01)
+.114 precheck failed twice (recording-active); heavy runner aborted
+(`no_start_task`); normal .104 build succeeded after a short build-dir
+name (MAX_PATH). Exe 58,056,704 bytes, 2027-01-01 06:55:14 JST,
+SHA256 `D720D8F8F8F6CD44CA263F477F52C7B50865BA32F6FED119E4660D28A96F8530`,
+manifest `f47e3a685d7aaf8a` (flagcheck PASS; generated manually after a
+transient `source_manifest.py` git failure). Deployed to .114 Release dir
+and local `scratch/build/release_ltcg_settled/`; `check_run_exe`
+RELEASE_OK on both sides. Reference retake launched simultaneously
+(`vs2p-settled-ref-seat2-114`, `vs2p-settled-ref-seat1-104`, pid 18948).
