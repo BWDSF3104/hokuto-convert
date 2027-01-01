@@ -65,6 +65,41 @@ def test_stub_overlay_wins_over_combined(tmp_path):
     assert "// combined body" not in part0.split("sub_00100008_0x100008")[1].split("sub_00100010")[0]
 
 
+def test_combined_stub_yields_to_template_full(tmp_path):
+    template = tmp_path / "template"
+    _write(template / "ps2_recompiled_functions_part_000.cpp",
+           _func("sub_00100008_0x100008", "// template full body"))
+    combined = tmp_path / "combined.cpp"
+    _write(combined,
+           "#include <ps2_recompiled_functions.h>\n\n"
+           + _func("sub_00100008_0x100008", "ps2_stubs::synthesized();"))
+    out = tmp_path / "out"
+    assert _run(combined, template, out).returncode == 0
+    part0 = (out / "ps2_recompiled_functions_part_000.cpp").read_text()
+    assert "// template full body" in part0
+    assert "ps2_stubs::synthesized();" not in part0
+
+
+def test_combined_only_function_emitted_in_address_part(tmp_path):
+    template = tmp_path / "template"
+    _write(template / "ps2_recompiled_functions_part_000.cpp",
+           _func("sub_00100008_0x100008", "// legacy body"))
+    _write(template / "ps2_recompiled_functions_part_001.cpp",
+           _func("sub_00100200_0x100200", "// legacy body"))
+    combined = tmp_path / "combined.cpp"
+    _write(combined,
+           "#include <ps2_recompiled_functions.h>\n\n"
+           + _func("sub_00100008_0x100008", "// combined body")
+           + _func("scePad2End_0x100120", "// synthesized stub entry")
+           + _func("sub_00100200_0x100200", "// combined body"))
+    out = tmp_path / "out"
+    assert _run(combined, template, out).returncode == 0
+    part0 = (out / "ps2_recompiled_functions_part_000.cpp").read_text()
+    part1 = (out / "ps2_recompiled_functions_part_001.cpp").read_text()
+    assert "scePad2End_0x100120" in part0
+    assert "scePad2End_0x100120" not in part1
+
+
 def test_misuse_exits_2_with_usage():
     result = _run()
     assert result.returncode == 2

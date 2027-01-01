@@ -46,7 +46,40 @@ def main():
     by_name = {name: body for name, body in functions}
     out_dir.mkdir(parents=True, exist_ok=True)
     carried = []
-    for part in sorted(template.glob("ps2_recompiled_functions_part_*.cpp")):
+    # Combined-only functions (e.g. synthesized stub entry points such as
+    # scePad2End_0x29a200, present in the combined output and in the regen
+    # register_functions.cpp but not as separate template functions) must
+    # still be emitted, assigned to the part whose address range contains
+    # them. Address is the _0x<hex> suffix of the function name.
+    def _addr(name):
+        try:
+            return int(name.rsplit("_0x", 1)[1], 16)
+        except (IndexError, ValueError):
+            return None
+
+    part_files = sorted(template.glob("ps2_recompiled_functions_part_*.cpp"))
+    template_names = {}
+    part_firsts = []
+    for part in part_files:
+        _pre, t_funcs = parse_functions(part)
+        template_names[part] = {n for n, _ in t_funcs}
+        part_firsts.append(next((_addr(n) for n, _ in t_funcs if _addr(n) is not None), None))
+    # Owner of a combined-only function: the last part whose first address
+    # is <= the function's address (first part if below all firsts).
+    extras_by_part = {part: [] for part in part_files}
+    for name in by_name:
+        if any(name in names for names in template_names.values()):
+            continue
+        a = _addr(name)
+        if a is None:
+            continue
+        owner = part_files[0]
+        for part, first in zip(part_files, part_firsts):
+            if first is not None and a >= first:
+                owner = part
+        extras_by_part[owner].append(name)
+    for part in part_files:
+        extras = sorted(extras_by_part[part], key=_addr)
         template_preamble, template_funcs = parse_functions(part)
         names = [name for name, _ in template_funcs]
         with open(out_dir / part.name, "w", encoding="utf-8", newline="\n") as f:
@@ -57,11 +90,17 @@ def main():
             f.write("\n".join(preamble))
             f.write("\n\n")
             for name, template_body in template_funcs:
-                # Stub overlay (unify-fix-design.md): a template body that
-                # calls ps2_stubs:: / ps2_syscalls:: is a hand-written stub
-                # replacement and wins over the combined full body, not only
-                # when the function is absent from the combined output.
-                if any("ps2_stubs::" in ln or "ps2_syscalls::" in ln for ln in template_body):
+                # Stub overlay (unify-fix-design.md): when exactly one side
+                # is a stub body (calls ps2_stubs:: / ps2_syscalls::) the
+                # template wins. A template stub is a hand-written stub
+                # replacement over a combined full body; a combined stub
+                # (config `stubs` synthesis, e.g. scePad2) over a template
+                # full body likewise keeps the template body. When both
+                # sides are stubs or both are full, the combined body is
+                # used (fresh generation), as before.
+                def _is_stub(lines):
+                    return any("ps2_stubs::" in ln or "ps2_syscalls::" in ln for ln in lines)
+                if name in by_name and _is_stub(template_body) != _is_stub(by_name[name]):
                     carried.append(name)
                     f.write("\n".join(template_body))
                 elif name in by_name:
@@ -71,7 +110,10 @@ def main():
                     carried.append(name)
                     f.write("\n".join(template_body))
                 f.write("\n")
-        print(f"{part.name}: {len(names)} functions")
+            for name in extras:
+                f.write("\n".join(by_name[name]))
+                f.write("\n")
+        print(f"{part.name}: {len(names)} functions (+{len(extras)} combined-only)")
     print(f"carried over from template (stub replacements): {len(carried)}")
     print(f"split OK: {len(functions)} combined functions -> "
           f"{len(list(out_dir.glob('*.cpp')))} parts")

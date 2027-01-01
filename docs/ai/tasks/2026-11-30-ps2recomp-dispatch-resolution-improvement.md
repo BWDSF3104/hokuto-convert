@@ -4,7 +4,7 @@
 **Source**: 2026-11-30-ps2recomp-dispatch-resolution-improvement.md
 **Received**: 2026-11-30
 
-**Next Action**: Ninjaベンチマーク後にStage3項目5ビルド/runner比較。0x1fb510は単体登録候補として保留。
+**Next Action**: R004 dispatch candidate loop（docs/ai/reference/r004-dispatch-candidate-loop.md）に従いdynamic entry供給の観測を継続。NinjaベンチマークとStage3項目5は完了済みのため次アクションから外す
 
 新規調査：PS2Recompのdispatch解決方式の改善可能性
 

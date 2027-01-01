@@ -6,7 +6,8 @@
 #   [-SourceDir <dir, default scratch/vendor_unified/PS2Recomp>] `
 #   [-BuildDir <dir, default scratch/build/recomp_head>]
 # Run from the repo root. Throws (fail-fast) if vcvars64.bat is missing or
-# cmake/ninja fails. Produces <BuildDir>/ps2xRecomp/Release/ps2_recomp.exe.
+# cmake/ninja fails. Produces <BuildDir>/ps2xRecomp/ps2_recomp.exe
+# (Ninja single-config; Release/ subdir only with the VS generator).
 param(
     [string]$SourceDir = "scratch/vendor_unified/PS2Recomp",
     [string]$BuildDir = "scratch/build/recomp_head"
@@ -28,6 +29,9 @@ if (-not (Test-Path -LiteralPath (Join-Path $BuildDir "CMakeCache.txt"))) {
 }
 & cmd /c "call `"$Vcvars`" >nul && cmake --build `"$BuildDir`" --config Custom --target ps2_recomp --parallel 4"
 if ($LASTEXITCODE -ne 0) { throw "cmake build ps2_recomp failed with exit $LASTEXITCODE" }
-$exe = Join-Path $BuildDir "ps2xRecomp\Release\ps2_recomp.exe"
-if (-not (Test-Path -LiteralPath $exe)) { throw "ps2_recomp.exe not found: $exe" }
+$exe = Join-Path $BuildDir "ps2xRecomp\ps2_recomp.exe"
+if (-not (Test-Path -LiteralPath $exe)) {
+    $exe = Join-Path $BuildDir "ps2xRecomp\Release\ps2_recomp.exe"
+}
+if (-not (Test-Path -LiteralPath $exe)) { throw "ps2_recomp.exe not found under $BuildDir\ps2xRecomp" }
 Get-Item -LiteralPath $exe | Select-Object FullName, Length, LastWriteTime

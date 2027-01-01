@@ -8,6 +8,10 @@
     success markers). Use it as the run phase of the unified heavy-run script
     (Common_Operations\scripts\heavy_build_run.ps1) or standalone.
 
+    This is a canonical generic tool, not a per-run wrapper. Standalone use is
+    supported. For local job submission, use tools/run/launch_job.ps1 with this
+    script under tools/; do not use a docs/ai/tmp runner wrapper.
+
     All run-specific content (exe path, arguments, environment, timeout, log
     names) is passed as parameters; nothing run-specific is baked in.
 
@@ -27,6 +31,12 @@
     JSON object of environment variables (e.g. '{"KEY":"value"}'); each entry
     is set before launch so the child inherits it. The ONLY environment form
     (hashtable literals cannot cross the native command-line boundary).
+.PARAMETER EnvironmentJsonFile
+    Path to a JSON object of environment variables. Alternative to EnvironmentJson
+    for long command lines. The two options are mutually exclusive.
+.PARAMETER NoNtfy
+    Optional compatibility flag. Runner-start ntfy is off by default; this
+    generic launcher does not send one. Job monitoring is unaffected.
 .PARAMETER TimeoutMs
     Bounded wait in milliseconds. Required; no implicit default (a hidden cap
     would silently truncate long runs). On timeout the runner is KILLED (no
@@ -53,6 +63,8 @@ param(
     [string]$ExePath = "",
     [string]$Arguments = "",
     [string]$EnvironmentJson = "",
+    [string]$EnvironmentJsonFile = "",
+    [switch]$NoNtfy,
     [int]$TimeoutMs = 0,
     [ValidateNotNullOrEmpty()]
     [string]$LogPrefix = "",
@@ -79,6 +91,11 @@ if ($TimeoutMs -le 0 -or $TimeoutMs -gt 86400000) {
     Get-Help $PSCommandPath
     exit 1
 }
+if ($EnvironmentJson -and $EnvironmentJsonFile) {
+    Write-Output "launch-runner: misuse: -EnvironmentJson and -EnvironmentJsonFile are mutually exclusive"
+    Get-Help $PSCommandPath
+    exit 1
+}
 if ($EnvironmentJson) {
     $envProbe = $null
     try { $envProbe = $EnvironmentJson | ConvertFrom-Json } catch { $envProbe = $null }
@@ -96,6 +113,27 @@ function Resolve-ProjectPath {
     param([string]$Path)
     if ($Path -match '^[A-Za-z]:[\\/]') { return $Path }
     return (Join-Path $ProjectRoot $Path)
+}
+
+if ($EnvironmentJsonFile) {
+    $envFile = Resolve-ProjectPath $EnvironmentJsonFile
+    if (-not (Test-Path -LiteralPath $envFile -PathType Leaf)) {
+        Write-Output "launch-runner: misuse: environment JSON file not found: $envFile"
+        Get-Help $PSCommandPath
+        exit 1
+    }
+    $envProbe = $null
+    try {
+        $EnvironmentJson = [System.IO.File]::ReadAllText($envFile, [System.Text.Encoding]::UTF8)
+        $envProbe = $EnvironmentJson | ConvertFrom-Json
+    } catch {
+        $envProbe = $null
+    }
+    if ($null -eq $envProbe) {
+        Write-Output "launch-runner: misuse: -EnvironmentJsonFile is not valid JSON: $envFile"
+        Get-Help $PSCommandPath
+        exit 1
+    }
 }
 
 # Generic artifact report: the runner logs this tool creates (no caller
@@ -145,6 +183,7 @@ if ($Arguments) {
 } else {
     $p = Start-Process -FilePath $exe -WorkingDirectory $wd -RedirectStandardOutput $outLog -RedirectStandardError $errLog -PassThru -WindowStyle Hidden
 }
+try { $null = $p.Handle } catch { }
 $exited = $p.WaitForExit($TimeoutMs)
 if (-not $exited) {
     # Enforce the timeout: kill the runner instead of orphaning it. The old
@@ -174,6 +213,11 @@ if (-not $exited) {
 # the Kill above, so this flush is a no-op there.
 try { $p.WaitForExit() } catch { }
 $code = $p.ExitCode
+if ($null -eq $code) {
+    "launch-runner: operation=run result=failure exit=unknown fail_at=exitcode artifact=$artifacts"
+    "launch-runner exit=unknown out=$outLog err=$errLog"
+    exit 1
+}
 if ($code -eq 0) {
     "launch-runner: operation=run result=success exit=0 artifact=$artifacts"
 } else {

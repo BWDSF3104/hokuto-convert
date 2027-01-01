@@ -15,7 +15,7 @@ foreach ($req in @(@('exe', $exe), @('asset', $asset), @('mash1', $mash1), @('ma
     if (-not (Test-Path -LiteralPath $req[1])) { throw "missing $($req[0]): $($req[1])" }
 }
 $m = Get-Content -Raw -LiteralPath (Join-Path (Split-Path $exe) "ps2EntryRunner.manifest.json") | ConvertFrom-Json
-if (-not $m.vendor.head.StartsWith("96d3d2e")) { throw "manifest vendor head mismatch: $($m.vendor.head)" }
+if (-not $m.vendor.head.StartsWith("ef3a601")) { throw "manifest vendor head mismatch: $($m.vendor.head)" }
 if ($m.generated.aggregate_sha256 -ne "11a334f2a4a490ace456eceb07785c3ae66914309bf2e786250146fd0061db55") {
     throw "manifest generated hash mismatch: $($m.generated.aggregate_sha256)"
 }

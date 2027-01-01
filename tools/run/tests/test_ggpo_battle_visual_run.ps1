@@ -1,8 +1,8 @@
 <#
 .SYNOPSIS
     Tests for tools/run/ggpo_battle_visual_run.ps1: syntax parse, DryRun
-    manifest (commits + exe + 17 generated parts), and capture-list
-    validation rejects (non-increasing / no menu / no final).
+    manifest, DevExe gate/seat propagation, default-off and one-shot ntfy,
+    and capture-list validation rejects.
 #>
 $ErrorActionPreference = "Stop"
 $root = (Get-Item -LiteralPath $PSScriptRoot).Parent.Parent.Parent.FullName
@@ -35,6 +35,32 @@ if (Test-Path -LiteralPath $manifestPath) {
     Assert (-not (Test-Path -LiteralPath (Join-Path $root "scratch\${slug}_seat1_out.log"))) "dryrun did not launch seats"
 }
 
+$devExe = Join-Path $root "scratch\build\PS2Recomp_d09ce14_dev_ninja\ps2xRuntime\ps2EntryRunner.exe"
+if (Test-Path -LiteralPath $devExe) {
+    $slugDefaultDev = "test_ggpo_battle_visual_default_dev_$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+    & pwsh -NoProfile -File $script -DryRun -Slug $slugDefaultDev -ExePath $devExe *> $null
+    Assert ($LASTEXITCODE -ne 0) "default dev exe remains blocked"
+    $slugDev = "test_ggpo_battle_visual_dev_$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+    & pwsh -NoProfile -File $script -DryRun -Slug $slugDev -ExePath $devExe -DevExe *> $null
+    Assert ($LASTEXITCODE -eq 0) "explicit DevExe dryrun passes"
+    $devManifestPath = Join-Path $root "evidence\$slugDev\manifest.json"
+    if (Test-Path -LiteralPath $devManifestPath) {
+        $dm = Get-Content -LiteralPath $devManifestPath -Raw | ConvertFrom-Json
+        Assert ($dm.dev_exe -eq $true) "manifest records explicit DevExe"
+    }
+} else {
+    Write-Output "SKIP: d09ce14 dev exe not present ($devExe)"
+}
+$scriptText = Get-Content -LiteralPath $script -Raw
+Assert ($scriptText.Contains('if ($DevExe) { $argList += "-DevExe" }')) "DevExe propagated to seat launch"
+Assert ($scriptText.Contains('$loopEndFound = $false')) "missing loop end is tracked"
+Assert ($scriptText.Contains('$captures.Count -gt 0')) "zero captures fail seat judgment"
+Assert ($scriptText.Contains('loop_end_found = $loopEndFound')) "summary records loop end presence"
+Assert ($scriptText.Contains('$pwshExe = (Get-Process -Id $PID).Path')) "uses current PowerShell executable path"
+Assert ($scriptText.Contains('Start-Process -FilePath $pwshExe')) "seat launch does not require pwsh on PATH"
+Assert ($scriptText.Contains('& $pwshExe -NoProfile -File')) "visual gate uses current PowerShell executable path"
+Assert ($scriptText.Contains('Get-Command kilo-ntfy-send.ps1')) "ntfy resolves the canonical PS1 sender"
+
 # 3. capture-list validation rejects
 & pwsh -NoProfile -File $script -DryRun -Slug "test_bad_capture_1" -CaptureFrames "6000,4500,9000" *> $null
 Assert ($LASTEXITCODE -ne 0) "reject non-increasing capture list"
@@ -43,15 +69,51 @@ Assert ($LASTEXITCODE -ne 0) "reject capture list without menu frame"
 & pwsh -NoProfile -File $script -DryRun -Slug "test_bad_capture_3" -CaptureFrames "4500,6600,7000" *> $null
 Assert ($LASTEXITCODE -ne 0) "reject capture list without final frame"
 
-# 4. NtfyOnly: a 429 on the primary server must not terminate the wrapper
-$slugNtfy = "test_ggpo_battle_visual_ntfy_$([guid]::NewGuid().ToString('N').Substring(0, 8))"
-& pwsh -NoProfile -File $script -NtfyOnly -Slug $slugNtfy *> $null
-Assert ($LASTEXITCODE -eq 0) "ntfyonly exit 0 despite primary-server 429"
-$ntfyPath = Join-Path $root "evidence\$slugNtfy\ntfy_result.json"
-Assert (Test-Path -LiteralPath $ntfyPath) "ntfyonly ntfy_result.json exists"
-if (Test-Path -LiteralPath $ntfyPath) {
-    $nr = Get-Content -LiteralPath $ntfyPath -Raw | ConvertFrom-Json
-    Assert ($nr.sent -eq $true) "ntfyonly sent via fallback (server=$($nr.server))"
+$slugNtfyDefault = "test_ggpo_battle_visual_ntfy_default_$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+& pwsh -NoProfile -File $script -NtfyOnly -Slug $slugNtfyDefault *> $null
+Assert ($LASTEXITCODE -eq 0) "default NtfyOnly exit 0"
+$defaultNtfyPath = Join-Path $root "evidence\$slugNtfyDefault\ntfy_result.json"
+Assert (Test-Path -LiteralPath $defaultNtfyPath) "default NtfyOnly result exists"
+if (Test-Path -LiteralPath $defaultNtfyPath) {
+    $nr = Get-Content -LiteralPath $defaultNtfyPath -Raw | ConvertFrom-Json
+    Assert ($nr.sent -eq $false -and $nr.attempts -eq 0 -and $nr.priority -eq 3) "default NtfyOnly does not send"
+}
+
+$mockDir = Join-Path $env:TEMP "ggpo_ntfy_mock_$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+$mockLog = Join-Path $mockDir "calls.jsonl"
+$mockScript = Join-Path $mockDir "kilo-ntfy-send.ps1"
+New-Item -ItemType Directory -Path $mockDir -Force | Out-Null
+@'
+param([string]$Message, [int]$Priority, [string]$Server)
+[ordered]@{ message = $Message; priority = $Priority; server = $Server } | ConvertTo-Json -Compress | Add-Content -LiteralPath $env:PS2X_TEST_NTFY_LOG -Encoding utf8
+exit 0
+'@ | Set-Content -LiteralPath $mockScript -Encoding utf8
+$oldPath = $env:PATH
+$oldNtfyLog = $env:PS2X_TEST_NTFY_LOG
+$env:PATH = "$mockDir;$oldPath"
+$env:PS2X_TEST_NTFY_LOG = $mockLog
+$slugNtfyExplicit = "test_ggpo_battle_visual_ntfy_explicit_$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+try {
+    & pwsh -NoProfile -File $script -NotifyUser -NtfyOnly -Slug $slugNtfyExplicit *> $null
+    Assert ($LASTEXITCODE -eq 0) "explicit NotifyUserOnly exit 0"
+    $calls = @(Get-Content -LiteralPath $mockLog -ErrorAction SilentlyContinue)
+    Assert ($calls.Count -eq 1) "explicit NotifyUser makes one call"
+    if ($calls.Count -eq 1) {
+        $call = $calls[0] | ConvertFrom-Json
+        Assert ($call.priority -eq 3) "explicit NotifyUser uses Priority 3"
+    }
+} finally {
+    $env:PATH = $oldPath
+    $env:PS2X_TEST_NTFY_LOG = $oldNtfyLog
+}
+
+$slugNtfySuppressed = "test_ggpo_battle_visual_ntfy_suppressed_$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+& pwsh -NoProfile -File $script -NotifyUser -NoNtfy -NtfyOnly -Slug $slugNtfySuppressed *> $null
+Assert ($LASTEXITCODE -eq 0) "NoNtfy suppression exit 0"
+$suppressedNtfyPath = Join-Path $root "evidence\$slugNtfySuppressed\ntfy_result.json"
+if (Test-Path -LiteralPath $suppressedNtfyPath) {
+    $nr = Get-Content -LiteralPath $suppressedNtfyPath -Raw | ConvertFrom-Json
+    Assert ($nr.sent -eq $false -and $nr.attempts -eq 0) "NoNtfy overrides explicit NotifyUser"
 }
 
 # 5. existing evidence dir aborts (no overwrite)

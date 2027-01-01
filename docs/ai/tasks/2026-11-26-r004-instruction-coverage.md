@@ -2,7 +2,7 @@
 
 **Status**: 進行中（diag128で0x1fb5f0 apply/run完了。terminal 0x1fb510、vblank30700横ばい、candidate loop飽和維持）
 **Date**: 2026-11-26
-**Next Action**: Ninjaベンチマークを優先。Main候補0x1fb510は機械的applyせずdispatch機構解析の証拠として保持。
+**Next Action**: R004 dispatch candidate loop（docs/ai/reference/r004-dispatch-candidate-loop.md）に従いdynamic entry供給の観測を継続。Ninjaベンチマークは完了済みのため次アクションから外す
 
 ## 意図 / 背景
 

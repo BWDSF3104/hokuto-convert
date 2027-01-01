@@ -2,7 +2,7 @@
 
 **Status**: 進行中
 **Date**: 2026-12-08
-**Next Action**: Phase 3 GGPO 設計最終化（2026-12-08）: §12.6 原作入力挙動決定記録済み（PCSX2 実測不要・忠実再コンパイルコードで決定・§11 更新）。save-scope 要確定3件 §12.1 最終化済み・コード grounding 確認（GS=gs_frontend GSTransferCommand+FIFO・VU0=rdram boot 読込・dlmalloc=RAM 制御 block）。残存検証（GS in-flight packet・VU0 マイクロ書き換え）は desync 検出＝rollback 実装依存（実装ゲート・未検証・推測せず）。FPU/VU 完了（0c807a2）・frame-delay 実装ゲート。GGPO 設計最終化は実装ゲート項目除き完了。
+**Next Action**: 設計最終化は実装ゲート項目除き完了済み。残存検証はrollback実装依存のため、Phase 06実装開始指示まで保留
 
 ## 意図 / 背景
 

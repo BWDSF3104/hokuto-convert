@@ -25,6 +25,9 @@ param(
     [string[]]$ScriptArguments = @(),
     [string]$Root = "",
     [string]$IndexScript = "",
+    [string]$EvidenceDir = "",
+    [string]$EvidenceRoot = "",
+    [string]$EvidenceSlug = "",
     [switch]$Help
 )
 
@@ -56,10 +59,31 @@ if (-not (Test-Path -LiteralPath $indexFull -PathType Leaf)) {
     Write-Output "artifact-index-wrapper: index script missing: $indexFull"
     exit 2
 }
+if ($EvidenceRoot -and -not $EvidenceSlug) {
+    Write-Output "artifact-index-wrapper: -EvidenceSlug is required with -EvidenceRoot"
+    exit 2
+}
 $pwshExe = (Get-Process -Id $PID).Path
 & $pwshExe -NoProfile -File $scriptFull @ScriptArguments
 $runExit = $LASTEXITCODE
-& python $indexFull --root $root
+$refreshFull = Join-Path $PSScriptRoot "refresh_artifact_index.ps1"
+if (-not (Test-Path -LiteralPath $refreshFull -PathType Leaf)) {
+    Write-Output "artifact-index-wrapper: refresh script missing: $refreshFull"
+    exit 2
+}
+$evidenceSource = ""
+if ($EvidenceDir) {
+    $evidenceSource = if ([System.IO.Path]::IsPathRooted($EvidenceDir)) { $EvidenceDir } else { Join-Path $root $EvidenceDir }
+} elseif ($EvidenceRoot -and $EvidenceSlug) {
+    $evidenceRootFull = if ([System.IO.Path]::IsPathRooted($EvidenceRoot)) { $EvidenceRoot } else { Join-Path $root $EvidenceRoot }
+    $evidenceSource = Join-Path $evidenceRootFull $EvidenceSlug
+} elseif ($EvidenceSlug) {
+    $evidenceSource = Join-Path $root (Join-Path "evidence" $EvidenceSlug)
+}
+$refreshArgs = @("-NoProfile", "-File", $refreshFull, "-Root", $root, "-IndexScript", $indexFull)
+if ($evidenceSource) { $refreshArgs += @("-EvidenceDir", $evidenceSource) }
+if ($EvidenceSlug) { $refreshArgs += @("-EvidenceSlug", $EvidenceSlug) }
+& $pwshExe @refreshArgs
 $indexExit = $LASTEXITCODE
 if ($indexExit -ne 0) {
     Write-Output "artifact-index-wrapper: index refresh failed exit=$indexExit"

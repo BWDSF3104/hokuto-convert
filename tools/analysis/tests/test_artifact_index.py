@@ -10,6 +10,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[3]
 SCRIPT = REPO / "tools" / "analysis" / "artifact_index.py"
 WRAPPER = REPO / "tools" / "run" / "run_with_artifact_index.ps1"
+REFRESH = REPO / "tools" / "run" / "refresh_artifact_index.ps1"
 
 
 def write(path, text):
@@ -119,3 +120,35 @@ def test_completion_wrapper_refreshes_index_and_preserves_inner_exit(tmp_path):
         )
         assert result.returncode == exit_code, result.stdout + result.stderr
         assert (tmp_path / "docs" / "ai" / "artifact-index.jsonl").is_file()
+
+
+def run_refresh(root, *args):
+    return subprocess.run(
+        [
+            "pwsh", "-NoProfile", "-File", str(REFRESH),
+            "-Root", str(root), "-IndexScript", str(SCRIPT), *args,
+        ],
+        capture_output=True,
+        text=True,
+        errors="replace",
+    )
+
+
+def test_refresh_copies_external_evidence_and_refuses_overwrite(tmp_path):
+    root = tmp_path / "root"
+    source = tmp_path / "remote" / "slug"
+    root.mkdir()
+    write(source / "manifest.json", json.dumps({"slug": "slug", "mode": "single", "judgment": "normal"}))
+    write(source / "summary.txt", "mode=single\njudgment=normal\n")
+    write(source / "seat1" / "capture_f4500.png", "png")
+    result = run_refresh(root, "-EvidenceDir", str(source), "-EvidenceSlug", "slug")
+    assert result.returncode == 0, result.stdout + result.stderr
+    destination = root / "evidence" / "slug"
+    assert (destination / "manifest.json").is_file()
+    assert (destination / "seat1" / "capture_f4500.png").is_file()
+    records = [json.loads(line) for line in (root / "docs" / "ai" / "artifact-index.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert any(record.get("slug") == "slug" for record in records)
+    before = (destination / "manifest.json").read_bytes()
+    second = run_refresh(root, "-EvidenceDir", str(source), "-EvidenceSlug", "slug")
+    assert second.returncode != 0
+    assert (destination / "manifest.json").read_bytes() == before

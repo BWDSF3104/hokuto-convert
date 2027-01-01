@@ -1,5 +1,5 @@
 **Status**: 進行中（diag128で0x1fb5f0 apply/run完了。terminal 0x1fb510、vblank30700横ばい、DriveReview Stage3 grouping完了）
-**Next Action**: Ninjaベンチマーク後にStage3項目5ビルド。Mainは機構解析へ移行。
+**Next Action**: R004 dispatch candidate loop（docs/ai/reference/r004-dispatch-candidate-loop.md）に従いdynamic entry供給の観測を継続。Stage3/Ninjaベンチマークは完了済みのため次アクションから外す
 **Date**: 2026-11-29
 **Origin**: remote received
 **Source**: 2026-11-29-hokuto-research-shiteki.md
