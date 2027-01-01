@@ -3587,5 +3587,18 @@
     "artifacts": [
       "scratch\\build\\release_ltcg_replay\\ps2EntryRunner.exe"
     ]
+  },
+  "unified-release-ltcg-judge-114-reconf": {
+    "workRoot": "C:\\Build\\HokutoConvert",
+    "runOnly": false,
+    "jobIsolation": false,
+    "buildDir": "scratch\\build\\PS2Recomp_unified_release_ltcg_114",
+    "configureCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File tools\\build\\vs_main_release_ltcg.ps1 -Mode configure -BuildDir scratch\\build\\PS2Recomp_unified_release_ltcg_114",
+    "buildCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File tools\\build\\vs_main_release_ltcg.ps1 -Mode configure -BuildDir scratch\\build\\PS2Recomp_unified_release_ltcg_114 && powershell -NoProfile -ExecutionPolicy Bypass -File tools\\build\\vs_main_release_ltcg.ps1 -Mode build -BuildDir scratch\\build\\PS2Recomp_unified_release_ltcg_114 -Slug main_release_ltcg_114_build",
+    "artifacts": [
+      "scratch\\build\\PS2Recomp_unified_release_ltcg_114\\ps2xRuntime\\Release\\ps2EntryRunner.exe",
+      "scratch\\build\\PS2Recomp_unified_release_ltcg_114\\ps2xRuntime\\Release\\ps2EntryRunner.manifest.json",
+      "build-manifests\\main_release_ltcg_114_build.json"
+    ]
   }
 }
