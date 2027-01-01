@@ -1,6 +1,7 @@
 # NAT 外部テスト手順（STUN+MQTT・1枚・未実施）
 
 **状態**: 実 NAT 未実施。loopback/LAN の結果を実 NAT の証跡としない。
+**前提**: gate PASS まで実施しない（2027-01-01 ユーザー指示）。現在の到達点は settled capture 判定 FAIL 30件（表示正常、記録 `2026-12-31-settled-capture-judge-result.md`）。
 **正典**: `docs/ai/decisions/2026-12-29-nat-stun-mqtt-design.md`、接続コード単体確認 `docs/ai/decisions/2026-12-29-nat-connection-code-unit-check.md`。
 **旧手順**: `docs/ai/reference/nat-external-test-prep.md` は仲介サーバ/relay 前提で superseded。本手順は STUN+MQTT 前提のみ。
 

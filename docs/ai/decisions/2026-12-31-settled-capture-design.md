@@ -43,6 +43,22 @@ Settled (re-sim) captures agree between runs; reference divergence
 disappears. Changed condition: capture tagging and comparison criterion
 only. Gate adoption/tagging remain user decisions.
 
+## Refutation (2027-01-01, user decision A verification)
+The "snapshot reads before GS raster completion" hypothesis does not
+hold in the code:
+- `pcsx2gs::snapshot()` enqueues a Snapshot work item and waits on
+  `m_cv` until `m_snapshotDone` (gs_pcsx2_backend.cpp:326).
+- The worker processes `m_queue` strictly FIFO (`pop_front`, line 521),
+  so all GIF work submitted before the snapshot is processed first.
+  Snapshot therefore already waits for GS raster completion of queued
+  work; an additional completion wait would be a no-op.
+- Empirically, both sides' final captures for divergent frames (e.g.
+  f8394, f8334) were `resim=true`, yet the images differ (judge shows
+  Counter Hit, ref shows idle). The divergence is in the game state at
+  that tick (input history / hold-queue timing), not in raster timing.
+No GS-completion-wait implementation was made. Reference comparison at
+fixed frame numbers remains fragile for live P2P.
+
 ## Build (2027-01-01)
 .114 precheck failed twice (recording-active); heavy runner aborted
 (`no_start_task`); normal .104 build succeeded after a short build-dir
