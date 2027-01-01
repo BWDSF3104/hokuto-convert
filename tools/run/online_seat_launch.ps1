@@ -101,6 +101,8 @@ param(
     [int]$InputDelayFrames = 0, # PS2X_ONLINE_INPUT_DELAY_FRAMES (default 0 = off;
                                # shifts this seat's script input by N frames so
                                # the peer seat rolls back by up to N frames)
+    [int]$WindowX = -1,             # PS2X_WINDOW_X override (-1 = seat default: seat1=0, seat2=660)
+    [int]$WindowY = -1,             # PS2X_WINDOW_Y override (-1 = 0)
     [int]$RemoteInputHoldFrames = 0 # PS2X_GGPO_REMOTE_INPUT_HOLD_FRAMES (default 0
                                # = off; forward path holds the remote slot's
                                # input N frames before feeding it to step())
@@ -184,9 +186,10 @@ if ($NoNav) {
 } elseif ($NavValue) {
     $envMap["PS2X_ONLINE_NAV"] = $NavValue
 }
-$winX = if ($Seat -eq 1) { 0 } else { 660 }
+$winX = if ($WindowX -ge 0) { $WindowX } elseif ($Seat -eq 1) { 0 } else { 660 }
+$winY = if ($WindowY -ge 0) { $WindowY } else { 0 }
 $envMap["PS2X_WINDOW_X"] = "$winX"
-$envMap["PS2X_WINDOW_Y"] = "0"
+$envMap["PS2X_WINDOW_Y"] = "$winY"
 if ($McSyncDiag) {
     # Idle sceMcSync(-1) aggregate counter (MemoryCard.cpp); guest loading abort-path probe.
     $envMap["PS2X_MC_SYNC_DIAG"] = "1"
