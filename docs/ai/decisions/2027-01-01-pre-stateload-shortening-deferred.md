@@ -3,6 +3,11 @@
 ## Status
 Deferred after the replay-offset gate PASS. The live VS2P main line takes
 precedence; this item does not change current gate conditions.
+Priority lowered 2027-01-01 (user): the saving is only a few minutes of
+replay execution, and touching load timing carries verification cost
+from past drift/blackout history that may not pay off. Keep it as a
+record-only deferred item for spare time after the main line
+(tagging, external NAT preparation/execution).
 
 ## Candidates and risks
 - Earlier StateLoad: `PS2X_STATE_LOAD_AT=0` loads before the first step,
