@@ -61,6 +61,10 @@ def main() -> int:
     ap.add_argument("-Trace", required=True, help="confirmed-input trace file")
     ap.add_argument("-P1Out", required=True, help="P1 script output path")
     ap.add_argument("-P2Out", required=True, help="P2 script output path")
+    ap.add_argument("-Offset", type=int, default=0,
+                    help="frame offset added to trace frames (GGPO frame -> local frame)")
+    ap.add_argument("-BaseP1", default=None, help="base script file for frames below Offset")
+    ap.add_argument("-BaseP2", default=None, help="base script file for frames below Offset")
     args = ap.parse_args()
 
     forward: dict[int, tuple[int, int]] = {}
@@ -78,13 +82,32 @@ def main() -> int:
 
     merged = dict(forward)
     merged.update(confirmed)
-    p1 = {f: v[0] for f, v in merged.items()}
-    p2 = {f: v[1] for f, v in merged.items()}
+    p1 = {f + args.Offset: v[0] for f, v in merged.items()}
+    p2 = {f + args.Offset: v[1] for f, v in merged.items()}
+    # Pre-session frames (< Offset) come from the base mash scripts,
+    # clipped to the Offset boundary.
+    def clip_base(path: str) -> str:
+        if not path:
+            return ""
+        kept = []
+        for item in open(path, encoding="utf-8").read().strip().split("|"):
+            if not item:
+                continue
+            head, _, _ = item.partition("@")
+            try:
+                st, en = (int(x) for x in head.split(":"))
+            except ValueError:
+                continue
+            if en <= args.Offset:
+                kept.append(item)
+        return "|".join(kept)
+    p1_text = "|".join([t for t in (clip_base(args.BaseP1), ranges_for(p1)) if t])
+    p2_text = "|".join([t for t in (clip_base(args.BaseP2), ranges_for(p2)) if t])
     with open(args.P1Out, "w", encoding="utf-8") as fh:
-        fh.write(ranges_for(p1))
+        fh.write(p1_text)
     with open(args.P2Out, "w", encoding="utf-8") as fh:
-        fh.write(ranges_for(p2))
-    print(f"frames={len(merged)} confirmed={len(confirmed)} forward_only={len(merged) - len(confirmed)}")
+        fh.write(p2_text)
+    print(f"frames={len(merged)} confirmed={len(confirmed)} forward_only={len(merged) - len(confirmed)} offset={args.Offset}")
     return 0
 
 
