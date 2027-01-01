@@ -39,7 +39,14 @@ param(
     # Normal-time reference evidence dir (same scenes, e.g. r3/r9). Every
     # capture is compared against the reference capture of the same
     # seat+frame; without a reference, the gate cannot PASS.
-    [string]$ReferenceDir = ""
+    [string]$ReferenceDir = "",
+    # Replay evidence dir (deterministic replay of the confirmed-input
+    # trace). When supplied, reference comparison runs on replay
+    # captures (judge replay vs reference replay) instead of live
+    # captures, because live presentation is timing-dependent (rollback
+    # correction timing). Live captures still get nonblack/hash checks
+    # and bracket/depth checks from the live err logs.
+    [string]$ReplayDir = ""
 )
 $ErrorActionPreference = "Stop"
 if (-not [System.IO.Path]::IsPathRooted($EvidenceDir)) {
@@ -232,32 +239,49 @@ if ($manifest -and $summary) {
                 # "normal". Compare against the normal-time reference capture
                 # of the same seat+frame; missing reference or gross
                 # divergence (mean_lum, black_ratio, colors) fails.
-                # Settled-only comparison (2027-01-01): compare only when
-                # the final capture of this frame was taken during rollback
-                # re-simulation on BOTH sides (resim=true). Forward captures
-                # may show a provisional state a later rollback rewrites.
-                # Skipped pairs are not failures, but the settled-comparison
-                # count is checked after the seat loop (minimum prevents
-                # hollow pass).
-                $capFrame = 0
-                if ($cap.name -match '^capture_f(\d+)\.png$') { $capFrame = [int]$Matches[1] }
-                $evSettled = ($evTags.ContainsKey($capFrame)) -and ([bool]$evTags[$capFrame].resim)
-                $refSettled = ($refTags.ContainsKey($capFrame)) -and ([bool]$refTags[$capFrame].resim)
+                # Reference comparison. With -ReplayDir, compare replay
+                # captures (deterministic replay of the confirmed-input
+                # trace) instead of live captures: live presentation is
+                # timing-dependent (rollback correction timing), replay
+                # presentation is deterministic. Without -ReplayDir,
+                # compare only settled (resim) live captures.
                 if ([string]::IsNullOrWhiteSpace($ReferenceDir)) {
                     Add-Check "seat${seat}-reference:$($cap.name)" $false "no -ReferenceDir supplied; reference comparison required"
-                } elseif (-not $evSettled -or -not $refSettled) {
-                    # Not a settled-settled pair: no comparison.
-                } else {
-                    $script:confirmedComparisons++
+                } elseif (-not [string]::IsNullOrWhiteSpace($ReplayDir)) {
+                    $replayFile = Join-Path (Join-Path $ReplayDir "seat$seat") $cap.name
                     $refFile = Join-Path (Join-Path $ReferenceDir "seat$seat") $cap.name
-                    if (-not (Test-Path -LiteralPath $refFile)) {
-                        Add-Check "seat${seat}-reference:$($cap.name)" $false "reference capture missing: $refFile"
+                    if (-not (Test-Path -LiteralPath $replayFile)) {
+                        Add-Check "seat${seat}-reference:$($cap.name)" $false "replay capture missing: $replayFile"
+                    } elseif (-not (Test-Path -LiteralPath $refFile)) {
+                        Add-Check "seat${seat}-reference:$($cap.name)" $false "reference replay capture missing: $refFile"
                     } else {
+                        $script:confirmedComparisons++
+                        $rpStats = Get-PngStats $replayFile
                         $refStats = Get-PngStats $refFile
-                        $lumOk = [Math]::Abs($stats.mean_lum - $refStats.mean_lum) -le 20
-                        $blackOk = [Math]::Abs($stats.black_ratio - $refStats.black_ratio) -le 0.2
-                        $colorOk = ($stats.distinct_colors -ge [int]($refStats.distinct_colors / 2)) -and ($stats.distinct_colors -le [int]($refStats.distinct_colors * 2 + 16))
-                        Add-Check "seat${seat}-reference:$($cap.name)" ($lumOk -and $blackOk -and $colorOk) "settled(resim) vs reference mean_lum=$($refStats.mean_lum) black_ratio=$($refStats.black_ratio) colors=$($refStats.distinct_colors)"
+                        $lumOk = [Math]::Abs($rpStats.mean_lum - $refStats.mean_lum) -le 20
+                        $blackOk = [Math]::Abs($rpStats.black_ratio - $refStats.black_ratio) -le 0.2
+                        $colorOk = ($rpStats.distinct_colors -ge [int]($refStats.distinct_colors / 2)) -and ($rpStats.distinct_colors -le [int]($refStats.distinct_colors * 2 + 16))
+                        Add-Check "seat${seat}-reference:$($cap.name)" ($lumOk -and $blackOk -and $colorOk) "replay vs reference mean_lum=$($refStats.mean_lum) black_ratio=$($refStats.black_ratio) colors=$($refStats.distinct_colors)"
+                    }
+                } else {
+                    $capFrame = 0
+                    if ($cap.name -match '^capture_f(\d+)\.png$') { $capFrame = [int]$Matches[1] }
+                    $evSettled = ($evTags.ContainsKey($capFrame)) -and ([bool]$evTags[$capFrame].resim)
+                    $refSettled = ($refTags.ContainsKey($capFrame)) -and ([bool]$refTags[$capFrame].resim)
+                    if (-not $evSettled -or -not $refSettled) {
+                        # Not a settled-settled pair: no comparison.
+                    } else {
+                        $script:confirmedComparisons++
+                        $refFile = Join-Path (Join-Path $ReferenceDir "seat$seat") $cap.name
+                        if (-not (Test-Path -LiteralPath $refFile)) {
+                            Add-Check "seat${seat}-reference:$($cap.name)" $false "reference capture missing: $refFile"
+                        } else {
+                            $refStats = Get-PngStats $refFile
+                            $lumOk = [Math]::Abs($stats.mean_lum - $refStats.mean_lum) -le 20
+                            $blackOk = [Math]::Abs($stats.black_ratio - $refStats.black_ratio) -le 0.2
+                            $colorOk = ($stats.distinct_colors -ge [int]($refStats.distinct_colors / 2)) -and ($stats.distinct_colors -le [int]($refStats.distinct_colors * 2 + 16))
+                            Add-Check "seat${seat}-reference:$($cap.name)" ($lumOk -and $blackOk -and $colorOk) "settled(resim) vs reference mean_lum=$($refStats.mean_lum) black_ratio=$($refStats.black_ratio) colors=$($refStats.distinct_colors)"
+                        }
                     }
                 }
             }
@@ -356,12 +380,11 @@ if ($manifest -and $summary) {
         $seatInfo[$seat] = [ordered]@{ seat = $seat; session_frame = $sessionFrame; loop_end_frames = $loopFrames; inBattle = $inBattle; ggpo_event_1003 = $ggpo1003; rollback_events = $rollbackEvents; max_depth_event = $maxDepthEvent; capture_frames = $seatCapFrames; captures = if ($seatEntry) { @($seatEntry.captures) } else { @() } }
     }
     Add-Check "any-seat-rollback-log" ($script:anyRollbackSeats.Count -ge 1) "seats with [ggpo:rollback] lines: $($script:anyRollbackSeats -join ',')"
-    # Settled minimum (2027-01-01): settled-settled (resim) reference
-    # comparisons must cover at least max(10, 10% of capture points).
-    # Basis: the dense window holds 201 of 207 points and rollback
-    # re-simulation covers most of it in P2P runs; the floor prevents a
-    # hollow pass when few captures are settled or tags are missing
-    # (missing tags count as unsettled).
+    # Comparison minimum (2027-01-01): reference comparisons (settled
+    # pairs, or all replay pairs with -ReplayDir) must cover at least
+    # max(10, 10% of capture points). Basis: the dense window holds 201
+    # of 207 points; the floor prevents a hollow pass when few
+    # comparisons are possible or tags are missing.
     $minConfirmed = [Math]::Max(10, [int][Math]::Ceiling($captureFrames.Count * 0.10))
     Add-Check "confirmed-comparison-count" ($script:confirmedComparisons -ge $minConfirmed) "settled(resim) reference comparisons=$($script:confirmedComparisons) minimum=$minConfirmed (capture points=$($captureFrames.Count))"
     Add-Check "any-seat-strict-bracket" ($script:strictBracketSeats.Count -ge 1) "seats with strictly bracketed max-depth post-session rollback: $($script:strictBracketSeats -join ',')"
