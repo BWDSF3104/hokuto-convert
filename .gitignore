@@ -43,3 +43,14 @@ vendor/**/ps2xRuntime/src/runner/ps2_recompiled_functions.cpp
 # 実行時生成
 imgui.ini
 vendor/**/third_party/
+
+# 生成物（再生成可・証跡ではない）
+synclogs/
+logs/
+runner_config/watch/*.watch.json
+runner_config/harvest/
+docs/ai/launch-attempts.jsonl
+/*.obj
+/*.exe
+/*.log
+*.bak-*
