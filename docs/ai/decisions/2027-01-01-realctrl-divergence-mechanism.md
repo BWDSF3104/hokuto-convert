@@ -9,12 +9,16 @@
 - First final confirmed-input divergence: frame 5116.
   seat1 in0=0xffdf (RIGHT pressed locally), seat2 in0=0xffff.
 - Final input divergence spans 622 frames (5116-6862).
-- Root cause: seat1's HID input is applied locally one frame
-  earlier than it is sent to the peer. `sent != in0` on 506
-  frames (seat2: only 8 boot frames). Example: frame 5108
-  sent=0xffdf while local in0=0xffff; frame 5116 sent=0xffff
-  while local in0=0xffdf. seat1 never rolls back (0 rollbacks),
-  so the one-frame offset never converges.
+- Root cause (corrected direction, measured): seat1 sends the
+  HID input at frame N but applies it locally at frame N+8
+  (exactly FrameDelay). `sent[N] == in0[N+8]` holds on all 506
+  mismatch frames (sent != in0; seat2: only 8 boot frames).
+  Example: frame 5108 sent=0xffdf, local in0 becomes 0xffdf at
+  frame 5116. seat2 applies the sent value at frame N while
+  seat1 applies it at N+8, so the two states diverge by
+  FrameDelay permanently. seat1 never rolls back (0 rollbacks).
+  Earlier wording ("applied locally one frame earlier than sent")
+  was wrong and is corrected here.
 - seat2 rolled back at loaded=5116 (depth 3) but its forward
   [ggpo:seat] entries are prediction-only; final checksums
   diverge for all frames >= 4200 (2664 frames), though per-frame
