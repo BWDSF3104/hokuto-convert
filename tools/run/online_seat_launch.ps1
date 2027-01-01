@@ -49,7 +49,7 @@ param(
     # onlineLocalButtons; seat-based port seat1->0/seat2->1). "script" (or any
     # other value) = synthetic side (script > nav > released) and the seat
     # never opens a pad device. Empty = env unset (runner default = synthetic).
-    [ValidateSet("", "hid", "script")]
+    [ValidateSet("", "hid", "script", "virtual")]
     [string]$LocalInput = "",
     [string]$PadVidPid = "",        # PS2X_PAD_CONTROLLER_VID_PID (e.g. 054C:0DF2 = DualSense Edge); empty = unset
     [switch]$InputLog,              # PS2X_ONLINE_INPUT_LOG=1 (script edges + state-checksum + rollback + peer-stats; peer-stats buffered since vendor f322610)
@@ -63,6 +63,8 @@ param(
     [int]$PhaseAggMs = 0,           # PS2X_PHASE_TIMING_AGG_MS (>0 = window-aggregated lines; 0 = unset/per-frame)
     [string]$InputScript = "",      # PS2X_ONLINE_INPUT (inline per-seat frame-locked script; start:end@NAME|...)
     [string]$InputScriptFile = "",  # PS2X_ONLINE_INPUT_FILE (script file path; takes precedence over inline)
+    [string]$VirtualInputFile = "", # PS2X_ONLINE_VIRTUAL_INPUT_FILE (virtual input through the HID sampling path; LocalInput=virtual)
+    [string]$VirtualInput = "",     # PS2X_ONLINE_VIRTUAL_INPUT (inline virtual input; LocalInput=virtual)
     [string]$InputP2 = "",          # PS2X_ONLINE_INPUT_P2 (LOCAL-phase P2 script events, inline only)
     # Charselect snapshot dump/load + session-at policy (Phase B verification,
     # decisions/2026-12-15). 0/empty = unset = unchanged behavior.
@@ -243,6 +245,12 @@ if ($InputScript) {
 }
 if ($InputScriptFile) {
     $envMap["PS2X_ONLINE_INPUT_FILE"] = $InputScriptFile
+}
+if ($VirtualInputFile) {
+    $envMap["PS2X_ONLINE_VIRTUAL_INPUT_FILE"] = $VirtualInputFile
+}
+if ($VirtualInput) {
+    $envMap["PS2X_ONLINE_VIRTUAL_INPUT"] = $VirtualInput
 }
 if ($InputP2) {
     $envMap["PS2X_ONLINE_INPUT_P2"] = $InputP2
