@@ -45,13 +45,16 @@ New-NetFirewallRule -DisplayName "GGPO Runner UDP 25500-25501 Inbound" -Directio
 ## 一手順（正典コマンド）
 
 ```text
-# 検証・記録用: background_build 経由（turn を保持しない・終了通知あり）
-pwsh -NoProfile -File "S:\Documents\Kilo_Commons\Common_Operations\scripts\background_build.ps1" start online_battle_<slug> -Command "pwsh -NoProfile -File tools/run/online_battle_start.ps1 -TargetFrames 8000" -Workdir "S:\Documents\Kilo_Commons\HokutoConvert" -OutputDir scratch
+# 検証・記録用: 単一投入入口 launch_job 経由（投入前機械検証＋background_build・turn を保持しない・終了通知あり）
+pwsh -NoProfile -File tools/run/launch_job.ps1 -Slug online_battle_<slug> -Script tools/run/online_battle_start.ps1 -ScriptArguments @("-TargetFrames", "8000")
 
 # 速い疎通確認（~1.5分・battle entry 6501 を越えて 8000 まで。TargetFrames < 6501 では
 # battle に到達せず session established が出ないため FAIL になる — 最小実効値は ~7000）
-... -Command "pwsh -NoProfile -File tools/run/online_battle_start.ps1 -TargetFrames 8000 -PortBase 25600" ...
+pwsh -NoProfile -File tools/run/launch_job.ps1 -Slug online_battle_<slug> -Script tools/run/online_battle_start.ps1 -ScriptArguments @("-TargetFrames", "8000", "-PortBase", "25600")
 ```
+
+直接 `background_build.ps1 start` を呼ぶ経路は廃止（2026-12-24・
+`docs/ai/rules/visual-gate-and-checkpoint-rule.md`）。
 
 直接実行も可（フォアグラウンドで ~1分（TargetFrames 8000）〜 ~16分（150000）):
 

@@ -57,3 +57,14 @@ depth 4・8 の両方を確認すること（1 組だけではゲート PASS と
 - 異常時は画像と再現条件（exe vendor head・env・tick）を添える。
 - 既存の数値ゲート（harness delta/full・2-seat 決定論）は
   画面確認ゲートの代替にならない。
+
+## 今後の evidence 取得の必須記録
+
+- `tools/run/ggpo_battle_evidence_run.ps1` で取得する新規 evidence は、
+  manifest にモード・判定・ソースcommit/date・exe・capture条件・seat構成・
+  入力を明示する。フォルダ直下に `summary.txt` と `contact_sheet.png` を必ず
+  残し、基本15枚のサムネ一覧を添える。
+- 比較する系統では capture frames／count／method、入力、target_frames を
+  同一にする。異なる点は推測せず manifest に明記する。
+- 画像はメインセッションで直接Readし、サムネ一覧だけで正常判定しない。
+  既存 evidence は変更せず、新しい明示欄・要約は新規取得分のみに適用する。

@@ -36,3 +36,7 @@
 
 - `docs/ai/tasks/archive/2026-12-02-drivereview-stage3-split-compare.md` 項目5 進捗記録
 - 原因側（head ブロック欠落）は task 記録と backlog へ記録（パイプライン恒久課題）
+
+## 解決記録（2026-12-27）
+- 現行の完了判定ルール（ログ末尾＋成果物の更新日時・サイズ・終了コードの併合、bg-build-notify v2.6 の log-stall 検知）で運用上は supersede 済み。exit 行単独での完了判定は恒久禁止。
+- 状態: 解決済み（archive へ移動）

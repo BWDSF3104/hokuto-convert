@@ -55,6 +55,27 @@ Proves: display non-black + rollback bracket correctness. Loses: any cross-run s
 
 Seat1 is the local host: peer input confirms immediately, so post-session rollbacks are rare (judge 2 events, ref 0, r15 0). Judge events are at loaded 7358/7373 — outside the dense capture window (8300-8500) and outside sparse points (1000, 3000, 4500, 6000, 13700, 13990), so strict bracket (capture at loaded-1 and in (loaded, lastSaved]) is structurally impossible for these events regardless of gate wording. The any-seat bracket check (seat2 passes) already covers this; the per-seat seat1 check is the only failure of this kind in vs2p_latest_114.
 
+## Appendix: seat1 bracket / depth7 option numbers (2027-01-01, existing evidence)
+
+Simulated from surviving seat err logs with the gate's strict-bracket rule
+(capture at loaded-1 and in (loaded, lastSaved] or lastSaved+1, post-session
+= loaded > E=5505):
+
+- depth>=7 anywhere vs post-session only: vs2p_latest_114 seat2 has 9
+  depth>=7 events, all pre-session (post-session: 0). r15 seat2 has 278
+  anywhere / 107 post-session. r10 seat2: 1 anywhere / 0 post. Pre/post-agnostic
+  depth>=7 observation would pass on vs2p_latest_114 (9 events) and r15, but
+  not on r10/r11 (0-1 events).
+- Post-session depth>=4 strict bracket: true only for r15 seat2 and
+  vs2p_latest_114 seat2. Every other run is false — sparse capture sets
+  (17 points) almost never catch loaded-1; the dense 8300-8500 window is
+  what makes bracketing possible.
+- seat1 any-bracket: false in every VS2P run (judge seat1 events at loaded
+  7358/7373, outside the dense window). seat1 is the local host and rolls
+  back rarely (0-2 events vs seat2 308-457), so a per-seat seat1 bracket
+  requirement is structurally unsatisfiable in VS2P runs; the existing
+  any-seat check already covers this.
+
 ## Recommendation (not adopted)
 
 Option B (confirmation-state tagging) is the only option that preserves the cross-run comparison signal without depending on timing luck. Option A alone buys nothing measurable. Option C is the fallback if B proves too invasive, but it discards cross-run evidence. No gate change is made here; the user decides.

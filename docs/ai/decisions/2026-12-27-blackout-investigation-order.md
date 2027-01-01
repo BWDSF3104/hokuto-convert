@@ -56,7 +56,7 @@
 - 最新指示に従い、singleを `.114`、GGPOを `.104` に変更する。18日exe・入力・capture・target_framesは同一、workRoot/evidenceは完全分離とする。
 - `.104` の `check_ggpo_firewall.ps1 -PortBase 25500` は `OK`で、`GGPO Runner UDP 25500-25501 Inbound` が既に登録済み。25500/25501のUDP/TCP endpointも未使用のため、新規firewall登録は行わない。Radmin VPN=Publicのnoteはloopback 2seatには影響しない。
 - 旧 remote GGPO `hist_20261218_ggpo_parallel_114` は `exit=1`・visual gate `FAIL`（failures=43、black captures）で終了し、evidenceは保持する。local single orchestratorは `local_cpu_busy=64` で失敗し、本single jobは投入されていない。
-- 新しいdetached orchestratorは、remote single `bgp_2b355a47f001XoU4QqchH0Soxn` と local GGPO `bgp_2b356797c001HU3AzRuCUx4PcA`。local GGPOはcopy PID `8020` を待ち、firewall・exe/input・git HEAD・evidence未使用を検証してから `launch_job.ps1` で投入する。
+- 新しいdetached orchestratorは、remote single `bgp_2b355a47f001XoU4QqchH0Soxn` と local GGPO `bgp_2b356797c001HU3AzRuCUx4PcA`。local GGPOはcopy PID `8020` を待ち、firewall・exe/input・git HEAD・evidence未使用を検証してから `launch_job.ps1` で投入する。既存orchestratorログでは `local_ggpo_error=local_cpu_busy=61` で終了し、結果ファイルもなく本GGPOは未投入。copy logは15018 files・FAILED=0で、firewall OKまで進行している。
 - 両runの完了通知後に、各15枚・manifest明示欄・summary・contact sheetをメインセッションで直接照合し、判定する。
 
 ## 114 firewall登録とpreflight（2026-12-27）
@@ -65,7 +65,7 @@
 - `.114` に同名ruleは既に存在したが、RemoteIP=Anyで alternate PortBaseの正規preflightは `Profile excludes Private` で失敗。指定どおりUDP/TCPのruleを `Enabled=True`・Inbound Allow・`Profile=Private`・`RemoteIP=LocalSubnet`・LocalPort=25500-25515へ更新した（重複作成・削除はなし）。
 - 更新結果はUDP/TCP各1 ruleで `Updated 1 rule(s)`。最終属性は Enabled=Yes、Direction=In、Profiles=Private、RemoteIP=LocalSubnet、Protocol=UDP/TCP、LocalPort=25500-25515、Action=Allow。
 - `.114` preflight：`PortBase=25500` は `GGPO Runner UDP 25500-25501 Inbound` と `HokutoConvert GGPO UDP 25500-25515` でOK、`PortBase=25510` は `HokutoConvert GGPO UDP 25500-25515` でOK。登録スクリプトは `docs/ai/tmp/set_114_ggpo_firewall.ps1`、deploy先は `C:\Build\relay\docs_ai_tmp\set_114_ggpo_firewall.ps1`。
-- 現行配分は remote single `hist_20261218_single_parallel_114`（`state=done`・`exit=0`・`runExit=0`）と local GGPO `hist_20261218_ggpo_parallel_104` の準備継続。local GGPO orchestrator=`bgp_2b356797c001HU3AzRuCUx4PcA`、現行local CPU=27%で空き。両方のevidence完了後に画像・manifest・summary・contact sheetを直接判定する。
+- 現行配分は remote single `hist_20261218_single_parallel_114`（`state=done`・`exit=0`・`runExit=0`）と local GGPO `hist_20261218_ggpo_parallel_104`。local GGPOはCPUゲート `local_cpu_busy=61` で未投入のため、投入前にはCPU<=50とhost gateを再確認する。両方のevidence完了後に画像・manifest・summary・contact sheetを直接判定する。
 
 ## artifact-index自動更新の実測（2026-12-27）
 
@@ -73,6 +73,14 @@
 - bounded regenerationを `docs/ai/tmp/artifact-index-check.jsonl` へ出力すると records=301（`evidence=55`、`scratch_directory=246`）で、canonicalとhashが異なる。新規recordは6つのscratch directoryで、`scratch/hist_20261218_ggpo_parallel`、`scratch/hist_20261218_ggpo_parallel_114_remote`、`scratch/hist_20261218_ggpo_remote`、`scratch/hist_20261218_single_parallel`、`scratch/hist_20261218_single_parallel_114_remote`、`scratch/hist_20261218_single_remote`。新evidence directoryは増えていない。
 - actual remote `run.log` のcommandは `tools/run/ggpo_battle_evidence_run.ps1` を直接呼び、local `launch_job.ps1` も同scriptを直接指定する。`run_with_artifact_index.ps1` を経由せず、`ggpo_battle_evidence_run.ps1` にartifact_index呼び出しはない。`source_manifest.py` と `online_battle_start.ps1` のhookもこのpathを覆わない。
 - remote evidenceの `C:\Build\jobs\...` はlocal index root外のため、local regenerationだけでは取り込めない。結論として、これらのjobでは索引の自動更新が効いていない。GGPO完了後はevidenceをproject `evidence/` へcopy/finalizeし、`python tools/analysis/artifact_index.py --root <project-root>` を明示実行するのが推奨。将来のjobはcompletion wrapper経由にすることを推奨するが、索引更新のためだけにrunは投入しない。
+
+## artifact-index完了フック修正（2026-12-27）
+
+- 採用方式は「完了通知側で必ずrefreshする」方式。`tools/run/refresh_artifact_index.ps1` を共通completion entryとし、external evidenceを `evidence/<slug>` へcopyしてからindexを再生成する。destination既存は上書きせず失敗とする。
+- localは `launch_job.ps1` が `-IndexRoot` を `background_build.ps1` へ渡し、worker terminalでrefreshを呼ぶ。wrapperなし evidence commandで `-IndexRoot` が無い場合は起動前に拒否する。heavy build/auto-runも同じrefreshを完了時に呼ぶ。
+- remoteは `background_build_remote.ps1` が `start-with-index` でsubmitし、terminalでartifacts回収→remote evidence copy→local index refresh→terminal exit反映を実行する。`.114` の `ssh-dispatch.ps1` と `receive-build.ps1` は新verbをrelayへ転送し、direct `start` を全profileで拒否する。`start-with-index` は `local-watch.json` のactive登録を必須とし、accepted後にconsumedとする。既存のtemporary orchestratorとisolated launch_job copyも新経路へ互換更新した。
+- 検証: PowerShell parseはlocal/remote/heavy/receiver/dispatcherの9ファイルでPASS。`python -m pytest tools/analysis/tests/test_artifact_index.py -v` は6 passed。`tools/run/tests/test_launch_job.ps1` と Common_Operations `tests/smoke_artifact_index_completion.ps1` はPASS。direct non-wrapper local launch、direct remote `start`、未登録のremote `start-with-index` の拒否も確認済み。生成workerコードをisolated fixtureで実行し、inner exit=0/7とindex failure=9をstatusへ正しく反映、index生成・mtime/records=0も確認した。
+- 未確認: GGPO完了後のreal evidence copy/index refreshは未実施。canonical indexの最終更新はGGPO完了後に行う。`start-with-index` の実際のjob submitは検証していない。既存 `tests/smoke_job_common.ps1` はguidance line countの既存assertion（expected 7、actual 14）で失敗しており、本修正のparser assertionとは無関係。
 
 ## 遡り候補の準備（取得は未実施）
 
@@ -106,8 +114,21 @@
 - 入力: `[local] input P1 source=file entries=345 invalid=0`、P2 source=env entries=344 invalid=0で、manifestのp1/p2 hashも一致。ただし `single_env.json` にINPUT_LOG/SeatLogがないため、現行logだけではscript inputのconsumptionは証明できない。
 - job成立の矛盾: `run.log` は `launch-runner: operation=run result=failure exit= fail_at=runner` とblank exitを記録し、wrapperの `result=PASS` と不一致。`launch_runner.ps1:206-220` にnull ExitCodeによるfalse-successの記載があり、実際のprocess exit codeを確認するまでvalid PASSとしない。反復する `sceCdSearchFile failed: \MODULES\MODULE.PAK;1` もISO/CD registryの確認項目とする。
 - 推奨: 画像判定前にactual exit codeとinput/routeを再検証し、成立条件が未解決なら `invalid_run` として再取得する。GGPO evidenceが揃ってから、メインセッションで両方の画像を直接Readする。旧114 GGPO（exit=1・failures=43）のevidenceは判定材料に混ぜない。
+- 既存ログの追加照合: remote の `launch_runner.ps1` も canonical と同じ `WaitForExit()`→`ExitCode` 実装だが blank exit のままで、`run_summary.json` の seat `exit=0` は wrapper の `$LASTEXITCODE` である。runner actual exit code は未確定。`single_env.json` は P1=file/P2=env、err logは `inBattle=0`・反復 `sceCdSearchFile failed` で、現状は invalid_run 候補のまま。2026-12-27ユーザー指示により blank exit修正と再取得を承認済みで、後述の投入条件へ反映する。
 
 ## プロジェクト側で確認できる残件
 
 - `known-issues/KI-20261128-17-r004-title-low-fps-input-unconfirmed.md:174-177,203-205`：ds2u_d/padman不在、dbcmanの毎フレームDMA不在、scePad2CreateSocket未呼出の矛盾。推奨は、新runやコード変更をせず、0x29a200の真性、pad buffer所在、IOP停止点、id=4/5帰属を対象限定の静的解析で確認すること。モジュール規模の修正は判断待ちとする。
 - `known-issues/KI-20261217-50-silent-state-divergence-desync-backstop-gap.md:21-23,62-64`：scene遷移なしのsilent desyncと中間比較未実装。推奨は、既存ログと設計の照合で検出範囲を確定し、修正は別判断とする。
+
+## 2026-12-27 再取得投入条件
+
+- singleは `invalid_run` として再取得する。既存evidenceは上書きせず、新slug `hist_20261218_single_reacquire_114`・新evidence `C:\Build\jobs\hist_20261218_single_reacquire_114` を使用する。
+- blank exit対策は `launch_runner.ps1` のprocess handle事前キャッシュと、`ExitCode=null`時の `exit=unknown`・exit 1のfail-closedのみ。canonicalと両投入workRootへ反映し、guest/runtime・exe・生成コードは変更しない。実child processでexit 0/7の伝播、既存launch runner testsはPASS。
+- 条件差はこのスクリプト修正のみ。source `76b0c8042987c2694fe5fd5f9b4b39fb5f8a155d`、exe SHA256 `ba9ad4b360a9b7cd18a43ec75b3f40dde57c18009ac97870bd3abbeca50104ce`、P1/P2 hash、ISO hash、15 frames、`target_frames=14000`、`StateLoadAt=4200`は維持する。
+- .104 CPU=67%のためGGPOを.104へ投入せず、.114のhost gate PASS（CPU=14%）へ両runを配分する。GGPOは別PortBase=25502（firewall preflight OK）を使用し、singleは従来どおりPortBase=25600をmanifest記録項目とする。
+- 新profileは `hist-20261218-single-reacquire-114` / `hist-20261218-ggpo-reacquire-114`。canonical/liveは186 profilesでSHA256 `bdc401babe8fb90a5c2e498a9d77c06ed0fb941cf55c0cb1571209fd07467233`・MATCH。新evidence/job dirは投入前に未使用を確認済み。
+- detached launcher `bgp_2b45cd95f001pxtYjVWU0XBYn4`（single） / `bgp_2b45cdfbb001Qp2BPWmlFBa4Oe`（GGPO）を起動し、両方で `precheck-114: PASS` を確認。2026-12-27 06:59 JSTに両runは完了した。
+- singleは runner exit=0・run_summary PASSだが `inBattle=0`・`scene-trace frame=0`・CD検索失敗が残る。GGPOは両seat exit=0だが `session_established=0`・`inBattle=0`・rollback=0で `FAIL`・failures=43。両contact sheetと代表captureを直接Readし黒を確認したが、対戦条件不成立のため両runを `invalid_run` とする。有効な不合格とはしない。
+- `refresh_artifact_index.ps1` のUNC provider修飾によるrobocopy exit=16を確認。コードは変更せずraw UNCでcopyし、single=24 files・GGPO=48 files・FAILED=0、contact_sheet hash一致を確認した。indexは records=303（evidence=57、scratch=246）、両slug count=1、`2026/12/27 7:19:57 JST` で再生成済み。
+- 推奨: refresh scriptのUNC扱いは別途承認して単点修正し、runはCD registry・対戦route・GGPO session確立を確認してから条件修正を承認する。同条件の再投入・有効でない不合格に基づく遡りは行わない。

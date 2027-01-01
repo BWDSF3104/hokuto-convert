@@ -8,6 +8,7 @@ research/extracted/
 # 作業用
 scratch/
 output/
+evidence/
 docs/ai/tmp/
 __pycache__/
 *.pyc

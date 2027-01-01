@@ -26,6 +26,14 @@
 - 既存の`ggpo_battle_evidence_run.ps1`と`visual_gate_check.ps1`の既存working-tree差分は保持し、wrapperで包む形を採用する。
 - 新しいevidence・scratch成果物を作ったら、当該job完了後に索引を再生成する。既存evidenceの再判定も再生成対象とする。
 
+## 完了フックの実装（2026-12-27）
+
+- `tools/run/refresh_artifact_index.ps1` は、外部EvidenceDirを `evidence/<slug>` へcopyした後に `artifact_index.py --root <root>` を実行する。destinationが既に存在する場合は上書きを拒否し、別slugを使う。
+- `tools/run/launch_job.ps1` はlocal jobを `-IndexRoot <project-root>` 付きで `background_build.ps1` へ渡す。`background_build.ps1` は内側command完了後にrefresh scriptを必ず呼び、index失敗をjob exitへ反映する。wrapperを使わない evidence commandで `-IndexRoot` が無い場合は起動を拒否する。
+- `background_build_remote.ps1` は `start-with-index` でsubmitし、terminalでrun artifacts/profile artifactsを回収してからremote evidenceをlocal `evidence/` へcopyし、local indexを再生成する。copy/index失敗はterminal exitへ反映する。
+- `.114` の `ssh-dispatch.ps1` と `receive-build.ps1` は `start-with-index` を relay経路へ転送し、direct `start` を全profileで拒否する。`start-with-index` は `local-watch.json` のactive登録を必須とし、accepted後にconsumedとする。heavy build/auto-runも同じrefresh scriptを完了時に呼ぶ。
+- 検証: `python -m pytest tools/analysis/tests/test_artifact_index.py -v`、`pwsh -NoProfile -File tools/run/tests/test_launch_job.ps1`、Common_Operationsの `tests/smoke_artifact_index_completion.ps1`。
+
 ## 以後の検索規律
 
 - まず `docs/ai/artifact-index.jsonl` をクエリし、該当パスを直接読み込む。

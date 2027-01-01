@@ -37,3 +37,6 @@ Open（1 件観測。remote build 自体は成功し、run phase 終端時に re
 - `docs/ai/known-issues/KI-20261203-23-background-process-start-detached-launch.md`
 - `docs/ai/known-issues/KI-20261203-22-fps-pure-speed-off-log-ram-divergence.md`
 - `docs/ai/decisions/2026-12-03-background-process-start-detached-launch.md`
+
+## 重複整理（2026-12-27）
+- KI-20261203-remote-runner-runlog-file-lock.md は同一現象の重複記録。canonical は本ファイルとし、重複はarchiveへ移動した。

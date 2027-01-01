@@ -40,3 +40,12 @@
 - `PS2X_EE_LAZY_FLUSH`: 既定 mask 31・`0` で legacy 挙動に戻る。変更不要。
 - `PS2X_ONLINE_NAV`: 既定 OFF で正しい。変更不要。
 - 残存の未記録: `PS2X_BASE_DELTA` の定量効果（saveFull 頻度換算）の単独実測記録（task 内に散在）。
+
+## 既定化・性能主張の必須条件（2026-12-24）
+
+既定化や性能主張の更新は、該当 evidence の
+`tools/run/visual_gate_check.ps1` による `gate_result.json` が
+PASS の場合に限る。メニュー・バトル中・最終フレーム＋
+ロールバック前後のキャプチャが非黒で、ロールバックログと
+manifest ハッシュが一致していること。詳細は
+`docs/ai/rules/visual-gate-and-checkpoint-rule.md`。
