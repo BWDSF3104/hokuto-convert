@@ -3572,5 +3572,20 @@
     "artifacts": [
       "scratch\\build\\release_ltcg_replay\\ps2EntryRunner.exe"
     ]
+  },
+  "vs2p-virtual-seat2-114": {
+    "workRoot": "C:\\Build\\HokutoConvert",
+    "runOnly": true,
+    "jobIsolation": true,
+    "runCommand": "set PS2X_CONFIRMED_INPUT_TRACE=C:\\Build\\HokutoConvert\\evidence\\virtual_hid_20270101\\seat2\\confirmed_input_trace.txt&& set PS2X_ONLINE_CHARSELECT_SYNC=1&& set PS2X_ONLINE_CHARSELECT_PEER=192.168.2.104&& set PS2X_ONLINE_CHARSELECT_PORT=25502&& powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Build\\HokutoConvert\\tools\\run\\online_seat_launch.ps1 -Seat 2 -PeerHost 192.168.2.104 -PortBase 25500 -TargetFrames 14000 -TimeoutMs 900000 -ConnectTimeoutMs 600000 -ExePath C:\\Build\\HokutoConvert\\scratch\\build\\release_ltcg_replay\\ps2EntryRunner.exe -StateLoadAt 4200 -StateLoadPath C:\\Build\\HokutoConvert\\scratch\\runs\\vs2p\\asset_vs2p_charselect_p2.bin -LocalInput virtual -VirtualInputFile C:\\Build\\HokutoConvert\\docs\\ai\\tmp\\virtual_seat2_input.txt -InputLog -SeatLog -ObsChecksum -CaptureFrames \"{captures}\" -CaptureDir C:\\Build\\HokutoConvert\\evidence\\virtual_hid_20270101\\seat2 -LogPrefix virtual-hid-seat2 -WorkingDirectory C:\\Build\\HokutoConvert -FrameDelay 8 -WindowX 0 -WindowY 0 -NoNav",
+    "runTimeoutMinutes": 40,
+    "runLog": "run.log",
+    "runArtifacts": [
+      "run.log"
+    ],
+    "artifact": "scratch\\build\\release_ltcg_replay\\ps2EntryRunner.exe",
+    "artifacts": [
+      "scratch\\build\\release_ltcg_replay\\ps2EntryRunner.exe"
+    ]
   }
 }
