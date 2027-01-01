@@ -14,7 +14,7 @@ import argparse
 import sys
 
 
-def load(path, shift=0):
+def load(path, shift=0, confirmed_only=False):
     best = {}
     forward = {}
     with open(path, encoding="utf-8", errors="replace") as fh:
@@ -31,8 +31,9 @@ def load(path, shift=0):
                 best[frame] = (in0, in1)
             elif parts[3] == "forward":
                 forward.setdefault(frame, (in0, in1))
-    for frame, vals in forward.items():
-        best.setdefault(frame, vals)
+    if not confirmed_only:
+        for frame, vals in forward.items():
+            best.setdefault(frame, vals)
     return best
 
 
@@ -42,9 +43,11 @@ def main():
     ap.add_argument("seat2_trace")
     ap.add_argument("--start-frame", type=int, default=4200)
     ap.add_argument("--shift-seat2", type=int, default=0)
+    ap.add_argument("--confirmed-only", action="store_true",
+                    help="compare only frames with a confirmed entry on both sides")
     args = ap.parse_args()
-    s1 = load(args.seat1_trace)
-    s2 = load(args.seat2_trace, shift=args.shift_seat2)
+    s1 = load(args.seat1_trace, confirmed_only=args.confirmed_only)
+    s2 = load(args.seat2_trace, shift=args.shift_seat2, confirmed_only=args.confirmed_only)
     common = sorted(f for f in set(s1) & set(s2) if f >= args.start_frame)
     only1 = sorted(f for f in s1 if f >= args.start_frame and f not in s2)
     only2 = sorted(f for f in s2 if f >= args.start_frame and f not in s1)
