@@ -36,5 +36,7 @@ a new defect. Fixing it requires the record
 manager lifecycle / signal-path investigation
 already scoped in 2026-12-04-main-run18, not a
 single-line change and not stub registration.
-Session-2 speed, 40000-frame completion, and
-physical controller remain unchecked.
+Session-2 speed and 40000-frame completion remain
+unchecked. Physical-controller final confirmation
+on both seats is closed as impossible
+(2027-01-02-physical-controller-closure.md).

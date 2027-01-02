@@ -26,4 +26,8 @@ script regression + negative FAIL both directions ->
 single final full run.
 
 Unchecked: session-2 final state, 40000-frame
-completion, physical controller (both seats).
+completion. Physical-controller final confirmation
+on both seats is closed as impossible (single
+person); final shape is .104 real controller +
+.114 virtual input via the HID path
+(2027-01-02-physical-controller-closure.md).
